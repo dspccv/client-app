@@ -1989,10 +1989,12 @@
         color: var(--text-meta, #8e919a);
         font-variant-numeric: tabular-nums;
       }
-      #audioPanel {
-        max-height: calc(100dvh - var(--panels-bottom, 110px) - env(safe-area-inset-top, 12px) - 16px);
+      #audioPanel,
+      #personaPanel {
+        max-height: var(--panel-max-h, calc(100% - var(--panels-bottom, 110px) - env(safe-area-inset-top, 12px) - 8px));
         overflow-y: auto;
         -webkit-overflow-scrolling: touch;
+        overscroll-behavior-y: contain;
       }
 
       /* Fish Audio Voice ID & Custom Clone Sample controls */
@@ -2607,13 +2609,36 @@
     });
   }
 
+  function scrollFocusedInputInsidePanel() {
+    const active = document.activeElement;
+    if (!active || !isEditableTarget(active) || !active.closest) return;
+    const panel = active.closest('.slide-panel.open');
+    if (!panel) return;
+    const pRect = panel.getBoundingClientRect();
+    const aRect = active.getBoundingClientRect();
+    if (!pRect.height || !aRect.height) return;
+    const pad = 12;
+    if (aRect.top < pRect.top + pad) {
+      panel.scrollTop = Math.max(0, panel.scrollTop - (pRect.top + pad - aRect.top));
+    } else if (aRect.bottom > pRect.bottom - pad) {
+      panel.scrollTop += (aRect.bottom - (pRect.bottom - pad));
+    }
+  }
+
   function syncFloatingPanelsPosition() {
     const rect = tier2Row.getBoundingClientRect();
     if (!rect.height) return;
     const shellRect = appShell.getBoundingClientRect();
+    const shellH = shellRect.height > 0 ? shellRect.height : window.innerHeight;
     const refBottom = shellRect.height > 0 ? shellRect.bottom : window.innerHeight;
     const bottomOffset = Math.max(76, Math.round(refBottom - rect.top + 10));
     floatingPanelsLayer.style.setProperty('--panels-bottom', `${bottomOffset}px`);
+
+    let safeTop = 0;
+    try { safeTop = getSafeAreaTopPx(); } catch (_) {}
+    const topMargin = Math.max(safeTop, 12) + 8;
+    const maxPanelH = Math.max(110, Math.floor(shellH - bottomOffset - topMargin));
+    floatingPanelsLayer.style.setProperty('--panel-max-h', `${maxPanelH}px`);
 
     const rowAnchor = ttsScrubBar || audioDockBtn || tier2Row;
     const rowTop = rowAnchor ? rowAnchor.getBoundingClientRect().top : rect.top;
@@ -2740,6 +2765,7 @@
 
     const kbDelta = Math.max(window.innerHeight - vh, baseViewportHeight - vh);
     const isKbOpen = kbDelta > 120;
+    document.documentElement.classList.toggle('kb-open', isKbOpen);
 
     if (isKbOpen) {
       const nextKey = `kb:${vTop}:${vh}`;
@@ -2804,6 +2830,7 @@
     }
 
     syncFloatingPanelsPosition();
+    scrollFocusedInputInsidePanel();
     updateScrollBottomBtn();
   }
 
@@ -2825,12 +2852,14 @@
   document.addEventListener('focusin', (e) => {
     if (!isEditableTarget(e.target)) return;
     scheduleViewportSync();
-    if (e.target === chatInput) {
+    const inSlidePanel = Boolean(e.target && e.target.closest && e.target.closest('.slide-panel'));
+    if (e.target === chatInput || inSlidePanel) {
       setTimeout(() => {
         if (window.scrollY !== 0) {
           try { window.scrollTo(0, 0); } catch (_) {}
         }
         syncViewport();
+        scrollFocusedInputInsidePanel();
       }, 120);
     }
   });
