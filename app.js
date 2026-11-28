@@ -54,9 +54,71 @@
     { id: 'google/gemini-3.8-flash-lite-tts', name: 'Gemini 3.8 Flash Lite TTS', usdPer1MChars: 9 },
     { id: 'google/gemini-3.8-flash-tts', name: 'Gemini 3.8 Flash TTS', usdPer1MChars: 13 },
     { id: 'x-ai/grok-voice-tts-1.0', name: 'Grok Voice TTS 1.0', usdPer1MChars: 15 },
+    { id: 'fish-audio/drama-3', name: 'Fish Audio Drama 3', usdPer1MUtf8Bytes: 10 },
+    { id: 'fish-audio/s2.1-pro', name: 'Fish Audio S2.1 Pro', usdPer1MUtf8Bytes: 15 },
+    { id: 'fish-audio/s2.1-pro-free:free', name: 'Fish Audio S2.1 Pro (:free)', usdPer1MUtf8Bytes: 0, isFree: true },
     { id: 'elevenlabs/eleven-v4-turbo', name: 'Eleven v4 Turbo', usdPer1MChars: 40 },
     { id: 'elevenlabs-byok', name: 'ElevenLabs BYOK', usdPer1MChars: 0 }
   ];
+
+  function isFishTtsModel(ttsId) {
+    return String(ttsId || '').toLowerCase().startsWith('fish-audio/');
+  }
+
+  const utf8TextEncoder = typeof TextEncoder !== 'undefined' ? new TextEncoder() : null;
+
+  function getUtf8ByteLength(str) {
+    const s = String(str || '');
+    if (utf8TextEncoder) return utf8TextEncoder.encode(s).length;
+    try {
+      return unescape(encodeURIComponent(s)).length;
+    } catch (_) {
+      return s.length;
+    }
+  }
+
+  function computeSimpleHash(str) {
+    const s = String(str || '');
+    let h = 2166136261;
+    for (let i = 0; i < s.length; i++) {
+      h ^= s.charCodeAt(i);
+      h = Math.imul(h, 16777619);
+    }
+    return `${(h >>> 0).toString(36)}_${s.length}`;
+  }
+
+  function arrayBufferToBase64(arrayBuf) {
+    const bytes = new Uint8Array(arrayBuf);
+    const chunkSize = 0x8000;
+    const parts = [];
+    for (let i = 0; i < bytes.length; i += chunkSize) {
+      parts.push(String.fromCharCode.apply(null, bytes.subarray(i, i + chunkSize)));
+    }
+    return btoa(parts.join(''));
+  }
+
+  function base64ToUint8Array(b64) {
+    const bin = atob(String(b64 || ''));
+    const len = bin.length;
+    const bytes = new Uint8Array(len);
+    for (let i = 0; i < len; i++) {
+      bytes[i] = bin.charCodeAt(i);
+    }
+    return bytes;
+  }
+
+  function extractFishPresetFields(src) {
+    const o = src && typeof src === 'object' ? src : {};
+    return {
+      fishVoiceId: typeof o.fishVoiceId === 'string' ? o.fishVoiceId : '',
+      fishSampleId: typeof o.fishSampleId === 'string' ? o.fishSampleId : '',
+      fishSampleName: typeof o.fishSampleName === 'string' ? o.fishSampleName : '',
+      fishSampleFormat: o.fishSampleFormat === 'wav' ? 'wav' : (o.fishSampleFormat === 'mp3' ? 'mp3' : ''),
+      fishSampleSize: Number.isFinite(Number(o.fishSampleSize)) ? Math.max(0, Number(o.fishSampleSize)) : 0,
+      fishSampleHash: typeof o.fishSampleHash === 'string' ? o.fishSampleHash : '',
+      fishSampleTranscript: typeof o.fishSampleTranscript === 'string' ? o.fishSampleTranscript : ''
+    };
+  }
 
   const TTS_SAMPLING_DEFAULTS = {
     temperature: 1.00,
@@ -641,12 +703,15 @@
 
     activeVoicePreset: 'Voice 1',
     voicePresets: {
-      'Voice 1': { voice: 'Puck', speed: 1.15, pitch: 1.00, temperature: 1.00, topP: 0.95, topK: 40 },
-      'Voice 2': { voice: 'Zephyr', speed: 1.25, pitch: 0.96, temperature: 1.00, topP: 0.95, topK: 40 },
-      'Voice 3': { voice: 'Charon', speed: 1.00, pitch: 0.92, temperature: 1.00, topP: 0.95, topK: 40 },
-      'Voice 4': { voice: 'Fenrir', speed: 1.10, pitch: 0.88, temperature: 1.00, topP: 0.95, topK: 40 }
+      'Voice 1': Object.assign({ voice: 'Puck', speed: 1.15, pitch: 1.00, temperature: 1.00, topP: 0.95, topK: 40 }, extractFishPresetFields()),
+      'Voice 2': Object.assign({ voice: 'Zephyr', speed: 1.25, pitch: 0.96, temperature: 1.00, topP: 0.95, topK: 40 }, extractFishPresetFields()),
+      'Voice 3': Object.assign({ voice: 'Charon', speed: 1.00, pitch: 0.92, temperature: 1.00, topP: 0.95, topK: 40 }, extractFishPresetFields()),
+      'Voice 4': Object.assign({ voice: 'Fenrir', speed: 1.10, pitch: 0.88, temperature: 1.00, topP: 0.95, topK: 40 }, extractFishPresetFields())
     },
-    voiceDraft: { voice: 'Puck', speed: 1.15, pitch: 1.00, temperature: 1.00, topP: 0.95, topK: 40 },
+    voiceDraft: Object.assign({ voice: 'Puck', speed: 1.15, pitch: 1.00, temperature: 1.00, topP: 0.95, topK: 40 }, extractFishPresetFields()),
+    fishSamplesById: {},
+    fishSampleLoading: false,
+    fishSampleSttBusy: false,
 
     activePersonaIndex: 0,
     personas: [
@@ -1929,6 +1994,216 @@
         overflow-y: auto;
         -webkit-overflow-scrolling: touch;
       }
+
+      /* Fish Audio Voice ID & Custom Clone Sample controls */
+      .fish-audio-controls {
+        display: none;
+        flex-direction: column;
+        gap: 8px;
+        width: 100%;
+      }
+      .fish-audio-controls.visible {
+        display: flex;
+      }
+      .fish-id-row {
+        transition: opacity 0.16s ease;
+      }
+      .fish-id-row.sample-overrides {
+        opacity: 0.45;
+      }
+      .fish-input-wrap {
+        flex: 1;
+        min-width: 0;
+        height: 38px;
+        border-radius: 11px;
+        background-color: var(--menu-dark, #15161a);
+        display: flex;
+        align-items: center;
+        padding: 0 6px 0 11px;
+        gap: 4px;
+      }
+      .fish-text-input {
+        flex: 1;
+        min-width: 0;
+        width: 100%;
+        height: 100%;
+        background: transparent;
+        color: var(--text-input, #c8cbd0);
+        caret-color: var(--text-input, #c8cbd0);
+        font-size: 16px !important;
+        line-height: 1.25;
+      }
+      .fish-text-input::placeholder {
+        color: var(--text-placeholder, #7a7e86);
+      }
+      .fish-clear-x {
+        width: 24px;
+        height: 24px;
+        flex-shrink: 0;
+        border-radius: 50%;
+        color: var(--text-clear-x, #848891);
+        display: none;
+        align-items: center;
+        justify-content: center;
+      }
+      .fish-clear-x.visible {
+        display: inline-flex;
+      }
+      .fish-clear-x:active {
+        color: var(--menu-active-text, #f1f3f6);
+      }
+      .fish-clear-x svg {
+        width: 13px;
+        height: 13px;
+        stroke: currentColor;
+        fill: none;
+        stroke-width: 2.1;
+        stroke-linecap: round;
+        stroke-linejoin: round;
+      }
+      .fish-load-btn {
+        flex: 1;
+        min-width: 0;
+        height: 38px;
+        padding: 0 12px;
+        border-radius: 11px;
+        background-color: var(--surface-composer, #2e3038);
+        color: var(--menu-active-text, #f1f3f6);
+        font-size: 14px;
+        font-weight: 500;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 7px;
+        transition: background-color 0.14s ease, transform 0.1s ease;
+      }
+      .fish-load-btn:active {
+        background-color: var(--composer-btn, #3e414c);
+        transform: scale(0.98);
+      }
+      .fish-load-btn svg {
+        width: 15px;
+        height: 15px;
+        stroke: currentColor;
+        fill: none;
+        stroke-width: 2;
+        stroke-linecap: round;
+        stroke-linejoin: round;
+        flex-shrink: 0;
+      }
+      .fish-sample-pill {
+        flex: 1;
+        min-width: 0;
+        min-height: 38px;
+        padding: 5px 6px 5px 10px;
+        border-radius: 11px;
+        background-color: var(--menu-dark, #15161a);
+        display: flex;
+        align-items: center;
+        gap: 7px;
+      }
+      .fish-sample-badge {
+        flex-shrink: 0;
+        font-size: 10px;
+        font-weight: 600;
+        text-transform: uppercase;
+        padding: 3px 6px;
+        border-radius: 6px;
+        background-color: var(--save-bg, #cfd2da);
+        color: var(--save-fg, #121316);
+        letter-spacing: 0.03em;
+      }
+      .fish-sample-meta {
+        flex: 1;
+        min-width: 0;
+        display: flex;
+        flex-direction: column;
+        gap: 1px;
+      }
+      .fish-sample-name {
+        font-size: 13px;
+        font-weight: 500;
+        color: var(--menu-active-text, #f1f3f6);
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        line-height: 1.2;
+      }
+      .fish-sample-sub {
+        font-size: 11px;
+        color: var(--text-meta, #6e717a);
+        line-height: 1.15;
+      }
+      .fish-mini-btn {
+        height: 28px;
+        padding: 0 9px;
+        flex-shrink: 0;
+        border-radius: 8px;
+        background-color: var(--surface-composer, #2e3038);
+        color: var(--menu-active-text, #f1f3f6);
+        font-size: 12px;
+        font-weight: 500;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        transition: background-color 0.12s ease, opacity 0.12s ease;
+      }
+      .fish-mini-btn:active {
+        background-color: var(--composer-btn, #3e414c);
+      }
+      .fish-mini-btn:disabled {
+        opacity: 0.45;
+        pointer-events: none;
+      }
+      .fish-mini-btn.is-icon {
+        width: 28px;
+        padding: 0;
+        color: var(--text-level, #8e9196);
+      }
+      .fish-mini-btn.is-icon svg {
+        width: 13px;
+        height: 13px;
+        stroke: currentColor;
+        fill: none;
+        stroke-width: 2.1;
+        stroke-linecap: round;
+        stroke-linejoin: round;
+      }
+      .fish-transcript-row {
+        display: none;
+        align-items: center;
+        gap: 8px;
+        width: 100%;
+      }
+      .fish-transcript-row.visible {
+        display: flex;
+      }
+      .fish-stt-btn {
+        height: 38px;
+        padding: 0 11px;
+        flex-shrink: 0;
+        border-radius: 11px;
+        background-color: var(--surface-composer, #2e3038);
+        color: var(--menu-active-text, #f1f3f6);
+        font-size: 12.5px;
+        font-weight: 500;
+        white-space: nowrap;
+        transition: background-color 0.12s ease, opacity 0.12s ease;
+      }
+      .fish-stt-btn:active {
+        background-color: var(--composer-btn, #3e414c);
+      }
+      .fish-stt-btn:disabled {
+        opacity: 0.45;
+        pointer-events: none;
+      }
+      .fish-status-hint {
+        font-size: 11.5px;
+        line-height: 1.25;
+        color: var(--text-meta, #6e717a);
+        padding-left: 64px;
+        margin-top: -3px;
+      }
     `;
     document.head.appendChild(style);
   })();
@@ -2414,6 +2689,7 @@
     }
 
     syncTtsSamplingSlidersDisabledState();
+    syncFishControlsDisabledState();
     updateComposerLayout();
     syncSendButton();
   }
@@ -2804,6 +3080,7 @@
       return {
         id: t.id,
         label: t.name,
+        isFree: Boolean(t.isFree || String(t.id).endsWith(':free')),
         requests: u.requests,
         chars: u.chars,
         cost: u.cost
@@ -2867,8 +3144,12 @@
     ttsRows.forEach((r) => {
       const isUsed = r.requests > 0 || r.chars > 0 || r.cost > 0;
       const dimStyle = isUsed ? '' : 'opacity:0.55;';
-      const subText = r.chars > 0 ? `${formatCompactInt(r.chars)} симв` : '0 симв';
-      const valText = r.cost > 0 ? `$${formatUsd3(r.cost)}` : '$0.000';
+      const subText = r.isFree
+        ? (r.requests > 0 ? `${formatCompactInt(r.chars)} симв · ${r.requests} зап.` : '0 зап.')
+        : (r.chars > 0 ? `${formatCompactInt(r.chars)} симв` : '0 симв');
+      const valText = r.isFree
+        ? 'Free'
+        : (r.cost > 0 ? `$${formatUsd3(r.cost)}` : '$0.000');
       tableHtml += `
         <div class="stats-row" style="${dimStyle}">
           <div style="min-width:0;">
@@ -3543,6 +3824,7 @@
   }
 
   function ensureValidVoiceForCurrentTts() {
+    if (isFishTtsModel(state.ttsId)) return;
     const list = getVoicesForTtsModel(state.ttsId);
     if (!list || list.length === 0) return;
     const cur = state.voiceDraft.voice;
@@ -3611,8 +3893,9 @@
     }
 
     const lower = String(ttsId || '').toLowerCase();
-    // Grok Voice TTS and ElevenLabs on OpenRouter reliably output MP3 (Grok rejects WAV)
+    // Grok Voice TTS, Fish Audio and ElevenLabs on OpenRouter reliably output MP3
     if (lower.includes('grok') || lower.startsWith('x-ai/')) return 'mp3';
+    if (lower.startsWith('fish-audio/')) return 'mp3';
     if (lower.startsWith('elevenlabs/')) return 'mp3';
     // Gemini TTS natively supports WAV (zero decode overhead for Pitch/Speed patch)
     if (lower.startsWith('google/')) return 'wav';
@@ -4037,7 +4320,7 @@
     if (isPersonaTtsTagsActive()) {
       if (isGrokTtsModel(ttsId)) {
         s = convertTtsTagsForGrok(s);
-      } else if (isGeminiTtsModel(ttsId)) {
+      } else if (isGeminiTtsModel(ttsId) || isFishTtsModel(ttsId)) {
         s = normalizeTtsTagsForGemini(s);
       } else {
         // ElevenLabs and other engines: strip speech tags so they are never read aloud
@@ -4295,7 +4578,60 @@
     idbPut('ttsCache', record).then(() => pruneTtsCacheIdb());
   }
 
-  async function fetchTtsChunkCanonicalWav(chunkText, ttsId, voiceApiId, signal, samplingParams = null) {
+  function getEffectiveTtsVoiceKey(ttsId) {
+    if (!isFishTtsModel(ttsId)) {
+      return resolveVoiceApiId(ttsId, state.voiceDraft.voice);
+    }
+    const d = state.voiceDraft || {};
+    const sampleId = String(d.fishSampleId || '').trim();
+    if (sampleId) {
+      const sampleHash = d.fishSampleHash || sampleId;
+      const trHash = computeSimpleHash(String(d.fishSampleTranscript || '').trim());
+      return `fish-sample:${sampleHash}:${trHash}`;
+    }
+    const customId = String(d.fishVoiceId || '').trim();
+    return customId ? `fish-id:${customId}` : 'fish-default';
+  }
+
+  async function loadFishSampleById(sampleId) {
+    const id = String(sampleId || '').trim();
+    if (!id) return null;
+    if (state.fishSamplesById[id] && state.fishSamplesById[id].base64) {
+      return state.fishSamplesById[id];
+    }
+    const rec = await idbGet('kv', `fishSample:${id}`);
+    if (rec && rec.value && rec.value.base64) {
+      state.fishSamplesById[id] = rec.value;
+      return rec.value;
+    }
+    return null;
+  }
+
+  async function resolveActiveFishVoiceSpec(ttsId) {
+    if (!isFishTtsModel(ttsId)) return null;
+    const d = state.voiceDraft || {};
+    const sampleId = String(d.fishSampleId || '').trim();
+    if (sampleId) {
+      const sample = await loadFishSampleById(sampleId);
+      if (sample && sample.base64) {
+        return {
+          mode: 'sample',
+          sampleId,
+          sampleHash: sample.hash || d.fishSampleHash || computeSimpleHash(sample.base64),
+          format: sample.format === 'wav' ? 'wav' : 'mp3',
+          base64: sample.base64,
+          transcript: String(d.fishSampleTranscript || '').trim()
+        };
+      }
+    }
+    const customId = String(d.fishVoiceId || '').trim();
+    if (customId) {
+      return { mode: 'id', voiceId: customId };
+    }
+    return { mode: 'default' };
+  }
+
+  async function fetchTtsChunkCanonicalWav(chunkText, ttsId, voiceApiId, signal, samplingParams = null, fishSpec = null) {
     const activeSampling = ttsModelSupportsSamplingParams(ttsId) ? samplingParams : null;
     const samplingKey = formatTtsSamplingKey(activeSampling);
     const cacheKey = samplingKey
@@ -4383,12 +4719,31 @@
         fallbackPcmRate = chosenFmt === 'pcm' ? 24000 : 0;
 
         // Always generate at speed 1.0 so the cached WAV is pristine original audio
+        const isFish = isFishTtsModel(ttsId);
         const payload = {
           model: ttsId,
-          input: chunkText,
-          voice: voiceApiId,
-          speed: 1.0
+          input: chunkText
         };
+        if (isFish) {
+          if (fishSpec && fishSpec.mode === 'sample' && fishSpec.base64) {
+            const refItem = {
+              type: 'input_audio',
+              input_audio: {
+                data: fishSpec.base64,
+                format: fishSpec.format === 'wav' ? 'wav' : 'mp3'
+              }
+            };
+            if (fishSpec.transcript) {
+              refItem.text = fishSpec.transcript.slice(0, 10000);
+            }
+            payload.input_references = [refItem];
+          } else if (fishSpec && fishSpec.mode === 'id' && fishSpec.voiceId) {
+            payload.voice = fishSpec.voiceId;
+          }
+        } else {
+          payload.voice = voiceApiId;
+          payload.speed = 1.0;
+        }
         if (chosenFmt) {
           payload.response_format = chosenFmt;
         }
@@ -4480,16 +4835,22 @@
     const canonical = await normalizeToCanonicalWav(rawBuf, contentType, fallbackPcmRate);
     putTtsCache(cacheKey, canonical);
 
-    const estCost = ttsModelMeta && ttsModelMeta.usdPer1MChars
-      ? (chunkText.length / 1000000) * ttsModelMeta.usdPer1MChars
-      : 0;
+    let estCost = 0;
+    if (ttsModelMeta) {
+      if (typeof ttsModelMeta.usdPer1MUtf8Bytes === 'number') {
+        const utf8Bytes = getUtf8ByteLength(chunkText);
+        estCost = (utf8Bytes / 1000000) * ttsModelMeta.usdPer1MUtf8Bytes;
+      } else if (ttsModelMeta.usdPer1MChars) {
+        estCost = (chunkText.length / 1000000) * ttsModelMeta.usdPer1MChars;
+      }
+    }
     recordUsageEntry({
       type: 'tts',
       modelId: ttsId,
       modelLabel: ttsModelMeta ? ttsModelMeta.name : ttsId,
       chars: chunkText.length,
       cost: estCost,
-      isFree: false
+      isFree: Boolean(ttsModelMeta && ttsModelMeta.isFree)
     });
     scheduleBalanceRefreshAfterRequest();
 
@@ -4615,7 +4976,7 @@
   function resumeActivePlaybackIfCompatible() {
     if (!state.ttsPlayingMsgId || !state.ttsPaused || !state.ttsCurrentChunk) return false;
 
-    const currentVoiceApiId = resolveVoiceApiId(state.ttsId, state.voiceDraft.voice);
+    const currentVoiceApiId = getEffectiveTtsVoiceKey(state.ttsId);
     const currentSamplingKey = formatTtsSamplingKey(getActiveTtsSamplingParams(state.ttsId));
     // Restart from beginning ONLY if model, voice, or Gemini sampling params changed (requiring a new TTS request)
     if (
@@ -4844,7 +5205,7 @@
     }
 
     const ttsId = state.ttsId;
-    const voiceApiId = resolveVoiceApiId(ttsId, state.voiceDraft.voice);
+    const voiceApiId = getEffectiveTtsVoiceKey(ttsId);
     const samplingParams = getActiveTtsSamplingParams(ttsId);
     const samplingKey = formatTtsSamplingKey(samplingParams);
 
@@ -4874,6 +5235,12 @@
     updateTtsIcons();
 
     try {
+      const fishSpec = isFishTtsModel(ttsId) ? await resolveActiveFishVoiceSpec(ttsId) : null;
+      if (state.ttsSessionId !== sessionId) return;
+      if (isFishTtsModel(ttsId) && state.voiceDraft.fishSampleId && (!fishSpec || fishSpec.mode !== 'sample')) {
+        showToast('Сэмпл не найден в памяти — используется ID / дефолт');
+      }
+
       // Hold at most 1 lookahead chunk (i + 1) buffered ahead of currently playing chunk i.
       // Once chunk (i + 1) is ready in memory/cache, no further chunk (i + 2) is requested
       // until chunk (i + 1) actually starts playing.
@@ -4883,7 +5250,7 @@
         if (idx < 0 || idx >= chunks.length) return null;
         if (state.ttsSessionId !== sessionId) return null;
         if (!chunkBuffer[idx]) {
-          const p = fetchTtsChunkCanonicalWav(chunks[idx], ttsId, voiceApiId, controller.signal, samplingParams)
+          const p = fetchTtsChunkCanonicalWav(chunks[idx], ttsId, voiceApiId, controller.signal, samplingParams, fishSpec)
             .then((canonical) => {
               if (state.ttsSessionId === sessionId) {
                 state.ttsCanonicalChunks[idx] = canonical;
@@ -6444,8 +6811,477 @@
     });
   }
 
+  /* ---- Fish Audio Voice ID & Custom Clone Sample Controls ---- */
+  const MAX_FISH_RAW_FILE_BYTES = 15 * 1024 * 1024;
+  const MAX_FISH_DIRECT_BYTES = 1536 * 1024; // 1.5 MB direct passthrough for MP3/WAV
+  const MAX_FISH_FALLBACK_BYTES = 4 * 1024 * 1024;
+  const MAX_FISH_CLONE_SECONDS = 45;
+
+  let fishControlsRoot = null;
+  let fishVoiceRowRef = null;
+  let fishIdRowEl = null;
+  let fishVoiceIdInput = null;
+  let fishVoiceIdClearBtn = null;
+  let fishLoadCustomBtn = null;
+  let fishSamplePillEl = null;
+  let fishSampleBadgeEl = null;
+  let fishSampleNameEl = null;
+  let fishSampleSubEl = null;
+  let fishSampleReplaceBtn = null;
+  let fishSampleClearBtn = null;
+  let fishTranscriptRowEl = null;
+  let fishTranscriptInput = null;
+  let fishSampleSttBtn = null;
+  let fishStatusHintEl = null;
+  let fishSampleFileInput = null;
+
+  function resampleAudioBufferToMono16kWav(audioBuffer) {
+    const targetRate = 16000;
+    const srcRate = audioBuffer.sampleRate || 24000;
+    const maxSrcFrames = Math.min(audioBuffer.length, Math.floor(srcRate * MAX_FISH_CLONE_SECONDS));
+    const numCh = Math.max(1, audioBuffer.numberOfChannels || 1);
+    const monoSrc = new Float32Array(maxSrcFrames);
+    for (let ch = 0; ch < numCh; ch++) {
+      const chData = audioBuffer.getChannelData(ch);
+      for (let i = 0; i < maxSrcFrames; i++) {
+        monoSrc[i] += chData[i] / numCh;
+      }
+    }
+
+    const outLen = Math.max(1, Math.round((maxSrcFrames / srcRate) * targetRate));
+    const ratio = srcRate / targetRate;
+    const pcmBytes = new ArrayBuffer(outLen * 2);
+    const pcmView = new DataView(pcmBytes);
+    for (let i = 0; i < outLen; i++) {
+      const srcPos = i * ratio;
+      const idx = Math.floor(srcPos);
+      const frac = srcPos - idx;
+      const s0 = monoSrc[idx] || 0;
+      const s1 = monoSrc[Math.min(maxSrcFrames - 1, idx + 1)] || s0;
+      const sample = Math.max(-1, Math.min(1, s0 + (s1 - s0) * frac));
+      pcmView.setInt16(i * 2, sample < 0 ? sample * 0x8000 : sample * 0x7fff, true);
+    }
+    return wrapPcm16ToWav(pcmBytes, targetRate, 1);
+  }
+
+  async function processFishSampleFile(file) {
+    if (!file) return;
+    if (file.size > MAX_FISH_RAW_FILE_BYTES) {
+      showToast('Файл больше 15 МБ — возьмите короткий клип 10–30 сек');
+      return;
+    }
+
+    const name = file.name || `sample-${Date.now()}.mp3`;
+    const mime = (file.type || '').toLowerCase();
+    const isMp3 = mime === 'audio/mpeg' || mime === 'audio/mp3' || /\.mp3$/i.test(name);
+    const isWav = mime === 'audio/wav' || mime === 'audio/wave' || mime === 'audio/x-wav' || /\.wav$/i.test(name);
+
+    state.fishSampleLoading = true;
+    syncFishControlsUI();
+
+    try {
+      const rawBuf = await file.arrayBuffer();
+      if (!rawBuf || rawBuf.byteLength < 256) {
+        showToast('Аудиофайл пустой или повреждён');
+        return;
+      }
+
+      let finalBuf = null;
+      let finalFormat = '';
+
+      if (isMp3 && rawBuf.byteLength <= MAX_FISH_DIRECT_BYTES) {
+        finalBuf = rawBuf;
+        finalFormat = 'mp3';
+      } else if (isWav && rawBuf.byteLength <= MAX_FISH_DIRECT_BYTES && parseWavHeaderMetadata(rawBuf)) {
+        finalBuf = rawBuf;
+        finalFormat = 'wav';
+      } else {
+        let decoded = null;
+        try {
+          const ctx = getDecodeAudioContext();
+          if (ctx) {
+            decoded = await ctx.decodeAudioData(rawBuf.slice(0));
+          }
+        } catch (_) {}
+
+        if (decoded) {
+          finalBuf = resampleAudioBufferToMono16kWav(decoded);
+          finalFormat = 'wav';
+        } else if ((isMp3 || isWav) && rawBuf.byteLength <= MAX_FISH_FALLBACK_BYTES) {
+          finalBuf = rawBuf;
+          finalFormat = isMp3 ? 'mp3' : 'wav';
+        } else {
+          showToast('Не удалось декодировать аудио — используйте MP3 или WAV (10–30 сек)');
+          return;
+        }
+      }
+
+      if (!finalBuf || finalBuf.byteLength > MAX_FISH_FALLBACK_BYTES) {
+        showToast('Сэмпл слишком тяжёлый — обрежьте до 10–30 сек речи');
+        return;
+      }
+
+      const base64 = arrayBufferToBase64(finalBuf);
+      const hash = computeSimpleHash(base64);
+      const sampleId = 'fs-' + Date.now() + '-' + Math.floor(Math.random() * 10000);
+      const record = {
+        id: sampleId,
+        name,
+        format: finalFormat,
+        base64,
+        size: finalBuf.byteLength,
+        hash,
+        updatedAt: Date.now()
+      };
+
+      state.fishSamplesById[sampleId] = record;
+      await idbPut('kv', { key: `fishSample:${sampleId}`, value: record });
+
+      state.voiceDraft.fishSampleId = sampleId;
+      state.voiceDraft.fishSampleName = name;
+      state.voiceDraft.fishSampleFormat = finalFormat;
+      state.voiceDraft.fishSampleSize = finalBuf.byteLength;
+      state.voiceDraft.fishSampleHash = hash;
+      state.voiceDraft.fishSampleTranscript = '';
+
+      syncAudioPanelUI();
+      showToast(`Сэмпл: ${name} (${formatFileSizeShort(finalBuf.byteLength)})`);
+    } catch (err) {
+      showToast(err && err.message ? err.message : 'Ошибка загрузки аудиосэмпла');
+    } finally {
+      state.fishSampleLoading = false;
+      syncFishControlsUI();
+    }
+  }
+
+  async function transcribeCurrentFishSample() {
+    if (state.micState !== 'idle' || state.fishSampleSttBusy || state.fishSampleLoading) return;
+    const sampleId = String(state.voiceDraft.fishSampleId || '').trim();
+    if (!sampleId) return;
+
+    const endpoint = buildSttEndpoint();
+    if (endpoint.error) {
+      showToast(endpoint.error);
+      return;
+    }
+
+    state.fishSampleSttBusy = true;
+    syncFishControlsUI();
+
+    try {
+      const sample = await loadFishSampleById(sampleId);
+      if (!sample || !sample.base64) {
+        showToast('Сэмпл не найден в локальной памяти');
+        return;
+      }
+
+      const bytes = base64ToUint8Array(sample.base64);
+      const mimeType = sample.format === 'wav' ? 'audio/wav' : 'audio/mpeg';
+      const ext = sample.format === 'wav' ? '.wav' : '.mp3';
+      const blob = new Blob([bytes], { type: mimeType });
+
+      const sttId = state.sttId;
+      const sttMeta = STT_MODELS.find((s) => s.id === sttId) || STT_MODELS[0];
+      const fd = new FormData();
+      fd.append('file', blob, `fish_sample${ext}`);
+      fd.append('model', sttId);
+
+      const headers = {};
+      if (endpoint.apiKey) headers.Authorization = `Bearer ${endpoint.apiKey}`;
+      if (endpoint.isOpenRouter) {
+        headers['HTTP-Referer'] = window.location.origin || 'https://localhost';
+        headers['X-Title'] = 'OpenRouter PWA';
+      }
+
+      const resp = await fetch(endpoint.url, {
+        method: 'POST',
+        headers,
+        body: fd
+      });
+
+      captureRateLimitHeaders(resp.headers, sttId);
+
+      if (!resp.ok) {
+        const detail = await parseResponseErrorText(resp);
+        throw new Error(`STT ошибка (${resp.status}): ${detail || 'сбой распознавания'}`);
+      }
+
+      const ct = (resp.headers.get('content-type') || '').toLowerCase();
+      let transcript = '';
+      if (ct.includes('application/json')) {
+        const json = await resp.json();
+        transcript = String((json && (json.text || (json.data && json.data.text))) || '').trim();
+      } else {
+        transcript = String(await resp.text()).trim();
+      }
+      transcript = sanitizeTextForLlmHistory(transcript);
+
+      const estSec = Math.max(5, Math.min(60, Math.round((sample.size || 160000) / 16000)));
+      const estCost = sttMeta && sttMeta.usdPerMin ? (estSec / 60) * sttMeta.usdPerMin : 0;
+      recordUsageEntry({
+        type: 'stt',
+        modelId: sttId,
+        modelLabel: sttMeta ? sttMeta.name : sttId,
+        seconds: estSec,
+        cost: estCost,
+        isFree: false
+      });
+      scheduleBalanceRefreshAfterRequest();
+
+      if (!transcript) {
+        showToast('Речь в сэмпле не распознана');
+        return;
+      }
+
+      state.voiceDraft.fishSampleTranscript = transcript;
+      syncFishControlsUI();
+      showToast('Транскрипт сэмпла заполнен');
+    } catch (err) {
+      showToast(err && err.message ? err.message : 'Ошибка транскрибации сэмпла');
+    } finally {
+      state.fishSampleSttBusy = false;
+      syncFishControlsUI();
+    }
+  }
+
+  function clearDraftFishSample() {
+    state.voiceDraft.fishSampleId = '';
+    state.voiceDraft.fishSampleName = '';
+    state.voiceDraft.fishSampleFormat = '';
+    state.voiceDraft.fishSampleSize = 0;
+    state.voiceDraft.fishSampleHash = '';
+    state.voiceDraft.fishSampleTranscript = '';
+    syncAudioPanelUI();
+  }
+
+  function ensureFishAudioControls() {
+    if (fishControlsRoot || !audioPanel || !voiceSelectLabel) return;
+
+    fishVoiceRowRef = voiceSelectLabel.closest('.panel-field-row');
+    if (!fishVoiceRowRef) return;
+
+    fishSampleFileInput = document.createElement('input');
+    fishSampleFileInput.type = 'file';
+    fishSampleFileInput.id = 'fishSampleFileInput';
+    fishSampleFileInput.accept = 'audio/mpeg,audio/wav,audio/mp4,audio/x-m4a,.mp3,.wav,.m4a,.ogg,.aac';
+    fishSampleFileInput.style.display = 'none';
+    appShell.appendChild(fishSampleFileInput);
+
+    fishSampleFileInput.addEventListener('change', () => {
+      const f = fishSampleFileInput.files && fishSampleFileInput.files[0];
+      if (f) processFishSampleFile(f);
+      fishSampleFileInput.value = '';
+    });
+
+    const root = document.createElement('div');
+    root.className = 'fish-audio-controls';
+    root.id = 'fishAudioControls';
+    root.innerHTML = `
+      <div class="panel-field-row fish-id-row" id="fishIdRow">
+        <label class="panel-field-label" for="fishVoiceIdInput">Voice ID:</label>
+        <div class="fish-input-wrap">
+          <input
+            type="text"
+            class="fish-text-input"
+            id="fishVoiceIdInput"
+            placeholder="Fish Audio ID (пусто = дефолт)"
+            autocomplete="off"
+            autocorrect="off"
+            autocapitalize="off"
+            spellcheck="false"
+            enterkeyhint="done"
+          >
+          <button class="fish-clear-x" id="fishVoiceIdClearBtn" type="button" aria-label="Очистить Voice ID">
+            <svg viewBox="0 0 24 24"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
+          </button>
+        </div>
+      </div>
+
+      <div class="panel-field-row">
+        <span class="panel-field-label">Clone:</span>
+        <button class="fish-load-btn" id="fishLoadCustomBtn" type="button">
+          <svg viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="17 8 12 3 7 8"></polyline><line x1="12" y1="3" x2="12" y2="15"></line></svg>
+          <span>Load Custom (MP3 / WAV)</span>
+        </button>
+        <div class="fish-sample-pill" id="fishSamplePill" style="display:none;">
+          <span class="fish-sample-badge" id="fishSampleBadge">MP3</span>
+          <div class="fish-sample-meta">
+            <span class="fish-sample-name" id="fishSampleName">sample.mp3</span>
+            <span class="fish-sample-sub" id="fishSampleSub">0 КБ · приоритет над ID</span>
+          </div>
+          <button class="fish-mini-btn" id="fishSampleReplaceBtn" type="button">Файл</button>
+          <button class="fish-mini-btn is-icon" id="fishSampleClearBtn" type="button" aria-label="Убрать сэмпл">
+            <svg viewBox="0 0 24 24"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
+          </button>
+        </div>
+      </div>
+
+      <div class="fish-transcript-row" id="fishTranscriptRow">
+        <label class="panel-field-label" for="fishTranscriptInput">Text:</label>
+        <div class="fish-input-wrap">
+          <input
+            type="text"
+            class="fish-text-input"
+            id="fishTranscriptInput"
+            placeholder="Транскрипт сэмпла (опц.)"
+            autocomplete="off"
+            enterkeyhint="done"
+          >
+        </div>
+        <button class="fish-stt-btn" id="fishSampleSttBtn" type="button" title="Распознать текст сэмпла через STT">STT</button>
+      </div>
+
+      <div class="fish-status-hint" id="fishStatusHint"></div>
+    `;
+
+    fishVoiceRowRef.insertAdjacentElement('afterend', root);
+
+    fishControlsRoot = root;
+    fishIdRowEl = root.querySelector('#fishIdRow');
+    fishVoiceIdInput = root.querySelector('#fishVoiceIdInput');
+    fishVoiceIdClearBtn = root.querySelector('#fishVoiceIdClearBtn');
+    fishLoadCustomBtn = root.querySelector('#fishLoadCustomBtn');
+    fishSamplePillEl = root.querySelector('#fishSamplePill');
+    fishSampleBadgeEl = root.querySelector('#fishSampleBadge');
+    fishSampleNameEl = root.querySelector('#fishSampleName');
+    fishSampleSubEl = root.querySelector('#fishSampleSub');
+    fishSampleReplaceBtn = root.querySelector('#fishSampleReplaceBtn');
+    fishSampleClearBtn = root.querySelector('#fishSampleClearBtn');
+    fishTranscriptRowEl = root.querySelector('#fishTranscriptRow');
+    fishTranscriptInput = root.querySelector('#fishTranscriptInput');
+    fishSampleSttBtn = root.querySelector('#fishSampleSttBtn');
+    fishStatusHintEl = root.querySelector('#fishStatusHint');
+
+    fishVoiceIdInput.addEventListener('input', () => {
+      state.voiceDraft.fishVoiceId = fishVoiceIdInput.value.trim();
+      syncFishControlsUI();
+    });
+    fishVoiceIdInput.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        fishVoiceIdInput.blur();
+      }
+    });
+
+    fishVoiceIdClearBtn.addEventListener('pointerdown', (e) => {
+      if (state.micState !== 'idle') return;
+      e.preventDefault();
+    });
+    fishVoiceIdClearBtn.addEventListener('click', () => {
+      if (state.micState !== 'idle') return;
+      state.voiceDraft.fishVoiceId = '';
+      fishVoiceIdInput.value = '';
+      syncFishControlsUI();
+      fishVoiceIdInput.focus();
+    });
+
+    const openPicker = () => {
+      if (state.micState !== 'idle' || state.fishSampleLoading) return;
+      fishSampleFileInput.value = '';
+      fishSampleFileInput.click();
+    };
+    fishLoadCustomBtn.addEventListener('click', openPicker);
+    fishSampleReplaceBtn.addEventListener('click', openPicker);
+
+    fishSampleClearBtn.addEventListener('click', () => {
+      if (state.micState !== 'idle') return;
+      clearDraftFishSample();
+    });
+
+    fishTranscriptInput.addEventListener('input', () => {
+      state.voiceDraft.fishSampleTranscript = fishTranscriptInput.value;
+    });
+    fishTranscriptInput.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        fishTranscriptInput.blur();
+      }
+    });
+
+    fishSampleSttBtn.addEventListener('click', () => {
+      transcribeCurrentFishSample();
+    });
+  }
+
+  function syncFishControlsDisabledState() {
+    if (!fishControlsRoot) return;
+    const locked = state.micState !== 'idle';
+    if (fishLoadCustomBtn) fishLoadCustomBtn.disabled = locked || state.fishSampleLoading;
+    if (fishSampleReplaceBtn) fishSampleReplaceBtn.disabled = locked || state.fishSampleLoading;
+    if (fishSampleClearBtn) fishSampleClearBtn.disabled = locked || state.fishSampleLoading;
+    if (fishSampleSttBtn) {
+      fishSampleSttBtn.disabled = locked || state.fishSampleSttBusy || state.fishSampleLoading || !state.voiceDraft.fishSampleId;
+      fishSampleSttBtn.textContent = state.fishSampleSttBusy ? '…' : 'STT';
+    }
+  }
+
+  function syncFishControlsUI() {
+    ensureFishAudioControls();
+    if (!fishControlsRoot) return;
+
+    const isFish = isFishTtsModel(state.ttsId);
+    if (fishVoiceRowRef) {
+      fishVoiceRowRef.style.display = isFish ? 'none' : '';
+    }
+    fishControlsRoot.classList.toggle('visible', isFish);
+    if (!isFish) return;
+
+    const d = state.voiceDraft || {};
+    const voiceId = String(d.fishVoiceId || '');
+    const hasSample = Boolean(d.fishSampleId);
+
+    if (fishVoiceIdInput && fishVoiceIdInput.value !== voiceId) {
+      fishVoiceIdInput.value = voiceId;
+    }
+    if (fishVoiceIdClearBtn) {
+      fishVoiceIdClearBtn.classList.toggle('visible', voiceId.length > 0);
+    }
+    if (fishIdRowEl) {
+      fishIdRowEl.classList.toggle('sample-overrides', hasSample);
+    }
+
+    if (fishLoadCustomBtn) {
+      fishLoadCustomBtn.style.display = hasSample ? 'none' : 'inline-flex';
+      const lbl = fishLoadCustomBtn.querySelector('span');
+      if (lbl) {
+        lbl.textContent = state.fishSampleLoading ? 'Обработка файла…' : 'Load Custom (MP3 / WAV)';
+      }
+    }
+
+    if (fishSamplePillEl) {
+      fishSamplePillEl.style.display = hasSample ? 'flex' : 'none';
+      if (hasSample) {
+        if (fishSampleBadgeEl) fishSampleBadgeEl.textContent = (d.fishSampleFormat || 'MP3').toUpperCase();
+        if (fishSampleNameEl) fishSampleNameEl.textContent = d.fishSampleName || 'custom_sample';
+        if (fishSampleSubEl) {
+          fishSampleSubEl.textContent = `${formatFileSizeShort(d.fishSampleSize || 0)} · приоритет над ID`;
+        }
+      }
+    }
+
+    if (fishTranscriptRowEl) {
+      fishTranscriptRowEl.classList.toggle('visible', hasSample);
+    }
+    if (fishTranscriptInput && fishTranscriptInput.value !== (d.fishSampleTranscript || '')) {
+      fishTranscriptInput.value = d.fishSampleTranscript || '';
+    }
+
+    if (fishStatusHintEl) {
+      if (hasSample) {
+        fishStatusHintEl.textContent = 'Режим: клон из сэмпла (10–30 сек речи, текст улучшает точность)';
+      } else if (voiceId.trim()) {
+        fishStatusHintEl.textContent = 'Режим: голос из библиотеки Fish Audio по ID';
+      } else {
+        fishStatusHintEl.textContent = 'Вставь ID с fish.audio или загрузи MP3/WAV (пусто = дефолт)';
+      }
+    }
+
+    syncFishControlsDisabledState();
+  }
+
   function syncAudioPanelUI() {
     ensureTtsSamplingSliders();
+    ensureFishAudioControls();
 
     const d = state.voiceDraft;
     const ttsObj = TTS_MODELS.find((t) => t.id === state.ttsId) || TTS_MODELS[0];
@@ -6474,6 +7310,7 @@
     if (ttsTopKVal) ttsTopKVal.textContent = String(topKNum);
 
     syncTtsSamplingSlidersDisabledState();
+    syncFishControlsUI();
 
     document.querySelectorAll('#voicePresetGroup .panel-preset-btn').forEach((b) => {
       b.classList.toggle('active', b.dataset.voicePreset === state.activeVoicePreset);
@@ -6489,14 +7326,17 @@
       state.activeVoicePreset = btn.dataset.voicePreset;
       const saved = state.voicePresets[state.activeVoicePreset];
       if (saved) {
-        state.voiceDraft = {
+        state.voiceDraft = Object.assign({
           voice: saved.voice,
           speed: saved.speed,
           pitch: saved.pitch,
           temperature: clampTtsTemperature(saved.temperature),
           topP: clampTtsTopP(saved.topP),
           topK: clampTtsTopK(saved.topK)
-        };
+        }, extractFishPresetFields(saved));
+        if (state.voiceDraft.fishSampleId) {
+          loadFishSampleById(state.voiceDraft.fishSampleId);
+        }
       }
       syncAudioPanelUI();
       applyLiveSpeedToPlayingAudio();
@@ -6550,14 +7390,19 @@
     state.voiceDraft.topP = topPNum;
     state.voiceDraft.topK = topKNum;
 
-    state.voicePresets[state.activeVoicePreset] = {
+    const fishFields = extractFishPresetFields(state.voiceDraft);
+    fishFields.fishVoiceId = fishFields.fishVoiceId.trim();
+    fishFields.fishSampleTranscript = fishFields.fishSampleTranscript.trim();
+    Object.assign(state.voiceDraft, fishFields);
+
+    state.voicePresets[state.activeVoicePreset] = Object.assign({
       voice: state.voiceDraft.voice,
       speed: state.voiceDraft.speed,
       pitch: state.voiceDraft.pitch,
       temperature: tempNum,
       topP: topPNum,
       topK: topKNum
-    };
+    }, fishFields);
     persistSettings(true);
     saveVoicePresetBtn.textContent = 'Saved';
     saveVoicePresetBtn.classList.add('saved');
@@ -6566,7 +7411,12 @@
       saveVoicePresetBtn.textContent = 'Save';
       saveVoicePresetBtn.classList.remove('saved');
     }, 1200);
-    const vName = resolveVoiceDisplayName(state.ttsId, state.voiceDraft.voice);
+    let vName = resolveVoiceDisplayName(state.ttsId, state.voiceDraft.voice);
+    if (isFishTtsModel(state.ttsId)) {
+      if (fishFields.fishSampleId) vName = `Clone (${fishFields.fishSampleName || 'sample'})`;
+      else if (fishFields.fishVoiceId) vName = `ID ${fishFields.fishVoiceId.slice(0, 10)}…`;
+      else vName = 'Fish Default';
+    }
     const extra = ttsModelSupportsSamplingParams(state.ttsId)
       ? ` · T ${tempNum.toFixed(2)} / P ${topPNum.toFixed(2)} / K ${topKNum}`
       : '';
@@ -6686,7 +7536,7 @@
     if (personaTtsTagsToggleBtn && personaTtsTagsHintEl && personaTtsTagsBoxEl) {
       const on = Boolean(state.personaDraft.ttsTags);
       personaTtsTagsToggleBtn.setAttribute('aria-checked', String(on));
-      personaTtsTagsHintEl.textContent = on ? 'Скрыты · Grok <> / Gemini []' : 'Выкл';
+      personaTtsTagsHintEl.textContent = on ? 'Скрыты · Grok <> / Gemini, Fish []' : 'Выкл';
       personaTtsTagsHintEl.style.color = on ? 'var(--text-level)' : 'var(--text-meta)';
       personaTtsTagsBoxEl.style.backgroundColor = on ? 'var(--pill-light-bg)' : 'var(--bg-checkbox-off)';
       const svg = personaTtsTagsBoxEl.querySelector('svg');
@@ -9006,14 +9856,14 @@
         Object.keys(state.voicePresets).forEach((k) => {
           if (s.voicePresets[k]) {
             const vp = s.voicePresets[k];
-            state.voicePresets[k] = {
+            state.voicePresets[k] = Object.assign({
               voice: vp.voice || state.voicePresets[k].voice,
               speed: Number(vp.speed) || 1.0,
               pitch: Number(vp.pitch) || 1.0,
               temperature: vp.temperature !== undefined ? clampTtsTemperature(vp.temperature) : TTS_SAMPLING_DEFAULTS.temperature,
               topP: vp.topP !== undefined ? clampTtsTopP(vp.topP) : TTS_SAMPLING_DEFAULTS.topP,
               topK: vp.topK !== undefined ? clampTtsTopK(vp.topK) : TTS_SAMPLING_DEFAULTS.topK
-            };
+            }, extractFishPresetFields(vp));
           }
         });
       }
@@ -9022,14 +9872,17 @@
       }
       const activeVp = state.voicePresets[state.activeVoicePreset];
       if (activeVp) {
-        state.voiceDraft = {
+        state.voiceDraft = Object.assign({
           voice: activeVp.voice,
           speed: activeVp.speed,
           pitch: activeVp.pitch,
           temperature: clampTtsTemperature(activeVp.temperature),
           topP: clampTtsTopP(activeVp.topP),
           topK: clampTtsTopK(activeVp.topK)
-        };
+        }, extractFishPresetFields(activeVp));
+        if (state.voiceDraft.fishSampleId) {
+          await loadFishSampleById(state.voiceDraft.fishSampleId);
+        }
       }
 
       if (Array.isArray(s.personas) && s.personas.length === 4) {
