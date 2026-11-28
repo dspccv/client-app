@@ -3754,7 +3754,11 @@
     updateScrubBarUI();
   });
 
-  let sharedDecodeAudioCtx = null;
+  const IS_LITTLE_ENDIAN = (function () {
+    const b = new ArrayBuffer(2);
+    new DataView(b).setInt16(0, 256, true);
+    return new Int16Array(b)[0] === 256;
+  })();
   const ttsOriginalWavCache = new Map();
   const MAX_TTS_CACHE_ITEMS = 40;
 
@@ -3772,24 +3776,47 @@
     try { audioEl.mozPreservesPitch = enabled; } catch (_) {}
   }
 
-  function getDecodeAudioContext() {
+  // Zero-leak audio decoder: prefers OfflineAudioContext (never wakes CoreAudio hardware thread),
+  // and if falling back to AudioContext, always closes it immediately in finally.
+  async function decodeAudioBufferDisposable(rawArrayBuf) {
+    if (!rawArrayBuf || rawArrayBuf.byteLength < 64) return null;
+
+    const OAC = window.OfflineAudioContext || window.webkitOfflineAudioContext;
+    if (OAC) {
+      try {
+        const offlineCtx = new OAC(1, 1, 24000);
+        const decoded = await new Promise((resolve, reject) => {
+          const p = offlineCtx.decodeAudioData(rawArrayBuf.slice(0), resolve, reject);
+          if (p && typeof p.then === 'function') {
+            p.then(resolve, reject);
+          }
+        });
+        if (decoded) return decoded;
+      } catch (_) {}
+    }
+
     const AC = window.AudioContext || window.webkitAudioContext;
     if (!AC) return null;
-    if (!sharedDecodeAudioCtx || sharedDecodeAudioCtx.state === 'closed') {
-      sharedDecodeAudioCtx = new AC();
+    let tempCtx = null;
+    try {
+      tempCtx = new AC();
+      return await new Promise((resolve, reject) => {
+        const p = tempCtx.decodeAudioData(rawArrayBuf.slice(0), resolve, reject);
+        if (p && typeof p.then === 'function') {
+          p.then(resolve, reject);
+        }
+      });
+    } catch (_) {
+      return null;
+    } finally {
+      if (tempCtx && tempCtx.state !== 'closed' && typeof tempCtx.close === 'function') {
+        try { tempCtx.close().catch(() => {}); } catch (_) {}
+      }
     }
-    return sharedDecodeAudioCtx;
   }
 
   function closeDecodeAudioContext() {
-    if (!sharedDecodeAudioCtx) return;
-    const ctx = sharedDecodeAudioCtx;
-    sharedDecodeAudioCtx = null;
-    try {
-      if (ctx.state !== 'closed' && typeof ctx.close === 'function') {
-        ctx.close().catch(() => {});
-      }
-    } catch (_) {}
+    // No persistent AudioContext is kept alive; decoding uses disposable OfflineAudioContext.
   }
 
   // Must be called synchronously inside a user tap handler on iOS Safari
@@ -3798,11 +3825,6 @@
       releaseMicStreamAndRestoreAudio(false);
     }
     setAudioSessionType('playback');
-    try {
-      if (sharedDecodeAudioCtx && sharedDecodeAudioCtx.state === 'suspended') {
-        sharedDecodeAudioCtx.resume().catch(() => {});
-      }
-    } catch (_) {}
 
     if (forceSilentPrime || !state.ttsPlayingMsgId) {
       try {
@@ -4082,12 +4104,20 @@
     return wavBuf;
   }
 
-  function encodeAudioBufferToWav(audioBuffer) {
-    const numChannels = Math.min(2, audioBuffer.numberOfChannels || 1);
-    const sampleRate = audioBuffer.sampleRate || 24000;
-    const numFrames = audioBuffer.length;
-    const blockAlign = numChannels * 2;
-    const dataSize = numFrames * blockAlign;
+  function encodeAudioBufferToMonoWav(audioBuffer, maxTargetRate = 24000, maxSeconds = 0) {
+    const srcRate = audioBuffer.sampleRate || 24000;
+    const targetRate = srcRate > maxTargetRate ? maxTargetRate : srcRate;
+    const srcFrames = maxSeconds > 0
+      ? Math.min(audioBuffer.length, Math.floor(srcRate * maxSeconds))
+      : audioBuffer.length;
+    const numCh = Math.max(1, audioBuffer.numberOfChannels || 1);
+    const ch0 = audioBuffer.getChannelData(0);
+    const ch1 = numCh > 1 ? audioBuffer.getChannelData(1) : null;
+
+    const outLen = targetRate === srcRate
+      ? srcFrames
+      : Math.max(1, Math.round((srcFrames / srcRate) * targetRate));
+    const dataSize = outLen * 2;
     const wavBuf = new ArrayBuffer(44 + dataSize);
     const view = new DataView(wavBuf);
     const writeStr = (off, s) => {
@@ -4099,62 +4129,114 @@
     writeStr(12, 'fmt ');
     view.setUint32(16, 16, true);
     view.setUint16(20, 1, true);
-    view.setUint16(22, numChannels, true);
-    view.setUint32(24, sampleRate, true);
-    view.setUint32(28, sampleRate * blockAlign, true);
-    view.setUint16(32, blockAlign, true);
+    view.setUint16(22, 1, true); // mono
+    view.setUint32(24, targetRate, true);
+    view.setUint32(28, targetRate * 2, true);
+    view.setUint16(32, 2, true);
     view.setUint16(34, 16, true);
     writeStr(36, 'data');
     view.setUint32(40, dataSize, true);
 
-    const channels = [];
-    for (let ch = 0; ch < numChannels; ch++) {
-      channels.push(audioBuffer.getChannelData(ch));
-    }
-
-    let pos = 44;
-    for (let i = 0; i < numFrames; i++) {
-      for (let ch = 0; ch < numChannels; ch++) {
-        const sample = Math.max(-1, Math.min(1, channels[ch][i] || 0));
-        view.setInt16(pos, sample < 0 ? sample * 0x8000 : sample * 0x7fff, true);
-        pos += 2;
+    const outI16 = IS_LITTLE_ENDIAN ? new Int16Array(wavBuf, 44, outLen) : null;
+    if (targetRate === srcRate) {
+      for (let i = 0; i < outLen; i++) {
+        let s = ch1 ? (ch0[i] + ch1[i]) * 0.5 : ch0[i];
+        if (s > 1) s = 1;
+        else if (s < -1) s = -1;
+        const v = s < 0 ? (s * 0x8000) | 0 : (s * 0x7fff) | 0;
+        if (outI16) outI16[i] = v;
+        else view.setInt16(44 + i * 2, v, true);
+      }
+    } else {
+      const ratio = srcRate / targetRate;
+      const lastSrcIdx = Math.max(0, srcFrames - 1);
+      for (let i = 0; i < outLen; i++) {
+        const srcPos = i * ratio;
+        const idx = srcPos | 0;
+        const frac = srcPos - idx;
+        const idxNext = idx < lastSrcIdx ? idx + 1 : lastSrcIdx;
+        const s0 = ch1 ? (ch0[idx] + ch1[idx]) * 0.5 : ch0[idx];
+        const s1 = ch1 ? (ch0[idxNext] + ch1[idxNext]) * 0.5 : ch0[idxNext];
+        let s = s0 + (s1 - s0) * frac;
+        if (s > 1) s = 1;
+        else if (s < -1) s = -1;
+        const v = s < 0 ? (s * 0x8000) | 0 : (s * 0x7fff) | 0;
+        if (outI16) outI16[i] = v;
+        else view.setInt16(44 + i * 2, v, true);
       }
     }
     return wavBuf;
   }
 
-  async function normalizeToCanonicalWav(rawArrayBuf, contentType = '', fallbackPcmRate = 0) {
+  async function ensureCanonicalPatchableWav(canonical) {
+    if (!canonical || canonical.isPatchableWav || !canonical.originalWav) {
+      return canonical;
+    }
+    if (canonical._decodePromise) {
+      return canonical._decodePromise;
+    }
+    canonical._decodePromise = (async () => {
+      try {
+        const decoded = await decodeAudioBufferDisposable(canonical.originalWav);
+        if (decoded) {
+          const wavBuf = encodeAudioBufferToMonoWav(decoded, 24000, 0);
+          const meta = parseWavHeaderMetadata(wavBuf);
+          if (meta) {
+            canonical.originalWav = wavBuf;
+            canonical.isPatchableWav = true;
+            canonical.needsDecodeForPitch = false;
+            canonical.mimeType = 'audio/wav';
+            canonical.origSampleRate = meta.origSampleRate;
+            canonical.blockAlign = meta.blockAlign;
+            canonical.sampleRateOffset = meta.sampleRateOffset;
+            canonical.byteRateOffset = meta.byteRateOffset;
+            canonical.numChannels = meta.numChannels;
+            canonical.bitsPerSample = meta.bitsPerSample;
+          }
+        }
+      } catch (_) {}
+      canonical._decodePromise = null;
+      return canonical;
+    })();
+    return canonical._decodePromise;
+  }
+
+  async function normalizeToCanonicalWav(rawArrayBuf, contentType = '', fallbackPcmRate = 0, needPitchWav = false) {
     const existingMeta = parseWavHeaderMetadata(rawArrayBuf);
     if (existingMeta) {
-      return Object.assign({ originalWav: rawArrayBuf, isPatchableWav: true, mimeType: 'audio/wav' }, existingMeta);
+      return Object.assign({ originalWav: rawArrayBuf, isPatchableWav: true, needsDecodeForPitch: false, mimeType: 'audio/wav' }, existingMeta);
     }
 
     if (fallbackPcmRate > 0 && (!contentType || contentType.includes('pcm') || contentType.includes('octet-stream'))) {
       const wrapped = wrapPcm16ToWav(rawArrayBuf, fallbackPcmRate, 1);
       const meta = parseWavHeaderMetadata(wrapped);
       if (meta) {
-        return Object.assign({ originalWav: wrapped, isPatchableWav: true, mimeType: 'audio/wav' }, meta);
+        return Object.assign({ originalWav: wrapped, isPatchableWav: true, needsDecodeForPitch: false, mimeType: 'audio/wav' }, meta);
       }
     }
 
-    // Non-WAV audio (MP3/OGG/AAC): decode once into pristine 16-bit PCM WAV
-    try {
-      const ctx = getDecodeAudioContext();
-      if (ctx) {
-        const decoded = await ctx.decodeAudioData(rawArrayBuf.slice(0));
-        const wavBuf = encodeAudioBufferToWav(decoded);
-        const meta = parseWavHeaderMetadata(wavBuf);
-        if (meta) {
-          return Object.assign({ originalWav: wavBuf, isPatchableWav: true, mimeType: 'audio/wav' }, meta);
-        }
-      }
-    } catch (_) {}
+    const mimeType = contentType && contentType.startsWith('audio/') ? contentType.split(';')[0] : 'audio/mpeg';
 
-    // Last-resort fallback if browser cannot decode compressed format via WebAudio
+    // When Pitch === 1.00x, keep compressed MP3 untouched (zero CPU decode, ~10x less RAM/IDB).
+    // If Pitch !== 1.00x (now or dragged later), decode once into compact 24 kHz mono WAV.
+    if (needPitchWav) {
+      try {
+        const decoded = await decodeAudioBufferDisposable(rawArrayBuf);
+        if (decoded) {
+          const wavBuf = encodeAudioBufferToMonoWav(decoded, 24000, 0);
+          const meta = parseWavHeaderMetadata(wavBuf);
+          if (meta) {
+            return Object.assign({ originalWav: wavBuf, isPatchableWav: true, needsDecodeForPitch: false, mimeType: 'audio/wav' }, meta);
+          }
+        }
+      } catch (_) {}
+    }
+
     return {
       originalWav: rawArrayBuf,
       isPatchableWav: false,
-      mimeType: contentType && contentType.startsWith('audio/') ? contentType.split(';')[0] : 'audio/mpeg',
+      needsDecodeForPitch: true,
+      mimeType,
       origSampleRate: 24000,
       blockAlign: 2,
       sampleRateOffset: 24,
@@ -4573,6 +4655,7 @@
     const canonical = {
       originalWav: wavBuf,
       isPatchableWav: Boolean(rec.isPatchableWav),
+      needsDecodeForPitch: !Boolean(rec.isPatchableWav),
       mimeType: rec.mimeType || 'audio/wav',
       origSampleRate: Number(rec.origSampleRate) || 24000,
       blockAlign: Number(rec.blockAlign) || 2,
@@ -4861,7 +4944,8 @@
       throw new Error('TTS вернул пустое аудио');
     }
 
-    const canonical = await normalizeToCanonicalWav(rawBuf, contentType, fallbackPcmRate);
+    const needPitchWav = Math.abs((Number(state.voiceDraft.pitch) || 1.0) - 1.0) >= 0.001;
+    const canonical = await normalizeToCanonicalWav(rawBuf, contentType, fallbackPcmRate, needPitchWav);
     putTtsCache(cacheKey, canonical);
 
     let estCost = 0;
@@ -4944,13 +5028,28 @@
   }
 
   function repatchPlayingChunkWithCurrentPitch(forcePlay = false) {
-    if (!state.ttsPlayingMsgId || !state.ttsCurrentChunk || !state.ttsCurrentChunk.isPatchableWav) return;
+    if (!state.ttsPlayingMsgId || !state.ttsCurrentChunk) return;
+    const chunk = state.ttsCurrentChunk;
+    const desiredPitch = Math.max(0.75, Math.min(1.25, Number(state.voiceDraft.pitch) || 1.0));
+    const needsPitchPatch = Math.abs(desiredPitch - 1.0) >= 0.001;
+
+    if (!chunk.isPatchableWav && !chunk.needsDecodeForPitch) return;
     if (state.ttsPaused && !forcePlay) {
       state.ttsPitchChangedWhilePaused = true;
       return;
     }
 
     const sessionId = state.ttsSessionId;
+    if (!chunk.isPatchableWav && needsPitchPatch) {
+      ensureCanonicalPatchableWav(chunk).then(() => {
+        if (state.ttsSessionId !== sessionId || state.ttsCurrentChunk !== chunk) return;
+        if (chunk.isPatchableWav) {
+          repatchPlayingChunkWithCurrentPitch(forcePlay);
+        }
+      });
+      return;
+    }
+
     const rawTime = Number.isFinite(ttsAudio.currentTime) && ttsAudio.currentTime > 0
       ? ttsAudio.currentTime
       : (state.ttsPausedTime || 0);
@@ -4960,7 +5059,7 @@
     const progress = rawDur > 0 ? Math.max(0, Math.min(0.98, rawTime / rawDur)) : 0;
 
     const { blob, appliedPitch, playbackRate } = buildPatchedPlaybackSource(
-      state.ttsCurrentChunk,
+      chunk,
       state.voiceDraft.speed,
       state.voiceDraft.pitch
     );
@@ -5027,8 +5126,9 @@
 
     const desiredPitch = Math.max(0.75, Math.min(1.25, Number(state.voiceDraft.pitch) || 1.0));
     const pitchDiff = Math.abs(desiredPitch - (state.ttsAppliedPitch || 1.0));
+    const canPitchRepatch = state.ttsCurrentChunk.isPatchableWav || state.ttsCurrentChunk.needsDecodeForPitch;
 
-    if (state.ttsCurrentChunk.isPatchableWav && (state.ttsPitchChangedWhilePaused || pitchDiff > 0.006)) {
+    if (canPitchRepatch && (state.ttsPitchChangedWhilePaused || pitchDiff > 0.006)) {
       repatchPlayingChunkWithCurrentPitch(true);
       return true;
     }
@@ -5315,6 +5415,11 @@
           startFrac = req.chunkFrac;
           startPaused = Boolean(req.paused);
           continue;
+        }
+
+        if (Math.abs((Number(state.voiceDraft.pitch) || 1.0) - 1.0) >= 0.001 && !canonical.isPatchableWav && canonical.needsDecodeForPitch) {
+          await ensureCanonicalPatchableWav(canonical);
+          if (state.ttsSessionId !== sessionId) return;
         }
 
         state.ttsActiveChunkIndex = i;
@@ -6842,9 +6947,9 @@
 
   /* ---- Fish Audio Voice ID & Custom Clone Sample Controls ---- */
   const MAX_FISH_RAW_FILE_BYTES = 15 * 1024 * 1024;
-  const MAX_FISH_DIRECT_BYTES = 1536 * 1024; // 1.5 MB direct passthrough for MP3/WAV
-  const MAX_FISH_FALLBACK_BYTES = 4 * 1024 * 1024;
-  const MAX_FISH_CLONE_SECONDS = 45;
+  const MAX_FISH_DIRECT_BYTES = 640 * 1024; // 640 KB direct passthrough; heavier files resample to <=20s 16k mono WAV
+  const MAX_FISH_FALLBACK_BYTES = 2 * 1024 * 1024;
+  const MAX_FISH_CLONE_SECONDS = 20;
 
   let fishControlsRoot = null;
   let fishVoiceRowRef = null;
@@ -6865,38 +6970,13 @@
   let fishSampleFileInput = null;
 
   function resampleAudioBufferToMono16kWav(audioBuffer) {
-    const targetRate = 16000;
-    const srcRate = audioBuffer.sampleRate || 24000;
-    const maxSrcFrames = Math.min(audioBuffer.length, Math.floor(srcRate * MAX_FISH_CLONE_SECONDS));
-    const numCh = Math.max(1, audioBuffer.numberOfChannels || 1);
-    const monoSrc = new Float32Array(maxSrcFrames);
-    for (let ch = 0; ch < numCh; ch++) {
-      const chData = audioBuffer.getChannelData(ch);
-      for (let i = 0; i < maxSrcFrames; i++) {
-        monoSrc[i] += chData[i] / numCh;
-      }
-    }
-
-    const outLen = Math.max(1, Math.round((maxSrcFrames / srcRate) * targetRate));
-    const ratio = srcRate / targetRate;
-    const pcmBytes = new ArrayBuffer(outLen * 2);
-    const pcmView = new DataView(pcmBytes);
-    for (let i = 0; i < outLen; i++) {
-      const srcPos = i * ratio;
-      const idx = Math.floor(srcPos);
-      const frac = srcPos - idx;
-      const s0 = monoSrc[idx] || 0;
-      const s1 = monoSrc[Math.min(maxSrcFrames - 1, idx + 1)] || s0;
-      const sample = Math.max(-1, Math.min(1, s0 + (s1 - s0) * frac));
-      pcmView.setInt16(i * 2, sample < 0 ? sample * 0x8000 : sample * 0x7fff, true);
-    }
-    return wrapPcm16ToWav(pcmBytes, targetRate, 1);
+    return encodeAudioBufferToMonoWav(audioBuffer, 16000, MAX_FISH_CLONE_SECONDS);
   }
 
   async function processFishSampleFile(file) {
     if (!file) return;
     if (file.size > MAX_FISH_RAW_FILE_BYTES) {
-      showToast('Файл больше 15 МБ — возьмите короткий клип 10–30 сек');
+      showToast('Файл больше 15 МБ — возьмите короткий клип 10–20 сек');
       return;
     }
 
@@ -6925,13 +7005,7 @@
         finalBuf = rawBuf;
         finalFormat = 'wav';
       } else {
-        let decoded = null;
-        try {
-          const ctx = getDecodeAudioContext();
-          if (ctx) {
-            decoded = await ctx.decodeAudioData(rawBuf.slice(0));
-          }
-        } catch (_) {}
+        const decoded = await decodeAudioBufferDisposable(rawBuf);
 
         if (decoded) {
           finalBuf = resampleAudioBufferToMono16kWav(decoded);
@@ -6940,13 +7014,13 @@
           finalBuf = rawBuf;
           finalFormat = isMp3 ? 'mp3' : 'wav';
         } else {
-          showToast('Не удалось декодировать аудио — используйте MP3 или WAV (10–30 сек)');
+          showToast('Не удалось декодировать аудио — используйте MP3 или WAV (10–20 сек)');
           return;
         }
       }
 
       if (!finalBuf || finalBuf.byteLength > MAX_FISH_FALLBACK_BYTES) {
-        showToast('Сэмпл слишком тяжёлый — обрежьте до 10–30 сек речи');
+        showToast('Сэмпл слишком тяжёлый — обрежьте до 10–20 сек речи');
         return;
       }
 
@@ -7297,7 +7371,7 @@
 
     if (fishStatusHintEl) {
       if (hasSample) {
-        fishStatusHintEl.textContent = 'Режим: клон из сэмпла (10–30 сек речи, текст улучшает точность)';
+        fishStatusHintEl.textContent = 'Режим: клон из сэмпла (до 20 сек речи, текст улучшает точность)';
       } else if (voiceId.trim()) {
         fishStatusHintEl.textContent = 'Режим: голос из библиотеки Fish Audio по ID';
       } else {
