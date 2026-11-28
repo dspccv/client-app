@@ -120,108 +120,47 @@
     };
   }
 
-  const GEMINI_TTS_SAMPLING_DEFAULTS = {
+  const TTS_SAMPLING_DEFAULTS = {
     temperature: 1.00,
     topP: 0.95,
     topK: 40
   };
 
-  const FISH_TTS_SAMPLING_DEFAULTS = {
-    temperature: 0.70,
-    topP: 0.75,
-    topK: 40
-  };
-
-  const TTS_SAMPLING_DEFAULTS = GEMINI_TTS_SAMPLING_DEFAULTS;
-
-  function isGeminiTtsModelId(ttsId) {
-    return String(ttsId || '').toLowerCase().startsWith('google/gemini-');
-  }
-
-  function getTtsSamplingDefaultsForModel(ttsId) {
-    const lower = String(ttsId || '').toLowerCase();
-    if (lower.startsWith('fish-audio/')) {
-      return FISH_TTS_SAMPLING_DEFAULTS;
-    }
-    return GEMINI_TTS_SAMPLING_DEFAULTS;
-  }
-
-  function clampTtsTemperature(v, fallback = GEMINI_TTS_SAMPLING_DEFAULTS.temperature) {
-    const def = clampTtsTemperatureFallback(fallback);
+  function clampTtsTemperature(v) {
     const n = Number(v);
-    if (!Number.isFinite(n)) return def;
+    if (!Number.isFinite(n)) return TTS_SAMPLING_DEFAULTS.temperature;
     return Math.round(Math.max(0.0, Math.min(2.0, n)) * 100) / 100;
   }
 
-  function clampTtsTemperatureFallback(fb) {
-    const n = Number(fb);
-    if (!Number.isFinite(n)) return GEMINI_TTS_SAMPLING_DEFAULTS.temperature;
-    return Math.round(Math.max(0.0, Math.min(2.0, n)) * 100) / 100;
-  }
-
-  function clampTtsTopP(v, fallback = GEMINI_TTS_SAMPLING_DEFAULTS.topP) {
-    const def = clampTtsTopPFallback(fallback);
+  function clampTtsTopP(v) {
     const n = Number(v);
-    if (!Number.isFinite(n)) return def;
+    if (!Number.isFinite(n)) return TTS_SAMPLING_DEFAULTS.topP;
     return Math.round(Math.max(0.01, Math.min(1.0, n)) * 100) / 100;
   }
 
-  function clampTtsTopPFallback(fb) {
-    const n = Number(fb);
-    if (!Number.isFinite(n)) return GEMINI_TTS_SAMPLING_DEFAULTS.topP;
-    return Math.round(Math.max(0.01, Math.min(1.0, n)) * 100) / 100;
-  }
-
-  function clampTtsTopK(v, fallback = GEMINI_TTS_SAMPLING_DEFAULTS.topK) {
-    const def = clampTtsTopKFallback(fallback);
+  function clampTtsTopK(v) {
     const n = Number(v);
-    if (!Number.isFinite(n)) return def;
-    return Math.round(Math.max(1, Math.min(100, n)));
-  }
-
-  function clampTtsTopKFallback(fb) {
-    const n = Number(fb);
-    if (!Number.isFinite(n)) return GEMINI_TTS_SAMPLING_DEFAULTS.topK;
+    if (!Number.isFinite(n)) return TTS_SAMPLING_DEFAULTS.topK;
     return Math.round(Math.max(1, Math.min(100, n)));
   }
 
   function ttsModelSupportsSamplingParams(ttsId) {
-    const lower = String(ttsId || '').toLowerCase();
-    return lower.startsWith('google/gemini-') || lower.startsWith('fish-audio/');
-  }
-
-  function ttsModelSupportsTopK(ttsId) {
-    return isGeminiTtsModelId(ttsId);
+    return String(ttsId || '').toLowerCase().startsWith('google/gemini-');
   }
 
   function getActiveTtsSamplingParams(ttsId) {
     if (!ttsModelSupportsSamplingParams(ttsId)) return null;
-    const defs = getTtsSamplingDefaultsForModel(ttsId);
     const d = state.voiceDraft || {};
-    const out = {
-      temperature: clampTtsTemperature(d.temperature, defs.temperature),
-      topP: clampTtsTopP(d.topP, defs.topP)
+    return {
+      temperature: clampTtsTemperature(d.temperature),
+      topP: clampTtsTopP(d.topP),
+      topK: clampTtsTopK(d.topK)
     };
-    if (ttsModelSupportsTopK(ttsId)) {
-      out.topK = clampTtsTopK(d.topK, defs.topK);
-    }
-    return out;
   }
 
   function formatTtsSamplingKey(params) {
     if (!params) return '';
-    const base = `t=${params.temperature.toFixed(2)},p=${params.topP.toFixed(2)}`;
-    return typeof params.topK === 'number' ? `${base},k=${params.topK}` : base;
-  }
-
-  function getDefaultSpeedForModel(ttsId) {
-    const lower = String(ttsId || '').toLowerCase();
-    if (lower.startsWith('fish-audio/')) return 1.00;
-    return 1.15;
-  }
-
-  function getDefaultPitchForModel(ttsId) {
-    return 1.00;
+    return `t=${params.temperature.toFixed(2)},p=${params.topP.toFixed(2)},k=${params.topK}`;
   }
 
   const STT_MODELS = [
@@ -3598,17 +3537,7 @@
 
       popoverMenu.querySelectorAll('[data-select-tts]').forEach((btn) => {
         btn.addEventListener('click', () => {
-          const prevTts = state.ttsId;
-          const nextTts = btn.dataset.selectTts;
-          state.ttsId = nextTts;
-          if (isFishTtsModel(prevTts) !== isFishTtsModel(nextTts)) {
-            const defs = getTtsSamplingDefaultsForModel(nextTts);
-            state.voiceDraft.speed = getDefaultSpeedForModel(nextTts);
-            state.voiceDraft.pitch = getDefaultPitchForModel(nextTts);
-            state.voiceDraft.temperature = defs.temperature;
-            state.voiceDraft.topP = defs.topP;
-            state.voiceDraft.topK = defs.topK;
-          }
+          state.ttsId = btn.dataset.selectTts;
           ensureValidVoiceForCurrentTts();
           syncAudioPanelUI();
           persistSettings();
@@ -6829,53 +6758,6 @@
     }
   }
 
-  function resetAllAudioSlidersToModelDefaults() {
-    if (state.micState !== 'idle') return;
-    const defs = getTtsSamplingDefaultsForModel(state.ttsId);
-    const nextSpeed = getDefaultSpeedForModel(state.ttsId);
-    const nextPitch = getDefaultPitchForModel(state.ttsId);
-
-    state.voiceDraft.speed = nextSpeed;
-    state.voiceDraft.pitch = nextPitch;
-    state.voiceDraft.temperature = defs.temperature;
-    state.voiceDraft.topP = defs.topP;
-    state.voiceDraft.topK = defs.topK;
-
-    syncAudioPanelUI();
-    applyLiveSpeedToPlayingAudio();
-    if (state.ttsPlayingMsgId && state.ttsCurrentChunk) {
-      if (state.ttsPaused) state.ttsPitchChangedWhilePaused = true;
-      else repatchPlayingChunkWithCurrentPitch();
-    }
-    const modelShort = isFishTtsModel(state.ttsId) ? 'Fish' : 'Gemini';
-    const kPart = ttsModelSupportsTopK(state.ttsId) ? ` / K ${defs.topK}` : '';
-    showToast(`${modelShort}: ${nextSpeed.toFixed(2)}x · T ${defs.temperature.toFixed(2)} / P ${defs.topP.toFixed(2)}${kPart}`);
-  }
-
-  function bindDoubleTapReset(targetEl) {
-    if (!targetEl || targetEl.dataset.dblResetBound === '1') return;
-    targetEl.dataset.dblResetBound = '1';
-    let lastTapAt = 0;
-
-    targetEl.addEventListener('dblclick', (e) => {
-      e.preventDefault();
-      lastTapAt = 0;
-      resetAllAudioSlidersToModelDefaults();
-    });
-
-    targetEl.addEventListener('touchend', (e) => {
-      if (e.touches && e.touches.length > 0) return;
-      const now = Date.now();
-      if (now - lastTapAt > 0 && now - lastTapAt <= 320) {
-        lastTapAt = 0;
-        e.preventDefault();
-        resetAllAudioSlidersToModelDefaults();
-      } else {
-        lastTapAt = now;
-      }
-    }, { passive: false });
-  }
-
   function ensureTtsSamplingSliders() {
     if (ttsTempSlider || !audioPanel || !pitchSlider) return;
 
@@ -6888,9 +6770,9 @@
         min: '0.00',
         max: '2.00',
         step: '0.05',
-        getVal: () => clampTtsTemperature(state.voiceDraft.temperature, getTtsSamplingDefaultsForModel(state.ttsId).temperature),
-        setVal: (raw) => { state.voiceDraft.temperature = clampTtsTemperature(raw, getTtsSamplingDefaultsForModel(state.ttsId).temperature); },
-        format: (v) => clampTtsTemperature(v, getTtsSamplingDefaultsForModel(state.ttsId).temperature).toFixed(2)
+        getVal: () => clampTtsTemperature(state.voiceDraft.temperature),
+        setVal: (raw) => { state.voiceDraft.temperature = clampTtsTemperature(raw); },
+        format: (v) => clampTtsTemperature(v).toFixed(2)
       },
       {
         key: 'topP',
@@ -6900,9 +6782,9 @@
         min: '0.01',
         max: '1.00',
         step: '0.01',
-        getVal: () => clampTtsTopP(state.voiceDraft.topP, getTtsSamplingDefaultsForModel(state.ttsId).topP),
-        setVal: (raw) => { state.voiceDraft.topP = clampTtsTopP(raw, getTtsSamplingDefaultsForModel(state.ttsId).topP); },
-        format: (v) => clampTtsTopP(v, getTtsSamplingDefaultsForModel(state.ttsId).topP).toFixed(2)
+        getVal: () => clampTtsTopP(state.voiceDraft.topP),
+        setVal: (raw) => { state.voiceDraft.topP = clampTtsTopP(raw); },
+        format: (v) => clampTtsTopP(v).toFixed(2)
       },
       {
         key: 'topK',
@@ -6912,9 +6794,9 @@
         min: '1',
         max: '100',
         step: '1',
-        getVal: () => clampTtsTopK(state.voiceDraft.topK, getTtsSamplingDefaultsForModel(state.ttsId).topK),
-        setVal: (raw) => { state.voiceDraft.topK = clampTtsTopK(raw, getTtsSamplingDefaultsForModel(state.ttsId).topK); },
-        format: (v) => String(clampTtsTopK(v, getTtsSamplingDefaultsForModel(state.ttsId).topK))
+        getVal: () => clampTtsTopK(state.voiceDraft.topK),
+        setVal: (raw) => { state.voiceDraft.topK = clampTtsTopK(raw); },
+        format: (v) => String(clampTtsTopK(v))
       }
     ];
 
@@ -6998,23 +6880,16 @@
       if (sliderEl) {
         sliderEl.addEventListener('input', () => {
           if (state.micState !== 'idle' || !ttsModelSupportsSamplingParams(state.ttsId)) return;
-          if (spec.key === 'topK' && !ttsModelSupportsTopK(state.ttsId)) return;
           spec.setVal(parseFloat(sliderEl.value));
           syncAudioPanelUI();
         });
-        bindDoubleTapReset(sliderEl);
       }
-      bindDoubleTapReset(rowEl);
 
       return { spec, rowEl, sliderEl, valEl };
     };
 
     const created = specs.map(buildRowFromSpec);
     ttsSamplingEntries = created;
-
-    const speedBlock = findSliderBlockContainer(speedSlider, speedVal, pitchSlider);
-    bindDoubleTapReset(speedBlock || speedSlider);
-    bindDoubleTapReset(pitchBlock || pitchSlider);
 
     if (pitchBlock && isFlexRowNoWrap && parentEl) {
       const stack = document.createElement('div');
@@ -7054,15 +6929,13 @@
 
   function syncTtsSamplingSlidersDisabledState() {
     if (!ttsSamplingEntries || ttsSamplingEntries.length === 0) return;
-    const modelSupportsSampling = ttsModelSupportsSamplingParams(state.ttsId);
-    const modelSupportsK = ttsModelSupportsTopK(state.ttsId);
+    const supported = ttsModelSupportsSamplingParams(state.ttsId);
     const isLocked = state.micState !== 'idle';
+    const disabled = !supported || isLocked;
 
-    ttsSamplingEntries.forEach(({ spec, rowEl, sliderEl }) => {
-      const enabledForModel = modelSupportsSampling && (spec.key !== 'topK' || modelSupportsK);
-      const disabled = !enabledForModel || isLocked;
+    ttsSamplingEntries.forEach(({ rowEl, sliderEl }) => {
       if (rowEl) {
-        rowEl.classList.toggle('is-disabled', !enabledForModel);
+        rowEl.classList.toggle('is-disabled', !supported);
       }
       if (sliderEl) {
         sliderEl.disabled = disabled;
@@ -7528,10 +7401,9 @@
     speedVal.textContent = `${d.speed.toFixed(2)}x`;
     pitchVal.textContent = `${d.pitch.toFixed(2)}x`;
 
-    const defs = getTtsSamplingDefaultsForModel(state.ttsId);
-    const tempNum = clampTtsTemperature(d.temperature, defs.temperature);
-    const topPNum = clampTtsTopP(d.topP, defs.topP);
-    const topKNum = clampTtsTopK(d.topK, defs.topK);
+    const tempNum = clampTtsTemperature(d.temperature);
+    const topPNum = clampTtsTopP(d.topP);
+    const topKNum = clampTtsTopK(d.topK);
 
     if (ttsTempSlider) ttsTempSlider.value = tempNum.toFixed(2);
     if (ttsTempVal) ttsTempVal.textContent = tempNum.toFixed(2);
@@ -7557,25 +7429,16 @@
       state.activeVoicePreset = btn.dataset.voicePreset;
       const saved = state.voicePresets[state.activeVoicePreset];
       if (saved) {
-        if (saved.ttsId && TTS_MODELS.some((t) => t.id === saved.ttsId)) {
-          state.ttsId = saved.ttsId;
-        }
-        const defs = getTtsSamplingDefaultsForModel(state.ttsId);
-        const fishFields = extractFishPresetFields(saved);
         state.voiceDraft = Object.assign({
-          voice: saved.voice || state.voiceDraft.voice,
-          speed: Number.isFinite(Number(saved.speed)) ? Number(saved.speed) : getDefaultSpeedForModel(state.ttsId),
-          pitch: Number.isFinite(Number(saved.pitch)) ? Number(saved.pitch) : getDefaultPitchForModel(state.ttsId),
-          temperature: clampTtsTemperature(saved.temperature, defs.temperature),
-          topP: clampTtsTopP(saved.topP, defs.topP),
-          topK: clampTtsTopK(saved.topK, defs.topK)
-        }, fishFields);
+          voice: saved.voice,
+          speed: saved.speed,
+          pitch: saved.pitch,
+          temperature: clampTtsTemperature(saved.temperature),
+          topP: clampTtsTopP(saved.topP),
+          topK: clampTtsTopK(saved.topK)
+        }, extractFishPresetFields(saved));
         if (state.voiceDraft.fishSampleId) {
-          loadFishSampleById(state.voiceDraft.fishSampleId).then(() => {
-            if (state.activeVoicePreset === btn.dataset.voicePreset) {
-              syncFishControlsUI();
-            }
-          });
+          loadFishSampleById(state.voiceDraft.fishSampleId);
         }
       }
       syncAudioPanelUI();
@@ -7623,10 +7486,9 @@
   let voiceSaveFlashTimer = null;
   saveVoicePresetBtn.addEventListener('click', () => {
     if (state.micState !== 'idle') return;
-    const defs = getTtsSamplingDefaultsForModel(state.ttsId);
-    const tempNum = clampTtsTemperature(state.voiceDraft.temperature, defs.temperature);
-    const topPNum = clampTtsTopP(state.voiceDraft.topP, defs.topP);
-    const topKNum = clampTtsTopK(state.voiceDraft.topK, defs.topK);
+    const tempNum = clampTtsTemperature(state.voiceDraft.temperature);
+    const topPNum = clampTtsTopP(state.voiceDraft.topP);
+    const topKNum = clampTtsTopK(state.voiceDraft.topK);
     state.voiceDraft.temperature = tempNum;
     state.voiceDraft.topP = topPNum;
     state.voiceDraft.topK = topKNum;
@@ -7636,16 +7498,7 @@
     fishFields.fishSampleTranscript = fishFields.fishSampleTranscript.trim();
     Object.assign(state.voiceDraft, fishFields);
 
-    // Ensure loaded sample record stays persisted in IDB even if preset is synced across sessions
-    if (fishFields.fishSampleId && state.fishSamplesById[fishFields.fishSampleId]) {
-      idbPut('kv', {
-        key: `fishSample:${fishFields.fishSampleId}`,
-        value: state.fishSamplesById[fishFields.fishSampleId]
-      });
-    }
-
     state.voicePresets[state.activeVoicePreset] = Object.assign({
-      ttsId: state.ttsId,
       voice: state.voiceDraft.voice,
       speed: state.voiceDraft.speed,
       pitch: state.voiceDraft.pitch,
@@ -7667,12 +7520,9 @@
       else if (fishFields.fishVoiceId) vName = `ID ${fishFields.fishVoiceId.slice(0, 10)}…`;
       else vName = 'Fish Default';
     }
-    let extra = '';
-    if (ttsModelSupportsSamplingParams(state.ttsId)) {
-      extra = ttsModelSupportsTopK(state.ttsId)
-        ? ` · T ${tempNum.toFixed(2)} / P ${topPNum.toFixed(2)} / K ${topKNum}`
-        : ` · T ${tempNum.toFixed(2)} / P ${topPNum.toFixed(2)}`;
-    }
+    const extra = ttsModelSupportsSamplingParams(state.ttsId)
+      ? ` · T ${tempNum.toFixed(2)} / P ${topPNum.toFixed(2)} / K ${topKNum}`
+      : '';
     showToast(`${state.activeVoicePreset}: ${vName} · ${state.voiceDraft.speed.toFixed(2)}x${extra}`);
   });
 
@@ -10109,18 +9959,13 @@
         Object.keys(state.voicePresets).forEach((k) => {
           if (s.voicePresets[k]) {
             const vp = s.voicePresets[k];
-            const presetTtsId = (vp.ttsId && TTS_MODELS.some((t) => t.id === vp.ttsId))
-              ? vp.ttsId
-              : state.ttsId;
-            const defs = getTtsSamplingDefaultsForModel(presetTtsId);
             state.voicePresets[k] = Object.assign({
-              ttsId: presetTtsId,
               voice: vp.voice || state.voicePresets[k].voice,
-              speed: Number.isFinite(Number(vp.speed)) ? Number(vp.speed) : getDefaultSpeedForModel(presetTtsId),
-              pitch: Number.isFinite(Number(vp.pitch)) ? Number(vp.pitch) : getDefaultPitchForModel(presetTtsId),
-              temperature: vp.temperature !== undefined ? clampTtsTemperature(vp.temperature, defs.temperature) : defs.temperature,
-              topP: vp.topP !== undefined ? clampTtsTopP(vp.topP, defs.topP) : defs.topP,
-              topK: vp.topK !== undefined ? clampTtsTopK(vp.topK, defs.topK) : defs.topK
+              speed: Number(vp.speed) || 1.0,
+              pitch: Number(vp.pitch) || 1.0,
+              temperature: vp.temperature !== undefined ? clampTtsTemperature(vp.temperature) : TTS_SAMPLING_DEFAULTS.temperature,
+              topP: vp.topP !== undefined ? clampTtsTopP(vp.topP) : TTS_SAMPLING_DEFAULTS.topP,
+              topK: vp.topK !== undefined ? clampTtsTopK(vp.topK) : TTS_SAMPLING_DEFAULTS.topK
             }, extractFishPresetFields(vp));
           }
         });
@@ -10130,14 +9975,13 @@
       }
       const activeVp = state.voicePresets[state.activeVoicePreset];
       if (activeVp) {
-        const defs = getTtsSamplingDefaultsForModel(state.ttsId);
         state.voiceDraft = Object.assign({
           voice: activeVp.voice,
           speed: activeVp.speed,
           pitch: activeVp.pitch,
-          temperature: clampTtsTemperature(activeVp.temperature, defs.temperature),
-          topP: clampTtsTopP(activeVp.topP, defs.topP),
-          topK: clampTtsTopK(activeVp.topK, defs.topK)
+          temperature: clampTtsTemperature(activeVp.temperature),
+          topP: clampTtsTopP(activeVp.topP),
+          topK: clampTtsTopK(activeVp.topK)
         }, extractFishPresetFields(activeVp));
         if (state.voiceDraft.fishSampleId) {
           await loadFishSampleById(state.voiceDraft.fishSampleId);
