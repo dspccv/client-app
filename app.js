@@ -152,8 +152,8 @@
     if (id.startsWith('fish-audio/')) {
       return {
         supportsVoiceId: true,
-        temperature: { supported: true, min: 0.00, max: 1.00, step: 0.05, default: 0.70, decimals: 2 },
-        topP: { supported: true, min: 0.10, max: 1.00, step: 0.01, default: 0.70, decimals: 2 },
+        temperature: { supported: true, min: 0.00, max: 1.00, step: 0.05, default: 0.50, decimals: 2 },
+        topP: { supported: true, min: 0.10, max: 1.00, step: 0.01, default: 0.60, decimals: 2 },
         topK: { supported: false, min: 1, max: 100, step: 1, default: 40, decimals: 0 }
       };
     }
@@ -3740,15 +3740,22 @@
           const prevTts = state.ttsId;
           state.ttsId = btn.dataset.selectTts;
           if (prevTts !== state.ttsId) {
+            const prevCaps = getTtsModelCaps(prevTts);
             const caps = getTtsModelCaps(state.ttsId);
             if (caps.temperature.supported) {
-              state.voiceDraft.temperature = clampTtsTemperature(state.voiceDraft.temperature, state.ttsId);
+              const curT = Number(state.voiceDraft.temperature);
+              const useDefaultT = !prevCaps.temperature.supported || !Number.isFinite(curT) || Math.abs(curT - prevCaps.temperature.default) < 0.001;
+              state.voiceDraft.temperature = useDefaultT ? caps.temperature.default : clampTtsTemperature(curT, state.ttsId);
             }
             if (caps.topP.supported) {
-              state.voiceDraft.topP = clampTtsTopP(state.voiceDraft.topP, state.ttsId);
+              const curP = Number(state.voiceDraft.topP);
+              const useDefaultP = !prevCaps.topP.supported || !Number.isFinite(curP) || Math.abs(curP - prevCaps.topP.default) < 0.001;
+              state.voiceDraft.topP = useDefaultP ? caps.topP.default : clampTtsTopP(curP, state.ttsId);
             }
             if (caps.topK.supported) {
-              state.voiceDraft.topK = clampTtsTopK(state.voiceDraft.topK, state.ttsId);
+              const curK = Number(state.voiceDraft.topK);
+              const useDefaultK = !prevCaps.topK.supported || !Number.isFinite(curK) || Math.abs(curK - prevCaps.topK.default) < 0.001;
+              state.voiceDraft.topK = useDefaultK ? caps.topK.default : clampTtsTopK(curK, state.ttsId);
             }
           }
           ensureValidVoiceForCurrentTts();
@@ -4705,6 +4712,47 @@
     return s;
   }
 
+  const FISH_TTS_TAG_MAP = {
+    pause: '[pause]',
+    chuckle: '[chuckle]',
+    breath: '[breath]',
+    sigh: '[sigh]',
+    giggle: '[giggle]',
+    laugh: '[laugh]',
+    cry: '[cry]',
+    tsk: '[tsk]',
+    whisper: '[whisper]',
+    soft: '[soft]',
+    loud: '[loud]',
+    fast: '[fast]',
+    slow: '[slow]',
+    emphasis: '[emphasis]',
+    singing: '[singing]',
+    'sing-song': '[singing]',
+    'laugh-speak': '[chuckle]'
+  };
+
+  function convertTtsTagsForFish(text) {
+    if (!text) return '';
+    let s = String(text);
+    // Fish Audio does not support closing [/tag] markers — strip them completely
+    s = s.replace(TTS_PAIRED_CLOSE_RE, '');
+    // Map supported standalone & opening delivery tags to Fish Audio single-marker [tag] syntax;
+    // strip Grok-only paired wrappers (build-intensity, decrease-intensity, lower-pitch, higher-pitch)
+    s = s.replace(TTS_ALL_TAGS_RE, (full) => {
+      if (full.startsWith('[/')) return '';
+      const name = full.slice(1, -1).toLowerCase();
+      return Object.prototype.hasOwnProperty.call(FISH_TTS_TAG_MAP, name)
+        ? FISH_TTS_TAG_MAP[name]
+        : '';
+    });
+    // Clean spacing artifacts after stripping closing / unsupported tags
+    s = s.replace(/[ \t]{2,}/g, ' ');
+    s = s.replace(/[ \t]+([.,!?;:…])/g, '$1');
+    s = s.replace(/([(\[«“])[ \t]+/g, '$1');
+    return s;
+  }
+
   function normalizeTtsTagsForGemini(text) {
     if (!text) return '';
     return String(text).replace(TTS_ALL_TAGS_RE, (full) => full.toLowerCase());
@@ -4746,7 +4794,9 @@
     if (isPersonaTtsTagsActive()) {
       if (isGrokTtsModel(ttsId)) {
         s = convertTtsTagsForGrok(s);
-      } else if (isGeminiTtsModel(ttsId) || isFishTtsModel(ttsId)) {
+      } else if (isFishTtsModel(ttsId)) {
+        s = convertTtsTagsForFish(s);
+      } else if (isGeminiTtsModel(ttsId)) {
         s = normalizeTtsTagsForGemini(s);
       } else {
         // ElevenLabs and other engines: strip speech tags so they are never read aloud
@@ -4760,7 +4810,7 @@
     return s.trim();
   }
 
-  function inspectTagStateAtSplit(text, cutIndex) {
+  function inspectTagStateAtSplit(text, cutIndex, usePairedTags = true) {
     const stack = [];
     let safeCut = cutIndex;
     TTS_ANY_TOKEN_RE.lastIndex = 0;
@@ -4777,6 +4827,8 @@
         break;
       }
       if (start >= safeCut) break;
+
+      if (!usePairedTags) continue;
 
       const isAngle = tok.startsWith('<');
       const isClose = isAngle ? tok.startsWith('</') : tok.startsWith('[/');
@@ -4799,7 +4851,7 @@
     return { safeCut, openStack: stack };
   }
 
-  function splitTextByLimit(text, maxLen) {
+  function splitTextByLimit(text, maxLen, usePairedTags = true) {
     const out = [];
     let rest = text.trim();
     while (rest.length > maxLen) {
@@ -4822,7 +4874,7 @@
       }
 
       // Guard paired & standalone TTS tags from being broken across chunks
-      let { safeCut, openStack } = inspectTagStateAtSplit(rest, cut);
+      let { safeCut, openStack } = inspectTagStateAtSplit(rest, cut, usePairedTags);
       if (openStack.length > 0 && openStack[0].openStart >= Math.floor(maxLen * 0.25)) {
         safeCut = openStack[0].openStart;
         openStack = [];
@@ -4833,7 +4885,7 @@
       let tail = rest.slice(safeCut).trim();
 
       // If a paired tag spans across the forced cut, close at chunk end & reopen in next chunk
-      if (openStack.length > 0 && head && tail) {
+      if (usePairedTags && openStack.length > 0 && head && tail) {
         for (let k = openStack.length - 1; k >= 0; k--) {
           const t = openStack[k];
           head += t.isAngle ? `</${t.name}>` : `[/${t.name}]`;
@@ -4853,23 +4905,27 @@
     return out;
   }
 
-  function chunkTextForTts(cleanedText) {
+  function chunkTextForTts(cleanedText, ttsId = state.ttsId) {
     if (!cleanedText) return [];
+    const isFish = isFishTtsModel(ttsId);
+    const usePairedTags = !isFish;
     const paragraphs = cleanedText
       .split(/\n+/)
       .map((p) => p.trim())
       .filter(Boolean);
     if (paragraphs.length === 0) return [];
 
-    const FIRST_CHUNK_MAX = 690; // +25% vs 550 so chunk 1 has time to finish loading
-    const FIRST_CHUNK_MIN = 360;
-    const MAX_CHUNK = 950;
+    // Fish Audio drifts in timbre on long segments (>25s), so keep chunks compact (300–400 chars).
+    const FIRST_CHUNK_MAX = isFish ? 320 : 690;
+    const FIRST_CHUNK_MIN = isFish ? 180 : 360;
+    const MAX_CHUNK = isFish ? 400 : 950;
+    const MIN_SPLIT_ROOM = isFish ? 80 : 120;
 
     const chunks = [];
     let remainingPieces = [];
 
     if (paragraphs[0].length > FIRST_CHUNK_MAX) {
-      const firstParts = splitTextByLimit(paragraphs[0], FIRST_CHUNK_MAX);
+      const firstParts = splitTextByLimit(paragraphs[0], FIRST_CHUNK_MAX, usePairedTags);
       chunks.push(firstParts[0]);
       remainingPieces = firstParts.slice(1).concat(paragraphs.slice(1));
     } else {
@@ -4882,8 +4938,8 @@
           idx += 1;
         } else if (chunk0.length < FIRST_CHUNK_MIN) {
           const room = FIRST_CHUNK_MAX - chunk0.length - 2;
-          if (room >= 120) {
-            const sp = splitTextByLimit(nextPara, room);
+          if (room >= MIN_SPLIT_ROOM) {
+            const sp = splitTextByLimit(nextPara, room, usePairedTags);
             chunk0 += '\n\n' + sp[0];
             remainingPieces = sp.slice(1).concat(paragraphs.slice(idx + 1));
             idx = paragraphs.length;
@@ -4907,7 +4963,7 @@
           chunks.push(current);
           current = '';
         }
-        splitTextByLimit(piece, MAX_CHUNK).forEach((sub) => chunks.push(sub));
+        splitTextByLimit(piece, MAX_CHUNK, usePairedTags).forEach((sub) => chunks.push(sub));
         return;
       }
       if (!current) {
@@ -5714,7 +5770,7 @@
 
     const rawText = msg.role === 'user' ? (msg.text || '') : (msg.plainText || '');
     const cleaned = cleanTextForTts(rawText, state.ttsId);
-    const chunks = chunkTextForTts(cleaned);
+    const chunks = chunkTextForTts(cleaned, state.ttsId);
 
     if (chunks.length === 0) {
       showToast('Нет текста для озвучки');
@@ -7200,14 +7256,21 @@
       const now = Date.now();
       if (now - lastResetAt < 400) return;
       if (state.micState !== 'idle') return;
-      if (!ttsModelSupportsSamplingParam(state.ttsId, spec.key)) return;
+      const allowed = typeof spec.isEnabled === 'function'
+        ? spec.isEnabled()
+        : ttsModelSupportsSamplingParam(state.ttsId, spec.key);
+      if (!allowed) return;
 
       lastResetAt = now;
-      sliderEl._resetLockUntil = now + 140;
-      const modelCaps = getTtsModelCaps(state.ttsId);
-      const defVal = modelCaps[spec.key].default;
+      sliderEl._resetLockUntil = now + 180;
+      const defVal = typeof spec.getDefault === 'function'
+        ? spec.getDefault()
+        : getTtsModelCaps(state.ttsId)[spec.key].default;
       spec.setVal(defVal);
       syncAudioPanelUI();
+      if (typeof spec.onAfterReset === 'function') {
+        spec.onAfterReset(defVal);
+      }
 
       // Re-assert default after iOS Safari finishes synthetic range input/change on 2nd tap
       requestAnimationFrame(() => {
@@ -7222,7 +7285,8 @@
       if (e && typeof e.preventDefault === 'function' && e.cancelable) {
         try { e.preventDefault(); } catch (_) {}
       }
-      showToast(`${spec.label} → ${spec.format(defVal)} (дефолт модели)`);
+      const suffix = spec.toastSuffix !== undefined ? spec.toastSuffix : ' (дефолт модели)';
+      showToast(`${spec.label} → ${spec.format(defVal)}${suffix}`);
     };
 
     const handlePointerDown = (e) => {
@@ -8176,13 +8240,38 @@
   }
 
   speedSlider.addEventListener('input', () => {
-    state.voiceDraft.speed = parseFloat(speedSlider.value);
+    if (speedSlider._resetLockUntil && Date.now() < speedSlider._resetLockUntil) {
+      syncAudioPanelUI();
+      return;
+    }
+    state.voiceDraft.speed = clampTtsSpeed(parseFloat(speedSlider.value));
     syncAudioPanelUI();
     applyLiveSpeedToPlayingAudio();
   });
 
+  attachSliderDoubleTapReset(
+    findSliderBlockContainer(speedSlider, speedVal, pitchSlider),
+    speedSlider,
+    {
+      key: 'speed',
+      label: 'Speed',
+      isEnabled: () => true,
+      getDefault: () => 1.00,
+      setVal: (v) => { state.voiceDraft.speed = clampTtsSpeed(v); },
+      format: (v) => `${clampTtsSpeed(v).toFixed(2)}x`,
+      toastSuffix: '',
+      onAfterReset: () => {
+        applyLiveSpeedToPlayingAudio();
+      }
+    }
+  );
+
   pitchSlider.addEventListener('input', () => {
-    state.voiceDraft.pitch = parseFloat(pitchSlider.value);
+    if (pitchSlider._resetLockUntil && Date.now() < pitchSlider._resetLockUntil) {
+      syncAudioPanelUI();
+      return;
+    }
+    state.voiceDraft.pitch = clampTtsPitch(parseFloat(pitchSlider.value));
     syncAudioPanelUI();
     if (state.ttsPlayingMsgId && state.ttsCurrentChunk) {
       if (state.ttsPaused) {
@@ -8197,6 +8286,10 @@
   });
 
   pitchSlider.addEventListener('change', () => {
+    if (pitchSlider._resetLockUntil && Date.now() < pitchSlider._resetLockUntil) {
+      syncAudioPanelUI();
+      return;
+    }
     clearTimeout(state.ttsPitchRepatchTimer);
     if (state.ttsPlayingMsgId && state.ttsCurrentChunk) {
       if (state.ttsPaused) {
@@ -8206,6 +8299,30 @@
       repatchPlayingChunkWithCurrentPitch();
     }
   });
+
+  attachSliderDoubleTapReset(
+    findSliderBlockContainer(pitchSlider, pitchVal, speedSlider),
+    pitchSlider,
+    {
+      key: 'pitch',
+      label: 'Pitch',
+      isEnabled: () => true,
+      getDefault: () => 1.00,
+      setVal: (v) => { state.voiceDraft.pitch = clampTtsPitch(v); },
+      format: (v) => `${clampTtsPitch(v).toFixed(2)}x`,
+      toastSuffix: '',
+      onAfterReset: () => {
+        clearTimeout(state.ttsPitchRepatchTimer);
+        if (state.ttsPlayingMsgId && state.ttsCurrentChunk) {
+          if (state.ttsPaused) {
+            state.ttsPitchChangedWhilePaused = true;
+          } else {
+            repatchPlayingChunkWithCurrentPitch();
+          }
+        }
+      }
+    }
+  );
 
   let voiceSaveFlashTimer = null;
   saveVoicePresetBtn.addEventListener('click', () => {
