@@ -881,7 +881,14 @@
     mediaStream: null,
     mediaRecorder: null,
     recordedChunks: [],
-    recordedMimeType: ''
+    recordedMimeType: '',
+
+    devTools: {
+      patchMode: false,
+      accordionOpen: false,
+      activeFile: null,
+      backups: []
+    }
   };
 
   /* =========================================================================
@@ -910,7 +917,8 @@
       activeVoicePresetId: state.activeVoicePresetId,
       voicePresets: state.voicePresets,
       activePersonaIndex: state.activePersonaIndex,
-      personas: state.personas
+      personas: state.personas,
+      devPatchMode: Boolean(state.devTools && state.devTools.patchMode)
     };
   }
 
@@ -951,7 +959,8 @@
         attachments: Array.isArray(m.attachments) && m.attachments.length > 0 ? m.attachments : undefined,
         images: Array.isArray(m.images) && m.images.length > 0 ? m.images : undefined,
         citations: Array.isArray(m.citations) && m.citations.length > 0 ? m.citations : undefined,
-        usage: m.usage || undefined
+        usage: m.usage || undefined,
+        devPatch: m.devPatch || undefined
       }))
     };
   }
@@ -2378,6 +2387,332 @@
       .voice-name-input {
         height: 38px !important;
       }
+
+      /* Developer Tools Drawer Accordion & Chat Patch UI */
+      .dev-hdr-badge {
+        font-size: 11px;
+        font-weight: 600;
+        letter-spacing: 0.03em;
+        padding: 2px 7px;
+        border-radius: 9999px;
+        background-color: var(--bg-drawer-tab-active, #2d3036);
+        color: var(--text-level, #8e9196);
+        display: none;
+      }
+      .dev-hdr-badge.visible {
+        display: inline-flex;
+        align-items: center;
+      }
+      .dev-hdr-badge.is-live {
+        background-color: #1f3a29;
+        color: #8be0a9;
+      }
+      .dev-tools-body {
+        padding: 2px 11px 12px;
+        display: flex;
+        flex-direction: column;
+        gap: 10px;
+      }
+      .dev-toggle-row {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 10px;
+        padding: 8px 10px;
+        border-radius: 12px;
+        background-color: var(--bg-drawer-input, #111113);
+      }
+      .dev-toggle-label {
+        font-size: 13.5px;
+        font-weight: 500;
+        color: var(--text-header, #e3e3e3);
+      }
+      .dev-switch {
+        position: relative;
+        width: 42px;
+        height: 24px;
+        flex-shrink: 0;
+        border-radius: 9999px;
+        background-color: var(--bg-checkbox-off, #2a2c32);
+        transition: background-color 0.16s ease;
+        padding: 0;
+      }
+      .dev-switch::after {
+        content: "";
+        position: absolute;
+        top: 3px;
+        left: 3px;
+        width: 18px;
+        height: 18px;
+        border-radius: 50%;
+        background-color: var(--menu-text, #c4c7ce);
+        transition: transform 0.16s cubic-bezier(0.22, 1, 0.36, 1), background-color 0.16s ease;
+      }
+      .dev-switch.is-on {
+        background-color: var(--save-bg, #cfd2da);
+      }
+      .dev-switch.is-on::after {
+        transform: translateX(18px);
+        background-color: var(--save-fg, #121316);
+      }
+      .dev-file-card {
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+        padding: 10px;
+        border-radius: 12px;
+        background-color: var(--bg-drawer-input, #111113);
+      }
+      .dev-file-info {
+        display: flex;
+        align-items: baseline;
+        justify-content: space-between;
+        gap: 8px;
+        min-width: 0;
+      }
+      .dev-file-name {
+        font-family: var(--font-mono, monospace);
+        font-size: 13px;
+        font-weight: 500;
+        color: var(--menu-active-text, #f1f3f6);
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+        min-width: 0;
+      }
+      .dev-file-name.is-empty {
+        font-family: var(--font-sans, sans-serif);
+        font-weight: 400;
+        color: var(--text-meta, #6e717a);
+      }
+      .dev-file-size {
+        font-size: 11.5px;
+        color: var(--text-level, #8e9196);
+        font-variant-numeric: tabular-nums;
+        white-space: nowrap;
+        flex-shrink: 0;
+      }
+      .dev-btn-grid {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 6px;
+      }
+      .dev-btn {
+        height: 32px;
+        padding: 0 10px;
+        border-radius: 9px;
+        background-color: var(--bg-drawer-tab-active, #2d3036);
+        color: var(--menu-active-text, #f1f3f6);
+        font-size: 12.5px;
+        font-weight: 500;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        white-space: nowrap;
+        transition: background-color 0.12s ease, opacity 0.12s ease, transform 0.1s ease;
+      }
+      .dev-btn:active {
+        background-color: var(--composer-btn, #3e414c);
+        transform: scale(0.97);
+      }
+      .dev-btn:disabled {
+        opacity: 0.36;
+        pointer-events: none;
+      }
+      .dev-btn.is-primary {
+        background-color: var(--save-bg, #cfd2da);
+        color: var(--save-fg, #121316);
+      }
+      .dev-btn.is-danger {
+        color: #f0a7ac;
+      }
+      .dev-backups-wrap {
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+      }
+      .dev-backups-title {
+        font-size: 11px;
+        font-weight: 500;
+        letter-spacing: 0.04em;
+        text-transform: uppercase;
+        color: var(--text-meta, #6e717a);
+        padding: 0 2px;
+      }
+      .dev-backups-list {
+        display: flex;
+        flex-direction: column;
+        gap: 5px;
+        max-height: 196px;
+        overflow-y: auto;
+        -webkit-overflow-scrolling: touch;
+      }
+      .dev-backups-empty {
+        font-size: 12px;
+        color: var(--text-dim, #58585e);
+        padding: 6px 8px;
+        border-radius: 10px;
+        background-color: var(--bg-drawer-input, #111113);
+        text-align: center;
+      }
+      .dev-backup-row {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 6px;
+        padding: 7px 8px;
+        border-radius: 10px;
+        background-color: var(--bg-drawer-input, #111113);
+      }
+      .dev-backup-meta {
+        min-width: 0;
+        flex: 1;
+        display: flex;
+        flex-direction: column;
+        gap: 1px;
+      }
+      .dev-backup-name {
+        font-family: var(--font-mono, monospace);
+        font-size: 12px;
+        color: var(--text-header, #e3e3e3);
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+      .dev-backup-time {
+        font-size: 11px;
+        color: var(--text-meta, #6e717a);
+        font-variant-numeric: tabular-nums;
+      }
+      .dev-backup-actions {
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+        flex-shrink: 0;
+      }
+      .dev-mini-btn {
+        height: 26px;
+        padding: 0 8px;
+        border-radius: 7px;
+        background-color: var(--bg-drawer-tab-active, #2d3036);
+        color: var(--menu-active-text, #f1f3f6);
+        font-size: 11.5px;
+        font-weight: 500;
+        transition: background-color 0.12s ease, transform 0.1s ease;
+      }
+      .dev-mini-btn:active {
+        background-color: var(--composer-btn, #3e414c);
+        transform: scale(0.95);
+      }
+      .dev-mini-btn.is-danger {
+        color: #f0a7ac;
+      }
+
+      /* Chat Feed: Collapsed Patches Spoiler & Patch Status Plaque */
+      .dev-patch-spoiler {
+        margin-top: 8px;
+        border-radius: 12px;
+        background-color: #16171a;
+        overflow: hidden;
+      }
+      .dev-patch-spoiler summary {
+        list-style: none;
+        cursor: pointer;
+        padding: 8px 12px;
+        font-size: 13px;
+        font-weight: 500;
+        color: var(--text-level, #8e9196);
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        -webkit-user-select: none;
+        user-select: none;
+      }
+      .dev-patch-spoiler summary::-webkit-details-marker {
+        display: none;
+      }
+      .dev-patch-spoiler[open] summary {
+        color: var(--menu-active-text, #f1f3f6);
+      }
+      .dev-patch-spoiler-body {
+        padding: 0 10px 10px;
+      }
+      .dev-patch-spoiler pre {
+        margin: 0;
+        padding: 9px 10px;
+        border-radius: 9px;
+        background-color: #111113;
+        overflow-x: auto;
+        -webkit-overflow-scrolling: touch;
+        max-height: 280px;
+        overflow-y: auto;
+      }
+      .dev-patch-spoiler pre code {
+        font-family: var(--font-mono, monospace);
+        font-size: 12px;
+        line-height: 1.45;
+        color: var(--text-code, #c4c7c5);
+        white-space: pre;
+        background: transparent;
+        padding: 0;
+      }
+      .dev-patch-streaming-pill {
+        margin-top: 8px;
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        padding: 6px 11px;
+        border-radius: 10px;
+        background-color: #1a1b1f;
+        color: var(--text-level, #8e9196);
+        font-size: 12.5px;
+      }
+      .dev-patch-bar {
+        margin-top: 9px;
+        padding: 9px 12px;
+        border-radius: 13px;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 10px;
+        flex-wrap: wrap;
+        font-size: 13px;
+        line-height: 1.35;
+      }
+      .dev-patch-bar.is-ok {
+        background-color: #15261c;
+        color: #9be7b5;
+      }
+      .dev-patch-bar.is-err {
+        background-color: #291619;
+        color: #f4b2b7;
+      }
+      .dev-patch-status-text {
+        flex: 1;
+        min-width: 140px;
+        font-weight: 500;
+        word-break: break-word;
+      }
+      .dev-patch-dl-btn {
+        height: 30px;
+        padding: 0 12px;
+        border-radius: 9999px;
+        background-color: #234430;
+        color: #d6fbe2;
+        font-size: 12.5px;
+        font-weight: 500;
+        white-space: nowrap;
+        flex-shrink: 0;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        transition: background-color 0.12s ease, transform 0.1s ease;
+      }
+      .dev-patch-dl-btn:active {
+        background-color: #2e593f;
+        transform: scale(0.96);
+      }
     `;
     document.head.appendChild(style);
   })();
@@ -2887,6 +3222,7 @@
 
     syncTtsSamplingSlidersDisabledState();
     syncFishControlsDisabledState();
+    if (typeof syncDevToolsDisabledState === 'function') syncDevToolsDisabledState();
     if (typeof deleteVoicePresetBtn !== 'undefined' && deleteVoicePresetBtn) {
       deleteVoicePresetBtn.disabled = isLocked || !Array.isArray(state.voicePresets) || state.voicePresets.length <= 1;
     }
@@ -4785,7 +5121,10 @@
   /* ---- Markdown Cleanup & First-Paragraph Fast-Start Chunking ---- */
   function cleanTextForTts(raw, ttsId = state.ttsId) {
     if (!raw) return '';
-    let s = String(raw).replace(/\r\n/g, '\n');
+    const strippedPatch = typeof extractDevPatchDisplayParts === 'function'
+      ? extractDevPatchDisplayParts(String(raw), false).cleanComment
+      : String(raw);
+    let s = String(strippedPatch).replace(/\r\n/g, '\n');
 
     // Remove fenced code blocks completely
     s = s.replace(/```[\s\S]*?```/g, ' ');
@@ -6737,7 +7076,21 @@
       if (msg.isError && msg.html) {
         aiContent.innerHTML = msg.html;
       } else {
-        aiContent.innerHTML = renderMarkdownToHtml(msg.plainText || '', Boolean(msg.streaming));
+        const dpView = extractDevPatchDisplayParts(msg.plainText || '', Boolean(msg.streaming));
+        const visibleMd = dpView.hasAnyMarker ? dpView.cleanComment : (msg.plainText || '');
+        aiContent.innerHTML = renderMarkdownToHtml(visibleMd, Boolean(msg.streaming) && !dpView.isStreamingPatch);
+        let streamPill = block.querySelector('.dev-patch-streaming-pill');
+        if (dpView.isStreamingPatch && msg.streaming) {
+          if (!streamPill) {
+            streamPill = document.createElement('div');
+            streamPill.className = 'dev-patch-streaming-pill';
+            block.insertBefore(streamPill, footer || null);
+          }
+          const bCount = dpView.blockCount + 1;
+          streamPill.textContent = `Receiving patch block #${bCount}…`;
+        } else if (streamPill) {
+          streamPill.remove();
+        }
       }
 
       if (Array.isArray(msg.images) && msg.images.length > 0) {
@@ -6957,12 +7310,22 @@
           `;
           block.appendChild(liveRow);
         } else {
+          const dpView = (!msg.isError && msg.plainText)
+            ? extractDevPatchDisplayParts(msg.plainText, Boolean(msg.streaming))
+            : { cleanComment: msg.plainText || '', rawPatches: '', blockCount: 0, hasAnyMarker: false, isStreamingPatch: false };
+          const hasDevDisplay = Boolean(dpView.hasAnyMarker || msg.devPatch);
+
           const aiContent = document.createElement('div');
           aiContent.className = `msg-body ai-content${msg.collapsed ? ' clamped' : ''}`;
           if (msg.isError && msg.html) {
             aiContent.innerHTML = msg.html;
           } else if (msg.streaming) {
-            aiContent.innerHTML = renderMarkdownToHtml(msg.plainText || '', true);
+            const streamMd = dpView.hasAnyMarker ? dpView.cleanComment : (msg.plainText || '');
+            aiContent.innerHTML = renderMarkdownToHtml(streamMd, !dpView.isStreamingPatch);
+          } else if (hasDevDisplay) {
+            aiContent.innerHTML = dpView.cleanComment
+              ? renderMarkdownToHtml(dpView.cleanComment, false)
+              : '';
           } else if (msg.plainText && (String(msg.id || '').startsWith('a-') || hasWhitelistedTtsTag(msg.plainText) || !msg.html)) {
             // Re-render real AI replies dynamically so images, links & TTS-tag toggle always render up-to-date
             aiContent.innerHTML = renderMarkdownToHtml(msg.plainText, false);
@@ -6980,8 +7343,63 @@
               renderFeed();
             });
           }
-          if (msg.plainText || msg.html || msg.streaming) {
+          if (aiContent.innerHTML || msg.streaming) {
             block.appendChild(aiContent);
+          }
+
+          if (dpView.isStreamingPatch && msg.streaming) {
+            const streamPill = document.createElement('div');
+            streamPill.className = 'dev-patch-streaming-pill';
+            streamPill.textContent = `Receiving patch block #${dpView.blockCount + 1}…`;
+            block.appendChild(streamPill);
+          }
+
+          if (!msg.streaming && !msg.collapsed && dpView.rawPatches) {
+            const spoiler = document.createElement('details');
+            spoiler.className = 'dev-patch-spoiler';
+            const sum = document.createElement('summary');
+            const labelCount = dpView.blockCount > 0 ? ` (${dpView.blockCount})` : '';
+            sum.innerHTML = `<span>Show patches${labelCount}</span><span style="font-size:11px;opacity:0.7;">▼</span>`;
+            const body = document.createElement('div');
+            body.className = 'dev-patch-spoiler-body';
+            const pre = document.createElement('pre');
+            const code = document.createElement('code');
+            code.textContent = dpView.rawPatches;
+            pre.appendChild(code);
+            body.appendChild(pre);
+            spoiler.appendChild(sum);
+            spoiler.appendChild(body);
+            block.appendChild(spoiler);
+          }
+
+          if (!msg.streaming && msg.devPatch) {
+            const dp = msg.devPatch;
+            const bar = document.createElement('div');
+            bar.className = `dev-patch-bar ${dp.status === 'ok' ? 'is-ok' : 'is-err'}`;
+            const statusSpan = document.createElement('span');
+            statusSpan.className = 'dev-patch-status-text';
+            if (dp.status === 'ok') {
+              statusSpan.textContent = `Patched: ${dp.applied}/${dp.total} blocks applied`;
+            } else {
+              statusSpan.textContent = dp.error || 'Patch failed (file unchanged)';
+            }
+            bar.appendChild(statusSpan);
+
+            if (dp.status === 'ok') {
+              const dlName = (state.devTools.activeFile && state.devTools.activeFile.name) || dp.fileName || 'file';
+              const dlBtn = document.createElement('button');
+              dlBtn.type = 'button';
+              dlBtn.className = 'dev-patch-dl-btn';
+              dlBtn.textContent = `Download ${dlName}`;
+              dlBtn.addEventListener('click', (e) => {
+                e.stopPropagation();
+                if (state.micState !== 'idle') return;
+                downloadDevActiveFile();
+              });
+              bar.appendChild(dlBtn);
+            }
+
+            block.appendChild(bar);
           }
 
           if (Array.isArray(msg.images) && msg.images.length > 0 && !msg.collapsed) {
@@ -7044,6 +7462,10 @@
         if (state.micState !== 'idle') return;
         let raw = msg.role === 'user' ? msg.text : (msg.plainText || '');
         if (msg.role === 'assistant') {
+          const dpCopy = extractDevPatchDisplayParts(raw, false);
+          if (dpCopy.hasAnyMarker && dpCopy.cleanComment) {
+            raw = dpCopy.cleanComment;
+          }
           raw = stripTtsTagsOutsideCode(raw, false);
         }
         copyToClipboard(raw);
@@ -9149,11 +9571,11 @@
     return '';
   }
 
-  function toCachedMultipartContent(text) {
+  function toCachedMultipartContent(text, skipSanitize = false) {
     return [
       {
         type: 'text',
-        text: sanitizeTextForLlmHistory(String(text)),
+        text: skipSanitize ? String(text) : sanitizeTextForLlmHistory(String(text)),
         cache_control: { type: 'ephemeral' }
       }
     ];
@@ -9184,9 +9606,22 @@
     const baseInstructions = activePersona && typeof activePersona.instructions === 'string'
       ? sanitizeTextForLlmHistory(activePersona.instructions)
       : '';
-    const sysInstructions = generateSpeechTags
+    let sysInstructions = generateSpeechTags
       ? (baseInstructions ? `${baseInstructions}\n\n${TTS_SPEECH_MARKUP_SYSTEM_BLOCK}` : TTS_SPEECH_MARKUP_SYSTEM_BLOCK)
       : baseInstructions;
+
+    const devActiveFile =
+      state.devTools &&
+      state.devTools.patchMode &&
+      state.devTools.activeFile &&
+      typeof state.devTools.activeFile.content === 'string'
+        ? state.devTools.activeFile
+        : null;
+
+    if (devActiveFile) {
+      const devBlock = buildDevPatchSystemContext(devActiveFile);
+      sysInstructions = sysInstructions ? `${sysInstructions}\n\n${devBlock}` : devBlock;
+    }
 
     if (sysInstructions) {
       out.push({ role: 'system', content: sysInstructions });
@@ -9245,7 +9680,19 @@
           }
         }
       } else if (m.role === 'assistant') {
-        let txt = extractStrictPlainText(m.plainText);
+        let rawAssistant = typeof m.plainText === 'string' ? m.plainText : '';
+        if (rawAssistant && (m.devPatch || rawAssistant.includes('<<<SEARCH'))) {
+          const dpHist = extractDevPatchDisplayParts(rawAssistant, false);
+          if (dpHist.hasAnyMarker) {
+            const summaryLine = m.devPatch
+              ? (m.devPatch.status === 'ok'
+                ? `[Patch applied: ${m.devPatch.applied}/${m.devPatch.total} blocks on ${m.devPatch.fileName}]`
+                : `[Patch failed: ${m.devPatch.error || 'error'}]`)
+              : '[Patch blocks omitted; latest file is in system context]';
+            rawAssistant = dpHist.cleanComment ? `${dpHist.cleanComment}\n\n${summaryLine}` : summaryLine;
+          }
+        }
+        let txt = extractStrictPlainText(rawAssistant);
         // When tag generation is OFF, strip tags from assistant history to prevent few-shot inertia
         if (txt && !generateSpeechTags) {
           txt = stripTtsTagsOutsideCode(txt, false);
@@ -9261,7 +9708,7 @@
       if (out[0].role === 'system' && typeof out[0].content === 'string' && out[0].content.length >= 256) {
         out[0] = {
           role: 'system',
-          content: toCachedMultipartContent(out[0].content)
+          content: toCachedMultipartContent(out[0].content, Boolean(devActiveFile))
         };
       }
 
@@ -9678,6 +10125,12 @@
     const availableLevels = getAvailableThinkingLevels(curModel);
     const capturedThinking = state.thinking;
     const usingFlex = state.provider === 'openrouter' && Boolean(curModel && curModel.supportsFlex) && Boolean(state.flexEnabled);
+    const devPatchArmed = Boolean(
+      state.devTools &&
+      state.devTools.patchMode &&
+      state.devTools.activeFile &&
+      typeof state.devTools.activeFile.content === 'string'
+    );
 
     const aiId = 'a-' + (Date.now() + 1);
     const aiMsg = {
@@ -9898,7 +10351,11 @@
         aiMsg.liveThinking = null;
         aiMsg.streaming = false;
         aiMsg.plainText = content;
-        aiMsg.html = renderMarkdownToHtml(content, false);
+        if (devPatchArmed) {
+          await processDevPatchResponse(aiMsg, true);
+        }
+        const dpFinalJson = extractDevPatchDisplayParts(aiMsg.plainText, false);
+        aiMsg.html = renderMarkdownToHtml(dpFinalJson.hasAnyMarker ? dpFinalJson.cleanComment : aiMsg.plainText, false);
         persistChat(chat);
       } else {
         const reader = resp.body.getReader();
@@ -9996,7 +10453,11 @@
           if (!aiMsg.plainText.trim() && aiMsg.images.length === 0) {
             setAssistantError(chat, aiMsg, 'Модель вернула пустой ответ.');
           } else {
-            aiMsg.html = renderMarkdownToHtml(aiMsg.plainText, false);
+            if (devPatchArmed) {
+              await processDevPatchResponse(aiMsg, true);
+            }
+            const dpFinalSse = extractDevPatchDisplayParts(aiMsg.plainText, false);
+            aiMsg.html = renderMarkdownToHtml(dpFinalSse.hasAnyMarker ? dpFinalSse.cleanComment : aiMsg.plainText, false);
             persistChat(chat);
           }
         }
@@ -10222,6 +10683,7 @@
     drawer.setAttribute('aria-hidden', 'false');
     syncDrawerSettingsUI();
     syncBalanceButtonUI();
+    renderDevToolsUI();
     if (state.balanceAccordionOpen) {
       renderStatsPanelContent();
       fetchOpenRouterBalance(false);
@@ -10741,6 +11203,844 @@
   }
 
   /* =========================================================================
+     DEVELOPER TOOLS: LOCAL CODE PATCHING MODULE (INDEXEDDB + ATOMIC PATCHER)
+     ========================================================================= */
+  const DEV_PATCH_INSTRUCTION_HEADER = [
+    '<dev_patch_mode>',
+    'You are editing the local code file provided below in <active_file>.',
+    'STRICT RULES:',
+    '1. Modify ONLY the exact parts of the code relevant to the user request. NEVER output the entire file and NEVER use placeholders like "// rest of code", "// ...", or "/* unchanged */".',
+    '2. First write a brief textual explanation/comment for the user describing what you changed.',
+    '3. Format ALL code modifications strictly as sequential blocks using this exact delimiter syntax (each delimiter on its own line, NOT wrapped inside markdown ``` fences):',
+    '<<<SEARCH',
+    '[exact existing code snippet + 2-3 lines of surrounding context above and below]',
+    '===',
+    '[new replacement code]',
+    '>>>REPLACE',
+    '4. If multiple changes are required, output multiple <<<SEARCH ... === ... >>>REPLACE blocks one after another in the exact order they should be applied.',
+    '5. Every SEARCH block must match a unique location in the file (include enough surrounding lines so it appears exactly once).',
+    '6. If the user is only asking a question and no code changes are needed, reply normally without any <<<SEARCH blocks.',
+    '</dev_patch_mode>'
+  ].join('\n');
+
+  let devToolsDom = null;
+  let devFileInput = null;
+
+  function formatHHMMSS(date) {
+    const d = date instanceof Date ? date : new Date();
+    const hh = String(d.getHours()).padStart(2, '0');
+    const mm = String(d.getMinutes()).padStart(2, '0');
+    const ss = String(d.getSeconds()).padStart(2, '0');
+    return `${hh}:${mm}:${ss}`;
+  }
+
+  function formatDevFileSizeKB(content) {
+    const bytes = getUtf8ByteLength(String(content || ''));
+    const kb = bytes / 1024;
+    return `${kb < 10 ? kb.toFixed(2) : kb.toFixed(1)} KB`;
+  }
+
+  async function persistDevActiveFile() {
+    await idbPut('kv', {
+      key: 'devActiveFile',
+      value: state.devTools.activeFile
+        ? {
+            name: String(state.devTools.activeFile.name || 'file.js'),
+            content: String(state.devTools.activeFile.content || ''),
+            updatedAt: Number(state.devTools.activeFile.updatedAt) || Date.now()
+          }
+        : null
+    });
+  }
+
+  async function persistDevBackups() {
+    const list = Array.isArray(state.devTools.backups) ? state.devTools.backups : [];
+    await idbPut('kv', {
+      key: 'devBackups',
+      value: list.map((b) => ({
+        id: String(b.id),
+        name: String(b.name || 'file.js'),
+        content: String(b.content || ''),
+        time: String(b.time || '00:00:00')
+      }))
+    });
+  }
+
+  function buildDevPatchSystemContext(activeFile) {
+    const safeName = String((activeFile && activeFile.name) || 'file.js').replace(/["\r\n]/g, '');
+    const content = String((activeFile && activeFile.content) || '');
+    return `${DEV_PATCH_INSTRUCTION_HEADER}\n\n<active_file name="${safeName}">\n${content}\n</active_file>`;
+  }
+
+  function downloadTextFile(filename, content) {
+    const name = String(filename || 'file.txt').trim() || 'file.txt';
+    const isHtml = /\.html?$/i.test(name);
+    const mime = isHtml ? 'text/html;charset=utf-8' : 'application/javascript;charset=utf-8';
+    const blob = new Blob([String(content || '')], { type: mime });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = name;
+    a.rel = 'noopener';
+    a.style.display = 'none';
+    document.body.appendChild(a);
+    try {
+      a.click();
+    } catch (_) {
+      window.open(url, '_blank');
+    }
+    setTimeout(() => {
+      if (a.parentNode) a.parentNode.removeChild(a);
+      try { URL.revokeObjectURL(url); } catch (_) {}
+    }, 4000);
+  }
+
+  function downloadDevActiveFile() {
+    const af = state.devTools && state.devTools.activeFile;
+    if (!af || typeof af.content !== 'string') {
+      showToast('No file loaded');
+      return;
+    }
+    downloadTextFile(af.name, af.content);
+    showToast(`Downloaded: ${af.name}`);
+  }
+
+  function parseDevPatchBlocks(rawText) {
+    const src = String(rawText || '').replace(/\r\n/g, '\n');
+    const lines = src.split('\n');
+    const blocks = [];
+    const rawChunks = [];
+
+    let mode = 'OUTSIDE'; // 'OUTSIDE' | 'SEARCH' | 'REPLACE'
+    let curSearch = [];
+    let curReplace = [];
+    let curRaw = [];
+    let hasAnyMarker = false;
+
+    for (let i = 0; i < lines.length; i++) {
+      const line = lines[i];
+      const trimmed = line.trim();
+
+      if (mode === 'OUTSIDE') {
+        if (trimmed === '<<<SEARCH') {
+          hasAnyMarker = true;
+          mode = 'SEARCH';
+          curSearch = [];
+          curReplace = [];
+          curRaw = [line];
+        }
+      } else if (mode === 'SEARCH') {
+        if (trimmed === '===') {
+          mode = 'REPLACE';
+          curRaw.push(line);
+        } else if (trimmed === '<<<SEARCH' || trimmed === '>>>REPLACE') {
+          return {
+            hasBlocks: true,
+            blocks,
+            rawPatches: rawChunks.concat([curRaw.join('\n')]).join('\n\n'),
+            parseError: `Patch failed on block #${blocks.length + 1}: missing === separator`
+          };
+        } else {
+          curSearch.push(line);
+          curRaw.push(line);
+        }
+      } else if (mode === 'REPLACE') {
+        if (trimmed === '>>>REPLACE') {
+          curRaw.push(line);
+          const rawBlock = curRaw.join('\n');
+          blocks.push({
+            search: curSearch.join('\n'),
+            replace: curReplace.join('\n'),
+            raw: rawBlock
+          });
+          rawChunks.push(rawBlock);
+          mode = 'OUTSIDE';
+          curSearch = [];
+          curReplace = [];
+          curRaw = [];
+        } else if (trimmed === '<<<SEARCH') {
+          return {
+            hasBlocks: true,
+            blocks,
+            rawPatches: rawChunks.concat([curRaw.join('\n')]).join('\n\n'),
+            parseError: `Patch failed on block #${blocks.length + 1}: missing >>>REPLACE closing marker`
+          };
+        } else {
+          curReplace.push(line);
+          curRaw.push(line);
+        }
+      }
+    }
+
+    if (mode !== 'OUTSIDE') {
+      return {
+        hasBlocks: true,
+        blocks,
+        rawPatches: rawChunks.concat([curRaw.join('\n')]).join('\n\n'),
+        parseError: `Patch failed on block #${blocks.length + 1}: incomplete block (missing ${mode === 'SEARCH' ? '=== and >>>REPLACE' : '>>>REPLACE'})`
+      };
+    }
+
+    return {
+      hasBlocks: hasAnyMarker,
+      blocks,
+      rawPatches: rawChunks.join('\n\n'),
+      parseError: null
+    };
+  }
+
+  function extractDevPatchDisplayParts(rawText, isStreaming = false) {
+    const src = String(rawText || '').replace(/\r\n/g, '\n');
+    if (!src.includes('<<<SEARCH')) {
+      return {
+        cleanComment: src,
+        rawPatches: '',
+        blockCount: 0,
+        hasAnyMarker: false,
+        isStreamingPatch: false
+      };
+    }
+
+    const lines = src.split('\n');
+    const cleanLines = [];
+    const rawChunks = [];
+    let mode = 'OUTSIDE';
+    let curRaw = [];
+    let blockCount = 0;
+    let openFenceIdx = -1;
+
+    for (let i = 0; i < lines.length; i++) {
+      const line = lines[i];
+      const trimmed = line.trim();
+
+      if (mode === 'OUTSIDE') {
+        if (trimmed === '<<<SEARCH') {
+          // If the model wrapped <<<SEARCH directly inside a markdown fence, remove the opening fence line
+          if (cleanLines.length > 0 && /^```[a-zA-Z0-9_-]*$/.test(cleanLines[cleanLines.length - 1].trim())) {
+            openFenceIdx = cleanLines.length - 1;
+            cleanLines.pop();
+          }
+          mode = 'IN_BLOCK';
+          curRaw = [line];
+        } else {
+          cleanLines.push(line);
+        }
+      } else {
+        curRaw.push(line);
+        if (trimmed === '>>>REPLACE') {
+          rawChunks.push(curRaw.join('\n'));
+          curRaw = [];
+          blockCount += 1;
+          mode = 'OUTSIDE';
+          // Skip matching closing fence immediately after >>>REPLACE if we stripped an opening fence
+          if (openFenceIdx !== -1 && i + 1 < lines.length && lines[i + 1].trim() === '```') {
+            i += 1;
+            openFenceIdx = -1;
+          }
+        }
+      }
+    }
+
+    const isStreamingPatch = Boolean(isStreaming && mode !== 'OUTSIDE');
+    if (!isStreaming && mode !== 'OUTSIDE' && curRaw.length > 0) {
+      rawChunks.push(curRaw.join('\n'));
+    }
+
+    const cleanComment = cleanLines
+      .join('\n')
+      .replace(/\n{3,}/g, '\n\n')
+      .trim();
+
+    return {
+      cleanComment,
+      rawPatches: rawChunks.join('\n\n'),
+      blockCount,
+      hasAnyMarker: true,
+      isStreamingPatch
+    };
+  }
+
+  function buildLineIndex(content) {
+    const lines = [];
+    const len = content.length;
+    let pos = 0;
+    while (pos <= len) {
+      let nlIdx = content.indexOf('\n', pos);
+      if (nlIdx === -1) {
+        const text = content.slice(pos).replace(/\r$/, '');
+        lines.push({ start: pos, end: pos + text.length, text });
+        break;
+      }
+      const hasCr = nlIdx > pos && content.charCodeAt(nlIdx - 1) === 13;
+      const end = hasCr ? nlIdx - 1 : nlIdx;
+      lines.push({ start: pos, end, text: content.slice(pos, end) });
+      pos = nlIdx + 1;
+    }
+    return lines;
+  }
+
+  function hasTopLevelEsModuleSyntax(code) {
+    const s = String(code || '');
+    const len = s.length;
+    let i = 0;
+    let braceDepth = 0;
+    let parenDepth = 0;
+    let bracketDepth = 0;
+    let atStatementStart = true;
+
+    const isIdentChar = (c) => /[A-Za-z0-9_$]/.test(c);
+
+    while (i < len) {
+      const ch = s[i];
+      const next = i + 1 < len ? s[i + 1] : '';
+
+      // Whitespace
+      if (ch === ' ' || ch === '\t' || ch === '\r' || ch === '\n') {
+        if (ch === '\n' && parenDepth === 0 && bracketDepth === 0) {
+          atStatementStart = true;
+        }
+        i += 1;
+        continue;
+      }
+
+      // Single-line comment
+      if (ch === '/' && next === '/') {
+        i += 2;
+        while (i < len && s[i] !== '\n') i += 1;
+        continue;
+      }
+
+      // Multi-line comment
+      if (ch === '/' && next === '*') {
+        i += 2;
+        while (i + 1 < len && !(s[i] === '*' && s[i + 1] === '/')) i += 1;
+        i = Math.min(len, i + 2);
+        continue;
+      }
+
+      // Single or double quoted string
+      if (ch === '\'' || ch === '"') {
+        const quote = ch;
+        i += 1;
+        while (i < len) {
+          if (s[i] === '\\') { i += 2; continue; }
+          if (s[i] === quote) { i += 1; break; }
+          i += 1;
+        }
+        atStatementStart = false;
+        continue;
+      }
+
+      // Template literal (simple skip, respecting escaped chars & nested ${...})
+      if (ch === '`') {
+        i += 1;
+        let tplDepth = 0;
+        while (i < len) {
+          if (s[i] === '\\') { i += 2; continue; }
+          if (s[i] === '$' && s[i + 1] === '{') { tplDepth += 1; i += 2; continue; }
+          if (s[i] === '}' && tplDepth > 0) { tplDepth -= 1; i += 1; continue; }
+          if (s[i] === '`' && tplDepth === 0) { i += 1; break; }
+          i += 1;
+        }
+        atStatementStart = false;
+        continue;
+      }
+
+      if (ch === '{') { braceDepth += 1; atStatementStart = true; i += 1; continue; }
+      if (ch === '}') { braceDepth = Math.max(0, braceDepth - 1); atStatementStart = true; i += 1; continue; }
+      if (ch === '(') { parenDepth += 1; atStatementStart = false; i += 1; continue; }
+      if (ch === ')') { parenDepth = Math.max(0, parenDepth - 1); atStatementStart = false; i += 1; continue; }
+      if (ch === '[') { bracketDepth += 1; atStatementStart = false; i += 1; continue; }
+      if (ch === ']') { bracketDepth = Math.max(0, bracketDepth - 1); atStatementStart = false; i += 1; continue; }
+      if (ch === ';') { atStatementStart = true; i += 1; continue; }
+
+      if (braceDepth === 0 && parenDepth === 0 && bracketDepth === 0 && atStatementStart) {
+        if (s.startsWith('import', i) && !isIdentChar(s[i + 6] || '')) {
+          let j = i + 6;
+          while (j < len && (s[j] === ' ' || s[j] === '\t' || s[j] === '\r' || s[j] === '\n')) j += 1;
+          const after = s[j] || '';
+          // Ignore dynamic import(...) and import.meta
+          if (after && after !== '(' && after !== '.') {
+            return true;
+          }
+        }
+        if (s.startsWith('export', i) && !isIdentChar(s[i + 6] || '')) {
+          let j = i + 6;
+          while (j < len && (s[j] === ' ' || s[j] === '\t' || s[j] === '\r' || s[j] === '\n')) j += 1;
+          const after = s[j] || '';
+          if (after && after !== '(' && after !== '.' && after !== '=' && after !== ':') {
+            return true;
+          }
+        }
+      }
+
+      if (isIdentChar(ch)) {
+        while (i < len && isIdentChar(s[i])) i += 1;
+        atStatementStart = false;
+        continue;
+      }
+
+      atStatementStart = false;
+      i += 1;
+    }
+
+    return false;
+  }
+
+  function applyDevPatchFromResponse(activeFile, rawResponseText) {
+    const parsed = parseDevPatchBlocks(rawResponseText);
+    if (!parsed.hasBlocks) {
+      return { hasBlocks: false, ok: true, applied: 0, total: 0 };
+    }
+    if (parsed.parseError) {
+      return {
+        hasBlocks: true,
+        ok: false,
+        applied: 0,
+        total: parsed.blocks.length + 1,
+        error: parsed.parseError
+      };
+    }
+    if (parsed.blocks.length === 0) {
+      return { hasBlocks: false, ok: true, applied: 0, total: 0 };
+    }
+
+    const origContent = String((activeFile && activeFile.content) || '');
+    const fileEol = origContent.includes('\r\n') ? '\r\n' : '\n';
+    let working = origContent;
+    const total = parsed.blocks.length;
+
+    for (let i = 0; i < total; i++) {
+      const blockNum = i + 1;
+      const searchStr = parsed.blocks[i].search;
+      const replaceStr = parsed.blocks[i].replace;
+
+      if (!searchStr || !searchStr.trim()) {
+        return {
+          hasBlocks: true,
+          ok: false,
+          applied: 0,
+          total,
+          error: `Patch failed on block #${blockNum}: empty SEARCH block`
+        };
+      }
+
+      // 1) Exact substring search first
+      const exactMatches = [];
+      let searchPos = 0;
+      while (searchPos <= working.length) {
+        const foundIdx = working.indexOf(searchStr, searchPos);
+        if (foundIdx === -1) break;
+        exactMatches.push(foundIdx);
+        searchPos = foundIdx + 1;
+      }
+
+      const normalizedReplace = fileEol === '\r\n'
+        ? replaceStr.replace(/\r?\n/g, '\r\n')
+        : replaceStr.replace(/\r\n/g, '\n');
+
+      if (exactMatches.length === 1) {
+        const idx = exactMatches[0];
+        working = working.slice(0, idx) + normalizedReplace + working.slice(idx + searchStr.length);
+        continue;
+      }
+
+      if (exactMatches.length > 1) {
+        return {
+          hasBlocks: true,
+          ok: false,
+          applied: 0,
+          total,
+          error: `Patch failed on block #${blockNum}: multiple exact matches (${exactMatches.length})`
+        };
+      }
+
+      // 2) Fallback: line-by-line trimmed search (ignoring leading/trailing spaces/tabs & \r\n vs \n)
+      const searchLines = searchStr.split(/\r?\n/).map((l) => l.trim());
+      const fileLines = buildLineIndex(working);
+      const fuzzyMatches = [];
+      const maxStart = fileLines.length - searchLines.length;
+
+      for (let startIdx = 0; startIdx <= maxStart; startIdx++) {
+        let allEq = true;
+        for (let k = 0; k < searchLines.length; k++) {
+          if (fileLines[startIdx + k].text.trim() !== searchLines[k]) {
+            allEq = false;
+            break;
+          }
+        }
+        if (allEq) {
+          fuzzyMatches.push(startIdx);
+        }
+      }
+
+      if (fuzzyMatches.length === 0) {
+        return {
+          hasBlocks: true,
+          ok: false,
+          applied: 0,
+          total,
+          error: `Patch failed on block #${blockNum}: no exact or trimmed match`
+        };
+      }
+
+      if (fuzzyMatches.length > 1) {
+        return {
+          hasBlocks: true,
+          ok: false,
+          applied: 0,
+          total,
+          error: `Patch failed on block #${blockNum}: multiple matches (${fuzzyMatches.length}) — add context`
+        };
+      }
+
+      const matchStartLine = fuzzyMatches[0];
+      const matchEndLine = matchStartLine + searchLines.length - 1;
+      const spanStart = fileLines[matchStartLine].start;
+      const spanEnd = fileLines[matchEndLine].end;
+      working = working.slice(0, spanStart) + normalizedReplace + working.slice(spanEnd);
+    }
+
+    // 3) JS syntax validation via new Function() when file ends with .js and is not an ES module
+    const fileName = String((activeFile && activeFile.name) || '');
+    if (fileName.toLowerCase().endsWith('.js') && !hasTopLevelEsModuleSyntax(working)) {
+      try {
+        // eslint-disable-next-line no-new-func
+        new Function(working);
+      } catch (synErr) {
+        const errMsg = synErr && synErr.message ? synErr.message : String(synErr);
+        return {
+          hasBlocks: true,
+          ok: false,
+          applied: 0,
+          total,
+          error: `JS SyntaxError: ${errMsg}`
+        };
+      }
+    }
+
+    return {
+      hasBlocks: true,
+      ok: true,
+      applied: total,
+      total,
+      patchedContent: working
+    };
+  }
+
+  async function processDevPatchResponse(aiMsg, devPatchArmed) {
+    if (!devPatchArmed || !aiMsg || aiMsg.isError || !aiMsg.plainText) return;
+    const af = state.devTools && state.devTools.activeFile;
+    if (!af || typeof af.content !== 'string') return;
+
+    const result = applyDevPatchFromResponse(af, aiMsg.plainText);
+    if (!result.hasBlocks) return;
+
+    if (result.ok) {
+      state.devTools.activeFile = {
+        name: af.name,
+        content: result.patchedContent,
+        updatedAt: Date.now()
+      };
+      await persistDevActiveFile();
+      aiMsg.devPatch = {
+        status: 'ok',
+        applied: result.applied,
+        total: result.total,
+        fileName: af.name
+      };
+      renderDevToolsUI();
+      showToast(`Patched: ${result.applied}/${result.total} (${af.name})`);
+    } else {
+      aiMsg.devPatch = {
+        status: 'error',
+        applied: 0,
+        total: result.total || 0,
+        fileName: af.name,
+        error: result.error || 'Patch failed'
+      };
+      showToast(result.error || 'Patch failed');
+    }
+  }
+
+  function syncDevToolsDisabledState() {
+    if (!devToolsDom) return;
+    const locked = state.micState !== 'idle';
+    const hasFile = Boolean(state.devTools.activeFile && typeof state.devTools.activeFile.content === 'string');
+
+    if (devToolsDom.toggleBtn) devToolsDom.toggleBtn.disabled = locked;
+    if (devToolsDom.uploadBtn) devToolsDom.uploadBtn.disabled = locked;
+    if (devToolsDom.downloadBtn) devToolsDom.downloadBtn.disabled = locked || !hasFile;
+    if (devToolsDom.deleteBtn) devToolsDom.deleteBtn.disabled = locked || !hasFile;
+    if (devToolsDom.backupBtn) devToolsDom.backupBtn.disabled = locked || !hasFile;
+    if (devToolsDom.backupsList) {
+      devToolsDom.backupsList.querySelectorAll('button').forEach((b) => {
+        b.disabled = locked;
+      });
+    }
+  }
+
+  function renderDevToolsUI() {
+    ensureDevToolsAccordion();
+    if (!devToolsDom) return;
+
+    const dt = state.devTools;
+    const af = dt.activeFile;
+    const hasFile = Boolean(af && typeof af.content === 'string');
+    const isLive = Boolean(dt.patchMode && hasFile);
+
+    if (devToolsDom.hdrBadge) {
+      devToolsDom.hdrBadge.textContent = isLive ? 'ON' : (dt.patchMode ? 'NO FILE' : '');
+      devToolsDom.hdrBadge.classList.toggle('visible', Boolean(dt.patchMode));
+      devToolsDom.hdrBadge.classList.toggle('is-live', isLive);
+    }
+
+    if (devToolsDom.toggleBtn) {
+      devToolsDom.toggleBtn.classList.toggle('is-on', Boolean(dt.patchMode));
+      devToolsDom.toggleBtn.setAttribute('aria-checked', String(Boolean(dt.patchMode)));
+    }
+
+    if (devToolsDom.fileNameEl && devToolsDom.fileSizeEl) {
+      if (hasFile) {
+        devToolsDom.fileNameEl.textContent = af.name;
+        devToolsDom.fileNameEl.classList.remove('is-empty');
+        devToolsDom.fileSizeEl.textContent = formatDevFileSizeKB(af.content);
+      } else {
+        devToolsDom.fileNameEl.textContent = 'No file loaded';
+        devToolsDom.fileNameEl.classList.add('is-empty');
+        devToolsDom.fileSizeEl.textContent = '';
+      }
+    }
+
+    if (devToolsDom.backupsList) {
+      devToolsDom.backupsList.innerHTML = '';
+      const backups = Array.isArray(dt.backups) ? dt.backups : [];
+      if (backups.length === 0) {
+        devToolsDom.backupsList.innerHTML = '<div class="dev-backups-empty">No backups</div>';
+      } else {
+        backups.forEach((bkp) => {
+          const row = document.createElement('div');
+          row.className = 'dev-backup-row';
+
+          const meta = document.createElement('div');
+          meta.className = 'dev-backup-meta';
+          meta.innerHTML = `
+            <span class="dev-backup-name">${escapeHtml(bkp.name)}</span>
+            <span class="dev-backup-time">${escapeHtml(bkp.time)} · ${escapeHtml(formatDevFileSizeKB(bkp.content))}</span>
+          `;
+
+          const acts = document.createElement('div');
+          acts.className = 'dev-backup-actions';
+
+          const restoreBtn = document.createElement('button');
+          restoreBtn.type = 'button';
+          restoreBtn.className = 'dev-mini-btn';
+          restoreBtn.textContent = 'Restore';
+          restoreBtn.addEventListener('click', async () => {
+            if (state.micState !== 'idle') return;
+            state.devTools.activeFile = {
+              name: bkp.name,
+              content: bkp.content,
+              updatedAt: Date.now()
+            };
+            await persistDevActiveFile();
+            renderDevToolsUI();
+            showToast(`Restored: ${bkp.name} (${bkp.time})`);
+          });
+
+          const delBtn = document.createElement('button');
+          delBtn.type = 'button';
+          delBtn.className = 'dev-mini-btn is-danger';
+          delBtn.textContent = 'Delete';
+          delBtn.addEventListener('click', async () => {
+            if (state.micState !== 'idle') return;
+            state.devTools.backups = (state.devTools.backups || []).filter((item) => item.id !== bkp.id);
+            await persistDevBackups();
+            renderDevToolsUI();
+            showToast('Backup deleted');
+          });
+
+          acts.appendChild(restoreBtn);
+          acts.appendChild(delBtn);
+          row.appendChild(meta);
+          row.appendChild(acts);
+          devToolsDom.backupsList.appendChild(row);
+        });
+      }
+    }
+
+    syncDevToolsDisabledState();
+  }
+
+  function ensureDevToolsAccordion() {
+    if (devToolsDom) return;
+    const balanceCard = balanceAccordionBtn ? balanceAccordionBtn.closest('.drawer-section-card') : null;
+    const drawerContent = drawer ? drawer.querySelector('.drawer-content') : null;
+    if (!drawerContent) return;
+
+    devFileInput = document.createElement('input');
+    devFileInput.type = 'file';
+    devFileInput.id = 'devToolsFileInput';
+    devFileInput.accept = '.js,.html,text/javascript,application/javascript,text/html';
+    devFileInput.style.display = 'none';
+    appShell.appendChild(devFileInput);
+
+    devFileInput.addEventListener('change', async () => {
+      const file = devFileInput.files && devFileInput.files[0];
+      devFileInput.value = '';
+      if (!file) return;
+      const fname = String(file.name || '').trim();
+      if (!/\.(?:js|html)$/i.test(fname)) {
+        showToast('Only .js and .html files supported');
+        return;
+      }
+      try {
+        const content = await file.text();
+        state.devTools.activeFile = {
+          name: fname,
+          content,
+          updatedAt: Date.now()
+        };
+        await persistDevActiveFile();
+        renderDevToolsUI();
+        showToast(`Loaded: ${fname} (${formatDevFileSizeKB(content)})`);
+      } catch (_) {
+        showToast(`Failed to read ${fname}`);
+      }
+    });
+
+    const card = document.createElement('div');
+    card.className = 'drawer-section-card';
+    card.id = 'devToolsSectionCard';
+    card.innerHTML = `
+      <button class="accordion-trigger" id="devAccordionBtn" type="button" aria-expanded="false">
+        <span>Developer Tools</span>
+        <span class="accordion-trigger-right">
+          <span class="dev-hdr-badge" id="devHdrBadge"></span>
+          <svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"></polyline></svg>
+        </span>
+      </button>
+      <div class="accordion-collapse" id="devAccordionCollapse">
+        <div class="accordion-inner">
+          <div class="dev-tools-body">
+            <div class="dev-toggle-row">
+              <span class="dev-toggle-label">Dev Patch Mode</span>
+              <button class="dev-switch" id="devPatchModeToggle" type="button" role="switch" aria-checked="false" aria-label="Dev Patch Mode"></button>
+            </div>
+
+            <div class="dev-file-card">
+              <div class="dev-file-info">
+                <span class="dev-file-name is-empty" id="devFileName">No file loaded</span>
+                <span class="dev-file-size" id="devFileSize"></span>
+              </div>
+              <div class="dev-btn-grid">
+                <button class="dev-btn is-primary" id="devUploadBtn" type="button">Upload</button>
+                <button class="dev-btn" id="devDownloadBtn" type="button">Download</button>
+                <button class="dev-btn" id="devBackupBtn" type="button">Backup</button>
+                <button class="dev-btn is-danger" id="devDeleteBtn" type="button">Delete</button>
+              </div>
+            </div>
+
+            <div class="dev-backups-wrap">
+              <div class="dev-backups-title">Backups</div>
+              <div class="dev-backups-list" id="devBackupsList"></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    `;
+
+    if (balanceCard && balanceCard.parentNode === drawerContent) {
+      balanceCard.insertAdjacentElement('afterend', card);
+    } else {
+      const chatSec = drawerContent.querySelector('.chat-list-section');
+      if (chatSec) drawerContent.insertBefore(card, chatSec);
+      else drawerContent.appendChild(card);
+    }
+
+    const accBtn = card.querySelector('#devAccordionBtn');
+    const accCollapse = card.querySelector('#devAccordionCollapse');
+    const toggleBtn = card.querySelector('#devPatchModeToggle');
+    const uploadBtn = card.querySelector('#devUploadBtn');
+    const downloadBtn = card.querySelector('#devDownloadBtn');
+    const backupBtn = card.querySelector('#devBackupBtn');
+    const deleteBtn = card.querySelector('#devDeleteBtn');
+
+    devToolsDom = {
+      card,
+      accBtn,
+      accCollapse,
+      hdrBadge: card.querySelector('#devHdrBadge'),
+      toggleBtn,
+      fileNameEl: card.querySelector('#devFileName'),
+      fileSizeEl: card.querySelector('#devFileSize'),
+      uploadBtn,
+      downloadBtn,
+      backupBtn,
+      deleteBtn,
+      backupsList: card.querySelector('#devBackupsList')
+    };
+
+    accBtn.addEventListener('click', () => {
+      if (state.micState !== 'idle') return;
+      const isOpen = accBtn.classList.toggle('open');
+      accCollapse.classList.toggle('open', isOpen);
+      accBtn.setAttribute('aria-expanded', String(isOpen));
+      state.devTools.accordionOpen = isOpen;
+      if (isOpen) renderDevToolsUI();
+    });
+
+    toggleBtn.addEventListener('click', () => {
+      if (state.micState !== 'idle') return;
+      state.devTools.patchMode = !state.devTools.patchMode;
+      persistSettings(true);
+      renderDevToolsUI();
+      if (state.devTools.patchMode && !state.devTools.activeFile) {
+        showToast('Dev Patch Mode ON · upload .js or .html file');
+      } else {
+        showToast(state.devTools.patchMode ? 'Dev Patch Mode ON' : 'Dev Patch Mode OFF');
+      }
+    });
+
+    uploadBtn.addEventListener('click', () => {
+      if (state.micState !== 'idle') return;
+      devFileInput.value = '';
+      devFileInput.click();
+    });
+
+    downloadBtn.addEventListener('click', () => {
+      if (state.micState !== 'idle') return;
+      downloadDevActiveFile();
+    });
+
+    backupBtn.addEventListener('click', async () => {
+      if (state.micState !== 'idle') return;
+      const af = state.devTools.activeFile;
+      if (!af || typeof af.content !== 'string') return;
+      const bkp = {
+        id: 'bkp-' + Date.now() + '-' + Math.floor(Math.random() * 10000),
+        name: af.name,
+        content: af.content,
+        time: formatHHMMSS(new Date())
+      };
+      state.devTools.backups.unshift(bkp);
+      await persistDevBackups();
+      renderDevToolsUI();
+      showToast(`Backup saved (${bkp.time})`);
+    });
+
+    deleteBtn.addEventListener('click', async () => {
+      if (state.micState !== 'idle') return;
+      if (!state.devTools.activeFile) return;
+      const oldName = state.devTools.activeFile.name;
+      state.devTools.activeFile = null;
+      await persistDevActiveFile();
+      renderDevToolsUI();
+      showToast(`Deleted: ${oldName}`);
+    });
+  }
+
+  /* =========================================================================
      ASYNC INITIALIZATION (HYDRATE INDEXEDDB -> RENDER -> FETCH MODELS)
      ========================================================================= */
   async function hydrateFromIndexedDB() {
@@ -10810,6 +12110,7 @@
       if (typeof s.flexEnabled === 'boolean') state.flexEnabled = s.flexEnabled;
       if (typeof s.thinking === 'string') state.thinking = s.thinking;
       if (typeof s.autoTts === 'boolean') state.autoTts = s.autoTts;
+      if (typeof s.devPatchMode === 'boolean') state.devTools.patchMode = s.devPatchMode;
 
       if (s.ttsId && TTS_MODELS.some((t) => t.id === s.ttsId)) state.ttsId = s.ttsId;
       if (s.sttId && STT_MODELS.some((st) => st.id === s.sttId)) state.sttId = s.sttId;
@@ -10964,6 +12265,32 @@
       state.keyInfo = Object.assign(state.keyInfo, keyInfoRec.value);
     }
 
+    // 5. Load Developer Tools activeFile & backups strictly from IndexedDB
+    const devFileRec = await idbGet('kv', 'devActiveFile');
+    if (devFileRec && devFileRec.value && typeof devFileRec.value.content === 'string') {
+      state.devTools.activeFile = {
+        name: String(devFileRec.value.name || 'file.js'),
+        content: devFileRec.value.content,
+        updatedAt: Number(devFileRec.value.updatedAt) || Date.now()
+      };
+    } else {
+      state.devTools.activeFile = null;
+    }
+
+    const devBackupsRec = await idbGet('kv', 'devBackups');
+    if (devBackupsRec && Array.isArray(devBackupsRec.value)) {
+      state.devTools.backups = devBackupsRec.value
+        .filter((b) => b && typeof b.content === 'string')
+        .map((b, idx) => ({
+          id: String(b.id || `bkp-restored-${idx}`),
+          name: String(b.name || 'file.js'),
+          content: b.content,
+          time: String(b.time || '00:00:00')
+        }));
+    } else {
+      state.devTools.backups = [];
+    }
+
     lastFetchedOrKey = state.apiKeys.openrouter || '';
   }
 
@@ -10975,6 +12302,7 @@
     syncAudioPanelUI();
     syncPersonaUI();
     syncDrawerSettingsUI();
+    renderDevToolsUI();
     syncSendButton();
     updateComposerLayout();
     syncViewport();
