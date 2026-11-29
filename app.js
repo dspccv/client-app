@@ -4605,26 +4605,70 @@
     };
   }
 
-  /* ---- Whitelisted Speech / TTS Tag Engine ---- */
-  const TTS_STANDALONE_TAGS = [
+  /* ---- Flat Speech / TTS Tag Engine (Fish Audio & Gemini native single [tag] syntax) ---- */
+  const TTS_EVENT_TAGS = [
     'pause', 'chuckle', 'breath', 'sigh',
     'giggle', 'laugh', 'cry', 'tsk'
   ];
 
-  const TTS_PAIRED_TAGS = [
-    'fast', 'build-intensity', 'emphasis', 'soft',
-    'slow', 'lower-pitch', 'decrease-intensity', 'loud',
-    'whisper', 'laugh-speak', 'higher-pitch', 'sing-song', 'singing'
+  const TTS_STYLE_TAGS = [
+    'whisper', 'soft', 'loud',
+    'fast', 'slow', 'emphasis', 'singing'
   ];
 
-  const TTS_ALL_TAGS = TTS_STANDALONE_TAGS.concat(TTS_PAIRED_TAGS);
+  // Legacy paired/Grok tags kept in whitelist so older chat messages always stay clean on screen & audio
+  const TTS_LEGACY_TAGS = [
+    'build-intensity', 'decrease-intensity',
+    'lower-pitch', 'higher-pitch',
+    'laugh-speak', 'sing-song'
+  ];
+
+  const TTS_ALL_TAGS = TTS_EVENT_TAGS.concat(TTS_STYLE_TAGS, TTS_LEGACY_TAGS);
   const TTS_ALL_TAGS_RE = new RegExp(`\\[\\/?(?:${TTS_ALL_TAGS.join('|')})\\]`, 'gi');
-  const TTS_STANDALONE_RE = new RegExp(`\\[(${TTS_STANDALONE_TAGS.join('|')})\\]`, 'gi');
-  const TTS_PAIRED_OPEN_RE = new RegExp(`\\[(${TTS_PAIRED_TAGS.join('|')})\\]`, 'gi');
-  const TTS_PAIRED_CLOSE_RE = new RegExp(`\\[\\/(${TTS_PAIRED_TAGS.join('|')})\\]`, 'gi');
-  const TTS_ANY_TOKEN_RE = new RegExp(`(\\[\\/?(?:${TTS_ALL_TAGS.join('|')})\\]|<\\/?(?:${TTS_PAIRED_TAGS.join('|')})>)`, 'gi');
+  const TTS_ANY_TOKEN_RE = new RegExp(`(\\[\\/?(?:${TTS_ALL_TAGS.join('|')})\\])`, 'gi');
+  const TTS_TRAILING_SINGLE_TAG_RE = new RegExp(`(?:\\s*\\[(?:${TTS_EVENT_TAGS.concat(TTS_STYLE_TAGS).join('|')})\\])+$`, 'i');
+  const TTS_LEADING_STYLE_TAGS_RE = new RegExp(`^(?:\\s*\\[(?:${TTS_STYLE_TAGS.join('|')})\\]\\s*)+`, 'i');
+
+  const TTS_FLAT_TAG_MAP = {
+    pause: '[pause]',
+    chuckle: '[chuckle]',
+    breath: '[breath]',
+    sigh: '[sigh]',
+    giggle: '[giggle]',
+    laugh: '[laugh]',
+    cry: '[cry]',
+    tsk: '[tsk]',
+    whisper: '[whisper]',
+    soft: '[soft]',
+    loud: '[loud]',
+    fast: '[fast]',
+    slow: '[slow]',
+    emphasis: '[emphasis]',
+    singing: '[singing]',
+    'sing-song': '[singing]',
+    'laugh-speak': '[chuckle]'
+  };
+
+  const TTS_EVENT_TAG_SET = new Set(TTS_EVENT_TAGS);
+
+  // Auto-injected into system prompt ONLY when the active persona's "Генерить теги речи" checkbox is ON
+  const TTS_SPEECH_MARKUP_SYSTEM_BLOCK = [
+    '<speech_tts_markup>',
+    'Ответ озвучивается вживую (Fish Audio / Gemini TTS). Клиент автоматически скрывает речевые теги на экране и передаёт их только в движок озвучки.',
+    'Правила устного ритма и тегов:',
+    '- Пиши под ухо, а не под глаз: живая разговорная речь, без длинных причастных паровозов и без ролевых действий в звёздочках (*улыбнулась* и т.п.). 70% выразительности задаёт сам текст и ритм фраз, и только 30% — теги.',
+    '- ВСЕ теги пиши СТРОГО одиночными маркерами в квадратных скобках в нижнем регистре латиницей: `[tag]`. НИКОГДА не используй закрывающие теги `[/tag]`, НИКОГДА не используй угловые скобки `<...>`, не оборачивай теги в Markdown и не ставь их внутри кода или ссылок.',
+    '- КРИТИЧЕСКИ ВАЖНО для стабильности голоса: НЕ ставь теги смены подачи (`[whisper]`, `[soft]`, `[loud]`, `[fast]`, `[slow]`, `[singing]`) самым первым словом ответа или нового абзаца — сначала дай 1–2 обычных слова или предложение, чтобы голос зафиксировался, и ставь тег перед целой фразой/предложением до точки.',
+    '- Допустимая палитра тегов (другие теги выдумывать запрещено):',
+    '  Звуки и паузы: [pause], [sigh], [breath], [chuckle], [giggle], [laugh], [tsk], [cry].',
+    '  Подача фразы: [whisper], [soft], [loud], [fast], [slow], [emphasis], [singing].',
+    '- Не спамь тегами в каждом предложении — ставь их точечно на эмоциональных акцентах, паузах и смене интонации. После удаления тегов текст должен читаться грамматически и пунктуационно идеально.',
+    '</speech_tts_markup>'
+  ].join('\n');
 
   function isPersonaTtsTagsActive() {
+    const active = state.personas && state.personas[state.activePersonaIndex];
+    if (active && typeof active.ttsTags === 'boolean') return active.ttsTags;
     return Boolean(state.personaDraft && state.personaDraft.ttsTags);
   }
 
@@ -4634,11 +4678,24 @@
     return TTS_ALL_TAGS_RE.test(String(text));
   }
 
+  function cleanSpacingAfterTagRemoval(s) {
+    let out = String(s || '');
+    out = out.replace(/[ \t]{2,}/g, ' ');
+    out = out.replace(/[ \t]+([.,!?;:…])/g, '$1');
+    out = out.replace(/([(\[«“])[ \t]+/g, '$1');
+    out = out.replace(/^[ \t]+/gm, (m, offset, full) => {
+      // Preserve leading spaces only for indented markdown list bullets
+      const after = full.slice(offset + m.length);
+      return /^(?:[-*•]|\d+\.)\s/.test(after) ? m : '';
+    });
+    return out;
+  }
+
   function stripWhitelistedTtsTags(text, hideIncompleteTail = false) {
     if (!text) return '';
     let s = String(text);
 
-    // Strip whitelisted complete [tag] and [/tag] tokens
+    // Strip whitelisted complete [tag] and legacy [/tag] tokens
     s = s.replace(TTS_ALL_TAGS_RE, '');
 
     // During SSE streaming, hide an unfinished trailing "[..." only if it matches a known tag prefix
@@ -4648,23 +4705,13 @@
         const rawTail = tailMatch[1].toLowerCase();
         const isClosing = rawTail.startsWith('[/');
         const body = rawTail.slice(isClosing ? 2 : 1);
-        const candidates = isClosing ? TTS_PAIRED_TAGS : TTS_ALL_TAGS;
-        if (body.length === 0 || candidates.some((t) => t.startsWith(body))) {
+        if (body.length === 0 || TTS_ALL_TAGS.some((t) => t.startsWith(body))) {
           s = s.slice(0, s.length - tailMatch[1].length);
         }
       }
     }
 
-    // Clean whitespace artifacts left behind by removed tags without hurting markdown structure
-    s = s.replace(/[ \t]{2,}/g, ' ');
-    s = s.replace(/[ \t]+([.,!?;:…])/g, '$1');
-    s = s.replace(/([(\[«“])[ \t]+/g, '$1');
-    s = s.replace(/^[ \t]+/gm, (m, offset, full) => {
-      // Preserve leading spaces only for indented markdown list bullets
-      const after = full.slice(offset + m.length);
-      return /^(?:[-*•]|\d+\.)\s/.test(after) ? m : '';
-    });
-    return s;
+    return cleanSpacingAfterTagRemoval(s);
   }
 
   function stripTtsTagsOutsideCode(raw, hideIncompleteTail = false) {
@@ -4701,61 +4748,29 @@
     return segments.join('').trim();
   }
 
-  function convertTtsTagsForGrok(text) {
+  function normalizeTtsTagsForFishOrGemini(text) {
     if (!text) return '';
     let s = String(text);
-    // Normalize standalone sound/pause tags in [brackets]
-    s = s.replace(TTS_STANDALONE_RE, (_, tag) => `[${tag.toLowerCase()}]`);
-    // Convert paired wrapper tags [tag]...[/tag] -> <tag>...</tag>
-    s = s.replace(TTS_PAIRED_OPEN_RE, (_, tag) => `<${tag.toLowerCase()}>`);
-    s = s.replace(TTS_PAIRED_CLOSE_RE, (_, tag) => `</${tag.toLowerCase()}>`);
-    return s;
-  }
-
-  const FISH_TTS_TAG_MAP = {
-    pause: '[pause]',
-    chuckle: '[chuckle]',
-    breath: '[breath]',
-    sigh: '[sigh]',
-    giggle: '[giggle]',
-    laugh: '[laugh]',
-    cry: '[cry]',
-    tsk: '[tsk]',
-    whisper: '[whisper]',
-    soft: '[soft]',
-    loud: '[loud]',
-    fast: '[fast]',
-    slow: '[slow]',
-    emphasis: '[emphasis]',
-    singing: '[singing]',
-    'sing-song': '[singing]',
-    'laugh-speak': '[chuckle]'
-  };
-
-  function convertTtsTagsForFish(text) {
-    if (!text) return '';
-    let s = String(text);
-    // Fish Audio does not support closing [/tag] markers — strip them completely
-    s = s.replace(TTS_PAIRED_CLOSE_RE, '');
-    // Map supported standalone & opening delivery tags to Fish Audio single-marker [tag] syntax;
-    // strip Grok-only paired wrappers (build-intensity, decrease-intensity, lower-pitch, higher-pitch)
+    // Strip any legacy closing [/tag] tokens and map valid single-marker tags to lowercase [tag]
     s = s.replace(TTS_ALL_TAGS_RE, (full) => {
       if (full.startsWith('[/')) return '';
       const name = full.slice(1, -1).toLowerCase();
-      return Object.prototype.hasOwnProperty.call(FISH_TTS_TAG_MAP, name)
-        ? FISH_TTS_TAG_MAP[name]
+      return Object.prototype.hasOwnProperty.call(TTS_FLAT_TAG_MAP, name)
+        ? TTS_FLAT_TAG_MAP[name]
         : '';
     });
-    // Clean spacing artifacts after stripping closing / unsupported tags
-    s = s.replace(/[ \t]{2,}/g, ' ');
-    s = s.replace(/[ \t]+([.,!?;:…])/g, '$1');
-    s = s.replace(/([(\[«“])[ \t]+/g, '$1');
-    return s;
+    return cleanSpacingAfterTagRemoval(s);
   }
 
-  function normalizeTtsTagsForGemini(text) {
+  function normalizeTtsTagsForGrokEventsOnly(text) {
     if (!text) return '';
-    return String(text).replace(TTS_ALL_TAGS_RE, (full) => full.toLowerCase());
+    // Grok paired <...> markup is intentionally unsupported; keep only point sound events in [brackets]
+    let s = String(text).replace(TTS_ALL_TAGS_RE, (full) => {
+      if (full.startsWith('[/')) return '';
+      const name = full.slice(1, -1).toLowerCase();
+      return TTS_EVENT_TAG_SET.has(name) ? `[${name}]` : '';
+    });
+    return cleanSpacingAfterTagRemoval(s);
   }
 
   function isGrokTtsModel(ttsId) {
@@ -4782,7 +4797,7 @@
     s = s.replace(/https?:\/\/\S+/g, ' ');
     // Unwrap inline code
     s = s.replace(/`([^`\n]+)`/g, '$1');
-    // Strip raw HTML tags BEFORE any Grok <tag> conversion
+    // Strip raw HTML tags
     s = s.replace(/<[^>]+>/g, ' ');
     // Strip markdown heading/quote/list prefixes
     s = s.replace(/^[ \t]*(?:#{1,6}\s+|>\s?|[-*•]\s+)/gm, '');
@@ -4790,18 +4805,14 @@
     s = s.replace(/(\*\*|__|~~)/g, '');
     s = s.replace(/(^|[\s(])\*([^*\n]+)\*(?=[\s).,!?:;]|$)/g, '$1$2');
 
-    // Apply per-persona TTS tag handling depending on target TTS engine
-    if (isPersonaTtsTagsActive()) {
-      if (isGrokTtsModel(ttsId)) {
-        s = convertTtsTagsForGrok(s);
-      } else if (isFishTtsModel(ttsId)) {
-        s = convertTtsTagsForFish(s);
-      } else if (isGeminiTtsModel(ttsId)) {
-        s = normalizeTtsTagsForGemini(s);
-      } else {
-        // ElevenLabs and other engines: strip speech tags so they are never read aloud
-        s = stripWhitelistedTtsTags(s, false);
-      }
+    // Always normalize/strip stored speech tags based on the active TTS engine (even if checkbox is off)
+    if (isFishTtsModel(ttsId) || isGeminiTtsModel(ttsId)) {
+      s = normalizeTtsTagsForFishOrGemini(s);
+    } else if (isGrokTtsModel(ttsId)) {
+      s = normalizeTtsTagsForGrokEventsOnly(s);
+    } else {
+      // ElevenLabs and other engines: strip speech tags so they are never read aloud
+      s = stripWhitelistedTtsTags(s, false);
     }
 
     // Normalize spaces while keeping paragraph breaks
@@ -4810,48 +4821,26 @@
     return s.trim();
   }
 
-  function inspectTagStateAtSplit(text, cutIndex, usePairedTags = true) {
-    const stack = [];
+  function findSafeTagSplitPoint(text, cutIndex) {
     let safeCut = cutIndex;
     TTS_ANY_TOKEN_RE.lastIndex = 0;
     let m;
 
     while ((m = TTS_ANY_TOKEN_RE.exec(text)) !== null) {
-      const tok = m[0];
       const start = m.index;
-      const end = start + tok.length;
-
-      // Never slice through the middle of a tag token itself
+      const end = start + m[0].length;
+      // Never slice through the middle of a [tag] token
       if (start < safeCut && safeCut < end) {
         safeCut = start;
         break;
       }
       if (start >= safeCut) break;
-
-      if (!usePairedTags) continue;
-
-      const isAngle = tok.startsWith('<');
-      const isClose = isAngle ? tok.startsWith('</') : tok.startsWith('[/');
-      const name = tok.replace(/^[\[<]\/?|[\]>]$/g, '').toLowerCase();
-
-      if (!TTS_PAIRED_TAGS.includes(name)) continue;
-
-      if (!isClose) {
-        stack.push({ name, isAngle, openStart: start });
-      } else {
-        for (let k = stack.length - 1; k >= 0; k--) {
-          if (stack[k].name === name && stack[k].isAngle === isAngle) {
-            stack.splice(k, 1);
-            break;
-          }
-        }
-      }
     }
 
-    return { safeCut, openStack: stack };
+    return safeCut;
   }
 
-  function splitTextByLimit(text, maxLen, usePairedTags = true) {
+  function splitTextByLimit(text, maxLen) {
     const out = [];
     let rest = text.trim();
     while (rest.length > maxLen) {
@@ -4873,29 +4862,18 @@
         cut = spaceIdx >= Math.floor(maxLen * 0.4) ? spaceIdx : maxLen;
       }
 
-      // Guard paired & standalone TTS tags from being broken across chunks
-      let { safeCut, openStack } = inspectTagStateAtSplit(rest, cut, usePairedTags);
-      if (openStack.length > 0 && openStack[0].openStart >= Math.floor(maxLen * 0.25)) {
-        safeCut = openStack[0].openStart;
-        openStack = [];
-      }
+      // Guard standalone [tag] tokens from being sliced mid-token or left orphaned at end of chunk
+      let safeCut = findSafeTagSplitPoint(rest, cut);
       if (safeCut <= 0) safeCut = Math.min(maxLen, rest.length);
 
       let head = rest.slice(0, safeCut).trim();
       let tail = rest.slice(safeCut).trim();
 
-      // If a paired tag spans across the forced cut, close at chunk end & reopen in next chunk
-      if (usePairedTags && openStack.length > 0 && head && tail) {
-        for (let k = openStack.length - 1; k >= 0; k--) {
-          const t = openStack[k];
-          head += t.isAngle ? `</${t.name}>` : `[/${t.name}]`;
-        }
-        let reopenPrefix = '';
-        for (let k = 0; k < openStack.length; k++) {
-          const t = openStack[k];
-          reopenPrefix += t.isAngle ? `<${t.name}>` : `[${t.name}]`;
-        }
-        tail = reopenPrefix + tail;
+      const dangling = head.match(TTS_TRAILING_SINGLE_TAG_RE);
+      if (dangling && dangling[0].length < head.length) {
+        const movedTag = dangling[0].trim();
+        head = head.slice(0, head.length - dangling[0].length).trim();
+        tail = tail ? `${movedTag} ${tail}` : movedTag;
       }
 
       if (head) out.push(head);
@@ -4908,7 +4886,6 @@
   function chunkTextForTts(cleanedText, ttsId = state.ttsId) {
     if (!cleanedText) return [];
     const isFish = isFishTtsModel(ttsId);
-    const usePairedTags = !isFish;
     const paragraphs = cleanedText
       .split(/\n+/)
       .map((p) => p.trim())
@@ -4925,7 +4902,7 @@
     let remainingPieces = [];
 
     if (paragraphs[0].length > FIRST_CHUNK_MAX) {
-      const firstParts = splitTextByLimit(paragraphs[0], FIRST_CHUNK_MAX, usePairedTags);
+      const firstParts = splitTextByLimit(paragraphs[0], FIRST_CHUNK_MAX);
       chunks.push(firstParts[0]);
       remainingPieces = firstParts.slice(1).concat(paragraphs.slice(1));
     } else {
@@ -4939,7 +4916,7 @@
         } else if (chunk0.length < FIRST_CHUNK_MIN) {
           const room = FIRST_CHUNK_MAX - chunk0.length - 2;
           if (room >= MIN_SPLIT_ROOM) {
-            const sp = splitTextByLimit(nextPara, room, usePairedTags);
+            const sp = splitTextByLimit(nextPara, room);
             chunk0 += '\n\n' + sp[0];
             remainingPieces = sp.slice(1).concat(paragraphs.slice(idx + 1));
             idx = paragraphs.length;
@@ -4963,7 +4940,7 @@
           chunks.push(current);
           current = '';
         }
-        splitTextByLimit(piece, MAX_CHUNK, usePairedTags).forEach((sub) => chunks.push(sub));
+        splitTextByLimit(piece, MAX_CHUNK).forEach((sub) => chunks.push(sub));
         return;
       }
       if (!current) {
@@ -4977,6 +4954,14 @@
     });
 
     if (current) chunks.push(current);
+
+    // For Fish Audio, strip leading style-shift tags at char 0 of a chunk so zero-shot speaker timbre locks cleanly
+    if (isFish) {
+      return chunks
+        .map((c) => c.replace(TTS_LEADING_STYLE_TAGS_RE, '').trim())
+        .filter(Boolean);
+    }
+
     return chunks;
   }
 
@@ -6404,10 +6389,8 @@
       return `@@INLINECODE_${idx}@@`;
     });
 
-    // 2. Hide whitelisted TTS tags on screen when enabled in the active persona
-    if (isPersonaTtsTagsActive()) {
-      s = stripWhitelistedTtsTags(s, hideIncompleteTagTail);
-    }
+    // 2. Always hide whitelisted TTS tags on screen (outside inline code)
+    s = stripWhitelistedTtsTags(s, hideIncompleteTagTail);
 
     // 3. Linked Markdown Images: [![alt](imgUrl)](linkUrl)
     s = s.replace(
@@ -6611,7 +6594,7 @@
 
     let html = parts.join('');
     if (!html && !isStreaming) {
-      const fallbackText = isPersonaTtsTagsActive() ? stripWhitelistedTtsTags(src, false) : src;
+      const fallbackText = stripWhitelistedTtsTags(src, false);
       html = `<p>${escapeHtml(fallbackText)}</p>`;
     } else if (!html && isStreaming) {
       html = '<p></p>';
@@ -7060,7 +7043,7 @@
       copyBtn.addEventListener('click', () => {
         if (state.micState !== 'idle') return;
         let raw = msg.role === 'user' ? msg.text : (msg.plainText || '');
-        if (msg.role === 'assistant' && isPersonaTtsTagsActive()) {
+        if (msg.role === 'assistant') {
           raw = stripTtsTagsOutsideCode(raw, false);
         }
         copyToClipboard(raw);
@@ -8420,7 +8403,7 @@
     left.style.cssText = 'display:inline-flex;align-items:center;gap:8px;min-width:0;';
 
     const title = document.createElement('span');
-    title.textContent = 'TTS теги';
+    title.textContent = 'Генерить теги речи';
     title.style.cssText = 'color:var(--menu-active-text);font-weight:400;white-space:nowrap;';
 
     const hint = document.createElement('span');
@@ -8457,7 +8440,6 @@
       }
       syncPersonaUI();
       persistSettings(true);
-      renderFeed();
     });
 
     personaTtsTagsToggleBtn = btn;
@@ -8498,7 +8480,7 @@
     if (personaTtsTagsToggleBtn && personaTtsTagsHintEl && personaTtsTagsBoxEl) {
       const on = Boolean(state.personaDraft.ttsTags);
       personaTtsTagsToggleBtn.setAttribute('aria-checked', String(on));
-      personaTtsTagsHintEl.textContent = on ? 'Скрыты · Grok <> / Gemini, Fish []' : 'Выкл';
+      personaTtsTagsHintEl.textContent = on ? 'Вкл · Fish / Gemini []' : 'Выкл';
       personaTtsTagsHintEl.style.color = on ? 'var(--text-level)' : 'var(--text-meta)';
       personaTtsTagsBoxEl.style.backgroundColor = on ? 'var(--pill-light-bg)' : 'var(--bg-checkbox-off)';
       const svg = personaTtsTagsBoxEl.querySelector('svg');
@@ -9198,9 +9180,13 @@
   function buildChatRequestMessages(chat, excludeMsgId, enablePromptCaching = false) {
     const out = [];
     const activePersona = state.personas[state.activePersonaIndex];
-    const sysInstructions = activePersona && typeof activePersona.instructions === 'string'
+    const generateSpeechTags = isPersonaTtsTagsActive();
+    const baseInstructions = activePersona && typeof activePersona.instructions === 'string'
       ? sanitizeTextForLlmHistory(activePersona.instructions)
       : '';
+    const sysInstructions = generateSpeechTags
+      ? (baseInstructions ? `${baseInstructions}\n\n${TTS_SPEECH_MARKUP_SYSTEM_BLOCK}` : TTS_SPEECH_MARKUP_SYSTEM_BLOCK)
+      : baseInstructions;
 
     if (sysInstructions) {
       out.push({ role: 'system', content: sysInstructions });
@@ -9259,7 +9245,11 @@
           }
         }
       } else if (m.role === 'assistant') {
-        const txt = extractStrictPlainText(m.plainText);
+        let txt = extractStrictPlainText(m.plainText);
+        // When tag generation is OFF, strip tags from assistant history to prevent few-shot inertia
+        if (txt && !generateSpeechTags) {
+          txt = stripTtsTagsOutsideCode(txt, false);
+        }
         if (txt) out.push({ role: 'assistant', content: txt });
       }
     });
