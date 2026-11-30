@@ -5,7 +5,7 @@
   const { ttsScrubBar, scrubPlayBtn } = dom;
   const {
     OPENROUTER_API_BASE, TTS_MODELS, ELEVEN_BYOK_MODEL_ID,
-    GEMINI_VOICES, GROK_FALLBACK_VOICES,
+    GEMINI_VOICES, GROK_FALLBACK_VOICES, MISTRAL_VOXTRAL3_FALLBACK_VOICES, MISTRAL_MINI_FALLBACK_VOICES,
     ELEVENLABS_OPENROUTER_FALLBACK_VOICES, ELEVENLABS_BYOK_FALLBACK_VOICES,
     ICONS, TTS_IR_PAIRED, TTS_IR_RE, TTS_STRIP_RE, TTS_ANY_TOKEN_RE
   } = cfg;
@@ -116,6 +116,12 @@
 
     const prof = getTtsProfile(ttsId);
     if (prof.provider === 'fish') return [];
+    if (prof.provider === 'mistral') {
+      const fb = String(ttsId || '').includes('2603')
+        ? MISTRAL_MINI_FALLBACK_VOICES
+        : MISTRAL_VOXTRAL3_FALLBACK_VOICES;
+      return fb.map((v) => ({ id: v, name: v }));
+    }
     if (prof.provider === 'grok') return GROK_FALLBACK_VOICES.map((v) => ({ id: v, name: v }));
     if (prof.provider === 'eleven') return ELEVENLABS_OPENROUTER_FALLBACK_VOICES.map((v) => ({ id: v, name: v }));
     return GEMINI_VOICES.map((v) => ({ id: v, name: v }));
@@ -239,22 +245,63 @@
       const updatedVoices = Object.assign({}, state.ttsVoicesByModel);
       const updatedFormats = Object.assign({}, state.ttsFormatsByModel);
 
+      const extractEnumList = (node) => {
+        if (!node) return [];
+        if (Array.isArray(node)) return node;
+        if (typeof node === 'object') {
+          if (Array.isArray(node.values)) return node.values;
+          if (Array.isArray(node.enum)) return node.enum;
+          if (Array.isArray(node.options)) return node.options;
+        }
+        return [];
+      };
+
+      const collectRawFromObj = (obj, voiceAcc, fmtAcc) => {
+        if (!obj || typeof obj !== 'object') return;
+        const vCandidates = [
+          obj.voices,
+          obj.supported_voices,
+          obj.voice,
+          obj.parameters && obj.parameters.voice,
+          obj.speech_output_parameters && obj.speech_output_parameters.voice,
+          obj.output && obj.output.voice,
+          obj.architecture && obj.architecture.voices
+        ];
+        vCandidates.forEach((c) => {
+          const arr = extractEnumList(c);
+          if (arr.length > 0) voiceAcc.push(...arr);
+        });
+
+        const fCandidates = [
+          obj.supported_formats,
+          obj.output_formats,
+          obj.response_formats,
+          obj.response_format,
+          obj.audio_formats,
+          obj.formats,
+          obj.parameters && obj.parameters.response_format,
+          obj.speech_output_parameters && obj.speech_output_parameters.response_format,
+          obj.output && obj.output.response_format,
+          obj.architecture && obj.architecture.output_formats,
+          obj.architecture && obj.architecture.supported_formats
+        ];
+        fCandidates.forEach((c) => {
+          const arr = extractEnumList(c);
+          if (arr.length > 0) fmtAcc.push(...arr);
+        });
+      };
+
       list.forEach((item) => {
         if (!item || !item.id) return;
-        const voices = normalizeVoiceList(
-          item.voices ||
-          item.supported_voices ||
-          (item.architecture && item.architecture.voices)
-        );
+        const rawV = [];
+        const rawF = [];
+        collectRawFromObj(item, rawV, rawF);
+        if (Array.isArray(item.endpoints)) {
+          item.endpoints.forEach((ep) => collectRawFromObj(ep, rawV, rawF));
+        }
+        const voices = normalizeVoiceList(rawV);
         if (voices.length > 0) updatedVoices[item.id] = voices;
-        const formats = normalizeTtsFormatList(
-          item.supported_formats ||
-          item.output_formats ||
-          item.response_formats ||
-          item.audio_formats ||
-          item.formats ||
-          (item.architecture && (item.architecture.output_formats || item.architecture.supported_formats))
-        );
+        const formats = normalizeTtsFormatList(rawF);
         if (formats.length > 0) updatedFormats[item.id] = formats;
       });
 
@@ -1254,6 +1301,11 @@
       paired: false,
       ev: { pause: '... ', sigh: '[sighs]', laugh: '[laughs]', chuckle: '[chuckles]', breath: '[exhales]' },
       open: { whisper: '[whispers] ', soft: '[softly] ', loud: '[shouts] ', slow: '', fast: '', emphasis: '' }
+    },
+    mistral: {
+      paired: false,
+      ev: { pause: '... ', sigh: '', laugh: '', chuckle: '', breath: '' },
+      open: { whisper: '', soft: '', loud: '', slow: '[pace=slow] ', fast: '[pace=fast] ', emphasis: '' }
     }
   };
 
@@ -1585,15 +1637,12 @@
   function buildVoiceCacheTag(ttsId, voiceApiId, voiceId, samples, transcript, samplingKey) {
     const prof = getTtsProfile(ttsId);
     const parts = [ttsId];
-    if (prof.provider === 'fish') {
-      if (samples && samples.length > 0) {
-        const sTag = samples.map((s) => `${s.id}:${s.size}`).join(',');
-        parts.push(`smp:${sTag}:tr=${(transcript || '').length}`);
-      } else if (voiceId) {
-        parts.push(`vid:${voiceId}`);
-      } else {
-        parts.push(`v:${voiceApiId || 'default'}`);
-      }
+    if (prof.caps && prof.caps.samples && samples && samples.length > 0) {
+      const sTag = samples.map((s) => `${s.id}:${s.size}`).join(',');
+      const trLen = prof.caps.sampleTranscript ? (transcript || '').length : 0;
+      parts.push(`smp:${sTag}:tr=${trLen}`);
+    } else if (prof.caps && prof.caps.voiceId && voiceId) {
+      parts.push(`vid:${voiceId}`);
     } else {
       parts.push(`v:${voiceApiId || 'default'}`);
     }
@@ -1771,15 +1820,17 @@
         headers['X-Title'] = 'OpenRouter PWA';
       }
 
-      // Prepare Fish Audio stateless cloning reference once before format loop
+      // Prepare stateless voice cloning reference (Fish Audio & Mistral Voxtral) once before format loop
       let inputReferences = null;
-      if (prof.provider === 'fish' && Array.isArray(samples) && samples.length > 0) {
+      if (prof.caps && prof.caps.samples && Array.isArray(samples) && samples.length > 0) {
         const refDataUrl = await buildSingleReferenceAudioDataUrl(samples);
         if (refDataUrl) {
           inputReferences = [{ type: 'input_audio', input_audio: { data: refDataUrl } }];
-          const cleanTr = String(sampleTranscript || '').trim();
-          if (cleanTr) {
-            inputReferences.push({ type: 'text', text: cleanTr });
+          if (prof.caps.sampleTranscript) {
+            const cleanTr = String(sampleTranscript || '').trim();
+            if (cleanTr) {
+              inputReferences.push({ type: 'text', text: cleanTr });
+            }
           }
         }
       }
@@ -1819,14 +1870,11 @@
           payload.response_format = chosenFmt;
         }
 
-        if (prof.provider === 'fish') {
-          if (inputReferences) {
-            payload.input_references = inputReferences;
-          } else if (voiceId) {
-            payload.voice = voiceId;
-          } else if (voiceApiId) {
-            payload.voice = voiceApiId;
-          }
+        if (inputReferences) {
+          // OpenRouter spec: voice and input_references are mutually exclusive for cloning models
+          payload.input_references = inputReferences;
+        } else if (prof.caps && prof.caps.voiceId && voiceId) {
+          payload.voice = voiceId;
         } else if (voiceApiId) {
           payload.voice = voiceApiId;
         }

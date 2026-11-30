@@ -80,6 +80,8 @@
     { id: 'x-ai/grok-voice-tts-1.0', name: 'Grok Voice TTS 1.0', usdPer1MChars: 15 },
     { id: 'elevenlabs/eleven-v4-turbo', name: 'Eleven v4 Turbo', usdPer1MChars: 40 },
     { id: 'elevenlabs-byok', name: 'ElevenLabs BYOK', usdPer1MChars: 0 },
+    { id: 'mistralai/voxtral-mini-tts-3-0', name: 'Mistral Voxtral TTS 3', usdPer1MChars: 13 },
+    { id: 'mistralai/voxtral-mini-tts-2603', name: 'Mistral Voxtral Mini TTS', usdPer1MChars: 16 },
     { id: 'fish-audio/drama-3', name: 'Fish Audio Drama 3', usdPer1MChars: 10 },
     { id: 'fish-audio/s2.1-pro', name: 'Fish Audio S2.1 Pro', usdPer1MChars: 15 },
     { id: 'fish-audio/s2.1-pro-free:free', name: 'Fish Audio S2.1 Pro (free)', usdPer1MChars: 0 },
@@ -100,7 +102,7 @@
       pcmRate: 24000,
       sendServerSpeed: true,
       chunk: { firstMax: 690, firstMin: 360, max: 950 },
-      caps: { voice: true, voiceId: false, samples: false, temperature: true, topP: true, topK: true, seed: true },
+      caps: { voice: true, voiceId: false, samples: false, sampleTranscript: false, temperature: true, topP: true, topK: true, seed: true },
       ranges: { tempMin: 0.0, tempMax: 2.0, topPMin: 0.01, topPMax: 1.0, topKMin: 1, topKMax: 100 },
       defaults: { temperature: 1.00, topP: 0.95, topK: 40 }
     },
@@ -112,7 +114,7 @@
       pcmRate: 24000,
       sendServerSpeed: false,
       chunk: { firstMax: 155, firstMin: 88, max: 175 },
-      caps: { voice: false, voiceId: true, samples: true, temperature: true, topP: true, topK: false, seed: false },
+      caps: { voice: false, voiceId: true, samples: true, sampleTranscript: true, temperature: true, topP: true, topK: false, seed: false },
       ranges: { tempMin: 0.0, tempMax: 1.0, topPMin: 0.01, topPMax: 1.0, topKMin: 1, topKMax: 100 },
       defaults: { temperature: 0.70, topP: 0.70, topK: 40 }
     },
@@ -124,7 +126,7 @@
       pcmRate: 24000,
       sendServerSpeed: true,
       chunk: { firstMax: 650, firstMin: 340, max: 900 },
-      caps: { voice: true, voiceId: false, samples: false, temperature: false, topP: false, topK: false, seed: false },
+      caps: { voice: true, voiceId: false, samples: false, sampleTranscript: false, temperature: false, topP: false, topK: false, seed: false },
       ranges: { tempMin: 0.0, tempMax: 2.0, topPMin: 0.01, topPMax: 1.0, topKMin: 1, topKMax: 100 },
       defaults: { temperature: 1.00, topP: 0.95, topK: 40 }
     },
@@ -136,7 +138,19 @@
       pcmRate: 24000,
       sendServerSpeed: true,
       chunk: { firstMax: 650, firstMin: 340, max: 900 },
-      caps: { voice: true, voiceId: false, samples: false, temperature: false, topP: false, topK: false, seed: true },
+      caps: { voice: true, voiceId: false, samples: false, sampleTranscript: false, temperature: false, topP: false, topK: false, seed: true },
+      ranges: { tempMin: 0.0, tempMax: 2.0, topPMin: 0.01, topPMax: 1.0, topKMin: 1, topKMax: 100 },
+      defaults: { temperature: 1.00, topP: 0.95, topK: 40 }
+    },
+    mistral: {
+      provider: 'mistral',
+      optionSlug: 'mistral',
+      tagMode: 'mistral',
+      format: 'mp3',
+      pcmRate: 24000,
+      sendServerSpeed: false,
+      chunk: { firstMax: 450, firstMin: 240, max: 650 },
+      caps: { voice: true, voiceId: false, samples: true, sampleTranscript: false, temperature: false, topP: false, topK: false, seed: false },
       ranges: { tempMin: 0.0, tempMax: 2.0, topPMin: 0.01, topPMax: 1.0, topKMin: 1, topKMax: 100 },
       defaults: { temperature: 1.00, topP: 0.95, topK: 40 }
     }
@@ -145,6 +159,7 @@
   function getTtsProfile(ttsId) {
     const id = String(ttsId || '').toLowerCase();
     if (id.startsWith('fish-audio/') || id.includes('fish')) return TTS_PROFILES.fish;
+    if (id.startsWith('mistralai/') || id.includes('voxtral')) return TTS_PROFILES.mistral;
     if (id.includes('grok') || id.startsWith('x-ai/')) return TTS_PROFILES.grok;
     if (id === 'elevenlabs-byok' || id.startsWith('elevenlabs/')) return TTS_PROFILES.eleven;
     return TTS_PROFILES.gemini;
@@ -295,6 +310,9 @@
   ];
 
   const GROK_FALLBACK_VOICES = ['Ara', 'Rex', 'Sal', 'Eve', 'Leo'];
+
+  const MISTRAL_VOXTRAL3_FALLBACK_VOICES = ['voice_3150', 'voice_478', 'voice_447'];
+  const MISTRAL_MINI_FALLBACK_VOICES = ['en_paul_neutral'];
 
   const ELEVENLABS_OPENROUTER_FALLBACK_VOICES = [
     'Rachel', 'Aria', 'Roger', 'Sarah', 'Charlie',
@@ -1171,7 +1189,7 @@
     ALL_THINKING_LEVELS, FALLBACK_GEMINI_MODELS,
     TTS_MODELS, TTS_PROFILES, ELEVEN_BYOK_MODEL_ID, TTS_SAMPLING_DEFAULTS,
     STT_MODELS, MORPH_MODES,
-    GEMINI_VOICES, GROK_FALLBACK_VOICES,
+    GEMINI_VOICES, GROK_FALLBACK_VOICES, MISTRAL_VOXTRAL3_FALLBACK_VOICES, MISTRAL_MINI_FALLBACK_VOICES,
     ELEVENLABS_OPENROUTER_FALLBACK_VOICES, ELEVENLABS_BYOK_FALLBACK_VOICES,
     ICONS,
     TTS_IR_EVENTS, TTS_IR_PAIRED, TTS_IR_ALL, TTS_LEGACY_TAGS,

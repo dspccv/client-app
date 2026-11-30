@@ -1923,7 +1923,7 @@
     setRowVisibilityAndLock(voiceSelectRowEl, [voiceSelectBtnEl], Boolean(caps.voice), isMicLocked);
     setRowVisibilityAndLock(ttsVoiceIdRow, [ttsVoiceIdInput], Boolean(caps.voiceId), isMicLocked);
     setRowVisibilityAndLock(ttsSamplesRow, [ttsSamplesAddBtn], Boolean(caps.samples), isMicLocked);
-    setRowVisibilityAndLock(ttsTranscriptRow, [ttsSampleTranscriptInput], Boolean(caps.samples), isMicLocked);
+    setRowVisibilityAndLock(ttsTranscriptRow, [ttsSampleTranscriptInput], Boolean(caps.sampleTranscript), isMicLocked);
     setRowVisibilityAndLock(ttsSeedRow, [ttsSeedInput], Boolean(caps.seed), isMicLocked);
     setRowVisibilityAndLock(ttsTempRow, [ttsTempSlider], Boolean(caps.temperature), isMicLocked);
     setRowVisibilityAndLock(ttsTopPRow, [ttsTopPSlider], Boolean(caps.topP), isMicLocked);
@@ -1959,7 +1959,9 @@
     }
 
     ttsSelectLabel.textContent = ttsObj.name;
-    voiceSelectLabel.textContent = APP.tts.resolveVoiceName(state.ttsId, d.voice);
+    const baseVoiceLabel = APP.tts.resolveVoiceName(state.ttsId, d.voice);
+    const hasSampleOverride = Boolean(prof.caps.voice && prof.caps.samples && Array.isArray(d.samples) && d.samples.length > 0);
+    voiceSelectLabel.textContent = hasSampleOverride ? `${baseVoiceLabel} · Sample` : baseVoiceLabel;
     sttSelectLabel.textContent = sttObj.name;
     morphSelectLabel.textContent = morphObj.name;
 
