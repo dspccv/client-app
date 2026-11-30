@@ -109,7 +109,7 @@
       optionSlug: 'fish-audio',
       tagMode: 'none',
       format: 'mp3',
-      pcmRate: 44100,
+      pcmRate: 24000,
       sendServerSpeed: false,
       chunk: { firstMax: 220, firstMin: 125, max: 250 },
       caps: { voice: false, voiceId: true, samples: true, temperature: true, topP: true, topK: false, seed: false },

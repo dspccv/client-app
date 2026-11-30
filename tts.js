@@ -187,10 +187,18 @@
   }
 
   function resolvePreferredTtsFormat(ttsId) {
+    const prof = getTtsProfile(ttsId);
+    // Fish Audio: never stick to stale 'pcm' overrides from older builds (prevents sample-rate chipmunk bug)
+    if (prof.provider === 'fish') {
+      if (state.ttsFormatOverrides && Object.prototype.hasOwnProperty.call(state.ttsFormatOverrides, ttsId)) {
+        delete state.ttsFormatOverrides[ttsId];
+        idbPut('kv', { key: 'ttsFormatOverrides', value: state.ttsFormatOverrides });
+      }
+      return 'mp3';
+    }
     if (state.ttsFormatOverrides && Object.prototype.hasOwnProperty.call(state.ttsFormatOverrides, ttsId)) {
       return state.ttsFormatOverrides[ttsId];
     }
-    const prof = getTtsProfile(ttsId);
     // OpenRouter: wav is exclusively supported by Gemini TTS; prefer profile default first
     if (prof.provider === 'gemini') return 'wav';
     const advertised = state.ttsFormatsByModel && state.ttsFormatsByModel[ttsId];
@@ -208,6 +216,7 @@
 
   function saveTtsFormatOverride(ttsId, fmt) {
     if (!ttsId) return;
+    if (getTtsProfile(ttsId).provider === 'fish') return;
     state.ttsFormatOverrides[ttsId] = fmt;
     idbPut('kv', { key: 'ttsFormatOverrides', value: state.ttsFormatOverrides });
   }
@@ -476,7 +485,7 @@
     const OAC = window.OfflineAudioContext || window.webkitOfflineAudioContext;
     if (OAC) {
       try {
-        const decCtx = new OAC(1, 1, targetRate);
+        const decCtx = new OAC(1, 128, targetRate);
         const decoded = await decCtx.decodeAudioData(rawArrayBuf.slice(0));
         if (decoded && decoded.length > 0) return decoded;
       } catch (_) {}
@@ -864,53 +873,90 @@
     if (!Array.isArray(samples) || samples.length === 0) return '';
     if (samples.length === 1) return samples[0].dataUrl;
 
-    const key = samples.map((s) => `${s.id}:${s.size}`).join('|');
+    const key = 'v2|' + samples.map((s) => `${s.id}:${s.size}`).join('|');
     if (key === cachedMergedSampleKey && cachedMergedSampleDataUrl) {
       return cachedMergedSampleDataUrl;
     }
 
-    // OpenRouter requires @Audio2 placeholders when >1 input_audio clip is sent;
-    // for single-speaker cloning, merge 2-3 samples into one clean mono 24 kHz WAV clip (<= 30s).
-    const targetRate = 24000;
-    const maxFrames = targetRate * 30;
-    const gapFrames = Math.round(targetRate * 0.25);
-    const decodedMonos = [];
+    // Merge 2-3 samples cleanly via Web Audio OfflineAudioContext.startRendering() at native 44.1 kHz
+    // (proper anti-aliased CoreAudio resampling, zero Math.floor decimation, <= 30s cap).
+    const targetRate = NATIVE_MP3_DECODE_RATE;
+    const maxSec = 30;
+    const gapSec = 0.25;
+    const decodedBufs = [];
 
     for (let i = 0; i < samples.length; i++) {
       const ab = dataUrlToArrayBuffer(samples[i].dataUrl);
       const buf = await decodeAudioBufferOffline(ab, targetRate);
-      if (!buf) continue;
-      const srcRate = buf.sampleRate || targetRate;
-      const srcLen = buf.length;
-      const ch0 = buf.getChannelData(0);
-      const ch1 = buf.numberOfChannels > 1 ? buf.getChannelData(1) : null;
-      const outLen = Math.max(1, Math.round(srcLen * (targetRate / srcRate)));
-      const mono = new Float32Array(outLen);
-      const ratio = srcRate / targetRate;
-      for (let j = 0; j < outLen; j++) {
-        const pos = Math.min(srcLen - 1, Math.floor(j * ratio));
-        mono[j] = ch1 ? (ch0[pos] + ch1[pos]) * 0.5 : ch0[pos];
+      if (buf && buf.length > 0 && buf.duration > 0) {
+        decodedBufs.push(buf);
       }
-      decodedMonos.push(mono);
     }
 
-    if (decodedMonos.length === 0) return samples[0].dataUrl;
+    if (decodedBufs.length === 0) return samples[0].dataUrl;
 
-    let totalLen = 0;
-    decodedMonos.forEach((arr, idx) => {
-      totalLen += arr.length + (idx > 0 ? gapFrames : 0);
+    let totalSec = 0;
+    decodedBufs.forEach((b, idx) => {
+      totalSec += b.duration + (idx > 0 ? gapSec : 0);
     });
-    const finalLen = Math.min(maxFrames, totalLen);
-    const merged = new Float32Array(finalLen);
-    let cursor = 0;
-    for (let i = 0; i < decodedMonos.length && cursor < finalLen; i++) {
-      if (i > 0) cursor = Math.min(finalLen, cursor + gapFrames);
-      const take = Math.min(decodedMonos[i].length, finalLen - cursor);
-      merged.set(decodedMonos[i].subarray(0, take), cursor);
-      cursor += take;
+    const finalSec = Math.max(0.1, Math.min(maxSec, totalSec));
+    const finalFrames = Math.max(128, Math.ceil(finalSec * targetRate));
+    let mergedMono = null;
+
+    const OAC = window.OfflineAudioContext || window.webkitOfflineAudioContext;
+    if (OAC) {
+      try {
+        const renderCtx = new OAC(1, finalFrames, targetRate);
+        let offsetSec = 0;
+        for (let i = 0; i < decodedBufs.length && offsetSec < finalSec; i++) {
+          if (i > 0) offsetSec += gapSec;
+          if (offsetSec >= finalSec) break;
+          const src = renderCtx.createBufferSource();
+          src.buffer = decodedBufs[i];
+          src.connect(renderCtx.destination);
+          src.start(offsetSec);
+          offsetSec += decodedBufs[i].duration;
+        }
+        const rendered = await renderCtx.startRendering();
+        if (rendered && rendered.length > 0) {
+          mergedMono = rendered.getChannelData(0);
+        }
+      } catch (_) {}
     }
 
-    const wavBuf = encodeFloatMonoToWav(merged, targetRate);
+    // Linear-interpolation fallback only if OfflineAudioContext rendering is unavailable
+    if (!mergedMono) {
+      const gapFrames = Math.round(targetRate * gapSec);
+      const parts = decodedBufs.map((buf) => {
+        const srcRate = buf.sampleRate || targetRate;
+        const srcLen = buf.length;
+        const ch0 = buf.getChannelData(0);
+        const ch1 = buf.numberOfChannels > 1 ? buf.getChannelData(1) : null;
+        const outLen = Math.max(1, Math.round(srcLen * (targetRate / srcRate)));
+        const out = new Float32Array(outLen);
+        const ratio = srcRate / targetRate;
+        for (let j = 0; j < outLen; j++) {
+          const exact = j * ratio;
+          const i0 = Math.min(srcLen - 1, Math.floor(exact));
+          const i1 = Math.min(srcLen - 1, i0 + 1);
+          const frac = exact - i0;
+          const s0 = ch1 ? (ch0[i0] + ch1[i0]) * 0.5 : ch0[i0];
+          const s1 = ch1 ? (ch0[i1] + ch1[i1]) * 0.5 : ch0[i1];
+          out[j] = s0 + (s1 - s0) * frac;
+        }
+        return out;
+      });
+      mergedMono = new Float32Array(finalFrames);
+      let cursor = 0;
+      for (let i = 0; i < parts.length && cursor < finalFrames; i++) {
+        if (i > 0) cursor = Math.min(finalFrames, cursor + gapFrames);
+        const take = Math.min(parts[i].length, finalFrames - cursor);
+        mergedMono.set(parts[i].subarray(0, take), cursor);
+        cursor += take;
+      }
+    }
+
+    const wavBuf = encodeFloatMonoToWav(mergedMono, targetRate);
     cachedMergedSampleKey = key;
     cachedMergedSampleDataUrl = 'data:audio/wav;base64,' + arrayBufferToBase64(wavBuf);
     return cachedMergedSampleDataUrl;
@@ -987,7 +1033,8 @@
       sampleRateOffset: Number(rec.sampleRateOffset) || 24,
       byteRateOffset: Number(rec.byteRateOffset) || 28,
       numChannels: Number(rec.numChannels) || 1,
-      bitsPerSample: Number(rec.bitsPerSample) || 16
+      bitsPerSample: Number(rec.bitsPerSample) || 16,
+      sourceFmt: rec.sourceFmt || (rec.isPatchableWav ? 'wav' : 'mp3')
     };
 
     putTtsCacheRam(key, canonical);
@@ -1009,6 +1056,7 @@
       byteRateOffset: canonical.byteRateOffset || 28,
       numChannels: canonical.numChannels || 1,
       bitsPerSample: canonical.bitsPerSample || 16,
+      sourceFmt: canonical.sourceFmt || (canonical.isPatchableWav ? 'wav' : 'mp3'),
       lastUsedAt: Date.now()
     };
     idbPut('ttsCache', record).then(() => pruneTtsCacheIdb());
@@ -1017,7 +1065,7 @@
   /* ---- Unified Provider Fetcher (ALWAYS generates clean speed=1.0 -> Canonical WAV) ---- */
   async function fetchTtsChunkCanonicalWav(chunkText, reqCfg, signal) {
     const { ttsId, voiceApiId, voiceId, samples, sampleTranscript, samplingParams, signature } = reqCfg;
-    const cacheKey = `v4::${signature}::${chunkText}`;
+    const cacheKey = `v5::${signature}::${chunkText}`;
     const cached = await getTtsCachePersistent(cacheKey);
     if (cached) return cached;
 
@@ -1031,6 +1079,7 @@
     const ttsModelMeta = TTS_MODELS.find((t) => t.id === ttsId) || TTS_MODELS[0];
     let resp;
     let fallbackPcmRate = prof.pcmRate || 24000;
+    let usedFmt = prof.format || 'mp3';
 
     if (ttsId === 'elevenlabs-byok') {
       const elKey = (state.apiKeys.elevenlabs || '').trim();
@@ -1039,6 +1088,7 @@
       }
       const url = `https://api.elevenlabs.io/v1/text-to-speech/${encodeURIComponent(voiceApiId)}?output_format=pcm_24000`;
       fallbackPcmRate = 24000;
+      usedFmt = 'pcm';
       const bodyObj = {
         text: chunkText,
         model_id: ELEVEN_BYOK_MODEL_ID
@@ -1115,6 +1165,7 @@
         }
 
         const chosenFmt = attemptOrder[aIdx];
+        usedFmt = chosenFmt || 'auto';
         fallbackPcmRate = chosenFmt === 'pcm' ? (prof.pcmRate || 24000) : 0;
 
         // Server ALWAYS produces 1.0x unpitched audio; client WAV engine handles Speed & Pitch
@@ -1231,6 +1282,7 @@
     }
 
     const canonical = await ingestToCanonicalWav(rawBuf, contentType, fallbackPcmRate);
+    canonical.sourceFmt = usedFmt || (canonical.isPatchableWav ? 'wav' : 'mp3');
     putTtsCache(cacheKey, canonical);
 
     const estCost = ttsModelMeta && ttsModelMeta.usdPer1MChars
@@ -1268,11 +1320,7 @@
   function applyAudioRateSafely(audioEl, rate) {
     setPreservesPitch(audioEl, true);
     try { audioEl.defaultPlaybackRate = rate; } catch (_) {}
-    try {
-      if (Math.abs((audioEl.playbackRate || 1.0) - rate) > 0.001) {
-        audioEl.playbackRate = rate;
-      }
-    } catch (_) {}
+    try { audioEl.playbackRate = rate; } catch (_) {}
   }
 
   function stopActivePlayback() {
@@ -1299,6 +1347,7 @@
     ttsAudio.onended = null;
     ttsAudio.onerror = null;
     ttsAudio.onloadedmetadata = null;
+    ttsAudio.onplaying = null;
     try { ttsAudio.pause(); } catch (_) {}
     applyAudioRateSafely(ttsAudio, 1.0);
     revokeActiveTtsBlobUrl(0);
@@ -1368,6 +1417,9 @@
     };
     ttsAudio.onended = oldOnEnded;
     ttsAudio.onerror = oldOnError;
+    ttsAudio.onplaying = () => {
+      if (state.ttsSessionId === sessionId) applyAudioRateSafely(ttsAudio, playbackRate);
+    };
     try { ttsAudio.pause(); } catch (_) {}
     applyAudioRateSafely(ttsAudio, playbackRate);
     ttsAudio.src = nextUrl;
@@ -1480,6 +1532,7 @@
         ttsAudio.onended = null;
         ttsAudio.onerror = null;
         ttsAudio.onloadedmetadata = null;
+        ttsAudio.onplaying = null;
         if (err) reject(err);
         else resolve(reason);
       };
@@ -1496,6 +1549,24 @@
         const curSpeed = Math.max(0.70, Math.min(1.60, Number(state.voiceDraft.speed) || 1.0));
         const curRate = Math.max(0.5, Math.min(4.0, curSpeed / (state.ttsAppliedPitch || 1.0)));
         applyAudioRateSafely(ttsAudio, curRate);
+      };
+
+      let diagShown = false;
+      const emitFishDiagToastIfNeeded = () => {
+        if (diagShown || startPaused || state.ttsSessionId !== sessionId) return;
+        if (getTtsProfile(state.ttsActiveModelId).provider !== 'fish') return;
+        diagShown = true;
+        const chNum = (state.ttsActiveChunkIndex >= 0 ? state.ttsActiveChunkIndex : 0) + 1;
+        const fmt = canonical.sourceFmt || (canonical.isPatchableWav ? 'wav' : 'mp3');
+        const sr = (canonical.decodedMeta && canonical.decodedMeta.origSampleRate) || canonical.origSampleRate || 0;
+        const dur = Number.isFinite(ttsAudio.duration) && ttsAudio.duration > 0 ? `${ttsAudio.duration.toFixed(1)}s` : '?s';
+        const pr = Number.isFinite(ttsAudio.playbackRate) ? ttsAudio.playbackRate.toFixed(2) : playbackRate.toFixed(2);
+        const ap = (state.ttsAppliedPitch || 1.0).toFixed(2);
+        const d = state.voiceDraft || {};
+        const srcTag = Array.isArray(d.samples) && d.samples.length > 0
+          ? `smp:${d.samples.length}`
+          : ((d.voiceId || '').trim() ? 'vid' : 'def');
+        showToast(`Fish #${chNum}: ${fmt} · ${sr}Hz · ${dur} · r=${pr} p=${ap} · ${srcTag}`);
       };
 
       const applyStartOffsetIfReady = () => {
@@ -1521,6 +1592,10 @@
       if (!startOffsetApplied) state.ttsRepatching = true;
 
       ttsAudio.onloadedmetadata = applyStartOffsetIfReady;
+      ttsAudio.onplaying = () => {
+        enforceRate();
+        emitFishDiagToastIfNeeded();
+      };
       ttsAudio.onended = () => finish(null, 'ended');
       ttsAudio.onerror = () => finish(new Error('Ошибка воспроизведения аудио'));
 
