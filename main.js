@@ -8,7 +8,7 @@
     idbGet, idbGetAll, persistSettings, readNavState, saveNavState,
     recordChatScrollPosition, flushPendingPersistence, persistChat,
     pruneUsageLog24h, normalizeResetTimestampMs,
-    normalizeVoicePreset,
+    clampDspEffectPercent, normalizeVoicePreset,
     createNewChatObject, sortChatsPinnedFirst
   } = core;
 
@@ -102,6 +102,12 @@
         }
         if (typeof s.dspFilter === 'boolean' && activeVp.dspFilter === undefined) {
           state.voiceDraft.dspFilter = s.dspFilter;
+        }
+        if (typeof s.dspReverb === 'number' && activeVp.dspReverb === undefined) {
+          state.voiceDraft.dspReverb = clampDspEffectPercent(s.dspReverb);
+        }
+        if (typeof s.dspEcho === 'number' && activeVp.dspEcho === undefined) {
+          state.voiceDraft.dspEcho = clampDspEffectPercent(s.dspEcho);
         }
       }
 

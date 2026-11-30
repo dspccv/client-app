@@ -184,6 +184,12 @@
     return Math.max(0, Math.min(2147483647, Math.floor(n)));
   }
 
+  function clampDspEffectPercent(v) {
+    const n = Number(v);
+    if (!Number.isFinite(n)) return 0;
+    return Math.round(Math.max(0, Math.min(100, n)));
+  }
+
   function normalizeVoiceSamples(list) {
     if (!Array.isArray(list)) return [];
     const out = [];
@@ -220,7 +226,9 @@
       topK: src.topK !== undefined ? clampTtsTopK(src.topK, targetTtsId || 'google/gemini-3.8-flash-lite-tts') : TTS_SAMPLING_DEFAULTS.topK,
       seed: normalizeTtsSeed(src.seed),
       morphId: (src.morphId === 'wraith' || src.morphId === 'wraith_heavy') ? src.morphId : 'off',
-      dspFilter: Boolean(src.dspFilter !== undefined ? src.dspFilter : (fb && fb.dspFilter))
+      dspFilter: Boolean(src.dspFilter !== undefined ? src.dspFilter : (fb && fb.dspFilter)),
+      dspReverb: clampDspEffectPercent(src.dspReverb !== undefined ? src.dspReverb : (fb && fb.dspReverb)),
+      dspEcho: clampDspEffectPercent(src.dspEcho !== undefined ? src.dspEcho : (fb && fb.dspEcho))
     };
   }
 
@@ -550,6 +558,8 @@
       sttId: state.sttId,
       morphId: (state.morphId === 'wraith' || state.morphId === 'wraith_heavy') ? state.morphId : 'off',
       dspFilter: Boolean(state.voiceDraft && state.voiceDraft.dspFilter),
+      dspReverb: clampDspEffectPercent(state.voiceDraft && state.voiceDraft.dspReverb),
+      dspEcho: clampDspEffectPercent(state.voiceDraft && state.voiceDraft.dspEcho),
       autoTts: Boolean(state.autoTts),
       activeVoicePreset: state.activeVoicePreset,
       voicePresets: state.voicePresets,
@@ -1168,7 +1178,7 @@
     buildSettingsSnapshot, persistSettings, readNavState, saveNavState, recordChatScrollPosition, flushPendingPersistence, sanitizeChatForDB, persistChat,
     pruneUsageLog24h, recordUsageEntry, normalizeResetTimestampMs, captureRateLimitHeaders,
     getTtsProfile, clampTtsTemperature, clampTtsTopP, clampTtsTopK,
-    normalizeTtsSeed, normalizeVoiceSamples, normalizeVoicePreset,
+    normalizeTtsSeed, clampDspEffectPercent, normalizeVoiceSamples, normalizeVoicePreset,
     ttsModelSupportsSamplingParams, getActiveTtsSamplingParams, formatTtsSamplingKey,
     formatUsd3, formatCompactInt,
     clearWindowSelection, isEditableTarget,

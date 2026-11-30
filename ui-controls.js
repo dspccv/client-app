@@ -18,7 +18,7 @@
   const {
     persistSettings,
     getTtsProfile, clampTtsTemperature, clampTtsTopP, clampTtsTopK,
-    normalizeTtsSeed, normalizeVoicePreset,
+    normalizeTtsSeed, clampDspEffectPercent, normalizeVoicePreset,
     formatCompactInt, showToast, escapeHtml, isEditableTarget
   } = core;
 
@@ -906,9 +906,17 @@
   let ttsTopKRow = null;
   let ttsTopKSlider = null;
   let ttsTopKVal = null;
+  let dspControlsWrap = null;
   let dspFilterToggleBtn = null;
   let dspFilterHintEl = null;
   let dspFilterBoxEl = null;
+  let dspSlidersWrap = null;
+  let dspReverbRow = null;
+  let dspReverbSlider = null;
+  let dspReverbVal = null;
+  let dspEchoRow = null;
+  let dspEchoSlider = null;
+  let dspEchoVal = null;
 
   const MAX_VOICE_SAMPLES = 3;
   const MAX_VOICE_SAMPLE_BYTES = 4 * 1024 * 1024;
@@ -1097,6 +1105,17 @@
       #audioPanel .slider-head {
         cursor: pointer;
       }
+      #audioPanel .dsp-controls-group {
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+      }
+      #audioPanel .dsp-sliders-wrap {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 10px;
+        padding: 2px 2px 0;
+      }
     `;
     document.head.appendChild(st);
   }
@@ -1136,7 +1155,9 @@
         sampleTranscript: ttsSampleTranscriptInput ? ttsSampleTranscriptInput.value : state.voiceDraft.sampleTranscript,
         seed: ttsSeedInput ? ttsSeedInput.value : state.voiceDraft.seed,
         morphId: state.morphId || 'off',
-        dspFilter: Boolean(state.voiceDraft && state.voiceDraft.dspFilter)
+        dspFilter: Boolean(state.voiceDraft && state.voiceDraft.dspFilter),
+        dspReverb: clampDspEffectPercent(state.voiceDraft && state.voiceDraft.dspReverb),
+        dspEcho: clampDspEffectPercent(state.voiceDraft && state.voiceDraft.dspEcho)
       }),
       state.voiceDraft
     );
@@ -1640,9 +1661,29 @@
       slidersWrap.appendChild(ttsTopKRow);
     }
 
-    // 7. Universal "DSP Filtering" checkbox inside .audio-sub-section (visible for ALL TTS models)
+    // 7. Universal "DSP Filtering" + Reverb / Deep Echo sliders in Voice section (above STT/Morph sub-section)
     const audioSub = audioPanel.querySelector('.audio-sub-section');
-    if (audioSub && !dspFilterToggleBtn) {
+    if (!dspFilterToggleBtn) {
+      const scheduleLiveDspRepatch = (immediate = false) => {
+        if (!state.ttsPlayingMsgId || !state.ttsCurrentChunk) return;
+        if (state.ttsPaused) {
+          state.ttsPitchChangedWhilePaused = true;
+          return;
+        }
+        clearTimeout(state.ttsPitchRepatchTimer);
+        if (immediate) {
+          APP.tts.repatchPitch();
+        } else {
+          state.ttsPitchRepatchTimer = setTimeout(() => {
+            APP.tts.repatchPitch();
+          }, 140);
+        }
+      };
+
+      dspControlsWrap = document.createElement('div');
+      dspControlsWrap.id = 'dspControlsGroup';
+      dspControlsWrap.className = 'dsp-controls-group';
+
       const btn = document.createElement('button');
       btn.type = 'button';
       btn.id = 'dspFilterToggleBtn';
@@ -1694,7 +1735,85 @@
 
       btn.appendChild(left);
       btn.appendChild(box);
-      audioSub.appendChild(btn);
+      dspControlsWrap.appendChild(btn);
+
+      // Sliders for Reverb & Deep Echo (shown directly below DSP Filtering when enabled)
+      dspSlidersWrap = document.createElement('div');
+      dspSlidersWrap.id = 'dspEffectsSliders';
+      dspSlidersWrap.className = 'dsp-sliders-wrap';
+
+      const reverbCtrl = createSliderGroupEl(
+        'dspReverb', 'Reverb', 0, 100, 5, '0%',
+        (val) => {
+          if (state.micState !== 'idle') return;
+          const pct = clampDspEffectPercent(val);
+          state.voiceDraft.dspReverb = pct;
+          if (state.voicePresets[state.activeVoicePreset]) {
+            state.voicePresets[state.activeVoicePreset].dspReverb = pct;
+          }
+          syncAudioPanelUI();
+          persistSettings(false);
+          scheduleLiveDspRepatch(false);
+        },
+        () => {
+          state.voiceDraft.dspReverb = 0;
+          if (state.voicePresets[state.activeVoicePreset]) {
+            state.voicePresets[state.activeVoicePreset].dspReverb = 0;
+          }
+          syncAudioPanelUI();
+          persistSettings(true);
+          scheduleLiveDspRepatch(true);
+        }
+      );
+      dspReverbRow = reverbCtrl.group;
+      dspReverbSlider = reverbCtrl.input;
+      dspReverbVal = reverbCtrl.strong;
+      dspReverbSlider.addEventListener('change', () => {
+        persistSettings(true);
+        scheduleLiveDspRepatch(true);
+      });
+
+      const echoCtrl = createSliderGroupEl(
+        'dspEcho', 'Deep Echo', 0, 100, 5, '0%',
+        (val) => {
+          if (state.micState !== 'idle') return;
+          const pct = clampDspEffectPercent(val);
+          state.voiceDraft.dspEcho = pct;
+          if (state.voicePresets[state.activeVoicePreset]) {
+            state.voicePresets[state.activeVoicePreset].dspEcho = pct;
+          }
+          syncAudioPanelUI();
+          persistSettings(false);
+          scheduleLiveDspRepatch(false);
+        },
+        () => {
+          state.voiceDraft.dspEcho = 0;
+          if (state.voicePresets[state.activeVoicePreset]) {
+            state.voicePresets[state.activeVoicePreset].dspEcho = 0;
+          }
+          syncAudioPanelUI();
+          persistSettings(true);
+          scheduleLiveDspRepatch(true);
+        }
+      );
+      dspEchoRow = echoCtrl.group;
+      dspEchoSlider = echoCtrl.input;
+      dspEchoVal = echoCtrl.strong;
+      dspEchoSlider.addEventListener('change', () => {
+        persistSettings(true);
+        scheduleLiveDspRepatch(true);
+      });
+
+      dspSlidersWrap.appendChild(dspReverbRow);
+      dspSlidersWrap.appendChild(dspEchoRow);
+      dspControlsWrap.appendChild(dspSlidersWrap);
+
+      // Mount inside the Voice section right before the STT/Morph sub-section
+      if (audioSub && audioSub.parentNode === audioPanel) {
+        audioPanel.insertBefore(dspControlsWrap, audioSub);
+      } else {
+        audioPanel.appendChild(dspControlsWrap);
+      }
 
       btn.addEventListener('click', () => {
         if (state.micState !== 'idle') return;
@@ -1704,11 +1823,9 @@
           state.voicePresets[state.activeVoicePreset].dspFilter = nextVal;
         }
         syncAudioPanelUI();
+        syncFloatingPanelsPosition();
         persistSettings(true);
-        if (state.ttsPlayingMsgId && state.ttsCurrentChunk) {
-          if (state.ttsPaused) state.ttsPitchChangedWhilePaused = true;
-          else APP.tts.repatchPitch();
-        }
+        scheduleLiveDspRepatch(true);
       });
 
       dspFilterToggleBtn = btn;
@@ -1743,6 +1860,8 @@
       if (isMicLocked) dspFilterToggleBtn.setAttribute('aria-disabled', 'true');
       else dspFilterToggleBtn.removeAttribute('aria-disabled');
     }
+    const dspOn = Boolean(state.voiceDraft && state.voiceDraft.dspFilter);
+    setRowVisibilityAndLock(dspSlidersWrap, [dspReverbSlider, dspEchoSlider], dspOn, isMicLocked);
   }
 
   function syncAudioPanelUI() {
@@ -1797,10 +1916,24 @@
       ttsSeedInput.value = d.seed !== null && d.seed !== undefined ? String(d.seed) : '';
     }
 
+    const dspReverbPct = clampDspEffectPercent(d.dspReverb);
+    const dspEchoPct = clampDspEffectPercent(d.dspEcho);
+    if (dspReverbSlider) dspReverbSlider.value = String(dspReverbPct);
+    if (dspReverbVal) dspReverbVal.textContent = `${dspReverbPct}%`;
+    if (dspEchoSlider) dspEchoSlider.value = String(dspEchoPct);
+    if (dspEchoVal) dspEchoVal.textContent = `${dspEchoPct}%`;
+
     if (dspFilterToggleBtn && dspFilterHintEl && dspFilterBoxEl) {
       const on = Boolean(d.dspFilter);
       dspFilterToggleBtn.setAttribute('aria-checked', String(on));
-      dspFilterHintEl.textContent = on ? 'On · RMS' : 'Off';
+      let hintText = 'Off';
+      if (on) {
+        const fxParts = ['RMS'];
+        if (dspReverbPct > 0) fxParts.push(`Rev ${dspReverbPct}%`);
+        if (dspEchoPct > 0) fxParts.push(`Echo ${dspEchoPct}%`);
+        hintText = `On · ${fxParts.join(' · ')}`;
+      }
+      dspFilterHintEl.textContent = hintText;
       dspFilterHintEl.style.color = on ? 'var(--text-level)' : 'var(--text-meta)';
       dspFilterBoxEl.style.backgroundColor = on ? 'var(--pill-light-bg)' : 'var(--bg-checkbox-off)';
       const svg = dspFilterBoxEl.querySelector('svg');

@@ -12,7 +12,7 @@
   const {
     idbGet, idbGetAll, idbPut, idbDeleteMany,
     recordUsageEntry, captureRateLimitHeaders,
-    getTtsProfile, getActiveTtsSamplingParams, formatTtsSamplingKey,
+    getTtsProfile, clampDspEffectPercent, getActiveTtsSamplingParams, formatTtsSamplingKey,
     showToast, getActiveChat,
     setAudioSessionType, setPreservesPitch,
     getDecodeAudioContext, closeDecodeAudioContext, getSharedDecodeAudioCtx,
@@ -579,14 +579,24 @@
      ========================================================================= */
   const dspReverbIrCache = new Map();
 
-  function getCurrentTtsDspOptions() {
-    const dspFilter = Boolean(state.voiceDraft && state.voiceDraft.dspFilter);
-    const rawMorph = (state.voiceDraft && state.voiceDraft.morphId) || state.morphId || 'off';
+  function getCurrentTtsDspOptions(pitchOverride) {
+    const d = state.voiceDraft || {};
+    const dspFilter = Boolean(d.dspFilter);
+    const rawMorph = d.morphId || state.morphId || 'off';
     const morphId = (rawMorph === 'wraith' || rawMorph === 'wraith_heavy') ? rawMorph : 'off';
+    const reverbPct = dspFilter ? clampDspEffectPercent(d.dspReverb) : 0;
+    const echoPct = dspFilter ? clampDspEffectPercent(d.dspEcho) : 0;
+    const rawPitch = pitchOverride !== undefined ? pitchOverride : d.pitch;
+    const safePitch = Math.round(Math.max(0.75, Math.min(1.25, Number(rawPitch) || 1.0)) * 100) / 100;
     return {
       dspFilter,
       morphId,
-      key: `dsp=${dspFilter ? 1 : 0}|m=${morphId}`
+      reverbPct,
+      echoPct,
+      reverb: reverbPct / 100,
+      echo: echoPct / 100,
+      pitch: safePitch,
+      key: `dsp=${dspFilter ? 1 : 0}|m=${morphId}|r=${reverbPct}|e=${echoPct}|p=${safePitch.toFixed(2)}`
     };
   }
 
@@ -709,21 +719,36 @@
 
     const OAC = window.OfflineAudioContext || window.webkitOfflineAudioContext;
     const renderRate = NATIVE_MP3_DECODE_RATE;
+    const safePitch = Math.max(0.75, Math.min(1.25, Number(dspOpts.pitch) || 1.0));
     const hasMorph = dspOpts.morphId === 'wraith' || dspOpts.morphId === 'wraith_heavy';
     const isHeavy = dspOpts.morphId === 'wraith_heavy';
-    const tailSec = hasMorph ? 0.06 : 0.01;
-    const totalFrames = Math.max(128, Math.ceil((decoded.duration + tailSec) * renderRate));
+    const reverbAmt = dspOpts.dspFilter ? Math.max(0, Math.min(1, Number(dspOpts.reverb) || 0)) : 0;
+    const echoAmt = dspOpts.dspFilter ? Math.max(0, Math.min(1, Number(dspOpts.echo) || 0)) : 0;
+
+    // Compact tail cap (<= 0.36s) so cavernous reverb/echo stays lush without creating long gaps between chunks
+    let tailSec = 0.015;
+    if (hasMorph) tailSec += 0.06;
+    if (reverbAmt > 0) tailSec += 0.08 + reverbAmt * 0.16;
+    if (echoAmt > 0) tailSec += 0.10 + echoAmt * 0.18;
+    tailSec = Math.min(0.36, tailSec);
+
+    const pitchedDur = decoded.duration / safePitch;
+    const totalFrames = Math.max(128, Math.ceil((pitchedDur + tailSec) * renderRate));
 
     let renderedMono = null;
+    let pitchBakedInDsp = false;
 
     if (OAC) {
       try {
         const ctx = new OAC(1, totalFrames, renderRate);
         const src = ctx.createBufferSource();
         src.buffer = decoded;
+        // Bake Pitch FIRST before EQ / Morph / Reverb / Deep Echo so filters hit exact frequencies at native 44.1 kHz
+        src.playbackRate.value = safePitch;
+        pitchBakedInDsp = true;
         let head = src;
 
-        // 1. Pre-EQ: clean sub-bass mud + boost crispness/bite
+        // 1. Pre-EQ: clean sub-bass mud (even after pitch-down) + boost crispness/bite
         const hpf = ctx.createBiquadFilter();
         hpf.type = 'highpass';
         hpf.frequency.value = hasMorph ? 120 : 95;
@@ -810,7 +835,7 @@
           combWet.connect(combSum);
           head = combSum;
 
-          // 2c. Short dark chamber reverb
+          // 2c. Short dark chamber reverb (Morph baseline; gently backed off if user adds big Reverb)
           const conv = ctx.createConvolver();
           conv.normalize = true;
           conv.buffer = getDeterministicReverbIR(
@@ -822,7 +847,8 @@
             3800
           );
           const revWet = ctx.createGain();
-          revWet.gain.value = isHeavy ? 0.26 : 0.18;
+          const morphRevScale = 1.0 - reverbAmt * 0.35;
+          revWet.gain.value = (isHeavy ? 0.26 : 0.18) * morphRevScale;
           const revDry = ctx.createGain();
           revDry.gain.value = 0.92;
           const revSum = ctx.createGain();
@@ -835,7 +861,89 @@
           head = revSum;
         }
 
-        // 3. Dynamics compressor (tightens syllable-to-syllable consistency)
+        // 3. User DSP Reverb (warm cavernous hall/crypt tail)
+        if (reverbAmt > 0.005) {
+          const rSendHp = ctx.createBiquadFilter();
+          rSendHp.type = 'highpass';
+          rSendHp.frequency.value = 145;
+          head.connect(rSendHp);
+
+          const hallConv = ctx.createConvolver();
+          hallConv.normalize = true;
+          const hallDur = Math.round((0.85 + reverbAmt * 0.75) * 100) / 100;
+          hallConv.buffer = getDeterministicReverbIR(ctx, renderRate, hallDur, 0.018, 2.05, 3200);
+          rSendHp.connect(hallConv);
+
+          const hallWet = ctx.createGain();
+          hallWet.gain.value = reverbAmt * 0.62;
+          const hallDry = ctx.createGain();
+          hallDry.gain.value = 1.0 - reverbAmt * 0.20;
+          const hallSum = ctx.createGain();
+
+          head.connect(hallDry);
+          hallDry.connect(hallSum);
+          hallConv.connect(hallWet);
+          hallWet.connect(hallSum);
+          head = hallSum;
+        }
+
+        // 4. User DSP Deep Echo (cavernous, booming, hollow dual-tap resonant feedback echo)
+        if (echoAmt > 0.005) {
+          const eInHp = ctx.createBiquadFilter();
+          eInHp.type = 'highpass';
+          eInHp.frequency.value = 145;
+          eInHp.Q.value = 0.75;
+
+          // Hollow booming cavern body around ~310 Hz
+          const eBoom = ctx.createBiquadFilter();
+          eBoom.type = 'peaking';
+          eBoom.frequency.value = 310;
+          eBoom.Q.value = 1.35;
+          eBoom.gain.value = 4.5;
+
+          const eInLp = ctx.createBiquadFilter();
+          eInLp.type = 'lowpass';
+          eInLp.frequency.value = 1850;
+          eInLp.Q.value = 0.85;
+
+          head.connect(eInHp);
+          eInHp.connect(eBoom);
+          eBoom.connect(eInLp);
+
+          const makeCavernTap = (delaySec, fbGain, dampHz) => {
+            const dly = ctx.createDelay(0.5);
+            dly.delayTime.value = delaySec;
+            const damp = ctx.createBiquadFilter();
+            damp.type = 'lowpass';
+            damp.frequency.value = dampHz;
+            const fb = ctx.createGain();
+            fb.gain.value = fbGain;
+
+            eInLp.connect(dly);
+            dly.connect(damp);
+            damp.connect(fb);
+            fb.connect(dly);
+            return damp;
+          };
+
+          const tapA = makeCavernTap(0.145, 0.24 + echoAmt * 0.34, 1500);
+          const tapB = makeCavernTap(0.235, 0.20 + echoAmt * 0.30, 1250);
+
+          const echoWet = ctx.createGain();
+          echoWet.gain.value = echoAmt * 0.54;
+          const echoDry = ctx.createGain();
+          echoDry.gain.value = 1.0 - echoAmt * 0.16;
+          const echoSum = ctx.createGain();
+
+          head.connect(echoDry);
+          echoDry.connect(echoSum);
+          tapA.connect(echoWet);
+          tapB.connect(echoWet);
+          echoWet.connect(echoSum);
+          head = echoSum;
+        }
+
+        // 5. Dynamics compressor (tightens syllable-to-syllable consistency)
         const comp = ctx.createDynamicsCompressor();
         comp.threshold.value = -18;
         comp.knee.value = 12;
@@ -850,17 +958,21 @@
         if (rendered && rendered.length > 0) {
           renderedMono = rendered.getChannelData(0);
         }
-      } catch (_) {}
+      } catch (_) {
+        pitchBakedInDsp = false;
+      }
     }
 
     if (!renderedMono) {
       // Fallback: downmix raw decoded buffer so RMS leveling still runs
       const ch0 = decoded.getChannelData(0);
       renderedMono = new Float32Array(ch0);
+      pitchBakedInDsp = false;
     }
 
-    // Smooth 15 ms end fade-out on the reverb tail so chunk boundaries never click
-    const fadeSamples = Math.min(Math.round(renderRate * 0.015), renderedMono.length);
+    // Smooth end fade-out on the reverb/echo tail so chunk boundaries never click
+    const fadeMs = (reverbAmt > 0 || echoAmt > 0) ? 0.035 : 0.015;
+    const fadeSamples = Math.min(Math.round(renderRate * fadeMs), renderedMono.length);
     if (fadeSamples > 1) {
       const startFade = renderedMono.length - fadeSamples;
       for (let i = 0; i < fadeSamples; i++) {
@@ -868,7 +980,7 @@
       }
     }
 
-    // 4. Active-speech RMS loudness leveling across chunks + soft peak limiter
+    // 6. Active-speech RMS loudness leveling across chunks + soft peak limiter
     const leveled = normalizeActiveSpeechRms(renderedMono, renderRate, 0.20);
     const wavBuf = encodeFloatMonoToWav(leveled, renderRate);
     const meta = parseWavHeaderMetadata(wavBuf);
@@ -879,10 +991,12 @@
       origSampleRate: meta.origSampleRate,
       blockAlign: meta.blockAlign,
       sampleRateOffset: meta.sampleRateOffset,
-      byteRateOffset: meta.byteRateOffset
+      byteRateOffset: meta.byteRateOffset,
+      pitchBaked: pitchBakedInDsp,
+      bakedPitch: pitchBakedInDsp ? safePitch : 1.0
     };
 
-    if (canonical._dspCache.size >= 2) {
+    if (canonical._dspCache.size >= 3) {
       const oldest = canonical._dspCache.keys().next().value;
       canonical._dspCache.delete(oldest);
     }
@@ -893,7 +1007,7 @@
   async function buildPatchedPlaybackSource(canonical, speed, pitch) {
     const safeSpeed = Math.max(0.70, Math.min(1.60, Number(speed) || 1.0));
     const safePitch = Math.max(0.75, Math.min(1.25, Number(pitch) || 1.0));
-    const dspOpts = getCurrentTtsDspOptions();
+    const dspOpts = getCurrentTtsDspOptions(safePitch);
     const needsDsp = dspOpts.dspFilter || dspOpts.morphId !== 'off';
     const needsPitch = Math.abs(safePitch - 1.0) >= 0.001;
 
@@ -907,22 +1021,34 @@
       };
     }
 
-    const patchable = needsDsp
-      ? (await renderDspProcessedWav(canonical, dspOpts)) || (await ensurePatchableWav(canonical))
-      : await ensurePatchableWav(canonical);
+    // DSP / Morph path: Pitch is baked at the INPUT of OfflineAudioContext so output is standard 44.1 kHz WAV
+    if (needsDsp) {
+      const processed = await renderDspProcessedWav(canonical, dspOpts);
+      if (processed && processed.pitchBaked) {
+        const appliedPitch = processed.bakedPitch || 1.0;
+        const compensatedRate = Math.max(0.5, Math.min(4.0, safeSpeed / appliedPitch));
+        return {
+          blob: new Blob([processed.wavBuf], { type: 'audio/wav' }),
+          appliedPitch,
+          appliedDspKey: dspOpts.key,
+          playbackRate: compensatedRate
+        };
+      }
+      if (processed && !needsPitch) {
+        return {
+          blob: new Blob([processed.wavBuf], { type: 'audio/wav' }),
+          appliedPitch: 1.0,
+          appliedDspKey: dspOpts.key,
+          playbackRate: safeSpeed
+        };
+      }
+    }
 
+    // Fallback / non-DSP Pitch path: instant WAV header sampleRate patch
+    const patchable = await ensurePatchableWav(canonical);
     if (!patchable) {
       return {
         blob: new Blob([canonical.originalWav], { type: canonical.mimeType || 'audio/mpeg' }),
-        appliedPitch: 1.0,
-        appliedDspKey: dspOpts.key,
-        playbackRate: safeSpeed
-      };
-    }
-
-    if (!needsPitch) {
-      return {
-        blob: new Blob([patchable.wavBuf], { type: 'audio/wav' }),
         appliedPitch: 1.0,
         appliedDspKey: dspOpts.key,
         playbackRate: safeSpeed
