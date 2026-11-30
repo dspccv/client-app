@@ -5,7 +5,7 @@
   const { appShell, chatFeed, composerCapsule } = dom;
   const { ICONS } = cfg;
   const {
-    persistChat, showToast, getActiveChat, copyToClipboard, escapeHtml,
+    persistChat, recordChatScrollPosition, showToast, getActiveChat, copyToClipboard, escapeHtml,
     stripWhitelistedTtsTags, stripTtsTagsOutsideCode
   } = core;
 
@@ -1032,11 +1032,25 @@
     });
   }
 
-  function renderFeed(scrollToBottom = false) {
+  let isRenderingFeed = false;
+  let lastRenderedChatId = null;
+
+  chatFeed.addEventListener('scroll', () => {
+    if (isRenderingFeed || !state.activeChatId) return;
+    recordChatScrollPosition(state.activeChatId, chatFeed.scrollTop, false);
+  }, { passive: true });
+
+  function renderFeed(scrollToBottom = false, opts = null) {
     const chat = getActiveChat();
+    const restoreScroll = Boolean(opts && opts.restoreScroll);
+    const sameChat = Boolean(chat && lastRenderedChatId && lastRenderedChatId === chat.id);
+    const prevScrollTop = sameChat ? chatFeed.scrollTop : 0;
+
+    isRenderingFeed = true;
     chatFeed.innerHTML = '';
 
     if (!chat || chat.messages.length === 0) {
+      lastRenderedChatId = chat ? chat.id : null;
       const empty = document.createElement('div');
       empty.className = 'chat-empty';
       empty.innerHTML = `
@@ -1044,6 +1058,7 @@
         <div style="font-size:14px;">Напишите сообщение или запишите голос</div>
       `;
       chatFeed.appendChild(empty);
+      isRenderingFeed = false;
       if (APP.ui) APP.ui.updateScrollBottomBtn();
       return;
     }
@@ -1400,10 +1415,42 @@
       APP.stt.applyMicLock(state.micState);
     }
 
-    if (scrollToBottom) {
-      chatFeed.scrollTop = chatFeed.scrollHeight;
+    lastRenderedChatId = chat.id;
+
+    const applyTargetScroll = () => {
+      if (scrollToBottom) {
+        chatFeed.scrollTop = chatFeed.scrollHeight;
+        recordChatScrollPosition(chat.id, chatFeed.scrollTop, false);
+      } else if (restoreScroll) {
+        const savedMap = state.chatScrollPositions || {};
+        if (Object.prototype.hasOwnProperty.call(savedMap, chat.id) && Number.isFinite(Number(savedMap[chat.id]))) {
+          const maxScroll = Math.max(0, chatFeed.scrollHeight - chatFeed.clientHeight);
+          chatFeed.scrollTop = Math.max(0, Math.min(Number(savedMap[chat.id]), maxScroll));
+        } else {
+          chatFeed.scrollTop = chatFeed.scrollHeight;
+          recordChatScrollPosition(chat.id, chatFeed.scrollTop, false);
+        }
+      } else if (sameChat) {
+        chatFeed.scrollTop = prevScrollTop;
+      }
+    };
+
+    applyTargetScroll();
+    requestAnimationFrame(() => {
+      if (restoreScroll || scrollToBottom) applyTargetScroll();
+      isRenderingFeed = false;
+      if (APP.ui) APP.ui.updateScrollBottomBtn();
+    });
+    if (restoreScroll) {
+      setTimeout(() => {
+        if (state.activeChatId === chat.id) {
+          isRenderingFeed = true;
+          applyTargetScroll();
+          isRenderingFeed = false;
+          if (APP.ui) APP.ui.updateScrollBottomBtn();
+        }
+      }, 90);
     }
-    requestAnimationFrame(() => { if (APP.ui) APP.ui.updateScrollBottomBtn(); });
   }
 
   APP.feed = {

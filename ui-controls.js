@@ -786,9 +786,18 @@
 
       popoverMenu.querySelectorAll('[data-select-morph]').forEach((btn) => {
         btn.addEventListener('click', () => {
-          state.morphId = 'off';
+          const nextMorph = btn.dataset.selectMorph || 'off';
+          state.morphId = nextMorph;
+          state.voiceDraft.morphId = nextMorph;
+          if (state.voicePresets[state.activeVoicePreset]) {
+            state.voicePresets[state.activeVoicePreset].morphId = nextMorph;
+          }
           syncAudioPanelUI();
-          persistSettings();
+          persistSettings(true);
+          if (state.ttsPlayingMsgId && state.ttsCurrentChunk) {
+            if (state.ttsPaused) state.ttsPitchChangedWhilePaused = true;
+            else APP.tts.repatchPitch();
+          }
           closePopover();
         });
       });
@@ -897,6 +906,9 @@
   let ttsTopKRow = null;
   let ttsTopKSlider = null;
   let ttsTopKVal = null;
+  let dspFilterToggleBtn = null;
+  let dspFilterHintEl = null;
+  let dspFilterBoxEl = null;
 
   const MAX_VOICE_SAMPLES = 3;
   const MAX_VOICE_SAMPLE_BYTES = 4 * 1024 * 1024;
@@ -1122,7 +1134,9 @@
         voiceId: ttsVoiceIdInput ? ttsVoiceIdInput.value : state.voiceDraft.voiceId,
         samples: rawSamples,
         sampleTranscript: ttsSampleTranscriptInput ? ttsSampleTranscriptInput.value : state.voiceDraft.sampleTranscript,
-        seed: ttsSeedInput ? ttsSeedInput.value : state.voiceDraft.seed
+        seed: ttsSeedInput ? ttsSeedInput.value : state.voiceDraft.seed,
+        morphId: state.morphId || 'off',
+        dspFilter: Boolean(state.voiceDraft && state.voiceDraft.dspFilter)
       }),
       state.voiceDraft
     );
@@ -1152,6 +1166,7 @@
       state.ttsId = saved.ttsId;
     }
     state.voiceDraft = normalizeVoicePreset(saved, saved);
+    state.morphId = state.voiceDraft.morphId || 'off';
     APP.tts.ensureValidVoice();
     syncAudioPanelUI();
     syncFloatingPanelsPosition();
@@ -1624,6 +1639,82 @@
       slidersWrap.appendChild(ttsTopPRow);
       slidersWrap.appendChild(ttsTopKRow);
     }
+
+    // 7. Universal "DSP Filtering" checkbox inside .audio-sub-section (visible for ALL TTS models)
+    const audioSub = audioPanel.querySelector('.audio-sub-section');
+    if (audioSub && !dspFilterToggleBtn) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.id = 'dspFilterToggleBtn';
+      btn.setAttribute('role', 'checkbox');
+      btn.setAttribute('aria-checked', 'false');
+      btn.style.cssText = [
+        'width:100%',
+        'height:38px',
+        'padding:0 12px',
+        'border-radius:11px',
+        'background-color:var(--menu-dark)',
+        'display:flex',
+        'align-items:center',
+        'justify-content:space-between',
+        'gap:10px',
+        'font-size:14px',
+        'color:var(--menu-text)',
+        'text-align:left',
+        'transition:background-color 0.14s ease, color 0.14s ease'
+      ].join(';');
+
+      const left = document.createElement('span');
+      left.style.cssText = 'display:inline-flex;align-items:center;gap:8px;min-width:0;';
+
+      const title = document.createElement('span');
+      title.textContent = 'DSP Filtering';
+      title.style.cssText = 'color:var(--menu-active-text);font-weight:400;white-space:nowrap;';
+
+      const hint = document.createElement('span');
+      hint.textContent = 'Off';
+      hint.style.cssText = 'font-size:12px;color:var(--text-meta);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;';
+
+      left.appendChild(title);
+      left.appendChild(hint);
+
+      const box = document.createElement('span');
+      box.style.cssText = [
+        'width:18px',
+        'height:18px',
+        'flex-shrink:0',
+        'border-radius:5px',
+        'background-color:var(--bg-checkbox-off)',
+        'display:inline-flex',
+        'align-items:center',
+        'justify-content:center',
+        'transition:background-color 0.14s ease'
+      ].join(';');
+      box.innerHTML = '<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="var(--pill-light-text)" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round" style="opacity:0;transition:opacity 0.14s ease;"><polyline points="20 6 9 17 4 12"></polyline></svg>';
+
+      btn.appendChild(left);
+      btn.appendChild(box);
+      audioSub.appendChild(btn);
+
+      btn.addEventListener('click', () => {
+        if (state.micState !== 'idle') return;
+        const nextVal = !Boolean(state.voiceDraft.dspFilter);
+        state.voiceDraft.dspFilter = nextVal;
+        if (state.voicePresets[state.activeVoicePreset]) {
+          state.voicePresets[state.activeVoicePreset].dspFilter = nextVal;
+        }
+        syncAudioPanelUI();
+        persistSettings(true);
+        if (state.ttsPlayingMsgId && state.ttsCurrentChunk) {
+          if (state.ttsPaused) state.ttsPitchChangedWhilePaused = true;
+          else APP.tts.repatchPitch();
+        }
+      });
+
+      dspFilterToggleBtn = btn;
+      dspFilterHintEl = hint;
+      dspFilterBoxEl = box;
+    }
   }
 
   function syncTtsSamplingSlidersDisabledState() {
@@ -1646,6 +1737,11 @@
     }
     if (copyVoicePresetBtn) {
       copyVoicePresetBtn.disabled = isMicLocked;
+    }
+    if (dspFilterToggleBtn) {
+      dspFilterToggleBtn.disabled = isMicLocked;
+      if (isMicLocked) dspFilterToggleBtn.setAttribute('aria-disabled', 'true');
+      else dspFilterToggleBtn.removeAttribute('aria-disabled');
     }
   }
 
@@ -1699,6 +1795,16 @@
     if (ttsTopKVal) ttsTopKVal.textContent = String(topKNum);
     if (ttsSeedInput && ttsSeedInput !== document.activeElement) {
       ttsSeedInput.value = d.seed !== null && d.seed !== undefined ? String(d.seed) : '';
+    }
+
+    if (dspFilterToggleBtn && dspFilterHintEl && dspFilterBoxEl) {
+      const on = Boolean(d.dspFilter);
+      dspFilterToggleBtn.setAttribute('aria-checked', String(on));
+      dspFilterHintEl.textContent = on ? 'On · RMS' : 'Off';
+      dspFilterHintEl.style.color = on ? 'var(--text-level)' : 'var(--text-meta)';
+      dspFilterBoxEl.style.backgroundColor = on ? 'var(--pill-light-bg)' : 'var(--bg-checkbox-off)';
+      const svg = dspFilterBoxEl.querySelector('svg');
+      if (svg) svg.style.opacity = on ? '1' : '0';
     }
 
     syncTtsSamplingSlidersDisabledState();

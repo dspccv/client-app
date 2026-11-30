@@ -3,14 +3,14 @@
 
   const { state, dom, cfg, core, bus } = APP;
   const {
-    appShell, balanceAccordionBtn, balanceAccordionCollapse, balanceBtnVal,
+    appShell, chatFeed, balanceAccordionBtn, balanceAccordionCollapse, balanceBtnVal,
     statsPanel, orKeyInput, customUrlInput, elevenKeyInput,
     ctxBackdrop, ctxMenu, drawer, drawerBackdrop,
     chatListEl, selCountBadge, bulkDeleteBtn
   } = dom;
   const { TTS_MODELS, STT_MODELS, ICONS } = cfg;
   const {
-    idbDeleteMany, persistSettings, persistChat,
+    idbDeleteMany, persistSettings, saveNavState, recordChatScrollPosition, persistChat,
     formatUsd3, formatCompactInt, showToast,
     createNewChatObject, escapeHtml, pluralChats,
     sortChatsPinnedFirst, clearWindowSelection
@@ -331,6 +331,9 @@
     state.editingMsgDraft = '';
     APP.tts.stop();
     APP.chat.abort(false, true);
+    if (state.activeChatId && chatFeed) {
+      recordChatScrollPosition(state.activeChatId, chatFeed.scrollTop, true);
+    }
     const existingEmpty = state.chats.find((c) => c.messages.length === 0);
     if (existingEmpty) {
       state.activeChatId = existingEmpty.id;
@@ -341,8 +344,9 @@
       state.activeChatId = fresh.id;
       persistChat(fresh);
     }
-    persistSettings();
-    APP.feed.render();
+    saveNavState();
+    persistSettings(true);
+    APP.feed.render(false, { restoreScroll: true });
     showToast('Открыт новый чат');
   });
 
@@ -461,6 +465,9 @@
     const activeWasDeleted = state.selectedChatIds.has(state.activeChatId);
 
     state.chats = state.chats.filter((c) => !state.selectedChatIds.has(c.id));
+    idsToDelete.forEach((delId) => {
+      if (state.chatScrollPositions) delete state.chatScrollPositions[delId];
+    });
     state.selectedChatIds.clear();
     idbDeleteMany('chats', idsToDelete);
 
@@ -475,8 +482,11 @@
       } else {
         state.activeChatId = state.chats[0].id;
       }
-      persistSettings();
-      APP.feed.render();
+      saveNavState();
+      persistSettings(true);
+      APP.feed.render(false, { restoreScroll: true });
+    } else {
+      saveNavState();
     }
 
     renderChatList();
@@ -829,9 +839,13 @@
           state.editingMsgDraft = '';
           APP.tts.stop();
           APP.chat.abort(false, true);
+          if (state.activeChatId && chatFeed) {
+            recordChatScrollPosition(state.activeChatId, chatFeed.scrollTop, true);
+          }
           state.activeChatId = chat.id;
-          persistSettings();
-          APP.feed.render();
+          saveNavState();
+          persistSettings(true);
+          APP.feed.render(false, { restoreScroll: true });
           closeDrawer();
         });
       }

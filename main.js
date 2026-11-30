@@ -1,10 +1,12 @@
 (function (APP) {
   'use strict';
 
-  const { state, cfg, core } = APP;
-  const { TTS_MODELS, STT_MODELS } = cfg;
+  const { state, dom, cfg, core } = APP;
+  const { chatFeed } = dom;
+  const { TTS_MODELS, STT_MODELS, MORPH_MODES } = cfg;
   const {
-    idbGet, idbGetAll, persistSettings, persistChat,
+    idbGet, idbGetAll, persistSettings, readNavState, saveNavState,
+    recordChatScrollPosition, flushPendingPersistence, persistChat,
     pruneUsageLog24h, normalizeResetTimestampMs,
     normalizeVoicePreset,
     createNewChatObject, sortChatsPinnedFirst
@@ -72,7 +74,7 @@
 
       if (s.ttsId && TTS_MODELS.some((t) => t.id === s.ttsId)) state.ttsId = s.ttsId;
       if (s.sttId && STT_MODELS.some((st) => st.id === s.sttId)) state.sttId = s.sttId;
-      state.morphId = 'off';
+      state.morphId = (s.morphId && MORPH_MODES.some((m) => m.id === s.morphId)) ? s.morphId : 'off';
 
       if (s.voicePresets && typeof s.voicePresets === 'object') {
         const savedKeys = Object.keys(s.voicePresets).filter((k) => s.voicePresets[k] && typeof s.voicePresets[k] === 'object');
@@ -93,6 +95,14 @@
       const activeVp = state.voicePresets[state.activeVoicePreset];
       if (activeVp) {
         state.voiceDraft = normalizeVoicePreset(activeVp, activeVp);
+        if (state.voiceDraft.morphId && MORPH_MODES.some((m) => m.id === state.voiceDraft.morphId)) {
+          state.morphId = state.voiceDraft.morphId;
+        } else {
+          state.voiceDraft.morphId = state.morphId || 'off';
+        }
+        if (typeof s.dspFilter === 'boolean' && activeVp.dspFilter === undefined) {
+          state.voiceDraft.dspFilter = s.dspFilter;
+        }
       }
 
       if (Array.isArray(s.personas) && s.personas.length === 4) {
@@ -132,19 +142,26 @@
       APP.chat.applySelectedModel(state.chatModels[0], false);
     }
 
-    // 3. Load chats (or create a fresh empty chat on clean install)
+    // 3. Load chats + prefer synchronous localStorage nav state for last active chat & scroll
+    const navState = readNavState();
+    state.chatScrollPositions = navState.scrollByChatId || {};
+
     const savedChats = await idbGetAll('chats');
     if (savedChats && savedChats.length > 0) {
       state.chats = savedChats;
       sortChatsPinnedFirst();
-      if (!state.chats.some((c) => c.id === state.activeChatId)) {
+      if (navState.activeChatId && state.chats.some((c) => c.id === navState.activeChatId)) {
+        state.activeChatId = navState.activeChatId;
+      } else if (!state.chats.some((c) => c.id === state.activeChatId)) {
         state.activeChatId = state.chats[0].id;
       }
+      saveNavState();
     } else {
       const fresh = createNewChatObject();
       state.chats = [fresh];
       state.activeChatId = fresh.id;
       persistChat(fresh);
+      saveNavState();
       persistSettings(true);
     }
 
@@ -192,7 +209,7 @@
     APP.ui.updateComposerLayout();
     APP.ui.syncViewport();
     APP.ui.syncFloatingPanelsPosition();
-    APP.feed.render();
+    APP.feed.render(false, { restoreScroll: true });
     APP.drawer.renderChatList();
 
     APP.tts.ensureValidVoice();
@@ -208,6 +225,10 @@
 
     document.addEventListener('visibilitychange', () => {
       if (document.visibilityState === 'hidden') {
+        if (state.activeChatId && chatFeed) {
+          recordChatScrollPosition(state.activeChatId, chatFeed.scrollTop, true);
+        }
+        flushPendingPersistence();
         APP.stt.abortOnBackground();
       } else if (document.visibilityState === 'visible') {
         if (state.micState === 'idle' && !state.micStarting && (APP.stt.hasActiveStreams() || state.mediaStream)) {
@@ -221,6 +242,10 @@
     });
 
     window.addEventListener('pagehide', () => {
+      if (state.activeChatId && chatFeed) {
+        recordChatScrollPosition(state.activeChatId, chatFeed.scrollTop, true);
+      }
+      flushPendingPersistence();
       APP.stt.abortOnBackground();
     });
   }

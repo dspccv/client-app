@@ -8,7 +8,7 @@
     TTS_TAGS_SYSTEM_PROMPT
   } = cfg;
   const {
-    idbPut, persistSettings, persistChat,
+    idbPut, persistSettings, saveNavState, persistChat,
     pruneUsageLog24h, recordUsageEntry, captureRateLimitHeaders,
     formatUsd3, showToast, formatCompactTimestamp, getActiveChat,
     createNewChatObject, sortChatsPinnedFirst,
@@ -1228,7 +1228,8 @@
       state.chats.unshift(chat);
       sortChatsPinnedFirst();
       state.activeChatId = chat.id;
-      persistSettings();
+      saveNavState();
+      persistSettings(true);
     }
 
     const now = new Date();

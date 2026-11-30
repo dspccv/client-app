@@ -218,7 +218,9 @@
       temperature: src.temperature !== undefined ? clampTtsTemperature(src.temperature, targetTtsId || 'google/gemini-3.8-flash-lite-tts') : TTS_SAMPLING_DEFAULTS.temperature,
       topP: src.topP !== undefined ? clampTtsTopP(src.topP, targetTtsId || 'google/gemini-3.8-flash-lite-tts') : TTS_SAMPLING_DEFAULTS.topP,
       topK: src.topK !== undefined ? clampTtsTopK(src.topK, targetTtsId || 'google/gemini-3.8-flash-lite-tts') : TTS_SAMPLING_DEFAULTS.topK,
-      seed: normalizeTtsSeed(src.seed)
+      seed: normalizeTtsSeed(src.seed),
+      morphId: (src.morphId === 'wraith' || src.morphId === 'wraith_heavy') ? src.morphId : 'off',
+      dspFilter: Boolean(src.dspFilter !== undefined ? src.dspFilter : (fb && fb.dspFilter))
     };
   }
 
@@ -259,9 +261,10 @@
     { id: 'google/gemini-3.5-transcribe', name: 'Gemini 3.5 Transcribe', usdPerMin: 0.005 }
   ];
 
-  // Morph is fixed to Off at this stage
   const MORPH_MODES = [
-    { id: 'off', name: 'Off' }
+    { id: 'off', name: 'Off' },
+    { id: 'wraith', name: 'Wraith King' },
+    { id: 'wraith_heavy', name: 'Wraith Heavy' }
   ];
 
   const GEMINI_VOICES = [
@@ -390,6 +393,7 @@
     chats: [],
     nextOrder: -1,
     activeChatId: null,
+    chatScrollPositions: {},
     selectedChatIds: new Set(),
     renamingChatId: null,
     contextMenuChatId: null,
@@ -485,6 +489,7 @@
     ttsResolveCurrentPlay: null,
     ttsCurrentChunk: null,
     ttsAppliedPitch: 1.0,
+    ttsAppliedDspKey: '',
     ttsActiveBlobUrl: null,
     ttsPitchRepatchTimer: null,
     ttsChunkWeights: [],
@@ -543,13 +548,76 @@
       thinking: state.thinking,
       ttsId: state.ttsId,
       sttId: state.sttId,
-      morphId: 'off',
+      morphId: (state.morphId === 'wraith' || state.morphId === 'wraith_heavy') ? state.morphId : 'off',
+      dspFilter: Boolean(state.voiceDraft && state.voiceDraft.dspFilter),
       autoTts: Boolean(state.autoTts),
       activeVoicePreset: state.activeVoicePreset,
       voicePresets: state.voicePresets,
       activePersonaIndex: state.activePersonaIndex,
       personas: state.personas
     };
+  }
+
+  const NAV_STORAGE_KEY = 'OpenRouterPWA_NavState_v1';
+  let navScrollSaveTimer = null;
+
+  function readNavState() {
+    try {
+      const raw = window.localStorage ? window.localStorage.getItem(NAV_STORAGE_KEY) : null;
+      if (!raw) return { activeChatId: null, scrollByChatId: {} };
+      const parsed = JSON.parse(raw);
+      const activeChatId = parsed && typeof parsed.activeChatId === 'string' && parsed.activeChatId ? parsed.activeChatId : null;
+      const scrollByChatId = {};
+      if (parsed && parsed.scrollByChatId && typeof parsed.scrollByChatId === 'object') {
+        Object.keys(parsed.scrollByChatId).forEach((k) => {
+          const v = Number(parsed.scrollByChatId[k]);
+          if (k && Number.isFinite(v) && v >= 0) scrollByChatId[k] = Math.round(v);
+        });
+      }
+      return { activeChatId, scrollByChatId };
+    } catch (_) {
+      return { activeChatId: null, scrollByChatId: {} };
+    }
+  }
+
+  function saveNavState() {
+    clearTimeout(navScrollSaveTimer);
+    navScrollSaveTimer = null;
+    try {
+      if (!window.localStorage) return;
+      const map = state.chatScrollPositions || {};
+      const validIds = Array.isArray(state.chats) && state.chats.length > 0
+        ? new Set(state.chats.map((c) => c.id))
+        : null;
+      const cleanMap = {};
+      const keys = Object.keys(map);
+      for (let i = 0; i < keys.length; i++) {
+        const k = keys[i];
+        if (validIds && !validIds.has(k)) continue;
+        const v = Number(map[k]);
+        if (Number.isFinite(v) && v >= 0) cleanMap[k] = Math.round(v);
+      }
+      state.chatScrollPositions = cleanMap;
+      window.localStorage.setItem(NAV_STORAGE_KEY, JSON.stringify({
+        activeChatId: state.activeChatId || null,
+        scrollByChatId: cleanMap
+      }));
+    } catch (_) {}
+  }
+
+  function recordChatScrollPosition(chatId, scrollTop, immediate = false) {
+    if (!chatId) return;
+    const val = Math.max(0, Math.round(Number(scrollTop) || 0));
+    state.chatScrollPositions[chatId] = val;
+    if (immediate) {
+      saveNavState();
+      return;
+    }
+    clearTimeout(navScrollSaveTimer);
+    navScrollSaveTimer = setTimeout(() => {
+      navScrollSaveTimer = null;
+      saveNavState();
+    }, 150);
   }
 
   function persistSettings(immediate = false) {
@@ -567,6 +635,13 @@
       persistSettingsTimer = null;
       saveNow();
     }, 180);
+  }
+
+  function flushPendingPersistence() {
+    saveNavState();
+    if (persistSettingsTimer) {
+      persistSettings(true);
+    }
   }
 
   function sanitizeChatForDB(chat) {
@@ -1090,7 +1165,7 @@
   APP.cfg = cfg;
   APP.core = {
     openDB, idbGet, idbGetAll, idbPut, idbDeleteMany,
-    buildSettingsSnapshot, persistSettings, sanitizeChatForDB, persistChat,
+    buildSettingsSnapshot, persistSettings, readNavState, saveNavState, recordChatScrollPosition, flushPendingPersistence, sanitizeChatForDB, persistChat,
     pruneUsageLog24h, recordUsageEntry, normalizeResetTimestampMs, captureRateLimitHeaders,
     getTtsProfile, clampTtsTemperature, clampTtsTopP, clampTtsTopK,
     normalizeTtsSeed, normalizeVoiceSamples, normalizeVoicePreset,

@@ -575,26 +575,356 @@
   }
 
   /* =========================================================================
-     LAYER 3: IMMUTABLE POST-PROCESSING (UNTOUCHED MP3 AT PITCH=1.0, NATIVE WAV AT PITCH!=1.0)
+     LAYER 3: OFFLINE 44.1 kHz DSP FILTERING, MORPH (WRAITH KING) & WAV PITCH PATCH
      ========================================================================= */
+  const dspReverbIrCache = new Map();
+
+  function getCurrentTtsDspOptions() {
+    const dspFilter = Boolean(state.voiceDraft && state.voiceDraft.dspFilter);
+    const rawMorph = (state.voiceDraft && state.voiceDraft.morphId) || state.morphId || 'off';
+    const morphId = (rawMorph === 'wraith' || rawMorph === 'wraith_heavy') ? rawMorph : 'off';
+    return {
+      dspFilter,
+      morphId,
+      key: `dsp=${dspFilter ? 1 : 0}|m=${morphId}`
+    };
+  }
+
+  function makeGritWaveShaperCurve(drive = 2.2) {
+    const n = 2048;
+    const curve = new Float32Array(n);
+    const norm = Math.tanh(drive);
+    for (let i = 0; i < n; i++) {
+      const x = (i * 2) / (n - 1) - 1;
+      // Mild asymmetric tube/grit saturation for raspy mid-range harmonics
+      const y = x >= 0
+        ? Math.tanh(x * drive) / norm
+        : Math.tanh(x * drive * 0.88) / Math.tanh(drive * 0.88);
+      curve[i] = y;
+    }
+    return curve;
+  }
+
+  // Deterministic seeded short dark chamber IR (identical acoustic character across all chunks)
+  function getDeterministicReverbIR(ctx, sampleRate, durationSec, preDelaySec, decayPower, lpHz) {
+    const key = `${sampleRate}:${durationSec}:${preDelaySec}:${decayPower}:${lpHz}`;
+    if (dspReverbIrCache.has(key)) return dspReverbIrCache.get(key);
+
+    const length = Math.max(256, Math.round(sampleRate * durationSec));
+    const preFrames = Math.max(0, Math.round(sampleRate * preDelaySec));
+    const buf = ctx.createBuffer(1, length, sampleRate);
+    const ch = buf.getChannelData(0);
+
+    // Deterministic xorshift32 PRNG + 1-pole low-pass for dark stone/metal chamber tail
+    let seed = 0x57524B47;
+    const rc = 1 / (2 * Math.PI * lpHz);
+    const dt = 1 / sampleRate;
+    const alpha = dt / (rc + dt);
+    let lpState = 0;
+
+    for (let i = preFrames; i < length; i++) {
+      seed ^= (seed << 13);
+      seed ^= (seed >>> 17);
+      seed ^= (seed << 5);
+      const white = ((seed >>> 0) / 4294967295) * 2 - 1;
+      const t = (i - preFrames) / Math.max(1, length - preFrames);
+      const env = Math.pow(1 - t, decayPower);
+      lpState += alpha * (white - lpState);
+      ch[i] = lpState * env;
+    }
+
+    // Subtle early reflections for metallic armor/crypt body
+    const taps = [
+      [0.008, 0.34],
+      [0.015, -0.26],
+      [0.023, 0.20],
+      [0.034, -0.15]
+    ];
+    taps.forEach(([sec, amp]) => {
+      const pos = Math.round(sec * sampleRate);
+      if (pos >= 0 && pos < length) ch[pos] += amp;
+    });
+
+    dspReverbIrCache.set(key, buf);
+    return buf;
+  }
+
+  // Active-speech RMS loudness leveling (ignores silent pauses) + smooth soft peak limiter
+  function normalizeActiveSpeechRms(samples, sampleRate, targetRms = 0.20) {
+    if (!samples || samples.length === 0) return samples;
+    const win = Math.max(128, Math.round(sampleRate * 0.02)); // 20 ms analysis frames
+    const silenceGateSq = 0.0055 * 0.0055; // ~ -45 dBFS gate so pauses never distort loudness
+    let activeEnergy = 0;
+    let activeSamples = 0;
+    let globalEnergy = 0;
+
+    for (let i = 0; i < samples.length; i += win) {
+      const end = Math.min(samples.length, i + win);
+      let frameSum = 0;
+      for (let j = i; j < end; j++) {
+        const s = samples[j];
+        frameSum += s * s;
+      }
+      globalEnergy += frameSum;
+      const frameMeanSq = frameSum / (end - i);
+      if (frameMeanSq >= silenceGateSq) {
+        activeEnergy += frameSum;
+        activeSamples += (end - i);
+      }
+    }
+
+    const rms = activeSamples > 0
+      ? Math.sqrt(activeEnergy / activeSamples)
+      : Math.sqrt(globalEnergy / samples.length);
+
+    if (!Number.isFinite(rms) || rms < 1e-4) return samples;
+
+    const gain = Math.max(0.25, Math.min(4.0, targetRms / rms));
+    const ceilKnee = 0.88;
+    const ceilHeadroom = 0.085; // asymptotic cap at ~0.965
+    const out = new Float32Array(samples.length);
+
+    for (let i = 0; i < samples.length; i++) {
+      let x = samples[i] * gain;
+      const ax = Math.abs(x);
+      if (ax > ceilKnee) {
+        const over = (ax - ceilKnee) / ceilHeadroom;
+        const limited = ceilKnee + ceilHeadroom * Math.tanh(over);
+        x = x < 0 ? -limited : limited;
+      }
+      out[i] = x;
+    }
+    return out;
+  }
+
+  async function renderDspProcessedWav(canonical, dspOpts) {
+    if (!canonical || !dspOpts) return null;
+    if (!canonical._dspCache) canonical._dspCache = new Map();
+    if (canonical._dspCache.has(dspOpts.key)) {
+      return canonical._dspCache.get(dspOpts.key);
+    }
+
+    const decoded = await decodeAudioBufferOffline(canonical.originalWav, NATIVE_MP3_DECODE_RATE);
+    if (!decoded || decoded.length === 0) return null;
+
+    const OAC = window.OfflineAudioContext || window.webkitOfflineAudioContext;
+    const renderRate = NATIVE_MP3_DECODE_RATE;
+    const hasMorph = dspOpts.morphId === 'wraith' || dspOpts.morphId === 'wraith_heavy';
+    const isHeavy = dspOpts.morphId === 'wraith_heavy';
+    const tailSec = hasMorph ? 0.06 : 0.01;
+    const totalFrames = Math.max(128, Math.ceil((decoded.duration + tailSec) * renderRate));
+
+    let renderedMono = null;
+
+    if (OAC) {
+      try {
+        const ctx = new OAC(1, totalFrames, renderRate);
+        const src = ctx.createBufferSource();
+        src.buffer = decoded;
+        let head = src;
+
+        // 1. Pre-EQ: clean sub-bass mud + boost crispness/bite
+        const hpf = ctx.createBiquadFilter();
+        hpf.type = 'highpass';
+        hpf.frequency.value = hasMorph ? 120 : 95;
+        hpf.Q.value = 0.72;
+        head.connect(hpf);
+        head = hpf;
+
+        const mudCut = ctx.createBiquadFilter();
+        mudCut.type = 'peaking';
+        mudCut.frequency.value = hasMorph ? 200 : 220;
+        mudCut.Q.value = 1.15;
+        mudCut.gain.value = hasMorph ? (dspOpts.dspFilter ? -5.5 : -4.8) : -3.5;
+        head.connect(mudCut);
+        head = mudCut;
+
+        const presence = ctx.createBiquadFilter();
+        presence.type = 'peaking';
+        presence.frequency.value = hasMorph ? 3600 : 3400;
+        presence.Q.value = 0.95;
+        presence.gain.value = hasMorph ? (isHeavy ? 5.2 : 4.4) : 3.0;
+        head.connect(presence);
+        head = presence;
+
+        const airShelf = ctx.createBiquadFilter();
+        airShelf.type = 'highshelf';
+        airShelf.frequency.value = hasMorph ? 7500 : 8500;
+        airShelf.gain.value = hasMorph ? 2.2 : 1.5;
+        head.connect(airShelf);
+        head = airShelf;
+
+        // 2. Morph chain (Valve Wraith King: parallel grit + dual metallic comb + short dark chamber reverb)
+        if (hasMorph) {
+          // 2a. Parallel rasp/grit WaveShaper
+          const gritDry = ctx.createGain();
+          gritDry.gain.value = isHeavy ? 0.62 : 0.72;
+          const shaper = ctx.createWaveShaper();
+          shaper.curve = makeGritWaveShaperCurve(isHeavy ? 3.2 : 2.2);
+          shaper.oversample = '2x';
+          const gritWet = ctx.createGain();
+          gritWet.gain.value = isHeavy ? 0.44 : 0.34;
+          const gritSum = ctx.createGain();
+
+          head.connect(gritDry);
+          gritDry.connect(gritSum);
+          head.connect(shaper);
+          shaper.connect(gritWet);
+          gritWet.connect(gritSum);
+          head = gritSum;
+
+          // 2b. Dual detuned metallic comb resonators (band-limited to 350..6500 Hz so low end stays clean)
+          const combInHp = ctx.createBiquadFilter();
+          combInHp.type = 'highpass';
+          combInHp.frequency.value = 350;
+          const combInLp = ctx.createBiquadFilter();
+          combInLp.type = 'lowpass';
+          combInLp.frequency.value = 6500;
+          head.connect(combInHp);
+          combInHp.connect(combInLp);
+
+          const makeComb = (delaySec, fbGain) => {
+            const dly = ctx.createDelay(0.05);
+            dly.delayTime.value = delaySec;
+            const fb = ctx.createGain();
+            fb.gain.value = fbGain;
+            combInLp.connect(dly);
+            dly.connect(fb);
+            fb.connect(dly);
+            return dly;
+          };
+
+          const combA = makeComb(isHeavy ? 0.0064 : 0.0058, isHeavy ? 0.50 : 0.42);
+          const combB = makeComb(isHeavy ? 0.0091 : 0.0083, isHeavy ? 0.43 : 0.35);
+
+          const combWet = ctx.createGain();
+          combWet.gain.value = isHeavy ? 0.24 : 0.18;
+          const combDry = ctx.createGain();
+          combDry.gain.value = 0.90;
+          const combSum = ctx.createGain();
+
+          head.connect(combDry);
+          combDry.connect(combSum);
+          combA.connect(combWet);
+          combB.connect(combWet);
+          combWet.connect(combSum);
+          head = combSum;
+
+          // 2c. Short dark chamber reverb
+          const conv = ctx.createConvolver();
+          conv.normalize = true;
+          conv.buffer = getDeterministicReverbIR(
+            ctx,
+            renderRate,
+            isHeavy ? 0.46 : 0.34,
+            0.012,
+            isHeavy ? 2.4 : 2.8,
+            3800
+          );
+          const revWet = ctx.createGain();
+          revWet.gain.value = isHeavy ? 0.26 : 0.18;
+          const revDry = ctx.createGain();
+          revDry.gain.value = 0.92;
+          const revSum = ctx.createGain();
+
+          head.connect(revDry);
+          revDry.connect(revSum);
+          head.connect(conv);
+          conv.connect(revWet);
+          revWet.connect(revSum);
+          head = revSum;
+        }
+
+        // 3. Dynamics compressor (tightens syllable-to-syllable consistency)
+        const comp = ctx.createDynamicsCompressor();
+        comp.threshold.value = -18;
+        comp.knee.value = 12;
+        comp.ratio.value = hasMorph ? 4.0 : 3.5;
+        comp.attack.value = 0.005;
+        comp.release.value = 0.12;
+        head.connect(comp);
+        comp.connect(ctx.destination);
+
+        src.start(0);
+        const rendered = await ctx.startRendering();
+        if (rendered && rendered.length > 0) {
+          renderedMono = rendered.getChannelData(0);
+        }
+      } catch (_) {}
+    }
+
+    if (!renderedMono) {
+      // Fallback: downmix raw decoded buffer so RMS leveling still runs
+      const ch0 = decoded.getChannelData(0);
+      renderedMono = new Float32Array(ch0);
+    }
+
+    // Smooth 15 ms end fade-out on the reverb tail so chunk boundaries never click
+    const fadeSamples = Math.min(Math.round(renderRate * 0.015), renderedMono.length);
+    if (fadeSamples > 1) {
+      const startFade = renderedMono.length - fadeSamples;
+      for (let i = 0; i < fadeSamples; i++) {
+        renderedMono[startFade + i] *= (fadeSamples - 1 - i) / fadeSamples;
+      }
+    }
+
+    // 4. Active-speech RMS loudness leveling across chunks + soft peak limiter
+    const leveled = normalizeActiveSpeechRms(renderedMono, renderRate, 0.20);
+    const wavBuf = encodeFloatMonoToWav(leveled, renderRate);
+    const meta = parseWavHeaderMetadata(wavBuf);
+    if (!meta) return null;
+
+    const entry = {
+      wavBuf,
+      origSampleRate: meta.origSampleRate,
+      blockAlign: meta.blockAlign,
+      sampleRateOffset: meta.sampleRateOffset,
+      byteRateOffset: meta.byteRateOffset
+    };
+
+    if (canonical._dspCache.size >= 2) {
+      const oldest = canonical._dspCache.keys().next().value;
+      canonical._dspCache.delete(oldest);
+    }
+    canonical._dspCache.set(dspOpts.key, entry);
+    return entry;
+  }
+
   async function buildPatchedPlaybackSource(canonical, speed, pitch) {
     const safeSpeed = Math.max(0.70, Math.min(1.60, Number(speed) || 1.0));
     const safePitch = Math.max(0.75, Math.min(1.25, Number(pitch) || 1.0));
+    const dspOpts = getCurrentTtsDspOptions();
+    const needsDsp = dspOpts.dspFilter || dspOpts.morphId !== 'off';
+    const needsPitch = Math.abs(safePitch - 1.0) >= 0.001;
 
-    // At pitch === 1.00: zero conversion, zero header patching — serve exact original bytes (WAV or untouched MP3)
-    if (Math.abs(safePitch - 1.0) < 0.001) {
+    // Fast path: no DSP, no Morph, pitch === 1.00 -> serve exact original bytes (WAV or untouched MP3)
+    if (!needsDsp && !needsPitch) {
       return {
         blob: new Blob([canonical.originalWav], { type: canonical.isPatchableWav ? 'audio/wav' : (canonical.mimeType || 'audio/mpeg') }),
         appliedPitch: 1.0,
+        appliedDspKey: dspOpts.key,
         playbackRate: safeSpeed
       };
     }
 
-    const patchable = await ensurePatchableWav(canonical);
+    const patchable = needsDsp
+      ? (await renderDspProcessedWav(canonical, dspOpts)) || (await ensurePatchableWav(canonical))
+      : await ensurePatchableWav(canonical);
+
     if (!patchable) {
       return {
         blob: new Blob([canonical.originalWav], { type: canonical.mimeType || 'audio/mpeg' }),
         appliedPitch: 1.0,
+        appliedDspKey: dspOpts.key,
+        playbackRate: safeSpeed
+      };
+    }
+
+    if (!needsPitch) {
+      return {
+        blob: new Blob([patchable.wavBuf], { type: 'audio/wav' }),
+        appliedPitch: 1.0,
+        appliedDspKey: dspOpts.key,
         playbackRate: safeSpeed
       };
     }
@@ -613,6 +943,7 @@
     return {
       blob: new Blob([patchedBuf], { type: 'audio/wav' }),
       appliedPitch: actualPitchRatio,
+      appliedDspKey: dspOpts.key,
       playbackRate: compensatedRate
     };
   }
@@ -1354,6 +1685,7 @@
 
     state.ttsCurrentChunk = null;
     state.ttsAppliedPitch = 1.0;
+    state.ttsAppliedDspKey = '';
     state.ttsPlayingMsgId = null;
     state.ttsPaused = false;
     state.ttsActiveModelId = null;
@@ -1392,13 +1724,14 @@
       : (state.ttsPausedDuration || 0);
     const progress = rawDur > 0 ? Math.max(0, Math.min(0.98, rawTime / rawDur)) : 0;
 
-    const { blob, appliedPitch, playbackRate } = await buildPatchedPlaybackSource(
+    const { blob, appliedPitch, appliedDspKey, playbackRate } = await buildPatchedPlaybackSource(
       targetChunk,
       state.voiceDraft.speed,
       state.voiceDraft.pitch
     );
     if (state.ttsSessionId !== sessionId || state.ttsCurrentChunk !== targetChunk) return;
     state.ttsAppliedPitch = appliedPitch;
+    state.ttsAppliedDspKey = appliedDspKey;
     state.ttsPitchChangedWhilePaused = false;
 
     const oldOnEnded = ttsAudio.onended;
@@ -1467,8 +1800,9 @@
 
     const desiredPitch = Math.max(0.75, Math.min(1.25, Number(state.voiceDraft.pitch) || 1.0));
     const pitchDiff = Math.abs(desiredPitch - (state.ttsAppliedPitch || 1.0));
+    const dspChanged = state.ttsAppliedDspKey !== getCurrentTtsDspOptions().key;
 
-    if (state.ttsPitchChangedWhilePaused || pitchDiff > 0.006) {
+    if (state.ttsPitchChangedWhilePaused || pitchDiff > 0.006 || dspChanged) {
       repatchPlayingChunkWithCurrentPitch(true);
       return true;
     }
@@ -1488,7 +1822,7 @@
   async function playCanonicalChunkOnSingleAudio(canonical, sessionId, onPlaybackStarted = null, startFrac = 0, startPaused = false) {
     if (state.ttsSessionId !== sessionId) return 'aborted';
 
-    const { blob, appliedPitch, playbackRate } = await buildPatchedPlaybackSource(
+    const { blob, appliedPitch, appliedDspKey, playbackRate } = await buildPatchedPlaybackSource(
       canonical,
       state.voiceDraft.speed,
       state.voiceDraft.pitch
@@ -1504,6 +1838,7 @@
       setAudioSessionType('playback');
       state.ttsCurrentChunk = canonical;
       state.ttsAppliedPitch = appliedPitch;
+      state.ttsAppliedDspKey = appliedDspKey;
 
       const blobUrl = URL.createObjectURL(blob);
 
@@ -1551,23 +1886,7 @@
         applyAudioRateSafely(ttsAudio, curRate);
       };
 
-      let diagShown = false;
-      const emitFishDiagToastIfNeeded = () => {
-        if (diagShown || startPaused || state.ttsSessionId !== sessionId) return;
-        if (getTtsProfile(state.ttsActiveModelId).provider !== 'fish') return;
-        diagShown = true;
-        const chNum = (state.ttsActiveChunkIndex >= 0 ? state.ttsActiveChunkIndex : 0) + 1;
-        const fmt = canonical.sourceFmt || (canonical.isPatchableWav ? 'wav' : 'mp3');
-        const sr = (canonical.decodedMeta && canonical.decodedMeta.origSampleRate) || canonical.origSampleRate || 0;
-        const dur = Number.isFinite(ttsAudio.duration) && ttsAudio.duration > 0 ? `${ttsAudio.duration.toFixed(1)}s` : '?s';
-        const pr = Number.isFinite(ttsAudio.playbackRate) ? ttsAudio.playbackRate.toFixed(2) : playbackRate.toFixed(2);
-        const ap = (state.ttsAppliedPitch || 1.0).toFixed(2);
-        const d = state.voiceDraft || {};
-        const srcTag = Array.isArray(d.samples) && d.samples.length > 0
-          ? `smp:${d.samples.length}`
-          : ((d.voiceId || '').trim() ? 'vid' : 'def');
-        showToast(`Fish #${chNum}: ${fmt} · ${sr}Hz · ${dur} · r=${pr} p=${ap} · ${srcTag}`);
-      };
+
 
       const applyStartOffsetIfReady = () => {
         if (state.ttsSessionId !== sessionId) return;
@@ -1594,7 +1913,6 @@
       ttsAudio.onloadedmetadata = applyStartOffsetIfReady;
       ttsAudio.onplaying = () => {
         enforceRate();
-        emitFishDiagToastIfNeeded();
       };
       ttsAudio.onended = () => finish(null, 'ended');
       ttsAudio.onerror = () => finish(new Error('Ошибка воспроизведения аудио'));
@@ -1789,6 +2107,7 @@
         state.ttsAbortController = null;
         state.ttsCurrentChunk = null;
         state.ttsAppliedPitch = 1.0;
+        state.ttsAppliedDspKey = '';
         revokeActiveTtsBlobUrl();
         state.ttsPlayingMsgId = null;
         state.ttsPaused = false;
