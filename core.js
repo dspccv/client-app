@@ -111,7 +111,7 @@
       format: 'mp3',
       pcmRate: 44100,
       sendServerSpeed: false,
-      chunk: { firstMax: 320, firstMin: 180, max: 360 },
+      chunk: { firstMax: 220, firstMin: 125, max: 250 },
       caps: { voice: false, voiceId: true, samples: true, temperature: true, topP: true, topK: false, seed: false },
       ranges: { tempMin: 0.0, tempMax: 1.0, topPMin: 0.01, topPMax: 1.0, topKMin: 1, topKMax: 100 },
       defaults: { temperature: 0.70, topP: 0.70, topK: 40 }
