@@ -48,9 +48,9 @@ Exports (`APP.feed`): `render(scroll?)`, `patchStreaming(msg)`, `scheduleStreamU
 DOM owned: `#chatFeed`, `#attachFileInput`, `#attachTray`, `#imgLightbox`.
 
 ## ui-controls.js
-Role: хедер, `visualViewport` якорение клавиатуры iOS, scroll-to-bottom, авто-расширение композера, поповеры, унифицированная панель Audio (`Name`, `TTS`, `Voice`, `Speed`, `Pitch`, Fish `Voice ID`, Fish `Voice Samples` + `Transcript`, `Temperature`, `Top P`, `Top K`, `Seed`) с авто-блокировкой недоступных параметров по `TTS_PROFILES` и double-tap сбросом слайдеров, панель Persona + `Auto TTS Tags`, `Escape`.
+Role: хедер, оверлей-клавиатура iOS (`syncViewport`), scroll-to-bottom, авто-расширение композера, поповеры (`model`, `voicePreset`, `tts`, `voice`, `stt`, `morph`, `info`), панель Audio: верхняя панель `[Preset v][Trash][Copy (i+1)][Save]`, поля сверху (`Name`, `TTS`, динамические `Voice`/`Voice ID`/`Samples [+]`/`Script`/`Seed`), единый блок слайдеров (`Speed`, `Pitch`, динамические `Temperature`/`Top P`/`Top K` с double-tap сбросом) с полным скрытием неподдерживаемых контролов по `TTS_PROFILES.caps`, панель Persona + `Auto TTS Tags`, `Escape`.
 Exports (`APP.ui`): `syncHeader()`, `syncAudioPanel()`, `syncTtsSamplingDisabled()`, `syncPersona()`, `syncSendButton()`, `updateComposerLayout()`, `syncViewport()`, `syncFloatingPanelsPosition()`, `updateScrollBottomBtn()`, `setBottomPanel(name|null)`, `openPopover(type, anchor, payload?)`, `closePopover()`, `renderModelDropdown()`.
-DOM owned: `#modelBtnLabel`, `#thinkingBtnLabel`, `#audioPanel`, `#voicePresetNameInput`, `#ttsVoiceIdInput`, `#ttsSamplesAddBtn`, `#ttsSamplesFileInput`, `#ttsSampleTranscriptInput`, `#ttsTempSlider`, `#ttsTopPSlider`, `#ttsTopKSlider`, `#ttsSeedInput`, `#personaPanel`, `#personaTtsTagsToggleBtn`, `#popoverMenu`, `#composerCapsule`.
+DOM owned: `#modelBtnLabel`, `#thinkingBtnLabel`, `#audioPanel`, `#voicePresetSelectBtn`, `#deleteVoicePresetBtn`, `#copyVoicePresetBtn`, `#voicePresetNameInput`, `#ttsVoiceIdInput`, `#ttsSamplesList`, `#ttsSamplesAddBtn`, `#ttsSamplesFileInput`, `#ttsSampleTranscriptInput`, `#ttsSeedInput`, `#ttsTempSlider`, `#ttsTopPSlider`, `#ttsTopKSlider`, `#personaPanel`, `#personaTtsTagsToggleBtn`, `#popoverMenu`, `#composerCapsule`.
 Bus in: `'models:updated'`.
 
 ## ui-drawer.js
@@ -60,7 +60,7 @@ DOM owned: `#drawer`, `#statsPanel`, `#chatList`, `#ctxMenu`, `#orKeyInput`, `#c
 Bus in: `'balance:updated'`, `'models:updated'`.
 
 ## main.js
-Role: гидрация `IndexedDB`, первичная синхронизация UI, фоновый фетч моделей/баланса/голосов, хуки `visibilitychange` и `pagehide`.
+Role: гидрация `IndexedDB` (включая динамические добавленные/удалённые `voicePresets`), первичная синхронизация UI, фоновый фетч моделей/баланса/голосов, хуки `visibilitychange` и `pagehide`.
 Exports: нет (точка входа).
 
 # ИНВАРИАНТЫ (НЕ ЛОМАТЬ)
