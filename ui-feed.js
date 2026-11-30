@@ -1,0 +1,1425 @@
+(function (APP) {
+  'use strict';
+
+  const { state, dom, cfg, core } = APP;
+  const { appShell, chatFeed, composerCapsule } = dom;
+  const { ICONS } = cfg;
+  const {
+    persistChat, showToast, getActiveChat, copyToClipboard, escapeHtml,
+    stripWhitelistedTtsTags, stripTtsTagsOutsideCode
+  } = core;
+
+  /* =========================================================================
+     DYNAMIC STYLES, ATTACHMENTS TRAY & IMAGE LIGHTBOX (NO index.html CHANGES)
+     ========================================================================= */
+  const MAX_PENDING_ATTACHMENTS = 6;
+  const MAX_RAW_FILE_BYTES = 20 * 1024 * 1024;
+  const MAX_PDF_FILE_BYTES = 10 * 1024 * 1024;
+  const MAX_TEXT_FILE_CHARS = 180000;
+
+  (function injectDynamicFeatureStyles() {
+    if (document.getElementById('appDynamicFeatureStyles')) return;
+    const style = document.createElement('style');
+    style.id = 'appDynamicFeatureStyles';
+    style.textContent = `
+      /* Keep Send button fully active & tappable while recording audio */
+      body.mic-recording #btn-send {
+        pointer-events: auto !important;
+        opacity: 1 !important;
+        filter: none !important;
+      }
+
+      /* Composer pending attachments tray */
+      .attach-tray {
+        display: none;
+        align-items: center;
+        gap: 8px;
+        padding: 4px 12px 8px;
+        overflow-x: auto;
+        -webkit-overflow-scrolling: touch;
+        pointer-events: auto;
+        scrollbar-width: none;
+      }
+      .attach-tray::-webkit-scrollbar { display: none; }
+      .attach-tray.has-items { display: flex; }
+
+      .attach-item {
+        position: relative;
+        flex-shrink: 0;
+        border-radius: 12px;
+        background: var(--menu-bg, #1e1f24);
+        color: var(--menu-active-text, #f1f3f5);
+        overflow: visible;
+      }
+      .attach-item.is-image {
+        width: 58px;
+        height: 58px;
+      }
+      .attach-item-thumb {
+        width: 58px;
+        height: 58px;
+        border-radius: 12px;
+        object-fit: cover;
+        display: block;
+        cursor: zoom-in;
+      }
+      .attach-item.is-file {
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        max-width: 196px;
+        height: 46px;
+        padding: 0 28px 0 11px;
+      }
+      .attach-file-badge {
+        flex-shrink: 0;
+        font-size: 10px;
+        font-weight: 600;
+        text-transform: uppercase;
+        padding: 3px 6px;
+        border-radius: 6px;
+        background: var(--surface-composer, #2e3038);
+        color: var(--menu-active-text, #f1f3f5);
+        letter-spacing: 0.03em;
+      }
+      .attach-file-meta {
+        min-width: 0;
+        display: flex;
+        flex-direction: column;
+        gap: 1px;
+      }
+      .attach-file-name {
+        font-size: 12.5px;
+        color: var(--menu-active-text, #f1f3f5);
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+      .attach-file-size {
+        font-size: 11px;
+        color: var(--text-meta, #8e919a);
+      }
+      .attach-remove-btn {
+        position: absolute;
+        top: -6px;
+        right: -6px;
+        width: 20px;
+        height: 20px;
+        border-radius: 9999px;
+        background: var(--surface-composer, #2e3038);
+        color: var(--menu-active-text, #f1f3f5);
+        font-size: 13px;
+        line-height: 1;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        box-shadow: 0 2px 6px rgba(0, 0, 0, 0.55);
+      }
+
+      /* User message attachments inside chat bubble */
+      .msg-attachments-row {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px;
+        margin-bottom: 8px;
+      }
+      .msg-attachments-row.only-attachments {
+        margin-bottom: 0;
+      }
+      .msg-att-img {
+        display: block;
+        max-width: min(220px, 100%);
+        max-height: 220px;
+        border-radius: 12px;
+        object-fit: cover;
+        cursor: zoom-in;
+        background: rgba(255, 255, 255, 0.04);
+      }
+      .msg-att-chip {
+        display: inline-flex;
+        align-items: center;
+        gap: 7px;
+        max-width: 100%;
+        padding: 6px 10px;
+        border-radius: 10px;
+        background: var(--menu-dark, #15161a);
+        color: var(--menu-text, #d5d7dd);
+        font-size: 12.5px;
+      }
+      .msg-att-chip-name {
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+        max-width: 185px;
+      }
+
+      /* AI links, markdown images, generated image gallery & citations */
+      .ai-content a.md-link {
+        color: #8ab4f8;
+        text-decoration: underline;
+        text-underline-offset: 2px;
+        overflow-wrap: anywhere;
+        word-break: break-word;
+      }
+      .ai-content .md-img-wrap {
+        display: block;
+        margin: 10px 0;
+      }
+      .ai-content img.md-img,
+      .ai-images-grid img.ai-img-el {
+        display: block;
+        max-width: 100%;
+        max-height: 52dvh;
+        width: auto;
+        height: auto;
+        border-radius: 14px;
+        object-fit: contain;
+        background: rgba(255, 255, 255, 0.04);
+        cursor: zoom-in;
+      }
+      .ai-images-grid {
+        display: flex;
+        flex-direction: column;
+        gap: 10px;
+        margin-top: 10px;
+      }
+      .md-img-fallback {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        padding: 7px 11px;
+        border-radius: 10px;
+        background: var(--menu-bg, #1e1f24);
+        color: #8ab4f8;
+        font-size: 13px;
+        text-decoration: none;
+        margin: 6px 0;
+      }
+      .ai-citations-row {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px;
+        margin-top: 10px;
+      }
+      .ai-citation-chip {
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
+        max-width: 100%;
+        padding: 5px 10px;
+        border-radius: 9999px;
+        background: var(--menu-bg, #1e1f24);
+        color: var(--menu-text, #cfd2da);
+        font-size: 12px;
+        text-decoration: none;
+      }
+      .ai-citation-chip span {
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+        max-width: 210px;
+      }
+
+      /* Fullscreen image lightbox (iOS-safe for both https:// and data:image/...) */
+      .img-lightbox {
+        position: fixed;
+        inset: 0;
+        z-index: 220;
+        background: rgba(0, 0, 0, 0.92);
+        display: none;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        padding: calc(env(safe-area-inset-top, 16px) + 52px) 14px calc(env(safe-area-inset-bottom, 16px) + 20px);
+      }
+      .img-lightbox.open { display: flex; }
+      .img-lightbox-bar {
+        position: absolute;
+        top: calc(env(safe-area-inset-top, 12px) + 10px);
+        left: 14px;
+        right: 14px;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 10px;
+      }
+      .img-lightbox-title {
+        font-size: 13px;
+        color: var(--menu-text, #cfd2da);
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+        min-width: 0;
+      }
+      .img-lightbox-actions {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        flex-shrink: 0;
+      }
+      .img-lightbox-btn {
+        height: 34px;
+        padding: 0 13px;
+        border-radius: 9999px;
+        background: var(--surface-composer, #2e3038);
+        color: var(--menu-active-text, #f1f3f5);
+        font-size: 13px;
+        font-weight: 500;
+        text-decoration: none;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+      }
+      .img-lightbox-img {
+        max-width: 100%;
+        max-height: 100%;
+        border-radius: 12px;
+        object-fit: contain;
+        box-shadow: 0 12px 40px rgba(0, 0, 0, 0.75);
+      }
+
+      /* Gemini TTS sampling sliders (Temperature / Top P / Top K) */
+      .tts-sampling-row {
+        transition: opacity 0.16s ease, filter 0.16s ease;
+      }
+      .tts-sampling-row.is-disabled {
+        opacity: 0.36;
+        filter: saturate(0.25);
+        pointer-events: none;
+      }
+      .tts-sampling-row.is-disabled input[type="range"] {
+        cursor: not-allowed;
+      }
+      .tts-sampling-stack {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 10px;
+      }
+      .tts-sampling-row.span-full {
+        grid-column: 1 / -1;
+      }
+      .tts-sampling-fallback-row {
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+        margin-top: 8px;
+      }
+      .tts-sampling-fallback-head {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        font-size: 13px;
+        color: var(--menu-text, #cfd2da);
+      }
+      .tts-sampling-fallback-val {
+        color: var(--text-meta, #8e919a);
+        font-variant-numeric: tabular-nums;
+      }
+      #audioPanel {
+        max-height: calc(100dvh - var(--panels-bottom, 110px) - env(safe-area-inset-top, 12px) - 16px);
+        overflow-y: auto;
+        -webkit-overflow-scrolling: touch;
+      }
+    `;
+    document.head.appendChild(style);
+  })();
+
+  const attachFileInput = document.createElement('input');
+  attachFileInput.type = 'file';
+  attachFileInput.id = 'attachFileInput';
+  attachFileInput.multiple = true;
+  attachFileInput.style.display = 'none';
+  appShell.appendChild(attachFileInput);
+
+  const attachTrayEl = document.createElement('div');
+  attachTrayEl.className = 'attach-tray';
+  attachTrayEl.id = 'attachTray';
+  if (composerCapsule && composerCapsule.parentNode) {
+    composerCapsule.parentNode.insertBefore(attachTrayEl, composerCapsule);
+  }
+
+  const imgLightboxEl = document.createElement('div');
+  imgLightboxEl.className = 'img-lightbox';
+  imgLightboxEl.id = 'imgLightbox';
+  imgLightboxEl.innerHTML = `
+    <div class="img-lightbox-bar">
+      <div class="img-lightbox-title" id="imgLightboxTitle"></div>
+      <div class="img-lightbox-actions">
+        <a class="img-lightbox-btn" id="imgLightboxOpenBtn" target="_blank" rel="noopener noreferrer">Открыть</a>
+        <button class="img-lightbox-btn" id="imgLightboxCloseBtn" type="button">Закрыть</button>
+      </div>
+    </div>
+    <img class="img-lightbox-img" id="imgLightboxImg" alt="">
+  `;
+  document.body.appendChild(imgLightboxEl);
+
+  const imgLightboxTitle = document.getElementById('imgLightboxTitle');
+  const imgLightboxOpenBtn = document.getElementById('imgLightboxOpenBtn');
+  const imgLightboxCloseBtn = document.getElementById('imgLightboxCloseBtn');
+  const imgLightboxImg = document.getElementById('imgLightboxImg');
+
+  function openImageLightbox(src, title = '') {
+    if (!src) return;
+    imgLightboxImg.src = src;
+    imgLightboxImg.alt = title || 'Изображение';
+    imgLightboxTitle.textContent = title || 'Изображение';
+    if (/^https?:\/\//i.test(src)) {
+      imgLightboxOpenBtn.href = src;
+      imgLightboxOpenBtn.removeAttribute('download');
+      imgLightboxOpenBtn.textContent = 'Открыть ↗';
+      imgLightboxOpenBtn.style.display = 'inline-flex';
+    } else if (/^data:image\//i.test(src)) {
+      imgLightboxOpenBtn.href = src;
+      imgLightboxOpenBtn.setAttribute('download', (title || 'image').replace(/[^\w.-]+/g, '_') + '.png');
+      imgLightboxOpenBtn.textContent = 'Скачать';
+      imgLightboxOpenBtn.style.display = 'inline-flex';
+    } else {
+      imgLightboxOpenBtn.style.display = 'none';
+    }
+    imgLightboxEl.classList.add('open');
+  }
+
+  function closeImageLightbox() {
+    imgLightboxEl.classList.remove('open');
+    imgLightboxImg.removeAttribute('src');
+  }
+
+  imgLightboxCloseBtn.addEventListener('click', closeImageLightbox);
+  imgLightboxEl.addEventListener('click', (e) => {
+    if (e.target === imgLightboxEl) closeImageLightbox();
+  });
+
+  function formatFileSizeShort(bytes) {
+    const b = Number(bytes) || 0;
+    if (b < 1024) return `${b} Б`;
+    if (b < 1024 * 1024) return `${(b / 1024).toFixed(b < 10240 ? 1 : 0)} КБ`;
+    return `${(b / (1024 * 1024)).toFixed(1)} МБ`;
+  }
+
+  const IMAGE_EXT_RE = /\.(?:png|jpe?g|webp|gif|bmp|heic|heif|avif|svg)$/i;
+  const TEXT_EXT_RE = /\.(?:txt|md|markdown|json|csv|tsv|xml|ya?ml|html?|css|scss|less|js|mjs|cjs|jsx|ts|tsx|py|sh|bash|zsh|sql|log|ini|cfg|conf|toml|env|c|cc|cpp|h|hpp|cs|java|kt|swift|go|rs|rb|php|lua|r|tex|gitignore|dockerfile|makefile)$/i;
+
+  function readFileAsDataUrl(file) {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(String(reader.result || ''));
+      reader.onerror = () => reject(new Error('Ошибка чтения файла'));
+      reader.readAsDataURL(file);
+    });
+  }
+
+  function compressImageFileToDataUrl(file, maxSide = 1536, quality = 0.84) {
+    return new Promise((resolve, reject) => {
+      if (file.type === 'image/gif' || file.type === 'image/svg+xml') {
+        readFileAsDataUrl(file).then(resolve, reject);
+        return;
+      }
+      const objUrl = URL.createObjectURL(file);
+      const img = new Image();
+      img.onload = () => {
+        try {
+          let w = img.naturalWidth || img.width || 1;
+          let h = img.naturalHeight || img.height || 1;
+          const scale = Math.min(1, maxSide / Math.max(w, h));
+          const tw = Math.max(1, Math.round(w * scale));
+          const th = Math.max(1, Math.round(h * scale));
+          const canvas = document.createElement('canvas');
+          canvas.width = tw;
+          canvas.height = th;
+          const ctx = canvas.getContext('2d');
+          ctx.drawImage(img, 0, 0, tw, th);
+          const dataUrl = canvas.toDataURL('image/jpeg', quality);
+          URL.revokeObjectURL(objUrl);
+          resolve({ dataUrl, mimeType: 'image/jpeg' });
+        } catch (_) {
+          URL.revokeObjectURL(objUrl);
+          readFileAsDataUrl(file).then((du) => resolve({ dataUrl: du, mimeType: file.type || 'image/jpeg' }), reject);
+        }
+      };
+      img.onerror = () => {
+        URL.revokeObjectURL(objUrl);
+        readFileAsDataUrl(file).then((du) => resolve({ dataUrl: du, mimeType: file.type || 'image/jpeg' }), reject);
+      };
+      img.src = objUrl;
+    });
+  }
+
+  function getAttachmentBadgeLabel(att) {
+    if (att.kind === 'pdf') return 'PDF';
+    const m = String(att.name || '').match(/\.([a-z0-9]{1,5})$/i);
+    return m ? m[1].toUpperCase() : 'TXT';
+  }
+
+  function renderAttachTray() {
+    const list = state.pendingAttachments || [];
+    attachTrayEl.innerHTML = '';
+    attachTrayEl.classList.toggle('has-items', list.length > 0);
+
+    list.forEach((att) => {
+      const card = document.createElement('div');
+      card.className = `attach-item ${att.kind === 'image' ? 'is-image' : 'is-file'}`;
+
+      if (att.kind === 'image') {
+        const img = document.createElement('img');
+        img.className = 'attach-item-thumb';
+        img.src = att.dataUrl;
+        img.alt = att.name || 'Фото';
+        img.addEventListener('click', () => openImageLightbox(att.dataUrl, att.name || 'Фото'));
+        card.appendChild(img);
+      } else {
+        const badge = document.createElement('span');
+        badge.className = 'attach-file-badge';
+        badge.textContent = getAttachmentBadgeLabel(att);
+        card.appendChild(badge);
+
+        const meta = document.createElement('div');
+        meta.className = 'attach-file-meta';
+        meta.innerHTML = `<span class="attach-file-name">${escapeHtml(att.name || 'Файл')}</span><span class="attach-file-size">${escapeHtml(formatFileSizeShort(att.size))}</span>`;
+        card.appendChild(meta);
+      }
+
+      const rmBtn = document.createElement('button');
+      rmBtn.type = 'button';
+      rmBtn.className = 'attach-remove-btn';
+      rmBtn.setAttribute('aria-label', 'Удалить вложение');
+      rmBtn.textContent = '×';
+      rmBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        if (state.micState !== 'idle') return;
+        state.pendingAttachments = state.pendingAttachments.filter((item) => item.id !== att.id);
+        renderAttachTray();
+        if (APP.ui) APP.ui.syncSendButton();
+        if (APP.ui) APP.ui.syncFloatingPanelsPosition();
+      });
+      card.appendChild(rmBtn);
+      attachTrayEl.appendChild(card);
+    });
+
+    if (APP.ui) APP.ui.syncFloatingPanelsPosition();
+  }
+
+  async function processSelectedFiles(fileList) {
+    if (!fileList || fileList.length === 0) return;
+    const files = Array.from(fileList);
+    let added = 0;
+
+    for (let i = 0; i < files.length; i++) {
+      if (state.pendingAttachments.length >= MAX_PENDING_ATTACHMENTS) {
+        showToast(`Максимум ${MAX_PENDING_ATTACHMENTS} файлов за сообщение`);
+        break;
+      }
+
+      const file = files[i];
+      if (!file) continue;
+      const name = file.name || `file-${Date.now()}`;
+      const mime = (file.type || '').toLowerCase();
+
+      if (file.size > MAX_RAW_FILE_BYTES) {
+        showToast(`${name}: файл больше 20 МБ`);
+        continue;
+      }
+
+      const isImage = mime.startsWith('image/') || IMAGE_EXT_RE.test(name);
+      const isPdf = mime === 'application/pdf' || /\.pdf$/i.test(name);
+      const isKnownText =
+        mime.startsWith('text/') ||
+        mime.includes('json') ||
+        mime.includes('xml') ||
+        mime.includes('javascript') ||
+        mime.includes('ecmascript') ||
+        mime.includes('yaml') ||
+        mime.includes('csv') ||
+        TEXT_EXT_RE.test(name);
+
+      try {
+        if (isImage) {
+          const res = await compressImageFileToDataUrl(file);
+          const dataUrl = typeof res === 'string' ? res : res.dataUrl;
+          const outMime = typeof res === 'string' ? (mime || 'image/jpeg') : res.mimeType;
+          state.pendingAttachments.push({
+            id: 'att-' + Date.now() + '-' + Math.floor(Math.random() * 10000),
+            kind: 'image',
+            name,
+            mimeType: outMime,
+            size: file.size,
+            dataUrl
+          });
+          added += 1;
+        } else if (isPdf) {
+          if (file.size > MAX_PDF_FILE_BYTES) {
+            showToast(`${name}: PDF больше 10 МБ`);
+            continue;
+          }
+          const dataUrl = await readFileAsDataUrl(file);
+          state.pendingAttachments.push({
+            id: 'att-' + Date.now() + '-' + Math.floor(Math.random() * 10000),
+            kind: 'pdf',
+            name,
+            mimeType: 'application/pdf',
+            size: file.size,
+            dataUrl
+          });
+          added += 1;
+        } else if (isKnownText || file.size <= 1.5 * 1024 * 1024) {
+          const textRaw = await file.text();
+          // Reject obvious binary files containing null bytes
+          if (textRaw.includes('\u0000')) {
+            showToast(`${name}: бинарный формат не поддерживается`);
+            continue;
+          }
+          let clipped = textRaw;
+          if (clipped.length > MAX_TEXT_FILE_CHARS) {
+            clipped = clipped.slice(0, MAX_TEXT_FILE_CHARS) + '\n\n[...файл обрезан по лимиту 180k символов...]';
+          }
+          state.pendingAttachments.push({
+            id: 'att-' + Date.now() + '-' + Math.floor(Math.random() * 10000),
+            kind: 'text',
+            name,
+            mimeType: mime || 'text/plain',
+            size: file.size,
+            textContent: clipped
+          });
+          added += 1;
+        } else {
+          showToast(`${name}: используйте фото, PDF или текстовые файлы`);
+        }
+      } catch (_) {
+        showToast(`Не удалось прочитать ${name}`);
+      }
+    }
+
+    if (added > 0) {
+      renderAttachTray();
+      if (APP.ui) APP.ui.syncSendButton();
+      if (APP.ui) APP.ui.updateComposerLayout();
+    }
+  }
+
+  attachFileInput.addEventListener('change', () => {
+    const files = attachFileInput.files;
+    if (files && files.length > 0) {
+      processSelectedFiles(files);
+    }
+    attachFileInput.value = '';
+  });
+
+  /* =========================================================================
+     MARKDOWN RENDERER & CODE BLOCK COPY DELEGATION
+     ========================================================================= */
+  function isSafeRenderImageUrl(url) {
+    const u = String(url || '').trim();
+    return /^https?:\/\//i.test(u) || /^data:image\/(?:png|jpe?g|webp|gif|svg\+xml|avif);base64,[A-Za-z0-9+/=]+$/i.test(u);
+  }
+
+  function buildRenderedImageHtml(src, alt) {
+    const cleanAlt = String(alt || 'Изображение').trim();
+    return (
+      `<span class="md-img-wrap">` +
+        `<img class="md-img" src="${src}" alt="${cleanAlt}" loading="lazy" decoding="async" referrerpolicy="no-referrer" data-lightbox-src="${src}" data-lightbox-title="${cleanAlt}" data-fallback-url="${src}">` +
+      `</span>`
+    );
+  }
+
+  function applyBasicEmphasis(str) {
+    let out = str;
+    out = out.replace(/\*\*([^*]+?)\*\*/g, '<strong>$1</strong>');
+    out = out.replace(/(^|[\s(>])__([^_]+?)__(?=[\s)<.,!?:;]|$)/g, '$1<strong>$2</strong>');
+    out = out.replace(/(^|[\s(>])\*([^*\n]+?)\*(?=[\s)<.,!?:;]|$)/g, '$1<em>$2</em>');
+    out = out.replace(/~~([^~]+?)~~/g, '<del>$1</del>');
+    return out;
+  }
+
+  function trimTrailingUrlPunctuation(rawUrl) {
+    let url = rawUrl;
+    let trailing = '';
+    while (url.length > 0) {
+      const last = url[url.length - 1];
+      if (/[.,;:!?»”'"]/.test(last)) {
+        trailing = last + trailing;
+        url = url.slice(0, -1);
+        continue;
+      }
+      if (last === ')') {
+        const opens = (url.match(/\(/g) || []).length;
+        const closes = (url.match(/\)/g) || []).length;
+        if (closes > opens) {
+          trailing = last + trailing;
+          url = url.slice(0, -1);
+          continue;
+        }
+      }
+      if (last === ']') {
+        const opens = (url.match(/\[/g) || []).length;
+        const closes = (url.match(/\]/g) || []).length;
+        if (closes > opens) {
+          trailing = last + trailing;
+          url = url.slice(0, -1);
+          continue;
+        }
+      }
+      break;
+    }
+    return { url, trailing };
+  }
+
+  function formatInlineMarkdown(raw, hideIncompleteTagTail = false) {
+    const codeTokens = [];
+    const mediaTokens = [];
+    const pushMedia = (html) => {
+      const idx = mediaTokens.length;
+      mediaTokens.push(html);
+      return `@@MDMEDIA_${idx}@@`;
+    };
+
+    let s = escapeHtml(raw);
+
+    // 1. Protect inline code spans first
+    s = s.replace(/`([^`\n]+)`/g, (_, inner) => {
+      const idx = codeTokens.length;
+      codeTokens.push(`<code>${inner}</code>`);
+      return `@@INLINECODE_${idx}@@`;
+    });
+
+    // 2. Always hide speech tags on screen (raw tags stay stored in IndexedDB for TTS)
+    s = stripWhitelistedTtsTags(s, hideIncompleteTagTail);
+
+    // 3. Linked Markdown Images: [![alt](imgUrl)](linkUrl)
+    s = s.replace(
+      /\[!\[([^\]]*)\]\(((?:https?:\/\/|data:image\/)[^\s()]+(?:\([^\s()]*\)[^\s()]*)*)(?:\s+&quot;[^&]*&quot;)?\)\]\((https?:\/\/[^\s()]+(?:\([^\s()]*\)[^\s()]*)*)(?:\s+&quot;[^&]*&quot;)?\)/gi,
+      (full, alt, imgUrl, linkUrl) => {
+        if (!isSafeRenderImageUrl(imgUrl)) return full;
+        return pushMedia(
+          `<a class="md-link" href="${linkUrl}" target="_blank" rel="noopener noreferrer">${buildRenderedImageHtml(imgUrl, alt)}</a>`
+        );
+      }
+    );
+
+    // 4. Markdown Images: ![alt](url) or ![alt](data:image/...;base64,...)
+    s = s.replace(
+      /!\[([^\]]*)\]\(((?:https?:\/\/|data:image\/)[^\s()]+(?:\([^\s()]*\)[^\s()]*)*)(?:\s+&quot;[^&]*&quot;)?\)/gi,
+      (full, alt, imgUrl) => {
+        if (!isSafeRenderImageUrl(imgUrl)) return full;
+        return pushMedia(buildRenderedImageHtml(imgUrl, alt));
+      }
+    );
+
+    // 5. Markdown Links: [label](https://...) (supports balanced parens in URLs & optional title)
+    s = s.replace(
+      /\[([^\]]+)\]\(((?:https?:\/\/|mailto:)[^\s()]+(?:\([^\s()]*\)[^\s()]*)*)(?:\s+&quot;[^&]*&quot;)?\)/gi,
+      (_, label, url) => {
+        const styledLabel = applyBasicEmphasis(label);
+        return pushMedia(
+          `<a class="md-link" href="${url}" target="_blank" rel="noopener noreferrer">${styledLabel}</a>`
+        );
+      }
+    );
+
+    // 6. Autolinks: <https://...> (escaped to &lt;https://...&gt;)
+    s = s.replace(/&lt;(https?:\/\/[^\s<>]+)&gt;/gi, (_, url) => {
+      return pushMedia(
+        `<a class="md-link" href="${url}" target="_blank" rel="noopener noreferrer">${url}</a>`
+      );
+    });
+
+    // 7. Bare http/https URLs outside existing protected tokens
+    s = s.replace(/(^|[\s(>«“])(https?:\/\/[^\s<>]+)/gi, (full, prefix, rawUrl) => {
+      const { url, trailing } = trimTrailingUrlPunctuation(rawUrl);
+      if (!url) return full;
+      return (
+        prefix +
+        pushMedia(`<a class="md-link" href="${url}" target="_blank" rel="noopener noreferrer">${url}</a>`) +
+        trailing
+      );
+    });
+
+    // 8. Bare www.example.com links
+    s = s.replace(/(^|[\s(>«“])(www\.[a-z0-9-]+(?:\.[a-z0-9-]+)+(?:\/[^\s<>]*)?)/gi, (full, prefix, rawHost) => {
+      const { url, trailing } = trimTrailingUrlPunctuation(rawHost);
+      if (!url) return full;
+      return (
+        prefix +
+        pushMedia(`<a class="md-link" href="https://${url}" target="_blank" rel="noopener noreferrer">${url}</a>`) +
+        trailing
+      );
+    });
+
+    // 9. Bold / Italic / Strikethrough (all URLs & image srcs are safely protected)
+    s = applyBasicEmphasis(s);
+
+    // 10. Restore protected links/images & inline code
+    s = s.replace(/@@MDMEDIA_(\d+)@@/g, (_, idx) => mediaTokens[Number(idx)] || '');
+    s = s.replace(/@@INLINECODE_(\d+)@@/g, (_, idx) => codeTokens[Number(idx)] || '');
+    return s;
+  }
+
+  function renderTextSegmentToHtml(segment, isTrailingStream = false) {
+    const lines = segment.replace(/\r\n/g, '\n').split('\n');
+    const out = [];
+    let paraLines = [];
+    let listItems = [];
+
+    const flushPara = () => {
+      if (paraLines.length === 0) return;
+      const rendered = paraLines
+        .map((item) => formatInlineMarkdown(item.text, item.isLast).trim())
+        .filter(Boolean);
+      if (rendered.length > 0) {
+        out.push(`<p>${rendered.join('<br>')}</p>`);
+      }
+      paraLines = [];
+    };
+
+    const flushList = () => {
+      if (listItems.length === 0) return;
+      const rendered = listItems
+        .map((item) => formatInlineMarkdown(item.text, item.isLast).trim())
+        .filter(Boolean);
+      if (rendered.length > 0) {
+        out.push(`<ul>${rendered.map((it) => `<li>${it}</li>`).join('')}</ul>`);
+      }
+      listItems = [];
+    };
+
+    for (let i = 0; i < lines.length; i++) {
+      const line = lines[i];
+      const trimmed = line.trim();
+      const isLastLine = isTrailingStream && i === lines.length - 1;
+
+      if (!trimmed) {
+        flushPara();
+        flushList();
+        continue;
+      }
+
+      // Headings (# .. ######)
+      const hMatch = trimmed.match(/^#{1,6}\s+(.+)$/);
+      if (hMatch) {
+        flushPara();
+        flushList();
+        const hHtml = formatInlineMarkdown(hMatch[1], isLastLine).trim();
+        if (hHtml) out.push(`<p><strong>${hHtml}</strong></p>`);
+        continue;
+      }
+
+      // Unordered or ordered list items
+      const ulMatch = trimmed.match(/^(?:[-*•]|\d+\.)\s+(.+)$/);
+      if (ulMatch) {
+        flushPara();
+        listItems.push({ text: ulMatch[1], isLast: isLastLine });
+        continue;
+      }
+
+      // Blockquote
+      const bqMatch = trimmed.match(/^>\s?(.*)$/);
+      if (bqMatch) {
+        flushPara();
+        flushList();
+        const bqHtml = formatInlineMarkdown(bqMatch[1], isLastLine).trim();
+        if (bqHtml) out.push(`<p style="padding-left:10px;opacity:0.86;">${bqHtml}</p>`);
+        continue;
+      }
+
+      // Horizontal rule
+      if (/^([-*_]){3,}$/.test(trimmed)) {
+        flushPara();
+        flushList();
+        continue;
+      }
+
+      flushList();
+      paraLines.push({ text: line, isLast: isLastLine });
+    }
+
+    flushPara();
+    flushList();
+    return out.join('');
+  }
+
+  function buildCodeBlockHtml(lang, codeText) {
+    const cleanLang = (lang || 'code').trim().slice(0, 24) || 'code';
+    const trimmedCode = codeText.replace(/^\n/, '').replace(/\n$/, '');
+    return (
+      `<div class="code-block-wrap">` +
+        `<div class="code-block-head">` +
+          `<span>${escapeHtml(cleanLang)}</span>` +
+          `<button class="code-copy-btn" type="button" data-code-copy>Копировать</button>` +
+        `</div>` +
+        `<pre><code>${escapeHtml(trimmedCode)}</code></pre>` +
+      `</div>`
+    );
+  }
+
+  function renderMarkdownToHtml(md, isStreaming = false) {
+    if (!md) {
+      return isStreaming ? '<p><span class="stream-cursor"></span></p>' : '';
+    }
+
+    const src = String(md).replace(/\r\n/g, '\n');
+    const parts = [];
+    const fenceRe = /```([^\n`]*)\n([\s\S]*?)```/g;
+    let lastIdx = 0;
+    let match;
+
+    while ((match = fenceRe.exec(src)) !== null) {
+      if (match.index > lastIdx) {
+        const before = src.slice(lastIdx, match.index);
+        if (before.trim()) parts.push(renderTextSegmentToHtml(before));
+      }
+      parts.push(buildCodeBlockHtml(match[1], match[2]));
+      lastIdx = fenceRe.lastIndex;
+    }
+
+    const tail = src.slice(lastIdx);
+    if (tail) {
+      // Handle an unclosed fenced code block while streaming
+      const openFence = tail.match(/^([\s\S]*?)```([^\n`]*)\n([\s\S]*)$/);
+      if (openFence) {
+        if (openFence[1].trim()) {
+          parts.push(renderTextSegmentToHtml(openFence[1]));
+        }
+        parts.push(buildCodeBlockHtml(openFence[2], openFence[3]));
+      } else if (tail.trim()) {
+        parts.push(renderTextSegmentToHtml(tail, isStreaming));
+      }
+    }
+
+    let html = parts.join('');
+    if (!html && !isStreaming) {
+      const fallbackText = stripWhitelistedTtsTags(src, false);
+      html = `<p>${escapeHtml(fallbackText)}</p>`;
+    } else if (!html && isStreaming) {
+      html = '<p></p>';
+    }
+
+    if (isStreaming) {
+      const cursor = '<span class="stream-cursor"></span>';
+      if (html.endsWith('</p>')) {
+        html = html.slice(0, -4) + cursor + '</p>';
+      } else if (html.endsWith('</li></ul>')) {
+        html = html.slice(0, -10) + cursor + '</li></ul>';
+      } else {
+        html += cursor;
+      }
+    }
+
+    return html;
+  }
+
+  // Event delegation for Copy buttons & fullscreen image Lightbox inside chatFeed
+  chatFeed.addEventListener('click', (e) => {
+    const lbTarget = e.target && e.target.closest ? e.target.closest('[data-lightbox-src]') : null;
+    if (lbTarget && state.micState === 'idle') {
+      // If wrapped inside an <a> link, let normal link navigation happen unless direct image
+      if (!lbTarget.closest('a.md-link')) {
+        e.stopPropagation();
+        openImageLightbox(lbTarget.dataset.lightboxSrc, lbTarget.dataset.lightboxTitle || lbTarget.getAttribute('alt') || '');
+        return;
+      }
+    }
+
+    const btn = e.target && e.target.closest ? e.target.closest('[data-code-copy]') : null;
+    if (!btn || state.micState !== 'idle') return;
+    e.stopPropagation();
+    const wrap = btn.closest('.code-block-wrap');
+    const codeEl = wrap ? wrap.querySelector('pre code') : null;
+    if (!codeEl) return;
+    copyToClipboard(codeEl.textContent || '');
+    btn.textContent = 'Скопировано';
+    setTimeout(() => {
+      if (btn.isConnected) btn.textContent = 'Копировать';
+    }, 1100);
+  });
+
+  // Graceful fallback if a remote AI markdown image fails to load (hotlink block / 404)
+  chatFeed.addEventListener('error', (e) => {
+    const img = e.target;
+    if (!img || img.tagName !== 'IMG' || !img.matches('img.md-img, img.ai-img-el')) return;
+    const url = img.dataset.fallbackUrl || img.getAttribute('src') || '';
+    if (!/^https?:\/\//i.test(url)) return;
+    const alt = img.getAttribute('alt') || 'Открыть изображение';
+    const link = document.createElement('a');
+    link.className = 'md-img-fallback';
+    link.href = url;
+    link.target = '_blank';
+    link.rel = 'noopener noreferrer';
+    link.textContent = `${alt} ↗`;
+    const parentWrap = img.closest('.md-img-wrap');
+    if (parentWrap) parentWrap.replaceWith(link);
+    else img.replaceWith(link);
+  }, true);
+
+  function patchStreamingMessageDOM(msg) {
+    if (!msg) return;
+    const block = chatFeed.querySelector(`.msg-block[data-msg-id="${msg.id}"]`);
+    if (!block) return;
+
+    const isNearBottom = (chatFeed.scrollHeight - chatFeed.scrollTop - chatFeed.clientHeight) < 110;
+    const footer = block.querySelector('.msg-footer');
+
+    if (msg.liveThinking) {
+      let liveRow = block.querySelector('.live-thinking-row');
+      if (!liveRow) {
+        const oldAi = block.querySelector('.ai-content');
+        if (oldAi) oldAi.remove();
+        liveRow = document.createElement('div');
+        liveRow.className = 'live-thinking-row';
+        liveRow.innerHTML = `
+          <div class="gemini-dot-spinner" aria-hidden="true">
+            <span></span><span></span><span></span>
+          </div>
+          <span class="live-thinking-text"></span>
+        `;
+        block.insertBefore(liveRow, footer || null);
+      }
+      const txtEl = liveRow.querySelector('.live-thinking-text');
+      if (txtEl) txtEl.textContent = msg.liveThinking;
+    } else {
+      const liveRow = block.querySelector('.live-thinking-row');
+      if (liveRow) liveRow.remove();
+
+      let aiContent = block.querySelector('.ai-content');
+      if (!aiContent) {
+        aiContent = document.createElement('div');
+        aiContent.className = `msg-body ai-content${msg.collapsed ? ' clamped' : ''}`;
+        block.insertBefore(aiContent, footer || null);
+      }
+      if (msg.isError && msg.html) {
+        aiContent.innerHTML = msg.html;
+      } else {
+        aiContent.innerHTML = renderMarkdownToHtml(msg.plainText || '', Boolean(msg.streaming));
+      }
+
+      if (Array.isArray(msg.images) && msg.images.length > 0) {
+        let imgGrid = block.querySelector('.ai-images-grid');
+        if (!imgGrid) {
+          imgGrid = document.createElement('div');
+          imgGrid.className = 'ai-images-grid';
+          block.insertBefore(imgGrid, footer || null);
+        }
+        if (imgGrid.childElementCount !== msg.images.length) {
+          imgGrid.innerHTML = '';
+          msg.images.forEach((im) => {
+            if (!im || !im.url || !isSafeRenderImageUrl(im.url)) return;
+            const imgEl = document.createElement('img');
+            imgEl.className = 'ai-img-el';
+            imgEl.src = im.url;
+            imgEl.alt = im.alt || 'Изображение';
+            imgEl.loading = 'lazy';
+            imgEl.decoding = 'async';
+            imgEl.referrerPolicy = 'no-referrer';
+            imgEl.dataset.lightboxSrc = im.url;
+            imgEl.dataset.lightboxTitle = im.alt || 'Изображение';
+            imgEl.dataset.fallbackUrl = im.url;
+            imgGrid.appendChild(imgEl);
+          });
+        }
+      }
+    }
+
+    if (isNearBottom) {
+      chatFeed.scrollTop = chatFeed.scrollHeight;
+    }
+    if (APP.ui) APP.ui.updateScrollBottomBtn();
+  }
+
+  function scheduleStreamDOMUpdate(msg) {
+    if (state.streamRafId) return;
+    state.streamRafId = requestAnimationFrame(() => {
+      state.streamRafId = null;
+      if (state.generatingMsgId === msg.id) {
+        patchStreamingMessageDOM(msg);
+      }
+    });
+  }
+
+  function renderFeed(scrollToBottom = false) {
+    const chat = getActiveChat();
+    chatFeed.innerHTML = '';
+
+    if (!chat || chat.messages.length === 0) {
+      const empty = document.createElement('div');
+      empty.className = 'chat-empty';
+      empty.innerHTML = `
+        <div class="chat-empty-title">Новый диалог</div>
+        <div style="font-size:14px;">Напишите сообщение или запишите голос</div>
+      `;
+      chatFeed.appendChild(empty);
+      if (APP.ui) APP.ui.updateScrollBottomBtn();
+      return;
+    }
+
+    chat.messages.forEach((msg) => {
+      const block = document.createElement('article');
+      block.className = 'msg-block';
+      block.dataset.msgId = msg.id;
+
+      if (msg.role === 'user') {
+        const isEditingThis = state.editingMsgId === msg.id;
+        const card = document.createElement('div');
+        card.className = `msg-user-card${!isEditingThis && msg.collapsed ? ' collapsed' : ''}`;
+
+        if (isEditingThis) {
+          card.style.width = '100%';
+          card.style.maxWidth = '100%';
+
+          const editTa = document.createElement('textarea');
+          editTa.value = state.editingMsgDraft;
+          editTa.rows = 2;
+          editTa.setAttribute('aria-label', 'Редактировать сообщение');
+          editTa.style.cssText = [
+            'width:100%',
+            'min-height:64px',
+            'max-height:220px',
+            'padding:9px 11px',
+            'border-radius:12px',
+            'background-color:var(--menu-dark)',
+            'color:var(--text-input)',
+            'caret-color:var(--text-input)',
+            'font-family:var(--font-sans)',
+            'font-size:16px',
+            'line-height:1.45',
+            'resize:none',
+            'overflow-y:auto',
+            '-webkit-overflow-scrolling:touch',
+            'display:block'
+          ].join(';');
+
+          const autoGrowEditTa = () => {
+            editTa.style.height = 'auto';
+            editTa.style.height = `${Math.max(64, Math.min(editTa.scrollHeight, 220))}px`;
+          };
+
+          editTa.addEventListener('input', () => {
+            state.editingMsgDraft = editTa.value;
+            autoGrowEditTa();
+          });
+
+          editTa.addEventListener('keydown', (e) => {
+            e.stopPropagation();
+            if (e.key === 'Escape') {
+              e.preventDefault();
+              APP.chat.cancelEdit();
+            } else if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
+              e.preventDefault();
+              APP.chat.submitEdit(msg.id);
+            }
+          });
+
+          const btnBar = document.createElement('div');
+          btnBar.style.cssText = 'display:flex;justify-content:flex-end;gap:8px;margin-top:9px;';
+
+          const cancelBtn = document.createElement('button');
+          cancelBtn.type = 'button';
+          cancelBtn.textContent = 'Отмена';
+          cancelBtn.style.cssText = [
+            'height:34px',
+            'padding:0 13px',
+            'border-radius:9999px',
+            'background-color:var(--surface-composer)',
+            'color:var(--menu-text)',
+            'font-size:13px',
+            'font-weight:500'
+          ].join(';');
+          cancelBtn.addEventListener('click', () => cancelInlineUserEdit());
+
+          const submitBtn = document.createElement('button');
+          submitBtn.type = 'button';
+          submitBtn.textContent = 'Отправить';
+          submitBtn.style.cssText = [
+            'height:34px',
+            'padding:0 14px',
+            'border-radius:9999px',
+            'background-color:var(--save-bg)',
+            'color:var(--save-fg)',
+            'font-size:13px',
+            'font-weight:500'
+          ].join(';');
+          submitBtn.addEventListener('click', () => APP.chat.submitEdit(msg.id));
+
+          btnBar.appendChild(cancelBtn);
+          btnBar.appendChild(submitBtn);
+          card.appendChild(editTa);
+          card.appendChild(btnBar);
+
+          requestAnimationFrame(() => {
+            if (!editTa.isConnected) return;
+            autoGrowEditTa();
+            editTa.focus();
+            try { editTa.setSelectionRange(editTa.value.length, editTa.value.length); } catch (_) {}
+            try { card.scrollIntoView({ block: 'center', behavior: 'smooth' }); } catch (_) {}
+          });
+        } else {
+          const hasAtts = Array.isArray(msg.attachments) && msg.attachments.length > 0;
+          const hasText = Boolean(msg.text && msg.text.trim());
+
+          if (hasAtts) {
+            const attRow = document.createElement('div');
+            attRow.className = `msg-attachments-row${!hasText ? ' only-attachments' : ''}`;
+            msg.attachments.forEach((att) => {
+              if (!att) return;
+              if (att.kind === 'image' && att.dataUrl) {
+                const img = document.createElement('img');
+                img.className = 'msg-att-img';
+                img.src = att.dataUrl;
+                img.alt = att.name || 'Фото';
+                img.loading = 'lazy';
+                img.dataset.lightboxSrc = att.dataUrl;
+                img.dataset.lightboxTitle = att.name || 'Фото';
+                attRow.appendChild(img);
+              } else {
+                const chip = document.createElement('div');
+                chip.className = 'msg-att-chip';
+                chip.innerHTML = `<span class="attach-file-badge">${escapeHtml(getAttachmentBadgeLabel(att))}</span><span class="msg-att-chip-name">${escapeHtml(att.name || 'Файл')}</span>`;
+                attRow.appendChild(chip);
+              }
+            });
+            card.appendChild(attRow);
+          }
+
+          if (hasText) {
+            const textEl = document.createElement('div');
+            textEl.className = `msg-body${msg.collapsed ? ' clamped' : ''}`;
+            textEl.textContent = msg.text;
+            card.appendChild(textEl);
+          }
+
+          if (msg.collapsed) {
+            card.addEventListener('click', () => {
+              if (state.micState !== 'idle') return;
+              msg.collapsed = false;
+              persistChat(chat);
+              renderFeed();
+            });
+          }
+        }
+
+        block.appendChild(card);
+      } else {
+        if (msg.liveThinking) {
+          const liveRow = document.createElement('div');
+          liveRow.className = 'live-thinking-row';
+          liveRow.innerHTML = `
+            <div class="gemini-dot-spinner" aria-hidden="true">
+              <span></span><span></span><span></span>
+            </div>
+            <span class="live-thinking-text">${escapeHtml(msg.liveThinking)}</span>
+          `;
+          block.appendChild(liveRow);
+        } else {
+          const aiContent = document.createElement('div');
+          aiContent.className = `msg-body ai-content${msg.collapsed ? ' clamped' : ''}`;
+          if (msg.isError && msg.html) {
+            aiContent.innerHTML = msg.html;
+          } else if (msg.streaming) {
+            aiContent.innerHTML = renderMarkdownToHtml(msg.plainText || '', true);
+          } else if (msg.plainText && (String(msg.id || '').startsWith('a-') || !msg.html)) {
+            aiContent.innerHTML = renderMarkdownToHtml(msg.plainText, false);
+          } else if (msg.html) {
+            aiContent.innerHTML = msg.html;
+          } else {
+            aiContent.innerHTML = renderMarkdownToHtml(msg.plainText || '', false);
+          }
+          if (msg.collapsed) {
+            aiContent.style.cursor = 'pointer';
+            aiContent.addEventListener('click', () => {
+              if (state.micState !== 'idle') return;
+              msg.collapsed = false;
+              persistChat(chat);
+              renderFeed();
+            });
+          }
+          if (msg.plainText || msg.html || msg.streaming) {
+            block.appendChild(aiContent);
+          }
+
+          if (Array.isArray(msg.images) && msg.images.length > 0 && !msg.collapsed) {
+            const imgGrid = document.createElement('div');
+            imgGrid.className = 'ai-images-grid';
+            msg.images.forEach((im) => {
+              if (!im || !im.url || !isSafeRenderImageUrl(im.url)) return;
+              const imgEl = document.createElement('img');
+              imgEl.className = 'ai-img-el';
+              imgEl.src = im.url;
+              imgEl.alt = im.alt || 'Изображение';
+              imgEl.loading = 'lazy';
+              imgEl.decoding = 'async';
+              imgEl.referrerPolicy = 'no-referrer';
+              imgEl.dataset.lightboxSrc = im.url;
+              imgEl.dataset.lightboxTitle = im.alt || 'Изображение';
+              imgEl.dataset.fallbackUrl = im.url;
+              imgGrid.appendChild(imgEl);
+            });
+            if (imgGrid.childElementCount > 0) {
+              block.appendChild(imgGrid);
+            }
+          }
+
+          if (Array.isArray(msg.citations) && msg.citations.length > 0 && !msg.collapsed) {
+            const citRow = document.createElement('div');
+            citRow.className = 'ai-citations-row';
+            msg.citations.forEach((c) => {
+              if (!c || !c.url || !/^https?:\/\//i.test(c.url)) return;
+              const a = document.createElement('a');
+              a.className = 'ai-citation-chip';
+              a.href = c.url;
+              a.target = '_blank';
+              a.rel = 'noopener noreferrer';
+              let label = c.title || '';
+              if (!label) {
+                try { label = new URL(c.url).hostname.replace(/^www\./, ''); } catch (_) { label = c.url; }
+              }
+              a.innerHTML = `<span>${escapeHtml(label)}</span><span style="opacity:0.65;flex-shrink:0;">↗</span>`;
+              citRow.appendChild(a);
+            });
+            if (citRow.childElementCount > 0) {
+              block.appendChild(citRow);
+            }
+          }
+        }
+      }
+
+      const footer = document.createElement('div');
+      footer.className = 'msg-footer';
+
+      const actions = document.createElement('div');
+      actions.className = 'msg-actions';
+
+      const copyBtn = document.createElement('button');
+      copyBtn.className = 'msg-icon-btn';
+      copyBtn.setAttribute('aria-label', 'Копировать');
+      copyBtn.innerHTML = ICONS.copy;
+      copyBtn.addEventListener('click', () => {
+        if (state.micState !== 'idle') return;
+        let raw = msg.role === 'user' ? msg.text : (msg.plainText || '');
+        if (msg.role === 'assistant') {
+          raw = stripTtsTagsOutsideCode(raw, false);
+        }
+        copyToClipboard(raw);
+        copyBtn.innerHTML = ICONS.check;
+        copyBtn.classList.add('active');
+        setTimeout(() => {
+          copyBtn.innerHTML = ICONS.copy;
+          copyBtn.classList.remove('active');
+        }, 1100);
+      });
+
+      const delBtn = document.createElement('button');
+      delBtn.className = 'msg-icon-btn';
+      delBtn.setAttribute('aria-label', 'Удалить');
+      delBtn.innerHTML = ICONS.trash;
+      delBtn.addEventListener('click', () => {
+        if (state.micState !== 'idle') return;
+        if (state.openInfoMsgId === msg.id) APP.ui.closePopover();
+        let aborted = false;
+        if (state.generatingMsgId === msg.id) {
+          state.generatingMsgId = null;
+          state.generatingChatId = null;
+          APP.chat.cancelStreamHandle();
+          if (APP.ui) APP.ui.syncSendButton();
+          aborted = true;
+        }
+        if (state.ttsPlayingMsgId === msg.id) {
+          APP.tts.stop();
+          aborted = true;
+        }
+        chat.messages = chat.messages.filter((m) => m.id !== msg.id);
+        persistChat(chat);
+        renderFeed();
+        if (aborted) showToast('Процесс прерван · сообщение удалено');
+      });
+
+      const ttsBtn = document.createElement('button');
+      ttsBtn.className = 'msg-icon-btn';
+      ttsBtn.dataset.ttsBtn = msg.id;
+      APP.tts.applyBtnState(ttsBtn, msg.id);
+      ttsBtn.addEventListener('click', () => APP.tts.toggle(msg.id));
+
+      const infoBtn = document.createElement('button');
+      infoBtn.className = 'msg-icon-btn';
+      infoBtn.setAttribute('aria-label', 'Информация о сообщении');
+      infoBtn.innerHTML = ICONS.moreDots;
+      infoBtn.addEventListener('click', (e) => {
+        if (state.micState !== 'idle') return;
+        e.stopPropagation();
+        APP.ui.openPopover('info', infoBtn, msg);
+      });
+
+      const foldBtn = document.createElement('button');
+      foldBtn.className = `msg-icon-btn collapse-btn${msg.collapsed ? '' : ' is-expanded'}`;
+      foldBtn.setAttribute('aria-label', msg.collapsed ? 'Развернуть' : 'Свернуть');
+      foldBtn.innerHTML = ICONS.chevron;
+      foldBtn.addEventListener('click', () => {
+        if (state.micState !== 'idle') return;
+        msg.collapsed = !msg.collapsed;
+        persistChat(chat);
+        renderFeed();
+      });
+
+      if (msg.role === 'user') {
+        const editBtn = document.createElement('button');
+        editBtn.className = `msg-icon-btn${state.editingMsgId === msg.id ? ' active' : ''}`;
+        editBtn.setAttribute('aria-label', 'Редактировать сообщение');
+        editBtn.innerHTML = ICONS.editPencil;
+        editBtn.addEventListener('click', () => {
+          if (state.micState !== 'idle') return;
+          if (state.editingMsgId === msg.id) {
+            APP.chat.cancelEdit();
+          } else {
+            APP.chat.startEdit(msg.id);
+          }
+        });
+        actions.appendChild(editBtn);
+      }
+
+      const retryBtn = document.createElement('button');
+      retryBtn.className = 'msg-icon-btn';
+      retryBtn.setAttribute('aria-label', 'Повторить запрос');
+      retryBtn.innerHTML = ICONS.retry;
+      retryBtn.addEventListener('click', () => {
+        if (state.micState !== 'idle') return;
+        if (msg.role === 'user') {
+          APP.chat.retryUser(msg.id);
+        } else {
+          APP.chat.retryAssistant(msg.id);
+        }
+      });
+      actions.appendChild(retryBtn);
+
+      actions.appendChild(copyBtn);
+      actions.appendChild(delBtn);
+      actions.appendChild(ttsBtn);
+      actions.appendChild(infoBtn);
+      actions.appendChild(foldBtn);
+      footer.appendChild(actions);
+
+      block.appendChild(footer);
+      chatFeed.appendChild(block);
+    });
+
+    if (state.micState !== 'idle') {
+      APP.stt.applyMicLock(state.micState);
+    }
+
+    if (scrollToBottom) {
+      chatFeed.scrollTop = chatFeed.scrollHeight;
+    }
+    requestAnimationFrame(() => { if (APP.ui) APP.ui.updateScrollBottomBtn(); });
+  }
+
+  APP.feed = {
+    render: renderFeed,
+    patchStreaming: patchStreamingMessageDOM,
+    scheduleStreamUpdate: scheduleStreamDOMUpdate,
+    renderMarkdown: renderMarkdownToHtml,
+    isSafeImageUrl: isSafeRenderImageUrl,
+    openLightbox: openImageLightbox,
+    closeLightbox: closeImageLightbox,
+    isLightboxOpen: () => Boolean(imgLightboxEl && imgLightboxEl.classList.contains('open')),
+    openFilePicker: () => {
+      attachFileInput.value = '';
+      attachFileInput.click();
+    },
+    renderAttachTray,
+    processFiles: processSelectedFiles
+  };
+})(window.APP = window.APP || {});

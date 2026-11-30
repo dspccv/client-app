@@ -3255,9 +3255,23 @@
 
   <script>
     (function () {
-      var s = document.createElement('script');
-      s.src = './app.js?v=' + Date.now();
-      document.body.appendChild(s);
+      var v = Date.now();
+      var modules = [
+        './core.js',
+        './tts.js',
+        './stt.js',
+        './chat.js',
+        './ui-feed.js',
+        './ui-controls.js',
+        './ui-drawer.js',
+        './main.js'
+      ];
+      modules.forEach(function (src) {
+        var s = document.createElement('script');
+        s.src = src + '?v=' + v;
+        s.async = false;
+        document.body.appendChild(s);
+      });
     })();
   </script>
 </body>

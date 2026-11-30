@@ -1,0 +1,980 @@
+(function (APP) {
+  'use strict';
+
+  /* =========================================================================
+     TINY EVENT BUS (DECOUPLES ENGINES & UI)
+     ========================================================================= */
+  const busListeners = Object.create(null);
+  const bus = {
+    on(event, fn) {
+      if (!busListeners[event]) busListeners[event] = [];
+      busListeners[event].push(fn);
+    },
+    off(event, fn) {
+      const list = busListeners[event];
+      if (!list) return;
+      const i = list.indexOf(fn);
+      if (i !== -1) list.splice(i, 1);
+    },
+    emit(event, payload) {
+      const list = busListeners[event];
+      if (!list) return;
+      list.slice().forEach((fn) => {
+        try { fn(payload); } catch (_) {}
+      });
+    }
+  };
+
+  /* =========================================================================
+     CONSTANTS & CATALOGS (STEP 4.9: FILE UPLOADS + RECORD-TO-SEND + AI IMAGES & LINKS)
+     ========================================================================= */
+  const DB_NAME = 'OpenRouterPWA_DB';
+  const DB_VERSION = 2;
+  const OPENROUTER_API_BASE = 'https://openrouter.ai/api/v1';
+
+  const ALL_THINKING_LEVELS = [
+    { id: 'none', label: 'None' },
+    { id: 'minimal', label: 'Minimal' },
+    { id: 'low', label: 'Low' },
+    { id: 'medium', label: 'Medium' },
+    { id: 'high', label: 'High' }
+  ];
+
+  // Fallback Gemini list used only before first successful GET /api/v1/models
+  const FALLBACK_GEMINI_MODELS = [
+    {
+      id: 'google/gemini-2.5-pro',
+      label: '2.5 Pro',
+      fullName: 'Google: Gemini 2.5 Pro',
+      supportsFlex: true,
+      supportsReasoning: true,
+      thinkingLevels: ['low', 'medium', 'high'],
+      isFree: false,
+      pricing: { prompt: 0, completion: 0 }
+    },
+    {
+      id: 'google/gemini-2.5-flash',
+      label: '2.5 Flash',
+      fullName: 'Google: Gemini 2.5 Flash',
+      supportsFlex: true,
+      supportsReasoning: true,
+      thinkingLevels: ['none', 'low', 'medium', 'high'],
+      isFree: false,
+      pricing: { prompt: 0, completion: 0 }
+    },
+    {
+      id: 'google/gemini-2.5-flash-lite',
+      label: '2.5 Flash-Lite',
+      fullName: 'Google: Gemini 2.5 Flash-Lite',
+      supportsFlex: true,
+      supportsReasoning: true,
+      thinkingLevels: ['none', 'low', 'medium', 'high'],
+      isFree: false,
+      pricing: { prompt: 0, completion: 0 }
+    }
+  ];
+
+  const TTS_MODELS = [
+    { id: 'google/gemini-3.8-flash-lite-tts', name: 'Gemini 3.8 Flash Lite TTS', usdPer1MChars: 9 },
+    { id: 'google/gemini-3.8-flash-tts', name: 'Gemini 3.8 Flash TTS', usdPer1MChars: 13 },
+    { id: 'x-ai/grok-voice-tts-1.0', name: 'Grok Voice TTS 1.0', usdPer1MChars: 15 },
+    { id: 'elevenlabs/eleven-v4-turbo', name: 'Eleven v4 Turbo', usdPer1MChars: 40 },
+    { id: 'elevenlabs-byok', name: 'ElevenLabs BYOK', usdPer1MChars: 0 }
+  ];
+
+  // Bump to 'eleven_v3' (or higher) to automatically enable inline TTS tags for ElevenLabs BYOK
+  const ELEVEN_BYOK_MODEL_ID = 'eleven_flash_v2_5';
+
+  const TTS_SAMPLING_DEFAULTS = {
+    temperature: 1.00,
+    topP: 0.95,
+    topK: 40
+  };
+
+  function clampTtsTemperature(v) {
+    const n = Number(v);
+    if (!Number.isFinite(n)) return TTS_SAMPLING_DEFAULTS.temperature;
+    return Math.round(Math.max(0.0, Math.min(2.0, n)) * 100) / 100;
+  }
+
+  function clampTtsTopP(v) {
+    const n = Number(v);
+    if (!Number.isFinite(n)) return TTS_SAMPLING_DEFAULTS.topP;
+    return Math.round(Math.max(0.01, Math.min(1.0, n)) * 100) / 100;
+  }
+
+  function clampTtsTopK(v) {
+    const n = Number(v);
+    if (!Number.isFinite(n)) return TTS_SAMPLING_DEFAULTS.topK;
+    return Math.round(Math.max(1, Math.min(100, n)));
+  }
+
+  function ttsModelSupportsSamplingParams(ttsId) {
+    return String(ttsId || '').toLowerCase().startsWith('google/gemini-');
+  }
+
+  function getActiveTtsSamplingParams(ttsId) {
+    if (!ttsModelSupportsSamplingParams(ttsId)) return null;
+    const d = state.voiceDraft || {};
+    return {
+      temperature: clampTtsTemperature(d.temperature),
+      topP: clampTtsTopP(d.topP),
+      topK: clampTtsTopK(d.topK)
+    };
+  }
+
+  function formatTtsSamplingKey(params) {
+    if (!params) return '';
+    return `t=${params.temperature.toFixed(2)},p=${params.topP.toFixed(2)},k=${params.topK}`;
+  }
+
+  const STT_MODELS = [
+    { id: 'openai/whisper-large-v3', name: 'Whisper Large v3', usdPerMin: 0.0015 },
+    { id: 'x-ai/grok-stt-2.0', name: 'Grok STT 2.0', usdPerMin: 0.00168 },
+    { id: 'google/gemini-3.5-transcribe', name: 'Gemini 3.5 Transcribe', usdPerMin: 0.005 }
+  ];
+
+  // Morph is fixed to Off at this stage
+  const MORPH_MODES = [
+    { id: 'off', name: 'Off' }
+  ];
+
+  const GEMINI_VOICES = [
+    'Puck', 'Zephyr', 'Aoede', 'Charon',
+    'Fenrir', 'Kore', 'Leda', 'Orus',
+    'Perseus', 'Callirrhoe', 'Autonoe', 'Enceladus',
+    'Iapetus', 'Umbriel', 'Algieba', 'Despina',
+    'Erinome', 'Algenib', 'Rasalgethi', 'Laomedeia',
+    'Achernar', 'Alnilam', 'Schedar', 'Gacrux',
+    'Pulcherrima', 'Achird', 'Zubenelgenubi', 'Vindemiatrix',
+    'Sadachbia', 'Sadaltager', 'Sulafat'
+  ];
+
+  const GROK_FALLBACK_VOICES = ['Ara', 'Rex', 'Sal', 'Eve', 'Leo'];
+
+  const ELEVENLABS_OPENROUTER_FALLBACK_VOICES = [
+    'Rachel', 'Aria', 'Roger', 'Sarah', 'Charlie',
+    'George', 'Callum', 'Liam', 'Charlotte', 'Alice'
+  ];
+
+  const ELEVENLABS_BYOK_FALLBACK_VOICES = [
+    { id: '21m00Tcm4TlvDq8ikWAM', name: 'Rachel' },
+    { id: '9BWtsMINqrJLrRacOk9x', name: 'Aria' },
+    { id: 'CwhRBWXzGAHq8TQ4Fs17', name: 'Roger' },
+    { id: 'EXAVITQu4vr4xnSDxMaL', name: 'Sarah' },
+    { id: 'IKne3meq5aSn9XLyUdCD', name: 'Charlie' },
+    { id: 'JBFqnCBsd6RMkjVDRZzb', name: 'George' },
+    { id: 'N2lVS1w4EtoT3dr4eOWO', name: 'Callum' },
+    { id: 'TX3LPaxmHKxFdv7VOQHJ', name: 'Liam' }
+  ];
+
+
+  /* =========================================================================
+     INDEXEDDB STORAGE LAYER
+     ========================================================================= */
+  let dbPromise = null;
+
+  function openDB() {
+    if (dbPromise) return dbPromise;
+    dbPromise = new Promise((resolve, reject) => {
+      if (!window.indexedDB) {
+        reject(new Error('IndexedDB unavailable'));
+        return;
+      }
+      const req = indexedDB.open(DB_NAME, DB_VERSION);
+      req.onupgradeneeded = (e) => {
+        const db = e.target.result;
+        if (!db.objectStoreNames.contains('kv')) {
+          db.createObjectStore('kv', { keyPath: 'key' });
+        }
+        if (!db.objectStoreNames.contains('chats')) {
+          db.createObjectStore('chats', { keyPath: 'id' });
+        }
+        if (!db.objectStoreNames.contains('ttsCache')) {
+          db.createObjectStore('ttsCache', { keyPath: 'key' });
+        }
+      };
+      req.onsuccess = () => resolve(req.result);
+      req.onerror = () => reject(req.error || new Error('IndexedDB open error'));
+    });
+    return dbPromise;
+  }
+
+  async function idbGet(storeName, key) {
+    try {
+      const db = await openDB();
+      return await new Promise((resolve, reject) => {
+        const tx = db.transaction(storeName, 'readonly');
+        const req = tx.objectStore(storeName).get(key);
+        req.onsuccess = () => resolve(req.result);
+        req.onerror = () => reject(req.error);
+      });
+    } catch (_) {
+      return undefined;
+    }
+  }
+
+  async function idbGetAll(storeName) {
+    try {
+      const db = await openDB();
+      return await new Promise((resolve, reject) => {
+        const tx = db.transaction(storeName, 'readonly');
+        const req = tx.objectStore(storeName).getAll();
+        req.onsuccess = () => resolve(req.result || []);
+        req.onerror = () => reject(req.error);
+      });
+    } catch (_) {
+      return [];
+    }
+  }
+
+  async function idbPut(storeName, value) {
+    try {
+      const db = await openDB();
+      return await new Promise((resolve, reject) => {
+        const tx = db.transaction(storeName, 'readwrite');
+        tx.objectStore(storeName).put(value);
+        tx.oncomplete = () => resolve(true);
+        tx.onerror = () => reject(tx.error);
+      });
+    } catch (_) {
+      return false;
+    }
+  }
+
+  async function idbDeleteMany(storeName, keys) {
+    if (!keys || keys.length === 0) return true;
+    try {
+      const db = await openDB();
+      return await new Promise((resolve, reject) => {
+        const tx = db.transaction(storeName, 'readwrite');
+        const store = tx.objectStore(storeName);
+        keys.forEach((k) => store.delete(k));
+        tx.oncomplete = () => resolve(true);
+        tx.onerror = () => reject(tx.error);
+      });
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /* =========================================================================
+     APPLICATION STATE
+     ========================================================================= */
+  const state = {
+    chats: [],
+    nextOrder: -1,
+    activeChatId: null,
+    selectedChatIds: new Set(),
+    renamingChatId: null,
+    contextMenuChatId: null,
+    provider: 'openrouter',
+
+    apiKeys: {
+      openrouter: '',
+      customUrl: '',
+      elevenlabs: ''
+    },
+
+    chatModels: JSON.parse(JSON.stringify(FALLBACK_GEMINI_MODELS)),
+    modelCapsOverrides: {},
+    endpointProbedAt: {},
+    modelsLoading: false,
+    modelsError: '',
+
+    modelId: FALLBACK_GEMINI_MODELS[0].id,
+    modelLabel: FALLBACK_GEMINI_MODELS[0].label,
+    flexEnabled: false,
+
+    thinking: 'high',
+    modelThinkingExpanded: false,
+
+    ttsId: 'google/gemini-3.8-flash-lite-tts',
+    sttId: 'openai/whisper-large-v3',
+    morphId: 'off',
+
+    autoTts: false,
+    activeBottomPanel: null,
+
+    activeVoicePreset: 'Voice 1',
+    voicePresets: {
+      'Voice 1': { voice: 'Puck', speed: 1.15, pitch: 1.00, temperature: 1.00, topP: 0.95, topK: 40 },
+      'Voice 2': { voice: 'Zephyr', speed: 1.25, pitch: 0.96, temperature: 1.00, topP: 0.95, topK: 40 },
+      'Voice 3': { voice: 'Charon', speed: 1.00, pitch: 0.92, temperature: 1.00, topP: 0.95, topK: 40 },
+      'Voice 4': { voice: 'Fenrir', speed: 1.10, pitch: 0.88, temperature: 1.00, topP: 0.95, topK: 40 }
+    },
+    voiceDraft: { voice: 'Puck', speed: 1.15, pitch: 1.00, temperature: 1.00, topP: 0.95, topK: 40 },
+
+    activePersonaIndex: 0,
+    personas: [
+      { name: '', instructions: '', ttsTags: false },
+      { name: '', instructions: '', ttsTags: false },
+      { name: '', instructions: '', ttsTags: false },
+      { name: '', instructions: '', ttsTags: false }
+    ],
+    personaDraft: { name: '', instructions: '', ttsTags: false },
+
+    usageLog: [],
+    rateLimitInfo: null,
+    modelRateLimits: {},
+
+    creditsInfo: {
+      totalCredits: null,
+      totalUsage: null,
+      remaining: null,
+      updatedAt: 0
+    },
+    keyInfo: {
+      limit: null,
+      limitRemaining: null,
+      usageDaily: null,
+      usageTotal: null,
+      isFreeTier: null,
+      updatedAt: 0
+    },
+    balanceLoading: false,
+    balanceError: '',
+    balanceAccordionOpen: false,
+    statsTickTimer: null,
+
+    ttsVoicesByModel: {},
+    ttsFormatsByModel: {},
+    ttsFormatOverrides: {},
+    elevenByokVoices: ELEVENLABS_BYOK_FALLBACK_VOICES.slice(),
+
+    openPopover: null,
+    openInfoMsgId: null,
+    editingMsgId: null,
+    editingMsgDraft: '',
+    ttsPlayingMsgId: null,
+    ttsPaused: false,
+    ttsActiveModelId: null,
+    ttsActiveVoiceApiId: null,
+    ttsActiveSamplingKey: '',
+    ttsPausedTime: 0,
+    ttsPausedDuration: 0,
+    ttsPitchChangedWhilePaused: false,
+    ttsSessionId: 0,
+    ttsAbortController: null,
+    ttsResolveCurrentPlay: null,
+    ttsCurrentChunk: null,
+    ttsAppliedPitch: 1.0,
+    ttsActiveBlobUrl: null,
+    ttsPitchRepatchTimer: null,
+    ttsChunkWeights: [],
+    ttsChunkActualSec: [],
+    ttsChunkLoaded: [],
+    ttsCanonicalChunks: [],
+    ttsActiveChunkIndex: -1,
+    ttsLastChunkFrac: 0,
+    ttsRepatching: false,
+    ttsSeekInterrupt: null,
+    ttsPendingSeek: null,
+    ttsOnResumePrefetch: null,
+    ttsScrubDragging: false,
+    ttsScrubDragPct: 0,
+
+    generatingMsgId: null,
+    generatingChatId: null,
+    abortController: null,
+    streamRafId: null,
+
+    isExpanded: false,
+    pendingAttachments: [],
+
+    micState: 'idle',
+    micStarting: false,
+    micCancelPending: false,
+    autoSendAfterTranscribe: false,
+    audioSessionRestoreTimer: null,
+    recSeconds: 0,
+    recStartedAt: 0,
+    recInterval: null,
+    mediaStream: null,
+    mediaRecorder: null,
+    recordedChunks: [],
+    recordedMimeType: ''
+  };
+
+  /* =========================================================================
+     STATE PERSISTENCE HELPERS (INDEXEDDB)
+     ========================================================================= */
+  let persistSettingsTimer = null;
+
+  function buildSettingsSnapshot() {
+    return {
+      provider: state.provider,
+      apiKeys: {
+        openrouter: state.apiKeys.openrouter || '',
+        customUrl: state.apiKeys.customUrl || '',
+        elevenlabs: state.apiKeys.elevenlabs || ''
+      },
+      activeChatId: state.activeChatId,
+      nextOrder: state.nextOrder,
+      modelId: state.modelId,
+      modelLabel: state.modelLabel,
+      flexEnabled: Boolean(state.flexEnabled),
+      thinking: state.thinking,
+      ttsId: state.ttsId,
+      sttId: state.sttId,
+      morphId: 'off',
+      autoTts: Boolean(state.autoTts),
+      activeVoicePreset: state.activeVoicePreset,
+      voicePresets: state.voicePresets,
+      activePersonaIndex: state.activePersonaIndex,
+      personas: state.personas
+    };
+  }
+
+  function persistSettings(immediate = false) {
+    const saveNow = () => {
+      idbPut('kv', { key: 'settings', value: buildSettingsSnapshot() });
+    };
+    if (immediate) {
+      clearTimeout(persistSettingsTimer);
+      persistSettingsTimer = null;
+      saveNow();
+      return;
+    }
+    clearTimeout(persistSettingsTimer);
+    persistSettingsTimer = setTimeout(() => {
+      persistSettingsTimer = null;
+      saveNow();
+    }, 180);
+  }
+
+  function sanitizeChatForDB(chat) {
+    return {
+      id: chat.id,
+      title: chat.title,
+      date: chat.date,
+      pinned: Boolean(chat.pinned),
+      order: typeof chat.order === 'number' ? chat.order : 0,
+      messages: (chat.messages || []).map((m) => ({
+        id: m.id,
+        role: m.role,
+        model: m.model || undefined,
+        timestamp: m.timestamp,
+        collapsed: Boolean(m.collapsed),
+        isError: m.isError ? true : undefined,
+        text: m.text !== undefined ? m.text : undefined,
+        html: m.html !== undefined ? m.html : undefined,
+        plainText: m.plainText !== undefined ? m.plainText : undefined,
+        attachments: Array.isArray(m.attachments) && m.attachments.length > 0 ? m.attachments : undefined,
+        images: Array.isArray(m.images) && m.images.length > 0 ? m.images : undefined,
+        citations: Array.isArray(m.citations) && m.citations.length > 0 ? m.citations : undefined,
+        usage: m.usage || undefined
+      }))
+    };
+  }
+
+  function persistChat(chat) {
+    if (!chat || !chat.id) return;
+    idbPut('chats', sanitizeChatForDB(chat));
+  }
+
+  function pruneUsageLog24h() {
+    const cutoff = Date.now() - 24 * 60 * 60 * 1000;
+    state.usageLog = (state.usageLog || []).filter((e) => e && typeof e.ts === 'number' && e.ts >= cutoff);
+  }
+
+  function recordUsageEntry(entry) {
+    if (!entry) return;
+    pruneUsageLog24h();
+    state.usageLog.push(Object.assign({ ts: Date.now() }, entry));
+    idbPut('kv', { key: 'usageLog', value: state.usageLog });
+  }
+
+  function normalizeResetTimestampMs(rawReset) {
+    if (rawReset === null || rawReset === undefined || rawReset === '') return null;
+    const n = Number(rawReset);
+    if (!Number.isFinite(n) || n <= 0) return null;
+    // OpenRouter may send epoch seconds (< 1e12) or epoch milliseconds (>= 1e12)
+    return n < 1e12 ? Math.round(n * 1000) : Math.round(n);
+  }
+
+  function captureRateLimitHeaders(headers, modelId = null) {
+    if (!headers || !headers.get) return;
+    const limit = headers.get('x-ratelimit-limit');
+    const remaining = headers.get('x-ratelimit-remaining');
+    const reset = headers.get('x-ratelimit-reset');
+    if (limit !== null || remaining !== null || reset !== null) {
+      const info = {
+        limit: limit !== null && limit !== '' && Number.isFinite(Number(limit)) ? Number(limit) : null,
+        remaining: remaining !== null && remaining !== '' && Number.isFinite(Number(remaining)) ? Number(remaining) : null,
+        resetMs: normalizeResetTimestampMs(reset),
+        updatedAt: Date.now()
+      };
+      state.rateLimitInfo = info;
+      idbPut('kv', { key: 'rateLimitInfo', value: state.rateLimitInfo });
+
+      if (modelId) {
+        state.modelRateLimits[modelId] = info;
+        idbPut('kv', { key: 'modelRateLimits', value: state.modelRateLimits });
+      }
+    }
+  }
+
+  function formatUsd3(val) {
+    const num = Number(val);
+    if (!Number.isFinite(num)) return '0.000';
+    return Math.max(0, num).toFixed(3);
+  }
+
+  function formatCompactInt(n) {
+    const num = Math.round(Number(n) || 0);
+    return num.toString().replace(/\B(?=(\d{3})+(?!\d))/g, ' ');
+  }
+
+
+  /* =========================================================================
+     SVG ICONS
+     ========================================================================= */
+  const ICONS = {
+    copy: '<svg viewBox="0 0 24 24"><rect x="9" y="9" width="13" height="13" rx="2.5"></rect><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path></svg>',
+    check: '<svg viewBox="0 0 24 24"><polyline points="20 6 9 17 4 12"></polyline></svg>',
+    trash: '<svg viewBox="0 0 24 24"><polyline points="3 6 5 6 21 6"></polyline><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"></path><path d="M10 11v6"></path><path d="M14 11v6"></path><path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"></path></svg>',
+    speaker: '<svg viewBox="0 0 24 24"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon><path d="M15.54 8.46a5 5 0 0 1 0 7.07"></path><path d="M19.07 4.93a10 10 0 0 1 0 14.14"></path></svg>',
+    pauseAudio: '<svg viewBox="0 0 24 24"><rect x="6" y="5" width="4" height="14" rx="1.2" fill="currentColor" stroke="none"></rect><rect x="14" y="5" width="4" height="14" rx="1.2" fill="currentColor" stroke="none"></rect></svg>',
+    playAudio: '<svg viewBox="0 0 24 24"><polygon points="6 4 20 12 6 20 6 4" fill="currentColor" stroke="none"></polygon></svg>',
+    moreDots: '<svg viewBox="0 0 24 24"><circle cx="5" cy="12" r="1.5" fill="currentColor" stroke="none"></circle><circle cx="12" cy="12" r="1.5" fill="currentColor" stroke="none"></circle><circle cx="19" cy="12" r="1.5" fill="currentColor" stroke="none"></circle></svg>',
+    chevron: '<svg viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9"></polyline></svg>',
+    chevronRight: '<svg viewBox="0 0 24 24"><polyline points="9 6 15 12 9 18"></polyline></svg>',
+    flexBolt: '<svg viewBox="0 0 24 24"><polygon points="13 2 4 14 12 14 11 22 20 10 12 10 13 2"></polygon></svg>',
+    mddCheck: '<svg class="mdd-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"></polyline></svg>',
+    editPencil: '<svg viewBox="0 0 24 24"><path d="M12 20h9"></path><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4 12.5-12.5z"></path></svg>',
+    retry: '<svg viewBox="0 0 24 24"><polyline points="23 4 23 10 17 10"></polyline><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"></path></svg>',
+    pushpin: '<svg viewBox="0 0 24 24"><path d="M12 17v5"></path><path d="M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z"></path></svg>',
+    micIdle: '<rect x="9" y="2" width="6" height="12" rx="3"></rect><path d="M5 10a7 7 0 0 0 14 0"></path><line x1="12" y1="19" x2="12" y2="22"></line>',
+    micStop: '<rect x="7" y="7" width="10" height="10" rx="2.4" fill="currentColor" stroke="none"></rect>',
+    micSpinner: '<circle cx="12" cy="12" r="8.5" stroke="currentColor" stroke-width="2.3" stroke-opacity="0.22" fill="none"></circle><path d="M12 3.5a8.5 8.5 0 0 1 8.5 8.5" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" fill="none"></path>'
+  };
+
+  /* =========================================================================
+     DOM REFERENCES
+     ========================================================================= */
+  const appShell = document.getElementById('appShell');
+  const chatFeed = document.getElementById('chatFeed');
+  const dockScrim = document.getElementById('dockScrim');
+  const bottomDock = document.getElementById('bottomDock');
+  const tier2Row = document.getElementById('tier2Row');
+  const floatingPanelsLayer = document.getElementById('floatingPanelsLayer');
+  const scrollBottomBtn = document.getElementById('scrollBottomBtn');
+
+  const composerCapsule = document.getElementById('composerCapsule');
+  const composerInputWrap = document.getElementById('composerInputWrap');
+  const chatInput = document.getElementById('chatInput');
+  const clearInputBtn = document.getElementById('btn-clear-input');
+  const sendBtn = document.getElementById('btn-send');
+  const sendIconSvg = document.getElementById('sendIconSvg');
+  const micBtn = document.getElementById('btn-mic');
+  const micIconSvg = document.getElementById('micIconSvg');
+  const micStatusBar = document.getElementById('micStatusBar');
+  const recDot = document.getElementById('recDot');
+  const micStatusTimer = document.getElementById('micStatusTimer');
+  const micStatusHint = document.getElementById('micStatusHint');
+
+  const modelBtnLabel = document.getElementById('modelBtnLabel');
+  const thinkingBtnLabel = document.getElementById('thinkingBtnLabel');
+
+  const balanceAccordionBtn = document.getElementById('balanceAccordionBtn');
+  const balanceAccordionCollapse = document.getElementById('balanceAccordionCollapse');
+  const balanceBtnVal = document.getElementById('balanceBtnVal');
+  const personaDockBtn = document.getElementById('personaDockBtn');
+  const audioDockBtn = document.getElementById('audioDockBtn');
+  const ttsScrubBar = document.getElementById('ttsScrubBar');
+  const scrubPlayBtn = document.getElementById('scrubPlayBtn');
+  const autoTtsBtn = document.getElementById('autoTtsBtn');
+
+  const statsPanel = document.getElementById('statsPanel');
+  const audioPanel = document.getElementById('audioPanel');
+  const saveVoicePresetBtn = document.getElementById('saveVoicePresetBtn');
+  const ttsSelectLabel = document.getElementById('ttsSelectLabel');
+  const voiceSelectLabel = document.getElementById('voiceSelectLabel');
+  const sttSelectLabel = document.getElementById('sttSelectLabel');
+  const morphSelectLabel = document.getElementById('morphSelectLabel');
+  const speedSlider = document.getElementById('speedSlider');
+  const pitchSlider = document.getElementById('pitchSlider');
+  const speedVal = document.getElementById('speedVal');
+  const pitchVal = document.getElementById('pitchVal');
+
+  const personaPanel = document.getElementById('personaPanel');
+  const savePersonaPresetBtn = document.getElementById('savePersonaPresetBtn');
+  const personaNameInput = document.getElementById('personaNameInput');
+  const personaTextareaWrap = document.getElementById('personaTextareaWrap');
+  const personaInstructionsInput = document.getElementById('personaInstructionsInput');
+  const clearPersonaBtn = document.getElementById('btn-clear-persona');
+
+  const orKeyInput = document.getElementById('orKeyInput');
+  const customUrlInput = document.getElementById('customUrlInput');
+  const elevenKeyInput = document.getElementById('elevenKeyInput');
+
+  const popoverBackdrop = document.getElementById('popoverBackdrop');
+  const popoverMenu = document.getElementById('popoverMenu');
+
+  const ctxBackdrop = document.getElementById('ctxBackdrop');
+  const ctxMenu = document.getElementById('ctxMenu');
+
+  const drawer = document.getElementById('drawer');
+  const drawerBackdrop = document.getElementById('drawerBackdrop');
+  const chatListEl = document.getElementById('chatList');
+  const selCountBadge = document.getElementById('selCountBadge');
+  const bulkDeleteBtn = document.getElementById('bulkDeleteBtn');
+
+  const toastEl = document.getElementById('toast');
+  let toastTimer = null;
+
+  const measureCanvas = document.createElement('canvas');
+  const measureCtx = measureCanvas.getContext('2d');
+
+  /* =========================================================================
+     GLOBAL iOS SELECTION & CALLOUT LOCK
+     ========================================================================= */
+  function clearWindowSelection() {
+    try {
+      const sel = window.getSelection ? window.getSelection() : null;
+      if (sel && sel.rangeCount > 0) sel.removeAllRanges();
+    } catch (_) {}
+  }
+
+  function isEditableTarget(el) {
+    if (!el) return false;
+    const node = el.nodeType === 1 ? el : el.parentElement;
+    if (!node) return false;
+    return node.tagName === 'INPUT' || node.tagName === 'TEXTAREA' || Boolean(node.isContentEditable);
+  }
+
+  document.addEventListener('selectstart', (e) => {
+    if (isEditableTarget(e.target)) return;
+    const el = e.target && e.target.nodeType === 1 ? e.target : (e.target ? e.target.parentElement : null);
+    if (document.body.classList.contains('drawer-open') || !el || !el.closest('.msg-body')) {
+      e.preventDefault();
+      clearWindowSelection();
+    }
+  }, true);
+
+  document.addEventListener('contextmenu', (e) => {
+    if (isEditableTarget(e.target)) return;
+    const el = e.target && e.target.nodeType === 1 ? e.target : (e.target ? e.target.parentElement : null);
+    if (
+      document.body.classList.contains('drawer-open') ||
+      !el ||
+      el.closest('.drawer, .drawer-backdrop, .chat-item, .top-header, .bottom-dock, .floating-panels-layer, .dock-scrim, .popover-menu, .popover-backdrop, .ctx-menu, .ctx-backdrop')
+    ) {
+      e.preventDefault();
+    }
+  }, true);
+
+  document.addEventListener('selectionchange', () => {
+    const active = document.activeElement;
+    const activeEditable = active && (active.tagName === 'INPUT' || active.tagName === 'TEXTAREA');
+    if (document.body.classList.contains('drawer-open') && !activeEditable) {
+      clearWindowSelection();
+    }
+  });
+
+  drawerBackdrop.addEventListener('touchstart', clearWindowSelection, { passive: true });
+
+  /* =========================================================================
+     UTILITIES
+     ========================================================================= */
+  function showToast(msg) {
+    toastEl.textContent = msg;
+    toastEl.classList.add('show');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => {
+      toastEl.classList.remove('show');
+    }, 2000);
+  }
+
+  function formatCompactTimestamp(date) {
+    const hh = String(date.getHours()).padStart(2, '0');
+    const mm = String(date.getMinutes()).padStart(2, '0');
+    const dd = String(date.getDate()).padStart(2, '0');
+    const mo = String(date.getMonth() + 1).padStart(2, '0');
+    const yy = String(date.getFullYear()).slice(-2);
+    return `${hh}:${mm}  •  ${dd}/${mo}/${yy}`;
+  }
+
+  function formatMMSS(sec) {
+    const m = Math.floor(sec / 60);
+    const s = String(sec % 60).padStart(2, '0');
+    return `${m}:${s}`;
+  }
+
+  function getActiveChat() {
+    return state.chats.find((c) => c.id === state.activeChatId) || state.chats[0] || null;
+  }
+
+  function copyToClipboard(text) {
+    try {
+      const ta = document.createElement('textarea');
+      ta.value = text;
+      ta.setAttribute('readonly', '');
+      ta.style.position = 'fixed';
+      ta.style.top = '-9999px';
+      ta.style.opacity = '0';
+      document.body.appendChild(ta);
+      ta.focus();
+      ta.select();
+      document.execCommand('copy');
+      document.body.removeChild(ta);
+    } catch (_) {}
+  }
+
+  function escapeHtml(str) {
+    return String(str)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;');
+  }
+
+  function pluralChats(n) {
+    const mod10 = n % 10;
+    const mod100 = n % 100;
+    if (mod10 === 1 && mod100 !== 11) return `${n} чат`;
+    if (mod10 >= 2 && mod10 <= 4 && (mod100 < 12 || mod100 > 14)) return `${n} чата`;
+    return `${n} чатов`;
+  }
+
+  function sortChatsPinnedFirst() {
+    state.chats.sort((a, b) => {
+      if (Boolean(a.pinned) !== Boolean(b.pinned)) {
+        return a.pinned ? -1 : 1;
+      }
+      return a.order - b.order;
+    });
+  }
+
+
+  function createNewChatObject() {
+    return {
+      id: 'chat-' + Date.now() + '-' + Math.floor(Math.random() * 1000),
+      title: 'Новый чат',
+      date: 'Только что',
+      pinned: false,
+      order: state.nextOrder--,
+      messages: []
+    };
+  }
+
+  /* =========================================================================
+     SHARED iOS AUDIO SESSION & DECODE AUDIO CONTEXT
+     ========================================================================= */
+  let sharedDecodeAudioCtx = null;
+
+  function setAudioSessionType(type) {
+    try {
+      if (navigator.audioSession && typeof navigator.audioSession.type === 'string') {
+        navigator.audioSession.type = type;
+      }
+    } catch (_) {}
+  }
+
+  function setPreservesPitch(audioEl, enabled) {
+    try { audioEl.preservesPitch = enabled; } catch (_) {}
+    try { audioEl.webkitPreservesPitch = enabled; } catch (_) {}
+    try { audioEl.mozPreservesPitch = enabled; } catch (_) {}
+  }
+
+  function getDecodeAudioContext() {
+    const AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC) return null;
+    if (!sharedDecodeAudioCtx || sharedDecodeAudioCtx.state === 'closed') {
+      sharedDecodeAudioCtx = new AC();
+    }
+    return sharedDecodeAudioCtx;
+  }
+
+  function closeDecodeAudioContext() {
+    if (!sharedDecodeAudioCtx) return;
+    const ctx = sharedDecodeAudioCtx;
+    sharedDecodeAudioCtx = null;
+    try {
+      if (ctx.state !== 'closed' && typeof ctx.close === 'function') {
+        ctx.close().catch(() => {});
+      }
+    } catch (_) {}
+  }
+
+
+  /* =========================================================================
+     CANONICAL TTS TAG IR CONSTANTS & STRIP HELPERS
+     ========================================================================= */
+  const TTS_IR_EVENTS = ['pause', 'sigh', 'laugh', 'chuckle', 'breath'];
+  const TTS_IR_PAIRED = ['whisper', 'soft', 'loud', 'slow', 'fast', 'emphasis'];
+  const TTS_IR_ALL = TTS_IR_EVENTS.concat(TTS_IR_PAIRED);
+  // Also strip legacy tags from older chats so they never leak into UI or unsupported TTS engines
+  const TTS_LEGACY_TAGS = ['giggle', 'cry', 'tsk', 'build-intensity', 'lower-pitch', 'decrease-intensity', 'laugh-speak', 'higher-pitch', 'sing-song', 'singing'];
+  const TTS_IR_RE = new RegExp(`\\[(\\/?)(${TTS_IR_ALL.join('|')})\\]`, 'gi');
+  const TTS_STRIP_RE = new RegExp(`\\[\\/?(?:${TTS_IR_ALL.concat(TTS_LEGACY_TAGS).join('|')})\\]`, 'gi');
+  const TTS_ANY_TOKEN_RE = new RegExp(
+    `(\\[\\/?(?:${TTS_IR_ALL.join('|')}|short pause|laughing|gasp|whispering|softly|shouting|slowly|quickly|sighs|laughs|chuckles|exhales|whispers|shouts)\\]|<\\/?(?:${TTS_IR_PAIRED.join('|')})>)`,
+    'gi'
+  );
+
+  const TTS_TAGS_SYSTEM_PROMPT = [
+    '[TTS Speech Markup — Active]',
+    'Insert inline speech tags sparingly and naturally for voice synthesis (never inside code blocks or URLs):',
+    '- Events (standalone): [pause], [sigh], [laugh], [chuckle], [breath]',
+    '- Prosody (paired wrappers): [whisper]...[/whisper], [soft]...[/soft], [loud]...[/loud], [slow]...[/slow], [fast]...[/fast], [emphasis]...[/emphasis]',
+    'Use ONLY these exact lowercase tags in square brackets. Never explain or mention the tags.'
+  ].join('\n');
+
+
+  function isPersonaTtsTagsActive() {
+    return Boolean(state.personaDraft && state.personaDraft.ttsTags);
+  }
+
+  function stripWhitelistedTtsTags(text, hideIncompleteTail = false) {
+    if (!text) return '';
+    let s = String(text).replace(TTS_STRIP_RE, '');
+
+    if (hideIncompleteTail) {
+      const tailMatch = s.match(/(\[\/?[a-z-]*)$/i);
+      if (tailMatch) {
+        const rawTail = tailMatch[1].toLowerCase();
+        const isClosing = rawTail.startsWith('[/');
+        const body = rawTail.slice(isClosing ? 2 : 1);
+        const candidates = isClosing ? TTS_IR_PAIRED : TTS_IR_ALL;
+        if (body.length === 0 || candidates.some((t) => t.startsWith(body))) {
+          s = s.slice(0, s.length - tailMatch[1].length);
+        }
+      }
+    }
+
+    s = s.replace(/[ \t]{2,}/g, ' ');
+    s = s.replace(/[ \t]+([.,!?;:…])/g, '$1');
+    s = s.replace(/([(\[«“])[ \t]+/g, '$1');
+    s = s.replace(/^[ \t]+/gm, (m, offset, full) => {
+      const after = full.slice(offset + m.length);
+      return /^(?:[-*•]|\d+\.)\s/.test(after) ? m : '';
+    });
+    return s;
+  }
+
+  function stripTtsTagsOutsideCode(raw, hideIncompleteTail = false) {
+    if (!raw) return '';
+    const src = String(raw);
+    const segments = [];
+    const fenceRe = /```[\s\S]*?```/g;
+    let last = 0;
+    let m;
+
+    const cleanNonFenced = (part, isLast) => {
+      const inlineTokens = [];
+      let protectedPart = part.replace(/`([^`\n]+)`/g, (full) => {
+        const idx = inlineTokens.length;
+        inlineTokens.push(full);
+        return `@@TTSCODE_${idx}@@`;
+      });
+      protectedPart = stripWhitelistedTtsTags(protectedPart, hideIncompleteTail && isLast);
+      return protectedPart.replace(/@@TTSCODE_(\d+)@@/g, (_, idx) => inlineTokens[Number(idx)] || '');
+    };
+
+    while ((m = fenceRe.exec(src)) !== null) {
+      if (m.index > last) segments.push(cleanNonFenced(src.slice(last, m.index), false));
+      segments.push(m[0]);
+      last = fenceRe.lastIndex;
+    }
+    if (last < src.length) segments.push(cleanNonFenced(src.slice(last), true));
+    return segments.join('').trim();
+  }
+
+  function sanitizeTextForLlmHistory(raw) {
+    if (typeof raw !== 'string') return '';
+    let s = raw;
+
+    // 1. Strip any embedded data: URI with base64 payload (audio/wav, audio/mp3, image/*, application/*, etc.)
+    s = s.replace(/data:[a-z0-9.+-]+\/[a-z0-9.+-]+(?:;[^,\s]*)?;base64,[A-Za-z0-9+/=_\-\r\n]+/gi, '');
+
+    // 2. Strip standalone raw Base64 blobs (>= 512 chars) outside normal URLs
+    s = s.replace(/\S{512,}/g, (token) => {
+      if (/^https?:\/\//i.test(token)) return token;
+      const compact = token.replace(/[\r\n]/g, '');
+      if (compact.length >= 512 && /^[A-Za-z0-9+/=_-]+$/.test(compact)) {
+        return '';
+      }
+      return token;
+    });
+
+    // 3. Strip null/control binary characters & replacement-char garbage runs
+    s = s.replace(/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]+/g, '');
+    s = s.replace(/\uFFFD{3,}/g, '');
+
+    return s.trim();
+  }
+
+  async function parseResponseErrorText(resp) {
+    try {
+      const raw = await resp.text();
+      if (!raw) return resp.statusText || '';
+      try {
+        const j = JSON.parse(raw);
+        if (j && j.error) {
+          const msg = j.error.message || '';
+          const metaRaw = j.error.metadata && j.error.metadata.raw ? String(j.error.metadata.raw) : '';
+          if (metaRaw && metaRaw !== msg) {
+            return msg ? `${msg} — ${metaRaw}` : metaRaw;
+          }
+          if (msg) return msg;
+        }
+        if (j && j.message) return String(j.message);
+      } catch (_) {}
+      return raw.slice(0, 320);
+    } catch (_) {
+      return resp.statusText || '';
+    }
+  }
+
+  const dom = {
+    appShell, chatFeed, dockScrim, bottomDock, tier2Row, floatingPanelsLayer, scrollBottomBtn,
+    composerCapsule, composerInputWrap, chatInput, clearInputBtn, sendBtn, sendIconSvg,
+    micBtn, micIconSvg, micStatusBar, recDot, micStatusTimer, micStatusHint,
+    modelBtnLabel, thinkingBtnLabel,
+    balanceAccordionBtn, balanceAccordionCollapse, balanceBtnVal,
+    personaDockBtn, audioDockBtn, ttsScrubBar, scrubPlayBtn, autoTtsBtn,
+    statsPanel, audioPanel, saveVoicePresetBtn,
+    ttsSelectLabel, voiceSelectLabel, sttSelectLabel, morphSelectLabel,
+    speedSlider, pitchSlider, speedVal, pitchVal,
+    personaPanel, savePersonaPresetBtn, personaNameInput, personaTextareaWrap,
+    personaInstructionsInput, clearPersonaBtn,
+    orKeyInput, customUrlInput, elevenKeyInput,
+    popoverBackdrop, popoverMenu, ctxBackdrop, ctxMenu,
+    drawer, drawerBackdrop, chatListEl, selCountBadge, bulkDeleteBtn,
+    toastEl, measureCtx
+  };
+
+  const cfg = {
+    DB_NAME, DB_VERSION, OPENROUTER_API_BASE,
+    ALL_THINKING_LEVELS, FALLBACK_GEMINI_MODELS,
+    TTS_MODELS, ELEVEN_BYOK_MODEL_ID, TTS_SAMPLING_DEFAULTS,
+    STT_MODELS, MORPH_MODES,
+    GEMINI_VOICES, GROK_FALLBACK_VOICES,
+    ELEVENLABS_OPENROUTER_FALLBACK_VOICES, ELEVENLABS_BYOK_FALLBACK_VOICES,
+    ICONS,
+    TTS_IR_EVENTS, TTS_IR_PAIRED, TTS_IR_ALL, TTS_LEGACY_TAGS,
+    TTS_IR_RE, TTS_STRIP_RE, TTS_ANY_TOKEN_RE, TTS_TAGS_SYSTEM_PROMPT
+  };
+
+  APP.bus = bus;
+  APP.state = state;
+  APP.dom = dom;
+  APP.cfg = cfg;
+  APP.core = {
+    openDB, idbGet, idbGetAll, idbPut, idbDeleteMany,
+    buildSettingsSnapshot, persistSettings, sanitizeChatForDB, persistChat,
+    pruneUsageLog24h, recordUsageEntry, normalizeResetTimestampMs, captureRateLimitHeaders,
+    clampTtsTemperature, clampTtsTopP, clampTtsTopK,
+    ttsModelSupportsSamplingParams, getActiveTtsSamplingParams, formatTtsSamplingKey,
+    formatUsd3, formatCompactInt,
+    clearWindowSelection, isEditableTarget,
+    showToast, formatCompactTimestamp, formatMMSS, getActiveChat, createNewChatObject,
+    copyToClipboard, escapeHtml, pluralChats, sortChatsPinnedFirst,
+    setAudioSessionType, setPreservesPitch, getDecodeAudioContext, closeDecodeAudioContext,
+    getSharedDecodeAudioCtx: () => sharedDecodeAudioCtx,
+    isPersonaTtsTagsActive, stripWhitelistedTtsTags, stripTtsTagsOutsideCode,
+    sanitizeTextForLlmHistory, parseResponseErrorText
+  };
+})(window.APP = window.APP || {});

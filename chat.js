@@ -1,0 +1,1715 @@
+(function (APP) {
+  'use strict';
+
+  const { state, dom, cfg, core, bus } = APP;
+  const { chatFeed, chatInput, sendBtn } = dom;
+  const {
+    OPENROUTER_API_BASE, ALL_THINKING_LEVELS, FALLBACK_GEMINI_MODELS,
+    TTS_TAGS_SYSTEM_PROMPT
+  } = cfg;
+  const {
+    idbPut, persistSettings, persistChat,
+    pruneUsageLog24h, recordUsageEntry, captureRateLimitHeaders,
+    formatUsd3, showToast, formatCompactTimestamp, getActiveChat,
+    createNewChatObject, sortChatsPinnedFirst,
+    stripTtsTagsOutsideCode, sanitizeTextForLlmHistory, parseResponseErrorText,
+    escapeHtml
+  } = core;
+
+  /* =========================================================================
+     OPENROUTER BALANCE, QUOTAS & 24H USAGE AGGREGATION
+     ========================================================================= */
+  let balanceFollowupTimer = null;
+
+  function getAccountDisplayBalance() {
+    if (typeof state.creditsInfo.remaining === 'number' && Number.isFinite(state.creditsInfo.remaining)) {
+      return state.creditsInfo.remaining;
+    }
+    if (typeof state.keyInfo.limitRemaining === 'number' && Number.isFinite(state.keyInfo.limitRemaining)) {
+      return state.keyInfo.limitRemaining;
+    }
+    return null;
+  }
+
+  function getDailyFreeQuotaLimit() {
+    if (
+      state.rateLimitInfo &&
+      typeof state.rateLimitInfo.limit === 'number' &&
+      state.rateLimitInfo.limit > 0 &&
+      (Date.now() - (state.rateLimitInfo.updatedAt || 0)) < 24 * 60 * 60 * 1000
+    ) {
+      return state.rateLimitInfo.limit;
+    }
+    if (typeof state.creditsInfo.totalCredits === 'number' && state.creditsInfo.totalCredits >= 10) {
+      return 1000;
+    }
+    if (state.keyInfo.isFreeTier === false) {
+      return 1000;
+    }
+    return 50;
+  }
+
+  function getNextUtcMidnightMs() {
+    const now = new Date();
+    return Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + 1, 0, 0, 0, 0);
+  }
+
+  function getResetCountdownHHMM(customResetMs = null) {
+    const now = Date.now();
+    let targetMs = null;
+
+    if (typeof customResetMs === 'number' && customResetMs > now + 1000) {
+      targetMs = customResetMs;
+    } else if (
+      state.rateLimitInfo &&
+      typeof state.rateLimitInfo.resetMs === 'number' &&
+      state.rateLimitInfo.resetMs > now + 1000
+    ) {
+      targetMs = state.rateLimitInfo.resetMs;
+    } else {
+      targetMs = getNextUtcMidnightMs();
+    }
+
+    const diffMs = Math.max(0, targetMs - now);
+    const totalMinutes = Math.ceil(diffMs / 60000);
+    const hours = Math.floor(totalMinutes / 60);
+    const mins = totalMinutes % 60;
+    return `${String(hours).padStart(2, '0')}:${String(mins).padStart(2, '0')}`;
+  }
+
+  async function fetchOpenRouterBalance(showFeedback = false) {
+    const key = (state.apiKeys.openrouter || '').trim();
+    if (!key) {
+      state.creditsInfo = { totalCredits: null, totalUsage: null, remaining: null, updatedAt: 0 };
+      state.keyInfo = { limit: null, limitRemaining: null, usageDaily: null, usageTotal: null, isFreeTier: null, updatedAt: 0 };
+      state.balanceError = '';
+      bus.emit('balance:updated');
+      return;
+    }
+
+    if (state.balanceLoading) return;
+    state.balanceLoading = true;
+    state.balanceError = '';
+
+    bus.emit('balance:updated');
+
+    const headers = {
+      Accept: 'application/json',
+      Authorization: `Bearer ${key}`
+    };
+
+    try {
+      const [creditsRes, keyRes] = await Promise.allSettled([
+        fetch(`${OPENROUTER_API_BASE}/credits`, { method: 'GET', headers }),
+        fetch(`${OPENROUTER_API_BASE}/key`, { method: 'GET', headers })
+      ]);
+
+      let gotAnyData = false;
+
+      if (creditsRes.status === 'fulfilled' && creditsRes.value && creditsRes.value.ok) {
+        const json = await creditsRes.value.json();
+        const d = (json && json.data) || {};
+        const totalCredits = Number(d.total_credits);
+        const totalUsage = Number(d.total_usage);
+        if (Number.isFinite(totalCredits) && Number.isFinite(totalUsage)) {
+          state.creditsInfo = {
+            totalCredits,
+            totalUsage,
+            remaining: Math.max(0, totalCredits - totalUsage),
+            updatedAt: Date.now()
+          };
+          idbPut('kv', { key: 'creditsInfo', value: state.creditsInfo });
+          gotAnyData = true;
+        }
+      }
+
+      if (keyRes.status === 'fulfilled' && keyRes.value && keyRes.value.ok) {
+        const json = await keyRes.value.json();
+        const d = (json && json.data) || {};
+        const limit = d.limit !== null && d.limit !== undefined && Number.isFinite(Number(d.limit)) ? Number(d.limit) : null;
+        const limitRemaining = d.limit_remaining !== null && d.limit_remaining !== undefined && Number.isFinite(Number(d.limit_remaining))
+          ? Math.max(0, Number(d.limit_remaining))
+          : null;
+        const usageDaily = d.usage_daily !== null && d.usage_daily !== undefined && Number.isFinite(Number(d.usage_daily))
+          ? Math.max(0, Number(d.usage_daily))
+          : null;
+        const usageTotal = d.usage !== null && d.usage !== undefined && Number.isFinite(Number(d.usage))
+          ? Math.max(0, Number(d.usage))
+          : null;
+
+        state.keyInfo = {
+          limit,
+          limitRemaining,
+          usageDaily,
+          usageTotal,
+          isFreeTier: typeof d.is_free_tier === 'boolean' ? d.is_free_tier : null,
+          updatedAt: Date.now()
+        };
+        idbPut('kv', { key: 'keyInfo', value: state.keyInfo });
+        gotAnyData = true;
+      }
+
+      if (!gotAnyData) {
+        const creditsStatus = creditsRes.status === 'fulfilled' && creditsRes.value ? creditsRes.value.status : 0;
+        const keyStatus = keyRes.status === 'fulfilled' && keyRes.value ? keyRes.value.status : 0;
+        const status = creditsStatus || keyStatus;
+        state.balanceError = status === 401 ? 'Неверный API ключ' : `Ошибка баланса${status ? ` (${status})` : ''}`;
+        if (showFeedback) showToast(state.balanceError);
+      } else if (showFeedback) {
+        const bal = getAccountDisplayBalance();
+        showToast(bal !== null ? `Баланс: $${formatUsd3(bal)}` : 'Баланс обновлён');
+      }
+    } catch (err) {
+      state.balanceError = 'Ошибка сети при загрузке баланса';
+      if (showFeedback) showToast(state.balanceError);
+    } finally {
+      state.balanceLoading = false;
+      bus.emit('balance:updated');
+    }
+  }
+
+  function scheduleBalanceRefreshAfterRequest() {
+    if (state.provider !== 'openrouter' || !(state.apiKeys.openrouter || '').trim()) return;
+    fetchOpenRouterBalance(false);
+    clearTimeout(balanceFollowupTimer);
+    balanceFollowupTimer = setTimeout(() => {
+      balanceFollowupTimer = null;
+      fetchOpenRouterBalance(false);
+    }, 1800);
+  }
+
+
+  function aggregateUsage24h() {
+    pruneUsageLog24h();
+    const byKey = Object.create(null);
+    let totalCost24h = 0;
+    let totalFreeReqs24h = 0;
+
+    (state.usageLog || []).forEach((e) => {
+      if (!e || !e.modelId) return;
+      const type = e.type || 'chat';
+      const k = `${type}:${e.modelId}`;
+      if (!byKey[k]) {
+        byKey[k] = {
+          type,
+          modelId: e.modelId,
+          modelLabel: e.modelLabel || e.modelId,
+          requests: 0,
+          tokens: 0,
+          promptTokens: 0,
+          cachedTokens: 0,
+          chars: 0,
+          seconds: 0,
+          cost: 0,
+          isFree: Boolean(e.isFree || String(e.modelId).endsWith(':free'))
+        };
+      }
+      const bucket = byKey[k];
+      bucket.requests += 1;
+      bucket.tokens += Number(e.tokens) || 0;
+      bucket.promptTokens += Number(e.promptTokens) || 0;
+      bucket.cachedTokens += Number(e.cachedTokens) || 0;
+      bucket.chars += Number(e.chars) || 0;
+      bucket.seconds += Number(e.seconds) || 0;
+      bucket.cost += Number(e.cost) || 0;
+      totalCost24h += Number(e.cost) || 0;
+      if (bucket.isFree) totalFreeReqs24h += 1;
+    });
+
+    return { byKey, totalCost24h, totalFreeReqs24h };
+  }
+
+  /* =========================================================================
+     OPENROUTER GEMINI MODELS DISCOVERY & CAPABILITIES
+     ========================================================================= */
+  const EXCLUDED_MODEL_SUBSTRINGS = [
+    '-tts',
+    'tts-',
+    '-transcribe',
+    '-image',
+    'image-preview',
+    'imagen',
+    'embedding',
+    'live-',
+    '-live',
+    '-audio',
+    'lyria',
+    'veo',
+    ':batch',
+    '-batch',
+    '/batch'
+  ];
+
+  function isBatchModelMeta(raw) {
+    if (!raw) return false;
+    const id = String(raw.id || '').toLowerCase();
+    const name = String(raw.name || raw.fullName || raw.label || '').toLowerCase();
+    if (id.includes(':batch') || id.includes('-batch') || id.includes('/batch')) return true;
+    if (/\bbatch\b/.test(name)) return true;
+    return false;
+  }
+
+  function isTextGeminiModel(raw) {
+    if (!raw || typeof raw.id !== 'string') return false;
+    if (isBatchModelMeta(raw)) return false;
+    const id = raw.id.toLowerCase();
+    if (!id.startsWith('google/gemini-')) return false;
+    if (EXCLUDED_MODEL_SUBSTRINGS.some((sub) => id.includes(sub))) return false;
+
+    const arch = raw.architecture || {};
+    if (Array.isArray(arch.output_modalities) && arch.output_modalities.length > 0) {
+      if (!arch.output_modalities.includes('text')) return false;
+    }
+    return true;
+  }
+
+  function formatGeminiShortLabel(raw) {
+    const id = raw.id || '';
+    const isFree = id.endsWith(':free');
+    const cleanId = id.replace(/^google\/gemini-/i, '').replace(/:free$/i, '');
+
+    // Prefer clean name from OpenRouter title if concise, otherwise build from slug
+    let base = '';
+    if (raw.name && typeof raw.name === 'string') {
+      base = raw.name
+        .replace(/^Google:\s*/i, '')
+        .replace(/^Gemini\s+/i, '')
+        .replace(/\s*\(free\)\s*$/i, '')
+        .trim();
+    }
+    if (!base) {
+      base = cleanId
+        .split('-')
+        .map((part) => (/^\d/.test(part) ? part : part.charAt(0).toUpperCase() + part.slice(1)))
+        .join(' ');
+    }
+    return isFree ? `${base} (:free)` : base;
+  }
+
+  function parseGeminiVersionScore(id) {
+    const m = id.toLowerCase().match(/google\/gemini-(\d+(?:\.\d+)?)/);
+    return m ? parseFloat(m[1]) : 0;
+  }
+
+  const VALID_EFFORT_ORDER = ['none', 'minimal', 'low', 'medium', 'high'];
+
+  function normalizeEffortList(arr) {
+    if (!Array.isArray(arr)) return [];
+    const set = new Set(arr.map((x) => String(x || '').toLowerCase().trim()));
+    return VALID_EFFORT_ORDER.filter((lvl) => set.has(lvl));
+  }
+
+  function extractExplicitEffortsFromMeta(raw) {
+    if (!raw || typeof raw !== 'object') return [];
+    const candidates = [
+      raw.supported_reasoning_efforts,
+      raw.reasoning_efforts,
+      raw.reasoning && raw.reasoning.supported_efforts,
+      raw.reasoning && raw.reasoning.efforts,
+      raw.architecture && raw.architecture.supported_reasoning_efforts,
+      raw.architecture && raw.architecture.reasoning_efforts
+    ];
+    for (let i = 0; i < candidates.length; i++) {
+      const normalized = normalizeEffortList(candidates[i]);
+      if (normalized.length > 0) return normalized;
+    }
+    return [];
+  }
+
+  function deriveThinkingLevels(raw) {
+    const id = (raw.id || '').toLowerCase();
+    const params = Array.isArray(raw.supported_parameters)
+      ? raw.supported_parameters.map((p) => String(p).toLowerCase())
+      : [];
+
+    const hasReasoningParam =
+      params.includes('reasoning') ||
+      params.includes('include_reasoning') ||
+      params.includes('reasoning_effort');
+
+    const isKnownThinkingId =
+      id.includes('thinking') ||
+      /gemini-(2\.5|3|4)/.test(id);
+
+    // If API explicitly gave supported_parameters, trust it strictly
+    const supportsReasoning = params.length > 0 ? hasReasoningParam : isKnownThinkingId;
+
+    if (!supportsReasoning) {
+      return { supportsReasoning: false, thinkingLevels: ['none'] };
+    }
+
+    // Trust explicit effort enum from API metadata if present
+    const explicit = extractExplicitEffortsFromMeta(raw);
+    if (explicit.length > 0) {
+      return { supportsReasoning: true, thinkingLevels: explicit };
+    }
+
+    const ver = parseGeminiVersionScore(id);
+    const isFlashOrLite = id.includes('flash') || id.includes('lite');
+    const isProOrUltra = (id.includes('pro') || id.includes('ultra')) && !isFlashOrLite;
+
+    // Gemini 2.5 Pro, 3.x Pro, and dedicated *-thinking models require low..high
+    if (id.includes('thinking') || (/gemini-2\.5-pro/.test(id) && !isFlashOrLite) || (ver >= 3 && ver < 4 && isProOrUltra)) {
+      return { supportsReasoning: true, thinkingLevels: ['low', 'medium', 'high'] };
+    }
+
+    // Gemini 4.x flagship / non-flash models (e.g. 4 Argon, 4 Hydrogen): reasoning is mandatory (no 'none'), minimal..high allowed
+    if (ver >= 4 && !isFlashOrLite) {
+      return { supportsReasoning: true, thinkingLevels: ['minimal', 'low', 'medium', 'high'] };
+    }
+
+    // Gemini 3.x / 4.x Flash & Flash-Lite: toggleable including minimal
+    if (ver >= 3 && isFlashOrLite) {
+      return { supportsReasoning: true, thinkingLevels: ['none', 'minimal', 'low', 'medium', 'high'] };
+    }
+
+    // Gemini 2.5 Flash / Flash-Lite: toggleable without minimal
+    if (ver >= 2.5 && isFlashOrLite) {
+      return { supportsReasoning: true, thinkingLevels: ['none', 'low', 'medium', 'high'] };
+    }
+
+    return { supportsReasoning: true, thinkingLevels: ['low', 'medium', 'high'] };
+  }
+
+  function applyModelCapsOverride(modelObj) {
+    if (!modelObj || !modelObj.id) return modelObj;
+    const ov = state.modelCapsOverrides && state.modelCapsOverrides[modelObj.id];
+    if (!ov || typeof ov !== 'object') return modelObj;
+    if (typeof ov.supportsReasoning === 'boolean') {
+      modelObj.supportsReasoning = ov.supportsReasoning;
+    }
+    if (Array.isArray(ov.thinkingLevels) && ov.thinkingLevels.length > 0) {
+      const cleaned = normalizeEffortList(ov.thinkingLevels);
+      if (cleaned.length > 0) {
+        modelObj.thinkingLevels = cleaned;
+      }
+    }
+    if (typeof ov.supportsFlex === 'boolean') {
+      modelObj.supportsFlex = ov.supportsFlex;
+    }
+    if (typeof ov.supportsPromptCaching === 'boolean') {
+      modelObj.supportsPromptCaching = ov.supportsPromptCaching;
+    }
+    return modelObj;
+  }
+
+  function saveModelCapsOverride(modelId, patch) {
+    if (!modelId || !patch) return;
+    const prev = state.modelCapsOverrides[modelId] || {};
+    state.modelCapsOverrides[modelId] = Object.assign({}, prev, patch, { updatedAt: Date.now() });
+    idbPut('kv', { key: 'modelCapsOverrides', value: state.modelCapsOverrides });
+
+    const m = state.chatModels.find((item) => item.id === modelId);
+    if (m) {
+      applyModelCapsOverride(m);
+      if (state.modelId === modelId) {
+        coerceThinkingForModel(m);
+        if (APP.ui) APP.ui.syncHeader();
+        persistSettings();
+      }
+    }
+    if (state.openPopover === 'model') {
+      if (APP.ui) APP.ui.renderModelDropdown();
+    }
+  }
+
+  async function fetchModelEndpointsCapabilities(modelId) {
+    if (!modelId || state.provider !== 'openrouter') return;
+    const cleanId = String(modelId).split(':')[0];
+    const parts = cleanId.split('/');
+    if (parts.length !== 2) return;
+
+    const lastProbed = state.endpointProbedAt[modelId] || 0;
+    if (Date.now() - lastProbed < 6 * 60 * 60 * 1000) return;
+    state.endpointProbedAt[modelId] = Date.now();
+
+    try {
+      const headers = { Accept: 'application/json' };
+      const key = (state.apiKeys.openrouter || '').trim();
+      if (key) headers.Authorization = `Bearer ${key}`;
+
+      const url = `${OPENROUTER_API_BASE}/models/${encodeURIComponent(parts[0])}/${encodeURIComponent(parts[1])}/endpoints`;
+      const resp = await fetch(url, { method: 'GET', headers });
+      if (!resp.ok) return;
+      const json = await resp.json();
+      const data = (json && json.data) || {};
+      const endpoints = Array.isArray(data.endpoints) ? data.endpoints : [];
+      if (endpoints.length === 0) return;
+
+      const paramSet = new Set();
+      let explicitEfforts = [];
+      let mandatoryReasoning = false;
+
+      endpoints.forEach((ep) => {
+        if (!ep || typeof ep !== 'object') return;
+        if (Array.isArray(ep.supported_parameters)) {
+          ep.supported_parameters.forEach((p) => paramSet.add(String(p).toLowerCase()));
+        }
+        const epEfforts = extractExplicitEffortsFromMeta(ep);
+        if (epEfforts.length > 0 && explicitEfforts.length === 0) {
+          explicitEfforts = epEfforts;
+        }
+        if (ep.reasoning_required === true || ep.mandatory_reasoning === true) {
+          mandatoryReasoning = true;
+        }
+      });
+
+      const hasReasoning =
+        paramSet.has('reasoning') ||
+        paramSet.has('include_reasoning') ||
+        paramSet.has('reasoning_effort');
+
+      const patch = {};
+      if (paramSet.size > 0 && !hasReasoning) {
+        patch.supportsReasoning = false;
+        patch.thinkingLevels = ['none'];
+      } else if (explicitEfforts.length > 0) {
+        patch.supportsReasoning = true;
+        patch.thinkingLevels = explicitEfforts;
+      } else if (mandatoryReasoning) {
+        const cur = state.chatModels.find((m) => m.id === modelId);
+        const curLevels = (cur && cur.thinkingLevels) || ['minimal', 'low', 'medium', 'high'];
+        const withoutNone = curLevels.filter((l) => l !== 'none');
+        if (withoutNone.length > 0) {
+          patch.supportsReasoning = true;
+          patch.thinkingLevels = withoutNone;
+        }
+      }
+
+      if (Object.keys(patch).length > 0) {
+        saveModelCapsOverride(modelId, patch);
+      }
+    } catch (_) {}
+  }
+
+  function deriveFlexSupport(raw) {
+    const id = (raw.id || '').toLowerCase();
+    if (id.endsWith(':free')) return false;
+    const ver = parseGeminiVersionScore(id);
+    // Paid Gemini 2.5+ / 3.x / 4.x can attempt Flex (Step 2 shows explicit chat error if model rejects it)
+    return ver >= 2.5;
+  }
+
+  function normalizeOpenRouterGeminiModels(rawList) {
+    const seen = new Set();
+    const mapped = [];
+
+    (rawList || []).forEach((raw) => {
+      if (!isTextGeminiModel(raw)) return;
+      if (seen.has(raw.id)) return;
+      seen.add(raw.id);
+
+      const id = raw.id;
+      const isFree = id.endsWith(':free');
+      const { supportsReasoning, thinkingLevels } = deriveThinkingLevels(raw);
+      const supportsFlex = deriveFlexSupport(raw);
+      const promptPrice = parseFloat(raw.pricing && raw.pricing.prompt) || 0;
+      const completionPrice = parseFloat(raw.pricing && raw.pricing.completion) || 0;
+      const cacheReadPrice = parseFloat(raw.pricing && raw.pricing.input_cache_read);
+      const cacheWritePrice = parseFloat(raw.pricing && raw.pricing.input_cache_write);
+
+      mapped.push(applyModelCapsOverride({
+        id,
+        label: formatGeminiShortLabel(raw),
+        fullName: raw.name || id,
+        supportsFlex,
+        supportsReasoning,
+        supportsPromptCaching: true,
+        thinkingLevels,
+        isFree,
+        contextLength: raw.context_length || 0,
+        pricing: {
+          prompt: promptPrice,
+          completion: completionPrice,
+          cacheRead: Number.isFinite(cacheReadPrice) ? cacheReadPrice : null,
+          cacheWrite: Number.isFinite(cacheWritePrice) ? cacheWritePrice : null
+        }
+      }));
+    });
+
+    // Sort: newest version first, paid before :free, Pro/Flagship -> Flash -> Lite
+    mapped.sort((a, b) => {
+      const va = parseGeminiVersionScore(a.id);
+      const vb = parseGeminiVersionScore(b.id);
+      if (vb !== va) return vb - va;
+
+      if (a.isFree !== b.isFree) return a.isFree ? 1 : -1;
+
+      const tierRank = (m) => {
+        const l = m.id.toLowerCase();
+        if (l.includes('pro') || l.includes('ultra') || l.includes('argon')) return 0;
+        if (l.includes('flash-lite') || l.includes('lite')) return 2;
+        if (l.includes('flash')) return 1;
+        return 3;
+      };
+      const ra = tierRank(a);
+      const rb = tierRank(b);
+      if (ra !== rb) return ra - rb;
+
+      return a.label.localeCompare(b.label);
+    });
+
+    return mapped;
+  }
+
+  function getCurrentModelObj() {
+    return (
+      state.chatModels.find((m) => m.id === state.modelId) ||
+      state.chatModels[0] ||
+      FALLBACK_GEMINI_MODELS[0]
+    );
+  }
+
+  function getAvailableThinkingLevels(modelObj) {
+    const m = modelObj || getCurrentModelObj();
+    const allowedIds = Array.isArray(m && m.thinkingLevels) && m.thinkingLevels.length > 0
+      ? m.thinkingLevels
+      : ['none'];
+    return ALL_THINKING_LEVELS.filter((t) => allowedIds.includes(t.id));
+  }
+
+  function coerceThinkingForModel(modelObj) {
+    const available = getAvailableThinkingLevels(modelObj);
+    const ids = available.map((t) => t.id);
+    if (ids.includes(state.thinking)) return;
+
+    if (state.thinking !== 'none') {
+      if (ids.includes('high')) state.thinking = 'high';
+      else if (ids.includes('medium')) state.thinking = 'medium';
+      else state.thinking = ids[ids.length - 1];
+    } else {
+      state.thinking = ids[0];
+    }
+  }
+
+  function applySelectedModel(modelObj, shouldPersist = true) {
+    const target = modelObj || getCurrentModelObj();
+    if (!target) return;
+    applyModelCapsOverride(target);
+    state.modelId = target.id;
+    state.modelLabel = target.label;
+    coerceThinkingForModel(target);
+    if (APP.ui) APP.ui.syncHeader();
+    if (shouldPersist) persistSettings();
+    fetchModelEndpointsCapabilities(target.id);
+  }
+
+  async function fetchGeminiModelsFromOpenRouter(showFeedback = false) {
+    if (state.modelsLoading) return;
+    state.modelsLoading = true;
+    state.modelsError = '';
+
+    if (state.openPopover === 'model') {
+      if (APP.ui) APP.ui.renderModelDropdown();
+    }
+
+    try {
+      const headers = { Accept: 'application/json' };
+      const key = (state.apiKeys.openrouter || '').trim();
+      if (key) {
+        headers.Authorization = `Bearer ${key}`;
+      }
+
+      const resp = await fetch(`${OPENROUTER_API_BASE}/models`, {
+        method: 'GET',
+        headers
+      });
+
+      if (!resp.ok) {
+        throw new Error(`HTTP ${resp.status}`);
+      }
+
+      const payload = await resp.json();
+      const rawList = Array.isArray(payload && payload.data) ? payload.data : [];
+      const geminiModels = normalizeOpenRouterGeminiModels(rawList);
+
+      if (geminiModels.length > 0) {
+        state.chatModels = geminiModels;
+
+        // Re-bind current model if it exists in fresh list, else keep first available
+        const existing = geminiModels.find((m) => m.id === state.modelId);
+        applySelectedModel(existing || geminiModels[0], true);
+
+        idbPut('kv', {
+          key: 'cachedGeminiModels',
+          value: {
+            models: geminiModels,
+            updatedAt: Date.now()
+          }
+        });
+
+        if (showFeedback) {
+          showToast(`Загружено моделей Gemini: ${geminiModels.length}`);
+        }
+      } else {
+        state.modelsError = 'Нет текстовых моделей Gemini';
+      }
+    } catch (err) {
+      state.modelsError = `Ошибка загрузки моделей (${err.message || 'сеть'})`;
+      if (showFeedback) {
+        showToast(state.modelsError);
+      }
+    } finally {
+      state.modelsLoading = false;
+      if (state.openPopover === 'model') {
+        if (APP.ui) APP.ui.renderModelDropdown();
+      }
+      bus.emit('models:updated');
+    }
+  }
+
+  function cancelActiveStreamHandle() {
+    if (state.streamRafId) {
+      cancelAnimationFrame(state.streamRafId);
+      state.streamRafId = null;
+    }
+    if (state.abortController) {
+      const ctrl = state.abortController;
+      state.abortController = null;
+      try { ctrl.abort(); } catch (_) {}
+    }
+  }
+
+  function abortGeneration(notify = true, removeIfEmpty = true) {
+    if (!state.generatingMsgId) return false;
+    const msgId = state.generatingMsgId;
+    const targetChatId = state.generatingChatId || state.activeChatId;
+    state.generatingMsgId = null;
+    state.generatingChatId = null;
+    cancelActiveStreamHandle();
+
+    const chat = state.chats.find((c) => c.id === targetChatId) || getActiveChat();
+    if (chat) {
+      const idx = chat.messages.findIndex((m) => m.id === msgId);
+      if (idx !== -1) {
+        const msg = chat.messages[idx];
+        const hasContent = Boolean(msg.plainText && msg.plainText.trim().length > 0);
+        msg.liveThinking = null;
+        msg.streaming = false;
+        if (hasContent) {
+          msg.html = APP.feed.renderMarkdown(msg.plainText, false);
+        } else if (removeIfEmpty) {
+          chat.messages.splice(idx, 1);
+        }
+        persistChat(chat);
+      }
+    }
+    if (APP.ui) APP.ui.syncSendButton();
+    APP.feed.render();
+    if (notify) showToast('Генерация прервана');
+    return true;
+  }
+
+  /* =========================================================================
+     OPENROUTER / DIRECT CHAT COMPLETIONS SSE STREAMING ENGINE
+     ========================================================================= */
+  function extractReasoningDelta(delta) {
+    if (!delta || typeof delta !== 'object') return '';
+    let out = '';
+    if (typeof delta.reasoning === 'string') out += delta.reasoning;
+    if (typeof delta.reasoning_content === 'string') out += delta.reasoning_content;
+    if (Array.isArray(delta.reasoning_details)) {
+      delta.reasoning_details.forEach((item) => {
+        if (!item) return;
+        if (typeof item.text === 'string') out += item.text;
+        else if (typeof item.summary === 'string') out += item.summary;
+      });
+    }
+    return out;
+  }
+
+  function formatLiveThinkingSnippet(reasoningBuf) {
+    if (!reasoningBuf) return 'Размышляю…';
+    const cleaned = reasoningBuf
+      .replace(/```[\s\S]*?```/g, ' ')
+      .replace(/[*#_`>]/g, '')
+      .trim();
+    if (!cleaned) return 'Размышляю…';
+    const lines = cleaned.split(/\n+/).map((l) => l.trim()).filter(Boolean);
+    const last = lines[lines.length - 1] || cleaned;
+    if (last.length <= 86) return last;
+    return '…' + last.slice(-85).trim();
+  }
+
+  function buildChatApiEndpoint() {
+    if (state.provider === 'direct') {
+      const base = (state.apiKeys.customUrl || '').trim().replace(/\/+$/, '');
+      if (!base) {
+        return { error: 'Не указан Custom Endpoint URL. Откройте меню слева → «API ключи».' };
+      }
+      const url = /\/chat\/completions$/i.test(base) ? base : `${base}/chat/completions`;
+      return { url, apiKey: (state.apiKeys.openrouter || '').trim(), isOpenRouter: false };
+    }
+
+    const key = (state.apiKeys.openrouter || '').trim();
+    if (!key) {
+      return { error: 'Не задан OpenRouter Key. Откройте меню слева → «API ключи» и вставьте ключ.' };
+    }
+    return {
+      url: `${OPENROUTER_API_BASE}/chat/completions`,
+      apiKey: key,
+      isOpenRouter: true
+    };
+  }
+
+  function extractStrictPlainText(val) {
+    if (typeof val === 'string') return sanitizeTextForLlmHistory(val);
+    if (Array.isArray(val)) {
+      return sanitizeTextForLlmHistory(
+        val
+          .filter((p) => p && p.type === 'text' && typeof p.text === 'string')
+          .map((p) => p.text)
+          .join('\n')
+      );
+    }
+    return '';
+  }
+
+  function toCachedMultipartContent(text) {
+    return [
+      {
+        type: 'text',
+        text: sanitizeTextForLlmHistory(String(text)),
+        cache_control: { type: 'ephemeral' }
+      }
+    ];
+  }
+
+  function countRequestMessagesChars(messages) {
+    if (!Array.isArray(messages)) return 0;
+    let total = 0;
+    for (let i = 0; i < messages.length; i++) {
+      const c = messages[i] && messages[i].content;
+      if (typeof c === 'string') {
+        total += c.length;
+      } else if (Array.isArray(c)) {
+        for (let j = 0; j < c.length; j++) {
+          if (c[j] && c[j].type === 'text' && typeof c[j].text === 'string') {
+            total += c[j].text.length;
+          }
+        }
+      }
+    }
+    return total;
+  }
+
+  function buildChatRequestMessages(chat, excludeMsgId, enablePromptCaching = false) {
+    const out = [];
+    const activePersona = state.personas[state.activePersonaIndex];
+    const ttsTagsOn = Boolean(activePersona && activePersona.ttsTags);
+    const baseSys = activePersona && typeof activePersona.instructions === 'string'
+      ? sanitizeTextForLlmHistory(activePersona.instructions)
+      : '';
+    const sysInstructions = ttsTagsOn
+      ? (baseSys ? `${baseSys}\n\n${TTS_TAGS_SYSTEM_PROMPT}` : TTS_TAGS_SYSTEM_PROMPT)
+      : baseSys;
+
+    if (sysInstructions) {
+      out.push({ role: 'system', content: sysInstructions });
+    }
+
+    // Strict allowlist: pure text + explicit user-uploaded attachments (image/pdf/text); zero STT/TTS audio blobs
+    (chat.messages || []).forEach((m) => {
+      if (!m || m.id === excludeMsgId || m.isError) return;
+      if (m.role === 'user') {
+        const txt = extractStrictPlainText(m.text);
+        const atts = Array.isArray(m.attachments) ? m.attachments : [];
+        if (atts.length === 0) {
+          if (txt) out.push({ role: 'user', content: txt });
+          return;
+        }
+
+        const parts = [];
+        atts.forEach((att) => {
+          if (!att) return;
+          if (att.kind === 'text' && typeof att.textContent === 'string' && att.textContent.trim()) {
+            const safeName = String(att.name || 'file.txt').replace(/[\r\n]/g, ' ');
+            parts.push({
+              type: 'text',
+              text: `[Прикреплённый файл: ${safeName}]\n${att.textContent}`
+            });
+          }
+        });
+        if (txt) {
+          parts.push({ type: 'text', text: txt });
+        }
+        atts.forEach((att) => {
+          if (!att) return;
+          if (att.kind === 'image' && typeof att.dataUrl === 'string' && /^data:image\//i.test(att.dataUrl)) {
+            parts.push({
+              type: 'image_url',
+              image_url: { url: att.dataUrl }
+            });
+          } else if (att.kind === 'pdf' && typeof att.dataUrl === 'string' && /^data:application\/pdf/i.test(att.dataUrl)) {
+            parts.push({
+              type: 'file',
+              file: {
+                filename: String(att.name || 'document.pdf'),
+                file_data: att.dataUrl
+              }
+            });
+          }
+        });
+
+        if (parts.length > 0) {
+          // If only text parts exist, collapse to a single string when possible
+          const allText = parts.every((p) => p.type === 'text');
+          if (allText) {
+            out.push({ role: 'user', content: parts.map((p) => p.text).join('\n\n') });
+          } else {
+            out.push({ role: 'user', content: parts });
+          }
+        }
+      } else if (m.role === 'assistant') {
+        let txt = extractStrictPlainText(m.plainText);
+        if (txt && !ttsTagsOn) txt = stripTtsTagsOutsideCode(txt, false);
+        if (txt) out.push({ role: 'assistant', content: txt });
+      }
+    });
+
+    // OpenRouter Prompt Caching (Anthropic / Google Gemini explicit breakpoints):
+    // Breakpoint 1: static system prompt (keeps persona cached across turns & edits)
+    // Breakpoint 2: rolling last historical message right before the new user turn
+    if (enablePromptCaching && out.length > 0) {
+      if (out[0].role === 'system' && typeof out[0].content === 'string' && out[0].content.length >= 256) {
+        out[0] = {
+          role: 'system',
+          content: toCachedMultipartContent(out[0].content)
+        };
+      }
+
+      // Place rolling cache breakpoint on the message immediately preceding the latest user turn
+      const lastIdx = out.length - 1;
+      const historyIdx = lastIdx >= 1 && out[lastIdx].role === 'user' ? lastIdx - 1 : -1;
+      if (historyIdx >= 0 && out[historyIdx].role !== 'system') {
+        if (typeof out[historyIdx].content === 'string') {
+          out[historyIdx] = {
+            role: out[historyIdx].role,
+            content: toCachedMultipartContent(out[historyIdx].content)
+          };
+        } else if (Array.isArray(out[historyIdx].content) && out[historyIdx].content.length > 0) {
+          const clonedParts = out[historyIdx].content.map((p) => Object.assign({}, p));
+          let targetPartIdx = -1;
+          for (let k = clonedParts.length - 1; k >= 0; k--) {
+            if (clonedParts[k].type === 'text') {
+              targetPartIdx = k;
+              break;
+            }
+          }
+          if (targetPartIdx === -1) targetPartIdx = clonedParts.length - 1;
+          clonedParts[targetPartIdx].cache_control = { type: 'ephemeral' };
+          out[historyIdx] = {
+            role: out[historyIdx].role,
+            content: clonedParts
+          };
+        }
+      }
+    }
+
+    return out;
+  }
+
+  function mergeStreamUsage(prev, next) {
+    if (!next || typeof next !== 'object') return prev;
+    if (!prev) return Object.assign({}, next);
+    const merged = Object.assign({}, prev, next);
+    if (prev.prompt_tokens_details || next.prompt_tokens_details) {
+      merged.prompt_tokens_details = Object.assign(
+        {},
+        prev.prompt_tokens_details || {},
+        next.prompt_tokens_details || {}
+      );
+    }
+    if (prev.input_tokens_details || next.input_tokens_details) {
+      merged.input_tokens_details = Object.assign(
+        {},
+        prev.input_tokens_details || {},
+        next.input_tokens_details || {}
+      );
+    }
+    if (prev.completion_tokens_details || next.completion_tokens_details) {
+      merged.completion_tokens_details = Object.assign(
+        {},
+        prev.completion_tokens_details || {},
+        next.completion_tokens_details || {}
+      );
+    }
+    return merged;
+  }
+
+  function extractCachedTokensFromUsage(usage) {
+    if (!usage || typeof usage !== 'object') {
+      return { cachedTokens: 0, cacheWriteTokens: 0, reasoningTokens: 0 };
+    }
+    const details = usage.prompt_tokens_details || usage.input_tokens_details || {};
+    const compDetails = usage.completion_tokens_details || usage.output_tokens_details || {};
+    const rawCached =
+      details.cached_tokens !== undefined ? details.cached_tokens :
+      (usage.cache_read_input_tokens !== undefined ? usage.cache_read_input_tokens : usage.cached_tokens);
+    const rawWrite =
+      details.cache_write_tokens !== undefined ? details.cache_write_tokens :
+      usage.cache_creation_input_tokens;
+    const rawReasoning =
+      compDetails.reasoning_tokens !== undefined ? compDetails.reasoning_tokens :
+      usage.reasoning_tokens;
+
+    return {
+      cachedTokens: Math.max(0, Number(rawCached) || 0),
+      cacheWriteTokens: Math.max(0, Number(rawWrite) || 0),
+      reasoningTokens: Math.max(0, Number(rawReasoning) || 0)
+    };
+  }
+
+  function isCacheControlRejectionError(status, detail) {
+    if (status !== 400 && status !== 422) return false;
+    const lower = String(detail || '').toLowerCase();
+    return (
+      lower.includes('cache_control') ||
+      lower.includes('cache control') ||
+      lower.includes('ephemeral') ||
+      (lower.includes('content') && lower.includes('must be a string'))
+    );
+  }
+
+  function learnFromReasoningApiError(modelObj, sentThinking, rawDetail) {
+    if (!modelObj || !modelObj.id || !rawDetail) return null;
+    const lower = String(rawDetail).toLowerCase();
+
+    const isMandatoryErr =
+      (lower.includes('reasoning') && (lower.includes('mandatory') || lower.includes('cannot be disabled') || lower.includes('required'))) ||
+      (lower.includes('thinking') && (lower.includes('mandatory') || lower.includes('cannot be disabled')));
+
+    if (isMandatoryErr) {
+      const curLevels = Array.isArray(modelObj.thinkingLevels) ? modelObj.thinkingLevels.slice() : ['minimal', 'low', 'medium', 'high'];
+      let nextLevels = curLevels.filter((l) => l !== 'none');
+      if (sentThinking === 'minimal') {
+        nextLevels = nextLevels.filter((l) => l !== 'minimal');
+      }
+      if (nextLevels.length === 0) nextLevels = ['low', 'medium', 'high'];
+      saveModelCapsOverride(modelObj.id, { supportsReasoning: true, thinkingLevels: nextLevels });
+      const newObj = ALL_THINKING_LEVELS.find((t) => t.id === state.thinking) || { label: state.thinking };
+      return `Для модели ${modelObj.label} Thinking обязателен — недоступная опция скрыта из списка, уровень переключён на ${newObj.label}. Повторите запрос.\n(${rawDetail})`;
+    }
+
+    const isUnsupportedReasoningErr =
+      (lower.includes('reasoning') && (lower.includes('not supported') || lower.includes('does not support') || lower.includes('unsupported'))) &&
+      !lower.includes('effort');
+
+    if (isUnsupportedReasoningErr) {
+      saveModelCapsOverride(modelObj.id, { supportsReasoning: false, thinkingLevels: ['none'] });
+      return `Модель ${modelObj.label} не поддерживает Thinking — опция отключена автоматически. Повторите запрос.\n(${rawDetail})`;
+    }
+
+    const isEffortErr =
+      (lower.includes('reasoning') || lower.includes('effort') || lower.includes('thinking')) &&
+      (lower.includes('invalid') || lower.includes('unsupported') || lower.includes('not supported') || lower.includes('must be') || lower.includes('allowed') || lower.includes('expected'));
+
+    if (isEffortErr && sentThinking) {
+      // Try extracting explicit allowed effort names if error lists them
+      let nextLevels = [];
+      const enumTailMatch = lower.match(/(?:expected|one of|allowed|supported|valid)[^.\n]*/);
+      if (enumTailMatch) {
+        const segment = enumTailMatch[0];
+        nextLevels = VALID_EFFORT_ORDER.filter((lvl) => new RegExp(`\\b${lvl}\\b`).test(segment));
+      }
+      if (nextLevels.length === 0) {
+        const curLevels = Array.isArray(modelObj.thinkingLevels) ? modelObj.thinkingLevels.slice() : ['low', 'medium', 'high'];
+        nextLevels = curLevels.filter((l) => l !== sentThinking);
+      }
+      if (nextLevels.length === 0) nextLevels = ['low', 'medium', 'high'];
+      saveModelCapsOverride(modelObj.id, { supportsReasoning: true, thinkingLevels: nextLevels });
+      const newObj = ALL_THINKING_LEVELS.find((t) => t.id === state.thinking) || { label: state.thinking };
+      return `Уровень Thinking «${sentThinking}» недоступен для модели ${modelObj.label} — опция скрыта, переключено на ${newObj.label}. Повторите запрос.\n(${rawDetail})`;
+    }
+
+    return null;
+  }
+
+  function formatApiErrorForChat(status, rawDetail, usingFlex, modelLabel) {
+    const detail = String(rawDetail || '').trim();
+    const lower = detail.toLowerCase();
+
+    if (usingFlex) {
+      const looksLikeFlexRejection =
+        status === 400 ||
+        status === 404 ||
+        status === 422 ||
+        lower.includes('flex') ||
+        lower.includes('service_tier') ||
+        lower.includes('service tier') ||
+        lower.includes('tier') ||
+        lower.includes('no endpoints found') ||
+        lower.includes('no allowed providers') ||
+        lower.includes('unsupported') ||
+        lower.includes('not supported');
+
+      if (looksLikeFlexRejection) {
+        const suffix = detail ? `\n(${detail})` : '';
+        return `Режим Flex недоступен для модели ${modelLabel}. Отключите Flex в меню модели и повторите запрос.${suffix}`;
+      }
+    }
+
+    if (status === 401) {
+      return 'Неверный API ключ (401). Проверьте OpenRouter Key в меню слева.';
+    }
+    if (status === 402) {
+      return 'Недостаточно средств на балансе OpenRouter (402).';
+    }
+    if (status === 429) {
+      return `Превышен лимит запросов (429).${detail ? ' ' + detail : ''}`;
+    }
+
+    return `Ошибка API${status ? ` (${status})` : ''}: ${detail || 'не удалось получить ответ.'}`;
+  }
+
+  function setAssistantError(chat, aiMsg, errorText) {
+    aiMsg.liveThinking = null;
+    aiMsg.streaming = false;
+    aiMsg.isError = true;
+    aiMsg.plainText = errorText;
+    aiMsg.html = `<div class="msg-error-card">${escapeHtml(errorText).replace(/\n/g, '<br>')}</div>`;
+    persistChat(chat);
+  }
+
+  function startInlineUserEdit(msgId) {
+    if (state.micState !== 'idle') return;
+    const chat = getActiveChat();
+    if (!chat) return;
+    const msg = chat.messages.find((m) => m.id === msgId && m.role === 'user');
+    if (!msg) return;
+    if (APP.ui) APP.ui.closePopover();
+    if (APP.ui) APP.ui.setBottomPanel(null);
+    msg.collapsed = false;
+    state.editingMsgId = msg.id;
+    state.editingMsgDraft = msg.text || '';
+    APP.feed.render();
+  }
+
+  function cancelInlineUserEdit() {
+    if (!state.editingMsgId) return;
+    state.editingMsgId = null;
+    state.editingMsgDraft = '';
+    APP.feed.render();
+  }
+
+  async function submitInlineUserEdit(msgId) {
+    if (state.micState !== 'idle') return;
+    const chat = getActiveChat();
+    if (!chat) return;
+    const idx = chat.messages.findIndex((m) => m.id === msgId && m.role === 'user');
+    if (idx === -1) {
+      cancelInlineUserEdit();
+      return;
+    }
+
+    const newText = String(state.editingMsgDraft || '').trim();
+    if (!newText) {
+      showToast('Сообщение не может быть пустым');
+      return;
+    }
+
+    if (state.autoTts) {
+      if (APP.tts) APP.tts.unlockSync(true);
+    }
+
+    if (APP.ui) APP.ui.closePopover();
+    if (APP.ui) APP.ui.setBottomPanel(null);
+    if (APP.tts) APP.tts.stop();
+    abortGeneration(false, true);
+
+    const now = new Date();
+    const targetMsg = chat.messages[idx];
+    targetMsg.text = newText;
+    targetMsg.timestamp = formatCompactTimestamp(now);
+    targetMsg.collapsed = false;
+
+    if (idx === 0) {
+      chat.title = newText.slice(0, 32) + (newText.length > 32 ? '…' : '');
+    }
+    chat.date = `Сегодня · ${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
+    chat.messages = chat.messages.slice(0, idx + 1);
+
+    state.editingMsgId = null;
+    state.editingMsgDraft = '';
+    persistChat(chat);
+
+    await runAssistantCompletion(chat);
+  }
+
+  async function retryFromUserMessage(msgId) {
+    if (state.micState !== 'idle') return;
+    const chat = getActiveChat();
+    if (!chat) return;
+    const idx = chat.messages.findIndex((m) => m.id === msgId && m.role === 'user');
+    if (idx === -1) return;
+
+    if (state.autoTts) {
+      if (APP.tts) APP.tts.unlockSync(true);
+    }
+
+    if (APP.ui) APP.ui.closePopover();
+    if (APP.ui) APP.ui.setBottomPanel(null);
+    state.editingMsgId = null;
+    state.editingMsgDraft = '';
+    if (APP.tts) APP.tts.stop();
+    abortGeneration(false, true);
+
+    const now = new Date();
+    chat.date = `Сегодня · ${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
+    chat.messages = chat.messages.slice(0, idx + 1);
+    persistChat(chat);
+
+    await runAssistantCompletion(chat);
+  }
+
+  async function retryAssistantMessage(msgId) {
+    if (state.micState !== 'idle') return;
+    const chat = getActiveChat();
+    if (!chat) return;
+    const idx = chat.messages.findIndex((m) => m.id === msgId && m.role === 'assistant');
+    if (idx === -1) return;
+
+    const hasUserBefore = chat.messages.slice(0, idx).some(
+      (m) => m && m.role === 'user' && ((m.text || '').trim() || (Array.isArray(m.attachments) && m.attachments.length > 0))
+    );
+    if (!hasUserBefore) {
+      showToast('Нет исходного сообщения пользователя');
+      return;
+    }
+
+    if (state.autoTts) {
+      if (APP.tts) APP.tts.unlockSync(true);
+    }
+
+    if (APP.ui) APP.ui.closePopover();
+    if (APP.ui) APP.ui.setBottomPanel(null);
+    state.editingMsgId = null;
+    state.editingMsgDraft = '';
+    if (APP.tts) APP.tts.stop();
+    abortGeneration(false, true);
+
+    const now = new Date();
+    chat.date = `Сегодня · ${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
+    chat.messages = chat.messages.slice(0, idx);
+    persistChat(chat);
+
+    await runAssistantCompletion(chat);
+  }
+
+  async function handleSendOrStop() {
+    // Tapping Send during audio recording stops recording, runs STT, and immediately sends the result
+    if (state.micState === 'recording') {
+      if (APP.stt) APP.stt.stop(true);
+      return;
+    }
+    if (state.micState !== 'idle') return;
+    if (state.generatingMsgId) {
+      abortGeneration(true, true);
+      return;
+    }
+
+    const text = chatInput.value.trim();
+    const attachments = state.pendingAttachments.slice();
+    if (!text && attachments.length === 0) return;
+
+    // Unlock iOS Safari single <audio> synchronously inside Send tap when Auto TTS is enabled
+    if (state.autoTts) {
+      if (APP.tts) APP.tts.unlockSync(true);
+    }
+
+    if (APP.ui) APP.ui.setBottomPanel(null);
+    if (APP.ui) APP.ui.closePopover();
+    state.editingMsgId = null;
+    state.editingMsgDraft = '';
+
+    let chat = getActiveChat();
+    if (!chat) {
+      chat = createNewChatObject();
+      state.chats.unshift(chat);
+      sortChatsPinnedFirst();
+      state.activeChatId = chat.id;
+      persistSettings();
+    }
+
+    const now = new Date();
+    if (chat.messages.length === 0) {
+      if (text) {
+        chat.title = text.slice(0, 32) + (text.length > 32 ? '…' : '');
+      } else if (attachments.length > 0) {
+        const firstAtt = attachments[0];
+        const fallbackTitle = firstAtt.kind === 'image' ? `Фото: ${firstAtt.name}` : `Файл: ${firstAtt.name}`;
+        chat.title = fallbackTitle.slice(0, 32) + (fallbackTitle.length > 32 ? '…' : '');
+      }
+    }
+    chat.date = `Сегодня · ${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
+
+    chat.messages.push({
+      id: 'u-' + Date.now(),
+      role: 'user',
+      timestamp: formatCompactTimestamp(now),
+      collapsed: false,
+      text,
+      attachments: attachments.length > 0 ? attachments : undefined
+    });
+    persistChat(chat);
+
+    chatInput.value = '';
+    state.pendingAttachments = [];
+    if (APP.feed) APP.feed.renderAttachTray();
+    if (APP.ui) APP.ui.updateComposerLayout();
+
+    await runAssistantCompletion(chat);
+  }
+
+  async function runAssistantCompletion(chat) {
+    if (!chat) return;
+    const curModel = getCurrentModelObj();
+    const capturedModelId = curModel ? curModel.id : state.modelId;
+    const capturedModelLabel = curModel ? curModel.label : state.modelLabel;
+    const availableLevels = getAvailableThinkingLevels(curModel);
+    const capturedThinking = state.thinking;
+    const usingFlex = state.provider === 'openrouter' && Boolean(curModel && curModel.supportsFlex) && Boolean(state.flexEnabled);
+
+    const aiId = 'a-' + (Date.now() + 1);
+    const aiMsg = {
+      id: aiId,
+      role: 'assistant',
+      model: capturedModelLabel,
+      timestamp: formatCompactTimestamp(new Date()),
+      collapsed: false,
+      liveThinking: state.thinking !== 'none' ? 'Размышляю…' : 'Подключение…',
+      streaming: false,
+      isError: false,
+      plainText: '',
+      html: '',
+      images: [],
+      citations: []
+    };
+
+    const appendUniqueAiImage = (url, alt = '') => {
+      const cleanUrl = String(url || '').trim();
+      if (!cleanUrl || !APP.feed.isSafeImageUrl(cleanUrl)) return false;
+      if (aiMsg.images.some((im) => im.url === cleanUrl)) return false;
+      aiMsg.images.push({ url: cleanUrl, alt: String(alt || 'Изображение') });
+      return true;
+    };
+
+    const appendUniqueCitation = (url, title = '') => {
+      const cleanUrl = String(url || '').trim();
+      if (!/^https?:\/\//i.test(cleanUrl)) return;
+      if (aiMsg.citations.some((c) => c.url === cleanUrl)) return;
+      aiMsg.citations.push({ url: cleanUrl, title: String(title || '').trim() });
+    };
+
+    const collectMultimodalFromObj = (obj) => {
+      let textOut = '';
+      let addedImg = false;
+      if (!obj || typeof obj !== 'object') return { textOut, addedImg };
+
+      if (typeof obj.content === 'string') {
+        textOut += obj.content;
+      } else if (Array.isArray(obj.content)) {
+        obj.content.forEach((part) => {
+          if (!part) return;
+          if (typeof part === 'string') {
+            textOut += part;
+          } else if (part.type === 'text' && typeof part.text === 'string') {
+            textOut += part.text;
+          } else if (part.type === 'image_url' && part.image_url && part.image_url.url) {
+            if (appendUniqueAiImage(part.image_url.url, part.alt || '')) addedImg = true;
+          } else if (part.type === 'image' && (part.url || part.data)) {
+            const u = part.url || `data:${part.mime_type || 'image/png'};base64,${part.data}`;
+            if (appendUniqueAiImage(u, part.alt || '')) addedImg = true;
+          }
+        });
+      }
+
+      if (Array.isArray(obj.images)) {
+        obj.images.forEach((item) => {
+          if (!item) return;
+          if (typeof item === 'string') {
+            if (appendUniqueAiImage(item, '')) addedImg = true;
+          } else if (item.image_url && item.image_url.url) {
+            if (appendUniqueAiImage(item.image_url.url, item.alt || '')) addedImg = true;
+          } else if (item.url) {
+            if (appendUniqueAiImage(item.url, item.alt || '')) addedImg = true;
+          } else if (item.b64_json) {
+            const mime = item.mime_type || 'image/png';
+            if (appendUniqueAiImage(`data:${mime};base64,${item.b64_json}`, item.alt || '')) addedImg = true;
+          }
+        });
+      }
+
+      if (Array.isArray(obj.annotations)) {
+        obj.annotations.forEach((ann) => {
+          if (!ann) return;
+          if (ann.type === 'url_citation' && ann.url_citation && ann.url_citation.url) {
+            appendUniqueCitation(ann.url_citation.url, ann.url_citation.title || '');
+          } else if (ann.url) {
+            appendUniqueCitation(ann.url, ann.title || '');
+          }
+        });
+      }
+
+      return { textOut, addedImg };
+    };
+
+    const collectTopLevelCitations = (payloadObj) => {
+      if (!payloadObj || typeof payloadObj !== 'object') return;
+      if (Array.isArray(payloadObj.citations)) {
+        payloadObj.citations.forEach((cit) => {
+          if (typeof cit === 'string') appendUniqueCitation(cit, '');
+          else if (cit && cit.url) appendUniqueCitation(cit.url, cit.title || '');
+        });
+      }
+    };
+
+    chat.messages.push(aiMsg);
+
+    const endpoint = buildChatApiEndpoint();
+    if (endpoint.error) {
+      setAssistantError(chat, aiMsg, endpoint.error);
+      if (APP.ui) APP.ui.syncSendButton();
+      APP.feed.render(true);
+      return;
+    }
+
+    const controller = new AbortController();
+    state.abortController = controller;
+    state.generatingMsgId = aiId;
+    state.generatingChatId = chat.id;
+    if (APP.ui) APP.ui.syncSendButton();
+    APP.feed.render(true);
+
+    const usePromptCaching = Boolean(endpoint.isOpenRouter) && (!curModel || curModel.supportsPromptCaching !== false);
+
+    const outgoingMessages = buildChatRequestMessages(chat, aiId, usePromptCaching);
+    const sentPayloadChars = countRequestMessagesChars(outgoingMessages);
+
+    const requestBody = {
+      model: capturedModelId,
+      messages: outgoingMessages,
+      stream: true,
+      stream_options: { include_usage: true }
+    };
+
+    if (endpoint.isOpenRouter) {
+      // OpenRouter native flag to always include cached_tokens + exact discounted cost in SSE usage
+      requestBody.usage = { include: true };
+      // Stable per-chat identifier helps OpenRouter sticky-route to the same provider/replica for cache hits
+      if (chat && chat.id) {
+        requestBody.user = String(chat.id).slice(0, 128);
+      }
+    }
+
+    if (curModel && curModel.supportsReasoning) {
+      if (state.thinking === 'none' && availableLevels.some((l) => l.id === 'none')) {
+        requestBody.reasoning = { enabled: false };
+      } else if (state.thinking !== 'none') {
+        requestBody.reasoning = { effort: state.thinking };
+      }
+    }
+
+    if (usingFlex) {
+      requestBody.service_tier = 'flex';
+    }
+
+    const headers = {
+      'Content-Type': 'application/json',
+      Accept: 'text/event-stream'
+    };
+    if (endpoint.apiKey) {
+      headers.Authorization = `Bearer ${endpoint.apiKey}`;
+    }
+    if (endpoint.isOpenRouter) {
+      headers['HTTP-Referer'] = window.location.origin || 'https://localhost';
+      headers['X-Title'] = 'OpenRouter PWA';
+    }
+
+    let reasoningBuffer = '';
+    let finalUsage = null;
+    let streamError = null;
+
+    try {
+      let resp = await fetch(endpoint.url, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify(requestBody),
+        signal: controller.signal
+      });
+
+      captureRateLimitHeaders(resp.headers, capturedModelId);
+
+      if (!resp.ok) {
+        let detail = await parseResponseErrorText(resp);
+        if (state.generatingMsgId !== aiId) return;
+
+        // Safe auto-fallback if a specific model/endpoint rejects explicit cache_control blocks
+        if (usePromptCaching && isCacheControlRejectionError(resp.status, detail)) {
+          saveModelCapsOverride(capturedModelId, { supportsPromptCaching: false });
+          requestBody.messages = buildChatRequestMessages(chat, aiId, false);
+          resp = await fetch(endpoint.url, {
+            method: 'POST',
+            headers,
+            body: JSON.stringify(requestBody),
+            signal: controller.signal
+          });
+          captureRateLimitHeaders(resp.headers, capturedModelId);
+          if (!resp.ok) {
+            detail = await parseResponseErrorText(resp);
+            if (state.generatingMsgId !== aiId) return;
+          }
+        }
+
+        if (!resp.ok) {
+          const learnedMsg = (resp.status === 400 || resp.status === 422)
+            ? learnFromReasoningApiError(curModel, capturedThinking, detail)
+            : null;
+          setAssistantError(chat, aiMsg, learnedMsg || formatApiErrorForChat(resp.status, detail, usingFlex, capturedModelLabel));
+          return;
+        }
+      }
+
+      const contentType = (resp.headers.get('content-type') || '').toLowerCase();
+
+      // Fallback if provider returned non-streaming JSON response
+      if (contentType.includes('application/json') || !resp.body || !resp.body.getReader) {
+        const data = await resp.json();
+        if (state.generatingMsgId !== aiId) return;
+        if (data && data.error) {
+          const msg = data.error.message || JSON.stringify(data.error);
+          setAssistantError(chat, aiMsg, formatApiErrorForChat(data.error.code || 0, msg, usingFlex, capturedModelLabel));
+          return;
+        }
+        collectTopLevelCitations(data);
+        const choice = data && data.choices && data.choices[0];
+        const extracted = collectMultimodalFromObj(choice && choice.message);
+        const content = extracted.textOut;
+        if (data && data.usage) finalUsage = mergeStreamUsage(finalUsage, data.usage);
+        aiMsg.liveThinking = null;
+        aiMsg.streaming = false;
+        aiMsg.plainText = content;
+        aiMsg.html = APP.feed.renderMarkdown(content, false);
+        persistChat(chat);
+      } else {
+        const reader = resp.body.getReader();
+        const decoder = new TextDecoder('utf-8');
+        let sseBuffer = '';
+
+        const processSseLine = (rawLine) => {
+          const line = rawLine.trim();
+          if (!line || line.startsWith(':')) return;
+          if (!line.startsWith('data:')) return;
+          const dataStr = line.slice(5).trim();
+          if (!dataStr || dataStr === '[DONE]') return;
+
+          let parsed;
+          try {
+            parsed = JSON.parse(dataStr);
+          } catch (_) {
+            return;
+          }
+
+          if (parsed && parsed.error) {
+            const errMsg = parsed.error.message || (parsed.error.metadata && parsed.error.metadata.raw) || 'Ошибка потока';
+            streamError = { code: parsed.error.code || 0, message: errMsg };
+            return;
+          }
+
+          if (parsed && parsed.usage) {
+            finalUsage = mergeStreamUsage(finalUsage, parsed.usage);
+          }
+          collectTopLevelCitations(parsed);
+
+          const choice = parsed && parsed.choices && parsed.choices[0];
+          if (!choice) return;
+          const delta = choice.delta || choice.message || {};
+
+          const reasoningChunk = extractReasoningDelta(delta);
+          if (reasoningChunk && !aiMsg.plainText && aiMsg.images.length === 0) {
+            reasoningBuffer += reasoningChunk;
+            aiMsg.liveThinking = formatLiveThinkingSnippet(reasoningBuffer);
+            APP.feed.scheduleStreamUpdate(aiMsg);
+          }
+
+          const { textOut: contentChunk, addedImg } = collectMultimodalFromObj(delta);
+          if (contentChunk || addedImg) {
+            if (aiMsg.liveThinking !== null) {
+              aiMsg.liveThinking = null;
+            }
+            aiMsg.streaming = true;
+            if (contentChunk) aiMsg.plainText += contentChunk;
+            APP.feed.scheduleStreamUpdate(aiMsg);
+          }
+        };
+
+        while (true) {
+          const { value, done } = await reader.read();
+          if (state.generatingMsgId !== aiId) {
+            try { await reader.cancel(); } catch (_) {}
+            return;
+          }
+          if (done) break;
+
+          sseBuffer += decoder.decode(value, { stream: true });
+          const lines = sseBuffer.split('\n');
+          sseBuffer = lines.pop() || '';
+
+          for (let i = 0; i < lines.length; i++) {
+            processSseLine(lines[i]);
+            if (streamError) break;
+          }
+          if (streamError) {
+            try { await reader.cancel(); } catch (_) {}
+            break;
+          }
+        }
+
+        if (!streamError && sseBuffer.trim()) {
+          processSseLine(sseBuffer);
+        }
+
+        if (state.generatingMsgId !== aiId) return;
+
+        if (streamError) {
+          if (aiMsg.plainText.trim()) {
+            aiMsg.plainText += `\n\n[${formatApiErrorForChat(streamError.code, streamError.message, usingFlex, capturedModelLabel)}]`;
+            aiMsg.liveThinking = null;
+            aiMsg.streaming = false;
+            aiMsg.html = APP.feed.renderMarkdown(aiMsg.plainText, false);
+            persistChat(chat);
+          } else {
+            setAssistantError(chat, aiMsg, formatApiErrorForChat(streamError.code, streamError.message, usingFlex, capturedModelLabel));
+          }
+        } else {
+          aiMsg.liveThinking = null;
+          aiMsg.streaming = false;
+          if (!aiMsg.plainText.trim() && aiMsg.images.length === 0) {
+            setAssistantError(chat, aiMsg, 'Модель вернула пустой ответ.');
+          } else {
+            aiMsg.html = APP.feed.renderMarkdown(aiMsg.plainText, false);
+            persistChat(chat);
+          }
+        }
+      }
+
+      // Log usage (including cached_tokens & discounted cost) into 24h IndexedDB store + message metadata
+      if (!aiMsg.isError && curModel) {
+        const promptTok = Number(finalUsage && finalUsage.prompt_tokens) || 0;
+        const compTok = Number(finalUsage && finalUsage.completion_tokens) || 0;
+        const totalTok = Number(finalUsage && finalUsage.total_tokens) || (promptTok + compTok);
+        const { cachedTokens, cacheWriteTokens, reasoningTokens } = extractCachedTokensFromUsage(finalUsage);
+        const uncachedPromptTok = Math.max(0, promptTok - cachedTokens);
+
+        let costUsd = 0;
+        if (finalUsage && typeof finalUsage.cost === 'number') {
+          costUsd = finalUsage.cost;
+        } else if (curModel.pricing) {
+          const pPrice = curModel.pricing.prompt || 0;
+          const cPrice = curModel.pricing.completion || 0;
+          const readPrice = typeof curModel.pricing.cacheRead === 'number' && curModel.pricing.cacheRead >= 0
+            ? curModel.pricing.cacheRead
+            : pPrice * 0.1;
+          const writePrice = typeof curModel.pricing.cacheWrite === 'number' && curModel.pricing.cacheWrite > 0
+            ? curModel.pricing.cacheWrite
+            : 0;
+          costUsd =
+            uncachedPromptTok * pPrice +
+            cachedTokens * readPrice +
+            cacheWriteTokens * writePrice +
+            compTok * cPrice;
+        }
+
+        if (promptTok > 0 || compTok > 0) {
+          aiMsg.usage = {
+            promptTokens: promptTok,
+            completionTokens: compTok,
+            reasoningTokens,
+            cachedTokens,
+            cacheWriteTokens,
+            sentChars: sentPayloadChars,
+            cost: costUsd
+          };
+          persistChat(chat);
+        }
+
+        recordUsageEntry({
+          type: 'chat',
+          modelId: capturedModelId,
+          modelLabel: capturedModelLabel,
+          tokens: totalTok,
+          promptTokens: promptTok,
+          completionTokens: compTok,
+          cachedTokens,
+          cacheWriteTokens,
+          cost: costUsd,
+          isFree: Boolean(curModel.isFree)
+        });
+        scheduleBalanceRefreshAfterRequest();
+      }
+    } catch (err) {
+      if (state.generatingMsgId !== aiId || (err && err.name === 'AbortError')) {
+        return;
+      }
+      const errMsg = err && err.message ? err.message : 'Сбой сети';
+      if (aiMsg.plainText.trim()) {
+        aiMsg.liveThinking = null;
+        aiMsg.streaming = false;
+        aiMsg.plainText += `\n\n[Соединение прервано: ${errMsg}]`;
+        aiMsg.html = APP.feed.renderMarkdown(aiMsg.plainText, false);
+        persistChat(chat);
+      } else {
+        setAssistantError(chat, aiMsg, `Ошибка соединения: ${errMsg}`);
+      }
+    } finally {
+      if (state.generatingMsgId === aiId) {
+        if (state.streamRafId) {
+          cancelAnimationFrame(state.streamRafId);
+          state.streamRafId = null;
+        }
+        state.abortController = null;
+        state.generatingMsgId = null;
+        state.generatingChatId = null;
+        if (APP.ui) APP.ui.syncSendButton();
+
+        const isNearBottom = (chatFeed.scrollHeight - chatFeed.scrollTop - chatFeed.clientHeight) < 120;
+        if (state.activeChatId === chat.id) {
+          APP.feed.render(isNearBottom);
+        }
+
+        if (!aiMsg.isError && aiMsg.plainText) {
+          bus.emit('ai:done', { msgId: aiId });
+        }
+      }
+    }
+  }
+
+  sendBtn.addEventListener('click', handleSendOrStop);
+
+  bus.on('usage:added', () => scheduleBalanceRefreshAfterRequest());
+
+  APP.chat = {
+    sendOrStop: handleSendOrStop,
+    abort: abortGeneration,
+    cancelStreamHandle: cancelActiveStreamHandle,
+    startEdit: startInlineUserEdit,
+    cancelEdit: cancelInlineUserEdit,
+    submitEdit: submitInlineUserEdit,
+    retryUser: retryFromUserMessage,
+    retryAssistant: retryAssistantMessage,
+    getCurrentModel: getCurrentModelObj,
+    getAvailableThinkingLevels,
+    coerceThinking: coerceThinkingForModel,
+    applySelectedModel,
+    deriveThinkingLevels,
+    applyModelCapsOverride,
+    isBatchModelMeta,
+    fetchModels: fetchGeminiModelsFromOpenRouter,
+    fetchBalance: fetchOpenRouterBalance,
+    scheduleBalanceRefresh: scheduleBalanceRefreshAfterRequest,
+    getDisplayBalance: getAccountDisplayBalance,
+    getDailyFreeQuotaLimit,
+    getResetCountdownHHMM,
+    aggregateUsage24h
+  };
+})(window.APP = window.APP || {});
