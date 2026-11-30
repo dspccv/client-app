@@ -5,7 +5,7 @@
   const { ttsScrubBar, scrubPlayBtn } = dom;
   const {
     OPENROUTER_API_BASE, TTS_MODELS, ELEVEN_BYOK_MODEL_ID,
-    GEMINI_VOICES, GROK_FALLBACK_VOICES, MISTRAL_VOXTRAL3_FALLBACK_VOICES, MISTRAL_MINI_FALLBACK_VOICES,
+    GEMINI_VOICES, GROK_FALLBACK_VOICES, MISTRAL_VOXTRAL3_FALLBACK_VOICES, MISTRAL_MINI_FALLBACK_VOICES, HEYGEN_FALLBACK_VOICES,
     ELEVENLABS_OPENROUTER_FALLBACK_VOICES, ELEVENLABS_BYOK_FALLBACK_VOICES,
     ICONS, TTS_IR_PAIRED, TTS_IR_RE, TTS_STRIP_RE, TTS_ANY_TOKEN_RE
   } = cfg;
@@ -116,6 +116,9 @@
 
     const prof = getTtsProfile(ttsId);
     if (prof.provider === 'fish') return [];
+    if (prof.provider === 'heygen') {
+      return HEYGEN_FALLBACK_VOICES.map((v) => ({ id: v, name: v }));
+    }
     if (prof.provider === 'mistral') {
       const fb = String(ttsId || '').includes('2603')
         ? MISTRAL_MINI_FALLBACK_VOICES
@@ -205,7 +208,8 @@
     if (state.ttsFormatOverrides && Object.prototype.hasOwnProperty.call(state.ttsFormatOverrides, ttsId)) {
       return state.ttsFormatOverrides[ttsId];
     }
-    // OpenRouter: wav is exclusively supported by Gemini TTS; prefer profile default first
+    // OpenRouter: HeyGen is strictly 44.1 kHz mono PCM only; Gemini TTS prefers WAV
+    if (prof.provider === 'heygen') return 'pcm';
     if (prof.provider === 'gemini') return 'wav';
     const advertised = state.ttsFormatsByModel && state.ttsFormatsByModel[ttsId];
     if (Array.isArray(advertised) && advertised.length > 0) {
@@ -222,7 +226,8 @@
 
   function saveTtsFormatOverride(ttsId, fmt) {
     if (!ttsId) return;
-    if (getTtsProfile(ttsId).provider === 'fish') return;
+    const p = getTtsProfile(ttsId).provider;
+    if (p === 'fish' || p === 'heygen') return;
     state.ttsFormatOverrides[ttsId] = fmt;
     idbPut('kv', { key: 'ttsFormatOverrides', value: state.ttsFormatOverrides });
   }
@@ -422,7 +427,7 @@
     const bitsPerSample = 16;
     const blockAlign = numChannels * (bitsPerSample / 8);
     const byteRate = sampleRate * blockAlign;
-    const dataSize = pcmBytes.byteLength;
+    const dataSize = pcmBytes.byteLength - (pcmBytes.byteLength % blockAlign);
     const wavBuf = new ArrayBuffer(44 + dataSize);
     const view = new DataView(wavBuf);
     const writeStr = (off, s) => {
@@ -441,7 +446,7 @@
     view.setUint16(34, bitsPerSample, true);
     writeStr(36, 'data');
     view.setUint32(40, dataSize, true);
-    new Uint8Array(wavBuf, 44).set(new Uint8Array(pcmBytes));
+    new Uint8Array(wavBuf, 44).set(new Uint8Array(pcmBytes, 0, dataSize));
     return wavBuf;
   }
 
@@ -562,7 +567,7 @@
     if (
       fallbackPcmRate > 0 &&
       !looksLikeCompressedAudioBytes(rawArrayBuf) &&
-      (!contentType || contentType.includes('pcm') || contentType.includes('octet-stream'))
+      (!contentType || contentType.includes('pcm') || contentType.includes('l16') || contentType.includes('raw') || contentType.includes('octet-stream'))
     ) {
       const wrapped = wrapPcm16ToWav(rawArrayBuf, fallbackPcmRate, 1);
       const meta = parseWavHeaderMetadata(wrapped);
@@ -1541,19 +1546,18 @@
     return btoa(bin);
   }
 
-  async function buildSingleReferenceAudioDataUrl(samples) {
+  async function buildSingleReferenceAudioDataUrl(samples, maxSecLimit = 30) {
     if (!Array.isArray(samples) || samples.length === 0) return '';
     if (samples.length === 1) return samples[0].dataUrl;
 
-    const key = 'v2|' + samples.map((s) => `${s.id}:${s.size}`).join('|');
+    const maxSec = Math.max(10, Math.min(180, Number(maxSecLimit) || 30));
+    const key = `v2|${maxSec}|` + samples.map((s) => `${s.id}:${s.size}`).join('|');
     if (key === cachedMergedSampleKey && cachedMergedSampleDataUrl) {
       return cachedMergedSampleDataUrl;
     }
 
     // Merge 2-3 samples cleanly via Web Audio OfflineAudioContext.startRendering() at native 44.1 kHz
-    // (proper anti-aliased CoreAudio resampling, zero Math.floor decimation, <= 30s cap).
     const targetRate = NATIVE_MP3_DECODE_RATE;
-    const maxSec = 30;
     const gapSec = 0.25;
     const decodedBufs = [];
 
@@ -1820,10 +1824,10 @@
         headers['X-Title'] = 'OpenRouter PWA';
       }
 
-      // Prepare stateless voice cloning reference (Fish Audio & Mistral Voxtral) once before format loop
+      // Prepare stateless voice cloning reference (Fish Audio & HeyGen Voice) once before format loop
       let inputReferences = null;
       if (prof.caps && prof.caps.samples && Array.isArray(samples) && samples.length > 0) {
-        const refDataUrl = await buildSingleReferenceAudioDataUrl(samples);
+        const refDataUrl = await buildSingleReferenceAudioDataUrl(samples, prof.maxSampleSec || 30);
         if (refDataUrl) {
           inputReferences = [{ type: 'input_audio', input_audio: { data: refDataUrl } }];
           if (prof.caps.sampleTranscript) {
@@ -1838,7 +1842,9 @@
       const attemptOrder = [];
       const primaryFmt = resolvePreferredTtsFormat(ttsId);
       attemptOrder.push(primaryFmt);
-      const fallbackFmts = prof.provider === 'gemini' ? ['wav', 'pcm', ''] : ['mp3', 'pcm', ''];
+      const fallbackFmts = prof.provider === 'gemini'
+        ? ['wav', 'pcm', '']
+        : (prof.provider === 'heygen' ? ['pcm', ''] : ['mp3', 'pcm', '']);
       fallbackFmts.forEach((cand) => {
         if (!attemptOrder.includes(cand)) attemptOrder.push(cand);
       });
@@ -1856,7 +1862,7 @@
 
         const chosenFmt = attemptOrder[aIdx];
         usedFmt = chosenFmt || 'auto';
-        fallbackPcmRate = chosenFmt === 'pcm' ? (prof.pcmRate || 24000) : 0;
+        fallbackPcmRate = (chosenFmt === 'pcm' || prof.format === 'pcm') ? (prof.pcmRate || 24000) : 0;
 
         // Server ALWAYS produces 1.0x unpitched audio; client WAV engine handles Speed & Pitch
         const payload = {

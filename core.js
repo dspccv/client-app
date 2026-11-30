@@ -80,6 +80,9 @@
     { id: 'x-ai/grok-voice-tts-1.0', name: 'Grok Voice TTS 1.0', usdPer1MChars: 15 },
     { id: 'elevenlabs/eleven-v4-turbo', name: 'Eleven v4 Turbo', usdPer1MChars: 40 },
     { id: 'elevenlabs-byok', name: 'ElevenLabs BYOK', usdPer1MChars: 0 },
+    { id: 'heygen/heygen-voice-1', name: 'HeyGen Voice', usdPer1MChars: 15 },
+    { id: 'heygen/heygen-voice-1-turbo', name: 'HeyGen Voice Turbo', usdPer1MChars: 4 },
+    { id: 'heygen/heygen-voice-1-turbo:free', name: 'HeyGen Voice Turbo (free)', usdPer1MChars: 0 },
     { id: 'mistralai/voxtral-mini-tts-3-0', name: 'Mistral Voxtral TTS 3', usdPer1MChars: 13 },
     { id: 'mistralai/voxtral-mini-tts-2603', name: 'Mistral Voxtral Mini TTS', usdPer1MChars: 16 },
     { id: 'fish-audio/drama-3', name: 'Fish Audio Drama 3', usdPer1MChars: 10 },
@@ -150,6 +153,19 @@
       pcmRate: 24000,
       sendServerSpeed: false,
       chunk: { firstMax: 450, firstMin: 240, max: 650 },
+      caps: { voice: true, voiceId: false, samples: false, sampleTranscript: false, temperature: false, topP: false, topK: false, seed: false },
+      ranges: { tempMin: 0.0, tempMax: 2.0, topPMin: 0.01, topPMax: 1.0, topKMin: 1, topKMax: 100 },
+      defaults: { temperature: 1.00, topP: 0.95, topK: 40 }
+    },
+    heygen: {
+      provider: 'heygen',
+      optionSlug: 'heygen',
+      tagMode: 'none',
+      format: 'pcm',
+      pcmRate: 44100,
+      maxSampleSec: 180,
+      sendServerSpeed: false,
+      chunk: { firstMax: 420, firstMin: 220, max: 680 },
       caps: { voice: true, voiceId: false, samples: true, sampleTranscript: false, temperature: false, topP: false, topK: false, seed: false },
       ranges: { tempMin: 0.0, tempMax: 2.0, topPMin: 0.01, topPMax: 1.0, topKMin: 1, topKMax: 100 },
       defaults: { temperature: 1.00, topP: 0.95, topK: 40 }
@@ -159,6 +175,7 @@
   function getTtsProfile(ttsId) {
     const id = String(ttsId || '').toLowerCase();
     if (id.startsWith('fish-audio/') || id.includes('fish')) return TTS_PROFILES.fish;
+    if (id.startsWith('heygen/') || id.includes('heygen')) return TTS_PROFILES.heygen;
     if (id.startsWith('mistralai/') || id.includes('voxtral')) return TTS_PROFILES.mistral;
     if (id.includes('grok') || id.startsWith('x-ai/')) return TTS_PROFILES.grok;
     if (id === 'elevenlabs-byok' || id.startsWith('elevenlabs/')) return TTS_PROFILES.eleven;
@@ -313,6 +330,7 @@
 
   const MISTRAL_VOXTRAL3_FALLBACK_VOICES = ['voice_3150', 'voice_478', 'voice_447'];
   const MISTRAL_MINI_FALLBACK_VOICES = ['en_paul_neutral'];
+  const HEYGEN_FALLBACK_VOICES = ['nadine'];
 
   const ELEVENLABS_OPENROUTER_FALLBACK_VOICES = [
     'Rachel', 'Aria', 'Roger', 'Sarah', 'Charlie',
@@ -1189,7 +1207,7 @@
     ALL_THINKING_LEVELS, FALLBACK_GEMINI_MODELS,
     TTS_MODELS, TTS_PROFILES, ELEVEN_BYOK_MODEL_ID, TTS_SAMPLING_DEFAULTS,
     STT_MODELS, MORPH_MODES,
-    GEMINI_VOICES, GROK_FALLBACK_VOICES, MISTRAL_VOXTRAL3_FALLBACK_VOICES, MISTRAL_MINI_FALLBACK_VOICES,
+    GEMINI_VOICES, GROK_FALLBACK_VOICES, MISTRAL_VOXTRAL3_FALLBACK_VOICES, MISTRAL_MINI_FALLBACK_VOICES, HEYGEN_FALLBACK_VOICES,
     ELEVENLABS_OPENROUTER_FALLBACK_VOICES, ELEVENLABS_BYOK_FALLBACK_VOICES,
     ICONS,
     TTS_IR_EVENTS, TTS_IR_PAIRED, TTS_IR_ALL, TTS_LEGACY_TAGS,

@@ -963,7 +963,7 @@
   let dspCompVal = null;
 
   const MAX_VOICE_SAMPLES = 3;
-  const MAX_VOICE_SAMPLE_BYTES = 4 * 1024 * 1024;
+  const MAX_VOICE_SAMPLE_BYTES = 6 * 1024 * 1024;
 
   function injectAudioPanelExtraStyles() {
     if (document.getElementById('audioPanelExtraStyles')) return;
@@ -1426,7 +1426,7 @@
       const f = files[i];
       if (!f) continue;
       if (f.size > MAX_VOICE_SAMPLE_BYTES) {
-        showToast(`${f.name}: больше 4 МБ`);
+        showToast(`${f.name}: больше 6 МБ`);
         continue;
       }
       const mime = (f.type || '').toLowerCase();
