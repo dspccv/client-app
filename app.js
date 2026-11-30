@@ -881,7 +881,38 @@
     mediaStream: null,
     mediaRecorder: null,
     recordedChunks: [],
-    recordedMimeType: ''
+    recordedMimeType: '',
+
+    devTools: {
+      patchMode: false,
+      accordionOpen: false,
+      ghAccordionOpen: false,
+      files: {
+        html: { slot: 'html', targetPath: 'index.html', inAi: true, file: null },
+        js: { slot: 'js', targetPath: 'app.js', inAi: true, file: null }
+      },
+      backups: [],
+      github: {
+        token: '',
+        repo: '',
+        branch: 'main'
+      },
+      pushJobs: {
+        html: { phase: 'idle', label: '', detail: '', commitSha: '', startedAt: 0, pollTimer: null, tickTimer: null },
+        js: { phase: 'idle', label: '', detail: '', commitSha: '', startedAt: 0, pollTimer: null, tickTimer: null }
+      },
+      backupPushJob: { id: null, slot: null },
+      previewSyncKeys: true,
+      preview: {
+        open: false,
+        errorsOpen: false,
+        token: '',
+        jsBlobUrl: null,
+        errors: [],
+        liveHtmlCache: null,
+        liveJsCache: null
+      }
+    }
   };
 
   /* =========================================================================
@@ -910,7 +941,9 @@
       activeVoicePresetId: state.activeVoicePresetId,
       voicePresets: state.voicePresets,
       activePersonaIndex: state.activePersonaIndex,
-      personas: state.personas
+      personas: state.personas,
+      devPatchMode: Boolean(state.devTools && state.devTools.patchMode),
+      devPreviewSyncKeys: Boolean(state.devTools && state.devTools.previewSyncKeys)
     };
   }
 
@@ -951,7 +984,8 @@
         attachments: Array.isArray(m.attachments) && m.attachments.length > 0 ? m.attachments : undefined,
         images: Array.isArray(m.images) && m.images.length > 0 ? m.images : undefined,
         citations: Array.isArray(m.citations) && m.citations.length > 0 ? m.citations : undefined,
-        usage: m.usage || undefined
+        usage: m.usage || undefined,
+        devPatch: m.devPatch || undefined
       }))
     };
   }
@@ -2378,6 +2412,891 @@
       .voice-name-input {
         height: 38px !important;
       }
+
+      /* Developer Tools Drawer Accordion, Two-Slot, GitHub Push & Modal UI */
+      .dev-hdr-badge {
+        font-size: 11px;
+        font-weight: 600;
+        letter-spacing: 0.03em;
+        padding: 2px 7px;
+        border-radius: 9999px;
+        background-color: var(--bg-drawer-tab-active, #2d3036);
+        color: var(--text-level, #8e9196);
+        display: none;
+      }
+      .dev-hdr-badge.visible {
+        display: inline-flex;
+        align-items: center;
+      }
+      .dev-hdr-badge.is-live {
+        background-color: #1f3a29;
+        color: #8be0a9;
+      }
+      .dev-acc-head {
+        cursor: pointer;
+      }
+      .dev-acc-title-wrap {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        min-width: 0;
+      }
+      .dev-acc-title-text {
+        transition: color 0.16s ease;
+      }
+      .dev-acc-head.is-dev-off .dev-acc-title-text,
+      .dev-acc-head.is-dev-off .chev {
+        color: var(--text-disabled, #5a5d66);
+      }
+      .dev-hdr-check-btn {
+        width: 26px;
+        height: 26px;
+        margin: -4px -2px -4px 0;
+        flex-shrink: 0;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        border-radius: 7px;
+      }
+      .dev-hdr-check-btn:active .dev-hdr-check-box {
+        transform: scale(0.9);
+      }
+      .dev-hdr-check-box {
+        width: 18px;
+        height: 18px;
+        border-radius: 5px;
+        background-color: var(--bg-checkbox-off, #2a2c32);
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        transition: background-color 0.14s ease, transform 0.12s ease;
+      }
+      .dev-hdr-check-box svg {
+        width: 11px;
+        height: 11px;
+        stroke: var(--pill-light-text, #111215);
+        fill: none;
+        stroke-width: 2.8;
+        stroke-linecap: round;
+        stroke-linejoin: round;
+        opacity: 0;
+        transform: scale(0.6);
+        transition: opacity 0.14s ease, transform 0.14s ease;
+      }
+      .dev-hdr-check-btn.is-on .dev-hdr-check-box {
+        background-color: var(--pill-light-bg, #e3e3e3);
+      }
+      .dev-hdr-check-btn.is-on .dev-hdr-check-box svg {
+        opacity: 1;
+        transform: scale(1);
+      }
+      .dev-tools-body {
+        padding: 2px 11px 12px;
+        display: flex;
+        flex-direction: column;
+        gap: 10px;
+        transition: opacity 0.16s ease, filter 0.16s ease;
+      }
+      .dev-tools-body.is-dev-disabled {
+        opacity: 0.36;
+        filter: grayscale(1);
+        pointer-events: none;
+      }
+      .dev-file-card {
+        display: flex;
+        flex-direction: column;
+        gap: 7px;
+        padding: 9px 10px;
+        border-radius: 12px;
+        background-color: var(--bg-drawer-input, #111113);
+      }
+      .dev-slot-head {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 6px;
+        min-width: 0;
+      }
+      .dev-slot-title-wrap {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        min-width: 0;
+        flex: 1;
+      }
+      .dev-slot-badge {
+        flex-shrink: 0;
+        font-size: 10px;
+        font-weight: 600;
+        letter-spacing: 0.04em;
+        padding: 2px 6px;
+        border-radius: 6px;
+        background-color: var(--bg-drawer-tab-active, #2d3036);
+        color: var(--menu-active-text, #f1f3f6);
+      }
+      .dev-file-meta {
+        display: flex;
+        flex-direction: column;
+        min-width: 0;
+        flex: 1;
+      }
+      .dev-file-name {
+        font-family: var(--font-mono, monospace);
+        font-size: 12.5px;
+        font-weight: 500;
+        color: var(--menu-active-text, #f1f3f6);
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+        line-height: 1.25;
+      }
+      .dev-file-name.is-empty {
+        font-family: var(--font-sans, sans-serif);
+        font-weight: 400;
+        color: var(--text-meta, #6e717a);
+      }
+      .dev-file-size {
+        font-size: 11px;
+        color: var(--text-meta, #6e717a);
+        font-variant-numeric: tabular-nums;
+        line-height: 1.2;
+      }
+      .dev-inai-pill {
+        flex-shrink: 0;
+        height: 24px;
+        padding: 0 8px;
+        border-radius: 9999px;
+        background-color: var(--bg-checkbox-off, #2a2c32);
+        color: var(--text-level, #8e9196);
+        font-size: 11px;
+        font-weight: 600;
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+        transition: background-color 0.14s ease, color 0.14s ease, transform 0.1s ease;
+      }
+      .dev-inai-pill:active {
+        transform: scale(0.95);
+      }
+      .dev-inai-pill.is-on {
+        background-color: var(--save-bg, #cfd2da);
+        color: var(--save-fg, #121316);
+      }
+      .dev-dommap-hint {
+        font-size: 11px;
+        color: var(--text-level, #8e9196);
+        background-color: var(--bg-drawer-plaque, #1a1b1f);
+        padding: 4px 8px;
+        border-radius: 8px;
+        display: none;
+      }
+      .dev-dommap-hint.visible {
+        display: block;
+      }
+      .dev-btn-row-2 {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 5px;
+      }
+      .dev-btn-row-3 {
+        display: grid;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        gap: 5px;
+      }
+      .dev-btn {
+        height: 30px;
+        padding: 0 8px;
+        border-radius: 9px;
+        background-color: var(--bg-drawer-tab-active, #2d3036);
+        color: var(--menu-active-text, #f1f3f6);
+        font-size: 12px;
+        font-weight: 500;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        transition: background-color 0.12s ease, color 0.12s ease, opacity 0.12s ease, transform 0.1s ease;
+      }
+      .dev-btn:active {
+        background-color: var(--composer-btn, #3e414c);
+        transform: scale(0.97);
+      }
+      .dev-btn:disabled {
+        opacity: 0.36;
+        pointer-events: none;
+      }
+      .dev-btn.is-primary {
+        background-color: var(--save-bg, #cfd2da);
+        color: var(--save-fg, #121316);
+      }
+      .dev-btn.is-danger {
+        color: #f0a7ac;
+      }
+      .dev-btn.is-push-busy,
+      .dev-patch-push-btn.is-push-busy,
+      .dev-mini-btn.is-push-busy {
+        background-color: #2f2c1c;
+        color: #f0d788;
+      }
+      .dev-btn.is-push-live,
+      .dev-patch-push-btn.is-push-live,
+      .dev-mini-btn.is-push-live {
+        background-color: #1c3827;
+        color: #9be7b5;
+      }
+      .dev-btn.is-push-err,
+      .dev-patch-push-btn.is-push-err,
+      .dev-mini-btn.is-push-err {
+        background-color: #3a1d21;
+        color: #f4b2b7;
+      }
+      .dev-push-detail {
+        font-size: 11px;
+        line-height: 1.3;
+        color: var(--text-level, #8e9196);
+        padding: 4px 8px;
+        border-radius: 8px;
+        background-color: var(--bg-drawer-plaque, #1a1b1f);
+        display: none;
+        word-break: break-word;
+      }
+      .dev-push-detail.visible {
+        display: block;
+      }
+      .dev-push-detail.is-live {
+        color: #9be7b5;
+        background-color: #15261c;
+      }
+      .dev-push-detail.is-err {
+        color: #f4b2b7;
+        background-color: #291619;
+      }
+
+      /* Collapsible GitHub Settings Sub-card inside Developer Tools */
+      .dev-gh-card {
+        border-radius: 12px;
+        background-color: var(--bg-drawer-input, #111113);
+        overflow: hidden;
+      }
+      .dev-gh-trigger {
+        width: 100%;
+        padding: 9px 10px;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        font-size: 13px;
+        font-weight: 500;
+        color: var(--text-header, #e3e3e3);
+      }
+      .dev-gh-trigger .chev {
+        width: 13px;
+        height: 13px;
+        color: var(--text-level, #8e9196);
+        transition: transform 0.2s ease;
+      }
+      .dev-gh-trigger.open .chev {
+        transform: rotate(180deg);
+      }
+      .dev-gh-status-pill {
+        font-size: 11px;
+        font-weight: 500;
+        color: var(--text-meta, #6e717a);
+      }
+      .dev-gh-status-pill.is-ready {
+        color: #8be0a9;
+      }
+      .dev-gh-body {
+        padding: 0 10px 10px;
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+      }
+      .dev-gh-card .input-wrap {
+        background-color: var(--bg-drawer-plaque, #1a1b1f);
+        height: 36px;
+      }
+
+      /* Backups list */
+      .dev-backups-wrap {
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+      }
+      .dev-backups-title {
+        font-size: 11px;
+        font-weight: 500;
+        letter-spacing: 0.04em;
+        text-transform: uppercase;
+        color: var(--text-meta, #6e717a);
+        padding: 0 2px;
+      }
+      .dev-backups-list {
+        display: flex;
+        flex-direction: column;
+        gap: 5px;
+        max-height: 210px;
+        overflow-y: auto;
+        -webkit-overflow-scrolling: touch;
+      }
+      .dev-backups-empty {
+        font-size: 12px;
+        color: var(--text-dim, #58585e);
+        padding: 6px 8px;
+        border-radius: 10px;
+        background-color: var(--bg-drawer-input, #111113);
+        text-align: center;
+      }
+      .dev-backup-row {
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+        padding: 8px;
+        border-radius: 10px;
+        background-color: var(--bg-drawer-input, #111113);
+      }
+      .dev-backup-top {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        min-width: 0;
+      }
+      .dev-backup-meta {
+        min-width: 0;
+        flex: 1;
+        display: flex;
+        align-items: baseline;
+        justify-content: space-between;
+        gap: 6px;
+      }
+      .dev-backup-name {
+        font-family: var(--font-mono, monospace);
+        font-size: 12px;
+        color: var(--text-header, #e3e3e3);
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+        min-width: 0;
+      }
+      .dev-backup-time {
+        font-size: 11px;
+        color: var(--text-meta, #6e717a);
+        font-variant-numeric: tabular-nums;
+        white-space: nowrap;
+        flex-shrink: 0;
+      }
+      .dev-backup-actions {
+        display: grid;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        gap: 5px;
+      }
+      .dev-mini-btn {
+        height: 26px;
+        padding: 0 6px;
+        border-radius: 7px;
+        background-color: var(--bg-drawer-tab-active, #2d3036);
+        color: var(--menu-active-text, #f1f3f6);
+        font-size: 11.5px;
+        font-weight: 500;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        transition: background-color 0.12s ease, transform 0.1s ease;
+      }
+      .dev-mini-btn:active {
+        background-color: var(--composer-btn, #3e414c);
+        transform: scale(0.95);
+      }
+      .dev-mini-btn:disabled {
+        opacity: 0.36;
+        pointer-events: none;
+      }
+      .dev-mini-btn.is-danger {
+        color: #f0a7ac;
+      }
+
+      /* Chat Feed: Collapsed Patches Spoiler & Patch Status Plaque */
+      .dev-patch-spoiler {
+        margin-top: 8px;
+        border-radius: 12px;
+        background-color: #16171a;
+        overflow: hidden;
+      }
+      .dev-patch-spoiler summary {
+        list-style: none;
+        cursor: pointer;
+        padding: 8px 12px;
+        font-size: 13px;
+        font-weight: 500;
+        color: var(--text-level, #8e9196);
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        -webkit-user-select: none;
+        user-select: none;
+      }
+      .dev-patch-spoiler summary::-webkit-details-marker {
+        display: none;
+      }
+      .dev-patch-spoiler[open] summary {
+        color: var(--menu-active-text, #f1f3f6);
+      }
+      .dev-patch-spoiler-body {
+        padding: 0 10px 10px;
+      }
+      .dev-patch-spoiler pre {
+        margin: 0;
+        padding: 9px 10px;
+        border-radius: 9px;
+        background-color: #111113;
+        overflow-x: auto;
+        -webkit-overflow-scrolling: touch;
+        max-height: 280px;
+        overflow-y: auto;
+      }
+      .dev-patch-spoiler pre code {
+        font-family: var(--font-mono, monospace);
+        font-size: 12px;
+        line-height: 1.45;
+        color: var(--text-code, #c4c7c5);
+        white-space: pre;
+        background: transparent;
+        padding: 0;
+      }
+      .dev-patch-streaming-pill {
+        margin-top: 8px;
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        padding: 6px 11px;
+        border-radius: 10px;
+        background-color: #1a1b1f;
+        color: var(--text-level, #8e9196);
+        font-size: 12.5px;
+      }
+      .dev-patch-bar {
+        margin-top: 9px;
+        padding: 10px 12px;
+        border-radius: 13px;
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+        font-size: 13px;
+        line-height: 1.35;
+      }
+      .dev-patch-bar.is-ok {
+        background-color: #15261c;
+        color: #9be7b5;
+      }
+      .dev-patch-bar.is-err {
+        background-color: #291619;
+        color: #f4b2b7;
+      }
+      .dev-patch-status-text {
+        font-weight: 500;
+        word-break: break-word;
+      }
+      .dev-patch-actions {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px;
+      }
+      .dev-patch-dl-btn,
+      .dev-patch-push-btn {
+        height: 30px;
+        padding: 0 11px;
+        border-radius: 9999px;
+        font-size: 12px;
+        font-weight: 500;
+        white-space: nowrap;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        transition: background-color 0.12s ease, transform 0.1s ease;
+      }
+      .dev-patch-dl-btn {
+        background-color: #234430;
+        color: #d6fbe2;
+      }
+      .dev-patch-dl-btn:active {
+        background-color: #2e593f;
+        transform: scale(0.96);
+      }
+      .dev-patch-push-btn {
+        background-color: var(--save-bg, #cfd2da);
+        color: var(--save-fg, #121316);
+      }
+      .dev-patch-push-btn:active {
+        opacity: 0.85;
+        transform: scale(0.96);
+      }
+
+      /* Borderless Confirmation Modal for GitHub Push */
+      .dev-modal-backdrop {
+        position: fixed;
+        inset: 0;
+        z-index: 240;
+        background: rgba(0, 0, 0, 0.72);
+        backdrop-filter: blur(5px);
+        -webkit-backdrop-filter: blur(5px);
+        display: none;
+        align-items: center;
+        justify-content: center;
+        padding: 20px;
+      }
+      .dev-modal-backdrop.open {
+        display: flex;
+      }
+      .dev-modal-card {
+        width: 100%;
+        max-width: 320px;
+        background-color: var(--menu-bg, #1e1f24);
+        border-radius: 20px;
+        padding: 18px 16px 14px;
+        box-shadow: 0 20px 52px rgba(0, 0, 0, 0.88);
+        display: flex;
+        flex-direction: column;
+        gap: 10px;
+      }
+      .dev-modal-title {
+        font-size: 16px;
+        font-weight: 600;
+        color: var(--text-bright, #ffffff);
+        line-height: 1.3;
+      }
+      .dev-modal-desc {
+        font-size: 13.5px;
+        line-height: 1.45;
+        color: var(--menu-text, #c4c7ce);
+        word-break: break-word;
+      }
+      .dev-modal-desc code {
+        font-family: var(--font-mono, monospace);
+        font-size: 12.5px;
+        background-color: var(--menu-dark, #15161a);
+        color: var(--menu-active-text, #f1f3f6);
+        padding: 1px 5px;
+        border-radius: 5px;
+      }
+      .dev-modal-actions {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 8px;
+        margin-top: 4px;
+      }
+      .dev-modal-btn {
+        height: 40px;
+        border-radius: 12px;
+        font-size: 14px;
+        font-weight: 500;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        transition: background-color 0.12s ease, opacity 0.12s ease, transform 0.1s ease;
+      }
+      .dev-modal-btn:active {
+        transform: scale(0.97);
+      }
+      .dev-modal-btn.is-cancel {
+        background-color: var(--surface-composer, #2e3038);
+        color: var(--menu-active-text, #f1f3f6);
+      }
+      .dev-modal-btn.is-confirm {
+        background-color: var(--save-bg, #cfd2da);
+        color: var(--save-fg, #121316);
+      }
+      .dev-modal-actions.is-stacked {
+        grid-template-columns: 1fr;
+      }
+
+      /* Keep toast visible above Preview overlay and confirmation modal */
+      .toast {
+        z-index: 250 !important;
+      }
+
+      /* Developer Tools: Preview Launch Row & Chat Preview Button */
+      .dev-preview-launch-row {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+      }
+      .dev-preview-launch-btn {
+        flex: 1;
+        height: 34px;
+        padding: 0 12px;
+        border-radius: 10px;
+        background-color: #1f3528;
+        color: #a9efc0;
+        font-size: 13px;
+        font-weight: 600;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 6px;
+        transition: background-color 0.14s ease, opacity 0.14s ease, transform 0.1s ease;
+      }
+      .dev-preview-launch-btn:active {
+        background-color: #294635;
+        transform: scale(0.97);
+      }
+      .dev-preview-launch-btn:disabled {
+        opacity: 0.36;
+        pointer-events: none;
+      }
+      .dev-preview-launch-btn svg {
+        width: 13px;
+        height: 13px;
+        fill: currentColor;
+        stroke: none;
+        flex-shrink: 0;
+      }
+      .dev-keys-pill {
+        flex-shrink: 0;
+        height: 34px;
+        padding: 0 10px;
+        border-radius: 10px;
+        background-color: var(--bg-drawer-input, #111113);
+        color: var(--text-level, #8e9196);
+        font-size: 11.5px;
+        font-weight: 500;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        white-space: nowrap;
+        transition: background-color 0.14s ease, color 0.14s ease, transform 0.1s ease;
+      }
+      .dev-keys-pill:active {
+        transform: scale(0.96);
+      }
+      .dev-keys-pill.is-on {
+        background-color: var(--bg-drawer-tab-active, #2d3036);
+        color: var(--menu-active-text, #f1f3f6);
+      }
+      .dev-patch-preview-btn {
+        height: 30px;
+        padding: 0 11px;
+        border-radius: 9999px;
+        background-color: #26364a;
+        color: #b7d7ff;
+        font-size: 12px;
+        font-weight: 500;
+        white-space: nowrap;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 5px;
+        transition: background-color 0.12s ease, transform 0.1s ease;
+      }
+      .dev-patch-preview-btn:active {
+        background-color: #324863;
+        transform: scale(0.96);
+      }
+
+      /* Fullscreen Live Local Preview Sandbox Overlay (z-index 230, below modal 240) */
+      .dev-preview-overlay {
+        position: fixed;
+        inset: 0;
+        z-index: 230;
+        background-color: #000000;
+        display: none;
+        flex-direction: column;
+        overflow: hidden;
+      }
+      .dev-preview-overlay.open {
+        display: flex;
+      }
+      .dev-preview-bar {
+        flex-shrink: 0;
+        background-color: #15161a;
+        padding: max(8px, env(safe-area-inset-top, 0px)) 10px 8px;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 6px;
+        box-shadow: 0 2px 12px rgba(0, 0, 0, 0.72);
+        z-index: 3;
+      }
+      .dev-preview-bar-left,
+      .dev-preview-bar-right {
+        display: flex;
+        align-items: center;
+        gap: 5px;
+        min-width: 0;
+      }
+      .dev-pv-btn {
+        height: 32px;
+        padding: 0 10px;
+        border-radius: 10px;
+        background-color: #262830;
+        color: #e6e8ec;
+        font-size: 12.5px;
+        font-weight: 500;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 4px;
+        white-space: nowrap;
+        flex-shrink: 0;
+        transition: background-color 0.12s ease, color 0.12s ease, transform 0.1s ease;
+      }
+      .dev-pv-btn:active {
+        background-color: #363945;
+        transform: scale(0.95);
+      }
+      .dev-pv-btn.is-icon {
+        width: 32px;
+        padding: 0;
+      }
+      .dev-pv-btn.is-primary {
+        background-color: var(--save-bg, #cfd2da);
+        color: var(--save-fg, #121316);
+      }
+      .dev-pv-btn.has-errors {
+        background-color: #4a1e23;
+        color: #ffb8be;
+      }
+      .dev-pv-tag {
+        font-size: 11px;
+        font-weight: 600;
+        letter-spacing: 0.03em;
+        color: #8e9196;
+        padding: 3px 7px;
+        border-radius: 8px;
+        background-color: #1e1f24;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+      .dev-preview-stage {
+        position: relative;
+        flex: 1;
+        min-height: 0;
+        width: 100%;
+        background-color: #000000;
+        display: flex;
+        flex-direction: column;
+      }
+      .dev-preview-iframe {
+        width: 100%;
+        height: 100%;
+        flex: 1;
+        border: 0;
+        background-color: #000000;
+        display: block;
+      }
+      .dev-preview-console {
+        position: absolute;
+        top: 0;
+        left: 0;
+        right: 0;
+        max-height: 54%;
+        z-index: 4;
+        background-color: #16171c;
+        box-shadow: 0 14px 36px rgba(0, 0, 0, 0.85);
+        border-bottom-left-radius: 16px;
+        border-bottom-right-radius: 16px;
+        display: none;
+        flex-direction: column;
+        overflow: hidden;
+      }
+      .dev-preview-console.open {
+        display: flex;
+      }
+      .dev-pv-console-head {
+        flex-shrink: 0;
+        padding: 9px 11px;
+        background-color: #1e1f24;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 6px;
+      }
+      .dev-pv-console-title {
+        font-size: 12.5px;
+        font-weight: 600;
+        color: #f1f3f6;
+      }
+      .dev-pv-console-actions {
+        display: flex;
+        align-items: center;
+        gap: 5px;
+      }
+      .dev-pv-console-btn {
+        height: 28px;
+        padding: 0 9px;
+        border-radius: 8px;
+        background-color: #2e3038;
+        color: #f1f3f6;
+        font-size: 11.5px;
+        font-weight: 500;
+        white-space: nowrap;
+      }
+      .dev-pv-console-btn:active {
+        background-color: #3e414c;
+      }
+      .dev-pv-console-btn.is-send {
+        background-color: var(--save-bg, #cfd2da);
+        color: var(--save-fg, #121316);
+      }
+      .dev-pv-console-btn:disabled {
+        opacity: 0.36;
+        pointer-events: none;
+      }
+      .dev-pv-console-list {
+        flex: 1;
+        min-height: 0;
+        overflow-y: auto;
+        -webkit-overflow-scrolling: touch;
+        padding: 8px 10px 10px;
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+      }
+      .dev-pv-console-empty {
+        font-size: 12.5px;
+        color: #7a7e86;
+        padding: 12px 6px;
+        text-align: center;
+      }
+      .dev-pv-err-item {
+        padding: 8px 10px;
+        border-radius: 10px;
+        background-color: #261619;
+        color: #f5bfc4;
+        display: flex;
+        flex-direction: column;
+        gap: 3px;
+        -webkit-user-select: text;
+        user-select: text;
+      }
+      .dev-pv-err-meta {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        font-family: var(--font-mono, monospace);
+        font-size: 11px;
+        color: #d98d94;
+      }
+      .dev-pv-err-msg {
+        font-family: var(--font-mono, monospace);
+        font-size: 12px;
+        line-height: 1.38;
+        color: #ffd7da;
+        word-break: break-word;
+        white-space: pre-wrap;
+      }
+      .dev-pv-err-stack {
+        font-family: var(--font-mono, monospace);
+        font-size: 11px;
+        line-height: 1.35;
+        color: #c7989d;
+        white-space: pre-wrap;
+        word-break: break-word;
+        opacity: 0.85;
+      }
     `;
     document.head.appendChild(style);
   })();
@@ -2887,6 +3806,7 @@
 
     syncTtsSamplingSlidersDisabledState();
     syncFishControlsDisabledState();
+    if (typeof syncDevToolsDisabledState === 'function') syncDevToolsDisabledState();
     if (typeof deleteVoicePresetBtn !== 'undefined' && deleteVoicePresetBtn) {
       deleteVoicePresetBtn.disabled = isLocked || !Array.isArray(state.voicePresets) || state.voicePresets.length <= 1;
     }
@@ -3898,7 +4818,11 @@
   document.addEventListener('keydown', (e) => {
     if (state.micState !== 'idle') return;
     if (e.key === 'Escape') {
-      if (imgLightboxEl && imgLightboxEl.classList.contains('open')) {
+      if (typeof isDevConfirmModalOpen === 'function' && isDevConfirmModalOpen()) {
+        closeDevConfirmModal();
+      } else if (typeof isDevPreviewOpen === 'function' && isDevPreviewOpen()) {
+        closeDevPreview();
+      } else if (imgLightboxEl && imgLightboxEl.classList.contains('open')) {
         closeImageLightbox();
       } else if (state.contextMenuChatId) {
         closeContextMenu();
@@ -4785,7 +5709,10 @@
   /* ---- Markdown Cleanup & First-Paragraph Fast-Start Chunking ---- */
   function cleanTextForTts(raw, ttsId = state.ttsId) {
     if (!raw) return '';
-    let s = String(raw).replace(/\r\n/g, '\n');
+    const strippedPatch = typeof extractDevPatchDisplayParts === 'function'
+      ? extractDevPatchDisplayParts(String(raw), false).cleanComment
+      : String(raw);
+    let s = String(strippedPatch).replace(/\r\n/g, '\n');
 
     // Remove fenced code blocks completely
     s = s.replace(/```[\s\S]*?```/g, ' ');
@@ -6737,7 +7664,21 @@
       if (msg.isError && msg.html) {
         aiContent.innerHTML = msg.html;
       } else {
-        aiContent.innerHTML = renderMarkdownToHtml(msg.plainText || '', Boolean(msg.streaming));
+        const dpView = extractDevPatchDisplayParts(msg.plainText || '', Boolean(msg.streaming));
+        const visibleMd = dpView.hasAnyMarker ? dpView.cleanComment : (msg.plainText || '');
+        aiContent.innerHTML = renderMarkdownToHtml(visibleMd, Boolean(msg.streaming) && !dpView.isStreamingPatch);
+        let streamPill = block.querySelector('.dev-patch-streaming-pill');
+        if (dpView.isStreamingPatch && msg.streaming) {
+          if (!streamPill) {
+            streamPill = document.createElement('div');
+            streamPill.className = 'dev-patch-streaming-pill';
+            block.insertBefore(streamPill, footer || null);
+          }
+          const bCount = dpView.blockCount + 1;
+          streamPill.textContent = `Receiving patch block #${bCount}…`;
+        } else if (streamPill) {
+          streamPill.remove();
+        }
       }
 
       if (Array.isArray(msg.images) && msg.images.length > 0) {
@@ -6957,12 +7898,22 @@
           `;
           block.appendChild(liveRow);
         } else {
+          const dpView = (!msg.isError && msg.plainText)
+            ? extractDevPatchDisplayParts(msg.plainText, Boolean(msg.streaming))
+            : { cleanComment: msg.plainText || '', rawPatches: '', blockCount: 0, hasAnyMarker: false, isStreamingPatch: false };
+          const hasDevDisplay = Boolean(dpView.hasAnyMarker || msg.devPatch);
+
           const aiContent = document.createElement('div');
           aiContent.className = `msg-body ai-content${msg.collapsed ? ' clamped' : ''}`;
           if (msg.isError && msg.html) {
             aiContent.innerHTML = msg.html;
           } else if (msg.streaming) {
-            aiContent.innerHTML = renderMarkdownToHtml(msg.plainText || '', true);
+            const streamMd = dpView.hasAnyMarker ? dpView.cleanComment : (msg.plainText || '');
+            aiContent.innerHTML = renderMarkdownToHtml(streamMd, !dpView.isStreamingPatch);
+          } else if (hasDevDisplay) {
+            aiContent.innerHTML = dpView.cleanComment
+              ? renderMarkdownToHtml(dpView.cleanComment, false)
+              : '';
           } else if (msg.plainText && (String(msg.id || '').startsWith('a-') || hasWhitelistedTtsTag(msg.plainText) || !msg.html)) {
             // Re-render real AI replies dynamically so images, links & TTS-tag toggle always render up-to-date
             aiContent.innerHTML = renderMarkdownToHtml(msg.plainText, false);
@@ -6980,8 +7931,115 @@
               renderFeed();
             });
           }
-          if (msg.plainText || msg.html || msg.streaming) {
+          if (aiContent.innerHTML || msg.streaming) {
             block.appendChild(aiContent);
+          }
+
+          if (dpView.isStreamingPatch && msg.streaming) {
+            const streamPill = document.createElement('div');
+            streamPill.className = 'dev-patch-streaming-pill';
+            streamPill.textContent = `Receiving patch block #${dpView.blockCount + 1}…`;
+            block.appendChild(streamPill);
+          }
+
+          if (!msg.streaming && !msg.collapsed && dpView.rawPatches) {
+            const spoiler = document.createElement('details');
+            spoiler.className = 'dev-patch-spoiler';
+            const sum = document.createElement('summary');
+            const labelCount = dpView.blockCount > 0 ? ` (${dpView.blockCount})` : '';
+            sum.innerHTML = `<span>Show patches${labelCount}</span><span style="font-size:11px;opacity:0.7;">▼</span>`;
+            const body = document.createElement('div');
+            body.className = 'dev-patch-spoiler-body';
+            const pre = document.createElement('pre');
+            const code = document.createElement('code');
+            code.textContent = dpView.rawPatches;
+            pre.appendChild(code);
+            body.appendChild(pre);
+            spoiler.appendChild(sum);
+            spoiler.appendChild(body);
+            block.appendChild(spoiler);
+          }
+
+          if (!msg.streaming && msg.devPatch) {
+            const dp = msg.devPatch;
+            const bar = document.createElement('div');
+            bar.className = `dev-patch-bar ${dp.status === 'ok' ? 'is-ok' : 'is-err'}`;
+            const statusSpan = document.createElement('span');
+            statusSpan.className = 'dev-patch-status-text';
+
+            const modifiedSlots = Array.isArray(dp.slots) && dp.slots.length > 0
+              ? dp.slots
+              : (dp.status === 'ok'
+                ? [{
+                    slot: inferDevSlotFromName(dp.fileName || ''),
+                    fileName: dp.fileName || 'file.js',
+                    applied: dp.applied || 0
+                  }]
+                : []);
+
+            if (dp.status === 'ok') {
+              if (modifiedSlots.length > 1) {
+                const summary = modifiedSlots
+                  .map((s) => `${s.fileName} (${s.applied})`)
+                  .join(', ');
+                statusSpan.textContent = `Patched: ${dp.applied}/${dp.total} · ${summary}`;
+              } else {
+                const only = modifiedSlots[0];
+                statusSpan.textContent = `Patched: ${dp.applied}/${dp.total} blocks applied${only && only.fileName ? ` (${only.fileName})` : ''}`;
+              }
+            } else {
+              statusSpan.textContent = dp.error || 'Patch failed (files unchanged)';
+            }
+            bar.appendChild(statusSpan);
+
+            if (dp.status === 'ok' && modifiedSlots.length > 0) {
+              const acts = document.createElement('div');
+              acts.className = 'dev-patch-actions';
+              modifiedSlots.forEach((item) => {
+                const slotKey = item.slot === 'html' ? 'html' : 'js';
+                const slotObj = state.devTools.files[slotKey];
+                const dlName = (slotObj && slotObj.file && slotObj.file.name) || item.fileName || slotObj.targetPath;
+                const targetPath = (slotObj && slotObj.targetPath) || (slotKey === 'html' ? 'index.html' : 'app.js');
+
+                const dlBtn = document.createElement('button');
+                dlBtn.type = 'button';
+                dlBtn.className = 'dev-patch-dl-btn';
+                dlBtn.textContent = `Download ${dlName}`;
+                dlBtn.addEventListener('click', (e) => {
+                  e.stopPropagation();
+                  if (state.micState !== 'idle') return;
+                  downloadDevSlotFile(slotKey);
+                });
+                acts.appendChild(dlBtn);
+
+                const pushBtn = document.createElement('button');
+                pushBtn.type = 'button';
+                pushBtn.className = 'dev-patch-push-btn';
+                pushBtn.dataset.devPushSlot = slotKey;
+                pushBtn.dataset.devPushDefault = `Push ${targetPath}`;
+                applyPushButtonAppearance(pushBtn, slotKey, `Push ${targetPath}`);
+                pushBtn.addEventListener('click', (e) => {
+                  e.stopPropagation();
+                  if (state.micState !== 'idle') return;
+                  requestPushSlotToGithub(slotKey);
+                });
+                acts.appendChild(pushBtn);
+              });
+              const pvBtn = document.createElement('button');
+              pvBtn.type = 'button';
+              pvBtn.className = 'dev-patch-preview-btn';
+              pvBtn.textContent = '▶ Preview';
+              pvBtn.addEventListener('click', (e) => {
+                e.stopPropagation();
+                if (state.micState !== 'idle') return;
+                openDevPreview();
+              });
+              acts.appendChild(pvBtn);
+
+              bar.appendChild(acts);
+            }
+
+            block.appendChild(bar);
           }
 
           if (Array.isArray(msg.images) && msg.images.length > 0 && !msg.collapsed) {
@@ -7044,6 +8102,10 @@
         if (state.micState !== 'idle') return;
         let raw = msg.role === 'user' ? msg.text : (msg.plainText || '');
         if (msg.role === 'assistant') {
+          const dpCopy = extractDevPatchDisplayParts(raw, false);
+          if (dpCopy.hasAnyMarker && dpCopy.cleanComment) {
+            raw = dpCopy.cleanComment;
+          }
           raw = stripTtsTagsOutsideCode(raw, false);
         }
         copyToClipboard(raw);
@@ -9149,11 +10211,11 @@
     return '';
   }
 
-  function toCachedMultipartContent(text) {
+  function toCachedMultipartContent(text, skipSanitize = false) {
     return [
       {
         type: 'text',
-        text: sanitizeTextForLlmHistory(String(text)),
+        text: skipSanitize ? String(text) : sanitizeTextForLlmHistory(String(text)),
         cache_control: { type: 'ephemeral' }
       }
     ];
@@ -9179,17 +10241,29 @@
 
   function buildChatRequestMessages(chat, excludeMsgId, enablePromptCaching = false) {
     const out = [];
-    const activePersona = state.personas[state.activePersonaIndex];
-    const generateSpeechTags = isPersonaTtsTagsActive();
-    const baseInstructions = activePersona && typeof activePersona.instructions === 'string'
-      ? sanitizeTextForLlmHistory(activePersona.instructions)
-      : '';
-    const sysInstructions = generateSpeechTags
-      ? (baseInstructions ? `${baseInstructions}\n\n${TTS_SPEECH_MARKUP_SYSTEM_BLOCK}` : TTS_SPEECH_MARKUP_SYSTEM_BLOCK)
-      : baseInstructions;
+    const devContextState = getActiveDevContextState();
+    const hasDevContext = devContextState.enabled;
 
-    if (sysInstructions) {
-      out.push({ role: 'system', content: sysInstructions });
+    // In Dev Patch Mode with at least one active In-AI file, bypass Persona & TTS speech tags
+    // completely so patching instructions stay conflict-free and Prompt Caching prefix never invalidates.
+    const generateSpeechTags = hasDevContext ? false : isPersonaTtsTagsActive();
+
+    if (hasDevContext) {
+      const devSysContent = buildDevPatchSystemContent(devContextState, enablePromptCaching);
+      if (devSysContent) {
+        out.push({ role: 'system', content: devSysContent });
+      }
+    } else {
+      const activePersona = state.personas[state.activePersonaIndex];
+      const baseInstructions = activePersona && typeof activePersona.instructions === 'string'
+        ? sanitizeTextForLlmHistory(activePersona.instructions)
+        : '';
+      const sysInstructions = generateSpeechTags
+        ? (baseInstructions ? `${baseInstructions}\n\n${TTS_SPEECH_MARKUP_SYSTEM_BLOCK}` : TTS_SPEECH_MARKUP_SYSTEM_BLOCK)
+        : baseInstructions;
+      if (sysInstructions) {
+        out.push({ role: 'system', content: sysInstructions });
+      }
     }
 
     // Strict allowlist: pure text + explicit user-uploaded attachments (image/pdf/text); zero STT/TTS audio blobs
@@ -9245,7 +10319,22 @@
           }
         }
       } else if (m.role === 'assistant') {
-        let txt = extractStrictPlainText(m.plainText);
+        let rawAssistant = typeof m.plainText === 'string' ? m.plainText : '';
+        if (rawAssistant && (m.devPatch || rawAssistant.includes('<<<SEARCH') || rawAssistant.includes('<<<FILE:'))) {
+          const dpHist = extractDevPatchDisplayParts(rawAssistant, false);
+          if (dpHist.hasAnyMarker) {
+            const fileDesc = m.devPatch && Array.isArray(m.devPatch.slots) && m.devPatch.slots.length > 0
+              ? m.devPatch.slots.map((s) => s.fileName).join(', ')
+              : (m.devPatch && m.devPatch.fileName) || 'file';
+            const summaryLine = m.devPatch
+              ? (m.devPatch.status === 'ok'
+                ? `[Patch applied: ${m.devPatch.applied}/${m.devPatch.total} blocks on ${fileDesc}]`
+                : `[Patch failed: ${m.devPatch.error || 'error'}]`)
+              : '[Patch blocks omitted; latest file(s) are in system context]';
+            rawAssistant = dpHist.cleanComment ? `${dpHist.cleanComment}\n\n${summaryLine}` : summaryLine;
+          }
+        }
+        let txt = extractStrictPlainText(rawAssistant);
         // When tag generation is OFF, strip tags from assistant history to prevent few-shot inertia
         if (txt && !generateSpeechTags) {
           txt = stripTtsTagsOutsideCode(txt, false);
@@ -9261,7 +10350,7 @@
       if (out[0].role === 'system' && typeof out[0].content === 'string' && out[0].content.length >= 256) {
         out[0] = {
           role: 'system',
-          content: toCachedMultipartContent(out[0].content)
+          content: toCachedMultipartContent(out[0].content, hasDevContext)
         };
       }
 
@@ -9678,6 +10767,7 @@
     const availableLevels = getAvailableThinkingLevels(curModel);
     const capturedThinking = state.thinking;
     const usingFlex = state.provider === 'openrouter' && Boolean(curModel && curModel.supportsFlex) && Boolean(state.flexEnabled);
+    const devPatchArmed = getActiveDevContextState().enabled;
 
     const aiId = 'a-' + (Date.now() + 1);
     const aiMsg = {
@@ -9898,7 +10988,11 @@
         aiMsg.liveThinking = null;
         aiMsg.streaming = false;
         aiMsg.plainText = content;
-        aiMsg.html = renderMarkdownToHtml(content, false);
+        if (devPatchArmed) {
+          await processDevPatchResponse(aiMsg, true);
+        }
+        const dpFinalJson = extractDevPatchDisplayParts(aiMsg.plainText, false);
+        aiMsg.html = renderMarkdownToHtml(dpFinalJson.hasAnyMarker ? dpFinalJson.cleanComment : aiMsg.plainText, false);
         persistChat(chat);
       } else {
         const reader = resp.body.getReader();
@@ -9996,7 +11090,11 @@
           if (!aiMsg.plainText.trim() && aiMsg.images.length === 0) {
             setAssistantError(chat, aiMsg, 'Модель вернула пустой ответ.');
           } else {
-            aiMsg.html = renderMarkdownToHtml(aiMsg.plainText, false);
+            if (devPatchArmed) {
+              await processDevPatchResponse(aiMsg, true);
+            }
+            const dpFinalSse = extractDevPatchDisplayParts(aiMsg.plainText, false);
+            aiMsg.html = renderMarkdownToHtml(dpFinalSse.hasAnyMarker ? dpFinalSse.cleanComment : aiMsg.plainText, false);
             persistChat(chat);
           }
         }
@@ -10222,6 +11320,7 @@
     drawer.setAttribute('aria-hidden', 'false');
     syncDrawerSettingsUI();
     syncBalanceButtonUI();
+    renderDevToolsUI();
     if (state.balanceAccordionOpen) {
       renderStatsPanelContent();
       fetchOpenRouterBalance(false);
@@ -10741,6 +11840,2508 @@
   }
 
   /* =========================================================================
+     DEVELOPER TOOLS V2: TWO-SLOT LOCAL PATCHING + DOM MAP + GITHUB DEPLOY
+     ========================================================================= */
+  let devToolsDom = null;
+  let devFileInput = null;
+  let devUploadTargetSlot = 'js';
+  let devConfirmModalEl = null;
+  let devConfirmPendingCb = null;
+
+  function formatHHMMSS(date) {
+    const d = date instanceof Date ? date : new Date();
+    const hh = String(d.getHours()).padStart(2, '0');
+    const mm = String(d.getMinutes()).padStart(2, '0');
+    const ss = String(d.getSeconds()).padStart(2, '0');
+    return `${hh}:${mm}:${ss}`;
+  }
+
+  function formatDevFileSizeKB(content) {
+    const bytes = getUtf8ByteLength(String(content || ''));
+    const kb = bytes / 1024;
+    return `${kb < 10 ? kb.toFixed(2) : kb.toFixed(1)} KB`;
+  }
+
+  function inferDevSlotFromName(fileName) {
+    return /\.html?$/i.test(String(fileName || '').trim()) ? 'html' : 'js';
+  }
+
+  function getActiveDevContextState() {
+    const dt = state.devTools;
+    if (!dt || !dt.patchMode) {
+      return { enabled: false, htmlFile: null, jsFile: null, includeDomMap: false, htmlSourceForMap: null };
+    }
+    const htmlSlot = dt.files && dt.files.html;
+    const jsSlot = dt.files && dt.files.js;
+    const htmlLoaded = Boolean(htmlSlot && htmlSlot.file && typeof htmlSlot.file.content === 'string');
+    const jsLoaded = Boolean(jsSlot && jsSlot.file && typeof jsSlot.file.content === 'string');
+    const htmlFile = htmlLoaded && htmlSlot.inAi ? htmlSlot.file : null;
+    const jsFile = jsLoaded && jsSlot.inAi ? jsSlot.file : null;
+    const includeDomMap = Boolean(!htmlFile && htmlLoaded && jsFile);
+
+    return {
+      enabled: Boolean(htmlFile || jsFile),
+      htmlFile,
+      jsFile,
+      includeDomMap,
+      htmlSourceForMap: includeDomMap ? htmlSlot.file : null
+    };
+  }
+
+  async function persistDevFiles() {
+    const files = state.devTools.files;
+    const pack = (slotObj) => ({
+      inAi: Boolean(slotObj && slotObj.inAi),
+      file: slotObj && slotObj.file && typeof slotObj.file.content === 'string'
+        ? {
+            name: String(slotObj.file.name || slotObj.targetPath),
+            content: String(slotObj.file.content),
+            updatedAt: Number(slotObj.file.updatedAt) || Date.now()
+          }
+        : null
+    });
+    await idbPut('kv', {
+      key: 'devFiles',
+      value: {
+        html: pack(files.html),
+        js: pack(files.js)
+      }
+    });
+  }
+
+  async function persistDevBackups() {
+    const list = Array.isArray(state.devTools.backups) ? state.devTools.backups : [];
+    await idbPut('kv', {
+      key: 'devBackups',
+      value: list.map((b) => ({
+        id: String(b.id),
+        slot: b.slot === 'html' ? 'html' : 'js',
+        name: String(b.name || (b.slot === 'html' ? 'index.html' : 'app.js')),
+        content: String(b.content || ''),
+        time: String(b.time || '00:00:00')
+      }))
+    });
+  }
+
+  let persistGithubTimer = null;
+  function persistDevGithub(immediate = false) {
+    const saveNow = () => {
+      const gh = state.devTools.github || {};
+      idbPut('kv', {
+        key: 'devGithub',
+        value: {
+          token: String(gh.token || '').trim(),
+          repo: String(gh.repo || '').trim(),
+          branch: String(gh.branch || 'main').trim() || 'main'
+        }
+      });
+    };
+    if (immediate) {
+      clearTimeout(persistGithubTimer);
+      persistGithubTimer = null;
+      saveNow();
+      return;
+    }
+    clearTimeout(persistGithubTimer);
+    persistGithubTimer = setTimeout(() => {
+      persistGithubTimer = null;
+      saveNow();
+    }, 220);
+  }
+
+  /* ---- Lightweight Auto DOM Map when index.html is loaded but excluded from AI ---- */
+  function buildHtmlDomMap(htmlContent) {
+    const raw = String(htmlContent || '');
+    if (!raw.trim()) return '';
+
+    const outLines = [];
+    const allIds = [];
+    const cssVars = [];
+
+    try {
+      const varRe = /--([a-zA-Z0-9_-]+)\s*:/g;
+      const seenVars = new Set();
+      let vm;
+      while ((vm = varRe.exec(raw)) !== null && cssVars.length < 40) {
+        const name = '--' + vm[1];
+        if (!seenVars.has(name)) {
+          seenVars.add(name);
+          cssVars.push(name);
+        }
+      }
+    } catch (_) {}
+
+    try {
+      const parser = new DOMParser();
+      const doc = parser.parseFromString(raw, 'text/html');
+      const seenIds = new Set();
+
+      const walk = (el, depth) => {
+        if (!el || el.nodeType !== 1 || depth > 6 || outLines.length >= 110) return;
+        const tag = el.tagName.toLowerCase();
+        if (tag === 'svg' || tag === 'script' || tag === 'style' || tag === 'path' || tag === 'line' || tag === 'polyline' || tag === 'circle' || tag === 'rect' || tag === 'polygon') {
+          return;
+        }
+        const id = el.getAttribute('id') || '';
+        if (id && !seenIds.has(id)) {
+          seenIds.add(id);
+          allIds.push(id);
+        }
+        const clsList = (el.getAttribute('class') || '').trim().split(/\s+/).filter(Boolean).slice(0, 3);
+        const dataAttrs = [];
+        for (let a = 0; a < el.attributes.length; a++) {
+          const attr = el.attributes[a];
+          if (attr.name.startsWith('data-') && dataAttrs.length < 2) {
+            dataAttrs.push(`${attr.name}="${attr.value.slice(0, 24)}"`);
+          }
+        }
+        const isInteresting = Boolean(
+          id ||
+          dataAttrs.length > 0 ||
+          tag === 'header' || tag === 'main' || tag === 'section' || tag === 'aside' ||
+          tag === 'button' || tag === 'input' || tag === 'textarea' || tag === 'select' ||
+          clsList.length > 0
+        );
+        if (isInteresting) {
+          const indent = '  '.repeat(depth);
+          const idPart = id ? `#${id}` : '';
+          const clsPart = clsList.length ? '.' + clsList.join('.') : '';
+          const dataPart = dataAttrs.length ? ` [${dataAttrs.join(' ')}]` : '';
+          outLines.push(`${indent}<${tag}${idPart}${clsPart}${dataPart}>`);
+        }
+        const children = el.children;
+        for (let i = 0; i < children.length; i++) {
+          walk(children[i], isInteresting ? depth + 1 : depth);
+        }
+      };
+
+      if (doc && doc.body) {
+        for (let i = 0; i < doc.body.children.length; i++) {
+          walk(doc.body.children[i], 0);
+        }
+      }
+    } catch (_) {
+      // Fallback regex scan for IDs if DOMParser is unavailable
+      const idRe = /\bid\s*=\s*["']([^"']+)["']/gi;
+      const seen = new Set();
+      let m;
+      while ((m = idRe.exec(raw)) !== null && allIds.length < 120) {
+        if (!seen.has(m[1])) {
+          seen.add(m[1]);
+          allIds.push(m[1]);
+        }
+      }
+    }
+
+    const parts = [];
+    if (allIds.length > 0) {
+      parts.push(`IDs (${allIds.length}): ${allIds.join(', ')}`);
+    }
+    if (cssVars.length > 0) {
+      parts.push(`CSS vars: ${cssVars.join(', ')}`);
+    }
+    if (outLines.length > 0) {
+      parts.push(`DOM tree:\n${outLines.join('\n')}`);
+    }
+    const body = parts.join('\n\n').slice(0, 3200);
+    if (!body) return '';
+
+    return [
+      '<html_dom_map source="index.html" editable="false">',
+      'NOTE: index.html is loaded locally but currently excluded from AI context (In AI = OFF).',
+      'Do NOT emit <<<FILE: index.html patches. If edits to index.html/CSS are needed, tell the user to enable "In AI" on the index.html slot.',
+      body,
+      '</html_dom_map>'
+    ].join('\n');
+  }
+
+  function buildDevPatchInstructionsText(ctx) {
+    const editableList = [];
+    if (ctx.htmlFile) editableList.push(`index.html (uploaded as "${ctx.htmlFile.name}")`);
+    if (ctx.jsFile) editableList.push(`app.js (uploaded as "${ctx.jsFile.name}")`);
+
+    const fileTags = [];
+    if (ctx.htmlFile) fileTags.push('index.html');
+    if (ctx.jsFile) fileTags.push('app.js');
+    const exampleTarget = fileTags[fileTags.length - 1] || 'app.js';
+
+    return [
+      '<dev_patch_mode>',
+      `Editable local file(s) attached below: ${editableList.join(', ')}.`,
+      'STRICT RULES:',
+      '1. Modify ONLY the exact parts of the code relevant to the user request. NEVER output entire files and NEVER use placeholders like "// rest of code", "// ...", or "/* unchanged */".',
+      '2. First write a brief textual explanation/comment for the user describing what you changed.',
+      '3. Format ALL code modifications strictly as sequential blocks using this exact delimiter syntax (each delimiter on its own line, NOT wrapped inside markdown ``` fences):',
+      `<<<FILE: ${exampleTarget}`,
+      '<<<SEARCH',
+      '[exact existing code snippet + 2-3 lines of surrounding context above and below]',
+      '===',
+      '[new replacement code]',
+      '>>>REPLACE',
+      `4. Always put <<<FILE: ${fileTags.join(' or <<<FILE: ')} directly above each <<<SEARCH block to specify which file it patches.`,
+      '5. If multiple changes are required (in one or both files), output multiple blocks one after another in exact application order. All blocks execute as a single atomic transaction.',
+      '6. Every SEARCH block must match a unique location in its target file (include enough surrounding lines so it appears exactly once).',
+      '7. If the user is only asking a question and no code changes are needed, reply normally without any <<<FILE / <<<SEARCH blocks.',
+      '</dev_patch_mode>'
+    ].join('\n');
+  }
+
+  function buildDevPatchSystemContent(ctx, enablePromptCaching = false) {
+    const instrText = buildDevPatchInstructionsText(ctx);
+    const htmlBlock = ctx.htmlFile
+      ? `<active_file slot="html" target="index.html" name="${String(ctx.htmlFile.name || 'index.html').replace(/["\r\n]/g, '')}">\n${ctx.htmlFile.content}\n</active_file>`
+      : '';
+    const domMapBlock = ctx.includeDomMap && ctx.htmlSourceForMap
+      ? buildHtmlDomMap(ctx.htmlSourceForMap.content)
+      : '';
+    const jsBlock = ctx.jsFile
+      ? `<active_file slot="js" target="app.js" name="${String(ctx.jsFile.name || 'app.js').replace(/["\r\n]/g, '')}">\n${ctx.jsFile.content}\n</active_file>`
+      : '';
+
+    // Double Prompt Caching order:
+    // Part 1: instructions + index.html (changes rarely -> stays 100% cache hit while iterating on app.js)
+    // Part 2: app.js with its own cache breakpoint
+    if (!enablePromptCaching) {
+      return [instrText, htmlBlock, domMapBlock, jsBlock].filter(Boolean).join('\n\n');
+    }
+
+    const parts = [];
+    if (htmlBlock && jsBlock) {
+      parts.push({
+        type: 'text',
+        text: `${instrText}\n\n${htmlBlock}`,
+        cache_control: { type: 'ephemeral' }
+      });
+      parts.push({
+        type: 'text',
+        text: jsBlock,
+        cache_control: { type: 'ephemeral' }
+      });
+    } else if (htmlBlock) {
+      parts.push({
+        type: 'text',
+        text: `${instrText}\n\n${htmlBlock}`,
+        cache_control: { type: 'ephemeral' }
+      });
+    } else if (jsBlock) {
+      const prefix = domMapBlock ? `${instrText}\n\n${domMapBlock}` : instrText;
+      parts.push({
+        type: 'text',
+        text: `${prefix}\n\n${jsBlock}`,
+        cache_control: { type: 'ephemeral' }
+      });
+    } else {
+      return instrText;
+    }
+
+    return parts;
+  }
+
+  function downloadTextFile(filename, content) {
+    const name = String(filename || 'file.txt').trim() || 'file.txt';
+    const isHtml = /\.html?$/i.test(name);
+    const mime = isHtml ? 'text/html;charset=utf-8' : 'application/javascript;charset=utf-8';
+    const blob = new Blob([String(content || '')], { type: mime });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = name;
+    a.rel = 'noopener';
+    a.style.display = 'none';
+    document.body.appendChild(a);
+    try {
+      a.click();
+    } catch (_) {
+      window.open(url, '_blank');
+    }
+    setTimeout(() => {
+      if (a.parentNode) a.parentNode.removeChild(a);
+      try { URL.revokeObjectURL(url); } catch (_) {}
+    }, 4000);
+  }
+
+  function downloadDevSlotFile(slotKey) {
+    const slotObj = state.devTools && state.devTools.files && state.devTools.files[slotKey];
+    const af = slotObj && slotObj.file;
+    if (!af || typeof af.content !== 'string') {
+      showToast('No file loaded');
+      return;
+    }
+    downloadTextFile(af.name || slotObj.targetPath, af.content);
+    showToast(`Downloaded: ${af.name || slotObj.targetPath}`);
+  }
+
+  /* ---- Patch Parser & Display Splitter (Supports <<<FILE: index.html / app.js) ---- */
+  function parseFileHeaderLine(trimmedLine) {
+    const m = String(trimmedLine || '').match(/^<<<FILE\s*:?\s*(.+?)\s*$/i);
+    if (!m) return null;
+    return m[1].replace(/^["'`]+|["'`]+$/g, '').trim();
+  }
+
+  function parseDevPatchBlocks(rawText) {
+    const src = String(rawText || '').replace(/\r\n/g, '\n');
+    const lines = src.split('\n');
+    const blocks = [];
+    const rawChunks = [];
+
+    let mode = 'OUTSIDE'; // 'OUTSIDE' | 'SEARCH' | 'REPLACE'
+    let curSearch = [];
+    let curReplace = [];
+    let curRaw = [];
+    let pendingFileHint = '';
+    let pendingFileLine = '';
+    let activeFileHint = '';
+    let hasAnyMarker = false;
+
+    for (let i = 0; i < lines.length; i++) {
+      const line = lines[i];
+      const trimmed = line.trim();
+
+      if (mode === 'OUTSIDE') {
+        const fh = parseFileHeaderLine(trimmed);
+        if (fh !== null) {
+          pendingFileHint = fh;
+          pendingFileLine = line;
+          continue;
+        }
+        if (trimmed === '<<<SEARCH') {
+          hasAnyMarker = true;
+          mode = 'SEARCH';
+          curSearch = [];
+          curReplace = [];
+          activeFileHint = pendingFileHint;
+          curRaw = pendingFileLine ? [pendingFileLine, line] : [line];
+          pendingFileHint = '';
+          pendingFileLine = '';
+        } else if (trimmed !== '' && !/^```[a-zA-Z0-9_-]*$/.test(trimmed)) {
+          // Clear stray file hint if non-empty prose appeared before <<<SEARCH
+          pendingFileHint = '';
+          pendingFileLine = '';
+        }
+      } else if (mode === 'SEARCH') {
+        if (trimmed === '===') {
+          mode = 'REPLACE';
+          curRaw.push(line);
+        } else if (trimmed === '<<<SEARCH' || trimmed === '>>>REPLACE' || parseFileHeaderLine(trimmed) !== null) {
+          return {
+            hasBlocks: true,
+            blocks,
+            rawPatches: rawChunks.concat([curRaw.join('\n')]).join('\n\n'),
+            parseError: `Patch failed on block #${blocks.length + 1}: missing === separator`
+          };
+        } else {
+          curSearch.push(line);
+          curRaw.push(line);
+        }
+      } else if (mode === 'REPLACE') {
+        if (trimmed === '>>>REPLACE') {
+          curRaw.push(line);
+          const rawBlock = curRaw.join('\n');
+          blocks.push({
+            fileHint: activeFileHint,
+            search: curSearch.join('\n'),
+            replace: curReplace.join('\n'),
+            raw: rawBlock
+          });
+          rawChunks.push(rawBlock);
+          mode = 'OUTSIDE';
+          curSearch = [];
+          curReplace = [];
+          curRaw = [];
+          activeFileHint = '';
+        } else if (trimmed === '<<<SEARCH' || parseFileHeaderLine(trimmed) !== null) {
+          return {
+            hasBlocks: true,
+            blocks,
+            rawPatches: rawChunks.concat([curRaw.join('\n')]).join('\n\n'),
+            parseError: `Patch failed on block #${blocks.length + 1}: missing >>>REPLACE closing marker`
+          };
+        } else {
+          curReplace.push(line);
+          curRaw.push(line);
+        }
+      }
+    }
+
+    if (mode !== 'OUTSIDE') {
+      return {
+        hasBlocks: true,
+        blocks,
+        rawPatches: rawChunks.concat([curRaw.join('\n')]).join('\n\n'),
+        parseError: `Patch failed on block #${blocks.length + 1}: incomplete block (missing ${mode === 'SEARCH' ? '=== and >>>REPLACE' : '>>>REPLACE'})`
+      };
+    }
+
+    return {
+      hasBlocks: hasAnyMarker,
+      blocks,
+      rawPatches: rawChunks.join('\n\n'),
+      parseError: null
+    };
+  }
+
+  function extractDevPatchDisplayParts(rawText, isStreaming = false) {
+    const src = String(rawText || '').replace(/\r\n/g, '\n');
+    if (!src.includes('<<<SEARCH') && !src.includes('<<<FILE:')) {
+      return {
+        cleanComment: src,
+        rawPatches: '',
+        blockCount: 0,
+        hasAnyMarker: false,
+        isStreamingPatch: false
+      };
+    }
+
+    const lines = src.split('\n');
+    const cleanLines = [];
+    const rawChunks = [];
+    let mode = 'OUTSIDE';
+    let curRaw = [];
+    let blockCount = 0;
+    let openFenceIdx = -1;
+    let pendingFileLine = '';
+
+    for (let i = 0; i < lines.length; i++) {
+      const line = lines[i];
+      const trimmed = line.trim();
+
+      if (mode === 'OUTSIDE') {
+        if (parseFileHeaderLine(trimmed) !== null) {
+          if (cleanLines.length > 0 && /^```[a-zA-Z0-9_-]*$/.test(cleanLines[cleanLines.length - 1].trim())) {
+            openFenceIdx = cleanLines.length - 1;
+            cleanLines.pop();
+          }
+          pendingFileLine = line;
+          continue;
+        }
+        if (trimmed === '<<<SEARCH') {
+          if (!pendingFileLine && cleanLines.length > 0 && /^```[a-zA-Z0-9_-]*$/.test(cleanLines[cleanLines.length - 1].trim())) {
+            openFenceIdx = cleanLines.length - 1;
+            cleanLines.pop();
+          }
+          mode = 'IN_BLOCK';
+          curRaw = pendingFileLine ? [pendingFileLine, line] : [line];
+          pendingFileLine = '';
+        } else {
+          if (pendingFileLine && trimmed !== '') {
+            if (!isStreaming) cleanLines.push(pendingFileLine);
+            pendingFileLine = '';
+          }
+          cleanLines.push(line);
+        }
+      } else {
+        curRaw.push(line);
+        if (trimmed === '>>>REPLACE') {
+          rawChunks.push(curRaw.join('\n'));
+          curRaw = [];
+          blockCount += 1;
+          mode = 'OUTSIDE';
+          if (openFenceIdx !== -1 && i + 1 < lines.length && lines[i + 1].trim() === '```') {
+            i += 1;
+            openFenceIdx = -1;
+          }
+        }
+      }
+    }
+
+    const isStreamingPatch = Boolean(isStreaming && (mode !== 'OUTSIDE' || pendingFileLine));
+    if (!isStreaming && mode !== 'OUTSIDE' && curRaw.length > 0) {
+      rawChunks.push(curRaw.join('\n'));
+    }
+
+    const cleanComment = cleanLines
+      .join('\n')
+      .replace(/\n{3,}/g, '\n\n')
+      .trim();
+
+    return {
+      cleanComment,
+      rawPatches: rawChunks.join('\n\n'),
+      blockCount,
+      hasAnyMarker: true,
+      isStreamingPatch
+    };
+  }
+
+  function buildLineIndex(content) {
+    const lines = [];
+    const len = content.length;
+    let pos = 0;
+    while (pos <= len) {
+      let nlIdx = content.indexOf('\n', pos);
+      if (nlIdx === -1) {
+        const text = content.slice(pos).replace(/\r$/, '');
+        lines.push({ start: pos, end: pos + text.length, text });
+        break;
+      }
+      const hasCr = nlIdx > pos && content.charCodeAt(nlIdx - 1) === 13;
+      const end = hasCr ? nlIdx - 1 : nlIdx;
+      lines.push({ start: pos, end, text: content.slice(pos, end) });
+      pos = nlIdx + 1;
+    }
+    return lines;
+  }
+
+  function hasTopLevelEsModuleSyntax(code) {
+    const s = String(code || '');
+    const len = s.length;
+    let i = 0;
+    let braceDepth = 0;
+    let parenDepth = 0;
+    let bracketDepth = 0;
+    let atStatementStart = true;
+
+    const isIdentChar = (c) => /[A-Za-z0-9_$]/.test(c);
+
+    while (i < len) {
+      const ch = s[i];
+      const next = i + 1 < len ? s[i + 1] : '';
+
+      if (ch === ' ' || ch === '\t' || ch === '\r' || ch === '\n') {
+        if (ch === '\n' && parenDepth === 0 && bracketDepth === 0) {
+          atStatementStart = true;
+        }
+        i += 1;
+        continue;
+      }
+      if (ch === '/' && next === '/') {
+        i += 2;
+        while (i < len && s[i] !== '\n') i += 1;
+        continue;
+      }
+      if (ch === '/' && next === '*') {
+        i += 2;
+        while (i + 1 < len && !(s[i] === '*' && s[i + 1] === '/')) i += 1;
+        i = Math.min(len, i + 2);
+        continue;
+      }
+      if (ch === '\'' || ch === '"') {
+        const quote = ch;
+        i += 1;
+        while (i < len) {
+          if (s[i] === '\\') { i += 2; continue; }
+          if (s[i] === quote) { i += 1; break; }
+          i += 1;
+        }
+        atStatementStart = false;
+        continue;
+      }
+      if (ch === '`') {
+        i += 1;
+        let tplDepth = 0;
+        while (i < len) {
+          if (s[i] === '\\') { i += 2; continue; }
+          if (s[i] === '$' && s[i + 1] === '{') { tplDepth += 1; i += 2; continue; }
+          if (s[i] === '}' && tplDepth > 0) { tplDepth -= 1; i += 1; continue; }
+          if (s[i] === '`' && tplDepth === 0) { i += 1; break; }
+          i += 1;
+        }
+        atStatementStart = false;
+        continue;
+      }
+
+      if (ch === '{') { braceDepth += 1; atStatementStart = true; i += 1; continue; }
+      if (ch === '}') { braceDepth = Math.max(0, braceDepth - 1); atStatementStart = true; i += 1; continue; }
+      if (ch === '(') { parenDepth += 1; atStatementStart = false; i += 1; continue; }
+      if (ch === ')') { parenDepth = Math.max(0, parenDepth - 1); atStatementStart = false; i += 1; continue; }
+      if (ch === '[') { bracketDepth += 1; atStatementStart = false; i += 1; continue; }
+      if (ch === ']') { bracketDepth = Math.max(0, bracketDepth - 1); atStatementStart = false; i += 1; continue; }
+      if (ch === ';') { atStatementStart = true; i += 1; continue; }
+
+      if (braceDepth === 0 && parenDepth === 0 && bracketDepth === 0 && atStatementStart) {
+        if (s.startsWith('import', i) && !isIdentChar(s[i + 6] || '')) {
+          let j = i + 6;
+          while (j < len && (s[j] === ' ' || s[j] === '\t' || s[j] === '\r' || s[j] === '\n')) j += 1;
+          const after = s[j] || '';
+          if (after && after !== '(' && after !== '.') return true;
+        }
+        if (s.startsWith('export', i) && !isIdentChar(s[i + 6] || '')) {
+          let j = i + 6;
+          while (j < len && (s[j] === ' ' || s[j] === '\t' || s[j] === '\r' || s[j] === '\n')) j += 1;
+          const after = s[j] || '';
+          if (after && after !== '(' && after !== '.' && after !== '=' && after !== ':') return true;
+        }
+      }
+
+      if (isIdentChar(ch)) {
+        while (i < len && isIdentChar(s[i])) i += 1;
+        atStatementStart = false;
+        continue;
+      }
+
+      atStatementStart = false;
+      i += 1;
+    }
+
+    return false;
+  }
+
+  function findUniqueBlockMatchInText(working, searchStr) {
+    // 1) Exact substring search
+    const exactMatches = [];
+    let searchPos = 0;
+    while (searchPos <= working.length) {
+      const foundIdx = working.indexOf(searchStr, searchPos);
+      if (foundIdx === -1) break;
+      exactMatches.push(foundIdx);
+      searchPos = foundIdx + 1;
+    }
+    if (exactMatches.length === 1) {
+      return { ok: true, start: exactMatches[0], end: exactMatches[0] + searchStr.length, mode: 'exact' };
+    }
+    if (exactMatches.length > 1) {
+      return { ok: false, count: exactMatches.length, reason: `multiple exact matches (${exactMatches.length})` };
+    }
+
+    // 2) Fallback line-by-line trimmed search (ignores leading/trailing spaces/tabs & \r\n vs \n)
+    const searchLines = searchStr.split(/\r?\n/).map((l) => l.trim());
+    const fileLines = buildLineIndex(working);
+    const fuzzyMatches = [];
+    const maxStart = fileLines.length - searchLines.length;
+
+    for (let startIdx = 0; startIdx <= maxStart; startIdx++) {
+      let allEq = true;
+      for (let k = 0; k < searchLines.length; k++) {
+        if (fileLines[startIdx + k].text.trim() !== searchLines[k]) {
+          allEq = false;
+          break;
+        }
+      }
+      if (allEq) {
+        fuzzyMatches.push(startIdx);
+      }
+    }
+
+    if (fuzzyMatches.length === 0) {
+      return { ok: false, count: 0, reason: 'no exact or trimmed match' };
+    }
+    if (fuzzyMatches.length > 1) {
+      return { ok: false, count: fuzzyMatches.length, reason: `multiple matches (${fuzzyMatches.length}) — add context` };
+    }
+
+    const matchStartLine = fuzzyMatches[0];
+    const matchEndLine = matchStartLine + searchLines.length - 1;
+    return {
+      ok: true,
+      start: fileLines[matchStartLine].start,
+      end: fileLines[matchEndLine].end,
+      mode: 'trimmed'
+    };
+  }
+
+  function mapFileHintToSlot(fileHint) {
+    const raw = String(fileHint || '').trim().toLowerCase();
+    if (!raw) return null;
+    const htmlFile = state.devTools.files.html && state.devTools.files.html.file;
+    const jsFile = state.devTools.files.js && state.devTools.files.js.file;
+    const htmlName = htmlFile ? String(htmlFile.name || '').toLowerCase() : '';
+    const jsName = jsFile ? String(jsFile.name || '').toLowerCase() : '';
+
+    if (raw === 'html' || raw === 'index.html' || raw.endsWith('.html') || raw.endsWith('.htm') || (htmlName && raw === htmlName)) {
+      return 'html';
+    }
+    if (raw === 'js' || raw === 'app.js' || raw.endsWith('.js') || raw.endsWith('.mjs') || (jsName && raw === jsName)) {
+      return 'js';
+    }
+    return 'unknown';
+  }
+
+  function applyDevPatchMultiFile(rawResponseText) {
+    const parsed = parseDevPatchBlocks(rawResponseText);
+    if (!parsed.hasBlocks) {
+      return { hasBlocks: false, ok: true, applied: 0, total: 0 };
+    }
+    if (parsed.parseError) {
+      return {
+        hasBlocks: true,
+        ok: false,
+        applied: 0,
+        total: parsed.blocks.length + 1,
+        error: parsed.parseError
+      };
+    }
+    if (parsed.blocks.length === 0) {
+      return { hasBlocks: false, ok: true, applied: 0, total: 0 };
+    }
+
+    const ctx = getActiveDevContextState();
+    const activeSlotKeys = [];
+    if (ctx.htmlFile) activeSlotKeys.push('html');
+    if (ctx.jsFile) activeSlotKeys.push('js');
+
+    if (activeSlotKeys.length === 0) {
+      return {
+        hasBlocks: true,
+        ok: false,
+        applied: 0,
+        total: parsed.blocks.length,
+        error: 'Patch failed: no active files enabled in AI'
+      };
+    }
+
+    const working = {};
+    const eolBySlot = {};
+    const appliedBySlot = { html: 0, js: 0 };
+
+    ['html', 'js'].forEach((sk) => {
+      const f = state.devTools.files[sk] && state.devTools.files[sk].file;
+      if (f && typeof f.content === 'string') {
+        working[sk] = f.content;
+        eolBySlot[sk] = f.content.includes('\r\n') ? '\r\n' : '\n';
+      }
+    });
+
+    const total = parsed.blocks.length;
+
+    for (let i = 0; i < total; i++) {
+      const blockNum = i + 1;
+      const blk = parsed.blocks[i];
+      const searchStr = blk.search;
+      const replaceStr = blk.replace;
+
+      if (!searchStr || !searchStr.trim()) {
+        return {
+          hasBlocks: true,
+          ok: false,
+          applied: 0,
+          total,
+          error: `Patch failed on block #${blockNum}: empty SEARCH block`
+        };
+      }
+
+      let targetSlot = mapFileHintToSlot(blk.fileHint);
+      if (targetSlot === 'unknown') {
+        return {
+          hasBlocks: true,
+          ok: false,
+          applied: 0,
+          total,
+          error: `Patch failed on block #${blockNum}: unknown target file "${blk.fileHint}"`
+        };
+      }
+
+      if (!targetSlot) {
+        if (activeSlotKeys.length === 1) {
+          targetSlot = activeSlotKeys[0];
+        } else {
+          // Try unambiguous auto-detection when both files are in AI and <<<FILE was omitted
+          const hits = [];
+          activeSlotKeys.forEach((sk) => {
+            const probe = findUniqueBlockMatchInText(working[sk], searchStr);
+            if (probe.ok) hits.push({ sk, probe });
+          });
+          if (hits.length === 1) {
+            targetSlot = hits[0].sk;
+          } else {
+            return {
+              hasBlocks: true,
+              ok: false,
+              applied: 0,
+              total,
+              error: `Patch failed on block #${blockNum}: missing <<<FILE: index.html or app.js header`
+            };
+          }
+        }
+      }
+
+      const slotMeta = state.devTools.files[targetSlot];
+      if (!slotMeta || !slotMeta.file || typeof working[targetSlot] !== 'string') {
+        return {
+          hasBlocks: true,
+          ok: false,
+          applied: 0,
+          total,
+          error: `Patch failed on block #${blockNum}: target ${targetSlot === 'html' ? 'index.html' : 'app.js'} is not loaded`
+        };
+      }
+      if (!slotMeta.inAi) {
+        return {
+          hasBlocks: true,
+          ok: false,
+          applied: 0,
+          total,
+          error: `Patch failed on block #${blockNum}: ${slotMeta.targetPath} has "In AI" disabled`
+        };
+      }
+
+      const match = findUniqueBlockMatchInText(working[targetSlot], searchStr);
+      if (!match.ok) {
+        return {
+          hasBlocks: true,
+          ok: false,
+          applied: 0,
+          total,
+          error: `Patch failed on ${slotMeta.file.name} block #${blockNum}: ${match.reason}`
+        };
+      }
+
+      const normalizedReplace = eolBySlot[targetSlot] === '\r\n'
+        ? replaceStr.replace(/\r?\n/g, '\r\n')
+        : replaceStr.replace(/\r\n/g, '\n');
+
+      working[targetSlot] =
+        working[targetSlot].slice(0, match.start) +
+        normalizedReplace +
+        working[targetSlot].slice(match.end);
+      appliedBySlot[targetSlot] += 1;
+    }
+
+    // JS syntax validation if app.js was modified (and does not use top-level ES modules)
+    if (appliedBySlot.js > 0 && typeof working.js === 'string') {
+      const jsName = String((state.devTools.files.js.file && state.devTools.files.js.file.name) || 'app.js');
+      if (jsName.toLowerCase().endsWith('.js') && !hasTopLevelEsModuleSyntax(working.js)) {
+        try {
+          // eslint-disable-next-line no-new-func
+          new Function(working.js);
+        } catch (synErr) {
+          const errMsg = synErr && synErr.message ? synErr.message : String(synErr);
+          return {
+            hasBlocks: true,
+            ok: false,
+            applied: 0,
+            total,
+            error: `JS SyntaxError (${jsName}): ${errMsg}`
+          };
+        }
+      }
+    }
+
+    const modifiedSlots = [];
+    ['html', 'js'].forEach((sk) => {
+      if (appliedBySlot[sk] > 0) {
+        modifiedSlots.push({
+          slot: sk,
+          fileName: state.devTools.files[sk].file.name,
+          applied: appliedBySlot[sk],
+          patchedContent: working[sk]
+        });
+      }
+    });
+
+    return {
+      hasBlocks: true,
+      ok: true,
+      applied: total,
+      total,
+      modifiedSlots
+    };
+  }
+
+  async function processDevPatchResponse(aiMsg, devPatchArmed) {
+    if (!devPatchArmed || !aiMsg || aiMsg.isError || !aiMsg.plainText) return;
+    const result = applyDevPatchMultiFile(aiMsg.plainText);
+    if (!result.hasBlocks) return;
+
+    if (result.ok) {
+      const now = Date.now();
+      const summarySlots = [];
+      result.modifiedSlots.forEach((ms) => {
+        state.devTools.files[ms.slot].file = {
+          name: ms.fileName,
+          content: ms.patchedContent,
+          updatedAt: now
+        };
+        // Reset previous "Live ✓" badge on modified slot since local code is now newer than GitHub
+        if (state.devTools.pushJobs[ms.slot].phase === 'live' || state.devTools.pushJobs[ms.slot].phase === 'error') {
+          resetPushJobState(ms.slot);
+        }
+        summarySlots.push({
+          slot: ms.slot,
+          fileName: ms.fileName,
+          applied: ms.applied
+        });
+      });
+
+      await persistDevFiles();
+      aiMsg.devPatch = {
+        status: 'ok',
+        applied: result.applied,
+        total: result.total,
+        fileName: summarySlots.map((s) => s.fileName).join(', '),
+        slots: summarySlots
+      };
+      renderDevToolsUI();
+      const toastFiles = summarySlots.map((s) => s.fileName).join(' + ');
+      showToast(`Patched: ${result.applied}/${result.total} (${toastFiles})`);
+    } else {
+      aiMsg.devPatch = {
+        status: 'error',
+        applied: 0,
+        total: result.total || 0,
+        error: result.error || 'Patch failed'
+      };
+      showToast(result.error || 'Patch failed');
+    }
+  }
+
+  /* ---- Confirmation Modal (No timer, two explicit buttons: Cancel / Push) ---- */
+  function ensureDevConfirmModal() {
+    if (devConfirmModalEl) return;
+    const overlay = document.createElement('div');
+    overlay.className = 'dev-modal-backdrop';
+    overlay.id = 'devConfirmModal';
+    overlay.setAttribute('role', 'dialog');
+    overlay.setAttribute('aria-modal', 'true');
+    overlay.innerHTML = `
+      <div class="dev-modal-card">
+        <div class="dev-modal-title" id="devModalTitle">Push to GitHub?</div>
+        <div class="dev-modal-desc" id="devModalDesc"></div>
+        <div class="dev-modal-actions">
+          <button type="button" class="dev-modal-btn is-cancel" id="devModalCancelBtn">Cancel</button>
+          <button type="button" class="dev-modal-btn is-confirm" id="devModalConfirmBtn">Push</button>
+        </div>
+      </div>
+    `;
+    document.body.appendChild(overlay);
+    devConfirmModalEl = overlay;
+
+    overlay.addEventListener('click', (e) => {
+      if (e.target === overlay) closeDevConfirmModal();
+    });
+    overlay.querySelector('#devModalCancelBtn').addEventListener('click', () => {
+      closeDevConfirmModal();
+    });
+    overlay.querySelector('#devModalConfirmBtn').addEventListener('click', () => {
+      const cb = devConfirmPendingCb;
+      closeDevConfirmModal();
+      if (typeof cb === 'function') cb();
+    });
+  }
+
+  function isDevConfirmModalOpen() {
+    return Boolean(devConfirmModalEl && devConfirmModalEl.classList.contains('open'));
+  }
+
+  function closeDevConfirmModal() {
+    devConfirmPendingCb = null;
+    if (devConfirmModalEl) {
+      devConfirmModalEl.classList.remove('open');
+    }
+  }
+
+  function resetDevConfirmModalFooter() {
+    if (!devConfirmModalEl) return;
+    const actionsEl = devConfirmModalEl.querySelector('.dev-modal-actions');
+    if (!actionsEl) return;
+    actionsEl.classList.remove('is-stacked');
+    actionsEl.innerHTML = `
+      <button type="button" class="dev-modal-btn is-cancel" id="devModalCancelBtn">Cancel</button>
+      <button type="button" class="dev-modal-btn is-confirm" id="devModalConfirmBtn">Push</button>
+    `;
+    actionsEl.querySelector('#devModalCancelBtn').addEventListener('click', () => {
+      closeDevConfirmModal();
+    });
+    actionsEl.querySelector('#devModalConfirmBtn').addEventListener('click', () => {
+      const cb = devConfirmPendingCb;
+      closeDevConfirmModal();
+      if (typeof cb === 'function') cb();
+    });
+  }
+
+  function openDevConfirmModal({ title, descHtml, confirmLabel = 'Push', onConfirm }) {
+    ensureDevConfirmModal();
+    resetDevConfirmModalFooter();
+    devConfirmPendingCb = onConfirm || null;
+    devConfirmModalEl.querySelector('#devModalTitle').textContent = title || 'Push to GitHub?';
+    devConfirmModalEl.querySelector('#devModalDesc').innerHTML = descHtml || '';
+    devConfirmModalEl.querySelector('#devModalConfirmBtn').textContent = confirmLabel;
+    devConfirmModalEl.classList.add('open');
+  }
+
+  /* ---- GitHub Contents API Push + Pages Actions Deployment Polling ---- */
+  function utf8ToBase64(str) {
+    const text = String(str || '');
+    if (utf8TextEncoder) {
+      const bytes = utf8TextEncoder.encode(text);
+      return arrayBufferToBase64(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength));
+    }
+    return btoa(unescape(encodeURIComponent(text)));
+  }
+
+  function parseGithubRepoConfig() {
+    const gh = state.devTools.github || {};
+    const token = String(gh.token || '').trim();
+    const rawRepo = String(gh.repo || '').trim()
+      .replace(/^https?:\/\/github\.com\//i, '')
+      .replace(/\.git$/i, '')
+      .replace(/^\/+|\/+$/g, '');
+    const parts = rawRepo.split('/').filter(Boolean);
+    const branch = String(gh.branch || 'main').trim() || 'main';
+    if (!token) return { error: 'Set GitHub Fine-grained Token in Developer Tools → GitHub Deploy' };
+    if (parts.length !== 2) return { error: 'Set Repository as owner/repo in Developer Tools → GitHub Deploy' };
+    return { token, owner: parts[0], repo: parts[1], fullRepo: `${parts[0]}/${parts[1]}`, branch };
+  }
+
+  function clearPushJobTimers(slotKey) {
+    const job = state.devTools.pushJobs[slotKey];
+    if (!job) return;
+    if (job.pollTimer) { clearTimeout(job.pollTimer); job.pollTimer = null; }
+    if (job.tickTimer) { clearInterval(job.tickTimer); job.tickTimer = null; }
+  }
+
+  function resetPushJobState(slotKey) {
+    clearPushJobTimers(slotKey);
+    state.devTools.pushJobs[slotKey] = {
+      phase: 'idle',
+      label: '',
+      detail: '',
+      commitSha: '',
+      startedAt: 0,
+      pollTimer: null,
+      tickTimer: null
+    };
+    if (state.devTools.backupPushJob.slot === slotKey) {
+      state.devTools.backupPushJob = { id: null, slot: null };
+    }
+    syncAllPushStatusUI();
+  }
+
+  function applyPushButtonAppearance(btn, slotKey, defaultLabel) {
+    if (!btn) return;
+    const job = state.devTools.pushJobs[slotKey];
+    btn.classList.remove('is-push-busy', 'is-push-live', 'is-push-err');
+    if (!job || job.phase === 'idle') {
+      btn.textContent = defaultLabel;
+      return;
+    }
+    if (job.phase === 'uploading' || job.phase === 'queued' || job.phase === 'building') {
+      btn.classList.add('is-push-busy');
+      btn.textContent = job.label || 'Uploading…';
+    } else if (job.phase === 'live') {
+      btn.classList.add('is-push-live');
+      btn.textContent = job.label || 'Live ✓';
+    } else if (job.phase === 'error') {
+      btn.classList.add('is-push-err');
+      btn.textContent = job.label || 'Failed';
+    } else {
+      btn.textContent = defaultLabel;
+    }
+  }
+
+  function syncAllPushStatusUI() {
+    ['html', 'js'].forEach((sk) => {
+      const job = state.devTools.pushJobs[sk];
+      if (devToolsDom && devToolsDom.slots && devToolsDom.slots[sk]) {
+        const sDom = devToolsDom.slots[sk];
+        applyPushButtonAppearance(sDom.pushBtn, sk, 'Push');
+        const isBusy = job.phase === 'uploading' || job.phase === 'queued' || job.phase === 'building';
+        const hasFile = Boolean(state.devTools.files[sk].file);
+        if (sDom.pushBtn) {
+          sDom.pushBtn.disabled = state.micState !== 'idle' || !state.devTools.patchMode || !hasFile || isBusy;
+        }
+        if (sDom.pushDetail) {
+          const show = Boolean(job.detail && job.phase !== 'idle');
+          sDom.pushDetail.textContent = show ? job.detail : '';
+          sDom.pushDetail.classList.toggle('visible', show);
+          sDom.pushDetail.classList.toggle('is-live', job.phase === 'live');
+          sDom.pushDetail.classList.toggle('is-err', job.phase === 'error');
+        }
+      }
+      // Update any Push buttons attached to chat message plaques
+      document.querySelectorAll(`.dev-patch-push-btn[data-dev-push-slot="${sk}"]`).forEach((btn) => {
+        const defLbl = btn.dataset.devPushDefault || 'Push';
+        applyPushButtonAppearance(btn, sk, defLbl);
+        const isBusy = job.phase === 'uploading' || job.phase === 'queued' || job.phase === 'building';
+        btn.disabled = state.micState !== 'idle' || isBusy;
+      });
+    });
+
+    // Update backup row Push button if a backup triggered the active push
+    if (devToolsDom && devToolsDom.backupsList) {
+      const bp = state.devTools.backupPushJob;
+      devToolsDom.backupsList.querySelectorAll('[data-bkp-push-id]').forEach((btn) => {
+        const bid = btn.dataset.bkpPushId;
+        const bSlot = btn.dataset.bkpPushSlot;
+        const job = state.devTools.pushJobs[bSlot];
+        const isThisBackup = bp.id === bid && bp.slot === bSlot;
+        if (isThisBackup && job && job.phase !== 'idle') {
+          applyPushButtonAppearance(btn, bSlot, 'Push');
+        } else {
+          btn.classList.remove('is-push-busy', 'is-push-live', 'is-push-err');
+          btn.textContent = 'Push';
+        }
+        const slotBusy = job && (job.phase === 'uploading' || job.phase === 'queued' || job.phase === 'building');
+        btn.disabled = state.micState !== 'idle' || !state.devTools.patchMode || Boolean(slotBusy);
+      });
+    }
+  }
+
+  function startGithubDeployPolling(slotKey, cfg, targetPath, commitSha) {
+    const job = state.devTools.pushJobs[slotKey];
+    const startedAt = Date.now();
+    const shortSha = String(commitSha || '').slice(0, 7);
+    let pollCount = 0;
+    const MAX_POLLS = 45; // ~3 min at 4s intervals
+
+    job.phase = 'queued';
+    job.commitSha = commitSha;
+    job.startedAt = startedAt;
+    job.label = 'Building 0s';
+    job.detail = `Committed ${shortSha} → waiting for GitHub Pages…`;
+    syncAllPushStatusUI();
+
+    job.tickTimer = setInterval(() => {
+      const cur = state.devTools.pushJobs[slotKey];
+      if (!cur || cur.commitSha !== commitSha || (cur.phase !== 'queued' && cur.phase !== 'building')) {
+        clearPushJobTimers(slotKey);
+        return;
+      }
+      const sec = Math.max(1, Math.floor((Date.now() - startedAt) / 1000));
+      cur.label = cur.phase === 'building' ? `Building ${sec}s` : `Queued ${sec}s`;
+      syncAllPushStatusUI();
+    }, 1000);
+
+    const pollOnce = async () => {
+      const cur = state.devTools.pushJobs[slotKey];
+      if (!cur || cur.commitSha !== commitSha) return;
+      pollCount += 1;
+
+      try {
+        const url = `https://api.github.com/repos/${encodeURIComponent(cfg.owner)}/${encodeURIComponent(cfg.repo)}/actions/runs?head_sha=${encodeURIComponent(commitSha)}&per_page=10`;
+        const resp = await fetch(url, {
+          method: 'GET',
+          cache: 'no-store',
+          headers: {
+            Accept: 'application/vnd.github+json',
+            Authorization: `Bearer ${cfg.token}`,
+            'X-GitHub-Api-Version': '2022-11-28'
+          }
+        });
+
+        if (resp.status === 403 || resp.status === 404) {
+          clearPushJobTimers(slotKey);
+          cur.phase = 'live';
+          cur.label = 'Pushed ✓';
+          cur.detail = `Committed ${shortSha} (add Actions: Read-only to track Pages build)`;
+          syncAllPushStatusUI();
+          showToast(`Pushed ${targetPath} (${shortSha})`);
+          return;
+        }
+
+        if (resp.ok) {
+          const json = await resp.json();
+          const runs = Array.isArray(json && json.workflow_runs) ? json.workflow_runs : [];
+          const pagesRun = runs.find((r) => {
+            const n = String((r && r.name) || '').toLowerCase();
+            const p = String((r && r.path) || '').toLowerCase();
+            return n.includes('pages') || p.includes('pages');
+          }) || runs[0] || null;
+
+          if (pagesRun) {
+            const st = String(pagesRun.status || '').toLowerCase();
+            const conc = String(pagesRun.conclusion || '').toLowerCase();
+            const sec = Math.max(1, Math.floor((Date.now() - startedAt) / 1000));
+
+            if (st === 'completed') {
+              clearPushJobTimers(slotKey);
+              if (conc === 'success') {
+                cur.phase = 'live';
+                cur.label = 'Live ✓';
+                cur.detail = `${targetPath} is live on GitHub Pages (${sec}s · ${shortSha}) — reload to apply`;
+                syncAllPushStatusUI();
+                showToast(`${targetPath} is Live ✓`);
+              } else {
+                cur.phase = 'error';
+                cur.label = 'Build failed';
+                cur.detail = `GitHub Pages build ${conc || 'failed'} (${shortSha})`;
+                syncAllPushStatusUI();
+                showToast(`Pages build ${conc || 'failed'}`);
+              }
+              return;
+            } else if (st === 'in_progress') {
+              cur.phase = 'building';
+              cur.label = `Building ${sec}s`;
+              cur.detail = `GitHub Pages building ${targetPath} (${shortSha})…`;
+              syncAllPushStatusUI();
+            } else {
+              cur.phase = 'queued';
+              cur.label = `Queued ${sec}s`;
+              cur.detail = `GitHub Pages queued (${shortSha})…`;
+              syncAllPushStatusUI();
+            }
+          }
+        }
+      } catch (_) {}
+
+      if (pollCount >= MAX_POLLS) {
+        clearPushJobTimers(slotKey);
+        cur.phase = 'live';
+        cur.label = 'Pushed ✓';
+        cur.detail = `Committed ${shortSha} (Pages status timed out — check repo)`;
+        syncAllPushStatusUI();
+        return;
+      }
+
+      cur.pollTimer = setTimeout(pollOnce, 4000);
+    };
+
+    job.pollTimer = setTimeout(pollOnce, 3000);
+  }
+
+  async function executeGithubPush({ slotKey, targetPath, content, sourceLabel, backupId = null }) {
+    const cfg = parseGithubRepoConfig();
+    if (cfg.error) {
+      showToast(cfg.error);
+      if (devToolsDom && !state.devTools.ghAccordionOpen) {
+        state.devTools.ghAccordionOpen = true;
+        renderDevToolsUI();
+      }
+      return;
+    }
+
+    const prevJob = state.devTools.pushJobs[slotKey];
+    if (prevJob && (prevJob.phase === 'uploading' || prevJob.phase === 'queued' || prevJob.phase === 'building')) {
+      showToast(`Push for ${targetPath} is already in progress`);
+      return;
+    }
+
+    clearPushJobTimers(slotKey);
+    state.devTools.backupPushJob = backupId ? { id: backupId, slot: slotKey } : { id: null, slot: null };
+    state.devTools.pushJobs[slotKey] = {
+      phase: 'uploading',
+      label: 'Uploading…',
+      detail: `Uploading ${targetPath} to ${cfg.fullRepo} (${cfg.branch})…`,
+      commitSha: '',
+      startedAt: Date.now(),
+      pollTimer: null,
+      tickTimer: null
+    };
+    syncAllPushStatusUI();
+
+    const ghHeaders = {
+      Accept: 'application/vnd.github+json',
+      Authorization: `Bearer ${cfg.token}`,
+      'X-GitHub-Api-Version': '2022-11-28'
+    };
+    const encodedPath = targetPath.split('/').map((seg) => encodeURIComponent(seg)).join('/');
+    const contentsUrl = `https://api.github.com/repos/${encodeURIComponent(cfg.owner)}/${encodeURIComponent(cfg.repo)}/contents/${encodedPath}`;
+
+    try {
+      // 1) Fetch current file SHA (needed to overwrite existing file)
+      let existingSha = null;
+      const getResp = await fetch(`${contentsUrl}?ref=${encodeURIComponent(cfg.branch)}`, {
+        method: 'GET',
+        cache: 'no-store',
+        headers: ghHeaders
+      });
+
+      if (getResp.ok) {
+        const getJson = await getResp.json();
+        if (getJson && typeof getJson.sha === 'string') {
+          existingSha = getJson.sha;
+        }
+      } else if (getResp.status !== 404) {
+        const errDetail = await parseResponseErrorText(getResp);
+        throw new Error(`GitHub GET ${getResp.status}: ${errDetail || 'check token/repo'}`);
+      }
+
+      // 2) Commit UTF-8 Base64 content
+      const b64 = utf8ToBase64(content);
+      const putBody = {
+        message: `Update ${targetPath} (${sourceLabel})`,
+        content: b64,
+        branch: cfg.branch
+      };
+      if (existingSha) putBody.sha = existingSha;
+
+      const putResp = await fetch(contentsUrl, {
+        method: 'PUT',
+        headers: Object.assign({ 'Content-Type': 'application/json' }, ghHeaders),
+        body: JSON.stringify(putBody)
+      });
+
+      if (!putResp.ok) {
+        const errDetail = await parseResponseErrorText(putResp);
+        throw new Error(`GitHub PUT ${putResp.status}: ${errDetail || 'push rejected'}`);
+      }
+
+      const putJson = await putResp.json();
+      const commitSha = (putJson && putJson.commit && putJson.commit.sha) || '';
+      if (!commitSha) {
+        state.devTools.pushJobs[slotKey].phase = 'live';
+        state.devTools.pushJobs[slotKey].label = 'Pushed ✓';
+        state.devTools.pushJobs[slotKey].detail = `Committed ${targetPath} to ${cfg.branch}`;
+        syncAllPushStatusUI();
+        showToast(`Pushed: ${targetPath}`);
+        return;
+      }
+
+      startGithubDeployPolling(slotKey, cfg, targetPath, commitSha);
+    } catch (err) {
+      clearPushJobTimers(slotKey);
+      const msg = err && err.message ? err.message : 'GitHub push failed';
+      state.devTools.pushJobs[slotKey].phase = 'error';
+      state.devTools.pushJobs[slotKey].label = 'Push failed';
+      state.devTools.pushJobs[slotKey].detail = msg;
+      syncAllPushStatusUI();
+      showToast(msg);
+    }
+  }
+
+  function requestPushSlotToGithub(slotKey) {
+    const slotObj = state.devTools.files[slotKey];
+    if (!slotObj || !slotObj.file || typeof slotObj.file.content !== 'string') {
+      showToast('No file loaded');
+      return;
+    }
+    const cfg = parseGithubRepoConfig();
+    if (cfg.error) {
+      showToast(cfg.error);
+      if (!drawer.classList.contains('open')) openDrawer();
+      state.devTools.accordionOpen = true;
+      state.devTools.ghAccordionOpen = true;
+      renderDevToolsUI();
+      return;
+    }
+    const f = slotObj.file;
+    const sizeStr = formatDevFileSizeKB(f.content);
+    openDevConfirmModal({
+      title: `Push ${slotObj.targetPath}?`,
+      descHtml: `Загрузить <code>${escapeHtml(f.name)}</code> (${escapeHtml(sizeStr)}) в <code>${escapeHtml(cfg.fullRepo)}</code> (ветка <code>${escapeHtml(cfg.branch)}</code>) как <code>${escapeHtml(slotObj.targetPath)}</code>?`,
+      confirmLabel: 'Push',
+      onConfirm: () => {
+        executeGithubPush({
+          slotKey,
+          targetPath: slotObj.targetPath,
+          content: f.content,
+          sourceLabel: `via PWA · ${formatHHMMSS(new Date())}`
+        });
+      }
+    });
+  }
+
+  function requestPushBackupToGithub(bkp) {
+    if (!bkp || typeof bkp.content !== 'string') return;
+    const slotKey = bkp.slot === 'html' ? 'html' : 'js';
+    const targetPath = state.devTools.files[slotKey].targetPath;
+    const cfg = parseGithubRepoConfig();
+    if (cfg.error) {
+      showToast(cfg.error);
+      state.devTools.ghAccordionOpen = true;
+      renderDevToolsUI();
+      return;
+    }
+    const sizeStr = formatDevFileSizeKB(bkp.content);
+    openDevConfirmModal({
+      title: `Push backup → ${targetPath}?`,
+      descHtml: `Перезаписать <code>${escapeHtml(targetPath)}</code> в <code>${escapeHtml(cfg.fullRepo)}</code> (<code>${escapeHtml(cfg.branch)}</code>) бэкапом <code>${escapeHtml(bkp.name)}</code> от <strong>${escapeHtml(bkp.time)}</strong> (${escapeHtml(sizeStr)})?`,
+      confirmLabel: 'Push',
+      onConfirm: () => {
+        executeGithubPush({
+          slotKey,
+          targetPath,
+          content: bkp.content,
+          sourceLabel: `backup ${bkp.time}`,
+          backupId: bkp.id
+        });
+      }
+    });
+  }
+
+  /* ---- Live Local Preview Sandbox (Isolated Preview_DB + Error Bridge) ---- */
+  const PREVIEW_DB_NAME = 'OpenRouterPWA_Preview_DB';
+  let devPreviewDom = null;
+  let devPreviewMsgListenerBound = false;
+
+  function openPreviewDB() {
+    return new Promise((resolve, reject) => {
+      if (!window.indexedDB) {
+        reject(new Error('IndexedDB unavailable'));
+        return;
+      }
+      const req = indexedDB.open(PREVIEW_DB_NAME, DB_VERSION);
+      req.onupgradeneeded = (e) => {
+        const db = e.target.result;
+        if (!db.objectStoreNames.contains('kv')) db.createObjectStore('kv', { keyPath: 'key' });
+        if (!db.objectStoreNames.contains('chats')) db.createObjectStore('chats', { keyPath: 'id' });
+        if (!db.objectStoreNames.contains('ttsCache')) db.createObjectStore('ttsCache', { keyPath: 'key' });
+      };
+      req.onsuccess = () => resolve(req.result);
+      req.onerror = () => reject(req.error || new Error('Preview DB open error'));
+    });
+  }
+
+  async function syncApiKeysToPreviewDB() {
+    if (!state.devTools.previewSyncKeys) return;
+    let db = null;
+    try {
+      db = await openPreviewDB();
+      const existing = await new Promise((resolve) => {
+        const tx = db.transaction('kv', 'readonly');
+        const req = tx.objectStore('kv').get('settings');
+        req.onsuccess = () => resolve(req.result && req.result.value ? req.result.value : null);
+        req.onerror = () => resolve(null);
+      });
+      const nextSettings = Object.assign({}, existing || {}, {
+        provider: state.provider,
+        apiKeys: {
+          openrouter: state.apiKeys.openrouter || '',
+          customUrl: state.apiKeys.customUrl || '',
+          elevenlabs: state.apiKeys.elevenlabs || ''
+        }
+      });
+      await new Promise((resolve) => {
+        const tx = db.transaction('kv', 'readwrite');
+        tx.objectStore('kv').put({ key: 'settings', value: nextSettings });
+        tx.oncomplete = () => resolve(true);
+        tx.onerror = () => resolve(false);
+      });
+    } catch (_) {
+    } finally {
+      if (db) {
+        try { db.close(); } catch (_) {}
+      }
+    }
+  }
+
+  function deletePreviewDB() {
+    return new Promise((resolve) => {
+      if (!window.indexedDB) { resolve(false); return; }
+      try {
+        const req = indexedDB.deleteDatabase(PREVIEW_DB_NAME);
+        req.onsuccess = () => resolve(true);
+        req.onerror = () => resolve(false);
+        req.onblocked = () => resolve(true);
+      } catch (_) {
+        resolve(false);
+      }
+    });
+  }
+
+  function revokePreviewBlobUrl() {
+    const pv = state.devTools.preview;
+    if (pv && pv.jsBlobUrl) {
+      try { URL.revokeObjectURL(pv.jsBlobUrl); } catch (_) {}
+      pv.jsBlobUrl = null;
+    }
+  }
+
+  function isolatePreviewJsCode(rawJs) {
+    // Redirect production IndexedDB name to isolated Preview DB so sandbox never touches live data
+    let code = String(rawJs || '');
+    code = code.replace(
+      /(const|let|var)\s+DB_NAME\s*=\s*(['"])OpenRouterPWA_DB\2/g,
+      `$1 DB_NAME = '${PREVIEW_DB_NAME}'`
+    );
+    return code;
+  }
+
+  function buildPreviewBootstrapSnippet(token, jsBlobUrl) {
+    const safeToken = JSON.stringify(String(token || ''));
+    const safeBlobUrl = JSON.stringify(String(jsBlobUrl || ''));
+    const bootstrapJs = [
+      '(function(){',
+      '  window.__IS_DEV_PREVIEW__ = true;',
+      `  var TOKEN = ${safeToken};`,
+      `  var BLOB_URL = ${safeBlobUrl};`,
+      '  try {',
+      '    Object.defineProperty(window.navigator, "standalone", { configurable: true, get: function(){ return false; } });',
+      '  } catch(_) {}',
+      '  function cleanSrc(s){',
+      '    if (!s) return "";',
+      '    var str = String(s);',
+      '    if (BLOB_URL && str.indexOf(BLOB_URL) !== -1) return str.split(BLOB_URL).join("app.js");',
+      '    return str.replace(/blob:https?:\\/\\/[^\\s:)]+/g, "app.js");',
+      '  }',
+      '  function send(kind, message, line, col, stack){',
+      '    try {',
+      '      window.parent.postMessage({',
+      '        type: "__DEV_PREVIEW_ERR__",',
+      '        token: TOKEN,',
+      '        kind: kind || "Error",',
+      '        message: cleanSrc(message || "Unknown error").slice(0, 1200),',
+      '        line: Number(line) || 0,',
+      '        col: Number(col) || 0,',
+      '        stack: cleanSrc(stack || "").slice(0, 1400)',
+      '      }, "*");',
+      '    } catch(_) {}',
+      '  }',
+      '  window.addEventListener("error", function(ev){',
+      '    var msg = (ev && ev.message) || (ev && ev.error && ev.error.message) || "Runtime Error";',
+      '    var st = (ev && ev.error && ev.error.stack) ? String(ev.error.stack) : "";',
+      '    send("Error", msg, ev && ev.lineno, ev && ev.colno, st);',
+      '  });',
+      '  window.addEventListener("unhandledrejection", function(ev){',
+      '    var r = ev && ev.reason;',
+      '    var msg = (r && r.message) ? r.message : String(r || "Unhandled Promise Rejection");',
+      '    var st = (r && r.stack) ? String(r.stack) : "";',
+      '    send("Promise", msg, 0, 0, st);',
+      '  });',
+      '  var origErr = console.error;',
+      '  console.error = function(){',
+      '    try {',
+      '      var parts = [];',
+      '      for (var i = 0; i < arguments.length; i++) {',
+      '        var a = arguments[i];',
+      '        if (a && a.stack) parts.push(String(a.stack));',
+      '        else if (typeof a === "object") { try { parts.push(JSON.stringify(a)); } catch(_) { parts.push(String(a)); } }',
+      '        else parts.push(String(a));',
+      '      }',
+      '      send("console.error", parts.join(" "), 0, 0, "");',
+      '    } catch(_) {}',
+      '    if (typeof origErr === "function") return origErr.apply(console, arguments);',
+      '  };',
+      '})();'
+    ].join('\n');
+
+    const previewFixCss = [
+      '<style id="__devPreviewFixStyles">',
+      '  :root { --safe-top: 0px !important; --safe-bottom: 0px !important; }',
+      '  html, body { height: 100% !important; min-height: 100% !important; }',
+      '  .app-shell { top: 0 !important; bottom: 0 !important; height: 100% !important; }',
+      '  .bottom-dock { padding-bottom: 14px !important; }',
+      '</style>'
+    ].join('\n');
+
+    return `<script>${bootstrapJs}<\/script>\n${previewFixCss}`;
+  }
+
+  function assemblePreviewSrcdoc(rawHtml, rawJs, token) {
+    const isolatedJs = isolatePreviewJsCode(rawJs);
+    const jsBlob = new Blob([isolatedJs], { type: 'application/javascript;charset=utf-8' });
+    const jsBlobUrl = URL.createObjectURL(jsBlob);
+    revokePreviewBlobUrl();
+    state.devTools.preview.jsBlobUrl = jsBlobUrl;
+
+    let html = String(rawHtml || '');
+
+    // 1) Neutralize iOS pre-body standalone height-lock script so iframe fits cleanly
+    html = html.replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, (tag) => {
+      if (tag.includes('ios-standalone') && tag.includes('--pwa-screen-h')) {
+        return '<!-- ios-standalone lock disabled in Live Preview -->';
+      }
+      return tag;
+    });
+
+    // 2) Replace the ./app.js loader script (either dynamic inline or <script src="./app.js...">) with our Blob URL
+    let replacedLoader = false;
+    html = html.replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, (tag) => {
+      if (/(?:\.\/)?app[0-9a-zA-Z_-]*\.js\b/i.test(tag)) {
+        replacedLoader = true;
+        return `<script src="${jsBlobUrl}"><\/script>`;
+      }
+      return tag;
+    });
+
+    if (!replacedLoader) {
+      if (/<\/body>/i.test(html)) {
+        html = html.replace(/<\/body>/i, `<script src="${jsBlobUrl}"><\/script>\n</body>`);
+      } else {
+        html += `\n<script src="${jsBlobUrl}"><\/script>`;
+      }
+    }
+
+    // 3) Inject <base> (if missing) + error bridge + viewport fix CSS right after <head>
+    const hasBase = /<base\b/i.test(html);
+    const baseHref = escapeHtml(window.location.href.split('#')[0].split('?')[0]);
+    const baseTag = hasBase ? '' : `<base href="${baseHref}">\n`;
+    const headInject = `${baseTag}${buildPreviewBootstrapSnippet(token, jsBlobUrl)}\n`;
+
+    if (/<head\b[^>]*>/i.test(html)) {
+      html = html.replace(/<head\b[^>]*>/i, (m) => `${m}\n${headInject}`);
+    } else {
+      html = `${headInject}${html}`;
+    }
+
+    return html;
+  }
+
+  async function resolvePreviewSources() {
+    const dt = state.devTools;
+    const htmlSlotFile = dt.files.html && dt.files.html.file;
+    const jsSlotFile = dt.files.js && dt.files.js.file;
+
+    let htmlText = htmlSlotFile && typeof htmlSlotFile.content === 'string' ? htmlSlotFile.content : '';
+    let jsText = jsSlotFile && typeof jsSlotFile.content === 'string' ? jsSlotFile.content : '';
+
+    if (!htmlText) {
+      if (dt.preview.liveHtmlCache) {
+        htmlText = dt.preview.liveHtmlCache;
+      } else {
+        try {
+          const resp = await fetch(`./index.html?preview_src=${Date.now()}`, { cache: 'no-store' });
+          if (resp.ok) {
+            htmlText = await resp.text();
+            dt.preview.liveHtmlCache = htmlText;
+          }
+        } catch (_) {}
+      }
+    }
+
+    if (!jsText) {
+      if (dt.preview.liveJsCache) {
+        jsText = dt.preview.liveJsCache;
+      } else {
+        try {
+          const resp = await fetch(`./app.js?preview_src=${Date.now()}`, { cache: 'no-store' });
+          if (resp.ok) {
+            jsText = await resp.text();
+            dt.preview.liveJsCache = jsText;
+          }
+        } catch (_) {}
+      }
+    }
+
+    if (!htmlText) {
+      throw new Error('Could not load index.html — upload index.html in Developer Tools');
+    }
+    if (!jsText) {
+      throw new Error('Could not load app.js — upload app.js in Developer Tools');
+    }
+
+    const badgeParts = [];
+    if (htmlSlotFile) badgeParts.push('HTML*');
+    else badgeParts.push('HTML');
+    if (jsSlotFile) badgeParts.push('JS*');
+    else badgeParts.push('JS');
+
+    return {
+      htmlText,
+      jsText,
+      tagLabel: badgeParts.join(' + ')
+    };
+  }
+
+  function renderPreviewErrorsUI() {
+    if (!devPreviewDom) return;
+    const pv = state.devTools.preview;
+    const count = pv.errors.length;
+
+    devPreviewDom.errorsBtn.textContent = `Errors (${count})`;
+    devPreviewDom.errorsBtn.classList.toggle('has-errors', count > 0);
+    devPreviewDom.consoleEl.classList.toggle('open', Boolean(pv.errorsOpen));
+    devPreviewDom.sendErrBtn.disabled = count === 0;
+    devPreviewDom.clearErrBtn.disabled = count === 0;
+
+    devPreviewDom.consoleList.innerHTML = '';
+    if (count === 0) {
+      devPreviewDom.consoleList.innerHTML = '<div class="dev-pv-console-empty">No runtime errors captured</div>';
+      return;
+    }
+
+    pv.errors.forEach((err, idx) => {
+      const item = document.createElement('div');
+      item.className = 'dev-pv-err-item';
+      const loc = err.line ? `app.js:${err.line}${err.col ? `:${err.col}` : ''}` : err.kind;
+      item.innerHTML = `
+        <div class="dev-pv-err-meta">
+          <span>#${idx + 1} · ${escapeHtml(err.kind)} · ${escapeHtml(loc)}</span>
+          <span>${escapeHtml(err.time)}</span>
+        </div>
+        <div class="dev-pv-err-msg">${escapeHtml(err.message)}</div>
+        ${err.stack ? `<div class="dev-pv-err-stack">${escapeHtml(err.stack)}</div>` : ''}
+      `;
+      devPreviewDom.consoleList.appendChild(item);
+    });
+  }
+
+  function sendPreviewErrorsToAI() {
+    const errs = state.devTools.preview.errors || [];
+    if (errs.length === 0) return;
+
+    const lines = [
+      'Runtime errors captured in Live Preview sandbox (fix these in the active file):',
+      ''
+    ];
+    errs.slice(0, 12).forEach((e, idx) => {
+      const loc = e.line ? ` (line ${e.line}${e.col ? `:${e.col}` : ''})` : '';
+      lines.push(`${idx + 1}. [${e.kind}]${loc}: ${e.message}`);
+      if (e.stack) {
+        const shortStack = e.stack.split('\n').slice(0, 4).join('\n');
+        lines.push(shortStack);
+      }
+    });
+
+    closeDevPreview();
+    closeDrawer();
+    const report = lines.join('\n').trim();
+    const existing = chatInput.value.trim();
+    chatInput.value = existing ? `${existing}\n\n${report}` : report;
+    updateComposerLayout();
+    syncSendButton();
+    chatInput.focus();
+    showToast(`Added ${errs.length} preview error(s) to input`);
+  }
+
+  function openPreviewPushPicker() {
+    const hasHtml = Boolean(state.devTools.files.html && state.devTools.files.html.file);
+    const hasJs = Boolean(state.devTools.files.js && state.devTools.files.js.file);
+    if (!hasHtml && !hasJs) {
+      showToast('No local files loaded to push');
+      return;
+    }
+    if (hasHtml && !hasJs) {
+      requestPushSlotToGithub('html');
+      return;
+    }
+    if (hasJs && !hasHtml) {
+      requestPushSlotToGithub('js');
+      return;
+    }
+
+    // Both slots loaded: show clean stacked chooser modal
+    ensureDevConfirmModal();
+    devConfirmPendingCb = null;
+    const card = devConfirmModalEl.querySelector('.dev-modal-card');
+    const titleEl = card.querySelector('#devModalTitle');
+    const descEl = card.querySelector('#devModalDesc');
+    const actionsEl = card.querySelector('.dev-modal-actions');
+
+    titleEl.textContent = 'Push to GitHub';
+    descEl.innerHTML = 'Выбери, какой файл запушить в репозиторий:';
+    actionsEl.classList.add('is-stacked');
+    actionsEl.innerHTML = `
+      <button type="button" class="dev-modal-btn is-confirm" id="devPickPushJsBtn">Push app.js (${escapeHtml(state.devTools.files.js.file.name)})</button>
+      <button type="button" class="dev-modal-btn is-confirm" id="devPickPushHtmlBtn">Push index.html (${escapeHtml(state.devTools.files.html.file.name)})</button>
+      <button type="button" class="dev-modal-btn is-cancel" id="devPickCancelBtn">Cancel</button>
+    `;
+
+    actionsEl.querySelector('#devPickPushJsBtn').addEventListener('click', () => {
+      closeDevConfirmModal();
+      requestPushSlotToGithub('js');
+    });
+    actionsEl.querySelector('#devPickPushHtmlBtn').addEventListener('click', () => {
+      closeDevConfirmModal();
+      requestPushSlotToGithub('html');
+    });
+    actionsEl.querySelector('#devPickCancelBtn').addEventListener('click', () => {
+      closeDevConfirmModal();
+    });
+
+    devConfirmModalEl.classList.add('open');
+  }
+
+  function ensureDevPreviewOverlay() {
+    if (devPreviewDom) return;
+
+    const el = document.createElement('div');
+    el.className = 'dev-preview-overlay';
+    el.id = 'devPreviewOverlay';
+    el.setAttribute('role', 'dialog');
+    el.setAttribute('aria-label', 'Live Preview Sandbox');
+    el.innerHTML = `
+      <div class="dev-preview-bar">
+        <div class="dev-preview-bar-left">
+          <button type="button" class="dev-pv-btn" id="devPvCloseBtn">Close</button>
+          <span class="dev-pv-tag" id="devPvTag">Preview</span>
+        </div>
+        <div class="dev-preview-bar-right">
+          <button type="button" class="dev-pv-btn" id="devPvErrorsBtn">Errors (0)</button>
+          <button type="button" class="dev-pv-btn is-icon" id="devPvReloadBtn" aria-label="Reload Preview" title="Reload">↻</button>
+          <button type="button" class="dev-pv-btn is-primary" id="devPvPushBtn">Push</button>
+        </div>
+      </div>
+      <div class="dev-preview-stage">
+        <div class="dev-preview-console" id="devPvConsole">
+          <div class="dev-pv-console-head">
+            <span class="dev-pv-console-title">Preview Console · Isolated DB</span>
+            <div class="dev-pv-console-actions">
+              <button type="button" class="dev-pv-console-btn is-send" id="devPvSendErrBtn" disabled>Send to AI</button>
+              <button type="button" class="dev-pv-console-btn" id="devPvClearErrBtn" disabled>Clear</button>
+              <button type="button" class="dev-pv-console-btn" id="devPvResetDbBtn">Reset DB</button>
+            </div>
+          </div>
+          <div class="dev-pv-console-list" id="devPvConsoleList"></div>
+        </div>
+        <iframe
+          class="dev-preview-iframe"
+          id="devPvIframe"
+          title="Live Local Preview"
+          allow="microphone; autoplay; clipboard-write"
+        ></iframe>
+      </div>
+    `;
+    document.body.appendChild(el);
+
+    devPreviewDom = {
+      overlay: el,
+      closeBtn: el.querySelector('#devPvCloseBtn'),
+      tagEl: el.querySelector('#devPvTag'),
+      errorsBtn: el.querySelector('#devPvErrorsBtn'),
+      reloadBtn: el.querySelector('#devPvReloadBtn'),
+      pushBtn: el.querySelector('#devPvPushBtn'),
+      consoleEl: el.querySelector('#devPvConsole'),
+      consoleList: el.querySelector('#devPvConsoleList'),
+      sendErrBtn: el.querySelector('#devPvSendErrBtn'),
+      clearErrBtn: el.querySelector('#devPvClearErrBtn'),
+      resetDbBtn: el.querySelector('#devPvResetDbBtn'),
+      iframe: el.querySelector('#devPvIframe')
+    };
+
+    devPreviewDom.closeBtn.addEventListener('click', () => closeDevPreview());
+    devPreviewDom.errorsBtn.addEventListener('click', () => {
+      state.devTools.preview.errorsOpen = !state.devTools.preview.errorsOpen;
+      renderPreviewErrorsUI();
+    });
+    devPreviewDom.reloadBtn.addEventListener('click', () => {
+      reloadDevPreviewIframe();
+    });
+    devPreviewDom.pushBtn.addEventListener('click', () => {
+      openPreviewPushPicker();
+    });
+    devPreviewDom.sendErrBtn.addEventListener('click', () => {
+      sendPreviewErrorsToAI();
+    });
+    devPreviewDom.clearErrBtn.addEventListener('click', () => {
+      state.devTools.preview.errors = [];
+      renderPreviewErrorsUI();
+    });
+    devPreviewDom.resetDbBtn.addEventListener('click', async () => {
+      devPreviewDom.iframe.removeAttribute('srcdoc');
+      revokePreviewBlobUrl();
+      await deletePreviewDB();
+      showToast('Preview DB cleared');
+      reloadDevPreviewIframe();
+    });
+
+    if (!devPreviewMsgListenerBound) {
+      devPreviewMsgListenerBound = true;
+      window.addEventListener('message', (ev) => {
+        const data = ev && ev.data;
+        if (!data || data.type !== '__DEV_PREVIEW_ERR__') return;
+        const pv = state.devTools.preview;
+        if (!pv.open || !pv.token || data.token !== pv.token) return;
+        pv.errors.push({
+          kind: String(data.kind || 'Error'),
+          message: String(data.message || 'Unknown error'),
+          line: Number(data.line) || 0,
+          col: Number(data.col) || 0,
+          stack: String(data.stack || ''),
+          time: formatHHMMSS(new Date())
+        });
+        if (pv.errors.length > 50) pv.errors.shift();
+        renderPreviewErrorsUI();
+      });
+    }
+  }
+
+  function isDevPreviewOpen() {
+    return Boolean(state.devTools.preview && state.devTools.preview.open);
+  }
+
+  async function reloadDevPreviewIframe() {
+    ensureDevPreviewOverlay();
+    const pv = state.devTools.preview;
+    pv.errors = [];
+    pv.errorsOpen = false;
+    pv.token = 'pv-' + Date.now() + '-' + Math.floor(Math.random() * 100000);
+    renderPreviewErrorsUI();
+
+    try {
+      const { htmlText, jsText, tagLabel } = await resolvePreviewSources();
+      if (!pv.open) return;
+      devPreviewDom.tagEl.textContent = tagLabel;
+
+      await syncApiKeysToPreviewDB();
+      if (!pv.open) return;
+
+      const srcdoc = assemblePreviewSrcdoc(htmlText, jsText, pv.token);
+      devPreviewDom.iframe.removeAttribute('src');
+      devPreviewDom.iframe.srcdoc = srcdoc;
+    } catch (err) {
+      const msg = err && err.message ? err.message : 'Failed to launch Preview';
+      pv.errors.push({
+        kind: 'Preview',
+        message: msg,
+        line: 0,
+        col: 0,
+        stack: '',
+        time: formatHHMMSS(new Date())
+      });
+      pv.errorsOpen = true;
+      renderPreviewErrorsUI();
+      showToast(msg);
+    }
+  }
+
+  async function openDevPreview() {
+    if (window.__IS_DEV_PREVIEW__) {
+      showToast('Already running inside Live Preview');
+      return;
+    }
+    if (state.micState !== 'idle') return;
+
+    closePopover();
+    closeContextMenu();
+    setBottomPanel(null);
+    stopActivePlayback();
+    if (document.activeElement && document.activeElement.blur) {
+      document.activeElement.blur();
+    }
+
+    ensureDevPreviewOverlay();
+    state.devTools.preview.open = true;
+    devPreviewDom.overlay.classList.add('open');
+    await reloadDevPreviewIframe();
+  }
+
+  function closeDevPreview() {
+    const pv = state.devTools.preview;
+    pv.open = false;
+    pv.errorsOpen = false;
+    pv.token = '';
+    if (devPreviewDom) {
+      devPreviewDom.overlay.classList.remove('open');
+      devPreviewDom.consoleEl.classList.remove('open');
+      devPreviewDom.iframe.removeAttribute('srcdoc');
+      devPreviewDom.iframe.src = 'about:blank';
+    }
+    revokePreviewBlobUrl();
+  }
+
+  /* ---- Drawer UI Sync & Construction ---- */
+  function syncDevToolsDisabledState() {
+    if (!devToolsDom) return;
+    const locked = state.micState !== 'idle';
+    const devOff = !state.devTools.patchMode;
+    const bodyLocked = locked || devOff;
+
+    if (devToolsDom.toggleBtn) devToolsDom.toggleBtn.disabled = locked;
+    if (devToolsDom.accBtn) devToolsDom.accBtn.classList.toggle('is-dev-off', devOff);
+    if (devToolsDom.toolsBody) devToolsDom.toolsBody.classList.toggle('is-dev-disabled', devOff);
+
+    const anySlotLoaded = Boolean(
+      (state.devTools.files.html && state.devTools.files.html.file) ||
+      (state.devTools.files.js && state.devTools.files.js.file)
+    );
+    if (devToolsDom.previewLaunchBtn) devToolsDom.previewLaunchBtn.disabled = bodyLocked || !anySlotLoaded;
+    if (devToolsDom.previewKeysBtn) devToolsDom.previewKeysBtn.disabled = bodyLocked;
+    ['html', 'js'].forEach((sk) => {
+      const sDom = devToolsDom.slots[sk];
+      const hasFile = Boolean(state.devTools.files[sk].file);
+      const job = state.devTools.pushJobs[sk];
+      const busy = job && (job.phase === 'uploading' || job.phase === 'queued' || job.phase === 'building');
+      if (sDom.inAiBtn) sDom.inAiBtn.disabled = bodyLocked;
+      if (sDom.uploadBtn) sDom.uploadBtn.disabled = bodyLocked;
+      if (sDom.downloadBtn) sDom.downloadBtn.disabled = bodyLocked || !hasFile;
+      if (sDom.backupBtn) sDom.backupBtn.disabled = bodyLocked || !hasFile;
+      if (sDom.deleteBtn) sDom.deleteBtn.disabled = bodyLocked || !hasFile;
+      if (sDom.pushBtn) sDom.pushBtn.disabled = bodyLocked || !hasFile || busy;
+    });
+
+    if (devToolsDom.ghTrigger) devToolsDom.ghTrigger.disabled = bodyLocked;
+    if (devToolsDom.ghTokenInput) devToolsDom.ghTokenInput.disabled = bodyLocked;
+    if (devToolsDom.ghTokenEyeBtn) devToolsDom.ghTokenEyeBtn.disabled = bodyLocked;
+    if (devToolsDom.ghRepoInput) devToolsDom.ghRepoInput.disabled = bodyLocked;
+    if (devToolsDom.ghBranchInput) devToolsDom.ghBranchInput.disabled = bodyLocked;
+
+    if (devToolsDom.backupsList) {
+      devToolsDom.backupsList.querySelectorAll('button').forEach((b) => {
+        if (b.dataset.bkpPushSlot) {
+          const j = state.devTools.pushJobs[b.dataset.bkpPushSlot];
+          const busy = j && (j.phase === 'uploading' || j.phase === 'queued' || j.phase === 'building');
+          b.disabled = bodyLocked || Boolean(busy);
+        } else {
+          b.disabled = bodyLocked;
+        }
+      });
+    }
+  }
+
+  function renderDevToolsUI() {
+    ensureDevToolsAccordion();
+    if (!devToolsDom) return;
+
+    const dt = state.devTools;
+    const ctx = getActiveDevContextState();
+
+    // Sync accordion open states
+    devToolsDom.accBtn.classList.toggle('open', Boolean(dt.accordionOpen));
+    devToolsDom.accCollapse.classList.toggle('open', Boolean(dt.accordionOpen));
+    devToolsDom.accBtn.setAttribute('aria-expanded', String(Boolean(dt.accordionOpen)));
+
+    devToolsDom.ghTrigger.classList.toggle('open', Boolean(dt.ghAccordionOpen));
+    devToolsDom.ghCollapse.classList.toggle('open', Boolean(dt.ghAccordionOpen));
+    devToolsDom.ghTrigger.setAttribute('aria-expanded', String(Boolean(dt.ghAccordionOpen)));
+
+    if (devToolsDom.hdrBadge) {
+      let badgeText = '';
+      if (dt.patchMode) {
+        if (ctx.htmlFile && ctx.jsFile) badgeText = 'HTML+JS';
+        else if (ctx.jsFile) badgeText = 'JS';
+        else if (ctx.htmlFile) badgeText = 'HTML';
+        else badgeText = 'NO FILES';
+      }
+      devToolsDom.hdrBadge.textContent = badgeText;
+      devToolsDom.hdrBadge.classList.toggle('visible', Boolean(dt.patchMode));
+      devToolsDom.hdrBadge.classList.toggle('is-live', ctx.enabled);
+    }
+
+    if (devToolsDom.toggleBtn) {
+      devToolsDom.toggleBtn.classList.toggle('is-on', Boolean(dt.patchMode));
+      devToolsDom.toggleBtn.setAttribute('aria-checked', String(Boolean(dt.patchMode)));
+    }
+
+    if (devToolsDom.previewKeysBtn) {
+      const skOn = Boolean(dt.previewSyncKeys);
+      devToolsDom.previewKeysBtn.classList.toggle('is-on', skOn);
+      devToolsDom.previewKeysBtn.setAttribute('aria-pressed', String(skOn));
+      devToolsDom.previewKeysBtn.textContent = skOn ? 'Keys ✓' : 'Keys';
+    }
+
+    // Render both slots (index.html & app.js)
+    ['html', 'js'].forEach((sk) => {
+      const slotObj = dt.files[sk];
+      const sDom = devToolsDom.slots[sk];
+      const af = slotObj && slotObj.file;
+      const hasFile = Boolean(af && typeof af.content === 'string');
+
+      if (hasFile) {
+        sDom.fileNameEl.textContent = af.name;
+        sDom.fileNameEl.classList.remove('is-empty');
+        sDom.fileSizeEl.textContent = `${formatDevFileSizeKB(af.content)} → ${slotObj.targetPath}`;
+      } else {
+        sDom.fileNameEl.textContent = 'No file loaded';
+        sDom.fileNameEl.classList.add('is-empty');
+        sDom.fileSizeEl.textContent = `target: ${slotObj.targetPath}`;
+      }
+
+      sDom.inAiBtn.classList.toggle('is-on', Boolean(slotObj.inAi));
+      sDom.inAiBtn.setAttribute('aria-pressed', String(Boolean(slotObj.inAi)));
+      sDom.inAiBtn.textContent = slotObj.inAi ? 'In AI ✓' : 'In AI';
+    });
+
+    if (devToolsDom.domMapHint) {
+      devToolsDom.domMapHint.classList.toggle('visible', Boolean(ctx.includeDomMap));
+    }
+
+    // GitHub fields sync
+    const ghCfg = parseGithubRepoConfig();
+    const ghReady = !ghCfg.error;
+    if (devToolsDom.ghStatusPill) {
+      devToolsDom.ghStatusPill.textContent = ghReady ? ghCfg.fullRepo : 'Setup';
+      devToolsDom.ghStatusPill.classList.toggle('is-ready', ghReady);
+    }
+    if (devToolsDom.ghTokenInput && document.activeElement !== devToolsDom.ghTokenInput) {
+      devToolsDom.ghTokenInput.value = dt.github.token || '';
+    }
+    if (devToolsDom.ghRepoInput && document.activeElement !== devToolsDom.ghRepoInput) {
+      devToolsDom.ghRepoInput.value = dt.github.repo || '';
+    }
+    if (devToolsDom.ghBranchInput && document.activeElement !== devToolsDom.ghBranchInput) {
+      devToolsDom.ghBranchInput.value = dt.github.branch || 'main';
+    }
+
+    // Backups list
+    if (devToolsDom.backupsList) {
+      devToolsDom.backupsList.innerHTML = '';
+      const backups = Array.isArray(dt.backups) ? dt.backups : [];
+      if (backups.length === 0) {
+        devToolsDom.backupsList.innerHTML = '<div class="dev-backups-empty">No backups</div>';
+      } else {
+        backups.forEach((bkp) => {
+          const bSlot = bkp.slot === 'html' ? 'html' : 'js';
+          const row = document.createElement('div');
+          row.className = 'dev-backup-row';
+
+          const top = document.createElement('div');
+          top.className = 'dev-backup-top';
+          top.innerHTML = `
+            <span class="dev-slot-badge">${bSlot === 'html' ? 'HTML' : 'JS'}</span>
+            <div class="dev-backup-meta">
+              <span class="dev-backup-name">${escapeHtml(bkp.name)}</span>
+              <span class="dev-backup-time">${escapeHtml(bkp.time)} · ${escapeHtml(formatDevFileSizeKB(bkp.content))}</span>
+            </div>
+          `;
+
+          const acts = document.createElement('div');
+          acts.className = 'dev-backup-actions';
+
+          const restoreBtn = document.createElement('button');
+          restoreBtn.type = 'button';
+          restoreBtn.className = 'dev-mini-btn';
+          restoreBtn.textContent = 'Restore';
+          restoreBtn.addEventListener('click', async () => {
+            if (state.micState !== 'idle' || !state.devTools.patchMode) return;
+            state.devTools.files[bSlot].file = {
+              name: bkp.name,
+              content: bkp.content,
+              updatedAt: Date.now()
+            };
+            if (state.devTools.pushJobs[bSlot].phase === 'live' || state.devTools.pushJobs[bSlot].phase === 'error') {
+              resetPushJobState(bSlot);
+            }
+            await persistDevFiles();
+            renderDevToolsUI();
+            showToast(`Restored ${bSlot.toUpperCase()}: ${bkp.name} (${bkp.time})`);
+          });
+
+          const pushBkpBtn = document.createElement('button');
+          pushBkpBtn.type = 'button';
+          pushBkpBtn.className = 'dev-mini-btn';
+          pushBkpBtn.dataset.bkpPushId = bkp.id;
+          pushBkpBtn.dataset.bkpPushSlot = bSlot;
+          pushBkpBtn.textContent = 'Push';
+          pushBkpBtn.addEventListener('click', () => {
+            if (state.micState !== 'idle' || !state.devTools.patchMode) return;
+            requestPushBackupToGithub(bkp);
+          });
+
+          const delBtn = document.createElement('button');
+          delBtn.type = 'button';
+          delBtn.className = 'dev-mini-btn is-danger';
+          delBtn.textContent = 'Delete';
+          delBtn.addEventListener('click', async () => {
+            if (state.micState !== 'idle' || !state.devTools.patchMode) return;
+            state.devTools.backups = (state.devTools.backups || []).filter((item) => item.id !== bkp.id);
+            await persistDevBackups();
+            renderDevToolsUI();
+            showToast('Backup deleted');
+          });
+
+          acts.appendChild(restoreBtn);
+          acts.appendChild(pushBkpBtn);
+          acts.appendChild(delBtn);
+          row.appendChild(top);
+          row.appendChild(acts);
+          devToolsDom.backupsList.appendChild(row);
+        });
+      }
+    }
+
+    syncAllPushStatusUI();
+    syncDevToolsDisabledState();
+  }
+
+  function buildDevSlotCardHtml(slotKey, badgeText) {
+    return `
+      <div class="dev-file-card" data-dev-slot-card="${slotKey}">
+        <div class="dev-slot-head">
+          <div class="dev-slot-title-wrap">
+            <span class="dev-slot-badge">${badgeText}</span>
+            <div class="dev-file-meta">
+              <span class="dev-file-name is-empty" id="devFileName_${slotKey}">No file loaded</span>
+              <span class="dev-file-size" id="devFileSize_${slotKey}"></span>
+            </div>
+          </div>
+          <button class="dev-inai-pill is-on" id="devInAi_${slotKey}" type="button" aria-pressed="true">In AI ✓</button>
+        </div>
+        ${slotKey === 'html' ? '<div class="dev-dommap-hint" id="devDomMapHint">HTML excluded · lightweight DOM map auto-sent to AI</div>' : ''}
+        <div class="dev-btn-row-2">
+          <button class="dev-btn is-primary" id="devUpload_${slotKey}" type="button">Upload</button>
+          <button class="dev-btn" id="devPush_${slotKey}" type="button">Push</button>
+        </div>
+        <div class="dev-btn-row-3">
+          <button class="dev-btn" id="devDownload_${slotKey}" type="button">Download</button>
+          <button class="dev-btn" id="devBackup_${slotKey}" type="button">Backup</button>
+          <button class="dev-btn is-danger" id="devDelete_${slotKey}" type="button">Delete</button>
+        </div>
+        <div class="dev-push-detail" id="devPushDetail_${slotKey}"></div>
+      </div>
+    `;
+  }
+
+  function ensureDevToolsAccordion() {
+    if (devToolsDom) return;
+    const balanceCard = balanceAccordionBtn ? balanceAccordionBtn.closest('.drawer-section-card') : null;
+    const drawerContent = drawer ? drawer.querySelector('.drawer-content') : null;
+    if (!drawerContent) return;
+
+    devFileInput = document.createElement('input');
+    devFileInput.type = 'file';
+    devFileInput.id = 'devToolsFileInput';
+    devFileInput.accept = '.js,.html,text/javascript,application/javascript,text/html';
+    devFileInput.style.display = 'none';
+    appShell.appendChild(devFileInput);
+
+    devFileInput.addEventListener('change', async () => {
+      const file = devFileInput.files && devFileInput.files[0];
+      devFileInput.value = '';
+      if (!file) return;
+      const fname = String(file.name || '').trim();
+      const targetSlot = devUploadTargetSlot === 'html' ? 'html' : 'js';
+
+      if (targetSlot === 'html' && !/\.html?$/i.test(fname)) {
+        showToast('HTML slot accepts .html files');
+        return;
+      }
+      if (targetSlot === 'js' && !/\.js$/i.test(fname)) {
+        showToast('JS slot accepts .js files');
+        return;
+      }
+      try {
+        const content = await file.text();
+        state.devTools.files[targetSlot].file = {
+          name: fname,
+          content,
+          updatedAt: Date.now()
+        };
+        if (state.devTools.pushJobs[targetSlot].phase === 'live' || state.devTools.pushJobs[targetSlot].phase === 'error') {
+          resetPushJobState(targetSlot);
+        }
+        await persistDevFiles();
+        renderDevToolsUI();
+        showToast(`Loaded ${targetSlot.toUpperCase()}: ${fname} (${formatDevFileSizeKB(content)})`);
+      } catch (_) {
+        showToast(`Failed to read ${fname}`);
+      }
+    });
+
+    const card = document.createElement('div');
+    card.className = 'drawer-section-card';
+    card.id = 'devToolsSectionCard';
+    card.innerHTML = `
+      <div class="accordion-trigger dev-acc-head" id="devAccordionBtn" role="button" tabindex="0" aria-expanded="false">
+        <span class="dev-acc-title-wrap">
+          <span class="dev-acc-title-text">Developer Tools</span>
+          <span class="dev-hdr-badge" id="devHdrBadge"></span>
+        </span>
+        <span class="accordion-trigger-right">
+          <button class="dev-hdr-check-btn" id="devPatchModeToggle" type="button" role="checkbox" aria-checked="false" aria-label="Dev Patch Mode">
+            <span class="dev-hdr-check-box">
+              <svg viewBox="0 0 24 24"><polyline points="20 6 9 17 4 12"></polyline></svg>
+            </span>
+          </button>
+          <svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"></polyline></svg>
+        </span>
+      </div>
+      <div class="accordion-collapse" id="devAccordionCollapse">
+        <div class="accordion-inner">
+          <div class="dev-tools-body" id="devToolsBody">
+
+            <div class="dev-preview-launch-row">
+              <button class="dev-preview-launch-btn" id="devPreviewLaunchBtn" type="button">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><polygon points="6 4 20 12 6 20 6 4"></polygon></svg>
+                <span>Live Preview</span>
+              </button>
+              <button class="dev-keys-pill is-on" id="devPreviewKeysBtn" type="button" aria-pressed="true" title="Копировать API ключи в изолированную базу превью">Keys ✓</button>
+            </div>
+
+            ${buildDevSlotCardHtml('html', 'HTML')}
+            ${buildDevSlotCardHtml('js', 'JS')}
+
+            <div class="dev-gh-card">
+              <button class="dev-gh-trigger" id="devGhAccordionBtn" type="button" aria-expanded="false">
+                <span>GitHub Deploy</span>
+                <span class="accordion-trigger-right">
+                  <span class="dev-gh-status-pill" id="devGhStatusPill">Setup</span>
+                  <svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"></polyline></svg>
+                </span>
+              </button>
+              <div class="accordion-collapse" id="devGhAccordionCollapse">
+                <div class="accordion-inner">
+                  <div class="dev-gh-body">
+                    <div class="field-group">
+                      <label class="field-label" for="devGhTokenInput">Fine-grained Token</label>
+                      <div class="input-wrap">
+                        <input type="password" id="devGhTokenInput" placeholder="github_pat_..." autocomplete="off">
+                        <button class="eye-btn" id="devGhTokenEyeBtn" type="button" aria-label="Показать GitHub Token">
+                          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path><circle cx="12" cy="12" r="3"></circle></svg>
+                        </button>
+                      </div>
+                    </div>
+                    <div class="field-group">
+                      <label class="field-label" for="devGhRepoInput">Repository (owner/repo)</label>
+                      <div class="input-wrap">
+                        <input type="text" id="devGhRepoInput" placeholder="username/my-repo" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false">
+                      </div>
+                    </div>
+                    <div class="field-group">
+                      <label class="field-label" for="devGhBranchInput">Branch</label>
+                      <div class="input-wrap">
+                        <input type="text" id="devGhBranchInput" placeholder="main" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false">
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <div class="dev-backups-wrap">
+              <div class="dev-backups-title">Backups</div>
+              <div class="dev-backups-list" id="devBackupsList"></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    `;
+
+    if (balanceCard && balanceCard.parentNode === drawerContent) {
+      balanceCard.insertAdjacentElement('afterend', card);
+    } else {
+      const chatSec = drawerContent.querySelector('.chat-list-section');
+      if (chatSec) drawerContent.insertBefore(card, chatSec);
+      else drawerContent.appendChild(card);
+    }
+
+    const bindSlotDom = (sk) => ({
+      fileNameEl: card.querySelector(`#devFileName_${sk}`),
+      fileSizeEl: card.querySelector(`#devFileSize_${sk}`),
+      inAiBtn: card.querySelector(`#devInAi_${sk}`),
+      uploadBtn: card.querySelector(`#devUpload_${sk}`),
+      pushBtn: card.querySelector(`#devPush_${sk}`),
+      downloadBtn: card.querySelector(`#devDownload_${sk}`),
+      backupBtn: card.querySelector(`#devBackup_${sk}`),
+      deleteBtn: card.querySelector(`#devDelete_${sk}`),
+      pushDetail: card.querySelector(`#devPushDetail_${sk}`)
+    });
+
+    devToolsDom = {
+      card,
+      accBtn: card.querySelector('#devAccordionBtn'),
+      accCollapse: card.querySelector('#devAccordionCollapse'),
+      toolsBody: card.querySelector('#devToolsBody'),
+      hdrBadge: card.querySelector('#devHdrBadge'),
+      toggleBtn: card.querySelector('#devPatchModeToggle'),
+      previewLaunchBtn: card.querySelector('#devPreviewLaunchBtn'),
+      previewKeysBtn: card.querySelector('#devPreviewKeysBtn'),
+      domMapHint: card.querySelector('#devDomMapHint'),
+      slots: {
+        html: bindSlotDom('html'),
+        js: bindSlotDom('js')
+      },
+      ghTrigger: card.querySelector('#devGhAccordionBtn'),
+      ghCollapse: card.querySelector('#devGhAccordionCollapse'),
+      ghStatusPill: card.querySelector('#devGhStatusPill'),
+      ghTokenInput: card.querySelector('#devGhTokenInput'),
+      ghTokenEyeBtn: card.querySelector('#devGhTokenEyeBtn'),
+      ghRepoInput: card.querySelector('#devGhRepoInput'),
+      ghBranchInput: card.querySelector('#devGhBranchInput'),
+      backupsList: card.querySelector('#devBackupsList')
+    };
+
+    devToolsDom.accBtn.addEventListener('click', (e) => {
+      if (state.micState !== 'idle') return;
+      if (e.target && e.target.closest && e.target.closest('#devPatchModeToggle')) return;
+      state.devTools.accordionOpen = !state.devTools.accordionOpen;
+      renderDevToolsUI();
+    });
+
+    devToolsDom.accBtn.addEventListener('keydown', (e) => {
+      if (state.micState !== 'idle' || e.target !== devToolsDom.accBtn) return;
+      if (e.key === 'Enter' || e.key === ' ') {
+        e.preventDefault();
+        state.devTools.accordionOpen = !state.devTools.accordionOpen;
+        renderDevToolsUI();
+      }
+    });
+
+    devToolsDom.ghTrigger.addEventListener('click', () => {
+      if (state.micState !== 'idle' || !state.devTools.patchMode) return;
+      state.devTools.ghAccordionOpen = !state.devTools.ghAccordionOpen;
+      renderDevToolsUI();
+    });
+
+    devToolsDom.toggleBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      if (state.micState !== 'idle') return;
+      state.devTools.patchMode = !state.devTools.patchMode;
+      persistSettings(true);
+      renderDevToolsUI();
+      const ctx = getActiveDevContextState();
+      if (state.devTools.patchMode && !ctx.enabled) {
+        showToast('Dev Patch Mode ON · upload & enable a file');
+      } else {
+        showToast(state.devTools.patchMode ? 'Dev Patch Mode ON' : 'Dev Patch Mode OFF');
+      }
+    });
+
+    devToolsDom.previewLaunchBtn.addEventListener('click', () => {
+      if (state.micState !== 'idle' || !state.devTools.patchMode) return;
+      openDevPreview();
+    });
+
+    devToolsDom.previewKeysBtn.addEventListener('click', () => {
+      if (state.micState !== 'idle' || !state.devTools.patchMode) return;
+      state.devTools.previewSyncKeys = !state.devTools.previewSyncKeys;
+      persistSettings(true);
+      renderDevToolsUI();
+      showToast(state.devTools.previewSyncKeys ? 'API keys will sync to Preview DB' : 'Preview DB runs without API keys');
+    });
+
+    ['html', 'js'].forEach((sk) => {
+      const sDom = devToolsDom.slots[sk];
+
+      sDom.inAiBtn.addEventListener('click', async () => {
+        if (state.micState !== 'idle' || !state.devTools.patchMode) return;
+        state.devTools.files[sk].inAi = !state.devTools.files[sk].inAi;
+        await persistDevFiles();
+        renderDevToolsUI();
+      });
+
+      sDom.uploadBtn.addEventListener('click', () => {
+        if (state.micState !== 'idle' || !state.devTools.patchMode) return;
+        devUploadTargetSlot = sk;
+        devFileInput.accept = sk === 'html'
+          ? '.html,.htm,text/html'
+          : '.js,text/javascript,application/javascript';
+        devFileInput.value = '';
+        devFileInput.click();
+      });
+
+      sDom.pushBtn.addEventListener('click', () => {
+        if (state.micState !== 'idle' || !state.devTools.patchMode) return;
+        requestPushSlotToGithub(sk);
+      });
+
+      sDom.downloadBtn.addEventListener('click', () => {
+        if (state.micState !== 'idle' || !state.devTools.patchMode) return;
+        downloadDevSlotFile(sk);
+      });
+
+      sDom.backupBtn.addEventListener('click', async () => {
+        if (state.micState !== 'idle' || !state.devTools.patchMode) return;
+        const af = state.devTools.files[sk].file;
+        if (!af || typeof af.content !== 'string') return;
+        const bkp = {
+          id: 'bkp-' + Date.now() + '-' + Math.floor(Math.random() * 10000),
+          slot: sk,
+          name: af.name,
+          content: af.content,
+          time: formatHHMMSS(new Date())
+        };
+        state.devTools.backups.unshift(bkp);
+        await persistDevBackups();
+        renderDevToolsUI();
+        showToast(`Backup ${sk.toUpperCase()} saved (${bkp.time})`);
+      });
+
+      sDom.deleteBtn.addEventListener('click', async () => {
+        if (state.micState !== 'idle' || !state.devTools.patchMode) return;
+        const af = state.devTools.files[sk].file;
+        if (!af) return;
+        const oldName = af.name;
+        state.devTools.files[sk].file = null;
+        resetPushJobState(sk);
+        await persistDevFiles();
+        renderDevToolsUI();
+        showToast(`Deleted: ${oldName}`);
+      });
+    });
+
+    devToolsDom.ghTokenEyeBtn.addEventListener('click', () => {
+      if (state.micState !== 'idle') return;
+      devToolsDom.ghTokenInput.type = devToolsDom.ghTokenInput.type === 'password' ? 'text' : 'password';
+    });
+
+    const bindGhField = (inputEl, fieldKey, fallback = '') => {
+      inputEl.addEventListener('input', () => {
+        state.devTools.github[fieldKey] = inputEl.value.trim() || fallback;
+        persistDevGithub(false);
+        const cfg = parseGithubRepoConfig();
+        if (devToolsDom.ghStatusPill) {
+          devToolsDom.ghStatusPill.textContent = cfg.error ? 'Setup' : cfg.fullRepo;
+          devToolsDom.ghStatusPill.classList.toggle('is-ready', !cfg.error);
+        }
+      });
+      inputEl.addEventListener('change', () => {
+        state.devTools.github[fieldKey] = inputEl.value.trim() || fallback;
+        persistDevGithub(true);
+        renderDevToolsUI();
+      });
+      inputEl.addEventListener('blur', () => {
+        state.devTools.github[fieldKey] = inputEl.value.trim() || fallback;
+        persistDevGithub(true);
+        renderDevToolsUI();
+      });
+    };
+
+    bindGhField(devToolsDom.ghTokenInput, 'token', '');
+    bindGhField(devToolsDom.ghRepoInput, 'repo', '');
+    bindGhField(devToolsDom.ghBranchInput, 'branch', 'main');
+  }
+
+  /* =========================================================================
      ASYNC INITIALIZATION (HYDRATE INDEXEDDB -> RENDER -> FETCH MODELS)
      ========================================================================= */
   async function hydrateFromIndexedDB() {
@@ -10810,6 +14411,8 @@
       if (typeof s.flexEnabled === 'boolean') state.flexEnabled = s.flexEnabled;
       if (typeof s.thinking === 'string') state.thinking = s.thinking;
       if (typeof s.autoTts === 'boolean') state.autoTts = s.autoTts;
+      if (typeof s.devPatchMode === 'boolean') state.devTools.patchMode = s.devPatchMode;
+      if (typeof s.devPreviewSyncKeys === 'boolean') state.devTools.previewSyncKeys = s.devPreviewSyncKeys;
 
       if (s.ttsId && TTS_MODELS.some((t) => t.id === s.ttsId)) state.ttsId = s.ttsId;
       if (s.sttId && STT_MODELS.some((st) => st.id === s.sttId)) state.sttId = s.sttId;
@@ -10964,6 +14567,68 @@
       state.keyInfo = Object.assign(state.keyInfo, keyInfoRec.value);
     }
 
+    // 5. Load Developer Tools two-slot files, backups & GitHub settings strictly from IndexedDB
+    const devFilesRec = await idbGet('kv', 'devFiles');
+    if (devFilesRec && devFilesRec.value && typeof devFilesRec.value === 'object') {
+      ['html', 'js'].forEach((sk) => {
+        const savedSlot = devFilesRec.value[sk];
+        if (savedSlot && typeof savedSlot === 'object') {
+          state.devTools.files[sk].inAi = typeof savedSlot.inAi === 'boolean' ? savedSlot.inAi : true;
+          if (savedSlot.file && typeof savedSlot.file.content === 'string') {
+            state.devTools.files[sk].file = {
+              name: String(savedSlot.file.name || state.devTools.files[sk].targetPath),
+              content: savedSlot.file.content,
+              updatedAt: Number(savedSlot.file.updatedAt) || Date.now()
+            };
+          } else {
+            state.devTools.files[sk].file = null;
+          }
+        }
+      });
+    } else {
+      // Seamless migration from single-slot devActiveFile
+      const legacyFileRec = await idbGet('kv', 'devActiveFile');
+      if (legacyFileRec && legacyFileRec.value && typeof legacyFileRec.value.content === 'string') {
+        const legacyName = String(legacyFileRec.value.name || 'app.js');
+        const targetSlot = inferDevSlotFromName(legacyName);
+        state.devTools.files[targetSlot].file = {
+          name: legacyName,
+          content: legacyFileRec.value.content,
+          updatedAt: Number(legacyFileRec.value.updatedAt) || Date.now()
+        };
+        state.devTools.files[targetSlot].inAi = true;
+        await persistDevFiles();
+      }
+    }
+
+    const devBackupsRec = await idbGet('kv', 'devBackups');
+    if (devBackupsRec && Array.isArray(devBackupsRec.value)) {
+      state.devTools.backups = devBackupsRec.value
+        .filter((b) => b && typeof b.content === 'string')
+        .map((b, idx) => {
+          const bName = String(b.name || 'app.js');
+          const bSlot = (b.slot === 'html' || b.slot === 'js') ? b.slot : inferDevSlotFromName(bName);
+          return {
+            id: String(b.id || `bkp-restored-${idx}`),
+            slot: bSlot,
+            name: bName,
+            content: b.content,
+            time: String(b.time || '00:00:00')
+          };
+        });
+    } else {
+      state.devTools.backups = [];
+    }
+
+    const devGhRec = await idbGet('kv', 'devGithub');
+    if (devGhRec && devGhRec.value && typeof devGhRec.value === 'object') {
+      state.devTools.github = {
+        token: String(devGhRec.value.token || '').trim(),
+        repo: String(devGhRec.value.repo || '').trim(),
+        branch: String(devGhRec.value.branch || 'main').trim() || 'main'
+      };
+    }
+
     lastFetchedOrKey = state.apiKeys.openrouter || '';
   }
 
@@ -10975,6 +14640,7 @@
     syncAudioPanelUI();
     syncPersonaUI();
     syncDrawerSettingsUI();
+    renderDevToolsUI();
     syncSendButton();
     updateComposerLayout();
     syncViewport();
