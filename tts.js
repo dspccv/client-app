@@ -637,10 +637,6 @@
   function getTtsTagMode(ttsId) {
     const prof = getTtsProfile(ttsId);
     if (prof.tagMode === 'eleven') return isElevenTtsTagsSupported(ttsId) ? 'eleven' : 'none';
-    if (prof.tagMode === 'fish') {
-      // Fish Audio S2 / S2.1 / Drama 3 support square-bracket delivery tags ([whispering], [sigh], etc.); legacy S1 does not
-      return /\/s1(?:$|:)/i.test(String(ttsId || '')) ? 'none' : 'gemini';
-    }
     return prof.tagMode || 'none';
   }
 
@@ -1021,7 +1017,7 @@
   /* ---- Unified Provider Fetcher (ALWAYS generates clean speed=1.0 -> Canonical WAV) ---- */
   async function fetchTtsChunkCanonicalWav(chunkText, reqCfg, signal) {
     const { ttsId, voiceApiId, voiceId, samples, sampleTranscript, samplingParams, signature } = reqCfg;
-    const cacheKey = `v3::${signature}::${chunkText}`;
+    const cacheKey = `v4::${signature}::${chunkText}`;
     const cached = await getTtsCachePersistent(cacheKey);
     if (cached) return cached;
 
@@ -1145,27 +1141,19 @@
           payload.voice = voiceApiId;
         }
 
-        // Forward provider-specific sampling/seed options under OpenRouter provider.options
-        if (samplingParams && prof.optionSlug && !droppedOptions.has('__all__')) {
-          const opts = {};
+        // Send active sampling/seed params at top-level payload (with graceful auto-drop if rejected)
+        if (samplingParams && !droppedOptions.has('__all__')) {
           if (typeof samplingParams.temperature === 'number' && !droppedOptions.has('temperature')) {
-            opts.temperature = samplingParams.temperature;
+            payload.temperature = samplingParams.temperature;
           }
           if (typeof samplingParams.topP === 'number' && !droppedOptions.has('top_p')) {
-            opts.top_p = samplingParams.topP;
+            payload.top_p = samplingParams.topP;
           }
           if (typeof samplingParams.topK === 'number' && !droppedOptions.has('top_k')) {
-            opts.top_k = samplingParams.topK;
+            payload.top_k = samplingParams.topK;
           }
           if (typeof samplingParams.seed === 'number' && !droppedOptions.has('seed')) {
-            opts.seed = samplingParams.seed;
-          }
-          if (Object.keys(opts).length > 0) {
-            if (isOpenRouter) {
-              payload.provider = { options: { [prof.optionSlug]: opts } };
-            } else {
-              Object.assign(payload, opts);
-            }
+            payload.seed = samplingParams.seed;
           }
         }
 

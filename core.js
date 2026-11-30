@@ -107,7 +107,7 @@
     fish: {
       provider: 'fish',
       optionSlug: 'fish-audio',
-      tagMode: 'fish',
+      tagMode: 'none',
       format: 'mp3',
       pcmRate: 44100,
       sendServerSpeed: false,
