@@ -1198,6 +1198,58 @@
     showToast(`Удалён: ${curLabel}`);
   }
 
+  // Reliable iOS touch + desktop mouse double-tap detector on both <input type="range"> and .slider-head
+  function attachDoubleTapReset(sliderEl, headEl, onReset) {
+    let lastTapTs = 0;
+    let lastTapX = 0;
+    let lastTapY = 0;
+    let downX = 0;
+    let downY = 0;
+    let downTs = 0;
+    let ignoreNextInputUntil = 0;
+
+    const triggerReset = () => {
+      if (state.micState !== 'idle' || (sliderEl && sliderEl.disabled)) return;
+      ignoreNextInputUntil = Date.now() + 180;
+      onReset();
+      requestAnimationFrame(() => onReset());
+      setTimeout(() => onReset(), 40);
+    };
+
+    const bindTarget = (el) => {
+      if (!el) return;
+      el.addEventListener('pointerdown', (e) => {
+        if (state.micState !== 'idle' || (sliderEl && sliderEl.disabled)) return;
+        downX = e.clientX;
+        downY = e.clientY;
+        downTs = Date.now();
+      }, { passive: true });
+
+      el.addEventListener('pointerup', (e) => {
+        if (state.micState !== 'idle' || (sliderEl && sliderEl.disabled)) return;
+        const now = Date.now();
+        const moveDist = Math.hypot(e.clientX - downX, e.clientY - downY);
+        if (moveDist > 14 || (now - downTs) > 260) {
+          lastTapTs = 0;
+          return;
+        }
+        const tapDist = Math.hypot(e.clientX - lastTapX, e.clientY - lastTapY);
+        if (lastTapTs > 0 && (now - lastTapTs) <= 340 && tapDist <= 36) {
+          lastTapTs = 0;
+          triggerReset();
+        } else {
+          lastTapTs = now;
+          lastTapX = e.clientX;
+          lastTapY = e.clientY;
+        }
+      }, { passive: true });
+    };
+
+    bindTarget(sliderEl);
+    bindTarget(headEl);
+    return () => Date.now() < ignoreNextInputUntil;
+  }
+
   function createSliderGroupEl(idPrefix, labelText, min, max, step, valText, onInput, onReset) {
     const group = document.createElement('div');
     group.className = 'slider-group';
@@ -1221,10 +1273,10 @@
     input.step = String(step);
     input.setAttribute('aria-label', labelText);
 
-    input.addEventListener('input', () => onInput(parseFloat(input.value)));
-    head.addEventListener('dblclick', () => {
-      if (state.micState !== 'idle' || input.disabled) return;
-      onReset();
+    const isResetLocked = attachDoubleTapReset(input, head, onReset);
+    input.addEventListener('input', () => {
+      if (isResetLocked()) return;
+      onInput(parseFloat(input.value));
     });
 
     group.appendChild(head);
@@ -1373,31 +1425,25 @@
       presetRow.insertBefore(copyVoicePresetBtn, saveVoicePresetBtn);
     }
 
-    // Double-tap reset on Speed & Pitch headers
+    // Touch-safe double-tap reset directly on Speed & Pitch sliders and headers
     if (speedSlider && speedSlider.parentElement) {
       const sh = speedSlider.parentElement.querySelector('.slider-head');
-      if (sh) {
-        sh.addEventListener('dblclick', () => {
-          if (state.micState !== 'idle') return;
-          state.voiceDraft.speed = 1.00;
-          syncAudioPanelUI();
-          APP.tts.applyLiveSpeed();
-        });
-      }
+      speedSlider._isResetLocked = attachDoubleTapReset(speedSlider, sh, () => {
+        state.voiceDraft.speed = 1.00;
+        syncAudioPanelUI();
+        APP.tts.applyLiveSpeed();
+      });
     }
     if (pitchSlider && pitchSlider.parentElement) {
       const ph = pitchSlider.parentElement.querySelector('.slider-head');
-      if (ph) {
-        ph.addEventListener('dblclick', () => {
-          if (state.micState !== 'idle') return;
-          state.voiceDraft.pitch = 1.00;
-          syncAudioPanelUI();
-          if (state.ttsPlayingMsgId && state.ttsCurrentChunk) {
-            if (state.ttsPaused) state.ttsPitchChangedWhilePaused = true;
-            else APP.tts.repatchPitch();
-          }
-        });
-      }
+      pitchSlider._isResetLocked = attachDoubleTapReset(pitchSlider, ph, () => {
+        state.voiceDraft.pitch = 1.00;
+        syncAudioPanelUI();
+        if (state.ttsPlayingMsgId && state.ttsCurrentChunk) {
+          if (state.ttsPaused) state.ttsPitchChangedWhilePaused = true;
+          else APP.tts.repatchPitch();
+        }
+      });
     }
 
     // 1. Name row (right under toolbar, above TTS)
@@ -1662,12 +1708,14 @@
   }
 
   speedSlider.addEventListener('input', () => {
+    if (speedSlider._isResetLocked && speedSlider._isResetLocked()) return;
     state.voiceDraft.speed = parseFloat(speedSlider.value);
     syncAudioPanelUI();
     APP.tts.applyLiveSpeed();
   });
 
   pitchSlider.addEventListener('input', () => {
+    if (pitchSlider._isResetLocked && pitchSlider._isResetLocked()) return;
     state.voiceDraft.pitch = parseFloat(pitchSlider.value);
     syncAudioPanelUI();
     if (state.ttsPlayingMsgId && state.ttsCurrentChunk) {
