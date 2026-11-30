@@ -12,7 +12,7 @@
     speedSlider, pitchSlider, speedVal, pitchVal,
     personaPanel, savePersonaPresetBtn, personaNameInput, personaTextareaWrap,
     personaInstructionsInput, clearPersonaBtn,
-    popoverBackdrop, popoverMenu, measureCtx
+    popoverBackdrop, popoverMenu, drawer, measureCtx
   } = dom;
   const { TTS_MODELS, STT_MODELS, MORPH_MODES, ICONS } = cfg;
   const {
@@ -22,19 +22,11 @@
     formatCompactInt, showToast, escapeHtml, isEditableTarget
   } = core;
 
-  function syncFloatingPanelsPosition() {
-    const rect = tier2Row.getBoundingClientRect();
-    if (!rect.height) return;
-    const shellRect = appShell.getBoundingClientRect();
-    const refBottom = shellRect.height > 0 ? shellRect.bottom : window.innerHeight;
-    const bottomOffset = Math.max(76, Math.round(refBottom - rect.top + 10));
-    floatingPanelsLayer.style.setProperty('--panels-bottom', `${bottomOffset}px`);
-  }
-
   /* =========================================================================
-     iOS VISUAL VIEWPORT KEYBOARD ANCHORING
-     Anchor bottomDock & floatingPanelsLayer strictly inside appShell (position: absolute)
-     so iOS Safari PWA keyboard animations can never hide the composer behind the keyboard.
+     iOS OVERLAY KEYBOARD & FLOATING PANEL POSITIONING
+     Keep #appShell at full height so the iOS keyboard overlays the app instead
+     of pushing the entire viewport under the status bar. Only lift #bottomDock
+     for #chatInput, and shift/scroll other containers strictly when covered.
      ========================================================================= */
   bottomDock.style.position = 'absolute';
   bottomDock.style.left = '0px';
@@ -48,25 +40,165 @@
     window.visualViewport ? Math.round(window.visualViewport.height) : 0
   );
   let viewportSyncTimers = [];
+  let kbPanelLift = 0;
+
+  function getFullShellHeightPx() {
+    const pwaVar = parseFloat(window.getComputedStyle(document.documentElement).getPropertyValue('--pwa-screen-h'));
+    if (Number.isFinite(pwaVar) && pwaVar > 200) return Math.round(pwaVar);
+    const sh = Math.round(appShell.getBoundingClientRect().height || 0);
+    return Math.max(baseViewportHeight, sh, window.innerHeight || 0);
+  }
+
+  function getNormalPanelsBottomPx() {
+    const rect = tier2Row.getBoundingClientRect();
+    if (!rect.height) return 166;
+    const shellRect = appShell.getBoundingClientRect();
+    const refBottom = shellRect.height > 0 ? shellRect.bottom : getFullShellHeightPx();
+    return Math.max(76, Math.round(refBottom - rect.top + 10));
+  }
+
+  function applyPanelsBounds(bottomOffsetPx, fullH) {
+    const safeTop = Math.max(12, Math.ceil(getTopSafeInsetPx()) + 8);
+    const maxH = Math.max(160, Math.round(fullH - bottomOffsetPx - safeTop - 10));
+    floatingPanelsLayer.style.setProperty('--panels-bottom', `${bottomOffsetPx}px`);
+    if (audioPanel) audioPanel.style.maxHeight = `${maxH}px`;
+    if (personaPanel) personaPanel.style.maxHeight = `${maxH}px`;
+  }
+
+  function syncFloatingPanelsPosition() {
+    const fullH = getFullShellHeightPx();
+    const normalBottom = getNormalPanelsBottomPx();
+    applyPanelsBounds(normalBottom + kbPanelLift, fullH);
+  }
+
+  function clearKeyboardOverlayAdjustments() {
+    kbPanelLift = 0;
+    bottomDock.style.bottom = '0px';
+    bottomDock.style.paddingBottom = '';
+    chatFeed.style.removeProperty('--feed-bottom');
+    chatFeed.style.paddingBottom = '';
+    if (audioPanel) audioPanel.style.paddingBottom = '';
+    if (personaPanel) personaPanel.style.paddingBottom = '';
+    if (drawer) drawer.style.paddingBottom = '';
+  }
+
+  function scrollContainerToRevealEl(container, el, safeTop, safeBottom) {
+    if (!container || !el) return;
+    const rect = el.getBoundingClientRect();
+    if (rect.bottom > safeBottom) {
+      container.scrollTop += Math.ceil(rect.bottom - safeBottom);
+    } else if (rect.top < safeTop) {
+      container.scrollTop -= Math.ceil(safeTop - rect.top);
+    }
+  }
 
   function syncViewport() {
     const vv = window.visualViewport;
     const vh = vv ? Math.round(vv.height) : window.innerHeight;
     const vTop = vv ? Math.max(0, Math.round(vv.offsetTop)) : 0;
+    const activeEl = document.activeElement;
+    const hasEditableFocus = isEditableTarget(activeEl);
 
-    if (!isEditableTarget(document.activeElement) && vh > baseViewportHeight) {
+    if (!hasEditableFocus && vh > baseViewportHeight) {
       baseViewportHeight = vh;
     }
 
-    const kbDelta = Math.max(window.innerHeight - vh, baseViewportHeight - vh);
-    const isKbOpen = kbDelta > 100;
+    const fullH = getFullShellHeightPx();
+    const kbHeight = Math.max(0, Math.round(fullH - vh));
+    const isKbOpen = kbHeight > 100 && hasEditableFocus;
 
-    appShell.style.height = `${vh}px`;
-    appShell.style.top = `${vTop}px`;
+    // Never shrink or push #appShell under the iOS status bar
+    appShell.style.height = '';
+    appShell.style.top = '0px';
+
+    if (isKbOpen && (window.scrollY > 0 || vTop > 0)) {
+      try { window.scrollTo(0, 0); } catch (_) {}
+    }
+
+    if (!isKbOpen) {
+      clearKeyboardOverlayAdjustments();
+      syncFloatingPanelsPosition();
+      updateScrollBottomBtn();
+      return;
+    }
+
+    const safeTop = Math.max(12, Math.ceil(getTopSafeInsetPx()) + 8);
+    const safeBottom = Math.max(safeTop + 60, vh - 14);
+    const inChatInput = activeEl === chatInput;
+    const activePanel = activeEl && activeEl.closest ? activeEl.closest('.slide-panel') : null;
+    const inDrawer = Boolean(drawer && activeEl && drawer.contains(activeEl));
+    const inChatFeed = Boolean(chatFeed && activeEl && chatFeed.contains(activeEl));
+
+    if (inChatInput) {
+      // Main composer sits at the bottom edge -> lift only #bottomDock above keyboard
+      kbPanelLift = 0;
+      if (audioPanel) audioPanel.style.paddingBottom = '';
+      if (personaPanel) personaPanel.style.paddingBottom = '';
+      if (drawer) drawer.style.paddingBottom = '';
+      chatFeed.style.paddingBottom = '';
+
+      bottomDock.style.bottom = `${kbHeight}px`;
+      bottomDock.style.paddingBottom = '8px';
+      const dockH = Math.round(bottomDock.getBoundingClientRect().height || 140);
+      chatFeed.style.setProperty('--feed-bottom', `${dockH + kbHeight}px`);
+      syncFloatingPanelsPosition();
+      updateScrollBottomBtn();
+      return;
+    }
+
+    // For ALL other inputs: keyboard overlays #bottomDock; #bottomDock stays anchored at bottom: 0
     bottomDock.style.bottom = '0px';
-    bottomDock.style.paddingBottom = isKbOpen ? '8px' : '';
+    bottomDock.style.paddingBottom = '';
+    chatFeed.style.removeProperty('--feed-bottom');
 
-    syncFloatingPanelsPosition();
+    const normalBottom = getNormalPanelsBottomPx();
+
+    if (activePanel) {
+      if (drawer) drawer.style.paddingBottom = '';
+      chatFeed.style.paddingBottom = '';
+      const otherPanel = activePanel === audioPanel ? personaPanel : audioPanel;
+      if (otherPanel) otherPanel.style.paddingBottom = '';
+
+      const maxNormalH = Math.max(160, Math.round(fullH - normalBottom - safeTop - 10));
+      applyPanelsBounds(normalBottom + kbPanelLift, fullH);
+
+      const rect = activeEl.getBoundingClientRect();
+      const overlap = Math.ceil(rect.bottom - safeBottom);
+
+      if (overlap > 0) {
+        const isTallPanel = activePanel.scrollHeight > activePanel.clientHeight + 2 || activePanel.offsetHeight >= maxNormalH - 20;
+        if (isTallPanel) {
+          // Tall scrollable panel (e.g. #audioPanel): keep panel frame still, add inner scroll clearance & scroll field into view
+          const extraPad = Math.max(12, kbHeight - normalBottom + 28);
+          activePanel.style.paddingBottom = `${extraPad}px`;
+          scrollContainerToRevealEl(activePanel, activeEl, safeTop + 6, safeBottom);
+        } else {
+          // Compact panel (e.g. #personaPanel): lift only by the exact covered amount, capped below status bar
+          const maxLift = Math.max(0, kbHeight + 10 - normalBottom);
+          kbPanelLift = Math.min(maxLift, kbPanelLift + overlap);
+          applyPanelsBounds(normalBottom + kbPanelLift, fullH);
+          scrollContainerToRevealEl(activePanel, activeEl, safeTop + 6, safeBottom);
+        }
+      } else if (rect.top < safeTop + 6) {
+        scrollContainerToRevealEl(activePanel, activeEl, safeTop + 6, safeBottom);
+      }
+    } else {
+      kbPanelLift = 0;
+      if (audioPanel) audioPanel.style.paddingBottom = '';
+      if (personaPanel) personaPanel.style.paddingBottom = '';
+      applyPanelsBounds(normalBottom, fullH);
+
+      if (inDrawer) {
+        chatFeed.style.paddingBottom = '';
+        drawer.style.paddingBottom = `${kbHeight + 24}px`;
+        scrollContainerToRevealEl(drawer, activeEl, safeTop + 6, safeBottom);
+      } else if (inChatFeed) {
+        if (drawer) drawer.style.paddingBottom = '';
+        chatFeed.style.paddingBottom = `${kbHeight + 36}px`;
+        scrollContainerToRevealEl(chatFeed, activeEl, safeTop + 6, safeBottom);
+      }
+    }
+
     updateScrollBottomBtn();
   }
 
@@ -82,26 +214,33 @@
 
   if (window.visualViewport) {
     window.visualViewport.addEventListener('resize', syncViewport);
-    window.visualViewport.addEventListener('scroll', syncViewport);
+    window.visualViewport.addEventListener('scroll', () => {
+      if (window.scrollY > 0 || (window.visualViewport && window.visualViewport.offsetTop > 0)) {
+        try { window.scrollTo(0, 0); } catch (_) {}
+      }
+      syncViewport();
+    });
   }
 
   document.addEventListener('focusin', (e) => {
     if (!isEditableTarget(e.target)) return;
-    scheduleViewportSync();
-    if (e.target === chatInput) {
-      setTimeout(() => {
-        if (window.scrollY !== 0) {
-          try { window.scrollTo(0, 0); } catch (_) {}
-        }
-        syncViewport();
-      }, 120);
+    if (e.target.closest && !e.target.closest('.slide-panel')) {
+      kbPanelLift = 0;
     }
+    scheduleViewportSync();
+    setTimeout(() => {
+      if (window.scrollY !== 0 || (window.visualViewport && window.visualViewport.offsetTop > 0)) {
+        try { window.scrollTo(0, 0); } catch (_) {}
+      }
+      syncViewport();
+    }, 120);
   });
 
   document.addEventListener('focusout', (e) => {
     if (!isEditableTarget(e.target)) return;
     setTimeout(() => {
       if (!isEditableTarget(document.activeElement)) {
+        kbPanelLift = 0;
         try { window.scrollTo(0, 0); } catch (_) {}
       }
       scheduleViewportSync();
@@ -110,6 +249,7 @@
 
   window.addEventListener('orientationchange', () => {
     baseViewportHeight = 0;
+    kbPanelLift = 0;
     scheduleViewportSync();
   });
 
@@ -233,6 +373,14 @@
 
     if (state.openPopover) {
       closePopover();
+    }
+
+    if (nextPanel === null) {
+      kbPanelLift = 0;
+      const ae = document.activeElement;
+      if (ae && ae.closest && ae.closest('.slide-panel') && typeof ae.blur === 'function') {
+        ae.blur();
+      }
     }
 
     state.activeBottomPanel = nextPanel;

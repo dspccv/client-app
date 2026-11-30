@@ -315,8 +315,8 @@
         color: var(--text-meta, #8e919a);
         font-variant-numeric: tabular-nums;
       }
-      #audioPanel {
-        max-height: calc(100dvh - var(--panels-bottom, 110px) - env(safe-area-inset-top, 12px) - 16px);
+      #audioPanel,
+      #personaPanel {
         overflow-y: auto;
         -webkit-overflow-scrolling: touch;
       }
@@ -1146,7 +1146,7 @@
             autoGrowEditTa();
             editTa.focus();
             try { editTa.setSelectionRange(editTa.value.length, editTa.value.length); } catch (_) {}
-            try { card.scrollIntoView({ block: 'center', behavior: 'smooth' }); } catch (_) {}
+            if (APP.ui) APP.ui.syncViewport();
           });
         } else {
           const hasAtts = Array.isArray(msg.attachments) && msg.attachments.length > 0;
