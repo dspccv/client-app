@@ -54,84 +54,9 @@
     { id: 'google/gemini-3.8-flash-lite-tts', name: 'Gemini 3.8 Flash Lite TTS', usdPer1MChars: 9 },
     { id: 'google/gemini-3.8-flash-tts', name: 'Gemini 3.8 Flash TTS', usdPer1MChars: 13 },
     { id: 'x-ai/grok-voice-tts-1.0', name: 'Grok Voice TTS 1.0', usdPer1MChars: 15 },
-    { id: 'fish-audio/drama-3', name: 'Fish Audio Drama 3', usdPer1MUtf8Bytes: 10 },
-    { id: 'fish-audio/s2.1-pro', name: 'Fish Audio S2.1 Pro', usdPer1MUtf8Bytes: 15 },
-    { id: 'fish-audio/s2.1-pro-free:free', name: 'Fish Audio S2.1 Pro (:free)', usdPer1MUtf8Bytes: 0, isFree: true },
     { id: 'elevenlabs/eleven-v4-turbo', name: 'Eleven v4 Turbo', usdPer1MChars: 40 },
     { id: 'elevenlabs-byok', name: 'ElevenLabs BYOK', usdPer1MChars: 0 }
   ];
-
-  function isFishTtsModel(ttsId) {
-    return String(ttsId || '').toLowerCase().startsWith('fish-audio/');
-  }
-
-  function sanitizeFishVoiceId(raw) {
-    let s = String(raw || '')
-      .replace(/[\u200B-\u200D\uFEFF\u00A0]/g, '')
-      .trim();
-    if (!s) return '';
-    // Support pasting full fish.audio URLs like https://fish.audio/m/<id>/ or /model/<id>
-    const urlMatch = s.match(/fish\.audio\/(?:[a-z]{2}(?:-[a-z]{2})?\/)?(?:m|model|models|voice|voices)\/([a-zA-Z0-9_-]{8,})/i);
-    if (urlMatch && urlMatch[1]) {
-      return urlMatch[1].trim();
-    }
-    return s.replace(/\s+/g, '');
-  }
-
-  const utf8TextEncoder = typeof TextEncoder !== 'undefined' ? new TextEncoder() : null;
-
-  function getUtf8ByteLength(str) {
-    const s = String(str || '');
-    if (utf8TextEncoder) return utf8TextEncoder.encode(s).length;
-    try {
-      return unescape(encodeURIComponent(s)).length;
-    } catch (_) {
-      return s.length;
-    }
-  }
-
-  function computeSimpleHash(str) {
-    const s = String(str || '');
-    let h = 2166136261;
-    for (let i = 0; i < s.length; i++) {
-      h ^= s.charCodeAt(i);
-      h = Math.imul(h, 16777619);
-    }
-    return `${(h >>> 0).toString(36)}_${s.length}`;
-  }
-
-  function arrayBufferToBase64(arrayBuf) {
-    const bytes = new Uint8Array(arrayBuf);
-    const chunkSize = 0x8000;
-    const parts = [];
-    for (let i = 0; i < bytes.length; i += chunkSize) {
-      parts.push(String.fromCharCode.apply(null, bytes.subarray(i, i + chunkSize)));
-    }
-    return btoa(parts.join(''));
-  }
-
-  function base64ToUint8Array(b64) {
-    const bin = atob(String(b64 || ''));
-    const len = bin.length;
-    const bytes = new Uint8Array(len);
-    for (let i = 0; i < len; i++) {
-      bytes[i] = bin.charCodeAt(i);
-    }
-    return bytes;
-  }
-
-  function extractFishPresetFields(src) {
-    const o = src && typeof src === 'object' ? src : {};
-    return {
-      fishVoiceId: typeof o.fishVoiceId === 'string' ? o.fishVoiceId : '',
-      fishSampleId: typeof o.fishSampleId === 'string' ? o.fishSampleId : '',
-      fishSampleName: typeof o.fishSampleName === 'string' ? o.fishSampleName : '',
-      fishSampleFormat: o.fishSampleFormat === 'wav' ? 'wav' : (o.fishSampleFormat === 'mp3' ? 'mp3' : ''),
-      fishSampleSize: Number.isFinite(Number(o.fishSampleSize)) ? Math.max(0, Number(o.fishSampleSize)) : 0,
-      fishSampleHash: typeof o.fishSampleHash === 'string' ? o.fishSampleHash : '',
-      fishSampleTranscript: typeof o.fishSampleTranscript === 'string' ? o.fishSampleTranscript : ''
-    };
-  }
 
   const TTS_SAMPLING_DEFAULTS = {
     temperature: 1.00,
@@ -139,108 +64,41 @@
     topK: 40
   };
 
-  function getTtsModelCaps(ttsId) {
-    const id = String(ttsId || '').toLowerCase();
-    if (id.startsWith('google/gemini-')) {
-      return {
-        supportsVoiceId: false,
-        temperature: { supported: true, min: 0.00, max: 2.00, step: 0.05, default: 1.00, decimals: 2 },
-        topP: { supported: true, min: 0.01, max: 1.00, step: 0.01, default: 0.95, decimals: 2 },
-        topK: { supported: true, min: 1, max: 100, step: 1, default: 40, decimals: 0 }
-      };
-    }
-    if (id.startsWith('fish-audio/')) {
-      return {
-        supportsVoiceId: true,
-        temperature: { supported: true, min: 0.00, max: 1.00, step: 0.05, default: 0.50, decimals: 2 },
-        topP: { supported: true, min: 0.10, max: 1.00, step: 0.01, default: 0.60, decimals: 2 },
-        topK: { supported: false, min: 1, max: 100, step: 1, default: 40, decimals: 0 }
-      };
-    }
-    return {
-      supportsVoiceId: false,
-      temperature: { supported: false, min: 0.00, max: 2.00, step: 0.05, default: 1.00, decimals: 2 },
-      topP: { supported: false, min: 0.01, max: 1.00, step: 0.01, default: 0.95, decimals: 2 },
-      topK: { supported: false, min: 1, max: 100, step: 1, default: 40, decimals: 0 }
-    };
+  function clampTtsTemperature(v) {
+    const n = Number(v);
+    if (!Number.isFinite(n)) return TTS_SAMPLING_DEFAULTS.temperature;
+    return Math.round(Math.max(0.0, Math.min(2.0, n)) * 100) / 100;
   }
 
-  function ttsModelSupportsVoiceId(ttsId) {
-    return Boolean(getTtsModelCaps(ttsId).supportsVoiceId);
+  function clampTtsTopP(v) {
+    const n = Number(v);
+    if (!Number.isFinite(n)) return TTS_SAMPLING_DEFAULTS.topP;
+    return Math.round(Math.max(0.01, Math.min(1.0, n)) * 100) / 100;
   }
 
-  function ttsModelSupportsSamplingParam(ttsId, key) {
-    const caps = getTtsModelCaps(ttsId);
-    return Boolean(caps && caps[key] && caps[key].supported);
+  function clampTtsTopK(v) {
+    const n = Number(v);
+    if (!Number.isFinite(n)) return TTS_SAMPLING_DEFAULTS.topK;
+    return Math.round(Math.max(1, Math.min(100, n)));
   }
 
   function ttsModelSupportsSamplingParams(ttsId) {
-    const caps = getTtsModelCaps(ttsId);
-    return Boolean(caps.temperature.supported || caps.topP.supported || caps.topK.supported);
-  }
-
-  function clampTtsSpeed(v) {
-    const n = Number(v);
-    if (!Number.isFinite(n)) return 1.15;
-    return Math.round(Math.max(0.70, Math.min(1.60, n)) * 100) / 100;
-  }
-
-  function clampTtsPitch(v) {
-    const n = Number(v);
-    if (!Number.isFinite(n)) return 1.00;
-    return Math.round(Math.max(0.75, Math.min(1.25, n)) * 100) / 100;
-  }
-
-  function clampTtsSamplingValue(key, v, ttsId = null) {
-    const caps = getTtsModelCaps(ttsId || (typeof state !== 'undefined' ? state.ttsId : 'google/gemini-3.8-flash-lite-tts'));
-    const spec = caps[key] || { min: 0, max: 1, default: TTS_SAMPLING_DEFAULTS[key], decimals: 2 };
-    const n = Number(v);
-    if (!Number.isFinite(n)) return spec.default;
-    const clamped = Math.max(spec.min, Math.min(spec.max, n));
-    if (spec.decimals === 0) return Math.round(clamped);
-    const factor = Math.pow(10, spec.decimals);
-    return Math.round(clamped * factor) / factor;
-  }
-
-  function clampTtsTemperature(v, ttsId = null) {
-    return clampTtsSamplingValue('temperature', v, ttsId);
-  }
-
-  function clampTtsTopP(v, ttsId = null) {
-    return clampTtsSamplingValue('topP', v, ttsId);
-  }
-
-  function clampTtsTopK(v, ttsId = null) {
-    return clampTtsSamplingValue('topK', v, ttsId);
+    return String(ttsId || '').toLowerCase().startsWith('google/gemini-');
   }
 
   function getActiveTtsSamplingParams(ttsId) {
-    const caps = getTtsModelCaps(ttsId);
+    if (!ttsModelSupportsSamplingParams(ttsId)) return null;
     const d = state.voiceDraft || {};
-    const out = {};
-    let hasAny = false;
-    if (caps.temperature.supported) {
-      out.temperature = clampTtsTemperature(d.temperature, ttsId);
-      hasAny = true;
-    }
-    if (caps.topP.supported) {
-      out.topP = clampTtsTopP(d.topP, ttsId);
-      hasAny = true;
-    }
-    if (caps.topK.supported) {
-      out.topK = clampTtsTopK(d.topK, ttsId);
-      hasAny = true;
-    }
-    return hasAny ? out : null;
+    return {
+      temperature: clampTtsTemperature(d.temperature),
+      topP: clampTtsTopP(d.topP),
+      topK: clampTtsTopK(d.topK)
+    };
   }
 
   function formatTtsSamplingKey(params) {
     if (!params) return '';
-    const parts = [];
-    if (typeof params.temperature === 'number') parts.push(`t=${params.temperature.toFixed(2)}`);
-    if (typeof params.topP === 'number') parts.push(`p=${params.topP.toFixed(2)}`);
-    if (typeof params.topK === 'number') parts.push(`k=${Math.round(params.topK)}`);
-    return parts.join(',');
+    return `t=${params.temperature.toFixed(2)},p=${params.topP.toFixed(2)},k=${params.topK}`;
   }
 
   const STT_MODELS = [
@@ -781,17 +639,14 @@
     autoTts: false,
     activeBottomPanel: null,
 
-    activeVoicePresetId: 'vp-default-1',
-    voicePresets: [
-      Object.assign({ id: 'vp-default-1', name: 'Voice 1', ttsId: 'google/gemini-3.8-flash-lite-tts', voice: 'Puck', speed: 1.15, pitch: 1.00, temperature: 1.00, topP: 0.95, topK: 40 }, extractFishPresetFields()),
-      Object.assign({ id: 'vp-default-2', name: 'Voice 2', ttsId: 'google/gemini-3.8-flash-lite-tts', voice: 'Zephyr', speed: 1.25, pitch: 0.96, temperature: 1.00, topP: 0.95, topK: 40 }, extractFishPresetFields()),
-      Object.assign({ id: 'vp-default-3', name: 'Voice 3', ttsId: 'google/gemini-3.8-flash-lite-tts', voice: 'Charon', speed: 1.00, pitch: 0.92, temperature: 1.00, topP: 0.95, topK: 40 }, extractFishPresetFields()),
-      Object.assign({ id: 'vp-default-4', name: 'Voice 4', ttsId: 'google/gemini-3.8-flash-lite-tts', voice: 'Fenrir', speed: 1.10, pitch: 0.88, temperature: 1.00, topP: 0.95, topK: 40 }, extractFishPresetFields())
-    ],
-    voiceDraft: Object.assign({ name: 'Voice 1', voice: 'Puck', speed: 1.15, pitch: 1.00, temperature: 1.00, topP: 0.95, topK: 40 }, extractFishPresetFields()),
-    fishSamplesById: {},
-    fishSampleLoading: false,
-    fishSampleSttBusy: false,
+    activeVoicePreset: 'Voice 1',
+    voicePresets: {
+      'Voice 1': { voice: 'Puck', speed: 1.15, pitch: 1.00, temperature: 1.00, topP: 0.95, topK: 40 },
+      'Voice 2': { voice: 'Zephyr', speed: 1.25, pitch: 0.96, temperature: 1.00, topP: 0.95, topK: 40 },
+      'Voice 3': { voice: 'Charon', speed: 1.00, pitch: 0.92, temperature: 1.00, topP: 0.95, topK: 40 },
+      'Voice 4': { voice: 'Fenrir', speed: 1.10, pitch: 0.88, temperature: 1.00, topP: 0.95, topK: 40 }
+    },
+    voiceDraft: { voice: 'Puck', speed: 1.15, pitch: 1.00, temperature: 1.00, topP: 0.95, topK: 40 },
 
     activePersonaIndex: 0,
     personas: [
@@ -881,38 +736,7 @@
     mediaStream: null,
     mediaRecorder: null,
     recordedChunks: [],
-    recordedMimeType: '',
-
-    devTools: {
-      patchMode: false,
-      accordionOpen: false,
-      ghAccordionOpen: false,
-      files: {
-        html: { slot: 'html', targetPath: 'index.html', inAi: true, file: null },
-        js: { slot: 'js', targetPath: 'app.js', inAi: true, file: null }
-      },
-      backups: [],
-      github: {
-        token: '',
-        repo: '',
-        branch: 'main'
-      },
-      pushJobs: {
-        html: { phase: 'idle', label: '', detail: '', commitSha: '', startedAt: 0, pollTimer: null, tickTimer: null },
-        js: { phase: 'idle', label: '', detail: '', commitSha: '', startedAt: 0, pollTimer: null, tickTimer: null }
-      },
-      backupPushJob: { id: null, slot: null },
-      previewSyncKeys: true,
-      preview: {
-        open: false,
-        errorsOpen: false,
-        token: '',
-        jsBlobUrl: null,
-        errors: [],
-        liveHtmlCache: null,
-        liveJsCache: null
-      }
-    }
+    recordedMimeType: ''
   };
 
   /* =========================================================================
@@ -938,12 +762,10 @@
       sttId: state.sttId,
       morphId: 'off',
       autoTts: Boolean(state.autoTts),
-      activeVoicePresetId: state.activeVoicePresetId,
+      activeVoicePreset: state.activeVoicePreset,
       voicePresets: state.voicePresets,
       activePersonaIndex: state.activePersonaIndex,
-      personas: state.personas,
-      devPatchMode: Boolean(state.devTools && state.devTools.patchMode),
-      devPreviewSyncKeys: Boolean(state.devTools && state.devTools.previewSyncKeys)
+      personas: state.personas
     };
   }
 
@@ -984,8 +806,7 @@
         attachments: Array.isArray(m.attachments) && m.attachments.length > 0 ? m.attachments : undefined,
         images: Array.isArray(m.images) && m.images.length > 0 ? m.images : undefined,
         citations: Array.isArray(m.citations) && m.citations.length > 0 ? m.citations : undefined,
-        usage: m.usage || undefined,
-        devPatch: m.devPatch || undefined
+        usage: m.usage || undefined
       }))
     };
   }
@@ -2103,1199 +1924,10 @@
         color: var(--text-meta, #8e919a);
         font-variant-numeric: tabular-nums;
       }
-      #audioPanel,
-      #personaPanel {
-        max-height: var(--panel-max-h, calc(100% - var(--panels-bottom, 110px) - env(safe-area-inset-top, 12px) - 8px));
+      #audioPanel {
+        max-height: calc(100dvh - var(--panels-bottom, 110px) - env(safe-area-inset-top, 12px) - 16px);
         overflow-y: auto;
         -webkit-overflow-scrolling: touch;
-        overscroll-behavior-y: contain;
-      }
-
-      /* Fish Audio Voice ID & Custom Clone Sample controls */
-      .fish-audio-controls {
-        display: none;
-        flex-direction: column;
-        gap: 8px;
-        width: 100%;
-      }
-      .fish-audio-controls.visible {
-        display: flex;
-      }
-      .fish-id-row {
-        transition: opacity 0.16s ease;
-      }
-      .fish-id-row.sample-overrides {
-        opacity: 0.45;
-      }
-      .fish-input-wrap {
-        flex: 1;
-        min-width: 0;
-        height: 38px;
-        border-radius: 11px;
-        background-color: var(--menu-dark, #15161a);
-        display: flex;
-        align-items: center;
-        padding: 0 6px 0 11px;
-        gap: 4px;
-      }
-      .fish-text-input {
-        flex: 1;
-        min-width: 0;
-        width: 100%;
-        height: 100%;
-        background: transparent;
-        color: var(--text-input, #c8cbd0);
-        caret-color: var(--text-input, #c8cbd0);
-        font-size: 16px !important;
-        line-height: 1.25;
-      }
-      .fish-text-input::placeholder {
-        color: var(--text-placeholder, #7a7e86);
-      }
-      .fish-clear-x {
-        width: 24px;
-        height: 24px;
-        flex-shrink: 0;
-        border-radius: 50%;
-        color: var(--text-clear-x, #848891);
-        display: none;
-        align-items: center;
-        justify-content: center;
-      }
-      .fish-clear-x.visible {
-        display: inline-flex;
-      }
-      .fish-clear-x:active {
-        color: var(--menu-active-text, #f1f3f6);
-      }
-      .fish-clear-x svg {
-        width: 13px;
-        height: 13px;
-        stroke: currentColor;
-        fill: none;
-        stroke-width: 2.1;
-        stroke-linecap: round;
-        stroke-linejoin: round;
-      }
-      .fish-load-btn {
-        flex: 1;
-        min-width: 0;
-        height: 38px;
-        padding: 0 12px;
-        border-radius: 11px;
-        background-color: var(--surface-composer, #2e3038);
-        color: var(--menu-active-text, #f1f3f6);
-        font-size: 14px;
-        font-weight: 500;
-        display: inline-flex;
-        align-items: center;
-        justify-content: center;
-        gap: 7px;
-        transition: background-color 0.14s ease, transform 0.1s ease;
-      }
-      .fish-load-btn:active {
-        background-color: var(--composer-btn, #3e414c);
-        transform: scale(0.98);
-      }
-      .fish-load-btn svg {
-        width: 15px;
-        height: 15px;
-        stroke: currentColor;
-        fill: none;
-        stroke-width: 2;
-        stroke-linecap: round;
-        stroke-linejoin: round;
-        flex-shrink: 0;
-      }
-      .fish-sample-pill {
-        flex: 1;
-        min-width: 0;
-        min-height: 38px;
-        padding: 5px 6px 5px 10px;
-        border-radius: 11px;
-        background-color: var(--menu-dark, #15161a);
-        display: flex;
-        align-items: center;
-        gap: 7px;
-      }
-      .fish-sample-badge {
-        flex-shrink: 0;
-        font-size: 10px;
-        font-weight: 600;
-        text-transform: uppercase;
-        padding: 3px 6px;
-        border-radius: 6px;
-        background-color: var(--save-bg, #cfd2da);
-        color: var(--save-fg, #121316);
-        letter-spacing: 0.03em;
-      }
-      .fish-sample-meta {
-        flex: 1;
-        min-width: 0;
-        display: flex;
-        flex-direction: column;
-        gap: 1px;
-      }
-      .fish-sample-name {
-        font-size: 13px;
-        font-weight: 500;
-        color: var(--menu-active-text, #f1f3f6);
-        white-space: nowrap;
-        overflow: hidden;
-        text-overflow: ellipsis;
-        line-height: 1.2;
-      }
-      .fish-sample-sub {
-        font-size: 11px;
-        color: var(--text-meta, #6e717a);
-        line-height: 1.15;
-      }
-      .fish-mini-btn {
-        height: 28px;
-        padding: 0 9px;
-        flex-shrink: 0;
-        border-radius: 8px;
-        background-color: var(--surface-composer, #2e3038);
-        color: var(--menu-active-text, #f1f3f6);
-        font-size: 12px;
-        font-weight: 500;
-        display: inline-flex;
-        align-items: center;
-        justify-content: center;
-        transition: background-color 0.12s ease, opacity 0.12s ease;
-      }
-      .fish-mini-btn:active {
-        background-color: var(--composer-btn, #3e414c);
-      }
-      .fish-mini-btn:disabled {
-        opacity: 0.45;
-        pointer-events: none;
-      }
-      .fish-mini-btn.is-icon {
-        width: 28px;
-        padding: 0;
-        color: var(--text-level, #8e9196);
-      }
-      .fish-mini-btn.is-icon svg {
-        width: 13px;
-        height: 13px;
-        stroke: currentColor;
-        fill: none;
-        stroke-width: 2.1;
-        stroke-linecap: round;
-        stroke-linejoin: round;
-      }
-      .fish-transcript-row {
-        display: none;
-        align-items: center;
-        gap: 8px;
-        width: 100%;
-      }
-      .fish-transcript-row.visible {
-        display: flex;
-      }
-      .fish-stt-btn {
-        height: 38px;
-        padding: 0 11px;
-        flex-shrink: 0;
-        border-radius: 11px;
-        background-color: var(--surface-composer, #2e3038);
-        color: var(--menu-active-text, #f1f3f6);
-        font-size: 12.5px;
-        font-weight: 500;
-        white-space: nowrap;
-        transition: background-color 0.12s ease, opacity 0.12s ease;
-      }
-      .fish-stt-btn:active {
-        background-color: var(--composer-btn, #3e414c);
-      }
-      .fish-stt-btn:disabled {
-        opacity: 0.45;
-        pointer-events: none;
-      }
-      .fish-status-hint {
-        font-size: 11.5px;
-        line-height: 1.25;
-        color: var(--text-meta, #6e717a);
-        padding-left: 64px;
-        margin-top: -3px;
-      }
-
-      /* Voice Presets Dropdown Toolbar + Name row */
-      .voice-preset-toolbar {
-        display: flex;
-        align-items: center;
-        gap: 6px;
-        width: 100%;
-      }
-      .voice-preset-select-btn {
-        flex: 1;
-        min-width: 0;
-        height: 36px;
-        padding: 0 11px;
-        border-radius: 11px;
-        background-color: var(--menu-dark, #15161a);
-        color: var(--menu-active-text, #f1f3f6);
-        font-size: 14px;
-        font-weight: 500;
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
-        gap: 6px;
-        transition: background-color 0.14s ease;
-      }
-      .voice-preset-select-btn span {
-        min-width: 0;
-        overflow: hidden;
-        text-overflow: ellipsis;
-        white-space: nowrap;
-      }
-      .voice-preset-select-btn:active,
-      .voice-preset-select-btn.open {
-        background-color: var(--surface-composer, #2e3038);
-      }
-      .voice-preset-select-btn .chev {
-        width: 14px;
-        height: 14px;
-        flex-shrink: 0;
-        stroke: var(--text-chevron, #c4c7c5);
-        fill: none;
-        stroke-width: 2.1;
-        stroke-linecap: round;
-        stroke-linejoin: round;
-        transition: transform 0.16s ease;
-      }
-      .voice-preset-select-btn.open .chev {
-        transform: rotate(180deg);
-      }
-      .vp-act-btn {
-        width: 36px;
-        height: 36px;
-        flex-shrink: 0;
-        border-radius: 11px;
-        background-color: var(--surface-composer, #2e3038);
-        color: var(--menu-active-text, #f1f3f6);
-        display: inline-flex;
-        align-items: center;
-        justify-content: center;
-        transition: background-color 0.12s ease, color 0.12s ease, transform 0.1s ease, opacity 0.14s ease;
-      }
-      .vp-act-btn:active {
-        background-color: var(--composer-btn, #3e414c);
-        transform: scale(0.95);
-      }
-      .vp-act-btn:disabled {
-        opacity: 0.35;
-        pointer-events: none;
-      }
-      .vp-act-btn.is-danger {
-        color: #e4a3a7;
-      }
-      .vp-act-btn.is-danger:active {
-        background-color: #4a2327;
-        color: #ffd5d8;
-      }
-      .vp-act-btn svg {
-        width: 16px;
-        height: 16px;
-        stroke: currentColor;
-        fill: none;
-        stroke-width: 1.95;
-        stroke-linecap: round;
-        stroke-linejoin: round;
-      }
-      #voicePresetGroup .save-btn {
-        height: 36px;
-        padding: 0 12px;
-        border-radius: 11px;
-      }
-      .voice-name-input {
-        height: 38px !important;
-      }
-
-      /* Developer Tools Drawer Accordion, Two-Slot, GitHub Push & Modal UI */
-      .dev-hdr-badge {
-        font-size: 11px;
-        font-weight: 600;
-        letter-spacing: 0.03em;
-        padding: 2px 7px;
-        border-radius: 9999px;
-        background-color: var(--bg-drawer-tab-active, #2d3036);
-        color: var(--text-level, #8e9196);
-        display: none;
-      }
-      .dev-hdr-badge.visible {
-        display: inline-flex;
-        align-items: center;
-      }
-      .dev-hdr-badge.is-live {
-        background-color: #1f3a29;
-        color: #8be0a9;
-      }
-      .dev-acc-head {
-        cursor: pointer;
-      }
-      .dev-acc-title-wrap {
-        display: inline-flex;
-        align-items: center;
-        gap: 6px;
-        min-width: 0;
-      }
-      .dev-acc-title-text {
-        transition: color 0.16s ease;
-      }
-      .dev-acc-head.is-dev-off .dev-acc-title-text,
-      .dev-acc-head.is-dev-off .chev {
-        color: var(--text-disabled, #5a5d66);
-      }
-      .dev-hdr-check-btn {
-        width: 26px;
-        height: 26px;
-        margin: -4px -2px -4px 0;
-        flex-shrink: 0;
-        display: inline-flex;
-        align-items: center;
-        justify-content: center;
-        border-radius: 7px;
-      }
-      .dev-hdr-check-btn:active .dev-hdr-check-box {
-        transform: scale(0.9);
-      }
-      .dev-hdr-check-box {
-        width: 18px;
-        height: 18px;
-        border-radius: 5px;
-        background-color: var(--bg-checkbox-off, #2a2c32);
-        display: inline-flex;
-        align-items: center;
-        justify-content: center;
-        transition: background-color 0.14s ease, transform 0.12s ease;
-      }
-      .dev-hdr-check-box svg {
-        width: 11px;
-        height: 11px;
-        stroke: var(--pill-light-text, #111215);
-        fill: none;
-        stroke-width: 2.8;
-        stroke-linecap: round;
-        stroke-linejoin: round;
-        opacity: 0;
-        transform: scale(0.6);
-        transition: opacity 0.14s ease, transform 0.14s ease;
-      }
-      .dev-hdr-check-btn.is-on .dev-hdr-check-box {
-        background-color: var(--pill-light-bg, #e3e3e3);
-      }
-      .dev-hdr-check-btn.is-on .dev-hdr-check-box svg {
-        opacity: 1;
-        transform: scale(1);
-      }
-      .dev-tools-body {
-        padding: 2px 11px 12px;
-        display: flex;
-        flex-direction: column;
-        gap: 10px;
-        transition: opacity 0.16s ease, filter 0.16s ease;
-      }
-      .dev-tools-body.is-dev-disabled {
-        opacity: 0.36;
-        filter: grayscale(1);
-        pointer-events: none;
-      }
-      .dev-file-card {
-        display: flex;
-        flex-direction: column;
-        gap: 7px;
-        padding: 9px 10px;
-        border-radius: 12px;
-        background-color: var(--bg-drawer-input, #111113);
-      }
-      .dev-slot-head {
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
-        gap: 6px;
-        min-width: 0;
-      }
-      .dev-slot-title-wrap {
-        display: flex;
-        align-items: center;
-        gap: 6px;
-        min-width: 0;
-        flex: 1;
-      }
-      .dev-slot-badge {
-        flex-shrink: 0;
-        font-size: 10px;
-        font-weight: 600;
-        letter-spacing: 0.04em;
-        padding: 2px 6px;
-        border-radius: 6px;
-        background-color: var(--bg-drawer-tab-active, #2d3036);
-        color: var(--menu-active-text, #f1f3f6);
-      }
-      .dev-file-meta {
-        display: flex;
-        flex-direction: column;
-        min-width: 0;
-        flex: 1;
-      }
-      .dev-file-name {
-        font-family: var(--font-mono, monospace);
-        font-size: 12.5px;
-        font-weight: 500;
-        color: var(--menu-active-text, #f1f3f6);
-        overflow: hidden;
-        text-overflow: ellipsis;
-        white-space: nowrap;
-        line-height: 1.25;
-      }
-      .dev-file-name.is-empty {
-        font-family: var(--font-sans, sans-serif);
-        font-weight: 400;
-        color: var(--text-meta, #6e717a);
-      }
-      .dev-file-size {
-        font-size: 11px;
-        color: var(--text-meta, #6e717a);
-        font-variant-numeric: tabular-nums;
-        line-height: 1.2;
-      }
-      .dev-inai-pill {
-        flex-shrink: 0;
-        height: 24px;
-        padding: 0 8px;
-        border-radius: 9999px;
-        background-color: var(--bg-checkbox-off, #2a2c32);
-        color: var(--text-level, #8e9196);
-        font-size: 11px;
-        font-weight: 600;
-        display: inline-flex;
-        align-items: center;
-        gap: 4px;
-        transition: background-color 0.14s ease, color 0.14s ease, transform 0.1s ease;
-      }
-      .dev-inai-pill:active {
-        transform: scale(0.95);
-      }
-      .dev-inai-pill.is-on {
-        background-color: var(--save-bg, #cfd2da);
-        color: var(--save-fg, #121316);
-      }
-      .dev-dommap-hint {
-        font-size: 11px;
-        color: var(--text-level, #8e9196);
-        background-color: var(--bg-drawer-plaque, #1a1b1f);
-        padding: 4px 8px;
-        border-radius: 8px;
-        display: none;
-      }
-      .dev-dommap-hint.visible {
-        display: block;
-      }
-      .dev-btn-row-2 {
-        display: grid;
-        grid-template-columns: repeat(2, minmax(0, 1fr));
-        gap: 5px;
-      }
-      .dev-btn-row-3 {
-        display: grid;
-        grid-template-columns: repeat(3, minmax(0, 1fr));
-        gap: 5px;
-      }
-      .dev-btn {
-        height: 30px;
-        padding: 0 8px;
-        border-radius: 9px;
-        background-color: var(--bg-drawer-tab-active, #2d3036);
-        color: var(--menu-active-text, #f1f3f6);
-        font-size: 12px;
-        font-weight: 500;
-        display: inline-flex;
-        align-items: center;
-        justify-content: center;
-        white-space: nowrap;
-        overflow: hidden;
-        text-overflow: ellipsis;
-        transition: background-color 0.12s ease, color 0.12s ease, opacity 0.12s ease, transform 0.1s ease;
-      }
-      .dev-btn:active {
-        background-color: var(--composer-btn, #3e414c);
-        transform: scale(0.97);
-      }
-      .dev-btn:disabled {
-        opacity: 0.36;
-        pointer-events: none;
-      }
-      .dev-btn.is-primary {
-        background-color: var(--save-bg, #cfd2da);
-        color: var(--save-fg, #121316);
-      }
-      .dev-btn.is-danger {
-        color: #f0a7ac;
-      }
-      .dev-btn.is-push-busy,
-      .dev-patch-push-btn.is-push-busy,
-      .dev-mini-btn.is-push-busy {
-        background-color: #2f2c1c;
-        color: #f0d788;
-      }
-      .dev-btn.is-push-live,
-      .dev-patch-push-btn.is-push-live,
-      .dev-mini-btn.is-push-live {
-        background-color: #1c3827;
-        color: #9be7b5;
-      }
-      .dev-btn.is-push-err,
-      .dev-patch-push-btn.is-push-err,
-      .dev-mini-btn.is-push-err {
-        background-color: #3a1d21;
-        color: #f4b2b7;
-      }
-      .dev-push-detail {
-        font-size: 11px;
-        line-height: 1.3;
-        color: var(--text-level, #8e9196);
-        padding: 4px 8px;
-        border-radius: 8px;
-        background-color: var(--bg-drawer-plaque, #1a1b1f);
-        display: none;
-        word-break: break-word;
-      }
-      .dev-push-detail.visible {
-        display: block;
-      }
-      .dev-push-detail.is-live {
-        color: #9be7b5;
-        background-color: #15261c;
-      }
-      .dev-push-detail.is-err {
-        color: #f4b2b7;
-        background-color: #291619;
-      }
-
-      /* Collapsible GitHub Settings Sub-card inside Developer Tools */
-      .dev-gh-card {
-        border-radius: 12px;
-        background-color: var(--bg-drawer-input, #111113);
-        overflow: hidden;
-      }
-      .dev-gh-trigger {
-        width: 100%;
-        padding: 9px 10px;
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
-        font-size: 13px;
-        font-weight: 500;
-        color: var(--text-header, #e3e3e3);
-      }
-      .dev-gh-trigger .chev {
-        width: 13px;
-        height: 13px;
-        color: var(--text-level, #8e9196);
-        transition: transform 0.2s ease;
-      }
-      .dev-gh-trigger.open .chev {
-        transform: rotate(180deg);
-      }
-      .dev-gh-status-pill {
-        font-size: 11px;
-        font-weight: 500;
-        color: var(--text-meta, #6e717a);
-      }
-      .dev-gh-status-pill.is-ready {
-        color: #8be0a9;
-      }
-      .dev-gh-body {
-        padding: 0 10px 10px;
-        display: flex;
-        flex-direction: column;
-        gap: 8px;
-      }
-      .dev-gh-card .input-wrap {
-        background-color: var(--bg-drawer-plaque, #1a1b1f);
-        height: 36px;
-      }
-
-      /* Backups list */
-      .dev-backups-wrap {
-        display: flex;
-        flex-direction: column;
-        gap: 6px;
-      }
-      .dev-backups-title {
-        font-size: 11px;
-        font-weight: 500;
-        letter-spacing: 0.04em;
-        text-transform: uppercase;
-        color: var(--text-meta, #6e717a);
-        padding: 0 2px;
-      }
-      .dev-backups-list {
-        display: flex;
-        flex-direction: column;
-        gap: 5px;
-        max-height: 210px;
-        overflow-y: auto;
-        -webkit-overflow-scrolling: touch;
-      }
-      .dev-backups-empty {
-        font-size: 12px;
-        color: var(--text-dim, #58585e);
-        padding: 6px 8px;
-        border-radius: 10px;
-        background-color: var(--bg-drawer-input, #111113);
-        text-align: center;
-      }
-      .dev-backup-row {
-        display: flex;
-        flex-direction: column;
-        gap: 6px;
-        padding: 8px;
-        border-radius: 10px;
-        background-color: var(--bg-drawer-input, #111113);
-      }
-      .dev-backup-top {
-        display: flex;
-        align-items: center;
-        gap: 6px;
-        min-width: 0;
-      }
-      .dev-backup-meta {
-        min-width: 0;
-        flex: 1;
-        display: flex;
-        align-items: baseline;
-        justify-content: space-between;
-        gap: 6px;
-      }
-      .dev-backup-name {
-        font-family: var(--font-mono, monospace);
-        font-size: 12px;
-        color: var(--text-header, #e3e3e3);
-        overflow: hidden;
-        text-overflow: ellipsis;
-        white-space: nowrap;
-        min-width: 0;
-      }
-      .dev-backup-time {
-        font-size: 11px;
-        color: var(--text-meta, #6e717a);
-        font-variant-numeric: tabular-nums;
-        white-space: nowrap;
-        flex-shrink: 0;
-      }
-      .dev-backup-actions {
-        display: grid;
-        grid-template-columns: repeat(3, minmax(0, 1fr));
-        gap: 5px;
-      }
-      .dev-mini-btn {
-        height: 26px;
-        padding: 0 6px;
-        border-radius: 7px;
-        background-color: var(--bg-drawer-tab-active, #2d3036);
-        color: var(--menu-active-text, #f1f3f6);
-        font-size: 11.5px;
-        font-weight: 500;
-        white-space: nowrap;
-        overflow: hidden;
-        text-overflow: ellipsis;
-        transition: background-color 0.12s ease, transform 0.1s ease;
-      }
-      .dev-mini-btn:active {
-        background-color: var(--composer-btn, #3e414c);
-        transform: scale(0.95);
-      }
-      .dev-mini-btn:disabled {
-        opacity: 0.36;
-        pointer-events: none;
-      }
-      .dev-mini-btn.is-danger {
-        color: #f0a7ac;
-      }
-
-      /* Chat Feed: Collapsed Patches Spoiler & Patch Status Plaque */
-      .dev-patch-spoiler {
-        margin-top: 8px;
-        border-radius: 12px;
-        background-color: #16171a;
-        overflow: hidden;
-      }
-      .dev-patch-spoiler summary {
-        list-style: none;
-        cursor: pointer;
-        padding: 8px 12px;
-        font-size: 13px;
-        font-weight: 500;
-        color: var(--text-level, #8e9196);
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
-        gap: 8px;
-        -webkit-user-select: none;
-        user-select: none;
-      }
-      .dev-patch-spoiler summary::-webkit-details-marker {
-        display: none;
-      }
-      .dev-patch-spoiler[open] summary {
-        color: var(--menu-active-text, #f1f3f6);
-      }
-      .dev-patch-spoiler-body {
-        padding: 0 10px 10px;
-      }
-      .dev-patch-spoiler pre {
-        margin: 0;
-        padding: 9px 10px;
-        border-radius: 9px;
-        background-color: #111113;
-        overflow-x: auto;
-        -webkit-overflow-scrolling: touch;
-        max-height: 280px;
-        overflow-y: auto;
-      }
-      .dev-patch-spoiler pre code {
-        font-family: var(--font-mono, monospace);
-        font-size: 12px;
-        line-height: 1.45;
-        color: var(--text-code, #c4c7c5);
-        white-space: pre;
-        background: transparent;
-        padding: 0;
-      }
-      .dev-patch-streaming-pill {
-        margin-top: 8px;
-        display: inline-flex;
-        align-items: center;
-        gap: 8px;
-        padding: 6px 11px;
-        border-radius: 10px;
-        background-color: #1a1b1f;
-        color: var(--text-level, #8e9196);
-        font-size: 12.5px;
-      }
-      .dev-patch-bar {
-        margin-top: 9px;
-        padding: 10px 12px;
-        border-radius: 13px;
-        display: flex;
-        flex-direction: column;
-        gap: 8px;
-        font-size: 13px;
-        line-height: 1.35;
-      }
-      .dev-patch-bar.is-ok {
-        background-color: #15261c;
-        color: #9be7b5;
-      }
-      .dev-patch-bar.is-err {
-        background-color: #291619;
-        color: #f4b2b7;
-      }
-      .dev-patch-status-text {
-        font-weight: 500;
-        word-break: break-word;
-      }
-      .dev-patch-actions {
-        display: flex;
-        flex-wrap: wrap;
-        gap: 6px;
-      }
-      .dev-patch-dl-btn,
-      .dev-patch-push-btn {
-        height: 30px;
-        padding: 0 11px;
-        border-radius: 9999px;
-        font-size: 12px;
-        font-weight: 500;
-        white-space: nowrap;
-        display: inline-flex;
-        align-items: center;
-        justify-content: center;
-        transition: background-color 0.12s ease, transform 0.1s ease;
-      }
-      .dev-patch-dl-btn {
-        background-color: #234430;
-        color: #d6fbe2;
-      }
-      .dev-patch-dl-btn:active {
-        background-color: #2e593f;
-        transform: scale(0.96);
-      }
-      .dev-patch-push-btn {
-        background-color: var(--save-bg, #cfd2da);
-        color: var(--save-fg, #121316);
-      }
-      .dev-patch-push-btn:active {
-        opacity: 0.85;
-        transform: scale(0.96);
-      }
-
-      /* Borderless Confirmation Modal for GitHub Push */
-      .dev-modal-backdrop {
-        position: fixed;
-        inset: 0;
-        z-index: 240;
-        background: rgba(0, 0, 0, 0.72);
-        backdrop-filter: blur(5px);
-        -webkit-backdrop-filter: blur(5px);
-        display: none;
-        align-items: center;
-        justify-content: center;
-        padding: 20px;
-      }
-      .dev-modal-backdrop.open {
-        display: flex;
-      }
-      .dev-modal-card {
-        width: 100%;
-        max-width: 320px;
-        background-color: var(--menu-bg, #1e1f24);
-        border-radius: 20px;
-        padding: 18px 16px 14px;
-        box-shadow: 0 20px 52px rgba(0, 0, 0, 0.88);
-        display: flex;
-        flex-direction: column;
-        gap: 10px;
-      }
-      .dev-modal-title {
-        font-size: 16px;
-        font-weight: 600;
-        color: var(--text-bright, #ffffff);
-        line-height: 1.3;
-      }
-      .dev-modal-desc {
-        font-size: 13.5px;
-        line-height: 1.45;
-        color: var(--menu-text, #c4c7ce);
-        word-break: break-word;
-      }
-      .dev-modal-desc code {
-        font-family: var(--font-mono, monospace);
-        font-size: 12.5px;
-        background-color: var(--menu-dark, #15161a);
-        color: var(--menu-active-text, #f1f3f6);
-        padding: 1px 5px;
-        border-radius: 5px;
-      }
-      .dev-modal-actions {
-        display: grid;
-        grid-template-columns: 1fr 1fr;
-        gap: 8px;
-        margin-top: 4px;
-      }
-      .dev-modal-btn {
-        height: 40px;
-        border-radius: 12px;
-        font-size: 14px;
-        font-weight: 500;
-        display: inline-flex;
-        align-items: center;
-        justify-content: center;
-        transition: background-color 0.12s ease, opacity 0.12s ease, transform 0.1s ease;
-      }
-      .dev-modal-btn:active {
-        transform: scale(0.97);
-      }
-      .dev-modal-btn.is-cancel {
-        background-color: var(--surface-composer, #2e3038);
-        color: var(--menu-active-text, #f1f3f6);
-      }
-      .dev-modal-btn.is-confirm {
-        background-color: var(--save-bg, #cfd2da);
-        color: var(--save-fg, #121316);
-      }
-      .dev-modal-actions.is-stacked {
-        grid-template-columns: 1fr;
-      }
-
-      /* Keep toast visible above Preview overlay and confirmation modal */
-      .toast {
-        z-index: 250 !important;
-      }
-
-      /* Developer Tools: Preview Launch Row & Chat Preview Button */
-      .dev-preview-launch-row {
-        display: flex;
-        align-items: center;
-        gap: 6px;
-      }
-      .dev-preview-launch-btn {
-        flex: 1;
-        height: 34px;
-        padding: 0 12px;
-        border-radius: 10px;
-        background-color: #1f3528;
-        color: #a9efc0;
-        font-size: 13px;
-        font-weight: 600;
-        display: inline-flex;
-        align-items: center;
-        justify-content: center;
-        gap: 6px;
-        transition: background-color 0.14s ease, opacity 0.14s ease, transform 0.1s ease;
-      }
-      .dev-preview-launch-btn:active {
-        background-color: #294635;
-        transform: scale(0.97);
-      }
-      .dev-preview-launch-btn:disabled {
-        opacity: 0.36;
-        pointer-events: none;
-      }
-      .dev-preview-launch-btn svg {
-        width: 13px;
-        height: 13px;
-        fill: currentColor;
-        stroke: none;
-        flex-shrink: 0;
-      }
-      .dev-keys-pill {
-        flex-shrink: 0;
-        height: 34px;
-        padding: 0 10px;
-        border-radius: 10px;
-        background-color: var(--bg-drawer-input, #111113);
-        color: var(--text-level, #8e9196);
-        font-size: 11.5px;
-        font-weight: 500;
-        display: inline-flex;
-        align-items: center;
-        justify-content: center;
-        white-space: nowrap;
-        transition: background-color 0.14s ease, color 0.14s ease, transform 0.1s ease;
-      }
-      .dev-keys-pill:active {
-        transform: scale(0.96);
-      }
-      .dev-keys-pill.is-on {
-        background-color: var(--bg-drawer-tab-active, #2d3036);
-        color: var(--menu-active-text, #f1f3f6);
-      }
-      .dev-patch-preview-btn {
-        height: 30px;
-        padding: 0 11px;
-        border-radius: 9999px;
-        background-color: #26364a;
-        color: #b7d7ff;
-        font-size: 12px;
-        font-weight: 500;
-        white-space: nowrap;
-        display: inline-flex;
-        align-items: center;
-        justify-content: center;
-        gap: 5px;
-        transition: background-color 0.12s ease, transform 0.1s ease;
-      }
-      .dev-patch-preview-btn:active {
-        background-color: #324863;
-        transform: scale(0.96);
-      }
-
-      /* Fullscreen Live Local Preview Sandbox Overlay (z-index 230, below modal 240) */
-      .dev-preview-overlay {
-        position: fixed;
-        inset: 0;
-        z-index: 230;
-        background-color: #000000;
-        display: none;
-        flex-direction: column;
-        overflow: hidden;
-      }
-      .dev-preview-overlay.open {
-        display: flex;
-      }
-      .dev-preview-bar {
-        flex-shrink: 0;
-        background-color: #15161a;
-        padding: max(8px, env(safe-area-inset-top, 0px)) 10px 8px;
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
-        gap: 6px;
-        box-shadow: 0 2px 12px rgba(0, 0, 0, 0.72);
-        z-index: 3;
-      }
-      .dev-preview-bar-left,
-      .dev-preview-bar-right {
-        display: flex;
-        align-items: center;
-        gap: 5px;
-        min-width: 0;
-      }
-      .dev-pv-btn {
-        height: 32px;
-        padding: 0 10px;
-        border-radius: 10px;
-        background-color: #262830;
-        color: #e6e8ec;
-        font-size: 12.5px;
-        font-weight: 500;
-        display: inline-flex;
-        align-items: center;
-        justify-content: center;
-        gap: 4px;
-        white-space: nowrap;
-        flex-shrink: 0;
-        transition: background-color 0.12s ease, color 0.12s ease, transform 0.1s ease;
-      }
-      .dev-pv-btn:active {
-        background-color: #363945;
-        transform: scale(0.95);
-      }
-      .dev-pv-btn.is-icon {
-        width: 32px;
-        padding: 0;
-      }
-      .dev-pv-btn.is-primary {
-        background-color: var(--save-bg, #cfd2da);
-        color: var(--save-fg, #121316);
-      }
-      .dev-pv-btn.has-errors {
-        background-color: #4a1e23;
-        color: #ffb8be;
-      }
-      .dev-pv-tag {
-        font-size: 11px;
-        font-weight: 600;
-        letter-spacing: 0.03em;
-        color: #8e9196;
-        padding: 3px 7px;
-        border-radius: 8px;
-        background-color: #1e1f24;
-        white-space: nowrap;
-        overflow: hidden;
-        text-overflow: ellipsis;
-      }
-      .dev-preview-stage {
-        position: relative;
-        flex: 1;
-        min-height: 0;
-        width: 100%;
-        background-color: #000000;
-        display: flex;
-        flex-direction: column;
-      }
-      .dev-preview-iframe {
-        width: 100%;
-        height: 100%;
-        flex: 1;
-        border: 0;
-        background-color: #000000;
-        display: block;
-      }
-      .dev-preview-console {
-        position: absolute;
-        top: 0;
-        left: 0;
-        right: 0;
-        max-height: 54%;
-        z-index: 4;
-        background-color: #16171c;
-        box-shadow: 0 14px 36px rgba(0, 0, 0, 0.85);
-        border-bottom-left-radius: 16px;
-        border-bottom-right-radius: 16px;
-        display: none;
-        flex-direction: column;
-        overflow: hidden;
-      }
-      .dev-preview-console.open {
-        display: flex;
-      }
-      .dev-pv-console-head {
-        flex-shrink: 0;
-        padding: 9px 11px;
-        background-color: #1e1f24;
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
-        gap: 6px;
-      }
-      .dev-pv-console-title {
-        font-size: 12.5px;
-        font-weight: 600;
-        color: #f1f3f6;
-      }
-      .dev-pv-console-actions {
-        display: flex;
-        align-items: center;
-        gap: 5px;
-      }
-      .dev-pv-console-btn {
-        height: 28px;
-        padding: 0 9px;
-        border-radius: 8px;
-        background-color: #2e3038;
-        color: #f1f3f6;
-        font-size: 11.5px;
-        font-weight: 500;
-        white-space: nowrap;
-      }
-      .dev-pv-console-btn:active {
-        background-color: #3e414c;
-      }
-      .dev-pv-console-btn.is-send {
-        background-color: var(--save-bg, #cfd2da);
-        color: var(--save-fg, #121316);
-      }
-      .dev-pv-console-btn:disabled {
-        opacity: 0.36;
-        pointer-events: none;
-      }
-      .dev-pv-console-list {
-        flex: 1;
-        min-height: 0;
-        overflow-y: auto;
-        -webkit-overflow-scrolling: touch;
-        padding: 8px 10px 10px;
-        display: flex;
-        flex-direction: column;
-        gap: 6px;
-      }
-      .dev-pv-console-empty {
-        font-size: 12.5px;
-        color: #7a7e86;
-        padding: 12px 6px;
-        text-align: center;
-      }
-      .dev-pv-err-item {
-        padding: 8px 10px;
-        border-radius: 10px;
-        background-color: #261619;
-        color: #f5bfc4;
-        display: flex;
-        flex-direction: column;
-        gap: 3px;
-        -webkit-user-select: text;
-        user-select: text;
-      }
-      .dev-pv-err-meta {
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
-        gap: 8px;
-        font-family: var(--font-mono, monospace);
-        font-size: 11px;
-        color: #d98d94;
-      }
-      .dev-pv-err-msg {
-        font-family: var(--font-mono, monospace);
-        font-size: 12px;
-        line-height: 1.38;
-        color: #ffd7da;
-        word-break: break-word;
-        white-space: pre-wrap;
-      }
-      .dev-pv-err-stack {
-        font-family: var(--font-mono, monospace);
-        font-size: 11px;
-        line-height: 1.35;
-        color: #c7989d;
-        white-space: pre-wrap;
-        word-break: break-word;
-        opacity: 0.85;
       }
     `;
     document.head.appendChild(style);
@@ -3700,50 +2332,13 @@
     });
   }
 
-  function scrollFocusedInputInsidePanel() {
-    const active = document.activeElement;
-    if (!active || !isEditableTarget(active) || !active.closest) return;
-    const panel = active.closest('.slide-panel.open');
-    if (!panel) return;
-    const pRect = panel.getBoundingClientRect();
-    const aRect = active.getBoundingClientRect();
-    if (!pRect.height || !aRect.height) return;
-    const pad = 12;
-    if (aRect.top < pRect.top + pad) {
-      panel.scrollTop = Math.max(0, panel.scrollTop - (pRect.top + pad - aRect.top));
-    } else if (aRect.bottom > pRect.bottom - pad) {
-      panel.scrollTop += (aRect.bottom - (pRect.bottom - pad));
-    }
-  }
-
   function syncFloatingPanelsPosition() {
     const rect = tier2Row.getBoundingClientRect();
     if (!rect.height) return;
     const shellRect = appShell.getBoundingClientRect();
-    const shellH = shellRect.height > 0 ? shellRect.height : window.innerHeight;
     const refBottom = shellRect.height > 0 ? shellRect.bottom : window.innerHeight;
     const bottomOffset = Math.max(76, Math.round(refBottom - rect.top + 10));
     floatingPanelsLayer.style.setProperty('--panels-bottom', `${bottomOffset}px`);
-
-    let safeTop = 0;
-    try { safeTop = getSafeAreaTopPx(); } catch (_) {}
-    const topMargin = Math.max(safeTop, 12) + 8;
-    const maxPanelH = Math.max(110, Math.floor(shellH - bottomOffset - topMargin));
-    floatingPanelsLayer.style.setProperty('--panel-max-h', `${maxPanelH}px`);
-
-    const rowAnchor = ttsScrubBar || audioDockBtn || tier2Row;
-    const rowTop = rowAnchor ? rowAnchor.getBoundingClientRect().top : rect.top;
-    const feedBottom = Math.max(0, Math.round(refBottom - rowTop));
-    if (feedBottom > 0) {
-      const nextFeedBottom = `${feedBottom}px`;
-      if (chatFeed.style.getPropertyValue('--feed-bottom') !== nextFeedBottom) {
-        const wasNearBottom = (chatFeed.scrollHeight - chatFeed.scrollTop - chatFeed.clientHeight) < 40;
-        chatFeed.style.setProperty('--feed-bottom', nextFeedBottom);
-        if (wasNearBottom) {
-          chatFeed.scrollTop = chatFeed.scrollHeight;
-        }
-      }
-    }
   }
 
   /* =========================================================================
@@ -3805,11 +2400,6 @@
     }
 
     syncTtsSamplingSlidersDisabledState();
-    syncFishControlsDisabledState();
-    if (typeof syncDevToolsDisabledState === 'function') syncDevToolsDisabledState();
-    if (typeof deleteVoicePresetBtn !== 'undefined' && deleteVoicePresetBtn) {
-      deleteVoicePresetBtn.disabled = isLocked || !Array.isArray(state.voicePresets) || state.voicePresets.length <= 1;
-    }
     updateComposerLayout();
     syncSendButton();
   }
@@ -3826,28 +2416,11 @@
   floatingPanelsLayer.style.position = 'absolute';
   floatingPanelsLayer.style.inset = '0px';
 
-  const safeTopProbe = document.createElement('div');
-  safeTopProbe.style.cssText = 'position:fixed;top:0;left:0;width:0;height:0;padding-top:env(safe-area-inset-top,0px);visibility:hidden;pointer-events:none;';
-  document.body.appendChild(safeTopProbe);
-
-  function getSafeAreaTopPx() {
-    const pt = parseFloat(window.getComputedStyle(safeTopProbe).paddingTop);
-    return Number.isFinite(pt) ? Math.round(pt) : 0;
-  }
-
-  function isStandalonePwa() {
-    return Boolean(
-      window.navigator.standalone === true ||
-      (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches)
-    );
-  }
-
   let baseViewportHeight = Math.max(
     window.innerHeight || 0,
     window.visualViewport ? Math.round(window.visualViewport.height) : 0
   );
   let viewportSyncTimers = [];
-  let lastViewportLayoutKey = '';
 
   function syncViewport() {
     const vv = window.visualViewport;
@@ -3859,73 +2432,14 @@
     }
 
     const kbDelta = Math.max(window.innerHeight - vh, baseViewportHeight - vh);
-    const isKbOpen = kbDelta > 120;
-    document.documentElement.classList.toggle('kb-open', isKbOpen);
+    const isKbOpen = kbDelta > 100;
 
-    if (isKbOpen) {
-      const nextKey = `kb:${vTop}:${vh}`;
-      if (lastViewportLayoutKey !== nextKey) {
-        lastViewportLayoutKey = nextKey;
-        document.documentElement.style.height = '';
-        document.body.style.height = '';
-        appShell.style.position = 'fixed';
-        appShell.style.bottom = 'auto';
-        appShell.style.top = `${vTop}px`;
-        appShell.style.height = `${vh}px`;
-        bottomDock.style.bottom = '0px';
-        bottomDock.style.paddingBottom = '8px';
-      }
-    } else {
-      const sw = window.screen ? Math.round(window.screen.width) : 0;
-      const sh = window.screen ? Math.round(window.screen.height) : 0;
-      const isLandscape = window.innerWidth > window.innerHeight;
-      const screenW = isLandscape ? Math.max(sw, sh) : Math.min(sw, sh);
-      const screenH = isLandscape ? Math.min(sw, sh) : Math.max(sw, sh);
-      const widthMatchesScreen = screenW > 0 && Math.abs(window.innerWidth - screenW) <= 4;
-      const safeTop = getSafeAreaTopPx();
-      const deficit = screenH - vh;
-
-      // Non-oscillating full-screen lock for iOS Standalone PWA (black-translucent + viewport-fit=cover):
-      // Keeps screenH both when deficit === safeTop (cold launch) and when deficit === 0 (after expansion).
-      const shouldFillStandalone =
-        isStandalonePwa() &&
-        widthMatchesScreen &&
-        safeTop >= 20 &&
-        screenH > 0 &&
-        deficit >= 0 &&
-        deficit <= safeTop + 20;
-
-      if (shouldFillStandalone) {
-        const nextKey = `standalone:${screenH}`;
-        if (lastViewportLayoutKey !== nextKey) {
-          lastViewportLayoutKey = nextKey;
-          document.documentElement.style.height = `${screenH}px`;
-          document.body.style.height = `${screenH}px`;
-          appShell.style.position = 'fixed';
-          appShell.style.top = '0px';
-          appShell.style.bottom = 'auto';
-          appShell.style.height = `${screenH}px`;
-          bottomDock.style.bottom = '0px';
-          bottomDock.style.paddingBottom = '';
-        }
-      } else {
-        const nextKey = 'full:auto';
-        if (lastViewportLayoutKey !== nextKey) {
-          lastViewportLayoutKey = nextKey;
-          document.documentElement.style.height = '';
-          document.body.style.height = '';
-          appShell.style.position = 'fixed';
-          appShell.style.top = '0px';
-          appShell.style.bottom = '0px';
-          appShell.style.height = 'auto';
-          bottomDock.style.bottom = '0px';
-          bottomDock.style.paddingBottom = '';
-        }
-      }
-    }
+    appShell.style.height = `${vh}px`;
+    appShell.style.top = `${vTop}px`;
+    bottomDock.style.bottom = '0px';
+    bottomDock.style.paddingBottom = isKbOpen ? '8px' : '';
 
     syncFloatingPanelsPosition();
-    scrollFocusedInputInsidePanel();
     updateScrollBottomBtn();
   }
 
@@ -3947,14 +2461,12 @@
   document.addEventListener('focusin', (e) => {
     if (!isEditableTarget(e.target)) return;
     scheduleViewportSync();
-    const inSlidePanel = Boolean(e.target && e.target.closest && e.target.closest('.slide-panel'));
-    if (e.target === chatInput || inSlidePanel) {
+    if (e.target === chatInput) {
       setTimeout(() => {
         if (window.scrollY !== 0) {
           try { window.scrollTo(0, 0); } catch (_) {}
         }
         syncViewport();
-        scrollFocusedInputInsidePanel();
       }, 120);
     }
   });
@@ -3971,7 +2483,6 @@
 
   window.addEventListener('orientationchange', () => {
     baseViewportHeight = 0;
-    lastViewportLayoutKey = '';
     scheduleViewportSync();
   });
 
@@ -3998,9 +2509,8 @@
      ========================================================================= */
   function getAvailSingleWidth() {
     const capW = composerCapsule.clientWidth;
-    if (!capW) return 100;
-    const btnW = (sendBtn && sendBtn.offsetWidth) || 59;
-    return Math.max(44, capW - 24 - (btnW * 3) - 24 - 28);
+    if (!capW) return 112;
+    return Math.max(44, capW - 22 - 150 - 24 - 28);
   }
 
   function measureTextSingleLine(text) {
@@ -4204,7 +2714,6 @@
       return {
         id: t.id,
         label: t.name,
-        isFree: Boolean(t.isFree || String(t.id).endsWith(':free')),
         requests: u.requests,
         chars: u.chars,
         cost: u.cost
@@ -4268,12 +2777,8 @@
     ttsRows.forEach((r) => {
       const isUsed = r.requests > 0 || r.chars > 0 || r.cost > 0;
       const dimStyle = isUsed ? '' : 'opacity:0.55;';
-      const subText = r.isFree
-        ? (r.requests > 0 ? `${formatCompactInt(r.chars)} симв · ${r.requests} зап.` : '0 зап.')
-        : (r.chars > 0 ? `${formatCompactInt(r.chars)} симв` : '0 симв');
-      const valText = r.isFree
-        ? 'Free'
-        : (r.cost > 0 ? `$${formatUsd3(r.cost)}` : '$0.000');
+      const subText = r.chars > 0 ? `${formatCompactInt(r.chars)} симв` : '0 симв';
+      const valText = r.cost > 0 ? `$${formatUsd3(r.cost)}` : '$0.000';
       tableHtml += `
         <div class="stats-row" style="${dimStyle}">
           <div style="min-width:0;">
@@ -4391,7 +2896,7 @@
     popoverMenu.style.maxHeight = '';
     popoverMenu.classList.remove('open', 'drop-up', 'gemini-model-menu', 'selector-menu', 'info-popover');
     popoverBackdrop.classList.remove('visible');
-    document.querySelectorAll('.gemini-model-trigger.open, .panel-select-btn.open, .voice-preset-select-btn.open, .msg-icon-btn.info-open').forEach((el) => {
+    document.querySelectorAll('.gemini-model-trigger.open, .panel-select-btn.open, .msg-icon-btn.info-open').forEach((el) => {
       el.classList.remove('open', 'info-open');
     });
   }
@@ -4614,31 +3119,6 @@
       positionPopover(anchorEl, { align: 'center', fixedWidth: 268 });
     }
 
-    if (type === 'voicePreset') {
-      anchorEl.classList.add('open');
-      popoverMenu.classList.add('selector-menu');
-      const list = Array.isArray(state.voicePresets) ? state.voicePresets : [];
-      let html = '<div class="mdd-list">';
-      list.forEach((p) => {
-        const sel = p.id === state.activeVoicePresetId ? 'selected' : '';
-        html += `
-          <button class="model-opt ${sel}" data-select-vpreset="${escapeHtml(p.id)}">
-            <span>${escapeHtml(p.name || 'Voice')}</span>
-            ${ICONS.mddCheck}
-          </button>`;
-      });
-      html += '</div>';
-      popoverMenu.innerHTML = html;
-      positionPopover(anchorEl, { align: 'left', dropUp: true, matchWidth: true });
-
-      popoverMenu.querySelectorAll('[data-select-vpreset]').forEach((btn) => {
-        btn.addEventListener('click', () => {
-          selectVoicePresetById(btn.dataset.selectVpreset);
-          closePopover();
-        });
-      });
-    }
-
     if (type === 'tts') {
       anchorEl.classList.add('open');
       popoverMenu.classList.add('selector-menu');
@@ -4657,30 +3137,9 @@
 
       popoverMenu.querySelectorAll('[data-select-tts]').forEach((btn) => {
         btn.addEventListener('click', () => {
-          const prevTts = state.ttsId;
           state.ttsId = btn.dataset.selectTts;
-          if (prevTts !== state.ttsId) {
-            const prevCaps = getTtsModelCaps(prevTts);
-            const caps = getTtsModelCaps(state.ttsId);
-            if (caps.temperature.supported) {
-              const curT = Number(state.voiceDraft.temperature);
-              const useDefaultT = !prevCaps.temperature.supported || !Number.isFinite(curT) || Math.abs(curT - prevCaps.temperature.default) < 0.001;
-              state.voiceDraft.temperature = useDefaultT ? caps.temperature.default : clampTtsTemperature(curT, state.ttsId);
-            }
-            if (caps.topP.supported) {
-              const curP = Number(state.voiceDraft.topP);
-              const useDefaultP = !prevCaps.topP.supported || !Number.isFinite(curP) || Math.abs(curP - prevCaps.topP.default) < 0.001;
-              state.voiceDraft.topP = useDefaultP ? caps.topP.default : clampTtsTopP(curP, state.ttsId);
-            }
-            if (caps.topK.supported) {
-              const curK = Number(state.voiceDraft.topK);
-              const useDefaultK = !prevCaps.topK.supported || !Number.isFinite(curK) || Math.abs(curK - prevCaps.topK.default) < 0.001;
-              state.voiceDraft.topK = useDefaultK ? caps.topK.default : clampTtsTopK(curK, state.ttsId);
-            }
-          }
           ensureValidVoiceForCurrentTts();
           syncAudioPanelUI();
-          syncFloatingPanelsPosition();
           persistSettings();
           closePopover();
         });
@@ -4818,11 +3277,7 @@
   document.addEventListener('keydown', (e) => {
     if (state.micState !== 'idle') return;
     if (e.key === 'Escape') {
-      if (typeof isDevConfirmModalOpen === 'function' && isDevConfirmModalOpen()) {
-        closeDevConfirmModal();
-      } else if (typeof isDevPreviewOpen === 'function' && isDevPreviewOpen()) {
-        closeDevPreview();
-      } else if (imgLightboxEl && imgLightboxEl.classList.contains('open')) {
+      if (imgLightboxEl && imgLightboxEl.classList.contains('open')) {
         closeImageLightbox();
       } else if (state.contextMenuChatId) {
         closeContextMenu();
@@ -4899,11 +3354,7 @@
     updateScrubBarUI();
   });
 
-  const IS_LITTLE_ENDIAN = (function () {
-    const b = new ArrayBuffer(2);
-    new DataView(b).setInt16(0, 256, true);
-    return new Int16Array(b)[0] === 256;
-  })();
+  let sharedDecodeAudioCtx = null;
   const ttsOriginalWavCache = new Map();
   const MAX_TTS_CACHE_ITEMS = 40;
 
@@ -4921,47 +3372,24 @@
     try { audioEl.mozPreservesPitch = enabled; } catch (_) {}
   }
 
-  // Zero-leak audio decoder: prefers OfflineAudioContext (never wakes CoreAudio hardware thread),
-  // and if falling back to AudioContext, always closes it immediately in finally.
-  async function decodeAudioBufferDisposable(rawArrayBuf) {
-    if (!rawArrayBuf || rawArrayBuf.byteLength < 64) return null;
-
-    const OAC = window.OfflineAudioContext || window.webkitOfflineAudioContext;
-    if (OAC) {
-      try {
-        const offlineCtx = new OAC(1, 1, 24000);
-        const decoded = await new Promise((resolve, reject) => {
-          const p = offlineCtx.decodeAudioData(rawArrayBuf.slice(0), resolve, reject);
-          if (p && typeof p.then === 'function') {
-            p.then(resolve, reject);
-          }
-        });
-        if (decoded) return decoded;
-      } catch (_) {}
-    }
-
+  function getDecodeAudioContext() {
     const AC = window.AudioContext || window.webkitAudioContext;
     if (!AC) return null;
-    let tempCtx = null;
-    try {
-      tempCtx = new AC();
-      return await new Promise((resolve, reject) => {
-        const p = tempCtx.decodeAudioData(rawArrayBuf.slice(0), resolve, reject);
-        if (p && typeof p.then === 'function') {
-          p.then(resolve, reject);
-        }
-      });
-    } catch (_) {
-      return null;
-    } finally {
-      if (tempCtx && tempCtx.state !== 'closed' && typeof tempCtx.close === 'function') {
-        try { tempCtx.close().catch(() => {}); } catch (_) {}
-      }
+    if (!sharedDecodeAudioCtx || sharedDecodeAudioCtx.state === 'closed') {
+      sharedDecodeAudioCtx = new AC();
     }
+    return sharedDecodeAudioCtx;
   }
 
   function closeDecodeAudioContext() {
-    // No persistent AudioContext is kept alive; decoding uses disposable OfflineAudioContext.
+    if (!sharedDecodeAudioCtx) return;
+    const ctx = sharedDecodeAudioCtx;
+    sharedDecodeAudioCtx = null;
+    try {
+      if (ctx.state !== 'closed' && typeof ctx.close === 'function') {
+        ctx.close().catch(() => {});
+      }
+    } catch (_) {}
   }
 
   // Must be called synchronously inside a user tap handler on iOS Safari
@@ -4970,6 +3398,11 @@
       releaseMicStreamAndRestoreAudio(false);
     }
     setAudioSessionType('playback');
+    try {
+      if (sharedDecodeAudioCtx && sharedDecodeAudioCtx.state === 'suspended') {
+        sharedDecodeAudioCtx.resume().catch(() => {});
+      }
+    } catch (_) {}
 
     if (forceSilentPrime || !state.ttsPlayingMsgId) {
       try {
@@ -5020,7 +3453,6 @@
   }
 
   function ensureValidVoiceForCurrentTts() {
-    if (isFishTtsModel(state.ttsId)) return;
     const list = getVoicesForTtsModel(state.ttsId);
     if (!list || list.length === 0) return;
     const cur = state.voiceDraft.voice;
@@ -5074,19 +3506,8 @@
   }
 
   function resolvePreferredTtsFormat(ttsId) {
-    const lower = String(ttsId || '').toLowerCase();
-    const isFish = lower.startsWith('fish-audio/');
-
     if (state.ttsFormatOverrides && Object.prototype.hasOwnProperty.call(state.ttsFormatOverrides, ttsId)) {
-      const ov = state.ttsFormatOverrides[ttsId];
-      // Guard against stale poisoned 'pcm' / empty overrides for Fish Audio
-      if (!isFish || ov === 'mp3' || ov === 'wav') {
-        return ov;
-      }
-    }
-
-    if (isFish) {
-      return 'mp3';
+      return state.ttsFormatOverrides[ttsId];
     }
 
     const advertised = state.ttsFormatsByModel && state.ttsFormatsByModel[ttsId];
@@ -5099,7 +3520,8 @@
       return advertised[0];
     }
 
-    // Grok Voice TTS and ElevenLabs on OpenRouter reliably output MP3
+    const lower = String(ttsId || '').toLowerCase();
+    // Grok Voice TTS and ElevenLabs on OpenRouter reliably output MP3 (Grok rejects WAV)
     if (lower.includes('grok') || lower.startsWith('x-ai/')) return 'mp3';
     if (lower.startsWith('elevenlabs/')) return 'mp3';
     // Gemini TTS natively supports WAV (zero decode overhead for Pitch/Speed patch)
@@ -5258,20 +3680,12 @@
     return wavBuf;
   }
 
-  function encodeAudioBufferToMonoWav(audioBuffer, maxTargetRate = 24000, maxSeconds = 0) {
-    const srcRate = audioBuffer.sampleRate || 24000;
-    const targetRate = srcRate > maxTargetRate ? maxTargetRate : srcRate;
-    const srcFrames = maxSeconds > 0
-      ? Math.min(audioBuffer.length, Math.floor(srcRate * maxSeconds))
-      : audioBuffer.length;
-    const numCh = Math.max(1, audioBuffer.numberOfChannels || 1);
-    const ch0 = audioBuffer.getChannelData(0);
-    const ch1 = numCh > 1 ? audioBuffer.getChannelData(1) : null;
-
-    const outLen = targetRate === srcRate
-      ? srcFrames
-      : Math.max(1, Math.round((srcFrames / srcRate) * targetRate));
-    const dataSize = outLen * 2;
+  function encodeAudioBufferToWav(audioBuffer) {
+    const numChannels = Math.min(2, audioBuffer.numberOfChannels || 1);
+    const sampleRate = audioBuffer.sampleRate || 24000;
+    const numFrames = audioBuffer.length;
+    const blockAlign = numChannels * 2;
+    const dataSize = numFrames * blockAlign;
     const wavBuf = new ArrayBuffer(44 + dataSize);
     const view = new DataView(wavBuf);
     const writeStr = (off, s) => {
@@ -5283,206 +3697,62 @@
     writeStr(12, 'fmt ');
     view.setUint32(16, 16, true);
     view.setUint16(20, 1, true);
-    view.setUint16(22, 1, true); // mono
-    view.setUint32(24, targetRate, true);
-    view.setUint32(28, targetRate * 2, true);
-    view.setUint16(32, 2, true);
+    view.setUint16(22, numChannels, true);
+    view.setUint32(24, sampleRate, true);
+    view.setUint32(28, sampleRate * blockAlign, true);
+    view.setUint16(32, blockAlign, true);
     view.setUint16(34, 16, true);
     writeStr(36, 'data');
     view.setUint32(40, dataSize, true);
 
-    const outI16 = IS_LITTLE_ENDIAN ? new Int16Array(wavBuf, 44, outLen) : null;
-    if (targetRate === srcRate) {
-      for (let i = 0; i < outLen; i++) {
-        let s = ch1 ? (ch0[i] + ch1[i]) * 0.5 : ch0[i];
-        if (s > 1) s = 1;
-        else if (s < -1) s = -1;
-        const v = s < 0 ? (s * 0x8000) | 0 : (s * 0x7fff) | 0;
-        if (outI16) outI16[i] = v;
-        else view.setInt16(44 + i * 2, v, true);
-      }
-    } else {
-      const ratio = srcRate / targetRate;
-      const lastSrcIdx = Math.max(0, srcFrames - 1);
-      for (let i = 0; i < outLen; i++) {
-        const srcPos = i * ratio;
-        const idx = srcPos | 0;
-        const frac = srcPos - idx;
-        const idxNext = idx < lastSrcIdx ? idx + 1 : lastSrcIdx;
-        const s0 = ch1 ? (ch0[idx] + ch1[idx]) * 0.5 : ch0[idx];
-        const s1 = ch1 ? (ch0[idxNext] + ch1[idxNext]) * 0.5 : ch0[idxNext];
-        let s = s0 + (s1 - s0) * frac;
-        if (s > 1) s = 1;
-        else if (s < -1) s = -1;
-        const v = s < 0 ? (s * 0x8000) | 0 : (s * 0x7fff) | 0;
-        if (outI16) outI16[i] = v;
-        else view.setInt16(44 + i * 2, v, true);
+    const channels = [];
+    for (let ch = 0; ch < numChannels; ch++) {
+      channels.push(audioBuffer.getChannelData(ch));
+    }
+
+    let pos = 44;
+    for (let i = 0; i < numFrames; i++) {
+      for (let ch = 0; ch < numChannels; ch++) {
+        const sample = Math.max(-1, Math.min(1, channels[ch][i] || 0));
+        view.setInt16(pos, sample < 0 ? sample * 0x8000 : sample * 0x7fff, true);
+        pos += 2;
       }
     }
     return wavBuf;
   }
 
-  async function ensureCanonicalPatchableWav(canonical) {
-    if (!canonical || canonical.isPatchableWav || !canonical.originalWav) {
-      return canonical;
-    }
-    if (canonical._decodePromise) {
-      return canonical._decodePromise;
-    }
-    canonical._decodePromise = (async () => {
-      try {
-        const decoded = await decodeAudioBufferDisposable(canonical.originalWav);
-        if (decoded) {
-          const wavBuf = encodeAudioBufferToMonoWav(decoded, 24000, 0);
-          const meta = parseWavHeaderMetadata(wavBuf);
-          if (meta) {
-            canonical.originalWav = wavBuf;
-            canonical.isPatchableWav = true;
-            canonical.needsDecodeForPitch = false;
-            canonical.mimeType = 'audio/wav';
-            canonical.origSampleRate = meta.origSampleRate;
-            canonical.blockAlign = meta.blockAlign;
-            canonical.sampleRateOffset = meta.sampleRateOffset;
-            canonical.byteRateOffset = meta.byteRateOffset;
-            canonical.numChannels = meta.numChannels;
-            canonical.bitsPerSample = meta.bitsPerSample;
-          }
-        }
-      } catch (_) {}
-      canonical._decodePromise = null;
-      return canonical;
-    })();
-    return canonical._decodePromise;
-  }
-
-  function detectAudioContainerKind(arrayBuf) {
-    if (!arrayBuf || arrayBuf.byteLength < 12) return 'empty';
-    const b = new Uint8Array(arrayBuf, 0, Math.min(32, arrayBuf.byteLength));
-    // Detect JSON/HTML/XML text payloads mistakenly delivered with HTTP 200
-    let firstNonWs = 0;
-    while (firstNonWs < b.length && (b[firstNonWs] === 0x20 || b[firstNonWs] === 0x09 || b[firstNonWs] === 0x0A || b[firstNonWs] === 0x0D)) {
-      firstNonWs += 1;
-    }
-    if (firstNonWs < b.length && (b[firstNonWs] === 0x7B || b[firstNonWs] === 0x5B || b[firstNonWs] === 0x3C)) {
-      return 'text_error';
-    }
-    // RIFF....WAVE
-    if (b[0] === 0x52 && b[1] === 0x49 && b[2] === 0x46 && b[3] === 0x46 &&
-        b[8] === 0x57 && b[9] === 0x41 && b[10] === 0x56 && b[11] === 0x45) {
-      return 'wav';
-    }
-    // ID3 tag (MP3) or raw MPEG frame sync (0xFF 0xE0..0xFF)
-    if (b[0] === 0x49 && b[1] === 0x44 && b[2] === 0x33) return 'mp3';
-    if (b[0] === 0xFF && (b[1] & 0xE0) === 0xE0) return 'mp3';
-    // OggS
-    if (b[0] === 0x4F && b[1] === 0x67 && b[2] === 0x67 && b[3] === 0x53) return 'ogg';
-    // fLaC
-    if (b[0] === 0x66 && b[1] === 0x4C && b[2] === 0x61 && b[3] === 0x43) return 'flac';
-    // MP4 / M4A (....ftyp)
-    if (b[4] === 0x66 && b[5] === 0x74 && b[6] === 0x79 && b[7] === 0x70) return 'mp4';
-    return 'unknown';
-  }
-
-  function repairStreamingWavHeader(arrayBuf) {
-    if (!arrayBuf || arrayBuf.byteLength < 44) return arrayBuf;
-    const view = new DataView(arrayBuf);
-    const read4 = (off) =>
-      String.fromCharCode(
-        view.getUint8(off),
-        view.getUint8(off + 1),
-        view.getUint8(off + 2),
-        view.getUint8(off + 3)
-      );
-    if (read4(0) !== 'RIFF' || read4(8) !== 'WAVE') return arrayBuf;
-
-    let needsFix = false;
-    const riffSize = view.getUint32(4, true);
-    const expectedRiff = arrayBuf.byteLength - 8;
-    if (riffSize === 0 || riffSize === 0xFFFFFFFF || riffSize > expectedRiff) {
-      needsFix = true;
+  async function normalizeToCanonicalWav(rawArrayBuf, contentType = '', fallbackPcmRate = 0) {
+    const existingMeta = parseWavHeaderMetadata(rawArrayBuf);
+    if (existingMeta) {
+      return Object.assign({ originalWav: rawArrayBuf, isPatchableWav: true, mimeType: 'audio/wav' }, existingMeta);
     }
 
-    let dataOffset = -1;
-    let offset = 12;
-    while (offset + 8 <= arrayBuf.byteLength) {
-      const id = read4(offset);
-      const size = view.getUint32(offset + 4, true);
-      if (id === 'data') {
-        dataOffset = offset;
-        const maxData = arrayBuf.byteLength - (offset + 8);
-        if (size === 0 || size === 0xFFFFFFFF || size > maxData) {
-          needsFix = true;
-        }
-        break;
-      }
-      if (size === 0xFFFFFFFF || offset + 8 + size > arrayBuf.byteLength) break;
-      offset += 8 + size + (size % 2);
-    }
-
-    if (!needsFix) return arrayBuf;
-    const fixed = arrayBuf.slice(0);
-    const fv = new DataView(fixed);
-    fv.setUint32(4, expectedRiff, true);
-    if (dataOffset >= 12) {
-      fv.setUint32(dataOffset + 4, Math.max(0, fixed.byteLength - (dataOffset + 8)), true);
-    }
-    return fixed;
-  }
-
-  function normalizeAudioBlobMime(contentType, containerKind) {
-    let ct = String(contentType || '').split(';')[0].trim().toLowerCase();
-    if (ct === 'audio/mp3' || ct === 'audio/x-mpeg' || ct === 'audio/mpeg3') ct = 'audio/mpeg';
-    if (ct === 'audio/x-wav' || ct === 'audio/wave') ct = 'audio/wav';
-    if (containerKind === 'wav') return 'audio/wav';
-    if (containerKind === 'mp3') return 'audio/mpeg';
-    if (containerKind === 'ogg') return 'audio/ogg';
-    if (containerKind === 'flac') return 'audio/flac';
-    if (containerKind === 'mp4') return 'audio/mp4';
-    return ct && ct.startsWith('audio/') ? ct : 'audio/mpeg';
-  }
-
-  async function normalizeToCanonicalWav(rawArrayBuf, contentType = '', fallbackPcmRate = 0, needPitchWav = false) {
-    const containerKind = detectAudioContainerKind(rawArrayBuf);
-
-    if (containerKind === 'wav') {
-      const repaired = repairStreamingWavHeader(rawArrayBuf);
-      const existingMeta = parseWavHeaderMetadata(repaired);
-      if (existingMeta) {
-        return Object.assign({ originalWav: repaired, isPatchableWav: true, needsDecodeForPitch: false, mimeType: 'audio/wav' }, existingMeta);
-      }
-    }
-
-    // Only wrap raw PCM when we explicitly requested PCM AND bytes are NOT already a compressed audio container
-    if (fallbackPcmRate > 0 && containerKind === 'unknown' && (!contentType || contentType.includes('pcm') || contentType.includes('octet-stream'))) {
+    if (fallbackPcmRate > 0 && (!contentType || contentType.includes('pcm') || contentType.includes('octet-stream'))) {
       const wrapped = wrapPcm16ToWav(rawArrayBuf, fallbackPcmRate, 1);
       const meta = parseWavHeaderMetadata(wrapped);
       if (meta) {
-        return Object.assign({ originalWav: wrapped, isPatchableWav: true, needsDecodeForPitch: false, mimeType: 'audio/wav' }, meta);
+        return Object.assign({ originalWav: wrapped, isPatchableWav: true, mimeType: 'audio/wav' }, meta);
       }
     }
 
-    const mimeType = normalizeAudioBlobMime(contentType, containerKind);
-
-    // When Pitch === 1.00x, keep compressed MP3 untouched (zero CPU decode, ~10x less RAM/IDB).
-    // If Pitch !== 1.00x (now or dragged later), decode once into compact 24 kHz mono WAV.
-    if (needPitchWav) {
-      try {
-        const decoded = await decodeAudioBufferDisposable(rawArrayBuf);
-        if (decoded) {
-          const wavBuf = encodeAudioBufferToMonoWav(decoded, 24000, 0);
-          const meta = parseWavHeaderMetadata(wavBuf);
-          if (meta) {
-            return Object.assign({ originalWav: wavBuf, isPatchableWav: true, needsDecodeForPitch: false, mimeType: 'audio/wav' }, meta);
-          }
+    // Non-WAV audio (MP3/OGG/AAC): decode once into pristine 16-bit PCM WAV
+    try {
+      const ctx = getDecodeAudioContext();
+      if (ctx) {
+        const decoded = await ctx.decodeAudioData(rawArrayBuf.slice(0));
+        const wavBuf = encodeAudioBufferToWav(decoded);
+        const meta = parseWavHeaderMetadata(wavBuf);
+        if (meta) {
+          return Object.assign({ originalWav: wavBuf, isPatchableWav: true, mimeType: 'audio/wav' }, meta);
         }
-      } catch (_) {}
-    }
+      }
+    } catch (_) {}
 
+    // Last-resort fallback if browser cannot decode compressed format via WebAudio
     return {
       originalWav: rawArrayBuf,
       isPatchableWav: false,
-      needsDecodeForPitch: true,
-      mimeType,
+      mimeType: contentType && contentType.startsWith('audio/') ? contentType.split(';')[0] : 'audio/mpeg',
       origSampleRate: 24000,
       blockAlign: 2,
       sampleRateOffset: 24,
@@ -5529,70 +3799,26 @@
     };
   }
 
-  /* ---- Flat Speech / TTS Tag Engine (Fish Audio & Gemini native single [tag] syntax) ---- */
-  const TTS_EVENT_TAGS = [
+  /* ---- Whitelisted Speech / TTS Tag Engine ---- */
+  const TTS_STANDALONE_TAGS = [
     'pause', 'chuckle', 'breath', 'sigh',
     'giggle', 'laugh', 'cry', 'tsk'
   ];
 
-  const TTS_STYLE_TAGS = [
-    'whisper', 'soft', 'loud',
-    'fast', 'slow', 'emphasis', 'singing'
+  const TTS_PAIRED_TAGS = [
+    'fast', 'build-intensity', 'emphasis', 'soft',
+    'slow', 'lower-pitch', 'decrease-intensity', 'loud',
+    'whisper', 'laugh-speak', 'higher-pitch', 'sing-song', 'singing'
   ];
 
-  // Legacy paired/Grok tags kept in whitelist so older chat messages always stay clean on screen & audio
-  const TTS_LEGACY_TAGS = [
-    'build-intensity', 'decrease-intensity',
-    'lower-pitch', 'higher-pitch',
-    'laugh-speak', 'sing-song'
-  ];
-
-  const TTS_ALL_TAGS = TTS_EVENT_TAGS.concat(TTS_STYLE_TAGS, TTS_LEGACY_TAGS);
+  const TTS_ALL_TAGS = TTS_STANDALONE_TAGS.concat(TTS_PAIRED_TAGS);
   const TTS_ALL_TAGS_RE = new RegExp(`\\[\\/?(?:${TTS_ALL_TAGS.join('|')})\\]`, 'gi');
-  const TTS_ANY_TOKEN_RE = new RegExp(`(\\[\\/?(?:${TTS_ALL_TAGS.join('|')})\\])`, 'gi');
-  const TTS_TRAILING_SINGLE_TAG_RE = new RegExp(`(?:\\s*\\[(?:${TTS_EVENT_TAGS.concat(TTS_STYLE_TAGS).join('|')})\\])+$`, 'i');
-  const TTS_LEADING_STYLE_TAGS_RE = new RegExp(`^(?:\\s*\\[(?:${TTS_STYLE_TAGS.join('|')})\\]\\s*)+`, 'i');
-
-  const TTS_FLAT_TAG_MAP = {
-    pause: '[pause]',
-    chuckle: '[chuckle]',
-    breath: '[breath]',
-    sigh: '[sigh]',
-    giggle: '[giggle]',
-    laugh: '[laugh]',
-    cry: '[cry]',
-    tsk: '[tsk]',
-    whisper: '[whisper]',
-    soft: '[soft]',
-    loud: '[loud]',
-    fast: '[fast]',
-    slow: '[slow]',
-    emphasis: '[emphasis]',
-    singing: '[singing]',
-    'sing-song': '[singing]',
-    'laugh-speak': '[chuckle]'
-  };
-
-  const TTS_EVENT_TAG_SET = new Set(TTS_EVENT_TAGS);
-
-  // Auto-injected into system prompt ONLY when the active persona's "Генерить теги речи" checkbox is ON
-  const TTS_SPEECH_MARKUP_SYSTEM_BLOCK = [
-    '<speech_tts_markup>',
-    'Ответ озвучивается вживую (Fish Audio / Gemini TTS). Клиент автоматически скрывает речевые теги на экране и передаёт их только в движок озвучки.',
-    'Правила устного ритма и тегов:',
-    '- Пиши под ухо, а не под глаз: живая разговорная речь, без длинных причастных паровозов и без ролевых действий в звёздочках (*улыбнулась* и т.п.). 70% выразительности задаёт сам текст и ритм фраз, и только 30% — теги.',
-    '- ВСЕ теги пиши СТРОГО одиночными маркерами в квадратных скобках в нижнем регистре латиницей: `[tag]`. НИКОГДА не используй закрывающие теги `[/tag]`, НИКОГДА не используй угловые скобки `<...>`, не оборачивай теги в Markdown и не ставь их внутри кода или ссылок.',
-    '- КРИТИЧЕСКИ ВАЖНО для стабильности голоса: НЕ ставь теги смены подачи (`[whisper]`, `[soft]`, `[loud]`, `[fast]`, `[slow]`, `[singing]`) самым первым словом ответа или нового абзаца — сначала дай 1–2 обычных слова или предложение, чтобы голос зафиксировался, и ставь тег перед целой фразой/предложением до точки.',
-    '- Допустимая палитра тегов (другие теги выдумывать запрещено):',
-    '  Звуки и паузы: [pause], [sigh], [breath], [chuckle], [giggle], [laugh], [tsk], [cry].',
-    '  Подача фразы: [whisper], [soft], [loud], [fast], [slow], [emphasis], [singing].',
-    '- Не спамь тегами в каждом предложении — ставь их точечно на эмоциональных акцентах, паузах и смене интонации. После удаления тегов текст должен читаться грамматически и пунктуационно идеально.',
-    '</speech_tts_markup>'
-  ].join('\n');
+  const TTS_STANDALONE_RE = new RegExp(`\\[(${TTS_STANDALONE_TAGS.join('|')})\\]`, 'gi');
+  const TTS_PAIRED_OPEN_RE = new RegExp(`\\[(${TTS_PAIRED_TAGS.join('|')})\\]`, 'gi');
+  const TTS_PAIRED_CLOSE_RE = new RegExp(`\\[\\/(${TTS_PAIRED_TAGS.join('|')})\\]`, 'gi');
+  const TTS_ANY_TOKEN_RE = new RegExp(`(\\[\\/?(?:${TTS_ALL_TAGS.join('|')})\\]|<\\/?(?:${TTS_PAIRED_TAGS.join('|')})>)`, 'gi');
 
   function isPersonaTtsTagsActive() {
-    const active = state.personas && state.personas[state.activePersonaIndex];
-    if (active && typeof active.ttsTags === 'boolean') return active.ttsTags;
     return Boolean(state.personaDraft && state.personaDraft.ttsTags);
   }
 
@@ -5602,24 +3828,11 @@
     return TTS_ALL_TAGS_RE.test(String(text));
   }
 
-  function cleanSpacingAfterTagRemoval(s) {
-    let out = String(s || '');
-    out = out.replace(/[ \t]{2,}/g, ' ');
-    out = out.replace(/[ \t]+([.,!?;:…])/g, '$1');
-    out = out.replace(/([(\[«“])[ \t]+/g, '$1');
-    out = out.replace(/^[ \t]+/gm, (m, offset, full) => {
-      // Preserve leading spaces only for indented markdown list bullets
-      const after = full.slice(offset + m.length);
-      return /^(?:[-*•]|\d+\.)\s/.test(after) ? m : '';
-    });
-    return out;
-  }
-
   function stripWhitelistedTtsTags(text, hideIncompleteTail = false) {
     if (!text) return '';
     let s = String(text);
 
-    // Strip whitelisted complete [tag] and legacy [/tag] tokens
+    // Strip whitelisted complete [tag] and [/tag] tokens
     s = s.replace(TTS_ALL_TAGS_RE, '');
 
     // During SSE streaming, hide an unfinished trailing "[..." only if it matches a known tag prefix
@@ -5629,13 +3842,23 @@
         const rawTail = tailMatch[1].toLowerCase();
         const isClosing = rawTail.startsWith('[/');
         const body = rawTail.slice(isClosing ? 2 : 1);
-        if (body.length === 0 || TTS_ALL_TAGS.some((t) => t.startsWith(body))) {
+        const candidates = isClosing ? TTS_PAIRED_TAGS : TTS_ALL_TAGS;
+        if (body.length === 0 || candidates.some((t) => t.startsWith(body))) {
           s = s.slice(0, s.length - tailMatch[1].length);
         }
       }
     }
 
-    return cleanSpacingAfterTagRemoval(s);
+    // Clean whitespace artifacts left behind by removed tags without hurting markdown structure
+    s = s.replace(/[ \t]{2,}/g, ' ');
+    s = s.replace(/[ \t]+([.,!?;:…])/g, '$1');
+    s = s.replace(/([(\[«“])[ \t]+/g, '$1');
+    s = s.replace(/^[ \t]+/gm, (m, offset, full) => {
+      // Preserve leading spaces only for indented markdown list bullets
+      const after = full.slice(offset + m.length);
+      return /^(?:[-*•]|\d+\.)\s/.test(after) ? m : '';
+    });
+    return s;
   }
 
   function stripTtsTagsOutsideCode(raw, hideIncompleteTail = false) {
@@ -5672,29 +3895,20 @@
     return segments.join('').trim();
   }
 
-  function normalizeTtsTagsForFishOrGemini(text) {
+  function convertTtsTagsForGrok(text) {
     if (!text) return '';
     let s = String(text);
-    // Strip any legacy closing [/tag] tokens and map valid single-marker tags to lowercase [tag]
-    s = s.replace(TTS_ALL_TAGS_RE, (full) => {
-      if (full.startsWith('[/')) return '';
-      const name = full.slice(1, -1).toLowerCase();
-      return Object.prototype.hasOwnProperty.call(TTS_FLAT_TAG_MAP, name)
-        ? TTS_FLAT_TAG_MAP[name]
-        : '';
-    });
-    return cleanSpacingAfterTagRemoval(s);
+    // Normalize standalone sound/pause tags in [brackets]
+    s = s.replace(TTS_STANDALONE_RE, (_, tag) => `[${tag.toLowerCase()}]`);
+    // Convert paired wrapper tags [tag]...[/tag] -> <tag>...</tag>
+    s = s.replace(TTS_PAIRED_OPEN_RE, (_, tag) => `<${tag.toLowerCase()}>`);
+    s = s.replace(TTS_PAIRED_CLOSE_RE, (_, tag) => `</${tag.toLowerCase()}>`);
+    return s;
   }
 
-  function normalizeTtsTagsForGrokEventsOnly(text) {
+  function normalizeTtsTagsForGemini(text) {
     if (!text) return '';
-    // Grok paired <...> markup is intentionally unsupported; keep only point sound events in [brackets]
-    let s = String(text).replace(TTS_ALL_TAGS_RE, (full) => {
-      if (full.startsWith('[/')) return '';
-      const name = full.slice(1, -1).toLowerCase();
-      return TTS_EVENT_TAG_SET.has(name) ? `[${name}]` : '';
-    });
-    return cleanSpacingAfterTagRemoval(s);
+    return String(text).replace(TTS_ALL_TAGS_RE, (full) => full.toLowerCase());
   }
 
   function isGrokTtsModel(ttsId) {
@@ -5709,10 +3923,7 @@
   /* ---- Markdown Cleanup & First-Paragraph Fast-Start Chunking ---- */
   function cleanTextForTts(raw, ttsId = state.ttsId) {
     if (!raw) return '';
-    const strippedPatch = typeof extractDevPatchDisplayParts === 'function'
-      ? extractDevPatchDisplayParts(String(raw), false).cleanComment
-      : String(raw);
-    let s = String(strippedPatch).replace(/\r\n/g, '\n');
+    let s = String(raw).replace(/\r\n/g, '\n');
 
     // Remove fenced code blocks completely
     s = s.replace(/```[\s\S]*?```/g, ' ');
@@ -5724,7 +3935,7 @@
     s = s.replace(/https?:\/\/\S+/g, ' ');
     // Unwrap inline code
     s = s.replace(/`([^`\n]+)`/g, '$1');
-    // Strip raw HTML tags
+    // Strip raw HTML tags BEFORE any Grok <tag> conversion
     s = s.replace(/<[^>]+>/g, ' ');
     // Strip markdown heading/quote/list prefixes
     s = s.replace(/^[ \t]*(?:#{1,6}\s+|>\s?|[-*•]\s+)/gm, '');
@@ -5732,14 +3943,16 @@
     s = s.replace(/(\*\*|__|~~)/g, '');
     s = s.replace(/(^|[\s(])\*([^*\n]+)\*(?=[\s).,!?:;]|$)/g, '$1$2');
 
-    // Always normalize/strip stored speech tags based on the active TTS engine (even if checkbox is off)
-    if (isFishTtsModel(ttsId) || isGeminiTtsModel(ttsId)) {
-      s = normalizeTtsTagsForFishOrGemini(s);
-    } else if (isGrokTtsModel(ttsId)) {
-      s = normalizeTtsTagsForGrokEventsOnly(s);
-    } else {
-      // ElevenLabs and other engines: strip speech tags so they are never read aloud
-      s = stripWhitelistedTtsTags(s, false);
+    // Apply per-persona TTS tag handling depending on target TTS engine
+    if (isPersonaTtsTagsActive()) {
+      if (isGrokTtsModel(ttsId)) {
+        s = convertTtsTagsForGrok(s);
+      } else if (isGeminiTtsModel(ttsId)) {
+        s = normalizeTtsTagsForGemini(s);
+      } else {
+        // ElevenLabs and other engines: strip speech tags so they are never read aloud
+        s = stripWhitelistedTtsTags(s, false);
+      }
     }
 
     // Normalize spaces while keeping paragraph breaks
@@ -5748,23 +3961,43 @@
     return s.trim();
   }
 
-  function findSafeTagSplitPoint(text, cutIndex) {
+  function inspectTagStateAtSplit(text, cutIndex) {
+    const stack = [];
     let safeCut = cutIndex;
     TTS_ANY_TOKEN_RE.lastIndex = 0;
     let m;
 
     while ((m = TTS_ANY_TOKEN_RE.exec(text)) !== null) {
+      const tok = m[0];
       const start = m.index;
-      const end = start + m[0].length;
-      // Never slice through the middle of a [tag] token
+      const end = start + tok.length;
+
+      // Never slice through the middle of a tag token itself
       if (start < safeCut && safeCut < end) {
         safeCut = start;
         break;
       }
       if (start >= safeCut) break;
+
+      const isAngle = tok.startsWith('<');
+      const isClose = isAngle ? tok.startsWith('</') : tok.startsWith('[/');
+      const name = tok.replace(/^[\[<]\/?|[\]>]$/g, '').toLowerCase();
+
+      if (!TTS_PAIRED_TAGS.includes(name)) continue;
+
+      if (!isClose) {
+        stack.push({ name, isAngle, openStart: start });
+      } else {
+        for (let k = stack.length - 1; k >= 0; k--) {
+          if (stack[k].name === name && stack[k].isAngle === isAngle) {
+            stack.splice(k, 1);
+            break;
+          }
+        }
+      }
     }
 
-    return safeCut;
+    return { safeCut, openStack: stack };
   }
 
   function splitTextByLimit(text, maxLen) {
@@ -5789,18 +4022,29 @@
         cut = spaceIdx >= Math.floor(maxLen * 0.4) ? spaceIdx : maxLen;
       }
 
-      // Guard standalone [tag] tokens from being sliced mid-token or left orphaned at end of chunk
-      let safeCut = findSafeTagSplitPoint(rest, cut);
+      // Guard paired & standalone TTS tags from being broken across chunks
+      let { safeCut, openStack } = inspectTagStateAtSplit(rest, cut);
+      if (openStack.length > 0 && openStack[0].openStart >= Math.floor(maxLen * 0.25)) {
+        safeCut = openStack[0].openStart;
+        openStack = [];
+      }
       if (safeCut <= 0) safeCut = Math.min(maxLen, rest.length);
 
       let head = rest.slice(0, safeCut).trim();
       let tail = rest.slice(safeCut).trim();
 
-      const dangling = head.match(TTS_TRAILING_SINGLE_TAG_RE);
-      if (dangling && dangling[0].length < head.length) {
-        const movedTag = dangling[0].trim();
-        head = head.slice(0, head.length - dangling[0].length).trim();
-        tail = tail ? `${movedTag} ${tail}` : movedTag;
+      // If a paired tag spans across the forced cut, close at chunk end & reopen in next chunk
+      if (openStack.length > 0 && head && tail) {
+        for (let k = openStack.length - 1; k >= 0; k--) {
+          const t = openStack[k];
+          head += t.isAngle ? `</${t.name}>` : `[/${t.name}]`;
+        }
+        let reopenPrefix = '';
+        for (let k = 0; k < openStack.length; k++) {
+          const t = openStack[k];
+          reopenPrefix += t.isAngle ? `<${t.name}>` : `[${t.name}]`;
+        }
+        tail = reopenPrefix + tail;
       }
 
       if (head) out.push(head);
@@ -5810,20 +4054,17 @@
     return out;
   }
 
-  function chunkTextForTts(cleanedText, ttsId = state.ttsId) {
+  function chunkTextForTts(cleanedText) {
     if (!cleanedText) return [];
-    const isFish = isFishTtsModel(ttsId);
     const paragraphs = cleanedText
       .split(/\n+/)
       .map((p) => p.trim())
       .filter(Boolean);
     if (paragraphs.length === 0) return [];
 
-    // Fish Audio drifts in timbre on long segments (>25s), so keep chunks compact (300–400 chars).
-    const FIRST_CHUNK_MAX = isFish ? 320 : 690;
-    const FIRST_CHUNK_MIN = isFish ? 180 : 360;
-    const MAX_CHUNK = isFish ? 400 : 950;
-    const MIN_SPLIT_ROOM = isFish ? 80 : 120;
+    const FIRST_CHUNK_MAX = 690; // +25% vs 550 so chunk 1 has time to finish loading
+    const FIRST_CHUNK_MIN = 360;
+    const MAX_CHUNK = 950;
 
     const chunks = [];
     let remainingPieces = [];
@@ -5842,7 +4083,7 @@
           idx += 1;
         } else if (chunk0.length < FIRST_CHUNK_MIN) {
           const room = FIRST_CHUNK_MAX - chunk0.length - 2;
-          if (room >= MIN_SPLIT_ROOM) {
+          if (room >= 120) {
             const sp = splitTextByLimit(nextPara, room);
             chunk0 += '\n\n' + sp[0];
             remainingPieces = sp.slice(1).concat(paragraphs.slice(idx + 1));
@@ -5881,14 +4122,6 @@
     });
 
     if (current) chunks.push(current);
-
-    // For Fish Audio, strip leading style-shift tags at char 0 of a chunk so zero-shot speaker timbre locks cleanly
-    if (isFish) {
-      return chunks
-        .map((c) => c.replace(TTS_LEADING_STYLE_TAGS_RE, '').trim())
-        .filter(Boolean);
-    }
-
     return chunks;
   }
 
@@ -5936,10 +4169,8 @@
     if (!wavBuf || wavBuf.byteLength < 64) return null;
 
     const canonical = {
-      cacheKey: key,
       originalWav: wavBuf,
       isPatchableWav: Boolean(rec.isPatchableWav),
-      needsDecodeForPitch: !Boolean(rec.isPatchableWav),
       mimeType: rec.mimeType || 'audio/wav',
       origSampleRate: Number(rec.origSampleRate) || 24000,
       blockAlign: Number(rec.blockAlign) || 2,
@@ -5956,7 +4187,6 @@
   }
 
   function putTtsCache(key, canonical) {
-    if (canonical) canonical.cacheKey = key;
     putTtsCacheRam(key, canonical);
     if (!canonical || !canonical.originalWav) return;
     const record = {
@@ -5975,66 +4205,7 @@
     idbPut('ttsCache', record).then(() => pruneTtsCacheIdb());
   }
 
-  function deleteTtsCache(key) {
-    if (!key) return;
-    ttsOriginalWavCache.delete(key);
-    idbDeleteMany('ttsCache', [key]);
-  }
-
-  function getEffectiveTtsVoiceKey(ttsId) {
-    if (!isFishTtsModel(ttsId)) {
-      return resolveVoiceApiId(ttsId, state.voiceDraft.voice);
-    }
-    const d = state.voiceDraft || {};
-    const sampleId = String(d.fishSampleId || '').trim();
-    if (sampleId) {
-      const sampleHash = d.fishSampleHash || sampleId;
-      const trHash = computeSimpleHash(String(d.fishSampleTranscript || '').trim());
-      return `fish-sample:${sampleHash}:${trHash}`;
-    }
-    const customId = sanitizeFishVoiceId(d.fishVoiceId);
-    return customId ? `fish-id:${customId}` : 'fish-default';
-  }
-
-  async function loadFishSampleById(sampleId) {
-    const id = String(sampleId || '').trim();
-    if (!id) return null;
-    if (state.fishSamplesById[id] && state.fishSamplesById[id].base64) {
-      return state.fishSamplesById[id];
-    }
-    const rec = await idbGet('kv', `fishSample:${id}`);
-    if (rec && rec.value && rec.value.base64) {
-      state.fishSamplesById[id] = rec.value;
-      return rec.value;
-    }
-    return null;
-  }
-
-  async function resolveActiveFishVoiceSpec(ttsId) {
-    if (!isFishTtsModel(ttsId)) return null;
-    const d = state.voiceDraft || {};
-    const sampleId = String(d.fishSampleId || '').trim();
-    if (sampleId) {
-      const sample = await loadFishSampleById(sampleId);
-      if (sample && sample.base64) {
-        return {
-          mode: 'sample',
-          sampleId,
-          sampleHash: sample.hash || d.fishSampleHash || computeSimpleHash(sample.base64),
-          format: sample.format === 'wav' ? 'wav' : 'mp3',
-          base64: sample.base64,
-          transcript: String(d.fishSampleTranscript || '').trim()
-        };
-      }
-    }
-    const customId = sanitizeFishVoiceId(d.fishVoiceId);
-    if (customId) {
-      return { mode: 'id', voiceId: customId };
-    }
-    return { mode: 'default' };
-  }
-
-  async function fetchTtsChunkCanonicalWav(chunkText, ttsId, voiceApiId, signal, samplingParams = null, fishSpec = null) {
+  async function fetchTtsChunkCanonicalWav(chunkText, ttsId, voiceApiId, signal, samplingParams = null) {
     const activeSampling = ttsModelSupportsSamplingParams(ttsId) ? samplingParams : null;
     const samplingKey = formatTtsSamplingKey(activeSampling);
     const cacheKey = samplingKey
@@ -6100,12 +4271,10 @@
         headers['X-Title'] = 'OpenRouter PWA';
       }
 
-      const isFishModel = isFishTtsModel(ttsId);
       const attemptOrder = [];
       const primaryFmt = resolvePreferredTtsFormat(ttsId);
       attemptOrder.push(primaryFmt);
-      const fallbackCandidates = isFishModel ? ['mp3', 'wav'] : ['mp3', 'pcm', 'wav', ''];
-      fallbackCandidates.forEach((cand) => {
+      ['mp3', 'pcm', 'wav', ''].forEach((cand) => {
         if (!attemptOrder.includes(cand)) attemptOrder.push(cand);
       });
 
@@ -6126,41 +4295,17 @@
         // Always generate at speed 1.0 so the cached WAV is pristine original audio
         const payload = {
           model: ttsId,
-          input: chunkText
+          input: chunkText,
+          voice: voiceApiId,
+          speed: 1.0
         };
-        if (isFishModel) {
-          if (fishSpec && fishSpec.mode === 'sample' && fishSpec.base64) {
-            const refItem = {
-              type: 'input_audio',
-              input_audio: {
-                data: fishSpec.base64,
-                format: fishSpec.format === 'wav' ? 'wav' : 'mp3'
-              }
-            };
-            if (fishSpec.transcript) {
-              refItem.text = fishSpec.transcript.slice(0, 10000);
-            }
-            payload.input_references = [refItem];
-          } else if (fishSpec && fishSpec.mode === 'id' && fishSpec.voiceId) {
-            payload.voice = fishSpec.voiceId;
-          }
-        } else {
-          payload.voice = voiceApiId;
-          payload.speed = 1.0;
-        }
         if (chosenFmt) {
           payload.response_format = chosenFmt;
         }
         if (activeSampling) {
-          if (typeof activeSampling.temperature === 'number' && !droppedSamplingFields.has('temperature')) {
-            payload.temperature = activeSampling.temperature;
-          }
-          if (typeof activeSampling.topP === 'number' && !droppedSamplingFields.has('top_p')) {
-            payload.top_p = activeSampling.topP;
-          }
-          if (typeof activeSampling.topK === 'number' && !droppedSamplingFields.has('top_k')) {
-            payload.top_k = activeSampling.topK;
-          }
+          if (!droppedSamplingFields.has('temperature')) payload.temperature = activeSampling.temperature;
+          if (!droppedSamplingFields.has('top_p')) payload.top_p = activeSampling.topP;
+          if (!droppedSamplingFields.has('top_k')) payload.top_k = activeSampling.topK;
         }
 
         resp = await fetch(url, {
@@ -6173,7 +4318,7 @@
         captureRateLimitHeaders(resp.headers, ttsId);
 
         if (resp.ok) {
-          if (aIdx > 0 && (!isFishModel || chosenFmt === 'mp3' || chosenFmt === 'wav')) {
+          if (aIdx > 0) {
             saveTtsFormatOverride(ttsId, chosenFmt);
           }
           break;
@@ -6190,13 +4335,13 @@
           (resp.status === 400 || resp.status === 422)
         ) {
           let droppedAny = false;
-          if (typeof activeSampling.topK === 'number' && (lowerErr.includes('top_k') || lowerErr.includes('topk'))) {
+          if (lowerErr.includes('top_k') || lowerErr.includes('topk')) {
             if (!droppedSamplingFields.has('top_k')) { droppedSamplingFields.add('top_k'); droppedAny = true; }
           }
-          if (typeof activeSampling.topP === 'number' && (lowerErr.includes('top_p') || lowerErr.includes('topp'))) {
+          if (lowerErr.includes('top_p') || lowerErr.includes('topp')) {
             if (!droppedSamplingFields.has('top_p')) { droppedSamplingFields.add('top_p'); droppedAny = true; }
           }
-          if (typeof activeSampling.temperature === 'number' && lowerErr.includes('temperature')) {
+          if (lowerErr.includes('temperature')) {
             if (!droppedSamplingFields.has('temperature')) { droppedSamplingFields.add('temperature'); droppedAny = true; }
           }
           if (
@@ -6213,27 +4358,16 @@
           }
         }
 
-        const mentionsNonFormatIssue =
-          lowerErr.includes('voice') ||
-          lowerErr.includes('reference') ||
-          lowerErr.includes('speaker') ||
-          lowerErr.includes('model') ||
-          lowerErr.includes('credit') ||
-          lowerErr.includes('quota') ||
-          lowerErr.includes('rate limit');
-
         const isFormatRejection =
-          !mentionsNonFormatIssue &&
           (resp.status === 400 || resp.status === 415 || resp.status === 422) &&
           (
-            lowerErr.includes('response_format') ||
-            lowerErr.includes('audio format') ||
-            lowerErr.includes('output_format') ||
-            lowerErr.includes('unsupported format') ||
-            lowerErr.includes('invalid format') ||
+            lowerErr.includes('format') ||
+            lowerErr.includes('wav') ||
+            lowerErr.includes('pcm') ||
+            lowerErr.includes('mp3') ||
             lowerErr.includes('codec') ||
             lowerErr.includes('mime') ||
-            /\b(?:wav|pcm|mp3|opus|aac|flac)\b/.test(lowerErr)
+            lowerErr.includes('unsupported')
           );
 
         if (!isFormatRejection || aIdx === attemptOrder.length - 1) {
@@ -6248,60 +4382,24 @@
     }
 
     const contentType = (resp.headers.get('content-type') || '').toLowerCase();
-    if (contentType.includes('application/json') || contentType.startsWith('text/')) {
-      const detail = await parseResponseErrorText(resp);
-      throw new Error(`TTS вернул ошибку вместо аудио: ${detail || contentType}`);
-    }
-
     const rawBuf = await resp.arrayBuffer();
-    if (!rawBuf || rawBuf.byteLength < 256) {
-      throw new Error('TTS вернул пустое аудио (проверь Voice ID)');
+    if (!rawBuf || rawBuf.byteLength < 64) {
+      throw new Error('TTS вернул пустое аудио');
     }
 
-    const containerKind = detectAudioContainerKind(rawBuf);
-    if (containerKind === 'text_error') {
-      let errText = '';
-      try {
-        const txt = new TextDecoder('utf-8').decode(rawBuf.slice(0, 1024));
-        try {
-          const j = JSON.parse(txt);
-          errText = (j && j.error && j.error.message) || (j && j.message) || txt;
-        } catch (_) {
-          errText = txt;
-        }
-      } catch (_) {}
-      throw new Error(`TTS ошибка: ${String(errText || 'некорректный ответ сервера').slice(0, 220)}`);
-    }
-
-    const needPitchWav = Math.abs((Number(state.voiceDraft.pitch) || 1.0) - 1.0) >= 0.001;
-    const canonical = await normalizeToCanonicalWav(rawBuf, contentType, fallbackPcmRate, needPitchWav);
-
-    if (canonical.isPatchableWav) {
-      const durSec = getCanonicalWavDurationSec(canonical);
-      if (durSec !== null && durSec < 0.08 && chunkText.trim().length > 2) {
-        throw new Error('TTS вернул пустое аудио (0 сек) — проверь Voice ID');
-      }
-    }
-
-    canonical.cacheKey = cacheKey;
+    const canonical = await normalizeToCanonicalWav(rawBuf, contentType, fallbackPcmRate);
     putTtsCache(cacheKey, canonical);
 
-    let estCost = 0;
-    if (ttsModelMeta) {
-      if (typeof ttsModelMeta.usdPer1MUtf8Bytes === 'number') {
-        const utf8Bytes = getUtf8ByteLength(chunkText);
-        estCost = (utf8Bytes / 1000000) * ttsModelMeta.usdPer1MUtf8Bytes;
-      } else if (ttsModelMeta.usdPer1MChars) {
-        estCost = (chunkText.length / 1000000) * ttsModelMeta.usdPer1MChars;
-      }
-    }
+    const estCost = ttsModelMeta && ttsModelMeta.usdPer1MChars
+      ? (chunkText.length / 1000000) * ttsModelMeta.usdPer1MChars
+      : 0;
     recordUsageEntry({
       type: 'tts',
       modelId: ttsId,
       modelLabel: ttsModelMeta ? ttsModelMeta.name : ttsId,
       chars: chunkText.length,
       cost: estCost,
-      isFree: Boolean(ttsModelMeta && ttsModelMeta.isFree)
+      isFree: false
     });
     scheduleBalanceRefreshAfterRequest();
 
@@ -6366,28 +4464,13 @@
   }
 
   function repatchPlayingChunkWithCurrentPitch(forcePlay = false) {
-    if (!state.ttsPlayingMsgId || !state.ttsCurrentChunk) return;
-    const chunk = state.ttsCurrentChunk;
-    const desiredPitch = Math.max(0.75, Math.min(1.25, Number(state.voiceDraft.pitch) || 1.0));
-    const needsPitchPatch = Math.abs(desiredPitch - 1.0) >= 0.001;
-
-    if (!chunk.isPatchableWav && !chunk.needsDecodeForPitch) return;
+    if (!state.ttsPlayingMsgId || !state.ttsCurrentChunk || !state.ttsCurrentChunk.isPatchableWav) return;
     if (state.ttsPaused && !forcePlay) {
       state.ttsPitchChangedWhilePaused = true;
       return;
     }
 
     const sessionId = state.ttsSessionId;
-    if (!chunk.isPatchableWav && needsPitchPatch) {
-      ensureCanonicalPatchableWav(chunk).then(() => {
-        if (state.ttsSessionId !== sessionId || state.ttsCurrentChunk !== chunk) return;
-        if (chunk.isPatchableWav) {
-          repatchPlayingChunkWithCurrentPitch(forcePlay);
-        }
-      });
-      return;
-    }
-
     const rawTime = Number.isFinite(ttsAudio.currentTime) && ttsAudio.currentTime > 0
       ? ttsAudio.currentTime
       : (state.ttsPausedTime || 0);
@@ -6397,7 +4480,7 @@
     const progress = rawDur > 0 ? Math.max(0, Math.min(0.98, rawTime / rawDur)) : 0;
 
     const { blob, appliedPitch, playbackRate } = buildPatchedPlaybackSource(
-      chunk,
+      state.ttsCurrentChunk,
       state.voiceDraft.speed,
       state.voiceDraft.pitch
     );
@@ -6442,7 +4525,7 @@
   function resumeActivePlaybackIfCompatible() {
     if (!state.ttsPlayingMsgId || !state.ttsPaused || !state.ttsCurrentChunk) return false;
 
-    const currentVoiceApiId = getEffectiveTtsVoiceKey(state.ttsId);
+    const currentVoiceApiId = resolveVoiceApiId(state.ttsId, state.voiceDraft.voice);
     const currentSamplingKey = formatTtsSamplingKey(getActiveTtsSamplingParams(state.ttsId));
     // Restart from beginning ONLY if model, voice, or Gemini sampling params changed (requiring a new TTS request)
     if (
@@ -6464,9 +4547,8 @@
 
     const desiredPitch = Math.max(0.75, Math.min(1.25, Number(state.voiceDraft.pitch) || 1.0));
     const pitchDiff = Math.abs(desiredPitch - (state.ttsAppliedPitch || 1.0));
-    const canPitchRepatch = state.ttsCurrentChunk.isPatchableWav || state.ttsCurrentChunk.needsDecodeForPitch;
 
-    if (canPitchRepatch && (state.ttsPitchChangedWhilePaused || pitchDiff > 0.006)) {
+    if (state.ttsCurrentChunk.isPatchableWav && (state.ttsPitchChangedWhilePaused || pitchDiff > 0.006)) {
       repatchPlayingChunkWithCurrentPitch(true);
       return true;
     }
@@ -6578,36 +4660,13 @@
         state.ttsRepatching = true;
       }
 
-      // Reset prior SILENT_WAV_URL / previous chunk state cleanly before attaching handlers (iOS WebKit fix)
-      ttsAudio.onloadedmetadata = null;
-      ttsAudio.onended = null;
-      ttsAudio.onerror = null;
-      try { ttsAudio.pause(); } catch (_) {}
+      ttsAudio.onloadedmetadata = applyStartOffsetIfReady;
+      ttsAudio.onended = () => finish(null, 'ended');
+      ttsAudio.onerror = () => finish(new Error('Ошибка воспроизведения аудио'));
 
       ttsAudio.src = blobUrl;
-      try { ttsAudio.load(); } catch (_) {}
       setPreservesPitch(ttsAudio, true);
       try { ttsAudio.playbackRate = playbackRate; } catch (_) {}
-
-      let playStartedAt = 0;
-
-      ttsAudio.onloadedmetadata = applyStartOffsetIfReady;
-      ttsAudio.onended = () => {
-        const elapsedMs = playStartedAt ? (Date.now() - playStartedAt) : 0;
-        const dur = ttsAudio.duration;
-        const cur = ttsAudio.currentTime;
-        const looksBrokenInstantEnd =
-          !startPaused &&
-          safeStartFrac < 0.85 &&
-          elapsedMs < 180 &&
-          (!Number.isFinite(dur) || dur < 0.12 || cur < 0.05);
-        if (looksBrokenInstantEnd) {
-          finish(null, 'instant_ended');
-          return;
-        }
-        finish(null, 'ended');
-      };
-      ttsAudio.onerror = () => finish(new Error('Ошибка воспроизведения аудио'));
 
       if (startPaused) {
         state.ttsPaused = true;
@@ -6620,12 +4679,10 @@
         return;
       }
 
-      playStartedAt = Date.now();
       const playPromise = ttsAudio.play();
       if (playPromise && typeof playPromise.then === 'function') {
         playPromise
           .then(() => {
-            playStartedAt = Date.now();
             applyStartOffsetIfReady();
             notifyStarted();
           })
@@ -6682,7 +4739,7 @@
 
     const rawText = msg.role === 'user' ? (msg.text || '') : (msg.plainText || '');
     const cleaned = cleanTextForTts(rawText, state.ttsId);
-    const chunks = chunkTextForTts(cleaned, state.ttsId);
+    const chunks = chunkTextForTts(cleaned);
 
     if (chunks.length === 0) {
       showToast('Нет текста для озвучки');
@@ -6697,7 +4754,7 @@
     }
 
     const ttsId = state.ttsId;
-    const voiceApiId = getEffectiveTtsVoiceKey(ttsId);
+    const voiceApiId = resolveVoiceApiId(ttsId, state.voiceDraft.voice);
     const samplingParams = getActiveTtsSamplingParams(ttsId);
     const samplingKey = formatTtsSamplingKey(samplingParams);
 
@@ -6727,12 +4784,6 @@
     updateTtsIcons();
 
     try {
-      const fishSpec = isFishTtsModel(ttsId) ? await resolveActiveFishVoiceSpec(ttsId) : null;
-      if (state.ttsSessionId !== sessionId) return;
-      if (isFishTtsModel(ttsId) && state.voiceDraft.fishSampleId && (!fishSpec || fishSpec.mode !== 'sample')) {
-        showToast('Сэмпл не найден в памяти — используется ID / дефолт');
-      }
-
       // Hold at most 1 lookahead chunk (i + 1) buffered ahead of currently playing chunk i.
       // Once chunk (i + 1) is ready in memory/cache, no further chunk (i + 2) is requested
       // until chunk (i + 1) actually starts playing.
@@ -6742,7 +4793,7 @@
         if (idx < 0 || idx >= chunks.length) return null;
         if (state.ttsSessionId !== sessionId) return null;
         if (!chunkBuffer[idx]) {
-          const p = fetchTtsChunkCanonicalWav(chunks[idx], ttsId, voiceApiId, controller.signal, samplingParams, fishSpec)
+          const p = fetchTtsChunkCanonicalWav(chunks[idx], ttsId, voiceApiId, controller.signal, samplingParams)
             .then((canonical) => {
               if (state.ttsSessionId === sessionId) {
                 state.ttsCanonicalChunks[idx] = canonical;
@@ -6780,63 +4831,24 @@
           continue;
         }
 
-        if (Math.abs((Number(state.voiceDraft.pitch) || 1.0) - 1.0) >= 0.001 && !canonical.isPatchableWav && canonical.needsDecodeForPitch) {
-          await ensureCanonicalPatchableWav(canonical);
-          if (state.ttsSessionId !== sessionId) return;
-        }
-
         state.ttsActiveChunkIndex = i;
         state.ttsLastChunkFrac = startFrac;
         updateScrubBarUI();
 
         // Trigger download ONLY for the single immediate next chunk (i + 1) once chunk i starts playing
-        let playResult;
-        try {
-          playResult = await playCanonicalChunkOnSingleAudio(
-            canonical,
-            sessionId,
-            () => {
-              if (i + 1 < chunks.length && !chunkBuffer[i + 1]) {
-                ensureChunkRequested(i + 1);
-              }
-            },
-            startFrac,
-            startPaused
-          );
-        } catch (playErr) {
-          if (state.ttsSessionId !== sessionId) return;
-          if (!canonical._decodedRetryDone && !canonical.isPatchableWav && canonical.originalWav) {
-            canonical._decodedRetryDone = true;
-            await ensureCanonicalPatchableWav(canonical);
-            if (state.ttsSessionId !== sessionId) return;
-            const decodedDur = getCanonicalWavDurationSec(canonical);
-            if (canonical.isPatchableWav && decodedDur && decodedDur >= 0.12) {
-              state.ttsChunkActualSec[i] = decodedDur;
-              updateScrubBarUI();
-              continue;
+        const playResult = await playCanonicalChunkOnSingleAudio(
+          canonical,
+          sessionId,
+          () => {
+            if (i + 1 < chunks.length && !chunkBuffer[i + 1]) {
+              ensureChunkRequested(i + 1);
             }
-          }
-          if (canonical.cacheKey) deleteTtsCache(canonical.cacheKey);
-          throw playErr;
-        }
+          },
+          startFrac,
+          startPaused
+        );
 
         if (state.ttsSessionId !== sessionId) return;
-
-        if (playResult === 'instant_ended') {
-          if (!canonical._decodedRetryDone && !canonical.isPatchableWav && canonical.originalWav) {
-            canonical._decodedRetryDone = true;
-            await ensureCanonicalPatchableWav(canonical);
-            if (state.ttsSessionId !== sessionId) return;
-            const decodedDur = getCanonicalWavDurationSec(canonical);
-            if (canonical.isPatchableWav && decodedDur && decodedDur >= 0.12) {
-              state.ttsChunkActualSec[i] = decodedDur;
-              updateScrubBarUI();
-              continue;
-            }
-          }
-          if (canonical.cacheKey) deleteTtsCache(canonical.cacheKey);
-          throw new Error('Озвучка вернула пустое или битое аудио — проверь Voice ID и попробуй снова');
-        }
 
         if (playResult === 'seek' && state.ttsPendingSeek) {
           const req = state.ttsPendingSeek;
@@ -7316,8 +5328,10 @@
       return `@@INLINECODE_${idx}@@`;
     });
 
-    // 2. Always hide whitelisted TTS tags on screen (outside inline code)
-    s = stripWhitelistedTtsTags(s, hideIncompleteTagTail);
+    // 2. Hide whitelisted TTS tags on screen when enabled in the active persona
+    if (isPersonaTtsTagsActive()) {
+      s = stripWhitelistedTtsTags(s, hideIncompleteTagTail);
+    }
 
     // 3. Linked Markdown Images: [![alt](imgUrl)](linkUrl)
     s = s.replace(
@@ -7521,7 +5535,7 @@
 
     let html = parts.join('');
     if (!html && !isStreaming) {
-      const fallbackText = stripWhitelistedTtsTags(src, false);
+      const fallbackText = isPersonaTtsTagsActive() ? stripWhitelistedTtsTags(src, false) : src;
       html = `<p>${escapeHtml(fallbackText)}</p>`;
     } else if (!html && isStreaming) {
       html = '<p></p>';
@@ -7664,21 +5678,7 @@
       if (msg.isError && msg.html) {
         aiContent.innerHTML = msg.html;
       } else {
-        const dpView = extractDevPatchDisplayParts(msg.plainText || '', Boolean(msg.streaming));
-        const visibleMd = dpView.hasAnyMarker ? dpView.cleanComment : (msg.plainText || '');
-        aiContent.innerHTML = renderMarkdownToHtml(visibleMd, Boolean(msg.streaming) && !dpView.isStreamingPatch);
-        let streamPill = block.querySelector('.dev-patch-streaming-pill');
-        if (dpView.isStreamingPatch && msg.streaming) {
-          if (!streamPill) {
-            streamPill = document.createElement('div');
-            streamPill.className = 'dev-patch-streaming-pill';
-            block.insertBefore(streamPill, footer || null);
-          }
-          const bCount = dpView.blockCount + 1;
-          streamPill.textContent = `Receiving patch block #${bCount}…`;
-        } else if (streamPill) {
-          streamPill.remove();
-        }
+        aiContent.innerHTML = renderMarkdownToHtml(msg.plainText || '', Boolean(msg.streaming));
       }
 
       if (Array.isArray(msg.images) && msg.images.length > 0) {
@@ -7898,22 +5898,12 @@
           `;
           block.appendChild(liveRow);
         } else {
-          const dpView = (!msg.isError && msg.plainText)
-            ? extractDevPatchDisplayParts(msg.plainText, Boolean(msg.streaming))
-            : { cleanComment: msg.plainText || '', rawPatches: '', blockCount: 0, hasAnyMarker: false, isStreamingPatch: false };
-          const hasDevDisplay = Boolean(dpView.hasAnyMarker || msg.devPatch);
-
           const aiContent = document.createElement('div');
           aiContent.className = `msg-body ai-content${msg.collapsed ? ' clamped' : ''}`;
           if (msg.isError && msg.html) {
             aiContent.innerHTML = msg.html;
           } else if (msg.streaming) {
-            const streamMd = dpView.hasAnyMarker ? dpView.cleanComment : (msg.plainText || '');
-            aiContent.innerHTML = renderMarkdownToHtml(streamMd, !dpView.isStreamingPatch);
-          } else if (hasDevDisplay) {
-            aiContent.innerHTML = dpView.cleanComment
-              ? renderMarkdownToHtml(dpView.cleanComment, false)
-              : '';
+            aiContent.innerHTML = renderMarkdownToHtml(msg.plainText || '', true);
           } else if (msg.plainText && (String(msg.id || '').startsWith('a-') || hasWhitelistedTtsTag(msg.plainText) || !msg.html)) {
             // Re-render real AI replies dynamically so images, links & TTS-tag toggle always render up-to-date
             aiContent.innerHTML = renderMarkdownToHtml(msg.plainText, false);
@@ -7931,115 +5921,8 @@
               renderFeed();
             });
           }
-          if (aiContent.innerHTML || msg.streaming) {
+          if (msg.plainText || msg.html || msg.streaming) {
             block.appendChild(aiContent);
-          }
-
-          if (dpView.isStreamingPatch && msg.streaming) {
-            const streamPill = document.createElement('div');
-            streamPill.className = 'dev-patch-streaming-pill';
-            streamPill.textContent = `Receiving patch block #${dpView.blockCount + 1}…`;
-            block.appendChild(streamPill);
-          }
-
-          if (!msg.streaming && !msg.collapsed && dpView.rawPatches) {
-            const spoiler = document.createElement('details');
-            spoiler.className = 'dev-patch-spoiler';
-            const sum = document.createElement('summary');
-            const labelCount = dpView.blockCount > 0 ? ` (${dpView.blockCount})` : '';
-            sum.innerHTML = `<span>Show patches${labelCount}</span><span style="font-size:11px;opacity:0.7;">▼</span>`;
-            const body = document.createElement('div');
-            body.className = 'dev-patch-spoiler-body';
-            const pre = document.createElement('pre');
-            const code = document.createElement('code');
-            code.textContent = dpView.rawPatches;
-            pre.appendChild(code);
-            body.appendChild(pre);
-            spoiler.appendChild(sum);
-            spoiler.appendChild(body);
-            block.appendChild(spoiler);
-          }
-
-          if (!msg.streaming && msg.devPatch) {
-            const dp = msg.devPatch;
-            const bar = document.createElement('div');
-            bar.className = `dev-patch-bar ${dp.status === 'ok' ? 'is-ok' : 'is-err'}`;
-            const statusSpan = document.createElement('span');
-            statusSpan.className = 'dev-patch-status-text';
-
-            const modifiedSlots = Array.isArray(dp.slots) && dp.slots.length > 0
-              ? dp.slots
-              : (dp.status === 'ok'
-                ? [{
-                    slot: inferDevSlotFromName(dp.fileName || ''),
-                    fileName: dp.fileName || 'file.js',
-                    applied: dp.applied || 0
-                  }]
-                : []);
-
-            if (dp.status === 'ok') {
-              if (modifiedSlots.length > 1) {
-                const summary = modifiedSlots
-                  .map((s) => `${s.fileName} (${s.applied})`)
-                  .join(', ');
-                statusSpan.textContent = `Patched: ${dp.applied}/${dp.total} · ${summary}`;
-              } else {
-                const only = modifiedSlots[0];
-                statusSpan.textContent = `Patched: ${dp.applied}/${dp.total} blocks applied${only && only.fileName ? ` (${only.fileName})` : ''}`;
-              }
-            } else {
-              statusSpan.textContent = dp.error || 'Patch failed (files unchanged)';
-            }
-            bar.appendChild(statusSpan);
-
-            if (dp.status === 'ok' && modifiedSlots.length > 0) {
-              const acts = document.createElement('div');
-              acts.className = 'dev-patch-actions';
-              modifiedSlots.forEach((item) => {
-                const slotKey = item.slot === 'html' ? 'html' : 'js';
-                const slotObj = state.devTools.files[slotKey];
-                const dlName = (slotObj && slotObj.file && slotObj.file.name) || item.fileName || slotObj.targetPath;
-                const targetPath = (slotObj && slotObj.targetPath) || (slotKey === 'html' ? 'index.html' : 'app.js');
-
-                const dlBtn = document.createElement('button');
-                dlBtn.type = 'button';
-                dlBtn.className = 'dev-patch-dl-btn';
-                dlBtn.textContent = `Download ${dlName}`;
-                dlBtn.addEventListener('click', (e) => {
-                  e.stopPropagation();
-                  if (state.micState !== 'idle') return;
-                  downloadDevSlotFile(slotKey);
-                });
-                acts.appendChild(dlBtn);
-
-                const pushBtn = document.createElement('button');
-                pushBtn.type = 'button';
-                pushBtn.className = 'dev-patch-push-btn';
-                pushBtn.dataset.devPushSlot = slotKey;
-                pushBtn.dataset.devPushDefault = `Push ${targetPath}`;
-                applyPushButtonAppearance(pushBtn, slotKey, `Push ${targetPath}`);
-                pushBtn.addEventListener('click', (e) => {
-                  e.stopPropagation();
-                  if (state.micState !== 'idle') return;
-                  requestPushSlotToGithub(slotKey);
-                });
-                acts.appendChild(pushBtn);
-              });
-              const pvBtn = document.createElement('button');
-              pvBtn.type = 'button';
-              pvBtn.className = 'dev-patch-preview-btn';
-              pvBtn.textContent = '▶ Preview';
-              pvBtn.addEventListener('click', (e) => {
-                e.stopPropagation();
-                if (state.micState !== 'idle') return;
-                openDevPreview();
-              });
-              acts.appendChild(pvBtn);
-
-              bar.appendChild(acts);
-            }
-
-            block.appendChild(bar);
           }
 
           if (Array.isArray(msg.images) && msg.images.length > 0 && !msg.collapsed) {
@@ -8101,11 +5984,7 @@
       copyBtn.addEventListener('click', () => {
         if (state.micState !== 'idle') return;
         let raw = msg.role === 'user' ? msg.text : (msg.plainText || '');
-        if (msg.role === 'assistant') {
-          const dpCopy = extractDevPatchDisplayParts(raw, false);
-          if (dpCopy.hasAnyMarker && dpCopy.cleanComment) {
-            raw = dpCopy.cleanComment;
-          }
+        if (msg.role === 'assistant' && isPersonaTtsTagsActive()) {
           raw = stripTtsTagsOutsideCode(raw, false);
         }
         copyToClipboard(raw);
@@ -8288,89 +6167,6 @@
     }
   }
 
-  function attachSliderDoubleTapReset(rowEl, sliderEl, spec) {
-    let lastTapAt = 0;
-    let lastTapX = 0;
-    let lastTapY = 0;
-    let downX = 0;
-    let downY = 0;
-    let downAt = 0;
-    let lastResetAt = 0;
-
-    const triggerReset = (e) => {
-      const now = Date.now();
-      if (now - lastResetAt < 400) return;
-      if (state.micState !== 'idle') return;
-      const allowed = typeof spec.isEnabled === 'function'
-        ? spec.isEnabled()
-        : ttsModelSupportsSamplingParam(state.ttsId, spec.key);
-      if (!allowed) return;
-
-      lastResetAt = now;
-      sliderEl._resetLockUntil = now + 180;
-      const defVal = typeof spec.getDefault === 'function'
-        ? spec.getDefault()
-        : getTtsModelCaps(state.ttsId)[spec.key].default;
-      spec.setVal(defVal);
-      syncAudioPanelUI();
-      if (typeof spec.onAfterReset === 'function') {
-        spec.onAfterReset(defVal);
-      }
-
-      // Re-assert default after iOS Safari finishes synthetic range input/change on 2nd tap
-      requestAnimationFrame(() => {
-        spec.setVal(defVal);
-        syncAudioPanelUI();
-      });
-      setTimeout(() => {
-        spec.setVal(defVal);
-        syncAudioPanelUI();
-      }, 45);
-
-      if (e && typeof e.preventDefault === 'function' && e.cancelable) {
-        try { e.preventDefault(); } catch (_) {}
-      }
-      const suffix = spec.toastSuffix !== undefined ? spec.toastSuffix : ' (дефолт модели)';
-      showToast(`${spec.label} → ${spec.format(defVal)}${suffix}`);
-    };
-
-    const handlePointerDown = (e) => {
-      if (e.pointerType === 'mouse' && e.button !== 0) return;
-      downX = e.clientX;
-      downY = e.clientY;
-      downAt = Date.now();
-    };
-
-    const handlePointerUp = (e) => {
-      if (e.pointerType === 'mouse' && e.button !== 0) return;
-      const now = Date.now();
-      const moveFromDown = Math.hypot(e.clientX - downX, e.clientY - downY);
-      if (now - downAt > 320 || moveFromDown > 14) {
-        lastTapAt = 0;
-        return;
-      }
-      const dt = now - lastTapAt;
-      const distPrev = Math.hypot(e.clientX - lastTapX, e.clientY - lastTapY);
-      if (dt > 0 && dt <= 350 && distPrev <= 36) {
-        lastTapAt = 0;
-        triggerReset(e);
-      } else {
-        lastTapAt = now;
-        lastTapX = e.clientX;
-        lastTapY = e.clientY;
-      }
-    };
-
-    const targets = rowEl && rowEl !== sliderEl ? [rowEl] : [sliderEl];
-    targets.forEach((t) => {
-      t.addEventListener('pointerdown', handlePointerDown);
-      t.addEventListener('pointerup', handlePointerUp);
-      t.addEventListener('dblclick', (e) => {
-        triggerReset(e);
-      });
-    });
-  }
-
   function ensureTtsSamplingSliders() {
     if (ttsTempSlider || !audioPanel || !pitchSlider) return;
 
@@ -8383,9 +6179,9 @@
         min: '0.00',
         max: '2.00',
         step: '0.05',
-        getVal: () => clampTtsTemperature(state.voiceDraft.temperature, state.ttsId),
-        setVal: (raw) => { state.voiceDraft.temperature = clampTtsTemperature(raw, state.ttsId); },
-        format: (v) => clampTtsTemperature(v, state.ttsId).toFixed(2)
+        getVal: () => clampTtsTemperature(state.voiceDraft.temperature),
+        setVal: (raw) => { state.voiceDraft.temperature = clampTtsTemperature(raw); },
+        format: (v) => clampTtsTemperature(v).toFixed(2)
       },
       {
         key: 'topP',
@@ -8395,9 +6191,9 @@
         min: '0.01',
         max: '1.00',
         step: '0.01',
-        getVal: () => clampTtsTopP(state.voiceDraft.topP, state.ttsId),
-        setVal: (raw) => { state.voiceDraft.topP = clampTtsTopP(raw, state.ttsId); },
-        format: (v) => clampTtsTopP(v, state.ttsId).toFixed(2)
+        getVal: () => clampTtsTopP(state.voiceDraft.topP),
+        setVal: (raw) => { state.voiceDraft.topP = clampTtsTopP(raw); },
+        format: (v) => clampTtsTopP(v).toFixed(2)
       },
       {
         key: 'topK',
@@ -8407,9 +6203,9 @@
         min: '1',
         max: '100',
         step: '1',
-        getVal: () => clampTtsTopK(state.voiceDraft.topK, state.ttsId),
-        setVal: (raw) => { state.voiceDraft.topK = clampTtsTopK(raw, state.ttsId); },
-        format: (v) => String(clampTtsTopK(v, state.ttsId))
+        getVal: () => clampTtsTopK(state.voiceDraft.topK),
+        setVal: (raw) => { state.voiceDraft.topK = clampTtsTopK(raw); },
+        format: (v) => String(clampTtsTopK(v))
       }
     ];
 
@@ -8492,15 +6288,10 @@
 
       if (sliderEl) {
         sliderEl.addEventListener('input', () => {
-          if (sliderEl._resetLockUntil && Date.now() < sliderEl._resetLockUntil) {
-            syncAudioPanelUI();
-            return;
-          }
-          if (state.micState !== 'idle' || !ttsModelSupportsSamplingParam(state.ttsId, spec.key)) return;
+          if (state.micState !== 'idle' || !ttsModelSupportsSamplingParams(state.ttsId)) return;
           spec.setVal(parseFloat(sliderEl.value));
           syncAudioPanelUI();
         });
-        attachSliderDoubleTapReset(rowEl, sliderEl, spec);
       }
 
       return { spec, rowEl, sliderEl, valEl };
@@ -8547,24 +6338,15 @@
 
   function syncTtsSamplingSlidersDisabledState() {
     if (!ttsSamplingEntries || ttsSamplingEntries.length === 0) return;
-    const caps = getTtsModelCaps(state.ttsId);
+    const supported = ttsModelSupportsSamplingParams(state.ttsId);
     const isLocked = state.micState !== 'idle';
+    const disabled = !supported || isLocked;
 
-    ttsSamplingEntries.forEach(({ spec, rowEl, sliderEl }) => {
-      const paramCaps = caps[spec.key] || { supported: false, min: spec.min, max: spec.max, step: spec.step };
-      const supported = Boolean(paramCaps.supported);
-      const disabled = !supported || isLocked;
-
+    ttsSamplingEntries.forEach(({ rowEl, sliderEl }) => {
       if (rowEl) {
         rowEl.classList.toggle('is-disabled', !supported);
       }
       if (sliderEl) {
-        const minStr = paramCaps.decimals === 0 ? String(paramCaps.min) : Number(paramCaps.min).toFixed(paramCaps.decimals || 2);
-        const maxStr = paramCaps.decimals === 0 ? String(paramCaps.max) : Number(paramCaps.max).toFixed(paramCaps.decimals || 2);
-        const stepStr = paramCaps.decimals === 0 ? String(paramCaps.step) : Number(paramCaps.step).toFixed(paramCaps.decimals || 2);
-        if (sliderEl.min !== minStr) sliderEl.min = minStr;
-        if (sliderEl.max !== maxStr) sliderEl.max = maxStr;
-        if (sliderEl.step !== stepStr) sliderEl.step = stepStr;
         sliderEl.disabled = disabled;
         if (disabled) sliderEl.setAttribute('aria-disabled', 'true');
         else sliderEl.removeAttribute('aria-disabled');
@@ -8572,687 +6354,13 @@
     });
   }
 
-  /* ---- Fish Audio Voice ID & Custom Clone Sample Controls ---- */
-  const MAX_FISH_RAW_FILE_BYTES = 15 * 1024 * 1024;
-  const MAX_FISH_DIRECT_BYTES = 640 * 1024; // 640 KB direct passthrough; heavier files resample to <=20s 16k mono WAV
-  const MAX_FISH_FALLBACK_BYTES = 2 * 1024 * 1024;
-  const MAX_FISH_CLONE_SECONDS = 20;
-
-  let fishControlsRoot = null;
-  let fishVoiceRowRef = null;
-  let fishIdRowEl = null;
-  let fishVoiceIdInput = null;
-  let fishVoiceIdClearBtn = null;
-  let fishLoadCustomBtn = null;
-  let fishSamplePillEl = null;
-  let fishSampleBadgeEl = null;
-  let fishSampleNameEl = null;
-  let fishSampleSubEl = null;
-  let fishSampleReplaceBtn = null;
-  let fishSampleClearBtn = null;
-  let fishTranscriptRowEl = null;
-  let fishTranscriptInput = null;
-  let fishSampleSttBtn = null;
-  let fishStatusHintEl = null;
-  let fishSampleFileInput = null;
-
-  function resampleAudioBufferToMono16kWav(audioBuffer) {
-    return encodeAudioBufferToMonoWav(audioBuffer, 16000, MAX_FISH_CLONE_SECONDS);
-  }
-
-  async function processFishSampleFile(file) {
-    if (!file) return;
-    if (file.size > MAX_FISH_RAW_FILE_BYTES) {
-      showToast('Файл больше 15 МБ — возьмите короткий клип 10–20 сек');
-      return;
-    }
-
-    const name = file.name || `sample-${Date.now()}.mp3`;
-    const mime = (file.type || '').toLowerCase();
-    const isMp3 = mime === 'audio/mpeg' || mime === 'audio/mp3' || /\.mp3$/i.test(name);
-    const isWav = mime === 'audio/wav' || mime === 'audio/wave' || mime === 'audio/x-wav' || /\.wav$/i.test(name);
-
-    state.fishSampleLoading = true;
-    syncFishControlsUI();
-
-    try {
-      const rawBuf = await file.arrayBuffer();
-      if (!rawBuf || rawBuf.byteLength < 256) {
-        showToast('Аудиофайл пустой или повреждён');
-        return;
-      }
-
-      let finalBuf = null;
-      let finalFormat = '';
-
-      if (isMp3 && rawBuf.byteLength <= MAX_FISH_DIRECT_BYTES) {
-        finalBuf = rawBuf;
-        finalFormat = 'mp3';
-      } else if (isWav && rawBuf.byteLength <= MAX_FISH_DIRECT_BYTES && parseWavHeaderMetadata(rawBuf)) {
-        finalBuf = rawBuf;
-        finalFormat = 'wav';
-      } else {
-        const decoded = await decodeAudioBufferDisposable(rawBuf);
-
-        if (decoded) {
-          finalBuf = resampleAudioBufferToMono16kWav(decoded);
-          finalFormat = 'wav';
-        } else if ((isMp3 || isWav) && rawBuf.byteLength <= MAX_FISH_FALLBACK_BYTES) {
-          finalBuf = rawBuf;
-          finalFormat = isMp3 ? 'mp3' : 'wav';
-        } else {
-          showToast('Не удалось декодировать аудио — используйте MP3 или WAV (10–20 сек)');
-          return;
-        }
-      }
-
-      if (!finalBuf || finalBuf.byteLength > MAX_FISH_FALLBACK_BYTES) {
-        showToast('Сэмпл слишком тяжёлый — обрежьте до 10–20 сек речи');
-        return;
-      }
-
-      const base64 = arrayBufferToBase64(finalBuf);
-      const hash = computeSimpleHash(base64);
-      const sampleId = 'fs-' + Date.now() + '-' + Math.floor(Math.random() * 10000);
-      const record = {
-        id: sampleId,
-        name,
-        format: finalFormat,
-        base64,
-        size: finalBuf.byteLength,
-        hash,
-        updatedAt: Date.now()
-      };
-
-      state.fishSamplesById[sampleId] = record;
-      await idbPut('kv', { key: `fishSample:${sampleId}`, value: record });
-
-      state.voiceDraft.fishSampleId = sampleId;
-      state.voiceDraft.fishSampleName = name;
-      state.voiceDraft.fishSampleFormat = finalFormat;
-      state.voiceDraft.fishSampleSize = finalBuf.byteLength;
-      state.voiceDraft.fishSampleHash = hash;
-      state.voiceDraft.fishSampleTranscript = '';
-
-      syncAudioPanelUI();
-      showToast(`Сэмпл: ${name} (${formatFileSizeShort(finalBuf.byteLength)})`);
-    } catch (err) {
-      showToast(err && err.message ? err.message : 'Ошибка загрузки аудиосэмпла');
-    } finally {
-      state.fishSampleLoading = false;
-      syncFishControlsUI();
-    }
-  }
-
-  async function transcribeCurrentFishSample() {
-    if (state.micState !== 'idle' || state.fishSampleSttBusy || state.fishSampleLoading) return;
-    const sampleId = String(state.voiceDraft.fishSampleId || '').trim();
-    if (!sampleId) return;
-
-    const endpoint = buildSttEndpoint();
-    if (endpoint.error) {
-      showToast(endpoint.error);
-      return;
-    }
-
-    state.fishSampleSttBusy = true;
-    syncFishControlsUI();
-
-    try {
-      const sample = await loadFishSampleById(sampleId);
-      if (!sample || !sample.base64) {
-        showToast('Сэмпл не найден в локальной памяти');
-        return;
-      }
-
-      const bytes = base64ToUint8Array(sample.base64);
-      const mimeType = sample.format === 'wav' ? 'audio/wav' : 'audio/mpeg';
-      const ext = sample.format === 'wav' ? '.wav' : '.mp3';
-      const blob = new Blob([bytes], { type: mimeType });
-
-      const sttId = state.sttId;
-      const sttMeta = STT_MODELS.find((s) => s.id === sttId) || STT_MODELS[0];
-      const fd = new FormData();
-      fd.append('file', blob, `fish_sample${ext}`);
-      fd.append('model', sttId);
-
-      const headers = {};
-      if (endpoint.apiKey) headers.Authorization = `Bearer ${endpoint.apiKey}`;
-      if (endpoint.isOpenRouter) {
-        headers['HTTP-Referer'] = window.location.origin || 'https://localhost';
-        headers['X-Title'] = 'OpenRouter PWA';
-      }
-
-      const resp = await fetch(endpoint.url, {
-        method: 'POST',
-        headers,
-        body: fd
-      });
-
-      captureRateLimitHeaders(resp.headers, sttId);
-
-      if (!resp.ok) {
-        const detail = await parseResponseErrorText(resp);
-        throw new Error(`STT ошибка (${resp.status}): ${detail || 'сбой распознавания'}`);
-      }
-
-      const ct = (resp.headers.get('content-type') || '').toLowerCase();
-      let transcript = '';
-      if (ct.includes('application/json')) {
-        const json = await resp.json();
-        transcript = String((json && (json.text || (json.data && json.data.text))) || '').trim();
-      } else {
-        transcript = String(await resp.text()).trim();
-      }
-      transcript = sanitizeTextForLlmHistory(transcript);
-
-      const estSec = Math.max(5, Math.min(60, Math.round((sample.size || 160000) / 16000)));
-      const estCost = sttMeta && sttMeta.usdPerMin ? (estSec / 60) * sttMeta.usdPerMin : 0;
-      recordUsageEntry({
-        type: 'stt',
-        modelId: sttId,
-        modelLabel: sttMeta ? sttMeta.name : sttId,
-        seconds: estSec,
-        cost: estCost,
-        isFree: false
-      });
-      scheduleBalanceRefreshAfterRequest();
-
-      if (!transcript) {
-        showToast('Речь в сэмпле не распознана');
-        return;
-      }
-
-      state.voiceDraft.fishSampleTranscript = transcript;
-      syncFishControlsUI();
-      showToast('Транскрипт сэмпла заполнен');
-    } catch (err) {
-      showToast(err && err.message ? err.message : 'Ошибка транскрибации сэмпла');
-    } finally {
-      state.fishSampleSttBusy = false;
-      syncFishControlsUI();
-    }
-  }
-
-  function clearDraftFishSample() {
-    state.voiceDraft.fishSampleId = '';
-    state.voiceDraft.fishSampleName = '';
-    state.voiceDraft.fishSampleFormat = '';
-    state.voiceDraft.fishSampleSize = 0;
-    state.voiceDraft.fishSampleHash = '';
-    state.voiceDraft.fishSampleTranscript = '';
-    syncAudioPanelUI();
-  }
-
-  function ensureFishAudioControls() {
-    if (fishControlsRoot || !audioPanel || !voiceSelectLabel) return;
-
-    fishVoiceRowRef = voiceSelectLabel.closest('.panel-field-row');
-    if (!fishVoiceRowRef) return;
-
-    fishSampleFileInput = document.createElement('input');
-    fishSampleFileInput.type = 'file';
-    fishSampleFileInput.id = 'fishSampleFileInput';
-    fishSampleFileInput.accept = 'audio/mpeg,audio/wav,audio/mp4,audio/x-m4a,.mp3,.wav,.m4a,.ogg,.aac';
-    fishSampleFileInput.style.display = 'none';
-    appShell.appendChild(fishSampleFileInput);
-
-    fishSampleFileInput.addEventListener('change', () => {
-      const f = fishSampleFileInput.files && fishSampleFileInput.files[0];
-      if (f) processFishSampleFile(f);
-      fishSampleFileInput.value = '';
-    });
-
-    const root = document.createElement('div');
-    root.className = 'fish-audio-controls';
-    root.id = 'fishAudioControls';
-    root.innerHTML = `
-      <div class="panel-field-row fish-id-row" id="fishIdRow">
-        <label class="panel-field-label" for="fishVoiceIdInput">Voice ID:</label>
-        <div class="fish-input-wrap">
-          <input
-            type="text"
-            class="fish-text-input"
-            id="fishVoiceIdInput"
-            placeholder="Fish Audio ID (пусто = дефолт)"
-            autocomplete="off"
-            autocorrect="off"
-            autocapitalize="off"
-            spellcheck="false"
-            enterkeyhint="done"
-          >
-          <button class="fish-clear-x" id="fishVoiceIdClearBtn" type="button" aria-label="Очистить Voice ID">
-            <svg viewBox="0 0 24 24"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
-          </button>
-        </div>
-      </div>
-
-      <div class="panel-field-row">
-        <span class="panel-field-label">Clone:</span>
-        <button class="fish-load-btn" id="fishLoadCustomBtn" type="button">
-          <svg viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="17 8 12 3 7 8"></polyline><line x1="12" y1="3" x2="12" y2="15"></line></svg>
-          <span>Load Custom (MP3 / WAV)</span>
-        </button>
-        <div class="fish-sample-pill" id="fishSamplePill" style="display:none;">
-          <span class="fish-sample-badge" id="fishSampleBadge">MP3</span>
-          <div class="fish-sample-meta">
-            <span class="fish-sample-name" id="fishSampleName">sample.mp3</span>
-            <span class="fish-sample-sub" id="fishSampleSub">0 КБ · приоритет над ID</span>
-          </div>
-          <button class="fish-mini-btn" id="fishSampleReplaceBtn" type="button">Файл</button>
-          <button class="fish-mini-btn is-icon" id="fishSampleClearBtn" type="button" aria-label="Убрать сэмпл">
-            <svg viewBox="0 0 24 24"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
-          </button>
-        </div>
-      </div>
-
-      <div class="fish-transcript-row" id="fishTranscriptRow">
-        <label class="panel-field-label" for="fishTranscriptInput">Text:</label>
-        <div class="fish-input-wrap">
-          <input
-            type="text"
-            class="fish-text-input"
-            id="fishTranscriptInput"
-            placeholder="Транскрипт сэмпла (опц.)"
-            autocomplete="off"
-            enterkeyhint="done"
-          >
-        </div>
-        <button class="fish-stt-btn" id="fishSampleSttBtn" type="button" title="Распознать текст сэмпла через STT">STT</button>
-      </div>
-
-      <div class="fish-status-hint" id="fishStatusHint"></div>
-    `;
-
-    fishVoiceRowRef.insertAdjacentElement('afterend', root);
-
-    fishControlsRoot = root;
-    fishIdRowEl = root.querySelector('#fishIdRow');
-    fishVoiceIdInput = root.querySelector('#fishVoiceIdInput');
-    fishVoiceIdClearBtn = root.querySelector('#fishVoiceIdClearBtn');
-    fishLoadCustomBtn = root.querySelector('#fishLoadCustomBtn');
-    fishSamplePillEl = root.querySelector('#fishSamplePill');
-    fishSampleBadgeEl = root.querySelector('#fishSampleBadge');
-    fishSampleNameEl = root.querySelector('#fishSampleName');
-    fishSampleSubEl = root.querySelector('#fishSampleSub');
-    fishSampleReplaceBtn = root.querySelector('#fishSampleReplaceBtn');
-    fishSampleClearBtn = root.querySelector('#fishSampleClearBtn');
-    fishTranscriptRowEl = root.querySelector('#fishTranscriptRow');
-    fishTranscriptInput = root.querySelector('#fishTranscriptInput');
-    fishSampleSttBtn = root.querySelector('#fishSampleSttBtn');
-    fishStatusHintEl = root.querySelector('#fishStatusHint');
-
-    fishVoiceIdInput.addEventListener('input', () => {
-      const cleaned = sanitizeFishVoiceId(fishVoiceIdInput.value);
-      state.voiceDraft.fishVoiceId = cleaned;
-      if (fishVoiceIdInput.value !== cleaned && /fish\.audio\//i.test(fishVoiceIdInput.value)) {
-        fishVoiceIdInput.value = cleaned;
-      }
-      syncFishControlsUI();
-    });
-    fishVoiceIdInput.addEventListener('blur', () => {
-      const cleaned = sanitizeFishVoiceId(fishVoiceIdInput.value);
-      state.voiceDraft.fishVoiceId = cleaned;
-      if (fishVoiceIdInput.value !== cleaned) fishVoiceIdInput.value = cleaned;
-      syncFishControlsUI();
-    });
-    fishVoiceIdInput.addEventListener('keydown', (e) => {
-      if (e.key === 'Enter') {
-        e.preventDefault();
-        fishVoiceIdInput.blur();
-      }
-    });
-
-    fishVoiceIdClearBtn.addEventListener('pointerdown', (e) => {
-      if (state.micState !== 'idle') return;
-      e.preventDefault();
-    });
-    fishVoiceIdClearBtn.addEventListener('click', () => {
-      if (state.micState !== 'idle') return;
-      state.voiceDraft.fishVoiceId = '';
-      fishVoiceIdInput.value = '';
-      syncFishControlsUI();
-      fishVoiceIdInput.focus();
-    });
-
-    const openPicker = () => {
-      if (state.micState !== 'idle' || state.fishSampleLoading) return;
-      fishSampleFileInput.value = '';
-      fishSampleFileInput.click();
-    };
-    fishLoadCustomBtn.addEventListener('click', openPicker);
-    fishSampleReplaceBtn.addEventListener('click', openPicker);
-
-    fishSampleClearBtn.addEventListener('click', () => {
-      if (state.micState !== 'idle') return;
-      clearDraftFishSample();
-    });
-
-    fishTranscriptInput.addEventListener('input', () => {
-      state.voiceDraft.fishSampleTranscript = fishTranscriptInput.value;
-    });
-    fishTranscriptInput.addEventListener('keydown', (e) => {
-      if (e.key === 'Enter') {
-        e.preventDefault();
-        fishTranscriptInput.blur();
-      }
-    });
-
-    fishSampleSttBtn.addEventListener('click', () => {
-      transcribeCurrentFishSample();
-    });
-  }
-
-  function syncFishControlsDisabledState() {
-    if (!fishControlsRoot) return;
-    const locked = state.micState !== 'idle';
-    if (fishLoadCustomBtn) fishLoadCustomBtn.disabled = locked || state.fishSampleLoading;
-    if (fishSampleReplaceBtn) fishSampleReplaceBtn.disabled = locked || state.fishSampleLoading;
-    if (fishSampleClearBtn) fishSampleClearBtn.disabled = locked || state.fishSampleLoading;
-    if (fishSampleSttBtn) {
-      fishSampleSttBtn.disabled = locked || state.fishSampleSttBusy || state.fishSampleLoading || !state.voiceDraft.fishSampleId;
-      fishSampleSttBtn.textContent = state.fishSampleSttBusy ? '…' : 'STT';
-    }
-  }
-
-  function syncFishControlsUI() {
-    ensureFishAudioControls();
-    if (!fishControlsRoot) return;
-
-    const isFish = ttsModelSupportsVoiceId(state.ttsId);
-    if (fishVoiceRowRef) {
-      fishVoiceRowRef.style.display = isFish ? 'none' : '';
-    }
-    fishControlsRoot.classList.toggle('visible', isFish);
-    if (!isFish) return;
-
-    const d = state.voiceDraft || {};
-    const voiceId = String(d.fishVoiceId || '');
-    const hasSample = Boolean(d.fishSampleId);
-
-    if (fishVoiceIdInput && fishVoiceIdInput.value !== voiceId) {
-      fishVoiceIdInput.value = voiceId;
-    }
-    if (fishVoiceIdClearBtn) {
-      fishVoiceIdClearBtn.classList.toggle('visible', voiceId.length > 0);
-    }
-    if (fishIdRowEl) {
-      fishIdRowEl.classList.toggle('sample-overrides', hasSample);
-    }
-
-    if (fishLoadCustomBtn) {
-      fishLoadCustomBtn.style.display = hasSample ? 'none' : 'inline-flex';
-      const lbl = fishLoadCustomBtn.querySelector('span');
-      if (lbl) {
-        lbl.textContent = state.fishSampleLoading ? 'Обработка файла…' : 'Load Custom (MP3 / WAV)';
-      }
-    }
-
-    if (fishSamplePillEl) {
-      fishSamplePillEl.style.display = hasSample ? 'flex' : 'none';
-      if (hasSample) {
-        if (fishSampleBadgeEl) fishSampleBadgeEl.textContent = (d.fishSampleFormat || 'MP3').toUpperCase();
-        if (fishSampleNameEl) fishSampleNameEl.textContent = d.fishSampleName || 'custom_sample';
-        if (fishSampleSubEl) {
-          fishSampleSubEl.textContent = `${formatFileSizeShort(d.fishSampleSize || 0)} · приоритет над ID`;
-        }
-      }
-    }
-
-    if (fishTranscriptRowEl) {
-      fishTranscriptRowEl.classList.toggle('visible', hasSample);
-    }
-    if (fishTranscriptInput && fishTranscriptInput.value !== (d.fishSampleTranscript || '')) {
-      fishTranscriptInput.value = d.fishSampleTranscript || '';
-    }
-
-    if (fishStatusHintEl) {
-      if (hasSample) {
-        fishStatusHintEl.textContent = 'Режим: клон из сэмпла (до 20 сек речи, текст улучшает точность)';
-      } else if (voiceId.trim()) {
-        fishStatusHintEl.textContent = 'Режим: голос из библиотеки Fish Audio по ID';
-      } else {
-        fishStatusHintEl.textContent = 'Вставь ID с fish.audio или загрузи MP3/WAV (пусто = дефолт)';
-      }
-    }
-
-    syncFishControlsDisabledState();
-  }
-
-  /* ---- Voice Presets Dropdown Toolbar + Delete / New / Save + Name Field ---- */
-  let voicePresetControlsReady = false;
-  let voicePresetSelectBtn = null;
-  let voicePresetSelectLabel = null;
-  let deleteVoicePresetBtn = null;
-  let newVoicePresetBtn = null;
-  let voicePresetNameInput = null;
-
-  function getActiveVoicePresetObj() {
-    const list = Array.isArray(state.voicePresets) ? state.voicePresets : [];
-    if (list.length === 0) return null;
-    const found = list.find((p) => p && p.id === state.activeVoicePresetId);
-    if (found) return found;
-    state.activeVoicePresetId = list[0].id;
-    return list[0];
-  }
-
-  function makeIncrementedVoicePresetName(currentName) {
-    const raw = String(currentName || 'Voice').trim() || 'Voice';
-    const m = raw.match(/^(.*?)\s*\((\d+)\)$/);
-    const base = (m ? m[1].trim() : raw) || 'Voice';
-    let num = m ? (parseInt(m[2], 10) + 1) : 1;
-    const existing = new Set((state.voicePresets || []).map((p) => String((p && p.name) || '').trim().toLowerCase()));
-    let candidate = `${base} (${num})`;
-    while (existing.has(candidate.toLowerCase())) {
-      num += 1;
-      candidate = `${base} (${num})`;
-    }
-    return candidate;
-  }
-
-  function loadVoicePresetIntoDraft(preset) {
-    if (!preset) return;
-    if (preset.ttsId && TTS_MODELS.some((t) => t.id === preset.ttsId)) {
-      state.ttsId = preset.ttsId;
-    }
-    state.voiceDraft = Object.assign({
-      name: preset.name || 'Voice',
-      voice: preset.voice || 'Puck',
-      speed: clampTtsSpeed(preset.speed),
-      pitch: clampTtsPitch(preset.pitch),
-      temperature: clampTtsTemperature(preset.temperature, state.ttsId),
-      topP: clampTtsTopP(preset.topP, state.ttsId),
-      topK: clampTtsTopK(preset.topK, state.ttsId)
-    }, extractFishPresetFields(preset));
-    state.voiceDraft.fishVoiceId = sanitizeFishVoiceId(state.voiceDraft.fishVoiceId);
-    ensureValidVoiceForCurrentTts();
-    if (state.voiceDraft.fishSampleId) {
-      loadFishSampleById(state.voiceDraft.fishSampleId);
-    }
-  }
-
-  function selectVoicePresetById(presetId) {
-    if (state.micState !== 'idle') return;
-    const list = Array.isArray(state.voicePresets) ? state.voicePresets : [];
-    const target = list.find((p) => p && p.id === presetId);
-    if (!target) return;
-    state.activeVoicePresetId = target.id;
-    loadVoicePresetIntoDraft(target);
-    syncAudioPanelUI();
-    syncFloatingPanelsPosition();
-    applyLiveSpeedToPlayingAudio();
-    if (state.ttsPlayingMsgId && state.ttsCurrentChunk) {
-      if (state.ttsPaused) state.ttsPitchChangedWhilePaused = true;
-      else repatchPlayingChunkWithCurrentPitch();
-    }
-    persistSettings();
-  }
-
-  function createNewVoicePresetFromCurrent() {
-    if (state.micState !== 'idle') return;
-    const active = getActiveVoicePresetObj();
-    const currentName = (state.voiceDraft.name || (active && active.name) || 'Voice').trim();
-    const nextName = makeIncrementedVoicePresetName(currentName);
-
-    const fishFields = extractFishPresetFields(state.voiceDraft);
-    fishFields.fishVoiceId = sanitizeFishVoiceId(fishFields.fishVoiceId);
-    fishFields.fishSampleTranscript = fishFields.fishSampleTranscript.trim();
-
-    const fresh = Object.assign({
-      id: 'vp-' + Date.now() + '-' + Math.floor(Math.random() * 100000),
-      name: nextName,
-      ttsId: state.ttsId,
-      voice: state.voiceDraft.voice,
-      speed: clampTtsSpeed(state.voiceDraft.speed),
-      pitch: clampTtsPitch(state.voiceDraft.pitch),
-      temperature: clampTtsTemperature(state.voiceDraft.temperature, state.ttsId),
-      topP: clampTtsTopP(state.voiceDraft.topP, state.ttsId),
-      topK: clampTtsTopK(state.voiceDraft.topK, state.ttsId)
-    }, fishFields);
-
-    state.voicePresets.push(fresh);
-    state.activeVoicePresetId = fresh.id;
-    state.voiceDraft.name = fresh.name;
-    syncAudioPanelUI();
-    persistSettings(true);
-    showToast(`Создан пресет: ${fresh.name}`);
-  }
-
-  function deleteActiveVoicePreset() {
-    if (state.micState !== 'idle') return;
-    if (!Array.isArray(state.voicePresets) || state.voicePresets.length <= 1) {
-      showToast('Нельзя удалить последний пресет');
-      return;
-    }
-    const idx = state.voicePresets.findIndex((p) => p && p.id === state.activeVoicePresetId);
-    if (idx === -1) return;
-    const removed = state.voicePresets[idx];
-    state.voicePresets.splice(idx, 1);
-    const nextIdx = Math.min(idx, state.voicePresets.length - 1);
-    const nextPreset = state.voicePresets[nextIdx];
-    state.activeVoicePresetId = nextPreset.id;
-    loadVoicePresetIntoDraft(nextPreset);
-    syncAudioPanelUI();
-    syncFloatingPanelsPosition();
-    persistSettings(true);
-    showToast(`Удалён пресет: ${removed.name || 'Voice'}`);
-  }
-
-  function ensureVoicePresetControls() {
-    if (voicePresetControlsReady || !audioPanel) return;
-    const group = document.getElementById('voicePresetGroup');
-    if (!group) return;
-
-    voicePresetControlsReady = true;
-    group.classList.add('voice-preset-toolbar');
-    group.innerHTML = '';
-
-    voicePresetSelectBtn = document.createElement('button');
-    voicePresetSelectBtn.type = 'button';
-    voicePresetSelectBtn.id = 'voicePresetSelectBtn';
-    voicePresetSelectBtn.className = 'voice-preset-select-btn';
-    voicePresetSelectBtn.setAttribute('aria-label', 'Выбрать пресет голоса');
-    voicePresetSelectBtn.innerHTML = '<span id="voicePresetSelectLabel">Voice 1</span><svg class="chev" viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9"></polyline></svg>';
-    voicePresetSelectLabel = voicePresetSelectBtn.querySelector('#voicePresetSelectLabel');
-
-    deleteVoicePresetBtn = document.createElement('button');
-    deleteVoicePresetBtn.type = 'button';
-    deleteVoicePresetBtn.id = 'deleteVoicePresetBtn';
-    deleteVoicePresetBtn.className = 'vp-act-btn is-danger';
-    deleteVoicePresetBtn.setAttribute('aria-label', 'Удалить пресет');
-    deleteVoicePresetBtn.title = 'Удалить пресет';
-    deleteVoicePresetBtn.innerHTML = ICONS.trash;
-
-    newVoicePresetBtn = document.createElement('button');
-    newVoicePresetBtn.type = 'button';
-    newVoicePresetBtn.id = 'newVoicePresetBtn';
-    newVoicePresetBtn.className = 'vp-act-btn';
-    newVoicePresetBtn.setAttribute('aria-label', 'Создать новый пресет');
-    newVoicePresetBtn.title = 'Создать новый пресет';
-    newVoicePresetBtn.innerHTML = '<svg viewBox="0 0 24 24"><line x1="12" y1="5" x2="12" y2="19"></line><line x1="5" y1="12" x2="19" y2="12"></line></svg>';
-
-    group.appendChild(voicePresetSelectBtn);
-    group.appendChild(deleteVoicePresetBtn);
-    group.appendChild(newVoicePresetBtn);
-    if (saveVoicePresetBtn) {
-      group.appendChild(saveVoicePresetBtn);
-    }
-
-    const nameRow = document.createElement('div');
-    nameRow.className = 'panel-field-row voice-name-row';
-    nameRow.id = 'voicePresetNameRow';
-    nameRow.innerHTML = `
-      <label class="panel-field-label" for="voicePresetNameInput">Name:</label>
-      <input
-        type="text"
-        class="persona-name-input voice-name-input"
-        id="voicePresetNameInput"
-        placeholder="Название пресета"
-        enterkeyhint="done"
-        autocomplete="off"
-      >
-    `;
-    group.insertAdjacentElement('afterend', nameRow);
-    voicePresetNameInput = nameRow.querySelector('#voicePresetNameInput');
-
-    voicePresetSelectBtn.addEventListener('click', (e) => {
-      if (state.micState !== 'idle') return;
-      e.stopPropagation();
-      openPopover('voicePreset', voicePresetSelectBtn);
-    });
-
-    deleteVoicePresetBtn.addEventListener('click', () => {
-      deleteActiveVoicePreset();
-    });
-
-    newVoicePresetBtn.addEventListener('click', () => {
-      createNewVoicePresetFromCurrent();
-    });
-
-    voicePresetNameInput.addEventListener('input', () => {
-      state.voiceDraft.name = voicePresetNameInput.value;
-    });
-
-    voicePresetNameInput.addEventListener('keydown', (e) => {
-      if (e.key === 'Enter') {
-        e.preventDefault();
-        const active = getActiveVoicePresetObj();
-        const trimmed = voicePresetNameInput.value.trim();
-        if (active && trimmed) {
-          active.name = trimmed;
-          state.voiceDraft.name = trimmed;
-          syncAudioPanelUI();
-          persistSettings(true);
-        }
-        voicePresetNameInput.blur();
-      }
-    });
-  }
-
   function syncAudioPanelUI() {
-    ensureVoicePresetControls();
     ensureTtsSamplingSliders();
-    ensureFishAudioControls();
 
-    const activePreset = getActiveVoicePresetObj();
     const d = state.voiceDraft;
     const ttsObj = TTS_MODELS.find((t) => t.id === state.ttsId) || TTS_MODELS[0];
     const sttObj = STT_MODELS.find((s) => s.id === state.sttId) || STT_MODELS[0];
     const morphObj = MORPH_MODES.find((m) => m.id === state.morphId) || MORPH_MODES[0];
-
-    if (voicePresetSelectLabel) {
-      voicePresetSelectLabel.textContent = (activePreset && activePreset.name) || 'Voice 1';
-    }
-    if (voicePresetNameInput && document.activeElement !== voicePresetNameInput) {
-      const displayName = d.name !== undefined ? d.name : ((activePreset && activePreset.name) || '');
-      if (voicePresetNameInput.value !== displayName) {
-        voicePresetNameInput.value = displayName;
-      }
-    }
-    if (deleteVoicePresetBtn) {
-      const canDelete = Array.isArray(state.voicePresets) && state.voicePresets.length > 1 && state.micState === 'idle';
-      deleteVoicePresetBtn.disabled = !canDelete;
-    }
 
     ttsSelectLabel.textContent = ttsObj.name;
     voiceSelectLabel.textContent = resolveVoiceDisplayName(state.ttsId, d.voice);
@@ -9264,12 +6372,9 @@
     speedVal.textContent = `${d.speed.toFixed(2)}x`;
     pitchVal.textContent = `${d.pitch.toFixed(2)}x`;
 
-    // Sync min/max/step before setting range slider values so browser never mis-clamps
-    syncTtsSamplingSlidersDisabledState();
-
-    const tempNum = clampTtsTemperature(d.temperature, state.ttsId);
-    const topPNum = clampTtsTopP(d.topP, state.ttsId);
-    const topKNum = clampTtsTopK(d.topK, state.ttsId);
+    const tempNum = clampTtsTemperature(d.temperature);
+    const topPNum = clampTtsTopP(d.topP);
+    const topKNum = clampTtsTopK(d.topK);
 
     if (ttsTempSlider) ttsTempSlider.value = tempNum.toFixed(2);
     if (ttsTempVal) ttsTempVal.textContent = tempNum.toFixed(2);
@@ -9278,45 +6383,49 @@
     if (ttsTopKSlider) ttsTopKSlider.value = String(topKNum);
     if (ttsTopKVal) ttsTopKVal.textContent = String(topKNum);
 
-    syncFishControlsUI();
+    syncTtsSamplingSlidersDisabledState();
+
+    document.querySelectorAll('#voicePresetGroup .panel-preset-btn').forEach((b) => {
+      b.classList.toggle('active', b.dataset.voicePreset === state.activeVoicePreset);
+    });
 
     autoTtsBtn.classList.toggle('is-active', Boolean(state.autoTts));
     autoTtsBtn.setAttribute('aria-pressed', String(Boolean(state.autoTts)));
   }
 
-  speedSlider.addEventListener('input', () => {
-    if (speedSlider._resetLockUntil && Date.now() < speedSlider._resetLockUntil) {
+  document.querySelectorAll('#voicePresetGroup .panel-preset-btn').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      if (state.micState !== 'idle') return;
+      state.activeVoicePreset = btn.dataset.voicePreset;
+      const saved = state.voicePresets[state.activeVoicePreset];
+      if (saved) {
+        state.voiceDraft = {
+          voice: saved.voice,
+          speed: saved.speed,
+          pitch: saved.pitch,
+          temperature: clampTtsTemperature(saved.temperature),
+          topP: clampTtsTopP(saved.topP),
+          topK: clampTtsTopK(saved.topK)
+        };
+      }
       syncAudioPanelUI();
-      return;
-    }
-    state.voiceDraft.speed = clampTtsSpeed(parseFloat(speedSlider.value));
+      applyLiveSpeedToPlayingAudio();
+      if (state.ttsPlayingMsgId && state.ttsCurrentChunk) {
+        if (state.ttsPaused) state.ttsPitchChangedWhilePaused = true;
+        else repatchPlayingChunkWithCurrentPitch();
+      }
+      persistSettings();
+    });
+  });
+
+  speedSlider.addEventListener('input', () => {
+    state.voiceDraft.speed = parseFloat(speedSlider.value);
     syncAudioPanelUI();
     applyLiveSpeedToPlayingAudio();
   });
 
-  attachSliderDoubleTapReset(
-    findSliderBlockContainer(speedSlider, speedVal, pitchSlider),
-    speedSlider,
-    {
-      key: 'speed',
-      label: 'Speed',
-      isEnabled: () => true,
-      getDefault: () => 1.00,
-      setVal: (v) => { state.voiceDraft.speed = clampTtsSpeed(v); },
-      format: (v) => `${clampTtsSpeed(v).toFixed(2)}x`,
-      toastSuffix: '',
-      onAfterReset: () => {
-        applyLiveSpeedToPlayingAudio();
-      }
-    }
-  );
-
   pitchSlider.addEventListener('input', () => {
-    if (pitchSlider._resetLockUntil && Date.now() < pitchSlider._resetLockUntil) {
-      syncAudioPanelUI();
-      return;
-    }
-    state.voiceDraft.pitch = clampTtsPitch(parseFloat(pitchSlider.value));
+    state.voiceDraft.pitch = parseFloat(pitchSlider.value);
     syncAudioPanelUI();
     if (state.ttsPlayingMsgId && state.ttsCurrentChunk) {
       if (state.ttsPaused) {
@@ -9331,10 +6440,6 @@
   });
 
   pitchSlider.addEventListener('change', () => {
-    if (pitchSlider._resetLockUntil && Date.now() < pitchSlider._resetLockUntil) {
-      syncAudioPanelUI();
-      return;
-    }
     clearTimeout(state.ttsPitchRepatchTimer);
     if (state.ttsPlayingMsgId && state.ttsCurrentChunk) {
       if (state.ttsPaused) {
@@ -9345,65 +6450,24 @@
     }
   });
 
-  attachSliderDoubleTapReset(
-    findSliderBlockContainer(pitchSlider, pitchVal, speedSlider),
-    pitchSlider,
-    {
-      key: 'pitch',
-      label: 'Pitch',
-      isEnabled: () => true,
-      getDefault: () => 1.00,
-      setVal: (v) => { state.voiceDraft.pitch = clampTtsPitch(v); },
-      format: (v) => `${clampTtsPitch(v).toFixed(2)}x`,
-      toastSuffix: '',
-      onAfterReset: () => {
-        clearTimeout(state.ttsPitchRepatchTimer);
-        if (state.ttsPlayingMsgId && state.ttsCurrentChunk) {
-          if (state.ttsPaused) {
-            state.ttsPitchChangedWhilePaused = true;
-          } else {
-            repatchPlayingChunkWithCurrentPitch();
-          }
-        }
-      }
-    }
-  );
-
   let voiceSaveFlashTimer = null;
   saveVoicePresetBtn.addEventListener('click', () => {
     if (state.micState !== 'idle') return;
-    const active = getActiveVoicePresetObj();
-    if (!active) return;
-
-    const trimmedName = String(
-      (voicePresetNameInput ? voicePresetNameInput.value : state.voiceDraft.name) || active.name || 'Voice'
-    ).trim() || active.name || 'Voice';
-
-    const tempNum = clampTtsTemperature(state.voiceDraft.temperature, state.ttsId);
-    const topPNum = clampTtsTopP(state.voiceDraft.topP, state.ttsId);
-    const topKNum = clampTtsTopK(state.voiceDraft.topK, state.ttsId);
-    state.voiceDraft.name = trimmedName;
+    const tempNum = clampTtsTemperature(state.voiceDraft.temperature);
+    const topPNum = clampTtsTopP(state.voiceDraft.topP);
+    const topKNum = clampTtsTopK(state.voiceDraft.topK);
     state.voiceDraft.temperature = tempNum;
     state.voiceDraft.topP = topPNum;
     state.voiceDraft.topK = topKNum;
 
-    const fishFields = extractFishPresetFields(state.voiceDraft);
-    fishFields.fishVoiceId = sanitizeFishVoiceId(fishFields.fishVoiceId);
-    fishFields.fishSampleTranscript = fishFields.fishSampleTranscript.trim();
-    Object.assign(state.voiceDraft, fishFields);
-
-    Object.assign(active, {
-      name: trimmedName,
-      ttsId: state.ttsId,
+    state.voicePresets[state.activeVoicePreset] = {
       voice: state.voiceDraft.voice,
-      speed: clampTtsSpeed(state.voiceDraft.speed),
-      pitch: clampTtsPitch(state.voiceDraft.pitch),
+      speed: state.voiceDraft.speed,
+      pitch: state.voiceDraft.pitch,
       temperature: tempNum,
       topP: topPNum,
       topK: topKNum
-    }, fishFields);
-
-    syncAudioPanelUI();
+    };
     persistSettings(true);
     saveVoicePresetBtn.textContent = 'Saved';
     saveVoicePresetBtn.classList.add('saved');
@@ -9412,22 +6476,11 @@
       saveVoicePresetBtn.textContent = 'Save';
       saveVoicePresetBtn.classList.remove('saved');
     }, 1200);
-
-    let vName = resolveVoiceDisplayName(state.ttsId, state.voiceDraft.voice);
-    if (ttsModelSupportsVoiceId(state.ttsId)) {
-      if (fishFields.fishSampleId) vName = `Clone (${fishFields.fishSampleName || 'sample'})`;
-      else if (fishFields.fishVoiceId) vName = `ID ${fishFields.fishVoiceId.slice(0, 10)}…`;
-      else vName = 'Fish Default';
-    }
-    const activeParams = getActiveTtsSamplingParams(state.ttsId);
-    const extraParts = [];
-    if (activeParams) {
-      if (typeof activeParams.temperature === 'number') extraParts.push(`T ${activeParams.temperature.toFixed(2)}`);
-      if (typeof activeParams.topP === 'number') extraParts.push(`P ${activeParams.topP.toFixed(2)}`);
-      if (typeof activeParams.topK === 'number') extraParts.push(`K ${activeParams.topK}`);
-    }
-    const extra = extraParts.length ? ` · ${extraParts.join(' / ')}` : '';
-    showToast(`${trimmedName}: ${vName} · ${state.voiceDraft.speed.toFixed(2)}x${extra}`);
+    const vName = resolveVoiceDisplayName(state.ttsId, state.voiceDraft.voice);
+    const extra = ttsModelSupportsSamplingParams(state.ttsId)
+      ? ` · T ${tempNum.toFixed(2)} / P ${topPNum.toFixed(2)} / K ${topKNum}`
+      : '';
+    showToast(`${state.activeVoicePreset}: ${vName} · ${state.voiceDraft.speed.toFixed(2)}x${extra}`);
   });
 
   /* =========================================================================
@@ -9465,7 +6518,7 @@
     left.style.cssText = 'display:inline-flex;align-items:center;gap:8px;min-width:0;';
 
     const title = document.createElement('span');
-    title.textContent = 'Генерить теги речи';
+    title.textContent = 'TTS теги';
     title.style.cssText = 'color:var(--menu-active-text);font-weight:400;white-space:nowrap;';
 
     const hint = document.createElement('span');
@@ -9502,6 +6555,7 @@
       }
       syncPersonaUI();
       persistSettings(true);
+      renderFeed();
     });
 
     personaTtsTagsToggleBtn = btn;
@@ -9542,7 +6596,7 @@
     if (personaTtsTagsToggleBtn && personaTtsTagsHintEl && personaTtsTagsBoxEl) {
       const on = Boolean(state.personaDraft.ttsTags);
       personaTtsTagsToggleBtn.setAttribute('aria-checked', String(on));
-      personaTtsTagsHintEl.textContent = on ? 'Вкл · Fish / Gemini []' : 'Выкл';
+      personaTtsTagsHintEl.textContent = on ? 'Скрыты · Grok <> / Gemini []' : 'Выкл';
       personaTtsTagsHintEl.style.color = on ? 'var(--text-level)' : 'var(--text-meta)';
       personaTtsTagsBoxEl.style.backgroundColor = on ? 'var(--pill-light-bg)' : 'var(--bg-checkbox-off)';
       const svg = personaTtsTagsBoxEl.querySelector('svg');
@@ -10211,11 +7265,11 @@
     return '';
   }
 
-  function toCachedMultipartContent(text, skipSanitize = false) {
+  function toCachedMultipartContent(text) {
     return [
       {
         type: 'text',
-        text: skipSanitize ? String(text) : sanitizeTextForLlmHistory(String(text)),
+        text: sanitizeTextForLlmHistory(String(text)),
         cache_control: { type: 'ephemeral' }
       }
     ];
@@ -10241,29 +7295,13 @@
 
   function buildChatRequestMessages(chat, excludeMsgId, enablePromptCaching = false) {
     const out = [];
-    const devContextState = getActiveDevContextState();
-    const hasDevContext = devContextState.enabled;
+    const activePersona = state.personas[state.activePersonaIndex];
+    const sysInstructions = activePersona && typeof activePersona.instructions === 'string'
+      ? sanitizeTextForLlmHistory(activePersona.instructions)
+      : '';
 
-    // In Dev Patch Mode with at least one active In-AI file, bypass Persona & TTS speech tags
-    // completely so patching instructions stay conflict-free and Prompt Caching prefix never invalidates.
-    const generateSpeechTags = hasDevContext ? false : isPersonaTtsTagsActive();
-
-    if (hasDevContext) {
-      const devSysContent = buildDevPatchSystemContent(devContextState, enablePromptCaching);
-      if (devSysContent) {
-        out.push({ role: 'system', content: devSysContent });
-      }
-    } else {
-      const activePersona = state.personas[state.activePersonaIndex];
-      const baseInstructions = activePersona && typeof activePersona.instructions === 'string'
-        ? sanitizeTextForLlmHistory(activePersona.instructions)
-        : '';
-      const sysInstructions = generateSpeechTags
-        ? (baseInstructions ? `${baseInstructions}\n\n${TTS_SPEECH_MARKUP_SYSTEM_BLOCK}` : TTS_SPEECH_MARKUP_SYSTEM_BLOCK)
-        : baseInstructions;
-      if (sysInstructions) {
-        out.push({ role: 'system', content: sysInstructions });
-      }
+    if (sysInstructions) {
+      out.push({ role: 'system', content: sysInstructions });
     }
 
     // Strict allowlist: pure text + explicit user-uploaded attachments (image/pdf/text); zero STT/TTS audio blobs
@@ -10319,26 +7357,7 @@
           }
         }
       } else if (m.role === 'assistant') {
-        let rawAssistant = typeof m.plainText === 'string' ? m.plainText : '';
-        if (rawAssistant && (m.devPatch || rawAssistant.includes('<<<SEARCH') || rawAssistant.includes('<<<FILE:'))) {
-          const dpHist = extractDevPatchDisplayParts(rawAssistant, false);
-          if (dpHist.hasAnyMarker) {
-            const fileDesc = m.devPatch && Array.isArray(m.devPatch.slots) && m.devPatch.slots.length > 0
-              ? m.devPatch.slots.map((s) => s.fileName).join(', ')
-              : (m.devPatch && m.devPatch.fileName) || 'file';
-            const summaryLine = m.devPatch
-              ? (m.devPatch.status === 'ok'
-                ? `[Patch applied: ${m.devPatch.applied}/${m.devPatch.total} blocks on ${fileDesc}]`
-                : `[Patch failed: ${m.devPatch.error || 'error'}]`)
-              : '[Patch blocks omitted; latest file(s) are in system context]';
-            rawAssistant = dpHist.cleanComment ? `${dpHist.cleanComment}\n\n${summaryLine}` : summaryLine;
-          }
-        }
-        let txt = extractStrictPlainText(rawAssistant);
-        // When tag generation is OFF, strip tags from assistant history to prevent few-shot inertia
-        if (txt && !generateSpeechTags) {
-          txt = stripTtsTagsOutsideCode(txt, false);
-        }
+        const txt = extractStrictPlainText(m.plainText);
         if (txt) out.push({ role: 'assistant', content: txt });
       }
     });
@@ -10350,7 +7369,7 @@
       if (out[0].role === 'system' && typeof out[0].content === 'string' && out[0].content.length >= 256) {
         out[0] = {
           role: 'system',
-          content: toCachedMultipartContent(out[0].content, hasDevContext)
+          content: toCachedMultipartContent(out[0].content)
         };
       }
 
@@ -10767,7 +7786,6 @@
     const availableLevels = getAvailableThinkingLevels(curModel);
     const capturedThinking = state.thinking;
     const usingFlex = state.provider === 'openrouter' && Boolean(curModel && curModel.supportsFlex) && Boolean(state.flexEnabled);
-    const devPatchArmed = getActiveDevContextState().enabled;
 
     const aiId = 'a-' + (Date.now() + 1);
     const aiMsg = {
@@ -10988,11 +8006,7 @@
         aiMsg.liveThinking = null;
         aiMsg.streaming = false;
         aiMsg.plainText = content;
-        if (devPatchArmed) {
-          await processDevPatchResponse(aiMsg, true);
-        }
-        const dpFinalJson = extractDevPatchDisplayParts(aiMsg.plainText, false);
-        aiMsg.html = renderMarkdownToHtml(dpFinalJson.hasAnyMarker ? dpFinalJson.cleanComment : aiMsg.plainText, false);
+        aiMsg.html = renderMarkdownToHtml(content, false);
         persistChat(chat);
       } else {
         const reader = resp.body.getReader();
@@ -11090,11 +8104,7 @@
           if (!aiMsg.plainText.trim() && aiMsg.images.length === 0) {
             setAssistantError(chat, aiMsg, 'Модель вернула пустой ответ.');
           } else {
-            if (devPatchArmed) {
-              await processDevPatchResponse(aiMsg, true);
-            }
-            const dpFinalSse = extractDevPatchDisplayParts(aiMsg.plainText, false);
-            aiMsg.html = renderMarkdownToHtml(dpFinalSse.hasAnyMarker ? dpFinalSse.cleanComment : aiMsg.plainText, false);
+            aiMsg.html = renderMarkdownToHtml(aiMsg.plainText, false);
             persistChat(chat);
           }
         }
@@ -11320,7 +8330,6 @@
     drawer.setAttribute('aria-hidden', 'false');
     syncDrawerSettingsUI();
     syncBalanceButtonUI();
-    renderDevToolsUI();
     if (state.balanceAccordionOpen) {
       renderStatsPanelContent();
       fetchOpenRouterBalance(false);
@@ -11840,2508 +8849,6 @@
   }
 
   /* =========================================================================
-     DEVELOPER TOOLS V2: TWO-SLOT LOCAL PATCHING + DOM MAP + GITHUB DEPLOY
-     ========================================================================= */
-  let devToolsDom = null;
-  let devFileInput = null;
-  let devUploadTargetSlot = 'js';
-  let devConfirmModalEl = null;
-  let devConfirmPendingCb = null;
-
-  function formatHHMMSS(date) {
-    const d = date instanceof Date ? date : new Date();
-    const hh = String(d.getHours()).padStart(2, '0');
-    const mm = String(d.getMinutes()).padStart(2, '0');
-    const ss = String(d.getSeconds()).padStart(2, '0');
-    return `${hh}:${mm}:${ss}`;
-  }
-
-  function formatDevFileSizeKB(content) {
-    const bytes = getUtf8ByteLength(String(content || ''));
-    const kb = bytes / 1024;
-    return `${kb < 10 ? kb.toFixed(2) : kb.toFixed(1)} KB`;
-  }
-
-  function inferDevSlotFromName(fileName) {
-    return /\.html?$/i.test(String(fileName || '').trim()) ? 'html' : 'js';
-  }
-
-  function getActiveDevContextState() {
-    const dt = state.devTools;
-    if (!dt || !dt.patchMode) {
-      return { enabled: false, htmlFile: null, jsFile: null, includeDomMap: false, htmlSourceForMap: null };
-    }
-    const htmlSlot = dt.files && dt.files.html;
-    const jsSlot = dt.files && dt.files.js;
-    const htmlLoaded = Boolean(htmlSlot && htmlSlot.file && typeof htmlSlot.file.content === 'string');
-    const jsLoaded = Boolean(jsSlot && jsSlot.file && typeof jsSlot.file.content === 'string');
-    const htmlFile = htmlLoaded && htmlSlot.inAi ? htmlSlot.file : null;
-    const jsFile = jsLoaded && jsSlot.inAi ? jsSlot.file : null;
-    const includeDomMap = Boolean(!htmlFile && htmlLoaded && jsFile);
-
-    return {
-      enabled: Boolean(htmlFile || jsFile),
-      htmlFile,
-      jsFile,
-      includeDomMap,
-      htmlSourceForMap: includeDomMap ? htmlSlot.file : null
-    };
-  }
-
-  async function persistDevFiles() {
-    const files = state.devTools.files;
-    const pack = (slotObj) => ({
-      inAi: Boolean(slotObj && slotObj.inAi),
-      file: slotObj && slotObj.file && typeof slotObj.file.content === 'string'
-        ? {
-            name: String(slotObj.file.name || slotObj.targetPath),
-            content: String(slotObj.file.content),
-            updatedAt: Number(slotObj.file.updatedAt) || Date.now()
-          }
-        : null
-    });
-    await idbPut('kv', {
-      key: 'devFiles',
-      value: {
-        html: pack(files.html),
-        js: pack(files.js)
-      }
-    });
-  }
-
-  async function persistDevBackups() {
-    const list = Array.isArray(state.devTools.backups) ? state.devTools.backups : [];
-    await idbPut('kv', {
-      key: 'devBackups',
-      value: list.map((b) => ({
-        id: String(b.id),
-        slot: b.slot === 'html' ? 'html' : 'js',
-        name: String(b.name || (b.slot === 'html' ? 'index.html' : 'app.js')),
-        content: String(b.content || ''),
-        time: String(b.time || '00:00:00')
-      }))
-    });
-  }
-
-  let persistGithubTimer = null;
-  function persistDevGithub(immediate = false) {
-    const saveNow = () => {
-      const gh = state.devTools.github || {};
-      idbPut('kv', {
-        key: 'devGithub',
-        value: {
-          token: String(gh.token || '').trim(),
-          repo: String(gh.repo || '').trim(),
-          branch: String(gh.branch || 'main').trim() || 'main'
-        }
-      });
-    };
-    if (immediate) {
-      clearTimeout(persistGithubTimer);
-      persistGithubTimer = null;
-      saveNow();
-      return;
-    }
-    clearTimeout(persistGithubTimer);
-    persistGithubTimer = setTimeout(() => {
-      persistGithubTimer = null;
-      saveNow();
-    }, 220);
-  }
-
-  /* ---- Lightweight Auto DOM Map when index.html is loaded but excluded from AI ---- */
-  function buildHtmlDomMap(htmlContent) {
-    const raw = String(htmlContent || '');
-    if (!raw.trim()) return '';
-
-    const outLines = [];
-    const allIds = [];
-    const cssVars = [];
-
-    try {
-      const varRe = /--([a-zA-Z0-9_-]+)\s*:/g;
-      const seenVars = new Set();
-      let vm;
-      while ((vm = varRe.exec(raw)) !== null && cssVars.length < 40) {
-        const name = '--' + vm[1];
-        if (!seenVars.has(name)) {
-          seenVars.add(name);
-          cssVars.push(name);
-        }
-      }
-    } catch (_) {}
-
-    try {
-      const parser = new DOMParser();
-      const doc = parser.parseFromString(raw, 'text/html');
-      const seenIds = new Set();
-
-      const walk = (el, depth) => {
-        if (!el || el.nodeType !== 1 || depth > 6 || outLines.length >= 110) return;
-        const tag = el.tagName.toLowerCase();
-        if (tag === 'svg' || tag === 'script' || tag === 'style' || tag === 'path' || tag === 'line' || tag === 'polyline' || tag === 'circle' || tag === 'rect' || tag === 'polygon') {
-          return;
-        }
-        const id = el.getAttribute('id') || '';
-        if (id && !seenIds.has(id)) {
-          seenIds.add(id);
-          allIds.push(id);
-        }
-        const clsList = (el.getAttribute('class') || '').trim().split(/\s+/).filter(Boolean).slice(0, 3);
-        const dataAttrs = [];
-        for (let a = 0; a < el.attributes.length; a++) {
-          const attr = el.attributes[a];
-          if (attr.name.startsWith('data-') && dataAttrs.length < 2) {
-            dataAttrs.push(`${attr.name}="${attr.value.slice(0, 24)}"`);
-          }
-        }
-        const isInteresting = Boolean(
-          id ||
-          dataAttrs.length > 0 ||
-          tag === 'header' || tag === 'main' || tag === 'section' || tag === 'aside' ||
-          tag === 'button' || tag === 'input' || tag === 'textarea' || tag === 'select' ||
-          clsList.length > 0
-        );
-        if (isInteresting) {
-          const indent = '  '.repeat(depth);
-          const idPart = id ? `#${id}` : '';
-          const clsPart = clsList.length ? '.' + clsList.join('.') : '';
-          const dataPart = dataAttrs.length ? ` [${dataAttrs.join(' ')}]` : '';
-          outLines.push(`${indent}<${tag}${idPart}${clsPart}${dataPart}>`);
-        }
-        const children = el.children;
-        for (let i = 0; i < children.length; i++) {
-          walk(children[i], isInteresting ? depth + 1 : depth);
-        }
-      };
-
-      if (doc && doc.body) {
-        for (let i = 0; i < doc.body.children.length; i++) {
-          walk(doc.body.children[i], 0);
-        }
-      }
-    } catch (_) {
-      // Fallback regex scan for IDs if DOMParser is unavailable
-      const idRe = /\bid\s*=\s*["']([^"']+)["']/gi;
-      const seen = new Set();
-      let m;
-      while ((m = idRe.exec(raw)) !== null && allIds.length < 120) {
-        if (!seen.has(m[1])) {
-          seen.add(m[1]);
-          allIds.push(m[1]);
-        }
-      }
-    }
-
-    const parts = [];
-    if (allIds.length > 0) {
-      parts.push(`IDs (${allIds.length}): ${allIds.join(', ')}`);
-    }
-    if (cssVars.length > 0) {
-      parts.push(`CSS vars: ${cssVars.join(', ')}`);
-    }
-    if (outLines.length > 0) {
-      parts.push(`DOM tree:\n${outLines.join('\n')}`);
-    }
-    const body = parts.join('\n\n').slice(0, 3200);
-    if (!body) return '';
-
-    return [
-      '<html_dom_map source="index.html" editable="false">',
-      'NOTE: index.html is loaded locally but currently excluded from AI context (In AI = OFF).',
-      'Do NOT emit <<<FILE: index.html patches. If edits to index.html/CSS are needed, tell the user to enable "In AI" on the index.html slot.',
-      body,
-      '</html_dom_map>'
-    ].join('\n');
-  }
-
-  function buildDevPatchInstructionsText(ctx) {
-    const editableList = [];
-    if (ctx.htmlFile) editableList.push(`index.html (uploaded as "${ctx.htmlFile.name}")`);
-    if (ctx.jsFile) editableList.push(`app.js (uploaded as "${ctx.jsFile.name}")`);
-
-    const fileTags = [];
-    if (ctx.htmlFile) fileTags.push('index.html');
-    if (ctx.jsFile) fileTags.push('app.js');
-    const exampleTarget = fileTags[fileTags.length - 1] || 'app.js';
-
-    return [
-      '<dev_patch_mode>',
-      `Editable local file(s) attached below: ${editableList.join(', ')}.`,
-      'STRICT RULES:',
-      '1. Modify ONLY the exact parts of the code relevant to the user request. NEVER output entire files and NEVER use placeholders like "// rest of code", "// ...", or "/* unchanged */".',
-      '2. First write a brief textual explanation/comment for the user describing what you changed.',
-      '3. Format ALL code modifications strictly as sequential blocks using this exact delimiter syntax (each delimiter on its own line, NOT wrapped inside markdown ``` fences):',
-      `<<<FILE: ${exampleTarget}`,
-      '<<<SEARCH',
-      '[exact existing code snippet + 2-3 lines of surrounding context above and below]',
-      '===',
-      '[new replacement code]',
-      '>>>REPLACE',
-      `4. Always put <<<FILE: ${fileTags.join(' or <<<FILE: ')} directly above each <<<SEARCH block to specify which file it patches.`,
-      '5. If multiple changes are required (in one or both files), output multiple blocks one after another in exact application order. All blocks execute as a single atomic transaction.',
-      '6. Every SEARCH block must match a unique location in its target file (include enough surrounding lines so it appears exactly once).',
-      '7. If the user is only asking a question and no code changes are needed, reply normally without any <<<FILE / <<<SEARCH blocks.',
-      '</dev_patch_mode>'
-    ].join('\n');
-  }
-
-  function buildDevPatchSystemContent(ctx, enablePromptCaching = false) {
-    const instrText = buildDevPatchInstructionsText(ctx);
-    const htmlBlock = ctx.htmlFile
-      ? `<active_file slot="html" target="index.html" name="${String(ctx.htmlFile.name || 'index.html').replace(/["\r\n]/g, '')}">\n${ctx.htmlFile.content}\n</active_file>`
-      : '';
-    const domMapBlock = ctx.includeDomMap && ctx.htmlSourceForMap
-      ? buildHtmlDomMap(ctx.htmlSourceForMap.content)
-      : '';
-    const jsBlock = ctx.jsFile
-      ? `<active_file slot="js" target="app.js" name="${String(ctx.jsFile.name || 'app.js').replace(/["\r\n]/g, '')}">\n${ctx.jsFile.content}\n</active_file>`
-      : '';
-
-    // Double Prompt Caching order:
-    // Part 1: instructions + index.html (changes rarely -> stays 100% cache hit while iterating on app.js)
-    // Part 2: app.js with its own cache breakpoint
-    if (!enablePromptCaching) {
-      return [instrText, htmlBlock, domMapBlock, jsBlock].filter(Boolean).join('\n\n');
-    }
-
-    const parts = [];
-    if (htmlBlock && jsBlock) {
-      parts.push({
-        type: 'text',
-        text: `${instrText}\n\n${htmlBlock}`,
-        cache_control: { type: 'ephemeral' }
-      });
-      parts.push({
-        type: 'text',
-        text: jsBlock,
-        cache_control: { type: 'ephemeral' }
-      });
-    } else if (htmlBlock) {
-      parts.push({
-        type: 'text',
-        text: `${instrText}\n\n${htmlBlock}`,
-        cache_control: { type: 'ephemeral' }
-      });
-    } else if (jsBlock) {
-      const prefix = domMapBlock ? `${instrText}\n\n${domMapBlock}` : instrText;
-      parts.push({
-        type: 'text',
-        text: `${prefix}\n\n${jsBlock}`,
-        cache_control: { type: 'ephemeral' }
-      });
-    } else {
-      return instrText;
-    }
-
-    return parts;
-  }
-
-  function downloadTextFile(filename, content) {
-    const name = String(filename || 'file.txt').trim() || 'file.txt';
-    const isHtml = /\.html?$/i.test(name);
-    const mime = isHtml ? 'text/html;charset=utf-8' : 'application/javascript;charset=utf-8';
-    const blob = new Blob([String(content || '')], { type: mime });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = name;
-    a.rel = 'noopener';
-    a.style.display = 'none';
-    document.body.appendChild(a);
-    try {
-      a.click();
-    } catch (_) {
-      window.open(url, '_blank');
-    }
-    setTimeout(() => {
-      if (a.parentNode) a.parentNode.removeChild(a);
-      try { URL.revokeObjectURL(url); } catch (_) {}
-    }, 4000);
-  }
-
-  function downloadDevSlotFile(slotKey) {
-    const slotObj = state.devTools && state.devTools.files && state.devTools.files[slotKey];
-    const af = slotObj && slotObj.file;
-    if (!af || typeof af.content !== 'string') {
-      showToast('No file loaded');
-      return;
-    }
-    downloadTextFile(af.name || slotObj.targetPath, af.content);
-    showToast(`Downloaded: ${af.name || slotObj.targetPath}`);
-  }
-
-  /* ---- Patch Parser & Display Splitter (Supports <<<FILE: index.html / app.js) ---- */
-  function parseFileHeaderLine(trimmedLine) {
-    const m = String(trimmedLine || '').match(/^<<<FILE\s*:?\s*(.+?)\s*$/i);
-    if (!m) return null;
-    return m[1].replace(/^["'`]+|["'`]+$/g, '').trim();
-  }
-
-  function parseDevPatchBlocks(rawText) {
-    const src = String(rawText || '').replace(/\r\n/g, '\n');
-    const lines = src.split('\n');
-    const blocks = [];
-    const rawChunks = [];
-
-    let mode = 'OUTSIDE'; // 'OUTSIDE' | 'SEARCH' | 'REPLACE'
-    let curSearch = [];
-    let curReplace = [];
-    let curRaw = [];
-    let pendingFileHint = '';
-    let pendingFileLine = '';
-    let activeFileHint = '';
-    let hasAnyMarker = false;
-
-    for (let i = 0; i < lines.length; i++) {
-      const line = lines[i];
-      const trimmed = line.trim();
-
-      if (mode === 'OUTSIDE') {
-        const fh = parseFileHeaderLine(trimmed);
-        if (fh !== null) {
-          pendingFileHint = fh;
-          pendingFileLine = line;
-          continue;
-        }
-        if (trimmed === '<<<SEARCH') {
-          hasAnyMarker = true;
-          mode = 'SEARCH';
-          curSearch = [];
-          curReplace = [];
-          activeFileHint = pendingFileHint;
-          curRaw = pendingFileLine ? [pendingFileLine, line] : [line];
-          pendingFileHint = '';
-          pendingFileLine = '';
-        } else if (trimmed !== '' && !/^```[a-zA-Z0-9_-]*$/.test(trimmed)) {
-          // Clear stray file hint if non-empty prose appeared before <<<SEARCH
-          pendingFileHint = '';
-          pendingFileLine = '';
-        }
-      } else if (mode === 'SEARCH') {
-        if (trimmed === '===') {
-          mode = 'REPLACE';
-          curRaw.push(line);
-        } else if (trimmed === '<<<SEARCH' || trimmed === '>>>REPLACE' || parseFileHeaderLine(trimmed) !== null) {
-          return {
-            hasBlocks: true,
-            blocks,
-            rawPatches: rawChunks.concat([curRaw.join('\n')]).join('\n\n'),
-            parseError: `Patch failed on block #${blocks.length + 1}: missing === separator`
-          };
-        } else {
-          curSearch.push(line);
-          curRaw.push(line);
-        }
-      } else if (mode === 'REPLACE') {
-        if (trimmed === '>>>REPLACE') {
-          curRaw.push(line);
-          const rawBlock = curRaw.join('\n');
-          blocks.push({
-            fileHint: activeFileHint,
-            search: curSearch.join('\n'),
-            replace: curReplace.join('\n'),
-            raw: rawBlock
-          });
-          rawChunks.push(rawBlock);
-          mode = 'OUTSIDE';
-          curSearch = [];
-          curReplace = [];
-          curRaw = [];
-          activeFileHint = '';
-        } else if (trimmed === '<<<SEARCH' || parseFileHeaderLine(trimmed) !== null) {
-          return {
-            hasBlocks: true,
-            blocks,
-            rawPatches: rawChunks.concat([curRaw.join('\n')]).join('\n\n'),
-            parseError: `Patch failed on block #${blocks.length + 1}: missing >>>REPLACE closing marker`
-          };
-        } else {
-          curReplace.push(line);
-          curRaw.push(line);
-        }
-      }
-    }
-
-    if (mode !== 'OUTSIDE') {
-      return {
-        hasBlocks: true,
-        blocks,
-        rawPatches: rawChunks.concat([curRaw.join('\n')]).join('\n\n'),
-        parseError: `Patch failed on block #${blocks.length + 1}: incomplete block (missing ${mode === 'SEARCH' ? '=== and >>>REPLACE' : '>>>REPLACE'})`
-      };
-    }
-
-    return {
-      hasBlocks: hasAnyMarker,
-      blocks,
-      rawPatches: rawChunks.join('\n\n'),
-      parseError: null
-    };
-  }
-
-  function extractDevPatchDisplayParts(rawText, isStreaming = false) {
-    const src = String(rawText || '').replace(/\r\n/g, '\n');
-    if (!src.includes('<<<SEARCH') && !src.includes('<<<FILE:')) {
-      return {
-        cleanComment: src,
-        rawPatches: '',
-        blockCount: 0,
-        hasAnyMarker: false,
-        isStreamingPatch: false
-      };
-    }
-
-    const lines = src.split('\n');
-    const cleanLines = [];
-    const rawChunks = [];
-    let mode = 'OUTSIDE';
-    let curRaw = [];
-    let blockCount = 0;
-    let openFenceIdx = -1;
-    let pendingFileLine = '';
-
-    for (let i = 0; i < lines.length; i++) {
-      const line = lines[i];
-      const trimmed = line.trim();
-
-      if (mode === 'OUTSIDE') {
-        if (parseFileHeaderLine(trimmed) !== null) {
-          if (cleanLines.length > 0 && /^```[a-zA-Z0-9_-]*$/.test(cleanLines[cleanLines.length - 1].trim())) {
-            openFenceIdx = cleanLines.length - 1;
-            cleanLines.pop();
-          }
-          pendingFileLine = line;
-          continue;
-        }
-        if (trimmed === '<<<SEARCH') {
-          if (!pendingFileLine && cleanLines.length > 0 && /^```[a-zA-Z0-9_-]*$/.test(cleanLines[cleanLines.length - 1].trim())) {
-            openFenceIdx = cleanLines.length - 1;
-            cleanLines.pop();
-          }
-          mode = 'IN_BLOCK';
-          curRaw = pendingFileLine ? [pendingFileLine, line] : [line];
-          pendingFileLine = '';
-        } else {
-          if (pendingFileLine && trimmed !== '') {
-            if (!isStreaming) cleanLines.push(pendingFileLine);
-            pendingFileLine = '';
-          }
-          cleanLines.push(line);
-        }
-      } else {
-        curRaw.push(line);
-        if (trimmed === '>>>REPLACE') {
-          rawChunks.push(curRaw.join('\n'));
-          curRaw = [];
-          blockCount += 1;
-          mode = 'OUTSIDE';
-          if (openFenceIdx !== -1 && i + 1 < lines.length && lines[i + 1].trim() === '```') {
-            i += 1;
-            openFenceIdx = -1;
-          }
-        }
-      }
-    }
-
-    const isStreamingPatch = Boolean(isStreaming && (mode !== 'OUTSIDE' || pendingFileLine));
-    if (!isStreaming && mode !== 'OUTSIDE' && curRaw.length > 0) {
-      rawChunks.push(curRaw.join('\n'));
-    }
-
-    const cleanComment = cleanLines
-      .join('\n')
-      .replace(/\n{3,}/g, '\n\n')
-      .trim();
-
-    return {
-      cleanComment,
-      rawPatches: rawChunks.join('\n\n'),
-      blockCount,
-      hasAnyMarker: true,
-      isStreamingPatch
-    };
-  }
-
-  function buildLineIndex(content) {
-    const lines = [];
-    const len = content.length;
-    let pos = 0;
-    while (pos <= len) {
-      let nlIdx = content.indexOf('\n', pos);
-      if (nlIdx === -1) {
-        const text = content.slice(pos).replace(/\r$/, '');
-        lines.push({ start: pos, end: pos + text.length, text });
-        break;
-      }
-      const hasCr = nlIdx > pos && content.charCodeAt(nlIdx - 1) === 13;
-      const end = hasCr ? nlIdx - 1 : nlIdx;
-      lines.push({ start: pos, end, text: content.slice(pos, end) });
-      pos = nlIdx + 1;
-    }
-    return lines;
-  }
-
-  function hasTopLevelEsModuleSyntax(code) {
-    const s = String(code || '');
-    const len = s.length;
-    let i = 0;
-    let braceDepth = 0;
-    let parenDepth = 0;
-    let bracketDepth = 0;
-    let atStatementStart = true;
-
-    const isIdentChar = (c) => /[A-Za-z0-9_$]/.test(c);
-
-    while (i < len) {
-      const ch = s[i];
-      const next = i + 1 < len ? s[i + 1] : '';
-
-      if (ch === ' ' || ch === '\t' || ch === '\r' || ch === '\n') {
-        if (ch === '\n' && parenDepth === 0 && bracketDepth === 0) {
-          atStatementStart = true;
-        }
-        i += 1;
-        continue;
-      }
-      if (ch === '/' && next === '/') {
-        i += 2;
-        while (i < len && s[i] !== '\n') i += 1;
-        continue;
-      }
-      if (ch === '/' && next === '*') {
-        i += 2;
-        while (i + 1 < len && !(s[i] === '*' && s[i + 1] === '/')) i += 1;
-        i = Math.min(len, i + 2);
-        continue;
-      }
-      if (ch === '\'' || ch === '"') {
-        const quote = ch;
-        i += 1;
-        while (i < len) {
-          if (s[i] === '\\') { i += 2; continue; }
-          if (s[i] === quote) { i += 1; break; }
-          i += 1;
-        }
-        atStatementStart = false;
-        continue;
-      }
-      if (ch === '`') {
-        i += 1;
-        let tplDepth = 0;
-        while (i < len) {
-          if (s[i] === '\\') { i += 2; continue; }
-          if (s[i] === '$' && s[i + 1] === '{') { tplDepth += 1; i += 2; continue; }
-          if (s[i] === '}' && tplDepth > 0) { tplDepth -= 1; i += 1; continue; }
-          if (s[i] === '`' && tplDepth === 0) { i += 1; break; }
-          i += 1;
-        }
-        atStatementStart = false;
-        continue;
-      }
-
-      if (ch === '{') { braceDepth += 1; atStatementStart = true; i += 1; continue; }
-      if (ch === '}') { braceDepth = Math.max(0, braceDepth - 1); atStatementStart = true; i += 1; continue; }
-      if (ch === '(') { parenDepth += 1; atStatementStart = false; i += 1; continue; }
-      if (ch === ')') { parenDepth = Math.max(0, parenDepth - 1); atStatementStart = false; i += 1; continue; }
-      if (ch === '[') { bracketDepth += 1; atStatementStart = false; i += 1; continue; }
-      if (ch === ']') { bracketDepth = Math.max(0, bracketDepth - 1); atStatementStart = false; i += 1; continue; }
-      if (ch === ';') { atStatementStart = true; i += 1; continue; }
-
-      if (braceDepth === 0 && parenDepth === 0 && bracketDepth === 0 && atStatementStart) {
-        if (s.startsWith('import', i) && !isIdentChar(s[i + 6] || '')) {
-          let j = i + 6;
-          while (j < len && (s[j] === ' ' || s[j] === '\t' || s[j] === '\r' || s[j] === '\n')) j += 1;
-          const after = s[j] || '';
-          if (after && after !== '(' && after !== '.') return true;
-        }
-        if (s.startsWith('export', i) && !isIdentChar(s[i + 6] || '')) {
-          let j = i + 6;
-          while (j < len && (s[j] === ' ' || s[j] === '\t' || s[j] === '\r' || s[j] === '\n')) j += 1;
-          const after = s[j] || '';
-          if (after && after !== '(' && after !== '.' && after !== '=' && after !== ':') return true;
-        }
-      }
-
-      if (isIdentChar(ch)) {
-        while (i < len && isIdentChar(s[i])) i += 1;
-        atStatementStart = false;
-        continue;
-      }
-
-      atStatementStart = false;
-      i += 1;
-    }
-
-    return false;
-  }
-
-  function findUniqueBlockMatchInText(working, searchStr) {
-    // 1) Exact substring search
-    const exactMatches = [];
-    let searchPos = 0;
-    while (searchPos <= working.length) {
-      const foundIdx = working.indexOf(searchStr, searchPos);
-      if (foundIdx === -1) break;
-      exactMatches.push(foundIdx);
-      searchPos = foundIdx + 1;
-    }
-    if (exactMatches.length === 1) {
-      return { ok: true, start: exactMatches[0], end: exactMatches[0] + searchStr.length, mode: 'exact' };
-    }
-    if (exactMatches.length > 1) {
-      return { ok: false, count: exactMatches.length, reason: `multiple exact matches (${exactMatches.length})` };
-    }
-
-    // 2) Fallback line-by-line trimmed search (ignores leading/trailing spaces/tabs & \r\n vs \n)
-    const searchLines = searchStr.split(/\r?\n/).map((l) => l.trim());
-    const fileLines = buildLineIndex(working);
-    const fuzzyMatches = [];
-    const maxStart = fileLines.length - searchLines.length;
-
-    for (let startIdx = 0; startIdx <= maxStart; startIdx++) {
-      let allEq = true;
-      for (let k = 0; k < searchLines.length; k++) {
-        if (fileLines[startIdx + k].text.trim() !== searchLines[k]) {
-          allEq = false;
-          break;
-        }
-      }
-      if (allEq) {
-        fuzzyMatches.push(startIdx);
-      }
-    }
-
-    if (fuzzyMatches.length === 0) {
-      return { ok: false, count: 0, reason: 'no exact or trimmed match' };
-    }
-    if (fuzzyMatches.length > 1) {
-      return { ok: false, count: fuzzyMatches.length, reason: `multiple matches (${fuzzyMatches.length}) — add context` };
-    }
-
-    const matchStartLine = fuzzyMatches[0];
-    const matchEndLine = matchStartLine + searchLines.length - 1;
-    return {
-      ok: true,
-      start: fileLines[matchStartLine].start,
-      end: fileLines[matchEndLine].end,
-      mode: 'trimmed'
-    };
-  }
-
-  function mapFileHintToSlot(fileHint) {
-    const raw = String(fileHint || '').trim().toLowerCase();
-    if (!raw) return null;
-    const htmlFile = state.devTools.files.html && state.devTools.files.html.file;
-    const jsFile = state.devTools.files.js && state.devTools.files.js.file;
-    const htmlName = htmlFile ? String(htmlFile.name || '').toLowerCase() : '';
-    const jsName = jsFile ? String(jsFile.name || '').toLowerCase() : '';
-
-    if (raw === 'html' || raw === 'index.html' || raw.endsWith('.html') || raw.endsWith('.htm') || (htmlName && raw === htmlName)) {
-      return 'html';
-    }
-    if (raw === 'js' || raw === 'app.js' || raw.endsWith('.js') || raw.endsWith('.mjs') || (jsName && raw === jsName)) {
-      return 'js';
-    }
-    return 'unknown';
-  }
-
-  function applyDevPatchMultiFile(rawResponseText) {
-    const parsed = parseDevPatchBlocks(rawResponseText);
-    if (!parsed.hasBlocks) {
-      return { hasBlocks: false, ok: true, applied: 0, total: 0 };
-    }
-    if (parsed.parseError) {
-      return {
-        hasBlocks: true,
-        ok: false,
-        applied: 0,
-        total: parsed.blocks.length + 1,
-        error: parsed.parseError
-      };
-    }
-    if (parsed.blocks.length === 0) {
-      return { hasBlocks: false, ok: true, applied: 0, total: 0 };
-    }
-
-    const ctx = getActiveDevContextState();
-    const activeSlotKeys = [];
-    if (ctx.htmlFile) activeSlotKeys.push('html');
-    if (ctx.jsFile) activeSlotKeys.push('js');
-
-    if (activeSlotKeys.length === 0) {
-      return {
-        hasBlocks: true,
-        ok: false,
-        applied: 0,
-        total: parsed.blocks.length,
-        error: 'Patch failed: no active files enabled in AI'
-      };
-    }
-
-    const working = {};
-    const eolBySlot = {};
-    const appliedBySlot = { html: 0, js: 0 };
-
-    ['html', 'js'].forEach((sk) => {
-      const f = state.devTools.files[sk] && state.devTools.files[sk].file;
-      if (f && typeof f.content === 'string') {
-        working[sk] = f.content;
-        eolBySlot[sk] = f.content.includes('\r\n') ? '\r\n' : '\n';
-      }
-    });
-
-    const total = parsed.blocks.length;
-
-    for (let i = 0; i < total; i++) {
-      const blockNum = i + 1;
-      const blk = parsed.blocks[i];
-      const searchStr = blk.search;
-      const replaceStr = blk.replace;
-
-      if (!searchStr || !searchStr.trim()) {
-        return {
-          hasBlocks: true,
-          ok: false,
-          applied: 0,
-          total,
-          error: `Patch failed on block #${blockNum}: empty SEARCH block`
-        };
-      }
-
-      let targetSlot = mapFileHintToSlot(blk.fileHint);
-      if (targetSlot === 'unknown') {
-        return {
-          hasBlocks: true,
-          ok: false,
-          applied: 0,
-          total,
-          error: `Patch failed on block #${blockNum}: unknown target file "${blk.fileHint}"`
-        };
-      }
-
-      if (!targetSlot) {
-        if (activeSlotKeys.length === 1) {
-          targetSlot = activeSlotKeys[0];
-        } else {
-          // Try unambiguous auto-detection when both files are in AI and <<<FILE was omitted
-          const hits = [];
-          activeSlotKeys.forEach((sk) => {
-            const probe = findUniqueBlockMatchInText(working[sk], searchStr);
-            if (probe.ok) hits.push({ sk, probe });
-          });
-          if (hits.length === 1) {
-            targetSlot = hits[0].sk;
-          } else {
-            return {
-              hasBlocks: true,
-              ok: false,
-              applied: 0,
-              total,
-              error: `Patch failed on block #${blockNum}: missing <<<FILE: index.html or app.js header`
-            };
-          }
-        }
-      }
-
-      const slotMeta = state.devTools.files[targetSlot];
-      if (!slotMeta || !slotMeta.file || typeof working[targetSlot] !== 'string') {
-        return {
-          hasBlocks: true,
-          ok: false,
-          applied: 0,
-          total,
-          error: `Patch failed on block #${blockNum}: target ${targetSlot === 'html' ? 'index.html' : 'app.js'} is not loaded`
-        };
-      }
-      if (!slotMeta.inAi) {
-        return {
-          hasBlocks: true,
-          ok: false,
-          applied: 0,
-          total,
-          error: `Patch failed on block #${blockNum}: ${slotMeta.targetPath} has "In AI" disabled`
-        };
-      }
-
-      const match = findUniqueBlockMatchInText(working[targetSlot], searchStr);
-      if (!match.ok) {
-        return {
-          hasBlocks: true,
-          ok: false,
-          applied: 0,
-          total,
-          error: `Patch failed on ${slotMeta.file.name} block #${blockNum}: ${match.reason}`
-        };
-      }
-
-      const normalizedReplace = eolBySlot[targetSlot] === '\r\n'
-        ? replaceStr.replace(/\r?\n/g, '\r\n')
-        : replaceStr.replace(/\r\n/g, '\n');
-
-      working[targetSlot] =
-        working[targetSlot].slice(0, match.start) +
-        normalizedReplace +
-        working[targetSlot].slice(match.end);
-      appliedBySlot[targetSlot] += 1;
-    }
-
-    // JS syntax validation if app.js was modified (and does not use top-level ES modules)
-    if (appliedBySlot.js > 0 && typeof working.js === 'string') {
-      const jsName = String((state.devTools.files.js.file && state.devTools.files.js.file.name) || 'app.js');
-      if (jsName.toLowerCase().endsWith('.js') && !hasTopLevelEsModuleSyntax(working.js)) {
-        try {
-          // eslint-disable-next-line no-new-func
-          new Function(working.js);
-        } catch (synErr) {
-          const errMsg = synErr && synErr.message ? synErr.message : String(synErr);
-          return {
-            hasBlocks: true,
-            ok: false,
-            applied: 0,
-            total,
-            error: `JS SyntaxError (${jsName}): ${errMsg}`
-          };
-        }
-      }
-    }
-
-    const modifiedSlots = [];
-    ['html', 'js'].forEach((sk) => {
-      if (appliedBySlot[sk] > 0) {
-        modifiedSlots.push({
-          slot: sk,
-          fileName: state.devTools.files[sk].file.name,
-          applied: appliedBySlot[sk],
-          patchedContent: working[sk]
-        });
-      }
-    });
-
-    return {
-      hasBlocks: true,
-      ok: true,
-      applied: total,
-      total,
-      modifiedSlots
-    };
-  }
-
-  async function processDevPatchResponse(aiMsg, devPatchArmed) {
-    if (!devPatchArmed || !aiMsg || aiMsg.isError || !aiMsg.plainText) return;
-    const result = applyDevPatchMultiFile(aiMsg.plainText);
-    if (!result.hasBlocks) return;
-
-    if (result.ok) {
-      const now = Date.now();
-      const summarySlots = [];
-      result.modifiedSlots.forEach((ms) => {
-        state.devTools.files[ms.slot].file = {
-          name: ms.fileName,
-          content: ms.patchedContent,
-          updatedAt: now
-        };
-        // Reset previous "Live ✓" badge on modified slot since local code is now newer than GitHub
-        if (state.devTools.pushJobs[ms.slot].phase === 'live' || state.devTools.pushJobs[ms.slot].phase === 'error') {
-          resetPushJobState(ms.slot);
-        }
-        summarySlots.push({
-          slot: ms.slot,
-          fileName: ms.fileName,
-          applied: ms.applied
-        });
-      });
-
-      await persistDevFiles();
-      aiMsg.devPatch = {
-        status: 'ok',
-        applied: result.applied,
-        total: result.total,
-        fileName: summarySlots.map((s) => s.fileName).join(', '),
-        slots: summarySlots
-      };
-      renderDevToolsUI();
-      const toastFiles = summarySlots.map((s) => s.fileName).join(' + ');
-      showToast(`Patched: ${result.applied}/${result.total} (${toastFiles})`);
-    } else {
-      aiMsg.devPatch = {
-        status: 'error',
-        applied: 0,
-        total: result.total || 0,
-        error: result.error || 'Patch failed'
-      };
-      showToast(result.error || 'Patch failed');
-    }
-  }
-
-  /* ---- Confirmation Modal (No timer, two explicit buttons: Cancel / Push) ---- */
-  function ensureDevConfirmModal() {
-    if (devConfirmModalEl) return;
-    const overlay = document.createElement('div');
-    overlay.className = 'dev-modal-backdrop';
-    overlay.id = 'devConfirmModal';
-    overlay.setAttribute('role', 'dialog');
-    overlay.setAttribute('aria-modal', 'true');
-    overlay.innerHTML = `
-      <div class="dev-modal-card">
-        <div class="dev-modal-title" id="devModalTitle">Push to GitHub?</div>
-        <div class="dev-modal-desc" id="devModalDesc"></div>
-        <div class="dev-modal-actions">
-          <button type="button" class="dev-modal-btn is-cancel" id="devModalCancelBtn">Cancel</button>
-          <button type="button" class="dev-modal-btn is-confirm" id="devModalConfirmBtn">Push</button>
-        </div>
-      </div>
-    `;
-    document.body.appendChild(overlay);
-    devConfirmModalEl = overlay;
-
-    overlay.addEventListener('click', (e) => {
-      if (e.target === overlay) closeDevConfirmModal();
-    });
-    overlay.querySelector('#devModalCancelBtn').addEventListener('click', () => {
-      closeDevConfirmModal();
-    });
-    overlay.querySelector('#devModalConfirmBtn').addEventListener('click', () => {
-      const cb = devConfirmPendingCb;
-      closeDevConfirmModal();
-      if (typeof cb === 'function') cb();
-    });
-  }
-
-  function isDevConfirmModalOpen() {
-    return Boolean(devConfirmModalEl && devConfirmModalEl.classList.contains('open'));
-  }
-
-  function closeDevConfirmModal() {
-    devConfirmPendingCb = null;
-    if (devConfirmModalEl) {
-      devConfirmModalEl.classList.remove('open');
-    }
-  }
-
-  function resetDevConfirmModalFooter() {
-    if (!devConfirmModalEl) return;
-    const actionsEl = devConfirmModalEl.querySelector('.dev-modal-actions');
-    if (!actionsEl) return;
-    actionsEl.classList.remove('is-stacked');
-    actionsEl.innerHTML = `
-      <button type="button" class="dev-modal-btn is-cancel" id="devModalCancelBtn">Cancel</button>
-      <button type="button" class="dev-modal-btn is-confirm" id="devModalConfirmBtn">Push</button>
-    `;
-    actionsEl.querySelector('#devModalCancelBtn').addEventListener('click', () => {
-      closeDevConfirmModal();
-    });
-    actionsEl.querySelector('#devModalConfirmBtn').addEventListener('click', () => {
-      const cb = devConfirmPendingCb;
-      closeDevConfirmModal();
-      if (typeof cb === 'function') cb();
-    });
-  }
-
-  function openDevConfirmModal({ title, descHtml, confirmLabel = 'Push', onConfirm }) {
-    ensureDevConfirmModal();
-    resetDevConfirmModalFooter();
-    devConfirmPendingCb = onConfirm || null;
-    devConfirmModalEl.querySelector('#devModalTitle').textContent = title || 'Push to GitHub?';
-    devConfirmModalEl.querySelector('#devModalDesc').innerHTML = descHtml || '';
-    devConfirmModalEl.querySelector('#devModalConfirmBtn').textContent = confirmLabel;
-    devConfirmModalEl.classList.add('open');
-  }
-
-  /* ---- GitHub Contents API Push + Pages Actions Deployment Polling ---- */
-  function utf8ToBase64(str) {
-    const text = String(str || '');
-    if (utf8TextEncoder) {
-      const bytes = utf8TextEncoder.encode(text);
-      return arrayBufferToBase64(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength));
-    }
-    return btoa(unescape(encodeURIComponent(text)));
-  }
-
-  function parseGithubRepoConfig() {
-    const gh = state.devTools.github || {};
-    const token = String(gh.token || '').trim();
-    const rawRepo = String(gh.repo || '').trim()
-      .replace(/^https?:\/\/github\.com\//i, '')
-      .replace(/\.git$/i, '')
-      .replace(/^\/+|\/+$/g, '');
-    const parts = rawRepo.split('/').filter(Boolean);
-    const branch = String(gh.branch || 'main').trim() || 'main';
-    if (!token) return { error: 'Set GitHub Fine-grained Token in Developer Tools → GitHub Deploy' };
-    if (parts.length !== 2) return { error: 'Set Repository as owner/repo in Developer Tools → GitHub Deploy' };
-    return { token, owner: parts[0], repo: parts[1], fullRepo: `${parts[0]}/${parts[1]}`, branch };
-  }
-
-  function clearPushJobTimers(slotKey) {
-    const job = state.devTools.pushJobs[slotKey];
-    if (!job) return;
-    if (job.pollTimer) { clearTimeout(job.pollTimer); job.pollTimer = null; }
-    if (job.tickTimer) { clearInterval(job.tickTimer); job.tickTimer = null; }
-  }
-
-  function resetPushJobState(slotKey) {
-    clearPushJobTimers(slotKey);
-    state.devTools.pushJobs[slotKey] = {
-      phase: 'idle',
-      label: '',
-      detail: '',
-      commitSha: '',
-      startedAt: 0,
-      pollTimer: null,
-      tickTimer: null
-    };
-    if (state.devTools.backupPushJob.slot === slotKey) {
-      state.devTools.backupPushJob = { id: null, slot: null };
-    }
-    syncAllPushStatusUI();
-  }
-
-  function applyPushButtonAppearance(btn, slotKey, defaultLabel) {
-    if (!btn) return;
-    const job = state.devTools.pushJobs[slotKey];
-    btn.classList.remove('is-push-busy', 'is-push-live', 'is-push-err');
-    if (!job || job.phase === 'idle') {
-      btn.textContent = defaultLabel;
-      return;
-    }
-    if (job.phase === 'uploading' || job.phase === 'queued' || job.phase === 'building') {
-      btn.classList.add('is-push-busy');
-      btn.textContent = job.label || 'Uploading…';
-    } else if (job.phase === 'live') {
-      btn.classList.add('is-push-live');
-      btn.textContent = job.label || 'Live ✓';
-    } else if (job.phase === 'error') {
-      btn.classList.add('is-push-err');
-      btn.textContent = job.label || 'Failed';
-    } else {
-      btn.textContent = defaultLabel;
-    }
-  }
-
-  function syncAllPushStatusUI() {
-    ['html', 'js'].forEach((sk) => {
-      const job = state.devTools.pushJobs[sk];
-      if (devToolsDom && devToolsDom.slots && devToolsDom.slots[sk]) {
-        const sDom = devToolsDom.slots[sk];
-        applyPushButtonAppearance(sDom.pushBtn, sk, 'Push');
-        const isBusy = job.phase === 'uploading' || job.phase === 'queued' || job.phase === 'building';
-        const hasFile = Boolean(state.devTools.files[sk].file);
-        if (sDom.pushBtn) {
-          sDom.pushBtn.disabled = state.micState !== 'idle' || !state.devTools.patchMode || !hasFile || isBusy;
-        }
-        if (sDom.pushDetail) {
-          const show = Boolean(job.detail && job.phase !== 'idle');
-          sDom.pushDetail.textContent = show ? job.detail : '';
-          sDom.pushDetail.classList.toggle('visible', show);
-          sDom.pushDetail.classList.toggle('is-live', job.phase === 'live');
-          sDom.pushDetail.classList.toggle('is-err', job.phase === 'error');
-        }
-      }
-      // Update any Push buttons attached to chat message plaques
-      document.querySelectorAll(`.dev-patch-push-btn[data-dev-push-slot="${sk}"]`).forEach((btn) => {
-        const defLbl = btn.dataset.devPushDefault || 'Push';
-        applyPushButtonAppearance(btn, sk, defLbl);
-        const isBusy = job.phase === 'uploading' || job.phase === 'queued' || job.phase === 'building';
-        btn.disabled = state.micState !== 'idle' || isBusy;
-      });
-    });
-
-    // Update backup row Push button if a backup triggered the active push
-    if (devToolsDom && devToolsDom.backupsList) {
-      const bp = state.devTools.backupPushJob;
-      devToolsDom.backupsList.querySelectorAll('[data-bkp-push-id]').forEach((btn) => {
-        const bid = btn.dataset.bkpPushId;
-        const bSlot = btn.dataset.bkpPushSlot;
-        const job = state.devTools.pushJobs[bSlot];
-        const isThisBackup = bp.id === bid && bp.slot === bSlot;
-        if (isThisBackup && job && job.phase !== 'idle') {
-          applyPushButtonAppearance(btn, bSlot, 'Push');
-        } else {
-          btn.classList.remove('is-push-busy', 'is-push-live', 'is-push-err');
-          btn.textContent = 'Push';
-        }
-        const slotBusy = job && (job.phase === 'uploading' || job.phase === 'queued' || job.phase === 'building');
-        btn.disabled = state.micState !== 'idle' || !state.devTools.patchMode || Boolean(slotBusy);
-      });
-    }
-  }
-
-  function startGithubDeployPolling(slotKey, cfg, targetPath, commitSha) {
-    const job = state.devTools.pushJobs[slotKey];
-    const startedAt = Date.now();
-    const shortSha = String(commitSha || '').slice(0, 7);
-    let pollCount = 0;
-    const MAX_POLLS = 45; // ~3 min at 4s intervals
-
-    job.phase = 'queued';
-    job.commitSha = commitSha;
-    job.startedAt = startedAt;
-    job.label = 'Building 0s';
-    job.detail = `Committed ${shortSha} → waiting for GitHub Pages…`;
-    syncAllPushStatusUI();
-
-    job.tickTimer = setInterval(() => {
-      const cur = state.devTools.pushJobs[slotKey];
-      if (!cur || cur.commitSha !== commitSha || (cur.phase !== 'queued' && cur.phase !== 'building')) {
-        clearPushJobTimers(slotKey);
-        return;
-      }
-      const sec = Math.max(1, Math.floor((Date.now() - startedAt) / 1000));
-      cur.label = cur.phase === 'building' ? `Building ${sec}s` : `Queued ${sec}s`;
-      syncAllPushStatusUI();
-    }, 1000);
-
-    const pollOnce = async () => {
-      const cur = state.devTools.pushJobs[slotKey];
-      if (!cur || cur.commitSha !== commitSha) return;
-      pollCount += 1;
-
-      try {
-        const url = `https://api.github.com/repos/${encodeURIComponent(cfg.owner)}/${encodeURIComponent(cfg.repo)}/actions/runs?head_sha=${encodeURIComponent(commitSha)}&per_page=10`;
-        const resp = await fetch(url, {
-          method: 'GET',
-          cache: 'no-store',
-          headers: {
-            Accept: 'application/vnd.github+json',
-            Authorization: `Bearer ${cfg.token}`,
-            'X-GitHub-Api-Version': '2022-11-28'
-          }
-        });
-
-        if (resp.status === 403 || resp.status === 404) {
-          clearPushJobTimers(slotKey);
-          cur.phase = 'live';
-          cur.label = 'Pushed ✓';
-          cur.detail = `Committed ${shortSha} (add Actions: Read-only to track Pages build)`;
-          syncAllPushStatusUI();
-          showToast(`Pushed ${targetPath} (${shortSha})`);
-          return;
-        }
-
-        if (resp.ok) {
-          const json = await resp.json();
-          const runs = Array.isArray(json && json.workflow_runs) ? json.workflow_runs : [];
-          const pagesRun = runs.find((r) => {
-            const n = String((r && r.name) || '').toLowerCase();
-            const p = String((r && r.path) || '').toLowerCase();
-            return n.includes('pages') || p.includes('pages');
-          }) || runs[0] || null;
-
-          if (pagesRun) {
-            const st = String(pagesRun.status || '').toLowerCase();
-            const conc = String(pagesRun.conclusion || '').toLowerCase();
-            const sec = Math.max(1, Math.floor((Date.now() - startedAt) / 1000));
-
-            if (st === 'completed') {
-              clearPushJobTimers(slotKey);
-              if (conc === 'success') {
-                cur.phase = 'live';
-                cur.label = 'Live ✓';
-                cur.detail = `${targetPath} is live on GitHub Pages (${sec}s · ${shortSha}) — reload to apply`;
-                syncAllPushStatusUI();
-                showToast(`${targetPath} is Live ✓`);
-              } else {
-                cur.phase = 'error';
-                cur.label = 'Build failed';
-                cur.detail = `GitHub Pages build ${conc || 'failed'} (${shortSha})`;
-                syncAllPushStatusUI();
-                showToast(`Pages build ${conc || 'failed'}`);
-              }
-              return;
-            } else if (st === 'in_progress') {
-              cur.phase = 'building';
-              cur.label = `Building ${sec}s`;
-              cur.detail = `GitHub Pages building ${targetPath} (${shortSha})…`;
-              syncAllPushStatusUI();
-            } else {
-              cur.phase = 'queued';
-              cur.label = `Queued ${sec}s`;
-              cur.detail = `GitHub Pages queued (${shortSha})…`;
-              syncAllPushStatusUI();
-            }
-          }
-        }
-      } catch (_) {}
-
-      if (pollCount >= MAX_POLLS) {
-        clearPushJobTimers(slotKey);
-        cur.phase = 'live';
-        cur.label = 'Pushed ✓';
-        cur.detail = `Committed ${shortSha} (Pages status timed out — check repo)`;
-        syncAllPushStatusUI();
-        return;
-      }
-
-      cur.pollTimer = setTimeout(pollOnce, 4000);
-    };
-
-    job.pollTimer = setTimeout(pollOnce, 3000);
-  }
-
-  async function executeGithubPush({ slotKey, targetPath, content, sourceLabel, backupId = null }) {
-    const cfg = parseGithubRepoConfig();
-    if (cfg.error) {
-      showToast(cfg.error);
-      if (devToolsDom && !state.devTools.ghAccordionOpen) {
-        state.devTools.ghAccordionOpen = true;
-        renderDevToolsUI();
-      }
-      return;
-    }
-
-    const prevJob = state.devTools.pushJobs[slotKey];
-    if (prevJob && (prevJob.phase === 'uploading' || prevJob.phase === 'queued' || prevJob.phase === 'building')) {
-      showToast(`Push for ${targetPath} is already in progress`);
-      return;
-    }
-
-    clearPushJobTimers(slotKey);
-    state.devTools.backupPushJob = backupId ? { id: backupId, slot: slotKey } : { id: null, slot: null };
-    state.devTools.pushJobs[slotKey] = {
-      phase: 'uploading',
-      label: 'Uploading…',
-      detail: `Uploading ${targetPath} to ${cfg.fullRepo} (${cfg.branch})…`,
-      commitSha: '',
-      startedAt: Date.now(),
-      pollTimer: null,
-      tickTimer: null
-    };
-    syncAllPushStatusUI();
-
-    const ghHeaders = {
-      Accept: 'application/vnd.github+json',
-      Authorization: `Bearer ${cfg.token}`,
-      'X-GitHub-Api-Version': '2022-11-28'
-    };
-    const encodedPath = targetPath.split('/').map((seg) => encodeURIComponent(seg)).join('/');
-    const contentsUrl = `https://api.github.com/repos/${encodeURIComponent(cfg.owner)}/${encodeURIComponent(cfg.repo)}/contents/${encodedPath}`;
-
-    try {
-      // 1) Fetch current file SHA (needed to overwrite existing file)
-      let existingSha = null;
-      const getResp = await fetch(`${contentsUrl}?ref=${encodeURIComponent(cfg.branch)}`, {
-        method: 'GET',
-        cache: 'no-store',
-        headers: ghHeaders
-      });
-
-      if (getResp.ok) {
-        const getJson = await getResp.json();
-        if (getJson && typeof getJson.sha === 'string') {
-          existingSha = getJson.sha;
-        }
-      } else if (getResp.status !== 404) {
-        const errDetail = await parseResponseErrorText(getResp);
-        throw new Error(`GitHub GET ${getResp.status}: ${errDetail || 'check token/repo'}`);
-      }
-
-      // 2) Commit UTF-8 Base64 content
-      const b64 = utf8ToBase64(content);
-      const putBody = {
-        message: `Update ${targetPath} (${sourceLabel})`,
-        content: b64,
-        branch: cfg.branch
-      };
-      if (existingSha) putBody.sha = existingSha;
-
-      const putResp = await fetch(contentsUrl, {
-        method: 'PUT',
-        headers: Object.assign({ 'Content-Type': 'application/json' }, ghHeaders),
-        body: JSON.stringify(putBody)
-      });
-
-      if (!putResp.ok) {
-        const errDetail = await parseResponseErrorText(putResp);
-        throw new Error(`GitHub PUT ${putResp.status}: ${errDetail || 'push rejected'}`);
-      }
-
-      const putJson = await putResp.json();
-      const commitSha = (putJson && putJson.commit && putJson.commit.sha) || '';
-      if (!commitSha) {
-        state.devTools.pushJobs[slotKey].phase = 'live';
-        state.devTools.pushJobs[slotKey].label = 'Pushed ✓';
-        state.devTools.pushJobs[slotKey].detail = `Committed ${targetPath} to ${cfg.branch}`;
-        syncAllPushStatusUI();
-        showToast(`Pushed: ${targetPath}`);
-        return;
-      }
-
-      startGithubDeployPolling(slotKey, cfg, targetPath, commitSha);
-    } catch (err) {
-      clearPushJobTimers(slotKey);
-      const msg = err && err.message ? err.message : 'GitHub push failed';
-      state.devTools.pushJobs[slotKey].phase = 'error';
-      state.devTools.pushJobs[slotKey].label = 'Push failed';
-      state.devTools.pushJobs[slotKey].detail = msg;
-      syncAllPushStatusUI();
-      showToast(msg);
-    }
-  }
-
-  function requestPushSlotToGithub(slotKey) {
-    const slotObj = state.devTools.files[slotKey];
-    if (!slotObj || !slotObj.file || typeof slotObj.file.content !== 'string') {
-      showToast('No file loaded');
-      return;
-    }
-    const cfg = parseGithubRepoConfig();
-    if (cfg.error) {
-      showToast(cfg.error);
-      if (!drawer.classList.contains('open')) openDrawer();
-      state.devTools.accordionOpen = true;
-      state.devTools.ghAccordionOpen = true;
-      renderDevToolsUI();
-      return;
-    }
-    const f = slotObj.file;
-    const sizeStr = formatDevFileSizeKB(f.content);
-    openDevConfirmModal({
-      title: `Push ${slotObj.targetPath}?`,
-      descHtml: `Загрузить <code>${escapeHtml(f.name)}</code> (${escapeHtml(sizeStr)}) в <code>${escapeHtml(cfg.fullRepo)}</code> (ветка <code>${escapeHtml(cfg.branch)}</code>) как <code>${escapeHtml(slotObj.targetPath)}</code>?`,
-      confirmLabel: 'Push',
-      onConfirm: () => {
-        executeGithubPush({
-          slotKey,
-          targetPath: slotObj.targetPath,
-          content: f.content,
-          sourceLabel: `via PWA · ${formatHHMMSS(new Date())}`
-        });
-      }
-    });
-  }
-
-  function requestPushBackupToGithub(bkp) {
-    if (!bkp || typeof bkp.content !== 'string') return;
-    const slotKey = bkp.slot === 'html' ? 'html' : 'js';
-    const targetPath = state.devTools.files[slotKey].targetPath;
-    const cfg = parseGithubRepoConfig();
-    if (cfg.error) {
-      showToast(cfg.error);
-      state.devTools.ghAccordionOpen = true;
-      renderDevToolsUI();
-      return;
-    }
-    const sizeStr = formatDevFileSizeKB(bkp.content);
-    openDevConfirmModal({
-      title: `Push backup → ${targetPath}?`,
-      descHtml: `Перезаписать <code>${escapeHtml(targetPath)}</code> в <code>${escapeHtml(cfg.fullRepo)}</code> (<code>${escapeHtml(cfg.branch)}</code>) бэкапом <code>${escapeHtml(bkp.name)}</code> от <strong>${escapeHtml(bkp.time)}</strong> (${escapeHtml(sizeStr)})?`,
-      confirmLabel: 'Push',
-      onConfirm: () => {
-        executeGithubPush({
-          slotKey,
-          targetPath,
-          content: bkp.content,
-          sourceLabel: `backup ${bkp.time}`,
-          backupId: bkp.id
-        });
-      }
-    });
-  }
-
-  /* ---- Live Local Preview Sandbox (Isolated Preview_DB + Error Bridge) ---- */
-  const PREVIEW_DB_NAME = 'OpenRouterPWA_Preview_DB';
-  let devPreviewDom = null;
-  let devPreviewMsgListenerBound = false;
-
-  function openPreviewDB() {
-    return new Promise((resolve, reject) => {
-      if (!window.indexedDB) {
-        reject(new Error('IndexedDB unavailable'));
-        return;
-      }
-      const req = indexedDB.open(PREVIEW_DB_NAME, DB_VERSION);
-      req.onupgradeneeded = (e) => {
-        const db = e.target.result;
-        if (!db.objectStoreNames.contains('kv')) db.createObjectStore('kv', { keyPath: 'key' });
-        if (!db.objectStoreNames.contains('chats')) db.createObjectStore('chats', { keyPath: 'id' });
-        if (!db.objectStoreNames.contains('ttsCache')) db.createObjectStore('ttsCache', { keyPath: 'key' });
-      };
-      req.onsuccess = () => resolve(req.result);
-      req.onerror = () => reject(req.error || new Error('Preview DB open error'));
-    });
-  }
-
-  async function syncApiKeysToPreviewDB() {
-    if (!state.devTools.previewSyncKeys) return;
-    let db = null;
-    try {
-      db = await openPreviewDB();
-      const existing = await new Promise((resolve) => {
-        const tx = db.transaction('kv', 'readonly');
-        const req = tx.objectStore('kv').get('settings');
-        req.onsuccess = () => resolve(req.result && req.result.value ? req.result.value : null);
-        req.onerror = () => resolve(null);
-      });
-      const nextSettings = Object.assign({}, existing || {}, {
-        provider: state.provider,
-        apiKeys: {
-          openrouter: state.apiKeys.openrouter || '',
-          customUrl: state.apiKeys.customUrl || '',
-          elevenlabs: state.apiKeys.elevenlabs || ''
-        }
-      });
-      await new Promise((resolve) => {
-        const tx = db.transaction('kv', 'readwrite');
-        tx.objectStore('kv').put({ key: 'settings', value: nextSettings });
-        tx.oncomplete = () => resolve(true);
-        tx.onerror = () => resolve(false);
-      });
-    } catch (_) {
-    } finally {
-      if (db) {
-        try { db.close(); } catch (_) {}
-      }
-    }
-  }
-
-  function deletePreviewDB() {
-    return new Promise((resolve) => {
-      if (!window.indexedDB) { resolve(false); return; }
-      try {
-        const req = indexedDB.deleteDatabase(PREVIEW_DB_NAME);
-        req.onsuccess = () => resolve(true);
-        req.onerror = () => resolve(false);
-        req.onblocked = () => resolve(true);
-      } catch (_) {
-        resolve(false);
-      }
-    });
-  }
-
-  function revokePreviewBlobUrl() {
-    const pv = state.devTools.preview;
-    if (pv && pv.jsBlobUrl) {
-      try { URL.revokeObjectURL(pv.jsBlobUrl); } catch (_) {}
-      pv.jsBlobUrl = null;
-    }
-  }
-
-  function isolatePreviewJsCode(rawJs) {
-    // Redirect production IndexedDB name to isolated Preview DB so sandbox never touches live data
-    let code = String(rawJs || '');
-    code = code.replace(
-      /(const|let|var)\s+DB_NAME\s*=\s*(['"])OpenRouterPWA_DB\2/g,
-      `$1 DB_NAME = '${PREVIEW_DB_NAME}'`
-    );
-    return code;
-  }
-
-  function buildPreviewBootstrapSnippet(token, jsBlobUrl) {
-    const safeToken = JSON.stringify(String(token || ''));
-    const safeBlobUrl = JSON.stringify(String(jsBlobUrl || ''));
-    const bootstrapJs = [
-      '(function(){',
-      '  window.__IS_DEV_PREVIEW__ = true;',
-      `  var TOKEN = ${safeToken};`,
-      `  var BLOB_URL = ${safeBlobUrl};`,
-      '  try {',
-      '    Object.defineProperty(window.navigator, "standalone", { configurable: true, get: function(){ return false; } });',
-      '  } catch(_) {}',
-      '  function cleanSrc(s){',
-      '    if (!s) return "";',
-      '    var str = String(s);',
-      '    if (BLOB_URL && str.indexOf(BLOB_URL) !== -1) return str.split(BLOB_URL).join("app.js");',
-      '    return str.replace(/blob:https?:\\/\\/[^\\s:)]+/g, "app.js");',
-      '  }',
-      '  function send(kind, message, line, col, stack){',
-      '    try {',
-      '      window.parent.postMessage({',
-      '        type: "__DEV_PREVIEW_ERR__",',
-      '        token: TOKEN,',
-      '        kind: kind || "Error",',
-      '        message: cleanSrc(message || "Unknown error").slice(0, 1200),',
-      '        line: Number(line) || 0,',
-      '        col: Number(col) || 0,',
-      '        stack: cleanSrc(stack || "").slice(0, 1400)',
-      '      }, "*");',
-      '    } catch(_) {}',
-      '  }',
-      '  window.addEventListener("error", function(ev){',
-      '    var msg = (ev && ev.message) || (ev && ev.error && ev.error.message) || "Runtime Error";',
-      '    var st = (ev && ev.error && ev.error.stack) ? String(ev.error.stack) : "";',
-      '    send("Error", msg, ev && ev.lineno, ev && ev.colno, st);',
-      '  });',
-      '  window.addEventListener("unhandledrejection", function(ev){',
-      '    var r = ev && ev.reason;',
-      '    var msg = (r && r.message) ? r.message : String(r || "Unhandled Promise Rejection");',
-      '    var st = (r && r.stack) ? String(r.stack) : "";',
-      '    send("Promise", msg, 0, 0, st);',
-      '  });',
-      '  var origErr = console.error;',
-      '  console.error = function(){',
-      '    try {',
-      '      var parts = [];',
-      '      for (var i = 0; i < arguments.length; i++) {',
-      '        var a = arguments[i];',
-      '        if (a && a.stack) parts.push(String(a.stack));',
-      '        else if (typeof a === "object") { try { parts.push(JSON.stringify(a)); } catch(_) { parts.push(String(a)); } }',
-      '        else parts.push(String(a));',
-      '      }',
-      '      send("console.error", parts.join(" "), 0, 0, "");',
-      '    } catch(_) {}',
-      '    if (typeof origErr === "function") return origErr.apply(console, arguments);',
-      '  };',
-      '})();'
-    ].join('\n');
-
-    const previewFixCss = [
-      '<style id="__devPreviewFixStyles">',
-      '  :root { --safe-top: 0px !important; --safe-bottom: 0px !important; }',
-      '  html, body { height: 100% !important; min-height: 100% !important; }',
-      '  .app-shell { top: 0 !important; bottom: 0 !important; height: 100% !important; }',
-      '  .bottom-dock { padding-bottom: 14px !important; }',
-      '</style>'
-    ].join('\n');
-
-    return `<script>${bootstrapJs}<\/script>\n${previewFixCss}`;
-  }
-
-  function assemblePreviewSrcdoc(rawHtml, rawJs, token) {
-    const isolatedJs = isolatePreviewJsCode(rawJs);
-    const jsBlob = new Blob([isolatedJs], { type: 'application/javascript;charset=utf-8' });
-    const jsBlobUrl = URL.createObjectURL(jsBlob);
-    revokePreviewBlobUrl();
-    state.devTools.preview.jsBlobUrl = jsBlobUrl;
-
-    let html = String(rawHtml || '');
-
-    // 1) Neutralize iOS pre-body standalone height-lock script so iframe fits cleanly
-    html = html.replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, (tag) => {
-      if (tag.includes('ios-standalone') && tag.includes('--pwa-screen-h')) {
-        return '<!-- ios-standalone lock disabled in Live Preview -->';
-      }
-      return tag;
-    });
-
-    // 2) Replace the ./app.js loader script (either dynamic inline or <script src="./app.js...">) with our Blob URL
-    let replacedLoader = false;
-    html = html.replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, (tag) => {
-      if (/(?:\.\/)?app[0-9a-zA-Z_-]*\.js\b/i.test(tag)) {
-        replacedLoader = true;
-        return `<script src="${jsBlobUrl}"><\/script>`;
-      }
-      return tag;
-    });
-
-    if (!replacedLoader) {
-      if (/<\/body>/i.test(html)) {
-        html = html.replace(/<\/body>/i, `<script src="${jsBlobUrl}"><\/script>\n</body>`);
-      } else {
-        html += `\n<script src="${jsBlobUrl}"><\/script>`;
-      }
-    }
-
-    // 3) Inject <base> (if missing) + error bridge + viewport fix CSS right after <head>
-    const hasBase = /<base\b/i.test(html);
-    const baseHref = escapeHtml(window.location.href.split('#')[0].split('?')[0]);
-    const baseTag = hasBase ? '' : `<base href="${baseHref}">\n`;
-    const headInject = `${baseTag}${buildPreviewBootstrapSnippet(token, jsBlobUrl)}\n`;
-
-    if (/<head\b[^>]*>/i.test(html)) {
-      html = html.replace(/<head\b[^>]*>/i, (m) => `${m}\n${headInject}`);
-    } else {
-      html = `${headInject}${html}`;
-    }
-
-    return html;
-  }
-
-  async function resolvePreviewSources() {
-    const dt = state.devTools;
-    const htmlSlotFile = dt.files.html && dt.files.html.file;
-    const jsSlotFile = dt.files.js && dt.files.js.file;
-
-    let htmlText = htmlSlotFile && typeof htmlSlotFile.content === 'string' ? htmlSlotFile.content : '';
-    let jsText = jsSlotFile && typeof jsSlotFile.content === 'string' ? jsSlotFile.content : '';
-
-    if (!htmlText) {
-      if (dt.preview.liveHtmlCache) {
-        htmlText = dt.preview.liveHtmlCache;
-      } else {
-        try {
-          const resp = await fetch(`./index.html?preview_src=${Date.now()}`, { cache: 'no-store' });
-          if (resp.ok) {
-            htmlText = await resp.text();
-            dt.preview.liveHtmlCache = htmlText;
-          }
-        } catch (_) {}
-      }
-    }
-
-    if (!jsText) {
-      if (dt.preview.liveJsCache) {
-        jsText = dt.preview.liveJsCache;
-      } else {
-        try {
-          const resp = await fetch(`./app.js?preview_src=${Date.now()}`, { cache: 'no-store' });
-          if (resp.ok) {
-            jsText = await resp.text();
-            dt.preview.liveJsCache = jsText;
-          }
-        } catch (_) {}
-      }
-    }
-
-    if (!htmlText) {
-      throw new Error('Could not load index.html — upload index.html in Developer Tools');
-    }
-    if (!jsText) {
-      throw new Error('Could not load app.js — upload app.js in Developer Tools');
-    }
-
-    const badgeParts = [];
-    if (htmlSlotFile) badgeParts.push('HTML*');
-    else badgeParts.push('HTML');
-    if (jsSlotFile) badgeParts.push('JS*');
-    else badgeParts.push('JS');
-
-    return {
-      htmlText,
-      jsText,
-      tagLabel: badgeParts.join(' + ')
-    };
-  }
-
-  function renderPreviewErrorsUI() {
-    if (!devPreviewDom) return;
-    const pv = state.devTools.preview;
-    const count = pv.errors.length;
-
-    devPreviewDom.errorsBtn.textContent = `Errors (${count})`;
-    devPreviewDom.errorsBtn.classList.toggle('has-errors', count > 0);
-    devPreviewDom.consoleEl.classList.toggle('open', Boolean(pv.errorsOpen));
-    devPreviewDom.sendErrBtn.disabled = count === 0;
-    devPreviewDom.clearErrBtn.disabled = count === 0;
-
-    devPreviewDom.consoleList.innerHTML = '';
-    if (count === 0) {
-      devPreviewDom.consoleList.innerHTML = '<div class="dev-pv-console-empty">No runtime errors captured</div>';
-      return;
-    }
-
-    pv.errors.forEach((err, idx) => {
-      const item = document.createElement('div');
-      item.className = 'dev-pv-err-item';
-      const loc = err.line ? `app.js:${err.line}${err.col ? `:${err.col}` : ''}` : err.kind;
-      item.innerHTML = `
-        <div class="dev-pv-err-meta">
-          <span>#${idx + 1} · ${escapeHtml(err.kind)} · ${escapeHtml(loc)}</span>
-          <span>${escapeHtml(err.time)}</span>
-        </div>
-        <div class="dev-pv-err-msg">${escapeHtml(err.message)}</div>
-        ${err.stack ? `<div class="dev-pv-err-stack">${escapeHtml(err.stack)}</div>` : ''}
-      `;
-      devPreviewDom.consoleList.appendChild(item);
-    });
-  }
-
-  function sendPreviewErrorsToAI() {
-    const errs = state.devTools.preview.errors || [];
-    if (errs.length === 0) return;
-
-    const lines = [
-      'Runtime errors captured in Live Preview sandbox (fix these in the active file):',
-      ''
-    ];
-    errs.slice(0, 12).forEach((e, idx) => {
-      const loc = e.line ? ` (line ${e.line}${e.col ? `:${e.col}` : ''})` : '';
-      lines.push(`${idx + 1}. [${e.kind}]${loc}: ${e.message}`);
-      if (e.stack) {
-        const shortStack = e.stack.split('\n').slice(0, 4).join('\n');
-        lines.push(shortStack);
-      }
-    });
-
-    closeDevPreview();
-    closeDrawer();
-    const report = lines.join('\n').trim();
-    const existing = chatInput.value.trim();
-    chatInput.value = existing ? `${existing}\n\n${report}` : report;
-    updateComposerLayout();
-    syncSendButton();
-    chatInput.focus();
-    showToast(`Added ${errs.length} preview error(s) to input`);
-  }
-
-  function openPreviewPushPicker() {
-    const hasHtml = Boolean(state.devTools.files.html && state.devTools.files.html.file);
-    const hasJs = Boolean(state.devTools.files.js && state.devTools.files.js.file);
-    if (!hasHtml && !hasJs) {
-      showToast('No local files loaded to push');
-      return;
-    }
-    if (hasHtml && !hasJs) {
-      requestPushSlotToGithub('html');
-      return;
-    }
-    if (hasJs && !hasHtml) {
-      requestPushSlotToGithub('js');
-      return;
-    }
-
-    // Both slots loaded: show clean stacked chooser modal
-    ensureDevConfirmModal();
-    devConfirmPendingCb = null;
-    const card = devConfirmModalEl.querySelector('.dev-modal-card');
-    const titleEl = card.querySelector('#devModalTitle');
-    const descEl = card.querySelector('#devModalDesc');
-    const actionsEl = card.querySelector('.dev-modal-actions');
-
-    titleEl.textContent = 'Push to GitHub';
-    descEl.innerHTML = 'Выбери, какой файл запушить в репозиторий:';
-    actionsEl.classList.add('is-stacked');
-    actionsEl.innerHTML = `
-      <button type="button" class="dev-modal-btn is-confirm" id="devPickPushJsBtn">Push app.js (${escapeHtml(state.devTools.files.js.file.name)})</button>
-      <button type="button" class="dev-modal-btn is-confirm" id="devPickPushHtmlBtn">Push index.html (${escapeHtml(state.devTools.files.html.file.name)})</button>
-      <button type="button" class="dev-modal-btn is-cancel" id="devPickCancelBtn">Cancel</button>
-    `;
-
-    actionsEl.querySelector('#devPickPushJsBtn').addEventListener('click', () => {
-      closeDevConfirmModal();
-      requestPushSlotToGithub('js');
-    });
-    actionsEl.querySelector('#devPickPushHtmlBtn').addEventListener('click', () => {
-      closeDevConfirmModal();
-      requestPushSlotToGithub('html');
-    });
-    actionsEl.querySelector('#devPickCancelBtn').addEventListener('click', () => {
-      closeDevConfirmModal();
-    });
-
-    devConfirmModalEl.classList.add('open');
-  }
-
-  function ensureDevPreviewOverlay() {
-    if (devPreviewDom) return;
-
-    const el = document.createElement('div');
-    el.className = 'dev-preview-overlay';
-    el.id = 'devPreviewOverlay';
-    el.setAttribute('role', 'dialog');
-    el.setAttribute('aria-label', 'Live Preview Sandbox');
-    el.innerHTML = `
-      <div class="dev-preview-bar">
-        <div class="dev-preview-bar-left">
-          <button type="button" class="dev-pv-btn" id="devPvCloseBtn">Close</button>
-          <span class="dev-pv-tag" id="devPvTag">Preview</span>
-        </div>
-        <div class="dev-preview-bar-right">
-          <button type="button" class="dev-pv-btn" id="devPvErrorsBtn">Errors (0)</button>
-          <button type="button" class="dev-pv-btn is-icon" id="devPvReloadBtn" aria-label="Reload Preview" title="Reload">↻</button>
-          <button type="button" class="dev-pv-btn is-primary" id="devPvPushBtn">Push</button>
-        </div>
-      </div>
-      <div class="dev-preview-stage">
-        <div class="dev-preview-console" id="devPvConsole">
-          <div class="dev-pv-console-head">
-            <span class="dev-pv-console-title">Preview Console · Isolated DB</span>
-            <div class="dev-pv-console-actions">
-              <button type="button" class="dev-pv-console-btn is-send" id="devPvSendErrBtn" disabled>Send to AI</button>
-              <button type="button" class="dev-pv-console-btn" id="devPvClearErrBtn" disabled>Clear</button>
-              <button type="button" class="dev-pv-console-btn" id="devPvResetDbBtn">Reset DB</button>
-            </div>
-          </div>
-          <div class="dev-pv-console-list" id="devPvConsoleList"></div>
-        </div>
-        <iframe
-          class="dev-preview-iframe"
-          id="devPvIframe"
-          title="Live Local Preview"
-          allow="microphone; autoplay; clipboard-write"
-        ></iframe>
-      </div>
-    `;
-    document.body.appendChild(el);
-
-    devPreviewDom = {
-      overlay: el,
-      closeBtn: el.querySelector('#devPvCloseBtn'),
-      tagEl: el.querySelector('#devPvTag'),
-      errorsBtn: el.querySelector('#devPvErrorsBtn'),
-      reloadBtn: el.querySelector('#devPvReloadBtn'),
-      pushBtn: el.querySelector('#devPvPushBtn'),
-      consoleEl: el.querySelector('#devPvConsole'),
-      consoleList: el.querySelector('#devPvConsoleList'),
-      sendErrBtn: el.querySelector('#devPvSendErrBtn'),
-      clearErrBtn: el.querySelector('#devPvClearErrBtn'),
-      resetDbBtn: el.querySelector('#devPvResetDbBtn'),
-      iframe: el.querySelector('#devPvIframe')
-    };
-
-    devPreviewDom.closeBtn.addEventListener('click', () => closeDevPreview());
-    devPreviewDom.errorsBtn.addEventListener('click', () => {
-      state.devTools.preview.errorsOpen = !state.devTools.preview.errorsOpen;
-      renderPreviewErrorsUI();
-    });
-    devPreviewDom.reloadBtn.addEventListener('click', () => {
-      reloadDevPreviewIframe();
-    });
-    devPreviewDom.pushBtn.addEventListener('click', () => {
-      openPreviewPushPicker();
-    });
-    devPreviewDom.sendErrBtn.addEventListener('click', () => {
-      sendPreviewErrorsToAI();
-    });
-    devPreviewDom.clearErrBtn.addEventListener('click', () => {
-      state.devTools.preview.errors = [];
-      renderPreviewErrorsUI();
-    });
-    devPreviewDom.resetDbBtn.addEventListener('click', async () => {
-      devPreviewDom.iframe.removeAttribute('srcdoc');
-      revokePreviewBlobUrl();
-      await deletePreviewDB();
-      showToast('Preview DB cleared');
-      reloadDevPreviewIframe();
-    });
-
-    if (!devPreviewMsgListenerBound) {
-      devPreviewMsgListenerBound = true;
-      window.addEventListener('message', (ev) => {
-        const data = ev && ev.data;
-        if (!data || data.type !== '__DEV_PREVIEW_ERR__') return;
-        const pv = state.devTools.preview;
-        if (!pv.open || !pv.token || data.token !== pv.token) return;
-        pv.errors.push({
-          kind: String(data.kind || 'Error'),
-          message: String(data.message || 'Unknown error'),
-          line: Number(data.line) || 0,
-          col: Number(data.col) || 0,
-          stack: String(data.stack || ''),
-          time: formatHHMMSS(new Date())
-        });
-        if (pv.errors.length > 50) pv.errors.shift();
-        renderPreviewErrorsUI();
-      });
-    }
-  }
-
-  function isDevPreviewOpen() {
-    return Boolean(state.devTools.preview && state.devTools.preview.open);
-  }
-
-  async function reloadDevPreviewIframe() {
-    ensureDevPreviewOverlay();
-    const pv = state.devTools.preview;
-    pv.errors = [];
-    pv.errorsOpen = false;
-    pv.token = 'pv-' + Date.now() + '-' + Math.floor(Math.random() * 100000);
-    renderPreviewErrorsUI();
-
-    try {
-      const { htmlText, jsText, tagLabel } = await resolvePreviewSources();
-      if (!pv.open) return;
-      devPreviewDom.tagEl.textContent = tagLabel;
-
-      await syncApiKeysToPreviewDB();
-      if (!pv.open) return;
-
-      const srcdoc = assemblePreviewSrcdoc(htmlText, jsText, pv.token);
-      devPreviewDom.iframe.removeAttribute('src');
-      devPreviewDom.iframe.srcdoc = srcdoc;
-    } catch (err) {
-      const msg = err && err.message ? err.message : 'Failed to launch Preview';
-      pv.errors.push({
-        kind: 'Preview',
-        message: msg,
-        line: 0,
-        col: 0,
-        stack: '',
-        time: formatHHMMSS(new Date())
-      });
-      pv.errorsOpen = true;
-      renderPreviewErrorsUI();
-      showToast(msg);
-    }
-  }
-
-  async function openDevPreview() {
-    if (window.__IS_DEV_PREVIEW__) {
-      showToast('Already running inside Live Preview');
-      return;
-    }
-    if (state.micState !== 'idle') return;
-
-    closePopover();
-    closeContextMenu();
-    setBottomPanel(null);
-    stopActivePlayback();
-    if (document.activeElement && document.activeElement.blur) {
-      document.activeElement.blur();
-    }
-
-    ensureDevPreviewOverlay();
-    state.devTools.preview.open = true;
-    devPreviewDom.overlay.classList.add('open');
-    await reloadDevPreviewIframe();
-  }
-
-  function closeDevPreview() {
-    const pv = state.devTools.preview;
-    pv.open = false;
-    pv.errorsOpen = false;
-    pv.token = '';
-    if (devPreviewDom) {
-      devPreviewDom.overlay.classList.remove('open');
-      devPreviewDom.consoleEl.classList.remove('open');
-      devPreviewDom.iframe.removeAttribute('srcdoc');
-      devPreviewDom.iframe.src = 'about:blank';
-    }
-    revokePreviewBlobUrl();
-  }
-
-  /* ---- Drawer UI Sync & Construction ---- */
-  function syncDevToolsDisabledState() {
-    if (!devToolsDom) return;
-    const locked = state.micState !== 'idle';
-    const devOff = !state.devTools.patchMode;
-    const bodyLocked = locked || devOff;
-
-    if (devToolsDom.toggleBtn) devToolsDom.toggleBtn.disabled = locked;
-    if (devToolsDom.accBtn) devToolsDom.accBtn.classList.toggle('is-dev-off', devOff);
-    if (devToolsDom.toolsBody) devToolsDom.toolsBody.classList.toggle('is-dev-disabled', devOff);
-
-    const anySlotLoaded = Boolean(
-      (state.devTools.files.html && state.devTools.files.html.file) ||
-      (state.devTools.files.js && state.devTools.files.js.file)
-    );
-    if (devToolsDom.previewLaunchBtn) devToolsDom.previewLaunchBtn.disabled = bodyLocked || !anySlotLoaded;
-    if (devToolsDom.previewKeysBtn) devToolsDom.previewKeysBtn.disabled = bodyLocked;
-    ['html', 'js'].forEach((sk) => {
-      const sDom = devToolsDom.slots[sk];
-      const hasFile = Boolean(state.devTools.files[sk].file);
-      const job = state.devTools.pushJobs[sk];
-      const busy = job && (job.phase === 'uploading' || job.phase === 'queued' || job.phase === 'building');
-      if (sDom.inAiBtn) sDom.inAiBtn.disabled = bodyLocked;
-      if (sDom.uploadBtn) sDom.uploadBtn.disabled = bodyLocked;
-      if (sDom.downloadBtn) sDom.downloadBtn.disabled = bodyLocked || !hasFile;
-      if (sDom.backupBtn) sDom.backupBtn.disabled = bodyLocked || !hasFile;
-      if (sDom.deleteBtn) sDom.deleteBtn.disabled = bodyLocked || !hasFile;
-      if (sDom.pushBtn) sDom.pushBtn.disabled = bodyLocked || !hasFile || busy;
-    });
-
-    if (devToolsDom.ghTrigger) devToolsDom.ghTrigger.disabled = bodyLocked;
-    if (devToolsDom.ghTokenInput) devToolsDom.ghTokenInput.disabled = bodyLocked;
-    if (devToolsDom.ghTokenEyeBtn) devToolsDom.ghTokenEyeBtn.disabled = bodyLocked;
-    if (devToolsDom.ghRepoInput) devToolsDom.ghRepoInput.disabled = bodyLocked;
-    if (devToolsDom.ghBranchInput) devToolsDom.ghBranchInput.disabled = bodyLocked;
-
-    if (devToolsDom.backupsList) {
-      devToolsDom.backupsList.querySelectorAll('button').forEach((b) => {
-        if (b.dataset.bkpPushSlot) {
-          const j = state.devTools.pushJobs[b.dataset.bkpPushSlot];
-          const busy = j && (j.phase === 'uploading' || j.phase === 'queued' || j.phase === 'building');
-          b.disabled = bodyLocked || Boolean(busy);
-        } else {
-          b.disabled = bodyLocked;
-        }
-      });
-    }
-  }
-
-  function renderDevToolsUI() {
-    ensureDevToolsAccordion();
-    if (!devToolsDom) return;
-
-    const dt = state.devTools;
-    const ctx = getActiveDevContextState();
-
-    // Sync accordion open states
-    devToolsDom.accBtn.classList.toggle('open', Boolean(dt.accordionOpen));
-    devToolsDom.accCollapse.classList.toggle('open', Boolean(dt.accordionOpen));
-    devToolsDom.accBtn.setAttribute('aria-expanded', String(Boolean(dt.accordionOpen)));
-
-    devToolsDom.ghTrigger.classList.toggle('open', Boolean(dt.ghAccordionOpen));
-    devToolsDom.ghCollapse.classList.toggle('open', Boolean(dt.ghAccordionOpen));
-    devToolsDom.ghTrigger.setAttribute('aria-expanded', String(Boolean(dt.ghAccordionOpen)));
-
-    if (devToolsDom.hdrBadge) {
-      let badgeText = '';
-      if (dt.patchMode) {
-        if (ctx.htmlFile && ctx.jsFile) badgeText = 'HTML+JS';
-        else if (ctx.jsFile) badgeText = 'JS';
-        else if (ctx.htmlFile) badgeText = 'HTML';
-        else badgeText = 'NO FILES';
-      }
-      devToolsDom.hdrBadge.textContent = badgeText;
-      devToolsDom.hdrBadge.classList.toggle('visible', Boolean(dt.patchMode));
-      devToolsDom.hdrBadge.classList.toggle('is-live', ctx.enabled);
-    }
-
-    if (devToolsDom.toggleBtn) {
-      devToolsDom.toggleBtn.classList.toggle('is-on', Boolean(dt.patchMode));
-      devToolsDom.toggleBtn.setAttribute('aria-checked', String(Boolean(dt.patchMode)));
-    }
-
-    if (devToolsDom.previewKeysBtn) {
-      const skOn = Boolean(dt.previewSyncKeys);
-      devToolsDom.previewKeysBtn.classList.toggle('is-on', skOn);
-      devToolsDom.previewKeysBtn.setAttribute('aria-pressed', String(skOn));
-      devToolsDom.previewKeysBtn.textContent = skOn ? 'Keys ✓' : 'Keys';
-    }
-
-    // Render both slots (index.html & app.js)
-    ['html', 'js'].forEach((sk) => {
-      const slotObj = dt.files[sk];
-      const sDom = devToolsDom.slots[sk];
-      const af = slotObj && slotObj.file;
-      const hasFile = Boolean(af && typeof af.content === 'string');
-
-      if (hasFile) {
-        sDom.fileNameEl.textContent = af.name;
-        sDom.fileNameEl.classList.remove('is-empty');
-        sDom.fileSizeEl.textContent = `${formatDevFileSizeKB(af.content)} → ${slotObj.targetPath}`;
-      } else {
-        sDom.fileNameEl.textContent = 'No file loaded';
-        sDom.fileNameEl.classList.add('is-empty');
-        sDom.fileSizeEl.textContent = `target: ${slotObj.targetPath}`;
-      }
-
-      sDom.inAiBtn.classList.toggle('is-on', Boolean(slotObj.inAi));
-      sDom.inAiBtn.setAttribute('aria-pressed', String(Boolean(slotObj.inAi)));
-      sDom.inAiBtn.textContent = slotObj.inAi ? 'In AI ✓' : 'In AI';
-    });
-
-    if (devToolsDom.domMapHint) {
-      devToolsDom.domMapHint.classList.toggle('visible', Boolean(ctx.includeDomMap));
-    }
-
-    // GitHub fields sync
-    const ghCfg = parseGithubRepoConfig();
-    const ghReady = !ghCfg.error;
-    if (devToolsDom.ghStatusPill) {
-      devToolsDom.ghStatusPill.textContent = ghReady ? ghCfg.fullRepo : 'Setup';
-      devToolsDom.ghStatusPill.classList.toggle('is-ready', ghReady);
-    }
-    if (devToolsDom.ghTokenInput && document.activeElement !== devToolsDom.ghTokenInput) {
-      devToolsDom.ghTokenInput.value = dt.github.token || '';
-    }
-    if (devToolsDom.ghRepoInput && document.activeElement !== devToolsDom.ghRepoInput) {
-      devToolsDom.ghRepoInput.value = dt.github.repo || '';
-    }
-    if (devToolsDom.ghBranchInput && document.activeElement !== devToolsDom.ghBranchInput) {
-      devToolsDom.ghBranchInput.value = dt.github.branch || 'main';
-    }
-
-    // Backups list
-    if (devToolsDom.backupsList) {
-      devToolsDom.backupsList.innerHTML = '';
-      const backups = Array.isArray(dt.backups) ? dt.backups : [];
-      if (backups.length === 0) {
-        devToolsDom.backupsList.innerHTML = '<div class="dev-backups-empty">No backups</div>';
-      } else {
-        backups.forEach((bkp) => {
-          const bSlot = bkp.slot === 'html' ? 'html' : 'js';
-          const row = document.createElement('div');
-          row.className = 'dev-backup-row';
-
-          const top = document.createElement('div');
-          top.className = 'dev-backup-top';
-          top.innerHTML = `
-            <span class="dev-slot-badge">${bSlot === 'html' ? 'HTML' : 'JS'}</span>
-            <div class="dev-backup-meta">
-              <span class="dev-backup-name">${escapeHtml(bkp.name)}</span>
-              <span class="dev-backup-time">${escapeHtml(bkp.time)} · ${escapeHtml(formatDevFileSizeKB(bkp.content))}</span>
-            </div>
-          `;
-
-          const acts = document.createElement('div');
-          acts.className = 'dev-backup-actions';
-
-          const restoreBtn = document.createElement('button');
-          restoreBtn.type = 'button';
-          restoreBtn.className = 'dev-mini-btn';
-          restoreBtn.textContent = 'Restore';
-          restoreBtn.addEventListener('click', async () => {
-            if (state.micState !== 'idle' || !state.devTools.patchMode) return;
-            state.devTools.files[bSlot].file = {
-              name: bkp.name,
-              content: bkp.content,
-              updatedAt: Date.now()
-            };
-            if (state.devTools.pushJobs[bSlot].phase === 'live' || state.devTools.pushJobs[bSlot].phase === 'error') {
-              resetPushJobState(bSlot);
-            }
-            await persistDevFiles();
-            renderDevToolsUI();
-            showToast(`Restored ${bSlot.toUpperCase()}: ${bkp.name} (${bkp.time})`);
-          });
-
-          const pushBkpBtn = document.createElement('button');
-          pushBkpBtn.type = 'button';
-          pushBkpBtn.className = 'dev-mini-btn';
-          pushBkpBtn.dataset.bkpPushId = bkp.id;
-          pushBkpBtn.dataset.bkpPushSlot = bSlot;
-          pushBkpBtn.textContent = 'Push';
-          pushBkpBtn.addEventListener('click', () => {
-            if (state.micState !== 'idle' || !state.devTools.patchMode) return;
-            requestPushBackupToGithub(bkp);
-          });
-
-          const delBtn = document.createElement('button');
-          delBtn.type = 'button';
-          delBtn.className = 'dev-mini-btn is-danger';
-          delBtn.textContent = 'Delete';
-          delBtn.addEventListener('click', async () => {
-            if (state.micState !== 'idle' || !state.devTools.patchMode) return;
-            state.devTools.backups = (state.devTools.backups || []).filter((item) => item.id !== bkp.id);
-            await persistDevBackups();
-            renderDevToolsUI();
-            showToast('Backup deleted');
-          });
-
-          acts.appendChild(restoreBtn);
-          acts.appendChild(pushBkpBtn);
-          acts.appendChild(delBtn);
-          row.appendChild(top);
-          row.appendChild(acts);
-          devToolsDom.backupsList.appendChild(row);
-        });
-      }
-    }
-
-    syncAllPushStatusUI();
-    syncDevToolsDisabledState();
-  }
-
-  function buildDevSlotCardHtml(slotKey, badgeText) {
-    return `
-      <div class="dev-file-card" data-dev-slot-card="${slotKey}">
-        <div class="dev-slot-head">
-          <div class="dev-slot-title-wrap">
-            <span class="dev-slot-badge">${badgeText}</span>
-            <div class="dev-file-meta">
-              <span class="dev-file-name is-empty" id="devFileName_${slotKey}">No file loaded</span>
-              <span class="dev-file-size" id="devFileSize_${slotKey}"></span>
-            </div>
-          </div>
-          <button class="dev-inai-pill is-on" id="devInAi_${slotKey}" type="button" aria-pressed="true">In AI ✓</button>
-        </div>
-        ${slotKey === 'html' ? '<div class="dev-dommap-hint" id="devDomMapHint">HTML excluded · lightweight DOM map auto-sent to AI</div>' : ''}
-        <div class="dev-btn-row-2">
-          <button class="dev-btn is-primary" id="devUpload_${slotKey}" type="button">Upload</button>
-          <button class="dev-btn" id="devPush_${slotKey}" type="button">Push</button>
-        </div>
-        <div class="dev-btn-row-3">
-          <button class="dev-btn" id="devDownload_${slotKey}" type="button">Download</button>
-          <button class="dev-btn" id="devBackup_${slotKey}" type="button">Backup</button>
-          <button class="dev-btn is-danger" id="devDelete_${slotKey}" type="button">Delete</button>
-        </div>
-        <div class="dev-push-detail" id="devPushDetail_${slotKey}"></div>
-      </div>
-    `;
-  }
-
-  function ensureDevToolsAccordion() {
-    if (devToolsDom) return;
-    const balanceCard = balanceAccordionBtn ? balanceAccordionBtn.closest('.drawer-section-card') : null;
-    const drawerContent = drawer ? drawer.querySelector('.drawer-content') : null;
-    if (!drawerContent) return;
-
-    devFileInput = document.createElement('input');
-    devFileInput.type = 'file';
-    devFileInput.id = 'devToolsFileInput';
-    devFileInput.accept = '.js,.html,text/javascript,application/javascript,text/html';
-    devFileInput.style.display = 'none';
-    appShell.appendChild(devFileInput);
-
-    devFileInput.addEventListener('change', async () => {
-      const file = devFileInput.files && devFileInput.files[0];
-      devFileInput.value = '';
-      if (!file) return;
-      const fname = String(file.name || '').trim();
-      const targetSlot = devUploadTargetSlot === 'html' ? 'html' : 'js';
-
-      if (targetSlot === 'html' && !/\.html?$/i.test(fname)) {
-        showToast('HTML slot accepts .html files');
-        return;
-      }
-      if (targetSlot === 'js' && !/\.js$/i.test(fname)) {
-        showToast('JS slot accepts .js files');
-        return;
-      }
-      try {
-        const content = await file.text();
-        state.devTools.files[targetSlot].file = {
-          name: fname,
-          content,
-          updatedAt: Date.now()
-        };
-        if (state.devTools.pushJobs[targetSlot].phase === 'live' || state.devTools.pushJobs[targetSlot].phase === 'error') {
-          resetPushJobState(targetSlot);
-        }
-        await persistDevFiles();
-        renderDevToolsUI();
-        showToast(`Loaded ${targetSlot.toUpperCase()}: ${fname} (${formatDevFileSizeKB(content)})`);
-      } catch (_) {
-        showToast(`Failed to read ${fname}`);
-      }
-    });
-
-    const card = document.createElement('div');
-    card.className = 'drawer-section-card';
-    card.id = 'devToolsSectionCard';
-    card.innerHTML = `
-      <div class="accordion-trigger dev-acc-head" id="devAccordionBtn" role="button" tabindex="0" aria-expanded="false">
-        <span class="dev-acc-title-wrap">
-          <span class="dev-acc-title-text">Developer Tools</span>
-          <span class="dev-hdr-badge" id="devHdrBadge"></span>
-        </span>
-        <span class="accordion-trigger-right">
-          <button class="dev-hdr-check-btn" id="devPatchModeToggle" type="button" role="checkbox" aria-checked="false" aria-label="Dev Patch Mode">
-            <span class="dev-hdr-check-box">
-              <svg viewBox="0 0 24 24"><polyline points="20 6 9 17 4 12"></polyline></svg>
-            </span>
-          </button>
-          <svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"></polyline></svg>
-        </span>
-      </div>
-      <div class="accordion-collapse" id="devAccordionCollapse">
-        <div class="accordion-inner">
-          <div class="dev-tools-body" id="devToolsBody">
-
-            <div class="dev-preview-launch-row">
-              <button class="dev-preview-launch-btn" id="devPreviewLaunchBtn" type="button">
-                <svg viewBox="0 0 24 24" aria-hidden="true"><polygon points="6 4 20 12 6 20 6 4"></polygon></svg>
-                <span>Live Preview</span>
-              </button>
-              <button class="dev-keys-pill is-on" id="devPreviewKeysBtn" type="button" aria-pressed="true" title="Копировать API ключи в изолированную базу превью">Keys ✓</button>
-            </div>
-
-            ${buildDevSlotCardHtml('html', 'HTML')}
-            ${buildDevSlotCardHtml('js', 'JS')}
-
-            <div class="dev-gh-card">
-              <button class="dev-gh-trigger" id="devGhAccordionBtn" type="button" aria-expanded="false">
-                <span>GitHub Deploy</span>
-                <span class="accordion-trigger-right">
-                  <span class="dev-gh-status-pill" id="devGhStatusPill">Setup</span>
-                  <svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"></polyline></svg>
-                </span>
-              </button>
-              <div class="accordion-collapse" id="devGhAccordionCollapse">
-                <div class="accordion-inner">
-                  <div class="dev-gh-body">
-                    <div class="field-group">
-                      <label class="field-label" for="devGhTokenInput">Fine-grained Token</label>
-                      <div class="input-wrap">
-                        <input type="password" id="devGhTokenInput" placeholder="github_pat_..." autocomplete="off">
-                        <button class="eye-btn" id="devGhTokenEyeBtn" type="button" aria-label="Показать GitHub Token">
-                          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path><circle cx="12" cy="12" r="3"></circle></svg>
-                        </button>
-                      </div>
-                    </div>
-                    <div class="field-group">
-                      <label class="field-label" for="devGhRepoInput">Repository (owner/repo)</label>
-                      <div class="input-wrap">
-                        <input type="text" id="devGhRepoInput" placeholder="username/my-repo" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false">
-                      </div>
-                    </div>
-                    <div class="field-group">
-                      <label class="field-label" for="devGhBranchInput">Branch</label>
-                      <div class="input-wrap">
-                        <input type="text" id="devGhBranchInput" placeholder="main" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false">
-                      </div>
-                    </div>
-                  </div>
-                </div>
-              </div>
-            </div>
-
-            <div class="dev-backups-wrap">
-              <div class="dev-backups-title">Backups</div>
-              <div class="dev-backups-list" id="devBackupsList"></div>
-            </div>
-          </div>
-        </div>
-      </div>
-    `;
-
-    if (balanceCard && balanceCard.parentNode === drawerContent) {
-      balanceCard.insertAdjacentElement('afterend', card);
-    } else {
-      const chatSec = drawerContent.querySelector('.chat-list-section');
-      if (chatSec) drawerContent.insertBefore(card, chatSec);
-      else drawerContent.appendChild(card);
-    }
-
-    const bindSlotDom = (sk) => ({
-      fileNameEl: card.querySelector(`#devFileName_${sk}`),
-      fileSizeEl: card.querySelector(`#devFileSize_${sk}`),
-      inAiBtn: card.querySelector(`#devInAi_${sk}`),
-      uploadBtn: card.querySelector(`#devUpload_${sk}`),
-      pushBtn: card.querySelector(`#devPush_${sk}`),
-      downloadBtn: card.querySelector(`#devDownload_${sk}`),
-      backupBtn: card.querySelector(`#devBackup_${sk}`),
-      deleteBtn: card.querySelector(`#devDelete_${sk}`),
-      pushDetail: card.querySelector(`#devPushDetail_${sk}`)
-    });
-
-    devToolsDom = {
-      card,
-      accBtn: card.querySelector('#devAccordionBtn'),
-      accCollapse: card.querySelector('#devAccordionCollapse'),
-      toolsBody: card.querySelector('#devToolsBody'),
-      hdrBadge: card.querySelector('#devHdrBadge'),
-      toggleBtn: card.querySelector('#devPatchModeToggle'),
-      previewLaunchBtn: card.querySelector('#devPreviewLaunchBtn'),
-      previewKeysBtn: card.querySelector('#devPreviewKeysBtn'),
-      domMapHint: card.querySelector('#devDomMapHint'),
-      slots: {
-        html: bindSlotDom('html'),
-        js: bindSlotDom('js')
-      },
-      ghTrigger: card.querySelector('#devGhAccordionBtn'),
-      ghCollapse: card.querySelector('#devGhAccordionCollapse'),
-      ghStatusPill: card.querySelector('#devGhStatusPill'),
-      ghTokenInput: card.querySelector('#devGhTokenInput'),
-      ghTokenEyeBtn: card.querySelector('#devGhTokenEyeBtn'),
-      ghRepoInput: card.querySelector('#devGhRepoInput'),
-      ghBranchInput: card.querySelector('#devGhBranchInput'),
-      backupsList: card.querySelector('#devBackupsList')
-    };
-
-    devToolsDom.accBtn.addEventListener('click', (e) => {
-      if (state.micState !== 'idle') return;
-      if (e.target && e.target.closest && e.target.closest('#devPatchModeToggle')) return;
-      state.devTools.accordionOpen = !state.devTools.accordionOpen;
-      renderDevToolsUI();
-    });
-
-    devToolsDom.accBtn.addEventListener('keydown', (e) => {
-      if (state.micState !== 'idle' || e.target !== devToolsDom.accBtn) return;
-      if (e.key === 'Enter' || e.key === ' ') {
-        e.preventDefault();
-        state.devTools.accordionOpen = !state.devTools.accordionOpen;
-        renderDevToolsUI();
-      }
-    });
-
-    devToolsDom.ghTrigger.addEventListener('click', () => {
-      if (state.micState !== 'idle' || !state.devTools.patchMode) return;
-      state.devTools.ghAccordionOpen = !state.devTools.ghAccordionOpen;
-      renderDevToolsUI();
-    });
-
-    devToolsDom.toggleBtn.addEventListener('click', (e) => {
-      e.stopPropagation();
-      if (state.micState !== 'idle') return;
-      state.devTools.patchMode = !state.devTools.patchMode;
-      persistSettings(true);
-      renderDevToolsUI();
-      const ctx = getActiveDevContextState();
-      if (state.devTools.patchMode && !ctx.enabled) {
-        showToast('Dev Patch Mode ON · upload & enable a file');
-      } else {
-        showToast(state.devTools.patchMode ? 'Dev Patch Mode ON' : 'Dev Patch Mode OFF');
-      }
-    });
-
-    devToolsDom.previewLaunchBtn.addEventListener('click', () => {
-      if (state.micState !== 'idle' || !state.devTools.patchMode) return;
-      openDevPreview();
-    });
-
-    devToolsDom.previewKeysBtn.addEventListener('click', () => {
-      if (state.micState !== 'idle' || !state.devTools.patchMode) return;
-      state.devTools.previewSyncKeys = !state.devTools.previewSyncKeys;
-      persistSettings(true);
-      renderDevToolsUI();
-      showToast(state.devTools.previewSyncKeys ? 'API keys will sync to Preview DB' : 'Preview DB runs without API keys');
-    });
-
-    ['html', 'js'].forEach((sk) => {
-      const sDom = devToolsDom.slots[sk];
-
-      sDom.inAiBtn.addEventListener('click', async () => {
-        if (state.micState !== 'idle' || !state.devTools.patchMode) return;
-        state.devTools.files[sk].inAi = !state.devTools.files[sk].inAi;
-        await persistDevFiles();
-        renderDevToolsUI();
-      });
-
-      sDom.uploadBtn.addEventListener('click', () => {
-        if (state.micState !== 'idle' || !state.devTools.patchMode) return;
-        devUploadTargetSlot = sk;
-        devFileInput.accept = sk === 'html'
-          ? '.html,.htm,text/html'
-          : '.js,text/javascript,application/javascript';
-        devFileInput.value = '';
-        devFileInput.click();
-      });
-
-      sDom.pushBtn.addEventListener('click', () => {
-        if (state.micState !== 'idle' || !state.devTools.patchMode) return;
-        requestPushSlotToGithub(sk);
-      });
-
-      sDom.downloadBtn.addEventListener('click', () => {
-        if (state.micState !== 'idle' || !state.devTools.patchMode) return;
-        downloadDevSlotFile(sk);
-      });
-
-      sDom.backupBtn.addEventListener('click', async () => {
-        if (state.micState !== 'idle' || !state.devTools.patchMode) return;
-        const af = state.devTools.files[sk].file;
-        if (!af || typeof af.content !== 'string') return;
-        const bkp = {
-          id: 'bkp-' + Date.now() + '-' + Math.floor(Math.random() * 10000),
-          slot: sk,
-          name: af.name,
-          content: af.content,
-          time: formatHHMMSS(new Date())
-        };
-        state.devTools.backups.unshift(bkp);
-        await persistDevBackups();
-        renderDevToolsUI();
-        showToast(`Backup ${sk.toUpperCase()} saved (${bkp.time})`);
-      });
-
-      sDom.deleteBtn.addEventListener('click', async () => {
-        if (state.micState !== 'idle' || !state.devTools.patchMode) return;
-        const af = state.devTools.files[sk].file;
-        if (!af) return;
-        const oldName = af.name;
-        state.devTools.files[sk].file = null;
-        resetPushJobState(sk);
-        await persistDevFiles();
-        renderDevToolsUI();
-        showToast(`Deleted: ${oldName}`);
-      });
-    });
-
-    devToolsDom.ghTokenEyeBtn.addEventListener('click', () => {
-      if (state.micState !== 'idle') return;
-      devToolsDom.ghTokenInput.type = devToolsDom.ghTokenInput.type === 'password' ? 'text' : 'password';
-    });
-
-    const bindGhField = (inputEl, fieldKey, fallback = '') => {
-      inputEl.addEventListener('input', () => {
-        state.devTools.github[fieldKey] = inputEl.value.trim() || fallback;
-        persistDevGithub(false);
-        const cfg = parseGithubRepoConfig();
-        if (devToolsDom.ghStatusPill) {
-          devToolsDom.ghStatusPill.textContent = cfg.error ? 'Setup' : cfg.fullRepo;
-          devToolsDom.ghStatusPill.classList.toggle('is-ready', !cfg.error);
-        }
-      });
-      inputEl.addEventListener('change', () => {
-        state.devTools.github[fieldKey] = inputEl.value.trim() || fallback;
-        persistDevGithub(true);
-        renderDevToolsUI();
-      });
-      inputEl.addEventListener('blur', () => {
-        state.devTools.github[fieldKey] = inputEl.value.trim() || fallback;
-        persistDevGithub(true);
-        renderDevToolsUI();
-      });
-    };
-
-    bindGhField(devToolsDom.ghTokenInput, 'token', '');
-    bindGhField(devToolsDom.ghRepoInput, 'repo', '');
-    bindGhField(devToolsDom.ghBranchInput, 'branch', 'main');
-  }
-
-  /* =========================================================================
      ASYNC INITIALIZATION (HYDRATE INDEXEDDB -> RENDER -> FETCH MODELS)
      ========================================================================= */
   async function hydrateFromIndexedDB() {
@@ -14379,18 +8886,7 @@
     }
     const ttsFmtOvRec = await idbGet('kv', 'ttsFormatOverrides');
     if (ttsFmtOvRec && ttsFmtOvRec.value && typeof ttsFmtOvRec.value === 'object') {
-      const cleanedOv = Object.assign({}, ttsFmtOvRec.value);
-      let cleanedAny = false;
-      Object.keys(cleanedOv).forEach((k) => {
-        if (isFishTtsModel(k) && cleanedOv[k] !== 'mp3' && cleanedOv[k] !== 'wav') {
-          delete cleanedOv[k];
-          cleanedAny = true;
-        }
-      });
-      state.ttsFormatOverrides = cleanedOv;
-      if (cleanedAny) {
-        idbPut('kv', { key: 'ttsFormatOverrides', value: cleanedOv });
-      }
+      state.ttsFormatOverrides = ttsFmtOvRec.value;
     }
     const cachedElevenRec = await idbGet('kv', 'cachedElevenVoices');
     if (cachedElevenRec && Array.isArray(cachedElevenRec.value) && cachedElevenRec.value.length > 0) {
@@ -14411,79 +8907,39 @@
       if (typeof s.flexEnabled === 'boolean') state.flexEnabled = s.flexEnabled;
       if (typeof s.thinking === 'string') state.thinking = s.thinking;
       if (typeof s.autoTts === 'boolean') state.autoTts = s.autoTts;
-      if (typeof s.devPatchMode === 'boolean') state.devTools.patchMode = s.devPatchMode;
-      if (typeof s.devPreviewSyncKeys === 'boolean') state.devTools.previewSyncKeys = s.devPreviewSyncKeys;
 
       if (s.ttsId && TTS_MODELS.some((t) => t.id === s.ttsId)) state.ttsId = s.ttsId;
       if (s.sttId && STT_MODELS.some((st) => st.id === s.sttId)) state.sttId = s.sttId;
       state.morphId = 'off';
 
-      if (Array.isArray(s.voicePresets) && s.voicePresets.length > 0) {
-        state.voicePresets = s.voicePresets
-          .filter((vp) => vp && typeof vp === 'object')
-          .map((vp, idx) => {
-            const pTtsId = (vp.ttsId && TTS_MODELS.some((t) => t.id === vp.ttsId)) ? vp.ttsId : '';
-            const clampId = pTtsId || state.ttsId;
-            const fishF = extractFishPresetFields(vp);
-            fishF.fishVoiceId = sanitizeFishVoiceId(fishF.fishVoiceId);
-            return Object.assign({
-              id: typeof vp.id === 'string' && vp.id ? vp.id : `vp-saved-${idx + 1}`,
-              name: typeof vp.name === 'string' && vp.name.trim() ? vp.name.trim() : `Voice ${idx + 1}`,
-              ttsId: pTtsId,
-              voice: vp.voice || 'Puck',
-              speed: clampTtsSpeed(vp.speed),
-              pitch: clampTtsPitch(vp.pitch),
-              temperature: vp.temperature !== undefined ? clampTtsTemperature(vp.temperature, clampId) : getTtsModelCaps(clampId).temperature.default,
-              topP: vp.topP !== undefined ? clampTtsTopP(vp.topP, clampId) : getTtsModelCaps(clampId).topP.default,
-              topK: vp.topK !== undefined ? clampTtsTopK(vp.topK, clampId) : getTtsModelCaps(clampId).topK.default
-            }, fishF);
-          });
-        if (s.activeVoicePresetId && state.voicePresets.some((p) => p.id === s.activeVoicePresetId)) {
-          state.activeVoicePresetId = s.activeVoicePresetId;
-        } else if (state.voicePresets.length > 0) {
-          state.activeVoicePresetId = state.voicePresets[0].id;
-        }
-      } else if (s.voicePresets && typeof s.voicePresets === 'object') {
-        // Migrate legacy 4-slot dictionary presets into dynamic list format
-        const legacyKeys = Object.keys(s.voicePresets);
-        if (legacyKeys.length > 0) {
-          const migrated = legacyKeys.map((k, idx) => {
-            const vp = s.voicePresets[k] || {};
-            const fishF = extractFishPresetFields(vp);
-            fishF.fishVoiceId = sanitizeFishVoiceId(fishF.fishVoiceId);
-            return Object.assign({
-              id: `vp-legacy-${idx + 1}`,
-              name: String(k || `Voice ${idx + 1}`),
-              ttsId: '',
-              voice: vp.voice || 'Puck',
-              speed: clampTtsSpeed(vp.speed),
-              pitch: clampTtsPitch(vp.pitch),
-              temperature: vp.temperature !== undefined ? clampTtsTemperature(vp.temperature, state.ttsId) : TTS_SAMPLING_DEFAULTS.temperature,
-              topP: vp.topP !== undefined ? clampTtsTopP(vp.topP, state.ttsId) : TTS_SAMPLING_DEFAULTS.topP,
-              topK: vp.topK !== undefined ? clampTtsTopK(vp.topK, state.ttsId) : TTS_SAMPLING_DEFAULTS.topK
-            }, fishF);
-          });
-          state.voicePresets = migrated;
-          const matchLegacy = migrated.find((p) => p.name === s.activeVoicePreset);
-          state.activeVoicePresetId = matchLegacy ? matchLegacy.id : migrated[0].id;
-        }
+      if (s.voicePresets && typeof s.voicePresets === 'object') {
+        Object.keys(state.voicePresets).forEach((k) => {
+          if (s.voicePresets[k]) {
+            const vp = s.voicePresets[k];
+            state.voicePresets[k] = {
+              voice: vp.voice || state.voicePresets[k].voice,
+              speed: Number(vp.speed) || 1.0,
+              pitch: Number(vp.pitch) || 1.0,
+              temperature: vp.temperature !== undefined ? clampTtsTemperature(vp.temperature) : TTS_SAMPLING_DEFAULTS.temperature,
+              topP: vp.topP !== undefined ? clampTtsTopP(vp.topP) : TTS_SAMPLING_DEFAULTS.topP,
+              topK: vp.topK !== undefined ? clampTtsTopK(vp.topK) : TTS_SAMPLING_DEFAULTS.topK
+            };
+          }
+        });
       }
-
-      const activeVp = getActiveVoicePresetObj();
+      if (s.activeVoicePreset && state.voicePresets[s.activeVoicePreset]) {
+        state.activeVoicePreset = s.activeVoicePreset;
+      }
+      const activeVp = state.voicePresets[state.activeVoicePreset];
       if (activeVp) {
-        state.voiceDraft = Object.assign({
-          name: activeVp.name,
+        state.voiceDraft = {
           voice: activeVp.voice,
-          speed: clampTtsSpeed(activeVp.speed),
-          pitch: clampTtsPitch(activeVp.pitch),
-          temperature: clampTtsTemperature(activeVp.temperature, state.ttsId),
-          topP: clampTtsTopP(activeVp.topP, state.ttsId),
-          topK: clampTtsTopK(activeVp.topK, state.ttsId)
-        }, extractFishPresetFields(activeVp));
-        state.voiceDraft.fishVoiceId = sanitizeFishVoiceId(state.voiceDraft.fishVoiceId);
-        if (state.voiceDraft.fishSampleId) {
-          await loadFishSampleById(state.voiceDraft.fishSampleId);
-        }
+          speed: activeVp.speed,
+          pitch: activeVp.pitch,
+          temperature: clampTtsTemperature(activeVp.temperature),
+          topP: clampTtsTopP(activeVp.topP),
+          topK: clampTtsTopK(activeVp.topK)
+        };
       }
 
       if (Array.isArray(s.personas) && s.personas.length === 4) {
@@ -14567,68 +9023,6 @@
       state.keyInfo = Object.assign(state.keyInfo, keyInfoRec.value);
     }
 
-    // 5. Load Developer Tools two-slot files, backups & GitHub settings strictly from IndexedDB
-    const devFilesRec = await idbGet('kv', 'devFiles');
-    if (devFilesRec && devFilesRec.value && typeof devFilesRec.value === 'object') {
-      ['html', 'js'].forEach((sk) => {
-        const savedSlot = devFilesRec.value[sk];
-        if (savedSlot && typeof savedSlot === 'object') {
-          state.devTools.files[sk].inAi = typeof savedSlot.inAi === 'boolean' ? savedSlot.inAi : true;
-          if (savedSlot.file && typeof savedSlot.file.content === 'string') {
-            state.devTools.files[sk].file = {
-              name: String(savedSlot.file.name || state.devTools.files[sk].targetPath),
-              content: savedSlot.file.content,
-              updatedAt: Number(savedSlot.file.updatedAt) || Date.now()
-            };
-          } else {
-            state.devTools.files[sk].file = null;
-          }
-        }
-      });
-    } else {
-      // Seamless migration from single-slot devActiveFile
-      const legacyFileRec = await idbGet('kv', 'devActiveFile');
-      if (legacyFileRec && legacyFileRec.value && typeof legacyFileRec.value.content === 'string') {
-        const legacyName = String(legacyFileRec.value.name || 'app.js');
-        const targetSlot = inferDevSlotFromName(legacyName);
-        state.devTools.files[targetSlot].file = {
-          name: legacyName,
-          content: legacyFileRec.value.content,
-          updatedAt: Number(legacyFileRec.value.updatedAt) || Date.now()
-        };
-        state.devTools.files[targetSlot].inAi = true;
-        await persistDevFiles();
-      }
-    }
-
-    const devBackupsRec = await idbGet('kv', 'devBackups');
-    if (devBackupsRec && Array.isArray(devBackupsRec.value)) {
-      state.devTools.backups = devBackupsRec.value
-        .filter((b) => b && typeof b.content === 'string')
-        .map((b, idx) => {
-          const bName = String(b.name || 'app.js');
-          const bSlot = (b.slot === 'html' || b.slot === 'js') ? b.slot : inferDevSlotFromName(bName);
-          return {
-            id: String(b.id || `bkp-restored-${idx}`),
-            slot: bSlot,
-            name: bName,
-            content: b.content,
-            time: String(b.time || '00:00:00')
-          };
-        });
-    } else {
-      state.devTools.backups = [];
-    }
-
-    const devGhRec = await idbGet('kv', 'devGithub');
-    if (devGhRec && devGhRec.value && typeof devGhRec.value === 'object') {
-      state.devTools.github = {
-        token: String(devGhRec.value.token || '').trim(),
-        repo: String(devGhRec.value.repo || '').trim(),
-        branch: String(devGhRec.value.branch || 'main').trim() || 'main'
-      };
-    }
-
     lastFetchedOrKey = state.apiKeys.openrouter || '';
   }
 
@@ -14640,7 +9034,6 @@
     syncAudioPanelUI();
     syncPersonaUI();
     syncDrawerSettingsUI();
-    renderDevToolsUI();
     syncSendButton();
     updateComposerLayout();
     syncViewport();
