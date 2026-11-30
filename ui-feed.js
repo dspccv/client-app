@@ -1120,7 +1120,7 @@
             'font-size:13px',
             'font-weight:500'
           ].join(';');
-          cancelBtn.addEventListener('click', () => cancelInlineUserEdit());
+          cancelBtn.addEventListener('click', () => APP.chat.cancelEdit());
 
           const submitBtn = document.createElement('button');
           submitBtn.type = 'button';

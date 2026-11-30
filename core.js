@@ -79,11 +79,76 @@
     { id: 'google/gemini-3.8-flash-tts', name: 'Gemini 3.8 Flash TTS', usdPer1MChars: 13 },
     { id: 'x-ai/grok-voice-tts-1.0', name: 'Grok Voice TTS 1.0', usdPer1MChars: 15 },
     { id: 'elevenlabs/eleven-v4-turbo', name: 'Eleven v4 Turbo', usdPer1MChars: 40 },
-    { id: 'elevenlabs-byok', name: 'ElevenLabs BYOK', usdPer1MChars: 0 }
+    { id: 'elevenlabs-byok', name: 'ElevenLabs BYOK', usdPer1MChars: 0 },
+    { id: 'fish-audio/drama-3', name: 'Fish Audio Drama 3', usdPer1MChars: 10 },
+    { id: 'fish-audio/s2.1-pro', name: 'Fish Audio S2.1 Pro', usdPer1MChars: 15 },
+    { id: 'fish-audio/s2.1-pro-free:free', name: 'Fish Audio S2.1 Pro (free)', usdPer1MChars: 0 },
+    { id: 'fish-audio/s2-pro', name: 'Fish Audio S2 Pro', usdPer1MChars: 15 },
+    { id: 'fish-audio/s1', name: 'Fish Audio S1', usdPer1MChars: 15 }
   ];
 
   // Bump to 'eleven_v3' (or higher) to automatically enable inline TTS tags for ElevenLabs BYOK
   const ELEVEN_BYOK_MODEL_ID = 'eleven_flash_v2_5';
+
+  /* ---- Unified Per-Provider TTS Capability Profiles ---- */
+  const TTS_PROFILES = {
+    gemini: {
+      provider: 'gemini',
+      optionSlug: 'google-ai-studio',
+      tagMode: 'gemini',
+      format: 'wav',
+      pcmRate: 24000,
+      sendServerSpeed: true,
+      chunk: { firstMax: 690, firstMin: 360, max: 950 },
+      caps: { voice: true, voiceId: false, samples: false, temperature: true, topP: true, topK: true, seed: true },
+      ranges: { tempMin: 0.0, tempMax: 2.0, topPMin: 0.01, topPMax: 1.0, topKMin: 1, topKMax: 100 },
+      defaults: { temperature: 1.00, topP: 0.95, topK: 40 }
+    },
+    fish: {
+      provider: 'fish',
+      optionSlug: 'fish-audio',
+      tagMode: 'none',
+      format: 'mp3',
+      pcmRate: 44100,
+      sendServerSpeed: false,
+      chunk: { firstMax: 320, firstMin: 180, max: 360 },
+      caps: { voice: false, voiceId: true, samples: true, temperature: true, topP: true, topK: false, seed: false },
+      ranges: { tempMin: 0.0, tempMax: 1.0, topPMin: 0.01, topPMax: 1.0, topKMin: 1, topKMax: 100 },
+      defaults: { temperature: 0.70, topP: 0.70, topK: 40 }
+    },
+    grok: {
+      provider: 'grok',
+      optionSlug: 'xai',
+      tagMode: 'grok',
+      format: 'mp3',
+      pcmRate: 24000,
+      sendServerSpeed: true,
+      chunk: { firstMax: 650, firstMin: 340, max: 900 },
+      caps: { voice: true, voiceId: false, samples: false, temperature: false, topP: false, topK: false, seed: false },
+      ranges: { tempMin: 0.0, tempMax: 2.0, topPMin: 0.01, topPMax: 1.0, topKMin: 1, topKMax: 100 },
+      defaults: { temperature: 1.00, topP: 0.95, topK: 40 }
+    },
+    eleven: {
+      provider: 'eleven',
+      optionSlug: 'elevenlabs',
+      tagMode: 'eleven',
+      format: 'mp3',
+      pcmRate: 24000,
+      sendServerSpeed: true,
+      chunk: { firstMax: 650, firstMin: 340, max: 900 },
+      caps: { voice: true, voiceId: false, samples: false, temperature: false, topP: false, topK: false, seed: true },
+      ranges: { tempMin: 0.0, tempMax: 2.0, topPMin: 0.01, topPMax: 1.0, topKMin: 1, topKMax: 100 },
+      defaults: { temperature: 1.00, topP: 0.95, topK: 40 }
+    }
+  };
+
+  function getTtsProfile(ttsId) {
+    const id = String(ttsId || '').toLowerCase();
+    if (id.startsWith('fish-audio/') || id.includes('fish')) return TTS_PROFILES.fish;
+    if (id.includes('grok') || id.startsWith('x-ai/')) return TTS_PROFILES.grok;
+    if (id === 'elevenlabs-byok' || id.startsWith('elevenlabs/')) return TTS_PROFILES.eleven;
+    return TTS_PROFILES.gemini;
+  }
 
   const TTS_SAMPLING_DEFAULTS = {
     temperature: 1.00,
@@ -91,41 +156,101 @@
     topK: 40
   };
 
-  function clampTtsTemperature(v) {
+  function clampTtsTemperature(v, ttsId) {
+    const prof = getTtsProfile(ttsId || (typeof state !== 'undefined' && state ? state.ttsId : ''));
     const n = Number(v);
-    if (!Number.isFinite(n)) return TTS_SAMPLING_DEFAULTS.temperature;
-    return Math.round(Math.max(0.0, Math.min(2.0, n)) * 100) / 100;
+    if (!Number.isFinite(n)) return prof.defaults.temperature;
+    return Math.round(Math.max(prof.ranges.tempMin, Math.min(prof.ranges.tempMax, n)) * 100) / 100;
   }
 
-  function clampTtsTopP(v) {
+  function clampTtsTopP(v, ttsId) {
+    const prof = getTtsProfile(ttsId || (typeof state !== 'undefined' && state ? state.ttsId : ''));
     const n = Number(v);
-    if (!Number.isFinite(n)) return TTS_SAMPLING_DEFAULTS.topP;
-    return Math.round(Math.max(0.01, Math.min(1.0, n)) * 100) / 100;
+    if (!Number.isFinite(n)) return prof.defaults.topP;
+    return Math.round(Math.max(prof.ranges.topPMin, Math.min(prof.ranges.topPMax, n)) * 100) / 100;
   }
 
-  function clampTtsTopK(v) {
+  function clampTtsTopK(v, ttsId) {
+    const prof = getTtsProfile(ttsId || (typeof state !== 'undefined' && state ? state.ttsId : ''));
     const n = Number(v);
-    if (!Number.isFinite(n)) return TTS_SAMPLING_DEFAULTS.topK;
-    return Math.round(Math.max(1, Math.min(100, n)));
+    if (!Number.isFinite(n)) return prof.defaults.topK;
+    return Math.round(Math.max(prof.ranges.topKMin, Math.min(prof.ranges.topKMax, n)));
+  }
+
+  function normalizeTtsSeed(v) {
+    if (v === null || v === undefined || String(v).trim() === '') return null;
+    const n = Number(v);
+    if (!Number.isFinite(n)) return null;
+    return Math.max(0, Math.min(2147483647, Math.floor(n)));
+  }
+
+  function normalizeVoiceSamples(list) {
+    if (!Array.isArray(list)) return [];
+    const out = [];
+    for (let i = 0; i < list.length && out.length < 3; i++) {
+      const s = list[i];
+      if (!s || typeof s.dataUrl !== 'string' || !/^data:audio\//i.test(s.dataUrl)) continue;
+      out.push({
+        id: String(s.id || ('smp-' + i)),
+        name: String(s.name || `sample-${i + 1}.mp3`).slice(0, 80),
+        size: Math.max(0, Number(s.size) || 0),
+        dataUrl: s.dataUrl
+      });
+    }
+    return out;
+  }
+
+  function normalizeVoicePreset(vp, fallback) {
+    const fb = fallback || { voice: 'Puck', speed: 1.00, pitch: 1.00 };
+    const src = vp && typeof vp === 'object' ? vp : {};
+    const targetTtsId = src.ttsId && TTS_MODELS.some((t) => t.id === src.ttsId) ? src.ttsId : '';
+    const sp = Number(src.speed);
+    const pi = Number(src.pitch);
+    return {
+      name: typeof src.name === 'string' ? src.name.trim().slice(0, 32) : '',
+      ttsId: targetTtsId,
+      voice: src.voice || fb.voice || 'Puck',
+      speed: Number.isFinite(sp) ? Math.round(Math.max(0.70, Math.min(1.60, sp)) * 100) / 100 : (fb.speed || 1.00),
+      pitch: Number.isFinite(pi) ? Math.round(Math.max(0.75, Math.min(1.25, pi)) * 100) / 100 : (fb.pitch || 1.00),
+      voiceId: typeof src.voiceId === 'string' ? src.voiceId.trim().slice(0, 128) : '',
+      samples: normalizeVoiceSamples(src.samples),
+      sampleTranscript: typeof src.sampleTranscript === 'string' ? src.sampleTranscript.slice(0, 10000) : '',
+      temperature: src.temperature !== undefined ? clampTtsTemperature(src.temperature, targetTtsId || 'google/gemini-3.8-flash-lite-tts') : TTS_SAMPLING_DEFAULTS.temperature,
+      topP: src.topP !== undefined ? clampTtsTopP(src.topP, targetTtsId || 'google/gemini-3.8-flash-lite-tts') : TTS_SAMPLING_DEFAULTS.topP,
+      topK: src.topK !== undefined ? clampTtsTopK(src.topK, targetTtsId || 'google/gemini-3.8-flash-lite-tts') : TTS_SAMPLING_DEFAULTS.topK,
+      seed: normalizeTtsSeed(src.seed)
+    };
   }
 
   function ttsModelSupportsSamplingParams(ttsId) {
-    return String(ttsId || '').toLowerCase().startsWith('google/gemini-');
+    const c = getTtsProfile(ttsId).caps;
+    return Boolean(c.temperature || c.topP || c.topK || c.seed);
   }
 
   function getActiveTtsSamplingParams(ttsId) {
-    if (!ttsModelSupportsSamplingParams(ttsId)) return null;
+    const prof = getTtsProfile(ttsId);
+    const c = prof.caps;
     const d = state.voiceDraft || {};
-    return {
-      temperature: clampTtsTemperature(d.temperature),
-      topP: clampTtsTopP(d.topP),
-      topK: clampTtsTopK(d.topK)
-    };
+    const out = {};
+    let hasAny = false;
+    if (c.temperature) { out.temperature = clampTtsTemperature(d.temperature, ttsId); hasAny = true; }
+    if (c.topP) { out.topP = clampTtsTopP(d.topP, ttsId); hasAny = true; }
+    if (c.topK) { out.topK = clampTtsTopK(d.topK, ttsId); hasAny = true; }
+    if (c.seed) {
+      const seed = normalizeTtsSeed(d.seed);
+      if (seed !== null) { out.seed = seed; hasAny = true; }
+    }
+    return hasAny ? out : null;
   }
 
   function formatTtsSamplingKey(params) {
     if (!params) return '';
-    return `t=${params.temperature.toFixed(2)},p=${params.topP.toFixed(2)},k=${params.topK}`;
+    const parts = [];
+    if (typeof params.temperature === 'number') parts.push(`t=${params.temperature.toFixed(2)}`);
+    if (typeof params.topP === 'number') parts.push(`p=${params.topP.toFixed(2)}`);
+    if (typeof params.topK === 'number') parts.push(`k=${params.topK}`);
+    if (typeof params.seed === 'number') parts.push(`s=${params.seed}`);
+    return parts.join(',');
   }
 
   const STT_MODELS = [
@@ -298,12 +423,12 @@
 
     activeVoicePreset: 'Voice 1',
     voicePresets: {
-      'Voice 1': { voice: 'Puck', speed: 1.15, pitch: 1.00, temperature: 1.00, topP: 0.95, topK: 40 },
-      'Voice 2': { voice: 'Zephyr', speed: 1.25, pitch: 0.96, temperature: 1.00, topP: 0.95, topK: 40 },
-      'Voice 3': { voice: 'Charon', speed: 1.00, pitch: 0.92, temperature: 1.00, topP: 0.95, topK: 40 },
-      'Voice 4': { voice: 'Fenrir', speed: 1.10, pitch: 0.88, temperature: 1.00, topP: 0.95, topK: 40 }
+      'Voice 1': normalizeVoicePreset({ voice: 'Puck', speed: 1.15, pitch: 1.00 }),
+      'Voice 2': normalizeVoicePreset({ voice: 'Zephyr', speed: 1.25, pitch: 0.96 }),
+      'Voice 3': normalizeVoicePreset({ voice: 'Charon', speed: 1.00, pitch: 0.92 }),
+      'Voice 4': normalizeVoicePreset({ voice: 'Fenrir', speed: 1.10, pitch: 0.88 })
     },
-    voiceDraft: { voice: 'Puck', speed: 1.15, pitch: 1.00, temperature: 1.00, topP: 0.95, topK: 40 },
+    voiceDraft: normalizeVoicePreset({ voice: 'Puck', speed: 1.15, pitch: 1.00 }),
 
     activePersonaIndex: 0,
     personas: [
@@ -351,6 +476,7 @@
     ttsActiveModelId: null,
     ttsActiveVoiceApiId: null,
     ttsActiveSamplingKey: '',
+    ttsActiveSignature: '',
     ttsPausedTime: 0,
     ttsPausedDuration: 0,
     ttsPitchChangedWhilePaused: false,
@@ -949,7 +1075,7 @@
   const cfg = {
     DB_NAME, DB_VERSION, OPENROUTER_API_BASE,
     ALL_THINKING_LEVELS, FALLBACK_GEMINI_MODELS,
-    TTS_MODELS, ELEVEN_BYOK_MODEL_ID, TTS_SAMPLING_DEFAULTS,
+    TTS_MODELS, TTS_PROFILES, ELEVEN_BYOK_MODEL_ID, TTS_SAMPLING_DEFAULTS,
     STT_MODELS, MORPH_MODES,
     GEMINI_VOICES, GROK_FALLBACK_VOICES,
     ELEVENLABS_OPENROUTER_FALLBACK_VOICES, ELEVENLABS_BYOK_FALLBACK_VOICES,
@@ -966,7 +1092,8 @@
     openDB, idbGet, idbGetAll, idbPut, idbDeleteMany,
     buildSettingsSnapshot, persistSettings, sanitizeChatForDB, persistChat,
     pruneUsageLog24h, recordUsageEntry, normalizeResetTimestampMs, captureRateLimitHeaders,
-    clampTtsTemperature, clampTtsTopP, clampTtsTopK,
+    getTtsProfile, clampTtsTemperature, clampTtsTopP, clampTtsTopK,
+    normalizeTtsSeed, normalizeVoiceSamples, normalizeVoicePreset,
     ttsModelSupportsSamplingParams, getActiveTtsSamplingParams, formatTtsSamplingKey,
     formatUsd3, formatCompactInt,
     clearWindowSelection, isEditableTarget,

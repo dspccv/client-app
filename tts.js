@@ -12,23 +12,19 @@
   const {
     idbGet, idbGetAll, idbPut, idbDeleteMany,
     recordUsageEntry, captureRateLimitHeaders,
-    ttsModelSupportsSamplingParams, getActiveTtsSamplingParams, formatTtsSamplingKey,
+    getTtsProfile, getActiveTtsSamplingParams, formatTtsSamplingKey,
     showToast, getActiveChat,
-    setAudioSessionType, setPreservesPitch, getDecodeAudioContext, getSharedDecodeAudioCtx,
+    setAudioSessionType, setPreservesPitch,
+    getDecodeAudioContext, closeDecodeAudioContext, getSharedDecodeAudioCtx,
     isPersonaTtsTagsActive, stripWhitelistedTtsTags, parseResponseErrorText
   } = core;
 
   /* =========================================================================
-     iOS SAFARI / WEBKIT TTS ENGINE:
-     - Single <audio> + SILENT_WAV_URL sync unlock inside user tap
-     - Dynamic voices via GET /api/v1/audio/speech/models + ElevenLabs BYOK
-     - Pristine original WAV cache (API always at 1.0x/1.0x)
-     - Non-destructive RIFF WAV sampleRate/byteRate patch + playbackRate comp
-     - Markdown cleanup + first-paragraph fast-start chunking + prefetch
+     LAYER 0: iOS SINGLE <audio> ELEMENT & SILENT WAV UNLOCK
      ========================================================================= */
   function createSilentWavDataUrl() {
     const sampleRate = 8000;
-    const numSamples = 400; // 50ms silence
+    const numSamples = 400;
     const dataSize = numSamples * 2;
     const buf = new ArrayBuffer(44 + dataSize);
     const v = new DataView(buf);
@@ -40,8 +36,8 @@
     writeStr(8, 'WAVE');
     writeStr(12, 'fmt ');
     v.setUint32(16, 16, true);
-    v.setUint16(20, 1, true); // PCM
-    v.setUint16(22, 1, true); // mono
+    v.setUint16(20, 1, true);
+    v.setUint16(22, 1, true);
     v.setUint32(24, sampleRate, true);
     v.setUint32(28, sampleRate * 2, true);
     v.setUint16(32, 2, true);
@@ -76,10 +72,6 @@
     updateScrubBarUI();
   });
 
-  const ttsOriginalWavCache = new Map();
-  const MAX_TTS_CACHE_ITEMS = 40;
-
-
   // Must be called synchronously inside a user tap handler on iOS Safari
   function unlockAudioSyncInUserGesture(forceSilentPrime = false) {
     if (state.micState === 'idle' && !state.micStarting && ((APP.stt && APP.stt.hasActiveStreams()) || state.mediaStream)) {
@@ -106,6 +98,9 @@
     }
   }
 
+  /* =========================================================================
+     VOICE CATALOGS & MODEL METADATA DISCOVERY
+     ========================================================================= */
   function getVoicesForTtsModel(ttsId) {
     if (ttsId === 'elevenlabs-byok') {
       return state.elevenByokVoices && state.elevenByokVoices.length > 0
@@ -118,27 +113,27 @@
       return dynamic;
     }
 
-    if (ttsId.includes('grok')) {
-      return GROK_FALLBACK_VOICES.map((v) => ({ id: v, name: v }));
-    }
-    if (ttsId.startsWith('elevenlabs/')) {
-      return ELEVENLABS_OPENROUTER_FALLBACK_VOICES.map((v) => ({ id: v, name: v }));
-    }
+    const prof = getTtsProfile(ttsId);
+    if (prof.provider === 'fish') return [];
+    if (prof.provider === 'grok') return GROK_FALLBACK_VOICES.map((v) => ({ id: v, name: v }));
+    if (prof.provider === 'eleven') return ELEVENLABS_OPENROUTER_FALLBACK_VOICES.map((v) => ({ id: v, name: v }));
     return GEMINI_VOICES.map((v) => ({ id: v, name: v }));
   }
 
   function resolveVoiceDisplayName(ttsId, voiceIdOrName) {
     const list = getVoicesForTtsModel(ttsId);
+    if (!list.length) return getTtsProfile(ttsId).provider === 'fish' ? 'Default / Custom' : (voiceIdOrName || 'Puck');
     const found = list.find((v) => v.id === voiceIdOrName || v.name === voiceIdOrName);
     if (found) return found.name;
-    return voiceIdOrName || (list[0] ? list[0].name : 'Puck');
+    return voiceIdOrName || list[0].name;
   }
 
   function resolveVoiceApiId(ttsId, voiceIdOrName) {
     const list = getVoicesForTtsModel(ttsId);
+    if (!list.length) return '';
     const found = list.find((v) => v.id === voiceIdOrName || v.name === voiceIdOrName);
     if (found) return found.id;
-    return list[0] ? list[0].id : (voiceIdOrName || 'Puck');
+    return list[0].id;
   }
 
   function ensureValidVoiceForCurrentTts() {
@@ -146,11 +141,7 @@
     if (!list || list.length === 0) return;
     const cur = state.voiceDraft.voice;
     const match = list.find((v) => v.id === cur || v.name === cur);
-    if (match) {
-      state.voiceDraft.voice = match.id;
-    } else {
-      state.voiceDraft.voice = list[0].id;
-    }
+    state.voiceDraft.voice = match ? match.id : list[0].id;
   }
 
   function normalizeVoiceList(rawVoices) {
@@ -175,7 +166,7 @@
     return out;
   }
 
-  const TTS_FORMAT_PRIORITY = ['wav', 'pcm', 'mp3', 'ogg', 'opus', 'aac', 'flac'];
+  const TTS_FORMAT_PRIORITY = ['wav', 'mp3', 'pcm', 'ogg', 'opus', 'aac', 'flac'];
 
   function normalizeTtsFormatList(rawFormats) {
     if (!Array.isArray(rawFormats)) return [];
@@ -198,24 +189,20 @@
     if (state.ttsFormatOverrides && Object.prototype.hasOwnProperty.call(state.ttsFormatOverrides, ttsId)) {
       return state.ttsFormatOverrides[ttsId];
     }
-
+    const prof = getTtsProfile(ttsId);
+    // OpenRouter: wav is exclusively supported by Gemini TTS; prefer profile default first
+    if (prof.provider === 'gemini') return 'wav';
     const advertised = state.ttsFormatsByModel && state.ttsFormatsByModel[ttsId];
     if (Array.isArray(advertised) && advertised.length > 0) {
+      if (advertised.includes(prof.format)) return prof.format;
       for (let i = 0; i < TTS_FORMAT_PRIORITY.length; i++) {
-        if (advertised.includes(TTS_FORMAT_PRIORITY[i])) {
-          return TTS_FORMAT_PRIORITY[i];
-        }
+        const cand = TTS_FORMAT_PRIORITY[i];
+        if (cand === 'wav' && prof.provider !== 'gemini') continue;
+        if (advertised.includes(cand)) return cand;
       }
       return advertised[0];
     }
-
-    const lower = String(ttsId || '').toLowerCase();
-    // Grok Voice TTS and ElevenLabs on OpenRouter reliably output MP3 (Grok rejects WAV)
-    if (lower.includes('grok') || lower.startsWith('x-ai/')) return 'mp3';
-    if (lower.startsWith('elevenlabs/')) return 'mp3';
-    // Gemini TTS natively supports WAV (zero decode overhead for Pitch/Speed patch)
-    if (lower.startsWith('google/')) return 'wav';
-    return 'mp3';
+    return prof.format || 'mp3';
   }
 
   function saveTtsFormatOverride(ttsId, fmt) {
@@ -249,9 +236,7 @@
           item.supported_voices ||
           (item.architecture && item.architecture.voices)
         );
-        if (voices.length > 0) {
-          updatedVoices[item.id] = voices;
-        }
+        if (voices.length > 0) updatedVoices[item.id] = voices;
         const formats = normalizeTtsFormatList(
           item.supported_formats ||
           item.output_formats ||
@@ -260,9 +245,7 @@
           item.formats ||
           (item.architecture && (item.architecture.output_formats || item.architecture.supported_formats))
         );
-        if (formats.length > 0) {
-          updatedFormats[item.id] = formats;
-        }
+        if (formats.length > 0) updatedFormats[item.id] = formats;
       });
 
       state.ttsVoicesByModel = updatedVoices;
@@ -302,22 +285,30 @@
     } catch (_) {}
   }
 
-  /* ---- WAV Parsing, Encoding & Non-Destructive Pitch/Speed Patching ---- */
+  /* =========================================================================
+     LAYER 2: STRICT CANONICAL 16-BIT PCM WAV NORMALIZER (ALL PROVIDERS)
+     ========================================================================= */
+  function readFourCC(view, off) {
+    return String.fromCharCode(
+      view.getUint8(off),
+      view.getUint8(off + 1),
+      view.getUint8(off + 2),
+      view.getUint8(off + 3)
+    );
+  }
+
   function parseWavHeaderMetadata(arrayBuf) {
     if (!arrayBuf || arrayBuf.byteLength < 44) return null;
     const view = new DataView(arrayBuf);
-    const read4 = (off) =>
-      String.fromCharCode(
-        view.getUint8(off),
-        view.getUint8(off + 1),
-        view.getUint8(off + 2),
-        view.getUint8(off + 3)
-      );
-    if (read4(0) !== 'RIFF' || read4(8) !== 'WAVE') return null;
+    if (readFourCC(view, 0) !== 'RIFF' || readFourCC(view, 8) !== 'WAVE') return null;
 
+    let fmt = null;
+    let dataOffset = -1;
+    let dataSize = 0;
     let offset = 12;
+
     while (offset + 8 <= arrayBuf.byteLength) {
-      const chunkId = read4(offset);
+      const chunkId = readFourCC(view, offset);
       const chunkSize = view.getUint32(offset + 4, true);
       if (chunkId === 'fmt ' && offset + 8 + 16 <= arrayBuf.byteLength) {
         const fmtStart = offset + 8;
@@ -326,20 +317,48 @@
         const sampleRate = view.getUint32(fmtStart + 4, true);
         const blockAlign = view.getUint16(fmtStart + 12, true);
         const bitsPerSample = view.getUint16(fmtStart + 14, true);
-        if (audioFormat !== 1 && audioFormat !== 3) return null; // PCM or IEEE float only
-        if (!sampleRate || !blockAlign) return null;
-        return {
-          sampleRateOffset: fmtStart + 4,
-          byteRateOffset: fmtStart + 8,
-          origSampleRate: sampleRate,
-          blockAlign,
-          numChannels,
-          bitsPerSample
-        };
+        if ((audioFormat === 1 || audioFormat === 3) && sampleRate > 0 && blockAlign > 0) {
+          fmt = {
+            sampleRateOffset: fmtStart + 4,
+            byteRateOffset: fmtStart + 8,
+            origSampleRate: sampleRate,
+            blockAlign,
+            numChannels,
+            bitsPerSample
+          };
+        }
+      } else if (chunkId === 'data') {
+        dataOffset = offset;
+        dataSize = chunkSize;
+        break;
       }
+      if (chunkSize === 0xFFFFFFFF || offset + 8 + chunkSize > arrayBuf.byteLength) break;
       offset += 8 + chunkSize + (chunkSize % 2);
     }
-    return null;
+
+    if (!fmt) return null;
+    return Object.assign(fmt, { dataOffset, dataSize });
+  }
+
+  // Repairs streaming WAV files (e.g. Fish Audio / chunked encoders) with 0 or 0xFFFFFFFF sizes
+  function repairStreamingWavBuffer(arrayBuf, meta) {
+    const view = new DataView(arrayBuf);
+    const riffSize = view.getUint32(4, true);
+    const expectedRiff = Math.max(36, arrayBuf.byteLength - 8);
+    const actualDataBytes = meta.dataOffset >= 0
+      ? Math.max(0, arrayBuf.byteLength - (meta.dataOffset + 8))
+      : Math.max(0, arrayBuf.byteLength - 44);
+
+    const needsRiffFix = riffSize === 0 || riffSize === 0xFFFFFFFF || riffSize > expectedRiff;
+    const needsDataFix = meta.dataOffset >= 0 && (meta.dataSize === 0 || meta.dataSize === 0xFFFFFFFF || meta.dataSize > actualDataBytes);
+
+    if (!needsRiffFix && !needsDataFix) return arrayBuf;
+
+    const fixed = arrayBuf.slice(0);
+    const fv = new DataView(fixed);
+    if (needsRiffFix) fv.setUint32(4, expectedRiff, true);
+    if (needsDataFix) fv.setUint32(meta.dataOffset + 4, actualDataBytes, true);
+    return fixed;
   }
 
   function wrapPcm16ToWav(pcmBytes, sampleRate = 24000, numChannels = 1) {
@@ -369,6 +388,36 @@
     return wavBuf;
   }
 
+  function encodeFloatMonoToWav(samples, sampleRate) {
+    const numFrames = samples.length;
+    const dataSize = numFrames * 2;
+    const wavBuf = new ArrayBuffer(44 + dataSize);
+    const view = new DataView(wavBuf);
+    const writeStr = (off, s) => {
+      for (let i = 0; i < s.length; i++) view.setUint8(off + i, s.charCodeAt(i));
+    };
+    writeStr(0, 'RIFF');
+    view.setUint32(4, 36 + dataSize, true);
+    writeStr(8, 'WAVE');
+    writeStr(12, 'fmt ');
+    view.setUint32(16, 16, true);
+    view.setUint16(20, 1, true);
+    view.setUint16(22, 1, true);
+    view.setUint32(24, sampleRate, true);
+    view.setUint32(28, sampleRate * 2, true);
+    view.setUint16(32, 2, true);
+    view.setUint16(34, 16, true);
+    writeStr(36, 'data');
+    view.setUint32(40, dataSize, true);
+    let pos = 44;
+    for (let i = 0; i < numFrames; i++) {
+      const s = Math.max(-1, Math.min(1, samples[i] || 0));
+      view.setInt16(pos, s < 0 ? s * 0x8000 : s * 0x7fff, true);
+      pos += 2;
+    }
+    return wavBuf;
+  }
+
   function encodeAudioBufferToWav(audioBuffer) {
     const numChannels = Math.min(2, audioBuffer.numberOfChannels || 1);
     const sampleRate = audioBuffer.sampleRate || 24000;
@@ -395,9 +444,7 @@
     view.setUint32(40, dataSize, true);
 
     const channels = [];
-    for (let ch = 0; ch < numChannels; ch++) {
-      channels.push(audioBuffer.getChannelData(ch));
-    }
+    for (let ch = 0; ch < numChannels; ch++) channels.push(audioBuffer.getChannelData(ch));
 
     let pos = 44;
     for (let i = 0; i < numFrames; i++) {
@@ -410,10 +457,29 @@
     return wavBuf;
   }
 
-  async function normalizeToCanonicalWav(rawArrayBuf, contentType = '', fallbackPcmRate = 0) {
+  // Robust iOS decode: retries once on a fresh AudioContext if WebKit invalidated the shared context
+  async function decodeAudioBufferRobust(rawArrayBuf) {
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const ctx = getDecodeAudioContext();
+      if (!ctx) return null;
+      try {
+        if (ctx.state === 'suspended') {
+          await ctx.resume().catch(() => {});
+        }
+        return await ctx.decodeAudioData(rawArrayBuf.slice(0));
+      } catch (_) {
+        closeDecodeAudioContext();
+      }
+    }
+    return null;
+  }
+
+  async function ingestToCanonicalWav(rawArrayBuf, contentType = '', fallbackPcmRate = 0) {
     const existingMeta = parseWavHeaderMetadata(rawArrayBuf);
     if (existingMeta) {
-      return Object.assign({ originalWav: rawArrayBuf, isPatchableWav: true, mimeType: 'audio/wav' }, existingMeta);
+      const repaired = repairStreamingWavBuffer(rawArrayBuf, existingMeta);
+      const cleanMeta = parseWavHeaderMetadata(repaired) || existingMeta;
+      return Object.assign({ originalWav: repaired, isPatchableWav: true, mimeType: 'audio/wav' }, cleanMeta);
     }
 
     if (fallbackPcmRate > 0 && (!contentType || contentType.includes('pcm') || contentType.includes('octet-stream'))) {
@@ -424,32 +490,30 @@
       }
     }
 
-    // Non-WAV audio (MP3/OGG/AAC): decode once into pristine 16-bit PCM WAV
-    try {
-      const ctx = getDecodeAudioContext();
-      if (ctx) {
-        const decoded = await ctx.decodeAudioData(rawArrayBuf.slice(0));
-        const wavBuf = encodeAudioBufferToWav(decoded);
-        const meta = parseWavHeaderMetadata(wavBuf);
-        if (meta) {
-          return Object.assign({ originalWav: wavBuf, isPatchableWav: true, mimeType: 'audio/wav' }, meta);
-        }
+    // Compressed audio (MP3/OGG/AAC): always decode into canonical 16-bit PCM WAV
+    const decoded = await decodeAudioBufferRobust(rawArrayBuf);
+    if (decoded) {
+      const wavBuf = encodeAudioBufferToWav(decoded);
+      const meta = parseWavHeaderMetadata(wavBuf);
+      if (meta) {
+        return Object.assign({ originalWav: wavBuf, isPatchableWav: true, mimeType: 'audio/wav' }, meta);
       }
-    } catch (_) {}
+    }
 
-    // Last-resort fallback if browser cannot decode compressed format via WebAudio
     return {
       originalWav: rawArrayBuf,
       isPatchableWav: false,
       mimeType: contentType && contentType.startsWith('audio/') ? contentType.split(';')[0] : 'audio/mpeg',
-      origSampleRate: 24000,
+      origSampleRate: fallbackPcmRate || 24000,
       blockAlign: 2,
       sampleRateOffset: 24,
       byteRateOffset: 28
     };
   }
 
-  // Always derives a fresh Blob from the untouched originalWav so returning to 1.00/1.00 = 100% original audio
+  /* =========================================================================
+     LAYER 3: IMMUTABLE POST-PROCESSING (PITCH + SPEED ON CANONICAL WAV)
+     ========================================================================= */
   function buildPatchedPlaybackSource(canonical, speed, pitch) {
     const safeSpeed = Math.max(0.70, Math.min(1.60, Number(speed) || 1.0));
     const safePitch = Math.max(0.75, Math.min(1.25, Number(pitch) || 1.0));
@@ -470,7 +534,7 @@
       };
     }
 
-    // Clone pristine buffer so cached originalWav is NEVER mutated
+    // Always clone pristine cached originalWav so returning to 1.00/1.00 = 100% original audio
     const patchedBuf = canonical.originalWav.slice(0);
     const view = new DataView(patchedBuf);
     const patchedRate = Math.max(8000, Math.min(192000, Math.round(canonical.origSampleRate * safePitch)));
@@ -488,7 +552,9 @@
     };
   }
 
-
+  /* =========================================================================
+     LAYER 1: TAG COMPILER, PER-MODEL CHUNKER & PROVIDER FETCH ADAPTERS
+     ========================================================================= */
   const TTS_TAG_MAP = {
     grok: {
       paired: true,
@@ -506,7 +572,6 @@
     }
   };
 
-
   function isElevenTtsTagsSupported(ttsId) {
     const raw = ttsId === 'elevenlabs-byok' ? ELEVEN_BYOK_MODEL_ID : String(ttsId || '');
     const m = raw.toLowerCase().match(/(?:^|[\s/_-])v(\d+(?:\.\d+)?)/);
@@ -514,32 +579,27 @@
   }
 
   function getTtsTagMode(ttsId) {
-    const id = String(ttsId || '').toLowerCase();
-    if (id.includes('grok') || id.startsWith('x-ai/')) return 'grok';
-    if (id.startsWith('google/')) return 'gemini';
-    if (id === 'elevenlabs-byok' || id.startsWith('elevenlabs/')) {
-      return isElevenTtsTagsSupported(id) ? 'eleven' : 'none';
-    }
-    return 'none';
+    const prof = getTtsProfile(ttsId);
+    if (prof.tagMode === 'eleven') return isElevenTtsTagsSupported(ttsId) ? 'eleven' : 'none';
+    return prof.tagMode || 'none';
   }
 
   function compileTtsTags(text, ttsId) {
     if (!text) return '';
     const mode = getTtsTagMode(ttsId);
     if (mode === 'none') return stripWhitelistedTtsTags(text, false);
-    const cfg = TTS_TAG_MAP[mode];
+    const mapCfg = TTS_TAG_MAP[mode];
+    if (!mapCfg) return stripWhitelistedTtsTags(text, false);
 
     const compiled = String(text).replace(TTS_IR_RE, (_, slash, rawName) => {
       const t = rawName.toLowerCase();
-      if (cfg.ev[t] !== undefined) return slash ? '' : cfg.ev[t];
-      if (cfg.paired) return slash ? `</${t}>` : `<${t}>`;
-      return slash ? '' : (cfg.open[t] || '');
+      if (mapCfg.ev[t] !== undefined) return slash ? '' : mapCfg.ev[t];
+      if (mapCfg.paired) return slash ? `</${t}>` : `<${t}>`;
+      return slash ? '' : (mapCfg.open[t] || '');
     });
-    // Strip any leftover legacy tags not present in canonical IR
     return compiled.replace(TTS_STRIP_RE, '');
   }
 
-  /* ---- Markdown Cleanup & First-Paragraph Fast-Start Chunking ---- */
   function cleanTextForTts(raw, ttsId = state.ttsId) {
     if (!raw) return '';
     let s = String(raw).replace(/\r\n/g, '\n');
@@ -554,7 +614,6 @@
     s = s.replace(/(\*\*|__|~~)/g, '');
     s = s.replace(/(^|[\s(])\*([^*\n]+)\*(?=[\s).,!?:;]|$)/g, '$1$2');
 
-    // Compile IR tags for the selected provider when Auto TTS Tags is enabled; strip otherwise
     s = isPersonaTtsTagsActive() ? compileTtsTags(s, ttsId) : stripWhitelistedTtsTags(s, false);
 
     s = s.replace(/[ \t]+/g, ' ');
@@ -573,7 +632,6 @@
       const start = m.index;
       const end = start + tok.length;
 
-      // Never slice through the middle of a tag token itself
       if (start < safeCut && safeCut < end) {
         safeCut = start;
         break;
@@ -610,9 +668,7 @@
       const sentRe = /[.!?…](?:\s|$)/g;
       let m;
       while ((m = sentRe.exec(slice)) !== null) {
-        if (m.index >= Math.floor(maxLen * 0.4)) {
-          cut = m.index + 1;
-        }
+        if (m.index >= Math.floor(maxLen * 0.4)) cut = m.index + 1;
       }
       if (cut === -1) {
         const commaIdx = slice.lastIndexOf(', ');
@@ -623,7 +679,6 @@
         cut = spaceIdx >= Math.floor(maxLen * 0.4) ? spaceIdx : maxLen;
       }
 
-      // Guard paired & standalone TTS tags from being broken across chunks
       let { safeCut, openStack } = inspectTagStateAtSplit(rest, cut);
       if (openStack.length > 0 && openStack[0].openStart >= Math.floor(maxLen * 0.25)) {
         safeCut = openStack[0].openStart;
@@ -634,7 +689,6 @@
       let head = rest.slice(0, safeCut).trim();
       let tail = rest.slice(safeCut).trim();
 
-      // If a paired tag spans across the forced cut, close at chunk end & reopen in next chunk
       if (openStack.length > 0 && head && tail) {
         for (let k = openStack.length - 1; k >= 0; k--) {
           const t = openStack[k];
@@ -655,7 +709,7 @@
     return out;
   }
 
-  function chunkTextForTts(cleanedText) {
+  function chunkTextForTts(cleanedText, ttsId = state.ttsId) {
     if (!cleanedText) return [];
     const paragraphs = cleanedText
       .split(/\n+/)
@@ -663,9 +717,10 @@
       .filter(Boolean);
     if (paragraphs.length === 0) return [];
 
-    const FIRST_CHUNK_MAX = 690; // +25% vs 550 so chunk 1 has time to finish loading
-    const FIRST_CHUNK_MIN = 360;
-    const MAX_CHUNK = 950;
+    const limits = getTtsProfile(ttsId).chunk;
+    const FIRST_CHUNK_MAX = limits.firstMax;
+    const FIRST_CHUNK_MIN = limits.firstMin;
+    const MAX_CHUNK = limits.max;
 
     const chunks = [];
     let remainingPieces = [];
@@ -684,7 +739,7 @@
           idx += 1;
         } else if (chunk0.length < FIRST_CHUNK_MIN) {
           const room = FIRST_CHUNK_MAX - chunk0.length - 2;
-          if (room >= 120) {
+          if (room >= 100) {
             const sp = splitTextByLimit(nextPara, room);
             chunk0 += '\n\n' + sp[0];
             remainingPieces = sp.slice(1).concat(paragraphs.slice(idx + 1));
@@ -726,12 +781,111 @@
     return chunks;
   }
 
+  /* ---- Fish Audio Reference Sample Combiner (1 clip -> direct, 2-3 clips -> single WAV) ---- */
+  let cachedMergedSampleKey = '';
+  let cachedMergedSampleDataUrl = '';
+
+  function dataUrlToArrayBuffer(dataUrl) {
+    const idx = String(dataUrl || '').indexOf(',');
+    if (idx === -1) return new ArrayBuffer(0);
+    const bin = atob(dataUrl.slice(idx + 1));
+    const bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    return bytes.buffer;
+  }
+
+  function arrayBufferToBase64(buf) {
+    const bytes = new Uint8Array(buf);
+    const chunk = 0x8000;
+    let bin = '';
+    for (let i = 0; i < bytes.length; i += chunk) {
+      bin += String.fromCharCode.apply(null, bytes.subarray(i, i + chunk));
+    }
+    return btoa(bin);
+  }
+
+  async function buildSingleReferenceAudioDataUrl(samples) {
+    if (!Array.isArray(samples) || samples.length === 0) return '';
+    if (samples.length === 1) return samples[0].dataUrl;
+
+    const key = samples.map((s) => `${s.id}:${s.size}`).join('|');
+    if (key === cachedMergedSampleKey && cachedMergedSampleDataUrl) {
+      return cachedMergedSampleDataUrl;
+    }
+
+    // OpenRouter requires @Audio2 placeholders when >1 input_audio clip is sent;
+    // for single-speaker cloning, merge 2-3 samples into one clean mono 24 kHz WAV clip (<= 30s).
+    const targetRate = 24000;
+    const maxFrames = targetRate * 30;
+    const gapFrames = Math.round(targetRate * 0.25);
+    const decodedMonos = [];
+
+    for (let i = 0; i < samples.length; i++) {
+      const ab = dataUrlToArrayBuffer(samples[i].dataUrl);
+      const buf = await decodeAudioBufferRobust(ab);
+      if (!buf) continue;
+      const srcRate = buf.sampleRate || targetRate;
+      const srcLen = buf.length;
+      const ch0 = buf.getChannelData(0);
+      const ch1 = buf.numberOfChannels > 1 ? buf.getChannelData(1) : null;
+      const outLen = Math.max(1, Math.round(srcLen * (targetRate / srcRate)));
+      const mono = new Float32Array(outLen);
+      const ratio = srcRate / targetRate;
+      for (let j = 0; j < outLen; j++) {
+        const pos = Math.min(srcLen - 1, Math.floor(j * ratio));
+        mono[j] = ch1 ? (ch0[pos] + ch1[pos]) * 0.5 : ch0[pos];
+      }
+      decodedMonos.push(mono);
+    }
+
+    if (decodedMonos.length === 0) return samples[0].dataUrl;
+
+    let totalLen = 0;
+    decodedMonos.forEach((arr, idx) => {
+      totalLen += arr.length + (idx > 0 ? gapFrames : 0);
+    });
+    const finalLen = Math.min(maxFrames, totalLen);
+    const merged = new Float32Array(finalLen);
+    let cursor = 0;
+    for (let i = 0; i < decodedMonos.length && cursor < finalLen; i++) {
+      if (i > 0) cursor = Math.min(finalLen, cursor + gapFrames);
+      const take = Math.min(decodedMonos[i].length, finalLen - cursor);
+      merged.set(decodedMonos[i].subarray(0, take), cursor);
+      cursor += take;
+    }
+
+    const wavBuf = encodeFloatMonoToWav(merged, targetRate);
+    cachedMergedSampleKey = key;
+    cachedMergedSampleDataUrl = 'data:audio/wav;base64,' + arrayBufferToBase64(wavBuf);
+    return cachedMergedSampleDataUrl;
+  }
+
+  function buildVoiceCacheTag(ttsId, voiceApiId, voiceId, samples, transcript, samplingKey) {
+    const prof = getTtsProfile(ttsId);
+    const parts = [ttsId];
+    if (prof.provider === 'fish') {
+      if (samples && samples.length > 0) {
+        const sTag = samples.map((s) => `${s.id}:${s.size}`).join(',');
+        parts.push(`smp:${sTag}:tr=${(transcript || '').length}`);
+      } else if (voiceId) {
+        parts.push(`vid:${voiceId}`);
+      } else {
+        parts.push(`v:${voiceApiId || 'default'}`);
+      }
+    } else {
+      parts.push(`v:${voiceApiId || 'default'}`);
+    }
+    if (samplingKey) parts.push(samplingKey);
+    return parts.join('::');
+  }
+
+  /* ---- Persistent RAM + IndexedDB Canonical WAV Cache ---- */
+  const ttsOriginalWavCache = new Map();
+  const MAX_TTS_CACHE_ITEMS = 40;
   const MAX_TTS_IDB_ITEMS = 25;
 
   function putTtsCacheRam(key, canonical) {
-    if (ttsOriginalWavCache.has(key)) {
-      ttsOriginalWavCache.delete(key);
-    }
+    if (ttsOriginalWavCache.has(key)) ttsOriginalWavCache.delete(key);
     ttsOriginalWavCache.set(key, canonical);
     while (ttsOriginalWavCache.size > MAX_TTS_CACHE_ITEMS) {
       const oldestKey = ttsOriginalWavCache.keys().next().value;
@@ -744,8 +898,7 @@
       const all = await idbGetAll('ttsCache');
       if (!all || all.length <= MAX_TTS_IDB_ITEMS) return;
       all.sort((a, b) => (a.lastUsedAt || 0) - (b.lastUsedAt || 0));
-      const excessCount = all.length - MAX_TTS_IDB_ITEMS;
-      const keysToDelete = all.slice(0, excessCount).map((r) => r.key).filter(Boolean);
+      const keysToDelete = all.slice(0, all.length - MAX_TTS_IDB_ITEMS).map((r) => r.key).filter(Boolean);
       await idbDeleteMany('ttsCache', keysToDelete);
     } catch (_) {}
   }
@@ -782,7 +935,6 @@
     };
 
     putTtsCacheRam(key, canonical);
-    // Refresh LRU timestamp in IndexedDB asynchronously
     idbPut('ttsCache', Object.assign({}, rec, { lastUsedAt: Date.now() }));
     return canonical;
   }
@@ -806,25 +958,23 @@
     idbPut('ttsCache', record).then(() => pruneTtsCacheIdb());
   }
 
-  async function fetchTtsChunkCanonicalWav(chunkText, ttsId, voiceApiId, signal, samplingParams = null) {
-    const activeSampling = ttsModelSupportsSamplingParams(ttsId) ? samplingParams : null;
-    const samplingKey = formatTtsSamplingKey(activeSampling);
-    const cacheKey = samplingKey
-      ? `${ttsId}::${voiceApiId}::${samplingKey}::${chunkText}`
-      : `${ttsId}::${voiceApiId}::${chunkText}`;
+  /* ---- Unified Provider Fetcher (ALWAYS generates clean speed=1.0 -> Canonical WAV) ---- */
+  async function fetchTtsChunkCanonicalWav(chunkText, reqCfg, signal) {
+    const { ttsId, voiceApiId, voiceId, samples, sampleTranscript, samplingParams, signature } = reqCfg;
+    const cacheKey = `${signature}::${chunkText}`;
     const cached = await getTtsCachePersistent(cacheKey);
-    if (cached) {
-      return cached;
-    }
+    if (cached) return cached;
+
     if (signal && signal.aborted) {
       const abortErr = new Error('Aborted');
       abortErr.name = 'AbortError';
       throw abortErr;
     }
 
+    const prof = getTtsProfile(ttsId);
     const ttsModelMeta = TTS_MODELS.find((t) => t.id === ttsId) || TTS_MODELS[0];
     let resp;
-    let fallbackPcmRate = 0;
+    let fallbackPcmRate = prof.pcmRate || 24000;
 
     if (ttsId === 'elevenlabs-byok') {
       const elKey = (state.apiKeys.elevenlabs || '').trim();
@@ -833,6 +983,13 @@
       }
       const url = `https://api.elevenlabs.io/v1/text-to-speech/${encodeURIComponent(voiceApiId)}?output_format=pcm_24000`;
       fallbackPcmRate = 24000;
+      const bodyObj = {
+        text: chunkText,
+        model_id: ELEVEN_BYOK_MODEL_ID
+      };
+      if (samplingParams && typeof samplingParams.seed === 'number') {
+        bodyObj.seed = samplingParams.seed;
+      }
       resp = await fetch(url, {
         method: 'POST',
         headers: {
@@ -840,10 +997,7 @@
           Accept: 'audio/pcm, audio/mpeg',
           'xi-api-key': elKey
         },
-        body: JSON.stringify({
-          text: chunkText,
-          model_id: ELEVEN_BYOK_MODEL_ID
-        }),
+        body: JSON.stringify(bodyObj),
         signal
       });
     } else {
@@ -864,7 +1018,7 @@
 
       const headers = {
         'Content-Type': 'application/json',
-        Accept: 'audio/wav, audio/mpeg, */*'
+        Accept: 'audio/wav, audio/mpeg, audio/pcm, */*'
       };
       if (apiKey) headers.Authorization = `Bearer ${apiKey}`;
       if (isOpenRouter) {
@@ -872,16 +1026,30 @@
         headers['X-Title'] = 'OpenRouter PWA';
       }
 
+      // Prepare Fish Audio stateless cloning reference once before format loop
+      let inputReferences = null;
+      if (prof.provider === 'fish' && Array.isArray(samples) && samples.length > 0) {
+        const refDataUrl = await buildSingleReferenceAudioDataUrl(samples);
+        if (refDataUrl) {
+          inputReferences = [{ type: 'input_audio', input_audio: { data: refDataUrl } }];
+          const cleanTr = String(sampleTranscript || '').trim();
+          if (cleanTr) {
+            inputReferences.push({ type: 'text', text: cleanTr });
+          }
+        }
+      }
+
       const attemptOrder = [];
       const primaryFmt = resolvePreferredTtsFormat(ttsId);
       attemptOrder.push(primaryFmt);
-      ['mp3', 'pcm', 'wav', ''].forEach((cand) => {
+      const fallbackFmts = prof.provider === 'gemini' ? ['wav', 'pcm', ''] : ['mp3', 'pcm', ''];
+      fallbackFmts.forEach((cand) => {
         if (!attemptOrder.includes(cand)) attemptOrder.push(cand);
       });
 
       let lastErrDetail = '';
       let lastErrStatus = 0;
-      const droppedSamplingFields = new Set();
+      const droppedOptions = new Set();
 
       for (let aIdx = 0; aIdx < attemptOrder.length; aIdx++) {
         if (signal && signal.aborted) {
@@ -891,22 +1059,54 @@
         }
 
         const chosenFmt = attemptOrder[aIdx];
-        fallbackPcmRate = chosenFmt === 'pcm' ? 24000 : 0;
+        fallbackPcmRate = chosenFmt === 'pcm' ? (prof.pcmRate || 24000) : 0;
 
-        // Always generate at speed 1.0 so the cached WAV is pristine original audio
+        // Server ALWAYS produces 1.0x unpitched audio; client WAV engine handles Speed & Pitch
         const payload = {
           model: ttsId,
-          input: chunkText,
-          voice: voiceApiId,
-          speed: 1.0
+          input: chunkText
         };
+        if (prof.sendServerSpeed) {
+          payload.speed = 1.0;
+        }
         if (chosenFmt) {
           payload.response_format = chosenFmt;
         }
-        if (activeSampling) {
-          if (!droppedSamplingFields.has('temperature')) payload.temperature = activeSampling.temperature;
-          if (!droppedSamplingFields.has('top_p')) payload.top_p = activeSampling.topP;
-          if (!droppedSamplingFields.has('top_k')) payload.top_k = activeSampling.topK;
+
+        if (prof.provider === 'fish') {
+          if (inputReferences) {
+            payload.input_references = inputReferences;
+          } else if (voiceId) {
+            payload.voice = voiceId;
+          } else if (voiceApiId) {
+            payload.voice = voiceApiId;
+          }
+        } else if (voiceApiId) {
+          payload.voice = voiceApiId;
+        }
+
+        // Forward provider-specific sampling/seed options under OpenRouter provider.options
+        if (samplingParams && prof.optionSlug && !droppedOptions.has('__all__')) {
+          const opts = {};
+          if (typeof samplingParams.temperature === 'number' && !droppedOptions.has('temperature')) {
+            opts.temperature = samplingParams.temperature;
+          }
+          if (typeof samplingParams.topP === 'number' && !droppedOptions.has('top_p')) {
+            opts.top_p = samplingParams.topP;
+          }
+          if (typeof samplingParams.topK === 'number' && !droppedOptions.has('top_k')) {
+            opts.top_k = samplingParams.topK;
+          }
+          if (typeof samplingParams.seed === 'number' && !droppedOptions.has('seed')) {
+            opts.seed = samplingParams.seed;
+          }
+          if (Object.keys(opts).length > 0) {
+            if (isOpenRouter) {
+              payload.provider = { options: { [prof.optionSlug]: opts } };
+            } else {
+              Object.assign(payload, opts);
+            }
+          }
         }
 
         resp = await fetch(url, {
@@ -919,9 +1119,7 @@
         captureRateLimitHeaders(resp.headers, ttsId);
 
         if (resp.ok) {
-          if (aIdx > 0) {
-            saveTtsFormatOverride(ttsId, chosenFmt);
-          }
+          if (aIdx > 0) saveTtsFormatOverride(ttsId, chosenFmt);
           break;
         }
 
@@ -929,29 +1127,25 @@
         lastErrDetail = await parseResponseErrorText(resp);
         const lowerErr = String(lastErrDetail || '').toLowerCase();
 
-        // If upstream rejects a sampling param (e.g. top_k/top_p/temperature), drop it and retry same format
+        // Gracefully drop unsupported provider.options keys if upstream rejects them
         if (
-          activeSampling &&
-          droppedSamplingFields.size < 3 &&
+          samplingParams &&
+          !droppedOptions.has('__all__') &&
           (resp.status === 400 || resp.status === 422)
         ) {
           let droppedAny = false;
-          if (lowerErr.includes('top_k') || lowerErr.includes('topk')) {
-            if (!droppedSamplingFields.has('top_k')) { droppedSamplingFields.add('top_k'); droppedAny = true; }
-          }
-          if (lowerErr.includes('top_p') || lowerErr.includes('topp')) {
-            if (!droppedSamplingFields.has('top_p')) { droppedSamplingFields.add('top_p'); droppedAny = true; }
-          }
-          if (lowerErr.includes('temperature')) {
-            if (!droppedSamplingFields.has('temperature')) { droppedSamplingFields.add('temperature'); droppedAny = true; }
-          }
+          ['top_k', 'top_p', 'temperature', 'seed'].forEach((k) => {
+            if ((lowerErr.includes(k) || lowerErr.includes(k.replace('_', ''))) && !droppedOptions.has(k)) {
+              droppedOptions.add(k);
+              droppedAny = true;
+            }
+          });
           if (
             !droppedAny &&
-            (lowerErr.includes('unrecognized') || lowerErr.includes('unknown field') || lowerErr.includes('extra_forbidden') || lowerErr.includes('additional properties'))
+            (lowerErr.includes('provider.options') || lowerErr.includes('unrecognized') || lowerErr.includes('unknown field') || lowerErr.includes('additional properties') || lowerErr.includes('extra_forbidden'))
           ) {
-            ['temperature', 'top_p', 'top_k'].forEach((k) => {
-              if (!droppedSamplingFields.has(k)) { droppedSamplingFields.add(k); droppedAny = true; }
-            });
+            droppedOptions.add('__all__');
+            droppedAny = true;
           }
           if (droppedAny) {
             aIdx -= 1;
@@ -988,7 +1182,7 @@
       throw new Error('TTS вернул пустое аудио');
     }
 
-    const canonical = await normalizeToCanonicalWav(rawBuf, contentType, fallbackPcmRate);
+    const canonical = await ingestToCanonicalWav(rawBuf, contentType, fallbackPcmRate);
     putTtsCache(cacheKey, canonical);
 
     const estCost = ttsModelMeta && ttsModelMeta.usdPer1MChars
@@ -1000,13 +1194,16 @@
       modelLabel: ttsModelMeta ? ttsModelMeta.name : ttsId,
       chars: chunkText.length,
       cost: estCost,
-      isFree: false
+      isFree: ttsModelMeta ? ttsModelMeta.usdPer1MChars === 0 : false
     });
     bus.emit('usage:added');
 
     return canonical;
   }
 
+  /* =========================================================================
+     LAYER 4: PROVIDER-AGNOSTIC SINGLE-<audio> PLAYER & SCRUB BAR
+     ========================================================================= */
   function revokeActiveTtsBlobUrl() {
     if (state.ttsActiveBlobUrl) {
       try { URL.revokeObjectURL(state.ttsActiveBlobUrl); } catch (_) {}
@@ -1048,6 +1245,7 @@
     state.ttsActiveModelId = null;
     state.ttsActiveVoiceApiId = null;
     state.ttsActiveSamplingKey = '';
+    state.ttsActiveSignature = '';
     state.ttsPausedTime = 0;
     state.ttsPausedDuration = 0;
     state.ttsPitchChangedWhilePaused = false;
@@ -1123,19 +1321,23 @@
     updateTtsIcons();
   }
 
+  function buildCurrentRequestConfig() {
+    const ttsId = state.ttsId;
+    const d = state.voiceDraft || {};
+    const voiceApiId = resolveVoiceApiId(ttsId, d.voice);
+    const voiceId = String(d.voiceId || '').trim();
+    const samples = Array.isArray(d.samples) ? d.samples.slice() : [];
+    const sampleTranscript = String(d.sampleTranscript || '').trim();
+    const samplingParams = getActiveTtsSamplingParams(ttsId);
+    const samplingKey = formatTtsSamplingKey(samplingParams);
+    const signature = buildVoiceCacheTag(ttsId, voiceApiId, voiceId, samples, sampleTranscript, samplingKey);
+    return { ttsId, voiceApiId, voiceId, samples, sampleTranscript, samplingParams, samplingKey, signature };
+  }
+
   function resumeActivePlaybackIfCompatible() {
     if (!state.ttsPlayingMsgId || !state.ttsPaused || !state.ttsCurrentChunk) return false;
-
-    const currentVoiceApiId = resolveVoiceApiId(state.ttsId, state.voiceDraft.voice);
-    const currentSamplingKey = formatTtsSamplingKey(getActiveTtsSamplingParams(state.ttsId));
-    // Restart from beginning ONLY if model, voice, or Gemini sampling params changed (requiring a new TTS request)
-    if (
-      state.ttsActiveModelId !== state.ttsId ||
-      state.ttsActiveVoiceApiId !== currentVoiceApiId ||
-      state.ttsActiveSamplingKey !== currentSamplingKey
-    ) {
-      return false;
-    }
+    const curCfg = buildCurrentRequestConfig();
+    if (state.ttsActiveSignature !== curCfg.signature) return false;
 
     state.ttsPaused = false;
     updateTtsIcons();
@@ -1158,7 +1360,6 @@
     const p = ttsAudio.play();
     if (p && typeof p.catch === 'function') {
       p.catch(() => {
-        // Fallback if iOS released audio buffer during long pause: rebuild Blob at saved time
         if (state.ttsPlayingMsgId && !state.ttsPaused && state.ttsCurrentChunk) {
           repatchPlayingChunkWithCurrentPitch(true);
         }
@@ -1205,15 +1406,9 @@
       const finish = (err, reason = 'ended') => {
         if (settled) return;
         settled = true;
-        if (state.ttsResolveCurrentPlay === cancelHandle) {
-          state.ttsResolveCurrentPlay = null;
-        }
-        if (state.ttsSeekInterrupt === seekHandle) {
-          state.ttsSeekInterrupt = null;
-        }
-        if (state.ttsOnResumePrefetch) {
-          state.ttsOnResumePrefetch = null;
-        }
+        if (state.ttsResolveCurrentPlay === cancelHandle) state.ttsResolveCurrentPlay = null;
+        if (state.ttsSeekInterrupt === seekHandle) state.ttsSeekInterrupt = null;
+        if (state.ttsOnResumePrefetch) state.ttsOnResumePrefetch = null;
         state.ttsRepatching = false;
         ttsAudio.onended = null;
         ttsAudio.onerror = null;
@@ -1257,9 +1452,7 @@
         updateScrubBarUI();
       };
 
-      if (!startOffsetApplied) {
-        state.ttsRepatching = true;
-      }
+      if (!startOffsetApplied) state.ttsRepatching = true;
 
       ttsAudio.onloadedmetadata = applyStartOffsetIfReady;
       ttsAudio.onended = () => finish(null, 'ended');
@@ -1273,9 +1466,7 @@
         state.ttsPaused = true;
         state.ttsOnResumePrefetch = notifyStarted;
         try { ttsAudio.pause(); } catch (_) {}
-        if (ttsAudio.readyState >= 1) {
-          applyStartOffsetIfReady();
-        }
+        if (ttsAudio.readyState >= 1) applyStartOffsetIfReady();
         updateTtsIcons();
         return;
       }
@@ -1288,11 +1479,8 @@
             notifyStarted();
           })
           .catch((err) => {
-            if (state.ttsSessionId !== sessionId) {
-              finish(null, 'aborted');
-            } else {
-              finish(err || new Error('Автовоспроизведение заблокировано iOS'));
-            }
+            if (state.ttsSessionId !== sessionId) finish(null, 'aborted');
+            else finish(err || new Error('Автовоспроизведение заблокировано iOS'));
           });
       } else {
         applyStartOffsetIfReady();
@@ -1322,15 +1510,11 @@
         if (state.ttsCurrentChunk && ttsAudio.src && ttsAudio.src !== SILENT_WAV_URL) {
           pauseActivePlayback();
         } else {
-          // Still fetching first chunk before audio began -> cancel cleanly
           stopActivePlayback();
         }
         return;
       }
-      // Currently paused on the same message: resume unless voice or TTS model changed
-      if (resumeActivePlaybackIfCompatible()) {
-        return;
-      }
+      if (resumeActivePlaybackIfCompatible()) return;
     }
 
     stopActivePlayback();
@@ -1338,35 +1522,28 @@
     const msg = findMessageById(msgId);
     if (!msg) return;
 
+    const reqCfg = buildCurrentRequestConfig();
     const rawText = msg.role === 'user' ? (msg.text || '') : (msg.plainText || '');
-    const cleaned = cleanTextForTts(rawText, state.ttsId);
-    const chunks = chunkTextForTts(cleaned);
+    const cleaned = cleanTextForTts(rawText, reqCfg.ttsId);
+    const chunks = chunkTextForTts(cleaned, reqCfg.ttsId);
 
     if (chunks.length === 0) {
       showToast('Нет текста для озвучки');
       return;
     }
 
-    // Synchronous silent WAV prime inside tap gesture for iOS Safari autoplay & background retention
-    if (fromUserGesture) {
-      unlockAudioSyncInUserGesture(true);
-    } else {
-      setAudioSessionType('playback');
-    }
-
-    const ttsId = state.ttsId;
-    const voiceApiId = resolveVoiceApiId(ttsId, state.voiceDraft.voice);
-    const samplingParams = getActiveTtsSamplingParams(ttsId);
-    const samplingKey = formatTtsSamplingKey(samplingParams);
+    if (fromUserGesture) unlockAudioSyncInUserGesture(true);
+    else setAudioSessionType('playback');
 
     const sessionId = ++state.ttsSessionId;
     const controller = new AbortController();
     state.ttsAbortController = controller;
     state.ttsPlayingMsgId = msgId;
     state.ttsPaused = false;
-    state.ttsActiveModelId = ttsId;
-    state.ttsActiveVoiceApiId = voiceApiId;
-    state.ttsActiveSamplingKey = samplingKey;
+    state.ttsActiveModelId = reqCfg.ttsId;
+    state.ttsActiveVoiceApiId = reqCfg.voiceApiId;
+    state.ttsActiveSamplingKey = reqCfg.samplingKey;
+    state.ttsActiveSignature = reqCfg.signature;
     state.ttsPausedTime = 0;
     state.ttsPausedDuration = 0;
     state.ttsPitchChangedWhilePaused = false;
@@ -1385,16 +1562,12 @@
     updateTtsIcons();
 
     try {
-      // Hold at most 1 lookahead chunk (i + 1) buffered ahead of currently playing chunk i.
-      // Once chunk (i + 1) is ready in memory/cache, no further chunk (i + 2) is requested
-      // until chunk (i + 1) actually starts playing.
       const chunkBuffer = new Array(chunks.length).fill(null);
 
       const ensureChunkRequested = (idx) => {
-        if (idx < 0 || idx >= chunks.length) return null;
-        if (state.ttsSessionId !== sessionId) return null;
+        if (idx < 0 || idx >= chunks.length || state.ttsSessionId !== sessionId) return null;
         if (!chunkBuffer[idx]) {
-          const p = fetchTtsChunkCanonicalWav(chunks[idx], ttsId, voiceApiId, controller.signal, samplingParams)
+          const p = fetchTtsChunkCanonicalWav(chunks[idx], reqCfg, controller.signal)
             .then((canonical) => {
               if (state.ttsSessionId === sessionId) {
                 state.ttsCanonicalChunks[idx] = canonical;
@@ -1436,7 +1609,6 @@
         state.ttsLastChunkFrac = startFrac;
         updateScrubBarUI();
 
-        // Trigger download ONLY for the single immediate next chunk (i + 1) once chunk i starts playing
         const playResult = await playCanonicalChunkOnSingleAudio(
           canonical,
           sessionId,
@@ -1467,9 +1639,7 @@
         startPaused = false;
       }
     } catch (err) {
-      if (state.ttsSessionId !== sessionId || (err && err.name === 'AbortError')) {
-        return;
-      }
+      if (state.ttsSessionId !== sessionId || (err && err.name === 'AbortError')) return;
       showToast(err && err.message ? err.message : 'Ошибка озвучки TTS');
     } finally {
       if (state.ttsSessionId === sessionId) {
@@ -1482,6 +1652,7 @@
         state.ttsActiveModelId = null;
         state.ttsActiveVoiceApiId = null;
         state.ttsActiveSamplingKey = '';
+        state.ttsActiveSignature = '';
         state.ttsPausedTime = 0;
         state.ttsPausedDuration = 0;
         state.ttsPitchChangedWhilePaused = false;
@@ -1511,15 +1682,10 @@
       const view = new DataView(buf);
       let off = 12;
       while (off + 8 <= buf.byteLength) {
-        const id = String.fromCharCode(
-          view.getUint8(off),
-          view.getUint8(off + 1),
-          view.getUint8(off + 2),
-          view.getUint8(off + 3)
-        );
+        const id = readFourCC(view, off);
         const size = view.getUint32(off + 4, true);
         if (id === 'data') {
-          dataBytes = Math.min(size, Math.max(0, buf.byteLength - (off + 8)));
+          dataBytes = size === 0xFFFFFFFF ? Math.max(0, buf.byteLength - (off + 8)) : Math.min(size, Math.max(0, buf.byteLength - (off + 8)));
           break;
         }
         off += 8 + size + (size % 2);
@@ -1551,9 +1717,7 @@
     state.ttsOnResumePrefetch = null;
     state.ttsScrubDragging = false;
     state.ttsScrubDragPct = 0;
-    if (ttsScrubBar) {
-      ttsScrubBar.classList.remove('is-scrubbing');
-    }
+    if (ttsScrubBar) ttsScrubBar.classList.remove('is-scrubbing');
   }
 
   function computeTtsDurationModel() {
@@ -1599,12 +1763,9 @@
 
   function computeTtsScrubMetrics() {
     const model = computeTtsDurationModel();
-    if (model.totalDur <= 0) {
-      return { bufferedPct: 0, playedPct: 0 };
-    }
+    if (model.totalDur <= 0) return { bufferedPct: 0, playedPct: 0 };
 
     const bufferedPct = model.bufferedPct;
-
     if (state.ttsScrubDragging) {
       const clampedDrag = Math.max(0, Math.min(bufferedPct, state.ttsScrubDragPct));
       state.ttsScrubDragPct = clampedDrag;
@@ -1615,9 +1776,7 @@
     const activeIdx = state.ttsActiveChunkIndex;
     if (activeIdx >= 0 && activeIdx < model.durs.length) {
       let completedDur = 0;
-      for (let k = 0; k < activeIdx; k++) {
-        completedDur += model.durs[k];
-      }
+      for (let k = 0; k < activeIdx; k++) completedDur += model.durs[k];
 
       let frac = state.ttsLastChunkFrac || 0;
       if (state.ttsPaused) {
@@ -1638,9 +1797,7 @@
 
   function mapPercentToChunkTarget(rawPct) {
     const model = computeTtsDurationModel();
-    if (model.maxLoadedChunkIdx < 0 || model.totalDur <= 0 || model.loadedDur <= 0) {
-      return null;
-    }
+    if (model.maxLoadedChunkIdx < 0 || model.totalDur <= 0 || model.loadedDur <= 0) return null;
 
     const clampedPct = Math.max(0, Math.min(model.bufferedPct, Number(rawPct) || 0));
     const maxSec = Math.max(0, model.loadedDur - 0.05);
@@ -1692,11 +1849,8 @@
       paused: state.ttsPaused
     };
     state.ttsLastChunkFrac = target.chunkFrac;
-    if (typeof state.ttsSeekInterrupt === 'function') {
-      state.ttsSeekInterrupt();
-    } else {
-      updateScrubBarUI();
-    }
+    if (typeof state.ttsSeekInterrupt === 'function') state.ttsSeekInterrupt();
+    else updateScrubBarUI();
   }
 
   function updateScrubBarUI() {
@@ -1764,11 +1918,8 @@
       scrubDrag.suppressClickUntil = Date.now() + 400;
       const finalPct = state.ttsScrubDragPct;
       state.ttsScrubDragging = false;
-      if (commitSeek) {
-        seekActiveTtsToPercent(finalPct);
-      } else {
-        updateScrubBarUI();
-      }
+      if (commitSeek) seekActiveTtsToPercent(finalPct);
+      else updateScrubBarUI();
     } else {
       state.ttsScrubDragging = false;
     }
@@ -1779,9 +1930,7 @@
       if (state.micState !== 'idle') return;
       if (e.pointerType === 'mouse' && e.button !== 0) return;
       if (!state.ttsPlayingMsgId) return;
-      const model = computeTtsDurationModel();
-      if (model.bufferedPct <= 0) return;
-
+      if (computeTtsDurationModel().bufferedPct <= 0) return;
       scrubDrag.pointerId = e.pointerId;
       scrubDrag.startX = e.clientX;
       scrubDrag.dragging = false;
@@ -1793,7 +1942,6 @@
         finishScrubDrag(false);
         return;
       }
-
       if (!scrubDrag.dragging) {
         if (Math.abs(e.clientX - scrubDrag.startX) < 6) return;
         scrubDrag.dragging = true;
@@ -1801,17 +1949,13 @@
         ttsScrubBar.classList.add('is-scrubbing');
         try { ttsScrubBar.setPointerCapture(e.pointerId); } catch (_) {}
       }
-
-      const clampedPct = getScrubClampedPctForClientX(e.clientX);
-      state.ttsScrubDragPct = clampedPct;
+      state.ttsScrubDragPct = getScrubClampedPctForClientX(e.clientX);
       updateScrubBarUI();
     });
 
     window.addEventListener('pointerup', (e) => {
       if (scrubDrag.pointerId === null || e.pointerId !== scrubDrag.pointerId) return;
-      if (scrubDrag.dragging) {
-        state.ttsScrubDragPct = getScrubClampedPctForClientX(e.clientX);
-      }
+      if (scrubDrag.dragging) state.ttsScrubDragPct = getScrubClampedPctForClientX(e.clientX);
       finishScrubDrag(true);
     });
 

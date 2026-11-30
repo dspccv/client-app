@@ -2,11 +2,11 @@
   'use strict';
 
   const { state, cfg, core } = APP;
-  const { TTS_MODELS, TTS_SAMPLING_DEFAULTS, STT_MODELS } = cfg;
+  const { TTS_MODELS, STT_MODELS } = cfg;
   const {
     idbGet, idbGetAll, persistSettings, persistChat,
     pruneUsageLog24h, normalizeResetTimestampMs,
-    clampTtsTemperature, clampTtsTopP, clampTtsTopK,
+    normalizeVoicePreset,
     createNewChatObject, sortChatsPinnedFirst
   } = core;
 
@@ -77,15 +77,7 @@
       if (s.voicePresets && typeof s.voicePresets === 'object') {
         Object.keys(state.voicePresets).forEach((k) => {
           if (s.voicePresets[k]) {
-            const vp = s.voicePresets[k];
-            state.voicePresets[k] = {
-              voice: vp.voice || state.voicePresets[k].voice,
-              speed: Number(vp.speed) || 1.0,
-              pitch: Number(vp.pitch) || 1.0,
-              temperature: vp.temperature !== undefined ? clampTtsTemperature(vp.temperature) : TTS_SAMPLING_DEFAULTS.temperature,
-              topP: vp.topP !== undefined ? clampTtsTopP(vp.topP) : TTS_SAMPLING_DEFAULTS.topP,
-              topK: vp.topK !== undefined ? clampTtsTopK(vp.topK) : TTS_SAMPLING_DEFAULTS.topK
-            };
+            state.voicePresets[k] = normalizeVoicePreset(s.voicePresets[k], state.voicePresets[k]);
           }
         });
       }
@@ -94,14 +86,7 @@
       }
       const activeVp = state.voicePresets[state.activeVoicePreset];
       if (activeVp) {
-        state.voiceDraft = {
-          voice: activeVp.voice,
-          speed: activeVp.speed,
-          pitch: activeVp.pitch,
-          temperature: clampTtsTemperature(activeVp.temperature),
-          topP: clampTtsTopP(activeVp.topP),
-          topK: clampTtsTopK(activeVp.topK)
-        };
+        state.voiceDraft = normalizeVoicePreset(activeVp, activeVp);
       }
 
       if (Array.isArray(s.personas) && s.personas.length === 4) {
