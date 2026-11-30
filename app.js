@@ -901,7 +901,17 @@
         html: { phase: 'idle', label: '', detail: '', commitSha: '', startedAt: 0, pollTimer: null, tickTimer: null },
         js: { phase: 'idle', label: '', detail: '', commitSha: '', startedAt: 0, pollTimer: null, tickTimer: null }
       },
-      backupPushJob: { id: null, slot: null }
+      backupPushJob: { id: null, slot: null },
+      previewSyncKeys: true,
+      preview: {
+        open: false,
+        errorsOpen: false,
+        token: '',
+        jsBlobUrl: null,
+        errors: [],
+        liveHtmlCache: null,
+        liveJsCache: null
+      }
     }
   };
 
@@ -932,7 +942,8 @@
       voicePresets: state.voicePresets,
       activePersonaIndex: state.activePersonaIndex,
       personas: state.personas,
-      devPatchMode: Boolean(state.devTools && state.devTools.patchMode)
+      devPatchMode: Boolean(state.devTools && state.devTools.patchMode),
+      devPreviewSyncKeys: Boolean(state.devTools && state.devTools.previewSyncKeys)
     };
   }
 
@@ -2974,6 +2985,296 @@
         background-color: var(--save-bg, #cfd2da);
         color: var(--save-fg, #121316);
       }
+      .dev-modal-actions.is-stacked {
+        grid-template-columns: 1fr;
+      }
+
+      /* Keep toast visible above Preview overlay and confirmation modal */
+      .toast {
+        z-index: 250 !important;
+      }
+
+      /* Developer Tools: Preview Launch Row & Chat Preview Button */
+      .dev-preview-launch-row {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+      }
+      .dev-preview-launch-btn {
+        flex: 1;
+        height: 34px;
+        padding: 0 12px;
+        border-radius: 10px;
+        background-color: #1f3528;
+        color: #a9efc0;
+        font-size: 13px;
+        font-weight: 600;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 6px;
+        transition: background-color 0.14s ease, opacity 0.14s ease, transform 0.1s ease;
+      }
+      .dev-preview-launch-btn:active {
+        background-color: #294635;
+        transform: scale(0.97);
+      }
+      .dev-preview-launch-btn:disabled {
+        opacity: 0.36;
+        pointer-events: none;
+      }
+      .dev-preview-launch-btn svg {
+        width: 13px;
+        height: 13px;
+        fill: currentColor;
+        stroke: none;
+        flex-shrink: 0;
+      }
+      .dev-keys-pill {
+        flex-shrink: 0;
+        height: 34px;
+        padding: 0 10px;
+        border-radius: 10px;
+        background-color: var(--bg-drawer-input, #111113);
+        color: var(--text-level, #8e9196);
+        font-size: 11.5px;
+        font-weight: 500;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        white-space: nowrap;
+        transition: background-color 0.14s ease, color 0.14s ease, transform 0.1s ease;
+      }
+      .dev-keys-pill:active {
+        transform: scale(0.96);
+      }
+      .dev-keys-pill.is-on {
+        background-color: var(--bg-drawer-tab-active, #2d3036);
+        color: var(--menu-active-text, #f1f3f6);
+      }
+      .dev-patch-preview-btn {
+        height: 30px;
+        padding: 0 11px;
+        border-radius: 9999px;
+        background-color: #26364a;
+        color: #b7d7ff;
+        font-size: 12px;
+        font-weight: 500;
+        white-space: nowrap;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 5px;
+        transition: background-color 0.12s ease, transform 0.1s ease;
+      }
+      .dev-patch-preview-btn:active {
+        background-color: #324863;
+        transform: scale(0.96);
+      }
+
+      /* Fullscreen Live Local Preview Sandbox Overlay (z-index 230, below modal 240) */
+      .dev-preview-overlay {
+        position: fixed;
+        inset: 0;
+        z-index: 230;
+        background-color: #000000;
+        display: none;
+        flex-direction: column;
+        overflow: hidden;
+      }
+      .dev-preview-overlay.open {
+        display: flex;
+      }
+      .dev-preview-bar {
+        flex-shrink: 0;
+        background-color: #15161a;
+        padding: max(8px, env(safe-area-inset-top, 0px)) 10px 8px;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 6px;
+        box-shadow: 0 2px 12px rgba(0, 0, 0, 0.72);
+        z-index: 3;
+      }
+      .dev-preview-bar-left,
+      .dev-preview-bar-right {
+        display: flex;
+        align-items: center;
+        gap: 5px;
+        min-width: 0;
+      }
+      .dev-pv-btn {
+        height: 32px;
+        padding: 0 10px;
+        border-radius: 10px;
+        background-color: #262830;
+        color: #e6e8ec;
+        font-size: 12.5px;
+        font-weight: 500;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 4px;
+        white-space: nowrap;
+        flex-shrink: 0;
+        transition: background-color 0.12s ease, color 0.12s ease, transform 0.1s ease;
+      }
+      .dev-pv-btn:active {
+        background-color: #363945;
+        transform: scale(0.95);
+      }
+      .dev-pv-btn.is-icon {
+        width: 32px;
+        padding: 0;
+      }
+      .dev-pv-btn.is-primary {
+        background-color: var(--save-bg, #cfd2da);
+        color: var(--save-fg, #121316);
+      }
+      .dev-pv-btn.has-errors {
+        background-color: #4a1e23;
+        color: #ffb8be;
+      }
+      .dev-pv-tag {
+        font-size: 11px;
+        font-weight: 600;
+        letter-spacing: 0.03em;
+        color: #8e9196;
+        padding: 3px 7px;
+        border-radius: 8px;
+        background-color: #1e1f24;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+      .dev-preview-stage {
+        position: relative;
+        flex: 1;
+        min-height: 0;
+        width: 100%;
+        background-color: #000000;
+        display: flex;
+        flex-direction: column;
+      }
+      .dev-preview-iframe {
+        width: 100%;
+        height: 100%;
+        flex: 1;
+        border: 0;
+        background-color: #000000;
+        display: block;
+      }
+      .dev-preview-console {
+        position: absolute;
+        top: 0;
+        left: 0;
+        right: 0;
+        max-height: 54%;
+        z-index: 4;
+        background-color: #16171c;
+        box-shadow: 0 14px 36px rgba(0, 0, 0, 0.85);
+        border-bottom-left-radius: 16px;
+        border-bottom-right-radius: 16px;
+        display: none;
+        flex-direction: column;
+        overflow: hidden;
+      }
+      .dev-preview-console.open {
+        display: flex;
+      }
+      .dev-pv-console-head {
+        flex-shrink: 0;
+        padding: 9px 11px;
+        background-color: #1e1f24;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 6px;
+      }
+      .dev-pv-console-title {
+        font-size: 12.5px;
+        font-weight: 600;
+        color: #f1f3f6;
+      }
+      .dev-pv-console-actions {
+        display: flex;
+        align-items: center;
+        gap: 5px;
+      }
+      .dev-pv-console-btn {
+        height: 28px;
+        padding: 0 9px;
+        border-radius: 8px;
+        background-color: #2e3038;
+        color: #f1f3f6;
+        font-size: 11.5px;
+        font-weight: 500;
+        white-space: nowrap;
+      }
+      .dev-pv-console-btn:active {
+        background-color: #3e414c;
+      }
+      .dev-pv-console-btn.is-send {
+        background-color: var(--save-bg, #cfd2da);
+        color: var(--save-fg, #121316);
+      }
+      .dev-pv-console-btn:disabled {
+        opacity: 0.36;
+        pointer-events: none;
+      }
+      .dev-pv-console-list {
+        flex: 1;
+        min-height: 0;
+        overflow-y: auto;
+        -webkit-overflow-scrolling: touch;
+        padding: 8px 10px 10px;
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+      }
+      .dev-pv-console-empty {
+        font-size: 12.5px;
+        color: #7a7e86;
+        padding: 12px 6px;
+        text-align: center;
+      }
+      .dev-pv-err-item {
+        padding: 8px 10px;
+        border-radius: 10px;
+        background-color: #261619;
+        color: #f5bfc4;
+        display: flex;
+        flex-direction: column;
+        gap: 3px;
+        -webkit-user-select: text;
+        user-select: text;
+      }
+      .dev-pv-err-meta {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        font-family: var(--font-mono, monospace);
+        font-size: 11px;
+        color: #d98d94;
+      }
+      .dev-pv-err-msg {
+        font-family: var(--font-mono, monospace);
+        font-size: 12px;
+        line-height: 1.38;
+        color: #ffd7da;
+        word-break: break-word;
+        white-space: pre-wrap;
+      }
+      .dev-pv-err-stack {
+        font-family: var(--font-mono, monospace);
+        font-size: 11px;
+        line-height: 1.35;
+        color: #c7989d;
+        white-space: pre-wrap;
+        word-break: break-word;
+        opacity: 0.85;
+      }
     `;
     document.head.appendChild(style);
   })();
@@ -4497,6 +4798,8 @@
     if (e.key === 'Escape') {
       if (typeof isDevConfirmModalOpen === 'function' && isDevConfirmModalOpen()) {
         closeDevConfirmModal();
+      } else if (typeof isDevPreviewOpen === 'function' && isDevPreviewOpen()) {
+        closeDevPreview();
       } else if (imgLightboxEl && imgLightboxEl.classList.contains('open')) {
         closeImageLightbox();
       } else if (state.contextMenuChatId) {
@@ -7700,6 +8003,17 @@
                 });
                 acts.appendChild(pushBtn);
               });
+              const pvBtn = document.createElement('button');
+              pvBtn.type = 'button';
+              pvBtn.className = 'dev-patch-preview-btn';
+              pvBtn.textContent = '▶ Preview';
+              pvBtn.addEventListener('click', (e) => {
+                e.stopPropagation();
+                if (state.micState !== 'idle') return;
+                openDevPreview();
+              });
+              acts.appendChild(pvBtn);
+
               bar.appendChild(acts);
             }
 
@@ -12483,8 +12797,28 @@
     }
   }
 
+  function resetDevConfirmModalFooter() {
+    if (!devConfirmModalEl) return;
+    const actionsEl = devConfirmModalEl.querySelector('.dev-modal-actions');
+    if (!actionsEl) return;
+    actionsEl.classList.remove('is-stacked');
+    actionsEl.innerHTML = `
+      <button type="button" class="dev-modal-btn is-cancel" id="devModalCancelBtn">Cancel</button>
+      <button type="button" class="dev-modal-btn is-confirm" id="devModalConfirmBtn">Push</button>
+    `;
+    actionsEl.querySelector('#devModalCancelBtn').addEventListener('click', () => {
+      closeDevConfirmModal();
+    });
+    actionsEl.querySelector('#devModalConfirmBtn').addEventListener('click', () => {
+      const cb = devConfirmPendingCb;
+      closeDevConfirmModal();
+      if (typeof cb === 'function') cb();
+    });
+  }
+
   function openDevConfirmModal({ title, descHtml, confirmLabel = 'Push', onConfirm }) {
     ensureDevConfirmModal();
+    resetDevConfirmModalFooter();
     devConfirmPendingCb = onConfirm || null;
     devConfirmModalEl.querySelector('#devModalTitle').textContent = title || 'Push to GitHub?';
     devConfirmModalEl.querySelector('#devModalDesc').innerHTML = descHtml || '';
@@ -12882,12 +13216,569 @@
     });
   }
 
+  /* ---- Live Local Preview Sandbox (Isolated Preview_DB + Error Bridge) ---- */
+  const PREVIEW_DB_NAME = 'OpenRouterPWA_Preview_DB';
+  let devPreviewDom = null;
+  let devPreviewMsgListenerBound = false;
+
+  function openPreviewDB() {
+    return new Promise((resolve, reject) => {
+      if (!window.indexedDB) {
+        reject(new Error('IndexedDB unavailable'));
+        return;
+      }
+      const req = indexedDB.open(PREVIEW_DB_NAME, DB_VERSION);
+      req.onupgradeneeded = (e) => {
+        const db = e.target.result;
+        if (!db.objectStoreNames.contains('kv')) db.createObjectStore('kv', { keyPath: 'key' });
+        if (!db.objectStoreNames.contains('chats')) db.createObjectStore('chats', { keyPath: 'id' });
+        if (!db.objectStoreNames.contains('ttsCache')) db.createObjectStore('ttsCache', { keyPath: 'key' });
+      };
+      req.onsuccess = () => resolve(req.result);
+      req.onerror = () => reject(req.error || new Error('Preview DB open error'));
+    });
+  }
+
+  async function syncApiKeysToPreviewDB() {
+    if (!state.devTools.previewSyncKeys) return;
+    let db = null;
+    try {
+      db = await openPreviewDB();
+      const existing = await new Promise((resolve) => {
+        const tx = db.transaction('kv', 'readonly');
+        const req = tx.objectStore('kv').get('settings');
+        req.onsuccess = () => resolve(req.result && req.result.value ? req.result.value : null);
+        req.onerror = () => resolve(null);
+      });
+      const nextSettings = Object.assign({}, existing || {}, {
+        provider: state.provider,
+        apiKeys: {
+          openrouter: state.apiKeys.openrouter || '',
+          customUrl: state.apiKeys.customUrl || '',
+          elevenlabs: state.apiKeys.elevenlabs || ''
+        }
+      });
+      await new Promise((resolve) => {
+        const tx = db.transaction('kv', 'readwrite');
+        tx.objectStore('kv').put({ key: 'settings', value: nextSettings });
+        tx.oncomplete = () => resolve(true);
+        tx.onerror = () => resolve(false);
+      });
+    } catch (_) {
+    } finally {
+      if (db) {
+        try { db.close(); } catch (_) {}
+      }
+    }
+  }
+
+  function deletePreviewDB() {
+    return new Promise((resolve) => {
+      if (!window.indexedDB) { resolve(false); return; }
+      try {
+        const req = indexedDB.deleteDatabase(PREVIEW_DB_NAME);
+        req.onsuccess = () => resolve(true);
+        req.onerror = () => resolve(false);
+        req.onblocked = () => resolve(true);
+      } catch (_) {
+        resolve(false);
+      }
+    });
+  }
+
+  function revokePreviewBlobUrl() {
+    const pv = state.devTools.preview;
+    if (pv && pv.jsBlobUrl) {
+      try { URL.revokeObjectURL(pv.jsBlobUrl); } catch (_) {}
+      pv.jsBlobUrl = null;
+    }
+  }
+
+  function isolatePreviewJsCode(rawJs) {
+    // Redirect production IndexedDB name to isolated Preview DB so sandbox never touches live data
+    let code = String(rawJs || '');
+    code = code.replace(
+      /(const|let|var)\s+DB_NAME\s*=\s*(['"])OpenRouterPWA_DB\2/g,
+      `$1 DB_NAME = '${PREVIEW_DB_NAME}'`
+    );
+    return code;
+  }
+
+  function buildPreviewBootstrapSnippet(token, jsBlobUrl) {
+    const safeToken = JSON.stringify(String(token || ''));
+    const safeBlobUrl = JSON.stringify(String(jsBlobUrl || ''));
+    const bootstrapJs = [
+      '(function(){',
+      '  window.__IS_DEV_PREVIEW__ = true;',
+      `  var TOKEN = ${safeToken};`,
+      `  var BLOB_URL = ${safeBlobUrl};`,
+      '  try {',
+      '    Object.defineProperty(window.navigator, "standalone", { configurable: true, get: function(){ return false; } });',
+      '  } catch(_) {}',
+      '  function cleanSrc(s){',
+      '    if (!s) return "";',
+      '    var str = String(s);',
+      '    if (BLOB_URL && str.indexOf(BLOB_URL) !== -1) return str.split(BLOB_URL).join("app.js");',
+      '    return str.replace(/blob:https?:\\/\\/[^\\s:)]+/g, "app.js");',
+      '  }',
+      '  function send(kind, message, line, col, stack){',
+      '    try {',
+      '      window.parent.postMessage({',
+      '        type: "__DEV_PREVIEW_ERR__",',
+      '        token: TOKEN,',
+      '        kind: kind || "Error",',
+      '        message: cleanSrc(message || "Unknown error").slice(0, 1200),',
+      '        line: Number(line) || 0,',
+      '        col: Number(col) || 0,',
+      '        stack: cleanSrc(stack || "").slice(0, 1400)',
+      '      }, "*");',
+      '    } catch(_) {}',
+      '  }',
+      '  window.addEventListener("error", function(ev){',
+      '    var msg = (ev && ev.message) || (ev && ev.error && ev.error.message) || "Runtime Error";',
+      '    var st = (ev && ev.error && ev.error.stack) ? String(ev.error.stack) : "";',
+      '    send("Error", msg, ev && ev.lineno, ev && ev.colno, st);',
+      '  });',
+      '  window.addEventListener("unhandledrejection", function(ev){',
+      '    var r = ev && ev.reason;',
+      '    var msg = (r && r.message) ? r.message : String(r || "Unhandled Promise Rejection");',
+      '    var st = (r && r.stack) ? String(r.stack) : "";',
+      '    send("Promise", msg, 0, 0, st);',
+      '  });',
+      '  var origErr = console.error;',
+      '  console.error = function(){',
+      '    try {',
+      '      var parts = [];',
+      '      for (var i = 0; i < arguments.length; i++) {',
+      '        var a = arguments[i];',
+      '        if (a && a.stack) parts.push(String(a.stack));',
+      '        else if (typeof a === "object") { try { parts.push(JSON.stringify(a)); } catch(_) { parts.push(String(a)); } }',
+      '        else parts.push(String(a));',
+      '      }',
+      '      send("console.error", parts.join(" "), 0, 0, "");',
+      '    } catch(_) {}',
+      '    if (typeof origErr === "function") return origErr.apply(console, arguments);',
+      '  };',
+      '})();'
+    ].join('\n');
+
+    const previewFixCss = [
+      '<style id="__devPreviewFixStyles">',
+      '  :root { --safe-top: 0px !important; --safe-bottom: 0px !important; }',
+      '  html, body { height: 100% !important; min-height: 100% !important; }',
+      '  .app-shell { top: 0 !important; bottom: 0 !important; height: 100% !important; }',
+      '  .bottom-dock { padding-bottom: 14px !important; }',
+      '</style>'
+    ].join('\n');
+
+    return `<script>${bootstrapJs}<\/script>\n${previewFixCss}`;
+  }
+
+  function assemblePreviewSrcdoc(rawHtml, rawJs, token) {
+    const isolatedJs = isolatePreviewJsCode(rawJs);
+    const jsBlob = new Blob([isolatedJs], { type: 'application/javascript;charset=utf-8' });
+    const jsBlobUrl = URL.createObjectURL(jsBlob);
+    revokePreviewBlobUrl();
+    state.devTools.preview.jsBlobUrl = jsBlobUrl;
+
+    let html = String(rawHtml || '');
+
+    // 1) Neutralize iOS pre-body standalone height-lock script so iframe fits cleanly
+    html = html.replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, (tag) => {
+      if (tag.includes('ios-standalone') && tag.includes('--pwa-screen-h')) {
+        return '<!-- ios-standalone lock disabled in Live Preview -->';
+      }
+      return tag;
+    });
+
+    // 2) Replace the ./app.js loader script (either dynamic inline or <script src="./app.js...">) with our Blob URL
+    let replacedLoader = false;
+    html = html.replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, (tag) => {
+      if (/(?:\.\/)?app[0-9a-zA-Z_-]*\.js\b/i.test(tag)) {
+        replacedLoader = true;
+        return `<script src="${jsBlobUrl}"><\/script>`;
+      }
+      return tag;
+    });
+
+    if (!replacedLoader) {
+      if (/<\/body>/i.test(html)) {
+        html = html.replace(/<\/body>/i, `<script src="${jsBlobUrl}"><\/script>\n</body>`);
+      } else {
+        html += `\n<script src="${jsBlobUrl}"><\/script>`;
+      }
+    }
+
+    // 3) Inject <base> (if missing) + error bridge + viewport fix CSS right after <head>
+    const hasBase = /<base\b/i.test(html);
+    const baseHref = escapeHtml(window.location.href.split('#')[0].split('?')[0]);
+    const baseTag = hasBase ? '' : `<base href="${baseHref}">\n`;
+    const headInject = `${baseTag}${buildPreviewBootstrapSnippet(token, jsBlobUrl)}\n`;
+
+    if (/<head\b[^>]*>/i.test(html)) {
+      html = html.replace(/<head\b[^>]*>/i, (m) => `${m}\n${headInject}`);
+    } else {
+      html = `${headInject}${html}`;
+    }
+
+    return html;
+  }
+
+  async function resolvePreviewSources() {
+    const dt = state.devTools;
+    const htmlSlotFile = dt.files.html && dt.files.html.file;
+    const jsSlotFile = dt.files.js && dt.files.js.file;
+
+    let htmlText = htmlSlotFile && typeof htmlSlotFile.content === 'string' ? htmlSlotFile.content : '';
+    let jsText = jsSlotFile && typeof jsSlotFile.content === 'string' ? jsSlotFile.content : '';
+
+    if (!htmlText) {
+      if (dt.preview.liveHtmlCache) {
+        htmlText = dt.preview.liveHtmlCache;
+      } else {
+        try {
+          const resp = await fetch(`./index.html?preview_src=${Date.now()}`, { cache: 'no-store' });
+          if (resp.ok) {
+            htmlText = await resp.text();
+            dt.preview.liveHtmlCache = htmlText;
+          }
+        } catch (_) {}
+      }
+    }
+
+    if (!jsText) {
+      if (dt.preview.liveJsCache) {
+        jsText = dt.preview.liveJsCache;
+      } else {
+        try {
+          const resp = await fetch(`./app.js?preview_src=${Date.now()}`, { cache: 'no-store' });
+          if (resp.ok) {
+            jsText = await resp.text();
+            dt.preview.liveJsCache = jsText;
+          }
+        } catch (_) {}
+      }
+    }
+
+    if (!htmlText) {
+      throw new Error('Could not load index.html — upload index.html in Developer Tools');
+    }
+    if (!jsText) {
+      throw new Error('Could not load app.js — upload app.js in Developer Tools');
+    }
+
+    const badgeParts = [];
+    if (htmlSlotFile) badgeParts.push('HTML*');
+    else badgeParts.push('HTML');
+    if (jsSlotFile) badgeParts.push('JS*');
+    else badgeParts.push('JS');
+
+    return {
+      htmlText,
+      jsText,
+      tagLabel: badgeParts.join(' + ')
+    };
+  }
+
+  function renderPreviewErrorsUI() {
+    if (!devPreviewDom) return;
+    const pv = state.devTools.preview;
+    const count = pv.errors.length;
+
+    devPreviewDom.errorsBtn.textContent = `Errors (${count})`;
+    devPreviewDom.errorsBtn.classList.toggle('has-errors', count > 0);
+    devPreviewDom.consoleEl.classList.toggle('open', Boolean(pv.errorsOpen));
+    devPreviewDom.sendErrBtn.disabled = count === 0;
+    devPreviewDom.clearErrBtn.disabled = count === 0;
+
+    devPreviewDom.consoleList.innerHTML = '';
+    if (count === 0) {
+      devPreviewDom.consoleList.innerHTML = '<div class="dev-pv-console-empty">No runtime errors captured</div>';
+      return;
+    }
+
+    pv.errors.forEach((err, idx) => {
+      const item = document.createElement('div');
+      item.className = 'dev-pv-err-item';
+      const loc = err.line ? `app.js:${err.line}${err.col ? `:${err.col}` : ''}` : err.kind;
+      item.innerHTML = `
+        <div class="dev-pv-err-meta">
+          <span>#${idx + 1} · ${escapeHtml(err.kind)} · ${escapeHtml(loc)}</span>
+          <span>${escapeHtml(err.time)}</span>
+        </div>
+        <div class="dev-pv-err-msg">${escapeHtml(err.message)}</div>
+        ${err.stack ? `<div class="dev-pv-err-stack">${escapeHtml(err.stack)}</div>` : ''}
+      `;
+      devPreviewDom.consoleList.appendChild(item);
+    });
+  }
+
+  function sendPreviewErrorsToAI() {
+    const errs = state.devTools.preview.errors || [];
+    if (errs.length === 0) return;
+
+    const lines = [
+      'Runtime errors captured in Live Preview sandbox (fix these in the active file):',
+      ''
+    ];
+    errs.slice(0, 12).forEach((e, idx) => {
+      const loc = e.line ? ` (line ${e.line}${e.col ? `:${e.col}` : ''})` : '';
+      lines.push(`${idx + 1}. [${e.kind}]${loc}: ${e.message}`);
+      if (e.stack) {
+        const shortStack = e.stack.split('\n').slice(0, 4).join('\n');
+        lines.push(shortStack);
+      }
+    });
+
+    closeDevPreview();
+    closeDrawer();
+    const report = lines.join('\n').trim();
+    const existing = chatInput.value.trim();
+    chatInput.value = existing ? `${existing}\n\n${report}` : report;
+    updateComposerLayout();
+    syncSendButton();
+    chatInput.focus();
+    showToast(`Added ${errs.length} preview error(s) to input`);
+  }
+
+  function openPreviewPushPicker() {
+    const hasHtml = Boolean(state.devTools.files.html && state.devTools.files.html.file);
+    const hasJs = Boolean(state.devTools.files.js && state.devTools.files.js.file);
+    if (!hasHtml && !hasJs) {
+      showToast('No local files loaded to push');
+      return;
+    }
+    if (hasHtml && !hasJs) {
+      requestPushSlotToGithub('html');
+      return;
+    }
+    if (hasJs && !hasHtml) {
+      requestPushSlotToGithub('js');
+      return;
+    }
+
+    // Both slots loaded: show clean stacked chooser modal
+    ensureDevConfirmModal();
+    devConfirmPendingCb = null;
+    const card = devConfirmModalEl.querySelector('.dev-modal-card');
+    const titleEl = card.querySelector('#devModalTitle');
+    const descEl = card.querySelector('#devModalDesc');
+    const actionsEl = card.querySelector('.dev-modal-actions');
+
+    titleEl.textContent = 'Push to GitHub';
+    descEl.innerHTML = 'Выбери, какой файл запушить в репозиторий:';
+    actionsEl.classList.add('is-stacked');
+    actionsEl.innerHTML = `
+      <button type="button" class="dev-modal-btn is-confirm" id="devPickPushJsBtn">Push app.js (${escapeHtml(state.devTools.files.js.file.name)})</button>
+      <button type="button" class="dev-modal-btn is-confirm" id="devPickPushHtmlBtn">Push index.html (${escapeHtml(state.devTools.files.html.file.name)})</button>
+      <button type="button" class="dev-modal-btn is-cancel" id="devPickCancelBtn">Cancel</button>
+    `;
+
+    actionsEl.querySelector('#devPickPushJsBtn').addEventListener('click', () => {
+      closeDevConfirmModal();
+      requestPushSlotToGithub('js');
+    });
+    actionsEl.querySelector('#devPickPushHtmlBtn').addEventListener('click', () => {
+      closeDevConfirmModal();
+      requestPushSlotToGithub('html');
+    });
+    actionsEl.querySelector('#devPickCancelBtn').addEventListener('click', () => {
+      closeDevConfirmModal();
+    });
+
+    devConfirmModalEl.classList.add('open');
+  }
+
+  function ensureDevPreviewOverlay() {
+    if (devPreviewDom) return;
+
+    const el = document.createElement('div');
+    el.className = 'dev-preview-overlay';
+    el.id = 'devPreviewOverlay';
+    el.setAttribute('role', 'dialog');
+    el.setAttribute('aria-label', 'Live Preview Sandbox');
+    el.innerHTML = `
+      <div class="dev-preview-bar">
+        <div class="dev-preview-bar-left">
+          <button type="button" class="dev-pv-btn" id="devPvCloseBtn">Close</button>
+          <span class="dev-pv-tag" id="devPvTag">Preview</span>
+        </div>
+        <div class="dev-preview-bar-right">
+          <button type="button" class="dev-pv-btn" id="devPvErrorsBtn">Errors (0)</button>
+          <button type="button" class="dev-pv-btn is-icon" id="devPvReloadBtn" aria-label="Reload Preview" title="Reload">↻</button>
+          <button type="button" class="dev-pv-btn is-primary" id="devPvPushBtn">Push</button>
+        </div>
+      </div>
+      <div class="dev-preview-stage">
+        <div class="dev-preview-console" id="devPvConsole">
+          <div class="dev-pv-console-head">
+            <span class="dev-pv-console-title">Preview Console · Isolated DB</span>
+            <div class="dev-pv-console-actions">
+              <button type="button" class="dev-pv-console-btn is-send" id="devPvSendErrBtn" disabled>Send to AI</button>
+              <button type="button" class="dev-pv-console-btn" id="devPvClearErrBtn" disabled>Clear</button>
+              <button type="button" class="dev-pv-console-btn" id="devPvResetDbBtn">Reset DB</button>
+            </div>
+          </div>
+          <div class="dev-pv-console-list" id="devPvConsoleList"></div>
+        </div>
+        <iframe
+          class="dev-preview-iframe"
+          id="devPvIframe"
+          title="Live Local Preview"
+          allow="microphone; autoplay; clipboard-write"
+        ></iframe>
+      </div>
+    `;
+    document.body.appendChild(el);
+
+    devPreviewDom = {
+      overlay: el,
+      closeBtn: el.querySelector('#devPvCloseBtn'),
+      tagEl: el.querySelector('#devPvTag'),
+      errorsBtn: el.querySelector('#devPvErrorsBtn'),
+      reloadBtn: el.querySelector('#devPvReloadBtn'),
+      pushBtn: el.querySelector('#devPvPushBtn'),
+      consoleEl: el.querySelector('#devPvConsole'),
+      consoleList: el.querySelector('#devPvConsoleList'),
+      sendErrBtn: el.querySelector('#devPvSendErrBtn'),
+      clearErrBtn: el.querySelector('#devPvClearErrBtn'),
+      resetDbBtn: el.querySelector('#devPvResetDbBtn'),
+      iframe: el.querySelector('#devPvIframe')
+    };
+
+    devPreviewDom.closeBtn.addEventListener('click', () => closeDevPreview());
+    devPreviewDom.errorsBtn.addEventListener('click', () => {
+      state.devTools.preview.errorsOpen = !state.devTools.preview.errorsOpen;
+      renderPreviewErrorsUI();
+    });
+    devPreviewDom.reloadBtn.addEventListener('click', () => {
+      reloadDevPreviewIframe();
+    });
+    devPreviewDom.pushBtn.addEventListener('click', () => {
+      openPreviewPushPicker();
+    });
+    devPreviewDom.sendErrBtn.addEventListener('click', () => {
+      sendPreviewErrorsToAI();
+    });
+    devPreviewDom.clearErrBtn.addEventListener('click', () => {
+      state.devTools.preview.errors = [];
+      renderPreviewErrorsUI();
+    });
+    devPreviewDom.resetDbBtn.addEventListener('click', async () => {
+      devPreviewDom.iframe.removeAttribute('srcdoc');
+      revokePreviewBlobUrl();
+      await deletePreviewDB();
+      showToast('Preview DB cleared');
+      reloadDevPreviewIframe();
+    });
+
+    if (!devPreviewMsgListenerBound) {
+      devPreviewMsgListenerBound = true;
+      window.addEventListener('message', (ev) => {
+        const data = ev && ev.data;
+        if (!data || data.type !== '__DEV_PREVIEW_ERR__') return;
+        const pv = state.devTools.preview;
+        if (!pv.open || !pv.token || data.token !== pv.token) return;
+        pv.errors.push({
+          kind: String(data.kind || 'Error'),
+          message: String(data.message || 'Unknown error'),
+          line: Number(data.line) || 0,
+          col: Number(data.col) || 0,
+          stack: String(data.stack || ''),
+          time: formatHHMMSS(new Date())
+        });
+        if (pv.errors.length > 50) pv.errors.shift();
+        renderPreviewErrorsUI();
+      });
+    }
+  }
+
+  function isDevPreviewOpen() {
+    return Boolean(state.devTools.preview && state.devTools.preview.open);
+  }
+
+  async function reloadDevPreviewIframe() {
+    ensureDevPreviewOverlay();
+    const pv = state.devTools.preview;
+    pv.errors = [];
+    pv.errorsOpen = false;
+    pv.token = 'pv-' + Date.now() + '-' + Math.floor(Math.random() * 100000);
+    renderPreviewErrorsUI();
+
+    try {
+      const { htmlText, jsText, tagLabel } = await resolvePreviewSources();
+      if (!pv.open) return;
+      devPreviewDom.tagEl.textContent = tagLabel;
+
+      await syncApiKeysToPreviewDB();
+      if (!pv.open) return;
+
+      const srcdoc = assemblePreviewSrcdoc(htmlText, jsText, pv.token);
+      devPreviewDom.iframe.removeAttribute('src');
+      devPreviewDom.iframe.srcdoc = srcdoc;
+    } catch (err) {
+      const msg = err && err.message ? err.message : 'Failed to launch Preview';
+      pv.errors.push({
+        kind: 'Preview',
+        message: msg,
+        line: 0,
+        col: 0,
+        stack: '',
+        time: formatHHMMSS(new Date())
+      });
+      pv.errorsOpen = true;
+      renderPreviewErrorsUI();
+      showToast(msg);
+    }
+  }
+
+  async function openDevPreview() {
+    if (window.__IS_DEV_PREVIEW__) {
+      showToast('Already running inside Live Preview');
+      return;
+    }
+    if (state.micState !== 'idle') return;
+
+    closePopover();
+    closeContextMenu();
+    setBottomPanel(null);
+    stopActivePlayback();
+    if (document.activeElement && document.activeElement.blur) {
+      document.activeElement.blur();
+    }
+
+    ensureDevPreviewOverlay();
+    state.devTools.preview.open = true;
+    devPreviewDom.overlay.classList.add('open');
+    await reloadDevPreviewIframe();
+  }
+
+  function closeDevPreview() {
+    const pv = state.devTools.preview;
+    pv.open = false;
+    pv.errorsOpen = false;
+    pv.token = '';
+    if (devPreviewDom) {
+      devPreviewDom.overlay.classList.remove('open');
+      devPreviewDom.consoleEl.classList.remove('open');
+      devPreviewDom.iframe.removeAttribute('srcdoc');
+      devPreviewDom.iframe.src = 'about:blank';
+    }
+    revokePreviewBlobUrl();
+  }
+
   /* ---- Drawer UI Sync & Construction ---- */
   function syncDevToolsDisabledState() {
     if (!devToolsDom) return;
     const locked = state.micState !== 'idle';
 
     if (devToolsDom.toggleBtn) devToolsDom.toggleBtn.disabled = locked;
+    const anySlotLoaded = Boolean(
+      (state.devTools.files.html && state.devTools.files.html.file) ||
+      (state.devTools.files.js && state.devTools.files.js.file)
+    );
+    if (devToolsDom.previewLaunchBtn) devToolsDom.previewLaunchBtn.disabled = locked || !anySlotLoaded;
+    if (devToolsDom.previewKeysBtn) devToolsDom.previewKeysBtn.disabled = locked;
     ['html', 'js'].forEach((sk) => {
       const sDom = devToolsDom.slots[sk];
       const hasFile = Boolean(state.devTools.files[sk].file);
@@ -12946,6 +13837,13 @@
     if (devToolsDom.toggleBtn) {
       devToolsDom.toggleBtn.classList.toggle('is-on', Boolean(dt.patchMode));
       devToolsDom.toggleBtn.setAttribute('aria-checked', String(Boolean(dt.patchMode)));
+    }
+
+    if (devToolsDom.previewKeysBtn) {
+      const skOn = Boolean(dt.previewSyncKeys);
+      devToolsDom.previewKeysBtn.classList.toggle('is-on', skOn);
+      devToolsDom.previewKeysBtn.setAttribute('aria-pressed', String(skOn));
+      devToolsDom.previewKeysBtn.textContent = skOn ? 'Keys ✓' : 'Keys';
     }
 
     // Render both slots (index.html & app.js)
@@ -13165,6 +14063,14 @@
               <button class="dev-switch" id="devPatchModeToggle" type="button" role="switch" aria-checked="false" aria-label="Dev Patch Mode"></button>
             </div>
 
+            <div class="dev-preview-launch-row">
+              <button class="dev-preview-launch-btn" id="devPreviewLaunchBtn" type="button">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><polygon points="6 4 20 12 6 20 6 4"></polygon></svg>
+                <span>Live Preview</span>
+              </button>
+              <button class="dev-keys-pill is-on" id="devPreviewKeysBtn" type="button" aria-pressed="true" title="Копировать API ключи в изолированную базу превью">Keys ✓</button>
+            </div>
+
             ${buildDevSlotCardHtml('html', 'HTML')}
             ${buildDevSlotCardHtml('js', 'JS')}
 
@@ -13240,6 +14146,8 @@
       accCollapse: card.querySelector('#devAccordionCollapse'),
       hdrBadge: card.querySelector('#devHdrBadge'),
       toggleBtn: card.querySelector('#devPatchModeToggle'),
+      previewLaunchBtn: card.querySelector('#devPreviewLaunchBtn'),
+      previewKeysBtn: card.querySelector('#devPreviewKeysBtn'),
       domMapHint: card.querySelector('#devDomMapHint'),
       slots: {
         html: bindSlotDom('html'),
@@ -13278,6 +14186,19 @@
       } else {
         showToast(state.devTools.patchMode ? 'Dev Patch Mode ON' : 'Dev Patch Mode OFF');
       }
+    });
+
+    devToolsDom.previewLaunchBtn.addEventListener('click', () => {
+      if (state.micState !== 'idle') return;
+      openDevPreview();
+    });
+
+    devToolsDom.previewKeysBtn.addEventListener('click', () => {
+      if (state.micState !== 'idle') return;
+      state.devTools.previewSyncKeys = !state.devTools.previewSyncKeys;
+      persistSettings(true);
+      renderDevToolsUI();
+      showToast(state.devTools.previewSyncKeys ? 'API keys will sync to Preview DB' : 'Preview DB runs without API keys');
     });
 
     ['html', 'js'].forEach((sk) => {
@@ -13443,6 +14364,7 @@
       if (typeof s.thinking === 'string') state.thinking = s.thinking;
       if (typeof s.autoTts === 'boolean') state.autoTts = s.autoTts;
       if (typeof s.devPatchMode === 'boolean') state.devTools.patchMode = s.devPatchMode;
+      if (typeof s.devPreviewSyncKeys === 'boolean') state.devTools.previewSyncKeys = s.devPreviewSyncKeys;
 
       if (s.ttsId && TTS_MODELS.some((t) => t.id === s.ttsId)) state.ttsId = s.ttsId;
       if (s.sttId && STT_MODELS.some((st) => st.id === s.sttId)) state.sttId = s.sttId;
