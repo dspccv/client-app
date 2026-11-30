@@ -107,14 +107,14 @@
     fish: {
       provider: 'fish',
       optionSlug: 'fish-audio',
-      tagMode: 'none',
+      tagMode: 'fish',
       format: 'mp3',
       pcmRate: 44100,
       sendServerSpeed: false,
       chunk: { firstMax: 320, firstMin: 180, max: 360 },
       caps: { voice: false, voiceId: true, samples: true, temperature: true, topP: true, topK: false, seed: false },
       ranges: { tempMin: 0.0, tempMax: 1.0, topPMin: 0.01, topPMax: 1.0, topKMin: 1, topKMax: 100 },
-      defaults: { temperature: 0.50, topP: 0.60, topK: 40 }
+      defaults: { temperature: 0.70, topP: 0.70, topK: 40 }
     },
     grok: {
       provider: 'grok',

@@ -420,60 +420,68 @@
   }
 
 
-  const CANONICAL_WAV_RATE = 24000;
+  const NATIVE_MP3_DECODE_RATE = 44100;
 
   function looksLikeCompressedAudioBytes(buf) {
     if (!buf || buf.byteLength < 4) return false;
     const b = new Uint8Array(buf, 0, Math.min(12, buf.byteLength));
-    // ID3 tag or MPEG frame sync (MP3/AAC)
     if (b[0] === 0x49 && b[1] === 0x44 && b[2] === 0x33) return true;
     if (b[0] === 0xff && (b[1] & 0xe0) === 0xe0) return true;
-    // OggS / fLaC
     if (b[0] === 0x4f && b[1] === 0x67 && b[2] === 0x67 && b[3] === 0x53) return true;
     if (b[0] === 0x66 && b[1] === 0x4c && b[2] === 0x61 && b[3] === 0x43) return true;
     return false;
   }
 
-  function downmixAudioBufferToMono(audioBuffer) {
-    const len = audioBuffer.length;
-    const chCount = audioBuffer.numberOfChannels || 1;
-    if (chCount === 1) return audioBuffer.getChannelData(0);
-    const out = new Float32Array(len);
-    const inv = 1 / chCount;
-    for (let ch = 0; ch < chCount; ch++) {
-      const data = audioBuffer.getChannelData(ch);
-      for (let i = 0; i < len; i++) out[i] += data[i] * inv;
+  function encodeAudioBufferToWav(audioBuffer) {
+    const numChannels = Math.min(2, audioBuffer.numberOfChannels || 1);
+    const sampleRate = audioBuffer.sampleRate || NATIVE_MP3_DECODE_RATE;
+    const numFrames = audioBuffer.length;
+    const blockAlign = numChannels * 2;
+    const dataSize = numFrames * blockAlign;
+    const wavBuf = new ArrayBuffer(44 + dataSize);
+    const view = new DataView(wavBuf);
+    const writeStr = (off, s) => {
+      for (let i = 0; i < s.length; i++) view.setUint8(off + i, s.charCodeAt(i));
+    };
+    writeStr(0, 'RIFF');
+    view.setUint32(4, 36 + dataSize, true);
+    writeStr(8, 'WAVE');
+    writeStr(12, 'fmt ');
+    view.setUint32(16, 16, true);
+    view.setUint16(20, 1, true);
+    view.setUint16(22, numChannels, true);
+    view.setUint32(24, sampleRate, true);
+    view.setUint32(28, sampleRate * blockAlign, true);
+    view.setUint16(32, blockAlign, true);
+    view.setUint16(34, 16, true);
+    writeStr(36, 'data');
+    view.setUint32(40, dataSize, true);
+
+    const channels = [];
+    for (let ch = 0; ch < numChannels; ch++) channels.push(audioBuffer.getChannelData(ch));
+
+    let pos = 44;
+    for (let i = 0; i < numFrames; i++) {
+      for (let ch = 0; ch < numChannels; ch++) {
+        const sample = Math.max(-1, Math.min(1, channels[ch][i] || 0));
+        view.setInt16(pos, sample < 0 ? sample * 0x8000 : sample * 0x7fff, true);
+        pos += 2;
+      }
     }
-    return out;
+    return wavBuf;
   }
 
-  // Decode compressed audio using OfflineAudioContext so iOS never opens a live hardware AudioContext
-  // while HTMLAudioElement is playing (eliminates CoreAudio rate contention & resamples cleanly to 24 kHz mono).
-  async function decodeAudioBufferOffline(rawArrayBuf, targetRate = CANONICAL_WAV_RATE) {
+  // Decode compressed audio at native 44.1 kHz via OfflineAudioContext (zero live AudioContext, zero 12 kHz low-pass cutoff)
+  async function decodeAudioBufferOffline(rawArrayBuf, targetRate = NATIVE_MP3_DECODE_RATE) {
     const OAC = window.OfflineAudioContext || window.webkitOfflineAudioContext;
     if (OAC) {
       try {
         const decCtx = new OAC(1, 1, targetRate);
         const decoded = await decCtx.decodeAudioData(rawArrayBuf.slice(0));
-        if (decoded && decoded.length > 0) {
-          if (decoded.sampleRate === targetRate && decoded.numberOfChannels === 1) {
-            return decoded;
-          }
-          if (decoded.sampleRate === targetRate) {
-            return decoded;
-          }
-          const outFrames = Math.max(1, Math.ceil(decoded.duration * targetRate));
-          const resCtx = new OAC(1, outFrames, targetRate);
-          const src = resCtx.createBufferSource();
-          src.buffer = decoded;
-          src.connect(resCtx.destination);
-          src.start(0);
-          return await resCtx.startRendering();
-        }
+        if (decoded && decoded.length > 0) return decoded;
       } catch (_) {}
     }
 
-    // Last-resort fallback only if OfflineAudioContext is unavailable
     for (let attempt = 0; attempt < 2; attempt++) {
       const ctx = getDecodeAudioContext();
       if (!ctx) return null;
@@ -486,21 +494,12 @@
     return null;
   }
 
+  // Store WAV natively if already WAV/PCM; keep compressed MP3 untouched and lazy-decode at 44.1 kHz ONLY when pitch !== 1.0
   async function ingestToCanonicalWav(rawArrayBuf, contentType = '', fallbackPcmRate = 0) {
     const existingMeta = parseWavHeaderMetadata(rawArrayBuf);
     if (existingMeta) {
       const repaired = repairStreamingWavBuffer(rawArrayBuf, existingMeta);
       const cleanMeta = parseWavHeaderMetadata(repaired) || existingMeta;
-      // If an upstream WAV exceeds 32 kHz (e.g. 44.1/48 kHz), normalize to 24 kHz mono so pitch > 1.0 stays safely <= 48 kHz on iOS
-      if (cleanMeta.origSampleRate > 32000 || cleanMeta.numChannels > 1) {
-        const resampled = await decodeAudioBufferOffline(repaired, CANONICAL_WAV_RATE);
-        if (resampled) {
-          const mono = downmixAudioBufferToMono(resampled);
-          const wavBuf = encodeFloatMonoToWav(mono, resampled.sampleRate || CANONICAL_WAV_RATE);
-          const meta = parseWavHeaderMetadata(wavBuf);
-          if (meta) return Object.assign({ originalWav: wavBuf, isPatchableWav: true, mimeType: 'audio/wav' }, meta);
-        }
-      }
       return Object.assign({ originalWav: repaired, isPatchableWav: true, mimeType: 'audio/wav' }, cleanMeta);
     }
 
@@ -510,51 +509,80 @@
       (!contentType || contentType.includes('pcm') || contentType.includes('octet-stream'))
     ) {
       const wrapped = wrapPcm16ToWav(rawArrayBuf, fallbackPcmRate, 1);
-      if (fallbackPcmRate > 32000) {
-        const resampled = await decodeAudioBufferOffline(wrapped, CANONICAL_WAV_RATE);
-        if (resampled) {
-          const mono = downmixAudioBufferToMono(resampled);
-          const wavBuf = encodeFloatMonoToWav(mono, resampled.sampleRate || CANONICAL_WAV_RATE);
-          const meta = parseWavHeaderMetadata(wavBuf);
-          if (meta) return Object.assign({ originalWav: wavBuf, isPatchableWav: true, mimeType: 'audio/wav' }, meta);
-        }
-      }
       const meta = parseWavHeaderMetadata(wrapped);
       if (meta) {
         return Object.assign({ originalWav: wrapped, isPatchableWav: true, mimeType: 'audio/wav' }, meta);
       }
     }
 
-    // Compressed audio (MP3/OGG/AAC): decode & resample offline into uniform 24 kHz mono 16-bit PCM WAV
-    const decoded = await decodeAudioBufferOffline(rawArrayBuf, CANONICAL_WAV_RATE);
-    if (decoded) {
-      const mono = downmixAudioBufferToMono(decoded);
-      const wavBuf = encodeFloatMonoToWav(mono, decoded.sampleRate || CANONICAL_WAV_RATE);
-      const meta = parseWavHeaderMetadata(wavBuf);
-      if (meta) {
-        return Object.assign({ originalWav: wavBuf, isPatchableWav: true, mimeType: 'audio/wav' }, meta);
-      }
-    }
-
+    // Keep pristine compressed MP3/OGG bytes untouched (full 44.1 kHz timbre, zero resampling)
     return {
       originalWav: rawArrayBuf,
       isPatchableWav: false,
       mimeType: contentType && contentType.startsWith('audio/') ? contentType.split(';')[0] : 'audio/mpeg',
-      origSampleRate: fallbackPcmRate || CANONICAL_WAV_RATE,
+      origSampleRate: fallbackPcmRate || NATIVE_MP3_DECODE_RATE,
       blockAlign: 2,
       sampleRateOffset: 24,
-      byteRateOffset: 28
+      byteRateOffset: 28,
+      decodedWav: null,
+      decodedMeta: null
+    };
+  }
+
+  async function ensurePatchableWav(canonical) {
+    if (!canonical) return null;
+    if (canonical.isPatchableWav) {
+      return {
+        wavBuf: canonical.originalWav,
+        origSampleRate: canonical.origSampleRate,
+        blockAlign: canonical.blockAlign,
+        sampleRateOffset: canonical.sampleRateOffset,
+        byteRateOffset: canonical.byteRateOffset
+      };
+    }
+    if (canonical.decodedWav && canonical.decodedMeta) {
+      return {
+        wavBuf: canonical.decodedWav,
+        origSampleRate: canonical.decodedMeta.origSampleRate,
+        blockAlign: canonical.decodedMeta.blockAlign,
+        sampleRateOffset: canonical.decodedMeta.sampleRateOffset,
+        byteRateOffset: canonical.decodedMeta.byteRateOffset
+      };
+    }
+    const decoded = await decodeAudioBufferOffline(canonical.originalWav, NATIVE_MP3_DECODE_RATE);
+    if (!decoded) return null;
+    const wavBuf = encodeAudioBufferToWav(decoded);
+    const meta = parseWavHeaderMetadata(wavBuf);
+    if (!meta) return null;
+    canonical.decodedWav = wavBuf;
+    canonical.decodedMeta = meta;
+    return {
+      wavBuf,
+      origSampleRate: meta.origSampleRate,
+      blockAlign: meta.blockAlign,
+      sampleRateOffset: meta.sampleRateOffset,
+      byteRateOffset: meta.byteRateOffset
     };
   }
 
   /* =========================================================================
-     LAYER 3: IMMUTABLE POST-PROCESSING (PITCH + SPEED ON CANONICAL WAV)
+     LAYER 3: IMMUTABLE POST-PROCESSING (UNTOUCHED MP3 AT PITCH=1.0, NATIVE WAV AT PITCH!=1.0)
      ========================================================================= */
-  function buildPatchedPlaybackSource(canonical, speed, pitch) {
+  async function buildPatchedPlaybackSource(canonical, speed, pitch) {
     const safeSpeed = Math.max(0.70, Math.min(1.60, Number(speed) || 1.0));
     const safePitch = Math.max(0.75, Math.min(1.25, Number(pitch) || 1.0));
 
-    if (!canonical.isPatchableWav) {
+    // At pitch === 1.00: zero conversion, zero header patching — serve exact original bytes (WAV or untouched MP3)
+    if (Math.abs(safePitch - 1.0) < 0.001) {
+      return {
+        blob: new Blob([canonical.originalWav], { type: canonical.isPatchableWav ? 'audio/wav' : (canonical.mimeType || 'audio/mpeg') }),
+        appliedPitch: 1.0,
+        playbackRate: safeSpeed
+      };
+    }
+
+    const patchable = await ensurePatchableWav(canonical);
+    if (!patchable) {
       return {
         blob: new Blob([canonical.originalWav], { type: canonical.mimeType || 'audio/mpeg' }),
         appliedPitch: 1.0,
@@ -562,23 +590,15 @@
       };
     }
 
-    if (Math.abs(safePitch - 1.0) < 0.001) {
-      return {
-        blob: new Blob([canonical.originalWav], { type: 'audio/wav' }),
-        appliedPitch: 1.0,
-        playbackRate: safeSpeed
-      };
-    }
-
-    // Always clone pristine cached originalWav so returning to 1.00/1.00 = 100% original audio
-    const patchedBuf = canonical.originalWav.slice(0);
+    // Clone pristine native-rate WAV buffer so cached audio is NEVER mutated
+    const patchedBuf = patchable.wavBuf.slice(0);
     const view = new DataView(patchedBuf);
-    const patchedRate = Math.max(8000, Math.min(192000, Math.round(canonical.origSampleRate * safePitch)));
-    const patchedByteRate = patchedRate * canonical.blockAlign;
-    view.setUint32(canonical.sampleRateOffset, patchedRate, true);
-    view.setUint32(canonical.byteRateOffset, patchedByteRate, true);
+    const patchedRate = Math.max(8000, Math.min(192000, Math.round(patchable.origSampleRate * safePitch)));
+    const patchedByteRate = patchedRate * patchable.blockAlign;
+    view.setUint32(patchable.sampleRateOffset, patchedRate, true);
+    view.setUint32(patchable.byteRateOffset, patchedByteRate, true);
 
-    const actualPitchRatio = patchedRate / canonical.origSampleRate;
+    const actualPitchRatio = patchedRate / patchable.origSampleRate;
     const compensatedRate = Math.max(0.5, Math.min(4.0, safeSpeed / actualPitchRatio));
 
     return {
@@ -617,6 +637,10 @@
   function getTtsTagMode(ttsId) {
     const prof = getTtsProfile(ttsId);
     if (prof.tagMode === 'eleven') return isElevenTtsTagsSupported(ttsId) ? 'eleven' : 'none';
+    if (prof.tagMode === 'fish') {
+      // Fish Audio S2 / S2.1 / Drama 3 support square-bracket delivery tags ([whispering], [sigh], etc.); legacy S1 does not
+      return /\/s1(?:$|:)/i.test(String(ttsId || '')) ? 'none' : 'gemini';
+    }
     return prof.tagMode || 'none';
   }
 
@@ -997,7 +1021,7 @@
   /* ---- Unified Provider Fetcher (ALWAYS generates clean speed=1.0 -> Canonical WAV) ---- */
   async function fetchTtsChunkCanonicalWav(chunkText, reqCfg, signal) {
     const { ttsId, voiceApiId, voiceId, samples, sampleTranscript, samplingParams, signature } = reqCfg;
-    const cacheKey = `v2::${signature}::${chunkText}`;
+    const cacheKey = `v3::${signature}::${chunkText}`;
     const cached = await getTtsCachePersistent(cacheKey);
     if (cached) return cached;
 
@@ -1314,14 +1338,15 @@
     applyAudioRateSafely(ttsAudio, rate);
   }
 
-  function repatchPlayingChunkWithCurrentPitch(forcePlay = false) {
-    if (!state.ttsPlayingMsgId || !state.ttsCurrentChunk || !state.ttsCurrentChunk.isPatchableWav) return;
+  async function repatchPlayingChunkWithCurrentPitch(forcePlay = false) {
+    if (!state.ttsPlayingMsgId || !state.ttsCurrentChunk) return;
     if (state.ttsPaused && !forcePlay) {
       state.ttsPitchChangedWhilePaused = true;
       return;
     }
 
     const sessionId = state.ttsSessionId;
+    const targetChunk = state.ttsCurrentChunk;
     const rawTime = Number.isFinite(ttsAudio.currentTime) && ttsAudio.currentTime > 0
       ? ttsAudio.currentTime
       : (state.ttsPausedTime || 0);
@@ -1330,11 +1355,12 @@
       : (state.ttsPausedDuration || 0);
     const progress = rawDur > 0 ? Math.max(0, Math.min(0.98, rawTime / rawDur)) : 0;
 
-    const { blob, appliedPitch, playbackRate } = buildPatchedPlaybackSource(
-      state.ttsCurrentChunk,
+    const { blob, appliedPitch, playbackRate } = await buildPatchedPlaybackSource(
+      targetChunk,
       state.voiceDraft.speed,
       state.voiceDraft.pitch
     );
+    if (state.ttsSessionId !== sessionId || state.ttsCurrentChunk !== targetChunk) return;
     state.ttsAppliedPitch = appliedPitch;
     state.ttsPitchChangedWhilePaused = false;
 
@@ -1402,7 +1428,7 @@
     const desiredPitch = Math.max(0.75, Math.min(1.25, Number(state.voiceDraft.pitch) || 1.0));
     const pitchDiff = Math.abs(desiredPitch - (state.ttsAppliedPitch || 1.0));
 
-    if (state.ttsCurrentChunk.isPatchableWav && (state.ttsPitchChangedWhilePaused || pitchDiff > 0.006)) {
+    if (state.ttsPitchChangedWhilePaused || pitchDiff > 0.006) {
       repatchPlayingChunkWithCurrentPitch(true);
       return true;
     }
@@ -1419,7 +1445,16 @@
     return true;
   }
 
-  function playCanonicalChunkOnSingleAudio(canonical, sessionId, onPlaybackStarted = null, startFrac = 0, startPaused = false) {
+  async function playCanonicalChunkOnSingleAudio(canonical, sessionId, onPlaybackStarted = null, startFrac = 0, startPaused = false) {
+    if (state.ttsSessionId !== sessionId) return 'aborted';
+
+    const { blob, appliedPitch, playbackRate } = await buildPatchedPlaybackSource(
+      canonical,
+      state.voiceDraft.speed,
+      state.voiceDraft.pitch
+    );
+    if (state.ttsSessionId !== sessionId) return 'aborted';
+
     return new Promise((resolve, reject) => {
       if (state.ttsSessionId !== sessionId) {
         resolve('aborted');
@@ -1428,11 +1463,6 @@
 
       setAudioSessionType('playback');
       state.ttsCurrentChunk = canonical;
-      const { blob, appliedPitch, playbackRate } = buildPatchedPlaybackSource(
-        canonical,
-        state.voiceDraft.speed,
-        state.voiceDraft.pitch
-      );
       state.ttsAppliedPitch = appliedPitch;
 
       const blobUrl = URL.createObjectURL(blob);
