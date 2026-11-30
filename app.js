@@ -886,8 +886,22 @@
     devTools: {
       patchMode: false,
       accordionOpen: false,
-      activeFile: null,
-      backups: []
+      ghAccordionOpen: false,
+      files: {
+        html: { slot: 'html', targetPath: 'index.html', inAi: true, file: null },
+        js: { slot: 'js', targetPath: 'app.js', inAi: true, file: null }
+      },
+      backups: [],
+      github: {
+        token: '',
+        repo: '',
+        branch: 'main'
+      },
+      pushJobs: {
+        html: { phase: 'idle', label: '', detail: '', commitSha: '', startedAt: 0, pollTimer: null, tickTimer: null },
+        js: { phase: 'idle', label: '', detail: '', commitSha: '', startedAt: 0, pollTimer: null, tickTimer: null }
+      },
+      backupPushJob: { id: null, slot: null }
     }
   };
 
@@ -2388,7 +2402,7 @@
         height: 38px !important;
       }
 
-      /* Developer Tools Drawer Accordion & Chat Patch UI */
+      /* Developer Tools Drawer Accordion, Two-Slot, GitHub Push & Modal UI */
       .dev-hdr-badge {
         font-size: 11px;
         font-weight: 600;
@@ -2458,27 +2472,50 @@
       .dev-file-card {
         display: flex;
         flex-direction: column;
-        gap: 8px;
-        padding: 10px;
+        gap: 7px;
+        padding: 9px 10px;
         border-radius: 12px;
         background-color: var(--bg-drawer-input, #111113);
       }
-      .dev-file-info {
+      .dev-slot-head {
         display: flex;
-        align-items: baseline;
+        align-items: center;
         justify-content: space-between;
-        gap: 8px;
+        gap: 6px;
         min-width: 0;
+      }
+      .dev-slot-title-wrap {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        min-width: 0;
+        flex: 1;
+      }
+      .dev-slot-badge {
+        flex-shrink: 0;
+        font-size: 10px;
+        font-weight: 600;
+        letter-spacing: 0.04em;
+        padding: 2px 6px;
+        border-radius: 6px;
+        background-color: var(--bg-drawer-tab-active, #2d3036);
+        color: var(--menu-active-text, #f1f3f6);
+      }
+      .dev-file-meta {
+        display: flex;
+        flex-direction: column;
+        min-width: 0;
+        flex: 1;
       }
       .dev-file-name {
         font-family: var(--font-mono, monospace);
-        font-size: 13px;
+        font-size: 12.5px;
         font-weight: 500;
         color: var(--menu-active-text, #f1f3f6);
         overflow: hidden;
         text-overflow: ellipsis;
         white-space: nowrap;
-        min-width: 0;
+        line-height: 1.25;
       }
       .dev-file-name.is-empty {
         font-family: var(--font-sans, sans-serif);
@@ -2486,30 +2523,68 @@
         color: var(--text-meta, #6e717a);
       }
       .dev-file-size {
-        font-size: 11.5px;
-        color: var(--text-level, #8e9196);
+        font-size: 11px;
+        color: var(--text-meta, #6e717a);
         font-variant-numeric: tabular-nums;
-        white-space: nowrap;
-        flex-shrink: 0;
+        line-height: 1.2;
       }
-      .dev-btn-grid {
+      .dev-inai-pill {
+        flex-shrink: 0;
+        height: 24px;
+        padding: 0 8px;
+        border-radius: 9999px;
+        background-color: var(--bg-checkbox-off, #2a2c32);
+        color: var(--text-level, #8e9196);
+        font-size: 11px;
+        font-weight: 600;
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+        transition: background-color 0.14s ease, color 0.14s ease, transform 0.1s ease;
+      }
+      .dev-inai-pill:active {
+        transform: scale(0.95);
+      }
+      .dev-inai-pill.is-on {
+        background-color: var(--save-bg, #cfd2da);
+        color: var(--save-fg, #121316);
+      }
+      .dev-dommap-hint {
+        font-size: 11px;
+        color: var(--text-level, #8e9196);
+        background-color: var(--bg-drawer-plaque, #1a1b1f);
+        padding: 4px 8px;
+        border-radius: 8px;
+        display: none;
+      }
+      .dev-dommap-hint.visible {
+        display: block;
+      }
+      .dev-btn-row-2 {
         display: grid;
         grid-template-columns: repeat(2, minmax(0, 1fr));
-        gap: 6px;
+        gap: 5px;
+      }
+      .dev-btn-row-3 {
+        display: grid;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        gap: 5px;
       }
       .dev-btn {
-        height: 32px;
-        padding: 0 10px;
+        height: 30px;
+        padding: 0 8px;
         border-radius: 9px;
         background-color: var(--bg-drawer-tab-active, #2d3036);
         color: var(--menu-active-text, #f1f3f6);
-        font-size: 12.5px;
+        font-size: 12px;
         font-weight: 500;
         display: inline-flex;
         align-items: center;
         justify-content: center;
         white-space: nowrap;
-        transition: background-color 0.12s ease, opacity 0.12s ease, transform 0.1s ease;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        transition: background-color 0.12s ease, color 0.12s ease, opacity 0.12s ease, transform 0.1s ease;
       }
       .dev-btn:active {
         background-color: var(--composer-btn, #3e414c);
@@ -2526,6 +2601,91 @@
       .dev-btn.is-danger {
         color: #f0a7ac;
       }
+      .dev-btn.is-push-busy,
+      .dev-patch-push-btn.is-push-busy,
+      .dev-mini-btn.is-push-busy {
+        background-color: #2f2c1c;
+        color: #f0d788;
+      }
+      .dev-btn.is-push-live,
+      .dev-patch-push-btn.is-push-live,
+      .dev-mini-btn.is-push-live {
+        background-color: #1c3827;
+        color: #9be7b5;
+      }
+      .dev-btn.is-push-err,
+      .dev-patch-push-btn.is-push-err,
+      .dev-mini-btn.is-push-err {
+        background-color: #3a1d21;
+        color: #f4b2b7;
+      }
+      .dev-push-detail {
+        font-size: 11px;
+        line-height: 1.3;
+        color: var(--text-level, #8e9196);
+        padding: 4px 8px;
+        border-radius: 8px;
+        background-color: var(--bg-drawer-plaque, #1a1b1f);
+        display: none;
+        word-break: break-word;
+      }
+      .dev-push-detail.visible {
+        display: block;
+      }
+      .dev-push-detail.is-live {
+        color: #9be7b5;
+        background-color: #15261c;
+      }
+      .dev-push-detail.is-err {
+        color: #f4b2b7;
+        background-color: #291619;
+      }
+
+      /* Collapsible GitHub Settings Sub-card inside Developer Tools */
+      .dev-gh-card {
+        border-radius: 12px;
+        background-color: var(--bg-drawer-input, #111113);
+        overflow: hidden;
+      }
+      .dev-gh-trigger {
+        width: 100%;
+        padding: 9px 10px;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        font-size: 13px;
+        font-weight: 500;
+        color: var(--text-header, #e3e3e3);
+      }
+      .dev-gh-trigger .chev {
+        width: 13px;
+        height: 13px;
+        color: var(--text-level, #8e9196);
+        transition: transform 0.2s ease;
+      }
+      .dev-gh-trigger.open .chev {
+        transform: rotate(180deg);
+      }
+      .dev-gh-status-pill {
+        font-size: 11px;
+        font-weight: 500;
+        color: var(--text-meta, #6e717a);
+      }
+      .dev-gh-status-pill.is-ready {
+        color: #8be0a9;
+      }
+      .dev-gh-body {
+        padding: 0 10px 10px;
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+      }
+      .dev-gh-card .input-wrap {
+        background-color: var(--bg-drawer-plaque, #1a1b1f);
+        height: 36px;
+      }
+
+      /* Backups list */
       .dev-backups-wrap {
         display: flex;
         flex-direction: column;
@@ -2543,7 +2703,7 @@
         display: flex;
         flex-direction: column;
         gap: 5px;
-        max-height: 196px;
+        max-height: 210px;
         overflow-y: auto;
         -webkit-overflow-scrolling: touch;
       }
@@ -2557,19 +2717,25 @@
       }
       .dev-backup-row {
         display: flex;
-        align-items: center;
-        justify-content: space-between;
+        flex-direction: column;
         gap: 6px;
-        padding: 7px 8px;
+        padding: 8px;
         border-radius: 10px;
         background-color: var(--bg-drawer-input, #111113);
+      }
+      .dev-backup-top {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        min-width: 0;
       }
       .dev-backup-meta {
         min-width: 0;
         flex: 1;
         display: flex;
-        flex-direction: column;
-        gap: 1px;
+        align-items: baseline;
+        justify-content: space-between;
+        gap: 6px;
       }
       .dev-backup-name {
         font-family: var(--font-mono, monospace);
@@ -2578,31 +2744,40 @@
         overflow: hidden;
         text-overflow: ellipsis;
         white-space: nowrap;
+        min-width: 0;
       }
       .dev-backup-time {
         font-size: 11px;
         color: var(--text-meta, #6e717a);
         font-variant-numeric: tabular-nums;
+        white-space: nowrap;
+        flex-shrink: 0;
       }
       .dev-backup-actions {
-        display: inline-flex;
-        align-items: center;
-        gap: 4px;
-        flex-shrink: 0;
+        display: grid;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        gap: 5px;
       }
       .dev-mini-btn {
         height: 26px;
-        padding: 0 8px;
+        padding: 0 6px;
         border-radius: 7px;
         background-color: var(--bg-drawer-tab-active, #2d3036);
         color: var(--menu-active-text, #f1f3f6);
         font-size: 11.5px;
         font-weight: 500;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
         transition: background-color 0.12s ease, transform 0.1s ease;
       }
       .dev-mini-btn:active {
         background-color: var(--composer-btn, #3e414c);
         transform: scale(0.95);
+      }
+      .dev-mini-btn:disabled {
+        opacity: 0.36;
+        pointer-events: none;
       }
       .dev-mini-btn.is-danger {
         color: #f0a7ac;
@@ -2670,13 +2845,11 @@
       }
       .dev-patch-bar {
         margin-top: 9px;
-        padding: 9px 12px;
+        padding: 10px 12px;
         border-radius: 13px;
         display: flex;
-        align-items: center;
-        justify-content: space-between;
-        gap: 10px;
-        flex-wrap: wrap;
+        flex-direction: column;
+        gap: 8px;
         font-size: 13px;
         line-height: 1.35;
       }
@@ -2689,29 +2862,117 @@
         color: #f4b2b7;
       }
       .dev-patch-status-text {
-        flex: 1;
-        min-width: 140px;
         font-weight: 500;
         word-break: break-word;
       }
-      .dev-patch-dl-btn {
+      .dev-patch-actions {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px;
+      }
+      .dev-patch-dl-btn,
+      .dev-patch-push-btn {
         height: 30px;
-        padding: 0 12px;
+        padding: 0 11px;
         border-radius: 9999px;
-        background-color: #234430;
-        color: #d6fbe2;
-        font-size: 12.5px;
+        font-size: 12px;
         font-weight: 500;
         white-space: nowrap;
-        flex-shrink: 0;
         display: inline-flex;
         align-items: center;
         justify-content: center;
         transition: background-color 0.12s ease, transform 0.1s ease;
       }
+      .dev-patch-dl-btn {
+        background-color: #234430;
+        color: #d6fbe2;
+      }
       .dev-patch-dl-btn:active {
         background-color: #2e593f;
         transform: scale(0.96);
+      }
+      .dev-patch-push-btn {
+        background-color: var(--save-bg, #cfd2da);
+        color: var(--save-fg, #121316);
+      }
+      .dev-patch-push-btn:active {
+        opacity: 0.85;
+        transform: scale(0.96);
+      }
+
+      /* Borderless Confirmation Modal for GitHub Push */
+      .dev-modal-backdrop {
+        position: fixed;
+        inset: 0;
+        z-index: 240;
+        background: rgba(0, 0, 0, 0.72);
+        backdrop-filter: blur(5px);
+        -webkit-backdrop-filter: blur(5px);
+        display: none;
+        align-items: center;
+        justify-content: center;
+        padding: 20px;
+      }
+      .dev-modal-backdrop.open {
+        display: flex;
+      }
+      .dev-modal-card {
+        width: 100%;
+        max-width: 320px;
+        background-color: var(--menu-bg, #1e1f24);
+        border-radius: 20px;
+        padding: 18px 16px 14px;
+        box-shadow: 0 20px 52px rgba(0, 0, 0, 0.88);
+        display: flex;
+        flex-direction: column;
+        gap: 10px;
+      }
+      .dev-modal-title {
+        font-size: 16px;
+        font-weight: 600;
+        color: var(--text-bright, #ffffff);
+        line-height: 1.3;
+      }
+      .dev-modal-desc {
+        font-size: 13.5px;
+        line-height: 1.45;
+        color: var(--menu-text, #c4c7ce);
+        word-break: break-word;
+      }
+      .dev-modal-desc code {
+        font-family: var(--font-mono, monospace);
+        font-size: 12.5px;
+        background-color: var(--menu-dark, #15161a);
+        color: var(--menu-active-text, #f1f3f6);
+        padding: 1px 5px;
+        border-radius: 5px;
+      }
+      .dev-modal-actions {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 8px;
+        margin-top: 4px;
+      }
+      .dev-modal-btn {
+        height: 40px;
+        border-radius: 12px;
+        font-size: 14px;
+        font-weight: 500;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        transition: background-color 0.12s ease, opacity 0.12s ease, transform 0.1s ease;
+      }
+      .dev-modal-btn:active {
+        transform: scale(0.97);
+      }
+      .dev-modal-btn.is-cancel {
+        background-color: var(--surface-composer, #2e3038);
+        color: var(--menu-active-text, #f1f3f6);
+      }
+      .dev-modal-btn.is-confirm {
+        background-color: var(--save-bg, #cfd2da);
+        color: var(--save-fg, #121316);
       }
     `;
     document.head.appendChild(style);
@@ -4234,7 +4495,9 @@
   document.addEventListener('keydown', (e) => {
     if (state.micState !== 'idle') return;
     if (e.key === 'Escape') {
-      if (imgLightboxEl && imgLightboxEl.classList.contains('open')) {
+      if (typeof isDevConfirmModalOpen === 'function' && isDevConfirmModalOpen()) {
+        closeDevConfirmModal();
+      } else if (imgLightboxEl && imgLightboxEl.classList.contains('open')) {
         closeImageLightbox();
       } else if (state.contextMenuChatId) {
         closeContextMenu();
@@ -7378,25 +7641,66 @@
             bar.className = `dev-patch-bar ${dp.status === 'ok' ? 'is-ok' : 'is-err'}`;
             const statusSpan = document.createElement('span');
             statusSpan.className = 'dev-patch-status-text';
+
+            const modifiedSlots = Array.isArray(dp.slots) && dp.slots.length > 0
+              ? dp.slots
+              : (dp.status === 'ok'
+                ? [{
+                    slot: inferDevSlotFromName(dp.fileName || ''),
+                    fileName: dp.fileName || 'file.js',
+                    applied: dp.applied || 0
+                  }]
+                : []);
+
             if (dp.status === 'ok') {
-              statusSpan.textContent = `Patched: ${dp.applied}/${dp.total} blocks applied`;
+              if (modifiedSlots.length > 1) {
+                const summary = modifiedSlots
+                  .map((s) => `${s.fileName} (${s.applied})`)
+                  .join(', ');
+                statusSpan.textContent = `Patched: ${dp.applied}/${dp.total} · ${summary}`;
+              } else {
+                const only = modifiedSlots[0];
+                statusSpan.textContent = `Patched: ${dp.applied}/${dp.total} blocks applied${only && only.fileName ? ` (${only.fileName})` : ''}`;
+              }
             } else {
-              statusSpan.textContent = dp.error || 'Patch failed (file unchanged)';
+              statusSpan.textContent = dp.error || 'Patch failed (files unchanged)';
             }
             bar.appendChild(statusSpan);
 
-            if (dp.status === 'ok') {
-              const dlName = (state.devTools.activeFile && state.devTools.activeFile.name) || dp.fileName || 'file';
-              const dlBtn = document.createElement('button');
-              dlBtn.type = 'button';
-              dlBtn.className = 'dev-patch-dl-btn';
-              dlBtn.textContent = `Download ${dlName}`;
-              dlBtn.addEventListener('click', (e) => {
-                e.stopPropagation();
-                if (state.micState !== 'idle') return;
-                downloadDevActiveFile();
+            if (dp.status === 'ok' && modifiedSlots.length > 0) {
+              const acts = document.createElement('div');
+              acts.className = 'dev-patch-actions';
+              modifiedSlots.forEach((item) => {
+                const slotKey = item.slot === 'html' ? 'html' : 'js';
+                const slotObj = state.devTools.files[slotKey];
+                const dlName = (slotObj && slotObj.file && slotObj.file.name) || item.fileName || slotObj.targetPath;
+                const targetPath = (slotObj && slotObj.targetPath) || (slotKey === 'html' ? 'index.html' : 'app.js');
+
+                const dlBtn = document.createElement('button');
+                dlBtn.type = 'button';
+                dlBtn.className = 'dev-patch-dl-btn';
+                dlBtn.textContent = `Download ${dlName}`;
+                dlBtn.addEventListener('click', (e) => {
+                  e.stopPropagation();
+                  if (state.micState !== 'idle') return;
+                  downloadDevSlotFile(slotKey);
+                });
+                acts.appendChild(dlBtn);
+
+                const pushBtn = document.createElement('button');
+                pushBtn.type = 'button';
+                pushBtn.className = 'dev-patch-push-btn';
+                pushBtn.dataset.devPushSlot = slotKey;
+                pushBtn.dataset.devPushDefault = `Push ${targetPath}`;
+                applyPushButtonAppearance(pushBtn, slotKey, `Push ${targetPath}`);
+                pushBtn.addEventListener('click', (e) => {
+                  e.stopPropagation();
+                  if (state.micState !== 'idle') return;
+                  requestPushSlotToGithub(slotKey);
+                });
+                acts.appendChild(pushBtn);
               });
-              bar.appendChild(dlBtn);
+              bar.appendChild(acts);
             }
 
             block.appendChild(bar);
@@ -9601,30 +9905,29 @@
 
   function buildChatRequestMessages(chat, excludeMsgId, enablePromptCaching = false) {
     const out = [];
-    const activePersona = state.personas[state.activePersonaIndex];
-    const generateSpeechTags = isPersonaTtsTagsActive();
-    const baseInstructions = activePersona && typeof activePersona.instructions === 'string'
-      ? sanitizeTextForLlmHistory(activePersona.instructions)
-      : '';
-    let sysInstructions = generateSpeechTags
-      ? (baseInstructions ? `${baseInstructions}\n\n${TTS_SPEECH_MARKUP_SYSTEM_BLOCK}` : TTS_SPEECH_MARKUP_SYSTEM_BLOCK)
-      : baseInstructions;
+    const devContextState = getActiveDevContextState();
+    const hasDevContext = devContextState.enabled;
 
-    const devActiveFile =
-      state.devTools &&
-      state.devTools.patchMode &&
-      state.devTools.activeFile &&
-      typeof state.devTools.activeFile.content === 'string'
-        ? state.devTools.activeFile
-        : null;
+    // In Dev Patch Mode with at least one active In-AI file, bypass Persona & TTS speech tags
+    // completely so patching instructions stay conflict-free and Prompt Caching prefix never invalidates.
+    const generateSpeechTags = hasDevContext ? false : isPersonaTtsTagsActive();
 
-    if (devActiveFile) {
-      const devBlock = buildDevPatchSystemContext(devActiveFile);
-      sysInstructions = sysInstructions ? `${sysInstructions}\n\n${devBlock}` : devBlock;
-    }
-
-    if (sysInstructions) {
-      out.push({ role: 'system', content: sysInstructions });
+    if (hasDevContext) {
+      const devSysContent = buildDevPatchSystemContent(devContextState, enablePromptCaching);
+      if (devSysContent) {
+        out.push({ role: 'system', content: devSysContent });
+      }
+    } else {
+      const activePersona = state.personas[state.activePersonaIndex];
+      const baseInstructions = activePersona && typeof activePersona.instructions === 'string'
+        ? sanitizeTextForLlmHistory(activePersona.instructions)
+        : '';
+      const sysInstructions = generateSpeechTags
+        ? (baseInstructions ? `${baseInstructions}\n\n${TTS_SPEECH_MARKUP_SYSTEM_BLOCK}` : TTS_SPEECH_MARKUP_SYSTEM_BLOCK)
+        : baseInstructions;
+      if (sysInstructions) {
+        out.push({ role: 'system', content: sysInstructions });
+      }
     }
 
     // Strict allowlist: pure text + explicit user-uploaded attachments (image/pdf/text); zero STT/TTS audio blobs
@@ -9681,14 +9984,17 @@
         }
       } else if (m.role === 'assistant') {
         let rawAssistant = typeof m.plainText === 'string' ? m.plainText : '';
-        if (rawAssistant && (m.devPatch || rawAssistant.includes('<<<SEARCH'))) {
+        if (rawAssistant && (m.devPatch || rawAssistant.includes('<<<SEARCH') || rawAssistant.includes('<<<FILE:'))) {
           const dpHist = extractDevPatchDisplayParts(rawAssistant, false);
           if (dpHist.hasAnyMarker) {
+            const fileDesc = m.devPatch && Array.isArray(m.devPatch.slots) && m.devPatch.slots.length > 0
+              ? m.devPatch.slots.map((s) => s.fileName).join(', ')
+              : (m.devPatch && m.devPatch.fileName) || 'file';
             const summaryLine = m.devPatch
               ? (m.devPatch.status === 'ok'
-                ? `[Patch applied: ${m.devPatch.applied}/${m.devPatch.total} blocks on ${m.devPatch.fileName}]`
+                ? `[Patch applied: ${m.devPatch.applied}/${m.devPatch.total} blocks on ${fileDesc}]`
                 : `[Patch failed: ${m.devPatch.error || 'error'}]`)
-              : '[Patch blocks omitted; latest file is in system context]';
+              : '[Patch blocks omitted; latest file(s) are in system context]';
             rawAssistant = dpHist.cleanComment ? `${dpHist.cleanComment}\n\n${summaryLine}` : summaryLine;
           }
         }
@@ -9708,7 +10014,7 @@
       if (out[0].role === 'system' && typeof out[0].content === 'string' && out[0].content.length >= 256) {
         out[0] = {
           role: 'system',
-          content: toCachedMultipartContent(out[0].content, Boolean(devActiveFile))
+          content: toCachedMultipartContent(out[0].content, hasDevContext)
         };
       }
 
@@ -10125,12 +10431,7 @@
     const availableLevels = getAvailableThinkingLevels(curModel);
     const capturedThinking = state.thinking;
     const usingFlex = state.provider === 'openrouter' && Boolean(curModel && curModel.supportsFlex) && Boolean(state.flexEnabled);
-    const devPatchArmed = Boolean(
-      state.devTools &&
-      state.devTools.patchMode &&
-      state.devTools.activeFile &&
-      typeof state.devTools.activeFile.content === 'string'
-    );
+    const devPatchArmed = getActiveDevContextState().enabled;
 
     const aiId = 'a-' + (Date.now() + 1);
     const aiMsg = {
@@ -11203,28 +11504,13 @@
   }
 
   /* =========================================================================
-     DEVELOPER TOOLS: LOCAL CODE PATCHING MODULE (INDEXEDDB + ATOMIC PATCHER)
+     DEVELOPER TOOLS V2: TWO-SLOT LOCAL PATCHING + DOM MAP + GITHUB DEPLOY
      ========================================================================= */
-  const DEV_PATCH_INSTRUCTION_HEADER = [
-    '<dev_patch_mode>',
-    'You are editing the local code file provided below in <active_file>.',
-    'STRICT RULES:',
-    '1. Modify ONLY the exact parts of the code relevant to the user request. NEVER output the entire file and NEVER use placeholders like "// rest of code", "// ...", or "/* unchanged */".',
-    '2. First write a brief textual explanation/comment for the user describing what you changed.',
-    '3. Format ALL code modifications strictly as sequential blocks using this exact delimiter syntax (each delimiter on its own line, NOT wrapped inside markdown ``` fences):',
-    '<<<SEARCH',
-    '[exact existing code snippet + 2-3 lines of surrounding context above and below]',
-    '===',
-    '[new replacement code]',
-    '>>>REPLACE',
-    '4. If multiple changes are required, output multiple <<<SEARCH ... === ... >>>REPLACE blocks one after another in the exact order they should be applied.',
-    '5. Every SEARCH block must match a unique location in the file (include enough surrounding lines so it appears exactly once).',
-    '6. If the user is only asking a question and no code changes are needed, reply normally without any <<<SEARCH blocks.',
-    '</dev_patch_mode>'
-  ].join('\n');
-
   let devToolsDom = null;
   let devFileInput = null;
+  let devUploadTargetSlot = 'js';
+  let devConfirmModalEl = null;
+  let devConfirmPendingCb = null;
 
   function formatHHMMSS(date) {
     const d = date instanceof Date ? date : new Date();
@@ -11240,16 +11526,50 @@
     return `${kb < 10 ? kb.toFixed(2) : kb.toFixed(1)} KB`;
   }
 
-  async function persistDevActiveFile() {
-    await idbPut('kv', {
-      key: 'devActiveFile',
-      value: state.devTools.activeFile
+  function inferDevSlotFromName(fileName) {
+    return /\.html?$/i.test(String(fileName || '').trim()) ? 'html' : 'js';
+  }
+
+  function getActiveDevContextState() {
+    const dt = state.devTools;
+    if (!dt || !dt.patchMode) {
+      return { enabled: false, htmlFile: null, jsFile: null, includeDomMap: false, htmlSourceForMap: null };
+    }
+    const htmlSlot = dt.files && dt.files.html;
+    const jsSlot = dt.files && dt.files.js;
+    const htmlLoaded = Boolean(htmlSlot && htmlSlot.file && typeof htmlSlot.file.content === 'string');
+    const jsLoaded = Boolean(jsSlot && jsSlot.file && typeof jsSlot.file.content === 'string');
+    const htmlFile = htmlLoaded && htmlSlot.inAi ? htmlSlot.file : null;
+    const jsFile = jsLoaded && jsSlot.inAi ? jsSlot.file : null;
+    const includeDomMap = Boolean(!htmlFile && htmlLoaded && jsFile);
+
+    return {
+      enabled: Boolean(htmlFile || jsFile),
+      htmlFile,
+      jsFile,
+      includeDomMap,
+      htmlSourceForMap: includeDomMap ? htmlSlot.file : null
+    };
+  }
+
+  async function persistDevFiles() {
+    const files = state.devTools.files;
+    const pack = (slotObj) => ({
+      inAi: Boolean(slotObj && slotObj.inAi),
+      file: slotObj && slotObj.file && typeof slotObj.file.content === 'string'
         ? {
-            name: String(state.devTools.activeFile.name || 'file.js'),
-            content: String(state.devTools.activeFile.content || ''),
-            updatedAt: Number(state.devTools.activeFile.updatedAt) || Date.now()
+            name: String(slotObj.file.name || slotObj.targetPath),
+            content: String(slotObj.file.content),
+            updatedAt: Number(slotObj.file.updatedAt) || Date.now()
           }
         : null
+    });
+    await idbPut('kv', {
+      key: 'devFiles',
+      value: {
+        html: pack(files.html),
+        js: pack(files.js)
+      }
     });
   }
 
@@ -11259,17 +11579,226 @@
       key: 'devBackups',
       value: list.map((b) => ({
         id: String(b.id),
-        name: String(b.name || 'file.js'),
+        slot: b.slot === 'html' ? 'html' : 'js',
+        name: String(b.name || (b.slot === 'html' ? 'index.html' : 'app.js')),
         content: String(b.content || ''),
         time: String(b.time || '00:00:00')
       }))
     });
   }
 
-  function buildDevPatchSystemContext(activeFile) {
-    const safeName = String((activeFile && activeFile.name) || 'file.js').replace(/["\r\n]/g, '');
-    const content = String((activeFile && activeFile.content) || '');
-    return `${DEV_PATCH_INSTRUCTION_HEADER}\n\n<active_file name="${safeName}">\n${content}\n</active_file>`;
+  let persistGithubTimer = null;
+  function persistDevGithub(immediate = false) {
+    const saveNow = () => {
+      const gh = state.devTools.github || {};
+      idbPut('kv', {
+        key: 'devGithub',
+        value: {
+          token: String(gh.token || '').trim(),
+          repo: String(gh.repo || '').trim(),
+          branch: String(gh.branch || 'main').trim() || 'main'
+        }
+      });
+    };
+    if (immediate) {
+      clearTimeout(persistGithubTimer);
+      persistGithubTimer = null;
+      saveNow();
+      return;
+    }
+    clearTimeout(persistGithubTimer);
+    persistGithubTimer = setTimeout(() => {
+      persistGithubTimer = null;
+      saveNow();
+    }, 220);
+  }
+
+  /* ---- Lightweight Auto DOM Map when index.html is loaded but excluded from AI ---- */
+  function buildHtmlDomMap(htmlContent) {
+    const raw = String(htmlContent || '');
+    if (!raw.trim()) return '';
+
+    const outLines = [];
+    const allIds = [];
+    const cssVars = [];
+
+    try {
+      const varRe = /--([a-zA-Z0-9_-]+)\s*:/g;
+      const seenVars = new Set();
+      let vm;
+      while ((vm = varRe.exec(raw)) !== null && cssVars.length < 40) {
+        const name = '--' + vm[1];
+        if (!seenVars.has(name)) {
+          seenVars.add(name);
+          cssVars.push(name);
+        }
+      }
+    } catch (_) {}
+
+    try {
+      const parser = new DOMParser();
+      const doc = parser.parseFromString(raw, 'text/html');
+      const seenIds = new Set();
+
+      const walk = (el, depth) => {
+        if (!el || el.nodeType !== 1 || depth > 6 || outLines.length >= 110) return;
+        const tag = el.tagName.toLowerCase();
+        if (tag === 'svg' || tag === 'script' || tag === 'style' || tag === 'path' || tag === 'line' || tag === 'polyline' || tag === 'circle' || tag === 'rect' || tag === 'polygon') {
+          return;
+        }
+        const id = el.getAttribute('id') || '';
+        if (id && !seenIds.has(id)) {
+          seenIds.add(id);
+          allIds.push(id);
+        }
+        const clsList = (el.getAttribute('class') || '').trim().split(/\s+/).filter(Boolean).slice(0, 3);
+        const dataAttrs = [];
+        for (let a = 0; a < el.attributes.length; a++) {
+          const attr = el.attributes[a];
+          if (attr.name.startsWith('data-') && dataAttrs.length < 2) {
+            dataAttrs.push(`${attr.name}="${attr.value.slice(0, 24)}"`);
+          }
+        }
+        const isInteresting = Boolean(
+          id ||
+          dataAttrs.length > 0 ||
+          tag === 'header' || tag === 'main' || tag === 'section' || tag === 'aside' ||
+          tag === 'button' || tag === 'input' || tag === 'textarea' || tag === 'select' ||
+          clsList.length > 0
+        );
+        if (isInteresting) {
+          const indent = '  '.repeat(depth);
+          const idPart = id ? `#${id}` : '';
+          const clsPart = clsList.length ? '.' + clsList.join('.') : '';
+          const dataPart = dataAttrs.length ? ` [${dataAttrs.join(' ')}]` : '';
+          outLines.push(`${indent}<${tag}${idPart}${clsPart}${dataPart}>`);
+        }
+        const children = el.children;
+        for (let i = 0; i < children.length; i++) {
+          walk(children[i], isInteresting ? depth + 1 : depth);
+        }
+      };
+
+      if (doc && doc.body) {
+        for (let i = 0; i < doc.body.children.length; i++) {
+          walk(doc.body.children[i], 0);
+        }
+      }
+    } catch (_) {
+      // Fallback regex scan for IDs if DOMParser is unavailable
+      const idRe = /\bid\s*=\s*["']([^"']+)["']/gi;
+      const seen = new Set();
+      let m;
+      while ((m = idRe.exec(raw)) !== null && allIds.length < 120) {
+        if (!seen.has(m[1])) {
+          seen.add(m[1]);
+          allIds.push(m[1]);
+        }
+      }
+    }
+
+    const parts = [];
+    if (allIds.length > 0) {
+      parts.push(`IDs (${allIds.length}): ${allIds.join(', ')}`);
+    }
+    if (cssVars.length > 0) {
+      parts.push(`CSS vars: ${cssVars.join(', ')}`);
+    }
+    if (outLines.length > 0) {
+      parts.push(`DOM tree:\n${outLines.join('\n')}`);
+    }
+    const body = parts.join('\n\n').slice(0, 3200);
+    if (!body) return '';
+
+    return [
+      '<html_dom_map source="index.html" editable="false">',
+      'NOTE: index.html is loaded locally but currently excluded from AI context (In AI = OFF).',
+      'Do NOT emit <<<FILE: index.html patches. If edits to index.html/CSS are needed, tell the user to enable "In AI" on the index.html slot.',
+      body,
+      '</html_dom_map>'
+    ].join('\n');
+  }
+
+  function buildDevPatchInstructionsText(ctx) {
+    const editableList = [];
+    if (ctx.htmlFile) editableList.push(`index.html (uploaded as "${ctx.htmlFile.name}")`);
+    if (ctx.jsFile) editableList.push(`app.js (uploaded as "${ctx.jsFile.name}")`);
+
+    const fileTags = [];
+    if (ctx.htmlFile) fileTags.push('index.html');
+    if (ctx.jsFile) fileTags.push('app.js');
+    const exampleTarget = fileTags[fileTags.length - 1] || 'app.js';
+
+    return [
+      '<dev_patch_mode>',
+      `Editable local file(s) attached below: ${editableList.join(', ')}.`,
+      'STRICT RULES:',
+      '1. Modify ONLY the exact parts of the code relevant to the user request. NEVER output entire files and NEVER use placeholders like "// rest of code", "// ...", or "/* unchanged */".',
+      '2. First write a brief textual explanation/comment for the user describing what you changed.',
+      '3. Format ALL code modifications strictly as sequential blocks using this exact delimiter syntax (each delimiter on its own line, NOT wrapped inside markdown ``` fences):',
+      `<<<FILE: ${exampleTarget}`,
+      '<<<SEARCH',
+      '[exact existing code snippet + 2-3 lines of surrounding context above and below]',
+      '===',
+      '[new replacement code]',
+      '>>>REPLACE',
+      `4. Always put <<<FILE: ${fileTags.join(' or <<<FILE: ')} directly above each <<<SEARCH block to specify which file it patches.`,
+      '5. If multiple changes are required (in one or both files), output multiple blocks one after another in exact application order. All blocks execute as a single atomic transaction.',
+      '6. Every SEARCH block must match a unique location in its target file (include enough surrounding lines so it appears exactly once).',
+      '7. If the user is only asking a question and no code changes are needed, reply normally without any <<<FILE / <<<SEARCH blocks.',
+      '</dev_patch_mode>'
+    ].join('\n');
+  }
+
+  function buildDevPatchSystemContent(ctx, enablePromptCaching = false) {
+    const instrText = buildDevPatchInstructionsText(ctx);
+    const htmlBlock = ctx.htmlFile
+      ? `<active_file slot="html" target="index.html" name="${String(ctx.htmlFile.name || 'index.html').replace(/["\r\n]/g, '')}">\n${ctx.htmlFile.content}\n</active_file>`
+      : '';
+    const domMapBlock = ctx.includeDomMap && ctx.htmlSourceForMap
+      ? buildHtmlDomMap(ctx.htmlSourceForMap.content)
+      : '';
+    const jsBlock = ctx.jsFile
+      ? `<active_file slot="js" target="app.js" name="${String(ctx.jsFile.name || 'app.js').replace(/["\r\n]/g, '')}">\n${ctx.jsFile.content}\n</active_file>`
+      : '';
+
+    // Double Prompt Caching order:
+    // Part 1: instructions + index.html (changes rarely -> stays 100% cache hit while iterating on app.js)
+    // Part 2: app.js with its own cache breakpoint
+    if (!enablePromptCaching) {
+      return [instrText, htmlBlock, domMapBlock, jsBlock].filter(Boolean).join('\n\n');
+    }
+
+    const parts = [];
+    if (htmlBlock && jsBlock) {
+      parts.push({
+        type: 'text',
+        text: `${instrText}\n\n${htmlBlock}`,
+        cache_control: { type: 'ephemeral' }
+      });
+      parts.push({
+        type: 'text',
+        text: jsBlock,
+        cache_control: { type: 'ephemeral' }
+      });
+    } else if (htmlBlock) {
+      parts.push({
+        type: 'text',
+        text: `${instrText}\n\n${htmlBlock}`,
+        cache_control: { type: 'ephemeral' }
+      });
+    } else if (jsBlock) {
+      const prefix = domMapBlock ? `${instrText}\n\n${domMapBlock}` : instrText;
+      parts.push({
+        type: 'text',
+        text: `${prefix}\n\n${jsBlock}`,
+        cache_control: { type: 'ephemeral' }
+      });
+    } else {
+      return instrText;
+    }
+
+    return parts;
   }
 
   function downloadTextFile(filename, content) {
@@ -11295,14 +11824,22 @@
     }, 4000);
   }
 
-  function downloadDevActiveFile() {
-    const af = state.devTools && state.devTools.activeFile;
+  function downloadDevSlotFile(slotKey) {
+    const slotObj = state.devTools && state.devTools.files && state.devTools.files[slotKey];
+    const af = slotObj && slotObj.file;
     if (!af || typeof af.content !== 'string') {
       showToast('No file loaded');
       return;
     }
-    downloadTextFile(af.name, af.content);
-    showToast(`Downloaded: ${af.name}`);
+    downloadTextFile(af.name || slotObj.targetPath, af.content);
+    showToast(`Downloaded: ${af.name || slotObj.targetPath}`);
+  }
+
+  /* ---- Patch Parser & Display Splitter (Supports <<<FILE: index.html / app.js) ---- */
+  function parseFileHeaderLine(trimmedLine) {
+    const m = String(trimmedLine || '').match(/^<<<FILE\s*:?\s*(.+?)\s*$/i);
+    if (!m) return null;
+    return m[1].replace(/^["'`]+|["'`]+$/g, '').trim();
   }
 
   function parseDevPatchBlocks(rawText) {
@@ -11315,6 +11852,9 @@
     let curSearch = [];
     let curReplace = [];
     let curRaw = [];
+    let pendingFileHint = '';
+    let pendingFileLine = '';
+    let activeFileHint = '';
     let hasAnyMarker = false;
 
     for (let i = 0; i < lines.length; i++) {
@@ -11322,18 +11862,31 @@
       const trimmed = line.trim();
 
       if (mode === 'OUTSIDE') {
+        const fh = parseFileHeaderLine(trimmed);
+        if (fh !== null) {
+          pendingFileHint = fh;
+          pendingFileLine = line;
+          continue;
+        }
         if (trimmed === '<<<SEARCH') {
           hasAnyMarker = true;
           mode = 'SEARCH';
           curSearch = [];
           curReplace = [];
-          curRaw = [line];
+          activeFileHint = pendingFileHint;
+          curRaw = pendingFileLine ? [pendingFileLine, line] : [line];
+          pendingFileHint = '';
+          pendingFileLine = '';
+        } else if (trimmed !== '' && !/^```[a-zA-Z0-9_-]*$/.test(trimmed)) {
+          // Clear stray file hint if non-empty prose appeared before <<<SEARCH
+          pendingFileHint = '';
+          pendingFileLine = '';
         }
       } else if (mode === 'SEARCH') {
         if (trimmed === '===') {
           mode = 'REPLACE';
           curRaw.push(line);
-        } else if (trimmed === '<<<SEARCH' || trimmed === '>>>REPLACE') {
+        } else if (trimmed === '<<<SEARCH' || trimmed === '>>>REPLACE' || parseFileHeaderLine(trimmed) !== null) {
           return {
             hasBlocks: true,
             blocks,
@@ -11349,6 +11902,7 @@
           curRaw.push(line);
           const rawBlock = curRaw.join('\n');
           blocks.push({
+            fileHint: activeFileHint,
             search: curSearch.join('\n'),
             replace: curReplace.join('\n'),
             raw: rawBlock
@@ -11358,7 +11912,8 @@
           curSearch = [];
           curReplace = [];
           curRaw = [];
-        } else if (trimmed === '<<<SEARCH') {
+          activeFileHint = '';
+        } else if (trimmed === '<<<SEARCH' || parseFileHeaderLine(trimmed) !== null) {
           return {
             hasBlocks: true,
             blocks,
@@ -11391,7 +11946,7 @@
 
   function extractDevPatchDisplayParts(rawText, isStreaming = false) {
     const src = String(rawText || '').replace(/\r\n/g, '\n');
-    if (!src.includes('<<<SEARCH')) {
+    if (!src.includes('<<<SEARCH') && !src.includes('<<<FILE:')) {
       return {
         cleanComment: src,
         rawPatches: '',
@@ -11408,21 +11963,34 @@
     let curRaw = [];
     let blockCount = 0;
     let openFenceIdx = -1;
+    let pendingFileLine = '';
 
     for (let i = 0; i < lines.length; i++) {
       const line = lines[i];
       const trimmed = line.trim();
 
       if (mode === 'OUTSIDE') {
-        if (trimmed === '<<<SEARCH') {
-          // If the model wrapped <<<SEARCH directly inside a markdown fence, remove the opening fence line
+        if (parseFileHeaderLine(trimmed) !== null) {
           if (cleanLines.length > 0 && /^```[a-zA-Z0-9_-]*$/.test(cleanLines[cleanLines.length - 1].trim())) {
             openFenceIdx = cleanLines.length - 1;
             cleanLines.pop();
           }
+          pendingFileLine = line;
+          continue;
+        }
+        if (trimmed === '<<<SEARCH') {
+          if (!pendingFileLine && cleanLines.length > 0 && /^```[a-zA-Z0-9_-]*$/.test(cleanLines[cleanLines.length - 1].trim())) {
+            openFenceIdx = cleanLines.length - 1;
+            cleanLines.pop();
+          }
           mode = 'IN_BLOCK';
-          curRaw = [line];
+          curRaw = pendingFileLine ? [pendingFileLine, line] : [line];
+          pendingFileLine = '';
         } else {
+          if (pendingFileLine && trimmed !== '') {
+            if (!isStreaming) cleanLines.push(pendingFileLine);
+            pendingFileLine = '';
+          }
           cleanLines.push(line);
         }
       } else {
@@ -11432,7 +12000,6 @@
           curRaw = [];
           blockCount += 1;
           mode = 'OUTSIDE';
-          // Skip matching closing fence immediately after >>>REPLACE if we stripped an opening fence
           if (openFenceIdx !== -1 && i + 1 < lines.length && lines[i + 1].trim() === '```') {
             i += 1;
             openFenceIdx = -1;
@@ -11441,7 +12008,7 @@
       }
     }
 
-    const isStreamingPatch = Boolean(isStreaming && mode !== 'OUTSIDE');
+    const isStreamingPatch = Boolean(isStreaming && (mode !== 'OUTSIDE' || pendingFileLine));
     if (!isStreaming && mode !== 'OUTSIDE' && curRaw.length > 0) {
       rawChunks.push(curRaw.join('\n'));
     }
@@ -11494,7 +12061,6 @@
       const ch = s[i];
       const next = i + 1 < len ? s[i + 1] : '';
 
-      // Whitespace
       if (ch === ' ' || ch === '\t' || ch === '\r' || ch === '\n') {
         if (ch === '\n' && parenDepth === 0 && bracketDepth === 0) {
           atStatementStart = true;
@@ -11502,23 +12068,17 @@
         i += 1;
         continue;
       }
-
-      // Single-line comment
       if (ch === '/' && next === '/') {
         i += 2;
         while (i < len && s[i] !== '\n') i += 1;
         continue;
       }
-
-      // Multi-line comment
       if (ch === '/' && next === '*') {
         i += 2;
         while (i + 1 < len && !(s[i] === '*' && s[i + 1] === '/')) i += 1;
         i = Math.min(len, i + 2);
         continue;
       }
-
-      // Single or double quoted string
       if (ch === '\'' || ch === '"') {
         const quote = ch;
         i += 1;
@@ -11530,8 +12090,6 @@
         atStatementStart = false;
         continue;
       }
-
-      // Template literal (simple skip, respecting escaped chars & nested ${...})
       if (ch === '`') {
         i += 1;
         let tplDepth = 0;
@@ -11559,18 +12117,13 @@
           let j = i + 6;
           while (j < len && (s[j] === ' ' || s[j] === '\t' || s[j] === '\r' || s[j] === '\n')) j += 1;
           const after = s[j] || '';
-          // Ignore dynamic import(...) and import.meta
-          if (after && after !== '(' && after !== '.') {
-            return true;
-          }
+          if (after && after !== '(' && after !== '.') return true;
         }
         if (s.startsWith('export', i) && !isIdentChar(s[i + 6] || '')) {
           let j = i + 6;
           while (j < len && (s[j] === ' ' || s[j] === '\t' || s[j] === '\r' || s[j] === '\n')) j += 1;
           const after = s[j] || '';
-          if (after && after !== '(' && after !== '.' && after !== '=' && after !== ':') {
-            return true;
-          }
+          if (after && after !== '(' && after !== '.' && after !== '=' && after !== ':') return true;
         }
       }
 
@@ -11587,7 +12140,77 @@
     return false;
   }
 
-  function applyDevPatchFromResponse(activeFile, rawResponseText) {
+  function findUniqueBlockMatchInText(working, searchStr) {
+    // 1) Exact substring search
+    const exactMatches = [];
+    let searchPos = 0;
+    while (searchPos <= working.length) {
+      const foundIdx = working.indexOf(searchStr, searchPos);
+      if (foundIdx === -1) break;
+      exactMatches.push(foundIdx);
+      searchPos = foundIdx + 1;
+    }
+    if (exactMatches.length === 1) {
+      return { ok: true, start: exactMatches[0], end: exactMatches[0] + searchStr.length, mode: 'exact' };
+    }
+    if (exactMatches.length > 1) {
+      return { ok: false, count: exactMatches.length, reason: `multiple exact matches (${exactMatches.length})` };
+    }
+
+    // 2) Fallback line-by-line trimmed search (ignores leading/trailing spaces/tabs & \r\n vs \n)
+    const searchLines = searchStr.split(/\r?\n/).map((l) => l.trim());
+    const fileLines = buildLineIndex(working);
+    const fuzzyMatches = [];
+    const maxStart = fileLines.length - searchLines.length;
+
+    for (let startIdx = 0; startIdx <= maxStart; startIdx++) {
+      let allEq = true;
+      for (let k = 0; k < searchLines.length; k++) {
+        if (fileLines[startIdx + k].text.trim() !== searchLines[k]) {
+          allEq = false;
+          break;
+        }
+      }
+      if (allEq) {
+        fuzzyMatches.push(startIdx);
+      }
+    }
+
+    if (fuzzyMatches.length === 0) {
+      return { ok: false, count: 0, reason: 'no exact or trimmed match' };
+    }
+    if (fuzzyMatches.length > 1) {
+      return { ok: false, count: fuzzyMatches.length, reason: `multiple matches (${fuzzyMatches.length}) — add context` };
+    }
+
+    const matchStartLine = fuzzyMatches[0];
+    const matchEndLine = matchStartLine + searchLines.length - 1;
+    return {
+      ok: true,
+      start: fileLines[matchStartLine].start,
+      end: fileLines[matchEndLine].end,
+      mode: 'trimmed'
+    };
+  }
+
+  function mapFileHintToSlot(fileHint) {
+    const raw = String(fileHint || '').trim().toLowerCase();
+    if (!raw) return null;
+    const htmlFile = state.devTools.files.html && state.devTools.files.html.file;
+    const jsFile = state.devTools.files.js && state.devTools.files.js.file;
+    const htmlName = htmlFile ? String(htmlFile.name || '').toLowerCase() : '';
+    const jsName = jsFile ? String(jsFile.name || '').toLowerCase() : '';
+
+    if (raw === 'html' || raw === 'index.html' || raw.endsWith('.html') || raw.endsWith('.htm') || (htmlName && raw === htmlName)) {
+      return 'html';
+    }
+    if (raw === 'js' || raw === 'app.js' || raw.endsWith('.js') || raw.endsWith('.mjs') || (jsName && raw === jsName)) {
+      return 'js';
+    }
+    return 'unknown';
+  }
+
+  function applyDevPatchMultiFile(rawResponseText) {
     const parsed = parseDevPatchBlocks(rawResponseText);
     if (!parsed.hasBlocks) {
       return { hasBlocks: false, ok: true, applied: 0, total: 0 };
@@ -11605,15 +12228,40 @@
       return { hasBlocks: false, ok: true, applied: 0, total: 0 };
     }
 
-    const origContent = String((activeFile && activeFile.content) || '');
-    const fileEol = origContent.includes('\r\n') ? '\r\n' : '\n';
-    let working = origContent;
+    const ctx = getActiveDevContextState();
+    const activeSlotKeys = [];
+    if (ctx.htmlFile) activeSlotKeys.push('html');
+    if (ctx.jsFile) activeSlotKeys.push('js');
+
+    if (activeSlotKeys.length === 0) {
+      return {
+        hasBlocks: true,
+        ok: false,
+        applied: 0,
+        total: parsed.blocks.length,
+        error: 'Patch failed: no active files enabled in AI'
+      };
+    }
+
+    const working = {};
+    const eolBySlot = {};
+    const appliedBySlot = { html: 0, js: 0 };
+
+    ['html', 'js'].forEach((sk) => {
+      const f = state.devTools.files[sk] && state.devTools.files[sk].file;
+      if (f && typeof f.content === 'string') {
+        working[sk] = f.content;
+        eolBySlot[sk] = f.content.includes('\r\n') ? '\r\n' : '\n';
+      }
+    });
+
     const total = parsed.blocks.length;
 
     for (let i = 0; i < total; i++) {
       const blockNum = i + 1;
-      const searchStr = parsed.blocks[i].search;
-      const replaceStr = parsed.blocks[i].replace;
+      const blk = parsed.blocks[i];
+      const searchStr = blk.search;
+      const replaceStr = blk.replace;
 
       if (!searchStr || !searchStr.trim()) {
         return {
@@ -11625,157 +12273,643 @@
         };
       }
 
-      // 1) Exact substring search first
-      const exactMatches = [];
-      let searchPos = 0;
-      while (searchPos <= working.length) {
-        const foundIdx = working.indexOf(searchStr, searchPos);
-        if (foundIdx === -1) break;
-        exactMatches.push(foundIdx);
-        searchPos = foundIdx + 1;
+      let targetSlot = mapFileHintToSlot(blk.fileHint);
+      if (targetSlot === 'unknown') {
+        return {
+          hasBlocks: true,
+          ok: false,
+          applied: 0,
+          total,
+          error: `Patch failed on block #${blockNum}: unknown target file "${blk.fileHint}"`
+        };
       }
 
-      const normalizedReplace = fileEol === '\r\n'
+      if (!targetSlot) {
+        if (activeSlotKeys.length === 1) {
+          targetSlot = activeSlotKeys[0];
+        } else {
+          // Try unambiguous auto-detection when both files are in AI and <<<FILE was omitted
+          const hits = [];
+          activeSlotKeys.forEach((sk) => {
+            const probe = findUniqueBlockMatchInText(working[sk], searchStr);
+            if (probe.ok) hits.push({ sk, probe });
+          });
+          if (hits.length === 1) {
+            targetSlot = hits[0].sk;
+          } else {
+            return {
+              hasBlocks: true,
+              ok: false,
+              applied: 0,
+              total,
+              error: `Patch failed on block #${blockNum}: missing <<<FILE: index.html or app.js header`
+            };
+          }
+        }
+      }
+
+      const slotMeta = state.devTools.files[targetSlot];
+      if (!slotMeta || !slotMeta.file || typeof working[targetSlot] !== 'string') {
+        return {
+          hasBlocks: true,
+          ok: false,
+          applied: 0,
+          total,
+          error: `Patch failed on block #${blockNum}: target ${targetSlot === 'html' ? 'index.html' : 'app.js'} is not loaded`
+        };
+      }
+      if (!slotMeta.inAi) {
+        return {
+          hasBlocks: true,
+          ok: false,
+          applied: 0,
+          total,
+          error: `Patch failed on block #${blockNum}: ${slotMeta.targetPath} has "In AI" disabled`
+        };
+      }
+
+      const match = findUniqueBlockMatchInText(working[targetSlot], searchStr);
+      if (!match.ok) {
+        return {
+          hasBlocks: true,
+          ok: false,
+          applied: 0,
+          total,
+          error: `Patch failed on ${slotMeta.file.name} block #${blockNum}: ${match.reason}`
+        };
+      }
+
+      const normalizedReplace = eolBySlot[targetSlot] === '\r\n'
         ? replaceStr.replace(/\r?\n/g, '\r\n')
         : replaceStr.replace(/\r\n/g, '\n');
 
-      if (exactMatches.length === 1) {
-        const idx = exactMatches[0];
-        working = working.slice(0, idx) + normalizedReplace + working.slice(idx + searchStr.length);
-        continue;
-      }
-
-      if (exactMatches.length > 1) {
-        return {
-          hasBlocks: true,
-          ok: false,
-          applied: 0,
-          total,
-          error: `Patch failed on block #${blockNum}: multiple exact matches (${exactMatches.length})`
-        };
-      }
-
-      // 2) Fallback: line-by-line trimmed search (ignoring leading/trailing spaces/tabs & \r\n vs \n)
-      const searchLines = searchStr.split(/\r?\n/).map((l) => l.trim());
-      const fileLines = buildLineIndex(working);
-      const fuzzyMatches = [];
-      const maxStart = fileLines.length - searchLines.length;
-
-      for (let startIdx = 0; startIdx <= maxStart; startIdx++) {
-        let allEq = true;
-        for (let k = 0; k < searchLines.length; k++) {
-          if (fileLines[startIdx + k].text.trim() !== searchLines[k]) {
-            allEq = false;
-            break;
-          }
-        }
-        if (allEq) {
-          fuzzyMatches.push(startIdx);
-        }
-      }
-
-      if (fuzzyMatches.length === 0) {
-        return {
-          hasBlocks: true,
-          ok: false,
-          applied: 0,
-          total,
-          error: `Patch failed on block #${blockNum}: no exact or trimmed match`
-        };
-      }
-
-      if (fuzzyMatches.length > 1) {
-        return {
-          hasBlocks: true,
-          ok: false,
-          applied: 0,
-          total,
-          error: `Patch failed on block #${blockNum}: multiple matches (${fuzzyMatches.length}) — add context`
-        };
-      }
-
-      const matchStartLine = fuzzyMatches[0];
-      const matchEndLine = matchStartLine + searchLines.length - 1;
-      const spanStart = fileLines[matchStartLine].start;
-      const spanEnd = fileLines[matchEndLine].end;
-      working = working.slice(0, spanStart) + normalizedReplace + working.slice(spanEnd);
+      working[targetSlot] =
+        working[targetSlot].slice(0, match.start) +
+        normalizedReplace +
+        working[targetSlot].slice(match.end);
+      appliedBySlot[targetSlot] += 1;
     }
 
-    // 3) JS syntax validation via new Function() when file ends with .js and is not an ES module
-    const fileName = String((activeFile && activeFile.name) || '');
-    if (fileName.toLowerCase().endsWith('.js') && !hasTopLevelEsModuleSyntax(working)) {
-      try {
-        // eslint-disable-next-line no-new-func
-        new Function(working);
-      } catch (synErr) {
-        const errMsg = synErr && synErr.message ? synErr.message : String(synErr);
-        return {
-          hasBlocks: true,
-          ok: false,
-          applied: 0,
-          total,
-          error: `JS SyntaxError: ${errMsg}`
-        };
+    // JS syntax validation if app.js was modified (and does not use top-level ES modules)
+    if (appliedBySlot.js > 0 && typeof working.js === 'string') {
+      const jsName = String((state.devTools.files.js.file && state.devTools.files.js.file.name) || 'app.js');
+      if (jsName.toLowerCase().endsWith('.js') && !hasTopLevelEsModuleSyntax(working.js)) {
+        try {
+          // eslint-disable-next-line no-new-func
+          new Function(working.js);
+        } catch (synErr) {
+          const errMsg = synErr && synErr.message ? synErr.message : String(synErr);
+          return {
+            hasBlocks: true,
+            ok: false,
+            applied: 0,
+            total,
+            error: `JS SyntaxError (${jsName}): ${errMsg}`
+          };
+        }
       }
     }
+
+    const modifiedSlots = [];
+    ['html', 'js'].forEach((sk) => {
+      if (appliedBySlot[sk] > 0) {
+        modifiedSlots.push({
+          slot: sk,
+          fileName: state.devTools.files[sk].file.name,
+          applied: appliedBySlot[sk],
+          patchedContent: working[sk]
+        });
+      }
+    });
 
     return {
       hasBlocks: true,
       ok: true,
       applied: total,
       total,
-      patchedContent: working
+      modifiedSlots
     };
   }
 
   async function processDevPatchResponse(aiMsg, devPatchArmed) {
     if (!devPatchArmed || !aiMsg || aiMsg.isError || !aiMsg.plainText) return;
-    const af = state.devTools && state.devTools.activeFile;
-    if (!af || typeof af.content !== 'string') return;
-
-    const result = applyDevPatchFromResponse(af, aiMsg.plainText);
+    const result = applyDevPatchMultiFile(aiMsg.plainText);
     if (!result.hasBlocks) return;
 
     if (result.ok) {
-      state.devTools.activeFile = {
-        name: af.name,
-        content: result.patchedContent,
-        updatedAt: Date.now()
-      };
-      await persistDevActiveFile();
+      const now = Date.now();
+      const summarySlots = [];
+      result.modifiedSlots.forEach((ms) => {
+        state.devTools.files[ms.slot].file = {
+          name: ms.fileName,
+          content: ms.patchedContent,
+          updatedAt: now
+        };
+        // Reset previous "Live ✓" badge on modified slot since local code is now newer than GitHub
+        if (state.devTools.pushJobs[ms.slot].phase === 'live' || state.devTools.pushJobs[ms.slot].phase === 'error') {
+          resetPushJobState(ms.slot);
+        }
+        summarySlots.push({
+          slot: ms.slot,
+          fileName: ms.fileName,
+          applied: ms.applied
+        });
+      });
+
+      await persistDevFiles();
       aiMsg.devPatch = {
         status: 'ok',
         applied: result.applied,
         total: result.total,
-        fileName: af.name
+        fileName: summarySlots.map((s) => s.fileName).join(', '),
+        slots: summarySlots
       };
       renderDevToolsUI();
-      showToast(`Patched: ${result.applied}/${result.total} (${af.name})`);
+      const toastFiles = summarySlots.map((s) => s.fileName).join(' + ');
+      showToast(`Patched: ${result.applied}/${result.total} (${toastFiles})`);
     } else {
       aiMsg.devPatch = {
         status: 'error',
         applied: 0,
         total: result.total || 0,
-        fileName: af.name,
         error: result.error || 'Patch failed'
       };
       showToast(result.error || 'Patch failed');
     }
   }
 
+  /* ---- Confirmation Modal (No timer, two explicit buttons: Cancel / Push) ---- */
+  function ensureDevConfirmModal() {
+    if (devConfirmModalEl) return;
+    const overlay = document.createElement('div');
+    overlay.className = 'dev-modal-backdrop';
+    overlay.id = 'devConfirmModal';
+    overlay.setAttribute('role', 'dialog');
+    overlay.setAttribute('aria-modal', 'true');
+    overlay.innerHTML = `
+      <div class="dev-modal-card">
+        <div class="dev-modal-title" id="devModalTitle">Push to GitHub?</div>
+        <div class="dev-modal-desc" id="devModalDesc"></div>
+        <div class="dev-modal-actions">
+          <button type="button" class="dev-modal-btn is-cancel" id="devModalCancelBtn">Cancel</button>
+          <button type="button" class="dev-modal-btn is-confirm" id="devModalConfirmBtn">Push</button>
+        </div>
+      </div>
+    `;
+    document.body.appendChild(overlay);
+    devConfirmModalEl = overlay;
+
+    overlay.addEventListener('click', (e) => {
+      if (e.target === overlay) closeDevConfirmModal();
+    });
+    overlay.querySelector('#devModalCancelBtn').addEventListener('click', () => {
+      closeDevConfirmModal();
+    });
+    overlay.querySelector('#devModalConfirmBtn').addEventListener('click', () => {
+      const cb = devConfirmPendingCb;
+      closeDevConfirmModal();
+      if (typeof cb === 'function') cb();
+    });
+  }
+
+  function isDevConfirmModalOpen() {
+    return Boolean(devConfirmModalEl && devConfirmModalEl.classList.contains('open'));
+  }
+
+  function closeDevConfirmModal() {
+    devConfirmPendingCb = null;
+    if (devConfirmModalEl) {
+      devConfirmModalEl.classList.remove('open');
+    }
+  }
+
+  function openDevConfirmModal({ title, descHtml, confirmLabel = 'Push', onConfirm }) {
+    ensureDevConfirmModal();
+    devConfirmPendingCb = onConfirm || null;
+    devConfirmModalEl.querySelector('#devModalTitle').textContent = title || 'Push to GitHub?';
+    devConfirmModalEl.querySelector('#devModalDesc').innerHTML = descHtml || '';
+    devConfirmModalEl.querySelector('#devModalConfirmBtn').textContent = confirmLabel;
+    devConfirmModalEl.classList.add('open');
+  }
+
+  /* ---- GitHub Contents API Push + Pages Actions Deployment Polling ---- */
+  function utf8ToBase64(str) {
+    const text = String(str || '');
+    if (utf8TextEncoder) {
+      const bytes = utf8TextEncoder.encode(text);
+      return arrayBufferToBase64(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength));
+    }
+    return btoa(unescape(encodeURIComponent(text)));
+  }
+
+  function parseGithubRepoConfig() {
+    const gh = state.devTools.github || {};
+    const token = String(gh.token || '').trim();
+    const rawRepo = String(gh.repo || '').trim()
+      .replace(/^https?:\/\/github\.com\//i, '')
+      .replace(/\.git$/i, '')
+      .replace(/^\/+|\/+$/g, '');
+    const parts = rawRepo.split('/').filter(Boolean);
+    const branch = String(gh.branch || 'main').trim() || 'main';
+    if (!token) return { error: 'Set GitHub Fine-grained Token in Developer Tools → GitHub Deploy' };
+    if (parts.length !== 2) return { error: 'Set Repository as owner/repo in Developer Tools → GitHub Deploy' };
+    return { token, owner: parts[0], repo: parts[1], fullRepo: `${parts[0]}/${parts[1]}`, branch };
+  }
+
+  function clearPushJobTimers(slotKey) {
+    const job = state.devTools.pushJobs[slotKey];
+    if (!job) return;
+    if (job.pollTimer) { clearTimeout(job.pollTimer); job.pollTimer = null; }
+    if (job.tickTimer) { clearInterval(job.tickTimer); job.tickTimer = null; }
+  }
+
+  function resetPushJobState(slotKey) {
+    clearPushJobTimers(slotKey);
+    state.devTools.pushJobs[slotKey] = {
+      phase: 'idle',
+      label: '',
+      detail: '',
+      commitSha: '',
+      startedAt: 0,
+      pollTimer: null,
+      tickTimer: null
+    };
+    if (state.devTools.backupPushJob.slot === slotKey) {
+      state.devTools.backupPushJob = { id: null, slot: null };
+    }
+    syncAllPushStatusUI();
+  }
+
+  function applyPushButtonAppearance(btn, slotKey, defaultLabel) {
+    if (!btn) return;
+    const job = state.devTools.pushJobs[slotKey];
+    btn.classList.remove('is-push-busy', 'is-push-live', 'is-push-err');
+    if (!job || job.phase === 'idle') {
+      btn.textContent = defaultLabel;
+      return;
+    }
+    if (job.phase === 'uploading' || job.phase === 'queued' || job.phase === 'building') {
+      btn.classList.add('is-push-busy');
+      btn.textContent = job.label || 'Uploading…';
+    } else if (job.phase === 'live') {
+      btn.classList.add('is-push-live');
+      btn.textContent = job.label || 'Live ✓';
+    } else if (job.phase === 'error') {
+      btn.classList.add('is-push-err');
+      btn.textContent = job.label || 'Failed';
+    } else {
+      btn.textContent = defaultLabel;
+    }
+  }
+
+  function syncAllPushStatusUI() {
+    ['html', 'js'].forEach((sk) => {
+      const job = state.devTools.pushJobs[sk];
+      if (devToolsDom && devToolsDom.slots && devToolsDom.slots[sk]) {
+        const sDom = devToolsDom.slots[sk];
+        applyPushButtonAppearance(sDom.pushBtn, sk, 'Push');
+        const isBusy = job.phase === 'uploading' || job.phase === 'queued' || job.phase === 'building';
+        const hasFile = Boolean(state.devTools.files[sk].file);
+        if (sDom.pushBtn) {
+          sDom.pushBtn.disabled = state.micState !== 'idle' || !hasFile || isBusy;
+        }
+        if (sDom.pushDetail) {
+          const show = Boolean(job.detail && job.phase !== 'idle');
+          sDom.pushDetail.textContent = show ? job.detail : '';
+          sDom.pushDetail.classList.toggle('visible', show);
+          sDom.pushDetail.classList.toggle('is-live', job.phase === 'live');
+          sDom.pushDetail.classList.toggle('is-err', job.phase === 'error');
+        }
+      }
+      // Update any Push buttons attached to chat message plaques
+      document.querySelectorAll(`.dev-patch-push-btn[data-dev-push-slot="${sk}"]`).forEach((btn) => {
+        const defLbl = btn.dataset.devPushDefault || 'Push';
+        applyPushButtonAppearance(btn, sk, defLbl);
+        const isBusy = job.phase === 'uploading' || job.phase === 'queued' || job.phase === 'building';
+        btn.disabled = state.micState !== 'idle' || isBusy;
+      });
+    });
+
+    // Update backup row Push button if a backup triggered the active push
+    if (devToolsDom && devToolsDom.backupsList) {
+      const bp = state.devTools.backupPushJob;
+      devToolsDom.backupsList.querySelectorAll('[data-bkp-push-id]').forEach((btn) => {
+        const bid = btn.dataset.bkpPushId;
+        const bSlot = btn.dataset.bkpPushSlot;
+        const job = state.devTools.pushJobs[bSlot];
+        const isThisBackup = bp.id === bid && bp.slot === bSlot;
+        if (isThisBackup && job && job.phase !== 'idle') {
+          applyPushButtonAppearance(btn, bSlot, 'Push');
+        } else {
+          btn.classList.remove('is-push-busy', 'is-push-live', 'is-push-err');
+          btn.textContent = 'Push';
+        }
+        const slotBusy = job && (job.phase === 'uploading' || job.phase === 'queued' || job.phase === 'building');
+        btn.disabled = state.micState !== 'idle' || Boolean(slotBusy);
+      });
+    }
+  }
+
+  function startGithubDeployPolling(slotKey, cfg, targetPath, commitSha) {
+    const job = state.devTools.pushJobs[slotKey];
+    const startedAt = Date.now();
+    const shortSha = String(commitSha || '').slice(0, 7);
+    let pollCount = 0;
+    const MAX_POLLS = 45; // ~3 min at 4s intervals
+
+    job.phase = 'queued';
+    job.commitSha = commitSha;
+    job.startedAt = startedAt;
+    job.label = 'Building 0s';
+    job.detail = `Committed ${shortSha} → waiting for GitHub Pages…`;
+    syncAllPushStatusUI();
+
+    job.tickTimer = setInterval(() => {
+      const cur = state.devTools.pushJobs[slotKey];
+      if (!cur || cur.commitSha !== commitSha || (cur.phase !== 'queued' && cur.phase !== 'building')) {
+        clearPushJobTimers(slotKey);
+        return;
+      }
+      const sec = Math.max(1, Math.floor((Date.now() - startedAt) / 1000));
+      cur.label = cur.phase === 'building' ? `Building ${sec}s` : `Queued ${sec}s`;
+      syncAllPushStatusUI();
+    }, 1000);
+
+    const pollOnce = async () => {
+      const cur = state.devTools.pushJobs[slotKey];
+      if (!cur || cur.commitSha !== commitSha) return;
+      pollCount += 1;
+
+      try {
+        const url = `https://api.github.com/repos/${encodeURIComponent(cfg.owner)}/${encodeURIComponent(cfg.repo)}/actions/runs?head_sha=${encodeURIComponent(commitSha)}&per_page=10`;
+        const resp = await fetch(url, {
+          method: 'GET',
+          cache: 'no-store',
+          headers: {
+            Accept: 'application/vnd.github+json',
+            Authorization: `Bearer ${cfg.token}`,
+            'X-GitHub-Api-Version': '2022-11-28'
+          }
+        });
+
+        if (resp.status === 403 || resp.status === 404) {
+          clearPushJobTimers(slotKey);
+          cur.phase = 'live';
+          cur.label = 'Pushed ✓';
+          cur.detail = `Committed ${shortSha} (add Actions: Read-only to track Pages build)`;
+          syncAllPushStatusUI();
+          showToast(`Pushed ${targetPath} (${shortSha})`);
+          return;
+        }
+
+        if (resp.ok) {
+          const json = await resp.json();
+          const runs = Array.isArray(json && json.workflow_runs) ? json.workflow_runs : [];
+          const pagesRun = runs.find((r) => {
+            const n = String((r && r.name) || '').toLowerCase();
+            const p = String((r && r.path) || '').toLowerCase();
+            return n.includes('pages') || p.includes('pages');
+          }) || runs[0] || null;
+
+          if (pagesRun) {
+            const st = String(pagesRun.status || '').toLowerCase();
+            const conc = String(pagesRun.conclusion || '').toLowerCase();
+            const sec = Math.max(1, Math.floor((Date.now() - startedAt) / 1000));
+
+            if (st === 'completed') {
+              clearPushJobTimers(slotKey);
+              if (conc === 'success') {
+                cur.phase = 'live';
+                cur.label = 'Live ✓';
+                cur.detail = `${targetPath} is live on GitHub Pages (${sec}s · ${shortSha}) — reload to apply`;
+                syncAllPushStatusUI();
+                showToast(`${targetPath} is Live ✓`);
+              } else {
+                cur.phase = 'error';
+                cur.label = 'Build failed';
+                cur.detail = `GitHub Pages build ${conc || 'failed'} (${shortSha})`;
+                syncAllPushStatusUI();
+                showToast(`Pages build ${conc || 'failed'}`);
+              }
+              return;
+            } else if (st === 'in_progress') {
+              cur.phase = 'building';
+              cur.label = `Building ${sec}s`;
+              cur.detail = `GitHub Pages building ${targetPath} (${shortSha})…`;
+              syncAllPushStatusUI();
+            } else {
+              cur.phase = 'queued';
+              cur.label = `Queued ${sec}s`;
+              cur.detail = `GitHub Pages queued (${shortSha})…`;
+              syncAllPushStatusUI();
+            }
+          }
+        }
+      } catch (_) {}
+
+      if (pollCount >= MAX_POLLS) {
+        clearPushJobTimers(slotKey);
+        cur.phase = 'live';
+        cur.label = 'Pushed ✓';
+        cur.detail = `Committed ${shortSha} (Pages status timed out — check repo)`;
+        syncAllPushStatusUI();
+        return;
+      }
+
+      cur.pollTimer = setTimeout(pollOnce, 4000);
+    };
+
+    job.pollTimer = setTimeout(pollOnce, 3000);
+  }
+
+  async function executeGithubPush({ slotKey, targetPath, content, sourceLabel, backupId = null }) {
+    const cfg = parseGithubRepoConfig();
+    if (cfg.error) {
+      showToast(cfg.error);
+      if (devToolsDom && !state.devTools.ghAccordionOpen) {
+        state.devTools.ghAccordionOpen = true;
+        renderDevToolsUI();
+      }
+      return;
+    }
+
+    const prevJob = state.devTools.pushJobs[slotKey];
+    if (prevJob && (prevJob.phase === 'uploading' || prevJob.phase === 'queued' || prevJob.phase === 'building')) {
+      showToast(`Push for ${targetPath} is already in progress`);
+      return;
+    }
+
+    clearPushJobTimers(slotKey);
+    state.devTools.backupPushJob = backupId ? { id: backupId, slot: slotKey } : { id: null, slot: null };
+    state.devTools.pushJobs[slotKey] = {
+      phase: 'uploading',
+      label: 'Uploading…',
+      detail: `Uploading ${targetPath} to ${cfg.fullRepo} (${cfg.branch})…`,
+      commitSha: '',
+      startedAt: Date.now(),
+      pollTimer: null,
+      tickTimer: null
+    };
+    syncAllPushStatusUI();
+
+    const ghHeaders = {
+      Accept: 'application/vnd.github+json',
+      Authorization: `Bearer ${cfg.token}`,
+      'X-GitHub-Api-Version': '2022-11-28'
+    };
+    const encodedPath = targetPath.split('/').map((seg) => encodeURIComponent(seg)).join('/');
+    const contentsUrl = `https://api.github.com/repos/${encodeURIComponent(cfg.owner)}/${encodeURIComponent(cfg.repo)}/contents/${encodedPath}`;
+
+    try {
+      // 1) Fetch current file SHA (needed to overwrite existing file)
+      let existingSha = null;
+      const getResp = await fetch(`${contentsUrl}?ref=${encodeURIComponent(cfg.branch)}`, {
+        method: 'GET',
+        cache: 'no-store',
+        headers: ghHeaders
+      });
+
+      if (getResp.ok) {
+        const getJson = await getResp.json();
+        if (getJson && typeof getJson.sha === 'string') {
+          existingSha = getJson.sha;
+        }
+      } else if (getResp.status !== 404) {
+        const errDetail = await parseResponseErrorText(getResp);
+        throw new Error(`GitHub GET ${getResp.status}: ${errDetail || 'check token/repo'}`);
+      }
+
+      // 2) Commit UTF-8 Base64 content
+      const b64 = utf8ToBase64(content);
+      const putBody = {
+        message: `Update ${targetPath} (${sourceLabel})`,
+        content: b64,
+        branch: cfg.branch
+      };
+      if (existingSha) putBody.sha = existingSha;
+
+      const putResp = await fetch(contentsUrl, {
+        method: 'PUT',
+        headers: Object.assign({ 'Content-Type': 'application/json' }, ghHeaders),
+        body: JSON.stringify(putBody)
+      });
+
+      if (!putResp.ok) {
+        const errDetail = await parseResponseErrorText(putResp);
+        throw new Error(`GitHub PUT ${putResp.status}: ${errDetail || 'push rejected'}`);
+      }
+
+      const putJson = await putResp.json();
+      const commitSha = (putJson && putJson.commit && putJson.commit.sha) || '';
+      if (!commitSha) {
+        state.devTools.pushJobs[slotKey].phase = 'live';
+        state.devTools.pushJobs[slotKey].label = 'Pushed ✓';
+        state.devTools.pushJobs[slotKey].detail = `Committed ${targetPath} to ${cfg.branch}`;
+        syncAllPushStatusUI();
+        showToast(`Pushed: ${targetPath}`);
+        return;
+      }
+
+      startGithubDeployPolling(slotKey, cfg, targetPath, commitSha);
+    } catch (err) {
+      clearPushJobTimers(slotKey);
+      const msg = err && err.message ? err.message : 'GitHub push failed';
+      state.devTools.pushJobs[slotKey].phase = 'error';
+      state.devTools.pushJobs[slotKey].label = 'Push failed';
+      state.devTools.pushJobs[slotKey].detail = msg;
+      syncAllPushStatusUI();
+      showToast(msg);
+    }
+  }
+
+  function requestPushSlotToGithub(slotKey) {
+    const slotObj = state.devTools.files[slotKey];
+    if (!slotObj || !slotObj.file || typeof slotObj.file.content !== 'string') {
+      showToast('No file loaded');
+      return;
+    }
+    const cfg = parseGithubRepoConfig();
+    if (cfg.error) {
+      showToast(cfg.error);
+      if (!drawer.classList.contains('open')) openDrawer();
+      state.devTools.accordionOpen = true;
+      state.devTools.ghAccordionOpen = true;
+      renderDevToolsUI();
+      return;
+    }
+    const f = slotObj.file;
+    const sizeStr = formatDevFileSizeKB(f.content);
+    openDevConfirmModal({
+      title: `Push ${slotObj.targetPath}?`,
+      descHtml: `Загрузить <code>${escapeHtml(f.name)}</code> (${escapeHtml(sizeStr)}) в <code>${escapeHtml(cfg.fullRepo)}</code> (ветка <code>${escapeHtml(cfg.branch)}</code>) как <code>${escapeHtml(slotObj.targetPath)}</code>?`,
+      confirmLabel: 'Push',
+      onConfirm: () => {
+        executeGithubPush({
+          slotKey,
+          targetPath: slotObj.targetPath,
+          content: f.content,
+          sourceLabel: `via PWA · ${formatHHMMSS(new Date())}`
+        });
+      }
+    });
+  }
+
+  function requestPushBackupToGithub(bkp) {
+    if (!bkp || typeof bkp.content !== 'string') return;
+    const slotKey = bkp.slot === 'html' ? 'html' : 'js';
+    const targetPath = state.devTools.files[slotKey].targetPath;
+    const cfg = parseGithubRepoConfig();
+    if (cfg.error) {
+      showToast(cfg.error);
+      state.devTools.ghAccordionOpen = true;
+      renderDevToolsUI();
+      return;
+    }
+    const sizeStr = formatDevFileSizeKB(bkp.content);
+    openDevConfirmModal({
+      title: `Push backup → ${targetPath}?`,
+      descHtml: `Перезаписать <code>${escapeHtml(targetPath)}</code> в <code>${escapeHtml(cfg.fullRepo)}</code> (<code>${escapeHtml(cfg.branch)}</code>) бэкапом <code>${escapeHtml(bkp.name)}</code> от <strong>${escapeHtml(bkp.time)}</strong> (${escapeHtml(sizeStr)})?`,
+      confirmLabel: 'Push',
+      onConfirm: () => {
+        executeGithubPush({
+          slotKey,
+          targetPath,
+          content: bkp.content,
+          sourceLabel: `backup ${bkp.time}`,
+          backupId: bkp.id
+        });
+      }
+    });
+  }
+
+  /* ---- Drawer UI Sync & Construction ---- */
   function syncDevToolsDisabledState() {
     if (!devToolsDom) return;
     const locked = state.micState !== 'idle';
-    const hasFile = Boolean(state.devTools.activeFile && typeof state.devTools.activeFile.content === 'string');
 
     if (devToolsDom.toggleBtn) devToolsDom.toggleBtn.disabled = locked;
-    if (devToolsDom.uploadBtn) devToolsDom.uploadBtn.disabled = locked;
-    if (devToolsDom.downloadBtn) devToolsDom.downloadBtn.disabled = locked || !hasFile;
-    if (devToolsDom.deleteBtn) devToolsDom.deleteBtn.disabled = locked || !hasFile;
-    if (devToolsDom.backupBtn) devToolsDom.backupBtn.disabled = locked || !hasFile;
+    ['html', 'js'].forEach((sk) => {
+      const sDom = devToolsDom.slots[sk];
+      const hasFile = Boolean(state.devTools.files[sk].file);
+      const job = state.devTools.pushJobs[sk];
+      const busy = job && (job.phase === 'uploading' || job.phase === 'queued' || job.phase === 'building');
+      if (sDom.inAiBtn) sDom.inAiBtn.disabled = locked;
+      if (sDom.uploadBtn) sDom.uploadBtn.disabled = locked;
+      if (sDom.downloadBtn) sDom.downloadBtn.disabled = locked || !hasFile;
+      if (sDom.backupBtn) sDom.backupBtn.disabled = locked || !hasFile;
+      if (sDom.deleteBtn) sDom.deleteBtn.disabled = locked || !hasFile;
+      if (sDom.pushBtn) sDom.pushBtn.disabled = locked || !hasFile || busy;
+    });
+
     if (devToolsDom.backupsList) {
       devToolsDom.backupsList.querySelectorAll('button').forEach((b) => {
-        b.disabled = locked;
+        if (b.dataset.bkpPushSlot) {
+          const j = state.devTools.pushJobs[b.dataset.bkpPushSlot];
+          const busy = j && (j.phase === 'uploading' || j.phase === 'queued' || j.phase === 'building');
+          b.disabled = locked || Boolean(busy);
+        } else {
+          b.disabled = locked;
+        }
       });
     }
   }
@@ -11785,14 +12919,28 @@
     if (!devToolsDom) return;
 
     const dt = state.devTools;
-    const af = dt.activeFile;
-    const hasFile = Boolean(af && typeof af.content === 'string');
-    const isLive = Boolean(dt.patchMode && hasFile);
+    const ctx = getActiveDevContextState();
+
+    // Sync accordion open states
+    devToolsDom.accBtn.classList.toggle('open', Boolean(dt.accordionOpen));
+    devToolsDom.accCollapse.classList.toggle('open', Boolean(dt.accordionOpen));
+    devToolsDom.accBtn.setAttribute('aria-expanded', String(Boolean(dt.accordionOpen)));
+
+    devToolsDom.ghTrigger.classList.toggle('open', Boolean(dt.ghAccordionOpen));
+    devToolsDom.ghCollapse.classList.toggle('open', Boolean(dt.ghAccordionOpen));
+    devToolsDom.ghTrigger.setAttribute('aria-expanded', String(Boolean(dt.ghAccordionOpen)));
 
     if (devToolsDom.hdrBadge) {
-      devToolsDom.hdrBadge.textContent = isLive ? 'ON' : (dt.patchMode ? 'NO FILE' : '');
+      let badgeText = '';
+      if (dt.patchMode) {
+        if (ctx.htmlFile && ctx.jsFile) badgeText = 'HTML+JS';
+        else if (ctx.jsFile) badgeText = 'JS';
+        else if (ctx.htmlFile) badgeText = 'HTML';
+        else badgeText = 'NO FILES';
+      }
+      devToolsDom.hdrBadge.textContent = badgeText;
       devToolsDom.hdrBadge.classList.toggle('visible', Boolean(dt.patchMode));
-      devToolsDom.hdrBadge.classList.toggle('is-live', isLive);
+      devToolsDom.hdrBadge.classList.toggle('is-live', ctx.enabled);
     }
 
     if (devToolsDom.toggleBtn) {
@@ -11800,18 +12948,50 @@
       devToolsDom.toggleBtn.setAttribute('aria-checked', String(Boolean(dt.patchMode)));
     }
 
-    if (devToolsDom.fileNameEl && devToolsDom.fileSizeEl) {
+    // Render both slots (index.html & app.js)
+    ['html', 'js'].forEach((sk) => {
+      const slotObj = dt.files[sk];
+      const sDom = devToolsDom.slots[sk];
+      const af = slotObj && slotObj.file;
+      const hasFile = Boolean(af && typeof af.content === 'string');
+
       if (hasFile) {
-        devToolsDom.fileNameEl.textContent = af.name;
-        devToolsDom.fileNameEl.classList.remove('is-empty');
-        devToolsDom.fileSizeEl.textContent = formatDevFileSizeKB(af.content);
+        sDom.fileNameEl.textContent = af.name;
+        sDom.fileNameEl.classList.remove('is-empty');
+        sDom.fileSizeEl.textContent = `${formatDevFileSizeKB(af.content)} → ${slotObj.targetPath}`;
       } else {
-        devToolsDom.fileNameEl.textContent = 'No file loaded';
-        devToolsDom.fileNameEl.classList.add('is-empty');
-        devToolsDom.fileSizeEl.textContent = '';
+        sDom.fileNameEl.textContent = 'No file loaded';
+        sDom.fileNameEl.classList.add('is-empty');
+        sDom.fileSizeEl.textContent = `target: ${slotObj.targetPath}`;
       }
+
+      sDom.inAiBtn.classList.toggle('is-on', Boolean(slotObj.inAi));
+      sDom.inAiBtn.setAttribute('aria-pressed', String(Boolean(slotObj.inAi)));
+      sDom.inAiBtn.textContent = slotObj.inAi ? 'In AI ✓' : 'In AI';
+    });
+
+    if (devToolsDom.domMapHint) {
+      devToolsDom.domMapHint.classList.toggle('visible', Boolean(ctx.includeDomMap));
     }
 
+    // GitHub fields sync
+    const ghCfg = parseGithubRepoConfig();
+    const ghReady = !ghCfg.error;
+    if (devToolsDom.ghStatusPill) {
+      devToolsDom.ghStatusPill.textContent = ghReady ? ghCfg.fullRepo : 'Setup';
+      devToolsDom.ghStatusPill.classList.toggle('is-ready', ghReady);
+    }
+    if (devToolsDom.ghTokenInput && document.activeElement !== devToolsDom.ghTokenInput) {
+      devToolsDom.ghTokenInput.value = dt.github.token || '';
+    }
+    if (devToolsDom.ghRepoInput && document.activeElement !== devToolsDom.ghRepoInput) {
+      devToolsDom.ghRepoInput.value = dt.github.repo || '';
+    }
+    if (devToolsDom.ghBranchInput && document.activeElement !== devToolsDom.ghBranchInput) {
+      devToolsDom.ghBranchInput.value = dt.github.branch || 'main';
+    }
+
+    // Backups list
     if (devToolsDom.backupsList) {
       devToolsDom.backupsList.innerHTML = '';
       const backups = Array.isArray(dt.backups) ? dt.backups : [];
@@ -11819,14 +12999,18 @@
         devToolsDom.backupsList.innerHTML = '<div class="dev-backups-empty">No backups</div>';
       } else {
         backups.forEach((bkp) => {
+          const bSlot = bkp.slot === 'html' ? 'html' : 'js';
           const row = document.createElement('div');
           row.className = 'dev-backup-row';
 
-          const meta = document.createElement('div');
-          meta.className = 'dev-backup-meta';
-          meta.innerHTML = `
-            <span class="dev-backup-name">${escapeHtml(bkp.name)}</span>
-            <span class="dev-backup-time">${escapeHtml(bkp.time)} · ${escapeHtml(formatDevFileSizeKB(bkp.content))}</span>
+          const top = document.createElement('div');
+          top.className = 'dev-backup-top';
+          top.innerHTML = `
+            <span class="dev-slot-badge">${bSlot === 'html' ? 'HTML' : 'JS'}</span>
+            <div class="dev-backup-meta">
+              <span class="dev-backup-name">${escapeHtml(bkp.name)}</span>
+              <span class="dev-backup-time">${escapeHtml(bkp.time)} · ${escapeHtml(formatDevFileSizeKB(bkp.content))}</span>
+            </div>
           `;
 
           const acts = document.createElement('div');
@@ -11838,14 +13022,28 @@
           restoreBtn.textContent = 'Restore';
           restoreBtn.addEventListener('click', async () => {
             if (state.micState !== 'idle') return;
-            state.devTools.activeFile = {
+            state.devTools.files[bSlot].file = {
               name: bkp.name,
               content: bkp.content,
               updatedAt: Date.now()
             };
-            await persistDevActiveFile();
+            if (state.devTools.pushJobs[bSlot].phase === 'live' || state.devTools.pushJobs[bSlot].phase === 'error') {
+              resetPushJobState(bSlot);
+            }
+            await persistDevFiles();
             renderDevToolsUI();
-            showToast(`Restored: ${bkp.name} (${bkp.time})`);
+            showToast(`Restored ${bSlot.toUpperCase()}: ${bkp.name} (${bkp.time})`);
+          });
+
+          const pushBkpBtn = document.createElement('button');
+          pushBkpBtn.type = 'button';
+          pushBkpBtn.className = 'dev-mini-btn';
+          pushBkpBtn.dataset.bkpPushId = bkp.id;
+          pushBkpBtn.dataset.bkpPushSlot = bSlot;
+          pushBkpBtn.textContent = 'Push';
+          pushBkpBtn.addEventListener('click', () => {
+            if (state.micState !== 'idle') return;
+            requestPushBackupToGithub(bkp);
           });
 
           const delBtn = document.createElement('button');
@@ -11861,15 +13059,45 @@
           });
 
           acts.appendChild(restoreBtn);
+          acts.appendChild(pushBkpBtn);
           acts.appendChild(delBtn);
-          row.appendChild(meta);
+          row.appendChild(top);
           row.appendChild(acts);
           devToolsDom.backupsList.appendChild(row);
         });
       }
     }
 
+    syncAllPushStatusUI();
     syncDevToolsDisabledState();
+  }
+
+  function buildDevSlotCardHtml(slotKey, badgeText) {
+    return `
+      <div class="dev-file-card" data-dev-slot-card="${slotKey}">
+        <div class="dev-slot-head">
+          <div class="dev-slot-title-wrap">
+            <span class="dev-slot-badge">${badgeText}</span>
+            <div class="dev-file-meta">
+              <span class="dev-file-name is-empty" id="devFileName_${slotKey}">No file loaded</span>
+              <span class="dev-file-size" id="devFileSize_${slotKey}"></span>
+            </div>
+          </div>
+          <button class="dev-inai-pill is-on" id="devInAi_${slotKey}" type="button" aria-pressed="true">In AI ✓</button>
+        </div>
+        ${slotKey === 'html' ? '<div class="dev-dommap-hint" id="devDomMapHint">HTML excluded · lightweight DOM map auto-sent to AI</div>' : ''}
+        <div class="dev-btn-row-2">
+          <button class="dev-btn is-primary" id="devUpload_${slotKey}" type="button">Upload</button>
+          <button class="dev-btn" id="devPush_${slotKey}" type="button">Push</button>
+        </div>
+        <div class="dev-btn-row-3">
+          <button class="dev-btn" id="devDownload_${slotKey}" type="button">Download</button>
+          <button class="dev-btn" id="devBackup_${slotKey}" type="button">Backup</button>
+          <button class="dev-btn is-danger" id="devDelete_${slotKey}" type="button">Delete</button>
+        </div>
+        <div class="dev-push-detail" id="devPushDetail_${slotKey}"></div>
+      </div>
+    `;
   }
 
   function ensureDevToolsAccordion() {
@@ -11890,20 +13118,29 @@
       devFileInput.value = '';
       if (!file) return;
       const fname = String(file.name || '').trim();
-      if (!/\.(?:js|html)$/i.test(fname)) {
-        showToast('Only .js and .html files supported');
+      const targetSlot = devUploadTargetSlot === 'html' ? 'html' : 'js';
+
+      if (targetSlot === 'html' && !/\.html?$/i.test(fname)) {
+        showToast('HTML slot accepts .html files');
+        return;
+      }
+      if (targetSlot === 'js' && !/\.js$/i.test(fname)) {
+        showToast('JS slot accepts .js files');
         return;
       }
       try {
         const content = await file.text();
-        state.devTools.activeFile = {
+        state.devTools.files[targetSlot].file = {
           name: fname,
           content,
           updatedAt: Date.now()
         };
-        await persistDevActiveFile();
+        if (state.devTools.pushJobs[targetSlot].phase === 'live' || state.devTools.pushJobs[targetSlot].phase === 'error') {
+          resetPushJobState(targetSlot);
+        }
+        await persistDevFiles();
         renderDevToolsUI();
-        showToast(`Loaded: ${fname} (${formatDevFileSizeKB(content)})`);
+        showToast(`Loaded ${targetSlot.toUpperCase()}: ${fname} (${formatDevFileSizeKB(content)})`);
       } catch (_) {
         showToast(`Failed to read ${fname}`);
       }
@@ -11928,16 +13165,43 @@
               <button class="dev-switch" id="devPatchModeToggle" type="button" role="switch" aria-checked="false" aria-label="Dev Patch Mode"></button>
             </div>
 
-            <div class="dev-file-card">
-              <div class="dev-file-info">
-                <span class="dev-file-name is-empty" id="devFileName">No file loaded</span>
-                <span class="dev-file-size" id="devFileSize"></span>
-              </div>
-              <div class="dev-btn-grid">
-                <button class="dev-btn is-primary" id="devUploadBtn" type="button">Upload</button>
-                <button class="dev-btn" id="devDownloadBtn" type="button">Download</button>
-                <button class="dev-btn" id="devBackupBtn" type="button">Backup</button>
-                <button class="dev-btn is-danger" id="devDeleteBtn" type="button">Delete</button>
+            ${buildDevSlotCardHtml('html', 'HTML')}
+            ${buildDevSlotCardHtml('js', 'JS')}
+
+            <div class="dev-gh-card">
+              <button class="dev-gh-trigger" id="devGhAccordionBtn" type="button" aria-expanded="false">
+                <span>GitHub Deploy</span>
+                <span class="accordion-trigger-right">
+                  <span class="dev-gh-status-pill" id="devGhStatusPill">Setup</span>
+                  <svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"></polyline></svg>
+                </span>
+              </button>
+              <div class="accordion-collapse" id="devGhAccordionCollapse">
+                <div class="accordion-inner">
+                  <div class="dev-gh-body">
+                    <div class="field-group">
+                      <label class="field-label" for="devGhTokenInput">Fine-grained Token</label>
+                      <div class="input-wrap">
+                        <input type="password" id="devGhTokenInput" placeholder="github_pat_..." autocomplete="off">
+                        <button class="eye-btn" id="devGhTokenEyeBtn" type="button" aria-label="Показать GitHub Token">
+                          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path><circle cx="12" cy="12" r="3"></circle></svg>
+                        </button>
+                      </div>
+                    </div>
+                    <div class="field-group">
+                      <label class="field-label" for="devGhRepoInput">Repository (owner/repo)</label>
+                      <div class="input-wrap">
+                        <input type="text" id="devGhRepoInput" placeholder="username/my-repo" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false">
+                      </div>
+                    </div>
+                    <div class="field-group">
+                      <label class="field-label" for="devGhBranchInput">Branch</label>
+                      <div class="input-wrap">
+                        <input type="text" id="devGhBranchInput" placeholder="main" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false">
+                      </div>
+                    </div>
+                  </div>
+                </div>
               </div>
             </div>
 
@@ -11958,86 +13222,154 @@
       else drawerContent.appendChild(card);
     }
 
-    const accBtn = card.querySelector('#devAccordionBtn');
-    const accCollapse = card.querySelector('#devAccordionCollapse');
-    const toggleBtn = card.querySelector('#devPatchModeToggle');
-    const uploadBtn = card.querySelector('#devUploadBtn');
-    const downloadBtn = card.querySelector('#devDownloadBtn');
-    const backupBtn = card.querySelector('#devBackupBtn');
-    const deleteBtn = card.querySelector('#devDeleteBtn');
+    const bindSlotDom = (sk) => ({
+      fileNameEl: card.querySelector(`#devFileName_${sk}`),
+      fileSizeEl: card.querySelector(`#devFileSize_${sk}`),
+      inAiBtn: card.querySelector(`#devInAi_${sk}`),
+      uploadBtn: card.querySelector(`#devUpload_${sk}`),
+      pushBtn: card.querySelector(`#devPush_${sk}`),
+      downloadBtn: card.querySelector(`#devDownload_${sk}`),
+      backupBtn: card.querySelector(`#devBackup_${sk}`),
+      deleteBtn: card.querySelector(`#devDelete_${sk}`),
+      pushDetail: card.querySelector(`#devPushDetail_${sk}`)
+    });
 
     devToolsDom = {
       card,
-      accBtn,
-      accCollapse,
+      accBtn: card.querySelector('#devAccordionBtn'),
+      accCollapse: card.querySelector('#devAccordionCollapse'),
       hdrBadge: card.querySelector('#devHdrBadge'),
-      toggleBtn,
-      fileNameEl: card.querySelector('#devFileName'),
-      fileSizeEl: card.querySelector('#devFileSize'),
-      uploadBtn,
-      downloadBtn,
-      backupBtn,
-      deleteBtn,
+      toggleBtn: card.querySelector('#devPatchModeToggle'),
+      domMapHint: card.querySelector('#devDomMapHint'),
+      slots: {
+        html: bindSlotDom('html'),
+        js: bindSlotDom('js')
+      },
+      ghTrigger: card.querySelector('#devGhAccordionBtn'),
+      ghCollapse: card.querySelector('#devGhAccordionCollapse'),
+      ghStatusPill: card.querySelector('#devGhStatusPill'),
+      ghTokenInput: card.querySelector('#devGhTokenInput'),
+      ghTokenEyeBtn: card.querySelector('#devGhTokenEyeBtn'),
+      ghRepoInput: card.querySelector('#devGhRepoInput'),
+      ghBranchInput: card.querySelector('#devGhBranchInput'),
       backupsList: card.querySelector('#devBackupsList')
     };
 
-    accBtn.addEventListener('click', () => {
+    devToolsDom.accBtn.addEventListener('click', () => {
       if (state.micState !== 'idle') return;
-      const isOpen = accBtn.classList.toggle('open');
-      accCollapse.classList.toggle('open', isOpen);
-      accBtn.setAttribute('aria-expanded', String(isOpen));
-      state.devTools.accordionOpen = isOpen;
-      if (isOpen) renderDevToolsUI();
+      state.devTools.accordionOpen = !state.devTools.accordionOpen;
+      renderDevToolsUI();
     });
 
-    toggleBtn.addEventListener('click', () => {
+    devToolsDom.ghTrigger.addEventListener('click', () => {
+      if (state.micState !== 'idle') return;
+      state.devTools.ghAccordionOpen = !state.devTools.ghAccordionOpen;
+      renderDevToolsUI();
+    });
+
+    devToolsDom.toggleBtn.addEventListener('click', () => {
       if (state.micState !== 'idle') return;
       state.devTools.patchMode = !state.devTools.patchMode;
       persistSettings(true);
       renderDevToolsUI();
-      if (state.devTools.patchMode && !state.devTools.activeFile) {
-        showToast('Dev Patch Mode ON · upload .js or .html file');
+      const ctx = getActiveDevContextState();
+      if (state.devTools.patchMode && !ctx.enabled) {
+        showToast('Dev Patch Mode ON · upload & enable a file');
       } else {
         showToast(state.devTools.patchMode ? 'Dev Patch Mode ON' : 'Dev Patch Mode OFF');
       }
     });
 
-    uploadBtn.addEventListener('click', () => {
-      if (state.micState !== 'idle') return;
-      devFileInput.value = '';
-      devFileInput.click();
+    ['html', 'js'].forEach((sk) => {
+      const sDom = devToolsDom.slots[sk];
+
+      sDom.inAiBtn.addEventListener('click', async () => {
+        if (state.micState !== 'idle') return;
+        state.devTools.files[sk].inAi = !state.devTools.files[sk].inAi;
+        await persistDevFiles();
+        renderDevToolsUI();
+      });
+
+      sDom.uploadBtn.addEventListener('click', () => {
+        if (state.micState !== 'idle') return;
+        devUploadTargetSlot = sk;
+        devFileInput.accept = sk === 'html'
+          ? '.html,.htm,text/html'
+          : '.js,text/javascript,application/javascript';
+        devFileInput.value = '';
+        devFileInput.click();
+      });
+
+      sDom.pushBtn.addEventListener('click', () => {
+        if (state.micState !== 'idle') return;
+        requestPushSlotToGithub(sk);
+      });
+
+      sDom.downloadBtn.addEventListener('click', () => {
+        if (state.micState !== 'idle') return;
+        downloadDevSlotFile(sk);
+      });
+
+      sDom.backupBtn.addEventListener('click', async () => {
+        if (state.micState !== 'idle') return;
+        const af = state.devTools.files[sk].file;
+        if (!af || typeof af.content !== 'string') return;
+        const bkp = {
+          id: 'bkp-' + Date.now() + '-' + Math.floor(Math.random() * 10000),
+          slot: sk,
+          name: af.name,
+          content: af.content,
+          time: formatHHMMSS(new Date())
+        };
+        state.devTools.backups.unshift(bkp);
+        await persistDevBackups();
+        renderDevToolsUI();
+        showToast(`Backup ${sk.toUpperCase()} saved (${bkp.time})`);
+      });
+
+      sDom.deleteBtn.addEventListener('click', async () => {
+        if (state.micState !== 'idle') return;
+        const af = state.devTools.files[sk].file;
+        if (!af) return;
+        const oldName = af.name;
+        state.devTools.files[sk].file = null;
+        resetPushJobState(sk);
+        await persistDevFiles();
+        renderDevToolsUI();
+        showToast(`Deleted: ${oldName}`);
+      });
     });
 
-    downloadBtn.addEventListener('click', () => {
+    devToolsDom.ghTokenEyeBtn.addEventListener('click', () => {
       if (state.micState !== 'idle') return;
-      downloadDevActiveFile();
+      devToolsDom.ghTokenInput.type = devToolsDom.ghTokenInput.type === 'password' ? 'text' : 'password';
     });
 
-    backupBtn.addEventListener('click', async () => {
-      if (state.micState !== 'idle') return;
-      const af = state.devTools.activeFile;
-      if (!af || typeof af.content !== 'string') return;
-      const bkp = {
-        id: 'bkp-' + Date.now() + '-' + Math.floor(Math.random() * 10000),
-        name: af.name,
-        content: af.content,
-        time: formatHHMMSS(new Date())
-      };
-      state.devTools.backups.unshift(bkp);
-      await persistDevBackups();
-      renderDevToolsUI();
-      showToast(`Backup saved (${bkp.time})`);
-    });
+    const bindGhField = (inputEl, fieldKey, fallback = '') => {
+      inputEl.addEventListener('input', () => {
+        state.devTools.github[fieldKey] = inputEl.value.trim() || fallback;
+        persistDevGithub(false);
+        const cfg = parseGithubRepoConfig();
+        if (devToolsDom.ghStatusPill) {
+          devToolsDom.ghStatusPill.textContent = cfg.error ? 'Setup' : cfg.fullRepo;
+          devToolsDom.ghStatusPill.classList.toggle('is-ready', !cfg.error);
+        }
+      });
+      inputEl.addEventListener('change', () => {
+        state.devTools.github[fieldKey] = inputEl.value.trim() || fallback;
+        persistDevGithub(true);
+        renderDevToolsUI();
+      });
+      inputEl.addEventListener('blur', () => {
+        state.devTools.github[fieldKey] = inputEl.value.trim() || fallback;
+        persistDevGithub(true);
+        renderDevToolsUI();
+      });
+    };
 
-    deleteBtn.addEventListener('click', async () => {
-      if (state.micState !== 'idle') return;
-      if (!state.devTools.activeFile) return;
-      const oldName = state.devTools.activeFile.name;
-      state.devTools.activeFile = null;
-      await persistDevActiveFile();
-      renderDevToolsUI();
-      showToast(`Deleted: ${oldName}`);
-    });
+    bindGhField(devToolsDom.ghTokenInput, 'token', '');
+    bindGhField(devToolsDom.ghRepoInput, 'repo', '');
+    bindGhField(devToolsDom.ghBranchInput, 'branch', 'main');
   }
 
   /* =========================================================================
@@ -12265,30 +13597,66 @@
       state.keyInfo = Object.assign(state.keyInfo, keyInfoRec.value);
     }
 
-    // 5. Load Developer Tools activeFile & backups strictly from IndexedDB
-    const devFileRec = await idbGet('kv', 'devActiveFile');
-    if (devFileRec && devFileRec.value && typeof devFileRec.value.content === 'string') {
-      state.devTools.activeFile = {
-        name: String(devFileRec.value.name || 'file.js'),
-        content: devFileRec.value.content,
-        updatedAt: Number(devFileRec.value.updatedAt) || Date.now()
-      };
+    // 5. Load Developer Tools two-slot files, backups & GitHub settings strictly from IndexedDB
+    const devFilesRec = await idbGet('kv', 'devFiles');
+    if (devFilesRec && devFilesRec.value && typeof devFilesRec.value === 'object') {
+      ['html', 'js'].forEach((sk) => {
+        const savedSlot = devFilesRec.value[sk];
+        if (savedSlot && typeof savedSlot === 'object') {
+          state.devTools.files[sk].inAi = typeof savedSlot.inAi === 'boolean' ? savedSlot.inAi : true;
+          if (savedSlot.file && typeof savedSlot.file.content === 'string') {
+            state.devTools.files[sk].file = {
+              name: String(savedSlot.file.name || state.devTools.files[sk].targetPath),
+              content: savedSlot.file.content,
+              updatedAt: Number(savedSlot.file.updatedAt) || Date.now()
+            };
+          } else {
+            state.devTools.files[sk].file = null;
+          }
+        }
+      });
     } else {
-      state.devTools.activeFile = null;
+      // Seamless migration from single-slot devActiveFile
+      const legacyFileRec = await idbGet('kv', 'devActiveFile');
+      if (legacyFileRec && legacyFileRec.value && typeof legacyFileRec.value.content === 'string') {
+        const legacyName = String(legacyFileRec.value.name || 'app.js');
+        const targetSlot = inferDevSlotFromName(legacyName);
+        state.devTools.files[targetSlot].file = {
+          name: legacyName,
+          content: legacyFileRec.value.content,
+          updatedAt: Number(legacyFileRec.value.updatedAt) || Date.now()
+        };
+        state.devTools.files[targetSlot].inAi = true;
+        await persistDevFiles();
+      }
     }
 
     const devBackupsRec = await idbGet('kv', 'devBackups');
     if (devBackupsRec && Array.isArray(devBackupsRec.value)) {
       state.devTools.backups = devBackupsRec.value
         .filter((b) => b && typeof b.content === 'string')
-        .map((b, idx) => ({
-          id: String(b.id || `bkp-restored-${idx}`),
-          name: String(b.name || 'file.js'),
-          content: b.content,
-          time: String(b.time || '00:00:00')
-        }));
+        .map((b, idx) => {
+          const bName = String(b.name || 'app.js');
+          const bSlot = (b.slot === 'html' || b.slot === 'js') ? b.slot : inferDevSlotFromName(bName);
+          return {
+            id: String(b.id || `bkp-restored-${idx}`),
+            slot: bSlot,
+            name: bName,
+            content: b.content,
+            time: String(b.time || '00:00:00')
+          };
+        });
     } else {
       state.devTools.backups = [];
+    }
+
+    const devGhRec = await idbGet('kv', 'devGithub');
+    if (devGhRec && devGhRec.value && typeof devGhRec.value === 'object') {
+      state.devTools.github = {
+        token: String(devGhRec.value.token || '').trim(),
+        repo: String(devGhRec.value.repo || '').trim(),
+        branch: String(devGhRec.value.branch || 'main').trim() || 'main'
+      };
     }
 
     lastFetchedOrKey = state.apiKeys.openrouter || '';
