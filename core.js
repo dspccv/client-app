@@ -184,9 +184,16 @@
     return Math.max(0, Math.min(2147483647, Math.floor(n)));
   }
 
-  function clampDspEffectPercent(v) {
+  function clampDspBipolar20(v) {
     const n = Number(v);
     if (!Number.isFinite(n)) return 0;
+    return Math.round(Math.max(-20, Math.min(20, n)));
+  }
+
+  function clampDspCompressorPercent(v) {
+    if (v === undefined || v === null || v === '') return 50;
+    const n = Number(v);
+    if (!Number.isFinite(n)) return 50;
     return Math.round(Math.max(0, Math.min(100, n)));
   }
 
@@ -227,8 +234,9 @@
       seed: normalizeTtsSeed(src.seed),
       morphId: (src.morphId === 'wraith' || src.morphId === 'wraith_heavy') ? src.morphId : 'off',
       dspFilter: Boolean(src.dspFilter !== undefined ? src.dspFilter : (fb && fb.dspFilter)),
-      dspReverb: clampDspEffectPercent(src.dspReverb !== undefined ? src.dspReverb : (fb && fb.dspReverb)),
-      dspEcho: clampDspEffectPercent(src.dspEcho !== undefined ? src.dspEcho : (fb && fb.dspEcho))
+      dspReverb: clampDspBipolar20(src.dspReverb !== undefined ? src.dspReverb : (fb && fb.dspReverb !== undefined ? fb.dspReverb : 0)),
+      dspEcho: clampDspBipolar20(src.dspEcho !== undefined ? src.dspEcho : (fb && fb.dspEcho !== undefined ? fb.dspEcho : 0)),
+      dspCompressor: clampDspCompressorPercent(src.dspCompressor !== undefined ? src.dspCompressor : (fb && fb.dspCompressor !== undefined ? fb.dspCompressor : 50))
     };
   }
 
@@ -558,8 +566,9 @@
       sttId: state.sttId,
       morphId: (state.morphId === 'wraith' || state.morphId === 'wraith_heavy') ? state.morphId : 'off',
       dspFilter: Boolean(state.voiceDraft && state.voiceDraft.dspFilter),
-      dspReverb: clampDspEffectPercent(state.voiceDraft && state.voiceDraft.dspReverb),
-      dspEcho: clampDspEffectPercent(state.voiceDraft && state.voiceDraft.dspEcho),
+      dspReverb: clampDspBipolar20(state.voiceDraft && state.voiceDraft.dspReverb),
+      dspEcho: clampDspBipolar20(state.voiceDraft && state.voiceDraft.dspEcho),
+      dspCompressor: clampDspCompressorPercent(state.voiceDraft && state.voiceDraft.dspCompressor),
       autoTts: Boolean(state.autoTts),
       activeVoicePreset: state.activeVoicePreset,
       voicePresets: state.voicePresets,
@@ -1178,7 +1187,7 @@
     buildSettingsSnapshot, persistSettings, readNavState, saveNavState, recordChatScrollPosition, flushPendingPersistence, sanitizeChatForDB, persistChat,
     pruneUsageLog24h, recordUsageEntry, normalizeResetTimestampMs, captureRateLimitHeaders,
     getTtsProfile, clampTtsTemperature, clampTtsTopP, clampTtsTopK,
-    normalizeTtsSeed, clampDspEffectPercent, normalizeVoiceSamples, normalizeVoicePreset,
+    normalizeTtsSeed, clampDspBipolar20, clampDspCompressorPercent, normalizeVoiceSamples, normalizeVoicePreset,
     ttsModelSupportsSamplingParams, getActiveTtsSamplingParams, formatTtsSamplingKey,
     formatUsd3, formatCompactInt,
     clearWindowSelection, isEditableTarget,
