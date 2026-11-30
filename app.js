@@ -2432,53 +2432,75 @@
         background-color: #1f3a29;
         color: #8be0a9;
       }
+      .dev-acc-head {
+        cursor: pointer;
+      }
+      .dev-acc-title-wrap {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        min-width: 0;
+      }
+      .dev-acc-title-text {
+        transition: color 0.16s ease;
+      }
+      .dev-acc-head.is-dev-off .dev-acc-title-text,
+      .dev-acc-head.is-dev-off .chev {
+        color: var(--text-disabled, #5a5d66);
+      }
+      .dev-hdr-check-btn {
+        width: 26px;
+        height: 26px;
+        margin: -4px -2px -4px 0;
+        flex-shrink: 0;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        border-radius: 7px;
+      }
+      .dev-hdr-check-btn:active .dev-hdr-check-box {
+        transform: scale(0.9);
+      }
+      .dev-hdr-check-box {
+        width: 18px;
+        height: 18px;
+        border-radius: 5px;
+        background-color: var(--bg-checkbox-off, #2a2c32);
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        transition: background-color 0.14s ease, transform 0.12s ease;
+      }
+      .dev-hdr-check-box svg {
+        width: 11px;
+        height: 11px;
+        stroke: var(--pill-light-text, #111215);
+        fill: none;
+        stroke-width: 2.8;
+        stroke-linecap: round;
+        stroke-linejoin: round;
+        opacity: 0;
+        transform: scale(0.6);
+        transition: opacity 0.14s ease, transform 0.14s ease;
+      }
+      .dev-hdr-check-btn.is-on .dev-hdr-check-box {
+        background-color: var(--pill-light-bg, #e3e3e3);
+      }
+      .dev-hdr-check-btn.is-on .dev-hdr-check-box svg {
+        opacity: 1;
+        transform: scale(1);
+      }
       .dev-tools-body {
         padding: 2px 11px 12px;
         display: flex;
         flex-direction: column;
         gap: 10px;
+        transition: opacity 0.16s ease, filter 0.16s ease;
       }
-      .dev-toggle-row {
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
-        gap: 10px;
-        padding: 8px 10px;
-        border-radius: 12px;
-        background-color: var(--bg-drawer-input, #111113);
-      }
-      .dev-toggle-label {
-        font-size: 13.5px;
-        font-weight: 500;
-        color: var(--text-header, #e3e3e3);
-      }
-      .dev-switch {
-        position: relative;
-        width: 42px;
-        height: 24px;
-        flex-shrink: 0;
-        border-radius: 9999px;
-        background-color: var(--bg-checkbox-off, #2a2c32);
-        transition: background-color 0.16s ease;
-        padding: 0;
-      }
-      .dev-switch::after {
-        content: "";
-        position: absolute;
-        top: 3px;
-        left: 3px;
-        width: 18px;
-        height: 18px;
-        border-radius: 50%;
-        background-color: var(--menu-text, #c4c7ce);
-        transition: transform 0.16s cubic-bezier(0.22, 1, 0.36, 1), background-color 0.16s ease;
-      }
-      .dev-switch.is-on {
-        background-color: var(--save-bg, #cfd2da);
-      }
-      .dev-switch.is-on::after {
-        transform: translateX(18px);
-        background-color: var(--save-fg, #121316);
+      .dev-tools-body.is-dev-disabled {
+        opacity: 0.36;
+        filter: grayscale(1);
+        pointer-events: none;
       }
       .dev-file-card {
         display: flex;
@@ -12905,7 +12927,7 @@
         const isBusy = job.phase === 'uploading' || job.phase === 'queued' || job.phase === 'building';
         const hasFile = Boolean(state.devTools.files[sk].file);
         if (sDom.pushBtn) {
-          sDom.pushBtn.disabled = state.micState !== 'idle' || !hasFile || isBusy;
+          sDom.pushBtn.disabled = state.micState !== 'idle' || !state.devTools.patchMode || !hasFile || isBusy;
         }
         if (sDom.pushDetail) {
           const show = Boolean(job.detail && job.phase !== 'idle');
@@ -12939,7 +12961,7 @@
           btn.textContent = 'Push';
         }
         const slotBusy = job && (job.phase === 'uploading' || job.phase === 'queued' || job.phase === 'building');
-        btn.disabled = state.micState !== 'idle' || Boolean(slotBusy);
+        btn.disabled = state.micState !== 'idle' || !state.devTools.patchMode || Boolean(slotBusy);
       });
     }
   }
@@ -13771,35 +13793,46 @@
   function syncDevToolsDisabledState() {
     if (!devToolsDom) return;
     const locked = state.micState !== 'idle';
+    const devOff = !state.devTools.patchMode;
+    const bodyLocked = locked || devOff;
 
     if (devToolsDom.toggleBtn) devToolsDom.toggleBtn.disabled = locked;
+    if (devToolsDom.accBtn) devToolsDom.accBtn.classList.toggle('is-dev-off', devOff);
+    if (devToolsDom.toolsBody) devToolsDom.toolsBody.classList.toggle('is-dev-disabled', devOff);
+
     const anySlotLoaded = Boolean(
       (state.devTools.files.html && state.devTools.files.html.file) ||
       (state.devTools.files.js && state.devTools.files.js.file)
     );
-    if (devToolsDom.previewLaunchBtn) devToolsDom.previewLaunchBtn.disabled = locked || !anySlotLoaded;
-    if (devToolsDom.previewKeysBtn) devToolsDom.previewKeysBtn.disabled = locked;
+    if (devToolsDom.previewLaunchBtn) devToolsDom.previewLaunchBtn.disabled = bodyLocked || !anySlotLoaded;
+    if (devToolsDom.previewKeysBtn) devToolsDom.previewKeysBtn.disabled = bodyLocked;
     ['html', 'js'].forEach((sk) => {
       const sDom = devToolsDom.slots[sk];
       const hasFile = Boolean(state.devTools.files[sk].file);
       const job = state.devTools.pushJobs[sk];
       const busy = job && (job.phase === 'uploading' || job.phase === 'queued' || job.phase === 'building');
-      if (sDom.inAiBtn) sDom.inAiBtn.disabled = locked;
-      if (sDom.uploadBtn) sDom.uploadBtn.disabled = locked;
-      if (sDom.downloadBtn) sDom.downloadBtn.disabled = locked || !hasFile;
-      if (sDom.backupBtn) sDom.backupBtn.disabled = locked || !hasFile;
-      if (sDom.deleteBtn) sDom.deleteBtn.disabled = locked || !hasFile;
-      if (sDom.pushBtn) sDom.pushBtn.disabled = locked || !hasFile || busy;
+      if (sDom.inAiBtn) sDom.inAiBtn.disabled = bodyLocked;
+      if (sDom.uploadBtn) sDom.uploadBtn.disabled = bodyLocked;
+      if (sDom.downloadBtn) sDom.downloadBtn.disabled = bodyLocked || !hasFile;
+      if (sDom.backupBtn) sDom.backupBtn.disabled = bodyLocked || !hasFile;
+      if (sDom.deleteBtn) sDom.deleteBtn.disabled = bodyLocked || !hasFile;
+      if (sDom.pushBtn) sDom.pushBtn.disabled = bodyLocked || !hasFile || busy;
     });
+
+    if (devToolsDom.ghTrigger) devToolsDom.ghTrigger.disabled = bodyLocked;
+    if (devToolsDom.ghTokenInput) devToolsDom.ghTokenInput.disabled = bodyLocked;
+    if (devToolsDom.ghTokenEyeBtn) devToolsDom.ghTokenEyeBtn.disabled = bodyLocked;
+    if (devToolsDom.ghRepoInput) devToolsDom.ghRepoInput.disabled = bodyLocked;
+    if (devToolsDom.ghBranchInput) devToolsDom.ghBranchInput.disabled = bodyLocked;
 
     if (devToolsDom.backupsList) {
       devToolsDom.backupsList.querySelectorAll('button').forEach((b) => {
         if (b.dataset.bkpPushSlot) {
           const j = state.devTools.pushJobs[b.dataset.bkpPushSlot];
           const busy = j && (j.phase === 'uploading' || j.phase === 'queued' || j.phase === 'building');
-          b.disabled = locked || Boolean(busy);
+          b.disabled = bodyLocked || Boolean(busy);
         } else {
-          b.disabled = locked;
+          b.disabled = bodyLocked;
         }
       });
     }
@@ -13919,7 +13952,7 @@
           restoreBtn.className = 'dev-mini-btn';
           restoreBtn.textContent = 'Restore';
           restoreBtn.addEventListener('click', async () => {
-            if (state.micState !== 'idle') return;
+            if (state.micState !== 'idle' || !state.devTools.patchMode) return;
             state.devTools.files[bSlot].file = {
               name: bkp.name,
               content: bkp.content,
@@ -13940,7 +13973,7 @@
           pushBkpBtn.dataset.bkpPushSlot = bSlot;
           pushBkpBtn.textContent = 'Push';
           pushBkpBtn.addEventListener('click', () => {
-            if (state.micState !== 'idle') return;
+            if (state.micState !== 'idle' || !state.devTools.patchMode) return;
             requestPushBackupToGithub(bkp);
           });
 
@@ -13949,7 +13982,7 @@
           delBtn.className = 'dev-mini-btn is-danger';
           delBtn.textContent = 'Delete';
           delBtn.addEventListener('click', async () => {
-            if (state.micState !== 'idle') return;
+            if (state.micState !== 'idle' || !state.devTools.patchMode) return;
             state.devTools.backups = (state.devTools.backups || []).filter((item) => item.id !== bkp.id);
             await persistDevBackups();
             renderDevToolsUI();
@@ -14048,20 +14081,23 @@
     card.className = 'drawer-section-card';
     card.id = 'devToolsSectionCard';
     card.innerHTML = `
-      <button class="accordion-trigger" id="devAccordionBtn" type="button" aria-expanded="false">
-        <span>Developer Tools</span>
-        <span class="accordion-trigger-right">
+      <div class="accordion-trigger dev-acc-head" id="devAccordionBtn" role="button" tabindex="0" aria-expanded="false">
+        <span class="dev-acc-title-wrap">
+          <span class="dev-acc-title-text">Developer Tools</span>
           <span class="dev-hdr-badge" id="devHdrBadge"></span>
+        </span>
+        <span class="accordion-trigger-right">
+          <button class="dev-hdr-check-btn" id="devPatchModeToggle" type="button" role="checkbox" aria-checked="false" aria-label="Dev Patch Mode">
+            <span class="dev-hdr-check-box">
+              <svg viewBox="0 0 24 24"><polyline points="20 6 9 17 4 12"></polyline></svg>
+            </span>
+          </button>
           <svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"></polyline></svg>
         </span>
-      </button>
+      </div>
       <div class="accordion-collapse" id="devAccordionCollapse">
         <div class="accordion-inner">
-          <div class="dev-tools-body">
-            <div class="dev-toggle-row">
-              <span class="dev-toggle-label">Dev Patch Mode</span>
-              <button class="dev-switch" id="devPatchModeToggle" type="button" role="switch" aria-checked="false" aria-label="Dev Patch Mode"></button>
-            </div>
+          <div class="dev-tools-body" id="devToolsBody">
 
             <div class="dev-preview-launch-row">
               <button class="dev-preview-launch-btn" id="devPreviewLaunchBtn" type="button">
@@ -14144,6 +14180,7 @@
       card,
       accBtn: card.querySelector('#devAccordionBtn'),
       accCollapse: card.querySelector('#devAccordionCollapse'),
+      toolsBody: card.querySelector('#devToolsBody'),
       hdrBadge: card.querySelector('#devHdrBadge'),
       toggleBtn: card.querySelector('#devPatchModeToggle'),
       previewLaunchBtn: card.querySelector('#devPreviewLaunchBtn'),
@@ -14163,19 +14200,30 @@
       backupsList: card.querySelector('#devBackupsList')
     };
 
-    devToolsDom.accBtn.addEventListener('click', () => {
+    devToolsDom.accBtn.addEventListener('click', (e) => {
       if (state.micState !== 'idle') return;
+      if (e.target && e.target.closest && e.target.closest('#devPatchModeToggle')) return;
       state.devTools.accordionOpen = !state.devTools.accordionOpen;
       renderDevToolsUI();
     });
 
+    devToolsDom.accBtn.addEventListener('keydown', (e) => {
+      if (state.micState !== 'idle' || e.target !== devToolsDom.accBtn) return;
+      if (e.key === 'Enter' || e.key === ' ') {
+        e.preventDefault();
+        state.devTools.accordionOpen = !state.devTools.accordionOpen;
+        renderDevToolsUI();
+      }
+    });
+
     devToolsDom.ghTrigger.addEventListener('click', () => {
-      if (state.micState !== 'idle') return;
+      if (state.micState !== 'idle' || !state.devTools.patchMode) return;
       state.devTools.ghAccordionOpen = !state.devTools.ghAccordionOpen;
       renderDevToolsUI();
     });
 
-    devToolsDom.toggleBtn.addEventListener('click', () => {
+    devToolsDom.toggleBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
       if (state.micState !== 'idle') return;
       state.devTools.patchMode = !state.devTools.patchMode;
       persistSettings(true);
@@ -14189,12 +14237,12 @@
     });
 
     devToolsDom.previewLaunchBtn.addEventListener('click', () => {
-      if (state.micState !== 'idle') return;
+      if (state.micState !== 'idle' || !state.devTools.patchMode) return;
       openDevPreview();
     });
 
     devToolsDom.previewKeysBtn.addEventListener('click', () => {
-      if (state.micState !== 'idle') return;
+      if (state.micState !== 'idle' || !state.devTools.patchMode) return;
       state.devTools.previewSyncKeys = !state.devTools.previewSyncKeys;
       persistSettings(true);
       renderDevToolsUI();
@@ -14205,14 +14253,14 @@
       const sDom = devToolsDom.slots[sk];
 
       sDom.inAiBtn.addEventListener('click', async () => {
-        if (state.micState !== 'idle') return;
+        if (state.micState !== 'idle' || !state.devTools.patchMode) return;
         state.devTools.files[sk].inAi = !state.devTools.files[sk].inAi;
         await persistDevFiles();
         renderDevToolsUI();
       });
 
       sDom.uploadBtn.addEventListener('click', () => {
-        if (state.micState !== 'idle') return;
+        if (state.micState !== 'idle' || !state.devTools.patchMode) return;
         devUploadTargetSlot = sk;
         devFileInput.accept = sk === 'html'
           ? '.html,.htm,text/html'
@@ -14222,17 +14270,17 @@
       });
 
       sDom.pushBtn.addEventListener('click', () => {
-        if (state.micState !== 'idle') return;
+        if (state.micState !== 'idle' || !state.devTools.patchMode) return;
         requestPushSlotToGithub(sk);
       });
 
       sDom.downloadBtn.addEventListener('click', () => {
-        if (state.micState !== 'idle') return;
+        if (state.micState !== 'idle' || !state.devTools.patchMode) return;
         downloadDevSlotFile(sk);
       });
 
       sDom.backupBtn.addEventListener('click', async () => {
-        if (state.micState !== 'idle') return;
+        if (state.micState !== 'idle' || !state.devTools.patchMode) return;
         const af = state.devTools.files[sk].file;
         if (!af || typeof af.content !== 'string') return;
         const bkp = {
@@ -14249,7 +14297,7 @@
       });
 
       sDom.deleteBtn.addEventListener('click', async () => {
-        if (state.micState !== 'idle') return;
+        if (state.micState !== 'idle' || !state.devTools.patchMode) return;
         const af = state.devTools.files[sk].file;
         if (!af) return;
         const oldName = af.name;
