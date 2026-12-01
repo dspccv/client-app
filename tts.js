@@ -12,7 +12,7 @@
   const {
     idbGet, idbGetAll, idbPut, idbDeleteMany,
     recordUsageEntry, captureRateLimitHeaders,
-    getTtsProfile, clampDspBipolar20, clampDspCompressorPercent, getActiveTtsSamplingParams, formatTtsSamplingKey,
+    getTtsProfile, clampTtsServerSpeed, clampDspBipolar20, clampDspCompressorPercent, getActiveTtsSamplingParams, formatTtsSamplingKey,
     showToast, getActiveChat,
     setAudioSessionType, setPreservesPitch,
     getDecodeAudioContext, closeDecodeAudioContext, getSharedDecodeAudioCtx,
@@ -1638,7 +1638,7 @@
     return cachedMergedSampleDataUrl;
   }
 
-  function buildVoiceCacheTag(ttsId, voiceApiId, voiceId, samples, transcript, samplingKey) {
+  function buildVoiceCacheTag(ttsId, voiceApiId, voiceId, samples, transcript, samplingKey, serverSpeed) {
     const prof = getTtsProfile(ttsId);
     const parts = [ttsId];
     if (prof.caps && prof.caps.samples && samples && samples.length > 0) {
@@ -1649,6 +1649,9 @@
       parts.push(`vid:${voiceId}`);
     } else {
       parts.push(`v:${voiceApiId || 'default'}`);
+    }
+    if (prof.caps && prof.caps.serverSpeed && typeof serverSpeed === 'number' && Math.abs(serverSpeed - 1.0) >= 0.001) {
+      parts.push(`spd=${serverSpeed.toFixed(2)}`);
     }
     if (samplingKey) parts.push(samplingKey);
     return parts.join('::');
@@ -1756,7 +1759,7 @@
 
   /* ---- Unified Provider Fetcher (ALWAYS generates clean speed=1.0 -> Canonical WAV) ---- */
   async function fetchTtsChunkCanonicalWav(chunkText, reqCfg, signal) {
-    const { ttsId, voiceApiId, voiceId, samples, sampleTranscript, samplingParams, signature } = reqCfg;
+    const { ttsId, voiceApiId, voiceId, samples, sampleTranscript, serverSpeed, samplingParams, signature } = reqCfg;
     const cacheKey = `v5::${signature}::${chunkText}`;
     const cached = await getTtsCachePersistent(cacheKey);
     if (cached) return cached;
@@ -1864,12 +1867,14 @@
         usedFmt = chosenFmt || 'auto';
         fallbackPcmRate = (chosenFmt === 'pcm' || prof.format === 'pcm') ? (prof.pcmRate || 24000) : 0;
 
-        // Server ALWAYS produces 1.0x unpitched audio; client WAV engine handles Speed & Pitch
+        // Server produces 1.0x audio by default; Fish Audio supports configurable Server speed (0.70..1.30)
         const payload = {
           model: ttsId,
           input: chunkText
         };
-        if (prof.sendServerSpeed) {
+        if (prof.caps && prof.caps.serverSpeed && typeof serverSpeed === 'number' && !droppedOptions.has('speed') && !droppedOptions.has('__all__')) {
+          payload.speed = serverSpeed;
+        } else if (prof.sendServerSpeed) {
           payload.speed = 1.0;
         }
         if (chosenFmt) {
@@ -1919,14 +1924,14 @@
         lastErrDetail = await parseResponseErrorText(resp);
         const lowerErr = String(lastErrDetail || '').toLowerCase();
 
-        // Gracefully drop unsupported provider.options keys if upstream rejects them
+        // Gracefully drop unsupported provider.options / top-level keys if upstream rejects them
         if (
-          samplingParams &&
+          (samplingParams || (prof.caps && prof.caps.serverSpeed && !droppedOptions.has('speed'))) &&
           !droppedOptions.has('__all__') &&
           (resp.status === 400 || resp.status === 422)
         ) {
           let droppedAny = false;
-          ['top_k', 'top_p', 'temperature', 'seed'].forEach((k) => {
+          ['top_k', 'top_p', 'temperature', 'seed', 'speed'].forEach((k) => {
             if ((lowerErr.includes(k) || lowerErr.includes(k.replace('_', ''))) && !droppedOptions.has(k)) {
               droppedOptions.add(k);
               droppedAny = true;
@@ -2135,15 +2140,19 @@
 
   function buildCurrentRequestConfig() {
     const ttsId = state.ttsId;
+    const prof = getTtsProfile(ttsId);
     const d = state.voiceDraft || {};
     const voiceApiId = resolveVoiceApiId(ttsId, d.voice);
     const voiceId = String(d.voiceId || '').trim();
     const samples = Array.isArray(d.samples) ? d.samples.slice() : [];
     const sampleTranscript = String(d.sampleTranscript || '').trim();
+    const serverSpeed = prof.caps && prof.caps.serverSpeed
+      ? clampTtsServerSpeed(d.serverSpeed, ttsId)
+      : null;
     const samplingParams = getActiveTtsSamplingParams(ttsId);
     const samplingKey = formatTtsSamplingKey(samplingParams);
-    const signature = buildVoiceCacheTag(ttsId, voiceApiId, voiceId, samples, sampleTranscript, samplingKey);
-    return { ttsId, voiceApiId, voiceId, samples, sampleTranscript, samplingParams, samplingKey, signature };
+    const signature = buildVoiceCacheTag(ttsId, voiceApiId, voiceId, samples, sampleTranscript, samplingKey, serverSpeed);
+    return { ttsId, voiceApiId, voiceId, samples, sampleTranscript, serverSpeed, samplingParams, samplingKey, signature };
   }
 
   function resumeActivePlaybackIfCompatible() {

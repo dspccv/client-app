@@ -17,7 +17,7 @@
   const { TTS_MODELS, STT_MODELS, MORPH_MODES, ICONS } = cfg;
   const {
     persistSettings,
-    getTtsProfile, clampTtsTemperature, clampTtsTopP, clampTtsTopK,
+    getTtsProfile, clampTtsServerSpeed, clampTtsTemperature, clampTtsTopP, clampTtsTopK,
     normalizeTtsSeed, clampDspBipolar20, clampDspCompressorPercent, normalizeVoicePreset,
     formatCompactInt, showToast, escapeHtml, isEditableTarget
   } = core;
@@ -699,6 +699,7 @@
       popoverMenu.querySelectorAll('[data-select-tts]').forEach((btn) => {
         btn.addEventListener('click', () => {
           state.ttsId = btn.dataset.selectTts;
+          state.voiceDraft.serverSpeed = clampTtsServerSpeed(state.voiceDraft.serverSpeed, state.ttsId);
           state.voiceDraft.temperature = clampTtsTemperature(state.voiceDraft.temperature, state.ttsId);
           state.voiceDraft.topP = clampTtsTopP(state.voiceDraft.topP, state.ttsId);
           state.voiceDraft.topK = clampTtsTopK(state.voiceDraft.topK, state.ttsId);
@@ -938,6 +939,9 @@
   let ttsSampleTranscriptInput = null;
   let ttsSeedRow = null;
   let ttsSeedInput = null;
+  let ttsServerSpeedRow = null;
+  let ttsServerSpeedSlider = null;
+  let ttsServerSpeedVal = null;
   let ttsTempRow = null;
   let ttsTempSlider = null;
   let ttsTempVal = null;
@@ -1197,6 +1201,7 @@
           ? overrideName
           : (voicePresetNameInput ? voicePresetNameInput.value : state.voiceDraft.name),
         ttsId: state.ttsId,
+        serverSpeed: clampTtsServerSpeed(state.voiceDraft.serverSpeed, state.ttsId),
         voiceId: ttsVoiceIdInput ? ttsVoiceIdInput.value : state.voiceDraft.voiceId,
         samples: rawSamples,
         sampleTranscript: ttsSampleTranscriptInput ? ttsSampleTranscriptInput.value : state.voiceDraft.sampleTranscript,
@@ -1654,7 +1659,23 @@
       else audioPanel.appendChild(el);
     });
 
-    // 6. Append Temperature, Top P, Top K directly inside .vp-sliders right after Pitch
+    // 6. Append Server speed, Temperature, Top P, Top K directly inside .vp-sliders right after Pitch
+    const serverSpeedCtrl = createSliderGroupEl(
+      'ttsServerSpeed', 'Server speed', 0.70, 1.30, 0.05, '1.00x',
+      (val) => {
+        if (state.micState !== 'idle') return;
+        state.voiceDraft.serverSpeed = clampTtsServerSpeed(val, state.ttsId);
+        syncAudioPanelUI();
+      },
+      () => {
+        state.voiceDraft.serverSpeed = getTtsProfile(state.ttsId).defaults.serverSpeed;
+        syncAudioPanelUI();
+      }
+    );
+    ttsServerSpeedRow = serverSpeedCtrl.group;
+    ttsServerSpeedSlider = serverSpeedCtrl.input;
+    ttsServerSpeedVal = serverSpeedCtrl.strong;
+
     const tempCtrl = createSliderGroupEl(
       'ttsTemp', 'Temperature', 0.00, 2.00, 0.05, '1.00',
       (val) => {
@@ -1704,6 +1725,7 @@
     ttsTopKVal = topKCtrl.strong;
 
     if (slidersWrap) {
+      slidersWrap.appendChild(ttsServerSpeedRow);
       slidersWrap.appendChild(ttsTempRow);
       slidersWrap.appendChild(ttsTopPRow);
       slidersWrap.appendChild(ttsTopKRow);
@@ -1925,6 +1947,7 @@
     setRowVisibilityAndLock(ttsSamplesRow, [ttsSamplesAddBtn], Boolean(caps.samples), isMicLocked);
     setRowVisibilityAndLock(ttsTranscriptRow, [ttsSampleTranscriptInput], Boolean(caps.sampleTranscript), isMicLocked);
     setRowVisibilityAndLock(ttsSeedRow, [ttsSeedInput], Boolean(caps.seed), isMicLocked);
+    setRowVisibilityAndLock(ttsServerSpeedRow, [ttsServerSpeedSlider], Boolean(caps.serverSpeed), isMicLocked);
     setRowVisibilityAndLock(ttsTempRow, [ttsTempSlider], Boolean(caps.temperature), isMicLocked);
     setRowVisibilityAndLock(ttsTopPRow, [ttsTopPSlider], Boolean(caps.topP), isMicLocked);
     setRowVisibilityAndLock(ttsTopKRow, [ttsTopKSlider], Boolean(caps.topK), isMicLocked);
@@ -1980,6 +2003,14 @@
     pitchSlider.value = d.pitch.toFixed(2);
     speedVal.textContent = `${d.speed.toFixed(2)}x`;
     pitchVal.textContent = `${d.pitch.toFixed(2)}x`;
+
+    const serverSpeedNum = clampTtsServerSpeed(d.serverSpeed, state.ttsId);
+    if (ttsServerSpeedSlider) {
+      ttsServerSpeedSlider.min = prof.ranges.serverSpeedMin.toFixed(2);
+      ttsServerSpeedSlider.max = prof.ranges.serverSpeedMax.toFixed(2);
+      ttsServerSpeedSlider.value = serverSpeedNum.toFixed(2);
+    }
+    if (ttsServerSpeedVal) ttsServerSpeedVal.textContent = `${serverSpeedNum.toFixed(2)}x`;
 
     const tempNum = clampTtsTemperature(d.temperature, state.ttsId);
     const topPNum = clampTtsTopP(d.topP, state.ttsId);

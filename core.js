@@ -105,9 +105,9 @@
       pcmRate: 24000,
       sendServerSpeed: true,
       chunk: { firstMax: 690, firstMin: 360, max: 950 },
-      caps: { voice: true, voiceId: false, samples: false, sampleTranscript: false, temperature: true, topP: true, topK: true, seed: true },
-      ranges: { tempMin: 0.0, tempMax: 2.0, topPMin: 0.01, topPMax: 1.0, topKMin: 1, topKMax: 100 },
-      defaults: { temperature: 1.00, topP: 0.95, topK: 40 }
+      caps: { voice: true, voiceId: false, samples: false, sampleTranscript: false, serverSpeed: false, temperature: true, topP: true, topK: true, seed: true },
+      ranges: { serverSpeedMin: 0.70, serverSpeedMax: 1.30, tempMin: 0.0, tempMax: 2.0, topPMin: 0.01, topPMax: 1.0, topKMin: 1, topKMax: 100 },
+      defaults: { serverSpeed: 1.00, temperature: 1.00, topP: 0.95, topK: 40 }
     },
     fish: {
       provider: 'fish',
@@ -117,9 +117,9 @@
       pcmRate: 24000,
       sendServerSpeed: false,
       chunk: { firstMax: 155, firstMin: 88, max: 175 },
-      caps: { voice: false, voiceId: true, samples: true, sampleTranscript: true, temperature: true, topP: true, topK: false, seed: false },
-      ranges: { tempMin: 0.0, tempMax: 1.0, topPMin: 0.01, topPMax: 1.0, topKMin: 1, topKMax: 100 },
-      defaults: { temperature: 0.70, topP: 0.70, topK: 40 }
+      caps: { voice: false, voiceId: true, samples: true, sampleTranscript: true, serverSpeed: true, temperature: true, topP: true, topK: false, seed: false },
+      ranges: { serverSpeedMin: 0.70, serverSpeedMax: 1.30, tempMin: 0.0, tempMax: 1.0, topPMin: 0.01, topPMax: 1.0, topKMin: 1, topKMax: 100 },
+      defaults: { serverSpeed: 1.00, temperature: 0.70, topP: 0.70, topK: 40 }
     },
     grok: {
       provider: 'grok',
@@ -129,9 +129,9 @@
       pcmRate: 24000,
       sendServerSpeed: true,
       chunk: { firstMax: 650, firstMin: 340, max: 900 },
-      caps: { voice: true, voiceId: false, samples: false, sampleTranscript: false, temperature: false, topP: false, topK: false, seed: false },
-      ranges: { tempMin: 0.0, tempMax: 2.0, topPMin: 0.01, topPMax: 1.0, topKMin: 1, topKMax: 100 },
-      defaults: { temperature: 1.00, topP: 0.95, topK: 40 }
+      caps: { voice: true, voiceId: false, samples: false, sampleTranscript: false, serverSpeed: false, temperature: false, topP: false, topK: false, seed: false },
+      ranges: { serverSpeedMin: 0.70, serverSpeedMax: 1.30, tempMin: 0.0, tempMax: 2.0, topPMin: 0.01, topPMax: 1.0, topKMin: 1, topKMax: 100 },
+      defaults: { serverSpeed: 1.00, temperature: 1.00, topP: 0.95, topK: 40 }
     },
     eleven: {
       provider: 'eleven',
@@ -141,9 +141,9 @@
       pcmRate: 24000,
       sendServerSpeed: true,
       chunk: { firstMax: 650, firstMin: 340, max: 900 },
-      caps: { voice: true, voiceId: false, samples: false, sampleTranscript: false, temperature: false, topP: false, topK: false, seed: true },
-      ranges: { tempMin: 0.0, tempMax: 2.0, topPMin: 0.01, topPMax: 1.0, topKMin: 1, topKMax: 100 },
-      defaults: { temperature: 1.00, topP: 0.95, topK: 40 }
+      caps: { voice: true, voiceId: false, samples: false, sampleTranscript: false, serverSpeed: false, temperature: false, topP: false, topK: false, seed: true },
+      ranges: { serverSpeedMin: 0.70, serverSpeedMax: 1.30, tempMin: 0.0, tempMax: 2.0, topPMin: 0.01, topPMax: 1.0, topKMin: 1, topKMax: 100 },
+      defaults: { serverSpeed: 1.00, temperature: 1.00, topP: 0.95, topK: 40 }
     },
     mistral: {
       provider: 'mistral',
@@ -153,9 +153,9 @@
       pcmRate: 24000,
       sendServerSpeed: false,
       chunk: { firstMax: 450, firstMin: 240, max: 650 },
-      caps: { voice: true, voiceId: false, samples: false, sampleTranscript: false, temperature: false, topP: false, topK: false, seed: false },
-      ranges: { tempMin: 0.0, tempMax: 2.0, topPMin: 0.01, topPMax: 1.0, topKMin: 1, topKMax: 100 },
-      defaults: { temperature: 1.00, topP: 0.95, topK: 40 }
+      caps: { voice: true, voiceId: false, samples: false, sampleTranscript: false, serverSpeed: false, temperature: false, topP: false, topK: false, seed: false },
+      ranges: { serverSpeedMin: 0.70, serverSpeedMax: 1.30, tempMin: 0.0, tempMax: 2.0, topPMin: 0.01, topPMax: 1.0, topKMin: 1, topKMax: 100 },
+      defaults: { serverSpeed: 1.00, temperature: 1.00, topP: 0.95, topK: 40 }
     },
     heygen: {
       provider: 'heygen',
@@ -166,9 +166,9 @@
       maxSampleSec: 180,
       sendServerSpeed: false,
       chunk: { firstMax: 420, firstMin: 220, max: 680 },
-      caps: { voice: true, voiceId: false, samples: true, sampleTranscript: false, temperature: false, topP: false, topK: false, seed: false },
-      ranges: { tempMin: 0.0, tempMax: 2.0, topPMin: 0.01, topPMax: 1.0, topKMin: 1, topKMax: 100 },
-      defaults: { temperature: 1.00, topP: 0.95, topK: 40 }
+      caps: { voice: true, voiceId: false, samples: true, sampleTranscript: false, serverSpeed: false, temperature: false, topP: false, topK: false, seed: false },
+      ranges: { serverSpeedMin: 0.70, serverSpeedMax: 1.30, tempMin: 0.0, tempMax: 2.0, topPMin: 0.01, topPMax: 1.0, topKMin: 1, topKMax: 100 },
+      defaults: { serverSpeed: 1.00, temperature: 1.00, topP: 0.95, topK: 40 }
     }
   };
 
@@ -187,6 +187,13 @@
     topP: 0.95,
     topK: 40
   };
+
+  function clampTtsServerSpeed(v, ttsId) {
+    const prof = getTtsProfile(ttsId || (typeof state !== 'undefined' && state ? state.ttsId : ''));
+    const n = Number(v);
+    if (!Number.isFinite(n)) return prof.defaults.serverSpeed;
+    return Math.round(Math.max(prof.ranges.serverSpeedMin, Math.min(prof.ranges.serverSpeedMax, n)) * 100) / 100;
+  }
 
   function clampTtsTemperature(v, ttsId) {
     const prof = getTtsProfile(ttsId || (typeof state !== 'undefined' && state ? state.ttsId : ''));
@@ -257,6 +264,9 @@
       voice: src.voice || fb.voice || 'Puck',
       speed: Number.isFinite(sp) ? Math.round(Math.max(0.70, Math.min(1.60, sp)) * 100) / 100 : (fb.speed || 1.00),
       pitch: Number.isFinite(pi) ? Math.round(Math.max(0.75, Math.min(1.25, pi)) * 100) / 100 : (fb.pitch || 1.00),
+      serverSpeed: src.serverSpeed !== undefined
+        ? clampTtsServerSpeed(src.serverSpeed, targetTtsId || 'fish-audio/s2.1-pro')
+        : (fb && fb.serverSpeed !== undefined ? clampTtsServerSpeed(fb.serverSpeed, targetTtsId || 'fish-audio/s2.1-pro') : 1.00),
       voiceId: typeof src.voiceId === 'string' ? src.voiceId.trim().slice(0, 128) : '',
       samples: normalizeVoiceSamples(src.samples),
       sampleTranscript: typeof src.sampleTranscript === 'string' ? src.sampleTranscript.slice(0, 10000) : '',
@@ -1222,7 +1232,7 @@
     openDB, idbGet, idbGetAll, idbPut, idbDeleteMany,
     buildSettingsSnapshot, persistSettings, readNavState, saveNavState, recordChatScrollPosition, flushPendingPersistence, sanitizeChatForDB, persistChat,
     pruneUsageLog24h, recordUsageEntry, normalizeResetTimestampMs, captureRateLimitHeaders,
-    getTtsProfile, clampTtsTemperature, clampTtsTopP, clampTtsTopK,
+    getTtsProfile, clampTtsServerSpeed, clampTtsTemperature, clampTtsTopP, clampTtsTopK,
     normalizeTtsSeed, clampDspBipolar20, clampDspCompressorPercent, normalizeVoiceSamples, normalizeVoicePreset,
     ttsModelSupportsSamplingParams, getActiveTtsSamplingParams, formatTtsSamplingKey,
     formatUsd3, formatCompactInt,
