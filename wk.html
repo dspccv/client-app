@@ -2,42 +2,49 @@
 <html lang="ru">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
-  <title>WK Fish Audio Sample Lab v3</title>
+  <title>WK Fish Audio Sample Lab v4</title>
   <style>
     /* ==========================================================================
-       DESIGN TOKENS — MATTE DARK-GRAPHITE HARDWARE SILICONE (TEENAGE ENG VIBE)
+       DESIGN TOKENS — MATTE DARK-GRAPHITE HARDWARE SILICONE
        ========================================================================== */
     :root {
       --bg-chassis: #17191e;
-      --bg-panel: #1e2128;
-      --bg-card: #1a1d24;
-      --bg-well: #121419;
-      --bg-key: #262a33;
-      --bg-key-hover: #2d323d;
-      --border-crisp: #2e333e;
-      --border-dark: #0c0e12;
-      --border-hi: rgba(255, 255, 255, 0.08);
+      --bg-card: #1f232b;
+      --bg-card-alt: #1b1e25;
+      --bg-well: #111318;
+      --bg-key: #272c36;
+      --bg-key-active: #1d2129;
 
-      --text-primary: #eef0f4;
-      --text-secondary: #9da4b3;
-      --text-muted: #666e7e;
+      --border-crisp: #303642;
+      --border-dark: #0a0c10;
+      --border-hi: rgba(255, 255, 255, 0.075);
 
-      --amber: #f59e0b;
-      --amber-dim: rgba(245, 158, 11, 0.16);
-      --amber-glow: rgba(245, 158, 11, 0.45);
-      --emerald: #10b981;
-      --emerald-dim: rgba(16, 185, 129, 0.16);
-      --emerald-glow: rgba(16, 185, 129, 0.45);
-      --red: #ef4444;
-      --red-dim: rgba(239, 68, 68, 0.16);
+      --text-primary: #eff1f5;
+      --text-secondary: #9ea6b5;
+      --text-muted: #687182;
+
+      --orange: #ff6b35;
+      --orange-dim: rgba(255, 107, 53, 0.16);
+      --orange-glow: rgba(255, 107, 53, 0.45);
+
+      --green: #2ecc71;
+      --green-dim: rgba(46, 204, 113, 0.16);
+      --green-glow: rgba(46, 204, 113, 0.45);
+
+      --amber: #f1c40f;
+      --amber-dim: rgba(241, 196, 15, 0.16);
+      --amber-glow: rgba(241, 196, 15, 0.45);
+
+      --red: #e74c3c;
+      --red-dim: rgba(231, 76, 60, 0.18);
 
       --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
       --font-mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Monaco, Consolas, monospace;
 
-      --r-panel: 12px;
+      --r-card: 12px;
       --r-well: 9px;
       --r-btn: 8px;
     }
@@ -50,27 +57,30 @@
     html, body {
       margin: 0;
       padding: 0;
-      background-color: var(--bg-chassis);
+      width: 100%;
+      max-width: 100vw;
+      overflow-x: hidden;
+      background: var(--bg-chassis);
       color: var(--text-primary);
       font-family: var(--font-sans);
       font-size: 14px;
       line-height: 1.4;
-      overflow-x: hidden;
+      touch-action: manipulation;
       -webkit-font-smoothing: antialiased;
     }
 
     /* ==========================================================================
-       STICKY TOP BAR — LAYOUT PERSISTENCE
+       STICKY TOP BAR & UTILITY BACKUP POPOVER
        ========================================================================== */
     .sticky-header {
       position: sticky;
       top: 0;
-      z-index: 100;
+      z-index: 120;
       background: rgba(23, 25, 30, 0.94);
-      backdrop-filter: blur(10px);
-      -webkit-backdrop-filter: blur(10px);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
       border-bottom: 1px solid var(--border-crisp);
-      padding: 8px 10px;
+      padding: calc(8px + env(safe-area-inset-top, 0px)) 10px 8px;
     }
 
     .sticky-inner {
@@ -82,46 +92,50 @@
       gap: 8px;
     }
 
-    .brand-compact {
+    .brand-group {
       display: flex;
       align-items: center;
       gap: 8px;
       min-width: 0;
     }
 
-    .brand-chip {
-      width: 32px;
-      height: 32px;
-      border-radius: 7px;
+    .brand-badge {
+      width: 34px;
+      height: 34px;
+      border-radius: 8px;
       background: var(--bg-well);
       border: 1px solid var(--border-crisp);
+      box-shadow: inset 0 2px 5px rgba(0, 0, 0, 0.7);
       display: flex;
       align-items: center;
       justify-content: center;
       font-family: var(--font-mono);
-      font-weight: 800;
       font-size: 12px;
-      color: var(--amber);
+      font-weight: 800;
+      color: var(--orange);
       flex-shrink: 0;
     }
 
-    .brand-title-wrap {
+    .brand-meta {
       min-width: 0;
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
     }
 
     .brand-title {
       font-family: var(--font-mono);
       font-size: 12.5px;
       font-weight: 800;
-      letter-spacing: 0.4px;
+      letter-spacing: 0.45px;
       color: var(--text-primary);
       white-space: nowrap;
       overflow: hidden;
       text-overflow: ellipsis;
     }
 
-    .save-status-line {
-      display: flex;
+    .status-pill {
+      display: inline-flex;
       align-items: center;
       gap: 5px;
       font-family: var(--font-mono);
@@ -140,32 +154,46 @@
     }
 
     /* ==========================================================================
-       APP SHELL & HARDWARE MODULES
+       MAIN LAYOUT SHELL & HARDWARE MODULES
        ========================================================================== */
     .app-shell {
       width: 100%;
       max-width: 780px;
       margin: 0 auto;
-      padding: 10px 10px 56px;
+      padding: 10px 10px calc(56px + env(safe-area-inset-bottom, 0px));
       display: flex;
       flex-direction: column;
       gap: 11px;
     }
 
-    .module {
-      background: var(--bg-panel);
+    .util-bar {
+      background: var(--bg-card);
       border: 1px solid var(--border-crisp);
-      border-radius: var(--r-panel);
-      box-shadow: inset 0 1px 0 var(--border-hi), 0 6px 16px rgba(0, 0, 0, 0.32);
+      border-radius: 10px;
+      padding: 8px 10px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 8px;
+      box-shadow: inset 0 1px 0 var(--border-hi);
+    }
+
+    .module {
+      background: var(--bg-card);
+      border: 1px solid var(--border-crisp);
+      border-radius: var(--r-card);
+      box-shadow: inset 0 1px 0 var(--border-hi), 0 6px 18px rgba(0, 0, 0, 0.34);
       overflow: hidden;
     }
 
     .module-head {
       width: 100%;
+      min-height: 46px;
       background: transparent;
       border: none;
       color: var(--text-primary);
-      padding: 11px 12px;
+      padding: 10px 12px;
       display: flex;
       align-items: center;
       justify-content: space-between;
@@ -185,10 +213,11 @@
     .mod-num {
       font-family: var(--font-mono);
       font-size: 11px;
-      font-weight: 700;
-      color: var(--amber);
+      font-weight: 800;
+      color: var(--orange);
       background: var(--bg-well);
       border: 1px solid var(--border-crisp);
+      box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.7);
       padding: 2px 6px;
       border-radius: 5px;
       flex-shrink: 0;
@@ -221,12 +250,12 @@
       width: 16px;
       height: 16px;
       color: var(--text-muted);
-      transition: transform 0.18s ease;
+      transition: transform 0.16s ease;
       flex-shrink: 0;
     }
 
     .module.collapsed .chev,
-    .sub-drawer.collapsed .chev {
+    .drawer.collapsed .chev {
       transform: rotate(-90deg);
     }
 
@@ -239,24 +268,25 @@
     }
 
     .module.collapsed .module-body,
-    .sub-drawer.collapsed .sub-drawer-body {
+    .drawer.collapsed .drawer-body {
       display: none;
     }
 
     /* ==========================================================================
-       LED, WELLS, BUTTONS, INPUTS
+       LEDS, RECESSED WELLS, TACTILE BUTTONS, INPUTS
        ========================================================================== */
     .led {
       width: 7px;
       height: 7px;
       border-radius: 50%;
-      background: #424957;
-      flex-shrink: 0;
+      background: #464e5e;
       display: inline-block;
+      flex-shrink: 0;
     }
+    .led.green { background: var(--green); box-shadow: 0 0 7px var(--green-glow); }
     .led.amber { background: var(--amber); box-shadow: 0 0 7px var(--amber-glow); }
-    .led.emerald { background: var(--emerald); box-shadow: 0 0 7px var(--emerald-glow); }
-    .led.red { background: var(--red); box-shadow: 0 0 7px rgba(239, 68, 68, 0.55); }
+    .led.orange { background: var(--orange); box-shadow: 0 0 7px var(--orange-glow); }
+    .led.red { background: var(--red); box-shadow: 0 0 7px rgba(231, 76, 60, 0.55); }
 
     .mono {
       font-family: var(--font-mono);
@@ -267,18 +297,18 @@
       background: var(--bg-well);
       border: 1px solid var(--border-crisp);
       border-radius: var(--r-well);
-      box-shadow: inset 0 2px 6px rgba(0, 0, 0, 0.65);
+      box-shadow: inset 0 2px 6px rgba(0, 0, 0, 0.72);
       padding: 9px 10px;
     }
 
     .btn {
       appearance: none;
       border: 1px solid var(--border-crisp);
-      background: var(--bg-key);
+      background: linear-gradient(180deg, #2b313c 0%, #232832 100%);
       color: var(--text-primary);
       border-radius: var(--r-btn);
-      padding: 9px 12px;
-      min-height: 40px;
+      padding: 10px 12px;
+      min-height: 44px;
       font-family: var(--font-sans);
       font-size: 12.5px;
       font-weight: 600;
@@ -287,82 +317,99 @@
       align-items: center;
       justify-content: center;
       gap: 6px;
-      box-shadow: inset 0 1px 0 var(--border-hi), 0 2px 4px rgba(0, 0, 0, 0.35);
-      transition: transform 0.06s ease, background 0.14s ease, border-color 0.14s ease;
+      box-shadow: inset 0 1px 0 var(--border-hi), 0 2px 5px rgba(0, 0, 0, 0.42);
+      transition: transform 0.06s ease, box-shadow 0.08s ease, background 0.14s ease, border-color 0.14s ease;
       user-select: none;
       text-decoration: none;
       white-space: nowrap;
+      touch-action: manipulation;
     }
 
     .btn:active:not(:disabled) {
       transform: translateY(1px);
-      box-shadow: inset 0 2px 4px rgba(0, 0, 0, 0.55);
+      background: var(--bg-key-active);
+      box-shadow: inset 0 2px 5px rgba(0, 0, 0, 0.75);
     }
 
     .btn:disabled {
-      opacity: 0.42;
+      opacity: 0.4;
       cursor: not-allowed;
     }
 
     .btn-sm {
-      min-height: 36px;
-      padding: 6px 10px;
+      min-height: 40px;
+      padding: 7px 11px;
       font-size: 12px;
     }
 
     .btn-xs {
-      min-height: 34px;
-      padding: 5px 8px;
+      min-height: 36px;
+      padding: 6px 9px;
       font-size: 11.5px;
       border-radius: 7px;
     }
 
-    .btn-amber {
-      background: var(--amber);
-      color: #111317;
-      border-color: #b45309;
-      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.35), 0 2px 8px rgba(245, 158, 11, 0.25);
+    .btn-orange {
+      background: linear-gradient(180deg, #ff7b4a 0%, #e85a26 100%);
+      color: #111318;
+      border-color: #b84216;
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.35), 0 2px 8px rgba(255, 107, 53, 0.28);
+    }
+    .btn-orange:active:not(:disabled) {
+      background: #d9501f;
     }
 
-    .btn-emerald {
-      background: var(--emerald);
-      color: #06140f;
-      border-color: #047857;
-      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.35), 0 2px 8px rgba(16, 185, 129, 0.25);
+    .btn-green {
+      background: linear-gradient(180deg, #34d87a 0%, #25b360 100%);
+      color: #07160d;
+      border-color: #1a8a48;
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.35), 0 2px 8px rgba(46, 204, 113, 0.26);
+    }
+    .btn-green:active:not(:disabled) {
+      background: #1f9e54;
+    }
+
+    .btn-amber {
+      background: linear-gradient(180deg, #f5cd2f 0%, #dbb00a 100%);
+      color: #111318;
+      border-color: #a68507;
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.35), 0 2px 8px rgba(241, 196, 15, 0.25);
     }
 
     .btn-danger {
-      background: #331b1f;
+      background: linear-gradient(180deg, #3c1e22 0%, #2e1619 100%);
       color: #fca5a5;
-      border-color: #5c262d;
+      border-color: #63282f;
     }
 
     .btn-playing {
-      background: #142a23;
-      color: var(--emerald);
-      border-color: var(--emerald);
+      background: #132c1f;
+      color: var(--green);
+      border-color: var(--green);
     }
 
     .field-input, .field-select, .field-textarea {
       width: 100%;
+      min-height: 44px;
       background: var(--bg-well);
       border: 1px solid var(--border-crisp);
       border-radius: 8px;
+      box-shadow: inset 0 2px 5px rgba(0, 0, 0, 0.65);
       color: var(--text-primary);
       font-family: var(--font-sans);
-      font-size: 13px;
+      font-size: 13.5px;
       padding: 9px 10px;
       outline: none;
     }
 
     .field-input:focus, .field-select:focus, .field-textarea:focus {
-      border-color: var(--amber);
+      border-color: var(--orange);
     }
 
     .field-textarea {
+      min-height: 64px;
       resize: vertical;
-      min-height: 56px;
-      line-height: 1.4;
+      line-height: 1.42;
     }
 
     /* ==========================================================================
@@ -382,10 +429,11 @@
       background: var(--bg-well);
       border: 1px solid var(--border-crisp);
       border-radius: 9px;
+      box-shadow: inset 0 2px 5px rgba(0, 0, 0, 0.6);
       padding: 8px 10px;
       display: flex;
       flex-direction: column;
-      gap: 5px;
+      gap: 4px;
     }
 
     .ctrl-head {
@@ -411,7 +459,7 @@
       -webkit-appearance: none;
       appearance: none;
       width: 100%;
-      height: 26px;
+      height: 30px;
       background: transparent;
       margin: 0;
       cursor: pointer;
@@ -420,76 +468,49 @@
     input[type="range"]::-webkit-slider-runnable-track {
       height: 6px;
       border-radius: 99px;
-      background: #232730;
+      background: #222630;
       border: 1px solid var(--border-dark);
     }
 
     input[type="range"]::-webkit-slider-thumb {
       -webkit-appearance: none;
       appearance: none;
-      width: 22px;
-      height: 22px;
+      width: 24px;
+      height: 24px;
       border-radius: 6px;
-      margin-top: -9px;
-      background: #3b4150;
+      margin-top: -10px;
+      background: #3d4454;
       border: 1px solid var(--border-dark);
-      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.25), 0 2px 4px rgba(0, 0, 0, 0.6);
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.25), 0 2px 5px rgba(0, 0, 0, 0.65);
     }
 
     input[type="range"]:active::-webkit-slider-thumb {
-      background: var(--amber);
+      background: var(--orange);
     }
 
     /* ==========================================================================
-       BACKUP DRAWER & MODULE 01
+       MODULE 01: DROPZONE, STATS, WAVEFORM
        ========================================================================== */
-    .sub-drawer {
-      background: var(--bg-card);
-      border: 1px solid var(--border-crisp);
-      border-radius: 10px;
-      overflow: hidden;
-    }
-
-    .sub-drawer-head {
-      width: 100%;
-      background: transparent;
-      border: none;
-      color: var(--text-primary);
-      padding: 9px 11px;
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 8px;
-      cursor: pointer;
-      text-align: left;
-      font-size: 12px;
-      font-weight: 700;
-    }
-
-    .sub-drawer-body {
-      padding: 9px 11px 11px;
-      border-top: 1px solid var(--border-crisp);
-      display: flex;
-      flex-direction: column;
-      gap: 9px;
-    }
-
     .drop-zone {
       border: 1.5px dashed var(--border-crisp);
       border-radius: var(--r-well);
       background: var(--bg-well);
+      box-shadow: inset 0 2px 6px rgba(0, 0, 0, 0.65);
       padding: 14px 12px;
+      min-height: 62px;
       text-align: center;
       cursor: pointer;
       display: flex;
       flex-direction: column;
       align-items: center;
+      justify-content: center;
       gap: 4px;
+      transition: border-color 0.15s ease, background 0.15s ease;
     }
 
     .drop-zone.drag-over {
-      border-color: var(--amber);
-      background: var(--amber-dim);
+      border-color: var(--orange);
+      background: var(--orange-dim);
     }
 
     .stats-row {
@@ -502,7 +523,7 @@
       background: var(--bg-well);
       border: 1px solid var(--border-crisp);
       border-radius: 8px;
-      padding: 6px 8px;
+      padding: 7px 8px;
       display: flex;
       flex-direction: column;
       gap: 2px;
@@ -517,18 +538,19 @@
 
     .stat-v {
       font-family: var(--font-mono);
-      font-size: 12px;
+      font-size: 12.5px;
       font-weight: 700;
       color: var(--text-primary);
     }
 
     .wave-box {
       width: 100%;
-      height: 82px;
+      height: 86px;
       border-radius: 8px;
       overflow: hidden;
-      background: #0e1014;
+      background: #0d0f13;
       border: 1px solid var(--border-crisp);
+      box-shadow: inset 0 2px 8px rgba(0, 0, 0, 0.8);
     }
 
     .wave-box canvas {
@@ -538,10 +560,86 @@
     }
 
     /* ==========================================================================
-       MODULE 02: FULL SCROLLABLE CHUNK LIST (NO PAGINATION)
+       MODULE 02: OPENROUTER STT DRAWER & FULL SCROLLABLE CHUNK LIST
        ========================================================================== */
+    .drawer {
+      background: var(--bg-card-alt);
+      border: 1px solid var(--border-crisp);
+      border-radius: 10px;
+      overflow: hidden;
+    }
+
+    .drawer-head {
+      width: 100%;
+      min-height: 44px;
+      background: transparent;
+      border: none;
+      color: var(--text-primary);
+      padding: 9px 11px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      cursor: pointer;
+      text-align: left;
+      font-size: 12.5px;
+      font-weight: 700;
+    }
+
+    .drawer-body {
+      padding: 10px 11px 12px;
+      border-top: 1px solid var(--border-crisp);
+      display: flex;
+      flex-direction: column;
+      gap: 9px;
+    }
+
+    .key-row {
+      display: flex;
+      gap: 6px;
+      align-items: center;
+    }
+
+    .stt-actions-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 7px;
+    }
+
+    @media (max-width: 500px) {
+      .stt-actions-grid { grid-template-columns: 1fr; }
+    }
+
+    .progress-track {
+      width: 100%;
+      height: 7px;
+      background: #222630;
+      border-radius: 99px;
+      overflow: hidden;
+      border: 1px solid var(--border-dark);
+    }
+
+    .progress-fill {
+      height: 100%;
+      width: 0%;
+      background: var(--orange);
+      transition: width 0.16s ease;
+    }
+
+    .error-box {
+      background: var(--red-dim);
+      border: 1px solid rgba(231, 76, 60, 0.5);
+      color: #fecaca;
+      border-radius: 8px;
+      padding: 8px 10px;
+      font-family: var(--font-mono);
+      font-size: 11px;
+      line-height: 1.4;
+      word-break: break-word;
+    }
+
     .chunk-scroll-box {
-      max-height: 440px;
+      max-height: 380px;
       overflow-y: auto;
       -webkit-overflow-scrolling: touch;
       display: flex;
@@ -551,7 +649,7 @@
     }
 
     .chunk-row {
-      background: var(--bg-card);
+      background: var(--bg-card-alt);
       border: 1px solid var(--border-crisp);
       border-radius: 9px;
       padding: 9px 10px;
@@ -561,8 +659,15 @@
     }
 
     .chunk-row.playing {
-      border-color: var(--emerald);
-      background: #13221d;
+      border-color: var(--green);
+      background: #13251d;
+    }
+
+    .chunk-top {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 8px;
     }
 
     .chunk-title-line {
@@ -571,63 +676,44 @@
       color: var(--text-primary);
       line-height: 1.35;
       word-break: break-word;
+      flex: 1;
+      min-width: 0;
     }
 
     .chunk-num-tag {
       font-family: var(--font-mono);
-      font-weight: 700;
-      color: var(--amber);
-      margin-right: 4px;
+      font-weight: 800;
+      color: var(--orange);
     }
 
     .chunk-unlabeled {
       color: var(--text-muted);
       font-weight: 400;
-      font-style: italic;
+      font-family: var(--font-mono);
+      font-size: 11.5px;
     }
 
-    .chunk-sub-line {
+    .dur-pill {
       font-family: var(--font-mono);
       font-size: 11px;
-      color: var(--text-secondary);
+      font-weight: 700;
+      color: var(--amber);
+      background: var(--bg-well);
+      border: 1px solid var(--border-crisp);
+      border-radius: 5px;
+      padding: 2px 6px;
+      flex-shrink: 0;
     }
 
     .chunk-actions {
       display: flex;
       align-items: center;
       flex-wrap: wrap;
-      gap: 5px;
-    }
-
-    .progress-track {
-      width: 100%;
-      height: 6px;
-      background: #232730;
-      border-radius: 99px;
-      overflow: hidden;
-    }
-
-    .progress-fill {
-      height: 100%;
-      width: 0%;
-      background: var(--amber);
-      transition: width 0.15s ease;
-    }
-
-    .progress-fill.emerald { background: var(--emerald); }
-
-    .error-box {
-      background: var(--red-dim);
-      border: 1px solid rgba(239, 68, 68, 0.45);
-      color: #fecaca;
-      border-radius: 8px;
-      padding: 8px 10px;
-      font-size: 12px;
-      line-height: 1.35;
+      gap: 6px;
     }
 
     /* ==========================================================================
-       MODULE 03: COLLAPSIBLE ACCORDION SLOTS
+       MODULE 03: ACCORDION SLOTS RECIPE
        ========================================================================== */
     .duration-card {
       background: var(--bg-well);
@@ -642,8 +728,8 @@
     .meter-track {
       position: relative;
       width: 100%;
-      height: 11px;
-      background: #222630;
+      height: 12px;
+      background: #20242e;
       border-radius: 99px;
       border: 1px solid var(--border-dark);
       overflow: hidden;
@@ -655,9 +741,9 @@
       bottom: 0;
       left: 50%;
       width: 30%;
-      background: rgba(16, 185, 129, 0.22);
-      border-left: 1px dashed rgba(16, 185, 129, 0.8);
-      border-right: 1px dashed rgba(16, 185, 129, 0.8);
+      background: rgba(46, 204, 113, 0.22);
+      border-left: 1px dashed rgba(46, 204, 113, 0.85);
+      border-right: 1px dashed rgba(46, 204, 113, 0.85);
       pointer-events: none;
     }
 
@@ -671,7 +757,7 @@
       border-radius: 99px;
       transition: width 0.2s ease, background 0.2s ease;
     }
-    .meter-fill.optimal { background: var(--emerald); }
+    .meter-fill.optimal { background: var(--green); }
     .meter-fill.over { background: var(--red); }
 
     .toolbar-row {
@@ -688,35 +774,35 @@
     }
 
     .slot-acc {
-      background: var(--bg-card);
+      background: var(--bg-card-alt);
       border: 1px solid var(--border-crisp);
       border-left: 3px solid var(--border-crisp);
       border-radius: 9px;
       overflow: hidden;
-      transition: border-color 0.15s ease;
+      transition: border-color 0.14s ease, background 0.14s ease;
     }
 
     .slot-acc.filled {
-      border-left-color: var(--emerald);
+      border-left-color: var(--green);
     }
 
     .slot-acc.active-slot {
-      border-color: rgba(245, 158, 11, 0.55);
-      border-left: 4px solid var(--amber);
-      background: #1f222a;
+      border-color: rgba(255, 107, 53, 0.65);
+      border-left: 4px solid var(--orange);
+      background: #222630;
     }
 
-    /* Collapsed accordion header: ONLY number, role badge, 1-line phrase preview, chevron */
+    /* Collapsed accordion header: ONLY index, role badge, truncated phrase, duration badge */
     .slot-acc-head {
       width: 100%;
+      min-height: 46px;
       background: transparent;
       border: none;
       color: var(--text-primary);
-      padding: 10px 10px;
-      min-height: 44px;
+      padding: 9px 10px;
       display: flex;
       align-items: center;
-      gap: 8px;
+      gap: 7px;
       cursor: pointer;
       text-align: left;
       user-select: none;
@@ -731,14 +817,14 @@
     }
 
     .slot-acc.active-slot .slot-num {
-      color: var(--amber);
+      color: var(--orange);
     }
 
     .slot-role-badge {
       font-family: var(--font-mono);
-      font-size: 11px;
+      font-size: 10.5px;
       font-weight: 700;
-      padding: 2px 7px;
+      padding: 2px 6px;
       border-radius: 5px;
       background: var(--bg-well);
       border: 1px solid var(--border-crisp);
@@ -747,8 +833,8 @@
     }
 
     .slot-acc.filled .slot-role-badge {
-      color: var(--emerald);
-      border-color: rgba(16, 185, 129, 0.35);
+      color: var(--green);
+      border-color: rgba(46, 204, 113, 0.4);
     }
 
     .slot-preview {
@@ -766,13 +852,15 @@
       font-style: italic;
     }
 
-    .slot-chev {
+    .slot-dur-badge {
       font-family: var(--font-mono);
-      font-size: 13px;
+      font-size: 10.5px;
       color: var(--text-secondary);
+      background: var(--bg-well);
+      border: 1px solid var(--border-crisp);
+      border-radius: 5px;
+      padding: 2px 5px;
       flex-shrink: 0;
-      width: 16px;
-      text-align: center;
     }
 
     .slot-acc-body {
@@ -781,11 +869,20 @@
       display: flex;
       flex-direction: column;
       gap: 9px;
-      background: #171a20;
+      background: #171a21;
     }
 
     .slot-acc.collapsed .slot-acc-body {
       display: none;
+    }
+
+    .slot-hint-box {
+      font-size: 11.5px;
+      color: var(--amber);
+      background: var(--amber-dim);
+      border: 1px solid rgba(241, 196, 15, 0.28);
+      border-radius: 7px;
+      padding: 6px 8px;
     }
 
     .trim-grid {
@@ -817,46 +914,37 @@
     .num-input {
       width: 100%;
       min-width: 0;
-      background: #1a1d24;
+      min-height: 36px;
+      background: #1a1e26;
       border: 1px solid var(--border-crisp);
       border-radius: 6px;
       color: var(--text-primary);
       font-family: var(--font-mono);
       font-size: 12.5px;
       font-weight: 700;
-      padding: 6px;
+      padding: 5px;
       text-align: center;
       outline: none;
     }
 
     /* ==========================================================================
-       MODULE 05: EXPORT & AUDIO PLAYER
+       MODULE 05: EXPORT, AUDIO PLAYER & TRANSCRIPT
        ========================================================================== */
-    .export-primary-row {
+    .export-row {
       display: grid;
       grid-template-columns: 1fr 1fr;
       gap: 8px;
     }
 
     @media (max-width: 480px) {
-      .export-primary-row { grid-template-columns: 1fr; }
+      .export-row { grid-template-columns: 1fr; }
     }
 
     audio.native-player {
       width: 100%;
-      height: 42px;
+      height: 44px;
       border-radius: 8px;
       outline: none;
-    }
-
-    .save-hint-box {
-      background: var(--amber-dim);
-      border: 1px solid rgba(245, 158, 11, 0.45);
-      color: #fde68a;
-      border-radius: 8px;
-      padding: 8px 10px;
-      font-size: 12px;
-      line-height: 1.35;
     }
 
     .row-between {
@@ -874,7 +962,7 @@
 
     .empty-state {
       text-align: center;
-      padding: 18px 10px;
+      padding: 20px 10px;
       color: var(--text-muted);
       font-size: 12.5px;
     }
@@ -882,12 +970,12 @@
     .toast {
       position: fixed;
       left: 50%;
-      bottom: 18px;
+      bottom: calc(18px + env(safe-area-inset-bottom, 0px));
       transform: translateX(-50%) translateY(18px);
-      background: #232732;
+      background: #242934;
       color: var(--text-primary);
       border: 1px solid var(--border-crisp);
-      box-shadow: 0 10px 26px rgba(0, 0, 0, 0.65);
+      box-shadow: 0 10px 28px rgba(0, 0, 0, 0.7);
       border-radius: 10px;
       padding: 10px 14px;
       font-size: 12.5px;
@@ -914,51 +1002,45 @@
 </head>
 <body>
   <!-- ========================================================================
-       TOP STICKY BAR — LAYOUT PERSISTENCE
+       STICKY TOP BAR — APP TITLE, STATUS PILL & INDEXEDDB SAVE
        ======================================================================== -->
   <header class="sticky-header">
     <div class="sticky-inner">
-      <div class="brand-compact">
-        <div class="brand-chip">v3</div>
-        <div class="brand-title-wrap">
-          <div class="brand-title">WK SAMPLE LAB v3</div>
-          <div class="save-status-line">
-            <span class="led amber" id="saveLed"></span>
-            <span id="saveStatusText">Не сохранено</span>
+      <div class="brand-group">
+        <div class="brand-badge">v4</div>
+        <div class="brand-meta">
+          <div class="brand-title">WK SAMPLE LAB v4</div>
+          <div class="status-pill">
+            <span class="led amber" id="statusLed"></span>
+            <span id="statusText">Готов к работе</span>
           </div>
         </div>
       </div>
       <div class="header-actions">
-        <button class="btn btn-sm btn-emerald" id="btnSaveLayout" type="button">💾 Сохранить лэйаут</button>
+        <button class="btn btn-sm btn-green" id="btnSaveLayout" type="button">💾 Сохранить лэйаут</button>
       </div>
     </div>
   </header>
 
   <main class="app-shell">
-    <!-- Collapsible JSON Backup Drawer -->
-    <div class="sub-drawer collapsed" id="backupDrawer">
-      <button class="sub-drawer-head" type="button" data-sub-toggle="backupDrawer">
-        <span>📦 Бэкап лэйаута (JSON экспорт / импорт)</span>
-        <svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><polyline points="6 9 12 15 18 9"/></svg>
-      </button>
-      <div class="sub-drawer-body">
-        <div class="hint-text">Основное сохранение (включая сам MP3) хранится локально в IndexedDB браузера. JSON-бэкап позволяет перенести слоты, чанки и настройки на другое устройство.</div>
-        <div class="toolbar-row">
-          <button class="btn btn-sm" id="btnExportJson" type="button">📤 Экспорт JSON</button>
-          <button class="btn btn-sm" id="btnImportJson" type="button">📥 Импорт JSON</button>
-          <input type="file" id="jsonImportInput" class="hidden" accept=".json,application/json" />
-        </div>
+    <!-- Compact JSON Backup Utility Bar (settings/slots/transcripts without audio) -->
+    <div class="util-bar">
+      <span class="mono" style="font-size:11px; color:var(--text-secondary);">JSON бэкап (без аудио)</span>
+      <div class="toolbar-row">
+        <button class="btn btn-xs" id="btnExportJson" type="button">📤 Экспорт JSON</button>
+        <button class="btn btn-xs" id="btnImportJson" type="button">📥 Импорт JSON</button>
+        <input type="file" id="jsonImportInput" class="hidden" accept=".json,application/json" />
       </div>
     </div>
 
     <!-- ======================================================================
-         MODULE 01 — SOURCE AUDIO & SLICER (NO PERCENTAGE FEATURE)
+         MODULE 01 — ИСХОДНИК И НАРЕЗКА (NO PERCENTAGES ANYWHERE)
          ====================================================================== -->
     <section class="module" id="mod01">
       <button class="module-head" type="button" data-mod-toggle="mod01">
         <div class="module-head-left">
           <span class="mod-num">01</span>
-          <span class="mod-title">Исходник и слайсер</span>
+          <span class="mod-title">Исходник и нарезка</span>
         </div>
         <div class="mod-right">
           <span class="mod-meta" id="mod01Meta">Нет файла</span>
@@ -966,15 +1048,15 @@
         </div>
       </button>
       <div class="module-body">
-        <input type="file" id="audioFileInput" class="hidden" accept="audio/*,.mp3,.wav,.m4a,.ogg" />
+        <input type="file" id="audioFileInput" class="hidden" accept="audio/*,.mp3,.wav,.m4a,.ogg,.flac" />
         <div class="drop-zone" id="dropZone">
-          <div style="font-size:13.5px; font-weight:700;" id="dropTitle">Выбрать аудиофайл (.mp3, .wav, .m4a, .ogg)</div>
-          <div class="hint-text" id="dropSub">Локальная обработка в памяти · сохраняется в IndexedDB</div>
+          <div style="font-size:13.5px; font-weight:700;" id="dropTitle">Выбрать аудиофайл (.mp3, .wav, .m4a, .ogg, .flac)</div>
+          <div class="hint-text" id="dropSub">Декодируется локально · сохраняется в IndexedDB</div>
         </div>
 
         <div class="stats-row">
           <div class="stat-cell">
-            <span class="stat-k">Длина</span>
+            <span class="stat-k">Длина трека</span>
             <span class="stat-v" id="statDur">--:--</span>
           </div>
           <div class="stat-cell">
@@ -982,11 +1064,12 @@
             <span class="stat-v" id="statRate">---</span>
           </div>
           <div class="stat-cell">
-            <span class="stat-k">Реплик</span>
+            <span class="stat-k">Фраз найдено</span>
             <span class="stat-v" id="statChunks">0</span>
           </div>
         </div>
 
+        <!-- Clean waveform canvas without percentage ruler or jump buttons -->
         <div class="wave-box">
           <canvas id="overviewCanvas"></canvas>
         </div>
@@ -994,15 +1077,15 @@
         <div class="ctrl-grid">
           <div class="ctrl-box">
             <div class="ctrl-head">
-              <span class="ctrl-label">Порог тишины</span>
+              <span class="ctrl-label">Порог тишины (dB)</span>
               <span class="ctrl-val" id="valThresh">-36 dB</span>
             </div>
-            <input type="range" id="rngThresh" min="-50" max="-20" step="1" value="-36" />
+            <input type="range" id="rngThresh" min="-60" max="-15" step="1" value="-36" />
           </div>
 
           <div class="ctrl-box">
             <div class="ctrl-head">
-              <span class="ctrl-label">Мин. пауза (разделитель)</span>
+              <span class="ctrl-label">Пауза-разделитель (мс)</span>
               <span class="ctrl-val" id="valMinGap">750 мс</span>
             </div>
             <input type="range" id="rngMinGap" min="200" max="1500" step="10" value="750" />
@@ -1010,85 +1093,96 @@
 
           <div class="ctrl-box">
             <div class="ctrl-head">
-              <span class="ctrl-label">Мин. длина фразы</span>
+              <span class="ctrl-label">Мин. длина фразы (мс)</span>
               <span class="ctrl-val" id="valMinLen">450 мс</span>
             </div>
-            <input type="range" id="rngMinLen" min="200" max="1500" step="10" value="450" />
+            <input type="range" id="rngMinLen" min="150" max="1500" step="10" value="450" />
           </div>
 
           <div class="ctrl-box">
             <div class="ctrl-head">
-              <span class="ctrl-label">Запас по краям</span>
-              <span class="ctrl-val" id="valPad">45 мс</span>
+              <span class="ctrl-label">Запас по краям (мс)</span>
+              <span class="ctrl-val" id="valPad">40 мс</span>
             </div>
-            <input type="range" id="rngPad" min="0" max="120" step="5" value="45" />
+            <input type="range" id="rngPad" min="0" max="150" step="5" value="40" />
           </div>
         </div>
 
-        <button class="btn btn-amber" id="btnReslice" type="button" disabled>✂ Перерезать</button>
+        <button class="btn btn-orange" id="btnReslice" type="button" disabled>✂ Перерезать</button>
       </div>
     </section>
 
     <!-- ======================================================================
-         MODULE 02 — FULL CHUNK LIST (ALL CHUNKS ALWAYS VISIBLE + STT)
+         MODULE 02 — ВСЕ РЕПЛИКИ И OPENROUTER STT (NO PAGINATION)
          ====================================================================== -->
     <section class="module" id="mod02">
       <button class="module-head" type="button" data-mod-toggle="mod02">
         <div class="module-head-left">
           <span class="mod-num">02</span>
-          <span class="mod-title">Все реплики файла</span>
+          <span class="mod-title">Все реплики и OpenRouter STT</span>
         </div>
         <div class="mod-right">
-          <span class="mod-meta" id="mod02Meta">Найдено реплик: 0</span>
+          <span class="mod-meta" id="mod02Meta">Реплик: 0</span>
           <svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><polyline points="6 9 12 15 18 9"/></svg>
         </div>
       </button>
       <div class="module-body">
-        <!-- Collapsible STT Drawer -->
-        <div class="sub-drawer collapsed" id="sttDrawer">
-          <button class="sub-drawer-head" type="button" data-sub-toggle="sttDrawer">
-            <span style="display:flex; align-items:center; gap:7px;">
+        <!-- Collapsible OpenRouter STT Drawer (ONLY OpenRouter) -->
+        <div class="drawer collapsed" id="sttDrawer">
+          <button class="drawer-head" type="button" data-drawer-toggle="sttDrawer">
+            <span style="display:flex; align-items:center; gap:7px; min-width:0;">
               <span class="led" id="sttLed"></span>
-              <span>Автоподпись чанков (STT)</span>
+              <span style="white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">🎙 Автоподпись чанков (OpenRouter STT)</span>
             </span>
-            <span style="display:flex; align-items:center; gap:7px;">
+            <span style="display:flex; align-items:center; gap:7px; flex-shrink:0;">
               <span class="mono" style="font-size:11px; color:var(--text-secondary);" id="sttCountBadge">0 / 0</span>
               <svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><polyline points="6 9 12 15 18 9"/></svg>
             </span>
           </button>
-          <div class="sub-drawer-body">
+          <div class="drawer-body">
+            <!-- 1. OpenRouter API Key -->
             <div style="display:flex; flex-direction:column; gap:5px;">
-              <label class="ctrl-label" for="selSttProvider">Провайдер STT</label>
-              <select class="field-select" id="selSttProvider">
-                <option value="groq">Groq Whisper Large v3 Turbo (2.5-мин окна)</option>
-                <option value="openrouter">OpenRouter (Gemini 2.5 Flash)</option>
-                <option value="gemini">Google AI Studio (Gemini 2.5 Flash)</option>
-                <option value="openai">OpenAI Whisper (2.5-мин окна)</option>
-              </select>
-            </div>
-
-            <div style="display:flex; flex-direction:column; gap:5px;">
-              <div class="row-between">
-                <label class="ctrl-label" for="inpSttKey">API-ключ (localStorage)</label>
-                <button class="btn btn-xs" id="btnToggleKeyVis" type="button">Показать</button>
+              <label class="ctrl-label" for="inpOrKey">OpenRouter API Key</label>
+              <div class="key-row">
+                <input class="field-input mono" type="password" id="inpOrKey" autocomplete="off" placeholder="sk-or-v1-..." />
+                <button class="btn btn-sm" id="btnToggleKey" type="button" title="Показать/скрыть ключ" style="min-width:46px;">👁</button>
               </div>
-              <input class="field-input mono" type="password" id="inpSttKey" autocomplete="off" placeholder="Вставь API-ключ провайдера..." />
             </div>
 
-            <div style="display:flex; flex-direction:column; gap:5px;" id="sttModelWrap">
-              <label class="ctrl-label" for="inpSttModel">Модель (опционально)</label>
-              <input class="field-input mono" type="text" id="inpSttModel" placeholder="По умолчанию для провайдера" />
+            <!-- 2. OpenRouter STT Model Dropdown + Dynamic Loader -->
+            <div style="display:flex; flex-direction:column; gap:6px;">
+              <label class="ctrl-label" for="selOrModel">Модель транскрибации (OpenRouter)</label>
+              <select class="field-select" id="selOrModel"></select>
+              <button class="btn btn-sm" id="btnFetchModels" type="button">🔄 Загрузить модели с OpenRouter</button>
             </div>
 
-            <div class="toolbar-row">
-              <button class="btn btn-sm btn-emerald" id="btnSttAll" type="button" disabled style="flex:1;">⚡ Подписать все чанки</button>
-              <button class="btn btn-sm btn-danger hidden" id="btnSttCancel" type="button">■ Отмена</button>
-              <button class="btn btn-sm" id="btnSttClear" type="button" disabled>Очистить подписи</button>
+            <!-- 3. Custom Model Override + Language -->
+            <div class="ctrl-grid">
+              <div style="display:flex; flex-direction:column; gap:4px;">
+                <label class="ctrl-label" for="inpCustomModel">Свой ID модели (переопределение)</label>
+                <input class="field-input mono" type="text" id="inpCustomModel" placeholder="например openai/whisper-large-v3-turbo" />
+              </div>
+              <div style="display:flex; flex-direction:column; gap:4px;">
+                <label class="ctrl-label" for="inpSttLang">Язык (language)</label>
+                <input class="field-input mono" type="text" id="inpSttLang" value="ru" placeholder="ru" />
+              </div>
             </div>
 
+            <!-- 4. Batch Action Buttons -->
+            <div class="stt-actions-grid">
+              <button class="btn btn-sm btn-green" id="btnSttFastAll" type="button" disabled>⚡ Подписать весь файл (быстро)</button>
+              <button class="btn btn-sm btn-orange" id="btnSttUnlabeled" type="button" disabled>🧩 Подписать неразмеченные (по чанкам)</button>
+            </div>
+
+            <div class="row-between">
+              <button class="btn btn-xs btn-danger hidden" id="btnSttStop" type="button">⏹ Стоп</button>
+              <span class="mono" style="font-size:11.5px; color:var(--amber);" id="sttCostReadout">Расход STT: $0.000000</span>
+            </div>
+
+            <!-- 5. Progress, Status Log & Exact Error Readout -->
             <div class="well hidden" id="sttProgressBox" style="display:flex; flex-direction:column; gap:6px;">
               <div class="row-between">
-                <span class="mono" style="font-size:11px; color:var(--amber);" id="sttProgressLabel">STT...</span>
+                <span class="mono" style="font-size:11px; color:var(--orange);" id="sttStatusLog">Подготовка...</span>
                 <span class="mono" style="font-size:11px; color:var(--text-secondary);" id="sttProgressNums">0 / 0</span>
               </div>
               <div class="progress-track">
@@ -1100,15 +1194,15 @@
           </div>
         </div>
 
-        <!-- Instant Search + Total Count -->
+        <!-- Search Bar & Active Slot Target -->
         <div class="row-between">
-          <span class="mono" style="font-size:11.5px; color:var(--amber); font-weight:700;" id="chunkTotalBadge">Найдено реплик: 0</span>
-          <span class="mono" style="font-size:11px; color:var(--text-secondary);" id="activeTargetReadout">Цель: Слот #01</span>
+          <span class="mono" style="font-size:11.5px; color:var(--amber); font-weight:700;" id="chunkCountLabel">Найдено реплик: 0</span>
+          <span class="mono" style="font-size:11px; color:var(--text-secondary);" id="activeSlotBadge">Активный слот: #01</span>
         </div>
 
-        <input class="field-input" type="search" id="inpChunkSearch" placeholder="Поиск по # или словам..." disabled />
+        <input class="field-input" type="search" id="inpChunkSearch" placeholder="Поиск по номеру (#014) или словам транскрипта..." disabled />
 
-        <!-- Scrollable Full List of ALL Chunks -->
+        <!-- Scrollable Container showing ALL Chunks (NO Pagination) -->
         <div class="chunk-scroll-box" id="chunksList">
           <div class="empty-state">Загрузи аудиофайл в Модуле 01 — здесь появятся все обнаруженные реплики.</div>
         </div>
@@ -1116,13 +1210,13 @@
     </section>
 
     <!-- ======================================================================
-         MODULE 03 — COLLAPSIBLE ACCORDION SLOTS (RECIPE WAVE)
+         MODULE 03 — РЕЦЕПТ ЗАМКНУТОЙ ВОЛНЫ (АККОРДЕОНЫ)
          ====================================================================== -->
     <section class="module" id="mod03">
       <button class="module-head" type="button" data-mod-toggle="mod03">
         <div class="module-head-left">
           <span class="mod-num">03</span>
-          <span class="mod-title">Рецепт волны (слоты)</span>
+          <span class="mod-title">Рецепт замкнутой волны</span>
         </div>
         <div class="mod-right">
           <span class="mod-meta" id="mod03Meta">0 / 8</span>
@@ -1136,7 +1230,7 @@
               <span class="led" id="durLed"></span>
               <span class="mono" style="font-size:16px; font-weight:800;" id="totalDurText">0.00 с</span>
             </div>
-            <span class="mono" style="font-size:11px; color:var(--text-secondary);" id="durZoneText">Цель Fish ICL: 30–48 с</span>
+            <span class="mono" style="font-size:11px; color:var(--text-secondary);" id="durZoneText">Зелёная зона Fish ICL: 30–48 с</span>
           </div>
           <div class="meter-track">
             <div class="meter-opt"></div>
@@ -1145,10 +1239,9 @@
         </div>
 
         <div class="toolbar-row">
-          <button class="btn btn-xs" id="btnToggleAllSlots" type="button">Развернуть все</button>
-          <button class="btn btn-xs" id="btnAddSlot" type="button">+ Слот</button>
-          <button class="btn btn-xs btn-emerald hidden" id="btnRestoreDefaults" type="button">+ Вернуть удалённые</button>
-          <button class="btn btn-xs btn-danger" id="btnResetSlots" type="button" style="margin-left:auto;">↺ Сброс</button>
+          <button class="btn btn-xs btn-green hidden" id="btnRestoreDefaults" type="button">+ Вернуть удалённые</button>
+          <button class="btn btn-xs" id="btnAddSlot" type="button">+ Новый слот</button>
+          <button class="btn btn-xs btn-danger" id="btnResetAll" type="button" style="margin-left:auto;">↺ Сбросить всё</button>
         </div>
 
         <div class="slots-list" id="slotsList"></div>
@@ -1156,13 +1249,13 @@
     </section>
 
     <!-- ======================================================================
-         MODULE 04 — MASTER DSP CHAIN (COLLAPSIBLE)
+         MODULE 04 — МАСТЕР-DSP ЦЕПОЧКА
          ====================================================================== -->
     <section class="module collapsed" id="mod04">
       <button class="module-head" type="button" data-mod-toggle="mod04">
         <div class="module-head-left">
           <span class="mod-num">04</span>
-          <span class="mod-title">Мастер DSP цепочка</span>
+          <span class="mod-title">Мастер-DSP цепочка</span>
         </div>
         <div class="mod-right">
           <span class="mod-meta">Лимитер -1.0 dBTP</span>
@@ -1173,111 +1266,117 @@
         <div class="ctrl-grid">
           <div class="ctrl-box">
             <div class="ctrl-head">
-              <span class="ctrl-label">RMS нормализация слота</span>
-              <span class="ctrl-val" id="valRmsTarget">-16 dB</span>
+              <span class="ctrl-label">Выравнивание RMS (dBFS)</span>
+              <span class="ctrl-val" id="valRms">-16 dB</span>
             </div>
-            <input type="range" id="rngRmsTarget" min="-22" max="-12" step="1" value="-16" />
+            <input type="range" id="rngRms" min="-22" max="-12" step="1" value="-16" />
           </div>
 
           <div class="ctrl-box">
             <div class="ctrl-head">
-              <span class="ctrl-label">Пауза между слотами</span>
-              <span class="ctrl-val" id="valPauseMs">450 мс</span>
+              <span class="ctrl-label">Пауза между фразами (мс)</span>
+              <span class="ctrl-val" id="valPause">480 мс</span>
             </div>
-            <input type="range" id="rngPauseMs" min="200" max="900" step="10" value="450" />
-            <span class="hint-text">Фон -60 dB noise floor + 20 мс кроссфейды</span>
+            <input type="range" id="rngPause" min="150" max="900" step="10" value="480" />
           </div>
 
           <div class="ctrl-box">
             <div class="ctrl-head">
-              <span class="ctrl-label">Бас-шельф: Частота</span>
-              <span class="ctrl-val" id="valBassFreq">95 Гц</span>
+              <span class="ctrl-label">Noise floor в паузах (dB)</span>
+              <span class="ctrl-val" id="valNoise">-58 dB</span>
             </div>
-            <input type="range" id="rngBassFreq" min="60" max="160" step="5" value="95" />
+            <input type="range" id="rngNoise" min="-75" max="-42" step="1" value="-58" />
           </div>
 
           <div class="ctrl-box">
             <div class="ctrl-head">
-              <span class="ctrl-label">Бас-шельф: Усиление</span>
-              <span class="ctrl-val" id="valBassGain">+2.5 dB</span>
+              <span class="ctrl-label">Кроссфейд краёв (мс)</span>
+              <span class="ctrl-val" id="valFade">20 мс</span>
             </div>
-            <input type="range" id="rngBassGain" min="0" max="8" step="0.5" value="2.5" />
+            <input type="range" id="rngFade" min="5" max="60" step="1" value="20" />
           </div>
 
           <div class="ctrl-box">
             <div class="ctrl-head">
-              <span class="ctrl-label">Клей-компрессор: Порог</span>
+              <span class="ctrl-label">Бас-шельф 95 Гц (дБ)</span>
+              <span class="ctrl-val" id="valBass">+2.5 dB</span>
+            </div>
+            <input type="range" id="rngBass" min="-3" max="8" step="0.5" value="2.5" />
+          </div>
+
+          <div class="ctrl-box">
+            <div class="ctrl-head">
+              <span class="ctrl-label">Компрессор порог (dB)</span>
               <span class="ctrl-val" id="valCompThresh">-18 dB</span>
             </div>
-            <input type="range" id="rngCompThresh" min="-30" max="-6" step="1" value="-18" />
+            <input type="range" id="rngCompThresh" min="-36" max="0" step="1" value="-18" />
           </div>
 
           <div class="ctrl-box">
             <div class="ctrl-head">
-              <span class="ctrl-label">Клей-компрессор: Ratio</span>
+              <span class="ctrl-label">Компрессор Ratio</span>
               <span class="ctrl-val" id="valCompRatio">3.0:1</span>
             </div>
-            <input type="range" id="rngCompRatio" min="1.5" max="6" step="0.5" value="3.0" />
+            <input type="range" id="rngCompRatio" min="1.5" max="8" step="0.5" value="3.0" />
+          </div>
+
+          <div class="ctrl-box" style="justify-content:center;">
+            <div class="ctrl-head">
+              <span class="ctrl-label">Лимитер пиков</span>
+              <span class="ctrl-val" style="color:var(--green);">-1.0 dBTP (фикс)</span>
+            </div>
+            <span class="hint-text">Мягкий софт-клип + потолок 0.891 для чистоты RVQ.</span>
           </div>
         </div>
-        <div class="hint-text">Выходной True-Peak лимитер всегда фиксирует пик на -1.0 dBTP (0.891), исключая клиппинг в RVQ-токенизаторе Fish Audio.</div>
       </div>
     </section>
 
     <!-- ======================================================================
-         MODULE 05 — iOS-FRIENDLY EXPORT & SAVE («Сохранить файл»)
+         MODULE 05 — РЕНДЕР, ПЛЕЕР И СОХРАНЕНИЕ WAV + ТРАНСКРИПТ
          ====================================================================== -->
     <section class="module" id="mod05">
       <button class="module-head" type="button" data-mod-toggle="mod05">
         <div class="module-head-left">
           <span class="mod-num">05</span>
-          <span class="mod-title">Сборка и сохранение WAV</span>
+          <span class="mod-title">Рендер, плеер и сохранение WAV</span>
         </div>
         <div class="mod-right">
-          <span class="mod-meta" id="mod05Meta">Ждёт слоты</span>
+          <span class="mod-meta" id="mod05Meta">44.1 kHz Mono</span>
           <svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><polyline points="6 9 12 15 18 9"/></svg>
         </div>
       </button>
       <div class="module-body">
-        <div style="display:flex; flex-direction:column; gap:5px;">
-          <label class="ctrl-label" for="inpExportName">Имя выходного WAV-файла</label>
-          <input class="field-input mono" type="text" id="inpExportName" value="wk_fish_sample_44k.wav" />
-        </div>
-
-        <div class="export-primary-row">
-          <button class="btn btn-amber" id="btnBuildPlay" type="button" disabled>▶ Собрать и слушать</button>
-          <button class="btn btn-emerald" id="btnSaveWav" type="button" disabled>📤 Сохранить WAV</button>
-        </div>
-
-        <div class="save-hint-box hidden" id="iosSaveHint">
-          WAV собран в памяти — нажми «Сохранить WAV» ещё раз, чтобы iOS открыл меню сохранения.
+        <div class="export-row">
+          <button class="btn btn-orange" id="btnBuildPlay" type="button" disabled>▶ Собрать и прослушать</button>
+          <button class="btn btn-green" id="btnSaveWav" type="button" disabled>📤 Сохранить WAV</button>
         </div>
 
         <div class="well" style="display:flex; flex-direction:column; gap:8px;">
           <div class="row-between">
-            <span class="mono" style="font-size:11px; color:var(--text-secondary);" id="renderStatsText">Сборка ещё не выполнялась</span>
+            <span class="mono" style="font-size:11px; color:var(--text-secondary);" id="renderMetrics">Сборка не выполнялась</span>
             <a class="btn btn-xs hidden" id="linkDirectDownload" href="#" download="wk_fish_sample_44k.wav">⬇ Скачать напрямую</a>
           </div>
-          <audio class="native-player" id="masterAudioPlayer" controls playsinline></audio>
+          <audio class="native-player" id="masterPlayer" controls playsinline></audio>
         </div>
 
         <div style="display:flex; flex-direction:column; gap:6px;">
           <div class="row-between">
-            <span style="font-size:12.5px; font-weight:700; color:var(--text-secondary);">Транскрипт для Fish Audio (<span class="mono" style="color:var(--amber);">texts</span>)</span>
-            <span class="mono" style="font-size:11px; color:var(--text-muted);" id="transcriptStats">0 симв.</span>
+            <span style="font-size:12.5px; font-weight:700; color:var(--text-secondary);">Итоговый транскрипт (Fish Audio <span class="mono" style="color:var(--orange);">texts</span>)</span>
+            <span class="mono" style="font-size:11px; color:var(--text-muted);" id="transcriptChars">0 симв.</span>
           </div>
-          <textarea class="field-textarea" id="combinedTranscript" rows="4" placeholder="Заполни слоты — итоговый текст для поля texts соберётся здесь автоматически."></textarea>
+          <textarea class="field-textarea" id="combinedTranscript" rows="4" placeholder="Заполни слоты выше — итоговый текст соберётся автоматически."></textarea>
           <div class="row-between">
             <button class="btn btn-sm" id="btnCopyTranscript" type="button" style="flex:1;">📋 Копировать транскрипт</button>
-            <span class="mono hidden" id="copiedBadge" style="font-size:12px; color:var(--emerald); font-weight:700;">Скопировано!</span>
+            <span class="mono hidden" id="copiedBadge" style="font-size:12px; color:var(--green); font-weight:700;">Скопировано!</span>
           </div>
         </div>
       </div>
     </section>
   </main>
 
+  <!-- Toast notification -->
   <div class="toast" id="toastEl">
-    <span class="led emerald" id="toastLed"></span>
+    <span class="led green" id="toastLed"></span>
     <span id="toastText">Готово</span>
   </div>
 
@@ -1286,37 +1385,65 @@
       'use strict';
 
       /* ========================================================================
-         CONSTANTS & DEFAULT 8-SLOT RECIPE
+         CONSTANTS & CURATED OPENROUTER STT MODELS
          ======================================================================== */
       const TARGET_SR = 44100;
       const STT_SR = 16000;
-      const EDGE_FADE_SEC = 0.020;
-      const NOISE_FLOOR_DB = -60;
       const LIMITER_CEILING = 0.89125; // -1.0 dBTP
-      const WHISPER_WINDOW_SEC = 150;  // 2.5 min 16kHz mono WAV (~4.8 MB)
+      const FAST_WINDOW_SEC = 120;     // 120-second windows for fast OpenRouter transcription
+      const WAV_FILENAME = 'wk_fish_sample_44k.wav';
 
-      const IDB_NAME = 'WK_SampleLab_v3';
+      const IDB_NAME = 'WK_Sample_Lab_DB';
       const IDB_STORE = 'workspace';
-      const LS_META_KEY = 'wk_sample_lab_v3_meta';
+      const LS_OR_KEY = 'wk_or_api_key';
+      const LS_OR_MODEL = 'wk_or_stt_model';
+      const LS_OR_CUSTOM_MODEL = 'wk_or_stt_custom_model';
+      const LS_TX_CACHE = 'wk_v4_tx_cache';
 
-      const ROLE_PRESETS = [
-        'ПОЛ (0)',
-        'МОСТ (0→1)',
-        'ПОТОЛОК (2)',
-        'СБРОС (2→0)',
-        'ВОПРОС (?)',
-        'НАПОР (1)',
-        'ПИК→СБРОС',
-        'ЯКОРЬ (0)'
+      const CURATED_OR_MODELS = [
+        {
+          id: 'openai/whisper-large-v3-turbo',
+          label: 'Whisper Large V3 Turbo — быстрая, $0.000003/сек [по умолч.]'
+        },
+        {
+          id: 'openai/whisper-large-v3',
+          label: 'Whisper Large V3 — макс. точность шума, $0.000008/сек'
+        },
+        {
+          id: 'x-ai/grok-stt-2.0',
+          label: 'Grok STT 2.0 — $0.000028/сек'
+        },
+        {
+          id: 'google/gemini-3.5-transcribe',
+          label: 'Gemini 3.5 Transcribe — контекст до 1 ч'
+        },
+        {
+          id: 'openai/gpt-4o-transcribe',
+          label: 'GPT-4o Transcribe — лучшая пунктуация'
+        },
+        {
+          id: 'openai/whisper-1',
+          label: 'Whisper 1 — классический'
+        }
       ];
 
-      const STT_PROMPT_RU = 'Расшифруй эту короткую русскую реплику игрового персонажа строго дословно. Верни только сам текст реплики на русском языке, без кавычек и пояснений. Если в аудио нет слов (только рык, крик, стон или смех), верни короткую пометку в квадратных скобках, например [рык] или [смех].';
+      const DEFAULT_RECIPE = [
+        { key: 'def_1', role: 'ПОЛ (0)', hint: 'Спокойный низкий бас, чистая точка' },
+        { key: 'def_2', role: 'МОСТ (0→1)', hint: 'Старт ровно → ускорение и напор внутри фразы' },
+        { key: 'def_3', role: 'ПОТОЛОК (2)', hint: 'Рык/хрип с напором, но закрытая концовка' },
+        { key: 'def_4', role: 'СБРОС (2→0)', hint: 'Возврат в спокойный тон после рыка' },
+        { key: 'def_5', role: 'ВОПРОС (?)', hint: 'Реальный подъём интонации вверх' },
+        { key: 'def_6', role: 'НАПОР (?)', hint: 'Второй вопрос или надменный вызов' },
+        { key: 'def_7', role: 'ПИК→СБРОС', hint: 'Вторая волна рыка с выходом вниз' },
+        { key: 'def_8', role: 'ЯКОРЬ (0)', hint: 'Последние 5–8с: самый ровный спокойный финал на точке' }
+      ];
 
       function makeDefaultSlots() {
-        return ROLE_PRESETS.map((role, idx) => ({
-          id: `def_${idx + 1}`,
-          defaultKey: `def_${idx + 1}`,
-          role,
+        return DEFAULT_RECIPE.map(r => ({
+          id: r.key,
+          defaultKey: r.key,
+          role: r.role,
+          hint: r.hint,
           start: null,
           end: null,
           text: '',
@@ -1325,7 +1452,7 @@
       }
 
       /* ========================================================================
-         SAFE LOCALSTORAGE & INDEXEDDB PERSISTENCE
+         SAFE LOCALSTORAGE & INDEXEDDB HELPERS
          ======================================================================== */
       function lsGet(key, fallback = '') {
         try {
@@ -1344,7 +1471,7 @@
         return new Promise((resolve, reject) => {
           try {
             if (!window.indexedDB) {
-              reject(new Error('IndexedDB unavailable'));
+              reject(new Error('IndexedDB недоступен'));
               return;
             }
             const req = window.indexedDB.open(IDB_NAME, 1);
@@ -1355,7 +1482,7 @@
               }
             };
             req.onsuccess = () => resolve(req.result);
-            req.onerror = () => reject(req.error || new Error('IDB open error'));
+            req.onerror = () => reject(req.error || new Error('Ошибка открытия IndexedDB'));
           } catch (err) {
             reject(err);
           }
@@ -1387,17 +1514,22 @@
          ======================================================================== */
       const state = {
         audioCtx: null,
-        sourceFileBlob: null,
+        sourceRawBuffer: null,     // Preserved ArrayBuffer for IndexedDB save (never detached!)
         sourceFileName: '',
-        sourceBuffer: null,
+        sourceFileSize: 0,
+        sourceFileType: 'audio/mpeg',
+        sourceBuffer: null,        // Decoded AudioBuffer
         overviewPeaks: null,
 
-        chunks: [],
+        chunks: [],                // [{ uid, idx, start, end, label }]
         nextChunkUid: 1,
+        transcriptsMap: {},        // { "start-end": "text" }
         searchQuery: '',
 
+        dynamicModels: [],         // Extra models fetched from OpenRouter API
         sttRunning: false,
         sttAbortCtrl: null,
+        sttTotalCost: 0,
 
         slots: makeDefaultSlots(),
         activeSlotId: 'def_1',
@@ -1407,25 +1539,23 @@
 
         playback: {
           node: null,
-          mode: null, // 'chunk' | 'slot'
+          mode: null,              // 'chunk' | 'slot'
           targetId: null
         },
 
-        // Rendered WAV state for iOS Web Share / direct download
         renderedWavBlob: null,
-        renderedWavFile: null,
         renderedWavUrl: null,
         isRenderDirty: true,
         transcriptManual: false
       };
 
       /* ========================================================================
-         DOM REFERENCES
+         DOM CACHE
          ======================================================================== */
       const $ = id => document.getElementById(id);
       const dom = {
-        saveLed: $('saveLed'),
-        saveStatusText: $('saveStatusText'),
+        statusLed: $('statusLed'),
+        statusText: $('statusText'),
         btnSaveLayout: $('btnSaveLayout'),
         btnExportJson: $('btnExportJson'),
         btnImportJson: $('btnImportJson'),
@@ -1456,20 +1586,23 @@
         sttDrawer: $('sttDrawer'),
         sttLed: $('sttLed'),
         sttCountBadge: $('sttCountBadge'),
-        selSttProvider: $('selSttProvider'),
-        inpSttKey: $('inpSttKey'),
-        btnToggleKeyVis: $('btnToggleKeyVis'),
-        inpSttModel: $('inpSttModel'),
-        btnSttAll: $('btnSttAll'),
-        btnSttCancel: $('btnSttCancel'),
-        btnSttClear: $('btnSttClear'),
+        inpOrKey: $('inpOrKey'),
+        btnToggleKey: $('btnToggleKey'),
+        selOrModel: $('selOrModel'),
+        btnFetchModels: $('btnFetchModels'),
+        inpCustomModel: $('inpCustomModel'),
+        inpSttLang: $('inpSttLang'),
+        btnSttFastAll: $('btnSttFastAll'),
+        btnSttUnlabeled: $('btnSttUnlabeled'),
+        btnSttStop: $('btnSttStop'),
+        sttCostReadout: $('sttCostReadout'),
         sttProgressBox: $('sttProgressBox'),
-        sttProgressLabel: $('sttProgressLabel'),
+        sttStatusLog: $('sttStatusLog'),
         sttProgressNums: $('sttProgressNums'),
         sttProgressFill: $('sttProgressFill'),
         sttErrorBox: $('sttErrorBox'),
-        chunkTotalBadge: $('chunkTotalBadge'),
-        activeTargetReadout: $('activeTargetReadout'),
+        chunkCountLabel: $('chunkCountLabel'),
+        activeSlotBadge: $('activeSlotBadge'),
         inpChunkSearch: $('inpChunkSearch'),
         chunksList: $('chunksList'),
 
@@ -1479,21 +1612,22 @@
         totalDurText: $('totalDurText'),
         durZoneText: $('durZoneText'),
         durMeterFill: $('durMeterFill'),
-        btnToggleAllSlots: $('btnToggleAllSlots'),
-        btnAddSlot: $('btnAddSlot'),
         btnRestoreDefaults: $('btnRestoreDefaults'),
-        btnResetSlots: $('btnResetSlots'),
+        btnAddSlot: $('btnAddSlot'),
+        btnResetAll: $('btnResetAll'),
         slotsList: $('slotsList'),
 
         // Module 04
-        rngRmsTarget: $('rngRmsTarget'),
-        valRmsTarget: $('valRmsTarget'),
-        rngPauseMs: $('rngPauseMs'),
-        valPauseMs: $('valPauseMs'),
-        rngBassFreq: $('rngBassFreq'),
-        valBassFreq: $('valBassFreq'),
-        rngBassGain: $('rngBassGain'),
-        valBassGain: $('valBassGain'),
+        rngRms: $('rngRms'),
+        valRms: $('valRms'),
+        rngPause: $('rngPause'),
+        valPause: $('valPause'),
+        rngNoise: $('rngNoise'),
+        valNoise: $('valNoise'),
+        rngFade: $('rngFade'),
+        valFade: $('valFade'),
+        rngBass: $('rngBass'),
+        valBass: $('valBass'),
         rngCompThresh: $('rngCompThresh'),
         valCompThresh: $('valCompThresh'),
         rngCompRatio: $('rngCompRatio'),
@@ -1501,14 +1635,12 @@
 
         // Module 05
         mod05Meta: $('mod05Meta'),
-        inpExportName: $('inpExportName'),
         btnBuildPlay: $('btnBuildPlay'),
         btnSaveWav: $('btnSaveWav'),
-        iosSaveHint: $('iosSaveHint'),
-        renderStatsText: $('renderStatsText'),
+        renderMetrics: $('renderMetrics'),
         linkDirectDownload: $('linkDirectDownload'),
-        masterAudioPlayer: $('masterAudioPlayer'),
-        transcriptStats: $('transcriptStats'),
+        masterPlayer: $('masterPlayer'),
+        transcriptChars: $('transcriptChars'),
         combinedTranscript: $('combinedTranscript'),
         btnCopyTranscript: $('btnCopyTranscript'),
         copiedBadge: $('copiedBadge'),
@@ -1522,12 +1654,17 @@
          UTILITIES
          ======================================================================== */
       let toastTimer = null;
-      function showToast(msg, tone = 'emerald') {
+      function showToast(msg, tone = 'green') {
         dom.toastText.textContent = msg;
         dom.toastLed.className = 'led ' + tone;
         dom.toastEl.classList.add('show');
         clearTimeout(toastTimer);
-        toastTimer = setTimeout(() => dom.toastEl.classList.remove('show'), 2500);
+        toastTimer = setTimeout(() => dom.toastEl.classList.remove('show'), 2600);
+      }
+
+      function setTopStatus(text, tone = 'green') {
+        dom.statusText.textContent = text;
+        dom.statusLed.className = 'led ' + tone;
       }
 
       function clamp(v, lo, hi) {
@@ -1542,11 +1679,11 @@
           .replace(/"/g, '&quot;');
       }
 
-      function formatMMSS1(sec) {
+      function formatTime1(sec) {
         if (sec == null || !isFinite(sec) || sec < 0) return '--:--.-';
         const m = Math.floor(sec / 60);
         const s = sec - m * 60;
-        return `${String(m).padStart(2, '0')}:${s.toFixed(1).padStart(4, '0')}`;
+        return `${m}:${s.toFixed(1).padStart(4, '0')}`;
       }
 
       function formatChunkNum(idx) {
@@ -1557,62 +1694,114 @@
         return String(idx + 1).padStart(2, '0');
       }
 
-      function previewPhrase(text, maxWords = 6, maxChars = 48) {
+      function previewWords(text, maxWords = 6, maxChars = 48) {
         const clean = String(text || '').trim().replace(/\s+/g, ' ');
         if (!clean) return '';
         const words = clean.split(' ');
         let out = words.slice(0, maxWords).join(' ');
-        const cutByWords = words.length > maxWords;
+        const truncated = words.length > maxWords;
         if (out.length > maxChars) {
           out = out.slice(0, maxChars - 1).trimEnd();
           return out + '...';
         }
-        return cutByWords ? out + '...' : out;
+        return truncated ? out + '...' : out;
       }
 
-      function cleanSttText(text) {
-        return String(text || '')
-          .trim()
-          .replace(/^["«„']+/, '')
-          .replace(/["»“']+$/, '')
-          .replace(/\s+/g, ' ')
-          .trim();
+      function cleanText(text) {
+        return String(text || '').trim().replace(/\s+/g, ' ');
       }
 
-      function nowHHMM() {
+      function nowHHMMSS() {
         const d = new Date();
-        return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+        return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}:${String(d.getSeconds()).padStart(2, '0')}`;
       }
 
-      function setSaveStatus(text, tone = 'emerald') {
-        dom.saveStatusText.textContent = text;
-        dom.saveLed.className = 'led ' + tone;
+      function chunkKey(start, end) {
+        return `${Number(start).toFixed(2)}-${Number(end).toFixed(2)}`;
+      }
+
+      function getFileSignature() {
+        return `${state.sourceFileName || 'none'}::${state.sourceFileSize || 0}`;
+      }
+
+      /**
+       * Safe iOS Safari Uint8Array -> pure Base64 encoder using 8192-byte slices.
+       * Never uses spread syntax (...bytes) to avoid RangeError: Maximum call stack size exceeded.
+       */
+      function uint8ToBase64(bytes) {
+        const CHUNK = 8192;
+        const parts = [];
+        for (let i = 0; i < bytes.length; i += CHUNK) {
+          const end = Math.min(i + CHUNK, bytes.length);
+          let str = '';
+          for (let j = i; j < end; j++) {
+            str += String.fromCharCode(bytes[j]);
+          }
+          parts.push(str);
+        }
+        return btoa(parts.join(''));
       }
 
       /* ========================================================================
-         IOS AUDIO CONTEXT UNLOCK & PREVIEW PLAYBACK
+         TRANSCRIPT CACHE (LOCALSTORAGE PER AUDIO FILE SIGNATURE)
          ======================================================================== */
-      async function ensureAudioContext() {
+      function loadTranscriptCacheForFile() {
+        const sig = getFileSignature();
+        if (!state.sourceFileName) return {};
+        try {
+          const all = JSON.parse(lsGet(LS_TX_CACHE, '{}'));
+          return (all && typeof all[sig] === 'object' && all[sig]) ? all[sig] : {};
+        } catch (_) {
+          return {};
+        }
+      }
+
+      function saveTranscriptCacheForFile() {
+        if (!state.sourceFileName) return;
+        const sig = getFileSignature();
+        const map = {};
+        for (const c of state.chunks) {
+          if (c.label && c.label.trim()) {
+            map[chunkKey(c.start, c.end)] = c.label.trim();
+          }
+        }
+        state.transcriptsMap = map;
+        try {
+          const all = JSON.parse(lsGet(LS_TX_CACHE, '{}')) || {};
+          all[sig] = map;
+          // Keep max 4 recent file caches to stay well within localStorage quota
+          const keys = Object.keys(all);
+          while (keys.length > 4) {
+            delete all[keys.shift()];
+          }
+          lsSet(LS_TX_CACHE, JSON.stringify(all));
+        } catch (_) {}
+      }
+
+      /* ========================================================================
+         IOS SAFARI AUDIOCONTEXT & PLAYBACK
+         ======================================================================== */
+      function getOrCreateAudioCtx() {
         if (!state.audioCtx) {
           const Ctx = window.AudioContext || window.webkitAudioContext;
-          if (!Ctx) throw new Error('Web Audio API не поддерживается');
+          if (!Ctx) throw new Error('Web Audio API не поддерживается браузером');
           state.audioCtx = new Ctx();
-        }
-        if (state.audioCtx.state === 'suspended') {
-          await state.audioCtx.resume();
         }
         return state.audioCtx;
       }
 
+      async function resumeAudioOnUserTap() {
+        const ctx = getOrCreateAudioCtx();
+        if (ctx.state === 'suspended') {
+          await ctx.resume();
+        }
+        return ctx;
+      }
+
       function unlockAudioOnce() {
         try {
-          if (!state.audioCtx) {
-            const Ctx = window.AudioContext || window.webkitAudioContext;
-            if (Ctx) state.audioCtx = new Ctx();
-          }
-          if (state.audioCtx && state.audioCtx.state === 'suspended') {
-            state.audioCtx.resume();
-          }
+          const ctx = getOrCreateAudioCtx();
+          if (ctx.state === 'suspended') ctx.resume();
         } catch (_) {}
       }
       document.addEventListener('touchstart', unlockAudioOnce, { once: true, passive: true });
@@ -1628,16 +1817,16 @@
           } catch (_) {}
           pb.node = null;
         }
-        const prev = pb.mode;
+        const prevMode = pb.mode;
         pb.mode = null;
         pb.targetId = null;
-        if (prev === 'chunk') renderChunksList();
-        if (prev === 'slot') updateSlotPlayButtons();
+        if (prevMode === 'chunk') renderChunksList();
+        if (prevMode === 'slot') updateSlotPlayButtons();
       }
 
       async function playSlice(startSec, endSec, mode, targetId) {
         if (!state.sourceBuffer) return;
-        const ctx = await ensureAudioContext();
+        const ctx = await resumeAudioOnUserTap();
         stopPlayback();
 
         const dur = state.sourceBuffer.duration;
@@ -1662,7 +1851,7 @@
       }
 
       /* ========================================================================
-         STATIC OVERVIEW WAVEFORM (NO PERCENTAGE MARKERS OR JUMPING)
+         MODULE 01: WAVEFORM CANVAS (NO PERCENTAGES) & SILENCE SLICER
          ======================================================================== */
       function computePeaks(buffer, bins) {
         const ch0 = buffer.getChannelData(0);
@@ -1707,8 +1896,8 @@
         const height = rect.height;
         ctx.clearRect(0, 0, width, height);
 
-        // Centerline
-        ctx.strokeStyle = 'rgba(255,255,255,0.05)';
+        // Center hairline
+        ctx.strokeStyle = 'rgba(255,255,255,0.06)';
         ctx.lineWidth = 1;
         ctx.beginPath();
         ctx.moveTo(0, height / 2);
@@ -1716,27 +1905,31 @@
         ctx.stroke();
 
         if (!state.sourceBuffer || !state.overviewPeaks) {
-          ctx.fillStyle = '#5c6474';
+          ctx.fillStyle = '#5e6678';
           ctx.font = '11px ui-monospace, monospace';
           ctx.textAlign = 'center';
-          ctx.fillText('ЗАГРУЗИ АУДИОФАЙЛ', width / 2, height / 2 + 4);
+          ctx.fillText('АУДИОФАЙЛ НЕ ЗАГРУЖЕН', width / 2, height / 2 + 4);
           return;
         }
 
+        // Phrase region highlights
         const dur = state.sourceBuffer.duration;
         for (const c of state.chunks) {
           const x1 = (c.start / dur) * width;
-          const x2 = Math.max(x1 + 1, (c.end / dur) * width);
-          ctx.fillStyle = c.label ? 'rgba(16, 185, 129, 0.14)' : 'rgba(245, 158, 11, 0.08)';
+          const x2 = Math.max(x1 + 1.5, (c.end / dur) * width);
+          ctx.fillStyle = (c.label && c.label.trim())
+            ? 'rgba(46, 204, 113, 0.16)'
+            : 'rgba(255, 107, 53, 0.12)';
           ctx.fillRect(x1, 0, x2 - x1, height);
         }
 
+        // Waveform bars
         const peaks = state.overviewPeaks;
         const bins = peaks.length / 2;
         const mid = height / 2;
         const amp = height * 0.43;
         const barW = Math.max(1, width / bins);
-        ctx.fillStyle = '#7c879b';
+        ctx.fillStyle = '#8590a5';
 
         for (let b = 0; b < bins; b++) {
           const x = (b / bins) * width;
@@ -1746,62 +1939,70 @@
         }
       }
 
-      /* ========================================================================
-         MODULE 01: AUDIO LOAD & SILENCE SLICER
-         ======================================================================== */
-      async function decodeSourceBlob(blob, fileName, runSlice = true) {
-        const ctx = await ensureAudioContext();
-        const ab = await blob.arrayBuffer();
-        const decoded = await ctx.decodeAudioData(ab);
+      async function loadAudioFromArrayBuffer(rawAb, fileName, fileType, runSlice = true) {
+        const ctx = getOrCreateAudioCtx();
+        // Always slice(0) so decodeAudioData never detaches state.sourceRawBuffer!
+        const decoded = await ctx.decodeAudioData(rawAb.slice(0));
 
-        state.sourceFileBlob = blob;
+        state.sourceRawBuffer = rawAb;
         state.sourceFileName = fileName;
+        state.sourceFileSize = rawAb.byteLength;
+        state.sourceFileType = fileType || 'audio/mpeg';
         state.sourceBuffer = decoded;
         state.overviewPeaks = computePeaks(decoded, 900);
 
         dom.dropTitle.textContent = fileName;
-        dom.dropSub.textContent = `${(blob.size / (1024 * 1024)).toFixed(2)} МБ · нажми, чтобы заменить`;
-        dom.mod01Meta.textContent = formatMMSS1(decoded.duration);
-        dom.statDur.textContent = formatMMSS1(decoded.duration);
+        dom.dropSub.textContent = `${(rawAb.byteLength / (1024 * 1024)).toFixed(2)} МБ · нажми, чтобы заменить`;
+        dom.mod01Meta.textContent = formatTime1(decoded.duration);
+        dom.statDur.textContent = formatTime1(decoded.duration);
         dom.statRate.textContent = `${(decoded.sampleRate / 1000).toFixed(1)} kHz`;
 
         dom.btnReslice.disabled = false;
         dom.inpChunkSearch.disabled = false;
-        dom.btnSttAll.disabled = false;
-        dom.btnSttClear.disabled = false;
+        dom.btnSttFastAll.disabled = false;
+        dom.btnSttUnlabeled.disabled = false;
 
         if (runSlice) {
           runSilenceSlicer(false);
         } else {
+          // Apply any cached transcripts if chunk lacks label
+          const cached = loadTranscriptCacheForFile();
+          for (const c of state.chunks) {
+            const k = chunkKey(c.start, c.end);
+            if (!c.label && cached[k]) c.label = cached[k];
+          }
           dom.statChunks.textContent = String(state.chunks.length);
           updateSttCounters();
           renderChunksList();
           drawOverviewWaveform();
         }
-        markRenderDirty();
+
+        invalidateRenderedWav();
         updateRecipeMetrics();
       }
 
-      async function handleFileSelect(file) {
+      async function handleAudioFileInput(file) {
         if (!file) return;
         abortStt();
         stopPlayback();
         dom.dropTitle.textContent = `Декодирование: ${file.name}...`;
         try {
-          await decodeSourceBlob(file, file.name, true);
-          showToast(`Загружен ${file.name} · реплик: ${state.chunks.length}`, 'emerald');
+          await resumeAudioOnUserTap();
+          const rawAb = await file.arrayBuffer();
+          await loadAudioFromArrayBuffer(rawAb, file.name, file.type, true);
+          showToast(`Загружен ${file.name} · фраз: ${state.chunks.length}`, 'green');
         } catch (err) {
           console.error(err);
-          dom.dropTitle.textContent = 'Ошибка декодирования аудио';
-          showToast('Не удалось декодировать файл', 'red');
+          dom.dropTitle.textContent = 'Ошибка декодирования аудиофайла';
+          showToast('Не удалось декодировать аудио', 'red');
         }
       }
 
       function runSilenceSlicer(showNotification = true) {
         if (!state.sourceBuffer) return;
 
-        // Keep existing labeled chunks to preserve overlapping STT transcripts on re-slice
         const prevLabeled = state.chunks.filter(c => c.label && c.label.trim());
+        const fileCache = loadTranscriptCacheForFile();
 
         const buf = state.sourceBuffer;
         const sr = buf.sampleRate;
@@ -1814,7 +2015,7 @@
         const minLenSec = parseFloat(dom.rngMinLen.value) / 1000;
         const padSec = parseFloat(dom.rngPad.value) / 1000;
 
-        const winSamples = Math.max(1, Math.floor(sr * 0.01));
+        const winSamples = Math.max(1, Math.floor(sr * 0.01)); // 10ms RMS frames
         const frameDur = winSamples / sr;
         const numFrames = Math.floor(ch0.length / winSamples);
         const stride = Math.max(1, Math.floor(winSamples / 32));
@@ -1841,21 +2042,24 @@
         function pushChunk(vStart, vEnd) {
           const s = Number(clamp(vStart * frameDur - padSec, 0, dur).toFixed(2));
           const e = Number(clamp((vEnd + 1) * frameDur + padSec, 0, dur).toFixed(2));
-          let preservedLabel = '';
-          if (prevLabeled.length > 0) {
+          const exactKey = chunkKey(s, e);
+
+          let label = fileCache[exactKey] || state.transcriptsMap[exactKey] || '';
+          if (!label && prevLabeled.length > 0) {
             const overlaps = prevLabeled
               .filter(p => Math.min(p.end, e) - Math.max(p.start, s) >= 0.15)
               .sort((a, b) => a.start - b.start);
             if (overlaps.length > 0) {
-              preservedLabel = overlaps.map(o => o.label.trim()).join(' ');
+              label = overlaps.map(o => o.label.trim()).join(' ');
             }
           }
+
           detected.push({
             uid: state.nextChunkUid++,
             idx: detected.length + 1,
             start: s,
             end: e,
-            label: preservedLabel
+            label
           });
         }
 
@@ -1884,12 +2088,557 @@
         drawOverviewWaveform();
 
         if (showNotification) {
-          showToast(`Перерезано: ${detected.length} реплик`, 'emerald');
+          showToast(`Перерезано: ${detected.length} реплик`, 'green');
         }
       }
 
       /* ========================================================================
-         MODULE 02: FULL CHUNK LIST (ALL CHUNKS ALWAYS SHOWN)
+         MODULE 02: OPENROUTER-ONLY STT ENGINE
+         ======================================================================== */
+      function populateModelSelect(selectedId) {
+        const sel = dom.selOrModel;
+        const current = selectedId || sel.value || CURATED_OR_MODELS[0].id;
+        sel.innerHTML = '';
+
+        const grpCurated = document.createElement('optgroup');
+        grpCurated.label = 'Рекомендуемые OpenRouter STT';
+        const seen = new Set();
+
+        for (const m of CURATED_OR_MODELS) {
+          seen.add(m.id);
+          const opt = document.createElement('option');
+          opt.value = m.id;
+          opt.textContent = m.label;
+          grpCurated.appendChild(opt);
+        }
+        sel.appendChild(grpCurated);
+
+        if (state.dynamicModels.length > 0) {
+          const extras = state.dynamicModels.filter(m => !seen.has(m.id));
+          if (extras.length > 0) {
+            const grpDyn = document.createElement('optgroup');
+            grpDyn.label = 'Загружено с OpenRouter API';
+            for (const m of extras) {
+              seen.add(m.id);
+              const opt = document.createElement('option');
+              opt.value = m.id;
+              opt.textContent = m.label;
+              grpDyn.appendChild(opt);
+            }
+            sel.appendChild(grpDyn);
+          }
+        }
+
+        if (seen.has(current)) {
+          sel.value = current;
+        } else {
+          sel.value = CURATED_OR_MODELS[0].id;
+        }
+      }
+
+      async function fetchLiveOpenRouterModels() {
+        showSttError('');
+        const apiKey = (dom.inpOrKey.value || '').trim();
+        dom.btnFetchModels.disabled = true;
+        dom.btnFetchModels.textContent = '⏳ Загрузка списка...';
+
+        try {
+          const headers = {};
+          if (apiKey) headers['Authorization'] = `Bearer ${apiKey}`;
+
+          const resp = await fetch('https://openrouter.ai/api/v1/models?output_modalities=transcription', {
+            method: 'GET',
+            headers
+          });
+          if (!resp.ok) {
+            const errTxt = await resp.text().catch(() => '');
+            throw new Error(`HTTP ${resp.status}: ${errTxt.slice(0, 260) || resp.statusText}`);
+          }
+          const json = await resp.json();
+          const list = Array.isArray(json?.data) ? json.data : [];
+
+          state.dynamicModels = list
+            .filter(m => m && m.id)
+            .map(m => {
+              const name = m.name || m.id;
+              return {
+                id: m.id,
+                label: name === m.id ? m.id : `${name} (${m.id})`
+              };
+            });
+
+          populateModelSelect(dom.selOrModel.value);
+          showToast(`Загружено STT-моделей: ${state.dynamicModels.length}`, 'green');
+        } catch (err) {
+          console.error(err);
+          showSttError(`Не удалось загрузить модели OpenRouter: ${err.message || err}`);
+          showToast('Ошибка загрузки моделей', 'red');
+        } finally {
+          dom.btnFetchModels.disabled = false;
+          dom.btnFetchModels.textContent = '🔄 Загрузить модели с OpenRouter';
+        }
+      }
+
+      /**
+       * Downsample [startSec..endSec] of sourceBuffer into 16 kHz 16-bit mono WAV Uint8Array.
+       */
+      function encodeSliceTo16kWavBytes(srcBuf, startSec, endSec) {
+        const srcSr = srcBuf.sampleRate;
+        const i0 = clamp(Math.floor(startSec * srcSr), 0, srcBuf.length);
+        const i1 = clamp(Math.ceil(endSec * srcSr), i0 + 1, srcBuf.length);
+        const ch0 = srcBuf.getChannelData(0);
+        const ch1 = srcBuf.numberOfChannels > 1 ? srcBuf.getChannelData(1) : null;
+
+        const ratio = srcSr / STT_SR;
+        const dstLen = Math.max(1, Math.round((i1 - i0) / ratio));
+        const dataSize = dstLen * 2;
+        const buf = new ArrayBuffer(44 + dataSize);
+        const view = new DataView(buf);
+
+        const wStr = (off, s) => {
+          for (let i = 0; i < s.length; i++) view.setUint8(off + i, s.charCodeAt(i));
+        };
+
+        wStr(0, 'RIFF');
+        view.setUint32(4, 36 + dataSize, true);
+        wStr(8, 'WAVE');
+        wStr(12, 'fmt ');
+        view.setUint32(16, 16, true);
+        view.setUint16(20, 1, true);
+        view.setUint16(22, 1, true);
+        view.setUint32(24, STT_SR, true);
+        view.setUint32(28, STT_SR * 2, true);
+        view.setUint16(32, 2, true);
+        view.setUint16(34, 16, true);
+        wStr(36, 'data');
+        view.setUint32(40, dataSize, true);
+
+        let off = 44;
+        for (let o = 0; o < dstLen; o++) {
+          const srcPos = o * ratio;
+          const idx0 = Math.floor(srcPos);
+          let sample = 0;
+
+          if (ratio >= 1.5) {
+            const s0 = i0 + idx0;
+            const s1 = Math.min(i1, s0 + Math.ceil(ratio));
+            let acc = 0, cnt = 0;
+            for (let k = s0; k < s1; k++) {
+              acc += ch1 ? (ch0[k] + ch1[k]) * 0.5 : ch0[k];
+              cnt++;
+            }
+            sample = cnt > 0 ? acc / cnt : 0;
+          } else {
+            const frac = srcPos - idx0;
+            const k0 = i0 + idx0;
+            const k1 = Math.min(i1 - 1, k0 + 1);
+            const v0 = ch1 ? (ch0[k0] + ch1[k0]) * 0.5 : ch0[k0];
+            const v1 = ch1 ? (ch0[k1] + ch1[k1]) * 0.5 : ch0[k1];
+            sample = v0 + (v1 - v0) * frac;
+          }
+
+          const s = clamp(sample, -1, 1);
+          view.setInt16(off, s < 0 ? Math.round(s * 32768) : Math.round(s * 32767), true);
+          off += 2;
+        }
+
+        return new Uint8Array(buf);
+      }
+
+      function getSelectedOrModel() {
+        const custom = (dom.inpCustomModel.value || '').trim();
+        return custom || dom.selOrModel.value || CURATED_OR_MODELS[0].id;
+      }
+
+      function validateSttReady() {
+        showSttError('');
+        if (!state.sourceBuffer || state.chunks.length === 0) {
+          showSttError('Сначала загрузи аудиофайл в Модуле 01.');
+          return null;
+        }
+        const apiKey = (dom.inpOrKey.value || '').trim();
+        if (!apiKey) {
+          showSttError('Вставь OpenRouter API Key в поле выше.');
+          dom.sttDrawer.classList.remove('collapsed');
+          dom.inpOrKey.focus();
+          return null;
+        }
+        const model = getSelectedOrModel();
+        const language = (dom.inpSttLang.value || 'ru').trim() || 'ru';
+        return { apiKey, model, language };
+      }
+
+      function showSttError(msg) {
+        if (!msg) {
+          dom.sttErrorBox.classList.add('hidden');
+          dom.sttErrorBox.textContent = '';
+          return;
+        }
+        dom.sttErrorBox.textContent = msg;
+        dom.sttErrorBox.classList.remove('hidden');
+      }
+
+      function addSttCostFromResponse(data) {
+        const c = Number(data?.usage?.cost);
+        if (isFinite(c) && c > 0) {
+          state.sttTotalCost += c;
+          dom.sttCostReadout.textContent = `Расход STT: $${state.sttTotalCost.toFixed(6)}`;
+        }
+      }
+
+      function updateSttCounters() {
+        const total = state.chunks.length;
+        const labeled = state.chunks.filter(c => c.label && c.label.trim()).length;
+        dom.sttCountBadge.textContent = `${labeled} / ${total}`;
+        dom.sttLed.className = 'led ' + (
+          state.sttRunning
+            ? 'orange'
+            : (total > 0 && labeled === total ? 'green' : (labeled > 0 ? 'amber' : ''))
+        );
+      }
+
+      function setSttBusy(busy, statusMsg = '') {
+        state.sttRunning = busy;
+        dom.btnSttFastAll.disabled = busy || !state.sourceBuffer;
+        dom.btnSttUnlabeled.disabled = busy || !state.sourceBuffer;
+        dom.btnReslice.disabled = busy || !state.sourceBuffer;
+        dom.btnSttStop.classList.toggle('hidden', !busy);
+        dom.sttProgressBox.classList.toggle('hidden', !busy);
+        if (busy && statusMsg) dom.sttStatusLog.textContent = statusMsg;
+        updateSttCounters();
+        renderChunksList();
+      }
+
+      function updateSttProgress(done, total, logMsg) {
+        const pct = total > 0 ? clamp((done / total) * 100, 0, 100) : 0;
+        dom.sttProgressFill.style.width = `${pct.toFixed(1)}%`;
+        dom.sttProgressNums.textContent = `${done} / ${total}`;
+        if (logMsg) dom.sttStatusLog.textContent = logMsg;
+      }
+
+      function abortStt() {
+        if (state.sttAbortCtrl) {
+          try { state.sttAbortCtrl.abort(); } catch (_) {}
+          state.sttAbortCtrl = null;
+        }
+      }
+
+      /**
+       * Calls POST https://openrouter.ai/api/v1/audio/transcriptions with JSON body.
+       */
+      async function callOpenRouterTranscription({ apiKey, model, language, base64Wav, responseFormat, signal }) {
+        const resp = await fetch('https://openrouter.ai/api/v1/audio/transcriptions', {
+          method: 'POST',
+          headers: {
+            'Authorization': `Bearer ${apiKey}`,
+            'Content-Type': 'application/json',
+            'HTTP-Referer': window.location.origin || 'https://localhost',
+            'X-Title': 'WK Fish Audio Sample Lab v4'
+          },
+          body: JSON.stringify({
+            model,
+            input_audio: {
+              data: base64Wav,
+              format: 'wav'
+            },
+            language,
+            response_format: responseFormat
+          }),
+          signal
+        });
+
+        const rawText = await resp.text();
+        let data = null;
+        try { data = JSON.parse(rawText); } catch (_) {}
+
+        if (!resp.ok) {
+          const errMsg = data?.error?.message || (data ? JSON.stringify(data) : rawText.slice(0, 320)) || resp.statusText;
+          const err = new Error(`OpenRouter HTTP ${resp.status}: ${errMsg}`);
+          err.status = resp.status;
+          err.rawJson = data;
+          throw err;
+        }
+
+        addSttCostFromResponse(data);
+        return data || { text: rawText };
+      }
+
+      function extractTextFromSttResponse(data) {
+        if (!data) return '';
+        if (typeof data.text === 'string' && data.text.trim()) {
+          return cleanText(data.text);
+        }
+        if (Array.isArray(data.segments) && data.segments.length > 0) {
+          return cleanText(data.segments.map(s => s.text || '').join(' '));
+        }
+        return '';
+      }
+
+      function mapVerboseSegmentsToChunks(segments, windowOffset, targetChunks) {
+        const buckets = new Map(targetChunks.map(c => [c.uid, []]));
+        for (const seg of segments) {
+          const txt = cleanText(seg?.text || '');
+          if (!txt) continue;
+          const a0 = windowOffset + (Number(seg.start) || 0);
+          const a1 = windowOffset + (Number(seg.end) || a0 + 0.1);
+          let bestChunk = null;
+          let bestOverlap = 0;
+
+          for (const c of targetChunks) {
+            const ov = Math.min(a1, c.end) - Math.max(a0, c.start);
+            if (ov > bestOverlap) {
+              bestOverlap = ov;
+              bestChunk = c;
+            }
+          }
+
+          if (bestChunk && bestOverlap >= 0.04) {
+            buckets.get(bestChunk.uid).push({ start: a0, txt });
+          }
+        }
+
+        let mappedCount = 0;
+        for (const c of targetChunks) {
+          const arr = buckets.get(c.uid);
+          if (arr && arr.length > 0) {
+            arr.sort((a, b) => a.start - b.start);
+            c.label = arr.map(x => x.txt).join(' ');
+            mappedCount++;
+          }
+        }
+        return mappedCount;
+      }
+
+      /**
+       * Chunk-by-chunk transcription worker pool (concurrency 3, response_format: "json").
+       */
+      async function runChunkByChunkTranscription(chunksToProcess, cfg, signal, reasonPrefix = '') {
+        const total = chunksToProcess.length;
+        if (total === 0) return 0;
+
+        let nextIdx = 0;
+        let completed = 0;
+        let succeeded = 0;
+        const CONCURRENCY = 3;
+
+        updateSttProgress(0, total, `${reasonPrefix}По чанкам (${cfg.model})...`);
+
+        async function worker() {
+          while (!signal.aborted) {
+            const idx = nextIdx++;
+            if (idx >= total) break;
+            const c = chunksToProcess[idx];
+
+            const wavBytes = encodeSliceTo16kWavBytes(state.sourceBuffer, c.start, c.end);
+            const b64 = uint8ToBase64(wavBytes);
+            const data = await callOpenRouterTranscription({
+              apiKey: cfg.apiKey,
+              model: cfg.model,
+              language: cfg.language,
+              base64Wav: b64,
+              responseFormat: 'json',
+              signal
+            });
+
+            const txt = extractTextFromSttResponse(data);
+            if (txt) {
+              c.label = txt;
+              succeeded++;
+            }
+
+            completed++;
+            updateSttProgress(completed, total, `${reasonPrefix}Чанк ${formatChunkNum(c.idx)} готов`);
+            updateSttCounters();
+            renderChunksList();
+          }
+        }
+
+        const workers = [];
+        const poolSize = Math.min(CONCURRENCY, total);
+        for (let w = 0; w < poolSize; w++) {
+          workers.push(worker());
+        }
+        await Promise.all(workers);
+        return succeeded;
+      }
+
+      async function transcribeSingleChunk(uid) {
+        if (state.sttRunning) return;
+        const cfg = validateSttReady();
+        if (!cfg) return;
+
+        const chunk = state.chunks.find(c => c.uid === uid);
+        if (!chunk) return;
+
+        state.sttAbortCtrl = new AbortController();
+        setSttBusy(true, `Чанк ${formatChunkNum(chunk.idx)} (${cfg.model})...`);
+        updateSttProgress(0, 1, `Отправка ${formatChunkNum(chunk.idx)}...`);
+
+        try {
+          const wavBytes = encodeSliceTo16kWavBytes(state.sourceBuffer, chunk.start, chunk.end);
+          const b64 = uint8ToBase64(wavBytes);
+          const data = await callOpenRouterTranscription({
+            apiKey: cfg.apiKey,
+            model: cfg.model,
+            language: cfg.language,
+            base64Wav: b64,
+            responseFormat: 'json',
+            signal: state.sttAbortCtrl.signal
+          });
+          const txt = extractTextFromSttResponse(data);
+          if (txt) {
+            chunk.label = txt;
+            saveTranscriptCacheForFile();
+            showToast(`${formatChunkNum(chunk.idx)}: ${previewWords(txt, 5, 36)}`, 'green');
+          } else {
+            showToast(`${formatChunkNum(chunk.idx)}: модель вернула пустой текст`, 'amber');
+          }
+          updateSttProgress(1, 1, 'Готово');
+        } catch (err) {
+          if (err.name !== 'AbortError') {
+            showSttError(err.message || String(err));
+            showToast('Ошибка OpenRouter STT', 'red');
+          }
+        } finally {
+          state.sttAbortCtrl = null;
+          setSttBusy(false);
+          drawOverviewWaveform();
+        }
+      }
+
+      async function transcribeFastWholeFile() {
+        if (state.sttRunning) return;
+        const cfg = validateSttReady();
+        if (!cfg) return;
+
+        state.sttAbortCtrl = new AbortController();
+        const signal = state.sttAbortCtrl.signal;
+        setSttBusy(true, `Оконная транскрибация (${cfg.model})...`);
+
+        try {
+          const totalDur = state.sourceBuffer.duration;
+          const windows = [];
+          for (let t = 0; t < totalDur; t += FAST_WINDOW_SEC) {
+            windows.push({ start: t, end: Math.min(totalDur, t + FAST_WINDOW_SEC) });
+          }
+
+          let mappedTotal = 0;
+          let needsFallback = false;
+
+          updateSttProgress(0, windows.length, `Окно 1/${windows.length} (verbose_json)...`);
+
+          for (let w = 0; w < windows.length; w++) {
+            if (signal.aborted) break;
+            const win = windows[w];
+            const targetChunks = state.chunks.filter(c => c.end > win.start && c.start < win.end);
+            if (targetChunks.length === 0) {
+              updateSttProgress(w + 1, windows.length, `Окно ${w + 1}/${windows.length} (пусто)`);
+              continue;
+            }
+
+            updateSttProgress(w, windows.length, `Окно ${w + 1}/${windows.length} (${formatTime1(win.start)}–${formatTime1(win.end)})`);
+            const wavBytes = encodeSliceTo16kWavBytes(state.sourceBuffer, win.start, win.end);
+            const b64 = uint8ToBase64(wavBytes);
+
+            let data = null;
+            try {
+              data = await callOpenRouterTranscription({
+                apiKey: cfg.apiKey,
+                model: cfg.model,
+                language: cfg.language,
+                base64Wav: b64,
+                responseFormat: 'verbose_json',
+                signal
+              });
+            } catch (err) {
+              if (err.name === 'AbortError') throw err;
+              if (err.status === 400) {
+                // Seamless fallback when model rejects verbose_json
+                needsFallback = true;
+                break;
+              }
+              throw err;
+            }
+
+            if (!Array.isArray(data?.segments) || data.segments.length === 0) {
+              // Seamless fallback when model omits segments array
+              needsFallback = true;
+              break;
+            }
+
+            mappedTotal += mapVerboseSegmentsToChunks(data.segments, win.start, targetChunks);
+            updateSttProgress(w + 1, windows.length, `Окно ${w + 1}/${windows.length} размечено`);
+            updateSttCounters();
+            renderChunksList();
+            saveTranscriptCacheForFile();
+          }
+
+          if (needsFallback && !signal.aborted) {
+            const remaining = state.chunks.filter(c => !(c.label && c.label.trim()));
+            const fallbackCount = await runChunkByChunkTranscription(
+              remaining,
+              cfg,
+              signal,
+              'Авто-фоллбек (json) · '
+            );
+            saveTranscriptCacheForFile();
+            if (!signal.aborted) {
+              showToast(`Подписано (фоллбек по чанкам): ${mappedTotal + fallbackCount}`, 'green');
+            }
+          } else if (!signal.aborted) {
+            saveTranscriptCacheForFile();
+            showToast(`Подписано реплик: ${mappedTotal}`, 'green');
+          }
+        } catch (err) {
+          if (err.name === 'AbortError') {
+            showToast('Транскрибация остановлена', 'amber');
+          } else {
+            showSttError(err.message || String(err));
+            showToast('Ошибка OpenRouter STT', 'red');
+          }
+        } finally {
+          state.sttAbortCtrl = null;
+          setSttBusy(false);
+          drawOverviewWaveform();
+        }
+      }
+
+      async function transcribeUnlabeledByChunks() {
+        if (state.sttRunning) return;
+        const cfg = validateSttReady();
+        if (!cfg) return;
+
+        const unlabeled = state.chunks.filter(c => !(c.label && c.label.trim()));
+        if (unlabeled.length === 0) {
+          showToast('Все реплики уже подписаны', 'green');
+          return;
+        }
+
+        state.sttAbortCtrl = new AbortController();
+        setSttBusy(true, `Подпись ${unlabeled.length} чанков...`);
+
+        try {
+          const count = await runChunkByChunkTranscription(unlabeled, cfg, state.sttAbortCtrl.signal, '');
+          saveTranscriptCacheForFile();
+          if (!state.sttAbortCtrl.signal.aborted) {
+            showToast(`Подписано реплик: ${count}`, 'green');
+          }
+        } catch (err) {
+          if (err.name === 'AbortError') {
+            showToast('Транскрибация остановлена', 'amber');
+          } else {
+            showSttError(err.message || String(err));
+            showToast('Ошибка OpenRouter STT', 'red');
+          }
+        } finally {
+          state.sttAbortCtrl = null;
+          setSttBusy(false);
+          drawOverviewWaveform();
+        }
+      }
+
+      /* ========================================================================
+         MODULE 02: FULL CHUNK LIST RENDERING (NO PAGINATION)
          ======================================================================== */
       function getActiveSlotIndex() {
         const idx = state.slots.findIndex(s => s.id === state.activeSlotId);
@@ -1902,12 +2651,13 @@
 
       function renderChunksList() {
         const total = state.chunks.length;
-        dom.mod02Meta.textContent = `Найдено реплик: ${total}`;
-        dom.chunkTotalBadge.textContent = `Найдено реплик: ${total}`;
+        dom.mod02Meta.textContent = `Реплик: ${total}`;
+        dom.chunkCountLabel.textContent = `Найдено реплик: ${total}`;
 
         const activeIdx = getActiveSlotIndex();
         const activeNum = formatSlotNum(activeIdx);
-        dom.activeTargetReadout.textContent = `Цель: Слот #${activeNum}`;
+        const activeSlot = state.slots[activeIdx];
+        dom.activeSlotBadge.textContent = `Активный слот: #${activeNum}${activeSlot ? ' ' + activeSlot.role : ''}`;
 
         if (!state.sourceBuffer) {
           dom.chunksList.innerHTML = '<div class="empty-state">Загрузи аудиофайл в Модуле 01 — здесь появятся все обнаруженные реплики.</div>';
@@ -1916,49 +2666,53 @@
 
         const q = (state.searchQuery || '').trim().toLowerCase();
         const cleanNum = q.startsWith('#') ? q.slice(1) : q;
-        const isNum = /^\d+$/.test(cleanNum);
+        const isNumQuery = /^\d+$/.test(cleanNum);
 
-        const list = !q ? state.chunks : state.chunks.filter(c => {
+        const filtered = !q ? state.chunks : state.chunks.filter(c => {
           const numStr = String(c.idx);
           const padStr = String(c.idx).padStart(3, '0');
-          if (isNum && (numStr === cleanNum || padStr.includes(cleanNum) || numStr.includes(cleanNum))) return true;
-          if (c.label && c.label.toLowerCase().includes(q)) return true;
+          if (isNumQuery && (numStr === cleanNum || padStr.includes(cleanNum) || numStr.includes(cleanNum))) {
+            return true;
+          }
+          if (c.label && c.label.toLowerCase().includes(q)) {
+            return true;
+          }
           return false;
         });
 
-        if (list.length === 0) {
-          dom.chunksList.innerHTML = '<div class="empty-state">Ничего не найдено. Очисти поиск или измени порог тишины в Модуле 01.</div>';
+        if (filtered.length === 0) {
+          dom.chunksList.innerHTML = '<div class="empty-state">По запросу ничего не найдено.</div>';
           return;
         }
 
         const frag = document.createDocumentFragment();
         const fullLen = state.chunks.length;
 
-        for (let i = 0; i < list.length; i++) {
-          const c = list[i];
+        for (let i = 0; i < filtered.length; i++) {
+          const c = filtered[i];
           const posInFull = state.chunks.indexOf(c);
           const canMerge = posInFull >= 0 && posInFull < fullLen - 1;
           const isPlaying = state.playback.mode === 'chunk' && state.playback.targetId === c.uid;
           const durStr = (c.end - c.start).toFixed(1);
-          const preview = previewPhrase(c.label, 6, 48);
+          const preview = previewWords(c.label, 6, 48);
 
           const row = document.createElement('div');
           row.className = 'chunk-row' + (isPlaying ? ' playing' : '');
 
+          const labelHtml = preview
+            ? `<span class="chunk-num-tag">${formatChunkNum(c.idx)}</span> — ${escapeHtml(preview)}`
+            : `<span class="chunk-num-tag">${formatChunkNum(c.idx)}</span> — <span class="chunk-unlabeled">[нет текста] ${formatTime1(c.start)}–${formatTime1(c.end)} (${durStr}с)</span>`;
+
           row.innerHTML = `
-            <div class="chunk-title-line">
-              <span class="chunk-num-tag">${formatChunkNum(c.idx)}</span> — ${
-                preview
-                  ? escapeHtml(preview)
-                  : '<span class="chunk-unlabeled">(без подписи)</span>'
-              }
+            <div class="chunk-top">
+              <div class="chunk-title-line">${labelHtml}</div>
+              <span class="dur-pill">${durStr}с</span>
             </div>
-            <div class="chunk-sub-line">${formatMMSS1(c.start)} – ${formatMMSS1(c.end)} • ${durStr}s</div>
             <div class="chunk-actions">
-              <button class="btn btn-xs ${isPlaying ? 'btn-playing' : ''}" type="button" data-c-play="${c.uid}">${isPlaying ? '■' : '▶'}</button>
-              <button class="btn btn-xs" type="button" data-c-merge="${c.uid}" ${canMerge ? '' : 'disabled'}>🔗 +След.</button>
+              <button class="btn btn-xs ${isPlaying ? 'btn-playing' : ''}" type="button" data-c-play="${c.uid}" style="min-width:44px;">${isPlaying ? '⏹' : '▶'}</button>
               <button class="btn btn-xs mono" type="button" data-c-stt="${c.uid}" ${state.sttRunning ? 'disabled' : ''}>Aa</button>
-              <button class="btn btn-xs btn-amber" type="button" data-c-assign="${c.uid}">+ В слот #${activeNum}</button>
+              <button class="btn btn-xs" type="button" data-c-merge="${c.uid}" ${canMerge ? '' : 'disabled'}>🔗 +След.</button>
+              <button class="btn btn-xs btn-orange" type="button" data-c-assign="${c.uid}" style="margin-left:auto;">+ В слот</button>
             </div>
           `;
           frag.appendChild(row);
@@ -1979,375 +2733,20 @@
         cur.end = nxt.end;
         cur.label = [cur.label, nxt.label].map(s => (s || '').trim()).filter(Boolean).join(' ');
         state.chunks.splice(pos + 1, 1);
-        for (let i = 0; i < state.chunks.length; i++) state.chunks[i].idx = i + 1;
+        for (let i = 0; i < state.chunks.length; i++) {
+          state.chunks[i].idx = i + 1;
+        }
 
         dom.statChunks.textContent = String(state.chunks.length);
+        saveTranscriptCacheForFile();
         updateSttCounters();
         renderChunksList();
         drawOverviewWaveform();
-        showToast(`Склеено в ${formatChunkNum(cur.idx)} (${(cur.end - cur.start).toFixed(1)}s)`, 'emerald');
+        showToast(`Склеено в ${formatChunkNum(cur.idx)} (${(cur.end - cur.start).toFixed(1)}с)`, 'green');
       }
 
       /* ========================================================================
-         STT ENGINE (16 kHz MONO WAV + 4 PROVIDERS)
-         ======================================================================== */
-      function exportSegmentTo16kWav(srcBuf, startSec, endSec) {
-        const srcSr = srcBuf.sampleRate;
-        const iStart = clamp(Math.floor(startSec * srcSr), 0, srcBuf.length);
-        const iEnd = clamp(Math.ceil(endSec * srcSr), iStart + 1, srcBuf.length);
-        const ch0 = srcBuf.getChannelData(0);
-        const ch1 = srcBuf.numberOfChannels > 1 ? srcBuf.getChannelData(1) : null;
-
-        const ratio = srcSr / STT_SR;
-        const dstLen = Math.max(1, Math.round((iEnd - iStart) / ratio));
-        const dataSize = dstLen * 2;
-        const buf = new ArrayBuffer(44 + dataSize);
-        const view = new DataView(buf);
-
-        const wStr = (off, s) => { for (let i = 0; i < s.length; i++) view.setUint8(off + i, s.charCodeAt(i)); };
-        wStr(0, 'RIFF');
-        view.setUint32(4, 36 + dataSize, true);
-        wStr(8, 'WAVE');
-        wStr(12, 'fmt ');
-        view.setUint32(16, 16, true);
-        view.setUint16(20, 1, true);
-        view.setUint16(22, 1, true);
-        view.setUint32(24, STT_SR, true);
-        view.setUint32(28, STT_SR * 2, true);
-        view.setUint16(32, 2, true);
-        view.setUint16(34, 16, true);
-        wStr(36, 'data');
-        view.setUint32(40, dataSize, true);
-
-        let off = 44;
-        for (let o = 0; o < dstLen; o++) {
-          const srcPos = o * ratio;
-          const idx0 = Math.floor(srcPos);
-          let sample = 0;
-          if (ratio >= 1.5) {
-            const s0 = iStart + idx0;
-            const s1 = Math.min(iEnd, s0 + Math.ceil(ratio));
-            let acc = 0, cnt = 0;
-            for (let k = s0; k < s1; k++) {
-              acc += ch1 ? (ch0[k] + ch1[k]) * 0.5 : ch0[k];
-              cnt++;
-            }
-            sample = cnt > 0 ? acc / cnt : 0;
-          } else {
-            const frac = srcPos - idx0;
-            const k0 = iStart + idx0;
-            const k1 = Math.min(iEnd - 1, k0 + 1);
-            const v0 = ch1 ? (ch0[k0] + ch1[k0]) * 0.5 : ch0[k0];
-            const v1 = ch1 ? (ch0[k1] + ch1[k1]) * 0.5 : ch0[k1];
-            sample = v0 + (v1 - v0) * frac;
-          }
-          const s = clamp(sample, -1, 1);
-          view.setInt16(off, s < 0 ? Math.round(s * 32768) : Math.round(s * 32767), true);
-          off += 2;
-        }
-        const bytes = new Uint8Array(buf);
-        return { blob: new Blob([bytes], { type: 'audio/wav' }), bytes };
-      }
-
-      function uint8ToBase64(bytes) {
-        let bin = '';
-        const step = 0x8000;
-        for (let i = 0; i < bytes.length; i += step) {
-          bin += String.fromCharCode.apply(null, bytes.subarray(i, Math.min(i + step, bytes.length)));
-        }
-        return btoa(bin);
-      }
-
-      function showSttError(msg) {
-        if (!msg) {
-          dom.sttErrorBox.classList.add('hidden');
-          dom.sttErrorBox.textContent = '';
-          return;
-        }
-        dom.sttErrorBox.textContent = msg;
-        dom.sttErrorBox.classList.remove('hidden');
-      }
-
-      function updateSttCounters() {
-        const total = state.chunks.length;
-        const labeled = state.chunks.filter(c => c.label && c.label.trim()).length;
-        dom.sttCountBadge.textContent = `${labeled} / ${total}`;
-        dom.sttLed.className = 'led ' + (state.sttRunning ? 'amber' : (labeled > 0 && labeled === total ? 'emerald' : (labeled > 0 ? 'amber' : '')));
-      }
-
-      function setSttBusy(busy, label = '') {
-        state.sttRunning = busy;
-        dom.btnSttAll.disabled = busy || !state.sourceBuffer;
-        dom.btnSttClear.disabled = busy || !state.sourceBuffer;
-        dom.btnReslice.disabled = busy || !state.sourceBuffer;
-        dom.btnSttCancel.classList.toggle('hidden', !busy);
-        dom.sttProgressBox.classList.toggle('hidden', !busy);
-        if (busy && label) dom.sttProgressLabel.textContent = label;
-        updateSttCounters();
-        renderChunksList();
-      }
-
-      function updateSttProgress(done, total, label) {
-        const pct = total > 0 ? clamp((done / total) * 100, 0, 100) : 0;
-        dom.sttProgressFill.style.width = `${pct.toFixed(1)}%`;
-        dom.sttProgressNums.textContent = `${done} / ${total}`;
-        if (label) dom.sttProgressLabel.textContent = label;
-      }
-
-      function abortStt() {
-        if (state.sttAbortCtrl) {
-          try { state.sttAbortCtrl.abort(); } catch (_) {}
-          state.sttAbortCtrl = null;
-        }
-      }
-
-      function getSttConfig() {
-        showSttError('');
-        if (!state.sourceBuffer || state.chunks.length === 0) {
-          showSttError('Сначала загрузи аудиофайл.');
-          return null;
-        }
-        const provider = dom.selSttProvider.value;
-        const apiKey = (dom.inpSttKey.value || '').trim();
-        if (!apiKey) {
-          showSttError('Вставь API-ключ для выбранного провайдера.');
-          dom.sttDrawer.classList.remove('collapsed');
-          dom.inpSttKey.focus();
-          return null;
-        }
-        const customModel = (dom.inpSttModel.value || '').trim();
-        return { provider, apiKey, customModel };
-      }
-
-      async function callWhisperApi(provider, apiKey, customModel, wavBlob, signal) {
-        const isGroq = provider === 'groq';
-        const url = isGroq
-          ? 'https://api.groq.com/openai/v1/audio/transcriptions'
-          : 'https://api.openai.com/openai/v1/audio/transcriptions';
-        const model = customModel || (isGroq ? 'whisper-large-v3-turbo' : 'whisper-1');
-
-        const fd = new FormData();
-        fd.append('file', wavBlob, 'audio.wav');
-        fd.append('model', model);
-        fd.append('language', 'ru');
-        fd.append('response_format', 'verbose_json');
-
-        const resp = await fetch(url, {
-          method: 'POST',
-          headers: { 'Authorization': `Bearer ${apiKey}` },
-          body: fd,
-          signal
-        });
-        if (!resp.ok) {
-          const txt = await resp.text().catch(() => '');
-          throw new Error(`HTTP ${resp.status}: ${txt.slice(0, 180) || resp.statusText}`);
-        }
-        return await resp.json();
-      }
-
-      async function callMultimodalApi(provider, apiKey, customModel, wavBytes, signal) {
-        const b64 = uint8ToBase64(wavBytes);
-        if (provider === 'openrouter') {
-          const resp = await fetch('https://openrouter.ai/api/v1/chat/completions', {
-            method: 'POST',
-            headers: {
-              'Authorization': `Bearer ${apiKey}`,
-              'Content-Type': 'application/json',
-              'HTTP-Referer': window.location.origin || 'https://localhost',
-              'X-Title': 'WK Sample Lab v3'
-            },
-            body: JSON.stringify({
-              model: customModel || 'google/gemini-2.5-flash',
-              temperature: 0.1,
-              messages: [{
-                role: 'user',
-                content: [
-                  { type: 'text', text: STT_PROMPT_RU },
-                  { type: 'input_audio', input_audio: { data: b64, format: 'wav' } }
-                ]
-              }]
-            }),
-            signal
-          });
-          if (!resp.ok) {
-            const txt = await resp.text().catch(() => '');
-            throw new Error(`OpenRouter HTTP ${resp.status}: ${txt.slice(0, 180)}`);
-          }
-          const data = await resp.json();
-          const content = data?.choices?.[0]?.message?.content;
-          if (typeof content === 'string') return cleanSttText(content);
-          if (Array.isArray(content)) return cleanSttText(content.map(p => p.text || '').join(' '));
-          return '';
-        }
-
-        const model = customModel || 'gemini-2.5-flash';
-        const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`;
-        const resp = await fetch(url, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            contents: [{
-              parts: [
-                { text: STT_PROMPT_RU },
-                { inlineData: { mimeType: 'audio/wav', data: b64 } }
-              ]
-            }],
-            generationConfig: { temperature: 0.1 }
-          }),
-          signal
-        });
-        if (!resp.ok) {
-          const txt = await resp.text().catch(() => '');
-          throw new Error(`Gemini HTTP ${resp.status}: ${txt.slice(0, 180)}`);
-        }
-        const data = await resp.json();
-        const parts = data?.candidates?.[0]?.content?.parts || [];
-        return cleanSttText(parts.map(p => p.text || '').join(' '));
-      }
-
-      function mapWhisperSegments(whisperJson, winStart, targets) {
-        const segs = Array.isArray(whisperJson?.segments) ? whisperJson.segments : [];
-        if (segs.length === 0) {
-          if (targets.length === 1 && whisperJson?.text) {
-            targets[0].label = cleanSttText(whisperJson.text);
-            return 1;
-          }
-          return 0;
-        }
-        const buckets = new Map(targets.map(c => [c.uid, []]));
-        for (const seg of segs) {
-          const txt = cleanSttText(seg.text || '');
-          if (!txt) continue;
-          const a0 = winStart + (Number(seg.start) || 0);
-          const a1 = winStart + (Number(seg.end) || a0 + 0.1);
-          let best = null, bestOv = 0;
-          for (const c of targets) {
-            const ov = Math.min(a1, c.end) - Math.max(a0, c.start);
-            if (ov > bestOv) { bestOv = ov; best = c; }
-          }
-          if (best && bestOv >= 0.04) buckets.get(best.uid).push({ start: a0, txt });
-        }
-        let count = 0;
-        for (const c of targets) {
-          const arr = buckets.get(c.uid);
-          if (arr && arr.length > 0) {
-            arr.sort((a, b) => a.start - b.start);
-            c.label = arr.map(x => x.txt).join(' ');
-            count++;
-          }
-        }
-        return count;
-      }
-
-      async function transcribeSingleChunk(uid) {
-        if (state.sttRunning) return;
-        const cfg = getSttConfig();
-        if (!cfg) return;
-        const chunk = state.chunks.find(c => c.uid === uid);
-        if (!chunk) return;
-
-        state.sttAbortCtrl = new AbortController();
-        setSttBusy(true, `Чанк ${formatChunkNum(chunk.idx)}...`);
-        updateSttProgress(0, 1, `Чанк ${formatChunkNum(chunk.idx)}`);
-
-        try {
-          const { blob, bytes } = exportSegmentTo16kWav(state.sourceBuffer, chunk.start, chunk.end);
-          if (cfg.provider === 'groq' || cfg.provider === 'openai') {
-            const json = await callWhisperApi(cfg.provider, cfg.apiKey, cfg.customModel, blob, state.sttAbortCtrl.signal);
-            const txt = cleanSttText(json?.text || (json?.segments || []).map(s => s.text).join(' '));
-            if (txt) chunk.label = txt;
-          } else {
-            const txt = await callMultimodalApi(cfg.provider, cfg.apiKey, cfg.customModel, bytes, state.sttAbortCtrl.signal);
-            if (txt) chunk.label = txt;
-          }
-          updateSttProgress(1, 1, 'Готово');
-          showToast(chunk.label ? `${formatChunkNum(chunk.idx)}: ${previewPhrase(chunk.label, 5, 36)}` : 'Пустой ответ STT', 'emerald');
-        } catch (err) {
-          if (err.name !== 'AbortError') showSttError(err.message || 'Ошибка STT');
-        } finally {
-          state.sttAbortCtrl = null;
-          setSttBusy(false);
-          drawOverviewWaveform();
-        }
-      }
-
-      async function transcribeAllChunks() {
-        if (state.sttRunning) return;
-        const cfg = getSttConfig();
-        if (!cfg) return;
-
-        const unlabeled = state.chunks.filter(c => !(c.label && c.label.trim()));
-        if (unlabeled.length === 0) {
-          showToast('Все чанки уже подписаны', 'emerald');
-          return;
-        }
-
-        state.sttAbortCtrl = new AbortController();
-        setSttBusy(true, 'Подпись всех чанков...');
-
-        try {
-          if (cfg.provider === 'groq' || cfg.provider === 'openai') {
-            const totalDur = state.sourceBuffer.duration;
-            const windows = [];
-            for (let t = 0; t < totalDur; t += WHISPER_WINDOW_SEC) {
-              windows.push({ start: t, end: Math.min(totalDur, t + WHISPER_WINDOW_SEC) });
-            }
-            let mapped = 0;
-            updateSttProgress(0, windows.length, 'Whisper: старт');
-            for (let w = 0; w < windows.length; w++) {
-              if (state.sttAbortCtrl.signal.aborted) break;
-              const win = windows[w];
-              const targets = state.chunks.filter(c => c.end > win.start && c.start < win.end);
-              if (targets.length === 0) {
-                updateSttProgress(w + 1, windows.length, `Окно ${w + 1}/${windows.length}`);
-                continue;
-              }
-              updateSttProgress(w, windows.length, `Окно ${w + 1}/${windows.length} (${formatMMSS1(win.start)}–${formatMMSS1(win.end)})`);
-              const { blob } = exportSegmentTo16kWav(state.sourceBuffer, win.start, win.end);
-              const json = await callWhisperApi(cfg.provider, cfg.apiKey, cfg.customModel, blob, state.sttAbortCtrl.signal);
-              mapped += mapWhisperSegments(json, win.start, targets);
-              updateSttProgress(w + 1, windows.length, `Окно ${w + 1}/${windows.length} готово`);
-              updateSttCounters();
-              renderChunksList();
-            }
-            if (!state.sttAbortCtrl.signal.aborted) showToast(`Подписано реплик: ${mapped}`, 'emerald');
-          } else {
-            // Sequential small batches (concurrency 2) for OpenRouter / Gemini
-            let done = 0;
-            const total = unlabeled.length;
-            updateSttProgress(0, total, 'STT батчи...');
-            for (let i = 0; i < total; i += 2) {
-              if (state.sttAbortCtrl.signal.aborted) break;
-              const batch = unlabeled.slice(i, i + 2);
-              await Promise.all(batch.map(async c => {
-                if (state.sttAbortCtrl.signal.aborted) return;
-                const { bytes } = exportSegmentTo16kWav(state.sourceBuffer, c.start, c.end);
-                const txt = await callMultimodalApi(cfg.provider, cfg.apiKey, cfg.customModel, bytes, state.sttAbortCtrl.signal);
-                if (txt) c.label = txt;
-                done++;
-                updateSttProgress(done, total, `Чанк ${formatChunkNum(c.idx)}`);
-                updateSttCounters();
-                renderChunksList();
-              }));
-            }
-            if (!state.sttAbortCtrl.signal.aborted) showToast(`Подписано реплик: ${done}`, 'emerald');
-          }
-        } catch (err) {
-          if (err.name !== 'AbortError') {
-            showSttError(err.message || 'Ошибка STT');
-            showToast('Ошибка STT', 'red');
-          } else {
-            showToast('STT отменён', 'amber');
-          }
-        } finally {
-          state.sttAbortCtrl = null;
-          setSttBusy(false);
-          drawOverviewWaveform();
-        }
-      }
-
-      /* ========================================================================
-         MODULE 03: COLLAPSIBLE ACCORDION SLOTS
+         MODULE 03: ACCORDION SLOTS RECIPE
          ======================================================================== */
       function getFilledSlots() {
         return state.slots.filter(s => s.start != null && s.end != null && isFinite(s.start) && isFinite(s.end) && s.end > s.start);
@@ -2355,14 +2754,13 @@
 
       function getMissingDefaults() {
         const present = new Set(state.slots.map(s => s.defaultKey).filter(Boolean));
-        return ROLE_PRESETS.map((role, i) => ({ defaultKey: `def_${i + 1}`, role }))
-          .filter(d => !present.has(d.defaultKey));
+        return DEFAULT_RECIPE.filter(r => !present.has(r.key));
       }
 
       function updateRecipeMetrics() {
         const filled = getFilledSlots();
-        const pauseSec = parseFloat(dom.rngPauseMs.value) / 1000;
-        let total = filled.length > 0 ? 0.30 : 0;
+        const pauseSec = parseFloat(dom.rngPause.value) / 1000;
+        let total = filled.length > 0 ? 0.28 : 0;
         for (let i = 0; i < filled.length; i++) {
           total += (filled[i].end - filled[i].start);
           if (i < filled.length - 1) total += pauseSec;
@@ -2377,18 +2775,21 @@
 
         if (filled.length === 0) {
           dom.durLed.className = 'led';
-          dom.durZoneText.textContent = 'Цель Fish ICL: 30–48 с';
+          dom.durZoneText.textContent = 'Зелёная зона Fish ICL: 30–48 с';
         } else if (total >= 30 && total <= 48) {
-          dom.durLed.className = 'led emerald';
+          dom.durLed.className = 'led green';
           dom.durMeterFill.classList.add('optimal');
-          dom.durZoneText.textContent = 'ИДЕАЛЬНАЯ ЗОНА (30–48 с)';
+          dom.durZoneText.textContent = 'ЗЕЛЁНАЯ ЗОНА (30–48 с)';
         } else if (total < 30) {
           dom.durLed.className = 'led amber';
-          dom.durZoneText.textContent = `До 30 с не хватает ${(30 - total).toFixed(1)} с`;
+          dom.durZoneText.textContent = `До 30 с нужно ещё ${(30 - total).toFixed(1)} с`;
+        } else if (total <= 52) {
+          dom.durLed.className = 'led orange';
+          dom.durZoneText.textContent = `Чуть выше 48 с (${total.toFixed(1)} с)`;
         } else {
           dom.durLed.className = 'led red';
           dom.durMeterFill.classList.add('over');
-          dom.durZoneText.textContent = `Выше 48 с (+${(total - 48).toFixed(1)} с)`;
+          dom.durZoneText.textContent = `Перебор >52 с (+${(total - 52).toFixed(1)} с)`;
         }
 
         const missing = getMissingDefaults();
@@ -2397,13 +2798,9 @@
           dom.btnRestoreDefaults.textContent = `+ Вернуть удалённые (${missing.length})`;
         }
 
-        const allCollapsed = state.slots.every(s => s.collapsed);
-        dom.btnToggleAllSlots.textContent = allCollapsed ? 'Развернуть все' : 'Свернуть все';
-
         const canExport = Boolean(state.sourceBuffer && filled.length > 0);
         dom.btnBuildPlay.disabled = !canExport;
         dom.btnSaveWav.disabled = !canExport;
-        if (!canExport) dom.mod05Meta.textContent = 'Ждёт слоты';
 
         syncCombinedTranscript(filled);
       }
@@ -2413,14 +2810,14 @@
         if (!state.transcriptManual) {
           dom.combinedTranscript.value = joined;
         }
-        dom.transcriptStats.textContent = `${dom.combinedTranscript.value.trim().length} симв.`;
+        dom.transcriptChars.textContent = `${dom.combinedTranscript.value.trim().length} симв.`;
       }
 
       function updateSlotPlayButtons() {
         dom.slotsList.querySelectorAll('[data-s-play]').forEach(btn => {
           const sid = btn.getAttribute('data-s-play');
           const playing = state.playback.mode === 'slot' && state.playback.targetId === sid;
-          btn.textContent = playing ? '■ Стоп' : '▶ Слушать слот';
+          btn.textContent = playing ? '⏹ Стоп' : '▶ Слушать слот';
           btn.classList.toggle('btn-playing', playing);
         });
       }
@@ -2433,7 +2830,9 @@
           const isActive = s.id === state.activeSlotId;
           const isFilled = s.start != null && s.end != null && s.end > s.start;
           const isPlaying = state.playback.mode === 'slot' && state.playback.targetId === s.id;
-          const phrasePreview = previewPhrase(s.text, 7, 52);
+          const durText = isFilled ? `${(s.end - s.start).toFixed(1)}с` : '0.0с';
+          const phrasePrev = previewWords(s.text, 6, 44);
+          const headerText = phrasePrev || (isFilled ? `${formatTime1(s.start)}–${formatTime1(s.end)}` : '— пусто —');
 
           const card = document.createElement('div');
           card.className = 'slot-acc'
@@ -2441,39 +2840,28 @@
             + (isFilled ? ' filled' : '')
             + (isActive ? ' active-slot' : '');
 
-          const roleOptions = ROLE_PRESETS.map(r =>
-            `<option value="${escapeHtml(r)}" ${s.role === r ? 'selected' : ''}>${escapeHtml(r)}</option>`
-          ).join('');
-
           card.innerHTML = `
             <button class="slot-acc-head" type="button" data-s-toggle="${s.id}">
               <span class="slot-num">${formatSlotNum(idx)}</span>
               <span class="slot-role-badge">${escapeHtml(s.role)}</span>
-              <span class="slot-preview ${phrasePreview ? '' : 'empty'}" data-s-prev="${s.id}">${
-                phrasePreview ? escapeHtml(phrasePreview) : (isFilled ? `${formatMMSS1(s.start)}–${formatMMSS1(s.end)}` : '— пусто —')
-              }</span>
-              <span class="slot-chev">${s.collapsed ? '▸' : '▾'}</span>
+              <span class="slot-preview ${phrasePrev ? '' : 'empty'}" data-s-prev="${s.id}">${escapeHtml(headerText)}</span>
+              <span class="slot-dur-badge">${durText}</span>
             </button>
             <div class="slot-acc-body">
-              <div class="ctrl-grid">
-                <div style="display:flex; flex-direction:column; gap:4px;">
-                  <label class="ctrl-label">Роль (пресет)</label>
-                  <select class="field-select" data-s-role-sel="${s.id}">
-                    ${roleOptions}
-                    ${ROLE_PRESETS.includes(s.role) ? '' : `<option value="${escapeHtml(s.role)}" selected>${escapeHtml(s.role)}</option>`}
-                  </select>
-                </div>
-                <div style="display:flex; flex-direction:column; gap:4px;">
-                  <label class="ctrl-label">Или своё название роли</label>
-                  <input class="field-input" type="text" value="${escapeHtml(s.role)}" data-s-role-inp="${s.id}" />
-                </div>
+              ${s.hint ? `<div class="slot-hint-box">${escapeHtml(s.hint)}</div>` : ''}
+
+              <div class="row-between">
+                <span class="mono" style="font-size:11px; color:var(--text-secondary);">
+                  ${isFilled ? `Отрезок: ${formatTime1(s.start)} – ${formatTime1(s.end)} (${durText})` : 'Фраза не назначена'}
+                </span>
+                <button class="btn btn-xs ${isPlaying ? 'btn-playing' : ''}" type="button" data-s-play="${s.id}" ${(!state.sourceBuffer || !isFilled) ? 'disabled' : ''}>${isPlaying ? '⏹ Стоп' : '▶ Слушать слот'}</button>
               </div>
 
               <div class="trim-grid">
                 <div class="trim-box">
                   <div class="row-between">
                     <span class="mono" style="font-size:10px; color:var(--text-muted);">СТАРТ (сек)</span>
-                    <span class="mono" style="font-size:10.5px; color:var(--text-secondary);">${formatMMSS1(s.start)}</span>
+                    <span class="mono" style="font-size:10.5px; color:var(--text-secondary);">${formatTime1(s.start)}</span>
                   </div>
                   <div class="trim-row">
                     <button class="btn btn-xs mono" type="button" data-s-trim="${s.id}:start:-0.05" ${isFilled ? '' : 'disabled'}>-0.05</button>
@@ -2484,7 +2872,7 @@
                 <div class="trim-box">
                   <div class="row-between">
                     <span class="mono" style="font-size:10px; color:var(--text-muted);">КОНЕЦ (сек)</span>
-                    <span class="mono" style="font-size:10.5px; color:var(--text-secondary);">${formatMMSS1(s.end)}</span>
+                    <span class="mono" style="font-size:10.5px; color:var(--text-secondary);">${formatTime1(s.end)}</span>
                   </div>
                   <div class="trim-row">
                     <button class="btn btn-xs mono" type="button" data-s-trim="${s.id}:end:-0.05" ${isFilled ? '' : 'disabled'}>-0.05</button>
@@ -2494,17 +2882,16 @@
                 </div>
               </div>
 
-              <textarea class="field-textarea" rows="2" data-s-text="${s.id}" placeholder="Текст реплики с нужной пунктуацией (. ! ?)...">${escapeHtml(s.text)}</textarea>
+              <textarea class="field-textarea" rows="2" data-s-text="${s.id}" placeholder="Точный текст реплики для Fish Audio (с . ! ?)...">${escapeHtml(s.text)}</textarea>
 
               <div class="row-between">
                 <div class="toolbar-row">
-                  <button class="btn btn-xs ${isPlaying ? 'btn-playing' : ''}" type="button" data-s-play="${s.id}" ${(!state.sourceBuffer || !isFilled) ? 'disabled' : ''}>${isPlaying ? '■ Стоп' : '▶ Слушать слот'}</button>
-                  <button class="btn btn-xs" type="button" data-s-clear="${s.id}" ${(!isFilled && !s.text) ? 'disabled' : ''}>Очистить</button>
+                  <button class="btn btn-xs mono" type="button" data-s-move="${s.id}:-1" ${idx === 0 ? 'disabled' : ''}>↑ Вверх</button>
+                  <button class="btn btn-xs mono" type="button" data-s-move="${s.id}:1" ${idx === total - 1 ? 'disabled' : ''}>↓ Вниз</button>
                 </div>
                 <div class="toolbar-row">
-                  <button class="btn btn-xs mono" type="button" data-s-move="${s.id}:-1" ${idx === 0 ? 'disabled' : ''}>↑</button>
-                  <button class="btn btn-xs mono" type="button" data-s-move="${s.id}:1" ${idx === total - 1 ? 'disabled' : ''}>↓</button>
-                  <button class="btn btn-xs btn-danger mono" type="button" data-s-del="${s.id}" ${total <= 1 ? 'disabled' : ''}>✕</button>
+                  <button class="btn btn-xs" type="button" data-s-clear="${s.id}" ${(!isFilled && !s.text) ? 'disabled' : ''}>Очистить</button>
+                  <button class="btn btn-xs btn-danger" type="button" data-s-del="${s.id}" ${total <= 1 ? 'disabled' : ''}>✕ Удалить</button>
                 </div>
               </div>
             </div>
@@ -2517,35 +2904,44 @@
       }
 
       /* ========================================================================
-         MODULE 04 & 05: MASTER DSP RENDER & iOS-FRIENDLY EXPORT
+         MODULE 04 & 05: MASTER DSP RENDERING & IOS-SAFE WAV SAVE
          ======================================================================== */
-      function markRenderDirty() {
+      function invalidateRenderedWav() {
         state.isRenderDirty = true;
-        dom.iosSaveHint.classList.add('hidden');
         dom.btnSaveWav.textContent = '📤 Сохранить WAV';
-        if (getFilledSlots().length > 0 && state.sourceBuffer) {
+        dom.btnSaveWav.classList.remove('btn-amber');
+        dom.btnSaveWav.classList.add('btn-green');
+        dom.linkDirectDownload.classList.add('hidden');
+        if (state.sourceBuffer && getFilledSlots().length > 0) {
           dom.mod05Meta.textContent = 'Нужна сборка';
+        } else {
+          dom.mod05Meta.textContent = '44.1 kHz Mono';
         }
       }
 
-      function measureRms(srcBuf, startSec, endSec) {
+      function measureActiveRms(srcBuf, startSec, endSec) {
         const sr = srcBuf.sampleRate;
         const i0 = clamp(Math.floor(startSec * sr), 0, srcBuf.length);
         const i1 = clamp(Math.ceil(endSec * sr), i0 + 1, srcBuf.length);
         const ch0 = srcBuf.getChannelData(0);
         const ch1 = srcBuf.numberOfChannels > 1 ? srcBuf.getChannelData(1) : null;
-        let aSq = 0, aCnt = 0, allSq = 0, allCnt = 0;
+
+        let actSq = 0, actCnt = 0, allSq = 0, allCnt = 0;
         for (let i = i0; i < i1; i++) {
           const s = ch1 ? (ch0[i] + ch1[i]) * 0.5 : ch0[i];
           const sq = s * s;
-          allSq += sq; allCnt++;
-          if (Math.abs(s) > 0.01) { aSq += sq; aCnt++; }
+          allSq += sq;
+          allCnt++;
+          if (Math.abs(s) > 0.01) {
+            actSq += sq;
+            actCnt++;
+          }
         }
-        if (aCnt > 80) return Math.sqrt(aSq / aCnt);
+        if (actCnt > 80) return Math.sqrt(actSq / actCnt);
         return allCnt > 0 ? Math.sqrt(allSq / allCnt) : 0;
       }
 
-      function extractSlotClip(offlineCtx, srcBuf, startSec, endSec, targetRmsLin) {
+      function extractNormalizedClip(offlineCtx, srcBuf, startSec, endSec, targetRmsLin, fadeSec) {
         const sr = srcBuf.sampleRate;
         const i0 = clamp(Math.floor(startSec * sr), 0, srcBuf.length);
         const i1 = clamp(Math.ceil(endSec * sr), i0 + 1, srcBuf.length);
@@ -2553,12 +2949,12 @@
         const ch0 = srcBuf.getChannelData(0);
         const ch1 = srcBuf.numberOfChannels > 1 ? srcBuf.getChannelData(1) : null;
 
-        const rms = measureRms(srcBuf, startSec, endSec);
+        const rms = measureActiveRms(srcBuf, startSec, endSec);
         const gain = rms > 0.0005 ? clamp(targetRmsLin / rms, 0.25, 4.0) : 1.0;
 
         const outBuf = offlineCtx.createBuffer(1, len, sr);
         const out = outBuf.getChannelData(0);
-        const fadeN = Math.min(Math.floor(EDGE_FADE_SEC * sr), Math.floor(len / 2));
+        const fadeN = Math.min(Math.floor(fadeSec * sr), Math.floor(len / 2));
 
         for (let i = 0; i < len; i++) {
           const k = i0 + i;
@@ -2573,7 +2969,10 @@
         return outBuf;
       }
 
-      function createNoiseBed(offlineCtx, totalSamples, levelDb) {
+      /**
+       * Subtle pink-ish natural room noise floor so Fish Audio never sees digital -inf silence.
+       */
+      function createPinkNoiseFloor(offlineCtx, totalSamples, levelDb) {
         const buf = offlineCtx.createBuffer(1, totalSamples, TARGET_SR);
         const data = buf.getChannelData(0);
         const amp = Math.pow(10, levelDb / 20);
@@ -2583,25 +2982,25 @@
           b0 = 0.997 * b0 + w * 0.029;
           b1 = 0.985 * b1 + w * 0.032;
           b2 = 0.950 * b2 + w * 0.048;
-          lp = lp + 0.2 * ((b0 + b1 + b2 + w * 0.015) - lp);
+          lp = lp + 0.22 * ((b0 + b1 + b2 + w * 0.015) - lp);
           data[i] = lp * amp;
         }
         return buf;
       }
 
-      function limitAndMeasure(audioBuffer) {
+      function applyLimiterAndMeasure(audioBuffer) {
         const data = audioBuffer.getChannelData(0);
         const knee = 0.78;
         const ceil = LIMITER_CEILING;
-        const head = ceil - knee;
+        const headroom = ceil - knee;
         let maxAbs = 0, sumSq = 0;
 
         for (let i = 0; i < data.length; i++) {
           let s = data[i];
           const a = Math.abs(s);
           if (a > knee) {
-            const lim = knee + head * Math.tanh((a - knee) / head);
-            s = s < 0 ? -lim : lim;
+            const limited = knee + headroom * Math.tanh((a - knee) / headroom);
+            s = s < 0 ? -limited : limited;
           }
           s = clamp(s, -ceil, ceil);
           data[i] = s;
@@ -2609,6 +3008,7 @@
           if (aa > maxAbs) maxAbs = aa;
           sumSq += s * s;
         }
+
         const rms = Math.sqrt(sumSq / Math.max(1, data.length));
         return {
           rmsDb: rms > 1e-7 ? 20 * Math.log10(rms) : -100,
@@ -2649,12 +3049,6 @@
         return new Blob([buf], { type: 'audio/wav' });
       }
 
-      function getSanitizedFilename() {
-        let name = (dom.inpExportName.value || '').trim() || 'wk_fish_sample_44k.wav';
-        if (!name.toLowerCase().endsWith('.wav')) name += '.wav';
-        return name;
-      }
-
       async function buildMasterWav() {
         const filled = getFilledSlots();
         if (!state.sourceBuffer || filled.length === 0) {
@@ -2663,14 +3057,15 @@
         }
 
         dom.mod05Meta.textContent = 'Рендер...';
-        const targetRmsLin = Math.pow(10, parseFloat(dom.rngRmsTarget.value) / 20);
-        const pauseSec = parseFloat(dom.rngPauseMs.value) / 1000;
-        const bassFreq = parseFloat(dom.rngBassFreq.value);
-        const bassGain = parseFloat(dom.rngBassGain.value);
+        const targetRmsLin = Math.pow(10, parseFloat(dom.rngRms.value) / 20);
+        const pauseSec = parseFloat(dom.rngPause.value) / 1000;
+        const noiseDb = parseFloat(dom.rngNoise.value);
+        const fadeSec = parseFloat(dom.rngFade.value) / 1000;
+        const bassGain = parseFloat(dom.rngBass.value);
         const compThresh = parseFloat(dom.rngCompThresh.value);
         const compRatio = parseFloat(dom.rngCompRatio.value);
 
-        const lead = 0.12, tail = 0.18;
+        const lead = 0.12, tail = 0.16;
         let totalSec = lead + tail;
         for (let i = 0; i < filled.length; i++) {
           totalSec += (filled[i].end - filled[i].start);
@@ -2682,48 +3077,49 @@
         const offlineCtx = new OfflineCtx(1, totalSamples, TARGET_SR);
 
         const mixBus = offlineCtx.createGain();
-        let node = mixBus;
+        let chainNode = mixBus;
 
-        if (bassGain > 0) {
+        // Low-shelf EQ at 95 Hz
+        if (bassGain !== 0) {
           const shelf = offlineCtx.createBiquadFilter();
           shelf.type = 'lowshelf';
-          shelf.frequency.value = bassFreq;
+          shelf.frequency.value = 95;
           shelf.gain.value = bassGain;
-          node.connect(shelf);
-          node = shelf;
+          chainNode.connect(shelf);
+          chainNode = shelf;
         }
 
+        // DynamicsCompressorNode
         const comp = offlineCtx.createDynamicsCompressor();
         comp.threshold.value = compThresh;
         comp.knee.value = 6;
         comp.ratio.value = compRatio;
         comp.attack.value = 0.010;
         comp.release.value = 0.120;
-        node.connect(comp);
+        chainNode.connect(comp);
         comp.connect(offlineCtx.destination);
 
-        // -60 dB natural room noise floor
+        // Room noise floor bed
         const noiseSrc = offlineCtx.createBufferSource();
-        noiseSrc.buffer = createNoiseBed(offlineCtx, totalSamples, NOISE_FLOOR_DB);
+        noiseSrc.buffer = createPinkNoiseFloor(offlineCtx, totalSamples, noiseDb);
         noiseSrc.connect(mixBus);
         noiseSrc.start(0);
 
+        // Schedule normalized, edge-faded clips
         let cursor = lead;
         for (let i = 0; i < filled.length; i++) {
           const s = filled[i];
-          const clip = extractSlotClip(offlineCtx, state.sourceBuffer, s.start, s.end, targetRmsLin);
+          const clipBuf = extractNormalizedClip(offlineCtx, state.sourceBuffer, s.start, s.end, targetRmsLin, fadeSec);
           const src = offlineCtx.createBufferSource();
-          src.buffer = clip;
+          src.buffer = clipBuf;
           src.connect(mixBus);
           src.start(cursor);
           cursor += (s.end - s.start) + pauseSec;
         }
 
         const rendered = await offlineCtx.startRendering();
-        const stats = limitAndMeasure(rendered);
+        const metrics = applyLimiterAndMeasure(rendered);
         const wavBlob = encodeWav44kMono(rendered);
-        const filename = getSanitizedFilename();
-        const wavFile = new File([wavBlob], filename, { type: 'audio/wav' });
 
         if (state.renderedWavUrl) {
           URL.revokeObjectURL(state.renderedWavUrl);
@@ -2731,19 +3127,18 @@
         const wavUrl = URL.createObjectURL(wavBlob);
 
         state.renderedWavBlob = wavBlob;
-        state.renderedWavFile = wavFile;
         state.renderedWavUrl = wavUrl;
         state.isRenderDirty = false;
 
-        dom.masterAudioPlayer.src = wavUrl;
+        dom.masterPlayer.src = wavUrl;
         dom.linkDirectDownload.href = wavUrl;
-        dom.linkDirectDownload.download = filename;
+        dom.linkDirectDownload.download = WAV_FILENAME;
         dom.linkDirectDownload.classList.remove('hidden');
 
         const mb = (wavBlob.size / (1024 * 1024)).toFixed(2);
-        dom.renderStatsText.textContent = `${rendered.duration.toFixed(2)}s • ${mb} МБ • RMS ${stats.rmsDb.toFixed(1)} dB • Peak ${stats.peakDb.toFixed(1)} dBTP`;
+        dom.renderMetrics.textContent = `${rendered.duration.toFixed(2)}с • ${mb} МБ • RMS ${metrics.rmsDb.toFixed(1)} dBFS • Peak ${metrics.peakDb.toFixed(1)} dBFS`;
         dom.mod05Meta.textContent = `Готов (${mb} МБ)`;
-        return wavFile;
+        return wavBlob;
       }
 
       function triggerDirectDownload(url, filename) {
@@ -2756,77 +3151,70 @@
       }
 
       /**
-       * iOS-friendly save handler:
-       * If already rendered (!isRenderDirty), invokes navigator.share synchronously inside click gesture.
-       * If dirty, renders first, attempts share, and catches iOS NotAllowedError cleanly.
+       * iOS Safari user-gesture compliant WAV save handler:
+       * - If cached: invokes navigator.share synchronously inside the tap handler.
+       * - If not cached: renders first, caches, and updates button to ask for an instant 2nd tap.
        */
-      function handleSaveWavClick() {
-        const filename = getSanitizedFilename();
-
+      function handleSaveWavTap() {
         if (!state.isRenderDirty && state.renderedWavBlob && state.renderedWavUrl) {
-          const fileToShare = new File([state.renderedWavBlob], filename, { type: 'audio/wav' });
-          state.renderedWavFile = fileToShare;
-          dom.linkDirectDownload.download = filename;
-
-          if (navigator.canShare && navigator.canShare({ files: [fileToShare] })) {
-            navigator.share({ files: [fileToShare], title: filename })
-              .then(() => {
-                dom.iosSaveHint.classList.add('hidden');
-                dom.btnSaveWav.textContent = '📤 Сохранить WAV';
-                showToast('Меню сохранения открыто', 'emerald');
-              })
-              .catch(err => {
-                if (err && err.name !== 'AbortError') {
-                  triggerDirectDownload(state.renderedWavUrl, filename);
-                }
-              });
+          const wavFile = new File([state.renderedWavBlob], WAV_FILENAME, { type: 'audio/wav' });
+          if (navigator.canShare && navigator.canShare({ files: [wavFile] })) {
+            navigator.share({
+              files: [wavFile],
+              title: 'WK Fish Audio Sample'
+            }).then(() => {
+              dom.btnSaveWav.textContent = '📤 Сохранить WAV';
+              dom.btnSaveWav.classList.remove('btn-amber');
+              dom.btnSaveWav.classList.add('btn-green');
+              showToast('Меню сохранения открыто', 'green');
+            }).catch(err => {
+              if (err && err.name !== 'AbortError') {
+                triggerDirectDownload(state.renderedWavUrl, WAV_FILENAME);
+              }
+            });
           } else {
-            triggerDirectDownload(state.renderedWavUrl, filename);
-            showToast('Файл отправлен на скачивание', 'emerald');
+            triggerDirectDownload(state.renderedWavUrl, WAV_FILENAME);
+            showToast('WAV отправлен на скачивание', 'green');
           }
           return;
         }
 
-        // Needs render first (async)
+        // Not rendered yet — render first, then prompt instant 2nd tap for synchronous Web Share
+        dom.btnSaveWav.disabled = true;
+        dom.btnSaveWav.textContent = '⏳ Сборка WAV...';
+
         (async () => {
           try {
-            const wavFile = await buildMasterWav();
-            if (!wavFile) return;
-
-            if (navigator.canShare && navigator.canShare({ files: [wavFile] })) {
-              try {
-                await navigator.share({ files: [wavFile], title: wavFile.name });
-                dom.iosSaveHint.classList.add('hidden');
-                dom.btnSaveWav.textContent = '📤 Сохранить WAV';
-              } catch (err) {
-                if (err && err.name === 'NotAllowedError') {
-                  // iOS expired user gesture during async render -> prompt clean 2nd tap
-                  dom.btnSaveWav.textContent = '✅ WAV готов — тапни ещё раз для сохранения';
-                  dom.iosSaveHint.classList.remove('hidden');
-                  showToast('WAV собран! Нажми «Сохранить WAV» ещё раз', 'amber');
-                } else if (err && err.name !== 'AbortError') {
-                  triggerDirectDownload(state.renderedWavUrl, wavFile.name);
-                }
-              }
-            } else {
-              triggerDirectDownload(state.renderedWavUrl, wavFile.name);
-              showToast('WAV собран и скачан', 'emerald');
+            const blob = await buildMasterWav();
+            if (!blob) {
+              dom.btnSaveWav.textContent = '📤 Сохранить WAV';
+              return;
             }
+            dom.btnSaveWav.textContent = '✅ WAV готов — тапни ещё раз для сохранения';
+            dom.btnSaveWav.classList.remove('btn-green');
+            dom.btnSaveWav.classList.add('btn-amber');
+            showToast('WAV собран — тапни кнопку ещё раз', 'amber');
           } catch (err) {
             console.error(err);
-            showToast('Ошибка сборки WAV', 'red');
+            dom.btnSaveWav.textContent = '📤 Сохранить WAV';
+            showToast('Ошибка рендера WAV', 'red');
+          } finally {
+            dom.btnSaveWav.disabled = false;
           }
         })();
       }
 
       /* ========================================================================
-         LAYOUT PERSISTENCE (INDEXEDDB + LOCALSTORAGE FALLBACK + JSON BACKUP)
+         INDEXEDDB WORKSPACE PERSISTENCE & JSON BACKUP
          ======================================================================== */
-      function buildLayoutPayload() {
+      function buildWorkspaceMeta() {
+        saveTranscriptCacheForFile();
         return {
-          version: 3,
-          savedAt: nowHHMM(),
+          version: 4,
+          savedAt: nowHHMMSS(),
           fileName: state.sourceFileName,
+          fileSize: state.sourceFileSize,
+          fileType: state.sourceFileType,
           slicer: {
             thresh: Number(dom.rngThresh.value),
             minGap: Number(dom.rngMinGap.value),
@@ -2834,22 +3222,24 @@
             pad: Number(dom.rngPad.value)
           },
           dsp: {
-            rmsTarget: Number(dom.rngRmsTarget.value),
-            pauseMs: Number(dom.rngPauseMs.value),
-            bassFreq: Number(dom.rngBassFreq.value),
-            bassGain: Number(dom.rngBassGain.value),
+            rms: Number(dom.rngRms.value),
+            pause: Number(dom.rngPause.value),
+            noise: Number(dom.rngNoise.value),
+            fade: Number(dom.rngFade.value),
+            bass: Number(dom.rngBass.value),
             compThresh: Number(dom.rngCompThresh.value),
             compRatio: Number(dom.rngCompRatio.value)
           },
-          exportName: dom.inpExportName.value,
+          sttLang: dom.inpSttLang.value,
           chunks: state.chunks,
+          transcriptsMap: state.transcriptsMap,
           slots: state.slots,
           activeSlotId: state.activeSlotId,
           customSlotSeq: state.customSlotSeq
         };
       }
 
-      function applyLayoutPayload(data) {
+      function applyWorkspaceMeta(data) {
         if (!data || typeof data !== 'object') return;
 
         if (data.slicer) {
@@ -2859,16 +3249,20 @@
           if (data.slicer.pad != null) dom.rngPad.value = data.slicer.pad;
         }
         if (data.dsp) {
-          if (data.dsp.rmsTarget != null) dom.rngRmsTarget.value = data.dsp.rmsTarget;
-          if (data.dsp.pauseMs != null) dom.rngPauseMs.value = data.dsp.pauseMs;
-          if (data.dsp.bassFreq != null) dom.rngBassFreq.value = data.dsp.bassFreq;
-          if (data.dsp.bassGain != null) dom.rngBassGain.value = data.dsp.bassGain;
+          if (data.dsp.rms != null) dom.rngRms.value = data.dsp.rms;
+          if (data.dsp.pause != null) dom.rngPause.value = data.dsp.pause;
+          if (data.dsp.noise != null) dom.rngNoise.value = data.dsp.noise;
+          if (data.dsp.fade != null) dom.rngFade.value = data.dsp.fade;
+          if (data.dsp.bass != null) dom.rngBass.value = data.dsp.bass;
           if (data.dsp.compThresh != null) dom.rngCompThresh.value = data.dsp.compThresh;
           if (data.dsp.compRatio != null) dom.rngCompRatio.value = data.dsp.compRatio;
         }
-        if (data.exportName) dom.inpExportName.value = data.exportName;
+        if (data.sttLang) dom.inpSttLang.value = data.sttLang;
+        syncSliderLabels();
 
-        syncAllSliderLabels();
+        if (data.transcriptsMap && typeof data.transcriptsMap === 'object') {
+          state.transcriptsMap = data.transcriptsMap;
+        }
 
         if (Array.isArray(data.chunks)) {
           state.chunks = data.chunks.map((c, i) => ({
@@ -2876,7 +3270,7 @@
             idx: i + 1,
             start: Number(c.start),
             end: Number(c.end),
-            label: String(c.label || '')
+            label: String(c.label || state.transcriptsMap[chunkKey(c.start, c.end)] || '')
           }));
           state.nextChunkUid = state.chunks.reduce((m, c) => Math.max(m, c.uid), 0) + 1;
         }
@@ -2886,6 +3280,7 @@
             id: s.id || `slot_${i + 1}`,
             defaultKey: s.defaultKey || null,
             role: s.role || `СЛОТ #${i + 1}`,
+            hint: s.hint || '',
             start: s.start != null ? Number(s.start) : null,
             end: s.end != null ? Number(s.end) : null,
             text: String(s.text || ''),
@@ -2901,83 +3296,75 @@
         renderChunksList();
         updateSttCounters();
         updateRecipeMetrics();
-        markRenderDirty();
+        invalidateRenderedWav();
       }
 
-      async function saveLayoutNow() {
-        const payload = buildLayoutPayload();
-        lsSet(LS_META_KEY, JSON.stringify(payload));
-
+      async function saveLayoutToIndexedDB() {
+        const meta = buildWorkspaceMeta();
         try {
-          await idbPut('layout_meta', payload);
-          if (state.sourceFileBlob) {
-            await idbPut('source_audio', {
-              blob: state.sourceFileBlob,
-              fileName: state.sourceFileName
+          await idbPut('workspace_meta', meta);
+          if (state.sourceRawBuffer) {
+            await idbPut('workspace_audio', {
+              arrayBuffer: state.sourceRawBuffer,
+              fileName: state.sourceFileName,
+              fileType: state.sourceFileType
             });
           }
-          setSaveStatus(`Сохранено ${payload.savedAt}`, 'emerald');
-          showToast('Лэйаут и аудио сохранены', 'emerald');
+          setTopStatus(`Сохранено в ${meta.savedAt}`, 'green');
+          showToast(`Лэйаут сохранён (${meta.savedAt})`, 'green');
         } catch (err) {
-          console.warn('IDB save fallback:', err);
-          setSaveStatus(`Сохранено (мета) ${payload.savedAt}`, 'amber');
-          showToast('Лэйаут сохранён в localStorage', 'amber');
+          console.error('IndexedDB save failed:', err);
+          setTopStatus('Ошибка IndexedDB', 'red');
+          showToast('Не удалось сохранить в IndexedDB', 'red');
         }
       }
 
-      async function restoreLayoutOnStartup() {
-        let meta = null;
-        let savedAudio = null;
-
+      async function restoreLayoutFromIndexedDB() {
         try {
-          meta = await idbGet('layout_meta');
-          savedAudio = await idbGet('source_audio');
-        } catch (_) {
-          // Fallback to localStorage
-        }
+          const meta = await idbGet('workspace_meta');
+          const savedAudio = await idbGet('workspace_audio');
 
-        if (!meta) {
-          try {
-            const raw = lsGet(LS_META_KEY, '');
-            if (raw) meta = JSON.parse(raw);
-          } catch (_) {}
-        }
-
-        if (meta) {
-          applyLayoutPayload(meta);
-          setSaveStatus('Лэйаут восстановлен', 'emerald');
-        }
-
-        if (savedAudio && savedAudio.blob) {
-          try {
-            dom.dropTitle.textContent = `Восстановление: ${savedAudio.fileName}...`;
-            await decodeSourceBlob(savedAudio.blob, savedAudio.fileName, state.chunks.length === 0);
-            setSaveStatus('Лэйаут восстановлен', 'emerald');
-            showToast(`Восстановлен лэйаут и ${savedAudio.fileName}`, 'emerald');
-          } catch (err) {
-            console.warn('Audio restore failed:', err);
+          if (meta) {
+            applyWorkspaceMeta(meta);
+            setTopStatus(`Восстановлено (${meta.savedAt || 'IDB'})`, 'green');
           }
+
+          if (savedAudio && savedAudio.arrayBuffer) {
+            dom.dropTitle.textContent = `Восстановление: ${savedAudio.fileName}...`;
+            await loadAudioFromArrayBuffer(
+              savedAudio.arrayBuffer,
+              savedAudio.fileName || 'audio.mp3',
+              savedAudio.fileType || 'audio/mpeg',
+              state.chunks.length === 0
+            );
+            setTopStatus(`Лэйаут восстановлен`, 'green');
+            showToast(`Восстановлен лэйаут и ${savedAudio.fileName}`, 'green');
+          }
+        } catch (err) {
+          console.warn('Auto-restore skipped:', err);
         }
       }
 
       /* ========================================================================
-         UI SYNC & EVENT BINDINGS
+         UI SYNC & EVENT LISTENERS
          ======================================================================== */
-      function syncAllSliderLabels() {
+      function syncSliderLabels() {
         dom.valThresh.textContent = `${dom.rngThresh.value} dB`;
         dom.valMinGap.textContent = `${dom.rngMinGap.value} мс`;
         dom.valMinLen.textContent = `${dom.rngMinLen.value} мс`;
         dom.valPad.textContent = `${dom.rngPad.value} мс`;
 
-        dom.valRmsTarget.textContent = `${dom.rngRmsTarget.value} dB`;
-        dom.valPauseMs.textContent = `${dom.rngPauseMs.value} мс`;
-        dom.valBassFreq.textContent = `${dom.rngBassFreq.value} Гц`;
-        dom.valBassGain.textContent = `+${parseFloat(dom.rngBassGain.value).toFixed(1)} dB`;
+        dom.valRms.textContent = `${dom.rngRms.value} dB`;
+        dom.valPause.textContent = `${dom.rngPause.value} мс`;
+        dom.valNoise.textContent = `${dom.rngNoise.value} dB`;
+        dom.valFade.textContent = `${dom.rngFade.value} мс`;
+        const b = parseFloat(dom.rngBass.value);
+        dom.valBass.textContent = `${b > 0 ? '+' : ''}${b.toFixed(1)} dB`;
         dom.valCompThresh.textContent = `${dom.rngCompThresh.value} dB`;
         dom.valCompRatio.textContent = `${parseFloat(dom.rngCompRatio.value).toFixed(1)}:1`;
       }
 
-      // Module & sub-drawer toggles
+      // Module & Drawer accordions
       document.querySelectorAll('[data-mod-toggle]').forEach(btn => {
         btn.addEventListener('click', () => {
           const el = $(btn.getAttribute('data-mod-toggle'));
@@ -2988,26 +3375,27 @@
         });
       });
 
-      document.querySelectorAll('[data-sub-toggle]').forEach(btn => {
+      document.querySelectorAll('[data-drawer-toggle]').forEach(btn => {
         btn.addEventListener('click', () => {
-          const el = $(btn.getAttribute('data-sub-toggle'));
+          const el = $(btn.getAttribute('data-drawer-toggle'));
           if (el) el.classList.toggle('collapsed');
         });
       });
 
       // Top bar Save Layout & JSON Backup
-      dom.btnSaveLayout.addEventListener('click', saveLayoutNow);
+      dom.btnSaveLayout.addEventListener('click', saveLayoutToIndexedDB);
 
       dom.btnExportJson.addEventListener('click', () => {
-        const payload = buildLayoutPayload();
-        const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
-        const file = new File([blob], 'wk_sample_lab_layout.json', { type: 'application/json' });
+        const meta = buildWorkspaceMeta();
+        const blob = new Blob([JSON.stringify(meta, null, 2)], { type: 'application/json' });
+        const file = new File([blob], 'wk_sample_lab_v4_backup.json', { type: 'application/json' });
         if (navigator.canShare && navigator.canShare({ files: [file] })) {
-          navigator.share({ files: [file], title: 'WK Sample Lab Layout' }).catch(() => {});
+          navigator.share({ files: [file], title: 'WK Sample Lab v4 Backup' }).catch(() => {});
         } else {
           const url = URL.createObjectURL(blob);
-          triggerDirectDownload(url, 'wk_sample_lab_layout.json');
+          triggerDirectDownload(url, 'wk_sample_lab_v4_backup.json');
           setTimeout(() => URL.revokeObjectURL(url), 4000);
+          showToast('JSON бэкап скачан', 'green');
         }
       });
 
@@ -3017,21 +3405,22 @@
         e.target.value = '';
         if (!f) return;
         try {
-          const data = JSON.parse(await f.text());
-          applyLayoutPayload(data);
-          showToast('JSON-лэйаут импортирован', 'emerald');
+          const parsed = JSON.parse(await f.text());
+          applyWorkspaceMeta(parsed);
+          showToast('JSON бэкап импортирован', 'green');
         } catch (_) {
-          showToast('Неверный формат JSON', 'red');
+          showToast('Некорректный JSON файл', 'red');
         }
       });
 
-      // Module 01: File input & Slicer
+      // Module 01: File Picker & Slicer
       dom.dropZone.addEventListener('click', () => dom.audioFileInput.click());
       dom.audioFileInput.addEventListener('change', e => {
         const f = e.target.files && e.target.files[0];
         e.target.value = '';
-        if (f) handleFileSelect(f);
+        if (f) handleAudioFileInput(f);
       });
+
       ['dragenter', 'dragover'].forEach(ev => {
         dom.dropZone.addEventListener(ev, e => { e.preventDefault(); dom.dropZone.classList.add('drag-over'); });
       });
@@ -3040,48 +3429,46 @@
       });
       dom.dropZone.addEventListener('drop', e => {
         const f = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
-        if (f) handleFileSelect(f);
+        if (f) handleAudioFileInput(f);
       });
 
       [dom.rngThresh, dom.rngMinGap, dom.rngMinLen, dom.rngPad].forEach(el => {
-        el.addEventListener('input', syncAllSliderLabels);
+        el.addEventListener('input', syncSliderLabels);
       });
+
       dom.btnReslice.addEventListener('click', () => {
         stopPlayback();
         runSilenceSlicer(true);
       });
 
-      // Module 02: STT & Chunk List
-      function syncSttKeyField() {
-        const prov = dom.selSttProvider.value;
-        lsSet('wk_v3_stt_prov', prov);
-        dom.inpSttKey.value = lsGet(`wk_v3_key_${prov}`, '');
-        dom.inpSttModel.value = lsGet(`wk_v3_model_${prov}`, '');
-      }
-
-      dom.selSttProvider.addEventListener('change', () => { showSttError(''); syncSttKeyField(); });
-      dom.inpSttKey.addEventListener('input', () => {
-        lsSet(`wk_v3_key_${dom.selSttProvider.value}`, dom.inpSttKey.value.trim());
+      // Module 02: OpenRouter STT Controls
+      dom.inpOrKey.addEventListener('input', () => {
+        lsSet(LS_OR_KEY, dom.inpOrKey.value.trim());
         showSttError('');
       });
-      dom.inpSttModel.addEventListener('input', () => {
-        lsSet(`wk_v3_model_${dom.selSttProvider.value}`, dom.inpSttModel.value.trim());
-      });
-      dom.btnToggleKeyVis.addEventListener('click', () => {
-        const isPw = dom.inpSttKey.type === 'password';
-        dom.inpSttKey.type = isPw ? 'text' : 'password';
-        dom.btnToggleKeyVis.textContent = isPw ? 'Скрыть' : 'Показать';
+
+      dom.btnToggleKey.addEventListener('click', () => {
+        const isPw = dom.inpOrKey.type === 'password';
+        dom.inpOrKey.type = isPw ? 'text' : 'password';
+        dom.btnToggleKey.textContent = isPw ? '🙈' : '👁';
       });
 
-      dom.btnSttAll.addEventListener('click', transcribeAllChunks);
-      dom.btnSttCancel.addEventListener('click', () => { abortStt(); showToast('Останавливаю STT...', 'amber'); });
-      dom.btnSttClear.addEventListener('click', () => {
-        if (state.sttRunning) return;
-        for (const c of state.chunks) c.label = '';
-        updateSttCounters();
-        renderChunksList();
-        drawOverviewWaveform();
-        showToast('Подписи очищены', 'amber');
+      dom.selOrModel.addEventListener('change', () => {
+        lsSet(LS_OR_MODEL, dom.selOrModel.value);
+        showSttError('');
+      });
+
+      dom.inpCustomModel.addEventListener('input', () => {
+        lsSet(LS_OR_CUSTOM_MODEL, dom.inpCustomModel.value.trim());
+        showSttError('');
+      });
+
+      dom.btnFetchModels.addEventListener('click', fetchLiveOpenRouterModels);
+      dom.btnSttFastAll.addEventListener('click', transcribeFastWholeFile);
+      dom.btnSttUnlabeled.addEventListener('click', transcribeUnlabeledByChunks);
+      dom.btnSttStop.addEventListener('click', () => {
+        abortStt();
+        showToast('Останавливаю запросы...', 'amber');
       });
 
       dom.inpChunkSearch.addEventListener('input', () => {
@@ -3089,6 +3476,7 @@
         renderChunksList();
       });
 
+      // Module 02: Chunk List Actions
       dom.chunksList.addEventListener('click', e => {
         const playBtn = e.target.closest('[data-c-play]');
         if (playBtn) {
@@ -3102,15 +3490,15 @@
           return;
         }
 
-        const mergeBtn = e.target.closest('[data-c-merge]');
-        if (mergeBtn) {
-          mergeChunkWithNext(parseInt(mergeBtn.getAttribute('data-c-merge'), 10));
-          return;
-        }
-
         const sttBtn = e.target.closest('[data-c-stt]');
         if (sttBtn) {
           transcribeSingleChunk(parseInt(sttBtn.getAttribute('data-c-stt'), 10));
+          return;
+        }
+
+        const mergeBtn = e.target.closest('[data-c-merge]');
+        if (mergeBtn) {
+          mergeChunkWithNext(parseInt(mergeBtn.getAttribute('data-c-merge'), 10));
           return;
         }
 
@@ -3122,22 +3510,36 @@
           if (c && slot) {
             slot.start = c.start;
             slot.end = c.end;
-            if (c.label && c.label.trim()) slot.text = c.label.trim();
+            if (c.label && c.label.trim()) {
+              slot.text = c.label.trim();
+            }
             state.transcriptManual = false;
-            markRenderDirty();
+            invalidateRenderedWav();
             renderSlotsList();
             updateRecipeMetrics();
-            showToast(`${formatChunkNum(c.idx)} → ${slot.role}`, 'emerald');
+            showToast(`${formatChunkNum(c.idx)} → ${slot.role}`, 'green');
           }
         }
       });
 
-      // Module 03: Slots Accordion & Toolbar
-      dom.btnToggleAllSlots.addEventListener('click', () => {
-        const shouldExpand = state.slots.every(s => s.collapsed);
-        for (const s of state.slots) s.collapsed = !shouldExpand;
+      // Module 03: Slots Toolbar & Accordions
+      dom.btnRestoreDefaults.addEventListener('click', () => {
+        const missing = getMissingDefaults();
+        for (const r of missing) {
+          state.slots.push({
+            id: r.key,
+            defaultKey: r.key,
+            role: r.role,
+            hint: r.hint,
+            start: null,
+            end: null,
+            text: '',
+            collapsed: true
+          });
+        }
         renderSlotsList();
         updateRecipeMetrics();
+        showToast(`Возвращено слотов: ${missing.length}`, 'green');
       });
 
       dom.btnAddSlot.addEventListener('click', () => {
@@ -3146,6 +3548,7 @@
           id: `custom_${n}`,
           defaultKey: null,
           role: `СЛОТ #${n}`,
+          hint: 'Пользовательский слот',
           start: null,
           end: null,
           text: '',
@@ -3158,54 +3561,38 @@
         updateRecipeMetrics();
       });
 
-      dom.btnRestoreDefaults.addEventListener('click', () => {
-        const missing = getMissingDefaults();
-        for (const m of missing) {
-          state.slots.push({
-            id: m.defaultKey,
-            defaultKey: m.defaultKey,
-            role: m.role,
-            start: null,
-            end: null,
-            text: '',
-            collapsed: true
-          });
-        }
-        renderSlotsList();
-        updateRecipeMetrics();
-        showToast(`Возвращено слотов: ${missing.length}`, 'emerald');
-      });
-
-      dom.btnResetSlots.addEventListener('click', () => {
+      // 2-tap Reset (3-second arming window, NO window.confirm)
+      dom.btnResetAll.addEventListener('click', () => {
         if (!state.resetArmed) {
           state.resetArmed = true;
-          dom.btnResetSlots.textContent = 'Точно сбросить?';
-          dom.btnResetSlots.classList.remove('btn-danger');
-          dom.btnResetSlots.classList.add('btn-amber');
+          dom.btnResetAll.textContent = 'Точно сбросить?';
+          dom.btnResetAll.classList.remove('btn-danger');
+          dom.btnResetAll.classList.add('btn-amber');
           clearTimeout(state.resetTimer);
           state.resetTimer = setTimeout(() => {
             state.resetArmed = false;
-            dom.btnResetSlots.textContent = '↺ Сброс';
-            dom.btnResetSlots.classList.remove('btn-amber');
-            dom.btnResetSlots.classList.add('btn-danger');
-          }, 4000);
+            dom.btnResetAll.textContent = '↺ Сбросить всё';
+            dom.btnResetAll.classList.remove('btn-amber');
+            dom.btnResetAll.classList.add('btn-danger');
+          }, 3000);
           return;
         }
+
         clearTimeout(state.resetTimer);
         state.resetArmed = false;
-        dom.btnResetSlots.textContent = '↺ Сброс';
-        dom.btnResetSlots.classList.remove('btn-amber');
-        dom.btnResetSlots.classList.add('btn-danger');
+        dom.btnResetAll.textContent = '↺ Сбросить всё';
+        dom.btnResetAll.classList.remove('btn-amber');
+        dom.btnResetAll.classList.add('btn-danger');
 
         stopPlayback();
         state.slots = makeDefaultSlots();
         state.activeSlotId = 'def_1';
         state.transcriptManual = false;
-        markRenderDirty();
+        invalidateRenderedWav();
         renderSlotsList();
         renderChunksList();
         updateRecipeMetrics();
-        showToast('Слоты сброшены', 'amber');
+        showToast('Все слоты сброшены к 8 дефолтным', 'amber');
       });
 
       dom.slotsList.addEventListener('click', e => {
@@ -3218,7 +3605,6 @@
             s.collapsed = !s.collapsed;
             renderSlotsList();
             renderChunksList();
-            updateRecipeMetrics();
           }
           return;
         }
@@ -3244,21 +3630,7 @@
           if (s && s[field] != null) {
             const maxD = state.sourceBuffer ? state.sourceBuffer.duration : 9999;
             s[field] = Number(clamp(s[field] + parseFloat(dStr), 0, maxD).toFixed(2));
-            markRenderDirty();
-            renderSlotsList();
-            updateRecipeMetrics();
-          }
-          return;
-        }
-
-        const clearBtn = e.target.closest('[data-s-clear]');
-        if (clearBtn) {
-          const sid = clearBtn.getAttribute('data-s-clear');
-          const s = state.slots.find(x => x.id === sid);
-          if (s) {
-            s.start = null; s.end = null; s.text = '';
-            state.transcriptManual = false;
-            markRenderDirty();
+            invalidateRenderedWav();
             renderSlotsList();
             updateRecipeMetrics();
           }
@@ -3273,9 +3645,25 @@
           if (i >= 0 && j >= 0 && j < state.slots.length) {
             [state.slots[i], state.slots[j]] = [state.slots[j], state.slots[i]];
             state.transcriptManual = false;
-            markRenderDirty();
+            invalidateRenderedWav();
             renderSlotsList();
             renderChunksList();
+            updateRecipeMetrics();
+          }
+          return;
+        }
+
+        const clearBtn = e.target.closest('[data-s-clear]');
+        if (clearBtn) {
+          const sid = clearBtn.getAttribute('data-s-clear');
+          const s = state.slots.find(x => x.id === sid);
+          if (s) {
+            s.start = null;
+            s.end = null;
+            s.text = '';
+            state.transcriptManual = false;
+            invalidateRenderedWav();
+            renderSlotsList();
             updateRecipeMetrics();
           }
           return;
@@ -3287,7 +3675,7 @@
           state.slots = state.slots.filter(x => x.id !== sid);
           if (state.activeSlotId === sid) state.activeSlotId = state.slots[0].id;
           state.transcriptManual = false;
-          markRenderDirty();
+          invalidateRenderedWav();
           renderSlotsList();
           renderChunksList();
           updateRecipeMetrics();
@@ -3295,19 +3683,15 @@
       });
 
       dom.slotsList.addEventListener('change', e => {
-        const sel = e.target.closest('[data-s-role-sel]');
-        if (sel) {
-          const s = state.slots.find(x => x.id === sel.getAttribute('data-s-role-sel'));
-          if (s) { s.role = sel.value; renderSlotsList(); }
-          return;
-        }
         const sStart = e.target.closest('[data-s-start]');
         if (sStart) {
           const s = state.slots.find(x => x.id === sStart.getAttribute('data-s-start'));
           if (s) {
             const v = parseFloat(sStart.value);
             s.start = isFinite(v) && v >= 0 ? Number(v.toFixed(2)) : null;
-            markRenderDirty(); renderSlotsList(); updateRecipeMetrics();
+            invalidateRenderedWav();
+            renderSlotsList();
+            updateRecipeMetrics();
           }
           return;
         }
@@ -3317,22 +3701,14 @@
           if (s) {
             const v = parseFloat(sEnd.value);
             s.end = isFinite(v) && v >= 0 ? Number(v.toFixed(2)) : null;
-            markRenderDirty(); renderSlotsList(); updateRecipeMetrics();
+            invalidateRenderedWav();
+            renderSlotsList();
+            updateRecipeMetrics();
           }
         }
       });
 
       dom.slotsList.addEventListener('input', e => {
-        const roleInp = e.target.closest('[data-s-role-inp]');
-        if (roleInp) {
-          const s = state.slots.find(x => x.id === roleInp.getAttribute('data-s-role-inp'));
-          if (s) {
-            s.role = roleInp.value || 'СЛОТ';
-            const badge = roleInp.closest('.slot-acc')?.querySelector('.slot-role-badge');
-            if (badge) badge.textContent = s.role;
-          }
-          return;
-        }
         const ta = e.target.closest('[data-s-text]');
         if (ta) {
           const sid = ta.getAttribute('data-s-text');
@@ -3342,8 +3718,8 @@
             state.transcriptManual = false;
             const prevEl = dom.slotsList.querySelector(`[data-s-prev="${sid}"]`);
             if (prevEl) {
-              const pv = previewPhrase(s.text, 7, 52);
-              prevEl.textContent = pv || (s.start != null ? `${formatMMSS1(s.start)}–${formatMMSS1(s.end)}` : '— пусто —');
+              const pv = previewWords(s.text, 6, 44);
+              prevEl.textContent = pv || (s.start != null ? `${formatTime1(s.start)}–${formatTime1(s.end)}` : '— пусто —');
               prevEl.classList.toggle('empty', !pv);
             }
             syncCombinedTranscript(getFilledSlots());
@@ -3352,23 +3728,24 @@
       });
 
       // Module 04: DSP Sliders
-      [dom.rngRmsTarget, dom.rngPauseMs, dom.rngBassFreq, dom.rngBassGain, dom.rngCompThresh, dom.rngCompRatio].forEach(el => {
+      [dom.rngRms, dom.rngPause, dom.rngNoise, dom.rngFade, dom.rngBass, dom.rngCompThresh, dom.rngCompRatio].forEach(el => {
         el.addEventListener('input', () => {
-          syncAllSliderLabels();
-          markRenderDirty();
-          if (el === dom.rngPauseMs) updateRecipeMetrics();
+          syncSliderLabels();
+          invalidateRenderedWav();
+          if (el === dom.rngPause) updateRecipeMetrics();
         });
       });
 
-      // Module 05: Build & Save WAV + Copy Transcript
+      // Module 05: Build & Play, Save WAV, Copy Transcript
       dom.btnBuildPlay.addEventListener('click', async () => {
         try {
+          await resumeAudioOnUserTap();
           stopPlayback();
-          const wavFile = await buildMasterWav();
-          if (wavFile) {
-            dom.masterAudioPlayer.currentTime = 0;
-            dom.masterAudioPlayer.play().catch(() => {});
-            showToast('WAV собран — воспроизведение', 'emerald');
+          const blob = await buildMasterWav();
+          if (blob) {
+            dom.masterPlayer.currentTime = 0;
+            dom.masterPlayer.play().catch(() => {});
+            showToast('WAV собран — воспроизведение', 'green');
           }
         } catch (err) {
           console.error(err);
@@ -3376,34 +3753,40 @@
         }
       });
 
-      dom.btnSaveWav.addEventListener('click', handleSaveWavClick);
+      dom.btnSaveWav.addEventListener('click', handleSaveWavTap);
 
       dom.combinedTranscript.addEventListener('input', () => {
         state.transcriptManual = true;
-        dom.transcriptStats.textContent = `${dom.combinedTranscript.value.trim().length} симв.`;
+        dom.transcriptChars.textContent = `${dom.combinedTranscript.value.trim().length} симв.`;
       });
 
       dom.btnCopyTranscript.addEventListener('click', () => {
         const txt = (dom.combinedTranscript.value || '').trim();
-        if (!txt) { showToast('Транскрипт пуст', 'amber'); return; }
-        let ok = false;
+        if (!txt) {
+          showToast('Транскрипт пуст', 'amber');
+          return;
+        }
+        let copied = false;
         try {
           dom.combinedTranscript.focus();
           dom.combinedTranscript.select();
           dom.combinedTranscript.setSelectionRange(0, txt.length);
-          ok = document.execCommand('copy');
+          copied = document.execCommand('copy');
         } catch (_) {}
-        if (!ok && navigator.clipboard && navigator.clipboard.writeText) {
-          navigator.clipboard.writeText(txt).then(showCopiedBadge).catch(() => {});
-        } else if (ok) {
-          showCopiedBadge();
+
+        if (copied) {
+          showCopiedConfirmation();
+        } else if (navigator.clipboard && navigator.clipboard.writeText) {
+          navigator.clipboard.writeText(txt).then(showCopiedConfirmation).catch(() => {
+            showToast('Выдели текст и скопируй вручную', 'amber');
+          });
         }
       });
 
-      function showCopiedBadge() {
+      function showCopiedConfirmation() {
         dom.copiedBadge.classList.remove('hidden');
-        showToast('Транскрипт скопирован', 'emerald');
-        setTimeout(() => dom.copiedBadge.classList.add('hidden'), 2000);
+        showToast('Транскрипт скопирован', 'green');
+        setTimeout(() => dom.copiedBadge.classList.add('hidden'), 2200);
       }
 
       window.addEventListener('resize', () => requestAnimationFrame(drawOverviewWaveform));
@@ -3411,17 +3794,17 @@
       /* ========================================================================
          BOOTSTRAP
          ======================================================================== */
-      const savedProv = lsGet('wk_v3_stt_prov', 'groq');
-      if (['groq', 'openrouter', 'gemini', 'openai'].includes(savedProv)) {
-        dom.selSttProvider.value = savedProv;
-      }
-      syncSttKeyField();
-      syncAllSliderLabels();
+      dom.inpOrKey.value = lsGet(LS_OR_KEY, '');
+      dom.inpCustomModel.value = lsGet(LS_OR_CUSTOM_MODEL, '');
+      const savedModel = lsGet(LS_OR_MODEL, CURATED_OR_MODELS[0].id);
+      populateModelSelect(savedModel);
+
+      syncSliderLabels();
       renderSlotsList();
       renderChunksList();
       updateRecipeMetrics();
       requestAnimationFrame(drawOverviewWaveform);
-      restoreLayoutOnStartup();
+      restoreLayoutFromIndexedDB();
     })();
   </script>
 </body>
