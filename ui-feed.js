@@ -15,6 +15,8 @@
   const MAX_PENDING_ATTACHMENTS = 6;
   const MAX_RAW_FILE_BYTES = 20 * 1024 * 1024;
   const MAX_PDF_FILE_BYTES = 10 * 1024 * 1024;
+  const MAX_AUDIO_FILE_BYTES = 20 * 1024 * 1024;
+  const MAX_VIDEO_FILE_BYTES = 20 * 1024 * 1024;
   const MAX_TEXT_FILE_CHARS = 180000;
 
   (function injectDynamicFeatureStyles() {
@@ -151,6 +153,40 @@
         text-overflow: ellipsis;
         white-space: nowrap;
         max-width: 185px;
+      }
+      .msg-att-media-card {
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+        max-width: 100%;
+        padding: 8px 10px;
+        border-radius: 12px;
+        background: var(--menu-dark, #15161a);
+        color: var(--menu-text, #d5d7dd);
+      }
+      .msg-att-media-head {
+        display: flex;
+        align-items: center;
+        gap: 7px;
+        min-width: 0;
+        font-size: 12.5px;
+      }
+      .msg-att-media-size {
+        flex-shrink: 0;
+        font-size: 11px;
+        color: var(--text-meta, #8e919a);
+      }
+      .msg-att-audio {
+        display: block;
+        width: min(260px, 100%);
+        height: 36px;
+      }
+      .msg-att-video {
+        display: block;
+        max-width: min(280px, 100%);
+        max-height: 240px;
+        border-radius: 10px;
+        background: #0d0e11;
       }
 
       /* AI links, markdown images, generated image gallery & citations */
@@ -397,7 +433,66 @@
   }
 
   const IMAGE_EXT_RE = /\.(?:png|jpe?g|webp|gif|bmp|heic|heif|avif|svg)$/i;
+  const AUDIO_EXT_MIME = {
+    mp3: 'audio/mpeg',
+    wav: 'audio/wav',
+    wave: 'audio/wav',
+    m4a: 'audio/mp4',
+    aac: 'audio/aac',
+    ogg: 'audio/ogg',
+    oga: 'audio/ogg',
+    opus: 'audio/ogg',
+    flac: 'audio/flac',
+    aiff: 'audio/aiff',
+    aif: 'audio/aiff',
+    weba: 'audio/webm'
+  };
+  const VIDEO_EXT_MIME = {
+    mp4: 'video/mp4',
+    m4v: 'video/mp4',
+    mov: 'video/quicktime',
+    qt: 'video/quicktime',
+    webm: 'video/webm',
+    mpeg: 'video/mpeg',
+    mpg: 'video/mpeg',
+    avi: 'video/x-msvideo',
+    mkv: 'video/x-matroska',
+    '3gp': 'video/3gpp',
+    '3gpp': 'video/3gpp',
+    wmv: 'video/x-ms-wmv',
+    flv: 'video/x-flv'
+  };
+  const AUDIO_EXT_RE = /\.(?:mp3|wav|wave|m4a|aac|ogg|oga|opus|flac|aiff|aif|weba)$/i;
+  const VIDEO_EXT_RE = /\.(?:mp4|m4v|mov|qt|webm|mpeg|mpg|avi|mkv|3gp|3gpp|wmv|flv)$/i;
   const TEXT_EXT_RE = /\.(?:txt|md|markdown|json|csv|tsv|xml|ya?ml|html?|css|scss|less|js|mjs|cjs|jsx|ts|tsx|py|sh|bash|zsh|sql|log|ini|cfg|conf|toml|env|c|cc|cpp|h|hpp|cs|java|kt|swift|go|rs|rb|php|lua|r|tex|gitignore|dockerfile|makefile)$/i;
+
+  function resolveAudioMime(rawMime, fileName) {
+    const m = String(rawMime || '').toLowerCase().split(';')[0].trim();
+    if (m === 'audio/x-wav' || m === 'audio/wave') return 'audio/wav';
+    if (m === 'audio/mp3') return 'audio/mpeg';
+    if (m === 'audio/x-m4a' || m === 'audio/m4a') return 'audio/mp4';
+    if (m === 'audio/x-flac') return 'audio/flac';
+    if (m === 'audio/x-aac') return 'audio/aac';
+    if (m === 'audio/x-aiff') return 'audio/aiff';
+    if (m.startsWith('audio/')) return m;
+    const extMatch = String(fileName || '').toLowerCase().match(/\.([a-z0-9]+)$/);
+    return (extMatch && AUDIO_EXT_MIME[extMatch[1]]) || 'audio/mpeg';
+  }
+
+  function resolveVideoMime(rawMime, fileName) {
+    const m = String(rawMime || '').toLowerCase().split(';')[0].trim();
+    if (m === 'video/mov') return 'video/quicktime';
+    if (m.startsWith('video/')) return m;
+    const extMatch = String(fileName || '').toLowerCase().match(/\.([a-z0-9]+)$/);
+    return (extMatch && VIDEO_EXT_MIME[extMatch[1]]) || 'video/mp4';
+  }
+
+  function normalizeDataUrlMime(dataUrl, targetMime) {
+    const raw = String(dataUrl || '');
+    const commaIdx = raw.indexOf(',');
+    if (commaIdx === -1) return raw;
+    return `data:${targetMime};base64,${raw.slice(commaIdx + 1)}`;
+  }
 
   function readFileAsDataUrl(file) {
     return new Promise((resolve, reject) => {
@@ -447,7 +542,10 @@
   function getAttachmentBadgeLabel(att) {
     if (att.kind === 'pdf') return 'PDF';
     const m = String(att.name || '').match(/\.([a-z0-9]{1,5})$/i);
-    return m ? m[1].toUpperCase() : 'TXT';
+    if (m) return m[1].toUpperCase();
+    if (att.kind === 'audio') return 'AUD';
+    if (att.kind === 'video') return 'VID';
+    return 'TXT';
   }
 
   function renderAttachTray() {
@@ -521,6 +619,11 @@
 
       const isImage = mime.startsWith('image/') || IMAGE_EXT_RE.test(name);
       const isPdf = mime === 'application/pdf' || /\.pdf$/i.test(name);
+      const isAudio =
+        mime.startsWith('audio/') ||
+        (!mime.startsWith('video/') && AUDIO_EXT_RE.test(name));
+      const isVideo =
+        !isAudio && (mime.startsWith('video/') || VIDEO_EXT_RE.test(name));
       const isKnownText =
         mime.startsWith('text/') ||
         mime.includes('json') ||
@@ -560,6 +663,38 @@
             dataUrl
           });
           added += 1;
+        } else if (isAudio) {
+          if (file.size > MAX_AUDIO_FILE_BYTES) {
+            showToast(`${name}: аудио больше 20 МБ`);
+            continue;
+          }
+          const resolvedMime = resolveAudioMime(mime, name);
+          const rawDataUrl = await readFileAsDataUrl(file);
+          state.pendingAttachments.push({
+            id: 'att-' + Date.now() + '-' + Math.floor(Math.random() * 10000),
+            kind: 'audio',
+            name,
+            mimeType: resolvedMime,
+            size: file.size,
+            dataUrl: normalizeDataUrlMime(rawDataUrl, resolvedMime)
+          });
+          added += 1;
+        } else if (isVideo) {
+          if (file.size > MAX_VIDEO_FILE_BYTES) {
+            showToast(`${name}: видео больше 20 МБ`);
+            continue;
+          }
+          const resolvedMime = resolveVideoMime(mime, name);
+          const rawDataUrl = await readFileAsDataUrl(file);
+          state.pendingAttachments.push({
+            id: 'att-' + Date.now() + '-' + Math.floor(Math.random() * 10000),
+            kind: 'video',
+            name,
+            mimeType: resolvedMime,
+            size: file.size,
+            dataUrl: normalizeDataUrlMime(rawDataUrl, resolvedMime)
+          });
+          added += 1;
         } else if (isKnownText || file.size <= 1.5 * 1024 * 1024) {
           const textRaw = await file.text();
           // Reject obvious binary files containing null bytes
@@ -581,7 +716,7 @@
           });
           added += 1;
         } else {
-          showToast(`${name}: используйте фото, PDF или текстовые файлы`);
+          showToast(`${name}: используйте фото, видео, аудио, PDF или текстовые файлы`);
         }
       } catch (_) {
         showToast(`Не удалось прочитать ${name}`);
@@ -1181,6 +1316,34 @@
                 img.dataset.lightboxSrc = att.dataUrl;
                 img.dataset.lightboxTitle = att.name || 'Фото';
                 attRow.appendChild(img);
+              } else if (att.kind === 'audio' && att.dataUrl && !msg.collapsed) {
+                const mediaCard = document.createElement('div');
+                mediaCard.className = 'msg-att-media-card';
+                const sizeHtml = att.size ? `<span class="msg-att-media-size">${escapeHtml(formatFileSizeShort(att.size))}</span>` : '';
+                mediaCard.innerHTML = `<div class="msg-att-media-head"><span class="attach-file-badge">${escapeHtml(getAttachmentBadgeLabel(att))}</span><span class="msg-att-chip-name">${escapeHtml(att.name || 'Аудио')}</span>${sizeHtml}</div>`;
+                const audioEl = document.createElement('audio');
+                audioEl.className = 'msg-att-audio';
+                audioEl.controls = true;
+                audioEl.preload = 'metadata';
+                audioEl.src = att.dataUrl;
+                mediaCard.appendChild(audioEl);
+                attRow.appendChild(mediaCard);
+              } else if (att.kind === 'video' && att.dataUrl && !msg.collapsed) {
+                const mediaCard = document.createElement('div');
+                mediaCard.className = 'msg-att-media-card';
+                const videoEl = document.createElement('video');
+                videoEl.className = 'msg-att-video';
+                videoEl.controls = true;
+                videoEl.playsInline = true;
+                videoEl.preload = 'metadata';
+                videoEl.src = att.dataUrl;
+                mediaCard.appendChild(videoEl);
+                const head = document.createElement('div');
+                head.className = 'msg-att-media-head';
+                const sizeHtml = att.size ? `<span class="msg-att-media-size">${escapeHtml(formatFileSizeShort(att.size))}</span>` : '';
+                head.innerHTML = `<span class="attach-file-badge">${escapeHtml(getAttachmentBadgeLabel(att))}</span><span class="msg-att-chip-name">${escapeHtml(att.name || 'Видео')}</span>${sizeHtml}`;
+                mediaCard.appendChild(head);
+                attRow.appendChild(mediaCard);
               } else {
                 const chip = document.createElement('div');
                 chip.className = 'msg-att-chip';

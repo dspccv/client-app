@@ -793,6 +793,30 @@
     return total;
   }
 
+  function extractBase64FromDataUrl(dataUrl) {
+    if (typeof dataUrl !== 'string') return '';
+    const idx = dataUrl.indexOf(';base64,');
+    if (idx === -1) return '';
+    return dataUrl.slice(idx + 8).trim();
+  }
+
+  function resolveOpenRouterAudioFormat(att) {
+    const mime = String((att && att.mimeType) || '').toLowerCase();
+    const name = String((att && att.name) || '').toLowerCase();
+    const extMatch = name.match(/\.([a-z0-9]+)$/);
+    const ext = extMatch ? extMatch[1] : '';
+
+    if (ext === 'wav' || ext === 'wave' || mime.includes('wav')) return 'wav';
+    if (ext === 'mp3' || mime.includes('mpeg') || mime.includes('mp3')) return 'mp3';
+    if (ext === 'm4a' || mime.includes('m4a') || mime === 'audio/mp4') return 'm4a';
+    if (ext === 'aac' || mime.includes('aac')) return 'aac';
+    if (ext === 'ogg' || ext === 'oga' || ext === 'opus' || mime.includes('ogg') || mime.includes('opus')) return 'ogg';
+    if (ext === 'flac' || mime.includes('flac')) return 'flac';
+    if (ext === 'aiff' || ext === 'aif' || mime.includes('aiff')) return 'aiff';
+    if (ext === 'weba' || ext === 'webm' || mime.includes('webm')) return 'webm';
+    return ext || 'mp3';
+  }
+
   function buildChatRequestMessages(chat, excludeMsgId, enablePromptCaching = false) {
     const out = [];
     const activePersona = state.personas[state.activePersonaIndex];
@@ -808,7 +832,7 @@
       out.push({ role: 'system', content: sysInstructions });
     }
 
-    // Strict allowlist: pure text + explicit user-uploaded attachments (image/pdf/text); zero STT/TTS audio blobs
+    // Strict allowlist: pure text + explicit user-uploaded attachments (image/pdf/text/audio/video); zero STT/TTS audio blobs
     (chat.messages || []).forEach((m) => {
       if (!m || m.id === excludeMsgId || m.isError) return;
       if (m.role === 'user') {
@@ -847,6 +871,22 @@
                 filename: String(att.name || 'document.pdf'),
                 file_data: att.dataUrl
               }
+            });
+          } else if (att.kind === 'audio' && typeof att.dataUrl === 'string' && /^data:audio\//i.test(att.dataUrl)) {
+            const b64 = extractBase64FromDataUrl(att.dataUrl);
+            if (b64) {
+              parts.push({
+                type: 'input_audio',
+                input_audio: {
+                  data: b64,
+                  format: resolveOpenRouterAudioFormat(att)
+                }
+              });
+            }
+          } else if (att.kind === 'video' && typeof att.dataUrl === 'string' && /^data:video\//i.test(att.dataUrl)) {
+            parts.push({
+              type: 'video_url',
+              video_url: { url: att.dataUrl }
             });
           }
         });
@@ -896,12 +936,21 @@
               break;
             }
           }
-          if (targetPartIdx === -1) targetPartIdx = clonedParts.length - 1;
-          clonedParts[targetPartIdx].cache_control = { type: 'ephemeral' };
-          out[historyIdx] = {
-            role: out[historyIdx].role,
-            content: clonedParts
-          };
+          if (targetPartIdx === -1) {
+            for (let k = clonedParts.length - 1; k >= 0; k--) {
+              if (clonedParts[k].type === 'image_url' || clonedParts[k].type === 'file') {
+                targetPartIdx = k;
+                break;
+              }
+            }
+          }
+          if (targetPartIdx !== -1) {
+            clonedParts[targetPartIdx].cache_control = { type: 'ephemeral' };
+            out[historyIdx] = {
+              role: out[historyIdx].role,
+              content: clonedParts
+            };
+          }
         }
       }
     }
@@ -1054,6 +1103,9 @@
     }
     if (status === 402) {
       return 'Недостаточно средств на балансе OpenRouter (402).';
+    }
+    if (status === 413) {
+      return 'Слишком большой размер вложений (413). Уменьшите размер видео/аудио и повторите запрос.';
     }
     if (status === 429) {
       return `Превышен лимит запросов (429).${detail ? ' ' + detail : ''}`;
@@ -1238,7 +1290,11 @@
         chat.title = text.slice(0, 32) + (text.length > 32 ? '…' : '');
       } else if (attachments.length > 0) {
         const firstAtt = attachments[0];
-        const fallbackTitle = firstAtt.kind === 'image' ? `Фото: ${firstAtt.name}` : `Файл: ${firstAtt.name}`;
+        const fallbackTitle =
+          firstAtt.kind === 'image' ? `Фото: ${firstAtt.name}` :
+          firstAtt.kind === 'video' ? `Видео: ${firstAtt.name}` :
+          firstAtt.kind === 'audio' ? `Аудио: ${firstAtt.name}` :
+          `Файл: ${firstAtt.name}`;
         chat.title = fallbackTitle.slice(0, 32) + (fallbackTitle.length > 32 ? '…' : '');
       }
     }
