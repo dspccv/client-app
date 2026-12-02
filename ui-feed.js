@@ -1151,8 +1151,10 @@
       }
     }
 
-    if (isNearBottom) {
-      chatFeed.scrollTop = chatFeed.scrollHeight;
+    if (isNearBottom && !isUserTouchingFeed) {
+      isRenderingFeed = true;
+      setFeedScrollInstant(chatFeed.scrollHeight);
+      isRenderingFeed = false;
     }
     if (APP.ui) APP.ui.updateScrollBottomBtn();
   }
@@ -1169,11 +1171,67 @@
 
   let isRenderingFeed = false;
   let lastRenderedChatId = null;
+  let isUserTouchingFeed = false;
+  let userTouchEndTimer = null;
+  let restoreScrollTimer = null;
+
+  function cancelPendingScrollRestore() {
+    if (restoreScrollTimer) {
+      clearTimeout(restoreScrollTimer);
+      restoreScrollTimer = null;
+    }
+  }
+
+  function setFeedScrollInstant(targetTop) {
+    const maxScroll = Math.max(0, chatFeed.scrollHeight - chatFeed.clientHeight);
+    const clamped = Math.max(0, Math.min(Math.round(Number(targetTop) || 0), maxScroll));
+    chatFeed.scrollTop = clamped;
+    return clamped;
+  }
+
+  function markFeedTouchStart() {
+    isUserTouchingFeed = true;
+    clearTimeout(userTouchEndTimer);
+    cancelPendingScrollRestore();
+  }
+
+  function markFeedTouchEnd() {
+    clearTimeout(userTouchEndTimer);
+    userTouchEndTimer = setTimeout(() => {
+      isUserTouchingFeed = false;
+    }, 180);
+  }
+
+  chatFeed.addEventListener('touchstart', markFeedTouchStart, { passive: true });
+  chatFeed.addEventListener('touchend', markFeedTouchEnd, { passive: true });
+  chatFeed.addEventListener('touchcancel', markFeedTouchEnd, { passive: true });
+  chatFeed.addEventListener('wheel', cancelPendingScrollRestore, { passive: true });
 
   chatFeed.addEventListener('scroll', () => {
     if (isRenderingFeed || !state.activeChatId) return;
     recordChatScrollPosition(state.activeChatId, chatFeed.scrollTop, false);
   }, { passive: true });
+
+  // Wake evicted WebKit GPU tiles when returning to standalone PWA from background
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState !== 'visible' || isRenderingFeed || isUserTouchingFeed) return;
+    requestAnimationFrame(() => {
+      if (isRenderingFeed || isUserTouchingFeed) return;
+      const maxScroll = Math.max(0, chatFeed.scrollHeight - chatFeed.clientHeight);
+      const cur = Math.max(0, Math.min(Math.round(chatFeed.scrollTop), maxScroll));
+      if (cur > 0) {
+        isRenderingFeed = true;
+        chatFeed.scrollTop = Math.max(0, cur - 1);
+        chatFeed.scrollTop = cur;
+        isRenderingFeed = false;
+      } else if (chatFeed.scrollTop !== 0) {
+        isRenderingFeed = true;
+        chatFeed.scrollTop = 0;
+        isRenderingFeed = false;
+      }
+      if (APP.ui) APP.ui.updateScrollBottomBtn();
+    });
+  });
 
   function renderFeed(scrollToBottom = false, opts = null) {
     const chat = getActiveChat();
@@ -1181,10 +1239,20 @@
     const sameChat = Boolean(chat && lastRenderedChatId && lastRenderedChatId === chat.id);
     const prevScrollTop = sameChat ? chatFeed.scrollTop : 0;
 
+    // Snapshot saved scroll BEFORE mutating DOM so intermediate events cannot corrupt it
+    const savedMap = state.chatScrollPositions || {};
+    const frozenSavedScrollTop =
+      chat &&
+      Object.prototype.hasOwnProperty.call(savedMap, chat.id) &&
+      Number.isFinite(Number(savedMap[chat.id]))
+        ? Number(savedMap[chat.id])
+        : null;
+
+    cancelPendingScrollRestore();
     isRenderingFeed = true;
-    chatFeed.innerHTML = '';
 
     if (!chat || chat.messages.length === 0) {
+      chatFeed.textContent = '';
       lastRenderedChatId = chat ? chat.id : null;
       const empty = document.createElement('div');
       empty.className = 'chat-empty';
@@ -1197,6 +1265,10 @@
       if (APP.ui) APP.ui.updateScrollBottomBtn();
       return;
     }
+
+    const frag = document.createDocumentFragment();
+    let pendingEditTa = null;
+    let pendingEditAutoGrow = null;
 
     chat.messages.forEach((msg) => {
       const block = document.createElement('article');
@@ -1291,13 +1363,8 @@
           card.appendChild(editTa);
           card.appendChild(btnBar);
 
-          requestAnimationFrame(() => {
-            if (!editTa.isConnected) return;
-            autoGrowEditTa();
-            editTa.focus();
-            try { editTa.setSelectionRange(editTa.value.length, editTa.value.length); } catch (_) {}
-            if (APP.ui) APP.ui.syncViewport();
-          });
+          pendingEditTa = editTa;
+          pendingEditAutoGrow = autoGrowEditTa;
         } else {
           const hasAtts = Array.isArray(msg.attachments) && msg.attachments.length > 0;
           const hasText = Boolean(msg.text && msg.text.trim());
@@ -1571,8 +1638,11 @@
       footer.appendChild(actions);
 
       block.appendChild(footer);
-      chatFeed.appendChild(block);
+      frag.appendChild(block);
     });
+
+    chatFeed.textContent = '';
+    chatFeed.appendChild(frag);
 
     if (state.micState !== 'idle') {
       APP.stt.applyMicLock(state.micState);
@@ -1582,37 +1652,48 @@
 
     const applyTargetScroll = () => {
       if (scrollToBottom) {
-        chatFeed.scrollTop = chatFeed.scrollHeight;
-        recordChatScrollPosition(chat.id, chatFeed.scrollTop, false);
+        const y = setFeedScrollInstant(chatFeed.scrollHeight);
+        recordChatScrollPosition(chat.id, y, false);
       } else if (restoreScroll) {
-        const savedMap = state.chatScrollPositions || {};
-        if (Object.prototype.hasOwnProperty.call(savedMap, chat.id) && Number.isFinite(Number(savedMap[chat.id]))) {
-          const maxScroll = Math.max(0, chatFeed.scrollHeight - chatFeed.clientHeight);
-          chatFeed.scrollTop = Math.max(0, Math.min(Number(savedMap[chat.id]), maxScroll));
+        if (frozenSavedScrollTop !== null) {
+          setFeedScrollInstant(frozenSavedScrollTop);
         } else {
-          chatFeed.scrollTop = chatFeed.scrollHeight;
-          recordChatScrollPosition(chat.id, chatFeed.scrollTop, false);
+          const y = setFeedScrollInstant(chatFeed.scrollHeight);
+          recordChatScrollPosition(chat.id, y, false);
         }
       } else if (sameChat) {
-        chatFeed.scrollTop = prevScrollTop;
+        setFeedScrollInstant(prevScrollTop);
       }
     };
 
     applyTargetScroll();
+    void chatFeed.offsetHeight;
+
+    if (pendingEditTa && pendingEditTa.isConnected) {
+      if (pendingEditAutoGrow) pendingEditAutoGrow();
+      try { pendingEditTa.focus({ preventScroll: true }); } catch (_) { pendingEditTa.focus(); }
+      try { pendingEditTa.setSelectionRange(pendingEditTa.value.length, pendingEditTa.value.length); } catch (_) {}
+      if (APP.ui) APP.ui.syncViewport();
+    }
+
     requestAnimationFrame(() => {
-      if (restoreScroll || scrollToBottom) applyTargetScroll();
+      if (!isUserTouchingFeed && state.activeChatId === chat.id && (restoreScroll || scrollToBottom)) {
+        applyTargetScroll();
+      }
       isRenderingFeed = false;
       if (APP.ui) APP.ui.updateScrollBottomBtn();
     });
+
     if (restoreScroll) {
-      setTimeout(() => {
-        if (state.activeChatId === chat.id) {
+      restoreScrollTimer = setTimeout(() => {
+        restoreScrollTimer = null;
+        if (!isUserTouchingFeed && state.activeChatId === chat.id) {
           isRenderingFeed = true;
           applyTargetScroll();
           isRenderingFeed = false;
           if (APP.ui) APP.ui.updateScrollBottomBtn();
         }
-      }, 90);
+      }, 80);
     }
   }
 

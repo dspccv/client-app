@@ -530,7 +530,8 @@
       </button>
     `;
 
-    document.getElementById('ctxRenameBtn').addEventListener('click', () => {
+    document.getElementById('ctxRenameBtn').addEventListener('click', (e) => {
+      e.stopPropagation();
       const targetId = chat.id;
       closeContextMenu();
       startInlineRename(targetId);
@@ -593,13 +594,16 @@
   function startInlineRename(chatId) {
     state.renamingChatId = chatId;
     renderChatList();
-    requestAnimationFrame(() => {
-      const inp = chatListEl.querySelector('.chat-rename-input');
-      if (inp) {
-        inp.focus();
-        inp.select();
+    const inp = chatListEl.querySelector('.chat-rename-input');
+    if (inp) {
+      // Focus synchronously within the user-gesture click stack so iOS Safari raises the keyboard
+      try { inp.focus({ preventScroll: true }); } catch (_) { inp.focus(); }
+      try {
+        inp.setSelectionRange(0, inp.value.length);
+      } catch (_) {
+        try { inp.select(); } catch (_) {}
       }
-    });
+    }
   }
 
   const dragSelect = {
@@ -687,13 +691,15 @@
   }, { passive: true });
 
   function renderChatList() {
-    chatListEl.innerHTML = '';
+    const prevListScroll = chatListEl.scrollTop;
 
     if (state.chats.length === 0) {
       chatListEl.innerHTML = '<div class="chat-list-empty">История чатов пуста</div>';
       syncBulkToolbarUI();
       return;
     }
+
+    const frag = document.createDocumentFragment();
 
     state.chats.forEach((chat) => {
       const isActive = chat.id === state.activeChatId;
@@ -709,12 +715,15 @@
 
       if (isRenaming) {
         const oldTitle = chat.title;
+        const openedAt = Date.now();
         let settled = false;
 
         const renameInput = document.createElement('input');
         renameInput.type = 'text';
         renameInput.className = 'chat-rename-input';
         renameInput.value = oldTitle;
+        renameInput.autocomplete = 'off';
+        renameInput.setAttribute('enterkeyhint', 'done');
         renameInput.setAttribute('aria-label', 'Новое название чата');
 
         const commitRename = (save) => {
@@ -742,7 +751,16 @@
           }
         });
 
-        renameInput.addEventListener('blur', () => commitRename(true));
+        renameInput.addEventListener('blur', () => {
+          if (Date.now() - openedAt < 120 && state.renamingChatId === chat.id && renameInput.isConnected) {
+            try { renameInput.focus({ preventScroll: true }); } catch (_) { renameInput.focus(); }
+            return;
+          }
+          commitRename(true);
+        });
+        renameInput.addEventListener('touchstart', (e) => e.stopPropagation(), { passive: true });
+        renameInput.addEventListener('pointerdown', (e) => e.stopPropagation());
+        renameInput.addEventListener('mousedown', (e) => e.stopPropagation());
         renameInput.addEventListener('click', (e) => e.stopPropagation());
 
         mainArea.appendChild(renameInput);
@@ -887,8 +905,12 @@
       });
 
       row.appendChild(checkCol);
-      chatListEl.appendChild(row);
+      frag.appendChild(row);
     });
+
+    chatListEl.textContent = '';
+    chatListEl.appendChild(frag);
+    chatListEl.scrollTop = prevListScroll;
 
     syncBulkToolbarUI();
   }

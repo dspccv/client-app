@@ -673,16 +673,18 @@
   function recordChatScrollPosition(chatId, scrollTop, immediate = false) {
     if (!chatId) return;
     const val = Math.max(0, Math.round(Number(scrollTop) || 0));
+    const changed = state.chatScrollPositions[chatId] !== val;
     state.chatScrollPositions[chatId] = val;
     if (immediate) {
       saveNavState();
       return;
     }
+    if (!changed) return;
     clearTimeout(navScrollSaveTimer);
     navScrollSaveTimer = setTimeout(() => {
       navScrollSaveTimer = null;
       saveNavState();
-    }, 150);
+    }, 350);
   }
 
   function persistSettings(immediate = false) {

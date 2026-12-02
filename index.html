@@ -445,9 +445,6 @@
       padding: 6px;
       opacity: 0;
       transform: translate3d(0, -6px, 0) scale(0.97);
-      will-change: transform, opacity;
-      -webkit-backface-visibility: hidden;
-      backface-visibility: hidden;
       pointer-events: none;
       transition: opacity 0.15s ease, transform 0.15s ease;
     }
@@ -794,15 +791,12 @@
       min-height: 0;
       margin-bottom: var(--feed-bottom, 180px);
       overflow-y: auto;
-      -webkit-overflow-scrolling: touch;
-      overscroll-behavior-y: contain;
       touch-action: pan-y;
       background-color: var(--bg);
       padding: 8px 16px 38px;
       display: flex;
       flex-direction: column;
       gap: 20px;
-      scroll-behavior: smooth;
     }
 
     .chat-empty {
@@ -1503,9 +1497,6 @@
       visibility: hidden;
       pointer-events: none;
       transform: translate3d(0, 8px, 0);
-      will-change: transform, opacity;
-      -webkit-backface-visibility: hidden;
-      backface-visibility: hidden;
       transition:
         opacity 0.16s ease,
         transform 0.18s cubic-bezier(0.22, 1, 0.36, 1),
@@ -2155,16 +2146,19 @@
       inset: 0;
       z-index: 70;
       background: rgba(0, 0, 0, 0.64);
-      backdrop-filter: blur(4px);
-      -webkit-backdrop-filter: blur(4px);
       opacity: 0;
+      visibility: hidden;
       pointer-events: none;
-      transition: opacity 0.22s ease;
+      transition: opacity 0.22s ease, visibility 0s linear 0.22s;
     }
 
     .drawer-backdrop.open {
       opacity: 1;
+      visibility: visible;
       pointer-events: auto;
+      backdrop-filter: blur(4px);
+      -webkit-backdrop-filter: blur(4px);
+      transition: opacity 0.22s ease, visibility 0s linear 0s;
     }
 
     .drawer {
@@ -2830,7 +2824,7 @@
       margin: 0;
       padding: 10px 12px;
       overflow-x: auto;
-      -webkit-overflow-scrolling: touch;
+      touch-action: pan-x pan-y;
     }
 
     .ai-content pre code {

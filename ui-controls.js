@@ -41,6 +41,10 @@
   );
   let viewportSyncTimers = [];
   let kbPanelLift = 0;
+  let kbOverlayActive = false;
+  let lastFeedBottomPx = null;
+  let lastPanelsBottomPx = null;
+  let lastPanelsMaxHPx = null;
 
   function getFullShellHeightPx() {
     const pwaVar = parseFloat(window.getComputedStyle(document.documentElement).getPropertyValue('--pwa-screen-h'));
@@ -60,9 +64,15 @@
   function applyPanelsBounds(bottomOffsetPx, fullH) {
     const safeTop = Math.max(12, Math.ceil(getTopSafeInsetPx()) + 8);
     const maxH = Math.max(160, Math.round(fullH - bottomOffsetPx - safeTop - 10));
-    floatingPanelsLayer.style.setProperty('--panels-bottom', `${bottomOffsetPx}px`);
-    if (audioPanel) audioPanel.style.maxHeight = `${maxH}px`;
-    if (personaPanel) personaPanel.style.maxHeight = `${maxH}px`;
+    if (lastPanelsBottomPx !== bottomOffsetPx) {
+      lastPanelsBottomPx = bottomOffsetPx;
+      floatingPanelsLayer.style.setProperty('--panels-bottom', `${bottomOffsetPx}px`);
+    }
+    if (lastPanelsMaxHPx !== maxH) {
+      lastPanelsMaxHPx = maxH;
+      if (audioPanel) audioPanel.style.maxHeight = `${maxH}px`;
+      if (personaPanel) personaPanel.style.maxHeight = `${maxH}px`;
+    }
   }
 
   function syncFloatingPanelsPosition() {
@@ -71,8 +81,23 @@
     applyPanelsBounds(normalBottom + kbPanelLift, fullH);
   }
 
+  function clampFeedScrollAfterResize(wasNearBottom) {
+    const maxScroll = Math.max(0, chatFeed.scrollHeight - chatFeed.clientHeight);
+    if (wasNearBottom) {
+      chatFeed.scrollTop = maxScroll;
+    } else if (chatFeed.scrollTop > maxScroll) {
+      chatFeed.scrollTop = maxScroll;
+    }
+  }
+
   function clearKeyboardOverlayAdjustments() {
+    const hadFeedAdj = lastFeedBottomPx !== null || Boolean(chatFeed.style.paddingBottom);
+    const wasNearBottom = hadFeedAdj
+      ? (chatFeed.scrollHeight - chatFeed.scrollTop - chatFeed.clientHeight) < 80
+      : false;
+    kbOverlayActive = false;
     kbPanelLift = 0;
+    lastFeedBottomPx = null;
     bottomDock.style.bottom = '0px';
     bottomDock.style.paddingBottom = '';
     chatFeed.style.removeProperty('--feed-bottom');
@@ -80,6 +105,9 @@
     if (audioPanel) audioPanel.style.paddingBottom = '';
     if (personaPanel) personaPanel.style.paddingBottom = '';
     if (drawer) drawer.style.paddingBottom = '';
+    if (hadFeedAdj) {
+      clampFeedScrollAfterResize(wasNearBottom);
+    }
   }
 
   function scrollContainerToRevealEl(container, el, safeTop, safeBottom) {
@@ -108,20 +136,23 @@
     const isKbOpen = kbHeight > 100 && hasEditableFocus;
 
     // Never shrink or push #appShell under the iOS status bar
-    appShell.style.height = '';
-    appShell.style.top = '0px';
+    if (appShell.style.height !== '') appShell.style.height = '';
+    if (appShell.style.top !== '0px') appShell.style.top = '0px';
 
     if (isKbOpen && (window.scrollY > 0 || vTop > 0)) {
       try { window.scrollTo(0, 0); } catch (_) {}
     }
 
     if (!isKbOpen) {
-      clearKeyboardOverlayAdjustments();
+      if (kbOverlayActive || lastFeedBottomPx !== null || chatFeed.style.paddingBottom || (drawer && drawer.style.paddingBottom)) {
+        clearKeyboardOverlayAdjustments();
+      }
       syncFloatingPanelsPosition();
       updateScrollBottomBtn();
       return;
     }
 
+    kbOverlayActive = true;
     const safeTop = Math.max(12, Math.ceil(getTopSafeInsetPx()) + 8);
     const safeBottom = Math.max(safeTop + 60, vh - 14);
     const inChatInput = activeEl === chatInput;
@@ -140,7 +171,13 @@
       bottomDock.style.bottom = `${kbHeight}px`;
       bottomDock.style.paddingBottom = '8px';
       const dockH = Math.round(bottomDock.getBoundingClientRect().height || 140);
-      chatFeed.style.setProperty('--feed-bottom', `${dockH + kbHeight}px`);
+      const nextFeedBottom = dockH + kbHeight;
+      if (lastFeedBottomPx !== nextFeedBottom) {
+        const wasNearBottom = (chatFeed.scrollHeight - chatFeed.scrollTop - chatFeed.clientHeight) < 80;
+        lastFeedBottomPx = nextFeedBottom;
+        chatFeed.style.setProperty('--feed-bottom', `${nextFeedBottom}px`);
+        clampFeedScrollAfterResize(wasNearBottom);
+      }
       syncFloatingPanelsPosition();
       updateScrollBottomBtn();
       return;
@@ -149,7 +186,10 @@
     // For ALL other inputs: keyboard overlays #bottomDock; #bottomDock stays anchored at bottom: 0
     bottomDock.style.bottom = '0px';
     bottomDock.style.paddingBottom = '';
-    chatFeed.style.removeProperty('--feed-bottom');
+    if (lastFeedBottomPx !== null) {
+      lastFeedBottomPx = null;
+      chatFeed.style.removeProperty('--feed-bottom');
+    }
 
     const normalBottom = getNormalPanelsBottomPx();
 
@@ -191,6 +231,9 @@
       if (inDrawer) {
         chatFeed.style.paddingBottom = '';
         drawer.style.paddingBottom = `${kbHeight + 24}px`;
+        if (dom.chatListEl && dom.chatListEl.contains(activeEl)) {
+          scrollContainerToRevealEl(dom.chatListEl, activeEl, safeTop + 6, safeBottom);
+        }
         scrollContainerToRevealEl(drawer, activeEl, safeTop + 6, safeBottom);
       } else if (inChatFeed) {
         if (drawer) drawer.style.paddingBottom = '';
@@ -215,10 +258,13 @@
   if (window.visualViewport) {
     window.visualViewport.addEventListener('resize', syncViewport);
     window.visualViewport.addEventListener('scroll', () => {
-      if (window.scrollY > 0 || (window.visualViewport && window.visualViewport.offsetTop > 0)) {
+      const needsReset = window.scrollY > 0 || (window.visualViewport && window.visualViewport.offsetTop > 0);
+      if (needsReset) {
         try { window.scrollTo(0, 0); } catch (_) {}
       }
-      syncViewport();
+      if (kbOverlayActive || isEditableTarget(document.activeElement) || needsReset) {
+        syncViewport();
+      }
     });
   }
 
@@ -256,19 +302,33 @@
   /* =========================================================================
      SCROLL-TO-BOTTOM FLOATING BUTTON VISIBILITY
      ========================================================================= */
+  let lastScrollBtnVisible = null;
+  let scrollBtnRafId = null;
+
   function updateScrollBottomBtn() {
     const distFromBottom = chatFeed.scrollHeight - chatFeed.scrollTop - chatFeed.clientHeight;
     const shouldShow =
       distFromBottom > 70 &&
       !state.activeBottomPanel &&
       state.micState === 'idle';
-    scrollBottomBtn.classList.toggle('visible', shouldShow);
+    if (shouldShow !== lastScrollBtnVisible) {
+      lastScrollBtnVisible = shouldShow;
+      scrollBottomBtn.classList.toggle('visible', shouldShow);
+    }
   }
 
-  chatFeed.addEventListener('scroll', updateScrollBottomBtn, { passive: true });
+  chatFeed.addEventListener('scroll', () => {
+    if (scrollBtnRafId) return;
+    scrollBtnRafId = requestAnimationFrame(() => {
+      scrollBtnRafId = null;
+      updateScrollBottomBtn();
+    });
+  }, { passive: true });
+
   scrollBottomBtn.addEventListener('click', () => {
     if (state.micState !== 'idle') return;
-    chatFeed.scrollTo({ top: chatFeed.scrollHeight, behavior: 'smooth' });
+    const maxScroll = Math.max(0, chatFeed.scrollHeight - chatFeed.clientHeight);
+    chatFeed.scrollTo({ top: maxScroll, behavior: 'smooth' });
   });
 
   /* =========================================================================
