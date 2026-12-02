@@ -1043,7 +1043,7 @@
   // Event delegation for Copy buttons & fullscreen image Lightbox inside chatFeed
   chatFeed.addEventListener('click', (e) => {
     const lbTarget = e.target && e.target.closest ? e.target.closest('[data-lightbox-src]') : null;
-    if (lbTarget && state.micState === 'idle') {
+    if (lbTarget && state.micState === 'idle' && !lbTarget.closest('.msg-collapsible.is-collapsed')) {
       // If wrapped inside an <a> link, let normal link navigation happen unless direct image
       if (!lbTarget.closest('a.md-link')) {
         e.stopPropagation();
@@ -1083,6 +1083,222 @@
     else img.replaceWith(link);
   }, true);
 
+  /* =========================================================================
+     SMOOTH GEMINI-STYLE MESSAGE COLLAPSE & TOP-ANCHORED SCROLL ENGINE
+     ========================================================================= */
+  const MSG_COLLAPSED_LINES = 3;
+  const activeCollapseAnims = new WeakMap();
+  const activeCollapseAnimSet = new Set();
+  let collapseScrollInterrupted = false;
+
+  // Material 3 / Gemini cubic-bezier(0.2, 0, 0, 1) solver
+  function sampleCubicBezier(t, x1, y1, x2, y2) {
+    if (t <= 0) return 0;
+    if (t >= 1) return 1;
+    const cx = 3 * x1;
+    const bx = 3 * (x2 - x1) - cx;
+    const ax = 1 - cx - bx;
+    const cy = 3 * y1;
+    const by = 3 * (y2 - y1) - cy;
+    const ay = 1 - cy - by;
+
+    const sampleX = (u) => ((ax * u + bx) * u + cx) * u;
+    const sampleY = (u) => ((ay * u + by) * u + cy) * u;
+    const sampleDerivX = (u) => (3 * ax * u + 2 * bx) * u + cx;
+
+    let u = t;
+    for (let i = 0; i < 6; i++) {
+      const dx = sampleX(u) - t;
+      if (Math.abs(dx) < 1e-5) break;
+      const d = sampleDerivX(u);
+      if (Math.abs(d) < 1e-6) break;
+      u -= dx / d;
+    }
+    if (u < 0 || u > 1 || Math.abs(sampleX(u) - t) > 1e-4) {
+      let lo = 0;
+      let hi = 1;
+      u = t;
+      for (let i = 0; i < 12; i++) {
+        const x = sampleX(u);
+        if (Math.abs(x - t) < 1e-5) break;
+        if (x < t) lo = u;
+        else hi = u;
+        u = 0.5 * (lo + hi);
+      }
+    }
+    return sampleY(Math.max(0, Math.min(1, u)));
+  }
+
+  function getCollapsedHeightPx(collapsible) {
+    const body = collapsible ? collapsible.querySelector('.msg-body') : null;
+    if (body) {
+      const lh = parseFloat(window.getComputedStyle(body).lineHeight);
+      if (Number.isFinite(lh) && lh > 0) return lh * MSG_COLLAPSED_LINES;
+    }
+    return 17 * 1.52 * MSG_COLLAPSED_LINES;
+  }
+
+  function syncCollapsibleFade(collapsible) {
+    if (!collapsible) return;
+    if (!collapsible.classList.contains('is-collapsed')) {
+      collapsible.classList.remove('has-fade');
+      return;
+    }
+    const overflows = collapsible.scrollHeight > collapsible.clientHeight + 2;
+    collapsible.classList.toggle('has-fade', overflows);
+  }
+
+  function cancelBlockCollapseAnim(block) {
+    const rec = activeCollapseAnims.get(block);
+    if (!rec) return;
+    cancelAnimationFrame(rec.rafId);
+    activeCollapseAnims.delete(block);
+    activeCollapseAnimSet.delete(rec);
+  }
+
+  function cancelAllCollapseAnims() {
+    activeCollapseAnimSet.forEach((rec) => {
+      cancelAnimationFrame(rec.rafId);
+      if (rec.block) activeCollapseAnims.delete(rec.block);
+    });
+    activeCollapseAnimSet.clear();
+  }
+
+  function toggleMessageCollapse(block, msg, chat, nextCollapsed) {
+    if (!block || !msg || !chat) return;
+    if (state.micState !== 'idle') return;
+    if (msg.role === 'user' && state.editingMsgId === msg.id) return;
+
+    const collapsed = Boolean(nextCollapsed);
+    if (Boolean(msg.collapsed) === collapsed && !activeCollapseAnims.has(block)) return;
+
+    msg.collapsed = collapsed;
+    persistChat(chat);
+
+    const foldBtn = block.querySelector('.collapse-btn');
+    if (foldBtn) {
+      foldBtn.classList.toggle('is-expanded', !collapsed);
+      foldBtn.setAttribute('aria-label', collapsed ? 'Развернуть' : 'Свернуть');
+    }
+
+    const userCard = block.querySelector('.msg-user-card');
+    if (userCard) userCard.classList.toggle('collapsed', collapsed);
+
+    const collapsible = block.querySelector('.msg-collapsible');
+    if (!collapsible) return;
+
+    cancelBlockCollapseAnim(block);
+
+    const feedRect = chatFeed.getBoundingClientRect();
+    const blockRect = block.getBoundingClientRect();
+    const blockTopInViewport = blockRect.top - feedRect.top;
+    const startScrollTop = chatFeed.scrollTop;
+    const blockTopInFeed = startScrollTop + blockTopInViewport;
+    const startHeight = collapsible.getBoundingClientRect().height;
+    const collapsedPx = getCollapsedHeightPx(collapsible);
+
+    // Measure exact expanded height synchronously without visual flicker
+    collapsible.classList.remove('is-collapsed');
+    collapsible.classList.add('is-animating');
+    collapsible.style.height = 'auto';
+    const naturalHeight = collapsible.getBoundingClientRect().height;
+    collapsible.style.height = `${startHeight.toFixed(2)}px`;
+    if (Math.abs(chatFeed.scrollTop - startScrollTop) > 0.5) {
+      chatFeed.scrollTop = startScrollTop;
+    }
+
+    const willOverflow = naturalHeight > collapsedPx + 2;
+    const targetHeight = collapsed ? Math.min(naturalHeight, collapsedPx) : naturalHeight;
+    const delta = Math.abs(targetHeight - startHeight);
+
+    if (delta < 1.5) {
+      collapsible.classList.remove('is-animating');
+      collapsible.style.height = '';
+      collapsible.classList.toggle('is-collapsed', collapsed);
+      collapsible.classList.toggle('has-fade', collapsed && willOverflow);
+      if (APP.ui) APP.ui.updateScrollBottomBtn();
+      return;
+    }
+
+    // Keep top edge locked on screen if visible; if scrolled above viewport, glide smoothly to its top
+    const lockTop = blockTopInViewport >= -2;
+    const targetScrollTop = lockTop ? startScrollTop : Math.max(0, blockTopInFeed - 8);
+    const duration = Math.round(Math.max(240, Math.min(380, 225 + Math.sqrt(delta) * 4.2)));
+
+    cancelPendingScrollRestore();
+    collapseScrollInterrupted = false;
+
+    const animRec = { rafId: 0, block };
+    activeCollapseAnims.set(block, animRec);
+    activeCollapseAnimSet.add(animRec);
+
+    let startTime = null;
+    let fadeSynced = false;
+
+    const finish = () => {
+      if (activeCollapseAnims.get(block) === animRec) {
+        activeCollapseAnims.delete(block);
+      }
+      activeCollapseAnimSet.delete(animRec);
+      if (!collapsible.isConnected) return;
+
+      collapsible.classList.remove('is-animating');
+      collapsible.classList.toggle('is-collapsed', collapsed);
+      collapsible.classList.toggle('has-fade', collapsed && willOverflow);
+      collapsible.style.height = '';
+
+      if (!collapseScrollInterrupted) {
+        const finalMax = Math.max(0, chatFeed.scrollHeight - chatFeed.clientHeight);
+        const finalScroll = Math.max(0, Math.min(targetScrollTop, finalMax));
+        if (Math.abs(chatFeed.scrollTop - finalScroll) > 0.5) {
+          chatFeed.scrollTop = finalScroll;
+        }
+      }
+
+      if (state.activeChatId === chat.id) {
+        recordChatScrollPosition(chat.id, chatFeed.scrollTop, true);
+      }
+      if (APP.ui) APP.ui.updateScrollBottomBtn();
+    };
+
+    const step = (now) => {
+      if (!collapsible.isConnected || activeCollapseAnims.get(block) !== animRec) {
+        activeCollapseAnimSet.delete(animRec);
+        return;
+      }
+      if (startTime === null) {
+        startTime = now;
+        if (!fadeSynced) {
+          fadeSynced = true;
+          collapsible.classList.toggle('has-fade', collapsed && willOverflow);
+        }
+      }
+
+      const rawT = duration > 0 ? Math.min(1, (now - startTime) / duration) : 1;
+      const eased = rawT >= 1 ? 1 : sampleCubicBezier(rawT, 0.2, 0, 0, 1);
+      const curH = startHeight + (targetHeight - startHeight) * eased;
+      collapsible.style.height = `${curH.toFixed(2)}px`;
+
+      if (!collapseScrollInterrupted) {
+        const maxScroll = Math.max(0, chatFeed.scrollHeight - chatFeed.clientHeight);
+        const desired = lockTop
+          ? Math.min(startScrollTop, maxScroll)
+          : Math.max(0, Math.min(startScrollTop + (targetScrollTop - startScrollTop) * eased, maxScroll));
+        if (Math.abs(chatFeed.scrollTop - desired) > 0.5) {
+          chatFeed.scrollTop = desired;
+        }
+      }
+
+      if (rawT < 1) {
+        animRec.rafId = requestAnimationFrame(step);
+      } else {
+        finish();
+      }
+    };
+
+    animRec.rafId = requestAnimationFrame(step);
+  }
+
   function patchStreamingMessageDOM(msg) {
     if (!msg) return;
     const block = chatFeed.querySelector(`.msg-block[data-msg-id="${msg.id}"]`);
@@ -1094,6 +1310,8 @@
     if (msg.liveThinking) {
       let liveRow = block.querySelector('.live-thinking-row');
       if (!liveRow) {
+        const oldCol = block.querySelector('.ai-collapsible');
+        if (oldCol) oldCol.remove();
         const oldAi = block.querySelector('.ai-content');
         if (oldAi) oldAi.remove();
         liveRow = document.createElement('div');
@@ -1112,11 +1330,25 @@
       const liveRow = block.querySelector('.live-thinking-row');
       if (liveRow) liveRow.remove();
 
-      let aiContent = block.querySelector('.ai-content');
+      let aiCollapsible = block.querySelector('.ai-collapsible');
+      if (!aiCollapsible) {
+        aiCollapsible = document.createElement('div');
+        aiCollapsible.className = `msg-collapsible ai-collapsible${msg.collapsed ? ' is-collapsed' : ''}`;
+        aiCollapsible.addEventListener('click', (e) => {
+          if (!msg.collapsed || state.micState !== 'idle') return;
+          e.preventDefault();
+          e.stopPropagation();
+          const activeChat = getActiveChat();
+          if (activeChat) toggleMessageCollapse(block, msg, activeChat, false);
+        });
+        block.insertBefore(aiCollapsible, footer || null);
+      }
+
+      let aiContent = aiCollapsible.querySelector('.ai-content');
       if (!aiContent) {
         aiContent = document.createElement('div');
-        aiContent.className = `msg-body ai-content${msg.collapsed ? ' clamped' : ''}`;
-        block.insertBefore(aiContent, footer || null);
+        aiContent.className = 'msg-body ai-content';
+        aiCollapsible.appendChild(aiContent);
       }
       if (msg.isError && msg.html) {
         aiContent.innerHTML = msg.html;
@@ -1125,11 +1357,11 @@
       }
 
       if (Array.isArray(msg.images) && msg.images.length > 0) {
-        let imgGrid = block.querySelector('.ai-images-grid');
+        let imgGrid = aiCollapsible.querySelector('.ai-images-grid');
         if (!imgGrid) {
           imgGrid = document.createElement('div');
           imgGrid.className = 'ai-images-grid';
-          block.insertBefore(imgGrid, footer || null);
+          aiCollapsible.appendChild(imgGrid);
         }
         if (imgGrid.childElementCount !== msg.images.length) {
           imgGrid.innerHTML = '';
@@ -1149,9 +1381,13 @@
           });
         }
       }
+
+      if (msg.collapsed && !activeCollapseAnims.has(block)) {
+        syncCollapsibleFade(aiCollapsible);
+      }
     }
 
-    if (isNearBottom && !isUserTouchingFeed) {
+    if (isNearBottom && !isUserTouchingFeed && activeCollapseAnimSet.size === 0) {
       isRenderingFeed = true;
       setFeedScrollInstant(chatFeed.scrollHeight);
       isRenderingFeed = false;
@@ -1191,6 +1427,7 @@
 
   function markFeedTouchStart() {
     isUserTouchingFeed = true;
+    collapseScrollInterrupted = true;
     clearTimeout(userTouchEndTimer);
     cancelPendingScrollRestore();
   }
@@ -1205,16 +1442,19 @@
   chatFeed.addEventListener('touchstart', markFeedTouchStart, { passive: true });
   chatFeed.addEventListener('touchend', markFeedTouchEnd, { passive: true });
   chatFeed.addEventListener('touchcancel', markFeedTouchEnd, { passive: true });
-  chatFeed.addEventListener('wheel', cancelPendingScrollRestore, { passive: true });
+  chatFeed.addEventListener('wheel', () => {
+    collapseScrollInterrupted = true;
+    cancelPendingScrollRestore();
+  }, { passive: true });
 
   chatFeed.addEventListener('scroll', () => {
-    if (isRenderingFeed || !state.activeChatId) return;
+    if (isRenderingFeed || activeCollapseAnimSet.size > 0 || !state.activeChatId) return;
     recordChatScrollPosition(state.activeChatId, chatFeed.scrollTop, false);
   }, { passive: true });
 
   // Wake evicted WebKit GPU tiles when returning to standalone PWA from background
   document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState !== 'visible' || isRenderingFeed || isUserTouchingFeed) return;
+    if (document.visibilityState !== 'visible' || isRenderingFeed || activeCollapseAnimSet.size > 0 || isUserTouchingFeed) return;
     requestAnimationFrame(() => {
       if (isRenderingFeed || isUserTouchingFeed) return;
       const maxScroll = Math.max(0, chatFeed.scrollHeight - chatFeed.clientHeight);
@@ -1249,6 +1489,7 @@
         : null;
 
     cancelPendingScrollRestore();
+    cancelAllCollapseAnims();
     isRenderingFeed = true;
 
     if (!chat || chat.messages.length === 0) {
@@ -1368,6 +1609,8 @@
         } else {
           const hasAtts = Array.isArray(msg.attachments) && msg.attachments.length > 0;
           const hasText = Boolean(msg.text && msg.text.trim());
+          const userCollapsible = document.createElement('div');
+          userCollapsible.className = `msg-collapsible user-collapsible${msg.collapsed ? ' is-collapsed' : ''}`;
 
           if (hasAtts) {
             const attRow = document.createElement('div');
@@ -1383,7 +1626,7 @@
                 img.dataset.lightboxSrc = att.dataUrl;
                 img.dataset.lightboxTitle = att.name || 'Фото';
                 attRow.appendChild(img);
-              } else if (att.kind === 'audio' && att.dataUrl && !msg.collapsed) {
+              } else if (att.kind === 'audio' && att.dataUrl) {
                 const mediaCard = document.createElement('div');
                 mediaCard.className = 'msg-att-media-card';
                 const sizeHtml = att.size ? `<span class="msg-att-media-size">${escapeHtml(formatFileSizeShort(att.size))}</span>` : '';
@@ -1395,7 +1638,7 @@
                 audioEl.src = att.dataUrl;
                 mediaCard.appendChild(audioEl);
                 attRow.appendChild(mediaCard);
-              } else if (att.kind === 'video' && att.dataUrl && !msg.collapsed) {
+              } else if (att.kind === 'video' && att.dataUrl) {
                 const mediaCard = document.createElement('div');
                 mediaCard.className = 'msg-att-media-card';
                 const videoEl = document.createElement('video');
@@ -1418,24 +1661,23 @@
                 attRow.appendChild(chip);
               }
             });
-            card.appendChild(attRow);
+            userCollapsible.appendChild(attRow);
           }
 
           if (hasText) {
             const textEl = document.createElement('div');
-            textEl.className = `msg-body${msg.collapsed ? ' clamped' : ''}`;
+            textEl.className = 'msg-body';
             textEl.textContent = msg.text;
-            card.appendChild(textEl);
+            userCollapsible.appendChild(textEl);
           }
 
-          if (msg.collapsed) {
-            card.addEventListener('click', () => {
-              if (state.micState !== 'idle') return;
-              msg.collapsed = false;
-              persistChat(chat);
-              renderFeed();
-            });
-          }
+          card.appendChild(userCollapsible);
+          card.addEventListener('click', (e) => {
+            if (!msg.collapsed || state.micState !== 'idle') return;
+            e.preventDefault();
+            e.stopPropagation();
+            toggleMessageCollapse(block, msg, chat, false);
+          });
         }
 
         block.appendChild(card);
@@ -1451,33 +1693,27 @@
           `;
           block.appendChild(liveRow);
         } else {
-          const aiContent = document.createElement('div');
-          aiContent.className = `msg-body ai-content${msg.collapsed ? ' clamped' : ''}`;
-          if (msg.isError && msg.html) {
-            aiContent.innerHTML = msg.html;
-          } else if (msg.streaming) {
-            aiContent.innerHTML = renderMarkdownToHtml(msg.plainText || '', true);
-          } else if (msg.plainText && (String(msg.id || '').startsWith('a-') || !msg.html)) {
-            aiContent.innerHTML = renderMarkdownToHtml(msg.plainText, false);
-          } else if (msg.html) {
-            aiContent.innerHTML = msg.html;
-          } else {
-            aiContent.innerHTML = renderMarkdownToHtml(msg.plainText || '', false);
-          }
-          if (msg.collapsed) {
-            aiContent.style.cursor = 'pointer';
-            aiContent.addEventListener('click', () => {
-              if (state.micState !== 'idle') return;
-              msg.collapsed = false;
-              persistChat(chat);
-              renderFeed();
-            });
-          }
+          const aiCollapsible = document.createElement('div');
+          aiCollapsible.className = `msg-collapsible ai-collapsible${msg.collapsed ? ' is-collapsed' : ''}`;
+
           if (msg.plainText || msg.html || msg.streaming) {
-            block.appendChild(aiContent);
+            const aiContent = document.createElement('div');
+            aiContent.className = 'msg-body ai-content';
+            if (msg.isError && msg.html) {
+              aiContent.innerHTML = msg.html;
+            } else if (msg.streaming) {
+              aiContent.innerHTML = renderMarkdownToHtml(msg.plainText || '', true);
+            } else if (msg.plainText && (String(msg.id || '').startsWith('a-') || !msg.html)) {
+              aiContent.innerHTML = renderMarkdownToHtml(msg.plainText, false);
+            } else if (msg.html) {
+              aiContent.innerHTML = msg.html;
+            } else {
+              aiContent.innerHTML = renderMarkdownToHtml(msg.plainText || '', false);
+            }
+            aiCollapsible.appendChild(aiContent);
           }
 
-          if (Array.isArray(msg.images) && msg.images.length > 0 && !msg.collapsed) {
+          if (Array.isArray(msg.images) && msg.images.length > 0) {
             const imgGrid = document.createElement('div');
             imgGrid.className = 'ai-images-grid';
             msg.images.forEach((im) => {
@@ -1495,11 +1731,11 @@
               imgGrid.appendChild(imgEl);
             });
             if (imgGrid.childElementCount > 0) {
-              block.appendChild(imgGrid);
+              aiCollapsible.appendChild(imgGrid);
             }
           }
 
-          if (Array.isArray(msg.citations) && msg.citations.length > 0 && !msg.collapsed) {
+          if (Array.isArray(msg.citations) && msg.citations.length > 0) {
             const citRow = document.createElement('div');
             citRow.className = 'ai-citations-row';
             msg.citations.forEach((c) => {
@@ -1517,8 +1753,18 @@
               citRow.appendChild(a);
             });
             if (citRow.childElementCount > 0) {
-              block.appendChild(citRow);
+              aiCollapsible.appendChild(citRow);
             }
+          }
+
+          if (aiCollapsible.childElementCount > 0) {
+            aiCollapsible.addEventListener('click', (e) => {
+              if (!msg.collapsed || state.micState !== 'idle') return;
+              e.preventDefault();
+              e.stopPropagation();
+              toggleMessageCollapse(block, msg, chat, false);
+            });
+            block.appendChild(aiCollapsible);
           }
         }
       }
@@ -1593,11 +1839,11 @@
       foldBtn.className = `msg-icon-btn collapse-btn${msg.collapsed ? '' : ' is-expanded'}`;
       foldBtn.setAttribute('aria-label', msg.collapsed ? 'Развернуть' : 'Свернуть');
       foldBtn.innerHTML = ICONS.chevron;
-      foldBtn.addEventListener('click', () => {
+      foldBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
         if (state.micState !== 'idle') return;
-        msg.collapsed = !msg.collapsed;
-        persistChat(chat);
-        renderFeed();
+        if (msg.role === 'user' && state.editingMsgId === msg.id) return;
+        toggleMessageCollapse(block, msg, chat, !msg.collapsed);
       });
 
       if (msg.role === 'user') {
@@ -1643,6 +1889,7 @@
 
     chatFeed.textContent = '';
     chatFeed.appendChild(frag);
+    chatFeed.querySelectorAll('.msg-collapsible.is-collapsed').forEach(syncCollapsibleFade);
 
     if (state.micState !== 'idle') {
       APP.stt.applyMicLock(state.micState);
@@ -1677,6 +1924,7 @@
     }
 
     requestAnimationFrame(() => {
+      chatFeed.querySelectorAll('.msg-collapsible.is-collapsed').forEach(syncCollapsibleFade);
       if (!isUserTouchingFeed && state.activeChatId === chat.id && (restoreScroll || scrollToBottom)) {
         applyTargetScroll();
       }
