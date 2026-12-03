@@ -657,21 +657,22 @@
   }
 
   /* =========================================================================
-     1. HEADER SYNC (OMITS REASONING LEVEL WHEN "None")
+     1. HEADER SYNC (ALWAYS SHOWS "None" WHEN THINKING IS OFF / UNAVAILABLE)
      ========================================================================= */
   function syncHeaderUI() {
     const curModel = APP.chat.getCurrentModel();
     modelBtnLabel.textContent = curModel ? curModel.label : state.modelLabel;
 
     const availableLevels = APP.chat.getAvailableThinkingLevels(curModel);
-    if (state.thinking === 'none' || availableLevels.length <= 1 && availableLevels[0].id === 'none') {
-      thinkingBtnLabel.textContent = '';
-      thinkingBtnLabel.classList.add('hidden');
-    } else {
-      const thinkObj = availableLevels.find((t) => t.id === state.thinking) || availableLevels[availableLevels.length - 1];
-      thinkingBtnLabel.textContent = thinkObj ? thinkObj.label : '';
-      thinkingBtnLabel.classList.toggle('hidden', !thinkObj || thinkObj.id === 'none');
-    }
+    const hasThinking = !(availableLevels.length <= 1 && availableLevels[0].id === 'none');
+    const thinkObj = availableLevels.find((t) => t.id === state.thinking)
+      || availableLevels.find((t) => t.id === 'none')
+      || availableLevels[availableLevels.length - 1];
+
+    thinkingBtnLabel.textContent = (!hasThinking || state.thinking === 'none' || !thinkObj)
+      ? 'None'
+      : thinkObj.label;
+    thinkingBtnLabel.classList.remove('hidden');
   }
 
   function setBottomPanel(nextPanel) {
@@ -810,16 +811,6 @@
   }
 
   function renderModelDropdownContent() {
-    const curModel = APP.chat.getCurrentModel();
-    const availableLevels = APP.chat.getAvailableThinkingLevels(curModel);
-    const hasThinkingControl = availableLevels.length > 1;
-    const thinkObj = availableLevels.find((t) => t.id === state.thinking) || availableLevels[0];
-
-    const flexAvailable = Boolean(curModel && curModel.supportsFlex);
-    const flexOn = flexAvailable && state.flexEnabled;
-    const flexClass = !flexAvailable ? 'is-disabled' : (flexOn ? 'is-on' : '');
-    const flexText = !flexAvailable ? 'Flex : N/A' : (flexOn ? 'Flex : On' : 'Flex : Off');
-
     let statusText = '';
     if (state.modelsLoading) {
       statusText = 'Загрузка Gemini…';
@@ -834,7 +825,6 @@
     html += `
       <div class="mdd-status-row">
         <span>${escapeHtml(statusText)}</span>
-        <button class="mdd-refresh-btn" id="mddRefreshModelsBtn" type="button" ${state.modelsLoading ? 'disabled' : ''}>Обновить</button>
       </div>`;
 
     state.chatModels.forEach((m) => {
@@ -846,35 +836,49 @@
         </button>`;
     });
 
-    /* Unified #15161a container for Thinking header AND model-specific options */
-    const thinkExpanded = hasThinkingControl && state.modelThinkingExpanded;
-    html += `
-      <div class="mdd-thinking-group">
-        <button class="mdd-thinking-btn ${thinkExpanded ? 'expanded' : ''} ${!hasThinkingControl ? 'is-disabled' : ''}" id="mddThinkingToggle" aria-expanded="${thinkExpanded}" ${!hasThinkingControl ? 'aria-disabled="true"' : ''}>
-          <span class="mdd-thinking-chev">${ICONS.chevronRight}</span>
-          <span>Thinking level</span>
-          <span class="mdd-thinking-current">${escapeHtml(hasThinkingControl ? thinkObj.label : 'Off')}</span>
-        </button>
-        <div class="mdd-thinking-panel ${thinkExpanded ? 'expanded' : ''}" id="mddThinkingPanel">
-          <div class="mdd-thinking-inner">
-            <div class="mdd-thinking-list">`;
+    html += '</div>';
+    popoverMenu.innerHTML = html;
 
-    availableLevels.forEach((t) => {
-      const sel = state.thinking === t.id ? 'selected' : '';
-      html += `
-              <button class="mdd-think-opt ${sel}" data-select-think="${t.id}">
-                <span>${t.label}</span>
-                ${ICONS.mddCheck}
-              </button>`;
+    popoverMenu.querySelectorAll('[data-select-model]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const found = state.chatModels.find((m) => m.id === btn.dataset.selectModel);
+        if (!found) return;
+        APP.chat.applySelectedModel(found, true);
+        closePopover();
+      });
     });
+  }
+
+  function renderThinkingDropdownContent() {
+    const curModel = APP.chat.getCurrentModel();
+    const availableLevels = APP.chat.getAvailableThinkingLevels(curModel);
+    const hasThinking = !(availableLevels.length <= 1 && availableLevels[0].id === 'none');
+    const thinkObj = availableLevels.find((t) => t.id === state.thinking)
+      || availableLevels.find((t) => t.id === 'none')
+      || availableLevels[0];
+    const currentLabel = (!hasThinking || state.thinking === 'none' || !thinkObj) ? 'None' : thinkObj.label;
+
+    const flexAvailable = Boolean(curModel && curModel.supportsFlex);
+    const flexOn = flexAvailable && state.flexEnabled;
+    const flexClass = !flexAvailable ? 'is-disabled' : (flexOn ? 'is-on' : '');
+    const flexText = !flexAvailable ? 'Flex : N/A' : (flexOn ? 'Flex : On' : 'Flex : Off');
+
+    let html = '<div class="mdd-list">';
 
     html += `
-            </div>
-          </div>
-        </div>
+      <div class="mdd-status-row">
+        <span>Thinking level · ${escapeHtml(currentLabel)}</span>
       </div>`;
 
-    /* Flat Flex row directly on #1e1f24 below Thinking container */
+    availableLevels.forEach((t) => {
+      const sel = (state.thinking === t.id || (!hasThinking && t.id === 'none')) ? 'selected' : '';
+      html += `
+        <button class="model-opt ${sel}" data-select-think="${escapeHtml(t.id)}">
+          <span>${escapeHtml(t.label)}</span>
+          ${ICONS.mddCheck}
+        </button>`;
+    });
+
     html += `
       <button class="mdd-flex-item ${flexClass}" id="mddFlexToggle" role="switch" aria-checked="${flexOn}" ${!flexAvailable ? 'aria-disabled="true"' : ''}>
         <span class="mdd-flex-left">
@@ -887,40 +891,12 @@
     html += '</div>';
     popoverMenu.innerHTML = html;
 
-    const refreshBtn = document.getElementById('mddRefreshModelsBtn');
-    if (refreshBtn) {
-      refreshBtn.addEventListener('click', (e) => {
-        e.stopPropagation();
-        APP.chat.fetchModels(true);
-      });
-    }
-
-    popoverMenu.querySelectorAll('[data-select-model]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        const found = state.chatModels.find((m) => m.id === btn.dataset.selectModel);
-        if (!found) return;
-        APP.chat.applySelectedModel(found, true);
-        closePopover();
-      });
-    });
-
-    const thinkBtn = document.getElementById('mddThinkingToggle');
-    const thinkPanel = document.getElementById('mddThinkingPanel');
-    if (thinkBtn && hasThinkingControl) {
-      thinkBtn.addEventListener('click', () => {
-        state.modelThinkingExpanded = !state.modelThinkingExpanded;
-        thinkBtn.classList.toggle('expanded', state.modelThinkingExpanded);
-        thinkBtn.setAttribute('aria-expanded', String(state.modelThinkingExpanded));
-        thinkPanel.classList.toggle('expanded', state.modelThinkingExpanded);
-      });
-    }
-
     popoverMenu.querySelectorAll('[data-select-think]').forEach((btn) => {
       btn.addEventListener('click', () => {
         state.thinking = btn.dataset.selectThink;
         syncHeaderUI();
         persistSettings();
-        renderModelDropdownContent();
+        closePopover();
       });
     });
 
@@ -930,7 +906,7 @@
         if (!flexAvailable) return;
         state.flexEnabled = !state.flexEnabled;
         persistSettings();
-        renderModelDropdownContent();
+        renderThinkingDropdownContent();
       });
     }
   }
@@ -947,7 +923,7 @@
       return;
     }
 
-    if (type === 'model' || type === 'info') {
+    if (type === 'model' || type === 'thinking' || type === 'info') {
       setBottomPanel(null);
     }
 
@@ -955,10 +931,16 @@
     state.openPopover = type;
 
     if (type === 'model') {
-      state.modelThinkingExpanded = false;
       anchorEl.classList.add('open');
       popoverMenu.classList.add('gemini-model-menu');
       renderModelDropdownContent();
+      positionPopover(anchorEl, { align: 'center', fixedWidth: 268 });
+    }
+
+    if (type === 'thinking') {
+      anchorEl.classList.add('open');
+      popoverMenu.classList.add('gemini-model-menu');
+      renderThinkingDropdownContent();
       positionPopover(anchorEl, { align: 'center', fixedWidth: 268 });
     }
 
@@ -2884,6 +2866,7 @@
 
   bus.on('models:updated', () => {
     if (state.openPopover === 'model') renderModelDropdownContent();
+    else if (state.openPopover === 'thinking') renderThinkingDropdownContent();
   });
   bus.on('mic:starting', () => {
     closeConfirmDialog();

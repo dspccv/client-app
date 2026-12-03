@@ -352,6 +352,14 @@
       justify-content: center;
     }
 
+    .gemini-header-triggers {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      max-width: 100%;
+      min-width: 0;
+    }
+
     .gemini-model-trigger {
       display: inline-flex;
       align-items: center;
@@ -365,6 +373,16 @@
       overflow: hidden;
       white-space: nowrap;
       transition: opacity 0.12s ease;
+    }
+
+    .gemini-model-trigger.gmt-part-model {
+      flex: 0 1 auto;
+      padding: 6px 3px 6px 10px;
+    }
+
+    .gemini-model-trigger.gmt-part-thinking {
+      flex: 0 0 auto;
+      padding: 6px 10px 6px 3px;
     }
 
     .gemini-model-trigger:active {
@@ -676,8 +694,9 @@
       opacity: 1;
     }
 
-    /* Flat Flex row directly on #1e1f24 below the Thinking container */
+    /* Flat Flex row directly on #1e1f24 at the bottom of the Thinking dropdown */
     .mdd-flex-item {
+      margin-top: 6px;
       width: 100%;
       height: 42px;
       min-height: 42px;
@@ -2941,11 +2960,15 @@
       </button>
 
       <div class="header-center">
-        <button class="gemini-model-trigger" id="modelDropdownBtn" data-popover="model" aria-label="Выбрать модель">
-          <span class="gmt-model" id="modelBtnLabel">4 Argon</span>
-          <span class="gmt-level" id="thinkingBtnLabel">High</span>
-          <svg class="gmt-chev" viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9"></polyline></svg>
-        </button>
+        <div class="gemini-header-triggers">
+          <button class="gemini-model-trigger gmt-part-model" id="modelDropdownBtn" data-popover="model" aria-label="Выбрать модель">
+            <span class="gmt-model" id="modelBtnLabel">4 Argon</span>
+          </button>
+          <button class="gemini-model-trigger gmt-part-thinking" id="thinkingDropdownBtn" data-popover="thinking" aria-label="Уровень размышления и Flex">
+            <span class="gmt-level" id="thinkingBtnLabel">High</span>
+            <svg class="gmt-chev" viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9"></polyline></svg>
+          </button>
+        </div>
       </div>
 
       <button class="hdr-circle-btn" id="btn-new-chat" aria-label="Новый чат">
