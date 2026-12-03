@@ -801,22 +801,42 @@
     ];
   }
 
-  function countRequestMessagesChars(messages) {
-    if (!Array.isArray(messages)) return 0;
-    let total = 0;
-    for (let i = 0; i < messages.length; i++) {
-      const c = messages[i] && messages[i].content;
-      if (typeof c === 'string') {
-        total += c.length;
-      } else if (Array.isArray(c)) {
-        for (let j = 0; j < c.length; j++) {
-          if (c[j] && c[j].type === 'text' && typeof c[j].text === 'string') {
-            total += c[j].text.length;
+  function measureRequestPayload(messages, tools) {
+    const out = { total: 0, sys: 0, chat: 0, files: 0, tools: 0, msgs: 0 };
+    if (Array.isArray(messages)) {
+      for (let i = 0; i < messages.length; i++) {
+        const msg = messages[i];
+        if (!msg) continue;
+        const role = msg.role;
+        const c = msg.content;
+        if (role !== 'system') out.msgs += 1;
+        const addChunk = (str) => {
+          if (typeof str !== 'string' || !str.length) return;
+          const len = str.length;
+          out.total += len;
+          if (role === 'system') {
+            out.sys += len;
+          } else if (role === 'user' && str.startsWith('[Прикреплённый файл: ')) {
+            out.files += len;
+          } else {
+            out.chat += len;
+          }
+        };
+        if (typeof c === 'string') {
+          addChunk(c);
+        } else if (Array.isArray(c)) {
+          for (let j = 0; j < c.length; j++) {
+            if (c[j] && c[j].type === 'text' && typeof c[j].text === 'string') {
+              addChunk(c[j].text);
+            }
           }
         }
       }
     }
-    return total;
+    if (Array.isArray(tools) && tools.length > 0) {
+      try { out.tools = JSON.stringify(tools).length; } catch (_) {}
+    }
+    return out;
   }
 
   function extractBase64FromDataUrl(dataUrl) {
@@ -854,34 +874,16 @@
       type: 'function',
       function: {
         name: 'create_chat',
-        description: 'Create a new chat in the user chat history with a cleaned title and text content (extracted OCR text from PDF/image, summary, or requested message). Call ONLY when the user explicitly asks to create/save/move/extract content into a new or separate chat.',
+        description: 'Create a new chat only when explicitly asked to save/move/extract text, OCR, or a summary into a separate chat.',
         parameters: {
           type: 'object',
           properties: {
-            title: {
-              type: 'string',
-              description: 'Concise chat title. Fix grammar, spelling, typos, and voice-recognition (STT) mistakes in the user-requested title while preserving its meaning.'
-            },
-            content: {
-              type: 'string',
-              description: 'Clean text content to place as the first message of the new chat (extracted text, OCR, summary, or requested post).'
-            },
-            pinned: {
-              type: 'boolean',
-              description: 'Optional: pin the new chat if the user asked to pin it.'
-            },
-            color: {
-              type: 'string',
-              description: 'Optional: badge/plaque color attribute (hex or color name) if the user requested one.'
-            },
-            folder_path: {
-              type: 'string',
-              description: 'Optional: folder or subfolder path (e.g. "Work/Notes") if the user asked to place the chat in a folder.'
-            },
-            reply: {
-              type: 'string',
-              description: 'Short 1-sentence confirmation message to show in the current chat in the active persona tone.'
-            }
+            title: { type: 'string', description: 'Short title; fix typos/STT errors.' },
+            content: { type: 'string', description: 'Clean first-message text.' },
+            pinned: { type: 'boolean', description: 'Pin chat if requested.' },
+            color: { type: 'string', description: 'Badge color if requested.' },
+            folder_path: { type: 'string', description: 'Folder path if requested.' },
+            reply: { type: 'string', description: '1-sentence confirmation in active persona tone.' }
           },
           required: ['title', 'content']
         }
@@ -1153,31 +1155,20 @@
 
   function buildClientSystemProtocol(historyAccess) {
     const lines = [
-      '[Client Context & Workspace Protocol]',
-      '1. Attachment cache management (keep tone/vibe of active persona):',
-      '- If the last user message ends with [client_note: attachment_prompt=ask; label="..."], answer normally and add one short closing line like: "Важно: если продолжаем обсуждать <label>, скажи — оставлю в кэше, чтобы сэкономить токены."',
-      '- If the last user message ends with [client_note: attachment_prompt=resolve], answer normally. Append the hidden token [att:keep] at the very end ONLY if the user clearly agrees to keep the attachment(s) in context; if they decline or ignore the question, omit [att:keep] (or append [att:offload]). Never mention [att:keep], [att:offload], or [client_note].',
-      '- If the last user message ends with [client_note: attachment_prompt=resolve_and_ask; label="..."], apply the resolve rule for the previous attachment AND add the short closing question for <label>.',
-      '- If an attachment appears only as "[Выгруженное вложение: ...]" and the user asks about its contents or tries to keep it after expiration, briefly reply that it was already offloaded from cache to save tokens and ask them to attach the file again manually.'
+      '[Client Protocol]',
+      '1. Attachments (persona tone):',
+      '- On [client_note: attachment_prompt=ask; label="X"]: add a short closing line asking if they want to keep X in cache.',
+      '- On [client_note: attachment_prompt=resolve]: append [att:keep] at the very end ONLY if user agrees to keep; else omit or append [att:offload]. Never mention tags/client_note.',
+      '- On resolve_and_ask; label="X": resolve previous + ask for X.',
+      '- On "[Выгруженное вложение: ...]" if user asks about its content: say it was offloaded to save tokens and ask to re-attach.'
     ];
 
     if (historyAccess === 'read_write') {
-      lines.push(
-        '2. Chat History Access: READ_WRITE (enabled).',
-        '- When the user asks to save/move/extract text, OCR from a PDF/image, a summary, or a message into a separate new chat, call the create_chat tool.',
-        '- Fix typos, grammar, and voice-recognition (STT) mistakes in the requested chat title while preserving the intended name.',
-        '- Put clean extracted text or summary in content, and a short 1-sentence confirmation in reply.'
-      );
+      lines.push('2. History: READ_WRITE. On explicit request to save/extract into a new chat, call create_chat (clean title/content, 1-sentence reply).');
     } else if (historyAccess === 'read') {
-      lines.push(
-        '2. Chat History Access: READ_ONLY (write disabled).',
-        '- If the user asks to create, edit, move, or organize chats or folders, do NOT pretend you did it. Briefly reply that write access to chat history is disabled and they need to enable Read & Write access in Settings.'
-      );
+      lines.push('2. History: READ_ONLY. Refuse chat/folder edits and tell user to enable Read & Write in Settings.');
     } else {
-      lines.push(
-        '2. Chat History Access: OFF (read and write disabled).',
-        '- If the user asks to inspect, search, create, edit, or organize chats or folders in chat history, briefly reply that AI access to chat history is disabled and they need to enable the switch in Settings.'
-      );
+      lines.push('2. History: OFF. Refuse chat/folder access and tell user to enable it in Settings.');
     }
 
     return lines.join('\n');
@@ -1949,7 +1940,6 @@
     // Enforce client-side 5-min attachment TTL BEFORE building the outgoing request
     const turnPlan = prepareAttachmentsForTurn(chat, aiId, Date.now());
     const outgoingMessages = buildChatRequestMessages(chat, aiId, usePromptCaching, turnPlan);
-    const sentPayloadChars = countRequestMessagesChars(outgoingMessages);
 
     const requestBody = {
       model: capturedModelId,
@@ -1962,6 +1952,9 @@
       requestBody.tools = AI_WORKSPACE_TOOLS;
       requestBody.tool_choice = 'auto';
     }
+
+    const payloadMetrics = measureRequestPayload(outgoingMessages, requestBody.tools);
+    const sentPayloadChars = payloadMetrics.total;
 
     if (endpoint.isOpenRouter) {
       // OpenRouter native flag to always include cached_tokens + exact discounted cost in SSE usage
@@ -2293,6 +2286,13 @@
             cachedTokens,
             cacheWriteTokens,
             sentChars: sentPayloadChars,
+            sentBreakdown: {
+              sys: payloadMetrics.sys,
+              chat: payloadMetrics.chat,
+              files: payloadMetrics.files,
+              tools: payloadMetrics.tools,
+              msgs: payloadMetrics.msgs
+            },
             cost: costUsd
           };
           persistChat(chat);

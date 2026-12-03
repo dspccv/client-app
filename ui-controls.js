@@ -19,7 +19,7 @@
     persistSettings,
     getTtsProfile, clampTtsServerSpeed, clampTtsTemperature, clampTtsTopP, clampTtsTopK,
     normalizeTtsSeed, clampDspBipolar20, clampDspCompressorPercent, normalizeVoicePreset,
-    formatCompactInt, showToast, escapeHtml, isEditableTarget
+    formatUsd3, formatCompactInt, showToast, escapeHtml, isEditableTarget
   } = core;
 
   /* =========================================================================
@@ -1114,7 +1114,23 @@
           html += `<div class="info-pop-model">Вход: <strong>${formatCompactInt(pTok)}</strong> (кэш ${formatCompactInt(cTok)} · ${pct}%)</div>`;
           html += `<div class="info-pop-model">Выход: <strong>${formatCompactInt(outTok)}</strong>${rTok > 0 ? ` (think ${formatCompactInt(rTok)})` : ''}</div>`;
           if (payload.usage.sentChars > 0) {
-            html += `<div class="info-pop-model">Текст в запросе: <strong>${formatCompactInt(payload.usage.sentChars)}</strong> симв.</div>`;
+            const sb = payload.usage.sentBreakdown;
+            let bdText = '';
+            if (sb && typeof sb === 'object') {
+              const parts = [];
+              if (sb.sys > 0) parts.push(`sys ${formatCompactInt(sb.sys)}`);
+              if (sb.chat > 0) parts.push(`чат ${formatCompactInt(sb.chat)}`);
+              if (sb.files > 0) parts.push(`файлы ${formatCompactInt(sb.files)}`);
+              if (sb.tools > 0) parts.push(`tools ${formatCompactInt(sb.tools)}`);
+              if (parts.length > 0) bdText = ` (${parts.join(' · ')})`;
+            }
+            html += `<div class="info-pop-model">Текст в запросе: <strong>${formatCompactInt(payload.usage.sentChars)}</strong> симв.${bdText}</div>`;
+          }
+          if (typeof payload.usage.cost === 'number' && payload.usage.cost > 0) {
+            const costStr = payload.usage.cost < 0.001
+              ? payload.usage.cost.toFixed(4)
+              : formatUsd3(payload.usage.cost);
+            html += `<div class="info-pop-model">Стоимость: <strong>$${costStr}</strong></div>`;
           }
         }
       }
