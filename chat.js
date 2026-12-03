@@ -8,7 +8,7 @@
     TTS_TAGS_SYSTEM_PROMPT
   } = cfg;
   const {
-    idbPut, persistSettings, saveNavState, persistChat,
+    idbPut, persistSettings, saveNavState, persistChat, normalizeAiHistoryAccess,
     pruneUsageLog24h, recordUsageEntry, captureRateLimitHeaders,
     formatUsd3, showToast, formatCompactTimestamp, getActiveChat,
     createNewChatObject, sortChatsPinnedFirst,
@@ -411,6 +411,9 @@
     if (typeof ov.supportsPromptCaching === 'boolean') {
       modelObj.supportsPromptCaching = ov.supportsPromptCaching;
     }
+    if (typeof ov.supportsTools === 'boolean') {
+      modelObj.supportsTools = ov.supportsTools;
+    }
     return modelObj;
   }
 
@@ -709,6 +712,7 @@
         msg.liveThinking = null;
         msg.streaming = false;
         if (hasContent) {
+          msg.plainText = stripAttControlTags(msg.plainText, false);
           msg.html = APP.feed.renderMarkdown(msg.plainText, false);
         } else if (removeIfEmpty) {
           chat.messages.splice(idx, 1);
@@ -839,22 +843,430 @@
     return ext || 'mp3';
   }
 
-  function buildChatRequestMessages(chat, excludeMsgId, enablePromptCaching = false) {
+  /* =========================================================================
+     ATTACHMENT 5-MIN CACHE LIFECYCLE & AI WORKSPACE TOOLS (create_chat)
+     ========================================================================= */
+  const ATT_CACHE_TTL_MS = 5 * 60 * 1000;
+  const ATT_CONTROL_TAG_RE = /[ \t]*\[att:(keep|offload)\][ \t]*/gi;
+
+  const AI_WORKSPACE_TOOLS = [
+    {
+      type: 'function',
+      function: {
+        name: 'create_chat',
+        description: 'Create a new chat in the user chat history with a cleaned title and text content (extracted OCR text from PDF/image, summary, or requested message). Call ONLY when the user explicitly asks to create/save/move/extract content into a new or separate chat.',
+        parameters: {
+          type: 'object',
+          properties: {
+            title: {
+              type: 'string',
+              description: 'Concise chat title. Fix grammar, spelling, typos, and voice-recognition (STT) mistakes in the user-requested title while preserving its meaning.'
+            },
+            content: {
+              type: 'string',
+              description: 'Clean text content to place as the first message of the new chat (extracted text, OCR, summary, or requested post).'
+            },
+            pinned: {
+              type: 'boolean',
+              description: 'Optional: pin the new chat if the user asked to pin it.'
+            },
+            color: {
+              type: 'string',
+              description: 'Optional: badge/plaque color attribute (hex or color name) if the user requested one.'
+            },
+            folder_path: {
+              type: 'string',
+              description: 'Optional: folder or subfolder path (e.g. "Work/Notes") if the user asked to place the chat in a folder.'
+            },
+            reply: {
+              type: 'string',
+              description: 'Short 1-sentence confirmation message to show in the current chat in the active persona tone.'
+            }
+          },
+          required: ['title', 'content']
+        }
+      }
+    }
+  ];
+
+  function getAiHistoryAccessLevel() {
+    return normalizeAiHistoryAccess(state.aiHistoryAccess);
+  }
+
+  function canAiReadHistory() {
+    const lvl = getAiHistoryAccessLevel();
+    return lvl === 'read' || lvl === 'read_write';
+  }
+
+  function canAiWriteHistory() {
+    return getAiHistoryAccessLevel() === 'read_write';
+  }
+
+  function stripAttControlTags(raw, hideIncompleteTail = false) {
+    if (!raw) return '';
+    let s = String(raw).replace(ATT_CONTROL_TAG_RE, '');
+    if (hideIncompleteTail) {
+      const tailMatch = s.match(/(\[[a-z:]*)$/i);
+      if (tailMatch) {
+        const tail = tailMatch[1].toLowerCase();
+        if ('[att:keep]'.startsWith(tail) || '[att:offload]'.startsWith(tail)) {
+          s = s.slice(0, s.length - tail.length);
+        }
+      }
+    }
+    return s.replace(/[ \t]+\n/g, '\n').replace(/\s+$/, '');
+  }
+
+  function extractAttControlDecision(raw) {
+    if (!raw) return null;
+    const re = /\[att:(keep|offload)\]/gi;
+    let decision = null;
+    let m;
+    while ((m = re.exec(String(raw))) !== null) {
+      decision = m[1].toLowerCase();
+    }
+    return decision;
+  }
+
+  function formatAttSizeShort(bytes) {
+    const b = Number(bytes) || 0;
+    if (b <= 0) return '';
+    if (b < 1024) return `${b} Б`;
+    if (b < 1024 * 1024) return `${(b / 1024).toFixed(b < 10240 ? 1 : 0)} КБ`;
+    return `${(b / (1024 * 1024)).toFixed(1)} МБ`;
+  }
+
+  function describeAttachmentsLabelRu(atts) {
+    if (!Array.isArray(atts) || atts.length === 0) return 'это вложение';
+    if (atts.length === 1) {
+      const k = atts[0] && atts[0].kind;
+      if (k === 'video') return 'это видео';
+      if (k === 'audio') return 'это аудио';
+      if (k === 'image') return 'эту картинку';
+      if (k === 'pdf') return 'этот PDF';
+      return 'этот файл';
+    }
+    const kinds = new Set(atts.map((a) => (a && a.kind) || 'file'));
+    if (kinds.size === 1) {
+      const only = Array.from(kinds)[0];
+      if (only === 'image') return 'эти картинки';
+      if (only === 'video') return 'эти видео';
+      if (only === 'audio') return 'эти аудио';
+      if (only === 'pdf') return 'эти PDF';
+      return 'эти файлы';
+    }
+    return 'эти вложения';
+  }
+
+  function buildOffloadedAttachmentStub(att) {
+    const safeName = String((att && att.name) || 'file').replace(/[\r\n]/g, ' ');
+    const kindMap = {
+      image: 'изображение',
+      audio: 'аудио',
+      video: 'видео',
+      pdf: 'PDF',
+      text: 'файл'
+    };
+    const kindLabel = kindMap[att && att.kind] || 'вложение';
+    const sizeLabel = formatAttSizeShort(att && att.size);
+    const meta = sizeLabel ? `${kindLabel}, ${sizeLabel}` : kindLabel;
+    return `[Выгруженное вложение: ${safeName} (${meta}) — удалено из контекста для экономии токенов]`;
+  }
+
+  function resetMessageAttachmentsCacheState(msg) {
+    if (!msg || !Array.isArray(msg.attachments)) return;
+    msg.attachments.forEach((att) => {
+      if (!att) return;
+      att.offloaded = false;
+      att.lastSentAt = 0;
+      att.awaitingConfirm = false;
+      att.turnsUntilAsk = 0;
+    });
+  }
+
+  function prepareAttachmentsForTurn(chat, excludeMsgId, nowMs) {
+    const now = Number.isFinite(nowMs) ? nowMs : Date.now();
+    const activeAtts = [];
+    const newlySentAtts = [];
+    const awaitingAtts = [];
+    const expiredAtts = [];
+
+    (chat.messages || []).forEach((m) => {
+      if (!m || m.id === excludeMsgId || m.isError || m.role !== 'user') return;
+      if (!Array.isArray(m.attachments) || m.attachments.length === 0) return;
+      m.attachments.forEach((att) => {
+        if (!att || att.offloaded) return;
+        const lastSent = Number(att.lastSentAt) || 0;
+        if (lastSent <= 0) {
+          newlySentAtts.push(att);
+          activeAtts.push(att);
+        } else if (now - lastSent >= ATT_CACHE_TTL_MS) {
+          att.offloaded = true;
+          att.awaitingConfirm = false;
+          att.turnsUntilAsk = 0;
+          expiredAtts.push(att);
+        } else {
+          activeAtts.push(att);
+          if (att.awaitingConfirm) awaitingAtts.push(att);
+        }
+      });
+    });
+
+    if (expiredAtts.length > 0) {
+      persistChat(chat);
+    }
+
+    let promptMode = 'none';
+    if (activeAtts.length > 0) {
+      if (awaitingAtts.length > 0 && newlySentAtts.length > 0) {
+        promptMode = 'resolve_and_ask';
+      } else if (awaitingAtts.length > 0) {
+        promptMode = 'resolve';
+      } else if (newlySentAtts.length > 0) {
+        promptMode = 'ask';
+      } else {
+        let minTurns = Infinity;
+        activeAtts.forEach((a) => {
+          const t = Number.isFinite(Number(a.turnsUntilAsk)) ? Number(a.turnsUntilAsk) : 1;
+          if (t < minTurns) minTurns = t;
+        });
+        promptMode = minTurns <= 1 ? 'ask' : 'silent';
+      }
+    }
+
+    const askSource = newlySentAtts.length > 0 ? newlySentAtts : activeAtts;
+    return {
+      now,
+      activeAtts,
+      newlySentAtts,
+      awaitingAtts,
+      expiredAtts,
+      promptMode,
+      askLabel: describeAttachmentsLabelRu(askSource)
+    };
+  }
+
+  function commitAttachmentsAfterTurn(chat, turnPlan, rawAssistantText, usedToolCalls) {
+    if (!chat || !turnPlan || !Array.isArray(turnPlan.activeAtts) || turnPlan.activeAtts.length === 0) return;
+    const decision = extractAttControlDecision(rawAssistantText);
+    const stamp = Date.now();
+
+    if (turnPlan.promptMode === 'resolve') {
+      if (decision === 'keep') {
+        turnPlan.activeAtts.forEach((att) => {
+          att.offloaded = false;
+          att.lastSentAt = stamp;
+          att.awaitingConfirm = false;
+          att.turnsUntilAsk = 2;
+        });
+      } else {
+        turnPlan.activeAtts.forEach((att) => {
+          att.offloaded = true;
+          att.awaitingConfirm = false;
+          att.turnsUntilAsk = 0;
+        });
+      }
+    } else if (turnPlan.promptMode === 'resolve_and_ask') {
+      turnPlan.awaitingAtts.forEach((att) => {
+        if (decision === 'keep') {
+          att.offloaded = false;
+          att.lastSentAt = stamp;
+          att.awaitingConfirm = false;
+          att.turnsUntilAsk = 2;
+        } else {
+          att.offloaded = true;
+          att.awaitingConfirm = false;
+          att.turnsUntilAsk = 0;
+        }
+      });
+      turnPlan.newlySentAtts.forEach((att) => {
+        att.offloaded = false;
+        att.lastSentAt = stamp;
+        att.awaitingConfirm = !usedToolCalls;
+        att.turnsUntilAsk = usedToolCalls ? 1 : 0;
+      });
+    } else if (turnPlan.promptMode === 'ask') {
+      turnPlan.activeAtts.forEach((att) => {
+        att.offloaded = false;
+        att.lastSentAt = stamp;
+        att.awaitingConfirm = !usedToolCalls;
+        att.turnsUntilAsk = usedToolCalls ? 1 : 0;
+      });
+    } else if (turnPlan.promptMode === 'silent') {
+      if (decision === 'offload') {
+        turnPlan.activeAtts.forEach((att) => {
+          att.offloaded = true;
+          att.awaitingConfirm = false;
+          att.turnsUntilAsk = 0;
+        });
+      } else {
+        turnPlan.activeAtts.forEach((att) => {
+          att.offloaded = false;
+          att.lastSentAt = stamp;
+          const prev = Number.isFinite(Number(att.turnsUntilAsk)) ? Number(att.turnsUntilAsk) : 2;
+          att.turnsUntilAsk = Math.max(1, prev - 1);
+        });
+      }
+    }
+
+    persistChat(chat);
+  }
+
+  function buildClientSystemProtocol(historyAccess) {
+    const lines = [
+      '[Client Context & Workspace Protocol]',
+      '1. Attachment cache management (keep tone/vibe of active persona):',
+      '- If the last user message ends with [client_note: attachment_prompt=ask; label="..."], answer normally and add one short closing line like: "Важно: если продолжаем обсуждать <label>, скажи — оставлю в кэше, чтобы сэкономить токены."',
+      '- If the last user message ends with [client_note: attachment_prompt=resolve], answer normally. Append the hidden token [att:keep] at the very end ONLY if the user clearly agrees to keep the attachment(s) in context; if they decline or ignore the question, omit [att:keep] (or append [att:offload]). Never mention [att:keep], [att:offload], or [client_note].',
+      '- If the last user message ends with [client_note: attachment_prompt=resolve_and_ask; label="..."], apply the resolve rule for the previous attachment AND add the short closing question for <label>.',
+      '- If an attachment appears only as "[Выгруженное вложение: ...]" and the user asks about its contents or tries to keep it after expiration, briefly reply that it was already offloaded from cache to save tokens and ask them to attach the file again manually.'
+    ];
+
+    if (historyAccess === 'read_write') {
+      lines.push(
+        '2. Chat History Access: READ_WRITE (enabled).',
+        '- When the user asks to save/move/extract text, OCR from a PDF/image, a summary, or a message into a separate new chat, call the create_chat tool.',
+        '- Fix typos, grammar, and voice-recognition (STT) mistakes in the requested chat title while preserving the intended name.',
+        '- Put clean extracted text or summary in content, and a short 1-sentence confirmation in reply.'
+      );
+    } else if (historyAccess === 'read') {
+      lines.push(
+        '2. Chat History Access: READ_ONLY (write disabled).',
+        '- If the user asks to create, edit, move, or organize chats or folders, do NOT pretend you did it. Briefly reply that write access to chat history is disabled and they need to enable Read & Write access in Settings.'
+      );
+    } else {
+      lines.push(
+        '2. Chat History Access: OFF (read and write disabled).',
+        '- If the user asks to inspect, search, create, edit, or organize chats or folders in chat history, briefly reply that AI access to chat history is disabled and they need to enable the switch in Settings.'
+      );
+    }
+
+    return lines.join('\n');
+  }
+
+  function parseToolArgumentsSafe(rawArgs) {
+    if (rawArgs && typeof rawArgs === 'object') return rawArgs;
+    const s = String(rawArgs || '').trim();
+    if (!s) return null;
+    try {
+      return JSON.parse(s);
+    } catch (_) {}
+
+    // Tolerant fallback for slightly truncated JSON strings (e.g. long OCR hit token limit)
+    const extractJsonStrField = (key) => {
+      const m = s.match(new RegExp(`"${key}"\\s*:\\s*"((?:[^"\\\\]|\\\\.)*)(?:"|$)`));
+      if (!m) return '';
+      try {
+        return JSON.parse(`"${m[1]}"`);
+      } catch (_) {
+        return m[1].replace(/\\n/g, '\n').replace(/\\"/g, '"');
+      }
+    };
+    const title = extractJsonStrField('title');
+    const content = extractJsonStrField('content');
+    const reply = extractJsonStrField('reply');
+    if (title || content) {
+      return { title, content, reply };
+    }
+    return null;
+  }
+
+  function executeWorkspaceToolCall(tc) {
+    const fnName = tc && tc.name ? String(tc.name).trim() : '';
+    if (fnName !== 'create_chat') {
+      return { ok: false, message: `Неизвестная команда: ${fnName || 'tool'}` };
+    }
+
+    if (!canAiWriteHistory()) {
+      return {
+        ok: false,
+        denied: true,
+        message: 'Нет доступа на создание чатов — включи разрешение для ИИ в настройках (Settings).'
+      };
+    }
+
+    const args = parseToolArgumentsSafe(tc.arguments);
+    if (!args) {
+      return { ok: false, message: 'Не удалось разобрать параметры создания чата.' };
+    }
+
+    const rawTitle = String(args.title || '').replace(/[\r\n]+/g, ' ').replace(/\s+/g, ' ').trim();
+    const cleanTitle = rawTitle.replace(/^["«“']+|["»”']+$/g, '').trim().slice(0, 80) || 'Новый чат';
+    const cleanContent = sanitizeTextForLlmHistory(String(args.content || ''));
+    if (!cleanContent) {
+      return { ok: false, message: 'Пустой текст — чат не создан.' };
+    }
+
+    const now = new Date();
+    const dateLabel = `Сегодня · ${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
+    const cleanColor = typeof args.color === 'string' && args.color.trim() ? args.color.trim().slice(0, 32) : null;
+    const folderPath = typeof args.folder_path === 'string' && args.folder_path.trim() ? args.folder_path.trim().slice(0, 120) : '';
+
+    const newChat = createNewChatObject({
+      title: cleanTitle,
+      date: dateLabel,
+      pinned: Boolean(args.pinned),
+      color: cleanColor,
+      folderId: null,
+      meta: folderPath ? { requestedFolderPath: folderPath } : undefined,
+      messages: [
+        {
+          id: 'u-' + Date.now() + '-' + Math.floor(Math.random() * 1000),
+          role: 'user',
+          timestamp: formatCompactTimestamp(now),
+          collapsed: false,
+          text: cleanContent
+        }
+      ]
+    });
+
+    state.chats.unshift(newChat);
+    sortChatsPinnedFirst();
+    persistChat(newChat);
+    persistSettings(true);
+    if (APP.drawer && APP.drawer.renderChatList) {
+      APP.drawer.renderChatList();
+    }
+    showToast(`Создан чат: ${cleanTitle}`);
+
+    const modelReply = typeof args.reply === 'string' ? stripAttControlTags(args.reply, false).trim() : '';
+    return {
+      ok: true,
+      chatId: newChat.id,
+      title: cleanTitle,
+      reply: modelReply || `Создан чат «${cleanTitle}».`
+    };
+  }
+
+  function isToolsRejectionError(status, detail) {
+    if (status !== 400 && status !== 422) return false;
+    const lower = String(detail || '').toLowerCase();
+    return (
+      lower.includes('tool_choice') ||
+      lower.includes('tool use') ||
+      lower.includes('function calling') ||
+      (lower.includes('tools') && (lower.includes('not supported') || lower.includes('unsupported') || lower.includes('invalid') || lower.includes('unrecognized')))
+    );
+  }
+
+  function buildChatRequestMessages(chat, excludeMsgId, enablePromptCaching = false, turnPlan = null) {
     const out = [];
     const activePersona = state.personas[state.activePersonaIndex];
     const ttsTagsOn = Boolean(activePersona && activePersona.ttsTags);
     const baseSys = activePersona && typeof activePersona.instructions === 'string'
       ? sanitizeTextForLlmHistory(activePersona.instructions)
       : '';
-    const sysInstructions = ttsTagsOn
-      ? (baseSys ? `${baseSys}\n\n${TTS_TAGS_SYSTEM_PROMPT}` : TTS_TAGS_SYSTEM_PROMPT)
-      : baseSys;
+    const sysParts = [];
+    if (baseSys) sysParts.push(baseSys);
+    if (ttsTagsOn) sysParts.push(TTS_TAGS_SYSTEM_PROMPT);
+    sysParts.push(buildClientSystemProtocol(getAiHistoryAccessLevel()));
+    const sysInstructions = sysParts.join('\n\n');
 
     if (sysInstructions) {
       out.push({ role: 'system', content: sysInstructions });
     }
 
-    // Strict allowlist: pure text + explicit user-uploaded attachments (image/pdf/text/audio/video); zero STT/TTS audio blobs
+    // Strict allowlist: pure text + active user attachments (offloaded ones become lightweight text stubs)
     (chat.messages || []).forEach((m) => {
       if (!m || m.id === excludeMsgId || m.isError) return;
       if (m.role === 'user') {
@@ -868,6 +1280,10 @@
         const parts = [];
         atts.forEach((att) => {
           if (!att) return;
+          if (att.offloaded) {
+            parts.push({ type: 'text', text: buildOffloadedAttachmentStub(att) });
+            return;
+          }
           if (att.kind === 'text' && typeof att.textContent === 'string' && att.textContent.trim()) {
             const safeName = String(att.name || 'file.txt').replace(/[\r\n]/g, ' ');
             parts.push({
@@ -880,7 +1296,7 @@
           parts.push({ type: 'text', text: txt });
         }
         atts.forEach((att) => {
-          if (!att) return;
+          if (!att || att.offloaded) return;
           if (att.kind === 'image' && typeof att.dataUrl === 'string' && /^data:image\//i.test(att.dataUrl)) {
             parts.push({
               type: 'image_url',
@@ -923,15 +1339,33 @@
           }
         }
       } else if (m.role === 'assistant') {
-        let txt = extractStrictPlainText(m.plainText);
+        let txt = stripAttControlTags(extractStrictPlainText(m.plainText), false);
         if (txt && !ttsTagsOn) txt = stripTtsTagsOutsideCode(txt, false);
         if (txt) out.push({ role: 'assistant', content: txt });
       }
     });
 
-    // OpenRouter Prompt Caching (Anthropic / Google Gemini explicit breakpoints):
-    // Breakpoint 1: static system prompt (keeps persona cached across turns & edits)
-    // Breakpoint 2: rolling last historical message right before the new user turn
+    // Append invisible turn-level attachment prompt cue ONLY to the final user message so historical prefix stays cache-identical
+    if (turnPlan && out.length > 0 && out[out.length - 1].role === 'user') {
+      let cue = '';
+      if (turnPlan.promptMode === 'ask') {
+        cue = `[client_note: attachment_prompt=ask; label="${turnPlan.askLabel}"]`;
+      } else if (turnPlan.promptMode === 'resolve') {
+        cue = '[client_note: attachment_prompt=resolve]';
+      } else if (turnPlan.promptMode === 'resolve_and_ask') {
+        cue = `[client_note: attachment_prompt=resolve_and_ask; label="${turnPlan.askLabel}"]`;
+      }
+      if (cue) {
+        const lastMsg = out[out.length - 1];
+        if (typeof lastMsg.content === 'string') {
+          lastMsg.content = `${lastMsg.content}\n\n${cue}`;
+        } else if (Array.isArray(lastMsg.content)) {
+          lastMsg.content = lastMsg.content.concat([{ type: 'text', text: cue }]);
+        }
+      }
+    }
+
+    // Explicit OpenRouter Prompt Caching (used only for non-Google models; Gemini 2.5/3/4 use free implicit caching)
     if (enablePromptCaching && out.length > 0) {
       if (out[0].role === 'system' && typeof out[0].content === 'string' && out[0].content.length >= 256) {
         out[0] = {
@@ -960,7 +1394,12 @@
           }
           if (targetPartIdx === -1) {
             for (let k = clonedParts.length - 1; k >= 0; k--) {
-              if (clonedParts[k].type === 'image_url' || clonedParts[k].type === 'file') {
+              if (
+                clonedParts[k].type === 'image_url' ||
+                clonedParts[k].type === 'file' ||
+                clonedParts[k].type === 'input_audio' ||
+                clonedParts[k].type === 'video_url'
+              ) {
                 targetPartIdx = k;
                 break;
               }
@@ -1197,6 +1636,7 @@
     targetMsg.text = newText;
     targetMsg.timestamp = formatCompactTimestamp(now);
     targetMsg.collapsed = false;
+    resetMessageAttachmentsCacheState(targetMsg);
 
     if (idx === 0) {
       chat.title = newText.slice(0, 32) + (newText.length > 32 ? '…' : '');
@@ -1230,6 +1670,7 @@
     abortGeneration(false, true);
 
     const now = new Date();
+    resetMessageAttachmentsCacheState(chat.messages[idx]);
     chat.date = `Сегодня · ${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
     chat.messages = chat.messages.slice(0, idx + 1);
     persistChat(chat);
@@ -1461,9 +1902,14 @@
     if (APP.ui) APP.ui.syncSendButton();
     APP.feed.render(true);
 
-    const usePromptCaching = Boolean(endpoint.isOpenRouter) && (!curModel || curModel.supportsPromptCaching !== false);
+    const isGoogleModel = /^google\//i.test(String(capturedModelId || ''));
+    // Gemini 2.5/3.x/4.x rely on free automatic implicit caching; keep explicit cache_control only for non-Google models
+    const usePromptCaching = Boolean(endpoint.isOpenRouter) && !isGoogleModel && (!curModel || curModel.supportsPromptCaching !== false);
+    const useWorkspaceTools = canAiWriteHistory() && (!curModel || curModel.supportsTools !== false);
 
-    const outgoingMessages = buildChatRequestMessages(chat, aiId, usePromptCaching);
+    // Enforce client-side 5-min attachment TTL BEFORE building the outgoing request
+    const turnPlan = prepareAttachmentsForTurn(chat, aiId, Date.now());
+    const outgoingMessages = buildChatRequestMessages(chat, aiId, usePromptCaching, turnPlan);
     const sentPayloadChars = countRequestMessagesChars(outgoingMessages);
 
     const requestBody = {
@@ -1472,6 +1918,11 @@
       stream: true,
       stream_options: { include_usage: true }
     };
+
+    if (useWorkspaceTools) {
+      requestBody.tools = AI_WORKSPACE_TOOLS;
+      requestBody.tool_choice = 'auto';
+    }
 
     if (endpoint.isOpenRouter) {
       // OpenRouter native flag to always include cached_tokens + exact discounted cost in SSE usage
@@ -1507,8 +1958,60 @@
     }
 
     let reasoningBuffer = '';
+    let rawAssistantText = '';
     let finalUsage = null;
     let streamError = null;
+    const toolCallsByIdx = Object.create(null);
+
+    const mergeIncomingToolCalls = (tcList) => {
+      if (!Array.isArray(tcList) || tcList.length === 0) return false;
+      let touched = false;
+      tcList.forEach((tc, fallbackIdx) => {
+        if (!tc || typeof tc !== 'object') return;
+        const idx = typeof tc.index === 'number' ? tc.index : fallbackIdx;
+        if (!toolCallsByIdx[idx]) {
+          toolCallsByIdx[idx] = { id: '', name: '', arguments: '' };
+        }
+        const slot = toolCallsByIdx[idx];
+        if (typeof tc.id === 'string' && tc.id) slot.id = tc.id;
+        if (tc.function && typeof tc.function === 'object') {
+          if (typeof tc.function.name === 'string' && tc.function.name) {
+            slot.name += tc.function.name;
+          }
+          if (typeof tc.function.arguments === 'string' && tc.function.arguments) {
+            slot.arguments += tc.function.arguments;
+          }
+        }
+        touched = true;
+      });
+      return touched;
+    };
+
+    const finalizeResponseWithTools = () => {
+      const cleanVisible = stripAttControlTags(rawAssistantText, false);
+      const collectedCalls = Object.keys(toolCallsByIdx)
+        .map((k) => Number(k))
+        .sort((a, b) => a - b)
+        .map((k) => toolCallsByIdx[k])
+        .filter((tc) => tc && tc.name);
+
+      if (collectedCalls.length === 0) {
+        return { text: cleanVisible, usedToolCalls: false };
+      }
+
+      const toolReplies = [];
+      collectedCalls.forEach((tc) => {
+        const res = executeWorkspaceToolCall(tc);
+        if (res && res.ok && res.reply) {
+          toolReplies.push(res.reply);
+        } else if (res && res.message) {
+          toolReplies.push(res.message);
+        }
+      });
+
+      const merged = [cleanVisible, toolReplies.join('\n')].filter(Boolean).join('\n\n').trim();
+      return { text: merged, usedToolCalls: true };
+    };
 
     try {
       let resp = await fetch(endpoint.url, {
@@ -1527,7 +2030,25 @@
         // Safe auto-fallback if a specific model/endpoint rejects explicit cache_control blocks
         if (usePromptCaching && isCacheControlRejectionError(resp.status, detail)) {
           saveModelCapsOverride(capturedModelId, { supportsPromptCaching: false });
-          requestBody.messages = buildChatRequestMessages(chat, aiId, false);
+          requestBody.messages = buildChatRequestMessages(chat, aiId, false, turnPlan);
+          resp = await fetch(endpoint.url, {
+            method: 'POST',
+            headers,
+            body: JSON.stringify(requestBody),
+            signal: controller.signal
+          });
+          captureRateLimitHeaders(resp.headers, capturedModelId);
+          if (!resp.ok) {
+            detail = await parseResponseErrorText(resp);
+            if (state.generatingMsgId !== aiId) return;
+          }
+        }
+
+        // Safe auto-fallback if a specific model/endpoint rejects function tools
+        if (!resp.ok && useWorkspaceTools && isToolsRejectionError(resp.status, detail)) {
+          saveModelCapsOverride(capturedModelId, { supportsTools: false });
+          delete requestBody.tools;
+          delete requestBody.tool_choice;
           resp = await fetch(endpoint.url, {
             method: 'POST',
             headers,
@@ -1563,14 +2084,24 @@
         }
         collectTopLevelCitations(data);
         const choice = data && data.choices && data.choices[0];
-        const extracted = collectMultimodalFromObj(choice && choice.message);
-        const content = extracted.textOut;
+        const msgObj = choice && choice.message;
+        const extracted = collectMultimodalFromObj(msgObj);
+        rawAssistantText = extracted.textOut || '';
+        if (msgObj && Array.isArray(msgObj.tool_calls)) {
+          mergeIncomingToolCalls(msgObj.tool_calls);
+        }
         if (data && data.usage) finalUsage = mergeStreamUsage(finalUsage, data.usage);
+        const { text: finalText, usedToolCalls } = finalizeResponseWithTools();
         aiMsg.liveThinking = null;
         aiMsg.streaming = false;
-        aiMsg.plainText = content;
-        aiMsg.html = APP.feed.renderMarkdown(content, false);
-        persistChat(chat);
+        if (!finalText && aiMsg.images.length === 0) {
+          setAssistantError(chat, aiMsg, 'Модель вернула пустой ответ.');
+        } else {
+          aiMsg.plainText = finalText;
+          aiMsg.html = APP.feed.renderMarkdown(finalText, false);
+          persistChat(chat);
+          commitAttachmentsAfterTurn(chat, turnPlan, rawAssistantText, usedToolCalls);
+        }
       } else {
         const reader = resp.body.getReader();
         const decoder = new TextDecoder('utf-8');
@@ -1605,8 +2136,16 @@
           if (!choice) return;
           const delta = choice.delta || choice.message || {};
 
+          if (Array.isArray(delta.tool_calls) && delta.tool_calls.length > 0) {
+            mergeIncomingToolCalls(delta.tool_calls);
+            if (!aiMsg.plainText && aiMsg.images.length === 0) {
+              aiMsg.liveThinking = 'Создаю чат…';
+              APP.feed.scheduleStreamUpdate(aiMsg);
+            }
+          }
+
           const reasoningChunk = extractReasoningDelta(delta);
-          if (reasoningChunk && !aiMsg.plainText && aiMsg.images.length === 0) {
+          if (reasoningChunk && !aiMsg.plainText && aiMsg.images.length === 0 && Object.keys(toolCallsByIdx).length === 0) {
             reasoningBuffer += reasoningChunk;
             aiMsg.liveThinking = formatLiveThinkingSnippet(reasoningBuffer);
             APP.feed.scheduleStreamUpdate(aiMsg);
@@ -1618,7 +2157,10 @@
               aiMsg.liveThinking = null;
             }
             aiMsg.streaming = true;
-            if (contentChunk) aiMsg.plainText += contentChunk;
+            if (contentChunk) {
+              rawAssistantText += contentChunk;
+              aiMsg.plainText = stripAttControlTags(rawAssistantText, true);
+            }
             APP.feed.scheduleStreamUpdate(aiMsg);
           }
         };
@@ -1652,8 +2194,9 @@
         if (state.generatingMsgId !== aiId) return;
 
         if (streamError) {
-          if (aiMsg.plainText.trim()) {
-            aiMsg.plainText += `\n\n[${formatApiErrorForChat(streamError.code, streamError.message, usingFlex, capturedModelLabel)}]`;
+          const partialClean = stripAttControlTags(rawAssistantText, false);
+          if (partialClean) {
+            aiMsg.plainText = `${partialClean}\n\n[${formatApiErrorForChat(streamError.code, streamError.message, usingFlex, capturedModelLabel)}]`;
             aiMsg.liveThinking = null;
             aiMsg.streaming = false;
             aiMsg.html = APP.feed.renderMarkdown(aiMsg.plainText, false);
@@ -1662,13 +2205,16 @@
             setAssistantError(chat, aiMsg, formatApiErrorForChat(streamError.code, streamError.message, usingFlex, capturedModelLabel));
           }
         } else {
+          const { text: finalText, usedToolCalls } = finalizeResponseWithTools();
           aiMsg.liveThinking = null;
           aiMsg.streaming = false;
-          if (!aiMsg.plainText.trim() && aiMsg.images.length === 0) {
+          if (!finalText && aiMsg.images.length === 0) {
             setAssistantError(chat, aiMsg, 'Модель вернула пустой ответ.');
           } else {
-            aiMsg.html = APP.feed.renderMarkdown(aiMsg.plainText, false);
+            aiMsg.plainText = finalText;
+            aiMsg.html = APP.feed.renderMarkdown(finalText, false);
             persistChat(chat);
+            commitAttachmentsAfterTurn(chat, turnPlan, rawAssistantText, usedToolCalls);
           }
         }
       }

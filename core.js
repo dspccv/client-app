@@ -224,6 +224,11 @@
     return Math.max(0, Math.min(2147483647, Math.floor(n)));
   }
 
+  function normalizeAiHistoryAccess(v) {
+    if (v === 'off' || v === 'read' || v === 'read_write') return v;
+    return 'read_write';
+  }
+
   function clampDspBipolar20(v) {
     const n = Number(v);
     if (!Number.isFinite(n)) return 0;
@@ -454,6 +459,7 @@
      ========================================================================= */
   const state = {
     chats: [],
+    folders: [],
     nextOrder: -1,
     activeChatId: null,
     chatScrollPositions: {},
@@ -486,6 +492,7 @@
     morphId: 'off',
 
     autoTts: false,
+    aiHistoryAccess: 'read_write',
     activeBottomPanel: null,
 
     activeVoicePreset: 'Voice 1',
@@ -617,6 +624,7 @@
       dspEcho: clampDspBipolar20(state.voiceDraft && state.voiceDraft.dspEcho),
       dspCompressor: clampDspCompressorPercent(state.voiceDraft && state.voiceDraft.dspCompressor),
       autoTts: Boolean(state.autoTts),
+      aiHistoryAccess: normalizeAiHistoryAccess(state.aiHistoryAccess),
       activeVoicePreset: state.activeVoicePreset,
       voicePresets: state.voicePresets,
       activePersonaIndex: state.activePersonaIndex,
@@ -718,6 +726,9 @@
       title: chat.title,
       date: chat.date,
       pinned: Boolean(chat.pinned),
+      folderId: typeof chat.folderId === 'string' && chat.folderId.trim() ? chat.folderId.trim() : null,
+      color: typeof chat.color === 'string' && chat.color.trim() ? chat.color.trim().slice(0, 32) : null,
+      meta: chat.meta && typeof chat.meta === 'object' ? chat.meta : undefined,
       order: typeof chat.order === 'number' ? chat.order : 0,
       messages: (chat.messages || []).map((m) => ({
         id: m.id,
@@ -1017,15 +1028,23 @@
   }
 
 
-  function createNewChatObject() {
-    return {
+  function createNewChatObject(opts = null) {
+    const o = opts && typeof opts === 'object' ? opts : {};
+    const title = typeof o.title === 'string' && o.title.trim() ? o.title.trim() : 'Новый чат';
+    const chat = {
       id: 'chat-' + Date.now() + '-' + Math.floor(Math.random() * 1000),
-      title: 'Новый чат',
-      date: 'Только что',
-      pinned: false,
+      title,
+      date: typeof o.date === 'string' && o.date ? o.date : 'Только что',
+      pinned: Boolean(o.pinned),
+      folderId: typeof o.folderId === 'string' && o.folderId.trim() ? o.folderId.trim() : null,
+      color: typeof o.color === 'string' && o.color.trim() ? o.color.trim().slice(0, 32) : null,
       order: state.nextOrder--,
-      messages: []
+      messages: Array.isArray(o.messages) ? o.messages : []
     };
+    if (o.meta && typeof o.meta === 'object') {
+      chat.meta = o.meta;
+    }
+    return chat;
   }
 
   /* =========================================================================
@@ -1236,7 +1255,7 @@
     buildSettingsSnapshot, persistSettings, readNavState, saveNavState, recordChatScrollPosition, flushPendingPersistence, sanitizeChatForDB, persistChat,
     pruneUsageLog24h, recordUsageEntry, normalizeResetTimestampMs, captureRateLimitHeaders,
     getTtsProfile, clampTtsServerSpeed, clampTtsTemperature, clampTtsTopP, clampTtsTopK,
-    normalizeTtsSeed, clampDspBipolar20, clampDspCompressorPercent, normalizeVoiceSamples, normalizeVoicePreset,
+    normalizeTtsSeed, normalizeAiHistoryAccess, clampDspBipolar20, clampDspCompressorPercent, normalizeVoiceSamples, normalizeVoicePreset,
     ttsModelSupportsSamplingParams, getActiveTtsSamplingParams, formatTtsSamplingKey,
     formatUsd3, formatCompactInt,
     clearWindowSelection, isEditableTarget,

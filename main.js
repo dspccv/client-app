@@ -8,7 +8,7 @@
     idbGet, idbGetAll, persistSettings, readNavState, saveNavState,
     recordChatScrollPosition, flushPendingPersistence, persistChat,
     pruneUsageLog24h, normalizeResetTimestampMs,
-    clampDspBipolar20, clampDspCompressorPercent, normalizeVoicePreset,
+    normalizeAiHistoryAccess, clampDspBipolar20, clampDspCompressorPercent, normalizeVoicePreset,
     createNewChatObject, sortChatsPinnedFirst, setAudioSessionType
   } = core;
 
@@ -71,6 +71,7 @@
       if (typeof s.flexEnabled === 'boolean') state.flexEnabled = s.flexEnabled;
       if (typeof s.thinking === 'string') state.thinking = s.thinking;
       if (typeof s.autoTts === 'boolean') state.autoTts = s.autoTts;
+      state.aiHistoryAccess = normalizeAiHistoryAccess(s.aiHistoryAccess);
 
       if (s.ttsId && TTS_MODELS.some((t) => t.id === s.ttsId)) state.ttsId = s.ttsId;
       if (s.sttId && STT_MODELS.some((st) => st.id === s.sttId)) state.sttId = s.sttId;
@@ -154,6 +155,11 @@
     // 3. Load chats + prefer synchronous localStorage nav state for last active chat & scroll
     const navState = readNavState();
     state.chatScrollPositions = navState.scrollByChatId || {};
+
+    const foldersRec = await idbGet('kv', 'folders');
+    if (foldersRec && Array.isArray(foldersRec.value)) {
+      state.folders = foldersRec.value;
+    }
 
     const savedChats = await idbGetAll('chats');
     if (savedChats && savedChats.length > 0) {
