@@ -291,7 +291,7 @@
     return m ? parseFloat(m[1]) : 0;
   }
 
-  const MODEL_CAPS_SCHEMA_VERSION = 2;
+  const MODEL_CAPS_SCHEMA_VERSION = 3;
   const VALID_EFFORT_ORDER = ['none', 'minimal', 'low', 'medium', 'high', 'xhigh'];
   const EFFORT_ALIASES = {
     xhigh: 'xhigh',
@@ -408,7 +408,10 @@
     if (typeof ov.supportsFlex === 'boolean') {
       modelObj.supportsFlex = ov.supportsFlex;
     }
-    if (typeof ov.supportsPromptCaching === 'boolean') {
+    if (
+      ov.capsSchema >= MODEL_CAPS_SCHEMA_VERSION &&
+      typeof ov.supportsPromptCaching === 'boolean'
+    ) {
       modelObj.supportsPromptCaching = ov.supportsPromptCaching;
     }
     if (typeof ov.supportsTools === 'boolean') {
@@ -1322,9 +1325,6 @@
             });
           }
         });
-        if (txt) {
-          parts.push({ type: 'text', text: txt });
-        }
         atts.forEach((att) => {
           if (!att || att.offloaded) return;
           if (att.kind === 'image' && typeof att.dataUrl === 'string' && /^data:image\//i.test(att.dataUrl)) {
@@ -1358,6 +1358,9 @@
             });
           }
         });
+        if (txt) {
+          parts.push({ type: 'text', text: txt });
+        }
 
         if (parts.length > 0) {
           // If only text parts exist, collapse to a single string when possible
@@ -1376,6 +1379,7 @@
     });
 
     // Append invisible turn-level attachment prompt cue ONLY to the final user message so historical prefix stays cache-identical
+    let appendedCueToLast = false;
     if (turnPlan && out.length > 0 && out[out.length - 1].role === 'user') {
       let cue = '';
       if (turnPlan.promptMode === 'ask') {
@@ -1388,59 +1392,80 @@
       if (cue) {
         const lastMsg = out[out.length - 1];
         if (typeof lastMsg.content === 'string') {
-          lastMsg.content = `${lastMsg.content}\n\n${cue}`;
+          lastMsg.content = [
+            { type: 'text', text: lastMsg.content },
+            { type: 'text', text: cue }
+          ];
+          appendedCueToLast = true;
         } else if (Array.isArray(lastMsg.content)) {
           lastMsg.content = lastMsg.content.concat([{ type: 'text', text: cue }]);
+          appendedCueToLast = true;
         }
       }
     }
 
-    // Explicit OpenRouter Prompt Caching (used only for non-Google models; Gemini 2.5/3/4 use free implicit caching)
+    // Explicit OpenRouter Prompt Caching (2 breakpoints: system + rolling history tail) for all models incl. google/*
     if (enablePromptCaching && out.length > 0) {
-      if (out[0].role === 'system' && typeof out[0].content === 'string' && out[0].content.length >= 256) {
+      const applyEphemeralCacheToMsg = (msg, excludeLastPart = false) => {
+        if (!msg) return null;
+        if (typeof msg.content === 'string' && msg.content.length > 0) {
+          return {
+            role: msg.role,
+            content: toCachedMultipartContent(msg.content)
+          };
+        }
+        if (Array.isArray(msg.content) && msg.content.length > 0) {
+          const clonedParts = msg.content.map((p) => Object.assign({}, p));
+          const maxIdx = excludeLastPart ? clonedParts.length - 2 : clonedParts.length - 1;
+          let targetPartIdx = -1;
+          for (let k = maxIdx; k >= 0; k--) {
+            if (clonedParts[k] && clonedParts[k].type === 'text' && typeof clonedParts[k].text === 'string' && clonedParts[k].text.length > 0) {
+              targetPartIdx = k;
+              break;
+            }
+          }
+          if (targetPartIdx !== -1) {
+            clonedParts[targetPartIdx].cache_control = { type: 'ephemeral' };
+            return {
+              role: msg.role,
+              content: clonedParts
+            };
+          }
+        }
+        return null;
+      };
+
+      // Breakpoint 1: system prompt
+      if (out[0].role === 'system' && typeof out[0].content === 'string' && out[0].content.length > 0) {
         out[0] = {
           role: 'system',
           content: toCachedMultipartContent(out[0].content)
         };
       }
 
-      // Place rolling cache breakpoint on the message immediately preceding the latest user turn
+      // Breakpoint 2: rolling history tail (penultimate message before the new user turn)
       const lastIdx = out.length - 1;
-      const historyIdx = lastIdx >= 1 && out[lastIdx].role === 'user' ? lastIdx - 1 : -1;
-      if (historyIdx >= 0 && out[historyIdx].role !== 'system') {
-        if (typeof out[historyIdx].content === 'string') {
-          out[historyIdx] = {
-            role: out[historyIdx].role,
-            content: toCachedMultipartContent(out[historyIdx].content)
-          };
-        } else if (Array.isArray(out[historyIdx].content) && out[historyIdx].content.length > 0) {
-          const clonedParts = out[historyIdx].content.map((p) => Object.assign({}, p));
-          let targetPartIdx = -1;
-          for (let k = clonedParts.length - 1; k >= 0; k--) {
-            if (clonedParts[k].type === 'text') {
-              targetPartIdx = k;
-              break;
-            }
+      const historyIdx = lastIdx >= 1 && out[lastIdx].role === 'user' ? lastIdx - 1 : lastIdx;
+      const minHistIdx = out[0].role === 'system' ? 1 : 0;
+
+      if (historyIdx >= minHistIdx) {
+        for (let k = historyIdx; k >= minHistIdx; k--) {
+          const patched = applyEphemeralCacheToMsg(out[k], false);
+          if (patched) {
+            out[k] = patched;
+            break;
           }
-          if (targetPartIdx === -1) {
-            for (let k = clonedParts.length - 1; k >= 0; k--) {
-              if (
-                clonedParts[k].type === 'image_url' ||
-                clonedParts[k].type === 'file' ||
-                clonedParts[k].type === 'input_audio' ||
-                clonedParts[k].type === 'video_url'
-              ) {
-                targetPartIdx = k;
-                break;
-              }
-            }
-          }
-          if (targetPartIdx !== -1) {
-            clonedParts[targetPartIdx].cache_control = { type: 'ephemeral' };
-            out[historyIdx] = {
-              role: out[historyIdx].role,
-              content: clonedParts
-            };
+        }
+      } else if (lastIdx >= minHistIdx && out[lastIdx].role === 'user') {
+        // Turn 1 with a heavy prompt/attachment: cache user1 (excluding any ephemeral client_note) so Turn 2 hits cache
+        const u1 = out[lastIdx];
+        const isHeavyFirstTurn = Array.isArray(u1.content)
+          ? (u1.content.some((p) => p && p.type !== 'text') || u1.content.reduce((acc, p) => acc + (p && p.type === 'text' && typeof p.text === 'string' ? p.text.length : 0), 0) >= 1500)
+          : (typeof u1.content === 'string' && u1.content.length >= 1500);
+        if (isHeavyFirstTurn) {
+          const patched = applyEphemeralCacheToMsg(u1, appendedCueToLast);
+          if (patched) {
+            out[lastIdx] = patched;
           }
         }
       }
@@ -1932,9 +1957,8 @@
     if (APP.ui) APP.ui.syncSendButton();
     APP.feed.render(true);
 
-    const isGoogleModel = /^google\//i.test(String(capturedModelId || ''));
-    // Gemini 2.5/3.x/4.x rely on free automatic implicit caching; keep explicit cache_control only for non-Google models
-    const usePromptCaching = Boolean(endpoint.isOpenRouter) && !isGoogleModel && (!curModel || curModel.supportsPromptCaching !== false);
+    // Explicit OpenRouter Prompt Caching (cache_control: ephemeral) for all OpenRouter models incl. google/*
+    const usePromptCaching = Boolean(endpoint.isOpenRouter) && (!curModel || curModel.supportsPromptCaching !== false);
     const useWorkspaceTools = canAiWriteHistory() && (!curModel || curModel.supportsTools !== false);
 
     // Enforce client-side 5-min attachment TTL BEFORE building the outgoing request
