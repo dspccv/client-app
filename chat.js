@@ -291,11 +291,27 @@
     return m ? parseFloat(m[1]) : 0;
   }
 
-  const VALID_EFFORT_ORDER = ['none', 'minimal', 'low', 'medium', 'high'];
+  const MODEL_CAPS_SCHEMA_VERSION = 2;
+  const VALID_EFFORT_ORDER = ['none', 'minimal', 'low', 'medium', 'high', 'xhigh'];
+  const EFFORT_ALIASES = {
+    xhigh: 'xhigh',
+    'x-high': 'xhigh',
+    extra_high: 'xhigh',
+    'extra-high': 'xhigh',
+    extrahigh: 'xhigh',
+    extra: 'xhigh',
+    max: 'xhigh'
+  };
+
+  function canonicalizeEffortToken(raw) {
+    const s = String(raw || '').toLowerCase().trim();
+    if (!s) return '';
+    return EFFORT_ALIASES[s] || s;
+  }
 
   function normalizeEffortList(arr) {
     if (!Array.isArray(arr)) return [];
-    const set = new Set(arr.map((x) => String(x || '').toLowerCase().trim()));
+    const set = new Set(arr.map(canonicalizeEffortToken).filter(Boolean));
     return VALID_EFFORT_ORDER.filter((lvl) => set.has(lvl));
   }
 
@@ -306,6 +322,7 @@
       raw.reasoning_efforts,
       raw.reasoning && raw.reasoning.supported_efforts,
       raw.reasoning && raw.reasoning.efforts,
+      raw.reasoning && raw.reasoning.effort_levels,
       raw.architecture && raw.architecture.supported_reasoning_efforts,
       raw.architecture && raw.architecture.reasoning_efforts
     ];
@@ -353,9 +370,9 @@
       return { supportsReasoning: true, thinkingLevels: ['low', 'medium', 'high'] };
     }
 
-    // Gemini 4.x flagship / non-flash models (e.g. 4 Argon, 4 Hydrogen): reasoning is mandatory (no 'none'), minimal..high allowed
-    if (ver >= 4 && !isFlashOrLite) {
-      return { supportsReasoning: true, thinkingLevels: ['minimal', 'low', 'medium', 'high'] };
+    // Gemini 4.x flagship / non-flash models (e.g. 4 Argon, 4 Carbon, 4 Hydrogen, 4 Neon): reasoning is mandatory (no 'none'), minimal..xhigh allowed
+    if ((ver >= 4 && !isFlashOrLite) || id.includes('neon')) {
+      return { supportsReasoning: true, thinkingLevels: ['minimal', 'low', 'medium', 'high', 'xhigh'] };
     }
 
     // Gemini 3.x / 4.x Flash & Flash-Lite: toggleable including minimal
@@ -378,7 +395,11 @@
     if (typeof ov.supportsReasoning === 'boolean') {
       modelObj.supportsReasoning = ov.supportsReasoning;
     }
-    if (Array.isArray(ov.thinkingLevels) && ov.thinkingLevels.length > 0) {
+    if (
+      ov.capsSchema >= MODEL_CAPS_SCHEMA_VERSION &&
+      Array.isArray(ov.thinkingLevels) &&
+      ov.thinkingLevels.length > 0
+    ) {
       const cleaned = normalizeEffortList(ov.thinkingLevels);
       if (cleaned.length > 0) {
         modelObj.thinkingLevels = cleaned;
@@ -396,7 +417,10 @@
   function saveModelCapsOverride(modelId, patch) {
     if (!modelId || !patch) return;
     const prev = state.modelCapsOverrides[modelId] || {};
-    state.modelCapsOverrides[modelId] = Object.assign({}, prev, patch, { updatedAt: Date.now() });
+    state.modelCapsOverrides[modelId] = Object.assign({}, prev, patch, {
+      capsSchema: MODEL_CAPS_SCHEMA_VERSION,
+      updatedAt: Date.now()
+    });
     idbPut('kv', { key: 'modelCapsOverrides', value: state.modelCapsOverrides });
 
     const m = state.chatModels.find((item) => item.id === modelId);
@@ -408,9 +432,7 @@
         persistSettings();
       }
     }
-    if (state.openPopover === 'model') {
-      if (APP.ui) APP.ui.renderModelDropdown();
-    }
+    bus.emit('models:updated');
   }
 
   async function fetchModelEndpointsCapabilities(modelId) {
@@ -1059,7 +1081,8 @@
       const enumTailMatch = lower.match(/(?:expected|one of|allowed|supported|valid)[^.\n]*/);
       if (enumTailMatch) {
         const segment = enumTailMatch[0];
-        nextLevels = VALID_EFFORT_ORDER.filter((lvl) => new RegExp(`\\b${lvl}\\b`).test(segment));
+        const rawTokens = (segment.match(/[a-z][a-z_-]*/g) || []).filter((tok) => tok !== 'extra' && tok !== 'max');
+        nextLevels = normalizeEffortList(rawTokens);
       }
       if (nextLevels.length === 0) {
         const curLevels = Array.isArray(modelObj.thinkingLevels) ? modelObj.thinkingLevels.slice() : ['low', 'medium', 'high'];

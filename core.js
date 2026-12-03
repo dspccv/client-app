@@ -37,7 +37,8 @@
     { id: 'minimal', label: 'Minimal' },
     { id: 'low', label: 'Low' },
     { id: 'medium', label: 'Medium' },
-    { id: 'high', label: 'High' }
+    { id: 'high', label: 'High' },
+    { id: 'xhigh', label: 'xHigh' }
   ];
 
   // Fallback Gemini list used only before first successful GET /api/v1/models
