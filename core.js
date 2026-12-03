@@ -721,6 +721,21 @@
   }
 
   function sanitizeChatForDB(chat) {
+    const cleanSummary =
+      chat.summary &&
+      typeof chat.summary === 'object' &&
+      typeof chat.summary.text === 'string' &&
+      chat.summary.text.trim() &&
+      typeof chat.summary.uptoMsgId === 'string' &&
+      chat.summary.uptoMsgId.trim()
+        ? {
+            text: chat.summary.text.trim(),
+            uptoMsgId: chat.summary.uptoMsgId.trim(),
+            sourceChars: Math.max(0, Number(chat.summary.sourceChars) || 0),
+            updatedAt: Math.max(0, Number(chat.summary.updatedAt) || 0)
+          }
+        : undefined;
+
     return {
       id: chat.id,
       title: chat.title,
@@ -729,6 +744,8 @@
       folderId: typeof chat.folderId === 'string' && chat.folderId.trim() ? chat.folderId.trim() : null,
       color: typeof chat.color === 'string' && chat.color.trim() ? chat.color.trim().slice(0, 32) : null,
       meta: chat.meta && typeof chat.meta === 'object' ? chat.meta : undefined,
+      lastApiAt: typeof chat.lastApiAt === 'number' && Number.isFinite(chat.lastApiAt) && chat.lastApiAt > 0 ? chat.lastApiAt : undefined,
+      summary: cleanSummary,
       order: typeof chat.order === 'number' ? chat.order : 0,
       messages: (chat.messages || []).map((m) => ({
         id: m.id,

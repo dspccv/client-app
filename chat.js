@@ -872,6 +872,314 @@
   const ATT_CACHE_TTL_MS = 5 * 60 * 1000;
   const ATT_CONTROL_TAG_RE = /[ \t]*\[att:(keep|offload)\][ \t]*/gi;
 
+  /* =========================================================================
+     ROLLING SUMMARY ON CACHE EXPIRY (>5 MIN)
+     Strict allowlist: paid Argon, Neon, Hydrogen, Carbon, Pro only.
+     All other models (Flash, Lite, :free, etc.) run without history stripping.
+     ========================================================================= */
+  const SUMMARY_CACHE_TTL_MS = 5 * 60 * 1000;
+  const SUMMARY_KEEP_TAIL_MSGS = 6;
+  const SUMMARY_MIN_INITIAL_MSGS = 4;
+  const SUMMARY_MIN_INITIAL_CHARS = 8000;
+  const SUMMARY_MIN_DELTA_MSGS = 4;
+  const SUMMARY_MIN_DELTA_CHARS = 6000;
+  const SUMMARY_MAX_CHARS = 6000;
+  const SUMMARY_TIMEOUT_MS = 18000;
+  const SUMMARY_FALLBACK_MODEL_ID = 'google/gemini-2.5-flash-lite';
+
+  function isRollingSummaryAllowedModel(modelObj, modelId) {
+    const id = String(modelId || (modelObj && modelObj.id) || '').toLowerCase();
+    const label = String((modelObj && (modelObj.label || modelObj.fullName)) || '').toLowerCase();
+    if (!id || id.endsWith(':free')) return false;
+    if (id.includes('flash') || id.includes('lite')) return false;
+    const targetRe = /(?:^|[\s\-/_:])(argon|neon|hydrogen|carbon|pro)(?:$|[\s\-/_:])/;
+    return targetRe.test(id) || targetRe.test(label);
+  }
+
+  function resolveSummaryCompressorModel() {
+    const list = Array.isArray(state.chatModels) ? state.chatModels : [];
+    const paid = list.filter((m) => m && m.id && !m.isFree && !String(m.id).endsWith(':free'));
+    const exact25Lite = paid.find((m) => String(m.id).toLowerCase() === 'google/gemini-2.5-flash-lite');
+    if (exact25Lite) return exact25Lite;
+    const anyLite = paid.find((m) => String(m.id).toLowerCase().includes('flash-lite'));
+    if (anyLite) return anyLite;
+    const exact25Flash = paid.find((m) => String(m.id).toLowerCase() === 'google/gemini-2.5-flash');
+    if (exact25Flash) return exact25Flash;
+    const anyFlash = paid.find((m) => String(m.id).toLowerCase().includes('flash'));
+    if (anyFlash) return anyFlash;
+    return {
+      id: SUMMARY_FALLBACK_MODEL_ID,
+      label: '2.5 Flash-Lite',
+      isFree: false,
+      supportsReasoning: true,
+      thinkingLevels: ['none', 'low', 'medium', 'high'],
+      pricing: { prompt: 0, completion: 0 }
+    };
+  }
+
+  function getLastCacheActivityMs(chat, excludeMsgId) {
+    if (chat && typeof chat.lastApiAt === 'number' && Number.isFinite(chat.lastApiAt) && chat.lastApiAt > 0) {
+      return chat.lastApiAt;
+    }
+    const msgs = Array.isArray(chat && chat.messages) ? chat.messages : [];
+    for (let i = msgs.length - 1; i >= 0; i--) {
+      const m = msgs[i];
+      if (!m || m.id === excludeMsgId || m.isError) continue;
+      if (m.role === 'assistant') {
+        const ts = parseMessageIdTimestampMs(m.id);
+        if (ts > 0) return ts;
+      }
+    }
+    return 0;
+  }
+
+  function invalidateChatSummaryFromIndex(chat, keepCount, modifiedIdx = -1) {
+    if (!chat || !chat.summary || !chat.summary.uptoMsgId) return;
+    const msgs = Array.isArray(chat.messages) ? chat.messages : [];
+    const uptoIdx = msgs.findIndex((m) => m && m.id === chat.summary.uptoMsgId);
+    if (uptoIdx === -1 || uptoIdx >= keepCount || (modifiedIdx >= 0 && modifiedIdx <= uptoIdx)) {
+      chat.summary = null;
+    }
+  }
+
+  function serializeMessagesForSummary(msgs) {
+    const lines = [];
+    for (let i = 0; i < msgs.length; i++) {
+      const m = msgs[i];
+      if (!m || m.isError) continue;
+      if (m.role === 'user') {
+        const chunks = [];
+        const atts = Array.isArray(m.attachments) ? m.attachments : [];
+        atts.forEach((att) => {
+          if (!att) return;
+          if (att.offloaded) {
+            chunks.push(buildOffloadedAttachmentStub(att));
+          } else if (att.kind === 'text' && typeof att.textContent === 'string' && att.textContent.trim()) {
+            const safeName = String(att.name || 'file.txt').replace(/[\r\n]/g, ' ');
+            chunks.push(`[Прикреплённый файл: ${safeName}]\n${att.textContent.slice(0, 6000)}`);
+          } else {
+            chunks.push(buildOffloadedAttachmentStub(att));
+          }
+        });
+        const txt = extractStrictPlainText(m.text);
+        if (txt) chunks.push(txt);
+        const body = chunks.join('\n').trim();
+        if (body) lines.push(`USER:\n${body}`);
+      } else if (m.role === 'assistant') {
+        const txt = stripTtsTagsOutsideCode(stripAttControlTags(extractStrictPlainText(m.plainText), false), false);
+        if (txt) lines.push(`ASSISTANT:\n${txt}`);
+      }
+    }
+    return lines.join('\n\n---\n\n');
+  }
+
+  async function maybeUpdateRollingSummary(chat, excludeMsgId, endpoint, curModel, capturedModelId, aiMsg, mainController) {
+    if (!chat || !endpoint || !endpoint.isOpenRouter) return null;
+    if (!isRollingSummaryAllowedModel(curModel, capturedModelId)) return null;
+
+    const eligible = (chat.messages || []).filter((m) => m && m.id !== excludeMsgId && !m.isError);
+    let prevSummary =
+      chat.summary &&
+      typeof chat.summary === 'object' &&
+      typeof chat.summary.text === 'string' &&
+      chat.summary.text.trim() &&
+      typeof chat.summary.uptoMsgId === 'string' &&
+      chat.summary.uptoMsgId.trim()
+        ? chat.summary
+        : null;
+
+    let prevUptoIdx = prevSummary ? eligible.findIndex((m) => m.id === prevSummary.uptoMsgId) : -1;
+    if (prevSummary && prevUptoIdx === -1) {
+      chat.summary = null;
+      prevSummary = null;
+      persistChat(chat);
+    }
+
+    // While cache is warm (< 5 min), never mutate history or summary so prefix stays 100% cache-identical
+    const now = Date.now();
+    const lastApiAt = getLastCacheActivityMs(chat, excludeMsgId);
+    if (lastApiAt > 0 && (now - lastApiAt) < SUMMARY_CACHE_TTL_MS) {
+      return prevSummary;
+    }
+
+    // Keep last 6 messages raw and align cut so the raw tail starts with a user message
+    let cutIdx = eligible.length - SUMMARY_KEEP_TAIL_MSGS;
+    if (cutIdx <= 0) return prevSummary;
+    while (cutIdx > 0 && eligible[cutIdx] && eligible[cutIdx].role !== 'user') {
+      cutIdx -= 1;
+    }
+    if (cutIdx <= 0) return prevSummary;
+
+    const deltaStart = prevSummary ? (prevUptoIdx + 1) : 0;
+    if (cutIdx <= deltaStart) return prevSummary;
+
+    const deltaMsgs = eligible.slice(deltaStart, cutIdx);
+    const deltaTranscript = serializeMessagesForSummary(deltaMsgs);
+    const deltaChars = deltaTranscript.length;
+
+    if (!prevSummary) {
+      if (deltaMsgs.length < SUMMARY_MIN_INITIAL_MSGS || deltaChars < SUMMARY_MIN_INITIAL_CHARS) {
+        return null;
+      }
+    } else if (deltaMsgs.length < SUMMARY_MIN_DELTA_MSGS || deltaChars < SUMMARY_MIN_DELTA_CHARS) {
+      return prevSummary;
+    }
+
+    // Dynamic 12-15% budget of compressed text (rolling updates retain existing summary density, capped at SUMMARY_MAX_CHARS)
+    let minChars;
+    let maxChars;
+    if (!prevSummary) {
+      minChars = Math.max(400, Math.round(deltaChars * 0.12));
+      maxChars = Math.min(SUMMARY_MAX_CHARS, Math.max(minChars + 150, Math.round(deltaChars * 0.15)));
+      minChars = Math.min(minChars, Math.max(300, maxChars - 150));
+    } else {
+      const prevLen = prevSummary.text.length;
+      const rawMin = Math.round(prevLen * 0.85 + deltaChars * 0.12);
+      const rawMax = Math.round(prevLen * 0.95 + deltaChars * 0.15);
+      maxChars = Math.min(SUMMARY_MAX_CHARS, Math.max(600, rawMax));
+      minChars = Math.min(Math.max(400, rawMin), Math.max(300, maxChars - 150));
+    }
+    const targetWords = Math.max(60, Math.round(((minChars + maxChars) / 2) / 6.2));
+
+    const sysPrompt = [
+      'You are a high-density conversation state compressor for an AI workspace.',
+      'Produce a rolling summary preserving full continuity for future turns.',
+      `Target length budget: strictly ${minChars}-${maxChars} characters (~${targetWords} words).`,
+      'Priority order:',
+      '1. Exact numbers, prices, limits, formulas, file names, function/variable/state keys, API endpoints, code snippets/decisions, and architectural constraints.',
+      '2. Explicit user goals, confirmed decisions, preferences, open tasks, and unresolved questions.',
+      '3. Fill remaining budget up to the target length with secondary facts, examples, and context.',
+      'Rules: write in the primary language of the conversation (Russian if conversation is in Russian), use compact bullet points, no intro/outro/meta-text, never invent facts.'
+    ].join('\n');
+
+    const userPrompt = prevSummary
+      ? `[EXISTING SUMMARY TO MERGE AND UPDATE]\n${prevSummary.text}\n\n[NEW MESSAGES TO ABSORB]\n${deltaTranscript}`
+      : `[CONVERSATION SEGMENT TO COMPRESS]\n${deltaTranscript}`;
+
+    const compressor = resolveSummaryCompressorModel();
+    const compBody = {
+      model: compressor.id,
+      messages: [
+        { role: 'system', content: sysPrompt },
+        { role: 'user', content: userPrompt }
+      ],
+      stream: false,
+      temperature: 0.2,
+      max_tokens: Math.max(512, Math.min(2600, Math.ceil(maxChars / 2.0))),
+      usage: { include: true }
+    };
+    if (compressor.supportsReasoning && Array.isArray(compressor.thinkingLevels) && compressor.thinkingLevels.includes('none')) {
+      compBody.reasoning = { enabled: false };
+    }
+
+    const compHeaders = {
+      'Content-Type': 'application/json',
+      Accept: 'application/json',
+      'HTTP-Referer': window.location.origin || 'https://localhost',
+      'X-Title': 'OpenRouter PWA'
+    };
+    if (endpoint.apiKey) {
+      compHeaders.Authorization = `Bearer ${endpoint.apiKey}`;
+    }
+
+    if (aiMsg) {
+      aiMsg.liveThinking = 'Сжимаю контекст…';
+      APP.feed.scheduleStreamUpdate(aiMsg);
+    }
+
+    const compCtrl = new AbortController();
+    const onMainAbort = () => {
+      try { compCtrl.abort(); } catch (_) {}
+    };
+    if (mainController && mainController.signal) {
+      if (mainController.signal.aborted) {
+        const abortErr = new Error('Aborted');
+        abortErr.name = 'AbortError';
+        throw abortErr;
+      }
+      mainController.signal.addEventListener('abort', onMainAbort, { once: true });
+    }
+    const timeoutId = setTimeout(() => {
+      try { compCtrl.abort(); } catch (_) {}
+    }, SUMMARY_TIMEOUT_MS);
+
+    try {
+      const resp = await fetch(endpoint.url, {
+        method: 'POST',
+        headers: compHeaders,
+        body: JSON.stringify(compBody),
+        signal: compCtrl.signal
+      });
+      if (!resp.ok) return prevSummary;
+      const data = await resp.json();
+      const choice = data && data.choices && data.choices[0];
+      const msgObj = choice && choice.message;
+      let rawText = '';
+      if (msgObj && typeof msgObj.content === 'string') {
+        rawText = msgObj.content;
+      } else if (msgObj && Array.isArray(msgObj.content)) {
+        rawText = msgObj.content
+          .filter((p) => p && p.type === 'text' && typeof p.text === 'string')
+          .map((p) => p.text)
+          .join('\n');
+      }
+      const cleanSummaryText = sanitizeTextForLlmHistory(stripAttControlTags(rawText, false));
+      if (!cleanSummaryText || cleanSummaryText.length < 40) {
+        return prevSummary;
+      }
+
+      const usage = data && data.usage ? data.usage : null;
+      if (usage) {
+        const pTok = Number(usage.prompt_tokens) || 0;
+        const cTok = Number(usage.completion_tokens) || 0;
+        const totTok = Number(usage.total_tokens) || (pTok + cTok);
+        const { cachedTokens, cacheWriteTokens } = extractCachedTokensFromUsage(usage);
+        let compCost = 0;
+        if (typeof usage.cost === 'number') {
+          compCost = usage.cost;
+        } else if (compressor.pricing) {
+          compCost = pTok * (compressor.pricing.prompt || 0) + cTok * (compressor.pricing.completion || 0);
+        }
+        recordUsageEntry({
+          type: 'chat',
+          modelId: compressor.id,
+          modelLabel: `${compressor.label || compressor.id} (summary)`,
+          tokens: totTok,
+          promptTokens: pTok,
+          completionTokens: cTok,
+          cachedTokens,
+          cacheWriteTokens,
+          cost: compCost,
+          isFree: Boolean(compressor.isFree)
+        });
+      }
+
+      const nextSummary = {
+        text: cleanSummaryText,
+        uptoMsgId: eligible[cutIdx - 1].id,
+        sourceChars: (prevSummary ? (Number(prevSummary.sourceChars) || 0) : 0) + deltaChars,
+        updatedAt: Date.now()
+      };
+      chat.summary = nextSummary;
+      persistChat(chat);
+      return nextSummary;
+    } catch (err) {
+      if (mainController && mainController.signal && mainController.signal.aborted) {
+        throw err;
+      }
+      return prevSummary;
+    } finally {
+      clearTimeout(timeoutId);
+      if (mainController && mainController.signal) {
+        mainController.signal.removeEventListener('abort', onMainAbort);
+      }
+      if (aiMsg && !aiMsg.plainText) {
+        aiMsg.liveThinking = state.thinking !== 'none' ? 'Размышляю…' : 'Подключение…';
+        APP.feed.scheduleStreamUpdate(aiMsg);
+      }
+    }
+  }
+
   const AI_WORKSPACE_TOOLS = [
     {
       type: 'function',
@@ -1282,7 +1590,7 @@
     );
   }
 
-  function buildChatRequestMessages(chat, excludeMsgId, enablePromptCaching = false, turnPlan = null) {
+  function buildChatRequestMessages(chat, excludeMsgId, enablePromptCaching = false, turnPlan = null, activeSummary = null) {
     const out = [];
     const activePersona = state.personas[state.activePersonaIndex];
     const ttsTagsOn = Boolean(activePersona && activePersona.ttsTags);
@@ -1299,15 +1607,35 @@
       out.push({ role: 'system', content: sysInstructions });
     }
 
+    const allMsgs = Array.isArray(chat.messages) ? chat.messages : [];
+    let startIdx = 0;
+
+    // Apply rolling summary only when passed for allowlisted models (Argon, Neon, Hydrogen, Carbon, Pro)
+    if (activeSummary && typeof activeSummary.text === 'string' && activeSummary.text.trim() && activeSummary.uptoMsgId) {
+      const uptoIdx = allMsgs.findIndex((m) => m && m.id === activeSummary.uptoMsgId);
+      if (uptoIdx !== -1) {
+        out.push({
+          role: 'user',
+          content: `[Сводка предыдущей части диалога]\n${activeSummary.text.trim()}`
+        });
+        out.push({
+          role: 'assistant',
+          content: 'Контекст принят, продолжаю диалог с учётом этой сводки.'
+        });
+        startIdx = uptoIdx + 1;
+      }
+    }
+
     // Strict allowlist: pure text + active user attachments (offloaded ones become lightweight text stubs)
-    (chat.messages || []).forEach((m) => {
-      if (!m || m.id === excludeMsgId || m.isError) return;
+    for (let i = startIdx; i < allMsgs.length; i++) {
+      const m = allMsgs[i];
+      if (!m || m.id === excludeMsgId || m.isError) continue;
       if (m.role === 'user') {
         const txt = extractStrictPlainText(m.text);
         const atts = Array.isArray(m.attachments) ? m.attachments : [];
         if (atts.length === 0) {
           if (txt) out.push({ role: 'user', content: txt });
-          return;
+          continue;
         }
 
         const parts = [];
@@ -1376,7 +1704,7 @@
         if (txt && !ttsTagsOn) txt = stripTtsTagsOutsideCode(txt, false);
         if (txt) out.push({ role: 'assistant', content: txt });
       }
-    });
+    }
 
     // Append invisible turn-level attachment prompt cue ONLY to the final user message so historical prefix stays cache-identical
     let appendedCueToLast = false;
@@ -1693,6 +2021,8 @@
     targetMsg.collapsed = false;
     resetMessageAttachmentsCacheState(targetMsg);
 
+    invalidateChatSummaryFromIndex(chat, idx + 1, idx);
+
     if (idx === 0) {
       chat.title = newText.slice(0, 32) + (newText.length > 32 ? '…' : '');
     }
@@ -1726,6 +2056,7 @@
 
     const now = new Date();
     resetMessageAttachmentsCacheState(chat.messages[idx]);
+    invalidateChatSummaryFromIndex(chat, idx + 1, idx);
     chat.date = formatAbsoluteChatDate(now);
     chat.messages = chat.messages.slice(0, idx + 1);
     persistChat(chat);
@@ -1760,6 +2091,7 @@
     abortGeneration(false, true);
 
     const now = new Date();
+    invalidateChatSummaryFromIndex(chat, idx, idx);
     chat.date = formatAbsoluteChatDate(now);
     chat.messages = chat.messages.slice(0, idx);
     persistChat(chat);
@@ -1961,9 +2293,29 @@
     const usePromptCaching = Boolean(endpoint.isOpenRouter) && (!curModel || curModel.supportsPromptCaching !== false);
     const useWorkspaceTools = canAiWriteHistory() && (!curModel || curModel.supportsTools !== false);
 
-    // Enforce client-side 5-min attachment TTL BEFORE building the outgoing request
+    // Enforce client-side 5-min attachment TTL BEFORE summary & outgoing request assembly
     const turnPlan = prepareAttachmentsForTurn(chat, aiId, Date.now());
-    const outgoingMessages = buildChatRequestMessages(chat, aiId, usePromptCaching, turnPlan);
+
+    let activeSummary = null;
+    try {
+      activeSummary = await maybeUpdateRollingSummary(
+        chat,
+        aiId,
+        endpoint,
+        curModel,
+        capturedModelId,
+        aiMsg,
+        controller
+      );
+      if (state.generatingMsgId !== aiId) return;
+    } catch (err) {
+      if (state.generatingMsgId !== aiId || (err && err.name === 'AbortError')) {
+        return;
+      }
+      activeSummary = null;
+    }
+
+    const outgoingMessages = buildChatRequestMessages(chat, aiId, usePromptCaching, turnPlan, activeSummary);
 
     const requestBody = {
       model: capturedModelId,
@@ -2086,7 +2438,7 @@
         // Safe auto-fallback if a specific model/endpoint rejects explicit cache_control blocks
         if (usePromptCaching && isCacheControlRejectionError(resp.status, detail)) {
           saveModelCapsOverride(capturedModelId, { supportsPromptCaching: false });
-          requestBody.messages = buildChatRequestMessages(chat, aiId, false, turnPlan);
+          requestBody.messages = buildChatRequestMessages(chat, aiId, false, turnPlan, activeSummary);
           resp = await fetch(endpoint.url, {
             method: 'POST',
             headers,
@@ -2155,6 +2507,7 @@
         } else {
           aiMsg.plainText = finalText;
           aiMsg.html = APP.feed.renderMarkdown(finalText, false);
+          chat.lastApiAt = Date.now();
           persistChat(chat);
           commitAttachmentsAfterTurn(chat, turnPlan, rawAssistantText, usedToolCalls);
         }
@@ -2269,6 +2622,7 @@
           } else {
             aiMsg.plainText = finalText;
             aiMsg.html = APP.feed.renderMarkdown(finalText, false);
+            chat.lastApiAt = Date.now();
             persistChat(chat);
             commitAttachmentsAfterTurn(chat, turnPlan, rawAssistantText, usedToolCalls);
           }
@@ -2317,6 +2671,7 @@
               tools: payloadMetrics.tools,
               msgs: payloadMetrics.msgs
             },
+            summaryActive: Boolean(activeSummary),
             cost: costUsd
           };
           persistChat(chat);
