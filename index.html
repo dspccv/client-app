@@ -888,6 +888,7 @@
 
     .msg-collapsible {
       --msg-collapsed-h: calc(17px * 1.52 * 3);
+      --msg-fade-h: calc(17px * 1.52 * 1.25);
       position: relative;
       display: flow-root;
       width: 100%;
@@ -915,26 +916,42 @@
       left: 0;
       right: 0;
       bottom: 0;
-      height: 1.85em;
+      height: var(--msg-fade-h);
       opacity: 0;
       pointer-events: none;
-      transition: opacity 0.24s cubic-bezier(0.2, 0, 0, 1);
+      transition: opacity 0.3s cubic-bezier(0.28, 0.08, 0.12, 1);
     }
 
     .msg-collapsible.has-fade::after {
       opacity: 1;
     }
 
-    /* Smooth bottom fade into #1e1f24 for collapsed user cards */
+    /* Smooth bottom fade into #1e1f24 for collapsed user cards (0% visibility lands strictly in inter-line gap) */
     .msg-user-card .msg-collapsible::after,
     .msg-user-card .clamped::after {
-      background: linear-gradient(180deg, rgba(30, 31, 36, 0) 0%, #1e1f24 92%);
+      background: linear-gradient(
+        180deg,
+        rgba(30, 31, 36, 0) 0%,
+        rgba(30, 31, 36, 0.08) 28%,
+        rgba(30, 31, 36, 0.28) 56%,
+        rgba(30, 31, 36, 0.54) 80%,
+        rgba(30, 31, 36, 0.76) 92%,
+        #1e1f24 100%
+      );
     }
 
-    /* Smooth bottom fade into #000000 for collapsed AI responses */
+    /* Smooth bottom fade into #000000 for collapsed AI responses (0% visibility lands strictly in inter-line gap) */
     .ai-collapsible::after,
     .ai-content.clamped::after {
-      background: linear-gradient(180deg, rgba(0, 0, 0, 0) 0%, #000000 92%);
+      background: linear-gradient(
+        180deg,
+        rgba(0, 0, 0, 0) 0%,
+        rgba(0, 0, 0, 0.08) 28%,
+        rgba(0, 0, 0, 0.28) 56%,
+        rgba(0, 0, 0, 0.54) 80%,
+        rgba(0, 0, 0, 0.76) 92%,
+        #000000 100%
+      );
     }
 
     .clamped {
@@ -1078,7 +1095,7 @@
       stroke-width: 1.8;
       stroke-linecap: round;
       stroke-linejoin: round;
-      transition: transform 0.28s cubic-bezier(0.2, 0, 0, 1);
+      transition: transform 0.34s cubic-bezier(0.28, 0.08, 0.12, 1);
     }
 
     .msg-icon-btn.collapse-btn.is-expanded svg {

@@ -1129,23 +1129,211 @@
     return sampleY(Math.max(0, Math.min(1, u)));
   }
 
-  function getCollapsedHeightPx(collapsible) {
+  const COLLAPSE_LOWER_SHIFT_THRESHOLD_RATIO = 0.15;
+  const ATOMIC_COLLAPSE_SELECTOR = 'img, video, audio, .msg-att-chip, .msg-att-media-card, .ai-citation-chip, .md-img-fallback, .code-block-head';
+  let sharedMeasureRange = null;
+
+  function getMsgLineHeightPx(collapsible) {
     const body = collapsible ? collapsible.querySelector('.msg-body') : null;
     if (body) {
       const lh = parseFloat(window.getComputedStyle(body).lineHeight);
-      if (Number.isFinite(lh) && lh > 0) return lh * MSG_COLLAPSED_LINES;
+      if (Number.isFinite(lh) && lh > 0) return lh;
     }
-    return 17 * 1.52 * MSG_COLLAPSED_LINES;
+    return 17 * 1.52;
   }
 
-  function syncCollapsibleFade(collapsible) {
-    if (!collapsible) return;
+  function collectVisualRowsTopWindow(collapsible, maxInspectY) {
+    const containerRect = collapsible.getBoundingClientRect();
+    if (!containerRect || containerRect.width <= 0) return null;
+
+    const containerTop = containerRect.top;
+    const rawBands = [];
+    if (!sharedMeasureRange) sharedMeasureRange = document.createRange();
+
+    const walk = (node) => {
+      for (let child = node.firstChild; child; child = child.nextSibling) {
+        if (child.nodeType === 1) {
+          const el = child;
+          const r = el.getBoundingClientRect();
+          if (r.height <= 0 && r.width <= 0) continue;
+          const relTop = r.top - containerTop;
+          const relBottom = r.bottom - containerTop;
+          if (relTop > maxInspectY) continue;
+
+          if (el.matches && el.matches(ATOMIC_COLLAPSE_SELECTOR)) {
+            if (relBottom > 0) {
+              rawBands.push({ top: Math.max(0, relTop), bottom: relBottom });
+            }
+            continue;
+          }
+
+          if (el.tagName === 'CODE' && !el.closest('pre')) {
+            const rects = el.getClientRects();
+            for (let i = 0; i < rects.length; i++) {
+              const cr = rects[i];
+              if (cr.width < 1 || cr.height < 2) continue;
+              const ct = cr.top - containerTop;
+              const cb = cr.bottom - containerTop;
+              if (ct > maxInspectY) continue;
+              if (cb > 0) rawBands.push({ top: Math.max(0, ct), bottom: cb });
+            }
+            continue;
+          }
+
+          walk(el);
+        } else if (child.nodeType === 3) {
+          if (!child.nodeValue || !/\S/.test(child.nodeValue)) continue;
+          sharedMeasureRange.selectNodeContents(child);
+          const rects = sharedMeasureRange.getClientRects();
+          for (let i = 0; i < rects.length; i++) {
+            const cr = rects[i];
+            if (cr.width < 1 || cr.height < 2) continue;
+            const ct = cr.top - containerTop;
+            const cb = cr.bottom - containerTop;
+            if (ct > maxInspectY) continue;
+            if (cb > 0) rawBands.push({ top: Math.max(0, ct), bottom: cb });
+          }
+        }
+      }
+    };
+
+    walk(collapsible);
+    if (rawBands.length === 0) return [];
+
+    rawBands.sort((a, b) => (a.top - b.top) || (a.bottom - b.bottom));
+    const merged = [rawBands[0]];
+    for (let i = 1; i < rawBands.length; i++) {
+      const cur = rawBands[i];
+      const prev = merged[merged.length - 1];
+      if (cur.top < prev.bottom - 2) {
+        if (cur.bottom > prev.bottom) prev.bottom = cur.bottom;
+      } else {
+        merged.push(cur);
+      }
+    }
+    return merged;
+  }
+
+  function computeCollapsedMetrics(collapsible, knownNaturalHeight) {
+    const lh = getMsgLineHeightPx(collapsible);
+    const nominalMax = lh * MSG_COLLAPSED_LINES;
+    const budget = nominalMax + 4;
+    const naturalH = Number.isFinite(knownNaturalHeight) && knownNaturalHeight > 0
+      ? knownNaturalHeight
+      : collapsible.scrollHeight;
+
+    const defaultFadeH = Math.round(lh * 1.35);
+
+    if (naturalH <= budget + 1) {
+      return {
+        height: naturalH,
+        fadeHeight: defaultFadeH,
+        willOverflow: false
+      };
+    }
+
+    const rows = collectVisualRowsTopWindow(collapsible, budget + lh * 2.5);
+    if (!rows || rows.length === 0) {
+      const fallbackH = Math.round(nominalMax);
+      return {
+        height: fallbackH,
+        fadeHeight: defaultFadeH,
+        willOverflow: naturalH > fallbackH + 2
+      };
+    }
+
+    let lastIdx = -1;
+    for (let i = 0; i < rows.length; i++) {
+      if (rows[i].bottom <= budget) {
+        lastIdx = i;
+      } else {
+        break;
+      }
+    }
+
+    // First atomic element itself (e.g. tall image) exceeds budget: crop cleanly at nominal height
+    if (lastIdx === -1) {
+      const fallbackH = Math.round(nominalMax);
+      return {
+        height: fallbackH,
+        fadeHeight: Math.round(lh * 1.5),
+        willOverflow: naturalH > fallbackH + 2
+      };
+    }
+
+    // Ensure at least 2px clearance above the first hidden line so zero pixels of it can ever peek out
+    while (lastIdx >= 0) {
+      const lastRow = rows[lastIdx];
+      const nextRow = rows[lastIdx + 1] || null;
+
+      if (!nextRow) {
+        if (naturalH <= lastRow.bottom + 8) {
+          return {
+            height: naturalH,
+            fadeHeight: defaultFadeH,
+            willOverflow: false
+          };
+        }
+        const cutY = Math.min(naturalH, Math.ceil(lastRow.bottom + Math.min(8, lh * 0.28)));
+        const rowH = Math.max(lh * 0.75, lastRow.bottom - lastRow.top);
+        const gapBelow = Math.max(0, cutY - lastRow.bottom);
+        const fadeH = Math.round(Math.min(cutY, rowH * 1.15 + gapBelow));
+        return {
+          height: cutY,
+          fadeHeight: fadeH,
+          willOverflow: naturalH > cutY + 2
+        };
+      }
+
+      const gap = nextRow.top - lastRow.bottom;
+      const safeMaxCut = Math.floor(nextRow.top - 2);
+
+      if (safeMaxCut >= lastRow.bottom + 0.5 || lastIdx === 0) {
+        const idealExtra = Math.min(8, Math.max(2, gap * 0.52));
+        const cutY = Math.max(
+          Math.ceil(lastRow.bottom),
+          Math.min(safeMaxCut, Math.floor(lastRow.bottom + idealExtra))
+        );
+        const finalCutY = Math.min(cutY, Math.floor(nextRow.top - 1));
+        const rowH = Math.max(lh * 0.75, lastRow.bottom - lastRow.top);
+        const gapBelow = Math.max(0, finalCutY - lastRow.bottom);
+        const fadeH = Math.round(Math.min(finalCutY, rowH * 1.15 + gapBelow));
+        return {
+          height: Math.max(1, finalCutY),
+          fadeHeight: Math.max(12, fadeH),
+          willOverflow: true
+        };
+      }
+
+      lastIdx -= 1;
+    }
+
+    const fallbackH = Math.round(nominalMax);
+    return {
+      height: fallbackH,
+      fadeHeight: defaultFadeH,
+      willOverflow: naturalH > fallbackH + 2
+    };
+  }
+
+  function applyCollapsibleSnap(collapsible) {
+    if (!collapsible || !collapsible.isConnected) return;
     if (!collapsible.classList.contains('is-collapsed')) {
       collapsible.classList.remove('has-fade');
       return;
     }
-    const overflows = collapsible.scrollHeight > collapsible.clientHeight + 2;
-    collapsible.classList.toggle('has-fade', overflows);
+    const snap = computeCollapsedMetrics(collapsible);
+    collapsible.style.setProperty('--msg-collapsed-h', `${snap.height}px`);
+    collapsible.style.setProperty('--msg-fade-h', `${snap.fadeHeight}px`);
+    collapsible.classList.toggle('has-fade', snap.willOverflow);
+  }
+
+  function resyncAllCollapsedSnaps() {
+    chatFeed.querySelectorAll('.msg-collapsible.is-collapsed').forEach((col) => {
+      const blk = col.closest('.msg-block');
+      if (blk && activeCollapseAnims.has(blk)) return;
+      applyCollapsibleSnap(col);
+    });
   }
 
   function cancelBlockCollapseAnim(block) {
@@ -1195,20 +1383,22 @@
     const startScrollTop = chatFeed.scrollTop;
     const blockTopInFeed = startScrollTop + blockTopInViewport;
     const startHeight = collapsible.getBoundingClientRect().height;
-    const collapsedPx = getCollapsedHeightPx(collapsible);
 
-    // Measure exact expanded height synchronously without visual flicker
+    // Measure exact expanded height & clean inter-line snapped collapsed height without flicker
     collapsible.classList.remove('is-collapsed');
     collapsible.classList.add('is-animating');
     collapsible.style.height = 'auto';
     const naturalHeight = collapsible.getBoundingClientRect().height;
+    const snap = computeCollapsedMetrics(collapsible, naturalHeight);
+    collapsible.style.setProperty('--msg-collapsed-h', `${snap.height}px`);
+    collapsible.style.setProperty('--msg-fade-h', `${snap.fadeHeight}px`);
     collapsible.style.height = `${startHeight.toFixed(2)}px`;
     if (Math.abs(chatFeed.scrollTop - startScrollTop) > 0.5) {
       chatFeed.scrollTop = startScrollTop;
     }
 
-    const willOverflow = naturalHeight > collapsedPx + 2;
-    const targetHeight = collapsed ? Math.min(naturalHeight, collapsedPx) : naturalHeight;
+    const willOverflow = snap.willOverflow;
+    const targetHeight = collapsed ? snap.height : naturalHeight;
     const delta = Math.abs(targetHeight - startHeight);
 
     if (delta < 1.5) {
@@ -1220,10 +1410,31 @@
       return;
     }
 
-    // Keep top edge locked on screen if visible; if scrolled above viewport, glide smoothly to its top
-    const lockTop = blockTopInViewport >= -2;
-    const targetScrollTop = lockTop ? startScrollTop : Math.max(0, blockTopInFeed - 8);
-    const duration = Math.round(Math.max(240, Math.min(380, 225 + Math.sqrt(delta) * 4.2)));
+    // Scroll anchoring:
+    // - Top edge visible: lock top edge on screen, pull lower posts up/down.
+    // - Post scrolled off top & collapsing: if top-glide would shift lower posts by < 15% of screen height,
+    //   lock lower posts & chevron in place and smoothly pull the post + upper posts down instead.
+    // - Otherwise: glide smoothly to the top edge of the post.
+    const topVisible = blockTopInViewport >= -2;
+    const topGlideScroll = Math.max(0, blockTopInFeed - 8);
+    let scrollMode = 'lock-top';
+
+    if (!topVisible) {
+      if (collapsed) {
+        const curBottomOnScreen = blockTopInViewport + startHeight;
+        const topGlideBottomOnScreen = (blockTopInFeed - topGlideScroll) + targetHeight;
+        const lowerPostsShift = Math.abs(curBottomOnScreen - topGlideBottomOnScreen);
+        const screenH = window.innerHeight || chatFeed.clientHeight || 800;
+        const shiftThreshold = screenH * COLLAPSE_LOWER_SHIFT_THRESHOLD_RATIO;
+        scrollMode = lowerPostsShift < shiftThreshold ? 'lock-bottom' : 'glide-top';
+      } else {
+        scrollMode = 'glide-top';
+      }
+    }
+
+    const duration = collapsed
+      ? Math.round(Math.max(240, Math.min(380, 225 + Math.sqrt(delta) * 4.2)))
+      : Math.round(Math.max(320, Math.min(500, 290 + Math.sqrt(delta) * 5.8)));
 
     cancelPendingScrollRestore();
     collapseScrollInterrupted = false;
@@ -1234,6 +1445,23 @@
 
     let startTime = null;
     let fadeSynced = false;
+
+    const applyFrameScroll = (curH, eased) => {
+      if (collapseScrollInterrupted) return;
+      const maxScroll = Math.max(0, chatFeed.scrollHeight - chatFeed.clientHeight);
+      let desired;
+      if (scrollMode === 'lock-top') {
+        desired = Math.min(startScrollTop, maxScroll);
+      } else if (scrollMode === 'lock-bottom') {
+        const shrunk = startHeight - curH;
+        desired = Math.max(0, Math.min(startScrollTop - shrunk, maxScroll));
+      } else {
+        desired = Math.max(0, Math.min(startScrollTop + (topGlideScroll - startScrollTop) * eased, maxScroll));
+      }
+      if (Math.abs(chatFeed.scrollTop - desired) > 0.05) {
+        chatFeed.scrollTop = desired;
+      }
+    };
 
     const finish = () => {
       if (activeCollapseAnims.get(block) === animRec) {
@@ -1247,13 +1475,7 @@
       collapsible.classList.toggle('has-fade', collapsed && willOverflow);
       collapsible.style.height = '';
 
-      if (!collapseScrollInterrupted) {
-        const finalMax = Math.max(0, chatFeed.scrollHeight - chatFeed.clientHeight);
-        const finalScroll = Math.max(0, Math.min(targetScrollTop, finalMax));
-        if (Math.abs(chatFeed.scrollTop - finalScroll) > 0.5) {
-          chatFeed.scrollTop = finalScroll;
-        }
-      }
+      applyFrameScroll(targetHeight, 1);
 
       if (state.activeChatId === chat.id) {
         recordChatScrollPosition(chat.id, chatFeed.scrollTop, true);
@@ -1275,19 +1497,15 @@
       }
 
       const rawT = duration > 0 ? Math.min(1, (now - startTime) / duration) : 1;
-      const eased = rawT >= 1 ? 1 : sampleCubicBezier(rawT, 0.2, 0, 0, 1);
+      const eased = rawT >= 1
+        ? 1
+        : collapsed
+          ? sampleCubicBezier(rawT, 0.2, 0, 0, 1)
+          : sampleCubicBezier(rawT, 0.28, 0.08, 0.12, 1);
       const curH = startHeight + (targetHeight - startHeight) * eased;
       collapsible.style.height = `${curH.toFixed(2)}px`;
 
-      if (!collapseScrollInterrupted) {
-        const maxScroll = Math.max(0, chatFeed.scrollHeight - chatFeed.clientHeight);
-        const desired = lockTop
-          ? Math.min(startScrollTop, maxScroll)
-          : Math.max(0, Math.min(startScrollTop + (targetScrollTop - startScrollTop) * eased, maxScroll));
-        if (Math.abs(chatFeed.scrollTop - desired) > 0.5) {
-          chatFeed.scrollTop = desired;
-        }
-      }
+      applyFrameScroll(curH, eased);
 
       if (rawT < 1) {
         animRec.rafId = requestAnimationFrame(step);
@@ -1298,6 +1516,29 @@
 
     animRec.rafId = requestAnimationFrame(step);
   }
+
+  // Re-snap collapsed bounds once images load, web fonts settle, or viewport width changes
+  chatFeed.addEventListener('load', (e) => {
+    const el = e.target;
+    if (!el || el.tagName !== 'IMG') return;
+    const col = el.closest ? el.closest('.msg-collapsible.is-collapsed') : null;
+    if (!col) return;
+    const blk = col.closest('.msg-block');
+    if (blk && activeCollapseAnims.has(blk)) return;
+    applyCollapsibleSnap(col);
+  }, true);
+
+  if (document.fonts && document.fonts.ready) {
+    document.fonts.ready.then(() => {
+      requestAnimationFrame(resyncAllCollapsedSnaps);
+    }).catch(() => {});
+  }
+
+  let collapseResizeTimer = null;
+  window.addEventListener('resize', () => {
+    clearTimeout(collapseResizeTimer);
+    collapseResizeTimer = setTimeout(resyncAllCollapsedSnaps, 120);
+  }, { passive: true });
 
   function patchStreamingMessageDOM(msg) {
     if (!msg) return;
@@ -1383,7 +1624,7 @@
       }
 
       if (msg.collapsed && !activeCollapseAnims.has(block)) {
-        syncCollapsibleFade(aiCollapsible);
+        applyCollapsibleSnap(aiCollapsible);
       }
     }
 
@@ -1889,7 +2130,7 @@
 
     chatFeed.textContent = '';
     chatFeed.appendChild(frag);
-    chatFeed.querySelectorAll('.msg-collapsible.is-collapsed').forEach(syncCollapsibleFade);
+    resyncAllCollapsedSnaps();
 
     if (state.micState !== 'idle') {
       APP.stt.applyMicLock(state.micState);
@@ -1924,7 +2165,7 @@
     }
 
     requestAnimationFrame(() => {
-      chatFeed.querySelectorAll('.msg-collapsible.is-collapsed').forEach(syncCollapsibleFade);
+      resyncAllCollapsedSnaps();
       if (!isUserTouchingFeed && state.activeChatId === chat.id && (restoreScroll || scrollToBottom)) {
         applyTargetScroll();
       }
