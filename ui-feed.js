@@ -1763,10 +1763,12 @@
         card.className = `msg-user-card${!isEditingThis && msg.collapsed ? ' collapsed' : ''}`;
 
         if (isEditingThis) {
+          card.classList.add('is-editing');
           card.style.width = '100%';
           card.style.maxWidth = '100%';
 
           const editTa = document.createElement('textarea');
+          editTa.className = 'msg-edit-ta';
           editTa.value = state.editingMsgDraft;
           editTa.rows = 2;
           editTa.setAttribute('aria-label', 'Редактировать сообщение');
@@ -1788,17 +1790,42 @@
             'display:block'
           ].join(';');
 
+          editTa._userInteracted = false;
+          let lastEditDraftLen = editTa.value.length;
+
+          const markEditInteracted = () => {
+            editTa._userInteracted = true;
+          };
+          editTa.addEventListener('pointerdown', markEditInteracted, { passive: true });
+          editTa.addEventListener('touchstart', markEditInteracted, { passive: true });
+
           const autoGrowEditTa = () => {
+            const maxH = parseFloat(editTa.style.maxHeight) || 220;
+            const prevH = editTa.offsetHeight;
+            const curLen = editTa.value.length;
+            const shrinking = curLen < lastEditDraftLen;
+            lastEditDraftLen = curLen;
+
+            if (!shrinking && prevH >= maxH - 1 && editTa.scrollHeight > maxH + 1) {
+              return false;
+            }
+            const prevScroll = editTa._userInteracted ? editTa.scrollTop : 0;
             editTa.style.height = 'auto';
-            editTa.style.height = `${Math.max(64, Math.min(editTa.scrollHeight, 220))}px`;
+            const nextH = Math.max(64, Math.min(editTa.scrollHeight, maxH));
+            editTa.style.height = `${nextH}px`;
+            editTa.scrollTop = prevScroll;
+            return Math.abs(nextH - prevH) >= 1;
           };
 
           editTa.addEventListener('input', () => {
+            editTa._userInteracted = true;
             state.editingMsgDraft = editTa.value;
-            autoGrowEditTa();
+            const grew = autoGrowEditTa();
+            if (grew && APP.ui) APP.ui.syncViewport();
           });
 
           editTa.addEventListener('keydown', (e) => {
+            editTa._userInteracted = true;
             e.stopPropagation();
             if (e.key === 'Escape') {
               e.preventDefault();
@@ -1810,6 +1837,7 @@
           });
 
           const btnBar = document.createElement('div');
+          btnBar.className = 'msg-edit-actions';
           btnBar.style.cssText = 'display:flex;justify-content:flex-end;gap:8px;margin-top:9px;';
 
           const cancelBtn = document.createElement('button');
@@ -2159,8 +2187,28 @@
 
     if (pendingEditTa && pendingEditTa.isConnected) {
       if (pendingEditAutoGrow) pendingEditAutoGrow();
+      const editCardEl = pendingEditTa.closest('.msg-user-card');
+      if (editCardEl) {
+        const feedR = chatFeed.getBoundingClientRect();
+        const cardR = editCardEl.getBoundingClientRect();
+        if (cardR.bottom > feedR.bottom - 10) {
+          chatFeed.scrollTop += Math.ceil(cardR.bottom - (feedR.bottom - 10));
+        } else if (cardR.top < feedR.top + 8) {
+          chatFeed.scrollTop -= Math.ceil((feedR.top + 8) - cardR.top);
+        }
+      }
+      const pinEditToStart = () => {
+        if (!pendingEditTa.isConnected || pendingEditTa._userInteracted) return;
+        if (document.activeElement !== pendingEditTa) return;
+        try { pendingEditTa.setSelectionRange(0, 0); } catch (_) {}
+        pendingEditTa.scrollTop = 0;
+      };
       try { pendingEditTa.focus({ preventScroll: true }); } catch (_) { pendingEditTa.focus(); }
-      try { pendingEditTa.setSelectionRange(pendingEditTa.value.length, pendingEditTa.value.length); } catch (_) {}
+      pinEditToStart();
+      requestAnimationFrame(pinEditToStart);
+      setTimeout(pinEditToStart, 80);
+      setTimeout(pinEditToStart, 220);
+      setTimeout(pinEditToStart, 380);
       if (APP.ui) APP.ui.syncViewport();
     }
 

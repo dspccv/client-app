@@ -102,6 +102,14 @@
     bottomDock.style.paddingBottom = '';
     chatFeed.style.removeProperty('--feed-bottom');
     chatFeed.style.paddingBottom = '';
+    const openEditTa = chatFeed.querySelector('.msg-user-card.is-editing .msg-edit-ta');
+    if (openEditTa && openEditTa.style.maxHeight && openEditTa.style.maxHeight !== '220px') {
+      const prevScroll = openEditTa._userInteracted ? openEditTa.scrollTop : 0;
+      openEditTa.style.maxHeight = '220px';
+      openEditTa.style.height = 'auto';
+      openEditTa.style.height = `${Math.max(64, Math.min(openEditTa.scrollHeight, 220))}px`;
+      openEditTa.scrollTop = prevScroll;
+    }
     if (audioPanel) audioPanel.style.paddingBottom = '';
     if (personaPanel) personaPanel.style.paddingBottom = '';
     if (drawer) drawer.style.paddingBottom = '';
@@ -237,8 +245,32 @@
         scrollContainerToRevealEl(drawer, activeEl, safeTop + 6, safeBottom);
       } else if (inChatFeed) {
         if (drawer) drawer.style.paddingBottom = '';
-        chatFeed.style.paddingBottom = `${kbHeight + 36}px`;
-        scrollContainerToRevealEl(chatFeed, activeEl, safeTop + 6, safeBottom);
+        chatFeed.style.paddingBottom = `${kbHeight + 48}px`;
+
+        const editCard = activeEl && activeEl.closest ? activeEl.closest('.msg-user-card') : null;
+        const revealTarget = editCard || activeEl;
+        const feedRect = chatFeed.getBoundingClientRect();
+        const feedSafeTop = Math.max(safeTop + 6, Math.ceil(feedRect.top) + 8);
+        const editSafeBottom = Math.max(feedSafeTop + 120, vh - 18);
+
+        if (editCard && activeEl.tagName === 'TEXTAREA') {
+          const btnBar = editCard.querySelector('.msg-edit-actions');
+          const btnBarH = btnBar ? Math.ceil(btnBar.getBoundingClientRect().height + 10) : 44;
+          const cardCs = window.getComputedStyle(editCard);
+          const cardPadV = (parseFloat(cardCs.paddingTop) || 13) + (parseFloat(cardCs.paddingBottom) || 13);
+          const availCardH = Math.max(120, editSafeBottom - feedSafeTop);
+          const maxTaH = Math.max(64, Math.min(220, Math.floor(availCardH - btnBarH - cardPadV)));
+          const prevMaxH = parseFloat(activeEl.style.maxHeight) || 220;
+          if (Math.abs(prevMaxH - maxTaH) >= 1 || activeEl.offsetHeight > maxTaH + 1) {
+            const prevScroll = activeEl._userInteracted ? activeEl.scrollTop : 0;
+            activeEl.style.maxHeight = `${maxTaH}px`;
+            activeEl.style.height = 'auto';
+            activeEl.style.height = `${Math.max(64, Math.min(activeEl.scrollHeight, maxTaH))}px`;
+            activeEl.scrollTop = prevScroll;
+          }
+        }
+
+        scrollContainerToRevealEl(chatFeed, revealTarget, feedSafeTop, editSafeBottom);
       }
     }
 
