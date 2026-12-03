@@ -10,7 +10,7 @@
   const {
     idbPut, persistSettings, saveNavState, persistChat, normalizeAiHistoryAccess,
     pruneUsageLog24h, recordUsageEntry, captureRateLimitHeaders,
-    formatUsd3, showToast, formatCompactTimestamp, getActiveChat,
+    formatUsd3, showToast, formatCompactTimestamp, formatAbsoluteChatDate, getActiveChat,
     createNewChatObject, sortChatsPinnedFirst,
     stripTtsTagsOutsideCode, sanitizeTextForLlmHistory, parseResponseErrorText,
     escapeHtml
@@ -973,6 +973,13 @@
     return `[Выгруженное вложение: ${safeName} (${meta}) — удалено из контекста для экономии токенов]`;
   }
 
+  function parseMessageIdTimestampMs(msgId) {
+    const m = String(msgId || '').match(/^[ua]-(\d{13})(?:$|-)/);
+    if (!m) return 0;
+    const ts = Number(m[1]);
+    return Number.isFinite(ts) && ts > 1577836800000 ? ts : 0;
+  }
+
   function resetMessageAttachmentsCacheState(msg) {
     if (!msg || !Array.isArray(msg.attachments)) return;
     msg.attachments.forEach((att) => {
@@ -981,6 +988,7 @@
       att.lastSentAt = 0;
       att.awaitingConfirm = false;
       att.turnsUntilAsk = 0;
+      att.explicitRetry = true;
     });
   }
 
@@ -991,19 +999,46 @@
     const awaitingAtts = [];
     const expiredAtts = [];
 
-    (chat.messages || []).forEach((m) => {
+    const msgs = Array.isArray(chat.messages) ? chat.messages : [];
+    let lastNonExcludedIdx = -1;
+    for (let i = msgs.length - 1; i >= 0; i--) {
+      if (msgs[i] && msgs[i].id !== excludeMsgId && !msgs[i].isError) {
+        lastNonExcludedIdx = i;
+        break;
+      }
+    }
+
+    msgs.forEach((m, msgIdx) => {
       if (!m || m.id === excludeMsgId || m.isError || m.role !== 'user') return;
       if (!Array.isArray(m.attachments) || m.attachments.length === 0) return;
+      const isHistoricalMsg = msgIdx < lastNonExcludedIdx;
+      const msgCreatedAt = parseMessageIdTimestampMs(m.id);
+
       m.attachments.forEach((att) => {
         if (!att || att.offloaded) return;
         const lastSent = Number(att.lastSentAt) || 0;
         if (lastSent <= 0) {
-          newlySentAtts.push(att);
-          activeAtts.push(att);
+          // Legacy migration guard: old attachments saved before TTL tracking (or left behind by an aborted turn)
+          // are offloaded immediately before sending so old chats never re-upload stale media at full price.
+          const isStaleLegacy = !att.explicitRetry && (
+            isHistoricalMsg ||
+            (msgCreatedAt > 0 && now - msgCreatedAt >= ATT_CACHE_TTL_MS)
+          );
+          if (isStaleLegacy) {
+            att.offloaded = true;
+            att.awaitingConfirm = false;
+            att.turnsUntilAsk = 0;
+            delete att.explicitRetry;
+            expiredAtts.push(att);
+          } else {
+            newlySentAtts.push(att);
+            activeAtts.push(att);
+          }
         } else if (now - lastSent >= ATT_CACHE_TTL_MS) {
           att.offloaded = true;
           att.awaitingConfirm = false;
           att.turnsUntilAsk = 0;
+          delete att.explicitRetry;
           expiredAtts.push(att);
         } else {
           activeAtts.push(att);
@@ -1109,6 +1144,10 @@
       }
     }
 
+    turnPlan.activeAtts.forEach((att) => {
+      if (att && att.explicitRetry) delete att.explicitRetry;
+    });
+
     persistChat(chat);
   }
 
@@ -1198,7 +1237,7 @@
     }
 
     const now = new Date();
-    const dateLabel = `Сегодня · ${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
+    const dateLabel = formatAbsoluteChatDate(now);
     const cleanColor = typeof args.color === 'string' && args.color.trim() ? args.color.trim().slice(0, 32) : null;
     const folderPath = typeof args.folder_path === 'string' && args.folder_path.trim() ? args.folder_path.trim().slice(0, 120) : '';
 
@@ -1641,7 +1680,7 @@
     if (idx === 0) {
       chat.title = newText.slice(0, 32) + (newText.length > 32 ? '…' : '');
     }
-    chat.date = `Сегодня · ${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
+    chat.date = formatAbsoluteChatDate(now);
     chat.messages = chat.messages.slice(0, idx + 1);
 
     state.editingMsgId = null;
@@ -1671,7 +1710,7 @@
 
     const now = new Date();
     resetMessageAttachmentsCacheState(chat.messages[idx]);
-    chat.date = `Сегодня · ${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
+    chat.date = formatAbsoluteChatDate(now);
     chat.messages = chat.messages.slice(0, idx + 1);
     persistChat(chat);
 
@@ -1705,7 +1744,7 @@
     abortGeneration(false, true);
 
     const now = new Date();
-    chat.date = `Сегодня · ${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
+    chat.date = formatAbsoluteChatDate(now);
     chat.messages = chat.messages.slice(0, idx);
     persistChat(chat);
 
@@ -1762,7 +1801,7 @@
         chat.title = fallbackTitle.slice(0, 32) + (fallbackTitle.length > 32 ? '…' : '');
       }
     }
-    chat.date = `Сегодня · ${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
+    chat.date = formatAbsoluteChatDate(now);
 
     chat.messages.push({
       id: 'u-' + Date.now(),

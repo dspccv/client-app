@@ -976,6 +976,79 @@
     return `${hh}:${mm}  •  ${dd}/${mo}/${yy}`;
   }
 
+  function formatAbsoluteChatDate(date) {
+    const d = date instanceof Date ? date : new Date(date || Date.now());
+    const hh = String(d.getHours()).padStart(2, '0');
+    const mm = String(d.getMinutes()).padStart(2, '0');
+    const dd = String(d.getDate()).padStart(2, '0');
+    const mo = String(d.getMonth() + 1).padStart(2, '0');
+    const yy = String(d.getFullYear()).slice(-2);
+    return `${dd}/${mo}/${yy} · ${hh}:${mm}`;
+  }
+
+  function parseCompactTimestampMs(rawTs) {
+    if (typeof rawTs !== 'string') return 0;
+    const m = rawTs.trim().match(/^(\d{1,2}):(\d{2})\s*[•·]\s*(\d{2})\/(\d{2})\/(\d{2,4})$/);
+    if (!m) return 0;
+    const hh = Number(m[1]);
+    const mm = Number(m[2]);
+    const dd = Number(m[3]);
+    const mo = Number(m[4]);
+    const yr = m[5].length === 2 ? 2000 + Number(m[5]) : Number(m[5]);
+    if (hh < 0 || hh > 23 || mm < 0 || mm > 59 || mo < 1 || mo > 12 || dd < 1 || dd > 31) return 0;
+    const ms = new Date(yr, mo - 1, dd, hh, mm, 0, 0).getTime();
+    return Number.isFinite(ms) ? ms : 0;
+  }
+
+  function parseEntityIdTimestampMs(idStr) {
+    const m = String(idStr || '').match(/^(?:[ua]|chat)-(\d{13})(?:$|-)/);
+    if (!m) return 0;
+    const ts = Number(m[1]);
+    return Number.isFinite(ts) && ts > 1577836800000 ? ts : 0;
+  }
+
+  function getChatLastPostMs(chat) {
+    if (!chat || typeof chat !== 'object') return 0;
+    const msgs = Array.isArray(chat.messages) ? chat.messages : [];
+    for (let i = msgs.length - 1; i >= 0; i--) {
+      const m = msgs[i];
+      if (!m) continue;
+      if (typeof m.createdAt === 'number' && Number.isFinite(m.createdAt) && m.createdAt > 1577836800000) {
+        return m.createdAt;
+      }
+      const fromTs = parseCompactTimestampMs(m.timestamp);
+      if (fromTs > 0) return fromTs;
+      const fromId = parseEntityIdTimestampMs(m.id);
+      if (fromId > 0) return fromId;
+    }
+    if (typeof chat.updatedAt === 'number' && Number.isFinite(chat.updatedAt) && chat.updatedAt > 1577836800000) {
+      return chat.updatedAt;
+    }
+    return parseEntityIdTimestampMs(chat.id);
+  }
+
+  function formatChatDateLabel(chat, nowDate = null) {
+    const tsMs = getChatLastPostMs(chat);
+    if (tsMs > 0) {
+      const d = new Date(tsMs);
+      const now = nowDate instanceof Date ? nowDate : new Date();
+      const hh = String(d.getHours()).padStart(2, '0');
+      const mm = String(d.getMinutes()).padStart(2, '0');
+      const dd = String(d.getDate()).padStart(2, '0');
+      const mo = String(d.getMonth() + 1).padStart(2, '0');
+      const yy = String(d.getFullYear()).slice(-2);
+
+      const todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+      const targetDayStart = new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+      const dayDiff = Math.round((todayStart - targetDayStart) / 86400000);
+
+      if (dayDiff === 0) return `Сегодня · ${hh}:${mm}`;
+      if (dayDiff === 1) return `Вчера · ${hh}:${mm}`;
+      return `${dd}/${mo}/${yy} · ${hh}:${mm}`;
+    }
+    return (chat && typeof chat.date === 'string' && chat.date) ? chat.date : 'Новый чат';
+  }
+
   function formatMMSS(sec) {
     const m = Math.floor(sec / 60);
     const s = String(sec % 60).padStart(2, '0');
@@ -1034,7 +1107,7 @@
     const chat = {
       id: 'chat-' + Date.now() + '-' + Math.floor(Math.random() * 1000),
       title,
-      date: typeof o.date === 'string' && o.date ? o.date : 'Только что',
+      date: typeof o.date === 'string' && o.date ? o.date : formatAbsoluteChatDate(new Date()),
       pinned: Boolean(o.pinned),
       folderId: typeof o.folderId === 'string' && o.folderId.trim() ? o.folderId.trim() : null,
       color: typeof o.color === 'string' && o.color.trim() ? o.color.trim().slice(0, 32) : null,
@@ -1259,7 +1332,7 @@
     ttsModelSupportsSamplingParams, getActiveTtsSamplingParams, formatTtsSamplingKey,
     formatUsd3, formatCompactInt,
     clearWindowSelection, isEditableTarget,
-    showToast, formatCompactTimestamp, formatMMSS, getActiveChat, createNewChatObject,
+    showToast, formatCompactTimestamp, formatAbsoluteChatDate, getChatLastPostMs, formatChatDateLabel, formatMMSS, getActiveChat, createNewChatObject,
     copyToClipboard, escapeHtml, pluralChats, sortChatsPinnedFirst,
     setAudioSessionType, setPreservesPitch, getDecodeAudioContext, closeDecodeAudioContext,
     getSharedDecodeAudioCtx: () => sharedDecodeAudioCtx,

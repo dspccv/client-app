@@ -11,7 +11,7 @@
   const { TTS_MODELS, STT_MODELS, ICONS } = cfg;
   const {
     idbDeleteMany, persistSettings, saveNavState, recordChatScrollPosition, persistChat,
-    formatUsd3, formatCompactInt, showToast,
+    formatUsd3, formatCompactInt, formatChatDateLabel, showToast,
     createNewChatObject, escapeHtml, pluralChats,
     sortChatsPinnedFirst, clearWindowSelection
   } = core;
@@ -767,12 +767,13 @@
 
         const metaEl = document.createElement('div');
         metaEl.className = 'chat-item-meta';
-        metaEl.textContent = `${chat.date} · ${chat.messages.length} сообщ.`;
+        metaEl.textContent = `${formatChatDateLabel(chat)} · ${chat.messages.length} сообщ.`;
         mainArea.appendChild(metaEl);
       } else {
+        const dateLabel = formatChatDateLabel(chat);
         mainArea.innerHTML = `
           <div class="chat-title">${escapeHtml(chat.title)}</div>
-          <div class="chat-item-meta">${escapeHtml(chat.date)} · ${chat.messages.length} сообщ.</div>
+          <div class="chat-item-meta">${escapeHtml(dateLabel)} · ${chat.messages.length} сообщ.</div>
         `;
 
         let lpTimer = null;
