@@ -1689,9 +1689,68 @@
   }, { passive: true });
 
   chatFeed.addEventListener('scroll', () => {
-    if (isRenderingFeed || activeCollapseAnimSet.size > 0 || !state.activeChatId) return;
+    if (isRenderingFeed || activeCollapseAnimSet.size > 0 || (APP.ui && APP.ui.isEditScrollAnimating && APP.ui.isEditScrollAnimating()) || !state.activeChatId) return;
     recordChatScrollPosition(state.activeChatId, chatFeed.scrollTop, false);
   }, { passive: true });
+
+  /* Cancel message editing on any tap outside the edit card once keyboard is hidden */
+  let outsideEditTap = null;
+  let suppressNextFeedClickUntil = 0;
+
+  document.addEventListener('pointerdown', (e) => {
+    outsideEditTap = null;
+    if (!state.editingMsgId || state.micState !== 'idle') return;
+    if (e.button !== undefined && e.button !== 0) return;
+    const t = e.target;
+    if (!t || !t.closest) return;
+    if (t.closest('.msg-user-card.is-editing, #confirmModal, #imgLightbox')) return;
+    if (t.closest(`[data-edit-toggle-msg="${state.editingMsgId}"]`)) return;
+
+    const isKbOpenNow = Boolean(APP.ui && APP.ui.isKbOpen && APP.ui.isKbOpen());
+    const ae = document.activeElement;
+    const isEditTaFocused = Boolean(ae && ae.classList && ae.classList.contains('msg-edit-ta'));
+    if (isKbOpenNow && isEditTaFocused) return;
+
+    outsideEditTap = {
+      pointerId: e.pointerId,
+      x: e.clientX,
+      y: e.clientY,
+      ts: Date.now(),
+      inFeed: Boolean(chatFeed && chatFeed.contains(t))
+    };
+  }, { capture: true, passive: true });
+
+  document.addEventListener('pointermove', (e) => {
+    if (!outsideEditTap || e.pointerId !== outsideEditTap.pointerId) return;
+    if (Math.hypot(e.clientX - outsideEditTap.x, e.clientY - outsideEditTap.y) > 10) {
+      outsideEditTap = null;
+    }
+  }, { capture: true, passive: true });
+
+  document.addEventListener('pointercancel', () => {
+    outsideEditTap = null;
+  }, { capture: true, passive: true });
+
+  document.addEventListener('pointerup', (e) => {
+    if (!outsideEditTap || e.pointerId !== outsideEditTap.pointerId) return;
+    const tap = outsideEditTap;
+    outsideEditTap = null;
+    if (!state.editingMsgId || state.micState !== 'idle') return;
+    if (Math.hypot(e.clientX - tap.x, e.clientY - tap.y) > 10) return;
+    if (Date.now() - tap.ts > 700) return;
+    if (tap.inFeed) {
+      suppressNextFeedClickUntil = Date.now() + 420;
+    }
+    APP.chat.cancelEdit();
+  }, { capture: true, passive: true });
+
+  chatFeed.addEventListener('click', (e) => {
+    if (Date.now() < suppressNextFeedClickUntil) {
+      suppressNextFeedClickUntil = 0;
+      e.preventDefault();
+      e.stopPropagation();
+    }
+  }, true);
 
   // Wake evicted WebKit GPU tiles when returning to standalone PWA from background
   document.addEventListener('visibilitychange', () => {
@@ -1731,6 +1790,9 @@
 
     cancelPendingScrollRestore();
     cancelAllCollapseAnims();
+    if (APP.ui && APP.ui.cancelEditScroll) {
+      APP.ui.cancelEditScroll(!state.editingMsgId);
+    }
     isRenderingFeed = true;
 
     if (!chat || chat.messages.length === 0) {
@@ -2138,6 +2200,7 @@
       if (msg.role === 'user') {
         const editBtn = document.createElement('button');
         editBtn.className = `msg-icon-btn${state.editingMsgId === msg.id ? ' active' : ''}`;
+        editBtn.dataset.editToggleMsg = msg.id;
         editBtn.setAttribute('aria-label', 'Редактировать сообщение');
         editBtn.innerHTML = ICONS.editPencil;
         editBtn.addEventListener('click', () => {
@@ -2223,28 +2286,34 @@
 
     if (pendingEditTa && pendingEditTa.isConnected) {
       if (pendingEditAutoGrow) pendingEditAutoGrow();
-      const editCardEl = pendingEditTa.closest('.msg-user-card');
-      if (editCardEl) {
-        const feedR = chatFeed.getBoundingClientRect();
-        const cardR = editCardEl.getBoundingClientRect();
-        if (cardR.bottom > feedR.bottom - 10) {
-          chatFeed.scrollTop += Math.ceil(cardR.bottom - (feedR.bottom - 10));
-        } else if (cardR.top < feedR.top + 8) {
-          chatFeed.scrollTop -= Math.ceil((feedR.top + 8) - cardR.top);
-        }
-      }
+      const lockedFeedScroll = chatFeed.scrollTop;
       const pinEditToStart = () => {
         if (!pendingEditTa.isConnected || pendingEditTa._userInteracted) return;
         if (document.activeElement !== pendingEditTa) return;
-        try { pendingEditTa.setSelectionRange(0, 0); } catch (_) {}
-        pendingEditTa.scrollTop = 0;
+        if (pendingEditTa.selectionStart !== 0 || pendingEditTa.selectionEnd !== 0) {
+          try { pendingEditTa.setSelectionRange(0, 0); } catch (_) {}
+        }
+        if (pendingEditTa.scrollTop !== 0) {
+          pendingEditTa.scrollTop = 0;
+        }
       };
       try { pendingEditTa.focus({ preventScroll: true }); } catch (_) { pendingEditTa.focus(); }
+      if (Math.abs(chatFeed.scrollTop - lockedFeedScroll) > 0.5) {
+        chatFeed.scrollTop = lockedFeedScroll;
+      }
       pinEditToStart();
-      requestAnimationFrame(pinEditToStart);
-      setTimeout(pinEditToStart, 80);
-      setTimeout(pinEditToStart, 220);
-      setTimeout(pinEditToStart, 380);
+      requestAnimationFrame(() => {
+        if (
+          !isUserTouchingFeed &&
+          (!APP.ui || !APP.ui.isEditScrollAnimating || !APP.ui.isEditScrollAnimating()) &&
+          Math.abs(chatFeed.scrollTop - lockedFeedScroll) > 0.5
+        ) {
+          chatFeed.scrollTop = lockedFeedScroll;
+        }
+        pinEditToStart();
+      });
+      setTimeout(pinEditToStart, 140);
+      setTimeout(pinEditToStart, 340);
       if (APP.ui) APP.ui.syncViewport();
     }
 

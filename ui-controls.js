@@ -35,16 +35,160 @@
   floatingPanelsLayer.style.position = 'absolute';
   floatingPanelsLayer.style.inset = '0px';
 
+  const FEED_DEFAULT_PAD_BOTTOM = 38;
   let baseViewportHeight = Math.max(
     window.innerHeight || 0,
     window.visualViewport ? Math.round(window.visualViewport.height) : 0
   );
   let viewportSyncTimers = [];
+  let editDesktopRevealTimer = null;
   let kbPanelLift = 0;
   let kbOverlayActive = false;
+  let lastKbHeightPx = 0;
+  let userScrolledFeedDuringKb = false;
+  let editScrollAnim = null;
   let lastFeedBottomPx = null;
   let lastPanelsBottomPx = null;
   let lastPanelsMaxHPx = null;
+
+  function sampleUiCubicBezier(t, x1, y1, x2, y2) {
+    if (t <= 0) return 0;
+    if (t >= 1) return 1;
+    const cx = 3 * x1;
+    const bx = 3 * (x2 - x1) - cx;
+    const ax = 1 - cx - bx;
+    const cy = 3 * y1;
+    const by = 3 * (y2 - y1) - cy;
+    const ay = 1 - cy - by;
+    const sx = (u) => ((ax * u + bx) * u + cx) * u;
+    const sy = (u) => ((ay * u + by) * u + cy) * u;
+    const sdx = (u) => (3 * ax * u + 2 * bx) * u + cx;
+    let u = t;
+    for (let i = 0; i < 6; i++) {
+      const dx = sx(u) - t;
+      if (Math.abs(dx) < 1e-5) break;
+      const d = sdx(u);
+      if (Math.abs(d) < 1e-6) break;
+      u -= dx / d;
+    }
+    return sy(Math.max(0, Math.min(1, u)));
+  }
+
+  function cancelEditScrollAnim(clearPadding = false) {
+    if (editDesktopRevealTimer) {
+      clearTimeout(editDesktopRevealTimer);
+      editDesktopRevealTimer = null;
+    }
+    if (editScrollAnim) {
+      cancelAnimationFrame(editScrollAnim.rafId);
+      editScrollAnim = null;
+    }
+    if (clearPadding && chatFeed.style.paddingBottom) {
+      chatFeed.style.paddingBottom = '';
+    }
+  }
+
+  function isEditScrollAnimating() {
+    return Boolean(editScrollAnim);
+  }
+
+  function animateFeedScrollForEdit(targetScrollTop, opts = null) {
+    const startScroll = chatFeed.scrollTop;
+    const maxScroll = Math.max(0, chatFeed.scrollHeight - chatFeed.clientHeight);
+    const clampedTarget = Math.max(0, Math.min(Math.round(targetScrollTop), maxScroll));
+    const shrinkPad = Boolean(opts && opts.shrinkPad);
+    const startPad = shrinkPad ? (parseFloat(chatFeed.style.paddingBottom) || FEED_DEFAULT_PAD_BOTTOM) : null;
+    const naturalMax = shrinkPad && Number.isFinite(opts.naturalMaxScroll) ? opts.naturalMaxScroll : clampedTarget;
+    const dist = Math.abs(clampedTarget - startScroll);
+
+    if (editScrollAnim) {
+      const sameMode = Boolean(editScrollAnim.shrinkPad) === shrinkPad;
+      if (sameMode && Math.abs(editScrollAnim.targetScroll - clampedTarget) < 2) {
+        return;
+      }
+      cancelAnimationFrame(editScrollAnim.rafId);
+      editScrollAnim = null;
+    }
+
+    if (dist < 1.5) {
+      if (shrinkPad) {
+        chatFeed.style.paddingBottom = '';
+        chatFeed.scrollTop = Math.min(chatFeed.scrollTop, Math.max(0, chatFeed.scrollHeight - chatFeed.clientHeight));
+      }
+      updateScrollBottomBtn();
+      return;
+    }
+
+    // Small shifts get a noticeably unhurried, silky S-curve so they never feel like a twitch
+    const isSmall = dist < 140;
+    const duration = isSmall
+      ? Math.round(350 + (dist / 140) * 60)
+      : Math.round(Math.min(480, 390 + Math.sqrt(dist - 140) * 4.5));
+
+    const rec = {
+      rafId: 0,
+      startScroll,
+      targetScroll: clampedTarget,
+      shrinkPad,
+      startTime: null
+    };
+    editScrollAnim = rec;
+
+    const finish = () => {
+      if (editScrollAnim !== rec) return;
+      editScrollAnim = null;
+      if (shrinkPad) {
+        chatFeed.style.paddingBottom = '';
+      }
+      const finalMax = Math.max(0, chatFeed.scrollHeight - chatFeed.clientHeight);
+      chatFeed.scrollTop = Math.max(0, Math.min(clampedTarget, finalMax));
+      if (state.activeChatId && core.recordChatScrollPosition) {
+        core.recordChatScrollPosition(state.activeChatId, chatFeed.scrollTop, false);
+      }
+      updateScrollBottomBtn();
+    };
+
+    const step = (now) => {
+      if (editScrollAnim !== rec) return;
+      if (rec.startTime === null) rec.startTime = now;
+      const rawT = duration > 0 ? Math.min(1, (now - rec.startTime) / duration) : 1;
+      const eased = rawT >= 1
+        ? 1
+        : isSmall
+          ? sampleUiCubicBezier(rawT, 0.36, 0.04, 0.22, 1)
+          : sampleUiCubicBezier(rawT, 0.28, 0.06, 0.16, 1);
+
+      const curScroll = startScroll + (clampedTarget - startScroll) * eased;
+      if (shrinkPad && startPad !== null) {
+        const minNeededPad = FEED_DEFAULT_PAD_BOTTOM + Math.max(0, curScroll - naturalMax);
+        const easedPad = startPad + (FEED_DEFAULT_PAD_BOTTOM - startPad) * eased;
+        chatFeed.style.paddingBottom = `${Math.max(FEED_DEFAULT_PAD_BOTTOM, Math.ceil(Math.max(minNeededPad, easedPad)))}px`;
+      }
+      chatFeed.scrollTop = curScroll;
+
+      if (rawT < 1) {
+        rec.rafId = requestAnimationFrame(step);
+      } else {
+        finish();
+      }
+    };
+
+    rec.rafId = requestAnimationFrame(step);
+  }
+
+  chatFeed.addEventListener('touchstart', () => {
+    if (kbOverlayActive || editScrollAnim) {
+      userScrolledFeedDuringKb = true;
+      cancelEditScrollAnim(false);
+    }
+  }, { passive: true });
+
+  chatFeed.addEventListener('wheel', () => {
+    if (kbOverlayActive || editScrollAnim) {
+      userScrolledFeedDuringKb = true;
+      cancelEditScrollAnim(false);
+    }
+  }, { passive: true });
 
   function getFullShellHeightPx() {
     const pwaVar = parseFloat(window.getComputedStyle(document.documentElement).getPropertyValue('--pwa-screen-h'));
@@ -91,30 +235,51 @@
   }
 
   function clearKeyboardOverlayAdjustments() {
-    const hadFeedAdj = lastFeedBottomPx !== null || Boolean(chatFeed.style.paddingBottom);
-    const wasNearBottom = hadFeedAdj
+    const hadDockLift = lastFeedBottomPx !== null;
+    const curFeedPad = parseFloat(chatFeed.style.paddingBottom) || 0;
+    const hadFeedPad = curFeedPad > FEED_DEFAULT_PAD_BOTTOM + 1;
+    const wasNearBottom = hadDockLift
       ? (chatFeed.scrollHeight - chatFeed.scrollTop - chatFeed.clientHeight) < 80
       : false;
+
     kbOverlayActive = false;
+    lastKbHeightPx = 0;
+    userScrolledFeedDuringKb = false;
     kbPanelLift = 0;
     lastFeedBottomPx = null;
     bottomDock.style.bottom = '0px';
     bottomDock.style.paddingBottom = '';
     chatFeed.style.removeProperty('--feed-bottom');
-    chatFeed.style.paddingBottom = '';
-    const openEditTa = chatFeed.querySelector('.msg-user-card.is-editing .msg-edit-ta');
-    if (openEditTa && openEditTa.style.maxHeight && openEditTa.style.maxHeight !== '220px') {
-      const prevScroll = openEditTa._userInteracted ? openEditTa.scrollTop : 0;
-      openEditTa.style.maxHeight = '220px';
-      openEditTa.style.height = 'auto';
-      openEditTa.style.height = `${Math.max(64, Math.min(openEditTa.scrollHeight, 220))}px`;
-      openEditTa.scrollTop = prevScroll;
-    }
     if (audioPanel) audioPanel.style.paddingBottom = '';
     if (personaPanel) personaPanel.style.paddingBottom = '';
     if (drawer) drawer.style.paddingBottom = '';
-    if (hadFeedAdj) {
+
+    const openEditTa = chatFeed.querySelector('.msg-user-card.is-editing .msg-edit-ta');
+    if (openEditTa && openEditTa.style.maxHeight && parseFloat(openEditTa.style.maxHeight) < 219) {
+      openEditTa.style.maxHeight = '220px';
+      if (openEditTa.scrollHeight > openEditTa.offsetHeight + 2) {
+        const prevScroll = openEditTa._userInteracted ? openEditTa.scrollTop : 0;
+        openEditTa.style.height = `${Math.max(64, Math.min(openEditTa.scrollHeight, 220))}px`;
+        openEditTa.scrollTop = prevScroll;
+      }
+    }
+
+    if (hadDockLift) {
+      cancelEditScrollAnim(true);
       clampFeedScrollAfterResize(wasNearBottom);
+      return;
+    }
+
+    if (hadFeedPad) {
+      const extraPad = Math.max(0, curFeedPad - FEED_DEFAULT_PAD_BOTTOM);
+      const naturalMaxScroll = Math.max(0, (chatFeed.scrollHeight - extraPad) - chatFeed.clientHeight);
+      if (chatFeed.scrollTop > naturalMaxScroll + 1.5) {
+        animateFeedScrollForEdit(naturalMaxScroll, { shrinkPad: true, naturalMaxScroll });
+      } else {
+        cancelEditScrollAnim(true);
+      }
+    } else if (chatFeed.style.paddingBottom) {
+      cancelEditScrollAnim(true);
     }
   }
 
@@ -126,6 +291,19 @@
     } else if (rect.top < safeTop) {
       container.scrollTop -= Math.ceil(safeTop - rect.top);
     }
+  }
+
+  function computeEditRevealTargetScroll(el, safeTop, safeBottom) {
+    if (!el) return null;
+    const rect = el.getBoundingClientRect();
+    const curScroll = chatFeed.scrollTop;
+    if (rect.bottom > safeBottom) {
+      return curScroll + Math.ceil(rect.bottom - safeBottom);
+    }
+    if (rect.top < safeTop) {
+      return Math.max(0, curScroll - Math.ceil(safeTop - rect.top));
+    }
+    return null;
   }
 
   function syncViewport() {
@@ -152,7 +330,12 @@
     }
 
     if (!isKbOpen) {
-      if (kbOverlayActive || lastFeedBottomPx !== null || chatFeed.style.paddingBottom || (drawer && drawer.style.paddingBottom)) {
+      if (
+        kbOverlayActive ||
+        lastFeedBottomPx !== null ||
+        (chatFeed.style.paddingBottom && (!editScrollAnim || !editScrollAnim.shrinkPad)) ||
+        (drawer && drawer.style.paddingBottom)
+      ) {
         clearKeyboardOverlayAdjustments();
       }
       syncFloatingPanelsPosition();
@@ -160,6 +343,10 @@
       return;
     }
 
+    if (Math.abs(kbHeight - lastKbHeightPx) >= 20) {
+      userScrolledFeedDuringKb = false;
+      lastKbHeightPx = kbHeight;
+    }
     kbOverlayActive = true;
     const safeTop = Math.max(12, Math.ceil(getTopSafeInsetPx()) + 8);
     const safeBottom = Math.max(safeTop + 60, vh - 14);
@@ -170,11 +357,11 @@
 
     if (inChatInput) {
       // Main composer sits at the bottom edge -> lift only #bottomDock above keyboard
+      cancelEditScrollAnim(true);
       kbPanelLift = 0;
       if (audioPanel) audioPanel.style.paddingBottom = '';
       if (personaPanel) personaPanel.style.paddingBottom = '';
       if (drawer) drawer.style.paddingBottom = '';
-      chatFeed.style.paddingBottom = '';
 
       bottomDock.style.bottom = `${kbHeight}px`;
       bottomDock.style.paddingBottom = '8px';
@@ -202,8 +389,8 @@
     const normalBottom = getNormalPanelsBottomPx();
 
     if (activePanel) {
+      cancelEditScrollAnim(true);
       if (drawer) drawer.style.paddingBottom = '';
-      chatFeed.style.paddingBottom = '';
       const otherPanel = activePanel === audioPanel ? personaPanel : audioPanel;
       if (otherPanel) otherPanel.style.paddingBottom = '';
 
@@ -237,7 +424,7 @@
       applyPanelsBounds(normalBottom, fullH);
 
       if (inDrawer) {
-        chatFeed.style.paddingBottom = '';
+        cancelEditScrollAnim(true);
         drawer.style.paddingBottom = `${kbHeight + 24}px`;
         if (dom.chatListEl && dom.chatListEl.contains(activeEl)) {
           scrollContainerToRevealEl(dom.chatListEl, activeEl, safeTop + 6, safeBottom);
@@ -245,7 +432,13 @@
         scrollContainerToRevealEl(drawer, activeEl, safeTop + 6, safeBottom);
       } else if (inChatFeed) {
         if (drawer) drawer.style.paddingBottom = '';
-        chatFeed.style.paddingBottom = `${kbHeight + 48}px`;
+        if (editScrollAnim && editScrollAnim.shrinkPad) {
+          cancelEditScrollAnim(false);
+        }
+        const targetPad = kbHeight + 48;
+        if (Math.abs((parseFloat(chatFeed.style.paddingBottom) || 0) - targetPad) >= 2) {
+          chatFeed.style.paddingBottom = `${targetPad}px`;
+        }
 
         const editCard = activeEl && activeEl.closest ? activeEl.closest('.msg-user-card') : null;
         const revealTarget = editCard || activeEl;
@@ -261,16 +454,22 @@
           const availCardH = Math.max(120, editSafeBottom - feedSafeTop);
           const maxTaH = Math.max(64, Math.min(220, Math.floor(availCardH - btnBarH - cardPadV)));
           const prevMaxH = parseFloat(activeEl.style.maxHeight) || 220;
-          if (Math.abs(prevMaxH - maxTaH) >= 1 || activeEl.offsetHeight > maxTaH + 1) {
-            const prevScroll = activeEl._userInteracted ? activeEl.scrollTop : 0;
+          if (Math.abs(prevMaxH - maxTaH) >= 2) {
             activeEl.style.maxHeight = `${maxTaH}px`;
-            activeEl.style.height = 'auto';
-            activeEl.style.height = `${Math.max(64, Math.min(activeEl.scrollHeight, maxTaH))}px`;
+          }
+          if (activeEl.offsetHeight > maxTaH + 1) {
+            const prevScroll = activeEl._userInteracted ? activeEl.scrollTop : 0;
+            activeEl.style.height = `${maxTaH}px`;
             activeEl.scrollTop = prevScroll;
           }
         }
 
-        scrollContainerToRevealEl(chatFeed, revealTarget, feedSafeTop, editSafeBottom);
+        if (!userScrolledFeedDuringKb) {
+          const targetScroll = computeEditRevealTargetScroll(revealTarget, feedSafeTop, editSafeBottom);
+          if (targetScroll !== null) {
+            animateFeedScrollForEdit(targetScroll);
+          }
+        }
       }
     }
 
@@ -304,6 +503,21 @@
     if (!isEditableTarget(e.target)) return;
     if (e.target.closest && !e.target.closest('.slide-panel')) {
       kbPanelLift = 0;
+    }
+    if (chatFeed && chatFeed.contains(e.target)) {
+      userScrolledFeedDuringKb = false;
+      if (editDesktopRevealTimer) clearTimeout(editDesktopRevealTimer);
+      editDesktopRevealTimer = setTimeout(() => {
+        editDesktopRevealTimer = null;
+        if (kbOverlayActive || userScrolledFeedDuringKb) return;
+        const ae = document.activeElement;
+        if (!ae || !chatFeed.contains(ae)) return;
+        const editCard = ae.closest ? ae.closest('.msg-user-card.is-editing') : null;
+        if (!editCard) return;
+        const feedRect = chatFeed.getBoundingClientRect();
+        const targetScroll = computeEditRevealTargetScroll(editCard, Math.ceil(feedRect.top) + 8, Math.floor(feedRect.bottom) - 12);
+        if (targetScroll !== null) animateFeedScrollForEdit(targetScroll);
+      }, 220);
     }
     scheduleViewportSync();
     setTimeout(() => {
@@ -2689,6 +2903,9 @@
     openPopover,
     closePopover,
     confirm: openConfirmDialog,
+    isKbOpen: () => kbOverlayActive,
+    isEditScrollAnimating,
+    cancelEditScroll: cancelEditScrollAnim,
     renderModelDropdown: renderModelDropdownContent
   };
 })(window.APP = window.APP || {});
