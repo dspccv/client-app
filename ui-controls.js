@@ -522,8 +522,11 @@
     popoverMenu.style.maxHeight = '';
     popoverMenu.classList.remove('open', 'drop-up', 'gemini-model-menu', 'selector-menu', 'info-popover');
     popoverBackdrop.classList.remove('visible');
-    document.querySelectorAll('.gemini-model-trigger.open, .panel-select-btn.open, .msg-icon-btn.info-open').forEach((el) => {
-      el.classList.remove('open', 'info-open');
+    document.querySelectorAll('.gemini-model-trigger.open, .panel-select-btn.open').forEach((el) => {
+      el.classList.remove('open');
+    });
+    document.querySelectorAll('.msg-icon-btn.info-open').forEach((el) => {
+      el.classList.remove('info-open', 'active');
     });
   }
 
@@ -985,12 +988,192 @@
     });
   });
 
+  /* =========================================================================
+     2B. BORDERLESS ACTION CONFIRM DIALOG (NO NATIVE confirm())
+     ========================================================================= */
+  let confirmModalEl = null;
+  let confirmTitleEl = null;
+  let confirmSubEl = null;
+  let confirmCancelBtn = null;
+  let confirmOkBtn = null;
+  let confirmCallback = null;
+
+  function ensureConfirmModal() {
+    if (confirmModalEl) return;
+    if (!document.getElementById('appConfirmModalStyles')) {
+      const st = document.createElement('style');
+      st.id = 'appConfirmModalStyles';
+      st.textContent = `
+        .confirm-modal-backdrop {
+          position: absolute;
+          inset: 0;
+          z-index: 92;
+          display: flex;
+          align-items: center;
+          justify-content: center;
+          padding: 20px;
+          background: rgba(0, 0, 0, 0.56);
+          backdrop-filter: blur(4px);
+          -webkit-backdrop-filter: blur(4px);
+          opacity: 0;
+          visibility: hidden;
+          pointer-events: none;
+          transition: opacity 0.16s ease, visibility 0s linear 0.18s;
+        }
+        .confirm-modal-backdrop.open {
+          opacity: 1;
+          visibility: visible;
+          pointer-events: auto;
+          transition: opacity 0.16s ease, visibility 0s linear 0s;
+        }
+        .confirm-modal-card {
+          width: min(100%, 284px);
+          background-color: var(--menu-bg, #1e1f24);
+          border-radius: 20px;
+          padding: 18px 16px 14px;
+          box-shadow: 0 20px 48px rgba(0, 0, 0, 0.86);
+          display: flex;
+          flex-direction: column;
+          gap: 15px;
+          transform: scale(0.95);
+          transition: transform 0.18s cubic-bezier(0.22, 1, 0.36, 1);
+        }
+        .confirm-modal-backdrop.open .confirm-modal-card {
+          transform: scale(1);
+        }
+        .confirm-modal-title {
+          font-size: 16.5px;
+          font-weight: 500;
+          line-height: 1.3;
+          color: var(--text-header, #e3e3e3);
+          text-align: center;
+          letter-spacing: -0.01em;
+        }
+        .confirm-modal-sub {
+          font-size: 13.5px;
+          line-height: 1.4;
+          color: var(--text-level, #8e9196);
+          text-align: center;
+          margin-top: -8px;
+        }
+        .confirm-modal-sub:empty {
+          display: none;
+        }
+        .confirm-modal-actions {
+          display: grid;
+          grid-template-columns: 1fr 1fr;
+          gap: 8px;
+          width: 100%;
+        }
+        .confirm-modal-btn {
+          height: 40px;
+          border-radius: 12px;
+          font-size: 14.5px;
+          font-weight: 500;
+          display: inline-flex;
+          align-items: center;
+          justify-content: center;
+          transition: background-color 0.12s ease, opacity 0.12s ease, transform 0.1s ease;
+        }
+        .confirm-modal-btn:active {
+          transform: scale(0.97);
+        }
+        .confirm-modal-btn.is-cancel {
+          background-color: var(--surface-composer, #2e3038);
+          color: var(--menu-text, #c4c7ce);
+        }
+        .confirm-modal-btn.is-cancel:active {
+          background-color: var(--composer-btn, #3e414c);
+        }
+        .confirm-modal-btn.is-confirm {
+          background-color: var(--save-bg, #cfd2da);
+          color: var(--save-fg, #121316);
+        }
+        .confirm-modal-btn.is-confirm:active {
+          opacity: 0.86;
+        }
+        .confirm-modal-btn.is-danger {
+          background-color: var(--mic-rec-bg, #7a292e);
+          color: var(--text-bright, #ffffff);
+        }
+        .confirm-modal-btn.is-danger:active {
+          background-color: #8f3238;
+        }
+      `;
+      document.head.appendChild(st);
+    }
+
+    confirmModalEl = document.createElement('div');
+    confirmModalEl.id = 'confirmModal';
+    confirmModalEl.className = 'confirm-modal-backdrop';
+    confirmModalEl.setAttribute('role', 'dialog');
+    confirmModalEl.setAttribute('aria-modal', 'true');
+    confirmModalEl.innerHTML = `
+      <div class="confirm-modal-card">
+        <div class="confirm-modal-title" id="confirmModalTitle"></div>
+        <div class="confirm-modal-sub" id="confirmModalSub"></div>
+        <div class="confirm-modal-actions">
+          <button type="button" class="confirm-modal-btn is-cancel" id="confirmModalCancelBtn">Cancel</button>
+          <button type="button" class="confirm-modal-btn is-confirm" id="confirmModalOkBtn">Confirm</button>
+        </div>
+      </div>
+    `;
+    appShell.appendChild(confirmModalEl);
+
+    confirmTitleEl = confirmModalEl.querySelector('#confirmModalTitle');
+    confirmSubEl = confirmModalEl.querySelector('#confirmModalSub');
+    confirmCancelBtn = confirmModalEl.querySelector('#confirmModalCancelBtn');
+    confirmOkBtn = confirmModalEl.querySelector('#confirmModalOkBtn');
+
+    confirmModalEl.addEventListener('click', (e) => {
+      if (e.target === confirmModalEl) closeConfirmDialog();
+    });
+    confirmCancelBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      closeConfirmDialog();
+    });
+    confirmOkBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const cb = confirmCallback;
+      closeConfirmDialog();
+      if (typeof cb === 'function') cb();
+    });
+  }
+
+  function isConfirmOpen() {
+    return Boolean(confirmModalEl && confirmModalEl.classList.contains('open'));
+  }
+
+  function closeConfirmDialog() {
+    confirmCallback = null;
+    if (confirmModalEl) confirmModalEl.classList.remove('open');
+  }
+
+  function openConfirmDialog(opts = {}) {
+    if (state.micState !== 'idle') return;
+    ensureConfirmModal();
+    closePopover();
+    if (isEditableTarget(document.activeElement) && typeof document.activeElement.blur === 'function') {
+      document.activeElement.blur();
+    }
+    confirmTitleEl.textContent = opts.title || 'Are you sure?';
+    confirmSubEl.textContent = opts.subtitle || '';
+    confirmCancelBtn.textContent = opts.cancelLabel || 'Cancel';
+    confirmOkBtn.textContent = opts.confirmLabel || 'Confirm';
+    confirmOkBtn.classList.toggle('is-danger', Boolean(opts.danger));
+    confirmOkBtn.classList.toggle('is-confirm', !opts.danger);
+    confirmCallback = typeof opts.onConfirm === 'function' ? opts.onConfirm : null;
+    confirmModalEl.classList.add('open');
+  }
+
   popoverBackdrop.addEventListener('click', closePopover);
   document.addEventListener('keydown', (e) => {
     if (state.micState !== 'idle') return;
     if (e.key === 'Escape') {
       if (APP.feed && APP.feed.isLightboxOpen()) {
         APP.feed.closeLightbox();
+      } else if (isConfirmOpen()) {
+        closeConfirmDialog();
       } else if (state.contextMenuChatId) {
         if (APP.drawer) APP.drawer.closeContextMenu();
       } else if (state.openPopover) {
@@ -2488,6 +2671,9 @@
   bus.on('models:updated', () => {
     if (state.openPopover === 'model') renderModelDropdownContent();
   });
+  bus.on('mic:starting', () => {
+    closeConfirmDialog();
+  });
 
   APP.ui = {
     syncHeader: syncHeaderUI,
@@ -2502,6 +2688,7 @@
     setBottomPanel,
     openPopover,
     closePopover,
+    confirm: openConfirmDialog,
     renderModelDropdown: renderModelDropdownContent
   };
 })(window.APP = window.APP || {});

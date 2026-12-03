@@ -2067,25 +2067,45 @@
       delBtn.className = 'msg-icon-btn';
       delBtn.setAttribute('aria-label', 'Удалить');
       delBtn.innerHTML = ICONS.trash;
-      delBtn.addEventListener('click', () => {
+      delBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
         if (state.micState !== 'idle') return;
-        if (state.openInfoMsgId === msg.id) APP.ui.closePopover();
-        let aborted = false;
-        if (state.generatingMsgId === msg.id) {
-          state.generatingMsgId = null;
-          state.generatingChatId = null;
-          APP.chat.cancelStreamHandle();
-          if (APP.ui) APP.ui.syncSendButton();
-          aborted = true;
+        const doDelete = () => {
+          if (state.micState !== 'idle') return;
+          if (!chat.messages.some((m) => m.id === msg.id)) return;
+          if (state.openInfoMsgId === msg.id && APP.ui) APP.ui.closePopover();
+          if (state.editingMsgId === msg.id) {
+            state.editingMsgId = null;
+            state.editingMsgDraft = '';
+          }
+          let aborted = false;
+          if (state.generatingMsgId === msg.id) {
+            state.generatingMsgId = null;
+            state.generatingChatId = null;
+            APP.chat.cancelStreamHandle();
+            if (APP.ui) APP.ui.syncSendButton();
+            aborted = true;
+          }
+          if (state.ttsPlayingMsgId === msg.id) {
+            APP.tts.stop();
+            aborted = true;
+          }
+          chat.messages = chat.messages.filter((m) => m.id !== msg.id);
+          persistChat(chat);
+          renderFeed();
+          if (aborted) showToast('Процесс прерван · сообщение удалено');
+        };
+        if (APP.ui && APP.ui.confirm) {
+          APP.ui.confirm({
+            title: 'Delete message?',
+            confirmLabel: 'Delete',
+            cancelLabel: 'Cancel',
+            danger: true,
+            onConfirm: doDelete
+          });
+        } else {
+          doDelete();
         }
-        if (state.ttsPlayingMsgId === msg.id) {
-          APP.tts.stop();
-          aborted = true;
-        }
-        chat.messages = chat.messages.filter((m) => m.id !== msg.id);
-        persistChat(chat);
-        renderFeed();
-        if (aborted) showToast('Процесс прерван · сообщение удалено');
       });
 
       const ttsBtn = document.createElement('button');
@@ -2135,12 +2155,28 @@
       retryBtn.className = 'msg-icon-btn';
       retryBtn.setAttribute('aria-label', 'Повторить запрос');
       retryBtn.innerHTML = ICONS.retry;
-      retryBtn.addEventListener('click', () => {
+      retryBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
         if (state.micState !== 'idle') return;
-        if (msg.role === 'user') {
-          APP.chat.retryUser(msg.id);
+        const isUserMsg = msg.role === 'user';
+        const doRetry = () => {
+          if (state.micState !== 'idle') return;
+          if (isUserMsg) {
+            APP.chat.retryUser(msg.id);
+          } else {
+            APP.chat.retryAssistant(msg.id);
+          }
+        };
+        if (APP.ui && APP.ui.confirm) {
+          APP.ui.confirm({
+            title: isUserMsg ? 'Resend message?' : 'Regenerate response?',
+            confirmLabel: isUserMsg ? 'Resend' : 'Regenerate',
+            cancelLabel: 'Cancel',
+            danger: false,
+            onConfirm: doRetry
+          });
         } else {
-          APP.chat.retryAssistant(msg.id);
+          doRetry();
         }
       });
       actions.appendChild(retryBtn);
