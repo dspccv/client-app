@@ -9,7 +9,7 @@
     recordChatScrollPosition, flushPendingPersistence, persistChat,
     pruneUsageLog24h, normalizeResetTimestampMs,
     clampDspBipolar20, clampDspCompressorPercent, normalizeVoicePreset,
-    createNewChatObject, sortChatsPinnedFirst
+    createNewChatObject, sortChatsPinnedFirst, setAudioSessionType
   } = core;
 
   /* =========================================================================
@@ -207,6 +207,9 @@
   }
 
   async function initApp() {
+    // Keep iOS AVAudioSession non-intrusive ('ambient') at startup so switching to the PWA never ducks background audio
+    setAudioSessionType('ambient');
+
     await hydrateFromIndexedDB();
 
     APP.ui.syncHeader();
@@ -239,9 +242,15 @@
         }
         flushPendingPersistence();
         APP.stt.abortOnBackground();
+        if (APP.tts && APP.tts.releaseIdleAudio) {
+          APP.tts.releaseIdleAudio();
+        }
       } else if (document.visibilityState === 'visible') {
         if (state.micState === 'idle' && !state.micStarting && (APP.stt.hasActiveStreams() || state.mediaStream)) {
-          APP.stt.releaseStreams(true);
+          APP.stt.releaseStreams(false);
+        }
+        if (APP.tts && APP.tts.releaseIdleAudio) {
+          APP.tts.releaseIdleAudio();
         }
         const age = Date.now() - (state.creditsInfo.updatedAt || 0);
         if (age > 15000 && (state.apiKeys.openrouter || '').trim()) {
@@ -256,6 +265,9 @@
       }
       flushPendingPersistence();
       APP.stt.abortOnBackground();
+      if (APP.tts && APP.tts.releaseIdleAudio) {
+        APP.tts.releaseIdleAudio();
+      }
     });
   }
 

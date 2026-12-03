@@ -133,12 +133,24 @@
     if (restorePlaybackSession) {
       // Two-step iOS WebKit audioSession reset:
       // 1) 'auto' immediately releases the hardware mic indicator (orange pill/dot)
-      // 2) delayed 'playback' re-routes output cleanly to the main bottom loudspeaker
+      // 2) 'ambient' drops out of PlayAndRecord/VoiceProcessing without ducking background audio (YouTube/music)
       setAudioSessionType('auto');
+      const isTtsActivelyPlaying = Boolean(state.ttsPlayingMsgId && !state.ttsPaused);
+      if (document.visibilityState === 'hidden') {
+        if (!isTtsActivelyPlaying) {
+          setAudioSessionType('ambient');
+        }
+        return;
+      }
       state.audioSessionRestoreTimer = setTimeout(() => {
         state.audioSessionRestoreTimer = null;
-        if (state.micState === 'idle' && !state.micStarting && activeMicStreams.size === 0) {
-          setAudioSessionType('playback');
+        if (
+          state.micState === 'idle' &&
+          !state.micStarting &&
+          activeMicStreams.size === 0 &&
+          (!state.ttsPlayingMsgId || state.ttsPaused)
+        ) {
+          setAudioSessionType('ambient');
         }
       }, 220);
     }
@@ -152,7 +164,11 @@
       clearInterval(state.recInterval);
       state.recInterval = null;
       state.recordedChunks = [];
-      releaseMicStreamAndRestoreAudio(true);
+      releaseMicStreamAndRestoreAudio(false);
+      setAudioSessionType('auto');
+      if (!state.ttsPlayingMsgId || state.ttsPaused) {
+        setAudioSessionType('ambient');
+      }
       applyAppMicLock('idle');
       if (APP.ui) {
         APP.ui.updateComposerLayout();
@@ -160,7 +176,17 @@
         APP.ui.updateScrollBottomBtn();
       }
     } else if (activeMicStreams.size > 0 || state.mediaStream) {
-      releaseMicStreamAndRestoreAudio(true);
+      releaseMicStreamAndRestoreAudio(false);
+      setAudioSessionType('auto');
+      if (!state.ttsPlayingMsgId || state.ttsPaused) {
+        setAudioSessionType('ambient');
+      }
+    } else if (state.audioSessionRestoreTimer) {
+      clearTimeout(state.audioSessionRestoreTimer);
+      state.audioSessionRestoreTimer = null;
+      if (!state.ttsPlayingMsgId || state.ttsPaused) {
+        setAudioSessionType('ambient');
+      }
     }
   }
 

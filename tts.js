@@ -72,21 +72,76 @@
     updateScrubBarUI();
   });
 
+  let activeChunkOnEnded = null;
+  let activeChunkOnError = null;
+
+  function cancelPendingAudioSessionTimer() {
+    if (state.audioSessionRestoreTimer) {
+      clearTimeout(state.audioSessionRestoreTimer);
+      state.audioSessionRestoreTimer = null;
+    }
+  }
+
+  function detachAndUnloadTtsAudio() {
+    ttsAudio.onended = null;
+    ttsAudio.onerror = null;
+    ttsAudio.onloadedmetadata = null;
+    ttsAudio.onplaying = null;
+    try { ttsAudio.pause(); } catch (_) {}
+    try { ttsAudio.removeAttribute('src'); } catch (_) {}
+    try { ttsAudio.load(); } catch (_) {}
+    applyAudioRateSafely(ttsAudio, 1.0);
+    revokeActiveTtsBlobUrl(0);
+  }
+
+  function releaseAudioSessionToIdle() {
+    cancelPendingAudioSessionTimer();
+    closeDecodeAudioContext();
+    if (state.micState === 'idle' && !state.micStarting) {
+      setAudioSessionType('ambient');
+    }
+  }
+
+  function releaseIdleAudioOnLifecycle() {
+    if (state.micState !== 'idle' || state.micStarting) return;
+    const activelyPlaying = Boolean(state.ttsPlayingMsgId && !state.ttsPaused);
+    if (activelyPlaying) return;
+
+    if (state.ttsPlayingMsgId && state.ttsPaused) {
+      if (ttsAudio.src) {
+        if (Number.isFinite(ttsAudio.currentTime) && ttsAudio.currentTime > 0) {
+          state.ttsPausedTime = ttsAudio.currentTime;
+        }
+        if (Number.isFinite(ttsAudio.duration) && ttsAudio.duration > 0) {
+          state.ttsPausedDuration = ttsAudio.duration;
+        }
+        state.ttsPitchChangedWhilePaused = true;
+        detachAndUnloadTtsAudio();
+      }
+    } else if (ttsAudio.src || state.ttsActiveBlobUrl) {
+      detachAndUnloadTtsAudio();
+    }
+    releaseAudioSessionToIdle();
+  }
+
   // Must be called synchronously inside a user tap handler on iOS Safari
   function unlockAudioSyncInUserGesture(forceSilentPrime = false) {
+    cancelPendingAudioSessionTimer();
     if (state.micState === 'idle' && !state.micStarting && ((APP.stt && APP.stt.hasActiveStreams()) || state.mediaStream)) {
       if (APP.stt) APP.stt.releaseStreams(false);
     }
-    setAudioSessionType('playback');
-    try {
-      const ctx = getSharedDecodeAudioCtx();
-      if (ctx && ctx.state === 'suspended') {
-        ctx.resume().catch(() => {});
-      }
-    } catch (_) {}
+    // Keep 'ambient' during silent prime so iOS never ducks/pauses background YouTube before real speech plays
+    if (!state.ttsPlayingMsgId || state.ttsPaused) {
+      setAudioSessionType('ambient');
+    }
+    closeDecodeAudioContext();
 
     if (forceSilentPrime || !state.ttsPlayingMsgId) {
       try {
+        ttsAudio.onended = null;
+        ttsAudio.onerror = null;
+        ttsAudio.onloadedmetadata = null;
+        ttsAudio.onplaying = null;
         ttsAudio.pause();
         ttsAudio.src = SILENT_WAV_URL;
         ttsAudio.currentTime = 0;
@@ -549,6 +604,8 @@
       try {
         return await ctx.decodeAudioData(rawArrayBuf.slice(0));
       } catch (_) {
+        // retry once on fresh context
+      } finally {
         closeDecodeAudioContext();
       }
     }
@@ -1223,6 +1280,23 @@
     }
     canonical._dspCache.set(dspOpts.key, entry);
     return entry;
+  }
+
+  function tryBuildCachedPlaybackSourceSync(canonical, speed, pitch) {
+    if (!canonical || !canonical._dspCache) return null;
+    const safeSpeed = Math.max(0.70, Math.min(1.60, Number(speed) || 1.0));
+    const safePitch = Math.max(0.75, Math.min(1.25, Number(pitch) || 1.0));
+    const dspOpts = getCurrentTtsDspOptions(safePitch);
+    const cached = canonical._dspCache.get(dspOpts.key);
+    if (!cached || !cached.wavBuf || !cached.pitchBaked) return null;
+    const appliedPitch = cached.bakedPitch || 1.0;
+    const compensatedRate = Math.max(0.5, Math.min(4.0, safeSpeed / appliedPitch));
+    return {
+      blob: new Blob([cached.wavBuf], { type: 'audio/wav' }),
+      appliedPitch,
+      appliedDspKey: dspOpts.key,
+      playbackRate: compensatedRate
+    };
   }
 
   async function buildPatchedPlaybackSource(canonical, speed, pitch) {
@@ -2042,13 +2116,10 @@
       try { resolvePrev(); } catch (_) {}
     }
 
-    ttsAudio.onended = null;
-    ttsAudio.onerror = null;
-    ttsAudio.onloadedmetadata = null;
-    ttsAudio.onplaying = null;
-    try { ttsAudio.pause(); } catch (_) {}
-    applyAudioRateSafely(ttsAudio, 1.0);
-    revokeActiveTtsBlobUrl(0);
+    activeChunkOnEnded = null;
+    activeChunkOnError = null;
+    detachAndUnloadTtsAudio();
+    releaseAudioSessionToIdle();
 
     state.ttsCurrentChunk = null;
     state.ttsAppliedPitch = 1.0;
@@ -2074,37 +2145,18 @@
     applyAudioRateSafely(ttsAudio, rate);
   }
 
-  async function repatchPlayingChunkWithCurrentPitch(forcePlay = false) {
-    if (!state.ttsPlayingMsgId || !state.ttsCurrentChunk) return;
-    if (state.ttsPaused && !forcePlay) {
-      state.ttsPitchChangedWhilePaused = true;
-      return;
-    }
-
-    const sessionId = state.ttsSessionId;
-    const targetChunk = state.ttsCurrentChunk;
-    const rawTime = Number.isFinite(ttsAudio.currentTime) && ttsAudio.currentTime > 0
-      ? ttsAudio.currentTime
-      : (state.ttsPausedTime || 0);
-    const rawDur = Number.isFinite(ttsAudio.duration) && ttsAudio.duration > 0
-      ? ttsAudio.duration
-      : (state.ttsPausedDuration || 0);
-    const progress = rawDur > 0 ? Math.max(0, Math.min(0.98, rawTime / rawDur)) : 0;
-
-    const { blob, appliedPitch, appliedDspKey, playbackRate } = await buildPatchedPlaybackSource(
-      targetChunk,
-      state.voiceDraft.speed,
-      state.voiceDraft.pitch
-    );
-    if (state.ttsSessionId !== sessionId || state.ttsCurrentChunk !== targetChunk) return;
+  function startPatchedBlobOnAudio(sessionId, source, progress) {
+    const { blob, appliedPitch, appliedDspKey, playbackRate } = source;
     state.ttsAppliedPitch = appliedPitch;
     state.ttsAppliedDspKey = appliedDspKey;
     state.ttsPitchChangedWhilePaused = false;
 
-    const oldOnEnded = ttsAudio.onended;
-    const oldOnError = ttsAudio.onerror;
+    const oldOnEnded = activeChunkOnEnded || ttsAudio.onended;
+    const oldOnError = activeChunkOnError || ttsAudio.onerror;
     const nextUrl = URL.createObjectURL(blob);
 
+    cancelPendingAudioSessionTimer();
+    setAudioSessionType('playback');
     state.ttsRepatching = true;
     ttsAudio.onloadedmetadata = () => {
       if (state.ttsSessionId !== sessionId) return;
@@ -2129,12 +2181,56 @@
     if (p && typeof p.catch === 'function') p.catch(() => {});
   }
 
+  async function repatchPlayingChunkWithCurrentPitch(forcePlay = false) {
+    if (!state.ttsPlayingMsgId || !state.ttsCurrentChunk) return;
+    if (state.ttsPaused && !forcePlay) {
+      state.ttsPitchChangedWhilePaused = true;
+      return;
+    }
+
+    const sessionId = state.ttsSessionId;
+    const targetChunk = state.ttsCurrentChunk;
+    const rawTime = Number.isFinite(ttsAudio.currentTime) && ttsAudio.currentTime > 0
+      ? ttsAudio.currentTime
+      : (state.ttsPausedTime || 0);
+    const rawDur = Number.isFinite(ttsAudio.duration) && ttsAudio.duration > 0
+      ? ttsAudio.duration
+      : (state.ttsPausedDuration || 0);
+    const progress = rawDur > 0 ? Math.max(0, Math.min(0.98, rawTime / rawDur)) : 0;
+
+    // Fast synchronous resume path from RAM DSP cache (zero await, stays inside iOS user gesture)
+    const syncSource = tryBuildCachedPlaybackSourceSync(
+      targetChunk,
+      state.voiceDraft.speed,
+      state.voiceDraft.pitch
+    );
+    if (syncSource) {
+      startPatchedBlobOnAudio(sessionId, syncSource, progress);
+      return;
+    }
+
+    const asyncSource = await buildPatchedPlaybackSource(
+      targetChunk,
+      state.voiceDraft.speed,
+      state.voiceDraft.pitch
+    );
+    if (state.ttsSessionId !== sessionId || state.ttsCurrentChunk !== targetChunk || state.ttsPaused) return;
+    startPatchedBlobOnAudio(sessionId, asyncSource, progress);
+  }
+
   function pauseActivePlayback() {
     if (!state.ttsPlayingMsgId || state.ttsPaused) return;
-    state.ttsPausedTime = Number.isFinite(ttsAudio.currentTime) ? ttsAudio.currentTime : 0;
-    state.ttsPausedDuration = Number.isFinite(ttsAudio.duration) ? ttsAudio.duration : 0;
-    try { ttsAudio.pause(); } catch (_) {}
+    if (Number.isFinite(ttsAudio.currentTime) && ttsAudio.currentTime > 0) {
+      state.ttsPausedTime = ttsAudio.currentTime;
+    }
+    if (Number.isFinite(ttsAudio.duration) && ttsAudio.duration > 0) {
+      state.ttsPausedDuration = ttsAudio.duration;
+    }
     state.ttsPaused = true;
+    state.ttsPitchChangedWhilePaused = true;
+    // Immediately unload <audio> & release AVAudioSession to 'ambient' so background audio (YouTube) is never ducked while paused
+    detachAndUnloadTtsAudio();
+    releaseAudioSessionToIdle();
     updateTtsIcons();
   }
 
@@ -2162,7 +2258,7 @@
 
     state.ttsPaused = false;
     updateTtsIcons();
-    setAudioSessionType('playback');
+    cancelPendingAudioSessionTimer();
     if (typeof state.ttsOnResumePrefetch === 'function') {
       const fn = state.ttsOnResumePrefetch;
       state.ttsOnResumePrefetch = null;
@@ -2172,12 +2268,23 @@
     const desiredPitch = Math.max(0.75, Math.min(1.25, Number(state.voiceDraft.pitch) || 1.0));
     const pitchDiff = Math.abs(desiredPitch - (state.ttsAppliedPitch || 1.0));
     const dspChanged = state.ttsAppliedDspKey !== getCurrentTtsDspOptions().key;
+    const needsReload = state.ttsPitchChangedWhilePaused || pitchDiff > 0.006 || dspChanged || !ttsAudio.src || ttsAudio.src === SILENT_WAV_URL;
 
-    if (state.ttsPitchChangedWhilePaused || pitchDiff > 0.006 || dspChanged) {
+    if (needsReload) {
+      const hasSyncCache = Boolean(tryBuildCachedPlaybackSourceSync(
+        state.ttsCurrentChunk,
+        state.voiceDraft.speed,
+        state.voiceDraft.pitch
+      ));
+      if (!hasSyncCache) {
+        // Re-bless <audio> synchronously before async DSP re-render (e.g. if user moved pitch/DSP slider while paused)
+        unlockAudioSyncInUserGesture(true);
+      }
       repatchPlayingChunkWithCurrentPitch(true);
       return true;
     }
 
+    setAudioSessionType('playback');
     applyLiveSpeedToPlayingAudio();
     const p = ttsAudio.play();
     if (p && typeof p.catch === 'function') {
@@ -2206,12 +2313,9 @@
         return;
       }
 
-      setAudioSessionType('playback');
       state.ttsCurrentChunk = canonical;
       state.ttsAppliedPitch = appliedPitch;
       state.ttsAppliedDspKey = appliedDspKey;
-
-      const blobUrl = URL.createObjectURL(blob);
 
       let settled = false;
       let startedNotified = false;
@@ -2235,6 +2339,8 @@
         if (state.ttsSeekInterrupt === seekHandle) state.ttsSeekInterrupt = null;
         if (state.ttsOnResumePrefetch) state.ttsOnResumePrefetch = null;
         state.ttsRepatching = false;
+        activeChunkOnEnded = null;
+        activeChunkOnError = null;
         ttsAudio.onended = null;
         ttsAudio.onerror = null;
         ttsAudio.onloadedmetadata = null;
@@ -2250,14 +2356,34 @@
       state.ttsResolveCurrentPlay = cancelHandle;
       state.ttsSeekInterrupt = seekHandle;
 
+      activeChunkOnEnded = () => finish(null, 'ended');
+      activeChunkOnError = () => finish(new Error('Ошибка воспроизведения аудио'));
+
+      if (startPaused) {
+        // Stay unloaded & in 'ambient' when seeking while paused so iOS never grabs audio focus
+        const baseDur = getCanonicalWavDurationSec(canonical) || state.ttsChunkActualSec[state.ttsActiveChunkIndex] || 1;
+        const pitchedDur = baseDur / (appliedPitch || 1.0);
+        state.ttsPaused = true;
+        state.ttsPausedDuration = pitchedDur;
+        state.ttsPausedTime = safeStartFrac * pitchedDur;
+        state.ttsPitchChangedWhilePaused = true;
+        state.ttsOnResumePrefetch = notifyStarted;
+        detachAndUnloadTtsAudio();
+        releaseAudioSessionToIdle();
+        updateTtsIcons();
+        return;
+      }
+
+      cancelPendingAudioSessionTimer();
+      setAudioSessionType('playback');
+      const blobUrl = URL.createObjectURL(blob);
+
       const enforceRate = () => {
         if (state.ttsSessionId !== sessionId) return;
         const curSpeed = Math.max(0.70, Math.min(1.60, Number(state.voiceDraft.speed) || 1.0));
         const curRate = Math.max(0.5, Math.min(4.0, curSpeed / (state.ttsAppliedPitch || 1.0)));
         applyAudioRateSafely(ttsAudio, curRate);
       };
-
-
 
       const applyStartOffsetIfReady = () => {
         if (state.ttsSessionId !== sessionId) return;
@@ -2270,10 +2396,6 @@
             state.ttsPausedDuration = ttsAudio.duration;
           }
           state.ttsRepatching = false;
-        } else if (startPaused && Number.isFinite(ttsAudio.duration) && ttsAudio.duration > 0) {
-          state.ttsPausedTime = Number.isFinite(ttsAudio.currentTime) ? ttsAudio.currentTime : 0;
-          state.ttsPausedDuration = ttsAudio.duration;
-          state.ttsRepatching = false;
         }
         enforceRate();
         updateScrubBarUI();
@@ -2285,23 +2407,14 @@
       ttsAudio.onplaying = () => {
         enforceRate();
       };
-      ttsAudio.onended = () => finish(null, 'ended');
-      ttsAudio.onerror = () => finish(new Error('Ошибка воспроизведения аудио'));
+      ttsAudio.onended = activeChunkOnEnded;
+      ttsAudio.onerror = activeChunkOnError;
 
       try { ttsAudio.pause(); } catch (_) {}
       applyAudioRateSafely(ttsAudio, playbackRate);
       ttsAudio.src = blobUrl;
       revokeActiveTtsBlobUrl(400);
       state.ttsActiveBlobUrl = blobUrl;
-
-      if (startPaused) {
-        state.ttsPaused = true;
-        state.ttsOnResumePrefetch = notifyStarted;
-        try { ttsAudio.pause(); } catch (_) {}
-        if (ttsAudio.readyState >= 1) applyStartOffsetIfReady();
-        updateTtsIcons();
-        return;
-      }
 
       const playPromise = ttsAudio.play();
       if (playPromise && typeof playPromise.then === 'function') {
@@ -2365,7 +2478,6 @@
     }
 
     if (fromUserGesture) unlockAudioSyncInUserGesture(true);
-    else setAudioSessionType('playback');
 
     const sessionId = ++state.ttsSessionId;
     const controller = new AbortController();
@@ -2480,7 +2592,10 @@
         state.ttsCurrentChunk = null;
         state.ttsAppliedPitch = 1.0;
         state.ttsAppliedDspKey = '';
-        revokeActiveTtsBlobUrl();
+        activeChunkOnEnded = null;
+        activeChunkOnError = null;
+        detachAndUnloadTtsAudio();
+        releaseAudioSessionToIdle();
         state.ttsPlayingMsgId = null;
         state.ttsPaused = false;
         state.ttsActiveModelId = null;
@@ -3147,6 +3262,7 @@
   APP.tts = {
     toggle: togglePlayback,
     stop: stopActivePlayback,
+    releaseIdleAudio: releaseIdleAudioOnLifecycle,
     unlockSync: unlockAudioSyncInUserGesture,
     applyLiveSpeed: applyLiveSpeedToPlayingAudio,
     repatchPitch: repatchPlayingChunkWithCurrentPitch,
