@@ -136,7 +136,9 @@
     }
 
     body.drawer-open .drawer input,
-    body.drawer-open .drawer textarea {
+    body.drawer-open .drawer textarea,
+    body.drawer-open .ios-text-modal input,
+    body.drawer-open .ios-text-modal textarea {
       -webkit-user-select: text !important;
       user-select: text !important;
       -webkit-touch-callout: default !important;
@@ -1912,11 +1914,14 @@
        4B. FULL-SCREEN AUDIO (PERSONA VOICE) PANEL (#000000 CANVAS)
        ========================================================================== */
     #audioPanel {
-      /* Scoped Voice panel layer palette & alignment rail (zero impact outside #audioPanel) */
+      /* Scoped Voice panel layer palette, unified control height & alignment rail (zero impact outside #audioPanel) */
       --voice-layer-base: var(--bg);                  /* #000000 — базовый чёрный */
       --voice-layer-panel: var(--menu-bg);            /* #1e1f24 — серый панельный слой */
       --voice-layer-deep: var(--menu-dark);           /* #15161a — тёмно-серый слой (вложенные аккордеоны / плашки слайдеров) */
       --voice-layer-input: var(--surface-composer);   /* #2e3038 — светло-серый (только поля ввода) */
+
+      /* Unified control height (User Presets, dropdowns, single-line inputs, slider plaques) */
+      --voice-ctrl-h: 46px;
 
       /* Context-aware child surface defaults on base black (#000000) */
       --voice-dropdown-bg: var(--voice-layer-panel);
@@ -1927,6 +1932,7 @@
       --voice-inset-1: 8px;
       --voice-inset-2: 10px;
       --voice-label-rail: calc(var(--voice-inset-1) + var(--voice-inset-2));
+      --voice-sub-indent: 10px;
     }
 
     /* Non-black gray containers (#1e1f24): dropdown plaque hidden, slider plaque steps to dark gray (#15161a) */
@@ -1967,7 +1973,7 @@
     }
 
     .audio-card .section-label,
-    .audio-accordion-body .section-label,
+    .audio-accordion .section-label,
     .audio-nested-accordion .section-label,
     .audio-dark-group .section-label {
       background-color: transparent;
@@ -2038,16 +2044,16 @@
       -webkit-overflow-scrolling: touch;
       overscroll-behavior-y: contain;
       touch-action: pan-y;
-      padding: 4px 16px 20px;
+      padding: 6px 16px 24px;
       display: flex;
       flex-direction: column;
-      gap: 14px;
+      gap: 18px;
     }
 
     .audio-section {
       display: flex;
       flex-direction: column;
-      gap: 6px;
+      gap: 7px;
       width: 100%;
       flex-shrink: 0;
     }
@@ -2057,16 +2063,16 @@
       width: 100%;
       background-color: var(--voice-layer-panel);
       border-radius: 16px;
-      padding: 12px var(--voice-inset-1);
+      padding: 14px var(--voice-inset-1);
       display: flex;
       flex-direction: column;
-      gap: 10px;
+      gap: 12px;
     }
 
     .audio-preset-btn {
       width: 100%;
-      height: 46px;
-      min-height: 46px;
+      height: var(--voice-ctrl-h);
+      min-height: var(--voice-ctrl-h);
       padding: 0 14px 0 var(--voice-label-rail);
       border-radius: 16px;
       background-color: var(--voice-dropdown-bg);
@@ -2110,7 +2116,7 @@
       transform: rotate(180deg);
     }
 
-    /* Outer accordion (Preset Settings): transparent trigger on #000000, gray card (#1e1f24) appears only when expanded */
+    /* Black-canvas accordions (Preset Settings + sub-accordions Advanced & DSP Filtering): no plaque on trigger */
     .audio-accordion {
       width: 100%;
       background-color: transparent;
@@ -2120,8 +2126,8 @@
 
     .audio-accordion-trigger {
       width: 100%;
-      min-height: 42px;
-      padding: 8px 14px 8px var(--voice-label-rail);
+      min-height: var(--voice-ctrl-h);
+      padding: 10px 14px 10px var(--voice-label-rail);
       border-radius: 12px;
       display: flex;
       align-items: center;
@@ -2133,6 +2139,10 @@
       text-align: left;
       background: transparent;
       transition: background-color 0.14s ease;
+    }
+
+    .audio-accordion.is-sub > .audio-accordion-trigger {
+      padding-left: calc(var(--voice-label-rail) + var(--voice-sub-indent));
     }
 
     .audio-accordion-trigger:active {
@@ -2170,14 +2180,23 @@
       min-height: 0;
     }
 
-    .audio-accordion-body {
-      margin-top: 6px;
-      padding: 12px var(--voice-inset-1);
-      background-color: var(--voice-layer-panel);
-      border-radius: 16px;
+    /* Transparent black-canvas stack inside Preset Settings (holds base gray card, Pitch on black, Advanced & DSP sub-accordions) */
+    .audio-accordion-stack {
+      margin-top: 8px;
       display: flex;
       flex-direction: column;
-      gap: 10px;
+      gap: 18px;
+    }
+
+    /* Expanded gray card (#1e1f24) body for Advanced & DSP Filtering */
+    .audio-accordion-body {
+      margin-top: 6px;
+      background-color: var(--voice-layer-panel);
+      border-radius: 16px;
+      padding: 14px var(--voice-inset-1);
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
     }
 
     /* Dark-gray (#15161a) nested accordions & recessed sub-groups */
@@ -2190,7 +2209,7 @@
 
     .audio-nested-trigger {
       width: 100%;
-      min-height: 42px;
+      min-height: var(--voice-ctrl-h);
       padding: 10px 12px 10px var(--voice-inset-2);
       display: flex;
       align-items: center;
@@ -2251,10 +2270,10 @@
     }
 
     .audio-nested-body {
-      padding: 2px var(--voice-inset-2) 10px;
+      padding: 4px var(--voice-inset-2) 12px;
       display: flex;
       flex-direction: column;
-      gap: 10px;
+      gap: 12px;
     }
 
     .audio-dark-group {
@@ -2307,9 +2326,10 @@
       flex: 1;
       min-width: 0;
       width: 100%;
-      height: 40px;
+      height: var(--voice-ctrl-h);
+      min-height: var(--voice-ctrl-h);
       padding: 0 12px;
-      border-radius: 11px;
+      border-radius: 12px;
       background-color: var(--voice-layer-input);
       color: var(--menu-active-text);
       caret-color: var(--menu-active-text);
@@ -2317,6 +2337,15 @@
       line-height: 1.3;
       text-align: right;
       transition: background-color 0.14s ease;
+    }
+
+    .audio-input.is-compact {
+      flex: 0 0 auto;
+      width: 108px;
+      min-width: 104px;
+      max-width: 116px;
+      font-variant-numeric: tabular-nums;
+      text-align: right;
     }
 
     .audio-input::placeholder {
@@ -2337,9 +2366,10 @@
     .audio-select-btn {
       flex: 1;
       min-width: 0;
-      height: 40px;
+      height: var(--voice-ctrl-h);
+      min-height: var(--voice-ctrl-h);
       padding: 0 12px;
-      border-radius: 11px;
+      border-radius: 12px;
       background-color: var(--voice-dropdown-bg);
       color: var(--menu-active-text);
       font-size: 14.5px;
@@ -2418,9 +2448,10 @@
     }
 
     .audio-file-btn {
-      height: 38px;
-      padding: 0 12px;
-      border-radius: 11px;
+      height: var(--voice-ctrl-h);
+      min-height: var(--voice-ctrl-h);
+      padding: 0 14px;
+      border-radius: 12px;
       background-color: var(--surface-composer);
       color: var(--menu-active-text);
       font-size: 14px;
@@ -2476,12 +2507,48 @@
     .audio-provider-fields {
       display: flex;
       flex-direction: column;
-      gap: 10px;
+      gap: 14px;
       width: 100%;
     }
 
     .audio-provider-fields:empty {
       display: none;
+    }
+
+    /* DSP Enabled On/Off row & switch */
+    .audio-switch-btn {
+      height: var(--voice-ctrl-h);
+      min-height: var(--voice-ctrl-h);
+      padding: 0 10px 0 12px;
+      border-radius: 12px;
+      background-color: transparent;
+      display: inline-flex;
+      align-items: center;
+      justify-content: flex-end;
+      gap: 10px;
+      transition: background-color 0.14s ease, opacity 0.14s ease;
+    }
+
+    .audio-switch-btn:active {
+      background-color: rgba(255, 255, 255, 0.05);
+    }
+
+    .audio-switch-btn:disabled {
+      opacity: 0.45;
+      pointer-events: none;
+    }
+
+    .audio-switch-val {
+      font-size: 14.5px;
+      font-weight: 500;
+      color: var(--text-meta);
+      min-width: 24px;
+      text-align: right;
+      transition: color 0.16s ease;
+    }
+
+    .audio-switch-btn[aria-checked="true"] .audio-switch-val {
+      color: var(--menu-active-text);
     }
 
     .audio-toggle-btn {
@@ -2491,6 +2558,7 @@
       background-color: var(--surface-composer);
       position: relative;
       flex-shrink: 0;
+      display: inline-block;
       transition: background-color 0.18s ease;
     }
 
@@ -2507,36 +2575,38 @@
     }
 
     .audio-toggle-btn.is-on,
-    .audio-toggle-btn[aria-pressed="true"] {
+    .audio-toggle-btn[aria-pressed="true"],
+    .audio-switch-btn[aria-checked="true"] .audio-toggle-btn {
       background-color: var(--save-bg);
     }
 
     .audio-toggle-btn.is-on::after,
-    .audio-toggle-btn[aria-pressed="true"]::after {
+    .audio-toggle-btn[aria-pressed="true"]::after,
+    .audio-switch-btn[aria-checked="true"] .audio-toggle-btn::after {
       transform: translateX(18px);
       background-color: var(--save-fg);
     }
 
-    /* Sliders vertically centered with inline min / max bounds & unified track edges */
+    /* Sliders vertically centered with inline min / max bounds & unified height (--voice-ctrl-h) */
     .audio-sliders-stack {
       display: flex;
       flex-direction: column;
-      gap: 10px;
+      gap: 16px;
       width: 100%;
     }
 
     .audio-slider-block {
       display: flex;
       flex-direction: column;
-      gap: 6px;
+      gap: 7px;
       width: 100%;
     }
 
     .audio-slider-card {
       --slider-bound-w: 54px;
       width: 100%;
-      height: 44px;
-      min-height: 44px;
+      height: var(--voice-ctrl-h);
+      min-height: var(--voice-ctrl-h);
       background-color: var(--voice-slider-card-bg);
       border-radius: 16px;
       padding: 0 12px;
@@ -2548,16 +2618,12 @@
 
     .audio-accordion-body .audio-slider-card {
       --slider-bound-w: 44px;
-      height: 42px;
-      min-height: 42px;
       border-radius: 13px;
       padding: 0 10px;
     }
 
     .audio-nested-body .audio-slider-card {
       --slider-bound-w: 36px;
-      height: 40px;
-      min-height: 40px;
       border-radius: 12px;
       padding: 0 8px;
     }
@@ -3583,44 +3649,33 @@
     }
 
     /* ==========================================================================
-       SHARED iOS-STYLE TEXT EDITOR MODAL (HOLD-AND-PRESS SURFACE, ZERO BORDERS)
+       IOS-STYLE TEXT EDITOR MODAL (z-index: 92 / 94, matches .ctx-menu.ios-ctx-menu)
        ========================================================================== */
     .ios-text-modal-backdrop {
       position: absolute;
       inset: 0;
       z-index: 92;
-      background: rgba(0, 0, 0, 0.52);
+      background: rgba(0, 0, 0, 0.54);
       opacity: 0;
-      visibility: hidden;
       pointer-events: none;
-      transition: opacity 0.16s ease, visibility 0s linear 0.16s;
+      transition: opacity 0.16s ease;
     }
 
-    .ios-text-modal-backdrop.open {
+    .ios-text-modal-backdrop.visible {
       opacity: 1;
-      visibility: visible;
       pointer-events: auto;
       backdrop-filter: blur(4px);
       -webkit-backdrop-filter: blur(4px);
-      transition: opacity 0.16s ease, visibility 0s linear 0s;
-    }
-
-    .ios-text-modal-layer {
-      position: absolute;
-      left: 0;
-      right: 0;
-      top: var(--modal-top, 0px);
-      height: var(--modal-vh, 100%);
-      z-index: 94;
-      padding: 16px;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      pointer-events: none;
     }
 
     .ios-text-modal {
-      width: min(100%, 304px);
+      --modal-center-y: 50%;
+      position: absolute;
+      left: 50%;
+      top: var(--modal-center-y);
+      z-index: 94;
+      width: min(84%, 296px);
+      max-width: calc(100% - 24px);
       border-radius: 16px;
       background-color: rgba(34, 36, 40, 0.94);
       backdrop-filter: blur(22px);
@@ -3630,61 +3685,52 @@
       display: flex;
       flex-direction: column;
       opacity: 0;
-      visibility: hidden;
       pointer-events: none;
-      transform: scale(0.95);
-      transition:
-        opacity 0.16s ease,
-        transform 0.18s cubic-bezier(0.22, 1, 0.36, 1),
-        visibility 0s linear 0.18s;
+      transform: translate3d(-50%, -50%, 0) scale(0.95);
+      transition: opacity 0.16s ease, transform 0.18s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    .ios-text-modal.is-multiline {
+      width: min(92%, 358px);
     }
 
     .ios-text-modal.open {
       opacity: 1;
-      visibility: visible;
       pointer-events: auto;
-      transform: scale(1);
-      transition:
-        opacity 0.16s ease,
-        transform 0.18s cubic-bezier(0.22, 1, 0.36, 1),
-        visibility 0s linear 0s;
-    }
-
-    .ios-text-modal.is-multiline {
-      width: min(100%, 344px);
+      transform: translate3d(-50%, -50%, 0) scale(1);
     }
 
     .ios-text-modal-body {
-      padding: 16px 14px 14px;
+      padding: 18px 16px 16px;
       display: flex;
       flex-direction: column;
       gap: 10px;
+      width: 100%;
     }
 
     .ios-text-modal-title {
       font-size: 16.5px;
       font-weight: 600;
       line-height: 1.25;
-      letter-spacing: -0.01em;
-      color: var(--text-bright);
+      letter-spacing: -0.012em;
+      color: var(--menu-active-text);
       text-align: center;
-      overflow: hidden;
-      text-overflow: ellipsis;
-      white-space: nowrap;
+      padding: 0 4px;
     }
 
-    .ios-text-modal-toolbar {
+    .ios-text-modal-tools {
       display: flex;
       align-items: center;
       justify-content: flex-end;
       gap: 6px;
+      width: 100%;
       margin-bottom: -4px;
     }
 
     .ios-text-modal-tool-btn {
       width: 30px;
       height: 30px;
-      border-radius: 8px;
+      border-radius: 9px;
       background-color: rgba(255, 255, 255, 0.06);
       color: var(--menu-text);
       display: inline-flex;
@@ -3695,8 +3741,12 @@
 
     .ios-text-modal-tool-btn:active {
       background-color: rgba(255, 255, 255, 0.14);
-      color: var(--text-bright);
+      color: var(--menu-active-text);
       transform: scale(0.93);
+    }
+
+    .ios-text-modal-tool-btn.is-done {
+      color: var(--menu-active-text);
     }
 
     .ios-text-modal-tool-btn svg {
@@ -3704,7 +3754,7 @@
       height: 15px;
       stroke: currentColor;
       fill: none;
-      stroke-width: 1.85;
+      stroke-width: 1.9;
       stroke-linecap: round;
       stroke-linejoin: round;
     }
@@ -3714,43 +3764,48 @@
       width: 100%;
       border-radius: 11px;
       background-color: var(--menu-dark);
-      display: flex;
-      align-items: center;
+      transition: background-color 0.14s ease;
+    }
+
+    .ios-text-modal-field-wrap:focus-within {
+      background-color: #101114;
     }
 
     .ios-text-modal-input {
       width: 100%;
-      height: 40px;
+      height: 42px;
       padding: 0 34px 0 12px;
-      background: transparent;
-      color: var(--menu-active-text);
-      caret-color: var(--menu-active-text);
       font-size: 16px !important;
       line-height: 1.3;
+      color: var(--menu-active-text);
+      caret-color: var(--menu-active-text);
+      display: block;
     }
 
-    .ios-text-modal-input::placeholder,
-    .ios-text-modal-textarea::placeholder {
+    .ios-text-modal-input::placeholder {
       color: var(--text-placeholder);
     }
 
     .ios-text-modal-textarea {
       width: 100%;
-      min-height: 132px;
-      max-height: 42dvh;
+      min-height: 136px;
+      max-height: var(--modal-textarea-max-h, 36dvh);
       padding: 10px 34px 10px 12px;
-      background: transparent;
-      color: var(--menu-active-text);
-      caret-color: var(--menu-active-text);
       font-size: 16px !important;
       line-height: 1.42;
+      color: var(--menu-active-text);
+      caret-color: var(--menu-active-text);
       resize: none;
       overflow-y: auto;
       -webkit-overflow-scrolling: touch;
       display: block;
     }
 
-    .ios-text-modal-clear-btn {
+    .ios-text-modal-textarea::placeholder {
+      color: var(--text-placeholder);
+    }
+
+    .ios-text-modal-clear {
       position: absolute;
       right: 6px;
       top: 50%;
@@ -3758,42 +3813,43 @@
       width: 24px;
       height: 24px;
       border-radius: 50%;
-      background: transparent;
-      color: var(--text-clear-x);
+      background: rgba(255, 255, 255, 0.08);
+      color: var(--menu-text);
       display: inline-flex;
       align-items: center;
       justify-content: center;
       opacity: 0;
       pointer-events: none;
-      transition: opacity 0.14s ease, color 0.12s ease;
+      transition: opacity 0.14s ease, background-color 0.12s ease, color 0.12s ease;
     }
 
-    .ios-text-modal.is-multiline .ios-text-modal-clear-btn {
+    .ios-text-modal.is-multiline .ios-text-modal-clear {
       top: auto;
-      bottom: 6px;
+      bottom: 8px;
       transform: none;
     }
 
-    .ios-text-modal-field-wrap.has-text .ios-text-modal-clear-btn {
+    .ios-text-modal-field-wrap.has-text .ios-text-modal-clear {
       opacity: 1;
       pointer-events: auto;
     }
 
-    .ios-text-modal-clear-btn:active {
+    .ios-text-modal-clear:active {
+      background-color: rgba(255, 255, 255, 0.16);
       color: var(--menu-active-text);
     }
 
-    .ios-text-modal-clear-btn svg {
-      width: 13px;
-      height: 13px;
+    .ios-text-modal-clear svg {
+      width: 12px;
+      height: 12px;
       stroke: currentColor;
       fill: none;
-      stroke-width: 2.1;
+      stroke-width: 2.2;
       stroke-linecap: round;
       stroke-linejoin: round;
     }
 
-    .ios-text-modal-sep-h {
+    .ios-text-modal-hsep {
       height: 1px;
       width: 100%;
       background-color: rgba(255, 255, 255, 0.08);
@@ -3803,42 +3859,41 @@
     .ios-text-modal-actions {
       display: grid;
       grid-template-columns: 1fr 1px 1fr;
+      align-items: stretch;
       width: 100%;
-      min-height: 44px;
     }
 
-    .ios-text-modal-sep-v {
+    .ios-text-modal-vsep {
       width: 1px;
-      height: 100%;
       background-color: rgba(255, 255, 255, 0.08);
     }
 
     .ios-text-modal-btn {
       width: 100%;
-      height: 44px;
-      font-size: 16px;
-      font-weight: 400;
-      color: var(--menu-text);
+      height: 46px;
       display: inline-flex;
       align-items: center;
       justify-content: center;
-      transition: background-color 0.12s ease, color 0.12s ease, opacity 0.12s ease;
+      font-size: 15.5px;
+      font-weight: 400;
+      color: var(--menu-text);
+      background: transparent;
+      transition: background-color 0.12s ease, opacity 0.12s ease;
+    }
+
+    .ios-text-modal-btn.is-primary {
+      color: var(--menu-active-text);
+      font-weight: 600;
     }
 
     .ios-text-modal-btn:active {
       background-color: rgba(255, 255, 255, 0.08);
     }
 
-    .ios-text-modal-btn.is-primary {
-      font-weight: 600;
-      color: var(--text-bright);
-    }
-
-    .ios-text-modal-btn:disabled,
-    .ios-text-modal-btn.is-disabled {
-      color: var(--text-disabled);
-      opacity: 0.55;
+    .ios-text-modal-btn:disabled {
+      opacity: 0.36;
       pointer-events: none;
+      cursor: default;
     }
 
     /* ==========================================================================
@@ -4177,7 +4232,7 @@
             </div>
           </section>
 
-          <!-- Preset Settings Accordion (transparent trigger on #000000; gray card appears below when expanded) -->
+          <!-- Preset Settings Accordion -->
           <section class="audio-section" id="audioPresetSettingsSection">
             <div class="audio-accordion" id="presetSettingsAccordion">
               <button class="audio-accordion-trigger" id="presetSettingsAccordionBtn" type="button" aria-expanded="false" aria-controls="presetSettingsCollapse">
@@ -4186,50 +4241,66 @@
               </button>
               <div class="audio-accordion-collapse" id="presetSettingsCollapse">
                 <div class="audio-accordion-inner">
-                  <div class="audio-accordion-body" id="presetSettingsBody">
-                    <div class="audio-field-row" id="audioTtsRow">
-                      <span class="audio-field-label">TTS</span>
-                      <button class="audio-select-btn" id="ttsSelectBtn" type="button" data-popover="tts">
-                        <span id="ttsSelectLabel">Gemini 3.8 Flash-Lite TTS</span>
-                        <svg class="chev" viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9"></polyline></svg>
-                      </button>
+                  <div class="audio-accordion-stack" id="presetSettingsBody">
+                    <!-- First Gray Card: TTS + Voice (or Voice ID for Fish Audio) -->
+                    <div class="audio-card" id="audioBaseCard">
+                      <div class="audio-field-row" id="audioTtsRow">
+                        <span class="audio-field-label">TTS</span>
+                        <button class="audio-select-btn" id="ttsSelectBtn" type="button" data-popover="tts">
+                          <span id="ttsSelectLabel">Gemini 3.8 Flash-Lite TTS</span>
+                          <svg class="chev" viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9"></polyline></svg>
+                        </button>
+                      </div>
+
+                      <div class="audio-field-row" id="audioVoiceRow">
+                        <span class="audio-field-label">Voice</span>
+                        <button class="audio-select-btn" id="voiceSelectBtn" type="button" data-popover="voice">
+                          <span id="voiceSelectLabel">Puck</span>
+                          <svg class="chev" viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9"></polyline></svg>
+                        </button>
+                      </div>
                     </div>
 
-                    <div class="audio-field-row" id="audioVoiceRow">
-                      <span class="audio-field-label">Voice</span>
-                      <button class="audio-select-btn" id="voiceSelectBtn" type="button" data-popover="voice">
-                        <span id="voiceSelectLabel">Puck</span>
-                        <svg class="chev" viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9"></polyline></svg>
-                      </button>
+                    <!-- Pitch Slider on Base Black Canvas -->
+                    <div class="audio-slider-block" id="pitchSliderBlock">
+                      <div class="section-label">
+                        <span>Pitch:</span>
+                        <strong class="section-label-val" id="pitchVal">1.00x</strong>
+                      </div>
+                      <div class="audio-slider-card">
+                        <span class="slider-bound slider-bound-min">0.75x</span>
+                        <input type="range" class="mono-range" id="pitchSlider" min="0.75" max="1.25" step="0.01" value="1.00" aria-label="Pitch">
+                        <span class="slider-bound slider-bound-max">1.25x</span>
+                      </div>
                     </div>
 
-                    <!-- Dynamic Provider Controls Container (Voice ID, Samples, Script, Seed) -->
-                    <div class="audio-provider-fields" id="audioProviderFields"></div>
-
-                    <!-- Voice Parameter Sliders Container -->
-                    <div class="audio-sliders-stack" id="audioSlidersContainer">
-                      <div class="audio-slider-block" id="pitchSliderBlock">
-                        <div class="section-label">
-                          <span>Pitch:</span>
-                          <strong class="section-label-val" id="pitchVal">1.00x</strong>
-                        </div>
-                        <div class="audio-slider-card">
-                          <span class="slider-bound slider-bound-min">0.75x</span>
-                          <input type="range" class="mono-range" id="pitchSlider" min="0.75" max="1.25" step="0.01" value="1.00" aria-label="Pitch">
-                          <span class="slider-bound slider-bound-max">1.25x</span>
+                    <!-- Nested Black-Canvas Sub-Accordion: Advanced (Sampling Sliders, Seed, Custom Sample) -->
+                    <div class="audio-accordion is-sub" id="advancedSettingsAccordion">
+                      <button class="audio-accordion-trigger" id="advancedSettingsAccordionBtn" type="button" aria-expanded="false" aria-controls="advancedSettingsCollapse">
+                        <span>Advanced</span>
+                        <svg class="chev" viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9"></polyline></svg>
+                      </button>
+                      <div class="audio-accordion-collapse" id="advancedSettingsCollapse">
+                        <div class="audio-accordion-inner">
+                          <div class="audio-accordion-body" id="advancedSettingsBody">
+                            <!-- Sampling Sliders Container (Temperature, Top P, Top K) -->
+                            <div class="audio-sliders-stack" id="audioSlidersContainer"></div>
+                            <!-- Dynamic Advanced Controls Container (Seed below sliders, Custom Sample) -->
+                            <div class="audio-provider-fields" id="audioProviderFields"></div>
+                          </div>
                         </div>
                       </div>
                     </div>
 
-                    <!-- Nested Dark-Gray DSP Filtering Accordion -->
-                    <div class="audio-nested-accordion" id="dspControlsGroup">
-                      <button class="audio-nested-trigger" id="dspAccordionBtn" type="button" aria-expanded="false" aria-controls="dspAccordionCollapse">
+                    <!-- Nested Black-Canvas Sub-Accordion: DSP Filtering (Aligned with Advanced) -->
+                    <div class="audio-accordion is-sub" id="dspControlsGroup">
+                      <button class="audio-accordion-trigger" id="dspAccordionBtn" type="button" aria-expanded="false" aria-controls="dspAccordionCollapse">
                         <span>DSP Filtering</span>
                         <svg class="chev" viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9"></polyline></svg>
                       </button>
-                      <div class="audio-nested-collapse" id="dspAccordionCollapse">
-                        <div class="audio-nested-inner">
-                          <div class="audio-nested-body" id="dspAccordionBody"></div>
+                      <div class="audio-accordion-collapse" id="dspAccordionCollapse">
+                        <div class="audio-accordion-inner">
+                          <div class="audio-accordion-body" id="dspAccordionBody"></div>
                         </div>
                       </div>
                     </div>
@@ -4415,7 +4486,7 @@
     </aside>
 
     <!-- =====================================================================
-         POPOVERS (z-index 58 / 60), CONTEXT MENU, TEXT EDITOR MODAL & TOAST
+         POPOVERS (z-index 58 / 60), LONG-PRESS CONTEXT MENU & TOAST
          ===================================================================== -->
     <div class="popover-backdrop" id="popoverBackdrop"></div>
     <div class="popover-menu" id="popoverMenu"></div>
@@ -4423,32 +4494,30 @@
     <div class="ctx-backdrop" id="ctxBackdrop"></div>
     <div class="ctx-menu" id="ctxMenu" role="menu"></div>
 
-    <div class="ios-text-modal-backdrop" id="textEditorBackdrop"></div>
-    <div class="ios-text-modal-layer" id="textEditorLayer">
-      <div class="ios-text-modal" id="textEditorModal" role="dialog" aria-modal="true" aria-labelledby="textEditorTitle" aria-hidden="true">
-        <div class="ios-text-modal-body">
-          <div class="ios-text-modal-title" id="textEditorTitle">Edit Text</div>
-          <div class="ios-text-modal-toolbar">
-            <button class="ios-text-modal-tool-btn" id="textEditorCopyBtn" type="button" aria-label="Копировать"></button>
-            <button class="ios-text-modal-tool-btn" id="textEditorPasteBtn" type="button" aria-label="Вставить из буфера"></button>
-          </div>
-          <div class="ios-text-modal-field-wrap" id="textEditorFieldWrap">
-            <input type="text" class="ios-text-modal-input" id="textEditorInput" autocomplete="off" enterkeyhint="done">
-            <textarea class="ios-text-modal-textarea" id="textEditorTextarea" hidden></textarea>
-            <button class="ios-text-modal-clear-btn" id="textEditorClearBtn" type="button" aria-label="Очистить">
-              <svg viewBox="0 0 24 24">
-                <line x1="18" y1="6" x2="6" y2="18"></line>
-                <line x1="6" y1="6" x2="18" y2="18"></line>
-              </svg>
-            </button>
-          </div>
+    <div class="ios-text-modal-backdrop" id="textEditorBackdrop" aria-hidden="true"></div>
+    <div class="ios-text-modal" id="textEditorModal" role="dialog" aria-modal="true" aria-labelledby="textEditorTitle" aria-hidden="true">
+      <div class="ios-text-modal-body">
+        <div class="ios-text-modal-title" id="textEditorTitle">Edit Text</div>
+        <div class="ios-text-modal-tools">
+          <button class="ios-text-modal-tool-btn" id="textEditorCopyBtn" type="button" aria-label="Копировать" title="Копировать"></button>
+          <button class="ios-text-modal-tool-btn" id="textEditorPasteBtn" type="button" aria-label="Вставить из буфера" title="Вставить из буфера"></button>
         </div>
-        <div class="ios-text-modal-sep-h"></div>
-        <div class="ios-text-modal-actions">
-          <button class="ios-text-modal-btn" id="textEditorCancelBtn" type="button">Cancel</button>
-          <div class="ios-text-modal-sep-v"></div>
-          <button class="ios-text-modal-btn is-primary" id="textEditorSaveBtn" type="button">Save</button>
+        <div class="ios-text-modal-field-wrap" id="textEditorFieldWrap">
+          <input type="text" class="ios-text-modal-input" id="textEditorInput" autocomplete="off" enterkeyhint="done">
+          <textarea class="ios-text-modal-textarea" id="textEditorTextarea" hidden></textarea>
+          <button class="ios-text-modal-clear" id="textEditorClearBtn" type="button" aria-label="Очистить">
+            <svg viewBox="0 0 24 24">
+              <line x1="18" y1="6" x2="6" y2="18"></line>
+              <line x1="6" y1="6" x2="18" y2="18"></line>
+            </svg>
+          </button>
         </div>
+      </div>
+      <div class="ios-text-modal-hsep" aria-hidden="true"></div>
+      <div class="ios-text-modal-actions">
+        <button class="ios-text-modal-btn" id="textEditorCancelBtn" type="button">Cancel</button>
+        <div class="ios-text-modal-vsep" aria-hidden="true"></div>
+        <button class="ios-text-modal-btn is-primary" id="textEditorSaveBtn" type="button">Save</button>
       </div>
     </div>
 

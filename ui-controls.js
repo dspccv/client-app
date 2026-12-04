@@ -358,6 +358,18 @@
     kbOverlayActive = true;
     const safeTop = Math.max(12, Math.ceil(getTopSafeInsetPx()) + 8);
     const safeBottom = Math.max(safeTop + 60, vh - 14);
+    const inTextModal = Boolean(activeEl && activeEl.closest && activeEl.closest('.ios-text-modal'));
+    if (inTextModal) {
+      bottomDock.style.bottom = '0px';
+      bottomDock.style.paddingBottom = '';
+      if (lastFeedBottomPx !== null) {
+        lastFeedBottomPx = null;
+        chatFeed.style.removeProperty('--feed-bottom');
+      }
+      updateScrollBottomBtn();
+      return;
+    }
+
     const inChatInput = activeEl === chatInput;
     const activePanel = activeEl && activeEl.closest ? activeEl.closest('.slide-panel') : null;
     const inDrawer = Boolean(drawer && activeEl && drawer.contains(activeEl));
@@ -1417,7 +1429,7 @@
   document.addEventListener('keydown', (e) => {
     if (state.micState !== 'idle') return;
     if (e.key === 'Escape') {
-      if (APP.modal && APP.modal.isOpen()) {
+      if (APP.modal && APP.modal.isOpen && APP.modal.isOpen()) {
         APP.modal.close();
       } else if (APP.feed && APP.feed.isLightboxOpen()) {
         APP.feed.closeLightbox();
@@ -1447,6 +1459,10 @@
   let voicePresetSelectLabel = null;
   let presetSettingsAccordionBtn = null;
   let presetSettingsCollapse = null;
+  let audioBaseCardEl = null;
+  let advancedSettingsAccordionEl = null;
+  let advancedSettingsAccordionBtn = null;
+  let advancedSettingsCollapse = null;
   let audioVoiceRowEl = null;
   let voiceSelectBtnEl = null;
   let audioProviderFieldsEl = null;
@@ -1490,9 +1506,9 @@
   let dspAccordionBtn = null;
   let dspAccordionCollapse = null;
   let dspAccordionBody = null;
+  let dspEnabledRowEl = null;
   let dspFilterToggleBtn = null;
-  let dspFilterHintEl = null;
-  let dspFilterBoxEl = null;
+  let dspFilterStateTextEl = null;
   let dspReverbBlock = null;
   let dspReverbSlider = null;
   let dspReverbVal = null;
@@ -1592,42 +1608,6 @@
       #audioPanel .audio-script-icon-btn:disabled {
         opacity: 0.36;
         pointer-events: none;
-      }
-      #audioPanel .audio-dsp-check-btn {
-        width: 24px;
-        height: 24px;
-        border-radius: 7px;
-        display: inline-flex;
-        align-items: center;
-        justify-content: center;
-        flex-shrink: 0;
-      }
-      #audioPanel .audio-dsp-check-box {
-        width: 18px;
-        height: 18px;
-        border-radius: 5px;
-        background-color: var(--bg-checkbox-off);
-        display: inline-flex;
-        align-items: center;
-        justify-content: center;
-        transition: background-color 0.14s ease;
-      }
-      #audioPanel .audio-dsp-check-box svg {
-        width: 11px;
-        height: 11px;
-        stroke: var(--pill-light-text);
-        fill: none;
-        stroke-width: 2.8;
-        stroke-linecap: round;
-        stroke-linejoin: round;
-        opacity: 0;
-        transition: opacity 0.14s ease;
-      }
-      #audioPanel .audio-dsp-check-btn[aria-checked="true"] .audio-dsp-check-box {
-        background-color: var(--pill-light-bg);
-      }
-      #audioPanel .audio-dsp-check-btn[aria-checked="true"] .audio-dsp-check-box svg {
-        opacity: 1;
       }
       #audioPanel .audio-nested-title-wrap {
         display: inline-flex;
@@ -1820,41 +1800,6 @@
     persistSettings(true);
   }
 
-  async function renameActiveVoicePreset() {
-    if (state.micState !== 'idle') return;
-    const activeKey = state.activeVoicePreset;
-    if (!activeKey || !state.voicePresets || !state.voicePresets[activeKey]) return;
-    if (!APP.modal || typeof APP.modal.openTextEditor !== 'function') return;
-
-    const currentName = getPresetDisplayName(activeKey);
-    const nextName = await APP.modal.openTextEditor({
-      fieldType: 'presetName',
-      title: 'Rename Preset',
-      value: currentName,
-      placeholder: 'Preset name',
-      multiline: false,
-      maxLength: 32,
-      trim: true,
-      allowEmpty: false,
-      selectAll: true
-    });
-
-    if (nextName === null) return;
-    const cleanName = String(nextName).trim().slice(0, 32);
-    if (!cleanName || cleanName === currentName) return;
-
-    if (state.voicePresets[activeKey]) {
-      state.voicePresets[activeKey].name = cleanName;
-    }
-    if (state.voiceDraft) {
-      state.voiceDraft.name = cleanName;
-    }
-
-    syncAudioPanelUI();
-    persistSettings(true);
-    showToast(`Renamed: ${cleanName}`);
-  }
-
   function generateDuplicatePresetKeyAndName(baseName) {
     const presets = state.voicePresets || {};
     const keys = Object.keys(presets);
@@ -1882,6 +1827,38 @@
     }
 
     return { key: newKey, name: candidate };
+  }
+
+  async function renameActiveVoicePreset() {
+    if (state.micState !== 'idle') return;
+    const targetKey = state.activeVoicePreset;
+    if (!targetKey || !state.voicePresets[targetKey]) return;
+    if (!APP.modal || typeof APP.modal.openTextEditor !== 'function') return;
+
+    const currentName = getPresetDisplayName(targetKey);
+    const nextName = await APP.modal.openTextEditor({
+      fieldType: 'presetName',
+      value: currentName,
+      placeholder: 'Preset name',
+      maxLength: 32,
+      allowEmpty: false,
+      selectAll: true
+    });
+
+    if (nextName === null) return;
+    if (!state.voicePresets[targetKey]) return;
+
+    const trimmed = String(nextName).trim().slice(0, 32);
+    if (!trimmed) return;
+
+    state.voicePresets[targetKey].name = trimmed;
+    if (state.activeVoicePreset === targetKey && state.voiceDraft) {
+      state.voiceDraft.name = trimmed;
+    }
+
+    syncAudioPanelUI();
+    persistSettings(true);
+    showToast(`Renamed: ${trimmed}`);
   }
 
   function duplicateActiveVoicePreset() {
@@ -1978,7 +1955,7 @@
   function closeVoicePresetContextMenu() {
     if (voicePresetCtxMenuEl) voicePresetCtxMenuEl.classList.remove('open');
     if (voicePresetCtxBackdropEl) voicePresetCtxBackdropEl.classList.remove('visible');
-    if (voicePresetSelectBtn) voicePresetSelectBtn.classList.remove('ctx-active', 'context-highlight');
+    if (voicePresetSelectBtn) voicePresetSelectBtn.classList.remove('ctx-active');
   }
 
   function openVoicePresetContextMenu(anchorEl) {
@@ -2046,7 +2023,7 @@
     const shellRect = appShell.getBoundingClientRect();
     const rect = anchorEl.getBoundingClientRect();
     const menuW = voicePresetCtxMenuEl.offsetWidth || 226;
-    const menuH = voicePresetCtxMenuEl.scrollHeight || voicePresetCtxMenuEl.offsetHeight || 270;
+    const menuH = voicePresetCtxMenuEl.scrollHeight || voicePresetCtxMenuEl.offsetHeight || 230;
     const gap = 8;
     const topSafe = Math.max(12, Math.ceil(getTopSafeInsetPx()) + 8);
     const bottomSafe = 16;
@@ -2070,7 +2047,7 @@
     voicePresetCtxMenuEl.style.top = `${topPx}px`;
     voicePresetCtxMenuEl.style.left = `${leftPx}px`;
 
-    anchorEl.classList.add('ctx-active', 'context-highlight');
+    anchorEl.classList.add('ctx-active');
     voicePresetCtxBackdropEl.classList.add('visible');
     voicePresetCtxMenuEl.classList.add('open');
   }
@@ -2441,6 +2418,10 @@
     voicePresetSelectLabel = document.getElementById('voicePresetSelectLabel');
     presetSettingsAccordionBtn = document.getElementById('presetSettingsAccordionBtn');
     presetSettingsCollapse = document.getElementById('presetSettingsCollapse');
+    audioBaseCardEl = document.getElementById('audioBaseCard');
+    advancedSettingsAccordionEl = document.getElementById('advancedSettingsAccordion');
+    advancedSettingsAccordionBtn = document.getElementById('advancedSettingsAccordionBtn');
+    advancedSettingsCollapse = document.getElementById('advancedSettingsCollapse');
     audioVoiceRowEl = document.getElementById('audioVoiceRow');
     voiceSelectBtnEl = document.getElementById('voiceSelectBtn');
     audioProviderFieldsEl = document.getElementById('audioProviderFields');
@@ -2457,6 +2438,13 @@
       presetSettingsAccordionBtn.addEventListener('click', () => {
         if (state.micState !== 'idle') return;
         toggleAccordion(presetSettingsAccordionBtn, presetSettingsCollapse);
+      });
+    }
+
+    if (advancedSettingsAccordionBtn && advancedSettingsCollapse) {
+      advancedSettingsAccordionBtn.addEventListener('click', () => {
+        if (state.micState !== 'idle') return;
+        toggleAccordion(advancedSettingsAccordionBtn, advancedSettingsCollapse);
       });
     }
 
@@ -2670,7 +2658,7 @@
         toggleAccordion(customSampleAccordionBtn, customSampleCollapseEl);
       });
 
-      // 3. Seed row
+      // 3. Seed row (compact width for 1000 + 2-3 digits, placed right below sliders in Advanced)
       ttsSeedRow = document.createElement('div');
       ttsSeedRow.className = 'audio-field-row';
       ttsSeedRow.id = 'ttsSeedRow';
@@ -2678,7 +2666,7 @@
       ttsSeedInput = document.createElement('input');
       ttsSeedInput.type = 'text';
       ttsSeedInput.id = 'ttsSeedInput';
-      ttsSeedInput.className = 'audio-input';
+      ttsSeedInput.className = 'audio-input is-compact';
       ttsSeedInput.setAttribute('inputmode', 'numeric');
       ttsSeedInput.placeholder = 'Random';
       ttsSeedInput.autocomplete = 'off';
@@ -2691,9 +2679,15 @@
       });
       ttsSeedRow.appendChild(ttsSeedInput);
 
-      audioProviderFieldsEl.appendChild(ttsVoiceIdRow);
-      audioProviderFieldsEl.appendChild(customSampleAccordionEl);
+      // Voice ID belongs in the first gray card alongside TTS / Voice
+      if (audioBaseCardEl) {
+        audioBaseCardEl.appendChild(ttsVoiceIdRow);
+      } else {
+        audioProviderFieldsEl.appendChild(ttsVoiceIdRow);
+      }
+      // Seed sits directly below sampling sliders inside Advanced, followed by Custom Sample
       audioProviderFieldsEl.appendChild(ttsSeedRow);
+      audioProviderFieldsEl.appendChild(customSampleAccordionEl);
     }
 
     // Dynamic sampling sliders inside #audioSlidersContainer (after Pitch)
@@ -2780,48 +2774,40 @@
       audioSlidersContainerEl.appendChild(ttsTopKBlock);
     }
 
-    // Nested DSP Filtering accordion (checkbox with stopPropagation + chevron)
+    // DSP Filtering sub-accordion (aligned with Advanced, gray body with Enabled On/Off switch first)
     if (dspAccordionBtn && dspAccordionCollapse && dspAccordionBody) {
-      dspAccordionBtn.innerHTML = `
-        <span class="audio-nested-title-wrap">
-          <span>DSP Filtering</span>
-          <span class="audio-nested-hint" id="dspFilterHint">Off</span>
-        </span>
-        <span class="audio-nested-trigger-right">
-          <span class="audio-dsp-check-btn" id="dspFilterToggleBtn" role="checkbox" aria-checked="false" aria-label="Toggle DSP Filtering" tabindex="0">
-            <span class="audio-dsp-check-box" id="dspFilterBox">
-              <svg viewBox="0 0 24 24"><polyline points="20 6 9 17 4 12"></polyline></svg>
-            </span>
-          </span>
-          <svg class="chev" viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9"></polyline></svg>
-        </span>
-      `;
-
-      dspFilterHintEl = dspAccordionBtn.querySelector('#dspFilterHint');
-      dspFilterToggleBtn = dspAccordionBtn.querySelector('#dspFilterToggleBtn');
-      dspFilterBoxEl = dspAccordionBtn.querySelector('#dspFilterBox');
-
-      const toggleDspEnabled = (e) => {
-        e.stopPropagation();
-        if (state.micState !== 'idle') return;
-        state.voiceDraft.dspFilter = !Boolean(state.voiceDraft.dspFilter);
-        syncAudioPanelUI();
-        persistSettings();
-        scheduleLiveDspRepatch(true);
-      };
-
-      dspFilterToggleBtn.addEventListener('click', toggleDspEnabled);
-      dspFilterToggleBtn.addEventListener('keydown', (e) => {
-        if (e.key === ' ' || e.key === 'Enter') {
-          e.preventDefault();
-          toggleDspEnabled(e);
-        }
-      });
-
       dspAccordionBtn.addEventListener('click', () => {
         if (state.micState !== 'idle') return;
         toggleAccordion(dspAccordionBtn, dspAccordionCollapse);
       });
+
+      dspEnabledRowEl = document.createElement('div');
+      dspEnabledRowEl.className = 'audio-field-row';
+      dspEnabledRowEl.id = 'dspEnabledRow';
+      dspEnabledRowEl.innerHTML = '<span class="audio-field-label">Enabled</span>';
+
+      dspFilterToggleBtn = document.createElement('button');
+      dspFilterToggleBtn.type = 'button';
+      dspFilterToggleBtn.id = 'dspFilterToggleBtn';
+      dspFilterToggleBtn.className = 'audio-switch-btn';
+      dspFilterToggleBtn.setAttribute('role', 'switch');
+      dspFilterToggleBtn.setAttribute('aria-checked', 'false');
+      dspFilterToggleBtn.setAttribute('aria-label', 'DSP Filtering Enabled');
+      dspFilterToggleBtn.innerHTML = `
+        <span class="audio-switch-val" id="dspFilterStateText">Off</span>
+        <span class="audio-toggle-btn" aria-hidden="true"></span>
+      `;
+      dspFilterStateTextEl = dspFilterToggleBtn.querySelector('#dspFilterStateText');
+
+      dspFilterToggleBtn.addEventListener('click', () => {
+        if (state.micState !== 'idle' || dspFilterToggleBtn.disabled) return;
+        state.voiceDraft.dspFilter = !Boolean(state.voiceDraft.dspFilter);
+        syncAudioPanelUI();
+        persistSettings();
+        scheduleLiveDspRepatch(true);
+      });
+
+      dspEnabledRowEl.appendChild(dspFilterToggleBtn);
 
       const reverbCtrl = createAudioSliderBlock({
         idPrefix: 'dspReverb', labelText: 'Reverb',
@@ -2899,6 +2885,7 @@
       dspCompVal = compCtrl.strong;
 
       dspAccordionBody.innerHTML = '';
+      dspAccordionBody.appendChild(dspEnabledRowEl);
       dspAccordionBody.appendChild(dspReverbBlock);
       dspAccordionBody.appendChild(dspEchoBlock);
       dspAccordionBody.appendChild(dspCompBlock);
@@ -2939,6 +2926,19 @@
     setRowVisibilityAndLock(ttsTempBlock, [ttsTempSlider], Boolean(caps.temperature), isMicLocked);
     setRowVisibilityAndLock(ttsTopPBlock, [ttsTopPSlider], Boolean(caps.topP), isMicLocked);
     setRowVisibilityAndLock(ttsTopKBlock, [ttsTopKSlider], Boolean(caps.topK), isMicLocked);
+
+    const hasAdvancedSliders = Boolean(caps.temperature || caps.topP || caps.topK);
+    const hasAdvancedFields = Boolean(caps.seed || caps.samples);
+    const hasAdvanced = hasAdvancedSliders || hasAdvancedFields;
+    if (audioSlidersContainerEl) audioSlidersContainerEl.classList.toggle('tts-hidden', !hasAdvancedSliders);
+    if (audioProviderFieldsEl) audioProviderFieldsEl.classList.toggle('tts-hidden', !hasAdvancedFields);
+    if (advancedSettingsAccordionEl) advancedSettingsAccordionEl.classList.toggle('tts-hidden', !hasAdvanced);
+
+    if (dspFilterToggleBtn) {
+      dspFilterToggleBtn.disabled = isMicLocked;
+      if (isMicLocked) dspFilterToggleBtn.setAttribute('aria-disabled', 'true');
+      else dspFilterToggleBtn.removeAttribute('aria-disabled');
+    }
 
     const dspOn = Boolean(state.voiceDraft && state.voiceDraft.dspFilter);
     [dspReverbBlock, dspEchoBlock, dspCompBlock].forEach((b) => {
@@ -3020,19 +3020,12 @@
     if (dspCompSlider) dspCompSlider.value = String(dspCompPct);
     if (dspCompVal) dspCompVal.textContent = `${dspCompPct}%`;
 
-    if (dspFilterToggleBtn && dspFilterHintEl) {
+    if (dspFilterToggleBtn) {
       const on = Boolean(d.dspFilter);
       dspFilterToggleBtn.setAttribute('aria-checked', String(on));
-      let hintText = 'Off';
-      if (on) {
-        const fxParts = [];
-        if (dspReverbNum !== 0) fxParts.push(`Rev ${fmtSigned20(dspReverbNum)}`);
-        if (dspEchoNum !== 0) fxParts.push(`Echo ${fmtSigned20(dspEchoNum)}`);
-        if (dspCompPct > 0) fxParts.push(`Comp ${dspCompPct}%`);
-        hintText = fxParts.length > 0 ? `On · ${fxParts.join(' · ')}` : 'On · EQ';
+      if (dspFilterStateTextEl) {
+        dspFilterStateTextEl.textContent = on ? 'On' : 'Off';
       }
-      dspFilterHintEl.textContent = hintText;
-      dspFilterHintEl.style.color = on ? 'var(--text-level)' : 'var(--text-meta)';
     }
 
     syncTtsSamplingSlidersDisabledState();
