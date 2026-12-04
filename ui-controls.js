@@ -2243,14 +2243,12 @@
     input.step = String(step);
     input.setAttribute('aria-label', labelText);
 
-    const bounds = document.createElement('div');
-    bounds.className = 'slider-bounds';
     const minSpan = document.createElement('span');
+    minSpan.className = 'slider-bound slider-bound-min';
     minSpan.textContent = minLabel !== undefined ? minLabel : String(min);
     const maxSpan = document.createElement('span');
+    maxSpan.className = 'slider-bound slider-bound-max';
     maxSpan.textContent = maxLabel !== undefined ? maxLabel : String(max);
-    bounds.appendChild(minSpan);
-    bounds.appendChild(maxSpan);
 
     const isResetLocked = attachDoubleTapReset(input, head, onReset);
     input.addEventListener('input', () => {
@@ -2264,8 +2262,9 @@
       });
     }
 
+    card.appendChild(minSpan);
     card.appendChild(input);
-    card.appendChild(bounds);
+    card.appendChild(maxSpan);
     block.appendChild(head);
     block.appendChild(card);
     return { block, input, strong, minSpan, maxSpan };

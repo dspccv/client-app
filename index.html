@@ -2237,6 +2237,7 @@
 
     .audio-field-label {
       flex-shrink: 0;
+      min-width: 42px;
       font-size: 14px;
       font-weight: 400;
       color: var(--text-level);
@@ -2447,7 +2448,7 @@
       background-color: var(--save-fg);
     }
 
-    /* Sliders with min / max labels at edges */
+    /* Sliders vertically centered with inline min / max bounds & unified track edges */
     .audio-sliders-stack {
       display: flex;
       flex-direction: column;
@@ -2463,43 +2464,67 @@
     }
 
     .audio-slider-card {
+      --slider-bound-w: 54px;
       width: 100%;
+      height: 44px;
+      min-height: 44px;
       background-color: var(--menu-bg);
       border-radius: 16px;
-      padding: 13px 14px 10px;
+      padding: 0 12px;
       display: flex;
-      flex-direction: column;
+      align-items: center;
       gap: 8px;
       touch-action: pan-y;
     }
 
     .audio-accordion-body .audio-slider-card {
+      --slider-bound-w: 44px;
+      height: 42px;
+      min-height: 42px;
       background-color: var(--menu-dark);
       border-radius: 13px;
-      padding: 12px 12px 9px;
+      padding: 0 10px;
     }
 
     .audio-nested-body .audio-slider-card {
+      --slider-bound-w: 36px;
+      height: 40px;
+      min-height: 40px;
       background-color: var(--menu-bg);
       border-radius: 12px;
-      padding: 11px 12px 9px;
+      padding: 0 8px;
     }
 
     .audio-slider-card input[type="range"].mono-range {
+      flex: 1;
+      min-width: 0;
+      width: auto;
+      display: block;
+      margin: 0;
       touch-action: pan-x;
-      margin: 4px 0 2px;
     }
 
-    .slider-bounds {
-      display: flex;
+    .slider-bound {
+      flex: 0 0 var(--slider-bound-w);
+      width: var(--slider-bound-w);
+      display: inline-flex;
       align-items: center;
-      justify-content: space-between;
-      width: 100%;
       font-size: 11.5px;
-      line-height: 1.1;
+      line-height: 1;
       color: var(--text-meta);
       font-variant-numeric: tabular-nums;
+      white-space: nowrap;
       pointer-events: none;
+    }
+
+    .slider-bound-min {
+      justify-content: flex-end;
+      text-align: right;
+    }
+
+    .slider-bound-max {
+      justify-content: flex-start;
+      text-align: left;
     }
 
     .audio-slider-block.is-disabled,
@@ -2508,12 +2533,12 @@
       pointer-events: none;
     }
 
-    /* Bottom Reset / Save action row */
+    /* Scrollable Reset / Save action row below the last accordion */
     .audio-action-bar {
       flex-shrink: 0;
       width: 100%;
-      padding: 10px 16px 12px;
-      background-color: var(--bg);
+      padding: 2px 0 4px;
+      background-color: transparent;
       display: grid;
       grid-template-columns: 1fr 1fr;
       gap: 10px;
@@ -3820,11 +3845,9 @@
               <strong class="section-label-val" id="speedVal">1.15x</strong>
             </div>
             <div class="audio-slider-card" id="audioSpeedCard">
+              <span class="slider-bound slider-bound-min">0.70x</span>
               <input type="range" class="mono-range" id="speedSlider" min="0.70" max="1.60" step="0.05" value="1.15" aria-label="Speed">
-              <div class="slider-bounds">
-                <span>0.70x</span>
-                <span>1.60x</span>
-              </div>
+              <span class="slider-bound slider-bound-max">1.60x</span>
             </div>
           </section>
 
@@ -3870,11 +3893,9 @@
                           <strong class="section-label-val" id="pitchVal">1.00x</strong>
                         </div>
                         <div class="audio-slider-card">
+                          <span class="slider-bound slider-bound-min">0.75x</span>
                           <input type="range" class="mono-range" id="pitchSlider" min="0.75" max="1.25" step="0.01" value="1.00" aria-label="Pitch">
-                          <div class="slider-bounds">
-                            <span>0.75x</span>
-                            <span>1.25x</span>
-                          </div>
+                          <span class="slider-bound slider-bound-max">1.25x</span>
                         </div>
                       </div>
                     </div>
@@ -3896,12 +3917,12 @@
               </div>
             </div>
           </section>
-        </div>
 
-        <!-- Bottom Reset / Save Bar -->
-        <div class="audio-action-bar" id="audioActionBar" hidden>
-          <button class="audio-action-btn audio-reset-btn" id="resetVoicePresetBtn" type="button">Reset</button>
-          <button class="audio-action-btn audio-save-btn" id="saveVoicePresetBtn" type="button">Save</button>
+          <!-- Scrollable Reset / Save Bar -->
+          <div class="audio-action-bar" id="audioActionBar" hidden>
+            <button class="audio-action-btn audio-reset-btn" id="resetVoicePresetBtn" type="button">Reset</button>
+            <button class="audio-action-btn audio-save-btn" id="saveVoicePresetBtn" type="button">Save</button>
+          </div>
         </div>
 
         <!-- Archived STT / Morph Controls -->
