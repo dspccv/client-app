@@ -1417,7 +1417,9 @@
   document.addEventListener('keydown', (e) => {
     if (state.micState !== 'idle') return;
     if (e.key === 'Escape') {
-      if (APP.feed && APP.feed.isLightboxOpen()) {
+      if (APP.modal && APP.modal.isOpen()) {
+        APP.modal.close();
+      } else if (APP.feed && APP.feed.isLightboxOpen()) {
         APP.feed.closeLightbox();
       } else if (isConfirmOpen()) {
         closeConfirmDialog();
@@ -1445,7 +1447,6 @@
   let voicePresetSelectLabel = null;
   let presetSettingsAccordionBtn = null;
   let presetSettingsCollapse = null;
-  let voicePresetNameInput = null;
   let audioVoiceRowEl = null;
   let voiceSelectBtnEl = null;
   let audioProviderFieldsEl = null;
@@ -1772,7 +1773,7 @@
       Object.assign({}, state.voiceDraft, {
         name: overrideName !== undefined
           ? overrideName
-          : (voicePresetNameInput ? voicePresetNameInput.value : state.voiceDraft.name),
+          : state.voiceDraft.name,
         ttsId: state.ttsId,
         voiceId: ttsVoiceIdInput ? ttsVoiceIdInput.value : state.voiceDraft.voiceId,
         samples: rawSamples,
@@ -1817,6 +1818,41 @@
     APP.tts.applyLiveSpeed();
     scheduleLiveDspRepatch(true);
     persistSettings(true);
+  }
+
+  async function renameActiveVoicePreset() {
+    if (state.micState !== 'idle') return;
+    const activeKey = state.activeVoicePreset;
+    if (!activeKey || !state.voicePresets || !state.voicePresets[activeKey]) return;
+    if (!APP.modal || typeof APP.modal.openTextEditor !== 'function') return;
+
+    const currentName = getPresetDisplayName(activeKey);
+    const nextName = await APP.modal.openTextEditor({
+      fieldType: 'presetName',
+      title: 'Rename Preset',
+      value: currentName,
+      placeholder: 'Preset name',
+      multiline: false,
+      maxLength: 32,
+      trim: true,
+      allowEmpty: false,
+      selectAll: true
+    });
+
+    if (nextName === null) return;
+    const cleanName = String(nextName).trim().slice(0, 32);
+    if (!cleanName || cleanName === currentName) return;
+
+    if (state.voicePresets[activeKey]) {
+      state.voicePresets[activeKey].name = cleanName;
+    }
+    if (state.voiceDraft) {
+      state.voiceDraft.name = cleanName;
+    }
+
+    syncAudioPanelUI();
+    persistSettings(true);
+    showToast(`Renamed: ${cleanName}`);
   }
 
   function generateDuplicatePresetKeyAndName(baseName) {
@@ -1942,7 +1978,7 @@
   function closeVoicePresetContextMenu() {
     if (voicePresetCtxMenuEl) voicePresetCtxMenuEl.classList.remove('open');
     if (voicePresetCtxBackdropEl) voicePresetCtxBackdropEl.classList.remove('visible');
-    if (voicePresetSelectBtn) voicePresetSelectBtn.classList.remove('ctx-active');
+    if (voicePresetSelectBtn) voicePresetSelectBtn.classList.remove('ctx-active', 'context-highlight');
   }
 
   function openVoicePresetContextMenu(anchorEl) {
@@ -1958,6 +1994,10 @@
     const canDelete = keys.length > 1;
 
     voicePresetCtxMenuEl.innerHTML = `
+      <button type="button" class="vp-ctx-item" role="menuitem" data-vp-action="rename">
+        <span>Rename</span>
+        <span class="vp-ctx-icon" aria-hidden="true">${ICONS.editPencil}</span>
+      </button>
       <button type="button" class="vp-ctx-item" role="menuitem" data-vp-action="duplicate">
         <span>Duplicate</span>
         <span class="vp-ctx-icon" aria-hidden="true">${ICONS.copy}</span>
@@ -1987,7 +2027,9 @@
         if (itemBtn.disabled) return;
         const action = itemBtn.dataset.vpAction;
         closeVoicePresetContextMenu();
-        if (action === 'duplicate') {
+        if (action === 'rename') {
+          renameActiveVoicePreset();
+        } else if (action === 'duplicate') {
           duplicateActiveVoicePreset();
         } else if (action === 'delete') {
           requestDeleteActiveVoicePreset();
@@ -2004,7 +2046,7 @@
     const shellRect = appShell.getBoundingClientRect();
     const rect = anchorEl.getBoundingClientRect();
     const menuW = voicePresetCtxMenuEl.offsetWidth || 226;
-    const menuH = voicePresetCtxMenuEl.scrollHeight || voicePresetCtxMenuEl.offsetHeight || 230;
+    const menuH = voicePresetCtxMenuEl.scrollHeight || voicePresetCtxMenuEl.offsetHeight || 270;
     const gap = 8;
     const topSafe = Math.max(12, Math.ceil(getTopSafeInsetPx()) + 8);
     const bottomSafe = 16;
@@ -2028,7 +2070,7 @@
     voicePresetCtxMenuEl.style.top = `${topPx}px`;
     voicePresetCtxMenuEl.style.left = `${leftPx}px`;
 
-    anchorEl.classList.add('ctx-active');
+    anchorEl.classList.add('ctx-active', 'context-highlight');
     voicePresetCtxBackdropEl.classList.add('visible');
     voicePresetCtxMenuEl.classList.add('open');
   }
@@ -2399,7 +2441,6 @@
     voicePresetSelectLabel = document.getElementById('voicePresetSelectLabel');
     presetSettingsAccordionBtn = document.getElementById('presetSettingsAccordionBtn');
     presetSettingsCollapse = document.getElementById('presetSettingsCollapse');
-    voicePresetNameInput = document.getElementById('voicePresetNameInput');
     audioVoiceRowEl = document.getElementById('audioVoiceRow');
     voiceSelectBtnEl = document.getElementById('voiceSelectBtn');
     audioProviderFieldsEl = document.getElementById('audioProviderFields');
@@ -2440,21 +2481,6 @@
         syncAudioPanelUI();
         persistSettings();
         scheduleLiveDspRepatch(true);
-      });
-    }
-
-    // Name input (updates draft + persists; Enter blurs)
-    if (voicePresetNameInput) {
-      voicePresetNameInput.addEventListener('input', () => {
-        state.voiceDraft.name = voicePresetNameInput.value;
-        syncAudioDirtyBar();
-        persistSettings();
-      });
-      voicePresetNameInput.addEventListener('keydown', (e) => {
-        if (e.key === 'Enter') {
-          e.preventDefault();
-          voicePresetNameInput.blur();
-        }
       });
     }
 
@@ -2950,9 +2976,6 @@
     if (morphSelectLabel) morphSelectLabel.textContent = morphObj.name;
     */
 
-    if (voicePresetNameInput && voicePresetNameInput !== document.activeElement) {
-      voicePresetNameInput.value = d.name !== undefined ? d.name : getPresetDisplayName(state.activeVoicePreset);
-    }
     if (ttsVoiceIdInput && ttsVoiceIdInput !== document.activeElement) {
       ttsVoiceIdInput.value = d.voiceId || '';
     }

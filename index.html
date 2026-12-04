@@ -1911,18 +1911,52 @@
     /* ==========================================================================
        4B. FULL-SCREEN AUDIO (PERSONA VOICE) PANEL (#000000 CANVAS)
        ========================================================================== */
+    #audioPanel {
+      /* Scoped Voice panel layer palette & alignment rail (zero impact outside #audioPanel) */
+      --voice-layer-base: var(--bg);                  /* #000000 — базовый чёрный */
+      --voice-layer-panel: var(--menu-bg);            /* #1e1f24 — серый панельный слой */
+      --voice-layer-deep: var(--menu-dark);           /* #15161a — тёмно-серый слой (вложенные аккордеоны / плашки слайдеров) */
+      --voice-layer-input: var(--surface-composer);   /* #2e3038 — светло-серый (только поля ввода) */
+
+      /* Context-aware child surface defaults on base black (#000000) */
+      --voice-dropdown-bg: var(--voice-layer-panel);
+      --voice-dropdown-active-bg: var(--voice-layer-input);
+      --voice-slider-card-bg: var(--voice-layer-panel);
+
+      /* Unified left alignment rail inside #audioPanelScroll (18px from card edge = 34px from viewport) */
+      --voice-inset-1: 8px;
+      --voice-inset-2: 10px;
+      --voice-label-rail: calc(var(--voice-inset-1) + var(--voice-inset-2));
+    }
+
+    /* Non-black gray containers (#1e1f24): dropdown plaque hidden, slider plaque steps to dark gray (#15161a) */
+    #audioPanel .audio-card,
+    #audioPanel .audio-accordion-body {
+      --voice-dropdown-bg: transparent;
+      --voice-dropdown-active-bg: rgba(255, 255, 255, 0.05);
+      --voice-slider-card-bg: var(--voice-layer-deep);
+    }
+
+    /* Non-black dark-gray nested containers (#15161a): dropdown plaque hidden, slider plaque steps to gray (#1e1f24) */
+    #audioPanel .audio-nested-accordion,
+    #audioPanel .audio-dark-group {
+      --voice-dropdown-bg: transparent;
+      --voice-dropdown-active-bg: rgba(255, 255, 255, 0.05);
+      --voice-slider-card-bg: var(--voice-layer-panel);
+    }
+
     .section-label {
       display: flex;
       align-items: baseline;
       justify-content: flex-start;
       gap: 5px;
-      padding: 0 14px;
+      padding: 0 4px 0 var(--voice-label-rail, 18px);
       font-size: 13px;
       font-weight: 500;
       line-height: 1.25;
       letter-spacing: 0.01em;
       color: var(--text-level);
-      background-color: var(--bg);
+      background-color: var(--voice-layer-base, var(--bg));
     }
 
     .section-label strong,
@@ -1933,21 +1967,30 @@
     }
 
     .audio-card .section-label,
-    .audio-accordion .section-label,
+    .audio-accordion-body .section-label,
     .audio-nested-accordion .section-label,
     .audio-dark-group .section-label {
       background-color: transparent;
     }
 
+    .audio-card .section-label,
+    .audio-accordion-body .section-label {
+      padding-left: var(--voice-inset-2, 10px);
+    }
+
+    .audio-nested-body .section-label,
+    .audio-dark-group .section-label {
+      padding-left: 0;
+    }
+
     #audioPanel.slide-panel {
-      --audio-label-x: 14px;
       top: 0;
       left: 0;
       right: 0;
       bottom: var(--panels-bottom);
       padding: 0;
       gap: 0;
-      background-color: var(--bg);
+      background-color: var(--voice-layer-base);
       border-radius: 0;
       box-shadow: none;
       overflow: hidden;
@@ -2012,22 +2055,21 @@
     /* Medium-gray (#1e1f24) plaques & top-level User Presets trigger */
     .audio-card {
       width: 100%;
-      background-color: var(--menu-bg);
+      background-color: var(--voice-layer-panel);
       border-radius: 16px;
-      padding: 12px;
+      padding: 12px var(--voice-inset-1);
       display: flex;
       flex-direction: column;
       gap: 10px;
     }
 
-    /* Dropdown on base black (#000000) uses gray panel layer (#1e1f24), NOT light-gray input color */
     .audio-preset-btn {
       width: 100%;
       height: 46px;
       min-height: 46px;
-      padding: 0 14px;
+      padding: 0 14px 0 var(--voice-label-rail);
       border-radius: 16px;
-      background-color: var(--menu-bg);
+      background-color: var(--voice-dropdown-bg);
       color: var(--menu-active-text);
       font-size: 15.5px;
       font-weight: 500;
@@ -2049,7 +2091,7 @@
     .audio-preset-btn:active,
     .audio-preset-btn.open,
     .audio-preset-btn.context-highlight {
-      background-color: var(--surface-composer);
+      background-color: var(--voice-dropdown-active-bg);
     }
 
     .audio-preset-btn .chev {
@@ -2068,18 +2110,19 @@
       transform: rotate(180deg);
     }
 
-    /* Medium-gray (#1e1f24) outer accordion (Preset Settings) */
+    /* Outer accordion (Preset Settings): transparent trigger on #000000, gray card (#1e1f24) appears only when expanded */
     .audio-accordion {
       width: 100%;
-      background-color: var(--menu-bg);
-      border-radius: 16px;
-      overflow: hidden;
+      background-color: transparent;
+      border-radius: 0;
+      overflow: visible;
     }
 
     .audio-accordion-trigger {
       width: 100%;
-      min-height: 46px;
-      padding: 12px var(--audio-label-x, 14px);
+      min-height: 42px;
+      padding: 8px 14px 8px var(--voice-label-rail);
+      border-radius: 12px;
       display: flex;
       align-items: center;
       justify-content: space-between;
@@ -2093,7 +2136,7 @@
     }
 
     .audio-accordion-trigger:active {
-      background-color: rgba(255, 255, 255, 0.04);
+      background-color: rgba(255, 255, 255, 0.05);
     }
 
     .audio-accordion-trigger .chev {
@@ -2127,9 +2170,11 @@
       min-height: 0;
     }
 
-    /* 6px horizontal inset so nested cards & labels align cleanly to the shared 14px left guide */
     .audio-accordion-body {
-      padding: 2px 6px 12px;
+      margin-top: 6px;
+      padding: 12px var(--voice-inset-1);
+      background-color: var(--voice-layer-panel);
+      border-radius: 16px;
       display: flex;
       flex-direction: column;
       gap: 10px;
@@ -2138,7 +2183,7 @@
     /* Dark-gray (#15161a) nested accordions & recessed sub-groups */
     .audio-nested-accordion {
       width: 100%;
-      background-color: var(--menu-dark);
+      background-color: var(--voice-layer-deep);
       border-radius: 13px;
       overflow: hidden;
     }
@@ -2146,7 +2191,7 @@
     .audio-nested-trigger {
       width: 100%;
       min-height: 42px;
-      padding: 10px 12px 10px 8px;
+      padding: 10px 12px 10px var(--voice-inset-2);
       display: flex;
       align-items: center;
       justify-content: space-between;
@@ -2205,9 +2250,8 @@
       min-height: 0;
     }
 
-    /* 6px inset inside nested accordion (6 + 6 + 2 = 14px left guide for inner labels) */
     .audio-nested-body {
-      padding: 2px 6px 10px;
+      padding: 2px var(--voice-inset-2) 10px;
       display: flex;
       flex-direction: column;
       gap: 10px;
@@ -2215,34 +2259,15 @@
 
     .audio-dark-group {
       width: 100%;
-      background-color: var(--menu-dark);
+      background-color: var(--voice-layer-deep);
       border-radius: 13px;
-      padding: 10px 6px;
+      padding: 10px var(--voice-inset-2);
       display: flex;
       flex-direction: column;
       gap: 8px;
     }
 
-    /* Unified left-edge alignment (14px from scroll content edge) for all Voice panel headings & labels */
-    #audioPanel .audio-accordion-body .audio-field-label {
-      padding-left: 8px;
-    }
-
-    #audioPanel .audio-accordion-body .section-label {
-      padding: 0 8px;
-    }
-
-    #audioPanel .audio-nested-body .audio-field-label,
-    #audioPanel .audio-dark-group .audio-field-label {
-      padding-left: 2px;
-    }
-
-    #audioPanel .audio-nested-body .section-label,
-    #audioPanel .audio-dark-group .section-label {
-      padding: 0 2px;
-    }
-
-    /* Light-gray (#2e3038) inputs & file controls with right-aligned text */
+    /* Light-gray (#2e3038) text inputs & context-layered dropdowns (gray on black, transparent on non-black) */
     .audio-field-row {
       display: flex;
       align-items: center;
@@ -2261,10 +2286,21 @@
     .audio-field-label {
       flex-shrink: 0;
       min-width: 42px;
+      padding-left: var(--voice-label-rail, 18px);
       font-size: 14px;
       font-weight: 400;
       color: var(--text-level);
       white-space: nowrap;
+    }
+
+    .audio-card .audio-field-label,
+    .audio-accordion-body .audio-field-label {
+      padding-left: var(--voice-inset-2, 10px);
+    }
+
+    .audio-nested-body .audio-field-label,
+    .audio-dark-group .audio-field-label {
+      padding-left: 0;
     }
 
     .audio-input {
@@ -2274,7 +2310,7 @@
       height: 40px;
       padding: 0 12px;
       border-radius: 11px;
-      background-color: var(--surface-composer);
+      background-color: var(--voice-layer-input);
       color: var(--menu-active-text);
       caret-color: var(--menu-active-text);
       font-size: 16px !important;
@@ -2298,14 +2334,13 @@
       pointer-events: none;
     }
 
-    /* Dropdowns on base black use gray panel layer (#1e1f24); inside non-black panels they are transparent */
     .audio-select-btn {
       flex: 1;
       min-width: 0;
       height: 40px;
-      padding: 0 11px 0 12px;
+      padding: 0 12px;
       border-radius: 11px;
-      background-color: var(--menu-bg);
+      background-color: var(--voice-dropdown-bg);
       color: var(--menu-active-text);
       font-size: 14.5px;
       font-weight: 400;
@@ -2314,13 +2349,6 @@
       justify-content: flex-end;
       gap: 7px;
       transition: background-color 0.14s ease;
-    }
-
-    #audioPanel .audio-card .audio-select-btn,
-    #audioPanel .audio-accordion .audio-select-btn,
-    #audioPanel .audio-nested-accordion .audio-select-btn,
-    #audioPanel .audio-dark-group .audio-select-btn {
-      background-color: transparent;
     }
 
     .audio-select-btn > span {
@@ -2338,7 +2366,7 @@
 
     .audio-select-btn:active,
     .audio-select-btn.open {
-      background-color: rgba(255, 255, 255, 0.06);
+      background-color: var(--voice-dropdown-active-bg);
     }
 
     .audio-select-btn:disabled,
@@ -2432,7 +2460,17 @@
       font-size: 12px;
       line-height: 1.35;
       color: var(--text-meta);
-      padding: 0 2px;
+      padding: 0 2px 0 var(--voice-label-rail, 18px);
+    }
+
+    .audio-card .audio-override-note,
+    .audio-accordion-body .audio-override-note {
+      padding-left: var(--voice-inset-2, 10px);
+    }
+
+    .audio-nested-body .audio-override-note,
+    .audio-dark-group .audio-override-note {
+      padding-left: 0;
     }
 
     .audio-provider-fields {
@@ -2494,16 +2532,12 @@
       width: 100%;
     }
 
-    /* Slider plaque layer rule:
-       - on base black (#000000) -> gray (#1e1f24)
-       - on gray (#1e1f24) -> dark gray (#15161a)
-       - on dark gray (#15161a) -> gray (#1e1f24) */
     .audio-slider-card {
       --slider-bound-w: 54px;
       width: 100%;
       height: 44px;
       min-height: 44px;
-      background-color: var(--menu-bg);
+      background-color: var(--voice-slider-card-bg);
       border-radius: 16px;
       padding: 0 12px;
       display: flex;
@@ -2512,22 +2546,18 @@
       touch-action: pan-y;
     }
 
-    .audio-card .audio-slider-card,
     .audio-accordion-body .audio-slider-card {
       --slider-bound-w: 44px;
       height: 42px;
       min-height: 42px;
-      background-color: var(--menu-dark);
       border-radius: 13px;
       padding: 0 10px;
     }
 
-    .audio-nested-body .audio-slider-card,
-    .audio-dark-group .audio-slider-card {
+    .audio-nested-body .audio-slider-card {
       --slider-bound-w: 36px;
       height: 40px;
       min-height: 40px;
-      background-color: var(--menu-bg);
       border-radius: 12px;
       padding: 0 8px;
     }
@@ -3553,6 +3583,265 @@
     }
 
     /* ==========================================================================
+       SHARED iOS-STYLE TEXT EDITOR MODAL (HOLD-AND-PRESS SURFACE, ZERO BORDERS)
+       ========================================================================== */
+    .ios-text-modal-backdrop {
+      position: absolute;
+      inset: 0;
+      z-index: 92;
+      background: rgba(0, 0, 0, 0.52);
+      opacity: 0;
+      visibility: hidden;
+      pointer-events: none;
+      transition: opacity 0.16s ease, visibility 0s linear 0.16s;
+    }
+
+    .ios-text-modal-backdrop.open {
+      opacity: 1;
+      visibility: visible;
+      pointer-events: auto;
+      backdrop-filter: blur(4px);
+      -webkit-backdrop-filter: blur(4px);
+      transition: opacity 0.16s ease, visibility 0s linear 0s;
+    }
+
+    .ios-text-modal-layer {
+      position: absolute;
+      left: 0;
+      right: 0;
+      top: var(--modal-top, 0px);
+      height: var(--modal-vh, 100%);
+      z-index: 94;
+      padding: 16px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      pointer-events: none;
+    }
+
+    .ios-text-modal {
+      width: min(100%, 304px);
+      border-radius: 16px;
+      background-color: rgba(34, 36, 40, 0.94);
+      backdrop-filter: blur(22px);
+      -webkit-backdrop-filter: blur(22px);
+      box-shadow: 0 18px 46px rgba(0, 0, 0, 0.86);
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+      opacity: 0;
+      visibility: hidden;
+      pointer-events: none;
+      transform: scale(0.95);
+      transition:
+        opacity 0.16s ease,
+        transform 0.18s cubic-bezier(0.22, 1, 0.36, 1),
+        visibility 0s linear 0.18s;
+    }
+
+    .ios-text-modal.open {
+      opacity: 1;
+      visibility: visible;
+      pointer-events: auto;
+      transform: scale(1);
+      transition:
+        opacity 0.16s ease,
+        transform 0.18s cubic-bezier(0.22, 1, 0.36, 1),
+        visibility 0s linear 0s;
+    }
+
+    .ios-text-modal.is-multiline {
+      width: min(100%, 344px);
+    }
+
+    .ios-text-modal-body {
+      padding: 16px 14px 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .ios-text-modal-title {
+      font-size: 16.5px;
+      font-weight: 600;
+      line-height: 1.25;
+      letter-spacing: -0.01em;
+      color: var(--text-bright);
+      text-align: center;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    .ios-text-modal-toolbar {
+      display: flex;
+      align-items: center;
+      justify-content: flex-end;
+      gap: 6px;
+      margin-bottom: -4px;
+    }
+
+    .ios-text-modal-tool-btn {
+      width: 30px;
+      height: 30px;
+      border-radius: 8px;
+      background-color: rgba(255, 255, 255, 0.06);
+      color: var(--menu-text);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      transition: background-color 0.12s ease, color 0.12s ease, transform 0.1s ease;
+    }
+
+    .ios-text-modal-tool-btn:active {
+      background-color: rgba(255, 255, 255, 0.14);
+      color: var(--text-bright);
+      transform: scale(0.93);
+    }
+
+    .ios-text-modal-tool-btn svg {
+      width: 15px;
+      height: 15px;
+      stroke: currentColor;
+      fill: none;
+      stroke-width: 1.85;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+    }
+
+    .ios-text-modal-field-wrap {
+      position: relative;
+      width: 100%;
+      border-radius: 11px;
+      background-color: var(--menu-dark);
+      display: flex;
+      align-items: center;
+    }
+
+    .ios-text-modal-input {
+      width: 100%;
+      height: 40px;
+      padding: 0 34px 0 12px;
+      background: transparent;
+      color: var(--menu-active-text);
+      caret-color: var(--menu-active-text);
+      font-size: 16px !important;
+      line-height: 1.3;
+    }
+
+    .ios-text-modal-input::placeholder,
+    .ios-text-modal-textarea::placeholder {
+      color: var(--text-placeholder);
+    }
+
+    .ios-text-modal-textarea {
+      width: 100%;
+      min-height: 132px;
+      max-height: 42dvh;
+      padding: 10px 34px 10px 12px;
+      background: transparent;
+      color: var(--menu-active-text);
+      caret-color: var(--menu-active-text);
+      font-size: 16px !important;
+      line-height: 1.42;
+      resize: none;
+      overflow-y: auto;
+      -webkit-overflow-scrolling: touch;
+      display: block;
+    }
+
+    .ios-text-modal-clear-btn {
+      position: absolute;
+      right: 6px;
+      top: 50%;
+      transform: translateY(-50%);
+      width: 24px;
+      height: 24px;
+      border-radius: 50%;
+      background: transparent;
+      color: var(--text-clear-x);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.14s ease, color 0.12s ease;
+    }
+
+    .ios-text-modal.is-multiline .ios-text-modal-clear-btn {
+      top: auto;
+      bottom: 6px;
+      transform: none;
+    }
+
+    .ios-text-modal-field-wrap.has-text .ios-text-modal-clear-btn {
+      opacity: 1;
+      pointer-events: auto;
+    }
+
+    .ios-text-modal-clear-btn:active {
+      color: var(--menu-active-text);
+    }
+
+    .ios-text-modal-clear-btn svg {
+      width: 13px;
+      height: 13px;
+      stroke: currentColor;
+      fill: none;
+      stroke-width: 2.1;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+    }
+
+    .ios-text-modal-sep-h {
+      height: 1px;
+      width: 100%;
+      background-color: rgba(255, 255, 255, 0.08);
+      flex-shrink: 0;
+    }
+
+    .ios-text-modal-actions {
+      display: grid;
+      grid-template-columns: 1fr 1px 1fr;
+      width: 100%;
+      min-height: 44px;
+    }
+
+    .ios-text-modal-sep-v {
+      width: 1px;
+      height: 100%;
+      background-color: rgba(255, 255, 255, 0.08);
+    }
+
+    .ios-text-modal-btn {
+      width: 100%;
+      height: 44px;
+      font-size: 16px;
+      font-weight: 400;
+      color: var(--menu-text);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      transition: background-color 0.12s ease, color 0.12s ease, opacity 0.12s ease;
+    }
+
+    .ios-text-modal-btn:active {
+      background-color: rgba(255, 255, 255, 0.08);
+    }
+
+    .ios-text-modal-btn.is-primary {
+      font-weight: 600;
+      color: var(--text-bright);
+    }
+
+    .ios-text-modal-btn:disabled,
+    .ios-text-modal-btn.is-disabled {
+      color: var(--text-disabled);
+      opacity: 0.55;
+      pointer-events: none;
+    }
+
+    /* ==========================================================================
        BORDERLESS TOAST (NO alert() / confirm())
        ========================================================================== */
     .toast {
@@ -3888,7 +4177,7 @@
             </div>
           </section>
 
-          <!-- Preset Settings Accordion -->
+          <!-- Preset Settings Accordion (transparent trigger on #000000; gray card appears below when expanded) -->
           <section class="audio-section" id="audioPresetSettingsSection">
             <div class="audio-accordion" id="presetSettingsAccordion">
               <button class="audio-accordion-trigger" id="presetSettingsAccordionBtn" type="button" aria-expanded="false" aria-controls="presetSettingsCollapse">
@@ -3898,11 +4187,6 @@
               <div class="audio-accordion-collapse" id="presetSettingsCollapse">
                 <div class="audio-accordion-inner">
                   <div class="audio-accordion-body" id="presetSettingsBody">
-                    <div class="audio-field-row" id="audioPresetNameRow">
-                      <label class="audio-field-label" for="voicePresetNameInput">Name</label>
-                      <input type="text" class="audio-input" id="voicePresetNameInput" placeholder="Preset name" enterkeyhint="done" autocomplete="off">
-                    </div>
-
                     <div class="audio-field-row" id="audioTtsRow">
                       <span class="audio-field-label">TTS</span>
                       <button class="audio-select-btn" id="ttsSelectBtn" type="button" data-popover="tts">
@@ -4131,13 +4415,42 @@
     </aside>
 
     <!-- =====================================================================
-         POPOVERS (z-index 58 / 60), LONG-PRESS CONTEXT MENU & TOAST
+         POPOVERS (z-index 58 / 60), CONTEXT MENU, TEXT EDITOR MODAL & TOAST
          ===================================================================== -->
     <div class="popover-backdrop" id="popoverBackdrop"></div>
     <div class="popover-menu" id="popoverMenu"></div>
 
     <div class="ctx-backdrop" id="ctxBackdrop"></div>
     <div class="ctx-menu" id="ctxMenu" role="menu"></div>
+
+    <div class="ios-text-modal-backdrop" id="textEditorBackdrop"></div>
+    <div class="ios-text-modal-layer" id="textEditorLayer">
+      <div class="ios-text-modal" id="textEditorModal" role="dialog" aria-modal="true" aria-labelledby="textEditorTitle" aria-hidden="true">
+        <div class="ios-text-modal-body">
+          <div class="ios-text-modal-title" id="textEditorTitle">Edit Text</div>
+          <div class="ios-text-modal-toolbar">
+            <button class="ios-text-modal-tool-btn" id="textEditorCopyBtn" type="button" aria-label="Копировать"></button>
+            <button class="ios-text-modal-tool-btn" id="textEditorPasteBtn" type="button" aria-label="Вставить из буфера"></button>
+          </div>
+          <div class="ios-text-modal-field-wrap" id="textEditorFieldWrap">
+            <input type="text" class="ios-text-modal-input" id="textEditorInput" autocomplete="off" enterkeyhint="done">
+            <textarea class="ios-text-modal-textarea" id="textEditorTextarea" hidden></textarea>
+            <button class="ios-text-modal-clear-btn" id="textEditorClearBtn" type="button" aria-label="Очистить">
+              <svg viewBox="0 0 24 24">
+                <line x1="18" y1="6" x2="6" y2="18"></line>
+                <line x1="6" y1="6" x2="18" y2="18"></line>
+              </svg>
+            </button>
+          </div>
+        </div>
+        <div class="ios-text-modal-sep-h"></div>
+        <div class="ios-text-modal-actions">
+          <button class="ios-text-modal-btn" id="textEditorCancelBtn" type="button">Cancel</button>
+          <div class="ios-text-modal-sep-v"></div>
+          <button class="ios-text-modal-btn is-primary" id="textEditorSaveBtn" type="button">Save</button>
+        </div>
+      </div>
+    </div>
 
     <div class="toast" id="toast"></div>
   </div>
@@ -4147,6 +4460,7 @@
       var v = Date.now();
       var modules = [
         './core.js',
+        './ui-modal.js',
         './tts.js',
         './stt.js',
         './chat.js',
