@@ -12,7 +12,7 @@
   const {
     idbGet, idbGetAll, idbPut, idbDeleteMany,
     recordUsageEntry, captureRateLimitHeaders,
-    getTtsProfile, clampTtsServerSpeed, clampDspBipolar20, clampDspCompressorPercent, getActiveTtsSamplingParams, formatTtsSamplingKey,
+    getTtsProfile, clampDspBipolar20, clampDspCompressorPercent, getActiveTtsSamplingParams, formatTtsSamplingKey,
     showToast, getActiveChat,
     setAudioSessionType, setPreservesPitch,
     getDecodeAudioContext, closeDecodeAudioContext, getSharedDecodeAudioCtx,
@@ -684,15 +684,13 @@
   }
 
   /* =========================================================================
-     LAYER 3: OFFLINE 44.1 kHz DSP FILTERING, MORPH (WRAITH KING) & WAV PITCH PATCH
+     LAYER 3: OFFLINE 44.1 kHz DSP FILTERING & WAV PITCH PATCH
      ========================================================================= */
   const dspReverbIrCache = new Map();
 
   function getCurrentTtsDspOptions(pitchOverride) {
     const d = state.voiceDraft || {};
     const dspFilter = Boolean(d.dspFilter);
-    const rawMorph = d.morphId || state.morphId || 'off';
-    const morphId = (rawMorph === 'wraith' || rawMorph === 'wraith_heavy') ? rawMorph : 'off';
     const reverbVal = dspFilter ? clampDspBipolar20(d.dspReverb) : 0;
     const echoVal = dspFilter ? clampDspBipolar20(d.dspEcho) : 0;
     const compPct = dspFilter ? clampDspCompressorPercent(d.dspCompressor) : 0;
@@ -700,7 +698,6 @@
     const safePitch = Math.round(Math.max(0.75, Math.min(1.25, Number(rawPitch) || 1.0)) * 100) / 100;
     return {
       dspFilter,
-      morphId,
       reverbVal,
       echoVal,
       compPct,
@@ -708,7 +705,7 @@
       echo: echoVal / 20,
       compressor: compPct / 100,
       pitch: safePitch,
-      key: `dsp=${dspFilter ? 1 : 0}|m=${morphId}|r=${reverbVal}|e=${echoVal}|c=${compPct}|p=${safePitch.toFixed(2)}`
+      key: `dsp=${dspFilter ? 1 : 0}|r=${reverbVal}|e=${echoVal}|c=${compPct}|p=${safePitch.toFixed(2)}`
     };
   }
 
@@ -760,21 +757,6 @@
       }
     }
     return { samples: mono, sampleRate: meta.origSampleRate || NATIVE_MP3_DECODE_RATE };
-  }
-
-  function makeGritWaveShaperCurve(drive = 2.2) {
-    const n = 2048;
-    const curve = new Float32Array(n);
-    const norm = Math.tanh(drive);
-    for (let i = 0; i < n; i++) {
-      const x = (i * 2) / (n - 1) - 1;
-      // Mild asymmetric tube/grit saturation for raspy mid-range harmonics
-      const y = x >= 0
-        ? Math.tanh(x * drive) / norm
-        : Math.tanh(x * drive * 0.88) / Math.tanh(drive * 0.88);
-      curve[i] = y;
-    }
-    return curve;
   }
 
   // Deterministic seeded short dark chamber IR (identical acoustic character across all chunks)
@@ -877,16 +859,14 @@
     }
 
     const safePitch = Math.max(0.75, Math.min(1.25, Number(dspOpts.pitch) || 1.0));
-    const hasMorph = dspOpts.morphId === 'wraith' || dspOpts.morphId === 'wraith_heavy';
-    const isHeavy = dspOpts.morphId === 'wraith_heavy';
     const dspOn = Boolean(dspOpts.dspFilter);
     const reverbSigned = dspOn ? Math.max(-1, Math.min(1, Number(dspOpts.reverb) || 0)) : 0;
     const echoSigned = dspOn ? Math.max(-1, Math.min(1, Number(dspOpts.echo) || 0)) : 0;
     const compAmt = dspOn ? Math.max(0, Math.min(1, Number(dspOpts.compressor) || 0)) : 0;
     const needsPitch = Math.abs(safePitch - 1.0) >= 0.001;
-    const needsGraph = dspOn || hasMorph || needsPitch;
+    const needsGraph = dspOn || needsPitch;
 
-    // Fast always-on RMS leveling path when DSP & Morph are off and pitch === 1.00
+    // Fast always-on RMS leveling path when DSP is off and pitch === 1.00
     if (!needsGraph) {
       let rawMono = null;
       let outRate = NATIVE_MP3_DECODE_RATE;
@@ -944,7 +924,6 @@
 
     // Compact tail cap (<= 0.36s) so cavernous reverb/echo stays lush without creating long gaps between chunks
     let tailSec = 0.015;
-    if (hasMorph) tailSec += 0.06;
     if (reverbPos > 0) tailSec += 0.08 + reverbPos * 0.16;
     if (echoPos > 0) tailSec += 0.10 + echoPos * 0.18;
     else if (echoNeg > 0) tailSec += 0.05 + echoNeg * 0.08;
@@ -961,124 +940,45 @@
         const ctx = new OAC(1, totalFrames, renderRate);
         const src = ctx.createBufferSource();
         src.buffer = decoded;
-        // Bake Pitch FIRST before EQ / Morph / Reverb / Echo / Compressor so filters hit exact frequencies at native 44.1 kHz
+        // Bake Pitch FIRST before EQ / Reverb / Echo / Compressor so filters hit exact frequencies at native 44.1 kHz
         src.playbackRate.value = safePitch;
         pitchBakedInDsp = true;
         let head = src;
 
-        // 1. Pre-EQ (only when DSP Filtering or Morph is active)
-        if (dspOn || hasMorph) {
+        // 1. Pre-EQ (only when DSP Filtering is active)
+        if (dspOn) {
           const hpf = ctx.createBiquadFilter();
           hpf.type = 'highpass';
-          hpf.frequency.value = hasMorph ? 120 : 95;
+          hpf.frequency.value = 95;
           hpf.Q.value = 0.72;
           head.connect(hpf);
           head = hpf;
 
           const mudCut = ctx.createBiquadFilter();
           mudCut.type = 'peaking';
-          mudCut.frequency.value = hasMorph ? 200 : 220;
+          mudCut.frequency.value = 220;
           mudCut.Q.value = 1.15;
-          mudCut.gain.value = hasMorph ? (dspOn ? -5.5 : -4.8) : -3.5;
+          mudCut.gain.value = -3.5;
           head.connect(mudCut);
           head = mudCut;
 
           const presence = ctx.createBiquadFilter();
           presence.type = 'peaking';
-          presence.frequency.value = hasMorph ? 3600 : 3400;
+          presence.frequency.value = 3400;
           presence.Q.value = 0.95;
-          presence.gain.value = hasMorph ? (isHeavy ? 5.2 : 4.4) : 3.0;
+          presence.gain.value = 3.0;
           head.connect(presence);
           head = presence;
 
           const airShelf = ctx.createBiquadFilter();
           airShelf.type = 'highshelf';
-          airShelf.frequency.value = hasMorph ? 7500 : 8500;
-          airShelf.gain.value = hasMorph ? 2.2 : 1.5;
+          airShelf.frequency.value = 8500;
+          airShelf.gain.value = 1.5;
           head.connect(airShelf);
           head = airShelf;
         }
 
-        // 2. Morph chain (Valve Wraith King: parallel grit + dual metallic comb + short dark chamber reverb)
-        if (hasMorph) {
-          const gritDry = ctx.createGain();
-          gritDry.gain.value = isHeavy ? 0.62 : 0.72;
-          const shaper = ctx.createWaveShaper();
-          shaper.curve = makeGritWaveShaperCurve(isHeavy ? 3.2 : 2.2);
-          shaper.oversample = '2x';
-          const gritWet = ctx.createGain();
-          gritWet.gain.value = isHeavy ? 0.44 : 0.34;
-          const gritSum = ctx.createGain();
-
-          head.connect(gritDry);
-          gritDry.connect(gritSum);
-          head.connect(shaper);
-          shaper.connect(gritWet);
-          gritWet.connect(gritSum);
-          head = gritSum;
-
-          const combInHp = ctx.createBiquadFilter();
-          combInHp.type = 'highpass';
-          combInHp.frequency.value = 350;
-          const combInLp = ctx.createBiquadFilter();
-          combInLp.type = 'lowpass';
-          combInLp.frequency.value = 6500;
-          head.connect(combInHp);
-          combInHp.connect(combInLp);
-
-          const makeComb = (delaySec, fbGain) => {
-            const dly = ctx.createDelay(0.05);
-            dly.delayTime.value = delaySec;
-            const fb = ctx.createGain();
-            fb.gain.value = fbGain;
-            combInLp.connect(dly);
-            dly.connect(fb);
-            fb.connect(dly);
-            return dly;
-          };
-
-          const combA = makeComb(isHeavy ? 0.0064 : 0.0058, isHeavy ? 0.50 : 0.42);
-          const combB = makeComb(isHeavy ? 0.0091 : 0.0083, isHeavy ? 0.43 : 0.35);
-
-          const combWet = ctx.createGain();
-          combWet.gain.value = isHeavy ? 0.24 : 0.18;
-          const combDry = ctx.createGain();
-          combDry.gain.value = 0.90;
-          const combSum = ctx.createGain();
-
-          head.connect(combDry);
-          combDry.connect(combSum);
-          combA.connect(combWet);
-          combB.connect(combWet);
-          combWet.connect(combSum);
-          head = combSum;
-
-          const conv = ctx.createConvolver();
-          conv.normalize = true;
-          conv.buffer = getDeterministicReverbIR(
-            ctx,
-            renderRate,
-            isHeavy ? 0.46 : 0.34,
-            0.012,
-            isHeavy ? 2.4 : 2.8,
-            3800
-          );
-          const revWet = ctx.createGain();
-          const morphRevScale = Math.max(0.15, 1.0 - reverbPos * 0.35 - reverbNeg * 0.85);
-          revWet.gain.value = (isHeavy ? 0.26 : 0.18) * morphRevScale;
-          const revDry = ctx.createGain();
-          revDry.gain.value = 0.92;
-          const revSum = ctx.createGain();
-
-          head.connect(revDry);
-          revDry.connect(revSum);
-          head.connect(conv);
-          conv.connect(revWet);
-          revWet.connect(revSum);
-          head = revSum;
-        }
-
-        // 3. User DSP Reverb (-20..+20):
+        // 2. User DSP Reverb (-20..+20):
         //    +1..+20 -> cavernous hall/crypt reverb
         //    -1..-20 -> dry/tight close-booth dampening (boxy room dip + soft high-tail trim + post de-verb gate)
         if (reverbPos > 0.005) {
@@ -1121,7 +1021,7 @@
           head = dryShelf;
         }
 
-        // 4. User DSP Deep Echo (-20..+20):
+        // 3. User DSP Deep Echo (-20..+20):
         //    +1..+20 -> deep booming hollow cavern echo (145ms + 235ms, 310 Hz boom, dark feedback)
         //    -1..-20 -> tight crisp slapback / metallic wall echo (42ms + 76ms, 650..3800 Hz band)
         if (echoPos > 0.005) {
@@ -1214,7 +1114,7 @@
           head = slapSum;
         }
 
-        // 5. User DSP Dynamics Compressor (0..100%; bypassed when 0 or DSP Filtering is Off)
+        // 4. User DSP Dynamics Compressor (0..100%; bypassed when 0 or DSP Filtering is Off)
         if (compAmt > 0.005) {
           const comp = ctx.createDynamicsCompressor();
           comp.threshold.value = -8 - compAmt * 24;
@@ -1258,7 +1158,7 @@
       }
     }
 
-    // 6. Active-speech RMS loudness leveling (ALWAYS ON by default) + soft peak limiter
+    // 5. Active-speech RMS loudness leveling (ALWAYS ON by default) + soft peak limiter
     const leveled = normalizeActiveSpeechRms(renderedMono, renderRate, 0.20);
     const wavBuf = encodeFloatMonoToWav(leveled, renderRate);
     const meta = parseWavHeaderMetadata(wavBuf);
@@ -1305,7 +1205,7 @@
     const dspOpts = getCurrentTtsDspOptions(safePitch);
     const needsPitch = Math.abs(safePitch - 1.0) >= 0.001;
 
-    // Always-on loudness leveling (RMS + soft limiter) + optional DSP/Morph/Pitch baked at 44.1 kHz
+    // Always-on loudness leveling (RMS + soft limiter) + optional DSP/Pitch baked at 44.1 kHz
     const processed = await renderDspProcessedWav(canonical, dspOpts);
     if (processed && processed.pitchBaked) {
       const appliedPitch = processed.bakedPitch || 1.0;
@@ -1712,7 +1612,7 @@
     return cachedMergedSampleDataUrl;
   }
 
-  function buildVoiceCacheTag(ttsId, voiceApiId, voiceId, samples, transcript, samplingKey, serverSpeed) {
+  function buildVoiceCacheTag(ttsId, voiceApiId, voiceId, samples, transcript, samplingKey) {
     const prof = getTtsProfile(ttsId);
     const parts = [ttsId];
     if (prof.caps && prof.caps.samples && samples && samples.length > 0) {
@@ -1723,9 +1623,6 @@
       parts.push(`vid:${voiceId}`);
     } else {
       parts.push(`v:${voiceApiId || 'default'}`);
-    }
-    if (prof.caps && prof.caps.serverSpeed && typeof serverSpeed === 'number' && Math.abs(serverSpeed - 1.0) >= 0.001) {
-      parts.push(`spd=${serverSpeed.toFixed(2)}`);
     }
     if (samplingKey) parts.push(samplingKey);
     return parts.join('::');
@@ -1833,7 +1730,7 @@
 
   /* ---- Unified Provider Fetcher (ALWAYS generates clean speed=1.0 -> Canonical WAV) ---- */
   async function fetchTtsChunkCanonicalWav(chunkText, reqCfg, signal) {
-    const { ttsId, voiceApiId, voiceId, samples, sampleTranscript, serverSpeed, samplingParams, signature } = reqCfg;
+    const { ttsId, voiceApiId, voiceId, samples, sampleTranscript, samplingParams, signature } = reqCfg;
     const cacheKey = `v5::${signature}::${chunkText}`;
     const cached = await getTtsCachePersistent(cacheKey);
     if (cached) return cached;
@@ -1941,14 +1838,12 @@
         usedFmt = chosenFmt || 'auto';
         fallbackPcmRate = (chosenFmt === 'pcm' || prof.format === 'pcm') ? (prof.pcmRate || 24000) : 0;
 
-        // Server produces 1.0x audio by default; Fish Audio supports configurable Server speed (0.70..1.30)
+        // Server always produces 1.0x audio (Fish Audio never receives payload.speed)
         const payload = {
           model: ttsId,
           input: chunkText
         };
-        if (prof.caps && prof.caps.serverSpeed && typeof serverSpeed === 'number' && !droppedOptions.has('speed') && !droppedOptions.has('__all__')) {
-          payload.speed = serverSpeed;
-        } else if (prof.sendServerSpeed) {
+        if (prof.sendServerSpeed && prof.provider !== 'fish') {
           payload.speed = 1.0;
         }
         if (chosenFmt) {
@@ -2000,12 +1895,12 @@
 
         // Gracefully drop unsupported provider.options / top-level keys if upstream rejects them
         if (
-          (samplingParams || (prof.caps && prof.caps.serverSpeed && !droppedOptions.has('speed'))) &&
+          samplingParams &&
           !droppedOptions.has('__all__') &&
           (resp.status === 400 || resp.status === 422)
         ) {
           let droppedAny = false;
-          ['top_k', 'top_p', 'temperature', 'seed', 'speed'].forEach((k) => {
+          ['top_k', 'top_p', 'temperature', 'seed'].forEach((k) => {
             if ((lowerErr.includes(k) || lowerErr.includes(k.replace('_', ''))) && !droppedOptions.has(k)) {
               droppedOptions.add(k);
               droppedAny = true;
@@ -2236,19 +2131,15 @@
 
   function buildCurrentRequestConfig() {
     const ttsId = state.ttsId;
-    const prof = getTtsProfile(ttsId);
     const d = state.voiceDraft || {};
     const voiceApiId = resolveVoiceApiId(ttsId, d.voice);
     const voiceId = String(d.voiceId || '').trim();
     const samples = Array.isArray(d.samples) ? d.samples.slice() : [];
     const sampleTranscript = String(d.sampleTranscript || '').trim();
-    const serverSpeed = prof.caps && prof.caps.serverSpeed
-      ? clampTtsServerSpeed(d.serverSpeed, ttsId)
-      : null;
     const samplingParams = getActiveTtsSamplingParams(ttsId);
     const samplingKey = formatTtsSamplingKey(samplingParams);
-    const signature = buildVoiceCacheTag(ttsId, voiceApiId, voiceId, samples, sampleTranscript, samplingKey, serverSpeed);
-    return { ttsId, voiceApiId, voiceId, samples, sampleTranscript, serverSpeed, samplingParams, samplingKey, signature };
+    const signature = buildVoiceCacheTag(ttsId, voiceApiId, voiceId, samples, sampleTranscript, samplingKey);
+    return { ttsId, voiceApiId, voiceId, samples, sampleTranscript, samplingParams, samplingKey, signature };
   }
 
   function resumeActivePlaybackIfCompatible() {
@@ -2954,7 +2845,7 @@
 
 
   /* =========================================================================
-     LAYER 5: BUFFERED MESSAGE AUDIO EXPORT -> MP3 (ACTIVE SPEED/PITCH/DSP/MORPH)
+     LAYER 5: BUFFERED MESSAGE AUDIO EXPORT -> MP3 (ACTIVE SPEED/PITCH/DSP)
      ========================================================================= */
   const LAMEJS_CDN_URLS = [
     'https://cdn.jsdelivr.net/npm/lamejs@1.2.1/lame.min.js',
@@ -3258,6 +3149,46 @@
       audioExportInProgress = false;
     }
   }
+
+  /* =========================================================================
+     ARCHIVE: SERVER SPEED (DISABLED — isolated for clean removal; Fish Audio never sends payload.speed)
+     ========================================================================= */
+  const ARCHIVE_SERVER_SPEED = Object.freeze({
+    enabled: false,
+    resolve(ttsId, voiceDraft) {
+      if (!this.enabled) return null;
+      const prof = getTtsProfile(ttsId);
+      if (!prof || !prof.caps || !prof.caps.serverSpeed) return null;
+      if (typeof core.clampTtsServerSpeed === 'function') {
+        return core.clampTtsServerSpeed(voiceDraft && voiceDraft.serverSpeed, ttsId);
+      }
+      const n = Number(voiceDraft && voiceDraft.serverSpeed);
+      return Number.isFinite(n) ? Math.max(0.7, Math.min(1.3, n)) : 1.0;
+    },
+    buildCachePart(ttsId, serverSpeed) {
+      if (!this.enabled) return '';
+      const prof = getTtsProfile(ttsId);
+      if (prof && prof.caps && prof.caps.serverSpeed && typeof serverSpeed === 'number' && Math.abs(serverSpeed - 1.0) >= 0.001) {
+        return `spd=${serverSpeed.toFixed(2)}`;
+      }
+      return '';
+    },
+    applyPayload(payload, prof, serverSpeed, droppedOptions) {
+      if (!this.enabled) return false;
+      if (
+        prof && prof.caps && prof.caps.serverSpeed &&
+        typeof serverSpeed === 'number' &&
+        (!droppedOptions || (!droppedOptions.has('speed') && !droppedOptions.has('__all__')))
+      ) {
+        payload.speed = serverSpeed;
+        return true;
+      }
+      return false;
+    }
+  });
+  /* =========================================================================
+     END ARCHIVE: SERVER SPEED
+     ========================================================================= */
 
   APP.tts = {
     toggle: togglePlayback,

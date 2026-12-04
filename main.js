@@ -94,7 +94,20 @@
         state.activeVoicePreset = presetKeys[0];
       }
       const activeVp = state.voicePresets[state.activeVoicePreset];
-      if (activeVp) {
+      if (s.voiceDraft && typeof s.voiceDraft === 'object') {
+        state.voiceDraft = normalizeVoicePreset(s.voiceDraft, activeVp);
+        if (activeVp && typeof activeVp.speed === 'number') {
+          state.voiceDraft.speed = activeVp.speed;
+        }
+        if (state.voiceDraft.ttsId && TTS_MODELS.some((t) => t.id === state.voiceDraft.ttsId)) {
+          state.ttsId = state.voiceDraft.ttsId;
+        }
+        if (state.voiceDraft.morphId && MORPH_MODES.some((m) => m.id === state.voiceDraft.morphId)) {
+          state.morphId = state.voiceDraft.morphId;
+        } else {
+          state.voiceDraft.morphId = state.morphId || 'off';
+        }
+      } else if (activeVp) {
         state.voiceDraft = normalizeVoicePreset(activeVp, activeVp);
         if (state.voiceDraft.morphId && MORPH_MODES.some((m) => m.id === state.voiceDraft.morphId)) {
           state.morphId = state.voiceDraft.morphId;

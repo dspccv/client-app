@@ -106,6 +106,10 @@
       -webkit-tap-highlight-color: transparent;
     }
 
+    [hidden] {
+      display: none !important;
+    }
+
     input, textarea {
       -webkit-user-select: text;
       user-select: text;
@@ -1904,6 +1908,656 @@
       background-color: var(--surface-composer);
     }
 
+    /* ==========================================================================
+       4B. FULL-SCREEN AUDIO (PERSONA VOICE) PANEL (#000000 CANVAS)
+       ========================================================================== */
+    .section-label {
+      display: flex;
+      align-items: baseline;
+      justify-content: flex-start;
+      gap: 5px;
+      padding: 0 4px;
+      font-size: 13px;
+      font-weight: 500;
+      line-height: 1.25;
+      letter-spacing: 0.01em;
+      color: var(--text-level);
+      background-color: var(--bg);
+    }
+
+    .section-label strong,
+    .section-label-val {
+      color: var(--menu-active-text);
+      font-weight: 500;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .audio-card .section-label,
+    .audio-accordion .section-label,
+    .audio-nested-accordion .section-label,
+    .audio-dark-group .section-label {
+      background-color: transparent;
+    }
+
+    #audioPanel.slide-panel {
+      top: 0;
+      left: 0;
+      right: 0;
+      bottom: var(--panels-bottom);
+      padding: 0;
+      gap: 0;
+      background-color: var(--bg);
+      border-radius: 0;
+      box-shadow: none;
+      overflow: hidden;
+      transform: translate3d(0, 16px, 0);
+    }
+
+    #audioPanel.slide-panel.open {
+      transform: translate3d(0, 0, 0);
+    }
+
+    /* Header aligned pixel-for-pixel with model title in #topHeader */
+    .audio-panel-header {
+      flex-shrink: 0;
+      width: 100%;
+      padding: max(10px, var(--safe-top)) 16px 10px;
+      background-color: var(--bg);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .audio-panel-title {
+      min-height: 44px;
+      max-width: 100%;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 18px;
+      font-weight: 500;
+      line-height: 1.2;
+      letter-spacing: -0.012em;
+      color: var(--text-header);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    /* Internal scroll container */
+    .audio-panel-scroll {
+      flex: 1;
+      min-height: 0;
+      width: 100%;
+      overflow-y: auto;
+      overflow-x: hidden;
+      -webkit-overflow-scrolling: touch;
+      overscroll-behavior-y: contain;
+      touch-action: pan-y;
+      padding: 4px 16px 20px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+
+    .audio-section {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      width: 100%;
+      flex-shrink: 0;
+    }
+
+    /* Medium-gray (#1e1f24) plaques & top-level User Presets trigger */
+    .audio-card {
+      width: 100%;
+      background-color: var(--menu-bg);
+      border-radius: 16px;
+      padding: 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .audio-preset-btn {
+      width: 100%;
+      height: 46px;
+      min-height: 46px;
+      padding: 0 14px;
+      border-radius: 16px;
+      background-color: var(--menu-bg);
+      color: var(--menu-active-text);
+      font-size: 15.5px;
+      font-weight: 500;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      text-align: left;
+      transition: background-color 0.14s ease, transform 0.1s ease;
+    }
+
+    .audio-preset-btn > span {
+      min-width: 0;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    .audio-preset-btn:active,
+    .audio-preset-btn.open,
+    .audio-preset-btn.context-highlight {
+      background-color: var(--surface-composer);
+    }
+
+    .audio-preset-btn .chev {
+      width: 15px;
+      height: 15px;
+      flex-shrink: 0;
+      stroke: var(--text-chevron);
+      fill: none;
+      stroke-width: 2.1;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+      transition: transform 0.16s ease;
+    }
+
+    .audio-preset-btn.open .chev {
+      transform: rotate(180deg);
+    }
+
+    /* Medium-gray (#1e1f24) outer accordion (Preset Settings) */
+    .audio-accordion {
+      width: 100%;
+      background-color: var(--menu-bg);
+      border-radius: 16px;
+      overflow: hidden;
+    }
+
+    .audio-accordion-trigger {
+      width: 100%;
+      min-height: 46px;
+      padding: 12px 14px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      font-size: 15px;
+      font-weight: 500;
+      color: var(--menu-active-text);
+      text-align: left;
+      background: transparent;
+      transition: background-color 0.14s ease;
+    }
+
+    .audio-accordion-trigger:active {
+      background-color: rgba(255, 255, 255, 0.04);
+    }
+
+    .audio-accordion-trigger .chev {
+      width: 15px;
+      height: 15px;
+      flex-shrink: 0;
+      stroke: var(--text-chevron);
+      fill: none;
+      stroke-width: 2.1;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+      transition: transform 0.2s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    .audio-accordion-trigger.open .chev {
+      transform: rotate(180deg);
+    }
+
+    .audio-accordion-collapse {
+      display: grid;
+      grid-template-rows: 0fr;
+      transition: grid-template-rows 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    .audio-accordion-collapse.open {
+      grid-template-rows: 1fr;
+    }
+
+    .audio-accordion-inner {
+      overflow: hidden;
+      min-height: 0;
+    }
+
+    .audio-accordion-body {
+      padding: 2px 12px 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    /* Dark-gray (#15161a) nested accordions & recessed sub-groups */
+    .audio-nested-accordion {
+      width: 100%;
+      background-color: var(--menu-dark);
+      border-radius: 13px;
+      overflow: hidden;
+    }
+
+    .audio-nested-trigger {
+      width: 100%;
+      min-height: 42px;
+      padding: 10px 12px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      font-size: 14.5px;
+      font-weight: 500;
+      color: var(--menu-text);
+      text-align: left;
+      background: transparent;
+      transition: background-color 0.12s ease, color 0.12s ease;
+    }
+
+    .audio-nested-trigger:active {
+      background-color: rgba(255, 255, 255, 0.04);
+    }
+
+    .audio-nested-trigger.open {
+      color: var(--menu-active-text);
+    }
+
+    .audio-nested-trigger-right {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      flex-shrink: 0;
+    }
+
+    .audio-nested-trigger .chev {
+      width: 14px;
+      height: 14px;
+      flex-shrink: 0;
+      stroke: var(--text-chevron);
+      fill: none;
+      stroke-width: 2.1;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+      transition: transform 0.2s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    .audio-nested-trigger.open .chev {
+      transform: rotate(180deg);
+    }
+
+    .audio-nested-collapse {
+      display: grid;
+      grid-template-rows: 0fr;
+      transition: grid-template-rows 0.2s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    .audio-nested-collapse.open {
+      grid-template-rows: 1fr;
+    }
+
+    .audio-nested-inner {
+      overflow: hidden;
+      min-height: 0;
+    }
+
+    .audio-nested-body {
+      padding: 2px 10px 10px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .audio-dark-group {
+      width: 100%;
+      background-color: var(--menu-dark);
+      border-radius: 13px;
+      padding: 10px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    /* Light-gray (#2e3038) inputs, dropdowns & file controls with right-aligned text */
+    .audio-field-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      width: 100%;
+    }
+
+    .audio-field-stack {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      width: 100%;
+    }
+
+    .audio-field-label {
+      flex-shrink: 0;
+      font-size: 14px;
+      font-weight: 400;
+      color: var(--text-level);
+      white-space: nowrap;
+    }
+
+    .audio-input {
+      flex: 1;
+      min-width: 0;
+      width: 100%;
+      height: 40px;
+      padding: 0 12px;
+      border-radius: 11px;
+      background-color: var(--surface-composer);
+      color: var(--menu-active-text);
+      caret-color: var(--menu-active-text);
+      font-size: 16px !important;
+      line-height: 1.3;
+      text-align: right;
+      transition: background-color 0.14s ease;
+    }
+
+    .audio-input::placeholder {
+      color: var(--text-placeholder);
+      text-align: right;
+    }
+
+    .audio-input:focus {
+      background-color: var(--bg-surface-hover);
+    }
+
+    .audio-input:disabled {
+      opacity: 0.45;
+      color: var(--text-disabled);
+      pointer-events: none;
+    }
+
+    .audio-select-btn {
+      flex: 1;
+      min-width: 0;
+      height: 40px;
+      padding: 0 11px 0 12px;
+      border-radius: 11px;
+      background-color: var(--surface-composer);
+      color: var(--menu-active-text);
+      font-size: 14.5px;
+      font-weight: 400;
+      display: flex;
+      align-items: center;
+      justify-content: flex-end;
+      gap: 7px;
+      transition: background-color 0.14s ease;
+    }
+
+    .audio-select-btn > span {
+      flex: 1;
+      min-width: 0;
+      text-align: right;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    .audio-select-btn.is-placeholder > span {
+      color: var(--text-placeholder);
+    }
+
+    .audio-select-btn:active,
+    .audio-select-btn.open {
+      background-color: var(--composer-btn);
+    }
+
+    .audio-select-btn:disabled,
+    .audio-select-btn.is-disabled {
+      opacity: 0.45;
+      color: var(--text-disabled);
+      pointer-events: none;
+    }
+
+    .audio-select-btn .chev {
+      width: 14px;
+      height: 14px;
+      flex-shrink: 0;
+      stroke: var(--text-chevron);
+      fill: none;
+      stroke-width: 2.1;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+      transition: transform 0.16s ease;
+    }
+
+    .audio-select-btn.open .chev {
+      transform: rotate(180deg);
+    }
+
+    .audio-textarea {
+      width: 100%;
+      min-height: 76px;
+      max-height: 150px;
+      padding: 10px 12px;
+      border-radius: 11px;
+      background-color: var(--surface-composer);
+      color: var(--menu-active-text);
+      caret-color: var(--menu-active-text);
+      font-size: 16px !important;
+      line-height: 1.4;
+      resize: none;
+      overflow-y: auto;
+      -webkit-overflow-scrolling: touch;
+      display: block;
+    }
+
+    .audio-textarea::placeholder {
+      color: var(--text-placeholder);
+    }
+
+    .audio-textarea:focus {
+      background-color: var(--bg-surface-hover);
+    }
+
+    .audio-file-btn {
+      height: 38px;
+      padding: 0 12px;
+      border-radius: 11px;
+      background-color: var(--surface-composer);
+      color: var(--menu-active-text);
+      font-size: 14px;
+      font-weight: 500;
+      display: inline-flex;
+      align-items: center;
+      justify-content: flex-end;
+      gap: 6px;
+      transition: background-color 0.14s ease, transform 0.1s ease;
+    }
+
+    .audio-file-btn:active {
+      background-color: var(--composer-btn);
+      transform: scale(0.97);
+    }
+
+    .audio-samples-list {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      width: 100%;
+    }
+
+    .audio-sample-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 8px 10px;
+      border-radius: 10px;
+      background-color: var(--surface-composer);
+      font-size: 13.5px;
+      color: var(--menu-active-text);
+    }
+
+    .audio-override-note {
+      font-size: 12px;
+      line-height: 1.35;
+      color: var(--text-meta);
+      padding: 0 2px;
+    }
+
+    .audio-provider-fields {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      width: 100%;
+    }
+
+    .audio-provider-fields:empty {
+      display: none;
+    }
+
+    .audio-toggle-btn {
+      width: 44px;
+      height: 26px;
+      border-radius: var(--radius-pill);
+      background-color: var(--surface-composer);
+      position: relative;
+      flex-shrink: 0;
+      transition: background-color 0.18s ease;
+    }
+
+    .audio-toggle-btn::after {
+      content: "";
+      position: absolute;
+      top: 3px;
+      left: 3px;
+      width: 20px;
+      height: 20px;
+      border-radius: 50%;
+      background-color: var(--menu-text);
+      transition: transform 0.18s cubic-bezier(0.22, 1, 0.36, 1), background-color 0.18s ease;
+    }
+
+    .audio-toggle-btn.is-on,
+    .audio-toggle-btn[aria-pressed="true"] {
+      background-color: var(--save-bg);
+    }
+
+    .audio-toggle-btn.is-on::after,
+    .audio-toggle-btn[aria-pressed="true"]::after {
+      transform: translateX(18px);
+      background-color: var(--save-fg);
+    }
+
+    /* Sliders with min / max labels at edges */
+    .audio-sliders-stack {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      width: 100%;
+    }
+
+    .audio-slider-block {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      width: 100%;
+    }
+
+    .audio-slider-card {
+      width: 100%;
+      background-color: var(--menu-bg);
+      border-radius: 16px;
+      padding: 13px 14px 10px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      touch-action: pan-y;
+    }
+
+    .audio-accordion-body .audio-slider-card {
+      background-color: var(--menu-dark);
+      border-radius: 13px;
+      padding: 12px 12px 9px;
+    }
+
+    .audio-nested-body .audio-slider-card {
+      background-color: var(--menu-bg);
+      border-radius: 12px;
+      padding: 11px 12px 9px;
+    }
+
+    .audio-slider-card input[type="range"].mono-range {
+      touch-action: pan-x;
+      margin: 4px 0 2px;
+    }
+
+    .slider-bounds {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      width: 100%;
+      font-size: 11.5px;
+      line-height: 1.1;
+      color: var(--text-meta);
+      font-variant-numeric: tabular-nums;
+      pointer-events: none;
+    }
+
+    .audio-slider-block.is-disabled,
+    .audio-slider-card.is-disabled {
+      opacity: 0.4;
+      pointer-events: none;
+    }
+
+    /* Bottom Reset / Save action row */
+    .audio-action-bar {
+      flex-shrink: 0;
+      width: 100%;
+      padding: 10px 16px 12px;
+      background-color: var(--bg);
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px;
+    }
+
+    .audio-action-btn {
+      height: 44px;
+      min-height: 44px;
+      border-radius: var(--radius-pill);
+      font-size: 15px;
+      font-weight: 500;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      transition: background-color 0.14s ease, color 0.14s ease, opacity 0.14s ease, transform 0.1s ease;
+    }
+
+    .audio-action-btn:active {
+      transform: scale(0.97);
+    }
+
+    .audio-reset-btn {
+      background-color: var(--menu-bg);
+      color: var(--menu-active-text);
+    }
+
+    .audio-reset-btn:active {
+      background-color: var(--surface-composer);
+    }
+
+    .audio-save-btn {
+      background-color: var(--save-bg);
+      color: var(--save-fg);
+    }
+
+    .audio-save-btn:active {
+      opacity: 0.86;
+    }
+
+    .audio-save-btn.saved {
+      background-color: #e6e8ee;
+      color: var(--save-fg);
+    }
+
     /* AI Persona Panel Inputs (#15161a, >= 16px) */
     .persona-name-input {
       flex: 1;
@@ -2791,6 +3445,51 @@
       opacity: 1;
     }
 
+    .ctx-menu.ios-ctx-menu {
+      width: 224px;
+      padding: 5px;
+      border-radius: 16px;
+      background-color: rgba(34, 36, 40, 0.94);
+      backdrop-filter: blur(22px);
+      -webkit-backdrop-filter: blur(22px);
+      box-shadow: 0 18px 46px rgba(0, 0, 0, 0.86);
+      overflow: hidden;
+    }
+
+    .ctx-divider {
+      height: 6px;
+      margin: 4px -5px;
+      background-color: rgba(0, 0, 0, 0.36);
+      flex-shrink: 0;
+      pointer-events: none;
+    }
+
+    .ctx-sep {
+      height: 1px;
+      margin: 2px 10px;
+      background-color: rgba(255, 255, 255, 0.08);
+      flex-shrink: 0;
+      pointer-events: none;
+    }
+
+    .ctx-item.is-danger,
+    .ctx-item.danger {
+      color: var(--rec-red);
+    }
+
+    .ctx-item.is-danger:active,
+    .ctx-item.danger:active {
+      background-color: rgba(240, 93, 98, 0.14);
+    }
+
+    .ctx-item.is-disabled,
+    .ctx-item:disabled {
+      color: var(--text-disabled);
+      opacity: 0.55;
+      pointer-events: none;
+      cursor: default;
+    }
+
     /* ==========================================================================
        BORDERLESS TOAST (NO alert() / confirm())
        ========================================================================== */
@@ -3098,64 +3797,123 @@
          DECOUPLED FLOATING OVERLAY PANELS LAYER (z-index: 55)
          ===================================================================== -->
     <div class="floating-panels-layer" id="floatingPanelsLayer">
-      <!-- 4B. Audio (Voice & Mic) Panel (#1e1f24) -->
-      <div class="slide-panel" id="audioPanel" role="dialog" aria-label="Настройки озвучки и микрофона">
-        <div class="panel-presets-row" id="voicePresetGroup">
-          <button class="panel-preset-btn active" data-voice-preset="Voice 1">Voice 1</button>
-          <button class="panel-preset-btn" data-voice-preset="Voice 2">Voice 2</button>
-          <button class="panel-preset-btn" data-voice-preset="Voice 3">Voice 3</button>
-          <button class="panel-preset-btn" data-voice-preset="Voice 4">Voice 4</button>
-          <button class="save-btn" id="saveVoicePresetBtn">Save</button>
+      <!-- 4B. Full-Screen Audio (Persona Voice) Panel (#000000) -->
+      <div class="slide-panel" id="audioPanel" role="dialog" aria-label="Persona Voice Settings">
+        <div class="audio-panel-header" id="audioPanelHeader">
+          <div class="audio-panel-title" id="audioPanelTitle">Persona Voice</div>
         </div>
 
-        <div class="panel-field-row">
-          <span class="panel-field-label">TTS:</span>
-          <button class="panel-select-btn" id="ttsSelectBtn" data-popover="tts">
-            <span id="ttsSelectLabel">Gemini 3.8 Flash-Lite TTS</span>
-            <svg class="chev" viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9"></polyline></svg>
-          </button>
-        </div>
-
-        <div class="panel-field-row">
-          <span class="panel-field-label">Voice:</span>
-          <button class="panel-select-btn" id="voiceSelectBtn" data-popover="voice">
-            <span id="voiceSelectLabel">Puck</span>
-            <svg class="chev" viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9"></polyline></svg>
-          </button>
-        </div>
-
-        <div class="vp-sliders">
-          <div class="slider-group">
-            <div class="slider-head">
-              <span>Speed</span>
-              <strong id="speedVal">1.15x</strong>
-            </div>
-            <input type="range" class="mono-range" id="speedSlider" min="0.70" max="1.60" step="0.05" value="1.15">
-          </div>
-          <div class="slider-group">
-            <div class="slider-head">
-              <span>Pitch</span>
-              <strong id="pitchVal">1.00x</strong>
-            </div>
-            <input type="range" class="mono-range" id="pitchSlider" min="0.75" max="1.25" step="0.01" value="1.00">
-          </div>
-        </div>
-
-        <div class="audio-sub-section">
-          <div class="panel-field-row">
-            <span class="panel-field-label">STT:</span>
-            <button class="panel-select-btn" id="sttSelectBtn" data-popover="stt">
-              <span id="sttSelectLabel">Whisper Large v3</span>
+        <div class="audio-panel-scroll" id="audioPanelScroll">
+          <!-- User Presets -->
+          <section class="audio-section" id="audioUserPresetsSection">
+            <div class="section-label">User Presets</div>
+            <button class="audio-preset-btn" id="voicePresetSelectBtn" type="button" data-popover="voicePreset" aria-haspopup="listbox">
+              <span id="voicePresetSelectLabel">Voice 1</span>
               <svg class="chev" viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9"></polyline></svg>
             </button>
-          </div>
-          <div class="panel-field-row">
-            <span class="panel-field-label">Morph:</span>
-            <button class="panel-select-btn" id="morphSelectBtn" data-popover="morph">
-              <span id="morphSelectLabel">Off</span>
-              <svg class="chev" viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9"></polyline></svg>
-            </button>
-          </div>
+          </section>
+
+          <!-- Speed -->
+          <section class="audio-section" id="audioSpeedSection">
+            <div class="section-label">
+              <span>Speed:</span>
+              <strong class="section-label-val" id="speedVal">1.15x</strong>
+            </div>
+            <div class="audio-slider-card" id="audioSpeedCard">
+              <input type="range" class="mono-range" id="speedSlider" min="0.70" max="1.60" step="0.05" value="1.15" aria-label="Speed">
+              <div class="slider-bounds">
+                <span>0.70x</span>
+                <span>1.60x</span>
+              </div>
+            </div>
+          </section>
+
+          <!-- Preset Settings Accordion -->
+          <section class="audio-section" id="audioPresetSettingsSection">
+            <div class="audio-accordion" id="presetSettingsAccordion">
+              <button class="audio-accordion-trigger" id="presetSettingsAccordionBtn" type="button" aria-expanded="false" aria-controls="presetSettingsCollapse">
+                <span>Preset Settings</span>
+                <svg class="chev" viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9"></polyline></svg>
+              </button>
+              <div class="audio-accordion-collapse" id="presetSettingsCollapse">
+                <div class="audio-accordion-inner">
+                  <div class="audio-accordion-body" id="presetSettingsBody">
+                    <div class="audio-field-row" id="audioPresetNameRow">
+                      <label class="audio-field-label" for="voicePresetNameInput">Name</label>
+                      <input type="text" class="audio-input" id="voicePresetNameInput" placeholder="Preset name" enterkeyhint="done" autocomplete="off">
+                    </div>
+
+                    <div class="audio-field-row" id="audioTtsRow">
+                      <span class="audio-field-label">TTS</span>
+                      <button class="audio-select-btn" id="ttsSelectBtn" type="button" data-popover="tts">
+                        <span id="ttsSelectLabel">Gemini 3.8 Flash-Lite TTS</span>
+                        <svg class="chev" viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9"></polyline></svg>
+                      </button>
+                    </div>
+
+                    <div class="audio-field-row" id="audioVoiceRow">
+                      <span class="audio-field-label">Voice</span>
+                      <button class="audio-select-btn" id="voiceSelectBtn" type="button" data-popover="voice">
+                        <span id="voiceSelectLabel">Puck</span>
+                        <svg class="chev" viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9"></polyline></svg>
+                      </button>
+                    </div>
+
+                    <!-- Dynamic Provider Controls Container (Voice ID, Samples, Script, Seed) -->
+                    <div class="audio-provider-fields" id="audioProviderFields"></div>
+
+                    <!-- Voice Parameter Sliders Container -->
+                    <div class="audio-sliders-stack" id="audioSlidersContainer">
+                      <div class="audio-slider-block" id="pitchSliderBlock">
+                        <div class="section-label">
+                          <span>Pitch:</span>
+                          <strong class="section-label-val" id="pitchVal">1.00x</strong>
+                        </div>
+                        <div class="audio-slider-card">
+                          <input type="range" class="mono-range" id="pitchSlider" min="0.75" max="1.25" step="0.01" value="1.00" aria-label="Pitch">
+                          <div class="slider-bounds">
+                            <span>0.75x</span>
+                            <span>1.25x</span>
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+
+                    <!-- Nested Dark-Gray DSP Filtering Accordion -->
+                    <div class="audio-nested-accordion" id="dspControlsGroup">
+                      <button class="audio-nested-trigger" id="dspAccordionBtn" type="button" aria-expanded="false" aria-controls="dspAccordionCollapse">
+                        <span>DSP Filtering</span>
+                        <svg class="chev" viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9"></polyline></svg>
+                      </button>
+                      <div class="audio-nested-collapse" id="dspAccordionCollapse">
+                        <div class="audio-nested-inner">
+                          <div class="audio-nested-body" id="dspAccordionBody"></div>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </section>
+        </div>
+
+        <!-- Bottom Reset / Save Bar -->
+        <div class="audio-action-bar" id="audioActionBar" hidden>
+          <button class="audio-action-btn audio-reset-btn" id="resetVoicePresetBtn" type="button">Reset</button>
+          <button class="audio-action-btn audio-save-btn" id="saveVoicePresetBtn" type="button">Save</button>
+        </div>
+
+        <!-- Archived STT / Morph Controls -->
+        <div id="audioArchivedControls" hidden aria-hidden="true">
+          <button class="panel-select-btn" id="sttSelectBtn" type="button" data-popover="stt">
+            <span id="sttSelectLabel">Whisper Large v3</span>
+            <svg class="chev" viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9"></polyline></svg>
+          </button>
+          <button class="panel-select-btn" id="morphSelectBtn" type="button" data-popover="morph">
+            <span id="morphSelectLabel">Off</span>
+            <svg class="chev" viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9"></polyline></svg>
+          </button>
         </div>
       </div>
 

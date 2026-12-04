@@ -288,6 +288,74 @@
     };
   }
 
+  function isVoiceDraftDirty(draft, saved, activeTtsId) {
+    if (!draft || !saved) return false;
+
+    const dTts = draft.ttsId && TTS_MODELS.some((t) => t.id === draft.ttsId) ? draft.ttsId : '';
+    const sTts = saved.ttsId && TTS_MODELS.some((t) => t.id === saved.ttsId) ? saved.ttsId : '';
+    const effDraftTts = (typeof activeTtsId === 'string' && activeTtsId.trim())
+      ? activeTtsId.trim()
+      : dTts;
+
+    if (sTts && effDraftTts && effDraftTts !== sTts) return true;
+    if (!sTts && dTts) return true;
+
+    const ttsForClamp = effDraftTts || sTts || state.ttsId || '';
+
+    const dName = typeof draft.name === 'string' ? draft.name.trim().slice(0, 32) : '';
+    const sName = typeof saved.name === 'string' ? saved.name.trim().slice(0, 32) : '';
+    if (dName !== sName) return true;
+
+    const dVoice = String(draft.voice || 'Puck');
+    const sVoice = String(saved.voice || 'Puck');
+    if (dVoice !== sVoice) return true;
+
+    const dPitchRaw = Number(draft.pitch);
+    const sPitchRaw = Number(saved.pitch);
+    const dPitch = Number.isFinite(dPitchRaw) ? Math.round(Math.max(0.75, Math.min(1.25, dPitchRaw)) * 100) / 100 : 1.00;
+    const sPitch = Number.isFinite(sPitchRaw) ? Math.round(Math.max(0.75, Math.min(1.25, sPitchRaw)) * 100) / 100 : 1.00;
+    if (Math.abs(dPitch - sPitch) >= 0.005) return true;
+
+    const dVoiceId = typeof draft.voiceId === 'string' ? draft.voiceId.trim().slice(0, 128) : '';
+    const sVoiceId = typeof saved.voiceId === 'string' ? saved.voiceId.trim().slice(0, 128) : '';
+    if (dVoiceId !== sVoiceId) return true;
+
+    const dTranscript = typeof draft.sampleTranscript === 'string' ? draft.sampleTranscript.slice(0, 10000).trim() : '';
+    const sTranscript = typeof saved.sampleTranscript === 'string' ? saved.sampleTranscript.slice(0, 10000).trim() : '';
+    if (dTranscript !== sTranscript) return true;
+
+    const dSamples = Array.isArray(draft.samples) ? draft.samples : [];
+    const sSamples = Array.isArray(saved.samples) ? saved.samples : [];
+    if (dSamples.length !== sSamples.length) return true;
+    for (let i = 0; i < dSamples.length; i++) {
+      const a = dSamples[i] || {};
+      const b = sSamples[i] || {};
+      if (String(a.id || '') !== String(b.id || '')) return true;
+      if ((Number(a.size) || 0) !== (Number(b.size) || 0)) return true;
+    }
+
+    const dTemp = draft.temperature !== undefined ? clampTtsTemperature(draft.temperature, ttsForClamp) : TTS_SAMPLING_DEFAULTS.temperature;
+    const sTemp = saved.temperature !== undefined ? clampTtsTemperature(saved.temperature, ttsForClamp) : TTS_SAMPLING_DEFAULTS.temperature;
+    if (Math.abs(dTemp - sTemp) >= 0.005) return true;
+
+    const dTopP = draft.topP !== undefined ? clampTtsTopP(draft.topP, ttsForClamp) : TTS_SAMPLING_DEFAULTS.topP;
+    const sTopP = saved.topP !== undefined ? clampTtsTopP(saved.topP, ttsForClamp) : TTS_SAMPLING_DEFAULTS.topP;
+    if (Math.abs(dTopP - sTopP) >= 0.005) return true;
+
+    const dTopK = draft.topK !== undefined ? clampTtsTopK(draft.topK, ttsForClamp) : TTS_SAMPLING_DEFAULTS.topK;
+    const sTopK = saved.topK !== undefined ? clampTtsTopK(saved.topK, ttsForClamp) : TTS_SAMPLING_DEFAULTS.topK;
+    if (dTopK !== sTopK) return true;
+
+    if (normalizeTtsSeed(draft.seed) !== normalizeTtsSeed(saved.seed)) return true;
+
+    if (Boolean(draft.dspFilter) !== Boolean(saved.dspFilter)) return true;
+    if (clampDspBipolar20(draft.dspReverb) !== clampDspBipolar20(saved.dspReverb)) return true;
+    if (clampDspBipolar20(draft.dspEcho) !== clampDspBipolar20(saved.dspEcho)) return true;
+    if (clampDspCompressorPercent(draft.dspCompressor) !== clampDspCompressorPercent(saved.dspCompressor)) return true;
+
+    return false;
+  }
+
   function ttsModelSupportsSamplingParams(ttsId) {
     const c = getTtsProfile(ttsId).caps;
     return Boolean(c.temperature || c.topP || c.topK || c.seed);
@@ -627,6 +695,7 @@
       aiHistoryAccess: normalizeAiHistoryAccess(state.aiHistoryAccess),
       activeVoicePreset: state.activeVoicePreset,
       voicePresets: state.voicePresets,
+      voiceDraft: state.voiceDraft,
       activePersonaIndex: state.activePersonaIndex,
       personas: state.personas
     };
@@ -829,6 +898,9 @@
      ========================================================================= */
   const ICONS = {
     copy: '<svg viewBox="0 0 24 24"><rect x="9" y="9" width="13" height="13" rx="2.5"></rect><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path></svg>',
+    paste: '<svg viewBox="0 0 24 24"><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"></path><rect x="8" y="2" width="8" height="4" rx="1" ry="1"></rect></svg>',
+    share: '<svg viewBox="0 0 24 24"><path d="M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8"></path><polyline points="16 6 12 2 8 6"></polyline><line x1="12" y1="2" x2="12" y2="15"></line></svg>',
+    import: '<svg viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg>',
     check: '<svg viewBox="0 0 24 24"><polyline points="20 6 9 17 4 12"></polyline></svg>',
     trash: '<svg viewBox="0 0 24 24"><polyline points="3 6 5 6 21 6"></polyline><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"></path><path d="M10 11v6"></path><path d="M14 11v6"></path><path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"></path></svg>',
     speaker: '<svg viewBox="0 0 24 24"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon><path d="M15.54 8.46a5 5 0 0 1 0 7.07"></path><path d="M19.07 4.93a10 10 0 0 1 0 14.14"></path></svg>',
@@ -1345,7 +1417,7 @@
     buildSettingsSnapshot, persistSettings, readNavState, saveNavState, recordChatScrollPosition, flushPendingPersistence, sanitizeChatForDB, persistChat,
     pruneUsageLog24h, recordUsageEntry, normalizeResetTimestampMs, captureRateLimitHeaders,
     getTtsProfile, clampTtsServerSpeed, clampTtsTemperature, clampTtsTopP, clampTtsTopK,
-    normalizeTtsSeed, normalizeAiHistoryAccess, clampDspBipolar20, clampDspCompressorPercent, normalizeVoiceSamples, normalizeVoicePreset,
+    normalizeTtsSeed, normalizeAiHistoryAccess, clampDspBipolar20, clampDspCompressorPercent, normalizeVoiceSamples, normalizeVoicePreset, isVoiceDraftDirty,
     ttsModelSupportsSamplingParams, getActiveTtsSamplingParams, formatTtsSamplingKey,
     formatUsd3, formatCompactInt,
     clearWindowSelection, isEditableTarget,

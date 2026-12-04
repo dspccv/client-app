@@ -8,19 +8,27 @@
     modelBtnLabel, thinkingBtnLabel,
     personaDockBtn, audioDockBtn, autoTtsBtn,
     audioPanel, saveVoicePresetBtn,
-    ttsSelectLabel, voiceSelectLabel, sttSelectLabel, morphSelectLabel,
+    ttsSelectLabel, voiceSelectLabel,
     speedSlider, pitchSlider, speedVal, pitchVal,
     personaPanel, savePersonaPresetBtn, personaNameInput, personaTextareaWrap,
     personaInstructionsInput, clearPersonaBtn,
     popoverBackdrop, popoverMenu, drawer, measureCtx
   } = dom;
-  const { TTS_MODELS, STT_MODELS, MORPH_MODES, ICONS } = cfg;
+  const { TTS_MODELS, ICONS } = cfg;
+  /* ARCHIVED: STT & Morph catalogs
+  const { STT_MODELS, MORPH_MODES } = cfg;
+  const { sttSelectLabel, morphSelectLabel } = dom;
+  */
   const {
     persistSettings,
-    getTtsProfile, clampTtsServerSpeed, clampTtsTemperature, clampTtsTopP, clampTtsTopK,
+    getTtsProfile, clampTtsTemperature, clampTtsTopP, clampTtsTopK,
     normalizeTtsSeed, clampDspBipolar20, clampDspCompressorPercent, normalizeVoicePreset,
-    formatUsd3, formatCompactInt, showToast, escapeHtml, isEditableTarget
+    isVoiceDraftDirty,
+    formatUsd3, formatCompactInt, showToast, escapeHtml, isEditableTarget, clearWindowSelection
   } = core;
+  /* ARCHIVED: Server speed clamp
+  const { clampTtsServerSpeed } = core;
+  */
 
   /* =========================================================================
      iOS OVERLAY KEYBOARD & FLOATING PANEL POSITIONING
@@ -34,6 +42,8 @@
   bottomDock.style.bottom = '0px';
   floatingPanelsLayer.style.position = 'absolute';
   floatingPanelsLayer.style.inset = '0px';
+
+  const audioPanelScrollEl = document.getElementById('audioPanelScroll');
 
   const FEED_DEFAULT_PAD_BOTTOM = 38;
   let baseViewportHeight = Math.max(
@@ -119,7 +129,6 @@
       return;
     }
 
-    // Small shifts get a noticeably unhurried, silky S-curve so they never feel like a twitch
     const isSmall = dist < 140;
     const duration = isSmall
       ? Math.round(350 + (dist / 140) * 60)
@@ -214,7 +223,6 @@
     }
     if (lastPanelsMaxHPx !== maxH) {
       lastPanelsMaxHPx = maxH;
-      if (audioPanel) audioPanel.style.maxHeight = `${maxH}px`;
       if (personaPanel) personaPanel.style.maxHeight = `${maxH}px`;
     }
   }
@@ -251,6 +259,7 @@
     bottomDock.style.paddingBottom = '';
     chatFeed.style.removeProperty('--feed-bottom');
     if (audioPanel) audioPanel.style.paddingBottom = '';
+    if (audioPanelScrollEl) audioPanelScrollEl.style.paddingBottom = '';
     if (personaPanel) personaPanel.style.paddingBottom = '';
     if (drawer) drawer.style.paddingBottom = '';
 
@@ -321,7 +330,6 @@
     const kbHeight = Math.max(0, Math.round(fullH - vh));
     const isKbOpen = kbHeight > 100 && hasEditableFocus;
 
-    // Never shrink or push #appShell under the iOS status bar
     if (appShell.style.height !== '') appShell.style.height = '';
     if (appShell.style.top !== '0px') appShell.style.top = '0px';
 
@@ -356,10 +364,10 @@
     const inChatFeed = Boolean(chatFeed && activeEl && chatFeed.contains(activeEl));
 
     if (inChatInput) {
-      // Main composer sits at the bottom edge -> lift only #bottomDock above keyboard
       cancelEditScrollAnim(true);
       kbPanelLift = 0;
       if (audioPanel) audioPanel.style.paddingBottom = '';
+      if (audioPanelScrollEl) audioPanelScrollEl.style.paddingBottom = '';
       if (personaPanel) personaPanel.style.paddingBottom = '';
       if (drawer) drawer.style.paddingBottom = '';
 
@@ -378,7 +386,6 @@
       return;
     }
 
-    // For ALL other inputs: keyboard overlays #bottomDock; #bottomDock stays anchored at bottom: 0
     bottomDock.style.bottom = '0px';
     bottomDock.style.paddingBottom = '';
     if (lastFeedBottomPx !== null) {
@@ -391,35 +398,43 @@
     if (activePanel) {
       cancelEditScrollAnim(true);
       if (drawer) drawer.style.paddingBottom = '';
-      const otherPanel = activePanel === audioPanel ? personaPanel : audioPanel;
-      if (otherPanel) otherPanel.style.paddingBottom = '';
 
-      const maxNormalH = Math.max(160, Math.round(fullH - normalBottom - safeTop - 10));
-      applyPanelsBounds(normalBottom + kbPanelLift, fullH);
+      if (activePanel === audioPanel) {
+        kbPanelLift = 0;
+        if (personaPanel) personaPanel.style.paddingBottom = '';
+        applyPanelsBounds(normalBottom, fullH);
+        const scrollHost = audioPanelScrollEl || audioPanel;
+        const extraPad = Math.max(20, kbHeight - normalBottom + 28);
+        scrollHost.style.paddingBottom = `${extraPad}px`;
+        scrollContainerToRevealEl(scrollHost, activeEl, safeTop + 52, safeBottom);
+      } else {
+        if (audioPanelScrollEl) audioPanelScrollEl.style.paddingBottom = '';
+        const maxNormalH = Math.max(160, Math.round(fullH - normalBottom - safeTop - 10));
+        applyPanelsBounds(normalBottom + kbPanelLift, fullH);
 
-      const rect = activeEl.getBoundingClientRect();
-      const overlap = Math.ceil(rect.bottom - safeBottom);
+        const rect = activeEl.getBoundingClientRect();
+        const overlap = Math.ceil(rect.bottom - safeBottom);
 
-      if (overlap > 0) {
-        const isTallPanel = activePanel.scrollHeight > activePanel.clientHeight + 2 || activePanel.offsetHeight >= maxNormalH - 20;
-        if (isTallPanel) {
-          // Tall scrollable panel (e.g. #audioPanel): keep panel frame still, add inner scroll clearance & scroll field into view
-          const extraPad = Math.max(12, kbHeight - normalBottom + 28);
-          activePanel.style.paddingBottom = `${extraPad}px`;
-          scrollContainerToRevealEl(activePanel, activeEl, safeTop + 6, safeBottom);
-        } else {
-          // Compact panel (e.g. #personaPanel): lift only by the exact covered amount, capped below status bar
-          const maxLift = Math.max(0, kbHeight + 10 - normalBottom);
-          kbPanelLift = Math.min(maxLift, kbPanelLift + overlap);
-          applyPanelsBounds(normalBottom + kbPanelLift, fullH);
+        if (overlap > 0) {
+          const isTallPanel = activePanel.scrollHeight > activePanel.clientHeight + 2 || activePanel.offsetHeight >= maxNormalH - 20;
+          if (isTallPanel) {
+            const extraPad = Math.max(12, kbHeight - normalBottom + 28);
+            activePanel.style.paddingBottom = `${extraPad}px`;
+            scrollContainerToRevealEl(activePanel, activeEl, safeTop + 6, safeBottom);
+          } else {
+            const maxLift = Math.max(0, kbHeight + 10 - normalBottom);
+            kbPanelLift = Math.min(maxLift, kbPanelLift + overlap);
+            applyPanelsBounds(normalBottom + kbPanelLift, fullH);
+            scrollContainerToRevealEl(activePanel, activeEl, safeTop + 6, safeBottom);
+          }
+        } else if (rect.top < safeTop + 6) {
           scrollContainerToRevealEl(activePanel, activeEl, safeTop + 6, safeBottom);
         }
-      } else if (rect.top < safeTop + 6) {
-        scrollContainerToRevealEl(activePanel, activeEl, safeTop + 6, safeBottom);
       }
     } else {
       kbPanelLift = 0;
       if (audioPanel) audioPanel.style.paddingBottom = '';
+      if (audioPanelScrollEl) audioPanelScrollEl.style.paddingBottom = '';
       if (personaPanel) personaPanel.style.paddingBottom = '';
       applyPanelsBounds(normalBottom, fullH);
 
@@ -678,6 +693,9 @@
   function setBottomPanel(nextPanel) {
     if (state.micState !== 'idle' && nextPanel !== null) return;
 
+    if (isVoicePresetContextMenuOpen()) {
+      closeVoicePresetContextMenu();
+    }
     if (state.openPopover) {
       closePopover();
     }
@@ -737,7 +755,7 @@
     popoverMenu.style.maxHeight = '';
     popoverMenu.classList.remove('open', 'drop-up', 'gemini-model-menu', 'selector-menu', 'info-popover');
     popoverBackdrop.classList.remove('visible');
-    document.querySelectorAll('.gemini-model-trigger.open, .panel-select-btn.open').forEach((el) => {
+    document.querySelectorAll('.gemini-model-trigger.open, .panel-select-btn.open, .audio-preset-btn.open, .audio-select-btn.open').forEach((el) => {
       el.classList.remove('open');
     });
     document.querySelectorAll('.msg-icon-btn.info-open').forEach((el) => {
@@ -914,6 +932,10 @@
   function openPopover(type, anchorEl, payload = null) {
     if (state.micState !== 'idle') return;
 
+    if (isVoicePresetContextMenuOpen()) {
+      closeVoicePresetContextMenu();
+    }
+
     if (type === 'info' && state.openPopover === 'info' && state.openInfoMsgId === payload.id) {
       closePopover();
       return;
@@ -961,7 +983,7 @@
       });
       html += '</div>';
       popoverMenu.innerHTML = html;
-      positionPopover(anchorEl, { align: 'left', dropUp: false, autoFlip: true, matchWidth: true });
+      positionPopover(anchorEl, { align: 'center', dropUp: false, autoFlip: true, matchWidth: true });
 
       popoverMenu.querySelectorAll('[data-select-voice-preset]').forEach((btn) => {
         btn.addEventListener('click', () => {
@@ -985,18 +1007,20 @@
       });
       html += '</div>';
       popoverMenu.innerHTML = html;
-      positionPopover(anchorEl, { align: 'left', dropUp: true, matchWidth: true });
+      positionPopover(anchorEl, { align: 'right', dropUp: false, autoFlip: true, matchWidth: true });
 
       popoverMenu.querySelectorAll('[data-select-tts]').forEach((btn) => {
         btn.addEventListener('click', () => {
           state.ttsId = btn.dataset.selectTts;
+          state.voiceDraft.ttsId = state.ttsId;
+          /* ARCHIVED: Server speed clamp on TTS change
           state.voiceDraft.serverSpeed = clampTtsServerSpeed(state.voiceDraft.serverSpeed, state.ttsId);
+          */
           state.voiceDraft.temperature = clampTtsTemperature(state.voiceDraft.temperature, state.ttsId);
           state.voiceDraft.topP = clampTtsTopP(state.voiceDraft.topP, state.ttsId);
           state.voiceDraft.topK = clampTtsTopK(state.voiceDraft.topK, state.ttsId);
           APP.tts.ensureValidVoice();
           syncAudioPanelUI();
-          syncFloatingPanelsPosition();
           persistSettings();
           closePopover();
         });
@@ -1023,17 +1047,19 @@
       });
       html += '</div>';
       popoverMenu.innerHTML = html;
-      positionPopover(anchorEl, { align: 'left', dropUp: true, matchWidth: true });
+      positionPopover(anchorEl, { align: 'right', dropUp: false, autoFlip: true, matchWidth: true });
 
       popoverMenu.querySelectorAll('[data-select-voice]').forEach((btn) => {
         btn.addEventListener('click', () => {
           state.voiceDraft.voice = btn.dataset.selectVoice;
           syncAudioPanelUI();
+          persistSettings();
           closePopover();
         });
       });
     }
 
+    /* ARCHIVED: STT & Morph popovers
     if (type === 'stt') {
       anchorEl.classList.add('open');
       popoverMenu.classList.add('selector-menu');
@@ -1094,6 +1120,7 @@
         });
       });
     }
+    */
 
     if (type === 'info' && payload) {
       state.openInfoMsgId = payload.id;
@@ -1192,9 +1219,16 @@
     }
   }
 
+  let voicePresetSuppressClickUntil = 0;
+
   document.querySelectorAll('[data-popover]').forEach((btn) => {
     btn.addEventListener('click', (e) => {
       if (state.micState !== 'idle') return;
+      if (btn.id === 'voicePresetSelectBtn' && Date.now() < voicePresetSuppressClickUntil) {
+        e.preventDefault();
+        e.stopPropagation();
+        return;
+      }
       e.stopPropagation();
       openPopover(btn.dataset.popover, btn);
     });
@@ -1364,6 +1398,7 @@
   function openConfirmDialog(opts = {}) {
     if (state.micState !== 'idle') return;
     ensureConfirmModal();
+    closeVoicePresetContextMenu();
     closePopover();
     if (isEditableTarget(document.activeElement) && typeof document.activeElement.blur === 'function') {
       document.activeElement.blur();
@@ -1386,6 +1421,8 @@
         APP.feed.closeLightbox();
       } else if (isConfirmOpen()) {
         closeConfirmDialog();
+      } else if (isVoicePresetContextMenuOpen()) {
+        closeVoicePresetContextMenu();
       } else if (state.contextMenuChatId) {
         if (APP.drawer) APP.drawer.closeContextMenu();
       } else if (state.openPopover) {
@@ -1401,60 +1438,76 @@
   });
 
   /* =========================================================================
-     4B. AUDIO PANEL: PRESET DROPDOWN TOOLBAR + PER-MODEL DYNAMIC VISIBILITY
-     Layout (IMG_8140):
-       [Preset v] [Trash] [Copy (i+1)] [Save]
-       Name -> TTS -> Voice / (Voice ID -> Samples [+] -> Script) -> Seed
-       Speed -> Pitch -> Temperature -> Top P -> Top K (all in .vp-sliders)
-       [STT / Morph dark sub-section]
+     4B. FULL-SCREEN AUDIO (PERSONA VOICE) PANEL
      ========================================================================= */
   let audioPanelBuilt = false;
   let voicePresetSelectBtn = null;
   let voicePresetSelectLabel = null;
-  let deleteVoicePresetBtn = null;
-  let copyVoicePresetBtn = null;
+  let presetSettingsAccordionBtn = null;
+  let presetSettingsCollapse = null;
   let voicePresetNameInput = null;
-  let voiceSelectRowEl = null;
+  let audioVoiceRowEl = null;
   let voiceSelectBtnEl = null;
+  let audioProviderFieldsEl = null;
+  let audioSlidersContainerEl = null;
+  let audioActionBarEl = null;
+  let resetVoicePresetBtn = null;
+
   let ttsVoiceIdRow = null;
   let ttsVoiceIdInput = null;
-  let ttsSamplesRow = null;
-  let ttsSamplesFieldEl = null;
-  let ttsSamplesFileInput = null;
+  let customSampleAccordionEl = null;
+  let customSampleAccordionBtn = null;
+  let customSampleCollapseEl = null;
+  let customSampleBadgeEl = null;
+  let ttsSamplesListEl = null;
   let ttsSamplesAddBtn = null;
-  let ttsTranscriptRow = null;
+  let ttsSamplesFileInput = null;
+  let ttsTranscriptWrap = null;
   let ttsSampleTranscriptInput = null;
+  let ttsScriptClearBtn = null;
+  let ttsScriptPasteBtn = null;
   let ttsSeedRow = null;
   let ttsSeedInput = null;
-  let ttsServerSpeedRow = null;
-  let ttsServerSpeedSlider = null;
-  let ttsServerSpeedVal = null;
-  let ttsTempRow = null;
+
+  let voicePresetCtxBackdropEl = null;
+  let voicePresetCtxMenuEl = null;
+  let voicePresetLongPressPointerDown = false;
+  let voicePresetCtxIgnoreBackdropUntil = 0;
+
+  let ttsTempBlock = null;
   let ttsTempSlider = null;
   let ttsTempVal = null;
-  let ttsTopPRow = null;
+  let ttsTempMinEl = null;
+  let ttsTempMaxEl = null;
+  let ttsTopPBlock = null;
   let ttsTopPSlider = null;
   let ttsTopPVal = null;
-  let ttsTopKRow = null;
+  let ttsTopKBlock = null;
   let ttsTopKSlider = null;
   let ttsTopKVal = null;
-  let dspControlsWrap = null;
+
+  let dspAccordionBtn = null;
+  let dspAccordionCollapse = null;
+  let dspAccordionBody = null;
   let dspFilterToggleBtn = null;
   let dspFilterHintEl = null;
   let dspFilterBoxEl = null;
-  let dspSlidersWrap = null;
-  let dspReverbRow = null;
+  let dspReverbBlock = null;
   let dspReverbSlider = null;
   let dspReverbVal = null;
-  let dspEchoRow = null;
+  let dspEchoBlock = null;
   let dspEchoSlider = null;
   let dspEchoVal = null;
-  let dspCompRow = null;
+  let dspCompBlock = null;
   let dspCompSlider = null;
   let dspCompVal = null;
 
   const MAX_VOICE_SAMPLES = 3;
   const MAX_VOICE_SAMPLE_BYTES = 6 * 1024 * 1024;
+  const VOICE_PRESET_HOLD_MS = 450;
+  const VOICE_PRESET_MOVE_CANCEL_PX = 10;
+
+  const CLEAR_X_ICON = '<svg viewBox="0 0 24 24"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>';
 
   function injectAudioPanelExtraStyles() {
     if (document.getElementById('audioPanelExtraStyles')) return;
@@ -1464,195 +1517,228 @@
       #audioPanel .tts-hidden {
         display: none !important;
       }
-      #audioPanel .panel-field-label {
-        width: 62px;
+      #audioPanel .section-label {
+        cursor: pointer;
       }
-      #audioPanel .voice-toolbar {
-        display: flex;
-        align-items: center;
-        gap: 7px;
-        width: 100%;
+      #voicePresetSelectBtn {
+        -webkit-touch-callout: none;
+        -webkit-user-select: none;
+        user-select: none;
       }
-      #audioPanel .voice-preset-dropdown {
-        flex: 1;
-        min-width: 0;
-        height: 38px;
-        padding: 0 12px;
-        border-radius: 12px;
-        background-color: var(--menu-dark);
-        color: var(--menu-active-text);
-        font-size: 14.5px;
-        font-weight: 500;
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
-        gap: 8px;
-        transition: background-color 0.14s ease;
-      }
-      #audioPanel .voice-preset-dropdown span {
+      #audioPanel .audio-sample-name {
         min-width: 0;
         overflow: hidden;
         text-overflow: ellipsis;
         white-space: nowrap;
       }
-      #audioPanel .voice-preset-dropdown:active,
-      #audioPanel .voice-preset-dropdown.open {
-        background-color: var(--surface-composer);
-      }
-      #audioPanel .voice-preset-dropdown .chev {
-        width: 14px;
-        height: 14px;
-        flex-shrink: 0;
-        stroke: var(--text-chevron);
-        fill: none;
-        stroke-width: 2.1;
-        stroke-linecap: round;
-        stroke-linejoin: round;
-        transition: transform 0.16s ease;
-      }
-      #audioPanel .voice-preset-dropdown.open .chev {
-        transform: rotate(180deg);
-      }
-      #audioPanel .voice-icon-btn {
-        width: 38px;
-        height: 38px;
-        min-width: 38px;
-        flex-shrink: 0;
-        border-radius: 12px;
-        background-color: var(--surface-composer);
-        color: var(--menu-active-text);
-        display: inline-flex;
-        align-items: center;
-        justify-content: center;
-        transition: background-color 0.14s ease, opacity 0.14s ease, transform 0.1s ease;
-      }
-      #audioPanel .voice-icon-btn:active {
-        background-color: var(--composer-btn);
-        transform: scale(0.95);
-      }
-      #audioPanel .voice-icon-btn svg {
-        width: 16px;
-        height: 16px;
-        stroke: currentColor;
-        fill: none;
-        stroke-width: 1.9;
-        stroke-linecap: round;
-        stroke-linejoin: round;
-      }
-      #audioPanel .voice-icon-btn.is-danger {
-        color: #e2787d;
-      }
-      #audioPanel .voice-icon-btn:disabled {
-        opacity: 0.32;
-        pointer-events: none;
-      }
-      #audioPanel #saveVoicePresetBtn {
-        height: 38px;
-        padding: 0 15px;
-        border-radius: 12px;
-        font-size: 13.5px;
-        font-weight: 500;
-      }
-      #audioPanel .audio-text-input {
-        flex: 1;
-        min-width: 0;
-        height: 38px;
-        padding: 0 12px;
-        border-radius: 11px;
-        background-color: var(--menu-dark);
-        color: var(--text-input);
-        caret-color: var(--text-input);
-        font-size: 16px !important;
-        line-height: 1.3;
-      }
-      #audioPanel .audio-text-input::placeholder {
-        color: var(--text-placeholder);
-      }
-      #audioPanel .audio-samples-field {
-        flex: 1;
-        min-width: 0;
-        min-height: 38px;
-        padding: 5px 10px;
-        border-radius: 11px;
-        background-color: var(--menu-dark);
-        display: flex;
-        flex-wrap: wrap;
-        align-items: center;
-        gap: 6px;
-      }
-      #audioPanel .audio-samples-placeholder {
-        font-size: 14px;
-        color: var(--text-placeholder);
-        padding-left: 2px;
-        white-space: nowrap;
-        overflow: hidden;
-        text-overflow: ellipsis;
-      }
-      #audioPanel .tts-sample-chip {
-        display: inline-flex;
-        align-items: center;
-        gap: 5px;
-        max-width: 100%;
-        padding: 3px 6px 3px 9px;
-        border-radius: 9999px;
-        background-color: var(--surface-composer);
-        color: var(--menu-active-text);
-        font-size: 12px;
-      }
-      #audioPanel .tts-sample-chip-name {
-        overflow: hidden;
-        text-overflow: ellipsis;
-        white-space: nowrap;
-        max-width: 128px;
-      }
-      #audioPanel .tts-sample-rm {
-        width: 17px;
-        height: 17px;
+      #audioPanel .audio-sample-rm {
+        width: 22px;
+        height: 22px;
         border-radius: 50%;
         background-color: var(--menu-bg);
         color: var(--menu-active-text);
-        font-size: 12px;
+        font-size: 14px;
         line-height: 1;
         display: inline-flex;
         align-items: center;
         justify-content: center;
         flex-shrink: 0;
       }
-      #audioPanel .audio-transcript-input {
+      #audioPanel .audio-sample-rm:active {
+        background-color: var(--composer-btn);
+      }
+      #audioPanel .audio-script-row {
+        display: flex;
+        align-items: stretch;
+        gap: 8px;
+        width: 100%;
+      }
+      #audioPanel .audio-script-row .audio-textarea {
         flex: 1;
         min-width: 0;
-        min-height: 38px;
-        max-height: 86px;
-        padding: 8px 12px;
-        border-radius: 11px;
-        background-color: var(--menu-dark);
-        color: var(--text-input);
-        caret-color: var(--text-input);
-        font-size: 16px !important;
-        line-height: 1.35;
-        resize: none;
-        overflow-y: auto;
-        -webkit-overflow-scrolling: touch;
       }
-      #audioPanel .audio-transcript-input::placeholder {
-        color: var(--text-placeholder);
-      }
-      #audioPanel .slider-head {
-        cursor: pointer;
-      }
-      #audioPanel .dsp-controls-group {
+      #audioPanel .audio-script-actions {
         display: flex;
         flex-direction: column;
+        gap: 6px;
+        flex-shrink: 0;
+      }
+      #audioPanel .audio-script-icon-btn {
+        width: 36px;
+        height: 36px;
+        border-radius: 10px;
+        background-color: var(--surface-composer, #2e3038);
+        color: var(--menu-active-text, #e3e3e3);
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        flex-shrink: 0;
+        transition: background-color 0.14s ease, opacity 0.14s ease, transform 0.1s ease;
+      }
+      #audioPanel .audio-script-icon-btn svg {
+        width: 17px;
+        height: 17px;
+        stroke: currentColor;
+        fill: none;
+        stroke-width: 1.9;
+        stroke-linecap: round;
+        stroke-linejoin: round;
+      }
+      #audioPanel .audio-script-icon-btn:active:not(:disabled) {
+        background-color: var(--composer-btn, #3e414c);
+        transform: scale(0.95);
+      }
+      #audioPanel .audio-script-icon-btn:disabled {
+        opacity: 0.36;
+        pointer-events: none;
+      }
+      #audioPanel .audio-dsp-check-btn {
+        width: 24px;
+        height: 24px;
+        border-radius: 7px;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        flex-shrink: 0;
+      }
+      #audioPanel .audio-dsp-check-box {
+        width: 18px;
+        height: 18px;
+        border-radius: 5px;
+        background-color: var(--bg-checkbox-off);
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        transition: background-color 0.14s ease;
+      }
+      #audioPanel .audio-dsp-check-box svg {
+        width: 11px;
+        height: 11px;
+        stroke: var(--pill-light-text);
+        fill: none;
+        stroke-width: 2.8;
+        stroke-linecap: round;
+        stroke-linejoin: round;
+        opacity: 0;
+        transition: opacity 0.14s ease;
+      }
+      #audioPanel .audio-dsp-check-btn[aria-checked="true"] .audio-dsp-check-box {
+        background-color: var(--pill-light-bg);
+      }
+      #audioPanel .audio-dsp-check-btn[aria-checked="true"] .audio-dsp-check-box svg {
+        opacity: 1;
+      }
+      #audioPanel .audio-nested-title-wrap {
+        display: inline-flex;
+        align-items: center;
         gap: 8px;
+        min-width: 0;
       }
-      #audioPanel .dsp-sliders-wrap {
-        display: grid;
-        grid-template-columns: repeat(2, minmax(0, 1fr));
-        gap: 10px;
-        padding: 2px 2px 0;
+      #audioPanel .audio-nested-hint {
+        font-size: 12px;
+        font-weight: 400;
+        color: var(--text-meta);
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
       }
-      #audioPanel .dsp-sliders-wrap .dsp-slider-full {
-        grid-column: 1 / -1;
+      .voice-preset-ctx-backdrop {
+        position: absolute;
+        inset: 0;
+        z-index: 88;
+        background: rgba(0, 0, 0, 0.36);
+        backdrop-filter: blur(2px);
+        -webkit-backdrop-filter: blur(2px);
+        opacity: 0;
+        visibility: hidden;
+        pointer-events: none;
+        transition: opacity 0.16s ease, visibility 0s linear 0.18s;
+      }
+      .voice-preset-ctx-backdrop.visible {
+        opacity: 1;
+        visibility: visible;
+        pointer-events: auto;
+        transition: opacity 0.16s ease, visibility 0s linear 0s;
+      }
+      .voice-preset-ctx-menu {
+        position: absolute;
+        z-index: 89;
+        width: 226px;
+        padding: 6px;
+        border-radius: 16px;
+        background-color: rgba(34, 36, 42, 0.94);
+        backdrop-filter: blur(22px);
+        -webkit-backdrop-filter: blur(22px);
+        box-shadow: 0 18px 46px rgba(0, 0, 0, 0.72);
+        display: flex;
+        flex-direction: column;
+        gap: 2px;
+        opacity: 0;
+        visibility: hidden;
+        pointer-events: none;
+        transform-origin: top center;
+        transform: scale(0.92);
+        transition: opacity 0.16s ease, transform 0.18s cubic-bezier(0.22, 1, 0.36, 1), visibility 0s linear 0.18s;
+      }
+      .voice-preset-ctx-menu.open {
+        opacity: 1;
+        visibility: visible;
+        pointer-events: auto;
+        transform: scale(1);
+        transition: opacity 0.16s ease, transform 0.18s cubic-bezier(0.22, 1, 0.36, 1), visibility 0s linear 0s;
+      }
+      .voice-preset-ctx-menu .vp-ctx-item {
+        width: 100%;
+        min-height: 40px;
+        padding: 0 12px;
+        border-radius: 11px;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+        font-size: 15px;
+        font-weight: 400;
+        color: var(--menu-active-text, #e8eaef);
+        text-align: left;
+        background-color: transparent;
+        transition: background-color 0.12s ease, opacity 0.12s ease;
+      }
+      .voice-preset-ctx-menu .vp-ctx-item:active:not(:disabled) {
+        background-color: rgba(255, 255, 255, 0.1);
+      }
+      .voice-preset-ctx-menu .vp-ctx-item.is-danger {
+        color: #ff6b6b;
+      }
+      .voice-preset-ctx-menu .vp-ctx-item.is-stub {
+        color: var(--text-level, #8e9196);
+        opacity: 0.78;
+      }
+      .voice-preset-ctx-menu .vp-ctx-item:disabled,
+      .voice-preset-ctx-menu .vp-ctx-item.is-disabled {
+        opacity: 0.34;
+        pointer-events: none;
+      }
+      .voice-preset-ctx-menu .vp-ctx-icon {
+        width: 17px;
+        height: 17px;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        flex-shrink: 0;
+      }
+      .voice-preset-ctx-menu .vp-ctx-icon svg {
+        width: 17px;
+        height: 17px;
+        stroke: currentColor;
+        fill: none;
+        stroke-width: 1.9;
+        stroke-linecap: round;
+        stroke-linejoin: round;
+      }
+      .voice-preset-ctx-menu .ctx-divider {
+        height: 1px;
+        margin: 4px 8px;
+        background-color: rgba(255, 255, 255, 0.09);
       }
     `;
     document.head.appendChild(st);
@@ -1688,12 +1774,10 @@
           ? overrideName
           : (voicePresetNameInput ? voicePresetNameInput.value : state.voiceDraft.name),
         ttsId: state.ttsId,
-        serverSpeed: clampTtsServerSpeed(state.voiceDraft.serverSpeed, state.ttsId),
         voiceId: ttsVoiceIdInput ? ttsVoiceIdInput.value : state.voiceDraft.voiceId,
         samples: rawSamples,
         sampleTranscript: ttsSampleTranscriptInput ? ttsSampleTranscriptInput.value : state.voiceDraft.sampleTranscript,
         seed: ttsSeedInput ? ttsSeedInput.value : state.voiceDraft.seed,
-        morphId: state.morphId || 'off',
         dspFilter: Boolean(state.voiceDraft && state.voiceDraft.dspFilter),
         dspReverb: clampDspBipolar20(state.voiceDraft && state.voiceDraft.dspReverb),
         dspEcho: clampDspBipolar20(state.voiceDraft && state.voiceDraft.dspEcho),
@@ -1703,20 +1787,20 @@
     );
   }
 
-  function buildIncrementedPresetName(currentRawName) {
-    const cleaned = String(currentRawName || '').trim() || getPresetDisplayName(state.activeVoicePreset) || 'Voice';
-    const existingLower = new Set(
-      Object.keys(state.voicePresets || {}).map((k) => getPresetDisplayName(k).toLowerCase())
-    );
-    const suffixMatch = cleaned.match(/^(.*?)\s*\((\d+)\)$/);
-    const base = suffixMatch ? (suffixMatch[1].trim() || cleaned) : cleaned;
-    let idx = suffixMatch ? (parseInt(suffixMatch[2], 10) + 1) : 1;
-    let candidate = `${base} (${idx})`;
-    while (existingLower.has(candidate.toLowerCase())) {
-      idx += 1;
-      candidate = `${base} (${idx})`;
+  function scheduleLiveDspRepatch(immediate = false) {
+    if (!state.ttsPlayingMsgId || !state.ttsCurrentChunk) return;
+    if (state.ttsPaused) {
+      state.ttsPitchChangedWhilePaused = true;
+      return;
     }
-    return candidate.slice(0, 32);
+    clearTimeout(state.ttsPitchRepatchTimer);
+    if (immediate) {
+      APP.tts.repatchPitch();
+    } else {
+      state.ttsPitchRepatchTimer = setTimeout(() => {
+        APP.tts.repatchPitch();
+      }, 140);
+    }
   }
 
   function selectVoicePresetByKey(key) {
@@ -1727,54 +1811,354 @@
       state.ttsId = saved.ttsId;
     }
     state.voiceDraft = normalizeVoicePreset(saved, saved);
-    state.morphId = state.voiceDraft.morphId || 'off';
+    state.voiceDraft.ttsId = state.ttsId;
     APP.tts.ensureValidVoice();
     syncAudioPanelUI();
-    syncFloatingPanelsPosition();
     APP.tts.applyLiveSpeed();
-    if (state.ttsPlayingMsgId && state.ttsCurrentChunk) {
-      if (state.ttsPaused) state.ttsPitchChangedWhilePaused = true;
-      else APP.tts.repatchPitch();
+    scheduleLiveDspRepatch(true);
+    persistSettings(true);
+  }
+
+  function generateDuplicatePresetKeyAndName(baseName) {
+    const presets = state.voicePresets || {};
+    const keys = Object.keys(presets);
+    const existingNames = new Set(keys.map((k) => getPresetDisplayName(k).toLowerCase()));
+
+    let keyIdx = keys.length + 1;
+    let newKey = `Voice ${keyIdx}`;
+    while (Object.prototype.hasOwnProperty.call(presets, newKey)) {
+      keyIdx += 1;
+      newKey = `Voice ${keyIdx}`;
     }
-    persistSettings();
+
+    const cleanBase = String(baseName || 'Voice')
+      .trim()
+      .replace(/\s+copy(?:\s+\d+)?$/i, '')
+      .trim() || 'Voice';
+
+    let suffix = ' Copy';
+    let candidate = `${cleanBase.slice(0, Math.max(1, 32 - suffix.length)).trim()}${suffix}`;
+    let n = 2;
+    while (existingNames.has(candidate.toLowerCase())) {
+      suffix = ` Copy ${n}`;
+      candidate = `${cleanBase.slice(0, Math.max(1, 32 - suffix.length)).trim()}${suffix}`;
+      n += 1;
+    }
+
+    return { key: newKey, name: candidate };
   }
 
   function duplicateActiveVoicePreset() {
     if (state.micState !== 'idle') return;
-    const curName = (voicePresetNameInput ? voicePresetNameInput.value : state.voiceDraft.name).trim()
-      || getPresetDisplayName(state.activeVoicePreset);
-    const newName = buildIncrementedPresetName(curName);
-    const cloned = captureLiveVoiceDraft(newName);
-    const newKey = `vp-${Date.now()}-${Math.floor(Math.random() * 1000)}`;
+    const activeKey = state.activeVoicePreset;
+    const rawDraft = captureLiveVoiceDraft();
+    const baseName = (rawDraft.name && rawDraft.name.trim())
+      ? rawDraft.name.trim()
+      : getPresetDisplayName(activeKey);
+    const { key: newKey, name: newName } = generateDuplicatePresetKeyAndName(baseName);
 
-    state.voicePresets[newKey] = normalizeVoicePreset(cloned, cloned);
+    const clonedSaved = normalizeVoicePreset(
+      Object.assign({}, rawDraft, {
+        name: newName,
+        ttsId: state.ttsId
+      }),
+      rawDraft
+    );
+
+    state.voicePresets[newKey] = clonedSaved;
     state.activeVoicePreset = newKey;
-    state.voiceDraft = normalizeVoicePreset(cloned, cloned);
+    state.voiceDraft = normalizeVoicePreset(clonedSaved, clonedSaved);
+    state.voiceDraft.ttsId = state.ttsId;
 
+    APP.tts.ensureValidVoice();
     syncAudioPanelUI();
-    syncFloatingPanelsPosition();
+    APP.tts.applyLiveSpeed();
+    scheduleLiveDspRepatch(true);
     persistSettings(true);
-    showToast(`Создан: ${newName}`);
+    showToast(`Duplicated: ${newName}`);
   }
 
-  function deleteActiveVoicePreset() {
+  function requestDeleteActiveVoicePreset() {
     if (state.micState !== 'idle') return;
     const keys = Object.keys(state.voicePresets || {});
     if (keys.length <= 1) return;
 
-    const curKey = state.activeVoicePreset;
-    const curLabel = getPresetDisplayName(curKey);
-    const curIdx = keys.indexOf(curKey);
-    delete state.voicePresets[curKey];
+    const targetKey = state.activeVoicePreset;
+    if (!targetKey || !state.voicePresets[targetKey]) return;
+    const displayName = getPresetDisplayName(targetKey);
 
-    const remaining = Object.keys(state.voicePresets);
-    const nextKey = remaining[Math.max(0, Math.min(curIdx, remaining.length - 1))];
-    selectVoicePresetByKey(nextKey);
-    persistSettings(true);
-    showToast(`Удалён: ${curLabel}`);
+    openConfirmDialog({
+      title: `Delete "${displayName}"?`,
+      subtitle: 'This voice preset will be permanently removed.',
+      cancelLabel: 'Cancel',
+      confirmLabel: 'Delete',
+      danger: true,
+      onConfirm: () => {
+        const curKeys = Object.keys(state.voicePresets || {});
+        if (curKeys.length <= 1 || !state.voicePresets[targetKey]) return;
+        const idx = curKeys.indexOf(targetKey);
+        delete state.voicePresets[targetKey];
+        const remaining = Object.keys(state.voicePresets || {});
+        if (remaining.length === 0) return;
+        const nextKey = remaining[Math.min(Math.max(0, idx), remaining.length - 1)];
+        selectVoicePresetByKey(nextKey);
+        showToast(`Deleted: ${displayName}`);
+      }
+    });
   }
 
-  // Reliable iOS touch + desktop mouse double-tap detector on both <input type="range"> and .slider-head
+  function ensureVoicePresetContextMenu() {
+    if (voicePresetCtxMenuEl && voicePresetCtxBackdropEl) return;
+
+    voicePresetCtxBackdropEl = document.createElement('div');
+    voicePresetCtxBackdropEl.id = 'voicePresetCtxBackdrop';
+    voicePresetCtxBackdropEl.className = 'ctx-backdrop voice-preset-ctx-backdrop';
+    voicePresetCtxBackdropEl.addEventListener('click', (e) => {
+      e.stopPropagation();
+      if (voicePresetLongPressPointerDown || Date.now() < voicePresetCtxIgnoreBackdropUntil) return;
+      closeVoicePresetContextMenu();
+    });
+    voicePresetCtxBackdropEl.addEventListener('contextmenu', (e) => {
+      e.preventDefault();
+    });
+
+    voicePresetCtxMenuEl = document.createElement('div');
+    voicePresetCtxMenuEl.id = 'voicePresetCtxMenu';
+    voicePresetCtxMenuEl.className = 'ctx-menu ios-ctx-menu voice-preset-ctx-menu';
+    voicePresetCtxMenuEl.setAttribute('role', 'menu');
+    voicePresetCtxMenuEl.setAttribute('aria-label', 'Voice preset actions');
+    voicePresetCtxMenuEl.addEventListener('contextmenu', (e) => {
+      e.preventDefault();
+    });
+
+    appShell.appendChild(voicePresetCtxBackdropEl);
+    appShell.appendChild(voicePresetCtxMenuEl);
+  }
+
+  function isVoicePresetContextMenuOpen() {
+    return Boolean(voicePresetCtxMenuEl && voicePresetCtxMenuEl.classList.contains('open'));
+  }
+
+  function closeVoicePresetContextMenu() {
+    if (voicePresetCtxMenuEl) voicePresetCtxMenuEl.classList.remove('open');
+    if (voicePresetCtxBackdropEl) voicePresetCtxBackdropEl.classList.remove('visible');
+    if (voicePresetSelectBtn) voicePresetSelectBtn.classList.remove('ctx-active');
+  }
+
+  function openVoicePresetContextMenu(anchorEl) {
+    if (state.micState !== 'idle' || !anchorEl) return;
+    ensureVoicePresetContextMenu();
+    closePopover();
+
+    if (isEditableTarget(document.activeElement) && typeof document.activeElement.blur === 'function') {
+      document.activeElement.blur();
+    }
+
+    const keys = Object.keys(state.voicePresets || {});
+    const canDelete = keys.length > 1;
+
+    voicePresetCtxMenuEl.innerHTML = `
+      <button type="button" class="vp-ctx-item" role="menuitem" data-vp-action="duplicate">
+        <span>Duplicate</span>
+        <span class="vp-ctx-icon" aria-hidden="true">${ICONS.copy}</span>
+      </button>
+      <button type="button" class="vp-ctx-item is-danger${canDelete ? '' : ' is-disabled'}" role="menuitem" data-vp-action="delete"${canDelete ? '' : ' disabled aria-disabled="true"'}>
+        <span>Delete</span>
+        <span class="vp-ctx-icon" aria-hidden="true">${ICONS.trash}</span>
+      </button>
+      <div class="ctx-divider" role="separator"></div>
+      <button type="button" class="vp-ctx-item is-stub" role="menuitem" data-vp-action="import">
+        <span>Import</span>
+        <span class="vp-ctx-icon" aria-hidden="true">${ICONS.import}</span>
+      </button>
+      <button type="button" class="vp-ctx-item is-stub" role="menuitem" data-vp-action="paste-settings">
+        <span>Paste Settings</span>
+        <span class="vp-ctx-icon" aria-hidden="true">${ICONS.paste}</span>
+      </button>
+      <button type="button" class="vp-ctx-item is-stub" role="menuitem" data-vp-action="share">
+        <span>Share</span>
+        <span class="vp-ctx-icon" aria-hidden="true">${ICONS.share}</span>
+      </button>
+    `;
+
+    voicePresetCtxMenuEl.querySelectorAll('[data-vp-action]').forEach((itemBtn) => {
+      itemBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        if (itemBtn.disabled) return;
+        const action = itemBtn.dataset.vpAction;
+        closeVoicePresetContextMenu();
+        if (action === 'duplicate') {
+          duplicateActiveVoicePreset();
+        } else if (action === 'delete') {
+          requestDeleteActiveVoicePreset();
+        } else if (action === 'import') {
+          showToast('Import: coming soon');
+        } else if (action === 'paste-settings') {
+          showToast('Paste Settings: coming soon');
+        } else if (action === 'share') {
+          showToast('Share: coming soon');
+        }
+      });
+    });
+
+    const shellRect = appShell.getBoundingClientRect();
+    const rect = anchorEl.getBoundingClientRect();
+    const menuW = voicePresetCtxMenuEl.offsetWidth || 226;
+    const menuH = voicePresetCtxMenuEl.scrollHeight || voicePresetCtxMenuEl.offsetHeight || 230;
+    const gap = 8;
+    const topSafe = Math.max(12, Math.ceil(getTopSafeInsetPx()) + 8);
+    const bottomSafe = 16;
+
+    const spaceBelow = shellRect.bottom - rect.bottom - bottomSafe - gap;
+    const spaceAbove = rect.top - shellRect.top - topSafe - gap;
+    const openAbove = spaceBelow < menuH && spaceAbove > spaceBelow;
+
+    let topPx;
+    if (openAbove) {
+      topPx = Math.max(topSafe, Math.round(rect.top - shellRect.top - menuH - gap));
+      voicePresetCtxMenuEl.style.transformOrigin = 'bottom center';
+    } else {
+      topPx = Math.round(rect.bottom - shellRect.top + gap);
+      voicePresetCtxMenuEl.style.transformOrigin = 'top center';
+    }
+
+    const anchorCenterX = (rect.left - shellRect.left) + (rect.width / 2);
+    const leftPx = Math.max(12, Math.min(Math.round(anchorCenterX - menuW / 2), Math.round(shellRect.width - menuW - 12)));
+
+    voicePresetCtxMenuEl.style.top = `${topPx}px`;
+    voicePresetCtxMenuEl.style.left = `${leftPx}px`;
+
+    anchorEl.classList.add('ctx-active');
+    voicePresetCtxBackdropEl.classList.add('visible');
+    voicePresetCtxMenuEl.classList.add('open');
+  }
+
+  function attachVoicePresetLongPress(btnEl) {
+    if (!btnEl || btnEl._voicePresetLongPressBound) return;
+    btnEl._voicePresetLongPressBound = true;
+
+    let holdTimer = null;
+    let activePointerId = null;
+    let startX = 0;
+    let startY = 0;
+    let longPressFired = false;
+
+    const clearHoldTimer = () => {
+      if (holdTimer) {
+        clearTimeout(holdTimer);
+        holdTimer = null;
+      }
+    };
+
+    const endPointerTracking = () => {
+      clearHoldTimer();
+      activePointerId = null;
+      if (voicePresetLongPressPointerDown) {
+        voicePresetLongPressPointerDown = false;
+        voicePresetCtxIgnoreBackdropUntil = Date.now() + 260;
+      }
+      if (longPressFired) {
+        voicePresetSuppressClickUntil = Date.now() + 450;
+      }
+    };
+
+    btnEl.addEventListener('pointerdown', (e) => {
+      if (state.micState !== 'idle') return;
+      if (e.pointerType === 'mouse' && e.button !== 0) return;
+
+      clearHoldTimer();
+      activePointerId = e.pointerId;
+      startX = e.clientX;
+      startY = e.clientY;
+      longPressFired = false;
+      voicePresetLongPressPointerDown = false;
+      voicePresetSuppressClickUntil = 0;
+
+      holdTimer = setTimeout(() => {
+        holdTimer = null;
+        if (activePointerId === null || state.micState !== 'idle') return;
+        longPressFired = true;
+        voicePresetLongPressPointerDown = true;
+        voicePresetSuppressClickUntil = Date.now() + 1200;
+        clearWindowSelection();
+        try {
+          if (navigator.vibrate) navigator.vibrate(10);
+        } catch (_) {}
+        openVoicePresetContextMenu(btnEl);
+      }, VOICE_PRESET_HOLD_MS);
+    }, { passive: true });
+
+    btnEl.addEventListener('pointermove', (e) => {
+      if (activePointerId === null || e.pointerId !== activePointerId || !holdTimer) return;
+      if (Math.hypot(e.clientX - startX, e.clientY - startY) > VOICE_PRESET_MOVE_CANCEL_PX) {
+        clearHoldTimer();
+        activePointerId = null;
+      }
+    }, { passive: true });
+
+    btnEl.addEventListener('pointerup', (e) => {
+      if (activePointerId !== null && e.pointerId !== activePointerId) return;
+      endPointerTracking();
+    }, { passive: true });
+
+    btnEl.addEventListener('pointercancel', (e) => {
+      if (activePointerId !== null && e.pointerId !== activePointerId) return;
+      endPointerTracking();
+    }, { passive: true });
+
+    btnEl.addEventListener('pointerleave', (e) => {
+      if (e.pointerType === 'mouse' && holdTimer) {
+        clearHoldTimer();
+        activePointerId = null;
+      }
+    }, { passive: true });
+
+    window.addEventListener('pointerup', () => {
+      if (activePointerId !== null || voicePresetLongPressPointerDown) {
+        endPointerTracking();
+      }
+    }, { passive: true });
+
+    window.addEventListener('pointercancel', () => {
+      if (activePointerId !== null || voicePresetLongPressPointerDown) {
+        endPointerTracking();
+      }
+    }, { passive: true });
+
+    if (audioPanelScrollEl) {
+      audioPanelScrollEl.addEventListener('scroll', () => {
+        if (holdTimer) {
+          clearHoldTimer();
+          activePointerId = null;
+        }
+      }, { passive: true });
+    }
+
+    btnEl.addEventListener('contextmenu', (e) => {
+      e.preventDefault();
+    });
+
+    // Capture-phase guard guarantees normal dropdown never opens after hold-and-press
+    btnEl.addEventListener('click', (e) => {
+      if (longPressFired || Date.now() < voicePresetSuppressClickUntil) {
+        longPressFired = false;
+        voicePresetSuppressClickUntil = 0;
+        e.preventDefault();
+        e.stopPropagation();
+        e.stopImmediatePropagation();
+      }
+    }, true);
+  }
+
+  function toggleAccordion(btnEl, collapseEl) {
+    if (!btnEl || !collapseEl) return;
+    const nextOpen = !collapseEl.classList.contains('open');
+    btnEl.classList.toggle('open', nextOpen);
+    btnEl.setAttribute('aria-expanded', String(nextOpen));
+    collapseEl.classList.toggle('open', nextOpen);
+  }
+
+  // Reliable iOS touch + desktop mouse double-tap detector on both <input type="range"> and .section-label
   function attachDoubleTapReset(sliderEl, headEl, onReset) {
     let lastTapTs = 0;
     let lastTapX = 0;
@@ -1826,19 +2210,29 @@
     return () => Date.now() < ignoreNextInputUntil;
   }
 
-  function createSliderGroupEl(idPrefix, labelText, min, max, step, valText, onInput, onReset) {
-    const group = document.createElement('div');
-    group.className = 'slider-group';
+  function createAudioSliderBlock(opts) {
+    const {
+      idPrefix, labelText, min, max, step, valText, minLabel, maxLabel, onInput, onChange, onReset
+    } = opts;
+
+    const block = document.createElement('div');
+    block.className = 'audio-slider-block';
+    block.id = `${idPrefix}SliderBlock`;
+
     const head = document.createElement('div');
-    head.className = 'slider-head';
-    head.title = 'Двойной тап — сброс';
+    head.className = 'section-label';
+    head.title = 'Double-tap to reset';
     const lbl = document.createElement('span');
-    lbl.textContent = labelText;
+    lbl.textContent = `${labelText}:`;
     const strong = document.createElement('strong');
+    strong.className = 'section-label-val';
     strong.id = `${idPrefix}Val`;
     strong.textContent = valText;
     head.appendChild(lbl);
     head.appendChild(strong);
+
+    const card = document.createElement('div');
+    card.className = 'audio-slider-card';
 
     const input = document.createElement('input');
     input.type = 'range';
@@ -1849,58 +2243,76 @@
     input.step = String(step);
     input.setAttribute('aria-label', labelText);
 
+    const bounds = document.createElement('div');
+    bounds.className = 'slider-bounds';
+    const minSpan = document.createElement('span');
+    minSpan.textContent = minLabel !== undefined ? minLabel : String(min);
+    const maxSpan = document.createElement('span');
+    maxSpan.textContent = maxLabel !== undefined ? maxLabel : String(max);
+    bounds.appendChild(minSpan);
+    bounds.appendChild(maxSpan);
+
     const isResetLocked = attachDoubleTapReset(input, head, onReset);
     input.addEventListener('input', () => {
       if (isResetLocked()) return;
       onInput(parseFloat(input.value));
     });
+    if (typeof onChange === 'function') {
+      input.addEventListener('change', () => {
+        if (isResetLocked()) return;
+        onChange(parseFloat(input.value));
+      });
+    }
 
-    group.appendChild(head);
-    group.appendChild(input);
-    return { group, input, strong };
+    card.appendChild(input);
+    card.appendChild(bounds);
+    block.appendChild(head);
+    block.appendChild(card);
+    return { block, input, strong, minSpan, maxSpan };
   }
 
   function readAudioFileAsDataUrl(file) {
     return new Promise((resolve, reject) => {
       const reader = new FileReader();
       reader.onload = () => resolve(String(reader.result || ''));
-      reader.onerror = () => reject(new Error('Ошибка чтения аудио'));
+      reader.onerror = () => reject(new Error('Failed to read audio file'));
       reader.readAsDataURL(file);
     });
   }
 
-  function renderVoiceSamplesField() {
-    if (!ttsSamplesFieldEl) return;
+  function renderVoiceSamplesList() {
+    if (!ttsSamplesListEl) return;
     const samples = Array.isArray(state.voiceDraft.samples) ? state.voiceDraft.samples : [];
-    ttsSamplesFieldEl.innerHTML = '';
+    ttsSamplesListEl.innerHTML = '';
 
-    if (samples.length === 0) {
-      const ph = document.createElement('span');
-      ph.className = 'audio-samples-placeholder';
-      ph.textContent = 'MP3 / WAV samples...';
-      ttsSamplesFieldEl.appendChild(ph);
-      return;
+    if (customSampleBadgeEl) {
+      customSampleBadgeEl.textContent = samples.length > 0 ? `${samples.length}/${MAX_VOICE_SAMPLES}` : 'None';
     }
 
     samples.forEach((smp) => {
-      const chip = document.createElement('span');
-      chip.className = 'tts-sample-chip';
-      const kb = smp.size > 0 ? ` (${Math.max(1, Math.round(smp.size / 1024))}K)` : '';
-      chip.innerHTML = `<span class="tts-sample-chip-name">${escapeHtml(smp.name + kb)}</span>`;
+      const row = document.createElement('div');
+      row.className = 'audio-sample-row';
+      const kb = smp.size > 0 ? ` (${Math.max(1, Math.round(smp.size / 1024))} KB)` : '';
+      const nameEl = document.createElement('span');
+      nameEl.className = 'audio-sample-name';
+      nameEl.textContent = `${smp.name || 'sample.mp3'}${kb}`;
 
       const rmBtn = document.createElement('button');
       rmBtn.type = 'button';
-      rmBtn.className = 'tts-sample-rm';
+      rmBtn.className = 'audio-sample-rm';
       rmBtn.textContent = '×';
-      rmBtn.setAttribute('aria-label', 'Удалить сэмпл');
+      rmBtn.setAttribute('aria-label', 'Remove sample');
       rmBtn.addEventListener('click', (e) => {
         e.stopPropagation();
         if (state.micState !== 'idle') return;
         state.voiceDraft.samples = (state.voiceDraft.samples || []).filter((x) => x.id !== smp.id);
         syncAudioPanelUI();
+        persistSettings();
       });
-      chip.appendChild(rmBtn);
-      ttsSamplesFieldEl.appendChild(chip);
+
+      row.appendChild(nameEl);
+      row.appendChild(rmBtn);
+      ttsSamplesListEl.appendChild(row);
     });
   }
 
@@ -1912,25 +2324,25 @@
 
     for (let i = 0; i < files.length; i++) {
       if (state.voiceDraft.samples.length >= MAX_VOICE_SAMPLES) {
-        showToast(`Максимум ${MAX_VOICE_SAMPLES} сэмпла`);
+        showToast(`Maximum ${MAX_VOICE_SAMPLES} samples allowed`);
         break;
       }
       const f = files[i];
       if (!f) continue;
       if (f.size > MAX_VOICE_SAMPLE_BYTES) {
-        showToast(`${f.name}: больше 6 МБ`);
+        showToast(`${f.name}: exceeds 6 MB limit`);
         continue;
       }
       const mime = (f.type || '').toLowerCase();
       const okAudio = mime.startsWith('audio/') || /\.(?:mp3|wav|m4a|ogg|aac)$/i.test(f.name || '');
       if (!okAudio) {
-        showToast(`${f.name}: выберите MP3/WAV аудио`);
+        showToast(`${f.name}: select an MP3 or WAV file`);
         continue;
       }
       try {
         const dataUrl = await readAudioFileAsDataUrl(f);
         if (!/^data:audio\//i.test(dataUrl)) {
-          showToast(`${f.name}: неверный аудио формат`);
+          showToast(`${f.name}: invalid audio format`);
           continue;
         }
         state.voiceDraft.samples.push({
@@ -1941,14 +2353,42 @@
         });
         added += 1;
       } catch (_) {
-        showToast(`Не удалось прочитать ${f.name}`);
+        showToast(`Failed to read ${f.name}`);
       }
     }
 
     if (added > 0) {
       syncAudioPanelUI();
-      showToast(`Загружено сэмплов: ${state.voiceDraft.samples.length}`);
+      persistSettings();
+      showToast(`Loaded samples: ${state.voiceDraft.samples.length}`);
     }
+  }
+
+  function syncScriptActionButtons() {
+    const caps = getTtsProfile(state.ttsId).caps;
+    const isMicLocked = state.micState !== 'idle';
+    const supported = Boolean(caps.sampleTranscript);
+    const hasText = Boolean(ttsSampleTranscriptInput && ttsSampleTranscriptInput.value.length > 0);
+
+    if (ttsScriptClearBtn) {
+      const dis = !supported || isMicLocked || !hasText;
+      ttsScriptClearBtn.disabled = dis;
+      if (dis) ttsScriptClearBtn.setAttribute('aria-disabled', 'true');
+      else ttsScriptClearBtn.removeAttribute('aria-disabled');
+    }
+    if (ttsScriptPasteBtn) {
+      const dis = !supported || isMicLocked;
+      ttsScriptPasteBtn.disabled = dis;
+      if (dis) ttsScriptPasteBtn.setAttribute('aria-disabled', 'true');
+      else ttsScriptPasteBtn.removeAttribute('aria-disabled');
+    }
+  }
+
+  function syncAudioDirtyBar() {
+    if (!audioActionBarEl) return;
+    const saved = state.voicePresets && state.voicePresets[state.activeVoicePreset];
+    const dirty = isVoiceDraftDirty(state.voiceDraft, saved, state.ttsId);
+    audioActionBarEl.hidden = !dirty;
   }
 
   function ensureUnifiedAudioPanelFields() {
@@ -1956,471 +2396,507 @@
     audioPanelBuilt = true;
     injectAudioPanelExtraStyles();
 
-    const presetRow = document.getElementById('voicePresetGroup');
-    const slidersWrap = audioPanel.querySelector('.vp-sliders');
+    voicePresetSelectBtn = document.getElementById('voicePresetSelectBtn');
+    voicePresetSelectLabel = document.getElementById('voicePresetSelectLabel');
+    presetSettingsAccordionBtn = document.getElementById('presetSettingsAccordionBtn');
+    presetSettingsCollapse = document.getElementById('presetSettingsCollapse');
+    voicePresetNameInput = document.getElementById('voicePresetNameInput');
+    audioVoiceRowEl = document.getElementById('audioVoiceRow');
     voiceSelectBtnEl = document.getElementById('voiceSelectBtn');
-    voiceSelectRowEl = voiceSelectBtnEl ? voiceSelectBtnEl.closest('.panel-field-row') : null;
+    audioProviderFieldsEl = document.getElementById('audioProviderFields');
+    audioSlidersContainerEl = document.getElementById('audioSlidersContainer');
+    audioActionBarEl = document.getElementById('audioActionBar');
+    resetVoicePresetBtn = document.getElementById('resetVoicePresetBtn');
+    dspAccordionBtn = document.getElementById('dspAccordionBtn');
+    dspAccordionCollapse = document.getElementById('dspAccordionCollapse');
+    dspAccordionBody = document.getElementById('dspAccordionBody');
 
-    // 0. Rebuild top preset row into IMG_8140 toolbar: [Preset v] [Trash] [Copy] [Save]
-    if (presetRow) {
-      presetRow.classList.add('voice-toolbar');
-      presetRow.querySelectorAll('.panel-preset-btn').forEach((b) => b.remove());
+    attachVoicePresetLongPress(voicePresetSelectBtn);
 
-      voicePresetSelectBtn = document.createElement('button');
-      voicePresetSelectBtn.type = 'button';
-      voicePresetSelectBtn.id = 'voicePresetSelectBtn';
-      voicePresetSelectBtn.className = 'voice-preset-dropdown panel-select-btn';
-      voicePresetSelectBtn.dataset.popover = 'voicePreset';
-      voicePresetSelectBtn.setAttribute('aria-label', 'Выбрать пресет голоса');
-      voicePresetSelectBtn.innerHTML = '<span id="voicePresetSelectLabel">Voice 1</span><svg class="chev" viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9"></polyline></svg>';
-      voicePresetSelectLabel = voicePresetSelectBtn.querySelector('#voicePresetSelectLabel');
-      voicePresetSelectBtn.addEventListener('click', (e) => {
+    if (presetSettingsAccordionBtn && presetSettingsCollapse) {
+      presetSettingsAccordionBtn.addEventListener('click', () => {
         if (state.micState !== 'idle') return;
-        e.stopPropagation();
-        openPopover('voicePreset', voicePresetSelectBtn);
+        toggleAccordion(presetSettingsAccordionBtn, presetSettingsCollapse);
       });
-
-      deleteVoicePresetBtn = document.createElement('button');
-      deleteVoicePresetBtn.type = 'button';
-      deleteVoicePresetBtn.id = 'deleteVoicePresetBtn';
-      deleteVoicePresetBtn.className = 'voice-icon-btn is-danger';
-      deleteVoicePresetBtn.setAttribute('aria-label', 'Удалить пресет');
-      deleteVoicePresetBtn.innerHTML = ICONS.trash;
-      deleteVoicePresetBtn.addEventListener('click', deleteActiveVoicePreset);
-
-      copyVoicePresetBtn = document.createElement('button');
-      copyVoicePresetBtn.type = 'button';
-      copyVoicePresetBtn.id = 'copyVoicePresetBtn';
-      copyVoicePresetBtn.className = 'voice-icon-btn';
-      copyVoicePresetBtn.setAttribute('aria-label', 'Копировать пресет');
-      copyVoicePresetBtn.innerHTML = ICONS.copy;
-      copyVoicePresetBtn.addEventListener('click', duplicateActiveVoicePreset);
-
-      presetRow.insertBefore(voicePresetSelectBtn, saveVoicePresetBtn);
-      presetRow.insertBefore(deleteVoicePresetBtn, saveVoicePresetBtn);
-      presetRow.insertBefore(copyVoicePresetBtn, saveVoicePresetBtn);
     }
 
-    // Touch-safe double-tap reset directly on Speed & Pitch sliders and headers
-    if (speedSlider && speedSlider.parentElement) {
-      const sh = speedSlider.parentElement.querySelector('.slider-head');
-      speedSlider._isResetLocked = attachDoubleTapReset(speedSlider, sh, () => {
+    // Touch-safe double-tap reset on Speed (autosaves to active preset) & Pitch (draft only)
+    const speedHead = document.querySelector('#audioSpeedSection .section-label');
+    if (speedSlider) {
+      speedSlider._isResetLocked = attachDoubleTapReset(speedSlider, speedHead, () => {
         state.voiceDraft.speed = 1.00;
+        if (state.voicePresets[state.activeVoicePreset]) {
+          state.voicePresets[state.activeVoicePreset].speed = 1.00;
+        }
         syncAudioPanelUI();
         APP.tts.applyLiveSpeed();
+        persistSettings(true);
       });
     }
-    if (pitchSlider && pitchSlider.parentElement) {
-      const ph = pitchSlider.parentElement.querySelector('.slider-head');
-      pitchSlider._isResetLocked = attachDoubleTapReset(pitchSlider, ph, () => {
+
+    const pitchHead = document.querySelector('#pitchSliderBlock .section-label');
+    if (pitchSlider) {
+      pitchSlider._isResetLocked = attachDoubleTapReset(pitchSlider, pitchHead, () => {
         state.voiceDraft.pitch = 1.00;
         syncAudioPanelUI();
-        if (state.ttsPlayingMsgId && state.ttsCurrentChunk) {
-          if (state.ttsPaused) state.ttsPitchChangedWhilePaused = true;
-          else APP.tts.repatchPitch();
+        persistSettings();
+        scheduleLiveDspRepatch(true);
+      });
+    }
+
+    // Name input (updates draft + persists; Enter blurs)
+    if (voicePresetNameInput) {
+      voicePresetNameInput.addEventListener('input', () => {
+        state.voiceDraft.name = voicePresetNameInput.value;
+        syncAudioDirtyBar();
+        persistSettings();
+      });
+      voicePresetNameInput.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') {
+          e.preventDefault();
+          voicePresetNameInput.blur();
         }
       });
     }
 
-    // 1. Name row (right under toolbar, above TTS)
-    const nameRow = document.createElement('div');
-    nameRow.className = 'panel-field-row';
-    nameRow.innerHTML = '<label class="panel-field-label" for="voicePresetNameInput">Name:</label>';
-    voicePresetNameInput = document.createElement('input');
-    voicePresetNameInput.type = 'text';
-    voicePresetNameInput.id = 'voicePresetNameInput';
-    voicePresetNameInput.className = 'audio-text-input';
-    voicePresetNameInput.placeholder = 'Voice preset name';
-    voicePresetNameInput.setAttribute('enterkeyhint', 'done');
-    voicePresetNameInput.autocomplete = 'off';
-    voicePresetNameInput.addEventListener('input', () => {
-      state.voiceDraft.name = voicePresetNameInput.value;
-    });
-    voicePresetNameInput.addEventListener('keydown', (e) => {
-      if (e.key === 'Enter') {
-        e.preventDefault();
-        const trimmed = voicePresetNameInput.value.trim();
-        state.voiceDraft.name = trimmed;
-        if (state.voicePresets[state.activeVoicePreset]) {
-          state.voicePresets[state.activeVoicePreset].name = trimmed;
+    // Dynamic provider fields inside #audioProviderFields: Voice ID, Custom Sample nested accordion, Seed
+    if (audioProviderFieldsEl) {
+      // 1. Voice ID row
+      ttsVoiceIdRow = document.createElement('div');
+      ttsVoiceIdRow.className = 'audio-field-row';
+      ttsVoiceIdRow.id = 'ttsVoiceIdRow';
+      ttsVoiceIdRow.innerHTML = '<label class="audio-field-label" for="ttsVoiceIdInput">Voice ID</label>';
+      ttsVoiceIdInput = document.createElement('input');
+      ttsVoiceIdInput.type = 'text';
+      ttsVoiceIdInput.id = 'ttsVoiceIdInput';
+      ttsVoiceIdInput.className = 'audio-input';
+      ttsVoiceIdInput.placeholder = 'Reference ID';
+      ttsVoiceIdInput.autocomplete = 'off';
+      ttsVoiceIdInput.spellcheck = false;
+      ttsVoiceIdInput.addEventListener('input', () => {
+        state.voiceDraft.voiceId = ttsVoiceIdInput.value.trim();
+        syncAudioDirtyBar();
+        persistSettings();
+      });
+      ttsVoiceIdRow.appendChild(ttsVoiceIdInput);
+
+      // 2. Nested Custom Sample Accordion
+      customSampleAccordionEl = document.createElement('div');
+      customSampleAccordionEl.className = 'audio-nested-accordion';
+      customSampleAccordionEl.id = 'customSampleAccordion';
+
+      customSampleAccordionBtn = document.createElement('button');
+      customSampleAccordionBtn.type = 'button';
+      customSampleAccordionBtn.id = 'customSampleAccordionBtn';
+      customSampleAccordionBtn.className = 'audio-nested-trigger';
+      customSampleAccordionBtn.setAttribute('aria-expanded', 'false');
+      customSampleAccordionBtn.setAttribute('aria-controls', 'customSampleCollapse');
+      customSampleAccordionBtn.innerHTML = `
+        <span class="audio-nested-title-wrap">
+          <span>Custom Sample</span>
+          <span class="audio-nested-hint" id="customSampleBadge">None</span>
+        </span>
+        <svg class="chev" viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9"></polyline></svg>
+      `;
+      customSampleBadgeEl = customSampleAccordionBtn.querySelector('#customSampleBadge');
+
+      customSampleCollapseEl = document.createElement('div');
+      customSampleCollapseEl.className = 'audio-nested-collapse';
+      customSampleCollapseEl.id = 'customSampleCollapse';
+
+      const customSampleInner = document.createElement('div');
+      customSampleInner.className = 'audio-nested-inner';
+
+      const customSampleBody = document.createElement('div');
+      customSampleBody.className = 'audio-nested-body';
+      customSampleBody.id = 'customSampleBody';
+
+      const samplesRow = document.createElement('div');
+      samplesRow.className = 'audio-field-row';
+      samplesRow.innerHTML = '<span class="audio-field-label">Audio Files</span>';
+
+      ttsSamplesAddBtn = document.createElement('button');
+      ttsSamplesAddBtn.type = 'button';
+      ttsSamplesAddBtn.id = 'ttsSamplesAddBtn';
+      ttsSamplesAddBtn.className = 'audio-file-btn';
+      ttsSamplesAddBtn.textContent = '+ Add Sample';
+      ttsSamplesAddBtn.addEventListener('click', () => {
+        if (state.micState !== 'idle' || ttsSamplesAddBtn.disabled) return;
+        ttsSamplesFileInput.value = '';
+        ttsSamplesFileInput.click();
+      });
+
+      ttsSamplesFileInput = document.createElement('input');
+      ttsSamplesFileInput.type = 'file';
+      ttsSamplesFileInput.id = 'ttsSamplesFileInput';
+      ttsSamplesFileInput.accept = 'audio/mpeg,audio/mp3,audio/wav,.mp3,.wav';
+      ttsSamplesFileInput.multiple = true;
+      ttsSamplesFileInput.style.display = 'none';
+      ttsSamplesFileInput.addEventListener('change', () => {
+        if (ttsSamplesFileInput.files && ttsSamplesFileInput.files.length > 0) {
+          handleVoiceSamplesPicked(ttsSamplesFileInput.files);
         }
-        syncAudioPanelUI();
-        persistSettings(true);
-        voicePresetNameInput.blur();
-      }
-    });
-    nameRow.appendChild(voicePresetNameInput);
-    if (presetRow) presetRow.insertAdjacentElement('afterend', nameRow);
+        ttsSamplesFileInput.value = '';
+      });
 
-    // 2. Voice ID row (Fish Audio only, exact same style as Name)
-    ttsVoiceIdRow = document.createElement('div');
-    ttsVoiceIdRow.className = 'panel-field-row';
-    ttsVoiceIdRow.innerHTML = '<label class="panel-field-label" for="ttsVoiceIdInput">Voice ID:</label>';
-    ttsVoiceIdInput = document.createElement('input');
-    ttsVoiceIdInput.type = 'text';
-    ttsVoiceIdInput.id = 'ttsVoiceIdInput';
-    ttsVoiceIdInput.className = 'audio-text-input';
-    ttsVoiceIdInput.placeholder = 'Fish Audio reference_id';
-    ttsVoiceIdInput.autocomplete = 'off';
-    ttsVoiceIdInput.spellcheck = false;
-    ttsVoiceIdInput.addEventListener('input', () => {
-      state.voiceDraft.voiceId = ttsVoiceIdInput.value.trim();
-    });
-    ttsVoiceIdRow.appendChild(ttsVoiceIdInput);
+      samplesRow.appendChild(ttsSamplesAddBtn);
+      samplesRow.appendChild(ttsSamplesFileInput);
 
-    // 3. Samples row (Fish Audio only: dark field + square '+' button matching toolbar style)
-    ttsSamplesRow = document.createElement('div');
-    ttsSamplesRow.className = 'panel-field-row';
-    ttsSamplesRow.innerHTML = '<span class="panel-field-label">Samples:</span>';
+      ttsSamplesListEl = document.createElement('div');
+      ttsSamplesListEl.className = 'audio-samples-list';
+      ttsSamplesListEl.id = 'ttsSamplesList';
 
-    ttsSamplesFieldEl = document.createElement('div');
-    ttsSamplesFieldEl.className = 'audio-samples-field';
-    ttsSamplesFieldEl.id = 'ttsSamplesList';
+      const overrideNote = document.createElement('div');
+      overrideNote.className = 'audio-override-note';
+      overrideNote.textContent = 'Loaded samples override Voice ID.';
 
-    ttsSamplesAddBtn = document.createElement('button');
-    ttsSamplesAddBtn.type = 'button';
-    ttsSamplesAddBtn.id = 'ttsSamplesAddBtn';
-    ttsSamplesAddBtn.className = 'voice-icon-btn';
-    ttsSamplesAddBtn.setAttribute('aria-label', 'Добавить MP3 сэмпл');
-    ttsSamplesAddBtn.innerHTML = '<svg viewBox="0 0 24 24"><line x1="12" y1="5" x2="12" y2="19"></line><line x1="5" y1="12" x2="19" y2="12"></line></svg>';
+      ttsTranscriptWrap = document.createElement('div');
+      ttsTranscriptWrap.className = 'audio-field-stack';
+      ttsTranscriptWrap.id = 'ttsTranscriptWrap';
+      ttsTranscriptWrap.innerHTML = '<label class="audio-field-label" for="ttsSampleTranscriptInput">Script</label>';
 
-    ttsSamplesFileInput = document.createElement('input');
-    ttsSamplesFileInput.type = 'file';
-    ttsSamplesFileInput.id = 'ttsSamplesFileInput';
-    ttsSamplesFileInput.accept = 'audio/mpeg,audio/mp3,audio/wav,.mp3,.wav';
-    ttsSamplesFileInput.multiple = true;
-    ttsSamplesFileInput.style.display = 'none';
+      const scriptRow = document.createElement('div');
+      scriptRow.className = 'audio-script-row';
 
-    ttsSamplesAddBtn.addEventListener('click', () => {
-      if (state.micState !== 'idle' || ttsSamplesAddBtn.disabled) return;
-      ttsSamplesFileInput.value = '';
-      ttsSamplesFileInput.click();
-    });
-    ttsSamplesFileInput.addEventListener('change', () => {
-      if (ttsSamplesFileInput.files && ttsSamplesFileInput.files.length > 0) {
-        handleVoiceSamplesPicked(ttsSamplesFileInput.files);
-      }
-      ttsSamplesFileInput.value = '';
-    });
+      ttsSampleTranscriptInput = document.createElement('textarea');
+      ttsSampleTranscriptInput.id = 'ttsSampleTranscriptInput';
+      ttsSampleTranscriptInput.className = 'audio-textarea';
+      ttsSampleTranscriptInput.rows = 3;
+      ttsSampleTranscriptInput.placeholder = 'Sample transcript (optional)...';
+      ttsSampleTranscriptInput.addEventListener('input', () => {
+        state.voiceDraft.sampleTranscript = ttsSampleTranscriptInput.value;
+        syncScriptActionButtons();
+        syncAudioDirtyBar();
+        persistSettings();
+      });
 
-    ttsSamplesRow.appendChild(ttsSamplesFieldEl);
-    ttsSamplesRow.appendChild(ttsSamplesAddBtn);
-    ttsSamplesRow.appendChild(ttsSamplesFileInput);
+      const scriptActions = document.createElement('div');
+      scriptActions.className = 'audio-script-actions';
 
-    // 4. Transcript row (Fish Audio only, aligned right under Samples)
-    ttsTranscriptRow = document.createElement('div');
-    ttsTranscriptRow.className = 'panel-field-row';
-    ttsTranscriptRow.innerHTML = '<label class="panel-field-label" for="ttsSampleTranscriptInput">Script:</label>';
-    ttsSampleTranscriptInput = document.createElement('textarea');
-    ttsSampleTranscriptInput.id = 'ttsSampleTranscriptInput';
-    ttsSampleTranscriptInput.className = 'audio-transcript-input';
-    ttsSampleTranscriptInput.rows = 1;
-    ttsSampleTranscriptInput.placeholder = 'Sample transcript (optional)...';
-    ttsSampleTranscriptInput.addEventListener('input', () => {
-      state.voiceDraft.sampleTranscript = ttsSampleTranscriptInput.value;
-    });
-    ttsTranscriptRow.appendChild(ttsSampleTranscriptInput);
+      ttsScriptClearBtn = document.createElement('button');
+      ttsScriptClearBtn.type = 'button';
+      ttsScriptClearBtn.id = 'ttsScriptClearBtn';
+      ttsScriptClearBtn.className = 'audio-script-icon-btn';
+      ttsScriptClearBtn.setAttribute('aria-label', 'Clear script');
+      ttsScriptClearBtn.title = 'Clear';
+      ttsScriptClearBtn.innerHTML = CLEAR_X_ICON;
+      ttsScriptClearBtn.addEventListener('pointerdown', (e) => {
+        if (state.micState !== 'idle' || ttsScriptClearBtn.disabled) return;
+        e.preventDefault();
+      });
+      ttsScriptClearBtn.addEventListener('click', () => {
+        if (state.micState !== 'idle' || ttsScriptClearBtn.disabled) return;
+        ttsSampleTranscriptInput.value = '';
+        state.voiceDraft.sampleTranscript = '';
+        syncScriptActionButtons();
+        syncAudioDirtyBar();
+        persistSettings();
+      });
 
-    // 5. Seed row (Gemini & ElevenLabs only, grouped with fields above sliders)
-    ttsSeedRow = document.createElement('div');
-    ttsSeedRow.className = 'panel-field-row';
-    ttsSeedRow.innerHTML = '<label class="panel-field-label" for="ttsSeedInput">Seed:</label>';
-    ttsSeedInput = document.createElement('input');
-    ttsSeedInput.type = 'text';
-    ttsSeedInput.id = 'ttsSeedInput';
-    ttsSeedInput.className = 'audio-text-input';
-    ttsSeedInput.setAttribute('inputmode', 'numeric');
-    ttsSeedInput.placeholder = 'Random';
-    ttsSeedInput.autocomplete = 'off';
-    ttsSeedInput.addEventListener('input', () => {
-      const digits = ttsSeedInput.value.replace(/[^\d]/g, '').slice(0, 10);
-      if (ttsSeedInput.value !== digits) ttsSeedInput.value = digits;
-      state.voiceDraft.seed = normalizeTtsSeed(digits);
-    });
-    ttsSeedRow.appendChild(ttsSeedInput);
-
-    // Place ALL fields/dropdowns cleanly BEFORE .vp-sliders
-    const fieldAnchor = slidersWrap || null;
-    [ttsVoiceIdRow, ttsSamplesRow, ttsTranscriptRow, ttsSeedRow].forEach((el) => {
-      if (fieldAnchor) audioPanel.insertBefore(el, fieldAnchor);
-      else audioPanel.appendChild(el);
-    });
-
-    // 6. Append Server speed, Temperature, Top P, Top K directly inside .vp-sliders right after Pitch
-    const serverSpeedCtrl = createSliderGroupEl(
-      'ttsServerSpeed', 'Server speed', 0.70, 1.30, 0.05, '1.00x',
-      (val) => {
-        if (state.micState !== 'idle') return;
-        state.voiceDraft.serverSpeed = clampTtsServerSpeed(val, state.ttsId);
-        syncAudioPanelUI();
-      },
-      () => {
-        state.voiceDraft.serverSpeed = getTtsProfile(state.ttsId).defaults.serverSpeed;
-        syncAudioPanelUI();
-      }
-    );
-    ttsServerSpeedRow = serverSpeedCtrl.group;
-    ttsServerSpeedSlider = serverSpeedCtrl.input;
-    ttsServerSpeedVal = serverSpeedCtrl.strong;
-
-    const tempCtrl = createSliderGroupEl(
-      'ttsTemp', 'Temperature', 0.00, 2.00, 0.05, '1.00',
-      (val) => {
-        if (state.micState !== 'idle') return;
-        state.voiceDraft.temperature = clampTtsTemperature(val, state.ttsId);
-        syncAudioPanelUI();
-      },
-      () => {
-        state.voiceDraft.temperature = getTtsProfile(state.ttsId).defaults.temperature;
-        syncAudioPanelUI();
-      }
-    );
-    ttsTempRow = tempCtrl.group;
-    ttsTempSlider = tempCtrl.input;
-    ttsTempVal = tempCtrl.strong;
-
-    const topPCtrl = createSliderGroupEl(
-      'ttsTopP', 'Top P', 0.01, 1.00, 0.01, '0.95',
-      (val) => {
-        if (state.micState !== 'idle') return;
-        state.voiceDraft.topP = clampTtsTopP(val, state.ttsId);
-        syncAudioPanelUI();
-      },
-      () => {
-        state.voiceDraft.topP = getTtsProfile(state.ttsId).defaults.topP;
-        syncAudioPanelUI();
-      }
-    );
-    ttsTopPRow = topPCtrl.group;
-    ttsTopPSlider = topPCtrl.input;
-    ttsTopPVal = topPCtrl.strong;
-
-    const topKCtrl = createSliderGroupEl(
-      'ttsTopK', 'Top K', 1, 100, 1, '40',
-      (val) => {
-        if (state.micState !== 'idle') return;
-        state.voiceDraft.topK = clampTtsTopK(val, state.ttsId);
-        syncAudioPanelUI();
-      },
-      () => {
-        state.voiceDraft.topK = getTtsProfile(state.ttsId).defaults.topK;
-        syncAudioPanelUI();
-      }
-    );
-    ttsTopKRow = topKCtrl.group;
-    ttsTopKSlider = topKCtrl.input;
-    ttsTopKVal = topKCtrl.strong;
-
-    if (slidersWrap) {
-      slidersWrap.appendChild(ttsServerSpeedRow);
-      slidersWrap.appendChild(ttsTempRow);
-      slidersWrap.appendChild(ttsTopPRow);
-      slidersWrap.appendChild(ttsTopKRow);
-    }
-
-    // 7. Universal "DSP Filtering" + Reverb / Deep Echo sliders in Voice section (above STT/Morph sub-section)
-    const audioSub = audioPanel.querySelector('.audio-sub-section');
-    if (!dspFilterToggleBtn) {
-      const scheduleLiveDspRepatch = (immediate = false) => {
-        if (!state.ttsPlayingMsgId || !state.ttsCurrentChunk) return;
-        if (state.ttsPaused) {
-          state.ttsPitchChangedWhilePaused = true;
+      ttsScriptPasteBtn = document.createElement('button');
+      ttsScriptPasteBtn.type = 'button';
+      ttsScriptPasteBtn.id = 'ttsScriptPasteBtn';
+      ttsScriptPasteBtn.className = 'audio-script-icon-btn';
+      ttsScriptPasteBtn.setAttribute('aria-label', 'Paste script');
+      ttsScriptPasteBtn.title = 'Paste';
+      ttsScriptPasteBtn.innerHTML = ICONS.paste;
+      ttsScriptPasteBtn.addEventListener('click', async () => {
+        if (state.micState !== 'idle' || ttsScriptPasteBtn.disabled) return;
+        if (!navigator.clipboard || typeof navigator.clipboard.readText !== 'function') {
+          showToast('Clipboard access unavailable');
           return;
         }
-        clearTimeout(state.ttsPitchRepatchTimer);
-        if (immediate) {
-          APP.tts.repatchPitch();
-        } else {
-          state.ttsPitchRepatchTimer = setTimeout(() => {
-            APP.tts.repatchPitch();
-          }, 140);
+        try {
+          const clipText = await navigator.clipboard.readText();
+          if (!clipText) {
+            showToast('Clipboard is empty');
+            return;
+          }
+          const nextVal = String(clipText).slice(0, 10000);
+          ttsSampleTranscriptInput.value = nextVal;
+          state.voiceDraft.sampleTranscript = nextVal;
+          syncScriptActionButtons();
+          syncAudioDirtyBar();
+          persistSettings();
+          showToast('Script pasted');
+        } catch (_) {
+          showToast('Clipboard access denied');
         }
+      });
+
+      scriptActions.appendChild(ttsScriptClearBtn);
+      scriptActions.appendChild(ttsScriptPasteBtn);
+      scriptRow.appendChild(ttsSampleTranscriptInput);
+      scriptRow.appendChild(scriptActions);
+      ttsTranscriptWrap.appendChild(scriptRow);
+
+      customSampleBody.appendChild(samplesRow);
+      customSampleBody.appendChild(ttsSamplesListEl);
+      customSampleBody.appendChild(overrideNote);
+      customSampleBody.appendChild(ttsTranscriptWrap);
+
+      customSampleInner.appendChild(customSampleBody);
+      customSampleCollapseEl.appendChild(customSampleInner);
+      customSampleAccordionEl.appendChild(customSampleAccordionBtn);
+      customSampleAccordionEl.appendChild(customSampleCollapseEl);
+
+      customSampleAccordionBtn.addEventListener('click', () => {
+        if (state.micState !== 'idle') return;
+        toggleAccordion(customSampleAccordionBtn, customSampleCollapseEl);
+      });
+
+      // 3. Seed row
+      ttsSeedRow = document.createElement('div');
+      ttsSeedRow.className = 'audio-field-row';
+      ttsSeedRow.id = 'ttsSeedRow';
+      ttsSeedRow.innerHTML = '<label class="audio-field-label" for="ttsSeedInput">Seed</label>';
+      ttsSeedInput = document.createElement('input');
+      ttsSeedInput.type = 'text';
+      ttsSeedInput.id = 'ttsSeedInput';
+      ttsSeedInput.className = 'audio-input';
+      ttsSeedInput.setAttribute('inputmode', 'numeric');
+      ttsSeedInput.placeholder = 'Random';
+      ttsSeedInput.autocomplete = 'off';
+      ttsSeedInput.addEventListener('input', () => {
+        const digits = ttsSeedInput.value.replace(/[^\d]/g, '').slice(0, 10);
+        if (ttsSeedInput.value !== digits) ttsSeedInput.value = digits;
+        state.voiceDraft.seed = normalizeTtsSeed(digits);
+        syncAudioDirtyBar();
+        persistSettings();
+      });
+      ttsSeedRow.appendChild(ttsSeedInput);
+
+      audioProviderFieldsEl.appendChild(ttsVoiceIdRow);
+      audioProviderFieldsEl.appendChild(customSampleAccordionEl);
+      audioProviderFieldsEl.appendChild(ttsSeedRow);
+    }
+
+    // Dynamic sampling sliders inside #audioSlidersContainer (after Pitch)
+    if (audioSlidersContainerEl) {
+      /* ARCHIVED: Server speed slider
+      const serverSpeedCtrl = createAudioSliderBlock({
+        idPrefix: 'ttsServerSpeed', labelText: 'Server speed',
+        min: 0.70, max: 1.30, step: 0.05, valText: '1.00x', minLabel: '0.70x', maxLabel: '1.30x',
+        onInput: (val) => {
+          if (state.micState !== 'idle') return;
+          state.voiceDraft.serverSpeed = clampTtsServerSpeed(val, state.ttsId);
+          syncAudioPanelUI();
+          persistSettings();
+        },
+        onReset: () => {
+          state.voiceDraft.serverSpeed = getTtsProfile(state.ttsId).defaults.serverSpeed;
+          syncAudioPanelUI();
+          persistSettings();
+        }
+      });
+      */
+
+      const tempCtrl = createAudioSliderBlock({
+        idPrefix: 'ttsTemp', labelText: 'Temperature',
+        min: 0.00, max: 2.00, step: 0.05, valText: '1.00', minLabel: '0.00', maxLabel: '2.00',
+        onInput: (val) => {
+          if (state.micState !== 'idle') return;
+          state.voiceDraft.temperature = clampTtsTemperature(val, state.ttsId);
+          syncAudioPanelUI();
+          persistSettings();
+        },
+        onReset: () => {
+          state.voiceDraft.temperature = getTtsProfile(state.ttsId).defaults.temperature;
+          syncAudioPanelUI();
+          persistSettings();
+        }
+      });
+      ttsTempBlock = tempCtrl.block;
+      ttsTempSlider = tempCtrl.input;
+      ttsTempVal = tempCtrl.strong;
+      ttsTempMinEl = tempCtrl.minSpan;
+      ttsTempMaxEl = tempCtrl.maxSpan;
+
+      const topPCtrl = createAudioSliderBlock({
+        idPrefix: 'ttsTopP', labelText: 'Top P',
+        min: 0.01, max: 1.00, step: 0.01, valText: '0.95', minLabel: '0.01', maxLabel: '1.00',
+        onInput: (val) => {
+          if (state.micState !== 'idle') return;
+          state.voiceDraft.topP = clampTtsTopP(val, state.ttsId);
+          syncAudioPanelUI();
+          persistSettings();
+        },
+        onReset: () => {
+          state.voiceDraft.topP = getTtsProfile(state.ttsId).defaults.topP;
+          syncAudioPanelUI();
+          persistSettings();
+        }
+      });
+      ttsTopPBlock = topPCtrl.block;
+      ttsTopPSlider = topPCtrl.input;
+      ttsTopPVal = topPCtrl.strong;
+
+      const topKCtrl = createAudioSliderBlock({
+        idPrefix: 'ttsTopK', labelText: 'Top K',
+        min: 1, max: 100, step: 1, valText: '40', minLabel: '1', maxLabel: '100',
+        onInput: (val) => {
+          if (state.micState !== 'idle') return;
+          state.voiceDraft.topK = clampTtsTopK(val, state.ttsId);
+          syncAudioPanelUI();
+          persistSettings();
+        },
+        onReset: () => {
+          state.voiceDraft.topK = getTtsProfile(state.ttsId).defaults.topK;
+          syncAudioPanelUI();
+          persistSettings();
+        }
+      });
+      ttsTopKBlock = topKCtrl.block;
+      ttsTopKSlider = topKCtrl.input;
+      ttsTopKVal = topKCtrl.strong;
+
+      audioSlidersContainerEl.appendChild(ttsTempBlock);
+      audioSlidersContainerEl.appendChild(ttsTopPBlock);
+      audioSlidersContainerEl.appendChild(ttsTopKBlock);
+    }
+
+    // Nested DSP Filtering accordion (checkbox with stopPropagation + chevron)
+    if (dspAccordionBtn && dspAccordionCollapse && dspAccordionBody) {
+      dspAccordionBtn.innerHTML = `
+        <span class="audio-nested-title-wrap">
+          <span>DSP Filtering</span>
+          <span class="audio-nested-hint" id="dspFilterHint">Off</span>
+        </span>
+        <span class="audio-nested-trigger-right">
+          <span class="audio-dsp-check-btn" id="dspFilterToggleBtn" role="checkbox" aria-checked="false" aria-label="Toggle DSP Filtering" tabindex="0">
+            <span class="audio-dsp-check-box" id="dspFilterBox">
+              <svg viewBox="0 0 24 24"><polyline points="20 6 9 17 4 12"></polyline></svg>
+            </span>
+          </span>
+          <svg class="chev" viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9"></polyline></svg>
+        </span>
+      `;
+
+      dspFilterHintEl = dspAccordionBtn.querySelector('#dspFilterHint');
+      dspFilterToggleBtn = dspAccordionBtn.querySelector('#dspFilterToggleBtn');
+      dspFilterBoxEl = dspAccordionBtn.querySelector('#dspFilterBox');
+
+      const toggleDspEnabled = (e) => {
+        e.stopPropagation();
+        if (state.micState !== 'idle') return;
+        state.voiceDraft.dspFilter = !Boolean(state.voiceDraft.dspFilter);
+        syncAudioPanelUI();
+        persistSettings();
+        scheduleLiveDspRepatch(true);
       };
 
-      dspControlsWrap = document.createElement('div');
-      dspControlsWrap.id = 'dspControlsGroup';
-      dspControlsWrap.className = 'dsp-controls-group';
+      dspFilterToggleBtn.addEventListener('click', toggleDspEnabled);
+      dspFilterToggleBtn.addEventListener('keydown', (e) => {
+        if (e.key === ' ' || e.key === 'Enter') {
+          e.preventDefault();
+          toggleDspEnabled(e);
+        }
+      });
 
-      const btn = document.createElement('button');
-      btn.type = 'button';
-      btn.id = 'dspFilterToggleBtn';
-      btn.setAttribute('role', 'checkbox');
-      btn.setAttribute('aria-checked', 'false');
-      btn.style.cssText = [
-        'width:100%',
-        'height:38px',
-        'padding:0 12px',
-        'border-radius:11px',
-        'background-color:var(--menu-dark)',
-        'display:flex',
-        'align-items:center',
-        'justify-content:space-between',
-        'gap:10px',
-        'font-size:14px',
-        'color:var(--menu-text)',
-        'text-align:left',
-        'transition:background-color 0.14s ease, color 0.14s ease'
-      ].join(';');
+      dspAccordionBtn.addEventListener('click', () => {
+        if (state.micState !== 'idle') return;
+        toggleAccordion(dspAccordionBtn, dspAccordionCollapse);
+      });
 
-      const left = document.createElement('span');
-      left.style.cssText = 'display:inline-flex;align-items:center;gap:8px;min-width:0;';
-
-      const title = document.createElement('span');
-      title.textContent = 'DSP Filtering';
-      title.style.cssText = 'color:var(--menu-active-text);font-weight:400;white-space:nowrap;';
-
-      const hint = document.createElement('span');
-      hint.textContent = 'Off';
-      hint.style.cssText = 'font-size:12px;color:var(--text-meta);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;';
-
-      left.appendChild(title);
-      left.appendChild(hint);
-
-      const box = document.createElement('span');
-      box.style.cssText = [
-        'width:18px',
-        'height:18px',
-        'flex-shrink:0',
-        'border-radius:5px',
-        'background-color:var(--bg-checkbox-off)',
-        'display:inline-flex',
-        'align-items:center',
-        'justify-content:center',
-        'transition:background-color 0.14s ease'
-      ].join(';');
-      box.innerHTML = '<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="var(--pill-light-text)" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round" style="opacity:0;transition:opacity 0.14s ease;"><polyline points="20 6 9 17 4 12"></polyline></svg>';
-
-      btn.appendChild(left);
-      btn.appendChild(box);
-      dspControlsWrap.appendChild(btn);
-
-      // Sliders for Reverb & Deep Echo (shown directly below DSP Filtering when enabled)
-      dspSlidersWrap = document.createElement('div');
-      dspSlidersWrap.id = 'dspEffectsSliders';
-      dspSlidersWrap.className = 'dsp-sliders-wrap';
-
-      const reverbCtrl = createSliderGroupEl(
-        'dspReverb', 'Reverb', -20, 20, 1, '0',
-        (val) => {
+      const reverbCtrl = createAudioSliderBlock({
+        idPrefix: 'dspReverb', labelText: 'Reverb',
+        min: -20, max: 20, step: 1, valText: '0', minLabel: '-20', maxLabel: '+20',
+        onInput: (val) => {
           if (state.micState !== 'idle') return;
-          const v = clampDspBipolar20(val);
-          state.voiceDraft.dspReverb = v;
-          if (state.voicePresets[state.activeVoicePreset]) {
-            state.voicePresets[state.activeVoicePreset].dspReverb = v;
-          }
+          state.voiceDraft.dspReverb = clampDspBipolar20(val);
           syncAudioPanelUI();
-          persistSettings(false);
+          persistSettings();
           scheduleLiveDspRepatch(false);
         },
-        () => {
+        onChange: () => {
+          persistSettings();
+          scheduleLiveDspRepatch(true);
+        },
+        onReset: () => {
           state.voiceDraft.dspReverb = 0;
-          if (state.voicePresets[state.activeVoicePreset]) {
-            state.voicePresets[state.activeVoicePreset].dspReverb = 0;
-          }
           syncAudioPanelUI();
-          persistSettings(true);
+          persistSettings();
           scheduleLiveDspRepatch(true);
         }
-      );
-      dspReverbRow = reverbCtrl.group;
+      });
+      dspReverbBlock = reverbCtrl.block;
       dspReverbSlider = reverbCtrl.input;
       dspReverbVal = reverbCtrl.strong;
-      dspReverbSlider.addEventListener('change', () => {
-        persistSettings(true);
-        scheduleLiveDspRepatch(true);
-      });
 
-      const echoCtrl = createSliderGroupEl(
-        'dspEcho', 'Deep Echo', -20, 20, 1, '0',
-        (val) => {
+      const echoCtrl = createAudioSliderBlock({
+        idPrefix: 'dspEcho', labelText: 'Deep Echo',
+        min: -20, max: 20, step: 1, valText: '0', minLabel: '-20', maxLabel: '+20',
+        onInput: (val) => {
           if (state.micState !== 'idle') return;
-          const v = clampDspBipolar20(val);
-          state.voiceDraft.dspEcho = v;
-          if (state.voicePresets[state.activeVoicePreset]) {
-            state.voicePresets[state.activeVoicePreset].dspEcho = v;
-          }
+          state.voiceDraft.dspEcho = clampDspBipolar20(val);
           syncAudioPanelUI();
-          persistSettings(false);
+          persistSettings();
           scheduleLiveDspRepatch(false);
         },
-        () => {
+        onChange: () => {
+          persistSettings();
+          scheduleLiveDspRepatch(true);
+        },
+        onReset: () => {
           state.voiceDraft.dspEcho = 0;
-          if (state.voicePresets[state.activeVoicePreset]) {
-            state.voicePresets[state.activeVoicePreset].dspEcho = 0;
-          }
           syncAudioPanelUI();
-          persistSettings(true);
+          persistSettings();
           scheduleLiveDspRepatch(true);
         }
-      );
-      dspEchoRow = echoCtrl.group;
+      });
+      dspEchoBlock = echoCtrl.block;
       dspEchoSlider = echoCtrl.input;
       dspEchoVal = echoCtrl.strong;
-      dspEchoSlider.addEventListener('change', () => {
-        persistSettings(true);
-        scheduleLiveDspRepatch(true);
-      });
 
-      const compCtrl = createSliderGroupEl(
-        'dspComp', 'Compressor', 0, 100, 5, '50%',
-        (val) => {
+      const compCtrl = createAudioSliderBlock({
+        idPrefix: 'dspComp', labelText: 'Compressor',
+        min: 0, max: 100, step: 5, valText: '50%', minLabel: '0%', maxLabel: '100%',
+        onInput: (val) => {
           if (state.micState !== 'idle') return;
-          const pct = clampDspCompressorPercent(val);
-          state.voiceDraft.dspCompressor = pct;
-          if (state.voicePresets[state.activeVoicePreset]) {
-            state.voicePresets[state.activeVoicePreset].dspCompressor = pct;
-          }
+          state.voiceDraft.dspCompressor = clampDspCompressorPercent(val);
           syncAudioPanelUI();
-          persistSettings(false);
+          persistSettings();
           scheduleLiveDspRepatch(false);
         },
-        () => {
+        onChange: () => {
+          persistSettings();
+          scheduleLiveDspRepatch(true);
+        },
+        onReset: () => {
           state.voiceDraft.dspCompressor = 50;
-          if (state.voicePresets[state.activeVoicePreset]) {
-            state.voicePresets[state.activeVoicePreset].dspCompressor = 50;
-          }
           syncAudioPanelUI();
-          persistSettings(true);
+          persistSettings();
           scheduleLiveDspRepatch(true);
         }
-      );
-      dspCompRow = compCtrl.group;
-      dspCompRow.classList.add('dsp-slider-full');
+      });
+      dspCompBlock = compCtrl.block;
       dspCompSlider = compCtrl.input;
       dspCompVal = compCtrl.strong;
-      dspCompSlider.addEventListener('change', () => {
-        persistSettings(true);
-        scheduleLiveDspRepatch(true);
-      });
 
-      dspSlidersWrap.appendChild(dspReverbRow);
-      dspSlidersWrap.appendChild(dspEchoRow);
-      dspSlidersWrap.appendChild(dspCompRow);
-      dspControlsWrap.appendChild(dspSlidersWrap);
+      dspAccordionBody.innerHTML = '';
+      dspAccordionBody.appendChild(dspReverbBlock);
+      dspAccordionBody.appendChild(dspEchoBlock);
+      dspAccordionBody.appendChild(dspCompBlock);
+    }
 
-      // Mount inside the Voice section right before the STT/Morph sub-section
-      if (audioSub && audioSub.parentNode === audioPanel) {
-        audioPanel.insertBefore(dspControlsWrap, audioSub);
-      } else {
-        audioPanel.appendChild(dspControlsWrap);
-      }
-
-      btn.addEventListener('click', () => {
+    // Reset button
+    if (resetVoicePresetBtn) {
+      resetVoicePresetBtn.addEventListener('click', () => {
         if (state.micState !== 'idle') return;
-        const nextVal = !Boolean(state.voiceDraft.dspFilter);
-        state.voiceDraft.dspFilter = nextVal;
-        if (state.voicePresets[state.activeVoicePreset]) {
-          state.voicePresets[state.activeVoicePreset].dspFilter = nextVal;
+        const saved = state.voicePresets && state.voicePresets[state.activeVoicePreset];
+        if (!saved) return;
+        if (saved.ttsId && TTS_MODELS.some((t) => t.id === saved.ttsId)) {
+          state.ttsId = saved.ttsId;
         }
+        state.voiceDraft = normalizeVoicePreset(saved, saved);
+        state.voiceDraft.ttsId = state.ttsId;
+        APP.tts.ensureValidVoice();
         syncAudioPanelUI();
-        syncFloatingPanelsPosition();
-        persistSettings(true);
+        APP.tts.applyLiveSpeed();
         scheduleLiveDspRepatch(true);
+        persistSettings(true);
+        showToast('Changes reset');
       });
-
-      dspFilterToggleBtn = btn;
-      dspFilterHintEl = hint;
-      dspFilterBoxEl = box;
     }
   }
 
@@ -2429,30 +2905,27 @@
     const caps = getTtsProfile(state.ttsId).caps;
     const isMicLocked = state.micState !== 'idle';
 
-    setRowVisibilityAndLock(voiceSelectRowEl, [voiceSelectBtnEl], Boolean(caps.voice), isMicLocked);
+    setRowVisibilityAndLock(audioVoiceRowEl, [voiceSelectBtnEl], Boolean(caps.voice), isMicLocked);
     setRowVisibilityAndLock(ttsVoiceIdRow, [ttsVoiceIdInput], Boolean(caps.voiceId), isMicLocked);
-    setRowVisibilityAndLock(ttsSamplesRow, [ttsSamplesAddBtn], Boolean(caps.samples), isMicLocked);
-    setRowVisibilityAndLock(ttsTranscriptRow, [ttsSampleTranscriptInput], Boolean(caps.sampleTranscript), isMicLocked);
+    setRowVisibilityAndLock(customSampleAccordionEl, [ttsSamplesAddBtn], Boolean(caps.samples), isMicLocked);
+    setRowVisibilityAndLock(ttsTranscriptWrap, [ttsSampleTranscriptInput], Boolean(caps.sampleTranscript), isMicLocked);
+    syncScriptActionButtons();
     setRowVisibilityAndLock(ttsSeedRow, [ttsSeedInput], Boolean(caps.seed), isMicLocked);
-    setRowVisibilityAndLock(ttsServerSpeedRow, [ttsServerSpeedSlider], Boolean(caps.serverSpeed), isMicLocked);
-    setRowVisibilityAndLock(ttsTempRow, [ttsTempSlider], Boolean(caps.temperature), isMicLocked);
-    setRowVisibilityAndLock(ttsTopPRow, [ttsTopPSlider], Boolean(caps.topP), isMicLocked);
-    setRowVisibilityAndLock(ttsTopKRow, [ttsTopKSlider], Boolean(caps.topK), isMicLocked);
+    setRowVisibilityAndLock(ttsTempBlock, [ttsTempSlider], Boolean(caps.temperature), isMicLocked);
+    setRowVisibilityAndLock(ttsTopPBlock, [ttsTopPSlider], Boolean(caps.topP), isMicLocked);
+    setRowVisibilityAndLock(ttsTopKBlock, [ttsTopKSlider], Boolean(caps.topK), isMicLocked);
 
-    if (deleteVoicePresetBtn) {
-      const canDelete = Object.keys(state.voicePresets || {}).length > 1 && !isMicLocked;
-      deleteVoicePresetBtn.disabled = !canDelete;
-    }
-    if (copyVoicePresetBtn) {
-      copyVoicePresetBtn.disabled = isMicLocked;
-    }
-    if (dspFilterToggleBtn) {
-      dspFilterToggleBtn.disabled = isMicLocked;
-      if (isMicLocked) dspFilterToggleBtn.setAttribute('aria-disabled', 'true');
-      else dspFilterToggleBtn.removeAttribute('aria-disabled');
-    }
     const dspOn = Boolean(state.voiceDraft && state.voiceDraft.dspFilter);
-    setRowVisibilityAndLock(dspSlidersWrap, [dspReverbSlider, dspEchoSlider, dspCompSlider], dspOn, isMicLocked);
+    [dspReverbBlock, dspEchoBlock, dspCompBlock].forEach((b) => {
+      if (b) b.classList.toggle('is-disabled', !dspOn || isMicLocked);
+    });
+    [dspReverbSlider, dspEchoSlider, dspCompSlider].forEach((s) => {
+      if (!s) return;
+      const dis = !dspOn || isMicLocked;
+      s.disabled = dis;
+      if (dis) s.setAttribute('aria-disabled', 'true');
+      else s.removeAttribute('aria-disabled');
+    });
   }
 
   function syncAudioPanelUI() {
@@ -2461,8 +2934,6 @@
     const d = state.voiceDraft;
     const prof = getTtsProfile(state.ttsId);
     const ttsObj = TTS_MODELS.find((t) => t.id === state.ttsId) || TTS_MODELS[0];
-    const sttObj = STT_MODELS.find((s) => s.id === state.sttId) || STT_MODELS[0];
-    const morphObj = MORPH_MODES.find((m) => m.id === state.morphId) || MORPH_MODES[0];
 
     if (voicePresetSelectLabel) {
       voicePresetSelectLabel.textContent = getPresetDisplayName(state.activeVoicePreset);
@@ -2472,11 +2943,16 @@
     const baseVoiceLabel = APP.tts.resolveVoiceName(state.ttsId, d.voice);
     const hasSampleOverride = Boolean(prof.caps.voice && prof.caps.samples && Array.isArray(d.samples) && d.samples.length > 0);
     voiceSelectLabel.textContent = hasSampleOverride ? `${baseVoiceLabel} · Sample` : baseVoiceLabel;
-    sttSelectLabel.textContent = sttObj.name;
-    morphSelectLabel.textContent = morphObj.name;
+
+    /* ARCHIVED: STT & Morph labels
+    const sttObj = STT_MODELS.find((s) => s.id === state.sttId) || STT_MODELS[0];
+    const morphObj = MORPH_MODES.find((m) => m.id === state.morphId) || MORPH_MODES[0];
+    if (sttSelectLabel) sttSelectLabel.textContent = sttObj.name;
+    if (morphSelectLabel) morphSelectLabel.textContent = morphObj.name;
+    */
 
     if (voicePresetNameInput && voicePresetNameInput !== document.activeElement) {
-      voicePresetNameInput.value = d.name || getPresetDisplayName(state.activeVoicePreset);
+      voicePresetNameInput.value = d.name !== undefined ? d.name : getPresetDisplayName(state.activeVoicePreset);
     }
     if (ttsVoiceIdInput && ttsVoiceIdInput !== document.activeElement) {
       ttsVoiceIdInput.value = d.voiceId || '';
@@ -2484,20 +2960,12 @@
     if (ttsSampleTranscriptInput && ttsSampleTranscriptInput !== document.activeElement) {
       ttsSampleTranscriptInput.value = d.sampleTranscript || '';
     }
-    renderVoiceSamplesField();
+    renderVoiceSamplesList();
 
     speedSlider.value = d.speed.toFixed(2);
     pitchSlider.value = d.pitch.toFixed(2);
     speedVal.textContent = `${d.speed.toFixed(2)}x`;
     pitchVal.textContent = `${d.pitch.toFixed(2)}x`;
-
-    const serverSpeedNum = clampTtsServerSpeed(d.serverSpeed, state.ttsId);
-    if (ttsServerSpeedSlider) {
-      ttsServerSpeedSlider.min = prof.ranges.serverSpeedMin.toFixed(2);
-      ttsServerSpeedSlider.max = prof.ranges.serverSpeedMax.toFixed(2);
-      ttsServerSpeedSlider.value = serverSpeedNum.toFixed(2);
-    }
-    if (ttsServerSpeedVal) ttsServerSpeedVal.textContent = `${serverSpeedNum.toFixed(2)}x`;
 
     const tempNum = clampTtsTemperature(d.temperature, state.ttsId);
     const topPNum = clampTtsTopP(d.topP, state.ttsId);
@@ -2508,6 +2976,8 @@
       ttsTempSlider.max = prof.ranges.tempMax.toFixed(2);
       ttsTempSlider.value = tempNum.toFixed(2);
     }
+    if (ttsTempMinEl) ttsTempMinEl.textContent = prof.ranges.tempMin.toFixed(2);
+    if (ttsTempMaxEl) ttsTempMaxEl.textContent = prof.ranges.tempMax.toFixed(2);
     if (ttsTempVal) ttsTempVal.textContent = tempNum.toFixed(2);
     if (ttsTopPSlider) ttsTopPSlider.value = topPNum.toFixed(2);
     if (ttsTopPVal) ttsTopPVal.textContent = topPNum.toFixed(2);
@@ -2528,7 +2998,7 @@
     if (dspCompSlider) dspCompSlider.value = String(dspCompPct);
     if (dspCompVal) dspCompVal.textContent = `${dspCompPct}%`;
 
-    if (dspFilterToggleBtn && dspFilterHintEl && dspFilterBoxEl) {
+    if (dspFilterToggleBtn && dspFilterHintEl) {
       const on = Boolean(d.dspFilter);
       dspFilterToggleBtn.setAttribute('aria-checked', String(on));
       let hintText = 'Off';
@@ -2541,49 +3011,44 @@
       }
       dspFilterHintEl.textContent = hintText;
       dspFilterHintEl.style.color = on ? 'var(--text-level)' : 'var(--text-meta)';
-      dspFilterBoxEl.style.backgroundColor = on ? 'var(--pill-light-bg)' : 'var(--bg-checkbox-off)';
-      const svg = dspFilterBoxEl.querySelector('svg');
-      if (svg) svg.style.opacity = on ? '1' : '0';
     }
 
     syncTtsSamplingSlidersDisabledState();
+    syncAudioDirtyBar();
 
     autoTtsBtn.classList.toggle('is-active', Boolean(state.autoTts));
     autoTtsBtn.setAttribute('aria-pressed', String(Boolean(state.autoTts)));
   }
 
+  // Speed autosaves directly into active preset and does NOT trigger dirty state
   speedSlider.addEventListener('input', () => {
     if (speedSlider._isResetLocked && speedSlider._isResetLocked()) return;
-    state.voiceDraft.speed = parseFloat(speedSlider.value);
+    const nextSpeed = parseFloat(speedSlider.value);
+    state.voiceDraft.speed = nextSpeed;
+    if (state.voicePresets[state.activeVoicePreset]) {
+      state.voicePresets[state.activeVoicePreset].speed = nextSpeed;
+    }
     syncAudioPanelUI();
     APP.tts.applyLiveSpeed();
+    persistSettings();
   });
 
+  speedSlider.addEventListener('change', () => {
+    persistSettings(true);
+  });
+
+  // Pitch is heard immediately but only saved to preset on Save
   pitchSlider.addEventListener('input', () => {
     if (pitchSlider._isResetLocked && pitchSlider._isResetLocked()) return;
     state.voiceDraft.pitch = parseFloat(pitchSlider.value);
     syncAudioPanelUI();
-    if (state.ttsPlayingMsgId && state.ttsCurrentChunk) {
-      if (state.ttsPaused) {
-        state.ttsPitchChangedWhilePaused = true;
-        return;
-      }
-      clearTimeout(state.ttsPitchRepatchTimer);
-      state.ttsPitchRepatchTimer = setTimeout(() => {
-        APP.tts.repatchPitch();
-      }, 140);
-    }
+    persistSettings();
+    scheduleLiveDspRepatch(false);
   });
 
   pitchSlider.addEventListener('change', () => {
-    clearTimeout(state.ttsPitchRepatchTimer);
-    if (state.ttsPlayingMsgId && state.ttsCurrentChunk) {
-      if (state.ttsPaused) {
-        state.ttsPitchChangedWhilePaused = true;
-        return;
-      }
-      APP.tts.repatchPitch();
-    }
+    persistSettings();
+    scheduleLiveDspRepatch(true);
   });
 
   let voiceSaveFlashTimer = null;
@@ -2604,7 +3069,7 @@
     }, 1200);
 
     const label = normalized.name || state.activeVoicePreset;
-    showToast(`Saved: ${label} · ${normalized.speed.toFixed(2)}x`);
+    showToast(`Saved: ${label}`);
   });
 
   /* =========================================================================
@@ -2885,6 +3350,7 @@
     else if (state.openPopover === 'thinking') renderThinkingDropdownContent();
   });
   bus.on('mic:starting', () => {
+    closeVoicePresetContextMenu();
     closeConfirmDialog();
   });
 
