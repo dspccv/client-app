@@ -2658,15 +2658,15 @@
         toggleAccordion(customSampleAccordionBtn, customSampleCollapseEl);
       });
 
-      // 3. Seed row (compact width for 1000 + 2-3 digits, placed right below sliders in Advanced)
+      // 3. Seed row (standalone 1st-level gray plaque matching TTS/Voice style, no light-gray pill under digits)
       ttsSeedRow = document.createElement('div');
-      ttsSeedRow.className = 'audio-field-row';
+      ttsSeedRow.className = 'audio-field-row audio-row-card';
       ttsSeedRow.id = 'ttsSeedRow';
       ttsSeedRow.innerHTML = '<label class="audio-field-label" for="ttsSeedInput">Seed</label>';
       ttsSeedInput = document.createElement('input');
       ttsSeedInput.type = 'text';
       ttsSeedInput.id = 'ttsSeedInput';
-      ttsSeedInput.className = 'audio-input is-compact';
+      ttsSeedInput.className = 'audio-input is-bare';
       ttsSeedInput.setAttribute('inputmode', 'numeric');
       ttsSeedInput.placeholder = 'Random';
       ttsSeedInput.autocomplete = 'off';
@@ -2782,7 +2782,7 @@
       });
 
       dspEnabledRowEl = document.createElement('div');
-      dspEnabledRowEl.className = 'audio-field-row';
+      dspEnabledRowEl.className = 'audio-field-row audio-row-card';
       dspEnabledRowEl.id = 'dspEnabledRow';
       dspEnabledRowEl.innerHTML = '<span class="audio-field-label">Enabled</span>';
 
@@ -2927,12 +2927,10 @@
     setRowVisibilityAndLock(ttsTopPBlock, [ttsTopPSlider], Boolean(caps.topP), isMicLocked);
     setRowVisibilityAndLock(ttsTopKBlock, [ttsTopKSlider], Boolean(caps.topK), isMicLocked);
 
-    const hasAdvancedSliders = Boolean(caps.temperature || caps.topP || caps.topK);
     const hasAdvancedFields = Boolean(caps.seed || caps.samples);
-    const hasAdvanced = hasAdvancedSliders || hasAdvancedFields;
-    if (audioSlidersContainerEl) audioSlidersContainerEl.classList.toggle('tts-hidden', !hasAdvancedSliders);
+    if (audioSlidersContainerEl) audioSlidersContainerEl.classList.remove('tts-hidden');
     if (audioProviderFieldsEl) audioProviderFieldsEl.classList.toggle('tts-hidden', !hasAdvancedFields);
-    if (advancedSettingsAccordionEl) advancedSettingsAccordionEl.classList.toggle('tts-hidden', !hasAdvanced);
+    if (advancedSettingsAccordionEl) advancedSettingsAccordionEl.classList.remove('tts-hidden');
 
     if (dspFilterToggleBtn) {
       dspFilterToggleBtn.disabled = isMicLocked;

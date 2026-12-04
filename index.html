@@ -1916,12 +1916,24 @@
     #audioPanel {
       /* Scoped Voice panel layer palette, unified control height & alignment rail (zero impact outside #audioPanel) */
       --voice-layer-base: var(--bg);                  /* #000000 — базовый чёрный */
-      --voice-layer-panel: var(--menu-bg);            /* #1e1f24 — серый панельный слой */
-      --voice-layer-deep: var(--menu-dark);           /* #15161a — тёмно-серый слой (вложенные аккордеоны / плашки слайдеров) */
-      --voice-layer-input: var(--surface-composer);   /* #2e3038 — светло-серый (только поля ввода) */
+      --voice-layer-panel: var(--menu-bg);            /* #1e1f24 — серый панельный слой (1-й уровень) */
+      --voice-layer-deep: var(--menu-dark);           /* #15161a — тёмно-серый слой (вложенные подложки) */
+      --voice-layer-input: var(--surface-composer);   /* #2e3038 — светло-серый (текстовые поля ввода) */
 
       /* Unified control height (User Presets, dropdowns, single-line inputs, slider plaques) */
       --voice-ctrl-h: 46px;
+
+      /* Voice panel typography & value brightness tokens */
+      --voice-section-label-weight: 400;              /* Regular — мягче для User Presets / Speed / Pitch и др. */
+      --voice-param-label-size: 14.5px;               /* Как у названий моделей TTS */
+      --voice-param-label-weight: 400;
+      --voice-param-label-color: var(--menu-active-text); /* #f1f3f6 */
+      --voice-value-color: #bfc2c8;                   /* Середина яркости между #8e9196 (Speed) и #f1f3f6 */
+
+      /* iOS inset hairline divider material (rows merged on a single gray card) */
+      --voice-divider-color: var(--voice-layer-input); /* #2e3038 */
+      --voice-divider-h: 1px;
+      --voice-divider-opacity: 1;
 
       /* Context-aware child surface defaults on base black (#000000) */
       --voice-dropdown-bg: var(--voice-layer-panel);
@@ -1937,6 +1949,7 @@
 
     /* Non-black gray containers (#1e1f24): dropdown plaque hidden, slider plaque steps to dark gray (#15161a) */
     #audioPanel .audio-card,
+    #audioPanel .audio-row-card,
     #audioPanel .audio-accordion-body {
       --voice-dropdown-bg: transparent;
       --voice-dropdown-active-bg: rgba(255, 255, 255, 0.05);
@@ -1958,7 +1971,7 @@
       gap: 5px;
       padding: 0 4px 0 var(--voice-label-rail, 18px);
       font-size: 13px;
-      font-weight: 500;
+      font-weight: var(--voice-section-label-weight, 400);
       line-height: 1.25;
       letter-spacing: 0.01em;
       color: var(--text-level);
@@ -2067,6 +2080,40 @@
       display: flex;
       flex-direction: column;
       gap: 12px;
+    }
+
+    /* Grouped multi-row gray card (TTS + Voice / Voice ID) with iOS inset hairline separator */
+    .audio-card.is-grouped {
+      padding: 0;
+      gap: 0;
+      overflow: hidden;
+    }
+
+    .audio-card.is-grouped > .audio-field-row {
+      min-height: var(--voice-ctrl-h);
+      position: relative;
+    }
+
+    /* Hairline material: spans from exact label rail to right edge between adjacent visible rows */
+    .audio-card.is-grouped > .audio-field-row:not(.tts-hidden) ~ .audio-field-row:not(.tts-hidden)::before {
+      content: "";
+      position: absolute;
+      top: 0;
+      left: var(--voice-label-rail);
+      right: 0;
+      height: var(--voice-divider-h);
+      background-color: var(--voice-divider-color);
+      opacity: var(--voice-divider-opacity);
+      pointer-events: none;
+    }
+
+    /* Standalone single-row 1st-level gray plaque (Seed, DSP Enabled) */
+    .audio-row-card {
+      width: 100%;
+      min-height: var(--voice-ctrl-h);
+      background-color: var(--voice-layer-panel);
+      border-radius: 16px;
+      overflow: hidden;
     }
 
     .audio-preset-btn {
@@ -2199,12 +2246,28 @@
       gap: 16px;
     }
 
-    /* Dark-gray (#15161a) nested accordions & recessed sub-groups */
+    /* Dark-gray (#15161a) nested accordions & recessed sub-groups (steps to 1st-level gray #1e1f24 on black canvas) */
     .audio-nested-accordion {
       width: 100%;
       background-color: var(--voice-layer-deep);
       border-radius: 13px;
       overflow: hidden;
+    }
+
+    #audioPanel .audio-accordion-stack .audio-nested-accordion {
+      background-color: var(--voice-layer-panel);
+      border-radius: 16px;
+    }
+
+    #audioPanel .audio-accordion-stack .audio-nested-trigger {
+      padding: 10px 14px 10px var(--voice-label-rail);
+      font-size: var(--voice-param-label-size);
+      font-weight: var(--voice-param-label-weight);
+      color: var(--voice-param-label-color);
+    }
+
+    #audioPanel .audio-accordion-stack .audio-nested-body {
+      padding: 4px 14px 14px var(--voice-label-rail);
     }
 
     .audio-nested-trigger {
@@ -2306,13 +2369,13 @@
       flex-shrink: 0;
       min-width: 42px;
       padding-left: var(--voice-label-rail, 18px);
-      font-size: 14px;
-      font-weight: 400;
-      color: var(--text-level);
+      font-size: var(--voice-param-label-size, 14.5px);
+      font-weight: var(--voice-param-label-weight, 400);
+      color: var(--voice-param-label-color, var(--menu-active-text));
       white-space: nowrap;
     }
 
-    .audio-card .audio-field-label,
+    .audio-card:not(.is-grouped) .audio-field-label,
     .audio-accordion-body .audio-field-label {
       padding-left: var(--voice-inset-2, 10px);
     }
@@ -2328,10 +2391,10 @@
       width: 100%;
       height: var(--voice-ctrl-h);
       min-height: var(--voice-ctrl-h);
-      padding: 0 12px;
+      padding: 0 14px 0 12px;
       border-radius: 12px;
       background-color: var(--voice-layer-input);
-      color: var(--menu-active-text);
+      color: var(--voice-value-color);
       caret-color: var(--menu-active-text);
       font-size: 16px !important;
       line-height: 1.3;
@@ -2339,13 +2402,25 @@
       transition: background-color 0.14s ease;
     }
 
-    .audio-input.is-compact {
-      flex: 0 0 auto;
-      width: 108px;
-      min-width: 104px;
-      max-width: 116px;
+    .audio-card.is-grouped .audio-input:not(.is-bare) {
+      height: calc(var(--voice-ctrl-h) - 8px);
+      min-height: calc(var(--voice-ctrl-h) - 8px);
+      margin: 4px 6px 4px 0;
+      border-radius: 10px;
+      padding: 0 10px;
+    }
+
+    /* Bare input inside 1st-level gray card (e.g. Seed) — matches TTS/Voice right-side style with zero light-gray pill */
+    .audio-input.is-bare {
+      background-color: transparent;
+      border-radius: 0;
+      padding: 0 14px 0 12px;
       font-variant-numeric: tabular-nums;
       text-align: right;
+    }
+
+    .audio-input.is-bare:focus {
+      background-color: rgba(255, 255, 255, 0.04);
     }
 
     .audio-input::placeholder {
@@ -2368,10 +2443,10 @@
       min-width: 0;
       height: var(--voice-ctrl-h);
       min-height: var(--voice-ctrl-h);
-      padding: 0 12px;
+      padding: 0 14px 0 12px;
       border-radius: 12px;
       background-color: var(--voice-dropdown-bg);
-      color: var(--menu-active-text);
+      color: var(--voice-value-color);
       font-size: 14.5px;
       font-weight: 400;
       display: flex;
@@ -2379,6 +2454,10 @@
       justify-content: flex-end;
       gap: 7px;
       transition: background-color 0.14s ease;
+    }
+
+    .audio-card.is-grouped .audio-select-btn {
+      border-radius: 0;
     }
 
     .audio-select-btn > span {
@@ -2507,7 +2586,7 @@
     .audio-provider-fields {
       display: flex;
       flex-direction: column;
-      gap: 14px;
+      gap: 18px;
       width: 100%;
     }
 
@@ -2519,8 +2598,8 @@
     .audio-switch-btn {
       height: var(--voice-ctrl-h);
       min-height: var(--voice-ctrl-h);
-      padding: 0 10px 0 12px;
-      border-radius: 12px;
+      padding: 0 14px 0 12px;
+      border-radius: 0;
       background-color: transparent;
       display: inline-flex;
       align-items: center;
@@ -2540,15 +2619,11 @@
 
     .audio-switch-val {
       font-size: 14.5px;
-      font-weight: 500;
-      color: var(--text-meta);
+      font-weight: 400;
+      color: var(--voice-value-color);
       min-width: 24px;
       text-align: right;
       transition: color 0.16s ease;
-    }
-
-    .audio-switch-btn[aria-checked="true"] .audio-switch-val {
-      color: var(--menu-active-text);
     }
 
     .audio-toggle-btn {
@@ -2591,7 +2666,7 @@
     .audio-sliders-stack {
       display: flex;
       flex-direction: column;
-      gap: 16px;
+      gap: 18px;
       width: 100%;
     }
 
@@ -4242,8 +4317,8 @@
               <div class="audio-accordion-collapse" id="presetSettingsCollapse">
                 <div class="audio-accordion-inner">
                   <div class="audio-accordion-stack" id="presetSettingsBody">
-                    <!-- First Gray Card: TTS + Voice (or Voice ID for Fish Audio) -->
-                    <div class="audio-card" id="audioBaseCard">
+                    <!-- First Grouped Gray Card: TTS + Voice (or Voice ID for Fish Audio) with inset divider -->
+                    <div class="audio-card is-grouped" id="audioBaseCard">
                       <div class="audio-field-row" id="audioTtsRow">
                         <span class="audio-field-label">TTS</span>
                         <button class="audio-select-btn" id="ttsSelectBtn" type="button" data-popover="tts">
@@ -4261,20 +4336,7 @@
                       </div>
                     </div>
 
-                    <!-- Pitch Slider on Base Black Canvas -->
-                    <div class="audio-slider-block" id="pitchSliderBlock">
-                      <div class="section-label">
-                        <span>Pitch:</span>
-                        <strong class="section-label-val" id="pitchVal">1.00x</strong>
-                      </div>
-                      <div class="audio-slider-card">
-                        <span class="slider-bound slider-bound-min">0.75x</span>
-                        <input type="range" class="mono-range" id="pitchSlider" min="0.75" max="1.25" step="0.01" value="1.00" aria-label="Pitch">
-                        <span class="slider-bound slider-bound-max">1.25x</span>
-                      </div>
-                    </div>
-
-                    <!-- Nested Black-Canvas Sub-Accordion: Advanced (Sampling Sliders, Seed, Custom Sample) -->
+                    <!-- Nested Black-Canvas Sub-Accordion: Advanced (Pitch + Sampling Sliders, Seed, Custom Sample — each on own gray card) -->
                     <div class="audio-accordion is-sub" id="advancedSettingsAccordion">
                       <button class="audio-accordion-trigger" id="advancedSettingsAccordionBtn" type="button" aria-expanded="false" aria-controls="advancedSettingsCollapse">
                         <span>Advanced</span>
@@ -4282,17 +4344,29 @@
                       </button>
                       <div class="audio-accordion-collapse" id="advancedSettingsCollapse">
                         <div class="audio-accordion-inner">
-                          <div class="audio-accordion-body" id="advancedSettingsBody">
-                            <!-- Sampling Sliders Container (Temperature, Top P, Top K) -->
-                            <div class="audio-sliders-stack" id="audioSlidersContainer"></div>
-                            <!-- Dynamic Advanced Controls Container (Seed below sliders, Custom Sample) -->
+                          <div class="audio-accordion-stack" id="advancedSettingsBody">
+                            <!-- Sliders Container (Pitch + Temperature, Top P, Top K — each on 1st-level gray card) -->
+                            <div class="audio-sliders-stack" id="audioSlidersContainer">
+                              <div class="audio-slider-block" id="pitchSliderBlock">
+                                <div class="section-label">
+                                  <span>Pitch:</span>
+                                  <strong class="section-label-val" id="pitchVal">1.00x</strong>
+                                </div>
+                                <div class="audio-slider-card">
+                                  <span class="slider-bound slider-bound-min">0.75x</span>
+                                  <input type="range" class="mono-range" id="pitchSlider" min="0.75" max="1.25" step="0.01" value="1.00" aria-label="Pitch">
+                                  <span class="slider-bound slider-bound-max">1.25x</span>
+                                </div>
+                              </div>
+                            </div>
+                            <!-- Dynamic Advanced Controls Container (Seed gray card below sliders, Custom Sample) -->
                             <div class="audio-provider-fields" id="audioProviderFields"></div>
                           </div>
                         </div>
                       </div>
                     </div>
 
-                    <!-- Nested Black-Canvas Sub-Accordion: DSP Filtering (Aligned with Advanced) -->
+                    <!-- Nested Black-Canvas Sub-Accordion: DSP Filtering (Enabled card + individual gray slider cards) -->
                     <div class="audio-accordion is-sub" id="dspControlsGroup">
                       <button class="audio-accordion-trigger" id="dspAccordionBtn" type="button" aria-expanded="false" aria-controls="dspAccordionCollapse">
                         <span>DSP Filtering</span>
@@ -4300,7 +4374,7 @@
                       </button>
                       <div class="audio-accordion-collapse" id="dspAccordionCollapse">
                         <div class="audio-accordion-inner">
-                          <div class="audio-accordion-body" id="dspAccordionBody"></div>
+                          <div class="audio-accordion-stack" id="dspAccordionBody"></div>
                         </div>
                       </div>
                     </div>
