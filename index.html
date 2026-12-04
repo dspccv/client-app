@@ -1941,15 +1941,26 @@
       --voice-slider-card-bg: var(--voice-layer-panel);
 
       /* Unified left & right alignment rails inside #audioPanelScroll (18px from card edges = 34px from viewport) */
+      --voice-scroll-pad-x: 16px;
       --voice-inset-1: 8px;
       --voice-inset-2: 10px;
       --voice-label-rail: calc(var(--voice-inset-1) + var(--voice-inset-2));
       --voice-right-rail: var(--voice-label-rail);
       --voice-sub-indent: 10px;
 
-      /* Sticky full-screen close FAB (50x50 like mic button, slightly above Hands Free) */
+      /* Select dropdown right-side metrics (text right edge = panel right edge minus scroll pad, right rail, chevron & gap) */
+      --voice-select-chev-w: 14px;
+      --voice-select-gap: 7px;
+      --voice-select-text-right-edge: calc(
+        var(--voice-scroll-pad-x) +
+        var(--voice-right-rail) +
+        var(--voice-select-chev-w) +
+        var(--voice-select-gap)
+      );
+
+      /* Sticky full-screen close FAB (50x50 like mic button, right edge locked to TTS select text right edge) */
       --voice-close-size: 50px;
-      --voice-close-right: 72px;
+      --voice-close-right: var(--voice-select-text-right-edge);
       --voice-close-bottom: calc(max(49px, calc(var(--safe-bottom) + 23px)) + 106px);
     }
 
@@ -2108,7 +2119,7 @@
       -webkit-overflow-scrolling: touch;
       overscroll-behavior-y: contain;
       touch-action: pan-y;
-      padding: 6px 16px calc(var(--voice-close-bottom) + var(--voice-close-size) + 24px);
+      padding: 6px var(--voice-scroll-pad-x) calc(var(--voice-close-bottom) + var(--voice-close-size) + 24px);
       display: flex;
       flex-direction: column;
       gap: 18px;
@@ -2142,12 +2153,12 @@
     }
 
     .audio-close-fab svg {
-      width: 22px;
-      height: 22px;
+      width: 32px;
+      height: 32px;
       flex-shrink: 0;
       stroke: currentColor;
       fill: none;
-      stroke-width: 2.25;
+      stroke-width: 1.8;
       stroke-linecap: round;
       stroke-linejoin: round;
     }
@@ -2553,7 +2564,7 @@
       display: flex;
       align-items: center;
       justify-content: flex-end;
-      gap: 7px;
+      gap: var(--voice-select-gap);
       transition: background-color 0.14s ease;
     }
 
@@ -2587,8 +2598,8 @@
     }
 
     .audio-select-btn .chev {
-      width: 14px;
-      height: 14px;
+      width: var(--voice-select-chev-w);
+      height: var(--voice-select-chev-w);
       flex-shrink: 0;
       stroke: var(--text-chevron);
       fill: none;
@@ -4446,9 +4457,9 @@
 
         <!-- Sticky Full-Screen Exit Button (50x50 pressed-pill circle with X) -->
         <button class="audio-close-fab" id="audioPanelCloseBtn" type="button" aria-label="Закрыть настройки голоса">
-          <svg viewBox="0 0 24 24" aria-hidden="true">
-            <line x1="18" y1="6" x2="6" y2="18"></line>
-            <line x1="6" y1="6" x2="18" y2="18"></line>
+          <svg viewBox="0 0 32 32" aria-hidden="true">
+            <line x1="27" y1="5" x2="5" y2="27"></line>
+            <line x1="5" y1="5" x2="27" y2="27"></line>
           </svg>
         </button>
 
