@@ -416,7 +416,7 @@
         if (personaPanel) personaPanel.style.paddingBottom = '';
         applyPanelsBounds(normalBottom, fullH);
         const scrollHost = audioPanelScrollEl || audioPanel;
-        const extraPad = Math.max(20, kbHeight - normalBottom + 28);
+        const extraPad = Math.max(24, kbHeight + 28);
         scrollHost.style.paddingBottom = `${extraPad}px`;
         scrollContainerToRevealEl(scrollHost, activeEl, safeTop + 52, safeBottom);
       } else {
@@ -731,8 +731,7 @@
 
     audioPanel.classList.toggle('open', isAudio);
     personaPanel.classList.toggle('open', isPersona);
-    dockScrim.classList.toggle('visible', nextPanel !== null);
-    dockScrim.classList.toggle('is-fullscreen', isAudio);
+    dockScrim.classList.toggle('visible', isPersona);
 
     audioDockBtn.classList.toggle('is-active', isAudio);
     personaDockBtn.classList.toggle('is-active', isPersona);
@@ -1456,6 +1455,7 @@
      4B. FULL-SCREEN AUDIO (PERSONA VOICE) PANEL
      ========================================================================= */
   let audioPanelBuilt = false;
+  let audioPanelCloseBtn = null;
   let voicePresetSelectBtn = null;
   let voicePresetSelectLabel = null;
   let presetSettingsAccordionBtn = null;
@@ -2414,6 +2414,13 @@
     audioPanelBuilt = true;
     injectAudioPanelExtraStyles();
 
+    audioPanelCloseBtn = document.getElementById('audioPanelCloseBtn');
+    if (audioPanelCloseBtn) {
+      audioPanelCloseBtn.addEventListener('click', () => {
+        if (state.micState !== 'idle') return;
+        setBottomPanel(null);
+      });
+    }
     voicePresetSelectBtn = document.getElementById('voicePresetSelectBtn');
     voicePresetSelectLabel = document.getElementById('voicePresetSelectLabel');
     presetSettingsAccordionBtn = document.getElementById('presetSettingsAccordionBtn');

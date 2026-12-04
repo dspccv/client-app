@@ -1145,10 +1145,6 @@
       pointer-events: auto;
     }
 
-    .dock-scrim.is-fullscreen {
-      background: var(--bg);
-    }
-
     .bottom-dock {
       position: absolute;
       left: 0;
@@ -1950,6 +1946,11 @@
       --voice-label-rail: calc(var(--voice-inset-1) + var(--voice-inset-2));
       --voice-right-rail: var(--voice-label-rail);
       --voice-sub-indent: 10px;
+
+      /* Sticky full-screen close FAB (50x50 like mic button, slightly above Hands Free) */
+      --voice-close-size: 50px;
+      --voice-close-right: 72px;
+      --voice-close-bottom: calc(max(49px, calc(var(--safe-bottom) + 23px)) + 106px);
     }
 
     /* Non-black gray containers (#1e1f24): dropdown plaque hidden, slider plaque steps to dark gray (#15161a) */
@@ -2011,7 +2012,7 @@
       top: 0;
       left: 0;
       right: 0;
-      bottom: calc(var(--panels-bottom) - 8px);
+      bottom: 0;
       padding: 0;
       gap: 0;
       background-color: var(--voice-layer-base);
@@ -2107,10 +2108,48 @@
       -webkit-overflow-scrolling: touch;
       overscroll-behavior-y: contain;
       touch-action: pan-y;
-      padding: 6px 16px 24px;
+      padding: 6px 16px calc(var(--voice-close-bottom) + var(--voice-close-size) + 24px);
       display: flex;
       flex-direction: column;
       gap: 18px;
+    }
+
+    /* Sticky full-screen exit circle (pressed-pill style, 50x50, fixed to #audioPanel during scroll) */
+    .audio-close-fab {
+      position: absolute;
+      right: var(--voice-close-right);
+      bottom: var(--voice-close-bottom);
+      z-index: 5;
+      width: var(--voice-close-size);
+      height: var(--voice-close-size);
+      min-width: var(--voice-close-size);
+      min-height: var(--voice-close-size);
+      border-radius: 50%;
+      background-color: var(--save-bg);
+      color: var(--save-fg);
+      box-shadow:
+        0 8px 24px rgba(0, 0, 0, 0.72),
+        0 2px 6px rgba(0, 0, 0, 0.45);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      transition: transform 0.1s ease, opacity 0.14s ease, background-color 0.14s ease;
+    }
+
+    .audio-close-fab:active {
+      transform: scale(0.92);
+      opacity: 0.88;
+    }
+
+    .audio-close-fab svg {
+      width: 22px;
+      height: 22px;
+      flex-shrink: 0;
+      stroke: currentColor;
+      fill: none;
+      stroke-width: 2.25;
+      stroke-linecap: round;
+      stroke-linejoin: round;
     }
 
     .audio-section {
@@ -4404,6 +4443,14 @@
           </section>
 
         </div>
+
+        <!-- Sticky Full-Screen Exit Button (50x50 pressed-pill circle with X) -->
+        <button class="audio-close-fab" id="audioPanelCloseBtn" type="button" aria-label="Закрыть настройки голоса">
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <line x1="18" y1="6" x2="6" y2="18"></line>
+            <line x1="6" y1="6" x2="18" y2="18"></line>
+          </svg>
+        </button>
 
         <!-- Archived STT / Morph Controls -->
         <div id="audioArchivedControls" hidden aria-hidden="true">
