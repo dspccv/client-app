@@ -732,6 +732,7 @@
     audioPanel.classList.toggle('open', isAudio);
     personaPanel.classList.toggle('open', isPersona);
     dockScrim.classList.toggle('visible', nextPanel !== null);
+    dockScrim.classList.toggle('is-fullscreen', isAudio);
 
     audioDockBtn.classList.toggle('is-active', isAudio);
     personaDockBtn.classList.toggle('is-active', isPersona);
@@ -1467,7 +1468,6 @@
   let voiceSelectBtnEl = null;
   let audioProviderFieldsEl = null;
   let audioSlidersContainerEl = null;
-  let audioActionBarEl = null;
   let resetVoicePresetBtn = null;
 
   let ttsVoiceIdRow = null;
@@ -2403,10 +2403,10 @@
   }
 
   function syncAudioDirtyBar() {
-    if (!audioActionBarEl) return;
     const saved = state.voicePresets && state.voicePresets[state.activeVoicePreset];
     const dirty = isVoiceDraftDirty(state.voiceDraft, saved, state.ttsId);
-    audioActionBarEl.hidden = !dirty;
+    if (resetVoicePresetBtn) resetVoicePresetBtn.hidden = !dirty;
+    if (saveVoicePresetBtn) saveVoicePresetBtn.hidden = !dirty;
   }
 
   function ensureUnifiedAudioPanelFields() {
@@ -2426,7 +2426,6 @@
     voiceSelectBtnEl = document.getElementById('voiceSelectBtn');
     audioProviderFieldsEl = document.getElementById('audioProviderFields');
     audioSlidersContainerEl = document.getElementById('audioSlidersContainer');
-    audioActionBarEl = document.getElementById('audioActionBar');
     resetVoicePresetBtn = document.getElementById('resetVoicePresetBtn');
     dspAccordionBtn = document.getElementById('dspAccordionBtn');
     dspAccordionCollapse = document.getElementById('dspAccordionCollapse');
@@ -2907,7 +2906,7 @@
         APP.tts.applyLiveSpeed();
         scheduleLiveDspRepatch(true);
         persistSettings(true);
-        showToast('Changes reset');
+        showToast('Changes canceled');
       });
     }
   }
@@ -3064,7 +3063,6 @@
     scheduleLiveDspRepatch(true);
   });
 
-  let voiceSaveFlashTimer = null;
   saveVoicePresetBtn.addEventListener('click', () => {
     if (state.micState !== 'idle') return;
     const normalized = captureLiveVoiceDraft();
@@ -3072,14 +3070,6 @@
     state.voicePresets[state.activeVoicePreset] = normalizeVoicePreset(normalized, normalized);
     syncAudioPanelUI();
     persistSettings(true);
-
-    saveVoicePresetBtn.textContent = 'Saved';
-    saveVoicePresetBtn.classList.add('saved');
-    clearTimeout(voiceSaveFlashTimer);
-    voiceSaveFlashTimer = setTimeout(() => {
-      saveVoicePresetBtn.textContent = 'Save';
-      saveVoicePresetBtn.classList.remove('saved');
-    }, 1200);
 
     const label = normalized.name || state.activeVoicePreset;
     showToast(`Saved: ${label}`);

@@ -1145,6 +1145,10 @@
       pointer-events: auto;
     }
 
+    .dock-scrim.is-fullscreen {
+      background: var(--bg);
+    }
+
     .bottom-dock {
       position: absolute;
       left: 0;
@@ -1940,10 +1944,11 @@
       --voice-dropdown-active-bg: var(--voice-layer-input);
       --voice-slider-card-bg: var(--voice-layer-panel);
 
-      /* Unified left alignment rail inside #audioPanelScroll (18px from card edge = 34px from viewport) */
+      /* Unified left & right alignment rails inside #audioPanelScroll (18px from card edges = 34px from viewport) */
       --voice-inset-1: 8px;
       --voice-inset-2: 10px;
       --voice-label-rail: calc(var(--voice-inset-1) + var(--voice-inset-2));
+      --voice-right-rail: var(--voice-label-rail);
       --voice-sub-indent: 10px;
     }
 
@@ -2006,7 +2011,7 @@
       top: 0;
       left: 0;
       right: 0;
-      bottom: var(--panels-bottom);
+      bottom: calc(var(--panels-bottom) - 8px);
       padding: 0;
       gap: 0;
       background-color: var(--voice-layer-base);
@@ -2020,18 +2025,20 @@
       transform: translate3d(0, 0, 0);
     }
 
-    /* Header aligned pixel-for-pixel with model title in #topHeader */
+    /* Header aligned pixel-for-pixel with model title in #topHeader + iOS Cancel/Done dirty pills */
     .audio-panel-header {
       flex-shrink: 0;
       width: 100%;
       padding: max(10px, var(--safe-top)) 16px 10px;
       background-color: var(--bg);
-      display: flex;
+      display: grid;
+      grid-template-columns: 1fr auto 1fr;
       align-items: center;
-      justify-content: center;
+      gap: 8px;
     }
 
     .audio-panel-title {
+      grid-column: 2;
       min-height: 44px;
       max-width: 100%;
       display: inline-flex;
@@ -2045,6 +2052,49 @@
       white-space: nowrap;
       overflow: hidden;
       text-overflow: ellipsis;
+    }
+
+    .audio-hdr-pill {
+      height: 32px;
+      min-height: 32px;
+      padding: 0 13px;
+      border-radius: var(--radius-pill);
+      font-size: 14px;
+      font-weight: 500;
+      line-height: 1;
+      letter-spacing: -0.01em;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      white-space: nowrap;
+      transition: background-color 0.14s ease, opacity 0.14s ease, transform 0.1s ease;
+    }
+
+    .audio-hdr-pill:active {
+      transform: scale(0.95);
+    }
+
+    .audio-hdr-pill.is-cancel {
+      grid-column: 1;
+      justify-self: start;
+      background-color: var(--surface-composer);
+      color: var(--menu-active-text);
+    }
+
+    .audio-hdr-pill.is-cancel:active {
+      background-color: var(--composer-btn);
+    }
+
+    .audio-hdr-pill.is-done {
+      grid-column: 3;
+      justify-self: end;
+      background-color: var(--save-bg);
+      color: var(--save-fg);
+      font-weight: 600;
+    }
+
+    .audio-hdr-pill.is-done:active {
+      opacity: 0.85;
     }
 
     /* Internal scroll container */
@@ -2120,7 +2170,7 @@
       width: 100%;
       height: var(--voice-ctrl-h);
       min-height: var(--voice-ctrl-h);
-      padding: 0 14px 0 var(--voice-label-rail);
+      padding: 0 var(--voice-right-rail) 0 var(--voice-label-rail);
       border-radius: 16px;
       background-color: var(--voice-dropdown-bg);
       color: var(--menu-active-text);
@@ -2174,7 +2224,7 @@
     .audio-accordion-trigger {
       width: 100%;
       min-height: var(--voice-ctrl-h);
-      padding: 10px 14px 10px var(--voice-label-rail);
+      padding: 10px var(--voice-right-rail) 10px var(--voice-label-rail);
       border-radius: 12px;
       display: flex;
       align-items: center;
@@ -2227,12 +2277,24 @@
       min-height: 0;
     }
 
-    /* Transparent black-canvas stack inside Preset Settings (holds base gray card, Pitch on black, Advanced & DSP sub-accordions) */
+    /* Transparent black-canvas stack inside Preset Settings, Advanced & DSP Filtering */
     .audio-accordion-stack {
       margin-top: 8px;
       display: flex;
       flex-direction: column;
       gap: 18px;
+    }
+
+    #audioPanel .audio-card + .audio-accordion.is-sub {
+      margin-top: -4px;
+    }
+
+    #audioPanel .audio-accordion.is-sub + .audio-accordion.is-sub {
+      margin-top: -12px;
+    }
+
+    #audioPanel .audio-accordion.is-sub .audio-accordion-stack {
+      padding-bottom: 12px;
     }
 
     /* Expanded gray card (#1e1f24) body for Advanced & DSP Filtering */
@@ -2260,14 +2322,14 @@
     }
 
     #audioPanel .audio-accordion-stack .audio-nested-trigger {
-      padding: 10px 14px 10px var(--voice-label-rail);
+      padding: 10px var(--voice-right-rail) 10px var(--voice-label-rail);
       font-size: var(--voice-param-label-size);
       font-weight: var(--voice-param-label-weight);
       color: var(--voice-param-label-color);
     }
 
     #audioPanel .audio-accordion-stack .audio-nested-body {
-      padding: 4px 14px 14px var(--voice-label-rail);
+      padding: 4px var(--voice-right-rail) 14px var(--voice-label-rail);
     }
 
     .audio-nested-trigger {
@@ -2391,7 +2453,7 @@
       width: 100%;
       height: var(--voice-ctrl-h);
       min-height: var(--voice-ctrl-h);
-      padding: 0 14px 0 12px;
+      padding: 0 var(--voice-right-rail) 0 12px;
       border-radius: 12px;
       background-color: var(--voice-layer-input);
       color: var(--voice-value-color);
@@ -2410,11 +2472,11 @@
       padding: 0 10px;
     }
 
-    /* Bare input inside 1st-level gray card (e.g. Seed) — matches TTS/Voice right-side style with zero light-gray pill */
+    /* Bare input inside 1st-level gray card (e.g. Seed) — matches right rail (--voice-right-rail) with zero light-gray pill */
     .audio-input.is-bare {
       background-color: transparent;
       border-radius: 0;
-      padding: 0 14px 0 12px;
+      padding: 0 var(--voice-right-rail) 0 12px;
       font-variant-numeric: tabular-nums;
       text-align: right;
     }
@@ -2443,7 +2505,7 @@
       min-width: 0;
       height: var(--voice-ctrl-h);
       min-height: var(--voice-ctrl-h);
-      padding: 0 14px 0 12px;
+      padding: 0 var(--voice-right-rail) 0 12px;
       border-radius: 12px;
       background-color: var(--voice-dropdown-bg);
       color: var(--voice-value-color);
@@ -2594,11 +2656,16 @@
       display: none;
     }
 
+    /* Match visual distance between gray slider plaques (~38px) when Seed/Custom Sample follows sliders without a section-label */
+    #audioSlidersContainer:not(.tts-hidden) + #audioProviderFields {
+      margin-top: 20px;
+    }
+
     /* DSP Enabled On/Off row & switch */
     .audio-switch-btn {
       height: var(--voice-ctrl-h);
       min-height: var(--voice-ctrl-h);
-      padding: 0 14px 0 12px;
+      padding: 0 var(--voice-right-rail) 0 12px;
       border-radius: 0;
       background-color: transparent;
       display: inline-flex;
@@ -2678,13 +2745,13 @@
     }
 
     .audio-slider-card {
-      --slider-bound-w: 54px;
+      --slider-bound-w: 40px;
       width: 100%;
       height: var(--voice-ctrl-h);
       min-height: var(--voice-ctrl-h);
       background-color: var(--voice-slider-card-bg);
       border-radius: 16px;
-      padding: 0 12px;
+      padding: 0 var(--voice-right-rail) 0 var(--voice-label-rail);
       display: flex;
       align-items: center;
       gap: 8px;
@@ -2692,15 +2759,15 @@
     }
 
     .audio-accordion-body .audio-slider-card {
-      --slider-bound-w: 44px;
+      --slider-bound-w: 38px;
       border-radius: 13px;
-      padding: 0 10px;
+      padding: 0 12px;
     }
 
     .audio-nested-body .audio-slider-card {
-      --slider-bound-w: 36px;
+      --slider-bound-w: 34px;
       border-radius: 12px;
-      padding: 0 8px;
+      padding: 0 10px;
     }
 
     .audio-slider-card input[type="range"].mono-range {
@@ -2726,69 +2793,19 @@
     }
 
     .slider-bound-min {
-      justify-content: flex-end;
-      text-align: right;
+      justify-content: flex-start;
+      text-align: left;
     }
 
     .slider-bound-max {
-      justify-content: flex-start;
-      text-align: left;
+      justify-content: flex-end;
+      text-align: right;
     }
 
     .audio-slider-block.is-disabled,
     .audio-slider-card.is-disabled {
       opacity: 0.4;
       pointer-events: none;
-    }
-
-    /* Scrollable Reset / Save action row below the last accordion */
-    .audio-action-bar {
-      flex-shrink: 0;
-      width: 100%;
-      padding: 2px 0 4px;
-      background-color: transparent;
-      display: grid;
-      grid-template-columns: 1fr 1fr;
-      gap: 10px;
-    }
-
-    .audio-action-btn {
-      height: 44px;
-      min-height: 44px;
-      border-radius: var(--radius-pill);
-      font-size: 15px;
-      font-weight: 500;
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
-      transition: background-color 0.14s ease, color 0.14s ease, opacity 0.14s ease, transform 0.1s ease;
-    }
-
-    .audio-action-btn:active {
-      transform: scale(0.97);
-    }
-
-    .audio-reset-btn {
-      background-color: var(--menu-bg);
-      color: var(--menu-active-text);
-    }
-
-    .audio-reset-btn:active {
-      background-color: var(--surface-composer);
-    }
-
-    .audio-save-btn {
-      background-color: var(--save-bg);
-      color: var(--save-fg);
-    }
-
-    .audio-save-btn:active {
-      opacity: 0.86;
-    }
-
-    .audio-save-btn.saved {
-      background-color: #e6e8ee;
-      color: var(--save-fg);
     }
 
     /* AI Persona Panel Inputs (#15161a, >= 16px) */
@@ -4281,7 +4298,9 @@
       <!-- 4B. Full-Screen Audio (Persona Voice) Panel (#000000) -->
       <div class="slide-panel" id="audioPanel" role="dialog" aria-label="Persona Voice Settings">
         <div class="audio-panel-header" id="audioPanelHeader">
+          <button class="audio-hdr-pill is-cancel" id="resetVoicePresetBtn" type="button" hidden>Cancel</button>
           <div class="audio-panel-title" id="audioPanelTitle">Persona Voice</div>
+          <button class="audio-hdr-pill is-done" id="saveVoicePresetBtn" type="button" hidden>Done</button>
         </div>
 
         <div class="audio-panel-scroll" id="audioPanelScroll">
@@ -4384,11 +4403,6 @@
             </div>
           </section>
 
-          <!-- Scrollable Reset / Save Bar -->
-          <div class="audio-action-bar" id="audioActionBar" hidden>
-            <button class="audio-action-btn audio-reset-btn" id="resetVoicePresetBtn" type="button">Reset</button>
-            <button class="audio-action-btn audio-save-btn" id="saveVoicePresetBtn" type="button">Save</button>
-          </div>
         </div>
 
         <!-- Archived STT / Morph Controls -->
