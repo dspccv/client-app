@@ -1962,8 +1962,8 @@
       --voice-close-size: 50px;
       --voice-close-right: var(--voice-select-text-right-edge);
       --voice-close-bottom: calc(max(49px, calc(var(--safe-bottom) + 23px)) + 76px);
-      /* Satellite FAB travel distance = 2 * diameter (leaves 1 full diameter gap from the close circle) */
-      --voice-fab-offset: calc(var(--voice-close-size) * 2);
+      /* Satellite FAB travel distance = 2 * diameter - 10px (40px edge-to-edge gap from the close circle) */
+      --voice-fab-offset: calc(var(--voice-close-size) * 2 - 10px);
     }
 
     /* Non-black gray containers (#1e1f24): dropdown plaque hidden, slider plaque steps to dark gray (#15161a) */
@@ -2121,24 +2121,23 @@
       -webkit-overflow-scrolling: touch;
       overscroll-behavior-y: contain;
       touch-action: pan-y;
-      padding: 6px var(--voice-scroll-pad-x) calc(var(--voice-close-bottom) + var(--voice-close-size) + 24px);
+      padding: 6px var(--voice-scroll-pad-x) calc(var(--voice-close-bottom) + var(--voice-fab-offset) + var(--voice-close-size) * 1.4);
       display: flex;
       flex-direction: column;
       gap: 18px;
     }
 
-    /* Sticky full-screen exit circle (pressed-pill style, 50x50, fixed to #audioPanel during scroll) */
-    .audio-close-fab {
+    /* Shared circular FAB base (exact 50x50 geometry, zero outline, 1:1 drop shadow) */
+    .audio-close-fab,
+    .audio-fab-sat {
       position: absolute;
       right: var(--voice-close-right);
       bottom: var(--voice-close-bottom);
-      z-index: 5;
       width: var(--voice-close-size);
       height: var(--voice-close-size);
       min-width: var(--voice-close-size);
       min-height: var(--voice-close-size);
       border-radius: 50%;
-      background-color: var(--save-bg);
       color: var(--save-fg);
       box-shadow:
         0 8px 24px rgba(0, 0, 0, 0.72),
@@ -2146,6 +2145,12 @@
       display: inline-flex;
       align-items: center;
       justify-content: center;
+    }
+
+    /* Sticky full-screen exit circle (pressed-pill style, 50x50, fixed to #audioPanel during scroll) */
+    .audio-close-fab {
+      z-index: 5;
+      background-color: var(--save-bg);
       transition: transform 0.1s ease, opacity 0.14s ease, background-color 0.14s ease;
     }
 
@@ -2182,32 +2187,16 @@
       100% { opacity: 1; transform: scale(1); }
     }
 
-    /* Dirty-state satellite FABs (Cancel up, Done down) launching from behind #audioPanelCloseBtn */
+    /* Dirty-state satellite FABs (white circles with dark label, launching from behind #audioPanelCloseBtn) */
     .audio-fab-sat {
-      position: absolute;
-      right: var(--voice-close-right);
-      bottom: var(--voice-close-bottom);
       z-index: 4;
-      width: var(--voice-close-size);
-      height: var(--voice-close-size);
-      min-width: var(--voice-close-size);
-      min-height: var(--voice-close-size);
-      border-radius: 50%;
-      background-color: #000000;
-      color: #ffffff;
+      background-color: #ffffff;
       font-family: var(--font-sans);
       font-size: 11.5px;
       font-weight: 600;
       line-height: 1;
       letter-spacing: -0.02em;
       white-space: nowrap;
-      box-shadow:
-        inset 0 0 0 1px rgba(255, 255, 255, 0.24),
-        0 8px 24px rgba(0, 0, 0, 0.84),
-        0 2px 6px rgba(0, 0, 0, 0.55);
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
       opacity: 0;
       pointer-events: none;
       will-change: transform, opacity;
@@ -2252,14 +2241,14 @@
     #audioPanel.open .audio-fab-sat.is-cancel.is-visible:active {
       transition-duration: 0.08s;
       transition-delay: 0s;
-      background-color: #181a20;
+      background-color: #e2e4ea;
       transform: translate3d(0, calc(var(--voice-fab-offset) * -1), 0) scale(0.9);
     }
 
     #audioPanel.open .audio-fab-sat.is-done.is-visible:active {
       transition-duration: 0.08s;
       transition-delay: 0s;
-      background-color: #181a20;
+      background-color: #e2e4ea;
       transform: translate3d(0, var(--voice-fab-offset), 0) scale(0.9);
     }
 
@@ -2436,7 +2425,7 @@
     }
 
     #tagPackAccordionBody {
-      gap: 12px;
+      gap: 38px;
     }
 
     #audioPanel .audio-card + .audio-accordion.is-sub {
@@ -2449,6 +2438,10 @@
 
     #audioPanel .audio-accordion.is-sub .audio-accordion-stack {
       padding-bottom: 12px;
+    }
+
+    #audioPanel .audio-accordion.is-sub:last-child .audio-accordion-stack {
+      padding-bottom: 0;
     }
 
     /* Expanded gray card (#1e1f24) body for Advanced & DSP Filtering */
