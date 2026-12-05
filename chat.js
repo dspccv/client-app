@@ -8,7 +8,7 @@
     FISH_S2_TAG_POOL
   } = cfg;
   const {
-    idbPut, persistSettings, saveNavState, persistChat, normalizeAiHistoryAccess,
+    idbPut, persistSettings, saveNavState, persistChat, normalizeAiHistoryAccess, getActivePersona, getEffectiveAiHistoryAccess,
     pruneUsageLog24h, recordUsageEntry, captureRateLimitHeaders,
     getTtsTagMode, isVoiceTagPackActive, parseTagPack, formatTagPackForLlm,
     formatUsd3, showToast, formatCompactTimestamp, formatAbsoluteChatDate, getActiveChat,
@@ -1204,7 +1204,7 @@
   ];
 
   function getAiHistoryAccessLevel() {
-    return normalizeAiHistoryAccess(state.aiHistoryAccess);
+    return getEffectiveAiHistoryAccess();
   }
 
   function canAiReadHistory() {
@@ -1640,10 +1640,11 @@
 
   function buildChatRequestMessages(chat, excludeMsgId, enablePromptCaching = false, turnPlan = null, activeSummary = null) {
     const out = [];
-    const activePersona = state.personas[state.activePersonaIndex];
-    const baseSys = activePersona && typeof activePersona.instructions === 'string'
-      ? sanitizeTextForLlmHistory(activePersona.instructions)
-      : '';
+    const activePersona = getActivePersona();
+    const rawPersonaInstr = (state.personaDraft && typeof state.personaDraft.instructions === 'string')
+      ? state.personaDraft.instructions
+      : (activePersona && typeof activePersona.instructions === 'string' ? activePersona.instructions : '');
+    const baseSys = rawPersonaInstr ? sanitizeTextForLlmHistory(rawPersonaInstr) : '';
     const sysParts = [];
     if (baseSys) sysParts.push(baseSys);
     sysParts.push(buildClientSystemProtocol(getAiHistoryAccessLevel()));

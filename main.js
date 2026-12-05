@@ -9,7 +9,7 @@
     recordChatScrollPosition, flushPendingPersistence, persistChat,
     pruneUsageLog24h, normalizeResetTimestampMs,
     ttsModelSupportsTagPack, getDefaultTagPackForTts, isBuiltinDefaultTagPack,
-    normalizeAiHistoryAccess, clampDspBipolar20, clampDspCompressorPercent, normalizeVoicePreset,
+    normalizeAiHistoryAccess, normalizePersona, getEffectiveAiHistoryAccess, clampDspBipolar20, clampDspCompressorPercent, normalizeVoicePreset,
     createNewChatObject, sortChatsPinnedFirst, setAudioSessionType
   } = core;
 
@@ -136,23 +136,36 @@
         }
       }
 
-      // Migrate personas: strip deprecated per-persona ttsTags (now managed via voice Tag Pack)
-      if (Array.isArray(s.personas) && s.personas.length === 4) {
-        state.personas = s.personas.map((p) => ({
-          name: (p && p.name) || '',
-          instructions: (p && p.instructions) || ''
-        }));
+      // Migrate & hydrate dynamic personas (strip legacy ttsTags, inherit legacy aiHistoryAccess, validate linkedVoice)
+      const legacyHistoryAccess = normalizeAiHistoryAccess(s.aiHistoryAccess);
+      const sanitizeLinkedVoice = (v) => (v && state.voicePresets && state.voicePresets[v] ? v : '');
+      if (Array.isArray(s.personas) && s.personas.length > 0) {
+        state.personas = s.personas.map((p) => {
+          const norm = normalizePersona(p, legacyHistoryAccess);
+          norm.linkedVoice = sanitizeLinkedVoice(norm.linkedVoice);
+          return norm;
+        });
+      } else {
+        state.personas = state.personas.map((p) => {
+          const norm = normalizePersona(p, legacyHistoryAccess);
+          norm.linkedVoice = sanitizeLinkedVoice(norm.linkedVoice);
+          return norm;
+        });
       }
-      if (typeof s.activePersonaIndex === 'number' && s.activePersonaIndex >= 0 && s.activePersonaIndex < 4) {
-        state.activePersonaIndex = s.activePersonaIndex;
+      if (typeof s.activePersonaIndex === 'number' && Number.isFinite(s.activePersonaIndex)) {
+        state.activePersonaIndex = Math.max(0, Math.min(state.personas.length - 1, Math.floor(s.activePersonaIndex)));
+      } else {
+        state.activePersonaIndex = 0;
       }
-      const activePer = state.personas[state.activePersonaIndex];
-      if (activePer) {
-        state.personaDraft = {
-          name: activePer.name,
-          instructions: activePer.instructions
-        };
+      const activePer = state.personas[state.activePersonaIndex] || state.personas[0];
+      if (s.personaDraft && typeof s.personaDraft === 'object') {
+        const normDraft = normalizePersona(s.personaDraft, activePer ? activePer.aiHistoryAccess : legacyHistoryAccess);
+        normDraft.linkedVoice = sanitizeLinkedVoice(normDraft.linkedVoice);
+        state.personaDraft = normDraft;
+      } else if (activePer) {
+        state.personaDraft = normalizePersona(activePer, activePer.aiHistoryAccess);
       }
+      state.aiHistoryAccess = getEffectiveAiHistoryAccess();
 
       if (s.modelId) {
         const foundModel = state.chatModels.find((m) => m.id === s.modelId);

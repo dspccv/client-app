@@ -10,11 +10,14 @@
     audioPanel,
     ttsSelectLabel, voiceSelectLabel,
     speedSlider, pitchSlider, speedVal, pitchVal,
-    personaPanel, savePersonaPresetBtn, personaNameInput, personaTextareaWrap,
-    personaInstructionsInput, clearPersonaBtn,
+    personaPanel, personaSelectBtn, personaSelectLabel,
+    personaInstructionsFieldWrap, personaInstructionsPreviewInput,
+    personaLinkVoiceBtn, personaLinkVoiceLabel,
+    personaHistoryAccessBtn, personaHistoryAccessLabel,
+    personaPanelCloseBtn, personaFabCancelBtn, personaFabDoneBtn,
     popoverBackdrop, popoverMenu, drawer, measureCtx
   } = dom;
-  const { TTS_MODELS, ICONS } = cfg;
+  const { TTS_MODELS, AI_HISTORY_ACCESS_OPTIONS, ICONS } = cfg;
   /* ARCHIVED: STT & Morph catalogs
   const { STT_MODELS, MORPH_MODES } = cfg;
   const { sttSelectLabel, morphSelectLabel } = dom;
@@ -23,7 +26,9 @@
     persistSettings,
     getTtsProfile, ttsModelSupportsTagPack, getDefaultTagPackForTts, isBuiltinDefaultTagPack,
     clampTtsTemperature, clampTtsTopP, clampTtsTopK,
-    normalizeTtsSeed, clampDspBipolar20, clampDspCompressorPercent, normalizeVoicePreset,
+    normalizeTtsSeed, normalizeAiHistoryAccess, normalizePersona, isPersonaDraftDirty,
+    getActivePersona, getEffectiveAiHistoryAccess,
+    clampDspBipolar20, clampDspCompressorPercent, normalizeVoicePreset,
     isVoiceDraftDirty,
     formatUsd3, formatCompactInt, showToast, escapeHtml, isEditableTarget, clearWindowSelection
   } = core;
@@ -45,6 +50,7 @@
   floatingPanelsLayer.style.inset = '0px';
 
   const audioPanelScrollEl = document.getElementById('audioPanelScroll');
+  const personaPanelScrollEl = document.getElementById('personaPanelScroll');
 
   const FEED_DEFAULT_PAD_BOTTOM = 38;
   let baseViewportHeight = Math.max(
@@ -224,7 +230,6 @@
     }
     if (lastPanelsMaxHPx !== maxH) {
       lastPanelsMaxHPx = maxH;
-      if (personaPanel) personaPanel.style.maxHeight = `${maxH}px`;
     }
   }
 
@@ -262,6 +267,7 @@
     if (audioPanel) audioPanel.style.paddingBottom = '';
     if (audioPanelScrollEl) audioPanelScrollEl.style.paddingBottom = '';
     if (personaPanel) personaPanel.style.paddingBottom = '';
+    if (personaPanelScrollEl) personaPanelScrollEl.style.paddingBottom = '';
     if (drawer) drawer.style.paddingBottom = '';
 
     const openEditTa = chatFeed.querySelector('.msg-user-card.is-editing .msg-edit-ta');
@@ -382,6 +388,7 @@
       if (audioPanel) audioPanel.style.paddingBottom = '';
       if (audioPanelScrollEl) audioPanelScrollEl.style.paddingBottom = '';
       if (personaPanel) personaPanel.style.paddingBottom = '';
+      if (personaPanelScrollEl) personaPanelScrollEl.style.paddingBottom = '';
       if (drawer) drawer.style.paddingBottom = '';
 
       bottomDock.style.bottom = `${kbHeight}px`;
@@ -412,11 +419,14 @@
       cancelEditScrollAnim(true);
       if (drawer) drawer.style.paddingBottom = '';
 
-      if (activePanel === audioPanel) {
+      if (activePanel === audioPanel || activePanel === personaPanel) {
         kbPanelLift = 0;
-        if (personaPanel) personaPanel.style.paddingBottom = '';
+        if (activePanel === audioPanel && personaPanelScrollEl) personaPanelScrollEl.style.paddingBottom = '';
+        if (activePanel === personaPanel && audioPanelScrollEl) audioPanelScrollEl.style.paddingBottom = '';
         applyPanelsBounds(normalBottom, fullH);
-        const scrollHost = audioPanelScrollEl || audioPanel;
+        const scrollHost = activePanel === audioPanel
+          ? (audioPanelScrollEl || audioPanel)
+          : (personaPanelScrollEl || personaPanel);
         const extraPad = Math.max(24, kbHeight + 28);
         scrollHost.style.paddingBottom = `${extraPad}px`;
         scrollContainerToRevealEl(scrollHost, activeEl, safeTop + 52, safeBottom);
@@ -449,6 +459,7 @@
       if (audioPanel) audioPanel.style.paddingBottom = '';
       if (audioPanelScrollEl) audioPanelScrollEl.style.paddingBottom = '';
       if (personaPanel) personaPanel.style.paddingBottom = '';
+      if (personaPanelScrollEl) personaPanelScrollEl.style.paddingBottom = '';
       applyPanelsBounds(normalBottom, fullH);
 
       if (inDrawer) {
@@ -735,7 +746,7 @@
 
     audioPanel.classList.toggle('open', isAudio);
     personaPanel.classList.toggle('open', isPersona);
-    dockScrim.classList.toggle('visible', isPersona);
+    dockScrim.classList.toggle('visible', false);
 
     audioDockBtn.classList.toggle('is-active', isAudio);
     personaDockBtn.classList.toggle('is-active', isPersona);
@@ -746,6 +757,14 @@
       clearTimeout(audioFabLaunchTimer);
       audioFabLaunchTimer = null;
       audioPanelCloseBtn.classList.remove('is-launching');
+    }
+
+    if (isPersona && wasPersonaDraftDirty) {
+      triggerPersonaCloseLaunchRecoil();
+    } else if (!isPersona && personaPanelCloseBtn) {
+      clearTimeout(personaFabLaunchTimer);
+      personaFabLaunchTimer = null;
+      personaPanelCloseBtn.classList.remove('is-launching');
     }
 
     updateScrollBottomBtn();
@@ -1017,6 +1036,102 @@
       });
     }
 
+    if (type === 'personaPreset') {
+      anchorEl.classList.add('open');
+      popoverMenu.classList.add('selector-menu');
+      const list = Array.isArray(state.personas) ? state.personas : [];
+      let html = '<div class="mdd-list">';
+      list.forEach((p, idx) => {
+        const label = getPersonaDisplayName(idx);
+        const sel = state.activePersonaIndex === idx ? 'selected' : '';
+        html += `
+          <button class="model-opt ${sel}" data-select-persona-idx="${idx}">
+            <span>${escapeHtml(label)}</span>
+            ${ICONS.mddCheck}
+          </button>`;
+      });
+      html += '</div>';
+      popoverMenu.innerHTML = html;
+      positionPopover(anchorEl, { align: 'center', dropUp: false, autoFlip: true, matchWidth: true });
+
+      popoverMenu.querySelectorAll('[data-select-persona-idx]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          selectPersonaByIndex(Number(btn.dataset.selectPersonaIdx));
+          closePopover();
+        });
+      });
+    }
+
+    if (type === 'personaLinkVoice') {
+      anchorEl.classList.add('open');
+      popoverMenu.classList.add('selector-menu');
+      const curLinked = (state.personaDraft && typeof state.personaDraft.linkedVoice === 'string')
+        ? state.personaDraft.linkedVoice.trim()
+        : '';
+      const keys = Object.keys(state.voicePresets || {});
+      let html = '<div class="mdd-list">';
+      html += `
+        <button class="model-opt ${!curLinked ? 'selected' : ''}" data-select-persona-link-voice="">
+          <span>None</span>
+          ${ICONS.mddCheck}
+        </button>`;
+      keys.forEach((key) => {
+        const label = getPresetDisplayName(key);
+        const sel = curLinked === key ? 'selected' : '';
+        html += `
+          <button class="model-opt ${sel}" data-select-persona-link-voice="${escapeHtml(key)}">
+            <span>${escapeHtml(label)}</span>
+            ${ICONS.mddCheck}
+          </button>`;
+      });
+      html += '</div>';
+      popoverMenu.innerHTML = html;
+      positionPopover(anchorEl, { align: 'center', dropUp: false, autoFlip: true, matchWidth: true });
+
+      popoverMenu.querySelectorAll('[data-select-persona-link-voice]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          state.personaDraft.linkedVoice = btn.dataset.selectPersonaLinkVoice || '';
+          syncPersonaUI();
+          persistSettings();
+          closePopover();
+        });
+      });
+    }
+
+    if (type === 'personaHistoryAccess') {
+      anchorEl.classList.add('open');
+      popoverMenu.classList.add('selector-menu');
+      const curAccess = getEffectiveAiHistoryAccess();
+      const opts = Array.isArray(AI_HISTORY_ACCESS_OPTIONS) ? AI_HISTORY_ACCESS_OPTIONS : [
+        { id: 'off', label: 'Never' },
+        { id: 'read', label: 'Read only' },
+        { id: 'read_write', label: 'Write and read' }
+      ];
+      let html = '<div class="mdd-list">';
+      opts.forEach((opt) => {
+        const sel = curAccess === opt.id ? 'selected' : '';
+        html += `
+          <button class="model-opt ${sel}" data-select-persona-history="${escapeHtml(opt.id)}">
+            <span>${escapeHtml(opt.label)}</span>
+            ${ICONS.mddCheck}
+          </button>`;
+      });
+      html += '</div>';
+      popoverMenu.innerHTML = html;
+      positionPopover(anchorEl, { align: 'center', dropUp: false, autoFlip: true, matchWidth: true });
+
+      popoverMenu.querySelectorAll('[data-select-persona-history]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const nextVal = normalizeAiHistoryAccess(btn.dataset.selectPersonaHistory);
+          state.personaDraft.aiHistoryAccess = nextVal;
+          state.aiHistoryAccess = getEffectiveAiHistoryAccess();
+          syncPersonaUI();
+          persistSettings();
+          closePopover();
+        });
+      });
+    }
+
     if (type === 'tts') {
       anchorEl.classList.add('open');
       popoverMenu.classList.add('selector-menu');
@@ -1248,11 +1363,17 @@
   }
 
   let voicePresetSuppressClickUntil = 0;
+  let personaPresetSuppressClickUntil = 0;
 
   document.querySelectorAll('[data-popover]').forEach((btn) => {
     btn.addEventListener('click', (e) => {
       if (state.micState !== 'idle') return;
       if (btn.id === 'voicePresetSelectBtn' && Date.now() < voicePresetSuppressClickUntil) {
+        e.preventDefault();
+        e.stopPropagation();
+        return;
+      }
+      if (btn.id === 'personaSelectBtn' && Date.now() < personaPresetSuppressClickUntil) {
         e.preventDefault();
         e.stopPropagation();
         return;
@@ -1890,6 +2011,7 @@
     }
 
     syncAudioPanelUI();
+    syncPersonaUI();
     persistSettings(true);
     showToast(`Renamed: ${trimmed}`);
   }
@@ -1971,10 +2093,19 @@
         if (curKeys.length <= 1 || !state.voicePresets[targetKey]) return;
         const idx = curKeys.indexOf(targetKey);
         delete state.voicePresets[targetKey];
+        if (Array.isArray(state.personas)) {
+          state.personas.forEach((p) => {
+            if (p && p.linkedVoice === targetKey) p.linkedVoice = '';
+          });
+        }
+        if (state.personaDraft && state.personaDraft.linkedVoice === targetKey) {
+          state.personaDraft.linkedVoice = '';
+        }
         const remaining = Object.keys(state.voicePresets || {});
         if (remaining.length === 0) return;
         const nextKey = remaining[Math.min(Math.max(0, idx), remaining.length - 1)];
         selectVoicePresetByKey(nextKey);
+        syncPersonaUI();
         showToast(`Deleted: ${displayName}`);
       }
     });
@@ -2016,9 +2147,10 @@
     if (voicePresetCtxMenuEl) voicePresetCtxMenuEl.classList.remove('open');
     if (voicePresetCtxBackdropEl) voicePresetCtxBackdropEl.classList.remove('visible');
     if (voicePresetSelectBtn) voicePresetSelectBtn.classList.remove('ctx-active');
+    if (personaSelectBtn) personaSelectBtn.classList.remove('ctx-active');
   }
 
-  function openVoicePresetContextMenu(anchorEl) {
+  function openVoicePresetContextMenu(anchorEl, kind = 'voice') {
     if (state.micState !== 'idle' || !anchorEl) return;
     ensureVoicePresetContextMenu();
     closePopover();
@@ -2027,8 +2159,10 @@
       document.activeElement.blur();
     }
 
-    const keys = Object.keys(state.voicePresets || {});
-    const canDelete = keys.length > 1;
+    const isPersonaCtx = kind === 'persona';
+    const canDelete = isPersonaCtx
+      ? (Array.isArray(state.personas) && state.personas.length > 1)
+      : (Object.keys(state.voicePresets || {}).length > 1);
 
     voicePresetCtxMenuEl.innerHTML = `
       <button type="button" class="vp-ctx-item" role="menuitem" data-vp-action="rename">
@@ -2065,11 +2199,14 @@
         const action = itemBtn.dataset.vpAction;
         closeVoicePresetContextMenu();
         if (action === 'rename') {
-          renameActiveVoicePreset();
+          if (isPersonaCtx) renameActivePersona();
+          else renameActiveVoicePreset();
         } else if (action === 'duplicate') {
-          duplicateActiveVoicePreset();
+          if (isPersonaCtx) duplicateActivePersona();
+          else duplicateActiveVoicePreset();
         } else if (action === 'delete') {
-          requestDeleteActiveVoicePreset();
+          if (isPersonaCtx) requestDeleteActivePersona();
+          else requestDeleteActiveVoicePreset();
         } else if (action === 'import') {
           showToast('Import: coming soon');
         } else if (action === 'paste-settings') {
@@ -3377,103 +3514,440 @@
 
 
   /* =========================================================================
-     4C. AI PERSONA PANEL LOGIC
+     4C. FULL-SCREEN PERSONA SETTINGS PANEL LOGIC
      ========================================================================= */
-  function syncPersonaClearBtn() {
-    personaTextareaWrap.classList.toggle('has-text', personaInstructionsInput.value.length > 0);
+  let personaPanelBound = false;
+  let wasPersonaDraftDirty = false;
+  let personaFabLaunchTimer = null;
+
+  function getPersonaDisplayName(idx) {
+    const list = Array.isArray(state.personas) ? state.personas : [];
+    const p = list[idx];
+    return (p && p.name && p.name.trim()) ? p.name.trim() : `Persona ${idx + 1}`;
+  }
+
+  function getHistoryAccessLabel(val) {
+    const norm = normalizeAiHistoryAccess(val);
+    const opts = Array.isArray(AI_HISTORY_ACCESS_OPTIONS) ? AI_HISTORY_ACCESS_OPTIONS : [];
+    const found = opts.find((o) => o.id === norm);
+    if (found) return found.label;
+    if (norm === 'off') return 'Never';
+    if (norm === 'read') return 'Read only';
+    return 'Write and read';
+  }
+
+  function triggerPersonaCloseLaunchRecoil() {
+    if (!personaPanelCloseBtn || !personaPanel || !personaPanel.classList.contains('open')) return;
+    personaPanelCloseBtn.classList.remove('is-launching');
+    void personaPanelCloseBtn.offsetWidth;
+    personaPanelCloseBtn.classList.add('is-launching');
+    clearTimeout(personaFabLaunchTimer);
+    personaFabLaunchTimer = setTimeout(() => {
+      personaFabLaunchTimer = null;
+      if (personaPanelCloseBtn) personaPanelCloseBtn.classList.remove('is-launching');
+    }, 420);
+  }
+
+  function syncPersonaDirtyBar() {
+    const saved = getActivePersona();
+    const dirty = isPersonaDraftDirty(state.personaDraft, saved);
+    [personaFabCancelBtn, personaFabDoneBtn].forEach((btn) => {
+      if (!btn) return;
+      btn.classList.toggle('is-visible', dirty);
+      btn.setAttribute('aria-hidden', String(!dirty));
+      btn.tabIndex = dirty ? 0 : -1;
+    });
+
+    if (dirty && !wasPersonaDraftDirty) {
+      triggerPersonaCloseLaunchRecoil();
+    }
+    wasPersonaDraftDirty = dirty;
+  }
+
+  function selectPersonaByIndex(idx) {
+    const list = Array.isArray(state.personas) ? state.personas : [];
+    if (list.length === 0) return;
+    const clamped = Math.max(0, Math.min(list.length - 1, Number(idx) || 0));
+    state.activePersonaIndex = clamped;
+    const saved = normalizePersona(list[clamped], list[clamped] && list[clamped].aiHistoryAccess);
+    list[clamped] = saved;
+    state.personaDraft = normalizePersona(saved, saved.aiHistoryAccess);
+    state.aiHistoryAccess = getEffectiveAiHistoryAccess();
+
+    // Auto-apply linked voice preset (silently resets voiceDraft); if None, leave voice untouched
+    if (saved.linkedVoice && state.voicePresets && state.voicePresets[saved.linkedVoice]) {
+      selectVoicePresetByKey(saved.linkedVoice);
+    }
+
+    syncPersonaUI();
+    persistSettings(true);
+  }
+
+  async function renameActivePersona() {
+    if (state.micState !== 'idle') return;
+    const idx = state.activePersonaIndex;
+    const list = Array.isArray(state.personas) ? state.personas : [];
+    if (!list[idx]) return;
+    if (!APP.modal || typeof APP.modal.openTextEditor !== 'function') return;
+
+    const currentName = getPersonaDisplayName(idx);
+    const nextName = await APP.modal.openTextEditor({
+      title: 'Rename Persona',
+      value: currentName,
+      placeholder: 'Persona name',
+      maxLength: 32,
+      allowEmpty: false,
+      selectAll: true
+    });
+
+    if (nextName === null) return;
+    if (!state.personas[idx]) return;
+
+    const trimmed = String(nextName).trim().slice(0, 32);
+    if (!trimmed) return;
+
+    state.personas[idx].name = trimmed;
+    if (state.activePersonaIndex === idx && state.personaDraft) {
+      state.personaDraft.name = trimmed;
+    }
+
+    syncPersonaUI();
+    persistSettings(true);
+    showToast(`Renamed: ${trimmed}`);
+  }
+
+  function generateDuplicatePersonaName(baseName) {
+    const list = Array.isArray(state.personas) ? state.personas : [];
+    const existingNames = new Set(list.map((_, i) => getPersonaDisplayName(i).toLowerCase()));
+    const cleanBase = String(baseName || 'Persona')
+      .trim()
+      .replace(/\s+copy(?:\s+\d+)?$/i, '')
+      .trim() || 'Persona';
+
+    let suffix = ' Copy';
+    let candidate = `${cleanBase.slice(0, Math.max(1, 32 - suffix.length)).trim()}${suffix}`;
+    let n = 2;
+    while (existingNames.has(candidate.toLowerCase())) {
+      suffix = ` Copy ${n}`;
+      candidate = `${cleanBase.slice(0, Math.max(1, 32 - suffix.length)).trim()}${suffix}`;
+      n += 1;
+    }
+    return candidate;
+  }
+
+  function duplicateActivePersona() {
+    if (state.micState !== 'idle') return;
+    const idx = state.activePersonaIndex;
+    const baseName = getPersonaDisplayName(idx);
+    const newName = generateDuplicatePersonaName(baseName);
+    const cloned = normalizePersona(
+      Object.assign({}, state.personaDraft, { name: newName }),
+      getEffectiveAiHistoryAccess()
+    );
+    state.personas.push(cloned);
+    state.activePersonaIndex = state.personas.length - 1;
+    state.personaDraft = normalizePersona(cloned, cloned.aiHistoryAccess);
+    state.aiHistoryAccess = getEffectiveAiHistoryAccess();
+
+    syncPersonaUI();
+    persistSettings(true);
+    showToast(`Duplicated: ${newName}`);
+  }
+
+  function requestDeleteActivePersona() {
+    if (state.micState !== 'idle') return;
+    const list = Array.isArray(state.personas) ? state.personas : [];
+    if (list.length <= 1) return;
+
+    const targetIdx = state.activePersonaIndex;
+    if (!list[targetIdx]) return;
+    const displayName = getPersonaDisplayName(targetIdx);
+
+    openConfirmDialog({
+      title: `Delete "${displayName}"?`,
+      subtitle: 'This persona will be permanently removed.',
+      cancelLabel: 'Cancel',
+      confirmLabel: 'Delete',
+      danger: true,
+      onConfirm: () => {
+        if (!Array.isArray(state.personas) || state.personas.length <= 1 || !state.personas[targetIdx]) return;
+        state.personas.splice(targetIdx, 1);
+        const nextIdx = Math.min(Math.max(0, targetIdx), state.personas.length - 1);
+        selectPersonaByIndex(nextIdx);
+        showToast(`Deleted: ${displayName}`);
+      }
+    });
+  }
+
+  async function openPersonaInstructionsEditor() {
+    if (state.micState !== 'idle') return;
+    if (!APP.modal || typeof APP.modal.openTextEditor !== 'function') return;
+
+    const currentVal = (state.personaDraft && typeof state.personaDraft.instructions === 'string')
+      ? state.personaDraft.instructions
+      : '';
+
+    const nextVal = await APP.modal.openTextEditor({
+      title: 'System Instructions',
+      fieldType: 'instructions',
+      multiline: true,
+      value: currentVal,
+      placeholder: 'System instructions...',
+      trim: false,
+      allowEmpty: true
+    });
+
+    if (nextVal === null) return;
+    state.personaDraft.instructions = String(nextVal);
+    syncPersonaUI();
+    persistSettings();
+  }
+
+  function cancelPersonaDraftChanges() {
+    if (state.micState !== 'idle') return;
+    closePopover();
+    closeVoicePresetContextMenu();
+    const saved = getActivePersona();
+    if (!saved) return;
+    state.personaDraft = normalizePersona(saved, saved.aiHistoryAccess);
+    state.aiHistoryAccess = getEffectiveAiHistoryAccess();
+    syncPersonaUI();
+    persistSettings(true);
+    showToast('Changes canceled');
+  }
+
+  function savePersonaDraftChanges() {
+    if (state.micState !== 'idle') return;
+    closePopover();
+    closeVoicePresetContextMenu();
+    const idx = state.activePersonaIndex;
+    const normalized = normalizePersona(state.personaDraft, getEffectiveAiHistoryAccess());
+    state.personas[idx] = normalized;
+    state.personaDraft = normalizePersona(normalized, normalized.aiHistoryAccess);
+    state.aiHistoryAccess = getEffectiveAiHistoryAccess();
+
+    if (normalized.linkedVoice && state.voicePresets && state.voicePresets[normalized.linkedVoice]) {
+      selectVoicePresetByKey(normalized.linkedVoice);
+    }
+
+    syncPersonaUI();
+    persistSettings(true);
+    showToast(`Saved: ${getPersonaDisplayName(idx)}`);
+  }
+
+  function attachPersonaPresetLongPress(btnEl) {
+    if (!btnEl || btnEl._personaPresetLongPressBound) return;
+    btnEl._personaPresetLongPressBound = true;
+
+    let holdTimer = null;
+    let activePointerId = null;
+    let startX = 0;
+    let startY = 0;
+    let longPressFired = false;
+
+    const clearHoldTimer = () => {
+      if (holdTimer) {
+        clearTimeout(holdTimer);
+        holdTimer = null;
+      }
+    };
+
+    const endPointerTracking = () => {
+      clearHoldTimer();
+      activePointerId = null;
+      if (voicePresetLongPressPointerDown) {
+        voicePresetLongPressPointerDown = false;
+        voicePresetCtxIgnoreBackdropUntil = Date.now() + 260;
+      }
+      if (longPressFired) {
+        personaPresetSuppressClickUntil = Date.now() + 450;
+      }
+    };
+
+    btnEl.addEventListener('pointerdown', (e) => {
+      if (state.micState !== 'idle') return;
+      if (e.pointerType === 'mouse' && e.button !== 0) return;
+
+      clearHoldTimer();
+      activePointerId = e.pointerId;
+      startX = e.clientX;
+      startY = e.clientY;
+      longPressFired = false;
+      voicePresetLongPressPointerDown = false;
+      personaPresetSuppressClickUntil = 0;
+
+      holdTimer = setTimeout(() => {
+        holdTimer = null;
+        if (activePointerId === null || state.micState !== 'idle') return;
+        longPressFired = true;
+        voicePresetLongPressPointerDown = true;
+        personaPresetSuppressClickUntil = Date.now() + 1200;
+        clearWindowSelection();
+        try {
+          if (navigator.vibrate) navigator.vibrate(10);
+        } catch (_) {}
+        openVoicePresetContextMenu(btnEl, 'persona');
+      }, VOICE_PRESET_HOLD_MS);
+    }, { passive: true });
+
+    btnEl.addEventListener('pointermove', (e) => {
+      if (activePointerId === null || e.pointerId !== activePointerId || !holdTimer) return;
+      if (Math.hypot(e.clientX - startX, e.clientY - startY) > VOICE_PRESET_MOVE_CANCEL_PX) {
+        clearHoldTimer();
+        activePointerId = null;
+      }
+    }, { passive: true });
+
+    btnEl.addEventListener('pointerup', (e) => {
+      if (activePointerId !== null && e.pointerId !== activePointerId) return;
+      endPointerTracking();
+    }, { passive: true });
+
+    btnEl.addEventListener('pointercancel', (e) => {
+      if (activePointerId !== null && e.pointerId !== activePointerId) return;
+      endPointerTracking();
+    }, { passive: true });
+
+    btnEl.addEventListener('pointerleave', (e) => {
+      if (e.pointerType === 'mouse' && holdTimer) {
+        clearHoldTimer();
+        activePointerId = null;
+      }
+    }, { passive: true });
+
+    if (personaPanelScrollEl) {
+      personaPanelScrollEl.addEventListener('scroll', () => {
+        if (holdTimer) {
+          clearHoldTimer();
+          activePointerId = null;
+        }
+      }, { passive: true });
+    }
+
+    btnEl.addEventListener('contextmenu', (e) => {
+      e.preventDefault();
+    });
+
+    btnEl.addEventListener('click', (e) => {
+      if (longPressFired || Date.now() < personaPresetSuppressClickUntil) {
+        longPressFired = false;
+        personaPresetSuppressClickUntil = 0;
+        e.preventDefault();
+        e.stopPropagation();
+        e.stopImmediatePropagation();
+      }
+    }, true);
+  }
+
+  function ensurePersonaPanelBindings() {
+    if (personaPanelBound || !personaPanel) return;
+    personaPanelBound = true;
+
+    attachPersonaPresetLongPress(personaSelectBtn);
+
+    if (personaInstructionsPreviewInput) {
+      let piDownX = 0;
+      let piDownY = 0;
+      let piScrollTop = 0;
+      let piMoved = false;
+
+      personaInstructionsPreviewInput.addEventListener('pointerdown', (e) => {
+        piDownX = e.clientX;
+        piDownY = e.clientY;
+        piScrollTop = personaInstructionsPreviewInput.scrollTop;
+        piMoved = false;
+      }, { passive: true });
+
+      personaInstructionsPreviewInput.addEventListener('pointermove', (e) => {
+        if (
+          Math.hypot(e.clientX - piDownX, e.clientY - piDownY) > 8 ||
+          Math.abs(personaInstructionsPreviewInput.scrollTop - piScrollTop) > 2
+        ) {
+          piMoved = true;
+        }
+      }, { passive: true });
+
+      personaInstructionsPreviewInput.addEventListener('focus', () => {
+        try { personaInstructionsPreviewInput.blur(); } catch (_) {}
+      });
+
+      personaInstructionsPreviewInput.addEventListener('click', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        if (piMoved) {
+          piMoved = false;
+          return;
+        }
+        openPersonaInstructionsEditor();
+      });
+    }
+
+    if (personaPanelCloseBtn) {
+      personaPanelCloseBtn.addEventListener('click', () => {
+        if (state.micState !== 'idle') return;
+        setBottomPanel(null);
+      });
+    }
+
+    if (personaFabCancelBtn) {
+      personaFabCancelBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        cancelPersonaDraftChanges();
+      });
+    }
+
+    if (personaFabDoneBtn) {
+      personaFabDoneBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        savePersonaDraftChanges();
+      });
+    }
   }
 
   function syncPersonaUI() {
+    ensurePersonaPanelBindings();
     const idx = state.activePersonaIndex;
-    const activeSaved = state.personas[idx] || { name: '', instructions: '' };
+    const activeSaved = getActivePersona() || normalizePersona(null);
+    if (!state.personaDraft || typeof state.personaDraft !== 'object') {
+      state.personaDraft = normalizePersona(activeSaved, activeSaved.aiHistoryAccess);
+    }
 
-    document.querySelectorAll('#personaPresetGroup .panel-preset-btn').forEach((btn) => {
-      const i = Number(btn.dataset.personaPreset);
-      const p = state.personas[i] || { name: '', instructions: '' };
-      btn.textContent = p.name.trim() ? p.name.trim() : `Persona ${i + 1}`;
-      btn.classList.toggle('active', i === idx);
-    });
+    const displayName = getPersonaDisplayName(idx);
+    if (personaSelectLabel) {
+      personaSelectLabel.textContent = displayName;
+    }
 
-    const dockLabel = activeSaved.name.trim() ? activeSaved.name.trim() : 'AI Persona';
     if (personaDockBtn) {
+      const dockLabel = activeSaved.name && activeSaved.name.trim() ? activeSaved.name.trim() : 'AI Persona';
       personaDockBtn.setAttribute('aria-label', dockLabel);
       personaDockBtn.title = dockLabel;
     }
 
-    personaNameInput.value = state.personaDraft.name;
-    personaInstructionsInput.value = state.personaDraft.instructions;
-    syncPersonaClearBtn();
-  }
-
-  document.querySelectorAll('#personaPresetGroup .panel-preset-btn').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      if (state.micState !== 'idle') return;
-      const idx = Number(btn.dataset.personaPreset);
-      state.activePersonaIndex = idx;
-      const p = state.personas[idx] || { name: '', instructions: '' };
-      state.personaDraft = { name: p.name, instructions: p.instructions };
-      syncPersonaUI();
-      persistSettings();
-    });
-  });
-
-  personaNameInput.addEventListener('input', () => {
-    state.personaDraft.name = personaNameInput.value;
-  });
-
-  personaNameInput.addEventListener('keydown', (e) => {
-    if (e.key === 'Enter') {
-      e.preventDefault();
-      const trimmed = personaNameInput.value.trim();
-      state.personaDraft.name = trimmed;
-      state.personas[state.activePersonaIndex].name = trimmed;
-      syncPersonaUI();
-      persistSettings(true);
-      personaNameInput.blur();
+    if (personaInstructionsPreviewInput) {
+      const nextInstr = typeof state.personaDraft.instructions === 'string' ? state.personaDraft.instructions : '';
+      if (personaInstructionsPreviewInput.value !== nextInstr) {
+        personaInstructionsPreviewInput.value = nextInstr;
+      }
     }
-  });
 
-  personaInstructionsInput.addEventListener('input', () => {
-    state.personaDraft.instructions = personaInstructionsInput.value;
-    syncPersonaClearBtn();
-  });
+    const linkedKey = (state.personaDraft.linkedVoice && state.voicePresets && state.voicePresets[state.personaDraft.linkedVoice])
+      ? state.personaDraft.linkedVoice
+      : '';
+    if (state.personaDraft.linkedVoice && !linkedKey) {
+      state.personaDraft.linkedVoice = '';
+    }
+    if (personaLinkVoiceLabel) {
+      personaLinkVoiceLabel.textContent = linkedKey ? getPresetDisplayName(linkedKey) : 'None';
+    }
 
-  clearPersonaBtn.addEventListener('pointerdown', (e) => {
-    if (state.micState !== 'idle') return;
-    e.preventDefault();
-  });
+    const effAccess = getEffectiveAiHistoryAccess();
+    state.aiHistoryAccess = effAccess;
+    if (personaHistoryAccessLabel) {
+      personaHistoryAccessLabel.textContent = getHistoryAccessLabel(effAccess);
+    }
 
-  clearPersonaBtn.addEventListener('click', () => {
-    if (state.micState !== 'idle') return;
-    personaInstructionsInput.value = '';
-    state.personaDraft.instructions = '';
-    syncPersonaClearBtn();
-    personaInstructionsInput.focus();
-  });
-
-  let personaSaveFlashTimer = null;
-  savePersonaPresetBtn.addEventListener('click', () => {
-    if (state.micState !== 'idle') return;
-    const idx = state.activePersonaIndex;
-    const trimmedName = personaNameInput.value.trim();
-    state.personaDraft.name = trimmedName;
-    state.personaDraft.instructions = personaInstructionsInput.value;
-    state.personas[idx] = {
-      name: trimmedName,
-      instructions: state.personaDraft.instructions
-    };
-    syncPersonaUI();
-    persistSettings(true);
-
-    savePersonaPresetBtn.textContent = 'Saved';
-    savePersonaPresetBtn.classList.add('saved');
-    clearTimeout(personaSaveFlashTimer);
-    personaSaveFlashTimer = setTimeout(() => {
-      savePersonaPresetBtn.textContent = 'Save';
-      savePersonaPresetBtn.classList.remove('saved');
-    }, 1200);
-    showToast(`Сохранено: ${trimmedName || `Persona ${idx + 1}`}`);
-  });
+    syncPersonaDirtyBar();
+  }
 
   autoTtsBtn.addEventListener('click', () => {
     if (state.micState !== 'idle') return;

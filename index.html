@@ -1911,9 +1911,10 @@
     }
 
     /* ==========================================================================
-       4B. FULL-SCREEN AUDIO (PERSONA VOICE) PANEL (#000000 CANVAS)
+       4B & 4C. FULL-SCREEN AUDIO (PERSONA VOICE) & PERSONA SETTINGS PANELS (#000000)
        ========================================================================== */
-    #audioPanel {
+    #audioPanel,
+    #personaPanel {
       /* Scoped Voice panel layer palette, unified control height & alignment rail (zero impact outside #audioPanel) */
       --voice-layer-base: var(--bg);                  /* #000000 — базовый чёрный */
       --voice-layer-panel: var(--menu-bg);            /* #1e1f24 — серый панельный слой (1-й уровень) */
@@ -1969,7 +1970,10 @@
     /* Non-black gray containers (#1e1f24): dropdown plaque hidden, slider plaque steps to dark gray (#15161a) */
     #audioPanel .audio-card,
     #audioPanel .audio-row-card,
-    #audioPanel .audio-accordion-body {
+    #audioPanel .audio-accordion-body,
+    #personaPanel .audio-card,
+    #personaPanel .audio-row-card,
+    #personaPanel .audio-accordion-body {
       --voice-dropdown-bg: transparent;
       --voice-dropdown-active-bg: rgba(255, 255, 255, 0.05);
       --voice-slider-card-bg: var(--voice-layer-deep);
@@ -1977,7 +1981,9 @@
 
     /* Non-black dark-gray nested containers (#15161a): dropdown plaque hidden, slider plaque steps to gray (#1e1f24) */
     #audioPanel .audio-nested-accordion,
-    #audioPanel .audio-dark-group {
+    #audioPanel .audio-dark-group,
+    #personaPanel .audio-nested-accordion,
+    #personaPanel .audio-dark-group {
       --voice-dropdown-bg: transparent;
       --voice-dropdown-active-bg: rgba(255, 255, 255, 0.05);
       --voice-slider-card-bg: var(--voice-layer-panel);
@@ -2021,7 +2027,8 @@
       padding-left: 0;
     }
 
-    #audioPanel.slide-panel {
+    #audioPanel.slide-panel,
+    #personaPanel.slide-panel {
       top: 0;
       left: 0;
       right: 0;
@@ -2035,7 +2042,8 @@
       transform: translate3d(0, 16px, 0);
     }
 
-    #audioPanel.slide-panel.open {
+    #audioPanel.slide-panel.open,
+    #personaPanel.slide-panel.open {
       transform: translate3d(0, 0, 0);
     }
 
@@ -2170,7 +2178,8 @@
       pointer-events: none;
     }
 
-    #audioPanel.open .audio-fab-sat.is-visible {
+    #audioPanel.open .audio-fab-sat.is-visible,
+    #personaPanel.open .audio-fab-sat.is-visible {
       opacity: 1;
       pointer-events: auto;
       transition:
@@ -2179,31 +2188,37 @@
         background-color 0.12s ease;
     }
 
-    #audioPanel.open .audio-fab-sat.is-visible .audio-fab-sat-label {
+    #audioPanel.open .audio-fab-sat.is-visible .audio-fab-sat-label,
+    #personaPanel.open .audio-fab-sat.is-visible .audio-fab-sat-label {
       animation: audioFabPopText 0.42s cubic-bezier(0.22, 1, 0.36, 1);
     }
 
-    #audioPanel.open .audio-fab-sat.is-cancel.is-visible {
+    #audioPanel.open .audio-fab-sat.is-cancel.is-visible,
+    #personaPanel.open .audio-fab-sat.is-cancel.is-visible {
       transform: translate3d(0, calc(var(--voice-fab-offset) * -1), 0) scale(1);
     }
 
-    #audioPanel.open .audio-fab-sat.is-done.is-visible {
+    #audioPanel.open .audio-fab-sat.is-done.is-visible,
+    #personaPanel.open .audio-fab-sat.is-done.is-visible {
       transition-delay: 0.045s, 0.045s, 0s;
       transform: translate3d(0, var(--voice-fab-offset), 0) scale(1);
     }
 
-    #audioPanel.open .audio-fab-sat.is-done.is-visible .audio-fab-sat-label {
+    #audioPanel.open .audio-fab-sat.is-done.is-visible .audio-fab-sat-label,
+    #personaPanel.open .audio-fab-sat.is-done.is-visible .audio-fab-sat-label {
       animation-delay: 0.045s;
     }
 
-    #audioPanel.open .audio-fab-sat.is-cancel.is-visible:active {
+    #audioPanel.open .audio-fab-sat.is-cancel.is-visible:active,
+    #personaPanel.open .audio-fab-sat.is-cancel.is-visible:active {
       transition-duration: 0.08s;
       transition-delay: 0s;
       background-color: #181a20;
       transform: translate3d(0, calc(var(--voice-fab-offset) * -1), 0) scale(0.9);
     }
 
-    #audioPanel.open .audio-fab-sat.is-done.is-visible:active {
+    #audioPanel.open .audio-fab-sat.is-done.is-visible:active,
+    #personaPanel.open .audio-fab-sat.is-done.is-visible:active {
       transition-duration: 0.08s;
       transition-delay: 0s;
       background-color: #181a20;
@@ -5351,41 +5366,67 @@
         </div>
       </div>
 
-      <!-- 4C. AI Persona Panel (#1e1f24) -->
-      <div class="slide-panel" id="personaPanel" role="dialog" aria-label="AI Persona">
-        <div class="panel-presets-row" id="personaPresetGroup">
-          <button class="panel-preset-btn active" data-persona-preset="0">Persona 1</button>
-          <button class="panel-preset-btn" data-persona-preset="1">Persona 2</button>
-          <button class="panel-preset-btn" data-persona-preset="2">Persona 3</button>
-          <button class="panel-preset-btn" data-persona-preset="3">Persona 4</button>
-          <button class="save-btn" id="savePersonaPresetBtn">Save</button>
+      <!-- 4C. Full-Screen Persona Settings Panel (#000000, shared CSS with #audioPanel) -->
+      <div class="slide-panel" id="personaPanel" role="dialog" aria-label="Persona Settings">
+        <div class="audio-panel-header" id="personaPanelHeader">
+          <div class="audio-panel-title" id="personaPanelTitle">Persona Settings</div>
         </div>
 
-        <div class="panel-field-row">
-          <label class="panel-field-label" for="personaNameInput">Name:</label>
-          <input
-            type="text"
-            class="persona-name-input"
-            id="personaNameInput"
-            placeholder="AI Persona"
-            enterkeyhint="done"
-            autocomplete="off"
-          >
+        <div class="audio-panel-scroll" id="personaPanelScroll">
+          <!-- Persona selector -->
+          <section class="audio-section" id="personaSelectorSection">
+            <div class="section-label">Persona selector</div>
+            <button class="audio-preset-btn" id="personaSelectBtn" type="button" data-popover="personaPreset" aria-haspopup="listbox">
+              <span id="personaSelectLabel">Persona 1</span>
+              <svg class="chev" viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9"></polyline></svg>
+            </button>
+          </section>
+
+          <!-- System instructions -->
+          <section class="audio-section" id="personaInstructionsSection">
+            <div class="section-label">System instructions</div>
+            <div class="audio-tagpack-wrap" id="personaInstructionsFieldWrap">
+              <textarea
+                class="audio-tagpack-textarea"
+                id="personaInstructionsPreviewInput"
+                readonly
+                tabindex="-1"
+                placeholder="System instructions..."
+                aria-label="System instructions"
+              ></textarea>
+            </div>
+          </section>
+
+          <!-- Link Voice -->
+          <section class="audio-section" id="personaLinkVoiceSection">
+            <div class="section-label">Link Voice</div>
+            <button class="audio-preset-btn" id="personaLinkVoiceBtn" type="button" data-popover="personaLinkVoice" aria-haspopup="listbox">
+              <span id="personaLinkVoiceLabel">None</span>
+              <svg class="chev" viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9"></polyline></svg>
+            </button>
+          </section>
+
+          <!-- Access to chat history -->
+          <section class="audio-section" id="personaHistoryAccessSection">
+            <div class="section-label">Access to chat history</div>
+            <button class="audio-preset-btn" id="personaHistoryAccessBtn" type="button" data-popover="personaHistoryAccess" aria-haspopup="listbox">
+              <span id="personaHistoryAccessLabel">Write and read</span>
+              <svg class="chev" viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9"></polyline></svg>
+            </button>
+          </section>
         </div>
 
-        <div class="persona-textarea-wrap" id="personaTextareaWrap">
-          <textarea
-            class="persona-textarea"
-            id="personaInstructionsInput"
-            placeholder="System instructions..."
-          ></textarea>
-          <button class="persona-clear-btn" id="btn-clear-persona" type="button" aria-label="Очистить инструкции">
-            <svg viewBox="0 0 24 24">
-              <line x1="18" y1="6" x2="6" y2="18"></line>
-              <line x1="6" y1="6" x2="18" y2="18"></line>
-            </svg>
-          </button>
-        </div>
+        <!-- Dirty-state satellite FABs (Cancel up, Done down; emerge from behind #personaPanelCloseBtn) -->
+        <button class="audio-fab-sat is-cancel" id="personaFabCancelBtn" type="button" aria-label="Cancel changes" aria-hidden="true" tabindex="-1"><span class="audio-fab-sat-label">Cancel</span></button>
+        <button class="audio-fab-sat is-done" id="personaFabDoneBtn" type="button" aria-label="Save changes" aria-hidden="true" tabindex="-1"><span class="audio-fab-sat-label">Done</span></button>
+
+        <!-- Sticky Full-Screen Exit Button (50x50 pressed-pill circle with X) -->
+        <button class="audio-close-fab" id="personaPanelCloseBtn" type="button" aria-label="Close Persona Settings">
+          <svg viewBox="0 0 32 32" aria-hidden="true">
+            <line x1="27" y1="5" x2="5" y2="27"></line>
+            <line x1="5" y1="5" x2="27" y2="27"></line>
+          </svg>
+        </button>
       </div>
     </div>
 
