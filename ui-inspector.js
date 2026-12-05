@@ -25,6 +25,21 @@
     { key: '700-italic', label: 'Bold Italic', weight: '700', style: 'italic' }
   ];
 
+  const FALLBACK_CSS_COLOR_TOKENS = [
+    '--text-bright', '--menu-active-text', '--text-btn-bright', '--text-header',
+    '--text-chat', '--save-bg', '--text-input', '--menu-text', '--text-code',
+    '--voice-value-color', '--text-thinking', '--text-level', '--text-clear-x',
+    '--text-placeholder', '--text-meta', '--text-disabled', '--text-dim',
+    '--send-ready-bg', '--composer-btn-active', '--mic-transcribing-bg',
+    '--composer-btn', '--bg-scroll-btn-active', '--bg-surface-hover',
+    '--bg-header-btn-active', '--surface-composer', '--bg-drawer-tab-active',
+    '--bg-scroll-btn', '--bg-drawer-row-ctx', '--bg-checkbox-off',
+    '--bg-drawer-row-selected', '--bg-header-btn', '--menu-bg', '--bg-code',
+    '--bg-drawer-row-active', '--bg-drawer-plaque', '--menu-dark', '--save-fg',
+    '--pill-light-text', '--bg-drawer', '--bg',
+    '--rec-red', '--mic-rec-bg', '--send-stop-bg'
+  ];
+
   const KNOWN_TEXT_CLASSES = [
     'section-label',
     'section-label-val',
@@ -52,8 +67,14 @@
   let selectedEl = null;
   let dockTop = false;
   let collapsed = false;
+  let groupMode = true;
+  let keepLayout = true;
+  let paletteOpen = false;
 
   const edits = new Map();
+  const layoutOverrides = new Map();
+  let lastLayoutSummary = [];
+  let cssPalette = [];
   let savedReadonly = [];
   let pointerSession = null;
 
@@ -65,6 +86,9 @@
   let dockBtn = null;
   let collapseBtn = null;
   let bodyEl = null;
+  let groupToggleBtn = null;
+  let groupToggleLabelEl = null;
+  let keepLayoutBtn = null;
   let controlsGroupEl = null;
   let fontSelectEl = null;
   let styleSelectEl = null;
@@ -72,6 +96,13 @@
   let sizeIncBtn = null;
   let sizeValEl = null;
   let alignBtns = [];
+  let colorBtn = null;
+  let colorChipEl = null;
+  let colorPaletteEl = null;
+  let paletteInfoEl = null;
+  let colorResetBtn = null;
+  let paletteCloseBtn = null;
+  let paletteGridEl = null;
   let posXDecBtn = null;
   let posXIncBtn = null;
   let posXValEl = null;
@@ -85,6 +116,13 @@
 
   function isInsideBar(node) {
     return Boolean(barEl && node && (node === barEl || barEl.contains(node)));
+  }
+
+  function isExcludedNode(node) {
+    if (!node || !(node instanceof Element)) return true;
+    if (isInsideBar(node)) return true;
+    if (node.closest('#audioArchivedControls') || node.closest('#audioPanelCloseBtn')) return true;
+    return false;
   }
 
   function hasDirectText(el) {
@@ -141,8 +179,7 @@
 
   function resolveSelectableTarget(rawTarget) {
     if (!audioPanelEl || !rawTarget || !(rawTarget instanceof Element)) return null;
-    if (!audioPanelEl.contains(rawTarget) || isInsideBar(rawTarget)) return null;
-    if (rawTarget.closest('#audioPanelCloseBtn') || rawTarget.closest('#audioArchivedControls')) return null;
+    if (!audioPanelEl.contains(rawTarget) || isExcludedNode(rawTarget)) return null;
 
     let el = rawTarget;
     if (el.closest('svg')) {
@@ -190,6 +227,383 @@
     return null;
   }
 
+  /* =========================================================================
+     SEMANTIC CSS GROUPING (SAME-CSS MULTI-EDIT)
+     ========================================================================= */
+  function queryPanel(selector) {
+    if (!audioPanelEl) return [];
+    const list = Array.from(audioPanelEl.querySelectorAll(selector));
+    return list.filter((n) => !isExcludedNode(n));
+  }
+
+  function resolveGroup(el) {
+    if (!el || !audioPanelEl) return null;
+    const parent = el.parentElement;
+
+    if (el.id === 'audioPanelTitle' || el.classList.contains('audio-panel-title')) {
+      return {
+        key: 'panel-title',
+        selector: '#audioPanel .audio-panel-title',
+        getMembers: () => queryPanel('.audio-panel-title')
+      };
+    }
+
+    if (el.classList.contains('audio-hdr-pill')) {
+      return {
+        key: 'hdr-pill',
+        selector: '#audioPanel .audio-hdr-pill',
+        getMembers: () => queryPanel('.audio-hdr-pill')
+      };
+    }
+
+    if (el.classList.contains('section-label-val')) {
+      return {
+        key: 'section-label-val',
+        selector: '#audioPanel .section-label-val',
+        getMembers: () => queryPanel('.section-label-val')
+      };
+    }
+
+    if (
+      (el.classList.contains('section-label') && !el.querySelector('.section-label-val')) ||
+      (parent && parent.classList.contains('section-label') && !el.classList.contains('section-label-val'))
+    ) {
+      return {
+        key: 'section-label-text',
+        selector: '#audioPanel .section-label',
+        getMembers: () => {
+          const out = [];
+          queryPanel('.section-label').forEach((lbl) => {
+            const valChild = lbl.querySelector('.section-label-val');
+            if (!valChild) {
+              out.push(lbl);
+            } else {
+              const spanChild = Array.from(lbl.children).find(
+                (ch) => ch.tagName === 'SPAN' && !ch.classList.contains('section-label-val')
+              );
+              if (spanChild) out.push(spanChild);
+            }
+          });
+          return out;
+        }
+      };
+    }
+
+    if (el.classList.contains('section-label')) {
+      return {
+        key: 'section-label-row',
+        selector: '#audioPanel .section-label',
+        getMembers: () => queryPanel('.section-label')
+      };
+    }
+
+    if (parent && parent.classList.contains('audio-preset-btn')) {
+      return {
+        key: 'preset-btn-text',
+        selector: '#audioPanel .audio-preset-btn > span',
+        getMembers: () => queryPanel('.audio-preset-btn > span')
+      };
+    }
+
+    if (parent && parent.classList.contains('audio-accordion-trigger')) {
+      return {
+        key: 'accordion-trigger-text',
+        selector: '#audioPanel .audio-accordion-trigger > span',
+        getMembers: () => queryPanel('.audio-accordion-trigger > span')
+      };
+    }
+
+    if (el.classList.contains('audio-field-label')) {
+      return {
+        key: 'field-label',
+        selector: '#audioPanel .audio-field-label',
+        getMembers: () => queryPanel('.audio-field-label')
+      };
+    }
+
+    if (parent && parent.classList.contains('audio-select-btn')) {
+      return {
+        key: 'select-btn-text',
+        selector: '#audioPanel .audio-select-btn > span',
+        getMembers: () => queryPanel('.audio-select-btn > span')
+      };
+    }
+
+    if (el.classList.contains('audio-input')) {
+      return {
+        key: 'audio-input',
+        selector: '#audioPanel .audio-input',
+        getMembers: () => queryPanel('.audio-input')
+      };
+    }
+
+    if (el.classList.contains('audio-switch-val')) {
+      return {
+        key: 'switch-val',
+        selector: '#audioPanel .audio-switch-val',
+        getMembers: () => queryPanel('.audio-switch-val')
+      };
+    }
+
+    if (el.classList.contains('slider-bound')) {
+      return {
+        key: 'slider-bound',
+        selector: '#audioPanel .slider-bound',
+        getMembers: () => queryPanel('.slider-bound')
+      };
+    }
+
+    if (el.classList.contains('audio-nested-hint')) {
+      return {
+        key: 'nested-hint',
+        selector: '#audioPanel .audio-nested-hint',
+        getMembers: () => queryPanel('.audio-nested-hint')
+      };
+    }
+
+    if (parent && parent.classList.contains('audio-nested-title-wrap')) {
+      return {
+        key: 'nested-title',
+        selector: '#audioPanel .audio-nested-title-wrap > span:first-child',
+        getMembers: () => queryPanel('.audio-nested-title-wrap > span:first-child')
+      };
+    }
+
+    if (el.classList.contains('audio-nested-title-wrap')) {
+      return {
+        key: 'nested-title-wrap',
+        selector: '#audioPanel .audio-nested-title-wrap',
+        getMembers: () => queryPanel('.audio-nested-title-wrap')
+      };
+    }
+
+    if (el.classList.contains('audio-override-note')) {
+      return {
+        key: 'override-note',
+        selector: '#audioPanel .audio-override-note',
+        getMembers: () => queryPanel('.audio-override-note')
+      };
+    }
+
+    if (el.classList.contains('audio-file-btn')) {
+      return {
+        key: 'file-btn',
+        selector: '#audioPanel .audio-file-btn',
+        getMembers: () => queryPanel('.audio-file-btn')
+      };
+    }
+
+    if (el.classList.contains('audio-sample-name')) {
+      return {
+        key: 'sample-name',
+        selector: '#audioPanel .audio-sample-name',
+        getMembers: () => queryPanel('.audio-sample-name')
+      };
+    }
+
+    if (el.classList.contains('audio-textarea')) {
+      return {
+        key: 'audio-textarea',
+        selector: '#audioPanel .audio-textarea',
+        getMembers: () => queryPanel('.audio-textarea')
+      };
+    }
+
+    const fallbackSel = buildElementSelector(el);
+    return {
+      key: `single:${fallbackSel}`,
+      selector: fallbackSel,
+      getMembers: () => [el]
+    };
+  }
+
+  function getActiveTargetElements() {
+    if (!selectedEl || !selectedEl.isConnected) return [];
+    if (!groupMode) return [selectedEl];
+    const grp = resolveGroup(selectedEl);
+    if (!grp) return [selectedEl];
+    const members = grp.getMembers();
+    if (!members.includes(selectedEl)) members.unshift(selectedEl);
+    return members;
+  }
+
+  function refreshGroupPeerHighlights() {
+    if (!audioPanelEl) return;
+    audioPanelEl.querySelectorAll('.li-group-peer').forEach((n) => n.classList.remove('li-group-peer'));
+    if (!active || !selectedEl || !selectedEl.isConnected || !groupMode) return;
+    const members = getActiveTargetElements();
+    members.forEach((m) => {
+      if (m !== selectedEl) m.classList.add('li-group-peer');
+    });
+  }
+
+  /* =========================================================================
+     CSS COLOR PALETTE EXTRACTION & UTILITIES
+     ========================================================================= */
+  function rgbToHex(rgbStr) {
+    if (!rgbStr) return '';
+    const trimmed = String(rgbStr).trim().toLowerCase();
+    if (/^#[0-9a-f]{6}$/.test(trimmed)) return trimmed;
+    if (/^#[0-9a-f]{3}$/.test(trimmed)) {
+      return '#' + trimmed[1] + trimmed[1] + trimmed[2] + trimmed[2] + trimmed[3] + trimmed[3];
+    }
+    const m = trimmed.match(/rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)(?:\s*,\s*([\d.]+))?\s*\)/);
+    if (!m) return '';
+    if (m[4] !== undefined && parseFloat(m[4]) === 0) return '';
+    const r = Math.max(0, Math.min(255, parseInt(m[1], 10)));
+    const g = Math.max(0, Math.min(255, parseInt(m[2], 10)));
+    const b = Math.max(0, Math.min(255, parseInt(m[3], 10)));
+    return '#' + [r, g, b].map((v) => v.toString(16).padStart(2, '0')).join('');
+  }
+
+  function hexToRgb(hex) {
+    const h = String(hex || '').replace('#', '');
+    if (h.length !== 6) return { r: 0, g: 0, b: 0 };
+    return {
+      r: parseInt(h.slice(0, 2), 16) || 0,
+      g: parseInt(h.slice(2, 4), 16) || 0,
+      b: parseInt(h.slice(4, 6), 16) || 0
+    };
+  }
+
+  function colorTokenPriority(token) {
+    if (token === '--voice-value-color') return 100;
+    if (token === '--voice-param-label-color') return 98;
+    if (token.startsWith('--text-')) return 95;
+    if (token.startsWith('--menu-active-text') || token.startsWith('--menu-text')) return 92;
+    if (token.startsWith('--save-')) return 88;
+    if (token === '--rec-red') return 86;
+    if (token === '--bg' || token === '--menu-bg' || token === '--menu-dark' || token === '--surface-composer') return 82;
+    if (token.startsWith('--voice-')) return 75;
+    if (token.startsWith('--pill-')) return 70;
+    if (token.startsWith('--composer-') || token.startsWith('--send-') || token.startsWith('--mic-')) return 60;
+    if (token.startsWith('--bg-drawer')) return 30;
+    return 50;
+  }
+
+  function scanCssColors() {
+    if (!audioPanelEl) return [];
+    const candidateNames = new Set(FALLBACK_CSS_COLOR_TOKENS);
+
+    try {
+      const sheets = Array.from(document.styleSheets || []);
+      sheets.forEach((sheet) => {
+        let rules;
+        try {
+          rules = sheet.cssRules;
+        } catch (_) {
+          return;
+        }
+        if (!rules) return;
+        for (let i = 0; i < rules.length; i++) {
+          const rule = rules[i];
+          if (!rule || !rule.style || !rule.selectorText) continue;
+          const sel = rule.selectorText;
+          if (!sel.includes(':root') && !sel.includes('#audioPanel')) continue;
+          for (let j = 0; j < rule.style.length; j++) {
+            const prop = rule.style[j];
+            if (prop && prop.startsWith('--')) {
+              candidateNames.add(prop);
+            }
+          }
+        }
+      });
+    } catch (_) {}
+
+    const probe = document.createElement('div');
+    probe.style.cssText = 'position:absolute;visibility:hidden;pointer-events:none;width:0;height:0;';
+    audioPanelEl.appendChild(probe);
+
+    const byHex = new Map();
+    candidateNames.forEach((token) => {
+      probe.style.color = '';
+      probe.style.color = `var(${token})`;
+      if (!probe.style.color) return;
+      const computed = window.getComputedStyle(probe).color;
+      // Skip non-color variables (they fall back to inherited color)
+      const rawVal = window.getComputedStyle(audioPanelEl).getPropertyValue(token).trim();
+      if (!rawVal) return;
+      if (/(?:px|em|rem|%|deg|ms|s|calc\(|sans-serif|monospace)/i.test(rawVal)) return;
+      if (!rawVal.startsWith('#') && !rawVal.startsWith('rgb') && !rawVal.startsWith('var(')) return;
+
+      const hex = rgbToHex(computed);
+      if (!hex) return;
+
+      const prio = colorTokenPriority(token);
+      if (!byHex.has(hex)) {
+        byHex.set(hex, { hex, token, aliases: [token], prio });
+      } else {
+        const entry = byHex.get(hex);
+        if (!entry.aliases.includes(token)) entry.aliases.push(token);
+        if (prio > entry.prio) {
+          entry.token = token;
+          entry.prio = prio;
+        }
+      }
+    });
+
+    probe.remove();
+
+    const list = Array.from(byHex.values()).map((item) => {
+      const { r, g, b } = hexToRgb(item.hex);
+      const maxC = Math.max(r, g, b);
+      const minC = Math.min(r, g, b);
+      const sat = maxC - minC;
+      const lum = 0.299 * r + 0.587 * g + 0.114 * b;
+      return Object.assign(item, { lum, isAccent: sat >= 36 });
+    });
+
+    list.sort((a, b) => {
+      if (a.isAccent !== b.isAccent) return a.isAccent ? 1 : -1;
+      return b.lum - a.lum;
+    });
+
+    cssPalette = list;
+    return cssPalette;
+  }
+
+  function findTokenForHex(hex) {
+    if (!hex) return null;
+    const h = hex.toLowerCase();
+    const hit = cssPalette.find((c) => c.hex === h);
+    return hit ? hit.token : null;
+  }
+
+  function renderPaletteGrid(activeHex) {
+    if (!paletteGridEl) return;
+    if (cssPalette.length === 0) scanCssColors();
+    const normActive = (activeHex || '').toLowerCase();
+
+    if (paletteGridEl.childElementCount !== cssPalette.length) {
+      paletteGridEl.innerHTML = '';
+      cssPalette.forEach((entry) => {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'li-swatch';
+        btn.dataset.hex = entry.hex;
+        btn.dataset.token = entry.token;
+        btn.style.backgroundColor = entry.hex;
+        btn.title = `${entry.token} (${entry.hex})`;
+        btn.setAttribute('aria-label', `${entry.token} ${entry.hex}`);
+        btn.addEventListener('click', () => {
+          updateTargets((rec) => {
+            rec.current.colorHex = entry.hex;
+            rec.current.colorToken = entry.token;
+            rec.touched.color = true;
+          });
+        });
+        paletteGridEl.appendChild(btn);
+      });
+    }
+
+    paletteGridEl.querySelectorAll('.li-swatch').forEach((sw) => {
+      sw.classList.toggle('active', sw.dataset.hex === normActive);
+    });
+  }
+
+  /* =========================================================================
+     STYLE DETECTION & RECORD MANAGEMENT
+     ========================================================================= */
   function detectFontKey(fontFamilyCss) {
     const raw = String(fontFamilyCss || '').toLowerCase();
     const first = raw.split(',')[0].replace(/['"]/g, '').trim();
@@ -225,6 +639,14 @@
   }
 
   function detectAlign(el, cs) {
+    const parent = el.parentElement;
+    if (parent && parent.classList.contains('section-label')) {
+      const pcs = window.getComputedStyle(parent);
+      const pjc = pcs.justifyContent || '';
+      if (pjc === 'center') return 'center';
+      if (pjc === 'flex-end' || pjc === 'end' || pjc === 'right') return 'right';
+      return 'left';
+    }
     const disp = cs.display || '';
     if (disp.includes('flex')) {
       const jc = cs.justifyContent || '';
@@ -251,10 +673,10 @@
     if (!el) return '';
     if (isTextInputEl(el)) {
       const v = (el.value || el.placeholder || el.id || 'Input').trim();
-      return v.length > 22 ? v.slice(0, 21) + '…' : v;
+      return v.length > 20 ? v.slice(0, 19) + '…' : v;
     }
     const txt = (el.textContent || '').replace(/\s+/g, ' ').trim();
-    if (txt) return txt.length > 22 ? txt.slice(0, 21) + '…' : txt;
+    if (txt) return txt.length > 20 ? txt.slice(0, 19) + '…' : txt;
     return el.id ? `#${el.id}` : el.tagName.toLowerCase();
   }
 
@@ -271,7 +693,7 @@
       }
       const tag = cur.tagName.toLowerCase();
       const cls = Array.from(cur.classList || []).filter(
-        (c) => c !== 'li-selected' && c !== 'li-modified' && c !== 'li-dragging' && c !== 'tts-hidden'
+        (c) => c !== 'li-selected' && c !== 'li-group-peer' && c !== 'li-modified' && c !== 'li-dragging' && c !== 'tts-hidden'
       );
       let seg = cls.length > 0 ? `.${cls[0]}` : tag;
       const parent = cur.parentElement;
@@ -293,14 +715,21 @@
 
   function captureRecord(el) {
     if (edits.has(el)) return edits.get(el);
+    if (cssPalette.length === 0) scanCssColors();
+
     const cs = window.getComputedStyle(el);
     const fontKey = detectFontKey(cs.fontFamily);
     const styleKey = detectStyleKey(cs.fontWeight, cs.fontStyle);
     const fontSize = roundHalf(parseFloat(cs.fontSize) || 15);
     const align = detectAlign(el, cs);
+    const colorHex = rgbToHex(cs.color) || '#f1f3f6';
+    const colorToken = findTokenForHex(colorHex);
+    const parent = el.parentElement;
+    const isSectionLabelChild = Boolean(parent && parent.classList.contains('section-label'));
 
     const rec = {
       el,
+      group: resolveGroup(el),
       origComputed: {
         fontFamily: cs.fontFamily,
         fontKey,
@@ -309,9 +738,12 @@
         styleKey,
         fontSize,
         align,
+        colorHex,
+        colorToken,
         display: cs.display || '',
-        parentDisplay: el.parentElement ? (window.getComputedStyle(el.parentElement).display || '') : '',
-        flexGrow: cs.flexGrow || '0'
+        parentDisplay: parent ? (window.getComputedStyle(parent).display || '') : '',
+        flexGrow: cs.flexGrow || '0',
+        isSectionLabelChild
       },
       origInline: {
         fontFamily: el.style.getPropertyValue('font-family'),
@@ -320,19 +752,24 @@
         fontStyle: el.style.getPropertyValue('font-style'),
         fontSize: el.style.getPropertyValue('font-size'),
         fontSizePrio: el.style.getPropertyPriority('font-size'),
+        color: el.style.getPropertyValue('color'),
+        colorPrio: el.style.getPropertyPriority('color'),
         textAlign: el.style.getPropertyValue('text-align'),
         textAlignPrio: el.style.getPropertyPriority('text-align'),
         justifyContent: el.style.getPropertyValue('justify-content'),
         justifySelf: el.style.getPropertyValue('justify-self'),
         width: el.style.getPropertyValue('width'),
         flex: el.style.getPropertyValue('flex'),
-        transform: el.style.getPropertyValue('transform')
+        transform: el.style.getPropertyValue('transform'),
+        parentJustifyContent: isSectionLabelChild ? parent.style.getPropertyValue('justify-content') : ''
       },
       current: {
         fontKey,
         styleKey,
         fontSize,
         align,
+        colorHex,
+        colorToken,
         dx: 0,
         dy: 0
       },
@@ -341,6 +778,7 @@
         style: false,
         size: false,
         align: false,
+        color: false,
         pos: false
       }
     };
@@ -350,6 +788,7 @@
   }
 
   function restoreProp(el, prop, val, prio) {
+    if (!el) return;
     if (val) el.style.setProperty(prop, val, prio || '');
     else el.style.removeProperty(prop);
   }
@@ -363,6 +802,7 @@
       (rec.touched.style && c.styleKey !== o.styleKey) ||
       (rec.touched.size && Math.abs(c.fontSize - o.fontSize) > 0.01) ||
       (rec.touched.align && c.align !== o.align) ||
+      (rec.touched.color && c.colorHex !== o.colorHex) ||
       (c.dx !== 0 || c.dy !== 0)
     );
   }
@@ -414,10 +854,20 @@
       restoreProp(el, 'font-size', oi.fontSize, oi.fontSizePrio);
     }
 
+    if (rec.touched.color && c.colorHex !== o.colorHex) {
+      const cssVal = c.colorToken ? `var(${c.colorToken})` : c.colorHex;
+      el.style.setProperty('color', cssVal, 'important');
+    } else {
+      restoreProp(el, 'color', oi.color, oi.colorPrio);
+    }
+
     if (rec.touched.align && c.align !== o.align) {
       el.style.setProperty('text-align', c.align, 'important');
+      const jc = c.align === 'left' ? 'flex-start' : (c.align === 'right' ? 'flex-end' : 'center');
+      if (o.isSectionLabelChild && el.parentElement) {
+        el.parentElement.style.setProperty('justify-content', jc, 'important');
+      }
       if (o.display.includes('flex')) {
-        const jc = c.align === 'left' ? 'flex-start' : (c.align === 'right' ? 'flex-end' : 'center');
         el.style.setProperty('justify-content', jc, 'important');
       }
       if (o.parentDisplay.includes('grid')) {
@@ -438,6 +888,9 @@
       restoreProp(el, 'justify-self', oi.justifySelf);
       restoreProp(el, 'width', oi.width);
       restoreProp(el, 'flex', oi.flex);
+      if (o.isSectionLabelChild && el.parentElement) {
+        restoreProp(el.parentElement, 'justify-content', oi.parentJustifyContent);
+      }
     }
 
     if (c.dx !== 0 || c.dy !== 0) {
@@ -450,6 +903,187 @@
     el.classList.toggle('li-modified', isRecordDirty(rec));
   }
 
+  /* =========================================================================
+     KEEP LAYOUT ENGINE — COMPRESS/EXPAND SURROUNDING SPACES ON FONT RESIZE
+     ========================================================================= */
+  const LAYOUT_PROPS = [
+    'gap', 'padding-top', 'padding-bottom', 'padding-left', 'padding-right',
+    'height', 'min-height', 'margin-top', 'margin-bottom', 'line-height'
+  ];
+
+  function clearLayoutCompensation() {
+    layoutOverrides.forEach((saved, el) => {
+      if (!el || !el.isConnected) return;
+      LAYOUT_PROPS.forEach((prop) => {
+        const prev = saved[prop];
+        if (prev && prev.val) el.style.setProperty(prop, prev.val, prev.prio || '');
+        else el.style.removeProperty(prop);
+      });
+    });
+    layoutOverrides.clear();
+    lastLayoutSummary = [];
+  }
+
+  function snapshotLayoutEl(el) {
+    if (layoutOverrides.has(el)) return;
+    const saved = {};
+    LAYOUT_PROPS.forEach((prop) => {
+      saved[prop] = {
+        val: el.style.getPropertyValue(prop),
+        prio: el.style.getPropertyPriority(prop)
+      };
+    });
+    layoutOverrides.set(el, saved);
+  }
+
+  function setLayoutProp(el, prop, val) {
+    snapshotLayoutEl(el);
+    el.style.setProperty(prop, val, 'important');
+  }
+
+  function syncKeepLayoutCompensation() {
+    clearLayoutCompensation();
+    if (!keepLayout || !audioPanelEl) return;
+
+    const sectionDeltas = new Map();
+    const rowDeltas = new Map();
+    const sliderCardDeltas = new Map();
+    const noteDeltas = [];
+
+    edits.forEach((rec, el) => {
+      if (!el.isConnected || !rec.touched.size) return;
+      const dSize = roundHalf(rec.current.fontSize - rec.origComputed.fontSize);
+      if (Math.abs(dSize) < 0.01) return;
+
+      const secLabel = el.classList.contains('section-label')
+        ? el
+        : (el.parentElement && el.parentElement.classList.contains('section-label') ? el.parentElement : null);
+
+      if (secLabel) {
+        const container = secLabel.closest('.audio-slider-block') || secLabel.closest('.audio-section');
+        if (container) {
+          const prev = sectionDeltas.get(container);
+          if (!prev || Math.abs(dSize) > Math.abs(prev.dSize)) {
+            sectionDeltas.set(container, { dSize, secLabel });
+          }
+        }
+        return;
+      }
+
+      if (el.classList.contains('slider-bound')) {
+        const card = el.closest('.audio-slider-card');
+        if (card) {
+          const prev = sliderCardDeltas.get(card);
+          if (prev === undefined || Math.abs(dSize) > Math.abs(prev)) {
+            sliderCardDeltas.set(card, dSize);
+          }
+        }
+        return;
+      }
+
+      if (el.classList.contains('audio-override-note')) {
+        noteDeltas.push({ el, dSize });
+        return;
+      }
+
+      const rowCtrl = el.closest(
+        '.audio-accordion-trigger, .audio-nested-trigger, .audio-preset-btn, .audio-select-btn, .audio-switch-btn, .audio-field-row, .audio-hdr-pill, .audio-panel-title'
+      );
+      if (rowCtrl) {
+        const prev = rowDeltas.get(rowCtrl);
+        if (prev === undefined || Math.abs(dSize) > Math.abs(prev)) {
+          rowDeltas.set(rowCtrl, dSize);
+        }
+      }
+    });
+
+    const summaryMap = new Map();
+    const addSummary = (key, selector, propText) => {
+      if (!summaryMap.has(key)) {
+        summaryMap.set(key, { selector, props: new Set() });
+      }
+      summaryMap.get(key).props.add(propText);
+    };
+
+    // 1. Section labels above cards (.audio-section / .audio-slider-block)
+    sectionDeltas.forEach(({ dSize, secLabel }, container) => {
+      const cs = window.getComputedStyle(container);
+      const origGap = parseFloat(cs.rowGap || cs.gap) || 7;
+      const dh = roundHalf(dSize * 1.25);
+      const nextGap = Math.max(0, roundHalf(origGap - dh));
+      setLayoutProp(container, 'gap', `${formatSize(nextGap)}px`);
+
+      const clsKey = container.classList.contains('audio-slider-block') ? '.audio-slider-block' : '.audio-section';
+      addSummary(`gap:${clsKey}`, `#audioPanel ${clsKey}`, `gap: ${formatSize(nextGap)}px; /* was: ${formatSize(origGap)}px (Keep Layout) */`);
+
+      if (dh > origGap) {
+        const overflow = Math.min(8, roundHalf(dh - origGap));
+        setLayoutProp(secLabel, 'line-height', '1.05');
+        setLayoutProp(secLabel, 'margin-bottom', `${formatSize(-overflow)}px`);
+        addSummary('lbl:overflow', '#audioPanel .section-label', `line-height: 1.05; margin-bottom: ${formatSize(-overflow)}px; /* Keep Layout overflow */`);
+      }
+    });
+
+    // 2. Single-row controls (triggers, pills, dropdowns, field rows, title)
+    rowDeltas.forEach((dSize, ctrl) => {
+      const cs = window.getComputedStyle(ctrl);
+      const dh = roundHalf(dSize * 1.2);
+
+      if (ctrl.classList.contains('audio-accordion-trigger') || ctrl.classList.contains('audio-nested-trigger')) {
+        const origPadT = parseFloat(cs.paddingTop) || 10;
+        const origPadB = parseFloat(cs.paddingBottom) || 10;
+        const nextPadT = Math.max(2, roundHalf(origPadT - dh / 2));
+        const nextPadB = Math.max(2, roundHalf(origPadB - dh / 2));
+        setLayoutProp(ctrl, 'height', 'var(--voice-ctrl-h)');
+        setLayoutProp(ctrl, 'padding-top', `${formatSize(nextPadT)}px`);
+        setLayoutProp(ctrl, 'padding-bottom', `${formatSize(nextPadB)}px`);
+        if (dSize > 0) setLayoutProp(ctrl, 'line-height', '1.08');
+        const clsName = ctrl.classList.contains('audio-accordion-trigger') ? '.audio-accordion-trigger' : '.audio-nested-trigger';
+        addSummary(`row:${clsName}`, `#audioPanel ${clsName}`, `height: var(--voice-ctrl-h); padding-top: ${formatSize(nextPadT)}px; padding-bottom: ${formatSize(nextPadB)}px; /* was: ${formatSize(origPadT)}px (Keep Layout) */`);
+      } else if (ctrl.classList.contains('audio-hdr-pill')) {
+        const origPadL = parseFloat(cs.paddingLeft) || 13;
+        const nextPadH = Math.max(6, roundHalf(origPadL - dSize * 0.7));
+        setLayoutProp(ctrl, 'height', '32px');
+        setLayoutProp(ctrl, 'padding-left', `${formatSize(nextPadH)}px`);
+        setLayoutProp(ctrl, 'padding-right', `${formatSize(nextPadH)}px`);
+        addSummary('row:.audio-hdr-pill', '#audioPanel .audio-hdr-pill', `padding-left: ${formatSize(nextPadH)}px; padding-right: ${formatSize(nextPadH)}px; /* was: ${formatSize(origPadL)}px (Keep Layout) */`);
+      } else if (ctrl.classList.contains('audio-panel-title')) {
+        setLayoutProp(ctrl, 'height', '44px');
+        setLayoutProp(ctrl, 'line-height', '1');
+        addSummary('row:.audio-panel-title', '#audioPanel .audio-panel-title', 'height: 44px; line-height: 1; /* Keep Layout */');
+      } else {
+        setLayoutProp(ctrl, 'height', 'var(--voice-ctrl-h)');
+        if (dSize > 0) setLayoutProp(ctrl, 'line-height', '1.08');
+      }
+    });
+
+    // 3. Slider cards (.slider-bound resize tightens/expands gap to range track)
+    sliderCardDeltas.forEach((dSize, card) => {
+      const cs = window.getComputedStyle(card);
+      const origGap = parseFloat(cs.columnGap || cs.gap) || 8;
+      const nextGap = Math.max(2, roundHalf(origGap - dSize * 0.75));
+      setLayoutProp(card, 'gap', `${formatSize(nextGap)}px`);
+      addSummary('slider:gap', '#audioPanel .audio-slider-card', `gap: ${formatSize(nextGap)}px; /* was: ${formatSize(origGap)}px (Keep Layout) */`);
+    });
+
+    // 4. Override note inside Custom Sample
+    noteDeltas.forEach(({ el, dSize }) => {
+      const dh = roundHalf(dSize * 1.35);
+      const m = Math.max(-6, roundHalf(-dh / 2));
+      setLayoutProp(el, 'margin-top', `${formatSize(m)}px`);
+      setLayoutProp(el, 'margin-bottom', `${formatSize(m)}px`);
+      addSummary('note:margin', '#audioPanel .audio-override-note', `margin-top: ${formatSize(m)}px; margin-bottom: ${formatSize(m)}px; /* Keep Layout */`);
+    });
+
+    lastLayoutSummary = Array.from(summaryMap.values()).map((item) => ({
+      selector: item.selector,
+      props: Array.from(item.props)
+    }));
+  }
+
+  /* =========================================================================
+     RESET & SELECTION
+     ========================================================================= */
   function resetRecord(rec) {
     if (!rec) return;
     const o = rec.origComputed;
@@ -457,18 +1091,22 @@
     rec.current.styleKey = o.styleKey;
     rec.current.fontSize = o.fontSize;
     rec.current.align = o.align;
+    rec.current.colorHex = o.colorHex;
+    rec.current.colorToken = o.colorToken;
     rec.current.dx = 0;
     rec.current.dy = 0;
     rec.touched.font = false;
     rec.touched.style = false;
     rec.touched.size = false;
     rec.touched.align = false;
+    rec.touched.color = false;
     rec.touched.pos = false;
     applyRecord(rec);
     edits.delete(rec.el);
   }
 
   function resetAll() {
+    clearLayoutCompensation();
     const allRecs = Array.from(edits.values());
     allRecs.forEach((rec) => resetRecord(rec));
     syncBarUI();
@@ -483,12 +1121,37 @@
     if (selectedEl) {
       selectedEl.classList.add('li-selected');
     }
+    refreshGroupPeerHighlights();
     syncBarUI();
+  }
+
+  function setPaletteOpen(nextOpen) {
+    paletteOpen = Boolean(nextOpen);
+    if (colorPaletteEl) colorPaletteEl.hidden = !paletteOpen;
+    if (colorBtn) {
+      colorBtn.classList.toggle('is-open', paletteOpen);
+      colorBtn.setAttribute('aria-expanded', String(paletteOpen));
+    }
+    if (paletteOpen) {
+      syncBarUI();
+    }
   }
 
   function syncBarUI() {
     if (!barEl) return;
     const dirtyCount = getDirtyRecords().length;
+
+    if (groupToggleBtn) {
+      groupToggleBtn.classList.toggle('is-on', groupMode);
+      groupToggleBtn.setAttribute('aria-pressed', String(groupMode));
+    }
+    if (groupToggleLabelEl) {
+      groupToggleLabelEl.textContent = groupMode ? 'Same CSS' : 'Single 1x';
+    }
+    if (keepLayoutBtn) {
+      keepLayoutBtn.classList.toggle('is-on', keepLayout);
+      keepLayoutBtn.setAttribute('aria-pressed', String(keepLayout));
+    }
 
     if (resetAllBtn) {
       resetAllBtn.disabled = dirtyCount === 0;
@@ -507,25 +1170,32 @@
       if (controlsGroupEl) controlsGroupEl.classList.add('is-dimmed');
       if (parentBtn) parentBtn.disabled = true;
       if (resetElBtn) resetElBtn.disabled = true;
+      if (paletteOpen) setPaletteOpen(false);
       return;
     }
 
+    const targets = getActiveTargetElements();
     const rec = edits.get(selectedEl);
     const cs = rec ? null : window.getComputedStyle(selectedEl);
     const curFontKey = rec ? rec.current.fontKey : detectFontKey(cs.fontFamily);
     const curStyleKey = rec ? rec.current.styleKey : detectStyleKey(cs.fontWeight, cs.fontStyle);
     const curSize = rec ? rec.current.fontSize : roundHalf(parseFloat(cs.fontSize) || 15);
     const curAlign = rec ? rec.current.align : detectAlign(selectedEl, cs);
+    const curColorHex = rec ? rec.current.colorHex : (rgbToHex(cs.color) || '#f1f3f6');
+    const curColorToken = rec ? rec.current.colorToken : findTokenForHex(curColorHex);
     const curDx = rec ? rec.current.dx : 0;
     const curDy = rec ? rec.current.dy : 0;
 
+    const baseLbl = getElementLabel(selectedEl);
     if (targetLabelEl) {
-      targetLabelEl.textContent = getElementLabel(selectedEl);
+      targetLabelEl.textContent = (groupMode && targets.length > 1) ? `${baseLbl} · ${targets.length}` : baseLbl;
       targetLabelEl.classList.remove('is-empty');
     }
     if (controlsGroupEl) controlsGroupEl.classList.remove('is-dimmed');
     if (parentBtn) parentBtn.disabled = !getSelectableParent(selectedEl);
-    if (resetElBtn) resetElBtn.disabled = !isRecordDirty(rec);
+
+    const anyTargetDirty = targets.some((t) => isRecordDirty(edits.get(t)));
+    if (resetElBtn) resetElBtn.disabled = !anyTargetDirty;
 
     if (fontSelectEl) fontSelectEl.value = curFontKey;
     if (styleSelectEl) styleSelectEl.value = curStyleKey;
@@ -535,23 +1205,86 @@
       btn.classList.toggle('active', btn.dataset.liAlign === curAlign);
     });
 
+    if (colorChipEl) {
+      colorChipEl.style.backgroundColor = curColorHex;
+    }
+    if (paletteInfoEl) {
+      paletteInfoEl.textContent = curColorToken ? `${curColorToken} · ${curColorHex}` : curColorHex;
+    }
+    if (paletteOpen) {
+      renderPaletteGrid(curColorHex);
+    }
+
     if (posXValEl) posXValEl.textContent = curDx > 0 ? `+${curDx}` : String(curDx);
     if (posYValEl) posYValEl.textContent = curDy > 0 ? `+${curDy}` : String(curDy);
   }
 
-  function updateSelected(mutator) {
-    if (!selectedEl || !selectedEl.isConnected) return;
-    const rec = captureRecord(selectedEl);
-    mutator(rec);
-    applyRecord(rec);
-    if (!isRecordDirty(rec)) {
-      edits.delete(selectedEl);
-    }
+  function updateTargets(mutator) {
+    const targets = getActiveTargetElements();
+    if (targets.length === 0) return;
+
+    targets.forEach((el) => {
+      const rec = captureRecord(el);
+      mutator(rec, el);
+      applyRecord(rec);
+      if (!isRecordDirty(rec)) {
+        edits.delete(el);
+      }
+    });
+
+    syncKeepLayoutCompensation();
     syncBarUI();
   }
 
+  /* =========================================================================
+     EXPORT REPORT (GROUPS IDENTICAL CSS EDITS + KEEP LAYOUT SPACING)
+     ========================================================================= */
   function fmtSigned(n) {
     return n > 0 ? `+${n}px` : `${n}px`;
+  }
+
+  function buildPropLinesForRecord(rec) {
+    const o = rec.origComputed;
+    const c = rec.current;
+    const props = [];
+
+    if (rec.touched.font && c.fontKey !== o.fontKey) {
+      const fp = FONT_PRESETS.find((f) => f.key === c.fontKey);
+      const oldFp = FONT_PRESETS.find((f) => f.key === o.fontKey);
+      props.push(`  font-family: ${fp ? fp.css : c.fontKey}; /* was: ${oldFp ? oldFp.label : o.fontKey} */`);
+    }
+
+    if (rec.touched.style && c.styleKey !== o.styleKey) {
+      const sp = STYLE_PRESETS.find((s) => s.key === c.styleKey);
+      if (sp) {
+        if (sp.weight !== o.fontWeight) {
+          props.push(`  font-weight: ${sp.weight}; /* was: ${o.fontWeight} */`);
+        }
+        if (sp.style !== o.fontStyle) {
+          props.push(`  font-style: ${sp.style}; /* was: ${o.fontStyle} */`);
+        }
+      }
+    }
+
+    if (rec.touched.size && Math.abs(c.fontSize - o.fontSize) > 0.01) {
+      props.push(`  font-size: ${formatSize(c.fontSize)}px; /* was: ${formatSize(o.fontSize)}px */`);
+    }
+
+    if (rec.touched.color && c.colorHex !== o.colorHex) {
+      const val = c.colorToken ? `var(${c.colorToken})` : c.colorHex;
+      const was = o.colorToken ? `${o.colorToken} (${o.colorHex})` : o.colorHex;
+      props.push(`  color: ${val}; /* ${c.colorHex}, was: ${was} */`);
+    }
+
+    if (rec.touched.align && c.align !== o.align) {
+      props.push(`  text-align: ${c.align}; /* was: ${o.align} */`);
+    }
+
+    if (c.dx !== 0 || c.dy !== 0) {
+      props.push(`  /* Drag offset: dx ${fmtSigned(c.dx)}, dy ${fmtSigned(c.dy)} */`);
+    }
+
+    return props;
   }
 
   function buildExportReport() {
@@ -562,50 +1295,44 @@
     const ar = audioPanelEl.getBoundingClientRect();
     const lines = [];
     lines.push('/* === LAYOUT MODE EXPORT (#audioPanel) === */');
-    lines.push(`/* Viewport: ${Math.round(ar.width)}x${Math.round(ar.height)} | ScrollY: ${scrollEl ? Math.round(scrollEl.scrollTop) : 0} */`);
+    lines.push(`/* Viewport: ${Math.round(ar.width)}x${Math.round(ar.height)} | ScrollY: ${scrollEl ? Math.round(scrollEl.scrollTop) : 0} | Keep Layout: ${keepLayout ? 'ON' : 'OFF'} */`);
     lines.push('');
 
-    dirty.forEach((rec, idx) => {
-      const el = rec.el;
-      const o = rec.origComputed;
-      const c = rec.current;
-      const sel = buildElementSelector(el);
-      const label = getElementLabel(el);
+    // Group dirty records that belong to the same CSS group AND share identical property diffs
+    const buckets = [];
+    const bucketMap = new Map();
 
-      lines.push(`/* ${idx + 1}. "${label}" */`);
+    dirty.forEach((rec) => {
+      const propLines = buildPropLinesForRecord(rec);
+      const grpKey = rec.group ? rec.group.key : '';
+      const sig = grpKey ? `${grpKey}::${propLines.join('|')}` : '';
+
+      if (sig && bucketMap.has(sig)) {
+        bucketMap.get(sig).recs.push(rec);
+      } else {
+        const b = { recs: [rec], propLines };
+        buckets.push(b);
+        if (sig) bucketMap.set(sig, b);
+      }
+    });
+
+    buckets.forEach((bucket, idx) => {
+      const firstRec = bucket.recs[0];
+      const isGroupedRule = bucket.recs.length > 1 && firstRec.group && firstRec.group.selector;
+      const sel = isGroupedRule ? firstRec.group.selector : buildElementSelector(firstRec.el);
+      const labels = bucket.recs.map((r) => `"${getElementLabel(r.el)}"`);
+      const labelSummary = labels.length > 4
+        ? `${labels.slice(0, 4).join(', ')} +${labels.length - 4} more`
+        : labels.join(', ');
+
+      lines.push(`/* ${idx + 1}. ${isGroupedRule ? `[CSS Group · ${bucket.recs.length}] ` : ''}${labelSummary} */`);
       lines.push(`${sel} {`);
+      bucket.propLines.forEach((p) => lines.push(p));
 
-      if (rec.touched.font && c.fontKey !== o.fontKey) {
-        const fp = FONT_PRESETS.find((f) => f.key === c.fontKey);
-        const oldFp = FONT_PRESETS.find((f) => f.key === o.fontKey);
-        lines.push(`  font-family: ${fp ? fp.css : c.fontKey}; /* was: ${oldFp ? oldFp.label : o.fontKey} */`);
-      }
-
-      if (rec.touched.style && c.styleKey !== o.styleKey) {
-        const sp = STYLE_PRESETS.find((s) => s.key === c.styleKey);
-        if (sp) {
-          if (sp.weight !== o.fontWeight) {
-            lines.push(`  font-weight: ${sp.weight}; /* was: ${o.fontWeight} */`);
-          }
-          if (sp.style !== o.fontStyle) {
-            lines.push(`  font-style: ${sp.style}; /* was: ${o.fontStyle} */`);
-          }
-        }
-      }
-
-      if (rec.touched.size && Math.abs(c.fontSize - o.fontSize) > 0.01) {
-        lines.push(`  font-size: ${formatSize(c.fontSize)}px; /* was: ${formatSize(o.fontSize)}px */`);
-      }
-
-      if (rec.touched.align && c.align !== o.align) {
-        lines.push(`  text-align: ${c.align}; /* was: ${o.align} */`);
-      }
-
-      if (c.dx !== 0 || c.dy !== 0) {
-        lines.push(`  /* Drag offset: dx ${fmtSigned(c.dx)}, dy ${fmtSigned(c.dy)} */`);
-      }
-
-      if (c.dx !== 0 || c.dy !== 0 || (rec.touched.align && c.align !== o.align)) {
+      const c = firstRec.current;
+      const o = firstRec.origComputed;
+      if (c.dx !== 0 || c.dy !== 0 || (firstRec.touched.align && c.align !== o.align)) {
+        const el = firstRec.el;
         const r = el.getBoundingClientRect();
         const pr = el.parentElement ? el.parentElement.getBoundingClientRect() : null;
         if (pr && r.width > 0) {
@@ -613,7 +1340,9 @@
           const pRight = Math.round(pr.right - r.right);
           const pCenterErr = Math.round(((r.left + r.right) / 2) - ((pr.left + pr.right) / 2));
           const pTop = Math.round(r.top - pr.top);
-          const parentTag = el.parentElement.id ? `#${el.parentElement.id}` : (el.parentElement.classList[0] ? `.${el.parentElement.classList[0]}` : el.parentElement.tagName.toLowerCase());
+          const parentTag = el.parentElement.id
+            ? `#${el.parentElement.id}`
+            : (el.parentElement.classList[0] ? `.${el.parentElement.classList[0]}` : el.parentElement.tagName.toLowerCase());
           lines.push(`  /* vs parent (${parentTag}): left ${pLeft}px | centerErr ${fmtSigned(pCenterErr)} | right ${pRight}px | top ${pTop}px */`);
         }
         if (ar && r.width > 0) {
@@ -627,6 +1356,16 @@
       lines.push('}');
       lines.push('');
     });
+
+    if (keepLayout && lastLayoutSummary.length > 0) {
+      lines.push('/* === KEEP LAYOUT SPACING ADJUSTMENTS === */');
+      lastLayoutSummary.forEach((item) => {
+        lines.push(`${item.selector} {`);
+        item.props.forEach((p) => lines.push(`  ${p}`));
+        lines.push('}');
+      });
+      lines.push('');
+    }
 
     return lines.join('\n').trim();
   }
@@ -735,14 +1474,16 @@
       (e.target === selectedEl || selectedEl.contains(e.target))
     );
 
-    let startDx = 0;
-    let startDy = 0;
+    let startOffsets = null;
     if (onSelected) {
-      const rec = edits.get(selectedEl);
-      if (rec) {
-        startDx = rec.current.dx;
-        startDy = rec.current.dy;
-      }
+      startOffsets = new Map();
+      getActiveTargetElements().forEach((el) => {
+        const rec = edits.get(el);
+        startOffsets.set(el, {
+          dx: rec ? rec.current.dx : 0,
+          dy: rec ? rec.current.dy : 0
+        });
+      });
       clearWindowSelection();
     }
 
@@ -753,8 +1494,7 @@
       target: e.target,
       onSelected,
       dragging: false,
-      startDx,
-      startDy
+      startOffsets
     };
   }
 
@@ -775,12 +1515,13 @@
         pointerSession.dragging = true;
         selectedEl.classList.add('li-dragging');
       }
-      if (pointerSession.dragging) {
-        const nextX = Math.round(pointerSession.startDx + dxMove);
-        const nextY = Math.round(pointerSession.startDy + dyMove);
-        updateSelected((rec) => {
-          rec.current.dx = nextX;
-          rec.current.dy = nextY;
+      if (pointerSession.dragging && pointerSession.startOffsets) {
+        const ddx = Math.round(dxMove);
+        const ddy = Math.round(dyMove);
+        updateTargets((rec, el) => {
+          const base = pointerSession.startOffsets.get(el) || { dx: 0, dy: 0 };
+          rec.current.dx = base.dx + ddx;
+          rec.current.dy = base.dy + ddy;
           rec.touched.pos = true;
         });
       }
@@ -853,6 +1594,9 @@
     dockBtn = document.getElementById('liDockBtn');
     collapseBtn = document.getElementById('liCollapseBtn');
     bodyEl = document.getElementById('liBody');
+    groupToggleBtn = document.getElementById('liGroupToggleBtn');
+    groupToggleLabelEl = document.getElementById('liGroupToggleLabel');
+    keepLayoutBtn = document.getElementById('liKeepLayoutBtn');
     controlsGroupEl = document.getElementById('liControlsGroup');
     fontSelectEl = document.getElementById('liFontSelect');
     styleSelectEl = document.getElementById('liStyleSelect');
@@ -860,6 +1604,13 @@
     sizeIncBtn = document.getElementById('liSizeInc');
     sizeValEl = document.getElementById('liSizeVal');
     alignBtns = Array.from(barEl.querySelectorAll('[data-li-align]'));
+    colorBtn = document.getElementById('liColorBtn');
+    colorChipEl = document.getElementById('liColorChip');
+    colorPaletteEl = document.getElementById('liColorPalette');
+    paletteInfoEl = document.getElementById('liPaletteInfo');
+    colorResetBtn = document.getElementById('liColorResetBtn');
+    paletteCloseBtn = document.getElementById('liPaletteCloseBtn');
+    paletteGridEl = document.getElementById('liPaletteGrid');
     posXDecBtn = document.getElementById('liPosXDec');
     posXIncBtn = document.getElementById('liPosXInc');
     posXValEl = document.getElementById('liPosXVal');
@@ -871,9 +1622,23 @@
     saveBtn = document.getElementById('liSaveBtn');
     closeBtn = document.getElementById('liCloseBtn');
 
+    groupToggleBtn.addEventListener('click', () => {
+      groupMode = !groupMode;
+      refreshGroupPeerHighlights();
+      syncBarUI();
+      showToast(groupMode ? 'Editing all matching CSS' : 'Editing single element');
+    });
+
+    keepLayoutBtn.addEventListener('click', () => {
+      keepLayout = !keepLayout;
+      syncKeepLayoutCompensation();
+      syncBarUI();
+      showToast(keepLayout ? 'Keep Layout ON' : 'Keep Layout OFF');
+    });
+
     fontSelectEl.addEventListener('change', () => {
       const nextFont = fontSelectEl.value;
-      updateSelected((rec) => {
+      updateTargets((rec) => {
         rec.current.fontKey = nextFont;
         rec.touched.font = true;
       });
@@ -881,22 +1646,30 @@
 
     styleSelectEl.addEventListener('change', () => {
       const nextStyle = styleSelectEl.value;
-      updateSelected((rec) => {
+      updateTargets((rec) => {
         rec.current.styleKey = nextStyle;
         rec.touched.style = true;
       });
     });
 
     bindHoldStepper(sizeDecBtn, () => {
-      updateSelected((rec) => {
-        rec.current.fontSize = Math.max(8, roundHalf(rec.current.fontSize - 0.5));
+      if (!selectedEl) return;
+      const curRec = edits.get(selectedEl);
+      const baseSize = curRec ? curRec.current.fontSize : roundHalf(parseFloat(window.getComputedStyle(selectedEl).fontSize) || 15);
+      const nextSize = Math.max(8, roundHalf(baseSize - 0.5));
+      updateTargets((rec) => {
+        rec.current.fontSize = nextSize;
         rec.touched.size = true;
       });
     });
 
     bindHoldStepper(sizeIncBtn, () => {
-      updateSelected((rec) => {
-        rec.current.fontSize = Math.min(40, roundHalf(rec.current.fontSize + 0.5));
+      if (!selectedEl) return;
+      const curRec = edits.get(selectedEl);
+      const baseSize = curRec ? curRec.current.fontSize : roundHalf(parseFloat(window.getComputedStyle(selectedEl).fontSize) || 15);
+      const nextSize = Math.min(40, roundHalf(baseSize + 0.5));
+      updateTargets((rec) => {
+        rec.current.fontSize = nextSize;
         rec.touched.size = true;
       });
     });
@@ -904,43 +1677,60 @@
     alignBtns.forEach((btn) => {
       btn.addEventListener('click', () => {
         const nextAlign = btn.dataset.liAlign;
-        updateSelected((rec) => {
+        updateTargets((rec) => {
           rec.current.align = nextAlign;
           rec.touched.align = true;
         });
       });
     });
 
+    colorBtn.addEventListener('click', () => {
+      if (!selectedEl) return;
+      setPaletteOpen(!paletteOpen);
+    });
+
+    colorResetBtn.addEventListener('click', () => {
+      updateTargets((rec) => {
+        rec.current.colorHex = rec.origComputed.colorHex;
+        rec.current.colorToken = rec.origComputed.colorToken;
+        rec.touched.color = false;
+      });
+    });
+
+    paletteCloseBtn.addEventListener('click', () => {
+      setPaletteOpen(false);
+    });
+
     bindHoldStepper(posXDecBtn, () => {
-      updateSelected((rec) => {
+      updateTargets((rec) => {
         rec.current.dx -= 1;
         rec.touched.pos = true;
       });
     });
 
     bindHoldStepper(posXIncBtn, () => {
-      updateSelected((rec) => {
+      updateTargets((rec) => {
         rec.current.dx += 1;
         rec.touched.pos = true;
       });
     });
 
     bindHoldStepper(posYDecBtn, () => {
-      updateSelected((rec) => {
+      updateTargets((rec) => {
         rec.current.dy -= 1;
         rec.touched.pos = true;
       });
     });
 
     bindHoldStepper(posYIncBtn, () => {
-      updateSelected((rec) => {
+      updateTargets((rec) => {
         rec.current.dy += 1;
         rec.touched.pos = true;
       });
     });
 
     posZeroBtn.addEventListener('click', () => {
-      updateSelected((rec) => {
+      updateTargets((rec) => {
         rec.current.dx = 0;
         rec.current.dy = 0;
         rec.touched.pos = false;
@@ -953,12 +1743,20 @@
     });
 
     resetElBtn.addEventListener('click', () => {
-      if (!selectedEl) return;
-      const rec = edits.get(selectedEl);
-      if (rec) {
-        resetRecord(rec);
+      const targets = getActiveTargetElements();
+      if (targets.length === 0) return;
+      let any = false;
+      targets.forEach((el) => {
+        const rec = edits.get(el);
+        if (rec) {
+          resetRecord(rec);
+          any = true;
+        }
+      });
+      if (any) {
+        syncKeepLayoutCompensation();
         syncBarUI();
-        showToast('Element reset');
+        showToast(groupMode && targets.length > 1 ? 'CSS group reset' : 'Element reset');
       }
     });
 
@@ -1006,8 +1804,10 @@
     bindBarControls();
     if (!audioPanelEl || !barEl || active) return;
 
+    scanCssColors();
     active = true;
     collapsed = false;
+    setPaletteOpen(false);
     bodyEl.classList.remove('is-collapsed');
     collapseBtn.innerHTML = '<svg viewBox="0 0 24 24"><line x1="5" y1="12" x2="19" y2="12"></line></svg>';
 
@@ -1028,6 +1828,8 @@
       selectedEl = null;
     }
 
+    refreshGroupPeerHighlights();
+    syncKeepLayoutCompensation();
     syncBarUI();
     showToast('Layout Mode ON');
   }
@@ -1036,6 +1838,7 @@
     if (!active) return;
     active = false;
     pointerSession = null;
+    setPaletteOpen(false);
 
     lockAudioPanelInputs(false);
 
@@ -1043,6 +1846,7 @@
       selectedEl.classList.remove('li-selected', 'li-dragging');
     }
     if (audioPanelEl) {
+      audioPanelEl.querySelectorAll('.li-group-peer').forEach((n) => n.classList.remove('li-group-peer'));
       audioPanelEl.classList.remove('inspector-active');
     }
     if (barEl) {

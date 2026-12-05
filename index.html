@@ -4175,7 +4175,7 @@
     }
 
     #audioPanel.inspector-active .audio-panel-scroll {
-      padding-bottom: 270px;
+      padding-bottom: 340px;
     }
 
     #audioPanel.inspector-active input[type="range"] {
@@ -4187,15 +4187,21 @@
     }
 
     #audioPanel.inspector-active .li-modified {
-      box-shadow: 0 0 0 1px rgba(207, 210, 218, 0.28);
+      box-shadow: 0 0 0 1px rgba(207, 210, 218, 0.26);
+      border-radius: 5px;
+    }
+
+    #audioPanel.inspector-active .li-group-peer {
+      box-shadow: 0 0 0 1px rgba(138, 180, 248, 0.52) !important;
+      background-color: rgba(138, 180, 248, 0.07);
       border-radius: 5px;
     }
 
     #audioPanel.inspector-active .li-selected {
       box-shadow:
-        0 0 0 1.5px rgba(138, 180, 248, 0.92),
-        0 0 14px rgba(138, 180, 248, 0.26) !important;
-      background-color: rgba(138, 180, 248, 0.12);
+        0 0 0 1.5px rgba(138, 180, 248, 0.94),
+        0 0 14px rgba(138, 180, 248, 0.28) !important;
+      background-color: rgba(138, 180, 248, 0.14);
       border-radius: 6px;
       touch-action: none !important;
       cursor: grab;
@@ -4216,7 +4222,7 @@
       z-index: 25;
       border-radius: 18px;
       padding: 10px;
-      background-color: rgba(24, 25, 30, 0.94);
+      background-color: rgba(24, 25, 30, 0.95);
       backdrop-filter: blur(22px);
       -webkit-backdrop-filter: blur(22px);
       box-shadow:
@@ -4224,7 +4230,7 @@
         inset 0 1px 0 rgba(255, 255, 255, 0.06);
       display: flex;
       flex-direction: column;
-      gap: 8px;
+      gap: 7px;
       pointer-events: auto;
       touch-action: manipulation;
     }
@@ -4331,6 +4337,51 @@
       display: none;
     }
 
+    .li-mode-row {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 6px;
+    }
+
+    .li-mode-pill {
+      height: 30px;
+      padding: 0 10px;
+      border-radius: 9px;
+      background-color: var(--menu-dark);
+      color: var(--text-level);
+      font-size: 12px;
+      font-weight: 500;
+      display: inline-flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+      transition: background-color 0.14s ease, color 0.14s ease, transform 0.1s ease;
+    }
+
+    .li-mode-pill:active {
+      transform: scale(0.97);
+    }
+
+    .li-mode-pill.is-on {
+      background-color: var(--surface-composer);
+      color: var(--menu-active-text);
+      box-shadow: inset 0 0 0 1px rgba(138, 180, 248, 0.45);
+    }
+
+    .li-mode-dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background-color: var(--text-disabled);
+      flex-shrink: 0;
+      transition: background-color 0.14s ease, box-shadow 0.14s ease;
+    }
+
+    .li-mode-pill.is-on .li-mode-dot {
+      background-color: #8ab4f8;
+      box-shadow: 0 0 6px rgba(138, 180, 248, 0.7);
+    }
+
     .li-controls-group {
       display: flex;
       flex-direction: column;
@@ -4419,7 +4470,7 @@
     }
 
     .li-step-btn {
-      width: 30px;
+      width: 29px;
       height: 100%;
       display: inline-flex;
       align-items: center;
@@ -4436,7 +4487,7 @@
     }
 
     .li-step-val {
-      min-width: 44px;
+      min-width: 40px;
       padding: 0 2px;
       text-align: center;
       font-size: 13px;
@@ -4480,6 +4531,120 @@
       fill: none;
       stroke-width: 2;
       stroke-linecap: round;
+    }
+
+    /* Color Swatch Square Button & Expandable CSS Color Palette */
+    .li-color-btn {
+      width: 34px;
+      height: 34px;
+      padding: 5px;
+      border-radius: 10px;
+      background-color: var(--menu-dark);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+      transition: background-color 0.12s ease, box-shadow 0.12s ease, transform 0.1s ease;
+    }
+
+    .li-color-btn:active {
+      transform: scale(0.93);
+      background-color: var(--surface-composer);
+    }
+
+    .li-color-btn.is-open {
+      background-color: var(--surface-composer);
+      box-shadow: 0 0 0 1.5px rgba(138, 180, 248, 0.9);
+    }
+
+    .li-color-chip {
+      width: 100%;
+      height: 100%;
+      border-radius: 6px;
+      background-color: #f1f3f6;
+      box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.22);
+      display: block;
+    }
+
+    .li-color-palette {
+      border-radius: 12px;
+      background-color: var(--menu-dark);
+      padding: 8px;
+      display: flex;
+      flex-direction: column;
+      gap: 7px;
+    }
+
+    .li-palette-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+    }
+
+    .li-palette-info {
+      font-family: var(--font-mono);
+      font-size: 11.5px;
+      color: var(--menu-text);
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      min-width: 0;
+      flex: 1;
+    }
+
+    .li-palette-actions {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      flex-shrink: 0;
+    }
+
+    .li-palette-mini-btn {
+      height: 22px;
+      padding: 0 7px;
+      border-radius: 6px;
+      background-color: var(--surface-composer);
+      color: var(--menu-text);
+      font-size: 11px;
+      font-weight: 500;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .li-palette-mini-btn:active {
+      background-color: var(--composer-btn);
+      color: var(--menu-active-text);
+    }
+
+    .li-palette-grid {
+      display: grid;
+      grid-template-columns: repeat(7, 1fr);
+      gap: 6px;
+      max-height: 152px;
+      overflow-y: auto;
+      -webkit-overflow-scrolling: touch;
+      padding: 2px;
+    }
+
+    .li-swatch {
+      width: 100%;
+      height: 30px;
+      border-radius: 8px;
+      box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.16);
+      position: relative;
+      transition: transform 0.1s ease, box-shadow 0.12s ease;
+    }
+
+    .li-swatch:active {
+      transform: scale(0.9);
+    }
+
+    .li-swatch.active {
+      box-shadow:
+        0 0 0 2px rgba(138, 180, 248, 1),
+        inset 0 0 0 1.5px rgba(0, 0, 0, 0.55);
     }
 
     .li-zero-btn {
@@ -4855,7 +5020,7 @@
               <button class="li-ico-btn" id="liParentBtn" type="button" title="Select parent row" aria-label="Select parent" disabled>
                 <svg viewBox="0 0 24 24"><polyline points="18 15 12 9 6 15"></polyline></svg>
               </button>
-              <button class="li-ico-btn" id="liResetElBtn" type="button" title="Reset selected element" aria-label="Reset element" disabled>
+              <button class="li-ico-btn" id="liResetElBtn" type="button" title="Reset selected group/element" aria-label="Reset element" disabled>
                 <svg viewBox="0 0 24 24"><polyline points="1 4 1 10 7 10"></polyline><path d="M3.51 15a9 9 0 1 0 2.13-9.36L1 10"></path></svg>
               </button>
               <button class="li-ico-btn" id="liDockBtn" type="button" title="Move bar top / bottom" aria-label="Toggle bar position">
@@ -4868,6 +5033,17 @@
           </div>
 
           <div class="li-body" id="liBody">
+            <div class="li-mode-row">
+              <button class="li-mode-pill is-on" id="liGroupToggleBtn" type="button" aria-pressed="true" title="Apply edits to all text sharing the same CSS">
+                <span id="liGroupToggleLabel">Same CSS</span>
+                <span class="li-mode-dot" aria-hidden="true"></span>
+              </button>
+              <button class="li-mode-pill is-on" id="liKeepLayoutBtn" type="button" aria-pressed="true" title="Compress/expand surrounding spaces when text size changes">
+                <span>Keep Layout</span>
+                <span class="li-mode-dot" aria-hidden="true"></span>
+              </button>
+            </div>
+
             <div class="li-controls-group is-dimmed" id="liControlsGroup">
               <div class="li-row-2">
                 <div class="li-select-wrap">
@@ -4917,6 +5093,21 @@
                     <svg viewBox="0 0 24 24"><line x1="3" y1="6" x2="21" y2="6"></line><line x1="9" y1="12" x2="21" y2="12"></line><line x1="6" y1="18" x2="21" y2="18"></line></svg>
                   </button>
                 </div>
+
+                <button class="li-color-btn" id="liColorBtn" type="button" aria-label="Text color palette" aria-expanded="false" title="CSS Colors">
+                  <span class="li-color-chip" id="liColorChip"></span>
+                </button>
+              </div>
+
+              <div class="li-color-palette" id="liColorPalette" hidden>
+                <div class="li-palette-head">
+                  <span class="li-palette-info" id="liPaletteInfo">--menu-active-text · #f1f3f6</span>
+                  <div class="li-palette-actions">
+                    <button class="li-palette-mini-btn" id="liColorResetBtn" type="button">Orig</button>
+                    <button class="li-palette-mini-btn" id="liPaletteCloseBtn" type="button" aria-label="Close palette">×</button>
+                  </div>
+                </div>
+                <div class="li-palette-grid" id="liPaletteGrid"></div>
               </div>
 
               <div class="li-row-flex">
