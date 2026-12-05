@@ -2039,7 +2039,7 @@
       transform: translate3d(0, 0, 0);
     }
 
-    /* Header aligned pixel-for-pixel with model title in #topHeader + iOS Cancel/Done dirty pills */
+    /* Header aligned pixel-for-pixel with model title in #topHeader */
     .audio-panel-header {
       flex-shrink: 0;
       width: 100%;
@@ -2066,49 +2066,6 @@
       white-space: nowrap;
       overflow: hidden;
       text-overflow: ellipsis;
-    }
-
-    .audio-hdr-pill {
-      height: 32px;
-      min-height: 32px;
-      padding: 0 13px;
-      border-radius: var(--radius-pill);
-      font-size: 14px;
-      font-weight: 500;
-      line-height: 1;
-      letter-spacing: -0.01em;
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
-      white-space: nowrap;
-      transition: background-color 0.14s ease, opacity 0.14s ease, transform 0.1s ease;
-    }
-
-    .audio-hdr-pill:active {
-      transform: scale(0.95);
-    }
-
-    .audio-hdr-pill.is-cancel {
-      grid-column: 1;
-      justify-self: start;
-      background-color: var(--surface-composer);
-      color: var(--menu-active-text);
-    }
-
-    .audio-hdr-pill.is-cancel:active {
-      background-color: var(--composer-btn);
-    }
-
-    .audio-hdr-pill.is-done {
-      grid-column: 3;
-      justify-self: end;
-      background-color: var(--save-bg);
-      color: var(--save-fg);
-      font-weight: 600;
-    }
-
-    .audio-hdr-pill.is-done:active {
-      opacity: 0.85;
     }
 
     /* Internal scroll container */
@@ -2187,10 +2144,11 @@
       100% { opacity: 1; transform: scale(1); }
     }
 
-    /* Dirty-state satellite FABs (white circles with dark label, launching from behind #audioPanelCloseBtn) */
+    /* Dirty-state satellite FABs (black circles with white label, launching from behind #audioPanelCloseBtn) */
     .audio-fab-sat {
       z-index: 4;
-      background-color: #ffffff;
+      background-color: #000000;
+      color: #ffffff;
       font-family: var(--font-sans);
       font-size: 11.5px;
       font-weight: 600;
@@ -2241,14 +2199,14 @@
     #audioPanel.open .audio-fab-sat.is-cancel.is-visible:active {
       transition-duration: 0.08s;
       transition-delay: 0s;
-      background-color: #e2e4ea;
+      background-color: #181a20;
       transform: translate3d(0, calc(var(--voice-fab-offset) * -1), 0) scale(0.9);
     }
 
     #audioPanel.open .audio-fab-sat.is-done.is-visible:active {
       transition-duration: 0.08s;
       transition-delay: 0s;
-      background-color: #e2e4ea;
+      background-color: #181a20;
       transform: translate3d(0, var(--voice-fab-offset), 0) scale(0.9);
     }
 
@@ -5083,9 +5041,7 @@
       <!-- 4B. Full-Screen Audio (Persona Voice) Panel (#000000) -->
       <div class="slide-panel" id="audioPanel" role="dialog" aria-label="Persona Voice Settings">
         <div class="audio-panel-header" id="audioPanelHeader">
-          <button class="audio-hdr-pill is-cancel" id="resetVoicePresetBtn" type="button" hidden>Cancel</button>
           <div class="audio-panel-title" id="audioPanelTitle">Persona Voice</div>
-          <button class="audio-hdr-pill is-done" id="saveVoicePresetBtn" type="button" hidden>Done</button>
         </div>
 
         <div class="audio-panel-scroll" id="audioPanelScroll">

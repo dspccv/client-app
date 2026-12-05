@@ -7,7 +7,7 @@
     composerCapsule, composerInputWrap, chatInput, clearInputBtn, sendBtn, sendIconSvg,
     modelBtnLabel, thinkingBtnLabel,
     personaDockBtn, audioDockBtn, autoTtsBtn,
-    audioPanel, saveVoicePresetBtn,
+    audioPanel,
     ttsSelectLabel, voiceSelectLabel,
     speedSlider, pitchSlider, speedVal, pitchVal,
     personaPanel, savePersonaPresetBtn, personaNameInput, personaTextareaWrap,
@@ -1490,7 +1490,6 @@
   let voiceSelectBtnEl = null;
   let audioProviderFieldsEl = null;
   let audioSlidersContainerEl = null;
-  let resetVoicePresetBtn = null;
 
   let ttsVoiceIdRow = null;
   let ttsVoiceIdInput = null;
@@ -2605,9 +2604,6 @@
   function syncAudioDirtyBar() {
     const saved = state.voicePresets && state.voicePresets[state.activeVoicePreset];
     const dirty = isVoiceDraftDirty(state.voiceDraft, saved, state.ttsId);
-    if (resetVoicePresetBtn) resetVoicePresetBtn.hidden = !dirty;
-    if (saveVoicePresetBtn) saveVoicePresetBtn.hidden = !dirty;
-
     [audioFabCancelBtn, audioFabDoneBtn].forEach((btn) => {
       if (!btn) return;
       btn.classList.toggle('is-visible', dirty);
@@ -2660,7 +2656,6 @@
     voiceSelectBtnEl = document.getElementById('voiceSelectBtn');
     audioProviderFieldsEl = document.getElementById('audioProviderFields');
     audioSlidersContainerEl = document.getElementById('audioSlidersContainer');
-    resetVoicePresetBtn = document.getElementById('resetVoicePresetBtn');
     tagPackAccordionEl = document.getElementById('tagPackAccordion');
     tagPackAccordionBtn = document.getElementById('tagPackAccordionBtn');
     tagPackAccordionCollapse = document.getElementById('tagPackAccordionCollapse');
@@ -3189,10 +3184,6 @@
       dspAccordionBody.appendChild(dspCompBlock);
     }
 
-    // Reset button
-    if (resetVoicePresetBtn) {
-      resetVoicePresetBtn.addEventListener('click', cancelVoiceDraftChanges);
-    }
   }
 
   function syncTtsSamplingSlidersDisabledState() {
@@ -3384,7 +3375,6 @@
     scheduleLiveDspRepatch(true);
   });
 
-  saveVoicePresetBtn.addEventListener('click', saveVoiceDraftChanges);
 
   /* =========================================================================
      4C. AI PERSONA PANEL LOGIC
