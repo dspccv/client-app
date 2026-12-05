@@ -8,6 +8,7 @@
     idbGet, idbGetAll, persistSettings, readNavState, saveNavState,
     recordChatScrollPosition, flushPendingPersistence, persistChat,
     pruneUsageLog24h, normalizeResetTimestampMs,
+    ttsModelSupportsTagPack, getDefaultTagPackForTts, isBuiltinDefaultTagPack,
     normalizeAiHistoryAccess, clampDspBipolar20, clampDspCompressorPercent, normalizeVoicePreset,
     createNewChatObject, sortChatsPinnedFirst, setAudioSessionType
   } = core;
@@ -107,6 +108,13 @@
         } else {
           state.voiceDraft.morphId = state.morphId || 'off';
         }
+        if (
+          s.voiceDraft.tagPack === undefined &&
+          ttsModelSupportsTagPack(state.ttsId) &&
+          isBuiltinDefaultTagPack(state.voiceDraft.tagPack)
+        ) {
+          state.voiceDraft.tagPack = getDefaultTagPackForTts(state.ttsId);
+        }
       } else if (activeVp) {
         state.voiceDraft = normalizeVoicePreset(activeVp, activeVp);
         if (state.voiceDraft.morphId && MORPH_MODES.some((m) => m.id === state.voiceDraft.morphId)) {
@@ -128,11 +136,11 @@
         }
       }
 
+      // Migrate personas: strip deprecated per-persona ttsTags (now managed via voice Tag Pack)
       if (Array.isArray(s.personas) && s.personas.length === 4) {
         state.personas = s.personas.map((p) => ({
           name: (p && p.name) || '',
-          instructions: (p && p.instructions) || '',
-          ttsTags: Boolean(p && p.ttsTags)
+          instructions: (p && p.instructions) || ''
         }));
       }
       if (typeof s.activePersonaIndex === 'number' && s.activePersonaIndex >= 0 && s.activePersonaIndex < 4) {
@@ -142,8 +150,7 @@
       if (activePer) {
         state.personaDraft = {
           name: activePer.name,
-          instructions: activePer.instructions,
-          ttsTags: Boolean(activePer.ttsTags)
+          instructions: activePer.instructions
         };
       }
 

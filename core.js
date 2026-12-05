@@ -113,7 +113,7 @@
     fish: {
       provider: 'fish',
       optionSlug: 'fish-audio',
-      tagMode: 'none',
+      tagMode: 'fish',
       format: 'mp3',
       pcmRate: 24000,
       sendServerSpeed: false,
@@ -181,6 +181,152 @@
     if (id.includes('grok') || id.startsWith('x-ai/')) return TTS_PROFILES.grok;
     if (id === 'elevenlabs-byok' || id.startsWith('elevenlabs/')) return TTS_PROFILES.eleven;
     return TTS_PROFILES.gemini;
+  }
+
+  function isElevenTtsTagsSupported(ttsId) {
+    const raw = ttsId === 'elevenlabs-byok' ? ELEVEN_BYOK_MODEL_ID : String(ttsId || '');
+    const m = raw.toLowerCase().match(/(?:^|[\s/_-])v(\d+(?:\.\d+)?)/);
+    return Boolean(m && parseFloat(m[1]) >= 3);
+  }
+
+  function getTtsTagMode(ttsId) {
+    const id = String(ttsId || '').toLowerCase().trim();
+    const prof = getTtsProfile(id);
+    // Legacy Fish Audio S1 does not support Tag Pack; tags are stripped
+    if (prof.provider === 'fish' && /(?:^|\/)s1(?:$|:)/.test(id)) return 'none';
+    if (prof.tagMode === 'eleven') return isElevenTtsTagsSupported(id) ? 'eleven' : 'none';
+    return prof.tagMode || 'none';
+  }
+
+  function ttsModelSupportsTagPack(ttsId) {
+    return getTtsTagMode(ttsId) !== 'none';
+  }
+
+  /* ---- Tag Pack Defaults & Fish Audio S2+ Curated Open Pool ---- */
+  const FISH_S2_TAG_POOL = [
+    'calm', 'soft', 'whispering', 'gentle', 'serious', 'sad', 'tired', 'hesitant',
+    'happy', 'excited', 'amused', 'playful', 'warm', 'confident', 'smug', 'sarcastic',
+    'nervous', 'anxious', 'breathless', 'urgent', 'tense', 'surprised',
+    'angry', 'furious', 'scornful', 'mocking', 'commanding', 'imperious',
+    'menacing', 'growling', 'shouting', 'roaring', 'low tone',
+    'short pause', 'sigh', 'laughing', 'chuckle', 'gasp', 'groan'
+  ];
+
+  const DEFAULT_TAG_PACK_GEMINI = [
+    'MODE: open',
+    'ANCHOR: none',
+    '',
+    'ARC:',
+    '- DROP:  [softly] | (whisper: [whispering])',
+    '- BASE:  none',
+    '- DRIVE: [quickly] | (deliberate: [slowly])',
+    '- PEAK:  [shouting]',
+    '',
+    'FX: [short pause], [sigh], [laughing], [chuckle], [gasp]',
+    '',
+    'FLOW:',
+    '- Use tags sparingly and naturally on clear shifts in emotion, pace, or reaction.',
+    '- Leave ordinary neutral lines untagged (BASE: none).',
+    '- Limit: 1 short English tag per phrase (1-3 words, voice/delivery only, no physical actions).'
+  ].join('\n');
+
+  const DEFAULT_TAG_PACK_FISH = [
+    'MODE: open',
+    'ANCHOR: none',
+    '',
+    'ARC:',
+    '- DROP:  [soft] | (whisper: [whispering], calm: [calm], somber: [sad])',
+    '- BASE:  none',
+    '- DRIVE: [excited] | (urgent: [urgent], sharp: [sarcastic], playful: [playful])',
+    '- PEAK:  [shouting][angry] | (triumph: [excited], shock: [surprised])',
+    '',
+    'FX: [short pause], [sigh], [laughing], [chuckle]',
+    '',
+    'FLOW:',
+    '- Tag emotional shifts and key phrases naturally; place tag right before speech, never alone at the end.',
+    '- Leave ordinary neutral lines untagged (BASE: none).',
+    '- Combine delivery + emotion on strong lines (e.g. [shouting][angry]); max 1-2 tags per phrase.'
+  ].join('\n');
+
+  function getDefaultTagPackForTts(ttsId) {
+    const mode = getTtsTagMode(ttsId);
+    if (mode === 'none') return '';
+    if (mode === 'fish') return DEFAULT_TAG_PACK_FISH;
+    return DEFAULT_TAG_PACK_GEMINI;
+  }
+
+  function isBuiltinDefaultTagPack(text) {
+    const clean = String(text || '').replace(/\r\n/g, '\n').trim();
+    if (!clean) return true;
+    return clean === DEFAULT_TAG_PACK_GEMINI.trim() || clean === DEFAULT_TAG_PACK_FISH.trim();
+  }
+
+  function normalizeTagToken(raw) {
+    return String(raw || '').replace(/\s+/g, ' ').trim().toLowerCase();
+  }
+
+  function parseTagPack(rawText) {
+    const src = String(rawText || '').replace(/\r\n/g, '\n');
+    let mode = 'open';
+    const modeMatch = src.match(/^\s*MODE\s*:\s*(strict|open)\b/im);
+    if (modeMatch) mode = modeMatch[1].toLowerCase();
+
+    const tokenRe = /\[([A-Za-z][A-Za-z0-9 ,/'-]{0,48})\]|\{\{([A-Za-z][A-Za-z0-9 ,/'-]{0,48})\}\}/g;
+
+    const anchorTokens = [];
+    const anchorMatch = src.match(/^\s*ANCHOR\s*:\s*(.+)$/im);
+    if (anchorMatch) {
+      const anchorVal = anchorMatch[1].trim();
+      if (anchorVal && !/^(?:none|off|-)$/i.test(anchorVal)) {
+        let am;
+        tokenRe.lastIndex = 0;
+        while ((am = tokenRe.exec(anchorVal)) !== null) {
+          const tok = normalizeTagToken(am[1] || am[2]);
+          if (tok) anchorTokens.push(tok);
+        }
+      }
+    }
+    const anchorBlock = anchorTokens.length > 0
+      ? anchorTokens.map((t) => `[${t}]`).join('')
+      : '';
+
+    const allowedSet = new Set();
+    const allowedTags = [];
+    const lines = src.split('\n');
+    for (let i = 0; i < lines.length; i++) {
+      const line = lines[i];
+      if (/^\s*MODE\s*:/i.test(line)) continue;
+      let m;
+      tokenRe.lastIndex = 0;
+      while ((m = tokenRe.exec(line)) !== null) {
+        const tok = normalizeTagToken(m[1] || m[2]);
+        if (tok && !allowedSet.has(tok)) {
+          allowedSet.add(tok);
+          allowedTags.push(tok);
+        }
+      }
+    }
+
+    return {
+      mode,
+      anchorTokens,
+      anchorBlock,
+      allowedTags,
+      allowedSet,
+      raw: src.trim()
+    };
+  }
+
+  // Rewrites user-friendly [tag] markers in Tag Pack to {{tag}} before sending to LLM
+  function formatTagPackForLlm(rawText) {
+    if (!rawText) return '';
+    return String(rawText)
+      .replace(/\r\n/g, '\n')
+      .replace(/\[([A-Za-z][A-Za-z0-9 ,/'-]{0,48})\]/g, (_, inner) => {
+        const cleaned = String(inner).replace(/\s+/g, ' ').trim();
+        return cleaned ? `{{${cleaned}}}` : '';
+      })
+      .trim();
   }
 
   const TTS_SAMPLING_DEFAULTS = {
@@ -262,8 +408,15 @@
     const fb = fallback || { voice: 'Puck', speed: 1.00, pitch: 1.00 };
     const src = vp && typeof vp === 'object' ? vp : {};
     const targetTtsId = src.ttsId && TTS_MODELS.some((t) => t.id === src.ttsId) ? src.ttsId : '';
+    const effTtsForTagPack = targetTtsId || 'google/gemini-3.8-flash-lite-tts';
     const sp = Number(src.speed);
     const pi = Number(src.pitch);
+    const tagPackEnabled = src.tagPackEnabled !== undefined
+      ? Boolean(src.tagPackEnabled)
+      : (fb && fb.tagPackEnabled !== undefined ? Boolean(fb.tagPackEnabled) : true);
+    const tagPack = typeof src.tagPack === 'string'
+      ? src.tagPack.slice(0, 4000)
+      : (fb && typeof fb.tagPack === 'string' ? fb.tagPack.slice(0, 4000) : getDefaultTagPackForTts(effTtsForTagPack));
     return {
       name: typeof src.name === 'string' ? src.name.trim().slice(0, 32) : '',
       ttsId: targetTtsId,
@@ -284,7 +437,9 @@
       dspFilter: Boolean(src.dspFilter !== undefined ? src.dspFilter : (fb && fb.dspFilter)),
       dspReverb: clampDspBipolar20(src.dspReverb !== undefined ? src.dspReverb : (fb && fb.dspReverb !== undefined ? fb.dspReverb : 0)),
       dspEcho: clampDspBipolar20(src.dspEcho !== undefined ? src.dspEcho : (fb && fb.dspEcho !== undefined ? fb.dspEcho : 0)),
-      dspCompressor: clampDspCompressorPercent(src.dspCompressor !== undefined ? src.dspCompressor : (fb && fb.dspCompressor !== undefined ? fb.dspCompressor : 50))
+      dspCompressor: clampDspCompressorPercent(src.dspCompressor !== undefined ? src.dspCompressor : (fb && fb.dspCompressor !== undefined ? fb.dspCompressor : 50)),
+      tagPackEnabled,
+      tagPack
     };
   }
 
@@ -352,6 +507,11 @@
     if (clampDspBipolar20(draft.dspReverb) !== clampDspBipolar20(saved.dspReverb)) return true;
     if (clampDspBipolar20(draft.dspEcho) !== clampDspBipolar20(saved.dspEcho)) return true;
     if (clampDspCompressorPercent(draft.dspCompressor) !== clampDspCompressorPercent(saved.dspCompressor)) return true;
+
+    if (Boolean(draft.tagPackEnabled !== false) !== Boolean(saved.tagPackEnabled !== false)) return true;
+    const dTagPack = typeof draft.tagPack === 'string' ? draft.tagPack.replace(/\r\n/g, '\n').trim() : '';
+    const sTagPack = typeof saved.tagPack === 'string' ? saved.tagPack.replace(/\r\n/g, '\n').trim() : '';
+    if (dTagPack !== sTagPack) return true;
 
     return false;
   }
@@ -574,12 +734,12 @@
 
     activePersonaIndex: 0,
     personas: [
-      { name: '', instructions: '', ttsTags: false },
-      { name: '', instructions: '', ttsTags: false },
-      { name: '', instructions: '', ttsTags: false },
-      { name: '', instructions: '', ttsTags: false }
+      { name: '', instructions: '' },
+      { name: '', instructions: '' },
+      { name: '', instructions: '' },
+      { name: '', instructions: '' }
     ],
-    personaDraft: { name: '', instructions: '', ttsTags: false },
+    personaDraft: { name: '', instructions: '' },
 
     usageLog: [],
     rateLimitInfo: null,
@@ -1250,7 +1410,7 @@
 
 
   /* =========================================================================
-     CANONICAL TTS TAG IR CONSTANTS & STRIP HELPERS
+     TTS TAG PACK CONTAINER ({{tag}}) & LEGACY IR STRIP HELPERS
      ========================================================================= */
   const TTS_IR_EVENTS = ['pause', 'sigh', 'laugh', 'chuckle', 'breath'];
   const TTS_IR_PAIRED = ['whisper', 'soft', 'loud', 'slow', 'fast', 'emphasis'];
@@ -1259,11 +1419,13 @@
   const TTS_LEGACY_TAGS = ['giggle', 'cry', 'tsk', 'build-intensity', 'lower-pitch', 'decrease-intensity', 'laugh-speak', 'higher-pitch', 'sing-song', 'singing'];
   const TTS_IR_RE = new RegExp(`\\[(\\/?)(${TTS_IR_ALL.join('|')})\\]`, 'gi');
   const TTS_STRIP_RE = new RegExp(`\\[\\/?(?:${TTS_IR_ALL.concat(TTS_LEGACY_TAGS).join('|')})\\]`, 'gi');
+  const TTS_CONTAINER_RE = /\{\{([^{}\r\n]{1,80})\}\}/g;
   const TTS_ANY_TOKEN_RE = new RegExp(
-    `(\\[\\/?(?:${TTS_IR_ALL.join('|')}|short pause|laughing|gasp|whispering|softly|shouting|slowly|quickly|sighs|laughs|chuckles|exhales|whispers|shouts)\\]|<\\/?(?:${TTS_IR_PAIRED.join('|')})>)`,
+    `(\\{\\{[^{}\\r\\n]{1,80}\\}\\}|\\[(?:\\/?(?:${TTS_IR_ALL.join('|')})|[A-Za-z][A-Za-z0-9 ,/'=-]{0,60})\\]|<\\/?(?:${TTS_IR_PAIRED.join('|')})>)`,
     'gi'
   );
 
+  // Legacy prompt constant kept only for backward compatibility until chat.js migrates to Tag Pack
   const TTS_TAGS_SYSTEM_PROMPT = [
     '[TTS Speech Markup — Active]',
     'Insert inline speech tags sparingly and naturally for voice synthesis (never inside code blocks or URLs):',
@@ -1272,24 +1434,49 @@
     'Use ONLY these exact lowercase tags in square brackets. Never explain or mention the tags.'
   ].join('\n');
 
+  function isVoiceTagPackActive(ttsId = state.ttsId) {
+    if (!ttsModelSupportsTagPack(ttsId)) return false;
+    const d = state.voiceDraft;
+    if (!d || d.tagPackEnabled === false) return false;
+    return Boolean(String(d.tagPack || '').trim());
+  }
 
+  // Compatibility alias (persona.ttsTags removed; Tag Pack lives in voice presets)
   function isPersonaTtsTagsActive() {
-    return Boolean(state.personaDraft && state.personaDraft.ttsTags);
+    return isVoiceTagPackActive(state.ttsId);
   }
 
   function stripWhitelistedTtsTags(text, hideIncompleteTail = false) {
     if (!text) return '';
-    let s = String(text).replace(TTS_STRIP_RE, '');
+    // 1. Strip {{...}} Tag Pack containers without gluing adjacent words or breaking markdown emphasis
+    let s = String(text).replace(TTS_CONTAINER_RE, (match, _inner, offset, full) => {
+      const prev = offset > 0 ? full[offset - 1] : '';
+      const next = offset + match.length < full.length ? full[offset + match.length] : '';
+      const needsSpace =
+        prev && next &&
+        !/[\s(\[«“"'*_~]/.test(prev) &&
+        !/[\s.,!?;:…)\]"'»”*_~]/.test(next);
+      return needsSpace ? ' ' : '';
+    });
 
+    // 2. Also strip legacy [tag] IR tokens from older chats
+    s = s.replace(TTS_STRIP_RE, '');
+
+    // 3. Hide partial streaming tag tails so {{...}} never flickers in chat bubbles
     if (hideIncompleteTail) {
-      const tailMatch = s.match(/(\[\/?[a-z-]*)$/i);
-      if (tailMatch) {
-        const rawTail = tailMatch[1].toLowerCase();
-        const isClosing = rawTail.startsWith('[/');
-        const body = rawTail.slice(isClosing ? 2 : 1);
-        const candidates = isClosing ? TTS_IR_PAIRED : TTS_IR_ALL;
-        if (body.length === 0 || candidates.some((t) => t.startsWith(body))) {
-          s = s.slice(0, s.length - tailMatch[1].length);
+      const braceTail = s.match(/(\{\{[^{}\r\n]{0,80}\}?|\{)$/);
+      if (braceTail) {
+        s = s.slice(0, s.length - braceTail[1].length);
+      } else {
+        const tailMatch = s.match(/(\[\/?[a-z-]*)$/i);
+        if (tailMatch) {
+          const rawTail = tailMatch[1].toLowerCase();
+          const isClosing = rawTail.startsWith('[/');
+          const body = rawTail.slice(isClosing ? 2 : 1);
+          const candidates = isClosing ? TTS_IR_PAIRED : TTS_IR_ALL;
+          if (body.length === 0 || candidates.some((t) => t.startsWith(body))) {
+            s = s.slice(0, s.length - tailMatch[1].length);
+          }
         }
       }
     }
@@ -1301,6 +1488,7 @@
       const after = full.slice(offset + m.length);
       return /^(?:[-*•]|\d+\.)\s/.test(after) ? m : '';
     });
+    s = s.replace(/\n{3,}/g, '\n\n');
     return s;
   }
 
@@ -1404,8 +1592,9 @@
     GEMINI_VOICES, GROK_FALLBACK_VOICES, MISTRAL_VOXTRAL3_FALLBACK_VOICES, MISTRAL_MINI_FALLBACK_VOICES, HEYGEN_FALLBACK_VOICES,
     ELEVENLABS_OPENROUTER_FALLBACK_VOICES, ELEVENLABS_BYOK_FALLBACK_VOICES,
     ICONS,
+    FISH_S2_TAG_POOL, DEFAULT_TAG_PACK_GEMINI, DEFAULT_TAG_PACK_FISH,
     TTS_IR_EVENTS, TTS_IR_PAIRED, TTS_IR_ALL, TTS_LEGACY_TAGS,
-    TTS_IR_RE, TTS_STRIP_RE, TTS_ANY_TOKEN_RE, TTS_TAGS_SYSTEM_PROMPT
+    TTS_IR_RE, TTS_STRIP_RE, TTS_CONTAINER_RE, TTS_ANY_TOKEN_RE, TTS_TAGS_SYSTEM_PROMPT
   };
 
   APP.bus = bus;
@@ -1416,7 +1605,9 @@
     openDB, idbGet, idbGetAll, idbPut, idbDeleteMany,
     buildSettingsSnapshot, persistSettings, readNavState, saveNavState, recordChatScrollPosition, flushPendingPersistence, sanitizeChatForDB, persistChat,
     pruneUsageLog24h, recordUsageEntry, normalizeResetTimestampMs, captureRateLimitHeaders,
-    getTtsProfile, clampTtsServerSpeed, clampTtsTemperature, clampTtsTopP, clampTtsTopK,
+    getTtsProfile, isElevenTtsTagsSupported, getTtsTagMode, ttsModelSupportsTagPack,
+    getDefaultTagPackForTts, isBuiltinDefaultTagPack, parseTagPack, formatTagPackForLlm,
+    clampTtsServerSpeed, clampTtsTemperature, clampTtsTopP, clampTtsTopK,
     normalizeTtsSeed, normalizeAiHistoryAccess, clampDspBipolar20, clampDspCompressorPercent, normalizeVoiceSamples, normalizeVoicePreset, isVoiceDraftDirty,
     ttsModelSupportsSamplingParams, getActiveTtsSamplingParams, formatTtsSamplingKey,
     formatUsd3, formatCompactInt,
@@ -1425,7 +1616,7 @@
     copyToClipboard, escapeHtml, pluralChats, sortChatsPinnedFirst,
     setAudioSessionType, setPreservesPitch, getDecodeAudioContext, closeDecodeAudioContext,
     getSharedDecodeAudioCtx: () => sharedDecodeAudioCtx,
-    isPersonaTtsTagsActive, stripWhitelistedTtsTags, stripTtsTagsOutsideCode,
+    isVoiceTagPackActive, isPersonaTtsTagsActive, stripWhitelistedTtsTags, stripTtsTagsOutsideCode,
     sanitizeTextForLlmHistory, parseResponseErrorText
   };
 })(window.APP = window.APP || {});

@@ -5,11 +5,12 @@
   const { chatFeed, chatInput, sendBtn } = dom;
   const {
     OPENROUTER_API_BASE, ALL_THINKING_LEVELS, FALLBACK_GEMINI_MODELS,
-    TTS_TAGS_SYSTEM_PROMPT
+    FISH_S2_TAG_POOL
   } = cfg;
   const {
     idbPut, persistSettings, saveNavState, persistChat, normalizeAiHistoryAccess,
     pruneUsageLog24h, recordUsageEntry, captureRateLimitHeaders,
+    getTtsTagMode, isVoiceTagPackActive, parseTagPack, formatTagPackForLlm,
     formatUsd3, showToast, formatCompactTimestamp, formatAbsoluteChatDate, getActiveChat,
     createNewChatObject, sortChatsPinnedFirst,
     stripTtsTagsOutsideCode, sanitizeTextForLlmHistory, parseResponseErrorText,
@@ -1485,6 +1486,53 @@
     return lines.join('\n');
   }
 
+  // Ephemeral per-turn Tag Pack cue injected strictly on the final user message (never in system prompt, preserving prompt cache)
+  function buildEphemeralTagPackCue() {
+    const ttsId = state.ttsId;
+    if (!isVoiceTagPackActive(ttsId)) return '';
+
+    const rawPack = String((state.voiceDraft && state.voiceDraft.tagPack) || '').trim();
+    if (!rawPack) return '';
+
+    const tagMode = getTtsTagMode(ttsId);
+    if (tagMode === 'none') return '';
+
+    const parsed = parseTagPack(rawPack);
+    const formattedPack = formatTagPackForLlm(rawPack);
+    if (!formattedPack) return '';
+
+    const lines = [
+      '[client_note: tts_tag_pack=active]',
+      'Wrap every TTS speech tag strictly in double curly braces {{tag}} (never [brackets], never (parentheses), never inside code blocks, inline code, or URLs). Place each tag directly before the speech it modifies, never alone at the end. Never mention or explain these tags.'
+    ];
+
+    if (tagMode === 'fish') {
+      if (parsed.mode === 'strict') {
+        lines.push('Engine: Fish Audio S2+. MODE is strict: use ONLY the exact {{...}} tags defined in the Tag Pack below; never invent other tags.');
+      } else {
+        const poolStr = (Array.isArray(FISH_S2_TAG_POOL) ? FISH_S2_TAG_POOL : [])
+          .map((t) => `{{${t}}}`)
+          .join(', ');
+        lines.push('Engine: Fish Audio S2+. MODE is open: follow the Tag Pack below and use ONLY tags from the Tag Pack or this approved Fish Audio pool (1-2 short English tags per phrase, max 3, no Cyrillic, no long descriptions):');
+        if (poolStr) lines.push(`Approved pool: ${poolStr}`);
+      }
+    } else if (tagMode === 'gemini' || tagMode === 'eleven') {
+      if (parsed.mode === 'strict') {
+        lines.push('MODE is strict: use ONLY the exact {{...}} tags defined in the Tag Pack below; never invent other tags.');
+      } else {
+        lines.push('MODE is open: follow the Tag Pack below as a guide; you may also improvise short English voice/delivery tags (1-3 words, no Cyrillic, no physical actions).');
+      }
+    } else if (tagMode === 'grok') {
+      lines.push('Use only standalone sound tags when fitting: {{pause}}, {{sigh}}, {{laugh}}, {{chuckle}}, {{breath}}.');
+    } else if (tagMode === 'mistral') {
+      lines.push('Use only pacing/pause tags when fitting: {{pause}}, {{slowly}}, {{quickly}}.');
+    }
+
+    lines.push('[Tag Pack]');
+    lines.push(formattedPack);
+    return lines.join('\n');
+  }
+
   function parseToolArgumentsSafe(rawArgs) {
     if (rawArgs && typeof rawArgs === 'object') return rawArgs;
     const s = String(rawArgs || '').trim();
@@ -1593,13 +1641,11 @@
   function buildChatRequestMessages(chat, excludeMsgId, enablePromptCaching = false, turnPlan = null, activeSummary = null) {
     const out = [];
     const activePersona = state.personas[state.activePersonaIndex];
-    const ttsTagsOn = Boolean(activePersona && activePersona.ttsTags);
     const baseSys = activePersona && typeof activePersona.instructions === 'string'
       ? sanitizeTextForLlmHistory(activePersona.instructions)
       : '';
     const sysParts = [];
     if (baseSys) sysParts.push(baseSys);
-    if (ttsTagsOn) sysParts.push(TTS_TAGS_SYSTEM_PROMPT);
     sysParts.push(buildClientSystemProtocol(getAiHistoryAccessLevel()));
     const sysInstructions = sysParts.join('\n\n');
 
@@ -1700,33 +1746,40 @@
           }
         }
       } else if (m.role === 'assistant') {
-        let txt = stripAttControlTags(extractStrictPlainText(m.plainText), false);
-        if (txt && !ttsTagsOn) txt = stripTtsTagsOutsideCode(txt, false);
+        // Always strip TTS tags from historical assistant turns so switching voice/Tag Pack never busts cache or leaks old tags
+        const txt = stripTtsTagsOutsideCode(stripAttControlTags(extractStrictPlainText(m.plainText), false), false);
         if (txt) out.push({ role: 'assistant', content: txt });
       }
     }
 
-    // Append invisible turn-level attachment prompt cue ONLY to the final user message so historical prefix stays cache-identical
+    // Append invisible ephemeral turn-level cues (attachment prompt + active Tag Pack) ONLY to the final user message
+    // so system prompt and historical prefix stay 100% cache-identical across voice/Tag Pack changes.
     let appendedCueToLast = false;
-    if (turnPlan && out.length > 0 && out[out.length - 1].role === 'user') {
-      let cue = '';
-      if (turnPlan.promptMode === 'ask') {
-        cue = `[client_note: attachment_prompt=ask; label="${turnPlan.askLabel}"]`;
-      } else if (turnPlan.promptMode === 'resolve') {
-        cue = '[client_note: attachment_prompt=resolve]';
-      } else if (turnPlan.promptMode === 'resolve_and_ask') {
-        cue = `[client_note: attachment_prompt=resolve_and_ask; label="${turnPlan.askLabel}"]`;
+    if (out.length > 0 && out[out.length - 1].role === 'user') {
+      const cueParts = [];
+      if (turnPlan) {
+        if (turnPlan.promptMode === 'ask') {
+          cueParts.push(`[client_note: attachment_prompt=ask; label="${turnPlan.askLabel}"]`);
+        } else if (turnPlan.promptMode === 'resolve') {
+          cueParts.push('[client_note: attachment_prompt=resolve]');
+        } else if (turnPlan.promptMode === 'resolve_and_ask') {
+          cueParts.push(`[client_note: attachment_prompt=resolve_and_ask; label="${turnPlan.askLabel}"]`);
+        }
       }
-      if (cue) {
+      const tagPackCue = buildEphemeralTagPackCue();
+      if (tagPackCue) cueParts.push(tagPackCue);
+
+      if (cueParts.length > 0) {
+        const combinedCue = cueParts.join('\n\n');
         const lastMsg = out[out.length - 1];
         if (typeof lastMsg.content === 'string') {
           lastMsg.content = [
             { type: 'text', text: lastMsg.content },
-            { type: 'text', text: cue }
+            { type: 'text', text: combinedCue }
           ];
           appendedCueToLast = true;
         } else if (Array.isArray(lastMsg.content)) {
-          lastMsg.content = lastMsg.content.concat([{ type: 'text', text: cue }]);
+          lastMsg.content = lastMsg.content.concat([{ type: 'text', text: combinedCue }]);
           appendedCueToLast = true;
         }
       }
@@ -1785,11 +1838,14 @@
           }
         }
       } else if (lastIdx >= minHistIdx && out[lastIdx].role === 'user') {
-        // Turn 1 with a heavy prompt/attachment: cache user1 (excluding any ephemeral client_note) so Turn 2 hits cache
+        // Turn 1 with a heavy prompt/attachment: cache user1 (excluding any ephemeral client_note/Tag Pack) so Turn 2 hits cache
         const u1 = out[lastIdx];
+        const u1TextLen = Array.isArray(u1.content)
+          ? u1.content.slice(0, appendedCueToLast ? -1 : undefined).reduce((acc, p) => acc + (p && p.type === 'text' && typeof p.text === 'string' ? p.text.length : 0), 0)
+          : (typeof u1.content === 'string' ? u1.content.length : 0);
         const isHeavyFirstTurn = Array.isArray(u1.content)
-          ? (u1.content.some((p) => p && p.type !== 'text') || u1.content.reduce((acc, p) => acc + (p && p.type === 'text' && typeof p.text === 'string' ? p.text.length : 0), 0) >= 1500)
-          : (typeof u1.content === 'string' && u1.content.length >= 1500);
+          ? (u1.content.some((p) => p && p.type !== 'text') || u1TextLen >= 1500)
+          : (u1TextLen >= 1500);
         if (isHeavyFirstTurn) {
           const patched = applyEphemeralCacheToMsg(u1, appendedCueToLast);
           if (patched) {

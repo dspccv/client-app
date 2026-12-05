@@ -888,7 +888,11 @@
   }
 
   function renderTextSegmentToHtml(segment, isTrailingStream = false) {
-    const lines = segment.replace(/\r\n/g, '\n').split('\n');
+    // Strip {{tag}} and legacy IR tokens outside inline code BEFORE block parsing so leading tags
+    // never break Markdown headings (#), list items (- / 1.), or blockquotes (>).
+    const cleanedSegment = stripTtsTagsOutsideCode(segment, isTrailingStream);
+    if (!cleanedSegment) return '';
+    const lines = cleanedSegment.replace(/\r\n/g, '\n').split('\n');
     const out = [];
     let paraLines = [];
     let listItems = [];
@@ -1020,7 +1024,7 @@
 
     let html = parts.join('');
     if (!html && !isStreaming) {
-      const fallbackText = stripWhitelistedTtsTags(src, false);
+      const fallbackText = stripTtsTagsOutsideCode(src, false);
       html = `<p>${escapeHtml(fallbackText)}</p>`;
     } else if (!html && isStreaming) {
       html = '<p></p>';

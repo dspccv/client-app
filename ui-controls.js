@@ -21,7 +21,8 @@
   */
   const {
     persistSettings,
-    getTtsProfile, clampTtsTemperature, clampTtsTopP, clampTtsTopK,
+    getTtsProfile, ttsModelSupportsTagPack, getDefaultTagPackForTts, isBuiltinDefaultTagPack,
+    clampTtsTemperature, clampTtsTopP, clampTtsTopK,
     normalizeTtsSeed, clampDspBipolar20, clampDspCompressorPercent, normalizeVoicePreset,
     isVoiceDraftDirty,
     formatUsd3, formatCompactInt, showToast, escapeHtml, isEditableTarget, clearWindowSelection
@@ -1026,8 +1027,12 @@
 
       popoverMenu.querySelectorAll('[data-select-tts]').forEach((btn) => {
         btn.addEventListener('click', () => {
+          const prevTagPack = state.voiceDraft.tagPack;
           state.ttsId = btn.dataset.selectTts;
           state.voiceDraft.ttsId = state.ttsId;
+          if (ttsModelSupportsTagPack(state.ttsId) && isBuiltinDefaultTagPack(prevTagPack)) {
+            state.voiceDraft.tagPack = getDefaultTagPackForTts(state.ttsId);
+          }
           /* ARCHIVED: Server speed clamp on TTS change
           state.voiceDraft.serverSpeed = clampTtsServerSpeed(state.voiceDraft.serverSpeed, state.ttsId);
           */
@@ -1491,6 +1496,14 @@
   let ttsSeedRow = null;
   let ttsSeedInput = null;
 
+  let tagPackAccordionEl = null;
+  let tagPackAccordionBtn = null;
+  let tagPackAccordionCollapse = null;
+  let tagPackEnabledToggleBtn = null;
+  let tagPackEnabledValEl = null;
+  let tagPackFieldWrapEl = null;
+  let tagPackPreviewInputEl = null;
+
   let voicePresetCtxBackdropEl = null;
   let voicePresetCtxMenuEl = null;
   let voicePresetLongPressPointerDown = false;
@@ -1767,7 +1780,11 @@
         dspFilter: Boolean(state.voiceDraft && state.voiceDraft.dspFilter),
         dspReverb: clampDspBipolar20(state.voiceDraft && state.voiceDraft.dspReverb),
         dspEcho: clampDspBipolar20(state.voiceDraft && state.voiceDraft.dspEcho),
-        dspCompressor: clampDspCompressorPercent(state.voiceDraft && state.voiceDraft.dspCompressor)
+        dspCompressor: clampDspCompressorPercent(state.voiceDraft && state.voiceDraft.dspCompressor),
+        tagPackEnabled: state.voiceDraft.tagPackEnabled !== false,
+        tagPack: typeof state.voiceDraft.tagPack === 'string'
+          ? state.voiceDraft.tagPack
+          : getDefaultTagPackForTts(state.ttsId)
       }),
       state.voiceDraft
     );
@@ -1864,6 +1881,33 @@
     syncAudioPanelUI();
     persistSettings(true);
     showToast(`Renamed: ${trimmed}`);
+  }
+
+  async function openTagPackTextEditor() {
+    if (state.micState !== 'idle') return;
+    if (!ttsModelSupportsTagPack(state.ttsId)) return;
+    if (!state.voiceDraft || state.voiceDraft.tagPackEnabled === false) return;
+    if (!APP.modal || typeof APP.modal.openTextEditor !== 'function') return;
+
+    const currentVal = typeof state.voiceDraft.tagPack === 'string'
+      ? state.voiceDraft.tagPack
+      : getDefaultTagPackForTts(state.ttsId);
+
+    const nextVal = await APP.modal.openTextEditor({
+      title: 'Edit Tag Pack',
+      fieldType: 'instructions',
+      multiline: true,
+      value: currentVal,
+      placeholder: 'Tag Pack instructions...',
+      maxLength: 4000,
+      trim: false,
+      allowEmpty: true
+    });
+
+    if (nextVal === null) return;
+    state.voiceDraft.tagPack = String(nextVal).slice(0, 4000);
+    syncAudioPanelUI();
+    persistSettings();
   }
 
   function duplicateActiveVoicePreset() {
@@ -2534,6 +2578,13 @@
     audioProviderFieldsEl = document.getElementById('audioProviderFields');
     audioSlidersContainerEl = document.getElementById('audioSlidersContainer');
     resetVoicePresetBtn = document.getElementById('resetVoicePresetBtn');
+    tagPackAccordionEl = document.getElementById('tagPackAccordion');
+    tagPackAccordionBtn = document.getElementById('tagPackAccordionBtn');
+    tagPackAccordionCollapse = document.getElementById('tagPackAccordionCollapse');
+    tagPackEnabledToggleBtn = document.getElementById('tagPackEnabledToggle');
+    tagPackEnabledValEl = document.getElementById('tagPackEnabledVal');
+    tagPackFieldWrapEl = document.getElementById('tagPackFieldWrap');
+    tagPackPreviewInputEl = document.getElementById('tagPackPreviewInput');
     dspAccordionBtn = document.getElementById('dspAccordionBtn');
     dspAccordionCollapse = document.getElementById('dspAccordionCollapse');
     dspAccordionBody = document.getElementById('dspAccordionBody');
@@ -2551,6 +2602,64 @@
       advancedSettingsAccordionBtn.addEventListener('click', () => {
         if (state.micState !== 'idle') return;
         toggleAccordion(advancedSettingsAccordionBtn, advancedSettingsCollapse);
+      });
+    }
+
+    // Tag Pack sub-accordion: Enabled switch + scrollable preview that opens the text editor modal on tap
+    if (tagPackAccordionBtn && tagPackAccordionCollapse) {
+      tagPackAccordionBtn.addEventListener('click', () => {
+        if (state.micState !== 'idle') return;
+        toggleAccordion(tagPackAccordionBtn, tagPackAccordionCollapse);
+      });
+    }
+
+    if (tagPackEnabledToggleBtn) {
+      tagPackEnabledToggleBtn.addEventListener('click', () => {
+        if (state.micState !== 'idle' || tagPackEnabledToggleBtn.disabled) return;
+        const nextOn = !(state.voiceDraft.tagPackEnabled !== false);
+        state.voiceDraft.tagPackEnabled = nextOn;
+        if (nextOn && !String(state.voiceDraft.tagPack || '').trim() && ttsModelSupportsTagPack(state.ttsId)) {
+          state.voiceDraft.tagPack = getDefaultTagPackForTts(state.ttsId);
+        }
+        syncAudioPanelUI();
+        persistSettings();
+      });
+    }
+
+    if (tagPackPreviewInputEl) {
+      let tpDownX = 0;
+      let tpDownY = 0;
+      let tpScrollTop = 0;
+      let tpMoved = false;
+
+      tagPackPreviewInputEl.addEventListener('pointerdown', (e) => {
+        tpDownX = e.clientX;
+        tpDownY = e.clientY;
+        tpScrollTop = tagPackPreviewInputEl.scrollTop;
+        tpMoved = false;
+      }, { passive: true });
+
+      tagPackPreviewInputEl.addEventListener('pointermove', (e) => {
+        if (
+          Math.hypot(e.clientX - tpDownX, e.clientY - tpDownY) > 8 ||
+          Math.abs(tagPackPreviewInputEl.scrollTop - tpScrollTop) > 2
+        ) {
+          tpMoved = true;
+        }
+      }, { passive: true });
+
+      tagPackPreviewInputEl.addEventListener('focus', () => {
+        try { tagPackPreviewInputEl.blur(); } catch (_) {}
+      });
+
+      tagPackPreviewInputEl.addEventListener('click', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        if (tpMoved) {
+          tpMoved = false;
+          return;
+        }
+        openTagPackTextEditor();
       });
     }
 
@@ -3038,6 +3147,27 @@
     if (audioProviderFieldsEl) audioProviderFieldsEl.classList.toggle('tts-hidden', !hasAdvancedFields);
     if (advancedSettingsAccordionEl) advancedSettingsAccordionEl.classList.remove('tts-hidden');
 
+    const supportsTagPack = ttsModelSupportsTagPack(state.ttsId);
+    const tpOn = Boolean(state.voiceDraft && state.voiceDraft.tagPackEnabled !== false);
+    if (tagPackAccordionEl) {
+      tagPackAccordionEl.classList.toggle('tts-hidden', !supportsTagPack);
+    }
+    if (tagPackEnabledToggleBtn) {
+      const disToggle = !supportsTagPack || isMicLocked;
+      tagPackEnabledToggleBtn.disabled = disToggle;
+      if (disToggle) tagPackEnabledToggleBtn.setAttribute('aria-disabled', 'true');
+      else tagPackEnabledToggleBtn.removeAttribute('aria-disabled');
+    }
+    if (tagPackFieldWrapEl) {
+      tagPackFieldWrapEl.classList.toggle('is-disabled', !supportsTagPack || !tpOn || isMicLocked);
+    }
+    if (tagPackPreviewInputEl) {
+      const disPreview = !supportsTagPack || !tpOn || isMicLocked;
+      tagPackPreviewInputEl.disabled = disPreview;
+      if (disPreview) tagPackPreviewInputEl.setAttribute('aria-disabled', 'true');
+      else tagPackPreviewInputEl.removeAttribute('aria-disabled');
+    }
+
     if (dspFilterToggleBtn) {
       dspFilterToggleBtn.disabled = isMicLocked;
       if (isMicLocked) dspFilterToggleBtn.setAttribute('aria-disabled', 'true');
@@ -3113,6 +3243,22 @@
       ttsSeedInput.value = d.seed !== null && d.seed !== undefined ? String(d.seed) : '';
     }
 
+    const tpOn = d.tagPackEnabled !== false;
+    if (tagPackEnabledToggleBtn) {
+      tagPackEnabledToggleBtn.setAttribute('aria-checked', String(tpOn));
+      const pill = tagPackEnabledToggleBtn.querySelector('.audio-toggle-btn');
+      if (pill) pill.classList.toggle('is-on', tpOn);
+    }
+    if (tagPackEnabledValEl) {
+      tagPackEnabledValEl.textContent = tpOn ? 'On' : 'Off';
+    }
+    if (tagPackPreviewInputEl) {
+      const nextPack = typeof d.tagPack === 'string' ? d.tagPack : getDefaultTagPackForTts(state.ttsId);
+      if (tagPackPreviewInputEl.value !== nextPack) {
+        tagPackPreviewInputEl.value = nextPack;
+      }
+    }
+
     const fmtSigned20 = (v) => (v > 0 ? `+${v}` : String(v));
     const dspReverbNum = clampDspBipolar20(d.dspReverb);
     const dspEchoNum = clampDspBipolar20(d.dspEcho);
@@ -3183,96 +3329,19 @@
   });
 
   /* =========================================================================
-     4C. AI PERSONA PANEL LOGIC (+ DYNAMIC PER-PERSONA "TTS ТЕГИ" CHECKBOX)
+     4C. AI PERSONA PANEL LOGIC
      ========================================================================= */
-  let personaTtsTagsToggleBtn = null;
-  let personaTtsTagsHintEl = null;
-  let personaTtsTagsBoxEl = null;
-
-  function ensurePersonaTtsTagsCheckbox() {
-    if (personaTtsTagsToggleBtn || !personaPanel) return;
-
-    const btn = document.createElement('button');
-    btn.type = 'button';
-    btn.id = 'personaTtsTagsToggleBtn';
-    btn.setAttribute('role', 'checkbox');
-    btn.setAttribute('aria-checked', 'false');
-    btn.style.cssText = [
-      'width:100%',
-      'height:38px',
-      'padding:0 12px',
-      'border-radius:11px',
-      'background-color:var(--menu-dark)',
-      'display:flex',
-      'align-items:center',
-      'justify-content:space-between',
-      'gap:10px',
-      'font-size:14px',
-      'color:var(--menu-text)',
-      'text-align:left',
-      'transition:background-color 0.14s ease, color 0.14s ease'
-    ].join(';');
-
-    const left = document.createElement('span');
-    left.style.cssText = 'display:inline-flex;align-items:center;gap:8px;min-width:0;';
-
-    const title = document.createElement('span');
-    title.textContent = 'Auto TTS Tags';
-    title.style.cssText = 'color:var(--menu-active-text);font-weight:400;white-space:nowrap;';
-
-    const hint = document.createElement('span');
-    hint.textContent = 'Off';
-    hint.style.cssText = 'font-size:12px;color:var(--text-meta);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;';
-
-    left.appendChild(title);
-    left.appendChild(hint);
-
-    const box = document.createElement('span');
-    box.style.cssText = [
-      'width:18px',
-      'height:18px',
-      'flex-shrink:0',
-      'border-radius:5px',
-      'background-color:var(--bg-checkbox-off)',
-      'display:inline-flex',
-      'align-items:center',
-      'justify-content:center',
-      'transition:background-color 0.14s ease'
-    ].join(';');
-    box.innerHTML = '<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="var(--pill-light-text)" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round" style="opacity:0;transition:opacity 0.14s ease;"><polyline points="20 6 9 17 4 12"></polyline></svg>';
-
-    btn.appendChild(left);
-    btn.appendChild(box);
-    personaPanel.appendChild(btn);
-
-    btn.addEventListener('click', () => {
-      if (state.micState !== 'idle') return;
-      const nextVal = !Boolean(state.personaDraft.ttsTags);
-      state.personaDraft.ttsTags = nextVal;
-      if (state.personas[state.activePersonaIndex]) {
-        state.personas[state.activePersonaIndex].ttsTags = nextVal;
-      }
-      syncPersonaUI();
-      persistSettings(true);
-    });
-
-    personaTtsTagsToggleBtn = btn;
-    personaTtsTagsHintEl = hint;
-    personaTtsTagsBoxEl = box;
-  }
-
   function syncPersonaClearBtn() {
     personaTextareaWrap.classList.toggle('has-text', personaInstructionsInput.value.length > 0);
   }
 
   function syncPersonaUI() {
-    ensurePersonaTtsTagsCheckbox();
     const idx = state.activePersonaIndex;
-    const activeSaved = state.personas[idx] || { name: '', instructions: '', ttsTags: false };
+    const activeSaved = state.personas[idx] || { name: '', instructions: '' };
 
     document.querySelectorAll('#personaPresetGroup .panel-preset-btn').forEach((btn) => {
       const i = Number(btn.dataset.personaPreset);
-      const p = state.personas[i] || { name: '', instructions: '', ttsTags: false };
+      const p = state.personas[i] || { name: '', instructions: '' };
       btn.textContent = p.name.trim() ? p.name.trim() : `Persona ${i + 1}`;
       btn.classList.toggle('active', i === idx);
     });
@@ -3286,16 +3355,6 @@
     personaNameInput.value = state.personaDraft.name;
     personaInstructionsInput.value = state.personaDraft.instructions;
     syncPersonaClearBtn();
-
-    if (personaTtsTagsToggleBtn && personaTtsTagsHintEl && personaTtsTagsBoxEl) {
-      const on = Boolean(state.personaDraft.ttsTags);
-      personaTtsTagsToggleBtn.setAttribute('aria-checked', String(on));
-      personaTtsTagsHintEl.textContent = on ? 'On' : 'Off';
-      personaTtsTagsHintEl.style.color = on ? 'var(--text-level)' : 'var(--text-meta)';
-      personaTtsTagsBoxEl.style.backgroundColor = on ? 'var(--pill-light-bg)' : 'var(--bg-checkbox-off)';
-      const svg = personaTtsTagsBoxEl.querySelector('svg');
-      if (svg) svg.style.opacity = on ? '1' : '0';
-    }
   }
 
   document.querySelectorAll('#personaPresetGroup .panel-preset-btn').forEach((btn) => {
@@ -3303,8 +3362,8 @@
       if (state.micState !== 'idle') return;
       const idx = Number(btn.dataset.personaPreset);
       state.activePersonaIndex = idx;
-      const p = state.personas[idx] || { name: '', instructions: '', ttsTags: false };
-      state.personaDraft = { name: p.name, instructions: p.instructions, ttsTags: Boolean(p.ttsTags) };
+      const p = state.personas[idx] || { name: '', instructions: '' };
+      state.personaDraft = { name: p.name, instructions: p.instructions };
       syncPersonaUI();
       persistSettings();
     });
@@ -3353,8 +3412,7 @@
     state.personaDraft.instructions = personaInstructionsInput.value;
     state.personas[idx] = {
       name: trimmedName,
-      instructions: state.personaDraft.instructions,
-      ttsTags: Boolean(state.personaDraft.ttsTags)
+      instructions: state.personaDraft.instructions
     };
     syncPersonaUI();
     persistSettings(true);
