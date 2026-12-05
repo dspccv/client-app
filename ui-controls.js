@@ -711,6 +711,9 @@
     if (state.openPopover) {
       closePopover();
     }
+    if (nextPanel !== 'audio' && APP.inspector && APP.inspector.isOpen && APP.inspector.isOpen()) {
+      APP.inspector.close();
+    }
 
     if (nextPanel === null) {
       kbPanelLift = 0;
@@ -1441,6 +1444,8 @@
         if (APP.drawer) APP.drawer.closeContextMenu();
       } else if (state.openPopover) {
         closePopover();
+      } else if (APP.inspector && APP.inspector.isOpen && APP.inspector.isOpen()) {
+        APP.inspector.close();
       } else if (state.activeBottomPanel) {
         setBottomPanel(null);
       } else if (state.editingMsgId) {
@@ -2169,6 +2174,100 @@
     }, true);
   }
 
+  function attachAudioCloseLongPress(btnEl) {
+    if (!btnEl || btnEl._audioCloseLongPressBound) return;
+    btnEl._audioCloseLongPressBound = true;
+
+    let holdTimer = null;
+    let activePointerId = null;
+    let startX = 0;
+    let startY = 0;
+    let longPressFired = false;
+    let suppressClickUntil = 0;
+
+    const clearHold = () => {
+      if (holdTimer) {
+        clearTimeout(holdTimer);
+        holdTimer = null;
+      }
+    };
+
+    const endTracking = () => {
+      clearHold();
+      activePointerId = null;
+      if (longPressFired) {
+        suppressClickUntil = Date.now() + 450;
+      }
+    };
+
+    btnEl.addEventListener('pointerdown', (e) => {
+      if (state.micState !== 'idle') return;
+      if (e.pointerType === 'mouse' && e.button !== 0) return;
+
+      clearHold();
+      activePointerId = e.pointerId;
+      startX = e.clientX;
+      startY = e.clientY;
+      longPressFired = false;
+      suppressClickUntil = 0;
+
+      holdTimer = setTimeout(() => {
+        holdTimer = null;
+        if (activePointerId === null || state.micState !== 'idle') return;
+        longPressFired = true;
+        suppressClickUntil = Date.now() + 1200;
+        clearWindowSelection();
+        try {
+          if (navigator.vibrate) navigator.vibrate(10);
+        } catch (_) {}
+        closePopover();
+        closeVoicePresetContextMenu();
+        if (APP.inspector && typeof APP.inspector.open === 'function') {
+          APP.inspector.open();
+        }
+      }, VOICE_PRESET_HOLD_MS);
+    }, { passive: true });
+
+    btnEl.addEventListener('pointermove', (e) => {
+      if (activePointerId === null || e.pointerId !== activePointerId || !holdTimer) return;
+      if (Math.hypot(e.clientX - startX, e.clientY - startY) > VOICE_PRESET_MOVE_CANCEL_PX) {
+        clearHold();
+        activePointerId = null;
+      }
+    }, { passive: true });
+
+    btnEl.addEventListener('pointerup', (e) => {
+      if (activePointerId !== null && e.pointerId !== activePointerId) return;
+      endTracking();
+    }, { passive: true });
+
+    btnEl.addEventListener('pointercancel', (e) => {
+      if (activePointerId !== null && e.pointerId !== activePointerId) return;
+      endTracking();
+    }, { passive: true });
+
+    btnEl.addEventListener('pointerleave', (e) => {
+      if (e.pointerType === 'mouse' && holdTimer) {
+        clearHold();
+        activePointerId = null;
+      }
+    }, { passive: true });
+
+    btnEl.addEventListener('contextmenu', (e) => {
+      e.preventDefault();
+    });
+
+    btnEl.addEventListener('click', (e) => {
+      if (longPressFired || Date.now() < suppressClickUntil) {
+        longPressFired = false;
+        suppressClickUntil = 0;
+        e.preventDefault();
+        e.stopPropagation();
+        e.stopImmediatePropagation();
+      }
+    }, true);
+  }
+
   function toggleAccordion(btnEl, collapseEl) {
     if (!btnEl || !collapseEl) return;
     const nextOpen = !collapseEl.classList.contains('open');
@@ -2416,6 +2515,7 @@
 
     audioPanelCloseBtn = document.getElementById('audioPanelCloseBtn');
     if (audioPanelCloseBtn) {
+      attachAudioCloseLongPress(audioPanelCloseBtn);
       audioPanelCloseBtn.addEventListener('click', () => {
         if (state.micState !== 'idle') return;
         setBottomPanel(null);
@@ -3362,6 +3462,9 @@
   bus.on('mic:starting', () => {
     closeVoicePresetContextMenu();
     closeConfirmDialog();
+    if (APP.inspector && APP.inspector.isOpen && APP.inspector.isOpen()) {
+      APP.inspector.close();
+    }
   });
 
   APP.ui = {
