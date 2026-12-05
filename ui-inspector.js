@@ -4,6 +4,72 @@
   const { core, bus } = APP;
   const { showToast, copyToClipboard, clearWindowSelection } = core;
 
+  const PRESETS_STORAGE_KEY = 'OpenRouterPWA_LayoutPresets_v1';
+
+  const BUILTIN_PRESETS = [
+    {
+      id: 'default',
+      name: 'Default',
+      builtin: true,
+      locked: true,
+      keepLayout: true,
+      headerPadBottomDelta: 0,
+      rules: []
+    },
+    {
+      id: 'preset-1',
+      name: 'Preset 1',
+      builtin: true,
+      locked: false,
+      keepLayout: true,
+      headerPadBottomDelta: 13,
+      rules: [
+        {
+          selector: '#audioPanelTitle',
+          fontSize: 19,
+          colorHex: '#f0f2f5',
+          colorToken: '--text-btn-bright',
+          dx: 0,
+          dy: 10
+        },
+        {
+          groupKey: 'section-label-text',
+          colorHex: '#7a7e86',
+          colorToken: '--text-placeholder'
+        },
+        {
+          selector: '#voicePresetSelectLabel',
+          fontSize: 16.5
+        },
+        {
+          groupKey: 'section-label-val',
+          fontSize: 12.5,
+          colorHex: '#e3e3e3',
+          colorToken: '--text-header'
+        },
+        {
+          selector: '#presetSettingsAccordionBtn > span',
+          fontSize: 17
+        },
+        {
+          groupKey: 'field-label',
+          styleKey: '500-normal',
+          fontSize: 16.5
+        },
+        {
+          groupKey: 'select-btn-text',
+          fontSize: 15,
+          colorHex: '#c4c7ce',
+          colorToken: '--menu-text'
+        },
+        {
+          groupKey: 'accordion-trigger-sub',
+          fontSize: 16
+        }
+      ]
+    }
+  ];
+
   const FONT_PRESETS = [
     { key: 'google-sans', label: 'Google Sans', css: "'Google Sans', 'Inter', -apple-system, BlinkMacSystemFont, sans-serif" },
     { key: 'inter', label: 'Inter', css: "'Inter', -apple-system, BlinkMacSystemFont, sans-serif" },
@@ -71,6 +137,13 @@
   let keepLayout = true;
   let paletteOpen = false;
 
+  let activePresetId = 'default';
+  let customPresets = [];
+  let deletedBuiltins = [];
+  let headerPadBottomDelta = 0;
+  let origHeaderPadBottom = null;
+  let hydratedInitialPreset = false;
+
   const edits = new Map();
   const layoutOverrides = new Map();
   let lastLayoutSummary = [];
@@ -79,6 +152,7 @@
   let pointerSession = null;
 
   let audioPanelEl = null;
+  let audioHeaderEl = null;
   let barEl = null;
   let targetLabelEl = null;
   let parentBtn = null;
@@ -86,6 +160,8 @@
   let dockBtn = null;
   let collapseBtn = null;
   let bodyEl = null;
+  let presetSelectEl = null;
+  let presetDelBtn = null;
   let groupToggleBtn = null;
   let groupToggleLabelEl = null;
   let keepLayoutBtn = null;
@@ -228,12 +304,75 @@
   }
 
   /* =========================================================================
-     SEMANTIC CSS GROUPING (SAME-CSS MULTI-EDIT)
+     SEMANTIC CSS GROUPING (SAME-CSS MULTI-EDIT + PRESET REPLAY)
      ========================================================================= */
   function queryPanel(selector) {
     if (!audioPanelEl) return [];
     const list = Array.from(audioPanelEl.querySelectorAll(selector));
     return list.filter((n) => !isExcludedNode(n));
+  }
+
+  function getMembersByGroupKey(groupKey) {
+    if (!audioPanelEl || !groupKey) return [];
+    switch (groupKey) {
+      case 'panel-title':
+        return queryPanel('.audio-panel-title');
+      case 'hdr-pill':
+        return queryPanel('.audio-hdr-pill');
+      case 'section-label-val':
+        return queryPanel('.section-label-val');
+      case 'section-label-text': {
+        const out = [];
+        queryPanel('.section-label').forEach((lbl) => {
+          const valChild = lbl.querySelector('.section-label-val');
+          if (!valChild) {
+            out.push(lbl);
+          } else {
+            const spanChild = Array.from(lbl.children).find(
+              (ch) => ch.tagName === 'SPAN' && !ch.classList.contains('section-label-val')
+            );
+            if (spanChild) out.push(spanChild);
+          }
+        });
+        return out;
+      }
+      case 'section-label-row':
+        return queryPanel('.section-label');
+      case 'preset-btn-text':
+        return queryPanel('.audio-preset-btn > span');
+      case 'accordion-trigger-top':
+        return queryPanel('.audio-accordion:not(.is-sub) > .audio-accordion-trigger > span');
+      case 'accordion-trigger-sub':
+        return queryPanel('.audio-accordion.is-sub > .audio-accordion-trigger > span');
+      case 'accordion-trigger-text':
+        return queryPanel('.audio-accordion-trigger > span');
+      case 'field-label':
+        return queryPanel('.audio-field-label');
+      case 'select-btn-text':
+        return queryPanel('.audio-select-btn > span');
+      case 'audio-input':
+        return queryPanel('.audio-input');
+      case 'switch-val':
+        return queryPanel('.audio-switch-val');
+      case 'slider-bound':
+        return queryPanel('.slider-bound');
+      case 'nested-hint':
+        return queryPanel('.audio-nested-hint');
+      case 'nested-title':
+        return queryPanel('.audio-nested-title-wrap > span:first-child');
+      case 'nested-title-wrap':
+        return queryPanel('.audio-nested-title-wrap');
+      case 'override-note':
+        return queryPanel('.audio-override-note');
+      case 'file-btn':
+        return queryPanel('.audio-file-btn');
+      case 'sample-name':
+        return queryPanel('.audio-sample-name');
+      case 'audio-textarea':
+        return queryPanel('.audio-textarea');
+      default:
+        return [];
+    }
   }
 
   function resolveGroup(el) {
@@ -244,7 +383,7 @@
       return {
         key: 'panel-title',
         selector: '#audioPanel .audio-panel-title',
-        getMembers: () => queryPanel('.audio-panel-title')
+        getMembers: () => getMembersByGroupKey('panel-title')
       };
     }
 
@@ -252,7 +391,7 @@
       return {
         key: 'hdr-pill',
         selector: '#audioPanel .audio-hdr-pill',
-        getMembers: () => queryPanel('.audio-hdr-pill')
+        getMembers: () => getMembersByGroupKey('hdr-pill')
       };
     }
 
@@ -260,7 +399,7 @@
       return {
         key: 'section-label-val',
         selector: '#audioPanel .section-label-val',
-        getMembers: () => queryPanel('.section-label-val')
+        getMembers: () => getMembersByGroupKey('section-label-val')
       };
     }
 
@@ -271,21 +410,7 @@
       return {
         key: 'section-label-text',
         selector: '#audioPanel .section-label',
-        getMembers: () => {
-          const out = [];
-          queryPanel('.section-label').forEach((lbl) => {
-            const valChild = lbl.querySelector('.section-label-val');
-            if (!valChild) {
-              out.push(lbl);
-            } else {
-              const spanChild = Array.from(lbl.children).find(
-                (ch) => ch.tagName === 'SPAN' && !ch.classList.contains('section-label-val')
-              );
-              if (spanChild) out.push(spanChild);
-            }
-          });
-          return out;
-        }
+        getMembers: () => getMembersByGroupKey('section-label-text')
       };
     }
 
@@ -293,7 +418,7 @@
       return {
         key: 'section-label-row',
         selector: '#audioPanel .section-label',
-        getMembers: () => queryPanel('.section-label')
+        getMembers: () => getMembersByGroupKey('section-label-row')
       };
     }
 
@@ -301,15 +426,23 @@
       return {
         key: 'preset-btn-text',
         selector: '#audioPanel .audio-preset-btn > span',
-        getMembers: () => queryPanel('.audio-preset-btn > span')
+        getMembers: () => getMembersByGroupKey('preset-btn-text')
       };
     }
 
     if (parent && parent.classList.contains('audio-accordion-trigger')) {
+      const acc = parent.closest('.audio-accordion');
+      if (acc && acc.classList.contains('is-sub')) {
+        return {
+          key: 'accordion-trigger-sub',
+          selector: '#audioPanel .audio-accordion.is-sub > .audio-accordion-trigger > span',
+          getMembers: () => getMembersByGroupKey('accordion-trigger-sub')
+        };
+      }
       return {
-        key: 'accordion-trigger-text',
-        selector: '#audioPanel .audio-accordion-trigger > span',
-        getMembers: () => queryPanel('.audio-accordion-trigger > span')
+        key: 'accordion-trigger-top',
+        selector: '#audioPanel .audio-accordion:not(.is-sub) > .audio-accordion-trigger > span',
+        getMembers: () => getMembersByGroupKey('accordion-trigger-top')
       };
     }
 
@@ -317,7 +450,7 @@
       return {
         key: 'field-label',
         selector: '#audioPanel .audio-field-label',
-        getMembers: () => queryPanel('.audio-field-label')
+        getMembers: () => getMembersByGroupKey('field-label')
       };
     }
 
@@ -325,7 +458,7 @@
       return {
         key: 'select-btn-text',
         selector: '#audioPanel .audio-select-btn > span',
-        getMembers: () => queryPanel('.audio-select-btn > span')
+        getMembers: () => getMembersByGroupKey('select-btn-text')
       };
     }
 
@@ -333,7 +466,7 @@
       return {
         key: 'audio-input',
         selector: '#audioPanel .audio-input',
-        getMembers: () => queryPanel('.audio-input')
+        getMembers: () => getMembersByGroupKey('audio-input')
       };
     }
 
@@ -341,7 +474,7 @@
       return {
         key: 'switch-val',
         selector: '#audioPanel .audio-switch-val',
-        getMembers: () => queryPanel('.audio-switch-val')
+        getMembers: () => getMembersByGroupKey('switch-val')
       };
     }
 
@@ -349,7 +482,7 @@
       return {
         key: 'slider-bound',
         selector: '#audioPanel .slider-bound',
-        getMembers: () => queryPanel('.slider-bound')
+        getMembers: () => getMembersByGroupKey('slider-bound')
       };
     }
 
@@ -357,7 +490,7 @@
       return {
         key: 'nested-hint',
         selector: '#audioPanel .audio-nested-hint',
-        getMembers: () => queryPanel('.audio-nested-hint')
+        getMembers: () => getMembersByGroupKey('nested-hint')
       };
     }
 
@@ -365,7 +498,7 @@
       return {
         key: 'nested-title',
         selector: '#audioPanel .audio-nested-title-wrap > span:first-child',
-        getMembers: () => queryPanel('.audio-nested-title-wrap > span:first-child')
+        getMembers: () => getMembersByGroupKey('nested-title')
       };
     }
 
@@ -373,7 +506,7 @@
       return {
         key: 'nested-title-wrap',
         selector: '#audioPanel .audio-nested-title-wrap',
-        getMembers: () => queryPanel('.audio-nested-title-wrap')
+        getMembers: () => getMembersByGroupKey('nested-title-wrap')
       };
     }
 
@@ -381,7 +514,7 @@
       return {
         key: 'override-note',
         selector: '#audioPanel .audio-override-note',
-        getMembers: () => queryPanel('.audio-override-note')
+        getMembers: () => getMembersByGroupKey('override-note')
       };
     }
 
@@ -389,7 +522,7 @@
       return {
         key: 'file-btn',
         selector: '#audioPanel .audio-file-btn',
-        getMembers: () => queryPanel('.audio-file-btn')
+        getMembers: () => getMembersByGroupKey('file-btn')
       };
     }
 
@@ -397,7 +530,7 @@
       return {
         key: 'sample-name',
         selector: '#audioPanel .audio-sample-name',
-        getMembers: () => queryPanel('.audio-sample-name')
+        getMembers: () => getMembersByGroupKey('sample-name')
       };
     }
 
@@ -405,7 +538,7 @@
       return {
         key: 'audio-textarea',
         selector: '#audioPanel .audio-textarea',
-        getMembers: () => queryPanel('.audio-textarea')
+        getMembers: () => getMembersByGroupKey('audio-textarea')
       };
     }
 
@@ -435,6 +568,275 @@
     members.forEach((m) => {
       if (m !== selectedEl) m.classList.add('li-group-peer');
     });
+  }
+
+  /* =========================================================================
+     PRESET STORAGE, SNAPSHOTS, APPLICATION & HEADER SHIFT
+     ========================================================================= */
+  function loadPresetsFromStorage() {
+    try {
+      const raw = window.localStorage.getItem(PRESETS_STORAGE_KEY);
+      if (!raw) return;
+      const parsed = JSON.parse(raw);
+      if (!parsed || typeof parsed !== 'object') return;
+      if (Array.isArray(parsed.customPresets)) {
+        customPresets = parsed.customPresets.filter(
+          (p) => p && typeof p.id === 'string' && typeof p.name === 'string' && Array.isArray(p.rules)
+        );
+      }
+      if (Array.isArray(parsed.deletedBuiltins)) {
+        deletedBuiltins = parsed.deletedBuiltins.filter((id) => typeof id === 'string' && id !== 'default');
+      }
+      if (typeof parsed.activePresetId === 'string') {
+        activePresetId = parsed.activePresetId;
+      }
+    } catch (_) {}
+
+    if (!getPresetById(activePresetId)) {
+      activePresetId = 'default';
+    }
+  }
+
+  function savePresetsToStorage() {
+    try {
+      window.localStorage.setItem(PRESETS_STORAGE_KEY, JSON.stringify({
+        activePresetId,
+        deletedBuiltins,
+        customPresets
+      }));
+    } catch (_) {}
+  }
+
+  function getAllPresets() {
+    const builtins = BUILTIN_PRESETS.filter((p) => p.locked || !deletedBuiltins.includes(p.id));
+    return builtins.concat(customPresets);
+  }
+
+  function getPresetById(id) {
+    return getAllPresets().find((p) => p.id === id) || null;
+  }
+
+  function generateNextPresetName() {
+    const existing = new Set(getAllPresets().map((p) => p.name.toLowerCase()));
+    let n = 1;
+    while (existing.has(`preset ${n}`)) {
+      n += 1;
+    }
+    return `Preset ${n}`;
+  }
+
+  function renderPresetDropdown() {
+    if (!presetSelectEl) return;
+    const list = getAllPresets();
+    if (!list.some((p) => p.id === activePresetId)) {
+      activePresetId = 'default';
+    }
+
+    presetSelectEl.innerHTML = '';
+    list.forEach((p) => {
+      const opt = document.createElement('option');
+      opt.value = p.id;
+      opt.textContent = p.name;
+      presetSelectEl.appendChild(opt);
+    });
+    presetSelectEl.value = activePresetId;
+
+    if (presetDelBtn) {
+      const cur = getPresetById(activePresetId);
+      presetDelBtn.disabled = !cur || Boolean(cur.locked);
+    }
+  }
+
+  function applyHeaderPadBottomDelta(deltaPx) {
+    if (!audioHeaderEl) audioHeaderEl = document.getElementById('audioPanelHeader');
+    if (!audioHeaderEl) return;
+
+    if (origHeaderPadBottom === null) {
+      origHeaderPadBottom = {
+        computed: parseFloat(window.getComputedStyle(audioHeaderEl).paddingBottom) || 10,
+        inline: audioHeaderEl.style.getPropertyValue('padding-bottom'),
+        prio: audioHeaderEl.style.getPropertyPriority('padding-bottom')
+      };
+    }
+
+    const d = Number.isFinite(deltaPx) ? roundHalf(deltaPx) : 0;
+    headerPadBottomDelta = d;
+
+    if (Math.abs(d) > 0.01) {
+      const nextVal = Math.max(0, roundHalf(origHeaderPadBottom.computed + d));
+      audioHeaderEl.style.setProperty('padding-bottom', `${formatSize(nextVal)}px`, 'important');
+    } else if (origHeaderPadBottom.inline) {
+      audioHeaderEl.style.setProperty('padding-bottom', origHeaderPadBottom.inline, origHeaderPadBottom.prio || '');
+    } else {
+      audioHeaderEl.style.removeProperty('padding-bottom');
+    }
+  }
+
+  function clearAllEditsSilent() {
+    clearLayoutCompensation();
+    const allRecs = Array.from(edits.values());
+    allRecs.forEach((rec) => resetRecord(rec));
+    applyHeaderPadBottomDelta(0);
+  }
+
+  function buildCurrentPresetRules() {
+    const dirty = getDirtyRecords();
+    if (dirty.length === 0) return [];
+
+    // Bucket identical rules inside the same semantic CSS group
+    const buckets = [];
+    const bucketMap = new Map();
+
+    dirty.forEach((rec) => {
+      const o = rec.origComputed;
+      const c = rec.current;
+      const ruleObj = {};
+      if (rec.touched.font && c.fontKey !== o.fontKey) ruleObj.fontKey = c.fontKey;
+      if (rec.touched.style && c.styleKey !== o.styleKey) ruleObj.styleKey = c.styleKey;
+      if (rec.touched.size && Math.abs(c.fontSize - o.fontSize) > 0.01) ruleObj.fontSize = c.fontSize;
+      if (rec.touched.align && c.align !== o.align) ruleObj.align = c.align;
+      if (rec.touched.color && c.colorHex !== o.colorHex) {
+        ruleObj.colorHex = c.colorHex;
+        if (c.colorToken) ruleObj.colorToken = c.colorToken;
+      }
+      if (c.dx !== 0 || c.dy !== 0) {
+        ruleObj.dx = c.dx;
+        ruleObj.dy = c.dy;
+      }
+      if (Object.keys(ruleObj).length === 0) return;
+
+      const grpKey = rec.group ? rec.group.key : '';
+      const propsSig = JSON.stringify(ruleObj);
+      const sig = grpKey && !grpKey.startsWith('single:') ? `${grpKey}::${propsSig}` : '';
+
+      if (sig && bucketMap.has(sig)) {
+        bucketMap.get(sig).recs.push(rec);
+      } else {
+        const b = { recs: [rec], ruleObj, grpKey };
+        buckets.push(b);
+        if (sig) bucketMap.set(sig, b);
+      }
+    });
+
+    const rules = [];
+    buckets.forEach((b) => {
+      const grpMembers = b.grpKey && !b.grpKey.startsWith('single:')
+        ? getMembersByGroupKey(b.grpKey)
+        : [];
+      const coversFullGroup = grpMembers.length > 1 && b.recs.length === grpMembers.length;
+
+      if (coversFullGroup) {
+        rules.push(Object.assign({ groupKey: b.grpKey }, b.ruleObj));
+      } else {
+        b.recs.forEach((rec) => {
+          rules.push(Object.assign({ selector: buildElementSelector(rec.el) }, b.ruleObj));
+        });
+      }
+    });
+
+    return rules;
+  }
+
+  function snapshotSignature(keepLayoutVal, headerDeltaVal, rules) {
+    return JSON.stringify({
+      k: Boolean(keepLayoutVal),
+      h: roundHalf(headerDeltaVal || 0),
+      r: rules || []
+    });
+  }
+
+  function applyPresetById(id, opts = {}) {
+    const silent = Boolean(opts && opts.silent);
+    const persist = opts && opts.persist !== undefined ? Boolean(opts.persist) : true;
+    const preset = getPresetById(id) || getPresetById('default');
+    if (!preset) return;
+
+    if (!audioPanelEl) audioPanelEl = document.getElementById('audioPanel');
+    if (!audioPanelEl) return;
+    if (cssPalette.length === 0) scanCssColors();
+
+    clearAllEditsSilent();
+
+    activePresetId = preset.id;
+    keepLayout = preset.keepLayout !== undefined ? Boolean(preset.keepLayout) : true;
+
+    const rules = Array.isArray(preset.rules) ? preset.rules : [];
+    rules.forEach((rule) => {
+      if (!rule || typeof rule !== 'object') return;
+      let targets = [];
+      if (rule.groupKey) {
+        targets = getMembersByGroupKey(rule.groupKey);
+      } else if (rule.selector) {
+        try {
+          targets = queryPanel(rule.selector);
+        } catch (_) {
+          targets = [];
+        }
+      }
+
+      targets.forEach((el) => {
+        const rec = captureRecord(el);
+        if (rule.fontKey) {
+          rec.current.fontKey = rule.fontKey;
+          rec.touched.font = true;
+        }
+        if (rule.styleKey) {
+          rec.current.styleKey = rule.styleKey;
+          rec.touched.style = true;
+        }
+        if (typeof rule.fontSize === 'number' && Number.isFinite(rule.fontSize)) {
+          rec.current.fontSize = roundHalf(rule.fontSize);
+          rec.touched.size = true;
+        }
+        if (rule.align) {
+          rec.current.align = rule.align;
+          rec.touched.align = true;
+        }
+        if (rule.colorHex) {
+          rec.current.colorHex = rule.colorHex.toLowerCase();
+          rec.current.colorToken = rule.colorToken || findTokenForHex(rec.current.colorHex);
+          rec.touched.color = true;
+        }
+        if (typeof rule.dx === 'number' || typeof rule.dy === 'number') {
+          rec.current.dx = Math.round(rule.dx || 0);
+          rec.current.dy = Math.round(rule.dy || 0);
+          rec.touched.pos = rec.current.dx !== 0 || rec.current.dy !== 0;
+        }
+        applyRecord(rec);
+        if (!isRecordDirty(rec)) {
+          edits.delete(el);
+        }
+      });
+    });
+
+    applyHeaderPadBottomDelta(preset.headerPadBottomDelta || 0);
+    syncKeepLayoutCompensation();
+
+    if (persist) savePresetsToStorage();
+    renderPresetDropdown();
+    refreshGroupPeerHighlights();
+    syncBarUI();
+
+    if (!silent) {
+      showToast(`Preset: ${preset.name}`);
+    }
+  }
+
+  function deleteActivePreset() {
+    const cur = getPresetById(activePresetId);
+    if (!cur || cur.locked) return;
+
+    const deletedName = cur.name;
+    if (cur.builtin) {
+      if (!deletedBuiltins.includes(cur.id)) {
+        deletedBuiltins.push(cur.id);
+      }
+    } else {
+      customPresets = customPresets.filter((p) => p.id !== cur.id);
+    }
+
+    applyPresetById('default', { silent: true, persist: true });
+    showToast(`Deleted: ${deletedName}`);
   }
 
   /* =========================================================================
@@ -520,7 +922,6 @@
       probe.style.color = `var(${token})`;
       if (!probe.style.color) return;
       const computed = window.getComputedStyle(probe).color;
-      // Skip non-color variables (they fall back to inherited color)
       const rawVal = window.getComputedStyle(audioPanelEl).getPropertyValue(token).trim();
       if (!rawVal) return;
       if (/(?:px|em|rem|%|deg|ms|s|calc\(|sans-serif|monospace)/i.test(rawVal)) return;
@@ -1005,7 +1406,6 @@
       summaryMap.get(key).props.add(propText);
     };
 
-    // 1. Section labels above cards (.audio-section / .audio-slider-block)
     sectionDeltas.forEach(({ dSize, secLabel }, container) => {
       const cs = window.getComputedStyle(container);
       const origGap = parseFloat(cs.rowGap || cs.gap) || 7;
@@ -1024,7 +1424,6 @@
       }
     });
 
-    // 2. Single-row controls (triggers, pills, dropdowns, field rows, title)
     rowDeltas.forEach((dSize, ctrl) => {
       const cs = window.getComputedStyle(ctrl);
       const dh = roundHalf(dSize * 1.2);
@@ -1057,7 +1456,6 @@
       }
     });
 
-    // 3. Slider cards (.slider-bound resize tightens/expands gap to range track)
     sliderCardDeltas.forEach((dSize, card) => {
       const cs = window.getComputedStyle(card);
       const origGap = parseFloat(cs.columnGap || cs.gap) || 8;
@@ -1066,7 +1464,6 @@
       addSummary('slider:gap', '#audioPanel .audio-slider-card', `gap: ${formatSize(nextGap)}px; /* was: ${formatSize(origGap)}px (Keep Layout) */`);
     });
 
-    // 4. Override note inside Custom Sample
     noteDeltas.forEach(({ el, dSize }) => {
       const dh = roundHalf(dSize * 1.35);
       const m = Math.max(-6, roundHalf(-dh / 2));
@@ -1106,11 +1503,8 @@
   }
 
   function resetAll() {
-    clearLayoutCompensation();
-    const allRecs = Array.from(edits.values());
-    allRecs.forEach((rec) => resetRecord(rec));
-    syncBarUI();
-    showToast('Layout reset to code defaults');
+    applyPresetById('default', { silent: true, persist: true });
+    showToast('Reset to Default CSS');
   }
 
   function selectElement(el) {
@@ -1140,6 +1534,17 @@
   function syncBarUI() {
     if (!barEl) return;
     const dirtyCount = getDirtyRecords().length;
+    const hasChanges = dirtyCount > 0 || Math.abs(headerPadBottomDelta) > 0.01;
+
+    if (presetSelectEl) {
+      if (presetSelectEl.value !== activePresetId) {
+        presetSelectEl.value = activePresetId;
+      }
+    }
+    if (presetDelBtn) {
+      const cur = getPresetById(activePresetId);
+      presetDelBtn.disabled = !cur || Boolean(cur.locked);
+    }
 
     if (groupToggleBtn) {
       groupToggleBtn.classList.toggle('is-on', groupMode);
@@ -1154,11 +1559,11 @@
     }
 
     if (resetAllBtn) {
-      resetAllBtn.disabled = dirtyCount === 0;
+      resetAllBtn.disabled = !hasChanges;
       resetAllBtn.textContent = dirtyCount > 0 ? `Reset (${dirtyCount})` : 'Reset';
     }
     if (saveBtn) {
-      saveBtn.disabled = dirtyCount === 0;
+      saveBtn.disabled = !hasChanges;
       saveBtn.textContent = dirtyCount > 0 ? `Save (${dirtyCount})` : 'Save';
     }
 
@@ -1237,7 +1642,7 @@
   }
 
   /* =========================================================================
-     EXPORT REPORT (GROUPS IDENTICAL CSS EDITS + KEEP LAYOUT SPACING)
+     EXPORT REPORT (GROUPS IDENTICAL CSS EDITS + KEEP LAYOUT + HEADER SHIFT)
      ========================================================================= */
   function fmtSigned(n) {
     return n > 0 ? `+${n}px` : `${n}px`;
@@ -1289,16 +1694,17 @@
 
   function buildExportReport() {
     const dirty = getDirtyRecords();
-    if (dirty.length === 0) return '';
+    const hasHeaderShift = Math.abs(headerPadBottomDelta) > 0.01;
+    if (dirty.length === 0 && !hasHeaderShift) return '';
 
     const scrollEl = document.getElementById('audioPanelScroll');
     const ar = audioPanelEl.getBoundingClientRect();
+    const curPreset = getPresetById(activePresetId);
     const lines = [];
-    lines.push('/* === LAYOUT MODE EXPORT (#audioPanel) === */');
+    lines.push(`/* === LAYOUT MODE EXPORT (#audioPanel${curPreset ? ` · ${curPreset.name}` : ''}) === */`);
     lines.push(`/* Viewport: ${Math.round(ar.width)}x${Math.round(ar.height)} | ScrollY: ${scrollEl ? Math.round(scrollEl.scrollTop) : 0} | Keep Layout: ${keepLayout ? 'ON' : 'OFF'} */`);
     lines.push('');
 
-    // Group dirty records that belong to the same CSS group AND share identical property diffs
     const buckets = [];
     const bucketMap = new Map();
 
@@ -1357,6 +1763,16 @@
       lines.push('');
     });
 
+    if (hasHeaderShift) {
+      const basePad = origHeaderPadBottom ? origHeaderPadBottom.computed : 10;
+      const nextPad = Math.max(0, roundHalf(basePad + headerPadBottomDelta));
+      lines.push('/* === CONTENT SHIFT BELOW HEADER === */');
+      lines.push('#audioPanelHeader {');
+      lines.push(`  padding-bottom: ${formatSize(nextPad)}px; /* was: ${formatSize(basePad)}px (${fmtSigned(headerPadBottomDelta)}) */`);
+      lines.push('}');
+      lines.push('');
+    }
+
     if (keepLayout && lastLayoutSummary.length > 0) {
       lines.push('/* === KEEP LAYOUT SPACING ADJUSTMENTS === */');
       lastLayoutSummary.forEach((item) => {
@@ -1371,12 +1787,41 @@
   }
 
   async function handleSaveExport() {
-    const report = buildExportReport();
-    if (!report) {
+    const rules = buildCurrentPresetRules();
+    const hasHeaderShift = Math.abs(headerPadBottomDelta) > 0.01;
+    if (rules.length === 0 && !hasHeaderShift) {
       showToast('No CSS changes to save');
       return;
     }
 
+    // Create a new preset in the dropdown if edits differ from the active preset
+    const curPreset = getPresetById(activePresetId);
+    const curSig = curPreset
+      ? snapshotSignature(curPreset.keepLayout, curPreset.headerPadBottomDelta, curPreset.rules)
+      : '';
+    const liveSig = snapshotSignature(keepLayout, headerPadBottomDelta, rules);
+
+    let createdPreset = null;
+    if (!curPreset || curPreset.id === 'default' || curSig !== liveSig) {
+      const name = generateNextPresetName();
+      const newPreset = {
+        id: 'custom-' + Date.now() + '-' + Math.floor(Math.random() * 1000),
+        name,
+        builtin: false,
+        locked: false,
+        keepLayout: Boolean(keepLayout),
+        headerPadBottomDelta: roundHalf(headerPadBottomDelta),
+        rules
+      };
+      customPresets.push(newPreset);
+      activePresetId = newPreset.id;
+      savePresetsToStorage();
+      renderPresetDropdown();
+      syncBarUI();
+      createdPreset = newPreset;
+    }
+
+    const report = buildExportReport();
     let copied = false;
     try {
       copied = Boolean(await copyToClipboard(report));
@@ -1385,9 +1830,14 @@
     }
 
     if (APP.modal && typeof APP.modal.openTextEditor === 'function') {
-      if (copied) showToast('CSS copied · you can add notes below');
+      if (createdPreset) {
+        showToast(copied ? `Saved "${createdPreset.name}" · CSS copied` : `Saved "${createdPreset.name}"`);
+      } else if (copied) {
+        showToast(`Copied "${curPreset ? curPreset.name : 'CSS'}"`);
+      }
+
       const edited = await APP.modal.openTextEditor({
-        title: 'Layout Mode Export',
+        title: createdPreset ? `Saved: ${createdPreset.name}` : 'Layout Mode Export',
         value: report,
         placeholder: 'CSS export...',
         multiline: true,
@@ -1402,6 +1852,8 @@
           showToast('Use Copy icon above field');
         }
       }
+    } else if (createdPreset) {
+      showToast(copied ? `Saved "${createdPreset.name}" · copied` : `Saved "${createdPreset.name}"`);
     } else {
       showToast(copied ? 'Layout CSS copied to clipboard' : 'Copy failed');
     }
@@ -1581,12 +2033,24 @@
     }
   }
 
+  function ensureInitialPresetApplied() {
+    if (hydratedInitialPreset) return;
+    hydratedInitialPreset = true;
+    loadPresetsFromStorage();
+    if (activePresetId && activePresetId !== 'default') {
+      applyPresetById(activePresetId, { silent: true, persist: false });
+    }
+  }
+
   function bindBarControls() {
     if (initialized) return;
     audioPanelEl = document.getElementById('audioPanel');
+    audioHeaderEl = document.getElementById('audioPanelHeader');
     barEl = document.getElementById('layoutInspectorBar');
     if (!audioPanelEl || !barEl) return;
     initialized = true;
+
+    loadPresetsFromStorage();
 
     targetLabelEl = document.getElementById('liTargetLabel');
     parentBtn = document.getElementById('liParentBtn');
@@ -1594,6 +2058,8 @@
     dockBtn = document.getElementById('liDockBtn');
     collapseBtn = document.getElementById('liCollapseBtn');
     bodyEl = document.getElementById('liBody');
+    presetSelectEl = document.getElementById('liPresetSelect');
+    presetDelBtn = document.getElementById('liPresetDelBtn');
     groupToggleBtn = document.getElementById('liGroupToggleBtn');
     groupToggleLabelEl = document.getElementById('liGroupToggleLabel');
     keepLayoutBtn = document.getElementById('liKeepLayoutBtn');
@@ -1621,6 +2087,16 @@
     resetAllBtn = document.getElementById('liResetAllBtn');
     saveBtn = document.getElementById('liSaveBtn');
     closeBtn = document.getElementById('liCloseBtn');
+
+    renderPresetDropdown();
+
+    presetSelectEl.addEventListener('change', () => {
+      applyPresetById(presetSelectEl.value, { silent: false, persist: true });
+    });
+
+    presetDelBtn.addEventListener('click', () => {
+      deleteActivePreset();
+    });
 
     groupToggleBtn.addEventListener('click', () => {
       groupMode = !groupMode;
@@ -1800,10 +2276,29 @@
     window.addEventListener('pointercancel', onWindowPointerCancel, { capture: true, passive: true });
   }
 
+  function watchAudioPanelOpen() {
+    const panel = document.getElementById('audioPanel');
+    if (!panel || typeof MutationObserver !== 'function') return;
+    const obs = new MutationObserver(() => {
+      if (panel.classList.contains('open')) {
+        bindBarControls();
+        ensureInitialPresetApplied();
+      }
+    });
+    obs.observe(panel, { attributes: true, attributeFilter: ['class'] });
+  }
+
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', watchAudioPanelOpen, { once: true });
+  } else {
+    watchAudioPanelOpen();
+  }
+
   function open() {
     bindBarControls();
     if (!audioPanelEl || !barEl || active) return;
 
+    ensureInitialPresetApplied();
     scanCssColors();
     active = true;
     collapsed = false;
@@ -1828,6 +2323,7 @@
       selectedEl = null;
     }
 
+    renderPresetDropdown();
     refreshGroupPeerHighlights();
     syncKeepLayoutCompensation();
     syncBarUI();
@@ -1872,6 +2368,7 @@
     close,
     isOpen,
     resetAll,
+    applyPreset: applyPresetById,
     buildExportReport
   };
 })(window.APP = window.APP || {});

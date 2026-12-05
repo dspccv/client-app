@@ -4175,7 +4175,7 @@
     }
 
     #audioPanel.inspector-active .audio-panel-scroll {
-      padding-bottom: 340px;
+      padding-bottom: 380px;
     }
 
     #audioPanel.inspector-active input[type="range"] {
@@ -4335,6 +4335,52 @@
 
     .li-body.is-collapsed {
       display: none;
+    }
+
+    .li-preset-row {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .li-preset-select-wrap {
+      flex: 1;
+      min-width: 0;
+      height: 34px;
+    }
+
+    .li-preset-del-btn {
+      width: 34px;
+      height: 34px;
+      border-radius: 10px;
+      background-color: var(--menu-dark);
+      color: var(--rec-red);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+      transition: background-color 0.12s ease, opacity 0.12s ease, transform 0.1s ease;
+    }
+
+    .li-preset-del-btn:active:not(:disabled) {
+      background-color: rgba(240, 93, 98, 0.16);
+      transform: scale(0.93);
+    }
+
+    .li-preset-del-btn:disabled {
+      color: var(--text-disabled);
+      opacity: 0.34;
+      pointer-events: none;
+    }
+
+    .li-preset-del-btn svg {
+      width: 15px;
+      height: 15px;
+      stroke: currentColor;
+      fill: none;
+      stroke-width: 1.9;
+      stroke-linecap: round;
+      stroke-linejoin: round;
     }
 
     .li-mode-row {
@@ -5033,6 +5079,24 @@
           </div>
 
           <div class="li-body" id="liBody">
+            <div class="li-preset-row">
+              <div class="li-select-wrap li-preset-select-wrap">
+                <select class="li-select" id="liPresetSelect" aria-label="Layout preset">
+                  <option value="default">Default</option>
+                </select>
+                <svg class="li-select-chev" viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9"></polyline></svg>
+              </div>
+              <button class="li-preset-del-btn" id="liPresetDelBtn" type="button" title="Delete preset" aria-label="Delete preset" disabled>
+                <svg viewBox="0 0 24 24">
+                  <polyline points="3 6 5 6 21 6"></polyline>
+                  <path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"></path>
+                  <path d="M10 11v6"></path>
+                  <path d="M14 11v6"></path>
+                  <path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"></path>
+                </svg>
+              </button>
+            </div>
+
             <div class="li-mode-row">
               <button class="li-mode-pill is-on" id="liGroupToggleBtn" type="button" aria-pressed="true" title="Apply edits to all text sharing the same CSS">
                 <span id="liGroupToggleLabel">Same CSS</span>
