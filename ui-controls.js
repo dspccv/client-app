@@ -740,6 +740,14 @@
     audioDockBtn.classList.toggle('is-active', isAudio);
     personaDockBtn.classList.toggle('is-active', isPersona);
 
+    if (isAudio && wasAudioDraftDirty) {
+      triggerAudioCloseLaunchRecoil();
+    } else if (!isAudio && audioPanelCloseBtn) {
+      clearTimeout(audioFabLaunchTimer);
+      audioFabLaunchTimer = null;
+      audioPanelCloseBtn.classList.remove('is-launching');
+    }
+
     updateScrollBottomBtn();
   }
 
@@ -1466,6 +1474,10 @@
      ========================================================================= */
   let audioPanelBuilt = false;
   let audioPanelCloseBtn = null;
+  let audioFabCancelBtn = null;
+  let audioFabDoneBtn = null;
+  let wasAudioDraftDirty = false;
+  let audioFabLaunchTimer = null;
   let voicePresetSelectBtn = null;
   let voicePresetSelectLabel = null;
   let presetSettingsAccordionBtn = null;
@@ -2545,11 +2557,68 @@
     }
   }
 
+  function triggerAudioCloseLaunchRecoil() {
+    if (!audioPanelCloseBtn || !audioPanel || !audioPanel.classList.contains('open')) return;
+    audioPanelCloseBtn.classList.remove('is-launching');
+    void audioPanelCloseBtn.offsetWidth;
+    audioPanelCloseBtn.classList.add('is-launching');
+    clearTimeout(audioFabLaunchTimer);
+    audioFabLaunchTimer = setTimeout(() => {
+      audioFabLaunchTimer = null;
+      if (audioPanelCloseBtn) audioPanelCloseBtn.classList.remove('is-launching');
+    }, 420);
+  }
+
+  function cancelVoiceDraftChanges() {
+    if (state.micState !== 'idle') return;
+    closePopover();
+    closeVoicePresetContextMenu();
+    const saved = state.voicePresets && state.voicePresets[state.activeVoicePreset];
+    if (!saved) return;
+    if (saved.ttsId && TTS_MODELS.some((t) => t.id === saved.ttsId)) {
+      state.ttsId = saved.ttsId;
+    }
+    state.voiceDraft = normalizeVoicePreset(saved, saved);
+    state.voiceDraft.ttsId = state.ttsId;
+    APP.tts.ensureValidVoice();
+    syncAudioPanelUI();
+    APP.tts.applyLiveSpeed();
+    scheduleLiveDspRepatch(true);
+    persistSettings(true);
+    showToast('Changes canceled');
+  }
+
+  function saveVoiceDraftChanges() {
+    if (state.micState !== 'idle') return;
+    closePopover();
+    closeVoicePresetContextMenu();
+    const normalized = captureLiveVoiceDraft();
+    state.voiceDraft = normalized;
+    state.voicePresets[state.activeVoicePreset] = normalizeVoicePreset(normalized, normalized);
+    syncAudioPanelUI();
+    persistSettings(true);
+
+    const label = normalized.name || state.activeVoicePreset;
+    showToast(`Saved: ${label}`);
+  }
+
   function syncAudioDirtyBar() {
     const saved = state.voicePresets && state.voicePresets[state.activeVoicePreset];
     const dirty = isVoiceDraftDirty(state.voiceDraft, saved, state.ttsId);
     if (resetVoicePresetBtn) resetVoicePresetBtn.hidden = !dirty;
     if (saveVoicePresetBtn) saveVoicePresetBtn.hidden = !dirty;
+
+    [audioFabCancelBtn, audioFabDoneBtn].forEach((btn) => {
+      if (!btn) return;
+      btn.classList.toggle('is-visible', dirty);
+      btn.setAttribute('aria-hidden', String(!dirty));
+      btn.tabIndex = dirty ? 0 : -1;
+    });
+
+    if (dirty && !wasAudioDraftDirty) {
+      triggerAudioCloseLaunchRecoil();
+    }
+    wasAudioDraftDirty = dirty;
   }
 
   function ensureUnifiedAudioPanelFields() {
@@ -2563,6 +2632,20 @@
       audioPanelCloseBtn.addEventListener('click', () => {
         if (state.micState !== 'idle') return;
         setBottomPanel(null);
+      });
+    }
+    audioFabCancelBtn = document.getElementById('audioFabCancelBtn');
+    if (audioFabCancelBtn) {
+      audioFabCancelBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        cancelVoiceDraftChanges();
+      });
+    }
+    audioFabDoneBtn = document.getElementById('audioFabDoneBtn');
+    if (audioFabDoneBtn) {
+      audioFabDoneBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        saveVoiceDraftChanges();
       });
     }
     voicePresetSelectBtn = document.getElementById('voicePresetSelectBtn');
@@ -3108,22 +3191,7 @@
 
     // Reset button
     if (resetVoicePresetBtn) {
-      resetVoicePresetBtn.addEventListener('click', () => {
-        if (state.micState !== 'idle') return;
-        const saved = state.voicePresets && state.voicePresets[state.activeVoicePreset];
-        if (!saved) return;
-        if (saved.ttsId && TTS_MODELS.some((t) => t.id === saved.ttsId)) {
-          state.ttsId = saved.ttsId;
-        }
-        state.voiceDraft = normalizeVoicePreset(saved, saved);
-        state.voiceDraft.ttsId = state.ttsId;
-        APP.tts.ensureValidVoice();
-        syncAudioPanelUI();
-        APP.tts.applyLiveSpeed();
-        scheduleLiveDspRepatch(true);
-        persistSettings(true);
-        showToast('Changes canceled');
-      });
+      resetVoicePresetBtn.addEventListener('click', cancelVoiceDraftChanges);
     }
   }
 
@@ -3316,17 +3384,7 @@
     scheduleLiveDspRepatch(true);
   });
 
-  saveVoicePresetBtn.addEventListener('click', () => {
-    if (state.micState !== 'idle') return;
-    const normalized = captureLiveVoiceDraft();
-    state.voiceDraft = normalized;
-    state.voicePresets[state.activeVoicePreset] = normalizeVoicePreset(normalized, normalized);
-    syncAudioPanelUI();
-    persistSettings(true);
-
-    const label = normalized.name || state.activeVoicePreset;
-    showToast(`Saved: ${label}`);
-  });
+  saveVoicePresetBtn.addEventListener('click', saveVoiceDraftChanges);
 
   /* =========================================================================
      4C. AI PERSONA PANEL LOGIC

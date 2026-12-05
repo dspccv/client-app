@@ -1961,7 +1961,9 @@
       /* Sticky full-screen close FAB (50x50 like mic button, right edge locked to TTS select text right edge) */
       --voice-close-size: 50px;
       --voice-close-right: var(--voice-select-text-right-edge);
-      --voice-close-bottom: calc(max(49px, calc(var(--safe-bottom) + 23px)) + 106px);
+      --voice-close-bottom: calc(max(49px, calc(var(--safe-bottom) + 23px)) + 76px);
+      /* Satellite FAB travel distance = 2 * diameter (leaves 1 full diameter gap from the close circle) */
+      --voice-fab-offset: calc(var(--voice-close-size) * 2);
     }
 
     /* Non-black gray containers (#1e1f24): dropdown plaque hidden, slider plaque steps to dark gray (#15161a) */
@@ -2161,6 +2163,104 @@
       stroke-width: 1.8;
       stroke-linecap: round;
       stroke-linejoin: round;
+    }
+
+    @keyframes audioFabLaunchRecoil {
+      0% { transform: scale(1); }
+      30% { transform: scale(0.85); }
+      68% { transform: scale(1.07); }
+      100% { transform: scale(1); }
+    }
+
+    .audio-close-fab.is-launching {
+      animation: audioFabLaunchRecoil 0.38s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    @keyframes audioFabPopText {
+      0% { opacity: 0; transform: scale(0.65); }
+      55% { opacity: 1; transform: scale(1.1); }
+      100% { opacity: 1; transform: scale(1); }
+    }
+
+    /* Dirty-state satellite FABs (Cancel up, Done down) launching from behind #audioPanelCloseBtn */
+    .audio-fab-sat {
+      position: absolute;
+      right: var(--voice-close-right);
+      bottom: var(--voice-close-bottom);
+      z-index: 4;
+      width: var(--voice-close-size);
+      height: var(--voice-close-size);
+      min-width: var(--voice-close-size);
+      min-height: var(--voice-close-size);
+      border-radius: 50%;
+      background-color: #000000;
+      color: #ffffff;
+      font-family: var(--font-sans);
+      font-size: 11.5px;
+      font-weight: 600;
+      line-height: 1;
+      letter-spacing: -0.02em;
+      white-space: nowrap;
+      box-shadow:
+        inset 0 0 0 1px rgba(255, 255, 255, 0.24),
+        0 8px 24px rgba(0, 0, 0, 0.84),
+        0 2px 6px rgba(0, 0, 0, 0.55);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      opacity: 0;
+      pointer-events: none;
+      will-change: transform, opacity;
+      transform: translate3d(0, 0, 0) scale(0.32);
+      transition:
+        transform 0.24s cubic-bezier(0.55, 0.06, 0.68, 0.19),
+        opacity 0.16s ease,
+        background-color 0.12s ease;
+    }
+
+    .audio-fab-sat-label {
+      display: inline-block;
+      pointer-events: none;
+    }
+
+    #audioPanel.open .audio-fab-sat.is-visible {
+      opacity: 1;
+      pointer-events: auto;
+      transition:
+        transform 0.48s cubic-bezier(0.34, 1.56, 0.64, 1),
+        opacity 0.18s ease,
+        background-color 0.12s ease;
+    }
+
+    #audioPanel.open .audio-fab-sat.is-visible .audio-fab-sat-label {
+      animation: audioFabPopText 0.42s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    #audioPanel.open .audio-fab-sat.is-cancel.is-visible {
+      transform: translate3d(0, calc(var(--voice-fab-offset) * -1), 0) scale(1);
+    }
+
+    #audioPanel.open .audio-fab-sat.is-done.is-visible {
+      transition-delay: 0.045s, 0.045s, 0s;
+      transform: translate3d(0, var(--voice-fab-offset), 0) scale(1);
+    }
+
+    #audioPanel.open .audio-fab-sat.is-done.is-visible .audio-fab-sat-label {
+      animation-delay: 0.045s;
+    }
+
+    #audioPanel.open .audio-fab-sat.is-cancel.is-visible:active {
+      transition-duration: 0.08s;
+      transition-delay: 0s;
+      background-color: #181a20;
+      transform: translate3d(0, calc(var(--voice-fab-offset) * -1), 0) scale(0.9);
+    }
+
+    #audioPanel.open .audio-fab-sat.is-done.is-visible:active {
+      transition-duration: 0.08s;
+      transition-delay: 0s;
+      background-color: #181a20;
+      transform: translate3d(0, var(--voice-fab-offset), 0) scale(0.9);
     }
 
     .audio-section {
@@ -4219,9 +4319,10 @@
        LAYOUT MODE MICRO-INSPECTOR (DEV TOOL FOR #audioPanel)
        Zero borders & zero outlines (strictly box-shadow + surface contrast)
        ========================================================================== */
-    #audioPanel.inspector-active #audioPanelCloseBtn {
-      opacity: 0;
-      pointer-events: none;
+    #audioPanel.inspector-active #audioPanelCloseBtn,
+    #audioPanel.inspector-active .audio-fab-sat {
+      opacity: 0 !important;
+      pointer-events: none !important;
     }
 
     #audioPanel.inspector-active .audio-panel-scroll {
@@ -5128,6 +5229,10 @@
           </section>
 
         </div>
+
+        <!-- Dirty-state satellite FABs (Cancel up, Done down; emerge from behind #audioPanelCloseBtn) -->
+        <button class="audio-fab-sat is-cancel" id="audioFabCancelBtn" type="button" aria-label="Cancel changes" aria-hidden="true" tabindex="-1"><span class="audio-fab-sat-label">Cancel</span></button>
+        <button class="audio-fab-sat is-done" id="audioFabDoneBtn" type="button" aria-label="Save changes" aria-hidden="true" tabindex="-1"><span class="audio-fab-sat-label">Done</span></button>
 
         <!-- Sticky Full-Screen Exit Button (50x50 pressed-pill circle with X) -->
         <button class="audio-close-fab" id="audioPanelCloseBtn" type="button" aria-label="Закрыть настройки голоса">
