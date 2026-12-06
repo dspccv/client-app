@@ -1593,7 +1593,7 @@
     }
   });
 
-  drawerBackdrop.addEventListener('touchstart', clearWindowSelection, { passive: true });
+  if (drawerBackdrop) drawerBackdrop.addEventListener('touchstart', clearWindowSelection, { passive: true });
 
   /* =========================================================================
      UTILITIES
