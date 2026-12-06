@@ -2298,6 +2298,10 @@
       pointer-events: none;
     }
 
+    .fab-cluster[data-fab-dir="static"] .fab-sat {
+      display: none;
+    }
+
     /* Panel-scoped anchoring for #audioPanel and #personaPanel */
     #audioPanel .fab-cluster,
     #personaPanel .fab-cluster {
@@ -4180,12 +4184,16 @@
       height: 21px;
       stroke: currentColor;
       fill: none;
-      stroke-width: 1.9;
+      stroke-width: 1.55;
       stroke-linecap: round;
       stroke-linejoin: round;
     }
 
-    /* Floating horizontal FAB cluster above iOS keyboard (Reset — Cross — Save) */
+    .ios-text-modal-tool-btn svg * {
+      stroke-width: inherit;
+    }
+
+    /* Floating FAB cluster above iOS keyboard (static cross by default; Cross <- Save for standalone renames) */
     .ios-text-modal-fab {
       --fab-offset: 80px;
       z-index: 95;
@@ -4202,6 +4210,10 @@
       opacity: 1;
       visibility: visible;
       transition: opacity 0.16s ease, visibility 0s linear 0s;
+    }
+
+    .ios-text-modal-fab .fab-sat[data-slot="2"] {
+      --fab-delay: 0.02s;
     }
 
     .ios-text-modal-fab:not(.open) .fab-main,
@@ -5695,8 +5707,7 @@
         </div>
       </div>
     </div>
-    <div class="fab-cluster ios-text-modal-fab" id="textEditorFabCluster" data-fab-dir="horizontal-right" aria-hidden="true">
-      <button class="fab-sat" id="textEditorResetBtn" data-slot="1" type="button" aria-label="Reset changes" aria-hidden="true" tabindex="-1"><span class="fab-sat-label">Reset</span></button>
+    <div class="fab-cluster ios-text-modal-fab" id="textEditorFabCluster" data-fab-dir="static" aria-hidden="true">
       <button class="fab-sat" id="textEditorSaveBtn" data-slot="2" type="button" aria-label="Save changes" aria-hidden="true" tabindex="-1"><span class="fab-sat-label">Save</span></button>
       <button class="fab-main" id="textEditorCloseBtn" type="button" aria-label="Закрыть редактор">
         <svg viewBox="0 0 32 32" aria-hidden="true">

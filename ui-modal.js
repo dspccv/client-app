@@ -26,9 +26,11 @@
   });
 
   const MULTILINE_FIELD_TYPES = new Set(['instructions', 'script']);
+  const CONFIRM_SAVE_FIELD_TYPES = new Set(['presetName', 'chatTitle', 'folderName', 'personaName']);
   const TEXTAREA_MIN_H = 132;
   const TEXTAREA_MAX_CAP_H = 320;
   const FAB_SIZE = 50;
+  const FORM_DROP_HALF_FAB = Math.round(FAB_SIZE / 2);
 
   const appShell = document.getElementById('appShell');
   const backdropEl = document.getElementById('textEditorBackdrop');
@@ -41,7 +43,6 @@
   const copyBtn = document.getElementById('textEditorCopyBtn');
   const pasteBtn = document.getElementById('textEditorPasteBtn');
   const fabClusterEl = document.getElementById('textEditorFabCluster');
-  const resetBtn = document.getElementById('textEditorResetBtn');
   const saveBtn = document.getElementById('textEditorSaveBtn');
   const closeBtn = document.getElementById('textEditorCloseBtn');
   const toastEl = document.getElementById('toast');
@@ -51,6 +52,9 @@
   let vvListenerBound = false;
   let syncTimers = [];
   let inertedEls = [];
+  let cachedKbHeight = 0;
+  let cachedKbWidth = 0;
+  let clipboardKnownEmpty = false;
 
   if (clearBtn) clearBtn.innerHTML = FALLBACK_CLEAR_ICON;
   if (copyBtn) copyBtn.innerHTML = ICONS.copy || FALLBACK_COPY_ICON;
@@ -82,13 +86,39 @@
 
   function setFabExpanded(expanded) {
     if (!fabClusterEl) return;
-    const isExp = Boolean(expanded);
+    const isExp = Boolean(expanded && activeSession && activeSession.confirmSave);
     fabClusterEl.classList.toggle('is-expanded', isExp);
-    [resetBtn, saveBtn].forEach((btn) => {
-      if (!btn) return;
-      btn.setAttribute('aria-hidden', String(!isExp));
-      btn.tabIndex = isExp ? 0 : -1;
-    });
+    if (saveBtn) {
+      saveBtn.setAttribute('aria-hidden', String(!isExp));
+      saveBtn.tabIndex = isExp ? 0 : -1;
+    }
+  }
+
+  function syncPasteBtnState() {
+    if (!pasteBtn) return;
+    const apiAvailable = Boolean(navigator.clipboard && typeof navigator.clipboard.readText === 'function');
+    pasteBtn.disabled = !apiAvailable || clipboardKnownEmpty;
+  }
+
+  async function probeClipboardIfPermitted() {
+    if (!navigator.clipboard || typeof navigator.clipboard.readText !== 'function') {
+      syncPasteBtnState();
+      return;
+    }
+    if (!navigator.permissions || typeof navigator.permissions.query !== 'function') {
+      syncPasteBtnState();
+      return;
+    }
+    try {
+      const perm = await navigator.permissions.query({ name: 'clipboard-read' });
+      if (perm && perm.state === 'granted') {
+        const txt = await navigator.clipboard.readText();
+        clipboardKnownEmpty = typeof txt !== 'string' || txt.length === 0;
+        syncPasteBtnState();
+      }
+    } catch (_) {
+      // iOS Safari does not expose silent clipboard-read permission queries
+    }
   }
 
   function setBackgroundInert(active) {
@@ -171,24 +201,45 @@
     if (copyBtn) {
       copyBtn.disabled = !hasText;
     }
+    syncPasteBtnState();
+
     if (saveBtn) {
       const checkVal = activeSession.trim ? raw.trim() : raw;
       const canSave = activeSession.allowEmpty || checkVal.length > 0;
       saveBtn.disabled = !canSave;
     }
 
-    setFabExpanded(isDirty);
+    setFabExpanded(activeSession.confirmSave && isDirty);
 
     if (activeSession.multiline) {
       autoSizeTextarea();
     }
   }
 
+  function applyModalLayoutMetrics(fabTop, modalBottomY, maxTaH) {
+    if (fabClusterEl) {
+      fabClusterEl.style.setProperty('--modal-fab-top', `${fabTop}px`);
+    }
+    if (modalEl) {
+      modalEl.style.setProperty('--modal-bottom-y', `${modalBottomY}px`);
+      if (activeSession && activeSession.multiline && Number.isFinite(maxTaH)) {
+        activeSession.maxTaH = maxTaH;
+        modalEl.style.setProperty('--modal-textarea-max-h', `${maxTaH}px`);
+        autoSizeTextarea(maxTaH);
+      } else {
+        if (activeSession) activeSession.maxTaH = null;
+        modalEl.style.removeProperty('--modal-textarea-max-h');
+        if (textareaEl) textareaEl.style.height = '';
+      }
+    }
+  }
+
   function syncModalPosition() {
     if (!activeSession || !modalEl) return;
     const vv = window.visualViewport;
-    const shellRect = appShell ? appShell.getBoundingClientRect() : { top: 0, height: window.innerHeight };
-    const shellH = Math.max(1, shellRect.height || window.innerHeight);
+    const shellRect = appShell ? appShell.getBoundingClientRect() : { top: 0, width: window.innerWidth, height: window.innerHeight };
+    const shellW = Math.max(1, Math.round(shellRect.width || window.innerWidth));
+    const shellH = Math.max(1, Math.round(shellRect.height || window.innerHeight));
 
     let visTop = 0;
     let visH = shellH;
@@ -197,34 +248,77 @@
       visH = Math.min(shellH - visTop, vv.height);
     }
 
-    const topSafe = Math.max(12, Math.ceil(getTopSafeInsetPx()) + 8);
     const kbHeight = Math.max(0, Math.round(shellH - (visTop + visH)));
     const kbOpen = kbHeight > 100;
-    const fabBottomGap = kbOpen ? 14 : 28;
-    const fabTop = Math.max(topSafe + 120, Math.round(visTop + visH - fabBottomGap - FAB_SIZE));
+    const field = getActiveField();
+    const isFieldFocused = Boolean(field && document.activeElement === field);
 
-    if (fabClusterEl) {
-      fabClusterEl.style.setProperty('--modal-fab-top', `${fabTop}px`);
+    // Keep fixed coordinates when iOS keyboard is dismissed via "Done" (unless orientation changes)
+    const locked = activeSession.lockedLayout;
+    if (locked) {
+      const orientationChanged =
+        Math.abs(shellW - locked.shellW) > 40 ||
+        Math.abs(shellH - locked.shellH) > 40;
+      if (orientationChanged) {
+        activeSession.lockedLayout = null;
+      } else if (locked.fromKb) {
+        if (!kbOpen || !isFieldFocused) {
+          return;
+        }
+        if (Math.abs(kbHeight - locked.kbHeight) < 6) {
+          return;
+        }
+      }
     }
 
-    const availTop = topSafe;
-    const modalBottomY = Math.max(availTop + 100, fabTop - 12);
-    const availH = Math.max(96, modalBottomY - availTop);
-    modalEl.style.setProperty('--modal-bottom-y', `${modalBottomY}px`);
+    if (kbOpen && isFieldFocused) {
+      cachedKbHeight = kbHeight;
+      cachedKbWidth = shellW;
+    }
 
-    if (activeSession.multiline) {
-      const maxTaH = Math.max(76, Math.min(Math.floor(availH - 84), TEXTAREA_MAX_CAP_H));
-      activeSession.maxTaH = maxTaH;
-      modalEl.style.setProperty('--modal-textarea-max-h', `${maxTaH}px`);
-      autoSizeTextarea(maxTaH);
-    } else {
-      activeSession.maxTaH = null;
-      modalEl.style.removeProperty('--modal-textarea-max-h');
-      if (textareaEl) textareaEl.style.height = '';
+    const topSafe = Math.max(12, Math.ceil(getTopSafeInsetPx()) + 8);
+    const hasCachedKb = cachedKbHeight > 100 && Math.abs(cachedKbWidth - shellW) < 40;
+    const effectiveKbOpen = kbOpen || hasCachedKb;
+    const effectiveVisBottom = kbOpen
+      ? (visTop + visH)
+      : (hasCachedKb ? Math.max(topSafe + 180, shellH - cachedKbHeight) : (visTop + visH));
+
+    // Cross coordinates remain untouched; form (title + text box + icons) shifts down by half the cross diameter
+    const fabBottomGap = effectiveKbOpen ? 14 : 28;
+    const fabTop = Math.max(topSafe + 120, Math.round(effectiveVisBottom - fabBottomGap - FAB_SIZE));
+    const availTop = topSafe;
+    const modalBottomY = Math.max(availTop + 100, fabTop - 12 + FORM_DROP_HALF_FAB);
+    const availH = Math.max(96, modalBottomY - availTop);
+    const maxTaH = activeSession.multiline
+      ? Math.max(76, Math.min(Math.floor(availH - 84), TEXTAREA_MAX_CAP_H))
+      : null;
+
+    applyModalLayoutMetrics(fabTop, modalBottomY, maxTaH);
+
+    if (kbOpen && isFieldFocused) {
+      activeSession.lockedLayout = {
+        fromKb: true,
+        kbHeight,
+        shellW,
+        shellH,
+        fabTop,
+        modalBottomY,
+        maxTaH
+      };
+    } else if (hasCachedKb && !activeSession.lockedLayout) {
+      activeSession.lockedLayout = {
+        fromKb: true,
+        kbHeight: cachedKbHeight,
+        shellW,
+        shellH,
+        fabTop,
+        modalBottomY,
+        maxTaH
+      };
     }
 
     if (!activeSession.userInteracted) {
-      applyInitialCaretAndScroll(getActiveField(), activeSession.multiline);
+      applyInitialCaretAndScroll(field, activeSession.multiline);
     }
   }
 
@@ -309,19 +403,41 @@
     }
   }
 
-  function commitSave() {
-    if (!activeSession) return;
+  function readNormalizedValue() {
+    if (!activeSession) return null;
     const field = getActiveField();
     let val = field ? String(field.value || '') : '';
     if (activeSession.trim) val = val.trim();
     if (activeSession.maxLength && val.length > activeSession.maxLength) {
       val = val.slice(0, activeSession.maxLength);
     }
+    return val;
+  }
+
+  function commitSave() {
+    if (!activeSession) return;
+    const val = readNormalizedValue();
+    if (val === null) return;
     if (!activeSession.allowEmpty && val.length === 0) return;
     finishSession(val);
   }
 
   function close() {
+    if (!activeSession) return;
+    // Static-cross mode applies any edits directly on close; parent screen owns Save/Cancel
+    if (!activeSession.confirmSave) {
+      const val = readNormalizedValue();
+      if (val === null || val === activeSession.initialValue) {
+        finishSession(null);
+        return;
+      }
+      if (!activeSession.allowEmpty && val.length === 0) {
+        finishSession(null);
+        return;
+      }
+      finishSession(val);
+      return;
+    }
     finishSession(null);
   }
 
@@ -344,6 +460,9 @@
 
     const fieldType = typeof o.fieldType === 'string' && o.fieldType.trim() ? o.fieldType.trim() : 'default';
     const multiline = o.multiline !== undefined ? Boolean(o.multiline) : MULTILINE_FIELD_TYPES.has(fieldType);
+    const confirmSave = o.confirmSave !== undefined
+      ? Boolean(o.confirmSave)
+      : (CONFIRM_SAVE_FIELD_TYPES.has(fieldType) || !multiline);
     const maxLength = typeof o.maxLength === 'number' && Number.isFinite(o.maxLength) && o.maxLength > 0
       ? Math.floor(o.maxLength)
       : null;
@@ -354,7 +473,6 @@
     const initialValue = maxLength ? rawInitial.slice(0, maxLength) : rawInitial;
     const placeholder = typeof o.placeholder === 'string' ? o.placeholder : (multiline ? 'Enter text...' : 'Name');
     const saveLabel = typeof o.saveLabel === 'string' && o.saveLabel.trim() ? o.saveLabel.trim() : 'Save';
-    const resetLabel = typeof o.resetLabel === 'string' && o.resetLabel.trim() ? o.resetLabel.trim() : 'Reset';
 
     if (titleEl) titleEl.textContent = title;
     if (saveBtn) {
@@ -362,10 +480,8 @@
       if (lbl) lbl.textContent = saveLabel;
       else saveBtn.textContent = saveLabel;
     }
-    if (resetBtn) {
-      const lbl = resetBtn.querySelector('.fab-sat-label');
-      if (lbl) lbl.textContent = resetLabel;
-      else resetBtn.textContent = resetLabel;
+    if (fabClusterEl) {
+      fabClusterEl.dataset.fabDir = confirmSave ? 'horizontal-right' : 'static';
     }
 
     modalEl.classList.toggle('is-multiline', multiline);
@@ -395,12 +511,14 @@
         fieldType,
         title,
         multiline,
+        confirmSave,
         maxLength,
         trim,
         allowEmpty,
         initialValue,
         userInteracted: false,
         maxTaH: null,
+        lockedLayout: null,
         resolve
       };
 
@@ -418,6 +536,7 @@
       syncFieldUiState();
       syncModalPosition();
       bindViewportSync();
+      probeClipboardIfPermitted();
 
       // Synchronous focus inside the tap gesture so iOS Safari opens the keyboard immediately
       try { activeField.focus({ preventScroll: true }); } catch (_) {
@@ -426,19 +545,6 @@
       applyInitialCaretAndScroll(activeField, multiline);
       scheduleModalSync();
     });
-  }
-
-  function handleResetClick() {
-    if (!activeSession) return;
-    const field = getActiveField();
-    if (!field) return;
-    field.value = activeSession.initialValue;
-    activeSession.userInteracted = false;
-    syncFieldUiState();
-    try { field.focus({ preventScroll: true }); } catch (_) {
-      try { field.focus(); } catch (_) {}
-    }
-    applyInitialCaretAndScroll(field, activeSession.multiline);
   }
 
   async function handleCopyClick() {
@@ -463,6 +569,8 @@
     }
 
     if (copied) {
+      clipboardKnownEmpty = false;
+      syncPasteBtnState();
       if (copyBtn) {
         copyBtn.classList.add('is-done');
         copyBtn.innerHTML = ICONS.check || FALLBACK_CHECK_ICON;
@@ -480,21 +588,26 @@
   }
 
   async function handlePasteClick() {
-    if (!activeSession) return;
+    if (!activeSession || (pasteBtn && pasteBtn.disabled)) return;
     const field = getActiveField();
     if (!field) return;
 
     if (!navigator.clipboard || typeof navigator.clipboard.readText !== 'function') {
-      if (showToast) showToast('Буфер обмена недоступен');
+      clipboardKnownEmpty = true;
+      syncPasteBtnState();
       return;
     }
 
     try {
       let clipText = await navigator.clipboard.readText();
       if (typeof clipText !== 'string' || clipText.length === 0) {
-        if (showToast) showToast('Буфер обмена пуст');
+        clipboardKnownEmpty = true;
+        syncPasteBtnState();
         return;
       }
+      clipboardKnownEmpty = false;
+      syncPasteBtnState();
+
       if (!activeSession.multiline) {
         clipText = clipText.replace(/[\r\n]+/g, ' ');
       }
@@ -520,7 +633,7 @@
       } catch (_) {}
       if (showToast) showToast('Вставлено');
     } catch (_) {
-      if (showToast) showToast('Нет доступа к буферу обмена');
+      // User dismissed iOS Paste prompt or clipboard access was denied
     }
   }
 
@@ -551,13 +664,6 @@
     closeBtn.addEventListener('click', (e) => {
       e.stopPropagation();
       close();
-    });
-  }
-  if (resetBtn) {
-    keepKeyboardOpenOnPointerDown(resetBtn);
-    resetBtn.addEventListener('click', (e) => {
-      e.stopPropagation();
-      handleResetClick();
     });
   }
   if (saveBtn) {
@@ -610,6 +716,28 @@
       }
     });
   }
+
+  // Re-enable Paste if user copies/cuts anywhere or returns from another app
+  ['copy', 'cut'].forEach((ev) => {
+    document.addEventListener(ev, () => {
+      clipboardKnownEmpty = false;
+      syncPasteBtnState();
+    }, true);
+  });
+
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible') {
+      clipboardKnownEmpty = false;
+      syncPasteBtnState();
+      if (activeSession) probeClipboardIfPermitted();
+    }
+  });
+
+  window.addEventListener('focus', () => {
+    clipboardKnownEmpty = false;
+    syncPasteBtnState();
+    if (activeSession) probeClipboardIfPermitted();
+  });
 
   document.addEventListener('keydown', (e) => {
     if (e.key === 'Escape' && activeSession) {
