@@ -3,10 +3,9 @@
 
   const { state, dom, cfg, core, bus } = APP;
   const {
-    appShell, chatFeed, balanceAccordionBtn, balanceAccordionCollapse, balanceBtnVal,
+    chatFeed, balanceAccordionBtn, balanceAccordionCollapse, balanceBtnVal,
     statsPanel, orKeyInput, customUrlInput, elevenKeyInput,
-    ctxBackdrop, ctxMenu, drawer, drawerBackdrop,
-    chatListEl, selCountBadge, bulkDeleteBtn
+    drawer, chatListEl
   } = dom;
   const { TTS_MODELS, STT_MODELS, ICONS } = cfg;
   const {
@@ -15,6 +14,19 @@
     createNewChatObject, escapeHtml, pluralChats,
     sortChatsPinnedFirst, clearWindowSelection
   } = core;
+
+  const drawerPanelScroll = document.getElementById('drawerPanelScroll');
+  const closeDrawerBtn = document.getElementById('closeDrawerBtn');
+  const drawerFabCluster = document.getElementById('drawerFabCluster');
+  const drawerFabPinBtn = document.getElementById('drawerFabPinBtn');
+  const drawerFabRenameBtn = document.getElementById('drawerFabRenameBtn');
+  const drawerFabDeleteBtn = document.getElementById('drawerFabDeleteBtn');
+  const selectAllBtn = document.getElementById('selectAllBtn');
+  const deselectAllBtn = document.getElementById('deselectAllBtn');
+  const apiAccordionBtn = document.getElementById('apiAccordionBtn');
+  const apiAccordionCollapse = document.getElementById('apiAccordionCollapse');
+  const newChatBtn = document.getElementById('btn-new-chat');
+  const menuBtn = document.getElementById('btn-menu');
 
   function syncBalanceButtonUI() {
     if (!balanceBtnVal) return;
@@ -55,7 +67,6 @@
     const freeLimit = APP.chat.getDailyFreeQuotaLimit();
     const globalRst = APP.chat.getResetCountdownHHMM();
 
-    // Key spend limit sub-line (only if limited key like $4)
     let keyLimitSubHtml = '';
     if (state.keyInfo.limit !== null && state.keyInfo.limitRemaining !== null) {
       keyLimitSubHtml = `<div class="stats-balance-lbl" style="margin-top:2px;">Лимит ключа: $${formatUsd3(state.keyInfo.limitRemaining)} / $${formatUsd3(state.keyInfo.limit)}</div>`;
@@ -65,14 +76,12 @@
       keyLimitSubHtml = `<div class="stats-balance-lbl" style="margin-top:2px;color:#f2b8bc;">${escapeHtml(state.balanceError)}</div>`;
     }
 
-    // 24h spend: prefer real local sum; if OpenRouter reports higher daily usage on the key, show it as subtle hint
     const dailySpendText = `$${formatUsd3(totalCost24h)}`;
     const apiDailyHint =
       typeof state.keyInfo.usageDaily === 'number' && state.keyInfo.usageDaily > totalCost24h + 0.0005
         ? `<div class="stats-balance-lbl" style="font-size:11px;">API день: $${formatUsd3(state.keyInfo.usageDaily)}</div>`
         : '';
 
-    // Build full list of ALL models in selectors (Chat Gemini, TTS, STT)
     const chatRows = [];
     const seenChatIds = new Set();
     (state.chatModels || []).forEach((m) => {
@@ -89,7 +98,7 @@
         cost: u.cost
       });
     });
-    // Include any chat model used in last 24h that isn't currently in chatModels
+
     Object.values(byKey).forEach((u) => {
       if (u.type === 'chat' && !seenChatIds.has(u.modelId)) {
         chatRows.push({
@@ -105,7 +114,6 @@
       }
     });
 
-    // Sort active (used in 24h) models to top of Chat list, preserving selector order within each group
     chatRows.sort((a, b) => {
       const aUsed = a.requests > 0 || a.tokens > 0 || a.cost > 0 ? 1 : 0;
       const bUsed = b.requests > 0 || b.tokens > 0 || b.cost > 0 ? 1 : 0;
@@ -246,15 +254,61 @@
   }
 
   /* =========================================================================
-     5. LEFT DRAWER: API KEYS PERSISTENCE, SILENT SWITCH, SWIPE-SELECT, PIN
+     5. FULL-SCREEN MENU DRAWER: API KEYS, BILLING, SELECTION & FAB ACTIONS
      ========================================================================= */
   let keyReloadTimer = null;
   let lastFetchedOrKey = '';
+  let fabActionsExpanded = false;
+  let fabRecoilTimer = null;
+
+  function triggerDrawerFabRecoil() {
+    if (!closeDrawerBtn) return;
+    closeDrawerBtn.classList.remove('is-launching');
+    void closeDrawerBtn.offsetWidth;
+    closeDrawerBtn.classList.add('is-launching');
+    clearTimeout(fabRecoilTimer);
+    fabRecoilTimer = setTimeout(() => {
+      closeDrawerBtn.classList.remove('is-launching');
+    }, 420);
+  }
+
+  function getSelectedChatsInOrder() {
+    if (!state.selectedChatIds || state.selectedChatIds.size === 0) return [];
+    return state.chats.filter((c) => state.selectedChatIds.has(c.id));
+  }
+
+  function syncDrawerFabMeta() {
+    const selected = getSelectedChatsInOrder();
+    const allPinned = selected.length > 0 && selected.every((c) => Boolean(c.pinned));
+    if (drawerFabPinBtn) {
+      drawerFabPinBtn.setAttribute('aria-label', allPinned ? 'Unpin selected chats' : 'Pin selected chats');
+    }
+  }
+
+  function setDrawerFabExpanded(expanded, opts = {}) {
+    const isDrawerOpen = Boolean(drawer && drawer.classList.contains('open'));
+    const next = Boolean(expanded && isDrawerOpen && state.selectedChatIds.size > 0);
+    const wasExpanded = fabActionsExpanded;
+    fabActionsExpanded = next;
+
+    if (drawerFabCluster) {
+      drawerFabCluster.classList.toggle('is-expanded', next);
+    }
+
+    [drawerFabPinBtn, drawerFabRenameBtn, drawerFabDeleteBtn].forEach((btn) => {
+      if (!btn) return;
+      btn.setAttribute('aria-hidden', String(!next));
+      btn.tabIndex = next ? 0 : -1;
+    });
+
+    syncDrawerFabMeta();
+
+    if (next && !wasExpanded && !opts.silent) {
+      triggerDrawerFabRecoil();
+    }
+  }
 
   function syncDrawerSettingsUI() {
-    document.querySelectorAll('#providerSwitch .seg-btn').forEach((b) => {
-      b.classList.toggle('active', b.dataset.provider === state.provider);
-    });
     if (orKeyInput && orKeyInput.value !== state.apiKeys.openrouter) {
       orKeyInput.value = state.apiKeys.openrouter || '';
     }
@@ -322,47 +376,55 @@
     });
   }
 
-  document.getElementById('btn-new-chat').addEventListener('click', () => {
-    if (state.micState !== 'idle') return;
-    APP.ui.closePopover();
-    closeContextMenu();
-    APP.ui.setBottomPanel(null);
-    state.editingMsgId = null;
-    state.editingMsgDraft = '';
-    APP.tts.stop();
-    APP.chat.abort(false, true);
-    if (state.activeChatId && chatFeed) {
-      recordChatScrollPosition(state.activeChatId, chatFeed.scrollTop, true);
-    }
-    const existingEmpty = state.chats.find((c) => c.messages.length === 0);
-    if (existingEmpty) {
-      state.activeChatId = existingEmpty.id;
-    } else {
-      const fresh = createNewChatObject();
-      state.chats.unshift(fresh);
-      sortChatsPinnedFirst();
-      state.activeChatId = fresh.id;
-      persistChat(fresh);
-    }
-    saveNavState();
-    persistSettings(true);
-    APP.feed.render(false, { restoreScroll: true });
-    showToast('Открыт новый чат');
-  });
+  if (newChatBtn) {
+    newChatBtn.addEventListener('click', () => {
+      if (state.micState !== 'idle') return;
+      APP.ui.closePopover();
+      APP.ui.setBottomPanel(null);
+      state.editingMsgId = null;
+      state.editingMsgDraft = '';
+      APP.tts.stop();
+      APP.chat.abort(false, true);
+      if (state.activeChatId && chatFeed) {
+        recordChatScrollPosition(state.activeChatId, chatFeed.scrollTop, true);
+      }
+      const existingEmpty = state.chats.find((c) => c.messages.length === 0);
+      if (existingEmpty) {
+        state.activeChatId = existingEmpty.id;
+      } else {
+        const fresh = createNewChatObject();
+        state.chats.unshift(fresh);
+        sortChatsPinnedFirst();
+        state.activeChatId = fresh.id;
+        persistChat(fresh);
+      }
+      saveNavState();
+      persistSettings(true);
+      APP.feed.render(false, { restoreScroll: true });
+      showToast('Открыт новый чат');
+    });
+  }
 
   function openDrawer() {
     if (state.micState !== 'idle') return;
     APP.ui.closePopover();
-    closeContextMenu();
     APP.ui.setBottomPanel(null);
     if (document.activeElement && document.activeElement.blur) {
       document.activeElement.blur();
     }
     clearWindowSelection();
+
+    state.selectedChatIds.clear();
+    state.renamingChatId = null;
+    fabActionsExpanded = false;
+
     document.body.classList.add('drawer-open');
-    drawer.classList.add('open');
-    drawerBackdrop.classList.add('open');
-    drawer.setAttribute('aria-hidden', 'false');
+    if (drawer) {
+      drawer.classList.add('open');
+      drawer.setAttribute('aria-hidden', 'false');
+    }
+    setDrawerFabExpanded(false, { silent: true });
+
     syncDrawerSettingsUI();
     syncBalanceButtonUI();
     if (state.balanceAccordionOpen) {
@@ -376,36 +438,27 @@
   function closeDrawer() {
     stopStatsTickTimer();
     endDragSelect();
-    closeContextMenu();
+    state.selectedChatIds.clear();
     state.renamingChatId = null;
+    setDrawerFabExpanded(false, { silent: true });
     document.body.classList.remove('drawer-open');
-    drawer.classList.remove('open');
-    drawerBackdrop.classList.remove('open');
-    drawer.setAttribute('aria-hidden', 'true');
+    if (drawer) {
+      drawer.classList.remove('open');
+      drawer.setAttribute('aria-hidden', 'true');
+    }
   }
 
-  document.getElementById('btn-menu').addEventListener('click', openDrawer);
-  document.getElementById('closeDrawerBtn').addEventListener('click', closeDrawer);
-  drawerBackdrop.addEventListener('click', closeDrawer);
+  if (menuBtn) menuBtn.addEventListener('click', openDrawer);
+  if (closeDrawerBtn) closeDrawerBtn.addEventListener('click', closeDrawer);
 
-  document.querySelectorAll('#providerSwitch .seg-btn').forEach((btn) => {
-    btn.addEventListener('click', () => {
+  if (apiAccordionBtn && apiAccordionCollapse) {
+    apiAccordionBtn.addEventListener('click', () => {
       if (state.micState !== 'idle') return;
-      document.querySelectorAll('#providerSwitch .seg-btn').forEach((b) => b.classList.remove('active'));
-      btn.classList.add('active');
-      state.provider = btn.dataset.provider;
-      persistSettings(true);
+      const isOpen = apiAccordionBtn.classList.toggle('open');
+      apiAccordionCollapse.classList.toggle('open', isOpen);
+      apiAccordionBtn.setAttribute('aria-expanded', String(isOpen));
     });
-  });
-
-  const apiAccordionBtn = document.getElementById('apiAccordionBtn');
-  const apiAccordionCollapse = document.getElementById('apiAccordionCollapse');
-  apiAccordionBtn.addEventListener('click', () => {
-    if (state.micState !== 'idle') return;
-    const isOpen = apiAccordionBtn.classList.toggle('open');
-    apiAccordionCollapse.classList.toggle('open', isOpen);
-    apiAccordionBtn.setAttribute('aria-expanded', String(isOpen));
-  });
+  }
 
   if (balanceAccordionBtn && balanceAccordionCollapse) {
     balanceAccordionBtn.addEventListener('click', () => {
@@ -432,180 +485,152 @@
     });
   });
 
-  function syncBulkToolbarUI() {
-    const count = state.selectedChatIds.size;
-    selCountBadge.textContent = String(count);
-    selCountBadge.classList.toggle('visible', count > 0);
-    bulkDeleteBtn.classList.toggle('has-selection', count > 0);
-  }
-
   function applyChatSelection(chatId, shouldSelect) {
     if (!chatId) return;
     const already = state.selectedChatIds.has(chatId);
-    if (already === shouldSelect) return;
+    if (already !== shouldSelect) {
+      if (shouldSelect) state.selectedChatIds.add(chatId);
+      else state.selectedChatIds.delete(chatId);
 
-    if (shouldSelect) state.selectedChatIds.add(chatId);
-    else state.selectedChatIds.delete(chatId);
-
-    const rowEl = chatListEl.querySelector(`.chat-item[data-chat-id="${chatId}"]`);
-    if (rowEl) {
-      rowEl.classList.toggle('selected', shouldSelect);
-      const checkCol = rowEl.querySelector('.chat-check-col');
-      if (checkCol) checkCol.setAttribute('aria-checked', String(shouldSelect));
+      const rowEl = chatListEl.querySelector(`.chat-item[data-chat-id="${chatId}"]`);
+      if (rowEl) {
+        rowEl.classList.toggle('selected', shouldSelect);
+        const checkCol = rowEl.querySelector('.chat-check-col');
+        if (checkCol) checkCol.setAttribute('aria-checked', String(shouldSelect));
+      }
     }
-    syncBulkToolbarUI();
+
+    setDrawerFabExpanded(state.selectedChatIds.size > 0);
   }
 
-  bulkDeleteBtn.addEventListener('click', () => {
-    if (state.micState !== 'idle' || state.selectedChatIds.size === 0) return;
-
-    closeContextMenu();
-    const idsToDelete = Array.from(state.selectedChatIds);
-    const removedCount = idsToDelete.length;
-    const activeWasDeleted = state.selectedChatIds.has(state.activeChatId);
-
-    state.chats = state.chats.filter((c) => !state.selectedChatIds.has(c.id));
-    idsToDelete.forEach((delId) => {
-      if (state.chatScrollPositions) delete state.chatScrollPositions[delId];
+  if (selectAllBtn) {
+    selectAllBtn.addEventListener('click', () => {
+      if (state.micState !== 'idle') return;
+      state.chats.forEach((c) => applyChatSelection(c.id, true));
+      setDrawerFabExpanded(state.selectedChatIds.size > 0);
     });
-    state.selectedChatIds.clear();
-    idbDeleteMany('chats', idsToDelete);
+  }
 
-    if (activeWasDeleted) {
-      APP.tts.stop();
-      APP.chat.abort(false, true);
-      if (state.chats.length === 0) {
-        const fresh = createNewChatObject();
-        state.chats.push(fresh);
-        state.activeChatId = fresh.id;
-        persistChat(fresh);
+  if (deselectAllBtn) {
+    deselectAllBtn.addEventListener('click', () => {
+      if (state.micState !== 'idle') return;
+      Array.from(state.selectedChatIds).forEach((id) => applyChatSelection(id, false));
+      setDrawerFabExpanded(false);
+    });
+  }
+
+  /* =========================================================================
+     FAB SATELLITE ACTIONS (Delete | Rename | Pin)
+     ========================================================================= */
+  if (drawerFabDeleteBtn) {
+    drawerFabDeleteBtn.addEventListener('click', () => {
+      if (state.micState !== 'idle' || state.selectedChatIds.size === 0) return;
+
+      const idsToDelete = Array.from(state.selectedChatIds);
+      const removedCount = idsToDelete.length;
+      const activeWasDeleted = state.selectedChatIds.has(state.activeChatId);
+
+      state.chats = state.chats.filter((c) => !state.selectedChatIds.has(c.id));
+      idsToDelete.forEach((delId) => {
+        if (state.chatScrollPositions) delete state.chatScrollPositions[delId];
+      });
+      state.selectedChatIds.clear();
+      idbDeleteMany('chats', idsToDelete);
+
+      setDrawerFabExpanded(false);
+
+      if (activeWasDeleted) {
+        APP.tts.stop();
+        APP.chat.abort(false, true);
+        if (state.chats.length === 0) {
+          const fresh = createNewChatObject();
+          state.chats.push(fresh);
+          state.activeChatId = fresh.id;
+          persistChat(fresh);
+        } else {
+          state.activeChatId = state.chats[0].id;
+        }
+        saveNavState();
+        persistSettings(true);
+        APP.feed.render(false, { restoreScroll: true });
       } else {
-        state.activeChatId = state.chats[0].id;
+        saveNavState();
       }
-      saveNavState();
-      persistSettings(true);
-      APP.feed.render(false, { restoreScroll: true });
-    } else {
-      saveNavState();
-    }
 
-    renderChatList();
-    showToast(`Удалено: ${pluralChats(removedCount)}`);
-  });
-
-  document.getElementById('selectAllBtn').addEventListener('click', () => {
-    if (state.micState !== 'idle') return;
-    state.chats.forEach((c) => applyChatSelection(c.id, true));
-  });
-
-  document.getElementById('deselectAllBtn').addEventListener('click', () => {
-    if (state.micState !== 'idle') return;
-    Array.from(state.selectedChatIds).forEach((id) => applyChatSelection(id, false));
-  });
-
-  function closeContextMenu() {
-    state.contextMenuChatId = null;
-    ctxMenu.classList.remove('open', 'drop-up');
-    ctxBackdrop.classList.remove('visible');
-    chatListEl.querySelectorAll('.chat-item.context-highlight').forEach((el) => {
-      el.classList.remove('context-highlight');
-    });
-  }
-
-  function renderContextMenuContent(chat) {
-    const isPinned = Boolean(chat.pinned);
-    ctxMenu.innerHTML = `
-      <button class="ctx-item" id="ctxRenameBtn" role="menuitem">
-        <span class="ctx-item-left">
-          ${ICONS.editPencil}
-          <span>Переименовать</span>
-        </span>
-      </button>
-      <button class="ctx-item ${isPinned ? 'is-pinned' : ''}" id="ctxPinBtn" role="menuitemcheckbox" aria-checked="${isPinned}">
-        <span class="ctx-item-left">
-          ${ICONS.pushpin}
-          <span>Pin</span>
-        </span>
-        <span class="ctx-pin-box">${ICONS.check}</span>
-      </button>
-    `;
-
-    document.getElementById('ctxRenameBtn').addEventListener('click', (e) => {
-      e.stopPropagation();
-      const targetId = chat.id;
-      closeContextMenu();
-      startInlineRename(targetId);
-    });
-
-    document.getElementById('ctxPinBtn').addEventListener('click', () => {
-      chat.pinned = !chat.pinned;
-      sortChatsPinnedFirst();
-      persistChat(chat);
-      renderContextMenuContent(chat);
       renderChatList();
-      const rowEl = chatListEl.querySelector(`.chat-item[data-chat-id="${chat.id}"]`);
-      if (rowEl) rowEl.classList.add('context-highlight');
+      showToast(`Удалено: ${pluralChats(removedCount)}`);
     });
   }
 
-  function openContextMenu(chatId, rowEl) {
-    const chat = state.chats.find((c) => c.id === chatId);
-    if (!chat || !rowEl) return;
+  if (drawerFabRenameBtn) {
+    drawerFabRenameBtn.addEventListener('click', async () => {
+      if (state.micState !== 'idle') return;
+      const selected = getSelectedChatsInOrder();
+      if (selected.length === 0 || !APP.modal || typeof APP.modal.openTextEditor !== 'function') return;
 
-    clearWindowSelection();
-    closeContextMenu();
-    state.contextMenuChatId = chatId;
-    rowEl.classList.add('context-highlight');
-    renderContextMenuContent(chat);
+      const isMulti = selected.length > 1;
+      const editorOpts = isMulti
+        ? {
+            title: `Rename ${selected.length} chats (Name 1, 2, 3…)`,
+            value: '',
+            placeholder: 'Base name → Name 1, Name 2…',
+            multiline: false,
+            confirmSave: true
+          }
+        : {
+            title: 'Rename Chat',
+            value: selected[0].title || '',
+            placeholder: 'Chat name',
+            multiline: false,
+            confirmSave: true
+          };
 
-    const shellRect = appShell.getBoundingClientRect();
-    const rowRect = rowEl.getBoundingClientRect();
-    const menuW = 198;
-    const menuH = 104;
+      const result = await APP.modal.openTextEditor(editorOpts);
+      if (typeof result !== 'string') return;
 
-    ctxMenu.style.top = 'auto';
-    ctxMenu.style.bottom = 'auto';
-    ctxMenu.style.left = 'auto';
-    ctxMenu.style.right = 'auto';
+      const trimmed = result.trim();
+      if (!trimmed) return;
 
-    const spaceBelow = shellRect.bottom - rowRect.bottom - 14;
-    const spaceAbove = rowRect.top - shellRect.top - 14;
-    if (spaceBelow < menuH && spaceAbove > spaceBelow) {
-      ctxMenu.classList.add('drop-up');
-      ctxMenu.style.bottom = `${shellRect.bottom - rowRect.top + 6}px`;
-    } else {
-      ctxMenu.classList.remove('drop-up');
-      ctxMenu.style.top = `${rowRect.bottom - shellRect.top + 6}px`;
-    }
-
-    const desiredLeft = Math.min(rowRect.left - shellRect.left + 16, shellRect.width - menuW - 12);
-    ctxMenu.style.left = `${Math.max(12, desiredLeft)}px`;
-
-    ctxBackdrop.classList.add('visible');
-    ctxMenu.classList.add('open');
-
-    if (navigator.vibrate) {
-      try { navigator.vibrate(12); } catch (_) {}
-    }
-  }
-
-  ctxBackdrop.addEventListener('click', closeContextMenu);
-
-  function startInlineRename(chatId) {
-    state.renamingChatId = chatId;
-    renderChatList();
-    const inp = chatListEl.querySelector('.chat-rename-input');
-    if (inp) {
-      // Focus synchronously within the user-gesture click stack so iOS Safari raises the keyboard
-      try { inp.focus({ preventScroll: true }); } catch (_) { inp.focus(); }
-      try {
-        inp.setSelectionRange(0, inp.value.length);
-      } catch (_) {
-        try { inp.select(); } catch (_) {}
+      if (isMulti) {
+        selected.forEach((chat, idx) => {
+          chat.title = `${trimmed} ${idx + 1}`;
+          persistChat(chat);
+        });
+      } else {
+        selected[0].title = trimmed;
+        persistChat(selected[0]);
       }
-    }
+
+      setDrawerFabExpanded(false);
+      renderChatList();
+    });
   }
 
+  if (drawerFabPinBtn) {
+    drawerFabPinBtn.addEventListener('click', () => {
+      if (state.micState !== 'idle') return;
+      const selected = getSelectedChatsInOrder();
+      if (selected.length === 0) return;
+
+      const allPinned = selected.every((c) => Boolean(c.pinned));
+      const nextPinned = !allPinned;
+
+      selected.forEach((chat) => {
+        if (Boolean(chat.pinned) !== nextPinned) {
+          chat.pinned = nextPinned;
+          persistChat(chat);
+        }
+      });
+
+      sortChatsPinnedFirst();
+      setDrawerFabExpanded(false);
+      renderChatList();
+    });
+  }
+
+  /* =========================================================================
+     SWIPE-SELECT ON RIGHT CHECKBOX COLUMN
+     ========================================================================= */
   const dragSelect = {
     active: false,
     mode: true,
@@ -652,12 +677,14 @@
     if (dragSelect.active) endDragSelect();
   });
 
-  chatListEl.addEventListener('touchmove', (e) => {
-    if (!dragSelect.active) return;
-    e.preventDefault();
-    const t = e.touches[0];
-    if (t) moveDragSelect(t.clientX, t.clientY);
-  }, { passive: false });
+  if (chatListEl) {
+    chatListEl.addEventListener('touchmove', (e) => {
+      if (!dragSelect.active) return;
+      e.preventDefault();
+      const t = e.touches[0];
+      if (t) moveDragSelect(t.clientX, t.clientY);
+    }, { passive: false });
+  }
 
   window.addEventListener('touchend', () => {
     if (dragSelect.active) {
@@ -673,29 +700,19 @@
     }
   }, { passive: true });
 
-  let drawerSwipeStartX = 0;
-  let drawerSwipeStartY = 0;
-  let drawerSwipeBlocked = false;
-
-  drawer.addEventListener('touchstart', (e) => {
-    drawerSwipeBlocked = Boolean(e.target.closest('.chat-check-col')) || Boolean(state.contextMenuChatId) || Boolean(state.renamingChatId);
-    drawerSwipeStartX = e.touches[0].clientX;
-    drawerSwipeStartY = e.touches[0].clientY;
-  }, { passive: true });
-
-  drawer.addEventListener('touchend', (e) => {
-    if (drawerSwipeBlocked || dragSelect.active) return;
-    const dx = drawerSwipeStartX - e.changedTouches[0].clientX;
-    const dy = Math.abs(drawerSwipeStartY - e.changedTouches[0].clientY);
-    if (dx > 64 && dx > dy * 1.5) closeDrawer();
-  }, { passive: true });
-
   function renderChatList() {
-    const prevListScroll = chatListEl.scrollTop;
+    if (!chatListEl) return;
+    const prevScroll = drawerPanelScroll ? drawerPanelScroll.scrollTop : 0;
+
+    // Prune any stale IDs from selection
+    const validIds = new Set(state.chats.map((c) => c.id));
+    Array.from(state.selectedChatIds).forEach((id) => {
+      if (!validIds.has(id)) state.selectedChatIds.delete(id);
+    });
 
     if (state.chats.length === 0) {
       chatListEl.innerHTML = '<div class="chat-list-empty">История чатов пуста</div>';
-      syncBulkToolbarUI();
+      setDrawerFabExpanded(false, { silent: true });
       return;
     }
 
@@ -704,7 +721,6 @@
     state.chats.forEach((chat) => {
       const isActive = chat.id === state.activeChatId;
       const isSelected = state.selectedChatIds.has(chat.id);
-      const isRenaming = state.renamingChatId === chat.id;
 
       const row = document.createElement('div');
       row.className = `chat-item${isActive ? ' active' : ''}${isSelected ? ' selected' : ''}`;
@@ -713,161 +729,27 @@
       const mainArea = document.createElement('div');
       mainArea.className = 'chat-item-main';
 
-      if (isRenaming) {
-        const oldTitle = chat.title;
-        const openedAt = Date.now();
-        let settled = false;
+      const dateLabel = formatChatDateLabel(chat);
+      mainArea.innerHTML = `
+        <div class="chat-title">${escapeHtml(chat.title)}</div>
+        <div class="chat-item-meta">${escapeHtml(dateLabel)} · ${chat.messages.length} сообщ.</div>
+      `;
 
-        const renameInput = document.createElement('input');
-        renameInput.type = 'text';
-        renameInput.className = 'chat-rename-input';
-        renameInput.value = oldTitle;
-        renameInput.autocomplete = 'off';
-        renameInput.setAttribute('enterkeyhint', 'done');
-        renameInput.setAttribute('aria-label', 'Новое название чата');
-
-        const commitRename = (save) => {
-          if (settled) return;
-          settled = true;
-          if (save) {
-            const trimmed = renameInput.value.trim();
-            chat.title = trimmed.length > 0 ? trimmed : oldTitle;
-            persistChat(chat);
-          } else {
-            chat.title = oldTitle;
-          }
-          state.renamingChatId = null;
-          renderChatList();
-        };
-
-        renameInput.addEventListener('keydown', (e) => {
-          e.stopPropagation();
-          if (e.key === 'Enter') {
-            e.preventDefault();
-            commitRename(true);
-          } else if (e.key === 'Escape') {
-            e.preventDefault();
-            commitRename(false);
-          }
-        });
-
-        renameInput.addEventListener('blur', () => {
-          if (Date.now() - openedAt < 120 && state.renamingChatId === chat.id && renameInput.isConnected) {
-            try { renameInput.focus({ preventScroll: true }); } catch (_) { renameInput.focus(); }
-            return;
-          }
-          commitRename(true);
-        });
-        renameInput.addEventListener('touchstart', (e) => e.stopPropagation(), { passive: true });
-        renameInput.addEventListener('pointerdown', (e) => e.stopPropagation());
-        renameInput.addEventListener('mousedown', (e) => e.stopPropagation());
-        renameInput.addEventListener('click', (e) => e.stopPropagation());
-
-        mainArea.appendChild(renameInput);
-
-        const metaEl = document.createElement('div');
-        metaEl.className = 'chat-item-meta';
-        metaEl.textContent = `${formatChatDateLabel(chat)} · ${chat.messages.length} сообщ.`;
-        mainArea.appendChild(metaEl);
-      } else {
-        const dateLabel = formatChatDateLabel(chat);
-        mainArea.innerHTML = `
-          <div class="chat-title">${escapeHtml(chat.title)}</div>
-          <div class="chat-item-meta">${escapeHtml(dateLabel)} · ${chat.messages.length} сообщ.</div>
-        `;
-
-        let lpTimer = null;
-        let lpStartX = 0;
-        let lpStartY = 0;
-        let lpTriggered = false;
-
-        const cancelLongPress = () => {
-          if (lpTimer) {
-            clearTimeout(lpTimer);
-            lpTimer = null;
-          }
-        };
-
-        const armLongPress = (x, y) => {
-          clearWindowSelection();
-          cancelLongPress();
-          lpTriggered = false;
-          lpStartX = x;
-          lpStartY = y;
-          lpTimer = setTimeout(() => {
-            lpTimer = null;
-            lpTriggered = true;
-            clearWindowSelection();
-            openContextMenu(chat.id, row);
-          }, 450);
-        };
-
-        mainArea.addEventListener('touchstart', (e) => {
-          clearWindowSelection();
-          const t = e.touches[0];
-          if (t) armLongPress(t.clientX, t.clientY);
-        }, { passive: true });
-
-        mainArea.addEventListener('touchmove', (e) => {
-          if (!lpTimer) return;
-          const t = e.touches[0];
-          if (!t) return;
-          if (Math.hypot(t.clientX - lpStartX, t.clientY - lpStartY) > 10) {
-            cancelLongPress();
-          }
-        }, { passive: true });
-
-        mainArea.addEventListener('touchend', () => {
-          cancelLongPress();
-          if (lpTriggered) clearWindowSelection();
-        }, { passive: true });
-
-        mainArea.addEventListener('touchcancel', cancelLongPress, { passive: true });
-
-        mainArea.addEventListener('pointerdown', (e) => {
-          clearWindowSelection();
-          if (e.pointerType === 'touch' || e.button !== 0) return;
-          armLongPress(e.clientX, e.clientY);
-        });
-
-        mainArea.addEventListener('pointermove', (e) => {
-          if (!lpTimer || e.pointerType === 'touch') return;
-          if (Math.hypot(e.clientX - lpStartX, e.clientY - lpStartY) > 10) {
-            cancelLongPress();
-          }
-        });
-
-        mainArea.addEventListener('pointerup', cancelLongPress);
-        mainArea.addEventListener('pointerleave', cancelLongPress);
-
-        mainArea.addEventListener('contextmenu', (e) => {
-          e.preventDefault();
-          e.stopPropagation();
-          cancelLongPress();
-          clearWindowSelection();
-          openContextMenu(chat.id, row);
-        });
-
-        mainArea.addEventListener('click', () => {
-          if (lpTriggered) {
-            lpTriggered = false;
-            return;
-          }
-          if (state.contextMenuChatId || state.micState !== 'idle') return;
-          state.editingMsgId = null;
-          state.editingMsgDraft = '';
-          APP.tts.stop();
-          APP.chat.abort(false, true);
-          if (state.activeChatId && chatFeed) {
-            recordChatScrollPosition(state.activeChatId, chatFeed.scrollTop, true);
-          }
-          state.activeChatId = chat.id;
-          saveNavState();
-          persistSettings(true);
-          APP.feed.render(false, { restoreScroll: true });
-          closeDrawer();
-        });
-      }
+      mainArea.addEventListener('click', () => {
+        if (state.micState !== 'idle') return;
+        state.editingMsgId = null;
+        state.editingMsgDraft = '';
+        APP.tts.stop();
+        APP.chat.abort(false, true);
+        if (state.activeChatId && chatFeed) {
+          recordChatScrollPosition(state.activeChatId, chatFeed.scrollTop, true);
+        }
+        state.activeChatId = chat.id;
+        saveNavState();
+        persistSettings(true);
+        APP.feed.render(false, { restoreScroll: true });
+        closeDrawer();
+      });
 
       row.appendChild(mainArea);
 
@@ -911,9 +793,9 @@
 
     chatListEl.textContent = '';
     chatListEl.appendChild(frag);
-    chatListEl.scrollTop = prevListScroll;
+    if (drawerPanelScroll) drawerPanelScroll.scrollTop = prevScroll;
 
-    syncBulkToolbarUI();
+    setDrawerFabExpanded(fabActionsExpanded && state.selectedChatIds.size > 0, { silent: true });
   }
 
   bus.on('balance:updated', () => {
@@ -933,7 +815,7 @@
     syncSettings: syncDrawerSettingsUI,
     syncBalanceBtn: syncBalanceButtonUI,
     renderStats: renderStatsPanelContent,
-    closeContextMenu,
+    closeContextMenu: () => {},
     setLastFetchedOrKey: (k) => { lastFetchedOrKey = k || ''; }
   };
 })(window.APP = window.APP || {});

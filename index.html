@@ -11,12 +11,13 @@
   <meta name="format-detection" content="telephone=no">
   <title>OpenRouter · PWA Client</title>
 
-  <!-- Separate Google Fonts links: Google Sans, Google Sans Code, Inter -->
+  <!-- Separate Google Fonts links: Google Sans, Google Sans Code, Inter, Chakra Petch -->
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Google+Sans:ital,wght@0,400..700;1,400..700&display=swap" rel="stylesheet">
   <link href="https://fonts.googleapis.com/css2?family=Google+Sans+Code:wght@400;500&display=swap" rel="stylesheet">
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@700&display=swap" rel="stylesheet">
 
   <style>
     /* ==========================================================================
@@ -1630,20 +1631,20 @@
     .accordion-trigger-right {
       display: inline-flex;
       align-items: center;
-      gap: 8px;
+      gap: 14px;
       flex-shrink: 0;
     }
 
     .accordion-balance-val {
-      font-size: 13.5px;
+      font-size: 14px;
       font-weight: 500;
-      color: var(--menu-active-text);
+      color: var(--voice-value-color, var(--menu-active-text));
       font-variant-numeric: tabular-nums;
       letter-spacing: -0.01em;
     }
 
     .balance-accordion-body {
-      padding: 2px 11px 12px;
+      padding: 12px 11px 12px;
     }
 
     .balance-accordion-body .stats-quota-box {
@@ -1945,7 +1946,8 @@
        4B & 4C. FULL-SCREEN AUDIO (PERSONA VOICE) & PERSONA SETTINGS PANELS (#000000)
        ========================================================================== */
     #audioPanel,
-    #personaPanel {
+    #personaPanel,
+    #drawer {
       /* Scoped Voice panel layer palette, unified control height & alignment rail (zero impact outside #audioPanel) */
       --voice-layer-base: var(--bg);                  /* #000000 — базовый чёрный */
       --voice-layer-panel: var(--menu-bg);            /* #1e1f24 — серый панельный слой (1-й уровень) */
@@ -2004,7 +2006,10 @@
     #audioPanel .audio-accordion-body,
     #personaPanel .audio-card,
     #personaPanel .audio-row-card,
-    #personaPanel .audio-accordion-body {
+    #personaPanel .audio-accordion-body,
+    #drawer .audio-card,
+    #drawer .audio-row-card,
+    #drawer .audio-accordion-body {
       --voice-dropdown-bg: transparent;
       --voice-dropdown-active-bg: rgba(255, 255, 255, 0.05);
       --voice-slider-card-bg: var(--voice-layer-deep);
@@ -2237,6 +2242,25 @@
       pointer-events: none;
     }
 
+    .fab-sat-icon {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      pointer-events: none;
+    }
+
+    .fab-sat svg {
+      width: 21px;
+      height: 21px;
+      flex-shrink: 0;
+      stroke: currentColor;
+      fill: none;
+      stroke-width: 1.85;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+      pointer-events: none;
+    }
+
     /* Vertical split: slot 1 up, slot 2 down */
     .fab-cluster[data-fab-dir="vertical"] .fab-sat[data-slot="1"] {
       --fab-tx: 0px;
@@ -2297,6 +2321,25 @@
       --fab-delay: 0.045s;
     }
 
+    /* Fan left from static right-anchored cross: [slot 3] [slot 2] [slot 1] [cross] */
+    .fab-cluster[data-fab-dir="fan-left"] .fab-sat[data-slot="1"] {
+      --fab-tx: calc(var(--fab-offset) * -1);
+      --fab-ty: 0px;
+      --fab-delay: 0s;
+    }
+
+    .fab-cluster[data-fab-dir="fan-left"] .fab-sat[data-slot="2"] {
+      --fab-tx: calc(var(--fab-offset) * -2);
+      --fab-ty: 0px;
+      --fab-delay: 0.045s;
+    }
+
+    .fab-cluster[data-fab-dir="fan-left"] .fab-sat[data-slot="3"] {
+      --fab-tx: calc(var(--fab-offset) * -3);
+      --fab-ty: 0px;
+      --fab-delay: 0.09s;
+    }
+
     .fab-cluster.is-expanded .fab-main {
       transform: translate3d(var(--fab-main-tx), var(--fab-main-ty), 0) scale(1);
     }
@@ -2312,7 +2355,8 @@
       transform: translate3d(var(--fab-tx), var(--fab-ty), 0) scale(1);
     }
 
-    .fab-cluster.is-expanded:not([data-fab-dir="static"]) .fab-sat .fab-sat-label {
+    .fab-cluster.is-expanded:not([data-fab-dir="static"]) .fab-sat .fab-sat-label,
+    .fab-cluster.is-expanded:not([data-fab-dir="static"]) .fab-sat .fab-sat-icon {
       animation: fabSatPopText 0.42s cubic-bezier(0.22, 1, 0.36, 1);
       animation-delay: var(--fab-delay);
     }
@@ -2333,17 +2377,36 @@
       display: none;
     }
 
-    /* Panel-scoped anchoring for #audioPanel and #personaPanel */
+    /* Panel-scoped anchoring for #audioPanel, #personaPanel and #drawer */
     #audioPanel .fab-cluster,
-    #personaPanel .fab-cluster {
+    #personaPanel .fab-cluster,
+    #drawer .fab-cluster {
       right: var(--voice-close-right);
       bottom: var(--voice-close-bottom);
       --fab-size: var(--voice-close-size);
       --fab-offset: var(--voice-fab-offset);
     }
 
+    /* Keep 3 left-fanned satellites comfortably inside narrow viewports while preserving exact --voice-fab-offset on iPhone Pro Max */
+    #drawer .fab-cluster {
+      --fab-offset: min(
+        var(--voice-fab-offset),
+        calc((100vw - var(--voice-close-right) - var(--voice-close-size) - 16px) / 3)
+      );
+    }
+
+    @media (min-width: 520px) {
+      #drawer .fab-cluster {
+        --fab-offset: min(
+          var(--voice-fab-offset),
+          calc((390px - var(--voice-close-right) - var(--voice-close-size) - 16px) / 3)
+        );
+      }
+    }
+
     #audioPanel:not(.open) .fab-cluster.is-expanded .fab-sat,
-    #personaPanel:not(.open) .fab-cluster.is-expanded .fab-sat {
+    #personaPanel:not(.open) .fab-cluster.is-expanded .fab-sat,
+    #drawer:not(.open) .fab-cluster.is-expanded .fab-sat {
       opacity: 0;
       pointer-events: none;
       transform: translate3d(0, 0, 0) scale(0.32);
@@ -3485,189 +3548,94 @@
     }
 
     /* ==========================================================================
-       5. LEFT DRAWER (#111113, ZERO BORDERS, NO BOTTOM FOOTER)
+       5. FULL-SCREEN MENU DRAWER (#000000, MATCHES #audioPanel & #personaPanel)
        ========================================================================== */
-    .drawer-backdrop {
-      position: absolute;
-      inset: 0;
-      z-index: 70;
-      background: rgba(0, 0, 0, 0.64);
-      opacity: 0;
-      visibility: hidden;
-      pointer-events: none;
-      transition: opacity 0.22s ease, visibility 0s linear 0.22s;
-    }
-
-    .drawer-backdrop.open {
-      opacity: 1;
-      visibility: visible;
-      pointer-events: auto;
-      backdrop-filter: blur(4px);
-      -webkit-backdrop-filter: blur(4px);
-      transition: opacity 0.22s ease, visibility 0s linear 0s;
-    }
-
     .drawer {
       position: absolute;
       top: 0;
-      bottom: 0;
       left: 0;
+      right: 0;
+      bottom: 0;
       z-index: 80;
-      width: min(84vw, 330px);
-      background-color: var(--bg-drawer);
-      box-shadow: none;
-      transform: translateX(-104%);
-      transition: transform 0.24s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.24s ease;
+      width: 100%;
+      background-color: var(--voice-layer-base);
       display: flex;
       flex-direction: column;
-      overflow-y: auto;
-      -webkit-overflow-scrolling: touch;
-      overscroll-behavior-y: contain;
-      padding-top: calc(var(--safe-top) + 10px);
-      padding-bottom: calc(var(--safe-bottom) + 16px);
+      overflow: hidden;
+      opacity: 0;
+      visibility: hidden;
+      pointer-events: none;
+      transform: translate3d(0, 16px, 0);
+      transition:
+        opacity 0.16s ease,
+        transform 0.18s cubic-bezier(0.22, 1, 0.36, 1),
+        visibility 0s linear 0.18s;
     }
 
     .drawer.open {
-      transform: translateX(0);
-      box-shadow: 16px 0 48px rgba(0, 0, 0, 0.78);
+      opacity: 1;
+      visibility: visible;
+      pointer-events: auto;
+      transform: translate3d(0, 0, 0);
+      transition:
+        opacity 0.16s ease,
+        transform 0.18s cubic-bezier(0.22, 1, 0.36, 1),
+        visibility 0s linear 0s;
     }
 
-    .drawer-top-bar {
-      flex-shrink: 0;
-      padding: 2px 12px 12px;
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
+    .drawer-panel-title {
+      gap: 8px;
+      overflow: visible;
     }
 
-    .drawer-brand {
-      font-size: 17px;
-      font-weight: 500;
+    .drawer-brand-name {
+      font-family: 'Chakra Petch', var(--font-mono);
+      font-size: 20px;
+      font-weight: 700;
+      line-height: 1.1;
+      letter-spacing: 0.02em;
       color: var(--text-header);
-      letter-spacing: -0.01em;
-      display: inline-flex;
-      align-items: center;
     }
 
-    .drawer-brand span {
+    .drawer-version-badge {
+      font-family: var(--font-sans);
       font-size: 11px;
       font-weight: 500;
+      line-height: 1.2;
+      letter-spacing: 0;
       color: var(--text-level);
-      margin-left: 7px;
       padding: 2px 8px;
       border-radius: var(--radius-pill);
-      background: var(--bg-drawer-plaque);
-    }
-
-    .drawer-close-btn {
-      width: 44px;
-      height: 44px;
-      min-width: 44px;
-      min-height: 44px;
-      flex: 0 0 44px;
-      border-radius: 50%;
-      background-color: var(--bg-header-btn);
-      color: var(--text-header);
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
-      transition: background-color 0.14s ease, transform 0.1s ease;
-    }
-
-    .drawer-close-btn:active {
-      background-color: var(--bg-header-btn-active);
-      transform: scale(0.92);
-    }
-
-    .drawer-close-btn svg {
-      width: 19px;
-      height: 19px;
-      stroke: currentColor;
-      fill: none;
-      stroke-width: 2;
-      stroke-linecap: round;
-      stroke-linejoin: round;
-    }
-
-    .drawer-content {
+      background-color: var(--menu-bg);
       flex-shrink: 0;
-      padding: 0 12px;
+    }
+
+    .drawer-panel-scroll {
+      gap: 12px;
+      padding-bottom: calc(var(--voice-close-bottom) + var(--voice-close-size) * 2.2);
+    }
+
+    .drawer-accordions-group {
       display: flex;
       flex-direction: column;
-      gap: 12px;
-    }
-
-    /* Silent Segmented Switch: OpenRouter | Direct / Custom */
-    .segmented-ctrl {
+      gap: 4px;
+      width: 100%;
       flex-shrink: 0;
-      background-color: var(--bg-drawer-plaque);
-      border-radius: var(--radius-pill);
-      padding: 3px;
-      display: grid;
-      grid-template-columns: 1fr 1fr;
-      gap: 3px;
     }
 
-    .seg-btn {
-      height: 34px;
-      border-radius: var(--radius-pill);
-      font-size: 13px;
-      font-weight: 500;
-      color: var(--text-level);
-      transition: background-color 0.15s ease, color 0.15s ease;
+    .drawer-accordion-plaque {
+      padding: 4px 0 8px;
     }
 
-    .seg-btn.active {
-      background-color: var(--bg-drawer-tab-active);
-      color: var(--text-header);
-    }
-
-    /* Collapsible Unclipped API Keys Accordion */
+    /* Inner API Keys & Balance Plaques (preserved intact inside Voice-style accordions) */
     .drawer-section-card {
       flex-shrink: 0;
       background-color: var(--bg-drawer-plaque);
       border-radius: 16px;
     }
 
-    .accordion-trigger {
-      width: 100%;
-      padding: 12px 13px;
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      font-size: 14px;
-      font-weight: 500;
-      color: var(--text-header);
-    }
-
-    .accordion-trigger .chev {
-      width: 14px;
-      height: 14px;
-      color: var(--text-level);
-      transition: transform 0.2s ease;
-    }
-
-    .accordion-trigger.open .chev {
-      transform: rotate(180deg);
-    }
-
-    .accordion-collapse {
-      display: grid;
-      grid-template-rows: 0fr;
-      transition: grid-template-rows 0.22s cubic-bezier(0.22, 1, 0.36, 1);
-    }
-
-    .accordion-collapse.open {
-      grid-template-rows: 1fr;
-    }
-
-    .accordion-inner {
-      overflow: hidden;
-      min-height: 0;
-    }
-
     .accordion-body {
-      padding: 2px 13px 14px;
+      padding: 13px 13px 14px;
       display: flex;
       flex-direction: column;
       gap: 10px;
@@ -3713,60 +3681,28 @@
       flex-shrink: 0;
     }
 
-    /* Chat History + Dual-Zone Scroll (75dvh) */
+    /* Full-Width Chat History on Pure Black Canvas */
     .chat-list-section {
       flex-shrink: 0;
       display: flex;
       flex-direction: column;
       gap: 6px;
+      width: calc(100% + 16px);
+      margin: 0 -8px;
     }
 
     .chat-list-header {
       flex-shrink: 0;
       display: flex;
       align-items: center;
-      justify-content: space-between;
-      padding: 2px 0 2px 4px;
-    }
-
-    .chat-list-title-wrap {
-      display: flex;
-      align-items: center;
-      gap: 7px;
-    }
-
-    .drawer-list-title {
-      font-size: 12px;
-      font-weight: 500;
-      text-transform: uppercase;
-      letter-spacing: 0.04em;
-      color: var(--text-level);
-    }
-
-    .sel-count-badge {
-      display: none;
-      min-width: 20px;
-      height: 18px;
-      padding: 0 6px;
-      border-radius: var(--radius-pill);
-      background-color: var(--bg-drawer-tab-active);
-      color: var(--text-header);
-      font-size: 11px;
-      font-weight: 600;
-      align-items: center;
-      justify-content: center;
-      font-variant-numeric: tabular-nums;
-    }
-
-    .sel-count-badge.visible {
-      display: inline-flex;
+      justify-content: flex-end;
+      padding: 0 3px 2px;
     }
 
     .chat-bulk-actions {
       display: flex;
       align-items: center;
       gap: 4px;
-      padding-right: 3px;
     }
 
     .bulk-ico-btn {
@@ -3795,21 +3731,7 @@
       stroke-linejoin: round;
     }
 
-    .bulk-ico-btn.trash-btn {
-      color: var(--text-disabled);
-    }
-
-    .bulk-ico-btn.trash-btn.has-selection {
-      color: var(--text-bright);
-      background-color: var(--bg-drawer-tab-active);
-    }
-
     .chat-list {
-      max-height: 75dvh;
-      overflow-y: auto;
-      -webkit-overflow-scrolling: touch;
-      overscroll-behavior-y: contain;
-      touch-action: pan-y;
       display: flex;
       flex-direction: column;
       gap: 3px;
@@ -3829,7 +3751,6 @@
 
     .chat-item.active { background-color: var(--bg-drawer-row-active); }
     .chat-item.selected { background-color: var(--bg-drawer-row-selected); }
-    .chat-item.context-highlight { background-color: var(--bg-drawer-row-ctx); }
 
     .chat-item-main {
       flex: 1;
@@ -3865,17 +3786,6 @@
       white-space: nowrap;
       overflow: hidden;
       text-overflow: ellipsis;
-    }
-
-    .chat-rename-input {
-      width: 100%;
-      padding: 3px 8px;
-      border-radius: 8px;
-      background-color: var(--bg-drawer-tab-active);
-      color: var(--menu-active-text);
-      font-size: 16px !important;
-      line-height: 1.25;
-      font-weight: 500;
     }
 
     .chat-pin-indicator {
@@ -4033,33 +3943,6 @@
       stroke-linecap: round;
       stroke-linejoin: round;
       flex-shrink: 0;
-    }
-
-    .ctx-pin-box {
-      width: 18px;
-      height: 18px;
-      border-radius: 5px;
-      background-color: #343740;
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
-      transition: background-color 0.14s ease;
-    }
-
-    .ctx-pin-box svg {
-      width: 11px;
-      height: 11px;
-      stroke: var(--pill-light-text);
-      stroke-width: 2.8;
-      opacity: 0;
-    }
-
-    .ctx-item.is-pinned .ctx-pin-box {
-      background-color: var(--pill-light-bg);
-    }
-
-    .ctx-item.is-pinned .ctx-pin-box svg {
-      opacity: 1;
     }
 
     .ctx-menu.ios-ctx-menu {
@@ -5802,60 +5685,77 @@
     </div>
 
     <!-- =====================================================================
-         5. LEFT DRAWER (#111113, NO BOTTOM FOOTER)
+         5. FULL-SCREEN MENU DRAWER (#000000, MATCHES #audioPanel & #personaPanel)
          ===================================================================== -->
-    <div class="drawer-backdrop" id="drawerBackdrop"></div>
-    <aside class="drawer" id="drawer" aria-hidden="true">
-      <div class="drawer-top-bar">
-        <div class="drawer-brand">OpenRouter <span>V 1.10</span></div>
-        <button class="drawer-close-btn" id="closeDrawerBtn" aria-label="Закрыть меню">
-          <svg viewBox="0 0 24 24">
-            <line x1="18" y1="6" x2="6" y2="18"></line>
-            <line x1="6" y1="6" x2="18" y2="18"></line>
-          </svg>
-        </button>
+    <aside class="drawer" id="drawer" role="dialog" aria-label="bossbucket menu" aria-hidden="true">
+      <div class="audio-panel-header" id="drawerPanelHeader">
+        <div class="audio-panel-title drawer-panel-title" id="drawerPanelTitle">
+          <span class="drawer-brand-name">bossbucket</span>
+          <span class="drawer-version-badge">v 1.10</span>
+        </div>
       </div>
 
-      <div class="drawer-content">
-        <!-- Silent Segmented Switch: OpenRouter | Direct / Custom -->
-        <div class="segmented-ctrl" id="providerSwitch">
-          <button class="seg-btn active" data-provider="openrouter">OpenRouter</button>
-          <button class="seg-btn" data-provider="direct">Direct / Custom</button>
-        </div>
+      <div class="audio-panel-scroll drawer-panel-scroll" id="drawerPanelScroll">
+        <!-- Voice-Style Accordions: AI Providers / API Keys & Billing & Balance -->
+        <div class="drawer-accordions-group">
+          <div class="audio-accordion" id="apiKeysAccordion">
+            <button class="audio-accordion-trigger" id="apiAccordionBtn" type="button" aria-expanded="false" aria-controls="apiAccordionCollapse">
+              <span>AI Providers / API Keys</span>
+              <svg class="chev" viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9"></polyline></svg>
+            </button>
+            <div class="audio-accordion-collapse" id="apiAccordionCollapse">
+              <div class="audio-accordion-inner">
+                <div class="drawer-accordion-plaque">
+                  <div class="drawer-section-card">
+                    <div class="accordion-body">
+                      <div class="field-group">
+                        <label class="field-label" for="orKeyInput">OpenRouter Key</label>
+                        <div class="input-wrap">
+                          <input type="password" id="orKeyInput" placeholder="sk-or-v1-..." autocomplete="off">
+                          <button class="eye-btn" type="button" data-toggle-pw="orKeyInput" aria-label="Показать OpenRouter Key">
+                            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path><circle cx="12" cy="12" r="3"></circle></svg>
+                          </button>
+                        </div>
+                      </div>
 
-        <!-- Collapsible Unclipped API Keys Accordion -->
-        <div class="drawer-section-card">
-          <button class="accordion-trigger" id="apiAccordionBtn" aria-expanded="false">
-            <span>API ключи</span>
-            <svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"></polyline></svg>
-          </button>
-          <div class="accordion-collapse" id="apiAccordionCollapse">
-            <div class="accordion-inner">
-              <div class="accordion-body">
-                <div class="field-group">
-                  <label class="field-label" for="orKeyInput">OpenRouter Key</label>
-                  <div class="input-wrap">
-                    <input type="password" id="orKeyInput" placeholder="sk-or-v1-..." autocomplete="off">
-                    <button class="eye-btn" data-toggle-pw="orKeyInput" aria-label="Показать OpenRouter Key">
-                      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path><circle cx="12" cy="12" r="3"></circle></svg>
-                    </button>
+                      <div class="field-group">
+                        <label class="field-label" for="customUrlInput">Custom Endpoint URL</label>
+                        <div class="input-wrap">
+                          <input type="url" id="customUrlInput" placeholder="https://api.example.com/v1" autocomplete="off">
+                        </div>
+                      </div>
+
+                      <div class="field-group">
+                        <label class="field-label" for="elevenKeyInput">ElevenLabs Key</label>
+                        <div class="input-wrap">
+                          <input type="password" id="elevenKeyInput" placeholder="sk_..." autocomplete="off">
+                          <button class="eye-btn" type="button" data-toggle-pw="elevenKeyInput" aria-label="Показать ElevenLabs Key">
+                            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path><circle cx="12" cy="12" r="3"></circle></svg>
+                          </button>
+                        </div>
+                      </div>
+                    </div>
                   </div>
                 </div>
+              </div>
+            </div>
+          </div>
 
-                <div class="field-group">
-                  <label class="field-label" for="customUrlInput">Custom Endpoint URL</label>
-                  <div class="input-wrap">
-                    <input type="url" id="customUrlInput" placeholder="https://api.example.com/v1" autocomplete="off">
-                  </div>
-                </div>
-
-                <div class="field-group">
-                  <label class="field-label" for="elevenKeyInput">ElevenLabs Key</label>
-                  <div class="input-wrap">
-                    <input type="password" id="elevenKeyInput" placeholder="sk_..." autocomplete="off">
-                    <button class="eye-btn" data-toggle-pw="elevenKeyInput" aria-label="Показать ElevenLabs Key">
-                      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path><circle cx="12" cy="12" r="3"></circle></svg>
-                    </button>
+          <div class="audio-accordion" id="balanceBillingAccordion">
+            <button class="audio-accordion-trigger" id="balanceAccordionBtn" type="button" aria-expanded="false" aria-controls="balanceAccordionCollapse">
+              <span>Billing &amp; Balance</span>
+              <span class="accordion-trigger-right">
+                <span class="accordion-balance-val" id="balanceBtnVal">$0.000</span>
+                <svg class="chev" viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9"></polyline></svg>
+              </span>
+            </button>
+            <div class="audio-accordion-collapse" id="balanceAccordionCollapse">
+              <div class="audio-accordion-inner">
+                <div class="drawer-accordion-plaque">
+                  <div class="drawer-section-card">
+                    <div class="accordion-body balance-accordion-body">
+                      <div id="statsPanel" aria-label="Balance and Billing"></div>
+                    </div>
                   </div>
                 </div>
               </div>
@@ -5863,48 +5763,17 @@
           </div>
         </div>
 
-        <!-- Collapsible Balance & Billing Accordion -->
-        <div class="drawer-section-card">
-          <button class="accordion-trigger" id="balanceAccordionBtn" aria-expanded="false">
-            <span>Balance &amp; Billing</span>
-            <span class="accordion-trigger-right">
-              <span class="accordion-balance-val" id="balanceBtnVal">$0.000</span>
-              <svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"></polyline></svg>
-            </span>
-          </button>
-          <div class="accordion-collapse" id="balanceAccordionCollapse">
-            <div class="accordion-inner">
-              <div class="accordion-body balance-accordion-body">
-                <div id="statsPanel" aria-label="Balance and Billing"></div>
-              </div>
-            </div>
-          </div>
-        </div>
-
-        <!-- Chat History + Right-Aligned Bulk Toolbar -->
+        <!-- Full-Width Chat History + Select All / Deselect All -->
         <div class="chat-list-section">
           <div class="chat-list-header">
-            <div class="chat-list-title-wrap">
-              <span class="drawer-list-title">ЧАТЫ</span>
-              <span class="sel-count-badge" id="selCountBadge">0</span>
-            </div>
             <div class="chat-bulk-actions">
-              <button class="bulk-ico-btn trash-btn" id="bulkDeleteBtn" title="Удалить выбранные" aria-label="Удалить выбранные">
-                <svg viewBox="0 0 24 24">
-                  <polyline points="3 6 5 6 21 6"></polyline>
-                  <path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"></path>
-                  <path d="M10 11v6"></path>
-                  <path d="M14 11v6"></path>
-                  <path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"></path>
-                </svg>
-              </button>
-              <button class="bulk-ico-btn" id="selectAllBtn" title="Выделить все" aria-label="Выделить все">
+              <button class="bulk-ico-btn" id="selectAllBtn" type="button" title="Выделить все" aria-label="Выделить все">
                 <svg viewBox="0 0 24 24">
                   <rect x="3" y="3" width="18" height="18" rx="4"></rect>
                   <polyline points="8.5 12.5 11 15 16 9.5"></polyline>
                 </svg>
               </button>
-              <button class="bulk-ico-btn" id="deselectAllBtn" title="Снять выделение" aria-label="Снять выделение">
+              <button class="bulk-ico-btn" id="deselectAllBtn" type="button" title="Снять выделение" aria-label="Снять выделение">
                 <svg viewBox="0 0 24 24">
                   <rect x="3" y="3" width="18" height="18" rx="4"></rect>
                   <line x1="8" y1="12" x2="16" y2="12"></line>
@@ -5916,16 +5785,50 @@
           <div class="chat-list" id="chatList"></div>
         </div>
       </div>
+
+      <!-- Floating Cross + Selection Action Satellites (left to right: Delete, Rename, Pin, Close) -->
+      <div class="fab-cluster" id="drawerFabCluster" data-fab-dir="fan-left">
+        <button class="fab-sat" id="drawerFabPinBtn" data-slot="1" type="button" aria-label="Pin selected chats" aria-hidden="true" tabindex="-1">
+          <span class="fab-sat-icon">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <line x1="12" y1="17" x2="12" y2="22"></line>
+              <path d="M5 17h14v-1.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V6h1a2 2 0 0 0 0-4H8a2 2 0 0 0 0 4h1v4.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24Z"></path>
+            </svg>
+          </span>
+        </button>
+        <button class="fab-sat" id="drawerFabRenameBtn" data-slot="2" type="button" aria-label="Rename selected chats" aria-hidden="true" tabindex="-1">
+          <span class="fab-sat-icon">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M12 20h9"></path>
+              <path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4 12.5-12.5z"></path>
+            </svg>
+          </span>
+        </button>
+        <button class="fab-sat" id="drawerFabDeleteBtn" data-slot="3" type="button" aria-label="Delete selected chats" aria-hidden="true" tabindex="-1">
+          <span class="fab-sat-icon">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <polyline points="3 6 5 6 21 6"></polyline>
+              <path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"></path>
+              <path d="M10 11v6"></path>
+              <path d="M14 11v6"></path>
+              <path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"></path>
+            </svg>
+          </span>
+        </button>
+        <button class="fab-main" id="closeDrawerBtn" type="button" aria-label="Закрыть меню">
+          <svg viewBox="0 0 32 32" aria-hidden="true">
+            <line x1="27" y1="5" x2="5" y2="27"></line>
+            <line x1="5" y1="5" x2="27" y2="27"></line>
+          </svg>
+        </button>
+      </div>
     </aside>
 
     <!-- =====================================================================
-         POPOVERS (z-index 58 / 60), LONG-PRESS CONTEXT MENU & TOAST
+         POPOVERS (z-index 58 / 60) & TOAST
          ===================================================================== -->
     <div class="popover-backdrop" id="popoverBackdrop"></div>
     <div class="popover-menu" id="popoverMenu"></div>
-
-    <div class="ctx-backdrop" id="ctxBackdrop"></div>
-    <div class="ctx-menu" id="ctxMenu" role="menu"></div>
 
     <div class="ios-text-modal-backdrop" id="textEditorBackdrop" aria-hidden="true"></div>
     <div class="ios-text-modal" id="textEditorModal" role="dialog" aria-modal="true" aria-labelledby="textEditorTitle" aria-hidden="true">
