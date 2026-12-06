@@ -2124,7 +2124,7 @@
       fieldType: 'instructions',
       multiline: true,
       value: currentVal,
-      placeholder: 'Comma-separated tags (empty = auto, "none" = off)',
+      placeholder: 'Tags: [tag1], [tag2] or plain comma-separated\nEmpty = auto · "none" = off',
       maxLength: 500,
       trim: true,
       allowEmpty: true
@@ -3637,7 +3637,7 @@
         els.onlyVal.textContent = onlyOn ? 'On' : 'Off';
       }
       if (els.preview) {
-        const nextVal = stageData.tags || '';
+        const nextVal = stageData.tags ? stageData.tags.replace(/\s*\n+\s*/g, ', ') : '';
         if (els.preview.value !== nextVal) {
           els.preview.value = nextVal;
         }

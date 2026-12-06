@@ -3124,7 +3124,7 @@
       padding: 0 var(--voice-right-rail) 0 var(--voice-label-rail);
     }
 
-    /* Dynamic Tag Pack: Dynamics + 5 Stage Cards (switch -> inset hairline -> 3-line preview matching System instructions) */
+    /* Dynamic TTS Tagging: Voice Dynamics + 5 Stage Cards (switch -> inset hairline -> 1-line 46px preview) */
     .tagpack-controls-wrap {
       display: flex;
       flex-direction: column;
@@ -3154,7 +3154,7 @@
     .audio-tagpack-stage-field-wrap {
       position: relative;
       width: 100%;
-      padding: 12px 0;
+      padding: 11px 0;
       background-color: transparent;
       cursor: pointer;
       transition: background-color 0.14s ease;
@@ -3165,11 +3165,14 @@
     }
 
     .audio-tagpack-stage-textarea {
-      height: 69px;
-      min-height: 69px;
-      max-height: 69px;
-      line-height: 23px;
+      height: 24px;
+      min-height: 24px;
+      max-height: 24px;
+      line-height: 24px;
       padding: 0 var(--voice-right-rail) 0 var(--voice-label-rail);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
     }
 
     /* AI Persona Panel Inputs (#15161a, >= 16px) */
@@ -5289,10 +5292,10 @@
                       </div>
                     </div>
 
-                    <!-- Nested Black-Canvas Sub-Accordion: Tag Pack (Enabled switch + Dynamics + 5 Stage cards) -->
+                    <!-- Nested Black-Canvas Sub-Accordion: Dynamic TTS Tagging (Enabled switch + Voice Dynamics + 5 Stage cards) -->
                     <div class="audio-accordion is-sub" id="tagPackAccordion">
                       <button class="audio-accordion-trigger" id="tagPackAccordionBtn" type="button" aria-expanded="false" aria-controls="tagPackAccordionCollapse">
-                        <span>Tag Pack</span>
+                        <span>Dynamic TTS Tagging</span>
                         <svg class="chev" viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9"></polyline></svg>
                       </button>
                       <div class="audio-accordion-collapse" id="tagPackAccordionCollapse">
@@ -5301,7 +5304,7 @@
                             <div class="audio-row-card" id="tagPackEnabledCard">
                               <div class="audio-field-row">
                                 <span class="audio-field-label">Enabled</span>
-                                <button class="audio-switch-btn" id="tagPackEnabledToggle" type="button" role="switch" aria-checked="true" aria-label="Enable Tag Pack">
+                                <button class="audio-switch-btn" id="tagPackEnabledToggle" type="button" role="switch" aria-checked="true" aria-label="Enable Dynamic TTS Tagging">
                                   <span class="audio-switch-val" id="tagPackEnabledVal">On</span>
                                   <span class="audio-toggle-btn is-on" aria-hidden="true"></span>
                                 </button>
@@ -5309,9 +5312,9 @@
                             </div>
 
                             <div class="tagpack-controls-wrap" id="tagPackControlsWrap">
-                              <!-- Dynamics -->
+                              <!-- Voice Dynamics -->
                               <div class="audio-section" id="tagPackDynamicsSection">
-                                <div class="section-label">Dynamics</div>
+                                <div class="section-label">Voice Dynamics</div>
                                 <div class="audio-card is-grouped" id="tagPackDynamicsCard">
                                   <div class="audio-field-row" id="tagPackReactivityRow">
                                     <span class="audio-field-label">Reactivity</span>
@@ -5355,6 +5358,7 @@
                                       class="audio-tagpack-textarea audio-tagpack-stage-textarea"
                                       id="tagPackStagePreview-drop"
                                       data-tagpack-stage="drop"
+                                      rows="1"
                                       readonly
                                       tabindex="-1"
                                       placeholder="auto"
@@ -5380,6 +5384,7 @@
                                       class="audio-tagpack-textarea audio-tagpack-stage-textarea"
                                       id="tagPackStagePreview-base"
                                       data-tagpack-stage="base"
+                                      rows="1"
                                       readonly
                                       tabindex="-1"
                                       placeholder="auto"
@@ -5405,6 +5410,7 @@
                                       class="audio-tagpack-textarea audio-tagpack-stage-textarea"
                                       id="tagPackStagePreview-drive"
                                       data-tagpack-stage="drive"
+                                      rows="1"
                                       readonly
                                       tabindex="-1"
                                       placeholder="auto"
@@ -5430,6 +5436,7 @@
                                       class="audio-tagpack-textarea audio-tagpack-stage-textarea"
                                       id="tagPackStagePreview-peak"
                                       data-tagpack-stage="peak"
+                                      rows="1"
                                       readonly
                                       tabindex="-1"
                                       placeholder="auto"
@@ -5455,6 +5462,7 @@
                                       class="audio-tagpack-textarea audio-tagpack-stage-textarea"
                                       id="tagPackStagePreview-fx"
                                       data-tagpack-stage="fx"
+                                      rows="1"
                                       readonly
                                       tabindex="-1"
                                       placeholder="auto"
