@@ -1086,7 +1086,7 @@
       });
       html += '</div>';
       popoverMenu.innerHTML = html;
-      positionPopover(anchorEl, { align: 'center', dropUp: false, autoFlip: true, matchWidth: true });
+      positionPopover(anchorEl, { align: 'right', dropUp: false, autoFlip: true, matchWidth: true });
 
       popoverMenu.querySelectorAll('[data-select-persona-link-voice]').forEach((btn) => {
         btn.addEventListener('click', () => {
@@ -1118,7 +1118,7 @@
       });
       html += '</div>';
       popoverMenu.innerHTML = html;
-      positionPopover(anchorEl, { align: 'center', dropUp: false, autoFlip: true, matchWidth: true });
+      positionPopover(anchorEl, { align: 'right', dropUp: false, autoFlip: true, matchWidth: true });
 
       popoverMenu.querySelectorAll('[data-select-persona-history]').forEach((btn) => {
         btn.addEventListener('click', () => {
@@ -1687,7 +1687,8 @@
       #audioPanel .section-label {
         cursor: pointer;
       }
-      #voicePresetSelectBtn {
+      #voicePresetSelectBtn,
+      #personaSelectBtn {
         -webkit-touch-callout: none;
         -webkit-user-select: none;
         user-select: none;
@@ -3844,6 +3845,32 @@
     personaPanelBound = true;
 
     attachPersonaPresetLongPress(personaSelectBtn);
+
+    [
+      ['personaSettingsAccordionBtn', 'personaSettingsCollapse'],
+      ['personaKnowledgeAccordionBtn', 'personaKnowledgeCollapse'],
+      ['personaSpeechSamplesAccordionBtn', 'personaSpeechSamplesCollapse'],
+      ['personaVisualsAccordionBtn', 'personaVisualsCollapse'],
+      ['personaModelApiAccordionBtn', 'personaModelApiCollapse']
+    ].forEach(([btnId, colId]) => {
+      const btnEl = document.getElementById(btnId);
+      const colEl = document.getElementById(colId);
+      if (btnEl && colEl) {
+        btnEl.addEventListener('click', () => {
+          if (state.micState !== 'idle') return;
+          toggleAccordion(btnEl, colEl);
+        });
+      }
+    });
+
+    if (personaInstructionsFieldWrap) {
+      personaInstructionsFieldWrap.addEventListener('click', (e) => {
+        if (e.target === personaInstructionsPreviewInput) return;
+        e.preventDefault();
+        e.stopPropagation();
+        openPersonaInstructionsEditor();
+      });
+    }
 
     if (personaInstructionsPreviewInput) {
       let piDownX = 0;

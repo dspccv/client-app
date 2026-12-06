@@ -2401,19 +2401,26 @@
       gap: 38px;
     }
 
-    #audioPanel .audio-card + .audio-accordion.is-sub {
+    #audioPanel .audio-card + .audio-accordion.is-sub,
+    #personaPanel .audio-card + .audio-accordion.is-sub {
       margin-top: -4px;
     }
 
-    #audioPanel .audio-accordion.is-sub + .audio-accordion.is-sub {
+    #audioPanel .audio-accordion.is-sub + .audio-accordion.is-sub,
+    #personaPanel .audio-accordion.is-sub + .audio-accordion.is-sub {
       margin-top: -12px;
     }
 
-    #audioPanel .audio-accordion.is-sub .audio-accordion-stack {
+    #audioPanel .audio-accordion.is-sub .audio-accordion-stack,
+    #personaPanel .audio-accordion.is-sub .audio-accordion-stack {
       padding-bottom: 12px;
     }
 
-    #audioPanel .audio-accordion.is-sub:last-child .audio-accordion-stack {
+    #audioPanel .audio-accordion.is-sub:last-child .audio-accordion-stack,
+    #personaPanel .audio-accordion.is-sub:last-child .audio-accordion-stack,
+    #audioPanel .audio-accordion.is-sub .audio-accordion-stack:empty,
+    #personaPanel .audio-accordion.is-sub .audio-accordion-stack:empty {
+      margin-top: 0;
       padding-bottom: 0;
     }
 
@@ -2436,19 +2443,22 @@
       overflow: hidden;
     }
 
-    #audioPanel .audio-accordion-stack .audio-nested-accordion {
+    #audioPanel .audio-accordion-stack .audio-nested-accordion,
+    #personaPanel .audio-accordion-stack .audio-nested-accordion {
       background-color: var(--voice-layer-panel);
       border-radius: 16px;
     }
 
-    #audioPanel .audio-accordion-stack .audio-nested-trigger {
+    #audioPanel .audio-accordion-stack .audio-nested-trigger,
+    #personaPanel .audio-accordion-stack .audio-nested-trigger {
       padding: 10px var(--voice-right-rail) 10px var(--voice-label-rail);
       font-size: var(--voice-param-label-size);
       font-weight: var(--voice-param-label-weight);
       color: var(--voice-param-label-color);
     }
 
-    #audioPanel .audio-accordion-stack .audio-nested-body {
+    #audioPanel .audio-accordion-stack .audio-nested-body,
+    #personaPanel .audio-accordion-stack .audio-nested-body {
       padding: 4px var(--voice-right-rail) 14px var(--voice-label-rail);
     }
 
@@ -2972,6 +2982,20 @@
 
     .audio-tagpack-textarea::placeholder {
       color: var(--text-placeholder);
+    }
+
+    /* 3-line System instructions preview with exact equal top & bottom inset (12px each, zero 4th-line bleed) */
+    #personaInstructionsFieldWrap {
+      padding: 12px 0;
+      cursor: pointer;
+    }
+
+    #personaInstructionsPreviewInput {
+      height: 69px;
+      min-height: 69px;
+      max-height: 69px;
+      line-height: 23px;
+      padding: 0 var(--voice-right-rail) 0 var(--voice-label-rail);
     }
 
     /* AI Persona Panel Inputs (#15161a, >= 16px) */
@@ -5397,22 +5421,90 @@
             </div>
           </section>
 
-          <!-- Link Voice -->
-          <section class="audio-section" id="personaLinkVoiceSection">
-            <div class="section-label">Link Voice</div>
-            <button class="audio-preset-btn" id="personaLinkVoiceBtn" type="button" data-popover="personaLinkVoice" aria-haspopup="listbox">
-              <span id="personaLinkVoiceLabel">None</span>
-              <svg class="chev" viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9"></polyline></svg>
-            </button>
-          </section>
+          <!-- Persona Settings Accordion (mirrors Preset Settings in #audioPanel) -->
+          <section class="audio-section" id="personaSettingsSection">
+            <div class="audio-accordion" id="personaSettingsAccordion">
+              <button class="audio-accordion-trigger" id="personaSettingsAccordionBtn" type="button" aria-expanded="false" aria-controls="personaSettingsCollapse">
+                <span>Persona Settings</span>
+                <svg class="chev" viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9"></polyline></svg>
+              </button>
+              <div class="audio-accordion-collapse" id="personaSettingsCollapse">
+                <div class="audio-accordion-inner">
+                  <div class="audio-accordion-stack" id="personaSettingsBody">
+                    <!-- Grouped Gray Card: Link Voice + Access to chat history -->
+                    <div class="audio-card is-grouped" id="personaBaseCard">
+                      <div class="audio-field-row" id="personaLinkVoiceRow">
+                        <span class="audio-field-label">Link Voice</span>
+                        <button class="audio-select-btn" id="personaLinkVoiceBtn" type="button" data-popover="personaLinkVoice" aria-haspopup="listbox">
+                          <span id="personaLinkVoiceLabel">None</span>
+                          <svg class="chev" viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9"></polyline></svg>
+                        </button>
+                      </div>
 
-          <!-- Access to chat history -->
-          <section class="audio-section" id="personaHistoryAccessSection">
-            <div class="section-label">Access to chat history</div>
-            <button class="audio-preset-btn" id="personaHistoryAccessBtn" type="button" data-popover="personaHistoryAccess" aria-haspopup="listbox">
-              <span id="personaHistoryAccessLabel">Write and read</span>
-              <svg class="chev" viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9"></polyline></svg>
-            </button>
+                      <div class="audio-field-row" id="personaHistoryAccessRow">
+                        <span class="audio-field-label">Access to chat history</span>
+                        <button class="audio-select-btn" id="personaHistoryAccessBtn" type="button" data-popover="personaHistoryAccess" aria-haspopup="listbox">
+                          <span id="personaHistoryAccessLabel">Write and read</span>
+                          <svg class="chev" viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9"></polyline></svg>
+                        </button>
+                      </div>
+                    </div>
+
+                    <!-- Sub-Accordion: Knowledge / Lore -->
+                    <div class="audio-accordion is-sub" id="personaKnowledgeAccordion">
+                      <button class="audio-accordion-trigger" id="personaKnowledgeAccordionBtn" type="button" aria-expanded="false" aria-controls="personaKnowledgeCollapse">
+                        <span>Knowledge / Lore</span>
+                        <svg class="chev" viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9"></polyline></svg>
+                      </button>
+                      <div class="audio-accordion-collapse" id="personaKnowledgeCollapse">
+                        <div class="audio-accordion-inner">
+                          <div class="audio-accordion-stack" id="personaKnowledgeBody"></div>
+                        </div>
+                      </div>
+                    </div>
+
+                    <!-- Sub-Accordion: Speech Samples / Behaviour Matrix -->
+                    <div class="audio-accordion is-sub" id="personaSpeechSamplesAccordion">
+                      <button class="audio-accordion-trigger" id="personaSpeechSamplesAccordionBtn" type="button" aria-expanded="false" aria-controls="personaSpeechSamplesCollapse">
+                        <span>Speech Samples / Behaviour Matrix</span>
+                        <svg class="chev" viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9"></polyline></svg>
+                      </button>
+                      <div class="audio-accordion-collapse" id="personaSpeechSamplesCollapse">
+                        <div class="audio-accordion-inner">
+                          <div class="audio-accordion-stack" id="personaSpeechSamplesBody"></div>
+                        </div>
+                      </div>
+                    </div>
+
+                    <!-- Sub-Accordion: Visuals -->
+                    <div class="audio-accordion is-sub" id="personaVisualsAccordion">
+                      <button class="audio-accordion-trigger" id="personaVisualsAccordionBtn" type="button" aria-expanded="false" aria-controls="personaVisualsCollapse">
+                        <span>Visuals</span>
+                        <svg class="chev" viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9"></polyline></svg>
+                      </button>
+                      <div class="audio-accordion-collapse" id="personaVisualsCollapse">
+                        <div class="audio-accordion-inner">
+                          <div class="audio-accordion-stack" id="personaVisualsBody"></div>
+                        </div>
+                      </div>
+                    </div>
+
+                    <!-- Sub-Accordion: Model, API Key and Self-Host -->
+                    <div class="audio-accordion is-sub" id="personaModelApiAccordion">
+                      <button class="audio-accordion-trigger" id="personaModelApiAccordionBtn" type="button" aria-expanded="false" aria-controls="personaModelApiCollapse">
+                        <span>Model, API Key and Self-Host</span>
+                        <svg class="chev" viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9"></polyline></svg>
+                      </button>
+                      <div class="audio-accordion-collapse" id="personaModelApiCollapse">
+                        <div class="audio-accordion-inner">
+                          <div class="audio-accordion-stack" id="personaModelApiBody"></div>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
           </section>
         </div>
 
