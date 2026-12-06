@@ -2092,18 +2092,31 @@
       gap: 18px;
     }
 
-    /* Shared circular FAB base (exact 50x50 geometry, zero outline, 1:1 drop shadow) */
-    .audio-close-fab,
-    .audio-fab-sat {
+    /* ==========================================================================
+       REUSABLE FLOATING CROSS + SATELLITE ACTION CLUSTER (.fab-cluster)
+       data-fab-dir: vertical | horizontal | horizontal-right | horizontal-left | static
+       ========================================================================== */
+    .fab-cluster {
+      --fab-size: 50px;
+      --fab-offset: calc(var(--fab-size) * 2 - 10px);
+      --fab-main-tx: 0px;
+      --fab-main-ty: 0px;
       position: absolute;
-      right: var(--voice-close-right);
-      bottom: var(--voice-close-bottom);
-      width: var(--voice-close-size);
-      height: var(--voice-close-size);
-      min-width: var(--voice-close-size);
-      min-height: var(--voice-close-size);
+      width: var(--fab-size);
+      height: var(--fab-size);
+      pointer-events: none;
+      z-index: 5;
+    }
+
+    .fab-main,
+    .fab-sat {
+      position: absolute;
+      inset: 0;
+      width: var(--fab-size);
+      height: var(--fab-size);
+      min-width: var(--fab-size);
+      min-height: var(--fab-size);
       border-radius: 50%;
-      color: var(--save-fg);
       box-shadow:
         0 8px 24px rgba(0, 0, 0, 0.72),
         0 2px 6px rgba(0, 0, 0, 0.45);
@@ -2112,19 +2125,26 @@
       justify-content: center;
     }
 
-    /* Sticky full-screen exit circle (pressed-pill style, 50x50, fixed to #audioPanel during scroll) */
-    .audio-close-fab {
-      z-index: 5;
+    .fab-main {
+      z-index: 2;
       background-color: var(--save-bg);
-      transition: transform 0.1s ease, opacity 0.14s ease, background-color 0.14s ease;
+      color: var(--save-fg);
+      pointer-events: auto;
+      will-change: transform;
+      transform: translate3d(0, 0, 0) scale(1);
+      transition:
+        transform 0.42s cubic-bezier(0.34, 1.46, 0.64, 1),
+        opacity 0.14s ease,
+        background-color 0.14s ease;
     }
 
-    .audio-close-fab:active {
-      transform: scale(0.92);
+    .fab-main:active {
+      transition-duration: 0.08s;
+      transform: translate3d(var(--fab-main-tx), var(--fab-main-ty), 0) scale(0.92);
       opacity: 0.88;
     }
 
-    .audio-close-fab svg {
+    .fab-main svg {
       width: 32px;
       height: 32px;
       flex-shrink: 0;
@@ -2135,26 +2155,34 @@
       stroke-linejoin: round;
     }
 
-    @keyframes audioFabLaunchRecoil {
-      0% { transform: scale(1); }
-      30% { transform: scale(0.85); }
-      68% { transform: scale(1.07); }
-      100% { transform: scale(1); }
+    @keyframes fabMainLaunchRecoil {
+      0% { transform: translate3d(var(--fab-main-tx), var(--fab-main-ty), 0) scale(1); }
+      30% { transform: translate3d(var(--fab-main-tx), var(--fab-main-ty), 0) scale(0.85); }
+      68% { transform: translate3d(var(--fab-main-tx), var(--fab-main-ty), 0) scale(1.07); }
+      100% { transform: translate3d(var(--fab-main-tx), var(--fab-main-ty), 0) scale(1); }
     }
 
-    .audio-close-fab.is-launching {
-      animation: audioFabLaunchRecoil 0.38s cubic-bezier(0.22, 1, 0.36, 1);
+    .fab-main.is-launching {
+      animation: fabMainLaunchRecoil 0.38s cubic-bezier(0.22, 1, 0.36, 1);
     }
 
-    @keyframes audioFabPopText {
+    /* Shifting horizontal clusters already glide with spring physics on .fab-main */
+    .fab-cluster[data-fab-dir="horizontal-right"] .fab-main.is-launching,
+    .fab-cluster[data-fab-dir="horizontal-left"] .fab-main.is-launching {
+      animation: none;
+    }
+
+    @keyframes fabSatPopText {
       0% { opacity: 0; transform: scale(0.65); }
       55% { opacity: 1; transform: scale(1.1); }
       100% { opacity: 1; transform: scale(1); }
     }
 
-    /* Dirty-state satellite FABs (black circles with white label, launching from behind #audioPanelCloseBtn) */
-    .audio-fab-sat {
-      z-index: 4;
+    .fab-sat {
+      --fab-tx: 0px;
+      --fab-ty: 0px;
+      --fab-delay: 0s;
+      z-index: 1;
       background-color: #000000;
       color: #ffffff;
       font-family: var(--font-sans);
@@ -2173,56 +2201,118 @@
         background-color 0.12s ease;
     }
 
-    .audio-fab-sat-label {
+    .fab-sat-label {
       display: inline-block;
       pointer-events: none;
     }
 
-    #audioPanel.open .audio-fab-sat.is-visible,
-    #personaPanel.open .audio-fab-sat.is-visible {
+    /* Vertical split: slot 1 up, slot 2 down */
+    .fab-cluster[data-fab-dir="vertical"] .fab-sat[data-slot="1"] {
+      --fab-tx: 0px;
+      --fab-ty: calc(var(--fab-offset) * -1);
+      --fab-delay: 0s;
+    }
+
+    .fab-cluster[data-fab-dir="vertical"] .fab-sat[data-slot="2"] {
+      --fab-tx: 0px;
+      --fab-ty: var(--fab-offset);
+      --fab-delay: 0.045s;
+    }
+
+    /* Centered horizontal split: slot 1 left, slot 2 right */
+    .fab-cluster[data-fab-dir="horizontal"] .fab-sat[data-slot="1"] {
+      --fab-tx: calc(var(--fab-offset) * -1);
+      --fab-ty: 0px;
+      --fab-delay: 0s;
+    }
+
+    .fab-cluster[data-fab-dir="horizontal"] .fab-sat[data-slot="2"] {
+      --fab-tx: var(--fab-offset);
+      --fab-ty: 0px;
+      --fab-delay: 0.045s;
+    }
+
+    /* Right-anchored horizontal split: [slot 1] [cross] [slot 2] stays inside right edge */
+    .fab-cluster[data-fab-dir="horizontal-right"].is-expanded {
+      --fab-main-tx: calc(var(--fab-offset) * -1);
+    }
+
+    .fab-cluster[data-fab-dir="horizontal-right"] .fab-sat[data-slot="1"] {
+      --fab-tx: calc(var(--fab-offset) * -2);
+      --fab-ty: 0px;
+      --fab-delay: 0s;
+    }
+
+    .fab-cluster[data-fab-dir="horizontal-right"] .fab-sat[data-slot="2"] {
+      --fab-tx: 0px;
+      --fab-ty: 0px;
+      --fab-delay: 0.045s;
+    }
+
+    /* Left-anchored horizontal split: [slot 1] [cross] [slot 2] stays inside left edge */
+    .fab-cluster[data-fab-dir="horizontal-left"].is-expanded {
+      --fab-main-tx: var(--fab-offset);
+    }
+
+    .fab-cluster[data-fab-dir="horizontal-left"] .fab-sat[data-slot="1"] {
+      --fab-tx: 0px;
+      --fab-ty: 0px;
+      --fab-delay: 0s;
+    }
+
+    .fab-cluster[data-fab-dir="horizontal-left"] .fab-sat[data-slot="2"] {
+      --fab-tx: calc(var(--fab-offset) * 2);
+      --fab-ty: 0px;
+      --fab-delay: 0.045s;
+    }
+
+    .fab-cluster.is-expanded .fab-main {
+      transform: translate3d(var(--fab-main-tx), var(--fab-main-ty), 0) scale(1);
+    }
+
+    .fab-cluster.is-expanded:not([data-fab-dir="static"]) .fab-sat {
       opacity: 1;
       pointer-events: auto;
       transition:
         transform 0.48s cubic-bezier(0.34, 1.56, 0.64, 1),
         opacity 0.18s ease,
         background-color 0.12s ease;
+      transition-delay: var(--fab-delay), var(--fab-delay), 0s;
+      transform: translate3d(var(--fab-tx), var(--fab-ty), 0) scale(1);
     }
 
-    #audioPanel.open .audio-fab-sat.is-visible .audio-fab-sat-label,
-    #personaPanel.open .audio-fab-sat.is-visible .audio-fab-sat-label {
-      animation: audioFabPopText 0.42s cubic-bezier(0.22, 1, 0.36, 1);
+    .fab-cluster.is-expanded:not([data-fab-dir="static"]) .fab-sat .fab-sat-label {
+      animation: fabSatPopText 0.42s cubic-bezier(0.22, 1, 0.36, 1);
+      animation-delay: var(--fab-delay);
     }
 
-    #audioPanel.open .audio-fab-sat.is-cancel.is-visible,
-    #personaPanel.open .audio-fab-sat.is-cancel.is-visible {
-      transform: translate3d(0, calc(var(--voice-fab-offset) * -1), 0) scale(1);
-    }
-
-    #audioPanel.open .audio-fab-sat.is-done.is-visible,
-    #personaPanel.open .audio-fab-sat.is-done.is-visible {
-      transition-delay: 0.045s, 0.045s, 0s;
-      transform: translate3d(0, var(--voice-fab-offset), 0) scale(1);
-    }
-
-    #audioPanel.open .audio-fab-sat.is-done.is-visible .audio-fab-sat-label,
-    #personaPanel.open .audio-fab-sat.is-done.is-visible .audio-fab-sat-label {
-      animation-delay: 0.045s;
-    }
-
-    #audioPanel.open .audio-fab-sat.is-cancel.is-visible:active,
-    #personaPanel.open .audio-fab-sat.is-cancel.is-visible:active {
+    .fab-cluster.is-expanded:not([data-fab-dir="static"]) .fab-sat:active:not(:disabled) {
       transition-duration: 0.08s;
       transition-delay: 0s;
       background-color: #181a20;
-      transform: translate3d(0, calc(var(--voice-fab-offset) * -1), 0) scale(0.9);
+      transform: translate3d(var(--fab-tx), var(--fab-ty), 0) scale(0.9);
     }
 
-    #audioPanel.open .audio-fab-sat.is-done.is-visible:active,
-    #personaPanel.open .audio-fab-sat.is-done.is-visible:active {
-      transition-duration: 0.08s;
-      transition-delay: 0s;
-      background-color: #181a20;
-      transform: translate3d(0, var(--voice-fab-offset), 0) scale(0.9);
+    .fab-cluster.is-expanded:not([data-fab-dir="static"]) .fab-sat:disabled {
+      opacity: 0.36;
+      pointer-events: none;
+    }
+
+    /* Panel-scoped anchoring for #audioPanel and #personaPanel */
+    #audioPanel .fab-cluster,
+    #personaPanel .fab-cluster {
+      right: var(--voice-close-right);
+      bottom: var(--voice-close-bottom);
+      --fab-size: var(--voice-close-size);
+      --fab-offset: var(--voice-fab-offset);
+    }
+
+    #audioPanel:not(.open) .fab-cluster.is-expanded .fab-sat,
+    #personaPanel:not(.open) .fab-cluster.is-expanded .fab-sat {
+      opacity: 0;
+      pointer-events: none;
+      transform: translate3d(0, 0, 0) scale(0.32);
+      transition: none;
     }
 
     .audio-section {
@@ -3931,7 +4021,7 @@
     }
 
     /* ==========================================================================
-       IOS-STYLE TEXT EDITOR MODAL (z-index: 92 / 94, matches .ctx-menu.ios-ctx-menu)
+       IOS-STYLE TEXT EDITOR MODAL (z-index: 92 / 94 / 95, matches .ctx-menu.ios-ctx-menu)
        ========================================================================== */
     .ios-text-modal-backdrop {
       position: absolute;
@@ -3946,6 +4036,7 @@
     .ios-text-modal-backdrop.visible {
       opacity: 1;
       pointer-events: auto;
+      cursor: pointer;
       backdrop-filter: blur(4px);
       -webkit-backdrop-filter: blur(4px);
     }
@@ -3956,7 +4047,7 @@
       left: 50%;
       top: var(--modal-center-y);
       z-index: 94;
-      width: min(84%, 296px);
+      width: min(86%, 304px);
       max-width: calc(100% - 24px);
       border-radius: 16px;
       background-color: rgba(34, 36, 40, 0.94);
@@ -3983,62 +4074,21 @@
     }
 
     .ios-text-modal-body {
-      padding: 18px 16px 16px;
+      padding: 13px 14px 12px;
       display: flex;
       flex-direction: column;
-      gap: 10px;
+      gap: 6px;
       width: 100%;
     }
 
     .ios-text-modal-title {
-      font-size: 16.5px;
+      font-size: 16px;
       font-weight: 600;
-      line-height: 1.25;
+      line-height: 1.22;
       letter-spacing: -0.012em;
       color: var(--menu-active-text);
       text-align: center;
-      padding: 0 4px;
-    }
-
-    .ios-text-modal-tools {
-      display: flex;
-      align-items: center;
-      justify-content: flex-end;
-      gap: 6px;
-      width: 100%;
-      margin-bottom: -4px;
-    }
-
-    .ios-text-modal-tool-btn {
-      width: 30px;
-      height: 30px;
-      border-radius: 9px;
-      background-color: rgba(255, 255, 255, 0.06);
-      color: var(--menu-text);
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
-      transition: background-color 0.12s ease, color 0.12s ease, transform 0.1s ease;
-    }
-
-    .ios-text-modal-tool-btn:active {
-      background-color: rgba(255, 255, 255, 0.14);
-      color: var(--menu-active-text);
-      transform: scale(0.93);
-    }
-
-    .ios-text-modal-tool-btn.is-done {
-      color: var(--menu-active-text);
-    }
-
-    .ios-text-modal-tool-btn svg {
-      width: 15px;
-      height: 15px;
-      stroke: currentColor;
-      fill: none;
-      stroke-width: 1.9;
-      stroke-linecap: round;
-      stroke-linejoin: round;
+      padding: 0 4px 1px;
     }
 
     .ios-text-modal-field-wrap {
@@ -4056,7 +4106,7 @@
     .ios-text-modal-input {
       width: 100%;
       height: 42px;
-      padding: 0 34px 0 12px;
+      padding: 0 12px;
       font-size: 16px !important;
       line-height: 1.3;
       color: var(--menu-active-text);
@@ -4070,9 +4120,9 @@
 
     .ios-text-modal-textarea {
       width: 100%;
-      min-height: 136px;
+      min-height: 132px;
       max-height: var(--modal-textarea-max-h, 36dvh);
-      padding: 10px 34px 10px 12px;
+      padding: 10px 12px;
       font-size: 16px !important;
       line-height: 1.42;
       color: var(--menu-active-text);
@@ -4087,95 +4137,74 @@
       color: var(--text-placeholder);
     }
 
-    .ios-text-modal-clear {
-      position: absolute;
-      right: 6px;
-      top: 50%;
-      transform: translateY(-50%);
-      width: 24px;
-      height: 24px;
-      border-radius: 50%;
-      background: rgba(255, 255, 255, 0.08);
+    .ios-text-modal-tools {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 26px;
+      width: 100%;
+      padding-top: 4px;
+    }
+
+    .ios-text-modal-tool-btn {
+      width: 44px;
+      height: 38px;
+      border-radius: 11px;
+      background-color: rgba(255, 255, 255, 0.06);
       color: var(--menu-text);
       display: inline-flex;
       align-items: center;
       justify-content: center;
-      opacity: 0;
+      transition: background-color 0.12s ease, color 0.12s ease, opacity 0.12s ease, transform 0.1s ease;
+    }
+
+    .ios-text-modal-tool-btn:active:not(:disabled) {
+      background-color: rgba(255, 255, 255, 0.15);
+      color: var(--menu-active-text);
+      transform: scale(0.93);
+    }
+
+    .ios-text-modal-tool-btn:disabled {
+      opacity: 0.3;
       pointer-events: none;
-      transition: opacity 0.14s ease, background-color 0.12s ease, color 0.12s ease;
     }
 
-    .ios-text-modal.is-multiline .ios-text-modal-clear {
-      top: auto;
-      bottom: 8px;
-      transform: none;
-    }
-
-    .ios-text-modal-field-wrap.has-text .ios-text-modal-clear {
-      opacity: 1;
-      pointer-events: auto;
-    }
-
-    .ios-text-modal-clear:active {
-      background-color: rgba(255, 255, 255, 0.16);
+    .ios-text-modal-tool-btn.is-done {
       color: var(--menu-active-text);
     }
 
-    .ios-text-modal-clear svg {
-      width: 12px;
-      height: 12px;
+    .ios-text-modal-tool-btn svg {
+      width: 18px;
+      height: 18px;
       stroke: currentColor;
       fill: none;
-      stroke-width: 2.2;
+      stroke-width: 1.9;
       stroke-linecap: round;
       stroke-linejoin: round;
     }
 
-    .ios-text-modal-hsep {
-      height: 1px;
-      width: 100%;
-      background-color: rgba(255, 255, 255, 0.08);
-      flex-shrink: 0;
-    }
-
-    .ios-text-modal-actions {
-      display: grid;
-      grid-template-columns: 1fr 1px 1fr;
-      align-items: stretch;
-      width: 100%;
-    }
-
-    .ios-text-modal-vsep {
-      width: 1px;
-      background-color: rgba(255, 255, 255, 0.08);
-    }
-
-    .ios-text-modal-btn {
-      width: 100%;
-      height: 46px;
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
-      font-size: 15.5px;
-      font-weight: 400;
-      color: var(--menu-text);
-      background: transparent;
-      transition: background-color 0.12s ease, opacity 0.12s ease;
-    }
-
-    .ios-text-modal-btn.is-primary {
-      color: var(--menu-active-text);
-      font-weight: 600;
-    }
-
-    .ios-text-modal-btn:active {
-      background-color: rgba(255, 255, 255, 0.08);
-    }
-
-    .ios-text-modal-btn:disabled {
-      opacity: 0.36;
+    /* Floating horizontal FAB cluster above iOS keyboard (Reset — Cross — Save) */
+    .ios-text-modal-fab {
+      --fab-offset: 80px;
+      z-index: 95;
+      right: 20px;
+      top: var(--modal-fab-top, calc(100% - 84px));
+      bottom: auto;
+      opacity: 0;
+      visibility: hidden;
       pointer-events: none;
-      cursor: default;
+      transition: opacity 0.16s ease, visibility 0s linear 0.18s;
+    }
+
+    .ios-text-modal-fab.open {
+      opacity: 1;
+      visibility: visible;
+      transition: opacity 0.16s ease, visibility 0s linear 0s;
+    }
+
+    .ios-text-modal-fab:not(.open) .fab-main,
+    .ios-text-modal-fab:not(.open) .fab-sat {
+      pointer-events: none !important;
     }
 
     /* ==========================================================================
@@ -4186,7 +4215,7 @@
       left: 50%;
       bottom: calc(max(20px, env(safe-area-inset-bottom, 0px)) + 179px);
       transform: translateX(-50%) translateY(10px);
-      z-index: 95;
+      z-index: 98;
       background-color: #282b33;
       color: var(--text-header);
       font-size: 13px;
@@ -4309,8 +4338,9 @@
        LAYOUT MODE MICRO-INSPECTOR (DEV TOOL FOR #audioPanel)
        Zero borders & zero outlines (strictly box-shadow + surface contrast)
        ========================================================================== */
+    #audioPanel.inspector-active #audioPanelFabCluster,
     #audioPanel.inspector-active #audioPanelCloseBtn,
-    #audioPanel.inspector-active .audio-fab-sat {
+    #audioPanel.inspector-active .fab-sat {
       opacity: 0 !important;
       pointer-events: none !important;
     }
@@ -5218,17 +5248,17 @@
 
         </div>
 
-        <!-- Dirty-state satellite FABs (Cancel up, Done down; emerge from behind #audioPanelCloseBtn) -->
-        <button class="audio-fab-sat is-cancel" id="audioFabCancelBtn" type="button" aria-label="Cancel changes" aria-hidden="true" tabindex="-1"><span class="audio-fab-sat-label">Cancel</span></button>
-        <button class="audio-fab-sat is-done" id="audioFabDoneBtn" type="button" aria-label="Save changes" aria-hidden="true" tabindex="-1"><span class="audio-fab-sat-label">Done</span></button>
-
-        <!-- Sticky Full-Screen Exit Button (50x50 pressed-pill circle with X) -->
-        <button class="audio-close-fab" id="audioPanelCloseBtn" type="button" aria-label="Закрыть настройки голоса">
-          <svg viewBox="0 0 32 32" aria-hidden="true">
-            <line x1="27" y1="5" x2="5" y2="27"></line>
-            <line x1="5" y1="5" x2="27" y2="27"></line>
-          </svg>
-        </button>
+        <!-- Reusable Floating Cross + Satellites Cluster (Cancel up, Done down) -->
+        <div class="fab-cluster" id="audioPanelFabCluster" data-fab-dir="vertical">
+          <button class="fab-sat" id="audioFabCancelBtn" data-slot="1" type="button" aria-label="Cancel changes" aria-hidden="true" tabindex="-1"><span class="fab-sat-label">Cancel</span></button>
+          <button class="fab-sat" id="audioFabDoneBtn" data-slot="2" type="button" aria-label="Save changes" aria-hidden="true" tabindex="-1"><span class="fab-sat-label">Done</span></button>
+          <button class="fab-main" id="audioPanelCloseBtn" type="button" aria-label="Закрыть настройки голоса">
+            <svg viewBox="0 0 32 32" aria-hidden="true">
+              <line x1="27" y1="5" x2="5" y2="27"></line>
+              <line x1="5" y1="5" x2="27" y2="27"></line>
+            </svg>
+          </button>
+        </div>
 
 
         <!-- Layout Mode Micro-Panel (Press & Hold Close button to open) -->
@@ -5508,17 +5538,17 @@
           </section>
         </div>
 
-        <!-- Dirty-state satellite FABs (Cancel up, Done down; emerge from behind #personaPanelCloseBtn) -->
-        <button class="audio-fab-sat is-cancel" id="personaFabCancelBtn" type="button" aria-label="Cancel changes" aria-hidden="true" tabindex="-1"><span class="audio-fab-sat-label">Cancel</span></button>
-        <button class="audio-fab-sat is-done" id="personaFabDoneBtn" type="button" aria-label="Save changes" aria-hidden="true" tabindex="-1"><span class="audio-fab-sat-label">Done</span></button>
-
-        <!-- Sticky Full-Screen Exit Button (50x50 pressed-pill circle with X) -->
-        <button class="audio-close-fab" id="personaPanelCloseBtn" type="button" aria-label="Close Persona Settings">
-          <svg viewBox="0 0 32 32" aria-hidden="true">
-            <line x1="27" y1="5" x2="5" y2="27"></line>
-            <line x1="5" y1="5" x2="27" y2="27"></line>
-          </svg>
-        </button>
+        <!-- Reusable Floating Cross + Satellites Cluster (Cancel up, Done down) -->
+        <div class="fab-cluster" id="personaPanelFabCluster" data-fab-dir="vertical">
+          <button class="fab-sat" id="personaFabCancelBtn" data-slot="1" type="button" aria-label="Cancel changes" aria-hidden="true" tabindex="-1"><span class="fab-sat-label">Cancel</span></button>
+          <button class="fab-sat" id="personaFabDoneBtn" data-slot="2" type="button" aria-label="Save changes" aria-hidden="true" tabindex="-1"><span class="fab-sat-label">Done</span></button>
+          <button class="fab-main" id="personaPanelCloseBtn" type="button" aria-label="Close Persona Settings">
+            <svg viewBox="0 0 32 32" aria-hidden="true">
+              <line x1="27" y1="5" x2="5" y2="27"></line>
+              <line x1="5" y1="5" x2="27" y2="27"></line>
+            </svg>
+          </button>
+        </div>
       </div>
     </div>
 
@@ -5652,27 +5682,26 @@
     <div class="ios-text-modal" id="textEditorModal" role="dialog" aria-modal="true" aria-labelledby="textEditorTitle" aria-hidden="true">
       <div class="ios-text-modal-body">
         <div class="ios-text-modal-title" id="textEditorTitle">Edit Text</div>
-        <div class="ios-text-modal-tools">
-          <button class="ios-text-modal-tool-btn" id="textEditorCopyBtn" type="button" aria-label="Копировать" title="Копировать"></button>
-          <button class="ios-text-modal-tool-btn" id="textEditorPasteBtn" type="button" aria-label="Вставить из буфера" title="Вставить из буфера"></button>
-        </div>
         <div class="ios-text-modal-field-wrap" id="textEditorFieldWrap">
           <input type="text" class="ios-text-modal-input" id="textEditorInput" autocomplete="off" enterkeyhint="done">
           <textarea class="ios-text-modal-textarea" id="textEditorTextarea" hidden></textarea>
-          <button class="ios-text-modal-clear" id="textEditorClearBtn" type="button" aria-label="Очистить">
-            <svg viewBox="0 0 24 24">
-              <line x1="18" y1="6" x2="6" y2="18"></line>
-              <line x1="6" y1="6" x2="18" y2="18"></line>
-            </svg>
-          </button>
+        </div>
+        <div class="ios-text-modal-tools">
+          <button class="ios-text-modal-tool-btn" id="textEditorClearBtn" type="button" aria-label="Очистить" title="Очистить"></button>
+          <button class="ios-text-modal-tool-btn" id="textEditorCopyBtn" type="button" aria-label="Копировать" title="Копировать"></button>
+          <button class="ios-text-modal-tool-btn" id="textEditorPasteBtn" type="button" aria-label="Вставить из буфера" title="Вставить из буфера"></button>
         </div>
       </div>
-      <div class="ios-text-modal-hsep" aria-hidden="true"></div>
-      <div class="ios-text-modal-actions">
-        <button class="ios-text-modal-btn" id="textEditorCancelBtn" type="button">Cancel</button>
-        <div class="ios-text-modal-vsep" aria-hidden="true"></div>
-        <button class="ios-text-modal-btn is-primary" id="textEditorSaveBtn" type="button">Save</button>
-      </div>
+    </div>
+    <div class="fab-cluster ios-text-modal-fab" id="textEditorFabCluster" data-fab-dir="horizontal-right" aria-hidden="true">
+      <button class="fab-sat" id="textEditorResetBtn" data-slot="1" type="button" aria-label="Reset changes" aria-hidden="true" tabindex="-1"><span class="fab-sat-label">Reset</span></button>
+      <button class="fab-sat" id="textEditorSaveBtn" data-slot="2" type="button" aria-label="Save changes" aria-hidden="true" tabindex="-1"><span class="fab-sat-label">Save</span></button>
+      <button class="fab-main" id="textEditorCloseBtn" type="button" aria-label="Закрыть редактор">
+        <svg viewBox="0 0 32 32" aria-hidden="true">
+          <line x1="27" y1="5" x2="5" y2="27"></line>
+          <line x1="5" y1="5" x2="27" y2="27"></line>
+        </svg>
+      </button>
     </div>
 
     <div class="toast" id="toast"></div>

@@ -7,6 +7,7 @@
   const showToast = core && core.showToast;
   const clearWindowSelection = core && core.clearWindowSelection;
 
+  const FALLBACK_CLEAR_ICON = '<svg viewBox="0 0 24 24"><path d="m7 21-4.3-4.3c-1-1-1-2.5 0-3.4l9.6-9.6c1-1 2.5-1 3.4 0l5.6 5.6c1 1 1 2.5 0 3.4L13 21"></path><path d="M22 21H7"></path><path d="m5 11 9 9"></path></svg>';
   const FALLBACK_COPY_ICON = '<svg viewBox="0 0 24 24"><rect x="9" y="9" width="13" height="13" rx="2.5"></rect><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path></svg>';
   const FALLBACK_PASTE_ICON = '<svg viewBox="0 0 24 24"><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"></path><rect x="8" y="2" width="8" height="4" rx="1" ry="1"></rect></svg>';
   const FALLBACK_CHECK_ICON = '<svg viewBox="0 0 24 24"><polyline points="20 6 9 17 4 12"></polyline></svg>';
@@ -25,24 +26,31 @@
   });
 
   const MULTILINE_FIELD_TYPES = new Set(['instructions', 'script']);
+  const TEXTAREA_MIN_H = 132;
+  const TEXTAREA_MAX_CAP_H = 320;
+  const FAB_SIZE = 50;
 
   const appShell = document.getElementById('appShell');
   const backdropEl = document.getElementById('textEditorBackdrop');
   const modalEl = document.getElementById('textEditorModal');
   const titleEl = document.getElementById('textEditorTitle');
-  const copyBtn = document.getElementById('textEditorCopyBtn');
-  const pasteBtn = document.getElementById('textEditorPasteBtn');
   const fieldWrapEl = document.getElementById('textEditorFieldWrap');
   const inputEl = document.getElementById('textEditorInput');
   const textareaEl = document.getElementById('textEditorTextarea');
   const clearBtn = document.getElementById('textEditorClearBtn');
-  const cancelBtn = document.getElementById('textEditorCancelBtn');
+  const copyBtn = document.getElementById('textEditorCopyBtn');
+  const pasteBtn = document.getElementById('textEditorPasteBtn');
+  const fabClusterEl = document.getElementById('textEditorFabCluster');
+  const resetBtn = document.getElementById('textEditorResetBtn');
   const saveBtn = document.getElementById('textEditorSaveBtn');
+  const closeBtn = document.getElementById('textEditorCloseBtn');
 
   let activeSession = null;
   let copyFeedbackTimer = null;
   let vvListenerBound = false;
+  let syncTimers = [];
 
+  if (clearBtn) clearBtn.innerHTML = FALLBACK_CLEAR_ICON;
   if (copyBtn) copyBtn.innerHTML = ICONS.copy || FALLBACK_COPY_ICON;
   if (pasteBtn) pasteBtn.innerHTML = ICONS.paste || FALLBACK_PASTE_ICON;
 
@@ -61,17 +69,92 @@
     return activeSession.multiline ? textareaEl : inputEl;
   }
 
+  function getTopSafeInsetPx() {
+    const hdr = document.getElementById('topHeader');
+    if (hdr) {
+      const pt = parseFloat(window.getComputedStyle(hdr).paddingTop);
+      if (Number.isFinite(pt) && pt > 0) return pt;
+    }
+    return 12;
+  }
+
+  function setFabExpanded(expanded) {
+    if (!fabClusterEl) return;
+    const isExp = Boolean(expanded);
+    fabClusterEl.classList.toggle('is-expanded', isExp);
+    [resetBtn, saveBtn].forEach((btn) => {
+      if (!btn) return;
+      btn.setAttribute('aria-hidden', String(!isExp));
+      btn.tabIndex = isExp ? 0 : -1;
+    });
+  }
+
+  function autoSizeTextarea(maxHOverride) {
+    if (!activeSession || !activeSession.multiline || !textareaEl) return;
+    const maxH = Number.isFinite(maxHOverride)
+      ? maxHOverride
+      : (activeSession.maxTaH || TEXTAREA_MAX_CAP_H);
+    const prevScrollTop = textareaEl.scrollTop;
+    textareaEl.style.height = 'auto';
+    const nextH = Math.max(TEXTAREA_MIN_H, Math.min(textareaEl.scrollHeight, maxH));
+    textareaEl.style.height = `${nextH}px`;
+    if (activeSession.userInteracted) {
+      textareaEl.scrollTop = prevScrollTop;
+    }
+  }
+
+  function applyInitialCaretAndScroll(field, isMultiline) {
+    if (!field) return;
+    const val = String(field.value || '');
+    const len = val.length;
+    if (len === 0) {
+      try { field.setSelectionRange(0, 0); } catch (_) {}
+      field.scrollTop = 0;
+      field.scrollLeft = 0;
+      return;
+    }
+
+    const hasOverflow = isMultiline
+      ? (field.scrollHeight > field.clientHeight + 2)
+      : (field.scrollWidth > field.clientWidth + 2);
+
+    if (hasOverflow) {
+      try { field.setSelectionRange(0, 0); } catch (_) {}
+      field.scrollTop = 0;
+      field.scrollLeft = 0;
+    } else {
+      try { field.setSelectionRange(len, len); } catch (_) {}
+      field.scrollTop = 0;
+      field.scrollLeft = 0;
+    }
+  }
+
   function syncFieldUiState() {
     if (!activeSession) return;
     const field = getActiveField();
     const raw = field ? String(field.value || '') : '';
+    const hasText = raw.length > 0;
+    const isDirty = raw !== activeSession.initialValue;
+
     if (fieldWrapEl) {
-      fieldWrapEl.classList.toggle('has-text', raw.length > 0);
+      fieldWrapEl.classList.toggle('has-text', hasText);
+    }
+    if (clearBtn) {
+      clearBtn.disabled = !hasText;
+    }
+    if (copyBtn) {
+      copyBtn.disabled = !hasText;
     }
     if (saveBtn) {
       const checkVal = activeSession.trim ? raw.trim() : raw;
       const canSave = activeSession.allowEmpty || checkVal.length > 0;
       saveBtn.disabled = !canSave;
+    }
+
+    setFabExpanded(isDirty);
+
+    if (activeSession.multiline) {
+      autoSizeTextarea();
     }
   }
 
@@ -88,15 +171,54 @@
       visH = Math.min(shellH - visTop, vv.height);
     }
 
-    const centerY = Math.round(visTop + visH * 0.5);
+    const topSafe = Math.max(12, Math.ceil(getTopSafeInsetPx()) + 8);
+    const kbHeight = Math.max(0, Math.round(shellH - (visTop + visH)));
+    const kbOpen = kbHeight > 100;
+    const fabBottomGap = kbOpen ? 14 : 28;
+    const fabTop = Math.max(topSafe + 120, Math.round(visTop + visH - fabBottomGap - FAB_SIZE));
+
+    if (fabClusterEl) {
+      fabClusterEl.style.setProperty('--modal-fab-top', `${fabTop}px`);
+    }
+
+    const availTop = topSafe;
+    const availBottom = Math.max(availTop + 120, fabTop - 14);
+    const availH = availBottom - availTop;
+    const centerY = Math.round(availTop + availH * 0.5);
     modalEl.style.setProperty('--modal-center-y', `${centerY}px`);
 
     if (activeSession.multiline) {
-      const maxTaH = Math.max(96, Math.min(Math.round(visH * 0.42), 260));
+      const maxTaH = Math.max(96, Math.min(Math.floor(availH - 110), TEXTAREA_MAX_CAP_H));
+      activeSession.maxTaH = maxTaH;
       modalEl.style.setProperty('--modal-textarea-max-h', `${maxTaH}px`);
+      autoSizeTextarea(maxTaH);
     } else {
+      activeSession.maxTaH = null;
       modalEl.style.removeProperty('--modal-textarea-max-h');
+      if (textareaEl) textareaEl.style.height = '';
     }
+
+    if (!activeSession.userInteracted) {
+      applyInitialCaretAndScroll(getActiveField(), activeSession.multiline);
+    }
+  }
+
+  function clearSyncTimers() {
+    syncTimers.forEach((t) => clearTimeout(t));
+    syncTimers = [];
+  }
+
+  function scheduleModalSync() {
+    clearSyncTimers();
+    syncModalPosition();
+    requestAnimationFrame(() => {
+      if (activeSession) syncModalPosition();
+    });
+    [80, 200, 360].forEach((ms) => {
+      syncTimers.push(setTimeout(() => {
+        if (activeSession) syncModalPosition();
+      }, ms));
+    });
   }
 
   function bindViewportSync() {
@@ -124,6 +246,7 @@
     const session = activeSession;
     activeSession = null;
 
+    clearSyncTimers();
     clearTimeout(copyFeedbackTimer);
     copyFeedbackTimer = null;
     if (copyBtn) {
@@ -137,7 +260,15 @@
     if (field && document.activeElement === field) {
       try { field.blur(); } catch (_) {}
     }
+    if (textareaEl) {
+      textareaEl.style.height = '';
+    }
 
+    setFabExpanded(false);
+    if (fabClusterEl) {
+      fabClusterEl.classList.remove('open');
+      fabClusterEl.setAttribute('aria-hidden', 'true');
+    }
     if (backdropEl) {
       backdropEl.classList.remove('visible');
       backdropEl.setAttribute('aria-hidden', 'true');
@@ -193,14 +324,23 @@
     const trim = o.trim !== undefined ? Boolean(o.trim) : !multiline;
     const allowEmpty = o.allowEmpty !== undefined ? Boolean(o.allowEmpty) : multiline;
     const title = resolveTitle(o);
-    const initialVal = o.value !== undefined && o.value !== null ? String(o.value) : '';
+    const rawInitial = o.value !== undefined && o.value !== null ? String(o.value) : '';
+    const initialValue = maxLength ? rawInitial.slice(0, maxLength) : rawInitial;
     const placeholder = typeof o.placeholder === 'string' ? o.placeholder : (multiline ? 'Enter text...' : 'Name');
     const saveLabel = typeof o.saveLabel === 'string' && o.saveLabel.trim() ? o.saveLabel.trim() : 'Save';
-    const cancelLabel = typeof o.cancelLabel === 'string' && o.cancelLabel.trim() ? o.cancelLabel.trim() : 'Cancel';
+    const resetLabel = typeof o.resetLabel === 'string' && o.resetLabel.trim() ? o.resetLabel.trim() : 'Reset';
 
     if (titleEl) titleEl.textContent = title;
-    if (saveBtn) saveBtn.textContent = saveLabel;
-    if (cancelBtn) cancelBtn.textContent = cancelLabel;
+    if (saveBtn) {
+      const lbl = saveBtn.querySelector('.fab-sat-label');
+      if (lbl) lbl.textContent = saveLabel;
+      else saveBtn.textContent = saveLabel;
+    }
+    if (resetBtn) {
+      const lbl = resetBtn.querySelector('.fab-sat-label');
+      if (lbl) lbl.textContent = resetLabel;
+      else resetBtn.textContent = resetLabel;
+    }
 
     modalEl.classList.toggle('is-multiline', multiline);
     inputEl.hidden = multiline;
@@ -222,7 +362,7 @@
       }
     }
 
-    activeField.value = maxLength ? initialVal.slice(0, maxLength) : initialVal;
+    activeField.value = initialValue;
 
     return new Promise((resolve) => {
       activeSession = {
@@ -232,34 +372,46 @@
         maxLength,
         trim,
         allowEmpty,
+        initialValue,
+        userInteracted: false,
+        maxTaH: null,
         resolve
       };
+
+      setFabExpanded(false);
+      backdropEl.classList.add('visible');
+      backdropEl.setAttribute('aria-hidden', 'false');
+      modalEl.classList.add('open');
+      modalEl.setAttribute('aria-hidden', 'false');
+      if (fabClusterEl) {
+        fabClusterEl.classList.add('open');
+        fabClusterEl.setAttribute('aria-hidden', 'false');
+      }
 
       syncFieldUiState();
       syncModalPosition();
       bindViewportSync();
 
-      backdropEl.classList.add('visible');
-      backdropEl.setAttribute('aria-hidden', 'false');
-      modalEl.classList.add('open');
-      modalEl.setAttribute('aria-hidden', 'false');
-
-      requestAnimationFrame(() => {
-        if (!activeSession) return;
-        try { activeField.focus({ preventScroll: true }); } catch (_) {
-          try { activeField.focus(); } catch (_) {}
-        }
-        try {
-          if (o.selectAll && activeField.value.length > 0) {
-            activeField.setSelectionRange(0, activeField.value.length);
-          } else {
-            const len = activeField.value.length;
-            activeField.setSelectionRange(len, len);
-          }
-        } catch (_) {}
-        syncModalPosition();
-      });
+      // Synchronous focus inside the tap gesture so iOS Safari opens the keyboard immediately
+      try { activeField.focus({ preventScroll: true }); } catch (_) {
+        try { activeField.focus(); } catch (_) {}
+      }
+      applyInitialCaretAndScroll(activeField, multiline);
+      scheduleModalSync();
     });
+  }
+
+  function handleResetClick() {
+    if (!activeSession) return;
+    const field = getActiveField();
+    if (!field) return;
+    field.value = activeSession.initialValue;
+    activeSession.userInteracted = false;
+    syncFieldUiState();
+    try { field.focus({ preventScroll: true }); } catch (_) {
+      try { field.focus(); } catch (_) {}
+    }
+    applyInitialCaretAndScroll(field, activeSession.multiline);
   }
 
   async function handleCopyClick() {
@@ -332,6 +484,7 @@
         nextCaret = Math.min(nextCaret, nextVal.length);
       }
 
+      activeSession.userInteracted = true;
       field.value = nextVal;
       syncFieldUiState();
       try {
@@ -348,6 +501,7 @@
     if (!activeSession) return;
     const field = getActiveField();
     if (!field) return;
+    activeSession.userInteracted = true;
     field.value = '';
     syncFieldUiState();
     try { field.focus({ preventScroll: true }); } catch (_) {
@@ -355,27 +509,65 @@
     }
   }
 
+  function keepKeyboardOpenOnPointerDown(btnEl) {
+    if (!btnEl) return;
+    btnEl.addEventListener('pointerdown', (e) => {
+      if (!activeSession || btnEl.disabled) return;
+      e.preventDefault();
+    });
+  }
+
   if (backdropEl) {
     backdropEl.addEventListener('click', () => close());
   }
-  if (cancelBtn) {
-    cancelBtn.addEventListener('click', () => close());
+  if (closeBtn) {
+    closeBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      close();
+    });
+  }
+  if (resetBtn) {
+    keepKeyboardOpenOnPointerDown(resetBtn);
+    resetBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      handleResetClick();
+    });
   }
   if (saveBtn) {
-    saveBtn.addEventListener('click', () => commitSave());
+    saveBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      commitSave();
+    });
+  }
+  if (clearBtn) {
+    keepKeyboardOpenOnPointerDown(clearBtn);
+    clearBtn.addEventListener('click', () => handleClearClick());
   }
   if (copyBtn) {
+    keepKeyboardOpenOnPointerDown(copyBtn);
     copyBtn.addEventListener('click', () => handleCopyClick());
   }
   if (pasteBtn) {
     pasteBtn.addEventListener('click', () => handlePasteClick());
   }
-  if (clearBtn) {
-    clearBtn.addEventListener('click', () => handleClearClick());
-  }
+
+  [inputEl, textareaEl].forEach((fieldEl) => {
+    if (!fieldEl) return;
+    fieldEl.addEventListener('pointerdown', () => {
+      if (activeSession) activeSession.userInteracted = true;
+    }, { passive: true });
+    fieldEl.addEventListener('touchstart', () => {
+      if (activeSession) activeSession.userInteracted = true;
+    }, { passive: true });
+    fieldEl.addEventListener('input', () => {
+      if (activeSession) activeSession.userInteracted = true;
+      syncFieldUiState();
+    });
+  });
+
   if (inputEl) {
-    inputEl.addEventListener('input', syncFieldUiState);
     inputEl.addEventListener('keydown', (e) => {
+      if (activeSession) activeSession.userInteracted = true;
       if (e.key === 'Enter') {
         e.preventDefault();
         commitSave();
@@ -383,8 +575,8 @@
     });
   }
   if (textareaEl) {
-    textareaEl.addEventListener('input', syncFieldUiState);
     textareaEl.addEventListener('keydown', (e) => {
+      if (activeSession) activeSession.userInteracted = true;
       if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') {
         e.preventDefault();
         commitSave();

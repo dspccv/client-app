@@ -51,6 +51,43 @@
 
   const audioPanelScrollEl = document.getElementById('audioPanelScroll');
   const personaPanelScrollEl = document.getElementById('personaPanelScroll');
+  const audioPanelFabCluster = document.getElementById('audioPanelFabCluster');
+  const personaPanelFabCluster = document.getElementById('personaPanelFabCluster');
+
+  const fabLaunchTimers = new WeakMap();
+
+  function setFabClusterExpanded(clusterEl, expanded) {
+    if (!clusterEl) return;
+    const isExp = Boolean(expanded);
+    clusterEl.classList.toggle('is-expanded', isExp);
+    clusterEl.querySelectorAll('.fab-sat').forEach((btn) => {
+      btn.setAttribute('aria-hidden', String(!isExp));
+      btn.tabIndex = isExp ? 0 : -1;
+    });
+  }
+
+  function triggerFabMainRecoil(btnEl, hostPanelEl) {
+    if (!btnEl || (hostPanelEl && !hostPanelEl.classList.contains('open'))) return;
+    btnEl.classList.remove('is-launching');
+    void btnEl.offsetWidth;
+    btnEl.classList.add('is-launching');
+    const prevTimer = fabLaunchTimers.get(btnEl);
+    if (prevTimer) clearTimeout(prevTimer);
+    fabLaunchTimers.set(btnEl, setTimeout(() => {
+      fabLaunchTimers.delete(btnEl);
+      btnEl.classList.remove('is-launching');
+    }, 420));
+  }
+
+  function cancelFabMainRecoil(btnEl) {
+    if (!btnEl) return;
+    const prevTimer = fabLaunchTimers.get(btnEl);
+    if (prevTimer) {
+      clearTimeout(prevTimer);
+      fabLaunchTimers.delete(btnEl);
+    }
+    btnEl.classList.remove('is-launching');
+  }
 
   const FEED_DEFAULT_PAD_BOTTOM = 38;
   let baseViewportHeight = Math.max(
@@ -752,19 +789,15 @@
     personaDockBtn.classList.toggle('is-active', isPersona);
 
     if (isAudio && wasAudioDraftDirty) {
-      triggerAudioCloseLaunchRecoil();
-    } else if (!isAudio && audioPanelCloseBtn) {
-      clearTimeout(audioFabLaunchTimer);
-      audioFabLaunchTimer = null;
-      audioPanelCloseBtn.classList.remove('is-launching');
+      triggerFabMainRecoil(audioPanelCloseBtn, audioPanel);
+    } else if (!isAudio) {
+      cancelFabMainRecoil(audioPanelCloseBtn);
     }
 
     if (isPersona && wasPersonaDraftDirty) {
-      triggerPersonaCloseLaunchRecoil();
-    } else if (!isPersona && personaPanelCloseBtn) {
-      clearTimeout(personaFabLaunchTimer);
-      personaFabLaunchTimer = null;
-      personaPanelCloseBtn.classList.remove('is-launching');
+      triggerFabMainRecoil(personaPanelCloseBtn, personaPanel);
+    } else if (!isPersona) {
+      cancelFabMainRecoil(personaPanelCloseBtn);
     }
 
     updateScrollBottomBtn();
@@ -1598,7 +1631,6 @@
   let audioFabCancelBtn = null;
   let audioFabDoneBtn = null;
   let wasAudioDraftDirty = false;
-  let audioFabLaunchTimer = null;
   let voicePresetSelectBtn = null;
   let voicePresetSelectLabel = null;
   let presetSettingsAccordionBtn = null;
@@ -1996,8 +2028,7 @@
       value: currentName,
       placeholder: 'Preset name',
       maxLength: 32,
-      allowEmpty: false,
-      selectAll: true
+      allowEmpty: false
     });
 
     if (nextName === null) return;
@@ -2694,18 +2725,6 @@
     }
   }
 
-  function triggerAudioCloseLaunchRecoil() {
-    if (!audioPanelCloseBtn || !audioPanel || !audioPanel.classList.contains('open')) return;
-    audioPanelCloseBtn.classList.remove('is-launching');
-    void audioPanelCloseBtn.offsetWidth;
-    audioPanelCloseBtn.classList.add('is-launching');
-    clearTimeout(audioFabLaunchTimer);
-    audioFabLaunchTimer = setTimeout(() => {
-      audioFabLaunchTimer = null;
-      if (audioPanelCloseBtn) audioPanelCloseBtn.classList.remove('is-launching');
-    }, 420);
-  }
-
   function cancelVoiceDraftChanges() {
     if (state.micState !== 'idle') return;
     closePopover();
@@ -2742,15 +2761,10 @@
   function syncAudioDirtyBar() {
     const saved = state.voicePresets && state.voicePresets[state.activeVoicePreset];
     const dirty = isVoiceDraftDirty(state.voiceDraft, saved, state.ttsId);
-    [audioFabCancelBtn, audioFabDoneBtn].forEach((btn) => {
-      if (!btn) return;
-      btn.classList.toggle('is-visible', dirty);
-      btn.setAttribute('aria-hidden', String(!dirty));
-      btn.tabIndex = dirty ? 0 : -1;
-    });
+    setFabClusterExpanded(audioPanelFabCluster, dirty);
 
     if (dirty && !wasAudioDraftDirty) {
-      triggerAudioCloseLaunchRecoil();
+      triggerFabMainRecoil(audioPanelCloseBtn, audioPanel);
     }
     wasAudioDraftDirty = dirty;
   }
@@ -3519,7 +3533,6 @@
      ========================================================================= */
   let personaPanelBound = false;
   let wasPersonaDraftDirty = false;
-  let personaFabLaunchTimer = null;
 
   function getPersonaDisplayName(idx) {
     const list = Array.isArray(state.personas) ? state.personas : [];
@@ -3537,30 +3550,13 @@
     return 'Write and read';
   }
 
-  function triggerPersonaCloseLaunchRecoil() {
-    if (!personaPanelCloseBtn || !personaPanel || !personaPanel.classList.contains('open')) return;
-    personaPanelCloseBtn.classList.remove('is-launching');
-    void personaPanelCloseBtn.offsetWidth;
-    personaPanelCloseBtn.classList.add('is-launching');
-    clearTimeout(personaFabLaunchTimer);
-    personaFabLaunchTimer = setTimeout(() => {
-      personaFabLaunchTimer = null;
-      if (personaPanelCloseBtn) personaPanelCloseBtn.classList.remove('is-launching');
-    }, 420);
-  }
-
   function syncPersonaDirtyBar() {
     const saved = getActivePersona();
     const dirty = isPersonaDraftDirty(state.personaDraft, saved);
-    [personaFabCancelBtn, personaFabDoneBtn].forEach((btn) => {
-      if (!btn) return;
-      btn.classList.toggle('is-visible', dirty);
-      btn.setAttribute('aria-hidden', String(!dirty));
-      btn.tabIndex = dirty ? 0 : -1;
-    });
+    setFabClusterExpanded(personaPanelFabCluster, dirty);
 
     if (dirty && !wasPersonaDraftDirty) {
-      triggerPersonaCloseLaunchRecoil();
+      triggerFabMainRecoil(personaPanelCloseBtn, personaPanel);
     }
     wasPersonaDraftDirty = dirty;
   }
@@ -3597,8 +3593,7 @@
       value: currentName,
       placeholder: 'Persona name',
       maxLength: 32,
-      allowEmpty: false,
-      selectAll: true
+      allowEmpty: false
     });
 
     if (nextName === null) return;
