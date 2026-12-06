@@ -561,6 +561,37 @@
       opacity: 1;
     }
 
+    .model-opt.has-sub {
+      height: auto;
+      min-height: 52px;
+      padding: 8px 12px;
+    }
+
+    .model-opt-text {
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+      min-width: 0;
+      flex: 1;
+    }
+
+    .model-opt-main {
+      font-size: var(--menu-font-size);
+      line-height: 1.22;
+      color: inherit;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    .model-opt-sub {
+      font-size: 12px;
+      font-weight: 400;
+      line-height: 1.25;
+      color: var(--text-level);
+      white-space: normal;
+    }
+
     /* FIX #1b: Unified #15161a container wrapping Thinking title AND its options */
     .mdd-thinking-group {
       background-color: var(--menu-dark);
@@ -2351,7 +2382,8 @@
     }
 
     /* Hairline material: spans from exact label rail to right edge between adjacent visible rows */
-    .audio-card.is-grouped > .audio-field-row:not(.tts-hidden) ~ .audio-field-row:not(.tts-hidden)::before {
+    .audio-card.is-grouped > .audio-field-row:not(.tts-hidden) ~ .audio-field-row:not(.tts-hidden)::before,
+    .audio-card.is-grouped > .audio-field-row:not(.tts-hidden) ~ .audio-tagpack-stage-field-wrap:not(.tts-hidden)::before {
       content: "";
       position: absolute;
       top: 0;
@@ -2492,7 +2524,7 @@
     }
 
     #tagPackAccordionBody {
-      gap: 38px;
+      gap: 18px;
     }
 
     #audioPanel .audio-card + .audio-accordion.is-sub,
@@ -3085,6 +3117,54 @@
     }
 
     #personaInstructionsPreviewInput {
+      height: 69px;
+      min-height: 69px;
+      max-height: 69px;
+      line-height: 23px;
+      padding: 0 var(--voice-right-rail) 0 var(--voice-label-rail);
+    }
+
+    /* Dynamic Tag Pack: Dynamics + 5 Stage Cards (switch -> inset hairline -> 3-line preview matching System instructions) */
+    .tagpack-controls-wrap {
+      display: flex;
+      flex-direction: column;
+      gap: 18px;
+      width: 100%;
+      transition: opacity 0.16s ease;
+    }
+
+    .tagpack-controls-wrap.is-disabled {
+      opacity: 0.4;
+      pointer-events: none;
+    }
+
+    .tagpack-stage-section {
+      transition: opacity 0.16s ease;
+    }
+
+    .tagpack-stage-section.is-muted {
+      opacity: 0.42;
+      pointer-events: none;
+    }
+
+    .tagpack-stage-only-row.is-disabled .audio-field-label {
+      opacity: 0.45;
+    }
+
+    .audio-tagpack-stage-field-wrap {
+      position: relative;
+      width: 100%;
+      padding: 12px 0;
+      background-color: transparent;
+      cursor: pointer;
+      transition: background-color 0.14s ease;
+    }
+
+    .audio-tagpack-stage-field-wrap:active:not(.is-disabled) {
+      background-color: rgba(255, 255, 255, 0.05);
+    }
+
+    .audio-tagpack-stage-textarea {
       height: 69px;
       min-height: 69px;
       max-height: 69px;
@@ -5209,7 +5289,7 @@
                       </div>
                     </div>
 
-                    <!-- Nested Black-Canvas Sub-Accordion: Tag Pack (Enabled switch + scrollable preview plaque) -->
+                    <!-- Nested Black-Canvas Sub-Accordion: Tag Pack (Enabled switch + Dynamics + 5 Stage cards) -->
                     <div class="audio-accordion is-sub" id="tagPackAccordion">
                       <button class="audio-accordion-trigger" id="tagPackAccordionBtn" type="button" aria-expanded="false" aria-controls="tagPackAccordionCollapse">
                         <span>Tag Pack</span>
@@ -5227,15 +5307,162 @@
                                 </button>
                               </div>
                             </div>
-                            <div class="audio-tagpack-wrap" id="tagPackFieldWrap">
-                              <textarea
-                                class="audio-tagpack-textarea"
-                                id="tagPackPreviewInput"
-                                readonly
-                                tabindex="-1"
-                                placeholder="Tag Pack instructions..."
-                                aria-label="Tag Pack instructions"
-                              ></textarea>
+
+                            <div class="tagpack-controls-wrap" id="tagPackControlsWrap">
+                              <!-- Dynamics -->
+                              <div class="audio-section" id="tagPackDynamicsSection">
+                                <div class="section-label">Dynamics</div>
+                                <div class="audio-card is-grouped" id="tagPackDynamicsCard">
+                                  <div class="audio-field-row" id="tagPackReactivityRow">
+                                    <span class="audio-field-label">Reactivity</span>
+                                    <button class="audio-select-btn" id="tagPackReactivityBtn" type="button" data-popover="tagPackReactivity" aria-haspopup="listbox">
+                                      <span id="tagPackReactivityLabel">Natural</span>
+                                      <svg class="chev" viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9"></polyline></svg>
+                                    </button>
+                                  </div>
+
+                                  <div class="audio-field-row" id="tagPackTransitionRow">
+                                    <span class="audio-field-label">Transition</span>
+                                    <button class="audio-select-btn" id="tagPackTransitionBtn" type="button" data-popover="tagPackTransition" aria-haspopup="listbox">
+                                      <span id="tagPackTransitionLabel">Balanced</span>
+                                      <svg class="chev" viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9"></polyline></svg>
+                                    </button>
+                                  </div>
+
+                                  <div class="audio-field-row" id="tagPackFxRateRow">
+                                    <span class="audio-field-label">Vocal FX</span>
+                                    <button class="audio-select-btn" id="tagPackFxRateBtn" type="button" data-popover="tagPackFxRate" aria-haspopup="listbox">
+                                      <span id="tagPackFxRateLabel">Natural</span>
+                                      <svg class="chev" viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9"></polyline></svg>
+                                    </button>
+                                  </div>
+                                </div>
+                              </div>
+
+                              <!-- DROP Stage -->
+                              <div class="audio-section tagpack-stage-section" id="tagPackStageSection-drop" data-tagpack-stage="drop">
+                                <div class="section-label">DROP stage tags</div>
+                                <div class="audio-card is-grouped tagpack-stage-card" id="tagPackStageCard-drop">
+                                  <div class="audio-field-row tagpack-stage-only-row is-disabled" id="tagPackOnlyRow-drop">
+                                    <span class="audio-field-label">Use these tags only</span>
+                                    <button class="audio-switch-btn tagpack-stage-only-toggle" id="tagPackOnlyToggle-drop" data-tagpack-stage="drop" type="button" role="switch" aria-checked="false" aria-label="Use these tags only for DROP" disabled>
+                                      <span class="audio-switch-val" id="tagPackOnlyVal-drop">Off</span>
+                                      <span class="audio-toggle-btn" aria-hidden="true"></span>
+                                    </button>
+                                  </div>
+                                  <div class="audio-tagpack-stage-field-wrap" id="tagPackStageFieldWrap-drop" data-tagpack-stage="drop">
+                                    <textarea
+                                      class="audio-tagpack-textarea audio-tagpack-stage-textarea"
+                                      id="tagPackStagePreview-drop"
+                                      data-tagpack-stage="drop"
+                                      readonly
+                                      tabindex="-1"
+                                      placeholder="auto"
+                                      aria-label="DROP stage tags"
+                                    ></textarea>
+                                  </div>
+                                </div>
+                              </div>
+
+                              <!-- BASE Stage -->
+                              <div class="audio-section tagpack-stage-section" id="tagPackStageSection-base" data-tagpack-stage="base">
+                                <div class="section-label">BASE stage tags</div>
+                                <div class="audio-card is-grouped tagpack-stage-card" id="tagPackStageCard-base">
+                                  <div class="audio-field-row tagpack-stage-only-row is-disabled" id="tagPackOnlyRow-base">
+                                    <span class="audio-field-label">Use these tags only</span>
+                                    <button class="audio-switch-btn tagpack-stage-only-toggle" id="tagPackOnlyToggle-base" data-tagpack-stage="base" type="button" role="switch" aria-checked="false" aria-label="Use these tags only for BASE" disabled>
+                                      <span class="audio-switch-val" id="tagPackOnlyVal-base">Off</span>
+                                      <span class="audio-toggle-btn" aria-hidden="true"></span>
+                                    </button>
+                                  </div>
+                                  <div class="audio-tagpack-stage-field-wrap" id="tagPackStageFieldWrap-base" data-tagpack-stage="base">
+                                    <textarea
+                                      class="audio-tagpack-textarea audio-tagpack-stage-textarea"
+                                      id="tagPackStagePreview-base"
+                                      data-tagpack-stage="base"
+                                      readonly
+                                      tabindex="-1"
+                                      placeholder="auto"
+                                      aria-label="BASE stage tags"
+                                    ></textarea>
+                                  </div>
+                                </div>
+                              </div>
+
+                              <!-- DRIVE Stage -->
+                              <div class="audio-section tagpack-stage-section" id="tagPackStageSection-drive" data-tagpack-stage="drive">
+                                <div class="section-label">DRIVE stage tags</div>
+                                <div class="audio-card is-grouped tagpack-stage-card" id="tagPackStageCard-drive">
+                                  <div class="audio-field-row tagpack-stage-only-row is-disabled" id="tagPackOnlyRow-drive">
+                                    <span class="audio-field-label">Use these tags only</span>
+                                    <button class="audio-switch-btn tagpack-stage-only-toggle" id="tagPackOnlyToggle-drive" data-tagpack-stage="drive" type="button" role="switch" aria-checked="false" aria-label="Use these tags only for DRIVE" disabled>
+                                      <span class="audio-switch-val" id="tagPackOnlyVal-drive">Off</span>
+                                      <span class="audio-toggle-btn" aria-hidden="true"></span>
+                                    </button>
+                                  </div>
+                                  <div class="audio-tagpack-stage-field-wrap" id="tagPackStageFieldWrap-drive" data-tagpack-stage="drive">
+                                    <textarea
+                                      class="audio-tagpack-textarea audio-tagpack-stage-textarea"
+                                      id="tagPackStagePreview-drive"
+                                      data-tagpack-stage="drive"
+                                      readonly
+                                      tabindex="-1"
+                                      placeholder="auto"
+                                      aria-label="DRIVE stage tags"
+                                    ></textarea>
+                                  </div>
+                                </div>
+                              </div>
+
+                              <!-- PEAK Stage -->
+                              <div class="audio-section tagpack-stage-section" id="tagPackStageSection-peak" data-tagpack-stage="peak">
+                                <div class="section-label">PEAK stage tags</div>
+                                <div class="audio-card is-grouped tagpack-stage-card" id="tagPackStageCard-peak">
+                                  <div class="audio-field-row tagpack-stage-only-row is-disabled" id="tagPackOnlyRow-peak">
+                                    <span class="audio-field-label">Use these tags only</span>
+                                    <button class="audio-switch-btn tagpack-stage-only-toggle" id="tagPackOnlyToggle-peak" data-tagpack-stage="peak" type="button" role="switch" aria-checked="false" aria-label="Use these tags only for PEAK" disabled>
+                                      <span class="audio-switch-val" id="tagPackOnlyVal-peak">Off</span>
+                                      <span class="audio-toggle-btn" aria-hidden="true"></span>
+                                    </button>
+                                  </div>
+                                  <div class="audio-tagpack-stage-field-wrap" id="tagPackStageFieldWrap-peak" data-tagpack-stage="peak">
+                                    <textarea
+                                      class="audio-tagpack-textarea audio-tagpack-stage-textarea"
+                                      id="tagPackStagePreview-peak"
+                                      data-tagpack-stage="peak"
+                                      readonly
+                                      tabindex="-1"
+                                      placeholder="auto"
+                                      aria-label="PEAK stage tags"
+                                    ></textarea>
+                                  </div>
+                                </div>
+                              </div>
+
+                              <!-- FX Stage -->
+                              <div class="audio-section tagpack-stage-section" id="tagPackStageSection-fx" data-tagpack-stage="fx">
+                                <div class="section-label">FX stage tags</div>
+                                <div class="audio-card is-grouped tagpack-stage-card" id="tagPackStageCard-fx">
+                                  <div class="audio-field-row tagpack-stage-only-row is-disabled" id="tagPackOnlyRow-fx">
+                                    <span class="audio-field-label">Use these tags only</span>
+                                    <button class="audio-switch-btn tagpack-stage-only-toggle" id="tagPackOnlyToggle-fx" data-tagpack-stage="fx" type="button" role="switch" aria-checked="false" aria-label="Use these tags only for FX" disabled>
+                                      <span class="audio-switch-val" id="tagPackOnlyVal-fx">Off</span>
+                                      <span class="audio-toggle-btn" aria-hidden="true"></span>
+                                    </button>
+                                  </div>
+                                  <div class="audio-tagpack-stage-field-wrap" id="tagPackStageFieldWrap-fx" data-tagpack-stage="fx">
+                                    <textarea
+                                      class="audio-tagpack-textarea audio-tagpack-stage-textarea"
+                                      id="tagPackStagePreview-fx"
+                                      data-tagpack-stage="fx"
+                                      readonly
+                                      tabindex="-1"
+                                      placeholder="auto"
+                                      aria-label="FX stage tags"
+                                    ></textarea>
+                                  </div>
+                                </div>
+                              </div>
                             </div>
                           </div>
                         </div>

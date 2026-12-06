@@ -13,7 +13,7 @@
   const {
     idbGet, idbGetAll, idbPut, idbDeleteMany,
     recordUsageEntry, captureRateLimitHeaders,
-    getTtsProfile, getTtsTagMode, parseTagPack,
+    getTtsProfile, getTtsTagMode, parseTagPack, getTagPackSignature,
     clampDspBipolar20, clampDspCompressorPercent, getActiveTtsSamplingParams, formatTtsSamplingKey,
     showToast, getActiveChat,
     setAudioSessionType, setPreservesPitch,
@@ -1301,13 +1301,13 @@
   };
 
   const STANDALONE_FX_TAG_RE = /^(?:short pause|pause|sigh|sighs|laugh|laughing|laughs|chuckle|chuckles|gasp|breath|exhales|groan|evil laugh|soft chuckle|quiet moan|cough|snort)$/i;
-  const LEADING_BRACKET_TAG_RE = /^(?:\[[A-Za-z][A-Za-z0-9 ,/'=-]{0,60}\]\s*)+/;
-  const TRAILING_BRACKET_TAG_RE = /(?:\s*\[[A-Za-z][A-Za-z0-9 ,/'=-]{0,60}\])+\s*$/;
-  const BRACKET_CLUSTER_RE = /(?:\[[A-Za-z][A-Za-z0-9 ,/'=-]{0,60}\]\s*)+/g;
+  const LEADING_BRACKET_TAG_RE = /^(?:\[[A-Za-z][A-Za-z0-9 ,/'_=-]{0,60}\]\s*)+/;
+  const TRAILING_BRACKET_TAG_RE = /(?:\s*\[[A-Za-z][A-Za-z0-9 ,/'_=-]{0,60}\])+\s*$/;
+  const BRACKET_CLUSTER_RE = /(?:\[[A-Za-z][A-Za-z0-9 ,/'_=-]{0,60}\]\s*)+/g;
 
   function isSafeOpenEnglishTag(cleanText) {
     if (!cleanText || cleanText.length > 36) return false;
-    if (!/^[A-Za-z][A-Za-z0-9 ,/'-]{0,35}$/.test(cleanText)) return false;
+    if (!/^[A-Za-z][A-Za-z0-9 ,/'_-]{0,35}$/.test(cleanText)) return false;
     const words = cleanText.split(/[\s,]+/).filter(Boolean);
     return words.length >= 1 && words.length <= 4;
   }
@@ -1316,41 +1316,52 @@
     const clean = String(rawInner || '').replace(/\s+/g, ' ').trim();
     if (!clean) return '';
     const lower = clean.toLowerCase();
+    const allowedMap = parsedPack && parsedPack.allowedMap instanceof Map ? parsedPack.allowedMap : null;
+    const allowedSet = parsedPack && parsedPack.allowedSet instanceof Set ? parsedPack.allowedSet : null;
+    const isStrict = Boolean(parsedPack && parsedPack.allCustomStrict);
+    const fxDisabled = Boolean(parsedPack && parsedPack.fxDisabled);
+
+    const resolveCustomExact = (tokLower) => {
+      if (allowedMap && allowedMap.has(tokLower)) return allowedMap.get(tokLower);
+      if (allowedSet && allowedSet.has(tokLower)) return tokLower;
+      return '';
+    };
 
     if (mode === 'fish') {
-      // Split comma-joined tags into separate Fish S2+ bracket tokens unless exact match is in allowedSet
-      const parts = (parsedPack && parsedPack.allowedSet && parsedPack.allowedSet.has(lower))
-        ? [lower]
-        : lower.split(/\s*,\s*/).map((p) => p.replace(/\s+/g, ' ').trim()).filter(Boolean);
+      // Exact custom tag match first (preserves original casing for Fish ICL sampleTranscript anchoring)
+      const directExact = resolveCustomExact(lower);
+      if (directExact) return `[${directExact}]`;
 
-      const isStrict = parsedPack && parsedPack.mode === 'strict' && parsedPack.allowedSet && parsedPack.allowedSet.size > 0;
+      const parts = lower.split(/\s*,\s*/).map((p) => p.replace(/\s+/g, ' ').trim()).filter(Boolean);
       const accepted = [];
       for (let i = 0; i < parts.length; i++) {
         const tok = parts[i];
         if (!tok) continue;
-        const inPack = Boolean(parsedPack && parsedPack.allowedSet && parsedPack.allowedSet.has(tok));
-        if (isStrict) {
-          if (inPack) accepted.push(tok);
-        } else {
-          if (inPack || FISH_S2_TAG_POOL_SET.has(tok)) accepted.push(tok);
+        const exact = resolveCustomExact(tok);
+        if (exact) {
+          accepted.push(exact);
+          continue;
         }
+        if (isStrict) continue;
+        if (fxDisabled && STANDALONE_FX_TAG_RE.test(tok)) continue;
+        if (FISH_S2_TAG_POOL_SET.has(tok)) accepted.push(tok);
       }
       return accepted.length > 0 ? accepted.map((t) => `[${t}]`).join('') : '';
     }
 
     if (mode === 'gemini' || mode === 'eleven') {
-      const isStrict = parsedPack && parsedPack.mode === 'strict' && parsedPack.allowedSet && parsedPack.allowedSet.size > 0;
-      const inPack = Boolean(parsedPack && parsedPack.allowedSet && parsedPack.allowedSet.has(lower));
-      if (isStrict) {
-        return inPack ? `[${lower}]` : '';
-      }
-      if (inPack || isSafeOpenEnglishTag(clean)) {
+      const exact = resolveCustomExact(lower);
+      if (exact) return `[${exact}]`;
+      if (isStrict) return '';
+      if (fxDisabled && STANDALONE_FX_TAG_RE.test(lower)) return '';
+      if (isSafeOpenEnglishTag(clean)) {
         return `[${clean}]`;
       }
       return '';
     }
 
     if (mode === 'grok') {
+      if (fxDisabled) return '';
       if (lower === 'pause' || lower === 'short pause') return '[pause]';
       if (lower === 'sigh' || lower === 'sighs') return '[sigh]';
       if (lower === 'laugh' || lower === 'laughing' || lower === 'laughs') return '[laugh]';
@@ -1360,7 +1371,7 @@
     }
 
     if (mode === 'mistral') {
-      if (lower === 'pause' || lower === 'short pause') return '... ';
+      if (lower === 'pause' || lower === 'short pause') return fxDisabled ? '' : '... ';
       if (lower === 'slow' || lower === 'slowly') return '[pace=slow] ';
       if (lower === 'fast' || lower === 'quickly') return '[pace=fast] ';
       return '';
@@ -1375,6 +1386,7 @@
     if (mode === 'none') return stripWhitelistedTtsTags(text, false);
 
     const parsedPack = parseTagPack(state.voiceDraft && state.voiceDraft.tagPack);
+    if (!parsedPack.hasAnyActiveStage) return stripWhitelistedTtsTags(text, false);
     const compiledTokens = [];
 
     // Step 1: Compile {{tag}} containers into safe placeholders so legacy IR cleanup never strips them
@@ -1436,21 +1448,24 @@
     return s.trim();
   }
 
-  function extractLastDeliveryTagCluster(chunkText) {
+  function extractLastDeliveryTagCluster(chunkText, parsedPack) {
     if (!chunkText) return '';
+    const customFxSet = parsedPack && parsedPack.fxLowerSet instanceof Set ? parsedPack.fxLowerSet : null;
     let lastCluster = '';
     BRACKET_CLUSTER_RE.lastIndex = 0;
     let m;
     while ((m = BRACKET_CLUSTER_RE.exec(chunkText)) !== null) {
       const rawCluster = m[0];
       const tags = [];
-      const innerRe = /\[([A-Za-z][A-Za-z0-9 ,/'=-]{0,60})\]/g;
+      const innerRe = /\[([A-Za-z][A-Za-z0-9 ,/'_=-]{0,60})\]/g;
       let im;
       while ((im = innerRe.exec(rawCluster)) !== null) {
         const inner = im[1].trim();
-        if (inner && !STANDALONE_FX_TAG_RE.test(inner)) {
-          tags.push(`[${inner}]`);
-        }
+        if (!inner) continue;
+        const lower = inner.toLowerCase();
+        if (STANDALONE_FX_TAG_RE.test(inner)) continue;
+        if (customFxSet && customFxSet.has(lower)) continue;
+        tags.push(`[${inner}]`);
       }
       if (tags.length > 0) {
         lastCluster = tags.join('');
@@ -1466,7 +1481,6 @@
     if (!supportsBracketTags) return chunks;
 
     const parsedPack = parseTagPack(state.voiceDraft && state.voiceDraft.tagPack);
-    const anchorBlock = parsedPack && parsedPack.anchorBlock ? parsedPack.anchorBlock : '';
 
     const out = [];
     let prevDeliveryCluster = '';
@@ -1478,23 +1492,22 @@
       if (!c) continue;
 
       const startsWithTag = LEADING_BRACKET_TAG_RE.test(c);
-      if (!startsWithTag) {
-        if (!prevEndedSentence && prevDeliveryCluster) {
-          c = `${prevDeliveryCluster} ${c}`;
-        } else if (anchorBlock) {
-          c = `${anchorBlock} ${c}`;
-        }
+      // Only carry over the active register tag when a single sentence had to be split mid-sentence;
+      // never overwrite or force a floor tag onto a new sentence (let the LLM's own stage choice lead).
+      if (!startsWithTag && !prevEndedSentence && prevDeliveryCluster) {
+        c = `${prevDeliveryCluster} ${c}`;
       }
 
-      const foundCluster = extractLastDeliveryTagCluster(c);
+      const foundCluster = extractLastDeliveryTagCluster(c, parsedPack);
       if (foundCluster) {
         prevDeliveryCluster = foundCluster;
-      } else if (anchorBlock) {
-        prevDeliveryCluster = anchorBlock;
       }
 
-      const plainTail = c.replace(TTS_ANY_TOKEN_RE, '').trim();
+      const plainTail = c.replace(TTS_ANY_TOKEN_RE, '').replace(BRACKET_CLUSTER_RE, '').trim();
       prevEndedSentence = /[.!?…]["»”')\]]*$/.test(plainTail);
+      if (prevEndedSentence) {
+        prevDeliveryCluster = '';
+      }
       out.push(c);
     }
 
@@ -1536,9 +1549,19 @@
       }
     }
 
+    // Also guard custom underscore bracket tags not matched by legacy TTS_ANY_TOKEN_RE
+    BRACKET_CLUSTER_RE.lastIndex = 0;
+    while ((m = BRACKET_CLUSTER_RE.exec(text)) !== null) {
+      if (m.index < safeCut && safeCut < m.index + m[0].length) {
+        safeCut = m.index;
+        break;
+      }
+      if (m.index >= safeCut) break;
+    }
+
     // Keep any trailing [tag] cluster attached to the next chunk instead of stranding it at the end of head
     const headBeforePull = text.slice(0, safeCut);
-    const danglingMatch = headBeforePull.match(/(?:\s*\[[A-Za-z][A-Za-z0-9 ,/'=-]{0,60}\])+\s*$/);
+    const danglingMatch = headBeforePull.match(/(?:\s*\[[A-Za-z][A-Za-z0-9 ,/'_=-]{0,60}\])+\s*$/);
     if (danglingMatch && danglingMatch.index > 0) {
       safeCut = danglingMatch.index;
     }
@@ -1552,10 +1575,19 @@
     while (rest.length > maxLen) {
       let cut = -1;
       const slice = rest.slice(0, maxLen + 1);
+      const minSentPos = Math.floor(maxLen * 0.35);
       const sentRe = /[.!?…](?:\s|$)/g;
       let m;
       while ((m = sentRe.exec(slice)) !== null) {
-        if (m.index >= Math.floor(maxLen * 0.4)) cut = m.index + 1;
+        if (m.index >= minSentPos) cut = m.index + 1;
+      }
+      // Prefer cutting right before an inline [tag] shift when no sentence boundary fits
+      if (cut === -1) {
+        const tagBoundaryRe = /\s+(?=\[[A-Za-z][A-Za-z0-9 ,/'_=-]{0,60}\])/g;
+        let tm;
+        while ((tm = tagBoundaryRe.exec(slice)) !== null) {
+          if (tm.index >= minSentPos) cut = tm.index;
+        }
       }
       if (cut === -1) {
         const commaIdx = slice.lastIndexOf(', ');
@@ -2322,8 +2354,8 @@
     const samplingKey = formatTtsSamplingKey(samplingParams);
     const signature = buildVoiceCacheTag(ttsId, voiceApiId, voiceId, samples, sampleTranscript, samplingKey);
     const tpActive = isVoiceTagPackActive(ttsId);
-    const tpRaw = tpActive ? String(d.tagPack || '').replace(/\r\n/g, '\n').trim() : '';
-    const tagPackKey = tpActive ? `1:${tpRaw.length}:${hashShortString(tpRaw)}` : '0';
+    const tpSig = tpActive ? `${getTtsTagMode(ttsId)}:${getTagPackSignature(d.tagPack)}` : '';
+    const tagPackKey = tpActive ? `1:${tpSig.length}:${hashShortString(tpSig)}` : '0';
     return { ttsId, voiceApiId, voiceId, samples, sampleTranscript, samplingParams, samplingKey, signature, tagPackKey };
   }
 

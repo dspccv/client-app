@@ -8,7 +8,6 @@
     idbGet, idbGetAll, persistSettings, readNavState, saveNavState,
     recordChatScrollPosition, flushPendingPersistence, persistChat,
     pruneUsageLog24h, normalizeResetTimestampMs,
-    ttsModelSupportsTagPack, getDefaultTagPackForTts, isBuiltinDefaultTagPack,
     normalizeAiHistoryAccess, normalizePersona, getEffectiveAiHistoryAccess, clampDspBipolar20, clampDspCompressorPercent, normalizeVoicePreset,
     createNewChatObject, sortChatsPinnedFirst, setAudioSessionType
   } = core;
@@ -107,13 +106,6 @@
           state.morphId = state.voiceDraft.morphId;
         } else {
           state.voiceDraft.morphId = state.morphId || 'off';
-        }
-        if (
-          s.voiceDraft.tagPack === undefined &&
-          ttsModelSupportsTagPack(state.ttsId) &&
-          isBuiltinDefaultTagPack(state.voiceDraft.tagPack)
-        ) {
-          state.voiceDraft.tagPack = getDefaultTagPackForTts(state.ttsId);
         }
       } else if (activeVp) {
         state.voiceDraft = normalizeVoicePreset(activeVp, activeVp);

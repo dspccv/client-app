@@ -4,13 +4,12 @@
   const { state, dom, cfg, core, bus } = APP;
   const { chatFeed, chatInput, sendBtn } = dom;
   const {
-    OPENROUTER_API_BASE, ALL_THINKING_LEVELS, FALLBACK_GEMINI_MODELS,
-    FISH_S2_TAG_POOL
+    OPENROUTER_API_BASE, ALL_THINKING_LEVELS, FALLBACK_GEMINI_MODELS
   } = cfg;
   const {
     idbPut, persistSettings, saveNavState, persistChat, normalizeAiHistoryAccess, getActivePersona, getEffectiveAiHistoryAccess,
     pruneUsageLog24h, recordUsageEntry, captureRateLimitHeaders,
-    getTtsTagMode, isVoiceTagPackActive, parseTagPack, formatTagPackForLlm,
+    getTtsTagMode, isVoiceTagPackActive, formatTagPackForLlm,
     formatUsd3, showToast, formatCompactTimestamp, formatAbsoluteChatDate, getActiveChat,
     createNewChatObject, sortChatsPinnedFirst,
     stripTtsTagsOutsideCode, sanitizeTextForLlmHistory, parseResponseErrorText,
@@ -1491,46 +1490,19 @@
     const ttsId = state.ttsId;
     if (!isVoiceTagPackActive(ttsId)) return '';
 
-    const rawPack = String((state.voiceDraft && state.voiceDraft.tagPack) || '').trim();
-    if (!rawPack) return '';
-
     const tagMode = getTtsTagMode(ttsId);
     if (tagMode === 'none') return '';
 
-    const parsed = parseTagPack(rawPack);
-    const formattedPack = formatTagPackForLlm(rawPack);
+    const rawPack = state.voiceDraft && state.voiceDraft.tagPack;
+    const formattedPack = formatTagPackForLlm(rawPack, ttsId);
     if (!formattedPack) return '';
 
-    const lines = [
-      '[client_note: tts_tag_pack=active]',
-      'Wrap every TTS speech tag strictly in double curly braces {{tag}} (never [brackets], never (parentheses), never inside code blocks, inline code, or URLs). Place each tag directly before the speech it modifies, never alone at the end. Never mention or explain these tags.'
-    ];
-
-    if (tagMode === 'fish') {
-      if (parsed.mode === 'strict') {
-        lines.push('Engine: Fish Audio S2+. MODE is strict: use ONLY the exact {{...}} tags defined in the Tag Pack below; never invent other tags.');
-      } else {
-        const poolStr = (Array.isArray(FISH_S2_TAG_POOL) ? FISH_S2_TAG_POOL : [])
-          .map((t) => `{{${t}}}`)
-          .join(', ');
-        lines.push('Engine: Fish Audio S2+. MODE is open: follow the Tag Pack below and use ONLY tags from the Tag Pack or this approved Fish Audio pool (1-2 short English tags per phrase, max 3, no Cyrillic, no long descriptions):');
-        if (poolStr) lines.push(`Approved pool: ${poolStr}`);
-      }
-    } else if (tagMode === 'gemini' || tagMode === 'eleven') {
-      if (parsed.mode === 'strict') {
-        lines.push('MODE is strict: use ONLY the exact {{...}} tags defined in the Tag Pack below; never invent other tags.');
-      } else {
-        lines.push('MODE is open: follow the Tag Pack below as a guide; you may also improvise short English voice/delivery tags (1-3 words, no Cyrillic, no physical actions).');
-      }
-    } else if (tagMode === 'grok') {
-      lines.push('Use only standalone sound tags when fitting: {{pause}}, {{sigh}}, {{laugh}}, {{chuckle}}, {{breath}}.');
-    } else if (tagMode === 'mistral') {
-      lines.push('Use only pacing/pause tags when fitting: {{pause}}, {{slowly}}, {{quickly}}.');
-    }
-
-    lines.push('[Tag Pack]');
-    lines.push(formattedPack);
-    return lines.join('\n');
+    return [
+      `[client_note: tts_tag_pack=active; engine=${tagMode}]`,
+      'Wrap every TTS speech tag strictly in double curly braces {{tag}} (never [brackets], never (parentheses)).',
+      '[Dynamic Tag Pack]',
+      formattedPack
+    ].join('\n');
   }
 
   function parseToolArgumentsSafe(rawArgs) {
