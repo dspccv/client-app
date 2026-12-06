@@ -18,6 +18,7 @@
   const drawerPanelScroll = document.getElementById('drawerPanelScroll');
   const closeDrawerBtn = document.getElementById('closeDrawerBtn');
   const drawerFabCluster = document.getElementById('drawerFabCluster');
+  const drawerFabDuplicateBtn = document.getElementById('drawerFabDuplicateBtn');
   const drawerFabPinBtn = document.getElementById('drawerFabPinBtn');
   const drawerFabRenameBtn = document.getElementById('drawerFabRenameBtn');
   const drawerFabDeleteBtn = document.getElementById('drawerFabDeleteBtn');
@@ -295,7 +296,7 @@
       drawerFabCluster.classList.toggle('is-expanded', next);
     }
 
-    [drawerFabPinBtn, drawerFabRenameBtn, drawerFabDeleteBtn].forEach((btn) => {
+    [drawerFabDuplicateBtn, drawerFabPinBtn, drawerFabRenameBtn, drawerFabDeleteBtn].forEach((btn) => {
       if (!btn) return;
       btn.setAttribute('aria-hidden', String(!next));
       btn.tabIndex = next ? 0 : -1;
@@ -625,6 +626,66 @@
       sortChatsPinnedFirst();
       setDrawerFabExpanded(false);
       renderChatList();
+    });
+  }
+
+  function buildUniqueCopyTitle(baseTitle, usedTitles) {
+    const clean = String(baseTitle || 'Новый чат')
+      .trim()
+      .replace(/\s+\(copy(?:\s+\d+)?\)$/i, '')
+      .trim() || 'Новый чат';
+    let candidate = `${clean} (copy)`;
+    let n = 2;
+    while (usedTitles.has(candidate.toLowerCase())) {
+      candidate = `${clean} (copy ${n})`;
+      n += 1;
+    }
+    usedTitles.add(candidate.toLowerCase());
+    return candidate;
+  }
+
+  function cloneChatForDuplicate(chat, usedTitles, seqIdx) {
+    const clonedMessages = Array.isArray(chat.messages)
+      ? chat.messages.map((m, idx) => {
+          const copy = JSON.parse(JSON.stringify(m));
+          copy.id = `${m.role === 'user' ? 'u' : 'a'}-${Date.now()}-${seqIdx}-${idx}-${Math.floor(Math.random() * 1000)}`;
+          return copy;
+        })
+      : [];
+    const copy = createNewChatObject({
+      title: buildUniqueCopyTitle(chat.title, usedTitles),
+      date: chat.date,
+      pinned: false,
+      folderId: chat.folderId || null,
+      color: chat.color || null,
+      messages: clonedMessages,
+      meta: chat.meta ? JSON.parse(JSON.stringify(chat.meta)) : undefined
+    });
+    if (chat.summary && typeof chat.summary === 'object') {
+      copy.summary = JSON.parse(JSON.stringify(chat.summary));
+    }
+    return copy;
+  }
+
+  if (drawerFabDuplicateBtn) {
+    drawerFabDuplicateBtn.addEventListener('click', () => {
+      if (state.micState !== 'idle') return;
+      const selected = getSelectedChatsInOrder();
+      if (selected.length === 0) return;
+
+      const usedTitles = new Set(state.chats.map((c) => String(c.title || '').trim().toLowerCase()));
+      const clones = selected.map((chat, idx) => cloneChatForDuplicate(chat, usedTitles, idx));
+
+      clones.forEach((copy) => {
+        state.chats.unshift(copy);
+        persistChat(copy);
+      });
+
+      sortChatsPinnedFirst();
+      persistSettings(true);
+      setDrawerFabExpanded(false);
+      renderChatList();
+      showToast(`Duplicated: ${clones.length === 1 ? clones[0].title : pluralChats(clones.length)}`);
     });
   }
 

@@ -2242,6 +2242,12 @@
       pointer-events: none;
     }
 
+    .fab-sat-label-sm {
+      font-size: 9.5px;
+      font-weight: 600;
+      letter-spacing: -0.025em;
+    }
+
     .fab-sat-icon {
       display: inline-flex;
       align-items: center;
@@ -2250,12 +2256,12 @@
     }
 
     .fab-sat svg {
-      width: 21px;
-      height: 21px;
+      width: 20px;
+      height: 20px;
       flex-shrink: 0;
       stroke: currentColor;
       fill: none;
-      stroke-width: 1.85;
+      stroke-width: 1.35;
       stroke-linecap: round;
       stroke-linejoin: round;
       pointer-events: none;
@@ -2321,7 +2327,13 @@
       --fab-delay: 0.045s;
     }
 
-    /* Fan left from static right-anchored cross: [slot 3] [slot 2] [slot 1] [cross] */
+    /* Fan left + top from static right-anchored cross: [slot 3] [slot 2] [slot 1] [cross] + [top] above cross */
+    .fab-cluster[data-fab-dir="fan-left"] .fab-sat[data-slot="top"] {
+      --fab-tx: 0px;
+      --fab-ty: calc(var(--voice-fab-offset, var(--fab-offset)) * -1);
+      --fab-delay: 0s;
+    }
+
     .fab-cluster[data-fab-dir="fan-left"] .fab-sat[data-slot="1"] {
       --fab-tx: calc(var(--fab-offset) * -1);
       --fab-ty: 0px;
@@ -3584,30 +3596,40 @@
     }
 
     .drawer-panel-title {
-      gap: 8px;
       overflow: visible;
+    }
+
+    .drawer-brand-wrap {
+      position: relative;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
     }
 
     .drawer-brand-name {
       font-family: 'Chakra Petch', var(--font-mono);
-      font-size: 20px;
+      font-size: 25px;
       font-weight: 700;
-      line-height: 1.1;
-      letter-spacing: 0.02em;
+      line-height: 1.05;
+      letter-spacing: 0.025em;
       color: var(--text-header);
     }
 
     .drawer-version-badge {
+      position: absolute;
+      left: calc(100% + 5px);
+      top: -5px;
       font-family: var(--font-sans);
-      font-size: 11px;
+      font-size: 10px;
       font-weight: 500;
-      line-height: 1.2;
+      line-height: 1.15;
       letter-spacing: 0;
       color: var(--text-level);
-      padding: 2px 8px;
+      padding: 1.5px 6px;
       border-radius: var(--radius-pill);
       background-color: var(--menu-bg);
-      flex-shrink: 0;
+      white-space: nowrap;
+      pointer-events: none;
     }
 
     .drawer-panel-scroll {
@@ -3734,7 +3756,7 @@
     .chat-list {
       display: flex;
       flex-direction: column;
-      gap: 3px;
+      gap: 5px;
       padding-bottom: 6px;
     }
 
@@ -3743,14 +3765,15 @@
       display: flex;
       align-items: stretch;
       border-radius: 12px;
-      background-color: transparent;
+      background-color: var(--menu-dark);
       overflow: hidden;
       touch-action: pan-y;
       transition: background-color 0.14s ease;
     }
 
-    .chat-item.active { background-color: var(--bg-drawer-row-active); }
-    .chat-item.selected { background-color: var(--bg-drawer-row-selected); }
+    .chat-item.active { background-color: var(--menu-bg); }
+    .chat-item.selected { background-color: var(--surface-composer); }
+    .chat-item.selected .chat-item-meta { color: var(--text-level); }
 
     .chat-item-main {
       flex: 1;
@@ -5690,8 +5713,10 @@
     <aside class="drawer" id="drawer" role="dialog" aria-label="bossbucket menu" aria-hidden="true">
       <div class="audio-panel-header" id="drawerPanelHeader">
         <div class="audio-panel-title drawer-panel-title" id="drawerPanelTitle">
-          <span class="drawer-brand-name">bossbucket</span>
-          <span class="drawer-version-badge">v 1.10</span>
+          <span class="drawer-brand-wrap">
+            <span class="drawer-brand-name">bossbucket</span>
+            <span class="drawer-version-badge">v 1.10</span>
+          </span>
         </div>
       </div>
 
@@ -5786,8 +5811,11 @@
         </div>
       </div>
 
-      <!-- Floating Cross + Selection Action Satellites (left to right: Delete, Rename, Pin, Close) -->
+      <!-- Floating Cross + Selection Action Satellites (left: Delete, Rename, Pin; top: Duplicate) -->
       <div class="fab-cluster" id="drawerFabCluster" data-fab-dir="fan-left">
+        <button class="fab-sat" id="drawerFabDuplicateBtn" data-slot="top" type="button" aria-label="Duplicate selected chats" aria-hidden="true" tabindex="-1">
+          <span class="fab-sat-label fab-sat-label-sm">Duplicate</span>
+        </button>
         <button class="fab-sat" id="drawerFabPinBtn" data-slot="1" type="button" aria-label="Pin selected chats" aria-hidden="true" tabindex="-1">
           <span class="fab-sat-icon">
             <svg viewBox="0 0 24 24" aria-hidden="true">
