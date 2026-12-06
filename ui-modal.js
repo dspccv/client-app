@@ -44,11 +44,13 @@
   const resetBtn = document.getElementById('textEditorResetBtn');
   const saveBtn = document.getElementById('textEditorSaveBtn');
   const closeBtn = document.getElementById('textEditorCloseBtn');
+  const toastEl = document.getElementById('toast');
 
   let activeSession = null;
   let copyFeedbackTimer = null;
   let vvListenerBound = false;
   let syncTimers = [];
+  let inertedEls = [];
 
   if (clearBtn) clearBtn.innerHTML = FALLBACK_CLEAR_ICON;
   if (copyBtn) copyBtn.innerHTML = ICONS.copy || FALLBACK_COPY_ICON;
@@ -86,6 +88,30 @@
       if (!btn) return;
       btn.setAttribute('aria-hidden', String(!isExp));
       btn.tabIndex = isExp ? 0 : -1;
+    });
+  }
+
+  function setBackgroundInert(active) {
+    if (!active) {
+      inertedEls.forEach((el) => {
+        try {
+          el.inert = false;
+          el.removeAttribute('inert');
+        } catch (_) {}
+      });
+      inertedEls = [];
+      return;
+    }
+    if (!appShell) return;
+    setBackgroundInert(false);
+    const keepActive = new Set([backdropEl, modalEl, fabClusterEl, toastEl]);
+    Array.from(appShell.children).forEach((el) => {
+      if (keepActive.has(el)) return;
+      if (el.inert || el.hasAttribute('inert')) return;
+      try {
+        el.inert = true;
+        inertedEls.push(el);
+      } catch (_) {}
     });
   }
 
@@ -182,13 +208,12 @@
     }
 
     const availTop = topSafe;
-    const availBottom = Math.max(availTop + 120, fabTop - 14);
-    const availH = availBottom - availTop;
-    const centerY = Math.round(availTop + availH * 0.5);
-    modalEl.style.setProperty('--modal-center-y', `${centerY}px`);
+    const modalBottomY = Math.max(availTop + 100, fabTop - 12);
+    const availH = Math.max(96, modalBottomY - availTop);
+    modalEl.style.setProperty('--modal-bottom-y', `${modalBottomY}px`);
 
     if (activeSession.multiline) {
-      const maxTaH = Math.max(96, Math.min(Math.floor(availH - 110), TEXTAREA_MAX_CAP_H));
+      const maxTaH = Math.max(76, Math.min(Math.floor(availH - 84), TEXTAREA_MAX_CAP_H));
       activeSession.maxTaH = maxTaH;
       modalEl.style.setProperty('--modal-textarea-max-h', `${maxTaH}px`);
       autoSizeTextarea(maxTaH);
@@ -255,6 +280,7 @@
     }
 
     unbindViewportSync();
+    setBackgroundInert(false);
 
     const field = session.multiline ? textareaEl : inputEl;
     if (field && document.activeElement === field) {
@@ -378,6 +404,7 @@
         resolve
       };
 
+      setBackgroundInert(true);
       setFabExpanded(false);
       backdropEl.classList.add('visible');
       backdropEl.setAttribute('aria-hidden', 'false');

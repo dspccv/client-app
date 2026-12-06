@@ -4021,13 +4021,13 @@
     }
 
     /* ==========================================================================
-       IOS-STYLE TEXT EDITOR MODAL (z-index: 92 / 94 / 95, matches .ctx-menu.ios-ctx-menu)
+       IOS-STYLE TEXT EDITOR MODAL (z-index: 92 / 94 / 95, borderless floating form)
        ========================================================================== */
     .ios-text-modal-backdrop {
       position: absolute;
       inset: 0;
       z-index: 92;
-      background: rgba(0, 0, 0, 0.54);
+      background: rgba(0, 0, 0, 0.64);
       opacity: 0;
       pointer-events: none;
       transition: opacity 0.16s ease;
@@ -4037,76 +4037,72 @@
       opacity: 1;
       pointer-events: auto;
       cursor: pointer;
-      backdrop-filter: blur(4px);
-      -webkit-backdrop-filter: blur(4px);
+      backdrop-filter: blur(6px);
+      -webkit-backdrop-filter: blur(6px);
     }
 
     .ios-text-modal {
-      --modal-center-y: 50%;
+      --modal-bottom-y: 50%;
       position: absolute;
       left: 50%;
-      top: var(--modal-center-y);
+      top: var(--modal-bottom-y);
       z-index: 94;
-      width: min(86%, 304px);
-      max-width: calc(100% - 24px);
-      border-radius: 16px;
-      background-color: rgba(34, 36, 40, 0.94);
-      backdrop-filter: blur(22px);
-      -webkit-backdrop-filter: blur(22px);
-      box-shadow: 0 18px 46px rgba(0, 0, 0, 0.86);
-      overflow: hidden;
+      width: calc(100% - 32px);
+      max-width: 398px;
+      background: transparent;
+      overflow: visible;
       display: flex;
       flex-direction: column;
       opacity: 0;
       pointer-events: none;
-      transform: translate3d(-50%, -50%, 0) scale(0.95);
+      transform-origin: center bottom;
+      transform: translate3d(-50%, -100%, 0) scale(0.96);
       transition: opacity 0.16s ease, transform 0.18s cubic-bezier(0.22, 1, 0.36, 1);
-    }
-
-    .ios-text-modal.is-multiline {
-      width: min(92%, 358px);
     }
 
     .ios-text-modal.open {
       opacity: 1;
-      pointer-events: auto;
-      transform: translate3d(-50%, -50%, 0) scale(1);
+      transform: translate3d(-50%, -100%, 0) scale(1);
     }
 
     .ios-text-modal-body {
-      padding: 13px 14px 12px;
+      padding: 0;
       display: flex;
       flex-direction: column;
-      gap: 6px;
+      gap: 8px;
       width: 100%;
+      pointer-events: none;
     }
 
     .ios-text-modal-title {
-      font-size: 16px;
-      font-weight: 600;
-      line-height: 1.22;
+      font-size: 17px;
+      font-weight: 500;
+      line-height: 1.25;
       letter-spacing: -0.012em;
-      color: var(--menu-active-text);
+      color: var(--text-bright);
       text-align: center;
-      padding: 0 4px 1px;
+      padding: 0 4px 2px;
+      text-shadow: 0 1px 12px rgba(0, 0, 0, 0.55);
+      pointer-events: none;
     }
 
     .ios-text-modal-field-wrap {
       position: relative;
       width: 100%;
-      border-radius: 11px;
+      border-radius: 14px;
       background-color: var(--menu-dark);
-      transition: background-color 0.14s ease;
+      box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
+      pointer-events: none;
     }
 
-    .ios-text-modal-field-wrap:focus-within {
-      background-color: #101114;
+    .ios-text-modal.open .ios-text-modal-field-wrap {
+      pointer-events: auto;
     }
 
     .ios-text-modal-input {
       width: 100%;
-      height: 42px;
-      padding: 0 12px;
+      height: 44px;
+      padding: 0 14px;
       font-size: 16px !important;
       line-height: 1.3;
       color: var(--menu-active-text);
@@ -4122,7 +4118,7 @@
       width: 100%;
       min-height: 132px;
       max-height: var(--modal-textarea-max-h, 36dvh);
-      padding: 10px 12px;
+      padding: 11px 14px;
       font-size: 16px !important;
       line-height: 1.42;
       color: var(--menu-active-text);
@@ -4140,42 +4136,48 @@
     .ios-text-modal-tools {
       display: flex;
       align-items: center;
-      justify-content: center;
-      gap: 26px;
+      justify-content: flex-start;
+      gap: 16px;
       width: 100%;
-      padding-top: 4px;
+      padding: 2px 0 0 3px;
+      pointer-events: none;
     }
 
     .ios-text-modal-tool-btn {
-      width: 44px;
-      height: 38px;
-      border-radius: 11px;
-      background-color: rgba(255, 255, 255, 0.06);
-      color: var(--menu-text);
+      width: 42px;
+      height: 40px;
+      border-radius: 10px;
+      background: transparent;
+      color: var(--text-bright);
       display: inline-flex;
       align-items: center;
       justify-content: center;
-      transition: background-color 0.12s ease, color 0.12s ease, opacity 0.12s ease, transform 0.1s ease;
+      pointer-events: none;
+      transition: opacity 0.12s ease, transform 0.1s ease, color 0.12s ease;
+    }
+
+    .ios-text-modal.open .ios-text-modal-tool-btn {
+      pointer-events: auto;
     }
 
     .ios-text-modal-tool-btn:active:not(:disabled) {
-      background-color: rgba(255, 255, 255, 0.15);
-      color: var(--menu-active-text);
-      transform: scale(0.93);
+      opacity: 0.55;
+      transform: scale(0.9);
     }
 
-    .ios-text-modal-tool-btn:disabled {
-      opacity: 0.3;
+    .ios-text-modal-tool-btn:disabled,
+    .ios-text-modal.open .ios-text-modal-tool-btn:disabled {
+      opacity: 0.28;
       pointer-events: none;
     }
 
     .ios-text-modal-tool-btn.is-done {
-      color: var(--menu-active-text);
+      color: var(--text-bright);
     }
 
     .ios-text-modal-tool-btn svg {
-      width: 18px;
-      height: 18px;
+      width: 21px;
+      height: 21px;
       stroke: currentColor;
       fill: none;
       stroke-width: 1.9;
