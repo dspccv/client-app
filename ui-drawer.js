@@ -9,10 +9,12 @@
   } = dom;
   const { TTS_MODELS, STT_MODELS, ICONS } = cfg;
   const {
-    idbDeleteMany, persistSettings, saveNavState, recordChatScrollPosition, persistChat, persistFolders,
+    idbDeleteMany, persistSettings, saveNavState, recordChatScrollPosition,
+    persistChat, persistFolders,
     formatUsd3, formatCompactInt, formatTimestampLabel, formatChatDateLabel, showToast,
-    createNewChatObject, createNewFolderObject, isDescendantFolder, getFolderDescendantIds,
-    getFolderSubtreeStats, escapeHtml, pluralChats, pluralFolders,
+    createNewChatObject, createNewFolderObject,
+    isDescendantFolder, getFolderDescendantIds, getFolderSubtreeStats, normalizeFoldersTree,
+    escapeHtml, pluralChats, pluralFolders,
     sortChatsPinnedFirst, sortFoldersPinnedFirst, clearWindowSelection
   } = core;
 
@@ -32,6 +34,16 @@
   const apiAccordionCollapse = document.getElementById('apiAccordionCollapse');
   const newChatBtn = document.getElementById('btn-new-chat');
   const menuBtn = document.getElementById('btn-menu');
+
+  const FALLBACK_FOLDER_ICON = '<svg viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4.2a2 2 0 0 1 1.5.68L12.1 7H19a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7z"></path></svg>';
+  const FALLBACK_FOLDER_OPEN_ICON = '<svg viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4.2a2 2 0 0 1 1.5.68L12.1 7H19a2 2 0 0 1 2 2v1.5H7.2a2 2 0 0 0-1.92 1.44L3.5 18"></path><path d="M3.4 18.2A1.5 1.5 0 0 0 4.85 20h13.5a2 2 0 0 0 1.93-1.48l1.62-6A1.5 1.5 0 0 0 20.45 10.5H7.2a2 2 0 0 0-1.92 1.44l-1.88 6.26z"></path></svg>';
+
+  if (!(state.selectedFolderIds instanceof Set)) {
+    state.selectedFolderIds = new Set();
+  }
+  if (!(state.expandedFolderIds instanceof Set)) {
+    state.expandedFolderIds = new Set();
+  }
 
   function syncBalanceButtonUI() {
     if (!balanceBtnVal) return;
@@ -259,152 +271,203 @@
   }
 
   /* =========================================================================
-     TREE HELPERS (UNIFIED FOLDERS + CHATS ORDERING & SELECTION)
+     UNIFIED TREE HELPERS (FOLDERS + CHATS SHARED ORDERING PER CONTAINER)
      ========================================================================= */
-  let keyReloadTimer = null;
-  let lastFetchedOrKey = '';
-  let fabActionsExpanded = false;
-  let fabRecoilTimer = null;
+  function getItemKey(type, id) {
+    return `${type}:${id}`;
+  }
 
-  function ensureSelectionSets() {
-    if (!state.selectedChatIds) state.selectedChatIds = new Set();
-    if (!state.selectedFolderIds) state.selectedFolderIds = new Set();
-    if (!state.expandedFolderIds) state.expandedFolderIds = new Set();
-    if (!Array.isArray(state.folders)) state.folders = [];
+  function findFolderById(id) {
+    if (!id) return null;
+    return (state.folders || []).find((f) => f && f.id === id) || null;
+  }
+
+  function findChatById(id) {
+    if (!id) return null;
+    return (state.chats || []).find((c) => c && c.id === id) || null;
+  }
+
+  function getContainerChildren(parentId) {
+    const pid = parentId || null;
+    const out = [];
+    (state.folders || []).forEach((f) => {
+      if (f && (f.parentId || null) === pid) {
+        out.push({ type: 'folder', id: f.id, item: f, pinned: Boolean(f.pinned), order: Number(f.order) || 0 });
+      }
+    });
+    (state.chats || []).forEach((c) => {
+      if (c && (c.folderId || null) === pid) {
+        out.push({ type: 'chat', id: c.id, item: c, pinned: Boolean(c.pinned), order: Number(c.order) || 0 });
+      }
+    });
+    out.sort((a, b) => {
+      if (a.pinned !== b.pinned) return a.pinned ? -1 : 1;
+      if (a.order !== b.order) return a.order - b.order;
+      if (a.type !== b.type) return a.type === 'folder' ? -1 : 1;
+      return String(a.id).localeCompare(String(b.id));
+    });
+    return out;
+  }
+
+  function buildFullTreeEntries(onlyExpanded) {
+    const result = [];
+    const visited = new Set();
+
+    function walk(parentId, depth) {
+      const children = getContainerChildren(parentId);
+      for (let i = 0; i < children.length; i++) {
+        const child = children[i];
+        if (child.type === 'folder') {
+          if (visited.has(child.id)) continue;
+          visited.add(child.id);
+          const expanded = state.expandedFolderIds.has(child.id);
+          result.push({
+            type: 'folder',
+            id: child.id,
+            item: child.item,
+            parentId: parentId || null,
+            depth,
+            pinned: child.pinned,
+            expanded
+          });
+          if (!onlyExpanded || expanded) {
+            walk(child.id, depth + 1);
+          }
+        } else {
+          result.push({
+            type: 'chat',
+            id: child.id,
+            item: child.item,
+            parentId: parentId || null,
+            depth,
+            pinned: child.pinned,
+            expanded: false
+          });
+        }
+      }
+    }
+
+    walk(null, 0);
+    return result;
+  }
+
+  function reindexContainer(parentId, orderedEntries) {
+    const pid = parentId || null;
+    const pinnedList = orderedEntries.filter((e) => Boolean(e.item.pinned));
+    const unpinnedList = orderedEntries.filter((e) => !e.item.pinned);
+    const merged = pinnedList.concat(unpinnedList);
+
+    let foldersChanged = false;
+    for (let i = 0; i < merged.length; i++) {
+      const entry = merged[i];
+      const nextOrder = i;
+      if (entry.type === 'folder') {
+        const parentChanged = (entry.item.parentId || null) !== pid;
+        const orderChanged = entry.item.order !== nextOrder;
+        entry.item.parentId = pid;
+        entry.item.order = nextOrder;
+        if (parentChanged || orderChanged) foldersChanged = true;
+      } else {
+        const parentChanged = (entry.item.folderId || null) !== pid;
+        const orderChanged = entry.item.order !== nextOrder;
+        entry.item.folderId = pid;
+        entry.item.order = nextOrder;
+        if (parentChanged || orderChanged) persistChat(entry.item);
+      }
+    }
+
+    sortChatsPinnedFirst();
+    sortFoldersPinnedFirst();
+
+    let minOrder = 0;
+    (state.chats || []).forEach((c) => {
+      if (c && typeof c.order === 'number' && c.order < minOrder) minOrder = c.order;
+    });
+    (state.folders || []).forEach((f) => {
+      if (f && typeof f.order === 'number' && f.order < minOrder) minOrder = f.order;
+    });
+    state.nextOrder = Math.min(Number(state.nextOrder) || -1, minOrder - 1);
+
+    if (foldersChanged) persistFolders();
+    return foldersChanged;
   }
 
   function getTotalSelectedCount() {
-    ensureSelectionSets();
-    return state.selectedChatIds.size + state.selectedFolderIds.size;
+    return (state.selectedChatIds ? state.selectedChatIds.size : 0) +
+      (state.selectedFolderIds ? state.selectedFolderIds.size : 0);
   }
 
   function isItemSelected(type, id) {
-    ensureSelectionSets();
-    return type === 'folder' ? state.selectedFolderIds.has(id) : state.selectedChatIds.has(id);
+    return type === 'folder'
+      ? state.selectedFolderIds.has(id)
+      : state.selectedChatIds.has(id);
   }
 
   function clearAllSelections() {
-    ensureSelectionSets();
     state.selectedChatIds.clear();
     state.selectedFolderIds.clear();
   }
 
-  function getSiblingsInParent(parentId) {
-    const pid = parentId || null;
+  function getSelectedEntriesInOrder() {
+    if (getTotalSelectedCount() === 0) return [];
+    const all = buildFullTreeEntries(false);
     const out = [];
+    const seen = new Set();
+    all.forEach((entry) => {
+      if (isItemSelected(entry.type, entry.id)) {
+        seen.add(getItemKey(entry.type, entry.id));
+        out.push(entry);
+      }
+    });
+    // Fallback for any item somehow not in tree walk
     (state.folders || []).forEach((f) => {
-      if ((f.parentId || null) === pid) {
-        out.push({ type: 'folder', id: f.id, item: f, parentId: pid });
+      if (f && state.selectedFolderIds.has(f.id) && !seen.has(getItemKey('folder', f.id))) {
+        out.push({ type: 'folder', id: f.id, item: f, parentId: f.parentId || null, depth: 0, pinned: Boolean(f.pinned) });
       }
     });
     (state.chats || []).forEach((c) => {
-      if ((c.folderId || null) === pid) {
-        out.push({ type: 'chat', id: c.id, item: c, parentId: pid });
+      if (c && state.selectedChatIds.has(c.id) && !seen.has(getItemKey('chat', c.id))) {
+        out.push({ type: 'chat', id: c.id, item: c, parentId: c.folderId || null, depth: 0, pinned: Boolean(c.pinned) });
       }
     });
-    out.sort((a, b) => {
-      const pa = Boolean(a.item.pinned);
-      const pb = Boolean(b.item.pinned);
-      if (pa !== pb) return pa ? -1 : 1;
-      const oa = Number(a.item.order) || 0;
-      const ob = Number(b.item.order) || 0;
-      if (oa !== ob) return oa - ob;
-      if (a.type !== b.type) return a.type === 'folder' ? -1 : 1;
-      return 0;
-    });
     return out;
-  }
-
-  function buildFlatTree(includeCollapsed = false) {
-    ensureSelectionSets();
-    const out = [];
-    const visitedFolders = new Set();
-
-    const walk = (parentId, depth) => {
-      const siblings = getSiblingsInParent(parentId);
-      for (let i = 0; i < siblings.length; i++) {
-        const entry = siblings[i];
-        out.push({
-          type: entry.type,
-          id: entry.id,
-          item: entry.item,
-          parentId: entry.parentId,
-          depth
-        });
-        if (entry.type === 'folder' && !visitedFolders.has(entry.id)) {
-          visitedFolders.add(entry.id);
-          if (includeCollapsed || state.expandedFolderIds.has(entry.id)) {
-            walk(entry.id, depth + 1);
-          }
-        }
-      }
-    };
-
-    walk(null, 0);
-    return out;
-  }
-
-  function getSelectedEntriesInOrder() {
-    const flat = buildFlatTree(true);
-    return flat.filter((entry) => isItemSelected(entry.type, entry.id));
   }
 
   function filterTopLevelEntries(entries) {
-    const folderIds = new Set(entries.filter((e) => e.type === 'folder').map((e) => e.id));
-    if (folderIds.size === 0) return entries.slice();
-    return entries.filter((e) => {
-      const parent = e.type === 'folder' ? e.item.parentId : e.item.folderId;
-      let cur = parent;
-      const seen = new Set();
-      while (cur && !seen.has(cur)) {
-        seen.add(cur);
-        if (folderIds.has(cur)) return false;
-        const f = state.folders.find((x) => x.id === cur);
-        cur = f ? f.parentId : null;
+    const selectedFolderSet = new Set(
+      entries.filter((e) => e.type === 'folder').map((e) => e.id)
+    );
+    if (selectedFolderSet.size === 0) return entries.slice();
+    return entries.filter((entry) => {
+      let curParent = entry.type === 'folder' ? entry.item.parentId : entry.item.folderId;
+      const visited = new Set();
+      while (curParent && !visited.has(curParent)) {
+        visited.add(curParent);
+        if (selectedFolderSet.has(curParent)) return false;
+        const pf = findFolderById(curParent);
+        curParent = pf ? pf.parentId : null;
       }
       return true;
     });
   }
 
-  function getMinOrderInParent(parentId) {
-    const siblings = getSiblingsInParent(parentId);
-    let min = 0;
-    siblings.forEach((s) => {
-      const ord = Number(s.item.order);
-      if (Number.isFinite(ord) && ord < min) min = ord;
-    });
-    return min;
-  }
-
-  function reindexParentOrders(parentId) {
-    const siblings = getSiblingsInParent(parentId);
-    let foldersChanged = false;
-    siblings.forEach((s, idx) => {
-      if (s.item.order !== idx) {
-        s.item.order = idx;
-        if (s.type === 'chat') persistChat(s.item);
-        else foldersChanged = true;
-      }
-    });
-    if (foldersChanged) persistFolders();
-  }
-
-  function syncNextOrderFloor() {
-    let minOrder = 0;
-    (state.chats || []).forEach((c) => {
-      const ord = Number(c && c.order);
-      if (Number.isFinite(ord) && ord < minOrder) minOrder = ord;
-    });
-    (state.folders || []).forEach((f) => {
-      const ord = Number(f && f.order);
-      if (Number.isFinite(ord) && ord < minOrder) minOrder = ord;
-    });
-    state.nextOrder = Math.min(Number(state.nextOrder) || -1, minOrder - 1);
+  function getCreationTargetFolderId() {
+    if (state.selectedFolderIds.size === 1 && state.selectedChatIds.size === 0) {
+      const fid = Array.from(state.selectedFolderIds)[0];
+      if (findFolderById(fid)) return fid;
+    }
+    return null;
   }
 
   /* =========================================================================
-     FAB CLUSTER STATE & ANIMATION
+     5. FULL-SCREEN MENU DRAWER: API KEYS, BILLING, SELECTION & FAB ACTIONS
      ========================================================================= */
+  let keyReloadTimer = null;
+  let lastFetchedOrKey = '';
+  let fabActionsExpanded = false;
+  let fabRecoilTimer = null;
+  let suppressClickUntil = 0;
+
   function triggerDrawerFabRecoil() {
     if (!closeDrawerBtn) return;
     closeDrawerBtn.classList.remove('is-launching');
@@ -418,7 +481,7 @@
 
   function syncDrawerFabMeta() {
     const selected = getSelectedEntriesInOrder();
-    const allPinned = selected.length > 0 && selected.every((e) => Boolean(e.item.pinned));
+    const allPinned = selected.length > 0 && selected.every((e) => Boolean(e.item && e.item.pinned));
     if (drawerFabPinBtn) {
       drawerFabPinBtn.setAttribute('aria-label', allPinned ? 'Unpin selected items' : 'Pin selected items');
     }
@@ -447,9 +510,6 @@
     }
   }
 
-  /* =========================================================================
-     API KEYS & TOP HEADER NEW CHAT
-     ========================================================================= */
   function syncDrawerSettingsUI() {
     if (orKeyInput && orKeyInput.value !== state.apiKeys.openrouter) {
       orKeyInput.value = state.apiKeys.openrouter || '';
@@ -534,10 +594,9 @@
       if (existingEmpty) {
         state.activeChatId = existingEmpty.id;
       } else {
-        const fresh = createNewChatObject({ order: getMinOrderInParent(null) - 1 });
+        const fresh = createNewChatObject({ folderId: null });
         state.chats.unshift(fresh);
         sortChatsPinnedFirst();
-        syncNextOrderFloor();
         state.activeChatId = fresh.id;
         persistChat(fresh);
       }
@@ -548,9 +607,83 @@
     });
   }
 
-  /* =========================================================================
-     DRAWER OPEN / CLOSE & ACCORDIONS
-     ========================================================================= */
+  function buildUniqueFolderName(parentId, baseName = 'Новая папка') {
+    const used = new Set(
+      (state.folders || [])
+        .filter((f) => f && (f.parentId || null) === (parentId || null))
+        .map((f) => String(f.name || '').trim().toLowerCase())
+    );
+    if (!used.has(baseName.toLowerCase())) return baseName;
+    let n = 2;
+    while (used.has(`${baseName} ${n}`.toLowerCase())) n += 1;
+    return `${baseName} ${n}`;
+  }
+
+  if (drawerNewFolderBtn) {
+    drawerNewFolderBtn.addEventListener('click', () => {
+      if (state.micState !== 'idle' || dnd.active) return;
+      const targetParentId = getCreationTargetFolderId();
+      const folder = createNewFolderObject({
+        name: buildUniqueFolderName(targetParentId, 'Новая папка'),
+        parentId: targetParentId,
+        pinned: false
+      });
+
+      const siblings = getContainerChildren(targetParentId);
+      const pinnedSibs = siblings.filter((s) => s.pinned);
+      const unpinnedSibs = siblings.filter((s) => !s.pinned);
+
+      state.folders.unshift(folder);
+      reindexContainer(targetParentId, pinnedSibs.concat([{ type: 'folder', id: folder.id, item: folder }], unpinnedSibs));
+      persistFolders();
+
+      if (targetParentId) {
+        state.expandedFolderIds.add(targetParentId);
+      }
+      saveNavState();
+      persistSettings(true);
+      renderChatList();
+      showToast(targetParentId ? 'Папка создана в каталоге' : 'Папка создана');
+    });
+  }
+
+  if (drawerNewChatBtn) {
+    drawerNewChatBtn.addEventListener('click', () => {
+      if (state.micState !== 'idle' || dnd.active) return;
+      const targetParentId = getCreationTargetFolderId();
+      state.editingMsgId = null;
+      state.editingMsgDraft = '';
+      APP.tts.stop();
+      APP.chat.abort(false, true);
+      if (state.activeChatId && chatFeed) {
+        recordChatScrollPosition(state.activeChatId, chatFeed.scrollTop, true);
+      }
+
+      const fresh = createNewChatObject({
+        folderId: targetParentId,
+        pinned: false
+      });
+
+      const siblings = getContainerChildren(targetParentId);
+      const pinnedSibs = siblings.filter((s) => s.pinned);
+      const unpinnedSibs = siblings.filter((s) => !s.pinned);
+
+      state.chats.unshift(fresh);
+      reindexContainer(targetParentId, pinnedSibs.concat([{ type: 'chat', id: fresh.id, item: fresh }], unpinnedSibs));
+      persistChat(fresh);
+
+      if (targetParentId) {
+        state.expandedFolderIds.add(targetParentId);
+      }
+      state.activeChatId = fresh.id;
+      saveNavState();
+      persistSettings(true);
+      APP.feed.render(false, { restoreScroll: true });
+      renderChatList();
+      showToast(targetParentId ? 'Чат создан в папке' : 'Создан новый чат');
+    });
+  }
+
   function openDrawer() {
     if (state.micState !== 'idle') return;
     APP.ui.closePopover();
@@ -560,6 +693,9 @@
     }
     clearWindowSelection();
 
+    if (typeof normalizeFoldersTree === 'function') {
+      normalizeFoldersTree();
+    }
     clearAllSelections();
     state.renamingChatId = null;
     fabActionsExpanded = false;
@@ -583,8 +719,8 @@
 
   function closeDrawer() {
     stopStatsTickTimer();
+    cancelDndSession();
     endDragSelect();
-    cancelDnd();
     clearAllSelections();
     state.renamingChatId = null;
     setDrawerFabExpanded(false, { silent: true });
@@ -598,6 +734,7 @@
   if (menuBtn) menuBtn.addEventListener('click', openDrawer);
   if (closeDrawerBtn) {
     closeDrawerBtn.addEventListener('click', () => {
+      if (dnd.active) return;
       if (fabActionsExpanded) {
         setDrawerFabExpanded(false);
         return;
@@ -640,75 +777,15 @@
     });
   });
 
-  /* =========================================================================
-     CREATE FOLDER / CREATE CHAT INSIDE DRAWER
-     ========================================================================= */
-  function getCreateTargetParentId() {
-    ensureSelectionSets();
-    if (state.selectedFolderIds.size === 1 && state.selectedChatIds.size === 0) {
-      const fid = Array.from(state.selectedFolderIds)[0];
-      if (state.folders.some((f) => f.id === fid)) return fid;
-    }
-    return null;
-  }
-
-  if (drawerNewFolderBtn) {
-    drawerNewFolderBtn.addEventListener('click', () => {
-      if (state.micState !== 'idle') return;
-      const parentId = getCreateTargetParentId();
-      const folder = createNewFolderObject({
-        parentId,
-        order: getMinOrderInParent(parentId) - 1
-      });
-      state.folders.unshift(folder);
-      if (parentId) {
-        state.expandedFolderIds.add(parentId);
-      }
-      sortFoldersPinnedFirst();
-      syncNextOrderFloor();
-      persistFolders();
-      saveNavState();
-      persistSettings(true);
-      renderChatList();
-      showToast(parentId ? 'Папка создана внутри каталога' : 'Создана новая папка');
-    });
-  }
-
-  if (drawerNewChatBtn) {
-    drawerNewChatBtn.addEventListener('click', () => {
-      if (state.micState !== 'idle') return;
-      const parentId = getCreateTargetParentId();
-      const fresh = createNewChatObject({
-        folderId: parentId,
-        order: getMinOrderInParent(parentId) - 1
-      });
-      state.chats.unshift(fresh);
-      if (parentId) {
-        state.expandedFolderIds.add(parentId);
-      }
-      sortChatsPinnedFirst();
-      syncNextOrderFloor();
-      persistChat(fresh);
-      saveNavState();
-      persistSettings(true);
-      renderChatList();
-      showToast(parentId ? 'Чат создан внутри папки' : 'Создан новый чат');
-    });
-  }
-
-  /* =========================================================================
-     SELECTION (FOLDERS + CHATS)
-     ========================================================================= */
-  function applyItemSelection(type, itemId, shouldSelect) {
-    if (!itemId) return;
-    ensureSelectionSets();
-    const targetSet = type === 'folder' ? state.selectedFolderIds : state.selectedChatIds;
-    const already = targetSet.has(itemId);
+  function applyItemSelection(type, id, shouldSelect) {
+    if (!id) return;
+    const set = type === 'folder' ? state.selectedFolderIds : state.selectedChatIds;
+    const already = set.has(id);
     if (already !== shouldSelect) {
-      if (shouldSelect) targetSet.add(itemId);
-      else targetSet.delete(itemId);
+      if (shouldSelect) set.add(id);
+      else set.delete(id);
 
-      const rowEl = chatListEl.querySelector(`.chat-item[data-item-type="${type}"][data-item-id="${itemId}"]`);
+      const rowEl = chatListEl.querySelector(`.chat-item[data-item-type="${type}"][data-item-id="${id}"]`);
       if (rowEl) {
         rowEl.classList.toggle('selected', shouldSelect);
         const checkCol = rowEl.querySelector('.chat-check-col');
@@ -721,18 +798,20 @@
 
   if (selectAllBtn) {
     selectAllBtn.addEventListener('click', () => {
-      if (state.micState !== 'idle') return;
-      ensureSelectionSets();
-      state.folders.forEach((f) => applyItemSelection('folder', f.id, true));
-      state.chats.forEach((c) => applyItemSelection('chat', c.id, true));
+      if (state.micState !== 'idle' || dnd.active) return;
+      (state.folders || []).forEach((f) => {
+        if (f && f.id) applyItemSelection('folder', f.id, true);
+      });
+      (state.chats || []).forEach((c) => {
+        if (c && c.id) applyItemSelection('chat', c.id, true);
+      });
       setDrawerFabExpanded(getTotalSelectedCount() > 0);
     });
   }
 
   if (deselectAllBtn) {
     deselectAllBtn.addEventListener('click', () => {
-      if (state.micState !== 'idle') return;
-      ensureSelectionSets();
+      if (state.micState !== 'idle' || dnd.active) return;
       Array.from(state.selectedFolderIds).forEach((id) => applyItemSelection('folder', id, false));
       Array.from(state.selectedChatIds).forEach((id) => applyItemSelection('chat', id, false));
       setDrawerFabExpanded(false);
@@ -742,86 +821,88 @@
   /* =========================================================================
      FAB SATELLITE ACTIONS (Delete | Duplicate | Rename | Pin | Color)
      ========================================================================= */
+  function formatDeleteSummary(folderCount, chatCount) {
+    const parts = [];
+    if (folderCount > 0) parts.push(pluralFolders(folderCount));
+    if (chatCount > 0) parts.push(pluralChats(chatCount));
+    return parts.join(' и ');
+  }
+
   if (drawerFabDeleteBtn) {
     drawerFabDeleteBtn.addEventListener('click', async () => {
       if (state.micState !== 'idle' || getTotalSelectedCount() === 0) return;
 
-      const selectedFolders = Array.from(state.selectedFolderIds);
-      const selectedChats = Array.from(state.selectedChatIds);
+      const selectedFolders = Array.from(state.selectedFolderIds).map(findFolderById).filter(Boolean);
+      const selectedChats = Array.from(state.selectedChatIds).map(findChatById).filter(Boolean);
 
-      const foldersToDelete = new Set();
-      selectedFolders.forEach((fid) => {
-        getFolderDescendantIds(fid).forEach((id) => foldersToDelete.add(id));
+      const folderIdsToDelete = new Set();
+      selectedFolders.forEach((f) => {
+        const desc = getFolderDescendantIds(f.id);
+        desc.forEach((id) => folderIdsToDelete.add(id));
       });
 
-      const chatsToDelete = new Set(selectedChats);
-      state.chats.forEach((c) => {
-        if (c.folderId && foldersToDelete.has(c.folderId)) {
-          chatsToDelete.add(c.id);
+      const chatIdsToDelete = new Set();
+      selectedChats.forEach((c) => chatIdsToDelete.add(c.id));
+      (state.chats || []).forEach((c) => {
+        if (c && c.folderId && folderIdsToDelete.has(c.folderId)) {
+          chatIdsToDelete.add(c.id);
         }
       });
 
-      const fCount = foldersToDelete.size;
-      const cCount = chatsToDelete.size;
-      if (fCount === 0 && cCount === 0) return;
+      const totalFolders = folderIdsToDelete.size;
+      const totalChats = chatIdsToDelete.size;
+      if (totalFolders === 0 && totalChats === 0) return;
 
-      let confirmTitle = 'Удалить?';
-      let confirmMsg = '';
-      if (fCount > 0 && cCount > 0) {
-        confirmTitle = 'Удалить каталог?';
-        confirmMsg = `Будет удалено: ${pluralFolders(fCount)} и ${pluralChats(cCount)} внутри. Это действие нельзя отменить.`;
-      } else if (fCount > 0) {
-        if (fCount === 1) {
-          const onlyFolder = state.folders.find((f) => foldersToDelete.has(f.id));
-          confirmTitle = 'Удалить папку?';
-          confirmMsg = `Удалить папку «${onlyFolder ? onlyFolder.name : 'Новая папка'}»?`;
+      let title = 'Удалить выбранное?';
+      let message = '';
+      if (selectedFolders.length === 0 && selectedChats.length === 1) {
+        title = 'Удалить чат?';
+        message = `Удалить чат «${selectedChats[0].title}»? Это действие нельзя отменить.`;
+      } else if (selectedFolders.length === 1 && selectedChats.length === 0) {
+        const f = selectedFolders[0];
+        const innerFolders = Math.max(0, totalFolders - 1);
+        title = 'Удалить папку?';
+        if (innerFolders > 0 || totalChats > 0) {
+          message = `Удалить папку «${f.name}» вместе с содержимым (${formatDeleteSummary(innerFolders, totalChats)})? Это действие нельзя отменить.`;
         } else {
-          confirmTitle = 'Удалить папки?';
-          confirmMsg = `Будет удалено: ${pluralFolders(fCount)}.`;
+          message = `Удалить пустую папку «${f.name}»?`;
         }
       } else {
-        if (cCount === 1) {
-          const onlyChat = state.chats.find((c) => chatsToDelete.has(c.id));
-          confirmTitle = 'Удалить чат?';
-          confirmMsg = `Удалить чат «${onlyChat ? onlyChat.title : 'Новый чат'}»?`;
-        } else {
-          confirmTitle = 'Удалить чаты?';
-          confirmMsg = `Будет удалено: ${pluralChats(cCount)}.`;
-        }
+        message = `Будет удалено: ${formatDeleteSummary(totalFolders, totalChats)}. Это действие нельзя отменить.`;
       }
 
       if (APP.modal && typeof APP.modal.openConfirm === 'function') {
-        const ok = await APP.modal.openConfirm({
-          title: confirmTitle,
-          message: confirmMsg,
+        const confirmed = await APP.modal.openConfirm({
+          title,
+          message,
           confirmLabel: 'Удалить',
           cancelLabel: 'Отмена',
           danger: true
         });
-        if (!ok) return;
+        if (!confirmed) return;
       }
 
-      const activeWasDeleted = chatsToDelete.has(state.activeChatId);
+      const activeWasDeleted = chatIdsToDelete.has(state.activeChatId);
 
-      if (fCount > 0) {
-        state.folders = state.folders.filter((f) => !foldersToDelete.has(f.id));
-        foldersToDelete.forEach((fid) => state.expandedFolderIds.delete(fid));
+      if (totalFolders > 0) {
+        state.folders = (state.folders || []).filter((f) => !folderIdsToDelete.has(f.id));
+        folderIdsToDelete.forEach((fid) => state.expandedFolderIds.delete(fid));
         persistFolders();
       }
 
-      if (cCount > 0) {
-        const chatIdsArr = Array.from(chatsToDelete);
-        state.chats = state.chats.filter((c) => !chatsToDelete.has(c.id));
-        chatIdsArr.forEach((delId) => {
+      if (totalChats > 0) {
+        const idsArr = Array.from(chatIdsToDelete);
+        state.chats = (state.chats || []).filter((c) => !chatIdsToDelete.has(c.id));
+        idsArr.forEach((delId) => {
           if (state.chatScrollPositions) delete state.chatScrollPositions[delId];
         });
-        idbDeleteMany('chats', chatIdsArr);
+        idbDeleteMany('chats', idsArr);
       }
 
       clearAllSelections();
       setDrawerFabExpanded(false);
 
-      if (activeWasDeleted || state.chats.length === 0) {
+      if (activeWasDeleted) {
         APP.tts.stop();
         APP.chat.abort(false, true);
         if (state.chats.length === 0) {
@@ -840,13 +921,7 @@
       }
 
       renderChatList();
-      if (fCount > 0 && cCount > 0) {
-        showToast(`Удалено: ${pluralFolders(fCount)}, ${pluralChats(cCount)}`);
-      } else if (fCount > 0) {
-        showToast(`Удалено: ${pluralFolders(fCount)}`);
-      } else {
-        showToast(`Удалено: ${pluralChats(cCount)}`);
-      }
+      showToast(`Удалено: ${formatDeleteSummary(totalFolders, totalChats)}`);
     });
   }
 
@@ -866,12 +941,13 @@
             multiline: false,
             confirmSave: true
           }
-        : single.type === 'folder'
+        : (single.type === 'folder'
           ? {
               fieldType: 'folderName',
               title: 'Rename Folder',
               value: single.item.name || '',
               placeholder: 'Folder name',
+              maxLength: 64,
               multiline: false,
               confirmSave: true
             }
@@ -882,7 +958,7 @@
               placeholder: 'Chat name',
               multiline: false,
               confirmSave: true
-            };
+            });
 
       const result = await APP.modal.openTextEditor(editorOpts);
       if (typeof result !== 'string') return;
@@ -890,29 +966,29 @@
       const trimmed = result.trim();
       if (!trimmed) return;
 
-      let foldersChanged = false;
+      let foldersTouched = false;
       if (isMulti) {
         selected.forEach((entry, idx) => {
           const nextName = `${trimmed} ${idx + 1}`;
           if (entry.type === 'folder') {
-            entry.item.name = nextName;
+            entry.item.name = nextName.slice(0, 64);
             entry.item.updatedAt = Date.now();
-            foldersChanged = true;
+            foldersTouched = true;
           } else {
             entry.item.title = nextName;
             persistChat(entry.item);
           }
         });
       } else if (single.type === 'folder') {
-        single.item.name = trimmed;
+        single.item.name = trimmed.slice(0, 64);
         single.item.updatedAt = Date.now();
-        foldersChanged = true;
+        foldersTouched = true;
       } else {
         single.item.title = trimmed;
         persistChat(single.item);
       }
 
-      if (foldersChanged) persistFolders();
+      if (foldersTouched) persistFolders();
       renderChatList();
     });
   }
@@ -923,19 +999,22 @@
       const selected = getSelectedEntriesInOrder();
       if (selected.length === 0) return;
 
-      const allPinned = selected.every((e) => Boolean(e.item.pinned));
+      const allPinned = selected.every((e) => Boolean(e.item && e.item.pinned));
       const nextPinned = !allPinned;
-      let foldersChanged = false;
 
+      let foldersTouched = false;
       selected.forEach((entry) => {
         if (Boolean(entry.item.pinned) !== nextPinned) {
           entry.item.pinned = nextPinned;
-          if (entry.type === 'folder') foldersChanged = true;
-          else persistChat(entry.item);
+          if (entry.type === 'folder') {
+            foldersTouched = true;
+          } else {
+            persistChat(entry.item);
+          }
         }
       });
 
-      if (foldersChanged) {
+      if (foldersTouched) {
         sortFoldersPinnedFirst();
         persistFolders();
       }
@@ -953,7 +1032,9 @@
       const normalizedColors = selected.map((e) => (typeof e.item.color === 'string' ? e.item.color.trim().toLowerCase() : ''));
       const allSameColor = normalizedColors.every((col) => col === normalizedColors[0]);
       const pickerOpts = {
-        title: selected.length > 1 ? `Color (${selected.length})` : (selected[0].type === 'folder' ? 'Folder Color' : 'Chat Color')
+        title: selected.length > 1
+          ? `Color ${selected.length} items`
+          : (selected[0].type === 'folder' ? 'Folder Color' : 'Chat Color')
       };
       if (allSameColor) {
         pickerOpts.value = selected[0].item.color || '';
@@ -963,37 +1044,40 @@
       if (typeof picked !== 'string') return;
 
       const nextColor = picked.trim() || null;
-      let foldersChanged = false;
-
+      let foldersTouched = false;
       selected.forEach((entry) => {
         if ((entry.item.color || null) !== nextColor) {
           entry.item.color = nextColor;
-          if (entry.type === 'folder') foldersChanged = true;
-          else persistChat(entry.item);
+          if (entry.type === 'folder') {
+            foldersTouched = true;
+          } else {
+            persistChat(entry.item);
+          }
         }
       });
 
-      if (foldersChanged) persistFolders();
+      if (foldersTouched) persistFolders();
       renderChatList();
     });
   }
 
-  function buildUniqueCopyName(baseName, usedNames, fallback) {
-    const clean = String(baseName || fallback)
+  function buildUniqueCopyTitle(baseTitle, usedTitles, fallbackName = 'Новый чат') {
+    const clean = String(baseTitle || fallbackName)
       .trim()
       .replace(/\s+\(copy(?:\s+\d+)?\)$/i, '')
-      .trim() || fallback;
+      .trim() || fallbackName;
     let candidate = `${clean} (copy)`;
     let n = 2;
-    while (usedNames.has(candidate.toLowerCase())) {
+    while (usedTitles.has(candidate.toLowerCase())) {
       candidate = `${clean} (copy ${n})`;
       n += 1;
     }
-    usedNames.add(candidate.toLowerCase());
+    usedTitles.add(candidate.toLowerCase());
     return candidate;
   }
 
-  function cloneChatItem(chat, targetFolderId, titleOverride, targetOrder, seqIdx) {
+  function cloneChatForDuplicate(chat, usedTitles, seqIdx, overrides = null) {
+    const ov = overrides && typeof overrides === 'object' ? overrides : {};
     const clonedMessages = Array.isArray(chat.messages)
       ? chat.messages.map((m, idx) => {
           const copy = JSON.parse(JSON.stringify(m));
@@ -1002,12 +1086,12 @@
         })
       : [];
     const copy = createNewChatObject({
-      title: titleOverride !== undefined ? titleOverride : chat.title,
+      title: ov.title !== undefined ? ov.title : buildUniqueCopyTitle(chat.title, usedTitles, 'Новый чат'),
       date: chat.date,
-      pinned: Boolean(chat.pinned),
-      folderId: targetFolderId !== undefined ? targetFolderId : (chat.folderId || null),
+      pinned: ov.pinned !== undefined ? Boolean(ov.pinned) : Boolean(chat.pinned),
+      folderId: ov.folderId !== undefined ? ov.folderId : (chat.folderId || null),
       color: chat.color || null,
-      order: targetOrder,
+      order: ov.order !== undefined ? ov.order : undefined,
       messages: clonedMessages,
       meta: chat.meta ? JSON.parse(JSON.stringify(chat.meta)) : undefined
     });
@@ -1017,30 +1101,46 @@
     return copy;
   }
 
-  function cloneFolderSubtree(origFolder, targetParentId, nameOverride, targetOrder, seqState) {
-    const clonedFolder = createNewFolderObject({
-      name: nameOverride !== undefined ? nameOverride : origFolder.name,
-      parentId: targetParentId,
-      pinned: Boolean(origFolder.pinned),
-      color: origFolder.color || null,
-      order: targetOrder,
-      meta: origFolder.meta ? JSON.parse(JSON.stringify(origFolder.meta)) : undefined
-    });
-    state.folders.push(clonedFolder);
+  function cloneFolderSubtree(sourceFolder, usedFolderNames, seqCounter) {
+    const clonedFolders = [];
+    const clonedChats = [];
 
-    const childFolders = state.folders.filter((f) => (f.parentId || null) === origFolder.id && f.id !== clonedFolder.id);
-    childFolders.forEach((cf) => {
-      cloneFolderSubtree(cf, clonedFolder.id, cf.name, cf.order, seqState);
-    });
+    function cloneNode(folder, newParentId, isRoot) {
+      const name = isRoot
+        ? buildUniqueCopyTitle(folder.name, usedFolderNames, 'Новая папка').slice(0, 64)
+        : folder.name;
+      const folderCopy = createNewFolderObject({
+        name,
+        parentId: newParentId,
+        pinned: Boolean(folder.pinned),
+        color: folder.color || null,
+        order: folder.order,
+        updatedAt: Date.now(),
+        meta: folder.meta ? JSON.parse(JSON.stringify(folder.meta)) : undefined
+      });
+      clonedFolders.push(folderCopy);
 
-    const childChats = state.chats.filter((c) => (c.folderId || null) === origFolder.id);
-    childChats.forEach((cc) => {
-      const chatCopy = cloneChatItem(cc, clonedFolder.id, cc.title, cc.order, seqState.seq++);
-      state.chats.push(chatCopy);
-      persistChat(chatCopy);
-    });
+      const children = getContainerChildren(folder.id);
+      children.forEach((child) => {
+        if (child.type === 'folder') {
+          cloneNode(child.item, folderCopy.id, false);
+        } else {
+          seqCounter.n += 1;
+          const chatCopy = cloneChatForDuplicate(child.item, usedFolderNames, seqCounter.n, {
+            title: child.item.title,
+            folderId: folderCopy.id,
+            pinned: Boolean(child.item.pinned),
+            order: child.item.order
+          });
+          clonedChats.push(chatCopy);
+        }
+      });
 
-    return clonedFolder;
+      return folderCopy;
+    }
+
+    const rootCopy = cloneNode(sourceFolder, sourceFolder.parentId || null, true);
+    return { rootCopy, clonedFolders, clonedChats };
   }
 
   if (drawerFabDuplicateBtn) {
@@ -1049,59 +1149,67 @@
       const selected = filterTopLevelEntries(getSelectedEntriesInOrder());
       if (selected.length === 0) return;
 
-      const usedChatTitles = new Set(state.chats.map((c) => String(c.title || '').trim().toLowerCase()));
-      const usedFolderNames = new Set(state.folders.map((f) => String(f.name || '').trim().toLowerCase()));
-      const touchedParents = new Set();
-      const newFolderIds = [];
-      const newChatIds = [];
-      const seqState = { seq: 0 };
+      const selectedKeySet = new Set(selected.map((e) => getItemKey(e.type, e.id)));
+      const affectedParents = new Set(selected.map((e) => e.parentId || null));
+      const usedChatTitles = new Set((state.chats || []).map((c) => String(c.title || '').trim().toLowerCase()));
+      const usedFolderNames = new Set((state.folders || []).map((f) => String(f.name || '').trim().toLowerCase()));
 
-      selected.forEach((entry) => {
-        const pid = entry.parentId || null;
-        touchedParents.add(pid);
-        const siblings = getSiblingsInParent(pid);
-        const idx = siblings.findIndex((s) => s.type === entry.type && s.id === entry.id);
-        const prev = idx > 0 ? siblings[idx - 1] : null;
-        const sameGroupPrev = prev && Boolean(prev.item.pinned) === Boolean(entry.item.pinned) ? prev : null;
-        const origOrder = Number(entry.item.order) || 0;
-        const targetOrder = sameGroupPrev
-          ? ((Number(sameGroupPrev.item.order) || (origOrder - 1)) + origOrder) / 2
-          : origOrder - 1;
+      const newTopFolders = [];
+      const newTopChats = [];
+      const seqCounter = { n: 0 };
+      let anyFoldersCreated = false;
 
-        if (entry.type === 'folder') {
-          const nextName = buildUniqueCopyName(entry.item.name, usedFolderNames, 'Новая папка');
-          const cloned = cloneFolderSubtree(entry.item, pid, nextName, targetOrder, seqState);
-          newFolderIds.push(cloned.id);
-        } else {
-          const nextTitle = buildUniqueCopyName(entry.item.title, usedChatTitles, 'Новый чат');
-          const cloned = cloneChatItem(entry.item, pid, nextTitle, targetOrder, seqState.seq++);
-          state.chats.push(cloned);
-          persistChat(cloned);
-          newChatIds.push(cloned.id);
-        }
+      affectedParents.forEach((pid) => {
+        const siblings = getContainerChildren(pid);
+        const nextList = [];
+
+        siblings.forEach((entry) => {
+          if (selectedKeySet.has(getItemKey(entry.type, entry.id))) {
+            if (entry.type === 'folder') {
+              const { rootCopy, clonedFolders, clonedChats } = cloneFolderSubtree(entry.item, usedFolderNames, seqCounter);
+              clonedFolders.forEach((f) => state.folders.push(f));
+              clonedChats.forEach((c) => {
+                state.chats.push(c);
+                persistChat(c);
+              });
+              anyFoldersCreated = true;
+              newTopFolders.push(rootCopy);
+              nextList.push({ type: 'folder', id: rootCopy.id, item: rootCopy });
+            } else {
+              seqCounter.n += 1;
+              const copy = cloneChatForDuplicate(entry.item, usedChatTitles, seqCounter.n);
+              state.chats.push(copy);
+              persistChat(copy);
+              newTopChats.push(copy);
+              nextList.push({ type: 'chat', id: copy.id, item: copy });
+            }
+          }
+          nextList.push(entry);
+        });
+
+        reindexContainer(pid, nextList);
       });
 
-      touchedParents.forEach((pid) => reindexParentOrders(pid));
-      sortFoldersPinnedFirst();
-      sortChatsPinnedFirst();
-      syncNextOrderFloor();
-
-      if (newFolderIds.length > 0) persistFolders();
+      if (anyFoldersCreated) persistFolders();
 
       clearAllSelections();
-      newFolderIds.forEach((id) => state.selectedFolderIds.add(id));
-      newChatIds.forEach((id) => state.selectedChatIds.add(id));
+      newTopFolders.forEach((f) => state.selectedFolderIds.add(f.id));
+      newTopChats.forEach((c) => state.selectedChatIds.add(c.id));
 
       persistSettings(true);
-      fabActionsExpanded = true;
       renderChatList();
-      const totalClones = newFolderIds.length + newChatIds.length;
-      showToast(`Duplicated: ${totalClones}`);
+      const totalCreated = newTopFolders.length + newTopChats.length;
+      if (totalCreated === 1) {
+        const label = newTopFolders[0] ? newTopFolders[0].name : newTopChats[0].title;
+        showToast(`Duplicated: ${label}`);
+      } else {
+        showToast(`Duplicated: ${formatDeleteSummary(newTopFolders.length, newTopChats.length)}`);
+      }
     });
   }
 
   /* =========================================================================
-     SWIPE-SELECT ON RIGHT CHECKBOX COLUMN
+     SWIPE-SELECT ON RIGHT CHECKBOX COLUMN (CHATS + FOLDERS)
      ========================================================================= */
   const dragSelect = {
     active: false,
@@ -1110,12 +1218,12 @@
     usedTouch: false
   };
 
-  function startDragSelect(type, itemId) {
+  function startDragSelect(type, id) {
     clearWindowSelection();
     dragSelect.active = true;
-    dragSelect.mode = !isItemSelected(type, itemId);
-    dragSelect.lastKey = `${type}:${itemId}`;
-    applyItemSelection(type, itemId, dragSelect.mode);
+    dragSelect.mode = !isItemSelected(type, id);
+    dragSelect.lastKey = getItemKey(type, id);
+    applyItemSelection(type, id, dragSelect.mode);
   }
 
   function moveDragSelect(clientX, clientY) {
@@ -1124,12 +1232,12 @@
     if (!el) return;
     const col = el.closest('.chat-check-col');
     if (!col) return;
-    const type = col.dataset.itemType;
-    const itemId = col.dataset.itemId;
-    const key = `${type}:${itemId}`;
-    if (type && itemId && key !== dragSelect.lastKey) {
+    const type = col.dataset.itemType || 'chat';
+    const id = col.dataset.itemId || col.dataset.chatId;
+    const key = getItemKey(type, id);
+    if (id && key !== dragSelect.lastKey) {
       dragSelect.lastKey = key;
-      applyItemSelection(type, itemId, dragSelect.mode);
+      applyItemSelection(type, id, dragSelect.mode);
     }
   }
 
@@ -1138,49 +1246,14 @@
     dragSelect.lastKey = null;
   }
 
-  window.addEventListener('pointermove', (e) => {
-    if (!dragSelect.active || dragSelect.usedTouch) return;
-    moveDragSelect(e.clientX, e.clientY);
-  });
-
-  window.addEventListener('pointerup', () => {
-    if (dragSelect.active && !dragSelect.usedTouch) endDragSelect();
-  });
-
-  window.addEventListener('pointercancel', () => {
-    if (dragSelect.active) endDragSelect();
-  });
-
-  if (chatListEl) {
-    chatListEl.addEventListener('touchmove', (e) => {
-      if (!dragSelect.active) return;
-      e.preventDefault();
-      const t = e.touches[0];
-      if (t) moveDragSelect(t.clientX, t.clientY);
-    }, { passive: false });
-  }
-
-  window.addEventListener('touchend', () => {
-    if (dragSelect.active) {
-      endDragSelect();
-      setTimeout(() => { dragSelect.usedTouch = false; }, 350);
-    }
-  }, { passive: true });
-
-  window.addEventListener('touchcancel', () => {
-    if (dragSelect.active) {
-      endDragSelect();
-      dragSelect.usedTouch = false;
-    }
-  }, { passive: true });
-
   /* =========================================================================
-     PRESS-AND-HOLD DRAG & DROP (iOS PARTING GAP + FOLDER DROP OVERLAY)
+     PRESS-AND-HOLD DRAG & DROP (SPRINGY LOWER-BLOCK SHIFT + FOLDER OVERLAY)
      ========================================================================= */
-  const HOLD_MS = 320;
-  const MOVE_CANCEL_PX = 9;
-  const AUTO_EXPAND_MS = 600;
-  const ROW_GAP = 5;
+  const DND_HOLD_MS = 350;
+  const DND_PRIME_MS = 110;
+  const DND_CANCEL_DIST = 9;
+  const DND_ROW_GAP = 5;
+  const DND_SPRING_OPEN_MS = 650;
 
   const dnd = {
     pending: false,
@@ -1188,594 +1261,844 @@
     usedTouch: false,
     pointerId: null,
     holdTimer: null,
-    expandTimer: null,
-    expandTargetId: null,
-    scrollRaf: null,
+    primeTimer: null,
+    springTimer: null,
+    springFolderId: null,
+    autoScrollRaf: null,
+    instantRaf: null,
     startX: 0,
     startY: 0,
-    curX: 0,
-    curY: 0,
-    anchorRow: null,
-    anchorType: null,
-    anchorId: null,
+    clientX: 0,
+    clientY: 0,
+    grabOffsetX: 0,
+    grabOffsetY: 0,
+    sourceEl: null,
+    sourceType: null,
+    sourceId: null,
     dragEntries: [],
-    draggedFolderIds: new Set(),
-    draggedChatIds: new Set(),
+    draggedKeys: new Set(),
+    hiddenKeys: new Set(),
+    staticRows: [],
     ghostEl: null,
-    ghostOffsetY: 26,
-    ghostLeft: 0,
-    slotEl: null,
-    slotH: 50,
-    rowsMeta: [],
-    dropTarget: null,
-    justDroppedAt: 0
+    ghostWidth: 0,
+    ghostHeight: 50,
+    gapShift: 55,
+    currentTarget: null,
+    prevTargetFolderEl: null
   };
 
   function clearDndTimers() {
     clearTimeout(dnd.holdTimer);
+    clearTimeout(dnd.primeTimer);
+    clearTimeout(dnd.springTimer);
     dnd.holdTimer = null;
-    clearTimeout(dnd.expandTimer);
-    dnd.expandTimer = null;
-    dnd.expandTargetId = null;
-    if (dnd.scrollRaf) {
-      cancelAnimationFrame(dnd.scrollRaf);
-      dnd.scrollRaf = null;
+    dnd.primeTimer = null;
+    dnd.springTimer = null;
+    dnd.springFolderId = null;
+    if (dnd.autoScrollRaf) {
+      cancelAnimationFrame(dnd.autoScrollRaf);
+      dnd.autoScrollRaf = null;
+    }
+    if (dnd.instantRaf) {
+      cancelAnimationFrame(dnd.instantRaf);
+      dnd.instantRaf = null;
     }
   }
 
-  function resetRowTransforms() {
-    if (!chatListEl) return;
-    chatListEl.querySelectorAll('.chat-item').forEach((el) => {
-      el.style.removeProperty('--dnd-shift');
-      el.classList.remove('is-drop-into', 'is-drag-source', 'is-hold-priming');
-    });
-    if (dnd.slotEl) {
-      dnd.slotEl.classList.remove('visible');
-    }
-  }
-
-  function cancelDnd() {
+  function clearDndPending() {
     clearDndTimers();
-    if (dnd.anchorRow) {
-      dnd.anchorRow.classList.remove('is-hold-priming');
+    if (dnd.sourceEl) {
+      dnd.sourceEl.classList.remove('is-hold-priming');
     }
+    dnd.pending = false;
+    dnd.pointerId = null;
+    dnd.sourceEl = null;
+    dnd.sourceType = null;
+    dnd.sourceId = null;
+  }
+
+  function resetDndVisuals() {
+    if (dnd.prevTargetFolderEl) {
+      dnd.prevTargetFolderEl.classList.remove('is-drop-into');
+      dnd.prevTargetFolderEl = null;
+    }
+    dnd.staticRows.forEach((r) => {
+      if (r.el) r.el.style.setProperty('--dnd-shift', '0px');
+    });
     if (dnd.ghostEl && dnd.ghostEl.parentNode) {
       dnd.ghostEl.parentNode.removeChild(dnd.ghostEl);
     }
-    if (dnd.slotEl && dnd.slotEl.parentNode) {
-      dnd.slotEl.parentNode.removeChild(dnd.slotEl);
-    }
-    if (drawer) drawer.classList.remove('is-dragging-items');
-    resetRowTransforms();
-
-    dnd.pending = false;
-    dnd.active = false;
-    dnd.pointerId = null;
-    dnd.anchorRow = null;
-    dnd.dragEntries = [];
-    dnd.draggedFolderIds.clear();
-    dnd.draggedChatIds.clear();
     dnd.ghostEl = null;
-    dnd.slotEl = null;
-    dnd.rowsMeta = [];
-    dnd.dropTarget = null;
-  }
-
-  function captureRowsMeta() {
-    if (!chatListEl) {
-      dnd.rowsMeta = [];
-      return;
-    }
-    const listRect = chatListEl.getBoundingClientRect();
-    const els = Array.from(chatListEl.querySelectorAll('.chat-item'));
-    dnd.rowsMeta = els
-      .filter((el) => !el.classList.contains('is-drag-source'))
-      .map((el) => {
-        const prevShift = el.style.getPropertyValue('--dnd-shift');
-        if (prevShift) el.style.setProperty('--dnd-shift', '0px');
-        const r = el.getBoundingClientRect();
-        if (prevShift) el.style.setProperty('--dnd-shift', prevShift);
-        return {
-          el,
-          type: el.dataset.itemType,
-          id: el.dataset.itemId,
-          parentId: el.dataset.parentId || null,
-          depth: Number(el.dataset.depth) || 0,
-          pinned: el.dataset.pinned === '1',
-          expanded: el.classList.contains('is-expanded'),
-          topInList: r.top - listRect.top,
-          height: r.height
-        };
-      });
-  }
-
-  function isRowDragged(type, id) {
-    return type === 'folder' ? dnd.draggedFolderIds.has(id) : dnd.draggedChatIds.has(id);
-  }
-
-  function buildDragGhost(anchorRow, count) {
-    if (!drawer || !anchorRow) return;
-    const drawerRect = drawer.getBoundingClientRect();
-    const rowRect = anchorRow.getBoundingClientRect();
-
-    const ghost = document.createElement('div');
-    ghost.className = `dnd-drag-ghost${count > 1 ? ' is-multi' : ''}`;
-    ghost.style.width = `${Math.round(rowRect.width)}px`;
-
-    const card = document.createElement('div');
-    card.className = 'dnd-drag-ghost-card';
-    const clone = anchorRow.cloneNode(true);
-    clone.classList.remove('is-hold-priming', 'is-drag-source');
-    card.appendChild(clone);
-
-    if (count > 1) {
-      const badge = document.createElement('div');
-      badge.className = 'dnd-ghost-badge';
-      badge.textContent = String(count);
-      card.appendChild(badge);
-    }
-
-    ghost.appendChild(card);
-    drawer.appendChild(ghost);
-
-    dnd.ghostEl = ghost;
-    dnd.ghostLeft = Math.round(rowRect.left - drawerRect.left);
-    dnd.ghostOffsetY = Math.max(12, Math.min(rowRect.height - 12, dnd.curY - rowRect.top));
-    positionGhost();
-  }
-
-  function positionGhost() {
-    if (!dnd.ghostEl || !drawer) return;
-    const drawerRect = drawer.getBoundingClientRect();
-    const y = Math.round(dnd.curY - drawerRect.top - dnd.ghostOffsetY);
-    dnd.ghostEl.style.transform = `translate3d(${dnd.ghostLeft}px, ${y}px, 0) scale(1.03)`;
-  }
-
-  function startActiveDrag() {
-    if (!dnd.pending || !dnd.anchorRow) return;
-    dnd.pending = false;
-    dnd.active = true;
-    clearWindowSelection();
-
-    const anchorSelected = isItemSelected(dnd.anchorType, dnd.anchorId);
-    let entries;
-    if (anchorSelected && getTotalSelectedCount() > 0) {
-      entries = filterTopLevelEntries(getSelectedEntriesInOrder());
-    } else {
-      const flat = buildFlatTree(true);
-      const found = flat.find((e) => e.type === dnd.anchorType && e.id === dnd.anchorId);
-      entries = found ? [found] : [];
-    }
-
-    if (entries.length === 0) {
-      cancelDnd();
-      return;
-    }
-
-    dnd.dragEntries = entries;
-    dnd.draggedFolderIds.clear();
-    dnd.draggedChatIds.clear();
-    entries.forEach((e) => {
-      if (e.type === 'folder') {
-        getFolderDescendantIds(e.id).forEach((fid) => dnd.draggedFolderIds.add(fid));
-      } else {
-        dnd.draggedChatIds.add(e.id);
-      }
-    });
-    state.chats.forEach((c) => {
-      if (c.folderId && dnd.draggedFolderIds.has(c.folderId)) {
-        dnd.draggedChatIds.add(c.id);
-      }
-    });
-
-    dnd.slotH = entries.length > 1 ? 58 : Math.max(48, Math.round(dnd.anchorRow.getBoundingClientRect().height));
-    buildDragGhost(dnd.anchorRow, entries.length);
-
-    if (drawer) drawer.classList.add('is-dragging-items');
     if (chatListEl) {
-      chatListEl.querySelectorAll('.chat-item').forEach((el) => {
-        el.classList.remove('is-hold-priming');
-        if (isRowDragged(el.dataset.itemType, el.dataset.itemId)) {
-          el.classList.add('is-drag-source');
-        }
+      chatListEl.style.paddingBottom = '';
+      chatListEl.querySelectorAll('.chat-item.is-drag-source').forEach((el) => {
+        el.classList.remove('is-drag-source');
+        el.style.display = '';
       });
-
-      const slot = document.createElement('div');
-      slot.className = 'dnd-drop-slot';
-      slot.style.height = `${dnd.slotH}px`;
-      chatListEl.appendChild(slot);
-      dnd.slotEl = slot;
     }
-
-    captureRowsMeta();
-    updateDropTarget();
-    startDndAutoScroll();
-  }
-
-  function scheduleAutoExpandFolder(folderId) {
-    if (dnd.expandTargetId === folderId) return;
-    clearTimeout(dnd.expandTimer);
-    dnd.expandTargetId = folderId;
-    if (!folderId) return;
-
-    dnd.expandTimer = setTimeout(() => {
-      dnd.expandTimer = null;
-      if (!dnd.active || dnd.expandTargetId !== folderId) return;
-      if (!state.expandedFolderIds.has(folderId)) {
-        state.expandedFolderIds.add(folderId);
-        saveNavState();
-        renderChatList();
-        if (chatListEl) {
-          chatListEl.querySelectorAll('.chat-item').forEach((el) => {
-            if (isRowDragged(el.dataset.itemType, el.dataset.itemId)) {
-              el.classList.add('is-drag-source');
-            }
-          });
-          if (dnd.slotEl) chatListEl.appendChild(dnd.slotEl);
-        }
-        captureRowsMeta();
-        updateDropTarget();
-      }
-    }, AUTO_EXPAND_MS);
-  }
-
-  function updateDropTarget() {
-    if (!dnd.active || !chatListEl) return;
-    const listRect = chatListEl.getBoundingClientRect();
-    const relY = dnd.curY - listRect.top;
-    const rows = dnd.rowsMeta;
-
-    let target = null;
-
-    if (rows.length === 0) {
-      target = { mode: 'empty', parentId: null, pinned: false, insertIndex: 0, depth: 0, slotY: 0 };
-    } else {
-      // Check if pointer is inside a row
-      let matched = null;
-      for (let i = 0; i < rows.length; i++) {
-        const r = rows[i];
-        if (relY >= r.topInList - ROW_GAP && relY <= r.topInList + r.height + ROW_GAP) {
-          matched = { row: r, idx: i };
-          break;
-        }
-      }
-
-      if (!matched) {
-        if (relY < rows[0].topInList) {
-          const r0 = rows[0];
-          target = {
-            mode: 'before',
-            refRow: r0,
-            insertIndex: 0,
-            parentId: r0.parentId,
-            pinned: r0.pinned,
-            depth: r0.depth,
-            slotY: Math.max(0, r0.topInList)
-          };
-        } else {
-          const last = rows[rows.length - 1];
-          target = {
-            mode: 'after',
-            refRow: last,
-            insertIndex: rows.length,
-            parentId: last.type === 'folder' && last.expanded ? last.id : last.parentId,
-            pinned: last.type === 'folder' && last.expanded ? false : last.pinned,
-            depth: last.type === 'folder' && last.expanded ? last.depth + 1 : last.depth,
-            slotY: last.topInList + last.height + ROW_GAP
-          };
-        }
-      } else {
-        const { row, idx } = matched;
-        const frac = Math.max(0, Math.min(1, (relY - row.topInList) / Math.max(1, row.height)));
-        if (row.type === 'folder' && frac >= 0.25 && frac <= 0.75) {
-          target = {
-            mode: 'into',
-            folderId: row.id,
-            refRow: row
-          };
-        } else if (frac < 0.5) {
-          target = {
-            mode: 'before',
-            refRow: row,
-            insertIndex: idx,
-            parentId: row.parentId,
-            pinned: row.pinned,
-            depth: row.depth,
-            slotY: row.topInList
-          };
-        } else {
-          const intoExpanded = row.type === 'folder' && row.expanded;
-          const nextRow = idx + 1 < rows.length ? rows[idx + 1] : null;
-          target = {
-            mode: 'after',
-            refRow: row,
-            insertIndex: idx + 1,
-            parentId: intoExpanded ? row.id : row.parentId,
-            pinned: intoExpanded ? (nextRow && nextRow.parentId === row.id ? nextRow.pinned : false) : row.pinned,
-            depth: intoExpanded ? row.depth + 1 : row.depth,
-            slotY: row.topInList + row.height + ROW_GAP
-          };
-        }
-      }
-    }
-
-    dnd.dropTarget = target;
-
-    // Apply visual feedback: either folder highlight overlay OR iOS parting gap
-    const shiftPx = dnd.slotH + ROW_GAP;
-    if (target && target.mode === 'into') {
-      rows.forEach((r) => {
-        r.el.style.setProperty('--dnd-shift', '0px');
-        r.el.classList.toggle('is-drop-into', r.id === target.folderId && r.type === 'folder');
-      });
-      if (dnd.slotEl) dnd.slotEl.classList.remove('visible');
-      if (target.refRow && !target.refRow.expanded) {
-        scheduleAutoExpandFolder(target.folderId);
-      } else {
-        scheduleAutoExpandFolder(null);
-      }
-    } else {
-      scheduleAutoExpandFolder(null);
-      rows.forEach((r, idx) => {
-        r.el.classList.remove('is-drop-into');
-        const shift = target && idx >= target.insertIndex ? `${shiftPx}px` : '0px';
-        r.el.style.setProperty('--dnd-shift', shift);
-      });
-      if (dnd.slotEl && target) {
-        const indentPx = Math.min(target.depth || 0, 5) * 16;
-        dnd.slotEl.style.left = `${indentPx}px`;
-        dnd.slotEl.style.top = `${Math.round(target.slotY)}px`;
-        dnd.slotEl.classList.add('visible');
-      }
+    if (drawer) {
+      drawer.classList.remove('is-dnd-instant');
+      drawer.classList.remove('is-dragging-items');
     }
   }
 
-  function startDndAutoScroll() {
-    if (!drawerPanelScroll) return;
-    const step = () => {
-      if (!dnd.active) {
-        dnd.scrollRaf = null;
+  function cancelDndSession() {
+    clearDndPending();
+    if (!dnd.active) return;
+    dnd.active = false;
+    dnd.currentTarget = null;
+    resetDndVisuals();
+    dnd.dragEntries = [];
+    dnd.draggedKeys.clear();
+    dnd.hiddenKeys.clear();
+    dnd.staticRows = [];
+  }
+
+  function measureStaticRows() {
+    if (!chatListEl) return;
+    dnd.staticRows = [];
+    const rows = chatListEl.querySelectorAll('.chat-item');
+    rows.forEach((el) => {
+      const type = el.dataset.itemType || 'chat';
+      const id = el.dataset.itemId || el.dataset.chatId;
+      const key = getItemKey(type, id);
+      if (dnd.hiddenKeys.has(key)) {
+        el.classList.add('is-drag-source');
+        el.style.display = 'none';
         return;
       }
-      const rect = drawerPanelScroll.getBoundingClientRect();
-      const edge = 64;
-      let delta = 0;
-      if (dnd.curY < rect.top + edge) {
-        delta = -Math.ceil(((rect.top + edge - dnd.curY) / edge) * 10);
-      } else if (dnd.curY > rect.bottom - edge) {
-        delta = Math.ceil(((dnd.curY - (rect.bottom - edge)) / edge) * 10);
-      }
-      if (delta !== 0) {
-        drawerPanelScroll.scrollTop += delta;
-        updateDropTarget();
-      }
-      dnd.scrollRaf = requestAnimationFrame(step);
-    };
-    dnd.scrollRaf = requestAnimationFrame(step);
+      el.style.setProperty('--dnd-shift', '0px');
+      el.classList.remove('is-drop-into');
+      const baseTop = el.offsetTop;
+      const height = el.offsetHeight || 50;
+      dnd.staticRows.push({
+        el,
+        type,
+        id,
+        key,
+        parentId: el.dataset.parentId || null,
+        depth: Number(el.dataset.depth) || 0,
+        pinned: el.dataset.pinned === '1',
+        expanded: el.classList.contains('is-expanded'),
+        hasVisibleChildren: el.dataset.hasVisibleChildren === '1',
+        baseTop,
+        height,
+        baseBottom: baseTop + height
+      });
+    });
   }
 
-  function commitDrop() {
-    const target = dnd.dropTarget;
-    const entries = dnd.dragEntries.slice();
-    if (!target || entries.length === 0) {
-      cancelDnd();
-      return;
-    }
+  function getGhostCenterY() {
+    return dnd.clientY - dnd.grabOffsetY + (dnd.ghostHeight * 0.5);
+  }
 
-    const touchedParents = new Set();
-    entries.forEach((e) => touchedParents.add(e.parentId || null));
+  function updateGhostPosition() {
+    if (!dnd.active || !dnd.ghostEl || !drawer) return;
+    const dRect = drawer.getBoundingClientRect();
+    const x = dnd.clientX - dRect.left - dnd.grabOffsetX;
+    const y = dnd.clientY - dRect.top - dnd.grabOffsetY;
+    dnd.ghostEl.style.transform = `translate3d(${Math.round(x)}px, ${Math.round(y)}px, 0)`;
+  }
 
-    let foldersChanged = false;
-    const targetParentId = target.mode === 'into' ? target.folderId : (target.parentId || null);
-
-    // Guard against dropping a folder into itself or its own descendant
-    const validEntries = entries.filter((e) => {
-      if (e.type === 'folder' && targetParentId && isDescendantFolder(targetParentId, e.id)) {
+  function canDropIntoFolder(folderId) {
+    if (!folderId) return false;
+    for (let i = 0; i < dnd.dragEntries.length; i++) {
+      const entry = dnd.dragEntries[i];
+      if (entry.type === 'folder' && isDescendantFolder(folderId, entry.id)) {
         return false;
       }
-      return true;
+    }
+    return true;
+  }
+
+  function getTargetShiftFrom(target) {
+    if (!target) return null;
+    if (target.mode === 'gap') return target.gapIndex;
+    if (target.mode === 'into') {
+      return typeof target.shiftFrom === 'number' ? target.shiftFrom : null;
+    }
+    return null;
+  }
+
+  function isSameDropTarget(a, b) {
+    if (a === b) return true;
+    if (!a || !b || a.mode !== b.mode) return false;
+    if (a.mode === 'into') {
+      return a.folderId === b.folderId && a.rowIndex === b.rowIndex && a.shiftFrom === b.shiftFrom;
+    }
+    return a.gapIndex === b.gapIndex && a.parentId === b.parentId && a.refId === b.refId && a.position === b.position;
+  }
+
+  function buildGapTarget(gapIndex) {
+    const rows = dnd.staticRows;
+    const n = rows.length;
+    if (n === 0) return null;
+    const idx = Math.max(0, Math.min(n, gapIndex));
+    if (idx < n) {
+      const r = rows[idx];
+      return {
+        mode: 'gap',
+        gapIndex: idx,
+        parentId: r.parentId || null,
+        depth: r.depth,
+        refType: r.type,
+        refId: r.id,
+        position: 'before'
+      };
+    }
+    return {
+      mode: 'gap',
+      gapIndex: n,
+      parentId: null,
+      depth: 0,
+      refType: null,
+      refId: null,
+      position: 'end'
+    };
+  }
+
+  function computeDropTarget(probeClientY) {
+    const rows = dnd.staticRows;
+    const n = rows.length;
+    if (!chatListEl || n === 0) return null;
+
+    const listRect = chatListEl.getBoundingClientRect();
+    const localY = probeClientY - listRect.top;
+    const prevTarget = dnd.currentTarget;
+    const shiftFrom = getTargetShiftFrom(prevTarget);
+
+    const visTop = (i) => rows[i].baseTop + (shiftFrom !== null && i >= shiftFrom ? dnd.gapShift : 0);
+    const visBottom = (i) => rows[i].baseBottom + (shiftFrom !== null && i >= shiftFrom ? dnd.gapShift : 0);
+
+    // 1. Hysteresis when already hovering INTO a folder (folder stays anchored at its visual bounds)
+    if (prevTarget && prevTarget.mode === 'into') {
+      const fi = prevTarget.rowIndex;
+      if (fi >= 0 && fi < n && rows[fi].id === prevTarget.folderId && canDropIntoFolder(rows[fi].id)) {
+        const vt = visTop(fi);
+        const vb = visBottom(fi);
+        const pad = rows[fi].height * 0.14;
+        if (localY >= vt + pad && localY <= vb - pad) {
+          return prevTarget;
+        }
+      }
+    }
+
+    // 2. Hysteresis when comfortably inside the currently opened empty gap
+    if (prevTarget && prevTarget.mode === 'gap') {
+      const cg = prevTarget.gapIndex;
+      if (cg === 0) {
+        if (localY <= dnd.gapShift - DND_ROW_GAP + 2) return prevTarget;
+      } else if (cg === n) {
+        if (localY >= rows[n - 1].baseBottom + 2) return prevTarget;
+      } else if (cg > 0 && cg < n) {
+        const slotTop = rows[cg].baseTop;
+        const slotBottom = slotTop + dnd.gapShift - DND_ROW_GAP;
+        if (localY >= slotTop - 2 && localY <= slotBottom + 2) {
+          return prevTarget;
+        }
+      }
+    }
+
+    // 3. Above first item
+    const firstThresh = visTop(0) + (rows[0].type === 'folder' ? rows[0].height * 0.25 : rows[0].height * 0.5);
+    if (localY < firstThresh) {
+      return buildGapTarget(0);
+    }
+
+    // 4. Folder INTO zones (middle 50% of current visual position)
+    for (let i = 0; i < n; i++) {
+      const r = rows[i];
+      if (r.type !== 'folder' || !canDropIntoFolder(r.id)) continue;
+      const vt = visTop(i);
+      const vb = visBottom(i);
+      if (localY >= vt + r.height * 0.25 && localY <= vb - r.height * 0.25) {
+        // Keep folder stationary under finger: if approached from above (shiftFrom <= i),
+        // preserve shiftFrom so folder doesn't jump upward away from the cursor;
+        // if approached from below, close the gap cleanly (shiftFrom = null).
+        const nextShiftFrom = (shiftFrom !== null && shiftFrom <= i) ? shiftFrom : null;
+        return {
+          mode: 'into',
+          rowIndex: i,
+          folderId: r.id,
+          folderEl: r.el,
+          folderExpanded: r.expanded,
+          shiftFrom: nextShiftFrom
+        };
+      }
+    }
+
+    // 5. Gap insertion against current visual thresholds
+    for (let i = 0; i < n; i++) {
+      const r = rows[i];
+      const vt = visTop(i);
+      const thresh = vt + (r.type === 'folder' ? r.height * 0.25 : r.height * 0.5);
+      if (localY < thresh) {
+        return buildGapTarget(i);
+      }
+    }
+
+    return buildGapTarget(n);
+  }
+
+  function applyDropTargetVisuals(target, force = false) {
+    if (!force && isSameDropTarget(dnd.currentTarget, target)) {
+      return;
+    }
+    dnd.currentTarget = target;
+
+    // Manage spring-loaded auto-expand for collapsed folders
+    if (target && target.mode === 'into' && !target.folderExpanded) {
+      if (dnd.springFolderId !== target.folderId) {
+        clearTimeout(dnd.springTimer);
+        dnd.springFolderId = target.folderId;
+        const fid = target.folderId;
+        dnd.springTimer = setTimeout(() => {
+          if (!dnd.active || !dnd.currentTarget || dnd.currentTarget.mode !== 'into' || dnd.currentTarget.folderId !== fid) return;
+          state.expandedFolderIds.add(fid);
+          saveNavState();
+          rerenderWhileDragging();
+        }, DND_SPRING_OPEN_MS);
+      }
+    } else if (dnd.springTimer) {
+      clearTimeout(dnd.springTimer);
+      dnd.springTimer = null;
+      dnd.springFolderId = null;
+    }
+
+    if (dnd.prevTargetFolderEl && (!target || target.mode !== 'into' || target.folderEl !== dnd.prevTargetFolderEl)) {
+      dnd.prevTargetFolderEl.classList.remove('is-drop-into');
+      dnd.prevTargetFolderEl = null;
+    }
+
+    const rows = dnd.staticRows;
+    const shiftFrom = getTargetShiftFrom(target);
+
+    for (let i = 0; i < rows.length; i++) {
+      const shiftPx = (shiftFrom !== null && i >= shiftFrom) ? `${dnd.gapShift}px` : '0px';
+      rows[i].el.style.setProperty('--dnd-shift', shiftPx);
+    }
+
+    if (target && target.mode === 'into' && target.folderEl) {
+      target.folderEl.classList.add('is-drop-into');
+      dnd.prevTargetFolderEl = target.folderEl;
+    }
+  }
+
+  function rerenderWhileDragging() {
+    if (!dnd.active) return;
+    const prevTarget = dnd.currentTarget;
+    if (dnd.prevTargetFolderEl) {
+      dnd.prevTargetFolderEl.classList.remove('is-drop-into');
+      dnd.prevTargetFolderEl = null;
+    }
+    if (drawer) drawer.classList.add('is-dnd-instant');
+    renderChatList({ preserveDrag: true });
+    measureStaticRows();
+
+    // Keep hover locked onto the newly expanded folder without a jump
+    let nextTarget = null;
+    if (prevTarget && prevTarget.mode === 'into') {
+      const idx = dnd.staticRows.findIndex((r) => r.type === 'folder' && r.id === prevTarget.folderId);
+      if (idx !== -1) {
+        nextTarget = {
+          mode: 'into',
+          rowIndex: idx,
+          folderId: prevTarget.folderId,
+          folderEl: dnd.staticRows[idx].el,
+          folderExpanded: true,
+          shiftFrom: prevTarget.shiftFrom
+        };
+      }
+    }
+    if (!nextTarget) {
+      dnd.currentTarget = null;
+      nextTarget = computeDropTarget(getGhostCenterY());
+    }
+    applyDropTargetVisuals(nextTarget, true);
+    if (chatListEl) void chatListEl.offsetHeight;
+    dnd.instantRaf = requestAnimationFrame(() => {
+      dnd.instantRaf = null;
+      if (drawer) drawer.classList.remove('is-dnd-instant');
+    });
+  }
+
+  function tickDndAutoScroll() {
+    if (!dnd.active || !drawerPanelScroll) {
+      dnd.autoScrollRaf = null;
+      return;
+    }
+    const rect = drawerPanelScroll.getBoundingClientRect();
+    const edge = 64;
+    let delta = 0;
+    if (dnd.clientY < rect.top + edge) {
+      const ratio = Math.min(1, (rect.top + edge - dnd.clientY) / edge);
+      delta = -Math.ceil(ratio * 9);
+    } else if (dnd.clientY > rect.bottom - edge) {
+      const ratio = Math.min(1, (dnd.clientY - (rect.bottom - edge)) / edge);
+      delta = Math.ceil(ratio * 9);
+    }
+    if (delta !== 0) {
+      const prev = drawerPanelScroll.scrollTop;
+      drawerPanelScroll.scrollTop = prev + delta;
+      if (drawerPanelScroll.scrollTop !== prev) {
+        applyDropTargetVisuals(computeDropTarget(getGhostCenterY()));
+      }
+    }
+    dnd.autoScrollRaf = requestAnimationFrame(tickDndAutoScroll);
+  }
+
+  function activateDragSession() {
+    if (!dnd.pending || !dnd.sourceEl || !chatListEl || !drawer) return;
+
+    const sourceType = dnd.sourceType;
+    const sourceId = dnd.sourceId;
+    const sourceEl = dnd.sourceEl;
+    clearDndTimers();
+    dnd.pending = false;
+    sourceEl.classList.remove('is-hold-priming');
+
+    let entries = [];
+    if (isItemSelected(sourceType, sourceId) && getTotalSelectedCount() > 1) {
+      entries = filterTopLevelEntries(getSelectedEntriesInOrder());
+    } else {
+      const item = sourceType === 'folder' ? findFolderById(sourceId) : findChatById(sourceId);
+      if (!item) return;
+      entries = [{
+        type: sourceType,
+        id: sourceId,
+        item,
+        parentId: sourceType === 'folder' ? (item.parentId || null) : (item.folderId || null),
+        pinned: Boolean(item.pinned)
+      }];
+    }
+    if (entries.length === 0) return;
+
+    const draggedKeys = new Set();
+    const hiddenKeys = new Set();
+    entries.forEach((e) => {
+      const key = getItemKey(e.type, e.id);
+      draggedKeys.add(key);
+      hiddenKeys.add(key);
+      if (e.type === 'folder') {
+        const descFolders = getFolderDescendantIds(e.id);
+        descFolders.forEach((fid) => hiddenKeys.add(getItemKey('folder', fid)));
+        (state.chats || []).forEach((c) => {
+          if (c && c.folderId && descFolders.has(c.folderId)) {
+            hiddenKeys.add(getItemKey('chat', c.id));
+          }
+        });
+      }
     });
 
-    if (validEntries.length === 0) {
-      cancelDnd();
+    // Determine exact initial gap index BEFORE hiding dragged items so the lower block never jumps on lift
+    const allDomRows = Array.from(chatListEl.querySelectorAll('.chat-item'));
+    let initialGapIdx = 0;
+    for (let i = 0; i < allDomRows.length; i++) {
+      const el = allDomRows[i];
+      if (el === sourceEl) break;
+      const key = getItemKey(el.dataset.itemType || 'chat', el.dataset.itemId || el.dataset.chatId);
+      if (!hiddenKeys.has(key)) initialGapIdx += 1;
+    }
+
+    const sourceRect = sourceEl.getBoundingClientRect();
+    const itemH = Math.max(46, Math.round(sourceRect.height || 50));
+    const isMulti = entries.length > 1;
+
+    dnd.active = true;
+    dnd.dragEntries = entries;
+    dnd.draggedKeys = draggedKeys;
+    dnd.hiddenKeys = hiddenKeys;
+    dnd.ghostWidth = Math.round(sourceRect.width);
+    dnd.ghostHeight = itemH;
+    dnd.grabOffsetX = dnd.clientX - sourceRect.left;
+    dnd.grabOffsetY = dnd.clientY - sourceRect.top;
+    dnd.gapShift = (isMulti ? itemH + 8 : itemH) + DND_ROW_GAP;
+    dnd.currentTarget = null;
+
+    if (navigator.vibrate) {
+      try { navigator.vibrate(12); } catch (_) {}
+    }
+    clearWindowSelection();
+
+    // Build floating ghost card
+    const ghost = document.createElement('div');
+    ghost.className = `dnd-drag-ghost${isMulti ? ' is-multi' : ''}`;
+    ghost.style.width = `${dnd.ghostWidth}px`;
+    const cardWrap = document.createElement('div');
+    cardWrap.className = 'dnd-drag-ghost-card';
+    const clonedRow = sourceEl.cloneNode(true);
+    clonedRow.classList.remove('is-hold-priming', 'is-drag-source', 'is-drop-into');
+    clonedRow.style.marginLeft = '0';
+    cardWrap.appendChild(clonedRow);
+    if (isMulti) {
+      const badge = document.createElement('div');
+      badge.className = 'dnd-ghost-badge';
+      badge.textContent = String(entries.length);
+      cardWrap.appendChild(badge);
+    }
+    ghost.appendChild(cardWrap);
+    drawer.appendChild(ghost);
+    dnd.ghostEl = ghost;
+
+    // Frame-0 instant layout lock: hide dragged items and apply initial shift with zero transition jump
+    drawer.classList.add('is-dnd-instant');
+    drawer.classList.add('is-dragging-items');
+    chatListEl.style.paddingBottom = `${dnd.gapShift + 18}px`;
+
+    measureStaticRows();
+    updateGhostPosition();
+    applyDropTargetVisuals(buildGapTarget(initialGapIdx), true);
+    void chatListEl.offsetHeight;
+
+    dnd.instantRaf = requestAnimationFrame(() => {
+      dnd.instantRaf = null;
+      if (drawer) drawer.classList.remove('is-dnd-instant');
+    });
+    dnd.autoScrollRaf = requestAnimationFrame(tickDndAutoScroll);
+  }
+
+  function commitDropTarget(target) {
+    if (!target || dnd.dragEntries.length === 0) return;
+
+    const moving = dnd.dragEntries.slice();
+    const movingKeySet = dnd.draggedKeys;
+    const oldParents = new Set(moving.map((e) => e.parentId || null));
+    let foldersTouched = false;
+
+    if (target.mode === 'into') {
+      const targetFolderId = target.folderId;
+      if (!canDropIntoFolder(targetFolderId)) return;
+
+      const remainingTarget = getContainerChildren(targetFolderId).filter(
+        (e) => !movingKeySet.has(getItemKey(e.type, e.id))
+      );
+      const pinnedRem = remainingTarget.filter((e) => e.pinned);
+      const unpinnedRem = remainingTarget.filter((e) => !e.pinned);
+      const movingPinned = moving.filter((e) => Boolean(e.item.pinned));
+      const movingUnpinned = moving.filter((e) => !e.item.pinned);
+
+      moving.forEach((e) => {
+        if (e.type === 'folder') {
+          e.item.parentId = targetFolderId;
+          foldersTouched = true;
+        } else {
+          e.item.folderId = targetFolderId;
+          persistChat(e.item);
+        }
+      });
+
+      const merged = movingPinned.concat(pinnedRem, movingUnpinned, unpinnedRem);
+      if (reindexContainer(targetFolderId, merged)) foldersTouched = true;
+
+      oldParents.forEach((pid) => {
+        if (pid === targetFolderId) return;
+        const rem = getContainerChildren(pid);
+        if (reindexContainer(pid, rem)) foldersTouched = true;
+      });
+
+      const targetFolder = findFolderById(targetFolderId);
+      if (targetFolder) {
+        targetFolder.updatedAt = Date.now();
+        foldersTouched = true;
+      }
+
+      if (foldersTouched) persistFolders();
+      saveNavState();
+      persistSettings(true);
+      showToast(moving.length === 1 ? 'Перемещено в папку' : `Перемещено в папку: ${moving.length}`);
       return;
     }
 
-    touchedParents.add(targetParentId);
+    // Gap drop: insert cleanly at target.position in targetParentId and sync pinned state to drop zone
+    const targetParentId = target.parentId || null;
+    if (targetParentId && !canDropIntoFolder(targetParentId)) return;
 
-    if (target.mode === 'into') {
-      const baseOrder = getMinOrderInParent(targetParentId) - validEntries.length;
-      validEntries.forEach((e, i) => {
-        if (e.type === 'folder') {
-          e.item.parentId = targetParentId;
-          e.item.pinned = false;
-          e.item.order = baseOrder + i;
-          foldersChanged = true;
-        } else {
-          e.item.folderId = targetParentId;
-          e.item.pinned = false;
-          e.item.order = baseOrder + i;
-          persistChat(e.item);
-        }
-      });
-      state.expandedFolderIds.add(targetParentId);
-    } else {
-      const targetPinned = Boolean(target.pinned);
-      const draggedKeys = new Set(validEntries.map((e) => `${e.type}:${e.id}`));
-      const siblings = getSiblingsInParent(targetParentId).filter((s) => !draggedKeys.has(`${s.type}:${s.id}`));
+    const remainingTarget = getContainerChildren(targetParentId).filter(
+      (e) => !movingKeySet.has(getItemKey(e.type, e.id))
+    );
 
-      let insertPos = siblings.length;
-      if (target.refRow && target.refRow.parentId === targetParentId) {
-        const refIdx = siblings.findIndex((s) => s.type === target.refRow.type && s.id === target.refRow.id);
-        if (refIdx !== -1) {
-          insertPos = target.mode === 'before' ? refIdx : refIdx + 1;
-        }
-      } else if (target.mode === 'after' && target.refRow && target.refRow.type === 'folder' && target.refRow.id === targetParentId) {
-        insertPos = 0;
+    let insertIdx = remainingTarget.length;
+    if (target.position !== 'end' && target.refId) {
+      const refKey = getItemKey(target.refType, target.refId);
+      const foundIdx = remainingTarget.findIndex((e) => getItemKey(e.type, e.id) === refKey);
+      if (foundIdx !== -1) {
+        insertIdx = target.position === 'before' ? foundIdx : foundIdx + 1;
       }
+    }
 
-      const movedSiblings = validEntries.map((e) => {
-        if (e.type === 'folder') {
+    const prevSib = insertIdx > 0 ? remainingTarget[insertIdx - 1] : null;
+    const nextSib = insertIdx < remainingTarget.length ? remainingTarget[insertIdx] : null;
+
+    let targetPinned;
+    if (prevSib && prevSib.pinned && nextSib && nextSib.pinned) {
+      targetPinned = true;
+    } else if (prevSib && !prevSib.pinned && nextSib && !nextSib.pinned) {
+      targetPinned = false;
+    } else if (!prevSib && nextSib) {
+      targetPinned = Boolean(nextSib.pinned);
+    } else if (prevSib && !nextSib) {
+      targetPinned = false;
+    } else if (prevSib && prevSib.pinned && nextSib && !nextSib.pinned) {
+      targetPinned = moving.every((e) => Boolean(e.item.pinned));
+    } else {
+      targetPinned = false;
+    }
+
+    moving.forEach((e) => {
+      if (e.type === 'folder') {
+        if ((e.item.parentId || null) !== targetParentId || Boolean(e.item.pinned) !== targetPinned) {
           e.item.parentId = targetParentId;
           e.item.pinned = targetPinned;
-          foldersChanged = true;
-        } else {
-          e.item.folderId = targetParentId;
-          e.item.pinned = targetPinned;
-          persistChat(e.item);
+          foldersTouched = true;
         }
-        return { type: e.type, id: e.id, item: e.item, parentId: targetParentId };
-      });
+      } else {
+        const changed = (e.item.folderId || null) !== targetParentId || Boolean(e.item.pinned) !== targetPinned;
+        e.item.folderId = targetParentId;
+        e.item.pinned = targetPinned;
+        if (changed) persistChat(e.item);
+      }
+    });
 
-      siblings.splice(insertPos, 0, ...movedSiblings);
-      siblings.forEach((s, idx) => {
-        s.item.order = idx;
-        if (s.type === 'folder') foldersChanged = true;
-        else persistChat(s.item);
-      });
-    }
+    const nextOrdered = remainingTarget.slice(0, insertIdx).concat(moving, remainingTarget.slice(insertIdx));
+    if (reindexContainer(targetParentId, nextOrdered)) foldersTouched = true;
 
-    touchedParents.forEach((pid) => reindexParentOrders(pid));
-    if (foldersChanged) {
-      sortFoldersPinnedFirst();
-      persistFolders();
-    }
-    sortChatsPinnedFirst();
-    syncNextOrderFloor();
+    oldParents.forEach((pid) => {
+      if (pid === targetParentId) return;
+      const rem = getContainerChildren(pid);
+      if (reindexContainer(pid, rem)) foldersTouched = true;
+    });
+
+    if (foldersTouched) persistFolders();
     saveNavState();
     persistSettings(true);
+  }
 
-    dnd.justDroppedAt = Date.now();
-    cancelDnd();
+  function finishDragSession() {
+    if (!dnd.active) {
+      clearDndPending();
+      return;
+    }
+    const finalTarget = dnd.currentTarget;
+    clearDndTimers();
+    dnd.active = false;
+    dnd.currentTarget = null;
+    suppressClickUntil = Date.now() + 360;
+
+    resetDndVisuals();
+    commitDropTarget(finalTarget);
+
+    dnd.dragEntries = [];
+    dnd.draggedKeys.clear();
+    dnd.hiddenKeys.clear();
+    dnd.staticRows = [];
+
     renderChatList();
   }
 
-  function beginHoldCandidate(row, type, id, clientX, clientY, usedTouch, pointerId) {
-    if (state.micState !== 'idle' || dnd.active) return;
-    cancelDnd();
+  function beginDndHold(rowEl, type, id, clientX, clientY, isTouch, pointerId) {
+    if (state.micState !== 'idle' || dnd.active || dragSelect.active) return;
+    clearDndPending();
     dnd.pending = true;
-    dnd.usedTouch = usedTouch;
+    dnd.usedTouch = isTouch;
     dnd.pointerId = pointerId;
     dnd.startX = clientX;
     dnd.startY = clientY;
-    dnd.curX = clientX;
-    dnd.curY = clientY;
-    dnd.anchorRow = row;
-    dnd.anchorType = type;
-    dnd.anchorId = id;
-    row.classList.add('is-hold-priming');
+    dnd.clientX = clientX;
+    dnd.clientY = clientY;
+    dnd.sourceEl = rowEl;
+    dnd.sourceType = type;
+    dnd.sourceId = id;
+
+    dnd.primeTimer = setTimeout(() => {
+      if (dnd.pending && dnd.sourceEl) {
+        dnd.sourceEl.classList.add('is-hold-priming');
+      }
+    }, DND_PRIME_MS);
 
     dnd.holdTimer = setTimeout(() => {
-      dnd.holdTimer = null;
-      startActiveDrag();
-    }, HOLD_MS);
+      if (dnd.pending) activateDragSession();
+    }, DND_HOLD_MS);
   }
 
   function handleDndMove(clientX, clientY) {
-    dnd.curX = clientX;
-    dnd.curY = clientY;
+    dnd.clientX = clientX;
+    dnd.clientY = clientY;
     if (dnd.pending) {
-      if (Math.hypot(clientX - dnd.startX, clientY - dnd.startY) > MOVE_CANCEL_PX) {
-        cancelDnd();
+      const dx = clientX - dnd.startX;
+      const dy = clientY - dnd.startY;
+      if (Math.hypot(dx, dy) > DND_CANCEL_DIST) {
+        clearDndPending();
       }
       return;
     }
-    if (dnd.active) {
-      positionGhost();
-      updateDropTarget();
-    }
+    if (!dnd.active) return;
+    updateGhostPosition();
+    applyDropTargetVisuals(computeDropTarget(getGhostCenterY()));
   }
 
-  function handleDndEnd() {
-    if (dnd.active) {
-      commitDrop();
-    } else if (dnd.pending) {
-      cancelDnd();
-    }
-  }
-
+  /* Global listeners for both Swipe-Select and Press-and-Hold Drag-and-Drop */
   window.addEventListener('pointermove', (e) => {
-    if (dnd.usedTouch || (!dnd.pending && !dnd.active)) return;
-    handleDndMove(e.clientX, e.clientY);
+    if (dragSelect.active && !dragSelect.usedTouch) {
+      moveDragSelect(e.clientX, e.clientY);
+      return;
+    }
+    if ((dnd.pending || dnd.active) && !dnd.usedTouch) {
+      if (dnd.pointerId !== null && e.pointerId !== dnd.pointerId) return;
+      if (dnd.active) e.preventDefault();
+      handleDndMove(e.clientX, e.clientY);
+    }
   });
 
-  window.addEventListener('pointerup', () => {
-    if (dnd.usedTouch || (!dnd.pending && !dnd.active)) return;
-    handleDndEnd();
+  window.addEventListener('pointerup', (e) => {
+    if (dragSelect.active && !dragSelect.usedTouch) {
+      endDragSelect();
+    }
+    if ((dnd.pending || dnd.active) && !dnd.usedTouch) {
+      if (dnd.pointerId !== null && e.pointerId !== dnd.pointerId) return;
+      finishDragSession();
+    }
   });
 
   window.addEventListener('pointercancel', () => {
-    if (dnd.pending || dnd.active) cancelDnd();
+    if (dragSelect.active) endDragSelect();
+    if (dnd.pending || dnd.active) cancelDndSession();
   });
 
-  window.addEventListener('touchmove', (e) => {
-    if (!dnd.usedTouch || (!dnd.pending && !dnd.active)) return;
-    const t = e.touches[0];
-    if (!t) return;
-    if (dnd.active) e.preventDefault();
-    handleDndMove(t.clientX, t.clientY);
+  if (drawer) {
+    drawer.addEventListener('touchmove', (e) => {
+      if (dragSelect.active) {
+        e.preventDefault();
+        const t = e.touches[0];
+        if (t) moveDragSelect(t.clientX, t.clientY);
+        return;
+      }
+      if (dnd.pending || dnd.active) {
+        const t = e.touches[0];
+        if (!t) return;
+        if (dnd.active) e.preventDefault();
+        handleDndMove(t.clientX, t.clientY);
+      }
+    }, { passive: false });
+  }
+
+  window.addEventListener('touchend', (e) => {
+    if (dragSelect.active) {
+      endDragSelect();
+      setTimeout(() => { dragSelect.usedTouch = false; }, 350);
+    }
+    if (dnd.pending || dnd.active) {
+      if (dnd.active) e.preventDefault();
+      finishDragSession();
+      setTimeout(() => { dnd.usedTouch = false; }, 350);
+    }
   }, { passive: false });
 
-  window.addEventListener('touchend', () => {
-    if (!dnd.usedTouch) return;
-    if (dnd.pending || dnd.active) handleDndEnd();
-    setTimeout(() => { dnd.usedTouch = false; }, 350);
-  }, { passive: true });
-
   window.addEventListener('touchcancel', () => {
-    if (dnd.pending || dnd.active) cancelDnd();
-    dnd.usedTouch = false;
+    if (dragSelect.active) {
+      endDragSelect();
+      dragSelect.usedTouch = false;
+    }
+    if (dnd.pending || dnd.active) {
+      cancelDndSession();
+      dnd.usedTouch = false;
+    }
   }, { passive: true });
 
   /* =========================================================================
-     RENDER FLAT TREE (FOLDERS + CHATS)
+     FLAT TREE RENDERER (FOLDERS + CHATS)
      ========================================================================= */
-  function renderChatList() {
+  function attachRowInteractions(row, mainArea, checkCol, type, id, onMainClick) {
+    mainArea.addEventListener('click', (e) => {
+      if (Date.now() < suppressClickUntil || dnd.active) {
+        e.preventDefault();
+        e.stopPropagation();
+        return;
+      }
+      onMainClick();
+    });
+
+    mainArea.addEventListener('touchstart', (e) => {
+      if (e.touches.length !== 1) {
+        clearDndPending();
+        return;
+      }
+      const t = e.touches[0];
+      beginDndHold(row, type, id, t.clientX, t.clientY, true, null);
+    }, { passive: true });
+
+    mainArea.addEventListener('pointerdown', (e) => {
+      if (e.pointerType === 'touch' || dnd.usedTouch || e.button !== 0) return;
+      beginDndHold(row, type, id, e.clientX, e.clientY, false, e.pointerId);
+    });
+
+    checkCol.addEventListener('touchstart', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      clearDndPending();
+      dragSelect.usedTouch = true;
+      startDragSelect(type, id);
+    }, { passive: false });
+
+    checkCol.addEventListener('pointerdown', (e) => {
+      if (e.pointerType === 'touch' || dragSelect.usedTouch) return;
+      e.preventDefault();
+      e.stopPropagation();
+      clearDndPending();
+      startDragSelect(type, id);
+    });
+  }
+
+  function renderChatList(opts = {}) {
     if (!chatListEl) return;
-    ensureSelectionSets();
     const prevScroll = drawerPanelScroll ? drawerPanelScroll.scrollTop : 0;
 
-    // Prune any stale IDs from selection
-    const validChatIds = new Set(state.chats.map((c) => c.id));
+    // Prune stale IDs from selections
+    const validChatIds = new Set((state.chats || []).map((c) => c.id));
     Array.from(state.selectedChatIds).forEach((id) => {
       if (!validChatIds.has(id)) state.selectedChatIds.delete(id);
     });
-    const validFolderIds = new Set(state.folders.map((f) => f.id));
+    const validFolderIds = new Set((state.folders || []).map((f) => f.id));
     Array.from(state.selectedFolderIds).forEach((id) => {
       if (!validFolderIds.has(id)) state.selectedFolderIds.delete(id);
     });
 
-    const flat = buildFlatTree(false);
-    if (flat.length === 0) {
+    const visibleEntries = buildFullTreeEntries(true);
+
+    if (visibleEntries.length === 0) {
       chatListEl.innerHTML = '<div class="chat-list-empty">История чатов пуста</div>';
-      setDrawerFabExpanded(false, { silent: true });
+      if (!opts.preserveDrag) setDrawerFabExpanded(false, { silent: true });
       return;
     }
 
     const frag = document.createDocumentFragment();
-    const isColorDark = APP.modal && typeof APP.modal.isColorDark === 'function' ? APP.modal.isColorDark : null;
 
-    flat.forEach((entry) => {
+    visibleEntries.forEach((entry, idx) => {
+      const nextEntry = visibleEntries[idx + 1] || null;
       const isFolder = entry.type === 'folder';
       const item = entry.item;
       const isActive = !isFolder && item.id === state.activeChatId;
-      const isSelected = isItemSelected(entry.type, item.id);
-      const isExpanded = isFolder && state.expandedFolderIds.has(item.id);
+      const isSelected = isItemSelected(entry.type, entry.id);
+      const isExpanded = isFolder && entry.expanded;
+      const hasVisibleChildren = Boolean(isFolder && isExpanded && nextEntry && nextEntry.parentId === item.id);
 
-      const itemColor = typeof item.color === 'string' && item.color.trim() ? item.color.trim() : '';
-      const isDarkColor = Boolean(itemColor && isColorDark && isColorDark(itemColor));
+      const rawColor = typeof item.color === 'string' && item.color.trim() ? item.color.trim() : '';
+      const isDarkColor = Boolean(rawColor && APP.modal && typeof APP.modal.isColorDark === 'function' && APP.modal.isColorDark(rawColor));
 
       const row = document.createElement('div');
-      row.className = `chat-item${isFolder ? ' is-folder' : ''}${isExpanded ? ' is-expanded' : ''}${isActive ? ' active' : ''}${isSelected ? ' selected' : ''}${itemColor ? ' has-color' : ''}${isDarkColor ? ' is-dark-color' : ''}`;
+      row.className =
+        `chat-item${isFolder ? ' is-folder' : ''}${isExpanded ? ' is-expanded' : ''}` +
+        `${isActive ? ' active' : ''}${isSelected ? ' selected' : ''}` +
+        `${rawColor ? ' has-color' : ''}${isDarkColor ? ' is-dark-color' : ''}`;
       row.dataset.itemType = entry.type;
-      row.dataset.itemId = item.id;
-      if (!isFolder) row.dataset.chatId = item.id;
+      row.dataset.itemId = entry.id;
+      if (!isFolder) row.dataset.chatId = entry.id;
       row.dataset.parentId = entry.parentId || '';
       row.dataset.depth = String(entry.depth);
-      row.dataset.pinned = item.pinned ? '1' : '0';
+      row.dataset.pinned = entry.pinned ? '1' : '0';
+      if (hasVisibleChildren) row.dataset.hasVisibleChildren = '1';
       row.style.setProperty('--tree-depth', String(entry.depth));
-      if (itemColor) {
-        row.style.setProperty('--chat-color', itemColor);
+      if (rawColor) {
+        row.style.setProperty('--chat-color', rawColor);
       }
 
       const mainArea = document.createElement('div');
@@ -1783,13 +2106,15 @@
 
       if (isFolder) {
         const stats = getFolderSubtreeStats(item.id);
-        const dateLabel = formatTimestampLabel(stats.lastPostMs, 'Новая папка');
-        const folderIcon = isExpanded ? ICONS.folderOpen : ICONS.folder;
+        const dateLabel = formatTimestampLabel(stats.lastPostMs, 'Пустая папка');
+        const folderIconSvg = isExpanded
+          ? (ICONS.folderOpen || FALLBACK_FOLDER_OPEN_ICON)
+          : (ICONS.folder || FALLBACK_FOLDER_ICON);
         mainArea.innerHTML = `
-          <div class="chat-folder-icon" aria-hidden="true">${folderIcon}</div>
+          <div class="chat-folder-icon" aria-hidden="true">${folderIconSvg}</div>
           <div class="chat-item-text">
             <div class="chat-title">${escapeHtml(item.name)}</div>
-            <div class="chat-item-meta">${escapeHtml(dateLabel)} · ${pluralChats(stats.chatCount)}</div>
+            <div class="chat-item-meta">${escapeHtml(dateLabel)} · ${escapeHtml(pluralChats(stats.chatCount))}</div>
           </div>
         `;
       } else {
@@ -1799,43 +2124,6 @@
           <div class="chat-item-meta">${escapeHtml(dateLabel)} · ${item.messages.length} сообщ.</div>
         `;
       }
-
-      mainArea.addEventListener('touchstart', (e) => {
-        if (e.touches.length !== 1) return;
-        const t = e.touches[0];
-        beginHoldCandidate(row, entry.type, item.id, t.clientX, t.clientY, true, null);
-      }, { passive: true });
-
-      mainArea.addEventListener('pointerdown', (e) => {
-        if (e.pointerType === 'touch' || dnd.usedTouch || e.button !== 0) return;
-        beginHoldCandidate(row, entry.type, item.id, e.clientX, e.clientY, false, e.pointerId);
-      });
-
-      mainArea.addEventListener('click', () => {
-        if (state.micState !== 'idle' || dnd.active) return;
-        if (Date.now() - dnd.justDroppedAt < 280) return;
-
-        if (isFolder) {
-          if (state.expandedFolderIds.has(item.id)) state.expandedFolderIds.delete(item.id);
-          else state.expandedFolderIds.add(item.id);
-          saveNavState();
-          renderChatList();
-          return;
-        }
-
-        state.editingMsgId = null;
-        state.editingMsgDraft = '';
-        APP.tts.stop();
-        APP.chat.abort(false, true);
-        if (state.activeChatId && chatFeed) {
-          recordChatScrollPosition(state.activeChatId, chatFeed.scrollTop, true);
-        }
-        state.activeChatId = item.id;
-        saveNavState();
-        persistSettings(true);
-        APP.feed.render(false, { restoreScroll: true });
-        closeDrawer();
-      });
 
       row.appendChild(mainArea);
 
@@ -1850,8 +2138,8 @@
       const checkCol = document.createElement('div');
       checkCol.className = 'chat-check-col';
       checkCol.dataset.itemType = entry.type;
-      checkCol.dataset.itemId = item.id;
-      if (!isFolder) checkCol.dataset.chatId = item.id;
+      checkCol.dataset.itemId = entry.id;
+      if (!isFolder) checkCol.dataset.chatId = entry.id;
       checkCol.setAttribute('role', 'checkbox');
       checkCol.setAttribute('aria-checked', String(isSelected));
       checkCol.setAttribute('aria-label', isFolder ? `Выбрать папку ${item.name}` : `Выбрать чат ${item.title}`);
@@ -1861,18 +2149,30 @@
         </div>
       `;
 
-      checkCol.addEventListener('touchstart', (e) => {
-        e.preventDefault();
-        e.stopPropagation();
-        dragSelect.usedTouch = true;
-        startDragSelect(entry.type, item.id);
-      }, { passive: false });
-
-      checkCol.addEventListener('pointerdown', (e) => {
-        if (e.pointerType === 'touch' || dragSelect.usedTouch) return;
-        e.preventDefault();
-        e.stopPropagation();
-        startDragSelect(entry.type, item.id);
+      attachRowInteractions(row, mainArea, checkCol, entry.type, entry.id, () => {
+        if (state.micState !== 'idle') return;
+        if (isFolder) {
+          if (state.expandedFolderIds.has(item.id)) {
+            state.expandedFolderIds.delete(item.id);
+          } else {
+            state.expandedFolderIds.add(item.id);
+          }
+          saveNavState();
+          renderChatList();
+          return;
+        }
+        state.editingMsgId = null;
+        state.editingMsgDraft = '';
+        APP.tts.stop();
+        APP.chat.abort(false, true);
+        if (state.activeChatId && chatFeed) {
+          recordChatScrollPosition(state.activeChatId, chatFeed.scrollTop, true);
+        }
+        state.activeChatId = item.id;
+        saveNavState();
+        persistSettings(true);
+        APP.feed.render(false, { restoreScroll: true });
+        closeDrawer();
       });
 
       row.appendChild(checkCol);
@@ -1883,7 +2183,9 @@
     chatListEl.appendChild(frag);
     if (drawerPanelScroll) drawerPanelScroll.scrollTop = prevScroll;
 
-    setDrawerFabExpanded(fabActionsExpanded && getTotalSelectedCount() > 0, { silent: true });
+    if (!opts.preserveDrag) {
+      setDrawerFabExpanded(fabActionsExpanded && getTotalSelectedCount() > 0, { silent: true });
+    }
   }
 
   bus.on('balance:updated', () => {
