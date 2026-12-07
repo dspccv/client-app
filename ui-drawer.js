@@ -18,9 +18,10 @@
   const drawerPanelScroll = document.getElementById('drawerPanelScroll');
   const closeDrawerBtn = document.getElementById('closeDrawerBtn');
   const drawerFabCluster = document.getElementById('drawerFabCluster');
-  const drawerFabDuplicateBtn = document.getElementById('drawerFabDuplicateBtn');
   const drawerFabPinBtn = document.getElementById('drawerFabPinBtn');
+  const drawerFabColorBtn = document.getElementById('drawerFabColorBtn');
   const drawerFabRenameBtn = document.getElementById('drawerFabRenameBtn');
+  const drawerFabDuplicateBtn = document.getElementById('drawerFabDuplicateBtn');
   const drawerFabDeleteBtn = document.getElementById('drawerFabDeleteBtn');
   const selectAllBtn = document.getElementById('selectAllBtn');
   const deselectAllBtn = document.getElementById('deselectAllBtn');
@@ -296,7 +297,7 @@
       drawerFabCluster.classList.toggle('is-expanded', next);
     }
 
-    [drawerFabDuplicateBtn, drawerFabPinBtn, drawerFabRenameBtn, drawerFabDeleteBtn].forEach((btn) => {
+    [drawerFabPinBtn, drawerFabColorBtn, drawerFabRenameBtn, drawerFabDuplicateBtn, drawerFabDeleteBtn].forEach((btn) => {
       if (!btn) return;
       btn.setAttribute('aria-hidden', String(!next));
       btn.tabIndex = next ? 0 : -1;
@@ -450,7 +451,16 @@
   }
 
   if (menuBtn) menuBtn.addEventListener('click', openDrawer);
-  if (closeDrawerBtn) closeDrawerBtn.addEventListener('click', closeDrawer);
+  if (closeDrawerBtn) {
+    closeDrawerBtn.addEventListener('click', () => {
+      // First click collapses satellites while keeping selection; second click closes drawer
+      if (fabActionsExpanded) {
+        setDrawerFabExpanded(false);
+        return;
+      }
+      closeDrawer();
+    });
+  }
 
   if (apiAccordionBtn && apiAccordionCollapse) {
     apiAccordionBtn.addEventListener('click', () => {
@@ -521,7 +531,7 @@
   }
 
   /* =========================================================================
-     FAB SATELLITE ACTIONS (Delete | Rename | Pin)
+     FAB SATELLITE ACTIONS (Delete | Duplicate | Rename | Pin | Color)
      ========================================================================= */
   if (drawerFabDeleteBtn) {
     drawerFabDeleteBtn.addEventListener('click', () => {
@@ -602,7 +612,6 @@
         persistChat(selected[0]);
       }
 
-      setDrawerFabExpanded(false);
       renderChatList();
     });
   }
@@ -624,7 +633,32 @@
       });
 
       sortChatsPinnedFirst();
-      setDrawerFabExpanded(false);
+      renderChatList();
+    });
+  }
+
+  if (drawerFabColorBtn) {
+    drawerFabColorBtn.addEventListener('click', async () => {
+      if (state.micState !== 'idle') return;
+      const selected = getSelectedChatsInOrder();
+      if (selected.length === 0 || !APP.modal || typeof APP.modal.openColorPicker !== 'function') return;
+
+      const firstColor = String(selected[0].color || '').trim().toLowerCase();
+      const allSameColor = selected.every((c) => String(c.color || '').trim().toLowerCase() === firstColor);
+
+      const picked = await APP.modal.openColorPicker({
+        title: selected.length > 1 ? `Color (${selected.length})` : 'Chat Color',
+        value: allSameColor ? firstColor : undefined
+      });
+
+      if (typeof picked !== 'string') return;
+
+      const nextColor = picked.trim() || null;
+      selected.forEach((chat) => {
+        chat.color = nextColor;
+        persistChat(chat);
+      });
+
       renderChatList();
     });
   }
@@ -644,7 +678,7 @@
     return candidate;
   }
 
-  function cloneChatForDuplicate(chat, usedTitles, seqIdx) {
+  function cloneChatForDuplicate(chat, usedTitles, seqIdx, targetOrder) {
     const clonedMessages = Array.isArray(chat.messages)
       ? chat.messages.map((m, idx) => {
           const copy = JSON.parse(JSON.stringify(m));
@@ -655,12 +689,18 @@
     const copy = createNewChatObject({
       title: buildUniqueCopyTitle(chat.title, usedTitles),
       date: chat.date,
-      pinned: false,
+      pinned: Boolean(chat.pinned),
       folderId: chat.folderId || null,
       color: chat.color || null,
       messages: clonedMessages,
       meta: chat.meta ? JSON.parse(JSON.stringify(chat.meta)) : undefined
     });
+    if (typeof targetOrder === 'number' && Number.isFinite(targetOrder)) {
+      copy.order = targetOrder;
+      if (targetOrder <= state.nextOrder) {
+        state.nextOrder = Math.floor(targetOrder) - 1;
+      }
+    }
     if (chat.summary && typeof chat.summary === 'object') {
       copy.summary = JSON.parse(JSON.stringify(chat.summary));
     }
@@ -674,16 +714,33 @@
       if (selected.length === 0) return;
 
       const usedTitles = new Set(state.chats.map((c) => String(c.title || '').trim().toLowerCase()));
-      const clones = selected.map((chat, idx) => cloneChatForDuplicate(chat, usedTitles, idx));
+      const newIds = [];
+      const clones = [];
 
-      clones.forEach((copy) => {
-        state.chats.unshift(copy);
+      // Insert each duplicate directly above its original (preserving pinned group & order)
+      selected.forEach((orig, seqIdx) => {
+        const idx = state.chats.indexOf(orig);
+        if (idx === -1) return;
+        const prev = idx > 0 ? state.chats[idx - 1] : null;
+        const sameGroupPrev = prev && Boolean(prev.pinned) === Boolean(orig.pinned) ? prev : null;
+        const origOrder = typeof orig.order === 'number' ? orig.order : 0;
+        const targetOrder = sameGroupPrev
+          ? ((typeof sameGroupPrev.order === 'number' ? sameGroupPrev.order : origOrder - 1) + origOrder) / 2
+          : origOrder - 1;
+
+        const copy = cloneChatForDuplicate(orig, usedTitles, seqIdx, targetOrder);
+        state.chats.splice(idx, 0, copy);
         persistChat(copy);
+        clones.push(copy);
+        newIds.push(copy.id);
       });
 
       sortChatsPinnedFirst();
+      state.selectedChatIds.clear();
+      newIds.forEach((id) => state.selectedChatIds.add(id));
+
       persistSettings(true);
-      setDrawerFabExpanded(false);
+      fabActionsExpanded = true;
       renderChatList();
       showToast(`Duplicated: ${clones.length === 1 ? clones[0].title : pluralChats(clones.length)}`);
     });
@@ -778,14 +835,19 @@
     }
 
     const frag = document.createDocumentFragment();
+    const isColorDark = APP.modal && typeof APP.modal.isColorDark === 'function' ? APP.modal.isColorDark : null;
 
     state.chats.forEach((chat) => {
       const isActive = chat.id === state.activeChatId;
       const isSelected = state.selectedChatIds.has(chat.id);
+      const chatColor = typeof chat.color === 'string' && chat.color.trim() ? chat.color.trim() : '';
 
       const row = document.createElement('div');
-      row.className = `chat-item${isActive ? ' active' : ''}${isSelected ? ' selected' : ''}`;
+      row.className = `chat-item${isActive ? ' active' : ''}${isSelected ? ' selected' : ''}${chatColor ? ' has-color' : ''}${chatColor && isColorDark && isColorDark(chatColor) ? ' is-dark-color' : ''}`;
       row.dataset.chatId = chat.id;
+      if (chatColor) {
+        row.style.setProperty('--chat-color', chatColor);
+      }
 
       const mainArea = document.createElement('div');
       mainArea.className = 'chat-item-main';

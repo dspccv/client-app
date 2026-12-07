@@ -27,6 +27,21 @@
 
   const MULTILINE_FIELD_TYPES = new Set(['instructions', 'script']);
   const CONFIRM_SAVE_FIELD_TYPES = new Set(['presetName', 'chatTitle', 'folderName', 'personaName']);
+
+  const CHAT_COLOR_PALETTE = Object.freeze([
+    { value: '', label: 'Default', isDefault: true },
+    { value: '#f3d250', label: 'Yellow' },
+    { value: '#f4a259', label: 'Apricot' },
+    { value: '#eb7a72', label: 'Coral' },
+    { value: '#ee8fb4', label: 'Rose' },
+    { value: '#c39be8', label: 'Lavender' },
+    { value: '#8aa9f0', label: 'Periwinkle' },
+    { value: '#6ec3e8', label: 'Sky' },
+    { value: '#67cdb8', label: 'Mint' },
+    { value: '#8fd175', label: 'Sage' },
+    { value: '#d5d86c', label: 'Pear' },
+    { value: '#cfb59b', label: 'Sand' }
+  ]);
   const TEXTAREA_MIN_H = 132;
   const TEXTAREA_MAX_CAP_H = 320;
   const FAB_SIZE = 50;
@@ -45,9 +60,16 @@
   const fabClusterEl = document.getElementById('textEditorFabCluster');
   const saveBtn = document.getElementById('textEditorSaveBtn');
   const closeBtn = document.getElementById('textEditorCloseBtn');
+  const colorBackdropEl = document.getElementById('colorPickerBackdrop');
+  const colorModalEl = document.getElementById('colorPickerModal');
+  const colorTitleEl = document.getElementById('colorPickerTitle');
+  const colorGridEl = document.getElementById('colorPickerGrid');
+  const colorFabClusterEl = document.getElementById('colorPickerFabCluster');
+  const colorCloseBtn = document.getElementById('colorPickerCloseBtn');
   const toastEl = document.getElementById('toast');
 
   let activeSession = null;
+  let activeColorSession = null;
   let copyFeedbackTimer = null;
   let vvListenerBound = false;
   let syncTimers = [];
@@ -121,7 +143,7 @@
     }
   }
 
-  function setBackgroundInert(active) {
+  function setBackgroundInert(active, keepActiveList) {
     if (!active) {
       inertedEls.forEach((el) => {
         try {
@@ -134,7 +156,8 @@
     }
     if (!appShell) return;
     setBackgroundInert(false);
-    const keepActive = new Set([backdropEl, modalEl, fabClusterEl, toastEl]);
+    const keepActive = new Set(Array.isArray(keepActiveList) ? keepActiveList : [backdropEl, modalEl, fabClusterEl]);
+    if (toastEl) keepActive.add(toastEl);
     Array.from(appShell.children).forEach((el) => {
       if (keepActive.has(el)) return;
       if (el.inert || el.hasAttribute('inert')) return;
@@ -143,6 +166,26 @@
         inertedEls.push(el);
       } catch (_) {}
     });
+  }
+
+  function isColorDark(hex) {
+    if (typeof hex !== 'string') return false;
+    const raw = hex.trim().replace(/^#/, '');
+    let r, g, b;
+    if (raw.length === 3) {
+      r = parseInt(raw[0] + raw[0], 16);
+      g = parseInt(raw[1] + raw[1], 16);
+      b = parseInt(raw[2] + raw[2], 16);
+    } else if (raw.length === 6) {
+      r = parseInt(raw.slice(0, 2), 16);
+      g = parseInt(raw.slice(2, 4), 16);
+      b = parseInt(raw.slice(4, 6), 16);
+    } else {
+      return false;
+    }
+    if (!Number.isFinite(r) || !Number.isFinite(g) || !Number.isFinite(b)) return false;
+    const lum = (0.299 * r + 0.587 * g + 0.114 * b) / 255;
+    return lum < 0.45;
   }
 
   function autoSizeTextarea(maxHOverride) {
@@ -422,7 +465,36 @@
     finishSession(val);
   }
 
+  function finishColorSession(result) {
+    if (!activeColorSession) return;
+    const session = activeColorSession;
+    activeColorSession = null;
+
+    setBackgroundInert(false);
+
+    if (colorFabClusterEl) {
+      colorFabClusterEl.classList.remove('open');
+      colorFabClusterEl.setAttribute('aria-hidden', 'true');
+    }
+    if (colorBackdropEl) {
+      colorBackdropEl.classList.remove('visible');
+      colorBackdropEl.setAttribute('aria-hidden', 'true');
+    }
+    if (colorModalEl) {
+      colorModalEl.classList.remove('open');
+      colorModalEl.setAttribute('aria-hidden', 'true');
+    }
+
+    if (typeof session.resolve === 'function') {
+      session.resolve(result);
+    }
+  }
+
   function close() {
+    if (activeColorSession) {
+      finishColorSession(null);
+      return;
+    }
     if (!activeSession) return;
     // Static-cross mode applies any edits directly on close; parent screen owns Save/Cancel
     if (!activeSession.confirmSave) {
@@ -442,7 +514,78 @@
   }
 
   function isOpen() {
-    return Boolean(activeSession);
+    return Boolean(activeSession || activeColorSession);
+  }
+
+  function openColorPicker(opts) {
+    const o = opts && typeof opts === 'object' ? opts : {};
+    if (!colorModalEl || !colorBackdropEl || !colorGridEl) {
+      return Promise.resolve(null);
+    }
+
+    if (activeSession) {
+      finishSession(null);
+    }
+    if (activeColorSession) {
+      finishColorSession(null);
+    }
+    if (typeof clearWindowSelection === 'function') {
+      clearWindowSelection();
+    }
+
+    const title = typeof o.title === 'string' && o.title.trim() ? o.title.trim() : 'Chat Color';
+    const colors = Array.isArray(o.colors) && o.colors.length > 0 ? o.colors : CHAT_COLOR_PALETTE;
+    const hasInitial = o.value !== undefined;
+    const normalizedCurrent = hasInitial
+      ? (typeof o.value === 'string' ? o.value.trim().toLowerCase() : '')
+      : null;
+
+    if (colorTitleEl) colorTitleEl.textContent = title;
+    colorGridEl.innerHTML = '';
+
+    const frag = document.createDocumentFragment();
+    colors.forEach((item) => {
+      const entry = typeof item === 'string'
+        ? { value: item, label: item || 'Default', isDefault: !item }
+        : (item || { value: '', label: 'Default', isDefault: true });
+      const val = typeof entry.value === 'string' ? entry.value.trim() : '';
+      const isDef = Boolean(entry.isDefault || !val);
+      const isSelected = normalizedCurrent !== null && val.toLowerCase() === normalizedCurrent;
+
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'ios-color-swatch' + (isDef ? ' is-default' : '') + (isSelected ? ' is-selected' : '');
+      btn.setAttribute('role', 'option');
+      btn.setAttribute('aria-selected', String(isSelected));
+      btn.setAttribute('aria-label', entry.label || (isDef ? 'Default' : val));
+      btn.dataset.colorValue = val;
+      if (!isDef) {
+        btn.style.backgroundColor = val;
+      }
+      if (isSelected) {
+        btn.innerHTML = ICONS.check || FALLBACK_CHECK_ICON;
+        if (!isDef && isColorDark(val)) {
+          const svg = btn.querySelector('svg');
+          if (svg) svg.style.stroke = '#f1f3f6';
+        }
+      }
+      frag.appendChild(btn);
+    });
+    colorGridEl.appendChild(frag);
+
+    return new Promise((resolve) => {
+      activeColorSession = { resolve };
+
+      setBackgroundInert(true, [colorBackdropEl, colorModalEl, colorFabClusterEl]);
+      colorBackdropEl.classList.add('visible');
+      colorBackdropEl.setAttribute('aria-hidden', 'false');
+      colorModalEl.classList.add('open');
+      colorModalEl.setAttribute('aria-hidden', 'false');
+      if (colorFabClusterEl) {
+        colorFabClusterEl.classList.add('open');
+        colorFabClusterEl.setAttribute('aria-hidden', 'false');
+      }
+    });
   }
 
   function openTextEditor(opts) {
@@ -451,6 +594,9 @@
       return Promise.resolve(null);
     }
 
+    if (activeColorSession) {
+      finishColorSession(null);
+    }
     if (activeSession) {
       finishSession(null);
     }
@@ -666,6 +812,24 @@
       close();
     });
   }
+  if (colorBackdropEl) {
+    colorBackdropEl.addEventListener('click', () => close());
+  }
+  if (colorCloseBtn) {
+    colorCloseBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      close();
+    });
+  }
+  if (colorGridEl) {
+    colorGridEl.addEventListener('click', (e) => {
+      if (!activeColorSession) return;
+      const swatch = e.target && e.target.closest ? e.target.closest('.ios-color-swatch') : null;
+      if (!swatch || !colorGridEl.contains(swatch)) return;
+      e.stopPropagation();
+      finishColorSession(swatch.dataset.colorValue || '');
+    });
+  }
   if (saveBtn) {
     saveBtn.addEventListener('click', (e) => {
       e.stopPropagation();
@@ -740,7 +904,7 @@
   });
 
   document.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape' && activeSession) {
+    if (e.key === 'Escape' && (activeSession || activeColorSession)) {
       e.preventDefault();
       e.stopPropagation();
       close();
@@ -754,8 +918,11 @@
   APP.modal = {
     DEFAULT_TITLE,
     FIELD_TITLES,
+    CHAT_COLOR_PALETTE,
+    isColorDark,
     resolveTitle,
     openTextEditor,
+    openColorPicker,
     close,
     isOpen
   };

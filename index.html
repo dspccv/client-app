@@ -2327,11 +2327,17 @@
       --fab-delay: 0.045s;
     }
 
-    /* Fan left + top from static right-anchored cross: [slot 3] [slot 2] [slot 1] [cross] + [top] above cross */
+    /* Fan left + top + bottom from static right-anchored cross: [slot 3] [slot 2] [slot 1] [cross] + [top]/[bottom] */
     .fab-cluster[data-fab-dir="fan-left"] .fab-sat[data-slot="top"] {
       --fab-tx: 0px;
       --fab-ty: calc(var(--voice-fab-offset, var(--fab-offset)) * -1);
       --fab-delay: 0s;
+    }
+
+    .fab-cluster[data-fab-dir="fan-left"] .fab-sat[data-slot="bottom"] {
+      --fab-tx: 0px;
+      --fab-ty: var(--voice-fab-offset, var(--fab-offset));
+      --fab-delay: 0.045s;
     }
 
     .fab-cluster[data-fab-dir="fan-left"] .fab-sat[data-slot="1"] {
@@ -3595,6 +3601,17 @@
         visibility 0s linear 0s;
     }
 
+    #drawer {
+      /* Half x-height of 25px Chakra Petch title ("o") ≈ 7px */
+      --drawer-x-half: 7px;
+      /* Raise drawer cross by half diameter (+25px) so bottom Color satellite clears safe area */
+      --voice-close-bottom: calc(max(49px, calc(var(--safe-bottom) + 23px)) + 76px + (var(--voice-close-size) / 2));
+    }
+
+    #drawerPanelHeader {
+      padding-top: calc(max(10px, var(--safe-top)) + var(--drawer-x-half));
+    }
+
     .drawer-panel-title {
       overflow: visible;
     }
@@ -3710,7 +3727,7 @@
       flex-direction: column;
       gap: 6px;
       width: calc(100% + 16px);
-      margin: 0 -8px;
+      margin: var(--drawer-x-half, 7px) -8px 0;
     }
 
     .chat-list-header {
@@ -3774,6 +3791,70 @@
     .chat-item.active { background-color: var(--menu-bg); }
     .chat-item.selected { background-color: var(--surface-composer); }
     .chat-item.selected .chat-item-meta { color: var(--text-level); }
+
+    .chat-item.has-color,
+    .chat-item.has-color.active,
+    .chat-item.has-color.selected {
+      background-color: var(--chat-color);
+    }
+
+    .chat-item.has-color.active {
+      box-shadow: inset 0 0 0 2px rgba(255, 255, 255, 0.45);
+    }
+
+    .chat-item.has-color.selected {
+      box-shadow: inset 0 0 0 2.5px rgba(255, 255, 255, 0.88);
+    }
+
+    .chat-item.has-color .chat-title {
+      color: #121316;
+    }
+
+    .chat-item.has-color .chat-item-meta,
+    .chat-item.has-color.selected .chat-item-meta {
+      color: rgba(18, 19, 22, 0.66);
+    }
+
+    .chat-item.has-color .chat-pin-indicator {
+      color: rgba(18, 19, 22, 0.72);
+    }
+
+    .chat-item.has-color .ios-checkbox {
+      background-color: rgba(18, 19, 22, 0.22);
+    }
+
+    .chat-item.has-color.selected .ios-checkbox {
+      background-color: #121316;
+    }
+
+    .chat-item.has-color.selected .ios-checkbox svg {
+      stroke: #ffffff;
+    }
+
+    .chat-item.has-color.is-dark-color .chat-title {
+      color: #f1f3f6;
+    }
+
+    .chat-item.has-color.is-dark-color .chat-item-meta,
+    .chat-item.has-color.is-dark-color.selected .chat-item-meta {
+      color: rgba(241, 243, 246, 0.72);
+    }
+
+    .chat-item.has-color.is-dark-color .chat-pin-indicator {
+      color: rgba(241, 243, 246, 0.82);
+    }
+
+    .chat-item.has-color.is-dark-color .ios-checkbox {
+      background-color: rgba(255, 255, 255, 0.24);
+    }
+
+    .chat-item.has-color.is-dark-color.selected .ios-checkbox {
+      background-color: var(--pill-light-bg);
+    }
+
+    .chat-item.has-color.is-dark-color.selected .ios-checkbox svg {
+      stroke: var(--pill-light-text);
+    }
 
     .chat-item-main {
       flex: 1;
@@ -4208,6 +4289,94 @@
     .ios-text-modal-fab:not(.open) .fab-main,
     .ios-text-modal-fab:not(.open) .fab-sat {
       pointer-events: none !important;
+    }
+
+    /* ==========================================================================
+       IOS-STYLE COLOR PICKER MODAL (MATCHES .ios-text-modal)
+       ========================================================================== */
+    .ios-color-modal {
+      top: 50%;
+      max-width: 344px;
+      transform-origin: center center;
+      transform: translate3d(-50%, -50%, 0) scale(0.96);
+    }
+
+    .ios-color-modal.open {
+      transform: translate3d(-50%, -50%, 0) scale(1);
+    }
+
+    .ios-color-modal-card {
+      width: 100%;
+      padding: 14px;
+      border-radius: 16px;
+      background-color: var(--menu-dark);
+      box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
+      pointer-events: none;
+    }
+
+    .ios-color-modal.open .ios-color-modal-card {
+      pointer-events: auto;
+    }
+
+    .ios-color-grid {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 11px;
+      width: 100%;
+    }
+
+    .ios-color-swatch {
+      width: 100%;
+      aspect-ratio: 1 / 1;
+      border-radius: 13px;
+      position: relative;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      box-shadow:
+        inset 0 1px 1px rgba(255, 255, 255, 0.14),
+        0 3px 10px rgba(0, 0, 0, 0.34);
+      transition: transform 0.1s ease, box-shadow 0.14s ease;
+    }
+
+    .ios-color-swatch:active {
+      transform: scale(0.91);
+    }
+
+    .ios-color-swatch.is-default {
+      background-color: var(--menu-dark);
+      box-shadow:
+        inset 0 0 0 1.5px rgba(255, 255, 255, 0.24),
+        0 3px 10px rgba(0, 0, 0, 0.34);
+      color: var(--menu-active-text);
+    }
+
+    .ios-color-swatch.is-selected {
+      box-shadow:
+        0 0 0 2.5px #ffffff,
+        0 4px 14px rgba(0, 0, 0, 0.52);
+    }
+
+    .ios-color-swatch svg {
+      width: 22px;
+      height: 22px;
+      stroke: #121316;
+      fill: none;
+      stroke-width: 2.3;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+      pointer-events: none;
+    }
+
+    .ios-color-swatch.is-default svg {
+      stroke: var(--menu-active-text);
+    }
+
+    .ios-color-modal-fab {
+      z-index: 95;
+      right: 55px;
+      top: auto;
+      bottom: calc(max(49px, calc(var(--safe-bottom) + 23px)) + 101px);
     }
 
     /* ==========================================================================
@@ -5811,12 +5980,9 @@
         </div>
       </div>
 
-      <!-- Floating Cross + Selection Action Satellites (left: Delete, Rename, Pin; top: Duplicate) -->
+      <!-- Floating Cross + Selection Action Satellites (left: Delete, Duplicate, Rename; top: Pin; bottom: Color) -->
       <div class="fab-cluster" id="drawerFabCluster" data-fab-dir="fan-left">
-        <button class="fab-sat" id="drawerFabDuplicateBtn" data-slot="top" type="button" aria-label="Duplicate selected chats" aria-hidden="true" tabindex="-1">
-          <span class="fab-sat-label fab-sat-label-sm">Duplicate</span>
-        </button>
-        <button class="fab-sat" id="drawerFabPinBtn" data-slot="1" type="button" aria-label="Pin selected chats" aria-hidden="true" tabindex="-1">
+        <button class="fab-sat" id="drawerFabPinBtn" data-slot="top" type="button" aria-label="Pin selected chats" aria-hidden="true" tabindex="-1">
           <span class="fab-sat-icon">
             <svg viewBox="0 0 24 24" aria-hidden="true">
               <line x1="12" y1="17" x2="12" y2="22"></line>
@@ -5824,11 +5990,38 @@
             </svg>
           </span>
         </button>
-        <button class="fab-sat" id="drawerFabRenameBtn" data-slot="2" type="button" aria-label="Rename selected chats" aria-hidden="true" tabindex="-1">
+        <button class="fab-sat" id="drawerFabColorBtn" data-slot="bottom" type="button" aria-label="Color selected chats" aria-hidden="true" tabindex="-1">
           <span class="fab-sat-icon">
             <svg viewBox="0 0 24 24" aria-hidden="true">
-              <path d="M12 20h9"></path>
-              <path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4 12.5-12.5z"></path>
+              <circle cx="13.5" cy="6.5" r="0.95" fill="currentColor" stroke="none"></circle>
+              <circle cx="17.5" cy="10.5" r="0.95" fill="currentColor" stroke="none"></circle>
+              <circle cx="8.5" cy="7.5" r="0.95" fill="currentColor" stroke="none"></circle>
+              <circle cx="6.5" cy="12.5" r="0.95" fill="currentColor" stroke="none"></circle>
+              <path d="M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10c.926 0 1.648-.746 1.648-1.688 0-.437-.18-.835-.437-1.125-.29-.289-.438-.652-.438-1.125a1.64 1.64 0 0 1 1.668-1.668h1.996c3.051 0 5.555-2.503 5.555-5.554C21.965 6.012 17.461 2 12 2z"></path>
+            </svg>
+          </span>
+        </button>
+        <button class="fab-sat" id="drawerFabRenameBtn" data-slot="1" type="button" aria-label="Rename selected chats" aria-hidden="true" tabindex="-1">
+          <span class="fab-sat-icon">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M13.5 7H4.5a2 2 0 0 0-2 2v6a2 2 0 0 0 2 2h9"></path>
+              <path d="M19.5 7h.5a2 2 0 0 1 2 2v6a2 2 0 0 1-2 2h-.5"></path>
+              <path d="M5.5 14.5L7.5 9.5l2 5"></path>
+              <line x1="6.2" y1="13" x2="8.8" y2="13"></line>
+              <line x1="11" y1="14.5" x2="13" y2="14.5"></line>
+              <line x1="16.5" y1="4" x2="16.5" y2="20"></line>
+              <line x1="14.5" y1="4" x2="18.5" y2="4"></line>
+              <line x1="14.5" y1="20" x2="18.5" y2="20"></line>
+            </svg>
+          </span>
+        </button>
+        <button class="fab-sat" id="drawerFabDuplicateBtn" data-slot="2" type="button" aria-label="Duplicate selected chats" aria-hidden="true" tabindex="-1">
+          <span class="fab-sat-icon">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path>
+              <rect x="8" y="8" width="13" height="13" rx="2.5"></rect>
+              <line x1="14.5" y1="11.5" x2="14.5" y2="17.5"></line>
+              <line x1="11.5" y1="14.5" x2="17.5" y2="14.5"></line>
             </svg>
           </span>
         </button>
@@ -5876,6 +6069,24 @@
     <div class="fab-cluster ios-text-modal-fab" id="textEditorFabCluster" data-fab-dir="static" aria-hidden="true">
       <button class="fab-sat" id="textEditorSaveBtn" data-slot="2" type="button" aria-label="Save changes" aria-hidden="true" tabindex="-1"><span class="fab-sat-label">Save</span></button>
       <button class="fab-main" id="textEditorCloseBtn" type="button" aria-label="Закрыть редактор">
+        <svg viewBox="0 0 32 32" aria-hidden="true">
+          <line x1="27" y1="5" x2="5" y2="27"></line>
+          <line x1="5" y1="5" x2="27" y2="27"></line>
+        </svg>
+      </button>
+    </div>
+
+    <div class="ios-text-modal-backdrop" id="colorPickerBackdrop" aria-hidden="true"></div>
+    <div class="ios-text-modal ios-color-modal" id="colorPickerModal" role="dialog" aria-modal="true" aria-labelledby="colorPickerTitle" aria-hidden="true">
+      <div class="ios-text-modal-body">
+        <div class="ios-text-modal-title" id="colorPickerTitle">Chat Color</div>
+        <div class="ios-color-modal-card">
+          <div class="ios-color-grid" id="colorPickerGrid" role="listbox" aria-label="Select color"></div>
+        </div>
+      </div>
+    </div>
+    <div class="fab-cluster ios-text-modal-fab ios-color-modal-fab" id="colorPickerFabCluster" data-fab-dir="static" aria-hidden="true">
+      <button class="fab-main" id="colorPickerCloseBtn" type="button" aria-label="Закрыть палитру">
         <svg viewBox="0 0 32 32" aria-hidden="true">
           <line x1="27" y1="5" x2="5" y2="27"></line>
           <line x1="5" y1="5" x2="27" y2="27"></line>
