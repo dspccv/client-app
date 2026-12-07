@@ -11,9 +11,9 @@
   const {
     idbDeleteMany, persistSettings, saveNavState, recordChatScrollPosition,
     persistChat, persistFolders,
-    formatUsd3, formatCompactInt, formatTimestampLabel, formatChatDateLabel, showToast,
+    formatUsd3, formatCompactInt, formatChatDateLabel, showToast,
     createNewChatObject, createNewFolderObject,
-    isDescendantFolder, getFolderDescendantIds, getFolderSubtreeStats, normalizeFoldersTree,
+    isDescendantFolder, getFolderDescendantIds, normalizeFoldersTree,
     escapeHtml, pluralChats, pluralFolders,
     sortChatsPinnedFirst, sortFoldersPinnedFirst, clearWindowSelection
   } = core;
@@ -1267,6 +1267,11 @@
     active: false,
     settling: false,
     usedTouch: false,
+    touchId: null,
+    touchTarget: null,
+    touchResetTimer: null,
+    lastTouchEvent: null,
+    parkedSourceEl: null,
     pointerId: null,
     holdTimer: null,
     primeTimer: null,
@@ -1296,17 +1301,36 @@
     staticRows: [],
     ghostEl: null,
     ghostWidth: 0,
-    ghostHeight: 50,
+    ghostHeight: 52,
     initialGapIdx: 0,
     hasMovedFromOrigin: false,
-    fullGapShift: 55,
+    fullGapShift: 57,
     compressedGapShift: 42,
-    gapShift: 55,
+    gapShift: 57,
     currentTarget: null,
     pendingSettleTarget: null,
     pendingSettleIntoFolder: false,
     prevTargetFolderEl: null
   };
+
+  function detachDndTouchListeners() {
+    if (dnd.touchTarget) {
+      dnd.touchTarget.removeEventListener('touchmove', onDndTouchMove, false);
+      dnd.touchTarget.removeEventListener('touchend', onDndTouchEnd, false);
+      dnd.touchTarget.removeEventListener('touchcancel', onDndTouchCancel, false);
+      dnd.touchTarget = null;
+    }
+    dnd.touchId = null;
+  }
+
+  function attachDndTouchListeners(target) {
+    detachDndTouchListeners();
+    if (!target || typeof target.addEventListener !== 'function') return;
+    dnd.touchTarget = target;
+    target.addEventListener('touchmove', onDndTouchMove, { passive: false });
+    target.addEventListener('touchend', onDndTouchEnd, { passive: false });
+    target.addEventListener('touchcancel', onDndTouchCancel, { passive: true });
+  }
 
   function clearDndTimers() {
     clearTimeout(dnd.holdTimer);
@@ -1336,6 +1360,9 @@
     if (dnd.sourceEl) {
       dnd.sourceEl.classList.remove('is-hold-priming');
     }
+    if (!dnd.active) {
+      detachDndTouchListeners();
+    }
     dnd.pending = false;
     dnd.pointerId = null;
     dnd.sourceEl = null;
@@ -1355,6 +1382,10 @@
       dnd.ghostEl.parentNode.removeChild(dnd.ghostEl);
     }
     dnd.ghostEl = null;
+    if (dnd.parkedSourceEl && dnd.parkedSourceEl.parentNode) {
+      dnd.parkedSourceEl.parentNode.removeChild(dnd.parkedSourceEl);
+    }
+    dnd.parkedSourceEl = null;
     if (chatListEl) {
       chatListEl.style.paddingBottom = '';
       chatListEl.querySelectorAll('.chat-item.is-drag-source').forEach((el) => {
@@ -1386,6 +1417,7 @@
     dnd.staticRows = [];
 
     renderChatList();
+    if (chatListEl) void chatListEl.offsetHeight;
 
     if (pulseFolderId && chatListEl) {
       const folderRow = chatListEl.querySelector(`.chat-item[data-item-type="folder"][data-item-id="${pulseFolderId}"]`);
@@ -1412,6 +1444,7 @@
     }
     clearDndPending();
     clearDndTimers();
+    detachDndTouchListeners();
     if (!dnd.active) return;
     dnd.active = false;
     dnd.currentTarget = null;
@@ -1632,8 +1665,12 @@
 
     dnd.currentTarget = target;
 
-    // Manage spring-loaded auto-expand for collapsed folders
-    if (target && target.mode === 'into' && !target.folderExpanded) {
+    // Manage spring-loaded auto-expand for collapsed folders that have children
+    const hasSpringChildren = Boolean(
+      target && target.mode === 'into' && !target.folderExpanded &&
+      getContainerChildren(target.folderId).length > 0
+    );
+    if (hasSpringChildren) {
       if (dnd.springFolderId !== target.folderId) {
         clearTimeout(dnd.springTimer);
         dnd.springFolderId = target.folderId;
@@ -1676,6 +1713,13 @@
     if (dnd.prevTargetFolderEl) {
       dnd.prevTargetFolderEl.classList.remove('is-drop-into');
       dnd.prevTargetFolderEl = null;
+    }
+    // Keep original touch source node attached inside #drawer so iOS Safari never drops touchmove/touchend
+    if (drawer && dnd.sourceEl && dnd.sourceEl.parentNode === chatListEl) {
+      dnd.sourceEl.classList.add('is-drag-source');
+      dnd.sourceEl.style.display = 'none';
+      drawer.appendChild(dnd.sourceEl);
+      dnd.parkedSourceEl = dnd.sourceEl;
     }
     if (drawer) drawer.classList.add('is-dnd-instant');
     renderChatList({ preserveDrag: true });
@@ -1844,7 +1888,7 @@
 
     // Build floating ghost card
     const ghost = document.createElement('div');
-    ghost.className = `dnd-drag-ghost${isMulti ? ' is-multi' : ''}`;
+    ghost.className = `dnd-drag-ghost${isMulti ? ' is-multi' : ''}${sourceType === 'folder' ? ' is-folder-ghost' : ''}`;
     ghost.style.width = `${dnd.ghostWidth}px`;
     const cardWrap = document.createElement('div');
     cardWrap.className = 'dnd-drag-ghost-card';
@@ -2004,6 +2048,7 @@
   }
 
   function finishDragSession() {
+    detachDndTouchListeners();
     if (!dnd.active) {
       clearDndPending();
       return;
@@ -2081,10 +2126,60 @@
     }, DND_SETTLE_MS);
   }
 
-  function beginDndHold(rowEl, type, id, clientX, clientY, isTouch, pointerId) {
+  function findTrackedTouch(touchList) {
+    if (!touchList || touchList.length === 0) return null;
+    if (dnd.touchId === null) return touchList[0];
+    for (let i = 0; i < touchList.length; i++) {
+      if (touchList[i].identifier === dnd.touchId) return touchList[i];
+    }
+    return null;
+  }
+
+  function scheduleUsedTouchReset() {
+    clearTimeout(dnd.touchResetTimer);
+    dnd.touchResetTimer = setTimeout(() => {
+      dnd.touchResetTimer = null;
+      dnd.usedTouch = false;
+    }, 350);
+  }
+
+  function onDndTouchMove(e) {
+    if (e === dnd.lastTouchEvent) return;
+    if (!dnd.pending && !dnd.active) return;
+    const t = findTrackedTouch(e.touches);
+    if (!t) return;
+    dnd.lastTouchEvent = e;
+    if (dnd.active) e.preventDefault();
+    handleDndMove(t.clientX, t.clientY);
+  }
+
+  function onDndTouchEnd(e) {
+    if (e === dnd.lastTouchEvent) return;
+    if (!dnd.pending && !dnd.active) return;
+    const ended = findTrackedTouch(e.changedTouches);
+    if (!ended && e.touches && e.touches.length > 0) return;
+    dnd.lastTouchEvent = e;
+    if (dnd.active) e.preventDefault();
+    finishDragSession();
+    scheduleUsedTouchReset();
+  }
+
+  function onDndTouchCancel(e) {
+    if (e === dnd.lastTouchEvent) return;
+    if (!dnd.pending && !dnd.active) return;
+    dnd.lastTouchEvent = e;
+    cancelDndSession();
+    clearTimeout(dnd.touchResetTimer);
+    dnd.touchResetTimer = null;
+    dnd.usedTouch = false;
+  }
+
+  function beginDndHold(rowEl, type, id, clientX, clientY, isTouch, pointerId, touchId = null, touchTarget = null) {
     if (state.micState !== 'idle' || dnd.active || dragSelect.active) return;
     if (dnd.settling) flushDndSettleIfNeeded();
     clearDndPending();
+    clearTimeout(dnd.touchResetTimer);
+    dnd.touchResetTimer = null;
     dnd.pending = true;
     dnd.usedTouch = isTouch;
     dnd.pointerId = pointerId;
@@ -2095,6 +2190,11 @@
     dnd.sourceEl = rowEl;
     dnd.sourceType = type;
     dnd.sourceId = id;
+
+    if (isTouch) {
+      dnd.touchId = touchId;
+      attachDndTouchListeners(touchTarget);
+    }
 
     dnd.primeTimer = setTimeout(() => {
       if (dnd.pending && dnd.sourceEl) {
@@ -2155,12 +2255,7 @@
         if (t) moveDragSelect(t.clientX, t.clientY);
         return;
       }
-      if (dnd.pending || dnd.active) {
-        const t = e.touches[0];
-        if (!t) return;
-        if (dnd.active) e.preventDefault();
-        handleDndMove(t.clientX, t.clientY);
-      }
+      onDndTouchMove(e);
     }, { passive: false });
   }
 
@@ -2169,22 +2264,15 @@
       endDragSelect();
       setTimeout(() => { dragSelect.usedTouch = false; }, 350);
     }
-    if (dnd.pending || dnd.active) {
-      if (dnd.active) e.preventDefault();
-      finishDragSession();
-      setTimeout(() => { dnd.usedTouch = false; }, 350);
-    }
+    onDndTouchEnd(e);
   }, { passive: false });
 
-  window.addEventListener('touchcancel', () => {
+  window.addEventListener('touchcancel', (e) => {
     if (dragSelect.active) {
       endDragSelect();
       dragSelect.usedTouch = false;
     }
-    if (dnd.pending || dnd.active) {
-      cancelDndSession();
-      dnd.usedTouch = false;
-    }
+    onDndTouchCancel(e);
   }, { passive: true });
 
   /* =========================================================================
@@ -2206,7 +2294,7 @@
         return;
       }
       const t = e.touches[0];
-      beginDndHold(row, type, id, t.clientX, t.clientY, true, null);
+      beginDndHold(row, type, id, t.clientX, t.clientY, true, null, t.identifier, e.target);
     }, { passive: true });
 
     mainArea.addEventListener('pointerdown', (e) => {
@@ -2270,6 +2358,7 @@
       const row = document.createElement('div');
       row.className =
         `chat-item${isFolder ? ' is-folder' : ''}${isExpanded ? ' is-expanded' : ''}` +
+        `${item.pinned ? ' is-pinned' : ''}` +
         `${isActive ? ' active' : ''}${isSelected ? ' selected' : ''}` +
         `${rawColor ? ' has-color' : ''}${isDarkColor ? ' is-dark-color' : ''}`;
       row.dataset.itemType = entry.type;
@@ -2288,8 +2377,6 @@
       mainArea.className = 'chat-item-main';
 
       if (isFolder) {
-        const stats = getFolderSubtreeStats(item.id);
-        const dateLabel = formatTimestampLabel(stats.lastPostMs, 'Пустая папка');
         const folderIconSvg = isExpanded
           ? (ICONS.folderOpen || FALLBACK_FOLDER_OPEN_ICON)
           : (ICONS.folder || FALLBACK_FOLDER_ICON);
@@ -2297,7 +2384,6 @@
           <div class="chat-folder-icon" aria-hidden="true">${folderIconSvg}</div>
           <div class="chat-item-text">
             <div class="chat-title">${escapeHtml(item.name)}</div>
-            <div class="chat-item-meta">${escapeHtml(dateLabel)} · ${escapeHtml(pluralChats(stats.chatCount))}</div>
           </div>
         `;
       } else {
