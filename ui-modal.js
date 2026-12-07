@@ -66,10 +66,17 @@
   const colorGridEl = document.getElementById('colorPickerGrid');
   const colorFabClusterEl = document.getElementById('colorPickerFabCluster');
   const colorCloseBtn = document.getElementById('colorPickerCloseBtn');
+  const confirmBackdropEl = document.getElementById('confirmDialogBackdrop');
+  const confirmModalEl = document.getElementById('confirmDialogModal');
+  const confirmTitleEl = document.getElementById('confirmDialogTitle');
+  const confirmMessageEl = document.getElementById('confirmDialogMessage');
+  const confirmCancelBtn = document.getElementById('confirmDialogCancelBtn');
+  const confirmConfirmBtn = document.getElementById('confirmDialogConfirmBtn');
   const toastEl = document.getElementById('toast');
 
   let activeSession = null;
   let activeColorSession = null;
+  let activeConfirmSession = null;
   let copyFeedbackTimer = null;
   let vvListenerBound = false;
   let syncTimers = [];
@@ -490,7 +497,32 @@
     }
   }
 
+  function finishConfirmSession(confirmed) {
+    if (!activeConfirmSession) return;
+    const session = activeConfirmSession;
+    activeConfirmSession = null;
+
+    setBackgroundInert(false);
+
+    if (confirmBackdropEl) {
+      confirmBackdropEl.classList.remove('visible');
+      confirmBackdropEl.setAttribute('aria-hidden', 'true');
+    }
+    if (confirmModalEl) {
+      confirmModalEl.classList.remove('open');
+      confirmModalEl.setAttribute('aria-hidden', 'true');
+    }
+
+    if (typeof session.resolve === 'function') {
+      session.resolve(Boolean(confirmed));
+    }
+  }
+
   function close() {
+    if (activeConfirmSession) {
+      finishConfirmSession(false);
+      return;
+    }
     if (activeColorSession) {
       finishColorSession(null);
       return;
@@ -514,7 +546,54 @@
   }
 
   function isOpen() {
-    return Boolean(activeSession || activeColorSession);
+    return Boolean(activeSession || activeColorSession || activeConfirmSession);
+  }
+
+  function openConfirm(opts) {
+    const o = opts && typeof opts === 'object' ? opts : {};
+    if (!confirmModalEl || !confirmBackdropEl) {
+      return Promise.resolve(false);
+    }
+
+    if (activeSession) {
+      finishSession(null);
+    }
+    if (activeColorSession) {
+      finishColorSession(null);
+    }
+    if (activeConfirmSession) {
+      finishConfirmSession(false);
+    }
+    if (typeof clearWindowSelection === 'function') {
+      clearWindowSelection();
+    }
+
+    const title = typeof o.title === 'string' && o.title.trim() ? o.title.trim() : 'Подтверждение';
+    const message = typeof o.message === 'string' ? o.message.trim() : '';
+    const confirmLabel = typeof o.confirmLabel === 'string' && o.confirmLabel.trim() ? o.confirmLabel.trim() : 'Удалить';
+    const cancelLabel = typeof o.cancelLabel === 'string' && o.cancelLabel.trim() ? o.cancelLabel.trim() : 'Отмена';
+    const danger = o.danger !== undefined ? Boolean(o.danger) : true;
+
+    if (confirmTitleEl) confirmTitleEl.textContent = title;
+    if (confirmMessageEl) {
+      confirmMessageEl.textContent = message;
+      confirmMessageEl.hidden = !message;
+    }
+    if (confirmCancelBtn) confirmCancelBtn.textContent = cancelLabel;
+    if (confirmConfirmBtn) {
+      confirmConfirmBtn.textContent = confirmLabel;
+      confirmConfirmBtn.classList.toggle('is-danger', danger);
+    }
+
+    return new Promise((resolve) => {
+      activeConfirmSession = { resolve };
+
+      setBackgroundInert(true, [confirmBackdropEl, confirmModalEl]);
+      confirmBackdropEl.classList.add('visible');
+      confirmBackdropEl.setAttribute('aria-hidden', 'false');
+      confirmModalEl.classList.add('open');
+      confirmModalEl.setAttribute('aria-hidden', 'false');
+    });
   }
 
   function openColorPicker(opts) {
@@ -523,6 +602,9 @@
       return Promise.resolve(null);
     }
 
+    if (activeConfirmSession) {
+      finishConfirmSession(false);
+    }
     if (activeSession) {
       finishSession(null);
     }
@@ -594,6 +676,9 @@
       return Promise.resolve(null);
     }
 
+    if (activeConfirmSession) {
+      finishConfirmSession(false);
+    }
     if (activeColorSession) {
       finishColorSession(null);
     }
@@ -830,6 +915,21 @@
       finishColorSession(swatch.dataset.colorValue || '');
     });
   }
+  if (confirmBackdropEl) {
+    confirmBackdropEl.addEventListener('click', () => finishConfirmSession(false));
+  }
+  if (confirmCancelBtn) {
+    confirmCancelBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      finishConfirmSession(false);
+    });
+  }
+  if (confirmConfirmBtn) {
+    confirmConfirmBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      finishConfirmSession(true);
+    });
+  }
   if (saveBtn) {
     saveBtn.addEventListener('click', (e) => {
       e.stopPropagation();
@@ -904,7 +1004,7 @@
   });
 
   document.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape' && (activeSession || activeColorSession)) {
+    if (e.key === 'Escape' && (activeSession || activeColorSession || activeConfirmSession)) {
       e.preventDefault();
       e.stopPropagation();
       close();
@@ -923,6 +1023,7 @@
     resolveTitle,
     openTextEditor,
     openColorPicker,
+    openConfirm,
     close,
     isOpen
   };

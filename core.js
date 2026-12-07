@@ -1071,6 +1071,8 @@
     activeChatId: null,
     chatScrollPositions: {},
     selectedChatIds: new Set(),
+    selectedFolderIds: new Set(),
+    expandedFolderIds: new Set(),
     renamingChatId: null,
     contextMenuChatId: null,
     provider: 'openrouter',
@@ -1247,7 +1249,7 @@
   function readNavState() {
     try {
       const raw = window.localStorage ? window.localStorage.getItem(NAV_STORAGE_KEY) : null;
-      if (!raw) return { activeChatId: null, scrollByChatId: {} };
+      if (!raw) return { activeChatId: null, scrollByChatId: {}, expandedFolderIds: [] };
       const parsed = JSON.parse(raw);
       const activeChatId = parsed && typeof parsed.activeChatId === 'string' && parsed.activeChatId ? parsed.activeChatId : null;
       const scrollByChatId = {};
@@ -1257,9 +1259,12 @@
           if (k && Number.isFinite(v) && v >= 0) scrollByChatId[k] = Math.round(v);
         });
       }
-      return { activeChatId, scrollByChatId };
+      const expandedFolderIds = Array.isArray(parsed && parsed.expandedFolderIds)
+        ? parsed.expandedFolderIds.filter((id) => typeof id === 'string' && id.trim())
+        : [];
+      return { activeChatId, scrollByChatId, expandedFolderIds };
     } catch (_) {
-      return { activeChatId: null, scrollByChatId: {} };
+      return { activeChatId: null, scrollByChatId: {}, expandedFolderIds: [] };
     }
   }
 
@@ -1281,9 +1286,23 @@
         if (Number.isFinite(v) && v >= 0) cleanMap[k] = Math.round(v);
       }
       state.chatScrollPositions = cleanMap;
+
+      const validFolderIds = Array.isArray(state.folders)
+        ? new Set(state.folders.map((f) => f && f.id).filter(Boolean))
+        : null;
+      const expandedList = [];
+      if (state.expandedFolderIds && typeof state.expandedFolderIds.forEach === 'function') {
+        state.expandedFolderIds.forEach((fid) => {
+          if (typeof fid === 'string' && fid && (!validFolderIds || validFolderIds.has(fid))) {
+            expandedList.push(fid);
+          }
+        });
+      }
+
       window.localStorage.setItem(NAV_STORAGE_KEY, JSON.stringify({
         activeChatId: state.activeChatId || null,
-        scrollByChatId: cleanMap
+        scrollByChatId: cleanMap,
+        expandedFolderIds: expandedList
       }));
     } catch (_) {}
   }
@@ -1379,6 +1398,36 @@
     idbPut('chats', sanitizeChatForDB(chat));
   }
 
+  function sanitizeFolderForDB(folder) {
+    if (!folder || typeof folder !== 'object' || !folder.id) return null;
+    const id = String(folder.id).trim();
+    if (!id) return null;
+    const name = typeof folder.name === 'string' && folder.name.trim()
+      ? folder.name.trim().slice(0, 64)
+      : 'Новая папка';
+    const rawParent = typeof folder.parentId === 'string' ? folder.parentId.trim() : '';
+    const parentId = rawParent && rawParent !== id ? rawParent : null;
+    return {
+      id,
+      name,
+      parentId,
+      pinned: Boolean(folder.pinned),
+      color: typeof folder.color === 'string' && folder.color.trim() ? folder.color.trim().slice(0, 32) : null,
+      order: typeof folder.order === 'number' && Number.isFinite(folder.order) ? folder.order : 0,
+      updatedAt: typeof folder.updatedAt === 'number' && Number.isFinite(folder.updatedAt) && folder.updatedAt > 0
+        ? folder.updatedAt
+        : undefined,
+      meta: folder.meta && typeof folder.meta === 'object' ? folder.meta : undefined
+    };
+  }
+
+  function persistFolders() {
+    const clean = (Array.isArray(state.folders) ? state.folders : [])
+      .map(sanitizeFolderForDB)
+      .filter(Boolean);
+    idbPut('kv', { key: 'folders', value: clean });
+  }
+
   function pruneUsageLog24h() {
     const cutoff = Date.now() - 24 * 60 * 60 * 1000;
     state.usageLog = (state.usageLog || []).filter((e) => e && typeof e.ts === 'number' && e.ts >= cutoff);
@@ -1454,6 +1503,8 @@
     editPencil: '<svg viewBox="0 0 24 24"><path d="M12 20h9"></path><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4 12.5-12.5z"></path></svg>',
     retry: '<svg viewBox="0 0 24 24"><polyline points="23 4 23 10 17 10"></polyline><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"></path></svg>',
     pushpin: '<svg viewBox="0 0 24 24"><path d="M12 17v5"></path><path d="M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z"></path></svg>',
+    folder: '<svg viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4.2a2 2 0 0 1 1.5.68L12.1 7H19a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7z"></path></svg>',
+    folderOpen: '<svg viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4.2a2 2 0 0 1 1.5.68L12.1 7H19a2 2 0 0 1 2 2v1.5H7.2a2 2 0 0 0-1.92 1.44L3.5 18"></path><path d="M3.4 18.2A1.5 1.5 0 0 0 4.85 20h13.5a2 2 0 0 0 1.93-1.48l1.62-6A1.5 1.5 0 0 0 20.45 10.5H7.2a2 2 0 0 0-1.92 1.44l-1.88 6.26z"></path></svg>',
     micIdle: '<rect x="9" y="2" width="6" height="12" rx="3"></rect><path d="M5 10a7 7 0 0 0 14 0"></path><line x1="12" y1="19" x2="12" y2="22"></line>',
     micStop: '<rect x="7" y="7" width="10" height="10" rx="2.4" fill="currentColor" stroke="none"></rect>',
     micSpinner: '<circle cx="12" cy="12" r="8.5" stroke="currentColor" stroke-width="2.3" stroke-opacity="0.22" fill="none"></circle><path d="M12 3.5a8.5 8.5 0 0 1 8.5 8.5" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" fill="none"></path>'
@@ -1641,7 +1692,7 @@
   }
 
   function parseEntityIdTimestampMs(idStr) {
-    const m = String(idStr || '').match(/^(?:[ua]|chat)-(\d{13})(?:$|-)/);
+    const m = String(idStr || '').match(/^(?:[ua]|chat|folder)-(\d{13})(?:$|-)/);
     if (!m) return 0;
     const ts = Number(m[1]);
     return Number.isFinite(ts) && ts > 1577836800000 ? ts : 0;
@@ -1667,9 +1718,8 @@
     return parseEntityIdTimestampMs(chat.id);
   }
 
-  function formatChatDateLabel(chat, nowDate = null) {
-    const tsMs = getChatLastPostMs(chat);
-    if (tsMs > 0) {
+  function formatTimestampLabel(tsMs, fallback = '', nowDate = null) {
+    if (typeof tsMs === 'number' && Number.isFinite(tsMs) && tsMs > 0) {
       const d = new Date(tsMs);
       const now = nowDate instanceof Date ? nowDate : new Date();
       const hh = String(d.getHours()).padStart(2, '0');
@@ -1686,7 +1736,12 @@
       if (dayDiff === 1) return `Вчера · ${hh}:${mm}`;
       return `${dd}/${mo}/${yy} · ${hh}:${mm}`;
     }
-    return (chat && typeof chat.date === 'string' && chat.date) ? chat.date : 'Новый чат';
+    return fallback;
+  }
+
+  function formatChatDateLabel(chat, nowDate = null) {
+    const fallback = (chat && typeof chat.date === 'string' && chat.date) ? chat.date : 'Новый чат';
+    return formatTimestampLabel(getChatLastPostMs(chat), fallback, nowDate);
   }
 
   function formatMMSS(sec) {
@@ -1731,19 +1786,40 @@
     return `${n} чатов`;
   }
 
+  function pluralFolders(n) {
+    const mod10 = n % 10;
+    const mod100 = n % 100;
+    if (mod10 === 1 && mod100 !== 11) return `${n} папка`;
+    if (mod10 >= 2 && mod10 <= 4 && (mod100 < 12 || mod100 > 14)) return `${n} папки`;
+    return `${n} папок`;
+  }
+
   function sortChatsPinnedFirst() {
     state.chats.sort((a, b) => {
       if (Boolean(a.pinned) !== Boolean(b.pinned)) {
         return a.pinned ? -1 : 1;
       }
-      return a.order - b.order;
+      return (Number(a.order) || 0) - (Number(b.order) || 0);
     });
   }
 
+  function sortFoldersPinnedFirst() {
+    if (!Array.isArray(state.folders)) {
+      state.folders = [];
+      return;
+    }
+    state.folders.sort((a, b) => {
+      if (Boolean(a.pinned) !== Boolean(b.pinned)) {
+        return a.pinned ? -1 : 1;
+      }
+      return (Number(a.order) || 0) - (Number(b.order) || 0);
+    });
+  }
 
   function createNewChatObject(opts = null) {
     const o = opts && typeof opts === 'object' ? opts : {};
     const title = typeof o.title === 'string' && o.title.trim() ? o.title.trim() : 'Новый чат';
+    const order = typeof o.order === 'number' && Number.isFinite(o.order) ? o.order : state.nextOrder--;
     const chat = {
       id: 'chat-' + Date.now() + '-' + Math.floor(Math.random() * 1000),
       title,
@@ -1751,13 +1827,192 @@
       pinned: Boolean(o.pinned),
       folderId: typeof o.folderId === 'string' && o.folderId.trim() ? o.folderId.trim() : null,
       color: typeof o.color === 'string' && o.color.trim() ? o.color.trim().slice(0, 32) : null,
-      order: state.nextOrder--,
+      order,
       messages: Array.isArray(o.messages) ? o.messages : []
     };
     if (o.meta && typeof o.meta === 'object') {
       chat.meta = o.meta;
     }
     return chat;
+  }
+
+  function createNewFolderObject(opts = null) {
+    const o = opts && typeof opts === 'object' ? opts : {};
+    const name = typeof o.name === 'string' && o.name.trim() ? o.name.trim().slice(0, 64) : 'Новая папка';
+    const now = Date.now();
+    const order = typeof o.order === 'number' && Number.isFinite(o.order) ? o.order : state.nextOrder--;
+    const folder = {
+      id: 'folder-' + now + '-' + Math.floor(Math.random() * 1000),
+      name,
+      parentId: typeof o.parentId === 'string' && o.parentId.trim() ? o.parentId.trim() : null,
+      pinned: Boolean(o.pinned),
+      color: typeof o.color === 'string' && o.color.trim() ? o.color.trim().slice(0, 32) : null,
+      order,
+      updatedAt: typeof o.updatedAt === 'number' && Number.isFinite(o.updatedAt) && o.updatedAt > 0 ? o.updatedAt : now
+    };
+    if (o.meta && typeof o.meta === 'object') {
+      folder.meta = o.meta;
+    }
+    return folder;
+  }
+
+  function isDescendantFolder(folderId, possibleAncestorId) {
+    if (!folderId || !possibleAncestorId) return false;
+    if (folderId === possibleAncestorId) return true;
+    const map = new Map();
+    (state.folders || []).forEach((f) => {
+      if (f && f.id) map.set(f.id, f);
+    });
+    const visited = new Set();
+    let cur = folderId;
+    while (cur && !visited.has(cur)) {
+      visited.add(cur);
+      const node = map.get(cur);
+      if (!node || !node.parentId) return false;
+      if (node.parentId === possibleAncestorId) return true;
+      cur = node.parentId;
+    }
+    return false;
+  }
+
+  function getFolderDescendantIds(folderId) {
+    const result = new Set();
+    if (!folderId) return result;
+    const folders = Array.isArray(state.folders) ? state.folders : [];
+    const byParent = new Map();
+    folders.forEach((f) => {
+      if (!f || !f.id) return;
+      const pid = f.parentId || null;
+      if (!byParent.has(pid)) byParent.set(pid, []);
+      byParent.get(pid).push(f.id);
+    });
+    const queue = [folderId];
+    while (queue.length > 0) {
+      const cur = queue.shift();
+      if (!cur || result.has(cur)) continue;
+      result.add(cur);
+      const children = byParent.get(cur);
+      if (children) {
+        for (let i = 0; i < children.length; i++) {
+          if (!result.has(children[i])) queue.push(children[i]);
+        }
+      }
+    }
+    return result;
+  }
+
+  function getFolderSubtreeStats(folderId) {
+    const descIds = getFolderDescendantIds(folderId);
+    let chatCount = 0;
+    let lastChatMs = 0;
+    const chats = Array.isArray(state.chats) ? state.chats : [];
+    for (let i = 0; i < chats.length; i++) {
+      const c = chats[i];
+      if (!c || !c.folderId || !descIds.has(c.folderId)) continue;
+      chatCount += 1;
+      const ms = getChatLastPostMs(c);
+      if (ms > lastChatMs) lastChatMs = ms;
+    }
+
+    let lastFolderMs = 0;
+    const folders = Array.isArray(state.folders) ? state.folders : [];
+    for (let i = 0; i < folders.length; i++) {
+      const f = folders[i];
+      if (!f || !descIds.has(f.id)) continue;
+      const ts = (typeof f.updatedAt === 'number' && Number.isFinite(f.updatedAt) && f.updatedAt > 0)
+        ? f.updatedAt
+        : parseEntityIdTimestampMs(f.id);
+      if (ts > lastFolderMs) lastFolderMs = ts;
+    }
+
+    return {
+      chatCount,
+      folderCount: Math.max(0, descIds.size - 1),
+      lastPostMs: lastChatMs > 0 ? lastChatMs : lastFolderMs
+    };
+  }
+
+  function normalizeFoldersTree() {
+    const rawList = Array.isArray(state.folders) ? state.folders : [];
+    const seenIds = new Set();
+    const clean = [];
+    let foldersDirty = false;
+
+    for (let i = 0; i < rawList.length; i++) {
+      const item = sanitizeFolderForDB(rawList[i]);
+      if (!item || seenIds.has(item.id)) {
+        foldersDirty = true;
+        continue;
+      }
+      seenIds.add(item.id);
+      clean.push(item);
+    }
+
+    const folderMap = new Map();
+    clean.forEach((f) => folderMap.set(f.id, f));
+
+    // Drop invalid parentId references and break any cycles
+    clean.forEach((f) => {
+      if (f.parentId && !folderMap.has(f.parentId)) {
+        f.parentId = null;
+        foldersDirty = true;
+        return;
+      }
+      const visited = new Set([f.id]);
+      let cur = f.parentId;
+      while (cur) {
+        if (visited.has(cur)) {
+          f.parentId = null;
+          foldersDirty = true;
+          break;
+        }
+        visited.add(cur);
+        const parent = folderMap.get(cur);
+        cur = parent ? parent.parentId : null;
+      }
+    });
+
+    state.folders = clean;
+    sortFoldersPinnedFirst();
+
+    // Clean orphan folderId on chats
+    const chats = Array.isArray(state.chats) ? state.chats : [];
+    for (let i = 0; i < chats.length; i++) {
+      const c = chats[i];
+      if (c && c.folderId && !folderMap.has(c.folderId)) {
+        c.folderId = null;
+        persistChat(c);
+      }
+    }
+
+    // Ensure nextOrder stays strictly below every existing order
+    let minOrder = 0;
+    for (let i = 0; i < chats.length; i++) {
+      const ord = Number(chats[i] && chats[i].order);
+      if (Number.isFinite(ord) && ord < minOrder) minOrder = ord;
+    }
+    for (let i = 0; i < clean.length; i++) {
+      const ord = Number(clean[i].order);
+      if (Number.isFinite(ord) && ord < minOrder) minOrder = ord;
+    }
+    if (!Number.isFinite(state.nextOrder) || state.nextOrder >= minOrder) {
+      state.nextOrder = minOrder - 1;
+    }
+
+    if (state.expandedFolderIds && typeof state.expandedFolderIds.forEach === 'function') {
+      Array.from(state.expandedFolderIds).forEach((fid) => {
+        if (!folderMap.has(fid)) state.expandedFolderIds.delete(fid);
+      });
+    }
+    if (state.selectedFolderIds && typeof state.selectedFolderIds.forEach === 'function') {
+      Array.from(state.selectedFolderIds).forEach((fid) => {
+        if (!folderMap.has(fid)) state.selectedFolderIds.delete(fid);
+      });
+    }
+
+    if (foldersDirty) {
+      persistFolders();
+    }
   }
 
   /* =========================================================================
@@ -2000,7 +2255,7 @@
   APP.cfg = cfg;
   APP.core = {
     openDB, idbGet, idbGetAll, idbPut, idbDeleteMany,
-    buildSettingsSnapshot, persistSettings, readNavState, saveNavState, recordChatScrollPosition, flushPendingPersistence, sanitizeChatForDB, persistChat,
+    buildSettingsSnapshot, persistSettings, readNavState, saveNavState, recordChatScrollPosition, flushPendingPersistence, sanitizeChatForDB, persistChat, sanitizeFolderForDB, persistFolders,
     pruneUsageLog24h, recordUsageEntry, normalizeResetTimestampMs, captureRateLimitHeaders,
     getTtsProfile, isElevenTtsTagsSupported, getTtsTagMode, ttsModelSupportsTagPack,
     createDefaultTagPack, normalizeTagPack, parseStageTagsInput, getTagPackSignature,
@@ -2010,8 +2265,9 @@
     ttsModelSupportsSamplingParams, getActiveTtsSamplingParams, formatTtsSamplingKey,
     formatUsd3, formatCompactInt,
     clearWindowSelection, isEditableTarget,
-    showToast, formatCompactTimestamp, formatAbsoluteChatDate, getChatLastPostMs, formatChatDateLabel, formatMMSS, getActiveChat, createNewChatObject,
-    copyToClipboard, escapeHtml, pluralChats, sortChatsPinnedFirst,
+    showToast, formatCompactTimestamp, formatAbsoluteChatDate, getChatLastPostMs, formatTimestampLabel, formatChatDateLabel, formatMMSS, getActiveChat, createNewChatObject, createNewFolderObject,
+    isDescendantFolder, getFolderDescendantIds, getFolderSubtreeStats, normalizeFoldersTree,
+    copyToClipboard, escapeHtml, pluralChats, pluralFolders, sortChatsPinnedFirst, sortFoldersPinnedFirst,
     setAudioSessionType, setPreservesPitch, getDecodeAudioContext, closeDecodeAudioContext,
     getSharedDecodeAudioCtx: () => sharedDecodeAudioCtx,
     isVoiceTagPackActive, isPersonaTtsTagsActive, stripWhitelistedTtsTags, stripTtsTagsOutsideCode,

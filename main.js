@@ -177,18 +177,26 @@
       APP.chat.applySelectedModel(state.chatModels[0], false);
     }
 
-    // 3. Load chats + prefer synchronous localStorage nav state for last active chat & scroll
+    // 3. Load folders & chats + prefer synchronous localStorage nav state for last active chat, scroll & expanded folders
     const navState = readNavState();
     state.chatScrollPositions = navState.scrollByChatId || {};
+    state.expandedFolderIds = new Set(
+      Array.isArray(navState.expandedFolderIds) ? navState.expandedFolderIds : []
+    );
 
     const foldersRec = await idbGet('kv', 'folders');
     if (foldersRec && Array.isArray(foldersRec.value)) {
       state.folders = foldersRec.value;
+    } else {
+      state.folders = [];
     }
 
     const savedChats = await idbGetAll('chats');
     if (savedChats && savedChats.length > 0) {
       state.chats = savedChats;
+      if (typeof core.normalizeFoldersTree === 'function') {
+        core.normalizeFoldersTree();
+      }
       sortChatsPinnedFirst();
       if (navState.activeChatId && state.chats.some((c) => c.id === navState.activeChatId)) {
         state.activeChatId = navState.activeChatId;
@@ -197,6 +205,9 @@
       }
       saveNavState();
     } else {
+      if (typeof core.normalizeFoldersTree === 'function') {
+        core.normalizeFoldersTree();
+      }
       const fresh = createNewChatObject();
       state.chats = [fresh];
       state.activeChatId = fresh.id;

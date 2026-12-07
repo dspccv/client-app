@@ -3734,10 +3734,11 @@
       flex-shrink: 0;
       display: flex;
       align-items: center;
-      justify-content: flex-end;
+      justify-content: space-between;
       padding: 0 3px 2px;
     }
 
+    .chat-create-actions,
     .chat-bulk-actions {
       display: flex;
       align-items: center;
@@ -3757,6 +3758,7 @@
 
     .bulk-ico-btn:active {
       background-color: var(--bg-drawer-tab-active);
+      color: var(--menu-active-text);
       transform: scale(0.92);
     }
 
@@ -3770,22 +3772,37 @@
       stroke-linejoin: round;
     }
 
+    .bulk-ico-btn.create-ico-btn svg {
+      width: 18px;
+      height: 18px;
+    }
+
     .chat-list {
+      position: relative;
       display: flex;
       flex-direction: column;
       gap: 5px;
-      padding-bottom: 6px;
+      padding-bottom: 14px;
     }
 
     .chat-item {
+      --tree-depth: 0;
+      --dnd-shift: 0px;
+      position: relative;
       flex-shrink: 0;
       display: flex;
       align-items: stretch;
+      margin-left: calc(min(var(--tree-depth, 0), 5) * 16px);
       border-radius: 12px;
       background-color: var(--menu-dark);
       overflow: hidden;
       touch-action: pan-y;
-      transition: background-color 0.14s ease;
+      transform: translate3d(0, var(--dnd-shift, 0px), 0);
+      transition:
+        background-color 0.14s ease,
+        transform 0.22s cubic-bezier(0.22, 1, 0.36, 1),
+        opacity 0.16s ease,
+        box-shadow 0.16s ease;
     }
 
     .chat-item.active { background-color: var(--menu-bg); }
@@ -3868,7 +3885,198 @@
       touch-action: pan-y;
     }
 
+    .chat-item.is-folder .chat-item-main {
+      flex-direction: row;
+      align-items: center;
+      gap: 10px;
+      padding: 8px 4px 8px 9px;
+    }
+
+    .chat-item-text {
+      flex: 1;
+      min-width: 0;
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      gap: 2px;
+    }
+
+    .chat-folder-icon {
+      width: 30px;
+      height: 30px;
+      border-radius: 9px;
+      flex-shrink: 0;
+      background-color: rgba(255, 255, 255, 0.06);
+      color: var(--menu-text);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      transition: background-color 0.16s ease, color 0.16s ease, transform 0.16s ease;
+    }
+
+    .chat-item.is-folder.is-expanded .chat-folder-icon {
+      background-color: rgba(255, 255, 255, 0.12);
+      color: var(--menu-active-text);
+    }
+
+    .chat-folder-icon svg {
+      width: 18px;
+      height: 18px;
+      stroke: currentColor;
+      fill: currentColor;
+      fill-opacity: 0.16;
+      stroke-width: 1.75;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+    }
+
+    .chat-item.has-color .chat-folder-icon {
+      background-color: rgba(18, 19, 22, 0.12);
+      color: #121316;
+    }
+
+    .chat-item.has-color.is-expanded .chat-folder-icon {
+      background-color: rgba(18, 19, 22, 0.2);
+    }
+
+    .chat-item.has-color.is-dark-color .chat-folder-icon {
+      background-color: rgba(255, 255, 255, 0.16);
+      color: #f1f3f6;
+    }
+
+    .chat-item.has-color.is-dark-color.is-expanded .chat-folder-icon {
+      background-color: rgba(255, 255, 255, 0.24);
+    }
+
     .chat-item-main:active { opacity: 0.78; }
+
+    /* ==========================================================================
+       PRESS-AND-HOLD DRAG & DROP (iOS PARTING GAP + FOLDER DROP OVERLAY)
+       ========================================================================== */
+    #drawer.is-dragging-items .drawer-panel-scroll {
+      touch-action: none;
+    }
+
+    .chat-item.is-hold-priming {
+      transform: scale(0.985);
+    }
+
+    .chat-item.is-drag-source {
+      opacity: 0.2;
+      pointer-events: none;
+    }
+
+    .chat-item.is-drop-into {
+      z-index: 2;
+      transform: translate3d(0, var(--dnd-shift, 0px), 0) scale(1.015);
+      box-shadow:
+        inset 0 0 0 2px rgba(255, 255, 255, 0.86),
+        0 6px 20px rgba(0, 0, 0, 0.55);
+    }
+
+    .chat-item.is-drop-into::after {
+      content: "";
+      position: absolute;
+      inset: 0;
+      border-radius: inherit;
+      background-color: rgba(255, 255, 255, 0.16);
+      pointer-events: none;
+    }
+
+    .chat-item.has-color.is-drop-into::after {
+      background-color: rgba(255, 255, 255, 0.26);
+    }
+
+    .dnd-drop-slot {
+      position: absolute;
+      left: 0;
+      right: 0;
+      top: 0;
+      height: 50px;
+      border-radius: 12px;
+      background-color: rgba(207, 210, 218, 0.08);
+      box-shadow: inset 0 0 0 1.5px rgba(207, 210, 218, 0.34);
+      pointer-events: none;
+      opacity: 0;
+      transform: translate3d(0, 0, 0) scale(0.96);
+      transition:
+        opacity 0.16s ease,
+        transform 0.2s cubic-bezier(0.22, 1, 0.36, 1),
+        left 0.18s cubic-bezier(0.22, 1, 0.36, 1),
+        height 0.18s cubic-bezier(0.22, 1, 0.36, 1);
+      z-index: 1;
+    }
+
+    .dnd-drop-slot.visible {
+      opacity: 1;
+      transform: translate3d(0, 0, 0) scale(1);
+    }
+
+    .dnd-drag-ghost {
+      position: absolute;
+      left: 0;
+      top: 0;
+      z-index: 91;
+      pointer-events: none;
+      will-change: transform;
+      transform-origin: center center;
+    }
+
+    .dnd-drag-ghost-card {
+      position: relative;
+      border-radius: 12px;
+      box-shadow:
+        0 18px 42px rgba(0, 0, 0, 0.78),
+        0 4px 12px rgba(0, 0, 0, 0.48);
+    }
+
+    .dnd-drag-ghost.is-multi .dnd-drag-ghost-card::before,
+    .dnd-drag-ghost.is-multi .dnd-drag-ghost-card::after {
+      content: "";
+      position: absolute;
+      inset: 0;
+      border-radius: inherit;
+      background-color: var(--menu-bg);
+      box-shadow: 0 6px 18px rgba(0, 0, 0, 0.45);
+      pointer-events: none;
+    }
+
+    .dnd-drag-ghost.is-multi .dnd-drag-ghost-card::before {
+      z-index: -1;
+      transform: translate3d(4px, 5px, 0) scale(0.97);
+      opacity: 0.75;
+    }
+
+    .dnd-drag-ghost.is-multi .dnd-drag-ghost-card::after {
+      z-index: -2;
+      transform: translate3d(8px, 10px, 0) scale(0.94);
+      opacity: 0.45;
+    }
+
+    .dnd-drag-ghost .chat-item {
+      margin-left: 0 !important;
+      transform: none !important;
+      opacity: 1 !important;
+      transition: none !important;
+    }
+
+    .dnd-ghost-badge {
+      position: absolute;
+      top: -8px;
+      right: -8px;
+      min-width: 24px;
+      height: 24px;
+      padding: 0 7px;
+      border-radius: var(--radius-pill);
+      background-color: var(--save-bg);
+      color: var(--save-fg);
+      font-size: 12px;
+      font-weight: 700;
+      line-height: 24px;
+      text-align: center;
+      box-shadow: 0 4px 14px rgba(0, 0, 0, 0.65);
+      pointer-events: none;
+    }
 
     .chat-title {
       font-family: 'Google Sans', 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
@@ -4377,6 +4585,79 @@
       right: 55px;
       top: auto;
       bottom: calc(max(49px, calc(var(--safe-bottom) + 23px)) + 101px);
+    }
+
+    /* ==========================================================================
+       IOS-STYLE CONFIRM DIALOG MODAL (MATCHES .ios-text-modal / .ios-color-modal)
+       ========================================================================== */
+    .ios-confirm-modal {
+      top: 50%;
+      max-width: 332px;
+      transform-origin: center center;
+      transform: translate3d(-50%, -50%, 0) scale(0.96);
+    }
+
+    .ios-confirm-modal.open {
+      transform: translate3d(-50%, -50%, 0) scale(1);
+    }
+
+    .ios-confirm-modal-card {
+      width: 100%;
+      padding: 16px 14px 14px;
+      border-radius: 16px;
+      background-color: var(--menu-dark);
+      box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+      pointer-events: none;
+    }
+
+    .ios-confirm-modal.open .ios-confirm-modal-card {
+      pointer-events: auto;
+    }
+
+    .ios-confirm-modal-msg {
+      font-size: 14.5px;
+      line-height: 1.42;
+      color: var(--menu-text);
+      text-align: center;
+      word-break: break-word;
+    }
+
+    .ios-confirm-modal-actions {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+      width: 100%;
+    }
+
+    .ios-confirm-btn {
+      height: 42px;
+      border-radius: 12px;
+      font-size: 15px;
+      font-weight: 500;
+      background-color: var(--surface-composer);
+      color: var(--menu-active-text);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      transition: background-color 0.12s ease, transform 0.1s ease, opacity 0.12s ease;
+    }
+
+    .ios-confirm-btn:active {
+      transform: scale(0.96);
+      background-color: var(--composer-btn);
+    }
+
+    .ios-confirm-btn.is-danger {
+      background-color: var(--send-stop-bg);
+      color: #ffdfe1;
+      font-weight: 600;
+    }
+
+    .ios-confirm-btn.is-danger:active {
+      background-color: var(--mic-rec-bg);
     }
 
     /* ==========================================================================
@@ -5154,8 +5435,11 @@
 
       <button class="hdr-circle-btn" id="btn-new-chat" aria-label="Новый чат">
         <svg viewBox="0 0 24 24">
-          <path d="M12 20h9"></path>
-          <path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4 12.5-12.5z"></path>
+          <path d="M13.5 4.5H5.5A2.5 2.5 0 0 0 3 7v8.5A2.5 2.5 0 0 0 5.5 18h2v3l3.7-3h7.3A2.5 2.5 0 0 0 21 15.5V11.5"></path>
+          <line x1="7.5" y1="10" x2="13.5" y2="10"></line>
+          <line x1="7.5" y1="13.5" x2="11.2" y2="13.5"></line>
+          <line x1="18.5" y1="3" x2="18.5" y2="8.5"></line>
+          <line x1="15.75" y1="5.75" x2="21.25" y2="5.75"></line>
         </svg>
       </button>
     </header>
@@ -5957,9 +6241,27 @@
           </div>
         </div>
 
-        <!-- Full-Width Chat History + Select All / Deselect All -->
+        <!-- Full-Width Chat History + Create Folder / Chat (left) & Select All / Deselect All (right) -->
         <div class="chat-list-section">
           <div class="chat-list-header">
+            <div class="chat-create-actions">
+              <button class="bulk-ico-btn create-ico-btn" id="drawerNewFolderBtn" type="button" title="Новая папка" aria-label="Новая папка">
+                <svg viewBox="0 0 24 24">
+                  <path d="M13.5 7H11.5L9.8 5H5.2A2.2 2.2 0 0 0 3 7.2v10.1A2.2 2.2 0 0 0 5.2 19.5h13.6a2.2 2.2 0 0 0 2.2-2.2V11.5"></path>
+                  <line x1="18.5" y1="3.5" x2="18.5" y2="9"></line>
+                  <line x1="15.75" y1="6.25" x2="21.25" y2="6.25"></line>
+                </svg>
+              </button>
+              <button class="bulk-ico-btn create-ico-btn" id="drawerNewChatBtn" type="button" title="Новый чат" aria-label="Новый чат">
+                <svg viewBox="0 0 24 24">
+                  <path d="M13.5 4.5H5.5A2.5 2.5 0 0 0 3 7v8.5A2.5 2.5 0 0 0 5.5 18h2v3l3.7-3h7.3A2.5 2.5 0 0 0 21 15.5V11.5"></path>
+                  <line x1="7.5" y1="10" x2="13.5" y2="10"></line>
+                  <line x1="7.5" y1="13.5" x2="11.2" y2="13.5"></line>
+                  <line x1="18.5" y1="3" x2="18.5" y2="8.5"></line>
+                  <line x1="15.75" y1="5.75" x2="21.25" y2="5.75"></line>
+                </svg>
+              </button>
+            </div>
             <div class="chat-bulk-actions">
               <button class="bulk-ico-btn" id="selectAllBtn" type="button" title="Выделить все" aria-label="Выделить все">
                 <svg viewBox="0 0 24 24">
@@ -6092,6 +6394,20 @@
           <line x1="5" y1="5" x2="27" y2="27"></line>
         </svg>
       </button>
+    </div>
+
+    <div class="ios-text-modal-backdrop" id="confirmDialogBackdrop" aria-hidden="true"></div>
+    <div class="ios-text-modal ios-confirm-modal" id="confirmDialogModal" role="alertdialog" aria-modal="true" aria-labelledby="confirmDialogTitle" aria-describedby="confirmDialogMessage" aria-hidden="true">
+      <div class="ios-text-modal-body">
+        <div class="ios-text-modal-title" id="confirmDialogTitle">Confirm Delete</div>
+        <div class="ios-confirm-modal-card">
+          <div class="ios-confirm-modal-msg" id="confirmDialogMessage"></div>
+          <div class="ios-confirm-modal-actions">
+            <button class="ios-confirm-btn" id="confirmDialogCancelBtn" type="button">Отмена</button>
+            <button class="ios-confirm-btn is-danger" id="confirmDialogConfirmBtn" type="button">Удалить</button>
+          </div>
+        </div>
+      </div>
     </div>
 
     <div class="toast" id="toast"></div>
