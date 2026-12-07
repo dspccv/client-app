@@ -621,7 +621,7 @@
 
   if (drawerNewFolderBtn) {
     drawerNewFolderBtn.addEventListener('click', () => {
-      if (state.micState !== 'idle' || dnd.active) return;
+      if (state.micState !== 'idle' || dnd.active || dnd.settling) return;
       const targetParentId = getCreationTargetFolderId();
       const folder = createNewFolderObject({
         name: buildUniqueFolderName(targetParentId, 'Новая папка'),
@@ -649,7 +649,7 @@
 
   if (drawerNewChatBtn) {
     drawerNewChatBtn.addEventListener('click', () => {
-      if (state.micState !== 'idle' || dnd.active) return;
+      if (state.micState !== 'idle' || dnd.active || dnd.settling) return;
       const targetParentId = getCreationTargetFolderId();
       state.editingMsgId = null;
       state.editingMsgDraft = '';
@@ -734,7 +734,7 @@
   if (menuBtn) menuBtn.addEventListener('click', openDrawer);
   if (closeDrawerBtn) {
     closeDrawerBtn.addEventListener('click', () => {
-      if (dnd.active) return;
+      if (dnd.active || dnd.settling) return;
       if (fabActionsExpanded) {
         setDrawerFabExpanded(false);
         return;
@@ -798,7 +798,7 @@
 
   if (selectAllBtn) {
     selectAllBtn.addEventListener('click', () => {
-      if (state.micState !== 'idle' || dnd.active) return;
+      if (state.micState !== 'idle' || dnd.active || dnd.settling) return;
       (state.folders || []).forEach((f) => {
         if (f && f.id) applyItemSelection('folder', f.id, true);
       });
@@ -811,7 +811,7 @@
 
   if (deselectAllBtn) {
     deselectAllBtn.addEventListener('click', () => {
-      if (state.micState !== 'idle' || dnd.active) return;
+      if (state.micState !== 'idle' || dnd.active || dnd.settling) return;
       Array.from(state.selectedFolderIds).forEach((id) => applyItemSelection('folder', id, false));
       Array.from(state.selectedChatIds).forEach((id) => applyItemSelection('chat', id, false));
       setDrawerFabExpanded(false);
@@ -1247,31 +1247,46 @@
   }
 
   /* =========================================================================
-     PRESS-AND-HOLD DRAG & DROP (SPRINGY LOWER-BLOCK SHIFT + FOLDER OVERLAY)
+     PRESS-AND-HOLD DRAG & DROP (WEIGHTED iOS SPRING PHYSICS + FOLDER OVERLAY)
      ========================================================================= */
-  const DND_HOLD_MS = 350;
-  const DND_PRIME_MS = 110;
+  const DND_HOLD_MS = 330;
+  const DND_PRIME_MS = 80;
   const DND_CANCEL_DIST = 9;
   const DND_ROW_GAP = 5;
   const DND_SPRING_OPEN_MS = 650;
+  const DND_SETTLE_MS = 215;
+
+  const DND_SPRING_KY = 1800;
+  const DND_SPRING_CY = 76;
+  const DND_SPRING_KX = 900;
+  const DND_SPRING_CX = 54;
+  const DND_RAIL_MAX_X = 26;
 
   const dnd = {
     pending: false,
     active: false,
+    settling: false,
     usedTouch: false,
     pointerId: null,
     holdTimer: null,
     primeTimer: null,
     springTimer: null,
+    settleTimer: null,
     springFolderId: null,
-    autoScrollRaf: null,
+    frameRaf: null,
     instantRaf: null,
+    lastFrameTime: 0,
     startX: 0,
     startY: 0,
     clientX: 0,
     clientY: 0,
     grabOffsetX: 0,
     grabOffsetY: 0,
+    originLeft: 0,
+    ghostX: 0,
+    ghostY: 0,
+    velX: 0,
+    velY: 0,
     sourceEl: null,
     sourceType: null,
     sourceId: null,
@@ -1282,8 +1297,14 @@
     ghostEl: null,
     ghostWidth: 0,
     ghostHeight: 50,
+    initialGapIdx: 0,
+    hasMovedFromOrigin: false,
+    fullGapShift: 55,
+    compressedGapShift: 42,
     gapShift: 55,
     currentTarget: null,
+    pendingSettleTarget: null,
+    pendingSettleIntoFolder: false,
     prevTargetFolderEl: null
   };
 
@@ -1291,13 +1312,15 @@
     clearTimeout(dnd.holdTimer);
     clearTimeout(dnd.primeTimer);
     clearTimeout(dnd.springTimer);
+    clearTimeout(dnd.settleTimer);
     dnd.holdTimer = null;
     dnd.primeTimer = null;
     dnd.springTimer = null;
+    dnd.settleTimer = null;
     dnd.springFolderId = null;
-    if (dnd.autoScrollRaf) {
-      cancelAnimationFrame(dnd.autoScrollRaf);
-      dnd.autoScrollRaf = null;
+    if (dnd.frameRaf) {
+      cancelAnimationFrame(dnd.frameRaf);
+      dnd.frameRaf = null;
     }
     if (dnd.instantRaf) {
       cancelAnimationFrame(dnd.instantRaf);
@@ -1306,7 +1329,10 @@
   }
 
   function clearDndPending() {
-    clearDndTimers();
+    clearTimeout(dnd.holdTimer);
+    clearTimeout(dnd.primeTimer);
+    dnd.holdTimer = null;
+    dnd.primeTimer = null;
     if (dnd.sourceEl) {
       dnd.sourceEl.classList.remove('is-hold-priming');
     }
@@ -1342,8 +1368,50 @@
     }
   }
 
+  function finalizeDndSettle(target, pulseFolder) {
+    clearTimeout(dnd.settleTimer);
+    dnd.settleTimer = null;
+    dnd.settling = false;
+    dnd.pendingSettleTarget = null;
+    dnd.pendingSettleIntoFolder = false;
+
+    const pulseFolderId = (pulseFolder && target && target.mode === 'into') ? target.folderId : null;
+
+    resetDndVisuals();
+    commitDropTarget(target);
+
+    dnd.dragEntries = [];
+    dnd.draggedKeys.clear();
+    dnd.hiddenKeys.clear();
+    dnd.staticRows = [];
+
+    renderChatList();
+
+    if (pulseFolderId && chatListEl) {
+      const folderRow = chatListEl.querySelector(`.chat-item[data-item-type="folder"][data-item-id="${pulseFolderId}"]`);
+      if (folderRow) {
+        folderRow.classList.remove('is-folder-drop-pulse');
+        void folderRow.offsetWidth;
+        folderRow.classList.add('is-folder-drop-pulse');
+        setTimeout(() => {
+          folderRow.classList.remove('is-folder-drop-pulse');
+        }, 320);
+      }
+    }
+  }
+
+  function flushDndSettleIfNeeded() {
+    if (!dnd.settling) return;
+    finalizeDndSettle(dnd.pendingSettleTarget, false);
+  }
+
   function cancelDndSession() {
+    if (dnd.settling) {
+      flushDndSettleIfNeeded();
+      return;
+    }
     clearDndPending();
+    clearDndTimers();
     if (!dnd.active) return;
     dnd.active = false;
     dnd.currentTarget = null;
@@ -1388,16 +1456,27 @@
     });
   }
 
-  function getGhostCenterY() {
-    return dnd.clientY - dnd.grabOffsetY + (dnd.ghostHeight * 0.5);
+  function getGhostTargetCoords() {
+    const dRect = drawer ? drawer.getBoundingClientRect() : { left: 0, top: 0 };
+    const rawDx = dnd.clientX - dnd.startX;
+    const dampedDx = DND_RAIL_MAX_X * Math.tanh((rawDx * 0.28) / DND_RAIL_MAX_X);
+    return {
+      x: dnd.originLeft + dampedDx,
+      y: dnd.clientY - dRect.top - dnd.grabOffsetY,
+      drawerTop: dRect.top
+    };
   }
 
-  function updateGhostPosition() {
-    if (!dnd.active || !dnd.ghostEl || !drawer) return;
-    const dRect = drawer.getBoundingClientRect();
-    const x = dnd.clientX - dRect.left - dnd.grabOffsetX;
-    const y = dnd.clientY - dRect.top - dnd.grabOffsetY;
-    dnd.ghostEl.style.transform = `translate3d(${Math.round(x)}px, ${Math.round(y)}px, 0)`;
+  function applyGhostTransform() {
+    if (!dnd.ghostEl) return;
+    const offsetFromRail = dnd.ghostX - dnd.originLeft;
+    const tilt = Math.max(-1.5, Math.min(1.5, offsetFromRail * 0.065 + dnd.velX * 0.0014));
+    dnd.ghostEl.style.transform = `translate3d(${dnd.ghostX.toFixed(1)}px, ${dnd.ghostY.toFixed(1)}px, 0) rotate(${tilt.toFixed(2)}deg)`;
+  }
+
+  function getGhostVisualCenterClientY() {
+    const dTop = drawer ? drawer.getBoundingClientRect().top : 0;
+    return dTop + dnd.ghostY + (dnd.ghostHeight * 0.5);
   }
 
   function canDropIntoFolder(folderId) {
@@ -1512,9 +1591,6 @@
       const vt = visTop(i);
       const vb = visBottom(i);
       if (localY >= vt + r.height * 0.25 && localY <= vb - r.height * 0.25) {
-        // Keep folder stationary under finger: if approached from above (shiftFrom <= i),
-        // preserve shiftFrom so folder doesn't jump upward away from the cursor;
-        // if approached from below, close the gap cleanly (shiftFrom = null).
         const nextShiftFrom = (shiftFrom !== null && shiftFrom <= i) ? shiftFrom : null;
         return {
           mode: 'into',
@@ -1544,6 +1620,16 @@
     if (!force && isSameDropTarget(dnd.currentTarget, target)) {
       return;
     }
+
+    // Once dragged away from the initial origin slot, open new target slots to full tile height
+    if (!dnd.hasMovedFromOrigin && target) {
+      const leftOrigin = target.mode !== 'gap' || target.gapIndex !== dnd.initialGapIdx;
+      if (leftOrigin) {
+        dnd.hasMovedFromOrigin = true;
+        dnd.gapShift = dnd.fullGapShift;
+      }
+    }
+
     dnd.currentTarget = target;
 
     // Manage spring-loaded auto-expand for collapsed folders
@@ -1595,7 +1681,6 @@
     renderChatList({ preserveDrag: true });
     measureStaticRows();
 
-    // Keep hover locked onto the newly expanded folder without a jump
     let nextTarget = null;
     if (prevTarget && prevTarget.mode === 'into') {
       const idx = dnd.staticRows.findIndex((r) => r.type === 'folder' && r.id === prevTarget.folderId);
@@ -1612,7 +1697,7 @@
     }
     if (!nextTarget) {
       dnd.currentTarget = null;
-      nextTarget = computeDropTarget(getGhostCenterY());
+      nextTarget = computeDropTarget(getGhostVisualCenterClientY());
     }
     applyDropTargetVisuals(nextTarget, true);
     if (chatListEl) void chatListEl.offsetHeight;
@@ -1622,29 +1707,54 @@
     });
   }
 
-  function tickDndAutoScroll() {
-    if (!dnd.active || !drawerPanelScroll) {
-      dnd.autoScrollRaf = null;
+  function tickDndFrame(now) {
+    if (!dnd.active) {
+      dnd.frameRaf = null;
       return;
     }
-    const rect = drawerPanelScroll.getBoundingClientRect();
-    const edge = 64;
-    let delta = 0;
-    if (dnd.clientY < rect.top + edge) {
-      const ratio = Math.min(1, (rect.top + edge - dnd.clientY) / edge);
-      delta = -Math.ceil(ratio * 9);
-    } else if (dnd.clientY > rect.bottom - edge) {
-      const ratio = Math.min(1, (dnd.clientY - (rect.bottom - edge)) / edge);
-      delta = Math.ceil(ratio * 9);
+
+    const dt = dnd.lastFrameTime
+      ? Math.min(0.032, Math.max(0.004, (now - dnd.lastFrameTime) / 1000))
+      : 1 / 60;
+    dnd.lastFrameTime = now;
+
+    // 1. Weighted spring-damper integration (4 substeps for identical feel at 60Hz & 120Hz ProMotion)
+    const targetCoords = getGhostTargetCoords();
+    const subDt = dt / 4;
+    for (let s = 0; s < 4; s++) {
+      const ay = DND_SPRING_KY * (targetCoords.y - dnd.ghostY) - DND_SPRING_CY * dnd.velY;
+      dnd.velY += ay * subDt;
+      dnd.ghostY += dnd.velY * subDt;
+
+      const ax = DND_SPRING_KX * (targetCoords.x - dnd.ghostX) - DND_SPRING_CX * dnd.velX;
+      dnd.velX += ax * subDt;
+      dnd.ghostX += dnd.velX * subDt;
     }
-    if (delta !== 0) {
-      const prev = drawerPanelScroll.scrollTop;
-      drawerPanelScroll.scrollTop = prev + delta;
-      if (drawerPanelScroll.scrollTop !== prev) {
-        applyDropTargetVisuals(computeDropTarget(getGhostCenterY()));
+
+    applyGhostTransform();
+
+    // 2. Smooth edge auto-scroll when near top/bottom of drawer scroll container
+    if (drawerPanelScroll) {
+      const rect = drawerPanelScroll.getBoundingClientRect();
+      const edge = 64;
+      let delta = 0;
+      if (dnd.clientY < rect.top + edge) {
+        const ratio = Math.min(1, (rect.top + edge - dnd.clientY) / edge);
+        delta = -Math.ceil(ratio * 9);
+      } else if (dnd.clientY > rect.bottom - edge) {
+        const ratio = Math.min(1, (dnd.clientY - (rect.bottom - edge)) / edge);
+        delta = Math.ceil(ratio * 9);
+      }
+      if (delta !== 0) {
+        drawerPanelScroll.scrollTop += delta;
       }
     }
-    dnd.autoScrollRaf = requestAnimationFrame(tickDndAutoScroll);
+
+    // 3. Evaluate drop target from the physical ghost center so gap parting stays locked to visual mass
+    const probeClientY = targetCoords.drawerTop + dnd.ghostY + (dnd.ghostHeight * 0.5);
+    applyDropTargetVisuals(computeDropTarget(probeClientY));
+
+    dnd.frameRaf = requestAnimationFrame(tickDndFrame);
   }
 
   function activateDragSession() {
@@ -1701,22 +1811,34 @@
     }
 
     const sourceRect = sourceEl.getBoundingClientRect();
+    const dRect = drawer.getBoundingClientRect();
     const itemH = Math.max(46, Math.round(sourceRect.height || 50));
     const isMulti = entries.length > 1;
 
     dnd.active = true;
+    dnd.settling = false;
     dnd.dragEntries = entries;
     dnd.draggedKeys = draggedKeys;
     dnd.hiddenKeys = hiddenKeys;
     dnd.ghostWidth = Math.round(sourceRect.width);
     dnd.ghostHeight = itemH;
+    dnd.originLeft = sourceRect.left - dRect.left;
+    dnd.ghostX = dnd.originLeft;
+    dnd.ghostY = sourceRect.top - dRect.top;
+    dnd.velX = 0;
+    dnd.velY = 0;
     dnd.grabOffsetX = dnd.clientX - sourceRect.left;
     dnd.grabOffsetY = dnd.clientY - sourceRect.top;
-    dnd.gapShift = (isMulti ? itemH + 8 : itemH) + DND_ROW_GAP;
+    dnd.initialGapIdx = initialGapIdx;
+    dnd.hasMovedFromOrigin = false;
+    dnd.fullGapShift = (isMulti ? itemH + 8 : itemH) + DND_ROW_GAP;
+    dnd.compressedGapShift = Math.round(itemH * 0.72) + DND_ROW_GAP;
+    dnd.gapShift = dnd.fullGapShift;
     dnd.currentTarget = null;
+    dnd.lastFrameTime = 0;
 
     if (navigator.vibrate) {
-      try { navigator.vibrate(12); } catch (_) {}
+      try { navigator.vibrate(14); } catch (_) {}
     }
     clearWindowSelection();
 
@@ -1740,21 +1862,29 @@
     drawer.appendChild(ghost);
     dnd.ghostEl = ghost;
 
-    // Frame-0 instant layout lock: hide dragged items and apply initial shift with zero transition jump
+    // Frame-0 instant layout lock: hide dragged items and hold exact 100% slot height with zero jump
     drawer.classList.add('is-dnd-instant');
     drawer.classList.add('is-dragging-items');
-    chatListEl.style.paddingBottom = `${dnd.gapShift + 18}px`;
+    chatListEl.style.paddingBottom = `${dnd.fullGapShift + 22}px`;
 
     measureStaticRows();
-    updateGhostPosition();
+    applyGhostTransform();
     applyDropTargetVisuals(buildGapTarget(initialGapIdx), true);
     void chatListEl.offsetHeight;
 
+    // Frame 1: enable spring transitions and elastically tuck the vacated hole down to ~72%
     dnd.instantRaf = requestAnimationFrame(() => {
       dnd.instantRaf = null;
-      if (drawer) drawer.classList.remove('is-dnd-instant');
+      if (!dnd.active || !drawer) return;
+      drawer.classList.remove('is-dnd-instant');
+      void chatListEl.offsetHeight;
+      if (!dnd.hasMovedFromOrigin && dnd.currentTarget && dnd.currentTarget.mode === 'gap' && dnd.currentTarget.gapIndex === dnd.initialGapIdx) {
+        dnd.gapShift = dnd.compressedGapShift;
+        applyDropTargetVisuals(dnd.currentTarget, true);
+      }
     });
-    dnd.autoScrollRaf = requestAnimationFrame(tickDndAutoScroll);
+
+    dnd.frameRaf = requestAnimationFrame(tickDndFrame);
   }
 
   function commitDropTarget(target) {
@@ -1884,19 +2014,76 @@
     dnd.currentTarget = null;
     suppressClickUntil = Date.now() + 360;
 
-    resetDndVisuals();
-    commitDropTarget(finalTarget);
+    if (!finalTarget || !dnd.ghostEl || !drawer || !chatListEl) {
+      finalizeDndSettle(finalTarget, false);
+      return;
+    }
 
-    dnd.dragEntries = [];
-    dnd.draggedKeys.clear();
-    dnd.hiddenKeys.clear();
-    dnd.staticRows = [];
+    dnd.settling = true;
+    dnd.pendingSettleTarget = finalTarget;
+    const dRect = drawer.getBoundingClientRect();
 
-    renderChatList();
+    if (finalTarget.mode === 'into' && finalTarget.folderEl) {
+      dnd.pendingSettleIntoFolder = true;
+      const fRect = finalTarget.folderEl.getBoundingClientRect();
+      const destX = fRect.left - dRect.left + (fRect.width - dnd.ghostWidth) * 0.5;
+      const destY = fRect.top - dRect.top + (fRect.height - dnd.ghostHeight) * 0.5;
+
+      // Close any residual gap and release folder highlight as ghost pulls in
+      dnd.staticRows.forEach((r) => {
+        if (r.el) r.el.style.setProperty('--dnd-shift', '0px');
+      });
+      finalTarget.folderEl.classList.remove('is-drop-into');
+      dnd.prevTargetFolderEl = null;
+
+      dnd.ghostEl.classList.add('is-settling-into');
+      void dnd.ghostEl.offsetWidth;
+      dnd.ghostEl.style.transform = `translate3d(${Math.round(destX)}px, ${Math.round(destY)}px, 0) rotate(0deg)`;
+
+      dnd.settleTimer = setTimeout(() => {
+        finalizeDndSettle(finalTarget, true);
+      }, DND_SETTLE_MS);
+      return;
+    }
+
+    // Gap drop: expand gap to 100% simultaneously as ghost glides down into the exact landing slot
+    dnd.pendingSettleIntoFolder = false;
+    const rows = dnd.staticRows;
+    const gapIdx = finalTarget.gapIndex;
+
+    if (dnd.gapShift !== dnd.fullGapShift) {
+      dnd.gapShift = dnd.fullGapShift;
+      for (let i = 0; i < rows.length; i++) {
+        rows[i].el.style.setProperty('--dnd-shift', i >= gapIdx ? `${dnd.fullGapShift}px` : '0px');
+      }
+    }
+
+    const listRect = chatListEl.getBoundingClientRect();
+    let slotBaseTop = 0;
+    if (gapIdx === 0) {
+      slotBaseTop = 0;
+    } else if (gapIdx < rows.length) {
+      slotBaseTop = rows[gapIdx].baseTop;
+    } else if (rows.length > 0) {
+      slotBaseTop = rows[rows.length - 1].baseBottom + DND_ROW_GAP;
+    }
+
+    const indentPx = Math.min(finalTarget.depth || 0, 5) * 16;
+    const destX = listRect.left - dRect.left + indentPx;
+    const destY = listRect.top - dRect.top + slotBaseTop;
+
+    dnd.ghostEl.classList.add('is-settling');
+    void dnd.ghostEl.offsetWidth;
+    dnd.ghostEl.style.transform = `translate3d(${Math.round(destX)}px, ${Math.round(destY)}px, 0) rotate(0deg)`;
+
+    dnd.settleTimer = setTimeout(() => {
+      finalizeDndSettle(finalTarget, false);
+    }, DND_SETTLE_MS);
   }
 
   function beginDndHold(rowEl, type, id, clientX, clientY, isTouch, pointerId) {
     if (state.micState !== 'idle' || dnd.active || dragSelect.active) return;
+    if (dnd.settling) flushDndSettleIfNeeded();
     clearDndPending();
     dnd.pending = true;
     dnd.usedTouch = isTouch;
@@ -1929,11 +2116,7 @@
       if (Math.hypot(dx, dy) > DND_CANCEL_DIST) {
         clearDndPending();
       }
-      return;
     }
-    if (!dnd.active) return;
-    updateGhostPosition();
-    applyDropTargetVisuals(computeDropTarget(getGhostCenterY()));
   }
 
   /* Global listeners for both Swipe-Select and Press-and-Hold Drag-and-Drop */
