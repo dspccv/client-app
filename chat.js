@@ -2215,7 +2215,7 @@
     const targetMsg = chat.messages[idx];
     targetMsg.text = newText;
     targetMsg.timestamp = formatCompactTimestamp(now);
-    targetMsg.collapsed = false;
+    targetMsg.collapsed = true;
     resetMessageAttachmentsCacheState(targetMsg);
 
     invalidateChatSummaryFromIndex(chat, idx + 1, idx);
@@ -2352,7 +2352,7 @@
       id: 'u-' + Date.now(),
       role: 'user',
       timestamp: formatCompactTimestamp(now),
-      collapsed: false,
+      collapsed: true,
       text,
       attachments: attachments.length > 0 ? attachments : undefined
     });
@@ -2475,6 +2475,7 @@
     if (endpoint.error) {
       setAssistantError(chat, aiMsg, endpoint.error);
       if (APP.ui) APP.ui.syncSendButton();
+      if (APP.feed && typeof APP.feed.setAutoScroll === 'function') APP.feed.setAutoScroll(true);
       APP.feed.render(true);
       return;
     }
@@ -2484,6 +2485,7 @@
     state.generatingMsgId = aiId;
     state.generatingChatId = chat.id;
     if (APP.ui) APP.ui.syncSendButton();
+    if (APP.feed && typeof APP.feed.setAutoScroll === 'function') APP.feed.setAutoScroll(true);
     APP.feed.render(true);
 
     // Explicit OpenRouter Prompt Caching (cache_control: ephemeral) for all OpenRouter models incl. google/*
@@ -2913,9 +2915,11 @@
         state.generatingChatId = null;
         if (APP.ui) APP.ui.syncSendButton();
 
-        const isNearBottom = (chatFeed.scrollHeight - chatFeed.scrollTop - chatFeed.clientHeight) < 120;
+        const shouldAutoScroll = APP.feed && typeof APP.feed.isAutoScrollEnabled === 'function'
+          ? APP.feed.isAutoScrollEnabled()
+          : ((chatFeed.scrollHeight - chatFeed.scrollTop - chatFeed.clientHeight) < 120);
         if (state.activeChatId === chat.id) {
-          APP.feed.render(isNearBottom);
+          APP.feed.render(shouldAutoScroll);
         }
 
         if (!aiMsg.isError && aiMsg.plainText) {

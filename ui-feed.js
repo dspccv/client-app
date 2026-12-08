@@ -1327,6 +1327,31 @@
       return;
     }
     const snap = computeCollapsedMetrics(collapsible);
+    if (!snap.willOverflow && collapsible.classList.contains('user-collapsible')) {
+      const hasPendingMedia = Array.from(collapsible.querySelectorAll('img')).some((im) => !im.complete || !im.naturalHeight);
+      if (!hasPendingMedia && collapsible.scrollHeight > 0) {
+        collapsible.classList.remove('is-collapsed', 'has-fade');
+        collapsible.style.removeProperty('--msg-collapsed-h');
+        collapsible.style.removeProperty('--msg-fade-h');
+        const blk = collapsible.closest('.msg-block');
+        if (blk) {
+          const uc = blk.querySelector('.msg-user-card');
+          if (uc) uc.classList.remove('collapsed');
+          const fb = blk.querySelector('.collapse-btn');
+          if (fb) {
+            fb.classList.add('is-expanded');
+            fb.setAttribute('aria-label', 'Свернуть');
+          }
+          const activeChat = getActiveChat();
+          const mId = blk.dataset.msgId;
+          if (activeChat && mId) {
+            const mObj = activeChat.messages.find((m) => m && m.id === mId);
+            if (mObj) mObj.collapsed = false;
+          }
+        }
+        return;
+      }
+    }
     collapsible.style.setProperty('--msg-collapsed-h', `${snap.height}px`);
     collapsible.style.setProperty('--msg-fade-h', `${snap.fadeHeight}px`);
     collapsible.classList.toggle('has-fade', snap.willOverflow);
@@ -1480,6 +1505,9 @@
       collapsible.style.height = '';
 
       applyFrameScroll(targetHeight, 1);
+      syncAutoScrollMetrics();
+      const { rawDist } = getFeedScrollMetrics();
+      autoScrollEnabled = rawDist <= 24;
 
       if (state.activeChatId === chat.id) {
         recordChatScrollPosition(chat.id, chatFeed.scrollTop, true);
@@ -1526,10 +1554,21 @@
     const el = e.target;
     if (!el || el.tagName !== 'IMG') return;
     const col = el.closest ? el.closest('.msg-collapsible.is-collapsed') : null;
-    if (!col) return;
-    const blk = col.closest('.msg-block');
-    if (blk && activeCollapseAnims.has(blk)) return;
-    applyCollapsibleSnap(col);
+    if (col) {
+      const blk = col.closest('.msg-block');
+      if (!blk || !activeCollapseAnims.has(blk)) {
+        applyCollapsibleSnap(col);
+      }
+    }
+    if (autoScrollEnabled && !isUserTouchingFeed && activeCollapseAnimSet.size === 0 && !isRenderingFeed) {
+      const { rawDist } = getFeedScrollMetrics();
+      if (rawDist > 1) {
+        isRenderingFeed = true;
+        setFeedScrollInstant(chatFeed.scrollHeight);
+        isRenderingFeed = false;
+        if (APP.ui) APP.ui.updateScrollBottomBtn();
+      }
+    }
   }, true);
 
   if (document.fonts && document.fonts.ready) {
@@ -1549,7 +1588,6 @@
     const block = chatFeed.querySelector(`.msg-block[data-msg-id="${msg.id}"]`);
     if (!block) return;
 
-    const isNearBottom = (chatFeed.scrollHeight - chatFeed.scrollTop - chatFeed.clientHeight) < 110;
     const footer = block.querySelector('.msg-footer');
 
     if (msg.liveThinking) {
@@ -1632,10 +1670,13 @@
       }
     }
 
-    if (isNearBottom && !isUserTouchingFeed && activeCollapseAnimSet.size === 0) {
-      isRenderingFeed = true;
-      setFeedScrollInstant(chatFeed.scrollHeight);
-      isRenderingFeed = false;
+    if (autoScrollEnabled && !isUserTouchingFeed && activeCollapseAnimSet.size === 0) {
+      const { rawDist } = getFeedScrollMetrics();
+      if (rawDist >= -1) {
+        isRenderingFeed = true;
+        setFeedScrollInstant(chatFeed.scrollHeight);
+        isRenderingFeed = false;
+      }
     }
     if (APP.ui) APP.ui.updateScrollBottomBtn();
   }
@@ -1656,6 +1697,49 @@
   let userTouchEndTimer = null;
   let restoreScrollTimer = null;
 
+  let autoScrollEnabled = true;
+  let lastKnownScrollTop = 0;
+  let lastKnownMaxScroll = 0;
+  let bottomBounceUntil = 0;
+  let programmaticScrollUntil = 0;
+  let feedTouchStartY = null;
+  let feedTouchLastY = null;
+  let feedTouchUpIntent = false;
+  let feedTouchDownIntent = false;
+
+  function getFeedScrollMetrics() {
+    const maxScroll = Math.max(0, chatFeed.scrollHeight - chatFeed.clientHeight);
+    const curTop = chatFeed.scrollTop;
+    return {
+      curTop,
+      maxScroll,
+      rawDist: maxScroll - curTop
+    };
+  }
+
+  function syncAutoScrollMetrics() {
+    const { curTop, maxScroll } = getFeedScrollMetrics();
+    lastKnownScrollTop = curTop;
+    lastKnownMaxScroll = maxScroll;
+  }
+
+  function setAutoScroll(enabled, opts = null) {
+    autoScrollEnabled = Boolean(enabled);
+    if (autoScrollEnabled) {
+      feedTouchUpIntent = false;
+    }
+    if (opts && Number(opts.programmaticMs) > 0) {
+      programmaticScrollUntil = Date.now() + Number(opts.programmaticMs);
+    }
+  }
+
+  function scrollToBottomSmooth() {
+    cancelPendingScrollRestore();
+    setAutoScroll(true, { programmaticMs: 700 });
+    const maxScroll = Math.max(0, chatFeed.scrollHeight - chatFeed.clientHeight);
+    chatFeed.scrollTo({ top: maxScroll, behavior: 'smooth' });
+  }
+
   function cancelPendingScrollRestore() {
     if (restoreScrollTimer) {
       clearTimeout(restoreScrollTimer);
@@ -1667,34 +1751,157 @@
     const maxScroll = Math.max(0, chatFeed.scrollHeight - chatFeed.clientHeight);
     const clamped = Math.max(0, Math.min(Math.round(Number(targetTop) || 0), maxScroll));
     chatFeed.scrollTop = clamped;
+    lastKnownScrollTop = clamped;
+    lastKnownMaxScroll = maxScroll;
     return clamped;
   }
 
-  function markFeedTouchStart() {
+  function markFeedTouchStart(e) {
     isUserTouchingFeed = true;
     collapseScrollInterrupted = true;
+    programmaticScrollUntil = 0;
     clearTimeout(userTouchEndTimer);
     cancelPendingScrollRestore();
+    const t = e && e.touches && e.touches[0];
+    feedTouchStartY = t ? t.clientY : null;
+    feedTouchLastY = feedTouchStartY;
+    feedTouchUpIntent = false;
+    feedTouchDownIntent = false;
+    syncAutoScrollMetrics();
+  }
+
+  function markFeedTouchMove(e) {
+    const t = e && e.touches && e.touches[0];
+    if (!t) return;
+    const y = t.clientY;
+    if (feedTouchStartY === null) {
+      feedTouchStartY = y;
+      feedTouchLastY = y;
+      return;
+    }
+    const totalDy = y - feedTouchStartY;
+    const stepDy = feedTouchLastY !== null ? (y - feedTouchLastY) : 0;
+    feedTouchLastY = y;
+
+    const { rawDist } = getFeedScrollMetrics();
+    if (totalDy > 10 || stepDy > 6) {
+      feedTouchUpIntent = true;
+      feedTouchDownIntent = false;
+      if (rawDist > 6) {
+        bottomBounceUntil = 0;
+        autoScrollEnabled = false;
+      }
+    } else if (totalDy < -10 || stepDy < -6) {
+      feedTouchDownIntent = true;
+      feedTouchUpIntent = false;
+      if (rawDist <= 16) {
+        autoScrollEnabled = true;
+      }
+    }
   }
 
   function markFeedTouchEnd() {
+    feedTouchStartY = null;
+    feedTouchLastY = null;
     clearTimeout(userTouchEndTimer);
     userTouchEndTimer = setTimeout(() => {
       isUserTouchingFeed = false;
+      const { rawDist } = getFeedScrollMetrics();
+      if (rawDist <= 10 && !feedTouchUpIntent) {
+        autoScrollEnabled = true;
+      }
+      if (
+        autoScrollEnabled &&
+        state.generatingMsgId &&
+        rawDist > 2 &&
+        activeCollapseAnimSet.size === 0 &&
+        !isRenderingFeed
+      ) {
+        isRenderingFeed = true;
+        setFeedScrollInstant(chatFeed.scrollHeight);
+        isRenderingFeed = false;
+        if (APP.ui) APP.ui.updateScrollBottomBtn();
+      }
+      feedTouchUpIntent = false;
+      feedTouchDownIntent = false;
     }, 180);
   }
 
   chatFeed.addEventListener('touchstart', markFeedTouchStart, { passive: true });
+  chatFeed.addEventListener('touchmove', markFeedTouchMove, { passive: true });
   chatFeed.addEventListener('touchend', markFeedTouchEnd, { passive: true });
   chatFeed.addEventListener('touchcancel', markFeedTouchEnd, { passive: true });
-  chatFeed.addEventListener('wheel', () => {
+  chatFeed.addEventListener('wheel', (e) => {
     collapseScrollInterrupted = true;
+    programmaticScrollUntil = 0;
     cancelPendingScrollRestore();
+    const { rawDist } = getFeedScrollMetrics();
+    if (e.deltaY < -2) {
+      feedTouchUpIntent = true;
+      feedTouchDownIntent = false;
+      if (rawDist > 4) {
+        bottomBounceUntil = 0;
+        autoScrollEnabled = false;
+      }
+    } else if (e.deltaY > 2) {
+      feedTouchDownIntent = true;
+      feedTouchUpIntent = false;
+      if (rawDist <= 28) {
+        autoScrollEnabled = true;
+      }
+    }
   }, { passive: true });
 
   chatFeed.addEventListener('scroll', () => {
-    if (isRenderingFeed || activeCollapseAnimSet.size > 0 || (APP.ui && APP.ui.isEditScrollAnimating && APP.ui.isEditScrollAnimating()) || !state.activeChatId) return;
-    recordChatScrollPosition(state.activeChatId, chatFeed.scrollTop, false);
+    if (
+      isRenderingFeed ||
+      activeCollapseAnimSet.size > 0 ||
+      (APP.ui && APP.ui.isEditScrollAnimating && APP.ui.isEditScrollAnimating())
+    ) {
+      syncAutoScrollMetrics();
+      return;
+    }
+
+    const { curTop, maxScroll, rawDist } = getFeedScrollMetrics();
+    const deltaTop = curTop - lastKnownScrollTop;
+    const now = Date.now();
+    const inProgrammaticScroll = now < programmaticScrollUntil;
+
+    if (rawDist < -1) {
+      // iOS rubber-band overscroll past bottom edge: keep auto-scroll active and ignore rebound
+      bottomBounceUntil = now + 520;
+      autoScrollEnabled = true;
+    } else if (!inProgrammaticScroll) {
+      if (rawDist <= 2 && deltaTop > 4) {
+        // Momentum arrival right at bottom edge: shield elastic bounce-back
+        bottomBounceUntil = Math.max(bottomBounceUntil, now + 380);
+        autoScrollEnabled = true;
+      }
+      const inBottomBounce = now < bottomBounceUntil;
+
+      if (inBottomBounce) {
+        if ((feedTouchUpIntent && rawDist > 12) || rawDist > 48) {
+          bottomBounceUntil = 0;
+          autoScrollEnabled = false;
+        }
+      } else {
+        const maxScrollStableOrGrew = maxScroll >= lastKnownMaxScroll - 2;
+        if (feedTouchUpIntent && rawDist > 10) {
+          autoScrollEnabled = false;
+        } else if (deltaTop < -2 && rawDist > 14 && maxScrollStableOrGrew) {
+          autoScrollEnabled = false;
+        } else if (rawDist <= 14 && (deltaTop > 0 || feedTouchDownIntent)) {
+          autoScrollEnabled = true;
+        }
+      }
+    }
+
+    lastKnownScrollTop = curTop;
+    lastKnownMaxScroll = maxScroll;
+
+    if (state.activeChatId) {
+      recordChatScrollPosition(state.activeChatId, Math.max(0, Math.min(curTop, maxScroll)), false);
+    }
   }, { passive: true });
 
   /* Cancel message editing on any tap outside the edit card once keyboard is hidden */
@@ -1809,6 +2016,8 @@
         <div style="font-size:14px;">Напишите сообщение или запишите голос</div>
       `;
       chatFeed.appendChild(empty);
+      autoScrollEnabled = true;
+      syncAutoScrollMetrics();
       isRenderingFeed = false;
       if (APP.ui) APP.ui.updateScrollBottomBtn();
       return;
@@ -2283,10 +2492,13 @@
     const applyTargetScroll = () => {
       if (scrollToBottom) {
         const y = setFeedScrollInstant(chatFeed.scrollHeight);
+        autoScrollEnabled = true;
         recordChatScrollPosition(chat.id, y, false);
       } else if (restoreScroll) {
         if (frozenSavedScrollTop !== null) {
-          setFeedScrollInstant(frozenSavedScrollTop);
+          const y = setFeedScrollInstant(frozenSavedScrollTop);
+          const maxS = Math.max(0, chatFeed.scrollHeight - chatFeed.clientHeight);
+          autoScrollEnabled = (maxS - y) <= 24;
         } else {
           const isOpeningAssistantPost =
             chat.messages.length === 1 &&
@@ -2295,6 +2507,8 @@
             !chat.messages[0].streaming &&
             !chat.messages[0].liveThinking;
           const y = setFeedScrollInstant(isOpeningAssistantPost ? 0 : chatFeed.scrollHeight);
+          const maxS = Math.max(0, chatFeed.scrollHeight - chatFeed.clientHeight);
+          autoScrollEnabled = isOpeningAssistantPost ? (maxS <= 24) : true;
           recordChatScrollPosition(chat.id, y, false);
         }
       } else if (sameChat) {
@@ -2364,6 +2578,9 @@
     render: renderFeed,
     patchStreaming: patchStreamingMessageDOM,
     scheduleStreamUpdate: scheduleStreamDOMUpdate,
+    isAutoScrollEnabled: () => autoScrollEnabled,
+    setAutoScroll,
+    scrollToBottomSmooth,
     renderMarkdown: renderMarkdownToHtml,
     isSafeImageUrl: isSafeRenderImageUrl,
     openLightbox: openImageLightbox,

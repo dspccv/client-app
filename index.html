@@ -805,9 +805,11 @@
 
     /* Compact Borderless ••• Message Info Popover */
     .popover-menu.info-popover {
-      min-width: 196px;
+      min-width: 204px;
+      max-width: min(304px, calc(100% - 20px));
       width: auto;
-      padding: 10px 14px;
+      overflow-x: hidden;
+      padding: 10px 12px;
       border-radius: 14px;
       box-shadow: 0 14px 36px rgba(0, 0, 0, 0.84);
     }
@@ -816,6 +818,8 @@
       display: flex;
       flex-direction: column;
       gap: 6px;
+      min-width: 0;
+      width: 100%;
     }
 
     .info-pop-time {
@@ -823,22 +827,34 @@
       line-height: 1.3;
       color: var(--text-header);
       font-variant-numeric: tabular-nums;
-      white-space: pre;
+      white-space: pre-wrap;
+      overflow-wrap: break-word;
     }
 
     .info-pop-model {
       font-size: 13px;
-      line-height: 1.3;
+      line-height: 1.35;
       color: var(--text-level);
-      padding: 6px 8px;
+      padding: 6px 9px;
       border-radius: 8px;
       background-color: var(--menu-dark);
-      white-space: nowrap;
+      white-space: normal;
+      overflow-wrap: anywhere;
+      word-break: break-word;
+      font-variant-numeric: tabular-nums;
     }
 
     .info-pop-model strong {
       color: var(--menu-active-text);
       font-weight: 500;
+    }
+
+    .info-pop-sub {
+      display: block;
+      margin-top: 2px;
+      font-size: 11.5px;
+      line-height: 1.32;
+      color: var(--text-meta);
     }
 
     /* ==========================================================================

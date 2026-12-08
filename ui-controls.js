@@ -283,6 +283,9 @@
   function clampFeedScrollAfterResize(wasNearBottom) {
     const maxScroll = Math.max(0, chatFeed.scrollHeight - chatFeed.clientHeight);
     if (wasNearBottom) {
+      if (APP.feed && typeof APP.feed.setAutoScroll === 'function') {
+        APP.feed.setAutoScroll(true, { programmaticMs: 240 });
+      }
       chatFeed.scrollTop = maxScroll;
     } else if (chatFeed.scrollTop > maxScroll) {
       chatFeed.scrollTop = maxScroll;
@@ -294,7 +297,10 @@
     const curFeedPad = parseFloat(chatFeed.style.paddingBottom) || 0;
     const hadFeedPad = curFeedPad > FEED_DEFAULT_PAD_BOTTOM + 1;
     const wasNearBottom = hadDockLift
-      ? (chatFeed.scrollHeight - chatFeed.scrollTop - chatFeed.clientHeight) < 80
+      ? (
+          (APP.feed && typeof APP.feed.isAutoScrollEnabled === 'function' && APP.feed.isAutoScrollEnabled()) ||
+          (chatFeed.scrollHeight - chatFeed.scrollTop - chatFeed.clientHeight) < 80
+        )
       : false;
 
     kbOverlayActive = false;
@@ -437,7 +443,9 @@
       const dockH = Math.round(bottomDock.getBoundingClientRect().height || 140);
       const nextFeedBottom = dockH + kbHeight;
       if (lastFeedBottomPx !== nextFeedBottom) {
-        const wasNearBottom = (chatFeed.scrollHeight - chatFeed.scrollTop - chatFeed.clientHeight) < 80;
+        const wasNearBottom =
+          (APP.feed && typeof APP.feed.isAutoScrollEnabled === 'function' && APP.feed.isAutoScrollEnabled()) ||
+          (chatFeed.scrollHeight - chatFeed.scrollTop - chatFeed.clientHeight) < 80;
         lastFeedBottomPx = nextFeedBottom;
         chatFeed.style.setProperty('--feed-bottom', `${nextFeedBottom}px`);
         clampFeedScrollAfterResize(wasNearBottom);
@@ -653,6 +661,10 @@
 
   scrollBottomBtn.addEventListener('click', () => {
     if (state.micState !== 'idle') return;
+    if (APP.feed && typeof APP.feed.scrollToBottomSmooth === 'function') {
+      APP.feed.scrollToBottomSmooth();
+      return;
+    }
     const maxScroll = Math.max(0, chatFeed.scrollHeight - chatFeed.clientHeight);
     chatFeed.scrollTo({ top: maxScroll, behavior: 'smooth' });
   });
@@ -898,7 +910,8 @@
       const leftOffset = Math.max(10, Math.round((shellRect.width - measuredW) / 2));
       popoverMenu.style.left = `${leftOffset}px`;
     } else if (align === 'right') {
-      const rightOffset = Math.max(10, Math.round(shellRect.right - rect.right));
+      const maxRight = Math.max(10, Math.round(shellRect.width - measuredW - 10));
+      const rightOffset = Math.max(10, Math.min(Math.round(shellRect.right - rect.right), maxRight));
       popoverMenu.style.right = `${rightOffset}px`;
     } else {
       let leftOffset = rect.left - shellRect.left;
@@ -1357,20 +1370,20 @@
           const outTok = Number(payload.usage.completionTokens) || 0;
           const rTok = Number(payload.usage.reasoningTokens) || 0;
           const pct = pTok > 0 ? Math.min(100, Math.round((cTok / pTok) * 100)) : 0;
-          html += `<div class="info-pop-model">Вход: <strong>${formatCompactInt(pTok)}</strong> (кэш ${formatCompactInt(cTok)} · ${pct}%)</div>`;
-          html += `<div class="info-pop-model">Выход: <strong>${formatCompactInt(outTok)}</strong>${rTok > 0 ? ` (think ${formatCompactInt(rTok)})` : ''}</div>`;
+          html += `<div class="info-pop-model">Вход: <strong>${formatCompactInt(pTok)}</strong><span class="info-pop-sub">кэш ${formatCompactInt(cTok)} · ${pct}%</span></div>`;
+          html += `<div class="info-pop-model">Выход: <strong>${formatCompactInt(outTok)}</strong>${rTok > 0 ? `<span class="info-pop-sub">think ${formatCompactInt(rTok)}</span>` : ''}</div>`;
           if (payload.usage.sentChars > 0) {
             const sb = payload.usage.sentBreakdown;
-            let bdText = '';
+            let bdHtml = '';
             if (sb && typeof sb === 'object') {
               const parts = [];
               if (sb.sys > 0) parts.push(`sys ${formatCompactInt(sb.sys)}`);
               if (sb.chat > 0) parts.push(`чат ${formatCompactInt(sb.chat)}`);
               if (sb.files > 0) parts.push(`файлы ${formatCompactInt(sb.files)}`);
               if (sb.tools > 0) parts.push(`tools ${formatCompactInt(sb.tools)}`);
-              if (parts.length > 0) bdText = ` (${parts.join(' · ')})`;
+              if (parts.length > 0) bdHtml = `<span class="info-pop-sub">${escapeHtml(parts.join(' · '))}</span>`;
             }
-            html += `<div class="info-pop-model">Текст в запросе: <strong>${formatCompactInt(payload.usage.sentChars)}</strong> симв.${bdText}</div>`;
+            html += `<div class="info-pop-model">Текст в запросе: <strong>${formatCompactInt(payload.usage.sentChars)}</strong> симв.${bdHtml}</div>`;
           }
           if (typeof payload.usage.cost === 'number' && payload.usage.cost > 0) {
             const costStr = payload.usage.cost < 0.001
