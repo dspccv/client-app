@@ -28,6 +28,7 @@
       --bg: #000000;
       --menu-bg: #1e1f24;
       --menu-dark: #15161a;
+      --folder-default-color: #282a32;
       --surface-composer: #2e3038;
       --composer-btn: #3e414c;
       --save-bg: #cfd2da;
@@ -3947,7 +3948,7 @@
       border-radius: 0;
       flex-shrink: 0;
       background-color: transparent;
-      color: var(--menu-bg);
+      color: var(--folder-default-color);
       display: inline-flex;
       align-items: center;
       justify-content: center;
@@ -3957,7 +3958,7 @@
     .chat-item.is-folder.is-expanded .chat-folder-icon,
     .chat-item.is-folder.selected .chat-folder-icon {
       background-color: transparent;
-      color: var(--menu-bg);
+      color: var(--folder-default-color);
     }
 
     .chat-folder-icon svg {
@@ -3976,6 +3977,33 @@
     .chat-item.is-folder.has-color.is-dark-color.selected .chat-folder-icon {
       background-color: transparent;
       color: var(--chat-color);
+    }
+
+    /* Folder expand / collapse cascade animations (flat-tree FLIP) */
+    .chat-item.is-folder-anim-anchor {
+      z-index: 3;
+    }
+
+    .chat-item.is-folder-entering {
+      z-index: 1;
+      will-change: transform, opacity;
+      transition:
+        transform 0.28s cubic-bezier(0.22, 1.12, 0.36, 1),
+        opacity 0.2s ease;
+    }
+
+    .chat-item.is-folder-leaving {
+      z-index: 1;
+      pointer-events: none;
+      will-change: transform, opacity;
+      transition:
+        transform 0.21s cubic-bezier(0.38, 0.04, 0.28, 1),
+        opacity 0.17s ease;
+    }
+
+    .chat-item.is-folder-shifting {
+      will-change: transform;
+      transition: transform 0.25s cubic-bezier(0.22, 1, 0.36, 1);
     }
 
     /* ==========================================================================
@@ -4611,7 +4639,7 @@
        IOS-STYLE COLOR PICKER MODAL (MATCHES .ios-text-modal)
        ========================================================================== */
     .ios-color-modal {
-      top: 50%;
+      top: 41%;
       max-width: 344px;
       transform-origin: center center;
       transform: translate3d(-50%, -50%, 0) scale(0.96);
@@ -4621,13 +4649,22 @@
       transform: translate3d(-50%, -50%, 0) scale(1);
     }
 
+    .ios-color-modal .ios-text-modal-body {
+      gap: 9px;
+    }
+
     .ios-color-modal-card {
       width: 100%;
-      padding: 14px;
+      padding: 12px;
       border-radius: 16px;
       background-color: var(--menu-dark);
       box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
       pointer-events: none;
+    }
+
+    .ios-color-modal-card.is-extra {
+      padding: 10px;
+      border-radius: 15px;
     }
 
     .ios-color-modal.open .ios-color-modal-card {
@@ -4637,14 +4674,21 @@
     .ios-color-grid {
       display: grid;
       grid-template-columns: repeat(4, 1fr);
-      gap: 11px;
+      gap: 9px;
+      width: 100%;
+    }
+
+    .ios-color-extra-grid {
+      display: grid;
+      grid-template-columns: repeat(12, 1fr);
+      gap: 3px;
       width: 100%;
     }
 
     .ios-color-swatch {
       width: 100%;
-      aspect-ratio: 1 / 1;
-      border-radius: 13px;
+      aspect-ratio: 1 / 0.86;
+      border-radius: 12px;
       position: relative;
       display: inline-flex;
       align-items: center;
@@ -4686,6 +4730,29 @@
 
     .ios-color-swatch.is-default svg {
       stroke: var(--menu-active-text);
+    }
+
+    .ios-color-swatch.is-mini {
+      aspect-ratio: 1 / 1;
+      border-radius: 5px;
+      box-shadow: inset 0 0 0 0.5px rgba(255, 255, 255, 0.14);
+    }
+
+    .ios-color-swatch.is-mini:active {
+      transform: scale(0.86);
+    }
+
+    .ios-color-swatch.is-mini.is-selected {
+      z-index: 2;
+      box-shadow:
+        0 0 0 2px #ffffff,
+        0 2px 8px rgba(0, 0, 0, 0.65);
+    }
+
+    .ios-color-swatch.is-mini svg {
+      width: 13px;
+      height: 13px;
+      stroke-width: 2.8;
     }
 
     .ios-color-modal-fab {
@@ -6492,6 +6559,9 @@
         <div class="ios-text-modal-title" id="colorPickerTitle">Chat Color</div>
         <div class="ios-color-modal-card">
           <div class="ios-color-grid" id="colorPickerGrid" role="listbox" aria-label="Select color"></div>
+        </div>
+        <div class="ios-color-modal-card is-extra">
+          <div class="ios-color-extra-grid" id="colorPickerExtraGrid" role="listbox" aria-label="Extended colors"></div>
         </div>
       </div>
     </div>

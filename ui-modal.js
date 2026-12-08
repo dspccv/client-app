@@ -29,7 +29,7 @@
   const CONFIRM_SAVE_FIELD_TYPES = new Set(['presetName', 'chatTitle', 'folderName', 'personaName']);
 
   const CHAT_COLOR_PALETTE = Object.freeze([
-    { value: '#1e1f24', label: 'Base Gray' },
+    { value: '#282a32', label: 'Folder Gray' },
     { value: '#15161a', label: 'Dark Gray', isDefault: true },
     { value: '#f3d250', label: 'Yellow' },
     { value: '#f4a259', label: 'Apricot' },
@@ -41,6 +41,18 @@
     { value: '#67cdb8', label: 'Mint' },
     { value: '#8fd175', label: 'Sage' },
     { value: '#cfb59b', label: 'Sand' }
+  ]);
+
+  const CHAT_COLOR_EXTRA_PALETTE = Object.freeze([
+    '#ffffff', '#eaeaea', '#d5d5d5', '#c0c0c0', '#ababab', '#969696', '#818181', '#6c6c6c', '#575757', '#424242', '#2d2d2d', '#181818',
+    '#00293b', '#02114a', '#13002e', '#2f0132', '#3e0113', '#640000', '#5e0000', '#532100', '#4d2c01', '#545303', '#364701', '#013101',
+    '#005c83', '#0027a6', '#2f006a', '#6b0170', '#87002b', '#de0000', '#cc0001', '#b34c07', '#ac6201', '#b8b204', '#7b9a01', '#016e01',
+    '#007eae', '#0136da', '#3b008c', '#8b0195', '#b4013b', '#fd0100', '#fe0200', '#f86402', '#e88600', '#f5ee00', '#a2cf00', '#19761b',
+    '#0295d8', '#003bfb', '#5501b1', '#b700bc', '#e20147', '#fe0000', '#fe2901', '#fd8d03', '#fcb700', '#f9ff01', '#b6f101', '#01bb00',
+    '#00c2ff', '#006efc', '#6d00f9', '#ee01fd', '#fe0062', '#fc0d2d', '#ff5710', '#f69b0c', '#fdbc00', '#fffd1c', '#cbf317', '#1dd72e',
+    '#02d3fc', '#3295fd', '#9c01ff', '#fd02fd', '#fc2f8c', '#fd5e63', '#fe8359', '#ffb54c', '#fdce44', '#fdfc64', '#d5f762', '#67e266',
+    '#00e6fe', '#81b7ff', '#c061fd', '#fe5cff', '#fe7db3', '#fe9798', '#fead92', '#fecd8a', '#ffda89', '#fdfe98', '#e7fb9a', '#a1ec9a',
+    '#98f2fb', '#bcdafc', '#deb6ff', '#fdaffb', '#febfda', '#fdcbcc', '#fdd6c7', '#fee6c4', '#fcefc3', '#fbfdcc', '#effbcb', '#caedc5'
   ]);
   const TEXTAREA_MIN_H = 132;
   const TEXTAREA_MAX_CAP_H = 320;
@@ -64,6 +76,7 @@
   const colorModalEl = document.getElementById('colorPickerModal');
   const colorTitleEl = document.getElementById('colorPickerTitle');
   const colorGridEl = document.getElementById('colorPickerGrid');
+  const colorExtraGridEl = document.getElementById('colorPickerExtraGrid');
   const colorFabClusterEl = document.getElementById('colorPickerFabCluster');
   const colorCloseBtn = document.getElementById('colorPickerCloseBtn');
   const confirmBackdropEl = document.getElementById('confirmDialogBackdrop');
@@ -617,45 +630,67 @@
 
     const title = typeof o.title === 'string' && o.title.trim() ? o.title.trim() : 'Chat Color';
     const colors = Array.isArray(o.colors) && o.colors.length > 0 ? o.colors : CHAT_COLOR_PALETTE;
+    const extraColors = (o.showExtra === false || o.extraColors === null)
+      ? []
+      : (Array.isArray(o.extraColors) ? o.extraColors : CHAT_COLOR_EXTRA_PALETTE);
     const hasInitial = o.value !== undefined;
     const normalizedCurrent = hasInitial
       ? (typeof o.value === 'string' ? o.value.trim().toLowerCase() : '')
       : null;
 
     if (colorTitleEl) colorTitleEl.textContent = title;
-    colorGridEl.innerHTML = '';
 
-    const frag = document.createDocumentFragment();
-    colors.forEach((item) => {
-      const entry = typeof item === 'string'
-        ? { value: item, label: item || 'Default', isDefault: !item }
-        : (item || { value: '', label: 'Default', isDefault: true });
-      const val = typeof entry.value === 'string' ? entry.value.trim() : '';
-      const isDef = Boolean(entry.isDefault || !val);
-      const isSelected =
-        normalizedCurrent !== null &&
-        (val.toLowerCase() === normalizedCurrent || (normalizedCurrent === '' && isDef));
+    const renderSwatchGrid = (gridEl, list, isMini) => {
+      if (!gridEl) return;
+      gridEl.innerHTML = '';
+      const frag = document.createDocumentFragment();
+      list.forEach((item) => {
+        const entry = typeof item === 'string'
+          ? { value: item, label: item || 'Default', isDefault: !item }
+          : (item || { value: '', label: 'Default', isDefault: true });
+        const val = typeof entry.value === 'string' ? entry.value.trim() : '';
+        const isDef = !isMini && Boolean(entry.isDefault || !val);
+        const isSelected =
+          normalizedCurrent !== null &&
+          (val.toLowerCase() === normalizedCurrent || (normalizedCurrent === '' && isDef));
 
-      const btn = document.createElement('button');
-      btn.type = 'button';
-      btn.className = 'ios-color-swatch' + (isDef ? ' is-default' : '') + (isSelected ? ' is-selected' : '');
-      btn.setAttribute('role', 'option');
-      btn.setAttribute('aria-selected', String(isSelected));
-      btn.setAttribute('aria-label', entry.label || (isDef ? 'Default' : val));
-      btn.dataset.colorValue = val;
-      if (!isDef) {
-        btn.style.backgroundColor = val;
-      }
-      if (isSelected) {
-        btn.innerHTML = ICONS.check || FALLBACK_CHECK_ICON;
-        if (!isDef && isColorDark(val)) {
-          const svg = btn.querySelector('svg');
-          if (svg) svg.style.stroke = '#f1f3f6';
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className =
+          'ios-color-swatch' +
+          (isMini ? ' is-mini' : '') +
+          (isDef ? ' is-default' : '') +
+          (isSelected ? ' is-selected' : '');
+        btn.setAttribute('role', 'option');
+        btn.setAttribute('aria-selected', String(isSelected));
+        btn.setAttribute('aria-label', entry.label || (isDef ? 'Default' : val));
+        btn.dataset.colorValue = val;
+        if (!isDef && val) {
+          btn.style.backgroundColor = val;
         }
+        if (isSelected) {
+          btn.innerHTML = ICONS.check || FALLBACK_CHECK_ICON;
+          if (!isDef && isColorDark(val)) {
+            const svg = btn.querySelector('svg');
+            if (svg) svg.style.stroke = '#f1f3f6';
+          }
+        }
+        frag.appendChild(btn);
+      });
+      gridEl.appendChild(frag);
+    };
+
+    renderSwatchGrid(colorGridEl, colors, false);
+    if (colorExtraGridEl) {
+      const extraCard = colorExtraGridEl.closest('.ios-color-modal-card');
+      if (extraColors.length > 0) {
+        if (extraCard) extraCard.hidden = false;
+        renderSwatchGrid(colorExtraGridEl, extraColors, true);
+      } else {
+        colorExtraGridEl.innerHTML = '';
+        if (extraCard) extraCard.hidden = true;
       }
-      frag.appendChild(btn);
-    });
-    colorGridEl.appendChild(frag);
+    }
 
     return new Promise((resolve) => {
       activeColorSession = { resolve };
@@ -908,14 +943,20 @@
       close();
     });
   }
+  function handleColorGridClick(e) {
+    if (!activeColorSession) return;
+    const container = e.currentTarget;
+    const swatch = e.target && e.target.closest ? e.target.closest('.ios-color-swatch') : null;
+    if (!swatch || !container || !container.contains(swatch)) return;
+    e.stopPropagation();
+    finishColorSession(swatch.dataset.colorValue || '');
+  }
+
   if (colorGridEl) {
-    colorGridEl.addEventListener('click', (e) => {
-      if (!activeColorSession) return;
-      const swatch = e.target && e.target.closest ? e.target.closest('.ios-color-swatch') : null;
-      if (!swatch || !colorGridEl.contains(swatch)) return;
-      e.stopPropagation();
-      finishColorSession(swatch.dataset.colorValue || '');
-    });
+    colorGridEl.addEventListener('click', handleColorGridClick);
+  }
+  if (colorExtraGridEl) {
+    colorExtraGridEl.addEventListener('click', handleColorGridClick);
   }
   if (confirmBackdropEl) {
     confirmBackdropEl.addEventListener('click', () => finishConfirmSession(false));
@@ -1021,6 +1062,7 @@
     DEFAULT_TITLE,
     FIELD_TITLES,
     CHAT_COLOR_PALETTE,
+    CHAT_COLOR_EXTRA_PALETTE,
     isColorDark,
     resolveTitle,
     openTextEditor,
