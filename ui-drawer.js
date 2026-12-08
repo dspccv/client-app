@@ -500,6 +500,20 @@
     }, 420);
   }
 
+  function syncBulkSelectButtonsUI() {
+    const totalItems =
+      (Array.isArray(state.folders) ? state.folders.length : 0) +
+      (Array.isArray(state.chats) ? state.chats.length : 0);
+    const allSelected = totalItems > 0 && getTotalSelectedCount() >= totalItems;
+    if (selectAllBtn) {
+      selectAllBtn.classList.toggle('is-active', allSelected);
+      selectAllBtn.setAttribute('aria-pressed', String(allSelected));
+    }
+    if (deselectAllBtn) {
+      deselectAllBtn.classList.toggle('is-active', allSelected);
+    }
+  }
+
   function syncDrawerFabMeta() {
     const selected = getSelectedEntriesInOrder();
     const allPinned = selected.length > 0 && selected.every((e) => Boolean(e.item && e.item.pinned));
@@ -511,6 +525,7 @@
       drawerFabRenameBtn.disabled = !canRename;
       drawerFabRenameBtn.setAttribute('aria-disabled', String(!canRename));
     }
+    syncBulkSelectButtonsUI();
   }
 
   function setDrawerFabExpanded(expanded, opts = {}) {
@@ -1300,7 +1315,7 @@
   const DND_CANCEL_DIST = 9;
   const DND_ROW_GAP = 5;
   const DND_SPRING_OPEN_MS = 650;
-  const DND_SETTLE_MS = 215;
+  const DND_SETTLE_MS = 235;
 
   const DND_SPRING_KY = 1800;
   const DND_SPRING_CY = 76;
@@ -1334,6 +1349,7 @@
     grabOffsetX: 0,
     grabOffsetY: 0,
     listLeft: 0,
+    listWidth: 0,
     originLeft: 0,
     railBaseX: 0,
     ghostX: 0,
@@ -1971,6 +1987,15 @@
       rows[i].el.style.setProperty('--dnd-shift', shiftPx);
     }
 
+    if (dnd.ghostEl && dnd.listWidth > 0 && target && target.mode === 'gap') {
+      const targetIndent = Math.min(target.depth || 0, 5) * 16;
+      const nextWidth = Math.max(120, Math.round(dnd.listWidth - targetIndent));
+      if (dnd.ghostWidth !== nextWidth) {
+        dnd.ghostWidth = nextWidth;
+        dnd.ghostEl.style.width = `${nextWidth}px`;
+      }
+    }
+
     if (target && target.mode === 'into' && target.folderEl) {
       target.folderEl.classList.add('is-drop-into');
       dnd.prevTargetFolderEl = target.folderEl;
@@ -2140,6 +2165,7 @@
     dnd.ghostWidth = Math.round(sourceRect.width);
     dnd.ghostHeight = itemH;
     dnd.listLeft = listRect.left - dRect.left;
+    dnd.listWidth = listRect.width;
     dnd.originLeft = sourceRect.left - dRect.left;
     dnd.railBaseX = dnd.originLeft;
     dnd.ghostX = dnd.originLeft;
@@ -2351,7 +2377,8 @@
     if (finalTarget.mode === 'into' && finalTarget.folderEl) {
       dnd.pendingSettleIntoFolder = true;
       const fRect = finalTarget.folderEl.getBoundingClientRect();
-      const destX = fRect.left - dRect.left + (fRect.width - dnd.ghostWidth) * 0.5;
+      const curGhostW = dnd.ghostEl.offsetWidth || dnd.ghostWidth;
+      const destX = fRect.left - dRect.left + (fRect.width - curGhostW) * 0.5;
       const destY = fRect.top - dRect.top + (fRect.height - dnd.ghostHeight) * 0.5;
 
       // Close any residual gap and release folder highlight as ghost pulls in
@@ -2361,9 +2388,9 @@
       finalTarget.folderEl.classList.remove('is-drop-into');
       dnd.prevTargetFolderEl = null;
 
-      dnd.ghostEl.classList.add('is-settling-into');
       void dnd.ghostEl.offsetWidth;
-      dnd.ghostEl.style.transform = `translate3d(${Math.round(destX)}px, ${Math.round(destY)}px, 0) rotate(0deg)`;
+      dnd.ghostEl.classList.add('is-settling-into');
+      dnd.ghostEl.style.transform = `translate3d(${destX.toFixed(1)}px, ${destY.toFixed(1)}px, 0) rotate(0deg)`;
 
       dnd.settleTimer = setTimeout(() => {
         finalizeDndSettle(finalTarget, true);
@@ -2402,12 +2429,14 @@
     }
 
     const indentPx = Math.min(finalTarget.depth || 0, 5) * 16;
+    const destWidth = Math.max(120, Math.round(listRect.width - indentPx));
     const destX = listRect.left - dRect.left + indentPx;
     const destY = listRect.top - dRect.top + slotBaseTop;
 
-    dnd.ghostEl.classList.add('is-settling');
     void dnd.ghostEl.offsetWidth;
-    dnd.ghostEl.style.transform = `translate3d(${Math.round(destX)}px, ${Math.round(destY)}px, 0) rotate(0deg)`;
+    dnd.ghostEl.classList.add('is-settling');
+    dnd.ghostEl.style.width = `${destWidth}px`;
+    dnd.ghostEl.style.transform = `translate3d(${destX.toFixed(1)}px, ${destY.toFixed(1)}px, 0) rotate(0deg)`;
 
     dnd.settleTimer = setTimeout(() => {
       finalizeDndSettle(finalTarget, false);
