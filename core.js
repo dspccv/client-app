@@ -1169,6 +1169,7 @@
     ttsCurrentChunk: null,
     ttsAppliedPitch: 1.0,
     ttsAppliedDspKey: '',
+    ttsMessageGainAnchor: null,
     ttsActiveBlobUrl: null,
     ttsPitchRepatchTimer: null,
     ttsChunkWeights: [],
@@ -1197,6 +1198,7 @@
     micCancelPending: false,
     autoSendAfterTranscribe: false,
     audioSessionRestoreTimer: null,
+    micSessionDirty: false,
     recSeconds: 0,
     recStartedAt: 0,
     recInterval: null,
@@ -2020,12 +2022,17 @@
      ========================================================================= */
   let sharedDecodeAudioCtx = null;
 
-  function setAudioSessionType(type) {
+  function setAudioSessionType(type, force = false) {
     try {
       if (navigator.audioSession && typeof navigator.audioSession.type === 'string') {
+        if (!force && navigator.audioSession.type === type) {
+          return false;
+        }
         navigator.audioSession.type = type;
+        return true;
       }
     } catch (_) {}
+    return false;
   }
 
   function setPreservesPitch(audioEl, enabled) {

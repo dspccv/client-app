@@ -277,31 +277,7 @@
       APP.tts.fetchElevenVoices();
     }
 
-    document.addEventListener('visibilitychange', () => {
-      if (document.visibilityState === 'hidden') {
-        if (state.activeChatId && chatFeed) {
-          recordChatScrollPosition(state.activeChatId, chatFeed.scrollTop, true);
-        }
-        flushPendingPersistence();
-        APP.stt.abortOnBackground();
-        if (APP.tts && APP.tts.releaseIdleAudio) {
-          APP.tts.releaseIdleAudio();
-        }
-      } else if (document.visibilityState === 'visible') {
-        if (state.micState === 'idle' && !state.micStarting && (APP.stt.hasActiveStreams() || state.mediaStream)) {
-          APP.stt.releaseStreams(false);
-        }
-        if (APP.tts && APP.tts.releaseIdleAudio) {
-          APP.tts.releaseIdleAudio();
-        }
-        const age = Date.now() - (state.creditsInfo.updatedAt || 0);
-        if (age > 15000 && (state.apiKeys.openrouter || '').trim()) {
-          APP.chat.fetchBalance(false);
-        }
-      }
-    });
-
-    window.addEventListener('pagehide', () => {
+    const handleBackgroundLifecycle = () => {
       if (state.activeChatId && chatFeed) {
         recordChatScrollPosition(state.activeChatId, chatFeed.scrollTop, true);
       }
@@ -309,6 +285,39 @@
       APP.stt.abortOnBackground();
       if (APP.tts && APP.tts.releaseIdleAudio) {
         APP.tts.releaseIdleAudio();
+      }
+    };
+
+    const handleForegroundLifecycle = () => {
+      if (
+        state.micState === 'idle' &&
+        !state.micStarting &&
+        (APP.stt.hasActiveStreams() || state.mediaStream || state.micSessionDirty)
+      ) {
+        APP.stt.releaseStreams(true);
+      }
+      // Reconciles iOS background audio interruptions without touching AVAudioSession when already idle/'ambient'
+      if (APP.tts && APP.tts.releaseIdleAudio) {
+        APP.tts.releaseIdleAudio();
+      }
+      const age = Date.now() - (state.creditsInfo.updatedAt || 0);
+      if (age > 15000 && (state.apiKeys.openrouter || '').trim()) {
+        APP.chat.fetchBalance(false);
+      }
+    };
+
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'hidden') {
+        handleBackgroundLifecycle();
+      } else if (document.visibilityState === 'visible') {
+        handleForegroundLifecycle();
+      }
+    });
+
+    window.addEventListener('pagehide', handleBackgroundLifecycle);
+    window.addEventListener('pageshow', (e) => {
+      if (e && e.persisted) {
+        handleForegroundLifecycle();
       }
     });
   }

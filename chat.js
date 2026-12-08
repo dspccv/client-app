@@ -2202,13 +2202,12 @@
       return;
     }
 
-    if (state.autoTts) {
-      if (APP.tts) APP.tts.unlockSync(true);
-    }
-
     if (APP.ui) APP.ui.closePopover();
     if (APP.ui) APP.ui.setBottomPanel(null);
     if (APP.tts) APP.tts.stop();
+    if (state.autoTts && APP.tts) {
+      APP.tts.unlockSync(true);
+    }
     abortGeneration(false, true);
 
     const now = new Date();
@@ -2240,15 +2239,14 @@
     const idx = chat.messages.findIndex((m) => m.id === msgId && m.role === 'user');
     if (idx === -1) return;
 
-    if (state.autoTts) {
-      if (APP.tts) APP.tts.unlockSync(true);
-    }
-
     if (APP.ui) APP.ui.closePopover();
     if (APP.ui) APP.ui.setBottomPanel(null);
     state.editingMsgId = null;
     state.editingMsgDraft = '';
     if (APP.tts) APP.tts.stop();
+    if (state.autoTts && APP.tts) {
+      APP.tts.unlockSync(true);
+    }
     abortGeneration(false, true);
 
     const now = new Date();
@@ -2276,15 +2274,14 @@
       return;
     }
 
-    if (state.autoTts) {
-      if (APP.tts) APP.tts.unlockSync(true);
-    }
-
     if (APP.ui) APP.ui.closePopover();
     if (APP.ui) APP.ui.setBottomPanel(null);
     state.editingMsgId = null;
     state.editingMsgDraft = '';
     if (APP.tts) APP.tts.stop();
+    if (state.autoTts && APP.tts) {
+      APP.tts.unlockSync(true);
+    }
     abortGeneration(false, true);
 
     const now = new Date();

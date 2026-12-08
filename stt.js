@@ -102,7 +102,26 @@
     } catch (_) {}
   }
 
+  function hasDirtyMicResources() {
+    return Boolean(
+      state.mediaRecorder ||
+      state.mediaStream ||
+      activeMicStreams.size > 0 ||
+      state.micSessionDirty
+    );
+  }
+
   function releaseMicStreamAndRestoreAudio(restorePlaybackSession = true) {
+    const hadRecorder = Boolean(state.mediaRecorder);
+    const hadStreams = Boolean(state.mediaStream || activeMicStreams.size > 0);
+    const hadDirtySession = Boolean(state.micSessionDirty);
+    const hadAny = hadRecorder || hadStreams || hadDirtySession;
+
+    // Never cancel a pending restore timer or touch AVAudioSession when mic is already clean
+    if (!hadAny && restorePlaybackSession) {
+      return;
+    }
+
     clearTimeout(state.audioSessionRestoreTimer);
     state.audioSessionRestoreTimer = null;
 
@@ -126,33 +145,39 @@
 
     activeMicStreams.forEach((s) => hardStopSingleStream(s));
     activeMicStreams.clear();
+    state.micSessionDirty = false;
 
-    // Close WebAudio decode context so CoreAudio never keeps VoiceProcessingIO / PlayAndRecord alive
-    closeDecodeAudioContext();
+    // Close WebAudio decode context so CoreAudio never keeps PlayAndRecord alive
+    if (hadAny) {
+      closeDecodeAudioContext();
+    }
 
     if (restorePlaybackSession) {
-      // Two-step iOS WebKit audioSession reset:
-      // 1) 'auto' immediately releases the hardware mic indicator (orange pill/dot)
-      // 2) 'ambient' drops out of PlayAndRecord/VoiceProcessing without ducking background audio (YouTube/music)
-      setAudioSessionType('auto');
       const isTtsActivelyPlaying = Boolean(state.ttsPlayingMsgId && !state.ttsPaused);
-      if (document.visibilityState === 'hidden') {
+      // If hardware mic never actually opened (e.g. permission denied) or app is hidden, return to 'ambient' directly
+      if ((!hadStreams && !hadRecorder) || document.visibilityState === 'hidden') {
         if (!isTtsActivelyPlaying) {
           setAudioSessionType('ambient');
         }
         return;
       }
+
+      // Two-step iOS WebKit audioSession reset after stopping real mic tracks:
+      // 1) stay in 'auto' briefly while CoreAudio tears down the hardware input node (drops orange mic dot)
+      // 2) switch to 'ambient' (even while state.micState === 'transcribing') so background audio restores immediately
+      setAudioSessionType('auto');
       state.audioSessionRestoreTimer = setTimeout(() => {
         state.audioSessionRestoreTimer = null;
         if (
-          state.micState === 'idle' &&
+          state.micState !== 'recording' &&
           !state.micStarting &&
           activeMicStreams.size === 0 &&
+          !state.mediaStream &&
           (!state.ttsPlayingMsgId || state.ttsPaused)
         ) {
           setAudioSessionType('ambient');
         }
-      }, 220);
+      }, 200);
     }
   }
 
@@ -165,7 +190,6 @@
       state.recInterval = null;
       state.recordedChunks = [];
       releaseMicStreamAndRestoreAudio(false);
-      setAudioSessionType('auto');
       if (!state.ttsPlayingMsgId || state.ttsPaused) {
         setAudioSessionType('ambient');
       }
@@ -175,9 +199,8 @@
         APP.ui.syncSendButton();
         APP.ui.updateScrollBottomBtn();
       }
-    } else if (activeMicStreams.size > 0 || state.mediaStream) {
+    } else if (hasDirtyMicResources()) {
       releaseMicStreamAndRestoreAudio(false);
-      setAudioSessionType('auto');
       if (!state.ttsPlayingMsgId || state.ttsPaused) {
         setAudioSessionType('ambient');
       }
@@ -277,21 +300,29 @@
 
     // Clean any leftover stream & close WebAudio context before requesting hardware mic
     releaseMicStreamAndRestoreAudio(false);
+    state.micSessionDirty = true;
     // Keep audioSession in 'auto' so iOS ties mic hardware lifetime strictly to MediaStreamTrack
     setAudioSessionType('auto');
 
     let stream = null;
     try {
       try {
+        // Disable AEC/NS/AGC so iOS WebKit does not engage VoiceProcessingIO (which cuts speaker volume & switches BT to HFP)
         stream = await navigator.mediaDevices.getUserMedia({
           audio: {
-            echoCancellation: true,
-            noiseSuppression: true,
-            autoGainControl: true
+            echoCancellation: false,
+            noiseSuppression: false,
+            autoGainControl: false
           }
         });
       } catch (_) {
-        stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+        try {
+          stream = await navigator.mediaDevices.getUserMedia({
+            audio: { echoCancellation: false }
+          });
+        } catch (_2) {
+          stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+        }
       }
     } catch (err) {
       state.micStarting = false;
@@ -499,11 +530,11 @@
         readyForAutoSend = true;
       }
     } catch (err) {
-      releaseMicStreamAndRestoreAudio(true);
+      if (hasDirtyMicResources()) releaseMicStreamAndRestoreAudio(true);
       showToast(err && err.message ? err.message : 'Ошибка транскрибации');
     } finally {
       state.autoSendAfterTranscribe = false;
-      releaseMicStreamAndRestoreAudio(true);
+      if (hasDirtyMicResources()) releaseMicStreamAndRestoreAudio(true);
       applyAppMicLock('idle');
       if (APP.ui) {
         APP.ui.updateComposerLayout();

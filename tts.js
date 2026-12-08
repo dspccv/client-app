@@ -53,11 +53,25 @@
   }
 
   const SILENT_WAV_URL = createSilentWavDataUrl();
+  // 'transient' gently ducks background audio (YouTube/music) while TTS speaks and restores it on 'ambient'
+  const TTS_ACTIVE_AUDIO_SESSION = 'transient';
 
   const ttsAudio = new Audio();
   ttsAudio.playsInline = true;
   ttsAudio.setAttribute('playsinline', '');
   ttsAudio.preload = 'auto';
+
+  let internalAudioPauseDepth = 0;
+
+  function pauseTtsAudioInternally() {
+    internalAudioPauseDepth += 1;
+    try {
+      ttsAudio.pause();
+    } catch (_) {
+    } finally {
+      internalAudioPauseDepth = Math.max(0, internalAudioPauseDepth - 1);
+    }
+  }
 
   ttsAudio.addEventListener('timeupdate', () => {
     if (!state.ttsPlayingMsgId || state.ttsPaused || state.ttsRepatching) return;
@@ -74,6 +88,25 @@
     updateScrubBarUI();
   });
 
+  // Sync UI and release AVAudioSession when iOS externally pauses playback (call, Siri, another app, AirPods)
+  ttsAudio.addEventListener('pause', () => {
+    if (internalAudioPauseDepth > 0 || state.ttsRepatching) return;
+    if (!state.ttsPlayingMsgId || state.ttsPaused) return;
+    if (!ttsAudio.src || ttsAudio.src === SILENT_WAV_URL || ttsAudio.ended) return;
+    pauseActivePlayback();
+  });
+
+  try {
+    if (navigator.audioSession && typeof navigator.audioSession.addEventListener === 'function') {
+      navigator.audioSession.addEventListener('statechange', () => {
+        const sesState = navigator.audioSession && navigator.audioSession.state;
+        if (sesState === 'interrupted' && state.ttsPlayingMsgId && !state.ttsPaused) {
+          pauseActivePlayback();
+        }
+      });
+    }
+  } catch (_) {}
+
   let activeChunkOnEnded = null;
   let activeChunkOnError = null;
 
@@ -89,9 +122,12 @@
     ttsAudio.onerror = null;
     ttsAudio.onloadedmetadata = null;
     ttsAudio.onplaying = null;
-    try { ttsAudio.pause(); } catch (_) {}
-    try { ttsAudio.removeAttribute('src'); } catch (_) {}
-    try { ttsAudio.load(); } catch (_) {}
+    const hasLoadedSource = Boolean(ttsAudio.getAttribute('src') || ttsAudio.src || !ttsAudio.paused);
+    if (hasLoadedSource) {
+      pauseTtsAudioInternally();
+      try { ttsAudio.removeAttribute('src'); } catch (_) {}
+      try { ttsAudio.load(); } catch (_) {}
+    }
     applyAudioRateSafely(ttsAudio, 1.0);
     revokeActiveTtsBlobUrl(0);
   }
@@ -106,8 +142,14 @@
 
   function releaseIdleAudioOnLifecycle() {
     if (state.micState !== 'idle' || state.micStarting) return;
-    const activelyPlaying = Boolean(state.ttsPlayingMsgId && !state.ttsPaused);
-    if (activelyPlaying) return;
+
+    if (state.ttsPlayingMsgId && !state.ttsPaused) {
+      // Recover if iOS silently paused/interrupted <audio> while app was suspended
+      if (ttsAudio.paused && !state.ttsRepatching && ttsAudio.src && ttsAudio.src !== SILENT_WAV_URL && !ttsAudio.ended) {
+        pauseActivePlayback();
+      }
+      return;
+    }
 
     if (state.ttsPlayingMsgId && state.ttsPaused) {
       if (ttsAudio.src) {
@@ -120,7 +162,11 @@
         state.ttsPitchChangedWhilePaused = true;
         detachAndUnloadTtsAudio();
       }
-    } else if (ttsAudio.src || state.ttsActiveBlobUrl) {
+      releaseAudioSessionToIdle();
+      return;
+    }
+
+    if (ttsAudio.src || state.ttsActiveBlobUrl) {
       detachAndUnloadTtsAudio();
     }
     releaseAudioSessionToIdle();
@@ -144,7 +190,7 @@
         ttsAudio.onerror = null;
         ttsAudio.onloadedmetadata = null;
         ttsAudio.onplaying = null;
-        ttsAudio.pause();
+        pauseTtsAudioInternally();
         ttsAudio.src = SILENT_WAV_URL;
         ttsAudio.currentTime = 0;
         setPreservesPitch(ttsAudio, true);
@@ -805,43 +851,85 @@
     return buf;
   }
 
-  // Active-speech RMS loudness leveling (ignores silent pauses) + smooth soft peak limiter
-  function normalizeActiveSpeechRms(samples, sampleRate, targetRms = 0.20) {
-    if (!samples || samples.length === 0) return samples;
+  // Two-pass EBU-style gated active-speech RMS leveling + cross-chunk anchor + soft peak limiter
+  function normalizeActiveSpeechRms(samples, sampleRate, targetRms = 0.18, gainAnchor = null) {
+    if (!samples || samples.length === 0) return { samples, appliedGain: 1.0 };
     const win = Math.max(128, Math.round(sampleRate * 0.02)); // 20 ms analysis frames
-    const silenceGateSq = 0.0055 * 0.0055; // ~ -45 dBFS gate so pauses never distort loudness
-    let activeEnergy = 0;
-    let activeSamples = 0;
+    const absGateSq = 0.008 * 0.008; // ~ -42 dBFS absolute floor
+    const numFrames = Math.ceil(samples.length / win);
+    const frameMeanSq = new Float32Array(numFrames);
+    const frameLens = new Int32Array(numFrames);
+
+    let prelimEnergy = 0;
+    let prelimSamples = 0;
     let globalEnergy = 0;
 
-    for (let i = 0; i < samples.length; i += win) {
+    for (let f = 0, i = 0; i < samples.length; f++, i += win) {
       const end = Math.min(samples.length, i + win);
+      const len = end - i;
       let frameSum = 0;
       for (let j = i; j < end; j++) {
         const s = samples[j];
         frameSum += s * s;
       }
+      const meanSq = frameSum / len;
+      frameMeanSq[f] = meanSq;
+      frameLens[f] = len;
       globalEnergy += frameSum;
-      const frameMeanSq = frameSum / (end - i);
-      if (frameMeanSq >= silenceGateSq) {
-        activeEnergy += frameSum;
-        activeSamples += (end - i);
+      if (meanSq >= absGateSq) {
+        prelimEnergy += frameSum;
+        prelimSamples += len;
+      }
+    }
+
+    let activeEnergy = 0;
+    let activeSamples = 0;
+    if (prelimSamples > 0) {
+      // Relative gate (-10 dB below preliminary active speech) ignores breaths, pauses & reverb tails
+      const prelimMeanSq = prelimEnergy / prelimSamples;
+      const relGateSq = Math.max(absGateSq, prelimMeanSq * 0.10);
+      for (let f = 0; f < numFrames; f++) {
+        if (frameMeanSq[f] >= relGateSq) {
+          activeEnergy += frameMeanSq[f] * frameLens[f];
+          activeSamples += frameLens[f];
+        }
       }
     }
 
     const rms = activeSamples > 0
       ? Math.sqrt(activeEnergy / activeSamples)
-      : Math.sqrt(globalEnergy / samples.length);
+      : (prelimSamples > 0
+          ? Math.sqrt(prelimEnergy / prelimSamples)
+          : Math.sqrt(globalEnergy / samples.length));
 
-    if (!Number.isFinite(rms) || rms < 1e-4) return samples;
+    if (!Number.isFinite(rms) || rms < 1e-4) return { samples, appliedGain: 1.0 };
 
-    const gain = Math.max(0.25, Math.min(4.0, targetRms / rms));
+    const MIN_GAIN = 0.55;
+    const MAX_GAIN = 2.0;
+    let gain = Math.max(MIN_GAIN, Math.min(MAX_GAIN, targetRms / rms));
+
+    if (gainAnchor && typeof gainAnchor === 'object') {
+      const prevAnchor = gainAnchor.value;
+      if (typeof prevAnchor === 'number' && Number.isFinite(prevAnchor) && prevAnchor > 0) {
+        const lo = Math.max(MIN_GAIN, prevAnchor * 0.80);
+        const hi = Math.min(MAX_GAIN, prevAnchor * 1.25);
+        gain = Math.max(lo, Math.min(hi, gain));
+        gainAnchor.value = prevAnchor * 0.75 + gain * 0.25;
+      } else {
+        gainAnchor.value = gain;
+      }
+    }
+
     const ceilKnee = 0.88;
     const ceilHeadroom = 0.085; // asymptotic cap at ~0.965
+    const fadeInSamples = Math.min(Math.round(sampleRate * 0.008), samples.length);
     const out = new Float32Array(samples.length);
 
     for (let i = 0; i < samples.length; i++) {
       let x = samples[i] * gain;
+      if (i < fadeInSamples) {
+        x *= i / fadeInSamples;
+      }
       const ax = Math.abs(x);
       if (ax > ceilKnee) {
         const over = (ax - ceilKnee) / ceilHeadroom;
@@ -850,14 +938,25 @@
       }
       out[i] = x;
     }
-    return out;
+    return { samples: out, appliedGain: gain };
   }
 
-  async function renderDspProcessedWav(canonical, dspOpts) {
+  async function renderDspProcessedWav(canonical, dspOpts, gainAnchor = null) {
     if (!canonical || !dspOpts) return null;
     if (!canonical._dspCache) canonical._dspCache = new Map();
     if (canonical._dspCache.has(dspOpts.key)) {
-      return canonical._dspCache.get(dspOpts.key);
+      const cached = canonical._dspCache.get(dspOpts.key);
+      if (
+        gainAnchor &&
+        typeof gainAnchor === 'object' &&
+        (gainAnchor.value === null || !Number.isFinite(gainAnchor.value)) &&
+        cached &&
+        typeof cached.appliedGain === 'number' &&
+        cached.appliedGain > 0
+      ) {
+        gainAnchor.value = cached.appliedGain;
+      }
+      return cached;
     }
 
     const safePitch = Math.max(0.75, Math.min(1.25, Number(dspOpts.pitch) || 1.0));
@@ -893,8 +992,8 @@
         }
       }
 
-      const leveledFast = normalizeActiveSpeechRms(rawMono, outRate, 0.20);
-      const wavBufFast = encodeFloatMonoToWav(leveledFast, outRate);
+      const leveledFastRes = normalizeActiveSpeechRms(rawMono, outRate, 0.18, gainAnchor);
+      const wavBufFast = encodeFloatMonoToWav(leveledFastRes.samples, outRate);
       const metaFast = parseWavHeaderMetadata(wavBufFast);
       if (!metaFast) return null;
 
@@ -905,7 +1004,8 @@
         sampleRateOffset: metaFast.sampleRateOffset,
         byteRateOffset: metaFast.byteRateOffset,
         pitchBaked: true,
-        bakedPitch: 1.0
+        bakedPitch: 1.0,
+        appliedGain: leveledFastRes.appliedGain
       };
       if (canonical._dspCache.size >= 3) {
         canonical._dspCache.delete(canonical._dspCache.keys().next().value);
@@ -1161,8 +1261,8 @@
     }
 
     // 5. Active-speech RMS loudness leveling (ALWAYS ON by default) + soft peak limiter
-    const leveled = normalizeActiveSpeechRms(renderedMono, renderRate, 0.20);
-    const wavBuf = encodeFloatMonoToWav(leveled, renderRate);
+    const leveledRes = normalizeActiveSpeechRms(renderedMono, renderRate, 0.18, gainAnchor);
+    const wavBuf = encodeFloatMonoToWav(leveledRes.samples, renderRate);
     const meta = parseWavHeaderMetadata(wavBuf);
     if (!meta) return null;
 
@@ -1173,7 +1273,8 @@
       sampleRateOffset: meta.sampleRateOffset,
       byteRateOffset: meta.byteRateOffset,
       pitchBaked: pitchBakedInDsp,
-      bakedPitch: pitchBakedInDsp ? safePitch : 1.0
+      bakedPitch: pitchBakedInDsp ? safePitch : 1.0,
+      appliedGain: leveledRes.appliedGain
     };
 
     if (canonical._dspCache.size >= 3) {
@@ -1191,6 +1292,9 @@
     const dspOpts = getCurrentTtsDspOptions(safePitch);
     const cached = canonical._dspCache.get(dspOpts.key);
     if (!cached || !cached.wavBuf || !cached.pitchBaked) return null;
+    if (state.ttsMessageGainAnchor === null && typeof cached.appliedGain === 'number' && cached.appliedGain > 0) {
+      state.ttsMessageGainAnchor = cached.appliedGain;
+    }
     const appliedPitch = cached.bakedPitch || 1.0;
     const compensatedRate = Math.max(0.5, Math.min(4.0, safeSpeed / appliedPitch));
     return {
@@ -1207,8 +1311,12 @@
     const dspOpts = getCurrentTtsDspOptions(safePitch);
     const needsPitch = Math.abs(safePitch - 1.0) >= 0.001;
 
-    // Always-on loudness leveling (RMS + soft limiter) + optional DSP/Pitch baked at 44.1 kHz
-    const processed = await renderDspProcessedWav(canonical, dspOpts);
+    // Always-on loudness leveling (RMS + cross-chunk anchor + soft limiter) + optional DSP/Pitch baked at 44.1 kHz
+    const gainAnchor = { value: state.ttsMessageGainAnchor };
+    const processed = await renderDspProcessedWav(canonical, dspOpts, gainAnchor);
+    if (typeof gainAnchor.value === 'number' && Number.isFinite(gainAnchor.value) && gainAnchor.value > 0) {
+      state.ttsMessageGainAnchor = gainAnchor.value;
+    }
     if (processed && processed.pitchBaked) {
       const appliedPitch = processed.bakedPitch || 1.0;
       const compensatedRate = Math.max(0.5, Math.min(4.0, safeSpeed / appliedPitch));
@@ -2232,6 +2340,7 @@
     state.ttsCurrentChunk = null;
     state.ttsAppliedPitch = 1.0;
     state.ttsAppliedDspKey = '';
+    state.ttsMessageGainAnchor = null;
     state.ttsPlayingMsgId = null;
     state.ttsPaused = false;
     state.ttsActiveModelId = null;
@@ -2265,7 +2374,7 @@
     const nextUrl = URL.createObjectURL(blob);
 
     cancelPendingAudioSessionTimer();
-    setAudioSessionType('playback');
+    setAudioSessionType(TTS_ACTIVE_AUDIO_SESSION);
     state.ttsRepatching = true;
     ttsAudio.onloadedmetadata = () => {
       if (state.ttsSessionId !== sessionId) return;
@@ -2281,7 +2390,7 @@
     ttsAudio.onplaying = () => {
       if (state.ttsSessionId === sessionId) applyAudioRateSafely(ttsAudio, playbackRate);
     };
-    try { ttsAudio.pause(); } catch (_) {}
+    pauseTtsAudioInternally();
     applyAudioRateSafely(ttsAudio, playbackRate);
     ttsAudio.src = nextUrl;
     revokeActiveTtsBlobUrl(400);
@@ -2393,7 +2502,7 @@
       return true;
     }
 
-    setAudioSessionType('playback');
+    setAudioSessionType(TTS_ACTIVE_AUDIO_SESSION);
     applyLiveSpeedToPlayingAudio();
     const p = ttsAudio.play();
     if (p && typeof p.catch === 'function') {
@@ -2459,7 +2568,7 @@
       };
       cancelHandle = () => finish(null, 'aborted');
       seekHandle = () => {
-        try { ttsAudio.pause(); } catch (_) {}
+        pauseTtsAudioInternally();
         finish(null, 'seek');
       };
       state.ttsResolveCurrentPlay = cancelHandle;
@@ -2484,7 +2593,7 @@
       }
 
       cancelPendingAudioSessionTimer();
-      setAudioSessionType('playback');
+      setAudioSessionType(TTS_ACTIVE_AUDIO_SESSION);
       const blobUrl = URL.createObjectURL(blob);
 
       const enforceRate = () => {
@@ -2519,7 +2628,7 @@
       ttsAudio.onended = activeChunkOnEnded;
       ttsAudio.onerror = activeChunkOnError;
 
-      try { ttsAudio.pause(); } catch (_) {}
+      pauseTtsAudioInternally();
       applyAudioRateSafely(ttsAudio, playbackRate);
       ttsAudio.src = blobUrl;
       revokeActiveTtsBlobUrl(400);
@@ -2593,6 +2702,7 @@
     state.ttsAbortController = controller;
     state.ttsPlayingMsgId = msgId;
     state.ttsPaused = false;
+    state.ttsMessageGainAnchor = null;
     state.ttsActiveModelId = reqCfg.ttsId;
     state.ttsActiveVoiceApiId = reqCfg.voiceApiId;
     state.ttsActiveSamplingKey = reqCfg.samplingKey;
@@ -2702,6 +2812,7 @@
         state.ttsCurrentChunk = null;
         state.ttsAppliedPitch = 1.0;
         state.ttsAppliedDspKey = '';
+        state.ttsMessageGainAnchor = null;
         activeChunkOnEnded = null;
         activeChunkOnError = null;
         detachAndUnloadTtsAudio();
@@ -3289,9 +3400,10 @@
       const monoParts = [];
       let exportRate = NATIVE_MP3_DECODE_RATE;
       let appliedPitch = 1.0;
+      const exportGainAnchor = { value: null };
 
       for (let i = 0; i < loadedChunks.length; i++) {
-        const processed = await renderDspProcessedWav(loadedChunks[i], dspOpts);
+        const processed = await renderDspProcessedWav(loadedChunks[i], dspOpts, exportGainAnchor);
         if (!processed || !processed.wavBuf) continue;
         const extracted = extractMonoFloatFromWav(processed.wavBuf);
         if (!extracted || !extracted.samples || extracted.samples.length === 0) continue;
