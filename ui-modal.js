@@ -29,8 +29,6 @@
   const CONFIRM_SAVE_FIELD_TYPES = new Set(['presetName', 'chatTitle', 'folderName', 'personaName']);
 
   const CHAT_COLOR_PALETTE = Object.freeze([
-    { value: '#282a32', label: 'Folder Gray' },
-    { value: '#15161a', label: 'Dark Gray', isDefault: true },
     { value: '#f3d250', label: 'Yellow' },
     { value: '#f4a259', label: 'Apricot' },
     { value: '#eb7a72', label: 'Coral' },
@@ -40,11 +38,13 @@
     { value: '#6ec3e8', label: 'Sky' },
     { value: '#67cdb8', label: 'Mint' },
     { value: '#8fd175', label: 'Sage' },
-    { value: '#cfb59b', label: 'Sand' }
+    { value: '#cfb59b', label: 'Sand' },
+    { value: '#282a32', label: 'Folder Gray' },
+    { value: '#15161a', label: 'Dark Gray', isDefault: true }
   ]);
 
   const CHAT_COLOR_EXTRA_PALETTE = Object.freeze([
-    '#ffffff', '#eaeaea', '#d5d5d5', '#c0c0c0', '#ababab', '#969696', '#818181', '#6c6c6c', '#575757', '#424242', '#2d2d2d', '#181818',
+    '#ffffff', '#e8e8e8', '#d1d1d1', '#b9b9b9', '#a2a2a2', '#8b8b8b', '#747474', '#5d5d5d', '#464646', '#2e2e2e', '#171717', '#000000',
     '#00293b', '#02114a', '#13002e', '#2f0132', '#3e0113', '#640000', '#5e0000', '#532100', '#4d2c01', '#545303', '#364701', '#013101',
     '#005c83', '#0027a6', '#2f006a', '#6b0170', '#87002b', '#de0000', '#cc0001', '#b34c07', '#ac6201', '#b8b204', '#7b9a01', '#016e01',
     '#0295d8', '#003bfb', '#5501b1', '#b700bc', '#e20147', '#fe0000', '#fe2901', '#fd8d03', '#fcb700', '#f9ff01', '#b6f101', '#01bb00',

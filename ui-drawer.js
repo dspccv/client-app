@@ -1333,7 +1333,9 @@
     clientY: 0,
     grabOffsetX: 0,
     grabOffsetY: 0,
+    listLeft: 0,
     originLeft: 0,
+    railBaseX: 0,
     ghostX: 0,
     ghostY: 0,
     velX: 0,
@@ -1349,6 +1351,7 @@
     ghostWidth: 0,
     ghostHeight: 52,
     initialGapIdx: 0,
+    initialParentId: null,
     hasMovedFromOrigin: false,
     fullGapShift: 57,
     compressedGapShift: 42,
@@ -1539,8 +1542,12 @@
     const dRect = drawer ? drawer.getBoundingClientRect() : { left: 0, top: 0 };
     const rawDx = dnd.clientX - dnd.startX;
     const dampedDx = DND_RAIL_MAX_X * Math.tanh((rawDx * 0.28) / DND_RAIL_MAX_X);
+    const targetRailX = (dnd.currentTarget && dnd.currentTarget.mode === 'gap')
+      ? (dnd.listLeft + Math.min(dnd.currentTarget.depth || 0, 5) * 16)
+      : dnd.originLeft;
+    dnd.railBaseX = targetRailX;
     return {
-      x: dnd.originLeft + dampedDx,
+      x: targetRailX + dampedDx,
       y: dnd.clientY - dRect.top - dnd.grabOffsetY,
       drawerTop: dRect.top
     };
@@ -1548,7 +1555,7 @@
 
   function applyGhostTransform() {
     if (!dnd.ghostEl) return;
-    const offsetFromRail = dnd.ghostX - dnd.originLeft;
+    const offsetFromRail = dnd.ghostX - dnd.railBaseX;
     const tilt = Math.max(-1.5, Math.min(1.5, offsetFromRail * 0.065 + dnd.velX * 0.0014));
     dnd.ghostEl.style.transform = `translate3d(${dnd.ghostX.toFixed(1)}px, ${dnd.ghostY.toFixed(1)}px, 0) rotate(${tilt.toFixed(2)}deg)`;
   }
@@ -1584,14 +1591,218 @@
     if (a.mode === 'into') {
       return a.folderId === b.folderId && a.rowIndex === b.rowIndex && a.shiftFrom === b.shiftFrom;
     }
-    return a.gapIndex === b.gapIndex && a.parentId === b.parentId && a.refId === b.refId && a.position === b.position;
+    return (
+      a.gapIndex === b.gapIndex &&
+      a.parentId === b.parentId &&
+      a.depth === b.depth &&
+      a.refId === b.refId &&
+      a.position === b.position
+    );
   }
 
-  function buildGapTarget(gapIndex) {
+  function isTailBoundaryGap(gapIndex) {
+    const rows = dnd.staticRows;
+    const n = rows.length;
+    if (gapIndex <= 0 || gapIndex > n || n === 0) return false;
+    const prevRow = rows[gapIndex - 1];
+    const nextDepth = gapIndex < n ? rows[gapIndex].depth : 0;
+    return prevRow.depth > nextDepth;
+  }
+
+  function buildTailGapCandidates(gapIndex) {
+    const rows = dnd.staticRows;
+    const n = rows.length;
+    const prevRow = rows[gapIndex - 1];
+    const nextRow = gapIndex < n ? rows[gapIndex] : null;
+    const minDepth = nextRow ? nextRow.depth : 0;
+    const out = [];
+
+    // 1. Innermost: directly below prevRow inside the same catalog
+    if (!prevRow.parentId || canDropIntoFolder(prevRow.parentId)) {
+      out.push({
+        mode: 'gap',
+        gapIndex,
+        parentId: prevRow.parentId || null,
+        depth: prevRow.depth,
+        refType: prevRow.type,
+        refId: prevRow.id,
+        position: 'after'
+      });
+    }
+
+    // 2. Intermediate enclosing folders if stepping out across multiple nesting depths
+    let curFolderId = prevRow.parentId || null;
+    let curDepth = prevRow.depth - 1;
+    const visited = new Set();
+    while (curFolderId && curDepth > minDepth && !visited.has(curFolderId)) {
+      visited.add(curFolderId);
+      const ancFolder = findFolderById(curFolderId);
+      if (!ancFolder) break;
+      const ancParentId = ancFolder.parentId || null;
+      if (!ancParentId || canDropIntoFolder(ancParentId)) {
+        out.push({
+          mode: 'gap',
+          gapIndex,
+          parentId: ancParentId,
+          depth: curDepth,
+          refType: 'folder',
+          refId: ancFolder.id,
+          position: 'after'
+        });
+      }
+      curFolderId = ancParentId;
+      curDepth -= 1;
+    }
+
+    // 3. Outermost: outer catalog before nextRow, or end of root
+    if (nextRow) {
+      if (!nextRow.parentId || canDropIntoFolder(nextRow.parentId)) {
+        out.push({
+          mode: 'gap',
+          gapIndex,
+          parentId: nextRow.parentId || null,
+          depth: nextRow.depth,
+          refType: nextRow.type,
+          refId: nextRow.id,
+          position: 'before'
+        });
+      }
+    } else {
+      out.push({
+        mode: 'gap',
+        gapIndex: n,
+        parentId: null,
+        depth: 0,
+        refType: null,
+        refId: null,
+        position: 'end'
+      });
+    }
+
+    return out;
+  }
+
+  function buildInitialGapTarget(gapIndex, sourceParentId, sourceDepth) {
     const rows = dnd.staticRows;
     const n = rows.length;
     if (n === 0) return null;
     const idx = Math.max(0, Math.min(n, gapIndex));
+    const pid = sourceParentId || null;
+
+    if (isTailBoundaryGap(idx)) {
+      const candidates = buildTailGapCandidates(idx);
+      const exact = candidates.find((c) => (c.parentId || null) === pid);
+      if (exact) return exact;
+    }
+
+    if (pid && canDropIntoFolder(pid)) {
+      const nextParent = idx < n ? (rows[idx].parentId || null) : null;
+      if (nextParent !== pid) {
+        return {
+          mode: 'gap',
+          gapIndex: idx,
+          parentId: pid,
+          depth: Math.max(0, Number(sourceDepth) || 0),
+          refType: null,
+          refId: null,
+          position: 'end'
+        };
+      }
+    }
+
+    return buildGapTarget(idx);
+  }
+
+  function buildGapTarget(gapIndex, localY = null, prevTarget = null) {
+    const rows = dnd.staticRows;
+    const n = rows.length;
+    if (n === 0) return null;
+    const idx = Math.max(0, Math.min(n, gapIndex));
+
+    if (isTailBoundaryGap(idx) && typeof localY === 'number') {
+      const candidates = buildTailGapCandidates(idx);
+      if (candidates.length === 1) return candidates[0];
+      if (candidates.length >= 2) {
+        const prevRow = rows[idx - 1];
+        const nextRow = idx < n ? rows[idx] : null;
+        const prevIsSameGap = Boolean(prevTarget && prevTarget.mode === 'gap' && prevTarget.gapIndex === idx);
+        const fromAbove = Boolean(
+          !prevTarget ||
+          (prevTarget.mode === 'into' && prevTarget.rowIndex < idx) ||
+          (prevTarget.mode === 'gap' && prevTarget.gapIndex < idx)
+        );
+
+        if (nextRow) {
+          const slotStart = prevRow.baseBottom;
+          const slotEnd = nextRow.baseTop + dnd.gapShift;
+          const slotH = Math.max(24, slotEnd - slotStart);
+          const outerEdgePad = nextRow.type === 'folder' ? 14 : 8;
+          const outerThresh = slotEnd - outerEdgePad;
+          const innerThresh = slotStart + slotH * 0.45;
+
+          if (candidates.length === 2) {
+            if (prevIsSameGap) {
+              const wasInner = prevTarget.depth === candidates[0].depth;
+              if (wasInner) {
+                return localY >= outerThresh ? candidates[1] : candidates[0];
+              }
+              return localY <= innerThresh ? candidates[0] : candidates[1];
+            }
+            if (fromAbove) {
+              return localY >= outerThresh ? candidates[1] : candidates[0];
+            }
+            return localY < innerThresh ? candidates[0] : candidates[1];
+          }
+
+          // 3+ nesting levels closing at once
+          if (fromAbove && !prevIsSameGap && localY < outerThresh) {
+            return candidates[0];
+          }
+          if (prevIsSameGap) {
+            const curIdx = candidates.findIndex((c) => c.depth === prevTarget.depth);
+            if (curIdx !== -1) {
+              const bandLow = slotStart + (curIdx / candidates.length) * slotH;
+              const bandHigh = slotStart + ((curIdx + 1) / candidates.length) * slotH;
+              if (localY >= bandLow - 6 && localY <= bandHigh + 6) {
+                return candidates[curIdx];
+              }
+            }
+          }
+          const t = Math.max(0, Math.min(0.9999, (localY - slotStart) / slotH));
+          return candidates[Math.floor(t * candidates.length)];
+        }
+
+        // Very end of list (idx === n) where the last item is nested inside a folder
+        const baseBottom = prevRow.baseBottom;
+        if (candidates.length === 2) {
+          const outerThresh = baseBottom + dnd.gapShift * 0.85;
+          const innerThresh = baseBottom + dnd.gapShift * 0.58;
+          if (prevIsSameGap) {
+            const wasInner = prevTarget.depth === candidates[0].depth;
+            if (wasInner) {
+              return localY >= outerThresh ? candidates[1] : candidates[0];
+            }
+            return localY <= innerThresh ? candidates[0] : candidates[1];
+          }
+          return localY >= outerThresh ? candidates[1] : candidates[0];
+        }
+
+        const bandStep = dnd.gapShift * 0.65;
+        if (prevIsSameGap) {
+          const curIdx = candidates.findIndex((c) => c.depth === prevTarget.depth);
+          if (curIdx !== -1) {
+            const bandLow = baseBottom + curIdx * bandStep;
+            const bandHigh = baseBottom + (curIdx + 1) * bandStep;
+            if (localY >= bandLow - 6 && localY <= bandHigh + 6) {
+              return candidates[curIdx];
+            }
+          }
+        }
+        const rawIdx = Math.max(0, Math.min(candidates.length - 1, Math.floor(Math.max(0, localY - baseBottom) / bandStep)));
+        return candidates[rawIdx];
+      }
+    }
+
     if (idx < n) {
       const r = rows[idx];
       return {
@@ -1647,12 +1858,22 @@
       if (cg === 0) {
         if (localY <= dnd.gapShift - DND_ROW_GAP + 2) return prevTarget;
       } else if (cg === n) {
-        if (localY >= rows[n - 1].baseBottom + 2) return prevTarget;
+        if (localY >= rows[n - 1].baseBottom + 2) {
+          return isTailBoundaryGap(n) ? buildGapTarget(n, localY, prevTarget) : prevTarget;
+        }
       } else if (cg > 0 && cg < n) {
-        const slotTop = rows[cg].baseTop;
-        const slotBottom = slotTop + dnd.gapShift - DND_ROW_GAP;
-        if (localY >= slotTop - 2 && localY <= slotBottom + 2) {
-          return prevTarget;
+        if (isTailBoundaryGap(cg)) {
+          const prevBottom = rows[cg - 1].baseBottom;
+          const nextVisTop = rows[cg].baseTop + dnd.gapShift;
+          if (localY >= prevBottom + 2 && localY <= nextVisTop - 2) {
+            return buildGapTarget(cg, localY, prevTarget);
+          }
+        } else {
+          const slotTop = rows[cg].baseTop;
+          const slotBottom = slotTop + dnd.gapShift - DND_ROW_GAP;
+          if (localY >= slotTop - 2 && localY <= slotBottom + 2) {
+            return prevTarget;
+          }
         }
       }
     }
@@ -1660,7 +1881,7 @@
     // 3. Above first item
     const firstThresh = visTop(0) + (rows[0].type === 'folder' ? rows[0].height * 0.25 : rows[0].height * 0.5);
     if (localY < firstThresh) {
-      return buildGapTarget(0);
+      return buildGapTarget(0, localY, prevTarget);
     }
 
     // 4. Folder INTO zones (middle 50% of current visual position)
@@ -1688,11 +1909,11 @@
       const vt = visTop(i);
       const thresh = vt + (r.type === 'folder' ? r.height * 0.25 : r.height * 0.5);
       if (localY < thresh) {
-        return buildGapTarget(i);
+        return buildGapTarget(i, localY, prevTarget);
       }
     }
 
-    return buildGapTarget(n);
+    return buildGapTarget(n, localY, prevTarget);
   }
 
   function applyDropTargetVisuals(target, force = false) {
@@ -1702,7 +1923,10 @@
 
     // Once dragged away from the initial origin slot, open new target slots to full tile height
     if (!dnd.hasMovedFromOrigin && target) {
-      const leftOrigin = target.mode !== 'gap' || target.gapIndex !== dnd.initialGapIdx;
+      const leftOrigin =
+        target.mode !== 'gap' ||
+        target.gapIndex !== dnd.initialGapIdx ||
+        (target.parentId || null) !== (dnd.initialParentId || null);
       if (leftOrigin) {
         dnd.hasMovedFromOrigin = true;
         dnd.gapShift = dnd.fullGapShift;
@@ -1902,8 +2126,11 @@
 
     const sourceRect = sourceEl.getBoundingClientRect();
     const dRect = drawer.getBoundingClientRect();
+    const listRect = chatListEl.getBoundingClientRect();
     const itemH = Math.max(46, Math.round(sourceRect.height || 50));
     const isMulti = entries.length > 1;
+    const sourceParentId = sourceEl.dataset.parentId || null;
+    const sourceDepth = Number(sourceEl.dataset.depth) || 0;
 
     dnd.active = true;
     dnd.settling = false;
@@ -1912,7 +2139,9 @@
     dnd.hiddenKeys = hiddenKeys;
     dnd.ghostWidth = Math.round(sourceRect.width);
     dnd.ghostHeight = itemH;
+    dnd.listLeft = listRect.left - dRect.left;
     dnd.originLeft = sourceRect.left - dRect.left;
+    dnd.railBaseX = dnd.originLeft;
     dnd.ghostX = dnd.originLeft;
     dnd.ghostY = sourceRect.top - dRect.top;
     dnd.velX = 0;
@@ -1920,6 +2149,7 @@
     dnd.grabOffsetX = dnd.clientX - sourceRect.left;
     dnd.grabOffsetY = dnd.clientY - sourceRect.top;
     dnd.initialGapIdx = initialGapIdx;
+    dnd.initialParentId = sourceParentId;
     dnd.hasMovedFromOrigin = false;
     dnd.fullGapShift = (isMulti ? itemH + 8 : itemH) + DND_ROW_GAP;
     dnd.compressedGapShift = Math.round(itemH * 0.72) + DND_ROW_GAP;
@@ -1959,11 +2189,11 @@
     // Frame-0 instant layout lock: hide dragged items and hold exact 100% slot height with zero jump
     drawer.classList.add('is-dnd-instant');
     drawer.classList.add('is-dragging-items');
-    chatListEl.style.paddingBottom = `${dnd.fullGapShift + 22}px`;
+    chatListEl.style.paddingBottom = `${dnd.fullGapShift * 2 + 28}px`;
 
     measureStaticRows();
     applyGhostTransform();
-    applyDropTargetVisuals(buildGapTarget(initialGapIdx), true);
+    applyDropTargetVisuals(buildInitialGapTarget(initialGapIdx, sourceParentId, sourceDepth), true);
     void chatListEl.offsetHeight;
 
     // Frame 1: enable spring transitions and elastically tuck the vacated hole down to ~72%
@@ -2158,9 +2388,17 @@
     if (gapIdx === 0) {
       slotBaseTop = 0;
     } else if (gapIdx < rows.length) {
-      slotBaseTop = rows[gapIdx].baseTop;
+      if ((finalTarget.depth || 0) > rows[gapIdx].depth) {
+        slotBaseTop = rows[gapIdx - 1].baseBottom + DND_ROW_GAP;
+      } else {
+        slotBaseTop = rows[gapIdx].baseTop;
+      }
     } else if (rows.length > 0) {
-      slotBaseTop = rows[rows.length - 1].baseBottom + DND_ROW_GAP;
+      const lastRow = rows[rows.length - 1];
+      const tailExtra = (finalTarget.depth || 0) < lastRow.depth
+        ? (lastRow.type === 'folder' ? 10 : 21)
+        : 0;
+      slotBaseTop = lastRow.baseBottom + DND_ROW_GAP + tailExtra;
     }
 
     const indentPx = Math.min(finalTarget.depth || 0, 5) * 16;
