@@ -35,8 +35,8 @@
   const newChatBtn = document.getElementById('btn-new-chat');
   const menuBtn = document.getElementById('btn-menu');
 
-  const FALLBACK_FOLDER_ICON = '<svg viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4.2a2 2 0 0 1 1.5.68L12.1 7H19a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7z"></path></svg>';
-  const FALLBACK_FOLDER_OPEN_ICON = '<svg viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4.2a2 2 0 0 1 1.5.68L12.1 7H19a2 2 0 0 1 2 2v1.5H7.2a2 2 0 0 0-1.92 1.44L3.5 18"></path><path d="M3.4 18.2A1.5 1.5 0 0 0 4.85 20h13.5a2 2 0 0 0 1.93-1.48l1.62-6A1.5 1.5 0 0 0 20.45 10.5H7.2a2 2 0 0 0-1.92 1.44l-1.88 6.26z"></path></svg>';
+  const SOLID_FOLDER_ICON = '<svg viewBox="0 0 24 24"><path d="M2 6.5A2.5 2.5 0 0 1 4.5 4h4.15c.72 0 1.4.35 1.82.94l.98 1.38c.2.28.53.45.88.45H19.5A2.5 2.5 0 0 1 22 9.27V17.5a2.5 2.5 0 0 1-2.5 2.5h-15A2.5 2.5 0 0 1 2 17.5Z"/></svg>';
+  const SOLID_FOLDER_OPEN_ICON = '<svg viewBox="0 0 24 24"><path d="M2 6.5A2.5 2.5 0 0 1 4.5 4h4.15c.72 0 1.4.35 1.82.94l.98 1.38c.2.28.53.45.88.45H18.8A2.2 2.2 0 0 1 21 8.97v.53H7.1Q5.15 9.5 4.4 11.3L2 17.06Z"/><path d="M7.9 11h12.95Q22.42 11 21.82 12.45l-2.37 5.7Q18.68 20 16.68 20H4.15Q2.5 20 3.13 18.48l2.49-5.96Q6.25 11 7.9 11Z"/></svg>';
 
   if (!(state.selectedFolderIds instanceof Set)) {
     state.selectedFolderIds = new Set();
@@ -1892,8 +1892,12 @@
     ghost.style.width = `${dnd.ghostWidth}px`;
     const cardWrap = document.createElement('div');
     cardWrap.className = 'dnd-drag-ghost-card';
+    const shadowEl = document.createElement('div');
+    shadowEl.className = 'dnd-drag-ghost-shadow';
+    shadowEl.setAttribute('aria-hidden', 'true');
+    cardWrap.appendChild(shadowEl);
     const clonedRow = sourceEl.cloneNode(true);
-    clonedRow.classList.remove('is-hold-priming', 'is-drag-source', 'is-drop-into');
+    clonedRow.classList.remove('is-hold-priming', 'is-drag-source', 'is-drop-into', 'is-folder-tail');
     clonedRow.style.marginLeft = '0';
     cardWrap.appendChild(clonedRow);
     if (isMulti) {
@@ -2351,6 +2355,7 @@
       const isSelected = isItemSelected(entry.type, entry.id);
       const isExpanded = isFolder && entry.expanded;
       const hasVisibleChildren = Boolean(isFolder && isExpanded && nextEntry && nextEntry.parentId === item.id);
+      const isFolderTail = Boolean(entry.depth > 0 && nextEntry && nextEntry.depth < entry.depth);
 
       const rawColor = typeof item.color === 'string' && item.color.trim() ? item.color.trim() : '';
       const isDarkColor = Boolean(rawColor && APP.modal && typeof APP.modal.isColorDark === 'function' && APP.modal.isColorDark(rawColor));
@@ -2358,6 +2363,7 @@
       const row = document.createElement('div');
       row.className =
         `chat-item${isFolder ? ' is-folder' : ''}${isExpanded ? ' is-expanded' : ''}` +
+        `${isFolderTail ? ' is-folder-tail' : ''}` +
         `${item.pinned ? ' is-pinned' : ''}` +
         `${isActive ? ' active' : ''}${isSelected ? ' selected' : ''}` +
         `${rawColor ? ' has-color' : ''}${isDarkColor ? ' is-dark-color' : ''}`;
@@ -2377,9 +2383,7 @@
       mainArea.className = 'chat-item-main';
 
       if (isFolder) {
-        const folderIconSvg = isExpanded
-          ? (ICONS.folderOpen || FALLBACK_FOLDER_OPEN_ICON)
-          : (ICONS.folder || FALLBACK_FOLDER_ICON);
+        const folderIconSvg = isExpanded ? SOLID_FOLDER_OPEN_ICON : SOLID_FOLDER_ICON;
         mainArea.innerHTML = `
           <div class="chat-folder-icon" aria-hidden="true">${folderIconSvg}</div>
           <div class="chat-item-text">

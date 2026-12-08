@@ -3807,6 +3807,10 @@
         box-shadow 0.16s ease;
     }
 
+    .chat-item.is-folder-tail {
+      margin-bottom: 10px;
+    }
+
     .chat-item.active { background-color: var(--menu-bg); }
     .chat-item.selected { background-color: var(--surface-composer); }
     .chat-item.selected .chat-item-meta { color: var(--text-level); }
@@ -3921,8 +3925,8 @@
     .chat-item.is-folder .chat-item-main {
       flex-direction: row;
       align-items: center;
-      gap: 9px;
-      padding: 0 6px 0 4px;
+      gap: 10px;
+      padding: 0 6px 0 2px;
     }
 
     .chat-item-text {
@@ -3945,59 +3949,40 @@
     }
 
     .chat-folder-icon {
-      width: 40px;
+      width: 44px;
       height: var(--history-row-h, 52px);
       border-radius: 0;
       flex-shrink: 0;
       background-color: transparent;
-      color: #a8acb5;
+      color: var(--menu-dark);
       display: inline-flex;
       align-items: center;
       justify-content: center;
-      transition: color 0.16s ease, opacity 0.16s ease;
+      transition: color 0.16s ease;
     }
 
     .chat-item.is-folder.is-expanded .chat-folder-icon,
     .chat-item.is-folder.selected .chat-folder-icon {
       background-color: transparent;
-      color: #c2c6cf;
+      color: var(--menu-dark);
     }
 
     .chat-folder-icon svg {
-      width: 36px;
-      height: 36px;
-      stroke: currentColor;
+      width: 44px;
+      height: 44px;
+      stroke: none;
       fill: currentColor;
-      fill-opacity: 0.14;
-      stroke-width: 1.05;
-      stroke-linecap: round;
-      stroke-linejoin: round;
-      transition: opacity 0.16s ease, fill-opacity 0.16s ease;
+      fill-opacity: 1;
     }
 
     .chat-item.is-folder.has-color .chat-folder-icon,
     .chat-item.is-folder.has-color.is-expanded .chat-folder-icon,
-    .chat-item.is-folder.has-color.selected .chat-folder-icon {
-      background-color: transparent;
-      color: var(--chat-color);
-    }
-
-    .chat-item.is-folder.has-color .chat-folder-icon svg {
-      opacity: 0.88;
-      fill-opacity: 0.22;
-    }
-
+    .chat-item.is-folder.has-color.selected .chat-folder-icon,
     .chat-item.is-folder.has-color.is-dark-color .chat-folder-icon,
     .chat-item.is-folder.has-color.is-dark-color.is-expanded .chat-folder-icon,
     .chat-item.is-folder.has-color.is-dark-color.selected .chat-folder-icon {
       background-color: transparent;
       color: var(--chat-color);
-      color: color-mix(in srgb, var(--chat-color) 78%, #d2d6df);
-    }
-
-    .chat-item.is-folder.has-color.is-dark-color .chat-folder-icon svg {
-      opacity: 0.94;
-      fill-opacity: 0.34;
     }
 
     /* ==========================================================================
@@ -4082,6 +4067,8 @@
       pointer-events: none;
       will-change: transform, opacity;
       transform-origin: center center;
+      -webkit-backface-visibility: hidden;
+      backface-visibility: hidden;
     }
 
     .dnd-drag-ghost.is-settling {
@@ -4105,33 +4092,56 @@
 
     .dnd-drag-ghost-card {
       position: relative;
+      isolation: isolate;
       border-radius: 12px;
       transform: scale(1.032);
       animation: dndGhostLift 0.26s cubic-bezier(0.22, 1.24, 0.36, 1);
-      box-shadow:
-        0 14px 26px -4px rgba(0, 0, 0, 0.76),
-        0 4px 10px -1px rgba(0, 0, 0, 0.52);
-      transition:
-        transform 0.21s cubic-bezier(0.22, 1.12, 0.36, 1),
-        box-shadow 0.2s ease;
+      -webkit-backface-visibility: hidden;
+      backface-visibility: hidden;
+      transition: transform 0.21s cubic-bezier(0.22, 1.12, 0.36, 1);
     }
 
-    .dnd-drag-ghost.is-folder-ghost .dnd-drag-ghost-card {
-      background-color: rgba(18, 19, 23, 0.92);
+    /* Dedicated inset black shadow caster behind opaque card face eliminates WebKit subpixel bottom-edge slit */
+    .dnd-drag-ghost-shadow {
+      position: absolute;
+      inset: 1px;
+      z-index: 1;
+      border-radius: 11px;
+      background-color: #000000;
+      pointer-events: none;
+      box-shadow:
+        0 14px 26px -2px rgba(0, 0, 0, 0.96),
+        0 7px 14px 0px rgba(0, 0, 0, 0.86),
+        0 2px 6px 1px rgba(0, 0, 0, 0.74);
+      transition:
+        box-shadow 0.2s ease,
+        opacity 0.2s ease;
+    }
+
+    .dnd-drag-ghost.is-folder-ghost .chat-item {
+      background-color: #121317 !important;
     }
 
     .dnd-drag-ghost.is-settling .dnd-drag-ghost-card {
       animation: none;
       transform: scale(1);
+    }
+
+    .dnd-drag-ghost.is-settling .dnd-drag-ghost-shadow {
+      opacity: 0;
       box-shadow:
-        0 2px 6px -1px rgba(0, 0, 0, 0.22);
+        0 2px 6px 0px rgba(0, 0, 0, 0.22);
     }
 
     .dnd-drag-ghost.is-settling-into .dnd-drag-ghost-card {
       animation: none;
       transform: scale(0.84);
+    }
+
+    .dnd-drag-ghost.is-settling-into .dnd-drag-ghost-shadow {
+      opacity: 0;
       box-shadow:
-        0 4px 12px -2px rgba(0, 0, 0, 0.34);
+        0 4px 12px -1px rgba(0, 0, 0, 0.34);
     }
 
     .dnd-drag-ghost.is-multi .dnd-drag-ghost-card::before,
@@ -4141,7 +4151,7 @@
       inset: 0;
       border-radius: inherit;
       background-color: var(--menu-bg);
-      box-shadow: 0 6px 14px -2px rgba(0, 0, 0, 0.48);
+      box-shadow: 0 6px 14px -1px rgba(0, 0, 0, 0.62);
       pointer-events: none;
     }
 
@@ -4158,7 +4168,10 @@
     }
 
     .dnd-drag-ghost .chat-item {
+      position: relative;
+      z-index: 2;
       margin-left: 0 !important;
+      margin-bottom: 0 !important;
       transform: none !important;
       opacity: 1 !important;
       transition: none !important;
@@ -4166,6 +4179,7 @@
 
     .dnd-ghost-badge {
       position: absolute;
+      z-index: 3;
       top: -8px;
       right: -8px;
       min-width: 24px;
