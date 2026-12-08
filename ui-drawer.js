@@ -36,7 +36,7 @@
   const menuBtn = document.getElementById('btn-menu');
 
   const SOLID_FOLDER_ICON = '<svg viewBox="0 0 24 24"><path d="M2 6.5A2.5 2.5 0 0 1 4.5 4h4.15c.72 0 1.4.35 1.82.94l.98 1.38c.2.28.53.45.88.45H19.5A2.5 2.5 0 0 1 22 9.27V17.5a2.5 2.5 0 0 1-2.5 2.5h-15A2.5 2.5 0 0 1 2 17.5Z"/></svg>';
-  const SOLID_FOLDER_OPEN_ICON = '<svg viewBox="0 0 24 24"><path d="M2 6.5A2.5 2.5 0 0 1 4.5 4h4.15c.72 0 1.4.35 1.82.94l.98 1.38c.2.28.53.45.88.45H18.8A2.2 2.2 0 0 1 21 8.97v.53H7.1Q5.15 9.5 4.4 11.3L2 17.06Z"/><path d="M7.9 11h12.95Q22.42 11 21.82 12.45l-2.37 5.7Q18.68 20 16.68 20H4.15Q2.5 20 3.13 18.48l2.49-5.96Q6.25 11 7.9 11Z"/></svg>';
+  const SOLID_FOLDER_OPEN_ICON = '<svg viewBox="0 0 24 24"><path d="M2 6.5A2.5 2.5 0 0 1 4.5 4h4.15c.72 0 1.4.35 1.82.94l.98 1.38c.2.28.53.45.88.45H18.8A2.2 2.2 0 0 1 21 8.97v.53H7.1Q5.15 9.5 4.4 11.3L2 17.06Z"/><path d="M7.35 10.4h13.4Q22.35 10.4 21.75 11.84l-2.8 6.72Q18.35 20 16.75 20H3.35Q1.75 20 2.35 18.56l2.8-6.72Q5.75 10.4 7.35 10.4Z"/></svg>';
 
   if (!(state.selectedFolderIds instanceof Set)) {
     state.selectedFolderIds = new Set();
@@ -1023,13 +1023,22 @@
     });
   }
 
+  const DEFAULT_FOLDER_COLOR = '#1e1f24';
+  const DEFAULT_CHAT_COLOR = '#15161a';
+
   if (drawerFabColorBtn) {
     drawerFabColorBtn.addEventListener('click', async () => {
       if (state.micState !== 'idle') return;
       const selected = getSelectedEntriesInOrder();
       if (selected.length === 0 || !APP.modal || typeof APP.modal.openColorPicker !== 'function') return;
 
-      const normalizedColors = selected.map((e) => (typeof e.item.color === 'string' ? e.item.color.trim().toLowerCase() : ''));
+      const getEffectiveColor = (entry) => {
+        const raw = typeof entry.item.color === 'string' ? entry.item.color.trim().toLowerCase() : '';
+        if (raw) return raw;
+        return entry.type === 'folder' ? DEFAULT_FOLDER_COLOR : DEFAULT_CHAT_COLOR;
+      };
+
+      const normalizedColors = selected.map(getEffectiveColor);
       const allSameColor = normalizedColors.every((col) => col === normalizedColors[0]);
       const pickerOpts = {
         title: selected.length > 1
@@ -1037,15 +1046,18 @@
           : (selected[0].type === 'folder' ? 'Folder Color' : 'Chat Color')
       };
       if (allSameColor) {
-        pickerOpts.value = selected[0].item.color || '';
+        pickerOpts.value = normalizedColors[0];
       }
 
       const picked = await APP.modal.openColorPicker(pickerOpts);
       if (typeof picked !== 'string') return;
 
-      const nextColor = picked.trim() || null;
+      const pickedTrim = picked.trim();
+      const pickedLower = pickedTrim.toLowerCase();
       let foldersTouched = false;
       selected.forEach((entry) => {
+        const defaultHex = entry.type === 'folder' ? DEFAULT_FOLDER_COLOR : DEFAULT_CHAT_COLOR;
+        const nextColor = (!pickedLower || pickedLower === defaultHex) ? null : pickedTrim;
         if ((entry.item.color || null) !== nextColor) {
           entry.item.color = nextColor;
           if (entry.type === 'folder') {

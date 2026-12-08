@@ -29,7 +29,8 @@
   const CONFIRM_SAVE_FIELD_TYPES = new Set(['presetName', 'chatTitle', 'folderName', 'personaName']);
 
   const CHAT_COLOR_PALETTE = Object.freeze([
-    { value: '', label: 'Default', isDefault: true },
+    { value: '#1e1f24', label: 'Base Gray' },
+    { value: '#15161a', label: 'Dark Gray', isDefault: true },
     { value: '#f3d250', label: 'Yellow' },
     { value: '#f4a259', label: 'Apricot' },
     { value: '#eb7a72', label: 'Coral' },
@@ -39,7 +40,6 @@
     { value: '#6ec3e8', label: 'Sky' },
     { value: '#67cdb8', label: 'Mint' },
     { value: '#8fd175', label: 'Sage' },
-    { value: '#d5d86c', label: 'Pear' },
     { value: '#cfb59b', label: 'Sand' }
   ]);
   const TEXTAREA_MIN_H = 132;
@@ -632,7 +632,9 @@
         : (item || { value: '', label: 'Default', isDefault: true });
       const val = typeof entry.value === 'string' ? entry.value.trim() : '';
       const isDef = Boolean(entry.isDefault || !val);
-      const isSelected = normalizedCurrent !== null && val.toLowerCase() === normalizedCurrent;
+      const isSelected =
+        normalizedCurrent !== null &&
+        (val.toLowerCase() === normalizedCurrent || (normalizedCurrent === '' && isDef));
 
       const btn = document.createElement('button');
       btn.type = 'button';
