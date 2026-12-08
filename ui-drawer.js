@@ -756,6 +756,9 @@
       startStatsTickTimer();
     }
     renderChatList();
+    if (drawerPanelScroll) {
+      void drawerPanelScroll.scrollHeight;
+    }
   }
 
   function closeDrawer() {
@@ -1592,6 +1595,65 @@
     return true;
   }
 
+  function clampGapTargetForPinnedZone(target) {
+    if (!target || target.mode !== 'gap' || dnd.dragEntries.length === 0) return target;
+    const rows = dnd.staticRows;
+    const n = rows.length;
+    if (n === 0) return target;
+
+    const pid = target.parentId || null;
+    let lastPinnedIdx = -1;
+    for (let i = 0; i < n; i++) {
+      if ((rows[i].parentId || null) === pid && rows[i].pinned) {
+        lastPinnedIdx = i;
+      }
+    }
+    if (lastPinnedIdx === -1) return target;
+
+    const pinnedDepth = rows[lastPinnedIdx].depth;
+    let boundaryIdx = lastPinnedIdx + 1;
+    while (boundaryIdx < n && rows[boundaryIdx].depth > pinnedDepth) {
+      boundaryIdx += 1;
+    }
+
+    const buildBoundaryGap = () => {
+      if (boundaryIdx < n && (rows[boundaryIdx].parentId || null) === pid) {
+        return {
+          mode: 'gap',
+          gapIndex: boundaryIdx,
+          parentId: pid,
+          depth: pinnedDepth,
+          refType: rows[boundaryIdx].type,
+          refId: rows[boundaryIdx].id,
+          position: 'before'
+        };
+      }
+      return {
+        mode: 'gap',
+        gapIndex: boundaryIdx,
+        parentId: pid,
+        depth: pinnedDepth,
+        refType: rows[lastPinnedIdx].type,
+        refId: rows[lastPinnedIdx].id,
+        position: 'after'
+      };
+    };
+
+    const hasUnpinnedDragged = dnd.dragEntries.some((e) => !Boolean(e.item && e.item.pinned));
+    if (hasUnpinnedDragged) {
+      if (target.gapIndex < boundaryIdx) {
+        return buildBoundaryGap();
+      }
+      return target;
+    }
+
+    // All dragged items are pinned: keep them within the pinned zone of this container
+    if (target.gapIndex > boundaryIdx) {
+      return buildBoundaryGap();
+    }
+    return target;
+  }
+
   function getTargetShiftFrom(target) {
     if (!target) return null;
     if (target.mode === 'gap') return target.gapIndex;
@@ -1872,23 +1934,24 @@
     if (prevTarget && prevTarget.mode === 'gap') {
       const cg = prevTarget.gapIndex;
       if (cg === 0) {
-        if (localY <= dnd.gapShift - DND_ROW_GAP + 2) return prevTarget;
+        if (localY <= dnd.gapShift - DND_ROW_GAP + 2) return clampGapTargetForPinnedZone(prevTarget);
       } else if (cg === n) {
         if (localY >= rows[n - 1].baseBottom + 2) {
-          return isTailBoundaryGap(n) ? buildGapTarget(n, localY, prevTarget) : prevTarget;
+          const next = isTailBoundaryGap(n) ? buildGapTarget(n, localY, prevTarget) : prevTarget;
+          return clampGapTargetForPinnedZone(next);
         }
       } else if (cg > 0 && cg < n) {
         if (isTailBoundaryGap(cg)) {
           const prevBottom = rows[cg - 1].baseBottom;
           const nextVisTop = rows[cg].baseTop + dnd.gapShift;
           if (localY >= prevBottom + 2 && localY <= nextVisTop - 2) {
-            return buildGapTarget(cg, localY, prevTarget);
+            return clampGapTargetForPinnedZone(buildGapTarget(cg, localY, prevTarget));
           }
         } else {
           const slotTop = rows[cg].baseTop;
           const slotBottom = slotTop + dnd.gapShift - DND_ROW_GAP;
           if (localY >= slotTop - 2 && localY <= slotBottom + 2) {
-            return prevTarget;
+            return clampGapTargetForPinnedZone(prevTarget);
           }
         }
       }
@@ -1897,7 +1960,7 @@
     // 3. Above first item
     const firstThresh = visTop(0) + (rows[0].type === 'folder' ? rows[0].height * 0.25 : rows[0].height * 0.5);
     if (localY < firstThresh) {
-      return buildGapTarget(0, localY, prevTarget);
+      return clampGapTargetForPinnedZone(buildGapTarget(0, localY, prevTarget));
     }
 
     // 4. Folder INTO zones (middle 50% of current visual position)
@@ -1925,11 +1988,11 @@
       const vt = visTop(i);
       const thresh = vt + (r.type === 'folder' ? r.height * 0.25 : r.height * 0.5);
       if (localY < thresh) {
-        return buildGapTarget(i, localY, prevTarget);
+        return clampGapTargetForPinnedZone(buildGapTarget(i, localY, prevTarget));
       }
     }
 
-    return buildGapTarget(n, localY, prevTarget);
+    return clampGapTargetForPinnedZone(buildGapTarget(n, localY, prevTarget));
   }
 
   function applyDropTargetVisuals(target, force = false) {
@@ -2289,7 +2352,7 @@
       return;
     }
 
-    // Gap drop: insert cleanly at target.position in targetParentId and sync pinned state to drop zone
+    // Gap drop: insert cleanly at target.position in targetParentId without auto-changing pinned state
     const targetParentId = target.parentId || null;
     if (targetParentId && !canDropIntoFolder(targetParentId)) return;
 
@@ -2306,35 +2369,21 @@
       }
     }
 
-    const prevSib = insertIdx > 0 ? remainingTarget[insertIdx - 1] : null;
-    const nextSib = insertIdx < remainingTarget.length ? remainingTarget[insertIdx] : null;
-
-    let targetPinned;
-    if (prevSib && prevSib.pinned && nextSib && nextSib.pinned) {
-      targetPinned = true;
-    } else if (prevSib && !prevSib.pinned && nextSib && !nextSib.pinned) {
-      targetPinned = false;
-    } else if (!prevSib && nextSib) {
-      targetPinned = Boolean(nextSib.pinned);
-    } else if (prevSib && !nextSib) {
-      targetPinned = false;
-    } else if (prevSib && prevSib.pinned && nextSib && !nextSib.pinned) {
-      targetPinned = moving.every((e) => Boolean(e.item.pinned));
-    } else {
-      targetPinned = false;
+    const pinnedCountInTarget = remainingTarget.filter((e) => Boolean(e.pinned)).length;
+    const hasUnpinnedMoving = moving.some((e) => !Boolean(e.item && e.item.pinned));
+    if (hasUnpinnedMoving && insertIdx < pinnedCountInTarget) {
+      insertIdx = pinnedCountInTarget;
     }
 
     moving.forEach((e) => {
       if (e.type === 'folder') {
-        if ((e.item.parentId || null) !== targetParentId || Boolean(e.item.pinned) !== targetPinned) {
+        if ((e.item.parentId || null) !== targetParentId) {
           e.item.parentId = targetParentId;
-          e.item.pinned = targetPinned;
           foldersTouched = true;
         }
       } else {
-        const changed = (e.item.folderId || null) !== targetParentId || Boolean(e.item.pinned) !== targetPinned;
+        const changed = (e.item.folderId || null) !== targetParentId;
         e.item.folderId = targetParentId;
-        e.item.pinned = targetPinned;
         if (changed) persistChat(e.item);
       }
     });
@@ -2564,6 +2613,12 @@
     if (dragSelect.active) endDragSelect();
     if (dnd.pending || dnd.active) cancelDndSession();
   });
+
+  if (drawerPanelScroll) {
+    drawerPanelScroll.addEventListener('scroll', () => {
+      if (dnd.pending) clearDndPending();
+    }, { passive: true });
+  }
 
   if (drawer) {
     drawer.addEventListener('touchmove', (e) => {

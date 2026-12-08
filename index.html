@@ -2404,7 +2404,12 @@
     }
 
     .fab-cluster.is-expanded:not([data-fab-dir="static"]) .fab-sat:disabled {
-      opacity: 0.36;
+      opacity: 1;
+      background-color: #1c1d22;
+      color: #555964;
+      box-shadow:
+        inset 0 0 0 1px rgba(255, 255, 255, 0.06),
+        0 6px 16px rgba(0, 0, 0, 0.55);
       pointer-events: none;
     }
 
@@ -3668,7 +3673,16 @@
 
     .drawer-panel-scroll {
       gap: 12px;
-      padding-bottom: calc(var(--voice-close-bottom) + var(--voice-close-size) * 2.2);
+      overflow-y: scroll;
+      padding-bottom: 0;
+    }
+
+    .drawer-panel-scroll::after {
+      content: "";
+      display: block;
+      flex: 0 0 calc(var(--voice-close-bottom) + var(--voice-close-size) * 2.2);
+      width: 100%;
+      pointer-events: none;
     }
 
     .drawer-accordions-group {
