@@ -1817,6 +1817,7 @@
     const frag = document.createDocumentFragment();
     let pendingEditTa = null;
     let pendingEditAutoGrow = null;
+    let hasSeenUserMsg = false;
 
     chat.messages.forEach((msg) => {
       const block = document.createElement('article');
@@ -2218,35 +2219,45 @@
         actions.appendChild(editBtn);
       }
 
-      const retryBtn = document.createElement('button');
-      retryBtn.className = 'msg-icon-btn';
-      retryBtn.setAttribute('aria-label', 'Повторить запрос');
-      retryBtn.innerHTML = ICONS.retry;
-      retryBtn.addEventListener('click', (e) => {
-        e.stopPropagation();
-        if (state.micState !== 'idle') return;
-        const isUserMsg = msg.role === 'user';
-        const doRetry = () => {
+      const canRetry = msg.role === 'user' || hasSeenUserMsg;
+      if (canRetry) {
+        const retryBtn = document.createElement('button');
+        retryBtn.className = 'msg-icon-btn';
+        retryBtn.setAttribute('aria-label', 'Повторить запрос');
+        retryBtn.innerHTML = ICONS.retry;
+        retryBtn.addEventListener('click', (e) => {
+          e.stopPropagation();
           if (state.micState !== 'idle') return;
-          if (isUserMsg) {
-            APP.chat.retryUser(msg.id);
+          const isUserMsg = msg.role === 'user';
+          const doRetry = () => {
+            if (state.micState !== 'idle') return;
+            if (isUserMsg) {
+              APP.chat.retryUser(msg.id);
+            } else {
+              APP.chat.retryAssistant(msg.id);
+            }
+          };
+          if (APP.ui && APP.ui.confirm) {
+            APP.ui.confirm({
+              title: isUserMsg ? 'Resend message?' : 'Regenerate response?',
+              confirmLabel: isUserMsg ? 'Resend' : 'Regenerate',
+              cancelLabel: 'Cancel',
+              danger: false,
+              onConfirm: doRetry
+            });
           } else {
-            APP.chat.retryAssistant(msg.id);
+            doRetry();
           }
-        };
-        if (APP.ui && APP.ui.confirm) {
-          APP.ui.confirm({
-            title: isUserMsg ? 'Resend message?' : 'Regenerate response?',
-            confirmLabel: isUserMsg ? 'Resend' : 'Regenerate',
-            cancelLabel: 'Cancel',
-            danger: false,
-            onConfirm: doRetry
-          });
-        } else {
-          doRetry();
-        }
-      });
-      actions.appendChild(retryBtn);
+        });
+        actions.appendChild(retryBtn);
+      }
+
+      if (
+        msg.role === 'user' &&
+        ((msg.text || '').trim() || (Array.isArray(msg.attachments) && msg.attachments.length > 0))
+      ) {
+        hasSeenUserMsg = true;
+      }
 
       actions.appendChild(copyBtn);
       actions.appendChild(delBtn);
@@ -2277,7 +2288,13 @@
         if (frozenSavedScrollTop !== null) {
           setFeedScrollInstant(frozenSavedScrollTop);
         } else {
-          const y = setFeedScrollInstant(chatFeed.scrollHeight);
+          const isOpeningAssistantPost =
+            chat.messages.length === 1 &&
+            chat.messages[0] &&
+            chat.messages[0].role === 'assistant' &&
+            !chat.messages[0].streaming &&
+            !chat.messages[0].liveThinking;
+          const y = setFeedScrollInstant(isOpeningAssistantPost ? 0 : chatFeed.scrollHeight);
           recordChatScrollPosition(chat.id, y, false);
         }
       } else if (sameChat) {

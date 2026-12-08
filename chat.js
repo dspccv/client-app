@@ -1185,18 +1185,31 @@
       type: 'function',
       function: {
         name: 'create_chat',
-        description: 'Create a new chat only when explicitly asked to save/move/extract text, OCR, or a summary into a separate chat.',
+        description: 'Create a new chat only when explicitly asked to save/move/extract a post, text, OCR, summary, several posts, or the whole chat into a separate chat.',
         parameters: {
           type: 'object',
           properties: {
             title: { type: 'string', description: 'Short title; fix typos/STT errors.' },
-            content: { type: 'string', description: 'Clean first-message text.' },
+            content: { type: 'string', description: 'Clean Markdown text when saving a single post, note, OCR, or summary; saved as the opening assistant post preserving formatting.' },
+            messages: {
+              type: 'array',
+              description: 'Ordered messages when saving multiple posts or selected dialogue turns; strictly preserve original user/assistant roles.',
+              items: {
+                type: 'object',
+                properties: {
+                  role: { type: 'string', enum: ['user', 'assistant'] },
+                  content: { type: 'string' }
+                },
+                required: ['role', 'content']
+              }
+            },
+            copy_current_chat: { type: 'boolean', description: 'Set true ONLY when asked to save/copy the entire current chat verbatim with original roles and formatting.' },
             pinned: { type: 'boolean', description: 'Pin chat if requested.' },
             color: { type: 'string', description: 'Badge color if requested.' },
             folder_path: { type: 'string', description: 'Folder path if requested.' },
             reply: { type: 'string', description: '1-sentence confirmation in active persona tone.' }
           },
-          required: ['title', 'content']
+          required: ['title']
         }
       }
     }
@@ -1475,7 +1488,7 @@
     ];
 
     if (historyAccess === 'read_write') {
-      lines.push('2. History: READ_WRITE. On explicit request to save/extract into a new chat, call create_chat (clean title/content, 1-sentence reply).');
+      lines.push('2. History: READ_WRITE. On explicit request to save/extract into a new chat, call create_chat (clean title, 1-sentence reply): use content for a single post/summary/OCR (saved as opening assistant post with Markdown), messages[] for several posts (never alter original user/assistant roles), or copy_current_chat=true for the whole chat.');
     } else if (historyAccess === 'read') {
       lines.push('2. History: READ_ONLY. Refuse chat/folder edits and tell user to enable Read & Write in Settings.');
     } else {
@@ -1514,25 +1527,125 @@
     } catch (_) {}
 
     // Tolerant fallback for slightly truncated JSON strings (e.g. long OCR hit token limit)
+    const decodeJsonEscaped = (raw) => {
+      try {
+        return JSON.parse(`"${raw}"`);
+      } catch (_) {
+        return raw.replace(/\\n/g, '\n').replace(/\\"/g, '"');
+      }
+    };
     const extractJsonStrField = (key) => {
       const m = s.match(new RegExp(`"${key}"\\s*:\\s*"((?:[^"\\\\]|\\\\.)*)(?:"|$)`));
-      if (!m) return '';
-      try {
-        return JSON.parse(`"${m[1]}"`);
-      } catch (_) {
-        return m[1].replace(/\\n/g, '\n').replace(/\\"/g, '"');
-      }
+      return m ? decodeJsonEscaped(m[1]) : '';
     };
     const title = extractJsonStrField('title');
     const content = extractJsonStrField('content');
     const reply = extractJsonStrField('reply');
-    if (title || content) {
-      return { title, content, reply };
+    const copyCurrentChat = /"copy_current_chat"\s*:\s*true\b/i.test(s);
+    const messages = [];
+    const msgPairRe = /\{\s*"role"\s*:\s*"(user|assistant)"\s*,\s*"content"\s*:\s*"((?:[^"\\]|\\.)*)"\s*\}/g;
+    let mm;
+    while ((mm = msgPairRe.exec(s)) !== null) {
+      messages.push({ role: mm[1], content: decodeJsonEscaped(mm[2]) });
+    }
+    if (title || content || copyCurrentChat || messages.length > 0) {
+      const out = { title, content, reply };
+      if (copyCurrentChat) out.copy_current_chat = true;
+      if (messages.length > 0) out.messages = messages;
+      return out;
     }
     return null;
   }
 
-  function executeWorkspaceToolCall(tc) {
+  function buildSavedChatMessage(role, rawText, modelLabel, now, idx, baseTs) {
+    const cleanText = stripAttControlTags(sanitizeTextForLlmHistory(String(rawText || '')), false);
+    if (!cleanText) return null;
+    const ts = formatCompactTimestamp(now);
+    const rand = Math.floor(Math.random() * 1000);
+    if (role === 'user') {
+      return {
+        id: `u-${baseTs + idx}-${rand}`,
+        role: 'user',
+        timestamp: ts,
+        collapsed: false,
+        text: cleanText
+      };
+    }
+    const html = APP.feed && typeof APP.feed.renderMarkdown === 'function'
+      ? APP.feed.renderMarkdown(cleanText, false)
+      : '';
+    return {
+      id: `a-${baseTs + idx}-${rand}`,
+      role: 'assistant',
+      model: modelLabel || state.modelLabel || undefined,
+      timestamp: ts,
+      collapsed: false,
+      isError: false,
+      plainText: cleanText,
+      html,
+      images: [],
+      citations: []
+    };
+  }
+
+  function cloneMessagesFromSourceChat(sourceChat, sourceExcludeMsgId, baseTs) {
+    if (!sourceChat || !Array.isArray(sourceChat.messages) || sourceChat.messages.length === 0) return [];
+    const eligible = sourceChat.messages.filter((m) => m && m.id !== sourceExcludeMsgId && !m.isError);
+    if (eligible.length === 0) return [];
+
+    // Exclude the trailing user message that just asked to save the chat when prior history exists
+    const sliced = eligible.length > 1 && eligible[eligible.length - 1].role === 'user'
+      ? eligible.slice(0, -1)
+      : eligible.slice();
+
+    const cloned = [];
+    for (let i = 0; i < sliced.length; i++) {
+      const m = sliced[i];
+      const rand = Math.floor(Math.random() * 1000);
+      if (m.role === 'user') {
+        const atts = Array.isArray(m.attachments) && m.attachments.length > 0
+          ? JSON.parse(JSON.stringify(m.attachments))
+          : undefined;
+        const txt = typeof m.text === 'string' ? m.text : '';
+        if (!txt.trim() && !atts) continue;
+        cloned.push({
+          id: `u-${baseTs + i}-${rand}`,
+          role: 'user',
+          timestamp: m.timestamp || formatCompactTimestamp(new Date()),
+          collapsed: false,
+          text: txt,
+          attachments: atts
+        });
+      } else if (m.role === 'assistant') {
+        const cleanPlain = stripAttControlTags(String(m.plainText || ''), false);
+        const imgs = Array.isArray(m.images) && m.images.length > 0
+          ? JSON.parse(JSON.stringify(m.images))
+          : [];
+        const cits = Array.isArray(m.citations) && m.citations.length > 0
+          ? JSON.parse(JSON.stringify(m.citations))
+          : [];
+        if (!cleanPlain && imgs.length === 0) continue;
+        const html = APP.feed && typeof APP.feed.renderMarkdown === 'function'
+          ? APP.feed.renderMarkdown(cleanPlain, false)
+          : (typeof m.html === 'string' ? m.html : '');
+        cloned.push({
+          id: `a-${baseTs + i}-${rand}`,
+          role: 'assistant',
+          model: m.model || state.modelLabel || undefined,
+          timestamp: m.timestamp || formatCompactTimestamp(new Date()),
+          collapsed: false,
+          isError: false,
+          plainText: cleanPlain,
+          html,
+          images: imgs,
+          citations: cits
+        });
+      }
+    }
+    return cloned;
+  }
+
+  function executeWorkspaceToolCall(tc, sourceChat = null, sourceExcludeMsgId = null, capturedModelLabel = '') {
     const fnName = tc && tc.name ? String(tc.name).trim() : '';
     if (fnName !== 'create_chat') {
       return { ok: false, message: `Неизвестная команда: ${fnName || 'tool'}` };
@@ -1553,12 +1666,37 @@
 
     const rawTitle = String(args.title || '').replace(/[\r\n]+/g, ' ').replace(/\s+/g, ' ').trim();
     const cleanTitle = rawTitle.replace(/^["«“']+|["»”']+$/g, '').trim().slice(0, 80) || 'Новый чат';
-    const cleanContent = sanitizeTextForLlmHistory(String(args.content || ''));
-    if (!cleanContent) {
+
+    const now = new Date();
+    const baseTs = now.getTime();
+    const modelLabel = capturedModelLabel || state.modelLabel || '';
+    let builtMessages = [];
+
+    if (args.copy_current_chat === true && sourceChat) {
+      builtMessages = cloneMessagesFromSourceChat(sourceChat, sourceExcludeMsgId, baseTs);
+    }
+
+    if (builtMessages.length === 0 && Array.isArray(args.messages) && args.messages.length > 0) {
+      for (let i = 0; i < args.messages.length; i++) {
+        const item = args.messages[i];
+        if (!item || typeof item !== 'object') continue;
+        const rawRole = String(item.role || '').toLowerCase().trim();
+        const normRole = rawRole === 'user' ? 'user' : 'assistant';
+        const rawBody = item.content !== undefined ? item.content : item.text;
+        const built = buildSavedChatMessage(normRole, rawBody, modelLabel, now, i, baseTs);
+        if (built) builtMessages.push(built);
+      }
+    }
+
+    if (builtMessages.length === 0 && typeof args.content === 'string' && args.content.trim()) {
+      const singlePost = buildSavedChatMessage('assistant', args.content, modelLabel, now, 0, baseTs);
+      if (singlePost) builtMessages.push(singlePost);
+    }
+
+    if (builtMessages.length === 0) {
       return { ok: false, message: 'Пустой текст — чат не создан.' };
     }
 
-    const now = new Date();
     const dateLabel = formatAbsoluteChatDate(now);
     const cleanColor = typeof args.color === 'string' && args.color.trim() ? args.color.trim().slice(0, 32) : null;
     const folderPath = typeof args.folder_path === 'string' && args.folder_path.trim() ? args.folder_path.trim().slice(0, 120) : '';
@@ -1570,15 +1708,7 @@
       color: cleanColor,
       folderId: null,
       meta: folderPath ? { requestedFolderPath: folderPath } : undefined,
-      messages: [
-        {
-          id: 'u-' + Date.now() + '-' + Math.floor(Math.random() * 1000),
-          role: 'user',
-          timestamp: formatCompactTimestamp(now),
-          collapsed: false,
-          text: cleanContent
-        }
-      ]
+      messages: builtMessages
     });
 
     state.chats.unshift(newChat);
@@ -1724,6 +1854,44 @@
         if (txt) out.push({ role: 'assistant', content: txt });
       }
     }
+
+    // Normalize non-system dialogue for strict user-first & alternating-role APIs (Gemini/Anthropic/OpenRouter).
+    // Applied strictly to outgoing API payload — never mutates IndexedDB or UI.
+    const firstNonSysIdx = out.length > 0 && out[0].role === 'system' ? 1 : 0;
+    const mergeSameRoleContent = (prevContent, nextContent) => {
+      if (typeof prevContent === 'string' && typeof nextContent === 'string') {
+        return `${prevContent}\n\n${nextContent}`;
+      }
+      const toParts = (c) => (
+        typeof c === 'string'
+          ? (c ? [{ type: 'text', text: c }] : [])
+          : (Array.isArray(c) ? c.slice() : [])
+      );
+      const mergedParts = toParts(prevContent).concat(toParts(nextContent));
+      return mergedParts.every((p) => p && p.type === 'text')
+        ? mergedParts.map((p) => p.text).join('\n\n')
+        : mergedParts;
+    };
+
+    const normalizedTail = [];
+    for (let i = firstNonSysIdx; i < out.length; i++) {
+      const msg = out[i];
+      const prev = normalizedTail.length > 0 ? normalizedTail[normalizedTail.length - 1] : null;
+      if (prev && prev.role === msg.role) {
+        prev.content = mergeSameRoleContent(prev.content, msg.content);
+      } else {
+        normalizedTail.push(msg);
+      }
+    }
+
+    if (normalizedTail.length > 0 && normalizedTail[0].role === 'assistant') {
+      normalizedTail.unshift({
+        role: 'user',
+        content: '[Saved context]'
+      });
+    }
+
+    out.splice(firstNonSysIdx, out.length - firstNonSysIdx, ...normalizedTail);
 
     // Append invisible ephemeral turn-level cues (attachment prompt + active Tag Pack) ONLY to the final user message
     // so system prompt and historical prefix stay 100% cache-identical across voice/Tag Pack changes.
@@ -2438,7 +2606,7 @@
 
       const toolReplies = [];
       collectedCalls.forEach((tc) => {
-        const res = executeWorkspaceToolCall(tc);
+        const res = executeWorkspaceToolCall(tc, chat, aiId, capturedModelLabel);
         if (res && res.ok && res.reply) {
           toolReplies.push(res.reply);
         } else if (res && res.message) {
