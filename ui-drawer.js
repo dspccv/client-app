@@ -451,6 +451,27 @@
     });
   }
 
+  function filterDragEntries(entries) {
+    const selectedFolderSet = new Set(
+      entries.filter((e) => e.type === 'folder').map((e) => e.id)
+    );
+    if (selectedFolderSet.size === 0) return entries.slice();
+    return entries.filter((entry) => {
+      const immediateParent = (entry.type === 'folder' ? entry.item.parentId : entry.item.folderId) || null;
+      return !(immediateParent && selectedFolderSet.has(immediateParent));
+    });
+  }
+
+  function canRenameSelected(selected) {
+    if (!Array.isArray(selected) || selected.length === 0) return false;
+    if (selected.length === 1) return true;
+    const firstParent = (selected[0].type === 'folder' ? selected[0].item.parentId : selected[0].item.folderId) || null;
+    return selected.every((entry) => {
+      const pid = (entry.type === 'folder' ? entry.item.parentId : entry.item.folderId) || null;
+      return pid === firstParent;
+    });
+  }
+
   function getCreationTargetFolderId() {
     if (state.selectedFolderIds.size === 1 && state.selectedChatIds.size === 0) {
       const fid = Array.from(state.selectedFolderIds)[0];
@@ -484,6 +505,11 @@
     const allPinned = selected.length > 0 && selected.every((e) => Boolean(e.item && e.item.pinned));
     if (drawerFabPinBtn) {
       drawerFabPinBtn.setAttribute('aria-label', allPinned ? 'Unpin selected items' : 'Pin selected items');
+    }
+    if (drawerFabRenameBtn) {
+      const canRename = canRenameSelected(selected);
+      drawerFabRenameBtn.disabled = !canRename;
+      drawerFabRenameBtn.setAttribute('aria-disabled', String(!canRename));
     }
   }
 
@@ -719,7 +745,7 @@
 
   function closeDrawer() {
     stopStatsTickTimer();
-    clearFolderAnimState();
+    flushFolderAnim(true);
     cancelDndSession();
     endDragSelect();
     clearAllSelections();
@@ -930,7 +956,7 @@
     drawerFabRenameBtn.addEventListener('click', async () => {
       if (state.micState !== 'idle') return;
       const selected = getSelectedEntriesInOrder();
-      if (selected.length === 0 || !APP.modal || typeof APP.modal.openTextEditor !== 'function') return;
+      if (!canRenameSelected(selected) || !APP.modal || typeof APP.modal.openTextEditor !== 'function') return;
 
       const isMulti = selected.length > 1;
       const single = selected[0];
@@ -1201,6 +1227,13 @@
         });
 
         reindexContainer(pid, nextList);
+        if (pid) {
+          const parentFolder = findFolderById(pid);
+          if (parentFolder) {
+            parentFolder.updatedAt = Date.now();
+            anyFoldersCreated = true;
+          }
+        }
       });
 
       if (anyFoldersCreated) persistFolders();
@@ -1257,242 +1290,6 @@
   function endDragSelect() {
     dragSelect.active = false;
     dragSelect.lastKey = null;
-  }
-
-  /* =========================================================================
-     FOLDER EXPAND / COLLAPSE CASCADE ANIMATION (FLAT-TREE FLIP)
-     ========================================================================= */
-  const FOLDER_TAIL_MARGIN = 10;
-  const folderAnim = {
-    active: false,
-    pendingCollapseRender: false,
-    timer: null,
-    raf: null
-  };
-
-  function clearFolderAnimRowStyles() {
-    if (!chatListEl) return;
-    chatListEl.querySelectorAll('.chat-item').forEach((el) => {
-      el.classList.remove('is-folder-anim-anchor', 'is-folder-entering', 'is-folder-leaving', 'is-folder-shifting');
-      el.style.transform = '';
-      el.style.opacity = '';
-      el.style.transition = '';
-      el.style.transitionDelay = '';
-    });
-  }
-
-  function clearFolderAnimState() {
-    clearTimeout(folderAnim.timer);
-    folderAnim.timer = null;
-    if (folderAnim.raf) {
-      cancelAnimationFrame(folderAnim.raf);
-      folderAnim.raf = null;
-    }
-    const wasActive = folderAnim.active;
-    folderAnim.active = false;
-    folderAnim.pendingCollapseRender = false;
-    if (wasActive) {
-      clearFolderAnimRowStyles();
-    }
-  }
-
-  function finishFolderAnimImmediately() {
-    if (!folderAnim.active) return;
-    const needsRender = folderAnim.pendingCollapseRender;
-    clearFolderAnimState();
-    if (needsRender) {
-      renderChatList();
-    }
-  }
-
-  function collectContiguousSubtreeRows(anchorEl) {
-    if (!anchorEl || !chatListEl) return { subtreeRows: [], belowRows: [] };
-    const allRows = Array.from(chatListEl.querySelectorAll('.chat-item'));
-    const anchorIdx = allRows.indexOf(anchorEl);
-    if (anchorIdx === -1) return { subtreeRows: [], belowRows: [] };
-
-    const anchorDepth = Number(anchorEl.dataset.depth) || 0;
-    const subtreeRows = [];
-    let i = anchorIdx + 1;
-    while (i < allRows.length) {
-      const depth = Number(allRows[i].dataset.depth) || 0;
-      if (depth > anchorDepth) {
-        subtreeRows.push(allRows[i]);
-        i += 1;
-      } else {
-        break;
-      }
-    }
-    const belowRows = allRows.slice(i);
-    return { subtreeRows, belowRows };
-  }
-
-  function toggleFolderExpanded(folderId) {
-    if (!folderId || !chatListEl) return;
-    finishFolderAnimImmediately();
-
-    const wasExpanded = state.expandedFolderIds.has(folderId);
-
-    if (!wasExpanded) {
-      // EXPAND: snapshot existing row tops -> render expanded tree -> cascade children out from folder
-      const hasChildren = getContainerChildren(folderId).length > 0;
-      if (!hasChildren) {
-        state.expandedFolderIds.add(folderId);
-        saveNavState();
-        renderChatList();
-        return;
-      }
-
-      const beforeTopByKey = new Map();
-      chatListEl.querySelectorAll('.chat-item').forEach((el) => {
-        const key = getItemKey(el.dataset.itemType || 'chat', el.dataset.itemId || el.dataset.chatId);
-        beforeTopByKey.set(key, el.offsetTop);
-      });
-
-      state.expandedFolderIds.add(folderId);
-      saveNavState();
-      renderChatList({ preserveFolderAnim: true });
-
-      const anchorEl = chatListEl.querySelector(`.chat-item[data-item-type="folder"][data-item-id="${folderId}"]`);
-      if (!anchorEl) return;
-
-      const { subtreeRows, belowRows } = collectContiguousSubtreeRows(anchorEl);
-      if (subtreeRows.length === 0) return;
-
-      const anchorTop = anchorEl.offsetTop;
-      folderAnim.active = true;
-      folderAnim.pendingCollapseRender = false;
-      anchorEl.classList.add('is-folder-anim-anchor');
-
-      subtreeRows.forEach((el) => {
-        const startDy = Math.max(-240, anchorTop - el.offsetTop);
-        el.style.transition = 'none';
-        el.style.transform = `translate3d(0, ${startDy}px, 0) scale(0.955)`;
-        el.style.opacity = '0';
-      });
-
-      const shiftingRows = [];
-      belowRows.forEach((el) => {
-        const key = getItemKey(el.dataset.itemType || 'chat', el.dataset.itemId || el.dataset.chatId);
-        const prevTop = beforeTopByKey.get(key);
-        if (prevTop === undefined) return;
-        const deltaY = prevTop - el.offsetTop;
-        if (Math.abs(deltaY) < 0.5) return;
-        el.style.transition = 'none';
-        el.style.transform = `translate3d(0, ${deltaY}px, 0)`;
-        shiftingRows.push(el);
-      });
-
-      void chatListEl.offsetHeight;
-
-      folderAnim.raf = requestAnimationFrame(() => {
-        folderAnim.raf = null;
-        if (!folderAnim.active) return;
-
-        subtreeRows.forEach((el, idx) => {
-          el.style.transition = '';
-          el.classList.add('is-folder-entering');
-          el.style.transitionDelay = `${Math.min(idx, 8) * 22}ms`;
-          el.style.transform = 'translate3d(0, 0, 0) scale(1)';
-          el.style.opacity = '1';
-        });
-
-        shiftingRows.forEach((el) => {
-          el.style.transition = '';
-          el.classList.add('is-folder-shifting');
-          el.style.transform = 'translate3d(0, 0, 0)';
-        });
-
-        const totalMs = 290 + Math.min(subtreeRows.length, 8) * 22 + 30;
-        folderAnim.timer = setTimeout(() => {
-          clearFolderAnimState();
-        }, totalMs);
-      });
-      return;
-    }
-
-    // COLLAPSE: animate children back up into folder while lower rows glide up, then commit collapsed DOM
-    const anchorEl = chatListEl.querySelector(`.chat-item[data-item-type="folder"][data-item-id="${folderId}"]`);
-    if (!anchorEl) {
-      state.expandedFolderIds.delete(folderId);
-      saveNavState();
-      renderChatList();
-      return;
-    }
-
-    const { subtreeRows, belowRows } = collectContiguousSubtreeRows(anchorEl);
-    state.expandedFolderIds.delete(folderId);
-    saveNavState();
-
-    if (subtreeRows.length === 0) {
-      renderChatList();
-      return;
-    }
-
-    // Visually close the folder icon immediately as contents fly back in
-    anchorEl.classList.remove('is-expanded');
-    const iconWrap = anchorEl.querySelector('.chat-folder-icon');
-    if (iconWrap) iconWrap.innerHTML = SOLID_FOLDER_ICON;
-
-    const anchorTop = anchorEl.offsetTop;
-    const anchorDepth = Number(anchorEl.dataset.depth) || 0;
-    const firstBelow = belowRows[0] || null;
-    let collapseShiftY = 0;
-    if (firstBelow) {
-      const nextDepth = Number(firstBelow.dataset.depth) || 0;
-      const anchorBecomesTail = anchorDepth > 0 && nextDepth < anchorDepth;
-      const expectedFirstBelowTop =
-        anchorTop +
-        anchorEl.offsetHeight +
-        DND_ROW_GAP +
-        (anchorBecomesTail ? FOLDER_TAIL_MARGIN : 0);
-      collapseShiftY = expectedFirstBelowTop - firstBelow.offsetTop;
-    }
-
-    folderAnim.active = true;
-    folderAnim.pendingCollapseRender = true;
-    anchorEl.classList.add('is-folder-anim-anchor');
-
-    subtreeRows.forEach((el) => {
-      el.classList.add('is-folder-leaving');
-    });
-
-    if (Math.abs(collapseShiftY) >= 0.5) {
-      belowRows.forEach((el) => {
-        el.classList.add('is-folder-shifting');
-      });
-    }
-
-    void chatListEl.offsetHeight;
-
-    folderAnim.raf = requestAnimationFrame(() => {
-      folderAnim.raf = null;
-      if (!folderAnim.active) return;
-
-      const count = subtreeRows.length;
-      subtreeRows.forEach((el, idx) => {
-        const flyDy = Math.max(-240, anchorTop - el.offsetTop);
-        const revIdx = Math.min(count - 1 - idx, 6);
-        el.style.transitionDelay = `${revIdx * 12}ms`;
-        el.style.transform = `translate3d(0, ${flyDy}px, 0) scale(0.95)`;
-        el.style.opacity = '0';
-      });
-
-      if (Math.abs(collapseShiftY) >= 0.5) {
-        belowRows.forEach((el) => {
-          el.style.transform = `translate3d(0, ${collapseShiftY}px, 0)`;
-        });
-      }
-
-      const totalMs = 230 + Math.min(count, 6) * 12 + 20;
-      folderAnim.timer = setTimeout(() => {
-        const shouldCommit = folderAnim.pendingCollapseRender;
-        clearFolderAnimState();
-        if (shouldCommit) {
-          renderChatList();
-        }
-      }, totalMs);
-    });
   }
 
   /* =========================================================================
@@ -2062,7 +1859,7 @@
 
     let entries = [];
     if (isItemSelected(sourceType, sourceId) && getTotalSelectedCount() > 1) {
-      entries = filterTopLevelEntries(getSelectedEntriesInOrder());
+      entries = filterDragEntries(getSelectedEntriesInOrder());
     } else {
       const item = sourceType === 'folder' ? findFolderById(sourceId) : findChatById(sourceId);
       if (!item) return;
@@ -2146,7 +1943,7 @@
     shadowEl.setAttribute('aria-hidden', 'true');
     cardWrap.appendChild(shadowEl);
     const clonedRow = sourceEl.cloneNode(true);
-    clonedRow.classList.remove('is-hold-priming', 'is-drag-source', 'is-drop-into', 'is-folder-tail', 'is-folder-anim-anchor', 'is-folder-entering', 'is-folder-leaving', 'is-folder-shifting');
+    clonedRow.classList.remove('is-hold-priming', 'is-drag-source', 'is-drop-into', 'is-folder-tail');
     clonedRow.style.marginLeft = '0';
     cardWrap.appendChild(clonedRow);
     if (isMulti) {
@@ -2429,13 +2226,7 @@
 
   function beginDndHold(rowEl, type, id, clientX, clientY, isTouch, pointerId, touchId = null, touchTarget = null) {
     if (state.micState !== 'idle' || dnd.active || dragSelect.active) return;
-    if (folderAnim.active) {
-      finishFolderAnimImmediately();
-      rowEl = chatListEl
-        ? chatListEl.querySelector(`.chat-item[data-item-type="${type}"][data-item-id="${id}"]`)
-        : rowEl;
-      if (!rowEl) return;
-    }
+    if (folderAnim.pendingCollapseFolderId) flushFolderAnim(false);
     if (dnd.settling) flushDndSettleIfNeeded();
     clearDndPending();
     clearTimeout(dnd.touchResetTimer);
@@ -2536,6 +2327,237 @@
   }, { passive: true });
 
   /* =========================================================================
+     FOLDER EXPAND / COLLAPSE CASCADE ANIMATION (FLAT-TREE FLIP)
+     ========================================================================= */
+  const folderAnim = {
+    timer: null,
+    rafId: null,
+    pendingCollapseFolderId: null,
+    activeEls: []
+  };
+
+  function clearFolderAnimStyles() {
+    folderAnim.activeEls.forEach((el) => {
+      if (!el) return;
+      el.classList.remove('is-folder-anim-anchor', 'is-folder-entering', 'is-folder-leaving', 'is-folder-shifting');
+      el.style.transform = '';
+      el.style.opacity = '';
+      el.style.transition = '';
+      el.style.transitionDelay = '';
+    });
+    folderAnim.activeEls = [];
+  }
+
+  function flushFolderAnim(skipRender = false) {
+    if (folderAnim.timer) {
+      clearTimeout(folderAnim.timer);
+      folderAnim.timer = null;
+    }
+    if (folderAnim.rafId) {
+      cancelAnimationFrame(folderAnim.rafId);
+      folderAnim.rafId = null;
+    }
+    clearFolderAnimStyles();
+    if (folderAnim.pendingCollapseFolderId) {
+      const pendingId = folderAnim.pendingCollapseFolderId;
+      folderAnim.pendingCollapseFolderId = null;
+      state.expandedFolderIds.delete(pendingId);
+      saveNavState();
+      if (!skipRender) {
+        renderChatList();
+      }
+    }
+  }
+
+  function getVisibleSubtreePartition(folderId) {
+    if (!chatListEl) return { anchorEl: null, subtreeRows: [], belowRows: [] };
+    const rows = Array.from(chatListEl.querySelectorAll('.chat-item'));
+    const anchorIdx = rows.findIndex(
+      (el) => el.dataset.itemType === 'folder' && el.dataset.itemId === folderId
+    );
+    if (anchorIdx === -1) return { anchorEl: null, subtreeRows: [], belowRows: [] };
+
+    const anchorEl = rows[anchorIdx];
+    const anchorDepth = Number(anchorEl.dataset.depth) || 0;
+    const subtreeRows = [];
+    let i = anchorIdx + 1;
+    while (i < rows.length && (Number(rows[i].dataset.depth) || 0) > anchorDepth) {
+      subtreeRows.push(rows[i]);
+      i += 1;
+    }
+    const belowRows = rows.slice(i);
+    return { anchorEl, subtreeRows, belowRows };
+  }
+
+  function toggleFolderAnimated(folderId) {
+    if (!folderId) return;
+    if (!chatListEl || dnd.active || dnd.settling) {
+      flushFolderAnim(true);
+      if (state.expandedFolderIds.has(folderId)) {
+        state.expandedFolderIds.delete(folderId);
+      } else {
+        state.expandedFolderIds.add(folderId);
+      }
+      saveNavState();
+      renderChatList();
+      return;
+    }
+
+    // Rapid tap on the same folder while it is mid-collapse: cancel collapse and snap cleanly open
+    if (folderAnim.pendingCollapseFolderId === folderId) {
+      if (folderAnim.timer) {
+        clearTimeout(folderAnim.timer);
+        folderAnim.timer = null;
+      }
+      if (folderAnim.rafId) {
+        cancelAnimationFrame(folderAnim.rafId);
+        folderAnim.rafId = null;
+      }
+      folderAnim.pendingCollapseFolderId = null;
+      clearFolderAnimStyles();
+      renderChatList();
+      return;
+    }
+
+    if (folderAnim.timer || folderAnim.rafId || folderAnim.pendingCollapseFolderId) {
+      flushFolderAnim(false);
+    }
+
+    const wasExpanded = state.expandedFolderIds.has(folderId);
+
+    if (!wasExpanded) {
+      const prevTops = new Map();
+      chatListEl.querySelectorAll('.chat-item').forEach((el) => {
+        const key = getItemKey(el.dataset.itemType || 'chat', el.dataset.itemId || el.dataset.chatId);
+        prevTops.set(key, el.offsetTop);
+      });
+
+      state.expandedFolderIds.add(folderId);
+      saveNavState();
+      renderChatList();
+
+      const { anchorEl, subtreeRows, belowRows } = getVisibleSubtreePartition(folderId);
+      if (!anchorEl || subtreeRows.length === 0) return;
+
+      const anchorTop = anchorEl.offsetTop;
+      const activeEls = [anchorEl];
+      const shiftedBelow = [];
+
+      anchorEl.classList.add('is-folder-anim-anchor');
+
+      subtreeRows.forEach((el) => {
+        const startDy = Math.max(-220, anchorTop - el.offsetTop - 4);
+        el.style.transition = 'none';
+        el.style.opacity = '0';
+        el.style.transform = `translate3d(0, ${startDy}px, 0) scale(0.96)`;
+        activeEls.push(el);
+      });
+
+      belowRows.forEach((el) => {
+        const key = getItemKey(el.dataset.itemType || 'chat', el.dataset.itemId || el.dataset.chatId);
+        const oldTop = prevTops.get(key);
+        if (typeof oldTop === 'number') {
+          const dy = oldTop - el.offsetTop;
+          if (Math.abs(dy) >= 1) {
+            el.style.transition = 'none';
+            el.style.transform = `translate3d(0, ${dy}px, 0)`;
+            shiftedBelow.push(el);
+            activeEls.push(el);
+          }
+        }
+      });
+
+      folderAnim.activeEls = activeEls;
+      void chatListEl.offsetHeight;
+
+      folderAnim.rafId = requestAnimationFrame(() => {
+        folderAnim.rafId = null;
+        let maxDelay = 0;
+        subtreeRows.forEach((el, idx) => {
+          const delayMs = Math.min(idx, 7) * 18;
+          if (delayMs > maxDelay) maxDelay = delayMs;
+          el.style.transition = '';
+          el.style.transitionDelay = `${delayMs}ms`;
+          el.classList.add('is-folder-entering');
+          el.style.opacity = '1';
+          el.style.transform = 'translate3d(0, 0, 0) scale(1)';
+        });
+
+        shiftedBelow.forEach((el) => {
+          el.style.transition = '';
+          el.classList.add('is-folder-shifting');
+          el.style.transform = 'translate3d(0, 0, 0)';
+        });
+
+        folderAnim.timer = setTimeout(() => {
+          folderAnim.timer = null;
+          clearFolderAnimStyles();
+        }, maxDelay + 310);
+      });
+      return;
+    }
+
+    // Collapsing an expanded folder
+    const { anchorEl, subtreeRows, belowRows } = getVisibleSubtreePartition(folderId);
+    if (!anchorEl || subtreeRows.length === 0) {
+      state.expandedFolderIds.delete(folderId);
+      saveNavState();
+      renderChatList();
+      return;
+    }
+
+    const anchorTop = anchorEl.offsetTop;
+    const anchorDepth = Number(anchorEl.dataset.depth) || 0;
+    let collapseShift = 0;
+    if (belowRows.length > 0) {
+      const firstBelow = belowRows[0];
+      const firstBelowDepth = Number(firstBelow.dataset.depth) || 0;
+      const becomesTail = anchorDepth > 0 && firstBelowDepth < anchorDepth;
+      const gapAfterAnchor = DND_ROW_GAP + (becomesTail ? 10 : 0);
+      const targetFirstBelowTop = anchorTop + anchorEl.offsetHeight + gapAfterAnchor;
+      collapseShift = Math.max(0, firstBelow.offsetTop - targetFirstBelowTop);
+    }
+
+    // Immediate folder icon feedback
+    anchorEl.classList.remove('is-expanded');
+    anchorEl.classList.add('is-folder-anim-anchor');
+    const iconEl = anchorEl.querySelector('.chat-folder-icon');
+    if (iconEl) iconEl.innerHTML = SOLID_FOLDER_ICON;
+
+    folderAnim.pendingCollapseFolderId = folderId;
+    folderAnim.activeEls = [anchorEl].concat(subtreeRows, belowRows);
+
+    let maxDelay = 0;
+    const totalLeaving = subtreeRows.length;
+    subtreeRows.forEach((el, idx) => {
+      const revIdx = Math.min(totalLeaving - 1 - idx, 6);
+      const delayMs = Math.max(0, revIdx) * 12;
+      if (delayMs > maxDelay) maxDelay = delayMs;
+      const targetDy = Math.max(-220, anchorTop - el.offsetTop - 4);
+      el.classList.add('is-folder-leaving');
+      el.style.transitionDelay = `${delayMs}ms`;
+      el.style.transform = `translate3d(0, ${targetDy}px, 0) scale(0.96)`;
+      el.style.opacity = '0';
+    });
+
+    if (collapseShift > 0) {
+      belowRows.forEach((el) => {
+        el.classList.add('is-folder-shifting');
+        el.style.transform = `translate3d(0, ${-collapseShift}px, 0)`;
+      });
+    }
+
+    folderAnim.timer = setTimeout(() => {
+      folderAnim.timer = null;
+      folderAnim.pendingCollapseFolderId = null;
+      folderAnim.activeEls = [];
+      state.expandedFolderIds.delete(folderId);
+      saveNavState();
+      renderChatList();
+    }, maxDelay + 225);
+  }
+
+  /* =========================================================================
      FLAT TREE RENDERER (FOLDERS + CHATS)
      ========================================================================= */
   function attachRowInteractions(row, mainArea, checkCol, type, id, onMainClick) {
@@ -2581,9 +2603,7 @@
 
   function renderChatList(opts = {}) {
     if (!chatListEl) return;
-    if (!opts.preserveFolderAnim) {
-      clearFolderAnimState();
-    }
+    flushFolderAnim(true);
     const prevScroll = drawerPanelScroll ? drawerPanelScroll.scrollTop : 0;
 
     // Prune stale IDs from selections
@@ -2684,7 +2704,7 @@
       attachRowInteractions(row, mainArea, checkCol, entry.type, entry.id, () => {
         if (state.micState !== 'idle') return;
         if (isFolder) {
-          toggleFolderExpanded(item.id);
+          toggleFolderAnimated(item.id);
           return;
         }
         state.editingMsgId = null;

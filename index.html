@@ -3721,14 +3721,14 @@
       flex-shrink: 0;
     }
 
-    /* Full-Width Chat History on Pure Black Canvas */
+    /* Chat History aligned to slider plaque width (--voice-scroll-pad-x) on Pure Black Canvas */
     .chat-list-section {
       flex-shrink: 0;
       display: flex;
       flex-direction: column;
       gap: 6px;
-      width: calc(100% + 16px);
-      margin: var(--drawer-x-half, 7px) -8px 0;
+      width: 100%;
+      margin: var(--drawer-x-half, 7px) 0 0;
     }
 
     .chat-list-header {
@@ -3736,57 +3736,41 @@
       display: flex;
       align-items: center;
       justify-content: space-between;
-      padding: 0 3px 4px;
+      padding: 0 calc(var(--voice-right-rail, 18px) - 8.5px) 4px calc(var(--voice-label-rail, 18px) - 8.5px);
     }
 
     .chat-create-actions,
     .chat-bulk-actions {
       display: flex;
       align-items: center;
-      gap: 4px;
-    }
-
-    .chat-create-actions {
       gap: 8px;
     }
 
     .bulk-ico-btn {
-      width: 30px;
-      height: 30px;
-      border-radius: 9px;
+      width: 44px;
+      height: 44px;
+      border-radius: 12px;
       display: inline-flex;
       align-items: center;
       justify-content: center;
-      color: var(--text-level);
+      color: var(--menu-active-text);
       transition: background-color 0.14s ease, color 0.14s ease, transform 0.1s ease;
     }
 
     .bulk-ico-btn:active {
       background-color: var(--bg-drawer-tab-active);
-      color: var(--menu-active-text);
+      color: var(--text-bright);
       transform: scale(0.92);
     }
 
     .bulk-ico-btn svg {
-      width: 16px;
-      height: 16px;
-      stroke: currentColor;
-      fill: none;
-      stroke-width: 1.85;
-      stroke-linecap: round;
-      stroke-linejoin: round;
-    }
-
-    .bulk-ico-btn.create-ico-btn {
-      width: 44px;
-      height: 44px;
-      border-radius: 12px;
-    }
-
-    .bulk-ico-btn.create-ico-btn svg {
       width: 36px;
       height: 36px;
+      stroke: currentColor;
+      fill: none;
       stroke-width: 1.05;
+      stroke-linecap: round;
+      stroke-linejoin: round;
     }
 
     .chat-list {
@@ -4746,7 +4730,7 @@
     .ios-color-swatch.is-mini {
       aspect-ratio: 1 / 1;
       border-radius: 5px;
-      box-shadow: inset 0 0 0 0.5px rgba(255, 255, 255, 0.14);
+      box-shadow: none;
     }
 
     .ios-color-swatch.is-mini:active {
