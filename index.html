@@ -3819,13 +3819,6 @@
     .chat-item.has-color.active,
     .chat-item.has-color.selected {
       background-color: var(--chat-color);
-    }
-
-    .chat-item.has-color.active:not(.selected) {
-      box-shadow: inset 0 0 0 2px rgba(255, 255, 255, 0.45);
-    }
-
-    .chat-item.has-color.selected {
       box-shadow: none;
     }
 
@@ -3954,7 +3947,7 @@
       border-radius: 0;
       flex-shrink: 0;
       background-color: transparent;
-      color: var(--menu-dark);
+      color: var(--menu-bg);
       display: inline-flex;
       align-items: center;
       justify-content: center;
@@ -3964,7 +3957,7 @@
     .chat-item.is-folder.is-expanded .chat-folder-icon,
     .chat-item.is-folder.selected .chat-folder-icon {
       background-color: transparent;
-      color: var(--menu-dark);
+      color: var(--menu-bg);
     }
 
     .chat-folder-icon svg {
@@ -4026,14 +4019,15 @@
     }
 
     .chat-item.is-drop-into,
-    .chat-item.is-folder.is-drop-into {
+    .chat-item.is-folder.is-drop-into,
+    .chat-item.is-folder.has-color.is-drop-into,
+    .chat-item.is-folder.selected.is-drop-into,
+    .chat-item.is-folder.has-color.selected.is-drop-into {
       z-index: 2;
       opacity: 1 !important;
-      background-color: rgba(255, 255, 255, 0.08);
-      transform: translate3d(0, var(--dnd-shift, 0px), 0) scale(1.022);
-      box-shadow:
-        inset 0 0 0 2px rgba(255, 255, 255, 0.86),
-        0 6px 14px -2px rgba(0, 0, 0, 0.5);
+      background-color: transparent;
+      transform: translate3d(0, var(--dnd-shift, 0px), 0) scale(1.018);
+      box-shadow: none;
     }
 
     .chat-item.is-drop-into::after {
@@ -4041,12 +4035,8 @@
       position: absolute;
       inset: 0;
       border-radius: inherit;
-      background-color: rgba(255, 255, 255, 0.12);
+      background-color: rgba(214, 221, 255, 0.14);
       pointer-events: none;
-    }
-
-    .chat-item.has-color.is-drop-into::after {
-      background-color: rgba(255, 255, 255, 0.2);
     }
 
     @keyframes dndFolderReceive {
