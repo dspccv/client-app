@@ -7,7 +7,7 @@
     statsPanel, orKeyInput, customUrlInput, elevenKeyInput,
     drawer
   } = dom;
-  const { TTS_MODELS, STT_MODELS } = cfg;
+  const { TTS_MODELS, STT_MODELS, ICONS } = cfg;
   const {
     persistSettings, clampAutoBackupIntervalMin, clampAutoBackupMaxFiles,
     formatUsd3, formatCompactInt, escapeHtml, clearWindowSelection
@@ -78,9 +78,9 @@
 
     let keyLimitSubHtml = '';
     if (state.keyInfo.limit !== null && state.keyInfo.limitRemaining !== null) {
-      keyLimitSubHtml = `<div class="stats-balance-lbl" style="margin-top:2px;">Лимит ключа: $${formatUsd3(state.keyInfo.limitRemaining)} / $${formatUsd3(state.keyInfo.limit)}</div>`;
+      keyLimitSubHtml = `<div class="stats-balance-lbl" style="margin-top:2px;">Key limit: $${formatUsd3(state.keyInfo.limitRemaining)} / $${formatUsd3(state.keyInfo.limit)}</div>`;
     } else if (!hasOrKey) {
-      keyLimitSubHtml = '<div class="stats-balance-lbl" style="margin-top:2px;">Вставьте OpenRouter Key</div>';
+      keyLimitSubHtml = '<div class="stats-balance-lbl" style="margin-top:2px;">Add OpenRouter Key</div>';
     } else if (state.balanceError) {
       keyLimitSubHtml = `<div class="stats-balance-lbl" style="margin-top:2px;color:#f2b8bc;">${escapeHtml(state.balanceError)}</div>`;
     }
@@ -88,7 +88,7 @@
     const dailySpendText = `$${formatUsd3(totalCost24h)}`;
     const apiDailyHint =
       typeof state.keyInfo.usageDaily === 'number' && state.keyInfo.usageDaily > totalCost24h + 0.0005
-        ? `<div class="stats-balance-lbl" style="font-size:11px;">API день: $${formatUsd3(state.keyInfo.usageDaily)}</div>`
+        ? `<div class="stats-balance-lbl" style="font-size:11px;">API today: $${formatUsd3(state.keyInfo.usageDaily)}</div>`
         : '';
 
     const chatRows = [];
@@ -123,17 +123,12 @@
       }
     });
 
-    chatRows.sort((a, b) => {
-      const aUsed = a.requests > 0 || a.tokens > 0 || a.cost > 0 ? 1 : 0;
-      const bUsed = b.requests > 0 || b.tokens > 0 || b.cost > 0 ? 1 : 0;
-      return bUsed - aUsed;
-    });
-
     const ttsRows = TTS_MODELS.map((t) => {
       const u = byKey[`tts:${t.id}`] || { requests: 0, chars: 0, cost: 0 };
       return {
         id: t.id,
         label: t.name,
+        isFree: Boolean(t.id.endsWith(':free') || (t.usdPer1MChars === 0 && t.id !== 'elevenlabs-byok')),
         requests: u.requests,
         chars: u.chars,
         cost: u.cost
@@ -145,18 +140,76 @@
       return {
         id: s.id,
         label: s.name,
+        isFree: Boolean(s.id.endsWith(':free')),
         requests: u.requests,
         seconds: u.seconds,
         cost: u.cost
       };
     });
 
+    // Sort all spend lists by descending USD cost, then activity
+    const sortBySpendDesc = (a, b) => {
+      const diff = (Number(b.cost) || 0) - (Number(a.cost) || 0);
+      if (Math.abs(diff) > 1e-9) return diff;
+      const aAct = (Number(a.requests) || 0) + (Number(a.tokens) || 0) + (Number(a.chars) || 0) + (Number(a.seconds) || 0);
+      const bAct = (Number(b.requests) || 0) + (Number(b.tokens) || 0) + (Number(b.chars) || 0) + (Number(b.seconds) || 0);
+      if (bAct !== aAct) return bAct - aAct;
+      return String(a.label || '').localeCompare(String(b.label || ''));
+    };
+
+    chatRows.sort(sortBySpendDesc);
+    ttsRows.sort(sortBySpendDesc);
+    sttRows.sort(sortBySpendDesc);
+
+    // Build explicit Free Quota breakdown across all models offering a free tier
+    const freeQuotaEntries = [];
+    const seenFreeIds = new Set();
+    const collectFreeEntry = (item, unitType) => {
+      if (!item || !item.isFree || seenFreeIds.has(item.id)) return;
+      seenFreeIds.add(item.id);
+      const mRl = state.modelRateLimits && state.modelRateLimits[item.id];
+      const limit = mRl && typeof mRl.limit === 'number' && mRl.limit > 0 ? mRl.limit : freeLimit;
+      const used =
+        mRl && typeof mRl.limit === 'number' && typeof mRl.remaining === 'number' && mRl.limit >= mRl.remaining
+          ? Math.max(item.requests || 0, mRl.limit - mRl.remaining)
+          : (item.requests || 0);
+      const resetIn = APP.chat.getResetCountdownHHMM(mRl ? mRl.resetMs : null);
+      freeQuotaEntries.push({
+        id: item.id,
+        label: item.label,
+        unitType,
+        used,
+        limit,
+        resetIn
+      });
+    };
+
+    chatRows.forEach((r) => collectFreeEntry(r, 'chat'));
+    ttsRows.forEach((r) => collectFreeEntry(r, 'tts'));
+    sttRows.forEach((r) => collectFreeEntry(r, 'stt'));
+
+    let freeQuotaHtml = '';
+    if (freeQuotaEntries.length === 0) {
+      freeQuotaHtml = `<div class="stats-quota-empty">No free-tier models loaded (${totalFreeReqs24h}/${freeLimit} req)</div>`;
+    } else {
+      freeQuotaHtml = '<div class="stats-quota-list">';
+      freeQuotaEntries.forEach((fq) => {
+        const cleanName = String(fq.label || fq.id).replace(/\s*\(:?free\)\s*$/i, '').trim() || fq.id;
+        freeQuotaHtml += `
+          <div class="stats-quota-row">
+            <span class="stats-quota-model">${escapeHtml(cleanName)}</span>
+            <span class="stats-quota-val">${fq.used} / ${fq.limit} req · ${escapeHtml(fq.resetIn)}</span>
+          </div>`;
+      });
+      freeQuotaHtml += '</div>';
+    }
+
     const sectionHead = (title) =>
       `<div style="font-size:11px;font-weight:500;letter-spacing:0.04em;text-transform:uppercase;color:var(--text-meta);padding-top:4px;">${title}</div>`;
 
     let tableHtml = '';
 
-    tableHtml += sectionHead('Chat · Gemini (24ч)');
+    tableHtml += sectionHead('Chat · Gemini (24h)');
     chatRows.forEach((r) => {
       const isUsed = r.requests > 0 || r.tokens > 0 || r.cost > 0;
       const dimStyle = isUsed ? '' : 'opacity:0.55;';
@@ -170,13 +223,12 @@
           mRl && typeof mRl.limit === 'number' && typeof mRl.remaining === 'number' && mRl.limit >= mRl.remaining
             ? Math.max(r.requests, mRl.limit - mRl.remaining)
             : r.requests;
-        const mRst = APP.chat.getResetCountdownHHMM(mRl ? mRl.resetMs : null);
-        subText = `Q ${mUsed}/${mLimit}, RST in ${mRst}`;
-        valText = r.tokens > 0 ? `${formatCompactInt(r.tokens)} tok` : '0';
+        subText = `${mUsed}/${mLimit} req${r.tokens > 0 ? ` · ${formatCompactInt(r.tokens)} tok` : ''}`;
+        valText = '$0.000';
       } else {
         if (r.tokens > 0 && r.cachedTokens > 0 && r.promptTokens > 0) {
           const hitPct = Math.min(100, Math.round((r.cachedTokens / r.promptTokens) * 100));
-          subText = `${formatCompactInt(r.tokens)} tok · кэш ${hitPct}%`;
+          subText = `${formatCompactInt(r.tokens)} tok · ${hitPct}% cached`;
         } else {
           subText = r.tokens > 0 ? `${formatCompactInt(r.tokens)} tok` : '0 tok';
         }
@@ -193,11 +245,11 @@
         </div>`;
     });
 
-    tableHtml += sectionHead('TTS · Озвучка (24ч)');
+    tableHtml += sectionHead('TTS · Speech (24h)');
     ttsRows.forEach((r) => {
       const isUsed = r.requests > 0 || r.chars > 0 || r.cost > 0;
       const dimStyle = isUsed ? '' : 'opacity:0.55;';
-      const subText = r.chars > 0 ? `${formatCompactInt(r.chars)} симв` : '0 симв';
+      const subText = r.chars > 0 ? `${formatCompactInt(r.chars)} chars` : '0 chars';
       const valText = r.cost > 0 ? `$${formatUsd3(r.cost)}` : '$0.000';
       tableHtml += `
         <div class="stats-row" style="${dimStyle}">
@@ -209,11 +261,11 @@
         </div>`;
     });
 
-    tableHtml += sectionHead('STT · Микрофон (24ч)');
+    tableHtml += sectionHead('STT · Microphone (24h)');
     sttRows.forEach((r) => {
       const isUsed = r.requests > 0 || r.seconds > 0 || r.cost > 0;
       const dimStyle = isUsed ? '' : 'opacity:0.55;';
-      const subText = r.seconds > 0 ? `${formatCompactInt(r.seconds)} сек` : '0 сек';
+      const subText = r.seconds > 0 ? `${formatCompactInt(r.seconds)} sec` : '0 sec';
       const valText = r.cost > 0 ? `$${formatUsd3(r.cost)}` : '$0.000';
       tableHtml += `
         <div class="stats-row" style="${dimStyle}">
@@ -229,13 +281,13 @@
       <div class="stats-card">
         <div class="stats-top-row">
           <div style="min-width:0;">
-            <div class="stats-balance-lbl">Баланс OpenRouter</div>
+            <div class="stats-balance-lbl">OpenRouter Balance</div>
             <div class="stats-balance-val">${accBal !== null ? `$${formatUsd3(accBal)}` : '$0.000'}</div>
             ${keyLimitSubHtml}
           </div>
           <div style="text-align:right;flex-shrink:0;">
             <div style="display:flex;align-items:center;justify-content:flex-end;gap:6px;">
-              <span class="stats-balance-lbl">За 24ч</span>
+              <span class="stats-balance-lbl">Last 24h</span>
               <button class="mdd-refresh-btn" id="statsRefreshBtn" type="button" ${state.balanceLoading ? 'disabled' : ''}>${state.balanceLoading ? '…' : '↻'}</button>
             </div>
             <div style="font-size:15px;font-weight:500;color:var(--menu-active-text);margin-top:2px;">${dailySpendText}</div>
@@ -244,8 +296,11 @@
         </div>
 
         <div class="stats-quota-box">
-          <span style="color:var(--text-level);">Free (:free)</span>
-          <span style="color:var(--menu-active-text);font-weight:500;">Q ${totalFreeReqs24h}/${freeLimit}, RST in ${globalRst}</span>
+          <div class="stats-quota-head">
+            <span class="stats-quota-title">Free Quota (24h)</span>
+            <span class="stats-quota-reset">Resets in ${escapeHtml(globalRst)}</span>
+          </div>
+          ${freeQuotaHtml}
         </div>
 
         <div class="stats-table stats-table-scroll">
@@ -298,47 +353,84 @@
     const stats = APP.backup.analyzeStorage();
     const fmt = APP.backup.formatBytes;
     const capText = fmt(stats.safeCapBytes);
-    const totalText = fmt(stats.totalBytes);
+    const activeBytes = Number.isFinite(stats.activeBytes) ? stats.activeBytes : stats.totalBytes;
+    const activeText = fmt(activeBytes);
     const pct = stats.safeCapBytes > 0
-      ? Math.min(100, Math.max(stats.totalBytes > 0 ? 2 : 0, Math.round((stats.totalBytes / stats.safeCapBytes) * 100)))
+      ? Math.min(100, Math.max(activeBytes > 0 ? 2 : 0, Math.round((activeBytes / stats.safeCapBytes) * 100)))
       : 0;
+
+    const incDocs = state.backupIncludeDocs !== false;
+    const incMedia = state.backupIncludeMedia !== false;
+    const incSamples = state.backupIncludeVoiceSamples !== false;
+    const checkSvg = ICONS && ICONS.check
+      ? ICONS.check
+      : '<svg viewBox="0 0 24 24"><polyline points="20 6 9 17 4 12"></polyline></svg>';
 
     let noteHtml = '';
     if (stats.overCap && stats.trimEstimate && stats.trimEstimate.trimmedTotalCount > 0) {
       const cutCount = stats.trimEstimate.trimmedTotalCount;
       const cutSize = fmt(stats.trimEstimate.trimmedBytes);
-      noteHtml = `<div class="backup-stats-note is-warn">Превышен безопасный лимит ${escapeHtml(capText)}: не войдут самые тяжёлые файлы (${cutCount} шт., −${escapeHtml(cutSize)}). Текст и настройки сохранятся целиком.</div>`;
+      noteHtml = `<div class="backup-stats-note is-warn">Exceeds ${escapeHtml(capText)} safe limit: ${cutCount} heaviest ${cutCount === 1 ? 'item' : 'items'} (−${escapeHtml(cutSize)}) will be skipped. Text &amp; settings stay intact.</div>`;
     } else {
-      noteHtml = `<div class="backup-stats-note">Безопасный лимит для Safari — ${escapeHtml(capText)} (до gzip). Всё выше лимита не сохраняется, сначала урезаются самые тяжёлые медиафайлы.</div>`;
+      noteHtml = `<div class="backup-stats-note">Safe Safari limit is ${escapeHtml(capText)} (uncompressed). Anything above is skipped, trimming heaviest media first.</div>`;
     }
 
     backupStatsPanel.innerHTML = `
       <div class="backup-stats-head">
-        <span class="backup-stats-title">Объём бэкапа (до gzip)</span>
-        <span class="backup-stats-total${stats.overCap ? ' is-over' : ''}">${escapeHtml(totalText)} / ${escapeHtml(capText)}</span>
+        <span class="backup-stats-title">Backup Size (raw)</span>
+        <span class="backup-stats-total${stats.overCap ? ' is-over' : ''}">${escapeHtml(activeText)} / ${escapeHtml(capText)}</span>
       </div>
       <div class="backup-stats-bar-track">
         <div class="backup-stats-bar-fill${stats.overCap ? ' is-over' : ''}" style="width:${pct}%;"></div>
       </div>
       <div class="backup-stats-table">
         <div class="backup-stats-row">
-          <span class="backup-stats-lbl">Текст, чаты и настройки</span>
-          <span class="backup-stats-val">${escapeHtml(fmt(stats.textBytes))}</span>
+          <span class="backup-stats-lbl">Text, chats &amp; settings</span>
+          <span class="backup-stats-right">
+            <span class="backup-stats-val">${escapeHtml(fmt(stats.textBytes))}</span>
+            <span class="backup-cat-spacer" aria-hidden="true"></span>
+          </span>
         </div>
-        <div class="backup-stats-row">
-          <span class="backup-stats-lbl">Документы</span>
-          <span class="backup-stats-val">${escapeHtml(fmt(stats.docsBytes))}</span>
+        <div class="backup-stats-row${incDocs ? '' : ' is-excluded'}">
+          <span class="backup-stats-lbl">Documents</span>
+          <span class="backup-stats-right">
+            <span class="backup-stats-val">${escapeHtml(fmt(stats.docsBytes))}</span>
+            <button class="backup-cat-check${incDocs ? ' is-checked' : ''}" type="button" data-backup-cat="docs" role="checkbox" aria-checked="${incDocs}" aria-label="Include documents">${checkSvg}</button>
+          </span>
         </div>
-        <div class="backup-stats-row">
-          <span class="backup-stats-lbl">Медиа истории чатов</span>
-          <span class="backup-stats-val">${escapeHtml(fmt(stats.mediaBytes))}</span>
+        <div class="backup-stats-row${incMedia ? '' : ' is-excluded'}">
+          <span class="backup-stats-lbl">Chat media</span>
+          <span class="backup-stats-right">
+            <span class="backup-stats-val">${escapeHtml(fmt(stats.mediaBytes))}</span>
+            <button class="backup-cat-check${incMedia ? ' is-checked' : ''}" type="button" data-backup-cat="media" role="checkbox" aria-checked="${incMedia}" aria-label="Include chat media">${checkSvg}</button>
+          </span>
         </div>
-        <div class="backup-stats-row">
-          <span class="backup-stats-lbl">Войс-сэмплы</span>
-          <span class="backup-stats-val">${escapeHtml(fmt(stats.voiceSamplesBytes))}</span>
+        <div class="backup-stats-row${incSamples ? '' : ' is-excluded'}">
+          <span class="backup-stats-lbl">Voice samples</span>
+          <span class="backup-stats-right">
+            <span class="backup-stats-val">${escapeHtml(fmt(stats.voiceSamplesBytes))}</span>
+            <button class="backup-cat-check${incSamples ? ' is-checked' : ''}" type="button" data-backup-cat="samples" role="checkbox" aria-checked="${incSamples}" aria-label="Include voice samples">${checkSvg}</button>
+          </span>
         </div>
       </div>
       ${noteHtml}`;
+
+    backupStatsPanel.querySelectorAll('[data-backup-cat]').forEach((btn) => {
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        if (state.micState !== 'idle') return;
+        const cat = btn.dataset.backupCat;
+        if (cat === 'docs') {
+          state.backupIncludeDocs = !(state.backupIncludeDocs !== false);
+        } else if (cat === 'media') {
+          state.backupIncludeMedia = !(state.backupIncludeMedia !== false);
+        } else if (cat === 'samples') {
+          state.backupIncludeVoiceSamples = !(state.backupIncludeVoiceSamples !== false);
+        }
+        persistSettings(true);
+        renderBackupStatsPanel();
+      });
+    });
   }
 
   function syncBackupUI() {
@@ -624,7 +716,7 @@
 
       const prevLabel = backupCreateBtn.textContent;
       backupCreateBtn.disabled = true;
-      backupCreateBtn.textContent = 'Создаю бэкап…';
+      backupCreateBtn.textContent = 'Creating Backup…';
       try {
         await APP.backup.createManualBackupFile();
       } finally {

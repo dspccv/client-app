@@ -1185,6 +1185,9 @@
     autoBackupIntervalMin: BACKUP_DEFAULT_INTERVAL_MIN,
     autoBackupMaxFiles: BACKUP_DEFAULT_MAX_FILES,
     backupIncludeApiKeys: true,
+    backupIncludeDocs: true,
+    backupIncludeMedia: true,
+    backupIncludeVoiceSamples: true,
     lastAutoBackupAt: 0,
     backupAccordionOpen: false,
 
@@ -1289,6 +1292,9 @@
       autoBackupIntervalMin: clampAutoBackupIntervalMin(state.autoBackupIntervalMin),
       autoBackupMaxFiles: clampAutoBackupMaxFiles(state.autoBackupMaxFiles),
       backupIncludeApiKeys: state.backupIncludeApiKeys !== false,
+      backupIncludeDocs: state.backupIncludeDocs !== false,
+      backupIncludeMedia: state.backupIncludeMedia !== false,
+      backupIncludeVoiceSamples: state.backupIncludeVoiceSamples !== false,
       lastAutoBackupAt: typeof state.lastAutoBackupAt === 'number' && Number.isFinite(state.lastAutoBackupAt) && state.lastAutoBackupAt > 0
         ? Math.floor(state.lastAutoBackupAt)
         : 0

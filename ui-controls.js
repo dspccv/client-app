@@ -34,7 +34,7 @@
     getActivePersona, getEffectiveAiHistoryAccess,
     clampDspBipolar20, clampDspCompressorPercent, normalizeVoicePreset,
     isVoiceDraftDirty,
-    formatUsd3, formatCompactInt, formatAbsoluteChatDate, pluralChats, showToast, escapeHtml, isEditableTarget, clearWindowSelection
+    formatUsd3, formatCompactInt, formatAbsoluteChatDate, showToast, escapeHtml, isEditableTarget, clearWindowSelection
   } = core;
   /* ARCHIVED: Server speed clamp
   const { clampTtsServerSpeed } = core;
@@ -1222,20 +1222,21 @@
       const renderBackupRestoreList = (snapshots, isLoading) => {
         let html = '<div class="mdd-list">';
         if (isLoading) {
-          html += '<div class="mdd-status-row"><span>Загрузка бэкапов…</span></div>';
+          html += '<div class="mdd-status-row"><span>Loading backups…</span></div>';
         } else if (!Array.isArray(snapshots) || snapshots.length === 0) {
-          html += '<div class="mdd-status-row"><span>Нет локальных автобэкапов</span></div>';
+          html += '<div class="mdd-status-row"><span>No local backups</span></div>';
         } else {
           snapshots.forEach((snap) => {
             const dateText = snap.createdAt ? formatAbsoluteChatDate(new Date(snap.createdAt)) : snap.id;
             const sizeText = APP.backup && typeof APP.backup.formatBytes === 'function'
               ? APP.backup.formatBytes(snap.compressedBytes)
               : '';
+            const cnt = Number(snap.chatCount) || 0;
             const metaParts = [];
             if (sizeText) metaParts.push(sizeText);
-            metaParts.push(pluralChats(snap.chatCount || 0));
-            if (!snap.includesApiKeys) metaParts.push('без ключей');
-            if (snap.trimmedCount > 0) metaParts.push(`урезано: ${snap.trimmedCount}`);
+            metaParts.push(`${cnt} ${cnt === 1 ? 'chat' : 'chats'}`);
+            if (!snap.includesApiKeys) metaParts.push('no keys');
+            if (snap.trimmedCount > 0) metaParts.push(`trimmed: ${snap.trimmedCount}`);
             html += `
               <button class="model-opt has-sub" type="button" data-restore-snap="${escapeHtml(snap.id)}">
                 <span class="model-opt-text">

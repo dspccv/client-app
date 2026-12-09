@@ -77,6 +77,9 @@
       if (s.autoBackupIntervalMin !== undefined) state.autoBackupIntervalMin = clampAutoBackupIntervalMin(s.autoBackupIntervalMin);
       if (s.autoBackupMaxFiles !== undefined) state.autoBackupMaxFiles = clampAutoBackupMaxFiles(s.autoBackupMaxFiles);
       if (typeof s.backupIncludeApiKeys === 'boolean') state.backupIncludeApiKeys = s.backupIncludeApiKeys;
+      if (typeof s.backupIncludeDocs === 'boolean') state.backupIncludeDocs = s.backupIncludeDocs;
+      if (typeof s.backupIncludeMedia === 'boolean') state.backupIncludeMedia = s.backupIncludeMedia;
+      if (typeof s.backupIncludeVoiceSamples === 'boolean') state.backupIncludeVoiceSamples = s.backupIncludeVoiceSamples;
       if (typeof s.lastAutoBackupAt === 'number' && Number.isFinite(s.lastAutoBackupAt) && s.lastAutoBackupAt >= 0) {
         state.lastAutoBackupAt = Math.floor(s.lastAutoBackupAt);
       }
