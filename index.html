@@ -151,8 +151,6 @@
        ========================================================================== */
     body.mic-recording .top-header,
     body.mic-recording .chat-feed,
-    body.mic-recording .chat-preview-panel,
-    body.mic-recording .chat-preview-fab,
     body.mic-recording .scroll-bottom-btn,
     body.mic-recording .tier2-row,
     body.mic-recording .floating-panels-layer,
@@ -164,8 +162,6 @@
     body.mic-recording .drawer-backdrop,
     body.mic-transcribing .top-header,
     body.mic-transcribing .chat-feed,
-    body.mic-transcribing .chat-preview-panel,
-    body.mic-transcribing .chat-preview-fab,
     body.mic-transcribing .scroll-bottom-btn,
     body.mic-transcribing .tier2-row,
     body.mic-transcribing .floating-panels-layer,
@@ -179,16 +175,12 @@
     }
 
     body.mic-recording .top-header,
-    body.mic-recording .chat-preview-panel,
-    body.mic-recording .chat-preview-fab,
     body.mic-recording .tier2-row,
     body.mic-recording .scroll-bottom-btn,
     body.mic-recording .plus-btn,
     body.mic-recording .send-btn,
     body.mic-recording .msg-footer,
     body.mic-transcribing .top-header,
-    body.mic-transcribing .chat-preview-panel,
-    body.mic-transcribing .chat-preview-fab,
     body.mic-transcribing .tier2-row,
     body.mic-transcribing .scroll-bottom-btn,
     body.mic-transcribing .plus-btn,
@@ -327,26 +319,6 @@
       align-items: center;
       gap: 4px;
       width: 100%;
-    }
-
-    .top-header::after {
-      content: "";
-      position: absolute;
-      left: 0;
-      right: 0;
-      top: 100%;
-      height: 0;
-      background-color: var(--bg);
-      pointer-events: none;
-      opacity: 0;
-      transition:
-        height 0.22s cubic-bezier(0.22, 1, 0.36, 1),
-        opacity 0.18s ease;
-    }
-
-    body.chat-preview-open .top-header::after {
-      height: calc(var(--preview-height, 32dvh) + var(--preview-header-third, 18px));
-      opacity: 1;
     }
 
     .header-left,
@@ -1223,27 +1195,49 @@
     }
 
     /* ==========================================================================
-       3B. MINIMALIST CHAT PREVIEW OVERLAY & FLOATING ACTION CLUSTER
+       3B. MINIMALIST CHAT PREVIEW OVERLAY (INSIDE #historyDrawer)
        ========================================================================== */
+    .chat-preview-backdrop {
+      position: absolute;
+      inset: 0;
+      z-index: 5;
+      background: rgba(0, 0, 0, 0.56);
+      opacity: 0;
+      visibility: hidden;
+      pointer-events: none;
+      transition: opacity 0.18s ease, visibility 0s linear 0.18s;
+    }
+
+    .chat-preview-backdrop.visible {
+      opacity: 1;
+      visibility: visible;
+      pointer-events: auto;
+      cursor: pointer;
+      backdrop-filter: blur(4px);
+      -webkit-backdrop-filter: blur(4px);
+      transition: opacity 0.18s ease, visibility 0s linear 0s;
+    }
+
     .chat-preview-panel {
       position: absolute;
-      top: var(--preview-top, calc(max(10px, var(--safe-top)) + 64px));
+      top: 41%;
       left: 16px;
       right: 16px;
-      height: var(--preview-height, 32dvh);
-      max-height: var(--preview-max-h, calc(100% - var(--preview-top, 74px) - var(--feed-bottom, 180px) - 32px));
-      min-height: 128px;
-      z-index: 32;
+      height: min(44dvh, 380px);
+      min-height: 180px;
+      max-height: calc(100% - 240px);
+      z-index: 6;
       background-color: var(--menu-bg);
       border-radius: var(--radius-card);
-      padding-bottom: var(--preview-header-third, 18px);
+      box-shadow: 0 20px 52px rgba(0, 0, 0, 0.86);
+      padding-bottom: 18px;
       display: flex;
       flex-direction: column;
       overflow: hidden;
       opacity: 0;
       visibility: hidden;
       pointer-events: none;
-      transform: translate3d(0, -10px, 0) scale(0.98);
+      transform: translate3d(0, -50%, 0) scale(0.96);
       transition:
         opacity 0.18s ease,
         transform 0.22s cubic-bezier(0.22, 1, 0.36, 1),
@@ -1256,7 +1250,7 @@
       left: 0;
       right: 0;
       bottom: 0;
-      height: calc(var(--preview-header-third, 18px) + 36px);
+      height: 54px;
       z-index: 2;
       pointer-events: none;
       background: linear-gradient(
@@ -1280,7 +1274,7 @@
       opacity: 1;
       visibility: visible;
       pointer-events: auto;
-      transform: translate3d(0, 0, 0) scale(1);
+      transform: translate3d(0, -50%, 0) scale(1);
       transition:
         opacity 0.18s ease,
         transform 0.22s cubic-bezier(0.22, 1, 0.36, 1),
@@ -1376,42 +1370,6 @@
 
     .chat-preview-feed .code-block-head {
       background-color: #101114;
-    }
-
-    .fab-cluster.chat-preview-fab {
-      --fab-size: 50px;
-      --fab-offset: 78px;
-      z-index: 52;
-      right: 55px;
-      bottom: calc(var(--preview-fab-bottom, calc(max(49px, calc(var(--safe-bottom) + 23px)) + 138px)) + 16.5px);
-      opacity: 0;
-      visibility: hidden;
-      pointer-events: none;
-      transition: opacity 0.16s ease, visibility 0s linear 0.18s;
-    }
-
-    .chat-preview-fab.open {
-      opacity: 1;
-      visibility: visible;
-      transition: opacity 0.16s ease, visibility 0s linear 0s;
-    }
-
-    .chat-preview-fab:not(.open) .fab-main,
-    .chat-preview-fab:not(.open) .fab-sat {
-      pointer-events: none !important;
-    }
-
-    .chat-preview-fab:not(.open) .fab-sat {
-      opacity: 0;
-      transform: translate3d(0, 0, 0) scale(0.32);
-      transition: none;
-    }
-
-    .chat-preview-fab .chat-preview-switch-btn {
-      box-shadow:
-        inset 0 0 0 1px rgba(255, 255, 255, 0.12),
-        0 8px 24px rgba(0, 0, 0, 0.72),
-        0 2px 6px rgba(0, 0, 0, 0.45);
     }
 
     /* ==========================================================================
@@ -2726,6 +2684,7 @@
 
     /* Keep 3 left-fanned satellites comfortably inside narrow viewports while preserving exact --voice-fab-offset on iPhone Pro Max */
     #historyDrawer .fab-cluster {
+      z-index: 7;
       --fab-offset: min(
         var(--voice-fab-offset),
         calc((100vw - var(--voice-close-right) - var(--voice-close-size) - 16px) / 3)
@@ -6339,29 +6298,6 @@
          ===================================================================== -->
     <main class="chat-feed" id="chatFeed"></main>
 
-    <!-- =====================================================================
-         3B. MINIMALIST CHAT PREVIEW OVERLAY & FLOATING ACTION CLUSTER
-         ===================================================================== -->
-    <section class="chat-preview-panel" id="chatPreviewPanel" role="region" aria-label="Chat Preview" aria-hidden="true">
-      <div class="chat-preview-header">
-        <div class="chat-preview-kicker">Chat Preview</div>
-        <div class="chat-preview-title" id="chatPreviewTitle"></div>
-      </div>
-      <div class="chat-preview-feed" id="chatPreviewFeed"></div>
-    </section>
-
-    <div class="fab-cluster chat-preview-fab" id="chatPreviewFabCluster" data-fab-dir="vertical" aria-hidden="true">
-      <button class="fab-sat chat-preview-switch-btn" id="chatPreviewSwitchBtn" data-slot="1" type="button" aria-label="Switch to previewed chat" aria-hidden="true" tabindex="-1">
-        <span class="fab-sat-label">Switch</span>
-      </button>
-      <button class="fab-main" id="closeChatPreviewBtn" type="button" aria-label="Закрыть превью чата">
-        <svg viewBox="0 0 32 32" aria-hidden="true">
-          <line x1="27" y1="5" x2="5" y2="27"></line>
-          <line x1="5" y1="5" x2="27" y2="27"></line>
-        </svg>
-      </button>
-    </div>
-
     <!-- Click-outside scrim for bottom panels (z-index: 40, strictly BELOW .bottom-dock) -->
     <div class="dock-scrim" id="dockScrim"></div>
 
@@ -7283,6 +7219,16 @@
           <div class="chat-list" id="chatList"></div>
         </div>
       </div>
+
+      <!-- Minimalist Chat Preview Overlay inside Chat History -->
+      <div class="chat-preview-backdrop" id="chatPreviewBackdrop" aria-hidden="true"></div>
+      <section class="chat-preview-panel" id="chatPreviewPanel" role="dialog" aria-label="Chat Preview" aria-hidden="true">
+        <div class="chat-preview-header">
+          <div class="chat-preview-kicker">Chat Preview</div>
+          <div class="chat-preview-title" id="chatPreviewTitle"></div>
+        </div>
+        <div class="chat-preview-feed" id="chatPreviewFeed"></div>
+      </section>
 
       <!-- Floating Cross + Selection Action Satellites (left: Delete, Duplicate, Rename; top: Pin; bottom: Color) -->
       <div class="fab-cluster" id="historyFabCluster" data-fab-dir="fan-left">

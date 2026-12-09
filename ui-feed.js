@@ -1914,7 +1914,7 @@
     if (e.button !== undefined && e.button !== 0) return;
     const t = e.target;
     if (!t || !t.closest) return;
-    if (t.closest('.msg-user-card.is-editing, #confirmModal, #imgLightbox, #chatPreviewPanel, #chatPreviewFabCluster')) return;
+    if (t.closest('.msg-user-card.is-editing, #confirmModal, #imgLightbox')) return;
     if (t.closest(`[data-edit-toggle-msg="${state.editingMsgId}"]`)) return;
 
     const isKbOpenNow = Boolean(APP.ui && APP.ui.isKbOpen && APP.ui.isKbOpen());
@@ -2575,18 +2575,14 @@
   }
 
   /* =========================================================================
-     MINIMALIST CHAT PREVIEW OVERLAY (READ-ONLY PEEK WITHOUT CHANGING ACTIVE)
+     MINIMALIST CHAT PREVIEW OVERLAY (HOSTED INSIDE #historyDrawer)
      ========================================================================= */
+  const chatPreviewBackdrop = document.getElementById('chatPreviewBackdrop');
   const chatPreviewPanel = document.getElementById('chatPreviewPanel');
   const chatPreviewTitle = document.getElementById('chatPreviewTitle');
   const chatPreviewFeed = document.getElementById('chatPreviewFeed');
-  const chatPreviewFabCluster = document.getElementById('chatPreviewFabCluster');
-  const chatPreviewSwitchBtn = document.getElementById('chatPreviewSwitchBtn');
-  const closeChatPreviewBtn = document.getElementById('closeChatPreviewBtn');
 
   let previewChatId = null;
-  let previewLaunchTimer = null;
-  let previewRecoilTimer = null;
 
   function findChatForPreview(chatId) {
     if (!chatId || !Array.isArray(state.chats)) return null;
@@ -2789,38 +2785,21 @@
   }
 
   function closePreview() {
-    clearTimeout(previewLaunchTimer);
-    previewLaunchTimer = null;
-    clearTimeout(previewRecoilTimer);
-    previewRecoilTimer = null;
-
-    const wasOpen = Boolean(previewChatId || (chatPreviewPanel && chatPreviewPanel.classList.contains('open')));
     previewChatId = null;
-    document.body.classList.remove('chat-preview-open');
 
+    if (chatPreviewBackdrop) {
+      chatPreviewBackdrop.classList.remove('visible');
+      chatPreviewBackdrop.setAttribute('aria-hidden', 'true');
+    }
     if (chatPreviewPanel) {
       chatPreviewPanel.classList.remove('open');
       chatPreviewPanel.setAttribute('aria-hidden', 'true');
-    }
-    if (chatPreviewFabCluster) {
-      chatPreviewFabCluster.classList.remove('is-expanded', 'open');
-      chatPreviewFabCluster.setAttribute('aria-hidden', 'true');
-    }
-    if (closeChatPreviewBtn) {
-      closeChatPreviewBtn.classList.remove('is-launching');
-    }
-    if (chatPreviewSwitchBtn) {
-      chatPreviewSwitchBtn.setAttribute('aria-hidden', 'true');
-      chatPreviewSwitchBtn.tabIndex = -1;
-    }
-    if (wasOpen && APP.ui && APP.ui.updateScrollBottomBtn) {
-      APP.ui.updateScrollBottomBtn();
     }
   }
 
   function openPreview(chatId, opts = null) {
     const chat = findChatForPreview(chatId);
-    if (!chat || chat.id === state.activeChatId || !chatPreviewPanel || !chatPreviewFeed) {
+    if (!chat || !chatPreviewPanel || !chatPreviewFeed) {
       closePreview();
       return false;
     }
@@ -2829,52 +2808,19 @@
     previewChatId = chat.id;
     renderPreviewMessages(chat, preserveScroll);
 
-    document.body.classList.add('chat-preview-open');
+    if (chatPreviewBackdrop) {
+      chatPreviewBackdrop.classList.add('visible');
+      chatPreviewBackdrop.setAttribute('aria-hidden', 'false');
+    }
     chatPreviewPanel.classList.add('open');
     chatPreviewPanel.setAttribute('aria-hidden', 'false');
-
-    if (chatPreviewFabCluster) {
-      clearTimeout(previewLaunchTimer);
-      clearTimeout(previewRecoilTimer);
-      chatPreviewFabCluster.classList.remove('is-expanded');
-      chatPreviewFabCluster.classList.add('open');
-      chatPreviewFabCluster.setAttribute('aria-hidden', 'false');
-      if (closeChatPreviewBtn) closeChatPreviewBtn.classList.remove('is-launching');
-      if (chatPreviewSwitchBtn) {
-        chatPreviewSwitchBtn.setAttribute('aria-hidden', 'true');
-        chatPreviewSwitchBtn.tabIndex = -1;
-      }
-      void chatPreviewFabCluster.offsetWidth;
-
-      previewLaunchTimer = setTimeout(() => {
-        previewLaunchTimer = null;
-        if (!previewChatId || !chatPreviewFabCluster.classList.contains('open')) return;
-        chatPreviewFabCluster.classList.add('is-expanded');
-        if (chatPreviewSwitchBtn) {
-          chatPreviewSwitchBtn.setAttribute('aria-hidden', 'false');
-          chatPreviewSwitchBtn.tabIndex = 0;
-        }
-        if (closeChatPreviewBtn) {
-          closeChatPreviewBtn.classList.add('is-launching');
-          previewRecoilTimer = setTimeout(() => {
-            previewRecoilTimer = null;
-            if (closeChatPreviewBtn) closeChatPreviewBtn.classList.remove('is-launching');
-          }, 420);
-        }
-      }, 45);
-    }
-
-    if (APP.ui) {
-      if (APP.ui.syncFloatingPanelsPosition) APP.ui.syncFloatingPanelsPosition();
-      if (APP.ui.updateScrollBottomBtn) APP.ui.updateScrollBottomBtn();
-    }
     return true;
   }
 
   function refreshPreview() {
     if (!previewChatId) return;
     const chat = findChatForPreview(previewChatId);
-    if (!chat || chat.id === state.activeChatId) {
+    if (!chat) {
       closePreview();
       return;
     }
@@ -2887,6 +2833,14 @@
 
   function getPreviewChatId() {
     return previewChatId;
+  }
+
+  if (chatPreviewBackdrop) {
+    chatPreviewBackdrop.addEventListener('click', (e) => {
+      e.stopPropagation();
+      if (state.micState !== 'idle') return;
+      closePreview();
+    });
   }
 
   if (chatPreviewFeed) {
@@ -2929,34 +2883,6 @@
       if (parentWrap) parentWrap.replaceWith(link);
       else img.replaceWith(link);
     }, true);
-  }
-
-  if (closeChatPreviewBtn) {
-    closeChatPreviewBtn.addEventListener('click', (e) => {
-      e.stopPropagation();
-      if (state.micState !== 'idle') return;
-      closePreview();
-    });
-  }
-
-  if (chatPreviewSwitchBtn) {
-    chatPreviewSwitchBtn.addEventListener('click', (e) => {
-      e.stopPropagation();
-      if (state.micState !== 'idle') return;
-      const targetId = previewChatId;
-      closePreview();
-      if (!targetId) return;
-      if (APP.history && typeof APP.history.activateChat === 'function') {
-        APP.history.activateChat(targetId);
-      } else {
-        const targetChat = findChatForPreview(targetId);
-        if (!targetChat) return;
-        state.activeChatId = targetChat.id;
-        if (core && core.saveNavState) core.saveNavState();
-        renderFeed(false, { restoreScroll: true });
-        if (APP.history && APP.history.renderChatList) APP.history.renderChatList();
-      }
-    });
   }
 
   APP.feed = {

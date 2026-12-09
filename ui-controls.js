@@ -58,10 +58,6 @@
   const drawerPanelScrollEl = document.getElementById('drawerPanelScroll');
   const historyDrawerEl = document.getElementById('historyDrawer');
   const historyPanelScrollEl = document.getElementById('historyPanelScroll');
-  const topHeaderEl = document.getElementById('topHeader');
-  const chatPreviewPanelEl = document.getElementById('chatPreviewPanel');
-  const chatPreviewHeaderEl = chatPreviewPanelEl ? chatPreviewPanelEl.querySelector('.chat-preview-header') : null;
-  const chatPreviewFabClusterEl = document.getElementById('chatPreviewFabCluster');
   const audioPanelFabCluster = document.getElementById('audioPanelFabCluster');
   const personaPanelFabCluster = document.getElementById('personaPanelFabCluster');
 
@@ -281,60 +277,10 @@
     }
   }
 
-  function syncChatPreviewGeometry(fullH) {
-    if (!chatPreviewPanelEl && !chatPreviewFabClusterEl) return;
-    const shellRect = appShell.getBoundingClientRect();
-    const refBottom = shellRect.height > 0 ? shellRect.bottom : fullH;
-    const refTop = shellRect.height > 0 ? shellRect.top : 0;
-
-    let previewTop = Math.max(12, Math.ceil(getTopSafeInsetPx()) + 54);
-    if (topHeaderEl) {
-      const hdrRect = topHeaderEl.getBoundingClientRect();
-      if (hdrRect.height > 0) {
-        previewTop = Math.max(12, Math.round(hdrRect.bottom - refTop));
-      }
-    }
-
-    let fabBottom = getNormalPanelsBottomPx() + 4;
-    const modeAnchor = autoTtsBtn || tier2Row;
-    if (modeAnchor) {
-      const modeRect = modeAnchor.getBoundingClientRect();
-      if (modeRect.height > 0) {
-        fabBottom = Math.max(88, Math.round(refBottom - modeRect.top + 14));
-      }
-    }
-
-    const fabOffset = kbOverlayActive ? 62 : 78;
-    if (chatPreviewFabClusterEl) {
-      chatPreviewFabClusterEl.style.setProperty('--preview-fab-bottom', `${fabBottom}px`);
-      chatPreviewFabClusterEl.style.setProperty('--fab-offset', `${fabOffset}px`);
-    }
-
-    if (chatPreviewPanelEl) {
-      const previewHdrH = chatPreviewHeaderEl ? chatPreviewHeaderEl.getBoundingClientRect().height : 0;
-      const headerThird = previewHdrH > 0 ? Math.max(14, Math.round(previewHdrH / 3)) : 18;
-      const dockRect = bottomDock ? bottomDock.getBoundingClientRect() : null;
-      const dockTopFromShell = dockRect && dockRect.height > 0
-        ? Math.round(dockRect.top - refTop)
-        : Math.round(fullH - fabBottom);
-      const availAboveDock = Math.max(112, dockTopFromShell - previewTop - headerThird - 14);
-      const desiredH = kbOverlayActive
-        ? Math.min(Math.round(fullH * 0.31), availAboveDock)
-        : Math.min(Math.round(availAboveDock * 0.47), Math.round(fullH * 0.34));
-      const finalH = Math.max(112, desiredH);
-
-      appShell.style.setProperty('--preview-top', `${previewTop}px`);
-      appShell.style.setProperty('--preview-height', `${finalH}px`);
-      appShell.style.setProperty('--preview-max-h', `${availAboveDock}px`);
-      appShell.style.setProperty('--preview-header-third', `${headerThird}px`);
-    }
-  }
-
   function syncFloatingPanelsPosition() {
     const fullH = getFullShellHeightPx();
     const normalBottom = getNormalPanelsBottomPx();
     applyPanelsBounds(normalBottom + kbPanelLift, fullH);
-    syncChatPreviewGeometry(fullH);
   }
 
   function clampFeedScrollAfterResize(wasNearBottom) {
@@ -1844,12 +1790,12 @@
       } else if (state.editingMsgId) {
         APP.chat.cancelEdit();
       } else if (!state.renamingChatId) {
-        if (APP.history && APP.history.isOpen && APP.history.isOpen()) {
+        if (APP.feed && APP.feed.isPreviewOpen && APP.feed.isPreviewOpen()) {
+          APP.feed.closePreview();
+        } else if (APP.history && APP.history.isOpen && APP.history.isOpen()) {
           APP.history.close();
         } else if (APP.drawer && APP.drawer.isOpen && APP.drawer.isOpen()) {
           APP.drawer.close();
-        } else if (APP.feed && APP.feed.isPreviewOpen && APP.feed.isPreviewOpen()) {
-          APP.feed.closePreview();
         }
       }
     }
