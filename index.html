@@ -306,7 +306,7 @@
     }
 
     /* ==========================================================================
-       1. SINGLE-ROW TOP HEADER (Menu | Centered Model+Level | New Chat)
+       1. SINGLE-ROW TOP HEADER (Settings + History | Centered Model+Level | New Chat)
        ========================================================================== */
     .top-header {
       position: relative;
@@ -314,47 +314,65 @@
       flex-shrink: 0;
       background-color: var(--bg);
       padding: max(10px, var(--safe-top)) 12px 10px;
-      display: flex;
+      display: grid;
+      grid-template-columns: 78px minmax(0, 1fr) 78px;
       align-items: center;
-      justify-content: space-between;
+      gap: 4px;
       width: 100%;
     }
 
-    .hdr-circle-btn {
-      width: 44px;
-      height: 44px;
-      min-width: 44px;
+    .header-left,
+    .header-right {
+      display: flex;
+      align-items: center;
+      gap: 6px;
       min-height: 44px;
-      flex: 0 0 44px;
-      border-radius: 50%;
-      background-color: var(--bg-header-btn);
-      color: var(--text-header);
+    }
+
+    .header-left {
+      justify-content: flex-start;
+    }
+
+    .header-right {
+      justify-content: flex-end;
+    }
+
+    .hdr-ico-btn {
+      width: 36px;
+      height: 36px;
+      min-width: 36px;
+      min-height: 36px;
+      flex: 0 0 36px;
+      border-radius: 10px;
+      background: transparent;
+      color: var(--menu-active-text);
       display: inline-flex;
       align-items: center;
       justify-content: center;
-      transition: background-color 0.14s ease, transform 0.1s ease;
+      transition: background-color 0.14s ease, color 0.14s ease, transform 0.1s ease;
     }
 
-    .hdr-circle-btn:active {
-      background-color: var(--bg-header-btn-active);
-      transform: scale(0.93);
+    .hdr-ico-btn:active {
+      background-color: var(--bg-drawer-tab-active);
+      color: var(--text-bright);
+      transform: scale(0.92);
     }
 
-    .hdr-circle-btn svg {
-      width: 21px;
-      height: 21px;
+    .hdr-ico-btn svg {
+      width: 29px;
+      height: 29px;
       flex-shrink: 0;
       stroke: currentColor;
       fill: none;
-      stroke-width: 1.9;
+      stroke-width: 1.18;
       stroke-linecap: round;
       stroke-linejoin: round;
     }
 
     .header-center {
-      flex: 1;
       min-width: 0;
-      margin: 0 8px;
+      min-height: 44px;
+      margin: 0;
       display: flex;
       align-items: center;
       justify-content: center;
@@ -1964,7 +1982,8 @@
        ========================================================================== */
     #audioPanel,
     #personaPanel,
-    #drawer {
+    #drawer,
+    #historyDrawer {
       /* Scoped Voice panel layer palette, unified control height & alignment rail (zero impact outside #audioPanel) */
       --voice-layer-base: var(--bg);                  /* #000000 — базовый чёрный */
       --voice-layer-panel: var(--menu-bg);            /* #1e1f24 — серый панельный слой (1-й уровень) */
@@ -2026,7 +2045,10 @@
     #personaPanel .audio-accordion-body,
     #drawer .audio-card,
     #drawer .audio-row-card,
-    #drawer .audio-accordion-body {
+    #drawer .audio-accordion-body,
+    #historyDrawer .audio-card,
+    #historyDrawer .audio-row-card,
+    #historyDrawer .audio-accordion-body {
       --voice-dropdown-bg: transparent;
       --voice-dropdown-active-bg: rgba(255, 255, 255, 0.05);
       --voice-slider-card-bg: var(--voice-layer-deep);
@@ -2417,10 +2439,11 @@
       display: none;
     }
 
-    /* Panel-scoped anchoring for #audioPanel, #personaPanel and #drawer */
+    /* Panel-scoped anchoring for #audioPanel, #personaPanel, #drawer and #historyDrawer */
     #audioPanel .fab-cluster,
     #personaPanel .fab-cluster,
-    #drawer .fab-cluster {
+    #drawer .fab-cluster,
+    #historyDrawer .fab-cluster {
       right: var(--voice-close-right);
       bottom: var(--voice-close-bottom);
       --fab-size: var(--voice-close-size);
@@ -2428,7 +2451,7 @@
     }
 
     /* Keep 3 left-fanned satellites comfortably inside narrow viewports while preserving exact --voice-fab-offset on iPhone Pro Max */
-    #drawer .fab-cluster {
+    #historyDrawer .fab-cluster {
       --fab-offset: min(
         var(--voice-fab-offset),
         calc((100vw - var(--voice-close-right) - var(--voice-close-size) - 16px) / 3)
@@ -2436,7 +2459,7 @@
     }
 
     @media (min-width: 520px) {
-      #drawer .fab-cluster {
+      #historyDrawer .fab-cluster {
         --fab-offset: min(
           var(--voice-fab-offset),
           calc((390px - var(--voice-close-right) - var(--voice-close-size) - 16px) / 3)
@@ -2446,7 +2469,8 @@
 
     #audioPanel:not(.open) .fab-cluster.is-expanded .fab-sat,
     #personaPanel:not(.open) .fab-cluster.is-expanded .fab-sat,
-    #drawer:not(.open) .fab-cluster.is-expanded .fab-sat {
+    #drawer:not(.open) .fab-cluster.is-expanded .fab-sat,
+    #historyDrawer:not(.open) .fab-cluster.is-expanded .fab-sat {
       opacity: 0;
       pointer-events: none;
       transform: translate3d(0, 0, 0) scale(0.32);
@@ -3626,7 +3650,10 @@
     #drawer {
       /* Half x-height of 25px Chakra Petch title ("o") ≈ 7px */
       --drawer-x-half: 7px;
-      /* Raise drawer cross by half diameter (+25px) so bottom Color satellite clears safe area */
+    }
+
+    #historyDrawer {
+      /* Raise history cross by half diameter (+25px) so bottom Color satellite clears safe area */
       --voice-close-bottom: calc(max(49px, calc(var(--safe-bottom) + 23px)) + 76px + (var(--voice-close-size) / 2));
     }
 
@@ -3758,7 +3785,7 @@
       flex-direction: column;
       gap: 6px;
       width: 100%;
-      margin: var(--drawer-x-half, 7px) 0 0;
+      margin: 0;
     }
 
     .chat-list-header {
@@ -4047,11 +4074,11 @@
     /* ==========================================================================
        PRESS-AND-HOLD DRAG & DROP (WEIGHTED iOS SPRING PHYSICS + FOLDER OVERLAY)
        ========================================================================== */
-    #drawer.is-dragging-items .drawer-panel-scroll {
+    #historyDrawer.is-dragging-items .drawer-panel-scroll {
       touch-action: none;
     }
 
-    #drawer.is-dragging-items .chat-item {
+    #historyDrawer.is-dragging-items .chat-item {
       will-change: transform;
       transition:
         transform 0.36s cubic-bezier(0.22, 1.18, 0.36, 1),
@@ -4059,13 +4086,13 @@
         box-shadow 0.18s ease;
     }
 
-    #drawer.is-dnd-instant .chat-item {
+    #historyDrawer.is-dnd-instant .chat-item {
       transition: none !important;
     }
 
-    #drawer.is-dragging-items #drawerFabCluster,
-    #drawer.is-dragging-items #drawerFabCluster .fab-main,
-    #drawer.is-dragging-items #drawerFabCluster .fab-sat {
+    #historyDrawer.is-dragging-items #historyFabCluster,
+    #historyDrawer.is-dragging-items #historyFabCluster .fab-main,
+    #historyDrawer.is-dragging-items #historyFabCluster .fab-sat {
       opacity: 0 !important;
       visibility: hidden !important;
       pointer-events: none !important;
@@ -5629,12 +5656,24 @@
          1. SINGLE-ROW TOP HEADER
          ===================================================================== -->
     <header class="top-header" id="topHeader">
-      <button class="hdr-circle-btn" id="btn-menu" aria-label="Меню">
-        <svg viewBox="0 0 24 24">
-          <line x1="4" y1="9" x2="20" y2="9"></line>
-          <line x1="4" y1="15" x2="20" y2="15"></line>
-        </svg>
-      </button>
+      <div class="header-left">
+        <button class="hdr-ico-btn" id="btn-menu" type="button" title="Настройки" aria-label="Настройки">
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M12.2 3h-0.4a1.8 1.8 0 0 0 -1.8 1.8v0.16a1.8 1.8 0 0 1 -0.9 1.56l-0.39 0.22a1.8 1.8 0 0 1 -1.8 0l-0.13 -0.07a1.8 1.8 0 0 0 -2.46 0.66l-0.2 0.34a1.8 1.8 0 0 0 0.66 2.46l0.14 0.09a1.8 1.8 0 0 1 0.9 1.55v0.45a1.8 1.8 0 0 1 -0.9 1.57l-0.14 0.08a1.8 1.8 0 0 0 -0.66 2.46l0.2 0.34a1.8 1.8 0 0 0 2.46 0.66l0.13 -0.07a1.8 1.8 0 0 1 1.8 0l0.39 0.22a1.8 1.8 0 0 1 0.9 1.56V19.2a1.8 1.8 0 0 0 1.8 1.8h0.4a1.8 1.8 0 0 0 1.8 -1.8v-0.16a1.8 1.8 0 0 1 0.9 -1.56l0.39 -0.22a1.8 1.8 0 0 1 1.8 0l0.13 0.07a1.8 1.8 0 0 0 2.46 -0.66l0.2 -0.35a1.8 1.8 0 0 0 -0.66 -2.46l-0.14 -0.07a1.8 1.8 0 0 1 -0.9 -1.57v-0.44a1.8 1.8 0 0 1 0.9 -1.57l0.14 -0.08a1.8 1.8 0 0 0 0.66 -2.46l-0.2 -0.34a1.8 1.8 0 0 0 -2.46 -0.66l-0.13 0.07a1.8 1.8 0 0 1 -1.8 0l-0.39 -0.22a1.8 1.8 0 0 1 -0.9 -1.56V4.8a1.8 1.8 0 0 0 -1.8 -1.8z"></path>
+            <circle cx="12" cy="12" r="2.7"></circle>
+          </svg>
+        </button>
+
+        <button class="hdr-ico-btn" id="btn-history" type="button" title="История чатов" aria-label="История чатов">
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M12.2 4.5H5.5A2.5 2.5 0 0 0 3 7v8.5A2.5 2.5 0 0 0 5.5 18h2v3l3.7-3h7.3A2.5 2.5 0 0 0 21 15.5V12.2"></path>
+            <line x1="7.5" y1="10" x2="12.2" y2="10"></line>
+            <line x1="7.5" y1="13.5" x2="11.2" y2="13.5"></line>
+            <circle cx="17.6" cy="6.9" r="4.1"></circle>
+            <polyline points="17.6 4.9 17.6 7 19.3 7.9"></polyline>
+          </svg>
+        </button>
+      </div>
 
       <div class="header-center">
         <div class="gemini-header-triggers">
@@ -5648,15 +5687,17 @@
         </div>
       </div>
 
-      <button class="hdr-circle-btn" id="btn-new-chat" aria-label="Новый чат">
-        <svg viewBox="0 0 24 24">
-          <path d="M13.5 4.5H5.5A2.5 2.5 0 0 0 3 7v8.5A2.5 2.5 0 0 0 5.5 18h2v3l3.7-3h7.3A2.5 2.5 0 0 0 21 15.5V11.5"></path>
-          <line x1="7.5" y1="10" x2="13.5" y2="10"></line>
-          <line x1="7.5" y1="13.5" x2="11.2" y2="13.5"></line>
-          <line x1="18.5" y1="3" x2="18.5" y2="8.5"></line>
-          <line x1="15.75" y1="5.75" x2="21.25" y2="5.75"></line>
-        </svg>
-      </button>
+      <div class="header-right">
+        <button class="hdr-ico-btn" id="btn-new-chat" type="button" title="Новый чат" aria-label="Новый чат">
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M13.5 4.5H5.5A2.5 2.5 0 0 0 3 7v8.5A2.5 2.5 0 0 0 5.5 18h2v3l3.7-3h7.3A2.5 2.5 0 0 0 21 15.5V11.5"></path>
+            <line x1="7.5" y1="10" x2="13.5" y2="10"></line>
+            <line x1="7.5" y1="13.5" x2="11.2" y2="13.5"></line>
+            <line x1="18.5" y1="3" x2="18.5" y2="8.5"></line>
+            <line x1="15.75" y1="5.75" x2="21.25" y2="5.75"></line>
+          </svg>
+        </button>
+      </div>
     </header>
 
     <!-- =====================================================================
@@ -6456,18 +6497,40 @@
           </div>
         </div>
 
+      </div>
+
+      <!-- Floating Close Cross -->
+      <div class="fab-cluster" id="drawerFabCluster" data-fab-dir="static">
+        <button class="fab-main" id="closeDrawerBtn" type="button" aria-label="Закрыть настройки">
+          <svg viewBox="0 0 32 32" aria-hidden="true">
+            <line x1="27" y1="5" x2="5" y2="27"></line>
+            <line x1="5" y1="5" x2="27" y2="27"></line>
+          </svg>
+        </button>
+      </div>
+    </aside>
+
+    <!-- =====================================================================
+         5B. FULL-SCREEN CHAT HISTORY DRAWER (#000000, SEPARATE FROM SETTINGS)
+         ===================================================================== -->
+    <aside class="drawer" id="historyDrawer" role="dialog" aria-label="Chat History" aria-hidden="true">
+      <div class="audio-panel-header" id="historyPanelHeader">
+        <div class="audio-panel-title" id="historyPanelTitle">Chat History</div>
+      </div>
+
+      <div class="audio-panel-scroll drawer-panel-scroll" id="historyPanelScroll">
         <!-- Full-Width Chat History + Create Folder / Chat (left) & Select All / Deselect All (right) -->
         <div class="chat-list-section">
           <div class="chat-list-header">
             <div class="chat-create-actions">
-              <button class="bulk-ico-btn create-ico-btn" id="drawerNewFolderBtn" type="button" title="Новая папка" aria-label="Новая папка">
+              <button class="bulk-ico-btn create-ico-btn" id="historyNewFolderBtn" type="button" title="Новая папка" aria-label="Новая папка">
                 <svg viewBox="0 0 24 24">
                   <path d="M13.5 7H11.5L9.8 5H5.2A2.2 2.2 0 0 0 3 7.2v10.1A2.2 2.2 0 0 0 5.2 19.5h13.6a2.2 2.2 0 0 0 2.2-2.2V11.5"></path>
                   <line x1="18.5" y1="3.5" x2="18.5" y2="9"></line>
                   <line x1="15.75" y1="6.25" x2="21.25" y2="6.25"></line>
                 </svg>
               </button>
-              <button class="bulk-ico-btn create-ico-btn" id="drawerNewChatBtn" type="button" title="Новый чат" aria-label="Новый чат">
+              <button class="bulk-ico-btn create-ico-btn" id="historyNewChatBtn" type="button" title="Новый чат" aria-label="Новый чат">
                 <svg viewBox="0 0 24 24">
                   <path d="M13.5 4.5H5.5A2.5 2.5 0 0 0 3 7v8.5A2.5 2.5 0 0 0 5.5 18h2v3l3.7-3h7.3A2.5 2.5 0 0 0 21 15.5V11.5"></path>
                   <line x1="7.5" y1="10" x2="13.5" y2="10"></line>
@@ -6498,8 +6561,8 @@
       </div>
 
       <!-- Floating Cross + Selection Action Satellites (left: Delete, Duplicate, Rename; top: Pin; bottom: Color) -->
-      <div class="fab-cluster" id="drawerFabCluster" data-fab-dir="fan-left">
-        <button class="fab-sat" id="drawerFabPinBtn" data-slot="top" type="button" aria-label="Pin selected chats" aria-hidden="true" tabindex="-1">
+      <div class="fab-cluster" id="historyFabCluster" data-fab-dir="fan-left">
+        <button class="fab-sat" id="historyFabPinBtn" data-slot="top" type="button" aria-label="Pin selected chats" aria-hidden="true" tabindex="-1">
           <span class="fab-sat-icon">
             <svg viewBox="0 0 24 24" aria-hidden="true">
               <line x1="12" y1="17" x2="12" y2="22"></line>
@@ -6507,7 +6570,7 @@
             </svg>
           </span>
         </button>
-        <button class="fab-sat" id="drawerFabColorBtn" data-slot="bottom" type="button" aria-label="Color selected chats" aria-hidden="true" tabindex="-1">
+        <button class="fab-sat" id="historyFabColorBtn" data-slot="bottom" type="button" aria-label="Color selected chats" aria-hidden="true" tabindex="-1">
           <span class="fab-sat-icon">
             <svg viewBox="0 0 24 24" aria-hidden="true">
               <circle cx="13.5" cy="6.5" r="0.95" fill="currentColor" stroke="none"></circle>
@@ -6518,7 +6581,7 @@
             </svg>
           </span>
         </button>
-        <button class="fab-sat" id="drawerFabRenameBtn" data-slot="1" type="button" aria-label="Rename selected chats" aria-hidden="true" tabindex="-1">
+        <button class="fab-sat" id="historyFabRenameBtn" data-slot="1" type="button" aria-label="Rename selected chats" aria-hidden="true" tabindex="-1">
           <span class="fab-sat-icon">
             <svg viewBox="0 0 24 24" aria-hidden="true">
               <path d="M13.5 7H4.5a2 2 0 0 0-2 2v6a2 2 0 0 0 2 2h9"></path>
@@ -6532,7 +6595,7 @@
             </svg>
           </span>
         </button>
-        <button class="fab-sat" id="drawerFabDuplicateBtn" data-slot="2" type="button" aria-label="Duplicate selected chats" aria-hidden="true" tabindex="-1">
+        <button class="fab-sat" id="historyFabDuplicateBtn" data-slot="2" type="button" aria-label="Duplicate selected chats" aria-hidden="true" tabindex="-1">
           <span class="fab-sat-icon">
             <svg viewBox="0 0 24 24" aria-hidden="true">
               <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path>
@@ -6542,7 +6605,7 @@
             </svg>
           </span>
         </button>
-        <button class="fab-sat" id="drawerFabDeleteBtn" data-slot="3" type="button" aria-label="Delete selected chats" aria-hidden="true" tabindex="-1">
+        <button class="fab-sat" id="historyFabDeleteBtn" data-slot="3" type="button" aria-label="Delete selected chats" aria-hidden="true" tabindex="-1">
           <span class="fab-sat-icon">
             <svg viewBox="0 0 24 24" aria-hidden="true">
               <polyline points="3 6 5 6 21 6"></polyline>
@@ -6553,7 +6616,7 @@
             </svg>
           </span>
         </button>
-        <button class="fab-main" id="closeDrawerBtn" type="button" aria-label="Закрыть меню">
+        <button class="fab-main" id="closeHistoryBtn" type="button" aria-label="Закрыть историю чатов">
           <svg viewBox="0 0 32 32" aria-hidden="true">
             <line x1="27" y1="5" x2="5" y2="27"></line>
             <line x1="5" y1="5" x2="27" y2="27"></line>
@@ -6644,6 +6707,7 @@
         './ui-controls.js',
         './ui-inspector.js',
         './ui-drawer.js',
+        './ui-history.js',
         './main.js'
       ];
       modules.forEach(function (src) {

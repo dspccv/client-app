@@ -55,6 +55,9 @@
 
   const audioPanelScrollEl = document.getElementById('audioPanelScroll');
   const personaPanelScrollEl = document.getElementById('personaPanelScroll');
+  const drawerPanelScrollEl = document.getElementById('drawerPanelScroll');
+  const historyDrawerEl = document.getElementById('historyDrawer');
+  const historyPanelScrollEl = document.getElementById('historyPanelScroll');
   const audioPanelFabCluster = document.getElementById('audioPanelFabCluster');
   const personaPanelFabCluster = document.getElementById('personaPanelFabCluster');
 
@@ -316,6 +319,7 @@
     if (personaPanel) personaPanel.style.paddingBottom = '';
     if (personaPanelScrollEl) personaPanelScrollEl.style.paddingBottom = '';
     if (drawer) drawer.style.paddingBottom = '';
+    if (historyDrawerEl) historyDrawerEl.style.paddingBottom = '';
 
     const openEditTa = chatFeed.querySelector('.msg-user-card.is-editing .msg-edit-ta');
     if (openEditTa && openEditTa.style.maxHeight && parseFloat(openEditTa.style.maxHeight) < 219) {
@@ -396,7 +400,8 @@
         kbOverlayActive ||
         lastFeedBottomPx !== null ||
         (chatFeed.style.paddingBottom && (!editScrollAnim || !editScrollAnim.shrinkPad)) ||
-        (drawer && drawer.style.paddingBottom)
+        (drawer && drawer.style.paddingBottom) ||
+        (historyDrawerEl && historyDrawerEl.style.paddingBottom)
       ) {
         clearKeyboardOverlayAdjustments();
       }
@@ -427,6 +432,7 @@
     const inChatInput = activeEl === chatInput;
     const activePanel = activeEl && activeEl.closest ? activeEl.closest('.slide-panel') : null;
     const inDrawer = Boolean(drawer && activeEl && drawer.contains(activeEl));
+    const inHistoryDrawer = Boolean(historyDrawerEl && activeEl && historyDrawerEl.contains(activeEl));
     const inChatFeed = Boolean(chatFeed && activeEl && chatFeed.contains(activeEl));
 
     if (inChatInput) {
@@ -437,6 +443,7 @@
       if (personaPanel) personaPanel.style.paddingBottom = '';
       if (personaPanelScrollEl) personaPanelScrollEl.style.paddingBottom = '';
       if (drawer) drawer.style.paddingBottom = '';
+      if (historyDrawerEl) historyDrawerEl.style.paddingBottom = '';
 
       bottomDock.style.bottom = `${kbHeight}px`;
       bottomDock.style.paddingBottom = '8px';
@@ -467,6 +474,7 @@
     if (activePanel) {
       cancelEditScrollAnim(true);
       if (drawer) drawer.style.paddingBottom = '';
+      if (historyDrawerEl) historyDrawerEl.style.paddingBottom = '';
 
       if (activePanel === audioPanel || activePanel === personaPanel) {
         kbPanelLift = 0;
@@ -513,13 +521,20 @@
 
       if (inDrawer) {
         cancelEditScrollAnim(true);
+        if (historyDrawerEl) historyDrawerEl.style.paddingBottom = '';
         drawer.style.paddingBottom = `${kbHeight + 24}px`;
+        scrollContainerToRevealEl(drawerPanelScrollEl || drawer, activeEl, safeTop + 6, safeBottom);
+      } else if (inHistoryDrawer) {
+        cancelEditScrollAnim(true);
+        if (drawer) drawer.style.paddingBottom = '';
+        historyDrawerEl.style.paddingBottom = `${kbHeight + 24}px`;
         if (dom.chatListEl && dom.chatListEl.contains(activeEl)) {
           scrollContainerToRevealEl(dom.chatListEl, activeEl, safeTop + 6, safeBottom);
         }
-        scrollContainerToRevealEl(drawer, activeEl, safeTop + 6, safeBottom);
+        scrollContainerToRevealEl(historyPanelScrollEl || historyDrawerEl, activeEl, safeTop + 6, safeBottom);
       } else if (inChatFeed) {
         if (drawer) drawer.style.paddingBottom = '';
+        if (historyDrawerEl) historyDrawerEl.style.paddingBottom = '';
         if (editScrollAnim && editScrollAnim.shrinkPad) {
           cancelEditScrollAnim(false);
         }
@@ -778,6 +793,14 @@
     }
     if (nextPanel !== 'audio' && APP.inspector && APP.inspector.isOpen && APP.inspector.isOpen()) {
       APP.inspector.close();
+    }
+    if (nextPanel !== null) {
+      if (APP.drawer && APP.drawer.isOpen && APP.drawer.isOpen()) {
+        APP.drawer.close();
+      }
+      if (APP.history && APP.history.isOpen && APP.history.isOpen()) {
+        APP.history.close();
+      }
     }
 
     if (nextPanel === null) {
@@ -1663,8 +1686,6 @@
         closeConfirmDialog();
       } else if (isVoicePresetContextMenuOpen()) {
         closeVoicePresetContextMenu();
-      } else if (state.contextMenuChatId) {
-        if (APP.drawer) APP.drawer.closeContextMenu();
       } else if (state.openPopover) {
         closePopover();
       } else if (APP.inspector && APP.inspector.isOpen && APP.inspector.isOpen()) {
@@ -1674,7 +1695,11 @@
       } else if (state.editingMsgId) {
         APP.chat.cancelEdit();
       } else if (!state.renamingChatId) {
-        if (APP.drawer) APP.drawer.close();
+        if (APP.history && APP.history.isOpen && APP.history.isOpen()) {
+          APP.history.close();
+        } else if (APP.drawer && APP.drawer.isOpen && APP.drawer.isOpen()) {
+          APP.drawer.close();
+        }
       }
     }
   });

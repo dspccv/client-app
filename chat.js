@@ -1715,8 +1715,8 @@
     sortChatsPinnedFirst();
     persistChat(newChat);
     persistSettings(true);
-    if (APP.drawer && APP.drawer.renderChatList) {
-      APP.drawer.renderChatList();
+    if (APP.history && typeof APP.history.renderChatList === 'function') {
+      APP.history.renderChatList();
     }
     showToast(`Создан чат: ${cleanTitle}`);
 

@@ -264,7 +264,9 @@
     APP.ui.syncViewport();
     APP.ui.syncFloatingPanelsPosition();
     APP.feed.render(false, { restoreScroll: true });
-    APP.drawer.renderChatList();
+    if (APP.history && typeof APP.history.renderChatList === 'function') {
+      APP.history.renderChatList();
+    }
 
     APP.tts.ensureValidVoice();
     APP.ui.syncAudioPanel();

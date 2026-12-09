@@ -270,9 +270,11 @@
       APP.ui.closePopover();
       APP.ui.setBottomPanel(null);
     }
-    if (APP.drawer) {
-      APP.drawer.closeContextMenu();
+    if (APP.drawer && typeof APP.drawer.close === 'function') {
       APP.drawer.close();
+    }
+    if (APP.history && typeof APP.history.close === 'function') {
+      APP.history.close();
     }
     bus.emit('mic:starting');
     if (document.activeElement && document.activeElement.blur) {
