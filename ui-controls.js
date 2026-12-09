@@ -58,6 +58,9 @@
   const drawerPanelScrollEl = document.getElementById('drawerPanelScroll');
   const historyDrawerEl = document.getElementById('historyDrawer');
   const historyPanelScrollEl = document.getElementById('historyPanelScroll');
+  const topHeaderEl = document.getElementById('topHeader');
+  const chatPreviewPanelEl = document.getElementById('chatPreviewPanel');
+  const chatPreviewFabClusterEl = document.getElementById('chatPreviewFabCluster');
   const audioPanelFabCluster = document.getElementById('audioPanelFabCluster');
   const personaPanelFabCluster = document.getElementById('personaPanelFabCluster');
 
@@ -277,10 +280,56 @@
     }
   }
 
+  function syncChatPreviewGeometry(fullH) {
+    if (!chatPreviewPanelEl && !chatPreviewFabClusterEl) return;
+    const shellRect = appShell.getBoundingClientRect();
+    const refBottom = shellRect.height > 0 ? shellRect.bottom : fullH;
+    const refTop = shellRect.height > 0 ? shellRect.top : 0;
+
+    let previewTop = Math.max(12, Math.ceil(getTopSafeInsetPx()) + 58);
+    if (topHeaderEl) {
+      const hdrRect = topHeaderEl.getBoundingClientRect();
+      if (hdrRect.height > 0) {
+        previewTop = Math.max(12, Math.round(hdrRect.bottom - refTop + 4));
+      }
+    }
+
+    let fabBottom = getNormalPanelsBottomPx() + 4;
+    const modeAnchor = autoTtsBtn || tier2Row;
+    if (modeAnchor) {
+      const modeRect = modeAnchor.getBoundingClientRect();
+      if (modeRect.height > 0) {
+        fabBottom = Math.max(88, Math.round(refBottom - modeRect.top + 14));
+      }
+    }
+
+    const fabOffset = kbOverlayActive ? 62 : 78;
+    if (chatPreviewFabClusterEl) {
+      chatPreviewFabClusterEl.style.setProperty('--preview-fab-bottom', `${fabBottom}px`);
+      chatPreviewFabClusterEl.style.setProperty('--fab-offset', `${fabOffset}px`);
+    }
+
+    if (chatPreviewPanelEl) {
+      const dockRect = bottomDock ? bottomDock.getBoundingClientRect() : null;
+      const dockTopFromShell = dockRect && dockRect.height > 0
+        ? Math.round(dockRect.top - refTop)
+        : Math.round(fullH - fabBottom);
+      const availAboveDock = Math.max(120, dockTopFromShell - previewTop - 14);
+      const desiredH = kbOverlayActive
+        ? Math.min(Math.round(fullH * 0.36), availAboveDock)
+        : Math.min(Math.round(availAboveDock * 0.52), Math.round(fullH * 0.38));
+
+      chatPreviewPanelEl.style.setProperty('--preview-top', `${previewTop}px`);
+      chatPreviewPanelEl.style.setProperty('--preview-height', `${Math.max(120, desiredH)}px`);
+      chatPreviewPanelEl.style.setProperty('--preview-max-h', `${availAboveDock}px`);
+    }
+  }
+
   function syncFloatingPanelsPosition() {
     const fullH = getFullShellHeightPx();
     const normalBottom = getNormalPanelsBottomPx();
     applyPanelsBounds(normalBottom + kbPanelLift, fullH);
+    syncChatPreviewGeometry(fullH);
   }
 
   function clampFeedScrollAfterResize(wasNearBottom) {
@@ -656,9 +705,11 @@
 
   function updateScrollBottomBtn() {
     const distFromBottom = chatFeed.scrollHeight - chatFeed.scrollTop - chatFeed.clientHeight;
+    const previewOpen = Boolean(APP.feed && typeof APP.feed.isPreviewOpen === 'function' && APP.feed.isPreviewOpen());
     const shouldShow =
       distFromBottom > 70 &&
       !state.activeBottomPanel &&
+      !previewOpen &&
       state.micState === 'idle';
     if (shouldShow !== lastScrollBtnVisible) {
       lastScrollBtnVisible = shouldShow;
@@ -1794,6 +1845,8 @@
           APP.history.close();
         } else if (APP.drawer && APP.drawer.isOpen && APP.drawer.isOpen()) {
           APP.drawer.close();
+        } else if (APP.feed && APP.feed.isPreviewOpen && APP.feed.isPreviewOpen()) {
+          APP.feed.closePreview();
         }
       }
     }

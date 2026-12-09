@@ -320,11 +320,36 @@
     }
   }
 
+  function activateChat(chatId) {
+    if (state.micState !== 'idle') return false;
+    const target = findChatById(chatId);
+    if (!target) return false;
+    if (APP.feed && typeof APP.feed.closePreview === 'function') {
+      APP.feed.closePreview();
+    }
+    state.editingMsgId = null;
+    state.editingMsgDraft = '';
+    APP.tts.stop();
+    APP.chat.abort(false, true);
+    if (state.activeChatId && chatFeed) {
+      recordChatScrollPosition(state.activeChatId, chatFeed.scrollTop, true);
+    }
+    state.activeChatId = target.id;
+    saveNavState();
+    persistSettings(true);
+    APP.feed.render(false, { restoreScroll: true });
+    renderChatList();
+    return true;
+  }
+
   if (newChatBtn) {
     newChatBtn.addEventListener('click', () => {
       if (state.micState !== 'idle') return;
       APP.ui.closePopover();
       APP.ui.setBottomPanel(null);
+      if (APP.feed && typeof APP.feed.closePreview === 'function') {
+        APP.feed.closePreview();
+      }
       state.editingMsgId = null;
       state.editingMsgDraft = '';
       APP.tts.stop();
@@ -393,6 +418,9 @@
     historyNewChatBtn.addEventListener('click', () => {
       if (state.micState !== 'idle' || dnd.active || dnd.settling) return;
       const targetParentId = getCreationTargetFolderId();
+      if (APP.feed && typeof APP.feed.closePreview === 'function') {
+        APP.feed.closePreview();
+      }
       state.editingMsgId = null;
       state.editingMsgDraft = '';
       APP.tts.stop();
@@ -612,6 +640,13 @@
       clearAllSelections();
       setHistoryFabExpanded(false);
 
+      if (APP.feed && typeof APP.feed.getPreviewChatId === 'function') {
+        const prevId = APP.feed.getPreviewChatId();
+        if (prevId && chatIdsToDelete.has(prevId)) {
+          APP.feed.closePreview();
+        }
+      }
+
       if (activeWasDeleted) {
         APP.tts.stop();
         APP.chat.abort(false, true);
@@ -699,6 +734,9 @@
       }
 
       if (foldersTouched) persistFolders();
+      if (APP.feed && typeof APP.feed.refreshPreview === 'function') {
+        APP.feed.refreshPreview();
+      }
       renderChatList();
     });
   }
@@ -2694,18 +2732,19 @@
           toggleFolderAnimated(item.id);
           return;
         }
-        state.editingMsgId = null;
-        state.editingMsgDraft = '';
-        APP.tts.stop();
-        APP.chat.abort(false, true);
-        if (state.activeChatId && chatFeed) {
-          recordChatScrollPosition(state.activeChatId, chatFeed.scrollTop, true);
+        if (item.id === state.activeChatId) {
+          if (APP.feed && typeof APP.feed.closePreview === 'function') {
+            APP.feed.closePreview();
+          }
+          closeHistory();
+          return;
         }
-        state.activeChatId = item.id;
-        saveNavState();
-        persistSettings(true);
-        APP.feed.render(false, { restoreScroll: true });
         closeHistory();
+        if (APP.feed && typeof APP.feed.openPreview === 'function') {
+          APP.feed.openPreview(item.id);
+        } else {
+          activateChat(item.id);
+        }
       });
 
       row.appendChild(checkCol);
@@ -2725,6 +2764,7 @@
     open: openHistory,
     close: closeHistory,
     isOpen: () => Boolean(historyDrawer && historyDrawer.classList.contains('open')),
-    renderChatList
+    renderChatList,
+    activateChat
   };
 })(window.APP = window.APP || {});

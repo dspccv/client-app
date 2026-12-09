@@ -1914,7 +1914,7 @@
     if (e.button !== undefined && e.button !== 0) return;
     const t = e.target;
     if (!t || !t.closest) return;
-    if (t.closest('.msg-user-card.is-editing, #confirmModal, #imgLightbox')) return;
+    if (t.closest('.msg-user-card.is-editing, #confirmModal, #imgLightbox, #chatPreviewPanel, #chatPreviewFabCluster')) return;
     if (t.closest(`[data-edit-toggle-msg="${state.editingMsgId}"]`)) return;
 
     const isKbOpenNow = Boolean(APP.ui && APP.ui.isKbOpen && APP.ui.isKbOpen());
@@ -2574,6 +2574,391 @@
     }
   }
 
+  /* =========================================================================
+     MINIMALIST CHAT PREVIEW OVERLAY (READ-ONLY PEEK WITHOUT CHANGING ACTIVE)
+     ========================================================================= */
+  const chatPreviewPanel = document.getElementById('chatPreviewPanel');
+  const chatPreviewTitle = document.getElementById('chatPreviewTitle');
+  const chatPreviewFeed = document.getElementById('chatPreviewFeed');
+  const chatPreviewFabCluster = document.getElementById('chatPreviewFabCluster');
+  const chatPreviewSwitchBtn = document.getElementById('chatPreviewSwitchBtn');
+  const closeChatPreviewBtn = document.getElementById('closeChatPreviewBtn');
+
+  let previewChatId = null;
+  let previewLaunchTimer = null;
+  let previewRecoilTimer = null;
+
+  function findChatForPreview(chatId) {
+    if (!chatId || !Array.isArray(state.chats)) return null;
+    return state.chats.find((c) => c && c.id === chatId) || null;
+  }
+
+  function renderPreviewMessages(chat, preserveScroll = false) {
+    if (!chatPreviewFeed || !chat) return;
+
+    if (chatPreviewTitle) {
+      const title = (chat.title || '').trim();
+      chatPreviewTitle.textContent = title || 'Новый чат';
+    }
+
+    const prevScrollTop = preserveScroll ? chatPreviewFeed.scrollTop : 0;
+    const msgs = Array.isArray(chat.messages) ? chat.messages : [];
+
+    if (msgs.length === 0) {
+      chatPreviewFeed.textContent = '';
+      const empty = document.createElement('div');
+      empty.className = 'chat-preview-empty';
+      empty.textContent = 'В этом чате пока нет сообщений';
+      chatPreviewFeed.appendChild(empty);
+      chatPreviewFeed.scrollTop = 0;
+      return;
+    }
+
+    const frag = document.createDocumentFragment();
+
+    msgs.forEach((msg) => {
+      if (!msg) return;
+      const block = document.createElement('article');
+      block.className = 'msg-block';
+      block.dataset.previewMsgId = msg.id || '';
+
+      if (msg.role === 'user') {
+        const card = document.createElement('div');
+        card.className = 'msg-user-card';
+
+        const hasAtts = Array.isArray(msg.attachments) && msg.attachments.length > 0;
+        const hasText = Boolean(msg.text && msg.text.trim());
+
+        if (hasAtts) {
+          const attRow = document.createElement('div');
+          attRow.className = `msg-attachments-row${!hasText ? ' only-attachments' : ''}`;
+          msg.attachments.forEach((att) => {
+            if (!att) return;
+            if (att.kind === 'image' && att.dataUrl) {
+              const img = document.createElement('img');
+              img.className = 'msg-att-img';
+              img.src = att.dataUrl;
+              img.alt = att.name || 'Фото';
+              img.loading = 'lazy';
+              img.dataset.lightboxSrc = att.dataUrl;
+              img.dataset.lightboxTitle = att.name || 'Фото';
+              attRow.appendChild(img);
+            } else if (att.kind === 'audio' && att.dataUrl) {
+              const mediaCard = document.createElement('div');
+              mediaCard.className = 'msg-att-media-card';
+              const sizeHtml = att.size ? `<span class="msg-att-media-size">${escapeHtml(formatFileSizeShort(att.size))}</span>` : '';
+              mediaCard.innerHTML = `<div class="msg-att-media-head"><span class="attach-file-badge">${escapeHtml(getAttachmentBadgeLabel(att))}</span><span class="msg-att-chip-name">${escapeHtml(att.name || 'Аудио')}</span>${sizeHtml}</div>`;
+              const audioEl = document.createElement('audio');
+              audioEl.className = 'msg-att-audio';
+              audioEl.controls = true;
+              audioEl.preload = 'metadata';
+              audioEl.src = att.dataUrl;
+              mediaCard.appendChild(audioEl);
+              attRow.appendChild(mediaCard);
+            } else if (att.kind === 'video' && att.dataUrl) {
+              const mediaCard = document.createElement('div');
+              mediaCard.className = 'msg-att-media-card';
+              const videoEl = document.createElement('video');
+              videoEl.className = 'msg-att-video';
+              videoEl.controls = true;
+              videoEl.playsInline = true;
+              videoEl.preload = 'metadata';
+              videoEl.src = att.dataUrl;
+              mediaCard.appendChild(videoEl);
+              const head = document.createElement('div');
+              head.className = 'msg-att-media-head';
+              const sizeHtml = att.size ? `<span class="msg-att-media-size">${escapeHtml(formatFileSizeShort(att.size))}</span>` : '';
+              head.innerHTML = `<span class="attach-file-badge">${escapeHtml(getAttachmentBadgeLabel(att))}</span><span class="msg-att-chip-name">${escapeHtml(att.name || 'Видео')}</span>${sizeHtml}`;
+              mediaCard.appendChild(head);
+              attRow.appendChild(mediaCard);
+            } else {
+              const chip = document.createElement('div');
+              chip.className = 'msg-att-chip';
+              chip.innerHTML = `<span class="attach-file-badge">${escapeHtml(getAttachmentBadgeLabel(att))}</span><span class="msg-att-chip-name">${escapeHtml(att.name || 'Файл')}</span>`;
+              attRow.appendChild(chip);
+            }
+          });
+          card.appendChild(attRow);
+        }
+
+        if (hasText) {
+          const textEl = document.createElement('div');
+          textEl.className = 'msg-body';
+          textEl.textContent = msg.text;
+          card.appendChild(textEl);
+        }
+
+        if (card.childElementCount > 0) {
+          block.appendChild(card);
+        }
+      } else {
+        if (msg.liveThinking) {
+          const liveRow = document.createElement('div');
+          liveRow.className = 'live-thinking-row';
+          liveRow.innerHTML = `
+            <div class="gemini-dot-spinner" aria-hidden="true">
+              <span></span><span></span><span></span>
+            </div>
+            <span class="live-thinking-text">${escapeHtml(msg.liveThinking)}</span>
+          `;
+          block.appendChild(liveRow);
+        } else {
+          if (msg.plainText || msg.html || msg.streaming) {
+            const aiContent = document.createElement('div');
+            aiContent.className = 'msg-body ai-content';
+            if (msg.isError && msg.html) {
+              aiContent.innerHTML = msg.html;
+            } else if (msg.streaming) {
+              aiContent.innerHTML = renderMarkdownToHtml(msg.plainText || '', true);
+            } else if (msg.plainText && (String(msg.id || '').startsWith('a-') || !msg.html)) {
+              aiContent.innerHTML = renderMarkdownToHtml(msg.plainText, false);
+            } else if (msg.html) {
+              aiContent.innerHTML = msg.html;
+            } else {
+              aiContent.innerHTML = renderMarkdownToHtml(msg.plainText || '', false);
+            }
+            block.appendChild(aiContent);
+          }
+
+          if (Array.isArray(msg.images) && msg.images.length > 0) {
+            const imgGrid = document.createElement('div');
+            imgGrid.className = 'ai-images-grid';
+            msg.images.forEach((im) => {
+              if (!im || !im.url || !isSafeRenderImageUrl(im.url)) return;
+              const imgEl = document.createElement('img');
+              imgEl.className = 'ai-img-el';
+              imgEl.src = im.url;
+              imgEl.alt = im.alt || 'Изображение';
+              imgEl.loading = 'lazy';
+              imgEl.decoding = 'async';
+              imgEl.referrerPolicy = 'no-referrer';
+              imgEl.dataset.lightboxSrc = im.url;
+              imgEl.dataset.lightboxTitle = im.alt || 'Изображение';
+              imgEl.dataset.fallbackUrl = im.url;
+              imgGrid.appendChild(imgEl);
+            });
+            if (imgGrid.childElementCount > 0) {
+              block.appendChild(imgGrid);
+            }
+          }
+
+          if (Array.isArray(msg.citations) && msg.citations.length > 0) {
+            const citRow = document.createElement('div');
+            citRow.className = 'ai-citations-row';
+            msg.citations.forEach((c) => {
+              if (!c || !c.url || !/^https?:\/\//i.test(c.url)) return;
+              const a = document.createElement('a');
+              a.className = 'ai-citation-chip';
+              a.href = c.url;
+              a.target = '_blank';
+              a.rel = 'noopener noreferrer';
+              let label = c.title || '';
+              if (!label) {
+                try { label = new URL(c.url).hostname.replace(/^www\./, ''); } catch (_) { label = c.url; }
+              }
+              a.innerHTML = `<span>${escapeHtml(label)}</span><span style="opacity:0.65;flex-shrink:0;">↗</span>`;
+              citRow.appendChild(a);
+            });
+            if (citRow.childElementCount > 0) {
+              block.appendChild(citRow);
+            }
+          }
+        }
+      }
+
+      if (block.childElementCount > 0) {
+        frag.appendChild(block);
+      }
+    });
+
+    chatPreviewFeed.textContent = '';
+    chatPreviewFeed.appendChild(frag);
+
+    const maxScroll = Math.max(0, chatPreviewFeed.scrollHeight - chatPreviewFeed.clientHeight);
+    if (preserveScroll) {
+      chatPreviewFeed.scrollTop = Math.max(0, Math.min(prevScrollTop, maxScroll));
+    } else {
+      const isOpeningAssistantPost =
+        msgs.length === 1 &&
+        msgs[0] &&
+        msgs[0].role === 'assistant' &&
+        !msgs[0].streaming &&
+        !msgs[0].liveThinking;
+      chatPreviewFeed.scrollTop = isOpeningAssistantPost ? 0 : maxScroll;
+    }
+  }
+
+  function closePreview() {
+    clearTimeout(previewLaunchTimer);
+    previewLaunchTimer = null;
+    clearTimeout(previewRecoilTimer);
+    previewRecoilTimer = null;
+
+    const wasOpen = Boolean(previewChatId || (chatPreviewPanel && chatPreviewPanel.classList.contains('open')));
+    previewChatId = null;
+    document.body.classList.remove('chat-preview-open');
+
+    if (chatPreviewPanel) {
+      chatPreviewPanel.classList.remove('open');
+      chatPreviewPanel.setAttribute('aria-hidden', 'true');
+    }
+    if (chatPreviewFabCluster) {
+      chatPreviewFabCluster.classList.remove('is-expanded', 'open');
+      chatPreviewFabCluster.setAttribute('aria-hidden', 'true');
+    }
+    if (closeChatPreviewBtn) {
+      closeChatPreviewBtn.classList.remove('is-launching');
+    }
+    if (chatPreviewSwitchBtn) {
+      chatPreviewSwitchBtn.setAttribute('aria-hidden', 'true');
+      chatPreviewSwitchBtn.tabIndex = -1;
+    }
+    if (wasOpen && APP.ui && APP.ui.updateScrollBottomBtn) {
+      APP.ui.updateScrollBottomBtn();
+    }
+  }
+
+  function openPreview(chatId, opts = null) {
+    const chat = findChatForPreview(chatId);
+    if (!chat || chat.id === state.activeChatId || !chatPreviewPanel || !chatPreviewFeed) {
+      closePreview();
+      return false;
+    }
+
+    const preserveScroll = Boolean(opts && opts.preserveScroll && previewChatId === chat.id);
+    previewChatId = chat.id;
+    renderPreviewMessages(chat, preserveScroll);
+
+    document.body.classList.add('chat-preview-open');
+    chatPreviewPanel.classList.add('open');
+    chatPreviewPanel.setAttribute('aria-hidden', 'false');
+
+    if (chatPreviewFabCluster) {
+      clearTimeout(previewLaunchTimer);
+      clearTimeout(previewRecoilTimer);
+      chatPreviewFabCluster.classList.remove('is-expanded');
+      chatPreviewFabCluster.classList.add('open');
+      chatPreviewFabCluster.setAttribute('aria-hidden', 'false');
+      if (closeChatPreviewBtn) closeChatPreviewBtn.classList.remove('is-launching');
+      if (chatPreviewSwitchBtn) {
+        chatPreviewSwitchBtn.setAttribute('aria-hidden', 'true');
+        chatPreviewSwitchBtn.tabIndex = -1;
+      }
+      void chatPreviewFabCluster.offsetWidth;
+
+      previewLaunchTimer = setTimeout(() => {
+        previewLaunchTimer = null;
+        if (!previewChatId || !chatPreviewFabCluster.classList.contains('open')) return;
+        chatPreviewFabCluster.classList.add('is-expanded');
+        if (chatPreviewSwitchBtn) {
+          chatPreviewSwitchBtn.setAttribute('aria-hidden', 'false');
+          chatPreviewSwitchBtn.tabIndex = 0;
+        }
+        if (closeChatPreviewBtn) {
+          closeChatPreviewBtn.classList.add('is-launching');
+          previewRecoilTimer = setTimeout(() => {
+            previewRecoilTimer = null;
+            if (closeChatPreviewBtn) closeChatPreviewBtn.classList.remove('is-launching');
+          }, 420);
+        }
+      }, 45);
+    }
+
+    if (APP.ui) {
+      if (APP.ui.syncFloatingPanelsPosition) APP.ui.syncFloatingPanelsPosition();
+      if (APP.ui.updateScrollBottomBtn) APP.ui.updateScrollBottomBtn();
+    }
+    return true;
+  }
+
+  function refreshPreview() {
+    if (!previewChatId) return;
+    const chat = findChatForPreview(previewChatId);
+    if (!chat || chat.id === state.activeChatId) {
+      closePreview();
+      return;
+    }
+    renderPreviewMessages(chat, true);
+  }
+
+  function isPreviewOpen() {
+    return Boolean(previewChatId && chatPreviewPanel && chatPreviewPanel.classList.contains('open'));
+  }
+
+  function getPreviewChatId() {
+    return previewChatId;
+  }
+
+  if (chatPreviewFeed) {
+    chatPreviewFeed.addEventListener('click', (e) => {
+      const lbTarget = e.target && e.target.closest ? e.target.closest('[data-lightbox-src]') : null;
+      if (lbTarget && state.micState === 'idle') {
+        if (!lbTarget.closest('a.md-link')) {
+          e.stopPropagation();
+          openImageLightbox(lbTarget.dataset.lightboxSrc, lbTarget.dataset.lightboxTitle || lbTarget.getAttribute('alt') || '');
+          return;
+        }
+      }
+
+      const btn = e.target && e.target.closest ? e.target.closest('[data-code-copy]') : null;
+      if (!btn || state.micState !== 'idle') return;
+      e.stopPropagation();
+      const wrap = btn.closest('.code-block-wrap');
+      const codeEl = wrap ? wrap.querySelector('pre code') : null;
+      if (!codeEl) return;
+      copyToClipboard(codeEl.textContent || '');
+      btn.textContent = 'Скопировано';
+      setTimeout(() => {
+        if (btn.isConnected) btn.textContent = 'Копировать';
+      }, 1100);
+    });
+
+    chatPreviewFeed.addEventListener('error', (e) => {
+      const img = e.target;
+      if (!img || img.tagName !== 'IMG' || !img.matches('img.md-img, img.ai-img-el')) return;
+      const url = img.dataset.fallbackUrl || img.getAttribute('src') || '';
+      if (!/^https?:\/\//i.test(url)) return;
+      const alt = img.getAttribute('alt') || 'Открыть изображение';
+      const link = document.createElement('a');
+      link.className = 'md-img-fallback';
+      link.href = url;
+      link.target = '_blank';
+      link.rel = 'noopener noreferrer';
+      link.textContent = `${alt} ↗`;
+      const parentWrap = img.closest('.md-img-wrap');
+      if (parentWrap) parentWrap.replaceWith(link);
+      else img.replaceWith(link);
+    }, true);
+  }
+
+  if (closeChatPreviewBtn) {
+    closeChatPreviewBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      if (state.micState !== 'idle') return;
+      closePreview();
+    });
+  }
+
+  if (chatPreviewSwitchBtn) {
+    chatPreviewSwitchBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      if (state.micState !== 'idle') return;
+      const targetId = previewChatId;
+      closePreview();
+      if (!targetId) return;
+      if (APP.history && typeof APP.history.activateChat === 'function') {
+        APP.history.activateChat(targetId);
+      } else {
+        const targetChat = findChatForPreview(targetId);
+        if (!targetChat) return;
+        state.activeChatId = targetChat.id;
+        if (core && core.saveNavState) core.saveNavState();
+        renderFeed(false, { restoreScroll: true });
+        if (APP.history && APP.history.renderChatList) APP.history.renderChatList();
+      }
+    });
+  }
+
   APP.feed = {
     render: renderFeed,
     patchStreaming: patchStreamingMessageDOM,
@@ -2591,6 +2976,11 @@
       attachFileInput.click();
     },
     renderAttachTray,
-    processFiles: processSelectedFiles
+    processFiles: processSelectedFiles,
+    openPreview,
+    closePreview,
+    isPreviewOpen,
+    getPreviewChatId,
+    refreshPreview
   };
 })(window.APP = window.APP || {});
