@@ -1147,42 +1147,87 @@
   }
 
   /* =========================================================================
-     SWIPE-SELECT ON RIGHT CHECKBOX COLUMN (CHATS + FOLDERS)
+     SWIPE-SELECT ON RIGHT CHECKBOX COLUMN (iOS-STYLE REVERSIBLE RANGE SWIPE)
      ========================================================================= */
   const dragSelect = {
     active: false,
     mode: true,
-    lastKey: null,
+    anchorIndex: -1,
+    lastIndex: -1,
+    rows: [],
     usedTouch: false
   };
 
   function startDragSelect(type, id) {
     clearPendingChatTap();
     clearWindowSelection();
+    const anchorKey = getItemKey(type, id);
+    const snapshot = [];
+    let anchorIndex = -1;
+    if (chatListEl) {
+      const domRows = chatListEl.querySelectorAll('.chat-item');
+      for (let i = 0; i < domRows.length; i++) {
+        const el = domRows[i];
+        const rType = el.dataset.itemType || 'chat';
+        const rId = el.dataset.itemId || el.dataset.chatId;
+        if (!rId) continue;
+        const rKey = getItemKey(rType, rId);
+        if (rKey === anchorKey) anchorIndex = snapshot.length;
+        snapshot.push({
+          el,
+          type: rType,
+          id: rId,
+          key: rKey,
+          initialSelected: isItemSelected(rType, rId)
+        });
+      }
+    }
     dragSelect.active = true;
     dragSelect.mode = !isItemSelected(type, id);
-    dragSelect.lastKey = getItemKey(type, id);
+    dragSelect.rows = snapshot;
+    dragSelect.anchorIndex = anchorIndex;
+    dragSelect.lastIndex = anchorIndex;
     applyItemSelection(type, id, dragSelect.mode);
   }
 
+  function findDragSelectRowIndex(clientX, clientY) {
+    const rows = dragSelect.rows;
+    if (!rows || rows.length === 0) return -1;
+    const hitEl = document.elementFromPoint(clientX, clientY);
+    const hitRow = hitEl ? hitEl.closest('.chat-item') : null;
+    if (hitRow) {
+      const hitKey = getItemKey(hitRow.dataset.itemType || 'chat', hitRow.dataset.itemId || hitRow.dataset.chatId);
+      const idx = rows.findIndex((r) => r.key === hitKey);
+      if (idx !== -1) return idx;
+    }
+    for (let i = 0; i < rows.length; i++) {
+      const rect = rows[i].el.getBoundingClientRect();
+      if (clientY >= rect.top && clientY <= rect.bottom) {
+        return i;
+      }
+    }
+    return -1;
+  }
+
   function moveDragSelect(clientX, clientY) {
-    if (!dragSelect.active) return;
-    const el = document.elementFromPoint(clientX, clientY);
-    if (!el) return;
-    const col = el.closest('.chat-check-col');
-    if (!col) return;
-    const type = col.dataset.itemType || 'chat';
-    const id = col.dataset.itemId || col.dataset.chatId;
-    const key = getItemKey(type, id);
-    if (id && key !== dragSelect.lastKey) {
-      dragSelect.lastKey = key;
-      applyItemSelection(type, id, dragSelect.mode);
+    if (!dragSelect.active || dragSelect.anchorIndex === -1) return;
+    const curIndex = findDragSelectRowIndex(clientX, clientY);
+    if (curIndex === -1 || curIndex === dragSelect.lastIndex) return;
+    dragSelect.lastIndex = curIndex;
+    const minIdx = Math.min(dragSelect.anchorIndex, curIndex);
+    const maxIdx = Math.max(dragSelect.anchorIndex, curIndex);
+    for (let i = 0; i < dragSelect.rows.length; i++) {
+      const row = dragSelect.rows[i];
+      const nextSelected = (i >= minIdx && i <= maxIdx) ? dragSelect.mode : row.initialSelected;
+      applyItemSelection(row.type, row.id, nextSelected);
     }
   }
 
   function endDragSelect() {
     dragSelect.active = false;
-    dragSelect.lastKey = null;
+    dragSelect.anchorIndex = -1;
+    dragSelect.lastIndex = -1;
+    dragSelect.rows = [];
   }
 
   /* =========================================================================
@@ -1243,6 +1288,10 @@
     draggedKeys: new Set(),
     hiddenKeys: new Set(),
     autoExpandedFolderIds: new Set(),
+    folderAnimTimer: null,
+    folderAnimRaf: null,
+    folderAnimEls: [],
+    leavingClones: [],
     staticRows: [],
     ghostEl: null,
     ghostWidth: 0,
@@ -1316,7 +1365,36 @@
     dnd.sourceId = null;
   }
 
+  function clearDndFolderAnim() {
+    if (dnd.folderAnimTimer) {
+      clearTimeout(dnd.folderAnimTimer);
+      dnd.folderAnimTimer = null;
+    }
+    if (dnd.folderAnimRaf) {
+      cancelAnimationFrame(dnd.folderAnimRaf);
+      dnd.folderAnimRaf = null;
+    }
+    if (dnd.folderAnimEls.length > 0) {
+      dnd.folderAnimEls.forEach((el) => {
+        if (!el) return;
+        el.classList.remove('is-folder-anim-anchor', 'is-folder-entering', 'is-folder-leaving', 'is-folder-shifting');
+        el.style.transform = '';
+        el.style.opacity = '';
+        el.style.transition = '';
+        el.style.transitionDelay = '';
+      });
+      dnd.folderAnimEls = [];
+    }
+    if (dnd.leavingClones.length > 0) {
+      dnd.leavingClones.forEach((el) => {
+        if (el && el.parentNode) el.parentNode.removeChild(el);
+      });
+      dnd.leavingClones = [];
+    }
+  }
+
   function resetDndVisuals() {
+    clearDndFolderAnim();
     if (dnd.prevTargetFolderEl) {
       dnd.prevTargetFolderEl.classList.remove('is-drop-into');
       dnd.prevTargetFolderEl = null;
@@ -1950,7 +2028,7 @@
             state.expandedFolderIds.add(fid);
             dnd.autoExpandedFolderIds.add(fid);
           }
-          rerenderWhileDragging();
+          rerenderWhileDragging({ expandedFolderId: fid });
         }, DND_SPRING_OPEN_MS);
       }
     } else if (dnd.springTimer) {
@@ -1993,7 +2071,46 @@
       cancelAnimationFrame(dnd.instantRaf);
       dnd.instantRaf = null;
     }
+    clearDndFolderAnim();
+
     const prevTarget = dnd.currentTarget;
+    const prevListRect = chatListEl ? chatListEl.getBoundingClientRect() : null;
+    const prevVisualTops = new Map();
+    const leavingSnapshots = [];
+
+    if (chatListEl && prevListRect && (opts.expandedFolderId || opts.collapsedFolderId)) {
+      const prevShiftFrom = getTargetShiftFrom(prevTarget);
+      dnd.staticRows.forEach((r, idx) => {
+        const visTop = r.baseTop + (prevShiftFrom !== null && idx >= prevShiftFrom ? dnd.gapShift : 0);
+        prevVisualTops.set(r.key, visTop);
+      });
+
+      if (opts.collapsedFolderId) {
+        const anchorIdx = dnd.staticRows.findIndex((r) => r.type === 'folder' && r.id === opts.collapsedFolderId);
+        if (anchorIdx !== -1) {
+          const anchorDepth = dnd.staticRows[anchorIdx].depth;
+          for (let i = anchorIdx + 1; i < dnd.staticRows.length; i++) {
+            const row = dnd.staticRows[i];
+            if (row.depth <= anchorDepth) break;
+            const visTop = prevVisualTops.get(row.key);
+            const clone = row.el.cloneNode(true);
+            clone.classList.remove('is-folder-anim-anchor', 'is-folder-entering', 'is-folder-leaving', 'is-folder-shifting', 'is-drop-into');
+            clone.classList.add('is-dnd-leaving-clone');
+            clone.style.left = `${row.el.offsetLeft}px`;
+            clone.style.top = `${typeof visTop === 'number' ? visTop : row.baseTop}px`;
+            clone.style.width = `${row.el.offsetWidth}px`;
+            clone.style.transition = 'none';
+            clone.style.opacity = '1';
+            clone.style.transform = 'translate3d(0, 0, 0) scale(1)';
+            leavingSnapshots.push({
+              el: clone,
+              startTop: typeof visTop === 'number' ? visTop : row.baseTop
+            });
+          }
+        }
+      }
+    }
+
     if (dnd.prevTargetFolderEl) {
       dnd.prevTargetFolderEl.classList.remove('is-drop-into');
       dnd.prevTargetFolderEl = null;
@@ -2048,6 +2165,141 @@
       nextTarget = computeDropTarget(getGhostVisualCenterClientY());
     }
     applyDropTargetVisuals(nextTarget, true);
+
+    const nextShiftFrom = getTargetShiftFrom(dnd.currentTarget);
+
+    // Smooth FLIP expand animation during drag
+    if (opts.expandedFolderId && chatListEl) {
+      const anchorIdx = dnd.staticRows.findIndex((r) => r.type === 'folder' && r.id === opts.expandedFolderId);
+      if (anchorIdx !== -1) {
+        const anchorRow = dnd.staticRows[anchorIdx];
+        const anchorShift = (nextShiftFrom !== null && anchorIdx >= nextShiftFrom) ? dnd.gapShift : 0;
+        const anchorVisTop = anchorRow.baseTop + anchorShift;
+        const entering = [];
+        const shifting = [];
+        const activeEls = [anchorRow.el];
+        anchorRow.el.classList.add('is-folder-anim-anchor');
+
+        let i = anchorIdx + 1;
+        while (i < dnd.staticRows.length && dnd.staticRows[i].depth > anchorRow.depth) {
+          const r = dnd.staticRows[i];
+          const rShift = (nextShiftFrom !== null && i >= nextShiftFrom) ? dnd.gapShift : 0;
+          const startDy = Math.max(-220, anchorVisTop - r.baseTop);
+          r.el.style.transition = 'none';
+          r.el.style.opacity = '0';
+          r.el.style.transform = `translate3d(0, ${startDy}px, 0) scale(0.96)`;
+          entering.push({ el: r.el, endShift: rShift });
+          activeEls.push(r.el);
+          i += 1;
+        }
+        for (; i < dnd.staticRows.length; i++) {
+          const r = dnd.staticRows[i];
+          const oldTop = prevVisualTops.get(r.key);
+          const endShift = (nextShiftFrom !== null && i >= nextShiftFrom) ? dnd.gapShift : 0;
+          if (typeof oldTop === 'number') {
+            const startDy = oldTop - r.baseTop;
+            if (Math.abs(startDy - endShift) >= 1) {
+              r.el.style.transition = 'none';
+              r.el.style.transform = `translate3d(0, ${startDy}px, 0)`;
+              shifting.push({ el: r.el, endShift });
+              activeEls.push(r.el);
+            }
+          }
+        }
+
+        dnd.folderAnimEls = activeEls;
+        void chatListEl.offsetHeight;
+        dnd.folderAnimRaf = requestAnimationFrame(() => {
+          dnd.folderAnimRaf = null;
+          if (historyDrawer) historyDrawer.classList.remove('is-dnd-instant');
+          if (!dnd.active) return;
+          let maxDelay = 0;
+          entering.forEach((item, idx) => {
+            const delayMs = Math.min(idx, 7) * 18;
+            if (delayMs > maxDelay) maxDelay = delayMs;
+            item.el.style.transition = '';
+            item.el.style.transitionDelay = `${delayMs}ms`;
+            item.el.classList.add('is-folder-entering');
+            item.el.style.opacity = '1';
+            item.el.style.transform = `translate3d(0, ${item.endShift}px, 0) scale(1)`;
+          });
+          shifting.forEach((item) => {
+            item.el.style.transition = '';
+            item.el.classList.add('is-folder-shifting');
+            item.el.style.transform = `translate3d(0, ${item.endShift}px, 0)`;
+          });
+          dnd.folderAnimTimer = setTimeout(() => {
+            dnd.folderAnimTimer = null;
+            clearDndFolderAnim();
+          }, maxDelay + 310);
+        });
+        return;
+      }
+    }
+
+    // Smooth FLIP collapse animation during drag
+    if (opts.collapsedFolderId && chatListEl && leavingSnapshots.length > 0) {
+      const anchorIdx = dnd.staticRows.findIndex((r) => r.type === 'folder' && r.id === opts.collapsedFolderId);
+      if (anchorIdx !== -1) {
+        const anchorRow = dnd.staticRows[anchorIdx];
+        const anchorShift = (nextShiftFrom !== null && anchorIdx >= nextShiftFrom) ? dnd.gapShift : 0;
+        const anchorVisTop = anchorRow.baseTop + anchorShift;
+        const activeEls = [anchorRow.el];
+        const shifting = [];
+
+        anchorRow.el.classList.add('is-folder-anim-anchor');
+        leavingSnapshots.forEach((snap) => {
+          chatListEl.appendChild(snap.el);
+          dnd.leavingClones.push(snap.el);
+        });
+
+        for (let i = anchorIdx + 1; i < dnd.staticRows.length; i++) {
+          const r = dnd.staticRows[i];
+          const oldTop = prevVisualTops.get(r.key);
+          const endShift = (nextShiftFrom !== null && i >= nextShiftFrom) ? dnd.gapShift : 0;
+          if (typeof oldTop === 'number') {
+            const startDy = oldTop - r.baseTop;
+            if (Math.abs(startDy - endShift) >= 1) {
+              r.el.style.transition = 'none';
+              r.el.style.transform = `translate3d(0, ${startDy}px, 0)`;
+              shifting.push({ el: r.el, endShift });
+              activeEls.push(r.el);
+            }
+          }
+        }
+
+        dnd.folderAnimEls = activeEls;
+        void chatListEl.offsetHeight;
+        dnd.folderAnimRaf = requestAnimationFrame(() => {
+          dnd.folderAnimRaf = null;
+          if (historyDrawer) historyDrawer.classList.remove('is-dnd-instant');
+          if (!dnd.active) return;
+          let maxDelay = 0;
+          const totalLeaving = leavingSnapshots.length;
+          leavingSnapshots.forEach((snap, idx) => {
+            const revIdx = Math.min(totalLeaving - 1 - idx, 6);
+            const delayMs = Math.max(0, revIdx) * 12;
+            if (delayMs > maxDelay) maxDelay = delayMs;
+            const targetDy = Math.max(-220, anchorVisTop - snap.startTop);
+            snap.el.style.transition = '';
+            snap.el.style.transitionDelay = `${delayMs}ms`;
+            snap.el.style.transform = `translate3d(0, ${targetDy}px, 0) scale(0.96)`;
+            snap.el.style.opacity = '0';
+          });
+          shifting.forEach((item) => {
+            item.el.style.transition = '';
+            item.el.classList.add('is-folder-shifting');
+            item.el.style.transform = `translate3d(0, ${item.endShift}px, 0)`;
+          });
+          dnd.folderAnimTimer = setTimeout(() => {
+            dnd.folderAnimTimer = null;
+            clearDndFolderAnim();
+          }, maxDelay + 230);
+        });
+        return;
+      }
+    }
+
     if (chatListEl) void chatListEl.offsetHeight;
     dnd.instantRaf = requestAnimationFrame(() => {
       dnd.instantRaf = null;
@@ -2718,7 +2970,7 @@
       anchorEl.classList.add('is-folder-anim-anchor');
 
       subtreeRows.forEach((el) => {
-        const startDy = Math.max(-220, anchorTop - el.offsetTop - 4);
+        const startDy = Math.max(-220, anchorTop - el.offsetTop);
         el.style.transition = 'none';
         el.style.opacity = '0';
         el.style.transform = `translate3d(0, ${startDy}px, 0) scale(0.96)`;
@@ -2805,7 +3057,7 @@
       const revIdx = Math.min(totalLeaving - 1 - idx, 6);
       const delayMs = Math.max(0, revIdx) * 12;
       if (delayMs > maxDelay) maxDelay = delayMs;
-      const targetDy = Math.max(-220, anchorTop - el.offsetTop - 4);
+      const targetDy = Math.max(-220, anchorTop - el.offsetTop);
       el.classList.add('is-folder-leaving');
       el.style.transitionDelay = `${delayMs}ms`;
       el.style.transform = `translate3d(0, ${targetDy}px, 0) scale(0.96)`;

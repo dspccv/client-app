@@ -1290,12 +1290,11 @@
     .chat-preview-header {
       position: relative;
       flex-shrink: 0;
-      padding: 11px 16px 9px;
+      min-height: 46px;
+      padding: 12px 16px;
       display: flex;
-      flex-direction: column;
       align-items: center;
       justify-content: center;
-      gap: 2px;
       text-align: center;
       background-color: var(--menu-bg);
     }
@@ -1311,20 +1310,13 @@
       pointer-events: none;
     }
 
-    .chat-preview-kicker {
+    .chat-preview-title {
+      max-width: 100%;
       font-size: 14px;
       font-weight: 500;
       line-height: 1.2;
       letter-spacing: -0.01em;
       color: var(--text-header);
-    }
-
-    .chat-preview-title {
-      max-width: 100%;
-      font-size: 12px;
-      font-weight: 400;
-      line-height: 1.25;
-      color: var(--text-level);
       white-space: nowrap;
       overflow: hidden;
       text-overflow: ellipsis;
@@ -4348,7 +4340,12 @@
 
     /* Folder expand / collapse cascade animations (flat-tree FLIP) */
     .chat-item.is-folder-anim-anchor {
-      z-index: 3;
+      z-index: 3 !important;
+    }
+
+    .chat-item.is-folder.is-folder-anim-anchor,
+    .chat-item.is-folder.is-folder-shifting {
+      background-color: var(--bg) !important;
     }
 
     .chat-item.is-folder-entering {
@@ -4365,12 +4362,24 @@
       will-change: transform, opacity;
       transition:
         transform 0.21s cubic-bezier(0.38, 0.04, 0.28, 1),
-        opacity 0.17s ease;
+        opacity 0.12s ease-out;
     }
 
     .chat-item.is-folder-shifting {
+      z-index: 2;
       will-change: transform;
       transition: transform 0.25s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    .chat-item.is-dnd-leaving-clone {
+      position: absolute;
+      margin: 0 !important;
+      z-index: 1;
+      pointer-events: none;
+      will-change: transform, opacity;
+      transition:
+        transform 0.21s cubic-bezier(0.38, 0.04, 0.28, 1),
+        opacity 0.12s ease-out;
     }
 
     /* ==========================================================================
@@ -4384,6 +4393,26 @@
       will-change: transform;
       transition:
         transform 0.36s cubic-bezier(0.22, 1.18, 0.36, 1),
+        background-color 0.14s ease,
+        box-shadow 0.18s ease;
+    }
+
+    #historyDrawer.is-dragging-items .chat-item.is-folder-entering {
+      transition:
+        transform 0.28s cubic-bezier(0.22, 1.12, 0.36, 1),
+        opacity 0.2s ease;
+    }
+
+    #historyDrawer.is-dragging-items .chat-item.is-folder-leaving,
+    #historyDrawer.is-dragging-items .chat-item.is-dnd-leaving-clone {
+      transition:
+        transform 0.21s cubic-bezier(0.38, 0.04, 0.28, 1),
+        opacity 0.12s ease-out;
+    }
+
+    #historyDrawer.is-dragging-items .chat-item.is-folder-shifting {
+      transition:
+        transform 0.25s cubic-bezier(0.22, 1, 0.36, 1),
         background-color 0.14s ease,
         box-shadow 0.18s ease;
     }
@@ -7296,7 +7325,6 @@
       <div class="chat-preview-backdrop" id="chatPreviewBackdrop" aria-hidden="true"></div>
       <section class="chat-preview-panel" id="chatPreviewPanel" role="dialog" aria-label="Chat Preview" aria-hidden="true">
         <div class="chat-preview-header">
-          <div class="chat-preview-kicker">Chat Preview</div>
           <div class="chat-preview-title" id="chatPreviewTitle"></div>
         </div>
         <div class="chat-preview-feed" id="chatPreviewFeed"></div>
