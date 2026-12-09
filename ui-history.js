@@ -243,12 +243,74 @@
     });
   }
 
-  function getCreationTargetFolderId() {
-    if (state.selectedFolderIds.size === 1 && state.selectedChatIds.size === 0) {
-      const fid = Array.from(state.selectedFolderIds)[0];
-      if (findFolderById(fid)) return fid;
+  function getViewportTopInsertionPoint() {
+    if (!chatListEl || !historyPanelScroll) {
+      return { parentId: null, beforeKey: null, atEnd: false };
     }
-    return null;
+    const scrollRect = historyPanelScroll.getBoundingClientRect();
+    const visibleTopY = scrollRect.top;
+    const rows = chatListEl.querySelectorAll('.chat-item');
+    if (rows.length === 0) {
+      return { parentId: null, beforeKey: null, atEnd: false };
+    }
+    for (let i = 0; i < rows.length; i++) {
+      const el = rows[i];
+      const rect = el.getBoundingClientRect();
+      if (rect.top + rect.height * 0.45 >= visibleTopY) {
+        const type = el.dataset.itemType || 'chat';
+        const id = el.dataset.itemId || el.dataset.chatId;
+        const parentId = el.dataset.parentId || null;
+        return {
+          parentId: parentId || null,
+          beforeKey: id ? getItemKey(type, id) : null,
+          atEnd: false
+        };
+      }
+    }
+    return { parentId: null, beforeKey: null, atEnd: true };
+  }
+
+  function insertEntryAtViewportTop(type, item, target) {
+    const pt = target || getViewportTopInsertionPoint();
+    const targetParentId = pt.parentId || null;
+    if (type === 'folder') {
+      item.parentId = targetParentId;
+      state.folders.unshift(item);
+    } else {
+      item.folderId = targetParentId;
+      state.chats.unshift(item);
+    }
+
+    const existing = getContainerChildren(targetParentId).filter(
+      (e) => !(e.type === type && e.id === item.id)
+    );
+    const newEntry = { type, id: item.id, item };
+    let insertIdx = 0;
+    if (pt.atEnd) {
+      insertIdx = existing.length;
+    } else if (pt.beforeKey) {
+      const foundIdx = existing.findIndex((e) => getItemKey(e.type, e.id) === pt.beforeKey);
+      insertIdx = foundIdx !== -1 ? foundIdx : 0;
+    }
+
+    const nextOrdered = existing.slice(0, insertIdx).concat([newEntry], existing.slice(insertIdx));
+    reindexContainer(targetParentId, nextOrdered);
+
+    if (targetParentId) {
+      state.expandedFolderIds.add(targetParentId);
+    }
+    return targetParentId;
+  }
+
+  function ensureCreatedRowVisible(type, id) {
+    if (!chatListEl || !historyPanelScroll || !id) return;
+    const rowEl = chatListEl.querySelector(`.chat-item[data-item-type="${type}"][data-item-id="${id}"]`);
+    if (!rowEl) return;
+    const scrollRect = historyPanelScroll.getBoundingClientRect();
+    const rowRect = rowEl.getBoundingClientRect();
+    if (rowRect.top < scrollRect.top || rowRect.bottom > scrollRect.bottom) {
+      historyPanelScroll.scrollTop = Math.max(0, historyPanelScroll.scrollTop + (rowRect.top - scrollRect.top) - 6);
+    }
   }
 
   /* =========================================================================
@@ -405,27 +467,22 @@
   if (historyNewFolderBtn) {
     historyNewFolderBtn.addEventListener('click', () => {
       if (state.micState !== 'idle' || dnd.active || dnd.settling) return;
-      const targetParentId = getCreationTargetFolderId();
+      clearPendingChatTap();
+      const target = getViewportTopInsertionPoint();
+      const targetParentId = target.parentId || null;
       const folder = createNewFolderObject({
         name: buildUniqueFolderName(targetParentId, 'Новая папка'),
         parentId: targetParentId,
         pinned: false
       });
 
-      const siblings = getContainerChildren(targetParentId);
-      const pinnedSibs = siblings.filter((s) => s.pinned);
-      const unpinnedSibs = siblings.filter((s) => !s.pinned);
-
-      state.folders.unshift(folder);
-      reindexContainer(targetParentId, pinnedSibs.concat([{ type: 'folder', id: folder.id, item: folder }], unpinnedSibs));
+      insertEntryAtViewportTop('folder', folder, target);
       persistFolders();
 
-      if (targetParentId) {
-        state.expandedFolderIds.add(targetParentId);
-      }
       saveNavState();
       persistSettings(true);
       renderChatList();
+      ensureCreatedRowVisible('folder', folder.id);
       showToast(targetParentId ? 'Папка создана в каталоге' : 'Папка создана');
     });
   }
@@ -433,7 +490,9 @@
   if (historyNewChatBtn) {
     historyNewChatBtn.addEventListener('click', () => {
       if (state.micState !== 'idle' || dnd.active || dnd.settling) return;
-      const targetParentId = getCreationTargetFolderId();
+      clearPendingChatTap();
+      const target = getViewportTopInsertionPoint();
+      const targetParentId = target.parentId || null;
       if (APP.feed && typeof APP.feed.closePreview === 'function') {
         APP.feed.closePreview();
       }
@@ -450,22 +509,15 @@
         pinned: false
       });
 
-      const siblings = getContainerChildren(targetParentId);
-      const pinnedSibs = siblings.filter((s) => s.pinned);
-      const unpinnedSibs = siblings.filter((s) => !s.pinned);
-
-      state.chats.unshift(fresh);
-      reindexContainer(targetParentId, pinnedSibs.concat([{ type: 'chat', id: fresh.id, item: fresh }], unpinnedSibs));
+      insertEntryAtViewportTop('chat', fresh, target);
       persistChat(fresh);
 
-      if (targetParentId) {
-        state.expandedFolderIds.add(targetParentId);
-      }
       state.activeChatId = fresh.id;
       saveNavState();
       persistSettings(true);
       APP.feed.render(false, { restoreScroll: true });
       renderChatList();
+      ensureCreatedRowVisible('chat', fresh.id);
       showToast(targetParentId ? 'Чат создан в папке' : 'Создан новый чат');
     });
   }
@@ -486,19 +538,22 @@
       normalizeFoldersTree();
     }
     clearPendingChatTap();
-    clearAllSelections();
+    const keepPreviewState = isChatPreviewOpen();
+    if (!keepPreviewState) {
+      clearAllSelections();
+      fabActionsExpanded = false;
+    }
     state.renamingChatId = null;
-    fabActionsExpanded = false;
 
     document.body.classList.add('drawer-open');
     if (historyDrawer) {
       historyDrawer.classList.add('open');
       historyDrawer.setAttribute('aria-hidden', 'false');
     }
-    setHistoryFabExpanded(false, { silent: true });
+    setHistoryFabExpanded(keepPreviewState && fabActionsExpanded && getTotalSelectedCount() > 0, { silent: true });
 
     renderChatList();
-    if (isChatPreviewOpen() && APP.feed && typeof APP.feed.refreshPreview === 'function') {
+    if (keepPreviewState && APP.feed && typeof APP.feed.refreshPreview === 'function') {
       APP.feed.refreshPreview();
     }
     if (historyPanelScroll) {
@@ -511,9 +566,12 @@
     flushFolderAnim(true);
     cancelDndSession();
     endDragSelect();
-    clearAllSelections();
+    const keepPreviewState = isChatPreviewOpen();
+    if (!keepPreviewState) {
+      clearAllSelections();
+      setHistoryFabExpanded(false, { silent: true });
+    }
     state.renamingChatId = null;
-    setHistoryFabExpanded(false, { silent: true });
     if (historyDrawer) {
       historyDrawer.classList.remove('open');
       historyDrawer.setAttribute('aria-hidden', 'true');
@@ -814,7 +872,7 @@
   }
 
   const DEFAULT_FOLDER_COLOR = '#282a32';
-  const DEFAULT_CHAT_COLOR = '#15161a';
+  const DEFAULT_CHAT_COLOR = '#000000';
 
   if (historyFabColorBtn) {
     historyFabColorBtn.addEventListener('click', async () => {
