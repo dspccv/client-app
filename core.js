@@ -1462,7 +1462,7 @@
     if (!id) return null;
     const name = typeof folder.name === 'string' && folder.name.trim()
       ? folder.name.trim().slice(0, 64)
-      : 'Новая папка';
+      : 'New Folder';
     const rawParent = typeof folder.parentId === 'string' ? folder.parentId.trim() : '';
     const parentId = rawParent && rawParent !== id ? rawParent : null;
     return {
@@ -1716,37 +1716,89 @@
     }, 2000);
   }
 
+  const MONTHS_SHORT_EN = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+  function formatUsDate(date) {
+    const d = date instanceof Date ? date : new Date(date || Date.now());
+    return `${MONTHS_SHORT_EN[d.getMonth()]} ${d.getDate()}, ${d.getFullYear()}`;
+  }
+
   function formatCompactTimestamp(date) {
-    const hh = String(date.getHours()).padStart(2, '0');
-    const mm = String(date.getMinutes()).padStart(2, '0');
-    const dd = String(date.getDate()).padStart(2, '0');
-    const mo = String(date.getMonth() + 1).padStart(2, '0');
-    const yy = String(date.getFullYear()).slice(-2);
-    return `${hh}:${mm}  •  ${dd}/${mo}/${yy}`;
+    const d = date instanceof Date ? date : new Date(date || Date.now());
+    const hh = String(d.getHours()).padStart(2, '0');
+    const mm = String(d.getMinutes()).padStart(2, '0');
+    return `${hh}:${mm}  •  ${formatUsDate(d)}`;
   }
 
   function formatAbsoluteChatDate(date) {
     const d = date instanceof Date ? date : new Date(date || Date.now());
     const hh = String(d.getHours()).padStart(2, '0');
     const mm = String(d.getMinutes()).padStart(2, '0');
-    const dd = String(d.getDate()).padStart(2, '0');
-    const mo = String(d.getMonth() + 1).padStart(2, '0');
-    const yy = String(d.getFullYear()).slice(-2);
-    return `${dd}/${mo}/${yy} · ${hh}:${mm}`;
+    return `${formatUsDate(d)} · ${hh}:${mm}`;
   }
 
   function parseCompactTimestampMs(rawTs) {
     if (typeof rawTs !== 'string') return 0;
-    const m = rawTs.trim().match(/^(\d{1,2}):(\d{2})\s*[•·]\s*(\d{2})\/(\d{2})\/(\d{2,4})$/);
-    if (!m) return 0;
-    const hh = Number(m[1]);
-    const mm = Number(m[2]);
-    const dd = Number(m[3]);
-    const mo = Number(m[4]);
-    const yr = m[5].length === 2 ? 2000 + Number(m[5]) : Number(m[5]);
-    if (hh < 0 || hh > 23 || mm < 0 || mm > 59 || mo < 1 || mo > 12 || dd < 1 || dd > 31) return 0;
-    const ms = new Date(yr, mo - 1, dd, hh, mm, 0, 0).getTime();
-    return Number.isFinite(ms) ? ms : 0;
+    const s = rawTs.trim();
+    if (!s) return 0;
+
+    // New US format: "HH:MM  •  Dec 9, 2026"
+    let m = s.match(/^(\d{1,2}):(\d{2})\s*[•·]\s*([A-Za-z]{3})\s+(\d{1,2}),\s*(\d{4})$/);
+    if (m) {
+      const hh = Number(m[1]);
+      const mm = Number(m[2]);
+      const moIdx = MONTHS_SHORT_EN.findIndex((mon) => mon.toLowerCase() === m[3].toLowerCase());
+      const dd = Number(m[4]);
+      const yr = Number(m[5]);
+      if (hh >= 0 && hh <= 23 && mm >= 0 && mm <= 59 && moIdx !== -1 && dd >= 1 && dd <= 31) {
+        const ms = new Date(yr, moIdx, dd, hh, mm, 0, 0).getTime();
+        if (Number.isFinite(ms)) return ms;
+      }
+    }
+
+    // New US format: "Dec 9, 2026 · HH:MM"
+    m = s.match(/^([A-Za-z]{3})\s+(\d{1,2}),\s*(\d{4})\s*[•·]\s*(\d{1,2}):(\d{2})$/);
+    if (m) {
+      const moIdx = MONTHS_SHORT_EN.findIndex((mon) => mon.toLowerCase() === m[1].toLowerCase());
+      const dd = Number(m[2]);
+      const yr = Number(m[3]);
+      const hh = Number(m[4]);
+      const mm = Number(m[5]);
+      if (hh >= 0 && hh <= 23 && mm >= 0 && mm <= 59 && moIdx !== -1 && dd >= 1 && dd <= 31) {
+        const ms = new Date(yr, moIdx, dd, hh, mm, 0, 0).getTime();
+        if (Number.isFinite(ms)) return ms;
+      }
+    }
+
+    // Legacy format: "HH:MM  •  DD/MM/YY"
+    m = s.match(/^(\d{1,2}):(\d{2})\s*[•·]\s*(\d{2})\/(\d{2})\/(\d{2,4})$/);
+    if (m) {
+      const hh = Number(m[1]);
+      const mm = Number(m[2]);
+      const dd = Number(m[3]);
+      const mo = Number(m[4]);
+      const yr = m[5].length === 2 ? 2000 + Number(m[5]) : Number(m[5]);
+      if (hh >= 0 && hh <= 23 && mm >= 0 && mm <= 59 && mo >= 1 && mo <= 12 && dd >= 1 && dd <= 31) {
+        const ms = new Date(yr, mo - 1, dd, hh, mm, 0, 0).getTime();
+        if (Number.isFinite(ms)) return ms;
+      }
+    }
+
+    // Legacy format: "DD/MM/YY · HH:MM"
+    m = s.match(/^(\d{2})\/(\d{2})\/(\d{2,4})\s*[•·]\s*(\d{1,2}):(\d{2})$/);
+    if (m) {
+      const dd = Number(m[1]);
+      const mo = Number(m[2]);
+      const yr = m[3].length === 2 ? 2000 + Number(m[3]) : Number(m[3]);
+      const hh = Number(m[4]);
+      const mm = Number(m[5]);
+      if (hh >= 0 && hh <= 23 && mm >= 0 && mm <= 59 && mo >= 1 && mo <= 12 && dd >= 1 && dd <= 31) {
+        const ms = new Date(yr, mo - 1, dd, hh, mm, 0, 0).getTime();
+        if (Number.isFinite(ms)) return ms;
+      }
+    }
+
+    return 0;
   }
 
   function parseEntityIdTimestampMs(idStr) {
@@ -1782,24 +1834,23 @@
       const now = nowDate instanceof Date ? nowDate : new Date();
       const hh = String(d.getHours()).padStart(2, '0');
       const mm = String(d.getMinutes()).padStart(2, '0');
-      const dd = String(d.getDate()).padStart(2, '0');
-      const mo = String(d.getMonth() + 1).padStart(2, '0');
-      const yy = String(d.getFullYear()).slice(-2);
 
       const todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
       const targetDayStart = new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
       const dayDiff = Math.round((todayStart - targetDayStart) / 86400000);
 
-      if (dayDiff === 0) return `Сегодня · ${hh}:${mm}`;
-      if (dayDiff === 1) return `Вчера · ${hh}:${mm}`;
-      return `${dd}/${mo}/${yy} · ${hh}:${mm}`;
+      if (dayDiff === 0) return `Today · ${hh}:${mm}`;
+      if (dayDiff === 1) return `Yesterday · ${hh}:${mm}`;
+      return `${formatUsDate(d)} · ${hh}:${mm}`;
     }
     return fallback;
   }
 
   function formatChatDateLabel(chat, nowDate = null) {
-    const fallback = (chat && typeof chat.date === 'string' && chat.date) ? chat.date : 'Новый чат';
-    return formatTimestampLabel(getChatLastPostMs(chat), fallback, nowDate);
+    const rawDate = (chat && typeof chat.date === 'string' && chat.date) ? chat.date : '';
+    const lastMs = getChatLastPostMs(chat) || parseCompactTimestampMs(rawDate);
+    const fallback = rawDate || 'New chat';
+    return formatTimestampLabel(lastMs, fallback, nowDate);
   }
 
   function formatMMSS(sec) {
@@ -1837,19 +1888,11 @@
   }
 
   function pluralChats(n) {
-    const mod10 = n % 10;
-    const mod100 = n % 100;
-    if (mod10 === 1 && mod100 !== 11) return `${n} чат`;
-    if (mod10 >= 2 && mod10 <= 4 && (mod100 < 12 || mod100 > 14)) return `${n} чата`;
-    return `${n} чатов`;
+    return n === 1 ? '1 chat' : `${n} chats`;
   }
 
   function pluralFolders(n) {
-    const mod10 = n % 10;
-    const mod100 = n % 100;
-    if (mod10 === 1 && mod100 !== 11) return `${n} папка`;
-    if (mod10 >= 2 && mod10 <= 4 && (mod100 < 12 || mod100 > 14)) return `${n} папки`;
-    return `${n} папок`;
+    return n === 1 ? '1 folder' : `${n} folders`;
   }
 
   function sortChatsPinnedFirst() {
@@ -1876,7 +1919,7 @@
 
   function createNewChatObject(opts = null) {
     const o = opts && typeof opts === 'object' ? opts : {};
-    const title = typeof o.title === 'string' && o.title.trim() ? o.title.trim() : 'Новый чат';
+    const title = typeof o.title === 'string' && o.title.trim() ? o.title.trim() : 'New Chat';
     const order = typeof o.order === 'number' && Number.isFinite(o.order) ? o.order : state.nextOrder--;
     const chat = {
       id: 'chat-' + Date.now() + '-' + Math.floor(Math.random() * 1000),
@@ -1896,7 +1939,7 @@
 
   function createNewFolderObject(opts = null) {
     const o = opts && typeof opts === 'object' ? opts : {};
-    const name = typeof o.name === 'string' && o.name.trim() ? o.name.trim().slice(0, 64) : 'Новая папка';
+    const name = typeof o.name === 'string' && o.name.trim() ? o.name.trim().slice(0, 64) : 'New Folder';
     const now = Date.now();
     const order = typeof o.order === 'number' && Number.isFinite(o.order) ? o.order : state.nextOrder--;
     const folder = {

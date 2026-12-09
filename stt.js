@@ -49,25 +49,25 @@
     if (isRecording) {
       micIconSvg.classList.remove('mic-spinner-svg');
       micIconSvg.innerHTML = ICONS.micStop;
-      micBtn.setAttribute('aria-label', 'Остановить запись');
+      micBtn.setAttribute('aria-label', 'Stop recording');
       chatInput.style.display = 'none';
       micStatusBar.classList.add('active');
       recDot.classList.remove('hidden');
       micStatusTimer.style.display = 'inline';
-      micStatusHint.textContent = 'Запись…';
+      micStatusHint.textContent = 'Recording…';
     } else if (isTranscribing) {
       micIconSvg.classList.add('mic-spinner-svg');
       micIconSvg.innerHTML = ICONS.micSpinner;
-      micBtn.setAttribute('aria-label', 'Транскрибация…');
+      micBtn.setAttribute('aria-label', 'Transcribing…');
       chatInput.style.display = 'none';
       micStatusBar.classList.add('active');
       recDot.classList.add('hidden');
       micStatusTimer.style.display = 'none';
-      micStatusHint.textContent = state.autoSendAfterTranscribe ? 'Транскрибация и отправка…' : 'Транскрибация…';
+      micStatusHint.textContent = state.autoSendAfterTranscribe ? 'Transcribing & sending…' : 'Transcribing…';
     } else {
       micIconSvg.classList.remove('mic-spinner-svg');
       micIconSvg.innerHTML = ICONS.micIdle;
-      micBtn.setAttribute('aria-label', 'Микрофон');
+      micBtn.setAttribute('aria-label', 'Microphone');
       micStatusBar.classList.remove('active');
       chatInput.style.display = 'block';
     }
@@ -245,7 +245,7 @@
     if (state.provider === 'direct') {
       const base = (state.apiKeys.customUrl || '').trim().replace(/\/+$/, '');
       if (!base) {
-        return { error: 'Не указан Custom Endpoint URL в меню «API ключи».' };
+        return { error: 'Custom Endpoint URL is not set. Open Settings → AI Providers / API Keys.' };
       }
       const url = /\/audio\/transcriptions$/i.test(base) ? base : `${base}/audio/transcriptions`;
       return { url, apiKey: (state.apiKeys.openrouter || '').trim(), isOpenRouter: false };
@@ -253,7 +253,7 @@
 
     const key = (state.apiKeys.openrouter || '').trim();
     if (!key) {
-      return { error: 'Не задан OpenRouter Key. Откройте меню слева → «API ключи».' };
+      return { error: 'OpenRouter Key is not set. Open Settings → AI Providers / API Keys.' };
     }
     return {
       url: `${OPENROUTER_API_BASE}/audio/transcriptions`,
@@ -288,11 +288,11 @@
     }
 
     if (!navigator.mediaDevices || typeof navigator.mediaDevices.getUserMedia !== 'function') {
-      showToast('Микрофон недоступен в этом браузере');
+      showToast('Microphone is unavailable in this browser');
       return;
     }
     if (typeof MediaRecorder === 'undefined') {
-      showToast('MediaRecorder не поддерживается');
+      showToast('MediaRecorder is not supported');
       return;
     }
 
@@ -332,9 +332,9 @@
       releaseMicStreamAndRestoreAudio(true);
       const name = err && err.name ? err.name : '';
       if (name === 'NotAllowedError' || name === 'PermissionDeniedError') {
-        showToast('Нет доступа к микрофону в настройках Safari');
+        showToast('Microphone access is blocked in Safari settings');
       } else {
-        showToast('Не удалось включить микрофон');
+        showToast('Failed to access microphone');
       }
       return;
     }
@@ -361,7 +361,7 @@
         state.micStarting = false;
         micBtn.disabled = false;
         releaseMicStreamAndRestoreAudio(true);
-        showToast('Ошибка инициализации записи');
+        showToast('Failed to initialize recording');
         return;
       }
     }
@@ -405,7 +405,7 @@
       state.recInterval = null;
       releaseMicStreamAndRestoreAudio(true);
       applyAppMicLock('idle');
-      showToast('Не удалось начать запись');
+      showToast('Failed to start recording');
     }
   }
 
@@ -455,7 +455,7 @@
       state.recordedChunks = [];
 
       if (!audioBlob || audioBlob.size < 256) {
-        showToast('Запись слишком короткая');
+        showToast('Recording is too short');
         return;
       }
 
@@ -489,7 +489,7 @@
 
       if (!resp.ok) {
         const detail = await parseResponseErrorText(resp);
-        throw new Error(`STT ошибка (${resp.status}): ${detail || 'сбой распознавания'}`);
+        throw new Error(`STT error (${resp.status}): ${detail || 'transcription failed'}`);
       }
 
       const ct = (resp.headers.get('content-type') || '').toLowerCase();
@@ -503,7 +503,7 @@
           transcript = rawTxt;
         }
       } else {
-        throw new Error(`STT вернул нетекстовый ответ (${ct.split(';')[0]})`);
+        throw new Error(`STT returned a non-text response (${ct.split(';')[0]})`);
       }
       transcript = sanitizeTextForLlmHistory(transcript);
 
@@ -521,7 +521,7 @@
       bus.emit('usage:added');
 
       if (!transcript) {
-        showToast('Речь не распознана');
+        showToast('No speech recognized');
         return;
       }
 
@@ -533,7 +533,7 @@
       }
     } catch (err) {
       if (hasDirtyMicResources()) releaseMicStreamAndRestoreAudio(true);
-      showToast(err && err.message ? err.message : 'Ошибка транскрибации');
+      showToast(err && err.message ? err.message : 'Transcription error');
     } finally {
       state.autoSendAfterTranscribe = false;
       if (hasDirtyMicResources()) releaseMicStreamAndRestoreAudio(true);

@@ -949,7 +949,7 @@
   function renderModelDropdownContent() {
     let statusText = '';
     if (state.modelsLoading) {
-      statusText = 'Загрузка Gemini…';
+      statusText = 'Loading Gemini…';
     } else if (state.modelsError) {
       statusText = state.modelsError;
     } else {
@@ -1477,41 +1477,70 @@
       anchorEl.classList.add('info-open', 'active');
       popoverMenu.classList.add('info-popover');
 
+      const monthsShortEn = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+      const formatInfoTimestamp = (rawTs) => {
+        if (typeof rawTs !== 'string' || !rawTs.trim()) return '';
+        let s = rawTs;
+        s = s
+          .replace(/Изменено/g, 'Edited')
+          .replace(/изменено/g, 'edited')
+          .replace(/Создано/g, 'Created')
+          .replace(/создано/g, 'created')
+          .replace(/Отправлено/g, 'Sent')
+          .replace(/отправлено/g, 'sent')
+          .replace(/Обновлено/g, 'Updated')
+          .replace(/обновлено/g, 'updated')
+          .replace(/Сегодня/g, 'Today')
+          .replace(/сегодня/g, 'today')
+          .replace(/Вчера/g, 'Yesterday')
+          .replace(/вчера/g, 'yesterday')
+          .replace(/Изм\./g, 'Edited')
+          .replace(/изм\./g, 'edited');
+        s = s.replace(/\b(\d{2})\/(\d{2})\/(\d{2,4})\b/g, (full, dStr, mStr, yStr) => {
+          const dd = Number(dStr);
+          const mo = Number(mStr);
+          const yr = yStr.length === 2 ? 2000 + Number(yStr) : Number(yStr);
+          if (mo < 1 || mo > 12 || dd < 1 || dd > 31) return full;
+          return `${monthsShortEn[mo - 1]} ${dd}, ${yr}`;
+        });
+        return s;
+      };
+
       let html = '<div class="info-pop-stack">';
-      html += `<div class="info-pop-time">${escapeHtml(payload.timestamp)}</div>`;
+      html += `<div class="info-pop-time">${escapeHtml(formatInfoTimestamp(payload.timestamp))}</div>`;
       if (payload.role === 'assistant') {
         const modelName = payload.model || state.modelLabel;
-        html += `<div class="info-pop-model">Модель: <strong>${escapeHtml(modelName)}</strong></div>`;
+        html += `<div class="info-pop-model">Model: <strong>${escapeHtml(modelName)}</strong></div>`;
         if (payload.usage && (payload.usage.promptTokens > 0 || payload.usage.completionTokens > 0)) {
           const pTok = Number(payload.usage.promptTokens) || 0;
           const cTok = Math.min(pTok, Number(payload.usage.cachedTokens) || 0);
           const outTok = Number(payload.usage.completionTokens) || 0;
           const rTok = Number(payload.usage.reasoningTokens) || 0;
           const pct = pTok > 0 ? Math.min(100, Math.round((cTok / pTok) * 100)) : 0;
-          html += `<div class="info-pop-model">Вход: <strong>${formatCompactInt(pTok)}</strong><span class="info-pop-sub">кэш ${formatCompactInt(cTok)} · ${pct}%</span></div>`;
-          html += `<div class="info-pop-model">Выход: <strong>${formatCompactInt(outTok)}</strong>${rTok > 0 ? `<span class="info-pop-sub">think ${formatCompactInt(rTok)}</span>` : ''}</div>`;
+          html += `<div class="info-pop-model">Input: <strong>${formatCompactInt(pTok)}</strong><span class="info-pop-sub">cache ${formatCompactInt(cTok)} · ${pct}%</span></div>`;
+          html += `<div class="info-pop-model">Output: <strong>${formatCompactInt(outTok)}</strong>${rTok > 0 ? `<span class="info-pop-sub">think ${formatCompactInt(rTok)}</span>` : ''}</div>`;
           if (payload.usage.sentChars > 0) {
             const sb = payload.usage.sentBreakdown;
             let bdHtml = '';
             if (sb && typeof sb === 'object') {
               const parts = [];
               if (sb.sys > 0) parts.push(`sys ${formatCompactInt(sb.sys)}`);
-              if (sb.chat > 0) parts.push(`чат ${formatCompactInt(sb.chat)}`);
-              if (sb.files > 0) parts.push(`файлы ${formatCompactInt(sb.files)}`);
+              if (sb.chat > 0) parts.push(`chat ${formatCompactInt(sb.chat)}`);
+              if (sb.files > 0) parts.push(`files ${formatCompactInt(sb.files)}`);
               if (sb.tools > 0) parts.push(`tools ${formatCompactInt(sb.tools)}`);
               if (parts.length > 0) bdHtml = `<span class="info-pop-sub">${escapeHtml(parts.join(' · '))}</span>`;
             }
-            html += `<div class="info-pop-model">Текст в запросе: <strong>${formatCompactInt(payload.usage.sentChars)}</strong> симв.${bdHtml}</div>`;
+            html += `<div class="info-pop-model">Prompt text: <strong>${formatCompactInt(payload.usage.sentChars)}</strong> chars${bdHtml}</div>`;
           }
           if (typeof payload.usage.cost === 'number' && payload.usage.cost > 0) {
             const costStr = payload.usage.cost < 0.001
               ? payload.usage.cost.toFixed(4)
               : formatUsd3(payload.usage.cost);
-            html += `<div class="info-pop-model">Стоимость: <strong>$${costStr}</strong></div>`;
+            html += `<div class="info-pop-model">Cost: <strong>$${costStr}</strong></div>`;
           }
         }
       }
-      html += `<button type="button" class="info-download-btn" id="infoDownloadAudioBtn" style="margin-top:6px;width:100%;height:34px;padding:0 12px;border-radius:10px;background-color:var(--surface-composer);color:var(--menu-active-text);font-size:13px;font-weight:500;display:flex;align-items:center;justify-content:center;gap:6px;transition:opacity 0.14s ease, background-color 0.14s ease;">Скачать аудио</button>`;
+      html += `<button type="button" class="info-download-btn" id="infoDownloadAudioBtn" style="margin-top:6px;width:100%;height:34px;padding:0 12px;border-radius:10px;background-color:var(--surface-composer);color:var(--menu-active-text);font-size:13px;font-weight:500;display:flex;align-items:center;justify-content:center;gap:6px;transition:opacity 0.14s ease, background-color 0.14s ease;">Download audio</button>`;
       html += '</div>';
 
       popoverMenu.innerHTML = html;
@@ -1528,7 +1557,7 @@
             if (!st || st.loaded === 0) {
               dlBtn.style.opacity = '0.45';
             } else if (st.total > 0 && st.loaded < st.total) {
-              dlBtn.textContent = `Скачать аудио (${st.loaded}/${st.total})`;
+              dlBtn.textContent = `Download audio (${st.loaded}/${st.total})`;
             }
           }).catch(() => {});
         }
@@ -1539,7 +1568,7 @@
           if (!APP.tts || !APP.tts.downloadAudio) return;
           const prevLabel = dlBtn.textContent;
           dlBtn.dataset.busy = '1';
-          dlBtn.textContent = 'Сборка MP3…';
+          dlBtn.textContent = 'Building MP3…';
           try {
             const res = await APP.tts.downloadAudio(targetMsgId);
             if (res && res.ok) {
@@ -4304,7 +4333,7 @@
     if (state.generatingMsgId) {
       sendBtn.classList.remove('ready');
       sendBtn.classList.add('streaming');
-      sendBtn.setAttribute('aria-label', 'Остановить');
+      sendBtn.setAttribute('aria-label', 'Stop');
       sendIconSvg.innerHTML = '<rect x="7" y="7" width="10" height="10" rx="2.2" fill="currentColor" stroke="none"></rect>';
       return;
     }
@@ -4314,7 +4343,7 @@
       sendBtn.disabled = false;
       sendBtn.removeAttribute('aria-disabled');
       sendBtn.classList.add('ready');
-      sendBtn.setAttribute('aria-label', 'Остановить запись и отправить');
+      sendBtn.setAttribute('aria-label', 'Stop recording and send');
       sendIconSvg.innerHTML = '<line x1="12" y1="19" x2="12" y2="5"></line><polyline points="6 11 12 5 18 11"></polyline>';
       return;
     }
@@ -4323,7 +4352,7 @@
       state.micState === 'idle' &&
       (chatInput.value.trim().length > 0 || (state.pendingAttachments && state.pendingAttachments.length > 0));
     sendBtn.classList.toggle('ready', hasPayload);
-    sendBtn.setAttribute('aria-label', 'Отправить');
+    sendBtn.setAttribute('aria-label', 'Send');
     sendIconSvg.innerHTML = '<line x1="12" y1="19" x2="12" y2="5"></line><polyline points="6 11 12 5 18 11"></polyline>';
   }
 

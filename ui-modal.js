@@ -620,10 +620,10 @@
       clearWindowSelection();
     }
 
-    const title = typeof o.title === 'string' && o.title.trim() ? o.title.trim() : 'Подтверждение';
+    const title = typeof o.title === 'string' && o.title.trim() ? o.title.trim() : 'Confirm';
     const message = typeof o.message === 'string' ? o.message.trim() : '';
-    const confirmLabel = typeof o.confirmLabel === 'string' && o.confirmLabel.trim() ? o.confirmLabel.trim() : 'Удалить';
-    const cancelLabel = typeof o.cancelLabel === 'string' && o.cancelLabel.trim() ? o.cancelLabel.trim() : 'Отмена';
+    const confirmLabel = typeof o.confirmLabel === 'string' && o.confirmLabel.trim() ? o.confirmLabel.trim() : 'Delete';
+    const cancelLabel = typeof o.cancelLabel === 'string' && o.cancelLabel.trim() ? o.cancelLabel.trim() : 'Cancel';
     const danger = o.danger !== undefined ? Boolean(o.danger) : true;
 
     if (confirmTitleEl) confirmTitleEl.textContent = title;
@@ -1045,7 +1045,7 @@
     const field = getActiveField();
     const val = field ? String(field.value || '') : '';
     if (!val) {
-      if (showToast) showToast('Поле пустое');
+      if (showToast) showToast('Field is empty');
       return;
     }
 
@@ -1076,7 +1076,7 @@
           }
         }, 1200);
       }
-      if (showToast) showToast('Скопировано');
+      if (showToast) showToast('Copied');
     }
   }
 
@@ -1124,7 +1124,7 @@
         field.focus({ preventScroll: true });
         field.setSelectionRange(nextCaret, nextCaret);
       } catch (_) {}
-      if (showToast) showToast('Вставлено');
+      if (showToast) showToast('Pasted');
     } catch (_) {
       // User dismissed iOS Paste prompt or clipboard access was denied
     }

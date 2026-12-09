@@ -507,11 +507,11 @@
       saveNavState();
       persistSettings(true);
       APP.feed.render(false, { restoreScroll: true });
-      showToast('Открыт новый чат');
+      showToast('New chat opened');
     });
   }
 
-  function buildUniqueFolderName(parentId, baseName = 'Новая папка') {
+  function buildUniqueFolderName(parentId, baseName = 'New Folder') {
     const used = new Set(
       (state.folders || [])
         .filter((f) => f && (f.parentId || null) === (parentId || null))
@@ -530,7 +530,7 @@
       const target = getViewportTopInsertionPoint();
       const targetParentId = target.parentId || null;
       const folder = createNewFolderObject({
-        name: buildUniqueFolderName(targetParentId, 'Новая папка'),
+        name: buildUniqueFolderName(targetParentId, 'New Folder'),
         parentId: targetParentId,
         pinned: false
       });
@@ -542,7 +542,7 @@
       persistSettings(true);
       renderChatList();
       ensureCreatedRowVisible('folder', folder.id);
-      showToast(targetParentId ? 'Папка создана в каталоге' : 'Папка создана');
+      showToast(targetParentId ? 'Folder created inside folder' : 'Folder created');
     });
   }
 
@@ -577,7 +577,7 @@
       APP.feed.render(false, { restoreScroll: true });
       renderChatList();
       ensureCreatedRowVisible('chat', fresh.id);
-      showToast(targetParentId ? 'Чат создан в папке' : 'Создан новый чат');
+      showToast(targetParentId ? 'Chat created in folder' : 'New chat created');
     });
   }
 
@@ -708,7 +708,7 @@
     const parts = [];
     if (folderCount > 0) parts.push(pluralFolders(folderCount));
     if (chatCount > 0) parts.push(pluralChats(chatCount));
-    return parts.join(' и ');
+    return parts.join(' and ');
   }
 
   if (historyFabDeleteBtn) {
@@ -742,30 +742,30 @@
       const totalChats = chatIdsToDelete.size;
       if (totalFolders === 0 && totalChats === 0) return;
 
-      let title = 'Удалить выбранное?';
+      let title = 'Delete selected?';
       let message = '';
       if (selectedFolders.length === 0 && selectedChats.length === 1) {
-        title = 'Удалить чат?';
-        message = `Удалить чат «${selectedChats[0].title}»? Это действие нельзя отменить.`;
+        title = 'Delete chat?';
+        message = `Delete chat "${selectedChats[0].title}"? This action cannot be undone.`;
       } else if (selectedFolders.length === 1 && selectedChats.length === 0) {
         const f = selectedFolders[0];
         const innerFolders = Math.max(0, totalFolders - 1);
-        title = 'Удалить папку?';
+        title = 'Delete folder?';
         if (innerFolders > 0 || totalChats > 0) {
-          message = `Удалить папку «${f.name}» вместе с содержимым (${formatDeleteSummary(innerFolders, totalChats)})? Это действие нельзя отменить.`;
+          message = `Delete folder "${f.name}" and its contents (${formatDeleteSummary(innerFolders, totalChats)})? This action cannot be undone.`;
         } else {
-          message = `Удалить пустую папку «${f.name}»?`;
+          message = `Delete empty folder "${f.name}"?`;
         }
       } else {
-        message = `Будет удалено: ${formatDeleteSummary(totalFolders, totalChats)}. Это действие нельзя отменить.`;
+        message = `This will delete: ${formatDeleteSummary(totalFolders, totalChats)}. This action cannot be undone.`;
       }
 
       if (APP.modal && typeof APP.modal.openConfirm === 'function') {
         const confirmed = await APP.modal.openConfirm({
           title,
           message,
-          confirmLabel: 'Удалить',
-          cancelLabel: 'Отмена',
+          confirmLabel: 'Delete',
+          cancelLabel: 'Cancel',
           danger: true
         });
         if (!confirmed) return;
@@ -817,7 +817,7 @@
       }
 
       renderChatList();
-      showToast(`Удалено: ${formatDeleteSummary(totalFolders, totalChats)}`);
+      showToast(`Deleted: ${formatDeleteSummary(totalFolders, totalChats)}`);
     });
   }
 
@@ -987,7 +987,7 @@
     });
   }
 
-  function buildUniqueCopyTitle(baseTitle, usedTitles, fallbackName = 'Новый чат') {
+  function buildUniqueCopyTitle(baseTitle, usedTitles, fallbackName = 'New Chat') {
     const clean = String(baseTitle || fallbackName)
       .trim()
       .replace(/\s+\(copy(?:\s+\d+)?\)$/i, '')
@@ -1012,7 +1012,7 @@
         })
       : [];
     const copy = createNewChatObject({
-      title: ov.title !== undefined ? ov.title : buildUniqueCopyTitle(chat.title, usedTitles, 'Новый чат'),
+      title: ov.title !== undefined ? ov.title : buildUniqueCopyTitle(chat.title, usedTitles, 'New Chat'),
       date: chat.date,
       pinned: ov.pinned !== undefined ? Boolean(ov.pinned) : Boolean(chat.pinned),
       folderId: ov.folderId !== undefined ? ov.folderId : (chat.folderId || null),
@@ -1033,7 +1033,7 @@
 
     function cloneNode(folder, newParentId, isRoot) {
       const name = isRoot
-        ? buildUniqueCopyTitle(folder.name, usedFolderNames, 'Новая папка').slice(0, 64)
+        ? buildUniqueCopyTitle(folder.name, usedFolderNames, 'New Folder').slice(0, 64)
         : folder.name;
       const folderCopy = createNewFolderObject({
         name,
@@ -2549,7 +2549,7 @@
       if (foldersTouched) persistFolders();
       saveNavState();
       persistSettings(true);
-      showToast(moving.length === 1 ? 'Перемещено в папку' : `Перемещено в папку: ${moving.length}`);
+      showToast(moving.length === 1 ? 'Moved to folder' : `Moved to folder: ${moving.length}`);
       return;
     }
 
@@ -3143,7 +3143,7 @@
     const visibleEntries = buildFullTreeEntries(true);
 
     if (visibleEntries.length === 0) {
-      chatListEl.innerHTML = '<div class="chat-list-empty">История чатов пуста</div>';
+      chatListEl.innerHTML = '<div class="chat-list-empty">Chat history is empty</div>';
       if (!opts.preserveDrag) setHistoryFabExpanded(false, { silent: true });
       return;
     }
@@ -3195,9 +3195,10 @@
         `;
       } else {
         const dateLabel = formatChatDateLabel(item);
+        const msgCount = item.messages.length;
         mainArea.innerHTML = `
           <div class="chat-title">${escapeHtml(item.title)}</div>
-          <div class="chat-item-meta">${escapeHtml(dateLabel)} · ${item.messages.length} сообщ.</div>
+          <div class="chat-item-meta">${escapeHtml(dateLabel)} · ${msgCount} ${msgCount === 1 ? 'msg' : 'msgs'}</div>
         `;
       }
 
@@ -3206,7 +3207,7 @@
       if (item.pinned) {
         const pinEl = document.createElement('div');
         pinEl.className = 'chat-pin-indicator';
-        pinEl.setAttribute('aria-label', isFolder ? 'Закреплённая папка' : 'Закреплённый чат');
+        pinEl.setAttribute('aria-label', isFolder ? 'Pinned folder' : 'Pinned chat');
         pinEl.innerHTML = ICONS.pushpin;
         row.appendChild(pinEl);
       }
@@ -3218,7 +3219,7 @@
       if (!isFolder) checkCol.dataset.chatId = entry.id;
       checkCol.setAttribute('role', 'checkbox');
       checkCol.setAttribute('aria-checked', String(isSelected));
-      checkCol.setAttribute('aria-label', isFolder ? `Выбрать папку ${item.name}` : `Выбрать чат ${item.title}`);
+      checkCol.setAttribute('aria-label', isFolder ? `Select folder ${item.name}` : `Select chat ${item.title}`);
       checkCol.innerHTML = `
         <div class="ios-checkbox">
           <svg viewBox="0 0 24 24"><polyline points="5 13 10 18 19 7"></polyline></svg>

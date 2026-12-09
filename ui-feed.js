@@ -381,8 +381,8 @@
     <div class="img-lightbox-bar">
       <div class="img-lightbox-title" id="imgLightboxTitle"></div>
       <div class="img-lightbox-actions">
-        <a class="img-lightbox-btn" id="imgLightboxOpenBtn" target="_blank" rel="noopener noreferrer">Открыть</a>
-        <button class="img-lightbox-btn" id="imgLightboxCloseBtn" type="button">Закрыть</button>
+        <a class="img-lightbox-btn" id="imgLightboxOpenBtn" target="_blank" rel="noopener noreferrer">Open</a>
+        <button class="img-lightbox-btn" id="imgLightboxCloseBtn" type="button">Close</button>
       </div>
     </div>
     <img class="img-lightbox-img" id="imgLightboxImg" alt="">
@@ -397,17 +397,17 @@
   function openImageLightbox(src, title = '') {
     if (!src) return;
     imgLightboxImg.src = src;
-    imgLightboxImg.alt = title || 'Изображение';
-    imgLightboxTitle.textContent = title || 'Изображение';
+    imgLightboxImg.alt = title || 'Image';
+    imgLightboxTitle.textContent = title || 'Image';
     if (/^https?:\/\//i.test(src)) {
       imgLightboxOpenBtn.href = src;
       imgLightboxOpenBtn.removeAttribute('download');
-      imgLightboxOpenBtn.textContent = 'Открыть ↗';
+      imgLightboxOpenBtn.textContent = 'Open ↗';
       imgLightboxOpenBtn.style.display = 'inline-flex';
     } else if (/^data:image\//i.test(src)) {
       imgLightboxOpenBtn.href = src;
       imgLightboxOpenBtn.setAttribute('download', (title || 'image').replace(/[^\w.-]+/g, '_') + '.png');
-      imgLightboxOpenBtn.textContent = 'Скачать';
+      imgLightboxOpenBtn.textContent = 'Download';
       imgLightboxOpenBtn.style.display = 'inline-flex';
     } else {
       imgLightboxOpenBtn.style.display = 'none';
@@ -427,9 +427,9 @@
 
   function formatFileSizeShort(bytes) {
     const b = Number(bytes) || 0;
-    if (b < 1024) return `${b} Б`;
-    if (b < 1024 * 1024) return `${(b / 1024).toFixed(b < 10240 ? 1 : 0)} КБ`;
-    return `${(b / (1024 * 1024)).toFixed(1)} МБ`;
+    if (b < 1024) return `${b} B`;
+    if (b < 1024 * 1024) return `${(b / 1024).toFixed(b < 10240 ? 1 : 0)} KB`;
+    return `${(b / (1024 * 1024)).toFixed(1)} MB`;
   }
 
   const IMAGE_EXT_RE = /\.(?:png|jpe?g|webp|gif|bmp|heic|heif|avif|svg)$/i;
@@ -498,7 +498,7 @@
     return new Promise((resolve, reject) => {
       const reader = new FileReader();
       reader.onload = () => resolve(String(reader.result || ''));
-      reader.onerror = () => reject(new Error('Ошибка чтения файла'));
+      reader.onerror = () => reject(new Error('Failed to read file'));
       reader.readAsDataURL(file);
     });
   }
@@ -561,8 +561,8 @@
         const img = document.createElement('img');
         img.className = 'attach-item-thumb';
         img.src = att.dataUrl;
-        img.alt = att.name || 'Фото';
-        img.addEventListener('click', () => openImageLightbox(att.dataUrl, att.name || 'Фото'));
+        img.alt = att.name || 'Photo';
+        img.addEventListener('click', () => openImageLightbox(att.dataUrl, att.name || 'Photo'));
         card.appendChild(img);
       } else {
         const badge = document.createElement('span');
@@ -572,14 +572,14 @@
 
         const meta = document.createElement('div');
         meta.className = 'attach-file-meta';
-        meta.innerHTML = `<span class="attach-file-name">${escapeHtml(att.name || 'Файл')}</span><span class="attach-file-size">${escapeHtml(formatFileSizeShort(att.size))}</span>`;
+        meta.innerHTML = `<span class="attach-file-name">${escapeHtml(att.name || 'File')}</span><span class="attach-file-size">${escapeHtml(formatFileSizeShort(att.size))}</span>`;
         card.appendChild(meta);
       }
 
       const rmBtn = document.createElement('button');
       rmBtn.type = 'button';
       rmBtn.className = 'attach-remove-btn';
-      rmBtn.setAttribute('aria-label', 'Удалить вложение');
+      rmBtn.setAttribute('aria-label', 'Remove attachment');
       rmBtn.textContent = '×';
       rmBtn.addEventListener('click', (e) => {
         e.stopPropagation();
@@ -603,7 +603,7 @@
 
     for (let i = 0; i < files.length; i++) {
       if (state.pendingAttachments.length >= MAX_PENDING_ATTACHMENTS) {
-        showToast(`Максимум ${MAX_PENDING_ATTACHMENTS} файлов за сообщение`);
+        showToast(`Maximum ${MAX_PENDING_ATTACHMENTS} files per message`);
         break;
       }
 
@@ -613,7 +613,7 @@
       const mime = (file.type || '').toLowerCase();
 
       if (file.size > MAX_RAW_FILE_BYTES) {
-        showToast(`${name}: файл больше 20 МБ`);
+        showToast(`${name}: file exceeds 20 MB`);
         continue;
       }
 
@@ -650,7 +650,7 @@
           added += 1;
         } else if (isPdf) {
           if (file.size > MAX_PDF_FILE_BYTES) {
-            showToast(`${name}: PDF больше 10 МБ`);
+            showToast(`${name}: PDF exceeds 10 MB`);
             continue;
           }
           const dataUrl = await readFileAsDataUrl(file);
@@ -665,7 +665,7 @@
           added += 1;
         } else if (isAudio) {
           if (file.size > MAX_AUDIO_FILE_BYTES) {
-            showToast(`${name}: аудио больше 20 МБ`);
+            showToast(`${name}: audio exceeds 20 MB`);
             continue;
           }
           const resolvedMime = resolveAudioMime(mime, name);
@@ -681,7 +681,7 @@
           added += 1;
         } else if (isVideo) {
           if (file.size > MAX_VIDEO_FILE_BYTES) {
-            showToast(`${name}: видео больше 20 МБ`);
+            showToast(`${name}: video exceeds 20 MB`);
             continue;
           }
           const resolvedMime = resolveVideoMime(mime, name);
@@ -699,12 +699,12 @@
           const textRaw = await file.text();
           // Reject obvious binary files containing null bytes
           if (textRaw.includes('\u0000')) {
-            showToast(`${name}: бинарный формат не поддерживается`);
+            showToast(`${name}: binary format is not supported`);
             continue;
           }
           let clipped = textRaw;
           if (clipped.length > MAX_TEXT_FILE_CHARS) {
-            clipped = clipped.slice(0, MAX_TEXT_FILE_CHARS) + '\n\n[...файл обрезан по лимиту 180k символов...]';
+            clipped = clipped.slice(0, MAX_TEXT_FILE_CHARS) + '\n\n[...file truncated at 180k character limit...]';
           }
           state.pendingAttachments.push({
             id: 'att-' + Date.now() + '-' + Math.floor(Math.random() * 10000),
@@ -716,10 +716,10 @@
           });
           added += 1;
         } else {
-          showToast(`${name}: используйте фото, видео, аудио, PDF или текстовые файлы`);
+          showToast(`${name}: use photos, videos, audio, PDF, or text files`);
         }
       } catch (_) {
-        showToast(`Не удалось прочитать ${name}`);
+        showToast(`Failed to read ${name}`);
       }
     }
 
@@ -747,7 +747,7 @@
   }
 
   function buildRenderedImageHtml(src, alt) {
-    const cleanAlt = String(alt || 'Изображение').trim();
+    const cleanAlt = String(alt || 'Image').trim();
     return (
       `<span class="md-img-wrap">` +
         `<img class="md-img" src="${src}" alt="${cleanAlt}" loading="lazy" decoding="async" referrerpolicy="no-referrer" data-lightbox-src="${src}" data-lightbox-title="${cleanAlt}" data-fallback-url="${src}">` +
@@ -981,7 +981,7 @@
       `<div class="code-block-wrap">` +
         `<div class="code-block-head">` +
           `<span>${escapeHtml(cleanLang)}</span>` +
-          `<button class="code-copy-btn" type="button" data-code-copy>Копировать</button>` +
+          `<button class="code-copy-btn" type="button" data-code-copy>Copy</button>` +
         `</div>` +
         `<pre><code>${escapeHtml(trimmedCode)}</code></pre>` +
       `</div>`
@@ -1063,9 +1063,9 @@
     const codeEl = wrap ? wrap.querySelector('pre code') : null;
     if (!codeEl) return;
     copyToClipboard(codeEl.textContent || '');
-    btn.textContent = 'Скопировано';
+    btn.textContent = 'Copied';
     setTimeout(() => {
-      if (btn.isConnected) btn.textContent = 'Копировать';
+      if (btn.isConnected) btn.textContent = 'Copy';
     }, 1100);
   });
 
@@ -1075,7 +1075,7 @@
     if (!img || img.tagName !== 'IMG' || !img.matches('img.md-img, img.ai-img-el')) return;
     const url = img.dataset.fallbackUrl || img.getAttribute('src') || '';
     if (!/^https?:\/\//i.test(url)) return;
-    const alt = img.getAttribute('alt') || 'Открыть изображение';
+    const alt = img.getAttribute('alt') || 'Open image';
     const link = document.createElement('a');
     link.className = 'md-img-fallback';
     link.href = url;
@@ -1340,7 +1340,7 @@
           const fb = blk.querySelector('.collapse-btn');
           if (fb) {
             fb.classList.add('is-expanded');
-            fb.setAttribute('aria-label', 'Свернуть');
+            fb.setAttribute('aria-label', 'Collapse');
           }
           const activeChat = getActiveChat();
           const mId = blk.dataset.msgId;
@@ -1395,7 +1395,7 @@
     const foldBtn = block.querySelector('.collapse-btn');
     if (foldBtn) {
       foldBtn.classList.toggle('is-expanded', !collapsed);
-      foldBtn.setAttribute('aria-label', collapsed ? 'Развернуть' : 'Свернуть');
+      foldBtn.setAttribute('aria-label', collapsed ? 'Expand' : 'Collapse');
     }
 
     const userCard = block.querySelector('.msg-user-card');
@@ -1653,12 +1653,12 @@
             const imgEl = document.createElement('img');
             imgEl.className = 'ai-img-el';
             imgEl.src = im.url;
-            imgEl.alt = im.alt || 'Изображение';
+            imgEl.alt = im.alt || 'Image';
             imgEl.loading = 'lazy';
             imgEl.decoding = 'async';
             imgEl.referrerPolicy = 'no-referrer';
             imgEl.dataset.lightboxSrc = im.url;
-            imgEl.dataset.lightboxTitle = im.alt || 'Изображение';
+            imgEl.dataset.lightboxTitle = im.alt || 'Image';
             imgEl.dataset.fallbackUrl = im.url;
             imgGrid.appendChild(imgEl);
           });
@@ -2012,8 +2012,8 @@
       const empty = document.createElement('div');
       empty.className = 'chat-empty';
       empty.innerHTML = `
-        <div class="chat-empty-title">Новый диалог</div>
-        <div style="font-size:14px;">Напишите сообщение или запишите голос</div>
+        <div class="chat-empty-title">New conversation</div>
+        <div style="font-size:14px;">Type a message or record voice</div>
       `;
       chatFeed.appendChild(empty);
       autoScrollEnabled = true;
@@ -2047,7 +2047,7 @@
           editTa.className = 'msg-edit-ta';
           editTa.value = state.editingMsgDraft;
           editTa.rows = 2;
-          editTa.setAttribute('aria-label', 'Редактировать сообщение');
+          editTa.setAttribute('aria-label', 'Edit message');
           editTa.style.cssText = [
             'width:100%',
             'min-height:64px',
@@ -2118,7 +2118,7 @@
 
           const cancelBtn = document.createElement('button');
           cancelBtn.type = 'button';
-          cancelBtn.textContent = 'Отмена';
+          cancelBtn.textContent = 'Cancel';
           cancelBtn.style.cssText = [
             'height:34px',
             'padding:0 13px',
@@ -2132,7 +2132,7 @@
 
           const submitBtn = document.createElement('button');
           submitBtn.type = 'button';
-          submitBtn.textContent = 'Отправить';
+          submitBtn.textContent = 'Send';
           submitBtn.style.cssText = [
             'height:34px',
             'padding:0 14px',
@@ -2166,16 +2166,16 @@
                 const img = document.createElement('img');
                 img.className = 'msg-att-img';
                 img.src = att.dataUrl;
-                img.alt = att.name || 'Фото';
+                img.alt = att.name || 'Photo';
                 img.loading = 'lazy';
                 img.dataset.lightboxSrc = att.dataUrl;
-                img.dataset.lightboxTitle = att.name || 'Фото';
+                img.dataset.lightboxTitle = att.name || 'Photo';
                 attRow.appendChild(img);
               } else if (att.kind === 'audio' && att.dataUrl) {
                 const mediaCard = document.createElement('div');
                 mediaCard.className = 'msg-att-media-card';
                 const sizeHtml = att.size ? `<span class="msg-att-media-size">${escapeHtml(formatFileSizeShort(att.size))}</span>` : '';
-                mediaCard.innerHTML = `<div class="msg-att-media-head"><span class="attach-file-badge">${escapeHtml(getAttachmentBadgeLabel(att))}</span><span class="msg-att-chip-name">${escapeHtml(att.name || 'Аудио')}</span>${sizeHtml}</div>`;
+                mediaCard.innerHTML = `<div class="msg-att-media-head"><span class="attach-file-badge">${escapeHtml(getAttachmentBadgeLabel(att))}</span><span class="msg-att-chip-name">${escapeHtml(att.name || 'Audio')}</span>${sizeHtml}</div>`;
                 const audioEl = document.createElement('audio');
                 audioEl.className = 'msg-att-audio';
                 audioEl.controls = true;
@@ -2196,13 +2196,13 @@
                 const head = document.createElement('div');
                 head.className = 'msg-att-media-head';
                 const sizeHtml = att.size ? `<span class="msg-att-media-size">${escapeHtml(formatFileSizeShort(att.size))}</span>` : '';
-                head.innerHTML = `<span class="attach-file-badge">${escapeHtml(getAttachmentBadgeLabel(att))}</span><span class="msg-att-chip-name">${escapeHtml(att.name || 'Видео')}</span>${sizeHtml}`;
+                head.innerHTML = `<span class="attach-file-badge">${escapeHtml(getAttachmentBadgeLabel(att))}</span><span class="msg-att-chip-name">${escapeHtml(att.name || 'Video')}</span>${sizeHtml}`;
                 mediaCard.appendChild(head);
                 attRow.appendChild(mediaCard);
               } else {
                 const chip = document.createElement('div');
                 chip.className = 'msg-att-chip';
-                chip.innerHTML = `<span class="attach-file-badge">${escapeHtml(getAttachmentBadgeLabel(att))}</span><span class="msg-att-chip-name">${escapeHtml(att.name || 'Файл')}</span>`;
+                chip.innerHTML = `<span class="attach-file-badge">${escapeHtml(getAttachmentBadgeLabel(att))}</span><span class="msg-att-chip-name">${escapeHtml(att.name || 'File')}</span>`;
                 attRow.appendChild(chip);
               }
             });
@@ -2266,12 +2266,12 @@
               const imgEl = document.createElement('img');
               imgEl.className = 'ai-img-el';
               imgEl.src = im.url;
-              imgEl.alt = im.alt || 'Изображение';
+              imgEl.alt = im.alt || 'Image';
               imgEl.loading = 'lazy';
               imgEl.decoding = 'async';
               imgEl.referrerPolicy = 'no-referrer';
               imgEl.dataset.lightboxSrc = im.url;
-              imgEl.dataset.lightboxTitle = im.alt || 'Изображение';
+              imgEl.dataset.lightboxTitle = im.alt || 'Image';
               imgEl.dataset.fallbackUrl = im.url;
               imgGrid.appendChild(imgEl);
             });
@@ -2322,7 +2322,7 @@
 
       const copyBtn = document.createElement('button');
       copyBtn.className = 'msg-icon-btn';
-      copyBtn.setAttribute('aria-label', 'Копировать');
+      copyBtn.setAttribute('aria-label', 'Copy');
       copyBtn.innerHTML = ICONS.copy;
       copyBtn.addEventListener('click', () => {
         if (state.micState !== 'idle') return;
@@ -2341,7 +2341,7 @@
 
       const delBtn = document.createElement('button');
       delBtn.className = 'msg-icon-btn';
-      delBtn.setAttribute('aria-label', 'Удалить');
+      delBtn.setAttribute('aria-label', 'Delete');
       delBtn.innerHTML = ICONS.trash;
       delBtn.addEventListener('click', (e) => {
         e.stopPropagation();
@@ -2369,7 +2369,7 @@
           chat.messages = chat.messages.filter((m) => m.id !== msg.id);
           persistChat(chat);
           renderFeed();
-          if (aborted) showToast('Процесс прерван · сообщение удалено');
+          if (aborted) showToast('Stopped · message deleted');
         };
         if (APP.ui && APP.ui.confirm) {
           APP.ui.confirm({
@@ -2392,7 +2392,7 @@
 
       const infoBtn = document.createElement('button');
       infoBtn.className = 'msg-icon-btn';
-      infoBtn.setAttribute('aria-label', 'Информация о сообщении');
+      infoBtn.setAttribute('aria-label', 'Message info');
       infoBtn.innerHTML = ICONS.moreDots;
       infoBtn.addEventListener('click', (e) => {
         if (state.micState !== 'idle') return;
@@ -2402,7 +2402,7 @@
 
       const foldBtn = document.createElement('button');
       foldBtn.className = `msg-icon-btn collapse-btn${msg.collapsed ? '' : ' is-expanded'}`;
-      foldBtn.setAttribute('aria-label', msg.collapsed ? 'Развернуть' : 'Свернуть');
+      foldBtn.setAttribute('aria-label', msg.collapsed ? 'Expand' : 'Collapse');
       foldBtn.innerHTML = ICONS.chevron;
       foldBtn.addEventListener('click', (e) => {
         e.stopPropagation();
@@ -2415,7 +2415,7 @@
         const editBtn = document.createElement('button');
         editBtn.className = `msg-icon-btn${state.editingMsgId === msg.id ? ' active' : ''}`;
         editBtn.dataset.editToggleMsg = msg.id;
-        editBtn.setAttribute('aria-label', 'Редактировать сообщение');
+        editBtn.setAttribute('aria-label', 'Edit message');
         editBtn.innerHTML = ICONS.editPencil;
         editBtn.addEventListener('click', () => {
           if (state.micState !== 'idle') return;
@@ -2432,7 +2432,7 @@
       if (canRetry) {
         const retryBtn = document.createElement('button');
         retryBtn.className = 'msg-icon-btn';
-        retryBtn.setAttribute('aria-label', 'Повторить запрос');
+        retryBtn.setAttribute('aria-label', 'Retry');
         retryBtn.innerHTML = ICONS.retry;
         retryBtn.addEventListener('click', (e) => {
           e.stopPropagation();
@@ -2583,6 +2583,368 @@
   const chatPreviewFeed = document.getElementById('chatPreviewFeed');
 
   let previewChatId = null;
+  let previewBasePadBottom = 36;
+  let previewExtraPadBottom = 0;
+  let previewTouching = false;
+  let previewSnapTimer = null;
+  let previewSnapRaf = null;
+  let previewOpenAlignRaf = null;
+  let previewSnapAnimating = false;
+  let previewSnapSettleGuardUntil = 0;
+
+  function cancelPreviewSnap() {
+    if (previewSnapTimer) {
+      clearTimeout(previewSnapTimer);
+      previewSnapTimer = null;
+    }
+    if (previewSnapRaf) {
+      cancelAnimationFrame(previewSnapRaf);
+      previewSnapRaf = null;
+    }
+    if (previewOpenAlignRaf) {
+      cancelAnimationFrame(previewOpenAlignRaf);
+      previewOpenAlignRaf = null;
+    }
+    previewSnapAnimating = false;
+  }
+
+  function resetPreviewBottomPad() {
+    previewExtraPadBottom = 0;
+    if (chatPreviewFeed) {
+      chatPreviewFeed.style.paddingBottom = '';
+      const pb = parseFloat(window.getComputedStyle(chatPreviewFeed).paddingBottom);
+      if (Number.isFinite(pb) && pb > 0) {
+        previewBasePadBottom = Math.round(pb);
+      }
+    }
+  }
+
+  function setPreviewExtraPadBottom(extraPx) {
+    if (!chatPreviewFeed) return;
+    const nextExtra = Math.max(0, Math.round(Number(extraPx) || 0));
+    if (nextExtra === previewExtraPadBottom) return;
+    previewExtraPadBottom = nextExtra;
+    chatPreviewFeed.style.paddingBottom = nextExtra > 0
+      ? `${previewBasePadBottom + nextExtra}px`
+      : '';
+  }
+
+  function collectPreviewTopBands() {
+    if (!chatPreviewFeed) return null;
+    const clientH = chatPreviewFeed.clientHeight;
+    if (clientH <= 0) return null;
+    const feedRect = chatPreviewFeed.getBoundingClientRect();
+    if (!feedRect || feedRect.width <= 0 || feedRect.height <= 0) return null;
+
+    const scaleY = feedRect.height / clientH;
+    const invScaleY = scaleY > 0.1 ? (1 / scaleY) : 1;
+    const curTop = chatPreviewFeed.scrollTop;
+    const winMin = -120;
+    const winMax = Math.min(clientH + 40, 220);
+
+    if (!sharedMeasureRange) sharedMeasureRange = document.createRange();
+
+    const rawBands = [];
+    const blocks = chatPreviewFeed.children;
+
+    for (let bi = 0; bi < blocks.length; bi++) {
+      const blk = blocks[bi];
+      if (!blk || blk.nodeType !== 1) continue;
+      const br = blk.getBoundingClientRect();
+      if (br.height <= 0 && br.width <= 0) continue;
+      const bRelTop = (br.top - feedRect.top) * invScaleY;
+      const bRelBottom = (br.bottom - feedRect.top) * invScaleY;
+      if (bRelBottom < winMin) continue;
+      if (bRelTop > winMax) break;
+
+      const userCard = blk.querySelector(':scope > .msg-user-card');
+      let cardBounds = null;
+      if (userCard) {
+        const cr = userCard.getBoundingClientRect();
+        cardBounds = {
+          top: curTop + (cr.top - feedRect.top) * invScaleY,
+          bottom: curTop + (cr.bottom - feedRect.top) * invScaleY
+        };
+      }
+
+      const walk = (node, cardRef) => {
+        for (let child = node.firstChild; child; child = child.nextSibling) {
+          if (child.nodeType === 1) {
+            const el = child;
+            const r = el.getBoundingClientRect();
+            if (r.height <= 0 && r.width <= 0) continue;
+            const relTop = (r.top - feedRect.top) * invScaleY;
+            const relBottom = (r.bottom - feedRect.top) * invScaleY;
+            if (relBottom < winMin || relTop > winMax) continue;
+
+            if (el.matches && (el.matches(ATOMIC_COLLAPSE_SELECTOR) || el.classList.contains('live-thinking-row'))) {
+              rawBands.push({
+                top: curTop + relTop,
+                bottom: curTop + relBottom,
+                isAtomic: true,
+                cardRef
+              });
+              continue;
+            }
+
+            if (el.tagName === 'CODE' && !el.closest('pre')) {
+              const rects = el.getClientRects();
+              for (let i = 0; i < rects.length; i++) {
+                const cr = rects[i];
+                if (cr.width < 1 || cr.height < 2) continue;
+                const ct = (cr.top - feedRect.top) * invScaleY;
+                const cb = (cr.bottom - feedRect.top) * invScaleY;
+                if (cb < winMin || ct > winMax) continue;
+                rawBands.push({
+                  top: curTop + ct,
+                  bottom: curTop + cb,
+                  isAtomic: (cb - ct) > 64,
+                  cardRef
+                });
+              }
+              continue;
+            }
+
+            walk(el, cardRef);
+          } else if (child.nodeType === 3) {
+            if (!child.nodeValue || !/\S/.test(child.nodeValue)) continue;
+            sharedMeasureRange.selectNodeContents(child);
+            const rects = sharedMeasureRange.getClientRects();
+            for (let i = 0; i < rects.length; i++) {
+              const cr = rects[i];
+              if (cr.width < 1 || cr.height < 2) continue;
+              const ct = (cr.top - feedRect.top) * invScaleY;
+              const cb = (cr.bottom - feedRect.top) * invScaleY;
+              if (cb < winMin || ct > winMax) continue;
+              rawBands.push({
+                top: curTop + ct,
+                bottom: curTop + cb,
+                isAtomic: (cb - ct) > 64,
+                cardRef
+              });
+            }
+          }
+        }
+      };
+
+      walk(blk, cardBounds);
+    }
+
+    if (rawBands.length === 0) return null;
+
+    rawBands.sort((a, b) => (a.top - b.top) || (a.bottom - b.bottom));
+    const bands = [Object.assign({}, rawBands[0])];
+    for (let i = 1; i < rawBands.length; i++) {
+      const cur = rawBands[i];
+      const prev = bands[bands.length - 1];
+      if (cur.top < prev.bottom - 2) {
+        if (cur.bottom > prev.bottom) prev.bottom = cur.bottom;
+        prev.isAtomic = prev.isAtomic || cur.isAtomic;
+        if (!prev.cardRef && cur.cardRef) prev.cardRef = cur.cardRef;
+      } else {
+        bands.push(Object.assign({}, cur));
+      }
+    }
+
+    // Mark first and last bands within each user bubble so snap aligns to clean bubble boundaries
+    for (let i = 0; i < bands.length; i++) {
+      const b = bands[i];
+      const prevCard = i > 0 ? bands[i - 1].cardRef : null;
+      const nextCard = i + 1 < bands.length ? bands[i + 1].cardRef : null;
+      b.visTop = (b.cardRef && b.cardRef !== prevCard) ? Math.min(b.top, b.cardRef.top) : b.top;
+      b.visBottom = (b.cardRef && b.cardRef !== nextCard) ? Math.max(b.bottom, b.cardRef.bottom) : b.bottom;
+    }
+
+    const baseMaxScroll = Math.max(0, (chatPreviewFeed.scrollHeight - previewExtraPadBottom) - clientH);
+    return { bands, curTop, baseMaxScroll };
+  }
+
+  function computePreviewSnapBeforeBand(bands, idx) {
+    if (!bands || bands.length === 0) return 0;
+    if (idx <= 0) {
+      return bands[0].visTop <= 24 ? 0 : Math.max(0, Math.floor(bands[0].visTop - 10));
+    }
+    if (idx >= bands.length) {
+      return Math.max(0, Math.ceil(bands[bands.length - 1].visBottom) + 2);
+    }
+    const prevBottom = bands[idx - 1].visBottom;
+    const nextTop = bands[idx].visTop;
+    const gap = nextTop - prevBottom;
+
+    if (gap >= 12) {
+      return Math.max(0, Math.max(Math.ceil(prevBottom) + 2, Math.floor(nextTop - 10)));
+    }
+    if (gap >= 3) {
+      return Math.max(0, Math.ceil(prevBottom + gap * 0.45));
+    }
+    return Math.max(0, Math.floor(nextTop));
+  }
+
+  function alignPreviewTop(opts = null) {
+    if (!chatPreviewFeed || !isPreviewOpen() || previewTouching) return;
+    const animate = Boolean(opts && opts.animate);
+    const preferDown = Boolean(opts && opts.preferDown);
+
+    const curMax = Math.max(0, chatPreviewFeed.scrollHeight - chatPreviewFeed.clientHeight);
+    const curTopNow = chatPreviewFeed.scrollTop;
+
+    // Never fight active iOS rubber-band overscroll; retry once settled
+    if (curTopNow < -0.5 || curTopNow > curMax + 1) {
+      schedulePreviewSnap(140);
+      return;
+    }
+
+    const data = collectPreviewTopBands();
+    if (!data || !data.bands || data.bands.length === 0) return;
+
+    const { bands, curTop, baseMaxScroll } = data;
+    if (!preferDown && curTop <= 1) {
+      if (previewExtraPadBottom > 0 && baseMaxScroll > 24) {
+        setPreviewExtraPadBottom(0);
+      }
+      return;
+    }
+
+    // Find first band whose visual bottom extends below the top edge of the preview feed
+    let firstIdx = -1;
+    for (let i = 0; i < bands.length; i++) {
+      if (bands[i].visBottom > curTop + 0.5) {
+        firstIdx = i;
+        break;
+      }
+    }
+    if (firstIdx === -1) return;
+
+    const b = bands[firstIdx];
+    const prevGrazing = firstIdx > 0 && bands[firstIdx - 1].visBottom > curTop - 0.5;
+    const isClipped = b.visTop < curTop + 0.5;
+
+    if (!isClipped && !prevGrazing) {
+      if (previewExtraPadBottom > 0 && curTop < baseMaxScroll - 24) {
+        setPreviewExtraPadBottom(0);
+      }
+      return;
+    }
+
+    let targetIdx = firstIdx;
+    let planTargetY = null;
+    let planExtraPad = 0;
+
+    if (!isClipped && prevGrazing) {
+      planTargetY = computePreviewSnapBeforeBand(bands, firstIdx);
+      const needed = Math.max(0, Math.ceil(planTargetY - baseMaxScroll));
+      planExtraPad = needed <= 56 ? needed : 0;
+      if (needed > 56) planTargetY = baseMaxScroll;
+    } else {
+      // Do not force huge jumps over tall images/videos
+      if (b.isAtomic && (b.visBottom - b.visTop) > 64 && (b.visBottom - curTop) > 52) {
+        return;
+      }
+
+      const upSnap = computePreviewSnapBeforeBand(bands, firstIdx);
+      const downSnap = firstIdx + 1 < bands.length
+        ? computePreviewSnapBeforeBand(bands, firstIdx + 1)
+        : null;
+
+      if (preferDown) {
+        if (downSnap !== null) {
+          const needed = Math.max(0, Math.ceil(downSnap - baseMaxScroll));
+          if (needed <= 56) {
+            planTargetY = downSnap;
+            planExtraPad = needed;
+          }
+        }
+        if (planTargetY === null && (curTop - upSnap) <= 36) {
+          planTargetY = upSnap;
+          planExtraPad = 0;
+        }
+      } else {
+        const visibleH = b.visBottom - curTop;
+        const totalH = Math.max(1, b.visBottom - b.visTop);
+        const goDown = (visibleH / totalH) < 0.52;
+
+        if (goDown && downSnap !== null) {
+          const needed = Math.max(0, Math.ceil(downSnap - baseMaxScroll));
+          if (needed <= 56) {
+            planTargetY = downSnap;
+            planExtraPad = needed;
+          } else {
+            planTargetY = Math.min(upSnap, baseMaxScroll);
+            planExtraPad = 0;
+          }
+        } else {
+          const needed = Math.max(0, Math.ceil(upSnap - baseMaxScroll));
+          planExtraPad = needed <= 56 ? needed : 0;
+          planTargetY = Math.min(upSnap, baseMaxScroll + planExtraPad);
+        }
+      }
+    }
+
+    if (planTargetY === null) return;
+
+    if (planExtraPad > 0) {
+      setPreviewExtraPadBottom(planExtraPad);
+    } else if (previewExtraPadBottom > 0 && planTargetY <= baseMaxScroll - 2) {
+      setPreviewExtraPadBottom(0);
+    }
+
+    const nextMax = Math.max(0, chatPreviewFeed.scrollHeight - chatPreviewFeed.clientHeight);
+    const destY = Math.max(0, Math.min(Math.round(planTargetY), nextMax));
+    const startY = chatPreviewFeed.scrollTop;
+    if (Math.abs(destY - startY) < 0.75) return;
+
+    if (previewSnapRaf) {
+      cancelAnimationFrame(previewSnapRaf);
+      previewSnapRaf = null;
+    }
+
+    if (!animate) {
+      previewSnapAnimating = true;
+      previewSnapSettleGuardUntil = Date.now() + 90;
+      chatPreviewFeed.scrollTop = destY;
+      previewSnapAnimating = false;
+      return;
+    }
+
+    const duration = Math.round(Math.max(110, Math.min(180, 100 + Math.abs(destY - startY) * 1.4)));
+    let startTime = null;
+    previewSnapAnimating = true;
+
+    const step = (now) => {
+      if (!previewSnapAnimating || previewTouching || !isPreviewOpen()) {
+        previewSnapRaf = null;
+        previewSnapAnimating = false;
+        return;
+      }
+      if (startTime === null) startTime = now;
+      const t = duration > 0 ? Math.min(1, (now - startTime) / duration) : 1;
+      const eased = 1 - Math.pow(1 - t, 3);
+      chatPreviewFeed.scrollTop = startY + (destY - startY) * eased;
+      if (t < 1) {
+        previewSnapRaf = requestAnimationFrame(step);
+      } else {
+        chatPreviewFeed.scrollTop = destY;
+        previewSnapRaf = null;
+        previewSnapAnimating = false;
+        previewSnapSettleGuardUntil = Date.now() + 90;
+      }
+    };
+
+    previewSnapRaf = requestAnimationFrame(step);
+  }
+
+  function schedulePreviewSnap(delayMs = 140) {
+    if (previewSnapTimer) {
+      clearTimeout(previewSnapTimer);
+      previewSnapTimer = null;
+    }
+    if (!isPreviewOpen() || previewTouching) return;
+    previewSnapTimer = setTimeout(() => {
+      previewSnapTimer = null;
+      if (!isPreviewOpen() || previewTouching || previewSnapAnimating) return;
+      alignPreviewTop({ animate: true, preferDown: false });
+    }, delayMs);
+  }
 
   function findChatForPreview(chatId) {
     if (!chatId || !Array.isArray(state.chats)) return null;
@@ -2592,19 +2954,26 @@
   function renderPreviewMessages(chat, preserveScroll = false) {
     if (!chatPreviewFeed || !chat) return;
 
+    cancelPreviewSnap();
+
     if (chatPreviewTitle) {
       const title = (chat.title || '').trim();
-      chatPreviewTitle.textContent = title || 'Новый чат';
+      chatPreviewTitle.textContent = title || 'New Chat';
     }
 
     const prevScrollTop = preserveScroll ? chatPreviewFeed.scrollTop : 0;
     const msgs = Array.isArray(chat.messages) ? chat.messages : [];
 
+    if (!preserveScroll) {
+      resetPreviewBottomPad();
+    }
+
     if (msgs.length === 0) {
+      resetPreviewBottomPad();
       chatPreviewFeed.textContent = '';
       const empty = document.createElement('div');
       empty.className = 'chat-preview-empty';
-      empty.textContent = 'В этом чате пока нет сообщений';
+      empty.textContent = 'No messages in this chat yet';
       chatPreviewFeed.appendChild(empty);
       chatPreviewFeed.scrollTop = 0;
       return;
@@ -2634,16 +3003,16 @@
               const img = document.createElement('img');
               img.className = 'msg-att-img';
               img.src = att.dataUrl;
-              img.alt = att.name || 'Фото';
+              img.alt = att.name || 'Photo';
               img.loading = 'lazy';
               img.dataset.lightboxSrc = att.dataUrl;
-              img.dataset.lightboxTitle = att.name || 'Фото';
+              img.dataset.lightboxTitle = att.name || 'Photo';
               attRow.appendChild(img);
             } else if (att.kind === 'audio' && att.dataUrl) {
               const mediaCard = document.createElement('div');
               mediaCard.className = 'msg-att-media-card';
               const sizeHtml = att.size ? `<span class="msg-att-media-size">${escapeHtml(formatFileSizeShort(att.size))}</span>` : '';
-              mediaCard.innerHTML = `<div class="msg-att-media-head"><span class="attach-file-badge">${escapeHtml(getAttachmentBadgeLabel(att))}</span><span class="msg-att-chip-name">${escapeHtml(att.name || 'Аудио')}</span>${sizeHtml}</div>`;
+              mediaCard.innerHTML = `<div class="msg-att-media-head"><span class="attach-file-badge">${escapeHtml(getAttachmentBadgeLabel(att))}</span><span class="msg-att-chip-name">${escapeHtml(att.name || 'Audio')}</span>${sizeHtml}</div>`;
               const audioEl = document.createElement('audio');
               audioEl.className = 'msg-att-audio';
               audioEl.controls = true;
@@ -2664,13 +3033,13 @@
               const head = document.createElement('div');
               head.className = 'msg-att-media-head';
               const sizeHtml = att.size ? `<span class="msg-att-media-size">${escapeHtml(formatFileSizeShort(att.size))}</span>` : '';
-              head.innerHTML = `<span class="attach-file-badge">${escapeHtml(getAttachmentBadgeLabel(att))}</span><span class="msg-att-chip-name">${escapeHtml(att.name || 'Видео')}</span>${sizeHtml}`;
+              head.innerHTML = `<span class="attach-file-badge">${escapeHtml(getAttachmentBadgeLabel(att))}</span><span class="msg-att-chip-name">${escapeHtml(att.name || 'Video')}</span>${sizeHtml}`;
               mediaCard.appendChild(head);
               attRow.appendChild(mediaCard);
             } else {
               const chip = document.createElement('div');
               chip.className = 'msg-att-chip';
-              chip.innerHTML = `<span class="attach-file-badge">${escapeHtml(getAttachmentBadgeLabel(att))}</span><span class="msg-att-chip-name">${escapeHtml(att.name || 'Файл')}</span>`;
+              chip.innerHTML = `<span class="attach-file-badge">${escapeHtml(getAttachmentBadgeLabel(att))}</span><span class="msg-att-chip-name">${escapeHtml(att.name || 'File')}</span>`;
               attRow.appendChild(chip);
             }
           });
@@ -2724,12 +3093,12 @@
               const imgEl = document.createElement('img');
               imgEl.className = 'ai-img-el';
               imgEl.src = im.url;
-              imgEl.alt = im.alt || 'Изображение';
+              imgEl.alt = im.alt || 'Image';
               imgEl.loading = 'lazy';
               imgEl.decoding = 'async';
               imgEl.referrerPolicy = 'no-referrer';
               imgEl.dataset.lightboxSrc = im.url;
-              imgEl.dataset.lightboxTitle = im.alt || 'Изображение';
+              imgEl.dataset.lightboxTitle = im.alt || 'Image';
               imgEl.dataset.fallbackUrl = im.url;
               imgGrid.appendChild(imgEl);
             });
@@ -2801,6 +3170,9 @@
   function closePreview() {
     const wasOpen = Boolean(previewChatId || (chatPreviewPanel && chatPreviewPanel.classList.contains('open')));
     previewChatId = null;
+    previewTouching = false;
+    cancelPreviewSnap();
+    resetPreviewBottomPad();
     resetPreviewDoubleTap();
 
     if (chatPreviewBackdrop) {
@@ -2825,6 +3197,7 @@
 
     const preserveScroll = Boolean(opts && opts.preserveScroll && previewChatId === chat.id);
     previewChatId = chat.id;
+    previewTouching = false;
     resetPreviewDoubleTap();
     renderPreviewMessages(chat, preserveScroll);
 
@@ -2834,6 +3207,24 @@
     }
     chatPreviewPanel.classList.add('open');
     chatPreviewPanel.setAttribute('aria-hidden', 'false');
+
+    const msgs = Array.isArray(chat.messages) ? chat.messages : [];
+    const isOpeningAssistantPost =
+      msgs.length === 1 &&
+      msgs[0] &&
+      msgs[0].role === 'assistant' &&
+      !msgs[0].streaming &&
+      !msgs[0].liveThinking;
+    const preferDown = !preserveScroll && !isOpeningAssistantPost;
+
+    alignPreviewTop({ animate: false, preferDown });
+    previewOpenAlignRaf = requestAnimationFrame(() => {
+      previewOpenAlignRaf = null;
+      if (isPreviewOpen() && !previewTouching) {
+        alignPreviewTop({ animate: false, preferDown });
+      }
+    });
+
     if (bus && typeof bus.emit === 'function') {
       bus.emit('preview:changed', { open: true, chatId: chat.id });
     }
@@ -2876,6 +3267,9 @@
       return;
     }
     renderPreviewMessages(chat, true);
+    if (isPreviewOpen() && !previewTouching) {
+      alignPreviewTop({ animate: false, preferDown: false });
+    }
   }
 
   function isPreviewOpen() {
@@ -2941,9 +3335,42 @@
   }
 
   if (chatPreviewFeed) {
-    chatPreviewFeed.addEventListener('scroll', () => {
-      previewLastTapTs = 0;
+    chatPreviewFeed.addEventListener('touchstart', () => {
+      previewTouching = true;
+      cancelPreviewSnap();
     }, { passive: true });
+
+    const onPreviewTouchEnd = () => {
+      previewTouching = false;
+      schedulePreviewSnap(140);
+    };
+    chatPreviewFeed.addEventListener('touchend', onPreviewTouchEnd, { passive: true });
+    chatPreviewFeed.addEventListener('touchcancel', onPreviewTouchEnd, { passive: true });
+
+    chatPreviewFeed.addEventListener('wheel', () => {
+      if (previewSnapRaf) {
+        cancelAnimationFrame(previewSnapRaf);
+        previewSnapRaf = null;
+        previewSnapAnimating = false;
+      }
+      schedulePreviewSnap(160);
+    }, { passive: true });
+
+    chatPreviewFeed.addEventListener('scroll', () => {
+      if (previewSnapAnimating || Date.now() < previewSnapSettleGuardUntil) return;
+      previewLastTapTs = 0;
+      if (!previewTouching) {
+        schedulePreviewSnap(140);
+      }
+    }, { passive: true });
+
+    chatPreviewFeed.addEventListener('load', (e) => {
+      const el = e.target;
+      if (!el || el.tagName !== 'IMG') return;
+      if (isPreviewOpen() && !previewTouching && !previewSnapAnimating) {
+        alignPreviewTop({ animate: false, preferDown: false });
+      }
+    }, true);
   }
 
   if (chatPreviewFeed) {
@@ -2964,9 +3391,9 @@
       const codeEl = wrap ? wrap.querySelector('pre code') : null;
       if (!codeEl) return;
       copyToClipboard(codeEl.textContent || '');
-      btn.textContent = 'Скопировано';
+      btn.textContent = 'Copied';
       setTimeout(() => {
-        if (btn.isConnected) btn.textContent = 'Копировать';
+        if (btn.isConnected) btn.textContent = 'Copy';
       }, 1100);
     });
 
@@ -2975,7 +3402,7 @@
       if (!img || img.tagName !== 'IMG' || !img.matches('img.md-img, img.ai-img-el')) return;
       const url = img.dataset.fallbackUrl || img.getAttribute('src') || '';
       if (!/^https?:\/\//i.test(url)) return;
-      const alt = img.getAttribute('alt') || 'Открыть изображение';
+      const alt = img.getAttribute('alt') || 'Open image';
       const link = document.createElement('a');
       link.className = 'md-img-fallback';
       link.href = url;

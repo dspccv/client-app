@@ -113,17 +113,17 @@
     } else if (ArrayBuffer.isView(input)) {
       bytes = new Uint8Array(input.buffer, input.byteOffset, input.byteLength);
     } else {
-      throw new Error('Неверный формат данных бэкапа');
+      throw new Error('Invalid backup data format');
     }
 
     if (bytes.byteLength < 2) {
-      throw new Error('Файл бэкапа пустой или повреждён');
+      throw new Error('Backup file is empty or corrupted');
     }
 
     const isGzip = bytes[0] === 0x1f && bytes[1] === 0x8b;
     if (isGzip) {
       if (typeof DecompressionStream === 'undefined' || typeof Response === 'undefined') {
-        throw new Error('Браузер не поддерживает распаковку gzip');
+        throw new Error('Browser does not support gzip decompression');
       }
       const ds = new DecompressionStream('gzip');
       const stream = new Blob([bytes]).stream().pipeThrough(ds);
@@ -553,7 +553,7 @@
 
       const saved = await idbPut('backups', record);
       if (!saved) {
-        throw new Error('Не удалось сохранить локальный снапшот в IndexedDB');
+        throw new Error('Failed to save local snapshot to IndexedDB');
       }
 
       state.lastAutoBackupAt = meta.createdAt;
@@ -562,12 +562,12 @@
       bus.emit('backups:updated');
 
       if (!opts.silent) {
-        showToast(`Автобэкап сохранён (${formatBytes(packed.compressedBytes)})`);
+        showToast(`Auto-backup saved (${formatBytes(packed.compressedBytes)})`);
       }
       return { ok: true, id, compressedBytes: packed.compressedBytes, trimmedCount: meta.trimmedCount };
     } catch (err) {
       if (!opts.silent) {
-        showToast(err && err.message ? err.message : 'Ошибка автобэкапа');
+        showToast(err && err.message ? err.message : 'Auto-backup failed');
       }
       return { ok: false, error: err };
     } finally {
@@ -646,11 +646,11 @@
         }, 4000);
       }
 
-      const trimNote = meta.trimmedCount > 0 ? ` · урезано вложений: ${meta.trimmedCount}` : '';
-      showToast(`Бэкап готов (${formatBytes(packed.compressedBytes)}${trimNote})`);
+      const trimNote = meta.trimmedCount > 0 ? ` · trimmed attachments: ${meta.trimmedCount}` : '';
+      showToast(`Backup ready (${formatBytes(packed.compressedBytes)}${trimNote})`);
       return { ok: true, filename, compressedBytes: packed.compressedBytes, trimmedCount: meta.trimmedCount };
     } catch (err) {
-      showToast(err && err.message ? err.message : 'Ошибка создания бэкапа');
+      showToast(err && err.message ? err.message : 'Failed to create backup');
       return { ok: false, error: err };
     } finally {
       backupBusy = false;
@@ -662,16 +662,16 @@
      ========================================================================= */
   function validateBackupPayload(parsed) {
     if (!parsed || typeof parsed !== 'object') {
-      throw new Error('Файл не содержит корректного объекта бэкапа');
+      throw new Error('File does not contain a valid backup object');
     }
     if (parsed.schema !== BACKUP_SCHEMA) {
-      throw new Error('Неподдерживаемый формат файла (ожидается бэкап bossbucket)');
+      throw new Error('Unsupported file format (expected a bossbucket backup)');
     }
     if (!parsed.settings || typeof parsed.settings !== 'object') {
-      throw new Error('В бэкапе отсутствуют настройки приложения');
+      throw new Error('Backup is missing app settings');
     }
     if (!Array.isArray(parsed.chats)) {
-      throw new Error('В бэкапе отсутствует список чатов');
+      throw new Error('Backup is missing chat list');
     }
     return parsed;
   }
@@ -686,7 +686,7 @@
         if (c && c.id) store.put(sanitizeChatForDB(c));
       });
       tx.oncomplete = () => resolve(true);
-      tx.onerror = () => reject(tx.error || new Error('Ошибка записи чатов'));
+      tx.onerror = () => reject(tx.error || new Error('Failed to write chats'));
     });
   }
 
@@ -789,29 +789,29 @@
     const folderCount = Array.isArray(payload.folders) ? payload.folders.length : 0;
     const dateStr = payload.createdAt ? formatAbsoluteChatDate(new Date(payload.createdAt)) : '';
     const keysNote = payload.includesApiKeys !== false
-      ? 'API-ключи будут восстановлены из бэкапа.'
-      : 'API-ключи не включены — текущие ключи сохранятся.';
+      ? 'API keys will be restored from the backup.'
+      : 'API keys are not included — your current keys will be kept.';
 
     const parts = [];
     if (sourceLabel) parts.push(sourceLabel);
-    if (dateStr) parts.push(`от ${dateStr}`);
+    if (dateStr) parts.push(`from ${dateStr}`);
     const head = parts.join(' ');
     const counts = `${pluralChats(chatCount)}, ${pluralFolders(folderCount)}`;
-    const message = `Восстановить данные (${head ? head + ' · ' : ''}${counts})? Текущие чаты и настройки будут заменены. ${keysNote}`;
+    const message = `Restore data (${head ? head + ' · ' : ''}${counts})? Current chats and settings will be replaced. ${keysNote}`;
 
     if (APP.modal && typeof APP.modal.openConfirm === 'function') {
       const ok = await APP.modal.openConfirm({
         title: 'Restore Backup?',
         message,
-        confirmLabel: 'Восстановить',
-        cancelLabel: 'Отмена',
+        confirmLabel: 'Restore',
+        cancelLabel: 'Cancel',
         danger: true
       });
       if (!ok) return { ok: false, canceled: true };
     }
 
     await applyBackupPayload(payload);
-    showToast('Бэкап восстановлен, перезагрузка…');
+    showToast('Backup restored, reloading…');
     setTimeout(() => {
       try { window.location.reload(); } catch (_) {}
     }, 280);
@@ -824,14 +824,14 @@
     try {
       const rec = await idbGet('backups', snapshotId);
       if (!rec || !rec.payload) {
-        showToast('Локальный бэкап не найден');
+        showToast('Local backup not found');
         return { ok: false };
       }
       const jsonStr = await decompressPayloadBytes(rec.payload);
       const parsed = validateBackupPayload(JSON.parse(jsonStr));
-      return await confirmAndRestorePayload(parsed, 'Автобэкап');
+      return await confirmAndRestorePayload(parsed, 'Auto-backup');
     } catch (err) {
-      showToast(err && err.message ? err.message : 'Ошибка восстановления бэкапа');
+      showToast(err && err.message ? err.message : 'Failed to restore backup');
       return { ok: false, error: err };
     } finally {
       backupBusy = false;
@@ -845,10 +845,10 @@
       const ab = await file.arrayBuffer();
       const jsonStr = await decompressPayloadBytes(ab);
       const parsed = validateBackupPayload(JSON.parse(jsonStr));
-      const cleanName = String(file.name || 'Файл').slice(0, 48);
+      const cleanName = String(file.name || 'File').slice(0, 48);
       return await confirmAndRestorePayload(parsed, cleanName);
     } catch (err) {
-      showToast(err && err.message ? err.message : 'Не удалось прочитать файл бэкапа');
+      showToast(err && err.message ? err.message : 'Failed to read backup file');
       return { ok: false, error: err };
     } finally {
       backupBusy = false;

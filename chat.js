@@ -153,14 +153,14 @@
         const creditsStatus = creditsRes.status === 'fulfilled' && creditsRes.value ? creditsRes.value.status : 0;
         const keyStatus = keyRes.status === 'fulfilled' && keyRes.value ? keyRes.value.status : 0;
         const status = creditsStatus || keyStatus;
-        state.balanceError = status === 401 ? 'Неверный API ключ' : `Ошибка баланса${status ? ` (${status})` : ''}`;
+        state.balanceError = status === 401 ? 'Invalid API key' : `Balance error${status ? ` (${status})` : ''}`;
         if (showFeedback) showToast(state.balanceError);
       } else if (showFeedback) {
         const bal = getAccountDisplayBalance();
-        showToast(bal !== null ? `Баланс: $${formatUsd3(bal)}` : 'Баланс обновлён');
+        showToast(bal !== null ? `Balance: $${formatUsd3(bal)}` : 'Balance updated');
       }
     } catch (err) {
-      state.balanceError = 'Ошибка сети при загрузке баланса';
+      state.balanceError = 'Network error loading balance';
       if (showFeedback) showToast(state.balanceError);
     } finally {
       state.balanceLoading = false;
@@ -667,13 +667,13 @@
         });
 
         if (showFeedback) {
-          showToast(`Загружено моделей Gemini: ${geminiModels.length}`);
+          showToast(`Loaded Gemini models: ${geminiModels.length}`);
         }
       } else {
-        state.modelsError = 'Нет текстовых моделей Gemini';
+        state.modelsError = 'No Gemini text models found';
       }
     } catch (err) {
-      state.modelsError = `Ошибка загрузки моделей (${err.message || 'сеть'})`;
+      state.modelsError = `Failed to load models (${err.message || 'network'})`;
       if (showFeedback) {
         showToast(state.modelsError);
       }
@@ -725,7 +725,7 @@
     }
     if (APP.ui) APP.ui.syncSendButton();
     APP.feed.render();
-    if (notify) showToast('Генерация прервана');
+    if (notify) showToast('Generation stopped');
     return true;
   }
 
@@ -748,12 +748,12 @@
   }
 
   function formatLiveThinkingSnippet(reasoningBuf) {
-    if (!reasoningBuf) return 'Размышляю…';
+    if (!reasoningBuf) return 'Thinking…';
     const cleaned = reasoningBuf
       .replace(/```[\s\S]*?```/g, ' ')
       .replace(/[*#_`>]/g, '')
       .trim();
-    if (!cleaned) return 'Размышляю…';
+    if (!cleaned) return 'Thinking…';
     const lines = cleaned.split(/\n+/).map((l) => l.trim()).filter(Boolean);
     const last = lines[lines.length - 1] || cleaned;
     if (last.length <= 86) return last;
@@ -764,7 +764,7 @@
     if (state.provider === 'direct') {
       const base = (state.apiKeys.customUrl || '').trim().replace(/\/+$/, '');
       if (!base) {
-        return { error: 'Не указан Custom Endpoint URL. Откройте меню слева → «API ключи».' };
+        return { error: 'Custom Endpoint URL is not set. Open Settings → AI Providers / API Keys.' };
       }
       const url = /\/chat\/completions$/i.test(base) ? base : `${base}/chat/completions`;
       return { url, apiKey: (state.apiKeys.openrouter || '').trim(), isOpenRouter: false };
@@ -772,7 +772,7 @@
 
     const key = (state.apiKeys.openrouter || '').trim();
     if (!key) {
-      return { error: 'Не задан OpenRouter Key. Откройте меню слева → «API ключи» и вставьте ключ.' };
+      return { error: 'OpenRouter Key is not set. Open Settings → AI Providers / API Keys and enter your key.' };
     }
     return {
       url: `${OPENROUTER_API_BASE}/chat/completions`,
@@ -819,7 +819,7 @@
           out.total += len;
           if (role === 'system') {
             out.sys += len;
-          } else if (role === 'user' && str.startsWith('[Прикреплённый файл: ')) {
+          } else if (role === 'user' && str.startsWith('[Attached file: ')) {
             out.files += len;
           } else {
             out.chat += len;
@@ -956,7 +956,7 @@
             chunks.push(buildOffloadedAttachmentStub(att));
           } else if (att.kind === 'text' && typeof att.textContent === 'string' && att.textContent.trim()) {
             const safeName = String(att.name || 'file.txt').replace(/[\r\n]/g, ' ');
-            chunks.push(`[Прикреплённый файл: ${safeName}]\n${att.textContent.slice(0, 6000)}`);
+            chunks.push(`[Attached file: ${safeName}]\n${att.textContent.slice(0, 6000)}`);
           } else {
             chunks.push(buildOffloadedAttachmentStub(att));
           }
@@ -1083,7 +1083,7 @@
     }
 
     if (aiMsg) {
-      aiMsg.liveThinking = 'Сжимаю контекст…';
+      aiMsg.liveThinking = 'Compressing context…';
       APP.feed.scheduleStreamUpdate(aiMsg);
     }
 
@@ -1174,7 +1174,7 @@
         mainController.signal.removeEventListener('abort', onMainAbort);
       }
       if (aiMsg && !aiMsg.plainText) {
-        aiMsg.liveThinking = state.thinking !== 'none' ? 'Размышляю…' : 'Подключение…';
+        aiMsg.liveThinking = state.thinking !== 'none' ? 'Thinking…' : 'Connecting…';
         APP.feed.scheduleStreamUpdate(aiMsg);
       }
     }
@@ -1257,46 +1257,46 @@
   function formatAttSizeShort(bytes) {
     const b = Number(bytes) || 0;
     if (b <= 0) return '';
-    if (b < 1024) return `${b} Б`;
-    if (b < 1024 * 1024) return `${(b / 1024).toFixed(b < 10240 ? 1 : 0)} КБ`;
-    return `${(b / (1024 * 1024)).toFixed(1)} МБ`;
+    if (b < 1024) return `${b} B`;
+    if (b < 1024 * 1024) return `${(b / 1024).toFixed(b < 10240 ? 1 : 0)} KB`;
+    return `${(b / (1024 * 1024)).toFixed(1)} MB`;
   }
 
   function describeAttachmentsLabelRu(atts) {
-    if (!Array.isArray(atts) || atts.length === 0) return 'это вложение';
+    if (!Array.isArray(atts) || atts.length === 0) return 'this attachment';
     if (atts.length === 1) {
       const k = atts[0] && atts[0].kind;
-      if (k === 'video') return 'это видео';
-      if (k === 'audio') return 'это аудио';
-      if (k === 'image') return 'эту картинку';
-      if (k === 'pdf') return 'этот PDF';
-      return 'этот файл';
+      if (k === 'video') return 'this video';
+      if (k === 'audio') return 'this audio';
+      if (k === 'image') return 'this image';
+      if (k === 'pdf') return 'this PDF';
+      return 'this file';
     }
     const kinds = new Set(atts.map((a) => (a && a.kind) || 'file'));
     if (kinds.size === 1) {
       const only = Array.from(kinds)[0];
-      if (only === 'image') return 'эти картинки';
-      if (only === 'video') return 'эти видео';
-      if (only === 'audio') return 'эти аудио';
-      if (only === 'pdf') return 'эти PDF';
-      return 'эти файлы';
+      if (only === 'image') return 'these images';
+      if (only === 'video') return 'these videos';
+      if (only === 'audio') return 'these audio files';
+      if (only === 'pdf') return 'these PDFs';
+      return 'these files';
     }
-    return 'эти вложения';
+    return 'these attachments';
   }
 
   function buildOffloadedAttachmentStub(att) {
     const safeName = String((att && att.name) || 'file').replace(/[\r\n]/g, ' ');
     const kindMap = {
-      image: 'изображение',
-      audio: 'аудио',
-      video: 'видео',
+      image: 'image',
+      audio: 'audio',
+      video: 'video',
       pdf: 'PDF',
-      text: 'файл'
+      text: 'file'
     };
-    const kindLabel = kindMap[att && att.kind] || 'вложение';
+    const kindLabel = kindMap[att && att.kind] || 'attachment';
     const sizeLabel = formatAttSizeShort(att && att.size);
     const meta = sizeLabel ? `${kindLabel}, ${sizeLabel}` : kindLabel;
-    return `[Выгруженное вложение: ${safeName} (${meta}) — удалено из контекста для экономии токенов]`;
+    return `[Offloaded attachment: ${safeName} (${meta}) — removed from context to save tokens]`;
   }
 
   function parseMessageIdTimestampMs(msgId) {
@@ -1484,7 +1484,7 @@
       '- On [client_note: attachment_prompt=ask; label="X"]: add a short closing line asking if they want to keep X in cache.',
       '- On [client_note: attachment_prompt=resolve]: append [att:keep] at the very end ONLY if user agrees to keep; else omit or append [att:offload]. Never mention tags/client_note.',
       '- On resolve_and_ask; label="X": resolve previous + ask for X.',
-      '- On "[Выгруженное вложение: ...]" if user asks about its content: say it was offloaded to save tokens and ask to re-attach.'
+      '- On "[Offloaded attachment: ...]" if user asks about its content: say it was offloaded to save tokens and ask to re-attach.'
     ];
 
     if (historyAccess === 'read_write') {
@@ -1648,24 +1648,24 @@
   function executeWorkspaceToolCall(tc, sourceChat = null, sourceExcludeMsgId = null, capturedModelLabel = '') {
     const fnName = tc && tc.name ? String(tc.name).trim() : '';
     if (fnName !== 'create_chat') {
-      return { ok: false, message: `Неизвестная команда: ${fnName || 'tool'}` };
+      return { ok: false, message: `Unknown command: ${fnName || 'tool'}` };
     }
 
     if (!canAiWriteHistory()) {
       return {
         ok: false,
         denied: true,
-        message: 'Нет доступа на создание чатов — включи разрешение для ИИ в настройках (Settings).'
+        message: 'No permission to create chats — enable Write and read chat history access in Persona Settings.'
       };
     }
 
     const args = parseToolArgumentsSafe(tc.arguments);
     if (!args) {
-      return { ok: false, message: 'Не удалось разобрать параметры создания чата.' };
+      return { ok: false, message: 'Failed to parse chat creation parameters.' };
     }
 
     const rawTitle = String(args.title || '').replace(/[\r\n]+/g, ' ').replace(/\s+/g, ' ').trim();
-    const cleanTitle = rawTitle.replace(/^["«“']+|["»”']+$/g, '').trim().slice(0, 80) || 'Новый чат';
+    const cleanTitle = rawTitle.replace(/^["«“']+|["»”']+$/g, '').trim().slice(0, 80) || 'New Chat';
 
     const now = new Date();
     const baseTs = now.getTime();
@@ -1694,7 +1694,7 @@
     }
 
     if (builtMessages.length === 0) {
-      return { ok: false, message: 'Пустой текст — чат не создан.' };
+      return { ok: false, message: 'Empty content — chat was not created.' };
     }
 
     const dateLabel = formatAbsoluteChatDate(now);
@@ -1718,14 +1718,14 @@
     if (APP.history && typeof APP.history.renderChatList === 'function') {
       APP.history.renderChatList();
     }
-    showToast(`Создан чат: ${cleanTitle}`);
+    showToast(`Chat created: ${cleanTitle}`);
 
     const modelReply = typeof args.reply === 'string' ? stripAttControlTags(args.reply, false).trim() : '';
     return {
       ok: true,
       chatId: newChat.id,
       title: cleanTitle,
-      reply: modelReply || `Создан чат «${cleanTitle}».`
+      reply: modelReply || `Created chat "${cleanTitle}".`
     };
   }
 
@@ -1765,11 +1765,11 @@
       if (uptoIdx !== -1) {
         out.push({
           role: 'user',
-          content: `[Сводка предыдущей части диалога]\n${activeSummary.text.trim()}`
+          content: `[Summary of earlier conversation]\n${activeSummary.text.trim()}`
         });
         out.push({
           role: 'assistant',
-          content: 'Контекст принят, продолжаю диалог с учётом этой сводки.'
+          content: 'Context acknowledged, continuing the conversation based on this summary.'
         });
         startIdx = uptoIdx + 1;
       }
@@ -1798,7 +1798,7 @@
             const safeName = String(att.name || 'file.txt').replace(/[\r\n]/g, ' ');
             parts.push({
               type: 'text',
-              text: `[Прикреплённый файл: ${safeName}]\n${att.textContent}`
+              text: `[Attached file: ${safeName}]\n${att.textContent}`
             });
           }
         });
@@ -2078,7 +2078,7 @@
       if (nextLevels.length === 0) nextLevels = ['low', 'medium', 'high'];
       saveModelCapsOverride(modelObj.id, { supportsReasoning: true, thinkingLevels: nextLevels });
       const newObj = ALL_THINKING_LEVELS.find((t) => t.id === state.thinking) || { label: state.thinking };
-      return `Для модели ${modelObj.label} Thinking обязателен — недоступная опция скрыта из списка, уровень переключён на ${newObj.label}. Повторите запрос.\n(${rawDetail})`;
+      return `Thinking is required for ${modelObj.label} — unavailable option hidden, switched to ${newObj.label}. Please retry.\n(${rawDetail})`;
     }
 
     const isUnsupportedReasoningErr =
@@ -2087,7 +2087,7 @@
 
     if (isUnsupportedReasoningErr) {
       saveModelCapsOverride(modelObj.id, { supportsReasoning: false, thinkingLevels: ['none'] });
-      return `Модель ${modelObj.label} не поддерживает Thinking — опция отключена автоматически. Повторите запрос.\n(${rawDetail})`;
+      return `${modelObj.label} does not support Thinking — disabled automatically. Please retry.\n(${rawDetail})`;
     }
 
     const isEffortErr =
@@ -2110,7 +2110,7 @@
       if (nextLevels.length === 0) nextLevels = ['low', 'medium', 'high'];
       saveModelCapsOverride(modelObj.id, { supportsReasoning: true, thinkingLevels: nextLevels });
       const newObj = ALL_THINKING_LEVELS.find((t) => t.id === state.thinking) || { label: state.thinking };
-      return `Уровень Thinking «${sentThinking}» недоступен для модели ${modelObj.label} — опция скрыта, переключено на ${newObj.label}. Повторите запрос.\n(${rawDetail})`;
+      return `Thinking level "${sentThinking}" is not supported by ${modelObj.label} — option hidden, switched to ${newObj.label}. Please retry.\n(${rawDetail})`;
     }
 
     return null;
@@ -2136,24 +2136,24 @@
 
       if (looksLikeFlexRejection) {
         const suffix = detail ? `\n(${detail})` : '';
-        return `Режим Flex недоступен для модели ${modelLabel}. Отключите Flex в меню модели и повторите запрос.${suffix}`;
+        return `Flex mode is unavailable for ${modelLabel}. Disable Flex in the model menu and retry.${suffix}`;
       }
     }
 
     if (status === 401) {
-      return 'Неверный API ключ (401). Проверьте OpenRouter Key в меню слева.';
+      return 'Invalid API key (401). Check your OpenRouter Key in Settings.';
     }
     if (status === 402) {
-      return 'Недостаточно средств на балансе OpenRouter (402).';
+      return 'Insufficient OpenRouter balance (402).';
     }
     if (status === 413) {
-      return 'Слишком большой размер вложений (413). Уменьшите размер видео/аудио и повторите запрос.';
+      return 'Attachments are too large (413). Reduce file size and try again.';
     }
     if (status === 429) {
-      return `Превышен лимит запросов (429).${detail ? ' ' + detail : ''}`;
+      return `Rate limit exceeded (429).${detail ? ' ' + detail : ''}`;
     }
 
-    return `Ошибка API${status ? ` (${status})` : ''}: ${detail || 'не удалось получить ответ.'}`;
+    return `API error${status ? ` (${status})` : ''}: ${detail || 'failed to get response.'}`;
   }
 
   function setAssistantError(chat, aiMsg, errorText) {
@@ -2198,7 +2198,7 @@
 
     const newText = String(state.editingMsgDraft || '').trim();
     if (!newText) {
-      showToast('Сообщение не может быть пустым');
+      showToast('Message cannot be empty');
       return;
     }
 
@@ -2270,7 +2270,7 @@
       (m) => m && m.role === 'user' && ((m.text || '').trim() || (Array.isArray(m.attachments) && m.attachments.length > 0))
     );
     if (!hasUserBefore) {
-      showToast('Нет исходного сообщения пользователя');
+      showToast('No original user message found');
       return;
     }
 
@@ -2336,10 +2336,10 @@
       } else if (attachments.length > 0) {
         const firstAtt = attachments[0];
         const fallbackTitle =
-          firstAtt.kind === 'image' ? `Фото: ${firstAtt.name}` :
-          firstAtt.kind === 'video' ? `Видео: ${firstAtt.name}` :
-          firstAtt.kind === 'audio' ? `Аудио: ${firstAtt.name}` :
-          `Файл: ${firstAtt.name}`;
+          firstAtt.kind === 'image' ? `Photo: ${firstAtt.name}` :
+          firstAtt.kind === 'video' ? `Video: ${firstAtt.name}` :
+          firstAtt.kind === 'audio' ? `Audio: ${firstAtt.name}` :
+          `File: ${firstAtt.name}`;
         chat.title = fallbackTitle.slice(0, 32) + (fallbackTitle.length > 32 ? '…' : '');
       }
     }
@@ -2379,7 +2379,7 @@
       model: capturedModelLabel,
       timestamp: formatCompactTimestamp(new Date()),
       collapsed: false,
-      liveThinking: state.thinking !== 'none' ? 'Размышляю…' : 'Подключение…',
+      liveThinking: state.thinking !== 'none' ? 'Thinking…' : 'Connecting…',
       streaming: false,
       isError: false,
       plainText: '',
@@ -2392,7 +2392,7 @@
       const cleanUrl = String(url || '').trim();
       if (!cleanUrl || !APP.feed.isSafeImageUrl(cleanUrl)) return false;
       if (aiMsg.images.some((im) => im.url === cleanUrl)) return false;
-      aiMsg.images.push({ url: cleanUrl, alt: String(alt || 'Изображение') });
+      aiMsg.images.push({ url: cleanUrl, alt: String(alt || 'Image') });
       return true;
     };
 
@@ -2699,7 +2699,7 @@
         aiMsg.liveThinking = null;
         aiMsg.streaming = false;
         if (!finalText && aiMsg.images.length === 0) {
-          setAssistantError(chat, aiMsg, 'Модель вернула пустой ответ.');
+          setAssistantError(chat, aiMsg, 'Model returned an empty response.');
         } else {
           aiMsg.plainText = finalText;
           aiMsg.html = APP.feed.renderMarkdown(finalText, false);
@@ -2727,7 +2727,7 @@
           }
 
           if (parsed && parsed.error) {
-            const errMsg = parsed.error.message || (parsed.error.metadata && parsed.error.metadata.raw) || 'Ошибка потока';
+            const errMsg = parsed.error.message || (parsed.error.metadata && parsed.error.metadata.raw) || 'Stream error';
             streamError = { code: parsed.error.code || 0, message: errMsg };
             return;
           }
@@ -2744,7 +2744,7 @@
           if (Array.isArray(delta.tool_calls) && delta.tool_calls.length > 0) {
             mergeIncomingToolCalls(delta.tool_calls);
             if (!aiMsg.plainText && aiMsg.images.length === 0) {
-              aiMsg.liveThinking = 'Создаю чат…';
+              aiMsg.liveThinking = 'Creating chat…';
               APP.feed.scheduleStreamUpdate(aiMsg);
             }
           }
@@ -2814,7 +2814,7 @@
           aiMsg.liveThinking = null;
           aiMsg.streaming = false;
           if (!finalText && aiMsg.images.length === 0) {
-            setAssistantError(chat, aiMsg, 'Модель вернула пустой ответ.');
+            setAssistantError(chat, aiMsg, 'Model returned an empty response.');
           } else {
             aiMsg.plainText = finalText;
             aiMsg.html = APP.feed.renderMarkdown(finalText, false);
@@ -2891,15 +2891,15 @@
       if (state.generatingMsgId !== aiId || (err && err.name === 'AbortError')) {
         return;
       }
-      const errMsg = err && err.message ? err.message : 'Сбой сети';
+      const errMsg = err && err.message ? err.message : 'Network error';
       if (aiMsg.plainText.trim()) {
         aiMsg.liveThinking = null;
         aiMsg.streaming = false;
-        aiMsg.plainText += `\n\n[Соединение прервано: ${errMsg}]`;
+        aiMsg.plainText += `\n\n[Connection interrupted: ${errMsg}]`;
         aiMsg.html = APP.feed.renderMarkdown(aiMsg.plainText, false);
         persistChat(chat);
       } else {
-        setAssistantError(chat, aiMsg, `Ошибка соединения: ${errMsg}`);
+        setAssistantError(chat, aiMsg, `Connection error: ${errMsg}`);
       }
     } finally {
       if (state.generatingMsgId === aiId) {

@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="ru">
+<html lang="en">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
@@ -2215,20 +2215,20 @@
     #drawer,
     #historyDrawer {
       /* Scoped Voice panel layer palette, unified control height & alignment rail (zero impact outside #audioPanel) */
-      --voice-layer-base: var(--bg);                  /* #000000 — базовый чёрный */
-      --voice-layer-panel: var(--menu-bg);            /* #1e1f24 — серый панельный слой (1-й уровень) */
-      --voice-layer-deep: var(--menu-dark);           /* #15161a — тёмно-серый слой (вложенные подложки) */
-      --voice-layer-input: var(--surface-composer);   /* #2e3038 — светло-серый (текстовые поля ввода) */
+      --voice-layer-base: var(--bg);                  /* #000000 — base black */
+      --voice-layer-panel: var(--menu-bg);            /* #1e1f24 — gray panel layer (level 1) */
+      --voice-layer-deep: var(--menu-dark);           /* #15161a — dark gray layer (nested surfaces) */
+      --voice-layer-input: var(--surface-composer);   /* #2e3038 — light gray (text inputs) */
 
       /* Unified control height (User Presets, dropdowns, single-line inputs, slider plaques) */
       --voice-ctrl-h: 46px;
 
       /* Voice panel typography & value brightness tokens */
-      --voice-section-label-weight: 400;              /* Regular — мягче для User Presets / Speed / Pitch и др. */
-      --voice-param-label-size: 14.5px;               /* Как у названий моделей TTS */
+      --voice-section-label-weight: 400;              /* Regular — softer for User Presets / Speed / Pitch, etc. */
+      --voice-param-label-size: 14.5px;               /* Matches TTS model names */
       --voice-param-label-weight: 400;
       --voice-param-label-color: var(--menu-active-text); /* #f1f3f6 */
-      --voice-value-color: #bfc2c8;                   /* Середина яркости между #8e9196 (Speed) и #f1f3f6 */
+      --voice-value-color: #bfc2c8;                   /* Mid-brightness between #8e9196 (Speed) and #f1f3f6 */
 
       /* iOS inset hairline divider material (rows merged on a single gray card) */
       --voice-divider-color: var(--voice-layer-input); /* #2e3038 */
@@ -4714,7 +4714,7 @@
     }
 
     /* ==========================================================================
-       BORDERLESS LONG-PRESS CONTEXT MENU (ПЕРЕИМЕНОВАТЬ + PIN)
+       BORDERLESS LONG-PRESS CONTEXT MENU (RENAME + PIN)
        ========================================================================== */
     .ctx-backdrop {
       position: absolute;
@@ -6349,14 +6349,14 @@
          ===================================================================== -->
     <header class="top-header" id="topHeader">
       <div class="header-left">
-        <button class="hdr-ico-btn" id="btn-menu" type="button" title="Настройки" aria-label="Настройки">
+        <button class="hdr-ico-btn" id="btn-menu" type="button" title="Settings" aria-label="Settings">
           <svg viewBox="0 0 24 24" aria-hidden="true">
             <path d="M12.2 3h-0.4a1.8 1.8 0 0 0 -1.8 1.8v0.16a1.8 1.8 0 0 1 -0.9 1.56l-0.39 0.22a1.8 1.8 0 0 1 -1.8 0l-0.13 -0.07a1.8 1.8 0 0 0 -2.46 0.66l-0.2 0.34a1.8 1.8 0 0 0 0.66 2.46l0.14 0.09a1.8 1.8 0 0 1 0.9 1.55v0.45a1.8 1.8 0 0 1 -0.9 1.57l-0.14 0.08a1.8 1.8 0 0 0 -0.66 2.46l0.2 0.34a1.8 1.8 0 0 0 2.46 0.66l0.13 -0.07a1.8 1.8 0 0 1 1.8 0l0.39 0.22a1.8 1.8 0 0 1 0.9 1.56V19.2a1.8 1.8 0 0 0 1.8 1.8h0.4a1.8 1.8 0 0 0 1.8 -1.8v-0.16a1.8 1.8 0 0 1 0.9 -1.56l0.39 -0.22a1.8 1.8 0 0 1 1.8 0l0.13 0.07a1.8 1.8 0 0 0 2.46 -0.66l0.2 -0.35a1.8 1.8 0 0 0 -0.66 -2.46l-0.14 -0.07a1.8 1.8 0 0 1 -0.9 -1.57v-0.44a1.8 1.8 0 0 1 0.9 -1.57l0.14 -0.08a1.8 1.8 0 0 0 0.66 -2.46l-0.2 -0.34a1.8 1.8 0 0 0 -2.46 -0.66l-0.13 0.07a1.8 1.8 0 0 1 -1.8 0l-0.39 -0.22a1.8 1.8 0 0 1 -0.9 -1.56V4.8a1.8 1.8 0 0 0 -1.8 -1.8z"></path>
             <circle cx="12" cy="12" r="2.7"></circle>
           </svg>
         </button>
 
-        <button class="hdr-ico-btn" id="btn-history" type="button" title="История чатов" aria-label="История чатов">
+        <button class="hdr-ico-btn" id="btn-history" type="button" title="Chat History" aria-label="Chat History">
           <svg viewBox="0 0 24 24" aria-hidden="true">
             <path d="M12.2 4.5H5.5A2.5 2.5 0 0 0 3 7v8.5A2.5 2.5 0 0 0 5.5 18h2v3l3.7-3h7.3A2.5 2.5 0 0 0 21 15.5V12.2"></path>
             <line x1="7.5" y1="10" x2="12.2" y2="10"></line>
@@ -6369,10 +6369,10 @@
 
       <div class="header-center">
         <div class="gemini-header-triggers">
-          <button class="gemini-model-trigger gmt-part-model" id="modelDropdownBtn" data-popover="model" aria-label="Выбрать модель">
+          <button class="gemini-model-trigger gmt-part-model" id="modelDropdownBtn" data-popover="model" aria-label="Select model">
             <span class="gmt-model" id="modelBtnLabel">4 Argon</span>
           </button>
-          <button class="gemini-model-trigger gmt-part-thinking" id="thinkingDropdownBtn" data-popover="thinking" aria-label="Уровень размышления и Flex">
+          <button class="gemini-model-trigger gmt-part-thinking" id="thinkingDropdownBtn" data-popover="thinking" aria-label="Thinking level and Flex">
             <span class="gmt-level" id="thinkingBtnLabel">High</span>
             <svg class="gmt-chev" viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9"></polyline></svg>
           </button>
@@ -6380,7 +6380,7 @@
       </div>
 
       <div class="header-right">
-        <button class="hdr-ico-btn" id="btn-new-chat" type="button" title="Новый чат" aria-label="Новый чат">
+        <button class="hdr-ico-btn" id="btn-new-chat" type="button" title="New Chat" aria-label="New Chat">
           <svg viewBox="0 0 24 24" aria-hidden="true">
             <path d="M13.5 4.5H5.5A2.5 2.5 0 0 0 3 7v8.5A2.5 2.5 0 0 0 5.5 18h2v3l3.7-3h7.3A2.5 2.5 0 0 0 21 15.5V11.5"></path>
             <line x1="7.5" y1="10" x2="13.5" y2="10"></line>
@@ -6405,7 +6405,7 @@
          ===================================================================== -->
     <section class="bottom-dock" id="bottomDock">
       <!-- Centered 38x38 Scroll-to-Bottom Button -->
-      <button class="scroll-bottom-btn" id="scrollBottomBtn" aria-label="Прокрутить вниз">
+      <button class="scroll-bottom-btn" id="scrollBottomBtn" aria-label="Scroll to bottom">
         <svg viewBox="0 0 24 24">
           <line x1="12" y1="5" x2="12" y2="19"></line>
           <polyline points="6 13 12 19 18 13"></polyline>
@@ -6422,7 +6422,7 @@
             </svg>
           </button>
 
-          <button class="tier2-btn t2-audio" id="audioDockBtn" aria-label="Настройки озвучки и микрофона">
+          <button class="tier2-btn t2-audio" id="audioDockBtn" aria-label="Voice and audio settings">
             <svg viewBox="0 0 24 24" aria-hidden="true">
               <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon>
               <path d="M15.54 8.46a5 5 0 0 1 0 7.07"></path>
@@ -6431,22 +6431,22 @@
           </button>
         </div>
 
-        <div class="t2-scrub-bar" id="ttsScrubBar" role="group" aria-label="Прогресс озвучки">
+        <div class="t2-scrub-bar" id="ttsScrubBar" role="group" aria-label="Audio playback progress">
           <div class="t2-scrub-buffered" id="ttsScrubBuffered"></div>
           <div class="t2-scrub-fill" id="ttsScrubFill"></div>
           <div class="t2-scrub-controls">
-            <button class="t2-scrub-btn" id="scrubRewindBtn" type="button" aria-label="Перемотать назад">
+            <button class="t2-scrub-btn" id="scrubRewindBtn" type="button" aria-label="Rewind">
               <svg viewBox="0 0 24 24" aria-hidden="true">
                 <polygon points="11 19 2 12 11 5 11 19"></polygon>
                 <polygon points="22 19 13 12 22 5 22 19"></polygon>
               </svg>
             </button>
-            <button class="t2-scrub-btn t2-scrub-play" id="scrubPlayBtn" type="button" aria-label="Воспроизвести / пауза">
+            <button class="t2-scrub-btn t2-scrub-play" id="scrubPlayBtn" type="button" aria-label="Play / Pause">
               <svg viewBox="0 0 24 24" aria-hidden="true">
                 <polygon points="6 4 20 12 6 20 6 4"></polygon>
               </svg>
             </button>
-            <button class="t2-scrub-btn" id="scrubForwardBtn" type="button" aria-label="Перемотать вперёд">
+            <button class="t2-scrub-btn" id="scrubForwardBtn" type="button" aria-label="Fast forward">
               <svg viewBox="0 0 24 24" aria-hidden="true">
                 <polygon points="13 19 22 12 13 5 13 19"></polygon>
                 <polygon points="2 19 11 12 2 5 2 19"></polygon>
@@ -6468,7 +6468,7 @@
 
       <!-- 4D. FLOATING COMPOSER CAPSULE (#2e3038, 50px #3e414c buttons) -->
       <div class="composer-capsule" id="composerCapsule">
-        <button class="cap-btn plus-btn" id="attachBtn" aria-label="Прикрепить">
+        <button class="cap-btn plus-btn" id="attachBtn" aria-label="Attach">
           <svg viewBox="0 0 24 24">
             <line x1="12" y1="5" x2="12" y2="19"></line>
             <line x1="5" y1="12" x2="19" y2="12"></line>
@@ -6476,8 +6476,8 @@
         </button>
 
         <div class="composer-input-wrap" id="composerInputWrap">
-          <textarea class="chat-textarea" id="chatInput" rows="1" placeholder="Сообщение..."></textarea>
-          <button class="clear-input-btn" id="btn-clear-input" type="button" aria-label="Очистить поле ввода">
+          <textarea class="chat-textarea" id="chatInput" rows="1" placeholder="Message..."></textarea>
+          <button class="clear-input-btn" id="btn-clear-input" type="button" aria-label="Clear input">
             <svg viewBox="0 0 24 24">
               <line x1="18" y1="6" x2="6" y2="18"></line>
               <line x1="6" y1="6" x2="18" y2="18"></line>
@@ -6486,11 +6486,11 @@
           <div class="mic-status-bar" id="micStatusBar">
             <span class="rec-dot" id="recDot"></span>
             <span id="micStatusTimer">0:00</span>
-            <span class="rec-hint" id="micStatusHint">Запись…</span>
+            <span class="rec-hint" id="micStatusHint">Recording…</span>
           </div>
         </div>
 
-        <button class="cap-btn mic-btn" id="btn-mic" aria-label="Микрофон">
+        <button class="cap-btn mic-btn" id="btn-mic" aria-label="Microphone">
           <svg id="micIconSvg" viewBox="0 0 24 24">
             <rect x="9" y="2" width="6" height="12" rx="3"></rect>
             <path d="M5 10a7 7 0 0 0 14 0"></path>
@@ -6498,7 +6498,7 @@
           </svg>
         </button>
 
-        <button class="cap-btn send-btn" id="btn-send" aria-label="Отправить">
+        <button class="cap-btn send-btn" id="btn-send" aria-label="Send">
           <svg id="sendIconSvg" viewBox="0 0 24 24">
             <line x1="12" y1="19" x2="12" y2="5"></line>
             <polyline points="6 11 12 5 18 11"></polyline>
@@ -6808,7 +6808,7 @@
         <div class="fab-cluster" id="audioPanelFabCluster" data-fab-dir="vertical">
           <button class="fab-sat" id="audioFabCancelBtn" data-slot="1" type="button" aria-label="Cancel changes" aria-hidden="true" tabindex="-1"><span class="fab-sat-label">Cancel</span></button>
           <button class="fab-sat" id="audioFabDoneBtn" data-slot="2" type="button" aria-label="Save changes" aria-hidden="true" tabindex="-1"><span class="fab-sat-label">Done</span></button>
-          <button class="fab-main" id="audioPanelCloseBtn" type="button" aria-label="Закрыть настройки голоса">
+          <button class="fab-main" id="audioPanelCloseBtn" type="button" aria-label="Close voice settings">
             <svg viewBox="0 0 32 32" aria-hidden="true">
               <line x1="27" y1="5" x2="5" y2="27"></line>
               <line x1="5" y1="5" x2="27" y2="27"></line>
@@ -7138,7 +7138,7 @@
                         <label class="field-label" for="orKeyInput">OpenRouter Key</label>
                         <div class="input-wrap">
                           <input type="password" id="orKeyInput" placeholder="sk-or-v1-..." autocomplete="off">
-                          <button class="eye-btn" type="button" data-toggle-pw="orKeyInput" aria-label="Показать OpenRouter Key">
+                          <button class="eye-btn" type="button" data-toggle-pw="orKeyInput" aria-label="Show OpenRouter Key">
                             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path><circle cx="12" cy="12" r="3"></circle></svg>
                           </button>
                         </div>
@@ -7155,7 +7155,7 @@
                         <label class="field-label" for="elevenKeyInput">ElevenLabs Key</label>
                         <div class="input-wrap">
                           <input type="password" id="elevenKeyInput" placeholder="sk_..." autocomplete="off">
-                          <button class="eye-btn" type="button" data-toggle-pw="elevenKeyInput" aria-label="Показать ElevenLabs Key">
+                          <button class="eye-btn" type="button" data-toggle-pw="elevenKeyInput" aria-label="Show ElevenLabs Key">
                             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path><circle cx="12" cy="12" r="3"></circle></svg>
                           </button>
                         </div>
@@ -7260,7 +7260,7 @@
 
       <!-- Floating Close Cross -->
       <div class="fab-cluster" id="drawerFabCluster" data-fab-dir="static">
-        <button class="fab-main" id="closeDrawerBtn" type="button" aria-label="Закрыть настройки">
+        <button class="fab-main" id="closeDrawerBtn" type="button" aria-label="Close settings">
           <svg viewBox="0 0 32 32" aria-hidden="true">
             <line x1="27" y1="5" x2="5" y2="27"></line>
             <line x1="5" y1="5" x2="27" y2="27"></line>
@@ -7280,14 +7280,14 @@
 
         <div class="history-header-bar">
           <div class="chat-create-actions">
-            <button class="bulk-ico-btn create-ico-btn" id="historyNewFolderBtn" type="button" title="Новая папка" aria-label="Новая папка">
+            <button class="bulk-ico-btn create-ico-btn" id="historyNewFolderBtn" type="button" title="New Folder" aria-label="New Folder">
               <svg viewBox="0 0 24 24">
                 <path d="M13.5 7H11.5L9.8 5H5.2A2.2 2.2 0 0 0 3 7.2v10.1A2.2 2.2 0 0 0 5.2 19.5h13.6a2.2 2.2 0 0 0 2.2-2.2V11.5"></path>
                 <line x1="18.5" y1="3.5" x2="18.5" y2="9"></line>
                 <line x1="15.75" y1="6.25" x2="21.25" y2="6.25"></line>
               </svg>
             </button>
-            <button class="bulk-ico-btn create-ico-btn" id="historyNewChatBtn" type="button" title="Новый чат" aria-label="Новый чат">
+            <button class="bulk-ico-btn create-ico-btn" id="historyNewChatBtn" type="button" title="New Chat" aria-label="New Chat">
               <svg viewBox="0 0 24 24">
                 <path d="M13.5 4.5H5.5A2.5 2.5 0 0 0 3 7v8.5A2.5 2.5 0 0 0 5.5 18h2v3l3.7-3h7.3A2.5 2.5 0 0 0 21 15.5V11.5"></path>
                 <line x1="7.5" y1="10" x2="13.5" y2="10"></line>
@@ -7299,13 +7299,13 @@
           </div>
 
           <div class="chat-bulk-actions">
-            <button class="bulk-ico-btn" id="selectAllBtn" type="button" title="Выделить все" aria-label="Выделить все">
+            <button class="bulk-ico-btn" id="selectAllBtn" type="button" title="Select All" aria-label="Select All">
               <svg viewBox="0 0 24 24">
                 <rect x="3" y="3" width="18" height="18" rx="4"></rect>
                 <polyline points="8.5 12.5 11 15 16 9.5"></polyline>
               </svg>
             </button>
-            <button class="bulk-ico-btn" id="deselectAllBtn" type="button" title="Снять выделение" aria-label="Снять выделение">
+            <button class="bulk-ico-btn" id="deselectAllBtn" type="button" title="Deselect All" aria-label="Deselect All">
               <svg viewBox="0 0 24 24">
                 <rect x="3" y="3" width="18" height="18" rx="4"></rect>
                 <line x1="8" y1="12" x2="16" y2="12"></line>
@@ -7403,7 +7403,7 @@
             </svg>
           </span>
         </button>
-        <button class="fab-main" id="closeHistoryBtn" type="button" aria-label="Закрыть историю чатов">
+        <button class="fab-main" id="closeHistoryBtn" type="button" aria-label="Close chat history">
           <svg viewBox="0 0 32 32" aria-hidden="true">
             <line x1="27" y1="5" x2="5" y2="27"></line>
             <line x1="5" y1="5" x2="27" y2="27"></line>
@@ -7427,15 +7427,15 @@
           <textarea class="ios-text-modal-textarea" id="textEditorTextarea" hidden></textarea>
         </div>
         <div class="ios-text-modal-tools">
-          <button class="ios-text-modal-tool-btn" id="textEditorClearBtn" type="button" aria-label="Очистить" title="Очистить"></button>
-          <button class="ios-text-modal-tool-btn" id="textEditorCopyBtn" type="button" aria-label="Копировать" title="Копировать"></button>
-          <button class="ios-text-modal-tool-btn" id="textEditorPasteBtn" type="button" aria-label="Вставить из буфера" title="Вставить из буфера"></button>
+          <button class="ios-text-modal-tool-btn" id="textEditorClearBtn" type="button" aria-label="Clear" title="Clear"></button>
+          <button class="ios-text-modal-tool-btn" id="textEditorCopyBtn" type="button" aria-label="Copy" title="Copy"></button>
+          <button class="ios-text-modal-tool-btn" id="textEditorPasteBtn" type="button" aria-label="Paste from clipboard" title="Paste from clipboard"></button>
         </div>
       </div>
     </div>
     <div class="fab-cluster ios-text-modal-fab" id="textEditorFabCluster" data-fab-dir="static" aria-hidden="true">
       <button class="fab-sat" id="textEditorSaveBtn" data-slot="2" type="button" aria-label="Save changes" aria-hidden="true" tabindex="-1"><span class="fab-sat-label">Save</span></button>
-      <button class="fab-main" id="textEditorCloseBtn" type="button" aria-label="Закрыть редактор">
+      <button class="fab-main" id="textEditorCloseBtn" type="button" aria-label="Close editor">
         <svg viewBox="0 0 32 32" aria-hidden="true">
           <line x1="27" y1="5" x2="5" y2="27"></line>
           <line x1="5" y1="5" x2="27" y2="27"></line>
@@ -7456,7 +7456,7 @@
       </div>
     </div>
     <div class="fab-cluster ios-text-modal-fab ios-color-modal-fab" id="colorPickerFabCluster" data-fab-dir="static" aria-hidden="true">
-      <button class="fab-main" id="colorPickerCloseBtn" type="button" aria-label="Закрыть палитру">
+      <button class="fab-main" id="colorPickerCloseBtn" type="button" aria-label="Close color picker">
         <svg viewBox="0 0 32 32" aria-hidden="true">
           <line x1="27" y1="5" x2="5" y2="27"></line>
           <line x1="5" y1="5" x2="27" y2="27"></line>
@@ -7471,8 +7471,8 @@
         <div class="ios-confirm-modal-card">
           <div class="ios-confirm-modal-msg" id="confirmDialogMessage"></div>
           <div class="ios-confirm-modal-actions">
-            <button class="ios-confirm-btn" id="confirmDialogCancelBtn" type="button">Отмена</button>
-            <button class="ios-confirm-btn is-danger" id="confirmDialogConfirmBtn" type="button">Удалить</button>
+            <button class="ios-confirm-btn" id="confirmDialogCancelBtn" type="button">Cancel</button>
+            <button class="ios-confirm-btn is-danger" id="confirmDialogConfirmBtn" type="button">Delete</button>
           </div>
         </div>
       </div>

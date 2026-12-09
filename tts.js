@@ -2071,7 +2071,7 @@
     if (ttsId === 'elevenlabs-byok') {
       const elKey = (state.apiKeys.elevenlabs || '').trim();
       if (!elKey) {
-        throw new Error('Не задан ElevenLabs Key. Откройте меню слева → «API ключи».');
+        throw new Error('ElevenLabs Key is not set. Open Settings → AI Providers / API Keys.');
       }
       const url = `https://api.elevenlabs.io/v1/text-to-speech/${encodeURIComponent(voiceApiId)}?output_format=pcm_24000`;
       fallbackPcmRate = 24000;
@@ -2101,12 +2101,12 @@
       if (state.provider === 'direct') {
         const base = (state.apiKeys.customUrl || '').trim().replace(/\/+$/, '');
         if (!base) {
-          throw new Error('Не указан Custom Endpoint URL в меню «API ключи».');
+          throw new Error('Custom Endpoint URL is not set. Open Settings → AI Providers / API Keys.');
         }
         url = /\/audio\/speech$/i.test(base) ? base : `${base}/audio/speech`;
         isOpenRouter = false;
       } else if (!apiKey) {
-        throw new Error('Не задан OpenRouter Key. Откройте меню слева → «API ключи».');
+        throw new Error('OpenRouter Key is not set. Open Settings → AI Providers / API Keys.');
       }
 
       const headers = {
@@ -2253,20 +2253,20 @@
           );
 
         if (!isFormatRejection || aIdx === attemptOrder.length - 1) {
-          throw new Error(`TTS ошибка (${lastErrStatus}): ${lastErrDetail || 'сбой озвучки'}`);
+          throw new Error(`TTS error (${lastErrStatus}): ${lastErrDetail || 'synthesis failed'}`);
         }
       }
     }
 
     if (!resp.ok) {
       const detail = await parseResponseErrorText(resp);
-      throw new Error(`TTS ошибка (${resp.status}): ${detail || 'сбой озвучки'}`);
+      throw new Error(`TTS error (${resp.status}): ${detail || 'synthesis failed'}`);
     }
 
     const contentType = (resp.headers.get('content-type') || '').toLowerCase();
     const rawBuf = await resp.arrayBuffer();
     if (!rawBuf || rawBuf.byteLength < 64) {
-      throw new Error('TTS вернул пустое аудио');
+      throw new Error('TTS returned empty audio');
     }
 
     const canonical = await ingestToCanonicalWav(rawBuf, contentType, fallbackPcmRate);
@@ -2575,7 +2575,7 @@
       state.ttsSeekInterrupt = seekHandle;
 
       activeChunkOnEnded = () => finish(null, 'ended');
-      activeChunkOnError = () => finish(new Error('Ошибка воспроизведения аудио'));
+      activeChunkOnError = () => finish(new Error('Audio playback error'));
 
       if (startPaused) {
         // Stay unloaded & in 'ambient' when seeking while paused so iOS never grabs audio focus
@@ -2643,7 +2643,7 @@
           })
           .catch((err) => {
             if (state.ttsSessionId !== sessionId) finish(null, 'aborted');
-            else finish(err || new Error('Автовоспроизведение заблокировано iOS'));
+            else finish(err || new Error('Autoplay blocked by iOS'));
           });
       } else {
         applyStartOffsetIfReady();
@@ -2691,7 +2691,7 @@
     const chunks = chunkTextForTts(cleaned, reqCfg.ttsId);
 
     if (chunks.length === 0) {
-      showToast('Нет текста для озвучки');
+      showToast('No text to speak');
       return;
     }
 
@@ -2805,7 +2805,7 @@
       }
     } catch (err) {
       if (state.ttsSessionId !== sessionId || (err && err.name === 'AbortError')) return;
-      showToast(err && err.message ? err.message : 'Ошибка озвучки TTS');
+      showToast(err && err.message ? err.message : 'TTS playback error');
     } finally {
       if (state.ttsSessionId === sessionId) {
         state.ttsAbortController = null;
@@ -2840,7 +2840,7 @@
     btn.innerHTML = isPlaying ? ICONS.pauseAudio : ICONS.speaker;
     btn.classList.toggle('speaking', isPlaying);
     btn.classList.toggle('active', isPaused);
-    btn.setAttribute('aria-label', isPlaying ? 'Пауза' : (isPaused ? 'Продолжить озвучку' : 'Озвучить'));
+    btn.setAttribute('aria-label', isPlaying ? 'Pause' : (isPaused ? 'Resume audio' : 'Speak'));
   }
 
   function getCanonicalWavDurationSec(canonical) {
@@ -3031,7 +3031,7 @@
     if (scrubPlayBtn) {
       scrubPlayBtn.innerHTML = isPlaying ? ICONS.pauseAudio : ICONS.playAudio;
       scrubPlayBtn.classList.toggle('is-playing', isPlaying);
-      scrubPlayBtn.setAttribute('aria-label', isPlaying ? 'Пауза' : (isPaused ? 'Продолжить озвучку' : 'Озвучить последнее сообщение'));
+      scrubPlayBtn.setAttribute('aria-label', isPlaying ? 'Pause' : (isPaused ? 'Resume audio' : 'Speak last message'));
     }
 
     if (ttsScrubBar) {
@@ -3153,7 +3153,7 @@
       }
       const lastAi = getLastPlayableAssistantMessage();
       if (!lastAi) {
-        showToast('Нет ответа ИИ для озвучки');
+        showToast('No AI response to speak');
         return;
       }
       togglePlayback(lastAi.id, true);
@@ -3475,7 +3475,7 @@
 
       return { ok: true, loaded: loadedChunks.length, total: totalChunks, format: mimeType === 'audio/mpeg' ? 'mp3' : 'wav' };
     } catch (err) {
-      showToast(err && err.message ? err.message : 'Ошибка сохранения аудио');
+      showToast(err && err.message ? err.message : 'Failed to save audio');
       return { ok: false, empty: false };
     } finally {
       audioExportInProgress = false;
