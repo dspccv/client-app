@@ -1,7 +1,7 @@
 (function (APP) {
   'use strict';
 
-  const { state, dom, cfg, core } = APP;
+  const { state, dom, cfg, core, bus } = APP;
   const { appShell, chatFeed, composerCapsule } = dom;
   const { ICONS } = cfg;
   const {
@@ -2784,8 +2784,24 @@
     }
   }
 
+  let previewLastTapTs = 0;
+  let previewLastTapX = 0;
+  let previewLastTapY = 0;
+  let previewDownPointerId = null;
+  let previewDownX = 0;
+  let previewDownY = 0;
+  let previewDownTs = 0;
+  let previewDownScrollTop = 0;
+
+  function resetPreviewDoubleTap() {
+    previewLastTapTs = 0;
+    previewDownPointerId = null;
+  }
+
   function closePreview() {
+    const wasOpen = Boolean(previewChatId || (chatPreviewPanel && chatPreviewPanel.classList.contains('open')));
     previewChatId = null;
+    resetPreviewDoubleTap();
 
     if (chatPreviewBackdrop) {
       chatPreviewBackdrop.classList.remove('visible');
@@ -2794,6 +2810,9 @@
     if (chatPreviewPanel) {
       chatPreviewPanel.classList.remove('open');
       chatPreviewPanel.setAttribute('aria-hidden', 'true');
+    }
+    if (wasOpen && bus && typeof bus.emit === 'function') {
+      bus.emit('preview:changed', { open: false, chatId: null });
     }
   }
 
@@ -2806,6 +2825,7 @@
 
     const preserveScroll = Boolean(opts && opts.preserveScroll && previewChatId === chat.id);
     previewChatId = chat.id;
+    resetPreviewDoubleTap();
     renderPreviewMessages(chat, preserveScroll);
 
     if (chatPreviewBackdrop) {
@@ -2814,6 +2834,37 @@
     }
     chatPreviewPanel.classList.add('open');
     chatPreviewPanel.setAttribute('aria-hidden', 'false');
+    if (bus && typeof bus.emit === 'function') {
+      bus.emit('preview:changed', { open: true, chatId: chat.id });
+    }
+    return true;
+  }
+
+  function openPreviewedChat() {
+    if (state.micState !== 'idle' || !previewChatId) return false;
+    const targetId = previewChatId;
+    if (targetId === state.activeChatId) {
+      closePreview();
+      if (APP.history && typeof APP.history.close === 'function') {
+        APP.history.close();
+      }
+      return true;
+    }
+    if (APP.history && typeof APP.history.activateChat === 'function') {
+      const ok = APP.history.activateChat(targetId);
+      if (ok && typeof APP.history.close === 'function') {
+        APP.history.close();
+      }
+      return ok;
+    }
+    closePreview();
+    const targetChat = findChatForPreview(targetId);
+    if (!targetChat) return false;
+    state.activeChatId = targetChat.id;
+    if (core && core.saveNavState) core.saveNavState();
+    renderFeed(false, { restoreScroll: true });
+    if (APP.history && typeof APP.history.renderChatList === 'function') APP.history.renderChatList();
+    if (APP.history && typeof APP.history.close === 'function') APP.history.close();
     return true;
   }
 
@@ -2841,6 +2892,58 @@
       if (state.micState !== 'idle') return;
       closePreview();
     });
+  }
+
+  if (chatPreviewPanel) {
+    chatPreviewPanel.addEventListener('pointerdown', (e) => {
+      if (state.micState !== 'idle' || !isPreviewOpen()) return;
+      if (e.pointerType === 'mouse' && e.button !== 0) return;
+      const t = e.target;
+      if (t && t.closest && t.closest('a, button, audio, video, [data-code-copy], [data-lightbox-src]')) {
+        resetPreviewDoubleTap();
+        return;
+      }
+      previewDownPointerId = e.pointerId;
+      previewDownX = e.clientX;
+      previewDownY = e.clientY;
+      previewDownTs = Date.now();
+      previewDownScrollTop = chatPreviewFeed ? chatPreviewFeed.scrollTop : 0;
+    }, { passive: true });
+
+    chatPreviewPanel.addEventListener('pointerup', (e) => {
+      if (previewDownPointerId === null || e.pointerId !== previewDownPointerId) return;
+      previewDownPointerId = null;
+      if (state.micState !== 'idle' || !isPreviewOpen()) {
+        previewLastTapTs = 0;
+        return;
+      }
+      const now = Date.now();
+      const moveDist = Math.hypot(e.clientX - previewDownX, e.clientY - previewDownY);
+      const scrollDelta = chatPreviewFeed ? Math.abs(chatPreviewFeed.scrollTop - previewDownScrollTop) : 0;
+      if (moveDist > 14 || scrollDelta > 4 || (now - previewDownTs) > 280) {
+        previewLastTapTs = 0;
+        return;
+      }
+      const tapDist = Math.hypot(e.clientX - previewLastTapX, e.clientY - previewLastTapY);
+      if (previewLastTapTs > 0 && (now - previewLastTapTs) <= 340 && tapDist <= 40) {
+        previewLastTapTs = 0;
+        openPreviewedChat();
+      } else {
+        previewLastTapTs = now;
+        previewLastTapX = e.clientX;
+        previewLastTapY = e.clientY;
+      }
+    }, { passive: true });
+
+    chatPreviewPanel.addEventListener('pointercancel', () => {
+      resetPreviewDoubleTap();
+    }, { passive: true });
+  }
+
+  if (chatPreviewFeed) {
+    chatPreviewFeed.addEventListener('scroll', () => {
+      previewLastTapTs = 0;
+    }, { passive: true });
   }
 
   if (chatPreviewFeed) {
@@ -2904,6 +3007,7 @@
     renderAttachTray,
     processFiles: processSelectedFiles,
     openPreview,
+    openPreviewedChat,
     closePreview,
     isPreviewOpen,
     getPreviewChatId,

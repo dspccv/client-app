@@ -1,7 +1,7 @@
 (function (APP) {
   'use strict';
 
-  const { state, dom, cfg, core } = APP;
+  const { state, dom, cfg, core, bus } = APP;
   const { chatFeed } = dom;
   const chatListEl = dom.chatListEl || document.getElementById('chatList');
   const { ICONS } = cfg;
@@ -24,6 +24,8 @@
   const historyFabColorBtn = document.getElementById('historyFabColorBtn');
   const historyFabRenameBtn = document.getElementById('historyFabRenameBtn');
   const historyFabDeleteBtn = document.getElementById('historyFabDeleteBtn');
+  const historyFabPreviewOpenBtn = document.getElementById('historyFabPreviewOpenBtn');
+  const historyFabPreviewBackBtn = document.getElementById('historyFabPreviewBackBtn');
   const historyNewFolderBtn = document.getElementById('historyNewFolderBtn');
   const historyNewChatBtn = document.getElementById('historyNewChatBtn');
   const selectAllBtn = document.getElementById('selectAllBtn');
@@ -317,6 +319,7 @@
      FULL-SCREEN CHAT HISTORY PANEL: SELECTION & FAB ACTIONS
      ========================================================================= */
   let fabActionsExpanded = false;
+  let fabPreviewMode = false;
   let fabRecoilTimer = null;
   let suppressClickUntil = 0;
   const CHAT_DOUBLE_TAP_MS = 260;
@@ -378,6 +381,34 @@
     syncBulkSelectButtonsUI();
   }
 
+  function syncHistoryFabPreviewMode(opts = {}) {
+    const isHistoryOpen = Boolean(historyDrawer && historyDrawer.classList.contains('open'));
+    const nextPreviewMode = Boolean(isHistoryOpen && isChatPreviewOpen());
+    const wasPreviewMode = fabPreviewMode;
+    fabPreviewMode = nextPreviewMode;
+
+    if (historyFabCluster) {
+      historyFabCluster.classList.toggle('is-preview-mode', nextPreviewMode);
+    }
+
+    [historyFabPreviewOpenBtn, historyFabPreviewBackBtn].forEach((btn) => {
+      if (!btn) return;
+      btn.setAttribute('aria-hidden', String(!nextPreviewMode));
+      btn.tabIndex = nextPreviewMode ? 0 : -1;
+    });
+
+    const selectionFanVisible = Boolean(fabActionsExpanded && isHistoryOpen && !nextPreviewMode && getTotalSelectedCount() > 0);
+    [historyFabDuplicateBtn, historyFabPinBtn, historyFabColorBtn, historyFabRenameBtn, historyFabDeleteBtn].forEach((btn) => {
+      if (!btn) return;
+      btn.setAttribute('aria-hidden', String(!selectionFanVisible));
+      btn.tabIndex = selectionFanVisible ? 0 : -1;
+    });
+
+    if (nextPreviewMode && !wasPreviewMode && !opts.silent) {
+      triggerHistoryFabRecoil();
+    }
+  }
+
   function setHistoryFabExpanded(expanded, opts = {}) {
     const isHistoryOpen = Boolean(historyDrawer && historyDrawer.classList.contains('open'));
     const next = Boolean(expanded && isHistoryOpen && getTotalSelectedCount() > 0);
@@ -388,17 +419,45 @@
       historyFabCluster.classList.toggle('is-expanded', next);
     }
 
+    const previewActive = Boolean(isHistoryOpen && isChatPreviewOpen());
+    const selectionFanVisible = Boolean(next && !previewActive);
     [historyFabDuplicateBtn, historyFabPinBtn, historyFabColorBtn, historyFabRenameBtn, historyFabDeleteBtn].forEach((btn) => {
       if (!btn) return;
-      btn.setAttribute('aria-hidden', String(!next));
-      btn.tabIndex = next ? 0 : -1;
+      btn.setAttribute('aria-hidden', String(!selectionFanVisible));
+      btn.tabIndex = selectionFanVisible ? 0 : -1;
     });
 
     syncHistoryFabMeta();
 
-    if (next && !wasExpanded && !opts.silent) {
+    if (next && !wasExpanded && !previewActive && !opts.silent) {
       triggerHistoryFabRecoil();
     }
+  }
+
+  if (bus && typeof bus.on === 'function') {
+    bus.on('preview:changed', () => {
+      syncHistoryFabPreviewMode();
+    });
+  }
+
+  if (historyFabPreviewOpenBtn) {
+    historyFabPreviewOpenBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      if (state.micState !== 'idle') return;
+      clearPendingChatTap();
+      if (APP.feed && typeof APP.feed.openPreviewedChat === 'function') {
+        APP.feed.openPreviewedChat();
+      }
+    });
+  }
+
+  if (historyFabPreviewBackBtn) {
+    historyFabPreviewBackBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      if (state.micState !== 'idle') return;
+      clearPendingChatTap();
+      closeChatPreviewIfOpen();
+    });
   }
 
   function activateChat(chatId) {
@@ -551,6 +610,7 @@
       historyDrawer.setAttribute('aria-hidden', 'false');
     }
     setHistoryFabExpanded(keepPreviewState && fabActionsExpanded && getTotalSelectedCount() > 0, { silent: true });
+    syncHistoryFabPreviewMode({ silent: true });
 
     renderChatList();
     if (keepPreviewState && APP.feed && typeof APP.feed.refreshPreview === 'function') {
@@ -576,6 +636,7 @@
       historyDrawer.classList.remove('open');
       historyDrawer.setAttribute('aria-hidden', 'true');
     }
+    syncHistoryFabPreviewMode({ silent: true });
     const settingsStillOpen = Boolean(APP.drawer && typeof APP.drawer.isOpen === 'function' && APP.drawer.isOpen());
     if (!settingsStillOpen) {
       document.body.classList.remove('drawer-open');
@@ -2883,6 +2944,7 @@
 
     if (!opts.preserveDrag) {
       setHistoryFabExpanded(fabActionsExpanded && getTotalSelectedCount() > 0, { silent: true });
+      syncHistoryFabPreviewMode({ silent: true });
     }
   }
 
