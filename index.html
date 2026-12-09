@@ -4155,6 +4155,41 @@
       box-shadow: none;
     }
 
+    .chat-item.has-color:not(.is-folder) > * {
+      position: relative;
+      z-index: 1;
+    }
+
+    .chat-item.has-color:not(.is-folder)::before {
+      content: "";
+      position: absolute;
+      inset: 0;
+      z-index: 0;
+      border-radius: inherit;
+      pointer-events: none;
+      opacity: 0;
+      background: linear-gradient(
+        102deg,
+        rgba(0, 0, 0, 0.09) 0%,
+        rgba(0, 0, 0, 0.17) 54%,
+        rgba(0, 0, 0, 0.25) 100%
+      );
+      transition: opacity 0.14s ease;
+    }
+
+    .chat-item.has-color.is-dark-color:not(.is-folder)::before {
+      background: linear-gradient(
+        102deg,
+        rgba(255, 255, 255, 0.16) 0%,
+        rgba(255, 255, 255, 0.28) 54%,
+        rgba(255, 255, 255, 0.36) 100%
+      );
+    }
+
+    .chat-item.has-color.selected:not(.is-folder)::before {
+      opacity: 1;
+    }
+
     .chat-item.has-color .chat-title {
       color: #121316;
     }
@@ -7335,8 +7370,8 @@
         <button class="fab-sat fab-sat-preview" id="historyFabPreviewBackBtn" data-slot="bottom" type="button" aria-label="Back from preview" aria-hidden="true" tabindex="-1">
           <span class="fab-sat-icon">
             <svg viewBox="0 0 24 24" aria-hidden="true">
-              <line x1="19" y1="12" x2="5" y2="12"></line>
-              <polyline points="11.5 5.5 5 12 11.5 18.5"></polyline>
+              <polyline points="9.25 4 4 9.25 9.25 14.5"></polyline>
+              <path d="M4 9.25h10.75a5.25 5.25 0 0 1 0 10.5H9"></path>
             </svg>
           </span>
         </button>

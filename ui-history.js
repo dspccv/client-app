@@ -1194,6 +1194,8 @@
   const DND_ROW_GAP = 5;
   const DND_SPRING_OPEN_MS = 650;
   const DND_SETTLE_MS = 235;
+  const DND_INTO_ENTER_EDGE = 0.32;
+  const DND_INTO_EXIT_EDGE = 0.27;
 
   const DND_SPRING_KY = 1800;
   const DND_SPRING_CY = 76;
@@ -1240,6 +1242,7 @@
     dragEntries: [],
     draggedKeys: new Set(),
     hiddenKeys: new Set(),
+    autoExpandedFolderIds: new Set(),
     staticRows: [],
     ghostEl: null,
     ghostWidth: 0,
@@ -1351,6 +1354,13 @@
 
     const pulseFolderId = (pulseFolder && target && target.mode === 'into') ? target.folderId : null;
 
+    if (dnd.autoExpandedFolderIds.size > 0) {
+      dnd.autoExpandedFolderIds.forEach((fid) => {
+        state.expandedFolderIds.delete(fid);
+      });
+      dnd.autoExpandedFolderIds.clear();
+    }
+
     resetDndVisuals();
     commitDropTarget(target);
 
@@ -1389,6 +1399,13 @@
     clearDndTimers();
     detachDndTouchListeners();
     if (!dnd.active) return;
+    let collapsedAuto = false;
+    if (dnd.autoExpandedFolderIds.size > 0) {
+      dnd.autoExpandedFolderIds.forEach((fid) => {
+        if (state.expandedFolderIds.delete(fid)) collapsedAuto = true;
+      });
+      dnd.autoExpandedFolderIds.clear();
+    }
     dnd.active = false;
     dnd.currentTarget = null;
     resetDndVisuals();
@@ -1396,6 +1413,9 @@
     dnd.draggedKeys.clear();
     dnd.hiddenKeys.clear();
     dnd.staticRows = [];
+    if (collapsedAuto) {
+      renderChatList();
+    }
   }
 
   function measureStaticRows() {
@@ -1798,7 +1818,7 @@
       if (fi >= 0 && fi < n && rows[fi].id === prevTarget.folderId && canDropIntoFolder(rows[fi].id)) {
         const vt = visTop(fi);
         const vb = visBottom(fi);
-        const pad = rows[fi].height * 0.14;
+        const pad = rows[fi].height * DND_INTO_EXIT_EDGE;
         if (localY >= vt + pad && localY <= vb - pad) {
           return prevTarget;
         }
@@ -1833,18 +1853,18 @@
     }
 
     // 3. Above first item
-    const firstThresh = visTop(0) + (rows[0].type === 'folder' ? rows[0].height * 0.25 : rows[0].height * 0.5);
+    const firstThresh = visTop(0) + (rows[0].type === 'folder' ? rows[0].height * DND_INTO_ENTER_EDGE : rows[0].height * 0.5);
     if (localY < firstThresh) {
       return clampGapTargetForPinnedZone(buildGapTarget(0, localY, prevTarget));
     }
 
-    // 4. Folder INTO zones (middle 50% of current visual position)
+    // 4. Folder INTO zones (tight centered target so slight edge overlap keeps folder closed)
     for (let i = 0; i < n; i++) {
       const r = rows[i];
       if (r.type !== 'folder' || !canDropIntoFolder(r.id)) continue;
       const vt = visTop(i);
       const vb = visBottom(i);
-      if (localY >= vt + r.height * 0.25 && localY <= vb - r.height * 0.25) {
+      if (localY >= vt + r.height * DND_INTO_ENTER_EDGE && localY <= vb - r.height * DND_INTO_ENTER_EDGE) {
         const nextShiftFrom = (shiftFrom !== null && shiftFrom <= i) ? shiftFrom : null;
         return {
           mode: 'into',
@@ -1861,7 +1881,7 @@
     for (let i = 0; i < n; i++) {
       const r = rows[i];
       const vt = visTop(i);
-      const thresh = vt + (r.type === 'folder' ? r.height * 0.25 : r.height * 0.5);
+      const thresh = vt + (r.type === 'folder' ? r.height * DND_INTO_ENTER_EDGE : r.height * 0.5);
       if (localY < thresh) {
         return clampGapTargetForPinnedZone(buildGapTarget(i, localY, prevTarget));
       }
@@ -1887,12 +1907,37 @@
       }
     }
 
+    // Collapse any folder that was auto-expanded during this drag once the ghost moves off it
+    const activeIntoFolderId = (target && target.mode === 'into') ? target.folderId : null;
+    if (dnd.autoExpandedFolderIds.size > 0) {
+      let collapsedAny = false;
+      let collapsedAnchorId = null;
+      Array.from(dnd.autoExpandedFolderIds).forEach((fid) => {
+        if (fid !== activeIntoFolderId) {
+          dnd.autoExpandedFolderIds.delete(fid);
+          if (state.expandedFolderIds.delete(fid)) {
+            collapsedAny = true;
+            if (!collapsedAnchorId) collapsedAnchorId = fid;
+          }
+        }
+      });
+      if (collapsedAny) {
+        const prevIntoTarget = (dnd.currentTarget && dnd.currentTarget.mode === 'into') ? dnd.currentTarget : null;
+        rerenderWhileDragging({
+          collapsedFolderId: collapsedAnchorId,
+          prevIntoTarget,
+          probeClientY: getGhostVisualCenterClientY()
+        });
+        return;
+      }
+    }
+
     dnd.currentTarget = target;
 
-    // Manage spring-loaded auto-expand for collapsed folders that have children
+    // Manage spring-loaded auto-expand for collapsed folders that have visible children
     const hasSpringChildren = Boolean(
       target && target.mode === 'into' && !target.folderExpanded &&
-      getContainerChildren(target.folderId).length > 0
+      getContainerChildren(target.folderId).some((e) => !dnd.hiddenKeys.has(getItemKey(e.type, e.id)))
     );
     if (hasSpringChildren) {
       if (dnd.springFolderId !== target.folderId) {
@@ -1901,8 +1946,10 @@
         const fid = target.folderId;
         dnd.springTimer = setTimeout(() => {
           if (!dnd.active || !dnd.currentTarget || dnd.currentTarget.mode !== 'into' || dnd.currentTarget.folderId !== fid) return;
-          state.expandedFolderIds.add(fid);
-          saveNavState();
+          if (!state.expandedFolderIds.has(fid)) {
+            state.expandedFolderIds.add(fid);
+            dnd.autoExpandedFolderIds.add(fid);
+          }
           rerenderWhileDragging();
         }, DND_SPRING_OPEN_MS);
       }
@@ -1940,8 +1987,12 @@
     }
   }
 
-  function rerenderWhileDragging() {
+  function rerenderWhileDragging(opts = {}) {
     if (!dnd.active) return;
+    if (dnd.instantRaf) {
+      cancelAnimationFrame(dnd.instantRaf);
+      dnd.instantRaf = null;
+    }
     const prevTarget = dnd.currentTarget;
     if (dnd.prevTargetFolderEl) {
       dnd.prevTargetFolderEl.classList.remove('is-drop-into');
@@ -1959,7 +2010,27 @@
     measureStaticRows();
 
     let nextTarget = null;
-    if (prevTarget && prevTarget.mode === 'into') {
+    if (opts.collapsedFolderId) {
+      const probeY = typeof opts.probeClientY === 'number' ? opts.probeClientY : getGhostVisualCenterClientY();
+      const folderIdx = dnd.staticRows.findIndex((r) => r.type === 'folder' && r.id === opts.collapsedFolderId);
+      if (folderIdx !== -1 && chatListEl) {
+        const listRect = chatListEl.getBoundingClientRect();
+        const localY = probeY - listRect.top;
+        const prevShiftFrom = opts.prevIntoTarget ? getTargetShiftFrom(opts.prevIntoTarget) : null;
+        const folderRow = dnd.staticRows[folderIdx];
+        const prevFolderTop = folderRow.baseTop + (prevShiftFrom !== null && folderIdx >= prevShiftFrom ? dnd.gapShift : 0);
+        const prevFolderBottom = prevFolderTop + folderRow.height;
+        const prevFolderCenter = prevFolderTop + folderRow.height * 0.5;
+        if (localY >= prevFolderTop - 40 && localY <= prevFolderBottom + 40) {
+          const targetGapIdx = localY < prevFolderCenter ? folderIdx : (folderIdx + 1);
+          nextTarget = clampGapTargetForPinnedZone(buildGapTarget(targetGapIdx, localY, null));
+        }
+      }
+      dnd.currentTarget = null;
+      if (!nextTarget) {
+        nextTarget = computeDropTarget(probeY);
+      }
+    } else if (prevTarget && prevTarget.mode === 'into') {
       const idx = dnd.staticRows.findIndex((r) => r.type === 'folder' && r.id === prevTarget.folderId);
       if (idx !== -1) {
         nextTarget = {
@@ -2102,6 +2173,7 @@
     dnd.dragEntries = entries;
     dnd.draggedKeys = draggedKeys;
     dnd.hiddenKeys = hiddenKeys;
+    dnd.autoExpandedFolderIds.clear();
     dnd.ghostWidth = Math.round(sourceRect.width);
     dnd.ghostHeight = itemH;
     dnd.listLeft = listRect.left - dRect.left;
@@ -2908,15 +2980,16 @@
           toggleFolderAnimated(item.id);
           return;
         }
+        if (item.id === state.activeChatId) {
+          clearPendingChatTap();
+          closeChatPreviewIfOpen();
+          closeHistory();
+          return;
+        }
         if (pendingChatTap && pendingChatTap.chatId === item.id) {
           clearPendingChatTap();
-          if (item.id === state.activeChatId) {
-            closeChatPreviewIfOpen();
-            closeHistory();
-          } else {
-            activateChat(item.id);
-            closeHistory();
-          }
+          activateChat(item.id);
+          closeHistory();
           return;
         }
         clearPendingChatTap();
