@@ -9,8 +9,8 @@
   } = dom;
   const { TTS_MODELS, STT_MODELS } = cfg;
   const {
-    persistSettings, formatUsd3, formatCompactInt,
-    escapeHtml, clearWindowSelection
+    persistSettings, clampAutoBackupIntervalMin, clampAutoBackupMaxFiles,
+    formatUsd3, formatCompactInt, escapeHtml, clearWindowSelection
   } = core;
 
   const drawerPanelScroll = document.getElementById('drawerPanelScroll');
@@ -18,6 +18,21 @@
   const apiAccordionBtn = document.getElementById('apiAccordionBtn');
   const apiAccordionCollapse = document.getElementById('apiAccordionCollapse');
   const menuBtn = document.getElementById('btn-menu');
+
+  const backupAccordionBtn = document.getElementById('backupAccordionBtn');
+  const backupAccordionCollapse = document.getElementById('backupAccordionCollapse');
+  const backupBtnVal = document.getElementById('backupBtnVal');
+  const backupAutoToggle = document.getElementById('backupAutoToggle');
+  const backupAutoVal = document.getElementById('backupAutoVal');
+  const backupIntervalBtn = document.getElementById('backupIntervalBtn');
+  const backupIntervalLabel = document.getElementById('backupIntervalLabel');
+  const backupMaxFilesInput = document.getElementById('backupMaxFilesInput');
+  const backupIncludeKeysToggle = document.getElementById('backupIncludeKeysToggle');
+  const backupIncludeKeysVal = document.getElementById('backupIncludeKeysVal');
+  const backupRestoreLabel = document.getElementById('backupRestoreLabel');
+  const backupFileInput = document.getElementById('backupFileInput');
+  const backupStatsPanel = document.getElementById('backupStatsPanel');
+  const backupCreateBtn = document.getElementById('backupCreateBtn');
 
   let keyReloadTimer = null;
   let lastFetchedOrKey = '';
@@ -247,6 +262,121 @@
     }
   }
 
+  /* =========================================================================
+     DATA BACKUP ACCORDION UI, STORAGE STATS & CONTROLS
+     ========================================================================= */
+  function formatBackupIntervalFallback(totalMinutes) {
+    if (APP.backup && typeof APP.backup.formatIntervalLabel === 'function') {
+      return APP.backup.formatIntervalLabel(totalMinutes);
+    }
+    const clamped = clampAutoBackupIntervalMin(totalMinutes);
+    const d = Math.floor(clamped / 1440);
+    const h = Math.floor((clamped % 1440) / 60);
+    const m = clamped % 60;
+    if (d > 0) return `${d}d ${h}h ${m}m`;
+    if (h > 0) return `${h}h ${m}m`;
+    return `${m}m`;
+  }
+
+  function syncBackupRestoreLabel() {
+    if (!backupRestoreLabel) return;
+    if (!APP.backup || typeof APP.backup.listSnapshots !== 'function') {
+      backupRestoreLabel.textContent = 'Load…';
+      return;
+    }
+    APP.backup.listSnapshots().then((snaps) => {
+      if (!backupRestoreLabel) return;
+      const count = Array.isArray(snaps) ? snaps.length : 0;
+      backupRestoreLabel.textContent = count > 0 ? `${count} saved` : 'Load…';
+    }).catch(() => {
+      if (backupRestoreLabel) backupRestoreLabel.textContent = 'Load…';
+    });
+  }
+
+  function renderBackupStatsPanel() {
+    if (!backupStatsPanel || !APP.backup || typeof APP.backup.analyzeStorage !== 'function') return;
+    const stats = APP.backup.analyzeStorage();
+    const fmt = APP.backup.formatBytes;
+    const capText = fmt(stats.safeCapBytes);
+    const totalText = fmt(stats.totalBytes);
+    const pct = stats.safeCapBytes > 0
+      ? Math.min(100, Math.max(stats.totalBytes > 0 ? 2 : 0, Math.round((stats.totalBytes / stats.safeCapBytes) * 100)))
+      : 0;
+
+    let noteHtml = '';
+    if (stats.overCap && stats.trimEstimate && stats.trimEstimate.trimmedTotalCount > 0) {
+      const cutCount = stats.trimEstimate.trimmedTotalCount;
+      const cutSize = fmt(stats.trimEstimate.trimmedBytes);
+      noteHtml = `<div class="backup-stats-note is-warn">Превышен безопасный лимит ${escapeHtml(capText)}: не войдут самые тяжёлые файлы (${cutCount} шт., −${escapeHtml(cutSize)}). Текст и настройки сохранятся целиком.</div>`;
+    } else {
+      noteHtml = `<div class="backup-stats-note">Безопасный лимит для Safari — ${escapeHtml(capText)} (до gzip). Всё выше лимита не сохраняется, сначала урезаются самые тяжёлые медиафайлы.</div>`;
+    }
+
+    backupStatsPanel.innerHTML = `
+      <div class="backup-stats-head">
+        <span class="backup-stats-title">Объём бэкапа (до gzip)</span>
+        <span class="backup-stats-total${stats.overCap ? ' is-over' : ''}">${escapeHtml(totalText)} / ${escapeHtml(capText)}</span>
+      </div>
+      <div class="backup-stats-bar-track">
+        <div class="backup-stats-bar-fill${stats.overCap ? ' is-over' : ''}" style="width:${pct}%;"></div>
+      </div>
+      <div class="backup-stats-table">
+        <div class="backup-stats-row">
+          <span class="backup-stats-lbl">Текст, чаты и настройки</span>
+          <span class="backup-stats-val">${escapeHtml(fmt(stats.textBytes))}</span>
+        </div>
+        <div class="backup-stats-row">
+          <span class="backup-stats-lbl">Документы</span>
+          <span class="backup-stats-val">${escapeHtml(fmt(stats.docsBytes))}</span>
+        </div>
+        <div class="backup-stats-row">
+          <span class="backup-stats-lbl">Медиа истории чатов</span>
+          <span class="backup-stats-val">${escapeHtml(fmt(stats.mediaBytes))}</span>
+        </div>
+        <div class="backup-stats-row">
+          <span class="backup-stats-lbl">Войс-сэмплы</span>
+          <span class="backup-stats-val">${escapeHtml(fmt(stats.voiceSamplesBytes))}</span>
+        </div>
+      </div>
+      ${noteHtml}`;
+  }
+
+  function syncBackupUI() {
+    const autoOn = Boolean(state.autoBackupEnabled);
+    const intervalMin = clampAutoBackupIntervalMin(state.autoBackupIntervalMin);
+    const intervalText = formatBackupIntervalFallback(intervalMin);
+    const maxFiles = clampAutoBackupMaxFiles(state.autoBackupMaxFiles);
+    const includeKeys = state.backupIncludeApiKeys !== false;
+
+    if (backupBtnVal) {
+      backupBtnVal.textContent = autoOn ? intervalText : 'Off';
+    }
+    if (backupAutoToggle) {
+      backupAutoToggle.setAttribute('aria-checked', String(autoOn));
+      const pill = backupAutoToggle.querySelector('.audio-toggle-btn');
+      if (pill) pill.classList.toggle('is-on', autoOn);
+    }
+    if (backupAutoVal) {
+      backupAutoVal.textContent = autoOn ? 'On' : 'Off';
+    }
+    if (backupIntervalLabel) {
+      backupIntervalLabel.textContent = intervalText;
+    }
+    if (backupMaxFilesInput && backupMaxFilesInput !== document.activeElement) {
+      backupMaxFilesInput.value = String(maxFiles);
+    }
+    if (backupIncludeKeysToggle) {
+      backupIncludeKeysToggle.setAttribute('aria-checked', String(includeKeys));
+      const pill = backupIncludeKeysToggle.querySelector('.audio-toggle-btn');
+      if (pill) pill.classList.toggle('is-on', includeKeys);
+    }
+    if (backupIncludeKeysVal) {
+      backupIncludeKeysVal.textContent = includeKeys ? 'On' : 'Off';
+    }
+
+    syncBackupRestoreLabel();
+  }
+
   function syncDrawerSettingsUI() {
     if (orKeyInput && orKeyInput.value !== state.apiKeys.openrouter) {
       orKeyInput.value = state.apiKeys.openrouter || '';
@@ -257,6 +387,7 @@
     if (elevenKeyInput && elevenKeyInput.value !== state.apiKeys.elevenlabs) {
       elevenKeyInput.value = state.apiKeys.elevenlabs || '';
     }
+    syncBackupUI();
   }
 
   function handleOrKeyChange(immediateFetch = false) {
@@ -340,6 +471,9 @@
       APP.chat.fetchBalance(false);
       startStatsTickTimer();
     }
+    if (state.backupAccordionOpen) {
+      renderBackupStatsPanel();
+    }
     if (drawerPanelScroll) {
       void drawerPanelScroll.scrollHeight;
     }
@@ -347,6 +481,9 @@
 
   function closeDrawer() {
     stopStatsTickTimer();
+    if (APP.ui && typeof APP.ui.closePopover === 'function') {
+      APP.ui.closePopover();
+    }
     if (drawer) {
       drawer.classList.remove('open');
       drawer.setAttribute('aria-hidden', 'true');
@@ -386,6 +523,117 @@
     });
   }
 
+  if (backupAccordionBtn && backupAccordionCollapse) {
+    backupAccordionBtn.addEventListener('click', () => {
+      if (state.micState !== 'idle') return;
+      const isOpen = backupAccordionBtn.classList.toggle('open');
+      backupAccordionCollapse.classList.toggle('open', isOpen);
+      backupAccordionBtn.setAttribute('aria-expanded', String(isOpen));
+      state.backupAccordionOpen = isOpen;
+      if (isOpen) {
+        syncBackupUI();
+        renderBackupStatsPanel();
+      }
+    });
+  }
+
+  if (backupAutoToggle) {
+    backupAutoToggle.addEventListener('click', () => {
+      if (state.micState !== 'idle') return;
+      state.autoBackupEnabled = !Boolean(state.autoBackupEnabled);
+      persistSettings(true);
+      syncBackupUI();
+      if (state.autoBackupEnabled && APP.backup && typeof APP.backup.maybeRunAutoBackup === 'function') {
+        APP.backup.maybeRunAutoBackup();
+      }
+    });
+  }
+
+  if (backupIntervalBtn) {
+    backupIntervalBtn.addEventListener('click', async () => {
+      if (state.micState !== 'idle') return;
+      if (!APP.modal || typeof APP.modal.openDurationPicker !== 'function') return;
+      const pickedMin = await APP.modal.openDurationPicker({
+        title: 'Backup Interval',
+        value: clampAutoBackupIntervalMin(state.autoBackupIntervalMin),
+        maxDays: 14,
+        minMinutes: 5
+      });
+      if (typeof pickedMin !== 'number' || !Number.isFinite(pickedMin)) return;
+      state.autoBackupIntervalMin = clampAutoBackupIntervalMin(pickedMin);
+      persistSettings(true);
+      syncBackupUI();
+      if (state.autoBackupEnabled && APP.backup && typeof APP.backup.maybeRunAutoBackup === 'function') {
+        APP.backup.maybeRunAutoBackup();
+      }
+    });
+  }
+
+  if (backupMaxFilesInput) {
+    backupMaxFilesInput.addEventListener('input', () => {
+      const digits = backupMaxFilesInput.value.replace(/[^\d]/g, '').slice(0, 2);
+      if (backupMaxFilesInput.value !== digits) backupMaxFilesInput.value = digits;
+      if (digits) {
+        state.autoBackupMaxFiles = clampAutoBackupMaxFiles(Number(digits));
+        persistSettings(false);
+      }
+    });
+
+    const commitMaxFiles = () => {
+      const clamped = clampAutoBackupMaxFiles(backupMaxFilesInput.value);
+      state.autoBackupMaxFiles = clamped;
+      backupMaxFilesInput.value = String(clamped);
+      persistSettings(true);
+      if (APP.backup && typeof APP.backup.pruneSnapshotsToLimit === 'function') {
+        APP.backup.pruneSnapshotsToLimit(clamped);
+      }
+    };
+
+    backupMaxFilesInput.addEventListener('change', commitMaxFiles);
+    backupMaxFilesInput.addEventListener('blur', commitMaxFiles);
+  }
+
+  if (backupIncludeKeysToggle) {
+    backupIncludeKeysToggle.addEventListener('click', () => {
+      if (state.micState !== 'idle') return;
+      state.backupIncludeApiKeys = !(state.backupIncludeApiKeys !== false);
+      persistSettings(true);
+      syncBackupUI();
+      if (state.backupAccordionOpen) {
+        renderBackupStatsPanel();
+      }
+    });
+  }
+
+  if (backupFileInput) {
+    backupFileInput.addEventListener('change', () => {
+      const file = backupFileInput.files && backupFileInput.files[0];
+      backupFileInput.value = '';
+      if (!file) return;
+      if (APP.backup && typeof APP.backup.restoreFromFile === 'function') {
+        APP.backup.restoreFromFile(file);
+      }
+    });
+  }
+
+  if (backupCreateBtn) {
+    backupCreateBtn.addEventListener('click', async () => {
+      if (state.micState !== 'idle') return;
+      if (!APP.backup || typeof APP.backup.createManualBackupFile !== 'function') return;
+      if (APP.backup.isBusy && APP.backup.isBusy()) return;
+
+      const prevLabel = backupCreateBtn.textContent;
+      backupCreateBtn.disabled = true;
+      backupCreateBtn.textContent = 'Создаю бэкап…';
+      try {
+        await APP.backup.createManualBackupFile();
+      } finally {
+        backupCreateBtn.disabled = false;
+        backupCreateBtn.textContent = prevLabel;
+      }
+    });
+  }
+
   document.querySelectorAll('[data-toggle-pw]').forEach((btn) => {
     btn.addEventListener('click', () => {
       if (state.micState !== 'idle') return;
@@ -403,13 +651,20 @@
     if (state.balanceAccordionOpen) renderStatsPanelContent();
   });
 
+  bus.on('backups:updated', () => {
+    syncBackupUI();
+    if (state.backupAccordionOpen) renderBackupStatsPanel();
+  });
+
   APP.drawer = {
     open: openDrawer,
     close: closeDrawer,
     isOpen: () => Boolean(drawer && drawer.classList.contains('open')),
     syncSettings: syncDrawerSettingsUI,
     syncBalanceBtn: syncBalanceButtonUI,
+    syncBackup: syncBackupUI,
     renderStats: renderStatsPanelContent,
+    renderBackupStats: renderBackupStatsPanel,
     setLastFetchedOrKey: (k) => { lastFetchedOrKey = k || ''; }
   };
 })(window.APP = window.APP || {});

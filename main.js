@@ -8,7 +8,7 @@
     idbGet, idbGetAll, persistSettings, readNavState, saveNavState,
     recordChatScrollPosition, flushPendingPersistence, persistChat,
     pruneUsageLog24h, normalizeResetTimestampMs,
-    normalizeAiHistoryAccess, normalizePersona, getEffectiveAiHistoryAccess, clampDspBipolar20, clampDspCompressorPercent, normalizeVoicePreset,
+    normalizeAiHistoryAccess, clampAutoBackupIntervalMin, clampAutoBackupMaxFiles, normalizePersona, getEffectiveAiHistoryAccess, clampDspBipolar20, clampDspCompressorPercent, normalizeVoicePreset,
     createNewChatObject, sortChatsPinnedFirst, setAudioSessionType
   } = core;
 
@@ -72,6 +72,14 @@
       if (typeof s.thinking === 'string') state.thinking = s.thinking;
       if (typeof s.autoTts === 'boolean') state.autoTts = s.autoTts;
       state.aiHistoryAccess = normalizeAiHistoryAccess(s.aiHistoryAccess);
+
+      if (typeof s.autoBackupEnabled === 'boolean') state.autoBackupEnabled = s.autoBackupEnabled;
+      if (s.autoBackupIntervalMin !== undefined) state.autoBackupIntervalMin = clampAutoBackupIntervalMin(s.autoBackupIntervalMin);
+      if (s.autoBackupMaxFiles !== undefined) state.autoBackupMaxFiles = clampAutoBackupMaxFiles(s.autoBackupMaxFiles);
+      if (typeof s.backupIncludeApiKeys === 'boolean') state.backupIncludeApiKeys = s.backupIncludeApiKeys;
+      if (typeof s.lastAutoBackupAt === 'number' && Number.isFinite(s.lastAutoBackupAt) && s.lastAutoBackupAt >= 0) {
+        state.lastAutoBackupAt = Math.floor(s.lastAutoBackupAt);
+      }
 
       if (s.ttsId && TTS_MODELS.some((t) => t.id === s.ttsId)) state.ttsId = s.ttsId;
       if (s.sttId && STT_MODELS.some((st) => st.id === s.sttId)) state.sttId = s.sttId;
@@ -279,6 +287,10 @@
       APP.tts.fetchElevenVoices();
     }
 
+    if (APP.backup && typeof APP.backup.startScheduler === 'function') {
+      APP.backup.startScheduler();
+    }
+
     const handleBackgroundLifecycle = () => {
       if (state.activeChatId && chatFeed) {
         recordChatScrollPosition(state.activeChatId, chatFeed.scrollTop, true);
@@ -305,6 +317,9 @@
       const age = Date.now() - (state.creditsInfo.updatedAt || 0);
       if (age > 15000 && (state.apiKeys.openrouter || '').trim()) {
         APP.chat.fetchBalance(false);
+      }
+      if (APP.backup && typeof APP.backup.maybeRunAutoBackup === 'function') {
+        APP.backup.maybeRunAutoBackup();
       }
     };
 

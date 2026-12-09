@@ -4902,6 +4902,302 @@
       background-color: var(--mic-rec-bg);
     }
 
+    .ios-confirm-btn.is-primary {
+      background-color: var(--save-bg);
+      color: var(--save-fg);
+      font-weight: 600;
+    }
+
+    .ios-confirm-btn.is-primary:active {
+      opacity: 0.86;
+    }
+
+    /* ==========================================================================
+       DATA BACKUP ACCORDION CONTROLS & STORAGE BREAKDOWN (#drawer)
+       ========================================================================== */
+    .backup-accordion-stack {
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      width: 100%;
+    }
+
+    .backup-stats-card {
+      width: 100%;
+      background-color: var(--voice-layer-panel);
+      border-radius: 16px;
+      padding: 12px 11px;
+      display: flex;
+      flex-direction: column;
+      gap: 9px;
+    }
+
+    .backup-stats-head {
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 0 2px;
+    }
+
+    .backup-stats-title {
+      font-size: 12.5px;
+      font-weight: 500;
+      color: var(--text-level);
+    }
+
+    .backup-stats-total {
+      font-size: 13px;
+      font-weight: 500;
+      color: var(--menu-active-text);
+      font-variant-numeric: tabular-nums;
+    }
+
+    .backup-stats-total.is-over {
+      color: var(--rec-red);
+    }
+
+    .backup-stats-bar-track {
+      width: 100%;
+      height: 5px;
+      border-radius: var(--radius-pill);
+      background-color: var(--surface-composer);
+      overflow: hidden;
+    }
+
+    .backup-stats-bar-fill {
+      height: 100%;
+      border-radius: var(--radius-pill);
+      background-color: var(--text-header);
+      transition: width 0.24s ease, background-color 0.2s ease;
+    }
+
+    .backup-stats-bar-fill.is-over {
+      background-color: var(--rec-red);
+    }
+
+    .backup-stats-table {
+      display: flex;
+      flex-direction: column;
+      gap: 7px;
+      padding: 10px 11px;
+      border-radius: 12px;
+      background-color: var(--bg-drawer-input);
+      font-size: 13px;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .backup-stats-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+
+    .backup-stats-lbl {
+      color: var(--text-level);
+      min-width: 0;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    .backup-stats-val {
+      color: var(--menu-active-text);
+      font-weight: 500;
+      flex-shrink: 0;
+    }
+
+    .backup-stats-note {
+      font-size: 11.5px;
+      line-height: 1.38;
+      color: var(--text-meta);
+      padding: 0 2px;
+    }
+
+    .backup-stats-note.is-warn {
+      color: #f2b8bc;
+    }
+
+    .backup-create-btn {
+      width: 100%;
+      height: var(--voice-ctrl-h, 46px);
+      min-height: var(--voice-ctrl-h, 46px);
+      border-radius: 16px;
+      background-color: var(--save-bg);
+      color: var(--save-fg);
+      font-size: 15px;
+      font-weight: 600;
+      letter-spacing: -0.008em;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      transition: opacity 0.14s ease, transform 0.1s ease, background-color 0.14s ease;
+    }
+
+    .backup-create-btn:active:not(:disabled) {
+      opacity: 0.86;
+      transform: scale(0.985);
+    }
+
+    .backup-create-btn:disabled {
+      opacity: 0.45;
+      pointer-events: none;
+    }
+
+    /* ==========================================================================
+       IOS-STYLE 3-WHEEL DURATION PICKER MODAL (DAYS / HOURS / MINUTES)
+       ========================================================================== */
+    .ios-duration-modal {
+      top: 50%;
+      max-width: 344px;
+      transform-origin: center center;
+      transform: translate3d(-50%, -50%, 0) scale(0.96);
+    }
+
+    .ios-duration-modal.open {
+      transform: translate3d(-50%, -50%, 0) scale(1);
+    }
+
+    .ios-duration-card {
+      width: 100%;
+      padding: 12px 12px 14px;
+      border-radius: 16px;
+      background-color: var(--menu-dark);
+      box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      pointer-events: none;
+    }
+
+    .ios-duration-modal.open .ios-duration-card {
+      pointer-events: auto;
+    }
+
+    .ios-wheel-headers {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 6px;
+      padding: 0 4px;
+    }
+
+    .ios-wheel-header {
+      font-size: 12px;
+      font-weight: 500;
+      color: var(--text-meta);
+      text-align: center;
+      letter-spacing: 0.01em;
+    }
+
+    .ios-wheel-stage {
+      --wheel-item-h: 42px;
+      position: relative;
+      height: calc(var(--wheel-item-h) * 5);
+      width: 100%;
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 6px;
+      overflow: hidden;
+      border-radius: 12px;
+      background-color: var(--menu-dark);
+    }
+
+    .ios-wheel-stage::before,
+    .ios-wheel-stage::after {
+      content: "";
+      position: absolute;
+      left: 0;
+      right: 0;
+      height: calc(var(--wheel-item-h) * 2);
+      z-index: 3;
+      pointer-events: none;
+    }
+
+    .ios-wheel-stage::before {
+      top: 0;
+      background: linear-gradient(
+        180deg,
+        #15161a 0%,
+        rgba(21, 22, 26, 0.88) 42%,
+        rgba(21, 22, 26, 0.35) 82%,
+        rgba(21, 22, 26, 0) 100%
+      );
+    }
+
+    .ios-wheel-stage::after {
+      bottom: 0;
+      background: linear-gradient(
+        0deg,
+        #15161a 0%,
+        rgba(21, 22, 26, 0.88) 42%,
+        rgba(21, 22, 26, 0.35) 82%,
+        rgba(21, 22, 26, 0) 100%
+      );
+    }
+
+    .ios-wheel-highlight {
+      position: absolute;
+      left: 4px;
+      right: 4px;
+      top: 50%;
+      height: var(--wheel-item-h);
+      transform: translateY(-50%);
+      border-radius: 10px;
+      background-color: rgba(255, 255, 255, 0.075);
+      z-index: 1;
+      pointer-events: none;
+    }
+
+    .ios-wheel-col {
+      position: relative;
+      z-index: 2;
+      height: 100%;
+      overflow-y: auto;
+      overflow-x: hidden;
+      scroll-snap-type: y mandatory;
+      -webkit-overflow-scrolling: touch;
+      overscroll-behavior-y: contain;
+      touch-action: pan-y;
+      padding: calc(var(--wheel-item-h) * 2) 0;
+      scrollbar-width: none;
+    }
+
+    .ios-wheel-col::-webkit-scrollbar {
+      display: none;
+    }
+
+    .ios-wheel-item {
+      height: var(--wheel-item-h);
+      min-height: var(--wheel-item-h);
+      scroll-snap-align: center;
+      scroll-snap-stop: normal;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 20px;
+      font-weight: 400;
+      font-variant-numeric: tabular-nums;
+      color: var(--text-level);
+      cursor: pointer;
+      transition: color 0.12s ease, transform 0.12s ease;
+    }
+
+    .ios-wheel-item.is-selected {
+      color: var(--text-bright);
+      font-weight: 500;
+      transform: scale(1.06);
+    }
+
+    .ios-duration-hint {
+      font-size: 12px;
+      line-height: 1.3;
+      color: var(--text-meta);
+      text-align: center;
+      font-variant-numeric: tabular-nums;
+    }
+
     /* ==========================================================================
        BORDERLESS TOAST (NO alert() / confirm())
        ========================================================================== */
@@ -6495,6 +6791,73 @@
               </div>
             </div>
           </div>
+
+          <div class="audio-accordion" id="dataBackupAccordion">
+            <button class="audio-accordion-trigger" id="backupAccordionBtn" type="button" aria-expanded="false" aria-controls="backupAccordionCollapse">
+              <span>Data Backup</span>
+              <span class="accordion-trigger-right">
+                <span class="accordion-balance-val" id="backupBtnVal">Off</span>
+                <svg class="chev" viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9"></polyline></svg>
+              </span>
+            </button>
+            <div class="audio-accordion-collapse" id="backupAccordionCollapse">
+              <div class="audio-accordion-inner">
+                <div class="drawer-accordion-plaque">
+                  <div class="backup-accordion-stack" id="backupAccordionBody">
+                    <!-- Grouped Gray Card: Automatic Backup, Backup Interval, Max Backups, Include API Keys -->
+                    <div class="audio-card is-grouped" id="backupSettingsCard">
+                      <div class="audio-field-row" id="backupAutoRow">
+                        <span class="audio-field-label">Automatic Backup</span>
+                        <button class="audio-switch-btn" id="backupAutoToggle" type="button" role="switch" aria-checked="false" aria-label="Automatic Backup">
+                          <span class="audio-switch-val" id="backupAutoVal">Off</span>
+                          <span class="audio-toggle-btn" aria-hidden="true"></span>
+                        </button>
+                      </div>
+
+                      <div class="audio-field-row" id="backupIntervalRow">
+                        <span class="audio-field-label">Backup Interval</span>
+                        <button class="audio-select-btn" id="backupIntervalBtn" type="button" aria-label="Backup Interval">
+                          <span id="backupIntervalLabel">1d 0h 0m</span>
+                          <svg class="chev" viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9"></polyline></svg>
+                        </button>
+                      </div>
+
+                      <div class="audio-field-row" id="backupMaxFilesRow">
+                        <label class="audio-field-label" for="backupMaxFilesInput">Max Backups</label>
+                        <input type="text" class="audio-input is-bare" id="backupMaxFilesInput" inputmode="numeric" value="5" placeholder="5" autocomplete="off" aria-label="Max Backups">
+                      </div>
+
+                      <div class="audio-field-row" id="backupIncludeKeysRow">
+                        <span class="audio-field-label">Include API Keys</span>
+                        <button class="audio-switch-btn" id="backupIncludeKeysToggle" type="button" role="switch" aria-checked="true" aria-label="Include API Keys">
+                          <span class="audio-switch-val" id="backupIncludeKeysVal">On</span>
+                          <span class="audio-toggle-btn is-on" aria-hidden="true"></span>
+                        </button>
+                      </div>
+                    </div>
+
+                    <!-- Restore Backup Dropdown (Local Snapshots + Load from file...) -->
+                    <div class="audio-row-card" id="backupRestoreCard">
+                      <div class="audio-field-row" id="backupRestoreRow">
+                        <span class="audio-field-label">Restore Backup</span>
+                        <button class="audio-select-btn" id="backupRestoreBtn" type="button" data-popover="backupRestore" aria-haspopup="listbox" aria-label="Restore Backup">
+                          <span id="backupRestoreLabel">Load…</span>
+                          <svg class="chev" viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9"></polyline></svg>
+                        </button>
+                      </div>
+                    </div>
+                    <input type="file" id="backupFileInput" accept=".gz,.bbk,.json,application/gzip,application/x-gzip,application/json" hidden>
+
+                    <!-- Storage Size Breakdown & Safe Cap -->
+                    <div class="backup-stats-card" id="backupStatsPanel" aria-label="Backup storage breakdown"></div>
+
+                    <!-- Manual Export Action -->
+                    <button class="backup-create-btn" id="backupCreateBtn" type="button">Create Backup</button>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
         </div>
 
       </div>
@@ -6691,6 +7054,31 @@
       </div>
     </div>
 
+    <div class="ios-text-modal-backdrop" id="durationPickerBackdrop" aria-hidden="true"></div>
+    <div class="ios-text-modal ios-duration-modal" id="durationPickerModal" role="dialog" aria-modal="true" aria-labelledby="durationPickerTitle" aria-hidden="true">
+      <div class="ios-text-modal-body">
+        <div class="ios-text-modal-title" id="durationPickerTitle">Backup Interval</div>
+        <div class="ios-duration-card">
+          <div class="ios-wheel-headers" aria-hidden="true">
+            <span class="ios-wheel-header">Days</span>
+            <span class="ios-wheel-header">Hours</span>
+            <span class="ios-wheel-header">Min</span>
+          </div>
+          <div class="ios-wheel-stage">
+            <div class="ios-wheel-highlight" aria-hidden="true"></div>
+            <div class="ios-wheel-col" id="durationWheelDays" data-unit="days" role="listbox" aria-label="Days"></div>
+            <div class="ios-wheel-col" id="durationWheelHours" data-unit="hours" role="listbox" aria-label="Hours"></div>
+            <div class="ios-wheel-col" id="durationWheelMinutes" data-unit="minutes" role="listbox" aria-label="Minutes"></div>
+          </div>
+          <div class="ios-duration-hint" id="durationPickerHint">Min: 5m · Max: 14d 23h 59m</div>
+          <div class="ios-confirm-modal-actions">
+            <button class="ios-confirm-btn" id="durationPickerCancelBtn" type="button">Cancel</button>
+            <button class="ios-confirm-btn is-primary" id="durationPickerSaveBtn" type="button">Done</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
     <div class="toast" id="toast"></div>
   </div>
 
@@ -6703,6 +7091,7 @@
         './tts.js',
         './stt.js',
         './chat.js',
+        './backup.js',
         './ui-feed.js',
         './ui-controls.js',
         './ui-inspector.js',

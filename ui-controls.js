@@ -34,7 +34,7 @@
     getActivePersona, getEffectiveAiHistoryAccess,
     clampDspBipolar20, clampDspCompressorPercent, normalizeVoicePreset,
     isVoiceDraftDirty,
-    formatUsd3, formatCompactInt, showToast, escapeHtml, isEditableTarget, clearWindowSelection
+    formatUsd3, formatCompactInt, formatAbsoluteChatDate, pluralChats, showToast, escapeHtml, isEditableTarget, clearWindowSelection
   } = core;
   /* ARCHIVED: Server speed clamp
   const { clampTtsServerSpeed } = core;
@@ -868,6 +868,8 @@
     state.openPopover = null;
     state.openInfoMsgId = null;
     popoverMenu.style.maxHeight = '';
+    popoverMenu.style.zIndex = '';
+    popoverBackdrop.style.zIndex = '';
     popoverMenu.classList.remove('open', 'drop-up', 'gemini-model-menu', 'selector-menu', 'info-popover');
     popoverBackdrop.classList.remove('visible');
     document.querySelectorAll('.gemini-model-trigger.open, .panel-select-btn.open, .audio-preset-btn.open, .audio-select-btn.open').forEach((el) => {
@@ -1068,6 +1070,11 @@
     closePopover();
     state.openPopover = type;
 
+    if (anchorEl && anchorEl.closest && anchorEl.closest('.drawer')) {
+      popoverBackdrop.style.zIndex = '84';
+      popoverMenu.style.zIndex = '86';
+    }
+
     if (type === 'model') {
       anchorEl.classList.add('open');
       popoverMenu.classList.add('gemini-model-menu');
@@ -1204,6 +1211,93 @@
         });
       });
     }
+    if (type === 'backupRestore') {
+      if (APP.backup && typeof APP.backup.isBusy === 'function' && APP.backup.isBusy()) {
+        closePopover();
+        return;
+      }
+      anchorEl.classList.add('open');
+      popoverMenu.classList.add('selector-menu');
+
+      const renderBackupRestoreList = (snapshots, isLoading) => {
+        let html = '<div class="mdd-list">';
+        if (isLoading) {
+          html += '<div class="mdd-status-row"><span>Загрузка бэкапов…</span></div>';
+        } else if (!Array.isArray(snapshots) || snapshots.length === 0) {
+          html += '<div class="mdd-status-row"><span>Нет локальных автобэкапов</span></div>';
+        } else {
+          snapshots.forEach((snap) => {
+            const dateText = snap.createdAt ? formatAbsoluteChatDate(new Date(snap.createdAt)) : snap.id;
+            const sizeText = APP.backup && typeof APP.backup.formatBytes === 'function'
+              ? APP.backup.formatBytes(snap.compressedBytes)
+              : '';
+            const metaParts = [];
+            if (sizeText) metaParts.push(sizeText);
+            metaParts.push(pluralChats(snap.chatCount || 0));
+            if (!snap.includesApiKeys) metaParts.push('без ключей');
+            if (snap.trimmedCount > 0) metaParts.push(`урезано: ${snap.trimmedCount}`);
+            html += `
+              <button class="model-opt has-sub" type="button" data-restore-snap="${escapeHtml(snap.id)}">
+                <span class="model-opt-text">
+                  <span class="model-opt-main">${escapeHtml(dateText)}</span>
+                  <span class="model-opt-sub">${escapeHtml(metaParts.join(' · '))}</span>
+                </span>
+              </button>`;
+          });
+        }
+        html += '<div class="ctx-sep" role="separator"></div>';
+        html += `
+          <button class="model-opt" type="button" id="popoverBackupLoadFileBtn">
+            <span>Load from file…</span>
+            <span class="mdd-flex-icon" aria-hidden="true">${ICONS.import || ''}</span>
+          </button>`;
+        html += '</div>';
+
+        popoverMenu.innerHTML = html;
+
+        popoverMenu.querySelectorAll('[data-restore-snap]').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            const snapId = btn.dataset.restoreSnap;
+            closePopover();
+            if (snapId && APP.backup && typeof APP.backup.restoreFromSnapshot === 'function') {
+              APP.backup.restoreFromSnapshot(snapId);
+            }
+          });
+        });
+
+        const loadFileBtn = document.getElementById('popoverBackupLoadFileBtn');
+        if (loadFileBtn) {
+          loadFileBtn.addEventListener('click', () => {
+            closePopover();
+            const fileInput = document.getElementById('backupFileInput');
+            if (fileInput) {
+              fileInput.value = '';
+              fileInput.click();
+            }
+          });
+        }
+      };
+
+      const popOpts = { align: 'right', dropUp: false, autoFlip: true, fixedWidth: 268 };
+      renderBackupRestoreList([], true);
+      positionPopover(anchorEl, popOpts);
+
+      if (APP.backup && typeof APP.backup.listSnapshots === 'function') {
+        APP.backup.listSnapshots().then((snaps) => {
+          if (state.openPopover !== 'backupRestore') return;
+          renderBackupRestoreList(snaps, false);
+          positionPopover(anchorEl, popOpts);
+        }).catch(() => {
+          if (state.openPopover !== 'backupRestore') return;
+          renderBackupRestoreList([], false);
+          positionPopover(anchorEl, popOpts);
+        });
+      } else {
+        renderBackupRestoreList([], false);
+        positionPopover(anchorEl, popOpts);
+      }
+    }
+
 
     if (type === 'tts') {
       anchorEl.classList.add('open');

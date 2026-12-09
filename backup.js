@@ -1,0 +1,893 @@
+(function (APP) {
+  'use strict';
+
+  const { state, core, bus } = APP;
+  const {
+    openDB, idbGet, idbGetAll, idbPut, idbDeleteMany, idbClear,
+    buildSettingsSnapshot, persistSettings, readNavState, flushPendingPersistence,
+    sanitizeChatForDB, sanitizeFolderForDB,
+    clampAutoBackupIntervalMin, clampAutoBackupMaxFiles,
+    showToast, formatAbsoluteChatDate, pluralChats, pluralFolders
+  } = core;
+
+  const BACKUP_SCHEMA = 'bossbucket-backup';
+  const BACKUP_VERSION = 1;
+  const APP_VERSION = '1.10';
+  const NAV_STORAGE_KEY = 'OpenRouterPWA_NavState_v1';
+
+  // Safe uncompressed payload budget for iOS Safari WebKit (~40 MB raw JSON -> compact gzip)
+  const SAFE_CAP_BYTES = 40 * 1024 * 1024;
+  const MEDIA_KINDS = new Set(['image', 'audio', 'video']);
+  const SCHEDULER_TICK_MS = 60 * 1000;
+
+  let backupBusy = false;
+  let schedulerTimer = null;
+  let startupCheckTimer = null;
+
+  const textEncoder = typeof TextEncoder !== 'undefined' ? new TextEncoder() : null;
+  const textDecoder = typeof TextDecoder !== 'undefined' ? new TextDecoder('utf-8') : null;
+
+  /* =========================================================================
+     FORMATTING HELPERS
+     ========================================================================= */
+  function formatBytes(bytes) {
+    const b = Math.max(0, Number(bytes) || 0);
+    if (b < 1024) return `${Math.round(b)} B`;
+    if (b < 1024 * 1024) return `${(b / 1024).toFixed(b < 10240 ? 1 : 0)} KB`;
+    if (b < 1024 * 1024 * 1024) return `${(b / (1024 * 1024)).toFixed(2)} MB`;
+    return `${(b / (1024 * 1024 * 1024)).toFixed(2)} GB`;
+  }
+
+  function formatIntervalLabel(totalMinutes) {
+    const clamped = clampAutoBackupIntervalMin(totalMinutes);
+    const d = Math.floor(clamped / 1440);
+    const h = Math.floor((clamped % 1440) / 60);
+    const m = clamped % 60;
+    if (d > 0) return `${d}d ${h}h ${m}m`;
+    if (h > 0) return `${h}h ${m}m`;
+    return `${m}m`;
+  }
+
+  function buildBackupFilename(date, isGzip) {
+    const d = date instanceof Date ? date : new Date(date || Date.now());
+    const yyyy = d.getFullYear();
+    const mo = String(d.getMonth() + 1).padStart(2, '0');
+    const dd = String(d.getDate()).padStart(2, '0');
+    const hh = String(d.getHours()).padStart(2, '0');
+    const mm = String(d.getMinutes()).padStart(2, '0');
+    return `bossbucket-backup-${yyyy}-${mo}-${dd}-${hh}${mm}.${isGzip ? 'bbk.gz' : 'bbk.json'}`;
+  }
+
+  function estimateUtf8Bytes(str) {
+    if (typeof str !== 'string' || !str.length) return 0;
+    // Fast exact path for long ASCII base64 data URLs without allocating temporary buffers
+    if (str.length >= 2048 && /^data:[a-z0-9.+-]+\/[a-z0-9.+-]+;base64,/i.test(str.slice(0, 96))) {
+      return str.length;
+    }
+    if (textEncoder) {
+      return textEncoder.encode(str).length;
+    }
+    return str.length * 2;
+  }
+
+  function estimateJsonBytes(obj) {
+    try {
+      return estimateUtf8Bytes(JSON.stringify(obj));
+    } catch (_) {
+      return 0;
+    }
+  }
+
+  /* =========================================================================
+     GZIP COMPRESSION / DECOMPRESSION (NATIVE STREAMS API + RAW JSON FALLBACK)
+     ========================================================================= */
+  function supportsNativeGzip() {
+    return typeof CompressionStream !== 'undefined' && typeof DecompressionStream !== 'undefined';
+  }
+
+  async function compressJsonString(jsonStr) {
+    const rawBytes = textEncoder ? textEncoder.encode(jsonStr) : new Uint8Array(0);
+    const rawLen = rawBytes.byteLength || jsonStr.length;
+
+    if (supportsNativeGzip() && typeof Response !== 'undefined') {
+      try {
+        const cs = new CompressionStream('gzip');
+        const stream = new Blob([rawBytes]).stream().pipeThrough(cs);
+        const ab = await new Response(stream).arrayBuffer();
+        const bytes = new Uint8Array(ab);
+        return { bytes, rawBytes: rawLen, compressedBytes: bytes.byteLength, gzip: true };
+      } catch (_) {}
+    }
+
+    return { bytes: rawBytes, rawBytes: rawLen, compressedBytes: rawBytes.byteLength, gzip: false };
+  }
+
+  async function decompressPayloadBytes(input) {
+    let bytes;
+    if (input instanceof Uint8Array) {
+      bytes = input;
+    } else if (input instanceof ArrayBuffer) {
+      bytes = new Uint8Array(input);
+    } else if (typeof Blob !== 'undefined' && input instanceof Blob) {
+      bytes = new Uint8Array(await input.arrayBuffer());
+    } else if (ArrayBuffer.isView(input)) {
+      bytes = new Uint8Array(input.buffer, input.byteOffset, input.byteLength);
+    } else {
+      throw new Error('Неверный формат данных бэкапа');
+    }
+
+    if (bytes.byteLength < 2) {
+      throw new Error('Файл бэкапа пустой или повреждён');
+    }
+
+    const isGzip = bytes[0] === 0x1f && bytes[1] === 0x8b;
+    if (isGzip) {
+      if (typeof DecompressionStream === 'undefined' || typeof Response === 'undefined') {
+        throw new Error('Браузер не поддерживает распаковку gzip');
+      }
+      const ds = new DecompressionStream('gzip');
+      const stream = new Blob([bytes]).stream().pipeThrough(ds);
+      const ab = await new Response(stream).arrayBuffer();
+      const plainBytes = new Uint8Array(ab);
+      return textDecoder ? textDecoder.decode(plainBytes) : new Response(plainBytes).text();
+    }
+
+    return textDecoder ? textDecoder.decode(bytes) : new Response(bytes).text();
+  }
+
+  /* =========================================================================
+     STORAGE SCAN & ZERO-COPY CAP PLANNER (TEXT / DOCS / MEDIA / VOICE SAMPLES)
+     ========================================================================= */
+  function scanCurrentStorage(includeApiKeys) {
+    const incKeys = includeApiKeys !== undefined ? Boolean(includeApiKeys) : (state.backupIncludeApiKeys !== false);
+    const settingsSnap = buildSettingsSnapshot();
+    if (!incKeys && settingsSnap.apiKeys) {
+      settingsSnap.apiKeys = { openrouter: '', customUrl: '', elevenlabs: '' };
+    }
+
+    let voiceSamplesBytes = 0;
+    const trimCandidates = [];
+
+    // Strip voice sample dataUrls from settings copy to measure pure text settings separately
+    const measurePresetSamples = (preset, scopeKey) => {
+      if (!preset || !Array.isArray(preset.samples)) return;
+      preset.samples.forEach((smp, sIdx) => {
+        if (!smp || typeof smp.dataUrl !== 'string' || !smp.dataUrl) return;
+        const sz = estimateUtf8Bytes(smp.dataUrl);
+        voiceSamplesBytes += sz;
+        trimCandidates.push({
+          tier: 3, // Last resort only if voice samples alone exceed cap
+          kind: 'voiceSample',
+          bytes: sz,
+          refKey: `vs:${scopeKey}:${sIdx}`
+        });
+      });
+    };
+
+    const strippedPresets = {};
+    Object.keys(settingsSnap.voicePresets || {}).forEach((k) => {
+      const vp = settingsSnap.voicePresets[k];
+      measurePresetSamples(vp, `p:${k}`);
+      if (vp && typeof vp === 'object') {
+        strippedPresets[k] = Object.assign({}, vp, {
+          samples: Array.isArray(vp.samples)
+            ? vp.samples.map((s) => ({ id: s.id, name: s.name, size: s.size }))
+            : []
+        });
+      }
+    });
+
+    measurePresetSamples(settingsSnap.voiceDraft, 'draft');
+    const strippedDraft = settingsSnap.voiceDraft && typeof settingsSnap.voiceDraft === 'object'
+      ? Object.assign({}, settingsSnap.voiceDraft, {
+          samples: Array.isArray(settingsSnap.voiceDraft.samples)
+            ? settingsSnap.voiceDraft.samples.map((s) => ({ id: s.id, name: s.name, size: s.size }))
+            : []
+        })
+      : null;
+
+    const settingsTextShell = Object.assign({}, settingsSnap, {
+      voicePresets: strippedPresets,
+      voiceDraft: strippedDraft
+    });
+
+    const foldersClean = (Array.isArray(state.folders) ? state.folders : [])
+      .map(sanitizeFolderForDB)
+      .filter(Boolean);
+
+    const cutoff24h = Date.now() - 24 * 60 * 60 * 1000;
+    const usage24h = (Array.isArray(state.usageLog) ? state.usageLog : [])
+      .filter((e) => e && typeof e.ts === 'number' && e.ts >= cutoff24h);
+
+    const navState = readNavState();
+
+    let textBytes =
+      estimateJsonBytes(settingsTextShell) +
+      estimateJsonBytes(foldersClean) +
+      estimateJsonBytes(usage24h) +
+      estimateJsonBytes(navState) +
+      estimateJsonBytes(state.modelCapsOverrides || {}) +
+      estimateJsonBytes(state.ttsFormatOverrides || {}) +
+      2048;
+
+    let docsBytes = 0;
+    let mediaBytes = 0;
+    let chatCount = 0;
+    let messageCount = 0;
+
+    const chats = Array.isArray(state.chats) ? state.chats : [];
+    for (let ci = 0; ci < chats.length; ci++) {
+      const chat = chats[ci];
+      if (!chat || !chat.id) continue;
+      chatCount += 1;
+
+      // Measure chat metadata excluding heavy payload blobs
+      textBytes += 180 +
+        estimateUtf8Bytes(chat.id) +
+        estimateUtf8Bytes(chat.title || '') +
+        estimateUtf8Bytes(chat.date || '') +
+        (chat.summary ? estimateJsonBytes(chat.summary) : 0) +
+        (chat.meta ? estimateJsonBytes(chat.meta) : 0);
+
+      const msgs = Array.isArray(chat.messages) ? chat.messages : [];
+      for (let mi = 0; mi < msgs.length; mi++) {
+        const m = msgs[mi];
+        if (!m) continue;
+        messageCount += 1;
+
+        textBytes += 140 +
+          estimateUtf8Bytes(m.id || '') +
+          estimateUtf8Bytes(m.text || '') +
+          estimateUtf8Bytes(m.plainText || '') +
+          estimateUtf8Bytes(m.html || '') +
+          (m.citations ? estimateJsonBytes(m.citations) : 0) +
+          (m.usage ? estimateJsonBytes(m.usage) : 0);
+
+        if (Array.isArray(m.attachments)) {
+          for (let ai = 0; ai < m.attachments.length; ai++) {
+            const att = m.attachments[ai];
+            if (!att) continue;
+            textBytes += 110 + estimateUtf8Bytes(att.name || '') + estimateUtf8Bytes(att.mimeType || '');
+
+            const isMedia = MEDIA_KINDS.has(att.kind);
+            const dataBytes = typeof att.dataUrl === 'string' ? estimateUtf8Bytes(att.dataUrl) : 0;
+            const thumbBytes = typeof att.thumbUrl === 'string' ? estimateUtf8Bytes(att.thumbUrl) : 0;
+            const textContentBytes = typeof att.textContent === 'string' ? estimateUtf8Bytes(att.textContent) : 0;
+            const payloadBytes = dataBytes + thumbBytes + textContentBytes;
+
+            if (payloadBytes > 0) {
+              if (isMedia) {
+                mediaBytes += payloadBytes;
+                trimCandidates.push({
+                  tier: 1,
+                  kind: 'media',
+                  bytes: payloadBytes,
+                  refKey: `att:${chat.id}:${m.id}:${ai}`
+                });
+              } else {
+                docsBytes += payloadBytes;
+                trimCandidates.push({
+                  tier: 2,
+                  kind: 'doc',
+                  bytes: payloadBytes,
+                  refKey: `att:${chat.id}:${m.id}:${ai}`
+                });
+              }
+            }
+          }
+        }
+
+        if (Array.isArray(m.images)) {
+          for (let ii = 0; ii < m.images.length; ii++) {
+            const img = m.images[ii];
+            if (!img || typeof img.url !== 'string') continue;
+            const urlBytes = estimateUtf8Bytes(img.url);
+            if (/^data:/i.test(img.url)) {
+              mediaBytes += urlBytes;
+              trimCandidates.push({
+                tier: 1,
+                kind: 'media',
+                bytes: urlBytes,
+                refKey: `img:${chat.id}:${m.id}:${ii}`
+              });
+            } else {
+              textBytes += urlBytes + 32;
+            }
+          }
+        }
+      }
+    }
+
+    const totalBytes = textBytes + docsBytes + mediaBytes + voiceSamplesBytes;
+    const overCap = totalBytes > SAFE_CAP_BYTES;
+
+    // Plan deterministic trimming: tier 1 (chat media) -> tier 2 (docs) -> tier 3 (voice samples), largest first
+    const trimSet = new Set();
+    let trimmedMediaCount = 0;
+    let trimmedDocCount = 0;
+    let trimmedVoiceSampleCount = 0;
+    let trimmedBytes = 0;
+    let estimatedFinalBytes = totalBytes;
+
+    if (overCap) {
+      trimCandidates.sort((a, b) => {
+        if (a.tier !== b.tier) return a.tier - b.tier;
+        return b.bytes - a.bytes;
+      });
+      for (let i = 0; i < trimCandidates.length && estimatedFinalBytes > SAFE_CAP_BYTES; i++) {
+        const cand = trimCandidates[i];
+        trimSet.add(cand.refKey);
+        estimatedFinalBytes = Math.max(0, estimatedFinalBytes - cand.bytes);
+        trimmedBytes += cand.bytes;
+        if (cand.kind === 'media') trimmedMediaCount += 1;
+        else if (cand.kind === 'doc') trimmedDocCount += 1;
+        else trimmedVoiceSampleCount += 1;
+      }
+    }
+
+    return {
+      textBytes,
+      docsBytes,
+      mediaBytes,
+      voiceSamplesBytes,
+      totalBytes,
+      safeCapBytes: SAFE_CAP_BYTES,
+      overCap,
+      chatCount,
+      folderCount: foldersClean.length,
+      messageCount,
+      trimSet,
+      trimEstimate: {
+        trimmedMediaCount,
+        trimmedDocCount,
+        trimmedVoiceSampleCount,
+        trimmedTotalCount: trimmedMediaCount + trimmedDocCount + trimmedVoiceSampleCount,
+        trimmedBytes,
+        estimatedFinalBytes
+      }
+    };
+  }
+
+  function analyzeStorage() {
+    const scan = scanCurrentStorage(state.backupIncludeApiKeys !== false);
+    return {
+      textBytes: scan.textBytes,
+      docsBytes: scan.docsBytes,
+      mediaBytes: scan.mediaBytes,
+      voiceSamplesBytes: scan.voiceSamplesBytes,
+      totalBytes: scan.totalBytes,
+      safeCapBytes: scan.safeCapBytes,
+      overCap: scan.overCap,
+      chatCount: scan.chatCount,
+      folderCount: scan.folderCount,
+      messageCount: scan.messageCount,
+      trimEstimate: scan.trimEstimate
+    };
+  }
+
+  /* =========================================================================
+     BACKUP PAYLOAD BUILDER (SELECTIVE CLONE — NEVER MUTATES LIVE STATE)
+     ========================================================================= */
+  function buildBackupPayload(includeApiKeys) {
+    const incKeys = includeApiKeys !== undefined ? Boolean(includeApiKeys) : (state.backupIncludeApiKeys !== false);
+    const scan = scanCurrentStorage(incKeys);
+    const trimSet = scan.trimSet;
+
+    const settingsSnap = buildSettingsSnapshot();
+    const clonedSettings = JSON.parse(JSON.stringify(settingsSnap));
+    if (!incKeys) {
+      clonedSettings.apiKeys = { openrouter: '', customUrl: '', elevenlabs: '' };
+    }
+
+    // Apply Tier 3 voice sample trims if ever needed
+    if (scan.trimEstimate.trimmedVoiceSampleCount > 0) {
+      Object.keys(clonedSettings.voicePresets || {}).forEach((k) => {
+        const vp = clonedSettings.voicePresets[k];
+        if (vp && Array.isArray(vp.samples)) {
+          vp.samples = vp.samples.filter((_, idx) => !trimSet.has(`vs:p:${k}:${idx}`));
+        }
+      });
+      if (clonedSettings.voiceDraft && Array.isArray(clonedSettings.voiceDraft.samples)) {
+        clonedSettings.voiceDraft.samples = clonedSettings.voiceDraft.samples.filter(
+          (_, idx) => !trimSet.has(`vs:draft:${idx}`)
+        );
+      }
+    }
+
+    const foldersClean = (Array.isArray(state.folders) ? state.folders : [])
+      .map(sanitizeFolderForDB)
+      .filter(Boolean);
+
+    const chatsOut = [];
+    const chats = Array.isArray(state.chats) ? state.chats : [];
+    for (let ci = 0; ci < chats.length; ci++) {
+      const chat = chats[ci];
+      if (!chat || !chat.id) continue;
+      const base = sanitizeChatForDB(chat);
+      const outMsgs = [];
+      const srcMsgs = Array.isArray(base.messages) ? base.messages : [];
+
+      for (let mi = 0; mi < srcMsgs.length; mi++) {
+        const m = srcMsgs[mi];
+        if (!m) continue;
+        const msgCopy = Object.assign({}, m);
+
+        if (Array.isArray(m.attachments) && m.attachments.length > 0) {
+          msgCopy.attachments = m.attachments.map((att, ai) => {
+            if (!att) return att;
+            const key = `att:${chat.id}:${m.id}:${ai}`;
+            if (!trimSet.has(key)) {
+              return Object.assign({}, att);
+            }
+            const trimmedAtt = {
+              id: att.id,
+              name: att.name,
+              kind: att.kind,
+              mimeType: att.mimeType,
+              size: att.size,
+              offloaded: true,
+              backupTrimmed: true
+            };
+            return trimmedAtt;
+          });
+        }
+
+        if (Array.isArray(m.images) && m.images.length > 0) {
+          const keptImgs = [];
+          for (let ii = 0; ii < m.images.length; ii++) {
+            const key = `img:${chat.id}:${m.id}:${ii}`;
+            if (!trimSet.has(key)) {
+              keptImgs.push(Object.assign({}, m.images[ii]));
+            }
+          }
+          msgCopy.images = keptImgs.length > 0 ? keptImgs : undefined;
+        }
+
+        outMsgs.push(msgCopy);
+      }
+
+      base.messages = outMsgs;
+      chatsOut.push(base);
+    }
+
+    const cutoff24h = Date.now() - 24 * 60 * 60 * 1000;
+    const usage24h = (Array.isArray(state.usageLog) ? state.usageLog : [])
+      .filter((e) => e && typeof e.ts === 'number' && e.ts >= cutoff24h);
+
+    const now = Date.now();
+    const payload = {
+      schema: BACKUP_SCHEMA,
+      version: BACKUP_VERSION,
+      appVersion: APP_VERSION,
+      createdAt: now,
+      includesApiKeys: incKeys,
+      trimmedCount: scan.trimEstimate.trimmedTotalCount,
+      settings: clonedSettings,
+      folders: foldersClean,
+      chats: chatsOut,
+      navState: readNavState(),
+      usageLog: usage24h,
+      rateLimitInfo: state.rateLimitInfo || null,
+      modelRateLimits: state.modelRateLimits || {},
+      modelCapsOverrides: state.modelCapsOverrides || {},
+      ttsFormatOverrides: state.ttsFormatOverrides || {},
+      creditsInfo: incKeys ? state.creditsInfo : null,
+      keyInfo: incKeys ? state.keyInfo : null
+    };
+
+    return {
+      payload,
+      meta: {
+        createdAt: now,
+        chatCount: chatsOut.length,
+        folderCount: foldersClean.length,
+        trimmedCount: scan.trimEstimate.trimmedTotalCount,
+        includesApiKeys: incKeys
+      }
+    };
+  }
+
+  /* =========================================================================
+     LOCAL SNAPSHOTS (INDEXEDDB `backups` STORE — RING BUFFER)
+     ========================================================================= */
+  async function listSnapshots() {
+    const all = await idbGetAll('backups');
+    if (!Array.isArray(all) || all.length === 0) return [];
+    all.sort((a, b) => (Number(b && b.createdAt) || 0) - (Number(a && a.createdAt) || 0));
+    return all
+      .filter((rec) => rec && rec.id)
+      .map((rec) => ({
+        id: rec.id,
+        createdAt: Number(rec.createdAt) || 0,
+        compressedBytes: Number(rec.compressedBytes) || 0,
+        rawBytes: Number(rec.rawBytes) || 0,
+        gzip: Boolean(rec.gzip),
+        trimmedCount: Number(rec.trimmedCount) || 0,
+        chatCount: Number(rec.chatCount) || 0,
+        folderCount: Number(rec.folderCount) || 0,
+        includesApiKeys: Boolean(rec.includesApiKeys)
+      }));
+  }
+
+  async function pruneSnapshotsToLimit(maxFilesOverride) {
+    const maxFiles = clampAutoBackupMaxFiles(
+      maxFilesOverride !== undefined ? maxFilesOverride : state.autoBackupMaxFiles
+    );
+    const list = await listSnapshots();
+    if (list.length <= maxFiles) return 0;
+    const toDelete = list.slice(maxFiles).map((r) => r.id);
+    await idbDeleteMany('backups', toDelete);
+    bus.emit('backups:updated');
+    return toDelete.length;
+  }
+
+  async function deleteSnapshot(snapshotId) {
+    if (!snapshotId) return false;
+    const ok = await idbDeleteMany('backups', [snapshotId]);
+    if (ok) bus.emit('backups:updated');
+    return ok;
+  }
+
+  async function runAutoBackup(opts = {}) {
+    if (backupBusy) return { ok: false, reason: 'busy' };
+    backupBusy = true;
+    try {
+      flushPendingPersistence();
+      const { payload, meta } = buildBackupPayload(state.backupIncludeApiKeys !== false);
+      const jsonStr = JSON.stringify(payload);
+      const packed = await compressJsonString(jsonStr);
+
+      const id = `snap-${meta.createdAt}-${Math.floor(Math.random() * 10000)}`;
+      const record = {
+        id,
+        createdAt: meta.createdAt,
+        compressedBytes: packed.compressedBytes,
+        rawBytes: packed.rawBytes,
+        gzip: packed.gzip,
+        trimmedCount: meta.trimmedCount,
+        chatCount: meta.chatCount,
+        folderCount: meta.folderCount,
+        includesApiKeys: meta.includesApiKeys,
+        payload: packed.bytes
+      };
+
+      const saved = await idbPut('backups', record);
+      if (!saved) {
+        throw new Error('Не удалось сохранить локальный снапшот в IndexedDB');
+      }
+
+      state.lastAutoBackupAt = meta.createdAt;
+      persistSettings(true);
+      await pruneSnapshotsToLimit(state.autoBackupMaxFiles);
+      bus.emit('backups:updated');
+
+      if (!opts.silent) {
+        showToast(`Автобэкап сохранён (${formatBytes(packed.compressedBytes)})`);
+      }
+      return { ok: true, id, compressedBytes: packed.compressedBytes, trimmedCount: meta.trimmedCount };
+    } catch (err) {
+      if (!opts.silent) {
+        showToast(err && err.message ? err.message : 'Ошибка автобэкапа');
+      }
+      return { ok: false, error: err };
+    } finally {
+      backupBusy = false;
+    }
+  }
+
+  async function maybeRunAutoBackup() {
+    if (!state.autoBackupEnabled) return false;
+    if (backupBusy || state.micState !== 'idle' || state.generatingMsgId) return false;
+
+    const intervalMs = clampAutoBackupIntervalMin(state.autoBackupIntervalMin) * 60 * 1000;
+    const lastAt = Number(state.lastAutoBackupAt) || 0;
+    const now = Date.now();
+
+    if (lastAt > 0 && (now - lastAt) < intervalMs) {
+      return false;
+    }
+
+    const res = await runAutoBackup({ silent: true });
+    return Boolean(res && res.ok);
+  }
+
+  /* =========================================================================
+     MANUAL FILE EXPORT (SHARE SHEET ON iOS / SAVE DIALOG ON DESKTOP)
+     Does NOT insert into local IndexedDB snapshots list.
+     ========================================================================= */
+  async function createManualBackupFile() {
+    if (backupBusy) return { ok: false, reason: 'busy' };
+    backupBusy = true;
+    try {
+      flushPendingPersistence();
+      const { payload, meta } = buildBackupPayload(state.backupIncludeApiKeys !== false);
+      const jsonStr = JSON.stringify(payload);
+      const packed = await compressJsonString(jsonStr);
+
+      const mime = packed.gzip ? 'application/gzip' : 'application/json';
+      const filename = buildBackupFilename(new Date(meta.createdAt), packed.gzip);
+      const blob = new Blob([packed.bytes], { type: mime });
+
+      const ua = navigator.userAgent || '';
+      const isIOS = /iPad|iPhone|iPod/i.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+      const isMobileTouch = isIOS || /Android/i.test(ua);
+
+      let shared = false;
+      if (isMobileTouch && typeof navigator.share === 'function' && typeof File !== 'undefined') {
+        try {
+          const fileObj = new File([blob], filename, { type: mime });
+          const canShare = typeof navigator.canShare !== 'function' || navigator.canShare({ files: [fileObj] });
+          if (canShare) {
+            await navigator.share({
+              files: [fileObj],
+              title: filename
+            });
+            shared = true;
+          }
+        } catch (shareErr) {
+          if (shareErr && shareErr.name === 'AbortError') {
+            return { ok: false, canceled: true };
+          }
+          // Fall through to anchor download if share failed (e.g., NotAllowedError after heavy gzip)
+        }
+      }
+
+      if (!shared) {
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = filename;
+        a.style.display = 'none';
+        document.body.appendChild(a);
+        a.click();
+        setTimeout(() => {
+          try { document.body.removeChild(a); } catch (_) {}
+          try { URL.revokeObjectURL(url); } catch (_) {}
+        }, 4000);
+      }
+
+      const trimNote = meta.trimmedCount > 0 ? ` · урезано вложений: ${meta.trimmedCount}` : '';
+      showToast(`Бэкап готов (${formatBytes(packed.compressedBytes)}${trimNote})`);
+      return { ok: true, filename, compressedBytes: packed.compressedBytes, trimmedCount: meta.trimmedCount };
+    } catch (err) {
+      showToast(err && err.message ? err.message : 'Ошибка создания бэкапа');
+      return { ok: false, error: err };
+    } finally {
+      backupBusy = false;
+    }
+  }
+
+  /* =========================================================================
+     RESTORE ENGINE (SNAPSHOT OR UPLOADED FILE -> CONFIRM -> FULL OVERWRITE)
+     ========================================================================= */
+  function validateBackupPayload(parsed) {
+    if (!parsed || typeof parsed !== 'object') {
+      throw new Error('Файл не содержит корректного объекта бэкапа');
+    }
+    if (parsed.schema !== BACKUP_SCHEMA) {
+      throw new Error('Неподдерживаемый формат файла (ожидается бэкап bossbucket)');
+    }
+    if (!parsed.settings || typeof parsed.settings !== 'object') {
+      throw new Error('В бэкапе отсутствуют настройки приложения');
+    }
+    if (!Array.isArray(parsed.chats)) {
+      throw new Error('В бэкапе отсутствует список чатов');
+    }
+    return parsed;
+  }
+
+  async function writeRestoredChatsBulk(chats) {
+    const db = await openDB();
+    return new Promise((resolve, reject) => {
+      const tx = db.transaction('chats', 'readwrite');
+      const store = tx.objectStore('chats');
+      store.clear();
+      chats.forEach((c) => {
+        if (c && c.id) store.put(sanitizeChatForDB(c));
+      });
+      tx.oncomplete = () => resolve(true);
+      tx.onerror = () => reject(tx.error || new Error('Ошибка записи чатов'));
+    });
+  }
+
+  async function applyBackupPayload(payload) {
+    if (APP.tts && typeof APP.tts.stop === 'function') APP.tts.stop();
+    if (APP.chat && typeof APP.chat.abort === 'function') APP.chat.abort(false, true);
+
+    const restoredSettings = JSON.parse(JSON.stringify(payload.settings));
+    const includesKeys = payload.includesApiKeys !== false;
+
+    if (!includesKeys) {
+      // Preserve current device's API keys when restoring a keyless backup
+      restoredSettings.apiKeys = {
+        openrouter: (state.apiKeys && state.apiKeys.openrouter) || '',
+        customUrl: (state.apiKeys && state.apiKeys.customUrl) || '',
+        elevenlabs: (state.apiKeys && state.apiKeys.elevenlabs) || ''
+      };
+    } else if (!restoredSettings.apiKeys || typeof restoredSettings.apiKeys !== 'object') {
+      restoredSettings.apiKeys = { openrouter: '', customUrl: '', elevenlabs: '' };
+    }
+
+    const restoredFolders = (Array.isArray(payload.folders) ? payload.folders : [])
+      .map(sanitizeFolderForDB)
+      .filter(Boolean);
+
+    const restoredChats = (Array.isArray(payload.chats) ? payload.chats : [])
+      .filter((c) => c && typeof c === 'object' && c.id)
+      .map(sanitizeChatForDB);
+
+    // Prune imported usage log to the last 24h; older usage will naturally refresh from OpenRouter on boot
+    const cutoff24h = Date.now() - 24 * 60 * 60 * 1000;
+    const restoredUsageLog = (Array.isArray(payload.usageLog) ? payload.usageLog : [])
+      .filter((e) => e && typeof e.ts === 'number' && e.ts >= cutoff24h);
+
+    // Clear ephemeral TTS cache & overwrite chats atomically
+    await idbClear('ttsCache');
+    await writeRestoredChatsBulk(restoredChats);
+
+    // Write KV stores
+    await idbPut('kv', { key: 'settings', value: restoredSettings });
+    await idbPut('kv', { key: 'folders', value: restoredFolders });
+    await idbPut('kv', { key: 'usageLog', value: restoredUsageLog });
+
+    if (payload.rateLimitInfo && typeof payload.rateLimitInfo === 'object') {
+      await idbPut('kv', { key: 'rateLimitInfo', value: payload.rateLimitInfo });
+    }
+    if (payload.modelRateLimits && typeof payload.modelRateLimits === 'object') {
+      await idbPut('kv', { key: 'modelRateLimits', value: payload.modelRateLimits });
+    }
+    if (payload.modelCapsOverrides && typeof payload.modelCapsOverrides === 'object') {
+      await idbPut('kv', { key: 'modelCapsOverrides', value: payload.modelCapsOverrides });
+    }
+    if (payload.ttsFormatOverrides && typeof payload.ttsFormatOverrides === 'object') {
+      await idbPut('kv', { key: 'ttsFormatOverrides', value: payload.ttsFormatOverrides });
+    }
+    if (includesKeys && payload.creditsInfo && typeof payload.creditsInfo === 'object') {
+      await idbPut('kv', { key: 'creditsInfo', value: payload.creditsInfo });
+    }
+    if (includesKeys && payload.keyInfo && typeof payload.keyInfo === 'object') {
+      await idbPut('kv', { key: 'keyInfo', value: payload.keyInfo });
+    }
+
+    // Restore synchronous nav state (active chat, scroll offsets, expanded folders)
+    try {
+      if (window.localStorage) {
+        const nav = payload.navState && typeof payload.navState === 'object' ? payload.navState : {};
+        const validChatIds = new Set(restoredChats.map((c) => c.id));
+        const validFolderIds = new Set(restoredFolders.map((f) => f.id));
+
+        const nextActiveChat = (typeof nav.activeChatId === 'string' && validChatIds.has(nav.activeChatId))
+          ? nav.activeChatId
+          : (typeof restoredSettings.activeChatId === 'string' && validChatIds.has(restoredSettings.activeChatId)
+              ? restoredSettings.activeChatId
+              : (restoredChats[0] ? restoredChats[0].id : null));
+
+        const cleanScroll = {};
+        if (nav.scrollByChatId && typeof nav.scrollByChatId === 'object') {
+          Object.keys(nav.scrollByChatId).forEach((k) => {
+            if (!validChatIds.has(k)) return;
+            const v = Number(nav.scrollByChatId[k]);
+            if (Number.isFinite(v) && v >= 0) cleanScroll[k] = Math.round(v);
+          });
+        }
+
+        const cleanExpanded = Array.isArray(nav.expandedFolderIds)
+          ? nav.expandedFolderIds.filter((fid) => typeof fid === 'string' && validFolderIds.has(fid))
+          : [];
+
+        window.localStorage.setItem(NAV_STORAGE_KEY, JSON.stringify({
+          activeChatId: nextActiveChat,
+          scrollByChatId: cleanScroll,
+          expandedFolderIds: cleanExpanded
+        }));
+      }
+    } catch (_) {}
+  }
+
+  async function confirmAndRestorePayload(payload, sourceLabel) {
+    const chatCount = Array.isArray(payload.chats) ? payload.chats.length : 0;
+    const folderCount = Array.isArray(payload.folders) ? payload.folders.length : 0;
+    const dateStr = payload.createdAt ? formatAbsoluteChatDate(new Date(payload.createdAt)) : '';
+    const keysNote = payload.includesApiKeys !== false
+      ? 'API-ключи будут восстановлены из бэкапа.'
+      : 'API-ключи не включены — текущие ключи сохранятся.';
+
+    const parts = [];
+    if (sourceLabel) parts.push(sourceLabel);
+    if (dateStr) parts.push(`от ${dateStr}`);
+    const head = parts.join(' ');
+    const counts = `${pluralChats(chatCount)}, ${pluralFolders(folderCount)}`;
+    const message = `Восстановить данные (${head ? head + ' · ' : ''}${counts})? Текущие чаты и настройки будут заменены. ${keysNote}`;
+
+    if (APP.modal && typeof APP.modal.openConfirm === 'function') {
+      const ok = await APP.modal.openConfirm({
+        title: 'Restore Backup?',
+        message,
+        confirmLabel: 'Восстановить',
+        cancelLabel: 'Отмена',
+        danger: true
+      });
+      if (!ok) return { ok: false, canceled: true };
+    }
+
+    await applyBackupPayload(payload);
+    showToast('Бэкап восстановлен, перезагрузка…');
+    setTimeout(() => {
+      try { window.location.reload(); } catch (_) {}
+    }, 280);
+    return { ok: true };
+  }
+
+  async function restoreFromSnapshot(snapshotId) {
+    if (backupBusy || !snapshotId) return { ok: false };
+    backupBusy = true;
+    try {
+      const rec = await idbGet('backups', snapshotId);
+      if (!rec || !rec.payload) {
+        showToast('Локальный бэкап не найден');
+        return { ok: false };
+      }
+      const jsonStr = await decompressPayloadBytes(rec.payload);
+      const parsed = validateBackupPayload(JSON.parse(jsonStr));
+      return await confirmAndRestorePayload(parsed, 'Автобэкап');
+    } catch (err) {
+      showToast(err && err.message ? err.message : 'Ошибка восстановления бэкапа');
+      return { ok: false, error: err };
+    } finally {
+      backupBusy = false;
+    }
+  }
+
+  async function restoreFromFile(file) {
+    if (backupBusy || !file) return { ok: false };
+    backupBusy = true;
+    try {
+      const ab = await file.arrayBuffer();
+      const jsonStr = await decompressPayloadBytes(ab);
+      const parsed = validateBackupPayload(JSON.parse(jsonStr));
+      const cleanName = String(file.name || 'Файл').slice(0, 48);
+      return await confirmAndRestorePayload(parsed, cleanName);
+    } catch (err) {
+      showToast(err && err.message ? err.message : 'Не удалось прочитать файл бэкапа');
+      return { ok: false, error: err };
+    } finally {
+      backupBusy = false;
+    }
+  }
+
+  /* =========================================================================
+     AUTO-BACKUP SCHEDULER
+     ========================================================================= */
+  function startScheduler() {
+    clearTimeout(startupCheckTimer);
+    clearInterval(schedulerTimer);
+
+    startupCheckTimer = setTimeout(() => {
+      startupCheckTimer = null;
+      maybeRunAutoBackup();
+    }, 4000);
+
+    schedulerTimer = setInterval(() => {
+      if (document.visibilityState === 'visible') {
+        maybeRunAutoBackup();
+      }
+    }, SCHEDULER_TICK_MS);
+  }
+
+  APP.backup = {
+    SAFE_CAP_BYTES,
+    formatBytes,
+    formatIntervalLabel,
+    analyzeStorage,
+    createManualBackupFile,
+    runAutoBackup,
+    maybeRunAutoBackup,
+    listSnapshots,
+    deleteSnapshot,
+    pruneSnapshotsToLimit,
+    restoreFromSnapshot,
+    restoreFromFile,
+    startScheduler,
+    isBusy: () => backupBusy
+  };
+})(window.APP = window.APP || {});

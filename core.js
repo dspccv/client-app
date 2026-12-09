@@ -29,7 +29,7 @@
      CONSTANTS & CATALOGS (STEP 4.9: FILE UPLOADS + RECORD-TO-SEND + AI IMAGES & LINKS)
      ========================================================================= */
   const DB_NAME = 'OpenRouterPWA_DB';
-  const DB_VERSION = 2;
+  const DB_VERSION = 3;
   const OPENROUTER_API_BASE = 'https://openrouter.ai/api/v1';
 
   const ALL_THINKING_LEVELS = [
@@ -703,6 +703,25 @@
     return 'read_write';
   }
 
+  const BACKUP_MIN_INTERVAL_MIN = 5;
+  const BACKUP_MAX_INTERVAL_MIN = 14 * 1440 + 23 * 60 + 59; // 14d 23h 59m
+  const BACKUP_DEFAULT_INTERVAL_MIN = 1440; // 1d 0h 0m
+  const BACKUP_MIN_MAX_FILES = 1;
+  const BACKUP_MAX_MAX_FILES = 20;
+  const BACKUP_DEFAULT_MAX_FILES = 5;
+
+  function clampAutoBackupIntervalMin(v) {
+    const n = Number(v);
+    if (!Number.isFinite(n)) return BACKUP_DEFAULT_INTERVAL_MIN;
+    return Math.max(BACKUP_MIN_INTERVAL_MIN, Math.min(BACKUP_MAX_INTERVAL_MIN, Math.round(n)));
+  }
+
+  function clampAutoBackupMaxFiles(v) {
+    const n = Number(v);
+    if (!Number.isFinite(n)) return BACKUP_DEFAULT_MAX_FILES;
+    return Math.max(BACKUP_MIN_MAX_FILES, Math.min(BACKUP_MAX_MAX_FILES, Math.round(n)));
+  }
+
   function normalizePersona(raw, fallbackAccess = 'read_write') {
     const src = raw && typeof raw === 'object' ? raw : {};
     const fbAccess = normalizeAiHistoryAccess(fallbackAccess);
@@ -996,6 +1015,9 @@
         if (!db.objectStoreNames.contains('ttsCache')) {
           db.createObjectStore('ttsCache', { keyPath: 'key' });
         }
+        if (!db.objectStoreNames.contains('backups')) {
+          db.createObjectStore('backups', { keyPath: 'id' });
+        }
       };
       req.onsuccess = () => resolve(req.result);
       req.onerror = () => reject(req.error || new Error('IndexedDB open error'));
@@ -1053,6 +1075,20 @@
         const tx = db.transaction(storeName, 'readwrite');
         const store = tx.objectStore(storeName);
         keys.forEach((k) => store.delete(k));
+        tx.oncomplete = () => resolve(true);
+        tx.onerror = () => reject(tx.error);
+      });
+    } catch (_) {
+      return false;
+    }
+  }
+
+  async function idbClear(storeName) {
+    try {
+      const db = await openDB();
+      return await new Promise((resolve, reject) => {
+        const tx = db.transaction(storeName, 'readwrite');
+        tx.objectStore(storeName).clear();
         tx.oncomplete = () => resolve(true);
         tx.onerror = () => reject(tx.error);
       });
@@ -1144,6 +1180,13 @@
     balanceError: '',
     balanceAccordionOpen: false,
     statsTickTimer: null,
+
+    autoBackupEnabled: false,
+    autoBackupIntervalMin: BACKUP_DEFAULT_INTERVAL_MIN,
+    autoBackupMaxFiles: BACKUP_DEFAULT_MAX_FILES,
+    backupIncludeApiKeys: true,
+    lastAutoBackupAt: 0,
+    backupAccordionOpen: false,
 
     ttsVoicesByModel: {},
     ttsFormatsByModel: {},
@@ -1241,7 +1284,14 @@
       voiceDraft: state.voiceDraft,
       activePersonaIndex: state.activePersonaIndex,
       personas: state.personas,
-      personaDraft: state.personaDraft
+      personaDraft: state.personaDraft,
+      autoBackupEnabled: Boolean(state.autoBackupEnabled),
+      autoBackupIntervalMin: clampAutoBackupIntervalMin(state.autoBackupIntervalMin),
+      autoBackupMaxFiles: clampAutoBackupMaxFiles(state.autoBackupMaxFiles),
+      backupIncludeApiKeys: state.backupIncludeApiKeys !== false,
+      lastAutoBackupAt: typeof state.lastAutoBackupAt === 'number' && Number.isFinite(state.lastAutoBackupAt) && state.lastAutoBackupAt > 0
+        ? Math.floor(state.lastAutoBackupAt)
+        : 0
     };
   }
 
@@ -2244,6 +2294,8 @@
 
   const cfg = {
     DB_NAME, DB_VERSION, OPENROUTER_API_BASE,
+    BACKUP_MIN_INTERVAL_MIN, BACKUP_MAX_INTERVAL_MIN, BACKUP_DEFAULT_INTERVAL_MIN,
+    BACKUP_MIN_MAX_FILES, BACKUP_MAX_MAX_FILES, BACKUP_DEFAULT_MAX_FILES,
     ALL_THINKING_LEVELS, FALLBACK_GEMINI_MODELS, AI_HISTORY_ACCESS_OPTIONS,
     TTS_MODELS, TTS_PROFILES, ELEVEN_BYOK_MODEL_ID, TTS_SAMPLING_DEFAULTS,
     STT_MODELS, MORPH_MODES,
@@ -2261,14 +2313,14 @@
   APP.dom = dom;
   APP.cfg = cfg;
   APP.core = {
-    openDB, idbGet, idbGetAll, idbPut, idbDeleteMany,
+    openDB, idbGet, idbGetAll, idbPut, idbDeleteMany, idbClear,
     buildSettingsSnapshot, persistSettings, readNavState, saveNavState, recordChatScrollPosition, flushPendingPersistence, sanitizeChatForDB, persistChat, sanitizeFolderForDB, persistFolders,
     pruneUsageLog24h, recordUsageEntry, normalizeResetTimestampMs, captureRateLimitHeaders,
     getTtsProfile, isElevenTtsTagsSupported, getTtsTagMode, ttsModelSupportsTagPack,
     createDefaultTagPack, normalizeTagPack, parseStageTagsInput, getTagPackSignature,
     getDefaultTagPackForTts, isBuiltinDefaultTagPack, parseTagPack, formatTagPackForLlm,
     clampTtsServerSpeed, clampTtsTemperature, clampTtsTopP, clampTtsTopK,
-    normalizeTtsSeed, normalizeAiHistoryAccess, normalizePersona, isPersonaDraftDirty, getActivePersona, getEffectiveAiHistoryAccess, clampDspBipolar20, clampDspCompressorPercent, normalizeVoiceSamples, normalizeVoicePreset, isVoiceDraftDirty,
+    normalizeTtsSeed, normalizeAiHistoryAccess, clampAutoBackupIntervalMin, clampAutoBackupMaxFiles, normalizePersona, isPersonaDraftDirty, getActivePersona, getEffectiveAiHistoryAccess, clampDspBipolar20, clampDspCompressorPercent, normalizeVoiceSamples, normalizeVoicePreset, isVoiceDraftDirty,
     ttsModelSupportsSamplingParams, getActiveTtsSamplingParams, formatTtsSamplingKey,
     formatUsd3, formatCompactInt,
     clearWindowSelection, isEditableTarget,

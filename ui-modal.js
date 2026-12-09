@@ -83,11 +83,21 @@
   const confirmMessageEl = document.getElementById('confirmDialogMessage');
   const confirmCancelBtn = document.getElementById('confirmDialogCancelBtn');
   const confirmConfirmBtn = document.getElementById('confirmDialogConfirmBtn');
+  const durationBackdropEl = document.getElementById('durationPickerBackdrop');
+  const durationModalEl = document.getElementById('durationPickerModal');
+  const durationTitleEl = document.getElementById('durationPickerTitle');
+  const durationWheelDays = document.getElementById('durationWheelDays');
+  const durationWheelHours = document.getElementById('durationWheelHours');
+  const durationWheelMinutes = document.getElementById('durationWheelMinutes');
+  const durationHintEl = document.getElementById('durationPickerHint');
+  const durationCancelBtn = document.getElementById('durationPickerCancelBtn');
+  const durationSaveBtn = document.getElementById('durationPickerSaveBtn');
   const toastEl = document.getElementById('toast');
 
   let activeSession = null;
   let activeColorSession = null;
   let activeConfirmSession = null;
+  let activeDurationSession = null;
   let copyFeedbackTimer = null;
   let vvListenerBound = false;
   let syncTimers = [];
@@ -529,7 +539,35 @@
     }
   }
 
+  function finishDurationSession(result) {
+    if (!activeDurationSession) return;
+    const session = activeDurationSession;
+    activeDurationSession = null;
+
+    if (session.snapTimer) clearTimeout(session.snapTimer);
+    if (session.rafId) cancelAnimationFrame(session.rafId);
+
+    setBackgroundInert(false);
+
+    if (durationBackdropEl) {
+      durationBackdropEl.classList.remove('visible');
+      durationBackdropEl.setAttribute('aria-hidden', 'true');
+    }
+    if (durationModalEl) {
+      durationModalEl.classList.remove('open');
+      durationModalEl.setAttribute('aria-hidden', 'true');
+    }
+
+    if (typeof session.resolve === 'function') {
+      session.resolve(result);
+    }
+  }
+
   function close() {
+    if (activeDurationSession) {
+      finishDurationSession(null);
+      return;
+    }
     if (activeConfirmSession) {
       finishConfirmSession(false);
       return;
@@ -557,7 +595,7 @@
   }
 
   function isOpen() {
-    return Boolean(activeSession || activeColorSession || activeConfirmSession);
+    return Boolean(activeSession || activeColorSession || activeConfirmSession || activeDurationSession);
   }
 
   function openConfirm(opts) {
@@ -566,6 +604,9 @@
       return Promise.resolve(false);
     }
 
+    if (activeDurationSession) {
+      finishDurationSession(null);
+    }
     if (activeSession) {
       finishSession(null);
     }
@@ -613,6 +654,9 @@
       return Promise.resolve(null);
     }
 
+    if (activeDurationSession) {
+      finishDurationSession(null);
+    }
     if (activeConfirmSession) {
       finishConfirmSession(false);
     }
@@ -705,12 +749,195 @@
     });
   }
 
+  const WHEEL_ITEM_H_FALLBACK = 42;
+  let durationWheelsBuiltMaxDays = -1;
+
+  function getWheelItemHeight(colEl) {
+    if (!colEl) return WHEEL_ITEM_H_FALLBACK;
+    const first = colEl.querySelector('.ios-wheel-item');
+    if (first && first.offsetHeight > 0) return first.offsetHeight;
+    return WHEEL_ITEM_H_FALLBACK;
+  }
+
+  function populateWheelColumn(colEl, minVal, maxVal) {
+    if (!colEl) return;
+    colEl.innerHTML = '';
+    const frag = document.createDocumentFragment();
+    for (let v = minVal; v <= maxVal; v++) {
+      const item = document.createElement('div');
+      item.className = 'ios-wheel-item';
+      item.setAttribute('role', 'option');
+      item.setAttribute('aria-selected', 'false');
+      item.dataset.val = String(v);
+      item.textContent = String(v);
+      frag.appendChild(item);
+    }
+    colEl.appendChild(frag);
+  }
+
+  function ensureDurationWheelsBuilt(maxDays) {
+    if (durationWheelsBuiltMaxDays === maxDays) return;
+    durationWheelsBuiltMaxDays = maxDays;
+    populateWheelColumn(durationWheelDays, 0, maxDays);
+    populateWheelColumn(durationWheelHours, 0, 23);
+    populateWheelColumn(durationWheelMinutes, 0, 59);
+  }
+
+  function readWheelIndex(colEl, maxVal) {
+    if (!colEl) return 0;
+    const h = getWheelItemHeight(colEl);
+    const idx = Math.round(colEl.scrollTop / h);
+    return Math.max(0, Math.min(maxVal, idx));
+  }
+
+  function setWheelValue(colEl, val, smooth) {
+    if (!colEl) return;
+    const h = getWheelItemHeight(colEl);
+    const targetTop = Math.max(0, val * h);
+    if (smooth && typeof colEl.scrollTo === 'function') {
+      try {
+        colEl.scrollTo({ top: targetTop, behavior: 'smooth' });
+      } catch (_) {
+        colEl.scrollTop = targetTop;
+      }
+    } else {
+      colEl.scrollTop = targetTop;
+    }
+  }
+
+  function highlightWheelSelection(colEl, selectedVal) {
+    if (!colEl) return;
+    const items = colEl.children;
+    for (let i = 0; i < items.length; i++) {
+      const isSel = i === selectedVal;
+      items[i].classList.toggle('is-selected', isSel);
+      items[i].setAttribute('aria-selected', String(isSel));
+    }
+  }
+
+  function formatDurationSummary(days, hours, minutes) {
+    const parts = [];
+    if (days > 0) parts.push(`${days}d`);
+    if (hours > 0 || days > 0) parts.push(`${hours}h`);
+    parts.push(`${minutes}m`);
+    return parts.join(' ');
+  }
+
+  function syncDurationWheelsState(enforceMinSnap) {
+    if (!activeDurationSession) return;
+    const s = activeDurationSession;
+    const d = readWheelIndex(durationWheelDays, s.maxDays);
+    const h = readWheelIndex(durationWheelHours, 23);
+    let m = readWheelIndex(durationWheelMinutes, 59);
+
+    const changed = d !== s.days || h !== s.hours || m !== s.minutes;
+    if (changed && s.initialized && navigator.vibrate) {
+      try { navigator.vibrate(5); } catch (_) {}
+    }
+
+    const total = d * 1440 + h * 60 + m;
+    if (enforceMinSnap && total < s.minMinutes) {
+      m = Math.min(59, s.minMinutes);
+      setWheelValue(durationWheelMinutes, m, true);
+    }
+
+    s.days = d;
+    s.hours = h;
+    s.minutes = m;
+
+    highlightWheelSelection(durationWheelDays, d);
+    highlightWheelSelection(durationWheelHours, h);
+    highlightWheelSelection(durationWheelMinutes, m);
+
+    if (durationHintEl) {
+      const effTotal = d * 1440 + h * 60 + m;
+      if (effTotal < s.minMinutes) {
+        durationHintEl.textContent = `Min interval: ${s.minMinutes}m`;
+      } else {
+        durationHintEl.textContent = `Every ${formatDurationSummary(d, h, m)}`;
+      }
+    }
+  }
+
+  function openDurationPicker(opts) {
+    const o = opts && typeof opts === 'object' ? opts : {};
+    if (!durationModalEl || !durationBackdropEl || !durationWheelDays || !durationWheelHours || !durationWheelMinutes) {
+      return Promise.resolve(null);
+    }
+
+    if (activeConfirmSession) finishConfirmSession(false);
+    if (activeColorSession) finishColorSession(null);
+    if (activeSession) finishSession(null);
+    if (activeDurationSession) finishDurationSession(null);
+    if (typeof clearWindowSelection === 'function') {
+      clearWindowSelection();
+    }
+
+    const title = typeof o.title === 'string' && o.title.trim() ? o.title.trim() : 'Backup Interval';
+    const maxDays = Number.isFinite(Number(o.maxDays)) ? Math.max(1, Math.min(30, Math.floor(Number(o.maxDays)))) : 14;
+    const minMinutes = Number.isFinite(Number(o.minMinutes)) ? Math.max(1, Math.min(59, Math.floor(Number(o.minMinutes)))) : 5;
+    const maxTotal = maxDays * 1440 + 23 * 60 + 59;
+    const rawVal = Number(o.value);
+    const clampedTotal = Number.isFinite(rawVal)
+      ? Math.max(minMinutes, Math.min(maxTotal, Math.round(rawVal)))
+      : 1440;
+
+    const initDays = Math.floor(clampedTotal / 1440);
+    const initHours = Math.floor((clampedTotal % 1440) / 60);
+    const initMinutes = clampedTotal % 60;
+
+    if (durationTitleEl) durationTitleEl.textContent = title;
+    if (durationCancelBtn) durationCancelBtn.textContent = (typeof o.cancelLabel === 'string' && o.cancelLabel.trim()) ? o.cancelLabel.trim() : 'Cancel';
+    if (durationSaveBtn) durationSaveBtn.textContent = (typeof o.saveLabel === 'string' && o.saveLabel.trim()) ? o.saveLabel.trim() : 'Done';
+
+    ensureDurationWheelsBuilt(maxDays);
+
+    return new Promise((resolve) => {
+      activeDurationSession = {
+        days: initDays,
+        hours: initHours,
+        minutes: initMinutes,
+        minMinutes,
+        maxDays,
+        maxTotal,
+        initialized: false,
+        rafId: null,
+        snapTimer: null,
+        resolve
+      };
+
+      setBackgroundInert(true, [durationBackdropEl, durationModalEl]);
+      durationBackdropEl.classList.add('visible');
+      durationBackdropEl.setAttribute('aria-hidden', 'false');
+      durationModalEl.classList.add('open');
+      durationModalEl.setAttribute('aria-hidden', 'false');
+
+      // Apply initial scroll positions after layout is visible
+      setWheelValue(durationWheelDays, initDays, false);
+      setWheelValue(durationWheelHours, initHours, false);
+      setWheelValue(durationWheelMinutes, initMinutes, false);
+      syncDurationWheelsState(false);
+
+      requestAnimationFrame(() => {
+        if (!activeDurationSession) return;
+        setWheelValue(durationWheelDays, initDays, false);
+        setWheelValue(durationWheelHours, initHours, false);
+        setWheelValue(durationWheelMinutes, initMinutes, false);
+        syncDurationWheelsState(false);
+        activeDurationSession.initialized = true;
+      });
+    });
+  }
+
   function openTextEditor(opts) {
     const o = opts && typeof opts === 'object' ? opts : {};
     if (!modalEl || !backdropEl || !inputEl || !textareaEl) {
       return Promise.resolve(null);
     }
 
+    if (activeDurationSession) {
+      finishDurationSession(null);
+    }
     if (activeConfirmSession) {
       finishConfirmSession(false);
     }
@@ -971,6 +1198,54 @@
       finishConfirmSession(true);
     });
   }
+  if (durationBackdropEl) {
+    durationBackdropEl.addEventListener('click', () => finishDurationSession(null));
+  }
+  if (durationCancelBtn) {
+    durationCancelBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      finishDurationSession(null);
+    });
+  }
+  if (durationSaveBtn) {
+    durationSaveBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      if (!activeDurationSession) return;
+      syncDurationWheelsState(false);
+      const s = activeDurationSession;
+      const total = Math.max(s.minMinutes, Math.min(s.maxTotal, s.days * 1440 + s.hours * 60 + s.minutes));
+      finishDurationSession(total);
+    });
+  }
+  [durationWheelDays, durationWheelHours, durationWheelMinutes].forEach((colEl) => {
+    if (!colEl) return;
+    colEl.addEventListener('scroll', () => {
+      if (!activeDurationSession) return;
+      if (!activeDurationSession.rafId) {
+        activeDurationSession.rafId = requestAnimationFrame(() => {
+          if (!activeDurationSession) return;
+          activeDurationSession.rafId = null;
+          syncDurationWheelsState(false);
+        });
+      }
+      clearTimeout(activeDurationSession.snapTimer);
+      activeDurationSession.snapTimer = setTimeout(() => {
+        if (!activeDurationSession) return;
+        activeDurationSession.snapTimer = null;
+        syncDurationWheelsState(true);
+      }, 150);
+    }, { passive: true });
+
+    colEl.addEventListener('click', (e) => {
+      if (!activeDurationSession) return;
+      const item = e.target && e.target.closest ? e.target.closest('.ios-wheel-item') : null;
+      if (!item || !colEl.contains(item)) return;
+      const val = Number(item.dataset.val);
+      if (Number.isFinite(val)) {
+        setWheelValue(colEl, val, true);
+      }
+    });
+  });
   if (saveBtn) {
     saveBtn.addEventListener('click', (e) => {
       e.stopPropagation();
@@ -1045,7 +1320,7 @@
   });
 
   document.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape' && (activeSession || activeColorSession || activeConfirmSession)) {
+    if (e.key === 'Escape' && (activeSession || activeColorSession || activeConfirmSession || activeDurationSession)) {
       e.preventDefault();
       e.stopPropagation();
       close();
@@ -1066,6 +1341,7 @@
     openTextEditor,
     openColorPicker,
     openConfirm,
+    openDurationPicker,
     close,
     isOpen
   };
