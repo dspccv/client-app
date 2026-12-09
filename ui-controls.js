@@ -1790,10 +1790,12 @@
       } else if (state.editingMsgId) {
         APP.chat.cancelEdit();
       } else if (!state.renamingChatId) {
-        if (APP.feed && APP.feed.isPreviewOpen && APP.feed.isPreviewOpen()) {
-          APP.feed.closePreview();
-        } else if (APP.history && APP.history.isOpen && APP.history.isOpen()) {
-          APP.history.close();
+        if (APP.history && APP.history.isOpen && APP.history.isOpen()) {
+          if (APP.feed && APP.feed.isPreviewOpen && APP.feed.isPreviewOpen()) {
+            APP.feed.closePreview();
+          } else {
+            APP.history.close();
+          }
         } else if (APP.drawer && APP.drawer.isOpen && APP.drawer.isOpen()) {
           APP.drawer.close();
         }

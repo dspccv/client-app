@@ -366,9 +366,6 @@
       if (state.micState !== 'idle') return;
       APP.ui.closePopover();
       APP.ui.setBottomPanel(null);
-      if (APP.feed && typeof APP.feed.closePreview === 'function') {
-        APP.feed.closePreview();
-      }
       state.editingMsgId = null;
       state.editingMsgDraft = '';
       APP.tts.stop();
@@ -489,7 +486,6 @@
       normalizeFoldersTree();
     }
     clearPendingChatTap();
-    closeChatPreviewIfOpen();
     clearAllSelections();
     state.renamingChatId = null;
     fabActionsExpanded = false;
@@ -502,6 +498,9 @@
     setHistoryFabExpanded(false, { silent: true });
 
     renderChatList();
+    if (isChatPreviewOpen() && APP.feed && typeof APP.feed.refreshPreview === 'function') {
+      APP.feed.refreshPreview();
+    }
     if (historyPanelScroll) {
       void historyPanelScroll.scrollHeight;
     }
@@ -509,7 +508,6 @@
 
   function closeHistory() {
     clearPendingChatTap();
-    closeChatPreviewIfOpen();
     flushFolderAnim(true);
     cancelDndSession();
     endDragSelect();
@@ -532,7 +530,7 @@
       if (dnd.active || dnd.settling) return;
       clearPendingChatTap();
       if (isChatPreviewOpen()) {
-        closeChatPreviewIfOpen();
+        closeHistory();
         return;
       }
       if (fabActionsExpanded) {
@@ -596,9 +594,13 @@
 
   if (historyFabDeleteBtn) {
     historyFabDeleteBtn.addEventListener('click', async () => {
-      if (state.micState !== 'idle' || getTotalSelectedCount() === 0) return;
+      if (state.micState !== 'idle') return;
       clearPendingChatTap();
-      closeChatPreviewIfOpen();
+      if (isChatPreviewOpen()) {
+        closeChatPreviewIfOpen();
+        return;
+      }
+      if (getTotalSelectedCount() === 0) return;
 
       const selectedFolders = Array.from(state.selectedFolderIds).map(findFolderById).filter(Boolean);
       const selectedChats = Array.from(state.selectedChatIds).map(findChatById).filter(Boolean);
@@ -704,7 +706,10 @@
     historyFabRenameBtn.addEventListener('click', async () => {
       if (state.micState !== 'idle') return;
       clearPendingChatTap();
-      closeChatPreviewIfOpen();
+      if (isChatPreviewOpen()) {
+        closeChatPreviewIfOpen();
+        return;
+      }
       const selected = getSelectedEntriesInOrder();
       if (!canRenameSelected(selected) || !APP.modal || typeof APP.modal.openTextEditor !== 'function') return;
 
@@ -777,7 +782,10 @@
     historyFabPinBtn.addEventListener('click', () => {
       if (state.micState !== 'idle') return;
       clearPendingChatTap();
-      closeChatPreviewIfOpen();
+      if (isChatPreviewOpen()) {
+        closeChatPreviewIfOpen();
+        return;
+      }
       const selected = getSelectedEntriesInOrder();
       if (selected.length === 0) return;
 
@@ -812,7 +820,10 @@
     historyFabColorBtn.addEventListener('click', async () => {
       if (state.micState !== 'idle') return;
       clearPendingChatTap();
-      closeChatPreviewIfOpen();
+      if (isChatPreviewOpen()) {
+        closeChatPreviewIfOpen();
+        return;
+      }
       const selected = getSelectedEntriesInOrder();
       if (selected.length === 0 || !APP.modal || typeof APP.modal.openColorPicker !== 'function') return;
 
@@ -943,7 +954,10 @@
     historyFabDuplicateBtn.addEventListener('click', () => {
       if (state.micState !== 'idle') return;
       clearPendingChatTap();
-      closeChatPreviewIfOpen();
+      if (isChatPreviewOpen()) {
+        closeChatPreviewIfOpen();
+        return;
+      }
       const selected = filterTopLevelEntries(getSelectedEntriesInOrder());
       if (selected.length === 0) return;
 
