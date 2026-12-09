@@ -60,6 +60,7 @@
   const historyPanelScrollEl = document.getElementById('historyPanelScroll');
   const topHeaderEl = document.getElementById('topHeader');
   const chatPreviewPanelEl = document.getElementById('chatPreviewPanel');
+  const chatPreviewHeaderEl = chatPreviewPanelEl ? chatPreviewPanelEl.querySelector('.chat-preview-header') : null;
   const chatPreviewFabClusterEl = document.getElementById('chatPreviewFabCluster');
   const audioPanelFabCluster = document.getElementById('audioPanelFabCluster');
   const personaPanelFabCluster = document.getElementById('personaPanelFabCluster');
@@ -286,11 +287,11 @@
     const refBottom = shellRect.height > 0 ? shellRect.bottom : fullH;
     const refTop = shellRect.height > 0 ? shellRect.top : 0;
 
-    let previewTop = Math.max(12, Math.ceil(getTopSafeInsetPx()) + 58);
+    let previewTop = Math.max(12, Math.ceil(getTopSafeInsetPx()) + 54);
     if (topHeaderEl) {
       const hdrRect = topHeaderEl.getBoundingClientRect();
       if (hdrRect.height > 0) {
-        previewTop = Math.max(12, Math.round(hdrRect.bottom - refTop + 4));
+        previewTop = Math.max(12, Math.round(hdrRect.bottom - refTop));
       }
     }
 
@@ -310,18 +311,22 @@
     }
 
     if (chatPreviewPanelEl) {
+      const previewHdrH = chatPreviewHeaderEl ? chatPreviewHeaderEl.getBoundingClientRect().height : 0;
+      const headerThird = previewHdrH > 0 ? Math.max(14, Math.round(previewHdrH / 3)) : 18;
       const dockRect = bottomDock ? bottomDock.getBoundingClientRect() : null;
       const dockTopFromShell = dockRect && dockRect.height > 0
         ? Math.round(dockRect.top - refTop)
         : Math.round(fullH - fabBottom);
-      const availAboveDock = Math.max(120, dockTopFromShell - previewTop - 14);
+      const availAboveDock = Math.max(112, dockTopFromShell - previewTop - headerThird - 14);
       const desiredH = kbOverlayActive
-        ? Math.min(Math.round(fullH * 0.36), availAboveDock)
-        : Math.min(Math.round(availAboveDock * 0.52), Math.round(fullH * 0.38));
+        ? Math.min(Math.round(fullH * 0.31), availAboveDock)
+        : Math.min(Math.round(availAboveDock * 0.47), Math.round(fullH * 0.34));
+      const finalH = Math.max(112, desiredH);
 
-      chatPreviewPanelEl.style.setProperty('--preview-top', `${previewTop}px`);
-      chatPreviewPanelEl.style.setProperty('--preview-height', `${Math.max(120, desiredH)}px`);
-      chatPreviewPanelEl.style.setProperty('--preview-max-h', `${availAboveDock}px`);
+      appShell.style.setProperty('--preview-top', `${previewTop}px`);
+      appShell.style.setProperty('--preview-height', `${finalH}px`);
+      appShell.style.setProperty('--preview-max-h', `${availAboveDock}px`);
+      appShell.style.setProperty('--preview-header-third', `${headerThird}px`);
     }
   }
 
@@ -705,11 +710,9 @@
 
   function updateScrollBottomBtn() {
     const distFromBottom = chatFeed.scrollHeight - chatFeed.scrollTop - chatFeed.clientHeight;
-    const previewOpen = Boolean(APP.feed && typeof APP.feed.isPreviewOpen === 'function' && APP.feed.isPreviewOpen());
     const shouldShow =
       distFromBottom > 70 &&
       !state.activeBottomPanel &&
-      !previewOpen &&
       state.micState === 'idle';
     if (shouldShow !== lastScrollBtnVisible) {
       lastScrollBtnVisible = shouldShow;

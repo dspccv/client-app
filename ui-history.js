@@ -2739,11 +2739,13 @@
           closeHistory();
           return;
         }
+        const activeChat = findChatById(state.activeChatId);
+        const isActiveChatEmpty = !activeChat || !Array.isArray(activeChat.messages) || activeChat.messages.length === 0;
         closeHistory();
-        if (APP.feed && typeof APP.feed.openPreview === 'function') {
-          APP.feed.openPreview(item.id);
-        } else {
+        if (isActiveChatEmpty || !APP.feed || typeof APP.feed.openPreview !== 'function') {
           activateChat(item.id);
+        } else {
+          APP.feed.openPreview(item.id);
         }
       });
 

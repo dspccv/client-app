@@ -329,6 +329,26 @@
       width: 100%;
     }
 
+    .top-header::after {
+      content: "";
+      position: absolute;
+      left: 0;
+      right: 0;
+      top: 100%;
+      height: 0;
+      background-color: var(--bg);
+      pointer-events: none;
+      opacity: 0;
+      transition:
+        height 0.22s cubic-bezier(0.22, 1, 0.36, 1),
+        opacity 0.18s ease;
+    }
+
+    body.chat-preview-open .top-header::after {
+      height: calc(var(--preview-height, 32dvh) + var(--preview-header-third, 18px));
+      opacity: 1;
+    }
+
     .header-left,
     .header-right {
       display: flex;
@@ -1205,23 +1225,18 @@
     /* ==========================================================================
        3B. MINIMALIST CHAT PREVIEW OVERLAY & FLOATING ACTION CLUSTER
        ========================================================================== */
-    body.chat-preview-open .scroll-bottom-btn {
-      opacity: 0 !important;
-      pointer-events: none !important;
-    }
-
     .chat-preview-panel {
       position: absolute;
-      top: var(--preview-top, calc(max(10px, var(--safe-top)) + 68px));
+      top: var(--preview-top, calc(max(10px, var(--safe-top)) + 64px));
       left: 16px;
       right: 16px;
-      height: var(--preview-height, 40%);
-      max-height: var(--preview-max-h, calc(100% - var(--preview-top, 78px) - var(--feed-bottom, 180px) - 24px));
-      min-height: 148px;
-      z-index: 25;
-      background-color: var(--bg-drawer-input);
+      height: var(--preview-height, 32dvh);
+      max-height: var(--preview-max-h, calc(100% - var(--preview-top, 74px) - var(--feed-bottom, 180px) - 32px));
+      min-height: 128px;
+      z-index: 32;
+      background-color: var(--menu-bg);
       border-radius: var(--radius-card);
-      box-shadow: 0 18px 44px rgba(0, 0, 0, 0.84);
+      padding-bottom: var(--preview-header-third, 18px);
       display: flex;
       flex-direction: column;
       overflow: hidden;
@@ -1233,6 +1248,32 @@
         opacity 0.18s ease,
         transform 0.22s cubic-bezier(0.22, 1, 0.36, 1),
         visibility 0s linear 0.22s;
+    }
+
+    .chat-preview-panel::after {
+      content: "";
+      position: absolute;
+      left: 0;
+      right: 0;
+      bottom: 0;
+      height: calc(var(--preview-header-third, 18px) + 36px);
+      z-index: 2;
+      pointer-events: none;
+      background: linear-gradient(
+        to bottom,
+        rgba(30, 31, 36, 0) 0px,
+        rgba(30, 31, 36, 0.018) 3.6px,
+        rgba(30, 31, 36, 0.072) 7.2px,
+        rgba(30, 31, 36, 0.165) 10.8px,
+        rgba(30, 31, 36, 0.295) 14.4px,
+        rgba(30, 31, 36, 0.455) 18px,
+        rgba(30, 31, 36, 0.625) 21.6px,
+        rgba(30, 31, 36, 0.780) 25.2px,
+        rgba(30, 31, 36, 0.900) 28.8px,
+        rgba(30, 31, 36, 0.972) 32.4px,
+        #1e1f24 36px,
+        #1e1f24 100%
+      );
     }
 
     .chat-preview-panel.open {
@@ -1256,7 +1297,7 @@
       justify-content: center;
       gap: 2px;
       text-align: center;
-      background-color: var(--bg-drawer-input);
+      background-color: var(--menu-bg);
     }
 
     .chat-preview-header::after {
@@ -1266,7 +1307,7 @@
       right: 16px;
       bottom: 0;
       height: 1px;
-      background-color: var(--menu-bg);
+      background-color: var(--surface-composer);
       pointer-events: none;
     }
 
@@ -1297,7 +1338,7 @@
       -webkit-overflow-scrolling: touch;
       overscroll-behavior-y: contain;
       touch-action: pan-y;
-      padding: 12px 14px 16px;
+      padding: 12px 14px 36px;
       display: flex;
       flex-direction: column;
       gap: 14px;
@@ -1342,7 +1383,7 @@
       --fab-offset: 78px;
       z-index: 52;
       right: 55px;
-      bottom: calc(var(--preview-fab-bottom, calc(max(49px, calc(var(--safe-bottom) + 23px)) + 138px)) + 4px);
+      bottom: calc(var(--preview-fab-bottom, calc(max(49px, calc(var(--safe-bottom) + 23px)) + 138px)) + 16.5px);
       opacity: 0;
       visibility: hidden;
       pointer-events: none;

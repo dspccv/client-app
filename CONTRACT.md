@@ -59,7 +59,7 @@ Exports (`APP.feed`): `render(scroll?, opts?)`, `patchStreaming(msg)`, `schedule
 DOM owned: `#chatFeed`, `#attachFileInput`, `#attachTray`, `#imgLightbox`, `#chatPreviewPanel`, `#chatPreviewTitle`, `#chatPreviewFeed`, `#chatPreviewFabCluster`, `#chatPreviewSwitchBtn`, `#closeChatPreviewBtn`.
 
 ## ui-controls.js
-Role: хедер, оверлей-клавиатура iOS (`syncViewport` с поддержкой `#drawer`, `#historyDrawer` и геометрии `#chatPreviewPanel`/`#chatPreviewFabCluster`), scroll-to-bottom (скрыт при открытом превью), авто-расширение композера, поповеры (вкл. `•••` и `backupRestore` с динамическим поднятием z-index поверх `.drawer`), общий хелпер `.fab-cluster`, полноэкранные `#audioPanel` и `#personaPanel` (с взаимным закрытием `#drawer` и `#historyDrawer`), `Escape` (вкл. закрытие превью).
+Role: хедер, оверлей-клавиатура iOS (`syncViewport` с поддержкой `#drawer`, `#historyDrawer` и геометрии `#chatPreviewPanel`/`#chatPreviewFabCluster`), scroll-to-bottom, авто-расширение композера, поповеры (вкл. `•••` и `backupRestore` с динамическим поднятием z-index поверх `.drawer`), общий хелпер `.fab-cluster`, полноэкранные `#audioPanel` и `#personaPanel` (с взаимным закрытием `#drawer` и `#historyDrawer`), `Escape` (вкл. закрытие превью).
 Exports (`APP.ui`): `syncHeader()`, `syncAudioPanel()`, `syncTtsSamplingDisabled()`, `syncPersona()`, `syncSendButton()`, `updateComposerLayout()`, `syncViewport()`, `syncFloatingPanelsPosition()`, `updateScrollBottomBtn()`, `setBottomPanel(name|null)`, `openPopover(type, anchor, payload?)`, `closePopover()`, `confirm(opts)`, `isKbOpen()`, `isEditScrollAnimating()`, `cancelEditScroll(clearPad?)`, `renderModelDropdown()`.
 Bus in: `'models:updated'`, `'mic:starting'`.
 
@@ -75,7 +75,7 @@ DOM owned: `#drawer`, `#drawerPanelScroll`, `#apiAccordionBtn`, `#apiAccordionCo
 Bus in: `'balance:updated'`, `'models:updated'`, `'backups:updated'`.
 
 ## ui-history.js
-Role: полноэкранное меню истории чатов `#historyDrawer` (взаимное закрытие с `#drawer`), плоское дерево папок и чатов (бесфоновые папки `#282a32`, окраска `.has-color`/`.is-dark-color`, каскадная FLIP-анимация, `.is-folder-tail`), клик по неактивному чату открывает превью через `APP.feed.openPreview()` без смены `activeChatId` (переключение через `activateChat`), кнопки `#historyNewFolderBtn`/`#historyNewChatBtn` и `#btn-new-chat`, свайп-выделение, `#historyFabCluster` (`fan-left`: `Delete`/`Duplicate`/`Rename`, `Pin`, `Color`), press-and-hold drag-and-drop.
+Role: полноэкранное меню истории чатов `#historyDrawer` (взаимное закрытие с `#drawer`), плоское дерево папок и чатов (бесфоновые папки `#282a32`, окраска `.has-color`/`.is-dark-color`, каскадная FLIP-анимация, `.is-folder-tail`), клик по неактивному чату открывает превью через `APP.feed.openPreview()` без смены `activeChatId`, а при пустом активном чате сразу переключает через `activateChat`, кнопки `#historyNewFolderBtn`/`#historyNewChatBtn` и `#btn-new-chat`, свайп-выделение, `#historyFabCluster` (`fan-left`: `Delete`/`Duplicate`/`Rename`, `Pin`, `Color`), press-and-hold drag-and-drop.
 Exports (`APP.history`): `open()`, `close()`, `isOpen()`, `renderChatList()`, `activateChat(chatId)`.
 DOM owned: `#historyDrawer`, `#historyPanelScroll`, `#historyNewFolderBtn`, `#historyNewChatBtn`, `#selectAllBtn`, `#deselectAllBtn`, `#chatList`, `#historyFabCluster`, `#historyFabPinBtn`, `#historyFabColorBtn`, `#historyFabRenameBtn`, `#historyFabDuplicateBtn`, `#historyFabDeleteBtn`, `#closeHistoryBtn`, `#btn-history`, `#btn-new-chat`.
 
