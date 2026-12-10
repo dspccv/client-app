@@ -4263,6 +4263,54 @@
       stroke: var(--pill-light-text);
     }
 
+    .chat-item.is-hidden,
+    .chat-item.is-hidden.active,
+    .chat-item.is-hidden.selected,
+    .chat-item.is-hidden.has-color,
+    .chat-item.is-hidden.has-color.active,
+    .chat-item.is-hidden.has-color.selected,
+    .chat-item.is-hidden.is-folder,
+    .chat-item.is-hidden.is-folder.active,
+    .chat-item.is-hidden.is-folder.selected,
+    .chat-item.is-hidden.is-folder.has-color,
+    .chat-item.is-hidden.is-folder.has-color.active,
+    .chat-item.is-hidden.is-folder.has-color.selected {
+      background-color: var(--bg);
+      box-shadow: none;
+    }
+
+    .chat-item.is-hidden::before {
+      opacity: 0 !important;
+    }
+
+    .chat-item.is-hidden .chat-item-main,
+    .chat-item.is-hidden .chat-pin-indicator {
+      opacity: 0;
+    }
+
+    .chat-item.is-hidden .ios-checkbox,
+    .chat-item.is-hidden.has-color .ios-checkbox,
+    .chat-item.is-hidden.has-color.is-dark-color .ios-checkbox {
+      background-color: var(--bg-checkbox-off);
+    }
+
+    .chat-item.is-hidden.selected .ios-checkbox,
+    .chat-item.is-hidden.has-color.selected .ios-checkbox,
+    .chat-item.is-hidden.has-color.is-dark-color.selected .ios-checkbox {
+      background-color: var(--pill-light-bg);
+    }
+
+    .chat-item.is-hidden.selected .ios-checkbox svg,
+    .chat-item.is-hidden.has-color.selected .ios-checkbox svg,
+    .chat-item.is-hidden.has-color.is-dark-color.selected .ios-checkbox svg {
+      stroke: var(--pill-light-text);
+    }
+
+    #historyDrawer.is-eyedropper-mode,
+    #historyDrawer.is-eyedropper-mode .chat-item {
+      cursor: crosshair;
+    }
+
     .chat-item-main {
       flex: 1;
       min-width: 0;
@@ -4534,8 +4582,8 @@
         opacity 0.2s ease;
     }
 
-    .dnd-drag-ghost.is-folder-ghost .chat-item,
-    .dnd-drag-ghost .chat-item:not(.has-color):not(.active):not(.selected) {
+    .dnd-drag-ghost.is-folder-ghost .chat-item:not(.is-hidden),
+    .dnd-drag-ghost .chat-item:not(.has-color):not(.active):not(.selected):not(.is-hidden) {
       background-color: #121317 !important;
     }
 
@@ -5152,6 +5200,62 @@
       width: 13px;
       height: 13px;
       stroke-width: 2.8;
+    }
+
+    .ios-color-tools {
+      display: flex;
+      align-items: center;
+      justify-content: flex-end;
+      gap: 6px;
+      width: 100%;
+      padding: 0 10px;
+      pointer-events: none;
+    }
+
+    .ios-color-tool-btn {
+      position: relative;
+      width: calc((100% - 33px) / 12);
+      aspect-ratio: 1 / 1;
+      border-radius: 5px;
+      background-color: var(--menu-dark);
+      color: var(--menu-active-text);
+      box-shadow: 0 6px 18px rgba(0, 0, 0, 0.45);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      pointer-events: none;
+      transition: transform 0.1s ease, background-color 0.14s ease, color 0.14s ease;
+    }
+
+    .ios-color-tool-btn::after {
+      content: "";
+      position: absolute;
+      inset: -6px -2px;
+    }
+
+    .ios-color-modal.open .ios-color-tool-btn {
+      pointer-events: auto;
+    }
+
+    .ios-color-tool-btn:active {
+      transform: scale(0.86);
+      background-color: var(--surface-composer);
+    }
+
+    .ios-color-tool-btn.is-active {
+      background-color: var(--surface-composer);
+      color: var(--text-bright);
+    }
+
+    .ios-color-tool-btn svg {
+      width: 14px;
+      height: 14px;
+      stroke: currentColor;
+      fill: none;
+      stroke-width: 1.9;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+      pointer-events: none;
     }
 
     .ios-color-modal-fab {
@@ -7452,6 +7556,10 @@
         </div>
         <div class="ios-color-modal-card is-extra">
           <div class="ios-color-extra-grid" id="colorPickerExtraGrid" role="listbox" aria-label="Extended colors"></div>
+        </div>
+        <div class="ios-color-tools" id="colorPickerTools">
+          <button class="ios-color-tool-btn" id="colorPickerEyedropperBtn" type="button" aria-label="Pick color from list" title="Pick color"></button>
+          <button class="ios-color-tool-btn" id="colorPickerHideBtn" type="button" aria-label="Hide selected" title="Hide"></button>
         </div>
       </div>
     </div>

@@ -1429,6 +1429,7 @@
       pinned: Boolean(chat.pinned),
       folderId: typeof chat.folderId === 'string' && chat.folderId.trim() ? chat.folderId.trim() : null,
       color: typeof chat.color === 'string' && chat.color.trim() ? chat.color.trim().slice(0, 32) : null,
+      hidden: Boolean(chat.hidden),
       meta: chat.meta && typeof chat.meta === 'object' ? chat.meta : undefined,
       lastApiAt: typeof chat.lastApiAt === 'number' && Number.isFinite(chat.lastApiAt) && chat.lastApiAt > 0 ? chat.lastApiAt : undefined,
       summary: cleanSummary,
@@ -1471,6 +1472,7 @@
       parentId,
       pinned: Boolean(folder.pinned),
       color: typeof folder.color === 'string' && folder.color.trim() ? folder.color.trim().slice(0, 32) : null,
+      hidden: Boolean(folder.hidden),
       order: typeof folder.order === 'number' && Number.isFinite(folder.order) ? folder.order : 0,
       updatedAt: typeof folder.updatedAt === 'number' && Number.isFinite(folder.updatedAt) && folder.updatedAt > 0
         ? folder.updatedAt
@@ -1563,6 +1565,9 @@
     pushpin: '<svg viewBox="0 0 24 24"><path d="M12 17v5"></path><path d="M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z"></path></svg>',
     folder: '<svg viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4.2a2 2 0 0 1 1.5.68L12.1 7H19a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7z"></path></svg>',
     folderOpen: '<svg viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4.2a2 2 0 0 1 1.5.68L12.1 7H19a2 2 0 0 1 2 2v1.5H7.2a2 2 0 0 0-1.92 1.44L3.5 18"></path><path d="M3.4 18.2A1.5 1.5 0 0 0 4.85 20h13.5a2 2 0 0 0 1.93-1.48l1.62-6A1.5 1.5 0 0 0 20.45 10.5H7.2a2 2 0 0 0-1.92 1.44l-1.88 6.26z"></path></svg>',
+    eyedropper: '<svg viewBox="0 0 24 24"><path d="M2 22l1-1h3l9-9"></path><path d="M3 21v-3l9-9"></path><path d="M15 6l3.4-3.4a2.1 2.1 0 1 1 3 3L18 9l.4.4a2.1 2.1 0 1 1-3 3l-3.8-3.8a2.1 2.1 0 1 1 3-3l.4.4z"></path></svg>',
+    eye: '<svg viewBox="0 0 24 24"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path><circle cx="12" cy="12" r="3"></circle></svg>',
+    eyeOff: '<svg viewBox="0 0 24 24"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94"></path><path d="M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19"></path><path d="M14.12 14.12a3 3 0 1 1-4.24-4.24"></path><line x1="1" y1="1" x2="23" y2="23"></line></svg>',
     micIdle: '<rect x="9" y="2" width="6" height="12" rx="3"></rect><path d="M5 10a7 7 0 0 0 14 0"></path><line x1="12" y1="19" x2="12" y2="22"></line>',
     micStop: '<rect x="7" y="7" width="10" height="10" rx="2.4" fill="currentColor" stroke="none"></rect>',
     micSpinner: '<circle cx="12" cy="12" r="8.5" stroke="currentColor" stroke-width="2.3" stroke-opacity="0.22" fill="none"></circle><path d="M12 3.5a8.5 8.5 0 0 1 8.5 8.5" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" fill="none"></path>'
@@ -1928,6 +1933,7 @@
       pinned: Boolean(o.pinned),
       folderId: typeof o.folderId === 'string' && o.folderId.trim() ? o.folderId.trim() : null,
       color: typeof o.color === 'string' && o.color.trim() ? o.color.trim().slice(0, 32) : null,
+      hidden: Boolean(o.hidden),
       order,
       messages: Array.isArray(o.messages) ? o.messages : []
     };
@@ -1948,6 +1954,7 @@
       parentId: typeof o.parentId === 'string' && o.parentId.trim() ? o.parentId.trim() : null,
       pinned: Boolean(o.pinned),
       color: typeof o.color === 'string' && o.color.trim() ? o.color.trim().slice(0, 32) : null,
+      hidden: Boolean(o.hidden),
       order,
       updatedAt: typeof o.updatedAt === 'number' && Number.isFinite(o.updatedAt) && o.updatedAt > 0 ? o.updatedAt : now
     };

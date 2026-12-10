@@ -11,6 +11,13 @@
   const FALLBACK_COPY_ICON = '<svg viewBox="0 0 24 24"><rect x="9" y="9" width="13" height="13" rx="2.5"></rect><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path></svg>';
   const FALLBACK_PASTE_ICON = '<svg viewBox="0 0 24 24"><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"></path><rect x="8" y="2" width="8" height="4" rx="1" ry="1"></rect></svg>';
   const FALLBACK_CHECK_ICON = '<svg viewBox="0 0 24 24"><polyline points="20 6 9 17 4 12"></polyline></svg>';
+  const FALLBACK_EYEDROPPER_ICON = '<svg viewBox="0 0 24 24"><path d="M2 22l1-1h3l9-9"></path><path d="M3 21v-3l9-9"></path><path d="M15 6l3.4-3.4a2.1 2.1 0 1 1 3 3L18 9l.4.4a2.1 2.1 0 1 1-3 3l-3.8-3.8a2.1 2.1 0 1 1 3-3l.4.4z"></path></svg>';
+  const FALLBACK_EYE_ICON = '<svg viewBox="0 0 24 24"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path><circle cx="12" cy="12" r="3"></circle></svg>';
+  const FALLBACK_EYE_OFF_ICON = '<svg viewBox="0 0 24 24"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94"></path><path d="M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19"></path><path d="M14.12 14.12a3 3 0 1 1-4.24-4.24"></path><line x1="1" y1="1" x2="23" y2="23"></line></svg>';
+
+  const COLOR_PICKER_ACTION_EYEDROPPER = '__eyedropper__';
+  const COLOR_PICKER_ACTION_HIDE = '__hide__';
+  const COLOR_PICKER_ACTION_UNHIDE = '__unhide__';
 
   const DEFAULT_TITLE = 'Edit Text';
   const FIELD_TITLES = Object.freeze({
@@ -75,6 +82,9 @@
   const colorTitleEl = document.getElementById('colorPickerTitle');
   const colorGridEl = document.getElementById('colorPickerGrid');
   const colorExtraGridEl = document.getElementById('colorPickerExtraGrid');
+  const colorToolsEl = document.getElementById('colorPickerTools');
+  const colorEyedropperBtn = document.getElementById('colorPickerEyedropperBtn');
+  const colorHideBtn = document.getElementById('colorPickerHideBtn');
   const colorFabClusterEl = document.getElementById('colorPickerFabCluster');
   const colorCloseBtn = document.getElementById('colorPickerCloseBtn');
   const confirmBackdropEl = document.getElementById('confirmDialogBackdrop');
@@ -109,6 +119,7 @@
   if (clearBtn) clearBtn.innerHTML = FALLBACK_CLEAR_ICON;
   if (copyBtn) copyBtn.innerHTML = ICONS.copy || FALLBACK_COPY_ICON;
   if (pasteBtn) pasteBtn.innerHTML = ICONS.paste || FALLBACK_PASTE_ICON;
+  if (colorEyedropperBtn) colorEyedropperBtn.innerHTML = ICONS.eyedropper || FALLBACK_EYEDROPPER_ICON;
 
   function resolveTitle(opts) {
     if (opts && typeof opts.title === 'string' && opts.title.trim()) {
@@ -734,8 +745,30 @@
       }
     }
 
+    const showEyedropper = o.showEyedropper !== false && o.showTools !== false;
+    const showHide = o.showHide !== false && o.showTools !== false;
+    const allHidden = o.hiddenState === 'all' || o.allHidden === true;
+
+    if (colorToolsEl) {
+      colorToolsEl.hidden = !showEyedropper && !showHide;
+    }
+    if (colorEyedropperBtn) {
+      colorEyedropperBtn.hidden = !showEyedropper;
+      colorEyedropperBtn.innerHTML = ICONS.eyedropper || FALLBACK_EYEDROPPER_ICON;
+    }
+    if (colorHideBtn) {
+      colorHideBtn.hidden = !showHide;
+      colorHideBtn.innerHTML = allHidden
+        ? (ICONS.eye || FALLBACK_EYE_ICON)
+        : (ICONS.eyeOff || FALLBACK_EYE_OFF_ICON);
+      colorHideBtn.classList.toggle('is-active', allHidden);
+      colorHideBtn.setAttribute('aria-pressed', String(allHidden));
+      colorHideBtn.setAttribute('aria-label', allHidden ? 'Show selected' : 'Hide selected');
+      colorHideBtn.setAttribute('title', allHidden ? 'Show' : 'Hide');
+    }
+
     return new Promise((resolve) => {
-      activeColorSession = { resolve };
+      activeColorSession = { resolve, allHidden };
 
       setBackgroundInert(true, [colorBackdropEl, colorModalEl, colorFabClusterEl]);
       colorBackdropEl.classList.add('visible');
@@ -1183,6 +1216,20 @@
   if (colorExtraGridEl) {
     colorExtraGridEl.addEventListener('click', handleColorGridClick);
   }
+  if (colorEyedropperBtn) {
+    colorEyedropperBtn.addEventListener('click', (e) => {
+      if (!activeColorSession) return;
+      e.stopPropagation();
+      finishColorSession(COLOR_PICKER_ACTION_EYEDROPPER);
+    });
+  }
+  if (colorHideBtn) {
+    colorHideBtn.addEventListener('click', (e) => {
+      if (!activeColorSession) return;
+      e.stopPropagation();
+      finishColorSession(activeColorSession.allHidden ? COLOR_PICKER_ACTION_UNHIDE : COLOR_PICKER_ACTION_HIDE);
+    });
+  }
   if (confirmBackdropEl) {
     confirmBackdropEl.addEventListener('click', () => finishConfirmSession(false));
   }
@@ -1336,6 +1383,9 @@
     FIELD_TITLES,
     CHAT_COLOR_PALETTE,
     CHAT_COLOR_EXTRA_PALETTE,
+    COLOR_PICKER_ACTION_EYEDROPPER,
+    COLOR_PICKER_ACTION_HIDE,
+    COLOR_PICKER_ACTION_UNHIDE,
     isColorDark,
     resolveTitle,
     openTextEditor,
