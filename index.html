@@ -1868,31 +1868,53 @@
         transform 0.24s cubic-bezier(0.22, 1, 0.36, 1);
     }
 
-    /* Full-width iOS Liquid Glass pill body: uniform bottom-anchored dissolve (zero clipping, zero image/corner distortion) */
-    .tier2-row::after {
-      content: "";
+    /* Dynamic Island-style Pill Shell: smoothly retracts into the left Persona circle & expands back out without squashing image/corners */
+    .t2-pill-shell {
       position: absolute;
       left: 0;
-      right: 0;
-      bottom: 0;
+      top: 0;
+      width: 100%;
       height: 82px;
       border-radius: 41px;
       z-index: -1;
       pointer-events: none;
+      overflow: hidden;
+      isolation: isolate;
+      box-shadow: 0 6px 20px rgba(0, 0, 0, 0.62);
+      opacity: 1;
+      transition:
+        left 0.32s cubic-bezier(0.22, 1, 0.36, 1),
+        top 0.32s cubic-bezier(0.22, 1, 0.36, 1),
+        width 0.32s cubic-bezier(0.22, 1, 0.36, 1),
+        height 0.32s cubic-bezier(0.22, 1, 0.36, 1),
+        border-radius 0.32s cubic-bezier(0.22, 1, 0.36, 1),
+        box-shadow 0.28s ease,
+        opacity 0.15s ease-out;
+    }
+
+    .t2-pill-bg {
+      position: absolute;
+      left: 0;
+      top: 50%;
+      margin-top: -41px;
+      width: calc(100vw - 32px);
+      height: 82px;
+      pointer-events: none;
       background-color: rgba(20, 20, 20, 0.9);
       backdrop-filter: blur(18px);
       -webkit-backdrop-filter: blur(18px);
-      box-shadow: 0 6px 20px rgba(0, 0, 0, 0.62);
-      transform-origin: center bottom;
-      transform: translate3d(0, 0, 0) scale(1);
-      opacity: 1;
-      will-change: transform, opacity;
-      transition:
-        transform 0.30s cubic-bezier(0.22, 1, 0.36, 1),
-        opacity 0.22s ease-out;
+      transition: left 0.32s cubic-bezier(0.22, 1, 0.36, 1);
     }
 
-    .tier2-row.has-custom-bg::after {
+    @media (min-width: 520px) {
+      .t2-pill-bg {
+        width: 358px;
+      }
+    }
+
+    .tier2-row.has-custom-bg .t2-pill-bg {
+      backdrop-filter: none;
+      -webkit-backdrop-filter: none;
       background-color: #141414;
       background-image:
         linear-gradient(rgba(10, 10, 14, 0.22), rgba(10, 10, 14, 0.22)),
@@ -1902,25 +1924,22 @@
       background-repeat: no-repeat;
     }
 
-    .tier2-row.has-custom-bg.is-light-bg::after {
+    .tier2-row.has-custom-bg.is-light-bg .t2-pill-bg {
       background-color: #e6e7eb;
       background-image:
         linear-gradient(rgba(255, 255, 255, 0.08), rgba(255, 255, 255, 0.08)),
         var(--t2-bg-img);
     }
 
-    /* Native iOS Liquid Glass diagonal specular 1px rim (dissolves uniformly in sync with pill body) */
-    .tier2-row::before {
+    /* Native iOS Liquid Glass diagonal specular 1px rim riding the pill shell edge */
+    .t2-pill-shell::after {
       content: "";
       position: absolute;
-      left: 0;
-      right: 0;
-      bottom: 0;
-      height: 82px;
-      border-radius: 41px;
+      inset: 0;
+      border-radius: inherit;
       padding: 1px;
       pointer-events: none;
-      z-index: 4;
+      z-index: 2;
       background: linear-gradient(
         135deg,
         rgba(255, 255, 255, 0.22) 0%,
@@ -1937,13 +1956,6 @@
         linear-gradient(#fff 0 0) content-box,
         linear-gradient(#fff 0 0);
       mask-composite: exclude;
-      transform-origin: center bottom;
-      transform: translate3d(0, 0, 0) scale(1);
-      opacity: 1;
-      will-change: transform, opacity;
-      transition:
-        transform 0.30s cubic-bezier(0.22, 1, 0.36, 1),
-        opacity 0.22s ease-out;
     }
 
     .tier2-row.is-swiping {
@@ -1963,15 +1975,29 @@
       transition: height 0.26s cubic-bezier(0.32, 0.72, 0, 1);
     }
 
-    html.t2-collapsed .tier2-row::after,
-    html.t2-collapsed .tier2-row::before,
-    .tier2-row.is-collapsed::after,
-    .tier2-row.is-collapsed::before {
-      transform: translate3d(0, 4px, 0) scale(0.95);
+    html.t2-collapsed .t2-pill-shell,
+    .tier2-row.is-collapsed .t2-pill-shell {
+      left: 6px;
+      top: 6px;
+      width: 44px;
+      height: 44px;
+      border-radius: 22px;
+      box-shadow: 0 2px 10px rgba(0, 0, 0, 0);
       opacity: 0;
       transition:
-        transform 0.24s cubic-bezier(0.32, 0.72, 0, 1),
-        opacity 0.17s ease-out;
+        left 0.28s cubic-bezier(0.32, 0.72, 0, 1),
+        top 0.28s cubic-bezier(0.32, 0.72, 0, 1),
+        width 0.28s cubic-bezier(0.32, 0.72, 0, 1),
+        height 0.28s cubic-bezier(0.32, 0.72, 0, 1),
+        border-radius 0.28s cubic-bezier(0.32, 0.72, 0, 1),
+        box-shadow 0.22s ease,
+        opacity 0.14s ease-in 0.13s;
+    }
+
+    html.t2-collapsed .t2-pill-bg,
+    .tier2-row.is-collapsed .t2-pill-bg {
+      left: -6px;
+      transition: left 0.28s cubic-bezier(0.32, 0.72, 0, 1);
     }
 
     .t2-agent-pair {
@@ -2381,7 +2407,7 @@
     }
 
     /* Adaptive dark controls when expanded pill has a light custom background image */
-    html:not(.t2-collapsed) .tier2-row.has-custom-bg.is-light-bg:not(.is-collapsed)::before {
+    html:not(.t2-collapsed) .tier2-row.has-custom-bg.is-light-bg:not(.is-collapsed) .t2-pill-shell::after {
       background: linear-gradient(
         135deg,
         rgba(255, 255, 255, 0.46) 0%,
@@ -7544,6 +7570,9 @@
 
       <!-- 4A. TIER-2 GRAPHITE PILL: [Persona 70px/44px + Speaker 44px] | [Audio Scrub Bar] | [Hands Free + Auto TTS] -->
       <div class="tier2-row" id="tier2Row">
+        <div class="t2-pill-shell" aria-hidden="true">
+          <div class="t2-pill-bg"></div>
+        </div>
         <div class="t2-agent-pair">
           <button class="tier2-btn t2-persona" id="personaDockBtn" aria-label="AI Persona">
             <img class="t2-persona-avatar-img" id="personaDockAvatarImg" alt="" draggable="false" hidden>
