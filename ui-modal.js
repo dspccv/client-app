@@ -14,6 +14,10 @@
   const FALLBACK_EYEDROPPER_ICON = '<svg viewBox="0 0 24 24"><path d="M2 22l1-1h3l9-9"></path><path d="M3 21v-3l9-9"></path><path d="M15 6l3.4-3.4a2.1 2.1 0 1 1 3 3L18 9l.4.4a2.1 2.1 0 1 1-3 3l-3.8-3.8a2.1 2.1 0 1 1 3-3l.4.4z"></path></svg>';
   const FALLBACK_EYE_ICON = '<svg viewBox="0 0 24 24"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path><circle cx="12" cy="12" r="3"></circle></svg>';
   const FALLBACK_EYE_OFF_ICON = '<svg viewBox="0 0 24 24"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94"></path><path d="M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19"></path><path d="M14.12 14.12a3 3 0 1 1-4.24-4.24"></path><line x1="1" y1="1" x2="23" y2="23"></line></svg>';
+  const FALLBACK_MOON_ICON = '<svg viewBox="0 0 24 24"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"></path></svg>';
+  const FALLBACK_SUN_ICON = '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"></circle><line x1="12" y1="2" x2="12" y2="5"></line><line x1="12" y1="19" x2="12" y2="22"></line><line x1="4.93" y1="4.93" x2="7.05" y2="7.05"></line><line x1="16.95" y1="16.95" x2="19.07" y2="19.07"></line><line x1="2" y1="12" x2="5" y2="12"></line><line x1="19" y1="12" x2="22" y2="12"></line><line x1="4.93" y1="19.07" x2="7.05" y2="16.95"></line><line x1="16.95" y1="7.05" x2="19.07" y2="4.93"></line></svg>';
+
+  const COLOR_PALETTE_STORAGE_KEY = 'OpenRouterPWA_ColorPaletteMode_v1';
 
   const COLOR_PICKER_ACTION_EYEDROPPER = '__eyedropper__';
   const COLOR_PICKER_ACTION_HIDE = '__hide__';
@@ -62,41 +66,91 @@
   ]);
   */
 
-  const CHAT_COLOR_PALETTE = Object.freeze([
-    // 6 Light Sticky (Dark text)
-    { value: '#EBCB6B', label: 'Warm Yellow' },
-    { value: '#E0827E', label: 'Soft Coral' },
-    { value: '#B99CE8', label: 'Soft Lavender' },
-    { value: '#85B4F2', label: 'Soft Blue' },
-    { value: '#88D196', label: 'Soft Mint' },
-    { value: '#CFBA9F', label: 'Warm Sand' },
-    // 6 Dark Muted OLED (Light text)
-    { value: '#2E231E', label: 'Muted Espresso' },
-    { value: '#3A1E24', label: 'Muted Burgundy' },
-    { value: '#1C2F26', label: 'Muted Forest' },
-    { value: '#1D293A', label: 'Muted Slate' },
-    { value: '#2B2038', label: 'Muted Plum' },
+  const CHAT_COLOR_PALETTE_NIGHT = Object.freeze([
+    // 6 Noble Editorial Light-Mid (Pantone matte, dark tinted text)
+    { value: '#CBAD76', label: 'Antique Ochre' },
+    { value: '#CB8878', label: 'Tuscan Clay' },
+    { value: '#B690B2', label: 'Dusty Mauve' },
+    { value: '#83A5C7', label: 'Nordic Slate' },
+    { value: '#91B59A', label: 'Eucalyptus Sage' },
+    { value: '#BAAC9A', label: 'Warm Travertine' },
+    // 5 Noble Deep Pantone OLED Darks + Default Black reset (soft tinted light text)
+    { value: '#5E262A', label: 'Oxblood Wine' },
+    { value: '#57381F', label: 'Burnished Umber' },
+    { value: '#1F432E', label: 'Racing Green' },
+    { value: '#1D3958', label: 'Prussian Navy' },
+    { value: '#462B51', label: 'Aubergine Plum' },
     { value: '', label: 'Default Black', isDefault: true, swatchColor: '#0D0D0D' }
   ]);
 
-  const CHAT_COLOR_EXTRA_PALETTE = Object.freeze([
-    // Row 1: Warm-to-Cool Neutrals
-    '#E5E5E0', '#C7C7C1', '#A3A39E', '#7D7D78', '#5C5C57', '#40403C', '#303338', '#26292E', '#1F2226', '#181A1E', '#121316', '#0A0A0C',
-    // Row 2: Deepest OLED Muted (L ~17%)
-    '#2E1A1D', '#2E1F1A', '#2E2619', '#2B2918', '#212B1A', '#192B20', '#182B2B', '#18252E', '#1A2030', '#201C30', '#291A2E', '#2E1A26',
-    // Row 3: Dark Muted (L ~24%)
-    '#422327', '#422B22', '#423520', '#3E3B20', '#2E3D22', '#223D2C', '#203D3D', '#203442', '#232C45', '#2D2645', '#3B2342', '#422335',
-    // Row 4: Rich Dusty Dark (L ~33%)
-    '#592E34', '#59392C', '#59472A', '#54502A', '#3E542D', '#2D543B', '#2A5454', '#2A4759', '#2E3B5E', '#3C335E', '#502E59', '#592E47',
-    // Row 5: Balanced Midtones (L ~46%)
-    '#85454D', '#855742', '#856B3F', '#7D773F', '#5C7D43', '#437D58', '#3F7D7D', '#3F6985', '#45588C', '#594B8C', '#774585', '#85456A',
-    // Row 6: Soft Vintage (L ~62%)
-    '#B86E77', '#B8836B', '#B89A68', '#B0A968', '#8AB06D', '#6DB085', '#68B0B0', '#6899B8', '#6E85BF', '#8675BF', '#A86EB8', '#B86E99',
-    // Row 7: Pastel Stickers (L ~75%)
-    '#DB9CA4', '#DBAE9A', '#DBC297', '#D4CE97', '#B4D49B', '#9BD4B0', '#97D4D4', '#97C1DB', '#9CAEDB', '#B0A2DB', '#CE9CDB', '#DB9CC1',
-    // Row 8: Pale Paper Wash (L ~86%)
-    '#EBC7CC', '#EBD1C5', '#EBDCC3', '#E6E3C3', '#D4E6C6', '#C6E6D2', '#C3E6E6', '#C3DBEB', '#C7D1EB', '#D2C9EB', '#E3C7EB', '#EBC7DC'
+  const CHAT_COLOR_EXTRA_PALETTE_NIGHT = Object.freeze([
+    // Row 1: Editorial Warm-to-Cool Neutrals
+    '#CBC7BF', '#AFAAA3', '#938E89', '#5E5A56', '#4D4947', '#3B3D41', '#303338', '#26292E', '#1D1F24', '#14161A', '#0A0B0E', '#030304',
+    // Row 2: Deep OLED Nocturne
+    '#3B1C1E', '#371F18', '#3A2718', '#2B2D18', '#182C1C', '#192A27', '#182A2E', '#182837', '#20243E', '#2C2039', '#351D30', '#391C27',
+    // Row 3: Noble Nocturne
+    '#572C2F', '#572E21', '#563820', '#3F4320', '#204329', '#21413B', '#204047', '#203D57', '#32375C', '#433155', '#4F2D48', '#542B3C',
+    // Row 4: Velvet Dark
+    '#764144', '#754334', '#774D2C', '#575D2A', '#325E3C', '#295D54', '#295B65', '#2F5679', '#474F7B', '#5D4773', '#6B4263', '#734054',
+    // Row 5: Dusty Mineral
+    '#AA7174', '#A97464', '#A17B54', '#828855', '#64906C', '#4E9285', '#4B8F9E', '#6087AD', '#7780AF', '#8E78A6', '#9E7395', '#A67184',
+    // Row 6: Vintage Clay
+    '#C28A8D', '#C18D7D', '#B9936E', '#9AA16F', '#7DA885', '#6AAA9D', '#68A7B5', '#7AA0C4', '#8F98C6', '#A691BD', '#B68CAD', '#BE8A9D',
+    // Row 7: Soft Matte Pastel
+    '#D6A6A8', '#D5A99B', '#CDAE8F', '#B3B990', '#9CBFA2', '#8DC0B5', '#8BBECA', '#99B8D7', '#AAB2D9', '#BDACD1', '#CBA7C3', '#D3A6B5',
+    // Row 8: Warm Parchment
+    '#E4C5C6', '#E4C6BD', '#DFCAB6', '#CDD1B6', '#BED5C2', '#B5D6CE', '#B4D4DC', '#BCD0E5', '#C7CCE6', '#D3C8E1', '#DDC5D8', '#E2C5CE'
   ]);
+
+  const CHAT_COLOR_PALETTE_DAY = Object.freeze([
+    // 6 Modern Studio Brights (vibrant, zero MS Paint)
+    { value: '#E8BA4C', label: 'Marigold' },
+    { value: '#EC8B57', label: 'Tangerine' },
+    { value: '#E3757E', label: 'Coral Rose' },
+    { value: '#B38CE2', label: 'Orchid Violet' },
+    { value: '#58B0EF', label: 'Azure Sky' },
+    { value: '#75CA8E', label: 'Mint Meadow' },
+    // 5 Rich Saturated Jewel Darks + Default Black reset
+    { value: '#7C2428', label: 'Ruby Crimson' },
+    { value: '#783E18', label: 'Burnt Sienna' },
+    { value: '#185531', label: 'Deep Emerald' },
+    { value: '#17447D', label: 'Cobalt Sapphire' },
+    { value: '#542F7A', label: 'Royal Amethyst' },
+    { value: '', label: 'Default Black', isDefault: true, swatchColor: '#0D0D0D' }
+  ]);
+
+  const CHAT_COLOR_EXTRA_PALETTE_DAY = Object.freeze([
+    // Row 1: Studio Cool Neutrals
+    '#F2F2F5', '#DCDFE5', '#C4C8D0', '#A8ADB8', '#8D929E', '#626773', '#4D525E', '#3D414C', '#2D303A', '#1E2028', '#13151A', '#000000',
+    // Row 2: Deep Jewel
+    '#541317', '#462312', '#472C13', '#303712', '#13361A', '#13352E', '#133339', '#13304A', '#22265C', '#391E54', '#481741', '#50132E',
+    // Row 3: Rich Jewel
+    '#782226', '#6A3417', '#693F17', '#475017', '#175225', '#184F45', '#164D57', '#164871', '#363B84', '#533078', '#69265F', '#742145',
+    // Row 4: Bold Deep
+    '#983336', '#8B441E', '#88511E', '#5C681D', '#1E6C32', '#20685B', '#1F6572', '#1E5E94', '#4850A5', '#6C4398', '#86387A', '#93325A',
+    // Row 5: Modern Vivid
+    '#D26060', '#CE6933', '#B27E25', '#839327', '#3EA054', '#259E89', '#2599AD', '#318EDC', '#727FDF', '#9D70D0', '#BC64AD', '#CC5F89',
+    // Row 6: Bright Studio
+    '#EB817F', '#E7895B', '#DDA242', '#9EAF48', '#67BB75', '#2ABEA5', '#27B8CF', '#5CABF2', '#8F9CF5', '#B68FE7', '#D584C6', '#E580A4',
+    // Row 7: Crisp Pastel
+    '#F6A5A2', '#F2AB89', '#EBBF7F', '#B8C77F', '#93CF9B', '#73D2BE', '#6CCEE2', '#8CC3F9', '#ADB9FC', '#CBAFF0', '#E4A7D7', '#F1A4BD',
+    // Row 8: Soft Tint
+    '#F9CAC8', '#F7CDBA', '#F6DDBA', '#D4DDB5', '#C0E2C4', '#B2E4D7', '#AFE2EC', '#BCDBFA', '#CDD5FC', '#DFCFF5', '#EFCBE6', '#F7C9D7'
+  ]);
+
+  const CHAT_COLOR_PALETTES = Object.freeze({
+    night: Object.freeze({
+      presets: CHAT_COLOR_PALETTE_NIGHT,
+      extra: CHAT_COLOR_EXTRA_PALETTE_NIGHT
+    }),
+    day: Object.freeze({
+      presets: CHAT_COLOR_PALETTE_DAY,
+      extra: CHAT_COLOR_EXTRA_PALETTE_DAY
+    })
+  });
+
+  const CHAT_COLOR_PALETTE = CHAT_COLOR_PALETTE_NIGHT;
+  const CHAT_COLOR_EXTRA_PALETTE = CHAT_COLOR_EXTRA_PALETTE_NIGHT;
   const TEXTAREA_MIN_H = 132;
   const TEXTAREA_MAX_CAP_H = 320;
   const FAB_SIZE = 50;
@@ -121,6 +175,7 @@
   const colorGridEl = document.getElementById('colorPickerGrid');
   const colorExtraGridEl = document.getElementById('colorPickerExtraGrid');
   const colorToolsEl = document.getElementById('colorPickerTools');
+  const colorModeBtn = document.getElementById('colorPickerModeBtn');
   const colorEyedropperBtn = document.getElementById('colorPickerEyedropperBtn');
   const colorHideBtn = document.getElementById('colorPickerHideBtn');
   const colorFabClusterEl = document.getElementById('colorPickerFabCluster');
@@ -153,11 +208,47 @@
   let cachedKbHeight = 0;
   let cachedKbWidth = 0;
   let clipboardKnownEmpty = false;
+  let colorPaletteMode = 'night';
+  try {
+    const savedPaletteMode = window.localStorage ? window.localStorage.getItem(COLOR_PALETTE_STORAGE_KEY) : null;
+    if (savedPaletteMode === 'day' || savedPaletteMode === 'night') {
+      colorPaletteMode = savedPaletteMode;
+    }
+  } catch (_) {}
+
+  function getColorPaletteMode() {
+    return colorPaletteMode;
+  }
+
+  function setColorPaletteMode(mode) {
+    const next = mode === 'day' ? 'day' : 'night';
+    colorPaletteMode = next;
+    try {
+      if (window.localStorage) window.localStorage.setItem(COLOR_PALETTE_STORAGE_KEY, next);
+    } catch (_) {}
+    syncColorModeBtnUI();
+    if (activeColorSession && typeof activeColorSession.renderGrids === 'function') {
+      activeColorSession.renderGrids();
+    }
+  }
+
+  function syncColorModeBtnUI() {
+    if (!colorModeBtn) return;
+    const isDay = colorPaletteMode === 'day';
+    colorModeBtn.innerHTML = isDay
+      ? (ICONS.sun || FALLBACK_SUN_ICON)
+      : (ICONS.moon || FALLBACK_MOON_ICON);
+    colorModeBtn.classList.toggle('is-active', isDay);
+    colorModeBtn.setAttribute('aria-pressed', String(isDay));
+    colorModeBtn.setAttribute('aria-label', isDay ? 'Day palette (switch to Night)' : 'Night palette (switch to Day)');
+    colorModeBtn.setAttribute('title', isDay ? 'Day palette' : 'Night palette');
+  }
 
   if (clearBtn) clearBtn.innerHTML = FALLBACK_CLEAR_ICON;
   if (copyBtn) copyBtn.innerHTML = ICONS.copy || FALLBACK_COPY_ICON;
   if (pasteBtn) pasteBtn.innerHTML = ICONS.paste || FALLBACK_PASTE_ICON;
   if (colorEyedropperBtn) colorEyedropperBtn.innerHTML = ICONS.eyedropper || FALLBACK_EYEDROPPER_ICON;
+  syncColorModeBtnUI();
 
   function resolveTitle(opts) {
     if (opts && typeof opts.title === 'string' && opts.title.trim()) {
@@ -261,9 +352,20 @@
       return false;
     }
     if (!Number.isFinite(r) || !Number.isFinite(g) || !Number.isFinite(b)) return false;
-    // Legacy threshold: ((0.299 * r + 0.587 * g + 0.114 * b) / 255) < 0.45
-    const yiq = (r * 299 + g * 587 + b * 114) / 1000;
-    return yiq <= 135;
+    // Legacy thresholds: sRGB lum < 0.45 / YIQ <= 135
+    // Perceptual OKLab lightness matched to adaptive color-mix card text
+    const toLin = (c) => {
+      const v = c / 255;
+      return v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4);
+    };
+    const rl = toLin(r);
+    const gl = toLin(g);
+    const bl = toLin(b);
+    const l = Math.cbrt(0.4122214708 * rl + 0.5363325363 * gl + 0.0514459929 * bl);
+    const m = Math.cbrt(0.2119034982 * rl + 0.6806995451 * gl + 0.1073969566 * bl);
+    const s = Math.cbrt(0.0883024619 * rl + 0.2817188376 * gl + 0.6299787005 * bl);
+    const okL = 0.2104542553 * l + 0.7936177850 * m - 0.0040720468 * s;
+    return okL <= 0.54;
   }
 
   function autoSizeTextarea(maxHOverride) {
@@ -721,10 +823,9 @@
     }
 
     const title = typeof o.title === 'string' && o.title.trim() ? o.title.trim() : 'Chat Color';
-    const colors = Array.isArray(o.colors) && o.colors.length > 0 ? o.colors : CHAT_COLOR_PALETTE;
-    const extraColors = (o.showExtra === false || o.extraColors === null)
-      ? []
-      : (Array.isArray(o.extraColors) ? o.extraColors : CHAT_COLOR_EXTRA_PALETTE);
+    const customColors = Array.isArray(o.colors) && o.colors.length > 0 ? o.colors : null;
+    const disableExtra = o.showExtra === false || o.extraColors === null;
+    const customExtraColors = !disableExtra && Array.isArray(o.extraColors) ? o.extraColors : null;
     const hasInitial = o.value !== undefined;
     const normalizedCurrent = hasInitial
       ? (typeof o.value === 'string' ? o.value.trim().toLowerCase() : '')
@@ -770,7 +871,7 @@
           btn.innerHTML = ICONS.check || FALLBACK_CHECK_ICON;
           if (!isDef && isColorDark(val)) {
             const svg = btn.querySelector('svg');
-            if (svg) svg.style.stroke = '#f2f2f2';
+            if (svg) svg.style.stroke = '#d6d9e0';
           }
         }
         frag.appendChild(btn);
@@ -778,24 +879,40 @@
       gridEl.appendChild(frag);
     };
 
-    renderSwatchGrid(colorGridEl, colors, false);
-    if (colorExtraGridEl) {
-      const extraCard = colorExtraGridEl.closest('.ios-color-modal-card');
-      if (extraColors.length > 0) {
-        if (extraCard) extraCard.hidden = false;
-        renderSwatchGrid(colorExtraGridEl, extraColors, true);
-      } else {
-        colorExtraGridEl.innerHTML = '';
-        if (extraCard) extraCard.hidden = true;
-      }
-    }
+    const renderGrids = () => {
+      const activeSet = CHAT_COLOR_PALETTES[colorPaletteMode] || CHAT_COLOR_PALETTES.night;
+      const colors = customColors || activeSet.presets;
+      const extraColors = disableExtra ? [] : (customExtraColors || activeSet.extra);
 
+      renderSwatchGrid(colorGridEl, colors, false);
+      if (colorExtraGridEl) {
+        const extraCard = colorExtraGridEl.closest('.ios-color-modal-card');
+        if (extraColors.length > 0) {
+          if (extraCard) extraCard.hidden = false;
+          renderSwatchGrid(colorExtraGridEl, extraColors, true);
+        } else {
+          colorExtraGridEl.innerHTML = '';
+          if (extraCard) extraCard.hidden = true;
+        }
+      }
+    };
+
+    renderGrids();
+
+    const showModeToggle =
+      o.showModeToggle !== false &&
+      o.showTools !== false &&
+      !(customColors && (customExtraColors || disableExtra));
     const showEyedropper = o.showEyedropper !== false && o.showTools !== false;
     const showHide = o.showHide !== false && o.showTools !== false;
     const allHidden = o.hiddenState === 'all' || o.allHidden === true;
 
     if (colorToolsEl) {
-      colorToolsEl.hidden = !showEyedropper && !showHide;
+      colorToolsEl.hidden = !showModeToggle && !showEyedropper && !showHide;
+    }
+    if (colorModeBtn) {
+      colorModeBtn.hidden = !showModeToggle;
+      syncColorModeBtnUI();
     }
     if (colorEyedropperBtn) {
       colorEyedropperBtn.hidden = !showEyedropper;
@@ -813,7 +930,7 @@
     }
 
     return new Promise((resolve) => {
-      activeColorSession = { resolve, allHidden };
+      activeColorSession = { resolve, allHidden, renderGrids };
 
       setBackgroundInert(true, [colorBackdropEl, colorModalEl, colorFabClusterEl]);
       colorBackdropEl.classList.add('visible');
@@ -1261,6 +1378,13 @@
   if (colorExtraGridEl) {
     colorExtraGridEl.addEventListener('click', handleColorGridClick);
   }
+  if (colorModeBtn) {
+    colorModeBtn.addEventListener('click', (e) => {
+      if (!activeColorSession) return;
+      e.stopPropagation();
+      setColorPaletteMode(colorPaletteMode === 'day' ? 'night' : 'day');
+    });
+  }
   if (colorEyedropperBtn) {
     colorEyedropperBtn.addEventListener('click', (e) => {
       if (!activeColorSession) return;
@@ -1428,6 +1552,9 @@
     FIELD_TITLES,
     CHAT_COLOR_PALETTE,
     CHAT_COLOR_EXTRA_PALETTE,
+    CHAT_COLOR_PALETTES,
+    getColorPaletteMode,
+    setColorPaletteMode,
     COLOR_PICKER_ACTION_EYEDROPPER,
     COLOR_PICKER_ACTION_HIDE,
     COLOR_PICKER_ACTION_UNHIDE,
