@@ -749,6 +749,9 @@
     chatInput.style.height = 'auto';
     const targetHeight = Math.min(chatInput.scrollHeight, 156);
     chatInput.style.height = `${Math.max(25, targetHeight)}px`;
+    if (chatInput.dataset.jumpCaretEnd === '1') {
+      chatInput.scrollTop = chatInput.scrollHeight;
+    }
     syncFloatingPanelsPosition();
   }
 
@@ -1002,10 +1005,60 @@
 
   applyTier2CollapsedState(tier2Collapsed);
 
+  function isAnyOverlayBlockingMicSwipe() {
+    if (state.micState !== 'idle' || state.micStarting) return true;
+    if (state.activeBottomPanel || state.openPopover) return true;
+    if (drawer && drawer.classList.contains('open')) return true;
+    if (historyDrawerEl && historyDrawerEl.classList.contains('open')) return true;
+    if (APP.modal && typeof APP.modal.isOpen === 'function' && APP.modal.isOpen()) return true;
+    if (APP.feed && typeof APP.feed.isLightboxOpen === 'function' && APP.feed.isLightboxOpen()) return true;
+    if (APP.inspector && typeof APP.inspector.isOpen === 'function' && APP.inspector.isOpen()) return true;
+    if (isConfirmOpen() || isVoicePresetContextMenuOpen()) return true;
+    return false;
+  }
+
+  function isPointInMicSwipeZone(clientX, clientY, target) {
+    if (!composerCapsule || !appShell) return false;
+    if (isAnyOverlayBlockingMicSwipe()) return false;
+
+    const shellRect = appShell.getBoundingClientRect();
+    const capRect = composerCapsule.getBoundingClientRect();
+    if (!capRect.height || !shellRect.width) return false;
+
+    const capH = Math.max(60, capRect.height);
+    const zoneTop = capRect.top - capH * 0.80;
+    const zoneBottom = Math.min(shellRect.bottom - 14, capRect.bottom + capH * 0.38);
+
+    if (clientX < shellRect.left || clientX > shellRect.right) return false;
+    if (clientY < zoneTop || clientY > zoneBottom) return false;
+
+    // Exclude Persona Avatar button area (works in both expanded 70px and collapsed 44px pill states)
+    if (target && target.closest && target.closest('#personaDockBtn')) return false;
+    if (personaDockBtn) {
+      const pr = personaDockBtn.getBoundingClientRect();
+      if (
+        pr.width > 0 && pr.height > 0 &&
+        clientX >= pr.left - 4 && clientX <= pr.right + 4 &&
+        clientY >= pr.top - 4 && clientY <= pr.bottom + 4
+      ) {
+        return false;
+      }
+    }
+
+    // Preserve vertical scrolling inside overflowing chatInput unless already at the bottom
+    if (target === chatInput && chatInput.scrollHeight > chatInput.clientHeight + 4) {
+      const distFromTaBottom = chatInput.scrollHeight - chatInput.scrollTop - chatInput.clientHeight;
+      if (distFromTaBottom > 6) return false;
+    }
+
+    return true;
+  }
+
   if (tier2Row) {
     let t2SwipePointerId = null;
     let t2StartX = 0;
     let t2StartY = 0;
+    let t2StartInMicZone = false;
     let t2MovedVertically = false;
     let t2SwipeTriggered = false;
     let t2SuppressClickUntil = 0;
@@ -1015,6 +1068,7 @@
         t2SuppressClickUntil = Date.now() + 420;
       }
       t2SwipePointerId = null;
+      t2StartInMicZone = false;
       t2MovedVertically = false;
       t2SwipeTriggered = false;
       tier2Row.classList.remove('is-swiping');
@@ -1028,6 +1082,7 @@
       t2SwipePointerId = e.pointerId;
       t2StartX = e.clientX;
       t2StartY = e.clientY;
+      t2StartInMicZone = isPointInMicSwipeZone(e.clientX, e.clientY, e.target);
       t2MovedVertically = false;
       t2SwipeTriggered = false;
     }, { passive: true });
@@ -1047,8 +1102,18 @@
           return;
         }
         if (absY < 6 || absY <= absX * 1.15) return;
+        // Upward swipe inside the blind mic zone (outside avatar) yields to mic swipe
+        if (dy < 0 && t2StartInMicZone) {
+          resetTier2Swipe(false);
+          return;
+        }
         t2MovedVertically = true;
         tier2Row.classList.add('is-swiping');
+      }
+
+      if (dy < 0 && t2StartInMicZone) {
+        resetTier2Swipe(false);
+        return;
       }
 
       const canCollapse = !tier2Collapsed && dy > 0;
@@ -1097,6 +1162,170 @@
       if (kbOverlayActive) syncViewport();
       updateScrollBottomBtn();
     });
+  }
+
+  /* =========================================================================
+     1C. BLIND-OPERATION MIC SWIPE-UP GESTURE
+     Zone: composer bottom + 38% height up to composer top + 80% height, minus Persona avatar.
+     Starts recording synchronously inside touchend / pointerup for 100% iOS Safari gesture trust.
+     ========================================================================= */
+  if (appShell && composerCapsule) {
+    const MIC_SWIPE_LOCK_PX = 8;
+    const MIC_SWIPE_ARM_PX = 28;
+    const MIC_SWIPE_DISARM_PX = 14;
+    let micSwipeTouchId = null;
+    let micSwipeMouseActive = false;
+    let micSwipeStartX = 0;
+    let micSwipeStartY = 0;
+    let micSwipeLockedUp = false;
+    let micSwipeArmed = false;
+    let micSwipeSuppressClickUntil = 0;
+
+    const resetMicSwipeVisuals = () => {
+      composerCapsule.classList.remove('is-mic-swiping', 'is-mic-armed');
+      composerCapsule.style.setProperty('--mic-swipe-nudge', '0px');
+    };
+
+    const cancelMicSwipe = (suppressClick = false) => {
+      if (suppressClick) {
+        micSwipeSuppressClickUntil = Date.now() + 450;
+      }
+      micSwipeTouchId = null;
+      micSwipeMouseActive = false;
+      micSwipeLockedUp = false;
+      micSwipeArmed = false;
+      resetMicSwipeVisuals();
+    };
+
+    const handleMicSwipeMove = (clientX, clientY, ev) => {
+      const dx = clientX - micSwipeStartX;
+      const dy = clientY - micSwipeStartY;
+      const absX = Math.abs(dx);
+      const absY = Math.abs(dy);
+
+      if (!micSwipeLockedUp) {
+        if (dy > 8 || (absX > 10 && absX >= absY)) {
+          cancelMicSwipe(false);
+          return;
+        }
+        if (dy > -MIC_SWIPE_LOCK_PX || absY <= absX * 1.2) return;
+        micSwipeLockedUp = true;
+        composerCapsule.classList.add('is-mic-swiping');
+      }
+
+      if (ev && ev.cancelable) {
+        ev.preventDefault();
+      }
+
+      const upDist = Math.max(0, -dy);
+      const nudge = -Math.min(11, upDist * 0.28);
+      composerCapsule.style.setProperty('--mic-swipe-nudge', `${nudge.toFixed(1)}px`);
+
+      if (!micSwipeArmed && upDist >= MIC_SWIPE_ARM_PX) {
+        micSwipeArmed = true;
+        composerCapsule.classList.add('is-mic-armed');
+        try { if (navigator.vibrate) navigator.vibrate(10); } catch (_) {}
+      } else if (micSwipeArmed && upDist < MIC_SWIPE_DISARM_PX) {
+        micSwipeArmed = false;
+        composerCapsule.classList.remove('is-mic-armed');
+      }
+    };
+
+    const handleMicSwipeEnd = (ev) => {
+      const wasLocked = micSwipeLockedUp;
+      const wasArmed = micSwipeArmed;
+      cancelMicSwipe(wasLocked || wasArmed);
+
+      if (wasArmed) {
+        if (ev && ev.cancelable) {
+          ev.preventDefault();
+        }
+        if (APP.stt && typeof APP.stt.start === 'function') {
+          APP.stt.start();
+        }
+      }
+    };
+
+    appShell.addEventListener('touchstart', (e) => {
+      if (e.touches.length !== 1) {
+        if (micSwipeTouchId !== null) cancelMicSwipe(false);
+        return;
+      }
+      const t = e.touches[0];
+      if (!isPointInMicSwipeZone(t.clientX, t.clientY, e.target)) return;
+      micSwipeTouchId = t.identifier;
+      micSwipeMouseActive = false;
+      micSwipeStartX = t.clientX;
+      micSwipeStartY = t.clientY;
+      micSwipeLockedUp = false;
+      micSwipeArmed = false;
+    }, { passive: true });
+
+    window.addEventListener('touchmove', (e) => {
+      if (micSwipeTouchId === null) return;
+      let match = null;
+      for (let i = 0; i < e.touches.length; i++) {
+        if (e.touches[i].identifier === micSwipeTouchId) {
+          match = e.touches[i];
+          break;
+        }
+      }
+      if (!match) return;
+      handleMicSwipeMove(match.clientX, match.clientY, e);
+    }, { passive: false });
+
+    window.addEventListener('touchend', (e) => {
+      if (micSwipeTouchId === null) return;
+      let ended = false;
+      for (let i = 0; i < e.changedTouches.length; i++) {
+        if (e.changedTouches[i].identifier === micSwipeTouchId) {
+          ended = true;
+          break;
+        }
+      }
+      if (!ended) return;
+      handleMicSwipeEnd(e);
+    }, { passive: false });
+
+    window.addEventListener('touchcancel', (e) => {
+      if (micSwipeTouchId === null) return;
+      cancelMicSwipe(micSwipeLockedUp);
+    }, { passive: true });
+
+    // Desktop mouse fallback
+    appShell.addEventListener('pointerdown', (e) => {
+      if (e.pointerType !== 'mouse' || e.button !== 0) return;
+      if (!isPointInMicSwipeZone(e.clientX, e.clientY, e.target)) return;
+      micSwipeMouseActive = true;
+      micSwipeTouchId = null;
+      micSwipeStartX = e.clientX;
+      micSwipeStartY = e.clientY;
+      micSwipeLockedUp = false;
+      micSwipeArmed = false;
+    }, { passive: true });
+
+    window.addEventListener('pointermove', (e) => {
+      if (!micSwipeMouseActive || e.pointerType !== 'mouse') return;
+      handleMicSwipeMove(e.clientX, e.clientY, e);
+    }, { passive: false });
+
+    window.addEventListener('pointerup', (e) => {
+      if (!micSwipeMouseActive || e.pointerType !== 'mouse') return;
+      handleMicSwipeEnd(e);
+    }, { passive: false });
+
+    window.addEventListener('pointercancel', (e) => {
+      if (!micSwipeMouseActive || e.pointerType !== 'mouse') return;
+      cancelMicSwipe(micSwipeLockedUp);
+    }, { passive: true });
+
+    appShell.addEventListener('click', (e) => {
+      if (Date.now() < micSwipeSuppressClickUntil) {
+        e.preventDefault();
+        e.stopPropagation();
+        e.stopImmediatePropagation();
+      }
+    }, true);
   }
 
   /* =========================================================================
@@ -2095,7 +2324,12 @@
 
   popoverBackdrop.addEventListener('click', closePopover);
   document.addEventListener('keydown', (e) => {
-    if (state.micState !== 'idle') return;
+    if (state.micState !== 'idle') {
+      if (e.key === 'Escape' && APP.stt && typeof APP.stt.cancel === 'function') {
+        APP.stt.cancel();
+      }
+      return;
+    }
     if (e.key === 'Escape') {
       if (APP.modal && APP.modal.isOpen && APP.modal.isOpen()) {
         APP.modal.close();
@@ -4921,9 +5155,62 @@
     sendIconSvg.innerHTML = '<line x1="12" y1="19" x2="12" y2="5"></line><polyline points="6 11 12 5 18 11"></polyline>';
   }
 
+  let composerEndJumpTimers = [];
+  let composerForceEndUntil = 0;
+
+  function placeComposerCaretAtEnd() {
+    if (!chatInput) return;
+    const len = chatInput.value.length;
+    if (document.activeElement === chatInput) {
+      try { chatInput.setSelectionRange(len, len); } catch (_) {}
+    }
+    chatInput.scrollTop = chatInput.scrollHeight;
+  }
+
+  function scheduleComposerEndJump() {
+    composerEndJumpTimers.forEach((t) => clearTimeout(t));
+    composerEndJumpTimers = [];
+    placeComposerCaretAtEnd();
+    requestAnimationFrame(() => placeComposerCaretAtEnd());
+    [40, 120].forEach((ms) => {
+      composerEndJumpTimers.push(setTimeout(() => {
+        if (document.activeElement === chatInput) {
+          placeComposerCaretAtEnd();
+        }
+      }, ms));
+    });
+  }
+
+  chatInput.addEventListener('focus', () => {
+    if (state.micState !== 'idle') return;
+    const hasVal = chatInput.value.length > 0;
+    const hadPendingJump = chatInput.dataset.jumpCaretEnd === '1';
+    delete chatInput.dataset.jumpCaretEnd;
+    if (hasVal || hadPendingJump) {
+      composerForceEndUntil = Date.now() + 260;
+      scheduleComposerEndJump();
+    }
+  });
+
+  chatInput.addEventListener('mouseup', () => {
+    if (state.micState !== 'idle') return;
+    if (Date.now() < composerForceEndUntil) {
+      placeComposerCaretAtEnd();
+    }
+  });
+
+  chatInput.addEventListener('touchend', () => {
+    if (state.micState !== 'idle') return;
+    if (Date.now() < composerForceEndUntil) {
+      requestAnimationFrame(() => placeComposerCaretAtEnd());
+    }
+  }, { passive: true });
+
   ['input', 'keyup', 'change'].forEach((evt) => {
     chatInput.addEventListener(evt, () => {
       if (state.micState !== 'idle') return;
+      composerForceEndUntil = 0;
+      delete chatInput.dataset.jumpCaretEnd;
       updateComposerLayout();
       syncSendButton();
     });

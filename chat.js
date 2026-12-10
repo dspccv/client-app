@@ -686,6 +686,87 @@
     }
   }
 
+  let activeSendRecovery = null;
+
+  function sanitizeRestoredAttachment(att) {
+    const copy = Object.assign({}, att);
+    delete copy.offloaded;
+    delete copy.lastSentAt;
+    delete copy.awaitingConfirm;
+    delete copy.turnsUntilAsk;
+    delete copy.explicitRetry;
+    return copy;
+  }
+
+  function restoreFailedSendToComposer(chat, aiMsgId, recovery) {
+    if (!chat || !recovery || recovery.restored) return false;
+    recovery.restored = true;
+
+    if (aiMsgId) {
+      const aiIdx = chat.messages.findIndex((m) => m && m.id === aiMsgId);
+      if (aiIdx !== -1) chat.messages.splice(aiIdx, 1);
+    }
+
+    if (recovery.userMsgId) {
+      const uIdx = chat.messages.findIndex((m) => m && m.id === recovery.userMsgId);
+      if (uIdx !== -1) chat.messages.splice(uIdx, 1);
+    }
+
+    if (recovery.wasEmptyChat && chat.messages.length === 0) {
+      chat.title = recovery.prevTitle || 'New Chat';
+      chat.date = recovery.prevDate || chat.date;
+    }
+
+    persistChat(chat);
+    if (APP.history && typeof APP.history.renderChatList === 'function') {
+      APP.history.renderChatList();
+    }
+
+    const restoredText = typeof recovery.text === 'string' ? recovery.text : '';
+    if (restoredText) {
+      const currentRaw = String(chatInput.value || '');
+      if (!currentRaw.trim()) {
+        chatInput.value = restoredText;
+      } else if (currentRaw.trim() !== restoredText.trim()) {
+        chatInput.value = `${restoredText}\n${currentRaw}`;
+      }
+      chatInput.dataset.jumpCaretEnd = '1';
+    }
+
+    if (Array.isArray(recovery.attachments) && recovery.attachments.length > 0) {
+      const existingIds = new Set((state.pendingAttachments || []).map((a) => a && a.id).filter(Boolean));
+      const restoredAtts = recovery.attachments
+        .filter((a) => a && (!a.id || !existingIds.has(a.id)))
+        .map(sanitizeRestoredAttachment);
+      if (restoredAtts.length > 0) {
+        state.pendingAttachments = restoredAtts.concat(state.pendingAttachments || []);
+      }
+      if (APP.feed && typeof APP.feed.renderAttachTray === 'function') {
+        APP.feed.renderAttachTray();
+      }
+    }
+
+    if (APP.ui) {
+      APP.ui.updateComposerLayout();
+      APP.ui.syncSendButton();
+      APP.ui.updateScrollBottomBtn();
+    }
+
+    if (chatInput) {
+      chatInput.scrollTop = chatInput.scrollHeight;
+      requestAnimationFrame(() => {
+        chatInput.scrollTop = chatInput.scrollHeight;
+      });
+    }
+
+    return true;
+  }
+
+  function formatErrorToastText(errorText) {
+    const firstLine = String(errorText || 'Failed to send message').split('\n')[0].trim();
+    return firstLine || 'Failed to send message';
+  }
+
   function cancelActiveStreamHandle() {
     if (state.streamRafId) {
       cancelAnimationFrame(state.streamRafId);
@@ -702,10 +783,13 @@
     if (!state.generatingMsgId) return false;
     const msgId = state.generatingMsgId;
     const targetChatId = state.generatingChatId || state.activeChatId;
+    const recovery = activeSendRecovery && activeSendRecovery.aiMsgId === msgId ? activeSendRecovery : null;
+    activeSendRecovery = null;
     state.generatingMsgId = null;
     state.generatingChatId = null;
     cancelActiveStreamHandle();
 
+    let restoredToInput = false;
     const chat = state.chats.find((c) => c.id === targetChatId) || getActiveChat();
     if (chat) {
       const idx = chat.messages.findIndex((m) => m.id === msgId);
@@ -717,15 +801,24 @@
         if (hasContent) {
           msg.plainText = stripAttControlTags(msg.plainText, false);
           msg.html = APP.feed.renderMarkdown(msg.plainText, false);
+          persistChat(chat);
         } else if (removeIfEmpty) {
-          chat.messages.splice(idx, 1);
+          if (recovery && state.activeChatId === chat.id) {
+            restoredToInput = restoreFailedSendToComposer(chat, msgId, recovery);
+          } else {
+            chat.messages.splice(idx, 1);
+            persistChat(chat);
+          }
+        } else {
+          persistChat(chat);
         }
-        persistChat(chat);
       }
     }
     if (APP.ui) APP.ui.syncSendButton();
     APP.feed.render();
-    if (notify) showToast('Generation stopped');
+    if (notify) {
+      showToast(restoredToInput ? 'Stopped — message returned to input' : 'Generation stopped');
+    }
     return true;
   }
 
@@ -2309,6 +2402,12 @@
     const attachments = state.pendingAttachments.slice();
     if (!text && attachments.length === 0) return;
 
+    const preflightEndpoint = buildChatApiEndpoint();
+    if (preflightEndpoint.error) {
+      showToast(formatErrorToastText(preflightEndpoint.error));
+      return;
+    }
+
     // Unlock iOS Safari single <audio> synchronously inside Send tap when Auto TTS is enabled
     if (state.autoTts) {
       if (APP.tts) APP.tts.unlockSync(true);
@@ -2329,8 +2428,11 @@
       persistSettings(true);
     }
 
+    const wasEmptyChat = chat.messages.length === 0;
+    const prevTitle = chat.title;
+    const prevDate = chat.date;
     const now = new Date();
-    if (chat.messages.length === 0) {
+    if (wasEmptyChat) {
       if (text) {
         chat.title = text.slice(0, 32) + (text.length > 32 ? '…' : '');
       } else if (attachments.length > 0) {
@@ -2345,8 +2447,21 @@
     }
     chat.date = formatAbsoluteChatDate(now);
 
+    const userMsgId = 'u-' + Date.now();
+    const sendRecovery = {
+      chatId: chat.id,
+      userMsgId,
+      aiMsgId: null,
+      text,
+      attachments: attachments.map(sanitizeRestoredAttachment),
+      wasEmptyChat,
+      prevTitle,
+      prevDate,
+      restored: false
+    };
+
     chat.messages.push({
-      id: 'u-' + Date.now(),
+      id: userMsgId,
       role: 'user',
       timestamp: formatCompactTimestamp(now),
       collapsed: true,
@@ -2356,14 +2471,23 @@
     persistChat(chat);
 
     chatInput.value = '';
+    delete chatInput.dataset.jumpCaretEnd;
     state.pendingAttachments = [];
     if (APP.feed) APP.feed.renderAttachTray();
     if (APP.ui) APP.ui.updateComposerLayout();
 
-    await runAssistantCompletion(chat);
+    try {
+      await runAssistantCompletion(chat, sendRecovery);
+    } catch (err) {
+      if (!sendRecovery.restored && state.activeChatId === chat.id) {
+        restoreFailedSendToComposer(chat, sendRecovery.aiMsgId, sendRecovery);
+        APP.feed.render();
+        showToast(formatErrorToastText(err && err.message ? err.message : 'Failed to send message'));
+      }
+    }
   }
 
-  async function runAssistantCompletion(chat) {
+  async function runAssistantCompletion(chat, sendRecovery = null) {
     if (!chat) return;
     const curModel = getCurrentModelObj();
     const capturedModelId = curModel ? curModel.id : state.modelId;
@@ -2468,9 +2592,27 @@
 
     chat.messages.push(aiMsg);
 
+    let restoredToComposer = false;
+    if (sendRecovery) {
+      sendRecovery.aiMsgId = aiId;
+      sendRecovery.chatId = chat.id;
+    }
+
+    const failCompletion = (errorText) => {
+      if (sendRecovery && !sendRecovery.restored && state.activeChatId === chat.id) {
+        restoredToComposer = restoreFailedSendToComposer(chat, aiId, sendRecovery);
+        if (restoredToComposer) {
+          if (activeSendRecovery === sendRecovery) activeSendRecovery = null;
+          showToast(formatErrorToastText(errorText));
+          return;
+        }
+      }
+      setAssistantError(chat, aiMsg, errorText);
+    };
+
     const endpoint = buildChatApiEndpoint();
     if (endpoint.error) {
-      setAssistantError(chat, aiMsg, endpoint.error);
+      failCompletion(endpoint.error);
       if (APP.ui) APP.ui.syncSendButton();
       if (APP.feed && typeof APP.feed.setAutoScroll === 'function') APP.feed.setAutoScroll(true);
       APP.feed.render(true);
@@ -2481,6 +2623,7 @@
     state.abortController = controller;
     state.generatingMsgId = aiId;
     state.generatingChatId = chat.id;
+    activeSendRecovery = sendRecovery || null;
     if (APP.ui) APP.ui.syncSendButton();
     if (APP.feed && typeof APP.feed.setAutoScroll === 'function') APP.feed.setAutoScroll(true);
     APP.feed.render(true);
@@ -2670,7 +2813,7 @@
           const learnedMsg = (resp.status === 400 || resp.status === 422)
             ? learnFromReasoningApiError(curModel, capturedThinking, detail)
             : null;
-          setAssistantError(chat, aiMsg, learnedMsg || formatApiErrorForChat(resp.status, detail, usingFlex, capturedModelLabel));
+          failCompletion(learnedMsg || formatApiErrorForChat(resp.status, detail, usingFlex, capturedModelLabel));
           return;
         }
       }
@@ -2683,7 +2826,7 @@
         if (state.generatingMsgId !== aiId) return;
         if (data && data.error) {
           const msg = data.error.message || JSON.stringify(data.error);
-          setAssistantError(chat, aiMsg, formatApiErrorForChat(data.error.code || 0, msg, usingFlex, capturedModelLabel));
+          failCompletion(formatApiErrorForChat(data.error.code || 0, msg, usingFlex, capturedModelLabel));
           return;
         }
         collectTopLevelCitations(data);
@@ -2699,7 +2842,7 @@
         aiMsg.liveThinking = null;
         aiMsg.streaming = false;
         if (!finalText && aiMsg.images.length === 0) {
-          setAssistantError(chat, aiMsg, 'Model returned an empty response.');
+          failCompletion('Model returned an empty response.');
         } else {
           aiMsg.plainText = finalText;
           aiMsg.html = APP.feed.renderMarkdown(finalText, false);
@@ -2807,14 +2950,14 @@
             aiMsg.html = APP.feed.renderMarkdown(aiMsg.plainText, false);
             persistChat(chat);
           } else {
-            setAssistantError(chat, aiMsg, formatApiErrorForChat(streamError.code, streamError.message, usingFlex, capturedModelLabel));
+            failCompletion(formatApiErrorForChat(streamError.code, streamError.message, usingFlex, capturedModelLabel));
           }
         } else {
           const { text: finalText, usedToolCalls } = finalizeResponseWithTools();
           aiMsg.liveThinking = null;
           aiMsg.streaming = false;
           if (!finalText && aiMsg.images.length === 0) {
-            setAssistantError(chat, aiMsg, 'Model returned an empty response.');
+            failCompletion('Model returned an empty response.');
           } else {
             aiMsg.plainText = finalText;
             aiMsg.html = APP.feed.renderMarkdown(finalText, false);
@@ -2826,7 +2969,7 @@
       }
 
       // Log usage (including cached_tokens & discounted cost) into 24h IndexedDB store + message metadata
-      if (!aiMsg.isError && curModel) {
+      if (!restoredToComposer && !aiMsg.isError && curModel) {
         const promptTok = Number(finalUsage && finalUsage.prompt_tokens) || 0;
         const compTok = Number(finalUsage && finalUsage.completion_tokens) || 0;
         const totalTok = Number(finalUsage && finalUsage.total_tokens) || (promptTok + compTok);
@@ -2899,9 +3042,12 @@
         aiMsg.html = APP.feed.renderMarkdown(aiMsg.plainText, false);
         persistChat(chat);
       } else {
-        setAssistantError(chat, aiMsg, `Connection error: ${errMsg}`);
+        failCompletion(`Connection error: ${errMsg}`);
       }
     } finally {
+      if (activeSendRecovery && activeSendRecovery.aiMsgId === aiId) {
+        activeSendRecovery = null;
+      }
       if (state.generatingMsgId === aiId) {
         if (state.streamRafId) {
           cancelAnimationFrame(state.streamRafId);
@@ -2919,7 +3065,7 @@
           APP.feed.render(shouldAutoScroll);
         }
 
-        if (!aiMsg.isError && aiMsg.plainText) {
+        if (!restoredToComposer && !aiMsg.isError && aiMsg.plainText) {
           bus.emit('ai:done', { msgId: aiId });
         }
       }

@@ -148,56 +148,85 @@
 
     /* ==========================================================================
        FULL-APP UI LOCK DURING MIC RECORDING & TRANSCRIPTION
+       (Chat feed stays freely scrollable; inner message actions & other chrome locked)
        ========================================================================== */
     body.mic-recording .top-header,
-    body.mic-recording .chat-feed,
     body.mic-recording .scroll-bottom-btn,
     body.mic-recording .tier2-row,
     body.mic-recording .floating-panels-layer,
     body.mic-recording .dock-scrim,
     body.mic-recording .plus-btn,
     body.mic-recording .composer-input-wrap,
+    body.mic-recording .mic-btn,
     body.mic-recording .send-btn,
     body.mic-recording .drawer,
     body.mic-recording .drawer-backdrop,
+    body.mic-recording .chat-feed button,
+    body.mic-recording .chat-feed a,
+    body.mic-recording .chat-feed input,
+    body.mic-recording .chat-feed textarea,
+    body.mic-recording .chat-feed .msg-user-card,
+    body.mic-recording .chat-feed .msg-collapsible,
+    body.mic-recording .chat-feed .msg-footer,
     body.mic-transcribing .top-header,
-    body.mic-transcribing .chat-feed,
     body.mic-transcribing .scroll-bottom-btn,
     body.mic-transcribing .tier2-row,
     body.mic-transcribing .floating-panels-layer,
     body.mic-transcribing .dock-scrim,
     body.mic-transcribing .plus-btn,
     body.mic-transcribing .composer-input-wrap,
+    body.mic-transcribing .mic-btn,
     body.mic-transcribing .send-btn,
     body.mic-transcribing .drawer,
-    body.mic-transcribing .drawer-backdrop {
+    body.mic-transcribing .drawer-backdrop,
+    body.mic-transcribing .chat-feed button,
+    body.mic-transcribing .chat-feed a,
+    body.mic-transcribing .chat-feed input,
+    body.mic-transcribing .chat-feed textarea,
+    body.mic-transcribing .chat-feed .msg-user-card,
+    body.mic-transcribing .chat-feed .msg-collapsible,
+    body.mic-transcribing .chat-feed .msg-footer {
       pointer-events: none !important;
     }
 
     body.mic-recording .top-header,
-    body.mic-recording .tier2-row,
     body.mic-recording .scroll-bottom-btn,
-    body.mic-recording .plus-btn,
-    body.mic-recording .send-btn,
     body.mic-recording .msg-footer,
     body.mic-transcribing .top-header,
-    body.mic-transcribing .tier2-row,
     body.mic-transcribing .scroll-bottom-btn,
-    body.mic-transcribing .plus-btn,
-    body.mic-transcribing .send-btn,
     body.mic-transcribing .msg-footer {
       opacity: 0.35;
       transition: opacity 0.16s ease;
     }
 
-    body.mic-recording #btn-mic {
-      pointer-events: auto !important;
-      opacity: 1 !important;
+    body.mic-recording .tier2-row,
+    body.mic-transcribing .tier2-row {
+      opacity: 0;
+      transition: opacity 0.16s ease;
     }
 
-    body.mic-transcribing #btn-mic {
-      pointer-events: none !important;
-      cursor: default;
+    body.mic-recording .bottom-dock::before,
+    body.mic-transcribing .bottom-dock::before {
+      opacity: 0.45;
+      transition: opacity 0.2s ease;
+    }
+
+    body.mic-recording .bottom-dock::after,
+    body.mic-transcribing .bottom-dock::after {
+      opacity: 0;
+      transition: opacity 0.16s ease;
+    }
+
+    body.mic-recording .chat-feed,
+    body.mic-transcribing .chat-feed {
+      margin-bottom: var(--feed-bottom, 116px);
+      padding-bottom: 110px;
+    }
+
+    html.t2-collapsed body.mic-recording .chat-feed,
+    html.t2-collapsed body.mic-transcribing .chat-feed {
+      margin-bottom: var(--feed-bottom, 116px);
+      padding-bottom: 84px;
     }
 
     /* ==========================================================================
@@ -3983,11 +4012,12 @@
        4D. FLOATING COMPOSER CAPSULE (Lighter iOS Liquid Glass + Bare Icon Buttons)
        ========================================================================== */
     .composer-capsule {
+      --mic-swipe-nudge: 0px;
       position: relative;
       isolation: isolate;
-      z-index: 1;
+      z-index: 3;
       pointer-events: auto;
-      margin: 0 16px;
+      margin: 0 16px 0;
       min-height: 60px;
       border-radius: 30px;
       background-color: rgba(44, 46, 52, 0.88);
@@ -4000,10 +4030,30 @@
       grid-template-areas: "plus input mic send";
       align-items: center;
       gap: 4px;
+      transform: translate3d(0, var(--mic-swipe-nudge), 0);
       transition:
-        border-radius 0.18s cubic-bezier(0.22, 1, 0.36, 1),
-        padding 0.18s cubic-bezier(0.22, 1, 0.36, 1),
-        background-color 0.14s ease;
+        min-height 0.28s cubic-bezier(0.32, 0.72, 0, 1),
+        margin-bottom 0.28s cubic-bezier(0.32, 0.72, 0, 1),
+        border-radius 0.24s cubic-bezier(0.32, 0.72, 0, 1),
+        padding 0.22s cubic-bezier(0.32, 0.72, 0, 1),
+        transform 0.24s cubic-bezier(0.22, 1.15, 0.36, 1),
+        background-color 0.18s ease,
+        box-shadow 0.18s ease;
+    }
+
+    .composer-capsule.is-mic-swiping {
+      transition:
+        min-height 0.28s cubic-bezier(0.32, 0.72, 0, 1),
+        margin-bottom 0.28s cubic-bezier(0.32, 0.72, 0, 1),
+        border-radius 0.24s cubic-bezier(0.32, 0.72, 0, 1),
+        padding 0.22s cubic-bezier(0.32, 0.72, 0, 1),
+        background-color 0.14s ease,
+        box-shadow 0.14s ease;
+    }
+
+    .composer-capsule.is-mic-armed {
+      background-color: rgba(54, 56, 64, 0.94);
+      box-shadow: 0 8px 26px rgba(0, 0, 0, 0.62);
     }
 
     /* Native iOS Liquid Glass diagonal specular 1px rim (lighter tone matching input field) */
@@ -4252,6 +4302,260 @@
       overflow: hidden;
       text-overflow: ellipsis;
       white-space: nowrap;
+    }
+
+    /* Blind-Operation Recording Mode:
+       - Composer capsule expands smoothly downward (+38px -> 98px tall, anchored at top edge)
+       - Left half = Stop (append transcript), Right half = Send (transcribe & send)
+       - Thin central vertical divider broken around live Recording status
+       - Wide translucent Cancel pill of matching 98px height floats 11.5px above (chat stays readable & scrollable) */
+    body.mic-recording .composer-capsule,
+    body.mic-transcribing .composer-capsule {
+      min-height: 98px;
+      margin-bottom: -38px;
+      border-radius: 28px;
+      padding: 0;
+      background-color: rgba(34, 36, 42, 0.92);
+      box-shadow: 0 10px 30px rgba(0, 0, 0, 0.68);
+    }
+
+    body.mic-recording .composer-capsule > .cap-btn,
+    body.mic-recording .composer-capsule > .composer-input-wrap,
+    body.mic-transcribing .composer-capsule > .cap-btn,
+    body.mic-transcribing .composer-capsule > .composer-input-wrap {
+      opacity: 0 !important;
+      pointer-events: none !important;
+      transition: opacity 0.14s ease;
+    }
+
+    .rec-deck {
+      position: absolute;
+      inset: 0;
+      z-index: 2;
+      border-radius: inherit;
+      overflow: hidden;
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      opacity: 0;
+      visibility: hidden;
+      pointer-events: none;
+      transition: opacity 0.18s ease, visibility 0s linear 0.18s;
+    }
+
+    body.mic-recording .rec-deck,
+    body.mic-transcribing .rec-deck {
+      opacity: 1;
+      visibility: visible;
+      pointer-events: auto;
+      transition: opacity 0.2s ease 0.04s, visibility 0s linear 0s;
+    }
+
+    .rec-half-btn {
+      position: relative;
+      width: 100%;
+      height: 100%;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      background: transparent;
+      color: #dcdfe6;
+      pointer-events: auto;
+      transition: background-color 0.12s ease, opacity 0.18s ease, transform 0.1s ease, color 0.12s ease;
+    }
+
+    .rec-stop-btn {
+      padding-right: 46px;
+    }
+
+    .rec-send-btn {
+      padding-left: 46px;
+    }
+
+    .rec-half-btn:active {
+      background-color: rgba(255, 255, 255, 0.08);
+      color: #ffffff;
+    }
+
+    .rec-half-btn:active svg,
+    .rec-half-btn:active .rec-half-lbl {
+      transform: scale(0.93);
+    }
+
+    .rec-half-btn svg {
+      width: 24px;
+      height: 24px;
+      flex-shrink: 0;
+      stroke: currentColor;
+      fill: none;
+      stroke-width: 1.9;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+      transition: transform 0.1s ease;
+    }
+
+    .rec-half-lbl {
+      font-size: 13.5px;
+      font-weight: 500;
+      line-height: 1;
+      letter-spacing: -0.008em;
+      color: inherit;
+      transition: transform 0.1s ease;
+    }
+
+    body.mic-transcribing .rec-half-btn {
+      opacity: 0;
+      pointer-events: none !important;
+    }
+
+    .rec-center-divider {
+      position: absolute;
+      left: 50%;
+      top: 11px;
+      bottom: 11px;
+      transform: translateX(-50%);
+      z-index: 3;
+      pointer-events: none;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: space-between;
+      gap: 7px;
+      max-width: calc(100% - 28px);
+    }
+
+    .rec-div-line {
+      width: 1px;
+      flex: 1;
+      min-height: 10px;
+      background-color: rgba(255, 255, 255, 0.18);
+      border-radius: 1px;
+      transition: opacity 0.16s ease;
+    }
+
+    body.mic-transcribing .rec-div-line {
+      opacity: 0;
+    }
+
+    .rec-center-status {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      padding: 2px 6px;
+      white-space: nowrap;
+      font-size: 13px;
+      font-weight: 500;
+      line-height: 1.15;
+      letter-spacing: -0.01em;
+      color: #d6d9e2;
+      font-variant-numeric: tabular-nums;
+      flex-shrink: 0;
+    }
+
+    .rec-deck-spinner {
+      width: 16px;
+      height: 16px;
+      flex-shrink: 0;
+      color: #e2e4ea;
+      animation: orbitSpin 0.85s linear infinite;
+    }
+
+    .rec-center-timer {
+      color: #eef0f5;
+      font-weight: 500;
+    }
+
+    /* Wide Translucent Cancel Pill floating 11.5px above the recording pill (same 98px height) */
+    .mic-cancel-pill {
+      position: absolute;
+      left: 16px;
+      right: 16px;
+      bottom: calc(max(49px, calc(env(safe-area-inset-bottom, 0px) + 23px)) + 60px + 11.5px);
+      height: 98px;
+      z-index: 4;
+      isolation: isolate;
+      border-radius: 28px;
+      background-color: rgba(26, 28, 34, 0.36);
+      backdrop-filter: blur(7px);
+      -webkit-backdrop-filter: blur(7px);
+      box-shadow: 0 8px 26px rgba(0, 0, 0, 0.38);
+      color: rgba(240, 242, 246, 0.88);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      font-size: 16px;
+      font-weight: 500;
+      letter-spacing: -0.01em;
+      opacity: 0;
+      visibility: hidden;
+      pointer-events: none;
+      touch-action: none;
+      transform: translate3d(0, 14px, 0) scale(0.97);
+      transition:
+        opacity 0.22s ease,
+        transform 0.28s cubic-bezier(0.32, 0.72, 0, 1),
+        background-color 0.14s ease,
+        visibility 0s linear 0.24s;
+    }
+
+    .mic-cancel-pill::before {
+      content: "";
+      position: absolute;
+      inset: 0;
+      border-radius: inherit;
+      padding: 1px;
+      pointer-events: none;
+      z-index: 1;
+      background: linear-gradient(
+        135deg,
+        rgba(255, 255, 255, 0.24) 0%,
+        rgba(255, 255, 255, 0.08) 24%,
+        rgba(255, 255, 255, 0.025) 50%,
+        rgba(255, 255, 255, 0.08) 76%,
+        rgba(255, 255, 255, 0.20) 100%
+      );
+      -webkit-mask:
+        linear-gradient(#fff 0 0) content-box,
+        linear-gradient(#fff 0 0);
+      -webkit-mask-composite: xor;
+      mask:
+        linear-gradient(#fff 0 0) content-box,
+        linear-gradient(#fff 0 0);
+      mask-composite: exclude;
+    }
+
+    .mic-cancel-pill svg {
+      width: 19px;
+      height: 19px;
+      flex-shrink: 0;
+      stroke: currentColor;
+      fill: none;
+      stroke-width: 1.9;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+    }
+
+    body.mic-recording .mic-cancel-pill,
+    body.mic-transcribing .mic-cancel-pill {
+      opacity: 1;
+      visibility: visible;
+      pointer-events: auto !important;
+      transform: translate3d(0, 0, 0) scale(1);
+      transition:
+        opacity 0.22s ease 0.03s,
+        transform 0.28s cubic-bezier(0.32, 0.72, 0, 1),
+        background-color 0.14s ease,
+        visibility 0s linear 0s;
+    }
+
+    body.mic-recording .mic-cancel-pill:active,
+    body.mic-transcribing .mic-cancel-pill:active {
+      background-color: rgba(240, 93, 98, 0.2);
+      color: #ffffff;
+      transform: translate3d(0, 0, 0) scale(0.985);
     }
 
     /* ==========================================================================
@@ -7006,7 +7310,16 @@
         </div>
       </div>
 
-      <!-- 4D. FLOATING COMPOSER CAPSULE (Lighter iOS Liquid Glass, 44px bare icon buttons) -->
+      <!-- Wide Translucent Cancel Pill (appears above expanded recording pill; chat stays readable & scrollable) -->
+      <button class="mic-cancel-pill" id="micCancelPill" type="button" aria-label="Cancel recording" aria-hidden="true" tabindex="-1">
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <line x1="18" y1="6" x2="6" y2="18"></line>
+          <line x1="6" y1="6" x2="18" y2="18"></line>
+        </svg>
+        <span>Cancel</span>
+      </button>
+
+      <!-- 4D. FLOATING COMPOSER CAPSULE (Lighter iOS Liquid Glass, 44px bare icon buttons; expands downward into Stop/Send deck on record) -->
       <div class="composer-capsule" id="composerCapsule">
         <button class="cap-btn plus-btn" id="attachBtn" aria-label="Attach">
           <svg viewBox="0 0 24 24">
@@ -7044,6 +7357,38 @@
             <polyline points="6 11 12 5 18 11"></polyline>
           </svg>
         </button>
+
+        <!-- Full-Width Recording Deck Overlay: Left = Stop, Center = Broken Divider + Status, Right = Send -->
+        <div class="rec-deck" id="recDeck" aria-hidden="true">
+          <button class="rec-half-btn rec-stop-btn" id="recStopBtn" type="button" aria-label="Stop recording">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <rect x="6.5" y="6.5" width="11" height="11" rx="2.5" fill="currentColor" stroke="none"></rect>
+            </svg>
+            <span class="rec-half-lbl">Stop</span>
+          </button>
+
+          <button class="rec-half-btn rec-send-btn" id="recSendBtn" type="button" aria-label="Stop recording and send">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <line x1="12" y1="19" x2="12" y2="5"></line>
+              <polyline points="6 11 12 5 18 11"></polyline>
+            </svg>
+            <span class="rec-half-lbl">Send</span>
+          </button>
+
+          <div class="rec-center-divider" aria-hidden="true">
+            <span class="rec-div-line"></span>
+            <div class="rec-center-status" id="recCenterStatus">
+              <span class="rec-dot" id="recDeckDot"></span>
+              <svg class="rec-deck-spinner" id="recDeckSpinner" viewBox="0 0 24 24" hidden>
+                <circle cx="12" cy="12" r="8.5" stroke="currentColor" stroke-width="2.3" stroke-opacity="0.22" fill="none"></circle>
+                <path d="M12 3.5a8.5 8.5 0 0 1 8.5 8.5" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" fill="none"></path>
+              </svg>
+              <span class="rec-center-text" id="recDeckText">Recording</span>
+              <span class="rec-center-timer" id="recDeckTimer">0:00</span>
+            </div>
+            <span class="rec-div-line"></span>
+          </div>
+        </div>
       </div>
     </section>
 

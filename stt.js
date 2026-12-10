@@ -3,7 +3,7 @@
 
   const { state, dom, cfg, core, bus } = APP;
   const {
-    appShell, chatInput, sendBtn, micBtn, micIconSvg,
+    appShell, chatFeed, chatInput, sendBtn, micBtn, micIconSvg,
     micStatusBar, recDot, micStatusTimer, micStatusHint
   } = dom;
   const { OPENROUTER_API_BASE, STT_MODELS, ICONS } = cfg;
@@ -13,6 +13,52 @@
     setAudioSessionType, closeDecodeAudioContext,
     sanitizeTextForLlmHistory, parseResponseErrorText
   } = core;
+
+  const micCancelPill = document.getElementById('micCancelPill');
+  const recDeck = document.getElementById('recDeck');
+  const recStopBtn = document.getElementById('recStopBtn');
+  const recSendBtn = document.getElementById('recSendBtn');
+  const recDeckDot = document.getElementById('recDeckDot');
+  const recDeckSpinner = document.getElementById('recDeckSpinner');
+  const recDeckText = document.getElementById('recDeckText');
+  const recDeckTimer = document.getElementById('recDeckTimer');
+
+  let sttSessionToken = 0;
+  let sttAbortController = null;
+  let sttRetryTimer = null;
+
+  function setRecTimersText(text) {
+    if (micStatusTimer) micStatusTimer.textContent = text;
+    if (recDeckTimer) recDeckTimer.textContent = text;
+  }
+
+  function setRecStatusText(text) {
+    if (micStatusHint) micStatusHint.textContent = text;
+    if (recDeckText) recDeckText.textContent = text;
+  }
+
+  function appendTranscriptToInput(transcript) {
+    const clean = String(transcript || '').trim();
+    if (!clean) return false;
+    const raw = String(chatInput.value || '');
+    if (!raw.trim()) {
+      chatInput.value = clean;
+    } else if (/\n[ \t]*$/.test(raw)) {
+      chatInput.value = `${raw.replace(/[ \t]+$/, '')}${clean}`;
+    } else {
+      chatInput.value = `${raw.replace(/[ \t]+$/, '')} ${clean}`;
+    }
+    chatInput.dataset.jumpCaretEnd = '1';
+    return true;
+  }
+
+  function scrollComposerToEnd() {
+    if (!chatInput) return;
+    chatInput.scrollTop = chatInput.scrollHeight;
+    requestAnimationFrame(() => {
+      chatInput.scrollTop = chatInput.scrollHeight;
+    });
+  }
 
   /* =========================================================================
      FULL-APP UI LOCK DURING MIC RECORDING & TRANSCRIPTION
@@ -27,9 +73,24 @@
     document.body.classList.toggle('mic-transcribing', isTranscribing);
 
     appShell.querySelectorAll('button, input, textarea').forEach((el) => {
+      if (el === micCancelPill) {
+        el.disabled = !isLocked;
+        el.setAttribute('aria-hidden', String(!isLocked));
+        el.tabIndex = isLocked ? 0 : -1;
+        if (!isLocked) el.setAttribute('aria-disabled', 'true');
+        else el.removeAttribute('aria-disabled');
+        return;
+      }
+      if (el === recStopBtn || el === recSendBtn) {
+        el.disabled = !isRecording;
+        el.tabIndex = isRecording ? 0 : -1;
+        if (!isRecording) el.setAttribute('aria-disabled', 'true');
+        else el.removeAttribute('aria-disabled');
+        return;
+      }
       if (el === micBtn) {
-        el.disabled = isTranscribing;
-        if (isTranscribing) el.setAttribute('aria-disabled', 'true');
+        el.disabled = isLocked;
+        if (isLocked) el.setAttribute('aria-disabled', 'true');
         else el.removeAttribute('aria-disabled');
         return;
       }
@@ -43,6 +104,10 @@
       else el.removeAttribute('aria-disabled');
     });
 
+    if (recDeck) {
+      recDeck.setAttribute('aria-hidden', String(!isLocked));
+    }
+
     micBtn.classList.toggle('recording', isRecording);
     micBtn.classList.toggle('transcribing', isTranscribing);
 
@@ -55,6 +120,11 @@
       recDot.classList.remove('hidden');
       micStatusTimer.style.display = 'inline';
       micStatusHint.textContent = 'Recording…';
+
+      if (recDeckDot) recDeckDot.hidden = false;
+      if (recDeckSpinner) recDeckSpinner.hidden = true;
+      if (recDeckText) recDeckText.textContent = 'Recording';
+      if (recDeckTimer) recDeckTimer.hidden = false;
     } else if (isTranscribing) {
       micIconSvg.classList.add('mic-spinner-svg');
       micIconSvg.innerHTML = ICONS.micSpinner;
@@ -63,13 +133,24 @@
       micStatusBar.classList.add('active');
       recDot.classList.add('hidden');
       micStatusTimer.style.display = 'none';
-      micStatusHint.textContent = state.autoSendAfterTranscribe ? 'Transcribing & sending…' : 'Transcribing…';
+      const label = state.autoSendAfterTranscribe ? 'Transcribing & sending…' : 'Transcribing…';
+      micStatusHint.textContent = label;
+
+      if (recDeckDot) recDeckDot.hidden = true;
+      if (recDeckSpinner) recDeckSpinner.hidden = false;
+      if (recDeckText) recDeckText.textContent = label;
+      if (recDeckTimer) recDeckTimer.hidden = true;
     } else {
       micIconSvg.classList.remove('mic-spinner-svg');
       micIconSvg.innerHTML = ICONS.micIdle;
       micBtn.setAttribute('aria-label', 'Microphone');
       micStatusBar.classList.remove('active');
       chatInput.style.display = 'block';
+
+      if (recDeckDot) recDeckDot.hidden = false;
+      if (recDeckSpinner) recDeckSpinner.hidden = true;
+      if (recDeckText) recDeckText.textContent = 'Recording';
+      if (recDeckTimer) recDeckTimer.hidden = false;
     }
 
     if (APP.ui) {
@@ -181,13 +262,55 @@
     }
   }
 
+  function cancelMicRecording(opts = {}) {
+    const silent = Boolean(opts && opts.silent);
+
+    if (state.micStarting) {
+      state.micCancelPending = true;
+      return;
+    }
+
+    if (state.micState !== 'recording' && state.micState !== 'transcribing') {
+      return;
+    }
+
+    sttSessionToken += 1;
+    clearInterval(state.recInterval);
+    state.recInterval = null;
+    clearTimeout(sttRetryTimer);
+    sttRetryTimer = null;
+
+    if (sttAbortController) {
+      try { sttAbortController.abort(); } catch (_) {}
+      sttAbortController = null;
+    }
+
+    state.autoSendAfterTranscribe = false;
+    state.recordedChunks = [];
+    releaseMicStreamAndRestoreAudio(true);
+    applyAppMicLock('idle');
+
+    if (APP.ui) {
+      APP.ui.updateComposerLayout();
+      APP.ui.syncSendButton();
+      APP.ui.updateScrollBottomBtn();
+    }
+
+    if (!silent) {
+      try { if (navigator.vibrate) navigator.vibrate(12); } catch (_) {}
+      showToast('Recording canceled');
+    }
+  }
+
   function abortMicOnBackground() {
     if (state.micStarting) {
       state.micCancelPending = true;
     }
     if (state.micState === 'recording') {
+      sttSessionToken += 1;
       clearInterval(state.recInterval);
       state.recInterval = null;
+      state.autoSendAfterTranscribe = false;
       state.recordedChunks = [];
       releaseMicStreamAndRestoreAudio(false);
       if (!state.ttsPlayingMsgId || state.ttsPaused) {
@@ -260,6 +383,107 @@
       apiKey: key,
       isOpenRouter: true
     };
+  }
+
+  function isRetryableSttStatus(status) {
+    return status === 408 || status === 429 || status >= 500;
+  }
+
+  function waitCancellable(ms, token) {
+    return new Promise((resolve) => {
+      clearTimeout(sttRetryTimer);
+      sttRetryTimer = setTimeout(() => {
+        sttRetryTimer = null;
+        resolve(token === sttSessionToken);
+      }, ms);
+    });
+  }
+
+  async function fetchSttWithRetry(endpoint, audioBlob, ext, sttId, token) {
+    const maxAttempts = 2;
+    let lastError = null;
+
+    for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+      if (token !== sttSessionToken) {
+        return { canceled: true };
+      }
+
+      if (attempt > 1) {
+        setRecStatusText('Retrying…');
+        const stillValid = await waitCancellable(850, token);
+        if (!stillValid) return { canceled: true };
+        setRecStatusText(state.autoSendAfterTranscribe ? 'Transcribing & sending…' : 'Transcribing…');
+      }
+
+      const fd = new FormData();
+      fd.append('file', audioBlob, `voice${ext}`);
+      fd.append('model', sttId);
+
+      const headers = {};
+      if (endpoint.apiKey) headers.Authorization = `Bearer ${endpoint.apiKey}`;
+      if (endpoint.isOpenRouter) {
+        headers['HTTP-Referer'] = window.location.origin || 'https://localhost';
+        headers['X-Title'] = 'OpenRouter PWA';
+      }
+
+      const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+      sttAbortController = controller;
+      let timedOut = false;
+      const timeoutId = controller ? setTimeout(() => {
+        timedOut = true;
+        try { controller.abort(); } catch (_) {}
+      }, 45000) : null;
+
+      try {
+        const resp = await fetch(endpoint.url, {
+          method: 'POST',
+          headers,
+          body: fd,
+          signal: controller ? controller.signal : undefined
+        });
+        if (timeoutId) clearTimeout(timeoutId);
+        if (sttAbortController === controller) sttAbortController = null;
+
+        if (token !== sttSessionToken) {
+          return { canceled: true };
+        }
+
+        captureRateLimitHeaders(resp.headers, sttId);
+
+        if (!resp.ok) {
+          const detail = await parseResponseErrorText(resp);
+          const err = new Error(`STT error (${resp.status}): ${detail || 'transcription failed'}`);
+          if (attempt < maxAttempts && isRetryableSttStatus(resp.status)) {
+            lastError = err;
+            continue;
+          }
+          throw err;
+        }
+
+        return { canceled: false, resp };
+      } catch (err) {
+        if (timeoutId) clearTimeout(timeoutId);
+        if (sttAbortController === controller) sttAbortController = null;
+
+        if (token !== sttSessionToken) {
+          return { canceled: true };
+        }
+
+        const isAbort = err && err.name === 'AbortError';
+        if (isAbort && !timedOut) {
+          return { canceled: true };
+        }
+
+        const isNetworkOrTimeout = timedOut || !err || err.name === 'TypeError';
+        lastError = timedOut ? new Error('STT timed out — check connection') : err;
+        if (attempt < maxAttempts && isNetworkOrTimeout) {
+          continue;
+        }
+        throw lastError;
+      }
+    }
+
+    throw lastError || new Error('Transcription error');
   }
 
   async function startMicRecording() {
@@ -381,7 +605,7 @@
     stream.getAudioTracks().forEach((track) => {
       track.onended = () => {
         if (state.micState === 'recording' && state.mediaStream === stream) {
-          stopMicAndTranscribe();
+          stopMicAndTranscribe(false);
         }
       };
     });
@@ -389,13 +613,13 @@
     state.micStarting = false;
     state.recSeconds = 0;
     state.recStartedAt = Date.now();
-    micStatusTimer.textContent = '0:00';
+    setRecTimersText('0:00');
     applyAppMicLock('recording');
 
     clearInterval(state.recInterval);
     state.recInterval = setInterval(() => {
       state.recSeconds += 1;
-      micStatusTimer.textContent = formatMMSS(state.recSeconds);
+      setRecTimersText(formatMMSS(state.recSeconds));
     }, 1000);
 
     try {
@@ -412,6 +636,7 @@
   async function stopMicAndTranscribe(autoSend = false) {
     if (state.micState !== 'recording') return;
 
+    const myToken = ++sttSessionToken;
     clearInterval(state.recInterval);
     state.recInterval = null;
 
@@ -424,6 +649,8 @@
     applyAppMicLock('transcribing');
 
     let readyForAutoSend = false;
+    let appendedToInput = false;
+    let snapshotBeforeSend = '';
 
     try {
       if (recorder && recorder.state !== 'inactive') {
@@ -450,6 +677,11 @@
       // Immediately release all hardware mic tracks, clear registry & reset iOS audioSession
       releaseMicStreamAndRestoreAudio(true);
 
+      if (myToken !== sttSessionToken) {
+        state.recordedChunks = [];
+        return;
+      }
+
       const mimeType = state.recordedMimeType || (state.recordedChunks[0] && state.recordedChunks[0].type) || 'audio/mp4';
       const audioBlob = new Blob(state.recordedChunks, { type: mimeType });
       state.recordedChunks = [];
@@ -468,30 +700,13 @@
       const sttId = state.sttId;
       const sttMeta = STT_MODELS.find((s) => s.id === sttId) || STT_MODELS[0];
       const ext = getFileExtForAudioMime(mimeType);
-      const fd = new FormData();
-      fd.append('file', audioBlob, `voice${ext}`);
-      fd.append('model', sttId);
 
-      const headers = {};
-      if (endpoint.apiKey) headers.Authorization = `Bearer ${endpoint.apiKey}`;
-      if (endpoint.isOpenRouter) {
-        headers['HTTP-Referer'] = window.location.origin || 'https://localhost';
-        headers['X-Title'] = 'OpenRouter PWA';
+      const fetchResult = await fetchSttWithRetry(endpoint, audioBlob, ext, sttId, myToken);
+      if (!fetchResult || fetchResult.canceled || myToken !== sttSessionToken) {
+        return;
       }
 
-      const resp = await fetch(endpoint.url, {
-        method: 'POST',
-        headers,
-        body: fd
-      });
-
-      captureRateLimitHeaders(resp.headers, sttId);
-
-      if (!resp.ok) {
-        const detail = await parseResponseErrorText(resp);
-        throw new Error(`STT error (${resp.status}): ${detail || 'transcription failed'}`);
-      }
-
+      const resp = fetchResult.resp;
       const ct = (resp.headers.get('content-type') || '').toLowerCase();
       let transcript = '';
       if (ct.includes('application/json')) {
@@ -505,6 +720,11 @@
       } else {
         throw new Error(`STT returned a non-text response (${ct.split(';')[0]})`);
       }
+
+      if (myToken !== sttSessionToken) {
+        return;
+      }
+
       transcript = sanitizeTextForLlmHistory(transcript);
 
       const estCost = sttMeta && sttMeta.usdPerMin
@@ -525,43 +745,138 @@
         return;
       }
 
-      // Insert into input field; auto-send immediately if user tapped Send while recording
-      const existing = chatInput.value.trim();
-      chatInput.value = existing ? `${existing} ${transcript}` : transcript;
-      if (shouldAutoSend) {
+      // Strictly append transcript to the very end of the input field
+      appendedToInput = appendTranscriptToInput(transcript);
+      if (appendedToInput && shouldAutoSend) {
+        snapshotBeforeSend = chatInput.value;
         readyForAutoSend = true;
       }
     } catch (err) {
       if (hasDirtyMicResources()) releaseMicStreamAndRestoreAudio(true);
-      showToast(err && err.message ? err.message : 'Transcription error');
+      if (myToken === sttSessionToken) {
+        showToast(err && err.message ? err.message : 'Transcription error');
+      }
     } finally {
-      state.autoSendAfterTranscribe = false;
-      if (hasDirtyMicResources()) releaseMicStreamAndRestoreAudio(true);
-      applyAppMicLock('idle');
-      if (APP.ui) {
-        APP.ui.updateComposerLayout();
-        APP.ui.syncSendButton();
-        APP.ui.updateScrollBottomBtn();
+      if (myToken === sttSessionToken) {
+        state.autoSendAfterTranscribe = false;
+        if (hasDirtyMicResources()) releaseMicStreamAndRestoreAudio(true);
+        applyAppMicLock('idle');
+        if (APP.ui) {
+          APP.ui.updateComposerLayout();
+          APP.ui.syncSendButton();
+          APP.ui.updateScrollBottomBtn();
+        }
+        if (appendedToInput && !readyForAutoSend) {
+          scrollComposerToEnd();
+        }
       }
     }
 
-    if (readyForAutoSend && state.micState === 'idle' && APP.chat) {
-      APP.chat.sendOrStop();
+    if (myToken === sttSessionToken && readyForAutoSend && state.micState === 'idle' && APP.chat) {
+      try {
+        await APP.chat.sendOrStop();
+      } catch (_) {
+        if (snapshotBeforeSend && !chatInput.value.trim()) {
+          chatInput.value = snapshotBeforeSend;
+          chatInput.dataset.jumpCaretEnd = '1';
+          if (APP.ui) {
+            APP.ui.updateComposerLayout();
+            APP.ui.syncSendButton();
+          }
+          scrollComposerToEnd();
+        }
+      }
     }
   }
 
   micBtn.addEventListener('click', () => {
     if (state.micStarting || state.micState === 'transcribing') return;
     if (state.micState === 'recording') {
-      stopMicAndTranscribe();
+      stopMicAndTranscribe(false);
     } else {
       startMicRecording();
     }
   });
 
+  if (recStopBtn) {
+    recStopBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      if (state.micState !== 'recording') return;
+      try { if (navigator.vibrate) navigator.vibrate(10); } catch (_) {}
+      stopMicAndTranscribe(false);
+    });
+  }
+
+  if (recSendBtn) {
+    recSendBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      if (state.micState !== 'recording') return;
+      try { if (navigator.vibrate) navigator.vibrate(10); } catch (_) {}
+      stopMicAndTranscribe(true);
+    });
+  }
+
+  if (micCancelPill) {
+    let cancelPtrId = null;
+    let cancelStartX = 0;
+    let cancelStartY = 0;
+    let cancelLastY = 0;
+    let cancelDragging = false;
+    let cancelSuppressClickUntil = 0;
+
+    micCancelPill.addEventListener('pointerdown', (e) => {
+      if (state.micState !== 'recording' && state.micState !== 'transcribing') return;
+      if (e.pointerType === 'mouse' && e.button !== 0) return;
+      cancelPtrId = e.pointerId;
+      cancelStartX = e.clientX;
+      cancelStartY = e.clientY;
+      cancelLastY = e.clientY;
+      cancelDragging = false;
+    }, { passive: true });
+
+    window.addEventListener('pointermove', (e) => {
+      if (cancelPtrId === null || e.pointerId !== cancelPtrId) return;
+      const dx = e.clientX - cancelStartX;
+      const dy = e.clientY - cancelStartY;
+      if (!cancelDragging && Math.hypot(dx, dy) > 9) {
+        cancelDragging = true;
+        cancelSuppressClickUntil = Date.now() + 450;
+      }
+      if (cancelDragging && chatFeed) {
+        const stepY = e.clientY - cancelLastY;
+        if (stepY !== 0) {
+          chatFeed.scrollTop -= stepY;
+          cancelLastY = e.clientY;
+        }
+      }
+    }, { passive: true });
+
+    const endCancelPtr = (e) => {
+      if (cancelPtrId === null || (e && e.pointerId !== cancelPtrId)) return;
+      if (cancelDragging) {
+        cancelSuppressClickUntil = Date.now() + 450;
+      }
+      cancelPtrId = null;
+      cancelDragging = false;
+    };
+
+    window.addEventListener('pointerup', endCancelPtr, { passive: true });
+    window.addEventListener('pointercancel', endCancelPtr, { passive: true });
+
+    micCancelPill.addEventListener('click', (e) => {
+      e.stopPropagation();
+      if (Date.now() < cancelSuppressClickUntil) {
+        e.preventDefault();
+        return;
+      }
+      cancelMicRecording();
+    });
+  }
+
   APP.stt = {
     start: startMicRecording,
     stop: stopMicAndTranscribe,
+    cancel: cancelMicRecording,
     abortOnBackground: abortMicOnBackground,
     releaseStreams: releaseMicStreamAndRestoreAudio,
     hasActiveStreams: () => activeMicStreams.size > 0,
