@@ -311,6 +311,7 @@
     if (chatPreviewPanelEl) {
       chatPreviewPanelEl.classList.remove('is-kb-open');
       chatPreviewPanelEl.style.top = '';
+      chatPreviewPanelEl.style.bottom = '';
       chatPreviewPanelEl.style.height = '';
       chatPreviewPanelEl.style.maxHeight = '';
       chatPreviewPanelEl.style.transform = '';
@@ -318,11 +319,13 @@
     }
     if (chatPreviewInputEl && chatPreviewInputEl.style.maxHeight) {
       chatPreviewInputEl.style.maxHeight = '';
-      if (chatPreviewInputEl.value) {
+      const inputRow = chatPreviewInputEl.closest('.chat-preview-input-row');
+      const isExpanded = Boolean(inputRow && inputRow.classList.contains('is-expanded'));
+      if (isExpanded && chatPreviewInputEl.value) {
         chatPreviewInputEl.style.height = 'auto';
-        const nextH = Math.max(36, Math.min(chatPreviewInputEl.scrollHeight, 220));
+        const nextH = Math.max(32, Math.min(chatPreviewInputEl.scrollHeight, 164));
         chatPreviewInputEl.style.height = `${nextH}px`;
-        chatPreviewInputEl.classList.toggle('is-scrollable', chatPreviewInputEl.scrollHeight > 221);
+        chatPreviewInputEl.classList.toggle('is-scrollable', chatPreviewInputEl.scrollHeight > 165);
       } else {
         chatPreviewInputEl.style.height = '';
         chatPreviewInputEl.classList.remove('is-scrollable');
@@ -582,11 +585,12 @@
         const topBound = Math.max(12, Math.ceil(safeTop - hostRect.top) + 4);
         const bottomBound = Math.max(topBound + 180, Math.floor((vh - 10) - hostRect.top));
         const availH = Math.max(180, bottomBound - topBound);
-        const targetH = Math.min(430, availH);
+        const targetH = Math.min(410, availH);
         const panelTop = Math.max(topBound, bottomBound - targetH);
 
         chatPreviewPanelEl.classList.add('is-kb-open');
         chatPreviewPanelEl.style.top = `${panelTop}px`;
+        chatPreviewPanelEl.style.bottom = 'auto';
         chatPreviewPanelEl.style.height = `${targetH}px`;
         chatPreviewPanelEl.style.maxHeight = `${availH}px`;
         chatPreviewPanelEl.style.transform = 'translate3d(0, 0, 0) scale(1)';
@@ -596,15 +600,17 @@
           const hdrEl = chatPreviewPanelEl.querySelector('.chat-preview-header');
           const tbEl = chatPreviewPanelEl.querySelector('.chat-preview-toolbar');
           const hdrH = hdrEl ? Math.ceil(hdrEl.getBoundingClientRect().height) : 46;
-          const tbH = tbEl ? Math.ceil(tbEl.getBoundingClientRect().height) : 32;
-          const maxTaH = Math.max(52, Math.min(220, Math.floor(targetH - (hdrH + tbH + 110))));
-          const prevMaxH = parseFloat(chatPreviewInputEl.style.maxHeight) || 220;
+          const tbH = tbEl ? Math.ceil(tbEl.getBoundingClientRect().height) : 28;
+          const maxTaH = Math.max(54, Math.min(164, Math.floor(targetH - (hdrH + tbH + 92))));
+          const prevMaxH = parseFloat(chatPreviewInputEl.style.maxHeight) || 164;
           if (Math.abs(prevMaxH - maxTaH) >= 2) {
             chatPreviewInputEl.style.maxHeight = `${maxTaH}px`;
           }
-          if (chatPreviewInputEl.value) {
+          const inputRow = chatPreviewInputEl.closest('.chat-preview-input-row');
+          const isExpanded = Boolean(inputRow && inputRow.classList.contains('is-expanded'));
+          if (isExpanded && chatPreviewInputEl.value) {
             chatPreviewInputEl.style.height = 'auto';
-            const nextH = Math.max(36, Math.min(chatPreviewInputEl.scrollHeight, maxTaH));
+            const nextH = Math.max(32, Math.min(chatPreviewInputEl.scrollHeight, maxTaH));
             chatPreviewInputEl.style.height = `${nextH}px`;
             chatPreviewInputEl.classList.toggle('is-scrollable', chatPreviewInputEl.scrollHeight > maxTaH + 1);
           }

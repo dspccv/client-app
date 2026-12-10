@@ -9,6 +9,19 @@
     formatCompactTimestamp, stripWhitelistedTtsTags, stripTtsTagsOutsideCode
   } = core;
 
+  let appClipboardMirror = null;
+  let previewClipboardKnownEmpty = false;
+
+  function copyWithTrack(text) {
+    const str = String(text || '');
+    copyToClipboard(str);
+    if (str.length > 0) {
+      appClipboardMirror = str;
+      previewClipboardKnownEmpty = false;
+      if (typeof syncPreviewPasteBtn === 'function') syncPreviewPasteBtn();
+    }
+  }
+
   /* =========================================================================
      DYNAMIC STYLES, ATTACHMENTS TRAY & IMAGE LIGHTBOX (NO index.html CHANGES)
      ========================================================================= */
@@ -1062,7 +1075,7 @@
     const wrap = btn.closest('.code-block-wrap');
     const codeEl = wrap ? wrap.querySelector('pre code') : null;
     if (!codeEl) return;
-    copyToClipboard(codeEl.textContent || '');
+    copyWithTrack(codeEl.textContent || '');
     btn.textContent = 'Copied';
     setTimeout(() => {
       if (btn.isConnected) btn.textContent = 'Copy';
@@ -2330,7 +2343,7 @@
         if (msg.role === 'assistant') {
           raw = stripTtsTagsOutsideCode(raw, false);
         }
-        copyToClipboard(raw);
+        copyWithTrack(raw);
         copyBtn.innerHTML = ICONS.check;
         copyBtn.classList.add('active');
         setTimeout(() => {
@@ -2594,11 +2607,15 @@
   if (chatPreviewCopyInputBtn) chatPreviewCopyInputBtn.innerHTML = ICONS.copy;
   if (chatPreviewPasteInputBtn) chatPreviewPasteInputBtn.innerHTML = ICONS.paste;
 
+  const PREVIEW_INPUT_MIN_H = 32;
+  const PREVIEW_INPUT_MAX_H = 164; // 7 lines * 22px + 10px vertical padding
+
   let previewChatId = null;
   let previewDraftMessages = null;
   let previewDirty = false;
+  let previewInputExpanded = false;
   let previewCopyFeedbackTimer = null;
-  let previewBasePadBottom = 16;
+  let previewBasePadBottom = 14;
   let previewExtraPadBottom = 0;
   let previewTouching = false;
   let previewSnapTimer = null;
@@ -2650,18 +2667,101 @@
     }
   }
 
-  function autoGrowPreviewInput() {
-    if (!chatPreviewInput) return;
-    const maxH = parseFloat(chatPreviewInput.style.maxHeight) || 220;
-    if (!chatPreviewInput.value) {
+  function getPreviewAvailSingleWidth() {
+    if (!chatPreviewInputRow) return 180;
+    const rowW = chatPreviewInputRow.clientWidth;
+    if (!rowW) return 180;
+    // Reserve width for clear (26px) + gap (2px) + send (32px) + col-gap (4px) + input padding (4px) + safety (4px)
+    return Math.max(60, rowW - 72);
+  }
+
+  function measurePreviewTextSingleLine(text) {
+    if (!text || !chatPreviewInput) return 0;
+    const ctx = dom && dom.measureCtx;
+    if (!ctx) return null;
+    const cs = window.getComputedStyle(chatPreviewInput);
+    const weight = cs.fontWeight || '400';
+    const size = cs.fontSize || '16px';
+    const family = cs.fontFamily || '"Google Sans", "Inter", -apple-system, BlinkMacSystemFont, sans-serif';
+    ctx.font = `${weight} ${size} ${family}`;
+    return ctx.measureText(text).width + 6;
+  }
+
+  function updatePreviewComposerLayout() {
+    if (!chatPreviewInput || !chatPreviewInputRow) return;
+    const val = chatPreviewInput.value;
+
+    if (!val) {
+      chatPreviewInputRow.classList.remove('is-expanded');
+      previewInputExpanded = false;
       chatPreviewInput.style.height = '';
       chatPreviewInput.classList.remove('is-scrollable');
       return;
     }
+
+    const hasNewline = val.includes('\n');
+    const availSingleWidth = getPreviewAvailSingleWidth();
+    const measuredWidth = hasNewline ? Infinity : measurePreviewTextSingleLine(val);
+    const threshold = previewInputExpanded ? (availSingleWidth - 16) : (availSingleWidth - 4);
+    const fitsSingleLine = !hasNewline && (
+      measuredWidth !== null
+        ? measuredWidth <= threshold
+        : chatPreviewInput.scrollHeight <= PREVIEW_INPUT_MIN_H + 4
+    );
+
+    if (fitsSingleLine) {
+      chatPreviewInputRow.classList.remove('is-expanded');
+      previewInputExpanded = false;
+      chatPreviewInput.style.height = '';
+      chatPreviewInput.classList.remove('is-scrollable');
+      return;
+    }
+
+    chatPreviewInputRow.classList.add('is-expanded');
+    previewInputExpanded = true;
+    const maxH = parseFloat(chatPreviewInput.style.maxHeight) || PREVIEW_INPUT_MAX_H;
     chatPreviewInput.style.height = 'auto';
-    const nextH = Math.max(36, Math.min(chatPreviewInput.scrollHeight, maxH));
+    const nextH = Math.max(PREVIEW_INPUT_MIN_H, Math.min(chatPreviewInput.scrollHeight, maxH));
     chatPreviewInput.style.height = `${nextH}px`;
     chatPreviewInput.classList.toggle('is-scrollable', chatPreviewInput.scrollHeight > maxH + 1);
+  }
+
+  function syncPreviewPasteBtn() {
+    if (!chatPreviewPasteInputBtn) return;
+    const hasInternal = typeof appClipboardMirror === 'string' && appClipboardMirror.length > 0;
+    const hasReadApi = Boolean(navigator.clipboard && typeof navigator.clipboard.readText === 'function');
+    const canPaste = hasInternal || (hasReadApi && !previewClipboardKnownEmpty);
+    chatPreviewPasteInputBtn.disabled = !canPaste;
+  }
+
+  function probeClipboardSilently() {
+    if (typeof appClipboardMirror === 'string' && appClipboardMirror.length > 0) {
+      previewClipboardKnownEmpty = false;
+      syncPreviewPasteBtn();
+      return;
+    }
+    if (!navigator.clipboard || typeof navigator.clipboard.readText !== 'function') {
+      previewClipboardKnownEmpty = true;
+      syncPreviewPasteBtn();
+      return;
+    }
+    // Only query clipboard silently when browser permission is already granted (never triggers iOS paste popup)
+    if (navigator.permissions && typeof navigator.permissions.query === 'function') {
+      navigator.permissions.query({ name: 'clipboard-read' }).then((status) => {
+        if (status && status.state === 'granted') {
+          return navigator.clipboard.readText().then((txt) => {
+            const hasText = typeof txt === 'string' && txt.length > 0;
+            previewClipboardKnownEmpty = !hasText;
+            syncPreviewPasteBtn();
+          });
+        }
+        if (status && status.state === 'denied') {
+          previewClipboardKnownEmpty = true;
+          syncPreviewPasteBtn();
+        }
+      }).catch(() => {});
+    }
+    syncPreviewPasteBtn();
   }
 
   function syncPreviewComposerUI() {
@@ -2678,6 +2778,7 @@
     if (chatPreviewCopyInputBtn) {
       chatPreviewCopyInputBtn.disabled = !hasText;
     }
+    syncPreviewPasteBtn();
     if (chatPreviewEditActions) {
       chatPreviewEditActions.hidden = !previewDirty;
     }
@@ -2690,6 +2791,10 @@
     }
     if (chatPreviewCopyInputBtn) {
       chatPreviewCopyInputBtn.innerHTML = ICONS.copy;
+    }
+    previewInputExpanded = false;
+    if (chatPreviewInputRow) {
+      chatPreviewInputRow.classList.remove('is-expanded');
     }
     if (chatPreviewInput) {
       chatPreviewInput.value = '';
@@ -3383,7 +3488,7 @@
           if (msg.role === 'assistant') {
             raw = stripTtsTagsOutsideCode(raw, false);
           }
-          copyToClipboard(raw);
+          copyWithTrack(raw);
           copyBtn.innerHTML = ICONS.check;
           copyBtn.classList.add('active');
           setTimeout(() => {
@@ -3450,9 +3555,11 @@
     if (chatPreviewPanel) {
       chatPreviewPanel.classList.remove('open', 'is-kb-open');
       chatPreviewPanel.style.top = '';
+      chatPreviewPanel.style.bottom = '';
       chatPreviewPanel.style.height = '';
       chatPreviewPanel.style.maxHeight = '';
       chatPreviewPanel.style.transform = '';
+      chatPreviewPanel.style.zIndex = '';
       chatPreviewPanel.setAttribute('aria-hidden', 'true');
     }
     if (wasOpen && bus && typeof bus.emit === 'function') {
@@ -3480,8 +3587,10 @@
       blurPreviewInput();
       resetPreviewInput();
     } else {
+      updatePreviewComposerLayout();
       syncPreviewComposerUI();
     }
+    probeClipboardSilently();
 
     renderPreviewMessages(chat, { preserveScroll });
 
@@ -3576,9 +3685,74 @@
     });
   }
 
+  function insertTextIntoPreviewInput(text) {
+    if (!chatPreviewInput || !text) return;
+    const cur = chatPreviewInput.value;
+    const isFocused = document.activeElement === chatPreviewInput;
+    const start = isFocused && typeof chatPreviewInput.selectionStart === 'number'
+      ? chatPreviewInput.selectionStart
+      : cur.length;
+    const end = isFocused && typeof chatPreviewInput.selectionEnd === 'number'
+      ? chatPreviewInput.selectionEnd
+      : cur.length;
+    chatPreviewInput.value = cur.slice(0, start) + text + cur.slice(end);
+    const caret = start + text.length;
+    if (isFocused) {
+      try { chatPreviewInput.setSelectionRange(caret, caret); } catch (_) {}
+    }
+    updatePreviewComposerLayout();
+    syncPreviewComposerUI();
+    chatPreviewInput.scrollTop = chatPreviewInput.scrollHeight;
+    if (APP.ui && typeof APP.ui.syncViewport === 'function') {
+      APP.ui.syncViewport();
+    }
+  }
+
+  document.addEventListener('copy', () => {
+    try {
+      const sel = window.getSelection ? String(window.getSelection()) : '';
+      if (sel) {
+        appClipboardMirror = sel;
+        previewClipboardKnownEmpty = false;
+        syncPreviewPasteBtn();
+      }
+    } catch (_) {}
+  }, true);
+
+  document.addEventListener('cut', () => {
+    try {
+      const sel = window.getSelection ? String(window.getSelection()) : '';
+      if (sel) {
+        appClipboardMirror = sel;
+        previewClipboardKnownEmpty = false;
+        syncPreviewPasteBtn();
+      }
+    } catch (_) {}
+  }, true);
+
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible') {
+      appClipboardMirror = null;
+      previewClipboardKnownEmpty = false;
+      if (isPreviewOpen()) probeClipboardSilently();
+    }
+  });
+
+  window.addEventListener('focus', () => {
+    appClipboardMirror = null;
+    previewClipboardKnownEmpty = false;
+    if (isPreviewOpen()) probeClipboardSilently();
+  });
+
+  window.addEventListener('resize', () => {
+    if (isPreviewOpen() && chatPreviewInput && chatPreviewInput.value) {
+      updatePreviewComposerLayout();
+    }
+  }, { passive: true });
+
   if (chatPreviewInput) {
     chatPreviewInput.addEventListener('input', () => {
-      autoGrowPreviewInput();
+      updatePreviewComposerLayout();
       syncPreviewComposerUI();
       if (APP.ui && typeof APP.ui.syncViewport === 'function') {
         APP.ui.syncViewport();
@@ -3611,7 +3785,7 @@
       if (state.micState !== 'idle' || !chatPreviewInput) return;
       const wasFocused = document.activeElement === chatPreviewInput;
       chatPreviewInput.value = '';
-      autoGrowPreviewInput();
+      updatePreviewComposerLayout();
       syncPreviewComposerUI();
       if (wasFocused) {
         try { chatPreviewInput.focus(); } catch (_) {}
@@ -3641,7 +3815,7 @@
     chatPreviewCopyInputBtn.addEventListener('click', (e) => {
       e.stopPropagation();
       if (state.micState !== 'idle' || !chatPreviewInput || !chatPreviewInput.value) return;
-      copyToClipboard(chatPreviewInput.value);
+      copyWithTrack(chatPreviewInput.value);
       if (previewCopyFeedbackTimer) clearTimeout(previewCopyFeedbackTimer);
       chatPreviewCopyInputBtn.innerHTML = ICONS.check;
       previewCopyFeedbackTimer = setTimeout(() => {
@@ -3653,37 +3827,36 @@
 
   if (chatPreviewPasteInputBtn) {
     chatPreviewPasteInputBtn.addEventListener('pointerdown', (e) => {
-      if (state.micState !== 'idle') return;
+      if (state.micState !== 'idle' || chatPreviewPasteInputBtn.disabled) return;
       e.preventDefault();
     });
     chatPreviewPasteInputBtn.addEventListener('click', async (e) => {
       e.stopPropagation();
-      if (state.micState !== 'idle' || !chatPreviewInput) return;
+      if (state.micState !== 'idle' || !chatPreviewInput || chatPreviewPasteInputBtn.disabled) return;
+
+      // Instant 1-tap paste without iOS callout when text was copied inside the app
+      if (typeof appClipboardMirror === 'string' && appClipboardMirror.length > 0) {
+        insertTextIntoPreviewInput(appClipboardMirror);
+        return;
+      }
+
       if (!navigator.clipboard || typeof navigator.clipboard.readText !== 'function') {
-        showToast('Clipboard access unavailable');
+        previewClipboardKnownEmpty = true;
+        syncPreviewPasteBtn();
         return;
       }
       try {
         const clipText = await navigator.clipboard.readText();
         if (!clipText) {
-          showToast('Clipboard is empty');
+          previewClipboardKnownEmpty = true;
+          syncPreviewPasteBtn();
           return;
         }
-        const cur = chatPreviewInput.value;
-        const start = typeof chatPreviewInput.selectionStart === 'number' ? chatPreviewInput.selectionStart : cur.length;
-        const end = typeof chatPreviewInput.selectionEnd === 'number' ? chatPreviewInput.selectionEnd : cur.length;
-        chatPreviewInput.value = cur.slice(0, start) + clipText + cur.slice(end);
-        const caret = start + clipText.length;
-        if (document.activeElement === chatPreviewInput) {
-          try { chatPreviewInput.setSelectionRange(caret, caret); } catch (_) {}
-        }
-        autoGrowPreviewInput();
-        syncPreviewComposerUI();
-        if (APP.ui && typeof APP.ui.syncViewport === 'function') {
-          APP.ui.syncViewport();
-        }
+        previewClipboardKnownEmpty = false;
+        insertTextIntoPreviewInput(clipText);
       } catch (_) {
-        showToast('Clipboard access denied');
+        previewClipboardKnownEmpty = true;
+        syncPreviewPasteBtn();
       }
     });
   }
@@ -3757,7 +3930,7 @@
       const wrap = btn.closest('.code-block-wrap');
       const codeEl = wrap ? wrap.querySelector('pre code') : null;
       if (!codeEl) return;
-      copyToClipboard(codeEl.textContent || '');
+      copyWithTrack(codeEl.textContent || '');
       btn.textContent = 'Copied';
       setTimeout(() => {
         if (btn.isConnected) btn.textContent = 'Copy';
