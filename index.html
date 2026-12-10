@@ -901,7 +901,7 @@
     }
 
     html.t2-animating.t2-collapsed .chat-feed {
-      transition: margin-bottom 0.20s cubic-bezier(0.22, 1, 0.36, 1);
+      transition: margin-bottom 0.24s cubic-bezier(0.32, 0.72, 0, 1);
     }
 
     .chat-empty {
@@ -1635,27 +1635,27 @@
       height: 56px;
       padding: 6px 12px 6px 6px;
       transition:
-        height 0.20s cubic-bezier(0.22, 1, 0.36, 1),
-        padding 0.20s cubic-bezier(0.22, 1, 0.36, 1),
-        transform 0.18s cubic-bezier(0.22, 1, 0.36, 1);
+        height 0.28s cubic-bezier(0.32, 0.72, 0, 1),
+        padding 0.28s cubic-bezier(0.32, 0.72, 0, 1),
+        transform 0.24s cubic-bezier(0.32, 0.72, 0, 1);
     }
 
     html.t2-collapsed .tier2-row.is-swiping,
     .tier2-row.is-collapsed.is-swiping {
       transition:
-        height 0.20s cubic-bezier(0.22, 1, 0.36, 1),
-        padding 0.20s cubic-bezier(0.22, 1, 0.36, 1);
+        height 0.28s cubic-bezier(0.32, 0.72, 0, 1),
+        padding 0.28s cubic-bezier(0.32, 0.72, 0, 1);
     }
 
     html.t2-collapsed .tier2-row::after,
     html.t2-collapsed .tier2-row::before,
     .tier2-row.is-collapsed::after,
     .tier2-row.is-collapsed::before {
-      transform: scaleY(0);
+      transform: scaleY(0.02);
       opacity: 0;
       transition:
-        transform 0.20s cubic-bezier(0.22, 1, 0.36, 1),
-        opacity 0.15s ease-out;
+        transform 0.28s cubic-bezier(0.32, 0.72, 0, 1),
+        opacity 0.22s ease-out 0.04s;
     }
 
     .t2-agent-pair {
@@ -1778,10 +1778,10 @@
       width: var(--menu-item-h);
       height: var(--menu-item-h);
       transition:
-        width 0.20s cubic-bezier(0.22, 1, 0.36, 1),
-        height 0.20s cubic-bezier(0.22, 1, 0.36, 1),
-        background-color 0.14s ease,
-        color 0.14s ease,
+        width 0.28s cubic-bezier(0.32, 0.72, 0, 1),
+        height 0.28s cubic-bezier(0.32, 0.72, 0, 1),
+        background-color 0.18s ease,
+        color 0.18s ease,
         transform 0.1s ease;
     }
 
@@ -1807,9 +1807,9 @@
       width: 20px;
       height: 20px;
       transition:
-        width 0.20s cubic-bezier(0.22, 1, 0.36, 1),
-        height 0.20s cubic-bezier(0.22, 1, 0.36, 1),
-        opacity 0.16s ease;
+        width 0.28s cubic-bezier(0.32, 0.72, 0, 1),
+        height 0.28s cubic-bezier(0.32, 0.72, 0, 1),
+        opacity 0.22s ease;
     }
 
     /* Custom Persona Avatar Photo: shown strictly in expanded pill, hidden in collapsed state */
@@ -1838,7 +1838,7 @@
     html.t2-collapsed .t2-persona.has-avatar .t2-persona-avatar-img,
     .tier2-row.is-collapsed .t2-persona.has-avatar .t2-persona-avatar-img {
       opacity: 0;
-      transition: opacity 0.16s ease;
+      transition: opacity 0.22s ease;
     }
 
     html.t2-collapsed .t2-persona.has-avatar svg,
@@ -1892,18 +1892,18 @@
       color: #d4d6de;
       box-shadow: 0 2px 10px rgba(0, 0, 0, 0.45);
       transition:
-        width 0.20s cubic-bezier(0.22, 1, 0.36, 1),
-        height 0.20s cubic-bezier(0.22, 1, 0.36, 1),
-        background-color 0.18s ease,
-        color 0.14s ease,
-        box-shadow 0.18s ease,
+        width 0.28s cubic-bezier(0.32, 0.72, 0, 1),
+        height 0.28s cubic-bezier(0.32, 0.72, 0, 1),
+        background-color 0.24s ease,
+        color 0.18s ease,
+        box-shadow 0.24s ease,
         transform 0.1s ease;
     }
 
     html.t2-collapsed .t2-audio::before,
     .tier2-row.is-collapsed .t2-audio::before {
       opacity: 1;
-      transition: opacity 0.18s ease;
+      transition: opacity 0.24s ease;
     }
 
     html.t2-collapsed .t2-audio:active,
