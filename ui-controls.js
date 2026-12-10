@@ -156,7 +156,7 @@
   }
 
   function isEditScrollAnimating() {
-    return Boolean(editScrollAnim);
+    return Boolean(editScrollAnim || tier2FeedAnim);
   }
 
   function animateFeedScrollForEdit(targetScrollTop, opts = null) {
@@ -483,7 +483,7 @@
     }
 
     if (inChatInput) {
-      if (tier2FeedAnim && tier2FeedAnim.useCssTransition) {
+      if (tier2FeedAnim) {
         cancelTier2FeedAnim(true);
       }
       cancelEditScrollAnim(true);
@@ -963,46 +963,71 @@
     }
   } catch (_) {}
 
-  function cancelTier2FeedAnim(clearClass = true) {
+  const FEED_MARGIN_EXPANDED_PX = 188;
+  const FEED_MARGIN_COLLAPSED_PX = 162;
+
+  function cancelTier2FeedAnim(clearInlineMargin = true) {
     if (tier2FeedAnim) {
       if (tier2FeedAnim.rafId) cancelAnimationFrame(tier2FeedAnim.rafId);
       tier2FeedAnim = null;
     }
-    if (clearClass) {
-      document.documentElement.classList.remove('t2-animating');
+    document.documentElement.classList.remove('t2-animating');
+    if (clearInlineMargin && chatFeed) {
+      chatFeed.style.marginBottom = '';
     }
   }
 
-  function startTier2FeedAnim(isCollapsing, wasNearBottom, startScrollTop, startClientH, useCssTransition) {
-    const durationMs = isCollapsing ? 280 : 330;
+  function startTier2FeedAnim(opts) {
+    const {
+      isCollapsing,
+      isKbDockActive,
+      startMargin,
+      targetMargin,
+      wasAtBottom,
+      startDist,
+      startScrollTop
+    } = opts;
+    const durationMs = isCollapsing ? 260 : 300;
     const rec = {
       rafId: 0,
-      startTime: 0,
+      startTime: (typeof performance !== 'undefined' && performance.now) ? performance.now() : Date.now(),
       durationMs,
-      wasNearBottom,
+      isCollapsing,
+      isKbDockActive,
+      startMargin,
+      targetMargin,
+      wasAtBottom,
+      startDist,
       startScrollTop,
-      startClientH,
-      useCssTransition,
       userScrolled: false
     };
     tier2FeedAnim = rec;
 
-    const applyFrame = (isFinal) => {
-      if (kbOverlayActive && lastFeedBottomPx !== null) {
+    const applyFrame = (eased, isFinal) => {
+      if (rec.isKbDockActive || (kbOverlayActive && lastFeedBottomPx !== null)) {
+        if (chatFeed && chatFeed.style.marginBottom) {
+          chatFeed.style.marginBottom = '';
+        }
         syncViewport();
-      } else if (!rec.userScrolled && chatFeed) {
-        const curClientH = chatFeed.clientHeight;
-        const maxScroll = Math.max(0, chatFeed.scrollHeight - curClientH);
-        if (rec.wasNearBottom) {
-          if (APP.feed && typeof APP.feed.setAutoScroll === 'function') {
-            APP.feed.setAutoScroll(true, { programmaticMs: isFinal ? 200 : 120 });
+      } else if (chatFeed) {
+        if (isFinal) {
+          chatFeed.style.marginBottom = '';
+        } else {
+          const curMargin = rec.startMargin + (rec.targetMargin - rec.startMargin) * eased;
+          chatFeed.style.marginBottom = `${curMargin.toFixed(2)}px`;
+        }
+
+        if (!rec.userScrolled) {
+          const maxScroll = Math.max(0, chatFeed.scrollHeight - chatFeed.clientHeight);
+          if (rec.wasAtBottom) {
+            if (APP.feed && typeof APP.feed.setAutoScroll === 'function') {
+              APP.feed.setAutoScroll(true, { programmaticMs: isFinal ? 220 : 120 });
+            }
+            const curDist = rec.startDist * (1 - eased);
+            chatFeed.scrollTop = Math.max(0, Math.min(maxScroll, maxScroll - curDist));
+          } else {
+            chatFeed.scrollTop = Math.max(0, Math.min(maxScroll, rec.startScrollTop));
           }
-          chatFeed.scrollTop = maxScroll;
-        } else if (rec.startScrollTop > 0) {
-          const delta = rec.startClientH - curClientH;
-          chatFeed.scrollTop = Math.max(0, Math.min(maxScroll, rec.startScrollTop + delta));
-        } else if (chatFeed.scrollTop > maxScroll) {
-          chatFeed.scrollTop = maxScroll;
         }
       }
       syncFloatingPanelsPosition();
@@ -1011,20 +1036,21 @@
 
     const tick = (now) => {
       if (tier2FeedAnim !== rec) return;
-      if (!rec.startTime) rec.startTime = now;
-      const elapsed = now - rec.startTime;
-      const done = elapsed >= rec.durationMs;
+      if (now < rec.startTime) rec.startTime = now;
+      const rawT = rec.durationMs > 0 ? Math.min(1, (now - rec.startTime) / rec.durationMs) : 1;
+      const eased = rawT >= 1
+        ? 1
+        : (rec.isCollapsing
+          ? sampleUiCubicBezier(rawT, 0.32, 0.72, 0, 1)
+          : sampleUiCubicBezier(rawT, 0.22, 1, 0.36, 1));
 
-      applyFrame(done);
+      const done = rawT >= 1;
+      applyFrame(eased, done);
 
       if (!done) {
         rec.rafId = requestAnimationFrame(tick);
       } else {
         tier2FeedAnim = null;
-        if (rec.useCssTransition) {
-          document.documentElement.classList.remove('t2-animating');
-        }
-        applyFrame(true);
         if (!rec.userScrolled && state.activeChatId && core.recordChatScrollPosition) {
           core.recordChatScrollPosition(state.activeChatId, chatFeed.scrollTop, false);
         }
@@ -1044,14 +1070,16 @@
   function setTier2Collapsed(nextCollapsed, opts = {}) {
     const next = Boolean(nextCollapsed);
     const changed = tier2Collapsed !== next;
-    const prevWasNearBottom = tier2FeedAnim ? tier2FeedAnim.wasNearBottom : false;
-    const wasNearBottom = changed && (
-      prevWasNearBottom ||
-      (APP.feed && typeof APP.feed.isAutoScrollEnabled === 'function' && APP.feed.isAutoScrollEnabled()) ||
-      (chatFeed.scrollHeight - chatFeed.scrollTop - chatFeed.clientHeight) < 80
-    );
+    const isKbDockActive = kbOverlayActive && lastFeedBottomPx !== null;
+    const prevWasAtBottom = tier2FeedAnim ? tier2FeedAnim.wasAtBottom : false;
+    const fallbackStartMargin = tier2Collapsed ? FEED_MARGIN_COLLAPSED_PX : FEED_MARGIN_EXPANDED_PX;
+    const startMargin = chatFeed
+      ? (parseFloat(window.getComputedStyle(chatFeed).marginBottom) || fallbackStartMargin)
+      : fallbackStartMargin;
     const startScrollTop = chatFeed ? chatFeed.scrollTop : 0;
-    const startClientH = chatFeed ? chatFeed.clientHeight : 0;
+    const startMaxScroll = chatFeed ? Math.max(0, chatFeed.scrollHeight - chatFeed.clientHeight) : 0;
+    const startDist = Math.max(0, startMaxScroll - startScrollTop);
+    const wasAtBottom = changed && (prevWasAtBottom || startDist <= 12);
 
     tier2Collapsed = next;
 
@@ -1064,12 +1092,11 @@
     }
 
     if (changed && !opts.silent) {
-      const useCssTransition = !(kbOverlayActive && lastFeedBottomPx !== null);
-      cancelTier2FeedAnim(!useCssTransition);
+      cancelTier2FeedAnim(false);
 
-      if (useCssTransition) {
-        document.documentElement.classList.add('t2-animating');
-        if (chatFeed) void chatFeed.offsetHeight;
+      // Lock current margin-bottom inline before toggling class so WebKit never snaps in 1 frame
+      if (!isKbDockActive && chatFeed) {
+        chatFeed.style.marginBottom = `${startMargin.toFixed(2)}px`;
       }
 
       applyTier2CollapsedState(next);
@@ -1078,7 +1105,16 @@
         if (navigator.vibrate) navigator.vibrate(10);
       } catch (_) {}
 
-      startTier2FeedAnim(next, wasNearBottom, startScrollTop, startClientH, useCssTransition);
+      const targetMargin = next ? FEED_MARGIN_COLLAPSED_PX : FEED_MARGIN_EXPANDED_PX;
+      startTier2FeedAnim({
+        isCollapsing: next,
+        isKbDockActive,
+        startMargin,
+        targetMargin,
+        wasAtBottom,
+        startDist,
+        startScrollTop
+      });
     } else {
       cancelTier2FeedAnim(true);
       applyTier2CollapsedState(next);
@@ -5201,7 +5237,7 @@
      4D. COMPOSER SEND / STOP & MIC RECORDING LOCK FLOW
      ========================================================================= */
   const STOP_SQUARE_SVG =
-    '<rect x="6" y="6" width="12" height="12" rx="2.6"></rect>';
+    '<rect x="5.4" y="5.4" width="13.2" height="13.2" rx="2.8"></rect>';
 
   function syncSendButton() {
     if (state.generatingMsgId) {

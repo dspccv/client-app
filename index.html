@@ -925,14 +925,6 @@
       margin-bottom: var(--feed-bottom, 162px);
     }
 
-    html.t2-animating .chat-feed {
-      transition: margin-bottom 0.32s cubic-bezier(0.22, 1, 0.36, 1);
-    }
-
-    html.t2-animating.t2-collapsed .chat-feed {
-      transition: margin-bottom 0.24s cubic-bezier(0.32, 0.72, 0, 1);
-    }
-
     .chat-empty {
       margin: auto 0;
       text-align: center;
@@ -1108,7 +1100,7 @@
     .live-thinking-row {
       display: flex;
       align-items: flex-start;
-      gap: 9px;
+      gap: 10px;
       width: 100%;
       max-width: 100%;
       min-width: 0;
@@ -1116,19 +1108,19 @@
     }
 
     .thinking-ring-spinner {
-      width: 17px;
-      height: 17px;
-      flex: 0 0 17px;
-      margin-top: 1.5px;
-      color: #c4c7ce;
+      width: 22px;
+      height: 22px;
+      flex: 0 0 22px;
+      margin-top: 0.5px;
+      color: #d4d7de;
       display: inline-flex;
       align-items: center;
       justify-content: center;
     }
 
     .thinking-ring-spinner svg {
-      width: 17px;
-      height: 17px;
+      width: 22px;
+      height: 22px;
       display: block;
       animation: orbitSpin 1.15s linear infinite;
     }
@@ -1136,14 +1128,14 @@
     .thinking-ring-track {
       fill: none;
       stroke: currentColor;
-      stroke-opacity: 0.16;
-      stroke-width: 2;
+      stroke-opacity: 0.18;
+      stroke-width: 2.15;
     }
 
     .thinking-ring-arc {
       fill: none;
       stroke: currentColor;
-      stroke-width: 2;
+      stroke-width: 2.15;
       stroke-linecap: round;
       stroke-dasharray: 16 54;
       stroke-dashoffset: 0;
@@ -1173,10 +1165,10 @@
     .live-thinking-text {
       flex: 1 1 auto;
       min-width: 0;
-      font-size: 14px;
-      line-height: 1.42;
-      color: var(--text-thinking);
-      letter-spacing: -0.005em;
+      font-size: 15.5px;
+      line-height: 1.44;
+      color: #bfc3cb;
+      letter-spacing: -0.006em;
       white-space: normal;
       overflow-wrap: break-word;
       word-break: break-word;
@@ -1184,7 +1176,7 @@
     }
 
     @keyframes thinkingFade {
-      0%, 100% { opacity: 0.65; }
+      0%, 100% { opacity: 0.72; }
       50% { opacity: 1; }
     }
 
@@ -1876,13 +1868,13 @@
         transform 0.24s cubic-bezier(0.22, 1, 0.36, 1);
     }
 
-    /* Full-width iOS Liquid Glass pill body: fixed 82px height masked by clean horizontal curtain (no image or corner squash) */
+    /* Full-width iOS Liquid Glass pill body: uniform bottom-anchored dissolve (zero clipping, zero image/corner distortion) */
     .tier2-row::after {
       content: "";
       position: absolute;
       left: 0;
       right: 0;
-      top: 50%;
+      bottom: 0;
       height: 82px;
       border-radius: 41px;
       z-index: -1;
@@ -1891,15 +1883,13 @@
       backdrop-filter: blur(18px);
       -webkit-backdrop-filter: blur(18px);
       box-shadow: 0 6px 20px rgba(0, 0, 0, 0.62);
-      transform: translate3d(0, -50%, 0);
-      -webkit-clip-path: inset(0px 0px 0px 0px);
-      clip-path: inset(0px 0px 0px 0px);
+      transform-origin: center bottom;
+      transform: translate3d(0, 0, 0) scale(1);
       opacity: 1;
-      will-change: clip-path, opacity;
+      will-change: transform, opacity;
       transition:
-        -webkit-clip-path 0.30s cubic-bezier(0.22, 1, 0.36, 1),
-        clip-path 0.30s cubic-bezier(0.22, 1, 0.36, 1),
-        opacity 0.20s ease;
+        transform 0.30s cubic-bezier(0.22, 1, 0.36, 1),
+        opacity 0.22s ease-out;
     }
 
     .tier2-row.has-custom-bg::after {
@@ -1919,13 +1909,13 @@
         var(--t2-bg-img);
     }
 
-    /* Native iOS Liquid Glass diagonal specular 1px rim (masked in sync with pill body, zero corner squash) */
+    /* Native iOS Liquid Glass diagonal specular 1px rim (dissolves uniformly in sync with pill body) */
     .tier2-row::before {
       content: "";
       position: absolute;
       left: 0;
       right: 0;
-      top: 50%;
+      bottom: 0;
       height: 82px;
       border-radius: 41px;
       padding: 1px;
@@ -1947,15 +1937,13 @@
         linear-gradient(#fff 0 0) content-box,
         linear-gradient(#fff 0 0);
       mask-composite: exclude;
-      transform: translate3d(0, -50%, 0);
-      -webkit-clip-path: inset(0px 0px 0px 0px);
-      clip-path: inset(0px 0px 0px 0px);
+      transform-origin: center bottom;
+      transform: translate3d(0, 0, 0) scale(1);
       opacity: 1;
-      will-change: clip-path, opacity;
+      will-change: transform, opacity;
       transition:
-        -webkit-clip-path 0.30s cubic-bezier(0.22, 1, 0.36, 1),
-        clip-path 0.30s cubic-bezier(0.22, 1, 0.36, 1),
-        opacity 0.20s ease;
+        transform 0.30s cubic-bezier(0.22, 1, 0.36, 1),
+        opacity 0.22s ease-out;
     }
 
     .tier2-row.is-swiping {
@@ -1979,13 +1967,11 @@
     html.t2-collapsed .tier2-row::before,
     .tier2-row.is-collapsed::after,
     .tier2-row.is-collapsed::before {
-      -webkit-clip-path: inset(41px 0px 41px 0px);
-      clip-path: inset(41px 0px 41px 0px);
+      transform: translate3d(0, 4px, 0) scale(0.95);
       opacity: 0;
       transition:
-        -webkit-clip-path 0.26s cubic-bezier(0.32, 0.72, 0, 1),
-        clip-path 0.26s cubic-bezier(0.32, 0.72, 0, 1),
-        opacity 0.18s ease-out 0.06s;
+        transform 0.24s cubic-bezier(0.32, 0.72, 0, 1),
+        opacity 0.17s ease-out;
     }
 
     .t2-agent-pair {
@@ -4484,8 +4470,8 @@
     }
 
     .cap-btn.send-btn.streaming svg {
-      width: 25px;
-      height: 25px;
+      width: 26px;
+      height: 26px;
       animation: none;
     }
 
