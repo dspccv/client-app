@@ -1516,10 +1516,10 @@
     }
 
     /* ==========================================================================
-       4A. TIER-2 iOS LIQUID GLASS PILL (Persona Circle + Bare Icons & Transparent Scrub Bar)
+       4A. TIER-2 iOS LIQUID GLASS PILL (Persona + Voice Plaques, Aligned Scrub Bar, Spaced Mode Icons)
        ========================================================================== */
     .tier2-row {
-      --t2-gap: 4px;
+      --t2-gap: 8px;
       --t2-nudge: 0px;
       position: relative;
       isolation: isolate;
@@ -1528,7 +1528,7 @@
       align-items: center;
       gap: var(--t2-gap);
       margin: 0 16px 7.5px;
-      padding: 6px 12px 6px 6px;
+      padding: 6px 14px 6px 6px;
       width: auto;
       height: 82px;
       border-radius: 9999px;
@@ -1585,13 +1585,13 @@
     html.t2-collapsed .tier2-row,
     .tier2-row.is-collapsed {
       height: 56px;
-      padding: 6px 10px 6px 6px;
+      padding: 6px 12px 6px 6px;
     }
 
     .t2-agent-pair {
       display: inline-flex;
       align-items: center;
-      gap: 6px;
+      gap: 8px;
       flex-shrink: 0;
       pointer-events: none;
     }
@@ -1599,15 +1599,15 @@
     .t2-modes-pair {
       display: inline-flex;
       align-items: center;
-      gap: 2px;
+      gap: 12px;
       flex-shrink: 0;
       pointer-events: none;
     }
 
     .tier2-btn {
       pointer-events: auto;
-      height: 36px;
-      min-height: 36px;
+      height: 38px;
+      min-height: 38px;
       padding: 0;
       border-radius: 50%;
       background-color: transparent;
@@ -1633,35 +1633,26 @@
       transform: scale(0.9);
     }
 
-    /* Active state for bare icon controls (Audio, Hands Free, Auto Play) */
+    /* Active state for bare icon controls (Hands Free, Auto Play) */
     .tier2-btn.is-active {
       background-color: rgba(255, 255, 255, 0.13);
       color: #ffffff;
     }
 
-    /* Circular 70x70 Persona Avatar Plaque styled like iOS Liquid Glass Back Button, collapses to 44x44 */
-    .t2-persona {
+    /* Circular Liquid Glass Plaque Buttons: Persona (70px -> 44px) & Voice Waveform (44px) */
+    .t2-persona,
+    .t2-audio {
       position: relative;
-      width: 70px;
-      height: 70px;
-      min-width: 0;
-      min-height: 0;
       padding: 0;
       border-radius: 50%;
       background-color: #1c1c1e;
       color: #e5e5ea;
       box-shadow: 0 2px 10px rgba(0, 0, 0, 0.45);
       overflow: hidden;
-      touch-action: none;
-      transition:
-        width 0.34s cubic-bezier(0.32, 1.12, 0.36, 1),
-        height 0.34s cubic-bezier(0.32, 1.12, 0.36, 1),
-        background-color 0.14s ease,
-        color 0.14s ease,
-        transform 0.1s ease;
     }
 
-    .t2-persona::before {
+    .t2-persona::before,
+    .t2-audio::before {
       content: "";
       position: absolute;
       inset: 0;
@@ -1687,19 +1678,36 @@
       mask-composite: exclude;
     }
 
-    .t2-persona:active {
+    .t2-persona:active,
+    .t2-audio:active {
       background-color: #252528;
       transform: scale(0.94);
     }
 
-    .t2-persona.is-active {
+    .t2-persona.is-active,
+    .t2-audio.is-active {
       background-color: var(--save-bg);
       color: var(--save-fg);
       box-shadow: 0 2px 10px rgba(0, 0, 0, 0.48);
     }
 
-    .t2-persona.is-active::before {
+    .t2-persona.is-active::before,
+    .t2-audio.is-active::before {
       opacity: 0.25;
+    }
+
+    .t2-persona {
+      width: 70px;
+      height: 70px;
+      min-width: 0;
+      min-height: 0;
+      touch-action: none;
+      transition:
+        width 0.34s cubic-bezier(0.32, 1.12, 0.36, 1),
+        height 0.34s cubic-bezier(0.32, 1.12, 0.36, 1),
+        background-color 0.14s ease,
+        color 0.14s ease,
+        transform 0.1s ease;
     }
 
     html.t2-collapsed .t2-persona,
@@ -1730,26 +1738,28 @@
       height: 20px;
     }
 
-    /* Bare Speaker Icon Button */
+    /* Circular 44x44 Voice Waveform Plaque Button */
     .t2-audio {
-      width: 36px;
-      height: 36px;
-      min-width: 36px;
-      min-height: 36px;
+      width: var(--menu-item-h);
+      height: var(--menu-item-h);
+      min-width: var(--menu-item-h);
+      min-height: var(--menu-item-h);
     }
 
     .t2-audio svg {
-      width: 20px;
-      height: 20px;
+      position: relative;
+      z-index: 1;
+      width: 22px;
+      height: 22px;
       flex-shrink: 0;
       stroke: currentColor;
       fill: none;
-      stroke-width: 1.85;
+      stroke-width: 1.9;
       stroke-linecap: round;
       stroke-linejoin: round;
     }
 
-    /* Transparent TTS Scrub Bar: bare icons on empty pill; fills dynamically into a scrub pill */
+    /* Transparent TTS Scrub Bar: bare icons on empty background; fills clipped cleanly inside outer pill */
     .t2-scrub-bar {
       --scrub-buffered: 0%;
       --scrub-progress: 0%;
@@ -1757,8 +1767,8 @@
       position: relative;
       flex: 1;
       min-width: 0;
-      height: 38px;
-      min-height: 38px;
+      height: var(--menu-item-h);
+      min-height: var(--menu-item-h);
       border-radius: 9999px;
       background-color: transparent;
       box-shadow: none;
@@ -1772,7 +1782,7 @@
       touch-action: none;
     }
 
-    /* Layer 1: Loaded chunks buffer forming a soft translucent pill over empty background */
+    /* Layer 1: Loaded chunks buffer clipped cleanly to .t2-scrub-bar pill bounds */
     .t2-scrub-buffered {
       position: absolute;
       top: 0;
@@ -1780,13 +1790,13 @@
       bottom: 0;
       z-index: 0;
       width: var(--scrub-buffered);
-      border-radius: 9999px;
+      border-radius: 0;
       background-color: rgba(255, 255, 255, 0.085);
       pointer-events: none;
       transition: width 0.24s ease-out;
     }
 
-    /* Layer 2: Active playback progress forming the brighter foreground pill */
+    /* Layer 2: Active playback progress clipped cleanly to .t2-scrub-bar pill bounds */
     .t2-scrub-fill {
       position: absolute;
       top: 0;
@@ -1794,7 +1804,7 @@
       bottom: 0;
       z-index: 1;
       width: var(--scrub-progress);
-      border-radius: 9999px;
+      border-radius: 0;
       background-color: rgba(255, 255, 255, 0.17);
       pointer-events: none;
       transition: width 0.18s linear;
@@ -1809,15 +1819,15 @@
       z-index: 2;
       width: 100%;
       height: 100%;
-      padding: 0 2px;
+      padding: 0 5px;
       display: flex;
       align-items: center;
-      justify-content: space-evenly;
+      justify-content: space-between;
     }
 
     .t2-scrub-btn {
-      width: 32px;
-      height: 36px;
+      width: 30px;
+      height: 38px;
       border-radius: 9999px;
       color: rgba(255, 255, 255, 0.64);
       display: inline-flex;
@@ -1841,7 +1851,7 @@
     }
 
     .t2-scrub-play {
-      width: 34px;
+      width: 32px;
       color: rgba(255, 255, 255, 0.9);
     }
 
@@ -1855,12 +1865,12 @@
       transform: none;
     }
 
-    /* Bare Icon Buttons on Right: Hands Free & Auto Play */
+    /* Bare Icon Buttons on Right: Hands Free & Auto Play (comfortably spaced for reliable tapping) */
     .t2-mode-pill {
-      width: 36px;
-      min-width: 36px;
-      height: 36px;
-      min-height: 36px;
+      width: 38px;
+      min-width: 38px;
+      height: 38px;
+      min-height: 38px;
       padding: 0;
       border-radius: 50%;
     }
@@ -1876,26 +1886,31 @@
       stroke-linejoin: round;
     }
 
-    @media (max-width: 380px) {
+    @media (max-width: 395px) {
       .tier2-row {
-        --t2-gap: 3px;
-        padding: 6px 10px 6px 6px;
+        --t2-gap: 6px;
+        padding: 6px 12px 6px 6px;
       }
       .t2-agent-pair {
-        gap: 4px;
+        gap: 6px;
       }
-      .t2-audio,
+      .t2-modes-pair {
+        gap: 10px;
+      }
       .t2-mode-pill {
-        width: 33px;
-        min-width: 33px;
-        height: 33px;
-        min-height: 33px;
+        width: 36px;
+        min-width: 36px;
+        height: 36px;
+        min-height: 36px;
+      }
+      .t2-scrub-controls {
+        padding: 0 3px;
       }
       .t2-scrub-btn {
-        width: 28px;
+        width: 27px;
       }
       .t2-scrub-play {
-        width: 30px;
+        width: 29px;
       }
     }
 
@@ -6664,9 +6679,12 @@
 
           <button class="tier2-btn t2-audio" id="audioDockBtn" aria-label="Voice and audio settings">
             <svg viewBox="0 0 24 24" aria-hidden="true">
-              <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon>
-              <path d="M15.54 8.46a5 5 0 0 1 0 7.07"></path>
-              <path d="M18.6 5.4a9 9 0 0 1 0 13.2"></path>
+              <line x1="5" y1="10.2" x2="5" y2="13.8"></line>
+              <line x1="7.8" y1="6.8" x2="7.8" y2="17.2"></line>
+              <line x1="10.6" y1="3.6" x2="10.6" y2="20.4"></line>
+              <line x1="13.4" y1="8" x2="13.4" y2="16"></line>
+              <line x1="16.2" y1="5.4" x2="16.2" y2="18.6"></line>
+              <line x1="19" y1="9.6" x2="19" y2="14.4"></line>
             </svg>
           </button>
         </div>
