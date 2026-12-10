@@ -853,6 +853,164 @@
   dockScrim.addEventListener('click', () => setBottomPanel(null));
 
   /* =========================================================================
+     1B. TIER-2 GRAPHITE PILL VERTICAL SWIPE COLLAPSE / EXPAND
+     ========================================================================= */
+  const TIER2_COLLAPSED_STORAGE_KEY = 'OpenRouterPWA_Tier2Collapsed_v1';
+  const TIER2_SWIPE_THRESHOLD_PX = 20;
+  let tier2Collapsed = document.documentElement.classList.contains('t2-collapsed');
+  try {
+    if (!tier2Collapsed && window.localStorage && window.localStorage.getItem(TIER2_COLLAPSED_STORAGE_KEY) === '1') {
+      tier2Collapsed = true;
+    }
+  } catch (_) {}
+
+  let tier2SyncTimer = null;
+
+  function applyTier2CollapsedState(collapsed) {
+    document.documentElement.classList.toggle('t2-collapsed', collapsed);
+    if (tier2Row) {
+      tier2Row.classList.toggle('is-collapsed', collapsed);
+    }
+  }
+
+  function setTier2Collapsed(nextCollapsed, opts = {}) {
+    const next = Boolean(nextCollapsed);
+    const changed = tier2Collapsed !== next;
+    const wasNearBottom = changed && (
+      (APP.feed && typeof APP.feed.isAutoScrollEnabled === 'function' && APP.feed.isAutoScrollEnabled()) ||
+      (chatFeed.scrollHeight - chatFeed.scrollTop - chatFeed.clientHeight) < 80
+    );
+
+    tier2Collapsed = next;
+    applyTier2CollapsedState(next);
+
+    if (opts.persist !== false) {
+      try {
+        if (window.localStorage) {
+          window.localStorage.setItem(TIER2_COLLAPSED_STORAGE_KEY, next ? '1' : '0');
+        }
+      } catch (_) {}
+    }
+
+    if (changed && !opts.silent) {
+      try {
+        if (navigator.vibrate) navigator.vibrate(10);
+      } catch (_) {}
+      clampFeedScrollAfterResize(wasNearBottom);
+      syncFloatingPanelsPosition();
+      if (kbOverlayActive) syncViewport();
+      updateScrollBottomBtn();
+
+      clearTimeout(tier2SyncTimer);
+      tier2SyncTimer = setTimeout(() => {
+        tier2SyncTimer = null;
+        syncFloatingPanelsPosition();
+        if (kbOverlayActive) syncViewport();
+        updateScrollBottomBtn();
+      }, 360);
+    }
+  }
+
+  applyTier2CollapsedState(tier2Collapsed);
+
+  if (tier2Row) {
+    let t2SwipePointerId = null;
+    let t2StartX = 0;
+    let t2StartY = 0;
+    let t2MovedVertically = false;
+    let t2SwipeTriggered = false;
+    let t2SuppressClickUntil = 0;
+
+    const resetTier2Swipe = (suppressClick) => {
+      if (suppressClick) {
+        t2SuppressClickUntil = Date.now() + 420;
+      }
+      t2SwipePointerId = null;
+      t2MovedVertically = false;
+      t2SwipeTriggered = false;
+      tier2Row.classList.remove('is-swiping');
+      tier2Row.style.setProperty('--t2-nudge', '0px');
+    };
+
+    tier2Row.addEventListener('pointerdown', (e) => {
+      if (state.micState !== 'idle') return;
+      if (e.pointerType === 'mouse' && e.button !== 0) return;
+      if (e.target && e.target.closest && e.target.closest('#ttsScrubBar')) return;
+      t2SwipePointerId = e.pointerId;
+      t2StartX = e.clientX;
+      t2StartY = e.clientY;
+      t2MovedVertically = false;
+      t2SwipeTriggered = false;
+    }, { passive: true });
+
+    window.addEventListener('pointermove', (e) => {
+      if (t2SwipePointerId === null || e.pointerId !== t2SwipePointerId) return;
+      if (t2SwipeTriggered) return;
+
+      const dx = e.clientX - t2StartX;
+      const dy = e.clientY - t2StartY;
+      const absX = Math.abs(dx);
+      const absY = Math.abs(dy);
+
+      if (!t2MovedVertically) {
+        if (absX > 10 && absX >= absY) {
+          resetTier2Swipe(false);
+          return;
+        }
+        if (absY < 6 || absY <= absX * 1.15) return;
+        t2MovedVertically = true;
+        tier2Row.classList.add('is-swiping');
+      }
+
+      const canCollapse = !tier2Collapsed && dy > 0;
+      const canExpand = tier2Collapsed && dy < 0;
+      const maxNudge = (canCollapse || canExpand) ? 7 : 3;
+      const gain = (canCollapse || canExpand) ? 0.28 : 0.12;
+      const nudge = Math.max(-maxNudge, Math.min(maxNudge, dy * gain));
+      tier2Row.style.setProperty('--t2-nudge', `${nudge.toFixed(1)}px`);
+
+      if (canCollapse && dy >= TIER2_SWIPE_THRESHOLD_PX) {
+        t2SwipeTriggered = true;
+        t2SuppressClickUntil = Date.now() + 450;
+        tier2Row.classList.remove('is-swiping');
+        tier2Row.style.setProperty('--t2-nudge', '0px');
+        setTier2Collapsed(true);
+      } else if (canExpand && dy <= -TIER2_SWIPE_THRESHOLD_PX) {
+        t2SwipeTriggered = true;
+        t2SuppressClickUntil = Date.now() + 450;
+        tier2Row.classList.remove('is-swiping');
+        tier2Row.style.setProperty('--t2-nudge', '0px');
+        setTier2Collapsed(false);
+      }
+    }, { passive: true });
+
+    window.addEventListener('pointerup', (e) => {
+      if (t2SwipePointerId === null || e.pointerId !== t2SwipePointerId) return;
+      resetTier2Swipe(t2MovedVertically || t2SwipeTriggered);
+    }, { passive: true });
+
+    window.addEventListener('pointercancel', (e) => {
+      if (t2SwipePointerId === null || e.pointerId !== t2SwipePointerId) return;
+      resetTier2Swipe(t2MovedVertically || t2SwipeTriggered);
+    }, { passive: true });
+
+    tier2Row.addEventListener('click', (e) => {
+      if (Date.now() < t2SuppressClickUntil) {
+        e.preventDefault();
+        e.stopPropagation();
+        e.stopImmediatePropagation();
+      }
+    }, true);
+
+    tier2Row.addEventListener('transitionend', (e) => {
+      if (e.target !== tier2Row || e.propertyName !== 'height') return;
+      syncFloatingPanelsPosition();
+      if (kbOverlayActive) syncViewport();
+      updateScrollBottomBtn();
+    });
+  }
+
+  /* =========================================================================
      2. POPOVERS: DYNAMIC GEMINI MODELS, PER-MODEL THINKING, FLEX, AUDIO, •••
      ========================================================================= */
   function getTopSafeInsetPx() {
@@ -4420,6 +4578,8 @@
     syncFloatingPanelsPosition,
     updateScrollBottomBtn,
     setBottomPanel,
+    setTier2Collapsed,
+    isTier2Collapsed: () => tier2Collapsed,
     openPopover,
     closePopover,
     confirm: openConfirmDialog,

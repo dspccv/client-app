@@ -881,7 +881,7 @@
     .chat-feed {
       flex: 1;
       min-height: 0;
-      margin-bottom: var(--feed-bottom, 180px);
+      margin-bottom: var(--feed-bottom, 196px);
       overflow-y: auto;
       overflow-anchor: none;
       touch-action: pan-y;
@@ -890,6 +890,10 @@
       display: flex;
       flex-direction: column;
       gap: 20px;
+    }
+
+    html.t2-collapsed .chat-feed {
+      margin-bottom: var(--feed-bottom, 170px);
     }
 
     .chat-empty {
@@ -1410,7 +1414,7 @@
       position: absolute;
       left: 0;
       right: 0;
-      top: 25px;
+      top: 20px;
       bottom: 0;
       z-index: -1;
       pointer-events: none;
@@ -1440,7 +1444,7 @@
       position: absolute;
       left: 14px;
       right: 14px;
-      top: -23px;
+      top: -28px;
       height: 48px;
       z-index: -1;
       pointer-events: none;
@@ -1512,23 +1516,49 @@
     }
 
     /* ==========================================================================
-       4A. TIER-2 ROW (Agent Circle + Speaker Circle | Scrub Bar | Hands Free + Auto TTS)
+       4A. TIER-2 GRAPHITE PILL (Persona 70px/44px + Speaker | Scrub Bar | Hands Free + Auto TTS)
        ========================================================================== */
     .tier2-row {
       --t2-gap: 6px;
+      --t2-pad: 6px;
+      --t2-nudge: 0px;
       position: relative;
       z-index: 2;
       display: flex;
       align-items: flex-end;
       gap: var(--t2-gap);
-      padding: 0 16px;
-      margin-bottom: 7.5px;
-      width: 100%;
-      pointer-events: none;
-      transform: translate3d(0, 0, 0);
+      margin: 0 16px 7.5px;
+      padding: var(--t2-pad);
+      width: auto;
+      height: 82px;
+      border-radius: 41px 28px 28px 41px;
+      background-color: #17181d;
+      box-shadow:
+        inset 0 1px 1px rgba(255, 255, 255, 0.032),
+        0 4px 14px rgba(0, 0, 0, 0.56);
+      pointer-events: auto;
+      touch-action: none;
+      transform: translate3d(0, var(--t2-nudge), 0);
       -webkit-backface-visibility: hidden;
       backface-visibility: hidden;
-      contain: layout style;
+      transition:
+        height 0.34s cubic-bezier(0.32, 1.12, 0.36, 1),
+        border-radius 0.34s cubic-bezier(0.32, 1.12, 0.36, 1),
+        transform 0.24s cubic-bezier(0.22, 1.15, 0.36, 1),
+        background-color 0.14s ease;
+    }
+
+    .tier2-row.is-swiping {
+      transition:
+        height 0.34s cubic-bezier(0.32, 1.12, 0.36, 1),
+        border-radius 0.34s cubic-bezier(0.32, 1.12, 0.36, 1),
+        background-color 0.14s ease;
+    }
+
+    html.t2-collapsed .tier2-row,
+    .tier2-row.is-collapsed {
+      height: 56px;
+      border-radius: 28px;
     }
 
     .t2-agent-pair {
@@ -1585,26 +1615,48 @@
       box-shadow: 0 2px 6px rgba(0, 0, 0, 0.38);
     }
 
-    /* Circular 65x65 Persona / Agent Avatar Button (-10% from 72px) */
+    /* Circular 70x70 Persona / Agent Avatar Button (+8% from 65px), collapses smoothly to 44x44 */
     .t2-persona {
-      width: 65px;
-      height: 65px;
-      min-width: 65px;
-      min-height: 65px;
+      width: 70px;
+      height: 70px;
+      min-width: 0;
+      min-height: 0;
       padding: 0;
       border-radius: 50%;
       overflow: hidden;
+      touch-action: none;
+      transition:
+        width 0.34s cubic-bezier(0.32, 1.12, 0.36, 1),
+        height 0.34s cubic-bezier(0.32, 1.12, 0.36, 1),
+        background-color 0.12s ease,
+        color 0.12s ease,
+        transform 0.1s ease;
+    }
+
+    html.t2-collapsed .t2-persona,
+    .tier2-row.is-collapsed .t2-persona {
+      width: var(--menu-item-h);
+      height: var(--menu-item-h);
     }
 
     .t2-persona svg {
-      width: 30px;
-      height: 30px;
+      width: 32px;
+      height: 32px;
       flex-shrink: 0;
       stroke: currentColor;
       fill: none;
       stroke-width: 1.85;
       stroke-linecap: round;
       stroke-linejoin: round;
+      transition:
+        width 0.34s cubic-bezier(0.32, 1.12, 0.36, 1),
+        height 0.34s cubic-bezier(0.32, 1.12, 0.36, 1);
+    }
+
+    html.t2-collapsed .t2-persona svg,
+    .tier2-row.is-collapsed .t2-persona svg {
+      width: 20px;
+      height: 20px;
     }
 
     /* Circular 44x44 Speaker Button paired closely next to Persona */
@@ -1765,14 +1817,13 @@
       line-height: 1.07;
     }
 
-    @media (max-width: 380px) {
+    @media (max-width: 395px) {
       .tier2-row {
         --t2-gap: 5px;
-        padding: 0 16px;
       }
       .t2-mode-pill {
-        width: 48px;
-        min-width: 48px;
+        width: 47px;
+        min-width: 47px;
         font-size: 10.5px;
         padding: 0 4px;
       }
@@ -1781,6 +1832,24 @@
       }
       .t2-scrub-play {
         width: 34px;
+      }
+    }
+
+    @media (max-width: 380px) {
+      .t2-mode-pill {
+        width: 45px;
+        min-width: 45px;
+        font-size: 10px;
+        padding: 0 3px;
+      }
+      .t2-scrub-controls {
+        padding: 0 2px;
+      }
+      .t2-scrub-btn {
+        width: 28px;
+      }
+      .t2-scrub-play {
+        width: 32px;
       }
     }
 
@@ -6438,6 +6507,11 @@
     (function () {
       /* Synchronous pre-body iOS Standalone PWA lock: runs before first paint, zero dependency on safe-area or visualViewport */
       try {
+        if (window.localStorage && window.localStorage.getItem('OpenRouterPWA_Tier2Collapsed_v1') === '1') {
+          document.documentElement.classList.add('t2-collapsed');
+        }
+      } catch (_) {}
+      try {
         var isStandalone = Boolean(
           window.navigator.standalone === true ||
           (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches)
@@ -6532,7 +6606,7 @@
         </svg>
       </button>
 
-      <!-- 4A. TIER-2 ROW: [Persona 50px + Speaker 44px] | [Audio Scrub Bar] | [Hands Free + Auto TTS] -->
+      <!-- 4A. TIER-2 GRAPHITE PILL: [Persona 70px/44px + Speaker 44px] | [Audio Scrub Bar] | [Hands Free + Auto TTS] -->
       <div class="tier2-row" id="tier2Row">
         <div class="t2-agent-pair">
           <button class="tier2-btn t2-persona" id="personaDockBtn" aria-label="AI Persona">
