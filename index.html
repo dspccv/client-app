@@ -1270,14 +1270,13 @@
       top: 41%;
       left: 16px;
       right: 16px;
-      height: min(44dvh, 380px);
-      min-height: 180px;
-      max-height: calc(100% - 240px);
+      height: min(50dvh, 430px);
+      min-height: 220px;
+      max-height: calc(100% - 190px);
       z-index: 6;
       background-color: var(--menu-bg);
       border-radius: var(--radius-card);
       box-shadow: 0 20px 52px rgba(0, 0, 0, 0.86);
-      padding-bottom: 18px;
       display: flex;
       flex-direction: column;
       overflow: hidden;
@@ -1291,32 +1290,6 @@
         visibility 0s linear 0.22s;
     }
 
-    .chat-preview-panel::after {
-      content: "";
-      position: absolute;
-      left: 0;
-      right: 0;
-      bottom: 0;
-      height: 54px;
-      z-index: 2;
-      pointer-events: none;
-      background: linear-gradient(
-        to bottom,
-        rgba(30, 31, 36, 0) 0px,
-        rgba(30, 31, 36, 0.018) 3.6px,
-        rgba(30, 31, 36, 0.072) 7.2px,
-        rgba(30, 31, 36, 0.165) 10.8px,
-        rgba(30, 31, 36, 0.295) 14.4px,
-        rgba(30, 31, 36, 0.455) 18px,
-        rgba(30, 31, 36, 0.625) 21.6px,
-        rgba(30, 31, 36, 0.780) 25.2px,
-        rgba(30, 31, 36, 0.900) 28.8px,
-        rgba(30, 31, 36, 0.972) 32.4px,
-        #1e1f24 36px,
-        #1e1f24 100%
-      );
-    }
-
     .chat-preview-panel.open {
       opacity: 1;
       visibility: visible;
@@ -1326,6 +1299,10 @@
         opacity 0.18s ease,
         transform 0.22s cubic-bezier(0.22, 1, 0.36, 1),
         visibility 0s linear 0s;
+    }
+
+    .chat-preview-panel.is-kb-open {
+      transition: none;
     }
 
     .chat-preview-header {
@@ -1371,10 +1348,280 @@
       -webkit-overflow-scrolling: touch;
       overscroll-behavior-y: contain;
       touch-action: pan-y;
-      padding: 12px 14px 36px;
+      padding: 12px 14px 16px;
       display: flex;
       flex-direction: column;
-      gap: 14px;
+      gap: 12px;
+    }
+
+    .preview-msg-footer {
+      display: flex;
+      align-items: center;
+      justify-content: flex-end;
+      margin-top: 4px;
+      padding: 0 2px;
+      min-height: 24px;
+      width: 100%;
+    }
+
+    .preview-msg-actions {
+      display: flex;
+      align-items: center;
+      gap: 2px;
+    }
+
+    .preview-msg-icon-btn {
+      width: 26px;
+      height: 26px;
+      border-radius: 7px;
+      color: var(--text-dim);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      transition: color 0.14s ease, background-color 0.14s ease, transform 0.1s ease;
+    }
+
+    .preview-msg-icon-btn:active {
+      background-color: rgba(255, 255, 255, 0.06);
+      color: var(--text-header);
+      transform: scale(0.9);
+    }
+
+    .preview-msg-icon-btn.active {
+      color: var(--text-header);
+    }
+
+    .preview-msg-icon-btn svg {
+      width: 14px;
+      height: 14px;
+      stroke: currentColor;
+      fill: none;
+      stroke-width: 1.8;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+    }
+
+    .chat-preview-composer {
+      position: relative;
+      flex-shrink: 0;
+      background-color: var(--menu-bg);
+      padding: 10px 14px 10px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    .chat-preview-composer::before {
+      content: "";
+      position: absolute;
+      left: 16px;
+      right: 16px;
+      top: 0;
+      height: 1px;
+      background-color: var(--surface-composer);
+      pointer-events: none;
+    }
+
+    .chat-preview-input-row {
+      display: flex;
+      align-items: flex-end;
+      gap: 6px;
+      width: 100%;
+    }
+
+    .chat-preview-input {
+      flex: 1;
+      min-width: 0;
+      width: 100%;
+      min-height: 36px;
+      max-height: 220px;
+      padding: 7px 11px;
+      border-radius: 12px;
+      background-color: var(--menu-dark);
+      color: var(--text-input);
+      caret-color: var(--text-input);
+      font-family: var(--font-sans);
+      font-size: 16px !important;
+      line-height: 1.45;
+      resize: none;
+      overflow-y: hidden;
+      -webkit-overflow-scrolling: touch;
+      display: block;
+    }
+
+    .chat-preview-input.is-scrollable {
+      overflow-y: auto;
+    }
+
+    .chat-preview-input::placeholder {
+      color: var(--text-placeholder);
+    }
+
+    .chat-preview-input-btns {
+      display: inline-flex;
+      align-items: center;
+      gap: 2px;
+      flex-shrink: 0;
+      height: 36px;
+    }
+
+    .chat-preview-clear-btn {
+      width: 28px;
+      height: 32px;
+      border-radius: 50%;
+      background: transparent;
+      color: var(--text-clear-x);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      transition: color 0.12s ease, transform 0.1s ease;
+    }
+
+    .chat-preview-input-row.has-text .chat-preview-clear-btn {
+      display: inline-flex;
+    }
+
+    .chat-preview-clear-btn:active {
+      color: var(--text-bright);
+      transform: scale(0.9);
+    }
+
+    .chat-preview-clear-btn svg {
+      width: 14px;
+      height: 14px;
+      stroke: currentColor;
+      fill: none;
+      stroke-width: 2.1;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+    }
+
+    .chat-preview-send-btn {
+      width: 34px;
+      height: 34px;
+      flex-shrink: 0;
+      border-radius: 50%;
+      background: transparent;
+      color: var(--text-dim);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      transition: color 0.14s ease, background-color 0.14s ease, transform 0.1s ease;
+    }
+
+    .chat-preview-send-btn.ready {
+      color: var(--text-btn-bright);
+    }
+
+    .chat-preview-send-btn:active:not(:disabled) {
+      background-color: rgba(255, 255, 255, 0.08);
+      color: #ffffff;
+      transform: scale(0.92);
+    }
+
+    .chat-preview-send-btn svg {
+      width: 21px;
+      height: 21px;
+      stroke: currentColor;
+      fill: none;
+      stroke-width: 1.9;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+    }
+
+    .chat-preview-toolbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      min-height: 32px;
+      width: 100%;
+    }
+
+    .chat-preview-tools {
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+      flex-shrink: 0;
+    }
+
+    .chat-preview-tool-btn {
+      width: 34px;
+      height: 32px;
+      border-radius: 9px;
+      background: transparent;
+      color: var(--text-bright);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      transition: opacity 0.12s ease, transform 0.1s ease, color 0.12s ease;
+    }
+
+    .chat-preview-tool-btn:active:not(:disabled) {
+      opacity: 0.55;
+      transform: scale(0.9);
+    }
+
+    .chat-preview-tool-btn:disabled {
+      opacity: 0.28;
+      pointer-events: none;
+    }
+
+    .chat-preview-tool-btn svg {
+      width: 19px;
+      height: 19px;
+      stroke: currentColor;
+      fill: none;
+      stroke-width: 1.55;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+    }
+
+    .chat-preview-tool-btn svg * {
+      stroke-width: inherit;
+    }
+
+    .chat-preview-edit-actions {
+      display: inline-flex;
+      align-items: center;
+      justify-content: flex-end;
+      gap: 8px;
+      flex-shrink: 0;
+    }
+
+    .chat-preview-action-btn {
+      height: 32px;
+      border-radius: var(--radius-pill);
+      font-size: 13px;
+      font-weight: 500;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      transition: opacity 0.12s ease, background-color 0.12s ease, transform 0.1s ease;
+    }
+
+    .chat-preview-action-btn:active {
+      transform: scale(0.96);
+    }
+
+    .chat-preview-action-btn.is-cancel {
+      padding: 0 13px;
+      background-color: var(--surface-composer);
+      color: var(--menu-text);
+    }
+
+    .chat-preview-action-btn.is-cancel:active {
+      background-color: var(--composer-btn);
+    }
+
+    .chat-preview-action-btn.is-save {
+      padding: 0 14px;
+      background-color: var(--save-bg);
+      color: var(--save-fg);
+    }
+
+    .chat-preview-action-btn.is-save:active {
+      opacity: 0.85;
     }
 
     .chat-preview-empty {
@@ -4896,21 +5143,21 @@
     }
 
     .chat-item.has-color .chat-title {
-      /* Legacy: color: #121316; */
-      color: #16181c;
-      color: color-mix(in oklab, #16181c 86%, var(--chat-color));
+      color: #181a1f;
     }
 
     .chat-item.has-color .chat-item-meta,
     .chat-item.has-color.selected .chat-item-meta {
-      /* Legacy: color: rgba(18, 19, 22, 0.66); */
-      color: rgba(20, 22, 26, 0.58);
-      color: color-mix(in oklab, #16181c 58%, var(--chat-color));
+      color: rgba(24, 26, 31, 0.62);
     }
 
     .chat-item.has-color .chat-pin-indicator {
-      color: rgba(20, 22, 26, 0.68);
-      color: color-mix(in oklab, #16181c 68%, var(--chat-color));
+      color: rgba(24, 26, 31, 0.72);
+    }
+
+    .chat-item.has-color .chat-active-badge {
+      background-color: rgba(24, 26, 31, 0.14);
+      color: #181a1f;
     }
 
     .chat-item.has-color .ios-checkbox {
@@ -4918,8 +5165,7 @@
     }
 
     .chat-item.has-color.selected .ios-checkbox {
-      background-color: #16181c;
-      background-color: color-mix(in oklab, #16181c 86%, var(--chat-color));
+      background-color: #181a1f;
     }
 
     .chat-item.has-color.selected .ios-checkbox svg {
@@ -4927,21 +5173,21 @@
     }
 
     .chat-item.has-color.is-dark-color .chat-title {
-      /* Legacy: color: #f1f3f6; */
-      color: #d2d5dd;
-      color: color-mix(in oklab, #d6d9e0 84%, var(--chat-color));
+      color: var(--text-chat);
     }
 
     .chat-item.has-color.is-dark-color .chat-item-meta,
     .chat-item.has-color.is-dark-color.selected .chat-item-meta {
-      /* Legacy: color: rgba(241, 243, 246, 0.72); */
-      color: rgba(214, 217, 224, 0.54);
-      color: color-mix(in oklab, #c8ccd6 56%, var(--chat-color));
+      color: rgba(211, 213, 217, 0.62);
     }
 
     .chat-item.has-color.is-dark-color .chat-pin-indicator {
-      color: rgba(214, 217, 224, 0.7);
-      color: color-mix(in oklab, #cfd3dc 70%, var(--chat-color));
+      color: rgba(211, 213, 217, 0.72);
+    }
+
+    .chat-item.has-color.is-dark-color .chat-active-badge {
+      background-color: rgba(255, 255, 255, 0.16);
+      color: var(--text-chat);
     }
 
     .chat-item.has-color.is-dark-color .ios-checkbox {
@@ -4949,8 +5195,7 @@
     }
 
     .chat-item.has-color.is-dark-color.selected .ios-checkbox {
-      background-color: #d4d7df;
-      background-color: color-mix(in oklab, #d6d9e0 88%, var(--chat-color));
+      background-color: var(--text-chat);
     }
 
     .chat-item.has-color.is-dark-color.selected .ios-checkbox svg {
@@ -4969,7 +5214,7 @@
     }
 
     .chat-item.is-folder.has-color .chat-title {
-      color: #f1f3f6;
+      color: var(--text-chat);
     }
 
     .chat-item.is-folder.has-color .chat-pin-indicator {
@@ -5009,7 +5254,8 @@
     }
 
     .chat-item.is-hidden .chat-item-main,
-    .chat-item.is-hidden .chat-pin-indicator {
+    .chat-item.is-hidden .chat-pin-indicator,
+    .chat-item.is-hidden .chat-active-badge {
       opacity: 0;
     }
 
@@ -5392,7 +5638,7 @@
       line-height: 1.28;
       font-weight: 500;
       letter-spacing: -0.008em;
-      color: #f1f3f6;
+      color: var(--text-chat);
       overflow: hidden;
       text-overflow: ellipsis;
       white-space: nowrap;
@@ -5427,6 +5673,24 @@
       stroke-linecap: round;
       stroke-linejoin: round;
       transform: rotate(35deg);
+    }
+
+    .chat-active-badge {
+      flex-shrink: 0;
+      align-self: center;
+      margin-left: 4px;
+      margin-right: 2px;
+      padding: 2px 6px;
+      border-radius: 6px;
+      background-color: rgba(255, 255, 255, 0.11);
+      color: var(--text-chat);
+      font-size: 9.5px;
+      font-weight: 600;
+      line-height: 1.2;
+      letter-spacing: 0.04em;
+      text-transform: uppercase;
+      white-space: nowrap;
+      pointer-events: none;
     }
 
     /* Right Swipe-Select Column: 36px wide, touch-action: none */
@@ -8237,6 +8501,35 @@
           <div class="chat-preview-title" id="chatPreviewTitle"></div>
         </div>
         <div class="chat-preview-feed" id="chatPreviewFeed"></div>
+        <div class="chat-preview-composer" id="chatPreviewComposer">
+          <div class="chat-preview-input-row" id="chatPreviewInputRow">
+            <textarea class="chat-preview-input" id="chatPreviewInput" rows="1" placeholder="Add a note..." aria-label="Add a note"></textarea>
+            <div class="chat-preview-input-btns">
+              <button class="chat-preview-clear-btn" id="chatPreviewClearBtn" type="button" aria-label="Clear note" title="Clear">
+                <svg viewBox="0 0 24 24" aria-hidden="true">
+                  <line x1="18" y1="6" x2="6" y2="18"></line>
+                  <line x1="6" y1="6" x2="18" y2="18"></line>
+                </svg>
+              </button>
+              <button class="chat-preview-send-btn" id="chatPreviewSendBtn" type="button" aria-label="Add note" title="Add note">
+                <svg viewBox="0 0 24 24" aria-hidden="true">
+                  <line x1="12" y1="19" x2="12" y2="5"></line>
+                  <polyline points="6 11 12 5 18 11"></polyline>
+                </svg>
+              </button>
+            </div>
+          </div>
+          <div class="chat-preview-toolbar" id="chatPreviewToolbar">
+            <div class="chat-preview-tools">
+              <button class="chat-preview-tool-btn" id="chatPreviewCopyInputBtn" type="button" aria-label="Copy" title="Copy" disabled></button>
+              <button class="chat-preview-tool-btn" id="chatPreviewPasteInputBtn" type="button" aria-label="Paste" title="Paste"></button>
+            </div>
+            <div class="chat-preview-edit-actions" id="chatPreviewEditActions" hidden>
+              <button class="chat-preview-action-btn is-cancel" id="chatPreviewCancelBtn" type="button">Cancel</button>
+              <button class="chat-preview-action-btn is-save" id="chatPreviewSaveBtn" type="button">Save</button>
+            </div>
+          </div>
+        </div>
       </section>
 
       <!-- Floating Cross + Selection Action Satellites (left: Delete, Duplicate, Rename; top: Pin; bottom: Color) -->

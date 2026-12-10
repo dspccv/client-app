@@ -61,6 +61,8 @@
   const drawerPanelScrollEl = document.getElementById('drawerPanelScroll');
   const historyDrawerEl = document.getElementById('historyDrawer');
   const historyPanelScrollEl = document.getElementById('historyPanelScroll');
+  const chatPreviewPanelEl = document.getElementById('chatPreviewPanel');
+  const chatPreviewInputEl = document.getElementById('chatPreviewInput');
   const audioPanelFabCluster = document.getElementById('audioPanelFabCluster');
   const personaPanelFabCluster = document.getElementById('personaPanelFabCluster');
 
@@ -305,6 +307,29 @@
     }
   }
 
+  function resetPreviewPanelKeyboardLayout() {
+    if (chatPreviewPanelEl) {
+      chatPreviewPanelEl.classList.remove('is-kb-open');
+      chatPreviewPanelEl.style.top = '';
+      chatPreviewPanelEl.style.height = '';
+      chatPreviewPanelEl.style.maxHeight = '';
+      chatPreviewPanelEl.style.transform = '';
+      chatPreviewPanelEl.style.zIndex = '';
+    }
+    if (chatPreviewInputEl && chatPreviewInputEl.style.maxHeight) {
+      chatPreviewInputEl.style.maxHeight = '';
+      if (chatPreviewInputEl.value) {
+        chatPreviewInputEl.style.height = 'auto';
+        const nextH = Math.max(36, Math.min(chatPreviewInputEl.scrollHeight, 220));
+        chatPreviewInputEl.style.height = `${nextH}px`;
+        chatPreviewInputEl.classList.toggle('is-scrollable', chatPreviewInputEl.scrollHeight > 221);
+      } else {
+        chatPreviewInputEl.style.height = '';
+        chatPreviewInputEl.classList.remove('is-scrollable');
+      }
+    }
+  }
+
   function clearKeyboardOverlayAdjustments() {
     const hadDockLift = lastFeedBottomPx !== null;
     const curFeedPad = parseFloat(chatFeed.style.paddingBottom) || 0;
@@ -331,6 +356,7 @@
     if (personaPanelScrollEl) personaPanelScrollEl.style.paddingBottom = '';
     if (drawer) drawer.style.paddingBottom = '';
     if (historyDrawerEl) historyDrawerEl.style.paddingBottom = '';
+    resetPreviewPanelKeyboardLayout();
 
     const openEditTa = chatFeed.querySelector('.msg-user-card.is-editing .msg-edit-ta');
     if (openEditTa && openEditTa.style.maxHeight && parseFloat(openEditTa.style.maxHeight) < 219) {
@@ -412,7 +438,8 @@
         lastFeedBottomPx !== null ||
         (chatFeed.style.paddingBottom && (!editScrollAnim || !editScrollAnim.shrinkPad)) ||
         (drawer && drawer.style.paddingBottom) ||
-        (historyDrawerEl && historyDrawerEl.style.paddingBottom)
+        (historyDrawerEl && historyDrawerEl.style.paddingBottom) ||
+        (chatPreviewPanelEl && chatPreviewPanelEl.classList.contains('is-kb-open'))
       ) {
         clearKeyboardOverlayAdjustments();
       }
@@ -430,6 +457,7 @@
     const safeBottom = Math.max(safeTop + 60, vh - 14);
     const inTextModal = Boolean(activeEl && activeEl.closest && activeEl.closest('.ios-text-modal'));
     if (inTextModal) {
+      resetPreviewPanelKeyboardLayout();
       bottomDock.style.bottom = '0px';
       bottomDock.style.paddingBottom = '';
       if (lastFeedBottomPx !== null) {
@@ -443,8 +471,13 @@
     const inChatInput = activeEl === chatInput;
     const activePanel = activeEl && activeEl.closest ? activeEl.closest('.slide-panel') : null;
     const inDrawer = Boolean(drawer && activeEl && drawer.contains(activeEl));
+    const inPreviewPanel = Boolean(chatPreviewPanelEl && activeEl && chatPreviewPanelEl.contains(activeEl));
     const inHistoryDrawer = Boolean(historyDrawerEl && activeEl && historyDrawerEl.contains(activeEl));
     const inChatFeed = Boolean(chatFeed && activeEl && chatFeed.contains(activeEl));
+
+    if (!inPreviewPanel) {
+      resetPreviewPanelKeyboardLayout();
+    }
 
     if (inChatInput) {
       if (tier2FeedAnim && tier2FeedAnim.useCssTransition) {
@@ -538,6 +571,44 @@
         if (historyDrawerEl) historyDrawerEl.style.paddingBottom = '';
         drawer.style.paddingBottom = `${kbHeight + 24}px`;
         scrollContainerToRevealEl(drawerPanelScrollEl || drawer, activeEl, safeTop + 6, safeBottom);
+      } else if (inPreviewPanel) {
+        cancelEditScrollAnim(true);
+        if (drawer) drawer.style.paddingBottom = '';
+        if (historyDrawerEl) historyDrawerEl.style.paddingBottom = '';
+
+        const hostRect = historyDrawerEl
+          ? historyDrawerEl.getBoundingClientRect()
+          : appShell.getBoundingClientRect();
+        const topBound = Math.max(12, Math.ceil(safeTop - hostRect.top) + 4);
+        const bottomBound = Math.max(topBound + 180, Math.floor((vh - 10) - hostRect.top));
+        const availH = Math.max(180, bottomBound - topBound);
+        const targetH = Math.min(430, availH);
+        const panelTop = Math.max(topBound, bottomBound - targetH);
+
+        chatPreviewPanelEl.classList.add('is-kb-open');
+        chatPreviewPanelEl.style.top = `${panelTop}px`;
+        chatPreviewPanelEl.style.height = `${targetH}px`;
+        chatPreviewPanelEl.style.maxHeight = `${availH}px`;
+        chatPreviewPanelEl.style.transform = 'translate3d(0, 0, 0) scale(1)';
+        chatPreviewPanelEl.style.zIndex = '8';
+
+        if (activeEl === chatPreviewInputEl) {
+          const hdrEl = chatPreviewPanelEl.querySelector('.chat-preview-header');
+          const tbEl = chatPreviewPanelEl.querySelector('.chat-preview-toolbar');
+          const hdrH = hdrEl ? Math.ceil(hdrEl.getBoundingClientRect().height) : 46;
+          const tbH = tbEl ? Math.ceil(tbEl.getBoundingClientRect().height) : 32;
+          const maxTaH = Math.max(52, Math.min(220, Math.floor(targetH - (hdrH + tbH + 110))));
+          const prevMaxH = parseFloat(chatPreviewInputEl.style.maxHeight) || 220;
+          if (Math.abs(prevMaxH - maxTaH) >= 2) {
+            chatPreviewInputEl.style.maxHeight = `${maxTaH}px`;
+          }
+          if (chatPreviewInputEl.value) {
+            chatPreviewInputEl.style.height = 'auto';
+            const nextH = Math.max(36, Math.min(chatPreviewInputEl.scrollHeight, maxTaH));
+            chatPreviewInputEl.style.height = `${nextH}px`;
+            chatPreviewInputEl.classList.toggle('is-scrollable', chatPreviewInputEl.scrollHeight > maxTaH + 1);
+          }
+        }
       } else if (inHistoryDrawer) {
         cancelEditScrollAnim(true);
         if (drawer) drawer.style.paddingBottom = '';

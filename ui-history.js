@@ -619,6 +619,7 @@
       normalizeFoldersTree();
     }
     clearPendingChatTap();
+    lastSelectorTap = null;
     exitEyedropperMode();
     const keepPreviewState = isChatPreviewOpen();
     if (!keepPreviewState) {
@@ -646,6 +647,7 @@
 
   function closeHistory() {
     clearPendingChatTap();
+    lastSelectorTap = null;
     exitEyedropperMode();
     flushFolderAnim(true);
     cancelDndSession();
@@ -669,6 +671,7 @@
 
   if (historyBtn) historyBtn.addEventListener('click', openHistory);
   function clearAllSelectionsUI() {
+    lastSelectorTap = null;
     if (chatListEl) {
       chatListEl.querySelectorAll('.chat-item.selected').forEach((rowEl) => {
         rowEl.classList.remove('selected');
@@ -1263,6 +1266,9 @@
   /* =========================================================================
      SWIPE-SELECT ON RIGHT CHECKBOX COLUMN (iOS-STYLE REVERSIBLE RANGE SWIPE)
      ========================================================================= */
+  const SELECTOR_DOUBLE_TAP_MS = 340;
+  let lastSelectorTap = null;
+
   const dragSelect = {
     active: false,
     mode: true,
@@ -1272,10 +1278,57 @@
     usedTouch: false
   };
 
+  function getItemParentId(type, id) {
+    if (type === 'folder') {
+      const folder = findFolderById(id);
+      return folder ? (folder.parentId || null) : null;
+    }
+    const chat = findChatById(id);
+    return chat ? (chat.folderId || null) : null;
+  }
+
+  function selectCatalogForItem(type, id) {
+    const parentId = getItemParentId(type, id);
+    const siblings = getContainerChildren(parentId);
+    if (!siblings || siblings.length === 0) return;
+
+    siblings.forEach((entry) => {
+      const set = entry.type === 'folder' ? state.selectedFolderIds : state.selectedChatIds;
+      set.add(entry.id);
+      const rowEl = chatListEl && chatListEl.querySelector(`.chat-item[data-item-type="${entry.type}"][data-item-id="${entry.id}"]`);
+      if (rowEl) {
+        rowEl.classList.add('selected');
+        const checkCol = rowEl.querySelector('.chat-check-col');
+        if (checkCol) checkCol.setAttribute('aria-checked', 'true');
+      }
+    });
+
+    setHistoryFabExpanded(getTotalSelectedCount() > 0);
+    if (navigator.vibrate) {
+      try { navigator.vibrate(12); } catch (_) {}
+    }
+  }
+
   function startDragSelect(type, id) {
     clearPendingChatTap();
     clearWindowSelection();
     const anchorKey = getItemKey(type, id);
+    const now = Date.now();
+
+    if (
+      lastSelectorTap &&
+      lastSelectorTap.key === anchorKey &&
+      !lastSelectorTap.dragged &&
+      (now - lastSelectorTap.ts) <= SELECTOR_DOUBLE_TAP_MS
+    ) {
+      lastSelectorTap = null;
+      endDragSelect();
+      selectCatalogForItem(type, id);
+      return;
+    }
+
+    lastSelectorTap = { key: anchorKey, ts: now, dragged: false };
+
     const snapshot = [];
     let anchorIndex = -1;
     if (chatListEl) {
@@ -1327,6 +1380,9 @@
     if (!dragSelect.active || dragSelect.anchorIndex === -1) return;
     const curIndex = findDragSelectRowIndex(clientX, clientY);
     if (curIndex === -1 || curIndex === dragSelect.lastIndex) return;
+    if (curIndex !== dragSelect.anchorIndex && lastSelectorTap) {
+      lastSelectorTap.dragged = true;
+    }
     dragSelect.lastIndex = curIndex;
     const minIdx = Math.min(dragSelect.anchorIndex, curIndex);
     const maxIdx = Math.max(dragSelect.anchorIndex, curIndex);
@@ -2979,6 +3035,7 @@
     historyPanelScroll.addEventListener('scroll', () => {
       if (dnd.pending) clearDndPending();
       if (pendingChatTap) clearPendingChatTap();
+      lastSelectorTap = null;
     }, { passive: true });
   }
 
@@ -3375,6 +3432,13 @@
         pinEl.setAttribute('aria-label', isFolder ? 'Pinned folder' : 'Pinned chat');
         pinEl.innerHTML = ICONS.pushpin;
         row.appendChild(pinEl);
+      }
+
+      if (isActive) {
+        const activeBadge = document.createElement('span');
+        activeBadge.className = 'chat-active-badge';
+        activeBadge.textContent = 'ACTIVE';
+        row.appendChild(activeBadge);
       }
 
       const checkCol = document.createElement('div');
