@@ -881,7 +881,7 @@
     .chat-feed {
       flex: 1;
       min-height: 0;
-      margin-bottom: var(--feed-bottom, 196px);
+      margin-bottom: var(--feed-bottom, 184px);
       overflow-y: auto;
       overflow-anchor: none;
       touch-action: pan-y;
@@ -893,7 +893,7 @@
     }
 
     html.t2-collapsed .chat-feed {
-      margin-bottom: var(--feed-bottom, 170px);
+      margin-bottom: var(--feed-bottom, 158px);
     }
 
     .chat-empty {
@@ -1532,10 +1532,7 @@
       width: auto;
       height: 82px;
       border-radius: 9999px;
-      background-color: rgba(20, 20, 20, 0.9);
-      backdrop-filter: blur(18px);
-      -webkit-backdrop-filter: blur(18px);
-      box-shadow: 0 6px 20px rgba(0, 0, 0, 0.62);
+      background-color: transparent;
       pointer-events: auto;
       touch-action: none;
       transform: translate3d(0, var(--t2-nudge), 0);
@@ -1544,11 +1541,31 @@
       transition:
         height 0.34s cubic-bezier(0.32, 1.12, 0.36, 1),
         padding 0.34s cubic-bezier(0.32, 1.12, 0.36, 1),
-        transform 0.24s cubic-bezier(0.22, 1.15, 0.36, 1),
-        background-color 0.14s ease;
+        transform 0.24s cubic-bezier(0.22, 1.15, 0.36, 1);
     }
 
-    /* Native iOS Liquid Glass diagonal specular 1px rim (top-left & bottom-right peaks, zero border/outline) */
+    /* Full-width iOS Liquid Glass pill body: unfolds vertically from center on expand, hidden when collapsed */
+    .tier2-row::after {
+      content: "";
+      position: absolute;
+      inset: 0;
+      border-radius: inherit;
+      z-index: -1;
+      pointer-events: none;
+      background-color: rgba(20, 20, 20, 0.9);
+      backdrop-filter: blur(18px);
+      -webkit-backdrop-filter: blur(18px);
+      box-shadow: 0 6px 20px rgba(0, 0, 0, 0.62);
+      transform-origin: center center;
+      transform: scaleY(1);
+      opacity: 1;
+      will-change: transform, opacity;
+      transition:
+        transform 0.34s cubic-bezier(0.32, 1.12, 0.36, 1),
+        opacity 0.22s ease;
+    }
+
+    /* Native iOS Liquid Glass diagonal specular 1px rim (unfolds in sync with pill body from vertical center) */
     .tier2-row::before {
       content: "";
       position: absolute;
@@ -1573,19 +1590,36 @@
         linear-gradient(#fff 0 0) content-box,
         linear-gradient(#fff 0 0);
       mask-composite: exclude;
+      transform-origin: center center;
+      transform: scaleY(1);
+      opacity: 1;
+      will-change: transform, opacity;
+      transition:
+        transform 0.34s cubic-bezier(0.32, 1.12, 0.36, 1),
+        opacity 0.22s ease;
     }
 
     .tier2-row.is-swiping {
       transition:
         height 0.34s cubic-bezier(0.32, 1.12, 0.36, 1),
-        padding 0.34s cubic-bezier(0.32, 1.12, 0.36, 1),
-        background-color 0.14s ease;
+        padding 0.34s cubic-bezier(0.32, 1.12, 0.36, 1);
     }
 
     html.t2-collapsed .tier2-row,
     .tier2-row.is-collapsed {
       height: 56px;
       padding: 6px 12px 6px 6px;
+    }
+
+    html.t2-collapsed .tier2-row::after,
+    html.t2-collapsed .tier2-row::before,
+    .tier2-row.is-collapsed::after,
+    .tier2-row.is-collapsed::before {
+      transform: scaleY(0);
+      opacity: 0;
+      transition:
+        transform 0.28s cubic-bezier(0.4, 0, 0.2, 1),
+        opacity 0.18s ease;
     }
 
     .t2-agent-pair {
@@ -3751,40 +3785,69 @@
     }
 
     /* ==========================================================================
-       4D. FLOATING COMPOSER CAPSULE (#2e3038, 50px #3e414c BUTTONS)
+       4D. FLOATING COMPOSER CAPSULE (Lighter iOS Liquid Glass + Bare Icon Buttons)
        ========================================================================== */
     .composer-capsule {
       position: relative;
+      isolation: isolate;
       z-index: 1;
       pointer-events: auto;
       margin: 0 16px;
-      min-height: 72px;
-      border-radius: 36px;
-      background-color: var(--surface-composer);
-      box-shadow:
-        inset 0 1px 1.5px rgba(255, 255, 255, 0.022),
-        0 3px 10px rgba(0, 0, 0, 0.38);
-      padding: 11px;
+      min-height: 60px;
+      border-radius: 30px;
+      background-color: rgba(44, 46, 52, 0.88);
+      backdrop-filter: blur(18px);
+      -webkit-backdrop-filter: blur(18px);
+      box-shadow: 0 6px 20px rgba(0, 0, 0, 0.52);
+      padding: 8px 10px;
       display: grid;
-      grid-template-columns: 50px minmax(0, 1fr) 50px 50px;
+      grid-template-columns: 44px minmax(0, 1fr) 44px 44px;
       grid-template-areas: "plus input mic send";
       align-items: center;
-      gap: 8px;
+      gap: 4px;
       transition:
         border-radius 0.18s cubic-bezier(0.22, 1, 0.36, 1),
-        padding 0.18s cubic-bezier(0.22, 1, 0.36, 1);
+        padding 0.18s cubic-bezier(0.22, 1, 0.36, 1),
+        background-color 0.14s ease;
+    }
+
+    /* Native iOS Liquid Glass diagonal specular 1px rim (lighter tone matching input field) */
+    .composer-capsule::before {
+      content: "";
+      position: absolute;
+      inset: 0;
+      border-radius: inherit;
+      padding: 1px;
+      pointer-events: none;
+      z-index: 3;
+      background: linear-gradient(
+        135deg,
+        rgba(255, 255, 255, 0.28) 0%,
+        rgba(255, 255, 255, 0.11) 22%,
+        rgba(255, 255, 255, 0.035) 48%,
+        rgba(255, 255, 255, 0.10) 74%,
+        rgba(255, 255, 255, 0.25) 100%
+      );
+      -webkit-mask:
+        linear-gradient(#fff 0 0) content-box,
+        linear-gradient(#fff 0 0);
+      -webkit-mask-composite: xor;
+      mask:
+        linear-gradient(#fff 0 0) content-box,
+        linear-gradient(#fff 0 0);
+      mask-composite: exclude;
     }
 
     .composer-capsule.is-expanded {
-      border-radius: 26px;
-      padding: 13px 11px 10px;
-      grid-template-columns: 50px minmax(0, 1fr) 50px 50px;
-      grid-template-rows: auto 50px;
+      border-radius: 24px;
+      padding: 12px 10px 8px;
+      grid-template-columns: 44px minmax(0, 1fr) 44px 44px;
+      grid-template-rows: auto 44px;
       grid-template-areas:
         "input input input input"
         "plus  .     mic   send";
-      row-gap: 10px;
-      column-gap: 8px;
+      row-gap: 8px;
+      column-gap: 4px;
       align-items: center;
     }
 
@@ -3802,17 +3865,19 @@
     }
 
     .composer-capsule.is-expanded .composer-input-wrap {
-      padding: 0 5px;
+      padding: 0 6px;
       align-items: flex-start;
     }
 
+    /* Bare transparent icon buttons (no circular plaques) */
     .cap-btn {
-      width: 50px;
-      height: 50px;
+      width: 44px;
+      height: 44px;
       flex-shrink: 0;
       border-radius: 50%;
-      background-color: var(--composer-btn);
-      color: var(--text-btn-bright);
+      background-color: transparent;
+      color: rgba(255, 255, 255, 0.76);
+      box-shadow: none;
       display: inline-flex;
       align-items: center;
       justify-content: center;
@@ -3820,35 +3885,36 @@
     }
 
     .cap-btn:active {
-      background-color: var(--composer-btn-active);
-      transform: scale(0.92);
+      background-color: rgba(255, 255, 255, 0.1);
+      color: #ffffff;
+      transform: scale(0.9);
     }
 
     .cap-btn svg {
-      width: 24px;
-      height: 24px;
+      width: 23px;
+      height: 23px;
       stroke: currentColor;
       fill: none;
-      stroke-width: 1.95;
+      stroke-width: 1.9;
       stroke-linecap: round;
       stroke-linejoin: round;
     }
 
     .cap-btn.mic-btn.recording {
-      background-color: var(--mic-rec-bg);
-      color: var(--text-bright);
-      box-shadow: 0 0 0 3px rgba(240, 93, 98, 0.28);
+      background-color: rgba(240, 93, 98, 0.16);
+      color: var(--rec-red);
+      box-shadow: 0 0 0 2px rgba(240, 93, 98, 0.24);
       animation: micPulseRed 1.15s ease-in-out infinite;
     }
 
     @keyframes micPulseRed {
-      0%, 100% { box-shadow: 0 0 0 2px rgba(240, 93, 98, 0.22); }
-      50% { box-shadow: 0 0 0 6px rgba(240, 93, 98, 0.46); }
+      0%, 100% { box-shadow: 0 0 0 2px rgba(240, 93, 98, 0.18); }
+      50% { box-shadow: 0 0 0 5px rgba(240, 93, 98, 0.42); }
     }
 
     .cap-btn.mic-btn.transcribing {
-      background-color: var(--mic-transcribing-bg);
-      color: var(--text-header);
+      background-color: transparent;
+      color: rgba(255, 255, 255, 0.88);
     }
 
     .mic-spinner-svg {
@@ -3857,14 +3923,33 @@
       animation: orbitSpin 0.85s linear infinite;
     }
 
+    .cap-btn.send-btn {
+      color: rgba(255, 255, 255, 0.34);
+    }
+
     .cap-btn.send-btn.ready {
-      background-color: var(--send-ready-bg);
-      color: var(--text-bright);
+      background-color: transparent;
+      color: #ffffff;
+    }
+
+    .cap-btn.send-btn.ready svg {
+      stroke-width: 2.15;
     }
 
     .cap-btn.send-btn.streaming {
-      background-color: var(--send-stop-bg);
-      color: var(--text-bright);
+      background-color: transparent;
+      color: rgba(255, 255, 255, 0.88);
+    }
+
+    @keyframes appleSpinnerStep {
+      0% { transform: rotate(0deg); }
+      100% { transform: rotate(360deg); }
+    }
+
+    .cap-btn.send-btn.streaming svg {
+      width: 22px;
+      height: 22px;
+      animation: appleSpinnerStep 0.85s steps(8, end) infinite;
     }
 
     .chat-textarea {
@@ -3876,8 +3961,8 @@
       min-height: 25px;
       max-height: 156px;
       resize: none;
-      color: var(--text-input);
-      caret-color: var(--text-input);
+      color: #eef0f4;
+      caret-color: #eef0f4;
       overflow-y: hidden;
       letter-spacing: -0.005em;
       display: block;
@@ -3894,7 +3979,7 @@
     }
 
     .chat-textarea::placeholder {
-      color: var(--text-placeholder);
+      color: rgba(235, 238, 244, 0.44);
     }
 
     .clear-input-btn {
@@ -3906,7 +3991,7 @@
       height: 24px;
       border-radius: 50%;
       background: transparent;
-      color: var(--text-clear-x);
+      color: rgba(235, 238, 244, 0.48);
       display: inline-flex;
       align-items: center;
       justify-content: center;
@@ -3928,7 +4013,7 @@
     }
 
     .clear-input-btn:active {
-      color: var(--text-header);
+      color: #ffffff;
     }
 
     .clear-input-btn svg {
@@ -3946,7 +4031,7 @@
       align-items: center;
       gap: 8px;
       font-size: 16px;
-      color: var(--text-input);
+      color: #eef0f4;
       font-variant-numeric: tabular-nums;
       padding-left: 4px;
       min-width: 0;
@@ -3972,7 +4057,7 @@
 
     .rec-hint {
       font-size: 14px;
-      color: #b4b9c4;
+      color: rgba(235, 238, 244, 0.62);
       overflow: hidden;
       text-overflow: ellipsis;
       white-space: nowrap;
@@ -6736,7 +6821,7 @@
         </div>
       </div>
 
-      <!-- 4D. FLOATING COMPOSER CAPSULE (#2e3038, 50px #3e414c buttons) -->
+      <!-- 4D. FLOATING COMPOSER CAPSULE (Lighter iOS Liquid Glass, 44px bare icon buttons) -->
       <div class="composer-capsule" id="composerCapsule">
         <button class="cap-btn plus-btn" id="attachBtn" aria-label="Attach">
           <svg viewBox="0 0 24 24">
