@@ -111,6 +111,7 @@
   let lastKbHeightPx = 0;
   let userScrolledFeedDuringKb = false;
   let editScrollAnim = null;
+  let tier2FeedAnim = null;
   let lastFeedBottomPx = null;
   let lastPanelsBottomPx = null;
   let lastPanelsMaxHPx = null;
@@ -240,6 +241,9 @@
   }
 
   chatFeed.addEventListener('touchstart', () => {
+    if (tier2FeedAnim) {
+      tier2FeedAnim.userScrolled = true;
+    }
     if (kbOverlayActive || editScrollAnim) {
       userScrolledFeedDuringKb = true;
       cancelEditScrollAnim(false);
@@ -247,6 +251,9 @@
   }, { passive: true });
 
   chatFeed.addEventListener('wheel', () => {
+    if (tier2FeedAnim) {
+      tier2FeedAnim.userScrolled = true;
+    }
     if (kbOverlayActive || editScrollAnim) {
       userScrolledFeedDuringKb = true;
       cancelEditScrollAnim(false);
@@ -309,6 +316,7 @@
         )
       : false;
 
+    cancelTier2FeedAnim(true);
     kbOverlayActive = false;
     lastKbHeightPx = 0;
     userScrolledFeedDuringKb = false;
@@ -439,6 +447,9 @@
     const inChatFeed = Boolean(chatFeed && activeEl && chatFeed.contains(activeEl));
 
     if (inChatInput) {
+      if (tier2FeedAnim && tier2FeedAnim.useCssTransition) {
+        cancelTier2FeedAnim(true);
+      }
       cancelEditScrollAnim(true);
       kbPanelLift = 0;
       if (audioPanel) audioPanel.style.paddingBottom = '';
@@ -867,7 +878,76 @@
     }
   } catch (_) {}
 
-  let tier2SyncTimer = null;
+  function cancelTier2FeedAnim(clearClass = true) {
+    if (tier2FeedAnim) {
+      if (tier2FeedAnim.rafId) cancelAnimationFrame(tier2FeedAnim.rafId);
+      tier2FeedAnim = null;
+    }
+    if (clearClass) {
+      document.documentElement.classList.remove('t2-animating');
+    }
+  }
+
+  function startTier2FeedAnim(isCollapsing, wasNearBottom, startScrollTop, startClientH, useCssTransition) {
+    const durationMs = isCollapsing ? 240 : 370;
+    const rec = {
+      rafId: 0,
+      startTime: 0,
+      durationMs,
+      wasNearBottom,
+      startScrollTop,
+      startClientH,
+      useCssTransition,
+      userScrolled: false
+    };
+    tier2FeedAnim = rec;
+
+    const applyFrame = (isFinal) => {
+      if (kbOverlayActive && lastFeedBottomPx !== null) {
+        syncViewport();
+      } else if (!rec.userScrolled && chatFeed) {
+        const curClientH = chatFeed.clientHeight;
+        const maxScroll = Math.max(0, chatFeed.scrollHeight - curClientH);
+        if (rec.wasNearBottom) {
+          if (APP.feed && typeof APP.feed.setAutoScroll === 'function') {
+            APP.feed.setAutoScroll(true, { programmaticMs: isFinal ? 200 : 120 });
+          }
+          chatFeed.scrollTop = maxScroll;
+        } else if (rec.startScrollTop > 0) {
+          const delta = rec.startClientH - curClientH;
+          chatFeed.scrollTop = Math.max(0, Math.min(maxScroll, rec.startScrollTop + delta));
+        } else if (chatFeed.scrollTop > maxScroll) {
+          chatFeed.scrollTop = maxScroll;
+        }
+      }
+      syncFloatingPanelsPosition();
+      updateScrollBottomBtn();
+    };
+
+    const tick = (now) => {
+      if (tier2FeedAnim !== rec) return;
+      if (!rec.startTime) rec.startTime = now;
+      const elapsed = now - rec.startTime;
+      const done = elapsed >= rec.durationMs;
+
+      applyFrame(done);
+
+      if (!done) {
+        rec.rafId = requestAnimationFrame(tick);
+      } else {
+        tier2FeedAnim = null;
+        if (rec.useCssTransition) {
+          document.documentElement.classList.remove('t2-animating');
+        }
+        applyFrame(true);
+        if (!rec.userScrolled && state.activeChatId && core.recordChatScrollPosition) {
+          core.recordChatScrollPosition(state.activeChatId, chatFeed.scrollTop, false);
+        }
+      }
+    };
+
+    rec.rafId = requestAnimationFrame(tick);
+  }
 
   function applyTier2CollapsedState(collapsed) {
     document.documentElement.classList.toggle('t2-collapsed', collapsed);
@@ -879,13 +959,16 @@
   function setTier2Collapsed(nextCollapsed, opts = {}) {
     const next = Boolean(nextCollapsed);
     const changed = tier2Collapsed !== next;
+    const prevWasNearBottom = tier2FeedAnim ? tier2FeedAnim.wasNearBottom : false;
     const wasNearBottom = changed && (
+      prevWasNearBottom ||
       (APP.feed && typeof APP.feed.isAutoScrollEnabled === 'function' && APP.feed.isAutoScrollEnabled()) ||
       (chatFeed.scrollHeight - chatFeed.scrollTop - chatFeed.clientHeight) < 80
     );
+    const startScrollTop = chatFeed ? chatFeed.scrollTop : 0;
+    const startClientH = chatFeed ? chatFeed.clientHeight : 0;
 
     tier2Collapsed = next;
-    applyTier2CollapsedState(next);
 
     if (opts.persist !== false) {
       try {
@@ -896,21 +979,24 @@
     }
 
     if (changed && !opts.silent) {
+      const useCssTransition = !(kbOverlayActive && lastFeedBottomPx !== null);
+      cancelTier2FeedAnim(!useCssTransition);
+
+      if (useCssTransition) {
+        document.documentElement.classList.add('t2-animating');
+        if (chatFeed) void chatFeed.offsetHeight;
+      }
+
+      applyTier2CollapsedState(next);
+
       try {
         if (navigator.vibrate) navigator.vibrate(10);
       } catch (_) {}
-      clampFeedScrollAfterResize(wasNearBottom);
-      syncFloatingPanelsPosition();
-      if (kbOverlayActive) syncViewport();
-      updateScrollBottomBtn();
 
-      clearTimeout(tier2SyncTimer);
-      tier2SyncTimer = setTimeout(() => {
-        tier2SyncTimer = null;
-        syncFloatingPanelsPosition();
-        if (kbOverlayActive) syncViewport();
-        updateScrollBottomBtn();
-      }, 360);
+      startTier2FeedAnim(next, wasNearBottom, startScrollTop, startClientH, useCssTransition);
+    } else {
+      cancelTier2FeedAnim(true);
+      applyTier2CollapsedState(next);
     }
   }
 
@@ -4560,6 +4646,110 @@
     });
   }
 
+  const pillBgLightnessCache = new Map();
+  let pillBgLightnessReqId = 0;
+
+  function rgbToOkLabL(r, g, b) {
+    const toLin = (c) => {
+      const v = c / 255;
+      return v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4);
+    };
+    const rl = toLin(r);
+    const gl = toLin(g);
+    const bl = toLin(b);
+    const l = Math.cbrt(0.4122214708 * rl + 0.5363325363 * gl + 0.0514459929 * bl);
+    const m = Math.cbrt(0.2119034982 * rl + 0.6806995451 * gl + 0.1073969566 * bl);
+    const s = Math.cbrt(0.0883024619 * rl + 0.2817188376 * gl + 0.6299787005 * bl);
+    return 0.2104542553 * l + 0.7936177850 * m - 0.0040720468 * s;
+  }
+
+  function detectPillBgIsLight(dataUrl) {
+    if (!dataUrl) return Promise.resolve(false);
+    if (pillBgLightnessCache.has(dataUrl)) {
+      return Promise.resolve(pillBgLightnessCache.get(dataUrl));
+    }
+    return new Promise((resolve) => {
+      const img = new Image();
+      img.onload = () => {
+        try {
+          const nw = img.naturalWidth || img.width || 1;
+          const nh = img.naturalHeight || img.height || 1;
+          const pillW = (tier2Row && tier2Row.clientWidth > 120) ? tier2Row.clientWidth : 358;
+          const pillAspect = pillW / 82;
+          const imgAspect = nw / nh;
+
+          let sx = 0;
+          let sy = 0;
+          let sw = nw;
+          let sh = nh;
+          if (imgAspect > pillAspect) {
+            sw = nh * pillAspect;
+            sx = (nw - sw) / 2;
+          } else {
+            sh = nw / pillAspect;
+            sy = (nh - sh) / 2;
+          }
+
+          const cw = 64;
+          const ch = 16;
+          const canvas = document.createElement('canvas');
+          canvas.width = cw;
+          canvas.height = ch;
+          const ctx = canvas.getContext('2d', { willReadFrequently: true });
+          ctx.fillStyle = '#141414';
+          ctx.fillRect(0, 0, cw, ch);
+          ctx.drawImage(img, sx, sy, sw, sh, 0, 0, cw, ch);
+
+          const data = ctx.getImageData(0, 0, cw, ch).data;
+          // Sample the icon zone (right ~80% of the pill, excluding the avatar circle on the left)
+          const xStart = 12;
+          const xEnd = cw - 2;
+          const yStart = 2;
+          const yEnd = ch - 2;
+          let sumL = 0;
+          let count = 0;
+          for (let y = yStart; y < yEnd; y++) {
+            for (let x = xStart; x < xEnd; x++) {
+              const idx = (y * cw + x) * 4;
+              sumL += rgbToOkLabL(data[idx], data[idx + 1], data[idx + 2]);
+              count += 1;
+            }
+          }
+          const avgOkL = count > 0 ? (sumL / count) : 0;
+          const isLight = avgOkL > 0.54;
+          if (pillBgLightnessCache.size >= 24) {
+            const firstKey = pillBgLightnessCache.keys().next().value;
+            if (firstKey !== undefined) pillBgLightnessCache.delete(firstKey);
+          }
+          pillBgLightnessCache.set(dataUrl, isLight);
+          resolve(isLight);
+        } catch (_) {
+          resolve(false);
+        }
+      };
+      img.onerror = () => resolve(false);
+      img.src = dataUrl;
+    });
+  }
+
+  function applyTier2BgContrast(dataUrl) {
+    if (!tier2Row) return;
+    pillBgLightnessReqId += 1;
+    const reqId = pillBgLightnessReqId;
+    if (!dataUrl) {
+      tier2Row.classList.remove('is-light-bg');
+      return;
+    }
+    if (pillBgLightnessCache.has(dataUrl)) {
+      tier2Row.classList.toggle('is-light-bg', Boolean(pillBgLightnessCache.get(dataUrl)));
+      return;
+    }
+    detectPillBgIsLight(dataUrl).then((isLight) => {
+      if (reqId !== pillBgLightnessReqId || !tier2Row) return;
+      tier2Row.classList.toggle('is-light-bg', Boolean(isLight));
+    });
+  }
+
   async function handlePersonaVisualFilePicked(file, kind) {
     if (!file || state.micState !== 'idle') return;
     const isAvatar = kind === 'avatar';
@@ -4665,9 +4855,11 @@
           tier2Row.style.setProperty('--t2-bg-img', safeBgUrl);
         }
         tier2Row.classList.add('has-custom-bg');
+        applyTier2BgContrast(curBg.dataUrl);
       } else {
-        tier2Row.classList.remove('has-custom-bg');
+        tier2Row.classList.remove('has-custom-bg', 'is-light-bg');
         tier2Row.style.removeProperty('--t2-bg-img');
+        applyTier2BgContrast('');
       }
     }
 
