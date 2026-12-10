@@ -784,18 +784,21 @@
     const msgId = state.generatingMsgId;
     const targetChatId = state.generatingChatId || state.activeChatId;
     const recovery = activeSendRecovery && activeSendRecovery.aiMsgId === msgId ? activeSendRecovery : null;
+    if (recovery) recovery.aborted = true;
     activeSendRecovery = null;
     state.generatingMsgId = null;
     state.generatingChatId = null;
     cancelActiveStreamHandle();
 
-    let restoredToInput = false;
     const chat = state.chats.find((c) => c.id === targetChatId) || getActiveChat();
     if (chat) {
       const idx = chat.messages.findIndex((m) => m.id === msgId);
       if (idx !== -1) {
         const msg = chat.messages[idx];
-        const hasContent = Boolean(msg.plainText && msg.plainText.trim().length > 0);
+        const hasContent = Boolean(
+          (msg.plainText && msg.plainText.trim().length > 0) ||
+          (Array.isArray(msg.images) && msg.images.length > 0)
+        );
         msg.liveThinking = null;
         msg.streaming = false;
         if (hasContent) {
@@ -803,21 +806,20 @@
           msg.html = APP.feed.renderMarkdown(msg.plainText, false);
           persistChat(chat);
         } else if (removeIfEmpty) {
-          if (recovery && state.activeChatId === chat.id) {
-            restoredToInput = restoreFailedSendToComposer(chat, msgId, recovery);
-          } else {
-            chat.messages.splice(idx, 1);
-            persistChat(chat);
-          }
+          chat.messages.splice(idx, 1);
+          persistChat(chat);
         } else {
           persistChat(chat);
         }
+      }
+      if (APP.history && typeof APP.history.renderChatList === 'function') {
+        APP.history.renderChatList();
       }
     }
     if (APP.ui) APP.ui.syncSendButton();
     APP.feed.render();
     if (notify) {
-      showToast(restoredToInput ? 'Stopped — message returned to input' : 'Generation stopped');
+      showToast('Generation stopped');
     }
     return true;
   }
@@ -827,17 +829,18 @@
      ========================================================================= */
   function extractReasoningDelta(delta) {
     if (!delta || typeof delta !== 'object') return '';
-    let out = '';
-    if (typeof delta.reasoning === 'string') out += delta.reasoning;
-    if (typeof delta.reasoning_content === 'string') out += delta.reasoning_content;
+    if (typeof delta.reasoning === 'string' && delta.reasoning) return delta.reasoning;
+    if (typeof delta.reasoning_content === 'string' && delta.reasoning_content) return delta.reasoning_content;
     if (Array.isArray(delta.reasoning_details)) {
+      let out = '';
       delta.reasoning_details.forEach((item) => {
         if (!item) return;
         if (typeof item.text === 'string') out += item.text;
         else if (typeof item.summary === 'string') out += item.summary;
       });
+      return out;
     }
-    return out;
+    return '';
   }
 
   function formatLiveThinkingSnippet(reasoningBuf) {
@@ -847,10 +850,16 @@
       .replace(/[*#_`>]/g, '')
       .trim();
     if (!cleaned) return 'Thinking…';
-    const lines = cleaned.split(/\n+/).map((l) => l.trim()).filter(Boolean);
-    const last = lines[lines.length - 1] || cleaned;
-    if (last.length <= 86) return last;
-    return '…' + last.slice(-85).trim();
+    const lines = cleaned
+      .split(/\n+/)
+      .map((l) => l.replace(/\s+/g, ' ').trim())
+      .filter(Boolean);
+    const last = lines[lines.length - 1] || cleaned.replace(/\s+/g, ' ').trim();
+    if (last.length <= 140) return last;
+    const rawTail = last.slice(-140);
+    const spaceIdx = rawTail.indexOf(' ');
+    const cleanTail = spaceIdx > 0 && spaceIdx < 24 ? rawTail.slice(spaceIdx + 1).trim() : rawTail.trim();
+    return '…' + cleanTail;
   }
 
   function buildChatApiEndpoint() {
@@ -2479,7 +2488,7 @@
     try {
       await runAssistantCompletion(chat, sendRecovery);
     } catch (err) {
-      if (!sendRecovery.restored && state.activeChatId === chat.id) {
+      if (!sendRecovery.restored && !sendRecovery.aborted && state.activeChatId === chat.id) {
         restoreFailedSendToComposer(chat, sendRecovery.aiMsgId, sendRecovery);
         APP.feed.render();
         showToast(formatErrorToastText(err && err.message ? err.message : 'Failed to send message'));
@@ -2599,7 +2608,7 @@
     }
 
     const failCompletion = (errorText) => {
-      if (sendRecovery && !sendRecovery.restored && state.activeChatId === chat.id) {
+      if (sendRecovery && !sendRecovery.restored && !sendRecovery.aborted && state.activeChatId === chat.id) {
         restoredToComposer = restoreFailedSendToComposer(chat, aiId, sendRecovery);
         if (restoredToComposer) {
           if (activeSendRecovery === sendRecovery) activeSendRecovery = null;

@@ -9,6 +9,14 @@
     formatCompactTimestamp, stripWhitelistedTtsTags, stripTtsTagsOutsideCode
   } = core;
 
+  const THINKING_SPINNER_HTML =
+    '<span class="thinking-ring-spinner" aria-hidden="true">' +
+      '<svg viewBox="0 0 24 24">' +
+        '<circle class="thinking-ring-track" cx="12" cy="12" r="8.5"></circle>' +
+        '<circle class="thinking-ring-arc" cx="12" cy="12" r="8.5"></circle>' +
+      '</svg>' +
+    '</span>';
+
   let appClipboardMirror = null;
   let previewClipboardKnownEmpty = false;
 
@@ -1613,9 +1621,7 @@
         liveRow = document.createElement('div');
         liveRow.className = 'live-thinking-row';
         liveRow.innerHTML = `
-          <div class="gemini-dot-spinner" aria-hidden="true">
-            <span></span><span></span><span></span>
-          </div>
+          ${THINKING_SPINNER_HTML}
           <span class="live-thinking-text"></span>
         `;
         block.insertBefore(liveRow, footer || null);
@@ -2230,11 +2236,77 @@
           }
 
           card.appendChild(userCollapsible);
+
+          let cardTap = null;
+          const hasActiveTextSelection = () => {
+            try {
+              const sel = window.getSelection ? window.getSelection() : null;
+              return Boolean(sel && !sel.isCollapsed && String(sel).trim().length > 0);
+            } catch (_) {
+              return false;
+            }
+          };
+
+          card.addEventListener('pointerdown', (e) => {
+            if (state.micState !== 'idle' || state.editingMsgId === msg.id) {
+              cardTap = null;
+              return;
+            }
+            if (e.pointerType === 'mouse' && e.button !== 0) {
+              cardTap = null;
+              return;
+            }
+            cardTap = {
+              id: e.pointerId,
+              x: e.clientX,
+              y: e.clientY,
+              ts: Date.now(),
+              moved: false,
+              hadSelection: hasActiveTextSelection()
+            };
+          }, { passive: true });
+
+          card.addEventListener('pointermove', (e) => {
+            if (!cardTap || e.pointerId !== cardTap.id) return;
+            if (Math.hypot(e.clientX - cardTap.x, e.clientY - cardTap.y) > 10) {
+              cardTap.moved = true;
+            }
+          }, { passive: true });
+
+          card.addEventListener('pointercancel', () => {
+            if (cardTap) cardTap.moved = true;
+          }, { passive: true });
+
           card.addEventListener('click', (e) => {
-            if (!msg.collapsed || state.micState !== 'idle') return;
-            e.preventDefault();
+            if (state.micState !== 'idle' || state.editingMsgId === msg.id) return;
+            const tap = cardTap;
+            cardTap = null;
+
+            if (msg.collapsed) {
+              e.preventDefault();
+              e.stopPropagation();
+              toggleMessageCollapse(block, msg, chat, false);
+              return;
+            }
+
+            if (
+              e.target &&
+              e.target.closest &&
+              e.target.closest('a, button, audio, video, input, textarea, [data-lightbox-src]')
+            ) {
+              return;
+            }
+
+            if (tap && (tap.moved || tap.hadSelection || (Date.now() - tap.ts) > 340)) {
+              return;
+            }
+            if (hasActiveTextSelection()) return;
+
+            const snap = computeCollapsedMetrics(userCollapsible);
+            if (!snap.willOverflow) return;
+
             e.stopPropagation();
-            toggleMessageCollapse(block, msg, chat, false);
+            toggleMessageCollapse(block, msg, chat, true);
           });
         }
 
@@ -2244,9 +2316,7 @@
           const liveRow = document.createElement('div');
           liveRow.className = 'live-thinking-row';
           liveRow.innerHTML = `
-            <div class="gemini-dot-spinner" aria-hidden="true">
-              <span></span><span></span><span></span>
-            </div>
+            ${THINKING_SPINNER_HTML}
             <span class="live-thinking-text">${escapeHtml(msg.liveThinking)}</span>
           `;
           block.appendChild(liveRow);
@@ -3399,9 +3469,7 @@
           const liveRow = document.createElement('div');
           liveRow.className = 'live-thinking-row';
           liveRow.innerHTML = `
-            <div class="gemini-dot-spinner" aria-hidden="true">
-              <span></span><span></span><span></span>
-            </div>
+            ${THINKING_SPINNER_HTML}
             <span class="live-thinking-text">${escapeHtml(msg.liveThinking)}</span>
           `;
           block.appendChild(liveRow);

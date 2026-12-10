@@ -837,12 +837,17 @@
     e.preventDefault();
   });
 
-  clearInputBtn.addEventListener('click', () => {
+  clearInputBtn.addEventListener('click', (e) => {
+    e.stopPropagation();
     if (state.micState !== 'idle') return;
+    const wasFocused = document.activeElement === chatInput;
     chatInput.value = '';
+    delete chatInput.dataset.jumpCaretEnd;
     updateComposerLayout();
     syncSendButton();
-    chatInput.focus();
+    if (wasFocused) {
+      try { chatInput.focus(); } catch (_) {}
+    }
   });
 
   window.addEventListener('resize', () => {
@@ -969,7 +974,7 @@
   }
 
   function startTier2FeedAnim(isCollapsing, wasNearBottom, startScrollTop, startClientH, useCssTransition) {
-    const durationMs = isCollapsing ? 240 : 370;
+    const durationMs = isCollapsing ? 280 : 330;
     const rec = {
       rafId: 0,
       startTime: 0,
@@ -5195,22 +5200,15 @@
   /* =========================================================================
      4D. COMPOSER SEND / STOP & MIC RECORDING LOCK FLOW
      ========================================================================= */
-  const APPLE_SPINNER_SVG =
-    '<line x1="12" y1="7" x2="12" y2="2.8" stroke-width="2.15" opacity="1"></line>' +
-    '<line x1="8.46" y1="8.46" x2="5.49" y2="5.49" stroke-width="2.15" opacity="0.85"></line>' +
-    '<line x1="7" y1="12" x2="2.8" y2="12" stroke-width="2.15" opacity="0.7"></line>' +
-    '<line x1="8.46" y1="15.54" x2="5.49" y2="18.51" stroke-width="2.15" opacity="0.56"></line>' +
-    '<line x1="12" y1="17" x2="12" y2="21.2" stroke-width="2.15" opacity="0.44"></line>' +
-    '<line x1="15.54" y1="15.54" x2="18.51" y2="18.51" stroke-width="2.15" opacity="0.34"></line>' +
-    '<line x1="17" y1="12" x2="21.2" y2="12" stroke-width="2.15" opacity="0.24"></line>' +
-    '<line x1="15.54" y1="8.46" x2="18.51" y2="5.49" stroke-width="2.15" opacity="0.15"></line>';
+  const STOP_SQUARE_SVG =
+    '<rect x="6" y="6" width="12" height="12" rx="2.6"></rect>';
 
   function syncSendButton() {
     if (state.generatingMsgId) {
       sendBtn.classList.remove('ready');
       sendBtn.classList.add('streaming');
       sendBtn.setAttribute('aria-label', 'Stop');
-      sendIconSvg.innerHTML = APPLE_SPINNER_SVG;
+      sendIconSvg.innerHTML = STOP_SQUARE_SVG;
       return;
     }
     sendBtn.classList.remove('streaming');
