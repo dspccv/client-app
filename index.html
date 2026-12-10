@@ -1568,11 +1568,18 @@
     .tier2-row.has-custom-bg::after {
       background-color: #141414;
       background-image:
-        linear-gradient(rgba(12, 12, 16, 0.34), rgba(12, 12, 16, 0.34)),
+        linear-gradient(rgba(10, 10, 14, 0.22), rgba(10, 10, 14, 0.22)),
         var(--t2-bg-img);
       background-size: cover;
       background-position: center;
       background-repeat: no-repeat;
+    }
+
+    .tier2-row.has-custom-bg.is-light-bg::after {
+      background-color: #e6e7eb;
+      background-image:
+        linear-gradient(rgba(255, 255, 255, 0.08), rgba(255, 255, 255, 0.08)),
+        var(--t2-bg-img);
     }
 
     /* Native iOS Liquid Glass diagonal specular 1px rim (unfolds in sync with pill body from vertical center) */
@@ -1683,16 +1690,26 @@
       color: #ffffff;
     }
 
-    /* Circular Liquid Glass Plaque Buttons: Persona (70px -> 44px) & Voice Waveform (44px) */
-    .t2-persona,
-    .t2-audio {
+    /* Circular Liquid Glass Plaque Button: Persona (70px -> 44px) */
+    .t2-persona {
       position: relative;
+      width: 70px;
+      height: 70px;
+      min-width: 0;
+      min-height: 0;
       padding: 0;
       border-radius: 50%;
       background-color: #1c1c1e;
       color: #e5e5ea;
       box-shadow: 0 2px 10px rgba(0, 0, 0, 0.45);
       overflow: hidden;
+      touch-action: none;
+      transition:
+        width 0.34s cubic-bezier(0.32, 1.12, 0.36, 1),
+        height 0.34s cubic-bezier(0.32, 1.12, 0.36, 1),
+        background-color 0.14s ease,
+        color 0.14s ease,
+        transform 0.1s ease;
     }
 
     .t2-persona::before,
@@ -1722,36 +1739,19 @@
       mask-composite: exclude;
     }
 
-    .t2-persona:active,
-    .t2-audio:active {
+    .t2-persona:active {
       background-color: #252528;
       transform: scale(0.94);
     }
 
-    .t2-persona.is-active,
-    .t2-audio.is-active {
+    .t2-persona.is-active {
       background-color: var(--save-bg);
       color: var(--save-fg);
       box-shadow: 0 2px 10px rgba(0, 0, 0, 0.48);
     }
 
-    .t2-persona.is-active::before,
-    .t2-audio.is-active::before {
+    .t2-persona.is-active::before {
       opacity: 0.25;
-    }
-
-    .t2-persona {
-      width: 70px;
-      height: 70px;
-      min-width: 0;
-      min-height: 0;
-      touch-action: none;
-      transition:
-        width 0.34s cubic-bezier(0.32, 1.12, 0.36, 1),
-        height 0.34s cubic-bezier(0.32, 1.12, 0.36, 1),
-        background-color 0.14s ease,
-        color 0.14s ease,
-        transform 0.1s ease;
     }
 
     html.t2-collapsed .t2-persona,
@@ -1816,12 +1816,74 @@
       opacity: 1;
     }
 
-    /* Circular 44x44 Voice Waveform Plaque Button */
+    /* Voice Waveform Button: bare neat white icon in expanded pill, 44x44 Liquid Glass circle when collapsed */
     .t2-audio {
+      position: relative;
+      width: 38px;
+      height: 38px;
+      min-width: 0;
+      min-height: 0;
+      padding: 0;
+      border-radius: 50%;
+      background-color: transparent;
+      color: rgba(255, 255, 255, 0.92);
+      box-shadow: none;
+      overflow: hidden;
+      transition:
+        width 0.34s cubic-bezier(0.32, 1.12, 0.36, 1),
+        height 0.34s cubic-bezier(0.32, 1.12, 0.36, 1),
+        background-color 0.22s ease,
+        color 0.16s ease,
+        box-shadow 0.22s ease,
+        transform 0.1s ease;
+    }
+
+    .t2-audio::before {
+      opacity: 0;
+      transition: opacity 0.22s ease;
+    }
+
+    .t2-audio:active {
+      background-color: rgba(255, 255, 255, 0.1);
+      color: #ffffff;
+      transform: scale(0.9);
+    }
+
+    .t2-audio.is-active {
+      background-color: rgba(255, 255, 255, 0.15);
+      color: #ffffff;
+    }
+
+    html.t2-collapsed .t2-audio,
+    .tier2-row.is-collapsed .t2-audio {
       width: var(--menu-item-h);
       height: var(--menu-item-h);
-      min-width: var(--menu-item-h);
-      min-height: var(--menu-item-h);
+      background-color: #1c1c1e;
+      color: #e5e5ea;
+      box-shadow: 0 2px 10px rgba(0, 0, 0, 0.45);
+    }
+
+    html.t2-collapsed .t2-audio::before,
+    .tier2-row.is-collapsed .t2-audio::before {
+      opacity: 1;
+    }
+
+    html.t2-collapsed .t2-audio:active,
+    .tier2-row.is-collapsed .t2-audio:active {
+      background-color: #252528;
+      transform: scale(0.94);
+    }
+
+    html.t2-collapsed .t2-audio.is-active,
+    .tier2-row.is-collapsed .t2-audio.is-active {
+      background-color: var(--save-bg);
+      color: var(--save-fg);
+      box-shadow: 0 2px 10px rgba(0, 0, 0, 0.48);
+    }
+
+    html.t2-collapsed .t2-audio.is-active::before,
+    .tier2-row.is-collapsed .t2-audio.is-active::before {
+      opacity: 0.25;
     }
 
     .t2-audio svg {
@@ -1832,7 +1894,7 @@
       flex-shrink: 0;
       stroke: currentColor;
       fill: none;
-      stroke-width: 1.9;
+      stroke-width: 1.85;
       stroke-linecap: round;
       stroke-linejoin: round;
     }
@@ -1962,6 +2024,57 @@
       stroke-width: 1.8;
       stroke-linecap: round;
       stroke-linejoin: round;
+    }
+
+    /* Adaptive dark controls when expanded pill has a light custom background image */
+    html:not(.t2-collapsed) .tier2-row.has-custom-bg.is-light-bg:not(.is-collapsed)::before {
+      background: linear-gradient(
+        135deg,
+        rgba(255, 255, 255, 0.46) 0%,
+        rgba(255, 255, 255, 0.18) 24%,
+        rgba(0, 0, 0, 0.08) 50%,
+        rgba(255, 255, 255, 0.18) 76%,
+        rgba(255, 255, 255, 0.40) 100%
+      );
+    }
+
+    html:not(.t2-collapsed) .tier2-row.has-custom-bg.is-light-bg:not(.is-collapsed) .tier2-btn:not(.t2-persona) {
+      color: rgba(18, 20, 24, 0.82);
+    }
+
+    html:not(.t2-collapsed) .tier2-row.has-custom-bg.is-light-bg:not(.is-collapsed) .t2-audio {
+      color: #14161a;
+    }
+
+    html:not(.t2-collapsed) .tier2-row.has-custom-bg.is-light-bg:not(.is-collapsed) .tier2-btn:not(.t2-persona):active {
+      background-color: rgba(0, 0, 0, 0.09);
+      color: #0a0b0e;
+    }
+
+    html:not(.t2-collapsed) .tier2-row.has-custom-bg.is-light-bg:not(.is-collapsed) .tier2-btn:not(.t2-persona).is-active {
+      background-color: rgba(0, 0, 0, 0.14);
+      color: #0a0b0e;
+    }
+
+    html:not(.t2-collapsed) .tier2-row.has-custom-bg.is-light-bg:not(.is-collapsed) .t2-scrub-btn {
+      color: rgba(18, 20, 24, 0.72);
+    }
+
+    html:not(.t2-collapsed) .tier2-row.has-custom-bg.is-light-bg:not(.is-collapsed) .t2-scrub-play {
+      color: rgba(14, 16, 20, 0.94);
+    }
+
+    html:not(.t2-collapsed) .tier2-row.has-custom-bg.is-light-bg:not(.is-collapsed) .t2-scrub-btn:active {
+      background-color: rgba(0, 0, 0, 0.09);
+      color: #0a0b0e;
+    }
+
+    html:not(.t2-collapsed) .tier2-row.has-custom-bg.is-light-bg:not(.is-collapsed) .t2-scrub-buffered {
+      background-color: rgba(0, 0, 0, 0.11);
+    }
+
+    html:not(.t2-collapsed) .tier2-row.has-custom-bg.is-light-bg:not(.is-collapsed) .t2-scrub-fill {
+      background-color: rgba(0, 0, 0, 0.22);
     }
 
     @media (max-width: 395px) {
@@ -3935,11 +4048,11 @@
     }
 
     .cap-btn svg {
-      width: 23px;
-      height: 23px;
+      width: 26px;
+      height: 26px;
       stroke: currentColor;
       fill: none;
-      stroke-width: 1.9;
+      stroke-width: 1.85;
       stroke-linecap: round;
       stroke-linejoin: round;
     }
@@ -3962,8 +4075,8 @@
     }
 
     .mic-spinner-svg {
-      width: 22px;
-      height: 22px;
+      width: 25px;
+      height: 25px;
       animation: orbitSpin 0.85s linear infinite;
     }
 
@@ -3991,8 +4104,8 @@
     }
 
     .cap-btn.send-btn.streaming svg {
-      width: 22px;
-      height: 22px;
+      width: 25px;
+      height: 25px;
       animation: appleSpinnerStep 0.85s steps(8, end) infinite;
     }
 
