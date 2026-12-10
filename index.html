@@ -4305,14 +4305,16 @@
     }
 
     /* Blind-Operation Recording Mode:
-       - Composer capsule expands smoothly downward (+38px -> 98px tall, anchored at top edge)
+       - Composer capsule expands to 118px tall (matching Cancel pill) lifted 12px above home bar
        - Left half = Stop (append transcript), Right half = Send (transcribe & send)
        - Thin central vertical divider broken around live Recording status
-       - Wide translucent Cancel pill of matching 98px height floats 11.5px above (chat stays readable & scrollable) */
+       - Matching solid Cancel pill (118px tall) floats 12px above Stop/Send */
     body.mic-recording .composer-capsule,
     body.mic-transcribing .composer-capsule {
-      min-height: 98px;
-      margin-bottom: -38px;
+      height: 118px;
+      min-height: 118px;
+      max-height: 118px;
+      margin-bottom: -32px;
       border-radius: 28px;
       padding: 0;
       background-color: rgba(34, 36, 42, 0.92);
@@ -4324,8 +4326,9 @@
     body.mic-transcribing .composer-capsule > .cap-btn,
     body.mic-transcribing .composer-capsule > .composer-input-wrap {
       opacity: 0 !important;
+      visibility: hidden !important;
       pointer-events: none !important;
-      transition: opacity 0.14s ease;
+      transition: opacity 0.14s ease, visibility 0s linear 0.14s;
     }
 
     .rec-deck {
@@ -4396,10 +4399,10 @@
     }
 
     .rec-half-lbl {
-      font-size: 13.5px;
+      font-size: 16px;
       font-weight: 500;
       line-height: 1;
-      letter-spacing: -0.008em;
+      letter-spacing: -0.01em;
       color: inherit;
       transition: transform 0.1s ease;
     }
@@ -4467,21 +4470,21 @@
       font-weight: 500;
     }
 
-    /* Wide Translucent Cancel Pill floating 11.5px above the recording pill (same 98px height) */
+    /* Matching Solid Cancel Pill floating 12px above the recording pill (same 118px height) */
     .mic-cancel-pill {
       position: absolute;
       left: 16px;
       right: 16px;
-      bottom: calc(max(49px, calc(env(safe-area-inset-bottom, 0px) + 23px)) + 60px + 11.5px);
-      height: 98px;
+      bottom: calc(max(49px, calc(env(safe-area-inset-bottom, 0px) + 23px)) + 98px);
+      height: 118px;
       z-index: 4;
       isolation: isolate;
       border-radius: 28px;
-      background-color: rgba(26, 28, 34, 0.36);
-      backdrop-filter: blur(7px);
-      -webkit-backdrop-filter: blur(7px);
-      box-shadow: 0 8px 26px rgba(0, 0, 0, 0.38);
-      color: rgba(240, 242, 246, 0.88);
+      background-color: rgba(34, 36, 42, 0.92);
+      backdrop-filter: blur(18px);
+      -webkit-backdrop-filter: blur(18px);
+      box-shadow: 0 10px 30px rgba(0, 0, 0, 0.68);
+      color: #dcdfe6;
       display: flex;
       align-items: center;
       justify-content: center;
