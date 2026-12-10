@@ -35,7 +35,8 @@
   const MULTILINE_FIELD_TYPES = new Set(['instructions', 'script']);
   const CONFIRM_SAVE_FIELD_TYPES = new Set(['presetName', 'chatTitle', 'folderName', 'personaName']);
 
-  const CHAT_COLOR_PALETTE = Object.freeze([
+  /* Legacy palettes kept for easy rollback
+  const CHAT_COLOR_PALETTE_LEGACY = Object.freeze([
     { value: '#f3d250', label: 'Yellow' },
     { value: '#f4a259', label: 'Apricot' },
     { value: '#eb7a72', label: 'Coral' },
@@ -50,7 +51,7 @@
     { value: '#15161a', label: 'Dark Gray', isDefault: true }
   ]);
 
-  const CHAT_COLOR_EXTRA_PALETTE = Object.freeze([
+  const CHAT_COLOR_EXTRA_PALETTE_LEGACY = Object.freeze([
     '#ffffff', '#e8e8e8', '#d1d1d1', '#b9b9b9', '#a2a2a2', '#8b8b8b', '#747474', '#5d5d5d', '#464646', '#2e2e2e', '#171717', '#000000',
     '#00293b', '#02114a', '#13002e', '#2f0132', '#3e0113', '#640000', '#5e0000', '#532100', '#4d2c01', '#545303', '#364701', '#013101',
     '#005c83', '#0027a6', '#2f006a', '#6b0170', '#87002b', '#de0000', '#cc0001', '#b34c07', '#ac6201', '#b8b204', '#7b9a01', '#016e01',
@@ -58,6 +59,43 @@
     '#02d3fc', '#3295fd', '#9c01ff', '#fd02fd', '#fc2f8c', '#fd5e63', '#fe8359', '#ffb54c', '#fdce44', '#fdfc64', '#d5f762', '#67e266',
     '#00e6fe', '#81b7ff', '#c061fd', '#fe5cff', '#fe7db3', '#fe9798', '#fead92', '#fecd8a', '#ffda89', '#fdfe98', '#e7fb9a', '#a1ec9a',
     '#98f2fb', '#bcdafc', '#deb6ff', '#fdaffb', '#febfda', '#fdcbcc', '#fdd6c7', '#fee6c4', '#fcefc3', '#fbfdcc', '#effbcb', '#caedc5'
+  ]);
+  */
+
+  const CHAT_COLOR_PALETTE = Object.freeze([
+    // 6 Light Sticky (Dark text)
+    { value: '#EBCB6B', label: 'Warm Yellow' },
+    { value: '#E0827E', label: 'Soft Coral' },
+    { value: '#B99CE8', label: 'Soft Lavender' },
+    { value: '#85B4F2', label: 'Soft Blue' },
+    { value: '#88D196', label: 'Soft Mint' },
+    { value: '#CFBA9F', label: 'Warm Sand' },
+    // 6 Dark Muted OLED (Light text)
+    { value: '#2E231E', label: 'Muted Espresso' },
+    { value: '#3A1E24', label: 'Muted Burgundy' },
+    { value: '#1C2F26', label: 'Muted Forest' },
+    { value: '#1D293A', label: 'Muted Slate' },
+    { value: '#2B2038', label: 'Muted Plum' },
+    { value: '', label: 'Default Black', isDefault: true, swatchColor: '#0D0D0D' }
+  ]);
+
+  const CHAT_COLOR_EXTRA_PALETTE = Object.freeze([
+    // Row 1: Warm-to-Cool Neutrals
+    '#E5E5E0', '#C7C7C1', '#A3A39E', '#7D7D78', '#5C5C57', '#40403C', '#303338', '#26292E', '#1F2226', '#181A1E', '#121316', '#0A0A0C',
+    // Row 2: Deepest OLED Muted (L ~17%)
+    '#2E1A1D', '#2E1F1A', '#2E2619', '#2B2918', '#212B1A', '#192B20', '#182B2B', '#18252E', '#1A2030', '#201C30', '#291A2E', '#2E1A26',
+    // Row 3: Dark Muted (L ~24%)
+    '#422327', '#422B22', '#423520', '#3E3B20', '#2E3D22', '#223D2C', '#203D3D', '#203442', '#232C45', '#2D2645', '#3B2342', '#422335',
+    // Row 4: Rich Dusty Dark (L ~33%)
+    '#592E34', '#59392C', '#59472A', '#54502A', '#3E542D', '#2D543B', '#2A5454', '#2A4759', '#2E3B5E', '#3C335E', '#502E59', '#592E47',
+    // Row 5: Balanced Midtones (L ~46%)
+    '#85454D', '#855742', '#856B3F', '#7D773F', '#5C7D43', '#437D58', '#3F7D7D', '#3F6985', '#45588C', '#594B8C', '#774585', '#85456A',
+    // Row 6: Soft Vintage (L ~62%)
+    '#B86E77', '#B8836B', '#B89A68', '#B0A968', '#8AB06D', '#6DB085', '#68B0B0', '#6899B8', '#6E85BF', '#8675BF', '#A86EB8', '#B86E99',
+    // Row 7: Pastel Stickers (L ~75%)
+    '#DB9CA4', '#DBAE9A', '#DBC297', '#D4CE97', '#B4D49B', '#9BD4B0', '#97D4D4', '#97C1DB', '#9CAEDB', '#B0A2DB', '#CE9CDB', '#DB9CC1',
+    // Row 8: Pale Paper Wash (L ~86%)
+    '#EBC7CC', '#EBD1C5', '#EBDCC3', '#E6E3C3', '#D4E6C6', '#C6E6D2', '#C3E6E6', '#C3DBEB', '#C7D1EB', '#D2C9EB', '#E3C7EB', '#EBC7DC'
   ]);
   const TEXTAREA_MIN_H = 132;
   const TEXTAREA_MAX_CAP_H = 320;
@@ -223,8 +261,9 @@
       return false;
     }
     if (!Number.isFinite(r) || !Number.isFinite(g) || !Number.isFinite(b)) return false;
-    const lum = (0.299 * r + 0.587 * g + 0.114 * b) / 255;
-    return lum < 0.45;
+    // Legacy threshold: ((0.299 * r + 0.587 * g + 0.114 * b) / 255) < 0.45
+    const yiq = (r * 299 + g * 587 + b * 114) / 1000;
+    return yiq <= 135;
   }
 
   function autoSizeTextarea(maxHOverride) {
@@ -702,10 +741,14 @@
           ? { value: item, label: item || 'Default', isDefault: !item }
           : (item || { value: '', label: 'Default', isDefault: true });
         const val = typeof entry.value === 'string' ? entry.value.trim() : '';
+        const swatchColor = typeof entry.swatchColor === 'string' && entry.swatchColor.trim() ? entry.swatchColor.trim() : '';
         const isDef = !isMini && Boolean(entry.isDefault || !val);
         const isSelected =
           normalizedCurrent !== null &&
-          (val.toLowerCase() === normalizedCurrent || (normalizedCurrent === '' && isDef));
+          (
+            (val && val.toLowerCase() === normalizedCurrent) ||
+            (isDef && (normalizedCurrent === '' || normalizedCurrent === '#000000' || (swatchColor && normalizedCurrent === swatchColor.toLowerCase())))
+          );
 
         const btn = document.createElement('button');
         btn.type = 'button';
@@ -718,14 +761,16 @@
         btn.setAttribute('aria-selected', String(isSelected));
         btn.setAttribute('aria-label', entry.label || (isDef ? 'Default' : val));
         btn.dataset.colorValue = val;
-        if (!isDef && val) {
+        if (swatchColor) {
+          btn.style.backgroundColor = swatchColor;
+        } else if (!isDef && val) {
           btn.style.backgroundColor = val;
         }
         if (isSelected) {
           btn.innerHTML = ICONS.check || FALLBACK_CHECK_ICON;
           if (!isDef && isColorDark(val)) {
             const svg = btn.querySelector('svg');
-            if (svg) svg.style.stroke = '#f1f3f6';
+            if (svg) svg.style.stroke = '#f2f2f2';
           }
         }
         frag.appendChild(btn);
