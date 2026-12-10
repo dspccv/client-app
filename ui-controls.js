@@ -14,6 +14,9 @@
     personaInstructionsFieldWrap, personaInstructionsPreviewInput,
     personaLinkVoiceBtn, personaLinkVoiceLabel,
     personaHistoryAccessBtn, personaHistoryAccessLabel,
+    personaAvatarBtn, personaAvatarLabel, personaAvatarFileInput,
+    personaBgBtn, personaBgLabel, personaBgFileInput,
+    personaDockAvatarImg,
     personaPanelCloseBtn, personaFabCancelBtn, personaFabDoneBtn,
     popoverBackdrop, popoverMenu, drawer, measureCtx
   } = dom;
@@ -30,7 +33,7 @@
     persistSettings,
     getTtsProfile, getTtsTagMode, ttsModelSupportsTagPack, normalizeTagPack, parseStageTagsInput,
     clampTtsTemperature, clampTtsTopP, clampTtsTopK,
-    normalizeTtsSeed, normalizeAiHistoryAccess, normalizePersona, isPersonaDraftDirty,
+    normalizeTtsSeed, normalizeAiHistoryAccess, normalizePersonaVisual, normalizePersona, isPersonaDraftDirty,
     getActivePersona, getEffectiveAiHistoryAccess,
     clampDspBipolar20, clampDspCompressorPercent, normalizeVoicePreset,
     isVoiceDraftDirty,
@@ -689,8 +692,8 @@
      ========================================================================= */
   function getAvailSingleWidth() {
     const capW = composerCapsule.clientWidth;
-    if (!capW) return 112;
-    return Math.max(44, capW - 22 - 150 - 24 - 28);
+    if (!capW) return 140;
+    return Math.max(44, capW - 20 - 132 - 12 - 28);
   }
 
   function measureTextSingleLine(text) {
@@ -1369,6 +1372,54 @@
         });
       });
     }
+
+    if (type === 'personaAvatar' || type === 'personaBg') {
+      const isAvatar = type === 'personaAvatar';
+      const fieldKey = isAvatar ? 'avatar' : 'pillBg';
+      const curVisual = normalizePersonaVisual(state.personaDraft && state.personaDraft[fieldKey]);
+      anchorEl.classList.add('open');
+      popoverMenu.classList.add('selector-menu');
+
+      let html = '<div class="mdd-list">';
+      html += `
+        <button class="model-opt ${!curVisual ? 'selected' : ''}" type="button" data-persona-visual-none="1">
+          <span>None</span>
+          ${ICONS.mddCheck}
+        </button>`;
+      html += '<div class="ctx-sep" role="separator"></div>';
+      html += `
+        <button class="model-opt" type="button" id="popoverPersonaVisualLoadBtn">
+          <span>Load from file…</span>
+          <span class="mdd-flex-icon" aria-hidden="true">${ICONS.import || ''}</span>
+        </button>`;
+      html += '</div>';
+
+      popoverMenu.innerHTML = html;
+      positionPopover(anchorEl, { align: 'right', dropUp: false, autoFlip: true, matchWidth: true });
+
+      const noneBtn = popoverMenu.querySelector('[data-persona-visual-none]');
+      if (noneBtn) {
+        noneBtn.addEventListener('click', () => {
+          state.personaDraft[fieldKey] = null;
+          syncPersonaUI();
+          persistSettings();
+          closePopover();
+        });
+      }
+
+      const loadBtn = document.getElementById('popoverPersonaVisualLoadBtn');
+      if (loadBtn) {
+        loadBtn.addEventListener('click', () => {
+          closePopover();
+          const fileInput = isAvatar ? personaAvatarFileInput : personaBgFileInput;
+          if (fileInput) {
+            fileInput.value = '';
+            fileInput.click();
+          }
+        });
+      }
+    }
+
     if (type === 'backupRestore') {
       if (APP.backup && typeof APP.backup.isBusy === 'function' && APP.backup.isBusy()) {
         closePopover();
@@ -4422,6 +4473,124 @@
         savePersonaDraftChanges();
       });
     }
+
+    const bindVisualInput = (inputEl, kind) => {
+      if (!inputEl) return;
+      inputEl.addEventListener('change', () => {
+        const file = inputEl.files && inputEl.files[0];
+        inputEl.value = '';
+        if (file) {
+          handlePersonaVisualFilePicked(file, kind);
+        }
+      });
+    };
+    bindVisualInput(personaAvatarFileInput, 'avatar');
+    bindVisualInput(personaBgFileInput, 'pillBg');
+  }
+
+  const MAX_PERSONA_VISUAL_BYTES = 12 * 1024 * 1024;
+  const MAX_PERSONA_GIF_BYTES = 4 * 1024 * 1024;
+
+  function readFileAsDataUrl(file) {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(String(reader.result || ''));
+      reader.onerror = () => reject(new Error('Failed to read image'));
+      reader.readAsDataURL(file);
+    });
+  }
+
+  function optimizePersonaVisualImage(file, kind) {
+    const mime = (file.type || '').toLowerCase();
+    if (mime === 'image/gif' && file.size <= MAX_PERSONA_GIF_BYTES) {
+      return readFileAsDataUrl(file);
+    }
+
+    return new Promise((resolve, reject) => {
+      const objUrl = URL.createObjectURL(file);
+      const img = new Image();
+      img.onload = () => {
+        try {
+          const nw = img.naturalWidth || img.width || 1;
+          const nh = img.naturalHeight || img.height || 1;
+          const maxW = kind === 'avatar' ? 320 : 1080;
+          const maxH = kind === 'avatar' ? 320 : 480;
+          const scale = Math.min(1, maxW / nw, maxH / nh);
+          const tw = Math.max(1, Math.round(nw * scale));
+          const th = Math.max(1, Math.round(nh * scale));
+
+          const canvas = document.createElement('canvas');
+          canvas.width = tw;
+          canvas.height = th;
+          const ctx = canvas.getContext('2d');
+          ctx.drawImage(img, 0, 0, tw, th);
+
+          const hasAlphaCandidate = mime === 'image/png' || mime === 'image/webp' || mime === 'image/avif';
+          let dataUrl = '';
+          try {
+            const webpUrl = canvas.toDataURL('image/webp', 0.86);
+            if (webpUrl && webpUrl.startsWith('data:image/webp;base64,')) {
+              dataUrl = webpUrl;
+            }
+          } catch (_) {}
+
+          if (!dataUrl) {
+            if (hasAlphaCandidate) {
+              dataUrl = canvas.toDataURL('image/png');
+              if (kind === 'pillBg' && dataUrl.length > 620000) {
+                dataUrl = canvas.toDataURL('image/jpeg', 0.86);
+              }
+            } else {
+              dataUrl = canvas.toDataURL('image/jpeg', 0.88);
+            }
+          }
+
+          URL.revokeObjectURL(objUrl);
+          resolve(dataUrl);
+        } catch (err) {
+          URL.revokeObjectURL(objUrl);
+          reject(err);
+        }
+      };
+      img.onerror = () => {
+        URL.revokeObjectURL(objUrl);
+        readFileAsDataUrl(file).then(resolve, reject);
+      };
+      img.src = objUrl;
+    });
+  }
+
+  async function handlePersonaVisualFilePicked(file, kind) {
+    if (!file || state.micState !== 'idle') return;
+    const isAvatar = kind === 'avatar';
+    const mime = (file.type || '').toLowerCase();
+    const okImg = mime.startsWith('image/') || /\.(?:png|jpe?g|webp|gif|avif)$/i.test(file.name || '');
+    if (!okImg) {
+      showToast('Select an image file');
+      return;
+    }
+    if (file.size > MAX_PERSONA_VISUAL_BYTES) {
+      showToast('Image exceeds 12 MB limit');
+      return;
+    }
+
+    try {
+      const dataUrl = await optimizePersonaVisualImage(file, kind);
+      const normalized = normalizePersonaVisual({
+        name: (file.name || (isAvatar ? 'Avatar' : 'Background')).trim().slice(0, 80),
+        dataUrl
+      });
+      if (!normalized) {
+        showToast('Unsupported image format');
+        return;
+      }
+      state.personaDraft[isAvatar ? 'avatar' : 'pillBg'] = normalized;
+      syncPersonaUI();
+      persistSettings();
+      showToast(isAvatar ? 'Avatar loaded' : 'Background image loaded');
+    } catch (_) {
+      showToast('Failed to load image');
+    }
   }
 
   function syncPersonaUI() {
@@ -4466,6 +4635,42 @@
       personaHistoryAccessLabel.textContent = getHistoryAccessLabel(effAccess);
     }
 
+    const curAvatar = normalizePersonaVisual(state.personaDraft.avatar);
+    const curBg = normalizePersonaVisual(state.personaDraft.pillBg);
+    if (personaAvatarLabel) {
+      personaAvatarLabel.textContent = curAvatar ? curAvatar.name : 'None';
+    }
+    if (personaBgLabel) {
+      personaBgLabel.textContent = curBg ? curBg.name : 'None';
+    }
+
+    if (personaDockBtn && personaDockAvatarImg) {
+      if (curAvatar && curAvatar.dataUrl) {
+        if (personaDockAvatarImg.getAttribute('src') !== curAvatar.dataUrl) {
+          personaDockAvatarImg.src = curAvatar.dataUrl;
+        }
+        personaDockAvatarImg.hidden = false;
+        personaDockBtn.classList.add('has-avatar');
+      } else {
+        personaDockBtn.classList.remove('has-avatar');
+        personaDockAvatarImg.hidden = true;
+        personaDockAvatarImg.removeAttribute('src');
+      }
+    }
+
+    if (tier2Row) {
+      if (curBg && curBg.dataUrl) {
+        const safeBgUrl = `url("${curBg.dataUrl.replace(/"/g, '\\"')}")`;
+        if (tier2Row.style.getPropertyValue('--t2-bg-img') !== safeBgUrl) {
+          tier2Row.style.setProperty('--t2-bg-img', safeBgUrl);
+        }
+        tier2Row.classList.add('has-custom-bg');
+      } else {
+        tier2Row.classList.remove('has-custom-bg');
+        tier2Row.style.removeProperty('--t2-bg-img');
+      }
+    }
+
     syncPersonaDirtyBar();
   }
 
@@ -4487,12 +4692,22 @@
   /* =========================================================================
      4D. COMPOSER SEND / STOP & MIC RECORDING LOCK FLOW
      ========================================================================= */
+  const APPLE_SPINNER_SVG =
+    '<line x1="12" y1="7" x2="12" y2="2.8" stroke-width="2.15" opacity="1"></line>' +
+    '<line x1="8.46" y1="8.46" x2="5.49" y2="5.49" stroke-width="2.15" opacity="0.85"></line>' +
+    '<line x1="7" y1="12" x2="2.8" y2="12" stroke-width="2.15" opacity="0.7"></line>' +
+    '<line x1="8.46" y1="15.54" x2="5.49" y2="18.51" stroke-width="2.15" opacity="0.56"></line>' +
+    '<line x1="12" y1="17" x2="12" y2="21.2" stroke-width="2.15" opacity="0.44"></line>' +
+    '<line x1="15.54" y1="15.54" x2="18.51" y2="18.51" stroke-width="2.15" opacity="0.34"></line>' +
+    '<line x1="17" y1="12" x2="21.2" y2="12" stroke-width="2.15" opacity="0.24"></line>' +
+    '<line x1="15.54" y1="8.46" x2="18.51" y2="5.49" stroke-width="2.15" opacity="0.15"></line>';
+
   function syncSendButton() {
     if (state.generatingMsgId) {
       sendBtn.classList.remove('ready');
       sendBtn.classList.add('streaming');
       sendBtn.setAttribute('aria-label', 'Stop');
-      sendIconSvg.innerHTML = '<rect x="7" y="7" width="10" height="10" rx="2.2" fill="currentColor" stroke="none"></rect>';
+      sendIconSvg.innerHTML = APPLE_SPINNER_SVG;
       return;
     }
     sendBtn.classList.remove('streaming');

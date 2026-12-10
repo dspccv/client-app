@@ -722,6 +722,17 @@
     return Math.max(BACKUP_MIN_MAX_FILES, Math.min(BACKUP_MAX_MAX_FILES, Math.round(n)));
   }
 
+  function normalizePersonaVisual(raw) {
+    if (!raw || typeof raw !== 'object') return null;
+    const dataUrl = typeof raw.dataUrl === 'string' ? raw.dataUrl.trim() : '';
+    if (!/^data:image\/(?:png|jpeg|jpg|webp|gif|avif);base64,/i.test(dataUrl)) return null;
+    const name = typeof raw.name === 'string' ? raw.name.trim().slice(0, 80) : '';
+    return {
+      name: name || 'Image',
+      dataUrl
+    };
+  }
+
   function normalizePersona(raw, fallbackAccess = 'read_write') {
     const src = raw && typeof raw === 'object' ? raw : {};
     const fbAccess = normalizeAiHistoryAccess(fallbackAccess);
@@ -731,7 +742,9 @@
       linkedVoice: typeof src.linkedVoice === 'string' ? src.linkedVoice.trim().slice(0, 64) : '',
       aiHistoryAccess: src.aiHistoryAccess !== undefined
         ? normalizeAiHistoryAccess(src.aiHistoryAccess)
-        : fbAccess
+        : fbAccess,
+      avatar: normalizePersonaVisual(src.avatar),
+      pillBg: normalizePersonaVisual(src.pillBg)
     };
   }
 
@@ -751,6 +764,18 @@
     if (dLink !== sLink) return true;
 
     if (normalizeAiHistoryAccess(draft.aiHistoryAccess) !== normalizeAiHistoryAccess(saved.aiHistoryAccess)) {
+      return true;
+    }
+
+    const dAv = normalizePersonaVisual(draft.avatar);
+    const sAv = normalizePersonaVisual(saved.avatar);
+    if ((dAv ? dAv.dataUrl : '') !== (sAv ? sAv.dataUrl : '') || (dAv ? dAv.name : '') !== (sAv ? sAv.name : '')) {
+      return true;
+    }
+
+    const dBg = normalizePersonaVisual(draft.pillBg);
+    const sBg = normalizePersonaVisual(saved.pillBg);
+    if ((dBg ? dBg.dataUrl : '') !== (sBg ? sBg.dataUrl : '') || (dBg ? dBg.name : '') !== (sBg ? sBg.name : '')) {
       return true;
     }
 
@@ -1630,6 +1655,13 @@
   const personaLinkVoiceLabel = document.getElementById('personaLinkVoiceLabel');
   const personaHistoryAccessBtn = document.getElementById('personaHistoryAccessBtn');
   const personaHistoryAccessLabel = document.getElementById('personaHistoryAccessLabel');
+  const personaAvatarBtn = document.getElementById('personaAvatarBtn');
+  const personaAvatarLabel = document.getElementById('personaAvatarLabel');
+  const personaAvatarFileInput = document.getElementById('personaAvatarFileInput');
+  const personaBgBtn = document.getElementById('personaBgBtn');
+  const personaBgLabel = document.getElementById('personaBgLabel');
+  const personaBgFileInput = document.getElementById('personaBgFileInput');
+  const personaDockAvatarImg = document.getElementById('personaDockAvatarImg');
   const personaPanelCloseBtn = document.getElementById('personaPanelCloseBtn');
   const personaFabCancelBtn = document.getElementById('personaFabCancelBtn');
   const personaFabDoneBtn = document.getElementById('personaFabDoneBtn');
@@ -2339,6 +2371,9 @@
     personaInstructionsFieldWrap, personaInstructionsPreviewInput,
     personaLinkVoiceBtn, personaLinkVoiceLabel,
     personaHistoryAccessBtn, personaHistoryAccessLabel,
+    personaAvatarBtn, personaAvatarLabel, personaAvatarFileInput,
+    personaBgBtn, personaBgLabel, personaBgFileInput,
+    personaDockAvatarImg,
     personaPanelCloseBtn, personaFabCancelBtn, personaFabDoneBtn,
     savePersonaPresetBtn, personaNameInput, personaTextareaWrap,
     personaInstructionsInput, clearPersonaBtn,
@@ -2376,7 +2411,7 @@
     createDefaultTagPack, normalizeTagPack, parseStageTagsInput, getTagPackSignature,
     getDefaultTagPackForTts, isBuiltinDefaultTagPack, parseTagPack, formatTagPackForLlm,
     clampTtsServerSpeed, clampTtsTemperature, clampTtsTopP, clampTtsTopK,
-    normalizeTtsSeed, normalizeAiHistoryAccess, clampAutoBackupIntervalMin, clampAutoBackupMaxFiles, normalizePersona, isPersonaDraftDirty, getActivePersona, getEffectiveAiHistoryAccess, clampDspBipolar20, clampDspCompressorPercent, normalizeVoiceSamples, normalizeVoicePreset, isVoiceDraftDirty,
+    normalizeTtsSeed, normalizeAiHistoryAccess, clampAutoBackupIntervalMin, clampAutoBackupMaxFiles, normalizePersonaVisual, normalizePersona, isPersonaDraftDirty, getActivePersona, getEffectiveAiHistoryAccess, clampDspBipolar20, clampDspCompressorPercent, normalizeVoiceSamples, normalizeVoicePreset, isVoiceDraftDirty,
     ttsModelSupportsSamplingParams, getActiveTtsSamplingParams, formatTtsSamplingKey,
     formatUsd3, formatCompactInt,
     clearWindowSelection, isEditableTarget,
