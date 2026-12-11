@@ -3316,13 +3316,18 @@
       --fab-ty: 0px;
       --fab-delay: 0s;
       z-index: 1;
+      isolation: isolate;
+      overflow: hidden;
       background-color: #000000;
-      color: #ffffff;
+      color: #d4d6de;
+      box-shadow:
+        0 6px 20px rgba(0, 0, 0, 0.68),
+        0 2px 10px rgba(0, 0, 0, 0.48);
       font-family: var(--font-sans);
-      font-size: 11.5px;
-      font-weight: 600;
+      font-size: 12px;
+      font-weight: 500;
       line-height: 1;
-      letter-spacing: -0.02em;
+      letter-spacing: -0.01em;
       white-space: nowrap;
       opacity: 0;
       pointer-events: none;
@@ -3331,21 +3336,52 @@
       transition:
         transform 0.24s cubic-bezier(0.55, 0.06, 0.68, 0.19),
         opacity 0.16s ease,
-        background-color 0.12s ease;
+        background-color 0.14s ease,
+        color 0.14s ease;
+    }
+
+    .fab-sat::before {
+      content: "";
+      position: absolute;
+      inset: 0;
+      border-radius: inherit;
+      padding: 1px;
+      pointer-events: none;
+      z-index: 2;
+      background: linear-gradient(
+        135deg,
+        rgba(255, 255, 255, 0.25) 0%,
+        rgba(255, 255, 255, 0.09) 24%,
+        rgba(255, 255, 255, 0.02) 50%,
+        rgba(255, 255, 255, 0.09) 76%,
+        rgba(255, 255, 255, 0.23) 100%
+      );
+      -webkit-mask:
+        linear-gradient(#fff 0 0) content-box,
+        linear-gradient(#fff 0 0);
+      -webkit-mask-composite: xor;
+      mask:
+        linear-gradient(#fff 0 0) content-box,
+        linear-gradient(#fff 0 0);
+      mask-composite: exclude;
     }
 
     .fab-sat-label {
+      position: relative;
+      z-index: 1;
       display: inline-block;
       pointer-events: none;
     }
 
     .fab-sat-label-sm {
       font-size: 9.5px;
-      font-weight: 600;
-      letter-spacing: -0.025em;
+      font-weight: 500;
+      letter-spacing: -0.02em;
     }
 
     .fab-sat-icon {
+      position: relative;
+      z-index: 1;
       display: inline-flex;
       align-items: center;
       justify-content: center;
@@ -3483,19 +3519,22 @@
     .fab-cluster.is-preview-mode:not([data-fab-dir="static"]) .fab-sat.fab-sat-preview:active:not(:disabled) {
       transition-duration: 0.08s;
       transition-delay: 0s;
-      background-color: #181a20;
-      transform: translate3d(var(--fab-tx), var(--fab-ty), 0) scale(0.9);
+      background-color: #141518;
+      color: #ffffff;
+      transform: translate3d(var(--fab-tx), var(--fab-ty), 0) scale(0.92);
     }
 
     .fab-cluster.is-expanded:not(.is-preview-mode):not([data-fab-dir="static"]) .fab-sat:not(.fab-sat-preview):disabled,
     .fab-cluster.is-preview-mode:not([data-fab-dir="static"]) .fab-sat.fab-sat-preview:disabled {
       opacity: 1;
-      background-color: #1c1d22;
+      background-color: #000000;
       color: #555964;
-      box-shadow:
-        inset 0 0 0 1px rgba(255, 255, 255, 0.06),
-        0 6px 16px rgba(0, 0, 0, 0.55);
+      box-shadow: 0 6px 16px rgba(0, 0, 0, 0.55);
       pointer-events: none;
+    }
+
+    .fab-sat:disabled::before {
+      opacity: 0.34;
     }
 
     .fab-cluster[data-fab-dir="static"] .fab-sat {
@@ -5309,17 +5348,20 @@
     }
 
     .history-goto-lbl,
-    .history-search-titles-lbl {
+    .history-search-titles-lbl,
+    .history-search-label,
+    .history-search-close-btn {
       font-size: 12px;
       font-weight: 500;
-      line-height: 1.05;
       letter-spacing: -0.01em;
-      text-align: left;
+      color: #d4d6de;
       white-space: nowrap;
     }
 
-    .history-goto-lbl {
-      color: #d4d6de;
+    .history-goto-lbl,
+    .history-search-titles-lbl {
+      line-height: 1.05;
+      text-align: left;
     }
 
     .history-find-active-badge {
@@ -5350,14 +5392,10 @@
       display: inline-flex;
       align-items: center;
       justify-content: flex-start;
-      gap: 7px;
+      gap: 8px;
       color: #d4d6de;
       text-align: left;
       transition: background-color 0.14s ease, color 0.14s ease;
-    }
-
-    .history-search-pill.has-query .history-search-trigger {
-      padding: 0 6px 0 12px;
     }
 
     .history-search-trigger:active {
@@ -5374,23 +5412,13 @@
       stroke-width: 1.85;
       stroke-linecap: round;
       stroke-linejoin: round;
-      transition: width 0.14s ease, height 0.14s ease, color 0.14s ease;
-    }
-
-    .history-search-pill.has-query .history-search-ico {
-      width: 17px;
-      height: 17px;
-      color: #d4d6de;
+      transition: color 0.14s ease;
     }
 
     .history-search-label {
       flex: 1 1 auto;
       min-width: 0;
-      font-size: 14px;
-      font-weight: 400;
       line-height: 1.2;
-      color: var(--menu-active-text);
-      white-space: nowrap;
       overflow: hidden;
       text-overflow: ellipsis;
     }
@@ -5415,15 +5443,6 @@
 
     .history-search-titles-btn:active {
       background-color: rgba(255, 255, 255, 0.06);
-    }
-
-    .history-search-titles-lbl {
-      color: var(--menu-text);
-      transition: color 0.16s ease;
-    }
-
-    .history-search-titles-btn[aria-checked="true"] .history-search-titles-lbl {
-      color: var(--menu-active-text);
     }
 
     .history-mini-toggle {
@@ -5451,17 +5470,13 @@
       flex: 0 0 auto;
       height: var(--menu-item-h, 44px);
       min-height: var(--menu-item-h, 44px);
-      padding: 0 12px;
+      padding: 0 15px;
       border-radius: var(--radius-pill);
       display: inline-flex;
       align-items: center;
       justify-content: center;
       text-align: center;
-      font-size: 11px;
-      font-weight: 500;
-      line-height: 1.1;
-      letter-spacing: -0.01em;
-      white-space: nowrap;
+      line-height: 1.05;
     }
 
     @media (max-width: 395px) {
@@ -5479,7 +5494,9 @@
       }
 
       .history-goto-lbl,
-      .history-search-titles-lbl {
+      .history-search-titles-lbl,
+      .history-search-label,
+      .history-search-close-btn {
         font-size: 11.5px;
       }
 
@@ -5491,10 +5508,6 @@
       .history-search-trigger {
         padding: 0 6px 0 11px;
         gap: 6px;
-      }
-
-      .history-search-pill.has-query .history-search-trigger {
-        padding: 0 4px 0 10px;
       }
 
       .history-search-ico {
@@ -5522,8 +5535,7 @@
       }
 
       .history-search-close-btn {
-        padding: 0 10px;
-        font-size: 10.5px;
+        padding: 0 13px;
       }
     }
 
@@ -9026,7 +9038,7 @@
           </button>
 
           <button class="history-glass-btn history-search-close-btn" id="historySearchCloseBtn" type="button" title="Close search results" aria-label="Close search results" hidden>
-            <span>Close search<br>results</span>
+            <span>Close</span>
           </button>
         </div>
       </header>
