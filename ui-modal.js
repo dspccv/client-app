@@ -31,14 +31,13 @@
     chatTitle: 'Rename Chat',
     folderName: 'Rename Folder',
     personaName: 'Rename Persona',
-    chatSearch: 'Find Chats',
     instructions: 'Edit Instructions',
     script: 'Edit Script',
     voiceId: 'Edit Voice ID'
   });
 
   const MULTILINE_FIELD_TYPES = new Set(['instructions', 'script']);
-  const CONFIRM_SAVE_FIELD_TYPES = new Set(['presetName', 'chatTitle', 'folderName', 'personaName', 'chatSearch']);
+  const CONFIRM_SAVE_FIELD_TYPES = new Set(['presetName', 'chatTitle', 'folderName', 'personaName']);
 
   /* Legacy palettes kept for easy rollback
   const CHAT_COLOR_PALETTE_LEGACY = Object.freeze([
@@ -67,29 +66,26 @@
   ]);
   */
 
-  const DEFAULT_FOLDER_COLOR = '#4A4E5A';
-  const DEFAULT_CHAT_COLOR = '#000000';
-
   const CHAT_COLOR_PALETTE_NIGHT = Object.freeze([
-    // 5 Noble Editorial Light-Mid (Pantone matte, dark tinted text)
+    // 6 Noble Editorial Light-Mid (Pantone matte, dark tinted text)
     { value: '#CBAD76', label: 'Antique Ochre' },
     { value: '#CB8878', label: 'Tuscan Clay' },
     { value: '#B690B2', label: 'Dusty Mauve' },
     { value: '#83A5C7', label: 'Nordic Slate' },
     { value: '#91B59A', label: 'Eucalyptus Sage' },
-    // 5 Noble Deep Pantone OLED Darks + 2 invariant defaults (Folder Gray & pure Black)
+    { value: '#BAAC9A', label: 'Warm Travertine' },
+    // 5 Noble Deep Pantone OLED Darks + Default Black reset (soft tinted light text)
     { value: '#5E262A', label: 'Oxblood Wine' },
     { value: '#57381F', label: 'Burnished Umber' },
     { value: '#1F432E', label: 'Racing Green' },
     { value: '#1D3958', label: 'Prussian Navy' },
     { value: '#462B51', label: 'Aubergine Plum' },
-    { value: DEFAULT_FOLDER_COLOR, label: 'Folder Gray' },
-    { value: DEFAULT_CHAT_COLOR, label: 'Default Black', isDefault: true, swatchColor: DEFAULT_CHAT_COLOR }
+    { value: '', label: 'Default Black', isDefault: true, swatchColor: '#0D0D0D' }
   ]);
 
   const CHAT_COLOR_EXTRA_PALETTE_NIGHT = Object.freeze([
-    // Row 1: Editorial Warm-to-Cool Neutrals (ends with pure #000000)
-    '#CBC7BF', '#AFAAA3', '#938E89', '#5E5A56', '#4D4947', '#3B3D41', '#303338', '#26292E', '#1D1F24', '#14161A', '#0A0B0E', '#000000',
+    // Row 1: Editorial Warm-to-Cool Neutrals
+    '#CBC7BF', '#AFAAA3', '#938E89', '#5E5A56', '#4D4947', '#3B3D41', '#303338', '#26292E', '#1D1F24', '#14161A', '#0A0B0E', '#030304',
     // Row 2: Deep OLED Nocturne
     '#3B1C1E', '#371F18', '#3A2718', '#2B2D18', '#182C1C', '#192A27', '#182A2E', '#182837', '#20243E', '#2C2039', '#351D30', '#391C27',
     // Row 3: Noble Nocturne
@@ -107,24 +103,24 @@
   ]);
 
   const CHAT_COLOR_PALETTE_DAY = Object.freeze([
-    // 5 Modern Studio Brights (1-to-1 hue match with Night)
+    // 6 Modern Studio Brights (vibrant, zero MS Paint)
     { value: '#E8BA4C', label: 'Marigold' },
+    { value: '#EC8B57', label: 'Tangerine' },
     { value: '#E3757E', label: 'Coral Rose' },
     { value: '#B38CE2', label: 'Orchid Violet' },
     { value: '#58B0EF', label: 'Azure Sky' },
     { value: '#75CA8E', label: 'Mint Meadow' },
-    // 5 Rich Saturated Jewel Darks + 2 invariant defaults (Folder Gray & pure Black)
+    // 5 Rich Saturated Jewel Darks + Default Black reset
     { value: '#7C2428', label: 'Ruby Crimson' },
     { value: '#783E18', label: 'Burnt Sienna' },
     { value: '#185531', label: 'Deep Emerald' },
     { value: '#17447D', label: 'Cobalt Sapphire' },
     { value: '#542F7A', label: 'Royal Amethyst' },
-    { value: DEFAULT_FOLDER_COLOR, label: 'Folder Gray' },
-    { value: DEFAULT_CHAT_COLOR, label: 'Default Black', isDefault: true, swatchColor: DEFAULT_CHAT_COLOR }
+    { value: '', label: 'Default Black', isDefault: true, swatchColor: '#0D0D0D' }
   ]);
 
   const CHAT_COLOR_EXTRA_PALETTE_DAY = Object.freeze([
-    // Row 1: Studio Cool Neutrals (ends with pure #000000)
+    // Row 1: Studio Cool Neutrals
     '#F2F2F5', '#DCDFE5', '#C4C8D0', '#A8ADB8', '#8D929E', '#626773', '#4D525E', '#3D414C', '#2D303A', '#1E2028', '#13151A', '#000000',
     // Row 2: Deep Jewel
     '#541317', '#462312', '#472C13', '#303712', '#13361A', '#13352E', '#133339', '#13304A', '#22265C', '#391E54', '#481741', '#50132E',
@@ -430,14 +426,13 @@
     }
     syncPasteBtnState();
 
-    const checkVal = activeSession.trim ? raw.trim() : raw;
-    const canSave = activeSession.allowEmpty || checkVal.length > 0;
     if (saveBtn) {
+      const checkVal = activeSession.trim ? raw.trim() : raw;
+      const canSave = activeSession.allowEmpty || checkVal.length > 0;
       saveBtn.disabled = !canSave;
     }
 
-    const shouldExpand = activeSession.confirmSave && (activeSession.confirmWhenValid ? canSave : isDirty);
-    setFabExpanded(shouldExpand);
+    setFabExpanded(activeSession.confirmSave && isDirty);
 
     if (activeSession.multiline) {
       autoSizeTextarea();
@@ -1156,7 +1151,6 @@
     const confirmSave = o.confirmSave !== undefined
       ? Boolean(o.confirmSave)
       : (CONFIRM_SAVE_FIELD_TYPES.has(fieldType) || !multiline);
-    const confirmWhenValid = Boolean(o.confirmWhenValid);
     const maxLength = typeof o.maxLength === 'number' && Number.isFinite(o.maxLength) && o.maxLength > 0
       ? Math.floor(o.maxLength)
       : null;
@@ -1167,14 +1161,12 @@
     const initialValue = maxLength ? rawInitial.slice(0, maxLength) : rawInitial;
     const placeholder = typeof o.placeholder === 'string' ? o.placeholder : (multiline ? 'Enter text...' : 'Name');
     const saveLabel = typeof o.saveLabel === 'string' && o.saveLabel.trim() ? o.saveLabel.trim() : 'Save';
-    const enterKeyHint = typeof o.enterKeyHint === 'string' && o.enterKeyHint.trim() ? o.enterKeyHint.trim() : 'done';
 
     if (titleEl) titleEl.textContent = title;
     if (saveBtn) {
       const lbl = saveBtn.querySelector('.fab-sat-label');
       if (lbl) lbl.textContent = saveLabel;
       else saveBtn.textContent = saveLabel;
-      saveBtn.setAttribute('aria-label', saveLabel);
     }
     if (fabClusterEl) {
       fabClusterEl.dataset.fabDir = confirmSave ? 'horizontal-right' : 'static';
@@ -1198,7 +1190,6 @@
       } else {
         activeField.removeAttribute('inputmode');
       }
-      activeField.setAttribute('enterkeyhint', enterKeyHint);
     }
 
     activeField.value = initialValue;
@@ -1209,7 +1200,6 @@
         title,
         multiline,
         confirmSave,
-        confirmWhenValid,
         maxLength,
         trim,
         allowEmpty,
@@ -1560,8 +1550,6 @@
   APP.modal = {
     DEFAULT_TITLE,
     FIELD_TITLES,
-    DEFAULT_FOLDER_COLOR,
-    DEFAULT_CHAT_COLOR,
     CHAT_COLOR_PALETTE,
     CHAT_COLOR_EXTRA_PALETTE,
     CHAT_COLOR_PALETTES,
