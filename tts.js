@@ -2049,10 +2049,170 @@
     idbPut('ttsCache', record).then(() => pruneTtsCacheIdb());
   }
 
+  /* ---- Language Detection & Strict Anti-Translation TTS Directives (All Engines) ---- */
+  const TTS_ELEVEN_SUPPORTED_LANG_CODES = new Set([
+    'ar', 'bg', 'cs', 'da', 'de', 'el', 'en', 'es', 'fi', 'fil', 'fr', 'hi',
+    'hr', 'hu', 'id', 'it', 'ja', 'ko', 'ms', 'nl', 'no', 'pl', 'pt', 'ro',
+    'ru', 'sk', 'sv', 'ta', 'tr', 'uk', 'vi', 'zh'
+  ]);
+
+  const ENGLISH_FUNCTION_WORD_RE = /\b(?:the|and|is|are|was|were|have|has|had|that|this|these|those|with|from|they|them|their|you|your|for|not|but|what|when|where|who|how|will|would|could|should|into|about|just|like|he|she|we|it)\b/i;
+
+  const ttsUnsupportedParamsByModel = new Map();
+
+  function getUnsupportedParamsSet(ttsId) {
+    return ttsUnsupportedParamsByModel.get(ttsId) || null;
+  }
+
+  function markUnsupportedParams(ttsId, keys) {
+    if (!ttsId || !keys) return;
+    let set = ttsUnsupportedParamsByModel.get(ttsId);
+    if (!set) {
+      set = new Set();
+      ttsUnsupportedParamsByModel.set(ttsId, set);
+    }
+    keys.forEach((k) => {
+      if (k) set.add(k);
+    });
+  }
+
+  function detectCyrillicLanguage(plainText, fallbackLang) {
+    if (/[\u0404\u0454\u0406\u0456\u0407\u0457\u0490\u0491]/.test(plainText)) {
+      return { code: 'uk', name: 'Ukrainian', script: 'cyrillic' };
+    }
+    if (/[\u040E\u045E]/.test(plainText)) {
+      return { code: 'be', name: 'Belarusian', script: 'cyrillic' };
+    }
+    if (/[\u0402\u0452\u0408\u0458\u0409\u0459\u040A\u045A\u040B\u045B\u040F\u045F]/.test(plainText)) {
+      return { code: 'sr', name: 'Serbian', script: 'cyrillic' };
+    }
+    if (fallbackLang && fallbackLang.script === 'cyrillic' && fallbackLang.code) {
+      return fallbackLang;
+    }
+    return { code: 'ru', name: 'Russian', script: 'cyrillic' };
+  }
+
+  function detectLatinLanguage(plainText, fallbackLang) {
+    const lower = plainText.toLowerCase();
+    if (/[\u0105\u0107\u0119\u0142\u0144\u015B\u017A\u017C]/.test(lower)) {
+      return { code: 'pl', name: 'Polish', script: 'latin' };
+    }
+    if (/[\u011F\u0131\u015F]/.test(lower)) {
+      return { code: 'tr', name: 'Turkish', script: 'latin' };
+    }
+    if (/[\u00DF]/.test(lower) || (/\b(?:und|nicht|ist|das|der|die|ein|eine|mit|auf|ich|wir)\b/.test(lower) && /[\u00E4\u00F6\u00FC]/.test(lower))) {
+      return { code: 'de', name: 'German', script: 'latin' };
+    }
+    if (/[\u00E3\u00F5]/.test(lower) || /\b(?:voc\u00EA|n\u00E3o|tamb\u00E9m|para|com|isso|est\u00E1)\b/.test(lower)) {
+      return { code: 'pt', name: 'Portuguese', script: 'latin' };
+    }
+    if (/[\u00F1\u00BF\u00A1]/.test(lower) || /\b(?:que|para|pero|como|est\u00E1|tambien|tambi\u00E9n|porque|cuando)\b/.test(lower)) {
+      return { code: 'es', name: 'Spanish', script: 'latin' };
+    }
+    if (/[\u0153\u00E0\u00E8\u00E9\u00EA\u00E7\u00F9]/.test(lower) && /\b(?:les|des|une|est|dans|pour|avec|pas|que|qui|c'est|mais)\b/.test(lower)) {
+      return { code: 'fr', name: 'French', script: 'latin' };
+    }
+    if (/\b(?:che|non|per|una|sono|con|questo|quello|anche|perch\u00E9)\b/.test(lower)) {
+      return { code: 'it', name: 'Italian', script: 'latin' };
+    }
+    if (ENGLISH_FUNCTION_WORD_RE.test(lower)) {
+      return { code: 'en', name: 'English', script: 'latin' };
+    }
+    if (fallbackLang && fallbackLang.script === 'latin' && fallbackLang.code) {
+      return fallbackLang;
+    }
+    return { code: '', name: '', script: 'latin' };
+  }
+
+  function detectTtsLanguage(rawText, fallbackLang = null) {
+    const plain = String(rawText || '')
+      .replace(TTS_ANY_TOKEN_RE, ' ')
+      .replace(BRACKET_CLUSTER_RE, ' ')
+      .replace(/https?:\/\/\S+/gi, ' ')
+      .replace(/\s+/g, ' ')
+      .trim();
+
+    if (!plain) return fallbackLang || { code: '', name: '', script: '' };
+
+    const cyrillic = (plain.match(/[\u0400-\u04FF]/g) || []).length;
+    const latin = (plain.match(/[A-Za-z\u00C0-\u024F]/g) || []).length;
+    const kana = (plain.match(/[\u3040-\u30FF]/g) || []).length;
+    const hangul = (plain.match(/[\uAC00-\uD7AF]/g) || []).length;
+    const han = (plain.match(/[\u4E00-\u9FFF]/g) || []).length;
+    const arabic = (plain.match(/[\u0600-\u06FF]/g) || []).length;
+    const hebrew = (plain.match(/[\u0590-\u05FF]/g) || []).length;
+    const devanagari = (plain.match(/[\u0900-\u097F]/g) || []).length;
+    const greek = (plain.match(/[\u0370-\u03FF]/g) || []).length;
+    const thai = (plain.match(/[\u0E00-\u0E7F]/g) || []).length;
+
+    const totalLetters = cyrillic + latin + kana + hangul + han + arabic + hebrew + devanagari + greek + thai;
+    if (totalLetters === 0) {
+      return fallbackLang || { code: '', name: '', script: '' };
+    }
+
+    // Prioritize Cyrillic whenever Russian/Cyrillic text contains English tech terms or brand names
+    if (cyrillic > 0) {
+      const cyrRatio = cyrillic / totalLetters;
+      const fallbackIsCyrillic = Boolean(fallbackLang && fallbackLang.script === 'cyrillic');
+      if (
+        cyrillic >= latin ||
+        (fallbackIsCyrillic && (cyrillic >= 2 || totalLetters <= 24)) ||
+        (cyrillic >= 4 && (cyrRatio >= 0.35 || !ENGLISH_FUNCTION_WORD_RE.test(plain)))
+      ) {
+        return detectCyrillicLanguage(plain, fallbackLang);
+      }
+    }
+
+    if (kana > 0 && kana + han >= latin) return { code: 'ja', name: 'Japanese', script: 'cjk' };
+    if (hangul > 0 && hangul >= latin) return { code: 'ko', name: 'Korean', script: 'hangul' };
+    if (han > 0 && han >= latin) return { code: 'zh', name: 'Chinese', script: 'cjk' };
+    if (arabic > 0 && arabic >= latin) return { code: 'ar', name: 'Arabic', script: 'arabic' };
+    if (hebrew > 0 && hebrew >= latin) return { code: 'he', name: 'Hebrew', script: 'hebrew' };
+    if (devanagari > 0 && devanagari >= latin) return { code: 'hi', name: 'Hindi', script: 'devanagari' };
+    if (greek > 0 && greek >= latin) return { code: 'el', name: 'Greek', script: 'greek' };
+    if (thai > 0 && thai >= latin) return { code: 'th', name: 'Thai', script: 'thai' };
+
+    if (latin > 0) {
+      return detectLatinLanguage(plain, fallbackLang);
+    }
+
+    return fallbackLang || { code: '', name: '', script: '' };
+  }
+
+  function buildTtsLanguageInstructions(langInfo, hasBracketTags) {
+    const parts = [
+      'CRITICAL SPEECH RULES: Read the input text strictly verbatim, word for word, in the exact language it is written in. NEVER translate, paraphrase, rewrite, add, or omit any words. NEVER switch the main spoken language.'
+    ];
+
+    if (langInfo && langInfo.name) {
+      parts.push(
+        `PRIMARY LANGUAGE: ${langInfo.name}. Speak with natural, authentic native ${langInfo.name} pronunciation, phonetics, and cadence throughout the entire utterance. When isolated foreign words, technical terms, acronyms, or brand names appear inside ${langInfo.name} text, pronounce only those specific foreign words naturally and IMMEDIATELY return to native ${langInfo.name} without translating the surrounding text and without carrying any foreign accent onto ${langInfo.name} words.`
+      );
+    } else {
+      parts.push(
+        'Maintain authentic native pronunciation for the exact written language. When isolated foreign words, technical terms, acronyms, or brand names appear, pronounce only those specific words naturally and immediately return to the surrounding text language without translating or carrying over a foreign accent.'
+      );
+    }
+
+    if (hasBracketTags) {
+      parts.push(
+        'Treat square-bracket tokens like [softly] or [sigh] strictly as silent vocal delivery cues: never read them aloud, and never allow English cue words to switch the spoken language to English.'
+      );
+    }
+
+    return parts.join(' ');
+  }
+
+  function buildTtsChunkCacheKey(signature, chunkText, langInfo) {
+    const langTag = (langInfo && langInfo.code) ? langInfo.code : 'auto';
+    return `v6::${signature}::${langTag}::${chunkText}`;
+  }
+
   /* ---- Unified Provider Fetcher (ALWAYS generates clean speed=1.0 -> Canonical WAV) ---- */
   async function fetchTtsChunkCanonicalWav(chunkText, reqCfg, signal) {
-    const { ttsId, voiceApiId, voiceId, samples, sampleTranscript, samplingParams, signature } = reqCfg;
-    const cacheKey = `v5::${signature}::${chunkText}`;
+    const { ttsId, voiceApiId, voiceId, samples, sampleTranscript, samplingParams, signature, messageLang } = reqCfg;
+    const chunkLang = detectTtsLanguage(chunkText, messageLang || null);
+    const cacheKey = buildTtsChunkCacheKey(signature, chunkText, chunkLang);
     const cached = await getTtsCachePersistent(cacheKey);
     if (cached) return cached;
 
@@ -2064,6 +2224,8 @@
 
     const prof = getTtsProfile(ttsId);
     const ttsModelMeta = TTS_MODELS.find((t) => t.id === ttsId) || TTS_MODELS[0];
+    const hasBracketTags = /\[[A-Za-z][A-Za-z0-9 ,/'_=-]{0,60}\]/.test(chunkText);
+    const ttsInstructions = buildTtsLanguageInstructions(chunkLang, hasBracketTags);
     let resp;
     let fallbackPcmRate = prof.pcmRate || 24000;
     let usedFmt = prof.format || 'mp3';
@@ -2076,23 +2238,56 @@
       const url = `https://api.elevenlabs.io/v1/text-to-speech/${encodeURIComponent(voiceApiId)}?output_format=pcm_24000`;
       fallbackPcmRate = 24000;
       usedFmt = 'pcm';
+      const elUnsupported = getUnsupportedParamsSet(ttsId);
       const bodyObj = {
         text: chunkText,
         model_id: ELEVEN_BYOK_MODEL_ID
       };
+      if (
+        chunkLang &&
+        chunkLang.code &&
+        TTS_ELEVEN_SUPPORTED_LANG_CODES.has(chunkLang.code) &&
+        !(elUnsupported && elUnsupported.has('language_code'))
+      ) {
+        bodyObj.language_code = chunkLang.code;
+      }
       if (samplingParams && typeof samplingParams.seed === 'number') {
         bodyObj.seed = samplingParams.seed;
       }
+      const elHeaders = {
+        'Content-Type': 'application/json',
+        Accept: 'audio/pcm, audio/mpeg',
+        'xi-api-key': elKey
+      };
       resp = await fetch(url, {
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Accept: 'audio/pcm, audio/mpeg',
-          'xi-api-key': elKey
-        },
+        headers: elHeaders,
         body: JSON.stringify(bodyObj),
         signal
       });
+
+      // Gracefully retry without language_code if active ElevenLabs model rejects it
+      if (!resp.ok && bodyObj.language_code && (resp.status === 400 || resp.status === 422)) {
+        const elErr = String(await parseResponseErrorText(resp) || '').toLowerCase();
+        if (
+          elErr.includes('language') ||
+          elErr.includes('extra_forbidden') ||
+          elErr.includes('unrecognized') ||
+          elErr.includes('not supported') ||
+          elErr.includes('invalid')
+        ) {
+          delete bodyObj.language_code;
+          resp = await fetch(url, {
+            method: 'POST',
+            headers: elHeaders,
+            body: JSON.stringify(bodyObj),
+            signal
+          });
+          if (resp.ok) {
+            markUnsupportedParams(ttsId, ['language_code']);
+          }
+        }
+      }
     } else {
       let url = `${OPENROUTER_API_BASE}/audio/speech`;
       let apiKey = (state.apiKeys.openrouter || '').trim();
@@ -2146,7 +2341,10 @@
 
       let lastErrDetail = '';
       let lastErrStatus = 0;
-      const droppedOptions = new Set();
+      const droppedOptions = new Set(getUnsupportedParamsSet(ttsId) || []);
+      const newlyDropped = new Set();
+      let paramDropRetries = 0;
+      const MAX_PARAM_DROP_RETRIES = 6;
 
       for (let aIdx = 0; aIdx < attemptOrder.length; aIdx++) {
         if (signal && signal.aborted) {
@@ -2180,8 +2378,16 @@
           payload.voice = voiceApiId;
         }
 
+        // Send anti-translation / primary-language lock directive & language code (with graceful auto-drop if rejected)
+        if (ttsInstructions && !droppedOptions.has('instructions')) {
+          payload.instructions = ttsInstructions;
+        }
+        if (chunkLang && chunkLang.code && !droppedOptions.has('language')) {
+          payload.language = chunkLang.code;
+        }
+
         // Send active sampling/seed params at top-level payload (with graceful auto-drop if rejected)
-        if (samplingParams && !droppedOptions.has('__all__')) {
+        if (samplingParams && !droppedOptions.has('__all_sampling__')) {
           if (typeof samplingParams.temperature === 'number' && !droppedOptions.has('temperature')) {
             payload.temperature = samplingParams.temperature;
           }
@@ -2207,38 +2413,13 @@
 
         if (resp.ok) {
           if (aIdx > 0) saveTtsFormatOverride(ttsId, chosenFmt);
+          if (newlyDropped.size > 0) markUnsupportedParams(ttsId, newlyDropped);
           break;
         }
 
         lastErrStatus = resp.status;
         lastErrDetail = await parseResponseErrorText(resp);
         const lowerErr = String(lastErrDetail || '').toLowerCase();
-
-        // Gracefully drop unsupported provider.options / top-level keys if upstream rejects them
-        if (
-          samplingParams &&
-          !droppedOptions.has('__all__') &&
-          (resp.status === 400 || resp.status === 422)
-        ) {
-          let droppedAny = false;
-          ['top_k', 'top_p', 'temperature', 'seed'].forEach((k) => {
-            if ((lowerErr.includes(k) || lowerErr.includes(k.replace('_', ''))) && !droppedOptions.has(k)) {
-              droppedOptions.add(k);
-              droppedAny = true;
-            }
-          });
-          if (
-            !droppedAny &&
-            (lowerErr.includes('provider.options') || lowerErr.includes('unrecognized') || lowerErr.includes('unknown field') || lowerErr.includes('additional properties') || lowerErr.includes('extra_forbidden'))
-          ) {
-            droppedOptions.add('__all__');
-            droppedAny = true;
-          }
-          if (droppedAny) {
-            aIdx -= 1;
-            continue;
-          }
-        }
 
         const isFormatRejection =
           (resp.status === 400 || resp.status === 415 || resp.status === 422) &&
@@ -2248,11 +2429,87 @@
             lowerErr.includes('pcm') ||
             lowerErr.includes('mp3') ||
             lowerErr.includes('codec') ||
-            lowerErr.includes('mime') ||
-            lowerErr.includes('unsupported')
+            lowerErr.includes('mime')
           );
 
-        if (!isFormatRejection || aIdx === attemptOrder.length - 1) {
+        // Gracefully drop unsupported optional keys if upstream rejects them (preserving instructions as long as possible)
+        if (
+          !isFormatRejection &&
+          paramDropRetries < MAX_PARAM_DROP_RETRIES &&
+          (resp.status === 400 || resp.status === 422)
+        ) {
+          let droppedAny = false;
+          const dropKey = (k) => {
+            if (!droppedOptions.has(k)) {
+              droppedOptions.add(k);
+              newlyDropped.add(k);
+              droppedAny = true;
+            }
+          };
+
+          if (Object.prototype.hasOwnProperty.call(payload, 'instructions') && (lowerErr.includes('instructions') || lowerErr.includes('instruction'))) {
+            dropKey('instructions');
+          }
+          if (Object.prototype.hasOwnProperty.call(payload, 'language') && (lowerErr.includes('language_code') || lowerErr.includes('language'))) {
+            dropKey('language');
+          }
+          ['top_k', 'top_p', 'temperature', 'seed'].forEach((k) => {
+            if (Object.prototype.hasOwnProperty.call(payload, k) && (lowerErr.includes(k) || lowerErr.includes(k.replace('_', '')))) {
+              dropKey(k);
+            }
+          });
+
+          const isGenericParamRejection =
+            lowerErr.includes('provider.options') ||
+            lowerErr.includes('unrecognized') ||
+            lowerErr.includes('unknown field') ||
+            lowerErr.includes('additional properties') ||
+            lowerErr.includes('extra_forbidden') ||
+            lowerErr.includes('invalid parameter') ||
+            lowerErr.includes('unsupported parameter') ||
+            (
+              !lowerErr.includes('voice') &&
+              !lowerErr.includes('model') &&
+              !lowerErr.includes('credit') &&
+              !lowerErr.includes('balance') &&
+              !lowerErr.includes('quota') &&
+              !lowerErr.includes('rate limit') &&
+              !lowerErr.includes('api key') &&
+              !lowerErr.includes('unauthorized')
+            );
+
+          if (!droppedAny && isGenericParamRejection) {
+            // Prioritized stepwise drop: language -> instructions -> sampling params
+            if (Object.prototype.hasOwnProperty.call(payload, 'language')) {
+              dropKey('language');
+            } else if (Object.prototype.hasOwnProperty.call(payload, 'instructions')) {
+              dropKey('instructions');
+            } else if (
+              samplingParams &&
+              !droppedOptions.has('__all_sampling__') &&
+              (
+                Object.prototype.hasOwnProperty.call(payload, 'temperature') ||
+                Object.prototype.hasOwnProperty.call(payload, 'top_p') ||
+                Object.prototype.hasOwnProperty.call(payload, 'top_k') ||
+                Object.prototype.hasOwnProperty.call(payload, 'seed')
+              )
+            ) {
+              dropKey('__all_sampling__');
+            }
+          }
+
+          if (droppedAny) {
+            paramDropRetries += 1;
+            aIdx -= 1;
+            continue;
+          }
+        }
+
+        const isUnsupportedFmtFallback =
+          isFormatRejection ||
+          ((resp.status === 400 || resp.status === 415 || resp.status === 422) && lowerErr.includes('unsupported'));
+
+        if (!isUnsupportedFmtFallback || aIdx === attemptOrder.length - 1) {
           throw new Error(`TTS error (${lastErrStatus}): ${lastErrDetail || 'synthesis failed'}`);
         }
       }
@@ -2688,6 +2945,7 @@
     const reqCfg = buildCurrentRequestConfig();
     const rawText = msg.role === 'user' ? (msg.text || '') : (msg.plainText || '');
     const cleaned = cleanTextForTts(rawText, reqCfg.ttsId);
+    reqCfg.messageLang = detectTtsLanguage(cleaned);
     const chunks = chunkTextForTts(cleaned, reqCfg.ttsId);
 
     if (chunks.length === 0) {
@@ -3346,12 +3604,14 @@
     const reqCfg = buildCurrentRequestConfig();
     const rawText = msg.role === 'user' ? (msg.text || '') : (msg.plainText || '');
     const cleaned = cleanTextForTts(rawText, reqCfg.ttsId);
+    reqCfg.messageLang = detectTtsLanguage(cleaned);
     const textChunks = chunkTextForTts(cleaned, reqCfg.ttsId);
     if (textChunks.length === 0) return { loadedChunks: [], totalChunks: 0 };
 
     const loaded = [];
     for (let i = 0; i < textChunks.length; i++) {
-      const cacheKey = `v5::${reqCfg.signature}::${textChunks[i]}`;
+      const chunkLang = detectTtsLanguage(textChunks[i], reqCfg.messageLang);
+      const cacheKey = buildTtsChunkCacheKey(reqCfg.signature, textChunks[i], chunkLang);
       const cached = await getTtsCachePersistent(cacheKey);
       if (cached) loaded.push(cached);
     }
