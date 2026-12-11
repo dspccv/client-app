@@ -2049,13 +2049,7 @@
     idbPut('ttsCache', record).then(() => pruneTtsCacheIdb());
   }
 
-  /* ---- Language Detection & Strict Anti-Translation TTS Directives (All Engines) ---- */
-  const TTS_ELEVEN_SUPPORTED_LANG_CODES = new Set([
-    'ar', 'bg', 'cs', 'da', 'de', 'el', 'en', 'es', 'fi', 'fil', 'fr', 'hi',
-    'hr', 'hu', 'id', 'it', 'ja', 'ko', 'ms', 'nl', 'no', 'pl', 'pt', 'ro',
-    'ru', 'sk', 'sv', 'ta', 'tr', 'uk', 'vi', 'zh'
-  ]);
-
+  /* ---- Language Detection & Strict Anti-Translation TTS Directives (Gemini Only) ---- */
   const ENGLISH_FUNCTION_WORD_RE = /\b(?:the|and|is|are|was|were|have|has|had|that|this|these|those|with|from|they|them|their|you|your|for|not|but|what|when|where|who|how|will|would|could|should|into|about|just|like|he|she|we|it)\b/i;
 
   const ttsUnsupportedParamsByModel = new Map();
@@ -2203,16 +2197,21 @@
     return parts.join(' ');
   }
 
-  function buildTtsChunkCacheKey(signature, chunkText, langInfo) {
-    const langTag = (langInfo && langInfo.code) ? langInfo.code : 'auto';
-    return `v6::${signature}::${langTag}::${chunkText}`;
+  function buildTtsChunkCacheKey(signature, chunkText, langInfo, isGemini) {
+    if (isGemini) {
+      const langTag = (langInfo && langInfo.code) ? langInfo.code : 'auto';
+      return `v7::${signature}::${langTag}::${chunkText}`;
+    }
+    return `v7::${signature}::${chunkText}`;
   }
 
   /* ---- Unified Provider Fetcher (ALWAYS generates clean speed=1.0 -> Canonical WAV) ---- */
   async function fetchTtsChunkCanonicalWav(chunkText, reqCfg, signal) {
     const { ttsId, voiceApiId, voiceId, samples, sampleTranscript, samplingParams, signature, messageLang } = reqCfg;
-    const chunkLang = detectTtsLanguage(chunkText, messageLang || null);
-    const cacheKey = buildTtsChunkCacheKey(signature, chunkText, chunkLang);
+    const prof = getTtsProfile(ttsId);
+    const isGemini = prof.provider === 'gemini';
+    const chunkLang = isGemini ? detectTtsLanguage(chunkText, messageLang || null) : null;
+    const cacheKey = buildTtsChunkCacheKey(signature, chunkText, chunkLang, isGemini);
     const cached = await getTtsCachePersistent(cacheKey);
     if (cached) return cached;
 
@@ -2222,10 +2221,9 @@
       throw abortErr;
     }
 
-    const prof = getTtsProfile(ttsId);
     const ttsModelMeta = TTS_MODELS.find((t) => t.id === ttsId) || TTS_MODELS[0];
-    const hasBracketTags = /\[[A-Za-z][A-Za-z0-9 ,/'_=-]{0,60}\]/.test(chunkText);
-    const ttsInstructions = buildTtsLanguageInstructions(chunkLang, hasBracketTags);
+    const hasBracketTags = isGemini && /\[[A-Za-z][A-Za-z0-9 ,/'_=-]{0,60}\]/.test(chunkText);
+    const ttsInstructions = isGemini ? buildTtsLanguageInstructions(chunkLang, hasBracketTags) : '';
     let resp;
     let fallbackPcmRate = prof.pcmRate || 24000;
     let usedFmt = prof.format || 'mp3';
@@ -2238,56 +2236,23 @@
       const url = `https://api.elevenlabs.io/v1/text-to-speech/${encodeURIComponent(voiceApiId)}?output_format=pcm_24000`;
       fallbackPcmRate = 24000;
       usedFmt = 'pcm';
-      const elUnsupported = getUnsupportedParamsSet(ttsId);
       const bodyObj = {
         text: chunkText,
         model_id: ELEVEN_BYOK_MODEL_ID
       };
-      if (
-        chunkLang &&
-        chunkLang.code &&
-        TTS_ELEVEN_SUPPORTED_LANG_CODES.has(chunkLang.code) &&
-        !(elUnsupported && elUnsupported.has('language_code'))
-      ) {
-        bodyObj.language_code = chunkLang.code;
-      }
       if (samplingParams && typeof samplingParams.seed === 'number') {
         bodyObj.seed = samplingParams.seed;
       }
-      const elHeaders = {
-        'Content-Type': 'application/json',
-        Accept: 'audio/pcm, audio/mpeg',
-        'xi-api-key': elKey
-      };
       resp = await fetch(url, {
         method: 'POST',
-        headers: elHeaders,
+        headers: {
+          'Content-Type': 'application/json',
+          Accept: 'audio/pcm, audio/mpeg',
+          'xi-api-key': elKey
+        },
         body: JSON.stringify(bodyObj),
         signal
       });
-
-      // Gracefully retry without language_code if active ElevenLabs model rejects it
-      if (!resp.ok && bodyObj.language_code && (resp.status === 400 || resp.status === 422)) {
-        const elErr = String(await parseResponseErrorText(resp) || '').toLowerCase();
-        if (
-          elErr.includes('language') ||
-          elErr.includes('extra_forbidden') ||
-          elErr.includes('unrecognized') ||
-          elErr.includes('not supported') ||
-          elErr.includes('invalid')
-        ) {
-          delete bodyObj.language_code;
-          resp = await fetch(url, {
-            method: 'POST',
-            headers: elHeaders,
-            body: JSON.stringify(bodyObj),
-            signal
-          });
-          if (resp.ok) {
-            markUnsupportedParams(ttsId, ['language_code']);
-          }
-        }
-      }
     } else {
       let url = `${OPENROUTER_API_BASE}/audio/speech`;
       let apiKey = (state.apiKeys.openrouter || '').trim();
@@ -2378,12 +2343,14 @@
           payload.voice = voiceApiId;
         }
 
-        // Send anti-translation / primary-language lock directive & language code (with graceful auto-drop if rejected)
-        if (ttsInstructions && !droppedOptions.has('instructions')) {
-          payload.instructions = ttsInstructions;
-        }
-        if (chunkLang && chunkLang.code && !droppedOptions.has('language')) {
-          payload.language = chunkLang.code;
+        // Send anti-translation / primary-language lock directive & language code strictly for Gemini TTS only
+        if (isGemini) {
+          if (ttsInstructions && !droppedOptions.has('instructions')) {
+            payload.instructions = ttsInstructions;
+          }
+          if (chunkLang && chunkLang.code && !droppedOptions.has('language')) {
+            payload.language = chunkLang.code;
+          }
         }
 
         // Send active sampling/seed params at top-level payload (with graceful auto-drop if rejected)
@@ -2945,7 +2912,7 @@
     const reqCfg = buildCurrentRequestConfig();
     const rawText = msg.role === 'user' ? (msg.text || '') : (msg.plainText || '');
     const cleaned = cleanTextForTts(rawText, reqCfg.ttsId);
-    reqCfg.messageLang = detectTtsLanguage(cleaned);
+    reqCfg.messageLang = getTtsProfile(reqCfg.ttsId).provider === 'gemini' ? detectTtsLanguage(cleaned) : null;
     const chunks = chunkTextForTts(cleaned, reqCfg.ttsId);
 
     if (chunks.length === 0) {
@@ -3604,14 +3571,15 @@
     const reqCfg = buildCurrentRequestConfig();
     const rawText = msg.role === 'user' ? (msg.text || '') : (msg.plainText || '');
     const cleaned = cleanTextForTts(rawText, reqCfg.ttsId);
-    reqCfg.messageLang = detectTtsLanguage(cleaned);
+    const isGemini = getTtsProfile(reqCfg.ttsId).provider === 'gemini';
+    reqCfg.messageLang = isGemini ? detectTtsLanguage(cleaned) : null;
     const textChunks = chunkTextForTts(cleaned, reqCfg.ttsId);
     if (textChunks.length === 0) return { loadedChunks: [], totalChunks: 0 };
 
     const loaded = [];
     for (let i = 0; i < textChunks.length; i++) {
-      const chunkLang = detectTtsLanguage(textChunks[i], reqCfg.messageLang);
-      const cacheKey = buildTtsChunkCacheKey(reqCfg.signature, textChunks[i], chunkLang);
+      const chunkLang = isGemini ? detectTtsLanguage(textChunks[i], reqCfg.messageLang) : null;
+      const cacheKey = buildTtsChunkCacheKey(reqCfg.signature, textChunks[i], chunkLang, isGemini);
       const cached = await getTtsCachePersistent(cacheKey);
       if (cached) loaded.push(cached);
     }
