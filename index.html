@@ -1015,8 +1015,74 @@
       word-break: break-word;
     }
 
-    .msg-user-card .msg-body {
+    .msg-user-card .msg-body,
+    .msg-note-card .msg-body {
       white-space: pre-wrap;
+    }
+
+    .msg-note-edit-ta {
+      width: 100%;
+      min-height: 72px;
+      max-height: 220px;
+      padding: 8px 10px;
+      border-radius: 11px;
+      background-color: #0b0c0f;
+      color: var(--text-input);
+      caret-color: var(--text-input);
+      font-family: var(--font-sans);
+      font-size: 16px !important;
+      line-height: 1.48;
+      resize: none;
+      overflow-y: auto;
+      -webkit-overflow-scrolling: touch;
+      display: block;
+    }
+
+    .chat-preview-feed .msg-note-edit-ta {
+      background-color: #131418;
+    }
+
+    .msg-note-edit-actions {
+      display: flex;
+      align-items: center;
+      justify-content: flex-end;
+      gap: 8px;
+      margin-top: 9px;
+    }
+
+    .msg-note-edit-btn {
+      height: 32px;
+      border-radius: var(--radius-pill);
+      font-size: 13px;
+      font-weight: 500;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      transition: opacity 0.12s ease, background-color 0.12s ease, transform 0.1s ease;
+    }
+
+    .msg-note-edit-btn:active {
+      transform: scale(0.96);
+    }
+
+    .msg-note-edit-btn.is-cancel {
+      padding: 0 13px;
+      background-color: var(--surface-composer);
+      color: var(--menu-text);
+    }
+
+    .msg-note-edit-btn.is-cancel:active {
+      background-color: var(--composer-btn);
+    }
+
+    .msg-note-edit-btn.is-save {
+      padding: 0 14px;
+      background-color: var(--save-bg);
+      color: var(--save-fg);
+    }
+
+    .msg-note-edit-btn.is-save:active {
+      opacity: 0.85;
     }
 
     .ai-content {
@@ -1349,7 +1415,7 @@
       top: 0;
       left: 0;
       right: 0;
-      bottom: calc(var(--voice-close-bottom) + var(--voice-close-size) * 2.5);
+      bottom: calc(var(--voice-close-bottom) + var(--voice-close-size) * 2.15);
       z-index: 6;
       background-color: var(--menu-dark);
       border-radius: 0 0 24px 24px;
@@ -1381,6 +1447,10 @@
 
     .chat-preview-panel.is-kb-open {
       transition: none;
+    }
+
+    .chat-preview-panel.is-inline-editing .chat-preview-composer {
+      display: none;
     }
 
     .chat-preview-header {
@@ -1452,13 +1522,13 @@
     .preview-msg-actions {
       display: flex;
       align-items: center;
-      gap: 12px;
+      gap: 18px;
     }
 
     .preview-msg-icon-btn {
-      width: 26px;
-      height: 26px;
-      border-radius: 7px;
+      width: 30px;
+      height: 28px;
+      border-radius: 8px;
       color: var(--text-dim);
       display: inline-flex;
       align-items: center;
@@ -1490,10 +1560,10 @@
       position: relative;
       flex-shrink: 0;
       background-color: var(--menu-dark);
-      padding: 8px 16px 14px;
+      padding: 10px 16px 14px;
       display: flex;
       flex-direction: column;
-      gap: 4px;
+      gap: 8px;
     }
 
     .chat-preview-composer::before {
@@ -1649,10 +1719,10 @@
     }
 
     .chat-preview-mode-actions {
-      margin-top: 8px;
+      margin-top: 16px;
       display: flex;
       flex-direction: column;
-      gap: 9px;
+      gap: 10px;
       width: 100%;
     }
 
@@ -1676,11 +1746,6 @@
       align-items: center;
       justify-content: center;
       transition: background-color 0.14s ease, color 0.14s ease, transform 0.1s ease;
-    }
-
-    .chat-preview-mode-btn.is-primary {
-      background-color: #252832;
-      color: #e6e8ef;
     }
 
     .chat-preview-mode-btn::before {
@@ -1715,11 +1780,6 @@
       transform: scale(0.985);
     }
 
-    .chat-preview-mode-btn.is-primary:active {
-      background-color: #2f3340;
-      color: #ffffff;
-    }
-
     .chat-preview-empty {
       margin: auto 0;
       padding: 20px 12px;
@@ -1745,11 +1805,17 @@
       font-size: 17px;
       line-height: 1.5;
       font-variation-settings: "opsz" 17;
+      color: #bec2ca;
+    }
+
+    .chat-preview-feed .ai-content strong {
+      color: #d0d3db;
     }
 
     .chat-preview-feed .msg-body code {
       font-size: 15px;
       background-color: #0e0f12;
+      color: #b5b9c1;
     }
 
     .chat-preview-feed .code-block-wrap {
@@ -8643,8 +8709,8 @@
             </div>
           </div>
           <div class="chat-preview-mode-actions" id="chatPreviewModeActions">
+            <button class="chat-preview-mode-btn" id="chatPreviewActivateBtn" type="button">Set as Active Chat</button>
             <button class="chat-preview-mode-btn" id="chatPreviewExitBtn" type="button">Exit Note Mode</button>
-            <button class="chat-preview-mode-btn is-primary" id="chatPreviewActivateBtn" type="button">Set as Active Chat</button>
           </div>
         </div>
       </section>

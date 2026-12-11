@@ -2059,37 +2059,47 @@
       const isNote = isNoteMessage(msg);
 
       if (msg.role === 'user') {
-        const isEditingThis = !isNote && state.editingMsgId === msg.id;
+        const isEditingThis = state.editingMsgId === msg.id;
         const card = document.createElement('div');
         card.className = `${isNote ? 'msg-note-card' : 'msg-user-card'}${!isEditingThis && msg.collapsed ? ' collapsed' : ''}`;
 
         if (isEditingThis) {
           card.classList.add('is-editing');
-          card.style.width = '100%';
-          card.style.maxWidth = '100%';
+          if (!isNote) {
+            card.style.width = '100%';
+            card.style.maxWidth = '100%';
+          } else {
+            const noteLbl = document.createElement('span');
+            noteLbl.className = 'msg-note-label';
+            noteLbl.setAttribute('aria-hidden', 'true');
+            noteLbl.textContent = 'Note';
+            card.appendChild(noteLbl);
+          }
 
           const editTa = document.createElement('textarea');
-          editTa.className = 'msg-edit-ta';
+          editTa.className = isNote ? 'msg-edit-ta msg-note-edit-ta' : 'msg-edit-ta';
           editTa.value = state.editingMsgDraft;
           editTa.rows = 2;
-          editTa.setAttribute('aria-label', 'Edit message');
-          editTa.style.cssText = [
-            'width:100%',
-            'min-height:64px',
-            'max-height:220px',
-            'padding:9px 11px',
-            'border-radius:12px',
-            'background-color:var(--menu-dark)',
-            'color:var(--text-input)',
-            'caret-color:var(--text-input)',
-            'font-family:var(--font-sans)',
-            'font-size:16px',
-            'line-height:1.45',
-            'resize:none',
-            'overflow-y:auto',
-            '-webkit-overflow-scrolling:touch',
-            'display:block'
-          ].join(';');
+          editTa.setAttribute('aria-label', isNote ? 'Edit note' : 'Edit message');
+          if (!isNote) {
+            editTa.style.cssText = [
+              'width:100%',
+              'min-height:64px',
+              'max-height:220px',
+              'padding:9px 11px',
+              'border-radius:12px',
+              'background-color:var(--menu-dark)',
+              'color:var(--text-input)',
+              'caret-color:var(--text-input)',
+              'font-family:var(--font-sans)',
+              'font-size:16px',
+              'line-height:1.45',
+              'resize:none',
+              'overflow-y:auto',
+              '-webkit-overflow-scrolling:touch',
+              'display:block'
+            ].join(';');
+          }
 
           editTa._userInteracted = false;
           let lastEditDraftLen = editTa.value.length;
@@ -2100,6 +2110,7 @@
           editTa.addEventListener('pointerdown', markEditInteracted, { passive: true });
           editTa.addEventListener('touchstart', markEditInteracted, { passive: true });
 
+          const minEditH = isNote ? 72 : 64;
           const autoGrowEditTa = () => {
             const maxH = parseFloat(editTa.style.maxHeight) || 220;
             const prevH = editTa.offsetHeight;
@@ -2112,7 +2123,7 @@
             }
             const prevScroll = editTa._userInteracted ? editTa.scrollTop : 0;
             editTa.style.height = 'auto';
-            const nextH = Math.max(64, Math.min(editTa.scrollHeight, maxH));
+            const nextH = Math.max(minEditH, Math.min(editTa.scrollHeight, maxH));
             editTa.style.height = `${nextH}px`;
             editTa.scrollTop = prevScroll;
             return Math.abs(nextH - prevH) >= 1;
@@ -2133,41 +2144,61 @@
               APP.chat.cancelEdit();
             } else if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
               e.preventDefault();
-              APP.chat.submitEdit(msg.id);
+              if (isNote) submitMainNoteEdit(chat, msg.id);
+              else APP.chat.submitEdit(msg.id);
             }
           });
 
           const btnBar = document.createElement('div');
-          btnBar.className = 'msg-edit-actions';
-          btnBar.style.cssText = 'display:flex;justify-content:flex-end;gap:8px;margin-top:9px;';
+          btnBar.className = isNote ? 'msg-edit-actions msg-note-edit-actions' : 'msg-edit-actions';
+          if (!isNote) {
+            btnBar.style.cssText = 'display:flex;justify-content:flex-end;gap:8px;margin-top:9px;';
+          }
 
           const cancelBtn = document.createElement('button');
           cancelBtn.type = 'button';
           cancelBtn.textContent = 'Cancel';
-          cancelBtn.style.cssText = [
-            'height:34px',
-            'padding:0 13px',
-            'border-radius:9999px',
-            'background-color:var(--surface-composer)',
-            'color:var(--menu-text)',
-            'font-size:13px',
-            'font-weight:500'
-          ].join(';');
-          cancelBtn.addEventListener('click', () => APP.chat.cancelEdit());
+          if (isNote) {
+            cancelBtn.className = 'msg-note-edit-btn is-cancel';
+            cancelBtn.addEventListener('pointerdown', (e) => e.preventDefault());
+          } else {
+            cancelBtn.style.cssText = [
+              'height:34px',
+              'padding:0 13px',
+              'border-radius:9999px',
+              'background-color:var(--surface-composer)',
+              'color:var(--menu-text)',
+              'font-size:13px',
+              'font-weight:500'
+            ].join(';');
+          }
+          cancelBtn.addEventListener('click', (e) => {
+            e.stopPropagation();
+            APP.chat.cancelEdit();
+          });
 
           const submitBtn = document.createElement('button');
           submitBtn.type = 'button';
-          submitBtn.textContent = 'Send';
-          submitBtn.style.cssText = [
-            'height:34px',
-            'padding:0 14px',
-            'border-radius:9999px',
-            'background-color:var(--save-bg)',
-            'color:var(--save-fg)',
-            'font-size:13px',
-            'font-weight:500'
-          ].join(';');
-          submitBtn.addEventListener('click', () => APP.chat.submitEdit(msg.id));
+          submitBtn.textContent = isNote ? 'Save' : 'Send';
+          if (isNote) {
+            submitBtn.className = 'msg-note-edit-btn is-save';
+            submitBtn.addEventListener('pointerdown', (e) => e.preventDefault());
+          } else {
+            submitBtn.style.cssText = [
+              'height:34px',
+              'padding:0 14px',
+              'border-radius:9999px',
+              'background-color:var(--save-bg)',
+              'color:var(--save-fg)',
+              'font-size:13px',
+              'font-weight:500'
+            ].join(';');
+          }
+          submitBtn.addEventListener('click', (e) => {
+            e.stopPropagation();
+            if (isNote) submitMainNoteEdit(chat, msg.id);
+            else APP.chat.submitEdit(msg.id);
+          });
 
           btnBar.appendChild(cancelBtn);
           btnBar.appendChild(submitBtn);
@@ -2244,13 +2275,8 @@
 
           if (hasText) {
             const textEl = document.createElement('div');
-            if (isNote) {
-              textEl.className = 'msg-body ai-content';
-              textEl.innerHTML = renderMarkdownToHtml(msg.text, false);
-            } else {
-              textEl.className = 'msg-body';
-              textEl.textContent = msg.text;
-            }
+            textEl.className = 'msg-body';
+            textEl.textContent = msg.text;
             userCollapsible.appendChild(textEl);
           }
 
@@ -2515,19 +2541,19 @@
 
       if (msg.role === 'user') {
         const editBtn = document.createElement('button');
-        editBtn.className = `msg-icon-btn${!isNote && state.editingMsgId === msg.id ? ' active' : ''}`;
+        editBtn.className = `msg-icon-btn${state.editingMsgId === msg.id ? ' active' : ''}`;
         editBtn.dataset.editToggleMsg = msg.id;
         editBtn.setAttribute('aria-label', isNote ? 'Edit note' : 'Edit message');
         editBtn.innerHTML = ICONS.editPencil;
         editBtn.addEventListener('click', (e) => {
           e.stopPropagation();
           if (state.micState !== 'idle') return;
-          if (isNote) {
-            editNoteMessage(chat, msg);
-            return;
-          }
           if (state.editingMsgId === msg.id) {
             APP.chat.cancelEdit();
+            return;
+          }
+          if (isNote) {
+            startMainNoteEdit(msg);
           } else {
             APP.chat.startEdit(msg.id);
           }
@@ -2704,6 +2730,8 @@
   const PREVIEW_INPUT_MAX_H = 164; // 7 lines * 22px + 10px vertical padding
 
   let previewChatId = null;
+  let previewEditingMsgId = null;
+  let previewEditingDraft = '';
   let previewInputExpanded = false;
   let previewCopyFeedbackTimer = null;
   let previewBasePadBottom = 14;
@@ -2753,8 +2781,9 @@
   }
 
   function blurPreviewInput() {
-    if (chatPreviewInput && document.activeElement === chatPreviewInput) {
-      try { chatPreviewInput.blur(); } catch (_) {}
+    const ae = document.activeElement;
+    if (ae && chatPreviewPanel && chatPreviewPanel.contains(ae) && typeof ae.blur === 'function') {
+      try { ae.blur(); } catch (_) {}
     }
   }
 
@@ -3049,7 +3078,7 @@
   }
 
   function alignPreviewTop(opts = null) {
-    if (!chatPreviewFeed || !isPreviewOpen() || previewTouching) return;
+    if (!chatPreviewFeed || !isPreviewOpen() || previewTouching || previewEditingMsgId) return;
     const animate = Boolean(opts && opts.animate);
     const preferDown = Boolean(opts && opts.preferDown);
 
@@ -3205,10 +3234,10 @@
       clearTimeout(previewSnapTimer);
       previewSnapTimer = null;
     }
-    if (!isPreviewOpen() || previewTouching) return;
+    if (!isPreviewOpen() || previewTouching || previewEditingMsgId) return;
     previewSnapTimer = setTimeout(() => {
       previewSnapTimer = null;
-      if (!isPreviewOpen() || previewTouching || previewSnapAnimating) return;
+      if (!isPreviewOpen() || previewTouching || previewSnapAnimating || previewEditingMsgId) return;
       alignPreviewTop({ animate: true, preferDown: false });
     }, delayMs);
   }
@@ -3218,51 +3247,129 @@
     return state.chats.find((c) => c && c.id === chatId) || null;
   }
 
-  async function editNoteMessage(chat, msg) {
-    if (state.micState !== 'idle' || !chat || !msg) return false;
-    if (!APP.modal || typeof APP.modal.openTextEditor !== 'function') return false;
+  function startMainNoteEdit(msg) {
+    if (state.micState !== 'idle' || !msg || !msg.id) return false;
+    if (APP.ui) APP.ui.closePopover();
+    state.editingMsgId = msg.id;
+    state.editingMsgDraft = msg.text || '';
+    renderFeed(false);
+    return true;
+  }
+
+  function submitMainNoteEdit(chat, msgId) {
+    if (state.micState !== 'idle' || !chat || !Array.isArray(chat.messages)) return false;
+    const msg = chat.messages.find((m) => m && m.id === msgId);
+    if (!msg) return false;
+    const raw = typeof state.editingMsgDraft === 'string' ? state.editingMsgDraft : '';
+    const nextText = raw.trim();
+    if (!nextText) {
+      showToast('Note cannot be empty');
+      return false;
+    }
+
+    const changed = nextText !== (msg.text || '');
+    state.editingMsgId = null;
+    state.editingMsgDraft = '';
+    if (document.activeElement && chatFeed && chatFeed.contains(document.activeElement)) {
+      try { document.activeElement.blur(); } catch (_) {}
+    }
+
+    if (changed) {
+      msg.text = nextText;
+      chat.updatedAt = Date.now();
+      persistChat(chat);
+    }
+
+    renderFeed(false);
+    if (isPreviewOpen() && previewChatId === chat.id) {
+      renderPreviewMessages(chat, { preserveScroll: true });
+    }
+    if (changed) {
+      if (APP.history && typeof APP.history.renderChatList === 'function') {
+        APP.history.renderChatList();
+      }
+      showToast('Note updated');
+    }
+    if (APP.ui && typeof APP.ui.syncViewport === 'function') {
+      APP.ui.syncViewport();
+    }
+    return true;
+  }
+
+  function clearPreviewNoteEditState() {
+    previewEditingMsgId = null;
+    previewEditingDraft = '';
+    if (chatPreviewPanel) {
+      chatPreviewPanel.classList.remove('is-inline-editing');
+    }
+  }
+
+  function startPreviewNoteEdit(msg) {
+    if (state.micState !== 'idle' || !isPreviewOpen() || !previewChatId || !msg || !msg.id) return false;
+    const chat = findChatForPreview(previewChatId);
+    if (!chat) return false;
+    blurPreviewInput();
+    cancelPreviewSnap();
+    previewEditingMsgId = msg.id;
+    previewEditingDraft = msg.text || '';
+    if (chatPreviewPanel) {
+      chatPreviewPanel.classList.add('is-inline-editing');
+    }
+    renderPreviewMessages(chat, { preserveScroll: true });
+    return true;
+  }
+
+  function cancelPreviewNoteEdit() {
+    if (!previewEditingMsgId) return false;
+    clearPreviewNoteEditState();
+    blurPreviewInput();
+    const chat = previewChatId ? findChatForPreview(previewChatId) : null;
+    if (chat && isPreviewOpen()) {
+      renderPreviewMessages(chat, { preserveScroll: true });
+    }
+    if (APP.ui && typeof APP.ui.syncViewport === 'function') {
+      APP.ui.syncViewport();
+    }
+    return true;
+  }
+
+  function submitPreviewNoteEdit(msgId) {
+    if (state.micState !== 'idle' || !isPreviewOpen() || !previewChatId) return false;
+    const chat = findChatForPreview(previewChatId);
+    if (!chat || !Array.isArray(chat.messages)) return false;
+    const msg = chat.messages.find((m) => m && m.id === msgId);
+    if (!msg) return false;
+
+    const raw = typeof previewEditingDraft === 'string' ? previewEditingDraft : '';
+    const nextText = raw.trim();
+    if (!nextText) {
+      showToast('Note cannot be empty');
+      return false;
+    }
+
+    const changed = nextText !== (msg.text || '');
+    clearPreviewNoteEditState();
     blurPreviewInput();
 
-    const targetChatId = chat.id;
-    const targetMsgId = msg.id;
-    const result = await APP.modal.openTextEditor({
-      title: 'Edit Note',
-      value: msg.text || '',
-      placeholder: 'Write a note...',
-      multiline: true,
-      trim: true,
-      allowEmpty: false,
-      confirmSave: true
-    });
-
-    if (typeof result !== 'string') return false;
-    const nextText = result.trim();
-    if (!nextText) return false;
-
-    const liveChat = findChatForPreview(targetChatId) || chat;
-    if (!liveChat || !Array.isArray(liveChat.messages)) return false;
-    const liveMsg = targetMsgId
-      ? liveChat.messages.find((m) => m && m.id === targetMsgId)
-      : msg;
-    if (!liveMsg || nextText === (liveMsg.text || '')) return false;
-
-    liveMsg.text = nextText;
-    liveChat.updatedAt = Date.now();
-    persistChat(liveChat);
-
-    if (liveChat.id === state.activeChatId) {
-      renderFeed(false);
+    if (changed) {
+      msg.text = nextText;
+      chat.updatedAt = Date.now();
+      persistChat(chat);
     }
-    if (isPreviewOpen() && previewChatId === liveChat.id) {
-      renderPreviewMessages(liveChat, { preserveScroll: true });
-      if (!previewTouching) {
-        alignPreviewTop({ animate: false, preferDown: false });
+
+    renderPreviewMessages(chat, { preserveScroll: true });
+    if (changed) {
+      if (chat.id === state.activeChatId) {
+        renderFeed(false);
       }
+      if (APP.history && typeof APP.history.renderChatList === 'function') {
+        APP.history.renderChatList();
+      }
+      showToast('Note updated');
     }
-    if (APP.history && typeof APP.history.renderChatList === 'function') {
-      APP.history.renderChatList();
+    if (APP.ui && typeof APP.ui.syncViewport === 'function') {
+      APP.ui.syncViewport();
     }
-    showToast('Note updated');
     return true;
   }
 
@@ -3317,6 +3424,9 @@
     if (!removedMsg) return;
 
     const removedId = removedMsg.id;
+    if (removedId && previewEditingMsgId === removedId) {
+      clearPreviewNoteEditState();
+    }
     if (state.activeChatId === chat.id && removedId) {
       if (state.openInfoMsgId === removedId && APP.ui) {
         APP.ui.closePopover();
@@ -3358,6 +3468,10 @@
 
     const text = chatPreviewInput.value.trim();
     if (!text) return;
+
+    if (previewEditingMsgId) {
+      clearPreviewNoteEditState();
+    }
 
     if (!Array.isArray(chat.messages)) {
       chat.messages = [];
@@ -3425,6 +3539,9 @@
     }
 
     const frag = document.createDocumentFragment();
+    let pendingPreviewEditTa = null;
+    let pendingPreviewEditAutoGrow = null;
+    let pendingPreviewEditCard = null;
 
     msgs.forEach((msg, msgIdx) => {
       if (!msg) return;
@@ -3433,11 +3550,108 @@
       block.dataset.previewMsgId = msg.id || '';
 
       const isNote = isNoteMessage(msg);
+      const isEditingPreviewNote = Boolean(isNote && previewEditingMsgId && previewEditingMsgId === msg.id);
 
       if (msg.role === 'user') {
         const card = document.createElement('div');
-        card.className = isNote ? 'msg-note-card' : 'msg-user-card';
+        card.className = isNote
+          ? `msg-note-card${isEditingPreviewNote ? ' is-editing' : ''}`
+          : 'msg-user-card';
 
+        if (isEditingPreviewNote) {
+          const noteLbl = document.createElement('span');
+          noteLbl.className = 'msg-note-label';
+          noteLbl.setAttribute('aria-hidden', 'true');
+          noteLbl.textContent = 'Note';
+          card.appendChild(noteLbl);
+
+          const editTa = document.createElement('textarea');
+          editTa.className = 'msg-note-edit-ta';
+          editTa.value = previewEditingDraft;
+          editTa.rows = 2;
+          editTa.setAttribute('aria-label', 'Edit note');
+
+          editTa._userInteracted = false;
+          let lastDraftLen = editTa.value.length;
+
+          const markInteracted = () => {
+            editTa._userInteracted = true;
+          };
+          editTa.addEventListener('pointerdown', markInteracted, { passive: true });
+          editTa.addEventListener('touchstart', markInteracted, { passive: true });
+
+          const autoGrowNoteTa = () => {
+            const maxH = parseFloat(editTa.style.maxHeight) || 220;
+            const prevH = editTa.offsetHeight;
+            const curLen = editTa.value.length;
+            const shrinking = curLen < lastDraftLen;
+            lastDraftLen = curLen;
+
+            if (!shrinking && prevH >= maxH - 1 && editTa.scrollHeight > maxH + 1) {
+              return false;
+            }
+            const prevScroll = editTa._userInteracted ? editTa.scrollTop : 0;
+            editTa.style.height = 'auto';
+            const nextH = Math.max(72, Math.min(editTa.scrollHeight, maxH));
+            editTa.style.height = `${nextH}px`;
+            editTa.scrollTop = prevScroll;
+            return Math.abs(nextH - prevH) >= 1;
+          };
+
+          editTa.addEventListener('input', () => {
+            editTa._userInteracted = true;
+            previewEditingDraft = editTa.value;
+            const grew = autoGrowNoteTa();
+            if (grew && APP.ui && typeof APP.ui.syncViewport === 'function') {
+              APP.ui.syncViewport();
+            }
+          });
+
+          editTa.addEventListener('keydown', (e) => {
+            editTa._userInteracted = true;
+            e.stopPropagation();
+            if (e.key === 'Escape') {
+              e.preventDefault();
+              cancelPreviewNoteEdit();
+            } else if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
+              e.preventDefault();
+              submitPreviewNoteEdit(msg.id);
+            }
+          });
+
+          const btnBar = document.createElement('div');
+          btnBar.className = 'msg-note-edit-actions';
+
+          const cancelBtn = document.createElement('button');
+          cancelBtn.type = 'button';
+          cancelBtn.className = 'msg-note-edit-btn is-cancel';
+          cancelBtn.textContent = 'Cancel';
+          cancelBtn.addEventListener('pointerdown', (e) => e.preventDefault());
+          cancelBtn.addEventListener('click', (e) => {
+            e.stopPropagation();
+            cancelPreviewNoteEdit();
+          });
+
+          const saveBtn = document.createElement('button');
+          saveBtn.type = 'button';
+          saveBtn.className = 'msg-note-edit-btn is-save';
+          saveBtn.textContent = 'Save';
+          saveBtn.addEventListener('pointerdown', (e) => e.preventDefault());
+          saveBtn.addEventListener('click', (e) => {
+            e.stopPropagation();
+            submitPreviewNoteEdit(msg.id);
+          });
+
+          btnBar.appendChild(cancelBtn);
+          btnBar.appendChild(saveBtn);
+          card.appendChild(editTa);
+          card.appendChild(btnBar);
+          block.appendChild(card);
+
+          pendingPreviewEditTa = editTa;
+          pendingPreviewEditAutoGrow = autoGrowNoteTa;
+          pendingPreviewEditCard = card;
+        } else {
         const hasAtts = Array.isArray(msg.attachments) && msg.attachments.length > 0;
         const hasText = Boolean(msg.text && msg.text.trim());
 
@@ -3503,18 +3717,14 @@
 
         if (hasText) {
           const textEl = document.createElement('div');
-          if (isNote) {
-            textEl.className = 'msg-body ai-content';
-            textEl.innerHTML = renderMarkdownToHtml(msg.text, false);
-          } else {
-            textEl.className = 'msg-body';
-            textEl.textContent = msg.text;
-          }
+          textEl.className = 'msg-body';
+          textEl.textContent = msg.text;
           card.appendChild(textEl);
         }
 
         if (card.childElementCount > 0) {
           block.appendChild(card);
+        }
         }
       } else {
         if (msg.liveThinking) {
@@ -3632,12 +3842,13 @@
         if (isNote) {
           const editBtn = document.createElement('button');
           editBtn.type = 'button';
-          editBtn.className = 'preview-msg-icon-btn';
+          editBtn.className = `preview-msg-icon-btn${isEditingPreviewNote ? ' active' : ''}`;
           editBtn.setAttribute('aria-label', 'Edit note');
           editBtn.innerHTML = ICONS.editPencil;
           editBtn.addEventListener('click', (e) => {
             e.stopPropagation();
-            editNoteMessage(chat, msg);
+            if (isEditingPreviewNote) cancelPreviewNoteEdit();
+            else startPreviewNoteEdit(msg);
           });
           actions.appendChild(editBtn);
         }
@@ -3668,10 +3879,33 @@
         !msgs[0].liveThinking;
       chatPreviewFeed.scrollTop = isOpeningAssistantPost ? 0 : maxScroll;
     }
+
+    if (pendingPreviewEditTa && pendingPreviewEditTa.isConnected) {
+      if (pendingPreviewEditAutoGrow) pendingPreviewEditAutoGrow();
+      try { pendingPreviewEditTa.focus({ preventScroll: true }); } catch (_) { pendingPreviewEditTa.focus(); }
+      const overflows = pendingPreviewEditTa.scrollHeight > pendingPreviewEditTa.clientHeight + 2;
+      const caretPos = overflows ? 0 : pendingPreviewEditTa.value.length;
+      try { pendingPreviewEditTa.setSelectionRange(caretPos, caretPos); } catch (_) {}
+      pendingPreviewEditTa.scrollTop = 0;
+
+      if (pendingPreviewEditCard) {
+        const feedRect = chatPreviewFeed.getBoundingClientRect();
+        const cardRect = pendingPreviewEditCard.getBoundingClientRect();
+        if (cardRect.bottom > feedRect.bottom - 8) {
+          chatPreviewFeed.scrollTop += Math.ceil(cardRect.bottom - feedRect.bottom + 12);
+        } else if (cardRect.top < feedRect.top + 8) {
+          chatPreviewFeed.scrollTop -= Math.ceil(feedRect.top - cardRect.top + 12);
+        }
+      }
+      if (APP.ui && typeof APP.ui.syncViewport === 'function') {
+        APP.ui.syncViewport();
+      }
+    }
   }
 
   function closePreview() {
     const wasOpen = Boolean(previewChatId || (chatPreviewPanel && chatPreviewPanel.classList.contains('open')));
+    clearPreviewNoteEditState();
     blurPreviewInput();
     previewChatId = null;
     previewTouching = false;
@@ -3711,6 +3945,7 @@
     previewTouching = false;
 
     if (!isSameChat) {
+      clearPreviewNoteEditState();
       blurPreviewInput();
       resetPreviewInput();
     } else {
@@ -3753,6 +3988,7 @@
 
   function openPreviewedChat() {
     if (state.micState !== 'idle' || !previewChatId) return false;
+    clearPreviewNoteEditState();
     blurPreviewInput();
     const targetId = previewChatId;
     if (targetId === state.activeChatId) {
@@ -4104,6 +4340,8 @@
     openPreviewedChat,
     closePreview,
     isPreviewOpen,
+    isPreviewEditing: () => Boolean(previewEditingMsgId),
+    cancelPreviewEdit: cancelPreviewNoteEdit,
     getPreviewChatId,
     refreshPreview
   };

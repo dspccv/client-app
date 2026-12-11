@@ -333,6 +333,17 @@
         chatPreviewInputEl.classList.remove('is-scrollable');
       }
     }
+    if (chatPreviewPanelEl) {
+      const previewEditTa = chatPreviewPanelEl.querySelector('.msg-note-card.is-editing .msg-note-edit-ta');
+      if (previewEditTa && previewEditTa.style.maxHeight && parseFloat(previewEditTa.style.maxHeight) < 219) {
+        previewEditTa.style.maxHeight = '220px';
+        if (previewEditTa.scrollHeight > previewEditTa.offsetHeight + 2) {
+          const prevScroll = previewEditTa._userInteracted ? previewEditTa.scrollTop : 0;
+          previewEditTa.style.height = `${Math.max(72, Math.min(previewEditTa.scrollHeight, 220))}px`;
+          previewEditTa.scrollTop = prevScroll;
+        }
+      }
+    }
   }
 
   function clearKeyboardOverlayAdjustments() {
@@ -363,12 +374,13 @@
     if (historyDrawerEl) historyDrawerEl.style.paddingBottom = '';
     resetPreviewPanelKeyboardLayout();
 
-    const openEditTa = chatFeed.querySelector('.msg-user-card.is-editing .msg-edit-ta');
+    const openEditTa = chatFeed.querySelector('.msg-user-card.is-editing .msg-edit-ta, .msg-note-card.is-editing .msg-edit-ta');
     if (openEditTa && openEditTa.style.maxHeight && parseFloat(openEditTa.style.maxHeight) < 219) {
+      const minH = openEditTa.classList.contains('msg-note-edit-ta') ? 72 : 64;
       openEditTa.style.maxHeight = '220px';
       if (openEditTa.scrollHeight > openEditTa.offsetHeight + 2) {
         const prevScroll = openEditTa._userInteracted ? openEditTa.scrollTop : 0;
-        openEditTa.style.height = `${Math.max(64, Math.min(openEditTa.scrollHeight, 220))}px`;
+        openEditTa.style.height = `${Math.max(minH, Math.min(openEditTa.scrollHeight, 220))}px`;
         openEditTa.scrollTop = prevScroll;
       }
     }
@@ -608,8 +620,8 @@
           const modeActionsEl = chatPreviewPanelEl.querySelector('.chat-preview-mode-actions');
           const hdrH = hdrEl ? Math.ceil(hdrEl.getBoundingClientRect().height) : 74;
           const tbH = tbEl ? Math.ceil(tbEl.getBoundingClientRect().height) : 28;
-          const modeActionsH = modeActionsEl ? Math.ceil(modeActionsEl.getBoundingClientRect().height) + 8 : 0;
-          const maxTaH = Math.max(54, Math.min(164, Math.floor(availH - (hdrH + tbH + modeActionsH + 124))));
+          const modeActionsH = modeActionsEl ? Math.ceil(modeActionsEl.getBoundingClientRect().height) + 16 : 0;
+          const maxTaH = Math.max(54, Math.min(164, Math.floor(availH - (hdrH + tbH + modeActionsH + 136))));
           const prevMaxH = parseFloat(chatPreviewInputEl.style.maxHeight) || 164;
           if (Math.abs(prevMaxH - maxTaH) >= 2) {
             chatPreviewInputEl.style.maxHeight = `${maxTaH}px`;
@@ -621,6 +633,30 @@
             const nextH = Math.max(32, Math.min(chatPreviewInputEl.scrollHeight, maxTaH));
             chatPreviewInputEl.style.height = `${nextH}px`;
             chatPreviewInputEl.classList.toggle('is-scrollable', chatPreviewInputEl.scrollHeight > maxTaH + 1);
+          }
+        } else if (activeEl && activeEl.tagName === 'TEXTAREA') {
+          const previewFeedEl = chatPreviewPanelEl.querySelector('.chat-preview-feed');
+          const editCard = activeEl.closest ? activeEl.closest('.msg-note-card.is-editing') : null;
+          if (previewFeedEl && editCard) {
+            const feedRect = previewFeedEl.getBoundingClientRect();
+            const btnBar = editCard.querySelector('.msg-note-edit-actions');
+            const lblEl = editCard.querySelector('.msg-note-label');
+            const btnBarH = btnBar ? Math.ceil(btnBar.getBoundingClientRect().height + 10) : 42;
+            const lblH = lblEl ? Math.ceil(lblEl.getBoundingClientRect().height + 6) : 16;
+            const cardCs = window.getComputedStyle(editCard);
+            const cardPadV = (parseFloat(cardCs.paddingTop) || 10) + (parseFloat(cardCs.paddingBottom) || 12);
+            const availCardH = Math.max(120, Math.floor(feedRect.height - 20));
+            const maxTaH = Math.max(72, Math.min(220, Math.floor(availCardH - btnBarH - lblH - cardPadV)));
+            const prevMaxH = parseFloat(activeEl.style.maxHeight) || 220;
+            if (Math.abs(prevMaxH - maxTaH) >= 2) {
+              activeEl.style.maxHeight = `${maxTaH}px`;
+            }
+            if (activeEl.offsetHeight > maxTaH + 1) {
+              const prevScroll = activeEl._userInteracted ? activeEl.scrollTop : 0;
+              activeEl.style.height = `${maxTaH}px`;
+              activeEl.scrollTop = prevScroll;
+            }
+            scrollContainerToRevealEl(previewFeedEl, editCard, Math.ceil(feedRect.top) + 8, Math.floor(feedRect.bottom) - 8);
           }
         }
       } else if (inHistoryDrawer) {
@@ -642,7 +678,7 @@
           chatFeed.style.paddingBottom = `${targetPad}px`;
         }
 
-        const editCard = activeEl && activeEl.closest ? activeEl.closest('.msg-user-card') : null;
+        const editCard = activeEl && activeEl.closest ? activeEl.closest('.msg-user-card, .msg-note-card') : null;
         const revealTarget = editCard || activeEl;
         const feedRect = chatFeed.getBoundingClientRect();
         const feedSafeTop = Math.max(safeTop + 6, Math.ceil(feedRect.top) + 8);
@@ -650,11 +686,14 @@
 
         if (editCard && activeEl.tagName === 'TEXTAREA') {
           const btnBar = editCard.querySelector('.msg-edit-actions');
+          const lblEl = editCard.querySelector('.msg-note-label');
           const btnBarH = btnBar ? Math.ceil(btnBar.getBoundingClientRect().height + 10) : 44;
+          const lblH = lblEl ? Math.ceil(lblEl.getBoundingClientRect().height + 6) : 0;
           const cardCs = window.getComputedStyle(editCard);
           const cardPadV = (parseFloat(cardCs.paddingTop) || 13) + (parseFloat(cardCs.paddingBottom) || 13);
           const availCardH = Math.max(120, editSafeBottom - feedSafeTop);
-          const maxTaH = Math.max(64, Math.min(220, Math.floor(availCardH - btnBarH - cardPadV)));
+          const minTaH = activeEl.classList.contains('msg-note-edit-ta') ? 72 : 64;
+          const maxTaH = Math.max(minTaH, Math.min(220, Math.floor(availCardH - btnBarH - lblH - cardPadV)));
           const prevMaxH = parseFloat(activeEl.style.maxHeight) || 220;
           if (Math.abs(prevMaxH - maxTaH) >= 2) {
             activeEl.style.maxHeight = `${maxTaH}px`;
@@ -714,7 +753,7 @@
         if (kbOverlayActive || userScrolledFeedDuringKb) return;
         const ae = document.activeElement;
         if (!ae || !chatFeed.contains(ae)) return;
-        const editCard = ae.closest ? ae.closest('.msg-user-card.is-editing') : null;
+        const editCard = ae.closest ? ae.closest('.msg-user-card.is-editing, .msg-note-card.is-editing') : null;
         if (!editCard) return;
         const feedRect = chatFeed.getBoundingClientRect();
         const targetScroll = computeEditRevealTargetScroll(editCard, Math.ceil(feedRect.top) + 8, Math.floor(feedRect.bottom) - 12);
@@ -2476,7 +2515,9 @@
         APP.chat.cancelEdit();
       } else if (!state.renamingChatId) {
         if (APP.history && APP.history.isOpen && APP.history.isOpen()) {
-          if (APP.feed && APP.feed.isPreviewOpen && APP.feed.isPreviewOpen()) {
+          if (APP.feed && APP.feed.isPreviewEditing && APP.feed.isPreviewEditing()) {
+            APP.feed.cancelPreviewEdit();
+          } else if (APP.feed && APP.feed.isPreviewOpen && APP.feed.isPreviewOpen()) {
             APP.feed.closePreview();
           } else {
             APP.history.close();
