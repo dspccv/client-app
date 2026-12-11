@@ -31,13 +31,14 @@
     chatTitle: 'Rename Chat',
     folderName: 'Rename Folder',
     personaName: 'Rename Persona',
+    chatSearch: 'Find Chats',
     instructions: 'Edit Instructions',
     script: 'Edit Script',
     voiceId: 'Edit Voice ID'
   });
 
   const MULTILINE_FIELD_TYPES = new Set(['instructions', 'script']);
-  const CONFIRM_SAVE_FIELD_TYPES = new Set(['presetName', 'chatTitle', 'folderName', 'personaName']);
+  const CONFIRM_SAVE_FIELD_TYPES = new Set(['presetName', 'chatTitle', 'folderName', 'personaName', 'chatSearch']);
 
   /* Legacy palettes kept for easy rollback
   const CHAT_COLOR_PALETTE_LEGACY = Object.freeze([
@@ -66,26 +67,100 @@
   ]);
   */
 
-  const CHAT_COLOR_PALETTE_NIGHT = Object.freeze([
-    // 6 Noble Editorial Light-Mid (Pantone matte, dark tinted text)
-    { value: '#CBAD76', label: 'Antique Ochre' },
-    { value: '#CB8878', label: 'Tuscan Clay' },
-    { value: '#B690B2', label: 'Dusty Mauve' },
-    { value: '#83A5C7', label: 'Nordic Slate' },
-    { value: '#91B59A', label: 'Eucalyptus Sage' },
-    { value: '#BAAC9A', label: 'Warm Travertine' },
-    // 5 Noble Deep Pantone OLED Darks + Default Black reset (soft tinted light text)
-    { value: '#5E262A', label: 'Oxblood Wine' },
-    { value: '#57381F', label: 'Burnished Umber' },
+  const DEFAULT_FOLDER_COLOR = '#4A4E5A';
+  const DEFAULT_CHAT_COLOR = '#000000';
+
+  function applyNightPostProcess(hex) {
+    if (typeof hex !== 'string') return hex;
+    const raw = hex.trim().replace(/^#/, '');
+    if (raw.length !== 6) return hex;
+    const r = parseInt(raw.slice(0, 2), 16);
+    const g = parseInt(raw.slice(2, 4), 16);
+    const b = parseInt(raw.slice(4, 6), 16);
+    if (!Number.isFinite(r) || !Number.isFinite(g) || !Number.isFinite(b)) return hex;
+
+    const toLin = (c) => {
+      const v = c / 255;
+      return v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4);
+    };
+    const toSrgb = (v) => {
+      const cl = Math.max(0, Math.min(1, v));
+      const s = cl <= 0.0031308 ? 12.92 * cl : 1.055 * Math.pow(cl, 1 / 2.4) - 0.055;
+      return Math.max(0, Math.min(255, Math.round(s * 255)));
+    };
+
+    const rl = toLin(r);
+    const gl = toLin(g);
+    const bl = toLin(b);
+    const l = Math.cbrt(0.4122214708 * rl + 0.5363325363 * gl + 0.0514459929 * bl);
+    const m = Math.cbrt(0.2119034982 * rl + 0.6806995451 * gl + 0.1073969566 * bl);
+    const s = Math.cbrt(0.0883024619 * rl + 0.2817188376 * gl + 0.6299787005 * bl);
+    const L = 0.2104542553 * l + 0.7936177850 * m - 0.0040720468 * s;
+    const a = 1.9779984951 * l - 2.4285922050 * m + 0.4505937099 * s;
+    const bLab = 0.0259040371 * l + 0.7827717662 * m - 0.8086757660 * s;
+
+    let Ln;
+    let cScale;
+    if (L > 0.54) {
+      Ln = Math.max(0.565, L - 0.048);
+      cScale = 0.58;
+    } else {
+      Ln = 0.18 + (L - 0.18) * 0.84;
+      cScale = 0.68;
+    }
+
+    const an = a * cScale;
+    const bn = bLab * cScale;
+    const ln = Ln + 0.3963377774 * an + 0.2158037573 * bn;
+    const mn = Ln - 0.1055613458 * an - 0.0638541728 * bn;
+    const sn = Ln - 0.0894841775 * an - 1.2914855480 * bn;
+    const rOut = ln * ln * ln;
+    const gOut = mn * mn * mn;
+    const bOut = sn * sn * sn;
+
+    const rr = toSrgb(+4.0767416621 * rOut - 3.3077115913 * gOut + 0.2309699292 * bOut);
+    const gg = toSrgb(-1.2684380046 * rOut + 2.6097574011 * gOut - 0.3413193965 * bOut);
+    const bb = toSrgb(-0.0041960863 * rOut - 0.7034186147 * gOut + 1.7076147010 * bOut);
+    const toHex = (n) => n.toString(16).padStart(2, '0').toUpperCase();
+    return `#${toHex(rr)}${toHex(gg)}${toHex(bb)}`;
+  }
+
+  const CHAT_COLOR_PALETTE_DAY = Object.freeze([
+    // Row 1 (1–4)
+    { value: '#E8BA4C', label: 'Marigold' },
+    { value: '#EC8B57', label: 'Tangerine' },
+    { value: '#E580A4', label: 'Rose Pink' },
+    { value: '#318EDC', label: 'Cerulean Blue' },
+    // Row 2 (5–8; #810E28 = #8F102CE6 over #000000)
+    { value: '#75CA8E', label: 'Mint Meadow' },
+    { value: '#9D70D0', label: 'Amethyst Glow' },
+    { value: '#542F7A', label: 'Royal Amethyst' },
+    { value: '#810E28', label: 'Crimson Wine' },
+    // Row 3 (9–12)
+    { value: '#3F4320', label: 'Olive Moss' },
+    { value: '#2B2D18', label: 'Deep Olive' },
+    { value: '#203D57', label: 'Prussian Slate' },
+    { value: '#182837', label: 'Midnight Steel' },
+    // Row 4 (13–14 + 2 invariant defaults: Folder Gray & pure Black)
     { value: '#1F432E', label: 'Racing Green' },
-    { value: '#1D3958', label: 'Prussian Navy' },
-    { value: '#462B51', label: 'Aubergine Plum' },
-    { value: '', label: 'Default Black', isDefault: true, swatchColor: '#0D0D0D' }
+    { value: '#192A27', label: 'Deep Pine' },
+    { value: DEFAULT_FOLDER_COLOR, label: 'Folder Gray', invariant: true },
+    { value: DEFAULT_CHAT_COLOR, label: 'Default Black', isDefault: true, invariant: true, swatchColor: DEFAULT_CHAT_COLOR }
   ]);
 
+  const CHAT_COLOR_PALETTE_NIGHT = Object.freeze(
+    CHAT_COLOR_PALETTE_DAY.map((entry) => {
+      if (entry.invariant || entry.isDefault) return entry;
+      return Object.freeze({
+        value: applyNightPostProcess(entry.value),
+        label: entry.label
+      });
+    })
+  );
+
   const CHAT_COLOR_EXTRA_PALETTE_NIGHT = Object.freeze([
-    // Row 1: Editorial Warm-to-Cool Neutrals
-    '#CBC7BF', '#AFAAA3', '#938E89', '#5E5A56', '#4D4947', '#3B3D41', '#303338', '#26292E', '#1D1F24', '#14161A', '#0A0B0E', '#030304',
+    // Row 1: Editorial Warm-to-Cool Neutrals (ends with pure #000000)
+    '#CBC7BF', '#AFAAA3', '#938E89', '#5E5A56', '#4D4947', '#3B3D41', '#303338', '#26292E', '#1D1F24', '#14161A', '#0A0B0E', '#000000',
     // Row 2: Deep OLED Nocturne
     '#3B1C1E', '#371F18', '#3A2718', '#2B2D18', '#182C1C', '#192A27', '#182A2E', '#182837', '#20243E', '#2C2039', '#351D30', '#391C27',
     // Row 3: Noble Nocturne
@@ -102,25 +177,8 @@
     '#E4C5C6', '#E4C6BD', '#DFCAB6', '#CDD1B6', '#BED5C2', '#B5D6CE', '#B4D4DC', '#BCD0E5', '#C7CCE6', '#D3C8E1', '#DDC5D8', '#E2C5CE'
   ]);
 
-  const CHAT_COLOR_PALETTE_DAY = Object.freeze([
-    // 6 Modern Studio Brights (vibrant, zero MS Paint)
-    { value: '#E8BA4C', label: 'Marigold' },
-    { value: '#EC8B57', label: 'Tangerine' },
-    { value: '#E3757E', label: 'Coral Rose' },
-    { value: '#B38CE2', label: 'Orchid Violet' },
-    { value: '#58B0EF', label: 'Azure Sky' },
-    { value: '#75CA8E', label: 'Mint Meadow' },
-    // 5 Rich Saturated Jewel Darks + Default Black reset
-    { value: '#7C2428', label: 'Ruby Crimson' },
-    { value: '#783E18', label: 'Burnt Sienna' },
-    { value: '#185531', label: 'Deep Emerald' },
-    { value: '#17447D', label: 'Cobalt Sapphire' },
-    { value: '#542F7A', label: 'Royal Amethyst' },
-    { value: '', label: 'Default Black', isDefault: true, swatchColor: '#0D0D0D' }
-  ]);
-
   const CHAT_COLOR_EXTRA_PALETTE_DAY = Object.freeze([
-    // Row 1: Studio Cool Neutrals
+    // Row 1: Studio Cool Neutrals (ends with pure #000000)
     '#F2F2F5', '#DCDFE5', '#C4C8D0', '#A8ADB8', '#8D929E', '#626773', '#4D525E', '#3D414C', '#2D303A', '#1E2028', '#13151A', '#000000',
     // Row 2: Deep Jewel
     '#541317', '#462312', '#472C13', '#303712', '#13361A', '#13352E', '#133339', '#13304A', '#22265C', '#391E54', '#481741', '#50132E',
@@ -344,10 +402,11 @@
       r = parseInt(raw[0] + raw[0], 16);
       g = parseInt(raw[1] + raw[1], 16);
       b = parseInt(raw[2] + raw[2], 16);
-    } else if (raw.length === 6) {
-      r = parseInt(raw.slice(0, 2), 16);
-      g = parseInt(raw.slice(2, 4), 16);
-      b = parseInt(raw.slice(4, 6), 16);
+    } else if (raw.length === 6 || raw.length === 8) {
+      const alpha = raw.length === 8 ? parseInt(raw.slice(6, 8), 16) / 255 : 1;
+      r = Math.round(parseInt(raw.slice(0, 2), 16) * alpha);
+      g = Math.round(parseInt(raw.slice(2, 4), 16) * alpha);
+      b = Math.round(parseInt(raw.slice(4, 6), 16) * alpha);
     } else {
       return false;
     }
@@ -426,13 +485,14 @@
     }
     syncPasteBtnState();
 
+    const checkVal = activeSession.trim ? raw.trim() : raw;
+    const canSave = activeSession.allowEmpty || checkVal.length > 0;
     if (saveBtn) {
-      const checkVal = activeSession.trim ? raw.trim() : raw;
-      const canSave = activeSession.allowEmpty || checkVal.length > 0;
       saveBtn.disabled = !canSave;
     }
 
-    setFabExpanded(activeSession.confirmSave && isDirty);
+    const shouldExpand = activeSession.confirmSave && (activeSession.confirmWhenValid ? canSave : isDirty);
+    setFabExpanded(shouldExpand);
 
     if (activeSession.multiline) {
       autoSizeTextarea();
@@ -1151,6 +1211,7 @@
     const confirmSave = o.confirmSave !== undefined
       ? Boolean(o.confirmSave)
       : (CONFIRM_SAVE_FIELD_TYPES.has(fieldType) || !multiline);
+    const confirmWhenValid = Boolean(o.confirmWhenValid);
     const maxLength = typeof o.maxLength === 'number' && Number.isFinite(o.maxLength) && o.maxLength > 0
       ? Math.floor(o.maxLength)
       : null;
@@ -1161,12 +1222,14 @@
     const initialValue = maxLength ? rawInitial.slice(0, maxLength) : rawInitial;
     const placeholder = typeof o.placeholder === 'string' ? o.placeholder : (multiline ? 'Enter text...' : 'Name');
     const saveLabel = typeof o.saveLabel === 'string' && o.saveLabel.trim() ? o.saveLabel.trim() : 'Save';
+    const enterKeyHint = typeof o.enterKeyHint === 'string' && o.enterKeyHint.trim() ? o.enterKeyHint.trim() : 'done';
 
     if (titleEl) titleEl.textContent = title;
     if (saveBtn) {
       const lbl = saveBtn.querySelector('.fab-sat-label');
       if (lbl) lbl.textContent = saveLabel;
       else saveBtn.textContent = saveLabel;
+      saveBtn.setAttribute('aria-label', saveLabel);
     }
     if (fabClusterEl) {
       fabClusterEl.dataset.fabDir = confirmSave ? 'horizontal-right' : 'static';
@@ -1190,6 +1253,7 @@
       } else {
         activeField.removeAttribute('inputmode');
       }
+      activeField.setAttribute('enterkeyhint', enterKeyHint);
     }
 
     activeField.value = initialValue;
@@ -1200,6 +1264,7 @@
         title,
         multiline,
         confirmSave,
+        confirmWhenValid,
         maxLength,
         trim,
         allowEmpty,
@@ -1550,6 +1615,8 @@
   APP.modal = {
     DEFAULT_TITLE,
     FIELD_TITLES,
+    DEFAULT_FOLDER_COLOR,
+    DEFAULT_CHAT_COLOR,
     CHAT_COLOR_PALETTE,
     CHAT_COLOR_EXTRA_PALETTE,
     CHAT_COLOR_PALETTES,
