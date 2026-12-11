@@ -20,6 +20,10 @@
   let appClipboardMirror = null;
   let previewClipboardKnownEmpty = false;
 
+  function isNoteMessage(msg) {
+    return Boolean(msg && msg.role === 'user' && msg.kind === 'note');
+  }
+
   function copyWithTrack(text) {
     const str = String(text || '');
     copyToClipboard(str);
@@ -1356,7 +1360,7 @@
         collapsible.style.removeProperty('--msg-fade-h');
         const blk = collapsible.closest('.msg-block');
         if (blk) {
-          const uc = blk.querySelector('.msg-user-card');
+          const uc = blk.querySelector('.msg-user-card, .msg-note-card');
           if (uc) uc.classList.remove('collapsed');
           const fb = blk.querySelector('.collapse-btn');
           if (fb) {
@@ -1419,7 +1423,7 @@
       foldBtn.setAttribute('aria-label', collapsed ? 'Expand' : 'Collapse');
     }
 
-    const userCard = block.querySelector('.msg-user-card');
+    const userCard = block.querySelector('.msg-user-card, .msg-note-card');
     if (userCard) userCard.classList.toggle('collapsed', collapsed);
 
     const collapsible = block.querySelector('.msg-collapsible');
@@ -1933,7 +1937,7 @@
     if (e.button !== undefined && e.button !== 0) return;
     const t = e.target;
     if (!t || !t.closest) return;
-    if (t.closest('.msg-user-card.is-editing, #confirmModal, #imgLightbox')) return;
+    if (t.closest('.msg-user-card.is-editing, .msg-note-card.is-editing, #confirmModal, #imgLightbox')) return;
     if (t.closest(`[data-edit-toggle-msg="${state.editingMsgId}"]`)) return;
 
     const isKbOpenNow = Boolean(APP.ui && APP.ui.isKbOpen && APP.ui.isKbOpen());
@@ -2052,10 +2056,12 @@
       block.className = 'msg-block';
       block.dataset.msgId = msg.id;
 
+      const isNote = isNoteMessage(msg);
+
       if (msg.role === 'user') {
-        const isEditingThis = state.editingMsgId === msg.id;
+        const isEditingThis = !isNote && state.editingMsgId === msg.id;
         const card = document.createElement('div');
-        card.className = `msg-user-card${!isEditingThis && msg.collapsed ? ' collapsed' : ''}`;
+        card.className = `${isNote ? 'msg-note-card' : 'msg-user-card'}${!isEditingThis && msg.collapsed ? ' collapsed' : ''}`;
 
         if (isEditingThis) {
           card.classList.add('is-editing');
@@ -2171,6 +2177,14 @@
           pendingEditTa = editTa;
           pendingEditAutoGrow = autoGrowEditTa;
         } else {
+          if (isNote) {
+            const noteLbl = document.createElement('span');
+            noteLbl.className = 'msg-note-label';
+            noteLbl.setAttribute('aria-hidden', 'true');
+            noteLbl.textContent = 'Note';
+            card.appendChild(noteLbl);
+          }
+
           const hasAtts = Array.isArray(msg.attachments) && msg.attachments.length > 0;
           const hasText = Boolean(msg.text && msg.text.trim());
           const userCollapsible = document.createElement('div');
@@ -2230,8 +2244,13 @@
 
           if (hasText) {
             const textEl = document.createElement('div');
-            textEl.className = 'msg-body';
-            textEl.textContent = msg.text;
+            if (isNote) {
+              textEl.className = 'msg-body ai-content';
+              textEl.innerHTML = renderMarkdownToHtml(msg.text, false);
+            } else {
+              textEl.className = 'msg-body';
+              textEl.textContent = msg.text;
+            }
             userCollapsible.appendChild(textEl);
           }
 
@@ -2496,12 +2515,17 @@
 
       if (msg.role === 'user') {
         const editBtn = document.createElement('button');
-        editBtn.className = `msg-icon-btn${state.editingMsgId === msg.id ? ' active' : ''}`;
+        editBtn.className = `msg-icon-btn${!isNote && state.editingMsgId === msg.id ? ' active' : ''}`;
         editBtn.dataset.editToggleMsg = msg.id;
-        editBtn.setAttribute('aria-label', 'Edit message');
+        editBtn.setAttribute('aria-label', isNote ? 'Edit note' : 'Edit message');
         editBtn.innerHTML = ICONS.editPencil;
-        editBtn.addEventListener('click', () => {
+        editBtn.addEventListener('click', (e) => {
+          e.stopPropagation();
           if (state.micState !== 'idle') return;
+          if (isNote) {
+            editNoteMessage(chat, msg);
+            return;
+          }
           if (state.editingMsgId === msg.id) {
             APP.chat.cancelEdit();
           } else {
@@ -2511,7 +2535,7 @@
         actions.appendChild(editBtn);
       }
 
-      const canRetry = msg.role === 'user' || hasSeenUserMsg;
+      const canRetry = (!isNote && msg.role === 'user') || (msg.role !== 'user' && hasSeenUserMsg);
       if (canRetry) {
         const retryBtn = document.createElement('button');
         retryBtn.className = 'msg-icon-btn';
@@ -2670,9 +2694,6 @@
   const chatPreviewSendBtn = document.getElementById('chatPreviewSendBtn');
   const chatPreviewCopyInputBtn = document.getElementById('chatPreviewCopyInputBtn');
   const chatPreviewPasteInputBtn = document.getElementById('chatPreviewPasteInputBtn');
-  const chatPreviewEditActions = document.getElementById('chatPreviewEditActions');
-  const chatPreviewCancelBtn = document.getElementById('chatPreviewCancelBtn');
-  const chatPreviewSaveBtn = document.getElementById('chatPreviewSaveBtn');
   const chatPreviewExitBtn = document.getElementById('chatPreviewExitBtn');
   const chatPreviewActivateBtn = document.getElementById('chatPreviewActivateBtn');
 
@@ -2683,8 +2704,6 @@
   const PREVIEW_INPUT_MAX_H = 164; // 7 lines * 22px + 10px vertical padding
 
   let previewChatId = null;
-  let previewDraftMessages = null;
-  let previewDirty = false;
   let previewInputExpanded = false;
   let previewCopyFeedbackTimer = null;
   let previewBasePadBottom = 14;
@@ -2854,9 +2873,6 @@
       chatPreviewCopyInputBtn.disabled = !hasText;
     }
     syncPreviewPasteBtn();
-    if (chatPreviewEditActions) {
-      chatPreviewEditActions.hidden = !previewDirty;
-    }
   }
 
   function resetPreviewInput() {
@@ -2908,7 +2924,7 @@
       if (bRelBottom < winMin) continue;
       if (bRelTop > winMax) break;
 
-      const userCard = blk.querySelector(':scope > .msg-user-card');
+      const userCard = blk.querySelector(':scope > .msg-user-card, :scope > .msg-note-card');
       let cardBounds = null;
       if (userCard) {
         const cr = userCard.getBoundingClientRect();
@@ -3202,16 +3218,65 @@
     return state.chats.find((c) => c && c.id === chatId) || null;
   }
 
+  async function editNoteMessage(chat, msg) {
+    if (state.micState !== 'idle' || !chat || !msg) return false;
+    if (!APP.modal || typeof APP.modal.openTextEditor !== 'function') return false;
+    blurPreviewInput();
+
+    const targetChatId = chat.id;
+    const targetMsgId = msg.id;
+    const result = await APP.modal.openTextEditor({
+      title: 'Edit Note',
+      value: msg.text || '',
+      placeholder: 'Write a note...',
+      multiline: true,
+      trim: true,
+      allowEmpty: false,
+      confirmSave: true
+    });
+
+    if (typeof result !== 'string') return false;
+    const nextText = result.trim();
+    if (!nextText) return false;
+
+    const liveChat = findChatForPreview(targetChatId) || chat;
+    if (!liveChat || !Array.isArray(liveChat.messages)) return false;
+    const liveMsg = targetMsgId
+      ? liveChat.messages.find((m) => m && m.id === targetMsgId)
+      : msg;
+    if (!liveMsg || nextText === (liveMsg.text || '')) return false;
+
+    liveMsg.text = nextText;
+    liveChat.updatedAt = Date.now();
+    persistChat(liveChat);
+
+    if (liveChat.id === state.activeChatId) {
+      renderFeed(false);
+    }
+    if (isPreviewOpen() && previewChatId === liveChat.id) {
+      renderPreviewMessages(liveChat, { preserveScroll: true });
+      if (!previewTouching) {
+        alignPreviewTop({ animate: false, preferDown: false });
+      }
+    }
+    if (APP.history && typeof APP.history.renderChatList === 'function') {
+      APP.history.renderChatList();
+    }
+    showToast('Note updated');
+    return true;
+  }
+
   async function requestDeletePreviewMessage(msg, msgIdx) {
     if (state.micState !== 'idle' || !isPreviewOpen() || !previewChatId) return;
     const targetChatId = previewChatId;
+    const isNote = isNoteMessage(msg);
     blurPreviewInput();
 
     let confirmed = true;
     if (APP.modal && typeof APP.modal.openConfirm === 'function') {
       confirmed = await APP.modal.openConfirm({
-        title: 'Delete message?',
-        message: 'Delete this message from the chat?',
+        title: isNote ? 'Delete note?' : 'Delete message?',
+        message: isNote ? 'Delete this note from the chat?' : 'Delete this message from the chat?',
         confirmLabel: 'Delete',
         cancelLabel: 'Cancel',
         danger: true
@@ -3219,7 +3284,7 @@
     } else if (APP.ui && typeof APP.ui.confirm === 'function') {
       confirmed = await new Promise((resolve) => {
         APP.ui.confirm({
-          title: 'Delete message?',
+          title: isNote ? 'Delete note?' : 'Delete message?',
           confirmLabel: 'Delete',
           cancelLabel: 'Cancel',
           danger: true,
@@ -3230,38 +3295,59 @@
 
     if (!confirmed || !isPreviewOpen() || previewChatId !== targetChatId) return;
     const chat = findChatForPreview(targetChatId);
-    if (!chat) return;
+    if (!chat || !Array.isArray(chat.messages)) return;
 
-    if (!Array.isArray(previewDraftMessages)) {
-      previewDraftMessages = Array.isArray(chat.messages) ? chat.messages.slice() : [];
-    }
-
-    let removed = false;
+    let removedMsg = null;
     if (msg && msg.id) {
-      const idx = previewDraftMessages.findIndex((m) => m && m.id === msg.id);
+      const idx = chat.messages.findIndex((m) => m && m.id === msg.id);
       if (idx !== -1) {
-        previewDraftMessages.splice(idx, 1);
-        removed = true;
+        removedMsg = chat.messages.splice(idx, 1)[0];
       }
     }
-    if (!removed && msg) {
-      const refIdx = previewDraftMessages.indexOf(msg);
+    if (!removedMsg && msg) {
+      const refIdx = chat.messages.indexOf(msg);
       if (refIdx !== -1) {
-        previewDraftMessages.splice(refIdx, 1);
-        removed = true;
+        removedMsg = chat.messages.splice(refIdx, 1)[0];
       }
     }
-    if (!removed && typeof msgIdx === 'number' && msgIdx >= 0 && msgIdx < previewDraftMessages.length) {
-      previewDraftMessages.splice(msgIdx, 1);
-      removed = true;
+    if (!removedMsg && typeof msgIdx === 'number' && msgIdx >= 0 && msgIdx < chat.messages.length) {
+      removedMsg = chat.messages.splice(msgIdx, 1)[0];
     }
 
-    if (!removed) return;
-    previewDirty = true;
-    syncPreviewComposerUI();
+    if (!removedMsg) return;
+
+    const removedId = removedMsg.id;
+    if (state.activeChatId === chat.id && removedId) {
+      if (state.openInfoMsgId === removedId && APP.ui) {
+        APP.ui.closePopover();
+      }
+      if (state.editingMsgId === removedId) {
+        state.editingMsgId = null;
+        state.editingMsgDraft = '';
+      }
+      if (state.generatingMsgId === removedId && APP.chat) {
+        state.generatingMsgId = null;
+        state.generatingChatId = null;
+        APP.chat.cancelStreamHandle();
+        if (APP.ui) APP.ui.syncSendButton();
+      }
+      if (state.ttsPlayingMsgId === removedId && APP.tts) {
+        APP.tts.stop();
+      }
+    }
+
+    chat.updatedAt = Date.now();
+    persistChat(chat);
+
     renderPreviewMessages(chat, { preserveScroll: true });
     if (isPreviewOpen() && !previewTouching) {
       alignPreviewTop({ animate: false, preferDown: false });
+    }
+    if (chat.id === state.activeChatId) {
+      renderFeed(false);
+    }
+    if (APP.history && typeof APP.history.renderChatList === 'function') {
+      APP.history.renderChatList();
     }
   }
 
@@ -3273,8 +3359,8 @@
     const text = chatPreviewInput.value.trim();
     if (!text) return;
 
-    if (!Array.isArray(previewDraftMessages)) {
-      previewDraftMessages = Array.isArray(chat.messages) ? chat.messages.slice() : [];
+    if (!Array.isArray(chat.messages)) {
+      chat.messages = [];
     }
 
     const nowMs = Date.now();
@@ -3282,59 +3368,20 @@
       ? formatCompactTimestamp(new Date(nowMs))
       : '';
 
-    previewDraftMessages.push({
+    chat.messages.push({
       id: `u-${nowMs}-${Math.floor(Math.random() * 1000)}`,
       role: 'user',
+      kind: 'note',
       text,
       timestamp: ts,
       createdAt: nowMs,
       collapsed: false
     });
-
-    previewDirty = true;
-    resetPreviewInput();
-    renderPreviewMessages(chat, { preserveScroll: false, scrollToBottom: true });
-
-    if (APP.ui && typeof APP.ui.syncViewport === 'function') {
-      APP.ui.syncViewport();
-    }
-  }
-
-  function savePreviewEdits() {
-    if (state.micState !== 'idle' || !isPreviewOpen() || !previewChatId || !previewDirty) return;
-    const chat = findChatForPreview(previewChatId);
-    if (!chat) return;
-
-    const nextMessages = Array.isArray(previewDraftMessages) ? previewDraftMessages.slice() : [];
-    const nextIds = new Set(nextMessages.map((m) => m && m.id).filter(Boolean));
-
-    if (state.activeChatId === chat.id) {
-      if (state.openInfoMsgId && !nextIds.has(state.openInfoMsgId) && APP.ui) {
-        APP.ui.closePopover();
-      }
-      if (state.editingMsgId && !nextIds.has(state.editingMsgId)) {
-        state.editingMsgId = null;
-        state.editingMsgDraft = '';
-      }
-      if (state.generatingMsgId && !nextIds.has(state.generatingMsgId) && APP.chat) {
-        state.generatingMsgId = null;
-        state.generatingChatId = null;
-        APP.chat.cancelStreamHandle();
-        if (APP.ui) APP.ui.syncSendButton();
-      }
-      if (state.ttsPlayingMsgId && !nextIds.has(state.ttsPlayingMsgId) && APP.tts) {
-        APP.tts.stop();
-      }
-    }
-
-    chat.messages = nextMessages;
-    chat.updatedAt = Date.now();
+    chat.updatedAt = nowMs;
     persistChat(chat);
 
-    previewDraftMessages = chat.messages.slice();
-    previewDirty = false;
-    syncPreviewComposerUI();
-    renderPreviewMessages(chat, { preserveScroll: true });
+    resetPreviewInput();
+    renderPreviewMessages(chat, { preserveScroll: false, scrollToBottom: true });
 
     if (chat.id === state.activeChatId) {
       renderFeed(false);
@@ -3342,22 +3389,9 @@
     if (APP.history && typeof APP.history.renderChatList === 'function') {
       APP.history.renderChatList();
     }
-    showToast('Saved');
-  }
-
-  function cancelPreviewEdits() {
-    if (state.micState !== 'idle' || !isPreviewOpen() || !previewChatId) return;
-    const chat = findChatForPreview(previewChatId);
-    if (!chat) return;
-
-    previewDraftMessages = Array.isArray(chat.messages) ? chat.messages.slice() : [];
-    previewDirty = false;
-    syncPreviewComposerUI();
-    renderPreviewMessages(chat, { preserveScroll: true });
-    if (isPreviewOpen() && !previewTouching) {
-      alignPreviewTop({ animate: false, preferDown: false });
+    if (APP.ui && typeof APP.ui.syncViewport === 'function') {
+      APP.ui.syncViewport();
     }
-    showToast('Changes canceled');
   }
 
   function renderPreviewMessages(chat, opts = null) {
@@ -3373,9 +3407,7 @@
     }
 
     const prevScrollTop = preserveScroll ? chatPreviewFeed.scrollTop : 0;
-    const msgs = Array.isArray(previewDraftMessages)
-      ? previewDraftMessages
-      : (Array.isArray(chat.messages) ? chat.messages : []);
+    const msgs = Array.isArray(chat.messages) ? chat.messages : [];
 
     if (!preserveScroll) {
       resetPreviewBottomPad();
@@ -3386,7 +3418,7 @@
       chatPreviewFeed.textContent = '';
       const empty = document.createElement('div');
       empty.className = 'chat-preview-empty';
-      empty.textContent = 'No messages in this chat yet';
+      empty.textContent = 'No messages or notes yet';
       chatPreviewFeed.appendChild(empty);
       chatPreviewFeed.scrollTop = 0;
       return;
@@ -3400,12 +3432,22 @@
       block.className = 'msg-block';
       block.dataset.previewMsgId = msg.id || '';
 
+      const isNote = isNoteMessage(msg);
+
       if (msg.role === 'user') {
         const card = document.createElement('div');
-        card.className = 'msg-user-card';
+        card.className = isNote ? 'msg-note-card' : 'msg-user-card';
 
         const hasAtts = Array.isArray(msg.attachments) && msg.attachments.length > 0;
         const hasText = Boolean(msg.text && msg.text.trim());
+
+        if (isNote && (hasAtts || hasText)) {
+          const noteLbl = document.createElement('span');
+          noteLbl.className = 'msg-note-label';
+          noteLbl.setAttribute('aria-hidden', 'true');
+          noteLbl.textContent = 'Note';
+          card.appendChild(noteLbl);
+        }
 
         if (hasAtts) {
           const attRow = document.createElement('div');
@@ -3461,8 +3503,13 @@
 
         if (hasText) {
           const textEl = document.createElement('div');
-          textEl.className = 'msg-body';
-          textEl.textContent = msg.text;
+          if (isNote) {
+            textEl.className = 'msg-body ai-content';
+            textEl.innerHTML = renderMarkdownToHtml(msg.text, false);
+          } else {
+            textEl.className = 'msg-body';
+            textEl.textContent = msg.text;
+          }
           card.appendChild(textEl);
         }
 
@@ -3582,6 +3629,19 @@
           requestDeletePreviewMessage(msg, msgIdx);
         });
 
+        if (isNote) {
+          const editBtn = document.createElement('button');
+          editBtn.type = 'button';
+          editBtn.className = 'preview-msg-icon-btn';
+          editBtn.setAttribute('aria-label', 'Edit note');
+          editBtn.innerHTML = ICONS.editPencil;
+          editBtn.addEventListener('click', (e) => {
+            e.stopPropagation();
+            editNoteMessage(chat, msg);
+          });
+          actions.appendChild(editBtn);
+        }
+
         actions.appendChild(copyBtn);
         actions.appendChild(delBtn);
         footer.appendChild(actions);
@@ -3614,8 +3674,6 @@
     const wasOpen = Boolean(previewChatId || (chatPreviewPanel && chatPreviewPanel.classList.contains('open')));
     blurPreviewInput();
     previewChatId = null;
-    previewDraftMessages = null;
-    previewDirty = false;
     previewTouching = false;
     cancelPreviewSnap();
     resetPreviewBottomPad();
@@ -3652,10 +3710,6 @@
     previewChatId = chat.id;
     previewTouching = false;
 
-    if (!isSameChat || !previewDirty) {
-      previewDraftMessages = Array.isArray(chat.messages) ? chat.messages.slice() : [];
-      previewDirty = false;
-    }
     if (!isSameChat) {
       blurPreviewInput();
       resetPreviewInput();
@@ -3674,7 +3728,7 @@
     chatPreviewPanel.classList.add('open');
     chatPreviewPanel.setAttribute('aria-hidden', 'false');
 
-    const msgs = Array.isArray(previewDraftMessages) ? previewDraftMessages : [];
+    const msgs = Array.isArray(chat.messages) ? chat.messages : [];
     const isOpeningAssistantPost =
       msgs.length === 1 &&
       msgs[0] &&
@@ -3732,9 +3786,6 @@
     if (!chat) {
       closePreview();
       return;
-    }
-    if (!previewDirty) {
-      previewDraftMessages = Array.isArray(chat.messages) ? chat.messages.slice() : [];
     }
     syncPreviewComposerUI();
     renderPreviewMessages(chat, { preserveScroll: true });
@@ -3932,20 +3983,6 @@
         previewClipboardKnownEmpty = true;
         syncPreviewPasteBtn();
       }
-    });
-  }
-
-  if (chatPreviewCancelBtn) {
-    chatPreviewCancelBtn.addEventListener('click', (e) => {
-      e.stopPropagation();
-      cancelPreviewEdits();
-    });
-  }
-
-  if (chatPreviewSaveBtn) {
-    chatPreviewSaveBtn.addEventListener('click', (e) => {
-      e.stopPropagation();
-      savePreviewEdits();
     });
   }
 

@@ -166,6 +166,7 @@
     body.mic-recording .chat-feed input,
     body.mic-recording .chat-feed textarea,
     body.mic-recording .chat-feed .msg-user-card,
+    body.mic-recording .chat-feed .msg-note-card,
     body.mic-recording .chat-feed .msg-collapsible,
     body.mic-recording .chat-feed .msg-footer,
     body.mic-transcribing .top-header,
@@ -184,6 +185,7 @@
     body.mic-transcribing .chat-feed input,
     body.mic-transcribing .chat-feed textarea,
     body.mic-transcribing .chat-feed .msg-user-card,
+    body.mic-transcribing .chat-feed .msg-note-card,
     body.mic-transcribing .chat-feed .msg-collapsible,
     body.mic-transcribing .chat-feed .msg-footer {
       pointer-events: none !important;
@@ -962,6 +964,45 @@
       cursor: pointer;
     }
 
+    /* Full-width Note Card (kind: 'note') — mid-tone between #000000 feed and #1e1f24 user bubble */
+    .msg-note-card {
+      position: relative;
+      align-self: stretch;
+      width: 100%;
+      background-color: #111216;
+      border-radius: 16px;
+      padding: 11px 15px 13px 17px;
+      overflow: hidden;
+      transition: background-color 0.14s ease;
+    }
+
+    .msg-note-card::before {
+      content: "";
+      position: absolute;
+      left: 0;
+      top: 0;
+      bottom: 0;
+      width: 3px;
+      background-color: rgba(196, 199, 206, 0.22);
+      pointer-events: none;
+    }
+
+    .msg-note-card.collapsed {
+      cursor: pointer;
+    }
+
+    .msg-note-label {
+      display: block;
+      font-size: 10px;
+      font-weight: 600;
+      line-height: 1.1;
+      letter-spacing: 0.085em;
+      text-transform: uppercase;
+      color: rgba(142, 145, 150, 0.46);
+      margin-bottom: 5px;
+      pointer-events: none;
+    }
+
     .msg-body {
       font-family: var(--font-sans);
       font-size: 17px;
@@ -1062,6 +1103,20 @@
         rgba(30, 31, 36, 0.54) 80%,
         rgba(30, 31, 36, 0.76) 92%,
         #1e1f24 100%
+      );
+    }
+
+    /* Smooth bottom fade into #111216 for collapsed note cards */
+    .msg-note-card .msg-collapsible::after,
+    .msg-note-card .clamped::after {
+      background: linear-gradient(
+        180deg,
+        rgba(17, 18, 22, 0) 0%,
+        rgba(17, 18, 22, 0.08) 28%,
+        rgba(17, 18, 22, 0.28) 56%,
+        rgba(17, 18, 22, 0.54) 80%,
+        rgba(17, 18, 22, 0.76) 92%,
+        #111216 100%
       );
     }
 
@@ -1331,7 +1386,7 @@
     .chat-preview-header {
       position: relative;
       flex-shrink: 0;
-      padding: max(10px, var(--safe-top)) 16px 8px;
+      padding: max(10px, var(--safe-top)) 16px 12px;
       display: flex;
       flex-direction: column;
       align-items: center;
@@ -1357,10 +1412,10 @@
     }
 
     .chat-preview-title {
-      margin-top: -2px;
+      margin-top: -7px;
       min-height: 22px;
       max-width: 100%;
-      font-size: 13.5px;
+      font-size: 15.5px;
       font-weight: 500;
       line-height: 22px;
       letter-spacing: -0.008em;
@@ -1593,49 +1648,6 @@
       stroke-width: inherit;
     }
 
-    .chat-preview-edit-actions {
-      display: inline-flex;
-      align-items: center;
-      justify-content: flex-end;
-      gap: 8px;
-      flex-shrink: 0;
-    }
-
-    .chat-preview-action-btn {
-      height: 28px;
-      border-radius: var(--radius-pill);
-      font-size: 13px;
-      font-weight: 500;
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
-      transition: opacity 0.12s ease, background-color 0.12s ease, transform 0.1s ease;
-    }
-
-    .chat-preview-action-btn:active {
-      transform: scale(0.96);
-    }
-
-    .chat-preview-action-btn.is-cancel {
-      padding: 0 12px;
-      background-color: var(--surface-composer);
-      color: var(--menu-text);
-    }
-
-    .chat-preview-action-btn.is-cancel:active {
-      background-color: var(--composer-btn);
-    }
-
-    .chat-preview-action-btn.is-save {
-      padding: 0 13px;
-      background-color: var(--save-bg);
-      color: var(--save-fg);
-    }
-
-    .chat-preview-action-btn.is-save:active {
-      opacity: 0.85;
-    }
-
     .chat-preview-mode-actions {
       margin-top: 8px;
       display: flex;
@@ -1651,8 +1663,8 @@
       min-height: var(--menu-item-h, 44px);
       padding: 0 18px;
       border-radius: var(--radius-pill);
-      background-color: #1c1c1e;
-      color: #d4d6de;
+      background-color: #1e2027;
+      color: #d4d7e0;
       font-family: var(--font-sans);
       font-size: 15px;
       font-weight: 500;
@@ -1664,6 +1676,11 @@
       align-items: center;
       justify-content: center;
       transition: background-color 0.14s ease, color 0.14s ease, transform 0.1s ease;
+    }
+
+    .chat-preview-mode-btn.is-primary {
+      background-color: #252832;
+      color: #e6e8ef;
     }
 
     .chat-preview-mode-btn::before {
@@ -1693,16 +1710,21 @@
     }
 
     .chat-preview-mode-btn:active {
-      background-color: #252528;
+      background-color: #272a33;
       color: #ffffff;
       transform: scale(0.985);
+    }
+
+    .chat-preview-mode-btn.is-primary:active {
+      background-color: #2f3340;
+      color: #ffffff;
     }
 
     .chat-preview-empty {
       margin: auto 0;
       padding: 20px 12px;
       text-align: center;
-      font-size: 13.5px;
+      font-size: 14.5px;
       color: var(--text-meta);
     }
 
@@ -1713,14 +1735,20 @@
       padding: 10px 13px;
     }
 
+    /* Mid-tone between #15161a Note Mode panel and #23252c user bubble */
+    .chat-preview-feed .msg-note-card {
+      background-color: #1c1d23;
+      padding: 10px 14px 12px 16px;
+    }
+
     .chat-preview-feed .msg-body {
-      font-size: 15px;
-      line-height: 1.46;
-      font-variation-settings: "opsz" 15;
+      font-size: 17px;
+      line-height: 1.5;
+      font-variation-settings: "opsz" 17;
     }
 
     .chat-preview-feed .msg-body code {
-      font-size: 13.5px;
+      font-size: 15px;
       background-color: #0e0f12;
     }
 
@@ -8613,14 +8641,10 @@
               <button class="chat-preview-tool-btn" id="chatPreviewCopyInputBtn" type="button" aria-label="Copy" disabled></button>
               <button class="chat-preview-tool-btn" id="chatPreviewPasteInputBtn" type="button" aria-label="Paste"></button>
             </div>
-            <div class="chat-preview-edit-actions" id="chatPreviewEditActions" hidden>
-              <button class="chat-preview-action-btn is-cancel" id="chatPreviewCancelBtn" type="button">Cancel</button>
-              <button class="chat-preview-action-btn is-save" id="chatPreviewSaveBtn" type="button">Save</button>
-            </div>
           </div>
           <div class="chat-preview-mode-actions" id="chatPreviewModeActions">
             <button class="chat-preview-mode-btn" id="chatPreviewExitBtn" type="button">Exit Note Mode</button>
-            <button class="chat-preview-mode-btn" id="chatPreviewActivateBtn" type="button">Set as Active Chat</button>
+            <button class="chat-preview-mode-btn is-primary" id="chatPreviewActivateBtn" type="button">Set as Active Chat</button>
           </div>
         </div>
       </section>
