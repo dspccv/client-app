@@ -12,7 +12,8 @@
     createNewChatObject, createNewFolderObject,
     isDescendantFolder, getFolderDescendantIds, normalizeFoldersTree,
     escapeHtml, pluralChats, pluralFolders,
-    sortChatsPinnedFirst, sortFoldersPinnedFirst, clearWindowSelection
+    sortChatsPinnedFirst, sortFoldersPinnedFirst, clearWindowSelection,
+    stripTtsTagsOutsideCode
   } = core;
 
   const historyDrawer = document.getElementById('historyDrawer');
@@ -28,8 +29,11 @@
   const historyFabPreviewBackBtn = document.getElementById('historyFabPreviewBackBtn');
   const historyNewFolderBtn = document.getElementById('historyNewFolderBtn');
   const historyNewChatBtn = document.getElementById('historyNewChatBtn');
-  const selectAllBtn = document.getElementById('selectAllBtn');
-  const deselectAllBtn = document.getElementById('deselectAllBtn');
+  const historyFindActiveBtn = document.getElementById('historyFindActiveBtn');
+  const historySearchPill = document.getElementById('historySearchPill');
+  const historySearchBtn = document.getElementById('historySearchBtn');
+  const historySearchLabel = document.getElementById('historySearchLabel');
+  const historySearchTitlesToggle = document.getElementById('historySearchTitlesToggle');
   const newChatBtn = document.getElementById('btn-new-chat');
   const historyBtn = document.getElementById('btn-history');
 
@@ -37,22 +41,22 @@
     '<svg viewBox="0 0 44 39" aria-hidden="true">' +
       '<path d="M2 6.8C2 4.7 3.7 3 5.8 3H14.2C16.1 3 17 3.9 17.9 5.1C18.8 6.3 19.7 7.2 21.6 7.2H38.2C40.3 7.2 42 8.9 42 11V32C42 34.2 40.2 36 38 36H6C3.8 36 2 34.2 2 32V6.8Z" fill="currentColor"/>' +
       '<path d="M2 6.8C2 4.7 3.7 3 5.8 3H14.2C16.1 3 17 3.9 17.9 5.1C18.8 6.3 19.7 7.2 21.6 7.2H38.2C40.3 7.2 42 8.9 42 11V32C42 34.2 40.2 36 38 36H6C3.8 36 2 34.2 2 32V6.8Z" fill="url(#folderBackShade)"/>' +
-      '<path d="M2.45 10.6V6.8C2.45 4.95 3.95 3.45 5.8 3.45H14.2C15.9 3.45 16.7 4.25 17.55 5.4C18.45 6.6 19.45 7.65 21.6 7.65H38.2C40.05 7.65 41.55 9.15 41.55 11V11.6" fill="none" stroke="url(#folderBackRim)" stroke-width="0.85"/>' +
+      '<path class="folder-rim-layer" d="M2.45 10.6V6.8C2.45 4.95 3.95 3.45 5.8 3.45H14.2C15.9 3.45 16.7 4.25 17.55 5.4C18.45 6.6 19.45 7.65 21.6 7.65H38.2C40.05 7.65 41.55 9.15 41.55 11V11.6" fill="none" stroke="url(#folderBackRim)" stroke-width="0.85"/>' +
       '<rect x="2" y="9.4" width="40" height="2.4" rx="1.2" fill="url(#folderCreaseShade)"/>' +
       '<rect x="2" y="10.2" width="40" height="25.8" rx="4" fill="currentColor"/>' +
-      '<rect x="2" y="10.2" width="40" height="25.8" rx="4" fill="url(#folderFrontLight)"/>' +
-      '<rect x="2.45" y="10.65" width="39.1" height="24.9" rx="3.55" fill="none" stroke="url(#folderFrontRim)" stroke-width="0.85"/>' +
+      '<rect class="folder-front-light-layer" x="2" y="10.2" width="40" height="25.8" rx="4" fill="url(#folderFrontLight)"/>' +
+      '<rect class="folder-rim-layer" x="2.45" y="10.65" width="39.1" height="24.9" rx="3.55" fill="none" stroke="url(#folderFrontRim)" stroke-width="0.85"/>' +
     '</svg>';
 
   const SOLID_FOLDER_OPEN_ICON =
     '<svg viewBox="0 0 44 39" aria-hidden="true">' +
       '<path d="M2 6.8C2 4.7 3.7 3 5.8 3H14.2C16.1 3 17 3.9 17.9 5.1C18.8 6.3 19.7 7.2 21.6 7.2H36.2C38.3 7.2 40 8.9 40 11V32C40 34.2 38.2 36 36 36H6C3.8 36 2 34.2 2 32V6.8Z" fill="currentColor"/>' +
       '<path d="M2 6.8C2 4.7 3.7 3 5.8 3H14.2C16.1 3 17 3.9 17.9 5.1C18.8 6.3 19.7 7.2 21.6 7.2H36.2C38.3 7.2 40 8.9 40 11V32C40 34.2 38.2 36 36 36H6C3.8 36 2 34.2 2 32V6.8Z" fill="url(#folderBackOpenShade)"/>' +
-      '<path d="M2.45 11.4V6.8C2.45 4.95 3.95 3.45 5.8 3.45H14.2C15.9 3.45 16.7 4.25 17.55 5.4C18.45 6.6 19.45 7.65 21.6 7.65H36.2C38.05 7.65 39.55 9.15 39.55 11V12.2" fill="none" stroke="url(#folderBackRim)" stroke-width="0.85"/>' +
+      '<path class="folder-rim-layer" d="M2.45 11.4V6.8C2.45 4.95 3.95 3.45 5.8 3.45H14.2C15.9 3.45 16.7 4.25 17.55 5.4C18.45 6.6 19.45 7.65 21.6 7.65H36.2C38.05 7.65 39.55 9.15 39.55 11V12.2" fill="none" stroke="url(#folderBackRim)" stroke-width="0.85"/>' +
       '<rect x="3.2" y="11.8" width="36.2" height="2.4" rx="1.2" fill="url(#folderCreaseShade)"/>' +
       '<path d="M4.32 16.77C4.59 14.55 6.56 12.80 8.80 12.80L38.20 12.80C40.44 12.80 41.99 14.55 41.72 16.77L39.88 32.03C39.61 34.25 37.64 36.00 35.40 36.00L6.00 36.00C3.76 36.00 2.21 34.25 2.48 32.03Z" fill="currentColor"/>' +
-      '<path d="M4.32 16.77C4.59 14.55 6.56 12.80 8.80 12.80L38.20 12.80C40.44 12.80 41.99 14.55 41.72 16.77L39.88 32.03C39.61 34.25 37.64 36.00 35.40 36.00L6.00 36.00C3.76 36.00 2.21 34.25 2.48 32.03Z" fill="url(#folderOpenFlapLight)"/>' +
-      '<path d="M4.79 16.77C5.03 14.80 6.78 13.25 8.77 13.25L38.13 13.25C40.12 13.25 41.49 14.80 41.26 16.77L39.42 32.03C39.19 34.00 37.44 35.55 35.45 35.55L6.07 35.55C4.08 35.55 2.71 34.00 2.95 32.03Z" fill="none" stroke="url(#folderFrontRim)" stroke-width="0.85"/>' +
+      '<path class="folder-front-light-layer" d="M4.32 16.77C4.59 14.55 6.56 12.80 8.80 12.80L38.20 12.80C40.44 12.80 41.99 14.55 41.72 16.77L39.88 32.03C39.61 34.25 37.64 36.00 35.40 36.00L6.00 36.00C3.76 36.00 2.21 34.25 2.48 32.03Z" fill="url(#folderOpenFlapLight)"/>' +
+      '<path class="folder-rim-layer" d="M4.79 16.77C5.03 14.80 6.78 13.25 8.77 13.25L38.13 13.25C40.12 13.25 41.49 14.80 41.26 16.77L39.42 32.03C39.19 34.00 37.44 35.55 35.45 35.55L6.07 35.55C4.08 35.55 2.71 34.00 2.95 32.03Z" fill="none" stroke="url(#folderFrontRim)" stroke-width="0.85"/>' +
     '</svg>';
 
   if (!(state.selectedFolderIds instanceof Set)) {
@@ -141,6 +145,189 @@
 
     walk(null, 0);
     return result;
+  }
+
+  /* =========================================================================
+     CHAT HISTORY SEARCH & ACTIVE CHAT LOCATOR
+     ========================================================================= */
+  let searchQuery = '';
+  let searchTitlesOnly = false;
+  const searchCollapsedFolderIds = new Set();
+  let activeLocatePulseTimer = null;
+
+  function isSearchActive() {
+    return searchQuery.length > 0;
+  }
+
+  function syncSearchUI() {
+    const active = isSearchActive();
+    if (historySearchPill) {
+      historySearchPill.classList.toggle('has-query', active);
+    }
+    if (historySearchLabel) {
+      historySearchLabel.textContent = active ? searchQuery : 'Find...';
+    }
+    if (historySearchTitlesToggle) {
+      historySearchTitlesToggle.setAttribute('aria-checked', String(searchTitlesOnly));
+    }
+  }
+
+  function clearSearchState(opts = {}) {
+    const hadQuery = isSearchActive();
+    searchQuery = '';
+    searchCollapsedFolderIds.clear();
+    syncSearchUI();
+    if (!opts.skipRender && hadQuery) {
+      renderChatList();
+    }
+  }
+
+  function getMessageSearchableText(msg) {
+    if (!msg || typeof msg !== 'object') return '';
+    let raw = '';
+    if (typeof msg.plainText === 'string' && msg.plainText) raw = msg.plainText;
+    else if (typeof msg.text === 'string' && msg.text) raw = msg.text;
+    else if (typeof msg.content === 'string' && msg.content) raw = msg.content;
+    if (!raw) return '';
+    if (typeof stripTtsTagsOutsideCode === 'function') {
+      raw = stripTtsTagsOutsideCode(raw);
+    }
+    return raw.toLowerCase();
+  }
+
+  function doesChatMatchSearch(chat, needleLower) {
+    if (!chat || chat.hidden) return false;
+    if (String(chat.title || '').toLowerCase().includes(needleLower)) return true;
+    if (searchTitlesOnly) return false;
+    const msgs = Array.isArray(chat.messages) ? chat.messages : [];
+    for (let i = 0; i < msgs.length; i++) {
+      if (getMessageSearchableText(msgs[i]).includes(needleLower)) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  function buildFilteredTreeEntries(query) {
+    const needle = String(query || '').trim().toLowerCase();
+    if (!needle) return buildFullTreeEntries(true);
+    const visited = new Set();
+
+    function walk(parentId, depth) {
+      const children = getContainerChildren(parentId);
+      const entries = [];
+      for (let i = 0; i < children.length; i++) {
+        const child = children[i];
+        if (child.type === 'folder') {
+          if (visited.has(child.id)) continue;
+          visited.add(child.id);
+          // Hidden folders and their entire nested subtrees are ignored in search
+          if (child.item && child.item.hidden) continue;
+          const nameMatch = String(child.item.name || '').toLowerCase().includes(needle);
+          const matchedChildren = walk(child.id, depth + 1);
+          const hasMatchedChildren = matchedChildren.length > 0;
+          if (!nameMatch && !hasMatchedChildren) continue;
+          const expanded = hasMatchedChildren && !searchCollapsedFolderIds.has(child.id);
+          entries.push({
+            type: 'folder',
+            id: child.id,
+            item: child.item,
+            parentId: parentId || null,
+            depth,
+            pinned: child.pinned,
+            expanded,
+            searchHasChildren: hasMatchedChildren
+          });
+          if (expanded) {
+            for (let j = 0; j < matchedChildren.length; j++) {
+              entries.push(matchedChildren[j]);
+            }
+          }
+        } else {
+          if (!doesChatMatchSearch(child.item, needle)) continue;
+          entries.push({
+            type: 'chat',
+            id: child.id,
+            item: child.item,
+            parentId: parentId || null,
+            depth,
+            pinned: child.pinned,
+            expanded: false
+          });
+        }
+      }
+      return entries;
+    }
+
+    return walk(null, 0);
+  }
+
+  function locateActiveChat() {
+    if (state.micState !== 'idle' || dnd.active || dnd.settling) return false;
+    clearPendingChatTap();
+    closeChatPreviewIfOpen();
+
+    const activeChat = findChatById(state.activeChatId);
+    if (!activeChat) {
+      showToast('Active chat not found');
+      return false;
+    }
+
+    if (isSearchActive()) {
+      clearSearchState({ skipRender: true });
+    }
+
+    let curParentId = activeChat.folderId || null;
+    let expandedAny = false;
+    const visited = new Set();
+    while (curParentId && !visited.has(curParentId)) {
+      visited.add(curParentId);
+      if (!state.expandedFolderIds.has(curParentId)) {
+        state.expandedFolderIds.add(curParentId);
+        expandedAny = true;
+      }
+      const parentFolder = findFolderById(curParentId);
+      curParentId = parentFolder ? (parentFolder.parentId || null) : null;
+    }
+
+    if (expandedAny) {
+      saveNavState();
+    }
+
+    renderChatList();
+
+    if (chatListEl && historyPanelScroll) {
+      const rowEl = chatListEl.querySelector(`.chat-item[data-item-type="chat"][data-item-id="${activeChat.id}"]`);
+      if (rowEl) {
+        const scrollRect = historyPanelScroll.getBoundingClientRect();
+        const rowRect = rowEl.getBoundingClientRect();
+        const targetScrollTop = Math.max(
+          0,
+          historyPanelScroll.scrollTop + (rowRect.top - scrollRect.top) - (scrollRect.height - rowRect.height) * 0.35
+        );
+        if (typeof historyPanelScroll.scrollTo === 'function') {
+          try {
+            historyPanelScroll.scrollTo({ top: targetScrollTop, behavior: 'smooth' });
+          } catch (_) {
+            historyPanelScroll.scrollTop = targetScrollTop;
+          }
+        } else {
+          historyPanelScroll.scrollTop = targetScrollTop;
+        }
+
+        clearTimeout(activeLocatePulseTimer);
+        chatListEl.querySelectorAll('.chat-item.is-active-locate-pulse').forEach((el) => {
+          el.classList.remove('is-active-locate-pulse');
+        });
+        void rowEl.offsetWidth;
+        rowEl.classList.add('is-active-locate-pulse');
+        activeLocatePulseTimer = setTimeout(() => {
+          activeLocatePulseTimer = null;
+          rowEl.classList.remove('is-active-locate-pulse');
+        }, 760);
+      }
+    }
+    return true;
   }
 
   function reindexContainer(parentId, orderedEntries) {
@@ -396,20 +583,6 @@
     }, 420);
   }
 
-  function syncBulkSelectButtonsUI() {
-    const totalItems =
-      (Array.isArray(state.folders) ? state.folders.length : 0) +
-      (Array.isArray(state.chats) ? state.chats.length : 0);
-    const allSelected = totalItems > 0 && getTotalSelectedCount() >= totalItems;
-    if (selectAllBtn) {
-      selectAllBtn.classList.toggle('is-active', allSelected);
-      selectAllBtn.setAttribute('aria-pressed', String(allSelected));
-    }
-    if (deselectAllBtn) {
-      deselectAllBtn.classList.toggle('is-active', allSelected);
-    }
-  }
-
   function syncHistoryFabMeta() {
     const selected = getSelectedEntriesInOrder();
     const allPinned = selected.length > 0 && selected.every((e) => Boolean(e.item && e.item.pinned));
@@ -421,7 +594,6 @@
       historyFabRenameBtn.disabled = !canRename;
       historyFabRenameBtn.setAttribute('aria-disabled', String(!canRename));
     }
-    syncBulkSelectButtonsUI();
   }
 
   function syncHistoryFabPreviewMode(opts = {}) {
@@ -572,7 +744,9 @@
     historyNewFolderBtn.addEventListener('click', () => {
       if (state.micState !== 'idle' || dnd.active || dnd.settling) return;
       clearPendingChatTap();
-      const target = getViewportTopInsertionPoint();
+      const wasSearching = isSearchActive();
+      if (wasSearching) clearSearchState({ skipRender: true });
+      const target = wasSearching ? { parentId: null, beforeKey: null, atEnd: false } : getViewportTopInsertionPoint();
       const targetParentId = target.parentId || null;
       const folder = createNewFolderObject({
         name: buildUniqueFolderName(targetParentId, 'New Folder'),
@@ -595,7 +769,9 @@
     historyNewChatBtn.addEventListener('click', () => {
       if (state.micState !== 'idle' || dnd.active || dnd.settling) return;
       clearPendingChatTap();
-      const target = getViewportTopInsertionPoint();
+      const wasSearching = isSearchActive();
+      if (wasSearching) clearSearchState({ skipRender: true });
+      const target = wasSearching ? { parentId: null, beforeKey: null, atEnd: false } : getViewportTopInsertionPoint();
       const targetParentId = target.parentId || null;
       if (APP.feed && typeof APP.feed.closePreview === 'function') {
         APP.feed.closePreview();
@@ -647,7 +823,10 @@
     const keepPreviewState = isChatPreviewOpen();
     if (!keepPreviewState) {
       clearAllSelections();
+      clearSearchState({ skipRender: true });
       fabActionsExpanded = false;
+    } else {
+      syncSearchUI();
     }
     state.renamingChatId = null;
 
@@ -670,6 +849,8 @@
 
   function closeHistory() {
     clearPendingChatTap();
+    clearTimeout(activeLocatePulseTimer);
+    activeLocatePulseTimer = null;
     lastSelectorTap = null;
     exitEyedropperMode();
     flushFolderAnim(true);
@@ -678,6 +859,7 @@
     const keepPreviewState = isChatPreviewOpen();
     if (!keepPreviewState) {
       clearAllSelections();
+      clearSearchState({ skipRender: true });
       setHistoryFabExpanded(false, { silent: true });
     }
     state.renamingChatId = null;
@@ -741,25 +923,67 @@
     setHistoryFabExpanded(getTotalSelectedCount() > 0);
   }
 
-  if (selectAllBtn) {
-    selectAllBtn.addEventListener('click', () => {
-      if (state.micState !== 'idle' || dnd.active || dnd.settling) return;
-      (state.folders || []).forEach((f) => {
-        if (f && f.id) applyItemSelection('folder', f.id, true);
-      });
-      (state.chats || []).forEach((c) => {
-        if (c && c.id) applyItemSelection('chat', c.id, true);
-      });
-      setHistoryFabExpanded(getTotalSelectedCount() > 0);
+  if (historyFindActiveBtn) {
+    historyFindActiveBtn.addEventListener('click', () => {
+      locateActiveChat();
     });
   }
 
-  if (deselectAllBtn) {
-    deselectAllBtn.addEventListener('click', () => {
+  if (historySearchBtn) {
+    historySearchBtn.addEventListener('click', async () => {
       if (state.micState !== 'idle' || dnd.active || dnd.settling) return;
-      clearAllSelectionsUI();
+      clearPendingChatTap();
+      if (!APP.modal || typeof APP.modal.openTextEditor !== 'function') return;
+
+      const result = await APP.modal.openTextEditor({
+        fieldType: 'chatSearch',
+        title: 'Find Chats',
+        value: searchQuery,
+        placeholder: 'Search chats...',
+        saveLabel: 'Find',
+        multiline: false,
+        confirmSave: true,
+        confirmWhenValid: true,
+        allowEmpty: false,
+        trim: true,
+        enterKeyHint: 'search'
+      });
+
+      if (result === null) {
+        clearSearchState();
+        return;
+      }
+
+      const nextQuery = String(result || '').trim();
+      if (!nextQuery) {
+        clearSearchState();
+        return;
+      }
+
+      searchQuery = nextQuery;
+      searchCollapsedFolderIds.clear();
+      syncSearchUI();
+      renderChatList();
+      if (historyPanelScroll) historyPanelScroll.scrollTop = 0;
     });
   }
+
+  if (historySearchTitlesToggle) {
+    historySearchTitlesToggle.addEventListener('click', (e) => {
+      e.stopPropagation();
+      if (state.micState !== 'idle' || dnd.active || dnd.settling) return;
+      clearPendingChatTap();
+      searchTitlesOnly = !searchTitlesOnly;
+      searchCollapsedFolderIds.clear();
+      syncSearchUI();
+      if (isSearchActive()) {
+        renderChatList();
+        if (historyPanelScroll) historyPanelScroll.scrollTop = 0;
+      }
+    });
+  }
+
+  syncSearchUI();
 
   /* =========================================================================
      FAB SATELLITE ACTIONS (Delete | Duplicate | Rename | Pin | Color)
@@ -1310,19 +1534,33 @@
     return chat ? (chat.folderId || null) : null;
   }
 
-  function selectCatalogForItem(type, id) {
+  function setCatalogSelectionForItem(type, id, shouldSelect) {
     const parentId = getItemParentId(type, id);
-    const siblings = getContainerChildren(parentId);
-    if (!siblings || siblings.length === 0) return;
+    let targets = [];
+    if (isSearchActive() && chatListEl) {
+      const parentAttr = parentId || '';
+      const domRows = chatListEl.querySelectorAll('.chat-item');
+      for (let i = 0; i < domRows.length; i++) {
+        const el = domRows[i];
+        if ((el.dataset.parentId || '') !== parentAttr) continue;
+        const rType = el.dataset.itemType || 'chat';
+        const rId = el.dataset.itemId || el.dataset.chatId;
+        if (rId) targets.push({ type: rType, id: rId });
+      }
+    } else {
+      targets = getContainerChildren(parentId);
+    }
+    if (!targets || targets.length === 0) return;
 
-    siblings.forEach((entry) => {
+    targets.forEach((entry) => {
       const set = entry.type === 'folder' ? state.selectedFolderIds : state.selectedChatIds;
-      set.add(entry.id);
+      if (shouldSelect) set.add(entry.id);
+      else set.delete(entry.id);
       const rowEl = chatListEl && chatListEl.querySelector(`.chat-item[data-item-type="${entry.type}"][data-item-id="${entry.id}"]`);
       if (rowEl) {
-        rowEl.classList.add('selected');
+        rowEl.classList.toggle('selected', shouldSelect);
         const checkCol = rowEl.querySelector('.chat-check-col');
-        if (checkCol) checkCol.setAttribute('aria-checked', 'true');
+        if (checkCol) checkCol.setAttribute('aria-checked', String(shouldSelect));
       }
     });
 
@@ -1344,13 +1582,15 @@
       !lastSelectorTap.dragged &&
       (now - lastSelectorTap.ts) <= SELECTOR_DOUBLE_TAP_MS
     ) {
+      const shouldSelectCatalog = !lastSelectorTap.wasSelectedBeforeFirstTap;
       lastSelectorTap = null;
       endDragSelect();
-      selectCatalogForItem(type, id);
+      setCatalogSelectionForItem(type, id, shouldSelectCatalog);
       return;
     }
 
-    lastSelectorTap = { key: anchorKey, ts: now, dragged: false };
+    const wasSelectedBeforeFirstTap = isItemSelected(type, id);
+    lastSelectorTap = { key: anchorKey, ts: now, dragged: false, wasSelectedBeforeFirstTap };
 
     const snapshot = [];
     let anchorIndex = -1;
@@ -3033,7 +3273,7 @@
   }
 
   function beginDndHold(rowEl, type, id, clientX, clientY, isTouch, pointerId, touchId = null, touchTarget = null) {
-    if (state.micState !== 'idle' || dnd.active || dragSelect.active) return;
+    if (state.micState !== 'idle' || dnd.active || dragSelect.active || isSearchActive()) return;
     if (folderAnim.pendingCollapseFolderId) flushFolderAnim(false);
     if (dnd.settling) flushDndSettleIfNeeded();
     clearDndPending();
@@ -3436,10 +3676,13 @@
       if (!validFolderIds.has(id)) state.selectedFolderIds.delete(id);
     });
 
-    const visibleEntries = buildFullTreeEntries(true);
+    const filtering = isSearchActive();
+    const visibleEntries = filtering ? buildFilteredTreeEntries(searchQuery) : buildFullTreeEntries(true);
 
     if (visibleEntries.length === 0) {
-      chatListEl.innerHTML = '<div class="chat-list-empty">Chat history is empty</div>';
+      chatListEl.innerHTML = filtering
+        ? '<div class="chat-list-empty">No matching chats found</div>'
+        : '<div class="chat-list-empty">Chat history is empty</div>';
       if (!opts.preserveDrag) setHistoryFabExpanded(false, { silent: true });
       return;
     }
@@ -3534,6 +3777,17 @@
         if (state.micState !== 'idle') return;
         if (isFolder) {
           clearPendingChatTap();
+          if (isSearchActive()) {
+            if (entry.searchHasChildren) {
+              if (searchCollapsedFolderIds.has(item.id)) {
+                searchCollapsedFolderIds.delete(item.id);
+              } else {
+                searchCollapsedFolderIds.add(item.id);
+              }
+              renderChatList();
+            }
+            return;
+          }
           toggleFolderAnimated(item.id);
           return;
         }
@@ -3583,6 +3837,7 @@
     close: closeHistory,
     isOpen: () => Boolean(historyDrawer && historyDrawer.classList.contains('open')),
     renderChatList,
-    activateChat
+    activateChat,
+    locateActiveChat
   };
 })(window.APP = window.APP || {});

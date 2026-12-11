@@ -31,13 +31,14 @@
     chatTitle: 'Rename Chat',
     folderName: 'Rename Folder',
     personaName: 'Rename Persona',
+    chatSearch: 'Find Chats',
     instructions: 'Edit Instructions',
     script: 'Edit Script',
     voiceId: 'Edit Voice ID'
   });
 
   const MULTILINE_FIELD_TYPES = new Set(['instructions', 'script']);
-  const CONFIRM_SAVE_FIELD_TYPES = new Set(['presetName', 'chatTitle', 'folderName', 'personaName']);
+  const CONFIRM_SAVE_FIELD_TYPES = new Set(['presetName', 'chatTitle', 'folderName', 'personaName', 'chatSearch']);
 
   /* Legacy palettes kept for easy rollback
   const CHAT_COLOR_PALETTE_LEGACY = Object.freeze([
@@ -426,13 +427,14 @@
     }
     syncPasteBtnState();
 
+    const checkVal = activeSession.trim ? raw.trim() : raw;
+    const canSave = activeSession.allowEmpty || checkVal.length > 0;
     if (saveBtn) {
-      const checkVal = activeSession.trim ? raw.trim() : raw;
-      const canSave = activeSession.allowEmpty || checkVal.length > 0;
       saveBtn.disabled = !canSave;
     }
 
-    setFabExpanded(activeSession.confirmSave && isDirty);
+    const shouldExpand = activeSession.confirmSave && (activeSession.confirmWhenValid ? canSave : isDirty);
+    setFabExpanded(shouldExpand);
 
     if (activeSession.multiline) {
       autoSizeTextarea();
@@ -1151,6 +1153,7 @@
     const confirmSave = o.confirmSave !== undefined
       ? Boolean(o.confirmSave)
       : (CONFIRM_SAVE_FIELD_TYPES.has(fieldType) || !multiline);
+    const confirmWhenValid = Boolean(o.confirmWhenValid);
     const maxLength = typeof o.maxLength === 'number' && Number.isFinite(o.maxLength) && o.maxLength > 0
       ? Math.floor(o.maxLength)
       : null;
@@ -1161,12 +1164,14 @@
     const initialValue = maxLength ? rawInitial.slice(0, maxLength) : rawInitial;
     const placeholder = typeof o.placeholder === 'string' ? o.placeholder : (multiline ? 'Enter text...' : 'Name');
     const saveLabel = typeof o.saveLabel === 'string' && o.saveLabel.trim() ? o.saveLabel.trim() : 'Save';
+    const enterKeyHint = typeof o.enterKeyHint === 'string' && o.enterKeyHint.trim() ? o.enterKeyHint.trim() : 'done';
 
     if (titleEl) titleEl.textContent = title;
     if (saveBtn) {
       const lbl = saveBtn.querySelector('.fab-sat-label');
       if (lbl) lbl.textContent = saveLabel;
       else saveBtn.textContent = saveLabel;
+      saveBtn.setAttribute('aria-label', saveLabel);
     }
     if (fabClusterEl) {
       fabClusterEl.dataset.fabDir = confirmSave ? 'horizontal-right' : 'static';
@@ -1190,6 +1195,7 @@
       } else {
         activeField.removeAttribute('inputmode');
       }
+      activeField.setAttribute('enterkeyhint', enterKeyHint);
     }
 
     activeField.value = initialValue;
@@ -1200,6 +1206,7 @@
         title,
         multiline,
         confirmSave,
+        confirmWhenValid,
         maxLength,
         trim,
         allowEmpty,
