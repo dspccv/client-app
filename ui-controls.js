@@ -117,6 +117,7 @@
   let lastFeedBottomPx = null;
   let lastPanelsBottomPx = null;
   let lastPanelsMaxHPx = null;
+  let previewNormalBottomPx = null;
 
   function sampleUiCubicBezier(t, x1, y1, x2, y2) {
     if (t <= 0) return 0;
@@ -308,6 +309,7 @@
   }
 
   function resetPreviewPanelKeyboardLayout() {
+    previewNormalBottomPx = null;
     if (chatPreviewPanelEl) {
       chatPreviewPanelEl.classList.remove('is-kb-open');
       chatPreviewPanelEl.style.top = '';
@@ -582,26 +584,32 @@
         const hostRect = historyDrawerEl
           ? historyDrawerEl.getBoundingClientRect()
           : appShell.getBoundingClientRect();
-        const topBound = Math.max(12, Math.ceil(safeTop - hostRect.top) + 4);
-        const bottomBound = Math.max(topBound + 180, Math.floor((vh - 10) - hostRect.top));
-        const availH = Math.max(180, bottomBound - topBound);
-        const targetH = Math.min(410, availH);
-        const panelTop = Math.max(topBound, bottomBound - targetH);
+        if (previewNormalBottomPx === null && !chatPreviewPanelEl.classList.contains('is-kb-open')) {
+          const csBottom = parseFloat(window.getComputedStyle(chatPreviewPanelEl).bottom);
+          previewNormalBottomPx = Number.isFinite(csBottom) && csBottom >= 0 ? Math.round(csBottom) : 0;
+        }
+        const normalBottomPx = previewNormalBottomPx !== null ? previewNormalBottomPx : 0;
+        const kbOverlap = Math.max(0, Math.ceil(hostRect.bottom - vh));
+        const maxAllowedBottom = Math.max(0, Math.floor(hostRect.height - 200));
+        const nextBottom = Math.min(maxAllowedBottom, Math.max(normalBottomPx, kbOverlap));
+        const availH = Math.max(200, Math.floor(hostRect.height - nextBottom));
 
         chatPreviewPanelEl.classList.add('is-kb-open');
-        chatPreviewPanelEl.style.top = `${panelTop}px`;
-        chatPreviewPanelEl.style.bottom = 'auto';
-        chatPreviewPanelEl.style.height = `${targetH}px`;
+        chatPreviewPanelEl.style.top = '0px';
+        chatPreviewPanelEl.style.bottom = `${nextBottom}px`;
+        chatPreviewPanelEl.style.height = 'auto';
         chatPreviewPanelEl.style.maxHeight = `${availH}px`;
-        chatPreviewPanelEl.style.transform = 'translate3d(0, 0, 0) scale(1)';
+        chatPreviewPanelEl.style.transform = 'translate3d(0, 0, 0)';
         chatPreviewPanelEl.style.zIndex = '8';
 
         if (activeEl === chatPreviewInputEl) {
           const hdrEl = chatPreviewPanelEl.querySelector('.chat-preview-header');
           const tbEl = chatPreviewPanelEl.querySelector('.chat-preview-toolbar');
-          const hdrH = hdrEl ? Math.ceil(hdrEl.getBoundingClientRect().height) : 46;
+          const modeActionsEl = chatPreviewPanelEl.querySelector('.chat-preview-mode-actions');
+          const hdrH = hdrEl ? Math.ceil(hdrEl.getBoundingClientRect().height) : 74;
           const tbH = tbEl ? Math.ceil(tbEl.getBoundingClientRect().height) : 28;
-          const maxTaH = Math.max(54, Math.min(164, Math.floor(targetH - (hdrH + tbH + 92))));
+          const modeActionsH = modeActionsEl ? Math.ceil(modeActionsEl.getBoundingClientRect().height) + 8 : 0;
+          const maxTaH = Math.max(54, Math.min(164, Math.floor(availH - (hdrH + tbH + modeActionsH + 124))));
           const prevMaxH = parseFloat(chatPreviewInputEl.style.maxHeight) || 164;
           if (Math.abs(prevMaxH - maxTaH) >= 2) {
             chatPreviewInputEl.style.maxHeight = `${maxTaH}px`;
@@ -736,6 +744,7 @@
   window.addEventListener('orientationchange', () => {
     baseViewportHeight = 0;
     kbPanelLift = 0;
+    previewNormalBottomPx = null;
     scheduleViewportSync();
   });
 

@@ -318,6 +318,8 @@
   /* =========================================================================
      FULL-SCREEN CHAT HISTORY PANEL: SELECTION & FAB ACTIONS
      ========================================================================= */
+  // Archived toggle: keep top/bottom Open & Back FAB satellites in DOM/handlers for potential restore
+  const SHOW_PREVIEW_FAB_SATELLITES = false;
   let fabActionsExpanded = false;
   let fabPreviewMode = false;
   let fabRecoilTimer = null;
@@ -406,6 +408,7 @@
   function syncHistoryFabPreviewMode(opts = {}) {
     const isHistoryOpen = Boolean(historyDrawer && historyDrawer.classList.contains('open'));
     const nextPreviewMode = Boolean(isHistoryOpen && isChatPreviewOpen());
+    const showPreviewSatellites = Boolean(SHOW_PREVIEW_FAB_SATELLITES && nextPreviewMode);
     const wasPreviewMode = fabPreviewMode;
     fabPreviewMode = nextPreviewMode;
 
@@ -415,8 +418,8 @@
 
     [historyFabPreviewOpenBtn, historyFabPreviewBackBtn].forEach((btn) => {
       if (!btn) return;
-      btn.setAttribute('aria-hidden', String(!nextPreviewMode));
-      btn.tabIndex = nextPreviewMode ? 0 : -1;
+      btn.setAttribute('aria-hidden', String(!showPreviewSatellites));
+      btn.tabIndex = showPreviewSatellites ? 0 : -1;
     });
 
     const selectionFanVisible = Boolean(fabActionsExpanded && isHistoryOpen && !nextPreviewMode && getTotalSelectedCount() > 0);
@@ -426,7 +429,7 @@
       btn.tabIndex = selectionFanVisible ? 0 : -1;
     });
 
-    if (nextPreviewMode && !wasPreviewMode && !opts.silent) {
+    if (showPreviewSatellites && !wasPreviewMode && !opts.silent) {
       triggerHistoryFabRecoil();
     }
   }
@@ -462,10 +465,11 @@
     });
   }
 
+  // Archived preview Open/Back FAB handlers (re-enable via SHOW_PREVIEW_FAB_SATELLITES)
   if (historyFabPreviewOpenBtn) {
     historyFabPreviewOpenBtn.addEventListener('click', (e) => {
       e.stopPropagation();
-      if (state.micState !== 'idle') return;
+      if (!SHOW_PREVIEW_FAB_SATELLITES || state.micState !== 'idle') return;
       clearPendingChatTap();
       if (APP.feed && typeof APP.feed.openPreviewedChat === 'function') {
         APP.feed.openPreviewedChat();
@@ -476,7 +480,7 @@
   if (historyFabPreviewBackBtn) {
     historyFabPreviewBackBtn.addEventListener('click', (e) => {
       e.stopPropagation();
-      if (state.micState !== 'idle') return;
+      if (!SHOW_PREVIEW_FAB_SATELLITES || state.micState !== 'idle') return;
       clearPendingChatTap();
       closeChatPreviewIfOpen();
     });
