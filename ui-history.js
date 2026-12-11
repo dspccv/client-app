@@ -33,8 +33,27 @@
   const newChatBtn = document.getElementById('btn-new-chat');
   const historyBtn = document.getElementById('btn-history');
 
-  const SOLID_FOLDER_ICON = '<svg viewBox="0 0 24 24"><path d="M2 6.5A2.5 2.5 0 0 1 4.5 4h4.15c.72 0 1.4.35 1.82.94l.98 1.38c.2.28.53.45.88.45H19.5A2.5 2.5 0 0 1 22 9.27V17.5a2.5 2.5 0 0 1-2.5 2.5h-15A2.5 2.5 0 0 1 2 17.5Z"/></svg>';
-  const SOLID_FOLDER_OPEN_ICON = '<svg viewBox="0 0 24 24"><path d="M2 6.5A2.5 2.5 0 0 1 4.5 4h4.15c.72 0 1.4.35 1.82.94l.98 1.38c.2.28.53.45.88.45H18.8A2.2 2.2 0 0 1 21 8.97v.53H7.1Q5.15 9.5 4.4 11.3L2 17.06Z"/><path d="M7.35 10.4h13.4Q22.35 10.4 21.75 11.84l-2.8 6.72Q18.35 20 16.75 20H3.35Q1.75 20 2.35 18.56l2.8-6.72Q5.75 10.4 7.35 10.4Z"/></svg>';
+  const SOLID_FOLDER_ICON =
+    '<svg viewBox="0 0 44 36" aria-hidden="true">' +
+      '<path d="M2 6.8C2 4.7 3.7 3 5.8 3H14.2C16.1 3 17 3.9 17.9 5.1C18.8 6.3 19.7 7.2 21.6 7.2H38.2C40.3 7.2 42 8.9 42 11V29C42 31.2 40.2 33 38 33H6C3.8 33 2 31.2 2 29V6.8Z" fill="currentColor"/>' +
+      '<path d="M2 6.8C2 4.7 3.7 3 5.8 3H14.2C16.1 3 17 3.9 17.9 5.1C18.8 6.3 19.7 7.2 21.6 7.2H38.2C40.3 7.2 42 8.9 42 11V29C42 31.2 40.2 33 38 33H6C3.8 33 2 31.2 2 29V6.8Z" fill="url(#folderBackShade)"/>' +
+      '<path d="M2.45 10.6V6.8C2.45 4.95 3.95 3.45 5.8 3.45H14.2C15.9 3.45 16.7 4.25 17.55 5.4C18.45 6.6 19.45 7.65 21.6 7.65H38.2C40.05 7.65 41.55 9.15 41.55 11V11.6" fill="none" stroke="url(#folderBackRim)" stroke-width="0.9"/>' +
+      '<rect x="2" y="9.2" width="40" height="3.2" rx="1.6" fill="url(#folderCreaseShade)"/>' +
+      '<rect x="2" y="10.2" width="40" height="22.8" rx="4" fill="currentColor"/>' +
+      '<rect x="2" y="10.2" width="40" height="22.8" rx="4" fill="url(#folderFrontLight)"/>' +
+      '<rect x="2.45" y="10.65" width="39.1" height="21.9" rx="3.55" fill="none" stroke="url(#folderFrontRim)" stroke-width="0.9"/>' +
+    '</svg>';
+
+  const SOLID_FOLDER_OPEN_ICON =
+    '<svg viewBox="0 0 44 36" aria-hidden="true">' +
+      '<path d="M2 6.8C2 4.7 3.7 3 5.8 3H14.2C16.1 3 17 3.9 17.9 5.1C18.8 6.3 19.7 7.2 21.6 7.2H36.2C38.3 7.2 40 8.9 40 11V29C40 31.2 38.2 33 36 33H6C3.8 33 2 31.2 2 29V6.8Z" fill="currentColor"/>' +
+      '<path d="M2 6.8C2 4.7 3.7 3 5.8 3H14.2C16.1 3 17 3.9 17.9 5.1C18.8 6.3 19.7 7.2 21.6 7.2H36.2C38.3 7.2 40 8.9 40 11V29C40 31.2 38.2 33 36 33H6C3.8 33 2 31.2 2 29V6.8Z" fill="url(#folderBackOpenShade)"/>' +
+      '<path d="M2.45 11.4V6.8C2.45 4.95 3.95 3.45 5.8 3.45H14.2C15.9 3.45 16.7 4.25 17.55 5.4C18.45 6.6 19.45 7.65 21.6 7.65H36.2C38.05 7.65 39.55 9.15 39.55 11V12.2" fill="none" stroke="url(#folderBackRim)" stroke-width="0.9"/>' +
+      '<rect x="3.2" y="11.6" width="36.2" height="3.2" rx="1.6" fill="url(#folderCreaseShade)"/>' +
+      '<path d="M4.25 16.76C4.56 14.54 6.56 12.80 8.80 12.80L38.20 12.80C40.44 12.80 41.96 14.54 41.65 16.76L39.95 29.04C39.64 31.26 37.64 33.00 35.40 33.00L6.00 33.00C3.76 33.00 2.24 31.26 2.55 29.04Z" fill="currentColor"/>' +
+      '<path d="M4.25 16.76C4.56 14.54 6.56 12.80 8.80 12.80L38.20 12.80C40.44 12.80 41.96 14.54 41.65 16.76L39.95 29.04C39.64 31.26 37.64 33.00 35.40 33.00L6.00 33.00C3.76 33.00 2.24 31.26 2.55 29.04Z" fill="url(#folderOpenFlapLight)"/>' +
+      '<path d="M4.73 16.77C5.00 14.80 6.78 13.25 8.77 13.25L38.13 13.25C40.12 13.25 41.47 14.80 41.19 16.77L39.49 29.03C39.21 31.00 37.44 32.55 35.45 32.55L6.07 32.55C4.08 32.55 2.74 31.00 3.01 29.03Z" fill="none" stroke="url(#folderFrontRim)" stroke-width="0.9"/>' +
+    '</svg>';
 
   if (!(state.selectedFolderIds instanceof Set)) {
     state.selectedFolderIds = new Set();
@@ -1413,6 +1432,7 @@
   const DND_ROW_GAP = 5;
   const DND_SPRING_OPEN_MS = 650;
   const DND_SETTLE_MS = 235;
+  const DND_REJECT_SETTLE_MS = 370;
   const DND_INTO_ENTER_EDGE = 0.32;
   const DND_INTO_EXIT_EDGE = 0.27;
 
@@ -1574,7 +1594,10 @@
       dnd.prevTargetFolderEl = null;
     }
     dnd.staticRows.forEach((r) => {
-      if (r.el) r.el.style.setProperty('--dnd-shift', '0px');
+      if (r.el) {
+        r.el.style.setProperty('--dnd-shift', '0px');
+        r.el.classList.remove('is-pin-reject-shake');
+      }
     });
     if (dnd.ghostEl && dnd.ghostEl.parentNode) {
       dnd.ghostEl.parentNode.removeChild(dnd.ghostEl);
@@ -1589,6 +1612,9 @@
       chatListEl.querySelectorAll('.chat-item.is-drag-source').forEach((el) => {
         el.classList.remove('is-drag-source');
         el.style.display = '';
+      });
+      chatListEl.querySelectorAll('.chat-item.is-pin-reject-shake').forEach((el) => {
+        el.classList.remove('is-pin-reject-shake');
       });
     }
     if (historyDrawer) {
@@ -1755,20 +1781,21 @@
     return true;
   }
 
-  function clampGapTargetForPinnedZone(target) {
-    if (!target || target.mode !== 'gap' || dnd.dragEntries.length === 0) return target;
+  function getPinnedZoneBoundaryForContainer(parentId) {
     const rows = dnd.staticRows;
     const n = rows.length;
-    if (n === 0) return target;
+    if (n === 0) return null;
 
-    const pid = target.parentId || null;
+    const pid = parentId || null;
     let lastPinnedIdx = -1;
+    const pinnedRowEls = [];
     for (let i = 0; i < n; i++) {
       if ((rows[i].parentId || null) === pid && rows[i].pinned) {
         lastPinnedIdx = i;
+        if (rows[i].el) pinnedRowEls.push(rows[i].el);
       }
     }
-    if (lastPinnedIdx === -1) return target;
+    if (lastPinnedIdx === -1) return null;
 
     const pinnedDepth = rows[lastPinnedIdx].depth;
     let boundaryIdx = lastPinnedIdx + 1;
@@ -1776,9 +1803,8 @@
       boundaryIdx += 1;
     }
 
-    const buildBoundaryGap = () => {
-      if (boundaryIdx < n && (rows[boundaryIdx].parentId || null) === pid) {
-        return {
+    const boundaryGap = (boundaryIdx < n && (rows[boundaryIdx].parentId || null) === pid)
+      ? {
           mode: 'gap',
           gapIndex: boundaryIdx,
           parentId: pid,
@@ -1786,32 +1812,53 @@
           refType: rows[boundaryIdx].type,
           refId: rows[boundaryIdx].id,
           position: 'before'
+        }
+      : {
+          mode: 'gap',
+          gapIndex: boundaryIdx,
+          parentId: pid,
+          depth: pinnedDepth,
+          refType: rows[lastPinnedIdx].type,
+          refId: rows[lastPinnedIdx].id,
+          position: 'after'
         };
-      }
-      return {
-        mode: 'gap',
-        gapIndex: boundaryIdx,
-        parentId: pid,
-        depth: pinnedDepth,
-        refType: rows[lastPinnedIdx].type,
-        refId: rows[lastPinnedIdx].id,
-        position: 'after'
-      };
-    };
 
+    return { lastPinnedIdx, pinnedDepth, boundaryIdx, pinnedRowEls, boundaryGap };
+  }
+
+  function clampGapTargetForPinnedZone(target) {
+    if (!target || target.mode !== 'gap' || dnd.dragEntries.length === 0) return target;
+    // Allow unpinned items to part pinned rows during drag; rejection + bounce happens on drop
     const hasUnpinnedDragged = dnd.dragEntries.some((e) => !Boolean(e.item && e.item.pinned));
-    if (hasUnpinnedDragged) {
-      if (target.gapIndex < boundaryIdx) {
-        return buildBoundaryGap();
-      }
-      return target;
-    }
+    if (hasUnpinnedDragged) return target;
+
+    const info = getPinnedZoneBoundaryForContainer(target.parentId || null);
+    if (!info) return target;
 
     // All dragged items are pinned: keep them within the pinned zone of this container
-    if (target.gapIndex > boundaryIdx) {
-      return buildBoundaryGap();
+    if (target.gapIndex > info.boundaryIdx) {
+      return info.boundaryGap;
     }
     return target;
+  }
+
+  function resolveDropTargetForPinnedZone(target) {
+    if (!target || target.mode !== 'gap' || dnd.dragEntries.length === 0) {
+      return { target, rejected: false, pinnedRowEls: [] };
+    }
+    const hasUnpinnedDragged = dnd.dragEntries.some((e) => !Boolean(e.item && e.item.pinned));
+    if (!hasUnpinnedDragged) {
+      return { target, rejected: false, pinnedRowEls: [] };
+    }
+    const info = getPinnedZoneBoundaryForContainer(target.parentId || null);
+    if (!info || target.gapIndex >= info.boundaryIdx) {
+      return { target, rejected: false, pinnedRowEls: [] };
+    }
+    return {
+      target: info.boundaryGap,
+      rejected: true,
+      pinnedRowEls: info.pinnedRowEls
+    };
   }
 
   function getTargetShiftFrom(target) {
@@ -2836,15 +2883,16 @@
     suppressClickUntil = Date.now() + 360;
 
     if (!finalTarget || !dnd.ghostEl || !historyDrawer || !chatListEl) {
-      finalizeDndSettle(finalTarget, false);
+      const fallbackRes = resolveDropTargetForPinnedZone(finalTarget);
+      finalizeDndSettle(fallbackRes.target, false);
       return;
     }
 
     dnd.settling = true;
-    dnd.pendingSettleTarget = finalTarget;
     const dRect = historyDrawer.getBoundingClientRect();
 
     if (finalTarget.mode === 'into' && finalTarget.folderEl) {
+      dnd.pendingSettleTarget = finalTarget;
       dnd.pendingSettleIntoFolder = true;
       const fRect = finalTarget.folderEl.getBoundingClientRect();
       const curGhostW = dnd.ghostEl.offsetWidth || dnd.ghostWidth;
@@ -2868,15 +2916,35 @@
       return;
     }
 
-    // Gap drop: expand gap to 100% simultaneously as ghost glides down into the exact landing slot
+    // Gap drop: check pinned-zone boundary for unpinned items (shake pinned rows & fall below pins)
+    const pinRes = resolveDropTargetForPinnedZone(finalTarget);
+    const settleTarget = pinRes.target || finalTarget;
+    const isPinRejected = Boolean(pinRes.rejected);
+    dnd.pendingSettleTarget = settleTarget;
     dnd.pendingSettleIntoFolder = false;
-    const rows = dnd.staticRows;
-    const gapIdx = finalTarget.gapIndex;
 
-    if (dnd.gapShift !== dnd.fullGapShift) {
+    const rows = dnd.staticRows;
+    const gapIdx = settleTarget.gapIndex;
+
+    if (isPinRejected || dnd.gapShift !== dnd.fullGapShift) {
       dnd.gapShift = dnd.fullGapShift;
       for (let i = 0; i < rows.length; i++) {
         rows[i].el.style.setProperty('--dnd-shift', i >= gapIdx ? `${dnd.fullGapShift}px` : '0px');
+      }
+    }
+
+    if (isPinRejected) {
+      if (pinRes.pinnedRowEls.length > 0) {
+        pinRes.pinnedRowEls.forEach((el) => {
+          el.classList.remove('is-pin-reject-shake');
+        });
+        void chatListEl.offsetWidth;
+        pinRes.pinnedRowEls.forEach((el) => {
+          el.classList.add('is-pin-reject-shake');
+        });
+      }
+      if (navigator.vibrate) {
+        try { navigator.vibrate([10, 32, 10]); } catch (_) {}
       }
     }
 
@@ -2885,32 +2953,35 @@
     if (gapIdx === 0) {
       slotBaseTop = 0;
     } else if (gapIdx < rows.length) {
-      if ((finalTarget.depth || 0) > rows[gapIdx].depth) {
+      if ((settleTarget.depth || 0) > rows[gapIdx].depth) {
         slotBaseTop = rows[gapIdx - 1].baseBottom + DND_ROW_GAP;
       } else {
         slotBaseTop = rows[gapIdx].baseTop;
       }
     } else if (rows.length > 0) {
       const lastRow = rows[rows.length - 1];
-      const tailExtra = (finalTarget.depth || 0) < lastRow.depth
+      const tailExtra = (settleTarget.depth || 0) < lastRow.depth
         ? (lastRow.type === 'folder' ? 10 : 21)
         : 0;
       slotBaseTop = lastRow.baseBottom + DND_ROW_GAP + tailExtra;
     }
 
-    const indentPx = Math.min(finalTarget.depth || 0, 5) * 16;
+    const indentPx = Math.min(settleTarget.depth || 0, 5) * 16;
     const destWidth = Math.max(120, Math.round(listRect.width - indentPx));
     const destX = listRect.left - dRect.left + indentPx;
     const destY = listRect.top - dRect.top + slotBaseTop;
 
     void dnd.ghostEl.offsetWidth;
     dnd.ghostEl.classList.add('is-settling');
+    if (isPinRejected) {
+      dnd.ghostEl.classList.add('is-settling-rejected');
+    }
     dnd.ghostEl.style.width = `${destWidth}px`;
     dnd.ghostEl.style.transform = `translate3d(${destX.toFixed(1)}px, ${destY.toFixed(1)}px, 0) rotate(0deg)`;
 
     dnd.settleTimer = setTimeout(() => {
-      finalizeDndSettle(finalTarget, false);
-    }, DND_SETTLE_MS);
+      finalizeDndSettle(settleTarget, false);
+    }, isPinRejected ? DND_REJECT_SETTLE_MS : DND_SETTLE_MS);
   }
 
   function findTrackedTouch(touchList) {

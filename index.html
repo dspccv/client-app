@@ -28,7 +28,7 @@
       --bg: #000000;
       --menu-bg: #1e1f24;
       --menu-dark: #15161a;
-      --folder-default-color: #282a32;
+      --folder-default-color: #323642;
       --surface-composer: #2e3038;
       --composer-btn: #3e414c;
       --save-bg: #cfd2da;
@@ -5520,10 +5520,9 @@
 
     .chat-folder-icon svg {
       width: 44px;
-      height: 44px;
-      stroke: none;
-      fill: currentColor;
-      fill-opacity: 1;
+      height: 36px;
+      display: block;
+      overflow: visible;
     }
 
     .chat-item.is-folder.has-color .chat-folder-icon,
@@ -5671,6 +5670,21 @@
       animation: dndFolderReceive 0.28s cubic-bezier(0.22, 1.24, 0.36, 1);
     }
 
+    @keyframes dndPinRejectShake {
+      0% { translate: 0px 0; }
+      14% { translate: -6px 0; }
+      28% { translate: 6px 0; }
+      44% { translate: -4.5px 0; }
+      60% { translate: 4.5px 0; }
+      76% { translate: -2.2px 0; }
+      88% { translate: 1.5px 0; }
+      100% { translate: 0px 0; }
+    }
+
+    .chat-item.is-pin-reject-shake {
+      animation: dndPinRejectShake 0.36s cubic-bezier(0.36, 0.07, 0.19, 0.97) both;
+    }
+
     .dnd-drag-ghost {
       position: absolute;
       left: 0;
@@ -5689,6 +5703,13 @@
         transform 0.21s cubic-bezier(0.22, 1, 0.36, 1),
         width 0.21s cubic-bezier(0.22, 1, 0.36, 1),
         opacity 0.19s ease;
+    }
+
+    .dnd-drag-ghost.is-settling.is-settling-rejected {
+      transition:
+        transform 0.36s cubic-bezier(0.22, 1.06, 0.36, 1),
+        width 0.24s cubic-bezier(0.22, 1, 0.36, 1),
+        opacity 0.24s ease;
     }
 
     .dnd-drag-ghost.is-settling-into {
@@ -7623,6 +7644,47 @@
   </script>
 </head>
 <body>
+  <svg id="folderSvgDefs" aria-hidden="true" focusable="false" style="position:absolute;width:0;height:0;overflow:hidden;pointer-events:none;">
+    <defs>
+      <linearGradient id="folderBackShade" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0%" stop-color="#000000" stop-opacity="0.18"/>
+        <stop offset="55%" stop-color="#000000" stop-opacity="0.28"/>
+        <stop offset="100%" stop-color="#000000" stop-opacity="0.38"/>
+      </linearGradient>
+      <linearGradient id="folderBackOpenShade" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0%" stop-color="#000000" stop-opacity="0.22"/>
+        <stop offset="44%" stop-color="#000000" stop-opacity="0.42"/>
+        <stop offset="100%" stop-color="#000000" stop-opacity="0.58"/>
+      </linearGradient>
+      <linearGradient id="folderCreaseShade" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0%" stop-color="#000000" stop-opacity="0.30"/>
+        <stop offset="100%" stop-color="#000000" stop-opacity="0"/>
+      </linearGradient>
+      <linearGradient id="folderFrontLight" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0%" stop-color="#ffffff" stop-opacity="0.17"/>
+        <stop offset="28%" stop-color="#ffffff" stop-opacity="0.05"/>
+        <stop offset="68%" stop-color="#000000" stop-opacity="0.03"/>
+        <stop offset="100%" stop-color="#000000" stop-opacity="0.18"/>
+      </linearGradient>
+      <linearGradient id="folderOpenFlapLight" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0%" stop-color="#ffffff" stop-opacity="0.21"/>
+        <stop offset="30%" stop-color="#ffffff" stop-opacity="0.06"/>
+        <stop offset="72%" stop-color="#000000" stop-opacity="0.03"/>
+        <stop offset="100%" stop-color="#000000" stop-opacity="0.16"/>
+      </linearGradient>
+      <linearGradient id="folderFrontRim" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0%" stop-color="#ffffff" stop-opacity="0.34"/>
+        <stop offset="18%" stop-color="#ffffff" stop-opacity="0.10"/>
+        <stop offset="78%" stop-color="#ffffff" stop-opacity="0.02"/>
+        <stop offset="100%" stop-color="#000000" stop-opacity="0.18"/>
+      </linearGradient>
+      <linearGradient id="folderBackRim" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0%" stop-color="#ffffff" stop-opacity="0.24"/>
+        <stop offset="32%" stop-color="#ffffff" stop-opacity="0.06"/>
+        <stop offset="100%" stop-color="#ffffff" stop-opacity="0"/>
+      </linearGradient>
+    </defs>
+  </svg>
   <div class="app-shell" id="appShell">
 
     <!-- =====================================================================
