@@ -27,6 +27,7 @@
   const historyFabDeleteBtn = document.getElementById('historyFabDeleteBtn');
   const historyFabPreviewOpenBtn = document.getElementById('historyFabPreviewOpenBtn');
   const historyFabPreviewBackBtn = document.getElementById('historyFabPreviewBackBtn');
+  const historyHeaderBar = document.getElementById('historyHeaderBar');
   const historyNewFolderBtn = document.getElementById('historyNewFolderBtn');
   const historyNewChatBtn = document.getElementById('historyNewChatBtn');
   const historyFindActiveBtn = document.getElementById('historyFindActiveBtn');
@@ -34,6 +35,7 @@
   const historySearchBtn = document.getElementById('historySearchBtn');
   const historySearchLabel = document.getElementById('historySearchLabel');
   const historySearchTitlesToggle = document.getElementById('historySearchTitlesToggle');
+  const historySearchCloseBtn = document.getElementById('historySearchCloseBtn');
   const newChatBtn = document.getElementById('btn-new-chat');
   const historyBtn = document.getElementById('btn-history');
 
@@ -161,11 +163,18 @@
 
   function syncSearchUI() {
     const active = isSearchActive();
+    if (historyHeaderBar) {
+      historyHeaderBar.classList.toggle('is-searching', active);
+    }
     if (historySearchPill) {
       historySearchPill.classList.toggle('has-query', active);
     }
     if (historySearchLabel) {
-      historySearchLabel.textContent = active ? searchQuery : 'Find...';
+      historySearchLabel.textContent = active ? searchQuery : '';
+      historySearchLabel.hidden = !active;
+    }
+    if (historySearchCloseBtn) {
+      historySearchCloseBtn.hidden = !active;
     }
     if (historySearchTitlesToggle) {
       historySearchTitlesToggle.setAttribute('aria-checked', String(searchTitlesOnly));
@@ -179,6 +188,7 @@
     syncSearchUI();
     if (!opts.skipRender && hadQuery) {
       renderChatList();
+      if (historyPanelScroll) historyPanelScroll.scrollTop = 0;
     }
   }
 
@@ -980,6 +990,14 @@
         renderChatList();
         if (historyPanelScroll) historyPanelScroll.scrollTop = 0;
       }
+    });
+  }
+
+  if (historySearchCloseBtn) {
+    historySearchCloseBtn.addEventListener('click', () => {
+      if (state.micState !== 'idle' || dnd.active || dnd.settling) return;
+      clearPendingChatTap();
+      clearSearchState();
     });
   }
 
