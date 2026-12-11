@@ -34,25 +34,25 @@
   const historyBtn = document.getElementById('btn-history');
 
   const SOLID_FOLDER_ICON =
-    '<svg viewBox="0 0 44 36" aria-hidden="true">' +
-      '<path d="M2 6.8C2 4.7 3.7 3 5.8 3H14.2C16.1 3 17 3.9 17.9 5.1C18.8 6.3 19.7 7.2 21.6 7.2H38.2C40.3 7.2 42 8.9 42 11V29C42 31.2 40.2 33 38 33H6C3.8 33 2 31.2 2 29V6.8Z" fill="currentColor"/>' +
-      '<path d="M2 6.8C2 4.7 3.7 3 5.8 3H14.2C16.1 3 17 3.9 17.9 5.1C18.8 6.3 19.7 7.2 21.6 7.2H38.2C40.3 7.2 42 8.9 42 11V29C42 31.2 40.2 33 38 33H6C3.8 33 2 31.2 2 29V6.8Z" fill="url(#folderBackShade)"/>' +
-      '<path d="M2.45 10.6V6.8C2.45 4.95 3.95 3.45 5.8 3.45H14.2C15.9 3.45 16.7 4.25 17.55 5.4C18.45 6.6 19.45 7.65 21.6 7.65H38.2C40.05 7.65 41.55 9.15 41.55 11V11.6" fill="none" stroke="url(#folderBackRim)" stroke-width="0.9"/>' +
-      '<rect x="2" y="9.2" width="40" height="3.2" rx="1.6" fill="url(#folderCreaseShade)"/>' +
-      '<rect x="2" y="10.2" width="40" height="22.8" rx="4" fill="currentColor"/>' +
-      '<rect x="2" y="10.2" width="40" height="22.8" rx="4" fill="url(#folderFrontLight)"/>' +
-      '<rect x="2.45" y="10.65" width="39.1" height="21.9" rx="3.55" fill="none" stroke="url(#folderFrontRim)" stroke-width="0.9"/>' +
+    '<svg viewBox="0 0 44 39" aria-hidden="true">' +
+      '<path d="M2 6.8C2 4.7 3.7 3 5.8 3H14.2C16.1 3 17 3.9 17.9 5.1C18.8 6.3 19.7 7.2 21.6 7.2H38.2C40.3 7.2 42 8.9 42 11V32C42 34.2 40.2 36 38 36H6C3.8 36 2 34.2 2 32V6.8Z" fill="currentColor"/>' +
+      '<path d="M2 6.8C2 4.7 3.7 3 5.8 3H14.2C16.1 3 17 3.9 17.9 5.1C18.8 6.3 19.7 7.2 21.6 7.2H38.2C40.3 7.2 42 8.9 42 11V32C42 34.2 40.2 36 38 36H6C3.8 36 2 34.2 2 32V6.8Z" fill="url(#folderBackShade)"/>' +
+      '<path d="M2.45 10.6V6.8C2.45 4.95 3.95 3.45 5.8 3.45H14.2C15.9 3.45 16.7 4.25 17.55 5.4C18.45 6.6 19.45 7.65 21.6 7.65H38.2C40.05 7.65 41.55 9.15 41.55 11V11.6" fill="none" stroke="url(#folderBackRim)" stroke-width="0.85"/>' +
+      '<rect x="2" y="9.4" width="40" height="2.4" rx="1.2" fill="url(#folderCreaseShade)"/>' +
+      '<rect x="2" y="10.2" width="40" height="25.8" rx="4" fill="currentColor"/>' +
+      '<rect x="2" y="10.2" width="40" height="25.8" rx="4" fill="url(#folderFrontLight)"/>' +
+      '<rect x="2.45" y="10.65" width="39.1" height="24.9" rx="3.55" fill="none" stroke="url(#folderFrontRim)" stroke-width="0.85"/>' +
     '</svg>';
 
   const SOLID_FOLDER_OPEN_ICON =
-    '<svg viewBox="0 0 44 36" aria-hidden="true">' +
-      '<path d="M2 6.8C2 4.7 3.7 3 5.8 3H14.2C16.1 3 17 3.9 17.9 5.1C18.8 6.3 19.7 7.2 21.6 7.2H36.2C38.3 7.2 40 8.9 40 11V29C40 31.2 38.2 33 36 33H6C3.8 33 2 31.2 2 29V6.8Z" fill="currentColor"/>' +
-      '<path d="M2 6.8C2 4.7 3.7 3 5.8 3H14.2C16.1 3 17 3.9 17.9 5.1C18.8 6.3 19.7 7.2 21.6 7.2H36.2C38.3 7.2 40 8.9 40 11V29C40 31.2 38.2 33 36 33H6C3.8 33 2 31.2 2 29V6.8Z" fill="url(#folderBackOpenShade)"/>' +
-      '<path d="M2.45 11.4V6.8C2.45 4.95 3.95 3.45 5.8 3.45H14.2C15.9 3.45 16.7 4.25 17.55 5.4C18.45 6.6 19.45 7.65 21.6 7.65H36.2C38.05 7.65 39.55 9.15 39.55 11V12.2" fill="none" stroke="url(#folderBackRim)" stroke-width="0.9"/>' +
-      '<rect x="3.2" y="11.6" width="36.2" height="3.2" rx="1.6" fill="url(#folderCreaseShade)"/>' +
-      '<path d="M4.25 16.76C4.56 14.54 6.56 12.80 8.80 12.80L38.20 12.80C40.44 12.80 41.96 14.54 41.65 16.76L39.95 29.04C39.64 31.26 37.64 33.00 35.40 33.00L6.00 33.00C3.76 33.00 2.24 31.26 2.55 29.04Z" fill="currentColor"/>' +
-      '<path d="M4.25 16.76C4.56 14.54 6.56 12.80 8.80 12.80L38.20 12.80C40.44 12.80 41.96 14.54 41.65 16.76L39.95 29.04C39.64 31.26 37.64 33.00 35.40 33.00L6.00 33.00C3.76 33.00 2.24 31.26 2.55 29.04Z" fill="url(#folderOpenFlapLight)"/>' +
-      '<path d="M4.73 16.77C5.00 14.80 6.78 13.25 8.77 13.25L38.13 13.25C40.12 13.25 41.47 14.80 41.19 16.77L39.49 29.03C39.21 31.00 37.44 32.55 35.45 32.55L6.07 32.55C4.08 32.55 2.74 31.00 3.01 29.03Z" fill="none" stroke="url(#folderFrontRim)" stroke-width="0.9"/>' +
+    '<svg viewBox="0 0 44 39" aria-hidden="true">' +
+      '<path d="M2 6.8C2 4.7 3.7 3 5.8 3H14.2C16.1 3 17 3.9 17.9 5.1C18.8 6.3 19.7 7.2 21.6 7.2H36.2C38.3 7.2 40 8.9 40 11V32C40 34.2 38.2 36 36 36H6C3.8 36 2 34.2 2 32V6.8Z" fill="currentColor"/>' +
+      '<path d="M2 6.8C2 4.7 3.7 3 5.8 3H14.2C16.1 3 17 3.9 17.9 5.1C18.8 6.3 19.7 7.2 21.6 7.2H36.2C38.3 7.2 40 8.9 40 11V32C40 34.2 38.2 36 36 36H6C3.8 36 2 34.2 2 32V6.8Z" fill="url(#folderBackOpenShade)"/>' +
+      '<path d="M2.45 11.4V6.8C2.45 4.95 3.95 3.45 5.8 3.45H14.2C15.9 3.45 16.7 4.25 17.55 5.4C18.45 6.6 19.45 7.65 21.6 7.65H36.2C38.05 7.65 39.55 9.15 39.55 11V12.2" fill="none" stroke="url(#folderBackRim)" stroke-width="0.85"/>' +
+      '<rect x="3.2" y="11.8" width="36.2" height="2.4" rx="1.2" fill="url(#folderCreaseShade)"/>' +
+      '<path d="M4.32 16.77C4.59 14.55 6.56 12.80 8.80 12.80L38.20 12.80C40.44 12.80 41.99 14.55 41.72 16.77L39.88 32.03C39.61 34.25 37.64 36.00 35.40 36.00L6.00 36.00C3.76 36.00 2.21 34.25 2.48 32.03Z" fill="currentColor"/>' +
+      '<path d="M4.32 16.77C4.59 14.55 6.56 12.80 8.80 12.80L38.20 12.80C40.44 12.80 41.99 14.55 41.72 16.77L39.88 32.03C39.61 34.25 37.64 36.00 35.40 36.00L6.00 36.00C3.76 36.00 2.21 34.25 2.48 32.03Z" fill="url(#folderOpenFlapLight)"/>' +
+      '<path d="M4.79 16.77C5.03 14.80 6.78 13.25 8.77 13.25L38.13 13.25C40.12 13.25 41.49 14.80 41.26 16.77L39.42 32.03C39.19 34.00 37.44 35.55 35.45 35.55L6.07 35.55C4.08 35.55 2.71 34.00 2.95 32.03Z" fill="none" stroke="url(#folderFrontRim)" stroke-width="0.85"/>' +
     '</svg>';
 
   if (!(state.selectedFolderIds instanceof Set)) {
@@ -1432,7 +1432,7 @@
   const DND_ROW_GAP = 5;
   const DND_SPRING_OPEN_MS = 650;
   const DND_SETTLE_MS = 235;
-  const DND_REJECT_SETTLE_MS = 370;
+  const DND_REJECT_SETTLE_MS = 470;
   const DND_INTO_ENTER_EDGE = 0.32;
   const DND_INTO_EXIT_EDGE = 0.27;
 
