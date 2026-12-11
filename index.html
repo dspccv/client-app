@@ -5195,7 +5195,7 @@
     .history-header-bar {
       display: flex;
       align-items: center;
-      gap: 8px;
+      gap: 10px;
       width: 100%;
       padding: 4px var(--voice-scroll-pad-x, 16px) 12px var(--voice-scroll-pad-x, 16px);
     }
@@ -5217,7 +5217,7 @@
       flex: 0 0 auto;
       display: flex;
       align-items: center;
-      gap: 8px;
+      gap: 10px;
     }
 
     /* Liquid Glass specular rim shared across History header toolbar controls */
@@ -5308,9 +5308,9 @@
     }
 
     .history-goto-lbl {
-      font-size: 9.5px;
+      font-size: 10.5px;
       font-weight: 600;
-      line-height: 1.08;
+      line-height: 1.06;
       letter-spacing: 0.03em;
       text-align: center;
       text-transform: uppercase;
@@ -5326,7 +5326,8 @@
     }
 
     .history-search-pill {
-      flex: 1 1 auto;
+      flex: 0 0 auto;
+      margin-left: auto;
       min-width: 0;
       height: var(--menu-item-h, 44px);
       min-height: var(--menu-item-h, 44px);
@@ -5335,19 +5336,29 @@
       align-items: center;
     }
 
+    .history-header-bar.is-searching .history-search-pill {
+      flex: 1 1 auto;
+      margin-left: 0;
+    }
+
     .history-search-trigger {
       position: relative;
       z-index: 1;
-      flex: 1 1 auto;
+      flex: 0 0 auto;
       min-width: 0;
       height: 100%;
-      padding: 0 6px 0 12px;
+      padding: 0 14px 0 13px;
       display: inline-flex;
       align-items: center;
       gap: 7px;
       color: #d4d6de;
       text-align: left;
       transition: background-color 0.14s ease, color 0.14s ease;
+    }
+
+    .history-search-pill.has-query .history-search-trigger {
+      flex: 1 1 auto;
+      padding: 0 6px 0 12px;
     }
 
     .history-search-trigger:active {
@@ -5394,7 +5405,7 @@
       z-index: 1;
       flex: 0 0 auto;
       height: 100%;
-      padding: 0 8px 0 6px;
+      padding: 0 8px 0 8px;
       display: inline-flex;
       align-items: center;
       gap: 6px;
@@ -5407,7 +5418,7 @@
     }
 
     .history-search-titles-lbl {
-      font-size: 9.5px;
+      font-size: 10.5px;
       font-weight: 500;
       line-height: 1.06;
       letter-spacing: -0.01em;
@@ -5466,11 +5477,11 @@
 
     @media (max-width: 395px) {
       .history-header-bar {
-        gap: 6px;
+        gap: 8px;
       }
 
       .chat-create-actions {
-        gap: 6px;
+        gap: 8px;
       }
 
       .history-find-active-btn {
@@ -5479,7 +5490,7 @@
       }
 
       .history-goto-lbl {
-        font-size: 9px;
+        font-size: 10px;
       }
 
       .history-find-active-badge {
@@ -5488,17 +5499,21 @@
       }
 
       .history-search-trigger {
-        padding: 0 4px 0 11px;
+        padding: 0 12px 0 12px;
         gap: 6px;
       }
 
+      .history-search-pill.has-query .history-search-trigger {
+        padding: 0 4px 0 11px;
+      }
+
       .history-search-titles-btn {
-        padding: 0 7px 0 4px;
+        padding: 0 7px 0 6px;
         gap: 5px;
       }
 
       .history-search-titles-lbl {
-        font-size: 9px;
+        font-size: 10px;
       }
 
       .history-mini-toggle {
@@ -9000,11 +9015,6 @@
             </button>
           </div>
 
-          <button class="history-glass-btn history-find-active-btn" id="historyFindActiveBtn" type="button" title="Go to active chat" aria-label="Go to active chat">
-            <span class="history-goto-lbl">GO<br>TO</span>
-            <span class="chat-active-badge history-find-active-badge">ACTIVE</span>
-          </button>
-
           <div class="history-glass-btn history-search-pill" id="historySearchPill" role="search">
             <button class="history-search-trigger" id="historySearchBtn" type="button" title="Find chats" aria-label="Find chats">
               <svg class="history-search-ico" viewBox="0 0 24 24" aria-hidden="true">
@@ -9018,6 +9028,11 @@
               <span class="audio-toggle-btn history-mini-toggle" aria-hidden="true"></span>
             </button>
           </div>
+
+          <button class="history-glass-btn history-find-active-btn" id="historyFindActiveBtn" type="button" title="Go to active chat" aria-label="Go to active chat">
+            <span class="history-goto-lbl">GO<br>TO</span>
+            <span class="chat-active-badge history-find-active-badge">ACTIVE</span>
+          </button>
 
           <button class="history-glass-btn history-search-close-btn" id="historySearchCloseBtn" type="button" title="Close search results" aria-label="Close search results" hidden>
             <span>Close search<br>results</span>
