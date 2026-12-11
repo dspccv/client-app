@@ -1234,8 +1234,8 @@
     });
   }
 
-  const DEFAULT_FOLDER_COLOR = '#282a32';
-  const DEFAULT_CHAT_COLOR = '#000000';
+  const DEFAULT_FOLDER_COLOR = String((APP.modal && APP.modal.DEFAULT_FOLDER_COLOR) || '#626773').toLowerCase();
+  const DEFAULT_CHAT_COLOR = String((APP.modal && APP.modal.DEFAULT_CHAT_COLOR) || '#000000').toLowerCase();
 
   function applyColorToEntries(entries, pickedColor) {
     if (!Array.isArray(entries) || entries.length === 0) return;
@@ -3717,7 +3717,9 @@
       const hasVisibleChildren = Boolean(isFolder && isExpanded && nextEntry && nextEntry.parentId === item.id);
       const isFolderTail = Boolean(entry.depth > 0 && nextEntry && nextEntry.depth < entry.depth);
 
-      const rawColor = typeof item.color === 'string' && item.color.trim() ? item.color.trim() : '';
+      const rawColorTrim = typeof item.color === 'string' && item.color.trim() ? item.color.trim() : '';
+      const itemDefaultColor = isFolder ? DEFAULT_FOLDER_COLOR : DEFAULT_CHAT_COLOR;
+      const rawColor = (rawColorTrim && rawColorTrim.toLowerCase() !== itemDefaultColor) ? rawColorTrim : '';
       const isDarkColor = Boolean(rawColor && APP.modal && typeof APP.modal.isColorDark === 'function' && APP.modal.isColorDark(rawColor));
 
       const row = document.createElement('div');

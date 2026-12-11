@@ -67,76 +67,63 @@
   ]);
   */
 
+  const DEFAULT_FOLDER_COLOR = '#626773';
+  const DEFAULT_CHAT_COLOR = '#000000';
+
   const CHAT_COLOR_PALETTE_NIGHT = Object.freeze([
-    // 6 Noble Editorial Light-Mid (Pantone matte, dark tinted text)
-    { value: '#CBAD76', label: 'Antique Ochre' },
-    { value: '#CB8878', label: 'Tuscan Clay' },
-    { value: '#B690B2', label: 'Dusty Mauve' },
-    { value: '#83A5C7', label: 'Nordic Slate' },
-    { value: '#91B59A', label: 'Eucalyptus Sage' },
-    { value: '#BAAC9A', label: 'Warm Travertine' },
-    // 5 Noble Deep Pantone OLED Darks + Default Black reset (soft tinted light text)
-    { value: '#5E262A', label: 'Oxblood Wine' },
-    { value: '#57381F', label: 'Burnished Umber' },
-    { value: '#1F432E', label: 'Racing Green' },
-    { value: '#1D3958', label: 'Prussian Navy' },
-    { value: '#462B51', label: 'Aubergine Plum' },
-    { value: '', label: 'Default Black', isDefault: true, swatchColor: '#0D0D0D' }
+    // 8 Sticky Note colors adapted for Night OLED cards + 2 invariant defaults (Folder Gray & Default Black)
+    { value: '#C57297', label: 'Hot Pink' },
+    { value: '#CCA093', label: 'Soft Peach' },
+    { value: '#CC9454', label: 'Tangerine' },
+    { value: '#CBC268', label: 'Sticky Yellow' },
+    { value: '#92B366', label: 'Lime Green' },
+    { value: '#8CB6BA', label: 'Ice Aqua' },
+    { value: '#5A8EB2', label: 'Cerulean Blue' },
+    { value: '#5A3D75', label: 'Royal Purple' },
+    { value: DEFAULT_FOLDER_COLOR, label: 'Folder Gray' },
+    { value: DEFAULT_CHAT_COLOR, label: 'Default Black', isDefault: true, swatchColor: DEFAULT_CHAT_COLOR }
   ]);
 
   const CHAT_COLOR_EXTRA_PALETTE_NIGHT = Object.freeze([
-    // Row 1: Editorial Warm-to-Cool Neutrals
-    '#CBC7BF', '#AFAAA3', '#938E89', '#5E5A56', '#4D4947', '#3B3D41', '#303338', '#26292E', '#1D1F24', '#14161A', '#0A0B0E', '#030304',
-    // Row 2: Deep OLED Nocturne
-    '#3B1C1E', '#371F18', '#3A2718', '#2B2D18', '#182C1C', '#192A27', '#182A2E', '#182837', '#20243E', '#2C2039', '#351D30', '#391C27',
-    // Row 3: Noble Nocturne
-    '#572C2F', '#572E21', '#563820', '#3F4320', '#204329', '#21413B', '#204047', '#203D57', '#32375C', '#433155', '#4F2D48', '#542B3C',
-    // Row 4: Velvet Dark
-    '#764144', '#754334', '#774D2C', '#575D2A', '#325E3C', '#295D54', '#295B65', '#2F5679', '#474F7B', '#5D4773', '#6B4263', '#734054',
-    // Row 5: Dusty Mineral
-    '#AA7174', '#A97464', '#A17B54', '#828855', '#64906C', '#4E9285', '#4B8F9E', '#6087AD', '#7780AF', '#8E78A6', '#9E7395', '#A67184',
-    // Row 6: Vintage Clay
-    '#C28A8D', '#C18D7D', '#B9936E', '#9AA16F', '#7DA885', '#6AAA9D', '#68A7B5', '#7AA0C4', '#8F98C6', '#A691BD', '#B68CAD', '#BE8A9D',
-    // Row 7: Soft Matte Pastel
-    '#D6A6A8', '#D5A99B', '#CDAE8F', '#B3B990', '#9CBFA2', '#8DC0B5', '#8BBECA', '#99B8D7', '#AAB2D9', '#BDACD1', '#CBA7C3', '#D3A6B5',
-    // Row 8: Warm Parchment
-    '#E4C5C6', '#E4C6BD', '#DFCAB6', '#CDD1B6', '#BED5C2', '#B5D6CE', '#B4D4DC', '#BCD0E5', '#C7CCE6', '#D3C8E1', '#DDC5D8', '#E2C5CE'
+    // 10×10 Night spectrum matrix (soft tint -> muted matte -> deep nocturne)
+    '#E7D7D8', '#EEE7DF', '#EEECDD', '#ECECE0', '#E6E8E3', '#E3E8EB', '#DFE6EE', '#E5E4EA', '#E7E0E7', '#EADFE7',
+    '#DEBEC1', '#EBDFC5', '#EAE7C7', '#DFE2C5', '#CFDAC9', '#C6D7DE', '#C4D4E4', '#C2BFD1', '#D0BDD0', '#D9BCCD',
+    '#CE8A87', '#E2C991', '#E3DF98', '#D5D694', '#A9C19D', '#99C0C7', '#95B8D6', '#8281AB', '#9579A1', '#C185A7',
+    '#C15E59', '#D1945E', '#E3DA75', '#C1C668', '#82AA6E', '#75AEB5', '#6281AF', '#4C5189', '#755386', '#B14F80',
+    '#BD4D4B', '#CB8255', '#E1D46E', '#BCC262', '#6FA05F', '#6AA9B0', '#4E6CA0', '#444D84', '#684D82', '#AC466E',
+    '#BA4945', '#C4754E', '#D2C165', '#AFBD5C', '#689D59', '#5E9EAA', '#4B669D', '#404A85', '#694B81', '#9F4165',
+    '#A8423E', '#AA7847', '#B5A957', '#A0A853', '#5B924B', '#4F8689', '#456399', '#3D437F', '#65447D', '#893956',
+    '#722E2B', '#764D31', '#7F763F', '#707741', '#3F6D3E', '#386167', '#2F467C', '#323467', '#543570', '#5F283D',
+    '#411B1A', '#422F1E', '#474627', '#3A4024', '#233922', '#1F363C', '#212940', '#21213D', '#2C1E38', '#301420',
+    '#170B0B', '#1E1711', '#1F2116', '#1B1C16', '#131A13', '#0F1E21', '#111520', '#0E0D1B', '#140E18', '#12090E'
   ]);
 
   const CHAT_COLOR_PALETTE_DAY = Object.freeze([
-    // 6 Modern Studio Brights (vibrant, zero MS Paint)
-    { value: '#E8BA4C', label: 'Marigold' },
-    { value: '#EC8B57', label: 'Tangerine' },
-    { value: '#E3757E', label: 'Coral Rose' },
-    { value: '#B38CE2', label: 'Orchid Violet' },
-    { value: '#58B0EF', label: 'Azure Sky' },
-    { value: '#75CA8E', label: 'Mint Meadow' },
-    // 5 Rich Saturated Jewel Darks + Default Black reset
-    { value: '#7C2428', label: 'Ruby Crimson' },
-    { value: '#783E18', label: 'Burnt Sienna' },
-    { value: '#185531', label: 'Deep Emerald' },
-    { value: '#17447D', label: 'Cobalt Sapphire' },
-    { value: '#542F7A', label: 'Royal Amethyst' },
-    { value: '', label: 'Default Black', isDefault: true, swatchColor: '#0D0D0D' }
+    // 8 Sticky Note colors adapted for Day bright cards + 2 invariant defaults (Folder Gray & Default Black)
+    { value: '#EC6EA8', label: 'Hot Pink' },
+    { value: '#F0A896', label: 'Soft Peach' },
+    { value: '#F0A23B', label: 'Tangerine' },
+    { value: '#EAE058', label: 'Sticky Yellow' },
+    { value: '#A4D356', label: 'Lime Green' },
+    { value: '#9CD9DE', label: 'Ice Aqua' },
+    { value: '#469CD6', label: 'Cerulean Blue' },
+    { value: '#633A8E', label: 'Royal Purple' },
+    { value: DEFAULT_FOLDER_COLOR, label: 'Folder Gray' },
+    { value: DEFAULT_CHAT_COLOR, label: 'Default Black', isDefault: true, swatchColor: DEFAULT_CHAT_COLOR }
   ]);
 
   const CHAT_COLOR_EXTRA_PALETTE_DAY = Object.freeze([
-    // Row 1: Studio Cool Neutrals
-    '#F2F2F5', '#DCDFE5', '#C4C8D0', '#A8ADB8', '#8D929E', '#626773', '#4D525E', '#3D414C', '#2D303A', '#1E2028', '#13151A', '#000000',
-    // Row 2: Deep Jewel
-    '#541317', '#462312', '#472C13', '#303712', '#13361A', '#13352E', '#133339', '#13304A', '#22265C', '#391E54', '#481741', '#50132E',
-    // Row 3: Rich Jewel
-    '#782226', '#6A3417', '#693F17', '#475017', '#175225', '#184F45', '#164D57', '#164871', '#363B84', '#533078', '#69265F', '#742145',
-    // Row 4: Bold Deep
-    '#983336', '#8B441E', '#88511E', '#5C681D', '#1E6C32', '#20685B', '#1F6572', '#1E5E94', '#4850A5', '#6C4398', '#86387A', '#93325A',
-    // Row 5: Modern Vivid
-    '#D26060', '#CE6933', '#B27E25', '#839327', '#3EA054', '#259E89', '#2599AD', '#318EDC', '#727FDF', '#9D70D0', '#BC64AD', '#CC5F89',
-    // Row 6: Bright Studio
-    '#EB817F', '#E7895B', '#DDA242', '#9EAF48', '#67BB75', '#2ABEA5', '#27B8CF', '#5CABF2', '#8F9CF5', '#B68FE7', '#D584C6', '#E580A4',
-    // Row 7: Crisp Pastel
-    '#F6A5A2', '#F2AB89', '#EBBF7F', '#B8C77F', '#93CF9B', '#73D2BE', '#6CCEE2', '#8CC3F9', '#ADB9FC', '#CBAFF0', '#E4A7D7', '#F1A4BD',
-    // Row 8: Soft Tint
-    '#F9CAC8', '#F7CDBA', '#F6DDBA', '#D4DDB5', '#C0E2C4', '#B2E4D7', '#AFE2EC', '#BCDBFA', '#CDD5FC', '#DFCFF5', '#EFCBE6', '#F7C9D7'
+    // 10×10 Day spectrum matrix (crisp pastel -> vivid studio -> deep shade)
+    '#F6E2E3', '#FDF5EA', '#FCFBE6', '#FAFBEB', '#F3F5F0', '#EEF6F8', '#EAF4FD', '#F1F1F9', '#F6ECF4', '#F7EAF3',
+    '#EFC5C7', '#FCEECB', '#F9F6CC', '#EFF1CA', '#DCEAD3', '#CEE5ED', '#CBE0F5', '#CCC8E0', '#DCC4DC', '#E8C2D9',
+    '#E28A86', '#F7D689', '#F6F090', '#E7E78D', '#B2D2A3', '#99CED6', '#93C3E9', '#8485BD', '#9F78AF', '#D182B1',
+    '#D6514A', '#E79947', '#F7EC5C', '#D2D854', '#8ABB6C', '#6EBCC6', '#5986C1', '#474F9A', '#7C4D93', '#C23583',
+    '#D1372F', '#E18437', '#F6E551', '#CCD44A', '#73B15D', '#5EB6C0', '#426FB2', '#3E4A94', '#6C468F', '#BE296D',
+    '#D13028', '#DB722E', '#E7D148', '#BECF45', '#6CAE56', '#4FABB8', '#3F67AD', '#374995', '#6E428D', '#B12763',
+    '#BB2E25', '#BB7C2F', '#C6B63C', '#AFB73E', '#5CA346', '#469197', '#3763AA', '#363F8E', '#6A3988', '#992555',
+    '#7D231A', '#844E22', '#8B8031', '#7B8338', '#3F793C', '#2F6A72', '#1E458A', '#2C2F72', '#59287A', '#6A1A3D',
+    '#491613', '#4B3319', '#4F4C21', '#3F4722', '#234021', '#1A3B42', '#1F2A48', '#211F44', '#2F1B40', '#360F21',
+    '#1B0B0C', '#21180F', '#232317', '#1D1F14', '#141E15', '#0D2225', '#0E1623', '#0D0E20', '#160E1D', '#14090F'
   ]);
 
   const CHAT_COLOR_PALETTES = Object.freeze({
@@ -1557,6 +1544,8 @@
   APP.modal = {
     DEFAULT_TITLE,
     FIELD_TITLES,
+    DEFAULT_FOLDER_COLOR,
+    DEFAULT_CHAT_COLOR,
     CHAT_COLOR_PALETTE,
     CHAT_COLOR_EXTRA_PALETTE,
     CHAT_COLOR_PALETTES,

@@ -28,7 +28,7 @@
       --bg: #000000;
       --menu-bg: #1e1f24;
       --menu-dark: #15161a;
-      --folder-default-color: #323642;
+      --folder-default-color: #626773;
       --surface-composer: #2e3038;
       --composer-btn: #3e414c;
       --save-bg: #cfd2da;
@@ -3541,6 +3541,19 @@
       display: none;
     }
 
+    /* Mega-dark graphite fill on Chat History FAB satellites so they separate subtly from #000000 */
+    #historyFabCluster .fab-sat {
+      background-color: #0e0f12;
+    }
+
+    #historyFabCluster.is-expanded:not(.is-preview-mode) .fab-sat:not(.fab-sat-preview):active:not(:disabled) {
+      background-color: #181a1f;
+    }
+
+    #historyFabCluster.is-expanded:not(.is-preview-mode) .fab-sat:not(.fab-sat-preview):disabled {
+      background-color: #0e0f12;
+    }
+
     /* Archived preview Open/Back FAB satellites (kept in DOM for potential restore) */
     #historyFabCluster .fab-sat.fab-sat-preview {
       display: none !important;
@@ -6594,7 +6607,7 @@
 
     .ios-color-modal-card {
       width: 100%;
-      padding: 12px;
+      padding: 11px;
       border-radius: 16px;
       background-color: var(--menu-dark);
       box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
@@ -6612,14 +6625,14 @@
 
     .ios-color-grid {
       display: grid;
-      grid-template-columns: repeat(4, 1fr);
-      gap: 9px;
+      grid-template-columns: repeat(5, 1fr);
+      gap: 8px;
       width: 100%;
     }
 
     .ios-color-extra-grid {
       display: grid;
-      grid-template-columns: repeat(12, 1fr);
+      grid-template-columns: repeat(10, 1fr);
       gap: 3px;
       width: 100%;
     }
@@ -6627,7 +6640,7 @@
     .ios-color-swatch {
       width: 100%;
       aspect-ratio: 1 / 0.86;
-      border-radius: 12px;
+      border-radius: 11px;
       position: relative;
       display: inline-flex;
       align-items: center;
@@ -6657,8 +6670,8 @@
     }
 
     .ios-color-swatch svg {
-      width: 22px;
-      height: 22px;
+      width: 20px;
+      height: 20px;
       /* Legacy: stroke: #121316; */
       stroke: #16181c;
       fill: none;
@@ -6690,14 +6703,14 @@
     }
 
     .ios-color-swatch.is-mini svg {
-      width: 13px;
-      height: 13px;
-      stroke-width: 2.8;
+      width: 15px;
+      height: 15px;
+      stroke-width: 2.7;
     }
 
     .ios-color-tools {
       display: grid;
-      grid-template-columns: repeat(12, 1fr);
+      grid-template-columns: repeat(10, 1fr);
       gap: 3px;
       width: 100%;
       padding: 0 10px;
@@ -6708,7 +6721,7 @@
       position: relative;
       width: 100%;
       aspect-ratio: 1 / 1;
-      border-radius: 5px;
+      border-radius: 6px;
       background-color: var(--menu-dark);
       color: var(--menu-active-text);
       box-shadow: 0 6px 18px rgba(0, 0, 0, 0.45);
@@ -6719,9 +6732,9 @@
       transition: transform 0.1s ease, background-color 0.14s ease, color 0.14s ease;
     }
 
-    #colorPickerModeBtn { grid-column: 8; }
-    #colorPickerEyedropperBtn { grid-column: 10; }
-    #colorPickerHideBtn { grid-column: 12; }
+    #colorPickerModeBtn { grid-column: 6; }
+    #colorPickerEyedropperBtn { grid-column: 8; }
+    #colorPickerHideBtn { grid-column: 10; }
 
     .ios-color-tool-btn::after {
       content: "";
@@ -6744,8 +6757,8 @@
     }
 
     .ios-color-tool-btn svg {
-      width: 14px;
-      height: 14px;
+      width: 16px;
+      height: 16px;
       stroke: currentColor;
       fill: none;
       stroke-width: 1.9;
