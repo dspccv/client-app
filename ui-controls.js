@@ -34,7 +34,7 @@
     getTtsProfile, getTtsTagMode, ttsModelSupportsTagPack, normalizeTagPack, parseStageTagsInput,
     clampTtsTemperature, clampTtsTopP, clampTtsTopK,
     normalizeTtsSeed, normalizeAiHistoryAccess, normalizePinMode, normalizePersonaVisual, normalizePersona, isPersonaDraftDirty,
-    getActivePersona, getEffectiveAiHistoryAccess,
+    getActivePersona, getPersonaAiHistoryAccess,
     clampDspBipolar20, clampDspCompressorPercent, normalizeVoicePreset,
     isVoiceDraftDirty,
     formatUsd3, formatCompactInt, formatAbsoluteChatDate, showToast, escapeHtml, isEditableTarget, clearWindowSelection
@@ -1824,7 +1824,7 @@
     if (type === 'personaHistoryAccess') {
       anchorEl.classList.add('open');
       popoverMenu.classList.add('selector-menu');
-      const curAccess = getEffectiveAiHistoryAccess();
+      const curAccess = getPersonaAiHistoryAccess();
       const opts = Array.isArray(AI_HISTORY_ACCESS_OPTIONS) ? AI_HISTORY_ACCESS_OPTIONS : [
         { id: 'off', label: 'Never' },
         { id: 'read', label: 'Read only' },
@@ -1847,7 +1847,7 @@
         btn.addEventListener('click', () => {
           const nextVal = normalizeAiHistoryAccess(btn.dataset.selectPersonaHistory);
           state.personaDraft.aiHistoryAccess = nextVal;
-          state.aiHistoryAccess = getEffectiveAiHistoryAccess();
+          state.aiHistoryAccess = getPersonaAiHistoryAccess();
           syncPersonaUI();
           persistSettings();
           closePopover();
@@ -4737,7 +4737,7 @@
     const saved = normalizePersona(list[clamped], list[clamped] && list[clamped].aiHistoryAccess);
     list[clamped] = saved;
     state.personaDraft = normalizePersona(saved, saved.aiHistoryAccess);
-    state.aiHistoryAccess = getEffectiveAiHistoryAccess();
+    state.aiHistoryAccess = getPersonaAiHistoryAccess();
 
     // Auto-apply linked voice preset (silently resets voiceDraft); if None, leave voice untouched
     if (saved.linkedVoice && state.voicePresets && state.voicePresets[saved.linkedVoice]) {
@@ -4806,12 +4806,12 @@
     const newName = generateDuplicatePersonaName(baseName);
     const cloned = normalizePersona(
       Object.assign({}, state.personaDraft, { name: newName }),
-      getEffectiveAiHistoryAccess()
+      getPersonaAiHistoryAccess()
     );
     state.personas.push(cloned);
     state.activePersonaIndex = state.personas.length - 1;
     state.personaDraft = normalizePersona(cloned, cloned.aiHistoryAccess);
-    state.aiHistoryAccess = getEffectiveAiHistoryAccess();
+    state.aiHistoryAccess = getPersonaAiHistoryAccess();
 
     syncPersonaUI();
     persistSettings(true);
@@ -4874,7 +4874,7 @@
     const saved = getActivePersona();
     if (!saved) return;
     state.personaDraft = normalizePersona(saved, saved.aiHistoryAccess);
-    state.aiHistoryAccess = getEffectiveAiHistoryAccess();
+    state.aiHistoryAccess = getPersonaAiHistoryAccess();
     syncPersonaUI();
     persistSettings(true);
     showToast('Changes canceled');
@@ -4887,10 +4887,10 @@
     const idx = state.activePersonaIndex;
     const prevSaved = state.personas && state.personas[idx] ? state.personas[idx] : null;
     const prevLinked = prevSaved && typeof prevSaved.linkedVoice === 'string' ? prevSaved.linkedVoice : '';
-    const normalized = normalizePersona(state.personaDraft, getEffectiveAiHistoryAccess());
+    const normalized = normalizePersona(state.personaDraft, getPersonaAiHistoryAccess());
     state.personas[idx] = normalized;
     state.personaDraft = normalizePersona(normalized, normalized.aiHistoryAccess);
-    state.aiHistoryAccess = getEffectiveAiHistoryAccess();
+    state.aiHistoryAccess = getPersonaAiHistoryAccess();
 
     if (normalized.linkedVoice && state.voicePresets && state.voicePresets[normalized.linkedVoice]) {
       const linkChanged = prevLinked !== normalized.linkedVoice || state.activeVoicePreset !== normalized.linkedVoice;
@@ -5357,10 +5357,10 @@
       personaLinkVoiceLabel.textContent = linkedKey ? getPresetDisplayName(linkedKey) : 'None';
     }
 
-    const effAccess = getEffectiveAiHistoryAccess();
-    state.aiHistoryAccess = effAccess;
+    const personaAccess = getPersonaAiHistoryAccess();
+    state.aiHistoryAccess = personaAccess;
     if (personaHistoryAccessLabel) {
-      personaHistoryAccessLabel.textContent = getHistoryAccessLabel(effAccess);
+      personaHistoryAccessLabel.textContent = getHistoryAccessLabel(personaAccess);
     }
 
     const curAvatar = normalizePersonaVisual(state.personaDraft.avatar);

@@ -10,7 +10,7 @@
     pruneUsageLog24h, normalizeResetTimestampMs,
     normalizeAiHistoryAccess, clampAutoBackupIntervalMin, clampAutoBackupMaxFiles,
     normalizePinMode, getPinDigitLength, normalizePinHash, isPinLockActive, syncPinLockCacheFlag,
-    normalizePersona, getEffectiveAiHistoryAccess, clampDspBipolar20, clampDspCompressorPercent, normalizeVoicePreset,
+    normalizePersona, getPersonaAiHistoryAccess, clampDspBipolar20, clampDspCompressorPercent, normalizeVoicePreset,
     createNewChatObject, sortChatsPinnedFirst, setAudioSessionType
   } = core;
 
@@ -95,6 +95,7 @@
         state.pinMode = 'none';
         state.pinHash = '';
       }
+      state.globalHistoryAccess = s.globalHistoryAccess !== false;
 
       if (s.ttsId && TTS_MODELS.some((t) => t.id === s.ttsId)) state.ttsId = s.ttsId;
       if (s.sttId && STT_MODELS.some((st) => st.id === s.sttId)) state.sttId = s.sttId;
@@ -180,7 +181,7 @@
       } else if (activePer) {
         state.personaDraft = normalizePersona(activePer, activePer.aiHistoryAccess);
       }
-      state.aiHistoryAccess = getEffectiveAiHistoryAccess();
+      state.aiHistoryAccess = getPersonaAiHistoryAccess();
 
       if (s.modelId) {
         const foundModel = state.chatModels.find((m) => m.id === s.modelId);

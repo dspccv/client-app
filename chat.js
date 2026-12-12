@@ -9,7 +9,7 @@
   const {
     idbPut, persistSettings, saveNavState, persistChat, normalizeAiHistoryAccess, getActivePersona, getEffectiveAiHistoryAccess,
     pruneUsageLog24h, recordUsageEntry, captureRateLimitHeaders,
-    getTtsTagMode, isVoiceTagPackActive, formatTagPackForLlm,
+    getTtsTagMode, isVoiceTagPackActive, formatTagPackForLlm, buildVoiceSnapshot,
     formatUsd3, showToast, formatCompactTimestamp, formatAbsoluteChatDate, getActiveChat,
     createNewChatObject, sortChatsPinnedFirst,
     stripTtsTagsOutsideCode, sanitizeTextForLlmHistory, parseResponseErrorText,
@@ -789,6 +789,9 @@
     state.generatingMsgId = null;
     state.generatingChatId = null;
     cancelActiveStreamHandle();
+    if (APP.tts && typeof APP.tts.abortStream === 'function') {
+      APP.tts.abortStream(msgId, 'stream_abort');
+    }
 
     const chat = state.chats.find((c) => c.id === targetChatId) || getActiveChat();
     if (chat) {
@@ -1318,6 +1321,7 @@
   ];
 
   function getAiHistoryAccessLevel() {
+    if (state.globalHistoryAccess === false) return 'off';
     return getEffectiveAiHistoryAccess();
   }
 
@@ -1592,9 +1596,11 @@
     if (historyAccess === 'read_write') {
       lines.push('2. History: READ_WRITE. On explicit request to save/extract into a new chat, call create_chat (clean title, 1-sentence reply): use content for a single post/summary/OCR (saved as opening assistant post with Markdown), messages[] for several posts (never alter original user/assistant roles), or copy_current_chat=true for the whole chat.');
     } else if (historyAccess === 'read') {
-      lines.push('2. History: READ_ONLY. Refuse chat/folder edits and tell user to enable Read & Write in Settings.');
+      lines.push('2. History: READ_ONLY. Refuse chat/folder edits and tell user to enable Write and read in Persona Settings.');
+    } else if (state.globalHistoryAccess === false) {
+      lines.push('2. History: OFF (disabled globally in Settings -> Privacy). Refuse all chat history and folder access and tell user to enable LLM History Access in Settings -> Privacy.');
     } else {
-      lines.push('2. History: OFF. Refuse chat/folder access and tell user to enable it in Settings.');
+      lines.push('2. History: OFF. Refuse chat/folder access and tell user to enable it in Persona Settings.');
     }
 
     return lines.join('\n');
@@ -1734,6 +1740,7 @@
           id: `a-${baseTs + i}-${rand}`,
           role: 'assistant',
           model: m.model || state.modelLabel || undefined,
+          personaName: typeof m.personaName === 'string' && m.personaName.trim() ? m.personaName.trim() : undefined,
           timestamp: m.timestamp || formatCompactTimestamp(new Date()),
           collapsed: false,
           isError: false,
@@ -1757,7 +1764,9 @@
       return {
         ok: false,
         denied: true,
-        message: 'No permission to create chats — enable Write and read chat history access in Persona Settings.'
+        message: state.globalHistoryAccess === false
+          ? 'No permission to access or create chats — LLM History Access is disabled globally in Settings → Privacy.'
+          : 'No permission to create chats — enable Write and read chat history access in Persona Settings.'
       };
     }
 
@@ -2306,7 +2315,7 @@
 
     if (APP.ui) APP.ui.closePopover();
     if (APP.ui) APP.ui.setBottomPanel(null);
-    if (APP.tts) APP.tts.stop();
+    if (APP.tts) APP.tts.stop('edit_retry');
     if (state.autoTts && APP.tts) {
       APP.tts.unlockSync(true);
     }
@@ -2345,7 +2354,7 @@
     if (APP.ui) APP.ui.setBottomPanel(null);
     state.editingMsgId = null;
     state.editingMsgDraft = '';
-    if (APP.tts) APP.tts.stop();
+    if (APP.tts) APP.tts.stop('edit_retry');
     if (state.autoTts && APP.tts) {
       APP.tts.unlockSync(true);
     }
@@ -2380,7 +2389,7 @@
     if (APP.ui) APP.ui.setBottomPanel(null);
     state.editingMsgId = null;
     state.editingMsgDraft = '';
-    if (APP.tts) APP.tts.stop();
+    if (APP.tts) APP.tts.stop('edit_retry');
     if (state.autoTts && APP.tts) {
       APP.tts.unlockSync(true);
     }
@@ -2496,11 +2505,22 @@
     }
   }
 
+  function getCurrentActivePersonaName() {
+    const draftName = state.personaDraft && typeof state.personaDraft.name === 'string'
+      ? state.personaDraft.name.trim()
+      : '';
+    if (draftName) return draftName.slice(0, 64);
+    const active = getActivePersona();
+    const savedName = active && typeof active.name === 'string' ? active.name.trim() : '';
+    return savedName ? savedName.slice(0, 64) : '';
+  }
+
   async function runAssistantCompletion(chat, sendRecovery = null) {
     if (!chat) return;
     const curModel = getCurrentModelObj();
     const capturedModelId = curModel ? curModel.id : state.modelId;
     const capturedModelLabel = curModel ? curModel.label : state.modelLabel;
+    const capturedPersonaName = getCurrentActivePersonaName();
     const availableLevels = getAvailableThinkingLevels(curModel);
     const capturedThinking = state.thinking;
     const usingFlex = state.provider === 'openrouter' && Boolean(curModel && curModel.supportsFlex) && Boolean(state.flexEnabled);
@@ -2510,6 +2530,7 @@
       id: aiId,
       role: 'assistant',
       model: capturedModelLabel,
+      personaName: capturedPersonaName || undefined,
       timestamp: formatCompactTimestamp(new Date()),
       collapsed: false,
       liveThinking: state.thinking !== 'none' ? 'Thinking…' : 'Connecting…',
@@ -2607,7 +2628,27 @@
       sendRecovery.chatId = chat.id;
     }
 
+    let ttsStreamingStarted = false;
+    let ttsStreamFinalized = false;
+
+    const finalizeTtsStreamEnd = (finalText) => {
+      if (!ttsStreamingStarted || ttsStreamFinalized) return;
+      ttsStreamFinalized = true;
+      if (APP.tts && typeof APP.tts.endStream === 'function') {
+        APP.tts.endStream(aiId, typeof finalText === 'string' ? finalText : '');
+      }
+    };
+
+    const finalizeTtsStreamAbort = (reason = 'stream_abort') => {
+      if (!ttsStreamingStarted || ttsStreamFinalized) return;
+      ttsStreamFinalized = true;
+      if (APP.tts && typeof APP.tts.abortStream === 'function') {
+        APP.tts.abortStream(aiId, reason);
+      }
+    };
+
     const failCompletion = (errorText) => {
+      finalizeTtsStreamAbort('stream_error');
       if (sendRecovery && !sendRecovery.restored && !sendRecovery.aborted && state.activeChatId === chat.id) {
         restoredToComposer = restoreFailedSendToComposer(chat, aiId, sendRecovery);
         if (restoredToComposer) {
@@ -2633,13 +2674,20 @@
     state.generatingMsgId = aiId;
     state.generatingChatId = chat.id;
     activeSendRecovery = sendRecovery || null;
+
+    // Start Streaming TTS synchronously inside user gesture (before first await) so iOS audio unlock & keepalive stay bound
+    if (state.autoTts && state.micState === 'idle' && APP.tts && typeof APP.tts.beginStream === 'function') {
+      const voiceSnapshot = typeof buildVoiceSnapshot === 'function' ? buildVoiceSnapshot() : null;
+      ttsStreamingStarted = Boolean(APP.tts.beginStream(aiId, { snapshot: voiceSnapshot, fromUserGesture: true }));
+    }
+
     if (APP.ui) APP.ui.syncSendButton();
     if (APP.feed && typeof APP.feed.setAutoScroll === 'function') APP.feed.setAutoScroll(true);
     APP.feed.render(true);
 
     // Explicit OpenRouter Prompt Caching (cache_control: ephemeral) for all OpenRouter models incl. google/*
     const usePromptCaching = Boolean(endpoint.isOpenRouter) && (!curModel || curModel.supportsPromptCaching !== false);
-    const useWorkspaceTools = canAiWriteHistory() && (!curModel || curModel.supportsTools !== false);
+    const useWorkspaceTools = state.globalHistoryAccess !== false && canAiWriteHistory() && (!curModel || curModel.supportsTools !== false);
 
     // Enforce client-side 5-min attachment TTL BEFORE summary & outgoing request assembly
     const turnPlan = prepareAttachmentsForTurn(chat, aiId, Date.now());
@@ -2858,6 +2906,7 @@
           chat.lastApiAt = Date.now();
           persistChat(chat);
           commitAttachmentsAfterTurn(chat, turnPlan, rawAssistantText, usedToolCalls);
+          finalizeTtsStreamEnd(finalText);
         }
       } else {
         const reader = resp.body.getReader();
@@ -2917,6 +2966,9 @@
             if (contentChunk) {
               rawAssistantText += contentChunk;
               aiMsg.plainText = stripAttControlTags(rawAssistantText, true);
+              if (ttsStreamingStarted && !ttsStreamFinalized && APP.tts && typeof APP.tts.pushStreamText === 'function') {
+                APP.tts.pushStreamText(aiId, aiMsg.plainText);
+              }
             }
             APP.feed.scheduleStreamUpdate(aiMsg);
           }
@@ -2953,6 +3005,7 @@
         if (streamError) {
           const partialClean = stripAttControlTags(rawAssistantText, false);
           if (partialClean) {
+            finalizeTtsStreamEnd(partialClean);
             aiMsg.plainText = `${partialClean}\n\n[${formatApiErrorForChat(streamError.code, streamError.message, usingFlex, capturedModelLabel)}]`;
             aiMsg.liveThinking = null;
             aiMsg.streaming = false;
@@ -2973,6 +3026,7 @@
             chat.lastApiAt = Date.now();
             persistChat(chat);
             commitAttachmentsAfterTurn(chat, turnPlan, rawAssistantText, usedToolCalls);
+            finalizeTtsStreamEnd(finalText);
           }
         }
       }
@@ -3045,6 +3099,7 @@
       }
       const errMsg = err && err.message ? err.message : 'Network error';
       if (aiMsg.plainText.trim()) {
+        finalizeTtsStreamEnd(aiMsg.plainText);
         aiMsg.liveThinking = null;
         aiMsg.streaming = false;
         aiMsg.plainText += `\n\n[Connection interrupted: ${errMsg}]`;
@@ -3054,6 +3109,13 @@
         failCompletion(`Connection error: ${errMsg}`);
       }
     } finally {
+      if (ttsStreamingStarted && !ttsStreamFinalized) {
+        if (state.generatingMsgId !== aiId || restoredToComposer || aiMsg.isError || !aiMsg.plainText) {
+          finalizeTtsStreamAbort('stream_abort');
+        } else {
+          finalizeTtsStreamEnd(aiMsg.plainText);
+        }
+      }
       if (activeSendRecovery && activeSendRecovery.aiMsgId === aiId) {
         activeSendRecovery = null;
       }
@@ -3075,7 +3137,7 @@
         }
 
         if (!restoredToComposer && !aiMsg.isError && aiMsg.plainText) {
-          bus.emit('ai:done', { msgId: aiId });
+          bus.emit('ai:done', { msgId: aiId, skipAutoTts: ttsStreamingStarted });
         }
       }
     }

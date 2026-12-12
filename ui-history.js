@@ -540,7 +540,7 @@
   let fabPreviewMode = false;
   let fabRecoilTimer = null;
   let suppressClickUntil = 0;
-  const CHAT_DOUBLE_TAP_MS = 280;
+  const CHAT_DOUBLE_TAP_MS = 320;
   let lastMainTap = null;
 
   const NOTE_SWIPE_PENCIL_ICON =
@@ -749,6 +749,10 @@
 
     if (next && !wasExpanded && !previewActive && !opts.silent) {
       triggerHistoryFabRecoil();
+    } else if (!next && closeHistoryBtn) {
+      clearTimeout(fabRecoilTimer);
+      fabRecoilTimer = null;
+      closeHistoryBtn.classList.remove('is-launching');
     }
   }
 
@@ -1056,14 +1060,10 @@
     setHistoryFabExpanded(Boolean(expandFab && getTotalSelectedCount() > 0), opts);
   }
 
-  function selectOnlyItem(type, id) {
+  function toggleItemSelection(type, id) {
     if (!id) return;
     lastSelectorTap = null;
-    if (type === 'folder') {
-      applySelectionSetsToDom([], [id], true);
-    } else {
-      applySelectionSetsToDom([id], [], true);
-    }
+    applyItemSelection(type, id, !isItemSelected(type, id));
   }
 
   function restoreSelectionSnapshot(snap) {
@@ -4402,7 +4402,7 @@
         }
 
         const prevSelection = captureSelectionSnapshot();
-        selectOnlyItem(entry.type, item.id);
+        toggleItemSelection(entry.type, item.id);
         lastMainTap = {
           key: tapKey,
           type: entry.type,

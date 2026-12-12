@@ -941,7 +941,7 @@
     return list[idx] || list[0] || null;
   }
 
-  function getEffectiveAiHistoryAccess() {
+  function getPersonaAiHistoryAccess() {
     const draft = state.personaDraft;
     if (draft && typeof draft === 'object' && draft.aiHistoryAccess !== undefined) {
       return normalizeAiHistoryAccess(draft.aiHistoryAccess);
@@ -951,6 +951,11 @@
       return normalizeAiHistoryAccess(active.aiHistoryAccess);
     }
     return normalizeAiHistoryAccess(state.aiHistoryAccess);
+  }
+
+  function getEffectiveAiHistoryAccess() {
+    if (state.globalHistoryAccess === false) return 'off';
+    return getPersonaAiHistoryAccess();
   }
 
   function clampDspBipolar20(v) {
@@ -1434,6 +1439,7 @@
 
     pinMode: 'none',
     pinHash: '',
+    globalHistoryAccess: true,
     privacyAccordionOpen: false,
 
     ttsVoicesByModel: {},
@@ -1528,7 +1534,7 @@
       dspEcho: clampDspBipolar20(state.voiceDraft && state.voiceDraft.dspEcho),
       dspCompressor: clampDspCompressorPercent(state.voiceDraft && state.voiceDraft.dspCompressor),
       autoTts: Boolean(state.autoTts),
-      aiHistoryAccess: getEffectiveAiHistoryAccess(),
+      aiHistoryAccess: getPersonaAiHistoryAccess(),
       activeVoicePreset: state.activeVoicePreset,
       voicePresets: state.voicePresets,
       voiceDraft: state.voiceDraft,
@@ -1546,7 +1552,8 @@
         ? Math.floor(state.lastAutoBackupAt)
         : 0,
       pinMode: normalizePinMode(state.pinMode),
-      pinHash: normalizePinHash(state.pinHash)
+      pinHash: normalizePinHash(state.pinHash),
+      globalHistoryAccess: state.globalHistoryAccess !== false
     };
   }
 
@@ -1861,6 +1868,8 @@
   const privacyBtnVal = document.getElementById('privacyBtnVal');
   const privacyPinBtn = document.getElementById('privacyPinBtn');
   const privacyPinLabel = document.getElementById('privacyPinLabel');
+  const privacyHistoryAccessToggle = document.getElementById('privacyHistoryAccessToggle');
+  const privacyHistoryAccessVal = document.getElementById('privacyHistoryAccessVal');
   const pinLockOverlay = document.getElementById('pinLockOverlay');
   const personaDockBtn = document.getElementById('personaDockBtn');
   const audioDockBtn = document.getElementById('audioDockBtn');
@@ -2628,7 +2637,7 @@
     micBtn, micIconSvg, micStatusBar, recDot, micStatusTimer, micStatusHint,
     modelBtnLabel, thinkingBtnLabel,
     balanceAccordionBtn, balanceAccordionCollapse, balanceBtnVal,
-    privacyAccordionBtn, privacyAccordionCollapse, privacyBtnVal, privacyPinBtn, privacyPinLabel, pinLockOverlay,
+    privacyAccordionBtn, privacyAccordionCollapse, privacyBtnVal, privacyPinBtn, privacyPinLabel, privacyHistoryAccessToggle, privacyHistoryAccessVal, pinLockOverlay,
     personaDockBtn, audioDockBtn, ttsScrubBar, scrubPlayBtn, autoTtsBtn,
     statsPanel, audioPanel, saveVoicePresetBtn,
     ttsSelectLabel, voiceSelectLabel, sttSelectLabel, morphSelectLabel,
@@ -2679,7 +2688,7 @@
     getDefaultTagPackForTts, isBuiltinDefaultTagPack, parseTagPack, formatTagPackForLlm,
     clampTtsServerSpeed, clampTtsTemperature, clampTtsTopP, clampTtsTopK,
     normalizeTtsSeed, normalizeAiHistoryAccess, clampAutoBackupIntervalMin, clampAutoBackupMaxFiles,
-    normalizePinMode, getPinDigitLength, normalizePinHash, hashPinCode, isPinLockActive, syncPinLockCacheFlag, normalizePersonaVisual, normalizePersona, isPersonaDraftDirty, getActivePersona, getEffectiveAiHistoryAccess, clampDspBipolar20, clampDspCompressorPercent, normalizeVoiceSamples, normalizeVoicePreset, isVoiceDraftDirty,
+    normalizePinMode, getPinDigitLength, normalizePinHash, hashPinCode, isPinLockActive, syncPinLockCacheFlag, normalizePersonaVisual, normalizePersona, isPersonaDraftDirty, getActivePersona, getPersonaAiHistoryAccess, getEffectiveAiHistoryAccess, clampDspBipolar20, clampDspCompressorPercent, normalizeVoiceSamples, normalizeVoicePreset, isVoiceDraftDirty,
     ttsModelSupportsSamplingParams, getActiveTtsSamplingParams, formatTtsSamplingKey, buildVoiceSnapshot,
     formatUsd3, formatCompactInt,
     clearWindowSelection, isEditableTarget,

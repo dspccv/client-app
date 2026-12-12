@@ -5,6 +5,7 @@
   const {
     balanceAccordionBtn, balanceAccordionCollapse, balanceBtnVal,
     privacyAccordionBtn, privacyAccordionCollapse, privacyBtnVal, privacyPinLabel,
+    privacyHistoryAccessToggle, privacyHistoryAccessVal,
     statsPanel, orKeyInput, customUrlInput, elevenKeyInput,
     drawer
   } = dom;
@@ -488,12 +489,26 @@
 
   function syncPrivacyUI() {
     const activeMode = isPinLockActive() ? normalizePinMode(state.pinMode) : 'none';
-    const label = getPinModeLabel(activeMode);
+    const pinLabel = getPinModeLabel(activeMode);
+    const historyAllowed = state.globalHistoryAccess !== false;
+
     if (privacyBtnVal) {
-      privacyBtnVal.textContent = label;
+      if (historyAllowed) {
+        privacyBtnVal.textContent = pinLabel;
+      } else {
+        privacyBtnVal.textContent = activeMode === 'none' ? 'History Off' : `${pinLabel} · History Off`;
+      }
     }
     if (privacyPinLabel) {
-      privacyPinLabel.textContent = label;
+      privacyPinLabel.textContent = pinLabel;
+    }
+    if (privacyHistoryAccessToggle) {
+      privacyHistoryAccessToggle.setAttribute('aria-checked', String(historyAllowed));
+      const pill = privacyHistoryAccessToggle.querySelector('.audio-toggle-btn');
+      if (pill) pill.classList.toggle('is-on', historyAllowed);
+    }
+    if (privacyHistoryAccessVal) {
+      privacyHistoryAccessVal.textContent = historyAllowed ? 'On' : 'Off';
     }
   }
 
@@ -720,6 +735,15 @@
       if (isOpen) {
         syncPrivacyUI();
       }
+    });
+  }
+
+  if (privacyHistoryAccessToggle) {
+    privacyHistoryAccessToggle.addEventListener('click', () => {
+      if (state.micState !== 'idle') return;
+      state.globalHistoryAccess = !(state.globalHistoryAccess !== false);
+      persistSettings(true);
+      syncPrivacyUI();
     });
   }
 
