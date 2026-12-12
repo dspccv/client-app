@@ -707,6 +707,19 @@
     return { canOpen: false, mode: 'none', chats, folders };
   }
 
+  function getLastSelectedFolderId(folders) {
+    const ids = Array.from(state.selectedFolderIds || []);
+    if (ids.length > 0) return ids[ids.length - 1];
+    return Array.isArray(folders) && folders.length > 0 ? folders[folders.length - 1].id : null;
+  }
+
+  function isFolderExpandedNow(folderId) {
+    if (!folderId) return false;
+    return isSearchActive()
+      ? !searchCollapsedFolderIds.has(folderId)
+      : state.expandedFolderIds.has(folderId);
+  }
+
   function syncHistoryFabMeta() {
     const selected = getSelectedEntriesInOrder();
     const allPinned = selected.length > 0 && selected.every((e) => Boolean(e.item && e.item.pinned));
@@ -717,9 +730,12 @@
       if (openState.mode === 'chat') {
         historyFabOpenBtn.setAttribute('aria-label', 'Open selected chat');
       } else if (openState.mode === 'folders') {
+        const lastId = getLastSelectedFolderId(openState.folders);
+        const willClose = isFolderExpandedNow(lastId);
+        const verb = willClose ? 'Close' : 'Open';
         historyFabOpenBtn.setAttribute(
           'aria-label',
-          openState.folders.length === 1 ? 'Open selected folder' : 'Open selected folders'
+          openState.folders.length === 1 ? `${verb} selected folder` : `${verb} selected folders`
         );
       } else {
         historyFabOpenBtn.setAttribute('aria-label', 'Open selected item');
@@ -1221,10 +1237,16 @@
 
       if (openState.mode === 'folders') {
         const folders = openState.folders;
+        const lastId = getLastSelectedFolderId(folders);
+        const shouldExpand = !isFolderExpandedNow(lastId);
+
         if (isSearchActive()) {
           let changed = false;
           folders.forEach((entry) => {
-            if (searchCollapsedFolderIds.delete(entry.id)) {
+            if (shouldExpand) {
+              if (searchCollapsedFolderIds.delete(entry.id)) changed = true;
+            } else if (!searchCollapsedFolderIds.has(entry.id)) {
+              searchCollapsedFolderIds.add(entry.id);
               changed = true;
             }
           });
@@ -1232,15 +1254,18 @@
           return;
         }
 
-        const toExpand = folders.filter((entry) => !state.expandedFolderIds.has(entry.id));
-        if (toExpand.length === 0) return;
-        if (toExpand.length === 1) {
-          toggleFolderAnimated(toExpand[0].id);
+        const targets = shouldExpand
+          ? folders.filter((entry) => !state.expandedFolderIds.has(entry.id))
+          : folders.filter((entry) => state.expandedFolderIds.has(entry.id));
+        if (targets.length === 0) return;
+        if (targets.length === 1) {
+          toggleFolderAnimated(targets[0].id);
           return;
         }
         flushFolderAnim(true);
-        toExpand.forEach((entry) => {
-          state.expandedFolderIds.add(entry.id);
+        targets.forEach((entry) => {
+          if (shouldExpand) state.expandedFolderIds.add(entry.id);
+          else state.expandedFolderIds.delete(entry.id);
         });
         saveNavState();
         renderChatList();
