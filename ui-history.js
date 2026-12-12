@@ -20,6 +20,7 @@
   const historyPanelScroll = document.getElementById('historyPanelScroll');
   const closeHistoryBtn = document.getElementById('closeHistoryBtn');
   const historyFabCluster = document.getElementById('historyFabCluster');
+  const historyFabOpenBtn = document.getElementById('historyFabOpenBtn');
   const historyFabDuplicateBtn = document.getElementById('historyFabDuplicateBtn');
   const historyFabPinBtn = document.getElementById('historyFabPinBtn');
   const historyFabColorBtn = document.getElementById('historyFabColorBtn');
@@ -685,9 +686,45 @@
     }, 420);
   }
 
+  function getSelectionOpenState(selected) {
+    if (!Array.isArray(selected) || selected.length === 0) {
+      return { canOpen: false, mode: 'none', chats: [], folders: [] };
+    }
+    const chats = [];
+    const folders = [];
+    for (let i = 0; i < selected.length; i++) {
+      const entry = selected[i];
+      if (!entry) continue;
+      if (entry.type === 'folder') folders.push(entry);
+      else chats.push(entry);
+    }
+    if (chats.length === 1 && folders.length === 0) {
+      return { canOpen: true, mode: 'chat', chats, folders };
+    }
+    if (chats.length === 0 && folders.length >= 1) {
+      return { canOpen: true, mode: 'folders', chats, folders };
+    }
+    return { canOpen: false, mode: 'none', chats, folders };
+  }
+
   function syncHistoryFabMeta() {
     const selected = getSelectedEntriesInOrder();
     const allPinned = selected.length > 0 && selected.every((e) => Boolean(e.item && e.item.pinned));
+    if (historyFabOpenBtn) {
+      const openState = getSelectionOpenState(selected);
+      historyFabOpenBtn.disabled = !openState.canOpen;
+      historyFabOpenBtn.setAttribute('aria-disabled', String(!openState.canOpen));
+      if (openState.mode === 'chat') {
+        historyFabOpenBtn.setAttribute('aria-label', 'Open selected chat');
+      } else if (openState.mode === 'folders') {
+        historyFabOpenBtn.setAttribute(
+          'aria-label',
+          openState.folders.length === 1 ? 'Open selected folder' : 'Open selected folders'
+        );
+      } else {
+        historyFabOpenBtn.setAttribute('aria-label', 'Open selected item');
+      }
+    }
     if (historyFabPinBtn) {
       historyFabPinBtn.setAttribute('aria-label', allPinned ? 'Unpin selected items' : 'Pin selected items');
     }
@@ -716,7 +753,7 @@
     });
 
     const selectionFanVisible = Boolean(fabActionsExpanded && isHistoryOpen && !nextPreviewMode && getTotalSelectedCount() > 0);
-    [historyFabDuplicateBtn, historyFabPinBtn, historyFabColorBtn, historyFabRenameBtn, historyFabDeleteBtn].forEach((btn) => {
+    [historyFabOpenBtn, historyFabDuplicateBtn, historyFabPinBtn, historyFabColorBtn, historyFabRenameBtn, historyFabDeleteBtn].forEach((btn) => {
       if (!btn) return;
       btn.setAttribute('aria-hidden', String(!selectionFanVisible));
       btn.tabIndex = selectionFanVisible ? 0 : -1;
@@ -739,7 +776,7 @@
 
     const previewActive = Boolean(isHistoryOpen && isChatPreviewOpen());
     const selectionFanVisible = Boolean(next && !previewActive);
-    [historyFabDuplicateBtn, historyFabPinBtn, historyFabColorBtn, historyFabRenameBtn, historyFabDeleteBtn].forEach((btn) => {
+    [historyFabOpenBtn, historyFabDuplicateBtn, historyFabPinBtn, historyFabColorBtn, historyFabRenameBtn, historyFabDeleteBtn].forEach((btn) => {
       if (!btn) return;
       btn.setAttribute('aria-hidden', String(!selectionFanVisible));
       btn.tabIndex = selectionFanVisible ? 0 : -1;
@@ -1060,10 +1097,18 @@
     setHistoryFabExpanded(Boolean(expandFab && getTotalSelectedCount() > 0), opts);
   }
 
-  function toggleItemSelection(type, id) {
+  function toggleExclusiveItemSelection(type, id) {
     if (!id) return;
     lastSelectorTap = null;
-    applyItemSelection(type, id, !isItemSelected(type, id));
+    if (isItemSelected(type, id)) {
+      applyItemSelection(type, id, false);
+      return;
+    }
+    if (type === 'folder') {
+      applySelectionSetsToDom([], [id], true);
+    } else {
+      applySelectionSetsToDom([id], [], true);
+    }
   }
 
   function restoreSelectionSnapshot(snap) {
@@ -1147,8 +1192,61 @@
   syncSearchUI();
 
   /* =========================================================================
-     FAB SATELLITE ACTIONS (Delete | Duplicate | Rename | Pin | Color)
+     FAB SATELLITE ACTIONS (Open | Delete | Duplicate | Rename | Pin | Color)
      ========================================================================= */
+  if (historyFabOpenBtn) {
+    historyFabOpenBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      if (state.micState !== 'idle' || dnd.active || dnd.settling || historyFabOpenBtn.disabled) return;
+      clearPendingChatTap();
+      if (isChatPreviewOpen()) {
+        closeChatPreviewIfOpen();
+        return;
+      }
+      const openState = getSelectionOpenState(getSelectedEntriesInOrder());
+      if (!openState.canOpen) return;
+
+      if (openState.mode === 'chat') {
+        const targetChat = openState.chats[0];
+        if (!targetChat) return;
+        if (targetChat.id === state.activeChatId) {
+          closeChatPreviewIfOpen();
+          closeHistory();
+          return;
+        }
+        activateChat(targetChat.id);
+        closeHistory();
+        return;
+      }
+
+      if (openState.mode === 'folders') {
+        const folders = openState.folders;
+        if (isSearchActive()) {
+          let changed = false;
+          folders.forEach((entry) => {
+            if (searchCollapsedFolderIds.delete(entry.id)) {
+              changed = true;
+            }
+          });
+          if (changed) renderChatList();
+          return;
+        }
+
+        const toExpand = folders.filter((entry) => !state.expandedFolderIds.has(entry.id));
+        if (toExpand.length === 0) return;
+        if (toExpand.length === 1) {
+          toggleFolderAnimated(toExpand[0].id);
+          return;
+        }
+        flushFolderAnim(true);
+        toExpand.forEach((entry) => {
+          state.expandedFolderIds.add(entry.id);
+        });
+        saveNavState();
+        renderChatList();
+      }
+    });
+  }
   function formatDeleteSummary(folderCount, chatCount) {
     const parts = [];
     if (folderCount > 0) parts.push(pluralFolders(folderCount));
@@ -4402,7 +4500,7 @@
         }
 
         const prevSelection = captureSelectionSnapshot();
-        toggleItemSelection(entry.type, item.id);
+        toggleExclusiveItemSelection(entry.type, item.id);
         lastMainTap = {
           key: tapKey,
           type: entry.type,

@@ -3418,7 +3418,7 @@
       --fab-delay: 0.045s;
     }
 
-    /* Fan left + top + bottom from static right-anchored cross: [slot 3] [slot 2] [slot 1] [cross] + [top]/[bottom] */
+    /* Fan left + top + bottom + bottom-left arc from static right-anchored cross: [slot 3] [slot 2] [slot 1] [cross] + [top]/[bottom]/[bottom-left] */
     .fab-cluster[data-fab-dir="fan-left"] .fab-sat[data-slot="top"] {
       --fab-tx: 0px;
       --fab-ty: calc(var(--voice-fab-offset, var(--fab-offset)) * -1);
@@ -3429,6 +3429,12 @@
       --fab-tx: 0px;
       --fab-ty: var(--voice-fab-offset, var(--fab-offset));
       --fab-delay: 0.045s;
+    }
+
+    .fab-cluster[data-fab-dir="fan-left"] .fab-sat[data-slot="bottom-left"] {
+      --fab-tx: calc(var(--fab-offset) * -0.7071);
+      --fab-ty: calc(var(--voice-fab-offset, var(--fab-offset)) * 0.7071);
+      --fab-delay: 0.03s;
     }
 
     .fab-cluster[data-fab-dir="fan-left"] .fab-sat[data-slot="1"] {
@@ -5545,7 +5551,7 @@
       margin-bottom: 10px;
     }
 
-    .chat-item.active { background-color: var(--menu-bg); }
+    .chat-item.active { background-color: rgba(232, 235, 255, 0.07); }
 
     .chat-item:not(.is-folder) > * {
       position: relative;
@@ -5560,7 +5566,7 @@
       border-radius: inherit;
       pointer-events: none;
       opacity: 0;
-      background-color: rgba(255, 255, 255, 0.11);
+      background-color: rgba(232, 235, 255, 0.12);
       transition: opacity 0.14s ease;
     }
 
@@ -6027,6 +6033,10 @@
     .dnd-drag-ghost.is-folder-ghost .chat-item:not(.is-hidden),
     .dnd-drag-ghost .chat-item:not(.has-color):not(.active):not(.selected):not(.is-hidden) {
       background-color: #121317 !important;
+    }
+
+    .dnd-drag-ghost .chat-item.active:not(.has-color):not(.is-hidden) {
+      background-color: #101012 !important;
     }
 
     .dnd-drag-ghost.is-settling .dnd-drag-ghost-card {
@@ -9131,6 +9141,14 @@
                           <svg class="chev" viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9"></polyline></svg>
                         </button>
                       </div>
+
+                      <div class="audio-field-row" id="privacyHistoryAccessRow">
+                        <span class="audio-field-label">LLM History Access</span>
+                        <button class="audio-switch-btn" id="privacyHistoryAccessToggle" type="button" role="switch" aria-checked="true" aria-label="Global LLM access to chat history and folders">
+                          <span class="audio-switch-val" id="privacyHistoryAccessVal">On</span>
+                          <span class="audio-toggle-btn is-on" aria-hidden="true"></span>
+                        </button>
+                      </div>
                     </div>
                   </div>
                 </div>
@@ -9318,9 +9336,18 @@
         </div>
       </section>
 
-      <!-- Floating Cross + Selection Action Satellites (left: Delete, Duplicate, Rename; top: Pin; bottom: Color) -->
+      <!-- Floating Cross + Selection Action Satellites (left: Delete, Duplicate, Rename; top: Open; bottom-left arc: Pin; bottom: Color) -->
       <div class="fab-cluster" id="historyFabCluster" data-fab-dir="fan-left">
-        <button class="fab-sat" id="historyFabPinBtn" data-slot="top" type="button" aria-label="Pin selected chats" aria-hidden="true" tabindex="-1">
+        <button class="fab-sat" id="historyFabOpenBtn" data-slot="top" type="button" aria-label="Open selected item" aria-hidden="true" tabindex="-1">
+          <span class="fab-sat-icon">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M18 13v5.5A2.5 2.5 0 0 1 15.5 21h-10A2.5 2.5 0 0 1 3 18.5v-10A2.5 2.5 0 0 1 5.5 6H11"></path>
+              <polyline points="15 3 21 3 21 9"></polyline>
+              <line x1="10" y1="14" x2="21" y2="3"></line>
+            </svg>
+          </span>
+        </button>
+        <button class="fab-sat" id="historyFabPinBtn" data-slot="bottom-left" type="button" aria-label="Pin selected items" aria-hidden="true" tabindex="-1">
           <span class="fab-sat-icon">
             <svg viewBox="0 0 24 24" aria-hidden="true">
               <line x1="12" y1="17" x2="12" y2="22"></line>
