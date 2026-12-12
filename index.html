@@ -1039,7 +1039,7 @@
     }
 
     .chat-preview-feed .msg-note-edit-ta {
-      background-color: #131418;
+      background-color: #141415;
     }
 
     .msg-note-edit-actions {
@@ -1417,7 +1417,7 @@
       right: 0;
       bottom: calc(var(--voice-close-bottom) + var(--voice-close-size) * 2.15);
       z-index: 6;
-      background-color: var(--menu-dark);
+      background-color: #161617;
       border-radius: 0 0 24px 24px;
       box-shadow: 0 20px 52px rgba(0, 0, 0, 0.86);
       display: flex;
@@ -1462,7 +1462,7 @@
       align-items: center;
       justify-content: flex-start;
       text-align: center;
-      background-color: var(--menu-dark);
+      background-color: #161617;
     }
 
     .chat-preview-mode-title {
@@ -1559,7 +1559,7 @@
     .chat-preview-composer {
       position: relative;
       flex-shrink: 0;
-      background-color: var(--menu-dark);
+      background-color: #161617;
       padding: 10px 16px 14px;
       display: flex;
       flex-direction: column;
@@ -1573,7 +1573,7 @@
       right: 16px;
       top: 0;
       height: 1px;
-      background-color: var(--surface-composer);
+      background-color: #303032;
       pointer-events: none;
     }
 
@@ -1727,8 +1727,8 @@
       min-height: var(--menu-item-h, 44px);
       padding: 0 18px;
       border-radius: var(--radius-pill);
-      background-color: #1e2027;
-      color: #d4d7e0;
+      background-color: #202022;
+      color: #d6d7dc;
       font-family: var(--font-sans);
       font-size: 15px;
       font-weight: 500;
@@ -1769,7 +1769,7 @@
     }
 
     .chat-preview-mode-btn:active {
-      background-color: #272a33;
+      background-color: #2a2a2c;
       color: #ffffff;
       transform: scale(0.985);
     }
@@ -1784,14 +1784,14 @@
 
     .chat-preview-feed .msg-user-card {
       max-width: 90%;
-      background-color: #23252c;
+      background-color: #252527;
       border-radius: 16px;
       padding: 10px 13px;
     }
 
-    /* Mid-tone between #15161a Note Mode panel and #23252c user bubble */
+    /* Mid-tone between #161617 Note Mode panel and #252527 user bubble */
     .chat-preview-feed .msg-note-card {
-      background-color: #1c1d23;
+      background-color: #1d1d1e;
       padding: 10px 14px 12px 16px;
     }
 
@@ -1799,25 +1799,25 @@
       font-size: 17px;
       line-height: 1.5;
       font-variation-settings: "opsz" 17;
-      color: #bec2ca;
+      color: #c1c2c6;
     }
 
     .chat-preview-feed .ai-content strong {
-      color: #d0d3db;
+      color: #d2d3d7;
     }
 
     .chat-preview-feed .msg-body code {
       font-size: 15px;
-      background-color: #0e0f12;
-      color: #b5b9c1;
+      background-color: #0f0f10;
+      color: #b7b8bc;
     }
 
     .chat-preview-feed .code-block-wrap {
-      background-color: #0e0f12;
+      background-color: #0f0f10;
     }
 
     .chat-preview-feed .code-block-head {
-      background-color: #090a0c;
+      background-color: #0a0a0a;
     }
 
     /* ==========================================================================
@@ -3418,7 +3418,7 @@
       --fab-delay: 0.045s;
     }
 
-    /* Fan left + top + bottom + bottom-left arc from static right-anchored cross: [slot 3] [slot 2] [slot 1] [cross] + [top]/[bottom]/[bottom-left] */
+    /* Fan left + top + bottom from static right-anchored cross: [slot 3] [slot 2] [slot 1] [cross] + [top]/[bottom] */
     .fab-cluster[data-fab-dir="fan-left"] .fab-sat[data-slot="top"] {
       --fab-tx: 0px;
       --fab-ty: calc(var(--voice-fab-offset, var(--fab-offset)) * -1);
@@ -3429,12 +3429,6 @@
       --fab-tx: 0px;
       --fab-ty: var(--voice-fab-offset, var(--fab-offset));
       --fab-delay: 0.045s;
-    }
-
-    .fab-cluster[data-fab-dir="fan-left"] .fab-sat[data-slot="bottom-left"] {
-      --fab-tx: calc(var(--fab-offset) * -0.7071);
-      --fab-ty: calc(var(--voice-fab-offset, var(--fab-offset)) * 0.7071);
-      --fab-delay: 0.03s;
     }
 
     .fab-cluster[data-fab-dir="fan-left"] .fab-sat[data-slot="1"] {
@@ -5551,7 +5545,7 @@
       margin-bottom: 10px;
     }
 
-    .chat-item.active { background-color: rgba(232, 235, 255, 0.07); }
+    .chat-item.active { background-color: #101011; }
 
     .chat-item:not(.is-folder) > * {
       position: relative;
@@ -5566,7 +5560,7 @@
       border-radius: inherit;
       pointer-events: none;
       opacity: 0;
-      background-color: rgba(232, 235, 255, 0.12);
+      background-color: rgba(236, 237, 244, 0.12);
       transition: opacity 0.14s ease;
     }
 
@@ -6032,11 +6026,11 @@
 
     .dnd-drag-ghost.is-folder-ghost .chat-item:not(.is-hidden),
     .dnd-drag-ghost .chat-item:not(.has-color):not(.active):not(.selected):not(.is-hidden) {
-      background-color: #121317 !important;
+      background-color: #131314 !important;
     }
 
     .dnd-drag-ghost .chat-item.active:not(.has-color):not(.is-hidden) {
-      background-color: #101012 !important;
+      background-color: #101011 !important;
     }
 
     .dnd-drag-ghost.is-settling .dnd-drag-ghost-card {
@@ -9336,18 +9330,9 @@
         </div>
       </section>
 
-      <!-- Floating Cross + Selection Action Satellites (left: Delete, Duplicate, Rename; top: Open; bottom-left arc: Pin; bottom: Color) -->
+      <!-- Floating Cross + Selection Action Satellites (left: Delete, Duplicate, Rename; top: Pin; bottom: Color) -->
       <div class="fab-cluster" id="historyFabCluster" data-fab-dir="fan-left">
-        <button class="fab-sat" id="historyFabOpenBtn" data-slot="top" type="button" aria-label="Open selected item" aria-hidden="true" tabindex="-1">
-          <span class="fab-sat-icon">
-            <svg viewBox="0 0 24 24" aria-hidden="true">
-              <path d="M18 13v5.5A2.5 2.5 0 0 1 15.5 21h-10A2.5 2.5 0 0 1 3 18.5v-10A2.5 2.5 0 0 1 5.5 6H11"></path>
-              <polyline points="15 3 21 3 21 9"></polyline>
-              <line x1="10" y1="14" x2="21" y2="3"></line>
-            </svg>
-          </span>
-        </button>
-        <button class="fab-sat" id="historyFabPinBtn" data-slot="bottom-left" type="button" aria-label="Pin selected items" aria-hidden="true" tabindex="-1">
+        <button class="fab-sat" id="historyFabPinBtn" data-slot="top" type="button" aria-label="Pin selected items" aria-hidden="true" tabindex="-1">
           <span class="fab-sat-icon">
             <svg viewBox="0 0 24 24" aria-hidden="true">
               <line x1="12" y1="17" x2="12" y2="22"></line>

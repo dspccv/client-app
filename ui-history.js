@@ -20,7 +20,6 @@
   const historyPanelScroll = document.getElementById('historyPanelScroll');
   const closeHistoryBtn = document.getElementById('closeHistoryBtn');
   const historyFabCluster = document.getElementById('historyFabCluster');
-  const historyFabOpenBtn = document.getElementById('historyFabOpenBtn');
   const historyFabDuplicateBtn = document.getElementById('historyFabDuplicateBtn');
   const historyFabPinBtn = document.getElementById('historyFabPinBtn');
   const historyFabColorBtn = document.getElementById('historyFabColorBtn');
@@ -541,8 +540,8 @@
   let fabPreviewMode = false;
   let fabRecoilTimer = null;
   let suppressClickUntil = 0;
-  const CHAT_DOUBLE_TAP_MS = 320;
-  let lastMainTap = null;
+  const CHAT_DOUBLE_TAP_MS = 280;
+  let pendingChatTap = null;
 
   const NOTE_SWIPE_PENCIL_ICON =
     '<svg viewBox="0 0 24 24" aria-hidden="true">' +
@@ -639,7 +638,10 @@
   ensureNoteSwipeStyles();
 
   function clearPendingChatTap() {
-    lastMainTap = null;
+    if (pendingChatTap && pendingChatTap.timer) {
+      clearTimeout(pendingChatTap.timer);
+    }
+    pendingChatTap = null;
   }
 
   let eyedropperActive = false;
@@ -686,61 +688,9 @@
     }, 420);
   }
 
-  function getSelectionOpenState(selected) {
-    if (!Array.isArray(selected) || selected.length === 0) {
-      return { canOpen: false, mode: 'none', chats: [], folders: [] };
-    }
-    const chats = [];
-    const folders = [];
-    for (let i = 0; i < selected.length; i++) {
-      const entry = selected[i];
-      if (!entry) continue;
-      if (entry.type === 'folder') folders.push(entry);
-      else chats.push(entry);
-    }
-    if (chats.length === 1 && folders.length === 0) {
-      return { canOpen: true, mode: 'chat', chats, folders };
-    }
-    if (chats.length === 0 && folders.length >= 1) {
-      return { canOpen: true, mode: 'folders', chats, folders };
-    }
-    return { canOpen: false, mode: 'none', chats, folders };
-  }
-
-  function getLastSelectedFolderId(folders) {
-    const ids = Array.from(state.selectedFolderIds || []);
-    if (ids.length > 0) return ids[ids.length - 1];
-    return Array.isArray(folders) && folders.length > 0 ? folders[folders.length - 1].id : null;
-  }
-
-  function isFolderExpandedNow(folderId) {
-    if (!folderId) return false;
-    return isSearchActive()
-      ? !searchCollapsedFolderIds.has(folderId)
-      : state.expandedFolderIds.has(folderId);
-  }
-
   function syncHistoryFabMeta() {
     const selected = getSelectedEntriesInOrder();
     const allPinned = selected.length > 0 && selected.every((e) => Boolean(e.item && e.item.pinned));
-    if (historyFabOpenBtn) {
-      const openState = getSelectionOpenState(selected);
-      historyFabOpenBtn.disabled = !openState.canOpen;
-      historyFabOpenBtn.setAttribute('aria-disabled', String(!openState.canOpen));
-      if (openState.mode === 'chat') {
-        historyFabOpenBtn.setAttribute('aria-label', 'Open selected chat');
-      } else if (openState.mode === 'folders') {
-        const lastId = getLastSelectedFolderId(openState.folders);
-        const willClose = isFolderExpandedNow(lastId);
-        const verb = willClose ? 'Close' : 'Open';
-        historyFabOpenBtn.setAttribute(
-          'aria-label',
-          openState.folders.length === 1 ? `${verb} selected folder` : `${verb} selected folders`
-        );
-      } else {
-        historyFabOpenBtn.setAttribute('aria-label', 'Open selected item');
-      }
-    }
     if (historyFabPinBtn) {
       historyFabPinBtn.setAttribute('aria-label', allPinned ? 'Unpin selected items' : 'Pin selected items');
     }
@@ -769,7 +719,7 @@
     });
 
     const selectionFanVisible = Boolean(fabActionsExpanded && isHistoryOpen && !nextPreviewMode && getTotalSelectedCount() > 0);
-    [historyFabOpenBtn, historyFabDuplicateBtn, historyFabPinBtn, historyFabColorBtn, historyFabRenameBtn, historyFabDeleteBtn].forEach((btn) => {
+    [historyFabDuplicateBtn, historyFabPinBtn, historyFabColorBtn, historyFabRenameBtn, historyFabDeleteBtn].forEach((btn) => {
       if (!btn) return;
       btn.setAttribute('aria-hidden', String(!selectionFanVisible));
       btn.tabIndex = selectionFanVisible ? 0 : -1;
@@ -792,7 +742,7 @@
 
     const previewActive = Boolean(isHistoryOpen && isChatPreviewOpen());
     const selectionFanVisible = Boolean(next && !previewActive);
-    [historyFabOpenBtn, historyFabDuplicateBtn, historyFabPinBtn, historyFabColorBtn, historyFabRenameBtn, historyFabDeleteBtn].forEach((btn) => {
+    [historyFabDuplicateBtn, historyFabPinBtn, historyFabColorBtn, historyFabRenameBtn, historyFabDeleteBtn].forEach((btn) => {
       if (!btn) return;
       btn.setAttribute('aria-hidden', String(!selectionFanVisible));
       btn.tabIndex = selectionFanVisible ? 0 : -1;
@@ -932,16 +882,6 @@
       if (wasSearching) clearSearchState({ skipRender: true });
       const target = wasSearching ? { parentId: null, beforeKey: null, atEnd: false } : getViewportTopInsertionPoint();
       const targetParentId = target.parentId || null;
-      if (APP.feed && typeof APP.feed.closePreview === 'function') {
-        APP.feed.closePreview();
-      }
-      state.editingMsgId = null;
-      state.editingMsgDraft = '';
-      APP.tts.stop();
-      APP.chat.abort(false, true);
-      if (state.activeChatId && chatFeed) {
-        recordChatScrollPosition(state.activeChatId, chatFeed.scrollTop, true);
-      }
 
       const fresh = createNewChatObject({
         folderId: targetParentId,
@@ -951,10 +891,8 @@
       insertEntryAtViewportTop('chat', fresh, target);
       persistChat(fresh);
 
-      state.activeChatId = fresh.id;
       saveNavState();
       persistSettings(true);
-      APP.feed.render(false, { restoreScroll: true });
       renderChatList();
       ensureCreatedRowVisible('chat', fresh.id);
       showToast(targetParentId ? 'Chat created in folder' : 'New chat created');
@@ -1083,14 +1021,6 @@
     setHistoryFabExpanded(getTotalSelectedCount() > 0);
   }
 
-  function captureSelectionSnapshot() {
-    return {
-      chatIds: Array.from(state.selectedChatIds || []),
-      folderIds: Array.from(state.selectedFolderIds || []),
-      fabExpanded: Boolean(fabActionsExpanded)
-    };
-  }
-
   function applySelectionSetsToDom(chatIds, folderIds, expandFab, opts = {}) {
     const nextChats = new Set(chatIds || []);
     const nextFolders = new Set(folderIds || []);
@@ -1113,28 +1043,54 @@
     setHistoryFabExpanded(Boolean(expandFab && getTotalSelectedCount() > 0), opts);
   }
 
-  function toggleExclusiveItemSelection(type, id) {
-    if (!id) return;
-    lastSelectorTap = null;
-    if (isItemSelected(type, id)) {
-      applyItemSelection(type, id, false);
-      return;
+  function clearFolderSubtreeSelections(folderId) {
+    if (!folderId) return false;
+    const descFolders = getFolderDescendantIds(folderId);
+    let changed = false;
+
+    descFolders.forEach((fid) => {
+      if (fid !== folderId && state.selectedFolderIds.delete(fid)) {
+        changed = true;
+      }
+    });
+
+    (state.chats || []).forEach((c) => {
+      if (c && c.folderId && descFolders.has(c.folderId)) {
+        if (state.selectedChatIds.delete(c.id)) {
+          changed = true;
+        }
+      }
+    });
+
+    if (changed) {
+      lastSelectorTap = null;
+      if (chatListEl) {
+        chatListEl.querySelectorAll('.chat-item.selected').forEach((rowEl) => {
+          const rType = rowEl.dataset.itemType || 'chat';
+          const rId = rowEl.dataset.itemId || rowEl.dataset.chatId;
+          if (!isItemSelected(rType, rId)) {
+            rowEl.classList.remove('selected');
+            const checkCol = rowEl.querySelector('.chat-check-col');
+            if (checkCol) checkCol.setAttribute('aria-checked', 'false');
+          }
+        });
+      }
+      setHistoryFabExpanded(getTotalSelectedCount() > 0);
     }
-    if (type === 'folder') {
-      applySelectionSetsToDom([], [id], true);
-    } else {
-      applySelectionSetsToDom([id], [], true);
-    }
+    return changed;
   }
 
-  function restoreSelectionSnapshot(snap) {
-    if (!snap) return;
-    applySelectionSetsToDom(
-      snap.chatIds,
-      snap.folderIds,
-      snap.fabExpanded && ((snap.chatIds && snap.chatIds.length > 0) || (snap.folderIds && snap.folderIds.length > 0)),
-      { silent: true }
-    );
+  function openChatFromHistoryTap(chatId) {
+    if (state.micState !== 'idle' || dnd.active || dnd.settling || eyedropperActive) return;
+    if (!historyDrawer || !historyDrawer.classList.contains('open')) return;
+    if (chatId === state.activeChatId) {
+      closeChatPreviewIfOpen();
+      closeHistory();
+      return;
+    }
+    if (activateChat(chatId)) {
+      closeHistory();
+    }
   }
 
   if (historyFindActiveBtn) {
@@ -1208,70 +1164,8 @@
   syncSearchUI();
 
   /* =========================================================================
-     FAB SATELLITE ACTIONS (Open | Delete | Duplicate | Rename | Pin | Color)
+     FAB SATELLITE ACTIONS (Delete | Duplicate | Rename | Pin | Color)
      ========================================================================= */
-  if (historyFabOpenBtn) {
-    historyFabOpenBtn.addEventListener('click', (e) => {
-      e.stopPropagation();
-      if (state.micState !== 'idle' || dnd.active || dnd.settling || historyFabOpenBtn.disabled) return;
-      clearPendingChatTap();
-      if (isChatPreviewOpen()) {
-        closeChatPreviewIfOpen();
-        return;
-      }
-      const openState = getSelectionOpenState(getSelectedEntriesInOrder());
-      if (!openState.canOpen) return;
-
-      if (openState.mode === 'chat') {
-        const targetChat = openState.chats[0];
-        if (!targetChat) return;
-        if (targetChat.id === state.activeChatId) {
-          closeChatPreviewIfOpen();
-          closeHistory();
-          return;
-        }
-        activateChat(targetChat.id);
-        closeHistory();
-        return;
-      }
-
-      if (openState.mode === 'folders') {
-        const folders = openState.folders;
-        const lastId = getLastSelectedFolderId(folders);
-        const shouldExpand = !isFolderExpandedNow(lastId);
-
-        if (isSearchActive()) {
-          let changed = false;
-          folders.forEach((entry) => {
-            if (shouldExpand) {
-              if (searchCollapsedFolderIds.delete(entry.id)) changed = true;
-            } else if (!searchCollapsedFolderIds.has(entry.id)) {
-              searchCollapsedFolderIds.add(entry.id);
-              changed = true;
-            }
-          });
-          if (changed) renderChatList();
-          return;
-        }
-
-        const targets = shouldExpand
-          ? folders.filter((entry) => !state.expandedFolderIds.has(entry.id))
-          : folders.filter((entry) => state.expandedFolderIds.has(entry.id));
-        if (targets.length === 0) return;
-        if (targets.length === 1) {
-          toggleFolderAnimated(targets[0].id);
-          return;
-        }
-        flushFolderAnim(true);
-        targets.forEach((entry) => {
-          if (shouldExpand) state.expandedFolderIds.add(entry.id);
-          else state.expandedFolderIds.delete(entry.id);
-        });
-        saveNavState();
-        renderChatList();
-      }
-    });
-  }
   function formatDeleteSummary(folderCount, chatCount) {
     const parts = [];
     if (folderCount > 0) parts.push(pluralFolders(folderCount));
@@ -1357,6 +1251,7 @@
       }
 
       clearAllSelections();
+      lastSelectorTap = null;
       setHistoryFabExpanded(false);
 
       if (APP.feed && typeof APP.feed.getPreviewChatId === 'function') {
@@ -1458,6 +1353,9 @@
       }
 
       if (foldersTouched) persistFolders();
+      clearAllSelections();
+      lastSelectorTap = null;
+      setHistoryFabExpanded(false);
       if (APP.feed && typeof APP.feed.refreshPreview === 'function') {
         APP.feed.refreshPreview();
       }
@@ -1496,6 +1394,9 @@
         persistFolders();
       }
       sortChatsPinnedFirst();
+      clearAllSelections();
+      lastSelectorTap = null;
+      setHistoryFabExpanded(false);
       renderChatList();
     });
   }
@@ -1524,6 +1425,9 @@
       }
     });
     if (foldersTouched) persistFolders();
+    clearAllSelections();
+    lastSelectorTap = null;
+    setHistoryFabExpanded(false);
     renderChatList();
   }
 
@@ -1625,6 +1529,9 @@
           }
         });
         if (foldersTouched) persistFolders();
+        clearAllSelections();
+        lastSelectorTap = null;
+        setHistoryFabExpanded(false);
         renderChatList();
         return;
       }
@@ -1740,30 +1647,50 @@
 
       affectedParents.forEach((pid) => {
         const siblings = getContainerChildren(pid);
-        const nextList = [];
+        const pinnedSelected = [];
+        const unpinnedSelected = [];
 
         siblings.forEach((entry) => {
-          if (selectedKeySet.has(getItemKey(entry.type, entry.id))) {
-            if (entry.type === 'folder') {
-              const { rootCopy, clonedFolders, clonedChats } = cloneFolderSubtree(entry.item, usedFolderNames, seqCounter);
-              clonedFolders.forEach((f) => state.folders.push(f));
-              clonedChats.forEach((c) => {
-                state.chats.push(c);
-                persistChat(c);
-              });
-              anyFoldersCreated = true;
-              newTopFolders.push(rootCopy);
-              nextList.push({ type: 'folder', id: rootCopy.id, item: rootCopy });
-            } else {
-              seqCounter.n += 1;
-              const copy = cloneChatForDuplicate(entry.item, usedChatTitles, seqCounter.n);
-              state.chats.push(copy);
-              persistChat(copy);
-              newTopChats.push(copy);
-              nextList.push({ type: 'chat', id: copy.id, item: copy });
-            }
+          if (!selectedKeySet.has(getItemKey(entry.type, entry.id))) return;
+          if (entry.item && entry.item.pinned) pinnedSelected.push(entry);
+          else unpinnedSelected.push(entry);
+        });
+
+        const cloneSelectedEntry = (entry) => {
+          if (entry.type === 'folder') {
+            const { rootCopy, clonedFolders, clonedChats } = cloneFolderSubtree(entry.item, usedFolderNames, seqCounter);
+            clonedFolders.forEach((f) => state.folders.push(f));
+            clonedChats.forEach((c) => {
+              state.chats.push(c);
+              persistChat(c);
+            });
+            anyFoldersCreated = true;
+            newTopFolders.push(rootCopy);
+            return { type: 'folder', id: rootCopy.id, item: rootCopy };
           }
+          seqCounter.n += 1;
+          const copy = cloneChatForDuplicate(entry.item, usedChatTitles, seqCounter.n);
+          state.chats.push(copy);
+          persistChat(copy);
+          newTopChats.push(copy);
+          return { type: 'chat', id: copy.id, item: copy };
+        };
+
+        const pinnedClones = pinnedSelected.map(cloneSelectedEntry);
+        const unpinnedClones = unpinnedSelected.map(cloneSelectedEntry);
+        const firstPinnedKey = pinnedSelected.length > 0 ? getItemKey(pinnedSelected[0].type, pinnedSelected[0].id) : null;
+        const firstUnpinnedKey = unpinnedSelected.length > 0 ? getItemKey(unpinnedSelected[0].type, unpinnedSelected[0].id) : null;
+
+        const nextList = [];
+        siblings.forEach((entry) => {
           nextList.push(entry);
+          const key = getItemKey(entry.type, entry.id);
+          if (firstPinnedKey && key === firstPinnedKey) {
+            pinnedClones.forEach((cloneEntry) => nextList.push(cloneEntry));
+          }
+          if (firstUnpinnedKey && key === firstUnpinnedKey) {
+            unpinnedClones.forEach((cloneEntry) => nextList.push(cloneEntry));
+          }
         });
 
         reindexContainer(pid, nextList);
@@ -1779,8 +1706,8 @@
       if (anyFoldersCreated) persistFolders();
 
       clearAllSelections();
-      newTopFolders.forEach((f) => state.selectedFolderIds.add(f.id));
-      newTopChats.forEach((c) => state.selectedChatIds.add(c.id));
+      lastSelectorTap = null;
+      setHistoryFabExpanded(false);
 
       persistSettings(true);
       renderChatList();
@@ -4019,7 +3946,7 @@
     historyPanelScroll.addEventListener('scroll', () => {
       if (dnd.pending) clearDndPending();
       if (noteSwipe.tracking && !noteSwipe.locked) resetNoteSwipeTracking();
-      if (lastMainTap) clearPendingChatTap();
+      if (pendingChatTap) clearPendingChatTap();
       lastSelectorTap = null;
     }, { passive: true });
   }
@@ -4107,6 +4034,7 @@
       const pendingId = folderAnim.pendingCollapseFolderId;
       folderAnim.pendingCollapseFolderId = null;
       state.expandedFolderIds.delete(pendingId);
+      clearFolderSubtreeSelections(pendingId);
       saveNavState();
       if (!skipRender) {
         renderChatList();
@@ -4140,6 +4068,7 @@
       flushFolderAnim(true);
       if (state.expandedFolderIds.has(folderId)) {
         state.expandedFolderIds.delete(folderId);
+        clearFolderSubtreeSelections(folderId);
       } else {
         state.expandedFolderIds.add(folderId);
       }
@@ -4242,7 +4171,8 @@
       return;
     }
 
-    // Collapsing an expanded folder
+    // Collapsing an expanded folder: clear any selections inside this folder and nested subfolders
+    clearFolderSubtreeSelections(folderId);
     const { anchorEl, subtreeRows, belowRows } = getVisibleSubtreePartition(folderId);
     if (!anchorEl || subtreeRows.length === 0) {
       state.expandedFolderIds.delete(folderId);
@@ -4487,51 +4417,46 @@
 
       attachRowInteractions(row, mainArea, checkCol, entry.type, entry.id, () => {
         if (state.micState !== 'idle') return;
-        const tapKey = getItemKey(entry.type, item.id);
-        const now = Date.now();
-        const isDoubleTap = Boolean(
-          lastMainTap &&
-          lastMainTap.key === tapKey &&
-          (now - lastMainTap.ts) <= CHAT_DOUBLE_TAP_MS
-        );
-
-        if (isDoubleTap) {
-          const prevSnap = lastMainTap.prevSelection;
+        if (isFolder) {
           clearPendingChatTap();
-          if (isFolder) {
-            restoreSelectionSnapshot(prevSnap);
-            if (isSearchActive()) {
-              if (entry.searchHasChildren) {
-                if (searchCollapsedFolderIds.has(item.id)) {
-                  searchCollapsedFolderIds.delete(item.id);
-                } else {
-                  searchCollapsedFolderIds.add(item.id);
-                }
-                renderChatList();
+          if (isSearchActive()) {
+            if (entry.searchHasChildren) {
+              if (searchCollapsedFolderIds.has(item.id)) {
+                searchCollapsedFolderIds.delete(item.id);
+              } else {
+                searchCollapsedFolderIds.add(item.id);
+                clearFolderSubtreeSelections(item.id);
               }
-              return;
+              renderChatList();
             }
-            toggleFolderAnimated(item.id);
             return;
           }
-          if (item.id === state.activeChatId) {
-            closeChatPreviewIfOpen();
-            closeHistory();
-            return;
-          }
-          activateChat(item.id);
-          closeHistory();
+          toggleFolderAnimated(item.id);
           return;
         }
 
-        const prevSelection = captureSelectionSnapshot();
-        toggleExclusiveItemSelection(entry.type, item.id);
-        lastMainTap = {
-          key: tapKey,
-          type: entry.type,
-          id: item.id,
+        const now = Date.now();
+        if (pendingChatTap && pendingChatTap.id === item.id && (now - pendingChatTap.ts) <= CHAT_DOUBLE_TAP_MS) {
+          clearPendingChatTap();
+          const wasSelected = isItemSelected('chat', item.id);
+          lastSelectorTap = null;
+          if (wasSelected) {
+            applySelectionSetsToDom([], [], false);
+          } else {
+            applySelectionSetsToDom([item.id], [], true);
+          }
+          return;
+        }
+
+        clearPendingChatTap();
+        const chatId = item.id;
+        pendingChatTap = {
+          id: chatId,
           ts: now,
-          prevSelection
+          timer: setTimeout(() => {
+            pendingChatTap = null;
+            openChatFromHistoryTap(chatId);
+          }, CHAT_DOUBLE_TAP_MS)
         };
       });
 
