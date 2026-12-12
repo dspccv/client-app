@@ -13,14 +13,30 @@
   const {
     persistSettings, clampAutoBackupIntervalMin, clampAutoBackupMaxFiles,
     normalizePinMode, getPinDigitLength, normalizePinHash, hashPinCode, isPinLockActive, syncPinLockCacheFlag,
-    formatUsd3, formatCompactInt, showToast, escapeHtml, clearWindowSelection
+    formatUsd3, formatCompactInt, formatTimestampLabel, showToast, escapeHtml, clearWindowSelection
   } = core;
 
   const drawerPanelScroll = document.getElementById('drawerPanelScroll');
+  const drawerFabCluster = document.getElementById('drawerFabCluster');
+  const drawerFabDeleteMediaBtn = document.getElementById('drawerFabDeleteMediaBtn');
+  const drawerFabSelectAllBtn = document.getElementById('drawerFabSelectAllBtn');
   const closeDrawerBtn = document.getElementById('closeDrawerBtn');
   const apiAccordionBtn = document.getElementById('apiAccordionBtn');
   const apiAccordionCollapse = document.getElementById('apiAccordionCollapse');
   const menuBtn = document.getElementById('btn-menu');
+
+  const mediaAccordionBtn = document.getElementById('mediaAccordionBtn');
+  const mediaAccordionCollapse = document.getElementById('mediaAccordionCollapse');
+  const mediaBtnVal = document.getElementById('mediaBtnVal');
+  const mediaTabMediaBtn = document.getElementById('mediaTabMediaBtn');
+  const mediaTabMediaCount = document.getElementById('mediaTabMediaCount');
+  const mediaTabDocsBtn = document.getElementById('mediaTabDocsBtn');
+  const mediaTabDocsCount = document.getElementById('mediaTabDocsCount');
+  const mediaSortLabel = document.getElementById('mediaSortLabel');
+  const mediaSelBar = document.getElementById('mediaSelBar');
+  const mediaSelSummary = document.getElementById('mediaSelSummary');
+  const mediaSelClearBtn = document.getElementById('mediaSelClearBtn');
+  const mediaMgrList = document.getElementById('mediaMgrList');
 
   const backupAccordionBtn = document.getElementById('backupAccordionBtn');
   const backupAccordionCollapse = document.getElementById('backupAccordionCollapse');
@@ -40,6 +56,420 @@
   let keyReloadTimer = null;
   let lastFetchedOrKey = '';
 
+  /* =========================================================================
+     MEDIA & DOCS MANAGER STATE & HELPERS
+     ========================================================================= */
+  let mediaActiveTab = 'media'; // 'media' | 'docs'
+  let mediaSortMode = 'newest'; // 'newest' | 'oldest' | 'largest'
+  const selectedMediaIds = new Set();
+  let drawerFabExpanded = false;
+  let drawerFabRecoilTimer = null;
+  let lastMediaCatalog = { items: [], mediaBytes: 0, docsBytes: 0, totalBytes: 0, mediaCount: 0, docsCount: 0, totalCount: 0 };
+
+  function formatStorageBytes(bytes) {
+    if (APP.backup && typeof APP.backup.formatBytes === 'function') {
+      return APP.backup.formatBytes(bytes);
+    }
+    const b = Math.max(0, Number(bytes) || 0);
+    if (b < 1024) return `${Math.round(b)} B`;
+    if (b < 1024 * 1024) return `${(b / 1024).toFixed(b < 10240 ? 1 : 0)} KB`;
+    return `${(b / (1024 * 1024)).toFixed(2)} MB`;
+  }
+
+  function getMediaTypeBadge(item) {
+    if (!item) return 'FILE';
+    if (item.kind === 'pdf') return 'PDF';
+    const m = String(item.name || '').match(/\.([a-z0-9]{1,5})$/i);
+    if (m) return m[1].toUpperCase();
+    if (item.kind === 'image') return 'IMG';
+    if (item.kind === 'audio') return 'AUD';
+    if (item.kind === 'video') return 'VID';
+    return 'TXT';
+  }
+
+  function getMediaSortLabel(mode) {
+    if (mode === 'oldest') return 'Oldest';
+    if (mode === 'largest') return 'Largest';
+    return 'Newest';
+  }
+
+  function getFreshMediaCatalog() {
+    if (APP.media && typeof APP.media.buildCatalog === 'function') {
+      lastMediaCatalog = APP.media.buildCatalog();
+    } else {
+      lastMediaCatalog = { items: [], mediaBytes: 0, docsBytes: 0, totalBytes: 0, mediaCount: 0, docsCount: 0, totalCount: 0 };
+    }
+    return lastMediaCatalog;
+  }
+
+  function getVisibleMediaItems(catalog) {
+    const cat = catalog || lastMediaCatalog;
+    const list = (cat.items || []).filter((it) => it && it.category === mediaActiveTab);
+    list.sort((a, b) => {
+      if (mediaSortMode === 'oldest') {
+        const diff = (Number(a.createdAt) || 0) - (Number(b.createdAt) || 0);
+        if (diff !== 0) return diff;
+        return (Number(b.size) || 0) - (Number(a.size) || 0);
+      }
+      if (mediaSortMode === 'largest') {
+        const diff = (Number(b.size) || 0) - (Number(a.size) || 0);
+        if (diff !== 0) return diff;
+        return (Number(b.createdAt) || 0) - (Number(a.createdAt) || 0);
+      }
+      const diff = (Number(b.createdAt) || 0) - (Number(a.createdAt) || 0);
+      if (diff !== 0) return diff;
+      return (Number(b.size) || 0) - (Number(a.size) || 0);
+    });
+    return list;
+  }
+
+  function triggerDrawerFabRecoil() {
+    if (!closeDrawerBtn) return;
+    closeDrawerBtn.classList.remove('is-launching');
+    void closeDrawerBtn.offsetWidth;
+    closeDrawerBtn.classList.add('is-launching');
+    clearTimeout(drawerFabRecoilTimer);
+    drawerFabRecoilTimer = setTimeout(() => {
+      closeDrawerBtn.classList.remove('is-launching');
+    }, 420);
+  }
+
+  function syncDrawerFabCluster(opts = {}) {
+    const isOpen = Boolean(drawer && drawer.classList.contains('open'));
+    const nextExpanded = Boolean(isOpen && state.mediaAccordionOpen && selectedMediaIds.size > 0);
+    const wasExpanded = drawerFabExpanded;
+    drawerFabExpanded = nextExpanded;
+
+    if (drawerFabCluster) {
+      drawerFabCluster.classList.toggle('is-expanded', nextExpanded);
+    }
+
+    [drawerFabDeleteMediaBtn, drawerFabSelectAllBtn].forEach((btn) => {
+      if (!btn) return;
+      btn.setAttribute('aria-hidden', String(!nextExpanded));
+      btn.tabIndex = nextExpanded ? 0 : -1;
+    });
+
+    if (drawerFabSelectAllBtn) {
+      const visible = getVisibleMediaItems();
+      const allSelected = visible.length > 0 && visible.every((it) => selectedMediaIds.has(it.mediaId));
+      const lblEl = drawerFabSelectAllBtn.querySelector('.fab-sat-label');
+      if (lblEl) lblEl.textContent = allSelected ? 'None' : 'All';
+      drawerFabSelectAllBtn.setAttribute('aria-label', allSelected ? 'Clear selection' : 'Select all visible files');
+    }
+
+    if (nextExpanded && !wasExpanded && !opts.silent) {
+      triggerDrawerFabRecoil();
+    } else if (!nextExpanded && closeDrawerBtn) {
+      clearTimeout(drawerFabRecoilTimer);
+      drawerFabRecoilTimer = null;
+      closeDrawerBtn.classList.remove('is-launching');
+    }
+  }
+
+  function syncMediaSelectionBar() {
+    const visible = getVisibleMediaItems();
+    const visibleMap = new Map();
+    visible.forEach((it) => visibleMap.set(it.mediaId, it));
+
+    // Prune any selection IDs no longer in the visible tab
+    Array.from(selectedMediaIds).forEach((id) => {
+      if (!visibleMap.has(id)) selectedMediaIds.delete(id);
+    });
+
+    const count = selectedMediaIds.size;
+    let totalBytes = 0;
+    selectedMediaIds.forEach((id) => {
+      const item = visibleMap.get(id);
+      if (item) totalBytes += Number(item.size) || 0;
+    });
+
+    if (mediaSelBar) {
+      mediaSelBar.hidden = count === 0;
+    }
+    if (mediaSelSummary && count > 0) {
+      mediaSelSummary.textContent = `${count} selected · ${formatStorageBytes(totalBytes)}`;
+    }
+    syncDrawerFabCluster();
+  }
+
+  function clearMediaSelection(opts = {}) {
+    if (selectedMediaIds.size === 0) {
+      syncDrawerFabCluster({ silent: true });
+      return;
+    }
+    selectedMediaIds.clear();
+    if (mediaMgrList) {
+      mediaMgrList.querySelectorAll('.media-mgr-card.selected').forEach((card) => {
+        card.classList.remove('selected');
+        const chk = card.querySelector('.media-mgr-check-col');
+        if (chk) chk.setAttribute('aria-checked', 'false');
+      });
+    }
+    if (mediaSelBar) mediaSelBar.hidden = true;
+    syncDrawerFabCluster({ silent: Boolean(opts && opts.silent) });
+  }
+
+  function toggleMediaItemSelection(mediaId, cardEl, checkEl) {
+    if (!mediaId) return;
+    const willSelect = !selectedMediaIds.has(mediaId);
+    if (willSelect) selectedMediaIds.add(mediaId);
+    else selectedMediaIds.delete(mediaId);
+
+    if (cardEl) cardEl.classList.toggle('selected', willSelect);
+    if (checkEl) checkEl.setAttribute('aria-checked', String(willSelect));
+    syncMediaSelectionBar();
+  }
+
+  function syncMediaHeaderUI() {
+    const catalog = getFreshMediaCatalog();
+    if (mediaBtnVal) {
+      mediaBtnVal.textContent = formatStorageBytes(catalog.totalBytes);
+    }
+    if (mediaTabMediaCount) {
+      mediaTabMediaCount.textContent = String(catalog.mediaCount);
+    }
+    if (mediaTabDocsCount) {
+      mediaTabDocsCount.textContent = String(catalog.docsCount);
+    }
+    if (mediaTabMediaBtn) {
+      const isMedia = mediaActiveTab === 'media';
+      mediaTabMediaBtn.classList.toggle('is-active', isMedia);
+      mediaTabMediaBtn.setAttribute('aria-selected', String(isMedia));
+    }
+    if (mediaTabDocsBtn) {
+      const isDocs = mediaActiveTab === 'docs';
+      mediaTabDocsBtn.classList.toggle('is-active', isDocs);
+      mediaTabDocsBtn.setAttribute('aria-selected', String(isDocs));
+    }
+    if (mediaSortLabel) {
+      mediaSortLabel.textContent = getMediaSortLabel(mediaSortMode);
+    }
+    return catalog;
+  }
+
+  function renderMediaManagerList() {
+    const catalog = syncMediaHeaderUI();
+    if (!mediaMgrList) return;
+
+    const visible = getVisibleMediaItems(catalog);
+    const validVisible = new Set(visible.map((it) => it.mediaId));
+    Array.from(selectedMediaIds).forEach((id) => {
+      if (!validVisible.has(id)) selectedMediaIds.delete(id);
+    });
+
+    if (visible.length === 0) {
+      mediaMgrList.innerHTML = mediaActiveTab === 'media'
+        ? '<div class="media-mgr-empty">No stored media files</div>'
+        : '<div class="media-mgr-empty">No stored documents</div>';
+      syncMediaSelectionBar();
+      return;
+    }
+
+    const nowDate = new Date();
+    const frag = document.createDocumentFragment();
+
+    visible.forEach((item) => {
+      const isSel = selectedMediaIds.has(item.mediaId);
+      const card = document.createElement('div');
+      card.className = `media-mgr-card${isSel ? ' selected' : ''}`;
+      card.dataset.mediaId = item.mediaId;
+
+      const main = document.createElement('div');
+      main.className = 'media-mgr-card-main';
+
+      // Context snippet from the message (or start of next assistant reply)
+      const ctxEl = document.createElement('div');
+      if (item.contextText) {
+        ctxEl.className = `media-mgr-context${item.contextIsReply ? ' is-reply' : ''}`;
+        ctxEl.textContent = item.contextIsReply ? `↳ ${item.contextText}` : item.contextText;
+      } else {
+        ctxEl.className = 'media-mgr-context is-empty';
+        ctxEl.textContent = 'No message text';
+      }
+      main.appendChild(ctxEl);
+
+      // Interactive file frame button -> loads full file on demand from IDB
+      const fileBtn = document.createElement('button');
+      fileBtn.type = 'button';
+      fileBtn.className = 'media-mgr-file-btn';
+      fileBtn.setAttribute('aria-label', `Open ${item.name}`);
+
+      const subParts = [formatStorageBytes(item.size)];
+      if (item.w > 0 && item.h > 0) {
+        subParts.push(`${item.w}×${item.h}`);
+      }
+      const refHtml = item.refCount > 1
+        ? `<span class="media-mgr-ref-pill" title="Referenced in ${item.refCount} posts">×${item.refCount}</span>`
+        : '';
+
+      fileBtn.innerHTML = `
+        <span class="media-mgr-type-badge">${escapeHtml(getMediaTypeBadge(item))}</span>
+        <span class="media-mgr-file-info">
+          <span class="media-mgr-file-name">${escapeHtml(item.name || 'File')}</span>
+          <span class="media-mgr-file-sub">${escapeHtml(subParts.join(' · '))}</span>
+        </span>
+        ${refHtml}
+      `;
+      fileBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        if (state.micState !== 'idle') return;
+        if (APP.feed && typeof APP.feed.openMediaViewer === 'function') {
+          APP.feed.openMediaViewer(item);
+        }
+      });
+      main.appendChild(fileBtn);
+
+      // Post date & chat title
+      const metaEl = document.createElement('div');
+      metaEl.className = 'media-mgr-meta';
+      const dateLabel = formatTimestampLabel(item.createdAt, 'Unknown date', nowDate);
+      const hiddenIcoHtml = item.chatHidden && ICONS.eyeOff
+        ? `<span class="media-mgr-hidden-ico" title="Hidden chat" aria-hidden="true">${ICONS.eyeOff}</span>`
+        : '';
+      metaEl.innerHTML = `
+        <span class="media-mgr-meta-date">${escapeHtml(dateLabel)}</span>
+        <span class="media-mgr-meta-sep" aria-hidden="true">·</span>
+        ${hiddenIcoHtml}
+        <span class="media-mgr-meta-chat">${escapeHtml(item.chatTitle || 'New Chat')}</span>
+      `;
+      main.appendChild(metaEl);
+
+      // Right selection checkbox column
+      const checkCol = document.createElement('div');
+      checkCol.className = 'media-mgr-check-col';
+      checkCol.setAttribute('role', 'checkbox');
+      checkCol.setAttribute('aria-checked', String(isSel));
+      checkCol.setAttribute('aria-label', `Select ${item.name || 'file'}`);
+      checkCol.innerHTML = `
+        <div class="ios-checkbox">
+          <svg viewBox="0 0 24 24"><polyline points="5 13 10 18 19 7"></polyline></svg>
+        </div>
+      `;
+      checkCol.addEventListener('click', (e) => {
+        e.stopPropagation();
+        if (state.micState !== 'idle') return;
+        toggleMediaItemSelection(item.mediaId, card, checkCol);
+      });
+
+      card.appendChild(main);
+      card.appendChild(checkCol);
+      frag.appendChild(card);
+    });
+
+    mediaMgrList.textContent = '';
+    mediaMgrList.appendChild(frag);
+    syncMediaSelectionBar();
+  }
+
+  function getMediaSelectPresets() {
+    const visible = getVisibleMediaItems(getFreshMediaCatalog());
+    if (visible.length === 0) return [];
+    const now = Date.now();
+    const DAY_MS = 24 * 60 * 60 * 1000;
+    const defs = [
+      { id: 'older_30d', label: 'Older than 30 days', match: (it) => it.createdAt > 0 && (now - it.createdAt) >= 30 * DAY_MS },
+      { id: 'older_7d', label: 'Older than 7 days', match: (it) => it.createdAt > 0 && (now - it.createdAt) >= 7 * DAY_MS },
+      { id: 'larger_1m', label: 'Larger than 1 MB', match: (it) => (Number(it.size) || 0) >= 1024 * 1024 },
+      { id: 'all', label: mediaActiveTab === 'media' ? 'All media' : 'All docs', match: () => true }
+    ];
+    return defs.map((d) => {
+      let count = 0;
+      let bytes = 0;
+      for (let i = 0; i < visible.length; i++) {
+        if (d.match(visible[i])) {
+          count += 1;
+          bytes += Number(visible[i].size) || 0;
+        }
+      }
+      return { id: d.id, label: d.label, count, bytes };
+    });
+  }
+
+  function applyMediaSelectPreset(presetId) {
+    if (presetId === 'clear') {
+      clearMediaSelection();
+      return;
+    }
+    const visible = getVisibleMediaItems(getFreshMediaCatalog());
+    const now = Date.now();
+    const DAY_MS = 24 * 60 * 60 * 1000;
+    selectedMediaIds.clear();
+
+    visible.forEach((it) => {
+      let ok = false;
+      if (presetId === 'older_30d') ok = it.createdAt > 0 && (now - it.createdAt) >= 30 * DAY_MS;
+      else if (presetId === 'older_7d') ok = it.createdAt > 0 && (now - it.createdAt) >= 7 * DAY_MS;
+      else if (presetId === 'larger_1m') ok = (Number(it.size) || 0) >= 1024 * 1024;
+      else if (presetId === 'all') ok = true;
+      if (ok) selectedMediaIds.add(it.mediaId);
+    });
+
+    if (mediaMgrList) {
+      mediaMgrList.querySelectorAll('.media-mgr-card').forEach((card) => {
+        const isSel = selectedMediaIds.has(card.dataset.mediaId);
+        card.classList.toggle('selected', isSel);
+        const chk = card.querySelector('.media-mgr-check-col');
+        if (chk) chk.setAttribute('aria-checked', String(isSel));
+      });
+    }
+    syncMediaSelectionBar();
+  }
+
+  function setMediaSort(nextMode) {
+    if (nextMode !== 'newest' && nextMode !== 'oldest' && nextMode !== 'largest') return;
+    mediaSortMode = nextMode;
+    renderMediaManagerList();
+  }
+
+  async function confirmAndDeleteSelectedMedia() {
+    if (state.micState !== 'idle' || selectedMediaIds.size === 0) return;
+    if (!APP.media || typeof APP.media.deleteMany !== 'function') return;
+
+    const visible = getVisibleMediaItems(getFreshMediaCatalog());
+    const visibleMap = new Map();
+    visible.forEach((it) => visibleMap.set(it.mediaId, it));
+
+    const idsToDelete = Array.from(selectedMediaIds).filter((id) => visibleMap.has(id));
+    if (idsToDelete.length === 0) {
+      clearMediaSelection();
+      return;
+    }
+
+    let freedBytes = 0;
+    idsToDelete.forEach((id) => {
+      const it = visibleMap.get(id);
+      if (it) freedBytes += Number(it.size) || 0;
+    });
+
+    const count = idsToDelete.length;
+    const sizeText = formatStorageBytes(freedBytes);
+    const title = count === 1 ? 'Delete file?' : `Delete ${count} files?`;
+    const message = `Delete ${count === 1 ? 'this file' : `${count} files`} (${sizeText}) from local storage? Chat posts will stay intact with file placeholders. This cannot be undone.`;
+
+    if (APP.modal && typeof APP.modal.openConfirm === 'function') {
+      const confirmed = await APP.modal.openConfirm({
+        title,
+        message,
+        confirmLabel: 'Delete',
+        cancelLabel: 'Cancel',
+        danger: true
+      });
+      if (!confirmed) return;
+    }
+
+    selectedMediaIds.clear();
+    await APP.media.deleteMany(idsToDelete);
+    renderMediaManagerList();
+    if (state.backupAccordionOpen) {
+      renderBackupStatsPanel();
+    }
+    showToast(`Deleted ${count} ${count === 1 ? 'file' : 'files'} · ${sizeText} freed`);
+  }
+
+  /* =========================================================================
+     BALANCE & STATS ACCORDION
+     ========================================================================= */
   function syncBalanceButtonUI() {
     if (!balanceBtnVal) return;
     const bal = APP.chat.getDisplayBalance();
@@ -589,6 +1019,7 @@
       elevenKeyInput.value = state.apiKeys.elevenlabs || '';
     }
     syncPrivacyUI();
+    syncMediaHeaderUI();
     syncBackupUI();
   }
 
@@ -659,6 +1090,7 @@
       document.activeElement.blur();
     }
     clearWindowSelection();
+    clearMediaSelection({ silent: true });
 
     document.body.classList.add('drawer-open');
     if (drawer) {
@@ -673,9 +1105,13 @@
       APP.chat.fetchBalance(false);
       startStatsTickTimer();
     }
+    if (state.mediaAccordionOpen) {
+      renderMediaManagerList();
+    }
     if (state.backupAccordionOpen) {
       renderBackupStatsPanel();
     }
+    syncDrawerFabCluster({ silent: true });
     if (drawerPanelScroll) {
       void drawerPanelScroll.scrollHeight;
     }
@@ -683,6 +1119,7 @@
 
   function closeDrawer() {
     stopStatsTickTimer();
+    clearMediaSelection({ silent: true });
     if (APP.ui && typeof APP.ui.closePopover === 'function') {
       APP.ui.closePopover();
     }
@@ -697,7 +1134,67 @@
   }
 
   if (menuBtn) menuBtn.addEventListener('click', openDrawer);
-  if (closeDrawerBtn) closeDrawerBtn.addEventListener('click', closeDrawer);
+  if (closeDrawerBtn) {
+    closeDrawerBtn.addEventListener('click', () => {
+      if (state.micState !== 'idle') return;
+      if (selectedMediaIds.size > 0 || drawerFabExpanded) {
+        clearMediaSelection();
+        return;
+      }
+      closeDrawer();
+    });
+  }
+
+  if (drawerFabDeleteMediaBtn) {
+    drawerFabDeleteMediaBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      confirmAndDeleteSelectedMedia();
+    });
+  }
+
+  if (drawerFabSelectAllBtn) {
+    drawerFabSelectAllBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      if (state.micState !== 'idle') return;
+      const visible = getVisibleMediaItems();
+      const allSelected = visible.length > 0 && visible.every((it) => selectedMediaIds.has(it.mediaId));
+      applyMediaSelectPreset(allSelected ? 'clear' : 'all');
+    });
+  }
+
+  if (mediaAccordionBtn && mediaAccordionCollapse) {
+    mediaAccordionBtn.addEventListener('click', () => {
+      if (state.micState !== 'idle') return;
+      const isOpen = mediaAccordionBtn.classList.toggle('open');
+      mediaAccordionCollapse.classList.toggle('open', isOpen);
+      mediaAccordionBtn.setAttribute('aria-expanded', String(isOpen));
+      state.mediaAccordionOpen = isOpen;
+      if (isOpen) {
+        renderMediaManagerList();
+      } else {
+        clearMediaSelection();
+      }
+    });
+  }
+
+  [mediaTabMediaBtn, mediaTabDocsBtn].forEach((tabBtn) => {
+    if (!tabBtn) return;
+    tabBtn.addEventListener('click', () => {
+      if (state.micState !== 'idle') return;
+      const nextTab = tabBtn.dataset.mediaTab === 'docs' ? 'docs' : 'media';
+      if (nextTab === mediaActiveTab) return;
+      mediaActiveTab = nextTab;
+      clearMediaSelection({ silent: true });
+      renderMediaManagerList();
+    });
+  });
+
+  if (mediaSelClearBtn) {
+    mediaSelClearBtn.addEventListener('click', () => {
+      if (state.micState !== 'idle') return;
+      clearMediaSelection();
+    });
+  }
 
   if (apiAccordionBtn && apiAccordionCollapse) {
     apiAccordionBtn.addEventListener('click', () => {
@@ -880,6 +1377,12 @@
     if (state.backupAccordionOpen) renderBackupStatsPanel();
   });
 
+  bus.on('media:changed', () => {
+    syncMediaHeaderUI();
+    if (state.mediaAccordionOpen) renderMediaManagerList();
+    if (state.backupAccordionOpen) renderBackupStatsPanel();
+  });
+
   APP.drawer = {
     open: openDrawer,
     close: closeDrawer,
@@ -891,6 +1394,13 @@
     syncBackup: syncBackupUI,
     renderStats: renderStatsPanelContent,
     renderBackupStats: renderBackupStatsPanel,
+    renderMediaManager: renderMediaManagerList,
+    getMediaSort: () => mediaSortMode,
+    setMediaSort,
+    getMediaSelectPresets,
+    applyMediaSelectPreset,
+    hasMediaSelection: () => selectedMediaIds.size > 0,
+    clearMediaSelection,
     setLastFetchedOrKey: (k) => { lastFetchedOrKey = k || ''; }
   };
 })(window.APP = window.APP || {});

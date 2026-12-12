@@ -26,10 +26,10 @@
   };
 
   /* =========================================================================
-     CONSTANTS & CATALOGS (STEP 4.9: FILE UPLOADS + RECORD-TO-SEND + AI IMAGES & LINKS)
+     CONSTANTS & CATALOGS
      ========================================================================= */
   const DB_NAME = 'OpenRouterPWA_DB';
-  const DB_VERSION = 3;
+  const DB_VERSION = 4;
   const OPENROUTER_API_BASE = 'https://openrouter.ai/api/v1';
 
   const ALL_THINKING_LEVELS = [
@@ -600,7 +600,7 @@
     const formatStageLine = (id, label) => {
       const st = stages[id];
       if (id === 'fx' && fxDisabled) {
-        return `- FX: OFF (do not insert vocal FX tags)`;
+        return '- FX: OFF (do not insert vocal FX tags)';
       }
       if (st.mode === 'none') {
         if (id === 'base') return '- BASE: OFF (leave ordinary neutral lines untagged)';
@@ -747,8 +747,86 @@
     return /^[a-f0-9]{64}$/.test(clean) ? clean : '';
   }
 
+  const SHA256_K = new Uint32Array([
+    0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,
+    0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174,
+    0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da,
+    0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7, 0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967,
+    0x27b70a85, 0x2e1b2138, 0x4d2c6dfc, 0x53380d13, 0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85,
+    0xa2bfe8a1, 0xa81a664b, 0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070,
+    0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3,
+    0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2
+  ]);
+
+  function sha256BytesFallback(inputBytes) {
+    const src = inputBytes instanceof Uint8Array ? inputBytes : new Uint8Array(inputBytes || 0);
+    const len = src.byteLength;
+    const paddedLen = Math.ceil((len + 9) / 64) * 64;
+    const padded = new Uint8Array(paddedLen);
+    padded.set(src, 0);
+    padded[len] = 0x80;
+
+    const bitLen = len * 8;
+    const highBits = Math.floor(bitLen / 0x100000000);
+    const lowBits = bitLen >>> 0;
+    const view = new DataView(padded.buffer);
+    view.setUint32(paddedLen - 8, highBits, false);
+    view.setUint32(paddedLen - 4, lowBits, false);
+
+    const H = new Uint32Array([
+      0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a,
+      0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19
+    ]);
+    const W = new Uint32Array(64);
+    const rotr = (x, n) => (x >>> n) | (x << (32 - n));
+
+    for (let offset = 0; offset < paddedLen; offset += 64) {
+      for (let i = 0; i < 16; i++) {
+        W[i] = view.getUint32(offset + i * 4, false);
+      }
+      for (let i = 16; i < 64; i++) {
+        const s0 = (rotr(W[i - 15], 7) ^ rotr(W[i - 15], 18) ^ (W[i - 15] >>> 3)) >>> 0;
+        const s1 = (rotr(W[i - 2], 17) ^ rotr(W[i - 2], 19) ^ (W[i - 2] >>> 10)) >>> 0;
+        W[i] = (W[i - 16] + s0 + W[i - 7] + s1) >>> 0;
+      }
+
+      let a = H[0], b = H[1], c = H[2], d = H[3];
+      let e = H[4], f = H[5], g = H[6], h = H[7];
+
+      for (let i = 0; i < 64; i++) {
+        const S1 = (rotr(e, 6) ^ rotr(e, 11) ^ rotr(e, 25)) >>> 0;
+        const ch = ((e & f) ^ ((~e) & g)) >>> 0;
+        const temp1 = (h + S1 + ch + SHA256_K[i] + W[i]) >>> 0;
+        const S0 = (rotr(a, 2) ^ rotr(a, 13) ^ rotr(a, 22)) >>> 0;
+        const maj = ((a & b) ^ (a & c) ^ (b & c)) >>> 0;
+        const temp2 = (S0 + maj) >>> 0;
+
+        h = g; g = f; f = e; e = (d + temp1) >>> 0;
+        d = c; c = b; b = a; a = (temp1 + temp2) >>> 0;
+      }
+
+      H[0] = (H[0] + a) >>> 0;
+      H[1] = (H[1] + b) >>> 0;
+      H[2] = (H[2] + c) >>> 0;
+      H[3] = (H[3] + d) >>> 0;
+      H[4] = (H[4] + e) >>> 0;
+      H[5] = (H[5] + f) >>> 0;
+      H[6] = (H[6] + g) >>> 0;
+      H[7] = (H[7] + h) >>> 0;
+    }
+
+    let hex = '';
+    for (let i = 0; i < 8; i++) {
+      hex += H[i].toString(16).padStart(8, '0');
+    }
+    return hex;
+  }
+
   function sha256HexFallback(input) {
     const str = String(input || '');
+    if (typeof TextEncoder === 'function') {
+      return sha256BytesFallback(new TextEncoder().encode(str));
+    }
     const bytes = [];
     for (let i = 0; i < str.length; i++) {
       let c = str.charCodeAt(i);
@@ -769,72 +847,23 @@
         bytes.push(0xe0 | (c >> 12), 0x80 | ((c >> 6) & 0x3f), 0x80 | (c & 0x3f));
       }
     }
+    return sha256BytesFallback(new Uint8Array(bytes));
+  }
 
-    const K = [
-      0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,
-      0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174,
-      0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da,
-      0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7, 0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967,
-      0x27b70a85, 0x2e1b2138, 0x4d2c6dfc, 0x53380d13, 0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85,
-      0xa2bfe8a1, 0xa81a664b, 0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070,
-      0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3,
-      0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2
-    ];
-    const H = [
-      0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a,
-      0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19
-    ];
-
-    const bitLen = bytes.length * 8;
-    bytes.push(0x80);
-    while ((bytes.length % 64) !== 56) bytes.push(0);
-    const highBits = Math.floor(bitLen / 0x100000000);
-    const lowBits = bitLen >>> 0;
-    bytes.push(
-      (highBits >>> 24) & 0xff, (highBits >>> 16) & 0xff, (highBits >>> 8) & 0xff, highBits & 0xff,
-      (lowBits >>> 24) & 0xff, (lowBits >>> 16) & 0xff, (lowBits >>> 8) & 0xff, lowBits & 0xff
-    );
-
-    const W = new Array(64);
-    const rotr = (x, n) => (x >>> n) | (x << (32 - n));
-
-    for (let offset = 0; offset < bytes.length; offset += 64) {
-      for (let i = 0; i < 16; i++) {
-        const j = offset + i * 4;
-        W[i] = ((bytes[j] << 24) | (bytes[j + 1] << 16) | (bytes[j + 2] << 8) | bytes[j + 3]) >>> 0;
+  async function sha256BytesHex(uint8) {
+    const data = uint8 instanceof Uint8Array ? uint8 : new Uint8Array(uint8 || 0);
+    try {
+      if (window.crypto && window.crypto.subtle) {
+        const buf = await window.crypto.subtle.digest('SHA-256', data);
+        const arr = new Uint8Array(buf);
+        let hex = '';
+        for (let i = 0; i < arr.length; i++) {
+          hex += arr[i].toString(16).padStart(2, '0');
+        }
+        return hex;
       }
-      for (let i = 16; i < 64; i++) {
-        const s0 = (rotr(W[i - 15], 7) ^ rotr(W[i - 15], 18) ^ (W[i - 15] >>> 3)) >>> 0;
-        const s1 = (rotr(W[i - 2], 17) ^ rotr(W[i - 2], 19) ^ (W[i - 2] >>> 10)) >>> 0;
-        W[i] = (W[i - 16] + s0 + W[i - 7] + s1) >>> 0;
-      }
-
-      let a = H[0], b = H[1], c = H[2], d = H[3];
-      let e = H[4], f = H[5], g = H[6], h = H[7];
-
-      for (let i = 0; i < 64; i++) {
-        const S1 = (rotr(e, 6) ^ rotr(e, 11) ^ rotr(e, 25)) >>> 0;
-        const ch = ((e & f) ^ ((~e) & g)) >>> 0;
-        const temp1 = (h + S1 + ch + K[i] + W[i]) >>> 0;
-        const S0 = (rotr(a, 2) ^ rotr(a, 13) ^ rotr(a, 22)) >>> 0;
-        const maj = ((a & b) ^ (a & c) ^ (b & c)) >>> 0;
-        const temp2 = (S0 + maj) >>> 0;
-
-        h = g; g = f; f = e; e = (d + temp1) >>> 0;
-        d = c; c = b; b = a; a = (temp1 + temp2) >>> 0;
-      }
-
-      H[0] = (H[0] + a) >>> 0;
-      H[1] = (H[1] + b) >>> 0;
-      H[2] = (H[2] + c) >>> 0;
-      H[3] = (H[3] + d) >>> 0;
-      H[4] = (H[4] + e) >>> 0;
-      H[5] = (H[5] + f) >>> 0;
-      H[6] = (H[6] + g) >>> 0;
-      H[7] = (H[7] + h) >>> 0;
-    }
-
-    return H.map((v) => v.toString(16).padStart(8, '0')).join('');
+    } catch (_) {}
+    return sha256BytesFallback(data);
   }
 
   async function hashPinCode(pin) {
@@ -844,13 +873,7 @@
     try {
       if (window.crypto && window.crypto.subtle && typeof TextEncoder === 'function') {
         const data = new TextEncoder().encode(payload);
-        const buf = await window.crypto.subtle.digest('SHA-256', data);
-        const arr = new Uint8Array(buf);
-        let hex = '';
-        for (let i = 0; i < arr.length; i++) {
-          hex += arr[i].toString(16).padStart(2, '0');
-        }
-        return hex;
+        return await sha256BytesHex(data);
       }
     } catch (_) {}
     return sha256HexFallback(payload);
@@ -1238,7 +1261,7 @@
 
 
   /* =========================================================================
-     INDEXEDDB STORAGE LAYER
+     INDEXEDDB STORAGE LAYER (v4: kv, chats, ttsCache, backups, media)
      ========================================================================= */
   let dbPromise = null;
 
@@ -1263,6 +1286,9 @@
         }
         if (!db.objectStoreNames.contains('backups')) {
           db.createObjectStore('backups', { keyPath: 'id' });
+        }
+        if (!db.objectStoreNames.contains('media')) {
+          db.createObjectStore('media', { keyPath: 'id' });
         }
       };
       req.onsuccess = () => resolve(req.result);
@@ -1293,6 +1319,36 @@
         const req = tx.objectStore(storeName).getAll();
         req.onsuccess = () => resolve(req.result || []);
         req.onerror = () => reject(req.error);
+      });
+    } catch (_) {
+      return [];
+    }
+  }
+
+  async function idbGetAllKeys(storeName) {
+    try {
+      const db = await openDB();
+      return await new Promise((resolve, reject) => {
+        const tx = db.transaction(storeName, 'readonly');
+        const store = tx.objectStore(storeName);
+        if (typeof store.getAllKeys === 'function') {
+          const req = store.getAllKeys();
+          req.onsuccess = () => resolve(req.result || []);
+          req.onerror = () => reject(req.error);
+          return;
+        }
+        const keys = [];
+        const curReq = store.openKeyCursor ? store.openKeyCursor() : store.openCursor();
+        curReq.onsuccess = (ev) => {
+          const cur = ev.target.result;
+          if (cur) {
+            keys.push(cur.key);
+            cur.continue();
+          } else {
+            resolve(keys);
+          }
+        };
+        curReq.onerror = () => reject(curReq.error);
       });
     } catch (_) {
       return [];
@@ -1436,6 +1492,7 @@
     backupIncludeVoiceSamples: true,
     lastAutoBackupAt: 0,
     backupAccordionOpen: false,
+    mediaAccordionOpen: false,
 
     pinMode: 'none',
     pinHash: '',
@@ -1662,6 +1719,52 @@
     }
   }
 
+  function sanitizeAttachmentForDB(att) {
+    if (!att || typeof att !== 'object') return null;
+    const out = {
+      id: att.id,
+      kind: att.kind,
+      name: att.name,
+      mimeType: att.mimeType,
+      size: typeof att.size === 'number' && Number.isFinite(att.size) ? Math.max(0, Math.round(att.size)) : 0
+    };
+    if (typeof att.mediaId === 'string' && att.mediaId.trim()) {
+      out.mediaId = att.mediaId.trim();
+    } else {
+      // Legacy fallback only when not yet migrated into `media` store
+      if (typeof att.dataUrl === 'string' && att.dataUrl) out.dataUrl = att.dataUrl;
+      if (typeof att.thumbUrl === 'string' && att.thumbUrl) out.thumbUrl = att.thumbUrl;
+      if (typeof att.textContent === 'string') out.textContent = att.textContent;
+    }
+    if (typeof att.w === 'number' && Number.isFinite(att.w) && att.w > 0) out.w = Math.round(att.w);
+    if (typeof att.h === 'number' && Number.isFinite(att.h) && att.h > 0) out.h = Math.round(att.h);
+    if (att.offloaded) out.offloaded = true;
+    if (typeof att.lastSentAt === 'number' && Number.isFinite(att.lastSentAt) && att.lastSentAt > 0) out.lastSentAt = att.lastSentAt;
+    if (att.awaitingConfirm) out.awaitingConfirm = true;
+    if (typeof att.turnsUntilAsk === 'number' && Number.isFinite(att.turnsUntilAsk) && att.turnsUntilAsk > 0) out.turnsUntilAsk = att.turnsUntilAsk;
+    if (att.backupTrimmed) out.backupTrimmed = true;
+    return out;
+  }
+
+  function sanitizeImageForDB(img) {
+    if (!img || typeof img !== 'object') return null;
+    const out = {
+      alt: typeof img.alt === 'string' ? img.alt : 'Image'
+    };
+    if (typeof img.mediaId === 'string' && img.mediaId.trim()) {
+      out.mediaId = img.mediaId.trim();
+      if (typeof img.mimeType === 'string' && img.mimeType) out.mimeType = img.mimeType;
+      if (typeof img.size === 'number' && Number.isFinite(img.size) && img.size > 0) out.size = Math.round(img.size);
+    } else if (typeof img.url === 'string' && img.url) {
+      out.url = img.url;
+    } else {
+      return null;
+    }
+    if (typeof img.w === 'number' && Number.isFinite(img.w) && img.w > 0) out.w = Math.round(img.w);
+    if (typeof img.h === 'number' && Number.isFinite(img.h) && img.h > 0) out.h = Math.round(img.h);
+    return out;
+  }
+
   function sanitizeChatForDB(chat) {
     const cleanSummary =
       chat.summary &&
@@ -1691,24 +1794,32 @@
       lastApiAt: typeof chat.lastApiAt === 'number' && Number.isFinite(chat.lastApiAt) && chat.lastApiAt > 0 ? chat.lastApiAt : undefined,
       summary: cleanSummary,
       order: typeof chat.order === 'number' ? chat.order : 0,
-      messages: (chat.messages || []).map((m) => ({
-        id: m.id,
-        role: m.role,
-        kind: m.kind === 'note' ? 'note' : undefined,
-        model: m.model || undefined,
-        personaName: typeof m.personaName === 'string' && m.personaName.trim() ? m.personaName.trim().slice(0, 64) : undefined,
-        timestamp: m.timestamp,
-        createdAt: typeof m.createdAt === 'number' && Number.isFinite(m.createdAt) && m.createdAt > 0 ? m.createdAt : undefined,
-        collapsed: Boolean(m.collapsed),
-        isError: m.isError ? true : undefined,
-        text: m.text !== undefined ? m.text : undefined,
-        html: m.html !== undefined ? m.html : undefined,
-        plainText: m.plainText !== undefined ? m.plainText : undefined,
-        attachments: Array.isArray(m.attachments) && m.attachments.length > 0 ? m.attachments : undefined,
-        images: Array.isArray(m.images) && m.images.length > 0 ? m.images : undefined,
-        citations: Array.isArray(m.citations) && m.citations.length > 0 ? m.citations : undefined,
-        usage: m.usage || undefined
-      }))
+      messages: (chat.messages || []).map((m) => {
+        const cleanAtts = Array.isArray(m.attachments) && m.attachments.length > 0
+          ? m.attachments.map(sanitizeAttachmentForDB).filter(Boolean)
+          : undefined;
+        const cleanImgs = Array.isArray(m.images) && m.images.length > 0
+          ? m.images.map(sanitizeImageForDB).filter(Boolean)
+          : undefined;
+        return {
+          id: m.id,
+          role: m.role,
+          kind: m.kind === 'note' ? 'note' : undefined,
+          model: m.model || undefined,
+          personaName: typeof m.personaName === 'string' && m.personaName.trim() ? m.personaName.trim().slice(0, 64) : undefined,
+          timestamp: m.timestamp,
+          createdAt: typeof m.createdAt === 'number' && Number.isFinite(m.createdAt) && m.createdAt > 0 ? m.createdAt : undefined,
+          collapsed: Boolean(m.collapsed),
+          isError: m.isError ? true : undefined,
+          text: m.text !== undefined ? m.text : undefined,
+          html: m.html !== undefined ? m.html : undefined,
+          plainText: m.plainText !== undefined ? m.plainText : undefined,
+          attachments: cleanAtts && cleanAtts.length > 0 ? cleanAtts : undefined,
+          images: cleanImgs && cleanImgs.length > 0 ? cleanImgs : undefined,
+          citations: Array.isArray(m.citations) && m.citations.length > 0 ? m.citations : undefined,
+          usage: m.usage || undefined
+        };
+      })
     };
   }
 
@@ -1828,6 +1939,10 @@
     eyedropper: '<svg viewBox="0 0 24 24"><path d="M2 22l1-1h3l9-9"></path><path d="M3 21v-3l9-9"></path><path d="M15 6l3.4-3.4a2.1 2.1 0 1 1 3 3L18 9l.4.4a2.1 2.1 0 1 1-3 3l-3.8-3.8a2.1 2.1 0 1 1 3-3l.4.4z"></path></svg>',
     eye: '<svg viewBox="0 0 24 24"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path><circle cx="12" cy="12" r="3"></circle></svg>',
     eyeOff: '<svg viewBox="0 0 24 24"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94"></path><path d="M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19"></path><path d="M14.12 14.12a3 3 0 1 1-4.24-4.24"></path><line x1="1" y1="1" x2="23" y2="23"></line></svg>',
+    mediaImage: '<svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2.5"></rect><circle cx="8.5" cy="9.5" r="1.5"></circle><path d="M21 15l-4.5-4.5a1.4 1.4 0 0 0-2 0L6 19"></path></svg>',
+    fileDoc: '<svg viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><polyline points="14 2 14 8 20 8"></polyline><line x1="8" y1="13" x2="16" y2="13"></line><line x1="8" y1="17" x2="13" y2="17"></line></svg>',
+    videoFilm: '<svg viewBox="0 0 24 24"><rect x="2.5" y="5" width="14" height="14" rx="2.5"></rect><polygon points="16.5 10 21.5 7 21.5 17 16.5 14 16.5 10"></polygon></svg>',
+    audioWave: '<svg viewBox="0 0 24 24"><line x1="4" y1="10" x2="4" y2="14"></line><line x1="8" y1="6" x2="8" y2="18"></line><line x1="12" y1="3" x2="12" y2="21"></line><line x1="16" y1="7" x2="16" y2="17"></line><line x1="20" y1="10" x2="20" y2="14"></line></svg>',
     micIdle: '<rect x="9" y="2" width="6" height="12" rx="3"></rect><path d="M5 10a7 7 0 0 0 14 0"></path><line x1="12" y1="19" x2="12" y2="22"></line>',
     micStop: '<rect x="7" y="7" width="10" height="10" rx="2.4" fill="currentColor" stroke="none"></rect>',
     micSpinner: '<circle cx="12" cy="12" r="8.5" stroke="currentColor" stroke-width="2.3" stroke-opacity="0.22" fill="none"></circle><path d="M12 3.5a8.5 8.5 0 0 1 8.5 8.5" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" fill="none"></path>'
@@ -2086,6 +2201,26 @@
     if (!m) return 0;
     const ts = Number(m[1]);
     return Number.isFinite(ts) && ts > 1577836800000 ? ts : 0;
+  }
+
+  function getMessageTimestampMs(msg, chat) {
+    if (msg && typeof msg.createdAt === 'number' && Number.isFinite(msg.createdAt) && msg.createdAt > 1577836800000) {
+      return msg.createdAt;
+    }
+    const fromTs = msg ? parseCompactTimestampMs(msg.timestamp) : 0;
+    if (fromTs > 0) return fromTs;
+    const fromId = msg ? parseEntityIdTimestampMs(msg.id) : 0;
+    if (fromId > 0) return fromId;
+    if (chat) {
+      if (typeof chat.updatedAt === 'number' && Number.isFinite(chat.updatedAt) && chat.updatedAt > 1577836800000) {
+        return chat.updatedAt;
+      }
+      const fromChatDate = parseCompactTimestampMs(chat.date);
+      if (fromChatDate > 0) return fromChatDate;
+      const fromChatId = parseEntityIdTimestampMs(chat.id);
+      if (fromChatId > 0) return fromChatId;
+    }
+    return 0;
   }
 
   function getChatLastPostMs(chat) {
@@ -2631,6 +2766,725 @@
     }
   }
 
+  /* =========================================================================
+     LAZY BLOB MEDIA STORE & LRU OBJECT-URL MANAGER (APP.media)
+     - Native Blobs stored in IDB `media` keyed by SHA-256 content hash (`m-...`)
+     - Synchronous `liveKeys` Set for O(1) existence checks without IDB reads
+     - Bounded LRU ObjectURL cache with automatic revokeObjectURL on eviction / background
+     - Zero chat mutation on media deletion: missing blobs render as placeholders
+     ========================================================================= */
+  const MEDIA_MAX_OBJECT_URLS = 16;
+  const MEDIA_CATEGORY_KINDS = new Set(['image', 'audio', 'video']);
+
+  const mediaLiveKeys = new Set();
+  const mediaUrlCache = new Map(); // mediaId -> { url, mimeType, size }
+  const mediaPinnedIds = new Set();
+  const mediaPendingUrlLoads = new Map();
+  let mediaIndexReady = false;
+
+  function base64ToUint8Array(b64) {
+    const clean = String(b64 || '').replace(/\s+/g, '');
+    const binary = atob(clean);
+    const len = binary.length;
+    const bytes = new Uint8Array(len);
+    for (let i = 0; i < len; i++) {
+      bytes[i] = binary.charCodeAt(i);
+    }
+    return bytes;
+  }
+
+  function base64ToBlob(b64, mimeType = 'application/octet-stream') {
+    const bytes = base64ToUint8Array(b64);
+    return new Blob([bytes], { type: mimeType || 'application/octet-stream' });
+  }
+
+  function dataUrlToBlob(dataUrl, fallbackMime = 'application/octet-stream') {
+    const raw = String(dataUrl || '');
+    const commaIdx = raw.indexOf(',');
+    if (commaIdx === -1) return null;
+    const header = raw.slice(0, commaIdx);
+    const body = raw.slice(commaIdx + 1);
+    const mimeMatch = header.match(/^data:([^;,]+)/i);
+    const parsedMime = (mimeMatch && mimeMatch[1] ? mimeMatch[1].trim().toLowerCase() : '') || fallbackMime || 'application/octet-stream';
+    const isBase64 = /;base64$/i.test(header);
+    try {
+      if (isBase64) {
+        const bytes = base64ToUint8Array(body);
+        return { blob: new Blob([bytes], { type: parsedMime }), mimeType: parsedMime };
+      }
+      const decoded = decodeURIComponent(body);
+      return { blob: new Blob([decoded], { type: parsedMime }), mimeType: parsedMime };
+    } catch (_) {
+      return null;
+    }
+  }
+
+  function blobToDataUrl(blob, mimeOverride = '') {
+    if (!blob) return Promise.resolve('');
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => {
+        let res = String(reader.result || '');
+        const cleanMime = String(mimeOverride || '').trim();
+        if (cleanMime && res.startsWith('data:')) {
+          const commaIdx = res.indexOf(',');
+          if (commaIdx !== -1) {
+            res = `data:${cleanMime};base64,${res.slice(commaIdx + 1)}`;
+          }
+        }
+        resolve(res);
+      };
+      reader.onerror = () => reject(new Error('Failed to encode blob as data URL'));
+      reader.readAsDataURL(blob);
+    });
+  }
+
+  async function blobToBase64(blob) {
+    const du = await blobToDataUrl(blob);
+    const idx = du.indexOf(',');
+    return idx !== -1 ? du.slice(idx + 1) : '';
+  }
+
+  async function blobToText(blob) {
+    if (!blob) return '';
+    if (typeof blob.text === 'function') {
+      return await blob.text();
+    }
+    return await new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(String(reader.result || ''));
+      reader.onerror = () => reject(new Error('Failed to read text blob'));
+      reader.readAsText(blob, 'utf-8');
+    });
+  }
+
+  function measureImageBlobDimensions(blob) {
+    if (!blob) return Promise.resolve({ w: 0, h: 0 });
+    return new Promise((resolve) => {
+      let settled = false;
+      let tmpUrl = '';
+      const finish = (w, h) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        if (tmpUrl) {
+          try { URL.revokeObjectURL(tmpUrl); } catch (_) {}
+          tmpUrl = '';
+        }
+        resolve({
+          w: Number.isFinite(w) && w > 0 ? Math.round(w) : 0,
+          h: Number.isFinite(h) && h > 0 ? Math.round(h) : 0
+        });
+      };
+      const timer = setTimeout(() => finish(0, 0), 4000);
+      try {
+        tmpUrl = URL.createObjectURL(blob);
+        const img = new Image();
+        img.onload = () => finish(img.naturalWidth || img.width || 0, img.naturalHeight || img.height || 0);
+        img.onerror = () => finish(0, 0);
+        img.src = tmpUrl;
+      } catch (_) {
+        finish(0, 0);
+      }
+    });
+  }
+
+  async function hashBlobToMediaId(blob) {
+    const ab = typeof blob.arrayBuffer === 'function'
+      ? await blob.arrayBuffer()
+      : await new Response(blob).arrayBuffer();
+    const hex = await sha256BytesHex(new Uint8Array(ab));
+    return `m-${hex.slice(0, 40)}`;
+  }
+
+  function evictLruUrlsIfNeeded() {
+    if (mediaUrlCache.size <= MEDIA_MAX_OBJECT_URLS) return;
+    for (const [key, entry] of mediaUrlCache.entries()) {
+      if (mediaUrlCache.size <= MEDIA_MAX_OBJECT_URLS) break;
+      if (mediaPinnedIds.has(key)) continue;
+      mediaUrlCache.delete(key);
+      if (entry && entry.url) {
+        try { URL.revokeObjectURL(entry.url); } catch (_) {}
+      }
+    }
+  }
+
+  async function initMediaIndex() {
+    const keys = await idbGetAllKeys('media');
+    mediaLiveKeys.clear();
+    if (Array.isArray(keys)) {
+      for (let i = 0; i < keys.length; i++) {
+        if (typeof keys[i] === 'string' && keys[i]) {
+          mediaLiveKeys.add(keys[i]);
+        }
+      }
+    }
+    mediaIndexReady = true;
+    return mediaLiveKeys.size;
+  }
+
+  function hasMedia(mediaId) {
+    return Boolean(mediaId && mediaLiveKeys.has(mediaId));
+  }
+
+  async function putMediaBlob(blob, meta = {}) {
+    if (!blob) return null;
+    const mimeType = String(meta.mimeType || blob.type || 'application/octet-stream').trim();
+    const typedBlob = (blob.type === mimeType || !mimeType) ? blob : new Blob([blob], { type: mimeType });
+    const mediaId = await hashBlobToMediaId(typedBlob);
+    const size = Math.max(0, Number(typedBlob.size) || 0);
+    const w = typeof meta.w === 'number' && Number.isFinite(meta.w) && meta.w > 0 ? Math.round(meta.w) : undefined;
+    const h = typeof meta.h === 'number' && Number.isFinite(meta.h) && meta.h > 0 ? Math.round(meta.h) : undefined;
+
+    if (!mediaLiveKeys.has(mediaId)) {
+      const record = {
+        id: mediaId,
+        blob: typedBlob,
+        mimeType,
+        size,
+        w,
+        h,
+        createdAt: Date.now()
+      };
+      const ok = await idbPut('media', record);
+      if (!ok) return null;
+      mediaLiveKeys.add(mediaId);
+      if (!meta.silent) {
+        bus.emit('media:changed', { addedIds: [mediaId] });
+      }
+    }
+    return { mediaId, mimeType, size, w, h };
+  }
+
+  async function putMediaBlobWithId(mediaId, blob, meta = {}) {
+    const cleanId = String(mediaId || '').trim();
+    if (!cleanId || !blob) return false;
+    const mimeType = String(meta.mimeType || blob.type || 'application/octet-stream').trim();
+    const typedBlob = (blob.type === mimeType || !mimeType) ? blob : new Blob([blob], { type: mimeType });
+    const record = {
+      id: cleanId,
+      blob: typedBlob,
+      mimeType,
+      size: Math.max(0, Number(typedBlob.size) || 0),
+      w: typeof meta.w === 'number' && Number.isFinite(meta.w) && meta.w > 0 ? Math.round(meta.w) : undefined,
+      h: typeof meta.h === 'number' && Number.isFinite(meta.h) && meta.h > 0 ? Math.round(meta.h) : undefined,
+      createdAt: typeof meta.createdAt === 'number' && meta.createdAt > 0 ? meta.createdAt : Date.now()
+    };
+    const ok = await idbPut('media', record);
+    if (ok) mediaLiveKeys.add(cleanId);
+    return ok;
+  }
+
+  async function putMediaDataUrl(dataUrl, meta = {}) {
+    const parsed = dataUrlToBlob(dataUrl, meta.mimeType);
+    if (!parsed || !parsed.blob) return null;
+    let w = meta.w;
+    let h = meta.h;
+    const effMime = meta.mimeType || parsed.mimeType;
+    if ((!w || !h) && /^image\//i.test(effMime)) {
+      const dims = await measureImageBlobDimensions(parsed.blob);
+      if (dims.w > 0 && dims.h > 0) {
+        w = dims.w;
+        h = dims.h;
+      }
+    }
+    return await putMediaBlob(parsed.blob, Object.assign({}, meta, { mimeType: effMime, w, h }));
+  }
+
+  async function putMediaText(text, meta = {}) {
+    const mimeType = String(meta.mimeType || 'text/plain;charset=utf-8').trim();
+    const blob = new Blob([String(text || '')], { type: mimeType });
+    return await putMediaBlob(blob, Object.assign({}, meta, { mimeType }));
+  }
+
+  async function getMediaRecord(mediaId) {
+    if (!mediaId) return null;
+    const rec = await idbGet('media', mediaId);
+    if (!rec || !rec.blob) {
+      if (mediaLiveKeys.delete(mediaId)) {
+        bus.emit('media:changed', { missingId: mediaId });
+      }
+      return null;
+    }
+    mediaLiveKeys.add(mediaId);
+    return rec;
+  }
+
+  async function getMediaBlob(mediaId) {
+    const rec = await getMediaRecord(mediaId);
+    return rec && rec.blob ? rec.blob : null;
+  }
+
+  async function getMediaDataUrl(mediaId, mimeOverride = '') {
+    const rec = await getMediaRecord(mediaId);
+    if (!rec || !rec.blob) return '';
+    const effMime = String(mimeOverride || rec.mimeType || rec.blob.type || '').trim();
+    return await blobToDataUrl(rec.blob, effMime);
+  }
+
+  async function getMediaText(mediaId) {
+    const rec = await getMediaRecord(mediaId);
+    if (!rec || !rec.blob) return null;
+    return await blobToText(rec.blob);
+  }
+
+  async function acquireMediaUrl(mediaId, opts = {}) {
+    if (!mediaId || !mediaLiveKeys.has(mediaId)) return null;
+    if (opts && opts.pin) {
+      mediaPinnedIds.add(mediaId);
+    }
+
+    if (mediaUrlCache.has(mediaId)) {
+      const existing = mediaUrlCache.get(mediaId);
+      // Refresh LRU position
+      mediaUrlCache.delete(mediaId);
+      mediaUrlCache.set(mediaId, existing);
+      return existing.url;
+    }
+
+    if (mediaPendingUrlLoads.has(mediaId)) {
+      return await mediaPendingUrlLoads.get(mediaId);
+    }
+
+    const loadPromise = (async () => {
+      try {
+        const rec = await getMediaRecord(mediaId);
+        if (!rec || !rec.blob) return null;
+        if (!mediaLiveKeys.has(mediaId)) return null;
+        const url = URL.createObjectURL(rec.blob);
+        mediaUrlCache.set(mediaId, {
+          url,
+          mimeType: rec.mimeType || rec.blob.type || '',
+          size: Number(rec.size) || rec.blob.size || 0
+        });
+        evictLruUrlsIfNeeded();
+        return url;
+      } catch (_) {
+        return null;
+      } finally {
+        mediaPendingUrlLoads.delete(mediaId);
+      }
+    })();
+
+    mediaPendingUrlLoads.set(mediaId, loadPromise);
+    return await loadPromise;
+  }
+
+  function unpinMediaUrl(mediaId) {
+    if (!mediaId) return;
+    mediaPinnedIds.delete(mediaId);
+    evictLruUrlsIfNeeded();
+  }
+
+  function revokeMediaUrl(mediaId) {
+    if (!mediaId) return;
+    mediaPinnedIds.delete(mediaId);
+    const entry = mediaUrlCache.get(mediaId);
+    if (!entry) return;
+    mediaUrlCache.delete(mediaId);
+    if (entry.url) {
+      try { URL.revokeObjectURL(entry.url); } catch (_) {}
+    }
+  }
+
+  function releaseAllMediaUrls(opts = {}) {
+    const keepPinned = Boolean(opts && opts.keepPinned);
+    for (const [key, entry] of Array.from(mediaUrlCache.entries())) {
+      if (keepPinned && mediaPinnedIds.has(key)) continue;
+      mediaUrlCache.delete(key);
+      if (!keepPinned) mediaPinnedIds.delete(key);
+      if (entry && entry.url) {
+        try { URL.revokeObjectURL(entry.url); } catch (_) {}
+      }
+    }
+  }
+
+  async function deleteMediaMany(mediaIds, opts = {}) {
+    const ids = Array.from(new Set((mediaIds || []).filter((id) => typeof id === 'string' && id.trim())));
+    if (ids.length === 0) return 0;
+    ids.forEach((id) => {
+      revokeMediaUrl(id);
+      mediaLiveKeys.delete(id);
+    });
+    await idbDeleteMany('media', ids);
+    if (!opts.silent) {
+      bus.emit('media:changed', { deletedIds: ids });
+    }
+    return ids.length;
+  }
+
+  function collectReferencedMediaIds(chatsList) {
+    const used = new Set();
+    const chats = Array.isArray(chatsList) ? chatsList : (Array.isArray(state.chats) ? state.chats : []);
+    for (let ci = 0; ci < chats.length; ci++) {
+      const chat = chats[ci];
+      if (!chat || !Array.isArray(chat.messages)) continue;
+      const msgs = chat.messages;
+      for (let mi = 0; mi < msgs.length; mi++) {
+        const m = msgs[mi];
+        if (!m) continue;
+        if (Array.isArray(m.attachments)) {
+          for (let ai = 0; ai < m.attachments.length; ai++) {
+            const att = m.attachments[ai];
+            if (att && typeof att.mediaId === 'string' && att.mediaId) {
+              used.add(att.mediaId);
+            }
+          }
+        }
+        if (Array.isArray(m.images)) {
+          for (let ii = 0; ii < m.images.length; ii++) {
+            const img = m.images[ii];
+            if (img && typeof img.mediaId === 'string' && img.mediaId) {
+              used.add(img.mediaId);
+            }
+          }
+        }
+      }
+    }
+    return used;
+  }
+
+  async function gcUnusedMedia(opts = {}) {
+    if (!mediaIndexReady) await initMediaIndex();
+    const referenced = collectReferencedMediaIds();
+    const pendingAtts = Array.isArray(state.pendingAttachments) ? state.pendingAttachments : [];
+    for (let i = 0; i < pendingAtts.length; i++) {
+      if (pendingAtts[i] && typeof pendingAtts[i].mediaId === 'string' && pendingAtts[i].mediaId) {
+        referenced.add(pendingAtts[i].mediaId);
+      }
+    }
+    const orphans = [];
+    mediaLiveKeys.forEach((id) => {
+      if (!referenced.has(id)) orphans.push(id);
+    });
+    if (orphans.length === 0) return 0;
+    return await deleteMediaMany(orphans, opts);
+  }
+
+  async function migrateLegacyChatsMedia() {
+    if (!mediaIndexReady) await initMediaIndex();
+    const chats = Array.isArray(state.chats) ? state.chats : [];
+    let migratedFiles = 0;
+    let migratedChats = 0;
+
+    for (let ci = 0; ci < chats.length; ci++) {
+      const chat = chats[ci];
+      if (!chat || !Array.isArray(chat.messages)) continue;
+      let chatDirty = false;
+
+      for (let mi = 0; mi < chat.messages.length; mi++) {
+        const m = chat.messages[mi];
+        if (!m) continue;
+
+        if (Array.isArray(m.attachments)) {
+          for (let ai = 0; ai < m.attachments.length; ai++) {
+            const att = m.attachments[ai];
+            if (!att) continue;
+
+            if (typeof att.dataUrl === 'string' && att.dataUrl.startsWith('data:')) {
+              const saved = await putMediaDataUrl(att.dataUrl, {
+                mimeType: att.mimeType || '',
+                w: att.w,
+                h: att.h,
+                silent: true
+              });
+              if (saved && saved.mediaId) {
+                att.mediaId = saved.mediaId;
+                att.mimeType = saved.mimeType || att.mimeType;
+                att.size = saved.size || att.size || 0;
+                if (saved.w) att.w = saved.w;
+                if (saved.h) att.h = saved.h;
+                delete att.dataUrl;
+                delete att.thumbUrl;
+                chatDirty = true;
+                migratedFiles += 1;
+              }
+            } else if (att.kind === 'text' && typeof att.textContent === 'string' && !att.mediaId) {
+              const saved = await putMediaText(att.textContent, {
+                mimeType: att.mimeType || 'text/plain;charset=utf-8',
+                silent: true
+              });
+              if (saved && saved.mediaId) {
+                att.mediaId = saved.mediaId;
+                att.size = saved.size || att.size || 0;
+                delete att.textContent;
+                chatDirty = true;
+                migratedFiles += 1;
+              }
+            } else if (att.mediaId && (att.dataUrl || att.thumbUrl || att.textContent !== undefined)) {
+              delete att.dataUrl;
+              delete att.thumbUrl;
+              delete att.textContent;
+              chatDirty = true;
+            }
+          }
+        }
+
+        if (Array.isArray(m.images)) {
+          for (let ii = 0; ii < m.images.length; ii++) {
+            const img = m.images[ii];
+            if (!img) continue;
+            if (typeof img.url === 'string' && /^data:image\//i.test(img.url)) {
+              const saved = await putMediaDataUrl(img.url, {
+                mimeType: img.mimeType || '',
+                w: img.w,
+                h: img.h,
+                silent: true
+              });
+              if (saved && saved.mediaId) {
+                img.mediaId = saved.mediaId;
+                img.mimeType = saved.mimeType || 'image/png';
+                img.size = saved.size || 0;
+                if (saved.w) img.w = saved.w;
+                if (saved.h) img.h = saved.h;
+                delete img.url;
+                chatDirty = true;
+                migratedFiles += 1;
+              }
+            }
+          }
+        }
+      }
+
+      if (chatDirty) {
+        await idbPut('chats', sanitizeChatForDB(chat));
+        migratedChats += 1;
+      }
+    }
+
+    if (migratedFiles > 0) {
+      bus.emit('media:changed', { migratedFiles, migratedChats });
+    }
+    return { migratedFiles, migratedChats };
+  }
+
+  function extractSnippetClean(rawText, maxChars = 150) {
+    if (typeof rawText !== 'string' || !rawText.trim()) return '';
+    const cleaned = stripTtsTagsOutsideCode(rawText, false)
+      .replace(/```[\s\S]*?```/g, ' [code] ')
+      .replace(/[#*_`>]/g, '')
+      .replace(/\s+/g, ' ')
+      .trim();
+    if (!cleaned) return '';
+    return cleaned.length > maxChars ? `${cleaned.slice(0, maxChars - 1).trim()}…` : cleaned;
+  }
+
+  function buildMediaCatalog(chatsList) {
+    const chats = Array.isArray(chatsList) ? chatsList : (Array.isArray(state.chats) ? state.chats : []);
+    const byId = new Map();
+
+    const registerRef = (entryData) => {
+      const id = entryData.mediaId;
+      if (!id || !mediaLiveKeys.has(id)) return;
+      const existing = byId.get(id);
+      if (!existing) {
+        byId.set(id, {
+          mediaId: id,
+          category: entryData.category,
+          kind: entryData.kind,
+          name: entryData.name,
+          mimeType: entryData.mimeType,
+          size: entryData.size,
+          w: entryData.w || 0,
+          h: entryData.h || 0,
+          createdAt: entryData.createdAt,
+          oldestAt: entryData.createdAt,
+          chatId: entryData.chatId,
+          chatTitle: entryData.chatTitle,
+          chatHidden: entryData.chatHidden,
+          msgId: entryData.msgId,
+          contextText: entryData.contextText,
+          contextIsReply: entryData.contextIsReply,
+          refCount: 1,
+          refs: [{
+            chatId: entryData.chatId,
+            chatTitle: entryData.chatTitle,
+            msgId: entryData.msgId,
+            createdAt: entryData.createdAt,
+            chatHidden: entryData.chatHidden
+          }]
+        });
+      } else {
+        existing.refCount += 1;
+        existing.refs.push({
+          chatId: entryData.chatId,
+          chatTitle: entryData.chatTitle,
+          msgId: entryData.msgId,
+          createdAt: entryData.createdAt,
+          chatHidden: entryData.chatHidden
+        });
+        if (entryData.size > existing.size) existing.size = entryData.size;
+        if (!existing.w && entryData.w) existing.w = entryData.w;
+        if (!existing.h && entryData.h) existing.h = entryData.h;
+        if (entryData.createdAt > 0 && (existing.oldestAt === 0 || entryData.createdAt < existing.oldestAt)) {
+          existing.oldestAt = entryData.createdAt;
+        }
+        // Keep metadata from the newest non-empty context reference
+        if (entryData.createdAt >= existing.createdAt) {
+          existing.createdAt = entryData.createdAt;
+          existing.chatId = entryData.chatId;
+          existing.chatTitle = entryData.chatTitle;
+          existing.chatHidden = entryData.chatHidden;
+          existing.msgId = entryData.msgId;
+          if (entryData.contextText || !existing.contextText) {
+            existing.contextText = entryData.contextText;
+            existing.contextIsReply = entryData.contextIsReply;
+          }
+        }
+      }
+    };
+
+    for (let ci = 0; ci < chats.length; ci++) {
+      const chat = chats[ci];
+      if (!chat || !chat.id || !Array.isArray(chat.messages)) continue;
+      const chatTitle = (chat.title && chat.title.trim()) ? chat.title.trim() : 'New Chat';
+      const chatHidden = Boolean(chat.hidden);
+      const msgs = chat.messages;
+
+      for (let mi = 0; mi < msgs.length; mi++) {
+        const m = msgs[mi];
+        if (!m) continue;
+        const msgTs = getMessageTimestampMs(m, chat);
+
+        const resolveMsgContext = () => {
+          const ownRaw = m.role === 'user' ? (m.text || '') : (m.plainText || '');
+          const ownClean = extractSnippetClean(ownRaw, 150);
+          if (ownClean.length >= 25) {
+            return { contextText: ownClean, contextIsReply: false };
+          }
+          // When user post has no/very short caption, pull start of next assistant reply as context
+          if (m.role === 'user') {
+            for (let ni = mi + 1; ni < msgs.length && ni <= mi + 2; ni++) {
+              const nm = msgs[ni];
+              if (nm && nm.role === 'assistant' && !nm.isError && nm.plainText) {
+                const replyClean = extractSnippetClean(nm.plainText, 140);
+                if (replyClean) {
+                  return {
+                    contextText: ownClean ? `${ownClean} · ↳ ${replyClean}` : replyClean,
+                    contextIsReply: !ownClean
+                  };
+                }
+                break;
+              }
+            }
+          }
+          return { contextText: ownClean, contextIsReply: false };
+        };
+
+        if (Array.isArray(m.attachments) && m.attachments.length > 0) {
+          let cachedCtx = null;
+          for (let ai = 0; ai < m.attachments.length; ai++) {
+            const att = m.attachments[ai];
+            if (!att || !att.mediaId || !mediaLiveKeys.has(att.mediaId)) continue;
+            if (!cachedCtx) cachedCtx = resolveMsgContext();
+            const isMedia = MEDIA_CATEGORY_KINDS.has(att.kind);
+            registerRef({
+              mediaId: att.mediaId,
+              category: isMedia ? 'media' : 'docs',
+              kind: att.kind || (isMedia ? 'image' : 'text'),
+              name: String(att.name || 'File'),
+              mimeType: String(att.mimeType || ''),
+              size: Math.max(0, Number(att.size) || 0),
+              w: Number(att.w) || 0,
+              h: Number(att.h) || 0,
+              createdAt: msgTs,
+              chatId: chat.id,
+              chatTitle,
+              chatHidden,
+              msgId: m.id || '',
+              contextText: cachedCtx.contextText,
+              contextIsReply: cachedCtx.contextIsReply
+            });
+          }
+        }
+
+        if (Array.isArray(m.images) && m.images.length > 0) {
+          let cachedCtx = null;
+          for (let ii = 0; ii < m.images.length; ii++) {
+            const img = m.images[ii];
+            if (!img || !img.mediaId || !mediaLiveKeys.has(img.mediaId)) continue;
+            if (!cachedCtx) cachedCtx = resolveMsgContext();
+            registerRef({
+              mediaId: img.mediaId,
+              category: 'media',
+              kind: 'image',
+              name: (img.alt && img.alt.trim() && img.alt.trim() !== 'Image') ? img.alt.trim() : 'AI Image',
+              mimeType: String(img.mimeType || 'image/png'),
+              size: Math.max(0, Number(img.size) || 0),
+              w: Number(img.w) || 0,
+              h: Number(img.h) || 0,
+              createdAt: msgTs,
+              chatId: chat.id,
+              chatTitle,
+              chatHidden,
+              msgId: m.id || '',
+              contextText: cachedCtx.contextText,
+              contextIsReply: false
+            });
+          }
+        }
+      }
+    }
+
+    const items = Array.from(byId.values());
+    let mediaBytes = 0;
+    let docsBytes = 0;
+    let mediaCount = 0;
+    let docsCount = 0;
+    for (let i = 0; i < items.length; i++) {
+      const it = items[i];
+      if (it.category === 'media') {
+        mediaBytes += it.size;
+        mediaCount += 1;
+      } else {
+        docsBytes += it.size;
+        docsCount += 1;
+      }
+    }
+
+    return {
+      items,
+      mediaBytes,
+      docsBytes,
+      totalBytes: mediaBytes + docsBytes,
+      mediaCount,
+      docsCount,
+      totalCount: items.length
+    };
+  }
+
+  const media = {
+    MAX_OBJECT_URLS: MEDIA_MAX_OBJECT_URLS,
+    initIndex: initMediaIndex,
+    isReady: () => mediaIndexReady,
+    has: hasMedia,
+    getLiveCount: () => mediaLiveKeys.size,
+    getAllLiveIds: () => Array.from(mediaLiveKeys),
+    dataUrlToBlob,
+    blobToDataUrl,
+    blobToBase64,
+    base64ToBlob,
+    blobToText,
+    measureImageDimensions: measureImageBlobDimensions,
+    putBlob: putMediaBlob,
+    putBlobWithId: putMediaBlobWithId,
+    putDataUrl: putMediaDataUrl,
+    putText: putMediaText,
+    getRecord: getMediaRecord,
+    getBlob: getMediaBlob,
+    getDataUrl: getMediaDataUrl,
+    getText: getMediaText,
+    acquireUrl: acquireMediaUrl,
+    unpinUrl: unpinMediaUrl,
+    revokeUrl: revokeMediaUrl,
+    releaseAllUrls: releaseAllMediaUrls,
+    deleteMany: deleteMediaMany,
+    collectReferencedIds: collectReferencedMediaIds,
+    gcUnused: gcUnusedMedia,
+    migrateLegacyChats: migrateLegacyChatsMedia,
+    buildCatalog: buildMediaCatalog
+  };
+
   const dom = {
     appShell, chatFeed, dockScrim, bottomDock, tier2Row, floatingPanelsLayer, scrollBottomBtn,
     composerCapsule, composerInputWrap, chatInput, clearInputBtn, sendBtn, sendIconSvg,
@@ -2679,8 +3533,9 @@
   APP.state = state;
   APP.dom = dom;
   APP.cfg = cfg;
+  APP.media = media;
   APP.core = {
-    openDB, idbGet, idbGetAll, idbPut, idbDeleteMany, idbClear,
+    openDB, idbGet, idbGetAll, idbGetAllKeys, idbPut, idbDeleteMany, idbClear,
     buildSettingsSnapshot, persistSettings, readNavState, saveNavState, recordChatScrollPosition, flushPendingPersistence, sanitizeChatForDB, persistChat, sanitizeFolderForDB, persistFolders,
     pruneUsageLog24h, recordUsageEntry, normalizeResetTimestampMs, captureRateLimitHeaders,
     getTtsProfile, isElevenTtsTagsSupported, getTtsTagMode, ttsModelSupportsTagPack,
@@ -2688,11 +3543,11 @@
     getDefaultTagPackForTts, isBuiltinDefaultTagPack, parseTagPack, formatTagPackForLlm,
     clampTtsServerSpeed, clampTtsTemperature, clampTtsTopP, clampTtsTopK,
     normalizeTtsSeed, normalizeAiHistoryAccess, clampAutoBackupIntervalMin, clampAutoBackupMaxFiles,
-    normalizePinMode, getPinDigitLength, normalizePinHash, hashPinCode, isPinLockActive, syncPinLockCacheFlag, normalizePersonaVisual, normalizePersona, isPersonaDraftDirty, getActivePersona, getPersonaAiHistoryAccess, getEffectiveAiHistoryAccess, clampDspBipolar20, clampDspCompressorPercent, normalizeVoiceSamples, normalizeVoicePreset, isVoiceDraftDirty,
+    normalizePinMode, getPinDigitLength, normalizePinHash, hashPinCode, sha256BytesHex, isPinLockActive, syncPinLockCacheFlag, normalizePersonaVisual, normalizePersona, isPersonaDraftDirty, getActivePersona, getPersonaAiHistoryAccess, getEffectiveAiHistoryAccess, clampDspBipolar20, clampDspCompressorPercent, normalizeVoiceSamples, normalizeVoicePreset, isVoiceDraftDirty,
     ttsModelSupportsSamplingParams, getActiveTtsSamplingParams, formatTtsSamplingKey, buildVoiceSnapshot,
     formatUsd3, formatCompactInt,
     clearWindowSelection, isEditableTarget,
-    showToast, formatCompactTimestamp, formatAbsoluteChatDate, getChatLastPostMs, formatTimestampLabel, formatChatDateLabel, formatMMSS, getActiveChat, createNewChatObject, createNewFolderObject,
+    showToast, formatCompactTimestamp, formatAbsoluteChatDate, parseCompactTimestampMs, parseEntityIdTimestampMs, getMessageTimestampMs, getChatLastPostMs, formatTimestampLabel, formatChatDateLabel, formatMMSS, getActiveChat, createNewChatObject, createNewFolderObject,
     isDescendantFolder, getFolderDescendantIds, getFolderSubtreeStats, normalizeFoldersTree,
     copyToClipboard, escapeHtml, pluralChats, pluralFolders, sortChatsPinnedFirst, sortFoldersPinnedFirst,
     setAudioSessionType, setPreservesPitch, getDecodeAudioContext, closeDecodeAudioContext,

@@ -1248,6 +1248,15 @@
           if (state.chatScrollPositions) delete state.chatScrollPositions[delId];
         });
         idbDeleteMany('chats', idsArr);
+        if (APP.media && typeof APP.media.gcUnused === 'function') {
+          APP.media.gcUnused().then((removed) => {
+            if (!removed && bus && typeof bus.emit === 'function') {
+              bus.emit('media:changed', { chatsDeleted: idsArr });
+            }
+          }).catch(() => {});
+        } else if (bus && typeof bus.emit === 'function') {
+          bus.emit('media:changed', { chatsDeleted: idsArr });
+        }
       }
 
       clearAllSelections();
@@ -1360,6 +1369,9 @@
         APP.feed.refreshPreview();
       }
       renderChatList();
+      if (bus && typeof bus.emit === 'function') {
+        bus.emit('media:changed', { renamed: true });
+      }
     });
   }
 
@@ -1718,6 +1730,9 @@
 
       persistSettings(true);
       renderChatList();
+      if (bus && typeof bus.emit === 'function') {
+        bus.emit('media:changed', { duplicated: true });
+      }
       const totalCreated = newTopFolders.length + newTopChats.length;
       if (totalCreated === 1) {
         const label = newTopFolders[0] ? newTopFolders[0].name : newTopChats[0].title;

@@ -6817,6 +6817,532 @@
     }
 
     /* ==========================================================================
+       MEDIA & DOCS MANAGER ACCORDION (#drawer) & LAZY / MISSING MEDIA FRAMES
+       ========================================================================== */
+    #drawer .fab-cluster {
+      z-index: 7;
+      --fab-offset: min(
+        var(--voice-fab-offset),
+        calc((100vw - var(--voice-close-right) - var(--voice-close-size) - 16px) / 2)
+      );
+    }
+
+    @media (min-width: 520px) {
+      #drawer .fab-cluster {
+        --fab-offset: min(
+          var(--voice-fab-offset),
+          calc((390px - var(--voice-close-right) - var(--voice-close-size) - 16px) / 2)
+        );
+      }
+    }
+
+    #drawerFabCluster .fab-sat {
+      background-color: #0e0f12;
+    }
+
+    #drawerFabDeleteMediaBtn {
+      background-color: var(--send-stop-bg) !important;
+      color: #ffdfe1 !important;
+    }
+
+    #drawerFabDeleteMediaBtn:active:not(:disabled) {
+      background-color: var(--mic-rec-bg) !important;
+    }
+
+    .media-mgr-stack {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      width: 100%;
+    }
+
+    .media-mgr-tabs {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 4px;
+      padding: 4px;
+      border-radius: 14px;
+      background-color: var(--voice-layer-deep, #15161a);
+      width: 100%;
+    }
+
+    .media-mgr-tab {
+      min-height: 36px;
+      padding: 0 10px;
+      border-radius: 10px;
+      background-color: transparent;
+      color: var(--text-level);
+      font-size: 13.5px;
+      font-weight: 500;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      white-space: nowrap;
+      transition: background-color 0.14s ease, color 0.14s ease, transform 0.1s ease;
+    }
+
+    .media-mgr-tab:active {
+      transform: scale(0.97);
+    }
+
+    .media-mgr-tab.is-active {
+      background-color: var(--surface-composer);
+      color: var(--menu-active-text);
+    }
+
+    .media-mgr-tab-count {
+      font-size: 11.5px;
+      font-weight: 500;
+      color: var(--text-meta);
+      font-variant-numeric: tabular-nums;
+    }
+
+    .media-mgr-tab.is-active .media-mgr-tab-count {
+      color: var(--menu-text);
+    }
+
+    .media-mgr-toolbar {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+      width: 100%;
+    }
+
+    .media-mgr-tool-btn {
+      height: 38px;
+      min-height: 38px;
+      padding: 0 11px;
+      border-radius: 12px;
+      background-color: var(--voice-layer-panel, #1e1f24);
+      color: var(--menu-text);
+      font-size: 13px;
+      font-weight: 500;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+      min-width: 0;
+      transition: background-color 0.14s ease, color 0.14s ease, transform 0.1s ease;
+    }
+
+    .media-mgr-tool-btn:active,
+    .media-mgr-tool-btn.open {
+      background-color: var(--surface-composer);
+      color: var(--menu-active-text);
+    }
+
+    .media-mgr-tool-btn > span {
+      min-width: 0;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    .media-mgr-tool-btn .chev {
+      width: 13px;
+      height: 13px;
+      flex-shrink: 0;
+      stroke: var(--text-chevron);
+      fill: none;
+      stroke-width: 2.1;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+      transition: transform 0.16s ease;
+    }
+
+    .media-mgr-tool-btn.open .chev {
+      transform: rotate(180deg);
+    }
+
+    .media-mgr-sel-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 8px 12px;
+      border-radius: 12px;
+      background-color: var(--surface-composer);
+      color: var(--menu-active-text);
+      font-size: 12.5px;
+      font-weight: 500;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .media-mgr-sel-clear {
+      font-size: 12px;
+      font-weight: 500;
+      color: var(--menu-text);
+      padding: 3px 8px;
+      border-radius: 8px;
+      background-color: var(--menu-bg);
+      flex-shrink: 0;
+    }
+
+    .media-mgr-sel-clear:active {
+      background-color: var(--menu-dark);
+      color: var(--text-bright);
+    }
+
+    .media-mgr-list {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      width: 100%;
+    }
+
+    .media-mgr-empty {
+      padding: 20px 14px;
+      border-radius: 14px;
+      background-color: var(--voice-layer-deep, #15161a);
+      text-align: center;
+      font-size: 13px;
+      color: var(--text-meta);
+    }
+
+    .media-mgr-card {
+      position: relative;
+      display: flex;
+      align-items: stretch;
+      border-radius: 14px;
+      background-color: var(--voice-layer-panel, #1e1f24);
+      overflow: hidden;
+      transition: background-color 0.14s ease;
+    }
+
+    .media-mgr-card::before {
+      content: "";
+      position: absolute;
+      inset: 0;
+      z-index: 0;
+      border-radius: inherit;
+      pointer-events: none;
+      opacity: 0;
+      background-color: rgba(236, 237, 244, 0.09);
+      transition: opacity 0.14s ease;
+    }
+
+    .media-mgr-card.selected::before {
+      opacity: 1;
+    }
+
+    .media-mgr-card > * {
+      position: relative;
+      z-index: 1;
+    }
+
+    .media-mgr-card-main {
+      flex: 1;
+      min-width: 0;
+      padding: 10px 4px 10px 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 7px;
+    }
+
+    .media-mgr-context {
+      font-size: 13.5px;
+      line-height: 1.36;
+      color: var(--text-chat);
+      display: -webkit-box;
+      -webkit-box-orient: vertical;
+      -webkit-line-clamp: 2;
+      overflow: hidden;
+      word-break: break-word;
+    }
+
+    .media-mgr-context.is-reply {
+      color: var(--menu-text);
+    }
+
+    .media-mgr-context.is-empty {
+      color: var(--text-meta);
+      font-style: italic;
+    }
+
+    .media-mgr-file-btn {
+      width: 100%;
+      min-width: 0;
+      padding: 8px 10px;
+      border-radius: 10px;
+      background-color: var(--voice-layer-deep, #15161a);
+      color: var(--menu-active-text);
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      text-align: left;
+      transition: background-color 0.14s ease, transform 0.1s ease;
+    }
+
+    .media-mgr-file-btn:active {
+      background-color: var(--surface-composer);
+      transform: scale(0.99);
+    }
+
+    .media-mgr-type-badge {
+      flex-shrink: 0;
+      font-size: 10px;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.03em;
+      padding: 3px 6px;
+      border-radius: 6px;
+      background-color: var(--surface-composer);
+      color: var(--menu-active-text);
+    }
+
+    .media-mgr-file-info {
+      flex: 1;
+      min-width: 0;
+      display: flex;
+      flex-direction: column;
+      gap: 1px;
+    }
+
+    .media-mgr-file-name {
+      font-size: 13px;
+      font-weight: 500;
+      color: var(--menu-active-text);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .media-mgr-file-sub {
+      font-size: 11.5px;
+      color: var(--text-meta);
+      font-variant-numeric: tabular-nums;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .media-mgr-ref-pill {
+      flex-shrink: 0;
+      padding: 2px 6px;
+      border-radius: 6px;
+      background-color: rgba(255, 255, 255, 0.08);
+      color: var(--menu-text);
+      font-size: 10.5px;
+      font-weight: 600;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .media-mgr-meta {
+      display: flex;
+      align-items: center;
+      gap: 5px;
+      min-width: 0;
+      font-size: 11.5px;
+      line-height: 1.25;
+      color: var(--text-meta);
+      font-variant-numeric: tabular-nums;
+    }
+
+    .media-mgr-meta-date {
+      flex-shrink: 0;
+      white-space: nowrap;
+    }
+
+    .media-mgr-meta-sep {
+      flex-shrink: 0;
+      opacity: 0.6;
+    }
+
+    .media-mgr-meta-chat {
+      min-width: 0;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    .media-mgr-hidden-ico {
+      width: 12px;
+      height: 12px;
+      flex-shrink: 0;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      opacity: 0.6;
+    }
+
+    .media-mgr-hidden-ico svg {
+      width: 12px;
+      height: 12px;
+      stroke: currentColor;
+      fill: none;
+      stroke-width: 1.9;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+    }
+
+    .media-mgr-check-col {
+      width: 38px;
+      flex-shrink: 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+    }
+
+    .media-mgr-card.selected .ios-checkbox {
+      background-color: var(--pill-light-bg);
+      transform: scale(1.06);
+    }
+
+    .media-mgr-card.selected .ios-checkbox svg {
+      opacity: 1;
+      transform: scale(1);
+    }
+
+    /* Lazy-loaded & missing-blob aspect-preserving media containers in Chat Feed & Note Mode */
+    .msg-att-img-box {
+      position: relative;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      width: var(--media-w, 200px);
+      max-width: min(220px, 100%);
+      aspect-ratio: var(--media-ar, 4 / 3);
+      max-height: 220px;
+      border-radius: 12px;
+      background-color: var(--menu-dark, #15161a);
+      overflow: hidden;
+      flex-shrink: 0;
+    }
+
+    .msg-att-img-box > img.msg-att-img {
+      width: 100%;
+      height: 100%;
+      max-width: 100%;
+      max-height: 100%;
+      object-fit: cover;
+      display: block;
+    }
+
+    .ai-img-box {
+      position: relative;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      width: var(--media-w, 100%);
+      max-width: 100%;
+      aspect-ratio: var(--media-ar, 4 / 3);
+      max-height: 52dvh;
+      border-radius: 14px;
+      background-color: var(--menu-dark, #15161a);
+      overflow: hidden;
+    }
+
+    .ai-img-box > img.ai-img-el {
+      width: 100%;
+      height: 100%;
+      max-width: 100%;
+      max-height: 100%;
+      object-fit: contain;
+      display: block;
+    }
+
+    .msg-att-img-box.is-missing,
+    .ai-img-box.is-missing {
+      background-color: #121317;
+      box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.08);
+      padding: 10px 12px;
+      cursor: default;
+    }
+
+    .chat-preview-feed .msg-att-img-box.is-missing,
+    .chat-preview-feed .ai-img-box.is-missing {
+      background-color: #111112;
+    }
+
+    .media-missing-inner {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 4px;
+      text-align: center;
+      max-width: 100%;
+      min-width: 0;
+      color: var(--text-meta);
+    }
+
+    .media-missing-ico {
+      width: 22px;
+      height: 22px;
+      color: var(--text-dim);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .media-missing-ico svg {
+      width: 20px;
+      height: 20px;
+      stroke: currentColor;
+      fill: none;
+      stroke-width: 1.7;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+    }
+
+    .media-missing-name {
+      font-size: 12px;
+      font-weight: 500;
+      color: var(--menu-text);
+      max-width: 100%;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    .media-missing-meta {
+      font-size: 11px;
+      color: var(--text-meta);
+      font-variant-numeric: tabular-nums;
+      white-space: nowrap;
+    }
+
+    .msg-att-chip.is-missing,
+    .msg-att-media-card.is-missing {
+      background-color: #121317;
+      box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.07);
+      opacity: 0.72;
+    }
+
+    .msg-att-chip.is-clickable {
+      cursor: pointer;
+      transition: background-color 0.14s ease, transform 0.1s ease;
+    }
+
+    .msg-att-chip.is-clickable:active {
+      background-color: var(--surface-composer);
+      transform: scale(0.98);
+    }
+
+    .msg-att-lazy-btn {
+      height: 30px;
+      padding: 0 11px;
+      border-radius: 9px;
+      background-color: var(--surface-composer);
+      color: var(--menu-active-text);
+      font-size: 12px;
+      font-weight: 500;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      align-self: flex-start;
+      transition: background-color 0.12s ease, transform 0.1s ease;
+    }
+
+    .msg-att-lazy-btn:active {
+      background-color: var(--composer-btn);
+      transform: scale(0.96);
+    }
+
+    /* ==========================================================================
        DATA BACKUP ACCORDION CONTROLS & STORAGE BREAKDOWN (#drawer)
        ========================================================================== */
     .backup-accordion-stack {
@@ -9150,6 +9676,52 @@
             </div>
           </div>
 
+          <div class="audio-accordion" id="mediaDocsAccordion">
+            <button class="audio-accordion-trigger" id="mediaAccordionBtn" type="button" aria-expanded="false" aria-controls="mediaAccordionCollapse">
+              <span>Media &amp; Docs</span>
+              <span class="accordion-trigger-right">
+                <span class="accordion-balance-val" id="mediaBtnVal">0 B</span>
+                <svg class="chev" viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9"></polyline></svg>
+              </span>
+            </button>
+            <div class="audio-accordion-collapse" id="mediaAccordionCollapse">
+              <div class="audio-accordion-inner">
+                <div class="drawer-accordion-plaque">
+                  <div class="media-mgr-stack" id="mediaAccordionBody">
+                    <div class="media-mgr-tabs" role="tablist" aria-label="Attachment folders">
+                      <button class="media-mgr-tab is-active" id="mediaTabMediaBtn" type="button" role="tab" aria-selected="true" data-media-tab="media">
+                        <span>Media</span>
+                        <span class="media-mgr-tab-count" id="mediaTabMediaCount">0</span>
+                      </button>
+                      <button class="media-mgr-tab" id="mediaTabDocsBtn" type="button" role="tab" aria-selected="false" data-media-tab="docs">
+                        <span>Docs</span>
+                        <span class="media-mgr-tab-count" id="mediaTabDocsCount">0</span>
+                      </button>
+                    </div>
+
+                    <div class="media-mgr-toolbar">
+                      <button class="media-mgr-tool-btn" id="mediaSortBtn" type="button" data-popover="mediaSort" aria-haspopup="listbox" aria-label="Sort files">
+                        <span id="mediaSortLabel">Newest</span>
+                        <svg class="chev" viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9"></polyline></svg>
+                      </button>
+                      <button class="media-mgr-tool-btn" id="mediaSelectBtn" type="button" data-popover="mediaSelect" aria-haspopup="listbox" aria-label="Select files by period or size">
+                        <span>Select…</span>
+                        <svg class="chev" viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9"></polyline></svg>
+                      </button>
+                    </div>
+
+                    <div class="media-mgr-sel-bar" id="mediaSelBar" hidden>
+                      <span id="mediaSelSummary">0 selected</span>
+                      <button class="media-mgr-sel-clear" id="mediaSelClearBtn" type="button">Clear</button>
+                    </div>
+
+                    <div class="media-mgr-list" id="mediaMgrList" aria-label="Stored files"></div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+
           <div class="audio-accordion" id="dataBackupAccordion">
             <button class="audio-accordion-trigger" id="backupAccordionBtn" type="button" aria-expanded="false" aria-controls="backupAccordionCollapse">
               <span>Data Backup</span>
@@ -9220,8 +9792,22 @@
 
       </div>
 
-      <!-- Floating Close Cross -->
-      <div class="fab-cluster" id="drawerFabCluster" data-fab-dir="static">
+      <!-- Floating Close Cross + Media Selection Satellites -->
+      <div class="fab-cluster" id="drawerFabCluster" data-fab-dir="fan-left">
+        <button class="fab-sat" id="drawerFabDeleteMediaBtn" data-slot="1" type="button" aria-label="Delete selected files" aria-hidden="true" tabindex="-1">
+          <span class="fab-sat-icon">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <polyline points="3 6 5 6 21 6"></polyline>
+              <path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"></path>
+              <path d="M10 11v6"></path>
+              <path d="M14 11v6"></path>
+              <path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"></path>
+            </svg>
+          </span>
+        </button>
+        <button class="fab-sat" id="drawerFabSelectAllBtn" data-slot="2" type="button" aria-label="Select all visible files" aria-hidden="true" tabindex="-1">
+          <span class="fab-sat-label">All</span>
+        </button>
         <button class="fab-main" id="closeDrawerBtn" type="button" aria-label="Close settings">
           <svg viewBox="0 0 32 32" aria-hidden="true">
             <line x1="27" y1="5" x2="5" y2="27"></line>

@@ -331,12 +331,91 @@
         align-items: center;
         justify-content: center;
       }
+      .img-lightbox-body {
+        width: 100%;
+        height: 100%;
+        min-height: 0;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        overflow: hidden;
+      }
       .img-lightbox-img {
         max-width: 100%;
         max-height: 100%;
         border-radius: 12px;
         object-fit: contain;
         box-shadow: 0 12px 40px rgba(0, 0, 0, 0.75);
+      }
+      .img-lightbox-custom {
+        width: 100%;
+        height: 100%;
+        min-height: 0;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        overflow: hidden;
+      }
+      .img-lightbox-video {
+        max-width: 100%;
+        max-height: 100%;
+        border-radius: 12px;
+        background: #0d0e11;
+        box-shadow: 0 12px 40px rgba(0, 0, 0, 0.75);
+      }
+      .img-lightbox-card {
+        width: min(100%, 340px);
+        padding: 18px 16px;
+        border-radius: 18px;
+        background: var(--menu-bg, #1e1f24);
+        color: var(--menu-active-text, #f1f3f5);
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 12px;
+        text-align: center;
+        box-shadow: 0 14px 40px rgba(0, 0, 0, 0.75);
+      }
+      .img-lightbox-card-name {
+        font-size: 15px;
+        font-weight: 500;
+        color: var(--menu-active-text, #f1f3f5);
+        word-break: break-word;
+        max-width: 100%;
+      }
+      .img-lightbox-card-meta {
+        font-size: 12.5px;
+        color: var(--text-meta, #8e919a);
+      }
+      .img-lightbox-audio {
+        width: 100%;
+        height: 40px;
+      }
+      .img-lightbox-text-wrap {
+        width: min(100%, 680px);
+        max-height: 100%;
+        overflow: auto;
+        -webkit-overflow-scrolling: touch;
+        padding: 14px 16px;
+        border-radius: 14px;
+        background: var(--menu-dark, #15161a);
+        color: var(--text-chat, #d3d5d9);
+        box-shadow: 0 14px 40px rgba(0, 0, 0, 0.75);
+      }
+      .img-lightbox-text-pre {
+        margin: 0;
+        font-family: var(--font-mono, monospace);
+        font-size: 13px;
+        line-height: 1.5;
+        white-space: pre-wrap;
+        word-break: break-word;
+        -webkit-user-select: text;
+        user-select: text;
+        -webkit-touch-callout: default;
+      }
+      .img-lightbox-status {
+        font-size: 14px;
+        color: var(--text-level, #8e9196);
       }
 
       /* Gemini TTS sampling sliders (Temperature / Top P / Top K) */
@@ -406,21 +485,98 @@
     <div class="img-lightbox-bar">
       <div class="img-lightbox-title" id="imgLightboxTitle"></div>
       <div class="img-lightbox-actions">
+        <button class="img-lightbox-btn" id="imgLightboxCopyBtn" type="button" hidden>Copy</button>
         <a class="img-lightbox-btn" id="imgLightboxOpenBtn" target="_blank" rel="noopener noreferrer">Open</a>
         <button class="img-lightbox-btn" id="imgLightboxCloseBtn" type="button">Close</button>
       </div>
     </div>
-    <img class="img-lightbox-img" id="imgLightboxImg" alt="">
+    <div class="img-lightbox-body" id="imgLightboxBody">
+      <img class="img-lightbox-img" id="imgLightboxImg" alt="">
+      <div class="img-lightbox-custom" id="imgLightboxCustom" hidden></div>
+    </div>
   `;
   document.body.appendChild(imgLightboxEl);
 
   const imgLightboxTitle = document.getElementById('imgLightboxTitle');
+  const imgLightboxCopyBtn = document.getElementById('imgLightboxCopyBtn');
   const imgLightboxOpenBtn = document.getElementById('imgLightboxOpenBtn');
   const imgLightboxCloseBtn = document.getElementById('imgLightboxCloseBtn');
   const imgLightboxImg = document.getElementById('imgLightboxImg');
+  const imgLightboxCustom = document.getElementById('imgLightboxCustom');
 
-  function openImageLightbox(src, title = '') {
+  let lightboxReqSeq = 0;
+  let lightboxActiveMediaId = null;
+  let lightboxRevokeOnClose = false;
+  let lightboxTempBlobUrl = null;
+  let lightboxCopyText = '';
+
+  function cleanupLightboxResources() {
+    if (lightboxCustomMediaPause()) {}
+    if (lightboxActiveMediaId && APP.media) {
+      const idToRelease = lightboxActiveMediaId;
+      const shouldRevoke = lightboxRevokeOnClose;
+      lightboxActiveMediaId = null;
+      lightboxRevokeOnClose = false;
+      if (shouldRevoke && typeof APP.media.revokeUrl === 'function') {
+        APP.media.revokeUrl(idToRelease);
+      } else if (typeof APP.media.unpinUrl === 'function') {
+        APP.media.unpinUrl(idToRelease);
+      }
+    }
+    if (lightboxTempBlobUrl) {
+      try { URL.revokeObjectURL(lightboxTempBlobUrl); } catch (_) {}
+      lightboxTempBlobUrl = null;
+    }
+    lightboxCopyText = '';
+    if (imgLightboxCopyBtn) {
+      imgLightboxCopyBtn.hidden = true;
+      imgLightboxCopyBtn.textContent = 'Copy';
+    }
+    if (imgLightboxCustom) {
+      imgLightboxCustom.innerHTML = '';
+      imgLightboxCustom.hidden = true;
+    }
+    if (imgLightboxImg) {
+      imgLightboxImg.removeAttribute('src');
+      imgLightboxImg.hidden = false;
+    }
+  }
+
+  function lightboxCustomMediaPause() {
+    if (!imgLightboxCustom) return false;
+    imgLightboxCustom.querySelectorAll('audio, video').forEach((el) => {
+      try { el.pause(); } catch (_) {}
+      try { el.removeAttribute('src'); el.load(); } catch (_) {}
+    });
+    return true;
+  }
+
+  function buildDownloadFilename(name, mimeType, fallbackExt) {
+    const clean = String(name || 'file').replace(/[^\w.\-() ]+/g, '_').trim() || 'file';
+    if (/\.[a-z0-9]{1,6}$/i.test(clean)) return clean;
+    const extMap = {
+      'image/jpeg': 'jpg',
+      'image/png': 'png',
+      'image/webp': 'webp',
+      'image/gif': 'gif',
+      'application/pdf': 'pdf',
+      'audio/mpeg': 'mp3',
+      'audio/wav': 'wav',
+      'audio/mp4': 'm4a',
+      'video/mp4': 'mp4',
+      'video/quicktime': 'mov',
+      'text/plain': 'txt'
+    };
+    const ext = extMap[String(mimeType || '').toLowerCase().split(';')[0]] || fallbackExt || 'bin';
+    return `${clean}.${ext}`;
+  }
+
+  function openImageLightbox(src, title = '', opts = null) {
     if (!src) return;
+    lightboxReqSeq += 1;
+    cleanupLightboxResources();
+    imgLightboxImg.hidden = false;
+    imgLightboxCustom.hidden = true;
     imgLightboxImg.src = src;
     imgLightboxImg.alt = title || 'Image';
     imgLightboxTitle.textContent = title || 'Image';
@@ -429,9 +585,9 @@
       imgLightboxOpenBtn.removeAttribute('download');
       imgLightboxOpenBtn.textContent = 'Open ↗';
       imgLightboxOpenBtn.style.display = 'inline-flex';
-    } else if (/^data:image\//i.test(src)) {
+    } else if (/^(?:data:image\/|blob:)/i.test(src)) {
       imgLightboxOpenBtn.href = src;
-      imgLightboxOpenBtn.setAttribute('download', (title || 'image').replace(/[^\w.-]+/g, '_') + '.png');
+      imgLightboxOpenBtn.setAttribute('download', buildDownloadFilename(title || 'image', opts && opts.mimeType, 'png'));
       imgLightboxOpenBtn.textContent = 'Download';
       imgLightboxOpenBtn.style.display = 'inline-flex';
     } else {
@@ -440,14 +596,208 @@
     imgLightboxEl.classList.add('open');
   }
 
+  async function openMediaViewer(item) {
+    if (!item || typeof item !== 'object') return false;
+    const kind = item.kind || 'image';
+    const title = item.name || item.alt || (kind === 'image' ? 'Image' : 'File');
+    const mimeType = item.mimeType || '';
+    const size = Number(item.size) || 0;
+    const mediaId = item.mediaId || '';
+
+    // External URL or legacy inline image without mediaId
+    if (!mediaId) {
+      const directSrc = item.url || item.dataUrl || '';
+      if (kind === 'image' && directSrc) {
+        openImageLightbox(directSrc, title, { mimeType });
+        return true;
+      }
+      if (kind === 'text' && typeof item.textContent === 'string') {
+        lightboxReqSeq += 1;
+        cleanupLightboxResources();
+        imgLightboxTitle.textContent = title;
+        imgLightboxImg.hidden = true;
+        imgLightboxCustom.hidden = false;
+        const wrap = document.createElement('div');
+        wrap.className = 'img-lightbox-text-wrap';
+        const pre = document.createElement('pre');
+        pre.className = 'img-lightbox-text-pre';
+        pre.textContent = item.textContent;
+        wrap.appendChild(pre);
+        imgLightboxCustom.appendChild(wrap);
+        lightboxCopyText = item.textContent;
+        imgLightboxCopyBtn.hidden = false;
+        const blob = new Blob([item.textContent], { type: mimeType || 'text/plain;charset=utf-8' });
+        lightboxTempBlobUrl = URL.createObjectURL(blob);
+        imgLightboxOpenBtn.href = lightboxTempBlobUrl;
+        imgLightboxOpenBtn.setAttribute('download', buildDownloadFilename(title, mimeType, 'txt'));
+        imgLightboxOpenBtn.textContent = 'Download';
+        imgLightboxOpenBtn.style.display = 'inline-flex';
+        imgLightboxEl.classList.add('open');
+        return true;
+      }
+      if (directSrc) {
+        openImageLightbox(directSrc, title, { mimeType });
+        return true;
+      }
+      showToast('File is no longer available');
+      return false;
+    }
+
+    if (!APP.media || (APP.media.isReady && APP.media.isReady() && !APP.media.has(mediaId))) {
+      showToast('File was removed from storage');
+      return false;
+    }
+
+    const reqId = ++lightboxReqSeq;
+    cleanupLightboxResources();
+    imgLightboxTitle.textContent = title;
+    imgLightboxImg.hidden = true;
+    imgLightboxCustom.hidden = false;
+    imgLightboxCustom.innerHTML = '<div class="img-lightbox-status">Loading…</div>';
+    imgLightboxOpenBtn.style.display = 'none';
+    imgLightboxEl.classList.add('open');
+
+    if (kind === 'text') {
+      const textVal = await APP.media.getText(mediaId);
+      if (reqId !== lightboxReqSeq || !imgLightboxEl.classList.contains('open')) return false;
+      if (textVal === null) {
+        closeImageLightbox();
+        showToast('File was removed from storage');
+        return false;
+      }
+      imgLightboxCustom.innerHTML = '';
+      const wrap = document.createElement('div');
+      wrap.className = 'img-lightbox-text-wrap';
+      const pre = document.createElement('pre');
+      pre.className = 'img-lightbox-text-pre';
+      pre.textContent = textVal;
+      wrap.appendChild(pre);
+      imgLightboxCustom.appendChild(wrap);
+      lightboxCopyText = textVal;
+      imgLightboxCopyBtn.hidden = false;
+      const blob = new Blob([textVal], { type: mimeType || 'text/plain;charset=utf-8' });
+      lightboxTempBlobUrl = URL.createObjectURL(blob);
+      imgLightboxOpenBtn.href = lightboxTempBlobUrl;
+      imgLightboxOpenBtn.setAttribute('download', buildDownloadFilename(title, mimeType, 'txt'));
+      imgLightboxOpenBtn.textContent = 'Download';
+      imgLightboxOpenBtn.style.display = 'inline-flex';
+      return true;
+    }
+
+    const objUrl = await APP.media.acquireUrl(mediaId, { pin: true });
+    if (reqId !== lightboxReqSeq || !imgLightboxEl.classList.contains('open')) {
+      if (APP.media && typeof APP.media.unpinUrl === 'function') APP.media.unpinUrl(mediaId);
+      return false;
+    }
+    if (!objUrl) {
+      closeImageLightbox();
+      showToast('File was removed from storage');
+      return false;
+    }
+
+    lightboxActiveMediaId = mediaId;
+    lightboxRevokeOnClose = kind !== 'image';
+
+    if (kind === 'image') {
+      imgLightboxCustom.innerHTML = '';
+      imgLightboxCustom.hidden = true;
+      imgLightboxImg.hidden = false;
+      imgLightboxImg.src = objUrl;
+      imgLightboxImg.alt = title;
+      imgLightboxOpenBtn.href = objUrl;
+      imgLightboxOpenBtn.setAttribute('download', buildDownloadFilename(title, mimeType, 'jpg'));
+      imgLightboxOpenBtn.textContent = 'Download';
+      imgLightboxOpenBtn.style.display = 'inline-flex';
+      return true;
+    }
+
+    imgLightboxCustom.innerHTML = '';
+    if (kind === 'video') {
+      const videoEl = document.createElement('video');
+      videoEl.className = 'img-lightbox-video';
+      videoEl.controls = true;
+      videoEl.playsInline = true;
+      videoEl.preload = 'metadata';
+      videoEl.src = objUrl;
+      imgLightboxCustom.appendChild(videoEl);
+      imgLightboxOpenBtn.href = objUrl;
+      imgLightboxOpenBtn.setAttribute('download', buildDownloadFilename(title, mimeType, 'mp4'));
+      imgLightboxOpenBtn.textContent = 'Download';
+      imgLightboxOpenBtn.style.display = 'inline-flex';
+      return true;
+    }
+
+    if (kind === 'audio') {
+      const card = document.createElement('div');
+      card.className = 'img-lightbox-card';
+      card.innerHTML = `
+        <span class="attach-file-badge">${escapeHtml(getAttachmentBadgeLabel({ kind, name: title }))}</span>
+        <div class="img-lightbox-card-name">${escapeHtml(title)}</div>
+        ${size > 0 ? `<div class="img-lightbox-card-meta">${escapeHtml(formatFileSizeShort(size))}</div>` : ''}
+      `;
+      const audioEl = document.createElement('audio');
+      audioEl.className = 'img-lightbox-audio';
+      audioEl.controls = true;
+      audioEl.preload = 'metadata';
+      audioEl.src = objUrl;
+      card.appendChild(audioEl);
+      imgLightboxCustom.appendChild(card);
+      imgLightboxOpenBtn.href = objUrl;
+      imgLightboxOpenBtn.setAttribute('download', buildDownloadFilename(title, mimeType, 'mp3'));
+      imgLightboxOpenBtn.textContent = 'Download';
+      imgLightboxOpenBtn.style.display = 'inline-flex';
+      return true;
+    }
+
+    // PDF or generic document viewer card
+    const card = document.createElement('div');
+    card.className = 'img-lightbox-card';
+    card.innerHTML = `
+      <span class="attach-file-badge">${escapeHtml(getAttachmentBadgeLabel({ kind, name: title }))}</span>
+      <div class="img-lightbox-card-name">${escapeHtml(title)}</div>
+      ${size > 0 ? `<div class="img-lightbox-card-meta">${escapeHtml(formatFileSizeShort(size))}</div>` : ''}
+    `;
+    const openPdfLink = document.createElement('a');
+    openPdfLink.className = 'img-lightbox-btn';
+    openPdfLink.href = objUrl;
+    openPdfLink.target = '_blank';
+    openPdfLink.rel = 'noopener noreferrer';
+    openPdfLink.textContent = kind === 'pdf' ? 'Open PDF ↗' : 'Open File ↗';
+    card.appendChild(openPdfLink);
+    imgLightboxCustom.appendChild(card);
+
+    imgLightboxOpenBtn.href = objUrl;
+    imgLightboxOpenBtn.setAttribute('download', buildDownloadFilename(title, mimeType, kind === 'pdf' ? 'pdf' : 'bin'));
+    imgLightboxOpenBtn.textContent = 'Download';
+    imgLightboxOpenBtn.style.display = 'inline-flex';
+    return true;
+  }
+
   function closeImageLightbox() {
+    lightboxReqSeq += 1;
     imgLightboxEl.classList.remove('open');
-    imgLightboxImg.removeAttribute('src');
+    cleanupLightboxResources();
+  }
+
+  if (imgLightboxCopyBtn) {
+    imgLightboxCopyBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      if (!lightboxCopyText) return;
+      copyWithTrack(lightboxCopyText);
+      imgLightboxCopyBtn.textContent = 'Copied';
+      setTimeout(() => {
+        if (imgLightboxCopyBtn && !imgLightboxCopyBtn.hidden) {
+          imgLightboxCopyBtn.textContent = 'Copy';
+        }
+      }, 1100);
+    });
   }
 
   imgLightboxCloseBtn.addEventListener('click', closeImageLightbox);
   imgLightboxEl.addEventListener('click', (e) => {
-    if (e.target === imgLightboxEl) closeImageLightbox();
+    if (e.target === imgLightboxEl || e.target === document.getElementById('imgLightboxBody')) {
+      closeImageLightbox();
+    }
   });
 
   function formatFileSizeShort(bytes) {
@@ -512,53 +862,63 @@
     return (extMatch && VIDEO_EXT_MIME[extMatch[1]]) || 'video/mp4';
   }
 
-  function normalizeDataUrlMime(dataUrl, targetMime) {
-    const raw = String(dataUrl || '');
-    const commaIdx = raw.indexOf(',');
-    if (commaIdx === -1) return raw;
-    return `data:${targetMime};base64,${raw.slice(commaIdx + 1)}`;
-  }
-
-  function readFileAsDataUrl(file) {
+  function compressImageFileToBlob(file, maxSide = 1536, quality = 0.84) {
     return new Promise((resolve, reject) => {
-      const reader = new FileReader();
-      reader.onload = () => resolve(String(reader.result || ''));
-      reader.onerror = () => reject(new Error('Failed to read file'));
-      reader.readAsDataURL(file);
-    });
-  }
-
-  function compressImageFileToDataUrl(file, maxSide = 1536, quality = 0.84) {
-    return new Promise((resolve, reject) => {
-      if (file.type === 'image/gif' || file.type === 'image/svg+xml') {
-        readFileAsDataUrl(file).then(resolve, reject);
+      const rawMime = (file.type || '').toLowerCase();
+      if (rawMime === 'image/gif' || rawMime === 'image/svg+xml') {
+        const measure = APP.media && typeof APP.media.measureImageDimensions === 'function'
+          ? APP.media.measureImageDimensions(file)
+          : Promise.resolve({ w: 0, h: 0 });
+        measure.then((dims) => {
+          resolve({
+            blob: file,
+            mimeType: rawMime || 'image/gif',
+            w: dims.w || 0,
+            h: dims.h || 0
+          });
+        }, reject);
         return;
       }
+
       const objUrl = URL.createObjectURL(file);
       const img = new Image();
       img.onload = () => {
         try {
-          let w = img.naturalWidth || img.width || 1;
-          let h = img.naturalHeight || img.height || 1;
-          const scale = Math.min(1, maxSide / Math.max(w, h));
-          const tw = Math.max(1, Math.round(w * scale));
-          const th = Math.max(1, Math.round(h * scale));
+          const nw = img.naturalWidth || img.width || 1;
+          const nh = img.naturalHeight || img.height || 1;
+          const scale = Math.min(1, maxSide / Math.max(nw, nh));
+          const tw = Math.max(1, Math.round(nw * scale));
+          const th = Math.max(1, Math.round(nh * scale));
           const canvas = document.createElement('canvas');
           canvas.width = tw;
           canvas.height = th;
           const ctx = canvas.getContext('2d');
           ctx.drawImage(img, 0, 0, tw, th);
-          const dataUrl = canvas.toDataURL('image/jpeg', quality);
           URL.revokeObjectURL(objUrl);
-          resolve({ dataUrl, mimeType: 'image/jpeg' });
+
+          if (typeof canvas.toBlob === 'function') {
+            canvas.toBlob((outBlob) => {
+              if (outBlob) {
+                resolve({ blob: outBlob, mimeType: 'image/jpeg', w: tw, h: th });
+              } else {
+                const du = canvas.toDataURL('image/jpeg', quality);
+                const parsed = APP.media ? APP.media.dataUrlToBlob(du, 'image/jpeg') : null;
+                resolve({ blob: parsed ? parsed.blob : file, mimeType: 'image/jpeg', w: tw, h: th });
+              }
+            }, 'image/jpeg', quality);
+          } else {
+            const du = canvas.toDataURL('image/jpeg', quality);
+            const parsed = APP.media ? APP.media.dataUrlToBlob(du, 'image/jpeg') : null;
+            resolve({ blob: parsed ? parsed.blob : file, mimeType: 'image/jpeg', w: tw, h: th });
+          }
         } catch (_) {
-          URL.revokeObjectURL(objUrl);
-          readFileAsDataUrl(file).then((du) => resolve({ dataUrl: du, mimeType: file.type || 'image/jpeg' }), reject);
+          try { URL.revokeObjectURL(objUrl); } catch (__) {}
+          resolve({ blob: file, mimeType: rawMime || 'image/jpeg', w: 0, h: 0 });
         }
       };
       img.onerror = () => {
-        URL.revokeObjectURL(objUrl);
-        readFileAsDataUrl(file).then((du) => resolve({ dataUrl: du, mimeType: file.type || 'image/jpeg' }), reject);
+        try { URL.revokeObjectURL(objUrl); } catch (_) {}
+        resolve({ blob: file, mimeType: rawMime || 'image/jpeg', w: 0, h: 0 });
       };
       img.src = objUrl;
     });
@@ -568,9 +928,350 @@
     if (att.kind === 'pdf') return 'PDF';
     const m = String(att.name || '').match(/\.([a-z0-9]{1,5})$/i);
     if (m) return m[1].toUpperCase();
+    if (att.kind === 'image') return 'IMG';
     if (att.kind === 'audio') return 'AUD';
     if (att.kind === 'video') return 'VID';
     return 'TXT';
+  }
+
+  /* =========================================================================
+     LAZY IMAGE OBSERVER & ASPECT-PRESERVING PLACEHOLDER BUILDERS
+     ========================================================================= */
+  let feedMediaObserver = null;
+  let previewMediaObserver = null;
+
+  function renderMissingImagePlaceholder(boxEl, info) {
+    if (!boxEl) return;
+    boxEl.classList.add('is-missing');
+    boxEl.innerHTML = '';
+    const inner = document.createElement('div');
+    inner.className = 'media-missing-inner';
+    const ico = document.createElement('span');
+    ico.className = 'media-missing-ico';
+    ico.innerHTML = ICONS.mediaImage || '';
+    const nameEl = document.createElement('div');
+    nameEl.className = 'media-missing-name';
+    nameEl.textContent = info.name || 'Image';
+    const metaEl = document.createElement('div');
+    metaEl.className = 'media-missing-meta';
+    const parts = [getAttachmentBadgeLabel({ kind: 'image', name: info.name })];
+    if (info.size > 0) parts.push(formatFileSizeShort(info.size));
+    parts.push('Removed');
+    metaEl.textContent = parts.join(' · ');
+    inner.appendChild(ico);
+    inner.appendChild(nameEl);
+    inner.appendChild(metaEl);
+    boxEl.appendChild(inner);
+  }
+
+  function loadLazyImageEl(imgEl) {
+    if (!imgEl || !imgEl.isConnected) return;
+    const mediaId = imgEl.dataset.lazyMediaId;
+    if (!mediaId) return;
+    imgEl.dataset.lazyVisible = '1';
+
+    if (!APP.media || (APP.media.isReady && APP.media.isReady() && !APP.media.has(mediaId))) {
+      const box = imgEl.closest('.msg-att-img-box, .ai-img-box');
+      if (box) {
+        renderMissingImagePlaceholder(box, {
+          name: imgEl.dataset.mediaName || imgEl.alt || 'Image',
+          size: Number(imgEl.dataset.mediaSize) || 0
+        });
+      }
+      return;
+    }
+
+    if (imgEl.getAttribute('src')) return;
+    const loadToken = String(Date.now() + Math.random());
+    imgEl.dataset.lazyToken = loadToken;
+
+    APP.media.acquireUrl(mediaId).then((url) => {
+      if (!imgEl.isConnected || imgEl.dataset.lazyVisible !== '1' || imgEl.dataset.lazyToken !== loadToken) return;
+      if (!url) {
+        const box = imgEl.closest('.msg-att-img-box, .ai-img-box');
+        if (box) {
+          renderMissingImagePlaceholder(box, {
+            name: imgEl.dataset.mediaName || imgEl.alt || 'Image',
+            size: Number(imgEl.dataset.mediaSize) || 0
+          });
+        }
+        return;
+      }
+      imgEl.src = url;
+      if (typeof imgEl.decode === 'function') {
+        imgEl.decode().catch(() => {});
+      }
+    }).catch(() => {});
+  }
+
+  function unloadLazyImageEl(imgEl) {
+    if (!imgEl) return;
+    imgEl.dataset.lazyVisible = '0';
+    imgEl.dataset.lazyToken = '';
+    if (imgEl.getAttribute('src')) {
+      imgEl.removeAttribute('src');
+    }
+  }
+
+  function createContainerMediaObserver(rootEl, rootMargin) {
+    if (typeof IntersectionObserver !== 'function' || !rootEl) return null;
+    return new IntersectionObserver((entries) => {
+      for (let i = 0; i < entries.length; i++) {
+        const entry = entries[i];
+        const imgEl = entry.target;
+        if (entry.isIntersecting) {
+          loadLazyImageEl(imgEl);
+        } else {
+          unloadLazyImageEl(imgEl);
+        }
+      }
+    }, {
+      root: rootEl,
+      rootMargin: rootMargin || '400px 0px',
+      threshold: 0.01
+    });
+  }
+
+  function observeLazyImagesInContainer(containerEl, isPreview) {
+    if (!containerEl) return;
+    if (isPreview) {
+      if (previewMediaObserver) previewMediaObserver.disconnect();
+      previewMediaObserver = createContainerMediaObserver(containerEl, '300px 0px');
+    } else {
+      if (feedMediaObserver) feedMediaObserver.disconnect();
+      feedMediaObserver = createContainerMediaObserver(containerEl, '400px 0px');
+    }
+    const obs = isPreview ? previewMediaObserver : feedMediaObserver;
+    const imgs = containerEl.querySelectorAll('img[data-lazy-media-id]');
+    imgs.forEach((imgEl) => {
+      if (obs) {
+        obs.observe(imgEl);
+      } else {
+        loadLazyImageEl(imgEl);
+      }
+    });
+  }
+
+  function unloadMediaInContainer(containerEl, isPreview) {
+    if (isPreview && previewMediaObserver) {
+      previewMediaObserver.disconnect();
+    } else if (!isPreview && feedMediaObserver) {
+      feedMediaObserver.disconnect();
+    }
+    if (!containerEl) return;
+    containerEl.querySelectorAll('img[data-lazy-media-id]').forEach((imgEl) => {
+      unloadLazyImageEl(imgEl);
+    });
+    containerEl.querySelectorAll('audio[data-lazy-media-id], video[data-lazy-media-id]').forEach((mediaEl) => {
+      try { mediaEl.pause(); } catch (_) {}
+      try { mediaEl.removeAttribute('src'); mediaEl.load(); } catch (_) {}
+      const card = mediaEl.closest('.msg-att-media-card');
+      const playBtn = card ? card.querySelector('.msg-att-lazy-btn') : null;
+      mediaEl.remove();
+      if (playBtn) playBtn.hidden = false;
+    });
+  }
+
+  function unloadMediaForBackground() {
+    if (imgLightboxEl && imgLightboxEl.classList.contains('open') && lightboxActiveMediaId) {
+      closeImageLightbox();
+    }
+    unloadMediaInContainer(chatFeed, false);
+    if (chatPreviewFeed) unloadMediaInContainer(chatPreviewFeed, true);
+  }
+
+  function rehydrateVisibleMedia() {
+    if (chatFeed) observeLazyImagesInContainer(chatFeed, false);
+    if (isPreviewOpen() && chatPreviewFeed) {
+      observeLazyImagesInContainer(chatPreviewFeed, true);
+    }
+  }
+
+  function computeImageBoxVars(w, h, isAiImage) {
+    const nw = Number(w) || 0;
+    const nh = Number(h) || 0;
+    if (nw > 0 && nh > 0) {
+      if (isAiImage) {
+        return { ar: `${nw} / ${nh}`, widthPx: Math.min(nw, 358) };
+      }
+      const scale = Math.min(220 / nw, 220 / nh, 1);
+      const dispW = Math.max(96, Math.min(220, Math.round(nw * scale)));
+      return { ar: `${nw} / ${nh}`, widthPx: dispW };
+    }
+    return isAiImage ? { ar: '4 / 3', widthPx: 320 } : { ar: '4 / 3', widthPx: 196 };
+  }
+
+  function isMediaAvailable(mediaId, fallbackDirect) {
+    if (mediaId) {
+      if (APP.media && typeof APP.media.isReady === 'function' && APP.media.isReady()) {
+        return APP.media.has(mediaId);
+      }
+      return true;
+    }
+    return Boolean(fallbackDirect);
+  }
+
+  function buildAttachmentElement(att) {
+    if (!att) return null;
+    const kind = att.kind || 'text';
+    const name = att.name || (kind === 'image' ? 'Photo' : 'File');
+    const size = Number(att.size) || 0;
+    const mediaId = att.mediaId || '';
+    const hasDirect = kind === 'text'
+      ? (typeof att.textContent === 'string' && att.textContent.length > 0)
+      : (typeof att.dataUrl === 'string' && att.dataUrl.length > 0);
+    const available = isMediaAvailable(mediaId, hasDirect);
+
+    if (kind === 'image') {
+      const box = document.createElement('div');
+      box.className = 'msg-att-img-box';
+      const { ar, widthPx } = computeImageBoxVars(att.w, att.h, false);
+      box.style.setProperty('--media-ar', ar);
+      box.style.setProperty('--media-w', `${widthPx}px`);
+
+      if (!available) {
+        renderMissingImagePlaceholder(box, { name, size });
+        return box;
+      }
+
+      const img = document.createElement('img');
+      img.className = 'msg-att-img';
+      img.alt = name;
+      img.decoding = 'async';
+      img.dataset.mediaName = name;
+      img.dataset.mediaSize = String(size);
+      img.dataset.mediaMime = att.mimeType || 'image/jpeg';
+
+      if (mediaId) {
+        img.dataset.lazyMediaId = mediaId;
+        img.dataset.lightboxMediaId = mediaId;
+        img.dataset.lightboxTitle = name;
+      } else {
+        img.src = att.dataUrl;
+        img.loading = 'lazy';
+        img.dataset.lightboxSrc = att.dataUrl;
+        img.dataset.lightboxTitle = name;
+      }
+      box.appendChild(img);
+      return box;
+    }
+
+    if (kind === 'audio' || kind === 'video') {
+      const mediaCard = document.createElement('div');
+      mediaCard.className = `msg-att-media-card${available ? '' : ' is-missing'}`;
+      const sizeParts = [];
+      if (size > 0) sizeParts.push(formatFileSizeShort(size));
+      if (!available) sizeParts.push('Removed');
+      const sizeHtml = sizeParts.length > 0
+        ? `<span class="msg-att-media-size">${escapeHtml(sizeParts.join(' · '))}</span>`
+        : '';
+      mediaCard.innerHTML = `<div class="msg-att-media-head"><span class="attach-file-badge">${escapeHtml(getAttachmentBadgeLabel(att))}</span><span class="msg-att-chip-name">${escapeHtml(name)}</span>${sizeHtml}</div>`;
+
+      if (available) {
+        const playBtn = document.createElement('button');
+        playBtn.type = 'button';
+        playBtn.className = 'msg-att-lazy-btn';
+        playBtn.textContent = kind === 'video' ? '▶ Open video' : '▶ Load audio';
+        playBtn.addEventListener('click', async (e) => {
+          e.stopPropagation();
+          if (state.micState !== 'idle') return;
+          if (kind === 'video') {
+            openMediaViewer(att);
+            return;
+          }
+          let srcUrl = att.dataUrl || '';
+          if (mediaId && APP.media) {
+            playBtn.textContent = 'Loading…';
+            playBtn.disabled = true;
+            srcUrl = await APP.media.acquireUrl(mediaId);
+            playBtn.disabled = false;
+            if (!srcUrl) {
+              playBtn.textContent = 'Removed';
+              mediaCard.classList.add('is-missing');
+              return;
+            }
+          }
+          playBtn.hidden = true;
+          const audioEl = document.createElement('audio');
+          audioEl.className = 'msg-att-audio';
+          audioEl.controls = true;
+          audioEl.preload = 'metadata';
+          if (mediaId) audioEl.dataset.lazyMediaId = mediaId;
+          audioEl.src = srcUrl;
+          mediaCard.appendChild(audioEl);
+          try { audioEl.play(); } catch (_) {}
+        });
+        mediaCard.appendChild(playBtn);
+      }
+      return mediaCard;
+    }
+
+    // Documents (PDF, text, other)
+    const chip = document.createElement('div');
+    chip.className = `msg-att-chip${available ? ' is-clickable' : ' is-missing'}`;
+    const metaParts = [];
+    if (size > 0) metaParts.push(formatFileSizeShort(size));
+    if (!available) metaParts.push('Removed');
+    const metaHtml = metaParts.length > 0
+      ? `<span class="msg-att-media-size">${escapeHtml(metaParts.join(' · '))}</span>`
+      : '';
+    chip.innerHTML = `<span class="attach-file-badge">${escapeHtml(getAttachmentBadgeLabel(att))}</span><span class="msg-att-chip-name">${escapeHtml(name)}</span>${metaHtml}`;
+    if (available) {
+      chip.setAttribute('role', 'button');
+      chip.tabIndex = 0;
+      chip.addEventListener('click', (e) => {
+        if (state.micState !== 'idle' || chip.closest('.msg-collapsible.is-collapsed')) return;
+        e.stopPropagation();
+        openMediaViewer(att);
+      });
+    }
+    return chip;
+  }
+
+  function buildAiImageElement(im) {
+    if (!im) return null;
+    const alt = im.alt || 'Image';
+    const mediaId = im.mediaId || '';
+    const size = Number(im.size) || 0;
+
+    if (mediaId) {
+      const box = document.createElement('div');
+      box.className = 'ai-img-box';
+      const { ar, widthPx } = computeImageBoxVars(im.w, im.h, true);
+      box.style.setProperty('--media-ar', ar);
+      box.style.setProperty('--media-w', `${widthPx}px`);
+
+      if (!isMediaAvailable(mediaId, false)) {
+        renderMissingImagePlaceholder(box, { name: alt, size });
+        return box;
+      }
+
+      const imgEl = document.createElement('img');
+      imgEl.className = 'ai-img-el';
+      imgEl.alt = alt;
+      imgEl.decoding = 'async';
+      imgEl.dataset.lazyMediaId = mediaId;
+      imgEl.dataset.lightboxMediaId = mediaId;
+      imgEl.dataset.lightboxTitle = alt;
+      imgEl.dataset.mediaName = alt;
+      imgEl.dataset.mediaSize = String(size);
+      imgEl.dataset.mediaMime = im.mimeType || 'image/png';
+      box.appendChild(imgEl);
+      return box;
+    }
+
+    if (!im.url || !isSafeRenderImageUrl(im.url)) return null;
+    const imgEl = document.createElement('img');
+    imgEl.className = 'ai-img-el';
+    imgEl.src = im.url;
+    imgEl.alt = alt;
+    imgEl.loading = 'lazy';
+    imgEl.decoding = 'async';
+    imgEl.referrerPolicy = 'no-referrer';
+    imgEl.dataset.lightboxSrc = im.url;
+    imgEl.dataset.lightboxTitle = alt;
+    imgEl.dataset.fallbackUrl = im.url;
+    return imgEl;
   }
 
   function renderAttachTray() {
@@ -585,9 +1286,15 @@
       if (att.kind === 'image') {
         const img = document.createElement('img');
         img.className = 'attach-item-thumb';
-        img.src = att.dataUrl;
         img.alt = att.name || 'Photo';
-        img.addEventListener('click', () => openImageLightbox(att.dataUrl, att.name || 'Photo'));
+        if (att.mediaId && APP.media) {
+          APP.media.acquireUrl(att.mediaId).then((url) => {
+            if (url && img.isConnected) img.src = url;
+          }).catch(() => {});
+        } else if (att.dataUrl) {
+          img.src = att.dataUrl;
+        }
+        img.addEventListener('click', () => openMediaViewer(att));
         card.appendChild(img);
       } else {
         const badge = document.createElement('span');
@@ -599,6 +1306,8 @@
         meta.className = 'attach-file-meta';
         meta.innerHTML = `<span class="attach-file-name">${escapeHtml(att.name || 'File')}</span><span class="attach-file-size">${escapeHtml(formatFileSizeShort(att.size))}</span>`;
         card.appendChild(meta);
+        card.style.cursor = 'pointer';
+        card.addEventListener('click', () => openMediaViewer(att));
       }
 
       const rmBtn = document.createElement('button');
@@ -613,6 +1322,9 @@
         renderAttachTray();
         if (APP.ui) APP.ui.syncSendButton();
         if (APP.ui) APP.ui.syncFloatingPanelsPosition();
+        if (att.mediaId && APP.media && typeof APP.media.gcUnused === 'function') {
+          APP.media.gcUnused({ silent: true });
+        }
       });
       card.appendChild(rmBtn);
       attachTrayEl.appendChild(card);
@@ -661,16 +1373,23 @@
 
       try {
         if (isImage) {
-          const res = await compressImageFileToDataUrl(file);
-          const dataUrl = typeof res === 'string' ? res : res.dataUrl;
-          const outMime = typeof res === 'string' ? (mime || 'image/jpeg') : res.mimeType;
+          const res = await compressImageFileToBlob(file);
+          const saved = APP.media
+            ? await APP.media.putBlob(res.blob, { mimeType: res.mimeType, w: res.w, h: res.h })
+            : null;
+          if (!saved || !saved.mediaId) {
+            showToast(`Failed to store ${name}`);
+            continue;
+          }
           state.pendingAttachments.push({
             id: 'att-' + Date.now() + '-' + Math.floor(Math.random() * 10000),
+            mediaId: saved.mediaId,
             kind: 'image',
             name,
-            mimeType: outMime,
-            size: file.size,
-            dataUrl
+            mimeType: saved.mimeType || res.mimeType,
+            size: saved.size || res.blob.size || file.size,
+            w: saved.w || res.w || undefined,
+            h: saved.h || res.h || undefined
           });
           added += 1;
         } else if (isPdf) {
@@ -678,14 +1397,20 @@
             showToast(`${name}: PDF exceeds 10 MB`);
             continue;
           }
-          const dataUrl = await readFileAsDataUrl(file);
+          const saved = APP.media
+            ? await APP.media.putBlob(file, { mimeType: 'application/pdf' })
+            : null;
+          if (!saved || !saved.mediaId) {
+            showToast(`Failed to store ${name}`);
+            continue;
+          }
           state.pendingAttachments.push({
             id: 'att-' + Date.now() + '-' + Math.floor(Math.random() * 10000),
+            mediaId: saved.mediaId,
             kind: 'pdf',
             name,
             mimeType: 'application/pdf',
-            size: file.size,
-            dataUrl
+            size: saved.size || file.size
           });
           added += 1;
         } else if (isAudio) {
@@ -694,14 +1419,20 @@
             continue;
           }
           const resolvedMime = resolveAudioMime(mime, name);
-          const rawDataUrl = await readFileAsDataUrl(file);
+          const saved = APP.media
+            ? await APP.media.putBlob(file, { mimeType: resolvedMime })
+            : null;
+          if (!saved || !saved.mediaId) {
+            showToast(`Failed to store ${name}`);
+            continue;
+          }
           state.pendingAttachments.push({
             id: 'att-' + Date.now() + '-' + Math.floor(Math.random() * 10000),
+            mediaId: saved.mediaId,
             kind: 'audio',
             name,
             mimeType: resolvedMime,
-            size: file.size,
-            dataUrl: normalizeDataUrlMime(rawDataUrl, resolvedMime)
+            size: saved.size || file.size
           });
           added += 1;
         } else if (isVideo) {
@@ -710,14 +1441,20 @@
             continue;
           }
           const resolvedMime = resolveVideoMime(mime, name);
-          const rawDataUrl = await readFileAsDataUrl(file);
+          const saved = APP.media
+            ? await APP.media.putBlob(file, { mimeType: resolvedMime })
+            : null;
+          if (!saved || !saved.mediaId) {
+            showToast(`Failed to store ${name}`);
+            continue;
+          }
           state.pendingAttachments.push({
             id: 'att-' + Date.now() + '-' + Math.floor(Math.random() * 10000),
+            mediaId: saved.mediaId,
             kind: 'video',
             name,
             mimeType: resolvedMime,
-            size: file.size,
-            dataUrl: normalizeDataUrlMime(rawDataUrl, resolvedMime)
+            size: saved.size || file.size
           });
           added += 1;
         } else if (isKnownText || file.size <= 1.5 * 1024 * 1024) {
@@ -731,13 +1468,21 @@
           if (clipped.length > MAX_TEXT_FILE_CHARS) {
             clipped = clipped.slice(0, MAX_TEXT_FILE_CHARS) + '\n\n[...file truncated at 180k character limit...]';
           }
+          const textMime = mime || 'text/plain;charset=utf-8';
+          const saved = APP.media
+            ? await APP.media.putText(clipped, { mimeType: textMime })
+            : null;
+          if (!saved || !saved.mediaId) {
+            showToast(`Failed to store ${name}`);
+            continue;
+          }
           state.pendingAttachments.push({
             id: 'att-' + Date.now() + '-' + Math.floor(Math.random() * 10000),
+            mediaId: saved.mediaId,
             kind: 'text',
             name,
-            mimeType: mime || 'text/plain',
-            size: file.size,
-            textContent: clipped
+            mimeType: textMime,
+            size: saved.size || file.size
           });
           added += 1;
         } else {
@@ -1071,6 +1816,19 @@
 
   // Event delegation for Copy buttons & fullscreen image Lightbox inside chatFeed
   chatFeed.addEventListener('click', (e) => {
+    const lbMediaTarget = e.target && e.target.closest ? e.target.closest('[data-lightbox-media-id]') : null;
+    if (lbMediaTarget && state.micState === 'idle' && !lbMediaTarget.closest('.msg-collapsible.is-collapsed')) {
+      e.stopPropagation();
+      openMediaViewer({
+        mediaId: lbMediaTarget.dataset.lightboxMediaId,
+        kind: 'image',
+        name: lbMediaTarget.dataset.lightboxTitle || lbMediaTarget.getAttribute('alt') || 'Image',
+        mimeType: lbMediaTarget.dataset.mediaMime || 'image/jpeg',
+        size: Number(lbMediaTarget.dataset.mediaSize) || 0
+      });
+      return;
+    }
+
     const lbTarget = e.target && e.target.closest ? e.target.closest('[data-lightbox-src]') : null;
     if (lbTarget && state.micState === 'idle' && !lbTarget.closest('.msg-collapsible.is-collapsed')) {
       // If wrapped inside an <a> link, let normal link navigation happen unless direct image
@@ -1159,7 +1917,7 @@
   }
 
   const COLLAPSE_LOWER_SHIFT_THRESHOLD_RATIO = 0.15;
-  const ATOMIC_COLLAPSE_SELECTOR = 'img, video, audio, .msg-att-chip, .msg-att-media-card, .ai-citation-chip, .md-img-fallback, .code-block-head';
+  const ATOMIC_COLLAPSE_SELECTOR = 'img, video, audio, .msg-att-img-box, .ai-img-box, .msg-att-chip, .msg-att-media-card, .ai-citation-chip, .md-img-fallback, .code-block-head';
   let sharedMeasureRange = null;
 
   function getMsgLineHeightPx(collapsible) {
@@ -1672,19 +2430,10 @@
         if (imgGrid.childElementCount !== msg.images.length) {
           imgGrid.innerHTML = '';
           msg.images.forEach((im) => {
-            if (!im || !im.url || !isSafeRenderImageUrl(im.url)) return;
-            const imgEl = document.createElement('img');
-            imgEl.className = 'ai-img-el';
-            imgEl.src = im.url;
-            imgEl.alt = im.alt || 'Image';
-            imgEl.loading = 'lazy';
-            imgEl.decoding = 'async';
-            imgEl.referrerPolicy = 'no-referrer';
-            imgEl.dataset.lightboxSrc = im.url;
-            imgEl.dataset.lightboxTitle = im.alt || 'Image';
-            imgEl.dataset.fallbackUrl = im.url;
-            imgGrid.appendChild(imgEl);
+            const node = buildAiImageElement(im);
+            if (node) imgGrid.appendChild(node);
           });
+          observeLazyImagesInContainer(chatFeed, false);
         }
       }
 
@@ -2011,6 +2760,12 @@
     const chat = getActiveChat();
     const restoreScroll = Boolean(opts && opts.restoreScroll);
     const sameChat = Boolean(chat && lastRenderedChatId && lastRenderedChatId === chat.id);
+    if (!sameChat && lastRenderedChatId) {
+      unloadMediaInContainer(chatFeed, false);
+      if (APP.media && typeof APP.media.releaseAllUrls === 'function') {
+        APP.media.releaseAllUrls({ keepPinned: true });
+      }
+    }
     const prevScrollTop = sameChat ? chatFeed.scrollTop : 0;
 
     // Snapshot saved scroll BEFORE mutating DOM so intermediate events cannot corrupt it
@@ -2225,52 +2980,12 @@
             const attRow = document.createElement('div');
             attRow.className = `msg-attachments-row${!hasText ? ' only-attachments' : ''}`;
             msg.attachments.forEach((att) => {
-              if (!att) return;
-              if (att.kind === 'image' && att.dataUrl) {
-                const img = document.createElement('img');
-                img.className = 'msg-att-img';
-                img.src = att.dataUrl;
-                img.alt = att.name || 'Photo';
-                img.loading = 'lazy';
-                img.dataset.lightboxSrc = att.dataUrl;
-                img.dataset.lightboxTitle = att.name || 'Photo';
-                attRow.appendChild(img);
-              } else if (att.kind === 'audio' && att.dataUrl) {
-                const mediaCard = document.createElement('div');
-                mediaCard.className = 'msg-att-media-card';
-                const sizeHtml = att.size ? `<span class="msg-att-media-size">${escapeHtml(formatFileSizeShort(att.size))}</span>` : '';
-                mediaCard.innerHTML = `<div class="msg-att-media-head"><span class="attach-file-badge">${escapeHtml(getAttachmentBadgeLabel(att))}</span><span class="msg-att-chip-name">${escapeHtml(att.name || 'Audio')}</span>${sizeHtml}</div>`;
-                const audioEl = document.createElement('audio');
-                audioEl.className = 'msg-att-audio';
-                audioEl.controls = true;
-                audioEl.preload = 'metadata';
-                audioEl.src = att.dataUrl;
-                mediaCard.appendChild(audioEl);
-                attRow.appendChild(mediaCard);
-              } else if (att.kind === 'video' && att.dataUrl) {
-                const mediaCard = document.createElement('div');
-                mediaCard.className = 'msg-att-media-card';
-                const videoEl = document.createElement('video');
-                videoEl.className = 'msg-att-video';
-                videoEl.controls = true;
-                videoEl.playsInline = true;
-                videoEl.preload = 'metadata';
-                videoEl.src = att.dataUrl;
-                mediaCard.appendChild(videoEl);
-                const head = document.createElement('div');
-                head.className = 'msg-att-media-head';
-                const sizeHtml = att.size ? `<span class="msg-att-media-size">${escapeHtml(formatFileSizeShort(att.size))}</span>` : '';
-                head.innerHTML = `<span class="attach-file-badge">${escapeHtml(getAttachmentBadgeLabel(att))}</span><span class="msg-att-chip-name">${escapeHtml(att.name || 'Video')}</span>${sizeHtml}`;
-                mediaCard.appendChild(head);
-                attRow.appendChild(mediaCard);
-              } else {
-                const chip = document.createElement('div');
-                chip.className = 'msg-att-chip';
-                chip.innerHTML = `<span class="attach-file-badge">${escapeHtml(getAttachmentBadgeLabel(att))}</span><span class="msg-att-chip-name">${escapeHtml(att.name || 'File')}</span>`;
-                attRow.appendChild(chip);
-              }
+              const node = buildAttachmentElement(att);
+              if (node) attRow.appendChild(node);
             });
-            userCollapsible.appendChild(attRow);
+            if (attRow.childElementCount > 0) {
+              userCollapsible.appendChild(attRow);
+            }
           }
 
           if (hasText) {
@@ -2337,7 +3052,7 @@
             if (
               e.target &&
               e.target.closest &&
-              e.target.closest('a, button, audio, video, input, textarea, [data-lightbox-src]')
+              e.target.closest('a, button, audio, video, input, textarea, [data-lightbox-src], [data-lightbox-media-id], .msg-att-chip.is-clickable')
             ) {
               return;
             }
@@ -2390,18 +3105,8 @@
             const imgGrid = document.createElement('div');
             imgGrid.className = 'ai-images-grid';
             msg.images.forEach((im) => {
-              if (!im || !im.url || !isSafeRenderImageUrl(im.url)) return;
-              const imgEl = document.createElement('img');
-              imgEl.className = 'ai-img-el';
-              imgEl.src = im.url;
-              imgEl.alt = im.alt || 'Image';
-              imgEl.loading = 'lazy';
-              imgEl.decoding = 'async';
-              imgEl.referrerPolicy = 'no-referrer';
-              imgEl.dataset.lightboxSrc = im.url;
-              imgEl.dataset.lightboxTitle = im.alt || 'Image';
-              imgEl.dataset.fallbackUrl = im.url;
-              imgGrid.appendChild(imgEl);
+              const node = buildAiImageElement(im);
+              if (node) imgGrid.appendChild(node);
             });
             if (imgGrid.childElementCount > 0) {
               aiCollapsible.appendChild(imgGrid);
@@ -2494,8 +3199,15 @@
             APP.tts.stop();
             aborted = true;
           }
+          const hadMedia = Boolean(
+            (Array.isArray(msg.attachments) && msg.attachments.some((a) => a && a.mediaId)) ||
+            (Array.isArray(msg.images) && msg.images.some((im) => im && im.mediaId))
+          );
           chat.messages = chat.messages.filter((m) => m.id !== msg.id);
           persistChat(chat);
+          if (hadMedia && APP.media && typeof APP.media.gcUnused === 'function') {
+            APP.media.gcUnused();
+          }
           renderFeed();
           if (aborted) showToast('Stopped · message deleted');
         };
@@ -2614,6 +3326,7 @@
 
     chatFeed.textContent = '';
     chatFeed.appendChild(frag);
+    observeLazyImagesInContainer(chatFeed, false);
     resyncAllCollapsedSnaps();
 
     if (state.micState !== 'idle') {
@@ -3446,8 +4159,15 @@
       }
     }
 
+    const hadMedia = Boolean(
+      (Array.isArray(removedMsg.attachments) && removedMsg.attachments.some((a) => a && a.mediaId)) ||
+      (Array.isArray(removedMsg.images) && removedMsg.images.some((im) => im && im.mediaId))
+    );
     chat.updatedAt = Date.now();
     persistChat(chat);
+    if (hadMedia && APP.media && typeof APP.media.gcUnused === 'function') {
+      APP.media.gcUnused();
+    }
 
     renderPreviewMessages(chat, { preserveScroll: true });
     if (isPreviewOpen() && !previewTouching) {
@@ -3667,52 +4387,12 @@
           const attRow = document.createElement('div');
           attRow.className = `msg-attachments-row${!hasText ? ' only-attachments' : ''}`;
           msg.attachments.forEach((att) => {
-            if (!att) return;
-            if (att.kind === 'image' && att.dataUrl) {
-              const img = document.createElement('img');
-              img.className = 'msg-att-img';
-              img.src = att.dataUrl;
-              img.alt = att.name || 'Photo';
-              img.loading = 'lazy';
-              img.dataset.lightboxSrc = att.dataUrl;
-              img.dataset.lightboxTitle = att.name || 'Photo';
-              attRow.appendChild(img);
-            } else if (att.kind === 'audio' && att.dataUrl) {
-              const mediaCard = document.createElement('div');
-              mediaCard.className = 'msg-att-media-card';
-              const sizeHtml = att.size ? `<span class="msg-att-media-size">${escapeHtml(formatFileSizeShort(att.size))}</span>` : '';
-              mediaCard.innerHTML = `<div class="msg-att-media-head"><span class="attach-file-badge">${escapeHtml(getAttachmentBadgeLabel(att))}</span><span class="msg-att-chip-name">${escapeHtml(att.name || 'Audio')}</span>${sizeHtml}</div>`;
-              const audioEl = document.createElement('audio');
-              audioEl.className = 'msg-att-audio';
-              audioEl.controls = true;
-              audioEl.preload = 'metadata';
-              audioEl.src = att.dataUrl;
-              mediaCard.appendChild(audioEl);
-              attRow.appendChild(mediaCard);
-            } else if (att.kind === 'video' && att.dataUrl) {
-              const mediaCard = document.createElement('div');
-              mediaCard.className = 'msg-att-media-card';
-              const videoEl = document.createElement('video');
-              videoEl.className = 'msg-att-video';
-              videoEl.controls = true;
-              videoEl.playsInline = true;
-              videoEl.preload = 'metadata';
-              videoEl.src = att.dataUrl;
-              mediaCard.appendChild(videoEl);
-              const head = document.createElement('div');
-              head.className = 'msg-att-media-head';
-              const sizeHtml = att.size ? `<span class="msg-att-media-size">${escapeHtml(formatFileSizeShort(att.size))}</span>` : '';
-              head.innerHTML = `<span class="attach-file-badge">${escapeHtml(getAttachmentBadgeLabel(att))}</span><span class="msg-att-chip-name">${escapeHtml(att.name || 'Video')}</span>${sizeHtml}`;
-              mediaCard.appendChild(head);
-              attRow.appendChild(mediaCard);
-            } else {
-              const chip = document.createElement('div');
-              chip.className = 'msg-att-chip';
-              chip.innerHTML = `<span class="attach-file-badge">${escapeHtml(getAttachmentBadgeLabel(att))}</span><span class="msg-att-chip-name">${escapeHtml(att.name || 'File')}</span>`;
-              attRow.appendChild(chip);
-            }
+            const node = buildAttachmentElement(att);
+            if (node) attRow.appendChild(node);
           });
-          card.appendChild(attRow);
+          if (attRow.childElementCount > 0) {
+            card.appendChild(attRow);
+          }
         }
 
         if (hasText) {
@@ -3757,18 +4437,8 @@
             const imgGrid = document.createElement('div');
             imgGrid.className = 'ai-images-grid';
             msg.images.forEach((im) => {
-              if (!im || !im.url || !isSafeRenderImageUrl(im.url)) return;
-              const imgEl = document.createElement('img');
-              imgEl.className = 'ai-img-el';
-              imgEl.src = im.url;
-              imgEl.alt = im.alt || 'Image';
-              imgEl.loading = 'lazy';
-              imgEl.decoding = 'async';
-              imgEl.referrerPolicy = 'no-referrer';
-              imgEl.dataset.lightboxSrc = im.url;
-              imgEl.dataset.lightboxTitle = im.alt || 'Image';
-              imgEl.dataset.fallbackUrl = im.url;
-              imgGrid.appendChild(imgEl);
+              const node = buildAiImageElement(im);
+              if (node) imgGrid.appendChild(node);
             });
             if (imgGrid.childElementCount > 0) {
               block.appendChild(imgGrid);
@@ -3864,6 +4534,7 @@
 
     chatPreviewFeed.textContent = '';
     chatPreviewFeed.appendChild(frag);
+    observeLazyImagesInContainer(chatPreviewFeed, true);
 
     const maxScroll = Math.max(0, chatPreviewFeed.scrollHeight - chatPreviewFeed.clientHeight);
     if (forceScrollBottom) {
@@ -3910,6 +4581,7 @@
     previewChatId = null;
     previewTouching = false;
     cancelPreviewSnap();
+    if (chatPreviewFeed) unloadMediaInContainer(chatPreviewFeed, true);
     resetPreviewBottomPad();
     resetPreviewInput();
 
@@ -4278,6 +4950,19 @@
 
   if (chatPreviewFeed) {
     chatPreviewFeed.addEventListener('click', (e) => {
+      const lbMediaTarget = e.target && e.target.closest ? e.target.closest('[data-lightbox-media-id]') : null;
+      if (lbMediaTarget && state.micState === 'idle') {
+        e.stopPropagation();
+        openMediaViewer({
+          mediaId: lbMediaTarget.dataset.lightboxMediaId,
+          kind: 'image',
+          name: lbMediaTarget.dataset.lightboxTitle || lbMediaTarget.getAttribute('alt') || 'Image',
+          mimeType: lbMediaTarget.dataset.mediaMime || 'image/jpeg',
+          size: Number(lbMediaTarget.dataset.mediaSize) || 0
+        });
+        return;
+      }
+
       const lbTarget = e.target && e.target.closest ? e.target.closest('[data-lightbox-src]') : null;
       if (lbTarget && state.micState === 'idle') {
         if (!lbTarget.closest('a.md-link')) {
@@ -4318,6 +5003,19 @@
     }, true);
   }
 
+  if (bus && typeof bus.on === 'function') {
+    bus.on('media:changed', (ev) => {
+      if (!ev || !Array.isArray(ev.deletedIds) || ev.deletedIds.length === 0) return;
+      if (lightboxActiveMediaId && ev.deletedIds.includes(lightboxActiveMediaId)) {
+        closeImageLightbox();
+      }
+      renderFeed(false);
+      if (isPreviewOpen()) {
+        refreshPreview();
+      }
+    });
+  }
+
   APP.feed = {
     render: renderFeed,
     patchStreaming: patchStreamingMessageDOM,
@@ -4328,8 +5026,11 @@
     renderMarkdown: renderMarkdownToHtml,
     isSafeImageUrl: isSafeRenderImageUrl,
     openLightbox: openImageLightbox,
+    openMediaViewer,
     closeLightbox: closeImageLightbox,
     isLightboxOpen: () => Boolean(imgLightboxEl && imgLightboxEl.classList.contains('open')),
+    unloadMediaForBackground,
+    rehydrateVisibleMedia,
     openFilePicker: () => {
       attachFileInput.value = '';
       attachFileInput.click();

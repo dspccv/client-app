@@ -1515,7 +1515,7 @@
     popoverBackdrop.style.zIndex = '';
     popoverMenu.classList.remove('open', 'drop-up', 'gemini-model-menu', 'selector-menu', 'info-popover');
     popoverBackdrop.classList.remove('visible');
-    document.querySelectorAll('.gemini-model-trigger.open, .panel-select-btn.open, .audio-preset-btn.open, .audio-select-btn.open').forEach((el) => {
+    document.querySelectorAll('.gemini-model-trigger.open, .panel-select-btn.open, .audio-preset-btn.open, .audio-select-btn.open, .media-mgr-tool-btn.open').forEach((el) => {
       el.classList.remove('open');
     });
     document.querySelectorAll('.msg-icon-btn.info-open').forEach((el) => {
@@ -1930,6 +1930,92 @@
           closePopover();
           if (APP.drawer && typeof APP.drawer.handlePinModeSelect === 'function') {
             APP.drawer.handlePinModeSelect(nextMode);
+          }
+        });
+      });
+    }
+
+    if (type === 'mediaSort') {
+      anchorEl.classList.add('open');
+      popoverMenu.classList.add('selector-menu');
+      const curSort = (APP.drawer && typeof APP.drawer.getMediaSort === 'function')
+        ? APP.drawer.getMediaSort()
+        : 'newest';
+      const sortOpts = [
+        { id: 'newest', label: 'Newest' },
+        { id: 'oldest', label: 'Oldest' },
+        { id: 'largest', label: 'Largest' }
+      ];
+      let html = '<div class="mdd-list">';
+      sortOpts.forEach((opt) => {
+        const sel = curSort === opt.id ? 'selected' : '';
+        html += `
+          <button class="model-opt ${sel}" type="button" data-select-media-sort="${escapeHtml(opt.id)}">
+            <span>${escapeHtml(opt.label)}</span>
+            ${ICONS.mddCheck}
+          </button>`;
+      });
+      html += '</div>';
+      popoverMenu.innerHTML = html;
+      positionPopover(anchorEl, { align: 'left', dropUp: false, autoFlip: true, matchWidth: true });
+
+      popoverMenu.querySelectorAll('[data-select-media-sort]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const nextSort = btn.dataset.selectMediaSort || 'newest';
+          closePopover();
+          if (APP.drawer && typeof APP.drawer.setMediaSort === 'function') {
+            APP.drawer.setMediaSort(nextSort);
+          }
+        });
+      });
+    }
+
+    if (type === 'mediaSelect') {
+      anchorEl.classList.add('open');
+      popoverMenu.classList.add('selector-menu');
+      const presets = (APP.drawer && typeof APP.drawer.getMediaSelectPresets === 'function')
+        ? APP.drawer.getMediaSelectPresets()
+        : [];
+      const hasSel = Boolean(APP.drawer && typeof APP.drawer.hasMediaSelection === 'function' && APP.drawer.hasMediaSelection());
+      const fmtBytes = (APP.backup && typeof APP.backup.formatBytes === 'function')
+        ? APP.backup.formatBytes
+        : (b) => `${b} B`;
+
+      let html = '<div class="mdd-list">';
+      if (!Array.isArray(presets) || presets.length === 0) {
+        html += '<div class="mdd-status-row"><span>No files in folder</span></div>';
+      } else {
+        presets.forEach((p) => {
+          const cnt = Number(p.count) || 0;
+          const sz = Number(p.bytes) || 0;
+          const sub = cnt > 0 ? `${cnt} ${cnt === 1 ? 'file' : 'files'} · ${fmtBytes(sz)}` : '0 files';
+          const disAttr = cnt === 0 ? ' disabled style="opacity:0.42;pointer-events:none;"' : '';
+          html += `
+            <button class="model-opt has-sub" type="button" data-media-select-preset="${escapeHtml(p.id)}"${disAttr}>
+              <span class="model-opt-text">
+                <span class="model-opt-main">${escapeHtml(p.label)}</span>
+                <span class="model-opt-sub">${escapeHtml(sub)}</span>
+              </span>
+            </button>`;
+        });
+      }
+      if (hasSel) {
+        html += '<div class="ctx-sep" role="separator"></div>';
+        html += `
+          <button class="model-opt" type="button" data-media-select-preset="clear">
+            <span>Clear selection</span>
+          </button>`;
+      }
+      html += '</div>';
+      popoverMenu.innerHTML = html;
+      positionPopover(anchorEl, { align: 'right', dropUp: false, autoFlip: true, fixedWidth: 236 });
+
+      popoverMenu.querySelectorAll('[data-media-select-preset]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const pid = btn.dataset.mediaSelectPreset;
+          closePopover();
+          if (pid && APP.drawer && typeof APP.drawer.applyMediaSelectPreset === 'function') {
+            APP.drawer.applyMediaSelectPreset(pid);
           }
         });
       });
@@ -2565,7 +2651,11 @@
             APP.history.close();
           }
         } else if (APP.drawer && APP.drawer.isOpen && APP.drawer.isOpen()) {
-          APP.drawer.close();
+          if (typeof APP.drawer.hasMediaSelection === 'function' && APP.drawer.hasMediaSelection()) {
+            APP.drawer.clearMediaSelection();
+          } else {
+            APP.drawer.close();
+          }
         }
       }
     }

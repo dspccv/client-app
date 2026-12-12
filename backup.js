@@ -7,11 +7,12 @@
     buildSettingsSnapshot, persistSettings, readNavState, flushPendingPersistence,
     sanitizeChatForDB, sanitizeFolderForDB,
     clampAutoBackupIntervalMin, clampAutoBackupMaxFiles,
+    syncPinLockCacheFlag,
     showToast, formatAbsoluteChatDate, pluralChats, pluralFolders
   } = core;
 
   const BACKUP_SCHEMA = 'bossbucket-backup';
-  const BACKUP_VERSION = 1;
+  const BACKUP_VERSION = 2;
   const APP_VERSION = '1.10';
   const NAV_STORAGE_KEY = 'OpenRouterPWA_NavState_v1';
 
@@ -137,9 +138,24 @@
 
   /* =========================================================================
      STORAGE SCAN & ZERO-COPY CAP PLANNER (TEXT / DOCS / MEDIA / VOICE SAMPLES)
+     Respects per-category inclusion flags & deduplicates shared SHA-256 mediaIds.
      ========================================================================= */
+  function isMediaIdAlive(mediaId) {
+    if (!mediaId) return false;
+    if (APP.media && typeof APP.media.has === 'function') {
+      if (!APP.media.isReady || APP.media.isReady()) {
+        return APP.media.has(mediaId);
+      }
+    }
+    return true;
+  }
+
   function scanCurrentStorage(includeApiKeys) {
     const incKeys = includeApiKeys !== undefined ? Boolean(includeApiKeys) : (state.backupIncludeApiKeys !== false);
+    const incDocs = state.backupIncludeDocs !== false;
+    const incMedia = state.backupIncludeMedia !== false;
+    const incSamples = state.backupIncludeVoiceSamples !== false;
+
     const settingsSnap = buildSettingsSnapshot();
     if (!incKeys && settingsSnap.apiKeys) {
       settingsSnap.apiKeys = { openrouter: '', customUrl: '', elevenlabs: '' };
@@ -155,12 +171,14 @@
         if (!smp || typeof smp.dataUrl !== 'string' || !smp.dataUrl) return;
         const sz = estimateUtf8Bytes(smp.dataUrl);
         voiceSamplesBytes += sz;
-        trimCandidates.push({
-          tier: 3, // Last resort only if voice samples alone exceed cap
-          kind: 'voiceSample',
-          bytes: sz,
-          refKey: `vs:${scopeKey}:${sIdx}`
-        });
+        if (incSamples) {
+          trimCandidates.push({
+            tier: 3, // Last resort only if voice samples alone exceed cap
+            kind: 'voiceSample',
+            bytes: sz,
+            refKey: `vs:${scopeKey}:${sIdx}`
+          });
+        }
       });
     };
 
@@ -215,6 +233,9 @@
     let chatCount = 0;
     let messageCount = 0;
 
+    // Deduplicate content-addressed mediaIds so cloned chats never double-count storage
+    const seenMediaIds = new Map();
+
     const chats = Array.isArray(state.chats) ? state.chats : [];
     for (let ci = 0; ci < chats.length; ci++) {
       const chat = chats[ci];
@@ -250,6 +271,48 @@
             textBytes += 110 + estimateUtf8Bytes(att.name || '') + estimateUtf8Bytes(att.mimeType || '');
 
             const isMedia = MEDIA_KINDS.has(att.kind);
+
+            if (att.mediaId) {
+              if (!isMediaIdAlive(att.mediaId)) continue;
+              if (!seenMediaIds.has(att.mediaId)) {
+                const isTextDoc = att.kind === 'text';
+                const rawSize = Math.max(0, Number(att.size) || 0);
+                const encodedBytes = isTextDoc
+                  ? (rawSize + 96)
+                  : (Math.ceil((rawSize * 4) / 3) + 96);
+                const category = isMedia ? 'media' : 'docs';
+                seenMediaIds.set(att.mediaId, {
+                  category,
+                  isTextDoc,
+                  bytes: encodedBytes,
+                  mimeType: att.mimeType || ''
+                });
+                if (isMedia) {
+                  mediaBytes += encodedBytes;
+                  if (incMedia) {
+                    trimCandidates.push({
+                      tier: 1,
+                      kind: 'media',
+                      bytes: encodedBytes,
+                      refKey: `media:${att.mediaId}`
+                    });
+                  }
+                } else {
+                  docsBytes += encodedBytes;
+                  if (incDocs) {
+                    trimCandidates.push({
+                      tier: 2,
+                      kind: 'doc',
+                      bytes: encodedBytes,
+                      refKey: `media:${att.mediaId}`
+                    });
+                  }
+                }
+              }
+              continue;
+            }
+
+            // Legacy inline fallback (unmigrated attachment)
             const dataBytes = typeof att.dataUrl === 'string' ? estimateUtf8Bytes(att.dataUrl) : 0;
             const thumbBytes = typeof att.thumbUrl === 'string' ? estimateUtf8Bytes(att.thumbUrl) : 0;
             const textContentBytes = typeof att.textContent === 'string' ? estimateUtf8Bytes(att.textContent) : 0;
@@ -258,20 +321,24 @@
             if (payloadBytes > 0) {
               if (isMedia) {
                 mediaBytes += payloadBytes;
-                trimCandidates.push({
-                  tier: 1,
-                  kind: 'media',
-                  bytes: payloadBytes,
-                  refKey: `att:${chat.id}:${m.id}:${ai}`
-                });
+                if (incMedia) {
+                  trimCandidates.push({
+                    tier: 1,
+                    kind: 'media',
+                    bytes: payloadBytes,
+                    refKey: `att:${chat.id}:${m.id}:${ai}`
+                  });
+                }
               } else {
                 docsBytes += payloadBytes;
-                trimCandidates.push({
-                  tier: 2,
-                  kind: 'doc',
-                  bytes: payloadBytes,
-                  refKey: `att:${chat.id}:${m.id}:${ai}`
-                });
+                if (incDocs) {
+                  trimCandidates.push({
+                    tier: 2,
+                    kind: 'doc',
+                    bytes: payloadBytes,
+                    refKey: `att:${chat.id}:${m.id}:${ai}`
+                  });
+                }
               }
             }
           }
@@ -280,18 +347,44 @@
         if (Array.isArray(m.images)) {
           for (let ii = 0; ii < m.images.length; ii++) {
             const img = m.images[ii];
-            if (!img || typeof img.url !== 'string') continue;
-            const urlBytes = estimateUtf8Bytes(img.url);
-            if (/^data:/i.test(img.url)) {
-              mediaBytes += urlBytes;
-              trimCandidates.push({
-                tier: 1,
-                kind: 'media',
-                bytes: urlBytes,
-                refKey: `img:${chat.id}:${m.id}:${ii}`
-              });
-            } else {
-              textBytes += urlBytes + 32;
+            if (!img) continue;
+            if (img.mediaId) {
+              textBytes += 96;
+              if (!isMediaIdAlive(img.mediaId)) continue;
+              if (!seenMediaIds.has(img.mediaId)) {
+                const rawSize = Math.max(0, Number(img.size) || 0);
+                const encodedBytes = Math.ceil((rawSize * 4) / 3) + 96;
+                seenMediaIds.set(img.mediaId, {
+                  category: 'media',
+                  isTextDoc: false,
+                  bytes: encodedBytes,
+                  mimeType: img.mimeType || 'image/png'
+                });
+                mediaBytes += encodedBytes;
+                if (incMedia) {
+                  trimCandidates.push({
+                    tier: 1,
+                    kind: 'media',
+                    bytes: encodedBytes,
+                    refKey: `media:${img.mediaId}`
+                  });
+                }
+              }
+            } else if (typeof img.url === 'string') {
+              const urlBytes = estimateUtf8Bytes(img.url);
+              if (/^data:/i.test(img.url)) {
+                mediaBytes += urlBytes;
+                if (incMedia) {
+                  trimCandidates.push({
+                    tier: 1,
+                    kind: 'media',
+                    bytes: urlBytes,
+                    refKey: `img:${chat.id}:${m.id}:${ii}`
+                  });
+                }
+              } else {
+                textBytes += urlBytes + 32;
+              }
             }
           }
         }
@@ -299,15 +392,21 @@
     }
 
     const totalBytes = textBytes + docsBytes + mediaBytes + voiceSamplesBytes;
-    const overCap = totalBytes > SAFE_CAP_BYTES;
+    const activeBytes =
+      textBytes +
+      (incDocs ? docsBytes : 0) +
+      (incMedia ? mediaBytes : 0) +
+      (incSamples ? voiceSamplesBytes : 0);
+    const overCap = activeBytes > SAFE_CAP_BYTES;
 
-    // Plan deterministic trimming: tier 1 (chat media) -> tier 2 (docs) -> tier 3 (voice samples), largest first
+    // Plan deterministic trimming across INCLUDED categories only:
+    // tier 1 (chat media) -> tier 2 (docs) -> tier 3 (voice samples), largest first
     const trimSet = new Set();
     let trimmedMediaCount = 0;
     let trimmedDocCount = 0;
     let trimmedVoiceSampleCount = 0;
     let trimmedBytes = 0;
-    let estimatedFinalBytes = totalBytes;
+    let estimatedFinalBytes = activeBytes;
 
     if (overCap) {
       trimCandidates.sort((a, b) => {
@@ -331,12 +430,15 @@
       mediaBytes,
       voiceSamplesBytes,
       totalBytes,
+      activeBytes,
       safeCapBytes: SAFE_CAP_BYTES,
       overCap,
       chatCount,
       folderCount: foldersClean.length,
       messageCount,
       trimSet,
+      seenMediaIds,
+      includedFlags: { incKeys, incDocs, incMedia, incSamples },
       trimEstimate: {
         trimmedMediaCount,
         trimmedDocCount,
@@ -356,6 +458,7 @@
       mediaBytes: scan.mediaBytes,
       voiceSamplesBytes: scan.voiceSamplesBytes,
       totalBytes: scan.totalBytes,
+      activeBytes: scan.activeBytes,
       safeCapBytes: scan.safeCapBytes,
       overCap: scan.overCap,
       chatCount: scan.chatCount,
@@ -366,11 +469,13 @@
   }
 
   /* =========================================================================
-     BACKUP PAYLOAD BUILDER (SELECTIVE CLONE — NEVER MUTATES LIVE STATE)
+     BACKUP PAYLOAD BUILDER (ASYNC v2 WITH DEDUPLICATED `media` DICTIONARY)
+     Never mutates live APP.state.
      ========================================================================= */
-  function buildBackupPayload(includeApiKeys) {
+  async function buildBackupPayload(includeApiKeys) {
     const incKeys = includeApiKeys !== undefined ? Boolean(includeApiKeys) : (state.backupIncludeApiKeys !== false);
     const scan = scanCurrentStorage(incKeys);
+    const { incDocs, incMedia, incSamples } = scan.includedFlags;
     const trimSet = scan.trimSet;
 
     const settingsSnap = buildSettingsSnapshot();
@@ -379,18 +484,20 @@
       clonedSettings.apiKeys = { openrouter: '', customUrl: '', elevenlabs: '' };
     }
 
-    // Apply Tier 3 voice sample trims if ever needed
-    if (scan.trimEstimate.trimmedVoiceSampleCount > 0) {
+    // Apply category exclusion or Tier 3 voice sample trims
+    if (!incSamples || scan.trimEstimate.trimmedVoiceSampleCount > 0) {
       Object.keys(clonedSettings.voicePresets || {}).forEach((k) => {
         const vp = clonedSettings.voicePresets[k];
         if (vp && Array.isArray(vp.samples)) {
-          vp.samples = vp.samples.filter((_, idx) => !trimSet.has(`vs:p:${k}:${idx}`));
+          vp.samples = !incSamples
+            ? []
+            : vp.samples.filter((_, idx) => !trimSet.has(`vs:p:${k}:${idx}`));
         }
       });
       if (clonedSettings.voiceDraft && Array.isArray(clonedSettings.voiceDraft.samples)) {
-        clonedSettings.voiceDraft.samples = clonedSettings.voiceDraft.samples.filter(
-          (_, idx) => !trimSet.has(`vs:draft:${idx}`)
-        );
+        clonedSettings.voiceDraft.samples = !incSamples
+          ? []
+          : clonedSettings.voiceDraft.samples.filter((_, idx) => !trimSet.has(`vs:draft:${idx}`));
       }
     }
 
@@ -415,29 +522,51 @@
         if (Array.isArray(m.attachments) && m.attachments.length > 0) {
           msgCopy.attachments = m.attachments.map((att, ai) => {
             if (!att) return att;
+            const isMedia = MEDIA_KINDS.has(att.kind);
+            const catIncluded = isMedia ? incMedia : incDocs;
+
+            if (att.mediaId) {
+              const kept = catIncluded && !trimSet.has(`media:${att.mediaId}`) && isMediaIdAlive(att.mediaId);
+              const copy = Object.assign({}, att);
+              if (!kept) {
+                copy.offloaded = true;
+                if (trimSet.has(`media:${att.mediaId}`)) copy.backupTrimmed = true;
+              }
+              return copy;
+            }
+
             const key = `att:${chat.id}:${m.id}:${ai}`;
-            if (!trimSet.has(key)) {
+            if (catIncluded && !trimSet.has(key)) {
               return Object.assign({}, att);
             }
-            const trimmedAtt = {
+            return {
               id: att.id,
               name: att.name,
               kind: att.kind,
               mimeType: att.mimeType,
               size: att.size,
+              w: att.w,
+              h: att.h,
               offloaded: true,
               backupTrimmed: true
             };
-            return trimmedAtt;
           });
         }
 
         if (Array.isArray(m.images) && m.images.length > 0) {
           const keptImgs = [];
           for (let ii = 0; ii < m.images.length; ii++) {
-            const key = `img:${chat.id}:${m.id}:${ii}`;
-            if (!trimSet.has(key)) {
-              keptImgs.push(Object.assign({}, m.images[ii]));
+            const img = m.images[ii];
+            if (!img) continue;
+            if (img.mediaId) {
+              keptImgs.push(Object.assign({}, img));
+            } else if (typeof img.url === 'string' && /^data:/i.test(img.url)) {
+              const key = `img:${chat.id}:${m.id}:${ii}`;
+              if (incMedia && !trimSet.has(key)) {
+                keptImgs.push(Object.assign({}, img));
+              }
+            } else {
+              keptImgs.push(Object.assign({}, img));
             }
           }
           msgCopy.images = keptImgs.length > 0 ? keptImgs : undefined;
@@ -448,6 +577,34 @@
 
       base.messages = outMsgs;
       chatsOut.push(base);
+    }
+
+    // Serialize deduplicated media blobs from IndexedDB `media` store
+    const mediaOut = Object.create(null);
+    if (APP.media && typeof APP.media.getRecord === 'function') {
+      for (const [mediaId, info] of scan.seenMediaIds.entries()) {
+        const catIncluded = info.category === 'media' ? incMedia : incDocs;
+        if (!catIncluded || trimSet.has(`media:${mediaId}`)) continue;
+        const rec = await APP.media.getRecord(mediaId);
+        if (!rec || !rec.blob) continue;
+        if (info.isTextDoc) {
+          const textVal = await APP.media.blobToText(rec.blob);
+          mediaOut[mediaId] = {
+            mimeType: rec.mimeType || info.mimeType || 'text/plain;charset=utf-8',
+            text: textVal
+          };
+        } else {
+          const b64 = await APP.media.blobToBase64(rec.blob);
+          if (!b64) continue;
+          const entry = {
+            mimeType: rec.mimeType || info.mimeType || rec.blob.type || 'application/octet-stream',
+            base64: b64
+          };
+          if (rec.w) entry.w = rec.w;
+          if (rec.h) entry.h = rec.h;
+          mediaOut[mediaId] = entry;
+        }
+      }
     }
 
     const cutoff24h = Date.now() - 24 * 60 * 60 * 1000;
@@ -465,6 +622,7 @@
       settings: clonedSettings,
       folders: foldersClean,
       chats: chatsOut,
+      media: mediaOut,
       navState: readNavState(),
       usageLog: usage24h,
       rateLimitInfo: state.rateLimitInfo || null,
@@ -533,7 +691,7 @@
     backupBusy = true;
     try {
       flushPendingPersistence();
-      const { payload, meta } = buildBackupPayload(state.backupIncludeApiKeys !== false);
+      const { payload, meta } = await buildBackupPayload(state.backupIncludeApiKeys !== false);
       const jsonStr = JSON.stringify(payload);
       const packed = await compressJsonString(jsonStr);
 
@@ -600,7 +758,7 @@
     backupBusy = true;
     try {
       flushPendingPersistence();
-      const { payload, meta } = buildBackupPayload(state.backupIncludeApiKeys !== false);
+      const { payload, meta } = await buildBackupPayload(state.backupIncludeApiKeys !== false);
       const jsonStr = JSON.stringify(payload);
       const packed = await compressJsonString(jsonStr);
 
@@ -659,6 +817,7 @@
 
   /* =========================================================================
      RESTORE ENGINE (SNAPSHOT OR UPLOADED FILE -> CONFIRM -> FULL OVERWRITE)
+     Supports both v2 (`payload.media` dictionary) and legacy v1 inline payloads.
      ========================================================================= */
   function validateBackupPayload(parsed) {
     if (!parsed || typeof parsed !== 'object') {
@@ -690,9 +849,38 @@
     });
   }
 
+  async function writeRestoredMediaBulk(mediaDict) {
+    await idbClear('media');
+    if (!mediaDict || typeof mediaDict !== 'object' || !APP.media) return;
+    const keys = Object.keys(mediaDict);
+    for (let i = 0; i < keys.length; i++) {
+      const mediaId = keys[i];
+      const entry = mediaDict[mediaId];
+      if (!mediaId || !entry || typeof entry !== 'object') continue;
+      let blob = null;
+      const mimeType = String(entry.mimeType || 'application/octet-stream').trim();
+      if (typeof entry.text === 'string') {
+        blob = new Blob([entry.text], { type: mimeType || 'text/plain;charset=utf-8' });
+      } else if (typeof entry.base64 === 'string' && entry.base64) {
+        try {
+          blob = APP.media.base64ToBlob(entry.base64, mimeType);
+        } catch (_) {
+          blob = null;
+        }
+      }
+      if (!blob) continue;
+      await APP.media.putBlobWithId(mediaId, blob, {
+        mimeType,
+        w: entry.w,
+        h: entry.h
+      });
+    }
+  }
+
   async function applyBackupPayload(payload) {
     if (APP.tts && typeof APP.tts.stop === 'function') APP.tts.stop();
     if (APP.chat && typeof APP.chat.abort === 'function') APP.chat.abort(false, true);
+    if (APP.media && typeof APP.media.releaseAllUrls === 'function') APP.media.releaseAllUrls();
 
     const restoredSettings = JSON.parse(JSON.stringify(payload.settings));
     const includesKeys = payload.includesApiKeys !== false;
@@ -721,14 +909,19 @@
     const restoredUsageLog = (Array.isArray(payload.usageLog) ? payload.usageLog : [])
       .filter((e) => e && typeof e.ts === 'number' && e.ts >= cutoff24h);
 
-    // Clear ephemeral TTS cache & overwrite chats atomically
+    // Clear ephemeral TTS cache, restore media store (v2) or clear for v1 migration on reload, overwrite chats atomically
     await idbClear('ttsCache');
+    await writeRestoredMediaBulk(payload.media && typeof payload.media === 'object' ? payload.media : null);
     await writeRestoredChatsBulk(restoredChats);
 
     // Write KV stores
     await idbPut('kv', { key: 'settings', value: restoredSettings });
     await idbPut('kv', { key: 'folders', value: restoredFolders });
     await idbPut('kv', { key: 'usageLog', value: restoredUsageLog });
+
+    if (typeof syncPinLockCacheFlag === 'function') {
+      syncPinLockCacheFlag(restoredSettings.pinMode, restoredSettings.pinHash);
+    }
 
     if (payload.rateLimitInfo && typeof payload.rateLimitInfo === 'object') {
       await idbPut('kv', { key: 'rateLimitInfo', value: payload.rateLimitInfo });

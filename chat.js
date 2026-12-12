@@ -808,7 +808,12 @@
         if (hasContent) {
           msg.plainText = stripControlDirectives(stripAttControlTags(msg.plainText, false), false);
           msg.html = APP.feed.renderMarkdown(msg.plainText, false);
-          persistChat(chat);
+          const hasInlineImgs = Array.isArray(msg.images) && msg.images.some((im) => im && typeof im.url === 'string' && /^data:image\//i.test(im.url));
+          if (hasInlineImgs) {
+            persistInlineAiImagesToMedia(msg).then(() => persistChat(chat)).catch(() => persistChat(chat));
+          } else {
+            persistChat(chat);
+          }
           if (abortedHandoff) {
             clearPendingHandoff({ abortStaged: true, commitPersona: true, abortReason: 'stream_abort' });
           }
@@ -1057,7 +1062,7 @@
     }
   }
 
-  function serializeMessagesForSummary(msgs) {
+  async function serializeMessagesForSummary(msgs) {
     const lines = [];
     for (let i = 0; i < msgs.length; i++) {
       const m = msgs[i];
@@ -1065,17 +1070,29 @@
       if (m.role === 'user') {
         const chunks = [];
         const atts = Array.isArray(m.attachments) ? m.attachments : [];
-        atts.forEach((att) => {
-          if (!att) return;
+        for (let ai = 0; ai < atts.length; ai++) {
+          const att = atts[ai];
+          if (!att) continue;
           if (att.offloaded) {
             chunks.push(buildOffloadedAttachmentStub(att));
-          } else if (att.kind === 'text' && typeof att.textContent === 'string' && att.textContent.trim()) {
-            const safeName = String(att.name || 'file.txt').replace(/[\r\n]/g, ' ');
-            chunks.push(`[Attached file: ${safeName}]\n${att.textContent.slice(0, 6000)}`);
+          } else if (isAttachmentBlobMissing(att)) {
+            chunks.push(buildRemovedAttachmentStub(att));
+          } else if (att.kind === 'text') {
+            let txtBody = typeof att.textContent === 'string' ? att.textContent : '';
+            if (!txtBody && att.mediaId && APP.media && typeof APP.media.getText === 'function') {
+              const loaded = await APP.media.getText(att.mediaId);
+              if (typeof loaded === 'string') txtBody = loaded;
+            }
+            if (txtBody && txtBody.trim()) {
+              const safeName = String(att.name || 'file.txt').replace(/[\r\n]/g, ' ');
+              chunks.push(`[Attached file: ${safeName}]\n${txtBody.slice(0, 6000)}`);
+            } else {
+              chunks.push(buildRemovedAttachmentStub(att));
+            }
           } else {
             chunks.push(buildOffloadedAttachmentStub(att));
           }
-        });
+        }
         const txt = extractStrictPlainText(m.text);
         if (txt) chunks.push(txt);
         const body = chunks.join('\n').trim();
@@ -1129,7 +1146,7 @@
     if (cutIdx <= deltaStart) return prevSummary;
 
     const deltaMsgs = eligible.slice(deltaStart, cutIdx);
-    const deltaTranscript = serializeMessagesForSummary(deltaMsgs);
+    const deltaTranscript = await serializeMessagesForSummary(deltaMsgs);
     const deltaChars = deltaTranscript.length;
 
     if (!prevSummary) {
@@ -1415,6 +1432,139 @@
     return `[Offloaded attachment: ${safeName} (${meta}) — removed from context to save tokens]`;
   }
 
+  function buildRemovedAttachmentStub(att) {
+    const safeName = String((att && att.name) || 'file').replace(/[\r\n]/g, ' ');
+    const kindMap = {
+      image: 'image',
+      audio: 'audio',
+      video: 'video',
+      pdf: 'PDF',
+      text: 'file'
+    };
+    const kindLabel = kindMap[att && att.kind] || 'attachment';
+    const sizeLabel = formatAttSizeShort(att && att.size);
+    const meta = sizeLabel ? `${kindLabel}, ${sizeLabel}` : kindLabel;
+    return `[Removed attachment: ${safeName} (${meta}) — deleted from local storage]`;
+  }
+
+  function isAttachmentBlobMissing(att) {
+    if (!att) return true;
+    if (att.mediaId) {
+      if (APP.media && typeof APP.media.isReady === 'function' && APP.media.isReady()) {
+        return !APP.media.has(att.mediaId);
+      }
+      return false;
+    }
+    if (att.kind === 'text') {
+      return !(typeof att.textContent === 'string' && att.textContent.length > 0);
+    }
+    return !(typeof att.dataUrl === 'string' && att.dataUrl.startsWith('data:'));
+  }
+
+  async function ensureAttachmentsInMediaStore(atts) {
+    if (!Array.isArray(atts) || atts.length === 0 || !APP.media) return atts;
+    for (let i = 0; i < atts.length; i++) {
+      const att = atts[i];
+      if (!att || att.mediaId) continue;
+      if (typeof att.dataUrl === 'string' && att.dataUrl.startsWith('data:')) {
+        const saved = await APP.media.putDataUrl(att.dataUrl, {
+          mimeType: att.mimeType || '',
+          w: att.w,
+          h: att.h
+        });
+        if (saved && saved.mediaId) {
+          att.mediaId = saved.mediaId;
+          att.mimeType = saved.mimeType || att.mimeType;
+          att.size = saved.size || att.size || 0;
+          if (saved.w) att.w = saved.w;
+          if (saved.h) att.h = saved.h;
+          delete att.dataUrl;
+          delete att.thumbUrl;
+        }
+      } else if (att.kind === 'text' && typeof att.textContent === 'string') {
+        const saved = await APP.media.putText(att.textContent, {
+          mimeType: att.mimeType || 'text/plain;charset=utf-8'
+        });
+        if (saved && saved.mediaId) {
+          att.mediaId = saved.mediaId;
+          att.size = saved.size || att.size || 0;
+          delete att.textContent;
+        }
+      }
+    }
+    return atts;
+  }
+
+  async function resolveActiveAttachmentsForTurn(chat, excludeMsgId) {
+    const resolvedMap = new Map();
+    const msgs = Array.isArray(chat && chat.messages) ? chat.messages : [];
+    for (let i = 0; i < msgs.length; i++) {
+      const m = msgs[i];
+      if (!m || m.id === excludeMsgId || m.isError || m.role !== 'user') continue;
+      if (!Array.isArray(m.attachments) || m.attachments.length === 0) continue;
+      for (let ai = 0; ai < m.attachments.length; ai++) {
+        const att = m.attachments[ai];
+        if (!att || att.offloaded) continue;
+        if (att.mediaId) {
+          if (!APP.media || (APP.media.isReady && APP.media.isReady() && !APP.media.has(att.mediaId))) {
+            resolvedMap.set(att, { missing: true });
+            continue;
+          }
+          if (att.kind === 'text') {
+            const textContent = await APP.media.getText(att.mediaId);
+            if (typeof textContent === 'string' && textContent.trim()) {
+              resolvedMap.set(att, { textContent });
+            } else {
+              resolvedMap.set(att, { missing: true });
+            }
+          } else {
+            const dataUrl = await APP.media.getDataUrl(att.mediaId, att.mimeType || '');
+            if (dataUrl && dataUrl.startsWith('data:')) {
+              resolvedMap.set(att, { dataUrl });
+            } else {
+              resolvedMap.set(att, { missing: true });
+            }
+          }
+        } else if (att.kind === 'text') {
+          if (typeof att.textContent === 'string' && att.textContent.trim()) {
+            resolvedMap.set(att, { textContent: att.textContent });
+          } else {
+            resolvedMap.set(att, { missing: true });
+          }
+        } else if (typeof att.dataUrl === 'string' && att.dataUrl.startsWith('data:')) {
+          resolvedMap.set(att, { dataUrl: att.dataUrl });
+        } else {
+          resolvedMap.set(att, { missing: true });
+        }
+      }
+    }
+    return resolvedMap;
+  }
+
+  async function persistInlineAiImagesToMedia(msg) {
+    if (!msg || !Array.isArray(msg.images) || msg.images.length === 0 || !APP.media) return false;
+    let changed = false;
+    for (let i = 0; i < msg.images.length; i++) {
+      const im = msg.images[i];
+      if (!im || im.mediaId || typeof im.url !== 'string' || !/^data:image\//i.test(im.url)) continue;
+      const saved = await APP.media.putDataUrl(im.url, {
+        mimeType: im.mimeType || '',
+        w: im.w,
+        h: im.h
+      });
+      if (saved && saved.mediaId) {
+        im.mediaId = saved.mediaId;
+        im.mimeType = saved.mimeType || 'image/png';
+        im.size = saved.size || 0;
+        if (saved.w) im.w = saved.w;
+        if (saved.h) im.h = saved.h;
+        delete im.url;
+        changed = true;
+      }
+    }
+    return changed;
+  }
+
   function parseMessageIdTimestampMs(msgId) {
     const m = String(msgId || '').match(/^[ua]-(\d{13})(?:$|-)/);
     if (!m) return 0;
@@ -1457,7 +1607,7 @@
       const msgCreatedAt = parseMessageIdTimestampMs(m.id);
 
       m.attachments.forEach((att) => {
-        if (!att || att.offloaded) return;
+        if (!att || att.offloaded || isAttachmentBlobMissing(att)) return;
         const lastSent = Number(att.lastSentAt) || 0;
         if (lastSent <= 0) {
           // Legacy migration guard: old attachments saved before TTL tracking (or left behind by an aborted turn)
@@ -1756,7 +1906,7 @@
       '- On [client_note: attachment_prompt=ask; label="X"]: add a short closing line asking if they want to keep X in cache.',
       '- On [client_note: attachment_prompt=resolve]: append [att:keep] at the very end ONLY if user agrees to keep; else omit or append [att:offload]. Never mention tags/client_note.',
       '- On resolve_and_ask; label="X": resolve previous + ask for X.',
-      '- On "[Offloaded attachment: ...]" if user asks about its content: say it was offloaded to save tokens and ask to re-attach.'
+      '- On "[Offloaded attachment: ...]" or "[Removed attachment: ...]" if user asks about its content: say it is no longer in context/storage and ask to re-attach.'
     ];
 
     if (historyAccess === 'read_write') {
@@ -2027,7 +2177,7 @@
     );
   }
 
-  function buildChatRequestMessages(chat, excludeMsgId, enablePromptCaching = false, turnPlan = null, activeSummary = null, handoffOpts = null, voiceSnapshot = null) {
+  function buildChatRequestMessages(chat, excludeMsgId, enablePromptCaching = false, turnPlan = null, activeSummary = null, handoffOpts = null, voiceSnapshot = null, resolvedMediaMap = null) {
     const out = [];
     const isHandoffEntrance = Boolean(handoffOpts && typeof handoffOpts === 'object');
     const activeIdx = isHandoffEntrance && typeof handoffOpts.toPersonaIdx === 'number'
@@ -2103,31 +2253,47 @@
             parts.push({ type: 'text', text: buildOffloadedAttachmentStub(att) });
             return;
           }
-          if (att.kind === 'text' && typeof att.textContent === 'string' && att.textContent.trim()) {
-            const safeName = String(att.name || 'file.txt').replace(/[\r\n]/g, ' ');
-            parts.push({
-              type: 'text',
-              text: `[Attached file: ${safeName}]\n${att.textContent}`
-            });
+          const resolved = resolvedMediaMap ? resolvedMediaMap.get(att) : null;
+          if ((resolved && resolved.missing) || (!resolved && isAttachmentBlobMissing(att))) {
+            parts.push({ type: 'text', text: buildRemovedAttachmentStub(att) });
+            return;
+          }
+          if (att.kind === 'text') {
+            const txtVal = (resolved && typeof resolved.textContent === 'string')
+              ? resolved.textContent
+              : (typeof att.textContent === 'string' ? att.textContent : '');
+            if (txtVal && txtVal.trim()) {
+              const safeName = String(att.name || 'file.txt').replace(/[\r\n]/g, ' ');
+              parts.push({
+                type: 'text',
+                text: `[Attached file: ${safeName}]\n${txtVal}`
+              });
+            }
           }
         });
         atts.forEach((att) => {
           if (!att || att.offloaded) return;
-          if (att.kind === 'image' && typeof att.dataUrl === 'string' && /^data:image\//i.test(att.dataUrl)) {
+          const resolved = resolvedMediaMap ? resolvedMediaMap.get(att) : null;
+          if (resolved && resolved.missing) return;
+          const dataUrl = (resolved && typeof resolved.dataUrl === 'string')
+            ? resolved.dataUrl
+            : (typeof att.dataUrl === 'string' ? att.dataUrl : '');
+          if (!dataUrl) return;
+          if (att.kind === 'image' && /^data:image\//i.test(dataUrl)) {
             parts.push({
               type: 'image_url',
-              image_url: { url: att.dataUrl }
+              image_url: { url: dataUrl }
             });
-          } else if (att.kind === 'pdf' && typeof att.dataUrl === 'string' && /^data:application\/pdf/i.test(att.dataUrl)) {
+          } else if (att.kind === 'pdf' && /^data:application\/pdf/i.test(dataUrl)) {
             parts.push({
               type: 'file',
               file: {
                 filename: String(att.name || 'document.pdf'),
-                file_data: att.dataUrl
+                file_data: dataUrl
               }
             });
-          } else if (att.kind === 'audio' && typeof att.dataUrl === 'string' && /^data:audio\//i.test(att.dataUrl)) {
-            const b64 = extractBase64FromDataUrl(att.dataUrl);
+          } else if (att.kind === 'audio' && /^data:audio\//i.test(dataUrl)) {
+            const b64 = extractBase64FromDataUrl(dataUrl);
             if (b64) {
               parts.push({
                 type: 'input_audio',
@@ -2137,10 +2303,10 @@
                 }
               });
             }
-          } else if (att.kind === 'video' && typeof att.dataUrl === 'string' && /^data:video\//i.test(att.dataUrl)) {
+          } else if (att.kind === 'video' && /^data:video\//i.test(dataUrl)) {
             parts.push({
               type: 'video_url',
-              video_url: { url: att.dataUrl }
+              video_url: { url: dataUrl }
             });
           }
         });
@@ -2727,6 +2893,10 @@
     }
     chat.date = formatAbsoluteChatDate(now);
 
+    if (attachments.length > 0) {
+      await ensureAttachmentsInMediaStore(attachments);
+    }
+
     const userMsgId = 'u-' + Date.now();
     const sendRecovery = {
       chatId: chat.id,
@@ -3031,7 +3201,13 @@
       activeSummary = null;
     }
 
-    const outgoingMessages = buildChatRequestMessages(chat, aiId, usePromptCaching, turnPlan, activeSummary, handoffOpts, activeVoiceSnapshot);
+    let resolvedMediaMap = await resolveActiveAttachmentsForTurn(chat, aiId);
+    if (state.generatingMsgId !== aiId) {
+      resolvedMediaMap.clear();
+      return;
+    }
+
+    const outgoingMessages = buildChatRequestMessages(chat, aiId, usePromptCaching, turnPlan, activeSummary, handoffOpts, activeVoiceSnapshot, resolvedMediaMap);
 
     const requestBody = {
       model: capturedModelId,
@@ -3187,7 +3363,7 @@
         // Safe auto-fallback if a specific model/endpoint rejects explicit cache_control blocks
         if (usePromptCaching && isCacheControlRejectionError(resp.status, detail)) {
           saveModelCapsOverride(capturedModelId, { supportsPromptCaching: false });
-          requestBody.messages = buildChatRequestMessages(chat, aiId, false, turnPlan, activeSummary, handoffOpts, activeVoiceSnapshot);
+          requestBody.messages = buildChatRequestMessages(chat, aiId, false, turnPlan, activeSummary, handoffOpts, activeVoiceSnapshot, resolvedMediaMap);
           resp = await fetch(endpoint.url, {
             method: 'POST',
             headers,
@@ -3228,6 +3404,10 @@
         }
       }
 
+      // Release temporary base64 request payloads immediately so RAM stays clean during streaming
+      if (resolvedMediaMap) resolvedMediaMap.clear();
+      requestBody.messages = null;
+
       const contentType = (resp.headers.get('content-type') || '').toLowerCase();
 
       // Fallback if provider returned non-streaming JSON response
@@ -3265,6 +3445,7 @@
         } else {
           aiMsg.plainText = finalText;
           aiMsg.html = APP.feed.renderMarkdown(finalText, false);
+          await persistInlineAiImagesToMedia(aiMsg);
           chat.lastApiAt = Date.now();
           persistChat(chat);
           commitAttachmentsAfterTurn(chat, turnPlan, rawAssistantText, usedToolCalls);
@@ -3378,6 +3559,7 @@
             aiMsg.liveThinking = null;
             aiMsg.streaming = false;
             aiMsg.html = APP.feed.renderMarkdown(aiMsg.plainText, false);
+            await persistInlineAiImagesToMedia(aiMsg);
             persistChat(chat);
           } else {
             failCompletion(formatApiErrorForChat(streamError.code, streamError.message, usingFlex, capturedModelLabel));
@@ -3400,6 +3582,7 @@
           } else {
             aiMsg.plainText = finalText;
             aiMsg.html = APP.feed.renderMarkdown(finalText, false);
+            await persistInlineAiImagesToMedia(aiMsg);
             chat.lastApiAt = Date.now();
             persistChat(chat);
             commitAttachmentsAfterTurn(chat, turnPlan, rawAssistantText, usedToolCalls);
@@ -3484,11 +3667,13 @@
         aiMsg.streaming = false;
         aiMsg.plainText += `\n\n[Connection interrupted: ${errMsg}]`;
         aiMsg.html = APP.feed.renderMarkdown(aiMsg.plainText, false);
+        await persistInlineAiImagesToMedia(aiMsg);
         persistChat(chat);
       } else {
         failCompletion(`Connection error: ${errMsg}`);
       }
     } finally {
+      if (resolvedMediaMap) resolvedMediaMap.clear();
       if (ttsStreamingStarted && !ttsStreamFinalized) {
         if (state.generatingMsgId !== aiId || restoredToComposer || aiMsg.isError || !aiMsg.plainText) {
           finalizeTtsStreamAbort('stream_abort');

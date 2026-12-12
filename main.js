@@ -15,7 +15,7 @@
   } = core;
 
   /* =========================================================================
-     ASYNC INITIALIZATION (HYDRATE INDEXEDDB -> RENDER -> FETCH MODELS)
+     ASYNC INITIALIZATION (HYDRATE INDEXEDDB -> MIGRATE MEDIA -> RENDER -> FETCH)
      ========================================================================= */
   async function hydrateFromIndexedDB() {
     // 1. Load per-model capability overrides & cached Gemini models (fast boot)
@@ -240,6 +240,14 @@
       persistSettings(true);
     }
 
+    // 3b. Index live media keys (keys-only IDB scan, zero RAM blobs) and migrate any legacy inline payloads
+    if (APP.media && typeof APP.media.initIndex === 'function') {
+      await APP.media.initIndex();
+    }
+    if (APP.media && typeof APP.media.migrateLegacyChats === 'function') {
+      await APP.media.migrateLegacyChats();
+    }
+
     // 4. Load 24h usage log & rate limit metadata
     const usageRec = await idbGet('kv', 'usageLog');
     if (usageRec && Array.isArray(usageRec.value)) {
@@ -321,6 +329,13 @@
       APP.backup.startScheduler();
     }
 
+    // Background sweep of any orphaned blobs left behind by prior interrupted sessions
+    setTimeout(() => {
+      if (APP.media && typeof APP.media.gcUnused === 'function') {
+        APP.media.gcUnused({ silent: true });
+      }
+    }, 2500);
+
     const handleBackgroundLifecycle = () => {
       if (state.activeChatId && chatFeed) {
         recordChatScrollPosition(state.activeChatId, chatFeed.scrollTop, true);
@@ -329,6 +344,12 @@
       APP.stt.abortOnBackground();
       if (APP.tts && APP.tts.releaseIdleAudio) {
         APP.tts.releaseIdleAudio();
+      }
+      if (APP.feed && typeof APP.feed.unloadMediaForBackground === 'function') {
+        APP.feed.unloadMediaForBackground();
+      }
+      if (APP.media && typeof APP.media.releaseAllUrls === 'function') {
+        APP.media.releaseAllUrls();
       }
     };
 
@@ -343,6 +364,9 @@
       // Reconciles iOS background audio interruptions without touching AVAudioSession when already idle/'ambient'
       if (APP.tts && APP.tts.releaseIdleAudio) {
         APP.tts.releaseIdleAudio();
+      }
+      if (APP.feed && typeof APP.feed.rehydrateVisibleMedia === 'function') {
+        APP.feed.rehydrateVisibleMedia();
       }
       const age = Date.now() - (state.creditsInfo.updatedAt || 0);
       if (age > 15000 && (state.apiKeys.openrouter || '').trim()) {
