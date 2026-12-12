@@ -722,6 +722,158 @@
     return Math.max(BACKUP_MIN_MAX_FILES, Math.min(BACKUP_MAX_MAX_FILES, Math.round(n)));
   }
 
+  const PIN_LOCK_STORAGE_KEY = 'OpenRouterPWA_PinLock_v1';
+  const PIN_LOCK_MODES = [
+    { id: 'none', label: 'None', digits: 0 },
+    { id: '4', label: '4-Digit', digits: 4 },
+    { id: '6', label: '6-Digit', digits: 6 }
+  ];
+
+  function normalizePinMode(v) {
+    const s = String(v || '').trim();
+    return (s === '4' || s === '6') ? s : 'none';
+  }
+
+  function getPinDigitLength(mode) {
+    const m = normalizePinMode(mode);
+    if (m === '4') return 4;
+    if (m === '6') return 6;
+    return 0;
+  }
+
+  function normalizePinHash(v) {
+    if (typeof v !== 'string') return '';
+    const clean = v.trim().toLowerCase();
+    return /^[a-f0-9]{64}$/.test(clean) ? clean : '';
+  }
+
+  function sha256HexFallback(input) {
+    const str = String(input || '');
+    const bytes = [];
+    for (let i = 0; i < str.length; i++) {
+      let c = str.charCodeAt(i);
+      if (c < 0x80) {
+        bytes.push(c);
+      } else if (c < 0x800) {
+        bytes.push(0xc0 | (c >> 6), 0x80 | (c & 0x3f));
+      } else if (c >= 0xd800 && c <= 0xdbff && i + 1 < str.length) {
+        const next = str.charCodeAt(++i);
+        c = 0x10000 + (((c & 0x3ff) << 10) | (next & 0x3ff));
+        bytes.push(
+          0xf0 | (c >> 18),
+          0x80 | ((c >> 12) & 0x3f),
+          0x80 | ((c >> 6) & 0x3f),
+          0x80 | (c & 0x3f)
+        );
+      } else {
+        bytes.push(0xe0 | (c >> 12), 0x80 | ((c >> 6) & 0x3f), 0x80 | (c & 0x3f));
+      }
+    }
+
+    const K = [
+      0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,
+      0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174,
+      0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da,
+      0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7, 0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967,
+      0x27b70a85, 0x2e1b2138, 0x4d2c6dfc, 0x53380d13, 0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85,
+      0xa2bfe8a1, 0xa81a664b, 0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070,
+      0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3,
+      0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2
+    ];
+    const H = [
+      0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a,
+      0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19
+    ];
+
+    const bitLen = bytes.length * 8;
+    bytes.push(0x80);
+    while ((bytes.length % 64) !== 56) bytes.push(0);
+    const highBits = Math.floor(bitLen / 0x100000000);
+    const lowBits = bitLen >>> 0;
+    bytes.push(
+      (highBits >>> 24) & 0xff, (highBits >>> 16) & 0xff, (highBits >>> 8) & 0xff, highBits & 0xff,
+      (lowBits >>> 24) & 0xff, (lowBits >>> 16) & 0xff, (lowBits >>> 8) & 0xff, lowBits & 0xff
+    );
+
+    const W = new Array(64);
+    const rotr = (x, n) => (x >>> n) | (x << (32 - n));
+
+    for (let offset = 0; offset < bytes.length; offset += 64) {
+      for (let i = 0; i < 16; i++) {
+        const j = offset + i * 4;
+        W[i] = ((bytes[j] << 24) | (bytes[j + 1] << 16) | (bytes[j + 2] << 8) | bytes[j + 3]) >>> 0;
+      }
+      for (let i = 16; i < 64; i++) {
+        const s0 = (rotr(W[i - 15], 7) ^ rotr(W[i - 15], 18) ^ (W[i - 15] >>> 3)) >>> 0;
+        const s1 = (rotr(W[i - 2], 17) ^ rotr(W[i - 2], 19) ^ (W[i - 2] >>> 10)) >>> 0;
+        W[i] = (W[i - 16] + s0 + W[i - 7] + s1) >>> 0;
+      }
+
+      let a = H[0], b = H[1], c = H[2], d = H[3];
+      let e = H[4], f = H[5], g = H[6], h = H[7];
+
+      for (let i = 0; i < 64; i++) {
+        const S1 = (rotr(e, 6) ^ rotr(e, 11) ^ rotr(e, 25)) >>> 0;
+        const ch = ((e & f) ^ ((~e) & g)) >>> 0;
+        const temp1 = (h + S1 + ch + K[i] + W[i]) >>> 0;
+        const S0 = (rotr(a, 2) ^ rotr(a, 13) ^ rotr(a, 22)) >>> 0;
+        const maj = ((a & b) ^ (a & c) ^ (b & c)) >>> 0;
+        const temp2 = (S0 + maj) >>> 0;
+
+        h = g; g = f; f = e; e = (d + temp1) >>> 0;
+        d = c; c = b; b = a; a = (temp1 + temp2) >>> 0;
+      }
+
+      H[0] = (H[0] + a) >>> 0;
+      H[1] = (H[1] + b) >>> 0;
+      H[2] = (H[2] + c) >>> 0;
+      H[3] = (H[3] + d) >>> 0;
+      H[4] = (H[4] + e) >>> 0;
+      H[5] = (H[5] + f) >>> 0;
+      H[6] = (H[6] + g) >>> 0;
+      H[7] = (H[7] + h) >>> 0;
+    }
+
+    return H.map((v) => v.toString(16).padStart(8, '0')).join('');
+  }
+
+  async function hashPinCode(pin) {
+    const cleanPin = String(pin || '').replace(/[^\d]/g, '');
+    if (!cleanPin) return '';
+    const payload = `bossbucket:pin:v1:${cleanPin}`;
+    try {
+      if (window.crypto && window.crypto.subtle && typeof TextEncoder === 'function') {
+        const data = new TextEncoder().encode(payload);
+        const buf = await window.crypto.subtle.digest('SHA-256', data);
+        const arr = new Uint8Array(buf);
+        let hex = '';
+        for (let i = 0; i < arr.length; i++) {
+          hex += arr[i].toString(16).padStart(2, '0');
+        }
+        return hex;
+      }
+    } catch (_) {}
+    return sha256HexFallback(payload);
+  }
+
+  function isPinLockActive() {
+    const mode = normalizePinMode(state.pinMode);
+    return (mode === '4' || mode === '6') && Boolean(normalizePinHash(state.pinHash));
+  }
+
+  function syncPinLockCacheFlag(modeOverride, hashOverride) {
+    const mode = normalizePinMode(modeOverride !== undefined ? modeOverride : state.pinMode);
+    const hash = normalizePinHash(hashOverride !== undefined ? hashOverride : state.pinHash);
+    try {
+      if (!window.localStorage) return;
+      if ((mode === '4' || mode === '6') && hash) {
+        window.localStorage.setItem(PIN_LOCK_STORAGE_KEY, mode);
+      } else {
+        window.localStorage.removeItem(PIN_LOCK_STORAGE_KEY);
+      }
+    } catch (_) {}
+  }
+
   function normalizePersonaVisual(raw) {
     if (!raw || typeof raw !== 'object') return null;
     const dataUrl = typeof raw.dataUrl === 'string' ? raw.dataUrl.trim() : '';
@@ -944,10 +1096,10 @@
     return Boolean(c.temperature || c.topP || c.topK || c.seed);
   }
 
-  function getActiveTtsSamplingParams(ttsId) {
+  function getActiveTtsSamplingParams(ttsId, draftOverride = null) {
     const prof = getTtsProfile(ttsId);
     const c = prof.caps;
-    const d = state.voiceDraft || {};
+    const d = (draftOverride && typeof draftOverride === 'object') ? draftOverride : (state.voiceDraft || {});
     const out = {};
     let hasAny = false;
     if (c.temperature) { out.temperature = clampTtsTemperature(d.temperature, ttsId); hasAny = true; }
@@ -968,6 +1120,70 @@
     if (typeof params.topK === 'number') parts.push(`k=${params.topK}`);
     if (typeof params.seed === 'number') parts.push(`s=${params.seed}`);
     return parts.join(',');
+  }
+
+  // Immutable client-side snapshot of active voice/TTS settings (isolates playback & prefetch sessions from live UI edits)
+  function buildVoiceSnapshot(opts = null) {
+    const o = opts && typeof opts === 'object' ? opts : {};
+    const presetKey = typeof o.presetKey === 'string' && o.presetKey.trim()
+      ? o.presetKey.trim()
+      : (typeof state.activeVoicePreset === 'string' ? state.activeVoicePreset : '');
+    let rawDraft = o.voiceDraft && typeof o.voiceDraft === 'object' ? o.voiceDraft : null;
+    if (!rawDraft && o.presetKey && state.voicePresets && state.voicePresets[presetKey]) {
+      rawDraft = state.voicePresets[presetKey];
+    }
+    if (!rawDraft) {
+      rawDraft = state.voiceDraft || {};
+    }
+    const candidateTtsId = typeof o.ttsId === 'string' && o.ttsId.trim()
+      ? o.ttsId.trim()
+      : (rawDraft.ttsId && TTS_MODELS.some((t) => t.id === rawDraft.ttsId) ? rawDraft.ttsId : state.ttsId);
+    const ttsId = (candidateTtsId && TTS_MODELS.some((t) => t.id === candidateTtsId))
+      ? candidateTtsId
+      : state.ttsId;
+
+    const norm = normalizeVoicePreset(Object.assign({}, rawDraft, { ttsId }), rawDraft);
+    const samples = Array.isArray(norm.samples)
+      ? Object.freeze(norm.samples.map((s) => Object.freeze(Object.assign({}, s))))
+      : Object.freeze([]);
+    const samplingParams = getActiveTtsSamplingParams(ttsId, norm);
+    const samplingKey = formatTtsSamplingKey(samplingParams);
+    const tagMode = getTtsTagMode(ttsId);
+    const tagPackActive = isVoiceTagPackActive(ttsId, norm);
+
+    const frozenStages = {};
+    TAG_PACK_STAGE_IDS.forEach((id) => {
+      const st = (norm.tagPack && norm.tagPack.stages && norm.tagPack.stages[id]) || { tags: '', only: false };
+      frozenStages[id] = Object.freeze({ tags: st.tags, only: Boolean(st.only) });
+    });
+    const frozenTagPack = Object.freeze({
+      reactivity: norm.tagPack.reactivity,
+      transition: norm.tagPack.transition,
+      fxRate: norm.tagPack.fxRate,
+      stages: Object.freeze(frozenStages)
+    });
+
+    return Object.freeze({
+      presetKey,
+      name: norm.name,
+      ttsId,
+      voice: norm.voice,
+      speed: norm.speed,
+      pitch: norm.pitch,
+      voiceId: norm.voiceId,
+      samples,
+      sampleTranscript: norm.sampleTranscript,
+      samplingParams: samplingParams ? Object.freeze(Object.assign({}, samplingParams)) : null,
+      samplingKey,
+      dspFilter: Boolean(norm.dspFilter),
+      dspReverb: norm.dspReverb,
+      dspEcho: norm.dspEcho,
+      dspCompressor: norm.dspCompressor,
+      tagPackEnabled: norm.tagPackEnabled !== false,
+      tagPack: frozenTagPack,
+      tagMode,
+      tagPackActive
+    });
   }
 
   const STT_MODELS = [
@@ -1216,6 +1432,10 @@
     lastAutoBackupAt: 0,
     backupAccordionOpen: false,
 
+    pinMode: 'none',
+    pinHash: '',
+    privacyAccordionOpen: false,
+
     ttsVoicesByModel: {},
     ttsFormatsByModel: {},
     ttsFormatOverrides: {},
@@ -1226,11 +1446,13 @@
     editingMsgId: null,
     editingMsgDraft: '',
     ttsPlayingMsgId: null,
+    ttsStreamingMsgId: null,
     ttsPaused: false,
     ttsActiveModelId: null,
     ttsActiveVoiceApiId: null,
     ttsActiveSamplingKey: '',
     ttsActiveSignature: '',
+    ttsActiveVoiceSnapshot: null,
     ttsPausedTime: 0,
     ttsPausedDuration: 0,
     ttsPitchChangedWhilePaused: false,
@@ -1322,7 +1544,9 @@
       backupIncludeVoiceSamples: state.backupIncludeVoiceSamples !== false,
       lastAutoBackupAt: typeof state.lastAutoBackupAt === 'number' && Number.isFinite(state.lastAutoBackupAt) && state.lastAutoBackupAt > 0
         ? Math.floor(state.lastAutoBackupAt)
-        : 0
+        : 0,
+      pinMode: normalizePinMode(state.pinMode),
+      pinHash: normalizePinHash(state.pinHash)
     };
   }
 
@@ -1465,6 +1689,7 @@
         role: m.role,
         kind: m.kind === 'note' ? 'note' : undefined,
         model: m.model || undefined,
+        personaName: typeof m.personaName === 'string' && m.personaName.trim() ? m.personaName.trim().slice(0, 64) : undefined,
         timestamp: m.timestamp,
         createdAt: typeof m.createdAt === 'number' && Number.isFinite(m.createdAt) && m.createdAt > 0 ? m.createdAt : undefined,
         collapsed: Boolean(m.collapsed),
@@ -1631,6 +1856,12 @@
   const balanceAccordionBtn = document.getElementById('balanceAccordionBtn');
   const balanceAccordionCollapse = document.getElementById('balanceAccordionCollapse');
   const balanceBtnVal = document.getElementById('balanceBtnVal');
+  const privacyAccordionBtn = document.getElementById('privacyAccordionBtn');
+  const privacyAccordionCollapse = document.getElementById('privacyAccordionCollapse');
+  const privacyBtnVal = document.getElementById('privacyBtnVal');
+  const privacyPinBtn = document.getElementById('privacyPinBtn');
+  const privacyPinLabel = document.getElementById('privacyPinLabel');
+  const pinLockOverlay = document.getElementById('pinLockOverlay');
   const personaDockBtn = document.getElementById('personaDockBtn');
   const audioDockBtn = document.getElementById('audioDockBtn');
   const ttsScrubBar = document.getElementById('ttsScrubBar');
@@ -2228,9 +2459,38 @@
     'Use ONLY these exact lowercase tags in square brackets. Never explain or mention the tags.'
   ].join('\n');
 
-  function isVoiceTagPackActive(ttsId = state.ttsId) {
+  const CONTROL_DIRECTIVE_RE = /\[\[\s*(?:VOICE|HANDOFF)\s*:[^\]\r\n]{1,160}\]\]/gi;
+
+  function stripControlDirectives(text, hideIncompleteTail = false) {
+    if (!text) return '';
+    let s = String(text).replace(CONTROL_DIRECTIVE_RE, (match, offset, full) => {
+      const prev = offset > 0 ? full[offset - 1] : '';
+      const next = offset + match.length < full.length ? full[offset + match.length] : '';
+      const needsSpace =
+        prev && next &&
+        !/[\s(\[«“"'*_~]/.test(prev) &&
+        !/[\s.,!?;:…)\]"'»”*_~]/.test(next);
+      return needsSpace ? ' ' : '';
+    });
+    if (hideIncompleteTail) {
+      const dirTail = s.match(/(\[\[(?:[^\]\r\n]{0,160}\]?)|\[)$/);
+      if (dirTail) {
+        const tail = dirTail[1];
+        if (
+          tail === '[' ||
+          tail === '[[' ||
+          /^\[\[\s*(?:v(?:o(?:i(?:c(?:e(?::.*)?)?)?)?)?|h(?:a(?:n(?:d(?:o(?:f(?:f(?::.*)?)?)?)?)?)?)?)?$/i.test(tail)
+        ) {
+          s = s.slice(0, s.length - tail.length);
+        }
+      }
+    }
+    return s;
+  }
+
+  function isVoiceTagPackActive(ttsId = state.ttsId, draftOverride = null) {
     if (!ttsModelSupportsTagPack(ttsId)) return false;
-    const d = state.voiceDraft;
+    const d = (draftOverride && typeof draftOverride === 'object') ? draftOverride : state.voiceDraft;
     if (!d || d.tagPackEnabled === false) return false;
     return parseTagPack(d.tagPack).hasAnyActiveStage;
   }
@@ -2242,8 +2502,10 @@
 
   function stripWhitelistedTtsTags(text, hideIncompleteTail = false) {
     if (!text) return '';
+    // 0. Strip hidden client control directives ([[VOICE:...]], [[HANDOFF:...]]) before TTS tags
+    let s = stripControlDirectives(String(text), hideIncompleteTail);
     // 1. Strip {{...}} Tag Pack containers without gluing adjacent words or breaking markdown emphasis
-    let s = String(text).replace(TTS_CONTAINER_RE, (match, _inner, offset, full) => {
+    s = s.replace(TTS_CONTAINER_RE, (match, _inner, offset, full) => {
       const prev = offset > 0 ? full[offset - 1] : '';
       const next = offset + match.length < full.length ? full[offset + match.length] : '';
       const needsSpace =
@@ -2366,6 +2628,7 @@
     micBtn, micIconSvg, micStatusBar, recDot, micStatusTimer, micStatusHint,
     modelBtnLabel, thinkingBtnLabel,
     balanceAccordionBtn, balanceAccordionCollapse, balanceBtnVal,
+    privacyAccordionBtn, privacyAccordionCollapse, privacyBtnVal, privacyPinBtn, privacyPinLabel, pinLockOverlay,
     personaDockBtn, audioDockBtn, ttsScrubBar, scrubPlayBtn, autoTtsBtn,
     statsPanel, audioPanel, saveVoicePresetBtn,
     ttsSelectLabel, voiceSelectLabel, sttSelectLabel, morphSelectLabel,
@@ -2390,6 +2653,7 @@
     DB_NAME, DB_VERSION, OPENROUTER_API_BASE,
     BACKUP_MIN_INTERVAL_MIN, BACKUP_MAX_INTERVAL_MIN, BACKUP_DEFAULT_INTERVAL_MIN,
     BACKUP_MIN_MAX_FILES, BACKUP_MAX_MAX_FILES, BACKUP_DEFAULT_MAX_FILES,
+    PIN_LOCK_STORAGE_KEY, PIN_LOCK_MODES,
     ALL_THINKING_LEVELS, FALLBACK_GEMINI_MODELS, AI_HISTORY_ACCESS_OPTIONS,
     TTS_MODELS, TTS_PROFILES, ELEVEN_BYOK_MODEL_ID, TTS_SAMPLING_DEFAULTS,
     STT_MODELS, MORPH_MODES,
@@ -2399,7 +2663,7 @@
     FISH_S2_TAG_POOL, TAG_PACK_REACTIVITY_OPTIONS, TAG_PACK_TRANSITION_OPTIONS,
     TAG_PACK_FX_RATE_OPTIONS, TAG_PACK_STAGES, DEFAULT_TAG_PACK_GEMINI, DEFAULT_TAG_PACK_FISH,
     TTS_IR_EVENTS, TTS_IR_PAIRED, TTS_IR_ALL, TTS_LEGACY_TAGS,
-    TTS_IR_RE, TTS_STRIP_RE, TTS_CONTAINER_RE, TTS_ANY_TOKEN_RE, TTS_TAGS_SYSTEM_PROMPT
+    TTS_IR_RE, TTS_STRIP_RE, TTS_CONTAINER_RE, TTS_ANY_TOKEN_RE, TTS_TAGS_SYSTEM_PROMPT, CONTROL_DIRECTIVE_RE
   };
 
   APP.bus = bus;
@@ -2414,8 +2678,9 @@
     createDefaultTagPack, normalizeTagPack, parseStageTagsInput, getTagPackSignature,
     getDefaultTagPackForTts, isBuiltinDefaultTagPack, parseTagPack, formatTagPackForLlm,
     clampTtsServerSpeed, clampTtsTemperature, clampTtsTopP, clampTtsTopK,
-    normalizeTtsSeed, normalizeAiHistoryAccess, clampAutoBackupIntervalMin, clampAutoBackupMaxFiles, normalizePersonaVisual, normalizePersona, isPersonaDraftDirty, getActivePersona, getEffectiveAiHistoryAccess, clampDspBipolar20, clampDspCompressorPercent, normalizeVoiceSamples, normalizeVoicePreset, isVoiceDraftDirty,
-    ttsModelSupportsSamplingParams, getActiveTtsSamplingParams, formatTtsSamplingKey,
+    normalizeTtsSeed, normalizeAiHistoryAccess, clampAutoBackupIntervalMin, clampAutoBackupMaxFiles,
+    normalizePinMode, getPinDigitLength, normalizePinHash, hashPinCode, isPinLockActive, syncPinLockCacheFlag, normalizePersonaVisual, normalizePersona, isPersonaDraftDirty, getActivePersona, getEffectiveAiHistoryAccess, clampDspBipolar20, clampDspCompressorPercent, normalizeVoiceSamples, normalizeVoicePreset, isVoiceDraftDirty,
+    ttsModelSupportsSamplingParams, getActiveTtsSamplingParams, formatTtsSamplingKey, buildVoiceSnapshot,
     formatUsd3, formatCompactInt,
     clearWindowSelection, isEditableTarget,
     showToast, formatCompactTimestamp, formatAbsoluteChatDate, getChatLastPostMs, formatTimestampLabel, formatChatDateLabel, formatMMSS, getActiveChat, createNewChatObject, createNewFolderObject,
@@ -2423,7 +2688,7 @@
     copyToClipboard, escapeHtml, pluralChats, pluralFolders, sortChatsPinnedFirst, sortFoldersPinnedFirst,
     setAudioSessionType, setPreservesPitch, getDecodeAudioContext, closeDecodeAudioContext,
     getSharedDecodeAudioCtx: () => sharedDecodeAudioCtx,
-    isVoiceTagPackActive, isPersonaTtsTagsActive, stripWhitelistedTtsTags, stripTtsTagsOutsideCode,
+    isVoiceTagPackActive, isPersonaTtsTagsActive, stripControlDirectives, stripWhitelistedTtsTags, stripTtsTagsOutsideCode,
     sanitizeTextForLlmHistory, parseResponseErrorText
   };
 })(window.APP = window.APP || {});

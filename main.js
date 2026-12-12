@@ -8,7 +8,9 @@
     idbGet, idbGetAll, persistSettings, readNavState, saveNavState,
     recordChatScrollPosition, flushPendingPersistence, persistChat,
     pruneUsageLog24h, normalizeResetTimestampMs,
-    normalizeAiHistoryAccess, clampAutoBackupIntervalMin, clampAutoBackupMaxFiles, normalizePersona, getEffectiveAiHistoryAccess, clampDspBipolar20, clampDspCompressorPercent, normalizeVoicePreset,
+    normalizeAiHistoryAccess, clampAutoBackupIntervalMin, clampAutoBackupMaxFiles,
+    normalizePinMode, getPinDigitLength, normalizePinHash, isPinLockActive, syncPinLockCacheFlag,
+    normalizePersona, getEffectiveAiHistoryAccess, clampDspBipolar20, clampDspCompressorPercent, normalizeVoicePreset,
     createNewChatObject, sortChatsPinnedFirst, setAudioSessionType
   } = core;
 
@@ -82,6 +84,16 @@
       if (typeof s.backupIncludeVoiceSamples === 'boolean') state.backupIncludeVoiceSamples = s.backupIncludeVoiceSamples;
       if (typeof s.lastAutoBackupAt === 'number' && Number.isFinite(s.lastAutoBackupAt) && s.lastAutoBackupAt >= 0) {
         state.lastAutoBackupAt = Math.floor(s.lastAutoBackupAt);
+      }
+
+      const hydratedPinMode = normalizePinMode(s.pinMode);
+      const hydratedPinHash = normalizePinHash(s.pinHash);
+      if ((hydratedPinMode === '4' || hydratedPinMode === '6') && hydratedPinHash) {
+        state.pinMode = hydratedPinMode;
+        state.pinHash = hydratedPinHash;
+      } else {
+        state.pinMode = 'none';
+        state.pinHash = '';
       }
 
       if (s.ttsId && TTS_MODELS.some((t) => t.id === s.ttsId)) state.ttsId = s.ttsId;
@@ -264,6 +276,20 @@
     setAudioSessionType('ambient');
 
     await hydrateFromIndexedDB();
+
+    const pinActive = isPinLockActive();
+    syncPinLockCacheFlag(state.pinMode, state.pinHash);
+    if (pinActive && APP.modal && typeof APP.modal.openPinUnlock === 'function') {
+      document.documentElement.classList.add('pin-locked');
+      await APP.modal.openPinUnlock({
+        digits: getPinDigitLength(state.pinMode),
+        expectedHash: state.pinHash,
+        allowCancel: false,
+        prompt: 'Enter PIN code'
+      });
+    } else {
+      document.documentElement.classList.remove('pin-locked');
+    }
 
     APP.ui.syncHeader();
     APP.drawer.syncBalanceBtn();

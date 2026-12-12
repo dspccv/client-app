@@ -4,13 +4,15 @@
   const { state, dom, cfg, core, bus } = APP;
   const {
     balanceAccordionBtn, balanceAccordionCollapse, balanceBtnVal,
+    privacyAccordionBtn, privacyAccordionCollapse, privacyBtnVal, privacyPinLabel,
     statsPanel, orKeyInput, customUrlInput, elevenKeyInput,
     drawer
   } = dom;
-  const { TTS_MODELS, STT_MODELS, ICONS } = cfg;
+  const { TTS_MODELS, STT_MODELS, PIN_LOCK_MODES, ICONS } = cfg;
   const {
     persistSettings, clampAutoBackupIntervalMin, clampAutoBackupMaxFiles,
-    formatUsd3, formatCompactInt, escapeHtml, clearWindowSelection
+    normalizePinMode, getPinDigitLength, normalizePinHash, hashPinCode, isPinLockActive, syncPinLockCacheFlag,
+    formatUsd3, formatCompactInt, showToast, escapeHtml, clearWindowSelection
   } = core;
 
   const drawerPanelScroll = document.getElementById('drawerPanelScroll');
@@ -469,6 +471,98 @@
     syncBackupRestoreLabel();
   }
 
+  /* =========================================================================
+     PRIVACY ACCORDION UI & PIN LOCK FLOW
+     ========================================================================= */
+  let pinFlowBusy = false;
+
+  function getPinModeLabel(mode) {
+    const norm = normalizePinMode(mode);
+    const list = Array.isArray(PIN_LOCK_MODES) ? PIN_LOCK_MODES : [];
+    const found = list.find((m) => m.id === norm);
+    if (found) return found.label;
+    if (norm === '4') return '4-Digit';
+    if (norm === '6') return '6-Digit';
+    return 'None';
+  }
+
+  function syncPrivacyUI() {
+    const activeMode = isPinLockActive() ? normalizePinMode(state.pinMode) : 'none';
+    const label = getPinModeLabel(activeMode);
+    if (privacyBtnVal) {
+      privacyBtnVal.textContent = label;
+    }
+    if (privacyPinLabel) {
+      privacyPinLabel.textContent = label;
+    }
+  }
+
+  async function handlePinModeSelect(nextModeRaw) {
+    if (state.micState !== 'idle' || pinFlowBusy) return;
+    const nextMode = normalizePinMode(nextModeRaw);
+    const hasActivePin = isPinLockActive();
+    const curMode = hasActivePin ? normalizePinMode(state.pinMode) : 'none';
+
+    if (nextMode === curMode) {
+      syncPrivacyUI();
+      return;
+    }
+
+    if (!APP.modal || typeof APP.modal.openPinSetup !== 'function' || typeof APP.modal.openPinUnlock !== 'function') {
+      syncPrivacyUI();
+      return;
+    }
+
+    pinFlowBusy = true;
+    try {
+      if (hasActivePin) {
+        const curDigits = getPinDigitLength(curMode);
+        const verified = await APP.modal.openPinUnlock({
+          digits: curDigits,
+          expectedHash: state.pinHash,
+          allowCancel: true,
+          prompt: 'Enter current PIN code'
+        });
+        if (!verified) {
+          syncPrivacyUI();
+          return;
+        }
+      }
+
+      if (nextMode === 'none') {
+        state.pinMode = 'none';
+        state.pinHash = '';
+        syncPinLockCacheFlag('none', '');
+        persistSettings(true);
+        syncPrivacyUI();
+        showToast('PIN lock disabled');
+        return;
+      }
+
+      const nextDigits = getPinDigitLength(nextMode);
+      const createdPin = await APP.modal.openPinSetup({ digits: nextDigits });
+      if (!createdPin) {
+        syncPrivacyUI();
+        return;
+      }
+
+      const nextHash = normalizePinHash(await hashPinCode(createdPin));
+      if (!nextHash) {
+        syncPrivacyUI();
+        return;
+      }
+
+      state.pinMode = nextMode;
+      state.pinHash = nextHash;
+      syncPinLockCacheFlag(nextMode, nextHash);
+      persistSettings(true);
+      syncPrivacyUI();
+      showToast(hasActivePin ? 'PIN lock updated' : 'PIN lock enabled');
+    } finally {
+      pinFlowBusy = false;
+    }
+  }
+
   function syncDrawerSettingsUI() {
     if (orKeyInput && orKeyInput.value !== state.apiKeys.openrouter) {
       orKeyInput.value = state.apiKeys.openrouter || '';
@@ -479,6 +573,7 @@
     if (elevenKeyInput && elevenKeyInput.value !== state.apiKeys.elevenlabs) {
       elevenKeyInput.value = state.apiKeys.elevenlabs || '';
     }
+    syncPrivacyUI();
     syncBackupUI();
   }
 
@@ -611,6 +706,19 @@
         startStatsTickTimer();
       } else {
         stopStatsTickTimer();
+      }
+    });
+  }
+
+  if (privacyAccordionBtn && privacyAccordionCollapse) {
+    privacyAccordionBtn.addEventListener('click', () => {
+      if (state.micState !== 'idle') return;
+      const isOpen = privacyAccordionBtn.classList.toggle('open');
+      privacyAccordionCollapse.classList.toggle('open', isOpen);
+      privacyAccordionBtn.setAttribute('aria-expanded', String(isOpen));
+      state.privacyAccordionOpen = isOpen;
+      if (isOpen) {
+        syncPrivacyUI();
       }
     });
   }
@@ -754,6 +862,8 @@
     isOpen: () => Boolean(drawer && drawer.classList.contains('open')),
     syncSettings: syncDrawerSettingsUI,
     syncBalanceBtn: syncBalanceButtonUI,
+    syncPrivacy: syncPrivacyUI,
+    handlePinModeSelect,
     syncBackup: syncBackupUI,
     renderStats: renderStatsPanelContent,
     renderBackupStats: renderBackupStatsPanel,

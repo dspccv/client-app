@@ -21,7 +21,7 @@
     popoverBackdrop, popoverMenu, drawer, measureCtx
   } = dom;
   const {
-    TTS_MODELS, AI_HISTORY_ACCESS_OPTIONS, ICONS,
+    TTS_MODELS, AI_HISTORY_ACCESS_OPTIONS, PIN_LOCK_MODES, ICONS,
     TAG_PACK_REACTIVITY_OPTIONS, TAG_PACK_TRANSITION_OPTIONS,
     TAG_PACK_FX_RATE_OPTIONS, TAG_PACK_STAGES
   } = cfg;
@@ -33,7 +33,7 @@
     persistSettings,
     getTtsProfile, getTtsTagMode, ttsModelSupportsTagPack, normalizeTagPack, parseStageTagsInput,
     clampTtsTemperature, clampTtsTopP, clampTtsTopK,
-    normalizeTtsSeed, normalizeAiHistoryAccess, normalizePersonaVisual, normalizePersona, isPersonaDraftDirty,
+    normalizeTtsSeed, normalizeAiHistoryAccess, normalizePinMode, normalizePersonaVisual, normalizePersona, isPersonaDraftDirty,
     getActivePersona, getEffectiveAiHistoryAccess,
     clampDspBipolar20, clampDspCompressorPercent, normalizeVoicePreset,
     isVoiceDraftDirty,
@@ -1172,6 +1172,7 @@
   applyTier2CollapsedState(tier2Collapsed);
 
   function isAnyOverlayBlockingMicSwipe() {
+    if (document.documentElement.classList.contains('pin-locked')) return true;
     if (state.micState !== 'idle' || state.micStarting) return true;
     if (state.activeBottomPanel || state.openPopover) return true;
     if (drawer && drawer.classList.contains('open')) return true;
@@ -1901,6 +1902,39 @@
       }
     }
 
+    if (type === 'pinLock') {
+      anchorEl.classList.add('open');
+      popoverMenu.classList.add('selector-menu');
+      const curMode = normalizePinMode(state.pinMode);
+      const modes = Array.isArray(PIN_LOCK_MODES) ? PIN_LOCK_MODES : [
+        { id: 'none', label: 'None', digits: 0 },
+        { id: '4', label: '4-Digit', digits: 4 },
+        { id: '6', label: '6-Digit', digits: 6 }
+      ];
+      let html = '<div class="mdd-list">';
+      modes.forEach((m) => {
+        const sel = curMode === m.id ? 'selected' : '';
+        html += `
+          <button class="model-opt ${sel}" type="button" data-select-pin-mode="${escapeHtml(m.id)}">
+            <span>${escapeHtml(m.label)}</span>
+            ${ICONS.mddCheck}
+          </button>`;
+      });
+      html += '</div>';
+      popoverMenu.innerHTML = html;
+      positionPopover(anchorEl, { align: 'right', dropUp: false, autoFlip: true, matchWidth: true });
+
+      popoverMenu.querySelectorAll('[data-select-pin-mode]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const nextMode = normalizePinMode(btn.dataset.selectPinMode);
+          closePopover();
+          if (APP.drawer && typeof APP.drawer.handlePinModeSelect === 'function') {
+            APP.drawer.handlePinModeSelect(nextMode);
+          }
+        });
+      });
+    }
+
     if (type === 'backupRestore') {
       if (APP.backup && typeof APP.backup.isBusy === 'function' && APP.backup.isBusy()) {
         closePopover();
@@ -2008,7 +2042,11 @@
 
       popoverMenu.querySelectorAll('[data-select-tts]').forEach((btn) => {
         btn.addEventListener('click', () => {
-          state.ttsId = btn.dataset.selectTts;
+          const nextTts = btn.dataset.selectTts;
+          if (nextTts !== state.ttsId) {
+            stopTtsOnManualVoiceChange('manual_voice_change');
+          }
+          state.ttsId = nextTts;
           state.voiceDraft.ttsId = state.ttsId;
           state.voiceDraft.tagPack = normalizeTagPack(state.voiceDraft.tagPack);
           /* ARCHIVED: Server speed clamp on TTS change
@@ -2091,7 +2129,11 @@
 
       popoverMenu.querySelectorAll('[data-select-voice]').forEach((btn) => {
         btn.addEventListener('click', () => {
-          state.voiceDraft.voice = btn.dataset.selectVoice;
+          const nextVoice = btn.dataset.selectVoice;
+          if (nextVoice !== state.voiceDraft.voice) {
+            stopTtsOnManualVoiceChange('manual_voice_change');
+          }
+          state.voiceDraft.voice = nextVoice;
           syncAudioPanelUI();
           persistSettings();
           closePopover();
@@ -2884,8 +2926,44 @@
     }
   }
 
-  function selectVoicePresetByKey(key) {
+  function stopTtsOnManualVoiceChange(reason = 'manual_voice_change') {
+    clearTimeout(state.ttsPitchRepatchTimer);
+    state.ttsPitchRepatchTimer = null;
+    if (APP.tts && typeof APP.tts.stop === 'function') {
+      APP.tts.stop(reason);
+    }
+  }
+
+  function hasVoiceSynthesisDiverged(aDraft, aTtsId, bDraft, bTtsId) {
+    if (!aDraft || !bDraft) return true;
+    const normTtsA = (aTtsId || aDraft.ttsId || '').trim();
+    const normTtsB = (bTtsId || bDraft.ttsId || '').trim();
+    if (normTtsA !== normTtsB) return true;
+    if (String(aDraft.voice || '') !== String(bDraft.voice || '')) return true;
+    if (String(aDraft.voiceId || '').trim() !== String(bDraft.voiceId || '').trim()) return true;
+    if (String(aDraft.sampleTranscript || '').trim() !== String(bDraft.sampleTranscript || '').trim()) return true;
+    const sA = Array.isArray(aDraft.samples) ? aDraft.samples : [];
+    const sB = Array.isArray(bDraft.samples) ? bDraft.samples : [];
+    if (sA.length !== sB.length) return true;
+    for (let i = 0; i < sA.length; i++) {
+      if (String((sA[i] && sA[i].id) || '') !== String((sB[i] && sB[i].id) || '')) return true;
+      if ((Number(sA[i] && sA[i].size) || 0) !== (Number(sB[i] && sB[i].size) || 0)) return true;
+    }
+    if (Math.abs((Number(aDraft.temperature) || 0) - (Number(bDraft.temperature) || 0)) >= 0.005) return true;
+    if (Math.abs((Number(aDraft.topP) || 0) - (Number(bDraft.topP) || 0)) >= 0.005) return true;
+    if ((Number(aDraft.topK) || 0) !== (Number(bDraft.topK) || 0)) return true;
+    if (normalizeTtsSeed(aDraft.seed) !== normalizeTtsSeed(bDraft.seed)) return true;
+    if (Boolean(aDraft.tagPackEnabled !== false) !== Boolean(bDraft.tagPackEnabled !== false)) return true;
+    if (core.getTagPackSignature && core.getTagPackSignature(aDraft.tagPack) !== core.getTagPackSignature(bDraft.tagPack)) return true;
+    return false;
+  }
+
+  function selectVoicePresetByKey(key, opts = null) {
     if (!key || !state.voicePresets[key]) return;
+    const source = (opts && opts.source) ? String(opts.source) : 'manual';
+    if (source === 'manual') {
+      stopTtsOnManualVoiceChange('manual_voice_change');
+    }
     state.activeVoicePreset = key;
     const saved = state.voicePresets[key];
     if (saved.ttsId && TTS_MODELS.some((t) => t.id === saved.ttsId)) {
@@ -2895,8 +2973,6 @@
     state.voiceDraft.ttsId = state.ttsId;
     APP.tts.ensureValidVoice();
     syncAudioPanelUI();
-    APP.tts.applyLiveSpeed();
-    scheduleLiveDspRepatch(true);
     persistSettings(true);
   }
 
@@ -3577,6 +3653,7 @@
       rmBtn.addEventListener('click', (e) => {
         e.stopPropagation();
         if (state.micState !== 'idle') return;
+        stopTtsOnManualVoiceChange('manual_voice_change');
         state.voiceDraft.samples = (state.voiceDraft.samples || []).filter((x) => x.id !== smp.id);
         syncAudioPanelUI();
         persistSettings();
@@ -3630,6 +3707,7 @@
     }
 
     if (added > 0) {
+      stopTtsOnManualVoiceChange('manual_voice_change');
       syncAudioPanelUI();
       persistSettings();
       showToast(`Loaded samples: ${state.voiceDraft.samples.length}`);
@@ -3662,15 +3740,23 @@
     closeVoicePresetContextMenu();
     const saved = state.voicePresets && state.voicePresets[state.activeVoicePreset];
     if (!saved) return;
-    if (saved.ttsId && TTS_MODELS.some((t) => t.id === saved.ttsId)) {
-      state.ttsId = saved.ttsId;
+    const prevTtsId = state.ttsId;
+    const prevDraft = state.voiceDraft;
+    const nextTtsId = (saved.ttsId && TTS_MODELS.some((t) => t.id === saved.ttsId)) ? saved.ttsId : state.ttsId;
+    const nextDraft = normalizeVoicePreset(saved, saved);
+    nextDraft.ttsId = nextTtsId;
+    const synthesisChanged = hasVoiceSynthesisDiverged(prevDraft, prevTtsId, nextDraft, nextTtsId);
+    if (synthesisChanged) {
+      stopTtsOnManualVoiceChange('manual_voice_change');
     }
-    state.voiceDraft = normalizeVoicePreset(saved, saved);
-    state.voiceDraft.ttsId = state.ttsId;
+    state.ttsId = nextTtsId;
+    state.voiceDraft = nextDraft;
     APP.tts.ensureValidVoice();
     syncAudioPanelUI();
-    APP.tts.applyLiveSpeed();
-    scheduleLiveDspRepatch(true);
+    if (!synthesisChanged) {
+      APP.tts.applyLiveSpeed();
+      scheduleLiveDspRepatch(true);
+    }
     persistSettings(true);
     showToast('Changes canceled');
   }
@@ -3907,7 +3993,11 @@
       ttsVoiceIdInput.autocomplete = 'off';
       ttsVoiceIdInput.spellcheck = false;
       ttsVoiceIdInput.addEventListener('input', () => {
-        state.voiceDraft.voiceId = ttsVoiceIdInput.value.trim();
+        const nextVal = ttsVoiceIdInput.value.trim();
+        if (nextVal !== state.voiceDraft.voiceId) {
+          stopTtsOnManualVoiceChange('manual_voice_change');
+        }
+        state.voiceDraft.voiceId = nextVal;
         syncAudioDirtyBar();
         persistSettings();
       });
@@ -3997,6 +4087,9 @@
       ttsSampleTranscriptInput.rows = 3;
       ttsSampleTranscriptInput.placeholder = 'Sample transcript (optional)...';
       ttsSampleTranscriptInput.addEventListener('input', () => {
+        if (ttsSampleTranscriptInput.value !== state.voiceDraft.sampleTranscript) {
+          stopTtsOnManualVoiceChange('manual_voice_change');
+        }
         state.voiceDraft.sampleTranscript = ttsSampleTranscriptInput.value;
         syncScriptActionButtons();
         syncAudioDirtyBar();
@@ -4019,6 +4112,9 @@
       });
       ttsScriptClearBtn.addEventListener('click', () => {
         if (state.micState !== 'idle' || ttsScriptClearBtn.disabled) return;
+        if (state.voiceDraft.sampleTranscript) {
+          stopTtsOnManualVoiceChange('manual_voice_change');
+        }
         ttsSampleTranscriptInput.value = '';
         state.voiceDraft.sampleTranscript = '';
         syncScriptActionButtons();
@@ -4046,6 +4142,9 @@
             return;
           }
           const nextVal = String(clipText).slice(0, 10000);
+          if (nextVal !== state.voiceDraft.sampleTranscript) {
+            stopTtsOnManualVoiceChange('manual_voice_change');
+          }
           ttsSampleTranscriptInput.value = nextVal;
           state.voiceDraft.sampleTranscript = nextVal;
           syncScriptActionButtons();
@@ -4093,7 +4192,11 @@
       ttsSeedInput.addEventListener('input', () => {
         const digits = ttsSeedInput.value.replace(/[^\d]/g, '').slice(0, 10);
         if (ttsSeedInput.value !== digits) ttsSeedInput.value = digits;
-        state.voiceDraft.seed = normalizeTtsSeed(digits);
+        const nextSeed = normalizeTtsSeed(digits);
+        if (nextSeed !== state.voiceDraft.seed) {
+          stopTtsOnManualVoiceChange('manual_voice_change');
+        }
+        state.voiceDraft.seed = nextSeed;
         syncAudioDirtyBar();
         persistSettings();
       });
@@ -4135,12 +4238,20 @@
         min: 0.00, max: 2.00, step: 0.05, valText: '1.00', minLabel: '0.00', maxLabel: '2.00',
         onInput: (val) => {
           if (state.micState !== 'idle') return;
-          state.voiceDraft.temperature = clampTtsTemperature(val, state.ttsId);
+          const nextTemp = clampTtsTemperature(val, state.ttsId);
+          if (nextTemp !== state.voiceDraft.temperature) {
+            stopTtsOnManualVoiceChange('manual_voice_change');
+          }
+          state.voiceDraft.temperature = nextTemp;
           syncAudioPanelUI();
           persistSettings();
         },
         onReset: () => {
-          state.voiceDraft.temperature = getTtsProfile(state.ttsId).defaults.temperature;
+          const defTemp = getTtsProfile(state.ttsId).defaults.temperature;
+          if (defTemp !== state.voiceDraft.temperature) {
+            stopTtsOnManualVoiceChange('manual_voice_change');
+          }
+          state.voiceDraft.temperature = defTemp;
           syncAudioPanelUI();
           persistSettings();
         }
@@ -4156,12 +4267,20 @@
         min: 0.01, max: 1.00, step: 0.01, valText: '0.95', minLabel: '0.01', maxLabel: '1.00',
         onInput: (val) => {
           if (state.micState !== 'idle') return;
-          state.voiceDraft.topP = clampTtsTopP(val, state.ttsId);
+          const nextTopP = clampTtsTopP(val, state.ttsId);
+          if (nextTopP !== state.voiceDraft.topP) {
+            stopTtsOnManualVoiceChange('manual_voice_change');
+          }
+          state.voiceDraft.topP = nextTopP;
           syncAudioPanelUI();
           persistSettings();
         },
         onReset: () => {
-          state.voiceDraft.topP = getTtsProfile(state.ttsId).defaults.topP;
+          const defTopP = getTtsProfile(state.ttsId).defaults.topP;
+          if (defTopP !== state.voiceDraft.topP) {
+            stopTtsOnManualVoiceChange('manual_voice_change');
+          }
+          state.voiceDraft.topP = defTopP;
           syncAudioPanelUI();
           persistSettings();
         }
@@ -4175,12 +4294,20 @@
         min: 1, max: 100, step: 1, valText: '40', minLabel: '1', maxLabel: '100',
         onInput: (val) => {
           if (state.micState !== 'idle') return;
-          state.voiceDraft.topK = clampTtsTopK(val, state.ttsId);
+          const nextTopK = clampTtsTopK(val, state.ttsId);
+          if (nextTopK !== state.voiceDraft.topK) {
+            stopTtsOnManualVoiceChange('manual_voice_change');
+          }
+          state.voiceDraft.topK = nextTopK;
           syncAudioPanelUI();
           persistSettings();
         },
         onReset: () => {
-          state.voiceDraft.topK = getTtsProfile(state.ttsId).defaults.topK;
+          const defTopK = getTtsProfile(state.ttsId).defaults.topK;
+          if (defTopK !== state.voiceDraft.topK) {
+            stopTtsOnManualVoiceChange('manual_voice_change');
+          }
+          state.voiceDraft.topK = defTopK;
           syncAudioPanelUI();
           persistSettings();
         }
@@ -4598,10 +4725,14 @@
     wasPersonaDraftDirty = dirty;
   }
 
-  function selectPersonaByIndex(idx) {
+  function selectPersonaByIndex(idx, opts = null) {
     const list = Array.isArray(state.personas) ? state.personas : [];
     if (list.length === 0) return;
+    const source = (opts && opts.source) ? String(opts.source) : 'manual';
     const clamped = Math.max(0, Math.min(list.length - 1, Number(idx) || 0));
+    if (source === 'manual') {
+      stopTtsOnManualVoiceChange('manual_persona_change');
+    }
     state.activePersonaIndex = clamped;
     const saved = normalizePersona(list[clamped], list[clamped] && list[clamped].aiHistoryAccess);
     list[clamped] = saved;
@@ -4610,7 +4741,7 @@
 
     // Auto-apply linked voice preset (silently resets voiceDraft); if None, leave voice untouched
     if (saved.linkedVoice && state.voicePresets && state.voicePresets[saved.linkedVoice]) {
-      selectVoicePresetByKey(saved.linkedVoice);
+      selectVoicePresetByKey(saved.linkedVoice, { source });
     }
 
     syncPersonaUI();
@@ -4754,13 +4885,18 @@
     closePopover();
     closeVoicePresetContextMenu();
     const idx = state.activePersonaIndex;
+    const prevSaved = state.personas && state.personas[idx] ? state.personas[idx] : null;
+    const prevLinked = prevSaved && typeof prevSaved.linkedVoice === 'string' ? prevSaved.linkedVoice : '';
     const normalized = normalizePersona(state.personaDraft, getEffectiveAiHistoryAccess());
     state.personas[idx] = normalized;
     state.personaDraft = normalizePersona(normalized, normalized.aiHistoryAccess);
     state.aiHistoryAccess = getEffectiveAiHistoryAccess();
 
     if (normalized.linkedVoice && state.voicePresets && state.voicePresets[normalized.linkedVoice]) {
-      selectVoicePresetByKey(normalized.linkedVoice);
+      const linkChanged = prevLinked !== normalized.linkedVoice || state.activeVoicePreset !== normalized.linkedVoice;
+      if (linkChanged) {
+        selectVoicePresetByKey(normalized.linkedVoice, { source: 'manual' });
+      }
     }
 
     syncPersonaUI();
@@ -5427,6 +5563,8 @@
     syncAudioPanel: syncAudioPanelUI,
     syncTtsSamplingDisabled: syncTtsSamplingSlidersDisabledState,
     syncPersona: syncPersonaUI,
+    selectVoicePreset: selectVoicePresetByKey,
+    selectPersona: selectPersonaByIndex,
     syncSendButton,
     updateComposerLayout,
     syncViewport,

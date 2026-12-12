@@ -6,6 +6,7 @@
   const copyToClipboard = core && core.copyToClipboard;
   const showToast = core && core.showToast;
   const clearWindowSelection = core && core.clearWindowSelection;
+  const hashPinCode = core && core.hashPinCode;
 
   const FALLBACK_CLEAR_ICON = '<svg viewBox="0 0 24 24"><path d="m7 21-4.3-4.3c-1-1-1-2.5 0-3.4l9.6-9.6c1-1 2.5-1 3.4 0l5.6 5.6c1 1 1 2.5 0 3.4L13 21"></path><path d="M22 21H7"></path><path d="m5 11 9 9"></path></svg>';
   const FALLBACK_COPY_ICON = '<svg viewBox="0 0 24 24"><rect x="9" y="9" width="13" height="13" rx="2.5"></rect><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path></svg>';
@@ -253,12 +254,19 @@
   const durationHintEl = document.getElementById('durationPickerHint');
   const durationCancelBtn = document.getElementById('durationPickerCancelBtn');
   const durationSaveBtn = document.getElementById('durationPickerSaveBtn');
+  const pinOverlayEl = document.getElementById('pinLockOverlay');
+  const pinPromptEl = document.getElementById('pinLockPrompt');
+  const pinDotsEl = document.getElementById('pinLockDots');
+  const pinErrorEl = document.getElementById('pinLockError');
+  const pinKeypadEl = document.getElementById('pinLockKeypad');
+  const pinCancelBtn = document.getElementById('pinLockCancelBtn');
   const toastEl = document.getElementById('toast');
 
   let activeSession = null;
   let activeColorSession = null;
   let activeConfirmSession = null;
   let activeDurationSession = null;
+  let activePinSession = null;
   let copyFeedbackTimer = null;
   let vvListenerBound = false;
   let syncTimers = [];
@@ -735,7 +743,11 @@
     const session = activeConfirmSession;
     activeConfirmSession = null;
 
-    setBackgroundInert(false);
+    if (activePinSession && pinOverlayEl) {
+      setBackgroundInert(true, [pinOverlayEl]);
+    } else {
+      setBackgroundInert(false);
+    }
 
     if (confirmBackdropEl) {
       confirmBackdropEl.classList.remove('visible');
@@ -788,26 +800,276 @@
       finishColorSession(null);
       return;
     }
-    if (!activeSession) return;
-    // Static-cross mode applies any edits directly on close; parent screen owns Save/Cancel
-    if (!activeSession.confirmSave) {
-      const val = readNormalizedValue();
-      if (val === null || val === activeSession.initialValue) {
-        finishSession(null);
+    if (activeSession) {
+      // Static-cross mode applies any edits directly on close; parent screen owns Save/Cancel
+      if (!activeSession.confirmSave) {
+        const val = readNormalizedValue();
+        if (val === null || val === activeSession.initialValue) {
+          finishSession(null);
+          return;
+        }
+        if (!activeSession.allowEmpty && val.length === 0) {
+          finishSession(null);
+          return;
+        }
+        finishSession(val);
         return;
       }
-      if (!activeSession.allowEmpty && val.length === 0) {
-        finishSession(null);
-        return;
-      }
-      finishSession(val);
+      finishSession(null);
       return;
     }
-    finishSession(null);
+    if (activePinSession && activePinSession.allowCancel) {
+      finishPinSession(activePinSession.mode === 'unlock' ? false : null);
+    }
   }
 
   function isOpen() {
-    return Boolean(activeSession || activeColorSession || activeConfirmSession || activeDurationSession);
+    return Boolean(activeSession || activeColorSession || activeConfirmSession || activeDurationSession || activePinSession);
+  }
+
+  /* =========================================================================
+     FULL-SCREEN PIN LOCK OVERLAY (SETUP & UNLOCK)
+     ========================================================================= */
+  function renderPinDots(digits, filledCount) {
+    if (!pinDotsEl) return;
+    if (pinDotsEl.children.length !== digits) {
+      pinDotsEl.innerHTML = '';
+      const frag = document.createDocumentFragment();
+      for (let i = 0; i < digits; i++) {
+        const dot = document.createElement('span');
+        dot.className = 'pin-dot';
+        frag.appendChild(dot);
+      }
+      pinDotsEl.appendChild(frag);
+    }
+    const nodes = pinDotsEl.children;
+    for (let i = 0; i < nodes.length; i++) {
+      nodes[i].classList.toggle('is-filled', i < filledCount);
+    }
+  }
+
+  function triggerPinShake(errorMsg) {
+    if (pinErrorEl) {
+      pinErrorEl.textContent = errorMsg || '';
+    }
+    if (pinDotsEl) {
+      pinDotsEl.classList.remove('is-shake');
+      void pinDotsEl.offsetWidth;
+      pinDotsEl.classList.add('is-shake');
+    }
+    try {
+      if (navigator.vibrate) navigator.vibrate([18, 40, 18]);
+    } catch (_) {}
+  }
+
+  function finishPinSession(result) {
+    if (!activePinSession) return;
+    const session = activePinSession;
+    activePinSession = null;
+
+    if (session.stepTimer) {
+      clearTimeout(session.stepTimer);
+      session.stepTimer = null;
+    }
+
+    document.documentElement.classList.remove('pin-locked');
+    setBackgroundInert(false);
+
+    if (pinOverlayEl) {
+      pinOverlayEl.classList.remove('open');
+      pinOverlayEl.setAttribute('aria-hidden', 'true');
+    }
+    if (pinDotsEl) {
+      pinDotsEl.classList.remove('is-shake');
+    }
+    if (pinErrorEl) {
+      pinErrorEl.textContent = '';
+    }
+    if (pinCancelBtn) {
+      pinCancelBtn.style.visibility = '';
+      pinCancelBtn.style.pointerEvents = '';
+    }
+
+    if (typeof session.resolve === 'function') {
+      session.resolve(result);
+    }
+  }
+
+  function handlePinDigitInput(digit) {
+    if (!activePinSession || activeConfirmSession || activePinSession.busy) return;
+    const s = activePinSession;
+    if (s.buffer.length >= s.digits) return;
+
+    s.buffer += String(digit);
+    if (pinErrorEl && pinErrorEl.textContent) {
+      pinErrorEl.textContent = '';
+    }
+    renderPinDots(s.digits, s.buffer.length);
+
+    try {
+      if (navigator.vibrate) navigator.vibrate(6);
+    } catch (_) {}
+
+    if (s.buffer.length < s.digits) return;
+
+    s.busy = true;
+    const entered = s.buffer;
+
+    if (s.mode === 'setup') {
+      if (s.step === 'enter') {
+        s.firstPin = entered;
+        s.step = 'confirm';
+        s.stepTimer = setTimeout(() => {
+          if (activePinSession !== s) return;
+          s.stepTimer = null;
+          s.buffer = '';
+          s.busy = false;
+          if (pinPromptEl) pinPromptEl.textContent = 'Re-enter PIN code';
+          renderPinDots(s.digits, 0);
+        }, 120);
+        return;
+      }
+
+      if (entered !== s.firstPin) {
+        s.stepTimer = setTimeout(() => {
+          if (activePinSession !== s) return;
+          s.stepTimer = null;
+          s.firstPin = '';
+          s.step = 'enter';
+          s.buffer = '';
+          s.busy = false;
+          if (pinPromptEl) pinPromptEl.textContent = `Enter ${s.digits}-digit PIN code`;
+          renderPinDots(s.digits, 0);
+          triggerPinShake('PINs do not match. Try again.');
+        }, 120);
+        return;
+      }
+
+      s.stepTimer = setTimeout(async () => {
+        if (activePinSession !== s) return;
+        s.stepTimer = null;
+        const confirmed = await openConfirm({
+          title: 'Enable PIN Lock',
+          message: 'Require this PIN when opening the app?',
+          confirmLabel: 'Yes',
+          cancelLabel: 'No',
+          danger: false
+        });
+        if (activePinSession !== s) return;
+        if (confirmed) {
+          finishPinSession(s.firstPin);
+        } else {
+          finishPinSession(null);
+        }
+      }, 120);
+      return;
+    }
+
+    // Unlock mode
+    s.stepTimer = setTimeout(async () => {
+      if (activePinSession !== s) return;
+      s.stepTimer = null;
+      let hashed = '';
+      try {
+        hashed = typeof hashPinCode === 'function' ? await hashPinCode(entered) : '';
+      } catch (_) {}
+      if (activePinSession !== s) return;
+
+      if (hashed && hashed === s.expectedHash) {
+        finishPinSession(true);
+      } else {
+        s.buffer = '';
+        s.busy = false;
+        renderPinDots(s.digits, 0);
+        triggerPinShake('Incorrect PIN. Try again.');
+      }
+    }, 100);
+  }
+
+  function handlePinBackspace() {
+    if (!activePinSession || activeConfirmSession || activePinSession.busy) return;
+    const s = activePinSession;
+    if (!s.buffer.length) return;
+    s.buffer = s.buffer.slice(0, -1);
+    renderPinDots(s.digits, s.buffer.length);
+  }
+
+  function openPinOverlaySession(cfgSession) {
+    if (!pinOverlayEl || !pinPromptEl || !pinDotsEl) {
+      return Promise.resolve(cfgSession.mode === 'unlock' ? false : null);
+    }
+
+    if (activeDurationSession) finishDurationSession(null);
+    if (activeConfirmSession) finishConfirmSession(false);
+    if (activeColorSession) finishColorSession(null);
+    if (activeSession) finishSession(null);
+    if (activePinSession) {
+      finishPinSession(activePinSession.mode === 'unlock' ? false : null);
+    }
+    if (typeof clearWindowSelection === 'function') {
+      clearWindowSelection();
+    }
+    if (document.activeElement && typeof document.activeElement.blur === 'function') {
+      try { document.activeElement.blur(); } catch (_) {}
+    }
+
+    const digits = cfgSession.digits === 6 ? 6 : 4;
+    const allowCancel = Boolean(cfgSession.allowCancel);
+
+    pinPromptEl.textContent = cfgSession.prompt || `Enter ${digits}-digit PIN code`;
+    if (pinErrorEl) pinErrorEl.textContent = '';
+    pinDotsEl.classList.remove('is-shake');
+    renderPinDots(digits, 0);
+
+    if (pinCancelBtn) {
+      pinCancelBtn.style.visibility = allowCancel ? '' : 'hidden';
+      pinCancelBtn.style.pointerEvents = allowCancel ? '' : 'none';
+    }
+
+    return new Promise((resolve) => {
+      activePinSession = {
+        mode: cfgSession.mode,
+        digits,
+        allowCancel,
+        expectedHash: cfgSession.expectedHash || '',
+        step: 'enter',
+        firstPin: '',
+        buffer: '',
+        busy: false,
+        stepTimer: null,
+        resolve
+      };
+
+      setBackgroundInert(true, [pinOverlayEl]);
+      pinOverlayEl.classList.add('open');
+      pinOverlayEl.setAttribute('aria-hidden', 'false');
+    });
+  }
+
+  function openPinSetup(opts) {
+    const o = opts && typeof opts === 'object' ? opts : {};
+    const digits = Number(o.digits) === 6 ? 6 : 4;
+    return openPinOverlaySession({
+      mode: 'setup',
+      digits,
+      allowCancel: true,
+      prompt: `Enter ${digits}-digit PIN code`
+    });
+  }
+
+  function openPinUnlock(opts) {
+    const o = opts && typeof opts === 'object' ? opts : {};
+    const digits = Number(o.digits) === 6 ? 6 : 4;
+    const expectedHash = typeof o.expectedHash === 'string' ? o.expectedHash.trim().toLowerCase() : '';
+    const allowCancel = o.allowCancel !== undefined ? Boolean(o.allowCancel) : false;
+    const prompt = typeof o.prompt === 'string' && o.prompt.trim() ? o.prompt.trim() : 'Enter PIN code';
+    return openPinOverlaySession({
+      mode: 'unlock',
+      digits,
+      allowCancel,
+      expectedHash,
+      prompt
+    });
   }
 
   function openConfirm(opts) {
@@ -847,6 +1109,7 @@
     if (confirmConfirmBtn) {
       confirmConfirmBtn.textContent = confirmLabel;
       confirmConfirmBtn.classList.toggle('is-danger', danger);
+      confirmConfirmBtn.classList.toggle('is-primary', !danger);
     }
 
     return new Promise((resolve) => {
@@ -1600,7 +1863,51 @@
     if (activeSession) probeClipboardIfPermitted();
   });
 
+  if (pinKeypadEl) {
+    pinKeypadEl.addEventListener('click', (e) => {
+      if (!activePinSession || activeConfirmSession) return;
+      const btn = e.target && e.target.closest ? e.target.closest('button') : null;
+      if (!btn || !pinKeypadEl.contains(btn)) return;
+      e.stopPropagation();
+      if (btn.dataset.pinDigit !== undefined) {
+        handlePinDigitInput(btn.dataset.pinDigit);
+      } else if (btn.dataset.pinAction === 'backspace') {
+        handlePinBackspace();
+      }
+    });
+  }
+
+  if (pinCancelBtn) {
+    pinCancelBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      if (!activePinSession || !activePinSession.allowCancel || activeConfirmSession) return;
+      finishPinSession(activePinSession.mode === 'unlock' ? false : null);
+    });
+  }
+
   document.addEventListener('keydown', (e) => {
+    if (activePinSession && !activeConfirmSession) {
+      if (e.key >= '0' && e.key <= '9') {
+        e.preventDefault();
+        e.stopPropagation();
+        handlePinDigitInput(e.key);
+        return;
+      }
+      if (e.key === 'Backspace') {
+        e.preventDefault();
+        e.stopPropagation();
+        handlePinBackspace();
+        return;
+      }
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        e.stopPropagation();
+        if (activePinSession.allowCancel) {
+          finishPinSession(activePinSession.mode === 'unlock' ? false : null);
+        }
+        return;
+      }
+    }
     if (e.key === 'Escape' && (activeSession || activeColorSession || activeConfirmSession || activeDurationSession)) {
       e.preventDefault();
       e.stopPropagation();
@@ -1631,6 +1938,8 @@
     openColorPicker,
     openConfirm,
     openDurationPicker,
+    openPinSetup,
+    openPinUnlock,
     close,
     isOpen
   };
