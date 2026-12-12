@@ -1578,25 +1578,16 @@
     }
 
     .chat-preview-input-row {
-      display: grid;
-      grid-template-columns: minmax(0, 1fr) auto;
-      grid-template-areas: "input btns";
-      align-items: center;
-      column-gap: 4px;
+      position: relative;
+      display: block;
       width: 100%;
     }
 
     .chat-preview-input-row.is-expanded {
-      grid-template-rows: auto auto;
-      grid-template-areas:
-        "input input"
-        ". btns";
-      row-gap: 2px;
-      align-items: end;
+      display: block;
     }
 
     .chat-preview-input {
-      grid-area: input;
       min-width: 0;
       width: 100%;
       min-height: 32px;
@@ -1624,12 +1615,15 @@
     }
 
     .chat-preview-input-btns {
-      grid-area: btns;
+      position: absolute;
+      right: 26px;
+      top: calc(100% + 4px);
+      transform: translateY(-50%);
+      z-index: 2;
       display: inline-flex;
       align-items: center;
-      justify-content: flex-end;
+      justify-content: center;
       gap: 9px;
-      flex-shrink: 0;
       height: 32px;
     }
 

@@ -130,20 +130,20 @@
     { value: '#E8BA4C', label: 'Marigold' },
     { value: '#EC8B57', label: 'Tangerine' },
     { value: '#E580A4', label: 'Rose Pink' },
+    { value: '#3EA054', label: 'Grass Green' },
+    // Row 2 (5–8)
     { value: '#318EDC', label: 'Cerulean Blue' },
-    // Row 2 (5–8; #810E28 = #8F102CE6 over #000000)
     { value: '#75CA8E', label: 'Mint Meadow' },
     { value: '#9D70D0', label: 'Amethyst Glow' },
     { value: '#542F7A', label: 'Royal Amethyst' },
+    // Row 3 (9–12; #810E28 = #8F102CE6 over #000000)
     { value: '#810E28', label: 'Crimson Wine' },
-    // Row 3 (9–12)
     { value: '#3F4320', label: 'Olive Moss' },
     { value: '#2B2D18', label: 'Deep Olive' },
     { value: '#203D57', label: 'Prussian Slate' },
-    { value: '#182837', label: 'Midnight Steel' },
     // Row 4 (13–14 + 2 invariant defaults: Folder Gray & pure Black)
+    { value: '#182837', label: 'Midnight Steel' },
     { value: '#1F432E', label: 'Racing Green' },
-    { value: '#192A27', label: 'Deep Pine' },
     { value: DEFAULT_FOLDER_COLOR, label: 'Folder Gray', invariant: true },
     { value: DEFAULT_CHAT_COLOR, label: 'Default Black', isDefault: true, invariant: true, swatchColor: DEFAULT_CHAT_COLOR }
   ]);
