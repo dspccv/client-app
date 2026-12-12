@@ -5318,10 +5318,14 @@
       white-space: nowrap;
     }
 
-    .history-goto-lbl,
-    .history-search-titles-lbl {
+    .history-goto-lbl {
       line-height: 1.05;
       text-align: left;
+    }
+
+    .history-search-titles-lbl {
+      line-height: 1.2;
+      text-align: right;
     }
 
     .history-find-active-badge {
@@ -5466,7 +5470,7 @@
       }
 
       .history-search-trigger {
-        padding: 0 6px 0 11px;
+        padding: 0 4px 0 11px;
         gap: 6px;
       }
 
@@ -5476,8 +5480,12 @@
       }
 
       .history-search-titles-btn {
-        padding: 0 7px 0 6px;
+        padding: 0 7px 0 4px;
         gap: 5px;
+      }
+
+      .history-search-titles-lbl {
+        font-size: 11px;
       }
 
       .history-mini-toggle {
@@ -8987,7 +8995,7 @@
               <span class="history-search-label" id="historySearchLabel" hidden></span>
             </button>
             <button class="history-search-titles-btn" id="historySearchTitlesToggle" type="button" role="switch" aria-checked="false" aria-label="Search titles only">
-              <span class="history-search-titles-lbl">Titles<br>only</span>
+              <span class="history-search-titles-lbl">Titles only</span>
               <span class="audio-toggle-btn history-mini-toggle" aria-hidden="true"></span>
             </button>
           </div>

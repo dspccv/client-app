@@ -543,11 +543,75 @@
   const CHAT_DOUBLE_TAP_MS = 280;
   let lastMainTap = null;
 
+  const NOTE_SWIPE_PENCIL_ICON =
+    '<svg viewBox="0 0 24 24" aria-hidden="true">' +
+      '<path d="M16.5 3.8a2.12 2.12 0 0 1 3 3L8.2 18.1l-4.2 1.2 1.2-4.2L16.5 3.8z"></path>' +
+      '<line x1="11.5" y1="19.5" x2="20.5" y2="19.5"></line>' +
+    '</svg>';
+
   function ensureNoteSwipeStyles() {
     if (document.getElementById('historyNoteSwipeStyles')) return;
     const st = document.createElement('style');
     st.id = 'historyNoteSwipeStyles';
     st.textContent = `
+      .note-swipe-underlay {
+        position: absolute;
+        z-index: 1;
+        border-radius: 12px;
+        overflow: hidden;
+        pointer-events: none;
+        display: flex;
+        align-items: center;
+        transition: opacity 0.2s ease;
+      }
+      .note-swipe-underlay.is-fading {
+        opacity: 0 !important;
+      }
+      .note-swipe-underlay-badge {
+        position: absolute;
+        top: 0;
+        bottom: 0;
+        width: 56px;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 2px;
+        color: #727786;
+        will-change: transform, opacity;
+        transition: color 0.14s ease;
+      }
+      .note-swipe-underlay-badge[data-side="left"] {
+        left: 0;
+        right: auto;
+      }
+      .note-swipe-underlay-badge[data-side="right"] {
+        right: 0;
+        left: auto;
+      }
+      .note-swipe-underlay-badge.is-armed {
+        color: #9399ab;
+      }
+      .note-swipe-underlay-badge svg {
+        width: 24px;
+        height: 24px;
+        flex-shrink: 0;
+        stroke: currentColor;
+        fill: none;
+        stroke-width: 1.55;
+        stroke-linecap: round;
+        stroke-linejoin: round;
+      }
+      .note-swipe-underlay-lbl {
+        font-family: var(--font-sans);
+        font-size: 9.5px;
+        font-weight: 500;
+        line-height: 1.02;
+        letter-spacing: 0.01em;
+        text-align: center;
+        color: currentColor;
+        white-space: nowrap;
+      }
       .chat-item.is-note-swiping {
         z-index: 2;
         will-change: transform;
@@ -3446,10 +3510,63 @@
     lastTime: 0,
     vx: 0,
     renderX: 0,
+    underlayEl: null,
+    underlayBadgeEl: null,
     commitTimer: null,
     settleTimer: null,
     touchResetTimer: null
   };
+
+  function removeNoteSwipeUnderlay() {
+    if (noteSwipe.underlayEl && noteSwipe.underlayEl.parentNode) {
+      noteSwipe.underlayEl.parentNode.removeChild(noteSwipe.underlayEl);
+    }
+    noteSwipe.underlayEl = null;
+    noteSwipe.underlayBadgeEl = null;
+    if (chatListEl) {
+      chatListEl.querySelectorAll('.note-swipe-underlay').forEach((el) => {
+        if (el.parentNode) el.parentNode.removeChild(el);
+      });
+    }
+  }
+
+  function mountNoteSwipeUnderlay(rowEl) {
+    removeNoteSwipeUnderlay();
+    if (!chatListEl || !rowEl || !rowEl.isConnected) return;
+    const underlay = document.createElement('div');
+    underlay.className = 'note-swipe-underlay';
+    underlay.setAttribute('aria-hidden', 'true');
+    underlay.style.left = `${rowEl.offsetLeft}px`;
+    underlay.style.top = `${rowEl.offsetTop}px`;
+    underlay.style.width = `${rowEl.offsetWidth}px`;
+    underlay.style.height = `${rowEl.offsetHeight}px`;
+
+    const badge = document.createElement('div');
+    badge.className = 'note-swipe-underlay-badge';
+    badge.dataset.side = 'left';
+    badge.innerHTML = `${NOTE_SWIPE_PENCIL_ICON}<span class="note-swipe-underlay-lbl">Note<br>Mode</span>`;
+    underlay.appendChild(badge);
+
+    chatListEl.appendChild(underlay);
+    noteSwipe.underlayEl = underlay;
+    noteSwipe.underlayBadgeEl = badge;
+  }
+
+  function updateNoteSwipeUnderlay(renderX, armed) {
+    const badge = noteSwipe.underlayBadgeEl;
+    if (!badge) return;
+    const absX = Math.abs(renderX);
+    const side = renderX >= 0 ? 'left' : 'right';
+    badge.dataset.side = side;
+    badge.classList.toggle('is-armed', Boolean(armed));
+
+    const progress = Math.max(0, Math.min(1, (absX - 6) / 42));
+    const scale = armed ? 1.05 : (0.82 + 0.18 * progress);
+    const extraDrift = absX > 56 ? (absX - 56) * 0.45 : 0;
+    const driftX = side === 'left' ? extraDrift : -extraDrift;
+    badge.style.opacity = progress.toFixed(3);
+    badge.style.transform = `translate3d(${driftX.toFixed(1)}px, 0, 0) scale(${scale.toFixed(3)})`;
+  }
 
   function isPointInNoteSwipeZone(rowEl, clientX) {
     if (!rowEl) return false;
@@ -3525,6 +3642,7 @@
         clearNoteSwipeRowStyles(el);
       });
     }
+    removeNoteSwipeUnderlay();
     resetNoteSwipeTracking();
   }
 
@@ -3612,6 +3730,7 @@
       clearWindowSelection();
       noteSwipe.rowEl.classList.remove('is-note-swipe-settling', 'is-note-swipe-commit');
       noteSwipe.rowEl.classList.add('is-note-swiping');
+      mountNoteSwipeUnderlay(noteSwipe.rowEl);
     }
 
     if (ev && ev.cancelable) {
@@ -3647,6 +3766,8 @@
       noteSwipe.rowEl.classList.remove('is-note-swipe-armed');
     }
 
+    updateNoteSwipeUnderlay(noteSwipe.renderX, noteSwipe.armed);
+
     return true;
   }
 
@@ -3678,13 +3799,18 @@
         try { if (navigator.vibrate) navigator.vibrate(10); } catch (_) {}
       }
       const kickAbs = Math.min(96, Math.max(66, Math.abs(renderX) + 14));
+      const kickX = sign * kickAbs;
       rowEl.classList.remove('is-note-swiping');
       rowEl.classList.add('is-note-swipe-commit', 'is-note-swipe-armed');
-      rowEl.style.setProperty('--note-swipe-x', `${(sign * kickAbs).toFixed(1)}px`);
+      rowEl.style.setProperty('--note-swipe-x', `${kickX.toFixed(1)}px`);
+      updateNoteSwipeUnderlay(kickX, true);
 
       clearNoteSwipeTimers();
       noteSwipe.commitTimer = setTimeout(() => {
         noteSwipe.commitTimer = null;
+        if (noteSwipe.underlayEl) {
+          noteSwipe.underlayEl.classList.add('is-fading');
+        }
         if (rowEl && rowEl.isConnected) {
           rowEl.classList.remove('is-note-swipe-commit', 'is-note-swipe-armed');
           rowEl.classList.add('is-note-swipe-settling');
@@ -3692,7 +3818,10 @@
           noteSwipe.settleTimer = setTimeout(() => {
             noteSwipe.settleTimer = null;
             clearNoteSwipeRowStyles(rowEl);
+            removeNoteSwipeUnderlay();
           }, 270);
+        } else {
+          removeNoteSwipeUnderlay();
         }
         if (
           state.micState === 'idle' &&
@@ -3707,6 +3836,9 @@
         }
       }, 95);
     } else {
+      if (noteSwipe.underlayEl) {
+        noteSwipe.underlayEl.classList.add('is-fading');
+      }
       rowEl.classList.remove('is-note-swiping', 'is-note-swipe-armed');
       rowEl.classList.add('is-note-swipe-settling');
       rowEl.style.setProperty('--note-swipe-x', '0px');
@@ -3714,6 +3846,7 @@
       noteSwipe.settleTimer = setTimeout(() => {
         noteSwipe.settleTimer = null;
         clearNoteSwipeRowStyles(rowEl);
+        removeNoteSwipeUnderlay();
       }, 270);
     }
 
