@@ -540,14 +540,41 @@
   let fabPreviewMode = false;
   let fabRecoilTimer = null;
   let suppressClickUntil = 0;
-  const CHAT_DOUBLE_TAP_MS = 260;
-  let pendingChatTap = null;
+  const CHAT_DOUBLE_TAP_MS = 280;
+  let lastMainTap = null;
+
+  function ensureNoteSwipeStyles() {
+    if (document.getElementById('historyNoteSwipeStyles')) return;
+    const st = document.createElement('style');
+    st.id = 'historyNoteSwipeStyles';
+    st.textContent = `
+      .chat-item.is-note-swiping {
+        z-index: 2;
+        will-change: transform;
+        transform: translate3d(var(--note-swipe-x, 0px), var(--dnd-shift, 0px), 0);
+        transition: background-color 0.14s ease, opacity 0.16s ease, box-shadow 0.14s ease;
+      }
+      .chat-item.is-note-swipe-armed {
+        box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.22);
+      }
+      .chat-item.is-note-swipe-commit {
+        z-index: 2;
+        will-change: transform;
+        transform: translate3d(var(--note-swipe-x, 0px), var(--dnd-shift, 0px), 0);
+        transition: transform 0.11s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.14s ease;
+      }
+      .chat-item.is-note-swipe-settling {
+        z-index: 2;
+        transform: translate3d(0px, var(--dnd-shift, 0px), 0);
+        transition: transform 0.26s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.18s ease;
+      }
+    `;
+    document.head.appendChild(st);
+  }
+  ensureNoteSwipeStyles();
 
   function clearPendingChatTap() {
-    if (pendingChatTap) {
-      clearTimeout(pendingChatTap.timer);
-      pendingChatTap = null;
-    }
+    lastMainTap = null;
   }
 
   let eyedropperActive = false;
@@ -563,6 +590,7 @@
   function enterEyedropperMode() {
     if (state.micState !== 'idle' || getTotalSelectedCount() === 0) return;
     clearPendingChatTap();
+    cancelNoteSwipe();
     clearDndPending();
     endDragSelect();
     eyedropperActive = true;
@@ -864,6 +892,7 @@
     lastSelectorTap = null;
     exitEyedropperMode();
     flushFolderAnim(true);
+    cancelNoteSwipe();
     cancelDndSession();
     endDragSelect();
     const keepPreviewState = isChatPreviewOpen();
@@ -931,6 +960,56 @@
     }
 
     setHistoryFabExpanded(getTotalSelectedCount() > 0);
+  }
+
+  function captureSelectionSnapshot() {
+    return {
+      chatIds: Array.from(state.selectedChatIds || []),
+      folderIds: Array.from(state.selectedFolderIds || []),
+      fabExpanded: Boolean(fabActionsExpanded)
+    };
+  }
+
+  function applySelectionSetsToDom(chatIds, folderIds, expandFab, opts = {}) {
+    const nextChats = new Set(chatIds || []);
+    const nextFolders = new Set(folderIds || []);
+    state.selectedChatIds.clear();
+    nextChats.forEach((cid) => state.selectedChatIds.add(cid));
+    state.selectedFolderIds.clear();
+    nextFolders.forEach((fid) => state.selectedFolderIds.add(fid));
+
+    if (chatListEl) {
+      chatListEl.querySelectorAll('.chat-item').forEach((rowEl) => {
+        const rType = rowEl.dataset.itemType || 'chat';
+        const rId = rowEl.dataset.itemId || rowEl.dataset.chatId;
+        const isSel = rType === 'folder' ? state.selectedFolderIds.has(rId) : state.selectedChatIds.has(rId);
+        rowEl.classList.toggle('selected', isSel);
+        const checkCol = rowEl.querySelector('.chat-check-col');
+        if (checkCol) checkCol.setAttribute('aria-checked', String(isSel));
+      });
+    }
+
+    setHistoryFabExpanded(Boolean(expandFab && getTotalSelectedCount() > 0), opts);
+  }
+
+  function selectOnlyItem(type, id) {
+    if (!id) return;
+    lastSelectorTap = null;
+    if (type === 'folder') {
+      applySelectionSetsToDom([], [id], true);
+    } else {
+      applySelectionSetsToDom([id], [], true);
+    }
+  }
+
+  function restoreSelectionSnapshot(snap) {
+    if (!snap) return;
+    applySelectionSetsToDom(
+      snap.chatIds,
+      snap.folderIds,
+      snap.fabExpanded && ((snap.chatIds && snap.chatIds.length > 0) || (snap.folderIds && snap.folderIds.length > 0)),
+      { silent: true }
+    );
   }
 
   if (historyFindActiveBtn) {
@@ -2885,6 +2964,7 @@
   function activateDragSession() {
     if (!dnd.pending || !dnd.sourceEl || !chatListEl || !historyDrawer) return;
     clearPendingChatTap();
+    cancelNoteSwipe();
     closeChatPreviewIfOpen();
 
     const sourceType = dnd.sourceType;
@@ -3260,6 +3340,7 @@
   }
 
   function onDndTouchMove(e) {
+    if (noteSwipe.locked) return;
     if (e === dnd.lastTouchEvent) return;
     if (!dnd.pending && !dnd.active) return;
     const t = findTrackedTouch(e.touches);
@@ -3336,11 +3417,319 @@
     }
   }
 
-  /* Global listeners for both Swipe-Select and Press-and-Hold Drag-and-Drop */
+  /* =========================================================================
+     HORIZONTAL SWIPE ON CHAT ROW -> OPEN NOTE MODE (PRESERVES SELECTION)
+     Zone: left edge of chat row up to pin indicator (incl. pin), strictly clear
+     of right selector column; completely ignored during press-and-hold.
+     ========================================================================= */
+  const NOTE_SWIPE_LOCK_PX = 10;
+  const NOTE_SWIPE_THRESHOLD_PX = 52;
+  const NOTE_SWIPE_FLICK_MIN_PX = 30;
+  const NOTE_SWIPE_FLICK_VELOCITY = 0.42;
+  const NOTE_SWIPE_HOLD_CUTOFF_MS = 180;
+
+  const noteSwipe = {
+    tracking: false,
+    locked: false,
+    armed: false,
+    hapticFired: false,
+    usedTouch: false,
+    touchId: null,
+    pointerId: null,
+    rowEl: null,
+    chatId: null,
+    startX: 0,
+    startY: 0,
+    startTime: 0,
+    hadDndHold: false,
+    lastX: 0,
+    lastTime: 0,
+    vx: 0,
+    renderX: 0,
+    commitTimer: null,
+    settleTimer: null,
+    touchResetTimer: null
+  };
+
+  function isPointInNoteSwipeZone(rowEl, clientX) {
+    if (!rowEl) return false;
+    const rowRect = rowEl.getBoundingClientRect();
+    if (!rowRect || rowRect.width <= 0) return false;
+    if (clientX < rowRect.left) return false;
+
+    const checkCol = rowEl.querySelector('.chat-check-col');
+    const checkLeft = checkCol ? checkCol.getBoundingClientRect().left : (rowRect.right - 36);
+    // Keep a safe buffer left of the 36px checkbox column so thumb swipes never hit the selector
+    let maxX = checkLeft - 8;
+
+    const activeBadge = rowEl.querySelector('.chat-active-badge');
+    if (activeBadge) {
+      const abRect = activeBadge.getBoundingClientRect();
+      if (abRect.width > 0) maxX = Math.min(maxX, abRect.left);
+    }
+
+    const pinEl = rowEl.querySelector('.chat-pin-indicator');
+    if (pinEl) {
+      const pinRect = pinEl.getBoundingClientRect();
+      if (pinRect.width > 0) {
+        maxX = Math.min(checkLeft - 4, pinRect.right);
+      }
+    }
+
+    return clientX <= maxX;
+  }
+
+  function clearNoteSwipeTimers() {
+    if (noteSwipe.commitTimer) {
+      clearTimeout(noteSwipe.commitTimer);
+      noteSwipe.commitTimer = null;
+    }
+    if (noteSwipe.settleTimer) {
+      clearTimeout(noteSwipe.settleTimer);
+      noteSwipe.settleTimer = null;
+    }
+  }
+
+  function clearNoteSwipeRowStyles(rowEl) {
+    if (!rowEl) return;
+    rowEl.classList.remove('is-note-swiping', 'is-note-swipe-armed', 'is-note-swipe-commit', 'is-note-swipe-settling');
+    rowEl.style.removeProperty('--note-swipe-x');
+  }
+
+  function resetNoteSwipeTracking() {
+    noteSwipe.tracking = false;
+    noteSwipe.locked = false;
+    noteSwipe.armed = false;
+    noteSwipe.hapticFired = false;
+    noteSwipe.touchId = null;
+    noteSwipe.pointerId = null;
+    noteSwipe.rowEl = null;
+    noteSwipe.chatId = null;
+    noteSwipe.startX = 0;
+    noteSwipe.startY = 0;
+    noteSwipe.startTime = 0;
+    noteSwipe.hadDndHold = false;
+    noteSwipe.lastX = 0;
+    noteSwipe.lastTime = 0;
+    noteSwipe.vx = 0;
+    noteSwipe.renderX = 0;
+  }
+
+  function cancelNoteSwipe() {
+    clearNoteSwipeTimers();
+    if (noteSwipe.rowEl) {
+      clearNoteSwipeRowStyles(noteSwipe.rowEl);
+    }
+    if (chatListEl) {
+      chatListEl.querySelectorAll('.chat-item.is-note-swiping, .chat-item.is-note-swipe-commit, .chat-item.is-note-swipe-settling').forEach((el) => {
+        clearNoteSwipeRowStyles(el);
+      });
+    }
+    resetNoteSwipeTracking();
+  }
+
+  function scheduleNoteSwipeTouchReset() {
+    clearTimeout(noteSwipe.touchResetTimer);
+    noteSwipe.touchResetTimer = setTimeout(() => {
+      noteSwipe.touchResetTimer = null;
+      noteSwipe.usedTouch = false;
+    }, 350);
+  }
+
+  function findNoteSwipeTouch(touchList) {
+    if (!touchList || touchList.length === 0) return null;
+    if (noteSwipe.touchId === null) return touchList[0];
+    for (let i = 0; i < touchList.length; i++) {
+      if (touchList[i].identifier === noteSwipe.touchId) return touchList[i];
+    }
+    return null;
+  }
+
+  function beginNoteSwipe(rowEl, chatId, clientX, clientY, isTouch, pointerId, touchId = null) {
+    if (
+      state.micState !== 'idle' ||
+      eyedropperActive ||
+      isChatPreviewOpen() ||
+      dnd.active ||
+      dnd.settling ||
+      dragSelect.active
+    ) {
+      return;
+    }
+    if (!isPointInNoteSwipeZone(rowEl, clientX)) return;
+
+    cancelNoteSwipe();
+    clearTimeout(noteSwipe.touchResetTimer);
+    noteSwipe.touchResetTimer = null;
+    const now = Date.now();
+    noteSwipe.tracking = true;
+    noteSwipe.locked = false;
+    noteSwipe.armed = false;
+    noteSwipe.hapticFired = false;
+    noteSwipe.usedTouch = isTouch;
+    noteSwipe.touchId = touchId;
+    noteSwipe.pointerId = pointerId;
+    noteSwipe.rowEl = rowEl;
+    noteSwipe.chatId = chatId;
+    noteSwipe.startX = clientX;
+    noteSwipe.startY = clientY;
+    noteSwipe.startTime = now;
+    noteSwipe.hadDndHold = Boolean(dnd.pending);
+    noteSwipe.lastX = clientX;
+    noteSwipe.lastTime = now;
+    noteSwipe.vx = 0;
+    noteSwipe.renderX = 0;
+  }
+
+  function moveNoteSwipe(clientX, clientY, ev) {
+    if (!noteSwipe.tracking || !noteSwipe.rowEl) return false;
+    if (dnd.active || dnd.settling || dragSelect.active || eyedropperActive || isChatPreviewOpen()) {
+      cancelNoteSwipe();
+      return false;
+    }
+
+    const dx = clientX - noteSwipe.startX;
+    const dy = clientY - noteSwipe.startY;
+    const absX = Math.abs(dx);
+    const absY = Math.abs(dy);
+
+    if (!noteSwipe.locked) {
+      // Once press-and-hold has held past cutoff, DnD owns the gesture — never listen for swipe
+      if ((dnd.pending || noteSwipe.hadDndHold) && (Date.now() - noteSwipe.startTime) >= NOTE_SWIPE_HOLD_CUTOFF_MS) {
+        resetNoteSwipeTracking();
+        return false;
+      }
+      if (absY >= NOTE_SWIPE_LOCK_PX && absY >= absX) {
+        resetNoteSwipeTracking();
+        return false;
+      }
+      if (absX < NOTE_SWIPE_LOCK_PX || absX <= absY * 1.25) {
+        return false;
+      }
+      noteSwipe.locked = true;
+      clearDndPending();
+      clearPendingChatTap();
+      clearWindowSelection();
+      noteSwipe.rowEl.classList.remove('is-note-swipe-settling', 'is-note-swipe-commit');
+      noteSwipe.rowEl.classList.add('is-note-swiping');
+    }
+
+    if (ev && ev.cancelable) {
+      ev.preventDefault();
+    }
+
+    const now = Date.now();
+    const dt = Math.max(1, now - noteSwipe.lastTime);
+    noteSwipe.vx = (clientX - noteSwipe.lastX) / dt;
+    noteSwipe.lastX = clientX;
+    noteSwipe.lastTime = now;
+
+    const sign = dx >= 0 ? 1 : -1;
+    let renderAbs;
+    if (absX <= NOTE_SWIPE_THRESHOLD_PX) {
+      renderAbs = absX * 0.94;
+    } else {
+      renderAbs = NOTE_SWIPE_THRESHOLD_PX * 0.94 + (absX - NOTE_SWIPE_THRESHOLD_PX) * 0.28;
+    }
+    renderAbs = Math.min(92, renderAbs);
+    noteSwipe.renderX = sign * renderAbs;
+    noteSwipe.rowEl.style.setProperty('--note-swipe-x', `${noteSwipe.renderX.toFixed(1)}px`);
+
+    if (!noteSwipe.armed && absX >= NOTE_SWIPE_THRESHOLD_PX) {
+      noteSwipe.armed = true;
+      noteSwipe.rowEl.classList.add('is-note-swipe-armed');
+      if (!noteSwipe.hapticFired) {
+        noteSwipe.hapticFired = true;
+        try { if (navigator.vibrate) navigator.vibrate(10); } catch (_) {}
+      }
+    } else if (noteSwipe.armed && absX < NOTE_SWIPE_THRESHOLD_PX - 12) {
+      noteSwipe.armed = false;
+      noteSwipe.rowEl.classList.remove('is-note-swipe-armed');
+    }
+
+    return true;
+  }
+
+  function endNoteSwipe(ev) {
+    if (!noteSwipe.tracking) return false;
+    const wasLocked = noteSwipe.locked;
+    const rowEl = noteSwipe.rowEl;
+    const targetChatId = noteSwipe.chatId;
+    const dx = noteSwipe.lastX - noteSwipe.startX;
+    const sign = dx >= 0 ? 1 : -1;
+    const renderX = noteSwipe.renderX;
+    const isFlick = Math.abs(dx) >= NOTE_SWIPE_FLICK_MIN_PX && Math.abs(noteSwipe.vx) >= NOTE_SWIPE_FLICK_VELOCITY;
+    const shouldOpen = wasLocked && Boolean(targetChatId) && (noteSwipe.armed || isFlick);
+    const hapticAlreadyFired = noteSwipe.hapticFired;
+
+    resetNoteSwipeTracking();
+
+    if (!wasLocked) return false;
+
+    suppressClickUntil = Date.now() + 450;
+    if (ev && ev.cancelable) {
+      ev.preventDefault();
+    }
+
+    if (!rowEl || !rowEl.isConnected) return true;
+
+    if (shouldOpen) {
+      if (!hapticAlreadyFired) {
+        try { if (navigator.vibrate) navigator.vibrate(10); } catch (_) {}
+      }
+      const kickAbs = Math.min(96, Math.max(66, Math.abs(renderX) + 14));
+      rowEl.classList.remove('is-note-swiping');
+      rowEl.classList.add('is-note-swipe-commit', 'is-note-swipe-armed');
+      rowEl.style.setProperty('--note-swipe-x', `${(sign * kickAbs).toFixed(1)}px`);
+
+      clearNoteSwipeTimers();
+      noteSwipe.commitTimer = setTimeout(() => {
+        noteSwipe.commitTimer = null;
+        if (rowEl && rowEl.isConnected) {
+          rowEl.classList.remove('is-note-swipe-commit', 'is-note-swipe-armed');
+          rowEl.classList.add('is-note-swipe-settling');
+          rowEl.style.setProperty('--note-swipe-x', '0px');
+          noteSwipe.settleTimer = setTimeout(() => {
+            noteSwipe.settleTimer = null;
+            clearNoteSwipeRowStyles(rowEl);
+          }, 270);
+        }
+        if (
+          state.micState === 'idle' &&
+          !dnd.active &&
+          !dnd.settling &&
+          historyDrawer &&
+          historyDrawer.classList.contains('open') &&
+          APP.feed &&
+          typeof APP.feed.openPreview === 'function'
+        ) {
+          APP.feed.openPreview(targetChatId);
+        }
+      }, 95);
+    } else {
+      rowEl.classList.remove('is-note-swiping', 'is-note-swipe-armed');
+      rowEl.classList.add('is-note-swipe-settling');
+      rowEl.style.setProperty('--note-swipe-x', '0px');
+      clearNoteSwipeTimers();
+      noteSwipe.settleTimer = setTimeout(() => {
+        noteSwipe.settleTimer = null;
+        clearNoteSwipeRowStyles(rowEl);
+      }, 270);
+    }
+
+    return true;
+  }
+
+  /* Global listeners for Swipe-Select, Horizontal Note-Swipe, and Press-and-Hold Drag-and-Drop */
   window.addEventListener('pointermove', (e) => {
     if (dragSelect.active && !dragSelect.usedTouch) {
       moveDragSelect(e.clientX, e.clientY);
       return;
+    }
+    if (noteSwipe.tracking && !noteSwipe.usedTouch && !dnd.active) {
+      if (noteSwipe.pointerId === null || e.pointerId === noteSwipe.pointerId) {
+        if (moveNoteSwipe(e.clientX, e.clientY, e)) return;
+      }
     }
     if ((dnd.pending || dnd.active) && !dnd.usedTouch) {
       if (dnd.pointerId !== null && e.pointerId !== dnd.pointerId) return;
@@ -3353,6 +3742,11 @@
     if (dragSelect.active && !dragSelect.usedTouch) {
       endDragSelect();
     }
+    if (noteSwipe.tracking && !noteSwipe.usedTouch) {
+      if (noteSwipe.pointerId === null || e.pointerId === noteSwipe.pointerId) {
+        endNoteSwipe(e);
+      }
+    }
     if ((dnd.pending || dnd.active) && !dnd.usedTouch) {
       if (dnd.pointerId !== null && e.pointerId !== dnd.pointerId) return;
       finishDragSession();
@@ -3361,13 +3755,15 @@
 
   window.addEventListener('pointercancel', () => {
     if (dragSelect.active) endDragSelect();
+    if (noteSwipe.tracking) cancelNoteSwipe();
     if (dnd.pending || dnd.active) cancelDndSession();
   });
 
   if (historyPanelScroll) {
     historyPanelScroll.addEventListener('scroll', () => {
       if (dnd.pending) clearDndPending();
-      if (pendingChatTap) clearPendingChatTap();
+      if (noteSwipe.tracking && !noteSwipe.locked) resetNoteSwipeTracking();
+      if (lastMainTap) clearPendingChatTap();
       lastSelectorTap = null;
     }, { passive: true });
   }
@@ -3380,6 +3776,12 @@
         if (t) moveDragSelect(t.clientX, t.clientY);
         return;
       }
+      if (noteSwipe.tracking && noteSwipe.usedTouch && !dnd.active) {
+        const t = findNoteSwipeTouch(e.touches);
+        if (t && moveNoteSwipe(t.clientX, t.clientY, e)) {
+          return;
+        }
+      }
       onDndTouchMove(e);
     }, { passive: false });
   }
@@ -3389,6 +3791,13 @@
       endDragSelect();
       setTimeout(() => { dragSelect.usedTouch = false; }, 350);
     }
+    if (noteSwipe.tracking && noteSwipe.usedTouch) {
+      const ended = findNoteSwipeTouch(e.changedTouches);
+      if (ended || !e.touches || e.touches.length === 0) {
+        endNoteSwipe(e);
+        scheduleNoteSwipeTouchReset();
+      }
+    }
     onDndTouchEnd(e);
   }, { passive: false });
 
@@ -3396,6 +3805,12 @@
     if (dragSelect.active) {
       endDragSelect();
       dragSelect.usedTouch = false;
+    }
+    if (noteSwipe.tracking) {
+      cancelNoteSwipe();
+      clearTimeout(noteSwipe.touchResetTimer);
+      noteSwipe.touchResetTimer = null;
+      noteSwipe.usedTouch = false;
     }
     onDndTouchCancel(e);
   }, { passive: true });
@@ -3636,13 +4051,33 @@
      ========================================================================= */
   function attachRowInteractions(row, mainArea, checkCol, type, id, onMainClick) {
     mainArea.addEventListener('click', (e) => {
-      if (Date.now() < suppressClickUntil || dnd.active) {
+      if (Date.now() < suppressClickUntil || dnd.active || noteSwipe.locked) {
         e.preventDefault();
         e.stopPropagation();
         return;
       }
       onMainClick();
     });
+
+    if (type === 'chat') {
+      row.addEventListener('touchstart', (e) => {
+        if (eyedropperActive) return;
+        if (e.target && e.target.closest && e.target.closest('.chat-check-col')) return;
+        if (e.touches.length !== 1) {
+          cancelNoteSwipe();
+          return;
+        }
+        const t = e.touches[0];
+        beginNoteSwipe(row, id, t.clientX, t.clientY, true, null, t.identifier);
+      }, { passive: true });
+
+      row.addEventListener('pointerdown', (e) => {
+        if (eyedropperActive) return;
+        if (e.target && e.target.closest && e.target.closest('.chat-check-col')) return;
+        if (e.pointerType === 'touch' || noteSwipe.usedTouch || e.button !== 0) return;
+        beginNoteSwipe(row, id, e.clientX, e.clientY, false, e.pointerId);
+      });
+    }
 
     mainArea.addEventListener('touchstart', (e) => {
       if (eyedropperActive) return;
@@ -3681,6 +4116,7 @@
 
   function renderChatList(opts = {}) {
     if (!chatListEl) return;
+    cancelNoteSwipe();
     flushFolderAnim(true);
     const prevScroll = historyPanelScroll ? historyPanelScroll.scrollTop : 0;
 
@@ -3795,46 +4231,51 @@
 
       attachRowInteractions(row, mainArea, checkCol, entry.type, entry.id, () => {
         if (state.micState !== 'idle') return;
-        if (isFolder) {
+        const tapKey = getItemKey(entry.type, item.id);
+        const now = Date.now();
+        const isDoubleTap = Boolean(
+          lastMainTap &&
+          lastMainTap.key === tapKey &&
+          (now - lastMainTap.ts) <= CHAT_DOUBLE_TAP_MS
+        );
+
+        if (isDoubleTap) {
+          const prevSnap = lastMainTap.prevSelection;
           clearPendingChatTap();
-          if (isSearchActive()) {
-            if (entry.searchHasChildren) {
-              if (searchCollapsedFolderIds.has(item.id)) {
-                searchCollapsedFolderIds.delete(item.id);
-              } else {
-                searchCollapsedFolderIds.add(item.id);
+          if (isFolder) {
+            restoreSelectionSnapshot(prevSnap);
+            if (isSearchActive()) {
+              if (entry.searchHasChildren) {
+                if (searchCollapsedFolderIds.has(item.id)) {
+                  searchCollapsedFolderIds.delete(item.id);
+                } else {
+                  searchCollapsedFolderIds.add(item.id);
+                }
+                renderChatList();
               }
-              renderChatList();
+              return;
             }
+            toggleFolderAnimated(item.id);
             return;
           }
-          toggleFolderAnimated(item.id);
-          return;
-        }
-        if (item.id === state.activeChatId) {
-          clearPendingChatTap();
-          closeChatPreviewIfOpen();
-          closeHistory();
-          return;
-        }
-        if (pendingChatTap && pendingChatTap.chatId === item.id) {
-          clearPendingChatTap();
+          if (item.id === state.activeChatId) {
+            closeChatPreviewIfOpen();
+            closeHistory();
+            return;
+          }
           activateChat(item.id);
           closeHistory();
           return;
         }
-        clearPendingChatTap();
-        const targetId = item.id;
-        pendingChatTap = {
-          chatId: targetId,
-          timer: setTimeout(() => {
-            pendingChatTap = null;
-            if (state.micState !== 'idle' || dnd.active || dnd.settling) return;
-            if (!historyDrawer || !historyDrawer.classList.contains('open')) return;
-            if (APP.feed && typeof APP.feed.openPreview === 'function') {
-              APP.feed.openPreview(targetId);
-            }
-          }, CHAT_DOUBLE_TAP_MS)
+
+        const prevSelection = captureSelectionSnapshot();
+        selectOnlyItem(entry.type, item.id);
+        lastMainTap = {
+          key: tapKey,
+          type: entry.type,
+          id: item.id,
+          ts: now,
+          prevSelection
         };
       });
 
