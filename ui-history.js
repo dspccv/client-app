@@ -1659,7 +1659,12 @@
         const cloneSelectedEntry = (entry) => {
           if (entry.type === 'folder') {
             const { rootCopy, clonedFolders, clonedChats } = cloneFolderSubtree(entry.item, usedFolderNames, seqCounter);
-            clonedFolders.forEach((f) => state.folders.push(f));
+            const filteringNow = isSearchActive();
+            clonedFolders.forEach((f) => {
+              state.folders.push(f);
+              state.expandedFolderIds.delete(f.id);
+              if (filteringNow) searchCollapsedFolderIds.add(f.id);
+            });
             clonedChats.forEach((c) => {
               state.chats.push(c);
               persistChat(c);
@@ -1707,7 +1712,9 @@
 
       clearAllSelections();
       lastSelectorTap = null;
-      setHistoryFabExpanded(false);
+      newTopFolders.forEach((f) => state.selectedFolderIds.add(f.id));
+      newTopChats.forEach((c) => state.selectedChatIds.add(c.id));
+      setHistoryFabExpanded(getTotalSelectedCount() > 0, { silent: true });
 
       persistSettings(true);
       renderChatList();
