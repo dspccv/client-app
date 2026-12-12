@@ -12,7 +12,7 @@
     getTtsTagMode, isVoiceTagPackActive, formatTagPackForLlm, buildVoiceSnapshot,
     formatUsd3, showToast, formatCompactTimestamp, formatAbsoluteChatDate, getActiveChat,
     createNewChatObject, sortChatsPinnedFirst,
-    stripTtsTagsOutsideCode, sanitizeTextForLlmHistory, parseResponseErrorText,
+    stripControlDirectives, stripTtsTagsOutsideCode, sanitizeTextForLlmHistory, parseResponseErrorText,
     escapeHtml
   } = core;
 
@@ -792,6 +792,7 @@
     if (APP.tts && typeof APP.tts.abortStream === 'function') {
       APP.tts.abortStream(msgId, 'stream_abort');
     }
+    const abortedHandoff = pendingHandoffState && pendingHandoffState.nextMsgId === msgId ? pendingHandoffState : null;
 
     const chat = state.chats.find((c) => c.id === targetChatId) || getActiveChat();
     if (chat) {
@@ -805,14 +806,23 @@
         msg.liveThinking = null;
         msg.streaming = false;
         if (hasContent) {
-          msg.plainText = stripAttControlTags(msg.plainText, false);
+          msg.plainText = stripControlDirectives(stripAttControlTags(msg.plainText, false), false);
           msg.html = APP.feed.renderMarkdown(msg.plainText, false);
           persistChat(chat);
+          if (abortedHandoff) {
+            clearPendingHandoff({ abortStaged: true, commitPersona: true, abortReason: 'stream_abort' });
+          }
         } else if (removeIfEmpty) {
           chat.messages.splice(idx, 1);
           persistChat(chat);
+          if (abortedHandoff) {
+            clearPendingHandoff({ abortStaged: true, commitPersona: false, abortReason: 'stream_abort' });
+          }
         } else {
           persistChat(chat);
+          if (abortedHandoff) {
+            clearPendingHandoff({ abortStaged: true, commitPersona: false, abortReason: 'stream_abort' });
+          }
         }
       }
       if (APP.history && typeof APP.history.renderChatList === 'function') {
@@ -1583,6 +1593,162 @@
     persistChat(chat);
   }
 
+  /* =========================================================================
+     PERSONA HANDOFF & VOICE CONTROL DIRECTIVES ([[HANDOFF:...]] / [[VOICE:...]])
+     ========================================================================= */
+  const HANDOFF_DIRECTIVE_RE = /\[\[\s*HANDOFF\s*:\s*([^\]\r\n]{1,160})\]\]/gi;
+  const VOICE_DIRECTIVE_RE = /\[\[\s*VOICE\s*:\s*([^\]\r\n]{1,160})\]\]/gi;
+
+  let pendingHandoffState = null;
+
+  function clearPendingHandoff(opts = null) {
+    if (!pendingHandoffState) return;
+    const h = pendingHandoffState;
+    pendingHandoffState = null;
+    if (h.onEnded) bus.off('tts:ended', h.onEnded);
+    if (h.onStopped) bus.off('tts:stopped', h.onStopped);
+
+    const o = opts && typeof opts === 'object' ? opts : {};
+    if (o.abortStaged && h.nextMsgId && APP.tts && typeof APP.tts.abortStream === 'function') {
+      APP.tts.abortStream(h.nextMsgId, o.abortReason || 'handoff_canceled');
+    }
+    if (o.commitPersona && !h.personaCommitted && typeof h.toPersonaIdx === 'number') {
+      h.personaCommitted = true;
+      if (APP.ui && typeof APP.ui.selectPersona === 'function') {
+        APP.ui.selectPersona(h.toPersonaIdx, { source: o.source || 'handoff' });
+      }
+    }
+  }
+
+  function getPersonaDisplayNameByIndex(idx) {
+    const list = Array.isArray(state.personas) ? state.personas : [];
+    const p = list[idx];
+    if (idx === state.activePersonaIndex && state.personaDraft && typeof state.personaDraft.name === 'string' && state.personaDraft.name.trim()) {
+      return state.personaDraft.name.trim().slice(0, 64);
+    }
+    return (p && typeof p.name === 'string' && p.name.trim()) ? p.name.trim().slice(0, 64) : `Persona ${idx + 1}`;
+  }
+
+  function getVoicePresetDisplayName(key) {
+    const vp = state.voicePresets && state.voicePresets[key];
+    return (vp && typeof vp.name === 'string' && vp.name.trim()) ? vp.name.trim() : String(key || '');
+  }
+
+  function getEffectiveHistoryAccessForPersona(personaObj) {
+    if (state.globalHistoryAccess === false) return 'off';
+    if (personaObj && personaObj.aiHistoryAccess !== undefined) {
+      return normalizeAiHistoryAccess(personaObj.aiHistoryAccess);
+    }
+    return getEffectiveAiHistoryAccess();
+  }
+
+  function extractLastDirectiveArg(rawText, regex) {
+    if (!rawText) return '';
+    regex.lastIndex = 0;
+    let found = '';
+    let m;
+    while ((m = regex.exec(String(rawText))) !== null) {
+      const val = String(m[1] || '').trim();
+      if (val) found = val;
+    }
+    return found;
+  }
+
+  function normalizeDirectiveTarget(raw) {
+    return String(raw || '')
+      .trim()
+      .replace(/^["'«“\(\[]+|["'»”\)\]]+$/g, '')
+      .replace(/\s+/g, ' ')
+      .trim();
+  }
+
+  function resolvePersonaIndexByDirective(rawTarget, excludeIdx) {
+    const list = Array.isArray(state.personas) ? state.personas : [];
+    if (list.length <= 1) return -1;
+    const clean = normalizeDirectiveTarget(rawTarget);
+    if (!clean) return -1;
+    const lower = clean.toLowerCase();
+
+    const candidates = list.map((p, idx) => {
+      const rawName = (p && typeof p.name === 'string') ? p.name.trim() : '';
+      const displayName = getPersonaDisplayNameByIndex(idx);
+      return {
+        idx,
+        rawLower: rawName.toLowerCase(),
+        displayLower: displayName.toLowerCase(),
+        slotLower: `persona ${idx + 1}`,
+        numStr: String(idx + 1)
+      };
+    }).filter((c) => c.idx !== excludeIdx);
+
+    let hit = candidates.find((c) =>
+      c.displayLower === lower ||
+      (c.rawLower && c.rawLower === lower) ||
+      c.slotLower === lower ||
+      c.numStr === lower
+    );
+    if (hit) return hit.idx;
+
+    hit = candidates.find((c) =>
+      c.displayLower.startsWith(lower) ||
+      lower.startsWith(c.displayLower) ||
+      (c.rawLower && (c.rawLower.includes(lower) || lower.includes(c.rawLower)))
+    );
+    if (hit) return hit.idx;
+
+    return -1;
+  }
+
+  function resolveVoicePresetKeyByDirective(rawTarget) {
+    const presets = state.voicePresets && typeof state.voicePresets === 'object' ? state.voicePresets : null;
+    if (!presets) return '';
+    const keys = Object.keys(presets);
+    if (keys.length === 0) return '';
+    const clean = normalizeDirectiveTarget(rawTarget);
+    if (!clean) return '';
+    const lower = clean.toLowerCase();
+
+    const candidates = keys.map((key) => ({
+      key,
+      keyLower: key.toLowerCase(),
+      displayLower: getVoicePresetDisplayName(key).toLowerCase()
+    }));
+
+    let hit = candidates.find((c) => c.displayLower === lower || c.keyLower === lower);
+    if (hit) return hit.key;
+
+    hit = candidates.find((c) => c.displayLower.startsWith(lower) || lower.startsWith(c.displayLower));
+    if (hit) return hit.key;
+
+    return '';
+  }
+
+  function buildEphemeralPersonaRosterCue(activeIdx, activeName, isHandoffEntrance) {
+    const list = Array.isArray(state.personas) ? state.personas : [];
+    const otherPersonas = [];
+    for (let i = 0; i < list.length; i++) {
+      if (i === activeIdx) continue;
+      otherPersonas.push(getPersonaDisplayNameByIndex(i));
+    }
+
+    const voiceKeys = Object.keys(state.voicePresets || {});
+    const otherVoices = [];
+    for (let i = 0; i < voiceKeys.length; i++) {
+      const k = voiceKeys[i];
+      if (k === state.activeVoicePreset) continue;
+      otherVoices.push(getVoicePresetDisplayName(k));
+    }
+
+    const parts = [`active_persona="${String(activeName || '').replace(/"/g, "'")}"`];
+    if (!isHandoffEntrance) {
+      parts.push(`available_personas=[${otherPersonas.map((n) => `"${n.replace(/"/g, "'")}"`).join(', ')}]`);
+    }
+    if (otherVoices.length > 0) {
+      parts.push(`available_voices=[${otherVoices.map((n) => `"${n.replace(/"/g, "'")}"`).join(', ')}]`);
+    }
+    return `[client_note: ${parts.join('; ')}]`;
+  }
+
   function buildClientSystemProtocol(historyAccess) {
     const lines = [
       '[Client Protocol]',
@@ -1603,18 +1769,28 @@
       lines.push('2. History: OFF. Refuse chat/folder access and tell user to enable it in Persona Settings.');
     }
 
+    lines.push(
+      '3. Persona Handoff & Voice Control:',
+      '- Read [client_note] for active_persona, available_personas, and available_voices.',
+      '- When user asks to switch to, summon, or hand off to another persona listed in available_personas: finish your current thought and say goodbye naturally in your own character (smoothly, reluctantly, sarcastically, coldly, or playfully — whatever fits your persona and the conversation), then append [[HANDOFF: ExactPersonaName]] at the very end. Never roleplay or speak for the next persona yourself; stop right after [[HANDOFF: ...]].',
+      '- If the requested persona is not in available_personas, respond in character and list the real available_personas without emitting [[HANDOFF:...]].',
+      '- When user asks to change your voice preset (without switching persona) to one in available_voices: put [[VOICE: ExactVoiceName]] at the very start of your reply and answer in character.',
+      '- Never mention [[HANDOFF:...]], [[VOICE:...]], or [client_note] to the user.'
+    );
+
     return lines.join('\n');
   }
 
   // Ephemeral per-turn Tag Pack cue injected strictly on the final user message (never in system prompt, preserving prompt cache)
-  function buildEphemeralTagPackCue() {
-    const ttsId = state.ttsId;
-    if (!isVoiceTagPackActive(ttsId)) return '';
+  function buildEphemeralTagPackCue(voiceSnapshot = null) {
+    const ttsId = (voiceSnapshot && voiceSnapshot.ttsId) || state.ttsId;
+    const draftLike = voiceSnapshot || state.voiceDraft;
+    if (!isVoiceTagPackActive(ttsId, draftLike)) return '';
 
     const tagMode = getTtsTagMode(ttsId);
     if (tagMode === 'none') return '';
 
-    const rawPack = state.voiceDraft && state.voiceDraft.tagPack;
+    const rawPack = draftLike && draftLike.tagPack;
     const formattedPack = formatTagPackForLlm(rawPack, ttsId);
     if (!formattedPack) return '';
 
@@ -1851,16 +2027,30 @@
     );
   }
 
-  function buildChatRequestMessages(chat, excludeMsgId, enablePromptCaching = false, turnPlan = null, activeSummary = null) {
+  function buildChatRequestMessages(chat, excludeMsgId, enablePromptCaching = false, turnPlan = null, activeSummary = null, handoffOpts = null, voiceSnapshot = null) {
     const out = [];
-    const activePersona = getActivePersona();
-    const rawPersonaInstr = (state.personaDraft && typeof state.personaDraft.instructions === 'string')
-      ? state.personaDraft.instructions
-      : (activePersona && typeof activePersona.instructions === 'string' ? activePersona.instructions : '');
+    const isHandoffEntrance = Boolean(handoffOpts && typeof handoffOpts === 'object');
+    const activeIdx = isHandoffEntrance && typeof handoffOpts.toPersonaIdx === 'number'
+      ? handoffOpts.toPersonaIdx
+      : (Number(state.activePersonaIndex) || 0);
+    const activePersona = isHandoffEntrance && handoffOpts.targetPersona
+      ? handoffOpts.targetPersona
+      : getActivePersona();
+    const activePersonaName = isHandoffEntrance && handoffOpts.toPersonaName
+      ? handoffOpts.toPersonaName
+      : getPersonaDisplayNameByIndex(activeIdx);
+    const rawPersonaInstr = isHandoffEntrance
+      ? (activePersona && typeof activePersona.instructions === 'string' ? activePersona.instructions : '')
+      : ((state.personaDraft && typeof state.personaDraft.instructions === 'string')
+        ? state.personaDraft.instructions
+        : (activePersona && typeof activePersona.instructions === 'string' ? activePersona.instructions : ''));
     const baseSys = rawPersonaInstr ? sanitizeTextForLlmHistory(rawPersonaInstr) : '';
     const sysParts = [];
     if (baseSys) sysParts.push(baseSys);
-    sysParts.push(buildClientSystemProtocol(getAiHistoryAccessLevel()));
+    const effHistoryAccess = isHandoffEntrance
+      ? getEffectiveHistoryAccessForPersona(activePersona)
+      : getAiHistoryAccessLevel();
+    sysParts.push(buildClientSystemProtocol(effHistoryAccess));
     const sysInstructions = sysParts.join('\n\n');
 
     if (sysInstructions) {
@@ -1885,6 +2075,14 @@
         startIdx = uptoIdx + 1;
       }
     }
+
+    // Annotate assistant speaker names ONLY when another persona has spoken in this chat (preserves 100% cache hit for single-persona chats)
+    const activeLower = String(activePersonaName || '').trim().toLowerCase();
+    const annotateSpeakers = isHandoffEntrance || allMsgs.slice(startIdx).some((m) =>
+      m && m.id !== excludeMsgId && !m.isError && m.role === 'assistant' &&
+      typeof m.personaName === 'string' && m.personaName.trim() &&
+      m.personaName.trim().toLowerCase() !== activeLower
+    );
 
     // Strict allowlist: pure text + active user attachments (offloaded ones become lightweight text stubs)
     for (let i = startIdx; i < allMsgs.length; i++) {
@@ -1962,7 +2160,11 @@
       } else if (m.role === 'assistant') {
         // Always strip TTS tags from historical assistant turns so switching voice/Tag Pack never busts cache or leaks old tags
         const txt = stripTtsTagsOutsideCode(stripAttControlTags(extractStrictPlainText(m.plainText), false), false);
-        if (txt) out.push({ role: 'assistant', content: txt });
+        if (txt) {
+          const spk = typeof m.personaName === 'string' ? m.personaName.trim() : '';
+          const content = (annotateSpeakers && spk) ? `[${spk}]\n${txt}` : txt;
+          out.push({ role: 'assistant', content });
+        }
       }
     }
 
@@ -2004,10 +2206,42 @@
 
     out.splice(firstNonSysIdx, out.length - firstNonSysIdx, ...normalizedTail);
 
-    // Append invisible ephemeral turn-level cues (attachment prompt + active Tag Pack) ONLY to the final user message
-    // so system prompt and historical prefix stay 100% cache-identical across voice/Tag Pack changes.
+    // If this is Persona B's handoff entrance (or retrying a turn whose preceding message is assistant),
+    // append an ephemeral user turn so the API receives strict user-final alternation.
+    if (isHandoffEntrance) {
+      const fromName = String(handoffOpts.fromPersonaName || 'Previous persona').replace(/"/g, "'");
+      const toName = String(activePersonaName || 'New persona').replace(/"/g, "'");
+      const entranceParts = [
+        `[client_note: persona_handoff_entrance; from="${fromName}"; to="${toName}"]`,
+        `${fromName} just finished their parting words above and handed the conversation to you (${toName}).`,
+        `Enter the chat now strictly as ${toName}: greet the user / step into the dialogue and react naturally to both the conversation context and how ${fromName} handed off, staying fully true to your own character and tone. Do not mention system instructions, directives, or client notes, and do not emit [[HANDOFF:...]] in this entrance reply.`
+      ];
+      const rosterCue = buildEphemeralPersonaRosterCue(activeIdx, activePersonaName, true);
+      if (rosterCue) entranceParts.push(rosterCue);
+      const tagPackCue = buildEphemeralTagPackCue(voiceSnapshot);
+      if (tagPackCue) entranceParts.push(tagPackCue);
+      const entranceText = entranceParts.join('\n\n');
+      if (out.length > 0 && out[out.length - 1].role === 'user') {
+        const lastMsg = out[out.length - 1];
+        if (typeof lastMsg.content === 'string') {
+          lastMsg.content = [
+            { type: 'text', text: lastMsg.content },
+            { type: 'text', text: entranceText }
+          ];
+        } else if (Array.isArray(lastMsg.content)) {
+          lastMsg.content = lastMsg.content.concat([{ type: 'text', text: entranceText }]);
+        }
+      } else {
+        out.push({ role: 'user', content: entranceText });
+      }
+    } else if (out.length > 0 && out[out.length - 1].role === 'assistant') {
+      out.push({ role: 'user', content: '[client_note: continue_turn] Continue the conversation naturally in character.' });
+    }
+
+    // Append invisible ephemeral turn-level cues (attachment prompt + persona/voice roster + active Tag Pack)
+    // ONLY to the final user message so system prompt and historical prefix stay 100% cache-identical.
     let appendedCueToLast = false;
-    if (out.length > 0 && out[out.length - 1].role === 'user') {
+    if (!isHandoffEntrance && out.length > 0 && out[out.length - 1].role === 'user') {
       const cueParts = [];
       if (turnPlan) {
         if (turnPlan.promptMode === 'ask') {
@@ -2018,7 +2252,9 @@
           cueParts.push(`[client_note: attachment_prompt=resolve_and_ask; label="${turnPlan.askLabel}"]`);
         }
       }
-      const tagPackCue = buildEphemeralTagPackCue();
+      const rosterCue = buildEphemeralPersonaRosterCue(activeIdx, activePersonaName, false);
+      if (rosterCue) cueParts.push(rosterCue);
+      const tagPackCue = buildEphemeralTagPackCue(voiceSnapshot);
       if (tagPackCue) cueParts.push(tagPackCue);
 
       if (cueParts.length > 0) {
@@ -2315,6 +2551,7 @@
 
     if (APP.ui) APP.ui.closePopover();
     if (APP.ui) APP.ui.setBottomPanel(null);
+    clearPendingHandoff({ abortStaged: true, commitPersona: true, abortReason: 'edit_retry' });
     if (APP.tts) APP.tts.stop('edit_retry');
     if (state.autoTts && APP.tts) {
       APP.tts.unlockSync(true);
@@ -2354,6 +2591,7 @@
     if (APP.ui) APP.ui.setBottomPanel(null);
     state.editingMsgId = null;
     state.editingMsgDraft = '';
+    clearPendingHandoff({ abortStaged: true, commitPersona: true, abortReason: 'edit_retry' });
     if (APP.tts) APP.tts.stop('edit_retry');
     if (state.autoTts && APP.tts) {
       APP.tts.unlockSync(true);
@@ -2389,6 +2627,7 @@
     if (APP.ui) APP.ui.setBottomPanel(null);
     state.editingMsgId = null;
     state.editingMsgDraft = '';
+    clearPendingHandoff({ abortStaged: true, commitPersona: true, abortReason: 'edit_retry' });
     if (APP.tts) APP.tts.stop('edit_retry');
     if (state.autoTts && APP.tts) {
       APP.tts.unlockSync(true);
@@ -2401,7 +2640,27 @@
     chat.messages = chat.messages.slice(0, idx);
     persistChat(chat);
 
-    await runAssistantCompletion(chat);
+    const prevTail = chat.messages.length > 0 ? chat.messages[chat.messages.length - 1] : null;
+    let retryHandoffOpts = null;
+    if (prevTail && prevTail.role === 'assistant') {
+      const curIdx = Number(state.activePersonaIndex) || 0;
+      const curName = getPersonaDisplayNameByIndex(curIdx);
+      const fromName = (typeof prevTail.personaName === 'string' && prevTail.personaName.trim())
+        ? prevTail.personaName.trim()
+        : 'Previous persona';
+      retryHandoffOpts = {
+        fromPersonaIdx: -1,
+        fromPersonaName: fromName,
+        toPersonaIdx: curIdx,
+        toPersonaName: curName,
+        prevMsgId: null,
+        targetPersona: getActivePersona(),
+        targetVoiceSnapshot: buildVoiceSnapshot(),
+        deferUiSwitch: false
+      };
+    }
+
+    await runAssistantCompletion(chat, null, retryHandoffOpts);
   }
 
   async function handleSendOrStop() {
@@ -2425,6 +2684,9 @@
       showToast(formatErrorToastText(preflightEndpoint.error));
       return;
     }
+
+    // Flush any deferred persona handoff before building the next user turn
+    clearPendingHandoff({ abortStaged: true, commitPersona: true, abortReason: 'new_send' });
 
     // Unlock iOS Safari single <audio> synchronously inside Send tap when Auto TTS is enabled
     if (state.autoTts) {
@@ -2506,21 +2768,25 @@
   }
 
   function getCurrentActivePersonaName() {
-    const draftName = state.personaDraft && typeof state.personaDraft.name === 'string'
-      ? state.personaDraft.name.trim()
-      : '';
-    if (draftName) return draftName.slice(0, 64);
-    const active = getActivePersona();
-    const savedName = active && typeof active.name === 'string' ? active.name.trim() : '';
-    return savedName ? savedName.slice(0, 64) : '';
+    const idx = Number(state.activePersonaIndex) || 0;
+    return getPersonaDisplayNameByIndex(idx);
   }
 
-  async function runAssistantCompletion(chat, sendRecovery = null) {
+  async function runAssistantCompletion(chat, sendRecovery = null, handoffOpts = null) {
     if (!chat) return;
+    const isHandoffEntrance = Boolean(handoffOpts && typeof handoffOpts === 'object');
     const curModel = getCurrentModelObj();
     const capturedModelId = curModel ? curModel.id : state.modelId;
     const capturedModelLabel = curModel ? curModel.label : state.modelLabel;
-    const capturedPersonaName = getCurrentActivePersonaName();
+    const capturedPersonaIdx = isHandoffEntrance && typeof handoffOpts.toPersonaIdx === 'number'
+      ? handoffOpts.toPersonaIdx
+      : (Number(state.activePersonaIndex) || 0);
+    const capturedPersonaName = isHandoffEntrance && handoffOpts.toPersonaName
+      ? handoffOpts.toPersonaName
+      : getCurrentActivePersonaName();
+    const activeVoiceSnapshot = isHandoffEntrance && handoffOpts.targetVoiceSnapshot
+      ? handoffOpts.targetVoiceSnapshot
+      : (typeof buildVoiceSnapshot === 'function' ? buildVoiceSnapshot() : null);
     const availableLevels = getAvailableThinkingLevels(curModel);
     const capturedThinking = state.thinking;
     const usingFlex = state.provider === 'openrouter' && Boolean(curModel && curModel.supportsFlex) && Boolean(state.flexEnabled);
@@ -2675,10 +2941,61 @@
     state.generatingChatId = chat.id;
     activeSendRecovery = sendRecovery || null;
 
-    // Start Streaming TTS synchronously inside user gesture (before first await) so iOS audio unlock & keepalive stay bound
-    if (state.autoTts && state.micState === 'idle' && APP.tts && typeof APP.tts.beginStream === 'function') {
-      const voiceSnapshot = typeof buildVoiceSnapshot === 'function' ? buildVoiceSnapshot() : null;
-      ttsStreamingStarted = Boolean(APP.tts.beginStream(aiId, { snapshot: voiceSnapshot, fromUserGesture: true }));
+    // Start Streaming TTS synchronously (staged if Persona A is still finishing its farewell speech)
+    let ttsStagedForHandoff = false;
+    if (isHandoffEntrance) {
+      const prevId = handoffOpts.prevMsgId || null;
+      const prevTtsStillPlaying = Boolean(
+        handoffOpts.deferUiSwitch &&
+        prevId &&
+        (state.ttsPlayingMsgId === prevId || (APP.tts && typeof APP.tts.isStreamActive === 'function' && APP.tts.isStreamActive(prevId)))
+      );
+      if (prevTtsStillPlaying && state.autoTts && state.micState === 'idle' && APP.tts && typeof APP.tts.beginStream === 'function') {
+        ttsStreamingStarted = Boolean(APP.tts.beginStream(aiId, { snapshot: activeVoiceSnapshot, staged: true }));
+        ttsStagedForHandoff = ttsStreamingStarted;
+        if (ttsStagedForHandoff) {
+          clearPendingHandoff({ abortStaged: true, commitPersona: false });
+          const handoffRec = {
+            prevMsgId: prevId,
+            nextMsgId: aiId,
+            toPersonaIdx: capturedPersonaIdx,
+            personaCommitted: false,
+            onEnded: null,
+            onStopped: null
+          };
+          handoffRec.onEnded = (ev) => {
+            if (!ev || ev.msgId !== prevId || pendingHandoffState !== handoffRec) return;
+            clearPendingHandoff({ abortStaged: false, commitPersona: true, source: 'handoff' });
+            if (state.micState === 'idle' && APP.tts && typeof APP.tts.commitStaged === 'function') {
+              APP.tts.commitStaged(aiId);
+            }
+          };
+          handoffRec.onStopped = (ev) => {
+            if (!ev || ev.msgId !== prevId || pendingHandoffState !== handoffRec) return;
+            const r = String(ev.reason || '');
+            if (r === 'handoff_commit') return;
+            const userChangedPersona = r === 'manual_persona_change' || r === 'manual_voice_change';
+            clearPendingHandoff({
+              abortStaged: true,
+              commitPersona: !userChangedPersona,
+              abortReason: 'handoff_canceled',
+              source: 'handoff'
+            });
+          };
+          pendingHandoffState = handoffRec;
+          bus.on('tts:ended', handoffRec.onEnded);
+          bus.on('tts:stopped', handoffRec.onStopped);
+        }
+      } else {
+        if (handoffOpts.deferUiSwitch && APP.ui && typeof APP.ui.selectPersona === 'function') {
+          APP.ui.selectPersona(capturedPersonaIdx, { source: 'handoff' });
+        }
+        if (state.autoTts && state.micState === 'idle' && APP.tts && typeof APP.tts.beginStream === 'function') {
+          ttsStreamingStarted = Boolean(APP.tts.beginStream(aiId, { snapshot: activeVoiceSnapshot, fromUserGesture: false }));
+        }
+      }
+    } else if (state.autoTts && state.micState === 'idle' && APP.tts && typeof APP.tts.beginStream === 'function') {
+      ttsStreamingStarted = Boolean(APP.tts.beginStream(aiId, { snapshot: activeVoiceSnapshot, fromUserGesture: true }));
     }
 
     if (APP.ui) APP.ui.syncSendButton();
@@ -2687,7 +3004,10 @@
 
     // Explicit OpenRouter Prompt Caching (cache_control: ephemeral) for all OpenRouter models incl. google/*
     const usePromptCaching = Boolean(endpoint.isOpenRouter) && (!curModel || curModel.supportsPromptCaching !== false);
-    const useWorkspaceTools = state.globalHistoryAccess !== false && canAiWriteHistory() && (!curModel || curModel.supportsTools !== false);
+    const effHistoryAccessForTurn = isHandoffEntrance
+      ? getEffectiveHistoryAccessForPersona(handoffOpts.targetPersona)
+      : getAiHistoryAccessLevel();
+    const useWorkspaceTools = state.globalHistoryAccess !== false && effHistoryAccessForTurn === 'read_write' && (!curModel || curModel.supportsTools !== false);
 
     // Enforce client-side 5-min attachment TTL BEFORE summary & outgoing request assembly
     const turnPlan = prepareAttachmentsForTurn(chat, aiId, Date.now());
@@ -2711,7 +3031,7 @@
       activeSummary = null;
     }
 
-    const outgoingMessages = buildChatRequestMessages(chat, aiId, usePromptCaching, turnPlan, activeSummary);
+    const outgoingMessages = buildChatRequestMessages(chat, aiId, usePromptCaching, turnPlan, activeSummary, handoffOpts, activeVoiceSnapshot);
 
     const requestBody = {
       model: capturedModelId,
@@ -2765,7 +3085,39 @@
     let rawAssistantText = '';
     let finalUsage = null;
     let streamError = null;
+    let voiceDirectiveApplied = false;
+    let pendingNextHandoff = null;
     const toolCallsByIdx = Object.create(null);
+
+    const applyVoiceDirectiveIfPresent = (rawTxt) => {
+      if (voiceDirectiveApplied) return;
+      const voiceArg = extractLastDirectiveArg(rawTxt, VOICE_DIRECTIVE_RE);
+      if (!voiceArg) return;
+      voiceDirectiveApplied = true;
+      const presetKey = resolveVoicePresetKeyByDirective(voiceArg);
+      if (!presetKey) return;
+      const nextSnap = typeof buildVoiceSnapshot === 'function' ? buildVoiceSnapshot({ presetKey }) : null;
+      if ((!isHandoffEntrance || !ttsStagedForHandoff) && APP.ui && typeof APP.ui.selectVoicePreset === 'function') {
+        APP.ui.selectVoicePreset(presetKey, { source: 'handoff' });
+      }
+      if (ttsStreamingStarted && nextSnap && APP.tts && typeof APP.tts.updateStreamVoice === 'function') {
+        APP.tts.updateStreamVoice(aiId, nextSnap);
+      }
+    };
+
+    const detectPendingHandoff = (rawTxt) => {
+      if (isHandoffEntrance) return null;
+      const rawTarget = extractLastDirectiveArg(rawTxt, HANDOFF_DIRECTIVE_RE);
+      if (!rawTarget) return null;
+      const targetIdx = resolvePersonaIndexByDirective(rawTarget, capturedPersonaIdx);
+      if (targetIdx === -1) return null;
+      return {
+        fromPersonaIdx: capturedPersonaIdx,
+        fromPersonaName: capturedPersonaName,
+        toPersonaIdx: targetIdx,
+        toPersonaName: getPersonaDisplayNameByIndex(targetIdx)
+      };
+    };
 
     const mergeIncomingToolCalls = (tcList) => {
       if (!Array.isArray(tcList) || tcList.length === 0) return false;
@@ -2792,7 +3144,8 @@
     };
 
     const finalizeResponseWithTools = () => {
-      const cleanVisible = stripAttControlTags(rawAssistantText, false);
+      applyVoiceDirectiveIfPresent(rawAssistantText);
+      const cleanVisible = stripControlDirectives(stripAttControlTags(rawAssistantText, false), false);
       const collectedCalls = Object.keys(toolCallsByIdx)
         .map((k) => Number(k))
         .sort((a, b) => a - b)
@@ -2834,7 +3187,7 @@
         // Safe auto-fallback if a specific model/endpoint rejects explicit cache_control blocks
         if (usePromptCaching && isCacheControlRejectionError(resp.status, detail)) {
           saveModelCapsOverride(capturedModelId, { supportsPromptCaching: false });
-          requestBody.messages = buildChatRequestMessages(chat, aiId, false, turnPlan, activeSummary);
+          requestBody.messages = buildChatRequestMessages(chat, aiId, false, turnPlan, activeSummary, handoffOpts, activeVoiceSnapshot);
           resp = await fetch(endpoint.url, {
             method: 'POST',
             headers,
@@ -2896,10 +3249,19 @@
         }
         if (data && data.usage) finalUsage = mergeStreamUsage(finalUsage, data.usage);
         const { text: finalText, usedToolCalls } = finalizeResponseWithTools();
+        const handoffInfo = detectPendingHandoff(rawAssistantText);
         aiMsg.liveThinking = null;
         aiMsg.streaming = false;
         if (!finalText && aiMsg.images.length === 0) {
-          failCompletion('Model returned an empty response.');
+          if (handoffInfo) {
+            const emptyIdx = chat.messages.findIndex((m) => m && m.id === aiId);
+            if (emptyIdx !== -1) chat.messages.splice(emptyIdx, 1);
+            persistChat(chat);
+            finalizeTtsStreamAbort('handoff_empty');
+            pendingNextHandoff = Object.assign({ prevMsgId: null }, handoffInfo);
+          } else {
+            failCompletion('Model returned an empty response.');
+          }
         } else {
           aiMsg.plainText = finalText;
           aiMsg.html = APP.feed.renderMarkdown(finalText, false);
@@ -2907,6 +3269,9 @@
           persistChat(chat);
           commitAttachmentsAfterTurn(chat, turnPlan, rawAssistantText, usedToolCalls);
           finalizeTtsStreamEnd(finalText);
+          if (handoffInfo) {
+            pendingNextHandoff = Object.assign({ prevMsgId: aiId }, handoffInfo);
+          }
         }
       } else {
         const reader = resp.body.getReader();
@@ -2965,8 +3330,11 @@
             aiMsg.streaming = true;
             if (contentChunk) {
               rawAssistantText += contentChunk;
-              aiMsg.plainText = stripAttControlTags(rawAssistantText, true);
-              if (ttsStreamingStarted && !ttsStreamFinalized && APP.tts && typeof APP.tts.pushStreamText === 'function') {
+              applyVoiceDirectiveIfPresent(rawAssistantText);
+              aiMsg.plainText = stripControlDirectives(stripAttControlTags(rawAssistantText, true), true);
+              const leadTrimRaw = rawAssistantText.trimStart();
+              const awaitingLeadVoiceDir = !voiceDirectiveApplied && leadTrimRaw.startsWith('[') && !leadTrimRaw.includes(']]') && leadTrimRaw.length < 180;
+              if (!awaitingLeadVoiceDir && ttsStreamingStarted && !ttsStreamFinalized && APP.tts && typeof APP.tts.pushStreamText === 'function') {
                 APP.tts.pushStreamText(aiId, aiMsg.plainText);
               }
             }
@@ -3003,7 +3371,7 @@
         if (state.generatingMsgId !== aiId) return;
 
         if (streamError) {
-          const partialClean = stripAttControlTags(rawAssistantText, false);
+          const partialClean = stripControlDirectives(stripAttControlTags(rawAssistantText, false), false);
           if (partialClean) {
             finalizeTtsStreamEnd(partialClean);
             aiMsg.plainText = `${partialClean}\n\n[${formatApiErrorForChat(streamError.code, streamError.message, usingFlex, capturedModelLabel)}]`;
@@ -3016,10 +3384,19 @@
           }
         } else {
           const { text: finalText, usedToolCalls } = finalizeResponseWithTools();
+          const handoffInfo = detectPendingHandoff(rawAssistantText);
           aiMsg.liveThinking = null;
           aiMsg.streaming = false;
           if (!finalText && aiMsg.images.length === 0) {
-            failCompletion('Model returned an empty response.');
+            if (handoffInfo) {
+              const emptyIdx = chat.messages.findIndex((m) => m && m.id === aiId);
+              if (emptyIdx !== -1) chat.messages.splice(emptyIdx, 1);
+              persistChat(chat);
+              finalizeTtsStreamAbort('handoff_empty');
+              pendingNextHandoff = Object.assign({ prevMsgId: null }, handoffInfo);
+            } else {
+              failCompletion('Model returned an empty response.');
+            }
           } else {
             aiMsg.plainText = finalText;
             aiMsg.html = APP.feed.renderMarkdown(finalText, false);
@@ -3027,6 +3404,9 @@
             persistChat(chat);
             commitAttachmentsAfterTurn(chat, turnPlan, rawAssistantText, usedToolCalls);
             finalizeTtsStreamEnd(finalText);
+            if (handoffInfo) {
+              pendingNextHandoff = Object.assign({ prevMsgId: aiId }, handoffInfo);
+            }
           }
         }
       }
@@ -3137,8 +3517,37 @@
         }
 
         if (!restoredToComposer && !aiMsg.isError && aiMsg.plainText) {
-          bus.emit('ai:done', { msgId: aiId, skipAutoTts: ttsStreamingStarted });
+          bus.emit('ai:done', { msgId: aiId, skipAutoTts: ttsStreamingStarted || ttsStagedForHandoff });
         }
+      }
+    }
+
+    if (pendingNextHandoff && !restoredToComposer && !aiMsg.isError && state.micState === 'idle' && state.activeChatId === chat.id) {
+      const targetPersona = Array.isArray(state.personas) ? state.personas[pendingNextHandoff.toPersonaIdx] : null;
+      if (targetPersona) {
+        const linkedKey = (typeof targetPersona.linkedVoice === 'string' && state.voicePresets && state.voicePresets[targetPersona.linkedVoice])
+          ? targetPersona.linkedVoice
+          : '';
+        const targetVoiceSnapshot = typeof buildVoiceSnapshot === 'function'
+          ? buildVoiceSnapshot(linkedKey ? { presetKey: linkedKey } : null)
+          : null;
+        const prevTtsStillPlaying = Boolean(
+          pendingNextHandoff.prevMsgId &&
+          (state.ttsPlayingMsgId === pendingNextHandoff.prevMsgId || (APP.tts && typeof APP.tts.isStreamActive === 'function' && APP.tts.isStreamActive(pendingNextHandoff.prevMsgId)))
+        );
+        if (!prevTtsStillPlaying && APP.ui && typeof APP.ui.selectPersona === 'function') {
+          APP.ui.selectPersona(pendingNextHandoff.toPersonaIdx, { source: 'handoff' });
+        }
+        await runAssistantCompletion(chat, null, {
+          fromPersonaIdx: pendingNextHandoff.fromPersonaIdx,
+          fromPersonaName: pendingNextHandoff.fromPersonaName,
+          toPersonaIdx: pendingNextHandoff.toPersonaIdx,
+          toPersonaName: pendingNextHandoff.toPersonaName,
+          prevMsgId: pendingNextHandoff.prevMsgId,
+          targetPersona,
+          targetVoiceSnapshot,
+          deferUiSwitch: prevTtsStillPlaying
+        });
       }
     }
   }
