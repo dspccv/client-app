@@ -1688,7 +1688,6 @@
 
         const nextList = [];
         siblings.forEach((entry) => {
-          nextList.push(entry);
           const key = getItemKey(entry.type, entry.id);
           if (firstPinnedKey && key === firstPinnedKey) {
             pinnedClones.forEach((cloneEntry) => nextList.push(cloneEntry));
@@ -1696,6 +1695,7 @@
           if (firstUnpinnedKey && key === firstUnpinnedKey) {
             unpinnedClones.forEach((cloneEntry) => nextList.push(cloneEntry));
           }
+          nextList.push(entry);
         });
 
         reindexContainer(pid, nextList);
