@@ -5626,8 +5626,7 @@
             allowEmpty: false
           });
           if (secVal === null || !String(secVal).trim()) return;
-          node.secondaryKeys = String(secVal).split(/[,;
-]+/).map((s) => s.trim()).filter(Boolean);
+          node.secondaryKeys = String(secVal).split(/[,;\n]+/).map((s) => s.trim()).filter(Boolean);
           node.selective = node.secondaryKeys.length > 0;
         }
       } else {
@@ -5696,8 +5695,7 @@
         allowEmpty: true
       });
       if (next === null) return;
-      node.keys = String(next).split(/[,;
-]+/).map((s) => s.trim()).filter(Boolean);
+      node.keys = String(next).split(/[,;\n]+/).map((s) => s.trim()).filter(Boolean);
       await APP.lore.saveTree(pid, tree);
       renderPersonaLoreList();
       return;
@@ -5712,8 +5710,7 @@
         allowEmpty: true
       });
       if (next === null) return;
-      node.secondaryKeys = String(next).split(/[,;
-]+/).map((s) => s.trim()).filter(Boolean);
+      node.secondaryKeys = String(next).split(/[,;\n]+/).map((s) => s.trim()).filter(Boolean);
       node.selective = node.secondaryKeys.length > 0 ? Boolean(node.selective || true) : false;
       await APP.lore.saveTree(pid, tree);
       renderPersonaLoreList();
@@ -5730,8 +5727,7 @@
         allowEmpty: true
       });
       if (next === null) return;
-      node.links = String(next).split(/[,;
-]+/).map((s) => s.trim()).filter(Boolean);
+      node.links = String(next).split(/[,;\n]+/).map((s) => s.trim()).filter(Boolean);
       await APP.lore.saveTree(pid, tree);
       renderPersonaLoreList();
       return;
