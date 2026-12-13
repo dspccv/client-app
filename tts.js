@@ -1550,9 +1550,9 @@
   };
 
   const STANDALONE_FX_TAG_RE = /^(?:short pause|pause|sigh|sighs|laugh|laughing|laughs|chuckle|chuckles|gasp|breath|exhales|groan|evil laugh|soft chuckle|quiet moan|cough|snort)$/i;
-  const LEADING_BRACKET_TAG_RE = /^(?:\[[A-Za-z][A-Za-z0-9 ,/'_=-]{0,60}\]\s*)+/;
-  const TRAILING_BRACKET_TAG_RE = /(?:\s*\[[A-Za-z][A-Za-z0-9 ,/'_=-]{0,60}\])+\s*$/;
-  const BRACKET_CLUSTER_RE = /(?:\[[A-Za-z][A-Za-z0-9 ,/'_=-]{0,60}\]\s*)+/g;
+  const LEADING_BRACKET_TAG_RE = /^(?:\[[A-Za-z][A-Za-z0-9 ,./:;!?()'_-]{0,139}\]\s*)+/;
+  const TRAILING_BRACKET_TAG_RE = /(?:\s*\[[A-Za-z][A-Za-z0-9 ,./:;!?()'_-]{0,139}\])+\s*$/;
+  const BRACKET_CLUSTER_RE = /(?:\[[A-Za-z][A-Za-z0-9 ,./:;!?()'_-]{0,139}\]\s*)+/g;
 
   function isSafeOpenEnglishTag(cleanText) {
     if (!cleanText || cleanText.length > 36) return false;
@@ -1562,10 +1562,10 @@
   }
 
   function isSafeGeminiOpenTag(cleanText) {
-    if (!cleanText || cleanText.length > 64) return false;
-    if (!/^[A-Za-z][A-Za-z0-9 ,/'_-]{0,63}$/.test(cleanText)) return false;
-    const words = cleanText.split(/[\s,]+/).filter(Boolean);
-    return words.length >= 1 && words.length <= 6;
+    if (!cleanText || cleanText.length > 136) return false;
+    if (!/^[A-Za-z][A-Za-z0-9 ,./:;!?()'_-]{0,135}$/.test(cleanText)) return false;
+    const words = cleanText.split(/[\s,;:/]+/).filter(Boolean);
+    return words.length >= 1 && words.length <= 16;
   }
 
   function compileSingleContainerTag(rawInner, mode, parsedPack) {
@@ -1818,7 +1818,7 @@
     while ((m = BRACKET_CLUSTER_RE.exec(chunkText)) !== null) {
       const rawCluster = m[0];
       const tags = [];
-      const innerRe = /\[([A-Za-z][A-Za-z0-9 ,/'_=-]{0,60})\]/g;
+      const innerRe = /\[([A-Za-z][A-Za-z0-9 ,./:;!?()'_-]{0,139})\]/g;
       let im;
       while ((im = innerRe.exec(rawCluster)) !== null) {
         const inner = im[1].trim();
@@ -1931,7 +1931,7 @@
 
     // Keep any trailing [tag] cluster attached to the next chunk instead of stranding it at the end of head
     const headBeforePull = text.slice(0, safeCut);
-    const danglingMatch = headBeforePull.match(/(?:\s*\[[A-Za-z][A-Za-z0-9 ,/'_=-]{0,60}\])+\s*$/);
+    const danglingMatch = headBeforePull.match(/(?:\s*\[[A-Za-z][A-Za-z0-9 ,./:;!?()'_-]{0,139}\])+\s*$/);
     if (danglingMatch && danglingMatch.index > 0) {
       safeCut = danglingMatch.index;
     }
@@ -1953,7 +1953,7 @@
       }
       // Prefer cutting right before an inline [tag] shift when no sentence boundary fits
       if (cut === -1) {
-        const tagBoundaryRe = /\s+(?=\[[A-Za-z][A-Za-z0-9 ,/'_=-]{0,60}\])/g;
+        const tagBoundaryRe = /\s+(?=\[[A-Za-z][A-Za-z0-9 ,./:;!?()'_-]{0,139}\])/g;
         let tm;
         while ((tm = tagBoundaryRe.exec(slice)) !== null) {
           if (tm.index >= minSentPos) cut = tm.index;
@@ -2440,45 +2440,67 @@
     return fallbackLang || { code: '', name: '', script: '' };
   }
 
-  function buildTtsLanguageInstructions(langInfo, hasBracketTags) {
-    const parts = [
+  function extractGeminiTtsDirection(rawVoiceDirection) {
+    const raw = String(rawVoiceDirection || '').replace(/\r\n/g, '\n').trim();
+    if (!raw) return '';
+    const taskMatch = raw.match(/(?:^|\n)\s*TASK\s*:/i);
+    let dir = taskMatch ? raw.slice(0, taskMatch.index).trim() : raw;
+    if (!dir && taskMatch) {
+      dir = raw.slice(taskMatch.index + taskMatch[0].length).trim();
+    }
+    return dir.replace(/\s+/g, ' ').trim().slice(0, 1200);
+  }
+
+  function buildTtsLanguageInstructions(langInfo, hasBracketTags, geminiDirection = '') {
+    const parts = [];
+    const cleanDir = String(geminiDirection || '').trim();
+    if (cleanDir) {
+      parts.push(`VOICE ACTING DIRECTION (HIGHEST PRIORITY): ${cleanDir}`);
+    }
+
+    parts.push(
       'CRITICAL SPEECH RULES: Read the input text strictly verbatim, word for word, in the exact language it is written in. NEVER translate, paraphrase, rewrite, add, or omit any words. NEVER switch the main spoken language.'
-    ];
+    );
 
     if (langInfo && langInfo.name) {
       parts.push(
-        `PRIMARY LANGUAGE: ${langInfo.name}. Speak with natural, authentic native ${langInfo.name} pronunciation, phonetics, and cadence throughout the entire utterance. When isolated foreign words, technical terms, acronyms, or brand names appear inside ${langInfo.name} text, pronounce only those specific foreign words naturally and IMMEDIATELY return to native ${langInfo.name} without translating the surrounding text and without carrying any foreign accent onto ${langInfo.name} words.`
+        cleanDir
+          ? `PRIMARY LANGUAGE: ${langInfo.name}. Use authentic native ${langInfo.name} pronunciation and phonetics while fully obeying the VOICE ACTING DIRECTION above. When isolated foreign words, technical terms, acronyms, or brand names appear inside ${langInfo.name} text, pronounce only those specific foreign words clearly and IMMEDIATELY return to native ${langInfo.name} without translating the surrounding text and without carrying any foreign accent onto ${langInfo.name} words.`
+          : `PRIMARY LANGUAGE: ${langInfo.name}. Speak with natural, authentic native ${langInfo.name} pronunciation, phonetics, and cadence throughout the entire utterance. When isolated foreign words, technical terms, acronyms, or brand names appear inside ${langInfo.name} text, pronounce only those specific foreign words naturally and IMMEDIATELY return to native ${langInfo.name} without translating the surrounding text and without carrying any foreign accent onto ${langInfo.name} words.`
       );
     } else {
       parts.push(
-        'Maintain authentic native pronunciation for the exact written language. When isolated foreign words, technical terms, acronyms, or brand names appear, pronounce only those specific words naturally and immediately return to the surrounding text language without translating or carrying over a foreign accent.'
+        cleanDir
+          ? 'Use authentic native pronunciation for the exact written language while fully obeying the VOICE ACTING DIRECTION above. Never translate or carry over a foreign accent from isolated foreign words.'
+          : 'Maintain authentic native pronunciation for the exact written language. When isolated foreign words, technical terms, acronyms, or brand names appear, pronounce only those specific words naturally and immediately return to the surrounding text language without translating or carrying over a foreign accent.'
       );
     }
 
     if (hasBracketTags) {
       parts.push(
-        'Treat square-bracket tokens like [softly] or [sigh] strictly as silent vocal delivery cues: never read them aloud, and never allow English cue words to switch the spoken language to English.'
+        'Treat square-bracket tokens like [softly] or [strained screaming] strictly as silent vocal acting directives: perform their delivery style intensely on the following words, never read the bracketed words aloud, and never allow English bracket directives to switch the spoken language to English.'
       );
     }
 
     return parts.join(' ');
   }
 
-  function buildTtsChunkCacheKey(signature, chunkText, langInfo, isGemini) {
+  function buildTtsChunkCacheKey(signature, chunkText, langInfo, isGemini, geminiDirKey = '') {
     if (isGemini) {
       const langTag = (langInfo && langInfo.code) ? langInfo.code : 'auto';
-      return `v7::${signature}::${langTag}::${chunkText}`;
+      const dirPart = geminiDirKey ? `::${geminiDirKey}` : '';
+      return `v8::${signature}::${langTag}${dirPart}::${chunkText}`;
     }
     return `v7::${signature}::${chunkText}`;
   }
 
   /* ---- Unified Provider Fetcher (ALWAYS generates clean speed=1.0 -> Canonical WAV) ---- */
   async function fetchTtsChunkCanonicalWav(chunkText, reqCfg, signal) {
-    const { ttsId, voiceApiId, voiceId, samples, sampleTranscript, samplingParams, signature, messageLang } = reqCfg;
+    const { ttsId, voiceApiId, voiceId, samples, sampleTranscript, samplingParams, signature, messageLang, geminiDirection, geminiDirKey } = reqCfg;
     const prof = getTtsProfile(ttsId);
     const isGemini = prof.provider === 'gemini';
     const chunkLang = isGemini ? detectTtsLanguage(chunkText, messageLang || null) : null;
-    const cacheKey = buildTtsChunkCacheKey(signature, chunkText, chunkLang, isGemini);
+    const cacheKey = buildTtsChunkCacheKey(signature, chunkText, chunkLang, isGemini, geminiDirKey || '');
     const cached = await getTtsCachePersistent(cacheKey);
     if (cached) return cached;
 
@@ -2489,8 +2511,8 @@
     }
 
     const ttsModelMeta = TTS_MODELS.find((t) => t.id === ttsId) || TTS_MODELS[0];
-    const hasBracketTags = isGemini && /\[[A-Za-z][A-Za-z0-9 ,/'_=-]{0,60}\]/.test(chunkText);
-    const ttsInstructions = isGemini ? buildTtsLanguageInstructions(chunkLang, hasBracketTags) : '';
+    const hasBracketTags = isGemini && /\[[A-Za-z][A-Za-z0-9 ,./:;!?()'_-]{0,139}\]/.test(chunkText);
+    const ttsInstructions = isGemini ? buildTtsLanguageInstructions(chunkLang, hasBracketTags, geminiDirection || '') : '';
     let resp;
     let fallbackPcmRate = prof.pcmRate || 24000;
     let usedFmt = prof.format || 'mp3';
@@ -2913,9 +2935,14 @@
     const signature = buildVoiceCacheTag(ttsId, voiceApiId, voiceId, samples, sampleTranscript, samplingKey);
     const tagMode = getTtsTagMode(ttsId);
     const tpActive = isVoiceTagPackActive(ttsId, snap);
+    const parsedTp = tpActive ? parseTagPack(snap.tagPack) : null;
+    const geminiDirection = (tagMode === 'gemini' && tpActive && parsedTp && parsedTp.hasVoiceDirection)
+      ? extractGeminiTtsDirection(parsedTp.voiceDirection)
+      : '';
+    const geminiDirKey = geminiDirection ? `vd=${hashShortString(geminiDirection)}` : '';
     const tpSig = tpActive
       ? (tagMode === 'gemini'
-        ? `gemini:${parseTagPack(snap.tagPack).voiceDirection}`
+        ? `gemini:${parsedTp ? parsedTp.voiceDirection : ''}`
         : `${tagMode}:${getTagPackSignature(snap.tagPack)}`)
       : '';
     const tagPackKey = tpActive ? `1:${tpSig.length}:${hashShortString(tpSig)}` : '0';
@@ -2929,6 +2956,8 @@
       samplingKey,
       signature,
       tagPackKey,
+      geminiDirection,
+      geminiDirKey,
       snapshot: snap,
       messageLang: null
     };
@@ -3356,7 +3385,7 @@
     // 2. Hold back incomplete trailing tags, control directives, inline code, or markdown links
     const tail = raw.slice(fromOffset, end);
     const holdbackPatterns = [
-      /(\{\{[^{}\r\n]{0,84}\}?|\{)$/,
+      /(\{\{[^{}\r\n]{0,144}\}?|\{)$/,
       /(\[\[(?:[^\]\r\n]{0,164}\]?)|\[)$/,
       /(\[\/?(?:att(?::[a-z]*)?|[a-z-]{1,20}))$/i,
       /(!?\[[^\]\r\n]{0,80}\]\([^)\r\n]{0,200})$/
@@ -3476,7 +3505,7 @@
 
   function trimBackDanglingRawTags(rawSegment) {
     // Keep trailing {{tag}} or [[...]] attached to the NEXT chunk instead of leaving it orphaned at chunk end
-    const m = rawSegment.match(/(?:[ \t]*(?:\{\{[^{}\r\n]{1,80}\}\}|\[\[\s*(?:(?:VOICE|HANDOFF)\s*:[^\]\r\n]{1,160}|\/?\s*say)\s*\]\])+[ \t]*)+$/i);
+    const m = rawSegment.match(/(?:[ \t]*(?:\{\{[^{}\r\n]{1,140}\}\}|\[\[\s*(?:(?:VOICE|HANDOFF)\s*:[^\]\r\n]{1,160}|\/?\s*say)\s*\]\])+[ \t]*)+$/i);
     if (m && m.index > 0) {
       return m.index;
     }
@@ -3510,7 +3539,7 @@
 
     // Track protected spans (code fences, inline code, {{...}}, [[...]], URLs)
     const protectedSpans = [];
-    const protRe = /```[\s\S]*?```|`[^`\n]+`|\{\{[^{}\r\n]{1,80}\}\}|\[\[[^\]\r\n]{1,160}\]\]|https?:\/\/\S+/g;
+    const protRe = /```[\s\S]*?```|`[^`\n]+`|\{\{[^{}\r\n]{1,140}\}\}|\[\[[^\]\r\n]{1,160}\]\]|https?:\/\/\S+/g;
     let pm;
     while ((pm = protRe.exec(rawSegment)) !== null) {
       protectedSpans.push([pm.index, pm.index + pm[0].length]);
@@ -3879,10 +3908,10 @@
       const tail = raw.slice(session.consumedOffset);
       const leadTrim = tail.trimStart();
       if (!leadTrim) return;
-      if (leadTrim.startsWith('{{') && !leadTrim.includes('}}') && leadTrim.length < 84) {
+      if (leadTrim.startsWith('{{') && !leadTrim.includes('}}') && leadTrim.length < 144) {
         return;
       }
-      const afterLeadTags = leadTrim.replace(/^(?:\{\{[^{}\r\n]{1,80}\}\}\s*)+/, '');
+      const afterLeadTags = leadTrim.replace(/^(?:\{\{[^{}\r\n]{1,140}\}\}\s*)+/, '');
       if (afterLeadTags.startsWith('[') && !afterLeadTags.includes(']]') && afterLeadTags.length < 180) {
         return;
       }
@@ -5044,7 +5073,7 @@
     const loaded = [];
     for (let i = 0; i < textChunks.length; i++) {
       const chunkLang = isGemini ? detectTtsLanguage(textChunks[i], reqCfg.messageLang) : null;
-      const cacheKey = buildTtsChunkCacheKey(reqCfg.signature, textChunks[i], chunkLang, isGemini);
+      const cacheKey = buildTtsChunkCacheKey(reqCfg.signature, textChunks[i], chunkLang, isGemini, reqCfg.geminiDirKey || '');
       const cached = await getTtsCachePersistent(cacheKey);
       if (cached) loaded.push(cached);
     }

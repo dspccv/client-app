@@ -1968,9 +1968,14 @@
     // Gemini TTS: never expose Dynamic Tag Pack / ARC / Voice Dynamics — send ONLY Voice Direction
     if (tagMode === 'gemini') {
       return [
+        '[client_note: tts_voice_direction=active; engine=gemini]',
         '[Voice Direction]',
         formattedPack,
-        'Wrap every TTS tag strictly in double curly braces {{tag}} (never [brackets], never (parentheses)).'
+        'MANDATORY LIVE TAGGING RULES FOR YOUR REPLY:',
+        '- Apply the Voice Direction above directly to YOUR OWN reply right now (never ask for text to tag).',
+        '- Insert inline English vocal-acting tags wrapped strictly in double curly braces {{...}} immediately before every spoken phrase and on every shift in emotion, volume, pace, or prosody (never use [brackets] or (parentheses), never leave the reply untagged).',
+        '- Rich descriptive multi-word vocal cues inside {{...}} are encouraged (up to 16 English words / 136 chars, e.g. {{whispering intensely, strained breath}} or {{explosive shouting, voice cracking}}).',
+        '- Keep tags outside code blocks and URLs; never mention Voice Direction, tags, or [client_note] to the user.'
       ].join('\n');
     }
 
@@ -3780,9 +3785,9 @@
                 applyVoiceDirectiveIfPresent(roundAssistantText);
                 aiMsg.plainText = stripControlDirectives(stripAttControlTags(roundAssistantText, true), true);
                 const leadTrimRaw = roundAssistantText.trimStart();
-                const afterLeadTagsRaw = leadTrimRaw.replace(/^(?:\{\{[^{}\r\n]{1,80}\}\}\s*)+/, '');
+                const afterLeadTagsRaw = leadTrimRaw.replace(/^(?:\{\{[^{}\r\n]{1,140}\}\}\s*)+/, '');
                 const awaitingLeadVoiceDir = !voiceDirectiveApplied && (
-                  (leadTrimRaw.startsWith('{{') && !leadTrimRaw.includes('}}') && leadTrimRaw.length < 84) ||
+                  (leadTrimRaw.startsWith('{{') && !leadTrimRaw.includes('}}') && leadTrimRaw.length < 144) ||
                   afterLeadTagsRaw === '[' ||
                   (/^\[\[\s*(?:v(?:o(?:i(?:c(?:e(?::[^\]\r\n]{0,160})?)?)?)?)?)?$/i.test(afterLeadTagsRaw) && afterLeadTagsRaw.length < 180)
                 );

@@ -2822,9 +2822,9 @@
   const TTS_LEGACY_TAGS = ['giggle', 'cry', 'tsk', 'build-intensity', 'lower-pitch', 'decrease-intensity', 'laugh-speak', 'higher-pitch', 'sing-song', 'singing'];
   const TTS_IR_RE = new RegExp(`\\[(\\/?)(${TTS_IR_ALL.join('|')})\\]`, 'gi');
   const TTS_STRIP_RE = new RegExp(`\\[\\/?(?:${TTS_IR_ALL.concat(TTS_LEGACY_TAGS).join('|')})\\]`, 'gi');
-  const TTS_CONTAINER_RE = /\{\{([^{}\r\n]{1,80})\}\}/g;
+  const TTS_CONTAINER_RE = /\{\{([^{}\r\n]{1,140})\}\}/g;
   const TTS_ANY_TOKEN_RE = new RegExp(
-    `(\\{\\{[^{}\\r\\n]{1,80}\\}\\}|\\[(?:\\/?(?:${TTS_IR_ALL.join('|')})|[A-Za-z][A-Za-z0-9 ,/'=-]{0,60})\\]|<\\/?(?:${TTS_IR_PAIRED.join('|')})>)`,
+    `(\\{\\{[^{}\\r\\n]{1,140}\\}\\}|\\[(?:\\/?(?:${TTS_IR_ALL.join('|')})|[A-Za-z][A-Za-z0-9 ,./:;!?()'_-]{0,139})\\]|<\\/?(?:${TTS_IR_PAIRED.join('|')})>)`,
     'gi'
   );
 
@@ -2884,9 +2884,9 @@
   }
 
   const SPEAKABLE_CHAR_RE = /[A-Za-z0-9\u00C0-\u024F\u0400-\u04FF\u3040-\u30FF\u4E00-\u9FFF\uAC00-\uD7AF\u0600-\u06FF\u0590-\u05FF]/;
-  const SAY_OPEN_TAG_RE = /((?:\{\{[^{}\r\n]{1,80}\}\}[ \t]*){0,3})\[\[\s*say\s*\]\]/i;
+  const SAY_OPEN_TAG_RE = /((?:\{\{[^{}\r\n]{1,140}\}\}[ \t]*){0,3})\[\[\s*say\s*\]\]/i;
   const SAY_CLOSE_TAG_RE = /\[\[\s*\/\s*say\s*\]\]/i;
-  const SAY_BLOCK_EXTRACT_RE = /((?:\{\{[^{}\r\n]{1,80}\}\}[ \t]*){0,3})\[\[\s*say\s*\]\]([\s\S]*?)(?:\[\[\s*\/\s*say\s*\]\]|(?=\[\[\s*say\s*\]\])|$)/gi;
+  const SAY_BLOCK_EXTRACT_RE = /((?:\{\{[^{}\r\n]{1,140}\}\}[ \t]*){0,3})\[\[\s*say\s*\]\]([\s\S]*?)(?:\[\[\s*\/\s*say\s*\]\]|(?=\[\[\s*say\s*\]\])|$)/gi;
 
   function hasSayOpenTag(raw) {
     return Boolean(raw && SAY_OPEN_TAG_RE.test(String(raw)));
@@ -2915,7 +2915,7 @@
   function unwrapOuterSpeechQuotes(segment) {
     const s = String(segment || '').trim();
     if (!s) return '';
-    const m = s.match(/^((?:\{\{[^{}\r\n]{1,80}\}\}[ \t]*)+)([\s\S]*)$/);
+    const m = s.match(/^((?:\{\{[^{}\r\n]{1,140}\}\}[ \t]*)+)([\s\S]*)$/);
     const prefix = m ? m[1] : '';
     let body = (m ? m[2] : s).trim();
     const pairs = [
@@ -2954,7 +2954,7 @@
       if (!part) continue;
       const nextSpoken = (i + 2 < segs.length) ? segs[i + 2].trim() : '';
       if (/[,;]$/.test(part)) {
-        if (!nextSpoken || /^(?:\{\{[^{}\r\n]{1,80}\}\}\s*)*[A-ZА-ЯЁ0-9]/.test(nextSpoken)) {
+        if (!nextSpoken || /^(?:\{\{[^{}\r\n]{1,140}\}\}\s*)*[A-ZА-ЯЁ0-9]/.test(nextSpoken)) {
           part = part.replace(/[,;]+$/, '.');
         }
       }
@@ -2985,7 +2985,7 @@
   function extractQuotedOrDashDialogue(raw) {
     if (!raw) return null;
     const s = String(raw);
-    const quoteRe = /((?:\{\{[^{}\r\n]{1,80}\}\}[ \t]*){0,3})(?:"([^"\n]{1,1200})"|«([^»\n]{1,1200})»|“([^”\n]{1,1200})”|„([^“”\n]{1,1200})[“”])/g;
+    const quoteRe = /((?:\{\{[^{}\r\n]{1,140}\}\}[ \t]*){0,3})(?:"([^"\n]{1,1200})"|«([^»\n]{1,1200})»|“([^”\n]{1,1200})”|„([^“”\n]{1,1200})[“”])/g;
     const hits = [];
     let hasStrongQuote = false;
     let m;
@@ -3017,7 +3017,7 @@
     for (let i = 0; i < lines.length; i++) {
       const rawLine = lines[i];
       const t = rawLine.trim();
-      const dm = t.match(/^((?:\{\{[^{}\r\n]{1,80}\}\}[ \t]*){0,3})[—–][ \t]+(.+)$/);
+      const dm = t.match(/^((?:\{\{[^{}\r\n]{1,140}\}\}[ \t]*){0,3})[—–][ \t]+(.+)$/);
       if (dm) {
         const pref = (dm[1] || '').trim();
         const spoken = stripInlineDashAttribution(dm[2]);
@@ -3165,7 +3165,7 @@
 
     // 3. Hide partial streaming tag tails so {{...}} never flickers in chat bubbles
     if (hideIncompleteTail) {
-      const braceTail = s.match(/(\{\{[^{}\r\n]{0,80}\}?|\{)$/);
+      const braceTail = s.match(/(\{\{[^{}\r\n]{0,140}\}?|\{)$/);
       if (braceTail) {
         s = s.slice(0, s.length - braceTail[1].length);
       } else {
