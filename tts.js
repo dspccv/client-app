@@ -3173,11 +3173,13 @@
     const prof = getTtsProfile(ttsId);
     const isFish = prof.chunk.max <= 185;
     const minSpeak = isFirstChunk
-      ? (isFish ? 64 : 78)
+      ? 42
       : (isFish ? 86 : Math.min(230, Math.round(prof.chunk.firstMin * 0.65)));
-    const minParaSpeak = Math.max(32, Math.floor(minSpeak * 0.55));
+    const minParaSpeak = isFirstChunk
+      ? 28
+      : Math.max(32, Math.floor(minSpeak * 0.55));
     const maxSpeak = isFirstChunk
-      ? (isFish ? 150 : Math.min(280, prof.chunk.firstMax))
+      ? (isFish ? 130 : Math.min(170, prof.chunk.firstMax))
       : (isFish ? 168 : Math.min(460, prof.chunk.max));
 
     const speakLenAt = (relIdx) => {
@@ -3261,13 +3263,13 @@
     // 3. Hard ceiling fallback if a massive run-on block exceeds maxSpeak without punctuation
     if (chosenCut === -1 && fullSpeak >= maxSpeak) {
       let approxPos = Math.min(rawSegment.length, Math.floor(rawSegment.length * (maxSpeak / Math.max(1, fullSpeak))));
-      approxPos = Math.max(40, Math.min(rawSegment.length - 1, approxPos));
-      // Prefer comma, semicolon, or colon before space
+      approxPos = Math.max(32, Math.min(rawSegment.length - 1, approxPos));
+      // Prefer comma, semicolon, colon, or dash before space
       let bestFallback = -1;
       for (let p = approxPos; p >= Math.floor(approxPos * 0.45); p--) {
         if (isInsideProtected(p)) continue;
         const ch = rawSegment[p - 1];
-        if ((ch === ',' || ch === ';' || ch === ':') && /\s/.test(rawSegment[p] || '')) {
+        if ((ch === ',' || ch === ';' || ch === ':' || ch === '—' || ch === '–') && /\s/.test(rawSegment[p] || '')) {
           bestFallback = p;
           break;
         }
@@ -3338,7 +3340,9 @@
     if (!session || session.aborted || !cleanedText) return;
     const ttsId = session.reqCfg.ttsId;
     const maxLimit = getTtsProfile(ttsId).chunk.max;
-    const rawPieces = cleanedText.length > maxLimit ? splitTextByLimit(cleanedText, maxLimit) : [cleanedText];
+    const speakWeight = getSpeakableCharWeight(cleanedText);
+    const needsResplit = speakWeight > maxLimit || cleanedText.length > Math.round(maxLimit * 1.45);
+    const rawPieces = needsResplit ? splitTextByLimit(cleanedText, maxLimit) : [cleanedText];
 
     let emittedAny = false;
     for (let i = 0; i < rawPieces.length; i++) {
@@ -3362,10 +3366,14 @@
         state.ttsCanonicalChunks.push(null);
       }
 
-      // Kick off chunk #0 immediately (both active & staged), or lookahead for active + 1
+      // Kick off chunk #0 immediately (both active & staged), warm chunk #1 while #0 synthesizes, or lookahead for active + 1
       if (idx === 0) {
         ensureSessionChunkRequested(session, 0);
-      } else if (!session.staged && state.ttsSessionId === session.sessionId && idx === state.ttsActiveChunkIndex + 1) {
+      } else if (
+        !session.staged &&
+        state.ttsSessionId === session.sessionId &&
+        (idx === state.ttsActiveChunkIndex + 1 || (idx === 1 && state.ttsActiveChunkIndex <= 0))
+      ) {
         ensureSessionChunkRequested(session, idx);
       }
     }
@@ -3389,10 +3397,11 @@
       const tail = raw.slice(session.consumedOffset);
       const leadTrim = tail.trimStart();
       if (!leadTrim) return;
-      if (leadTrim.startsWith('[') && !leadTrim.includes(']]') && leadTrim.length < 64) {
+      if (leadTrim.startsWith('{{') && !leadTrim.includes('}}') && leadTrim.length < 84) {
         return;
       }
-      if (leadTrim.startsWith('{{') && !leadTrim.includes('}}') && leadTrim.length < 84) {
+      const afterLeadTags = leadTrim.replace(/^(?:\{\{[^{}\r\n]{1,80}\}\}\s*)+/, '');
+      if (afterLeadTags.startsWith('[') && !afterLeadTags.includes(']]') && afterLeadTags.length < 180) {
         return;
       }
     }
@@ -3690,7 +3699,8 @@
     const session = findStreamSessionByMsgId(msgId);
     if (!session || session.aborted || session.streamEnded) return;
     if (typeof fullRawText !== 'string') return;
-    if (fullRawText.length < session.rawBuffer.length) return;
+    if (fullRawText.length < session.consumedOffset) return;
+    if (fullRawText === session.rawBuffer) return;
     session.rawBuffer = fullRawText;
     drainStreamTextBuffer(session, false);
   }
