@@ -1969,6 +1969,33 @@
     ].join('\n');
   }
 
+  // Ephemeral per-turn Dialogue-Only ironclad [[say]]...[[/say]] markup cue (strictly in Zone 3 so toggling TTS Speech Filter never busts KV-cache)
+  function buildEphemeralSpeechModeCue(personaObj = null, voiceSnapshot = null) {
+    const speechMode = personaObj && typeof normalizeTtsSpeechMode === 'function'
+      ? normalizeTtsSpeechMode(personaObj.ttsSpeechMode)
+      : 'all';
+    if (speechMode !== 'dialogue_only') return '';
+
+    const ttsId = (voiceSnapshot && voiceSnapshot.ttsId) || state.ttsId;
+    const draftLike = voiceSnapshot || state.voiceDraft;
+    const hasTagPack = isVoiceTagPackActive(ttsId, draftLike) && getTtsTagMode(ttsId) !== 'none';
+
+    const lines = [
+      '[client_note: tts_speech_mode=dialogue_only]',
+      'HYBRID VOICE MARKUP (MANDATORY):',
+      '- Write normally in character in the chat (scene descriptions, actions, and narration are welcome in text).',
+      '- Wrap EVERY spoken utterance said aloud by the character strictly inside [[say]]...[[/say]] markers.',
+      '- Keep ALL scene descriptions, actions, thoughts, and dialogue attributions ("she said", "он усмехнулся") STRICTLY OUTSIDE [[say]]...[[/say]].',
+      '- If an attribution interrupts a spoken line, close [[/say]] before the attribution and open a new [[say]] after it (e.g. [[say]]"Wait,"[[/say]] she muttered, [[say]]"listen."[[/say]]).',
+      '- Only text inside [[say]]...[[/say]] is sent to the voice engine; the [[say]] and [[/say]] markers are automatically stripped from the visible chat.'
+    ];
+    if (hasTagPack) {
+      lines.push('- Apply Dynamic Tag Pack {{tag}} markers ONLY to spoken sentences inside [[say]]...[[/say]] (e.g. [[say]]{{soft}}"You are late again."[[/say]]); never place {{tag}} in silent narration outside [[say]].');
+    }
+    lines.push('- Never mention [[say]], [[/say]], or [client_note] to the user.');
+    return lines.join('\n');
+  }
+
   function parseToolArgumentsSafe(rawArgs) {
     if (rawArgs && typeof rawArgs === 'object') return rawArgs;
     const s = String(rawArgs || '').trim();
@@ -2475,6 +2502,8 @@
       if (rosterCue) entranceParts.push(rosterCue);
       const tagPackCue = buildEphemeralTagPackCue(voiceSnapshot);
       if (tagPackCue) entranceParts.push(tagPackCue);
+      const speechModeCue = buildEphemeralSpeechModeCue(activePersona, voiceSnapshot);
+      if (speechModeCue) entranceParts.push(speechModeCue);
       const entranceText = entranceParts.join('\n\n');
       if (out.length > 0 && out[out.length - 1].role === 'user') {
         const lastMsg = out[out.length - 1];
@@ -2519,6 +2548,8 @@
       if (rosterCue) cueParts.push(rosterCue);
       const tagPackCue = buildEphemeralTagPackCue(voiceSnapshot);
       if (tagPackCue) cueParts.push(tagPackCue);
+      const speechModeCue = buildEphemeralSpeechModeCue(activePersona, voiceSnapshot);
+      if (speechModeCue) cueParts.push(speechModeCue);
 
       if (cueParts.length > 0) {
         const combinedCue = cueParts.join('\n\n');

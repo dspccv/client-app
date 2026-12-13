@@ -2795,6 +2795,7 @@
   ].join('\n');
 
   const CONTROL_DIRECTIVE_RE = /\[\[\s*(?:VOICE|HANDOFF)\s*:[^\]\r\n]{1,160}\]\]/gi;
+  const TTS_SAY_WRAPPER_RE = /\[\[\s*\/?\s*say\s*\]\]/gi;
 
   function stripControlDirectives(text, hideIncompleteTail = false) {
     if (!text) return '';
@@ -2835,10 +2836,31 @@
     return isVoiceTagPackActive(state.ttsId);
   }
 
+  function stripSayWrappers(text, hideIncompleteTail = false) {
+    if (!text) return '';
+    let s = String(text).replace(TTS_SAY_WRAPPER_RE, (match, offset, full) => {
+      const prev = offset > 0 ? full[offset - 1] : '';
+      const next = offset + match.length < full.length ? full[offset + match.length] : '';
+      const needsSpace =
+        prev && next &&
+        !/[\s(\[«“"'*_~]/.test(prev) &&
+        !/[\s.,!?;:…)\]"'»”*_~]/.test(next);
+      return needsSpace ? ' ' : '';
+    });
+    if (hideIncompleteTail) {
+      const sayTail = s.match(/(\[\[(?:\s*\/?\s*(?:s(?:a(?:y(?:\s*\]?)?)?)?)?)?|\[)$/i);
+      if (sayTail) {
+        s = s.slice(0, s.length - sayTail[1].length);
+      }
+    }
+    return s;
+  }
+
   function stripWhitelistedTtsTags(text, hideIncompleteTail = false) {
     if (!text) return '';
-    // 0. Strip hidden client control directives ([[VOICE:...]], [[HANDOFF:...]]) before TTS tags
+    // 0. Strip hidden client control directives ([[VOICE:...]], [[HANDOFF:...]]) and ironclad [[say]] wrappers
     let s = stripControlDirectives(String(text), hideIncompleteTail);
+    s = stripSayWrappers(s, hideIncompleteTail);
     // 1. Strip {{...}} Tag Pack containers without gluing adjacent words or breaking markdown emphasis
     s = s.replace(TTS_CONTAINER_RE, (match, _inner, offset, full) => {
       const prev = offset > 0 ? full[offset - 1] : '';
@@ -3718,7 +3740,7 @@
     FISH_S2_TAG_POOL, TAG_PACK_REACTIVITY_OPTIONS, TAG_PACK_TRANSITION_OPTIONS,
     TAG_PACK_FX_RATE_OPTIONS, TAG_PACK_STAGES, DEFAULT_TAG_PACK_GEMINI, DEFAULT_TAG_PACK_FISH,
     TTS_IR_EVENTS, TTS_IR_PAIRED, TTS_IR_ALL, TTS_LEGACY_TAGS,
-    TTS_IR_RE, TTS_STRIP_RE, TTS_CONTAINER_RE, TTS_ANY_TOKEN_RE, TTS_TAGS_SYSTEM_PROMPT, CONTROL_DIRECTIVE_RE
+    TTS_IR_RE, TTS_STRIP_RE, TTS_CONTAINER_RE, TTS_ANY_TOKEN_RE, TTS_TAGS_SYSTEM_PROMPT, CONTROL_DIRECTIVE_RE, TTS_SAY_WRAPPER_RE
   };
 
   APP.bus = bus;
@@ -3747,7 +3769,7 @@
     copyToClipboard, escapeHtml, pluralChats, pluralFolders, sortChatsPinnedFirst, sortFoldersPinnedFirst,
     setAudioSessionType, setPreservesPitch, getDecodeAudioContext, closeDecodeAudioContext,
     getSharedDecodeAudioCtx: () => sharedDecodeAudioCtx,
-    isVoiceTagPackActive, isPersonaTtsTagsActive, stripControlDirectives, stripWhitelistedTtsTags, stripTtsTagsOutsideCode,
+    isVoiceTagPackActive, isPersonaTtsTagsActive, stripControlDirectives, stripSayWrappers, stripWhitelistedTtsTags, stripTtsTagsOutsideCode,
     sanitizeTextForLlmHistory, parseResponseErrorText
   };
 })(window.APP = window.APP || {});

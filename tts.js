@@ -18,7 +18,7 @@
     showToast, getActiveChat, getActivePersona, normalizeTtsSpeechMode,
     setAudioSessionType, setPreservesPitch,
     getDecodeAudioContext, closeDecodeAudioContext, getSharedDecodeAudioCtx,
-    isVoiceTagPackActive, stripControlDirectives, stripWhitelistedTtsTags, parseResponseErrorText
+    isVoiceTagPackActive, stripControlDirectives, stripSayWrappers, stripWhitelistedTtsTags, parseResponseErrorText
   } = core;
 
   /* =========================================================================
@@ -1655,9 +1655,112 @@
     return 'all';
   }
 
+  const SAY_OPEN_TAG_RE = /((?:\{\{[^{}\r\n]{1,80}\}\}[ \t]*){0,3})\[\[\s*say\s*\]\]/i;
+  const SAY_CLOSE_TAG_RE = /\[\[\s*\/\s*say\s*\]\]/i;
+  const SAY_BLOCK_EXTRACT_RE = /((?:\{\{[^{}\r\n]{1,80}\}\}[ \t]*){0,3})\[\[\s*say\s*\]\]([\s\S]*?)(?:\[\[\s*\/\s*say\s*\]\]|(?=\[\[\s*say\s*\]\])|$)/gi;
+
+  function hasSayOpenTag(raw) {
+    return Boolean(raw && SAY_OPEN_TAG_RE.test(String(raw)));
+  }
+
+  function stripInlineDashAttribution(lineBody) {
+    const segs = String(lineBody || '').split(/[ \t]+[—–][ \t]+/);
+    if (segs.length <= 1) return String(lineBody || '').trim();
+    const spoken = [];
+    for (let i = 0; i < segs.length; i += 2) {
+      let part = segs[i].trim();
+      if (!part) continue;
+      const nextSpoken = (i + 2 < segs.length) ? segs[i + 2].trim() : '';
+      if (/[,;]$/.test(part)) {
+        if (!nextSpoken) {
+          part = part.replace(/[,;]+$/, '.');
+        } else if (/^(?:\{\{[^{}\r\n]{1,80}\}\}\s*)*[A-ZА-ЯЁ0-9]/.test(nextSpoken)) {
+          part = part.replace(/[,;]+$/, '.');
+        }
+      }
+      spoken.push(part);
+    }
+    return spoken.join(' ').trim();
+  }
+
+  function extractSayBlocks(raw) {
+    if (!raw) return '';
+    const src = String(raw);
+    const parts = [];
+    SAY_BLOCK_EXTRACT_RE.lastIndex = 0;
+    let m;
+    while ((m = SAY_BLOCK_EXTRACT_RE.exec(src)) !== null) {
+      const prefix = (m[1] || '').trim();
+      const inner = String(m[2] || '').replace(/\[\[\s*\/?\s*say\s*\]\]/gi, '').trim();
+      if (!inner) continue;
+      parts.push(prefix ? `${prefix} ${inner}` : inner);
+    }
+    return parts.join('\n\n');
+  }
+
+  function extractQuotedOrDashDialogue(raw) {
+    if (!raw) return null;
+    const s = String(raw);
+    const quoteRe = /((?:\{\{[^{}\r\n]{1,80}\}\}[ \t]*){0,3})(?:"([^"\n]{1,1200})"|«([^»\n]{1,1200})»|“([^”\n]{1,1200})”|„([^“”\n]{1,1200})[“”])/g;
+    const quotedSpans = [];
+    let hasStrongQuote = false;
+    let m;
+    while ((m = quoteRe.exec(s)) !== null) {
+      const tagPref = (m[1] || '').trim();
+      let inner = (m[2] || m[3] || m[4] || m[5] || '').trim();
+      if (!inner || !SPEAKABLE_CHAR_RE.test(inner)) continue;
+      if (/[ \t]+[—–][ \t]+/.test(inner)) {
+        inner = stripInlineDashAttribution(inner);
+      }
+      if (!inner || !SPEAKABLE_CHAR_RE.test(inner)) continue;
+      const plainInner = inner.replace(/\{\{[^{}\r\n]{1,80}\}\}/g, '').trim();
+      const words = plainInner ? plainInner.split(/\s+/).filter(Boolean) : [];
+      const endsPunct = /[.!?…,;:—–]$/.test(plainInner);
+      const startsCapMulti = words.length >= 2 && /^[A-ZА-ЯЁ0-9—–…]/.test(plainInner);
+      if (endsPunct || startsCapMulti || words.length >= 4) {
+        hasStrongQuote = true;
+      }
+      quotedSpans.push(tagPref ? `${tagPref} ${inner}` : inner);
+    }
+
+    const dashLines = [];
+    const lines = s.split('\n');
+    for (let i = 0; i < lines.length; i++) {
+      const t = lines[i].trim();
+      const dm = t.match(/^((?:\{\{[^{}\r\n]{1,80}\}\}[ \t]*){0,3})[—–][ \t]+(.+)$/);
+      if (!dm) continue;
+      const pref = (dm[1] || '').trim();
+      const spoken = stripInlineDashAttribution(dm[2]);
+      if (spoken && SPEAKABLE_CHAR_RE.test(spoken)) {
+        dashLines.push(pref ? `${pref} ${spoken}` : spoken);
+      }
+    }
+
+    if (hasStrongQuote && quotedSpans.length > 0) {
+      const outside = s.replace(quoteRe, ' ').replace(/\s+/g, ' ').trim();
+      if (outside.length >= 8) {
+        return quotedSpans.join('\n\n');
+      }
+    }
+    if (dashLines.length > 0) {
+      return dashLines.join('\n\n');
+    }
+    return null;
+  }
+
   function stripDialogueNarration(raw) {
     if (!raw) return '';
     let s = String(raw);
+
+    // Priority 1: Ironclad [[say]]...[[/say]] whitelist — zero narration leakage
+    if (hasSayOpenTag(s)) {
+      return extractSayBlocks(s);
+    }
+
+    // Priority 2: Smart fallback for legacy messages, imported greeting cards, or untagged replies
+    s = typeof stripSayWrappers === 'function'
+      ? stripSayWrappers(s, false)
+      : s.replace(/\[\[\s*\/?\s*say\s*\]\]/gi, '');
 
     // 1. Remove bolded RP speaker prefixes at start of lines or directly before quoted speech
     s = s.replace(/^[ \t]*\*\*[^*\n]{1,48}:\*\*[ \t]*/gm, '');
@@ -1678,12 +1781,19 @@
       return `${pre}@@TTSBOLD_${idx}@@`;
     });
 
-    // 3. Strip single-asterisk (*action narration*) and standalone underscore (_action narration_) blocks
-    s = s.replace(/\*([^\s*\n](?:[^*\n]*[^\s*\n])?)\*/g, ' ');
+    // 3. Strip single-asterisk (*action narration*, incl. multi-line inside one paragraph) and standalone underscore (_action narration_) blocks
+    s = s.replace(/\*([^\s*\n](?:(?!\n\n)[^*])*[^\s*\n]|[^\s*\n])\*/g, ' ');
     s = s.replace(/(^|[^A-Za-z0-9\u0400-\u04FF_])_([^\s_\n](?:[^_\n]*[^\s_\n])?)_(?=$|[^A-Za-z0-9\u0400-\u04FF_])/g, '$1 ');
 
     // 4. Restore protected bold spans that survived outside stripped narration
     s = s.replace(/@@TTSBOLD_(\d+)@@/g, (_, idx) => boldTokens[Number(idx)] || '');
+
+    // 5. If unasterisked narration wraps quoted or dash dialogue, extract strictly the spoken lines
+    const extractedDialogue = extractQuotedOrDashDialogue(s);
+    if (extractedDialogue !== null) {
+      return extractedDialogue;
+    }
+
     return s;
   }
 
@@ -1766,6 +1876,9 @@
       s = applySpeechModeFilter(s, effSpeechMode);
       if (!s || !s.trim()) return '';
     }
+    s = typeof stripSayWrappers === 'function'
+      ? stripSayWrappers(s, false)
+      : s.replace(/\[\[\s*\/?\s*say\s*\]\]/gi, '');
 
     s = s.replace(/!\[[^\]]*\]\((?:https?:\/\/|data:image\/)[^)\s]+(?:\s+"[^"]*")?\)/gi, ' ');
     s = s.replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+(?:\s+"[^"]*")?)\)/gi, '$1');
@@ -3421,7 +3534,7 @@
 
   function trimBackDanglingRawTags(rawSegment) {
     // Keep trailing {{tag}} or [[...]] attached to the NEXT chunk instead of leaving it orphaned at chunk end
-    const m = rawSegment.match(/(?:[ \t]*(?:\{\{[^{}\r\n]{1,80}\}\}|\[\[\s*(?:VOICE|HANDOFF)\s*:[^\]\r\n]{1,160}\]\])+[ \t]*)+$/i);
+    const m = rawSegment.match(/(?:[ \t]*(?:\{\{[^{}\r\n]{1,80}\}\}|\[\[\s*(?:(?:VOICE|HANDOFF)\s*:[^\]\r\n]{1,160}|\/?\s*say)\s*\]\])+[ \t]*)+$/i);
     if (m && m.index > 0) {
       return m.index;
     }
@@ -3662,6 +3775,142 @@
     }
   }
 
+  function drainDialogueOnlyStreamBuffer(session, isFinal = false) {
+    const raw = session.rawBuffer || '';
+    const ttsId = session.reqCfg.ttsId;
+    const snap = session.snapshot;
+
+    const emitCleanedSpeech = (rawSpeech, allowFullChunkSplit = false) => {
+      const cleaned = cleanTextForTts(rawSpeech, ttsId, snap, 'all');
+      if (!cleaned) return;
+      if (allowFullChunkSplit && session.chunks.length === 0) {
+        const pieces = chunkTextForTts(cleaned, ttsId, snap);
+        for (let i = 0; i < pieces.length; i++) {
+          enqueueEmittedStreamChunks(session, pieces[i]);
+        }
+      } else {
+        enqueueEmittedStreamChunks(session, cleaned);
+      }
+    };
+
+    if (isFinal) {
+      if (session.inSayBlock) {
+        const tail = raw.slice(session.consumedOffset);
+        const closeM = tail.match(SAY_CLOSE_TAG_RE);
+        const openNextM = tail.match(SAY_OPEN_TAG_RE);
+        let cutLen = tail.length;
+        let advanceLen = tail.length;
+        if (closeM && (!openNextM || closeM.index <= openNextM.index)) {
+          cutLen = closeM.index;
+          advanceLen = closeM.index + closeM[0].length;
+        } else if (openNextM) {
+          cutLen = openNextM.index;
+          advanceLen = openNextM.index;
+        }
+        let chunkBody = tail.slice(0, cutLen);
+        if (session.pendingSayTagPrefix) {
+          chunkBody = `${session.pendingSayTagPrefix} ${chunkBody}`;
+          session.pendingSayTagPrefix = '';
+        }
+        session.consumedOffset += advanceLen;
+        session.inSayBlock = false;
+        emitCleanedSpeech(chunkBody, false);
+      }
+
+      const rem = raw.slice(session.consumedOffset);
+      session.consumedOffset = raw.length;
+      if (!rem || !rem.trim()) return;
+
+      if (session.sayProtocolSeen || hasSayOpenTag(rem)) {
+        session.sayProtocolSeen = true;
+        const extracted = extractSayBlocks(rem);
+        if (extracted) {
+          emitCleanedSpeech(extracted, session.chunks.length === 0);
+        }
+        return;
+      }
+
+      // Smart fallback only if the model never emitted [[say]] in the entire response
+      const fallbackCleaned = cleanTextForTts(rem, ttsId, snap, 'dialogue_only');
+      if (fallbackCleaned) {
+        if (session.chunks.length === 0) {
+          const pieces = chunkTextForTts(fallbackCleaned, ttsId, snap);
+          for (let i = 0; i < pieces.length; i++) {
+            enqueueEmittedStreamChunks(session, pieces[i]);
+          }
+        } else {
+          enqueueEmittedStreamChunks(session, fallbackCleaned);
+        }
+      }
+      return;
+    }
+
+    let safetyGuard = 0;
+    while (safetyGuard < 16) {
+      safetyGuard += 1;
+      if (session.consumedOffset >= raw.length) break;
+
+      if (!session.inSayBlock) {
+        const tail = raw.slice(session.consumedOffset);
+        const openM = tail.match(SAY_OPEN_TAG_RE);
+        if (!openM) {
+          // Hold back all un-wrapped narration until [[say]] appears (or isFinal runs fallback)
+          break;
+        }
+        session.sayProtocolSeen = true;
+        session.pendingSayTagPrefix = (openM[1] || '').trim();
+        session.consumedOffset += openM.index + openM[0].length;
+        session.inSayBlock = true;
+        continue;
+      }
+
+      // Inside an active [[say]]... block: check for closing [[/say]] first
+      const tail = raw.slice(session.consumedOffset);
+      const closeM = tail.match(SAY_CLOSE_TAG_RE);
+      const strayOpenM = tail.match(SAY_OPEN_TAG_RE);
+
+      if (closeM && (!strayOpenM || closeM.index <= strayOpenM.index)) {
+        let blockRaw = tail.slice(0, closeM.index);
+        if (session.pendingSayTagPrefix) {
+          blockRaw = `${session.pendingSayTagPrefix} ${blockRaw}`;
+          session.pendingSayTagPrefix = '';
+        }
+        session.consumedOffset += closeM.index + closeM[0].length;
+        session.inSayBlock = false;
+        emitCleanedSpeech(blockRaw, false);
+        continue;
+      }
+
+      if (strayOpenM) {
+        let blockRaw = tail.slice(0, strayOpenM.index);
+        if (session.pendingSayTagPrefix) {
+          blockRaw = `${session.pendingSayTagPrefix} ${blockRaw}`;
+          session.pendingSayTagPrefix = '';
+        }
+        session.consumedOffset += strayOpenM.index;
+        session.inSayBlock = false;
+        emitCleanedSpeech(blockRaw, false);
+        continue;
+      }
+
+      // Still streaming inside a long [[say]] monologue — emit completed sentences immediately
+      const safeEnd = findSafeStreamingScanEnd(raw, session.consumedOffset, 'all');
+      if (safeEnd <= session.consumedOffset) break;
+
+      const segment = raw.slice(session.consumedOffset, safeEnd);
+      const cutRel = findNextStreamingCut(segment, ttsId, snap, session.chunks.length === 0, 'all');
+      if (cutRel <= 0) break;
+
+      let cutRaw = segment.slice(0, cutRel);
+      if (session.pendingSayTagPrefix) {
+        cutRaw = `${session.pendingSayTagPrefix} ${cutRaw}`;
+        session.pendingSayTagPrefix = '';
+      }
+      session.consumedOffset += cutRel;
+      emitCleanedSpeech(cutRaw, false);
+    }
+  }
+
   function drainStreamTextBuffer(session, isFinal = false) {
     if (!session || session.aborted) return;
     const raw = session.rawBuffer || '';
@@ -3681,6 +3930,11 @@
       if (afterLeadTags.startsWith('[') && !afterLeadTags.includes(']]') && afterLeadTags.length < 180) {
         return;
       }
+    }
+
+    if (speechMode === 'dialogue_only') {
+      drainDialogueOnlyStreamBuffer(session, isFinal);
+      return;
     }
 
     if (isFinal) {
@@ -3908,6 +4162,9 @@
       rawBuffer: '',
       consumedOffset: 0,
       inCodeFence: false,
+      sayProtocolSeen: false,
+      inSayBlock: false,
+      pendingSayTagPrefix: '',
       streamEnded: false,
       aborted: false,
       waitResolve: null,
