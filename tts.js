@@ -914,61 +914,97 @@
     return buf;
   }
 
-  // Two-pass EBU-style gated active-speech RMS leveling + cross-chunk anchor + soft peak limiter
-  function normalizeActiveSpeechRms(samples, sampleRate, targetRms = 0.18, gainAnchor = null) {
+  // K-weighted (100 Hz HPF + 1682 Hz +4 dB shelf) percentile-trimmed active-speech loudness leveling + soft limiter
+  function normalizeActiveSpeechRms(samples, sampleRate, targetRms = 0.19, gainAnchor = null) {
     if (!samples || samples.length === 0) return { samples, appliedGain: 1.0 };
-    const win = Math.max(128, Math.round(sampleRate * 0.02)); // 20 ms analysis frames
+    const fs = Math.max(8000, Number(sampleRate) || NATIVE_MP3_DECODE_RATE);
+    const win = Math.max(128, Math.round(fs * 0.02)); // 20 ms analysis frames
     const absGateSq = 0.008 * 0.008; // ~ -42 dBFS absolute floor
-    const numFrames = Math.ceil(samples.length / win);
-    const frameMeanSq = new Float32Array(numFrames);
-    const frameLens = new Int32Array(numFrames);
 
-    let prelimEnergy = 0;
-    let prelimSamples = 0;
+    // Stage 1: 2nd-order Butterworth HPF at 100 Hz (measurement branch only)
+    const wHp = (2 * Math.PI * 100) / fs;
+    const cHp = Math.cos(wHp);
+    const sHp = Math.sin(wHp);
+    const aHp = sHp / Math.SQRT2;
+    const a0Hp = 1 + aHp;
+    const hpB0 = ((1 + cHp) * 0.5) / a0Hp;
+    const hpB1 = -(1 + cHp) / a0Hp;
+    const hpB2 = hpB0;
+    const hpA1 = (-2 * cHp) / a0Hp;
+    const hpA2 = (1 - aHp) / a0Hp;
+
+    // Stage 2: ITU-R BS.1770 high-shelf +4 dB at 1681.97 Hz (measurement branch only)
+    const A = Math.pow(10, 4 / 40);
+    const wHs = (2 * Math.PI * 1681.97) / fs;
+    const cHs = Math.cos(wHs);
+    const sHs = Math.sin(wHs);
+    const aHs = sHs / Math.SQRT2;
+    const tHs = 2 * Math.sqrt(A) * aHs;
+    const a0Hs = (A + 1) - (A - 1) * cHs + tHs;
+    const hsB0 = (A * ((A + 1) + (A - 1) * cHs + tHs)) / a0Hs;
+    const hsB1 = (-2 * A * ((A - 1) + (A + 1) * cHs)) / a0Hs;
+    const hsB2 = (A * ((A + 1) + (A - 1) * cHs - tHs)) / a0Hs;
+    const hsA1 = (2 * ((A - 1) - (A + 1) * cHs)) / a0Hs;
+    const hsA2 = ((A + 1) - (A - 1) * cHs - tHs) / a0Hs;
+
+    let hpZ1 = 0;
+    let hpZ2 = 0;
+    let hsZ1 = 0;
+    let hsZ2 = 0;
+    const aboveFloorSq = [];
     let globalEnergy = 0;
 
-    for (let f = 0, i = 0; i < samples.length; f++, i += win) {
+    for (let i = 0; i < samples.length; i += win) {
       const end = Math.min(samples.length, i + win);
       const len = end - i;
       let frameSum = 0;
       for (let j = i; j < end; j++) {
-        const s = samples[j];
-        frameSum += s * s;
+        const x0 = samples[j];
+        const y1 = hpB0 * x0 + hpZ1;
+        hpZ1 = hpB1 * x0 - hpA1 * y1 + hpZ2;
+        hpZ2 = hpB2 * x0 - hpA2 * y1;
+        const y2 = hsB0 * y1 + hsZ1;
+        hsZ1 = hsB1 * y1 - hsA1 * y2 + hsZ2;
+        hsZ2 = hsB2 * y1 - hsA2 * y2;
+        frameSum += y2 * y2;
       }
       const meanSq = frameSum / len;
-      frameMeanSq[f] = meanSq;
-      frameLens[f] = len;
       globalEnergy += frameSum;
       if (meanSq >= absGateSq) {
-        prelimEnergy += frameSum;
-        prelimSamples += len;
+        aboveFloorSq.push(meanSq);
       }
     }
 
-    let activeEnergy = 0;
-    let activeSamples = 0;
-    if (prelimSamples > 0) {
-      // Relative gate (-10 dB below preliminary active speech) ignores breaths, pauses & reverb tails
-      const prelimMeanSq = prelimEnergy / prelimSamples;
-      const relGateSq = Math.max(absGateSq, prelimMeanSq * 0.10);
-      for (let f = 0; f < numFrames; f++) {
-        if (frameMeanSq[f] >= relGateSq) {
-          activeEnergy += frameMeanSq[f] * frameLens[f];
-          activeSamples += frameLens[f];
+    let rms = 0;
+    if (aboveFloorSq.length > 0) {
+      aboveFloorSq.sort((a, b) => a - b);
+      // Use 70th percentile as spike-immune reference so a single laugh/shout in chunk #0 cannot capture the gate
+      const refSq = aboveFloorSq[Math.floor((aboveFloorSq.length - 1) * 0.70)];
+      const relGateSq = Math.max(absGateSq, refSq * 0.12);
+      let startIdx = 0;
+      while (startIdx < aboveFloorSq.length && aboveFloorSq[startIdx] < relGateSq) {
+        startIdx += 1;
+      }
+      const coreCount = aboveFloorSq.length - startIdx;
+      if (coreCount > 0) {
+        // Trim top 10% transient spikes from the active-speech core
+        const trimCount = Math.max(1, Math.ceil(coreCount * 0.90));
+        let sumSq = 0;
+        for (let k = 0; k < trimCount; k++) {
+          sumSq += aboveFloorSq[startIdx + k];
         }
+        rms = Math.sqrt(sumSq / trimCount);
+      } else {
+        rms = Math.sqrt(refSq);
       }
+    } else {
+      rms = Math.sqrt(globalEnergy / samples.length);
     }
-
-    const rms = activeSamples > 0
-      ? Math.sqrt(activeEnergy / activeSamples)
-      : (prelimSamples > 0
-          ? Math.sqrt(prelimEnergy / prelimSamples)
-          : Math.sqrt(globalEnergy / samples.length));
 
     if (!Number.isFinite(rms) || rms < 1e-4) return { samples, appliedGain: 1.0 };
 
-    const MIN_GAIN = 0.55;
-    const MAX_GAIN = 2.0;
+    const MIN_GAIN = 0.45;
+    const MAX_GAIN = 3.8;
     let gain = Math.max(MIN_GAIN, Math.min(MAX_GAIN, targetRms / rms));
 
     if (gainAnchor && typeof gainAnchor === 'object') {
@@ -983,9 +1019,9 @@
       }
     }
 
-    const ceilKnee = 0.88;
-    const ceilHeadroom = 0.085; // asymptotic cap at ~0.965
-    const fadeInSamples = Math.min(Math.round(sampleRate * 0.008), samples.length);
+    const ceilKnee = 0.86;
+    const ceilHeadroom = 0.10; // asymptotic cap at ~0.96
+    const fadeInSamples = Math.min(Math.round(fs * 0.008), samples.length);
     const out = new Float32Array(samples.length);
 
     for (let i = 0; i < samples.length; i++) {
@@ -1055,7 +1091,7 @@
         }
       }
 
-      const leveledFastRes = normalizeActiveSpeechRms(rawMono, outRate, 0.18, gainAnchor);
+      const leveledFastRes = normalizeActiveSpeechRms(rawMono, outRate, 0.19, gainAnchor);
       const wavBufFast = encodeFloatMonoToWav(leveledFastRes.samples, outRate);
       const metaFast = parseWavHeaderMetadata(wavBufFast);
       if (!metaFast) return null;
@@ -1324,7 +1360,7 @@
     }
 
     // 5. Active-speech RMS loudness leveling (ALWAYS ON by default) + soft peak limiter
-    const leveledRes = normalizeActiveSpeechRms(renderedMono, renderRate, 0.18, gainAnchor);
+    const leveledRes = normalizeActiveSpeechRms(renderedMono, renderRate, 0.19, gainAnchor);
     const wavBuf = encodeFloatMonoToWav(leveledRes.samples, renderRate);
     const meta = parseWavHeaderMetadata(wavBuf);
     if (!meta) return null;
