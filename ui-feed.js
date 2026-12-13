@@ -3,12 +3,10 @@
 
   const { state, dom, cfg, core, bus } = APP;
   const { appShell, chatFeed, composerCapsule } = dom;
-  const { ICONS, TTS_CONTAINER_RE, TTS_STRIP_RE } = cfg;
+  const { ICONS } = cfg;
   const {
     persistChat, recordChatScrollPosition, showToast, getActiveChat, copyToClipboard, escapeHtml,
-    formatCompactTimestamp, getActiveSpeechMode, extractDialogueOnlySpeech,
-    parseTtsContainerInner, stripControlDirectives, stripSayWrappers,
-    stripWhitelistedTtsTags, stripTtsTagsOutsideCode
+    formatCompactTimestamp, getActiveSpeechMode, extractDialogueOnlySpeech, stripWhitelistedTtsTags, stripTtsTagsOutsideCode
   } = core;
 
   const THINKING_SPINNER_HTML =
@@ -1616,39 +1614,7 @@
     return { url, trailing };
   }
 
-  function buildVisibleTtsTagChipHtml(escapedInner) {
-    const parsed = typeof parseTtsContainerInner === 'function'
-      ? parseTtsContainerInner(escapedInner)
-      : { stage: null, tag: String(escapedInner || '').trim() };
-    const cleanRaw = String(escapedInner || '').replace(/\s+/g, ' ').trim();
-    if (parsed.stage) {
-      const stageUpper = parsed.stage.toUpperCase();
-      const valPart = parsed.tag
-        ? `<span class="tts-tag-val">${parsed.tag}</span>`
-        : '';
-      return `<span class="tts-inline-tag st-${parsed.stage}"><span class="tts-tag-stage">${stageUpper}:</span>${valPart}</span>`;
-    }
-    return `<span class="tts-inline-tag"><span class="tts-tag-val">${cleanRaw}</span></span>`;
-  }
-
-  function stripHiddenDirectivesOutsideCode(segment, hideIncompleteTail = false) {
-    if (!segment) return '';
-    const inlineTokens = [];
-    let s = String(segment).replace(/`([^`\n]+)`/g, (full) => {
-      const idx = inlineTokens.length;
-      inlineTokens.push(full);
-      return `@@TAGCODE_${idx}@@`;
-    });
-    if (typeof stripControlDirectives === 'function') {
-      s = stripControlDirectives(s, hideIncompleteTail);
-    }
-    if (typeof stripSayWrappers === 'function') {
-      s = stripSayWrappers(s, hideIncompleteTail);
-    }
-    return s.replace(/@@TAGCODE_(\d+)@@/g, (_, idx) => inlineTokens[Number(idx)] || '');
-  }
-
-  function formatInlineMarkdown(raw, hideIncompleteTagTail = false, showTags = false) {
+  function formatInlineMarkdown(raw, hideIncompleteTagTail = false) {
     const codeTokens = [];
     const mediaTokens = [];
     const pushMedia = (html) => {
@@ -1666,23 +1632,8 @@
       return `@@INLINECODE_${idx}@@`;
     });
 
-    // 2. Either render speech tags as visible debug chips (for targeted debug post) or strip them cleanly
-    if (showTags) {
-      if (typeof stripControlDirectives === 'function') {
-        s = stripControlDirectives(s, hideIncompleteTagTail);
-      }
-      if (typeof stripSayWrappers === 'function') {
-        s = stripSayWrappers(s, hideIncompleteTagTail);
-      }
-      if (TTS_CONTAINER_RE) {
-        s = s.replace(TTS_CONTAINER_RE, (_, inner) => pushMedia(buildVisibleTtsTagChipHtml(inner)));
-      }
-      if (TTS_STRIP_RE) {
-        s = s.replace(TTS_STRIP_RE, (match) => pushMedia(`<span class="tts-inline-tag"><span class="tts-tag-val">${match}</span></span>`));
-      }
-    } else {
-      s = stripWhitelistedTtsTags(s, hideIncompleteTagTail);
-    }
+    // 2. Always hide speech tags on screen (raw tags stay stored in IndexedDB for TTS)
+    s = stripWhitelistedTtsTags(s, hideIncompleteTagTail);
 
     // 3. Linked Markdown Images: [![alt](imgUrl)](linkUrl)
     s = s.replace(
@@ -1753,12 +1704,10 @@
     return s;
   }
 
-  function renderTextSegmentToHtml(segment, isTrailingStream = false, showTags = false) {
+  function renderTextSegmentToHtml(segment, isTrailingStream = false) {
     // Strip {{tag}} and legacy IR tokens outside inline code BEFORE block parsing so leading tags
     // never break Markdown headings (#), list items (- / 1.), or blockquotes (>).
-    const cleanedSegment = showTags
-      ? stripHiddenDirectivesOutsideCode(segment, isTrailingStream)
-      : stripTtsTagsOutsideCode(segment, isTrailingStream);
+    const cleanedSegment = stripTtsTagsOutsideCode(segment, isTrailingStream);
     if (!cleanedSegment) return '';
     const lines = cleanedSegment.replace(/\r\n/g, '\n').split('\n');
     const out = [];
@@ -1768,7 +1717,7 @@
     const flushPara = () => {
       if (paraLines.length === 0) return;
       const rendered = paraLines
-        .map((item) => formatInlineMarkdown(item.text, item.isLast, showTags).trim())
+        .map((item) => formatInlineMarkdown(item.text, item.isLast).trim())
         .filter(Boolean);
       if (rendered.length > 0) {
         out.push(`<p>${rendered.join('<br>')}</p>`);
@@ -1779,7 +1728,7 @@
     const flushList = () => {
       if (listItems.length === 0) return;
       const rendered = listItems
-        .map((item) => formatInlineMarkdown(item.text, item.isLast, showTags).trim())
+        .map((item) => formatInlineMarkdown(item.text, item.isLast).trim())
         .filter(Boolean);
       if (rendered.length > 0) {
         out.push(`<ul>${rendered.map((it) => `<li>${it}</li>`).join('')}</ul>`);
@@ -1803,7 +1752,7 @@
       if (hMatch) {
         flushPara();
         flushList();
-        const hHtml = formatInlineMarkdown(hMatch[1], isLastLine, showTags).trim();
+        const hHtml = formatInlineMarkdown(hMatch[1], isLastLine).trim();
         if (hHtml) out.push(`<p><strong>${hHtml}</strong></p>`);
         continue;
       }
@@ -1821,7 +1770,7 @@
       if (bqMatch) {
         flushPara();
         flushList();
-        const bqHtml = formatInlineMarkdown(bqMatch[1], isLastLine, showTags).trim();
+        const bqHtml = formatInlineMarkdown(bqMatch[1], isLastLine).trim();
         if (bqHtml) out.push(`<p style="padding-left:10px;opacity:0.86;">${bqHtml}</p>`);
         continue;
       }
@@ -1903,12 +1852,11 @@
     );
   }
 
-  function renderMarkdownToHtml(md, isStreaming = false, msgId = null, opts = null) {
+  function renderMarkdownToHtml(md, isStreaming = false, msgId = null) {
     if (!md) {
       return isStreaming ? '<p><span class="stream-cursor"></span></p>' : '';
     }
 
-    const showTags = Boolean(opts && opts.showTags);
     const src = String(md).replace(/\r\n/g, '\n');
     const parts = [];
     const fenceRe = /```([^\n`]*)\n([\s\S]*?)```/g;
@@ -1919,7 +1867,7 @@
     while ((match = fenceRe.exec(src)) !== null) {
       if (match.index > lastIdx) {
         const before = src.slice(lastIdx, match.index);
-        if (before.trim()) parts.push(renderTextSegmentToHtml(before, false, showTags));
+        if (before.trim()) parts.push(renderTextSegmentToHtml(before));
       }
       const isCollapsed = Boolean(msgId && collapsedCodeBlocks.has(`${msgId}:${codeBlockIdx}`));
       parts.push(buildCodeBlockHtml(match[1], match[2], codeBlockIdx, isCollapsed));
@@ -1933,24 +1881,20 @@
       const openFence = tail.match(/^([\s\S]*?)```([^\n`]*)\n([\s\S]*)$/);
       if (openFence) {
         if (openFence[1].trim()) {
-          parts.push(renderTextSegmentToHtml(openFence[1], false, showTags));
+          parts.push(renderTextSegmentToHtml(openFence[1]));
         }
         const isCollapsed = Boolean(msgId && collapsedCodeBlocks.has(`${msgId}:${codeBlockIdx}`));
         parts.push(buildCodeBlockHtml(openFence[2], openFence[3], codeBlockIdx, isCollapsed));
         codeBlockIdx += 1;
       } else if (tail.trim()) {
-        parts.push(renderTextSegmentToHtml(tail, isStreaming, showTags));
+        parts.push(renderTextSegmentToHtml(tail, isStreaming));
       }
     }
 
     let html = parts.join('');
     if (!html && !isStreaming) {
-      if (showTags) {
-        html = `<p>${formatInlineMarkdown(src, false, true)}</p>`;
-      } else {
-        const fallbackText = stripTtsTagsOutsideCode(src, false);
-        html = `<p>${escapeHtml(fallbackText)}</p>`;
-      }
+      const fallbackText = stripTtsTagsOutsideCode(src, false);
+      html = `<p>${escapeHtml(fallbackText)}</p>`;
     } else if (!html && isStreaming) {
       html = '<p></p>';
     }
@@ -2528,156 +2472,6 @@
     collapseResizeTimer = setTimeout(resyncAllCollapsedSnaps, 120);
   }, { passive: true });
 
-  /* =========================================================================
-     TTS TAG DEBUG: CENTER-OF-SCREEN ASSISTANT TARGETING & TARGETED RE-RENDER
-     ========================================================================= */
-  function isEligibleTagDebugAssistantMsg(msg) {
-    return Boolean(
-      msg &&
-      msg.role === 'assistant' &&
-      !msg.isError &&
-      !msg.liveThinking &&
-      typeof msg.plainText === 'string' &&
-      msg.plainText.trim().length > 0
-    );
-  }
-
-  function shouldShowTagsForMessage(msgId) {
-    return Boolean(state.tagDebugShowTags && msgId && state.tagDebugSelectedMsgId === msgId);
-  }
-
-  function detectCenteredAssistantMsgId() {
-    const chat = getActiveChat();
-    if (!chat || !Array.isArray(chat.messages) || chat.messages.length === 0 || !chatFeed) return null;
-
-    const eligibleMap = new Map();
-    for (let i = 0; i < chat.messages.length; i++) {
-      const m = chat.messages[i];
-      if (isEligibleTagDebugAssistantMsg(m)) {
-        eligibleMap.set(m.id, m);
-      }
-    }
-    if (eligibleMap.size === 0) return null;
-
-    const feedRect = chatFeed.getBoundingClientRect();
-    if (!feedRect || feedRect.height <= 0) return null;
-    const centerY = feedRect.top + feedRect.height * 0.5;
-
-    const blocks = chatFeed.querySelectorAll('.msg-block[data-msg-id]');
-    let spanningId = null;
-    let spanningMidDist = Infinity;
-    let nearestVisibleId = null;
-    let nearestEdgeDist = Infinity;
-    let nearestMidDist = Infinity;
-
-    for (let i = 0; i < blocks.length; i++) {
-      const blk = blocks[i];
-      const mid = blk.dataset.msgId;
-      if (!mid || !eligibleMap.has(mid)) continue;
-      const r = blk.getBoundingClientRect();
-      if (r.height <= 0) continue;
-
-      if (r.bottom <= feedRect.top + 8 || r.top >= feedRect.bottom - 8) continue;
-
-      const midDist = Math.abs((r.top + r.bottom) * 0.5 - centerY);
-      if (r.top <= centerY && r.bottom >= centerY) {
-        if (midDist < spanningMidDist) {
-          spanningMidDist = midDist;
-          spanningId = mid;
-        }
-        continue;
-      }
-
-      const edgeDist = Math.min(Math.abs(r.top - centerY), Math.abs(r.bottom - centerY));
-      if (edgeDist < nearestEdgeDist - 1 || (Math.abs(edgeDist - nearestEdgeDist) <= 1 && midDist < nearestMidDist)) {
-        nearestEdgeDist = edgeDist;
-        nearestMidDist = midDist;
-        nearestVisibleId = mid;
-      }
-    }
-
-    return spanningId || nearestVisibleId || null;
-  }
-
-  function applyTagDebugTargetClasses() {
-    if (!chatFeed) return;
-    const highlightActive = Boolean(state.tagDebugShowTags || state.tagDebugExpanded);
-    const targetId = highlightActive ? state.tagDebugSelectedMsgId : null;
-    chatFeed.querySelectorAll('.msg-block.is-tag-debug-target').forEach((el) => {
-      if (!targetId || el.dataset.msgId !== targetId) {
-        el.classList.remove('is-tag-debug-target');
-      }
-    });
-    if (targetId) {
-      const nextEl = chatFeed.querySelector(`.msg-block[data-msg-id="${targetId}"]`);
-      if (nextEl) nextEl.classList.add('is-tag-debug-target');
-    }
-  }
-
-  function refreshMessageDOM(msgId) {
-    if (!msgId || !chatFeed) return false;
-    const chat = getActiveChat();
-    if (!chat || !Array.isArray(chat.messages)) return false;
-    const msg = chat.messages.find((m) => m && m.id === msgId);
-    if (!msg || msg.role !== 'assistant' || msg.isError || msg.liveThinking) return false;
-    const block = chatFeed.querySelector(`.msg-block[data-msg-id="${msg.id}"]`);
-    if (!block) return false;
-
-    const showTags = shouldShowTagsForMessage(msg.id);
-    const isTarget = Boolean((state.tagDebugShowTags || state.tagDebugExpanded) && state.tagDebugSelectedMsgId === msg.id);
-    block.classList.toggle('is-tag-debug-target', isTarget);
-
-    const aiContent = block.querySelector('.ai-content');
-    if (aiContent) {
-      const displayPlain = resolveAssistantDisplayText(msg.plainText || '', Boolean(msg.streaming));
-      aiContent.innerHTML = renderMarkdownToHtml(displayPlain, Boolean(msg.streaming), msg.id, { showTags });
-    }
-
-    const aiCollapsible = block.querySelector('.ai-collapsible');
-    if (aiCollapsible && msg.collapsed && !activeCollapseAnims.has(block)) {
-      applyCollapsibleSnap(aiCollapsible);
-    }
-    return true;
-  }
-
-  let tagDebugScrollRafId = null;
-
-  function syncTagDebugTarget(opts = null) {
-    const o = opts && typeof opts === 'object' ? opts : {};
-    const prevId = state.tagDebugSelectedMsgId || null;
-    const nextId = detectCenteredAssistantMsgId();
-    const changed = prevId !== nextId;
-    state.tagDebugSelectedMsgId = nextId;
-
-    applyTagDebugTargetClasses();
-
-    if (o.forceRefresh) {
-      if (prevId && prevId !== nextId) refreshMessageDOM(prevId);
-      if (nextId) refreshMessageDOM(nextId);
-    } else if (changed && state.tagDebugShowTags) {
-      if (prevId) refreshMessageDOM(prevId);
-      if (nextId) refreshMessageDOM(nextId);
-    }
-
-    if (changed || o.forceRefresh || o.notify) {
-      if (bus && typeof bus.emit === 'function') {
-        bus.emit('tagDebug:targetChanged', { msgId: nextId, prevMsgId: prevId });
-      }
-      if (APP.ui && typeof APP.ui.syncTagDebugPanel === 'function') {
-        APP.ui.syncTagDebugPanel();
-      }
-    }
-    return nextId;
-  }
-
-  function scheduleTagDebugTargetSync() {
-    if (tagDebugScrollRafId) return;
-    tagDebugScrollRafId = requestAnimationFrame(() => {
-      tagDebugScrollRafId = null;
-      syncTagDebugTarget();
-    });
-  }
-
   function patchStreamingMessageDOM(msg) {
     if (!msg) return;
     const block = chatFeed.querySelector(`.msg-block[data-msg-id="${msg.id}"]`);
@@ -2732,7 +2526,7 @@
         aiContent.innerHTML = msg.html;
       } else {
         const displayText = resolveAssistantDisplayText(msg.plainText || '', Boolean(msg.streaming));
-        aiContent.innerHTML = renderMarkdownToHtml(displayText, Boolean(msg.streaming), msg.id, { showTags: shouldShowTagsForMessage(msg.id) });
+        aiContent.innerHTML = renderMarkdownToHtml(displayText, Boolean(msg.streaming), msg.id);
       }
 
       if (Array.isArray(msg.images) && msg.images.length > 0) {
@@ -2773,7 +2567,6 @@
       }
     }
     if (APP.ui) APP.ui.updateScrollBottomBtn();
-    scheduleTagDebugTargetSync();
   }
 
   function scheduleStreamDOMUpdate(msg) {
@@ -3035,7 +2828,6 @@
     if (state.activeChatId) {
       recordChatScrollPosition(state.activeChatId, Math.max(0, Math.min(curTop, maxScroll)), false);
     }
-    scheduleTagDebugTargetSync();
   }, { passive: true });
 
   /* Cancel message editing on any tap outside the edit card once keyboard is hidden */
@@ -3204,11 +2996,7 @@
       autoScrollEnabled = true;
       syncAutoScrollMetrics();
       isRenderingFeed = false;
-      state.tagDebugSelectedMsgId = null;
-      if (APP.ui) {
-        APP.ui.updateScrollBottomBtn();
-        if (typeof APP.ui.syncTagDebugPanel === 'function') APP.ui.syncTagDebugPanel();
-      }
+      if (APP.ui) APP.ui.updateScrollBottomBtn();
       return;
     }
 
@@ -3496,10 +3284,6 @@
           const aiCollapsible = document.createElement('div');
           aiCollapsible.className = `msg-collapsible ai-collapsible${msg.collapsed ? ' is-collapsed' : ''}`;
 
-          const showTags = shouldShowTagsForMessage(msg.id);
-          if ((state.tagDebugShowTags || state.tagDebugExpanded) && state.tagDebugSelectedMsgId === msg.id) {
-            block.classList.add('is-tag-debug-target');
-          }
           const displayPlain = msg.isError ? (msg.plainText || '') : resolveAssistantDisplayText(msg.plainText || '', Boolean(msg.streaming));
           const useDialogueDisplay = !msg.isError && isDialogueOnlyDisplay();
           if (displayPlain || (!useDialogueDisplay && msg.html) || msg.streaming || (msg.isError && msg.html)) {
@@ -3508,9 +3292,7 @@
             if (msg.isError && msg.html) {
               aiContent.innerHTML = msg.html;
             } else if (msg.streaming) {
-              aiContent.innerHTML = renderMarkdownToHtml(displayPlain, true, msg.id, { showTags });
-            } else if (showTags && displayPlain) {
-              aiContent.innerHTML = renderMarkdownToHtml(displayPlain, false, msg.id, { showTags: true });
+              aiContent.innerHTML = renderMarkdownToHtml(displayPlain, true, msg.id);
             } else if (displayPlain && (useDialogueDisplay || String(msg.id || '').startsWith('a-') || !msg.html)) {
               aiContent.innerHTML = renderMarkdownToHtml(displayPlain, false, msg.id);
             } else if (!useDialogueDisplay && msg.html) {
@@ -3883,7 +3665,6 @@
       }
       isRenderingFeed = false;
       if (APP.ui) APP.ui.updateScrollBottomBtn();
-      syncTagDebugTarget({ notify: true });
     });
 
     if (restoreScroll) {
@@ -3894,7 +3675,6 @@
           applyTargetScroll();
           isRenderingFeed = false;
           if (APP.ui) APP.ui.updateScrollBottomBtn();
-          syncTagDebugTarget({ notify: true });
         }
       }, 80);
     }
@@ -5510,9 +5290,6 @@
 
   APP.feed = {
     render: renderFeed,
-    refreshMessage: refreshMessageDOM,
-    getCenteredAssistantMsgId: detectCenteredAssistantMsgId,
-    syncTagDebugTarget,
     patchStreaming: patchStreamingMessageDOM,
     scheduleStreamUpdate: scheduleStreamDOMUpdate,
     isAutoScrollEnabled,

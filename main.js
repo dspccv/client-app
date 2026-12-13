@@ -96,8 +96,6 @@
         state.pinHash = '';
       }
       state.globalHistoryAccess = s.globalHistoryAccess !== false;
-      if (typeof s.tagDebugExpanded === 'boolean') state.tagDebugExpanded = s.tagDebugExpanded;
-      if (typeof s.tagDebugPromptOverride === 'string') state.tagDebugPromptOverride = s.tagDebugPromptOverride;
 
       if (s.ttsId && TTS_MODELS.some((t) => t.id === s.ttsId)) state.ttsId = s.ttsId;
       if (s.sttId && STT_MODELS.some((st) => st.id === s.sttId)) state.sttId = s.sttId;
@@ -338,9 +336,6 @@
 
     APP.tts.ensureValidVoice();
     APP.ui.syncAudioPanel();
-    if (APP.ui && typeof APP.ui.syncTagDebugPanel === 'function') {
-      APP.ui.syncTagDebugPanel();
-    }
 
     // Fetch live Gemini text models, TTS voices & account balance on startup
     APP.chat.fetchModels(false);

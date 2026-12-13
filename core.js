@@ -279,9 +279,15 @@
     '- Combine delivery + emotion on strong lines (e.g. [shouting][angry]); max 1-2 tags per phrase.'
   ].join('\n');
 
+  const DEFAULT_GEMINI_VOICE_DIRECTION = [
+    'Perform as raw, unhinged live voice acting with strained vocal cords, vicious screaming, and volatile mood swings. Never sound polished, calm, or like a narrator. Omit all vocal FX, inhales, exhales, and non-speech noises—deliver only the exact spoken words.',
+    '',
+    'TASK:',
+    'Tag the text for raw, volatile TTS voice acting using expressive Gemini TTS delivery tags. Deliver it like a naturally emotional person with rich, dynamic prosody.'
+  ].join('\n');
+
   function createDefaultTagPack() {
     return {
-      dynamicsEnabled: true,
       reactivity: 'natural',
       transition: 'balanced',
       fxRate: 'natural',
@@ -291,7 +297,8 @@
         drive: { tags: '', only: false },
         peak: { tags: '', only: false },
         fx: { tags: '', only: false }
-      }
+      },
+      voiceDirection: DEFAULT_GEMINI_VOICE_DIRECTION
     };
   }
 
@@ -421,7 +428,6 @@
     const def = createDefaultTagPack();
     if (!raw || typeof raw !== 'object') return def;
 
-    const dynamicsEnabled = raw.dynamicsEnabled !== false;
     const reactivity = normalizeTagPackOption(raw.reactivity, TAG_PACK_REACTIVITY_OPTIONS, def.reactivity);
     const transition = normalizeTagPackOption(raw.transition, TAG_PACK_TRANSITION_OPTIONS, def.transition);
     const fxRate = normalizeTagPackOption(raw.fxRate, TAG_PACK_FX_RATE_OPTIONS, def.fxRate);
@@ -438,7 +444,11 @@
       };
     });
 
-    return { dynamicsEnabled, reactivity, transition, fxRate, stages };
+    const voiceDirection = typeof raw.voiceDirection === 'string'
+      ? raw.voiceDirection.replace(/\r\n/g, '\n').trim().slice(0, 4000)
+      : def.voiceDirection;
+
+    return { reactivity, transition, fxRate, stages, voiceDirection };
   }
 
   function getDefaultTagPackForTts(ttsId) {
@@ -462,8 +472,7 @@
       };
     });
 
-    const dynamicsEnabled = config.dynamicsEnabled !== false;
-    const fxDisabled = (dynamicsEnabled && config.fxRate === 'off') || stages.fx.mode === 'none';
+    const fxDisabled = config.fxRate === 'off' || stages.fx.mode === 'none';
     const activeStageIds = ['drop', 'base', 'drive', 'peak'].filter((id) => stages[id].mode !== 'none');
     if (!fxDisabled) activeStageIds.push('fx');
 
@@ -494,9 +503,10 @@
 
     const fxLowerSet = new Set(fxDisabled ? [] : stages.fx.lowerTokens);
     const baseTokens = stages.base.mode === 'custom' ? stages.base.tokens.slice() : [];
+    const voiceDirection = typeof config.voiceDirection === 'string' ? config.voiceDirection.trim() : '';
+    const hasVoiceDirection = voiceDirection.length > 0;
 
     const sigParts = [
-      `d=${dynamicsEnabled ? 1 : 0}`,
       `r=${config.reactivity}`,
       `t=${config.transition}`,
       `fx=${config.fxRate}`
@@ -506,6 +516,7 @@
       const val = st.mode === 'custom' ? st.tokens.join(',') : st.mode;
       sigParts.push(`${id}=${st.mode}:${st.only ? 1 : 0}:${val}`);
     });
+    sigParts.push(`vd=${voiceDirection}`);
     const signature = sigParts.join('|');
 
     return {
@@ -513,7 +524,6 @@
       stages,
       activeStageIds,
       hasAnyActiveStage,
-      dynamicsEnabled,
       allCustomStrict,
       hasOpenStage,
       fxDisabled,
@@ -522,6 +532,8 @@
       allowedTags,
       fxLowerSet,
       baseTokens,
+      voiceDirection,
+      hasVoiceDirection,
       signature,
       // Backward-compatible properties
       mode: allCustomStrict ? 'strict' : 'open',
@@ -535,16 +547,23 @@
     return parseTagPack(rawInput).signature;
   }
 
-  // Compiles Dynamic Tag Pack config into 2-step inline CoT {{STAGE: tag}} instructions for the LLM
+  // Compiles Dynamic Tag Pack config into concise instructions for the LLM.
+  // Gemini TTS uses ONLY Voice Direction and ignores ARC / Voice Dynamics completely.
   function formatTagPackForLlm(rawInput, ttsId) {
     const effTtsId = ttsId !== undefined ? ttsId : (typeof state !== 'undefined' && state ? state.ttsId : '');
     const tagMode = getTtsTagMode(effTtsId);
     if (tagMode === 'none') return '';
 
     const parsed = parseTagPack(rawInput);
+
+    // Gemini TTS: ignore ARC and Voice Dynamics completely — send ONLY Voice Direction
+    if (tagMode === 'gemini') {
+      return parsed.hasVoiceDirection ? parsed.voiceDirection : '';
+    }
+
     if (!parsed.hasAnyActiveStage) return '';
 
-    const { config, stages, fxDisabled, allCustomStrict, hasOpenStage, dynamicsEnabled } = parsed;
+    const { config, stages, fxDisabled, allCustomStrict, hasOpenStage } = parsed;
 
     const fxGuidanceMap = {
       off: 'Do not use any vocal FX tags.',
@@ -565,62 +584,40 @@
       balanced: 'Follow natural emotional flow; allow big jumps only on strong exclamations or sharp turns.',
       abrupt: fxDisabled
         ? 'Sharp sudden leaps (e.g. DROP <-> PEAK) are encouraged.'
-        : 'Sharp sudden leaps (e.g. DROP <-> PEAK) are encouraged. Insert a quick {{FX: ...}} tag (pause, gasp, chuckle, etc.) immediately before an abrupt jump to reset vocal momentum.'
+        : 'Sharp sudden leaps (e.g. DROP <-> PEAK) are encouraged. Insert a quick FX tag (pause, gasp, chuckle, etc.) immediately before an abrupt jump to reset vocal momentum.'
     };
 
     // Compact engine-specific compiler for Grok (only supports 5 discrete FX tokens)
     if (tagMode === 'grok') {
       if (fxDisabled) return '';
-      const gLines = [
-        'TWO-STEP FORMAT: Insert inline vocal FX tags as {{FX: tag}} right where they occur (never inside code blocks or URLs; never mention tags).',
-        'ARC:',
-        '- FX [ONLY]: {{FX: pause}}, {{FX: sigh}}, {{FX: laugh}}, {{FX: chuckle}}, {{FX: breath}}'
-      ];
-      if (dynamicsEnabled) {
-        gLines.push('DYNAMICS:', `- VOCAL_FX (${config.fxRate}): ${fxGuidanceMap[config.fxRate]}`);
-      }
-      return gLines.join('\n');
+      return [
+        'FORMAT: Insert inline vocal FX tags as {{tag}} right where they occur (never inside code blocks or URLs; never mention tags).',
+        'ALLOWED [ONLY]: {{pause}}, {{sigh}}, {{laugh}}, {{chuckle}}, {{breath}}',
+        `VOCAL_FX (${config.fxRate}): ${fxGuidanceMap[config.fxRate]}`
+      ].join('\n');
     }
 
     // Compact engine-specific compiler for Mistral Voxtral (only supports pause / slow / fast)
     if (tagMode === 'mistral') {
       const mTags = [];
-      if (!fxDisabled) mTags.push('{{FX: pause}}');
-      if (stages.drop.mode !== 'none' || stages.drive.mode !== 'none') mTags.push('{{DROP: slow}}');
-      if (stages.drive.mode !== 'none' || stages.peak.mode !== 'none') mTags.push('{{DRIVE: fast}}');
+      if (!fxDisabled) mTags.push('{{pause}}');
+      if (stages.drop.mode !== 'none' || stages.drive.mode !== 'none') mTags.push('{{slow}}');
+      if (stages.drive.mode !== 'none' || stages.peak.mode !== 'none') mTags.push('{{fast}}');
       if (mTags.length === 0) return '';
-      const mLines = [
-        'TWO-STEP FORMAT: Insert inline pacing tags as {{STAGE: tag}} right before the phrase (never inside code blocks or URLs; never mention tags).',
-        'ARC:',
-        `- ALLOWED [ONLY]: ${mTags.join(', ')}`
-      ];
-      if (dynamicsEnabled) {
-        mLines.push(
-          'DYNAMICS:',
-          `- REACTIVITY (${config.reactivity}): ${reactivityMap[config.reactivity]}`,
-          `- VOCAL_FX (${config.fxRate}): ${fxGuidanceMap[config.fxRate]}`
-        );
-      }
-      return mLines.join('\n');
+      return [
+        'FORMAT: Insert inline pacing tags as {{tag}} right before the phrase (never inside code blocks or URLs; never mention tags).',
+        `ALLOWED [ONLY]: ${mTags.join(', ')}`,
+        `REACTIVITY (${config.reactivity}): ${reactivityMap[config.reactivity]}`,
+        `VOCAL_FX (${config.fxRate}): ${fxGuidanceMap[config.fxRate]}`
+      ].join('\n');
     }
 
-    const activeAnchors = [];
-    if (stages.drop.mode !== 'none') activeAnchors.push('{{DROP:');
-    if (stages.base.mode !== 'none') activeAnchors.push('{{BASE:');
-    if (stages.drive.mode !== 'none') activeAnchors.push('{{DRIVE:');
-    if (stages.peak.mode !== 'none') activeAnchors.push('{{PEAK:');
-    if (!fxDisabled) activeAnchors.push('{{FX:');
-
     const lines = [
-      'TWO-STEP FORMAT (MANDATORY):',
-      'Think in two sequential steps inside double braces {{STAGE: tag}} immediately before the spoken phrase:',
-      `- Step 1 (Anchor): Open {{ and commit to one active stage anchor first, followed by a colon: ${activeAnchors.join(', ')}.`,
-      '- Step 2 (Tag): Immediately pick a fitting tag strictly from that chosen stage\'s line in ARC below and close }} (e.g. {{PEAK: shouting}}, {{DROP: whispering}}, {{FX: short pause}}).',
-      '- Never omit the STAGE: prefix. Never place tags inside code blocks or URLs, never leave a tag dangling at the end, and never mention or explain tags.'
+      'FORMAT: Place inline {{tag}} markers immediately before the spoken phrase (never inside code blocks or URLs, never dangling at the end, never mention tags).'
     ];
 
     if (tagMode === 'fish') {
-      lines.push('FISH_RULE: Put exactly 1 tag inside each {{STAGE: tag}} marker (max 1 register tag per phrase; optional 1 {{FX: ...}} tag right before a sharp jump).');
+      lines.push('FISH_RULE: Put exactly 1 tag inside each {{tag}} (max 1 register tag per phrase; optional 1 FX tag right before a sharp jump).');
     } else {
       lines.push('LIMIT: 1 short English delivery tag per phrase (1–3 words, voice/delivery only, no physical actions).');
     }
@@ -629,28 +626,28 @@
     const formatStageLine = (id, label) => {
       const st = stages[id];
       if (id === 'fx' && fxDisabled) {
-        return '- FX: OFF (do not emit {{FX: ...}} tags)';
+        return '- FX: OFF (do not use vocal FX tags)';
       }
       if (st.mode === 'none') {
-        if (id === 'base') return '- BASE: OFF (leave ordinary neutral lines untagged; do not emit {{BASE: ...}})';
-        return `- ${label}: OFF (do not emit {{${label}: ...}})`;
+        if (id === 'base') return '- BASE: OFF (leave ordinary neutral lines untagged)';
+        return `- ${label}: OFF (do not tag this register)`;
       }
       if (st.mode === 'custom') {
-        const listStr = st.tokens.map((t) => `{{${label}: ${t}}}`).join(', ');
+        const listStr = st.tokens.map((t) => `{{${t}}}`).join(', ');
         if (st.only) {
           return `- ${label} [ONLY]: ${listStr} (strictly use ONLY these exact tags for ${label})`;
         }
         const openHint = tagMode === 'fish' ? 'FISH_POOL' : 'fitting short English delivery tags';
-        return `- ${label} [PREFER]: ${listStr} (prioritize these; may supplement with ${openHint} using {{${label}: ...}})`;
+        return `- ${label} [PREFER]: ${listStr} (prioritize these; may supplement with ${openHint})`;
       }
       // AUTO
       if (tagMode === 'fish') {
-        return `- ${label} [AUTO]: pick fitting tags from FISH_POOL using {{${label}: ...}}`;
+        return `- ${label} [AUTO]: pick fitting tags from FISH_POOL`;
       }
       if (id === 'base') {
-        return '- BASE [AUTO]: leave ordinary neutral lines untagged unless a subtle base tone fits using {{BASE: ...}}';
+        return '- BASE [AUTO]: leave ordinary neutral lines untagged unless a subtle base tone fits';
       }
-      return `- ${label} [AUTO]: pick natural short English delivery tags using {{${label}: ...}}`;
+      return `- ${label} [AUTO]: pick natural short English delivery tags`;
     };
 
     lines.push(formatStageLine('drop', 'DROP'));
@@ -663,51 +660,22 @@
       lines.push(`FISH_POOL (allowed fallback tags for AUTO/PREFER stages): ${FISH_S2_TAG_POOL.join(', ')}`);
     }
     if (allCustomStrict) {
-      lines.push('STRICT_LOCK: Every active stage is locked. NEVER invent or use any tag outside the exact {{STAGE: tag}} tags listed in ARC above.');
+      lines.push('STRICT_LOCK: Every active stage is locked. NEVER invent or use any tag outside the exact {{tag}} tags listed in ARC above.');
     }
 
     const mustTagEverySentence = stages.base.mode === 'custom' || (tagMode === 'fish' && stages.base.mode === 'auto');
     if (mustTagEverySentence) {
-      lines.push('COVERAGE: Every sentence MUST start with a {{STAGE: tag}} marker. Ordinary/neutral lines MUST use {{BASE: ...}} (never leave sentences untagged).');
+      lines.push('COVERAGE: Every sentence MUST start with a {{tag}}. Ordinary/neutral lines MUST use BASE (never leave sentences untagged).');
     } else {
-      lines.push('COVERAGE: Leave ordinary neutral sentences untagged; apply {{STAGE: tag}} on register shifts, emphasis, and reactions.');
+      lines.push('COVERAGE: Leave ordinary neutral sentences untagged; apply {{tag}} on register shifts, emphasis, and reactions.');
     }
 
-    if (dynamicsEnabled) {
-      lines.push('DYNAMICS:');
-      lines.push(`- REACTIVITY (${config.reactivity}): ${reactivityMap[config.reactivity]}`);
-      lines.push(`- TRANSITION (${config.transition}): ${transitionMap[config.transition]}`);
-      lines.push(`- VOCAL_FX (${config.fxRate}): ${fxGuidanceMap[config.fxRate]}`);
-    }
+    lines.push('DYNAMICS:');
+    lines.push(`- REACTIVITY (${config.reactivity}): ${reactivityMap[config.reactivity]}`);
+    lines.push(`- TRANSITION (${config.transition}): ${transitionMap[config.transition]}`);
+    lines.push(`- VOCAL_FX (${config.fxRate}): ${fxGuidanceMap[config.fxRate]}`);
 
     return lines.join('\n');
-  }
-
-  function buildRetagSystemPrompt(rawInput, ttsId) {
-    const effTtsId = ttsId !== undefined ? ttsId : (typeof state !== 'undefined' && state ? state.ttsId : '');
-    const compiled = formatTagPackForLlm(rawInput, effTtsId);
-    const header = [
-      'TASK: Re-tag the provided text for expressive TTS voice synthesis using the Two-Step Tagging Protocol below.',
-      'VERBATIM RULE (CRITICAL):',
-      '- Keep every single word, letter, number, punctuation mark, line break, and language 100% IDENTICAL to the original text.',
-      '- Do NOT rewrite, translate, fix spelling/punctuation, add words, remove words, or wrap in code fences or explanations.',
-      '- ONLY insert inline {{STAGE: tag}} markers immediately before spoken phrases.',
-      '- Output ONLY the re-tagged text itself.'
-    ].join('\n');
-    if (!compiled) {
-      return `${header}\n\n(Dynamic TTS Tagging has no active stages for the current TTS engine.)`;
-    }
-    return `${header}\n\n${compiled}`;
-  }
-
-  function patchTagPromptBlocks(customPrompt, rawInput, ttsId) {
-    if (typeof customPrompt !== 'string' || !customPrompt.trim()) return null;
-    const compiled = formatTagPackForLlm(rawInput, ttsId);
-    if (!compiled) return null;
-    const compArcIdx = compiled.indexOf('\nARC:\n');
-    const customArcIdx = customPrompt.indexOf('\nARC:\n');
-    if (compArcIdx === -1 || customArcIdx === -1) return null;
-    return customPrompt.slice(0, customArcIdx) + compiled.slice(compArcIdx);
   }
 
   const TTS_SAMPLING_DEFAULTS = {
@@ -1435,11 +1403,11 @@
       frozenStages[id] = Object.freeze({ tags: st.tags, only: Boolean(st.only) });
     });
     const frozenTagPack = Object.freeze({
-      dynamicsEnabled: norm.tagPack.dynamicsEnabled !== false,
       reactivity: norm.tagPack.reactivity,
       transition: norm.tagPack.transition,
       fxRate: norm.tagPack.fxRate,
-      stages: Object.freeze(frozenStages)
+      stages: Object.freeze(frozenStages),
+      voiceDirection: norm.tagPack.voiceDirection
     });
 
     return Object.freeze({
@@ -1802,12 +1770,6 @@
     abortController: null,
     streamRafId: null,
 
-    tagDebugExpanded: false,
-    tagDebugShowTags: false,
-    tagDebugSelectedMsgId: null,
-    tagDebugPromptOverride: '',
-    retaggingMsgId: null,
-
     isExpanded: false,
     pendingAttachments: [],
 
@@ -1873,9 +1835,7 @@
         : 0,
       pinMode: normalizePinMode(state.pinMode),
       pinHash: normalizePinHash(state.pinHash),
-      globalHistoryAccess: state.globalHistoryAccess !== false,
-      tagDebugExpanded: Boolean(state.tagDebugExpanded),
-      tagDebugPromptOverride: typeof state.tagDebugPromptOverride === 'string' ? state.tagDebugPromptOverride : ''
+      globalHistoryAccess: state.globalHistoryAccess !== false
     };
   }
 
@@ -2862,33 +2822,11 @@
   const TTS_LEGACY_TAGS = ['giggle', 'cry', 'tsk', 'build-intensity', 'lower-pitch', 'decrease-intensity', 'laugh-speak', 'higher-pitch', 'sing-song', 'singing'];
   const TTS_IR_RE = new RegExp(`\\[(\\/?)(${TTS_IR_ALL.join('|')})\\]`, 'gi');
   const TTS_STRIP_RE = new RegExp(`\\[\\/?(?:${TTS_IR_ALL.concat(TTS_LEGACY_TAGS).join('|')})\\]`, 'gi');
-  const TTS_CONTAINER_RE = /\{\{([^{}\r\n]{1,100})\}\}/g;
-  const TTS_STAGE_PREFIX_RE = /^(DROP|BASE|DRIVE|PEAK|FX)\s*:\s*([\s\S]*)$/i;
+  const TTS_CONTAINER_RE = /\{\{([^{}\r\n]{1,80})\}\}/g;
   const TTS_ANY_TOKEN_RE = new RegExp(
-    `(\\{\\{[^{}\\r\\n]{1,100}\\}\\}|\\[(?:\\/?(?:${TTS_IR_ALL.join('|')})|[A-Za-z][A-Za-z0-9 ,/'=-]{0,60})\\]|<\\/?(?:${TTS_IR_PAIRED.join('|')})>)`,
+    `(\\{\\{[^{}\\r\\n]{1,80}\\}\\}|\\[(?:\\/?(?:${TTS_IR_ALL.join('|')})|[A-Za-z][A-Za-z0-9 ,/'=-]{0,60})\\]|<\\/?(?:${TTS_IR_PAIRED.join('|')})>)`,
     'gi'
   );
-
-  function parseTtsContainerInner(rawInner) {
-    const clean = String(rawInner || '').replace(/\s+/g, ' ').trim();
-    if (!clean) return { stage: null, tag: '' };
-    let stage = null;
-    let tag = clean;
-    const m = clean.match(TTS_STAGE_PREFIX_RE);
-    if (m) {
-      stage = m[1].toLowerCase();
-      tag = String(m[2] || '').trim();
-    }
-    tag = tag.replace(/^\[+|\]+$/g, '').replace(/\s+/g, ' ').trim();
-    if (!tag || /^(?:none|off|-)$/i.test(tag)) {
-      return { stage, tag: '' };
-    }
-    return { stage, tag };
-  }
-
-  function stripStagePrefixFromTag(rawInner) {
-    return parseTtsContainerInner(rawInner).tag;
-  }
 
   // Legacy prompt constant kept only for backward compatibility until chat.js migrates to Tag Pack
   const TTS_TAGS_SYSTEM_PROMPT = [
@@ -2933,7 +2871,11 @@
     if (!ttsModelSupportsTagPack(ttsId)) return false;
     const d = (draftOverride && typeof draftOverride === 'object') ? draftOverride : state.voiceDraft;
     if (!d || d.tagPackEnabled === false) return false;
-    return parseTagPack(d.tagPack).hasAnyActiveStage;
+    const parsed = parseTagPack(d.tagPack);
+    if (getTtsTagMode(ttsId) === 'gemini') {
+      return Boolean(parsed.hasVoiceDirection);
+    }
+    return parsed.hasAnyActiveStage;
   }
 
   // Compatibility alias (persona.ttsTags removed; Tag Pack lives in voice presets)
@@ -2942,9 +2884,9 @@
   }
 
   const SPEAKABLE_CHAR_RE = /[A-Za-z0-9\u00C0-\u024F\u0400-\u04FF\u3040-\u30FF\u4E00-\u9FFF\uAC00-\uD7AF\u0600-\u06FF\u0590-\u05FF]/;
-  const SAY_OPEN_TAG_RE = /((?:\{\{[^{}\r\n]{1,100}\}\}[ \t]*){0,3})\[\[\s*say\s*\]\]/i;
+  const SAY_OPEN_TAG_RE = /((?:\{\{[^{}\r\n]{1,80}\}\}[ \t]*){0,3})\[\[\s*say\s*\]\]/i;
   const SAY_CLOSE_TAG_RE = /\[\[\s*\/\s*say\s*\]\]/i;
-  const SAY_BLOCK_EXTRACT_RE = /((?:\{\{[^{}\r\n]{1,100}\}\}[ \t]*){0,3})\[\[\s*say\s*\]\]([\s\S]*?)(?:\[\[\s*\/\s*say\s*\]\]|(?=\[\[\s*say\s*\]\])|$)/gi;
+  const SAY_BLOCK_EXTRACT_RE = /((?:\{\{[^{}\r\n]{1,80}\}\}[ \t]*){0,3})\[\[\s*say\s*\]\]([\s\S]*?)(?:\[\[\s*\/\s*say\s*\]\]|(?=\[\[\s*say\s*\]\])|$)/gi;
 
   function hasSayOpenTag(raw) {
     return Boolean(raw && SAY_OPEN_TAG_RE.test(String(raw)));
@@ -2973,7 +2915,7 @@
   function unwrapOuterSpeechQuotes(segment) {
     const s = String(segment || '').trim();
     if (!s) return '';
-    const m = s.match(/^((?:\{\{[^{}\r\n]{1,100}\}\}[ \t]*)+)([\s\S]*)$/);
+    const m = s.match(/^((?:\{\{[^{}\r\n]{1,80}\}\}[ \t]*)+)([\s\S]*)$/);
     const prefix = m ? m[1] : '';
     let body = (m ? m[2] : s).trim();
     const pairs = [
@@ -3012,7 +2954,7 @@
       if (!part) continue;
       const nextSpoken = (i + 2 < segs.length) ? segs[i + 2].trim() : '';
       if (/[,;]$/.test(part)) {
-        if (!nextSpoken || /^(?:\{\{[^{}\r\n]{1,100}\}\}\s*)*[A-ZА-ЯЁ0-9]/.test(nextSpoken)) {
+        if (!nextSpoken || /^(?:\{\{[^{}\r\n]{1,80}\}\}\s*)*[A-ZА-ЯЁ0-9]/.test(nextSpoken)) {
           part = part.replace(/[,;]+$/, '.');
         }
       }
@@ -3043,7 +2985,7 @@
   function extractQuotedOrDashDialogue(raw) {
     if (!raw) return null;
     const s = String(raw);
-    const quoteRe = /((?:\{\{[^{}\r\n]{1,100}\}\}[ \t]*){0,3})(?:"([^"\n]{1,1200})"|«([^»\n]{1,1200})»|“([^”\n]{1,1200})”|„([^“”\n]{1,1200})[“”])/g;
+    const quoteRe = /((?:\{\{[^{}\r\n]{1,80}\}\}[ \t]*){0,3})(?:"([^"\n]{1,1200})"|«([^»\n]{1,1200})»|“([^”\n]{1,1200})”|„([^“”\n]{1,1200})[“”])/g;
     const hits = [];
     let hasStrongQuote = false;
     let m;
@@ -3075,7 +3017,7 @@
     for (let i = 0; i < lines.length; i++) {
       const rawLine = lines[i];
       const t = rawLine.trim();
-      const dm = t.match(/^((?:\{\{[^{}\r\n]{1,100}\}\}[ \t]*){0,3})[—–][ \t]+(.+)$/);
+      const dm = t.match(/^((?:\{\{[^{}\r\n]{1,80}\}\}[ \t]*){0,3})[—–][ \t]+(.+)$/);
       if (dm) {
         const pref = (dm[1] || '').trim();
         const spoken = stripInlineDashAttribution(dm[2]);
@@ -3223,7 +3165,7 @@
 
     // 3. Hide partial streaming tag tails so {{...}} never flickers in chat bubbles
     if (hideIncompleteTail) {
-      const braceTail = s.match(/(\{\{[^{}\r\n]{0,100}\}?|\{)$/);
+      const braceTail = s.match(/(\{\{[^{}\r\n]{0,80}\}?|\{)$/);
       if (braceTail) {
         s = s.slice(0, s.length - braceTail[1].length);
       } else {
@@ -4084,9 +4026,9 @@
     ELEVENLABS_OPENROUTER_FALLBACK_VOICES, ELEVENLABS_BYOK_FALLBACK_VOICES,
     ICONS,
     FISH_S2_TAG_POOL, TAG_PACK_REACTIVITY_OPTIONS, TAG_PACK_TRANSITION_OPTIONS,
-    TAG_PACK_FX_RATE_OPTIONS, TAG_PACK_STAGES, DEFAULT_TAG_PACK_GEMINI, DEFAULT_TAG_PACK_FISH,
+    TAG_PACK_FX_RATE_OPTIONS, TAG_PACK_STAGES, DEFAULT_TAG_PACK_GEMINI, DEFAULT_TAG_PACK_FISH, DEFAULT_GEMINI_VOICE_DIRECTION,
     TTS_IR_EVENTS, TTS_IR_PAIRED, TTS_IR_ALL, TTS_LEGACY_TAGS,
-    TTS_IR_RE, TTS_STRIP_RE, TTS_CONTAINER_RE, TTS_STAGE_PREFIX_RE, TTS_ANY_TOKEN_RE, TTS_TAGS_SYSTEM_PROMPT, CONTROL_DIRECTIVE_RE, TTS_SAY_WRAPPER_RE,
+    TTS_IR_RE, TTS_STRIP_RE, TTS_CONTAINER_RE, TTS_ANY_TOKEN_RE, TTS_TAGS_SYSTEM_PROMPT, CONTROL_DIRECTIVE_RE, TTS_SAY_WRAPPER_RE,
     SPEAKABLE_CHAR_RE, SAY_OPEN_TAG_RE, SAY_CLOSE_TAG_RE
   };
 
@@ -4101,7 +4043,7 @@
     pruneUsageLog24h, recordUsageEntry, normalizeResetTimestampMs, captureRateLimitHeaders,
     getTtsProfile, isElevenTtsTagsSupported, getTtsTagMode, ttsModelSupportsTagPack,
     createDefaultTagPack, normalizeTagPack, parseStageTagsInput, getTagPackSignature,
-    getDefaultTagPackForTts, isBuiltinDefaultTagPack, parseTagPack, formatTagPackForLlm, buildRetagSystemPrompt, patchTagPromptBlocks,
+    getDefaultTagPackForTts, isBuiltinDefaultTagPack, parseTagPack, formatTagPackForLlm,
     clampTtsServerSpeed, clampTtsTemperature, clampTtsTopP, clampTtsTopK,
     normalizeTtsSeed, normalizeAiHistoryAccess, clampAutoBackupIntervalMin, clampAutoBackupMaxFiles,
     normalizePinMode, getPinDigitLength, normalizePinHash, hashPinCode, sha256BytesHex, isPinLockActive, syncPinLockCacheFlag,
@@ -4116,7 +4058,7 @@
     copyToClipboard, escapeHtml, pluralChats, pluralFolders, sortChatsPinnedFirst, sortFoldersPinnedFirst,
     setAudioSessionType, setPreservesPitch, getDecodeAudioContext, closeDecodeAudioContext,
     getSharedDecodeAudioCtx: () => sharedDecodeAudioCtx,
-    isVoiceTagPackActive, isPersonaTtsTagsActive, parseTtsContainerInner, stripStagePrefixFromTag, stripControlDirectives, hasSayOpenTag, stripSayWrappers, unwrapOuterSpeechQuotes, stripInlineDashAttribution, extractSayBlocks, extractQuotedOrDashDialogue, extractDialogueOnlySpeech, stripWhitelistedTtsTags, stripTtsTagsOutsideCode,
+    isVoiceTagPackActive, isPersonaTtsTagsActive, stripControlDirectives, hasSayOpenTag, stripSayWrappers, unwrapOuterSpeechQuotes, stripInlineDashAttribution, extractSayBlocks, extractQuotedOrDashDialogue, extractDialogueOnlySpeech, stripWhitelistedTtsTags, stripTtsTagsOutsideCode,
     sanitizeTextForLlmHistory, parseResponseErrorText
   };
 })(window.APP = window.APP || {});

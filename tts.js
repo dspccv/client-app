@@ -19,7 +19,7 @@
     showToast, getActiveChat, normalizeTtsSpeechMode, getActiveSpeechMode,
     setAudioSessionType, setPreservesPitch,
     getDecodeAudioContext, closeDecodeAudioContext, getSharedDecodeAudioCtx,
-    isVoiceTagPackActive, parseTtsContainerInner, stripControlDirectives, hasSayOpenTag, stripSayWrappers, extractSayBlocks, extractDialogueOnlySpeech, stripWhitelistedTtsTags, parseResponseErrorText
+    isVoiceTagPackActive, stripControlDirectives, hasSayOpenTag, stripSayWrappers, extractSayBlocks, extractDialogueOnlySpeech, stripWhitelistedTtsTags, parseResponseErrorText
   } = core;
 
   /* =========================================================================
@@ -67,23 +67,32 @@
   ttsAudio.setAttribute('playsinline', '');
   ttsAudio.preload = 'auto';
 
-  let internalAudioPauseDepth = 0;
+  let ignoreInternalPauseUntil = 0;
+  let realAudioHasStartedPlaying = false;
+
+  function markInternalAudioTransition(ms = 320) {
+    const now = typeof performance !== 'undefined' && performance.now ? performance.now() : Date.now();
+    ignoreInternalPauseUntil = Math.max(ignoreInternalPauseUntil, now + ms);
+    realAudioHasStartedPlaying = false;
+  }
+
+  function isWithinInternalPauseGuard() {
+    const now = typeof performance !== 'undefined' && performance.now ? performance.now() : Date.now();
+    return now < ignoreInternalPauseUntil;
+  }
 
   function pauseTtsAudioInternally() {
-    internalAudioPauseDepth += 1;
+    markInternalAudioTransition(320);
     try {
-      ttsAudio.pause();
-    } catch (_) {
-    } finally {
-      internalAudioPauseDepth = Math.max(0, internalAudioPauseDepth - 1);
-    }
+      if (!ttsAudio.paused) ttsAudio.pause();
+    } catch (_) {}
   }
 
   function isTtsAudioAtEnd() {
     if (ttsAudio.ended) return true;
     const dur = ttsAudio.duration;
     const ct = ttsAudio.currentTime;
-    return Number.isFinite(dur) && dur > 0 && Number.isFinite(ct) && ct >= dur - 0.08;
+    return Number.isFinite(dur) && dur > 0 && Number.isFinite(ct) && ct >= dur - 0.16;
   }
 
   ttsAudio.addEventListener('timeupdate', () => {
@@ -106,9 +115,10 @@
 
   // Sync UI and release AVAudioSession when iOS externally pauses playback (call, Siri, another app, AirPods)
   ttsAudio.addEventListener('pause', () => {
-    if (internalAudioPauseDepth > 0 || state.ttsRepatching) return;
+    if (isWithinInternalPauseGuard() || state.ttsRepatching) return;
     if (!state.ttsPlayingMsgId || state.ttsPaused) return;
     if (!ttsAudio.src || isSilentAudioSrc(ttsAudio.src)) return;
+    if (!realAudioHasStartedPlaying) return;
     // iOS Safari may fire 'pause' at EOF (ended=true or currentTime~=duration) without firing 'ended'
     if (isTtsAudioAtEnd()) {
       if (typeof activeChunkOnEnded === 'function') {
@@ -207,7 +217,7 @@
 
     if (state.ttsPlayingMsgId && !state.ttsPaused) {
       // Recover if iOS silently paused/interrupted <audio> while app was suspended
-      if (ttsAudio.paused && !state.ttsRepatching && ttsAudio.src && !isSilentAudioSrc(ttsAudio.src) && !ttsAudio.ended) {
+      if (realAudioHasStartedPlaying && ttsAudio.paused && !state.ttsRepatching && ttsAudio.src && !isSilentAudioSrc(ttsAudio.src) && !isTtsAudioAtEnd()) {
         pauseActivePlayback();
       }
       return;
@@ -915,12 +925,12 @@
     return buf;
   }
 
-  // K-weighted (100 Hz HPF + 1682 Hz +4 dB shelf) percentile-trimmed active-speech loudness leveling + soft limiter
-  function normalizeActiveSpeechRms(samples, sampleRate, targetRms = 0.19, gainAnchor = null) {
+  // ITU-R BS.1770 K-weighted dual-gate (100 ms blocks, -50 dBFS abs / -10 dB rel) loudness leveling + soft limiter
+  function normalizeActiveSpeechRms(samples, sampleRate, targetRms = 0.175, gainAnchor = null) {
     if (!samples || samples.length === 0) return { samples, appliedGain: 1.0 };
     const fs = Math.max(8000, Number(sampleRate) || NATIVE_MP3_DECODE_RATE);
-    const win = Math.max(128, Math.round(fs * 0.02)); // 20 ms analysis frames
-    const absGateSq = 0.008 * 0.008; // ~ -42 dBFS absolute floor
+    const hop = Math.max(256, Math.round(fs * 0.05)); // 50 ms half-block (100 ms overlapping analysis blocks)
+    const absGateSq = 1e-5; // -50 dBFS absolute floor
 
     // Stage 1: 2nd-order Butterworth HPF at 100 Hz (measurement branch only)
     const wHp = (2 * Math.PI * 100) / fs;
@@ -952,15 +962,19 @@
     let hpZ2 = 0;
     let hsZ1 = 0;
     let hsZ2 = 0;
-    const aboveFloorSq = [];
+    const halfEnergies = [];
+    const halfLens = [];
     let globalEnergy = 0;
+    let maxPeak = 0;
 
-    for (let i = 0; i < samples.length; i += win) {
-      const end = Math.min(samples.length, i + win);
+    for (let i = 0; i < samples.length; i += hop) {
+      const end = Math.min(samples.length, i + hop);
       const len = end - i;
       let frameSum = 0;
       for (let j = i; j < end; j++) {
         const x0 = samples[j];
+        const ax0 = Math.abs(x0);
+        if (ax0 > maxPeak) maxPeak = ax0;
         const y1 = hpB0 * x0 + hpZ1;
         hpZ1 = hpB1 * x0 - hpA1 * y1 + hpZ2;
         hpZ2 = hpB2 * x0 - hpA2 * y1;
@@ -969,34 +983,49 @@
         hsZ2 = hsB2 * y1 - hsA2 * y2;
         frameSum += y2 * y2;
       }
-      const meanSq = frameSum / len;
+      halfEnergies.push(frameSum);
+      halfLens.push(len);
       globalEnergy += frameSum;
-      if (meanSq >= absGateSq) {
-        aboveFloorSq.push(meanSq);
+    }
+
+    // Build overlapping 100 ms blocks (2 consecutive 50 ms hops)
+    const aboveAbsSq = [];
+    let sumAbsSq = 0;
+    if (halfEnergies.length >= 2) {
+      for (let b = 0; b < halfEnergies.length - 1; b++) {
+        const bLen = halfLens[b] + halfLens[b + 1];
+        const bSq = (halfEnergies[b] + halfEnergies[b + 1]) / bLen;
+        if (bSq >= absGateSq) {
+          aboveAbsSq.push(bSq);
+          sumAbsSq += bSq;
+        }
+      }
+    } else if (halfEnergies.length === 1) {
+      const bSq = halfEnergies[0] / halfLens[0];
+      if (bSq >= absGateSq) {
+        aboveAbsSq.push(bSq);
+        sumAbsSq += bSq;
       }
     }
 
     let rms = 0;
-    if (aboveFloorSq.length > 0) {
-      aboveFloorSq.sort((a, b) => a - b);
-      // Use 70th percentile as spike-immune reference so a single laugh/shout in chunk #0 cannot capture the gate
-      const refSq = aboveFloorSq[Math.floor((aboveFloorSq.length - 1) * 0.70)];
-      const relGateSq = Math.max(absGateSq, refSq * 0.12);
-      let startIdx = 0;
-      while (startIdx < aboveFloorSq.length && aboveFloorSq[startIdx] < relGateSq) {
-        startIdx += 1;
+    if (aboveAbsSq.length > 0) {
+      const unGatedMeanSq = sumAbsSq / aboveAbsSq.length;
+      // Standard BS.1770 relative gate: -10 dB below ungated active-speech mean
+      const relGateSq = Math.max(absGateSq, unGatedMeanSq * 0.10);
+      const activeSq = [];
+      for (let k = 0; k < aboveAbsSq.length; k++) {
+        if (aboveAbsSq[k] >= relGateSq) activeSq.push(aboveAbsSq[k]);
       }
-      const coreCount = aboveFloorSq.length - startIdx;
-      if (coreCount > 0) {
-        // Trim top 10% transient spikes from the active-speech core
-        const trimCount = Math.max(1, Math.ceil(coreCount * 0.90));
-        let sumSq = 0;
-        for (let k = 0; k < trimCount; k++) {
-          sumSq += aboveFloorSq[startIdx + k];
-        }
-        rms = Math.sqrt(sumSq / trimCount);
+      if (activeSq.length > 0) {
+        activeSq.sort((a, b) => a - b);
+        // Trim top 5% brief transient bursts so a single shout spike does not under-level the rest of the chunk
+        const trimCount = Math.max(1, Math.ceil(activeSq.length * 0.95));
+        let sumCore = 0;
+        for (let k = 0; k < trimCount; k++) sumCore += activeSq[k];
+        rms = Math.sqrt(sumCore / trimCount);
       } else {
-        rms = Math.sqrt(refSq);
+        rms = Math.sqrt(unGatedMeanSq);
       }
     } else {
       rms = Math.sqrt(globalEnergy / samples.length);
@@ -1004,17 +1033,25 @@
 
     if (!Number.isFinite(rms) || rms < 1e-4) return { samples, appliedGain: 1.0 };
 
-    const MIN_GAIN = 0.45;
-    const MAX_GAIN = 3.8;
-    let gain = Math.max(MIN_GAIN, Math.min(MAX_GAIN, targetRms / rms));
+    const MIN_GAIN = 0.55;
+    const MAX_GAIN = 2.15;
+    let desiredGain = Math.max(MIN_GAIN, Math.min(MAX_GAIN, targetRms / rms));
 
+    // Peak-safe headroom guard so loud/screaming chunks never get overdriven into heavy limiter distortion
+    if (maxPeak > 0.01 && maxPeak * desiredGain > 1.35) {
+      desiredGain = Math.max(MIN_GAIN, Math.min(desiredGain, 1.35 / maxPeak));
+    }
+
+    let gain = desiredGain;
     if (gainAnchor && typeof gainAnchor === 'object') {
       const prevAnchor = gainAnchor.value;
       if (typeof prevAnchor === 'number' && Number.isFinite(prevAnchor) && prevAnchor > 0) {
-        const lo = Math.max(MIN_GAIN, prevAnchor * 0.80);
-        const hi = Math.min(MAX_GAIN, prevAnchor * 1.25);
-        gain = Math.max(lo, Math.min(hi, gain));
-        gainAnchor.value = prevAnchor * 0.75 + gain * 0.25;
+        // Gentle inertia (+/-1 dB around chunk's true target) prevents outlier chunk #0 from poisoning chunk #1
+        const blended = desiredGain * 0.82 + prevAnchor * 0.18;
+        const lo = Math.max(MIN_GAIN, desiredGain * 0.88);
+        const hi = Math.min(MAX_GAIN, desiredGain * 1.12);
+        gain = Math.max(lo, Math.min(hi, blended));
+        gainAnchor.value = prevAnchor * 0.65 + gain * 0.35;
       } else {
         gainAnchor.value = gain;
       }
@@ -1023,12 +1060,16 @@
     const ceilKnee = 0.86;
     const ceilHeadroom = 0.10; // asymptotic cap at ~0.96
     const fadeInSamples = Math.min(Math.round(fs * 0.008), samples.length);
+    const fadeOutSamples = Math.min(Math.round(fs * 0.006), Math.max(0, samples.length - fadeInSamples));
+    const fadeOutStart = samples.length - fadeOutSamples;
     const out = new Float32Array(samples.length);
 
     for (let i = 0; i < samples.length; i++) {
       let x = samples[i] * gain;
       if (i < fadeInSamples) {
         x *= i / fadeInSamples;
+      } else if (fadeOutSamples > 1 && i >= fadeOutStart) {
+        x *= (samples.length - 1 - i) / fadeOutSamples;
       }
       const ax = Math.abs(x);
       if (ax > ceilKnee) {
@@ -1092,7 +1133,7 @@
         }
       }
 
-      const leveledFastRes = normalizeActiveSpeechRms(rawMono, outRate, 0.19, gainAnchor);
+      const leveledFastRes = normalizeActiveSpeechRms(rawMono, outRate, 0.175, gainAnchor);
       const wavBufFast = encodeFloatMonoToWav(leveledFastRes.samples, outRate);
       const metaFast = parseWavHeaderMetadata(wavBufFast);
       if (!metaFast) return null;
@@ -1361,7 +1402,7 @@
     }
 
     // 5. Active-speech RMS loudness leveling (ALWAYS ON by default) + soft peak limiter
-    const leveledRes = normalizeActiveSpeechRms(renderedMono, renderRate, 0.19, gainAnchor);
+    const leveledRes = normalizeActiveSpeechRms(renderedMono, renderRate, 0.175, gainAnchor);
     const wavBuf = encodeFloatMonoToWav(leveledRes.samples, renderRate);
     const meta = parseWavHeaderMetadata(wavBuf);
     if (!meta) return null;
@@ -1520,31 +1561,32 @@
     return words.length >= 1 && words.length <= 4;
   }
 
-  function compileSingleContainerTag(rawInner, mode, parsedPack) {
-    const parsedInner = typeof parseTtsContainerInner === 'function'
-      ? parseTtsContainerInner(rawInner)
-      : { stage: null, tag: String(rawInner || '').replace(/\s+/g, ' ').trim() };
-    const stageId = parsedInner.stage;
-    const clean = parsedInner.tag;
-    if (!clean) return '';
+  function isSafeGeminiOpenTag(cleanText) {
+    if (!cleanText || cleanText.length > 64) return false;
+    if (!/^[A-Za-z][A-Za-z0-9 ,/'_-]{0,63}$/.test(cleanText)) return false;
+    const words = cleanText.split(/[\s,]+/).filter(Boolean);
+    return words.length >= 1 && words.length <= 6;
+  }
 
+  function compileSingleContainerTag(rawInner, mode, parsedPack) {
+    const clean = String(rawInner || '').replace(/\s+/g, ' ').trim();
+    if (!clean) return '';
     const lower = clean.toLowerCase();
+
+    // Gemini TTS: completely ignores ARC / Voice Dynamics locks and passes Voice Direction tags cleanly
+    if (mode === 'gemini') {
+      if (isSafeGeminiOpenTag(clean)) {
+        return `[${clean}]`;
+      }
+      return '';
+    }
+
     const allowedMap = parsedPack && parsedPack.allowedMap instanceof Map ? parsedPack.allowedMap : null;
     const allowedSet = parsedPack && parsedPack.allowedSet instanceof Set ? parsedPack.allowedSet : null;
     const isStrict = Boolean(parsedPack && parsedPack.allCustomStrict);
     const fxDisabled = Boolean(parsedPack && parsedPack.fxDisabled);
-    const stageCfg = (stageId && parsedPack && parsedPack.stages && parsedPack.stages[stageId]) || null;
-
-    if (stageId === 'fx' && fxDisabled) return '';
-    if (stageCfg && stageCfg.mode === 'none') return '';
-
-    const stageOnlyLocked = Boolean(stageCfg && stageCfg.mode === 'custom' && stageCfg.only);
-    const stageLowerSet = stageOnlyLocked && Array.isArray(stageCfg.lowerTokens)
-      ? new Set(stageCfg.lowerTokens)
-      : null;
 
     const resolveCustomExact = (tokLower) => {
-      if (stageLowerSet && !stageLowerSet.has(tokLower)) return '';
       if (allowedMap && allowedMap.has(tokLower)) return allowedMap.get(tokLower);
       if (allowedSet && allowedSet.has(tokLower)) return tokLower;
       return '';
@@ -1565,17 +1607,17 @@
           accepted.push(exact);
           continue;
         }
-        if (isStrict || stageOnlyLocked) continue;
+        if (isStrict) continue;
         if (fxDisabled && STANDALONE_FX_TAG_RE.test(tok)) continue;
         if (FISH_S2_TAG_POOL_SET.has(tok)) accepted.push(tok);
       }
       return accepted.length > 0 ? accepted.map((t) => `[${t}]`).join('') : '';
     }
 
-    if (mode === 'gemini' || mode === 'eleven') {
+    if (mode === 'eleven') {
       const exact = resolveCustomExact(lower);
       if (exact) return `[${exact}]`;
-      if (isStrict || stageOnlyLocked) return '';
+      if (isStrict) return '';
       if (fxDisabled && STANDALONE_FX_TAG_RE.test(lower)) return '';
       if (isSafeOpenEnglishTag(clean)) {
         return `[${clean}]`;
@@ -1610,7 +1652,11 @@
 
     const srcDraft = (draftOverride && typeof draftOverride === 'object') ? draftOverride : state.voiceDraft;
     const parsedPack = parseTagPack(srcDraft && srcDraft.tagPack);
-    if (!parsedPack.hasAnyActiveStage) return stripWhitelistedTtsTags(text, false);
+    if (mode === 'gemini') {
+      if (!parsedPack.hasVoiceDirection) return stripWhitelistedTtsTags(text, false);
+    } else if (!parsedPack.hasAnyActiveStage) {
+      return stripWhitelistedTtsTags(text, false);
+    }
     const compiledTokens = [];
 
     // Step 1: Compile {{tag}} containers into safe placeholders so legacy IR cleanup never strips them
@@ -1819,7 +1865,7 @@
     const supportsBracketTags = isVoiceTagPackActive(ttsId, srcDraft) && (mode === 'fish' || mode === 'gemini' || mode === 'eleven');
     return {
       supportsBracketTags,
-      parsedPack: supportsBracketTags ? parseTagPack(srcDraft && srcDraft.tagPack) : null,
+      parsedPack: (supportsBracketTags && mode !== 'gemini') ? parseTagPack(srcDraft && srcDraft.tagPack) : null,
       prevDeliveryCluster: '',
       prevEndedSentence: true
     };
@@ -2865,8 +2911,13 @@
     const samplingParams = snap.samplingParams || getActiveTtsSamplingParams(ttsId, snap);
     const samplingKey = snap.samplingKey !== undefined ? snap.samplingKey : formatTtsSamplingKey(samplingParams);
     const signature = buildVoiceCacheTag(ttsId, voiceApiId, voiceId, samples, sampleTranscript, samplingKey);
+    const tagMode = getTtsTagMode(ttsId);
     const tpActive = isVoiceTagPackActive(ttsId, snap);
-    const tpSig = tpActive ? `${getTtsTagMode(ttsId)}:${getTagPackSignature(snap.tagPack)}` : '';
+    const tpSig = tpActive
+      ? (tagMode === 'gemini'
+        ? `gemini:${parseTagPack(snap.tagPack).voiceDirection}`
+        : `${tagMode}:${getTagPackSignature(snap.tagPack)}`)
+      : '';
     const tagPackKey = tpActive ? `1:${tpSig.length}:${hashShortString(tpSig)}` : '0';
     return {
       ttsId,
@@ -2922,9 +2973,13 @@
     ttsAudio.onended = oldOnEnded;
     ttsAudio.onerror = oldOnError;
     ttsAudio.onplaying = () => {
-      if (state.ttsSessionId === sessionId) applyAudioRateSafely(ttsAudio, playbackRate);
+      if (state.ttsSessionId === sessionId) {
+        realAudioHasStartedPlaying = true;
+        applyAudioRateSafely(ttsAudio, playbackRate);
+      }
     };
     pauseTtsAudioInternally();
+    markInternalAudioTransition(360);
     applyAudioRateSafely(ttsAudio, playbackRate);
     ttsAudio.src = nextUrl;
     revokeActiveTtsBlobUrl(400);
@@ -3101,6 +3156,7 @@
         if (settled) return;
         settled = true;
         clearEndWatch();
+        markInternalAudioTransition(260);
         if (state.ttsResolveCurrentPlay === cancelHandle) state.ttsResolveCurrentPlay = null;
         if (state.ttsSeekInterrupt === seekHandle) state.ttsSeekInterrupt = null;
         if (state.ttsOnResumePrefetch) state.ttsOnResumePrefetch = null;
@@ -3174,6 +3230,8 @@
       try { ttsAudio.removeAttribute('loop'); } catch (_) {}
       ttsAudio.onloadedmetadata = applyStartOffsetIfReady;
       ttsAudio.onplaying = () => {
+        if (state.ttsSessionId !== sessionId) return;
+        realAudioHasStartedPlaying = true;
         enforceRate();
       };
       ttsAudio.onended = activeChunkOnEnded;
@@ -3199,7 +3257,7 @@
         const dur = ttsAudio.duration;
         const ct = ttsAudio.currentTime;
         if (Number.isFinite(dur) && dur > 0 && Number.isFinite(ct)) {
-          if (ttsAudio.paused && ct >= dur - 0.14) {
+          if (ttsAudio.paused && ct >= dur - 0.18) {
             finish(null, 'ended');
             return;
           }
@@ -3209,7 +3267,7 @@
               finish(null, 'ended');
               return;
             }
-          } else if (ct >= dur - 0.18 && Math.abs(ct - lastWatchedTime) < 0.005) {
+          } else if (ct >= dur - 0.20 && Math.abs(ct - lastWatchedTime) < 0.005) {
             nearEndTicks += 1;
             if (nearEndTicks >= 3) {
               finish(null, 'ended');
@@ -3223,26 +3281,51 @@
       }, 200);
 
       pauseTtsAudioInternally();
+      markInternalAudioTransition(360);
       applyAudioRateSafely(ttsAudio, playbackRate);
       ttsAudio.src = blobUrl;
       revokeActiveTtsBlobUrl(400);
       state.ttsActiveBlobUrl = blobUrl;
 
-      const playPromise = ttsAudio.play();
-      if (playPromise && typeof playPromise.then === 'function') {
-        playPromise
-          .then(() => {
-            applyStartOffsetIfReady();
-            notifyStarted();
-          })
-          .catch((err) => {
-            if (state.ttsSessionId !== sessionId) finish(null, 'aborted');
-            else finish(err || new Error('Autoplay blocked by iOS'));
-          });
-      } else {
-        applyStartOffsetIfReady();
-        notifyStarted();
-      }
+      let handoffRetryUsed = false;
+      const attemptPlay = () => {
+        if (settled || state.ttsSessionId !== sessionId) return;
+        const playPromise = ttsAudio.play();
+        if (playPromise && typeof playPromise.then === 'function') {
+          playPromise
+            .then(() => {
+              if (settled || state.ttsSessionId !== sessionId) return;
+              if (!ttsAudio.paused && !isSilentAudioSrc(ttsAudio.src)) {
+                realAudioHasStartedPlaying = true;
+              }
+              applyStartOffsetIfReady();
+              notifyStarted();
+            })
+            .catch((err) => {
+              if (settled || state.ttsSessionId !== sessionId) {
+                finish(null, 'aborted');
+                return;
+              }
+              if (!handoffRetryUsed && !state.ttsPaused && ttsAudio.src === blobUrl) {
+                handoffRetryUsed = true;
+                setTimeout(() => {
+                  if (!settled && state.ttsSessionId === sessionId && !state.ttsPaused && ttsAudio.src === blobUrl) {
+                    attemptPlay();
+                  }
+                }, 60);
+                return;
+              }
+              finish(err || new Error('Autoplay blocked by iOS'));
+            });
+        } else {
+          if (!ttsAudio.paused && !isSilentAudioSrc(ttsAudio.src)) {
+            realAudioHasStartedPlaying = true;
+          }
+          applyStartOffsetIfReady();
+          notifyStarted();
+        }
+      };
+      attemptPlay();
     });
   }
 
@@ -3273,7 +3356,7 @@
     // 2. Hold back incomplete trailing tags, control directives, inline code, or markdown links
     const tail = raw.slice(fromOffset, end);
     const holdbackPatterns = [
-      /(\{\{[^{}\r\n]{0,104}\}?|\{)$/,
+      /(\{\{[^{}\r\n]{0,84}\}?|\{)$/,
       /(\[\[(?:[^\]\r\n]{0,164}\]?)|\[)$/,
       /(\[\/?(?:att(?::[a-z]*)?|[a-z-]{1,20}))$/i,
       /(!?\[[^\]\r\n]{0,80}\]\([^)\r\n]{0,200})$/
@@ -3393,7 +3476,7 @@
 
   function trimBackDanglingRawTags(rawSegment) {
     // Keep trailing {{tag}} or [[...]] attached to the NEXT chunk instead of leaving it orphaned at chunk end
-    const m = rawSegment.match(/(?:[ \t]*(?:\{\{[^{}\r\n]{1,100}\}\}|\[\[\s*(?:(?:VOICE|HANDOFF)\s*:[^\]\r\n]{1,160}|\/?\s*say)\s*\]\])+[ \t]*)+$/i);
+    const m = rawSegment.match(/(?:[ \t]*(?:\{\{[^{}\r\n]{1,80}\}\}|\[\[\s*(?:(?:VOICE|HANDOFF)\s*:[^\]\r\n]{1,160}|\/?\s*say)\s*\]\])+[ \t]*)+$/i);
     if (m && m.index > 0) {
       return m.index;
     }
@@ -3427,7 +3510,7 @@
 
     // Track protected spans (code fences, inline code, {{...}}, [[...]], URLs)
     const protectedSpans = [];
-    const protRe = /```[\s\S]*?```|`[^`\n]+`|\{\{[^{}\r\n]{1,100}\}\}|\[\[[^\]\r\n]{1,160}\]\]|https?:\/\/\S+/g;
+    const protRe = /```[\s\S]*?```|`[^`\n]+`|\{\{[^{}\r\n]{1,80}\}\}|\[\[[^\]\r\n]{1,160}\]\]|https?:\/\/\S+/g;
     let pm;
     while ((pm = protRe.exec(rawSegment)) !== null) {
       protectedSpans.push([pm.index, pm.index + pm[0].length]);
@@ -3539,6 +3622,16 @@
     return trimmedCut > 0 ? trimmedCut : chosenCut;
   }
 
+  function prebakeChunkInBackground(canonical, sessionId) {
+    if (!canonical || state.ttsSessionId !== sessionId) return;
+    try {
+      const dspOpts = getCurrentTtsDspOptions(state.voiceDraft && state.voiceDraft.pitch);
+      if (canonical._dspCache && canonical._dspCache.has(dspOpts.key)) return;
+      const anchor = { value: state.ttsMessageGainAnchor };
+      renderDspProcessedWav(canonical, dspOpts, anchor).catch(() => {});
+    } catch (_) {}
+  }
+
   function ensureSessionChunkRequested(session, idx) {
     if (!session || session.aborted) return null;
     if (idx < 0 || idx >= session.chunks.length) return null;
@@ -3563,6 +3656,10 @@
             const durSec = getCanonicalWavDurationSec(canonical);
             if (durSec) state.ttsChunkActualSec[idx] = durSec;
             updateScrubBarUI();
+            // Pre-bake upcoming chunk DSP/RMS in memory so handoff from chunk #0 -> #1 stays synchronous on iOS
+            if (idx > 0 && state.ttsMessageGainAnchor !== null) {
+              prebakeChunkInBackground(canonical, session.sessionId);
+            }
           } else if (session.staged && idx === 0) {
             // Pre-bake DSP/RMS for chunk #0 in memory while Persona A is still finishing
             try {
@@ -3782,10 +3879,10 @@
       const tail = raw.slice(session.consumedOffset);
       const leadTrim = tail.trimStart();
       if (!leadTrim) return;
-      if (leadTrim.startsWith('{{') && !leadTrim.includes('}}') && leadTrim.length < 104) {
+      if (leadTrim.startsWith('{{') && !leadTrim.includes('}}') && leadTrim.length < 84) {
         return;
       }
-      const afterLeadTags = leadTrim.replace(/^(?:\{\{[^{}\r\n]{1,100}\}\}\s*)+/, '');
+      const afterLeadTags = leadTrim.replace(/^(?:\{\{[^{}\r\n]{1,80}\}\}\s*)+/, '');
       if (afterLeadTags.startsWith('[') && !afterLeadTags.includes(']]') && afterLeadTags.length < 180) {
         return;
       }
@@ -3926,8 +4023,12 @@
           sessionId,
           () => {
             hasSpokenAnyChunk = true;
-            if (i + 1 < session.chunks.length && !session.chunkPromises[i + 1]) {
-              ensureSessionChunkRequested(session, i + 1);
+            if (i + 1 < session.chunks.length) {
+              if (!session.chunkPromises[i + 1]) {
+                ensureSessionChunkRequested(session, i + 1);
+              } else if (session.canonicals[i + 1]) {
+                prebakeChunkInBackground(session.canonicals[i + 1], sessionId);
+              }
             }
           },
           startFrac,
@@ -4223,17 +4324,6 @@
     return msgId ? stagedStreamSessions.has(msgId) : stagedStreamSessions.size > 0;
   }
 
-  function invalidateMessageCache(msgId) {
-    if (!msgId) return;
-    ttsBufferedByMsgId.delete(msgId);
-    if (stagedStreamSessions.has(msgId)) {
-      abortStreamPlayback(msgId, 'retag');
-    }
-    if (state.ttsPlayingMsgId === msgId || state.ttsStreamingMsgId === msgId) {
-      stopActivePlayback('retag');
-    }
-  }
-
   function findMessageById(msgId) {
     const chat = getActiveChat();
     if (chat) {
@@ -4334,6 +4424,10 @@
                 const durSec = getCanonicalWavDurationSec(canonical);
                 if (durSec) state.ttsChunkActualSec[idx] = durSec;
                 updateScrubBarUI();
+                // Pre-bake upcoming chunk DSP/RMS in RAM so chunk handoff stays synchronous on iOS Safari
+                if (idx > 0 && state.ttsMessageGainAnchor !== null) {
+                  prebakeChunkInBackground(canonical, sessionId);
+                }
               }
               return canonical;
             });
@@ -4351,6 +4445,10 @@
 
       while (i < chunks.length) {
         if (state.ttsSessionId !== sessionId) return;
+
+        if (!state.ttsCanonicalChunks[i] && !state.ttsPaused) {
+          startSilentKeepalive(sessionId, i === 0);
+        }
 
         const canonical = state.ttsCanonicalChunks[i] || (await ensureChunkRequested(i));
         if (state.ttsSessionId !== sessionId) return;
@@ -4372,8 +4470,12 @@
           canonical,
           sessionId,
           () => {
-            if (i + 1 < chunks.length && !chunkBuffer[i + 1]) {
-              ensureChunkRequested(i + 1);
+            if (i + 1 < chunks.length) {
+              if (!chunkBuffer[i + 1]) {
+                ensureChunkRequested(i + 1);
+              } else if (state.ttsCanonicalChunks[i + 1]) {
+                prebakeChunkInBackground(state.ttsCanonicalChunks[i + 1], sessionId);
+              }
             }
           },
           startFrac,
@@ -5136,7 +5238,6 @@
     resolveVoiceName: resolveVoiceDisplayName,
     resolveVoiceApiId,
     ensureValidVoice: ensureValidVoiceForCurrentTts,
-    invalidateMessage: invalidateMessageCache,
     downloadAudio: downloadMessageAudio,
     getBufferedStatus: getMessageBufferedAudioStatus,
     getActiveSpeechMode,
