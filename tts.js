@@ -19,7 +19,7 @@
     showToast, getActiveChat, normalizeTtsSpeechMode, getActiveSpeechMode,
     setAudioSessionType, setPreservesPitch,
     getDecodeAudioContext, closeDecodeAudioContext, getSharedDecodeAudioCtx,
-    isVoiceTagPackActive, stripControlDirectives, hasSayOpenTag, stripSayWrappers, extractSayBlocks, extractDialogueOnlySpeech, stripWhitelistedTtsTags, parseResponseErrorText
+    isVoiceTagPackActive, parseTtsContainerInner, stripControlDirectives, hasSayOpenTag, stripSayWrappers, extractSayBlocks, extractDialogueOnlySpeech, stripWhitelistedTtsTags, parseResponseErrorText
   } = core;
 
   /* =========================================================================
@@ -1521,15 +1521,30 @@
   }
 
   function compileSingleContainerTag(rawInner, mode, parsedPack) {
-    const clean = String(rawInner || '').replace(/\s+/g, ' ').trim();
+    const parsedInner = typeof parseTtsContainerInner === 'function'
+      ? parseTtsContainerInner(rawInner)
+      : { stage: null, tag: String(rawInner || '').replace(/\s+/g, ' ').trim() };
+    const stageId = parsedInner.stage;
+    const clean = parsedInner.tag;
     if (!clean) return '';
+
     const lower = clean.toLowerCase();
     const allowedMap = parsedPack && parsedPack.allowedMap instanceof Map ? parsedPack.allowedMap : null;
     const allowedSet = parsedPack && parsedPack.allowedSet instanceof Set ? parsedPack.allowedSet : null;
     const isStrict = Boolean(parsedPack && parsedPack.allCustomStrict);
     const fxDisabled = Boolean(parsedPack && parsedPack.fxDisabled);
+    const stageCfg = (stageId && parsedPack && parsedPack.stages && parsedPack.stages[stageId]) || null;
+
+    if (stageId === 'fx' && fxDisabled) return '';
+    if (stageCfg && stageCfg.mode === 'none') return '';
+
+    const stageOnlyLocked = Boolean(stageCfg && stageCfg.mode === 'custom' && stageCfg.only);
+    const stageLowerSet = stageOnlyLocked && Array.isArray(stageCfg.lowerTokens)
+      ? new Set(stageCfg.lowerTokens)
+      : null;
 
     const resolveCustomExact = (tokLower) => {
+      if (stageLowerSet && !stageLowerSet.has(tokLower)) return '';
       if (allowedMap && allowedMap.has(tokLower)) return allowedMap.get(tokLower);
       if (allowedSet && allowedSet.has(tokLower)) return tokLower;
       return '';
@@ -1550,7 +1565,7 @@
           accepted.push(exact);
           continue;
         }
-        if (isStrict) continue;
+        if (isStrict || stageOnlyLocked) continue;
         if (fxDisabled && STANDALONE_FX_TAG_RE.test(tok)) continue;
         if (FISH_S2_TAG_POOL_SET.has(tok)) accepted.push(tok);
       }
@@ -1560,7 +1575,7 @@
     if (mode === 'gemini' || mode === 'eleven') {
       const exact = resolveCustomExact(lower);
       if (exact) return `[${exact}]`;
-      if (isStrict) return '';
+      if (isStrict || stageOnlyLocked) return '';
       if (fxDisabled && STANDALONE_FX_TAG_RE.test(lower)) return '';
       if (isSafeOpenEnglishTag(clean)) {
         return `[${clean}]`;
@@ -3258,7 +3273,7 @@
     // 2. Hold back incomplete trailing tags, control directives, inline code, or markdown links
     const tail = raw.slice(fromOffset, end);
     const holdbackPatterns = [
-      /(\{\{[^{}\r\n]{0,84}\}?|\{)$/,
+      /(\{\{[^{}\r\n]{0,104}\}?|\{)$/,
       /(\[\[(?:[^\]\r\n]{0,164}\]?)|\[)$/,
       /(\[\/?(?:att(?::[a-z]*)?|[a-z-]{1,20}))$/i,
       /(!?\[[^\]\r\n]{0,80}\]\([^)\r\n]{0,200})$/
@@ -3378,7 +3393,7 @@
 
   function trimBackDanglingRawTags(rawSegment) {
     // Keep trailing {{tag}} or [[...]] attached to the NEXT chunk instead of leaving it orphaned at chunk end
-    const m = rawSegment.match(/(?:[ \t]*(?:\{\{[^{}\r\n]{1,80}\}\}|\[\[\s*(?:(?:VOICE|HANDOFF)\s*:[^\]\r\n]{1,160}|\/?\s*say)\s*\]\])+[ \t]*)+$/i);
+    const m = rawSegment.match(/(?:[ \t]*(?:\{\{[^{}\r\n]{1,100}\}\}|\[\[\s*(?:(?:VOICE|HANDOFF)\s*:[^\]\r\n]{1,160}|\/?\s*say)\s*\]\])+[ \t]*)+$/i);
     if (m && m.index > 0) {
       return m.index;
     }
@@ -3412,7 +3427,7 @@
 
     // Track protected spans (code fences, inline code, {{...}}, [[...]], URLs)
     const protectedSpans = [];
-    const protRe = /```[\s\S]*?```|`[^`\n]+`|\{\{[^{}\r\n]{1,80}\}\}|\[\[[^\]\r\n]{1,160}\]\]|https?:\/\/\S+/g;
+    const protRe = /```[\s\S]*?```|`[^`\n]+`|\{\{[^{}\r\n]{1,100}\}\}|\[\[[^\]\r\n]{1,160}\]\]|https?:\/\/\S+/g;
     let pm;
     while ((pm = protRe.exec(rawSegment)) !== null) {
       protectedSpans.push([pm.index, pm.index + pm[0].length]);
@@ -3767,10 +3782,10 @@
       const tail = raw.slice(session.consumedOffset);
       const leadTrim = tail.trimStart();
       if (!leadTrim) return;
-      if (leadTrim.startsWith('{{') && !leadTrim.includes('}}') && leadTrim.length < 84) {
+      if (leadTrim.startsWith('{{') && !leadTrim.includes('}}') && leadTrim.length < 104) {
         return;
       }
-      const afterLeadTags = leadTrim.replace(/^(?:\{\{[^{}\r\n]{1,80}\}\}\s*)+/, '');
+      const afterLeadTags = leadTrim.replace(/^(?:\{\{[^{}\r\n]{1,100}\}\}\s*)+/, '');
       if (afterLeadTags.startsWith('[') && !afterLeadTags.includes(']]') && afterLeadTags.length < 180) {
         return;
       }
@@ -4206,6 +4221,17 @@
 
   function hasStagedFor(msgId = null) {
     return msgId ? stagedStreamSessions.has(msgId) : stagedStreamSessions.size > 0;
+  }
+
+  function invalidateMessageCache(msgId) {
+    if (!msgId) return;
+    ttsBufferedByMsgId.delete(msgId);
+    if (stagedStreamSessions.has(msgId)) {
+      abortStreamPlayback(msgId, 'retag');
+    }
+    if (state.ttsPlayingMsgId === msgId || state.ttsStreamingMsgId === msgId) {
+      stopActivePlayback('retag');
+    }
   }
 
   function findMessageById(msgId) {
@@ -5110,6 +5136,7 @@
     resolveVoiceName: resolveVoiceDisplayName,
     resolveVoiceApiId,
     ensureValidVoice: ensureValidVoiceForCurrentTts,
+    invalidateMessage: invalidateMessageCache,
     downloadAudio: downloadMessageAudio,
     getBufferedStatus: getMessageBufferedAudioStatus,
     getActiveSpeechMode,

@@ -10,7 +10,7 @@
     idbPut, persistSettings, saveNavState, persistChat, normalizeAiHistoryAccess, getActivePersona, getEffectiveAiHistoryAccess,
     getEffectiveUserProfile, normalizeTtsSpeechMode, getActiveSpeechMode,
     pruneUsageLog24h, recordUsageEntry, captureRateLimitHeaders,
-    getTtsTagMode, isVoiceTagPackActive, formatTagPackForLlm, buildVoiceSnapshot,
+    getTtsTagMode, isVoiceTagPackActive, formatTagPackForLlm, buildRetagSystemPrompt, buildVoiceSnapshot,
     formatUsd3, showToast, formatCompactTimestamp, formatAbsoluteChatDate, getActiveChat,
     createNewChatObject, sortChatsPinnedFirst,
     stripControlDirectives, extractDialogueOnlySpeech, stripTtsTagsOutsideCode, sanitizeTextForLlmHistory, parseResponseErrorText,
@@ -1967,7 +1967,7 @@
 
     return [
       `[client_note: tts_tag_pack=active; engine=${tagMode}]`,
-      'Wrap every TTS speech tag strictly in double curly braces {{tag}} (never [brackets], never (parentheses)).',
+      'Wrap every TTS speech tag strictly in double curly braces as {{STAGE: tag}} (never [brackets], never (parentheses)).',
       '[Dynamic Tag Pack]',
       formattedPack
     ].join('\n');
@@ -1993,7 +1993,7 @@
       '- Wrap your spoken reply strictly inside [[say]]...[[/say]] markers (anything outside [[say]]...[[/say]] is discarded from both chat and voice; the markers themselves are invisible to the user).'
     ];
     if (hasTagPack) {
-      lines.push('- Place Dynamic Tag Pack {{tag}} markers inline inside [[say]]...[[/say]] right before spoken phrases (e.g. [[say]]{{soft}}You are late again.[[/say]]).');
+      lines.push('- Place Dynamic Tag Pack {{STAGE: tag}} markers inline inside [[say]]...[[/say]] right before spoken phrases (e.g. [[say]]{{DROP: soft}}You are late again.[[/say]]).');
     }
     lines.push('- Never mention [[say]], [[/say]], or [client_note] to the user.');
     return lines.join('\n');
@@ -3771,9 +3771,9 @@
                 applyVoiceDirectiveIfPresent(roundAssistantText);
                 aiMsg.plainText = stripControlDirectives(stripAttControlTags(roundAssistantText, true), true);
                 const leadTrimRaw = roundAssistantText.trimStart();
-                const afterLeadTagsRaw = leadTrimRaw.replace(/^(?:\{\{[^{}\r\n]{1,80}\}\}\s*)+/, '');
+                const afterLeadTagsRaw = leadTrimRaw.replace(/^(?:\{\{[^{}\r\n]{1,100}\}\}\s*)+/, '');
                 const awaitingLeadVoiceDir = !voiceDirectiveApplied && (
-                  (leadTrimRaw.startsWith('{{') && !leadTrimRaw.includes('}}') && leadTrimRaw.length < 84) ||
+                  (leadTrimRaw.startsWith('{{') && !leadTrimRaw.includes('}}') && leadTrimRaw.length < 104) ||
                   afterLeadTagsRaw === '[' ||
                   (/^\[\[\s*(?:v(?:o(?:i(?:c(?:e(?::[^\]\r\n]{0,160})?)?)?)?)?)?$/i.test(afterLeadTagsRaw) && afterLeadTagsRaw.length < 180)
                 );
@@ -4090,6 +4090,233 @@
     }
   }
 
+  /* =========================================================================
+     ISOLATED SINGLE-MESSAGE TTS RETAGGING (VERBATIM TEXT PRESERVATION)
+     ========================================================================= */
+  function normalizeTextForVerbatimCheck(raw) {
+    const stripped = stripTtsTagsOutsideCode(String(raw || ''), false)
+      .replace(/\r\n/g, '\n')
+      .replace(/\u00A0/g, ' ');
+    const lines = stripped.split('\n').map((l) => l.replace(/[ \t]+/g, ' ').trim());
+    return lines.join('\n').replace(/\n{3,}/g, '\n\n').trim();
+  }
+
+  function unwrapAccidentalOuterFence(retagged, originalClean) {
+    const trimmed = String(retagged || '').trim();
+    if (!trimmed.startsWith('```') || originalClean.includes('```')) return trimmed;
+    const m = trimmed.match(/^```[^\n]*\n([\s\S]*?)\n?```$/);
+    return m ? m[1].trim() : trimmed;
+  }
+
+  let retagAbortController = null;
+
+  async function retagMessage(msgId, opts = null) {
+    if (state.micState !== 'idle') return { ok: false, reason: 'mic_active' };
+    if (state.generatingMsgId) {
+      showToast('Wait for current generation to finish');
+      return { ok: false, reason: 'generating' };
+    }
+    if (state.retaggingMsgId) {
+      if (retagAbortController) {
+        try { retagAbortController.abort(); } catch (_) {}
+      }
+      return { ok: false, reason: 'aborted' };
+    }
+
+    const chat = getActiveChat();
+    if (!chat || !Array.isArray(chat.messages)) {
+      showToast('No active chat');
+      return { ok: false, reason: 'no_chat' };
+    }
+    const msg = chat.messages.find((m) => m && m.id === msgId && m.role === 'assistant');
+    if (!msg || msg.isError || msg.liveThinking || !(msg.plainText || '').trim()) {
+      showToast('No assistant message selected');
+      return { ok: false, reason: 'no_msg' };
+    }
+
+    const originalClean = stripTtsTagsOutsideCode(
+      stripControlDirectives(stripAttControlTags(msg.plainText || '', false), false),
+      false
+    );
+    if (!originalClean) {
+      showToast('Message has no text to retag');
+      return { ok: false, reason: 'empty' };
+    }
+
+    const endpoint = buildChatApiEndpoint();
+    if (endpoint.error) {
+      showToast(formatErrorToastText(endpoint.error));
+      return { ok: false, reason: 'no_endpoint' };
+    }
+
+    const o = opts && typeof opts === 'object' ? opts : {};
+    const customPrompt = typeof o.systemPrompt === 'string' && o.systemPrompt.trim()
+      ? o.systemPrompt.trim()
+      : (typeof state.tagDebugPromptOverride === 'string' && state.tagDebugPromptOverride.trim()
+        ? state.tagDebugPromptOverride.trim()
+        : '');
+    const systemPrompt = customPrompt || buildRetagSystemPrompt(state.voiceDraft && state.voiceDraft.tagPack, state.ttsId);
+
+    const curModel = getCurrentModelObj();
+    const capturedModelId = curModel ? curModel.id : state.modelId;
+    const capturedModelLabel = curModel ? curModel.label : state.modelLabel;
+    const availableLevels = getAvailableThinkingLevels(curModel);
+    const usingFlex = state.provider === 'openrouter' && Boolean(curModel && curModel.supportsFlex) && Boolean(state.flexEnabled);
+
+    const reqBody = {
+      model: capturedModelId,
+      messages: [
+        { role: 'system', content: systemPrompt },
+        { role: 'user', content: originalClean }
+      ],
+      stream: false,
+      temperature: 0.35
+    };
+    if (endpoint.isOpenRouter) {
+      reqBody.usage = { include: true };
+    }
+    if (curModel && curModel.supportsReasoning) {
+      if (state.thinking === 'none' && availableLevels.some((l) => l.id === 'none')) {
+        reqBody.reasoning = { enabled: false };
+      } else if (state.thinking !== 'none') {
+        reqBody.reasoning = { effort: state.thinking };
+      }
+    }
+    if (usingFlex) {
+      reqBody.service_tier = 'flex';
+    }
+
+    const headers = {
+      'Content-Type': 'application/json',
+      Accept: 'application/json'
+    };
+    if (endpoint.apiKey) headers.Authorization = `Bearer ${endpoint.apiKey}`;
+    if (endpoint.isOpenRouter) {
+      headers['HTTP-Referer'] = window.location.origin || 'https://localhost';
+      headers['X-Title'] = 'OpenRouter PWA';
+    }
+
+    const ctrl = new AbortController();
+    retagAbortController = ctrl;
+    state.retaggingMsgId = msg.id;
+    if (APP.ui && typeof APP.ui.syncTagDebugPanel === 'function') {
+      APP.ui.syncTagDebugPanel();
+    }
+
+    try {
+      const resp = await fetch(endpoint.url, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify(reqBody),
+        signal: ctrl.signal
+      });
+      captureRateLimitHeaders(resp.headers, capturedModelId);
+
+      if (!resp.ok) {
+        const detail = await parseResponseErrorText(resp);
+        const errText = formatApiErrorForChat(resp.status, detail, usingFlex, capturedModelLabel);
+        showToast(formatErrorToastText(errText));
+        return { ok: false, reason: 'api_error', error: errText };
+      }
+
+      const data = await resp.json();
+      if (data && data.error) {
+        const errMsg = data.error.message || 'Retag error';
+        showToast(formatErrorToastText(errMsg));
+        return { ok: false, reason: 'api_error', error: errMsg };
+      }
+
+      const choice = data && data.choices && data.choices[0];
+      const msgObj = choice && choice.message;
+      let rawOut = '';
+      if (msgObj && typeof msgObj.content === 'string') {
+        rawOut = msgObj.content;
+      } else if (msgObj && Array.isArray(msgObj.content)) {
+        rawOut = msgObj.content
+          .filter((p) => p && p.type === 'text' && typeof p.text === 'string')
+          .map((p) => p.text)
+          .join('\n');
+      }
+
+      const cleanedOut = stripControlDirectives(
+        stripAttControlTags(unwrapAccidentalOuterFence(rawOut, originalClean), false),
+        false
+      ).trim();
+
+      if (!cleanedOut) {
+        showToast('Retag returned empty text');
+        return { ok: false, reason: 'empty_output' };
+      }
+
+      const usage = data && data.usage ? data.usage : null;
+      if (usage && curModel) {
+        const pTok = Number(usage.prompt_tokens) || 0;
+        const cTok = Number(usage.completion_tokens) || 0;
+        const totTok = Number(usage.total_tokens) || (pTok + cTok);
+        const { cachedTokens, cacheWriteTokens } = extractCachedTokensFromUsage(usage);
+        let retagCost = 0;
+        if (typeof usage.cost === 'number') {
+          retagCost = usage.cost;
+        } else if (curModel.pricing) {
+          retagCost = pTok * (curModel.pricing.prompt || 0) + cTok * (curModel.pricing.completion || 0);
+        }
+        recordUsageEntry({
+          type: 'chat',
+          modelId: capturedModelId,
+          modelLabel: `${capturedModelLabel} (retag)`,
+          tokens: totTok,
+          promptTokens: pTok,
+          completionTokens: cTok,
+          cachedTokens,
+          cacheWriteTokens,
+          cost: retagCost,
+          isFree: Boolean(curModel.isFree)
+        });
+        scheduleBalanceRefreshAfterRequest();
+      }
+
+      // Verbatim integrity check: ensure only TTS tags were added/changed and original prose is untouched
+      const normOrig = normalizeTextForVerbatimCheck(originalClean);
+      const normNext = normalizeTextForVerbatimCheck(cleanedOut);
+      if (normOrig !== normNext) {
+        showToast('Retag rejected: model altered original text');
+        return { ok: false, reason: 'text_altered' };
+      }
+
+      msg.plainText = cleanedOut;
+      if (APP.feed && typeof APP.feed.renderMarkdown === 'function') {
+        msg.html = APP.feed.renderMarkdown(cleanedOut, false, msg.id);
+      }
+      persistChat(chat);
+
+      if (APP.tts && typeof APP.tts.invalidateMessage === 'function') {
+        APP.tts.invalidateMessage(msg.id);
+      }
+
+      if (APP.feed && typeof APP.feed.refreshMessage === 'function') {
+        APP.feed.refreshMessage(msg.id);
+      } else if (APP.feed && typeof APP.feed.render === 'function') {
+        APP.feed.render(false);
+      }
+
+      showToast('Tags updated');
+      return { ok: true, msgId: msg.id, plainText: cleanedOut };
+    } catch (err) {
+      if (err && err.name === 'AbortError') {
+        showToast('Retag canceled');
+        return { ok: false, reason: 'aborted' };
+      }
+      showToast(formatErrorToastText(err && err.message ? err.message : 'Retag failed'));
+      return { ok: false, reason: 'network_error' };
+    } finally {
+      if (retagAbortController === ctrl) retagAbortController = null;
+      if (state.retaggingMsgId === msg.id) state.retaggingMsgId = null;
+      if (APP.ui && typeof APP.ui.syncTagDebugPanel === 'function') {
+        APP.ui.syncTagDebugPanel();
+      }
+    }
+  }
+
   sendBtn.addEventListener('click', handleSendOrStop);
 
   bus.on('usage:added', () => scheduleBalanceRefreshAfterRequest());
@@ -4104,6 +4331,7 @@
     submitEdit: submitInlineUserEdit,
     retryUser: retryFromUserMessage,
     retryAssistant: retryAssistantMessage,
+    retagMessage,
     getCurrentModel: getCurrentModelObj,
     getAvailableThinkingLevels,
     coerceThinking: coerceThinkingForModel,

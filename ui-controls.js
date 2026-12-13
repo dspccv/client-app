@@ -33,6 +33,7 @@
   const {
     persistSettings,
     getTtsProfile, getTtsTagMode, ttsModelSupportsTagPack, normalizeTagPack, parseStageTagsInput,
+    buildRetagSystemPrompt, patchTagPromptBlocks, getActiveChat, stripTtsTagsOutsideCode,
     clampTtsTemperature, clampTtsTopP, clampTtsTopK,
     normalizeTtsSeed, normalizeAiHistoryAccess, normalizePinMode, normalizePersonaVisual, normalizePersona, isPersonaDraftDirty,
     generatePersonaId, normalizePersonaMode, normalizeTtsSpeechMode, clampLoreTokenBudget, clampLoreStickyTurns,
@@ -66,6 +67,8 @@
   const historyPanelScrollEl = document.getElementById('historyPanelScroll');
   const chatPreviewPanelEl = document.getElementById('chatPreviewPanel');
   const chatPreviewInputEl = document.getElementById('chatPreviewInput');
+  const tagDebugPanelEl = document.getElementById('tagDebugPanel');
+  const tagDebugBodyEl = document.getElementById('tagDebugBody');
   const audioPanelFabCluster = document.getElementById('audioPanelFabCluster');
   const personaPanelFabCluster = document.getElementById('personaPanelFabCluster');
 
@@ -494,6 +497,7 @@
     const inPreviewPanel = Boolean(chatPreviewPanelEl && activeEl && chatPreviewPanelEl.contains(activeEl));
     const inHistoryDrawer = Boolean(historyDrawerEl && activeEl && historyDrawerEl.contains(activeEl));
     const inChatFeed = Boolean(chatFeed && activeEl && chatFeed.contains(activeEl));
+    const inTagDebugPanel = Boolean(tagDebugPanelEl && activeEl && tagDebugPanelEl.contains(activeEl));
 
     if (!inPreviewPanel) {
       resetPreviewPanelKeyboardLayout();
@@ -586,7 +590,14 @@
       if (personaPanelScrollEl) personaPanelScrollEl.style.paddingBottom = '';
       applyPanelsBounds(normalBottom, fullH);
 
-      if (inDrawer) {
+      if (inTagDebugPanel) {
+        cancelEditScrollAnim(true);
+        if (drawer) drawer.style.paddingBottom = '';
+        if (historyDrawerEl) historyDrawerEl.style.paddingBottom = '';
+        if (tagDebugBodyEl) {
+          scrollContainerToRevealEl(tagDebugBodyEl, activeEl, safeTop + 50, safeBottom);
+        }
+      } else if (inDrawer) {
         cancelEditScrollAnim(true);
         if (historyDrawerEl) historyDrawerEl.style.paddingBottom = '';
         drawer.style.paddingBottom = `${kbHeight + 24}px`;
@@ -1517,7 +1528,7 @@
     popoverBackdrop.style.zIndex = '';
     popoverMenu.classList.remove('open', 'drop-up', 'gemini-model-menu', 'selector-menu', 'info-popover');
     popoverBackdrop.classList.remove('visible');
-    document.querySelectorAll('.gemini-model-trigger.open, .panel-select-btn.open, .audio-preset-btn.open, .audio-select-btn.open, .media-mgr-tool-btn.open').forEach((el) => {
+    document.querySelectorAll('.gemini-model-trigger.open, .panel-select-btn.open, .audio-preset-btn.open, .audio-select-btn.open, .media-mgr-tool-btn.open, .tag-debug-dyn-btn.open').forEach((el) => {
       el.classList.remove('open');
     });
     document.querySelectorAll('.msg-icon-btn.info-open').forEach((el) => {
@@ -2299,7 +2310,8 @@
     }
 
     if (type === 'tagPackReactivity' || type === 'tagPackTransition' || type === 'tagPackFxRate') {
-      if (!ttsModelSupportsTagPack(state.ttsId) || !state.voiceDraft || state.voiceDraft.tagPackEnabled === false) {
+      const tp = normalizeTagPack(state.voiceDraft && state.voiceDraft.tagPack);
+      if (!ttsModelSupportsTagPack(state.ttsId) || !state.voiceDraft || state.voiceDraft.tagPackEnabled === false || tp.dynamicsEnabled === false) {
         closePopover();
         return;
       }
@@ -2308,7 +2320,6 @@
         : (type === 'tagPackTransition'
           ? { key: 'transition', options: TAG_PACK_TRANSITION_OPTIONS }
           : { key: 'fxRate', options: TAG_PACK_FX_RATE_OPTIONS });
-      const tp = normalizeTagPack(state.voiceDraft.tagPack);
       const curVal = tp[fieldMeta.key];
       anchorEl.classList.add('open');
       popoverMenu.classList.add('selector-menu');
@@ -2326,13 +2337,18 @@
       });
       html += '</div>';
       popoverMenu.innerHTML = html;
-      positionPopover(anchorEl, { align: 'right', dropUp: false, autoFlip: true, matchWidth: true });
+      const inDebug = Boolean(anchorEl && anchorEl.closest && anchorEl.closest('#tagDebugPanel'));
+      const popAlign = inDebug
+        ? (type === 'tagPackReactivity' ? 'left' : (type === 'tagPackTransition' ? 'center' : 'right'))
+        : 'right';
+      positionPopover(anchorEl, { align: popAlign, dropUp: false, autoFlip: true, fixedWidth: inDebug ? 256 : null, matchWidth: !inDebug });
 
       popoverMenu.querySelectorAll('[data-select-tp-opt]').forEach((btn) => {
         btn.addEventListener('click', () => {
           const nextTp = normalizeTagPack(state.voiceDraft.tagPack);
           nextTp[fieldMeta.key] = btn.dataset.selectTpOpt;
           state.voiceDraft.tagPack = normalizeTagPack(nextTp);
+          syncTagDebugPromptAfterPackChange();
           syncAudioPanelUI();
           persistSettings();
           closePopover();
@@ -2853,6 +2869,8 @@
   let tagPackEnabledToggleBtn = null;
   let tagPackEnabledValEl = null;
   let tagPackControlsWrapEl = null;
+  let tagPackDynamicsToggleBtn = null;
+  let tagPackDynamicsValEl = null;
   let tagPackReactivityRowEl = null;
   let tagPackReactivityBtnEl = null;
   let tagPackReactivityLabelEl = null;
@@ -3291,7 +3309,7 @@
     if (!stageMeta) return;
 
     const tp = normalizeTagPack(state.voiceDraft.tagPack);
-    if (stageId === 'fx' && tp.fxRate === 'off') return;
+    if (stageId === 'fx' && tp.dynamicsEnabled !== false && tp.fxRate === 'off') return;
 
     const currentVal = (tp.stages[stageId] && typeof tp.stages[stageId].tags === 'string')
       ? tp.stages[stageId].tags
@@ -3317,6 +3335,7 @@
       nextTp.stages[stageId].only = false;
     }
     state.voiceDraft.tagPack = normalizeTagPack(nextTp);
+    syncTagDebugPromptAfterPackChange();
     syncAudioPanelUI();
     persistSettings();
   }
@@ -4070,6 +4089,8 @@
     tagPackEnabledToggleBtn = document.getElementById('tagPackEnabledToggle');
     tagPackEnabledValEl = document.getElementById('tagPackEnabledVal');
     tagPackControlsWrapEl = document.getElementById('tagPackControlsWrap');
+    tagPackDynamicsToggleBtn = document.getElementById('tagPackDynamicsToggle');
+    tagPackDynamicsValEl = document.getElementById('tagPackDynamicsVal');
     tagPackReactivityRowEl = document.getElementById('tagPackReactivityRow');
     tagPackReactivityBtnEl = document.getElementById('tagPackReactivityBtn');
     tagPackReactivityLabelEl = document.getElementById('tagPackReactivityLabel');
@@ -4124,6 +4145,19 @@
         const nextOn = !(state.voiceDraft.tagPackEnabled !== false);
         state.voiceDraft.tagPackEnabled = nextOn;
         state.voiceDraft.tagPack = normalizeTagPack(state.voiceDraft.tagPack);
+        syncTagDebugPromptAfterPackChange();
+        syncAudioPanelUI();
+        persistSettings();
+      });
+    }
+
+    if (tagPackDynamicsToggleBtn) {
+      tagPackDynamicsToggleBtn.addEventListener('click', () => {
+        if (state.micState !== 'idle' || tagPackDynamicsToggleBtn.disabled) return;
+        const nextTp = normalizeTagPack(state.voiceDraft.tagPack);
+        nextTp.dynamicsEnabled = nextTp.dynamicsEnabled === false;
+        state.voiceDraft.tagPack = normalizeTagPack(nextTp);
+        syncTagDebugPromptAfterPackChange();
         syncAudioPanelUI();
         persistSettings();
       });
@@ -4141,6 +4175,7 @@
           if (!curStage || parseStageTagsInput(curStage.tags).mode !== 'custom') return;
           curStage.only = !Boolean(curStage.only);
           state.voiceDraft.tagPack = normalizeTagPack(nextTp);
+          syncTagDebugPromptAfterPackChange();
           syncAudioPanelUI();
           persistSettings();
         });
@@ -4721,9 +4756,19 @@
       tagPackControlsWrapEl.classList.toggle('is-disabled', !tpInteractive);
     }
 
-    setRowVisibilityAndLock(tagPackReactivityRowEl, [tagPackReactivityBtnEl], supportsReactivity, !tpInteractive);
-    setRowVisibilityAndLock(tagPackTransitionRowEl, [tagPackTransitionBtnEl], supportsTransition, !tpInteractive);
-    setRowVisibilityAndLock(tagPackFxRateRowEl, [tagPackFxRateBtnEl], supportsTagPack, !tpInteractive);
+    const dynOn = tp.dynamicsEnabled !== false;
+    const dynInteractive = tpInteractive && dynOn;
+    if (tagPackDynamicsToggleBtn) {
+      tagPackDynamicsToggleBtn.disabled = !tpInteractive;
+      if (!tpInteractive) tagPackDynamicsToggleBtn.setAttribute('aria-disabled', 'true');
+      else tagPackDynamicsToggleBtn.removeAttribute('aria-disabled');
+    }
+    setRowVisibilityAndLock(tagPackReactivityRowEl, [tagPackReactivityBtnEl], supportsReactivity, !dynInteractive);
+    setRowVisibilityAndLock(tagPackTransitionRowEl, [tagPackTransitionBtnEl], supportsTransition, !dynInteractive);
+    setRowVisibilityAndLock(tagPackFxRateRowEl, [tagPackFxRateBtnEl], supportsTagPack, !dynInteractive);
+    [tagPackReactivityRowEl, tagPackTransitionRowEl, tagPackFxRateRowEl].forEach((row) => {
+      if (row) row.classList.toggle('is-disabled', !dynInteractive);
+    });
 
     (TAG_PACK_STAGES || []).forEach((st) => {
       const els = tagPackStageEls[st.id];
@@ -4731,7 +4776,7 @@
       const stageData = tp.stages[st.id] || { tags: '', only: false };
       const parsedStage = parseStageTagsInput(stageData.tags);
       const hasCustom = parsedStage.mode === 'custom';
-      const fxMuted = st.id === 'fx' && tp.fxRate === 'off';
+      const fxMuted = st.id === 'fx' && dynOn && tp.fxRate === 'off';
       const stageInteractive = tpInteractive && supportsArcStages && !fxMuted;
       const onlyEnabled = stageInteractive && hasCustom;
 
@@ -4842,6 +4887,15 @@
     if (tagPackEnabledValEl) {
       tagPackEnabledValEl.textContent = tpOn ? 'On' : 'Off';
     }
+    const dynOn = tp.dynamicsEnabled !== false;
+    if (tagPackDynamicsToggleBtn) {
+      tagPackDynamicsToggleBtn.setAttribute('aria-checked', String(dynOn));
+      const pill = tagPackDynamicsToggleBtn.querySelector('.audio-toggle-btn');
+      if (pill) pill.classList.toggle('is-on', dynOn);
+    }
+    if (tagPackDynamicsValEl) {
+      tagPackDynamicsValEl.textContent = dynOn ? 'On' : 'Off';
+    }
     if (tagPackReactivityLabelEl) {
       tagPackReactivityLabelEl.textContent = getTagPackOptionLabel(TAG_PACK_REACTIVITY_OPTIONS, tp.reactivity, 'Natural');
     }
@@ -4894,6 +4948,7 @@
 
     syncTtsSamplingSlidersDisabledState();
     syncAudioDirtyBar();
+    syncTagDebugPanelUI();
 
     autoTtsBtn.classList.toggle('is-active', Boolean(state.autoTts));
     autoTtsBtn.setAttribute('aria-pressed', String(Boolean(state.autoTts)));
@@ -6827,12 +6882,422 @@
     }
   });
 
+  /* =========================================================================
+     4E. SYSTEM TTS TAG DEBUG PANEL (UNDER TOP HEADER ON MAIN SCREEN)
+     ========================================================================= */
+  let tagDebugBound = false;
+  let tdShowTagsBtn = null;
+  let tdRetagBtn = null;
+  let tdSpeakBtn = null;
+  let tdExpandBtn = null;
+  let tdCollapseEl = null;
+  let tdTargetLabelEl = null;
+  let tdVoiceLabelEl = null;
+  let tdDynamicsToggleBtn = null;
+  let tdDynamicsValEl = null;
+  let tdDynamicsGridEl = null;
+  let tdReactivityBtn = null;
+  let tdReactivityLabel = null;
+  let tdTransitionBtn = null;
+  let tdTransitionLabel = null;
+  let tdFxRateBtn = null;
+  let tdFxRateLabel = null;
+  let tdPromptBadgeEl = null;
+  let tdPromptResetBtn = null;
+  let tdPromptInputEl = null;
+  let tdStageEls = Object.create(null);
+
+  function getCompiledDebugSystemPrompt() {
+    if (typeof buildRetagSystemPrompt !== 'function') return '';
+    return buildRetagSystemPrompt(state.voiceDraft && state.voiceDraft.tagPack, state.ttsId);
+  }
+
+  function getEffectiveDebugSystemPrompt() {
+    if (typeof state.tagDebugPromptOverride === 'string' && state.tagDebugPromptOverride.trim()) {
+      return state.tagDebugPromptOverride.trim();
+    }
+    return getCompiledDebugSystemPrompt();
+  }
+
+  function syncTagDebugPromptAfterPackChange() {
+    if (typeof state.tagDebugPromptOverride === 'string' && state.tagDebugPromptOverride.trim()) {
+      if (typeof patchTagPromptBlocks === 'function') {
+        const patched = patchTagPromptBlocks(
+          state.tagDebugPromptOverride,
+          state.voiceDraft && state.voiceDraft.tagPack,
+          state.ttsId
+        );
+        if (patched) {
+          state.tagDebugPromptOverride = patched;
+        }
+      }
+    }
+  }
+
+  function resolveTagDebugTargetMessage() {
+    const chat = typeof getActiveChat === 'function' ? getActiveChat() : null;
+    if (!chat || !Array.isArray(chat.messages)) return null;
+    let targetId = state.tagDebugSelectedMsgId || null;
+    if (!targetId && APP.feed && typeof APP.feed.getCenteredAssistantMsgId === 'function') {
+      targetId = APP.feed.getCenteredAssistantMsgId();
+      state.tagDebugSelectedMsgId = targetId;
+    }
+    if (!targetId) return null;
+    const msg = chat.messages.find((m) => m && m.id === targetId && m.role === 'assistant');
+    if (!msg || msg.isError || msg.liveThinking || !(msg.plainText || '').trim()) return null;
+    return msg;
+  }
+
+  function ensureTagDebugPanelBindings() {
+    if (tagDebugBound || !tagDebugPanelEl) return;
+    tagDebugBound = true;
+
+    tdShowTagsBtn = document.getElementById('tagDebugShowTagsBtn');
+    tdRetagBtn = document.getElementById('tagDebugRetagBtn');
+    tdSpeakBtn = document.getElementById('tagDebugSpeakBtn');
+    tdExpandBtn = document.getElementById('tagDebugExpandBtn');
+    tdCollapseEl = document.getElementById('tagDebugCollapse');
+    tdTargetLabelEl = document.getElementById('tagDebugTargetLabel');
+    tdVoiceLabelEl = document.getElementById('tagDebugVoiceLabel');
+    tdDynamicsToggleBtn = document.getElementById('tagDebugDynamicsToggle');
+    tdDynamicsValEl = document.getElementById('tagDebugDynamicsVal');
+    tdDynamicsGridEl = document.getElementById('tagDebugDynamicsGrid');
+    tdReactivityBtn = document.getElementById('tagDebugReactivityBtn');
+    tdReactivityLabel = document.getElementById('tagDebugReactivityLabel');
+    tdTransitionBtn = document.getElementById('tagDebugTransitionBtn');
+    tdTransitionLabel = document.getElementById('tagDebugTransitionLabel');
+    tdFxRateBtn = document.getElementById('tagDebugFxRateBtn');
+    tdFxRateLabel = document.getElementById('tagDebugFxRateLabel');
+    tdPromptBadgeEl = document.getElementById('tagDebugPromptBadge');
+    tdPromptResetBtn = document.getElementById('tagDebugPromptResetBtn');
+    tdPromptInputEl = document.getElementById('tagDebugPromptInput');
+
+    tdStageEls = Object.create(null);
+    (TAG_PACK_STAGES || []).forEach((st) => {
+      tdStageEls[st.id] = {
+        row: document.getElementById(`tagDebugStageRow-${st.id}`),
+        input: document.getElementById(`tagDebugStageInput-${st.id}`),
+        onlyBtn: document.getElementById(`tagDebugStageOnly-${st.id}`)
+      };
+    });
+
+    if (tdShowTagsBtn) {
+      tdShowTagsBtn.addEventListener('click', () => {
+        if (state.micState !== 'idle') return;
+        state.tagDebugShowTags = !Boolean(state.tagDebugShowTags);
+        if (APP.feed && typeof APP.feed.syncTagDebugTarget === 'function') {
+          const hitId = APP.feed.syncTagDebugTarget({ forceRefresh: true, notify: true });
+          if (state.tagDebugShowTags && !hitId) {
+            showToast('No assistant message in view');
+          }
+        }
+        syncTagDebugPanelUI();
+      });
+    }
+
+    if (tdRetagBtn) {
+      tdRetagBtn.addEventListener('click', () => {
+        if (state.micState !== 'idle') return;
+        if (state.retaggingMsgId) {
+          if (APP.chat && typeof APP.chat.retagMessage === 'function') {
+            APP.chat.retagMessage(state.retaggingMsgId);
+          }
+          return;
+        }
+        if (APP.feed && typeof APP.feed.syncTagDebugTarget === 'function') {
+          APP.feed.syncTagDebugTarget({ notify: false });
+        }
+        const target = resolveTagDebugTargetMessage();
+        if (!target) {
+          showToast('No assistant message centered');
+          return;
+        }
+        if (APP.chat && typeof APP.chat.retagMessage === 'function') {
+          APP.chat.retagMessage(target.id, { systemPrompt: getEffectiveDebugSystemPrompt() });
+        }
+      });
+    }
+
+    if (tdSpeakBtn) {
+      tdSpeakBtn.addEventListener('click', () => {
+        if (state.micState !== 'idle') return;
+        // iOS Safari Audio Unlock MUST run synchronously inside tap handler before any await
+        if (APP.tts && typeof APP.tts.unlockSync === 'function') {
+          const curTarget = resolveTagDebugTargetMessage();
+          const alreadyPlayingThis = Boolean(curTarget && state.ttsPlayingMsgId === curTarget.id && !state.ttsPaused);
+          if (!alreadyPlayingThis) {
+            APP.tts.unlockSync(true);
+          }
+        }
+        if (APP.feed && typeof APP.feed.syncTagDebugTarget === 'function') {
+          APP.feed.syncTagDebugTarget({ notify: false });
+        }
+        const target = resolveTagDebugTargetMessage();
+        if (!target) {
+          showToast('No assistant message centered');
+          return;
+        }
+        if (APP.tts && typeof APP.tts.toggle === 'function') {
+          APP.tts.toggle(target.id, true);
+        }
+        syncTagDebugPanelUI();
+      });
+    }
+
+    if (tdExpandBtn && tdCollapseEl) {
+      tdExpandBtn.addEventListener('click', () => {
+        if (state.micState !== 'idle') return;
+        state.tagDebugExpanded = !Boolean(state.tagDebugExpanded);
+        persistSettings();
+        syncTagDebugPanelUI();
+        if (APP.feed && typeof APP.feed.syncTagDebugTarget === 'function') {
+          APP.feed.syncTagDebugTarget({ notify: false });
+        }
+      });
+    }
+
+    (TAG_PACK_STAGES || []).forEach((st) => {
+      const els = tdStageEls[st.id];
+      if (!els) return;
+
+      if (els.input) {
+        els.input.addEventListener('input', () => {
+          if (state.micState !== 'idle') return;
+          const nextTp = normalizeTagPack(state.voiceDraft && state.voiceDraft.tagPack);
+          const rawVal = els.input.value.replace(/\r\n/g, ' ').slice(0, 500);
+          const parsed = parseStageTagsInput(rawVal);
+          nextTp.stages[st.id].tags = parsed.mode === 'auto' ? '' : (parsed.mode === 'none' ? 'none' : rawVal.trim());
+          if (parsed.mode !== 'custom') {
+            nextTp.stages[st.id].only = false;
+          }
+          state.voiceDraft.tagPack = normalizeTagPack(nextTp);
+          syncTagDebugPromptAfterPackChange();
+          syncAudioPanelUI();
+          persistSettings();
+        });
+
+        els.input.addEventListener('blur', () => {
+          const tp = normalizeTagPack(state.voiceDraft && state.voiceDraft.tagPack);
+          const normStr = (tp.stages[st.id] && tp.stages[st.id].tags) ? tp.stages[st.id].tags.replace(/\s*\n+\s*/g, ', ') : '';
+          if (els.input.value !== normStr) els.input.value = normStr;
+        });
+      }
+
+      if (els.onlyBtn) {
+        els.onlyBtn.addEventListener('click', () => {
+          if (state.micState !== 'idle' || els.onlyBtn.disabled) return;
+          const nextTp = normalizeTagPack(state.voiceDraft && state.voiceDraft.tagPack);
+          const curStage = nextTp.stages[st.id];
+          if (!curStage || parseStageTagsInput(curStage.tags).mode !== 'custom') return;
+          curStage.only = !Boolean(curStage.only);
+          state.voiceDraft.tagPack = normalizeTagPack(nextTp);
+          syncTagDebugPromptAfterPackChange();
+          syncAudioPanelUI();
+          persistSettings();
+        });
+      }
+    });
+
+    if (tdDynamicsToggleBtn) {
+      tdDynamicsToggleBtn.addEventListener('click', () => {
+        if (state.micState !== 'idle' || tdDynamicsToggleBtn.disabled) return;
+        const nextTp = normalizeTagPack(state.voiceDraft && state.voiceDraft.tagPack);
+        nextTp.dynamicsEnabled = nextTp.dynamicsEnabled === false;
+        state.voiceDraft.tagPack = normalizeTagPack(nextTp);
+        syncTagDebugPromptAfterPackChange();
+        syncAudioPanelUI();
+        persistSettings();
+      });
+    }
+
+    if (tdPromptInputEl) {
+      tdPromptInputEl.addEventListener('input', () => {
+        if (state.micState !== 'idle') return;
+        const val = tdPromptInputEl.value;
+        const compiled = getCompiledDebugSystemPrompt();
+        if (val.trim() === compiled.trim()) {
+          state.tagDebugPromptOverride = '';
+        } else {
+          state.tagDebugPromptOverride = val;
+        }
+        syncTagDebugPanelUI();
+        persistSettings();
+      });
+    }
+
+    if (tdPromptResetBtn) {
+      tdPromptResetBtn.addEventListener('click', () => {
+        if (state.micState !== 'idle' || tdPromptResetBtn.disabled) return;
+        state.tagDebugPromptOverride = '';
+        if (tdPromptInputEl) {
+          tdPromptInputEl.value = getCompiledDebugSystemPrompt();
+        }
+        syncTagDebugPanelUI();
+        persistSettings(true);
+        showToast('Prompt reset to auto');
+      });
+    }
+  }
+
+  function syncTagDebugPanelUI() {
+    ensureTagDebugPanelBindings();
+    if (!tagDebugPanelEl) return;
+
+    const isMicLocked = state.micState !== 'idle';
+    const expanded = Boolean(state.tagDebugExpanded);
+    const showTags = Boolean(state.tagDebugShowTags);
+    const targetMsg = resolveTagDebugTargetMessage();
+    const hasTarget = Boolean(targetMsg);
+    const isRetagging = Boolean(state.retaggingMsgId);
+    const isSpeakingTarget = Boolean(targetMsg && state.ttsPlayingMsgId === targetMsg.id && !state.ttsPaused);
+    const isPausedTarget = Boolean(targetMsg && state.ttsPlayingMsgId === targetMsg.id && state.ttsPaused);
+
+    if (tdExpandBtn) {
+      tdExpandBtn.classList.toggle('open', expanded);
+      tdExpandBtn.setAttribute('aria-expanded', String(expanded));
+    }
+    if (tdCollapseEl) {
+      tdCollapseEl.classList.toggle('open', expanded);
+    }
+
+    if (tdShowTagsBtn) {
+      tdShowTagsBtn.classList.toggle('is-on', showTags);
+      tdShowTagsBtn.setAttribute('aria-checked', String(showTags));
+      tdShowTagsBtn.disabled = isMicLocked;
+      const sp = tdShowTagsBtn.querySelector('span');
+      if (sp) sp.textContent = showTags ? 'Hide Tags' : 'Show Tags';
+    }
+
+    if (tdRetagBtn) {
+      tdRetagBtn.classList.toggle('is-busy', isRetagging);
+      tdRetagBtn.disabled = isMicLocked || (!isRetagging && (!hasTarget || Boolean(state.generatingMsgId)));
+      const sp = tdRetagBtn.querySelector('span');
+      if (sp) sp.textContent = isRetagging ? 'Stop' : 'Retag';
+    }
+
+    if (tdSpeakBtn) {
+      tdSpeakBtn.classList.toggle('is-speaking', isSpeakingTarget);
+      tdSpeakBtn.classList.toggle('is-on', isPausedTarget);
+      tdSpeakBtn.disabled = isMicLocked || !hasTarget;
+      const sp = tdSpeakBtn.querySelector('span');
+      if (sp) sp.textContent = isSpeakingTarget ? 'Pause' : (isPausedTarget ? 'Resume' : 'Speak');
+    }
+
+    if (tdTargetLabelEl) {
+      if (targetMsg) {
+        const cleanPreview = (typeof stripTtsTagsOutsideCode === 'function'
+          ? stripTtsTagsOutsideCode(targetMsg.plainText || '', false)
+          : String(targetMsg.plainText || ''))
+          .replace(/\s+/g, ' ')
+          .trim();
+        const tagCount = ((targetMsg.plainText || '').match(/\{\{[^{}\r\n]{1,100}\}\}/g) || []).length;
+        const snippet = cleanPreview.length > 26 ? `${cleanPreview.slice(0, 25)}…` : (cleanPreview || 'Selected');
+        tdTargetLabelEl.innerHTML = `Target: <strong>${escapeHtml(snippet)}</strong> (${tagCount})`;
+      } else {
+        tdTargetLabelEl.textContent = 'Target: none';
+      }
+    }
+
+    if (tdVoiceLabelEl) {
+      const presetName = getPresetDisplayName(state.activeVoicePreset);
+      const tagMode = getTtsTagMode(state.ttsId);
+      tdVoiceLabelEl.textContent = `${presetName} · ${tagMode}`;
+    }
+
+    const tagMode = getTtsTagMode(state.ttsId);
+    const supportsTagPack = tagMode !== 'none';
+    const supportsArcStages = tagMode === 'fish' || tagMode === 'gemini' || tagMode === 'eleven';
+    const supportsReactivity = supportsArcStages || tagMode === 'mistral';
+    const supportsTransition = supportsArcStages;
+    const tpOn = Boolean(state.voiceDraft && state.voiceDraft.tagPackEnabled !== false);
+    const tp = normalizeTagPack(state.voiceDraft && state.voiceDraft.tagPack);
+    const tpInteractive = supportsTagPack && tpOn && !isMicLocked;
+    const dynOn = tp.dynamicsEnabled !== false;
+    const dynInteractive = tpInteractive && dynOn;
+
+    (TAG_PACK_STAGES || []).forEach((st) => {
+      const els = tdStageEls[st.id];
+      if (!els) return;
+      const stageData = tp.stages[st.id] || { tags: '', only: false };
+      const parsedStage = parseStageTagsInput(stageData.tags);
+      const hasCustom = parsedStage.mode === 'custom';
+      const fxMuted = st.id === 'fx' && dynOn && tp.fxRate === 'off';
+      const stageInteractive = tpInteractive && supportsArcStages && !fxMuted;
+
+      if (els.row) {
+        els.row.classList.toggle('is-muted', !stageInteractive);
+      }
+      if (els.input) {
+        els.input.disabled = !stageInteractive;
+        if (document.activeElement !== els.input) {
+          const nextVal = stageData.tags ? stageData.tags.replace(/\s*\n+\s*/g, ', ') : '';
+          if (els.input.value !== nextVal) els.input.value = nextVal;
+        }
+      }
+      if (els.onlyBtn) {
+        const onlyOn = hasCustom && Boolean(stageData.only);
+        els.onlyBtn.disabled = !(stageInteractive && hasCustom);
+        els.onlyBtn.classList.toggle('is-on', onlyOn);
+        els.onlyBtn.setAttribute('aria-pressed', String(onlyOn));
+      }
+    });
+
+    if (tdDynamicsToggleBtn) {
+      tdDynamicsToggleBtn.disabled = !tpInteractive;
+      tdDynamicsToggleBtn.setAttribute('aria-checked', String(dynOn));
+      const pill = tdDynamicsToggleBtn.querySelector('.audio-toggle-btn');
+      if (pill) pill.classList.toggle('is-on', dynOn);
+    }
+    if (tdDynamicsValEl) {
+      tdDynamicsValEl.textContent = dynOn ? 'On' : 'Off';
+    }
+    if (tdDynamicsGridEl) {
+      tdDynamicsGridEl.classList.toggle('is-disabled', !dynInteractive);
+    }
+    if (tdReactivityBtn) tdReactivityBtn.disabled = !(dynInteractive && supportsReactivity);
+    if (tdTransitionBtn) tdTransitionBtn.disabled = !(dynInteractive && supportsTransition);
+    if (tdFxRateBtn) tdFxRateBtn.disabled = !(dynInteractive && supportsTagPack);
+    if (tdReactivityLabel) {
+      tdReactivityLabel.textContent = getTagPackOptionLabel(TAG_PACK_REACTIVITY_OPTIONS, tp.reactivity, 'Natural');
+    }
+    if (tdTransitionLabel) {
+      tdTransitionLabel.textContent = getTagPackOptionLabel(TAG_PACK_TRANSITION_OPTIONS, tp.transition, 'Balanced');
+    }
+    if (tdFxRateLabel) {
+      tdFxRateLabel.textContent = getTagPackOptionLabel(TAG_PACK_FX_RATE_OPTIONS, tp.fxRate, 'Natural');
+    }
+
+    const isCustomPrompt = Boolean(typeof state.tagDebugPromptOverride === 'string' && state.tagDebugPromptOverride.trim());
+    if (tdPromptBadgeEl) {
+      tdPromptBadgeEl.textContent = isCustomPrompt ? 'Custom' : 'Auto';
+      tdPromptBadgeEl.classList.toggle('is-custom', isCustomPrompt);
+    }
+    if (tdPromptResetBtn) {
+      tdPromptResetBtn.disabled = !isCustomPrompt || isMicLocked;
+    }
+    if (tdPromptInputEl && document.activeElement !== tdPromptInputEl) {
+      const nextPrompt = isCustomPrompt ? state.tagDebugPromptOverride : getCompiledDebugSystemPrompt();
+      if (tdPromptInputEl.value !== nextPrompt) {
+        tdPromptInputEl.value = nextPrompt;
+      }
+    }
+  }
+
   bus.on('models:updated', () => {
     if (state.openPopover === 'model') renderModelDropdownContent();
     else if (state.openPopover === 'thinking') renderThinkingDropdownContent();
   });
   bus.on('lore:changed', () => {
     renderPersonaLoreList();
+  });
+  bus.on('tts:stopped', () => {
+    syncTagDebugPanelUI();
+  });
+  bus.on('tts:paused', () => {
+    syncTagDebugPanelUI();
+  });
+  bus.on('tts:ended', () => {
+    syncTagDebugPanelUI();
   });
   bus.on('mic:starting', () => {
     closeVoicePresetContextMenu();
@@ -6845,6 +7310,7 @@
   APP.ui = {
     syncHeader: syncHeaderUI,
     syncAudioPanel: syncAudioPanelUI,
+    syncTagDebugPanel: syncTagDebugPanelUI,
     syncTtsSamplingDisabled: syncTtsSamplingSlidersDisabledState,
     syncPersona: syncPersonaUI,
     selectVoicePreset: selectVoicePresetByKey,
