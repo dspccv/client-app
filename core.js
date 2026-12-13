@@ -932,6 +932,21 @@
     return 'all';
   }
 
+  function getActiveSpeechMode(overrideMode = null) {
+    if (typeof overrideMode === 'string' && overrideMode.trim()) {
+      return normalizeTtsSpeechMode(overrideMode);
+    }
+    const draft = state.personaDraft && typeof state.personaDraft === 'object' ? state.personaDraft : null;
+    if (draft && draft.ttsSpeechMode !== undefined) {
+      return normalizeTtsSpeechMode(draft.ttsSpeechMode);
+    }
+    const active = typeof getActivePersona === 'function' ? getActivePersona() : null;
+    if (active && active.ttsSpeechMode !== undefined) {
+      return normalizeTtsSpeechMode(active.ttsSpeechMode);
+    }
+    return 'all';
+  }
+
   function clampLoreTokenBudget(v) {
     const n = Number(v);
     if (!Number.isFinite(n)) return LORE_DEFAULTS.tokenBudget;
@@ -2836,6 +2851,15 @@
     return isVoiceTagPackActive(state.ttsId);
   }
 
+  const SPEAKABLE_CHAR_RE = /[A-Za-z0-9\u00C0-\u024F\u0400-\u04FF\u3040-\u30FF\u4E00-\u9FFF\uAC00-\uD7AF\u0600-\u06FF\u0590-\u05FF]/;
+  const SAY_OPEN_TAG_RE = /((?:\{\{[^{}\r\n]{1,80}\}\}[ \t]*){0,3})\[\[\s*say\s*\]\]/i;
+  const SAY_CLOSE_TAG_RE = /\[\[\s*\/\s*say\s*\]\]/i;
+  const SAY_BLOCK_EXTRACT_RE = /((?:\{\{[^{}\r\n]{1,80}\}\}[ \t]*){0,3})\[\[\s*say\s*\]\]([\s\S]*?)(?:\[\[\s*\/\s*say\s*\]\]|(?=\[\[\s*say\s*\]\])|$)/gi;
+
+  function hasSayOpenTag(raw) {
+    return Boolean(raw && SAY_OPEN_TAG_RE.test(String(raw)));
+  }
+
   function stripSayWrappers(text, hideIncompleteTail = false) {
     if (!text) return '';
     let s = String(text).replace(TTS_SAY_WRAPPER_RE, (match, offset, full) => {
@@ -2854,6 +2878,238 @@
       }
     }
     return s;
+  }
+
+  function unwrapOuterSpeechQuotes(segment) {
+    const s = String(segment || '').trim();
+    if (!s) return '';
+    const m = s.match(/^((?:\{\{[^{}\r\n]{1,80}\}\}[ \t]*)+)([\s\S]*)$/);
+    const prefix = m ? m[1] : '';
+    let body = (m ? m[2] : s).trim();
+    const pairs = [
+      ['"', '"'],
+      ['«', '»'],
+      ['“', '”'],
+      ['„', '“'],
+      ['„', '”']
+    ];
+    for (let i = 0; i < pairs.length; i++) {
+      const op = pairs[i][0];
+      const cl = pairs[i][1];
+      if (body.length >= 2 && body.startsWith(op) && body.endsWith(cl)) {
+        const inner = body.slice(1, -1).trim();
+        if (op === cl) {
+          const innerCount = (inner.match(/"/g) || []).length;
+          if (innerCount % 2 === 0 && !/["«“”»]\s+\S/.test(inner)) {
+            body = inner;
+            break;
+          }
+        } else if (!inner.includes(cl)) {
+          body = inner;
+          break;
+        }
+      }
+    }
+    return `${prefix}${body}`.trim();
+  }
+
+  function stripInlineDashAttribution(lineBody) {
+    const segs = String(lineBody || '').split(/[ \t]+[—–][ \t]+/);
+    if (segs.length <= 1) return String(lineBody || '').trim();
+    const spoken = [];
+    for (let i = 0; i < segs.length; i += 2) {
+      let part = segs[i].trim();
+      if (!part) continue;
+      const nextSpoken = (i + 2 < segs.length) ? segs[i + 2].trim() : '';
+      if (/[,;]$/.test(part)) {
+        if (!nextSpoken || /^(?:\{\{[^{}\r\n]{1,80}\}\}\s*)*[A-ZА-ЯЁ0-9]/.test(nextSpoken)) {
+          part = part.replace(/[,;]+$/, '.');
+        }
+      }
+      spoken.push(part);
+    }
+    return spoken.join(' ').trim();
+  }
+
+  function extractSayBlocks(raw, streaming = false) {
+    if (!raw) return '';
+    const src = String(raw);
+    const parts = [];
+    SAY_BLOCK_EXTRACT_RE.lastIndex = 0;
+    let m;
+    while ((m = SAY_BLOCK_EXTRACT_RE.exec(src)) !== null) {
+      const prefix = (m[1] || '').trim();
+      let inner = String(m[2] || '').replace(TTS_SAY_WRAPPER_RE, '');
+      if (streaming) {
+        inner = inner.replace(/(\[\[(?:\s*\/?\s*(?:s(?:a(?:y(?:\s*\]?)?)?)?)?)?|\[)$/i, '');
+      }
+      inner = unwrapOuterSpeechQuotes(inner.trim());
+      if (!inner) continue;
+      parts.push(prefix ? `${prefix} ${inner}` : inner);
+    }
+    return parts.join('\n\n');
+  }
+
+  function extractQuotedOrDashDialogue(raw) {
+    if (!raw) return null;
+    const s = String(raw);
+    const quoteRe = /((?:\{\{[^{}\r\n]{1,80}\}\}[ \t]*){0,3})(?:"([^"\n]{1,1200})"|«([^»\n]{1,1200})»|“([^”\n]{1,1200})”|„([^“”\n]{1,1200})[“”])/g;
+    const hits = [];
+    let hasStrongQuote = false;
+    let m;
+    while ((m = quoteRe.exec(s)) !== null) {
+      const tagPref = (m[1] || '').trim();
+      let inner = (m[2] || m[3] || m[4] || m[5] || '').trim();
+      if (!inner || !SPEAKABLE_CHAR_RE.test(inner)) continue;
+      if (/[ \t]+[—–][ \t]+/.test(inner)) {
+        inner = stripInlineDashAttribution(inner);
+      }
+      if (!inner || !SPEAKABLE_CHAR_RE.test(inner)) continue;
+      const plainInner = inner.replace(TTS_CONTAINER_RE, '').trim();
+      const words = plainInner ? plainInner.split(/\s+/).filter(Boolean) : [];
+      const endsPunct = /[.!?…,;:—–]$/.test(plainInner);
+      const startsCapMulti = words.length >= 2 && /^[A-ZА-ЯЁ0-9—–…]/.test(plainInner);
+      if (endsPunct || startsCapMulti || words.length >= 4) {
+        hasStrongQuote = true;
+      }
+      hits.push({
+        pos: m.index,
+        kind: 'quote',
+        text: tagPref ? `${tagPref} ${inner}` : inner
+      });
+    }
+
+    const dashHits = [];
+    const lines = s.split('\n');
+    let linePos = 0;
+    for (let i = 0; i < lines.length; i++) {
+      const rawLine = lines[i];
+      const t = rawLine.trim();
+      const dm = t.match(/^((?:\{\{[^{}\r\n]{1,80}\}\}[ \t]*){0,3})[—–][ \t]+(.+)$/);
+      if (dm) {
+        const pref = (dm[1] || '').trim();
+        const spoken = stripInlineDashAttribution(dm[2]);
+        if (spoken && SPEAKABLE_CHAR_RE.test(spoken)) {
+          dashHits.push({
+            pos: linePos,
+            kind: 'dash',
+            text: pref ? `${pref} ${spoken}` : spoken
+          });
+        }
+      }
+      linePos += rawLine.length + 1;
+    }
+
+    const useQuotes = hasStrongQuote && hits.length > 0 && (() => {
+      const outside = s.replace(quoteRe, ' ').replace(/\s+/g, ' ').trim();
+      return outside.length >= 6 || !outside;
+    })();
+    const useDashes = dashHits.length > 0;
+
+    if (!useQuotes && !useDashes) return null;
+    const combined = (useQuotes ? hits : []).concat(useDashes ? dashHits : []);
+    combined.sort((a, b) => a.pos - b.pos);
+    return combined.map((item) => item.text).join('\n\n');
+  }
+
+  function extractDialogueOnlySpeech(raw, opts = null) {
+    if (!raw) return '';
+    const streaming = Boolean(opts && opts.streaming);
+    let s = String(raw).replace(/\r\n/g, '\n');
+
+    // Priority 1: Ironclad [[say]]...[[/say]] whitelist — zero narration leakage
+    if (hasSayOpenTag(s)) {
+      return extractSayBlocks(s, streaming);
+    }
+
+    // Priority 2: Fallback cleaner for legacy messages, imported cards, or untagged replies
+    s = stripSayWrappers(s, streaming);
+
+    // 1. Remove bolded RP speaker prefixes at start of lines or directly before quoted speech
+    s = s.replace(/^[ \t]*\*\*[^*\n]{1,48}:\*\*[ \t]*/gm, '');
+    s = s.replace(/^[ \t]*\*\*[^*\n]{1,48}\*\*:[ \t]*/gm, '');
+    s = s.replace(/\*\*[^*\n]{1,48}:\*\*[ \t]*(?=["«“])/g, '');
+    s = s.replace(/\*\*[^*\n]{1,48}\*\*:[ \t]*(?=["«“])/g, '');
+
+    // 2. Protect **bold** and __bold__ spans so italic action stripping never breaks emphasized dialogue
+    const boldTokens = [];
+    s = s.replace(/\*\*([^*\n]+?)\*\*/g, (full) => {
+      const idx = boldTokens.length;
+      boldTokens.push(full);
+      return `@@DIALBOLD_${idx}@@`;
+    });
+    s = s.replace(/(^|[^A-Za-z0-9\u0400-\u04FF_])(__([^_\n]+?)__)(?=$|[^A-Za-z0-9\u0400-\u04FF_])/g, (_, pre, full) => {
+      const idx = boldTokens.length;
+      boldTokens.push(full);
+      return `${pre}@@DIALBOLD_${idx}@@`;
+    });
+
+    // 3. Strip single-asterisk (*action narration*, incl. multi-line inside one paragraph) and standalone underscore (_action narration_) blocks
+    s = s.replace(/\*([^\s*\n](?:(?!\n\n)[^*])*[^\s*\n]|[^\s*\n])\*/g, ' ');
+    s = s.replace(/(^|[^A-Za-z0-9\u0400-\u04FF_])_([^\s_\n](?:[^_\n]*[^\s_\n])?)_(?=$|[^A-Za-z0-9\u0400-\u04FF_])/g, '$1 ');
+
+    // 4. While streaming, hide any trailing unclosed *narration or _narration on the active paragraph so it never flickers on screen
+    if (streaming) {
+      const lastPara = s.lastIndexOf('\n\n');
+      const tailOff = lastPara !== -1 ? lastPara + 2 : 0;
+      let tail = s.slice(tailOff);
+      let openStar = -1;
+      for (let i = 0; i < tail.length; i++) {
+        if (tail[i] === '*') {
+          if (tail[i + 1] === '*') {
+            i += 1;
+            continue;
+          }
+          const lineStart = tail.lastIndexOf('\n', i) + 1;
+          const prefix = tail.slice(lineStart, i);
+          if (/^\s*$/.test(prefix) && tail[i + 1] === ' ') continue;
+          if (tail[i + 1] && !/\s/.test(tail[i + 1])) {
+            openStar = i;
+            break;
+          }
+        }
+      }
+      if (openStar !== -1 && (tail.length - openStar) < 900) {
+        s = s.slice(0, tailOff + openStar);
+      }
+
+      tail = s.slice(tailOff);
+      const uMatch = tail.match(/(?:^|[^A-Za-z0-9\u0400-\u04FF_])_(?=[^\s_])/);
+      if (uMatch && uMatch.index !== undefined) {
+        const cutPos = uMatch.index + (tail[uMatch.index] === '_' ? 0 : 1);
+        if ((tail.length - cutPos) < 900) {
+          s = s.slice(0, tailOff + cutPos);
+        }
+      }
+    }
+
+    // 5. Restore protected **bold** / __bold__ spans
+    s = s.replace(/@@DIALBOLD_(\d+)@@/g, (_, idx) => boldTokens[Number(idx)] || '');
+
+    // 6. If unasterisked narration wraps quoted or dash dialogue, extract strictly the spoken lines
+    const extracted = extractQuotedOrDashDialogue(s);
+    if (extracted !== null) {
+      return extracted;
+    }
+
+    // 7. Clean residual punctuation-only lines and unwrap outer matching quotes on pure speech lines
+    const paras = s.split(/\n{2,}/);
+    const outParas = [];
+    for (let pi = 0; pi < paras.length; pi++) {
+      const lines = paras[pi].split('\n');
+      const keptLines = [];
+      for (let li = 0; li < lines.length; li++) {
+        const trimmed = lines[li].replace(/[ \t]{2,}/g, ' ').trim();
+        if (!trimmed) continue;
+        const plainCheck = trimmed.replace(TTS_CONTAINER_RE, '').trim();
+        if (!SPEAKABLE_CHAR_RE.test(plainCheck)) continue;
+        keptLines.push(unwrapOuterSpeechQuotes(trimmed));
+      }
+      if (keptLines.length > 0) {
+        outParas.push(keptLines.join('\n'));
+      }
+    }
+    return outParas.join('\n\n');
   }
 
   function stripWhitelistedTtsTags(text, hideIncompleteTail = false) {
@@ -3740,7 +3996,8 @@
     FISH_S2_TAG_POOL, TAG_PACK_REACTIVITY_OPTIONS, TAG_PACK_TRANSITION_OPTIONS,
     TAG_PACK_FX_RATE_OPTIONS, TAG_PACK_STAGES, DEFAULT_TAG_PACK_GEMINI, DEFAULT_TAG_PACK_FISH,
     TTS_IR_EVENTS, TTS_IR_PAIRED, TTS_IR_ALL, TTS_LEGACY_TAGS,
-    TTS_IR_RE, TTS_STRIP_RE, TTS_CONTAINER_RE, TTS_ANY_TOKEN_RE, TTS_TAGS_SYSTEM_PROMPT, CONTROL_DIRECTIVE_RE, TTS_SAY_WRAPPER_RE
+    TTS_IR_RE, TTS_STRIP_RE, TTS_CONTAINER_RE, TTS_ANY_TOKEN_RE, TTS_TAGS_SYSTEM_PROMPT, CONTROL_DIRECTIVE_RE, TTS_SAY_WRAPPER_RE,
+    SPEAKABLE_CHAR_RE, SAY_OPEN_TAG_RE, SAY_CLOSE_TAG_RE
   };
 
   APP.bus = bus;
@@ -3758,7 +4015,7 @@
     clampTtsServerSpeed, clampTtsTemperature, clampTtsTopP, clampTtsTopK,
     normalizeTtsSeed, normalizeAiHistoryAccess, clampAutoBackupIntervalMin, clampAutoBackupMaxFiles,
     normalizePinMode, getPinDigitLength, normalizePinHash, hashPinCode, sha256BytesHex, isPinLockActive, syncPinLockCacheFlag,
-    generatePersonaId, normalizePersonaMode, normalizeTtsSpeechMode, clampLoreTokenBudget, clampLoreStickyTurns,
+    generatePersonaId, normalizePersonaMode, normalizeTtsSpeechMode, getActiveSpeechMode, clampLoreTokenBudget, clampLoreStickyTurns,
     normalizeUserProfile, getEffectiveUserProfile, normalizeAlternateGreetings, normalizeCardMeta, getPersonaLoreKey,
     normalizePersonaVisual, normalizePersona, isPersonaDraftDirty, getActivePersona, getPersonaAiHistoryAccess, getEffectiveAiHistoryAccess, clampDspBipolar20, clampDspCompressorPercent, normalizeVoiceSamples, normalizeVoicePreset, isVoiceDraftDirty,
     ttsModelSupportsSamplingParams, getActiveTtsSamplingParams, formatTtsSamplingKey, buildVoiceSnapshot,
@@ -3769,7 +4026,7 @@
     copyToClipboard, escapeHtml, pluralChats, pluralFolders, sortChatsPinnedFirst, sortFoldersPinnedFirst,
     setAudioSessionType, setPreservesPitch, getDecodeAudioContext, closeDecodeAudioContext,
     getSharedDecodeAudioCtx: () => sharedDecodeAudioCtx,
-    isVoiceTagPackActive, isPersonaTtsTagsActive, stripControlDirectives, stripSayWrappers, stripWhitelistedTtsTags, stripTtsTagsOutsideCode,
+    isVoiceTagPackActive, isPersonaTtsTagsActive, stripControlDirectives, hasSayOpenTag, stripSayWrappers, unwrapOuterSpeechQuotes, stripInlineDashAttribution, extractSayBlocks, extractQuotedOrDashDialogue, extractDialogueOnlySpeech, stripWhitelistedTtsTags, stripTtsTagsOutsideCode,
     sanitizeTextForLlmHistory, parseResponseErrorText
   };
 })(window.APP = window.APP || {});

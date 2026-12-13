@@ -8,17 +8,18 @@
     GEMINI_VOICES, GROK_FALLBACK_VOICES, MISTRAL_VOXTRAL3_FALLBACK_VOICES, MISTRAL_MINI_FALLBACK_VOICES, HEYGEN_FALLBACK_VOICES,
     ELEVENLABS_OPENROUTER_FALLBACK_VOICES, ELEVENLABS_BYOK_FALLBACK_VOICES,
     ICONS, FISH_S2_TAG_POOL,
-    TTS_IR_PAIRED, TTS_IR_RE, TTS_STRIP_RE, TTS_CONTAINER_RE, TTS_ANY_TOKEN_RE
+    TTS_IR_PAIRED, TTS_IR_RE, TTS_STRIP_RE, TTS_CONTAINER_RE, TTS_ANY_TOKEN_RE,
+    SPEAKABLE_CHAR_RE, SAY_OPEN_TAG_RE, SAY_CLOSE_TAG_RE
   } = cfg;
   const {
     idbGet, idbGetAll, idbPut, idbDeleteMany,
     recordUsageEntry, captureRateLimitHeaders,
     getTtsProfile, getTtsTagMode, parseTagPack, getTagPackSignature,
     clampDspBipolar20, clampDspCompressorPercent, getActiveTtsSamplingParams, formatTtsSamplingKey, buildVoiceSnapshot,
-    showToast, getActiveChat, getActivePersona, normalizeTtsSpeechMode,
+    showToast, getActiveChat, normalizeTtsSpeechMode, getActiveSpeechMode,
     setAudioSessionType, setPreservesPitch,
     getDecodeAudioContext, closeDecodeAudioContext, getSharedDecodeAudioCtx,
-    isVoiceTagPackActive, stripControlDirectives, stripSayWrappers, stripWhitelistedTtsTags, parseResponseErrorText
+    isVoiceTagPackActive, stripControlDirectives, hasSayOpenTag, stripSayWrappers, extractSayBlocks, extractDialogueOnlySpeech, stripWhitelistedTtsTags, parseResponseErrorText
   } = core;
 
   /* =========================================================================
@@ -1635,166 +1636,9 @@
     return s;
   }
 
-  const SPEAKABLE_CHAR_RE = /[A-Za-z0-9\u00C0-\u024F\u0400-\u04FF\u3040-\u30FF\u4E00-\u9FFF\uAC00-\uD7AF\u0600-\u06FF\u0590-\u05FF]/;
-
-  function getActiveSpeechMode(overrideMode = null) {
-    const norm = typeof normalizeTtsSpeechMode === 'function'
-      ? normalizeTtsSpeechMode
-      : ((v) => (v === 'dialogue_only' || v === 'summary_only' ? v : 'all'));
-    if (typeof overrideMode === 'string' && overrideMode.trim()) {
-      return norm(overrideMode);
-    }
-    const draft = state.personaDraft && typeof state.personaDraft === 'object' ? state.personaDraft : null;
-    if (draft && draft.ttsSpeechMode !== undefined) {
-      return norm(draft.ttsSpeechMode);
-    }
-    const active = typeof getActivePersona === 'function' ? getActivePersona() : null;
-    if (active && active.ttsSpeechMode !== undefined) {
-      return norm(active.ttsSpeechMode);
-    }
-    return 'all';
-  }
-
-  const SAY_OPEN_TAG_RE = /((?:\{\{[^{}\r\n]{1,80}\}\}[ \t]*){0,3})\[\[\s*say\s*\]\]/i;
-  const SAY_CLOSE_TAG_RE = /\[\[\s*\/\s*say\s*\]\]/i;
-  const SAY_BLOCK_EXTRACT_RE = /((?:\{\{[^{}\r\n]{1,80}\}\}[ \t]*){0,3})\[\[\s*say\s*\]\]([\s\S]*?)(?:\[\[\s*\/\s*say\s*\]\]|(?=\[\[\s*say\s*\]\])|$)/gi;
-
-  function hasSayOpenTag(raw) {
-    return Boolean(raw && SAY_OPEN_TAG_RE.test(String(raw)));
-  }
-
-  function stripInlineDashAttribution(lineBody) {
-    const segs = String(lineBody || '').split(/[ \t]+[—–][ \t]+/);
-    if (segs.length <= 1) return String(lineBody || '').trim();
-    const spoken = [];
-    for (let i = 0; i < segs.length; i += 2) {
-      let part = segs[i].trim();
-      if (!part) continue;
-      const nextSpoken = (i + 2 < segs.length) ? segs[i + 2].trim() : '';
-      if (/[,;]$/.test(part)) {
-        if (!nextSpoken) {
-          part = part.replace(/[,;]+$/, '.');
-        } else if (/^(?:\{\{[^{}\r\n]{1,80}\}\}\s*)*[A-ZА-ЯЁ0-9]/.test(nextSpoken)) {
-          part = part.replace(/[,;]+$/, '.');
-        }
-      }
-      spoken.push(part);
-    }
-    return spoken.join(' ').trim();
-  }
-
-  function extractSayBlocks(raw) {
-    if (!raw) return '';
-    const src = String(raw);
-    const parts = [];
-    SAY_BLOCK_EXTRACT_RE.lastIndex = 0;
-    let m;
-    while ((m = SAY_BLOCK_EXTRACT_RE.exec(src)) !== null) {
-      const prefix = (m[1] || '').trim();
-      const inner = String(m[2] || '').replace(/\[\[\s*\/?\s*say\s*\]\]/gi, '').trim();
-      if (!inner) continue;
-      parts.push(prefix ? `${prefix} ${inner}` : inner);
-    }
-    return parts.join('\n\n');
-  }
-
-  function extractQuotedOrDashDialogue(raw) {
-    if (!raw) return null;
-    const s = String(raw);
-    const quoteRe = /((?:\{\{[^{}\r\n]{1,80}\}\}[ \t]*){0,3})(?:"([^"\n]{1,1200})"|«([^»\n]{1,1200})»|“([^”\n]{1,1200})”|„([^“”\n]{1,1200})[“”])/g;
-    const quotedSpans = [];
-    let hasStrongQuote = false;
-    let m;
-    while ((m = quoteRe.exec(s)) !== null) {
-      const tagPref = (m[1] || '').trim();
-      let inner = (m[2] || m[3] || m[4] || m[5] || '').trim();
-      if (!inner || !SPEAKABLE_CHAR_RE.test(inner)) continue;
-      if (/[ \t]+[—–][ \t]+/.test(inner)) {
-        inner = stripInlineDashAttribution(inner);
-      }
-      if (!inner || !SPEAKABLE_CHAR_RE.test(inner)) continue;
-      const plainInner = inner.replace(/\{\{[^{}\r\n]{1,80}\}\}/g, '').trim();
-      const words = plainInner ? plainInner.split(/\s+/).filter(Boolean) : [];
-      const endsPunct = /[.!?…,;:—–]$/.test(plainInner);
-      const startsCapMulti = words.length >= 2 && /^[A-ZА-ЯЁ0-9—–…]/.test(plainInner);
-      if (endsPunct || startsCapMulti || words.length >= 4) {
-        hasStrongQuote = true;
-      }
-      quotedSpans.push(tagPref ? `${tagPref} ${inner}` : inner);
-    }
-
-    const dashLines = [];
-    const lines = s.split('\n');
-    for (let i = 0; i < lines.length; i++) {
-      const t = lines[i].trim();
-      const dm = t.match(/^((?:\{\{[^{}\r\n]{1,80}\}\}[ \t]*){0,3})[—–][ \t]+(.+)$/);
-      if (!dm) continue;
-      const pref = (dm[1] || '').trim();
-      const spoken = stripInlineDashAttribution(dm[2]);
-      if (spoken && SPEAKABLE_CHAR_RE.test(spoken)) {
-        dashLines.push(pref ? `${pref} ${spoken}` : spoken);
-      }
-    }
-
-    if (hasStrongQuote && quotedSpans.length > 0) {
-      const outside = s.replace(quoteRe, ' ').replace(/\s+/g, ' ').trim();
-      if (outside.length >= 8) {
-        return quotedSpans.join('\n\n');
-      }
-    }
-    if (dashLines.length > 0) {
-      return dashLines.join('\n\n');
-    }
-    return null;
-  }
-
   function stripDialogueNarration(raw) {
     if (!raw) return '';
-    let s = String(raw);
-
-    // Priority 1: Ironclad [[say]]...[[/say]] whitelist — zero narration leakage
-    if (hasSayOpenTag(s)) {
-      return extractSayBlocks(s);
-    }
-
-    // Priority 2: Smart fallback for legacy messages, imported greeting cards, or untagged replies
-    s = typeof stripSayWrappers === 'function'
-      ? stripSayWrappers(s, false)
-      : s.replace(/\[\[\s*\/?\s*say\s*\]\]/gi, '');
-
-    // 1. Remove bolded RP speaker prefixes at start of lines or directly before quoted speech
-    s = s.replace(/^[ \t]*\*\*[^*\n]{1,48}:\*\*[ \t]*/gm, '');
-    s = s.replace(/^[ \t]*\*\*[^*\n]{1,48}\*\*:[ \t]*/gm, '');
-    s = s.replace(/\*\*[^*\n]{1,48}:\*\*[ \t]*(?=["«“])/g, '');
-    s = s.replace(/\*\*[^*\n]{1,48}\*\*:[ \t]*(?=["«“])/g, '');
-
-    // 2. Protect **bold** and __bold__ spans so italic action stripping never breaks emphasized dialogue
-    const boldTokens = [];
-    s = s.replace(/\*\*([^*\n]+?)\*\*/g, (_, inner) => {
-      const idx = boldTokens.length;
-      boldTokens.push(inner);
-      return `@@TTSBOLD_${idx}@@`;
-    });
-    s = s.replace(/(^|[^A-Za-z0-9\u0400-\u04FF_])__([^_\n]+?)__(?=$|[^A-Za-z0-9\u0400-\u04FF_])/g, (_, pre, inner) => {
-      const idx = boldTokens.length;
-      boldTokens.push(inner);
-      return `${pre}@@TTSBOLD_${idx}@@`;
-    });
-
-    // 3. Strip single-asterisk (*action narration*, incl. multi-line inside one paragraph) and standalone underscore (_action narration_) blocks
-    s = s.replace(/\*([^\s*\n](?:(?!\n\n)[^*])*[^\s*\n]|[^\s*\n])\*/g, ' ');
-    s = s.replace(/(^|[^A-Za-z0-9\u0400-\u04FF_])_([^\s_\n](?:[^_\n]*[^\s_\n])?)_(?=$|[^A-Za-z0-9\u0400-\u04FF_])/g, '$1 ');
-
-    // 4. Restore protected bold spans that survived outside stripped narration
-    s = s.replace(/@@TTSBOLD_(\d+)@@/g, (_, idx) => boldTokens[Number(idx)] || '');
-
-    // 5. If unasterisked narration wraps quoted or dash dialogue, extract strictly the spoken lines
-    const extractedDialogue = extractQuotedOrDashDialogue(s);
-    if (extractedDialogue !== null) {
-      return extractedDialogue;
-    }
-
-    return s;
+    return extractDialogueOnlySpeech(raw, { streaming: false });
   }
 
   function stripWorkspaceStructuralBlocks(raw) {
@@ -3781,7 +3625,7 @@
     const snap = session.snapshot;
 
     const emitCleanedSpeech = (rawSpeech, allowFullChunkSplit = false) => {
-      const cleaned = cleanTextForTts(rawSpeech, ttsId, snap, 'all');
+      const cleaned = cleanTextForTts(rawSpeech, ttsId, snap, 'dialogue_only');
       if (!cleaned) return;
       if (allowFullChunkSplit && session.chunks.length === 0) {
         const pieces = chunkTextForTts(cleaned, ttsId, snap);
@@ -3894,11 +3738,11 @@
       }
 
       // Still streaming inside a long [[say]] monologue — emit completed sentences immediately
-      const safeEnd = findSafeStreamingScanEnd(raw, session.consumedOffset, 'all');
+      const safeEnd = findSafeStreamingScanEnd(raw, session.consumedOffset, 'dialogue_only');
       if (safeEnd <= session.consumedOffset) break;
 
       const segment = raw.slice(session.consumedOffset, safeEnd);
-      const cutRel = findNextStreamingCut(segment, ttsId, snap, session.chunks.length === 0, 'all');
+      const cutRel = findNextStreamingCut(segment, ttsId, snap, session.chunks.length === 0, 'dialogue_only');
       if (cutRel <= 0) break;
 
       let cutRaw = segment.slice(0, cutRel);

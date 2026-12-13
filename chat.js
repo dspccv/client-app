@@ -8,12 +8,12 @@
   } = cfg;
   const {
     idbPut, persistSettings, saveNavState, persistChat, normalizeAiHistoryAccess, getActivePersona, getEffectiveAiHistoryAccess,
-    getEffectiveUserProfile, normalizeTtsSpeechMode,
+    getEffectiveUserProfile, normalizeTtsSpeechMode, getActiveSpeechMode,
     pruneUsageLog24h, recordUsageEntry, captureRateLimitHeaders,
     getTtsTagMode, isVoiceTagPackActive, formatTagPackForLlm, buildVoiceSnapshot,
     formatUsd3, showToast, formatCompactTimestamp, formatAbsoluteChatDate, getActiveChat,
     createNewChatObject, sortChatsPinnedFirst,
-    stripControlDirectives, stripTtsTagsOutsideCode, sanitizeTextForLlmHistory, parseResponseErrorText,
+    stripControlDirectives, extractDialogueOnlySpeech, stripTtsTagsOutsideCode, sanitizeTextForLlmHistory, parseResponseErrorText,
     escapeHtml
   } = core;
 
@@ -801,14 +801,18 @@
       const idx = chat.messages.findIndex((m) => m.id === msgId);
       if (idx !== -1) {
         const msg = chat.messages[idx];
+        let cleanedStopText = stripControlDirectives(stripAttControlTags(msg.plainText || '', false), false);
+        if (cleanedStopText && typeof getActiveSpeechMode === 'function' && getActiveSpeechMode() === 'dialogue_only') {
+          cleanedStopText = extractDialogueOnlySpeech(cleanedStopText, { streaming: false });
+        }
         const hasContent = Boolean(
-          (msg.plainText && msg.plainText.trim().length > 0) ||
+          (cleanedStopText && cleanedStopText.trim().length > 0) ||
           (Array.isArray(msg.images) && msg.images.length > 0)
         );
         msg.liveThinking = null;
         msg.streaming = false;
         if (hasContent) {
-          msg.plainText = stripControlDirectives(stripAttControlTags(msg.plainText, false), false);
+          msg.plainText = cleanedStopText;
           msg.html = APP.feed.renderMarkdown(msg.plainText, false);
           persistChat(chat);
           if (abortedHandoff) {
@@ -1969,7 +1973,7 @@
     ].join('\n');
   }
 
-  // Ephemeral per-turn Dialogue-Only ironclad [[say]]...[[/say]] markup cue (strictly in Zone 3 so toggling TTS Speech Filter never busts KV-cache)
+  // Ephemeral per-turn Dialogue-Only cue (strictly in Zone 3 so toggling Speech Filter never busts Zone 1 KV-cache)
   function buildEphemeralSpeechModeCue(personaObj = null, voiceSnapshot = null) {
     const speechMode = personaObj && typeof normalizeTtsSpeechMode === 'function'
       ? normalizeTtsSpeechMode(personaObj.ttsSpeechMode)
@@ -1981,16 +1985,15 @@
     const hasTagPack = isVoiceTagPackActive(ttsId, draftLike) && getTtsTagMode(ttsId) !== 'none';
 
     const lines = [
-      '[client_note: tts_speech_mode=dialogue_only]',
-      'HYBRID VOICE MARKUP (MANDATORY):',
-      '- Write normally in character in the chat (scene descriptions, actions, and narration are welcome in text).',
-      '- Wrap EVERY spoken utterance said aloud by the character strictly inside [[say]]...[[/say]] markers.',
-      '- Keep ALL scene descriptions, actions, thoughts, and dialogue attributions ("she said", "он усмехнулся") STRICTLY OUTSIDE [[say]]...[[/say]].',
-      '- If an attribution interrupts a spoken line, close [[/say]] before the attribution and open a new [[say]] after it (e.g. [[say]]"Wait,"[[/say]] she muttered, [[say]]"listen."[[/say]]).',
-      '- Only text inside [[say]]...[[/say]] is sent to the voice engine; the [[say]] and [[/say]] markers are automatically stripped from the visible chat.'
+      '[client_note: speech_filter=dialogue_only]',
+      'STRICT DIALOGUE-ONLY MODE (OVERRIDES ANY NARRATION OR RP FORMATTING RULES ABOVE):',
+      '- Output ONLY the character\'s direct spoken words in first person, as live speech.',
+      '- STRICTLY FORBIDDEN: scene/environment descriptions, physical actions, *asterisk* or _underscore_ emotes, internal thoughts/monologues, stage directions, speaker name prefixes, and dialogue attributions ("she said", "он усмехнулся").',
+      '- Do NOT wrap your speech in quotation marks ("...", «...»); speak directly.',
+      '- Wrap your spoken reply strictly inside [[say]]...[[/say]] markers (anything outside [[say]]...[[/say]] is discarded from both chat and voice; the markers themselves are invisible to the user).'
     ];
     if (hasTagPack) {
-      lines.push('- Apply Dynamic Tag Pack {{tag}} markers ONLY to spoken sentences inside [[say]]...[[/say]] (e.g. [[say]]{{soft}}"You are late again."[[/say]]); never place {{tag}} in silent narration outside [[say]].');
+      lines.push('- Place Dynamic Tag Pack {{tag}} markers inline inside [[say]]...[[/say]] right before spoken phrases (e.g. [[say]]{{soft}}You are late again.[[/say]]).');
     }
     lines.push('- Never mention [[say]], [[/say]], or [client_note] to the user.');
     return lines.join('\n');
@@ -2318,6 +2321,11 @@
       }
     }
 
+    const activeSpeechModeForBuild = activePersona && typeof normalizeTtsSpeechMode === 'function'
+      ? normalizeTtsSpeechMode(activePersona.ttsSpeechMode)
+      : 'all';
+    const isDialogueOnlyBuild = activeSpeechModeForBuild === 'dialogue_only';
+
     // Synthetic mes_example turns live at the start of Zone 2 (before first_mes / chat history):
     // stays 100% cache-locked on Turns 1..N and dissolves naturally once Rolling Summary compacts early history.
     if (!summaryApplied && !isHandoffEntrance && activePersona && activePersona.mesExample && APP.lore && typeof APP.lore.parseMesExamples === 'function') {
@@ -2325,7 +2333,11 @@
       for (let ei = 0; ei < exampleTurns.length; ei++) {
         const ex = exampleTurns[ei];
         if (!ex || !ex.content) continue;
-        const cleanEx = sanitizeTextForLlmHistory(ex.content);
+        let cleanEx = sanitizeTextForLlmHistory(ex.content);
+        if (isDialogueOnlyBuild && ex.role === 'assistant' && cleanEx) {
+          const onlySpeechEx = extractDialogueOnlySpeech(cleanEx, { streaming: false });
+          if (onlySpeechEx) cleanEx = onlySpeechEx;
+        }
         if (cleanEx) {
           out.push({ role: ex.role === 'assistant' ? 'assistant' : 'user', content: cleanEx });
         }
@@ -2432,7 +2444,12 @@
         }
       } else if (m.role === 'assistant') {
         // Always strip TTS tags from historical assistant turns so switching voice/Tag Pack never busts cache or leaks old tags
-        const txt = stripTtsTagsOutsideCode(stripAttControlTags(extractStrictPlainText(m.plainText), false), false);
+        let rawHist = stripAttControlTags(extractStrictPlainText(m.plainText), false);
+        if (isDialogueOnlyBuild && rawHist) {
+          const onlySpeechHist = extractDialogueOnlySpeech(rawHist, { streaming: false });
+          if (onlySpeechHist) rawHist = onlySpeechHist;
+        }
+        const txt = stripTtsTagsOutsideCode(rawHist, false);
         if (txt) {
           const spk = typeof m.personaName === 'string' ? m.personaName.trim() : '';
           const content = (annotateSpeakers && spk) ? `[${spk}]\n${txt}` : txt;
@@ -3548,12 +3565,15 @@
 
     const finalizeResponseWithTools = (callsList) => {
       applyVoiceDirectiveIfPresent(rawAssistantText);
-      const cleanVisible = stripControlDirectives(stripAttControlTags(rawAssistantText, false), false);
+      const rawClean = stripControlDirectives(stripAttControlTags(rawAssistantText, false), false);
+      const cleanVisible = activeSpeechMode === 'dialogue_only'
+        ? extractDialogueOnlySpeech(rawClean, { streaming: false })
+        : rawClean;
       const workspaceCalls = (Array.isArray(callsList) ? callsList : collectSortedToolCalls())
         .filter((tc) => tc && tc.name !== 'read_lore_nodes');
 
       if (workspaceCalls.length === 0) {
-        return { text: cleanVisible, usedToolCalls: false };
+        return { text: cleanVisible, rawTextForTts: rawClean, usedToolCalls: false };
       }
 
       const toolReplies = [];
@@ -3567,7 +3587,8 @@
       });
 
       const merged = [cleanVisible, toolReplies.join('\n')].filter(Boolean).join('\n\n').trim();
-      return { text: merged, usedToolCalls: true };
+      const mergedForTts = [rawClean, toolReplies.join('\n')].filter(Boolean).join('\n\n').trim();
+      return { text: merged, rawTextForTts: mergedForTts, usedToolCalls: true };
     };
 
     const triggerShadowPrefetch = () => {
@@ -3877,9 +3898,12 @@
         clearResolvedAttachments(resolvedAttMap, requestBody);
 
         if (streamError) {
-          const partialClean = stripControlDirectives(stripAttControlTags(rawAssistantText, false), false);
+          const partialRaw = stripControlDirectives(stripAttControlTags(rawAssistantText, false), false);
+          const partialClean = activeSpeechMode === 'dialogue_only'
+            ? extractDialogueOnlySpeech(partialRaw, { streaming: false })
+            : partialRaw;
           if (partialClean) {
-            finalizeTtsStreamEnd(partialClean);
+            finalizeTtsStreamEnd(partialRaw);
             aiMsg.plainText = `${partialClean}\n\n[${formatApiErrorForChat(streamError.code, streamError.message, usingFlex, capturedModelLabel)}]`;
             aiMsg.liveThinking = null;
             aiMsg.streaming = false;
@@ -3890,7 +3914,7 @@
             failCompletion(formatApiErrorForChat(streamError.code, streamError.message, usingFlex, capturedModelLabel));
           }
         } else {
-          const { text: finalText, usedToolCalls } = finalizeResponseWithTools(allRoundCalls);
+          const { text: finalText, rawTextForTts, usedToolCalls } = finalizeResponseWithTools(allRoundCalls);
           const handoffInfo = detectPendingHandoff(rawAssistantText);
           aiMsg.liveThinking = null;
           aiMsg.streaming = false;
@@ -3902,7 +3926,10 @@
               finalizeTtsStreamAbort('handoff_empty');
               pendingNextHandoff = Object.assign({ prevMsgId: null }, handoffInfo);
             } else {
-              failCompletion('Model returned an empty response.');
+              const emptyReason = activeSpeechMode === 'dialogue_only' && rawTextForTts
+                ? 'Response contained no character speech (Speech Filter: Dialogue only).'
+                : 'Model returned an empty response.';
+              failCompletion(emptyReason);
             }
           } else {
             aiMsg.plainText = finalText;
@@ -3911,7 +3938,7 @@
             await persistInlineAiImagesToMedia(aiMsg);
             persistChat(chat);
             commitAttachmentsAfterTurn(chat, turnPlan, rawAssistantText, usedToolCalls);
-            finalizeTtsStreamEnd(finalText);
+            finalizeTtsStreamEnd(rawTextForTts);
             triggerShadowPrefetch();
             if (handoffInfo) {
               pendingNextHandoff = Object.assign({ prevMsgId: aiId }, handoffInfo);

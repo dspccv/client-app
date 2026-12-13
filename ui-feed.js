@@ -6,7 +6,7 @@
   const { ICONS } = cfg;
   const {
     persistChat, recordChatScrollPosition, showToast, getActiveChat, copyToClipboard, escapeHtml,
-    formatCompactTimestamp, stripWhitelistedTtsTags, stripTtsTagsOutsideCode
+    formatCompactTimestamp, getActiveSpeechMode, extractDialogueOnlySpeech, stripWhitelistedTtsTags, stripTtsTagsOutsideCode
   } = core;
 
   const THINKING_SPINNER_HTML =
@@ -22,6 +22,21 @@
 
   function isNoteMessage(msg) {
     return Boolean(msg && msg.role === 'user' && msg.kind === 'note');
+  }
+
+  function isDialogueOnlyDisplay() {
+    return typeof getActiveSpeechMode === 'function' && getActiveSpeechMode() === 'dialogue_only';
+  }
+
+  function resolveAssistantDisplayText(rawText, isStreaming = false) {
+    if (!rawText) return '';
+    const raw = String(rawText);
+    if (isDialogueOnlyDisplay()) {
+      return typeof extractDialogueOnlySpeech === 'function'
+        ? extractDialogueOnlySpeech(raw, { streaming: Boolean(isStreaming) })
+        : raw;
+    }
+    return raw;
   }
 
   function copyWithTrack(text) {
@@ -2510,7 +2525,8 @@
       if (msg.isError && msg.html) {
         aiContent.innerHTML = msg.html;
       } else {
-        aiContent.innerHTML = renderMarkdownToHtml(msg.plainText || '', Boolean(msg.streaming), msg.id);
+        const displayText = resolveAssistantDisplayText(msg.plainText || '', Boolean(msg.streaming));
+        aiContent.innerHTML = renderMarkdownToHtml(displayText, Boolean(msg.streaming), msg.id);
       }
 
       if (Array.isArray(msg.images) && msg.images.length > 0) {
@@ -3268,19 +3284,21 @@
           const aiCollapsible = document.createElement('div');
           aiCollapsible.className = `msg-collapsible ai-collapsible${msg.collapsed ? ' is-collapsed' : ''}`;
 
-          if (msg.plainText || msg.html || msg.streaming) {
+          const displayPlain = msg.isError ? (msg.plainText || '') : resolveAssistantDisplayText(msg.plainText || '', Boolean(msg.streaming));
+          const useDialogueDisplay = !msg.isError && isDialogueOnlyDisplay();
+          if (displayPlain || (!useDialogueDisplay && msg.html) || msg.streaming || (msg.isError && msg.html)) {
             const aiContent = document.createElement('div');
             aiContent.className = 'msg-body ai-content';
             if (msg.isError && msg.html) {
               aiContent.innerHTML = msg.html;
             } else if (msg.streaming) {
-              aiContent.innerHTML = renderMarkdownToHtml(msg.plainText || '', true, msg.id);
-            } else if (msg.plainText && (String(msg.id || '').startsWith('a-') || !msg.html)) {
-              aiContent.innerHTML = renderMarkdownToHtml(msg.plainText, false, msg.id);
-            } else if (msg.html) {
+              aiContent.innerHTML = renderMarkdownToHtml(displayPlain, true, msg.id);
+            } else if (displayPlain && (useDialogueDisplay || String(msg.id || '').startsWith('a-') || !msg.html)) {
+              aiContent.innerHTML = renderMarkdownToHtml(displayPlain, false, msg.id);
+            } else if (!useDialogueDisplay && msg.html) {
               aiContent.innerHTML = msg.html;
             } else {
-              aiContent.innerHTML = renderMarkdownToHtml(msg.plainText || '', false, msg.id);
+              aiContent.innerHTML = renderMarkdownToHtml(displayPlain, false, msg.id);
             }
             aiCollapsible.appendChild(aiContent);
           }
@@ -3345,7 +3363,7 @@
         if (state.micState !== 'idle') return;
         let raw = msg.role === 'user' ? msg.text : (msg.plainText || '');
         if (msg.role === 'assistant') {
-          raw = stripTtsTagsOutsideCode(raw, false);
+          raw = stripTtsTagsOutsideCode(resolveAssistantDisplayText(raw, false), false);
         }
         copyWithTrack(raw);
         copyBtn.innerHTML = ICONS.check;
@@ -4661,19 +4679,21 @@
           `;
           block.appendChild(liveRow);
         } else {
-          if (msg.plainText || msg.html || msg.streaming) {
+          const displayPlain = msg.isError ? (msg.plainText || '') : resolveAssistantDisplayText(msg.plainText || '', Boolean(msg.streaming));
+          const useDialogueDisplay = !msg.isError && isDialogueOnlyDisplay();
+          if (displayPlain || (!useDialogueDisplay && msg.html) || msg.streaming || (msg.isError && msg.html)) {
             const aiContent = document.createElement('div');
             aiContent.className = 'msg-body ai-content';
             if (msg.isError && msg.html) {
               aiContent.innerHTML = msg.html;
             } else if (msg.streaming) {
-              aiContent.innerHTML = renderMarkdownToHtml(msg.plainText || '', true, msg.id);
-            } else if (msg.plainText && (String(msg.id || '').startsWith('a-') || !msg.html)) {
-              aiContent.innerHTML = renderMarkdownToHtml(msg.plainText, false, msg.id);
-            } else if (msg.html) {
+              aiContent.innerHTML = renderMarkdownToHtml(displayPlain, true, msg.id);
+            } else if (displayPlain && (useDialogueDisplay || String(msg.id || '').startsWith('a-') || !msg.html)) {
+              aiContent.innerHTML = renderMarkdownToHtml(displayPlain, false, msg.id);
+            } else if (!useDialogueDisplay && msg.html) {
               aiContent.innerHTML = msg.html;
             } else {
-              aiContent.innerHTML = renderMarkdownToHtml(msg.plainText || '', false, msg.id);
+              aiContent.innerHTML = renderMarkdownToHtml(displayPlain, false, msg.id);
             }
             block.appendChild(aiContent);
           }
@@ -4731,7 +4751,7 @@
           if (state.micState !== 'idle') return;
           let raw = msg.role === 'user' ? (msg.text || '') : (msg.plainText || '');
           if (msg.role === 'assistant') {
-            raw = stripTtsTagsOutsideCode(raw, false);
+            raw = stripTtsTagsOutsideCode(resolveAssistantDisplayText(raw, false), false);
           }
           copyWithTrack(raw);
           copyBtn.innerHTML = ICONS.check;

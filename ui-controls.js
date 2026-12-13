@@ -1851,9 +1851,9 @@
         { id: 'summary_only', label: 'Summary only' }
       ];
       const descMap = {
-        all: 'Speak full response text',
-        dialogue_only: 'Skip *action narration* in voice',
-        summary_only: 'Skip tables, lists & structured blocks'
+        all: 'Show & speak full response',
+        dialogue_only: 'Strip all non-speech narration in chat & voice',
+        summary_only: 'Speak summary only; skip tables & lists in voice'
       };
       let html = '<div class="mdd-list">';
       opts.forEach((opt) => {
@@ -1873,7 +1873,12 @@
 
       popoverMenu.querySelectorAll('[data-select-persona-speech]').forEach((btn) => {
         btn.addEventListener('click', () => {
-          state.personaDraft.ttsSpeechMode = normalizeTtsSpeechMode(btn.dataset.selectPersonaSpeech);
+          const prevSpeech = normalizeTtsSpeechMode(state.personaDraft && state.personaDraft.ttsSpeechMode);
+          const nextSpeech = normalizeTtsSpeechMode(btn.dataset.selectPersonaSpeech);
+          state.personaDraft.ttsSpeechMode = nextSpeech;
+          if (nextSpeech !== prevSpeech) {
+            stopTtsOnManualVoiceChange('manual_speech_filter_change');
+          }
           syncPersonaUI();
           persistSettings();
           closePopover();
@@ -4931,6 +4936,7 @@
      ========================================================================= */
   let personaPanelBound = false;
   let wasPersonaDraftDirty = false;
+  let lastAppliedSpeechMode = null;
 
   function getPersonaDisplayName(idx) {
     const list = Array.isArray(state.personas) ? state.personas : [];
@@ -6661,6 +6667,22 @@
 
     renderPersonaLoreList();
     syncPersonaDirtyBar();
+
+    const nextSpeechMode = normalizeTtsSpeechMode(state.personaDraft && state.personaDraft.ttsSpeechMode);
+    if (lastAppliedSpeechMode !== null && lastAppliedSpeechMode !== nextSpeechMode) {
+      const toggledDialogueDisplay = (lastAppliedSpeechMode === 'dialogue_only') !== (nextSpeechMode === 'dialogue_only');
+      lastAppliedSpeechMode = nextSpeechMode;
+      if (toggledDialogueDisplay) {
+        if (APP.feed && typeof APP.feed.render === 'function') {
+          APP.feed.render(false);
+        }
+        if (APP.feed && typeof APP.feed.isPreviewOpen === 'function' && APP.feed.isPreviewOpen() && typeof APP.feed.refreshPreview === 'function') {
+          APP.feed.refreshPreview();
+        }
+      }
+    } else if (lastAppliedSpeechMode === null) {
+      lastAppliedSpeechMode = nextSpeechMode;
+    }
   }
 
   autoTtsBtn.addEventListener('click', () => {
