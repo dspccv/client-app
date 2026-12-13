@@ -8904,14 +8904,17 @@
     }
 
 
-    .tagpack-direction-card {
-      cursor: pointer;
-      transition: opacity 0.16s ease, background-color 0.14s ease;
+    .tagpack-gemini-section {
+      transition: opacity 0.16s ease;
     }
 
-    .tagpack-direction-card.is-disabled {
+    .tagpack-gemini-section.is-disabled {
       opacity: 0.42;
       pointer-events: none;
+    }
+
+    .tagpack-direction-row {
+      cursor: pointer;
     }
 
     .tagpack-direction-btn .chev {
@@ -9489,14 +9492,25 @@
                                 </div>
                               </div>
 
-                              <!-- Gemini Voice Direction -->
-                              <div class="audio-row-card tagpack-direction-card" id="tagPackVoiceDirectionCard">
-                                <div class="audio-field-row" id="tagPackVoiceDirectionRow">
-                                  <span class="audio-field-label">Voice Direction</span>
-                                  <button class="audio-select-btn tagpack-direction-btn" id="tagPackVoiceDirectionBtn" type="button" aria-label="Edit Voice Direction">
-                                    <span id="tagPackVoiceDirectionPreview"></span>
-                                    <svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><polyline points="9 6 15 12 9 18"></polyline></svg>
-                                  </button>
+                              <!-- Gemini TTS (TTS System Prompt + Voice Direction) -->
+                              <div class="audio-section tagpack-gemini-section" id="tagPackGeminiSection">
+                                <div class="section-label">Gemini TTS</div>
+                                <div class="audio-card is-grouped" id="tagPackGeminiCard">
+                                  <div class="audio-field-row tagpack-direction-row" id="tagPackTtsSystemPromptRow">
+                                    <span class="audio-field-label">TTS System Prompt</span>
+                                    <button class="audio-select-btn tagpack-direction-btn" id="tagPackTtsSystemPromptBtn" type="button" aria-label="Edit TTS System Prompt">
+                                      <span id="tagPackTtsSystemPromptPreview"></span>
+                                      <svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><polyline points="9 6 15 12 9 18"></polyline></svg>
+                                    </button>
+                                  </div>
+
+                                  <div class="audio-field-row tagpack-direction-row" id="tagPackVoiceDirectionRow">
+                                    <span class="audio-field-label">Voice Direction</span>
+                                    <button class="audio-select-btn tagpack-direction-btn" id="tagPackVoiceDirectionBtn" type="button" aria-label="Edit Voice Direction">
+                                      <span id="tagPackVoiceDirectionPreview"></span>
+                                      <svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><polyline points="9 6 15 12 9 18"></polyline></svg>
+                                    </button>
+                                  </div>
                                 </div>
                               </div>
                             </div>

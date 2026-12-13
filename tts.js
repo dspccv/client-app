@@ -1653,7 +1653,7 @@
     const srcDraft = (draftOverride && typeof draftOverride === 'object') ? draftOverride : state.voiceDraft;
     const parsedPack = parseTagPack(srcDraft && srcDraft.tagPack);
     if (mode === 'gemini') {
-      if (!parsedPack.hasVoiceDirection) return stripWhitelistedTtsTags(text, false);
+      if (!parsedPack.hasVoiceDirection && !parsedPack.hasTtsSystemPrompt) return stripWhitelistedTtsTags(text, false);
     } else if (!parsedPack.hasAnyActiveStage) {
       return stripWhitelistedTtsTags(text, false);
     }
@@ -2440,67 +2440,62 @@
     return fallbackLang || { code: '', name: '', script: '' };
   }
 
-  function extractGeminiTtsDirection(rawVoiceDirection) {
-    const raw = String(rawVoiceDirection || '').replace(/\r\n/g, '\n').trim();
+  function resolveGeminiTtsSystemPrompt(rawPrompt, langInfo) {
+    const raw = String(rawPrompt || '').replace(/\r\n/g, '\n').trim();
     if (!raw) return '';
-    const taskMatch = raw.match(/(?:^|\n)\s*TASK\s*:/i);
-    let dir = taskMatch ? raw.slice(0, taskMatch.index).trim() : raw;
-    if (!dir && taskMatch) {
-      dir = raw.slice(taskMatch.index + taskMatch[0].length).trim();
+    const langName = (langInfo && langInfo.name) ? String(langInfo.name).trim() : '';
+    let resolved = raw;
+    if (langName) {
+      resolved = resolved.replace(/\{\{\s*lang\s*\}\}/gi, langName);
+    } else {
+      resolved = resolved
+        .replace(/\bnative\s+\{\{\s*lang\s*\}\}/gi, 'native')
+        .replace(/\{\{\s*lang\s*\}\}/gi, 'the exact written language');
     }
-    return dir.replace(/\s+/g, ' ').trim().slice(0, 1200);
+    return resolved.trim();
   }
 
-  function buildTtsLanguageInstructions(langInfo, hasBracketTags, geminiDirection = '') {
-    const parts = [];
-    const cleanDir = String(geminiDirection || '').trim();
-    if (cleanDir) {
-      parts.push(`VOICE ACTING DIRECTION (HIGHEST PRIORITY): ${cleanDir}`);
-    }
-
-    parts.push(
+  // Fallback language lock used only when Dynamic TTS Tagging is turned OFF on Gemini TTS
+  function buildTtsLanguageInstructions(langInfo, hasBracketTags) {
+    const parts = [
       'CRITICAL SPEECH RULES: Read the input text strictly verbatim, word for word, in the exact language it is written in. NEVER translate, paraphrase, rewrite, add, or omit any words. NEVER switch the main spoken language.'
-    );
+    ];
 
     if (langInfo && langInfo.name) {
       parts.push(
-        cleanDir
-          ? `PRIMARY LANGUAGE: ${langInfo.name}. Use authentic native ${langInfo.name} pronunciation and phonetics while fully obeying the VOICE ACTING DIRECTION above. When isolated foreign words, technical terms, acronyms, or brand names appear inside ${langInfo.name} text, pronounce only those specific foreign words clearly and IMMEDIATELY return to native ${langInfo.name} without translating the surrounding text and without carrying any foreign accent onto ${langInfo.name} words.`
-          : `PRIMARY LANGUAGE: ${langInfo.name}. Speak with natural, authentic native ${langInfo.name} pronunciation, phonetics, and cadence throughout the entire utterance. When isolated foreign words, technical terms, acronyms, or brand names appear inside ${langInfo.name} text, pronounce only those specific foreign words naturally and IMMEDIATELY return to native ${langInfo.name} without translating the surrounding text and without carrying any foreign accent onto ${langInfo.name} words.`
+        `PRIMARY LANGUAGE: ${langInfo.name}. Speak with natural, authentic native ${langInfo.name} pronunciation, phonetics, and cadence throughout the entire utterance. When isolated foreign words, technical terms, acronyms, or brand names appear inside ${langInfo.name} text, pronounce only those specific foreign words naturally and IMMEDIATELY return to native ${langInfo.name} without translating the surrounding text and without carrying any foreign accent onto ${langInfo.name} words.`
       );
     } else {
       parts.push(
-        cleanDir
-          ? 'Use authentic native pronunciation for the exact written language while fully obeying the VOICE ACTING DIRECTION above. Never translate or carry over a foreign accent from isolated foreign words.'
-          : 'Maintain authentic native pronunciation for the exact written language. When isolated foreign words, technical terms, acronyms, or brand names appear, pronounce only those specific words naturally and immediately return to the surrounding text language without translating or carrying over a foreign accent.'
+        'Maintain authentic native pronunciation for the exact written language. When isolated foreign words, technical terms, acronyms, or brand names appear, pronounce only those specific words naturally and immediately return to the surrounding text language without translating or carrying over a foreign accent.'
       );
     }
 
     if (hasBracketTags) {
       parts.push(
-        'Treat square-bracket tokens like [softly] or [strained screaming] strictly as silent vocal acting directives: perform their delivery style intensely on the following words, never read the bracketed words aloud, and never allow English bracket directives to switch the spoken language to English.'
+        'Treat square-bracket tokens like [softly] or [sigh] strictly as silent vocal delivery cues: never read them aloud, and never allow English cue words to switch the spoken language to English.'
       );
     }
 
     return parts.join(' ');
   }
 
-  function buildTtsChunkCacheKey(signature, chunkText, langInfo, isGemini, geminiDirKey = '') {
+  function buildTtsChunkCacheKey(signature, chunkText, langInfo, isGemini, geminiSysPromptKey = '') {
     if (isGemini) {
       const langTag = (langInfo && langInfo.code) ? langInfo.code : 'auto';
-      const dirPart = geminiDirKey ? `::${geminiDirKey}` : '';
-      return `v8::${signature}::${langTag}${dirPart}::${chunkText}`;
+      const sysPart = geminiSysPromptKey ? `::${geminiSysPromptKey}` : '';
+      return `v9::${signature}::${langTag}${sysPart}::${chunkText}`;
     }
     return `v7::${signature}::${chunkText}`;
   }
 
   /* ---- Unified Provider Fetcher (ALWAYS generates clean speed=1.0 -> Canonical WAV) ---- */
   async function fetchTtsChunkCanonicalWav(chunkText, reqCfg, signal) {
-    const { ttsId, voiceApiId, voiceId, samples, sampleTranscript, samplingParams, signature, messageLang, geminiDirection, geminiDirKey } = reqCfg;
+    const { ttsId, voiceApiId, voiceId, samples, sampleTranscript, samplingParams, signature, messageLang, geminiTtsSysPrompt, geminiUseRawSysPrompt, geminiSysPromptKey } = reqCfg;
     const prof = getTtsProfile(ttsId);
     const isGemini = prof.provider === 'gemini';
     const chunkLang = isGemini ? detectTtsLanguage(chunkText, messageLang || null) : null;
-    const cacheKey = buildTtsChunkCacheKey(signature, chunkText, chunkLang, isGemini, geminiDirKey || '');
+    const cacheKey = buildTtsChunkCacheKey(signature, chunkText, chunkLang, isGemini, geminiSysPromptKey || '');
     const cached = await getTtsCachePersistent(cacheKey);
     if (cached) return cached;
 
@@ -2512,7 +2507,11 @@
 
     const ttsModelMeta = TTS_MODELS.find((t) => t.id === ttsId) || TTS_MODELS[0];
     const hasBracketTags = isGemini && /\[[A-Za-z][A-Za-z0-9 ,./:;!?()'_-]{0,139}\]/.test(chunkText);
-    const ttsInstructions = isGemini ? buildTtsLanguageInstructions(chunkLang, hasBracketTags, geminiDirection || '') : '';
+    const ttsInstructions = isGemini
+      ? (geminiUseRawSysPrompt
+        ? resolveGeminiTtsSystemPrompt(geminiTtsSysPrompt, chunkLang)
+        : buildTtsLanguageInstructions(chunkLang, hasBracketTags))
+      : '';
     let resp;
     let fallbackPcmRate = prof.pcmRate || 24000;
     let usedFmt = prof.format || 'mp3';
@@ -2935,14 +2934,17 @@
     const signature = buildVoiceCacheTag(ttsId, voiceApiId, voiceId, samples, sampleTranscript, samplingKey);
     const tagMode = getTtsTagMode(ttsId);
     const tpActive = isVoiceTagPackActive(ttsId, snap);
-    const parsedTp = tpActive ? parseTagPack(snap.tagPack) : null;
-    const geminiDirection = (tagMode === 'gemini' && tpActive && parsedTp && parsedTp.hasVoiceDirection)
-      ? extractGeminiTtsDirection(parsedTp.voiceDirection)
+    const parsedTp = parseTagPack(snap.tagPack);
+    const geminiUseRawSysPrompt = Boolean(tagMode === 'gemini' && snap.tagPackEnabled !== false);
+    const geminiTtsSysPrompt = geminiUseRawSysPrompt ? parsedTp.ttsSystemPrompt : '';
+    const geminiSysPromptKey = tagMode === 'gemini'
+      ? (geminiUseRawSysPrompt
+        ? (geminiTtsSysPrompt ? `tsp=${hashShortString(geminiTtsSysPrompt)}` : 'tsp=empty')
+        : 'tsp=off')
       : '';
-    const geminiDirKey = geminiDirection ? `vd=${hashShortString(geminiDirection)}` : '';
     const tpSig = tpActive
       ? (tagMode === 'gemini'
-        ? `gemini:${parsedTp ? parsedTp.voiceDirection : ''}`
+        ? `gemini:${geminiSysPromptKey}`
         : `${tagMode}:${getTagPackSignature(snap.tagPack)}`)
       : '';
     const tagPackKey = tpActive ? `1:${tpSig.length}:${hashShortString(tpSig)}` : '0';
@@ -2956,8 +2958,9 @@
       samplingKey,
       signature,
       tagPackKey,
-      geminiDirection,
-      geminiDirKey,
+      geminiTtsSysPrompt,
+      geminiUseRawSysPrompt,
+      geminiSysPromptKey,
       snapshot: snap,
       messageLang: null
     };
@@ -5073,7 +5076,7 @@
     const loaded = [];
     for (let i = 0; i < textChunks.length; i++) {
       const chunkLang = isGemini ? detectTtsLanguage(textChunks[i], reqCfg.messageLang) : null;
-      const cacheKey = buildTtsChunkCacheKey(reqCfg.signature, textChunks[i], chunkLang, isGemini, reqCfg.geminiDirKey || '');
+      const cacheKey = buildTtsChunkCacheKey(reqCfg.signature, textChunks[i], chunkLang, isGemini, reqCfg.geminiSysPromptKey || '');
       const cached = await getTtsCachePersistent(cacheKey);
       if (cached) loaded.push(cached);
     }

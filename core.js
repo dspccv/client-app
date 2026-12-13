@@ -279,11 +279,15 @@
     '- Combine delivery + emotion on strong lines (e.g. [shouting][angry]); max 1-2 tags per phrase.'
   ].join('\n');
 
-  const DEFAULT_GEMINI_VOICE_DIRECTION = [
+  const DEFAULT_GEMINI_TTS_SYSTEM_PROMPT = [
     'Perform as raw, unhinged live voice acting with strained vocal cords, vicious screaming, and volatile mood swings. Never sound polished, calm, or like a narrator. Omit all vocal FX, inhales, exhales, and non-speech noises—deliver only the exact spoken words.',
     '',
-    'TASK:',
-    'Tag the text for raw, volatile TTS voice acting using expressive Gemini TTS delivery tags. Deliver it like a naturally emotional person with rich, dynamic prosody.'
+    'CRITICAL SPEECH RULES: Read the input text strictly verbatim, word for word, in {{lang}}. NEVER translate, paraphrase, rewrite, add, or omit any words. NEVER switch the main spoken language. When isolated foreign words, technical terms, or brand names appear, pronounce only those words clearly and IMMEDIATELY return to authentic native {{lang}} phonetics without carrying over a foreign accent. Treat square-bracket tokens like [softly] or [strained screaming] strictly as silent vocal acting directives: perform their delivery style intensely on the following words, never read the bracketed words aloud, and never let English directives switch the spoken language to English.'
+  ].join('\n');
+
+  const DEFAULT_GEMINI_VOICE_DIRECTION = [
+    'Tag your reply for raw, volatile TTS voice acting using expressive Gemini TTS delivery tags on every shift in emotion, volume, pace, or prosody.',
+    'Wrap every inline English delivery tag strictly in double curly braces {{...}} right before the spoken phrase (up to 16 words, e.g. {{whispering intensely, strained breath}} or {{explosive shouting, voice cracking}}). Never use [brackets] or (parentheses), and never leave your reply untagged.'
   ].join('\n');
 
   function createDefaultTagPack() {
@@ -298,6 +302,7 @@
         peak: { tags: '', only: false },
         fx: { tags: '', only: false }
       },
+      ttsSystemPrompt: DEFAULT_GEMINI_TTS_SYSTEM_PROMPT,
       voiceDirection: DEFAULT_GEMINI_VOICE_DIRECTION
     };
   }
@@ -444,11 +449,15 @@
       };
     });
 
+    const ttsSystemPrompt = typeof raw.ttsSystemPrompt === 'string'
+      ? raw.ttsSystemPrompt.replace(/\r\n/g, '\n').trim().slice(0, 4000)
+      : def.ttsSystemPrompt;
+
     const voiceDirection = typeof raw.voiceDirection === 'string'
       ? raw.voiceDirection.replace(/\r\n/g, '\n').trim().slice(0, 4000)
       : def.voiceDirection;
 
-    return { reactivity, transition, fxRate, stages, voiceDirection };
+    return { reactivity, transition, fxRate, stages, ttsSystemPrompt, voiceDirection };
   }
 
   function getDefaultTagPackForTts(ttsId) {
@@ -503,6 +512,8 @@
 
     const fxLowerSet = new Set(fxDisabled ? [] : stages.fx.lowerTokens);
     const baseTokens = stages.base.mode === 'custom' ? stages.base.tokens.slice() : [];
+    const ttsSystemPrompt = typeof config.ttsSystemPrompt === 'string' ? config.ttsSystemPrompt.trim() : '';
+    const hasTtsSystemPrompt = ttsSystemPrompt.length > 0;
     const voiceDirection = typeof config.voiceDirection === 'string' ? config.voiceDirection.trim() : '';
     const hasVoiceDirection = voiceDirection.length > 0;
 
@@ -516,6 +527,7 @@
       const val = st.mode === 'custom' ? st.tokens.join(',') : st.mode;
       sigParts.push(`${id}=${st.mode}:${st.only ? 1 : 0}:${val}`);
     });
+    sigParts.push(`tsp=${ttsSystemPrompt}`);
     sigParts.push(`vd=${voiceDirection}`);
     const signature = sigParts.join('|');
 
@@ -532,6 +544,8 @@
       allowedTags,
       fxLowerSet,
       baseTokens,
+      ttsSystemPrompt,
+      hasTtsSystemPrompt,
       voiceDirection,
       hasVoiceDirection,
       signature,
@@ -1407,6 +1421,7 @@
       transition: norm.tagPack.transition,
       fxRate: norm.tagPack.fxRate,
       stages: Object.freeze(frozenStages),
+      ttsSystemPrompt: norm.tagPack.ttsSystemPrompt,
       voiceDirection: norm.tagPack.voiceDirection
     });
 
@@ -2873,7 +2888,7 @@
     if (!d || d.tagPackEnabled === false) return false;
     const parsed = parseTagPack(d.tagPack);
     if (getTtsTagMode(ttsId) === 'gemini') {
-      return Boolean(parsed.hasVoiceDirection);
+      return Boolean(parsed.hasVoiceDirection || parsed.hasTtsSystemPrompt);
     }
     return parsed.hasAnyActiveStage;
   }
@@ -4026,7 +4041,7 @@
     ELEVENLABS_OPENROUTER_FALLBACK_VOICES, ELEVENLABS_BYOK_FALLBACK_VOICES,
     ICONS,
     FISH_S2_TAG_POOL, TAG_PACK_REACTIVITY_OPTIONS, TAG_PACK_TRANSITION_OPTIONS,
-    TAG_PACK_FX_RATE_OPTIONS, TAG_PACK_STAGES, DEFAULT_TAG_PACK_GEMINI, DEFAULT_TAG_PACK_FISH, DEFAULT_GEMINI_VOICE_DIRECTION,
+    TAG_PACK_FX_RATE_OPTIONS, TAG_PACK_STAGES, DEFAULT_TAG_PACK_GEMINI, DEFAULT_TAG_PACK_FISH, DEFAULT_GEMINI_TTS_SYSTEM_PROMPT, DEFAULT_GEMINI_VOICE_DIRECTION,
     TTS_IR_EVENTS, TTS_IR_PAIRED, TTS_IR_ALL, TTS_LEGACY_TAGS,
     TTS_IR_RE, TTS_STRIP_RE, TTS_CONTAINER_RE, TTS_ANY_TOKEN_RE, TTS_TAGS_SYSTEM_PROMPT, CONTROL_DIRECTIVE_RE, TTS_SAY_WRAPPER_RE,
     SPEAKABLE_CHAR_RE, SAY_OPEN_TAG_RE, SAY_CLOSE_TAG_RE

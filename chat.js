@@ -1965,18 +1965,9 @@
     const formattedPack = formatTagPackForLlm(rawPack, ttsId);
     if (!formattedPack) return '';
 
-    // Gemini TTS: never expose Dynamic Tag Pack / ARC / Voice Dynamics — send ONLY Voice Direction
+    // Gemini TTS: never expose Dynamic Tag Pack / ARC / Voice Dynamics — send ONLY raw Voice Direction
     if (tagMode === 'gemini') {
-      return [
-        '[client_note: tts_voice_direction=active; engine=gemini]',
-        '[Voice Direction]',
-        formattedPack,
-        'MANDATORY LIVE TAGGING RULES FOR YOUR REPLY:',
-        '- Apply the Voice Direction above directly to YOUR OWN reply right now (never ask for text to tag).',
-        '- Insert inline English vocal-acting tags wrapped strictly in double curly braces {{...}} immediately before every spoken phrase and on every shift in emotion, volume, pace, or prosody (never use [brackets] or (parentheses), never leave the reply untagged).',
-        '- Rich descriptive multi-word vocal cues inside {{...}} are encouraged (up to 16 English words / 136 chars, e.g. {{whispering intensely, strained breath}} or {{explosive shouting, voice cracking}}).',
-        '- Keep tags outside code blocks and URLs; never mention Voice Direction, tags, or [client_note] to the user.'
-      ].join('\n');
+      return formattedPack;
     }
 
     return [
@@ -1996,7 +1987,7 @@
 
     const ttsId = (voiceSnapshot && voiceSnapshot.ttsId) || state.ttsId;
     const draftLike = voiceSnapshot || state.voiceDraft;
-    const hasTagPack = isVoiceTagPackActive(ttsId, draftLike) && getTtsTagMode(ttsId) !== 'none';
+    const hasTagPack = Boolean(buildEphemeralTagPackCue(voiceSnapshot));
 
     const lines = [
       '[client_note: speech_filter=dialogue_only]',

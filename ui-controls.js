@@ -2864,7 +2864,11 @@
   let tagPackFxRateBtnEl = null;
   let tagPackFxRateLabelEl = null;
   let tagPackStageEls = Object.create(null);
-  let tagPackVoiceDirectionCardEl = null;
+  let tagPackGeminiSectionEl = null;
+  let tagPackTtsSystemPromptRowEl = null;
+  let tagPackTtsSystemPromptBtnEl = null;
+  let tagPackTtsSystemPromptPreviewEl = null;
+  let tagPackVoiceDirectionRowEl = null;
   let tagPackVoiceDirectionBtnEl = null;
   let tagPackVoiceDirectionPreviewEl = null;
 
@@ -3333,6 +3337,34 @@
     persistSettings();
   }
 
+  async function openTagPackTtsSystemPromptEditor() {
+    if (state.micState !== 'idle') return;
+    if (getTtsTagMode(state.ttsId) !== 'gemini') return;
+    if (!state.voiceDraft || state.voiceDraft.tagPackEnabled === false) return;
+    if (!APP.modal || typeof APP.modal.openTextEditor !== 'function') return;
+
+    const tp = normalizeTagPack(state.voiceDraft.tagPack);
+    const currentVal = typeof tp.ttsSystemPrompt === 'string' ? tp.ttsSystemPrompt : '';
+
+    const nextVal = await APP.modal.openTextEditor({
+      title: 'TTS System Prompt',
+      fieldType: 'instructions',
+      multiline: true,
+      value: currentVal,
+      placeholder: 'System prompt sent directly to Gemini TTS (optional {{lang}} macro)...',
+      maxLength: 4000,
+      trim: true,
+      allowEmpty: true
+    });
+
+    if (nextVal === null) return;
+    const nextTp = normalizeTagPack(state.voiceDraft.tagPack);
+    nextTp.ttsSystemPrompt = String(nextVal).replace(/\r\n/g, '\n').trim().slice(0, 4000);
+    state.voiceDraft.tagPack = normalizeTagPack(nextTp);
+    syncAudioPanelUI();
+    persistSettings();
+  }
+
   async function openTagPackVoiceDirectionEditor() {
     if (state.micState !== 'idle') return;
     if (getTtsTagMode(state.ttsId) !== 'gemini') return;
@@ -3347,7 +3379,7 @@
       fieldType: 'instructions',
       multiline: true,
       value: currentVal,
-      placeholder: 'Describe Gemini TTS voice acting style and tagging instructions...',
+      placeholder: 'Tagging instructions sent directly to the chat LLM...',
       maxLength: 4000,
       trim: true,
       allowEmpty: true
@@ -4131,7 +4163,11 @@
         preview: document.getElementById(`tagPackStagePreview-${st.id}`)
       };
     });
-    tagPackVoiceDirectionCardEl = document.getElementById('tagPackVoiceDirectionCard');
+    tagPackGeminiSectionEl = document.getElementById('tagPackGeminiSection');
+    tagPackTtsSystemPromptRowEl = document.getElementById('tagPackTtsSystemPromptRow');
+    tagPackTtsSystemPromptBtnEl = document.getElementById('tagPackTtsSystemPromptBtn');
+    tagPackTtsSystemPromptPreviewEl = document.getElementById('tagPackTtsSystemPromptPreview');
+    tagPackVoiceDirectionRowEl = document.getElementById('tagPackVoiceDirectionRow');
     tagPackVoiceDirectionBtnEl = document.getElementById('tagPackVoiceDirectionBtn');
     tagPackVoiceDirectionPreviewEl = document.getElementById('tagPackVoiceDirectionPreview');
     dspAccordionBtn = document.getElementById('dspAccordionBtn');
@@ -4173,8 +4209,27 @@
       });
     }
 
-    if (tagPackVoiceDirectionCardEl) {
-      tagPackVoiceDirectionCardEl.addEventListener('click', (e) => {
+    if (tagPackTtsSystemPromptRowEl) {
+      tagPackTtsSystemPromptRowEl.addEventListener('click', (e) => {
+        if (e.target && e.target.closest && e.target.closest('#tagPackTtsSystemPromptBtn')) return;
+        if (tagPackTtsSystemPromptBtnEl && tagPackTtsSystemPromptBtnEl.disabled) return;
+        e.preventDefault();
+        e.stopPropagation();
+        openTagPackTtsSystemPromptEditor();
+      });
+    }
+
+    if (tagPackTtsSystemPromptBtnEl) {
+      tagPackTtsSystemPromptBtnEl.addEventListener('click', (e) => {
+        if (tagPackTtsSystemPromptBtnEl.disabled) return;
+        e.preventDefault();
+        e.stopPropagation();
+        openTagPackTtsSystemPromptEditor();
+      });
+    }
+
+    if (tagPackVoiceDirectionRowEl) {
+      tagPackVoiceDirectionRowEl.addEventListener('click', (e) => {
         if (e.target && e.target.closest && e.target.closest('#tagPackVoiceDirectionBtn')) return;
         if (tagPackVoiceDirectionBtnEl && tagPackVoiceDirectionBtnEl.disabled) return;
         e.preventDefault();
@@ -4831,14 +4886,15 @@
       }
     });
 
-    if (tagPackVoiceDirectionCardEl) {
-      tagPackVoiceDirectionCardEl.classList.toggle('is-disabled', !dirInteractive);
+    if (tagPackGeminiSectionEl) {
+      tagPackGeminiSectionEl.classList.toggle('is-disabled', !dirInteractive);
     }
-    if (tagPackVoiceDirectionBtnEl) {
-      tagPackVoiceDirectionBtnEl.disabled = !dirInteractive;
-      if (!dirInteractive) tagPackVoiceDirectionBtnEl.setAttribute('aria-disabled', 'true');
-      else tagPackVoiceDirectionBtnEl.removeAttribute('aria-disabled');
-    }
+    [tagPackTtsSystemPromptBtnEl, tagPackVoiceDirectionBtnEl].forEach((btn) => {
+      if (!btn) return;
+      btn.disabled = !dirInteractive;
+      if (!dirInteractive) btn.setAttribute('aria-disabled', 'true');
+      else btn.removeAttribute('aria-disabled');
+    });
 
     if (dspFilterToggleBtn) {
       dspFilterToggleBtn.disabled = isMicLocked;
@@ -4955,6 +5011,14 @@
         }
       }
     });
+
+    if (tagPackTtsSystemPromptPreviewEl) {
+      const tspRaw = typeof tp.ttsSystemPrompt === 'string' ? tp.ttsSystemPrompt.replace(/\s*\n+\s*/g, ' ').trim() : '';
+      tagPackTtsSystemPromptPreviewEl.textContent = tspRaw || 'None';
+      if (tagPackTtsSystemPromptBtnEl) {
+        tagPackTtsSystemPromptBtnEl.classList.toggle('is-placeholder', !tspRaw);
+      }
+    }
 
     if (tagPackVoiceDirectionPreviewEl) {
       const vdRaw = typeof tp.voiceDirection === 'string' ? tp.voiceDirection.replace(/\s*\n+\s*/g, ' ').trim() : '';
