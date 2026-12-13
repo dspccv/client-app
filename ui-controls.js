@@ -797,8 +797,7 @@
     const distFromBottom = chatFeed.scrollHeight - chatFeed.scrollTop - chatFeed.clientHeight;
     const shouldShow =
       distFromBottom > 70 &&
-      !state.activeBottomPanel &&
-      state.micState === 'idle';
+      !state.activeBottomPanel;
     if (shouldShow !== lastScrollBtnVisible) {
       lastScrollBtnVisible = shouldShow;
       scrollBottomBtn.classList.toggle('visible', shouldShow);
@@ -813,8 +812,8 @@
     });
   }, { passive: true });
 
-  scrollBottomBtn.addEventListener('click', () => {
-    if (state.micState !== 'idle') return;
+  scrollBottomBtn.addEventListener('click', (e) => {
+    if (e) e.stopPropagation();
     if (APP.feed && typeof APP.feed.scrollToBottomSmooth === 'function') {
       APP.feed.scrollToBottomSmooth();
       return;

@@ -3,7 +3,7 @@
 
   const { state, dom, cfg, core, bus } = APP;
   const {
-    appShell, chatFeed, chatInput, sendBtn, micBtn, micIconSvg,
+    appShell, chatFeed, scrollBottomBtn, chatInput, sendBtn, micBtn, micIconSvg,
     micStatusBar, recDot, micStatusTimer, micStatusHint
   } = dom;
   const { OPENROUTER_API_BASE, STT_MODELS, ICONS } = cfg;
@@ -73,6 +73,11 @@
     document.body.classList.toggle('mic-transcribing', isTranscribing);
 
     appShell.querySelectorAll('button, input, textarea').forEach((el) => {
+      if (el === scrollBottomBtn) {
+        el.disabled = false;
+        el.removeAttribute('aria-disabled');
+        return;
+      }
       if (el === micCancelPill) {
         el.disabled = !isLocked;
         el.setAttribute('aria-hidden', String(!isLocked));
@@ -157,6 +162,7 @@
       APP.ui.syncTtsSamplingDisabled();
       APP.ui.updateComposerLayout();
       APP.ui.syncSendButton();
+      APP.ui.updateScrollBottomBtn();
     }
   }
 

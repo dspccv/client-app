@@ -2290,7 +2290,7 @@
       applyFrameScroll(targetHeight, 1);
       syncAutoScrollMetrics();
       const { rawDist } = getFeedScrollMetrics();
-      autoScrollEnabled = rawDist <= 24;
+      autoScrollEnabled = rawDist <= getAutoScrollThresholdPx();
 
       if (state.activeChatId === chat.id) {
         recordChatScrollPosition(chat.id, chatFeed.scrollTop, true);
@@ -2371,6 +2371,8 @@
     const block = chatFeed.querySelector(`.msg-block[data-msg-id="${msg.id}"]`);
     if (!block) return;
 
+    const { rawDist: distBefore } = getFeedScrollMetrics();
+
     const footer = block.querySelector('.msg-footer');
 
     if (msg.liveThinking) {
@@ -2442,12 +2444,19 @@
       }
     }
 
-    if (autoScrollEnabled && !isUserTouchingFeed && activeCollapseAnimSet.size === 0) {
-      const { rawDist } = getFeedScrollMetrics();
-      if (rawDist >= -1) {
-        isRenderingFeed = true;
-        setFeedScrollInstant(chatFeed.scrollHeight);
-        isRenderingFeed = false;
+    const threshold = getAutoScrollThresholdPx();
+    const recentUpScroll = (Date.now() - lastUserUpScrollAt) < 280;
+    if (!isUserTouchingFeed && activeCollapseAnimSet.size === 0 && !recentUpScroll) {
+      if (!autoScrollEnabled && distBefore <= threshold) {
+        autoScrollEnabled = true;
+      }
+      if (autoScrollEnabled) {
+        const { rawDist } = getFeedScrollMetrics();
+        if (rawDist > 0.5) {
+          isRenderingFeed = true;
+          setFeedScrollInstant(chatFeed.scrollHeight);
+          isRenderingFeed = false;
+        }
       }
     }
     if (APP.ui) APP.ui.updateScrollBottomBtn();
@@ -2469,15 +2478,22 @@
   let userTouchEndTimer = null;
   let restoreScrollTimer = null;
 
+  const AUTO_SCROLL_VIEWPORT_RATIO = 0.2;
   let autoScrollEnabled = true;
   let lastKnownScrollTop = 0;
   let lastKnownMaxScroll = 0;
   let bottomBounceUntil = 0;
   let programmaticScrollUntil = 0;
+  let lastUserUpScrollAt = 0;
   let feedTouchStartY = null;
   let feedTouchLastY = null;
   let feedTouchUpIntent = false;
   let feedTouchDownIntent = false;
+
+  function getAutoScrollThresholdPx() {
+    const screenH = window.innerHeight || chatFeed.clientHeight || 600;
+    return Math.max(80, Math.round(screenH * AUTO_SCROLL_VIEWPORT_RATIO));
+  }
 
   function getFeedScrollMetrics() {
     const maxScroll = Math.max(0, chatFeed.scrollHeight - chatFeed.clientHeight);
@@ -2495,13 +2511,23 @@
     lastKnownMaxScroll = maxScroll;
   }
 
+  function isAutoScrollEnabled() {
+    if (isUserTouchingFeed) return false;
+    const { rawDist } = getFeedScrollMetrics();
+    if (rawDist > getAutoScrollThresholdPx()) {
+      return Boolean(autoScrollEnabled);
+    }
+    return (Date.now() - lastUserUpScrollAt) >= 280;
+  }
+
   function setAutoScroll(enabled, opts = null) {
     autoScrollEnabled = Boolean(enabled);
     if (autoScrollEnabled) {
       feedTouchUpIntent = false;
+      lastUserUpScrollAt = 0;
     }
     if (opts && Number(opts.programmaticMs) > 0) {
-      programmaticScrollUntil = Date.now() + Number(opts.programmaticMs);
+      programmaticScrollUntil = Math.max(programmaticScrollUntil, Date.now() + Number(opts.programmaticMs));
     }
   }
 
@@ -2522,6 +2548,7 @@
   function setFeedScrollInstant(targetTop) {
     const maxScroll = Math.max(0, chatFeed.scrollHeight - chatFeed.clientHeight);
     const clamped = Math.max(0, Math.min(Math.round(Number(targetTop) || 0), maxScroll));
+    programmaticScrollUntil = Math.max(programmaticScrollUntil, Date.now() + 160);
     chatFeed.scrollTop = clamped;
     lastKnownScrollTop = clamped;
     lastKnownMaxScroll = maxScroll;
@@ -2556,17 +2583,20 @@
     feedTouchLastY = y;
 
     const { rawDist } = getFeedScrollMetrics();
+    const threshold = getAutoScrollThresholdPx();
     if (totalDy > 10 || stepDy > 6) {
       feedTouchUpIntent = true;
       feedTouchDownIntent = false;
-      if (rawDist > 6) {
+      lastUserUpScrollAt = Date.now();
+      if (rawDist > threshold) {
         bottomBounceUntil = 0;
         autoScrollEnabled = false;
       }
     } else if (totalDy < -10 || stepDy < -6) {
       feedTouchDownIntent = true;
       feedTouchUpIntent = false;
-      if (rawDist <= 16) {
+      if (rawDist <= threshold) {
+        lastUserUpScrollAt = 0;
         autoScrollEnabled = true;
       }
     }
@@ -2579,13 +2609,18 @@
     userTouchEndTimer = setTimeout(() => {
       isUserTouchingFeed = false;
       const { rawDist } = getFeedScrollMetrics();
-      if (rawDist <= 10 && !feedTouchUpIntent) {
+      const threshold = getAutoScrollThresholdPx();
+      if (rawDist > threshold) {
+        autoScrollEnabled = false;
+      } else if (!feedTouchUpIntent) {
+        lastUserUpScrollAt = 0;
         autoScrollEnabled = true;
       }
       if (
         autoScrollEnabled &&
         state.generatingMsgId &&
         rawDist > 2 &&
+        (Date.now() - lastUserUpScrollAt) >= 280 &&
         activeCollapseAnimSet.size === 0 &&
         !isRenderingFeed
       ) {
@@ -2608,17 +2643,20 @@
     programmaticScrollUntil = 0;
     cancelPendingScrollRestore();
     const { rawDist } = getFeedScrollMetrics();
+    const threshold = getAutoScrollThresholdPx();
     if (e.deltaY < -2) {
       feedTouchUpIntent = true;
       feedTouchDownIntent = false;
-      if (rawDist > 4) {
+      lastUserUpScrollAt = Date.now();
+      if (rawDist > threshold) {
         bottomBounceUntil = 0;
         autoScrollEnabled = false;
       }
     } else if (e.deltaY > 2) {
       feedTouchDownIntent = true;
       feedTouchUpIntent = false;
-      if (rawDist <= 28) {
+      if (rawDist <= threshold) {
+        lastUserUpScrollAt = 0;
         autoScrollEnabled = true;
       }
     }
@@ -2638,31 +2676,40 @@
     const deltaTop = curTop - lastKnownScrollTop;
     const now = Date.now();
     const inProgrammaticScroll = now < programmaticScrollUntil;
+    const threshold = getAutoScrollThresholdPx();
 
     if (rawDist < -1) {
       // iOS rubber-band overscroll past bottom edge: keep auto-scroll active and ignore rebound
       bottomBounceUntil = now + 520;
+      lastUserUpScrollAt = 0;
       autoScrollEnabled = true;
     } else if (!inProgrammaticScroll) {
       if (rawDist <= 2 && deltaTop > 4) {
         // Momentum arrival right at bottom edge: shield elastic bounce-back
         bottomBounceUntil = Math.max(bottomBounceUntil, now + 380);
+        lastUserUpScrollAt = 0;
         autoScrollEnabled = true;
       }
       const inBottomBounce = now < bottomBounceUntil;
 
       if (inBottomBounce) {
-        if ((feedTouchUpIntent && rawDist > 12) || rawDist > 48) {
+        if ((feedTouchUpIntent && rawDist > threshold) || rawDist > Math.max(48, threshold)) {
           bottomBounceUntil = 0;
+          lastUserUpScrollAt = now;
           autoScrollEnabled = false;
         }
       } else {
         const maxScrollStableOrGrew = maxScroll >= lastKnownMaxScroll - 2;
-        if (feedTouchUpIntent && rawDist > 10) {
+        if (deltaTop < -2 && maxScrollStableOrGrew) {
+          lastUserUpScrollAt = now;
+          if (rawDist > threshold) {
+            autoScrollEnabled = false;
+          }
+        } else if (rawDist > threshold && feedTouchUpIntent) {
+          lastUserUpScrollAt = now;
           autoScrollEnabled = false;
-        } else if (deltaTop < -2 && rawDist > 14 && maxScrollStableOrGrew) {
-          autoScrollEnabled = false;
-        } else if (rawDist <= 14 && (deltaTop > 0 || feedTouchDownIntent)) {
+        } else if (rawDist <= threshold && (deltaTop > 1 || feedTouchDownIntent)) {
+          lastUserUpScrollAt = 0;
           autoScrollEnabled = true;
         }
       }
@@ -3344,7 +3391,7 @@
         if (frozenSavedScrollTop !== null) {
           const y = setFeedScrollInstant(frozenSavedScrollTop);
           const maxS = Math.max(0, chatFeed.scrollHeight - chatFeed.clientHeight);
-          autoScrollEnabled = (maxS - y) <= 24;
+          autoScrollEnabled = (maxS - y) <= getAutoScrollThresholdPx();
         } else {
           const isOpeningAssistantPost =
             chat.messages.length === 1 &&
@@ -3354,7 +3401,7 @@
             !chat.messages[0].liveThinking;
           const y = setFeedScrollInstant(isOpeningAssistantPost ? 0 : chatFeed.scrollHeight);
           const maxS = Math.max(0, chatFeed.scrollHeight - chatFeed.clientHeight);
-          autoScrollEnabled = isOpeningAssistantPost ? (maxS <= 24) : true;
+          autoScrollEnabled = isOpeningAssistantPost ? (maxS <= getAutoScrollThresholdPx()) : true;
           recordChatScrollPosition(chat.id, y, false);
         }
       } else if (sameChat) {
@@ -5020,7 +5067,7 @@
     render: renderFeed,
     patchStreaming: patchStreamingMessageDOM,
     scheduleStreamUpdate: scheduleStreamDOMUpdate,
-    isAutoScrollEnabled: () => autoScrollEnabled,
+    isAutoScrollEnabled,
     setAutoScroll,
     scrollToBottomSmooth,
     renderMarkdown: renderMarkdownToHtml,
