@@ -15,7 +15,7 @@
     recordUsageEntry, captureRateLimitHeaders,
     getTtsProfile, getTtsTagMode, parseTagPack, getTagPackSignature,
     clampDspBipolar20, clampDspCompressorPercent, getActiveTtsSamplingParams, formatTtsSamplingKey, buildVoiceSnapshot,
-    showToast, getActiveChat,
+    showToast, getActiveChat, getActivePersona, normalizeTtsSpeechMode,
     setAudioSessionType, setPreservesPitch,
     getDecodeAudioContext, closeDecodeAudioContext, getSharedDecodeAudioCtx,
     isVoiceTagPackActive, stripControlDirectives, stripWhitelistedTtsTags, parseResponseErrorText
@@ -1635,12 +1635,138 @@
     return s;
   }
 
-  function cleanTextForTts(raw, ttsId = state.ttsId, draftOverride = null) {
+  const SPEAKABLE_CHAR_RE = /[A-Za-z0-9\u00C0-\u024F\u0400-\u04FF\u3040-\u30FF\u4E00-\u9FFF\uAC00-\uD7AF\u0600-\u06FF\u0590-\u05FF]/;
+
+  function getActiveSpeechMode(overrideMode = null) {
+    const norm = typeof normalizeTtsSpeechMode === 'function'
+      ? normalizeTtsSpeechMode
+      : ((v) => (v === 'dialogue_only' || v === 'summary_only' ? v : 'all'));
+    if (typeof overrideMode === 'string' && overrideMode.trim()) {
+      return norm(overrideMode);
+    }
+    const draft = state.personaDraft && typeof state.personaDraft === 'object' ? state.personaDraft : null;
+    if (draft && draft.ttsSpeechMode !== undefined) {
+      return norm(draft.ttsSpeechMode);
+    }
+    const active = typeof getActivePersona === 'function' ? getActivePersona() : null;
+    if (active && active.ttsSpeechMode !== undefined) {
+      return norm(active.ttsSpeechMode);
+    }
+    return 'all';
+  }
+
+  function stripDialogueNarration(raw) {
+    if (!raw) return '';
+    let s = String(raw);
+
+    // 1. Remove bolded RP speaker prefixes at start of lines or directly before quoted speech
+    s = s.replace(/^[ \t]*\*\*[^*\n]{1,48}:\*\*[ \t]*/gm, '');
+    s = s.replace(/^[ \t]*\*\*[^*\n]{1,48}\*\*:[ \t]*/gm, '');
+    s = s.replace(/\*\*[^*\n]{1,48}:\*\*[ \t]*(?=["«“])/g, '');
+    s = s.replace(/\*\*[^*\n]{1,48}\*\*:[ \t]*(?=["«“])/g, '');
+
+    // 2. Protect **bold** and __bold__ spans so italic action stripping never breaks emphasized dialogue
+    const boldTokens = [];
+    s = s.replace(/\*\*([^*\n]+?)\*\*/g, (_, inner) => {
+      const idx = boldTokens.length;
+      boldTokens.push(inner);
+      return `@@TTSBOLD_${idx}@@`;
+    });
+    s = s.replace(/(^|[^A-Za-z0-9\u0400-\u04FF_])__([^_\n]+?)__(?=$|[^A-Za-z0-9\u0400-\u04FF_])/g, (_, pre, inner) => {
+      const idx = boldTokens.length;
+      boldTokens.push(inner);
+      return `${pre}@@TTSBOLD_${idx}@@`;
+    });
+
+    // 3. Strip single-asterisk (*action narration*) and standalone underscore (_action narration_) blocks
+    s = s.replace(/\*([^\s*\n](?:[^*\n]*[^\s*\n])?)\*/g, ' ');
+    s = s.replace(/(^|[^A-Za-z0-9\u0400-\u04FF_])_([^\s_\n](?:[^_\n]*[^\s_\n])?)_(?=$|[^A-Za-z0-9\u0400-\u04FF_])/g, '$1 ');
+
+    // 4. Restore protected bold spans that survived outside stripped narration
+    s = s.replace(/@@TTSBOLD_(\d+)@@/g, (_, idx) => boldTokens[Number(idx)] || '');
+    return s;
+  }
+
+  function stripWorkspaceStructuralBlocks(raw) {
+    if (!raw) return '';
+    let s = String(raw);
+
+    // 1. Strip explicit visual / silent / details / HTML table blocks first
+    s = s.replace(/<(?:details|visual|artifact|silent|no-tts|table)\b[^>]*>[\s\S]*?<\/(?:details|visual|artifact|silent|no-tts|table)>/gi, '\n');
+    s = s.replace(/<!--[\s\S]*?-->/g, ' ');
+    s = s.replace(/\[\[\s*SILENT\s*\]\][\s\S]*?\[\[\s*\/SILENT\s*\]\]/gi, '\n');
+
+    // 2. If the response wraps an explicit spoken summary block, voice only that summary
+    const explicitSummary = s.match(/<(?:voice-summary|tts-summary)\b[^>]*>([\s\S]*?)<\/(?:voice-summary|tts-summary)>/i);
+    if (explicitSummary && explicitSummary[1] && explicitSummary[1].trim()) {
+      return explicitSummary[1].trim();
+    }
+
+    // 3. Line-by-line filter: drop Markdown tables, checklists, lists, headings, HRs, raw JSON, bare URLs
+    const lines = s.split('\n');
+    const kept = [];
+    let inTable = false;
+
+    const isTableSep = (t) => /^\|?\s*:?-{2,}:?\s*(?:\|\s*:?-{2,}:?\s*)+\|?$/.test(t);
+    const isPipeRow = (t) => (/^\|.*\|$/.test(t) || ((t.match(/\|/g) || []).length >= 2));
+
+    for (let i = 0; i < lines.length; i++) {
+      const line = lines[i];
+      const trimmed = line.trim();
+
+      if (!trimmed) {
+        inTable = false;
+        kept.push('');
+        continue;
+      }
+
+      const nextTrimmed = i + 1 < lines.length ? lines[i + 1].trim() : '';
+      if (isTableSep(trimmed) || isPipeRow(trimmed) || (trimmed.includes('|') && isTableSep(nextTrimmed))) {
+        inTable = true;
+        continue;
+      }
+      if (inTable && trimmed.includes('|')) {
+        continue;
+      }
+      inTable = false;
+
+      if (/^([-*_]){3,}$/.test(trimmed)) continue;
+      if (/^#{1,6}\s+/.test(trimmed)) continue;
+      if (/^(?:[-*•+]|\d+[.)])\s+/.test(trimmed)) continue;
+      if (/^[\[\]{}],?$/.test(trimmed)) continue;
+      if (/^"[^"\n]{1,64}"\s*:\s*/.test(trimmed)) continue;
+      if (/^https?:\/\/\S+$/.test(trimmed)) continue;
+
+      kept.push(line);
+    }
+
+    return kept.join('\n');
+  }
+
+  function applySpeechModeFilter(raw, speechMode) {
+    const mode = typeof normalizeTtsSpeechMode === 'function'
+      ? normalizeTtsSpeechMode(speechMode)
+      : (speechMode || 'all');
+    if (mode === 'dialogue_only') return stripDialogueNarration(raw);
+    if (mode === 'summary_only') return stripWorkspaceStructuralBlocks(raw);
+    return raw;
+  }
+
+  function cleanTextForTts(raw, ttsId = state.ttsId, draftOverride = null, speechModeOverride = null) {
     if (!raw) return '';
     let s = String(raw).replace(/\r\n/g, '\n');
 
     s = s.replace(/```[\s\S]*?```/g, ' ');
     s = stripControlDirectives(s, false);
+
+    const effSpeechMode = (speechModeOverride !== null && speechModeOverride !== undefined)
+      ? (typeof normalizeTtsSpeechMode === 'function' ? normalizeTtsSpeechMode(speechModeOverride) : speechModeOverride)
+      : 'all';
+    if (effSpeechMode !== 'all') {
+      s = applySpeechModeFilter(s, effSpeechMode);
+      if (!s || !s.trim()) return '';
+    }
+
     s = s.replace(/!\[[^\]]*\]\((?:https?:\/\/|data:image\/)[^)\s]+(?:\s+"[^"]*")?\)/gi, ' ');
     s = s.replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+(?:\s+"[^"]*")?)\)/gi, '$1');
     s = s.replace(/https?:\/\/\S+/g, ' ');
@@ -1656,7 +1782,13 @@
 
     s = s.replace(/[ \t]+/g, ' ');
     s = s.replace(/\n{3,}/g, '\n\n');
-    return s.trim();
+    s = s.trim();
+
+    if (effSpeechMode !== 'all') {
+      const speakableCheck = s.replace(TTS_ANY_TOKEN_RE, '').replace(BRACKET_CLUSTER_RE, '').trim();
+      if (!SPEAKABLE_CHAR_RE.test(speakableCheck)) return '';
+    }
+    return s;
   }
 
   function extractLastDeliveryTagCluster(chunkText, parsedPack) {
@@ -2696,6 +2828,7 @@
     state.ttsActiveSamplingKey = '';
     state.ttsActiveSignature = '';
     state.ttsActiveTagPackKey = '';
+    state.ttsActiveSpeechMode = 'all';
     state.ttsActiveVoiceSnapshot = null;
     state.ttsPausedTime = 0;
     state.ttsPausedDuration = 0;
@@ -2894,6 +3027,9 @@
     const curCfg = buildCurrentRequestConfig();
     if (state.ttsActiveSignature !== curCfg.signature) return false;
     if ((state.ttsActiveTagPackKey || '') !== curCfg.tagPackKey) return false;
+    const playingMsg = findMessageById(state.ttsPlayingMsgId);
+    const expectedSpeechMode = playingMsg && playingMsg.role === 'user' ? 'all' : getActiveSpeechMode();
+    if ((state.ttsActiveSpeechMode || 'all') !== expectedSpeechMode) return false;
 
     state.ttsPaused = false;
     updateTtsIcons();
@@ -3143,7 +3279,7 @@
      ========================================================================= */
   const STREAM_ABBREV_END_RE = /(?:^|[\s(\[«“"'-])(?:т\.д|т\.е|т\.п|т\.к|т\.н|и\s+др|др|пр|см|стр|гг|вв|руб|коп|тыс|млн|млрд|mr|mrs|ms|dr|prof|st|vs|etc|e\.g|i\.e|fig|no|vol|v)\.$/i;
 
-  function findSafeStreamingScanEnd(raw, fromOffset) {
+  function findSafeStreamingScanEnd(raw, fromOffset, speechMode = 'all') {
     let end = raw.length;
     if (fromOffset >= end) return fromOffset;
 
@@ -3192,6 +3328,94 @@
       end = fromOffset + lastTick;
     }
 
+    // 3. Speech-mode streaming holdbacks so partial RP narration or structural blocks never leak mid-stream
+    if (speechMode === 'dialogue_only') {
+      const curTail = raw.slice(fromOffset, end);
+      const lastNl = curTail.lastIndexOf('\n');
+      const lineOffset = lastNl + 1;
+      const lineStr = curTail.slice(lineOffset);
+      let starOpen = -1;
+      let underOpen = -1;
+
+      for (let i = 0; i < lineStr.length; i++) {
+        const ch = lineStr[i];
+        if (ch === '*') {
+          if (lineStr[i + 1] === '*') {
+            i += 1;
+            continue;
+          }
+          const prefix = lineStr.slice(0, i);
+          if (starOpen === -1 && /^\s*$/.test(prefix) && lineStr[i + 1] === ' ') {
+            continue;
+          }
+          if (starOpen === -1) {
+            if (lineStr[i + 1] && !/\s/.test(lineStr[i + 1])) starOpen = i;
+          } else {
+            starOpen = -1;
+          }
+        } else if (ch === '_') {
+          if (lineStr[i + 1] === '_') {
+            i += 1;
+            continue;
+          }
+          const prev = i > 0 ? lineStr[i - 1] : '';
+          const next = lineStr[i + 1] || '';
+          const prevWord = /[A-Za-z0-9\u0400-\u04FF_]/.test(prev);
+          const nextWord = /[A-Za-z0-9\u0400-\u04FF_]/.test(next);
+          if (underOpen === -1) {
+            if (!prevWord && next && !/\s/.test(next)) underOpen = i;
+          } else if (!nextWord) {
+            underOpen = -1;
+          }
+        }
+      }
+
+      if (starOpen !== -1 && (lineStr.length - starOpen) < 500) {
+        const candEnd = fromOffset + lineOffset + starOpen;
+        if (candEnd < end) end = candEnd;
+      }
+      if (underOpen !== -1 && (lineStr.length - underOpen) < 500) {
+        const candEnd = fromOffset + lineOffset + underOpen;
+        if (candEnd < end) end = candEnd;
+      }
+    } else if (speechMode === 'summary_only') {
+      const curTail = raw.slice(fromOffset, end);
+      const silentBlockTags = ['details', 'visual', 'artifact', 'silent', 'no-tts', 'table'];
+      for (let ti = 0; ti < silentBlockTags.length; ti++) {
+        const tag = silentBlockTags[ti];
+        const openRe = new RegExp(`<${tag}\\b[^>]*>`, 'gi');
+        const closeRe = new RegExp(`<\\/${tag}>`, 'gi');
+        let lastOpen = -1;
+        let lastClose = -1;
+        let om;
+        while ((om = openRe.exec(curTail)) !== null) lastOpen = om.index;
+        let cm;
+        while ((cm = closeRe.exec(curTail)) !== null) lastClose = cm.index;
+        if (lastOpen !== -1 && lastOpen > lastClose) {
+          const candEnd = fromOffset + lastOpen;
+          if (candEnd < end) end = candEnd;
+        }
+      }
+      const openSilentMarker = curTail.search(/\[\[\s*SILENT\s*\]\](?![\s\S]*\[\[\s*\/SILENT\s*\]\])/i);
+      if (openSilentMarker !== -1) {
+        const candEnd = fromOffset + openSilentMarker;
+        if (candEnd < end) end = candEnd;
+      }
+
+      const postTail = raw.slice(fromOffset, end);
+      const lastNl = postTail.lastIndexOf('\n');
+      const trailingLine = postTail.slice(lastNl + 1);
+      const trimLine = trailingLine.trimStart();
+      if (
+        trimLine.length > 0 &&
+        trailingLine.length < 240 &&
+        /^(?:\||#{1,6}(?:\s|$)|[-*•+](?:\s|$)|\d+[.)](?:\s|$)|---+|===+|<!--|<[a-z/]|\{\s*$|\[\s*$|"[^"\n]{1,64}"\s*:)/i.test(trimLine)
+      ) {
+        const candEnd = fromOffset + lastNl + 1;
+        if (candEnd < end) end = candEnd;
+      }
+    }
+
     return Math.max(fromOffset, end);
   }
 
@@ -3204,7 +3428,7 @@
     return rawSegment.length;
   }
 
-  function findNextStreamingCut(rawSegment, ttsId, snapshot, isFirstChunk) {
+  function findNextStreamingCut(rawSegment, ttsId, snapshot, isFirstChunk, speechMode = 'all') {
     if (!rawSegment) return -1;
     const prof = getTtsProfile(ttsId);
     const isFish = prof.chunk.max <= 185;
@@ -3220,12 +3444,12 @@
 
     const speakLenAt = (relIdx) => {
       const sub = rawSegment.slice(0, relIdx);
-      const cleaned = cleanTextForTts(sub, ttsId, snapshot);
-      return getSpeakableCharWeight(cleaned);
+      const cleaned = cleanTextForTts(sub, ttsId, snapshot, speechMode);
+      return cleaned ? getSpeakableCharWeight(cleaned) : 0;
     };
 
     // Quick exit if entire segment is still too short to emit
-    const fullClean = cleanTextForTts(rawSegment, ttsId, snapshot);
+    const fullClean = cleanTextForTts(rawSegment, ttsId, snapshot, speechMode);
     const fullSpeak = fullClean ? getSpeakableCharWeight(fullClean) : 0;
     if (fullSpeak < minParaSpeak) return -1;
 
@@ -3299,23 +3523,39 @@
     // 3. Hard ceiling fallback if a massive run-on block exceeds maxSpeak without punctuation
     if (chosenCut === -1 && fullSpeak >= maxSpeak) {
       let approxPos = Math.min(rawSegment.length, Math.floor(rawSegment.length * (maxSpeak / Math.max(1, fullSpeak))));
+      if (speechMode !== 'all') {
+        let lo = 0;
+        let hi = rawSegment.length;
+        for (let iter = 0; iter < 10 && lo < hi; iter++) {
+          const mid = (lo + hi) >> 1;
+          if (speakLenAt(mid) < maxSpeak) lo = mid + 1;
+          else hi = mid;
+        }
+        approxPos = lo;
+      }
       approxPos = Math.max(32, Math.min(rawSegment.length - 1, approxPos));
       // Prefer comma, semicolon, colon, or dash before space
       let bestFallback = -1;
-      for (let p = approxPos; p >= Math.floor(approxPos * 0.45); p--) {
+      const minBackPos = speechMode !== 'all' ? Math.max(1, approxPos - 140) : Math.floor(approxPos * 0.45);
+      for (let p = approxPos; p >= minBackPos; p--) {
         if (isInsideProtected(p)) continue;
         const ch = rawSegment[p - 1];
         if ((ch === ',' || ch === ';' || ch === ':' || ch === '—' || ch === '–') && /\s/.test(rawSegment[p] || '')) {
-          bestFallback = p;
-          break;
+          if (speechMode === 'all' || speakLenAt(p) >= minParaSpeak) {
+            bestFallback = p;
+            break;
+          }
         }
       }
       if (bestFallback === -1) {
-        for (let p = approxPos; p >= Math.floor(approxPos * 0.4); p--) {
+        const minSpacePos = speechMode !== 'all' ? Math.max(1, approxPos - 140) : Math.floor(approxPos * 0.4);
+        for (let p = approxPos; p >= minSpacePos; p--) {
           if (isInsideProtected(p)) continue;
           if (/\s/.test(rawSegment[p])) {
-            bestFallback = p + 1;
-            break;
+            if (speechMode === 'all' || speakLenAt(p + 1) >= minParaSpeak) {
+              bestFallback = p + 1;
+              break;
+            }
           }
         }
       }
@@ -3427,6 +3667,7 @@
     const raw = session.rawBuffer || '';
     const ttsId = session.reqCfg.ttsId;
     const snap = session.snapshot;
+    const speechMode = session.speechMode || 'all';
 
     // Head-of-stream holdback for [[VOICE:...]] or opening {{tag}} before chunk #0 is emitted
     if (!isFinal && session.chunks.length === 0) {
@@ -3455,7 +3696,7 @@
       const rem = raw.slice(session.consumedOffset);
       session.consumedOffset = raw.length;
       if (rem && rem.trim()) {
-        const cleaned = cleanTextForTts(rem, ttsId, snap);
+        const cleaned = cleanTextForTts(rem, ttsId, snap, speechMode);
         if (cleaned) {
           const finalPieces = chunkTextForTts(cleaned, ttsId, snap);
           // Re-run through session continuity only if prior chunks were already emitted
@@ -3484,11 +3725,11 @@
         continue;
       }
 
-      const safeEnd = findSafeStreamingScanEnd(raw, session.consumedOffset);
+      const safeEnd = findSafeStreamingScanEnd(raw, session.consumedOffset, speechMode);
       if (safeEnd <= session.consumedOffset) break;
 
       const segment = raw.slice(session.consumedOffset, safeEnd);
-      const cutRel = findNextStreamingCut(segment, ttsId, snap, session.chunks.length === 0);
+      const cutRel = findNextStreamingCut(segment, ttsId, snap, session.chunks.length === 0, speechMode);
       if (cutRel <= 0) break;
 
       const cutRaw = segment.slice(0, cutRel);
@@ -3496,7 +3737,7 @@
       const fenceHits = (cutRaw.match(/```/g) || []).length;
       if (fenceHits % 2 === 1) session.inCodeFence = !session.inCodeFence;
 
-      const cleaned = cleanTextForTts(cutRaw, ttsId, snap);
+      const cleaned = cleanTextForTts(cutRaw, ttsId, snap, speechMode);
       if (cleaned) {
         enqueueEmittedStreamChunks(session, cleaned);
       }
@@ -3646,6 +3887,7 @@
     const snapshot = o.snapshot && typeof o.snapshot === 'object'
       ? o.snapshot
       : buildVoiceSnapshot(o.presetKey ? { presetKey: o.presetKey } : null);
+    const speechMode = getActiveSpeechMode(o.speechMode);
     const reqCfg = buildRequestConfigFromSnapshot(snapshot);
     const controller = new AbortController();
 
@@ -3653,6 +3895,7 @@
       msgId,
       sessionId: 0,
       staged,
+      speechMode,
       snapshot,
       reqCfg,
       controller,
@@ -3701,6 +3944,7 @@
     state.ttsActiveSamplingKey = reqCfg.samplingKey;
     state.ttsActiveSignature = reqCfg.signature;
     state.ttsActiveTagPackKey = reqCfg.tagPackKey;
+    state.ttsActiveSpeechMode = speechMode;
     state.ttsActiveVoiceSnapshot = snapshot;
     state.ttsPausedTime = 0;
     state.ttsPausedDuration = 0;
@@ -3712,13 +3956,16 @@
     return true;
   }
 
-  function updateStreamVoice(msgId, nextSnapshot) {
+  function updateStreamVoice(msgId, nextSnapshot, nextSpeechMode = null) {
     const session = findStreamSessionByMsgId(msgId);
     if (!session || session.aborted || session.chunks.length > 0) return false;
     const snap = nextSnapshot && typeof nextSnapshot === 'object' ? nextSnapshot : buildVoiceSnapshot();
     const reqCfg = buildRequestConfigFromSnapshot(snap);
     session.snapshot = snap;
     session.reqCfg = reqCfg;
+    if (typeof nextSpeechMode === 'string' && nextSpeechMode.trim()) {
+      session.speechMode = getActiveSpeechMode(nextSpeechMode);
+    }
     session.continuity = createTagContinuityState(reqCfg.ttsId, snap);
     if (!session.staged && state.ttsSessionId === session.sessionId) {
       state.ttsActiveModelId = reqCfg.ttsId;
@@ -3726,6 +3973,7 @@
       state.ttsActiveSamplingKey = reqCfg.samplingKey;
       state.ttsActiveSignature = reqCfg.signature;
       state.ttsActiveTagPackKey = reqCfg.tagPackKey;
+      state.ttsActiveSpeechMode = session.speechMode || 'all';
       state.ttsActiveVoiceSnapshot = snap;
     }
     return true;
@@ -3828,6 +4076,7 @@
     state.ttsActiveSamplingKey = session.reqCfg.samplingKey;
     state.ttsActiveSignature = session.reqCfg.signature;
     state.ttsActiveTagPackKey = session.reqCfg.tagPackKey;
+    state.ttsActiveSpeechMode = session.speechMode || 'all';
     state.ttsActiveVoiceSnapshot = session.snapshot;
     state.ttsPausedTime = 0;
     state.ttsPausedDuration = 0;
@@ -3893,13 +4142,18 @@
 
     const snapshot = buildVoiceSnapshot();
     const reqCfg = buildRequestConfigFromSnapshot(snapshot);
+    const speechMode = msg.role === 'assistant' ? getActiveSpeechMode() : 'all';
     const rawText = msg.role === 'user' ? (msg.text || '') : (msg.plainText || '');
-    const cleaned = cleanTextForTts(rawText, reqCfg.ttsId, snapshot);
+    const cleaned = cleanTextForTts(rawText, reqCfg.ttsId, snapshot, speechMode);
     reqCfg.messageLang = getTtsProfile(reqCfg.ttsId).provider === 'gemini' ? detectTtsLanguage(cleaned) : null;
     const chunks = chunkTextForTts(cleaned, reqCfg.ttsId, snapshot);
 
     if (chunks.length === 0) {
-      showToast('No text to speak');
+      showToast(
+        speechMode === 'dialogue_only'
+          ? 'No dialogue to speak'
+          : (speechMode === 'summary_only' ? 'No summary to speak' : 'No text to speak')
+      );
       return;
     }
 
@@ -3917,6 +4171,7 @@
     state.ttsActiveSamplingKey = reqCfg.samplingKey;
     state.ttsActiveSignature = reqCfg.signature;
     state.ttsActiveTagPackKey = reqCfg.tagPackKey;
+    state.ttsActiveSpeechMode = speechMode;
     state.ttsActiveVoiceSnapshot = snapshot;
     state.ttsPausedTime = 0;
     state.ttsPausedDuration = 0;
@@ -4549,8 +4804,9 @@
     const msg = findMessageById(msgId);
     if (!msg) return { loadedChunks: [], totalChunks: 0 };
     const reqCfg = buildCurrentRequestConfig();
+    const speechMode = msg.role === 'assistant' ? getActiveSpeechMode() : 'all';
     const rawText = msg.role === 'user' ? (msg.text || '') : (msg.plainText || '');
-    const cleaned = cleanTextForTts(rawText, reqCfg.ttsId);
+    const cleaned = cleanTextForTts(rawText, reqCfg.ttsId, null, speechMode);
     const isGemini = getTtsProfile(reqCfg.ttsId).provider === 'gemini';
     reqCfg.messageLang = isGemini ? detectTtsLanguage(cleaned) : null;
     const textChunks = chunkTextForTts(cleaned, reqCfg.ttsId);
@@ -4755,6 +5011,8 @@
     ensureValidVoice: ensureValidVoiceForCurrentTts,
     downloadAudio: downloadMessageAudio,
     getBufferedStatus: getMessageBufferedAudioStatus,
+    getActiveSpeechMode,
+    filterSpeechText: applySpeechModeFilter,
     preloadMp3Encoder,
     fetchModels: fetchOpenRouterTtsModels,
     fetchElevenVoices: fetchElevenLabsByokVoices

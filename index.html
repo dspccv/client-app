@@ -8642,6 +8642,267 @@
         font-size: 25px;
       }
     }
+
+    /* ==========================================================================
+       GREETING SWITCHER (< 1 / N >) & PERSONA CARD / LORE GRAPH UI
+       ========================================================================== */
+    .greeting-nav {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      margin-right: auto;
+      padding: 2px 4px;
+      border-radius: 9999px;
+      background-color: var(--menu-dark);
+    }
+
+    .greeting-nav-btn {
+      width: 26px;
+      height: 26px;
+      border-radius: 50%;
+      color: var(--menu-text);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      transition: background-color 0.12s ease, color 0.12s ease, transform 0.1s ease;
+    }
+
+    .greeting-nav-btn:active {
+      background-color: var(--surface-composer);
+      color: var(--text-bright);
+      transform: scale(0.9);
+    }
+
+    .greeting-nav-btn svg {
+      width: 14px;
+      height: 14px;
+      stroke: currentColor;
+      fill: none;
+      stroke-width: 2.1;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+    }
+
+    .greeting-nav-count {
+      font-size: 11.5px;
+      font-weight: 500;
+      color: var(--text-level);
+      font-variant-numeric: tabular-nums;
+      padding: 0 3px;
+      white-space: nowrap;
+    }
+
+    .persona-card-actions {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+      width: 100%;
+    }
+
+    .persona-action-btn {
+      height: 40px;
+      min-height: 40px;
+      padding: 0 12px;
+      border-radius: 13px;
+      background-color: var(--voice-layer-panel, #1e1f24);
+      color: var(--menu-active-text);
+      font-size: 13.5px;
+      font-weight: 500;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 7px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      transition: background-color 0.14s ease, color 0.14s ease, transform 0.1s ease, opacity 0.14s ease;
+    }
+
+    .persona-action-btn:active:not(:disabled) {
+      background-color: var(--surface-composer);
+      transform: scale(0.97);
+    }
+
+    .persona-action-btn:disabled {
+      opacity: 0.42;
+      pointer-events: none;
+    }
+
+    .persona-action-btn svg {
+      width: 15px;
+      height: 15px;
+      flex-shrink: 0;
+      stroke: currentColor;
+      fill: none;
+      stroke-width: 1.85;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+    }
+
+    .persona-mini-preview-wrap {
+      padding: 11px 0;
+      cursor: pointer;
+    }
+
+    .persona-mini-preview-ta {
+      height: 46px;
+      min-height: 46px;
+      max-height: 46px;
+      line-height: 23px;
+      padding: 0 var(--voice-right-rail, 18px) 0 var(--voice-label-rail, 18px);
+    }
+
+    .lore-node-list {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      width: 100%;
+    }
+
+    .lore-node-empty {
+      padding: 16px 14px;
+      border-radius: 14px;
+      background-color: var(--voice-layer-deep, #15161a);
+      text-align: center;
+      font-size: 13px;
+      color: var(--text-meta);
+    }
+
+    .lore-node-item {
+      display: flex;
+      align-items: stretch;
+      border-radius: 14px;
+      background-color: var(--voice-layer-panel, #1e1f24);
+      overflow: hidden;
+      transition: background-color 0.14s ease, opacity 0.14s ease;
+    }
+
+    .lore-node-item.is-disabled {
+      opacity: 0.48;
+    }
+
+    .lore-node-main {
+      flex: 1;
+      min-width: 0;
+      padding: 10px 8px 10px 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      text-align: left;
+    }
+
+    .lore-node-main:active {
+      background-color: rgba(255, 255, 255, 0.04);
+    }
+
+    .lore-node-head {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      min-width: 0;
+    }
+
+    .lore-node-title {
+      font-size: 14px;
+      font-weight: 500;
+      color: var(--menu-active-text);
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      flex: 1;
+      min-width: 0;
+    }
+
+    .lore-node-badges {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      flex-shrink: 0;
+    }
+
+    .lore-badge {
+      padding: 2px 6px;
+      border-radius: 6px;
+      background-color: var(--surface-composer);
+      color: var(--menu-text);
+      font-size: 10px;
+      font-weight: 600;
+      letter-spacing: 0.02em;
+      text-transform: uppercase;
+      white-space: nowrap;
+    }
+
+    .lore-badge.is-const {
+      background-color: rgba(207, 210, 218, 0.2);
+      color: var(--text-bright);
+    }
+
+    .lore-badge.is-hidden {
+      background-color: rgba(240, 93, 98, 0.18);
+      color: #f2b8bc;
+    }
+
+    .lore-node-summary {
+      font-size: 12.5px;
+      line-height: 1.35;
+      color: var(--text-level);
+      display: -webkit-box;
+      -webkit-box-orient: vertical;
+      -webkit-line-clamp: 2;
+      overflow: hidden;
+      word-break: break-word;
+    }
+
+    .lore-node-keys {
+      font-size: 11.5px;
+      color: var(--text-meta);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .lore-node-actions {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 2px;
+      padding: 6px 6px 6px 2px;
+      flex-shrink: 0;
+    }
+
+    .lore-node-ico-btn {
+      width: 30px;
+      height: 30px;
+      border-radius: 9px;
+      color: var(--text-level);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      transition: background-color 0.12s ease, color 0.12s ease, transform 0.1s ease;
+    }
+
+    .lore-node-ico-btn:active {
+      background-color: var(--surface-composer);
+      color: var(--text-bright);
+      transform: scale(0.9);
+    }
+
+    .lore-node-ico-btn.is-danger:active {
+      background-color: rgba(240, 93, 98, 0.18);
+      color: var(--rec-red);
+    }
+
+    .lore-node-ico-btn svg {
+      width: 15px;
+      height: 15px;
+      stroke: currentColor;
+      fill: none;
+      stroke-width: 1.85;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+    }
+
   </style>
   <script>
     (function () {
@@ -9417,18 +9678,29 @@
         </div>
 
         <div class="audio-panel-scroll" id="personaPanelScroll">
-          <!-- Persona selector -->
+          <!-- Persona selector + Card Import / Export -->
           <section class="audio-section" id="personaSelectorSection">
             <div class="section-label">Persona selector</div>
             <button class="audio-preset-btn" id="personaSelectBtn" type="button" data-popover="personaPreset" aria-haspopup="listbox">
               <span id="personaSelectLabel">Persona 1</span>
               <svg class="chev" viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9"></polyline></svg>
             </button>
+            <div class="persona-card-actions">
+              <button class="persona-action-btn" id="personaCardImportBtn" type="button">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg>
+                <span>Import Card / Doc</span>
+              </button>
+              <button class="persona-action-btn" id="personaCardExportBtn" type="button">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8"></path><polyline points="16 6 12 2 8 6"></polyline><line x1="12" y1="2" x2="12" y2="15"></line></svg>
+                <span>Export V2 JSON</span>
+              </button>
+            </div>
+            <input type="file" id="personaCardFileInput" accept=".png,.json,.txt,.md,image/png,application/json,text/plain,text/markdown" hidden>
           </section>
 
-          <!-- System instructions -->
+          <!-- System instructions / Core Mandate -->
           <section class="audio-section" id="personaInstructionsSection">
-            <div class="section-label">System instructions</div>
+            <div class="section-label" id="personaInstructionsLabel">System instructions</div>
             <div class="audio-tagpack-wrap" id="personaInstructionsFieldWrap">
               <textarea
                 class="audio-tagpack-textarea"
@@ -9451,8 +9723,24 @@
               <div class="audio-accordion-collapse" id="personaSettingsCollapse">
                 <div class="audio-accordion-inner">
                   <div class="audio-accordion-stack" id="personaSettingsBody">
-                    <!-- Grouped Gray Card: Link Voice + Access to chat history -->
+                    <!-- Grouped Gray Card: Mode + Speech Filter + Link Voice + Access to chat history -->
                     <div class="audio-card is-grouped" id="personaBaseCard">
+                      <div class="audio-field-row" id="personaModeRow">
+                        <span class="audio-field-label">Mode</span>
+                        <button class="audio-select-btn" id="personaModeBtn" type="button" data-popover="personaMode" aria-haspopup="listbox">
+                          <span id="personaModeLabel">Roleplay</span>
+                          <svg class="chev" viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9"></polyline></svg>
+                        </button>
+                      </div>
+
+                      <div class="audio-field-row" id="personaTtsSpeechRow">
+                        <span class="audio-field-label">TTS Speech Filter</span>
+                        <button class="audio-select-btn" id="personaTtsSpeechBtn" type="button" data-popover="personaTtsSpeech" aria-haspopup="listbox">
+                          <span id="personaTtsSpeechLabel">All text</span>
+                          <svg class="chev" viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9"></polyline></svg>
+                        </button>
+                      </div>
+
                       <div class="audio-field-row" id="personaLinkVoiceRow">
                         <span class="audio-field-label">Link Voice</span>
                         <button class="audio-select-btn" id="personaLinkVoiceBtn" type="button" data-popover="personaLinkVoice" aria-haspopup="listbox">
@@ -9470,15 +9758,93 @@
                       </div>
                     </div>
 
-                    <!-- Sub-Accordion: Knowledge / Lore -->
+                    <!-- Sub-Accordion: Knowledge / Lore (Dynamic Tree + Static Core Lore) -->
                     <div class="audio-accordion is-sub" id="personaKnowledgeAccordion">
                       <button class="audio-accordion-trigger" id="personaKnowledgeAccordionBtn" type="button" aria-expanded="false" aria-controls="personaKnowledgeCollapse">
-                        <span>Knowledge / Lore</span>
-                        <svg class="chev" viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9"></polyline></svg>
+                        <span id="personaKnowledgeTriggerLabel">Knowledge / Lore</span>
+                        <span class="accordion-trigger-right">
+                          <span class="accordion-balance-val" id="personaLoreCountBadge">0</span>
+                          <svg class="chev" viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9"></polyline></svg>
+                        </span>
                       </button>
                       <div class="audio-accordion-collapse" id="personaKnowledgeCollapse">
                         <div class="audio-accordion-inner">
-                          <div class="audio-accordion-stack" id="personaKnowledgeBody"></div>
+                          <div class="audio-accordion-stack" id="personaKnowledgeBody">
+                            <div class="audio-card is-grouped" id="personaLoreSettingsCard">
+                              <div class="audio-field-row">
+                                <span class="audio-field-label">Dynamic Lore</span>
+                                <button class="audio-switch-btn" id="personaLoreEnabledToggle" type="button" role="switch" aria-checked="true" aria-label="Enable Dynamic Lore">
+                                  <span class="audio-switch-val" id="personaLoreEnabledVal">On</span>
+                                  <span class="audio-toggle-btn is-on" aria-hidden="true"></span>
+                                </button>
+                              </div>
+
+                              <div class="audio-field-row">
+                                <label class="audio-field-label" for="personaLoreBudgetInput">Token Budget</label>
+                                <input type="text" class="audio-input is-bare" id="personaLoreBudgetInput" inputmode="numeric" value="1200" placeholder="1200" autocomplete="off" aria-label="Lore token budget">
+                              </div>
+
+                              <div class="audio-field-row">
+                                <label class="audio-field-label" for="personaLoreStickyInput">Sticky Turns</label>
+                                <input type="text" class="audio-input is-bare" id="personaLoreStickyInput" inputmode="numeric" value="3" placeholder="3" autocomplete="off" aria-label="Sticky decay turns">
+                              </div>
+
+                              <div class="audio-field-row">
+                                <span class="audio-field-label">Index Tool (Circuit 2)</span>
+                                <button class="audio-switch-btn" id="personaLoreToolToggle" type="button" role="switch" aria-checked="false" aria-label="Enable LLM index tool">
+                                  <span class="audio-switch-val" id="personaLoreToolVal">Off</span>
+                                  <span class="audio-toggle-btn" aria-hidden="true"></span>
+                                </button>
+                              </div>
+
+                              <div class="audio-field-row">
+                                <span class="audio-field-label">Shadow Prefetch</span>
+                                <button class="audio-switch-btn" id="personaLorePrefetchToggle" type="button" role="switch" aria-checked="false" aria-label="Enable async shadow prefetch">
+                                  <span class="audio-switch-val" id="personaLorePrefetchVal">Off</span>
+                                  <span class="audio-toggle-btn" aria-hidden="true"></span>
+                                </button>
+                              </div>
+                            </div>
+
+                            <div class="persona-card-actions">
+                              <button class="persona-action-btn" id="personaLoreAddNodeBtn" type="button">
+                                <span>+ Add Node</span>
+                              </button>
+                              <button class="persona-action-btn" id="personaLoreAiCompileBtn" type="button">
+                                <span>AI Index Text</span>
+                              </button>
+                            </div>
+
+                            <div class="persona-card-actions">
+                              <button class="persona-action-btn" id="personaCardSanitizeBtn" type="button">
+                                <span>Clean Card</span>
+                              </button>
+                              <button class="persona-action-btn" id="personaLoreClearBtn" type="button">
+                                <span>Clear Tree</span>
+                              </button>
+                            </div>
+
+                            <div class="audio-section" id="personaStaticLoreSection">
+                              <div class="section-label" id="personaStaticLoreLabel">Static Core Lore (always in context)</div>
+                              <div class="audio-tagpack-wrap persona-mini-preview-wrap" id="personaStaticLoreWrap">
+                                <textarea
+                                  class="audio-tagpack-textarea persona-mini-preview-ta"
+                                  id="personaStaticLorePreview"
+                                  readonly
+                                  tabindex="-1"
+                                  placeholder="Optional always-on lore..."
+                                  aria-label="Static Core Lore"
+                                ></textarea>
+                              </div>
+                            </div>
+
+                            <div class="audio-section" id="personaLoreNodesSection">
+                              <div class="section-label">
+                                <span id="personaLoreNodesLabel">Indexed Nodes</span>
+                              </div>
+                              <div class="lore-node-list" id="personaLoreNodesList"></div>
+                            </div>
+                          </div>
                         </div>
                       </div>
                     </div>
@@ -9486,12 +9852,53 @@
                     <!-- Sub-Accordion: Speech Samples / Behaviour Matrix -->
                     <div class="audio-accordion is-sub" id="personaSpeechSamplesAccordion">
                       <button class="audio-accordion-trigger" id="personaSpeechSamplesAccordionBtn" type="button" aria-expanded="false" aria-controls="personaSpeechSamplesCollapse">
-                        <span>Speech Samples / Behaviour Matrix</span>
+                        <span id="personaSpeechSamplesTriggerLabel">Speech Samples / Behaviour Matrix</span>
                         <svg class="chev" viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9"></polyline></svg>
                       </button>
                       <div class="audio-accordion-collapse" id="personaSpeechSamplesCollapse">
                         <div class="audio-accordion-inner">
-                          <div class="audio-accordion-stack" id="personaSpeechSamplesBody"></div>
+                          <div class="audio-accordion-stack" id="personaSpeechSamplesBody">
+                            <div class="audio-section">
+                              <div class="section-label" id="personaScenarioLabel">Scenario</div>
+                              <div class="audio-tagpack-wrap persona-mini-preview-wrap" id="personaScenarioWrap">
+                                <textarea class="audio-tagpack-textarea persona-mini-preview-ta" id="personaScenarioPreview" readonly tabindex="-1" placeholder="Setting or session context..." aria-label="Scenario"></textarea>
+                              </div>
+                            </div>
+
+                            <div class="audio-section">
+                              <div class="section-label" id="personaFirstMesLabel">First Message / Greeting</div>
+                              <div class="audio-tagpack-wrap persona-mini-preview-wrap" id="personaFirstMesWrap">
+                                <textarea class="audio-tagpack-textarea persona-mini-preview-ta" id="personaFirstMesPreview" readonly tabindex="-1" placeholder="Opening message on new chat..." aria-label="First Message"></textarea>
+                              </div>
+                            </div>
+
+                            <div class="audio-section">
+                              <div class="section-label" id="personaMesExampleLabel">Dialogue Examples</div>
+                              <div class="audio-tagpack-wrap persona-mini-preview-wrap" id="personaMesExampleWrap">
+                                <textarea class="audio-tagpack-textarea persona-mini-preview-ta" id="personaMesExamplePreview" readonly tabindex="-1" placeholder="Few-shot speech / output examples..." aria-label="Dialogue Examples"></textarea>
+                              </div>
+                            </div>
+
+                            <div class="audio-section">
+                              <div class="section-label" id="personaPostHistoryLabel">Post-History Instructions</div>
+                              <div class="audio-tagpack-wrap persona-mini-preview-wrap" id="personaPostHistoryWrap">
+                                <textarea class="audio-tagpack-textarea persona-mini-preview-ta" id="personaPostHistoryPreview" readonly tabindex="-1" placeholder="Ephemeral tail reminder before Tag Pack..." aria-label="Post-History Instructions"></textarea>
+                              </div>
+                            </div>
+
+                            <div class="audio-section">
+                              <div class="section-label">User Profile ({{user}})</div>
+                              <div class="audio-card is-grouped" id="personaUserProfileCard">
+                                <div class="audio-field-row">
+                                  <label class="audio-field-label" for="personaUserNameInput">Your Name</label>
+                                  <input type="text" class="audio-input is-bare" id="personaUserNameInput" placeholder="User" autocomplete="off" aria-label="User name">
+                                </div>
+                                <div class="audio-tagpack-stage-field-wrap" id="personaUserBioWrap">
+                                  <textarea class="audio-tagpack-textarea audio-tagpack-stage-textarea" id="personaUserBioPreview" rows="1" readonly tabindex="-1" placeholder="Short user bio (optional)..." aria-label="User bio"></textarea>
+                                </div>
+                              </div>
+                            </div>
+                          </div>
                         </div>
                       </div>
                     </div>
@@ -10138,6 +10545,7 @@
       var v = Date.now();
       var modules = [
         './core.js',
+        './lore.js',
         './ui-modal.js',
         './tts.js',
         './stt.js',

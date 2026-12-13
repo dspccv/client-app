@@ -10,7 +10,7 @@
     pruneUsageLog24h, normalizeResetTimestampMs,
     normalizeAiHistoryAccess, clampAutoBackupIntervalMin, clampAutoBackupMaxFiles,
     normalizePinMode, getPinDigitLength, normalizePinHash, isPinLockActive, syncPinLockCacheFlag,
-    normalizePersona, getPersonaAiHistoryAccess, clampDspBipolar20, clampDspCompressorPercent, normalizeVoicePreset,
+    normalizeUserProfile, normalizePersona, getPersonaAiHistoryAccess, clampDspBipolar20, clampDspCompressorPercent, normalizeVoicePreset,
     createNewChatObject, sortChatsPinnedFirst, setAudioSessionType
   } = core;
 
@@ -152,18 +152,27 @@
         }
       }
 
-      // Migrate & hydrate dynamic personas (strip legacy ttsTags, inherit legacy aiHistoryAccess, validate linkedVoice)
+      if (s.userProfile && typeof s.userProfile === 'object') {
+        state.userProfile = normalizeUserProfile(s.userProfile);
+      }
+
+      // Migrate & hydrate dynamic personas (strip legacy ttsTags, inherit legacy aiHistoryAccess, validate linkedVoice, preserve stable IDs)
       const legacyHistoryAccess = normalizeAiHistoryAccess(s.aiHistoryAccess);
       const sanitizeLinkedVoice = (v) => (v && state.voicePresets && state.voicePresets[v] ? v : '');
+      let personasNeedsIdPersist = false;
       if (Array.isArray(s.personas) && s.personas.length > 0) {
-        state.personas = s.personas.map((p) => {
-          const norm = normalizePersona(p, legacyHistoryAccess);
+        state.personas = s.personas.map((p, idx) => {
+          const hasId = Boolean(p && typeof p.id === 'string' && p.id.trim());
+          const seeded = hasId ? p : Object.assign({}, p || {}, { id: `p-slot-${idx + 1}` });
+          if (!hasId) personasNeedsIdPersist = true;
+          const norm = normalizePersona(seeded, legacyHistoryAccess);
           norm.linkedVoice = sanitizeLinkedVoice(norm.linkedVoice);
           return norm;
         });
       } else {
-        state.personas = state.personas.map((p) => {
-          const norm = normalizePersona(p, legacyHistoryAccess);
+        state.personas = state.personas.map((p, idx) => {
+          const seeded = (p && p.id) ? p : Object.assign({}, p || {}, { id: `p-slot-${idx + 1}` });
+          const norm = normalizePersona(seeded, legacyHistoryAccess);
           norm.linkedVoice = sanitizeLinkedVoice(norm.linkedVoice);
           return norm;
         });
@@ -175,11 +184,17 @@
       }
       const activePer = state.personas[state.activePersonaIndex] || state.personas[0];
       if (s.personaDraft && typeof s.personaDraft === 'object') {
-        const normDraft = normalizePersona(s.personaDraft, activePer ? activePer.aiHistoryAccess : legacyHistoryAccess);
+        const draftSeed = (s.personaDraft.id && typeof s.personaDraft.id === 'string' && s.personaDraft.id.trim())
+          ? s.personaDraft
+          : Object.assign({}, s.personaDraft, { id: activePer ? activePer.id : 'p-slot-1' });
+        const normDraft = normalizePersona(draftSeed, activePer ? activePer.aiHistoryAccess : legacyHistoryAccess);
         normDraft.linkedVoice = sanitizeLinkedVoice(normDraft.linkedVoice);
         state.personaDraft = normDraft;
       } else if (activePer) {
         state.personaDraft = normalizePersona(activePer, activePer.aiHistoryAccess);
+      }
+      if (personasNeedsIdPersist) {
+        persistSettings(false);
       }
       state.aiHistoryAccess = getPersonaAiHistoryAccess();
 
@@ -246,6 +261,11 @@
     }
     if (APP.media && typeof APP.media.migrateLegacyChats === 'function') {
       await APP.media.migrateLegacyChats();
+    }
+
+    // 3c. Lazy-load active persona's lore tree from IndexedDB kv
+    if (APP.lore && typeof APP.lore.syncActivePersonaLore === 'function') {
+      await APP.lore.syncActivePersonaLore();
     }
 
     // 4. Load 24h usage log & rate limit metadata

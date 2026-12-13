@@ -1,13 +1,13 @@
 (function (APP) {
   'use strict';
 
-  const { state, core, bus } = APP;
+  const { state, cfg, core, bus } = APP;
   const {
-    openDB, idbGet, idbGetAll, idbPut, idbDeleteMany, idbClear,
+    openDB, idbGet, idbGetAll, idbGetAllKeys, idbPut, idbDeleteMany, idbClear,
     buildSettingsSnapshot, persistSettings, readNavState, flushPendingPersistence,
     sanitizeChatForDB, sanitizeFolderForDB,
     clampAutoBackupIntervalMin, clampAutoBackupMaxFiles,
-    syncPinLockCacheFlag,
+    syncPinLockCacheFlag, getPersonaLoreKey,
     showToast, formatAbsoluteChatDate, pluralChats, pluralFolders
   } = core;
 
@@ -15,6 +15,7 @@
   const BACKUP_VERSION = 2;
   const APP_VERSION = '1.10';
   const NAV_STORAGE_KEY = 'OpenRouterPWA_NavState_v1';
+  const LORE_KV_PREFIX = (cfg && cfg.LORE_KV_PREFIX) || 'lore:';
 
   // Safe uncompressed payload budget for iOS Safari WebKit (~40 MB raw JSON -> compact gzip)
   const SAFE_CAP_BYTES = 40 * 1024 * 1024;
@@ -24,6 +25,12 @@
   let backupBusy = false;
   let schedulerTimer = null;
   let startupCheckTimer = null;
+
+  // Cached IndexedDB lore:* metrics for synchronous analyzeStorage()
+  let cachedLoreBytesByPersona = Object.create(null);
+  let cachedLoreNodesByPersona = Object.create(null);
+  let loreStatsHydrated = false;
+  let loreStatsLoading = false;
 
   const textEncoder = typeof TextEncoder !== 'undefined' ? new TextEncoder() : null;
   const textDecoder = typeof TextDecoder !== 'undefined' ? new TextDecoder('utf-8') : null;
@@ -77,6 +84,153 @@
     } catch (_) {
       return 0;
     }
+  }
+
+  /* =========================================================================
+     LORE TREES (kv `lore:*`) STORAGE ACCOUNTING & COLLECTOR
+     ========================================================================= */
+  function collectValidPersonaIds() {
+    const ids = new Set();
+    if (Array.isArray(state.personas)) {
+      for (let i = 0; i < state.personas.length; i++) {
+        const p = state.personas[i];
+        if (p && typeof p.id === 'string' && p.id.trim()) {
+          ids.add(p.id.trim());
+        }
+      }
+    }
+    if (state.personaDraft && typeof state.personaDraft.id === 'string' && state.personaDraft.id.trim()) {
+      ids.add(state.personaDraft.id.trim());
+    }
+    return ids;
+  }
+
+  async function readAllLoreEntriesFromDb() {
+    if (APP.lore && typeof APP.lore.listAllLoreEntries === 'function') {
+      return await APP.lore.listAllLoreEntries();
+    }
+    const allKv = await idbGetAll('kv');
+    const entries = [];
+    for (let i = 0; i < allKv.length; i++) {
+      const row = allKv[i];
+      if (!row || typeof row.key !== 'string' || !row.key.startsWith(LORE_KV_PREFIX)) continue;
+      const personaId = row.key.slice(LORE_KV_PREFIX.length).trim();
+      if (!personaId || !row.value || typeof row.value !== 'object') continue;
+      entries.push({ key: row.key, personaId, tree: row.value });
+    }
+    return entries;
+  }
+
+  async function refreshLoreStorageEstimate() {
+    if (loreStatsLoading) return;
+    loreStatsLoading = true;
+    try {
+      const prevBytesSum = Object.values(cachedLoreBytesByPersona).reduce((a, b) => a + (Number(b) || 0), 0);
+      const prevNodesSum = Object.values(cachedLoreNodesByPersona).reduce((a, b) => a + (Number(b) || 0), 0);
+
+      const entries = await readAllLoreEntriesFromDb();
+      const nextBytes = Object.create(null);
+      const nextNodes = Object.create(null);
+      let nextBytesSum = 0;
+      let nextNodesSum = 0;
+
+      for (let i = 0; i < entries.length; i++) {
+        const e = entries[i];
+        if (!e || !e.personaId || !e.tree) continue;
+        const nodes = Array.isArray(e.tree.nodes) ? e.tree.nodes : [];
+        if (nodes.length === 0) continue;
+        const sz = estimateJsonBytes(e.tree) + estimateUtf8Bytes(e.personaId) + 32;
+        nextBytes[e.personaId] = sz;
+        nextNodes[e.personaId] = nodes.length;
+        nextBytesSum += sz;
+        nextNodesSum += nodes.length;
+      }
+
+      cachedLoreBytesByPersona = nextBytes;
+      cachedLoreNodesByPersona = nextNodes;
+      loreStatsHydrated = true;
+
+      if (nextBytesSum !== prevBytesSum || nextNodesSum !== prevNodesSum) {
+        bus.emit('backups:updated');
+      }
+    } catch (_) {
+    } finally {
+      loreStatsLoading = false;
+    }
+  }
+
+  function computeLiveLoreEstimate() {
+    const validIds = collectValidPersonaIds();
+    let loreBytes = 0;
+    let loreNodeCount = 0;
+
+    validIds.forEach((pid) => {
+      let liveTree = null;
+      if (APP.lore && typeof APP.lore.getCachedTree === 'function') {
+        liveTree = APP.lore.getCachedTree(pid);
+      }
+      if (!liveTree && state.activeLoreTree && state.activeLoreTree.personaId === pid) {
+        liveTree = state.activeLoreTree;
+      }
+
+      if (liveTree && typeof liveTree === 'object') {
+        const nodes = Array.isArray(liveTree.nodes) ? liveTree.nodes : [];
+        if (nodes.length > 0) {
+          const sz = estimateJsonBytes(liveTree) + estimateUtf8Bytes(pid) + 32;
+          cachedLoreBytesByPersona[pid] = sz;
+          cachedLoreNodesByPersona[pid] = nodes.length;
+          loreBytes += sz;
+          loreNodeCount += nodes.length;
+        } else {
+          delete cachedLoreBytesByPersona[pid];
+          delete cachedLoreNodesByPersona[pid];
+        }
+        return;
+      }
+
+      loreBytes += Number(cachedLoreBytesByPersona[pid]) || 0;
+      loreNodeCount += Number(cachedLoreNodesByPersona[pid]) || 0;
+    });
+
+    if (!loreStatsHydrated && !loreStatsLoading) {
+      refreshLoreStorageEstimate();
+    }
+
+    return { loreBytes, loreNodeCount };
+  }
+
+  async function collectLoreTreesForBackup() {
+    const loreMap = Object.create(null);
+    const validIds = collectValidPersonaIds();
+    const entries = await readAllLoreEntriesFromDb();
+    let loreNodeCount = 0;
+
+    for (let i = 0; i < entries.length; i++) {
+      const e = entries[i];
+      if (!e || !e.personaId || !e.tree) continue;
+      if (validIds.size > 0 && !validIds.has(e.personaId)) continue;
+      const nodes = Array.isArray(e.tree.nodes) ? e.tree.nodes : [];
+      if (nodes.length === 0) continue;
+      loreMap[e.personaId] = JSON.parse(JSON.stringify(e.tree));
+      loreNodeCount += nodes.length;
+    }
+
+    // Ensure any in-RAM cached tree for a valid persona is also captured
+    validIds.forEach((pid) => {
+      if (loreMap[pid]) return;
+      let liveTree = APP.lore && typeof APP.lore.getCachedTree === 'function'
+        ? APP.lore.getCachedTree(pid)
+        : null;
+      if (!liveTree && state.activeLoreTree && state.activeLoreTree.personaId === pid) {
+        liveTree = state.activeLoreTree;
+      }
+      if (liveTree && Array.isArray(liveTree.nodes) && liveTree.nodes.length > 0) {
+        loreMap[pid] = JSON.parse(JSON.stringify(liveTree));
+        loreNodeCount += liveTree.nodes.length;
+      }
+    });
+
+    return { loreMap, loreNodeCount };
   }
 
   /* =========================================================================
@@ -218,6 +372,7 @@
       .filter((e) => e && typeof e.ts === 'number' && e.ts >= cutoff24h);
 
     const navState = readNavState();
+    const { loreBytes, loreNodeCount } = computeLiveLoreEstimate();
 
     let textBytes =
       estimateJsonBytes(settingsTextShell) +
@@ -226,6 +381,7 @@
       estimateJsonBytes(navState) +
       estimateJsonBytes(state.modelCapsOverrides || {}) +
       estimateJsonBytes(state.ttsFormatOverrides || {}) +
+      loreBytes +
       2048;
 
     let docsBytes = 0;
@@ -261,6 +417,7 @@
           estimateUtf8Bytes(m.text || '') +
           estimateUtf8Bytes(m.plainText || '') +
           estimateUtf8Bytes(m.html || '') +
+          (Array.isArray(m.greetings) ? estimateJsonBytes(m.greetings) : 0) +
           (m.citations ? estimateJsonBytes(m.citations) : 0) +
           (m.usage ? estimateJsonBytes(m.usage) : 0);
 
@@ -426,6 +583,8 @@
 
     return {
       textBytes,
+      loreBytes,
+      loreNodeCount,
       docsBytes,
       mediaBytes,
       voiceSamplesBytes,
@@ -454,6 +613,8 @@
     const scan = scanCurrentStorage(state.backupIncludeApiKeys !== false);
     return {
       textBytes: scan.textBytes,
+      loreBytes: scan.loreBytes,
+      loreNodeCount: scan.loreNodeCount,
       docsBytes: scan.docsBytes,
       mediaBytes: scan.mediaBytes,
       voiceSamplesBytes: scan.voiceSamplesBytes,
@@ -469,11 +630,12 @@
   }
 
   /* =========================================================================
-     BACKUP PAYLOAD BUILDER (ASYNC v2 WITH DEDUPLICATED `media` DICTIONARY)
+     BACKUP PAYLOAD BUILDER (ASYNC v2 WITH DEDUPLICATED `media` + `loreTrees`)
      Never mutates live APP.state.
      ========================================================================= */
   async function buildBackupPayload(includeApiKeys) {
     const incKeys = includeApiKeys !== undefined ? Boolean(includeApiKeys) : (state.backupIncludeApiKeys !== false);
+    await refreshLoreStorageEstimate();
     const scan = scanCurrentStorage(incKeys);
     const { incDocs, incMedia, incSamples } = scan.includedFlags;
     const trimSet = scan.trimSet;
@@ -607,6 +769,9 @@
       }
     }
 
+    // Serialize all persona lore trees from IndexedDB `kv` (`lore:*`)
+    const { loreMap, loreNodeCount } = await collectLoreTreesForBackup();
+
     const cutoff24h = Date.now() - 24 * 60 * 60 * 1000;
     const usage24h = (Array.isArray(state.usageLog) ? state.usageLog : [])
       .filter((e) => e && typeof e.ts === 'number' && e.ts >= cutoff24h);
@@ -623,6 +788,7 @@
       folders: foldersClean,
       chats: chatsOut,
       media: mediaOut,
+      loreTrees: loreMap,
       navState: readNavState(),
       usageLog: usage24h,
       rateLimitInfo: state.rateLimitInfo || null,
@@ -639,6 +805,7 @@
         createdAt: now,
         chatCount: chatsOut.length,
         folderCount: foldersClean.length,
+        loreNodeCount,
         trimmedCount: scan.trimEstimate.trimmedTotalCount,
         includesApiKeys: incKeys
       }
@@ -663,6 +830,7 @@
         trimmedCount: Number(rec.trimmedCount) || 0,
         chatCount: Number(rec.chatCount) || 0,
         folderCount: Number(rec.folderCount) || 0,
+        loreNodeCount: Number(rec.loreNodeCount) || 0,
         includesApiKeys: Boolean(rec.includesApiKeys)
       }));
   }
@@ -705,6 +873,7 @@
         trimmedCount: meta.trimmedCount,
         chatCount: meta.chatCount,
         folderCount: meta.folderCount,
+        loreNodeCount: meta.loreNodeCount || 0,
         includesApiKeys: meta.includesApiKeys,
         payload: packed.bytes
       };
@@ -817,7 +986,7 @@
 
   /* =========================================================================
      RESTORE ENGINE (SNAPSHOT OR UPLOADED FILE -> CONFIRM -> FULL OVERWRITE)
-     Supports both v2 (`payload.media` dictionary) and legacy v1 inline payloads.
+     Supports both v2 (`payload.media` + `payload.loreTrees`) and legacy v1 payloads.
      ========================================================================= */
   function validateBackupPayload(parsed) {
     if (!parsed || typeof parsed !== 'object') {
@@ -877,6 +1046,44 @@
     }
   }
 
+  async function writeRestoredLoreTreesBulk(loreTreesDict) {
+    const allKvKeys = typeof idbGetAllKeys === 'function'
+      ? await idbGetAllKeys('kv')
+      : (await idbGetAll('kv')).map((r) => r && r.key).filter(Boolean);
+    const oldLoreKeys = (Array.isArray(allKvKeys) ? allKvKeys : [])
+      .filter((k) => typeof k === 'string' && k.startsWith(LORE_KV_PREFIX));
+    if (oldLoreKeys.length > 0) {
+      await idbDeleteMany('kv', oldLoreKeys);
+    }
+
+    cachedLoreBytesByPersona = Object.create(null);
+    cachedLoreNodesByPersona = Object.create(null);
+    loreStatsHydrated = false;
+    state.activeLoreTree = null;
+    state.chatLoreStates = {};
+
+    if (!loreTreesDict || typeof loreTreesDict !== 'object') return;
+    const keys = Object.keys(loreTreesDict);
+    for (let i = 0; i < keys.length; i++) {
+      const rawKey = keys[i];
+      const pid = rawKey.startsWith(LORE_KV_PREFIX)
+        ? rawKey.slice(LORE_KV_PREFIX.length).trim()
+        : String(rawKey || '').trim();
+      const rawTree = loreTreesDict[rawKey];
+      if (!pid || !rawTree || typeof rawTree !== 'object') continue;
+      const normalizedTree = (APP.lore && typeof APP.lore.normalizeTree === 'function')
+        ? APP.lore.normalizeTree(rawTree, pid)
+        : Object.assign({ version: 1, personaId: pid, updatedAt: Date.now(), nodes: [] }, rawTree, { personaId: pid });
+      if (!Array.isArray(normalizedTree.nodes) || normalizedTree.nodes.length === 0) continue;
+      const kvKey = typeof getPersonaLoreKey === 'function'
+        ? getPersonaLoreKey(pid)
+        : `${LORE_KV_PREFIX}${pid}`;
+      if (kvKey) {
+        await idbPut('kv', { key: kvKey, value: normalizedTree });
+      }
+    }
+  }
+
   async function applyBackupPayload(payload) {
     if (APP.tts && typeof APP.tts.stop === 'function') APP.tts.stop();
     if (APP.chat && typeof APP.chat.abort === 'function') APP.chat.abort(false, true);
@@ -913,6 +1120,10 @@
     await idbClear('ttsCache');
     await writeRestoredMediaBulk(payload.media && typeof payload.media === 'object' ? payload.media : null);
     await writeRestoredChatsBulk(restoredChats);
+
+    // Replace all lore:* entries in kv before writing restored settings
+    const loreDict = payload.loreTrees && typeof payload.loreTrees === 'object' ? payload.loreTrees : null;
+    await writeRestoredLoreTreesBulk(loreDict);
 
     // Write KV stores
     await idbPut('kv', { key: 'settings', value: restoredSettings });
@@ -980,6 +1191,13 @@
   async function confirmAndRestorePayload(payload, sourceLabel) {
     const chatCount = Array.isArray(payload.chats) ? payload.chats.length : 0;
     const folderCount = Array.isArray(payload.folders) ? payload.folders.length : 0;
+    let loreNodeCount = 0;
+    if (payload.loreTrees && typeof payload.loreTrees === 'object') {
+      Object.keys(payload.loreTrees).forEach((pid) => {
+        const t = payload.loreTrees[pid];
+        if (t && Array.isArray(t.nodes)) loreNodeCount += t.nodes.length;
+      });
+    }
     const dateStr = payload.createdAt ? formatAbsoluteChatDate(new Date(payload.createdAt)) : '';
     const keysNote = payload.includesApiKeys !== false
       ? 'API keys will be restored from the backup.'
@@ -989,7 +1207,11 @@
     if (sourceLabel) parts.push(sourceLabel);
     if (dateStr) parts.push(`from ${dateStr}`);
     const head = parts.join(' ');
-    const counts = `${pluralChats(chatCount)}, ${pluralFolders(folderCount)}`;
+    const countParts = [pluralChats(chatCount), pluralFolders(folderCount)];
+    if (loreNodeCount > 0) {
+      countParts.push(`${loreNodeCount} lore ${loreNodeCount === 1 ? 'node' : 'nodes'}`);
+    }
+    const counts = countParts.join(', ');
     const message = `Restore data (${head ? head + ' · ' : ''}${counts})? Current chats and settings will be replaced. ${keysNote}`;
 
     if (APP.modal && typeof APP.modal.openConfirm === 'function') {
@@ -1049,11 +1271,18 @@
   }
 
   /* =========================================================================
-     AUTO-BACKUP SCHEDULER
+     AUTO-BACKUP SCHEDULER & LORE CHANGE SYNC
      ========================================================================= */
+  if (bus && typeof bus.on === 'function') {
+    bus.on('lore:changed', () => {
+      refreshLoreStorageEstimate();
+    });
+  }
+
   function startScheduler() {
     clearTimeout(startupCheckTimer);
     clearInterval(schedulerTimer);
+    refreshLoreStorageEstimate();
 
     startupCheckTimer = setTimeout(() => {
       startupCheckTimer = null;
@@ -1072,6 +1301,7 @@
     formatBytes,
     formatIntervalLabel,
     analyzeStorage,
+    refreshLoreStats: refreshLoreStorageEstimate,
     createManualBackupFile,
     runAutoBackup,
     maybeRunAutoBackup,

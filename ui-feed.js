@@ -2894,8 +2894,53 @@
     });
   });
 
+  function switchStarterGreeting(chat, msg, delta) {
+    if (state.micState !== 'idle' || state.generatingMsgId) return;
+    if (!chat || !msg || !msg.isGreeting || !Array.isArray(msg.greetings) || msg.greetings.length < 2) return;
+    if (chat.messages.some((m) => m && m.role === 'user')) return;
+
+    if (state.openInfoMsgId === msg.id && APP.ui) {
+      APP.ui.closePopover();
+    }
+    if (state.ttsPlayingMsgId === msg.id && APP.tts && typeof APP.tts.stop === 'function') {
+      APP.tts.stop('greeting_switch');
+    }
+
+    const total = msg.greetings.length;
+    const curIdx = Math.max(0, Math.min(total - 1, Number(msg.greetingIndex) || 0));
+    const nextIdx = (curIdx + delta + total) % total;
+    const nextText = typeof msg.greetings[nextIdx] === 'string' ? msg.greetings[nextIdx] : '';
+    if (!nextText) return;
+
+    msg.greetingIndex = nextIdx;
+    msg.plainText = nextText;
+    msg.html = renderMarkdownToHtml(nextText, false, msg.id);
+    msg.collapsed = false;
+    chat.updatedAt = Date.now();
+    persistChat(chat);
+
+    renderFeed(false);
+    if (chatFeed.scrollTop > 0) {
+      setFeedScrollInstant(0);
+      recordChatScrollPosition(chat.id, 0, false);
+    }
+    if (isPreviewOpen() && previewChatId === chat.id) {
+      refreshPreview();
+    }
+  }
+
   function renderFeed(scrollToBottom = false, opts = null) {
     const chat = getActiveChat();
+    if (
+      chat &&
+      Array.isArray(chat.messages) &&
+      chat.messages.length === 0 &&
+      !state.generatingMsgId &&
+      APP.chat &&
+      typeof APP.chat.ensureStarterGreeting === 'function'
+    ) {
+      APP.chat.ensureStarterGreeting(chat);
+    }
     const restoreScroll = Boolean(opts && opts.restoreScroll);
     const sameChat = Boolean(chat && lastRenderedChatId && lastRenderedChatId === chat.id);
     if (!sameChat && lastRenderedChatId) {
@@ -2943,8 +2988,9 @@
     let pendingEditTa = null;
     let pendingEditAutoGrow = null;
     let hasSeenUserMsg = false;
+    const hasAnyUserMsg = chat.messages.some((m) => m && m.role === 'user');
 
-    chat.messages.forEach((msg) => {
+    chat.messages.forEach((msg, msgIdx) => {
       const block = document.createElement('article');
       block.className = 'msg-block';
       block.dataset.msgId = msg.id;
@@ -3341,6 +3387,9 @@
             (Array.isArray(msg.attachments) && msg.attachments.some((a) => a && a.mediaId)) ||
             (Array.isArray(msg.images) && msg.images.some((im) => im && im.mediaId))
           );
+          if (msg.isGreeting) {
+            chat.meta = Object.assign({}, chat.meta, { greetingCleared: true });
+          }
           chat.messages = chat.messages.filter((m) => m.id !== msg.id);
           persistChat(chat);
           if (hadMedia && APP.media && typeof APP.media.gcUnused === 'function') {
@@ -3451,6 +3500,52 @@
         hasSeenUserMsg = true;
       }
 
+      if (
+        msgIdx === 0 &&
+        msg.role === 'assistant' &&
+        msg.isGreeting &&
+        Array.isArray(msg.greetings) &&
+        msg.greetings.length > 1 &&
+        !hasAnyUserMsg
+      ) {
+        const totalGreetings = msg.greetings.length;
+        const curGreetingIdx = Math.max(0, Math.min(totalGreetings - 1, Number(msg.greetingIndex) || 0));
+
+        const greetNav = document.createElement('div');
+        greetNav.className = 'greeting-nav';
+        greetNav.setAttribute('role', 'group');
+        greetNav.setAttribute('aria-label', 'Switch greeting');
+
+        const prevBtn = document.createElement('button');
+        prevBtn.type = 'button';
+        prevBtn.className = 'greeting-nav-btn';
+        prevBtn.setAttribute('aria-label', 'Previous greeting');
+        prevBtn.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><polyline points="15 18 9 12 15 6"></polyline></svg>';
+        prevBtn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          switchStarterGreeting(chat, msg, -1);
+        });
+
+        const countEl = document.createElement('span');
+        countEl.className = 'greeting-nav-count';
+        countEl.textContent = `${curGreetingIdx + 1} / ${totalGreetings}`;
+
+        const nextBtn = document.createElement('button');
+        nextBtn.type = 'button';
+        nextBtn.className = 'greeting-nav-btn';
+        nextBtn.setAttribute('aria-label', 'Next greeting');
+        nextBtn.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><polyline points="9 18 15 12 9 6"></polyline></svg>';
+        nextBtn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          switchStarterGreeting(chat, msg, 1);
+        });
+
+        greetNav.appendChild(prevBtn);
+        greetNav.appendChild(countEl);
+        greetNav.appendChild(nextBtn);
+        footer.appendChild(greetNav);
+      }
+
       actions.appendChild(copyBtn);
       actions.appendChild(delBtn);
       actions.appendChild(ttsBtn);
@@ -3474,9 +3569,18 @@
     lastRenderedChatId = chat.id;
 
     const applyTargetScroll = () => {
+      const isOpeningGreetingOnly =
+        chat.messages.length === 1 &&
+        chat.messages[0] &&
+        chat.messages[0].role === 'assistant' &&
+        chat.messages[0].isGreeting &&
+        !chat.messages[0].streaming &&
+        !chat.messages[0].liveThinking;
+
       if (scrollToBottom) {
-        const y = setFeedScrollInstant(chatFeed.scrollHeight);
-        autoScrollEnabled = true;
+        const y = setFeedScrollInstant(isOpeningGreetingOnly ? 0 : chatFeed.scrollHeight);
+        const maxS = Math.max(0, chatFeed.scrollHeight - chatFeed.clientHeight);
+        autoScrollEnabled = isOpeningGreetingOnly ? (maxS <= getAutoScrollThresholdPx()) : true;
         recordChatScrollPosition(chat.id, y, false);
       } else if (restoreScroll) {
         if (frozenSavedScrollTop !== null) {
@@ -4301,6 +4405,9 @@
       (Array.isArray(removedMsg.attachments) && removedMsg.attachments.some((a) => a && a.mediaId)) ||
       (Array.isArray(removedMsg.images) && removedMsg.images.some((im) => im && im.mediaId))
     );
+    if (removedMsg.isGreeting) {
+      chat.meta = Object.assign({}, chat.meta, { greetingCleared: true });
+    }
     chat.updatedAt = Date.now();
     persistChat(chat);
     if (hadMedia && APP.media && typeof APP.media.gcUnused === 'function') {

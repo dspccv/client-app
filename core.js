@@ -897,6 +897,129 @@
     } catch (_) {}
   }
 
+  const PERSONA_MODES = [
+    { id: 'roleplay', label: 'Roleplay' },
+    { id: 'workspace', label: 'Workspace' }
+  ];
+
+  const TTS_SPEECH_MODES = [
+    { id: 'all', label: 'All text' },
+    { id: 'dialogue_only', label: 'Dialogue only' },
+    { id: 'summary_only', label: 'Summary only' }
+  ];
+
+  const LORE_KV_PREFIX = 'lore:';
+
+  const LORE_DEFAULTS = {
+    tokenBudget: 1200,
+    minTokenBudget: 200,
+    maxTokenBudget: 6000,
+    stickyTurns: 3,
+    maxStickyTurns: 10
+  };
+
+  function generatePersonaId() {
+    return 'p-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 8);
+  }
+
+  function normalizePersonaMode(v) {
+    return String(v || '').trim().toLowerCase() === 'workspace' ? 'workspace' : 'roleplay';
+  }
+
+  function normalizeTtsSpeechMode(v) {
+    const s = String(v || '').trim().toLowerCase();
+    if (s === 'dialogue_only' || s === 'summary_only') return s;
+    return 'all';
+  }
+
+  function clampLoreTokenBudget(v) {
+    const n = Number(v);
+    if (!Number.isFinite(n)) return LORE_DEFAULTS.tokenBudget;
+    return Math.round(Math.max(LORE_DEFAULTS.minTokenBudget, Math.min(LORE_DEFAULTS.maxTokenBudget, n)));
+  }
+
+  function clampLoreStickyTurns(v) {
+    const n = Number(v);
+    if (!Number.isFinite(n)) return LORE_DEFAULTS.stickyTurns;
+    return Math.round(Math.max(0, Math.min(LORE_DEFAULTS.maxStickyTurns, n)));
+  }
+
+  function normalizeUserProfile(raw) {
+    const src = raw && typeof raw === 'object' ? raw : {};
+    return {
+      name: typeof src.name === 'string' ? src.name.trim().slice(0, 48) : '',
+      bio: typeof src.bio === 'string' ? src.bio.replace(/\r\n/g, '\n').trim().slice(0, 2000) : ''
+    };
+  }
+
+  function getEffectiveUserProfile(personaOverride = null) {
+    const base = normalizeUserProfile(state.userProfile);
+    const p = (personaOverride && typeof personaOverride === 'object')
+      ? personaOverride
+      : (state.personaDraft && typeof state.personaDraft === 'object' ? state.personaDraft : getActivePersona());
+    const nameOverride = p && typeof p.userNameOverride === 'string' ? p.userNameOverride.trim().slice(0, 48) : '';
+    const bioOverride = p && typeof p.userBioOverride === 'string' ? p.userBioOverride.replace(/\r\n/g, '\n').trim().slice(0, 2000) : '';
+    return {
+      name: nameOverride || base.name || '',
+      bio: bioOverride || base.bio || ''
+    };
+  }
+
+  function normalizeAlternateGreetings(list) {
+    if (!Array.isArray(list)) return [];
+    const out = [];
+    for (let i = 0; i < list.length && out.length < 20; i++) {
+      if (typeof list[i] !== 'string') continue;
+      const clean = list[i].replace(/\r\n/g, '\n').trim().slice(0, 12000);
+      if (clean) out.push(clean);
+    }
+    return out;
+  }
+
+  function normalizeCardMeta(raw) {
+    if (!raw || typeof raw !== 'object') return null;
+    const spec = typeof raw.spec === 'string' ? raw.spec.trim().slice(0, 48) : '';
+    const specVersion = typeof raw.specVersion === 'string' ? raw.specVersion.trim().slice(0, 24) : '';
+    const creator = typeof raw.creator === 'string' ? raw.creator.trim().slice(0, 80) : '';
+    const characterVersion = typeof raw.characterVersion === 'string' ? raw.characterVersion.trim().slice(0, 48) : '';
+    const source = typeof raw.source === 'string' ? raw.source.trim().slice(0, 48) : '';
+    const fullPath = typeof raw.fullPath === 'string' ? raw.fullPath.trim().slice(0, 160) : '';
+    const creatorNotes = typeof raw.creatorNotes === 'string' ? raw.creatorNotes.replace(/\r\n/g, '\n').trim().slice(0, 4000) : '';
+    const tags = Array.isArray(raw.tags)
+      ? raw.tags
+          .filter((t) => typeof t === 'string' && t.trim())
+          .map((t) => t.trim().slice(0, 40))
+          .slice(0, 32)
+      : [];
+    const importedAt = typeof raw.importedAt === 'number' && Number.isFinite(raw.importedAt) && raw.importedAt > 0
+      ? Math.floor(raw.importedAt)
+      : 0;
+    if (!spec && !specVersion && !creator && !characterVersion && !source && !fullPath && !creatorNotes && tags.length === 0 && !importedAt) {
+      return null;
+    }
+    return {
+      spec,
+      specVersion,
+      creator,
+      characterVersion,
+      source,
+      fullPath,
+      creatorNotes,
+      tags,
+      importedAt
+    };
+  }
+
+  function getPersonaLoreKey(personaOrId) {
+    let id = '';
+    if (typeof personaOrId === 'string') {
+      id = personaOrId.trim();
+    } else if (personaOrId && typeof personaOrId === 'object' && typeof personaOrId.id === 'string') {
+      id = personaOrId.id.trim();
+    }
+    return id ? `${LORE_KV_PREFIX}${id}` : '';
+  }
+
   function normalizePersonaVisual(raw) {
     if (!raw || typeof raw !== 'object') return null;
     const dataUrl = typeof raw.dataUrl === 'string' ? raw.dataUrl.trim() : '';
@@ -911,13 +1034,35 @@
   function normalizePersona(raw, fallbackAccess = 'read_write') {
     const src = raw && typeof raw === 'object' ? raw : {};
     const fbAccess = normalizeAiHistoryAccess(fallbackAccess);
+    const mode = normalizePersonaMode(src.mode);
+    const id = typeof src.id === 'string' && src.id.trim()
+      ? src.id.trim().slice(0, 64)
+      : generatePersonaId();
     return {
-      name: typeof src.name === 'string' ? src.name.trim().slice(0, 32) : '',
+      id,
+      name: typeof src.name === 'string' ? src.name.trim().slice(0, 64) : '',
+      nickname: typeof src.nickname === 'string' ? src.nickname.trim().slice(0, 64) : '',
+      mode,
       instructions: typeof src.instructions === 'string' ? src.instructions : '',
+      lore: typeof src.lore === 'string' ? src.lore : '',
+      scenario: typeof src.scenario === 'string' ? src.scenario : '',
+      mesExample: typeof src.mesExample === 'string' ? src.mesExample : '',
+      firstMes: typeof src.firstMes === 'string' ? src.firstMes : '',
+      alternateGreetings: normalizeAlternateGreetings(src.alternateGreetings),
+      postHistoryInstructions: typeof src.postHistoryInstructions === 'string' ? src.postHistoryInstructions : '',
       linkedVoice: typeof src.linkedVoice === 'string' ? src.linkedVoice.trim().slice(0, 64) : '',
       aiHistoryAccess: src.aiHistoryAccess !== undefined
         ? normalizeAiHistoryAccess(src.aiHistoryAccess)
         : fbAccess,
+      ttsSpeechMode: normalizeTtsSpeechMode(src.ttsSpeechMode),
+      loreEnabled: src.loreEnabled !== undefined ? Boolean(src.loreEnabled) : true,
+      loreTokenBudget: clampLoreTokenBudget(src.loreTokenBudget),
+      loreStickyTurns: clampLoreStickyTurns(src.loreStickyTurns),
+      loreToolEnabled: src.loreToolEnabled !== undefined ? Boolean(src.loreToolEnabled) : (mode === 'workspace'),
+      loreShadowPrefetch: Boolean(src.loreShadowPrefetch),
+      userNameOverride: typeof src.userNameOverride === 'string' ? src.userNameOverride.trim().slice(0, 48) : '',
+      userBioOverride: typeof src.userBioOverride === 'string' ? src.userBioOverride.replace(/\r\n/g, '\n').trim().slice(0, 2000) : '',
+      cardMeta: normalizeCardMeta(src.cardMeta),
       avatar: normalizePersonaVisual(src.avatar),
       pillBg: normalizePersonaVisual(src.pillBg)
     };
@@ -926,21 +1071,52 @@
   function isPersonaDraftDirty(draft, saved) {
     if (!draft || !saved) return false;
 
-    const dName = typeof draft.name === 'string' ? draft.name.trim().slice(0, 32) : '';
-    const sName = typeof saved.name === 'string' ? saved.name.trim().slice(0, 32) : '';
-    if (dName !== sName) return true;
+    const normLine = (v, max) => (typeof v === 'string' ? v.trim().slice(0, max) : '');
+    const normBody = (v) => (typeof v === 'string' ? v.replace(/\r\n/g, '\n') : '');
 
-    const dInstr = typeof draft.instructions === 'string' ? draft.instructions.replace(/\r\n/g, '\n') : '';
-    const sInstr = typeof saved.instructions === 'string' ? saved.instructions.replace(/\r\n/g, '\n') : '';
-    if (dInstr !== sInstr) return true;
+    if (normLine(draft.name, 64) !== normLine(saved.name, 64)) return true;
+    if (normLine(draft.nickname, 64) !== normLine(saved.nickname, 64)) return true;
 
-    const dLink = typeof draft.linkedVoice === 'string' ? draft.linkedVoice.trim() : '';
-    const sLink = typeof saved.linkedVoice === 'string' ? saved.linkedVoice.trim() : '';
-    if (dLink !== sLink) return true;
+    const dMode = normalizePersonaMode(draft.mode);
+    const sMode = normalizePersonaMode(saved.mode);
+    if (dMode !== sMode) return true;
+
+    if (normBody(draft.instructions) !== normBody(saved.instructions)) return true;
+    if (normBody(draft.lore) !== normBody(saved.lore)) return true;
+    if (normBody(draft.scenario) !== normBody(saved.scenario)) return true;
+    if (normBody(draft.mesExample) !== normBody(saved.mesExample)) return true;
+    if (normBody(draft.firstMes) !== normBody(saved.firstMes)) return true;
+    if (normBody(draft.postHistoryInstructions) !== normBody(saved.postHistoryInstructions)) return true;
+
+    const dAlts = normalizeAlternateGreetings(draft.alternateGreetings);
+    const sAlts = normalizeAlternateGreetings(saved.alternateGreetings);
+    if (dAlts.length !== sAlts.length) return true;
+    for (let i = 0; i < dAlts.length; i++) {
+      if (dAlts[i] !== sAlts[i]) return true;
+    }
+
+    if (normLine(draft.linkedVoice, 64) !== normLine(saved.linkedVoice, 64)) return true;
 
     if (normalizeAiHistoryAccess(draft.aiHistoryAccess) !== normalizeAiHistoryAccess(saved.aiHistoryAccess)) {
       return true;
     }
+
+    if (normalizeTtsSpeechMode(draft.ttsSpeechMode) !== normalizeTtsSpeechMode(saved.ttsSpeechMode)) {
+      return true;
+    }
+
+    if (Boolean(draft.loreEnabled !== false) !== Boolean(saved.loreEnabled !== false)) return true;
+    if (clampLoreTokenBudget(draft.loreTokenBudget) !== clampLoreTokenBudget(saved.loreTokenBudget)) return true;
+    if (clampLoreStickyTurns(draft.loreStickyTurns) !== clampLoreStickyTurns(saved.loreStickyTurns)) return true;
+
+    const dTool = draft.loreToolEnabled !== undefined ? Boolean(draft.loreToolEnabled) : (dMode === 'workspace');
+    const sTool = saved.loreToolEnabled !== undefined ? Boolean(saved.loreToolEnabled) : (sMode === 'workspace');
+    if (dTool !== sTool) return true;
+
+    if (Boolean(draft.loreShadowPrefetch) !== Boolean(saved.loreShadowPrefetch)) return true;
+
+    if (normLine(draft.userNameOverride, 48) !== normLine(saved.userNameOverride, 48)) return true;
+    if (normBody(draft.userBioOverride).trim().slice(0, 2000) !== normBody(saved.userBioOverride).trim().slice(0, 2000)) return true;
 
     const dAv = normalizePersonaVisual(draft.avatar);
     const sAv = normalizePersonaVisual(saved.avatar);
@@ -1451,14 +1627,19 @@
     },
     voiceDraft: normalizeVoicePreset({ voice: 'Puck', speed: 1.15, pitch: 1.00 }),
 
+    userProfile: normalizeUserProfile({ name: '', bio: '' }),
+
     activePersonaIndex: 0,
     personas: [
-      normalizePersona({ name: '', instructions: '', linkedVoice: '', aiHistoryAccess: 'read_write' }, 'read_write'),
-      normalizePersona({ name: '', instructions: '', linkedVoice: '', aiHistoryAccess: 'read_write' }, 'read_write'),
-      normalizePersona({ name: '', instructions: '', linkedVoice: '', aiHistoryAccess: 'read_write' }, 'read_write'),
-      normalizePersona({ name: '', instructions: '', linkedVoice: '', aiHistoryAccess: 'read_write' }, 'read_write')
+      normalizePersona({ id: 'p-slot-1', name: '', instructions: '', linkedVoice: '', aiHistoryAccess: 'read_write' }, 'read_write'),
+      normalizePersona({ id: 'p-slot-2', name: '', instructions: '', linkedVoice: '', aiHistoryAccess: 'read_write' }, 'read_write'),
+      normalizePersona({ id: 'p-slot-3', name: '', instructions: '', linkedVoice: '', aiHistoryAccess: 'read_write' }, 'read_write'),
+      normalizePersona({ id: 'p-slot-4', name: '', instructions: '', linkedVoice: '', aiHistoryAccess: 'read_write' }, 'read_write')
     ],
-    personaDraft: normalizePersona({ name: '', instructions: '', linkedVoice: '', aiHistoryAccess: 'read_write' }, 'read_write'),
+    personaDraft: normalizePersona({ id: 'p-slot-1', name: '', instructions: '', linkedVoice: '', aiHistoryAccess: 'read_write' }, 'read_write'),
+
+    activeLoreTree: null,
+    chatLoreStates: {},
 
     usageLog: [],
     rateLimitInfo: null,
@@ -1595,6 +1776,7 @@
       activeVoicePreset: state.activeVoicePreset,
       voicePresets: state.voicePresets,
       voiceDraft: state.voiceDraft,
+      userProfile: normalizeUserProfile(state.userProfile),
       activePersonaIndex: state.activePersonaIndex,
       personas: state.personas,
       personaDraft: state.personaDraft,
@@ -1814,6 +1996,13 @@
           text: m.text !== undefined ? m.text : undefined,
           html: m.html !== undefined ? m.html : undefined,
           plainText: m.plainText !== undefined ? m.plainText : undefined,
+          isGreeting: m.isGreeting ? true : undefined,
+          greetings: Array.isArray(m.greetings) && m.greetings.length > 0
+            ? m.greetings.filter((g) => typeof g === 'string' && g.trim()).slice(0, 20)
+            : undefined,
+          greetingIndex: typeof m.greetingIndex === 'number' && Number.isFinite(m.greetingIndex) && m.greetingIndex >= 0
+            ? Math.floor(m.greetingIndex)
+            : undefined,
           attachments: cleanAtts && cleanAtts.length > 0 ? cleanAtts : undefined,
           images: cleanImgs && cleanImgs.length > 0 ? cleanImgs : undefined,
           citations: Array.isArray(m.citations) && m.citations.length > 0 ? m.citations : undefined,
@@ -1943,6 +2132,8 @@
     fileDoc: '<svg viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><polyline points="14 2 14 8 20 8"></polyline><line x1="8" y1="13" x2="16" y2="13"></line><line x1="8" y1="17" x2="13" y2="17"></line></svg>',
     videoFilm: '<svg viewBox="0 0 24 24"><rect x="2.5" y="5" width="14" height="14" rx="2.5"></rect><polygon points="16.5 10 21.5 7 21.5 17 16.5 14 16.5 10"></polygon></svg>',
     audioWave: '<svg viewBox="0 0 24 24"><line x1="4" y1="10" x2="4" y2="14"></line><line x1="8" y1="6" x2="8" y2="18"></line><line x1="12" y1="3" x2="12" y2="21"></line><line x1="16" y1="7" x2="16" y2="17"></line><line x1="20" y1="10" x2="20" y2="14"></line></svg>',
+    book: '<svg viewBox="0 0 24 24"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"></path><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"></path></svg>',
+    sparkles: '<svg viewBox="0 0 24 24"><path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9L12 3z"></path><path d="M19 3l.7 1.8L21.5 5.5l-1.8.7L19 8l-.7-1.8-1.8-.7 1.8-.7L19 3z"></path><path d="M5 16l.7 1.8L7.5 18.5l-1.8.7L5 21l-.7-1.8-1.8-.7 1.8-.7L5 16z"></path></svg>',
     micIdle: '<rect x="9" y="2" width="6" height="12" rx="3"></rect><path d="M5 10a7 7 0 0 0 14 0"></path><line x1="12" y1="19" x2="12" y2="22"></line>',
     micStop: '<rect x="7" y="7" width="10" height="10" rx="2.4" fill="currentColor" stroke="none"></rect>',
     micSpinner: '<circle cx="12" cy="12" r="8.5" stroke="currentColor" stroke-width="2.3" stroke-opacity="0.22" fill="none"></circle><path d="M12 3.5a8.5 8.5 0 0 1 8.5 8.5" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" fill="none"></path>'
@@ -3517,6 +3708,7 @@
     BACKUP_MIN_INTERVAL_MIN, BACKUP_MAX_INTERVAL_MIN, BACKUP_DEFAULT_INTERVAL_MIN,
     BACKUP_MIN_MAX_FILES, BACKUP_MAX_MAX_FILES, BACKUP_DEFAULT_MAX_FILES,
     PIN_LOCK_STORAGE_KEY, PIN_LOCK_MODES,
+    PERSONA_MODES, TTS_SPEECH_MODES, LORE_DEFAULTS, LORE_KV_PREFIX,
     ALL_THINKING_LEVELS, FALLBACK_GEMINI_MODELS, AI_HISTORY_ACCESS_OPTIONS,
     TTS_MODELS, TTS_PROFILES, ELEVEN_BYOK_MODEL_ID, TTS_SAMPLING_DEFAULTS,
     STT_MODELS, MORPH_MODES,
@@ -3543,7 +3735,10 @@
     getDefaultTagPackForTts, isBuiltinDefaultTagPack, parseTagPack, formatTagPackForLlm,
     clampTtsServerSpeed, clampTtsTemperature, clampTtsTopP, clampTtsTopK,
     normalizeTtsSeed, normalizeAiHistoryAccess, clampAutoBackupIntervalMin, clampAutoBackupMaxFiles,
-    normalizePinMode, getPinDigitLength, normalizePinHash, hashPinCode, sha256BytesHex, isPinLockActive, syncPinLockCacheFlag, normalizePersonaVisual, normalizePersona, isPersonaDraftDirty, getActivePersona, getPersonaAiHistoryAccess, getEffectiveAiHistoryAccess, clampDspBipolar20, clampDspCompressorPercent, normalizeVoiceSamples, normalizeVoicePreset, isVoiceDraftDirty,
+    normalizePinMode, getPinDigitLength, normalizePinHash, hashPinCode, sha256BytesHex, isPinLockActive, syncPinLockCacheFlag,
+    generatePersonaId, normalizePersonaMode, normalizeTtsSpeechMode, clampLoreTokenBudget, clampLoreStickyTurns,
+    normalizeUserProfile, getEffectiveUserProfile, normalizeAlternateGreetings, normalizeCardMeta, getPersonaLoreKey,
+    normalizePersonaVisual, normalizePersona, isPersonaDraftDirty, getActivePersona, getPersonaAiHistoryAccess, getEffectiveAiHistoryAccess, clampDspBipolar20, clampDspCompressorPercent, normalizeVoiceSamples, normalizeVoicePreset, isVoiceDraftDirty,
     ttsModelSupportsSamplingParams, getActiveTtsSamplingParams, formatTtsSamplingKey, buildVoiceSnapshot,
     formatUsd3, formatCompactInt,
     clearWindowSelection, isEditableTarget,

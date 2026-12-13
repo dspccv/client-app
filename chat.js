@@ -8,6 +8,7 @@
   } = cfg;
   const {
     idbPut, persistSettings, saveNavState, persistChat, normalizeAiHistoryAccess, getActivePersona, getEffectiveAiHistoryAccess,
+    getEffectiveUserProfile, normalizeTtsSpeechMode,
     pruneUsageLog24h, recordUsageEntry, captureRateLimitHeaders,
     getTtsTagMode, isVoiceTagPackActive, formatTagPackForLlm, buildVoiceSnapshot,
     formatUsd3, showToast, formatCompactTimestamp, formatAbsoluteChatDate, getActiveChat,
@@ -712,7 +713,8 @@
       if (uIdx !== -1) chat.messages.splice(uIdx, 1);
     }
 
-    if (recovery.wasEmptyChat && chat.messages.length === 0) {
+    const isEffectivelyEmpty = chat.messages.length === 0 || (chat.messages.length === 1 && chat.messages[0] && chat.messages[0].isGreeting);
+    if (recovery.wasEmptyChat && isEffectivelyEmpty) {
       chat.title = recovery.prevTitle || 'New Chat';
       chat.date = recovery.prevDate || chat.date;
     }
@@ -1057,7 +1059,7 @@
     }
   }
 
-  function serializeMessagesForSummary(msgs) {
+  async function serializeMessagesForSummary(msgs) {
     const lines = [];
     for (let i = 0; i < msgs.length; i++) {
       const m = msgs[i];
@@ -1065,17 +1067,31 @@
       if (m.role === 'user') {
         const chunks = [];
         const atts = Array.isArray(m.attachments) ? m.attachments : [];
-        atts.forEach((att) => {
-          if (!att) return;
+        for (let ai = 0; ai < atts.length; ai++) {
+          const att = atts[ai];
+          if (!att) continue;
           if (att.offloaded) {
             chunks.push(buildOffloadedAttachmentStub(att));
-          } else if (att.kind === 'text' && typeof att.textContent === 'string' && att.textContent.trim()) {
-            const safeName = String(att.name || 'file.txt').replace(/[\r\n]/g, ' ');
-            chunks.push(`[Attached file: ${safeName}]\n${att.textContent.slice(0, 6000)}`);
+          } else if (att.kind === 'text') {
+            let textBody = typeof att.textContent === 'string' ? att.textContent : '';
+            if (!textBody && att.mediaId && APP.media && typeof APP.media.getText === 'function') {
+              const lazyTxt = await APP.media.getText(att.mediaId);
+              if (lazyTxt === null) {
+                chunks.push(buildRemovedAttachmentStub(att));
+                continue;
+              }
+              textBody = lazyTxt;
+            }
+            if (textBody && textBody.trim()) {
+              const safeName = String(att.name || 'file.txt').replace(/[\r\n]/g, ' ');
+              chunks.push(`[Attached file: ${safeName}]\n${textBody.slice(0, 6000)}`);
+            } else {
+              chunks.push(buildOffloadedAttachmentStub(att));
+            }
           } else {
             chunks.push(buildOffloadedAttachmentStub(att));
           }
-        });
+        }
         const txt = extractStrictPlainText(m.text);
         if (txt) chunks.push(txt);
         const body = chunks.join('\n').trim();
@@ -1129,7 +1145,7 @@
     if (cutIdx <= deltaStart) return prevSummary;
 
     const deltaMsgs = eligible.slice(deltaStart, cutIdx);
-    const deltaTranscript = serializeMessagesForSummary(deltaMsgs);
+    const deltaTranscript = await serializeMessagesForSummary(deltaMsgs);
     const deltaChars = deltaTranscript.length;
 
     if (!prevSummary) {
@@ -1416,6 +1432,103 @@
     return `[Offloaded attachment: ${safeName} (${meta}) — removed from context to save tokens]`;
   }
 
+  function buildRemovedAttachmentStub(att) {
+    const safeName = String((att && att.name) || 'file').replace(/[\r\n]/g, ' ');
+    const kindMap = {
+      image: 'image',
+      audio: 'audio',
+      video: 'video',
+      pdf: 'PDF',
+      text: 'file'
+    };
+    const kindLabel = kindMap[att && att.kind] || 'attachment';
+    const sizeLabel = formatAttSizeShort(att && att.size);
+    const meta = sizeLabel ? `${kindLabel}, ${sizeLabel}` : kindLabel;
+    return `[Removed attachment: ${safeName} (${meta}) — deleted from local storage]`;
+  }
+
+  async function resolveActiveAttachmentsForTurn(turnPlan) {
+    const resolved = new Map();
+    if (!turnPlan || !Array.isArray(turnPlan.activeAtts) || turnPlan.activeAtts.length === 0) {
+      return resolved;
+    }
+
+    for (let i = 0; i < turnPlan.activeAtts.length; i++) {
+      const att = turnPlan.activeAtts[i];
+      if (!att || att.offloaded || resolved.has(att)) continue;
+
+      if (att.mediaId && APP.media) {
+        if (APP.media.isReady && APP.media.isReady() && !APP.media.has(att.mediaId)) {
+          resolved.set(att, { missing: true });
+          continue;
+        }
+        if (att.kind === 'text') {
+          const textContent = await APP.media.getText(att.mediaId);
+          if (textContent === null) {
+            resolved.set(att, { missing: true });
+          } else {
+            resolved.set(att, { kind: 'text', textContent });
+          }
+        } else {
+          const dataUrl = await APP.media.getDataUrl(att.mediaId, att.mimeType || '');
+          if (!dataUrl) {
+            resolved.set(att, { missing: true });
+          } else {
+            resolved.set(att, { kind: att.kind, dataUrl });
+          }
+        }
+      } else {
+        resolved.set(att, {
+          kind: att.kind,
+          dataUrl: typeof att.dataUrl === 'string' ? att.dataUrl : '',
+          textContent: typeof att.textContent === 'string' ? att.textContent : ''
+        });
+      }
+    }
+
+    return resolved;
+  }
+
+  function clearResolvedAttachments(resolvedMap, requestBodyRef = null) {
+    if (resolvedMap && typeof resolvedMap.clear === 'function') {
+      resolvedMap.clear();
+    }
+    if (requestBodyRef && Array.isArray(requestBodyRef.messages)) {
+      for (let i = 0; i < requestBodyRef.messages.length; i++) {
+        const msg = requestBodyRef.messages[i];
+        if (!msg || !Array.isArray(msg.content)) continue;
+        for (let j = 0; j < msg.content.length; j++) {
+          const part = msg.content[j];
+          if (!part || typeof part !== 'object') continue;
+          if (part.type === 'image_url' && part.image_url) part.image_url.url = '';
+          else if (part.type === 'file' && part.file) part.file.file_data = '';
+          else if (part.type === 'input_audio' && part.input_audio) part.input_audio.data = '';
+          else if (part.type === 'video_url' && part.video_url) part.video_url.url = '';
+        }
+      }
+    }
+  }
+
+  async function persistInlineAiImagesToMedia(aiMsg) {
+    if (!aiMsg || !Array.isArray(aiMsg.images) || aiMsg.images.length === 0) return;
+    if (!APP.media || typeof APP.media.putDataUrl !== 'function') return;
+    for (let i = 0; i < aiMsg.images.length; i++) {
+      const im = aiMsg.images[i];
+      if (!im || im.mediaId || typeof im.url !== 'string' || !/^data:image\//i.test(im.url)) continue;
+      try {
+        const saved = await APP.media.putDataUrl(im.url, { mimeType: im.mimeType || '' });
+        if (saved && saved.mediaId) {
+          im.mediaId = saved.mediaId;
+          im.mimeType = saved.mimeType || 'image/png';
+          im.size = saved.size || 0;
+          if (saved.w) im.w = saved.w;
+          if (saved.h) im.h = saved.h;
+          delete im.url;
+        }
+      } catch (_) {}
+    }
+  }
+
   function parseMessageIdTimestampMs(msgId) {
     const m = String(msgId || '').match(/^[ua]-(\d{13})(?:$|-)/);
     if (!m) return 0;
@@ -1672,10 +1785,12 @@
 
     const candidates = list.map((p, idx) => {
       const rawName = (p && typeof p.name === 'string') ? p.name.trim() : '';
+      const nickName = (p && typeof p.nickname === 'string') ? p.nickname.trim() : '';
       const displayName = getPersonaDisplayNameByIndex(idx);
       return {
         idx,
         rawLower: rawName.toLowerCase(),
+        nickLower: nickName.toLowerCase(),
         displayLower: displayName.toLowerCase(),
         slotLower: `persona ${idx + 1}`,
         numStr: String(idx + 1)
@@ -1685,6 +1800,7 @@
     let hit = candidates.find((c) =>
       c.displayLower === lower ||
       (c.rawLower && c.rawLower === lower) ||
+      (c.nickLower && c.nickLower === lower) ||
       c.slotLower === lower ||
       c.numStr === lower
     );
@@ -1693,7 +1809,8 @@
     hit = candidates.find((c) =>
       c.displayLower.startsWith(lower) ||
       lower.startsWith(c.displayLower) ||
-      (c.rawLower && (c.rawLower.includes(lower) || lower.includes(c.rawLower)))
+      (c.rawLower && (c.rawLower.includes(lower) || lower.includes(c.rawLower))) ||
+      (c.nickLower && (c.nickLower.includes(lower) || lower.includes(c.nickLower)))
     );
     if (hit) return hit.idx;
 
@@ -1750,14 +1867,14 @@
     return `[client_note: ${parts.join('; ')}]`;
   }
 
-  function buildClientSystemProtocol(historyAccess) {
+  function buildClientSystemProtocol(historyAccess, personaObj = null, hasLoreTool = false) {
     const lines = [
       '[Client Protocol]',
       '1. Attachments (persona tone):',
       '- On [client_note: attachment_prompt=ask; label="X"]: add a short closing line asking if they want to keep X in cache.',
       '- On [client_note: attachment_prompt=resolve]: append [att:keep] at the very end ONLY if user agrees to keep; else omit or append [att:offload]. Never mention tags/client_note.',
       '- On resolve_and_ask; label="X": resolve previous + ask for X.',
-      '- On "[Offloaded attachment: ...]" if user asks about its content: say it was offloaded to save tokens and ask to re-attach.'
+      '- On "[Offloaded attachment: ...]" or "[Removed attachment: ...]" if user asks about its content: say it is no longer in context/storage and ask to re-attach.'
     ];
 
     if (historyAccess === 'read_write') {
@@ -1779,7 +1896,56 @@
       '- Never mention [[HANDOFF:...]], [[VOICE:...]], or [client_note] to the user.'
     );
 
+    if (hasLoreTool) {
+      lines.push(
+        '4. Knowledge Index Tool:',
+        '- Call read_lore_nodes(node_ids) ONLY using exact IDs from the Knowledge/Lore Index when exact specifications, numbers, or deep details are needed. Never invent node IDs or mention tool internals.'
+      );
+    }
+
+    const speechMode = personaObj && typeof normalizeTtsSpeechMode === 'function'
+      ? normalizeTtsSpeechMode(personaObj.ttsSpeechMode)
+      : 'all';
+    if (speechMode === 'summary_only') {
+      lines.push(
+        '5. Voice Summary Formatting:',
+        '- Start your response with a concise 2-3 sentence spoken executive summary in plain prose, followed by any tables, checklists, code blocks, or detailed structured lists underneath.'
+      );
+    }
+
     return lines.join('\n');
+  }
+
+  function getEffectivePersonaForTurn(isHandoffEntrance, handoffOpts) {
+    if (isHandoffEntrance && handoffOpts && handoffOpts.targetPersona) {
+      return handoffOpts.targetPersona;
+    }
+    if (state.personaDraft && typeof state.personaDraft === 'object') {
+      return state.personaDraft;
+    }
+    return getActivePersona();
+  }
+
+  function ensureStarterGreeting(chat, personaOverride = null) {
+    if (!chat || !Array.isArray(chat.messages) || chat.messages.length > 0) return null;
+    if (chat.meta && chat.meta.greetingCleared) return null;
+    if (!APP.lore || typeof APP.lore.buildStarterMessage !== 'function') return null;
+
+    const persona = (personaOverride && typeof personaOverride === 'object')
+      ? personaOverride
+      : ((state.personaDraft && typeof state.personaDraft === 'object') ? state.personaDraft : getActivePersona());
+    if (!persona) return null;
+
+    const starter = APP.lore.buildStarterMessage(persona);
+    if (!starter || !starter.plainText) return null;
+
+    if (APP.feed && typeof APP.feed.renderMarkdown === 'function') {
+      starter.html = APP.feed.renderMarkdown(starter.plainText, false, starter.id);
+    }
+    chat.messages.push(starter);
+    chat.updatedAt = starter.createdAt || Date.now();
+    persistChat(chat);
+    return starter;
   }
 
   // Ephemeral per-turn Tag Pack cue injected strictly on the final user message (never in system prompt, preserving prompt cache)
@@ -2028,38 +2194,85 @@
     );
   }
 
-  function buildChatRequestMessages(chat, excludeMsgId, enablePromptCaching = false, turnPlan = null, activeSummary = null, handoffOpts = null, voiceSnapshot = null) {
+  function buildChatRequestMessages(
+    chat,
+    excludeMsgId,
+    enablePromptCaching = false,
+    turnPlan = null,
+    activeSummary = null,
+    handoffOpts = null,
+    voiceSnapshot = null,
+    resolvedAttMap = null,
+    loreEval = null,
+    hasLoreTool = false
+  ) {
     const out = [];
     const isHandoffEntrance = Boolean(handoffOpts && typeof handoffOpts === 'object');
     const activeIdx = isHandoffEntrance && typeof handoffOpts.toPersonaIdx === 'number'
       ? handoffOpts.toPersonaIdx
       : (Number(state.activePersonaIndex) || 0);
-    const activePersona = isHandoffEntrance && handoffOpts.targetPersona
-      ? handoffOpts.targetPersona
-      : getActivePersona();
+    const activePersona = getEffectivePersonaForTurn(isHandoffEntrance, handoffOpts);
     const activePersonaName = isHandoffEntrance && handoffOpts.toPersonaName
       ? handoffOpts.toPersonaName
       : getPersonaDisplayNameByIndex(activeIdx);
-    const rawPersonaInstr = isHandoffEntrance
-      ? (activePersona && typeof activePersona.instructions === 'string' ? activePersona.instructions : '')
-      : ((state.personaDraft && typeof state.personaDraft.instructions === 'string')
-        ? state.personaDraft.instructions
-        : (activePersona && typeof activePersona.instructions === 'string' ? activePersona.instructions : ''));
-    const baseSys = rawPersonaInstr ? sanitizeTextForLlmHistory(rawPersonaInstr) : '';
+    const userProfile = typeof getEffectiveUserProfile === 'function'
+      ? getEffectiveUserProfile(activePersona)
+      : { name: '', bio: '' };
+    const resolveCardText = (raw) => {
+      if (typeof raw !== 'string' || !raw.trim()) return '';
+      const resolved = APP.lore && typeof APP.lore.resolveMacros === 'function'
+        ? APP.lore.resolveMacros(raw, activePersona, userProfile)
+        : raw;
+      return sanitizeTextForLlmHistory(resolved);
+    };
+
+    /* ---- ZONE 1: FROZEN PREFIX (Cache Breakpoint #1 — never mutates mid-chat) ---- */
+    const isWorkspace = Boolean(activePersona && activePersona.mode === 'workspace');
+    const baseSys = resolveCardText(activePersona && activePersona.instructions);
+    const staticLore = resolveCardText(activePersona && activePersona.lore);
+    const scenarioText = resolveCardText(activePersona && activePersona.scenario);
+    const constantLore = loreEval && typeof loreEval.constantPromptBlock === 'string'
+      ? sanitizeTextForLlmHistory(loreEval.constantPromptBlock)
+      : '';
+    const manifestBlock = loreEval && typeof loreEval.manifestBlock === 'string'
+      ? sanitizeTextForLlmHistory(loreEval.manifestBlock)
+      : '';
+
     const sysParts = [];
     if (baseSys) sysParts.push(baseSys);
+    if (staticLore) {
+      sysParts.push(`${isWorkspace ? '# Core Reference' : '# Core Lore'}\n${staticLore}`);
+    }
+    if (scenarioText) {
+      sysParts.push(`${isWorkspace ? '# Context' : '# Scenario'}\n${scenarioText}`);
+    }
+    if (constantLore) {
+      sysParts.push(`${isWorkspace ? '# Core Rules & Invariants' : '# World Facts'}\n${constantLore}`);
+    }
+    if (userProfile && (userProfile.name || userProfile.bio)) {
+      const upLines = ['[User Profile]'];
+      if (userProfile.name) upLines.push(`Name: ${userProfile.name}`);
+      if (userProfile.bio) upLines.push(`Bio: ${userProfile.bio}`);
+      sysParts.push(upLines.join('\n'));
+    }
+    if (manifestBlock) {
+      sysParts.push(manifestBlock);
+    }
+
     const effHistoryAccess = isHandoffEntrance
       ? getEffectiveHistoryAccessForPersona(activePersona)
       : getAiHistoryAccessLevel();
-    sysParts.push(buildClientSystemProtocol(effHistoryAccess));
+    sysParts.push(buildClientSystemProtocol(effHistoryAccess, activePersona, hasLoreTool));
     const sysInstructions = sysParts.join('\n\n');
 
     if (sysInstructions) {
       out.push({ role: 'system', content: sysInstructions });
     }
 
+    /* ---- ZONE 2: CHRONOLOGICAL STREAM (Cache Breakpoint #2 on last assistant reply) ---- */
     const allMsgs = Array.isArray(chat.messages) ? chat.messages : [];
     let startIdx = 0;
+    let summaryApplied = false;
 
     // Apply rolling summary only when passed for allowlisted models (Argon, Neon, Hydrogen, Carbon, Pro)
     if (activeSummary && typeof activeSummary.text === 'string' && activeSummary.text.trim() && activeSummary.uptoMsgId) {
@@ -2074,18 +2287,36 @@
           content: 'Context acknowledged, continuing the conversation based on this summary.'
         });
         startIdx = uptoIdx + 1;
+        summaryApplied = true;
+      }
+    }
+
+    // Synthetic mes_example turns live at the start of Zone 2 (before first_mes / chat history):
+    // stays 100% cache-locked on Turns 1..N and dissolves naturally once Rolling Summary compacts early history.
+    if (!summaryApplied && !isHandoffEntrance && activePersona && activePersona.mesExample && APP.lore && typeof APP.lore.parseMesExamples === 'function') {
+      const exampleTurns = APP.lore.parseMesExamples(activePersona.mesExample, activePersona, userProfile, 3);
+      for (let ei = 0; ei < exampleTurns.length; ei++) {
+        const ex = exampleTurns[ei];
+        if (!ex || !ex.content) continue;
+        const cleanEx = sanitizeTextForLlmHistory(ex.content);
+        if (cleanEx) {
+          out.push({ role: ex.role === 'assistant' ? 'assistant' : 'user', content: cleanEx });
+        }
       }
     }
 
     // Annotate assistant speaker names ONLY when another persona has spoken in this chat (preserves 100% cache hit for single-persona chats)
     const activeLower = String(activePersonaName || '').trim().toLowerCase();
-    const annotateSpeakers = isHandoffEntrance || allMsgs.slice(startIdx).some((m) =>
-      m && m.id !== excludeMsgId && !m.isError && m.role === 'assistant' &&
-      typeof m.personaName === 'string' && m.personaName.trim() &&
-      m.personaName.trim().toLowerCase() !== activeLower
-    );
+    const activeNickLower = (activePersona && typeof activePersona.nickname === 'string')
+      ? activePersona.nickname.trim().toLowerCase()
+      : '';
+    const annotateSpeakers = isHandoffEntrance || allMsgs.slice(startIdx).some((m) => {
+      if (!m || m.id === excludeMsgId || m.isError || m.role !== 'assistant') return false;
+      const spk = typeof m.personaName === 'string' ? m.personaName.trim().toLowerCase() : '';
+      return Boolean(spk && spk !== activeLower && (!activeNickLower || spk !== activeNickLower));
+    });
 
-    // Strict allowlist: pure text + active user attachments (offloaded ones become lightweight text stubs)
+    // Strict allowlist: pure text + active user attachments (offloaded/removed ones become lightweight text stubs)
     for (let i = startIdx; i < allMsgs.length; i++) {
       const m = allMsgs[i];
       if (!m || m.id === excludeMsgId || m.isError) continue;
@@ -2104,31 +2335,45 @@
             parts.push({ type: 'text', text: buildOffloadedAttachmentStub(att) });
             return;
           }
-          if (att.kind === 'text' && typeof att.textContent === 'string' && att.textContent.trim()) {
+          const res = resolvedAttMap && resolvedAttMap.has(att) ? resolvedAttMap.get(att) : null;
+          if (res && res.missing) {
+            parts.push({ type: 'text', text: buildRemovedAttachmentStub(att) });
+            return;
+          }
+          const textBody = res && typeof res.textContent === 'string'
+            ? res.textContent
+            : (typeof att.textContent === 'string' ? att.textContent : '');
+          if (att.kind === 'text' && textBody.trim()) {
             const safeName = String(att.name || 'file.txt').replace(/[\r\n]/g, ' ');
             parts.push({
               type: 'text',
-              text: `[Attached file: ${safeName}]\n${att.textContent}`
+              text: `[Attached file: ${safeName}]\n${textBody}`
             });
           }
         });
         atts.forEach((att) => {
           if (!att || att.offloaded) return;
-          if (att.kind === 'image' && typeof att.dataUrl === 'string' && /^data:image\//i.test(att.dataUrl)) {
+          const res = resolvedAttMap && resolvedAttMap.has(att) ? resolvedAttMap.get(att) : null;
+          if (res && res.missing) return;
+          const dataUrl = res && typeof res.dataUrl === 'string'
+            ? res.dataUrl
+            : (typeof att.dataUrl === 'string' ? att.dataUrl : '');
+          if (!dataUrl) return;
+          if (att.kind === 'image' && /^data:image\//i.test(dataUrl)) {
             parts.push({
               type: 'image_url',
-              image_url: { url: att.dataUrl }
+              image_url: { url: dataUrl }
             });
-          } else if (att.kind === 'pdf' && typeof att.dataUrl === 'string' && /^data:application\/pdf/i.test(att.dataUrl)) {
+          } else if (att.kind === 'pdf' && /^data:application\/pdf/i.test(dataUrl)) {
             parts.push({
               type: 'file',
               file: {
                 filename: String(att.name || 'document.pdf'),
-                file_data: att.dataUrl
+                file_data: dataUrl
               }
             });
-          } else if (att.kind === 'audio' && typeof att.dataUrl === 'string' && /^data:audio\//i.test(att.dataUrl)) {
-            const b64 = extractBase64FromDataUrl(att.dataUrl);
+          } else if (att.kind === 'audio' && /^data:audio\//i.test(dataUrl)) {
+            const b64 = extractBase64FromDataUrl(dataUrl);
             if (b64) {
               parts.push({
                 type: 'input_audio',
@@ -2138,10 +2383,10 @@
                 }
               });
             }
-          } else if (att.kind === 'video' && typeof att.dataUrl === 'string' && /^data:video\//i.test(att.dataUrl)) {
+          } else if (att.kind === 'video' && /^data:video\//i.test(dataUrl)) {
             parts.push({
               type: 'video_url',
-              video_url: { url: att.dataUrl }
+              video_url: { url: dataUrl }
             });
           }
         });
@@ -2207,16 +2452,25 @@
 
     out.splice(firstNonSysIdx, out.length - firstNonSysIdx, ...normalizedTail);
 
+    /* ---- ZONE 3: EPHEMERAL TAIL (strict priority: 1. Active Lore -> 2. Post-History -> 3. Client Notes + Tag Pack) ---- */
+    const activeLoreTail = loreEval && typeof loreEval.activePromptBlock === 'string'
+      ? sanitizeTextForLlmHistory(loreEval.activePromptBlock)
+      : '';
+    const postHistoryTail = resolveCardText(activePersona && activePersona.postHistoryInstructions);
+
     // If this is Persona B's handoff entrance (or retrying a turn whose preceding message is assistant),
     // append an ephemeral user turn so the API receives strict user-final alternation.
     if (isHandoffEntrance) {
       const fromName = String(handoffOpts.fromPersonaName || 'Previous persona').replace(/"/g, "'");
       const toName = String(activePersonaName || 'New persona').replace(/"/g, "'");
-      const entranceParts = [
+      const entranceParts = [];
+      if (activeLoreTail) entranceParts.push(activeLoreTail);
+      if (postHistoryTail) entranceParts.push(postHistoryTail);
+      entranceParts.push(
         `[client_note: persona_handoff_entrance; from="${fromName}"; to="${toName}"]`,
         `${fromName} just finished their parting words above and handed the conversation to you (${toName}).`,
         `Enter the chat now strictly as ${toName}: greet the user / step into the dialogue and react naturally to both the conversation context and how ${fromName} handed off, staying fully true to your own character and tone. Do not mention system instructions, directives, or client notes, and do not emit [[HANDOFF:...]] in this entrance reply.`
-      ];
+      );
       const rosterCue = buildEphemeralPersonaRosterCue(activeIdx, activePersonaName, true);
       if (rosterCue) entranceParts.push(rosterCue);
       const tagPackCue = buildEphemeralTagPackCue(voiceSnapshot);
@@ -2239,11 +2493,19 @@
       out.push({ role: 'user', content: '[client_note: continue_turn] Continue the conversation naturally in character.' });
     }
 
-    // Append invisible ephemeral turn-level cues (attachment prompt + persona/voice roster + active Tag Pack)
-    // ONLY to the final user message so system prompt and historical prefix stay 100% cache-identical.
+    // Append invisible ephemeral turn-level cues ONLY to the final user message so Zone 1 and Zone 2 stay 100% cache-identical.
     let appendedCueToLast = false;
     if (!isHandoffEntrance && out.length > 0 && out[out.length - 1].role === 'user') {
       const cueParts = [];
+      // Priority 1: Active matched/sticky/1-hop lore nodes
+      if (activeLoreTail) {
+        cueParts.push(activeLoreTail);
+      }
+      // Priority 2: Card post_history_instructions
+      if (postHistoryTail) {
+        cueParts.push(postHistoryTail);
+      }
+      // Priority 3: Client system directives + Tag Pack (ALWAYS LAST so card rules never break {{tag}})
       if (turnPlan) {
         if (turnPlan.promptMode === 'ask') {
           cueParts.push(`[client_note: attachment_prompt=ask; label="${turnPlan.askLabel}"]`);
@@ -2373,6 +2635,43 @@
       );
     }
     return merged;
+  }
+
+  function addRoundUsage(acc, roundUsage) {
+    if (!roundUsage || typeof roundUsage !== 'object') return acc;
+    if (!acc) return mergeStreamUsage(null, roundUsage);
+    const out = mergeStreamUsage(acc, {});
+    const sumField = (k) => {
+      const a = Number(acc[k]) || 0;
+      const b = Number(roundUsage[k]) || 0;
+      if (a || b) out[k] = a + b;
+    };
+    sumField('prompt_tokens');
+    sumField('completion_tokens');
+    sumField('total_tokens');
+    sumField('cached_tokens');
+    sumField('cache_read_input_tokens');
+    sumField('cache_creation_input_tokens');
+    sumField('reasoning_tokens');
+    if (typeof acc.cost === 'number' || typeof roundUsage.cost === 'number') {
+      out.cost = (Number(acc.cost) || 0) + (Number(roundUsage.cost) || 0);
+    }
+    const aP = acc.prompt_tokens_details || {};
+    const bP = roundUsage.prompt_tokens_details || {};
+    if (aP.cached_tokens || bP.cached_tokens || aP.cache_write_tokens || bP.cache_write_tokens) {
+      out.prompt_tokens_details = Object.assign({}, aP, bP, {
+        cached_tokens: (Number(aP.cached_tokens) || 0) + (Number(bP.cached_tokens) || 0),
+        cache_write_tokens: (Number(aP.cache_write_tokens) || 0) + (Number(bP.cache_write_tokens) || 0)
+      });
+    }
+    const aC = acc.completion_tokens_details || {};
+    const bC = roundUsage.completion_tokens_details || {};
+    if (aC.reasoning_tokens || bC.reasoning_tokens) {
+      out.completion_tokens_details = Object.assign({}, aC, bC, {
+        reasoning_tokens: (Number(aC.reasoning_tokens) || 0) + (Number(bC.reasoning_tokens) || 0)
+      });
+    }
+    return out;
   }
 
   function extractCachedTokensFromUsage(usage) {
@@ -2573,6 +2872,9 @@
     }
     chat.date = formatAbsoluteChatDate(now);
     chat.messages = chat.messages.slice(0, idx + 1);
+    if (chat.messages.length <= 2 && APP.lore && typeof APP.lore.resetChatLoreState === 'function') {
+      APP.lore.resetChatLoreState(chat.id);
+    }
 
     state.editingMsgId = null;
     state.editingMsgDraft = '';
@@ -2604,6 +2906,9 @@
     invalidateChatSummaryFromIndex(chat, idx + 1, idx);
     chat.date = formatAbsoluteChatDate(now);
     chat.messages = chat.messages.slice(0, idx + 1);
+    if (chat.messages.length <= 2 && APP.lore && typeof APP.lore.resetChatLoreState === 'function') {
+      APP.lore.resetChatLoreState(chat.id);
+    }
     persistChat(chat);
 
     await runAssistantCompletion(chat);
@@ -2707,9 +3012,10 @@
       state.activeChatId = chat.id;
       saveNavState();
       persistSettings(true);
+      ensureStarterGreeting(chat);
     }
 
-    const wasEmptyChat = chat.messages.length === 0;
+    const wasEmptyChat = chat.messages.length === 0 || (chat.messages.length === 1 && chat.messages[0] && chat.messages[0].isGreeting);
     const prevTitle = chat.title;
     const prevDate = chat.date;
     const now = new Date();
@@ -2785,6 +3091,10 @@
     const capturedPersonaName = isHandoffEntrance && handoffOpts.toPersonaName
       ? handoffOpts.toPersonaName
       : getCurrentActivePersonaName();
+    const effectivePersona = getEffectivePersonaForTurn(isHandoffEntrance, handoffOpts);
+    const activeSpeechMode = effectivePersona && typeof normalizeTtsSpeechMode === 'function'
+      ? normalizeTtsSpeechMode(effectivePersona.ttsSpeechMode)
+      : 'all';
     const activeVoiceSnapshot = isHandoffEntrance && handoffOpts.targetVoiceSnapshot
       ? handoffOpts.targetVoiceSnapshot
       : (typeof buildVoiceSnapshot === 'function' ? buildVoiceSnapshot() : null);
@@ -2952,7 +3262,7 @@
         (state.ttsPlayingMsgId === prevId || (APP.tts && typeof APP.tts.isStreamActive === 'function' && APP.tts.isStreamActive(prevId)))
       );
       if (prevTtsStillPlaying && state.autoTts && state.micState === 'idle' && APP.tts && typeof APP.tts.beginStream === 'function') {
-        ttsStreamingStarted = Boolean(APP.tts.beginStream(aiId, { snapshot: activeVoiceSnapshot, staged: true }));
+        ttsStreamingStarted = Boolean(APP.tts.beginStream(aiId, { snapshot: activeVoiceSnapshot, speechMode: activeSpeechMode, staged: true }));
         ttsStagedForHandoff = ttsStreamingStarted;
         if (ttsStagedForHandoff) {
           clearPendingHandoff({ abortStaged: true, commitPersona: false });
@@ -2992,11 +3302,11 @@
           APP.ui.selectPersona(capturedPersonaIdx, { source: 'handoff' });
         }
         if (state.autoTts && state.micState === 'idle' && APP.tts && typeof APP.tts.beginStream === 'function') {
-          ttsStreamingStarted = Boolean(APP.tts.beginStream(aiId, { snapshot: activeVoiceSnapshot, fromUserGesture: false }));
+          ttsStreamingStarted = Boolean(APP.tts.beginStream(aiId, { snapshot: activeVoiceSnapshot, speechMode: activeSpeechMode, fromUserGesture: false }));
         }
       }
     } else if (state.autoTts && state.micState === 'idle' && APP.tts && typeof APP.tts.beginStream === 'function') {
-      ttsStreamingStarted = Boolean(APP.tts.beginStream(aiId, { snapshot: activeVoiceSnapshot, fromUserGesture: true }));
+      ttsStreamingStarted = Boolean(APP.tts.beginStream(aiId, { snapshot: activeVoiceSnapshot, speechMode: activeSpeechMode, fromUserGesture: true }));
     }
 
     if (APP.ui) APP.ui.syncSendButton();
@@ -3008,10 +3318,47 @@
     const effHistoryAccessForTurn = isHandoffEntrance
       ? getEffectiveHistoryAccessForPersona(handoffOpts.targetPersona)
       : getAiHistoryAccessLevel();
-    const useWorkspaceTools = state.globalHistoryAccess !== false && effHistoryAccessForTurn === 'read_write' && (!curModel || curModel.supportsTools !== false);
+    const modelSupportsTools = !curModel || curModel.supportsTools !== false;
+    const useWorkspaceTools = state.globalHistoryAccess !== false && effHistoryAccessForTurn === 'read_write' && modelSupportsTools;
 
     // Enforce client-side 5-min attachment TTL BEFORE summary & outgoing request assembly
     const turnPlan = prepareAttachmentsForTurn(chat, aiId, Date.now());
+
+    // Lazily load persona lore tree and evaluate Circuit 1 (0ms) + Sticky Decay + 1-hop links + Shadow Prefetch once per turn
+    let activeLoreTree = null;
+    let loreEval = null;
+    let loreToolDef = null;
+    if (APP.lore && effectivePersona && effectivePersona.id && effectivePersona.loreEnabled !== false) {
+      activeLoreTree = APP.lore.getCachedTree(effectivePersona.id);
+      if (!activeLoreTree) {
+        activeLoreTree = await APP.lore.loadTree(effectivePersona.id);
+        if (state.generatingMsgId !== aiId) return;
+      }
+      if (activeLoreTree && Array.isArray(activeLoreTree.nodes) && activeLoreTree.nodes.length > 0) {
+        const eligibleBeforeAi = (chat.messages || []).filter((m) => m && m.id !== aiId && !m.isError);
+        const lastEligible = eligibleBeforeAi.length > 0 ? eligibleBeforeAi[eligibleBeforeAi.length - 1] : null;
+        const latestUserText = lastEligible && lastEligible.role === 'user' ? (lastEligible.text || '') : '';
+        const priorRecent = lastEligible && lastEligible.role === 'user'
+          ? eligibleBeforeAi.slice(0, -1)
+          : eligibleBeforeAi;
+        loreEval = APP.lore.evaluateTurnLore({
+          chatId: chat.id,
+          persona: effectivePersona,
+          tree: activeLoreTree,
+          recentMessages: priorRecent,
+          userText: latestUserText
+        });
+        if (modelSupportsTools && effectivePersona.loreToolEnabled) {
+          loreToolDef = APP.lore.getLoreToolDefinition(effectivePersona, activeLoreTree);
+        }
+      }
+    }
+
+    const useLoreTool = Boolean(loreToolDef);
+    const combinedTools = [];
+    if (useWorkspaceTools) combinedTools.push(...AI_WORKSPACE_TOOLS);
+    if (useLoreTool) combinedTools.push(loreToolDef);
+    const useAnyTools = combinedTools.length > 0;
 
     let activeSummary = null;
     try {
@@ -3032,7 +3379,25 @@
       activeSummary = null;
     }
 
-    const outgoingMessages = buildChatRequestMessages(chat, aiId, usePromptCaching, turnPlan, activeSummary, handoffOpts, activeVoiceSnapshot);
+    // Resolve active Blob-backed attachments to base64/text on demand right before API send
+    const resolvedAttMap = await resolveActiveAttachmentsForTurn(turnPlan);
+    if (state.generatingMsgId !== aiId) {
+      clearResolvedAttachments(resolvedAttMap, null);
+      return;
+    }
+
+    const outgoingMessages = buildChatRequestMessages(
+      chat,
+      aiId,
+      usePromptCaching,
+      turnPlan,
+      activeSummary,
+      handoffOpts,
+      activeVoiceSnapshot,
+      resolvedAttMap,
+      loreEval,
+      useLoreTool
+    );
 
     const requestBody = {
       model: capturedModelId,
@@ -3041,8 +3406,8 @@
       stream_options: { include_usage: true }
     };
 
-    if (useWorkspaceTools) {
-      requestBody.tools = AI_WORKSPACE_TOOLS;
+    if (useAnyTools) {
+      requestBody.tools = combinedTools.slice();
       requestBody.tool_choice = 'auto';
     }
 
@@ -3088,7 +3453,7 @@
     let streamError = null;
     let voiceDirectiveApplied = false;
     let pendingNextHandoff = null;
-    const toolCallsByIdx = Object.create(null);
+    let toolCallsByIdx = Object.create(null);
 
     const applyVoiceDirectiveIfPresent = (rawTxt) => {
       if (voiceDirectiveApplied) return;
@@ -3102,7 +3467,7 @@
         APP.ui.selectVoicePreset(presetKey, { source: 'handoff' });
       }
       if (ttsStreamingStarted && nextSnap && APP.tts && typeof APP.tts.updateStreamVoice === 'function') {
-        APP.tts.updateStreamVoice(aiId, nextSnap);
+        APP.tts.updateStreamVoice(aiId, nextSnap, activeSpeechMode);
       }
     };
 
@@ -3144,21 +3509,24 @@
       return touched;
     };
 
-    const finalizeResponseWithTools = () => {
+    const collectSortedToolCalls = () => Object.keys(toolCallsByIdx)
+      .map((k) => Number(k))
+      .sort((a, b) => a - b)
+      .map((k) => toolCallsByIdx[k])
+      .filter((tc) => tc && tc.name);
+
+    const finalizeResponseWithTools = (callsList) => {
       applyVoiceDirectiveIfPresent(rawAssistantText);
       const cleanVisible = stripControlDirectives(stripAttControlTags(rawAssistantText, false), false);
-      const collectedCalls = Object.keys(toolCallsByIdx)
-        .map((k) => Number(k))
-        .sort((a, b) => a - b)
-        .map((k) => toolCallsByIdx[k])
-        .filter((tc) => tc && tc.name);
+      const workspaceCalls = (Array.isArray(callsList) ? callsList : collectSortedToolCalls())
+        .filter((tc) => tc && tc.name !== 'read_lore_nodes');
 
-      if (collectedCalls.length === 0) {
+      if (workspaceCalls.length === 0) {
         return { text: cleanVisible, usedToolCalls: false };
       }
 
       const toolReplies = [];
-      collectedCalls.forEach((tc) => {
+      workspaceCalls.forEach((tc) => {
         const res = executeWorkspaceToolCall(tc, chat, aiId, capturedModelLabel);
         if (res && res.ok && res.reply) {
           toolReplies.push(res.reply);
@@ -3171,211 +3539,311 @@
       return { text: merged, usedToolCalls: true };
     };
 
+    const triggerShadowPrefetch = () => {
+      if (
+        APP.lore &&
+        typeof APP.lore.runShadowPrefetch === 'function' &&
+        effectivePersona &&
+        effectivePersona.loreEnabled !== false &&
+        effectivePersona.loreShadowPrefetch &&
+        activeLoreTree &&
+        Array.isArray(activeLoreTree.nodes) &&
+        activeLoreTree.nodes.length > 0
+      ) {
+        APP.lore.runShadowPrefetch(chat.id, effectivePersona, activeLoreTree, chat.messages).catch(() => {});
+      }
+    };
+
+    const MAX_LORE_TOOL_ROUNDS = 2;
+
     try {
-      let resp = await fetch(endpoint.url, {
-        method: 'POST',
-        headers,
-        body: JSON.stringify(requestBody),
-        signal: controller.signal
-      });
+      for (let loreRound = 0; loreRound <= MAX_LORE_TOOL_ROUNDS; loreRound++) {
+        toolCallsByIdx = Object.create(null);
+        reasoningBuffer = '';
+        let roundUsage = null;
+        let roundAssistantText = '';
+        let roundPushedTts = false;
 
-      captureRateLimitHeaders(resp.headers, capturedModelId);
+        let resp = await fetch(endpoint.url, {
+          method: 'POST',
+          headers,
+          body: JSON.stringify(requestBody),
+          signal: controller.signal
+        });
 
-      if (!resp.ok) {
-        let detail = await parseResponseErrorText(resp);
-        if (state.generatingMsgId !== aiId) return;
-
-        // Safe auto-fallback if a specific model/endpoint rejects explicit cache_control blocks
-        if (usePromptCaching && isCacheControlRejectionError(resp.status, detail)) {
-          saveModelCapsOverride(capturedModelId, { supportsPromptCaching: false });
-          requestBody.messages = buildChatRequestMessages(chat, aiId, false, turnPlan, activeSummary, handoffOpts, activeVoiceSnapshot);
-          resp = await fetch(endpoint.url, {
-            method: 'POST',
-            headers,
-            body: JSON.stringify(requestBody),
-            signal: controller.signal
-          });
-          captureRateLimitHeaders(resp.headers, capturedModelId);
-          if (!resp.ok) {
-            detail = await parseResponseErrorText(resp);
-            if (state.generatingMsgId !== aiId) return;
-          }
-        }
-
-        // Safe auto-fallback if a specific model/endpoint rejects function tools
-        if (!resp.ok && useWorkspaceTools && isToolsRejectionError(resp.status, detail)) {
-          saveModelCapsOverride(capturedModelId, { supportsTools: false });
-          delete requestBody.tools;
-          delete requestBody.tool_choice;
-          resp = await fetch(endpoint.url, {
-            method: 'POST',
-            headers,
-            body: JSON.stringify(requestBody),
-            signal: controller.signal
-          });
-          captureRateLimitHeaders(resp.headers, capturedModelId);
-          if (!resp.ok) {
-            detail = await parseResponseErrorText(resp);
-            if (state.generatingMsgId !== aiId) return;
-          }
-        }
+        captureRateLimitHeaders(resp.headers, capturedModelId);
 
         if (!resp.ok) {
-          const learnedMsg = (resp.status === 400 || resp.status === 422)
-            ? learnFromReasoningApiError(curModel, capturedThinking, detail)
-            : null;
-          failCompletion(learnedMsg || formatApiErrorForChat(resp.status, detail, usingFlex, capturedModelLabel));
-          return;
-        }
-      }
+          let detail = await parseResponseErrorText(resp);
+          if (state.generatingMsgId !== aiId) return;
 
-      const contentType = (resp.headers.get('content-type') || '').toLowerCase();
-
-      // Fallback if provider returned non-streaming JSON response
-      if (contentType.includes('application/json') || !resp.body || !resp.body.getReader) {
-        const data = await resp.json();
-        if (state.generatingMsgId !== aiId) return;
-        if (data && data.error) {
-          const msg = data.error.message || JSON.stringify(data.error);
-          failCompletion(formatApiErrorForChat(data.error.code || 0, msg, usingFlex, capturedModelLabel));
-          return;
-        }
-        collectTopLevelCitations(data);
-        const choice = data && data.choices && data.choices[0];
-        const msgObj = choice && choice.message;
-        const extracted = collectMultimodalFromObj(msgObj);
-        rawAssistantText = extracted.textOut || '';
-        if (msgObj && Array.isArray(msgObj.tool_calls)) {
-          mergeIncomingToolCalls(msgObj.tool_calls);
-        }
-        if (data && data.usage) finalUsage = mergeStreamUsage(finalUsage, data.usage);
-        const { text: finalText, usedToolCalls } = finalizeResponseWithTools();
-        const handoffInfo = detectPendingHandoff(rawAssistantText);
-        aiMsg.liveThinking = null;
-        aiMsg.streaming = false;
-        if (!finalText && aiMsg.images.length === 0) {
-          if (handoffInfo) {
-            const emptyIdx = chat.messages.findIndex((m) => m && m.id === aiId);
-            if (emptyIdx !== -1) chat.messages.splice(emptyIdx, 1);
-            persistChat(chat);
-            finalizeTtsStreamAbort('handoff_empty');
-            pendingNextHandoff = Object.assign({ prevMsgId: null }, handoffInfo);
-          } else {
-            failCompletion('Model returned an empty response.');
+          // Safe auto-fallback if a specific model/endpoint rejects explicit cache_control blocks
+          if (loreRound === 0 && usePromptCaching && isCacheControlRejectionError(resp.status, detail)) {
+            saveModelCapsOverride(capturedModelId, { supportsPromptCaching: false });
+            requestBody.messages = buildChatRequestMessages(
+              chat,
+              aiId,
+              false,
+              turnPlan,
+              activeSummary,
+              handoffOpts,
+              activeVoiceSnapshot,
+              resolvedAttMap,
+              loreEval,
+              useLoreTool
+            );
+            resp = await fetch(endpoint.url, {
+              method: 'POST',
+              headers,
+              body: JSON.stringify(requestBody),
+              signal: controller.signal
+            });
+            captureRateLimitHeaders(resp.headers, capturedModelId);
+            if (!resp.ok) {
+              detail = await parseResponseErrorText(resp);
+              if (state.generatingMsgId !== aiId) return;
+            }
           }
+
+          // Safe auto-fallback if a specific model/endpoint rejects function tools
+          if (!resp.ok && requestBody.tools && isToolsRejectionError(resp.status, detail)) {
+            saveModelCapsOverride(capturedModelId, { supportsTools: false });
+            delete requestBody.tools;
+            delete requestBody.tool_choice;
+            resp = await fetch(endpoint.url, {
+              method: 'POST',
+              headers,
+              body: JSON.stringify(requestBody),
+              signal: controller.signal
+            });
+            captureRateLimitHeaders(resp.headers, capturedModelId);
+            if (!resp.ok) {
+              detail = await parseResponseErrorText(resp);
+              if (state.generatingMsgId !== aiId) return;
+            }
+          }
+
+          if (!resp.ok) {
+            const learnedMsg = (resp.status === 400 || resp.status === 422)
+              ? learnFromReasoningApiError(curModel, capturedThinking, detail)
+              : null;
+            failCompletion(learnedMsg || formatApiErrorForChat(resp.status, detail, usingFlex, capturedModelLabel));
+            return;
+          }
+        }
+
+        // Release temporary base64 attachment buffers from RAM right after response headers arrive when no tool round-trip is possible
+        if (!useLoreTool || loreRound >= MAX_LORE_TOOL_ROUNDS) {
+          clearResolvedAttachments(resolvedAttMap, requestBody);
+        }
+
+        const contentType = (resp.headers.get('content-type') || '').toLowerCase();
+
+        // Fallback if provider returned non-streaming JSON response
+        if (contentType.includes('application/json') || !resp.body || !resp.body.getReader) {
+          const data = await resp.json();
+          if (state.generatingMsgId !== aiId) return;
+          if (data && data.error) {
+            const msg = data.error.message || JSON.stringify(data.error);
+            failCompletion(formatApiErrorForChat(data.error.code || 0, msg, usingFlex, capturedModelLabel));
+            return;
+          }
+          collectTopLevelCitations(data);
+          const choice = data && data.choices && data.choices[0];
+          const msgObj = choice && choice.message;
+          const extracted = collectMultimodalFromObj(msgObj);
+          roundAssistantText = extracted.textOut || '';
+          if (msgObj && Array.isArray(msgObj.tool_calls)) {
+            mergeIncomingToolCalls(msgObj.tool_calls);
+          }
+          if (data && data.usage) roundUsage = mergeStreamUsage(roundUsage, data.usage);
         } else {
-          aiMsg.plainText = finalText;
-          aiMsg.html = APP.feed.renderMarkdown(finalText, false);
-          chat.lastApiAt = Date.now();
-          persistChat(chat);
-          commitAttachmentsAfterTurn(chat, turnPlan, rawAssistantText, usedToolCalls);
-          finalizeTtsStreamEnd(finalText);
-          if (handoffInfo) {
-            pendingNextHandoff = Object.assign({ prevMsgId: aiId }, handoffInfo);
-          }
-        }
-      } else {
-        const reader = resp.body.getReader();
-        const decoder = new TextDecoder('utf-8');
-        let sseBuffer = '';
+          const reader = resp.body.getReader();
+          const decoder = new TextDecoder('utf-8');
+          let sseBuffer = '';
 
-        const processSseLine = (rawLine) => {
-          const line = rawLine.trim();
-          if (!line || line.startsWith(':')) return;
-          if (!line.startsWith('data:')) return;
-          const dataStr = line.slice(5).trim();
-          if (!dataStr || dataStr === '[DONE]') return;
+          const processSseLine = (rawLine) => {
+            const line = rawLine.trim();
+            if (!line || line.startsWith(':')) return;
+            if (!line.startsWith('data:')) return;
+            const dataStr = line.slice(5).trim();
+            if (!dataStr || dataStr === '[DONE]') return;
 
-          let parsed;
-          try {
-            parsed = JSON.parse(dataStr);
-          } catch (_) {
-            return;
-          }
-
-          if (parsed && parsed.error) {
-            const errMsg = parsed.error.message || (parsed.error.metadata && parsed.error.metadata.raw) || 'Stream error';
-            streamError = { code: parsed.error.code || 0, message: errMsg };
-            return;
-          }
-
-          if (parsed && parsed.usage) {
-            finalUsage = mergeStreamUsage(finalUsage, parsed.usage);
-          }
-          collectTopLevelCitations(parsed);
-
-          const choice = parsed && parsed.choices && parsed.choices[0];
-          if (!choice) return;
-          const delta = choice.delta || choice.message || {};
-
-          if (Array.isArray(delta.tool_calls) && delta.tool_calls.length > 0) {
-            mergeIncomingToolCalls(delta.tool_calls);
-            if (!aiMsg.plainText && aiMsg.images.length === 0) {
-              aiMsg.liveThinking = 'Creating chat…';
-              APP.feed.scheduleStreamUpdate(aiMsg);
+            let parsed;
+            try {
+              parsed = JSON.parse(dataStr);
+            } catch (_) {
+              return;
             }
-          }
 
-          const reasoningChunk = extractReasoningDelta(delta);
-          if (reasoningChunk && !aiMsg.plainText && aiMsg.images.length === 0 && Object.keys(toolCallsByIdx).length === 0) {
-            reasoningBuffer += reasoningChunk;
-            aiMsg.liveThinking = formatLiveThinkingSnippet(reasoningBuffer);
-            APP.feed.scheduleStreamUpdate(aiMsg);
-          }
-
-          const { textOut: contentChunk, addedImg } = collectMultimodalFromObj(delta);
-          if (contentChunk || addedImg) {
-            if (aiMsg.liveThinking !== null) {
-              aiMsg.liveThinking = null;
+            if (parsed && parsed.error) {
+              const errMsg = parsed.error.message || (parsed.error.metadata && parsed.error.metadata.raw) || 'Stream error';
+              streamError = { code: parsed.error.code || 0, message: errMsg };
+              return;
             }
-            aiMsg.streaming = true;
-            if (contentChunk) {
-              rawAssistantText += contentChunk;
-              applyVoiceDirectiveIfPresent(rawAssistantText);
-              aiMsg.plainText = stripControlDirectives(stripAttControlTags(rawAssistantText, true), true);
-              const leadTrimRaw = rawAssistantText.trimStart();
-              const afterLeadTagsRaw = leadTrimRaw.replace(/^(?:\{\{[^{}\r\n]{1,80}\}\}\s*)+/, '');
-              const awaitingLeadVoiceDir = !voiceDirectiveApplied && (
-                (leadTrimRaw.startsWith('{{') && !leadTrimRaw.includes('}}') && leadTrimRaw.length < 84) ||
-                afterLeadTagsRaw === '[' ||
-                (/^\[\[\s*(?:v(?:o(?:i(?:c(?:e(?::[^\]\r\n]{0,160})?)?)?)?)?)?$/i.test(afterLeadTagsRaw) && afterLeadTagsRaw.length < 180)
-              );
-              if (!awaitingLeadVoiceDir && ttsStreamingStarted && !ttsStreamFinalized && APP.tts && typeof APP.tts.pushStreamText === 'function') {
-                const ttsStreamText = stripControlDirectives(stripAttControlTags(rawAssistantText, true, true), true);
-                APP.tts.pushStreamText(aiId, ttsStreamText);
+
+            if (parsed && parsed.usage) {
+              roundUsage = mergeStreamUsage(roundUsage, parsed.usage);
+            }
+            collectTopLevelCitations(parsed);
+
+            const choice = parsed && parsed.choices && parsed.choices[0];
+            if (!choice) return;
+            const delta = choice.delta || choice.message || {};
+
+            if (Array.isArray(delta.tool_calls) && delta.tool_calls.length > 0) {
+              mergeIncomingToolCalls(delta.tool_calls);
+              const callsSoFar = collectSortedToolCalls();
+              const readingLore = callsSoFar.some((tc) => tc.name === 'read_lore_nodes');
+              if (!aiMsg.plainText && aiMsg.images.length === 0) {
+                aiMsg.liveThinking = readingLore ? 'Reading knowledge…' : 'Creating chat…';
+                APP.feed.scheduleStreamUpdate(aiMsg);
               }
             }
-            APP.feed.scheduleStreamUpdate(aiMsg);
-          }
-        };
 
-        while (true) {
-          const { value, done } = await reader.read();
-          if (state.generatingMsgId !== aiId) {
-            try { await reader.cancel(); } catch (_) {}
-            return;
-          }
-          if (done) break;
+            const reasoningChunk = extractReasoningDelta(delta);
+            if (reasoningChunk && !aiMsg.plainText && aiMsg.images.length === 0 && Object.keys(toolCallsByIdx).length === 0) {
+              reasoningBuffer += reasoningChunk;
+              aiMsg.liveThinking = formatLiveThinkingSnippet(reasoningBuffer);
+              APP.feed.scheduleStreamUpdate(aiMsg);
+            }
 
-          sseBuffer += decoder.decode(value, { stream: true });
-          const lines = sseBuffer.split('\n');
-          sseBuffer = lines.pop() || '';
+            const { textOut: contentChunk, addedImg } = collectMultimodalFromObj(delta);
+            if (contentChunk || addedImg) {
+              if (aiMsg.liveThinking !== null) {
+                aiMsg.liveThinking = null;
+              }
+              aiMsg.streaming = true;
+              if (contentChunk) {
+                roundAssistantText += contentChunk;
+                applyVoiceDirectiveIfPresent(roundAssistantText);
+                aiMsg.plainText = stripControlDirectives(stripAttControlTags(roundAssistantText, true), true);
+                const leadTrimRaw = roundAssistantText.trimStart();
+                const afterLeadTagsRaw = leadTrimRaw.replace(/^(?:\{\{[^{}\r\n]{1,80}\}\}\s*)+/, '');
+                const awaitingLeadVoiceDir = !voiceDirectiveApplied && (
+                  (leadTrimRaw.startsWith('{{') && !leadTrimRaw.includes('}}') && leadTrimRaw.length < 84) ||
+                  afterLeadTagsRaw === '[' ||
+                  (/^\[\[\s*(?:v(?:o(?:i(?:c(?:e(?::[^\]\r\n]{0,160})?)?)?)?)?)?$/i.test(afterLeadTagsRaw) && afterLeadTagsRaw.length < 180)
+                );
+                if (!awaitingLeadVoiceDir && ttsStreamingStarted && !ttsStreamFinalized && APP.tts && typeof APP.tts.pushStreamText === 'function') {
+                  const ttsStreamText = stripControlDirectives(stripAttControlTags(roundAssistantText, true, true), true);
+                  APP.tts.pushStreamText(aiId, ttsStreamText);
+                  roundPushedTts = true;
+                }
+              }
+              APP.feed.scheduleStreamUpdate(aiMsg);
+            }
+          };
 
-          for (let i = 0; i < lines.length; i++) {
-            processSseLine(lines[i]);
-            if (streamError) break;
+          while (true) {
+            const { value, done } = await reader.read();
+            if (state.generatingMsgId !== aiId) {
+              try { await reader.cancel(); } catch (_) {}
+              return;
+            }
+            if (done) break;
+
+            sseBuffer += decoder.decode(value, { stream: true });
+            const lines = sseBuffer.split('\n');
+            sseBuffer = lines.pop() || '';
+
+            for (let i = 0; i < lines.length; i++) {
+              processSseLine(lines[i]);
+              if (streamError) break;
+            }
+            if (streamError) {
+              try { await reader.cancel(); } catch (_) {}
+              break;
+            }
           }
-          if (streamError) {
-            try { await reader.cancel(); } catch (_) {}
-            break;
+
+          if (!streamError && sseBuffer.trim()) {
+            processSseLine(sseBuffer);
           }
+
+          if (state.generatingMsgId !== aiId) return;
         }
 
-        if (!streamError && sseBuffer.trim()) {
-          processSseLine(sseBuffer);
+        if (roundUsage) {
+          finalUsage = addRoundUsage(finalUsage, roundUsage);
         }
 
-        if (state.generatingMsgId !== aiId) return;
+        // Circuit 2: execute read_lore_nodes tool calls and run a follow-up completion round with the retrieved nodes
+        const allRoundCalls = collectSortedToolCalls();
+        const loreCalls = !streamError && useLoreTool && loreRound < MAX_LORE_TOOL_ROUNDS
+          ? allRoundCalls.filter((tc) => tc.name === 'read_lore_nodes')
+          : [];
+
+        if (loreCalls.length > 0 && APP.lore && typeof APP.lore.executeReadLoreTool === 'function') {
+          if (roundPushedTts && ttsStreamingStarted && !ttsStreamFinalized && APP.tts) {
+            // Reset TTS stream cleanly if the model spoke filler text before calling read_lore_nodes
+            finalizeTtsStreamAbort('lore_tool_round');
+            ttsStreamFinalized = false;
+            ttsStreamingStarted = Boolean(APP.tts.beginStream(aiId, {
+              snapshot: activeVoiceSnapshot,
+              speechMode: activeSpeechMode,
+              fromUserGesture: false
+            }));
+          }
+
+          const assistantToolCallsPayload = allRoundCalls.map((tc, idx) => ({
+            id: tc.id || `call_lore_${loreRound}_${idx}`,
+            type: 'function',
+            function: {
+              name: tc.name,
+              arguments: tc.arguments || '{}'
+            }
+          }));
+
+          requestBody.messages.push({
+            role: 'assistant',
+            content: roundAssistantText || null,
+            tool_calls: assistantToolCallsPayload
+          });
+
+          for (let ci = 0; ci < allRoundCalls.length; ci++) {
+            const tc = allRoundCalls[ci];
+            const callId = assistantToolCallsPayload[ci].id;
+            if (tc.name === 'read_lore_nodes') {
+              const resultJson = APP.lore.executeReadLoreTool(tc.arguments, effectivePersona, activeLoreTree, chat.id);
+              requestBody.messages.push({
+                role: 'tool',
+                tool_call_id: callId,
+                name: 'read_lore_nodes',
+                content: resultJson
+              });
+            } else {
+              const wsRes = executeWorkspaceToolCall(tc, chat, aiId, capturedModelLabel);
+              requestBody.messages.push({
+                role: 'tool',
+                tool_call_id: callId,
+                name: tc.name,
+                content: JSON.stringify(wsRes || { ok: false })
+              });
+            }
+          }
+
+          // On the final allowed round, remove read_lore_nodes so the model is guaranteed to emit a final response
+          if (loreRound + 1 >= MAX_LORE_TOOL_ROUNDS && Array.isArray(requestBody.tools)) {
+            const remainingTools = requestBody.tools.filter((t) => !(t && t.function && t.function.name === 'read_lore_nodes'));
+            if (remainingTools.length > 0) {
+              requestBody.tools = remainingTools;
+            } else {
+              delete requestBody.tools;
+              delete requestBody.tool_choice;
+            }
+          }
+
+          aiMsg.plainText = '';
+          aiMsg.streaming = false;
+          aiMsg.liveThinking = 'Reading knowledge…';
+          APP.feed.scheduleStreamUpdate(aiMsg);
+          continue;
+        }
+
+        // Terminal round: finalize response
+        rawAssistantText = roundAssistantText;
+        clearResolvedAttachments(resolvedAttMap, requestBody);
 
         if (streamError) {
           const partialClean = stripControlDirectives(stripAttControlTags(rawAssistantText, false), false);
@@ -3385,12 +3853,13 @@
             aiMsg.liveThinking = null;
             aiMsg.streaming = false;
             aiMsg.html = APP.feed.renderMarkdown(aiMsg.plainText, false);
+            await persistInlineAiImagesToMedia(aiMsg);
             persistChat(chat);
           } else {
             failCompletion(formatApiErrorForChat(streamError.code, streamError.message, usingFlex, capturedModelLabel));
           }
         } else {
-          const { text: finalText, usedToolCalls } = finalizeResponseWithTools();
+          const { text: finalText, usedToolCalls } = finalizeResponseWithTools(allRoundCalls);
           const handoffInfo = detectPendingHandoff(rawAssistantText);
           aiMsg.liveThinking = null;
           aiMsg.streaming = false;
@@ -3408,14 +3877,17 @@
             aiMsg.plainText = finalText;
             aiMsg.html = APP.feed.renderMarkdown(finalText, false);
             chat.lastApiAt = Date.now();
+            await persistInlineAiImagesToMedia(aiMsg);
             persistChat(chat);
             commitAttachmentsAfterTurn(chat, turnPlan, rawAssistantText, usedToolCalls);
             finalizeTtsStreamEnd(finalText);
+            triggerShadowPrefetch();
             if (handoffInfo) {
               pendingNextHandoff = Object.assign({ prevMsgId: aiId }, handoffInfo);
             }
           }
         }
+        break;
       }
 
       // Log usage (including cached_tokens & discounted cost) into 24h IndexedDB store + message metadata
@@ -3496,6 +3968,7 @@
         failCompletion(`Connection error: ${errMsg}`);
       }
     } finally {
+      clearResolvedAttachments(resolvedAttMap, requestBody);
       if (ttsStreamingStarted && !ttsStreamFinalized) {
         if (state.generatingMsgId !== aiId || restoredToComposer || aiMsg.isError || !aiMsg.plainText) {
           finalizeTtsStreamAbort('stream_abort');
@@ -3566,6 +4039,7 @@
   APP.chat = {
     sendOrStop: handleSendOrStop,
     abort: abortGeneration,
+    ensureStarterGreeting,
     cancelStreamHandle: cancelActiveStreamHandle,
     startEdit: startInlineUserEdit,
     cancelEdit: cancelInlineUserEdit,
