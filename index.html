@@ -151,7 +151,6 @@
        (Chat feed stays freely scrollable; inner message actions & other chrome locked)
        ========================================================================== */
     body.mic-recording .top-header,
-    body.mic-recording .tag-debug-panel,
     body.mic-recording .tier2-row,
     body.mic-recording .floating-panels-layer,
     body.mic-recording .dock-scrim,
@@ -170,7 +169,6 @@
     body.mic-recording .chat-feed .msg-collapsible,
     body.mic-recording .chat-feed .msg-footer,
     body.mic-transcribing .top-header,
-    body.mic-transcribing .tag-debug-panel,
     body.mic-transcribing .tier2-row,
     body.mic-transcribing .floating-panels-layer,
     body.mic-transcribing .dock-scrim,
@@ -192,10 +190,8 @@
     }
 
     body.mic-recording .top-header,
-    body.mic-recording .tag-debug-panel,
     body.mic-recording .msg-footer,
     body.mic-transcribing .top-header,
-    body.mic-transcribing .tag-debug-panel,
     body.mic-transcribing .msg-footer {
       opacity: 0.35;
       transition: opacity 0.16s ease;
@@ -8908,518 +8904,18 @@
     }
 
 
-    /* ==========================================================================
-       SYSTEM TTS TAG DEBUG PANEL (UNDER TOP HEADER) & VISIBLE INLINE TAGS
-       Zero borders & zero outlines; inputs/textareas >= 16px
-       ========================================================================== */
-    .tag-debug-panel {
-      position: relative;
-      z-index: 28;
-      flex-shrink: 0;
-      width: 100%;
-      padding: 0 12px 6px;
-      background-color: var(--bg);
+    .tagpack-direction-card {
+      cursor: pointer;
+      transition: opacity 0.16s ease, background-color 0.14s ease;
     }
 
-    .tag-debug-card {
-      width: 100%;
-      background-color: var(--menu-dark);
-      border-radius: 14px;
-      overflow: hidden;
-    }
-
-    .tag-debug-bar {
-      display: flex;
-      align-items: center;
-      gap: 6px;
-      padding: 6px 7px;
-      min-height: 44px;
-      width: 100%;
-    }
-
-    .tag-debug-btn {
-      height: 32px;
-      min-height: 32px;
-      padding: 0 10px;
-      border-radius: 10px;
-      background-color: var(--menu-bg);
-      color: var(--menu-text);
-      font-size: 12.5px;
-      font-weight: 500;
-      line-height: 1;
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
-      gap: 5px;
-      white-space: nowrap;
-      flex: 1 1 0;
-      min-width: 0;
-      transition: background-color 0.14s ease, color 0.14s ease, opacity 0.14s ease, transform 0.1s ease;
-    }
-
-    .tag-debug-btn:active:not(:disabled) {
-      background-color: var(--surface-composer);
-      color: var(--menu-active-text);
-      transform: scale(0.96);
-    }
-
-    .tag-debug-btn:disabled {
-      opacity: 0.38;
-      pointer-events: none;
-    }
-
-    .tag-debug-btn.is-on {
-      background-color: var(--save-bg);
-      color: var(--save-fg);
-      font-weight: 600;
-    }
-
-    .tag-debug-btn.is-busy {
-      background-color: var(--surface-composer);
-      color: var(--menu-active-text);
-      animation: speakPulse 1.1s ease-in-out infinite;
-    }
-
-    .tag-debug-btn.is-speaking {
-      background-color: var(--surface-composer);
-      color: var(--text-bright);
-    }
-
-    .tag-debug-btn svg {
-      width: 14px;
-      height: 14px;
-      flex-shrink: 0;
-      stroke: currentColor;
-      fill: none;
-      stroke-width: 1.9;
-      stroke-linecap: round;
-      stroke-linejoin: round;
-    }
-
-    .tag-debug-expand-btn {
-      width: 32px;
-      min-width: 32px;
-      flex: 0 0 32px;
-      padding: 0;
-    }
-
-    .tag-debug-expand-btn .chev {
-      width: 15px;
-      height: 15px;
-      transition: transform 0.2s cubic-bezier(0.22, 1, 0.36, 1);
-    }
-
-    .tag-debug-expand-btn.open .chev {
-      transform: rotate(180deg);
-    }
-
-    .tag-debug-collapse {
-      display: grid;
-      grid-template-rows: 0fr;
-      transition: grid-template-rows 0.22s cubic-bezier(0.22, 1, 0.36, 1);
-    }
-
-    .tag-debug-collapse.open {
-      grid-template-rows: 1fr;
-    }
-
-    .tag-debug-inner {
-      overflow: hidden;
-      min-height: 0;
-    }
-
-    .tag-debug-body {
-      padding: 2px 8px 10px;
-      display: flex;
-      flex-direction: column;
-      gap: 9px;
-      max-height: 44dvh;
-      overflow-y: auto;
-      overflow-x: hidden;
-      -webkit-overflow-scrolling: touch;
-      overscroll-behavior-y: contain;
-      touch-action: pan-y;
-    }
-
-    .tag-debug-meta-row {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 8px;
-      padding: 0 2px;
-      font-size: 11.5px;
-      line-height: 1.25;
-      color: var(--text-meta);
-    }
-
-    .tag-debug-meta-target,
-    .tag-debug-meta-voice {
-      min-width: 0;
-      overflow: hidden;
-      text-overflow: ellipsis;
-      white-space: nowrap;
-    }
-
-    .tag-debug-meta-target strong {
-      color: var(--menu-text);
-      font-weight: 500;
-    }
-
-    .tag-debug-stages {
-      display: flex;
-      flex-direction: column;
-      gap: 5px;
-      width: 100%;
-    }
-
-    .tag-debug-stage-row {
-      display: flex;
-      align-items: center;
-      gap: 6px;
-      width: 100%;
-    }
-
-    .tag-debug-stage-row.is-muted {
-      opacity: 0.42;
-    }
-
-    .tag-debug-stage-badge {
-      width: 46px;
-      flex: 0 0 46px;
-      height: 24px;
-      border-radius: 7px;
-      font-family: var(--font-mono);
-      font-size: 10.5px;
-      font-weight: 600;
-      letter-spacing: 0.03em;
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
-      background-color: var(--menu-bg);
-      color: var(--menu-text);
-    }
-
-    .tag-debug-stage-badge.st-drop { background-color: rgba(122, 162, 247, 0.16); color: #9ec0ff; }
-    .tag-debug-stage-badge.st-base { background-color: rgba(196, 199, 206, 0.14); color: #d5d8e0; }
-    .tag-debug-stage-badge.st-drive { background-color: rgba(242, 184, 102, 0.16); color: #f6c982; }
-    .tag-debug-stage-badge.st-peak { background-color: rgba(240, 93, 98, 0.2); color: #ff9a9e; }
-    .tag-debug-stage-badge.st-fx { background-color: rgba(176, 146, 245, 0.18); color: #cab2ff; }
-
-    .tag-debug-stage-input {
-      flex: 1 1 auto;
-      min-width: 0;
-      height: 34px;
-      padding: 0 9px;
-      border-radius: 9px;
-      background-color: var(--menu-bg);
-      color: var(--menu-active-text);
-      caret-color: var(--menu-active-text);
-      font-size: 16px !important;
-      line-height: 1.25;
-      transition: background-color 0.14s ease;
-    }
-
-    .tag-debug-stage-input::placeholder {
-      color: var(--text-placeholder);
-    }
-
-    .tag-debug-stage-input:focus {
-      background-color: var(--surface-composer);
-    }
-
-    .tag-debug-stage-input:disabled {
-      opacity: 0.45;
-      pointer-events: none;
-    }
-
-    .tag-debug-only-btn {
-      height: 34px;
-      padding: 0 8px;
-      flex: 0 0 auto;
-      border-radius: 9px;
-      background-color: var(--menu-bg);
-      color: var(--text-meta);
-      font-size: 11px;
-      font-weight: 500;
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
-      transition: background-color 0.12s ease, color 0.12s ease, opacity 0.12s ease;
-    }
-
-    .tag-debug-only-btn.is-on {
-      background-color: var(--save-bg);
-      color: var(--save-fg);
-      font-weight: 600;
-    }
-
-    .tag-debug-only-btn:disabled {
-      opacity: 0.3;
-      pointer-events: none;
-    }
-
-    .tag-debug-dynamics {
-      display: flex;
-      flex-direction: column;
-      gap: 6px;
-      padding: 8px;
-      border-radius: 11px;
-      background-color: var(--menu-bg);
-    }
-
-    .tag-debug-subhead {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 8px;
-      min-height: 24px;
-    }
-
-    .tag-debug-sublabel {
-      font-size: 12px;
-      font-weight: 500;
-      color: var(--text-level);
-      letter-spacing: 0.01em;
-    }
-
-    .tag-debug-mini-switch {
-      height: 24px;
-      padding: 0 2px;
-      display: inline-flex;
-      align-items: center;
-      gap: 6px;
-      font-size: 12px;
-      color: var(--menu-text);
-    }
-
-    .tag-debug-mini-switch:disabled {
-      opacity: 0.4;
-      pointer-events: none;
-    }
-
-    .tag-debug-mini-switch .audio-toggle-btn {
-      width: 36px;
-      height: 20px;
-    }
-
-    .tag-debug-mini-switch .audio-toggle-btn::after {
-      top: 2px;
-      left: 2px;
-      width: 16px;
-      height: 16px;
-    }
-
-    .tag-debug-mini-switch[aria-checked="true"] .audio-toggle-btn {
-      background-color: var(--save-bg);
-    }
-
-    .tag-debug-mini-switch[aria-checked="true"] .audio-toggle-btn::after {
-      transform: translateX(16px);
-      background-color: var(--save-fg);
-    }
-
-    .tag-debug-dynamics-grid {
-      display: grid;
-      grid-template-columns: repeat(3, minmax(0, 1fr));
-      gap: 6px;
-      width: 100%;
-      transition: opacity 0.16s ease;
-    }
-
-    .tag-debug-dynamics-grid.is-disabled {
-      opacity: 0.36;
-      pointer-events: none;
-    }
-
-    .tag-debug-dyn-btn {
-      min-height: 44px;
-      padding: 5px 8px;
-      border-radius: 10px;
-      background-color: var(--menu-dark);
-      color: var(--menu-active-text);
-      display: flex;
-      flex-direction: column;
-      align-items: flex-start;
-      justify-content: center;
-      gap: 2px;
-      min-width: 0;
-      text-align: left;
-      transition: background-color 0.12s ease;
-    }
-
-    .tag-debug-dyn-btn:active,
-    .tag-debug-dyn-btn.open {
-      background-color: var(--surface-composer);
-    }
-
-    .tag-debug-dyn-btn:disabled {
+    .tagpack-direction-card.is-disabled {
       opacity: 0.42;
       pointer-events: none;
     }
 
-    .tag-debug-dyn-k {
-      font-size: 10px;
-      font-weight: 500;
-      line-height: 1.1;
-      color: var(--text-meta);
-      text-transform: uppercase;
-      letter-spacing: 0.03em;
-    }
-
-    .tag-debug-dyn-v-row {
-      width: 100%;
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 4px;
-      min-width: 0;
-    }
-
-    .tag-debug-dyn-v {
-      font-size: 12.5px;
-      font-weight: 500;
-      line-height: 1.2;
-      color: var(--menu-active-text);
-      overflow: hidden;
-      text-overflow: ellipsis;
-      white-space: nowrap;
-    }
-
-    .tag-debug-dyn-btn .chev {
-      width: 12px;
-      height: 12px;
-      flex-shrink: 0;
-      stroke: var(--text-chevron);
-      fill: none;
-      stroke-width: 2.1;
-      stroke-linecap: round;
-      stroke-linejoin: round;
-      transition: transform 0.16s ease;
-    }
-
-    .tag-debug-dyn-btn.open .chev {
-      transform: rotate(180deg);
-    }
-
-    .tag-debug-prompt-block {
-      display: flex;
-      flex-direction: column;
-      gap: 6px;
-      width: 100%;
-    }
-
-    .tag-debug-prompt-actions {
-      display: inline-flex;
-      align-items: center;
-      gap: 6px;
-    }
-
-    .tag-debug-prompt-badge {
-      font-size: 10.5px;
-      font-weight: 500;
-      color: var(--text-meta);
-      padding: 2px 6px;
-      border-radius: 6px;
-      background-color: var(--menu-bg);
-    }
-
-    .tag-debug-prompt-badge.is-custom {
-      color: #f6c982;
-      background-color: rgba(242, 184, 102, 0.14);
-    }
-
-    .tag-debug-reset-btn {
-      height: 24px;
-      padding: 0 8px;
-      border-radius: 7px;
-      background-color: var(--menu-bg);
-      color: var(--menu-text);
-      font-size: 11px;
-      font-weight: 500;
-      transition: background-color 0.12s ease, opacity 0.12s ease;
-    }
-
-    .tag-debug-reset-btn:active:not(:disabled) {
-      background-color: var(--surface-composer);
-      color: var(--menu-active-text);
-    }
-
-    .tag-debug-reset-btn:disabled {
-      opacity: 0.34;
-      pointer-events: none;
-    }
-
-    .tag-debug-prompt-ta {
-      width: 100%;
-      min-height: 106px;
-      max-height: 180px;
-      padding: 9px 10px;
-      border-radius: 11px;
-      background-color: var(--menu-bg);
-      color: var(--menu-active-text);
-      caret-color: var(--menu-active-text);
-      font-family: var(--font-mono);
-      font-size: 16px !important;
-      line-height: 1.38;
-      resize: none;
-      overflow-y: auto;
-      -webkit-overflow-scrolling: touch;
-      display: block;
-    }
-
-    .tag-debug-prompt-ta:focus {
-      background-color: var(--surface-composer);
-    }
-
-    .tag-debug-prompt-ta::placeholder {
-      color: var(--text-placeholder);
-    }
-
-    /* Centered assistant post highlight & visible inline {{STAGE: tag}} chips */
-    .msg-block.is-tag-debug-target {
-      border-radius: 14px;
-      padding: 6px 8px;
-      margin: -6px -8px;
-      background-color: rgba(255, 255, 255, 0.03);
-      box-shadow: inset 2px 0 0 rgba(207, 210, 218, 0.36);
-      transition: background-color 0.16s ease, box-shadow 0.16s ease;
-    }
-
-    .tts-inline-tag {
-      display: inline-flex;
-      align-items: baseline;
-      gap: 3px;
-      padding: 1px 6px;
-      margin: 0 3px 1px 0;
-      border-radius: 6px;
-      background-color: rgba(196, 199, 206, 0.15);
-      color: #d5d8e0;
-      font-family: var(--font-mono);
-      font-size: 12px;
-      line-height: 1.35;
-      vertical-align: 1px;
-      letter-spacing: 0;
-      white-space: nowrap;
-    }
-
-    .tts-inline-tag .tts-tag-stage {
-      font-weight: 600;
-      opacity: 0.92;
-    }
-
-    .tts-inline-tag .tts-tag-val {
-      font-weight: 400;
-    }
-
-    .tts-inline-tag.st-drop { background-color: rgba(122, 162, 247, 0.18); color: #a7c6ff; }
-    .tts-inline-tag.st-base { background-color: rgba(196, 199, 206, 0.16); color: #dce0e8; }
-    .tts-inline-tag.st-drive { background-color: rgba(242, 184, 102, 0.18); color: #f8cf8e; }
-    .tts-inline-tag.st-peak { background-color: rgba(240, 93, 98, 0.24); color: #ffa6aa; }
-    .tts-inline-tag.st-fx { background-color: rgba(176, 146, 245, 0.2); color: #d1bcff; }
-
-    #tagPackDynamicsRowsWrap.is-disabled {
-      opacity: 0.38;
-      pointer-events: none;
+    .tagpack-direction-btn .chev {
+      transition: none;
     }
 
   </style>
@@ -9547,119 +9043,7 @@
     </header>
 
     <!-- =====================================================================
-         2. SYSTEM TTS TAG DEBUG PANEL (DIRECTLY UNDER TOP HEADER)
-         ===================================================================== -->
-    <section class="tag-debug-panel" id="tagDebugPanel" aria-label="TTS Tagging Inspector">
-      <div class="tag-debug-card">
-        <div class="tag-debug-bar">
-          <button class="tag-debug-btn" id="tagDebugShowTagsBtn" type="button" role="switch" aria-checked="false" aria-label="Show or hide TTS tags on centered message">
-            <span>Show Tags</span>
-          </button>
-          <button class="tag-debug-btn" id="tagDebugRetagBtn" type="button" aria-label="Retag centered assistant message">
-            <span>Retag</span>
-          </button>
-          <button class="tag-debug-btn" id="tagDebugSpeakBtn" type="button" aria-label="Speak centered assistant message with current tags">
-            <span>Speak</span>
-          </button>
-          <button class="tag-debug-btn tag-debug-expand-btn" id="tagDebugExpandBtn" type="button" aria-expanded="false" aria-controls="tagDebugCollapse" aria-label="Expand TTS tag controls">
-            <svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><polyline points="6 9 12 15 18 9"></polyline></svg>
-          </button>
-        </div>
-
-        <div class="tag-debug-collapse" id="tagDebugCollapse">
-          <div class="tag-debug-inner">
-            <div class="tag-debug-body" id="tagDebugBody">
-              <div class="tag-debug-meta-row">
-                <span class="tag-debug-meta-target" id="tagDebugTargetLabel">Target: none</span>
-                <span class="tag-debug-meta-voice" id="tagDebugVoiceLabel">Voice</span>
-              </div>
-
-              <div class="tag-debug-stages" id="tagDebugStages">
-                <div class="tag-debug-stage-row" id="tagDebugStageRow-drop" data-td-stage="drop">
-                  <span class="tag-debug-stage-badge st-drop">DROP</span>
-                  <input type="text" class="tag-debug-stage-input" id="tagDebugStageInput-drop" data-td-stage="drop" placeholder="auto" autocomplete="off" spellcheck="false" aria-label="DROP stage tags">
-                  <button type="button" class="tag-debug-only-btn" id="tagDebugStageOnly-drop" data-td-stage-only="drop" aria-pressed="false" disabled>Only</button>
-                </div>
-
-                <div class="tag-debug-stage-row" id="tagDebugStageRow-base" data-td-stage="base">
-                  <span class="tag-debug-stage-badge st-base">BASE</span>
-                  <input type="text" class="tag-debug-stage-input" id="tagDebugStageInput-base" data-td-stage="base" placeholder="auto" autocomplete="off" spellcheck="false" aria-label="BASE stage tags">
-                  <button type="button" class="tag-debug-only-btn" id="tagDebugStageOnly-base" data-td-stage-only="base" aria-pressed="false" disabled>Only</button>
-                </div>
-
-                <div class="tag-debug-stage-row" id="tagDebugStageRow-drive" data-td-stage="drive">
-                  <span class="tag-debug-stage-badge st-drive">DRIVE</span>
-                  <input type="text" class="tag-debug-stage-input" id="tagDebugStageInput-drive" data-td-stage="drive" placeholder="auto" autocomplete="off" spellcheck="false" aria-label="DRIVE stage tags">
-                  <button type="button" class="tag-debug-only-btn" id="tagDebugStageOnly-drive" data-td-stage-only="drive" aria-pressed="false" disabled>Only</button>
-                </div>
-
-                <div class="tag-debug-stage-row" id="tagDebugStageRow-peak" data-td-stage="peak">
-                  <span class="tag-debug-stage-badge st-peak">PEAK</span>
-                  <input type="text" class="tag-debug-stage-input" id="tagDebugStageInput-peak" data-td-stage="peak" placeholder="auto" autocomplete="off" spellcheck="false" aria-label="PEAK stage tags">
-                  <button type="button" class="tag-debug-only-btn" id="tagDebugStageOnly-peak" data-td-stage-only="peak" aria-pressed="false" disabled>Only</button>
-                </div>
-
-                <div class="tag-debug-stage-row" id="tagDebugStageRow-fx" data-td-stage="fx">
-                  <span class="tag-debug-stage-badge st-fx">FX</span>
-                  <input type="text" class="tag-debug-stage-input" id="tagDebugStageInput-fx" data-td-stage="fx" placeholder="auto" autocomplete="off" spellcheck="false" aria-label="FX stage tags">
-                  <button type="button" class="tag-debug-only-btn" id="tagDebugStageOnly-fx" data-td-stage-only="fx" aria-pressed="false" disabled>Only</button>
-                </div>
-              </div>
-
-              <div class="tag-debug-dynamics" id="tagDebugDynamics">
-                <div class="tag-debug-subhead">
-                  <span class="tag-debug-sublabel">Voice Dynamics</span>
-                  <button type="button" class="tag-debug-mini-switch" id="tagDebugDynamicsToggle" role="switch" aria-checked="true" aria-label="Toggle Voice Dynamics dropdowns">
-                    <span id="tagDebugDynamicsVal">On</span>
-                    <span class="audio-toggle-btn is-on" aria-hidden="true"></span>
-                  </button>
-                </div>
-
-                <div class="tag-debug-dynamics-grid" id="tagDebugDynamicsGrid">
-                  <button type="button" class="tag-debug-dyn-btn" id="tagDebugReactivityBtn" data-popover="tagPackReactivity" aria-haspopup="listbox">
-                    <span class="tag-debug-dyn-k">Reactivity</span>
-                    <span class="tag-debug-dyn-v-row">
-                      <span class="tag-debug-dyn-v" id="tagDebugReactivityLabel">Natural</span>
-                      <svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><polyline points="6 9 12 15 18 9"></polyline></svg>
-                    </span>
-                  </button>
-
-                  <button type="button" class="tag-debug-dyn-btn" id="tagDebugTransitionBtn" data-popover="tagPackTransition" aria-haspopup="listbox">
-                    <span class="tag-debug-dyn-k">Transition</span>
-                    <span class="tag-debug-dyn-v-row">
-                      <span class="tag-debug-dyn-v" id="tagDebugTransitionLabel">Balanced</span>
-                      <svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><polyline points="6 9 12 15 18 9"></polyline></svg>
-                    </span>
-                  </button>
-
-                  <button type="button" class="tag-debug-dyn-btn" id="tagDebugFxRateBtn" data-popover="tagPackFxRate" aria-haspopup="listbox">
-                    <span class="tag-debug-dyn-k">Vocal FX</span>
-                    <span class="tag-debug-dyn-v-row">
-                      <span class="tag-debug-dyn-v" id="tagDebugFxRateLabel">Natural</span>
-                      <svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><polyline points="6 9 12 15 18 9"></polyline></svg>
-                    </span>
-                  </button>
-                </div>
-              </div>
-
-              <div class="tag-debug-prompt-block" id="tagDebugPromptBlock">
-                <div class="tag-debug-subhead">
-                  <span class="tag-debug-sublabel">System Prompt</span>
-                  <div class="tag-debug-prompt-actions">
-                    <span class="tag-debug-prompt-badge" id="tagDebugPromptBadge">Auto</span>
-                    <button type="button" class="tag-debug-reset-btn" id="tagDebugPromptResetBtn" disabled>Reset</button>
-                  </div>
-                </div>
-                <textarea class="tag-debug-prompt-ta" id="tagDebugPromptInput" rows="5" spellcheck="false" placeholder="Compiled tagging system prompt..." aria-label="Tagging system prompt"></textarea>
-              </div>
-            </div>
-          </div>
-        </div>
-      </div>
-    </section>
-
-    <!-- =====================================================================
-         3. CHAT FEED (SEAMLESS #000000)
+         2. CHAT FEED (SEAMLESS #000000)
          ===================================================================== -->
     <main class="chat-feed" id="chatFeed"></main>
 
@@ -9949,14 +9333,6 @@
                               <div class="audio-section" id="tagPackDynamicsSection">
                                 <div class="section-label">Voice Dynamics</div>
                                 <div class="audio-card is-grouped" id="tagPackDynamicsCard">
-                                  <div class="audio-field-row" id="tagPackDynamicsEnabledRow">
-                                    <span class="audio-field-label">Enabled</span>
-                                    <button class="audio-switch-btn" id="tagPackDynamicsToggle" type="button" role="switch" aria-checked="true" aria-label="Enable Voice Dynamics">
-                                      <span class="audio-switch-val" id="tagPackDynamicsVal">On</span>
-                                      <span class="audio-toggle-btn is-on" aria-hidden="true"></span>
-                                    </button>
-                                  </div>
-
                                   <div class="audio-field-row" id="tagPackReactivityRow">
                                     <span class="audio-field-label">Reactivity</span>
                                     <button class="audio-select-btn" id="tagPackReactivityBtn" type="button" data-popover="tagPackReactivity" aria-haspopup="listbox">
@@ -10110,6 +9486,17 @@
                                       aria-label="FX stage tags"
                                     ></textarea>
                                   </div>
+                                </div>
+                              </div>
+
+                              <!-- Gemini Voice Direction -->
+                              <div class="audio-row-card tagpack-direction-card" id="tagPackVoiceDirectionCard">
+                                <div class="audio-field-row" id="tagPackVoiceDirectionRow">
+                                  <span class="audio-field-label">Voice Direction</span>
+                                  <button class="audio-select-btn tagpack-direction-btn" id="tagPackVoiceDirectionBtn" type="button" aria-label="Edit Voice Direction">
+                                    <span id="tagPackVoiceDirectionPreview"></span>
+                                    <svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><polyline points="9 6 15 12 9 18"></polyline></svg>
+                                  </button>
                                 </div>
                               </div>
                             </div>
