@@ -14,19 +14,18 @@
     idbGet, idbGetAll, idbPut, idbDeleteMany,
     recordUsageEntry, captureRateLimitHeaders,
     getTtsProfile, getTtsTagMode, parseTagPack, getTagPackSignature,
-    clampDspBipolar20, clampDspCompressorPercent, getActiveTtsSamplingParams, formatTtsSamplingKey,
+    clampDspBipolar20, clampDspCompressorPercent, getActiveTtsSamplingParams, formatTtsSamplingKey, buildVoiceSnapshot,
     showToast, getActiveChat,
     setAudioSessionType, setPreservesPitch,
     getDecodeAudioContext, closeDecodeAudioContext, getSharedDecodeAudioCtx,
-    isVoiceTagPackActive, stripWhitelistedTtsTags, parseResponseErrorText
+    isVoiceTagPackActive, stripControlDirectives, stripWhitelistedTtsTags, parseResponseErrorText
   } = core;
 
   /* =========================================================================
      LAYER 0: iOS SINGLE <audio> ELEMENT & SILENT WAV UNLOCK
      ========================================================================= */
-  function createSilentWavDataUrl() {
-    const sampleRate = 8000;
-    const numSamples = 400;
+  function createSilentWavDataUrl(durationSec = 0.05, sampleRate = 8000) {
+    const numSamples = Math.max(160, Math.round(sampleRate * durationSec));
     const dataSize = numSamples * 2;
     const buf = new ArrayBuffer(44 + dataSize);
     const v = new DataView(buf);
@@ -52,9 +51,15 @@
     return 'data:audio/wav;base64,' + btoa(bin);
   }
 
-  const SILENT_WAV_URL = createSilentWavDataUrl();
+  const SILENT_WAV_URL = createSilentWavDataUrl(0.05, 8000);
+  // 0.4s silent WAV bridge keeps iOS Safari audio gesture unlock alive during streaming waits & handoffs
+  const SILENT_BRIDGE_WAV_URL = createSilentWavDataUrl(0.4, 8000);
   // 'transient' gently ducks background audio (YouTube/music) while TTS speaks and restores it on 'ambient'
   const TTS_ACTIVE_AUDIO_SESSION = 'transient';
+
+  function isSilentAudioSrc(src) {
+    return Boolean(src && (src === SILENT_WAV_URL || src === SILENT_BRIDGE_WAV_URL));
+  }
 
   const ttsAudio = new Audio();
   ttsAudio.playsInline = true;
@@ -75,12 +80,12 @@
 
   ttsAudio.addEventListener('timeupdate', () => {
     if (!state.ttsPlayingMsgId || state.ttsPaused || state.ttsRepatching) return;
-    if (!state.ttsCurrentChunk || !ttsAudio.src || ttsAudio.src === SILENT_WAV_URL) return;
+    if (!state.ttsCurrentChunk || !ttsAudio.src || isSilentAudioSrc(ttsAudio.src)) return;
     updateScrubBarUI();
   });
 
   ttsAudio.addEventListener('loadedmetadata', () => {
-    if (!state.ttsPlayingMsgId || !state.ttsCurrentChunk || !ttsAudio.src || ttsAudio.src === SILENT_WAV_URL) return;
+    if (!state.ttsPlayingMsgId || !state.ttsCurrentChunk || !ttsAudio.src || isSilentAudioSrc(ttsAudio.src)) return;
     const idx = state.ttsActiveChunkIndex;
     if (idx >= 0 && !state.ttsChunkActualSec[idx] && Number.isFinite(ttsAudio.duration) && ttsAudio.duration > 0) {
       state.ttsChunkActualSec[idx] = ttsAudio.duration * (state.ttsAppliedPitch || 1.0);
@@ -92,7 +97,7 @@
   ttsAudio.addEventListener('pause', () => {
     if (internalAudioPauseDepth > 0 || state.ttsRepatching) return;
     if (!state.ttsPlayingMsgId || state.ttsPaused) return;
-    if (!ttsAudio.src || ttsAudio.src === SILENT_WAV_URL || ttsAudio.ended) return;
+    if (!ttsAudio.src || isSilentAudioSrc(ttsAudio.src) || ttsAudio.ended) return;
     pauseActivePlayback();
   });
 
@@ -117,7 +122,43 @@
     }
   }
 
+  let silentKeepaliveSessionId = 0;
+
+  function startSilentKeepalive(sessionId, keepAmbient = true) {
+    if (!sessionId || state.ttsSessionId !== sessionId || state.ttsPaused) return;
+    if (silentKeepaliveSessionId === sessionId && ttsAudio.src === SILENT_BRIDGE_WAV_URL && !ttsAudio.paused) {
+      return;
+    }
+    silentKeepaliveSessionId = sessionId;
+    if (keepAmbient) {
+      setAudioSessionType('ambient');
+    }
+    try {
+      ttsAudio.onended = null;
+      ttsAudio.onerror = null;
+      ttsAudio.onloadedmetadata = null;
+      ttsAudio.onplaying = null;
+      pauseTtsAudioInternally();
+      ttsAudio.loop = true;
+      ttsAudio.src = SILENT_BRIDGE_WAV_URL;
+      ttsAudio.currentTime = 0;
+      applyAudioRateSafely(ttsAudio, 1.0);
+      const p = ttsAudio.play();
+      if (p && typeof p.catch === 'function') p.catch(() => {});
+    } catch (_) {}
+  }
+
+  function stopSilentKeepalive() {
+    silentKeepaliveSessionId = 0;
+    try { ttsAudio.loop = false; } catch (_) {}
+    if (ttsAudio.src === SILENT_BRIDGE_WAV_URL) {
+      pauseTtsAudioInternally();
+    }
+  }
+
   function detachAndUnloadTtsAudio() {
+    silentKeepaliveSessionId = 0;
+    try { ttsAudio.loop = false; } catch (_) {}
     ttsAudio.onended = null;
     ttsAudio.onerror = null;
     ttsAudio.onloadedmetadata = null;
@@ -145,7 +186,7 @@
 
     if (state.ttsPlayingMsgId && !state.ttsPaused) {
       // Recover if iOS silently paused/interrupted <audio> while app was suspended
-      if (ttsAudio.paused && !state.ttsRepatching && ttsAudio.src && ttsAudio.src !== SILENT_WAV_URL && !ttsAudio.ended) {
+      if (ttsAudio.paused && !state.ttsRepatching && ttsAudio.src && !isSilentAudioSrc(ttsAudio.src) && !ttsAudio.ended) {
         pauseActivePlayback();
       }
       return;
@@ -190,7 +231,9 @@
         ttsAudio.onerror = null;
         ttsAudio.onloadedmetadata = null;
         ttsAudio.onplaying = null;
+        stopSilentKeepalive();
         pauseTtsAudioInternally();
+        ttsAudio.loop = false;
         ttsAudio.src = SILENT_WAV_URL;
         ttsAudio.currentTime = 0;
         setPreservesPitch(ttsAudio, true);
@@ -736,8 +779,8 @@
      ========================================================================= */
   const dspReverbIrCache = new Map();
 
-  function getCurrentTtsDspOptions(pitchOverride) {
-    const d = state.voiceDraft || {};
+  function getCurrentTtsDspOptions(pitchOverride, draftOverride = null) {
+    const d = (draftOverride && typeof draftOverride === 'object') ? draftOverride : (state.voiceDraft || {});
     const dspFilter = Boolean(d.dspFilter);
     const reverbVal = dspFilter ? clampDspBipolar20(d.dspReverb) : 0;
     const echoVal = dspFilter ? clampDspBipolar20(d.dspEcho) : 0;
@@ -1285,11 +1328,11 @@
     return entry;
   }
 
-  function tryBuildCachedPlaybackSourceSync(canonical, speed, pitch) {
+  function tryBuildCachedPlaybackSourceSync(canonical, speed, pitch, draftOverride = null) {
     if (!canonical || !canonical._dspCache) return null;
     const safeSpeed = Math.max(0.70, Math.min(1.60, Number(speed) || 1.0));
     const safePitch = Math.max(0.75, Math.min(1.25, Number(pitch) || 1.0));
-    const dspOpts = getCurrentTtsDspOptions(safePitch);
+    const dspOpts = getCurrentTtsDspOptions(safePitch, draftOverride);
     const cached = canonical._dspCache.get(dspOpts.key);
     if (!cached || !cached.wavBuf || !cached.pitchBaked) return null;
     if (state.ttsMessageGainAnchor === null && typeof cached.appliedGain === 'number' && cached.appliedGain > 0) {
@@ -1305,10 +1348,10 @@
     };
   }
 
-  async function buildPatchedPlaybackSource(canonical, speed, pitch) {
+  async function buildPatchedPlaybackSource(canonical, speed, pitch, draftOverride = null) {
     const safeSpeed = Math.max(0.70, Math.min(1.60, Number(speed) || 1.0));
     const safePitch = Math.max(0.75, Math.min(1.25, Number(pitch) || 1.0));
-    const dspOpts = getCurrentTtsDspOptions(safePitch);
+    const dspOpts = getCurrentTtsDspOptions(safePitch, draftOverride);
     const needsPitch = Math.abs(safePitch - 1.0) >= 0.001;
 
     // Always-on loudness leveling (RMS + cross-chunk anchor + soft limiter) + optional DSP/Pitch baked at 44.1 kHz
@@ -1488,12 +1531,13 @@
     return '';
   }
 
-  function compileTtsTags(text, ttsId) {
+  function compileTtsTags(text, ttsId, draftOverride = null) {
     if (!text) return '';
     const mode = getTtsTagMode(ttsId);
     if (mode === 'none') return stripWhitelistedTtsTags(text, false);
 
-    const parsedPack = parseTagPack(state.voiceDraft && state.voiceDraft.tagPack);
+    const srcDraft = (draftOverride && typeof draftOverride === 'object') ? draftOverride : state.voiceDraft;
+    const parsedPack = parseTagPack(srcDraft && srcDraft.tagPack);
     if (!parsedPack.hasAnyActiveStage) return stripWhitelistedTtsTags(text, false);
     const compiledTokens = [];
 
@@ -1535,11 +1579,12 @@
     return s;
   }
 
-  function cleanTextForTts(raw, ttsId = state.ttsId) {
+  function cleanTextForTts(raw, ttsId = state.ttsId, draftOverride = null) {
     if (!raw) return '';
     let s = String(raw).replace(/\r\n/g, '\n');
 
     s = s.replace(/```[\s\S]*?```/g, ' ');
+    s = stripControlDirectives(s, false);
     s = s.replace(/!\[[^\]]*\]\((?:https?:\/\/|data:image\/)[^)\s]+(?:\s+"[^"]*")?\)/gi, ' ');
     s = s.replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+(?:\s+"[^"]*")?)\)/gi, '$1');
     s = s.replace(/https?:\/\/\S+/g, ' ');
@@ -1549,32 +1594,39 @@
     s = s.replace(/(\*\*|__|~~)/g, '');
     s = s.replace(/(^|[\s(])\*([^*\n]+)\*(?=[\s).,!?:;]|$)/g, '$1$2');
 
-    s = isVoiceTagPackActive(ttsId) ? compileTtsTags(s, ttsId) : stripWhitelistedTtsTags(s, false);
+    s = isVoiceTagPackActive(ttsId, draftOverride)
+      ? compileTtsTags(s, ttsId, draftOverride)
+      : stripWhitelistedTtsTags(s, false);
 
     s = s.replace(/[ \t]+/g, ' ');
     s = s.replace(/\n{3,}/g, '\n\n');
     return s.trim();
   }
 
+  function extractDeliveryTagsFromCluster(rawCluster, parsedPack) {
+    if (!rawCluster) return [];
+    const customFxSet = parsedPack && parsedPack.fxLowerSet instanceof Set ? parsedPack.fxLowerSet : null;
+    const tags = [];
+    const innerRe = /\[([A-Za-z][A-Za-z0-9 ,/'_=-]{0,60})\]/g;
+    let im;
+    while ((im = innerRe.exec(rawCluster)) !== null) {
+      const inner = im[1].trim();
+      if (!inner) continue;
+      const lower = inner.toLowerCase();
+      if (STANDALONE_FX_TAG_RE.test(inner)) continue;
+      if (customFxSet && customFxSet.has(lower)) continue;
+      tags.push(`[${inner}]`);
+    }
+    return tags;
+  }
+
   function extractLastDeliveryTagCluster(chunkText, parsedPack) {
     if (!chunkText) return '';
-    const customFxSet = parsedPack && parsedPack.fxLowerSet instanceof Set ? parsedPack.fxLowerSet : null;
     let lastCluster = '';
     BRACKET_CLUSTER_RE.lastIndex = 0;
     let m;
     while ((m = BRACKET_CLUSTER_RE.exec(chunkText)) !== null) {
-      const rawCluster = m[0];
-      const tags = [];
-      const innerRe = /\[([A-Za-z][A-Za-z0-9 ,/'_=-]{0,60})\]/g;
-      let im;
-      while ((im = innerRe.exec(rawCluster)) !== null) {
-        const inner = im[1].trim();
-        if (!inner) continue;
-        const lower = inner.toLowerCase();
-        if (STANDALONE_FX_TAG_RE.test(inner)) continue;
-        if (customFxSet && customFxSet.has(lower)) continue;
-        tags.push(`[${inner}]`);
-      }
+      const tags = extractDeliveryTagsFromCluster(m[0], parsedPack);
       if (tags.length > 0) {
         lastCluster = tags.join('');
       }
@@ -1582,43 +1634,58 @@
     return lastCluster;
   }
 
-  function applyChunkTagContinuity(chunks, ttsId) {
-    if (!Array.isArray(chunks) || chunks.length === 0) return [];
-    const mode = getTtsTagMode(ttsId);
-    const supportsBracketTags = isVoiceTagPackActive(ttsId) && (mode === 'fish' || mode === 'gemini' || mode === 'eleven');
-    if (!supportsBracketTags) return chunks;
+  function applySingleChunkContinuity(rawChunk, contState, opts = null) {
+    if (!rawChunk) return '';
+    if (!contState || !contState.supportsBracketTags) return String(rawChunk).trim();
+    let c = String(rawChunk).replace(TRAILING_BRACKET_TAG_RE, '').trim();
+    if (!c) return '';
 
-    const parsedPack = parseTagPack(state.voiceDraft && state.voiceDraft.tagPack);
+    const afterParagraphBreak = Boolean(opts && opts.afterParagraphBreak);
+    const leadMatch = c.match(LEADING_BRACKET_TAG_RE);
+    const leadDeliveryTags = leadMatch ? extractDeliveryTagsFromCluster(leadMatch[0], contState.parsedPack) : [];
+    const startsWithDeliveryTag = leadDeliveryTags.length > 0;
 
-    const out = [];
-    let prevDeliveryCluster = '';
-    let prevEndedSentence = true;
-
-    for (let i = 0; i < chunks.length; i++) {
-      // Strip orphan trailing tags (Fish S2+ and Gemini must never receive a dangling tag with no speech after it)
-      let c = String(chunks[i] || '').replace(TRAILING_BRACKET_TAG_RE, '').trim();
-      if (!c) continue;
-
-      const startsWithTag = LEADING_BRACKET_TAG_RE.test(c);
-      // Only carry over the active register tag when a single sentence had to be split mid-sentence;
-      // never overwrite or force a floor tag onto a new sentence (let the LLM's own stage choice lead).
-      if (!startsWithTag && !prevEndedSentence && prevDeliveryCluster) {
-        c = `${prevDeliveryCluster} ${c}`;
+    if (!startsWithDeliveryTag) {
+      if (afterParagraphBreak) {
+        // Explicit untagged new paragraph resets register back to neutral (BASE: none)
+        contState.prevDeliveryCluster = '';
+      } else if (contState.prevDeliveryCluster) {
+        c = `${contState.prevDeliveryCluster} ${c}`;
       }
-
-      const foundCluster = extractLastDeliveryTagCluster(c, parsedPack);
-      if (foundCluster) {
-        prevDeliveryCluster = foundCluster;
-      }
-
-      const plainTail = c.replace(TTS_ANY_TOKEN_RE, '').replace(BRACKET_CLUSTER_RE, '').trim();
-      prevEndedSentence = /[.!?…]["»”')\]]*$/.test(plainTail);
-      if (prevEndedSentence) {
-        prevDeliveryCluster = '';
-      }
-      out.push(c);
     }
 
+    const foundCluster = extractLastDeliveryTagCluster(c, contState.parsedPack);
+    if (foundCluster) {
+      contState.prevDeliveryCluster = foundCluster;
+    }
+    const plainTail = c.replace(TTS_ANY_TOKEN_RE, '').replace(BRACKET_CLUSTER_RE, '').trim();
+    contState.prevEndedSentence = /[.!?…]["»”')\]]*$/.test(plainTail);
+    return c;
+  }
+
+  function createTagContinuityState(ttsId, draftOverride = null) {
+    const mode = getTtsTagMode(ttsId);
+    const srcDraft = (draftOverride && typeof draftOverride === 'object') ? draftOverride : state.voiceDraft;
+    const supportsBracketTags = isVoiceTagPackActive(ttsId, srcDraft) && (mode === 'fish' || mode === 'gemini' || mode === 'eleven');
+    return {
+      supportsBracketTags,
+      parsedPack: supportsBracketTags ? parseTagPack(srcDraft && srcDraft.tagPack) : null,
+      prevDeliveryCluster: '',
+      prevEndedSentence: true,
+      pendingParagraphBreak: false
+    };
+  }
+
+  function applyChunkTagContinuity(chunks, ttsId, draftOverride = null) {
+    if (!Array.isArray(chunks) || chunks.length === 0) return [];
+    const contState = createTagContinuityState(ttsId, draftOverride);
+    if (!contState.supportsBracketTags) return chunks;
+
+    const out = [];
+    for (let i = 0; i < chunks.length; i++) {
+      const processed = applySingleChunkContinuity(chunks[i], contState);
+      if (processed) out.push(processed);
+    }
     return out;
   }
 
@@ -1736,7 +1803,7 @@
     return out;
   }
 
-  function chunkTextForTts(cleanedText, ttsId = state.ttsId) {
+  function chunkTextForTts(cleanedText, ttsId = state.ttsId, draftOverride = null) {
     if (!cleanedText) return [];
     const paragraphs = cleanedText
       .split(/\n+/)
@@ -1805,7 +1872,7 @@
     });
 
     if (current) chunks.push(current);
-    return applyChunkTagContinuity(chunks, ttsId);
+    return applyChunkTagContinuity(chunks, ttsId, draftOverride);
   }
 
   /* ---- Fish Audio Reference Sample Combiner (1 clip -> direct, 2-3 clips -> single WAV) ---- */
@@ -1958,13 +2025,18 @@
   const ttsBufferedByMsgId = new Map();
   const MAX_MSG_BUFFER_RECORDS = 20;
 
-  function recordBufferedMessageChunk(msgId, totalChunks, idx, canonical) {
+  function recordBufferedMessageChunk(msgId, totalChunks, idx, canonical, allowGrow = false) {
     if (!msgId || !canonical) return;
+    const minLen = Math.max(totalChunks || 0, idx + 1);
     let rec = ttsBufferedByMsgId.get(msgId);
-    if (!rec || rec.totalChunks !== totalChunks) {
-      rec = { totalChunks, chunks: new Array(totalChunks).fill(null) };
+    if (!rec || (!allowGrow && rec.totalChunks !== minLen)) {
+      rec = { totalChunks: minLen, chunks: new Array(minLen).fill(null) };
     } else {
       ttsBufferedByMsgId.delete(msgId);
+      if (minLen > rec.chunks.length) {
+        while (rec.chunks.length < minLen) rec.chunks.push(null);
+      }
+      rec.totalChunks = Math.max(rec.totalChunks, minLen);
     }
     rec.chunks[idx] = canonical;
     ttsBufferedByMsgId.set(msgId, rec);
@@ -2535,10 +2607,93 @@
     try { audioEl.playbackRate = rate; } catch (_) {}
   }
 
-  function stopActivePlayback() {
+  /* =========================================================================
+     LAYER 4A: SNAPSHOT-ISOLATED SINGLE-<audio> PLAYER & STREAMING TTS ENGINE
+     ========================================================================= */
+  let activeStreamSession = null;
+  const streamQueue = [];
+  const handledStreamMsgIds = new Set();
+
+  function markStreamMsgHandled(msgId) {
+    if (!msgId) return;
+    if (handledStreamMsgIds.has(msgId)) handledStreamMsgIds.delete(msgId);
+    handledStreamMsgIds.add(msgId);
+    while (handledStreamMsgIds.size > 24) {
+      handledStreamMsgIds.delete(handledStreamMsgIds.keys().next().value);
+    }
+  }
+
+  function wakeStreamSession(session) {
+    if (!session || typeof session.waitResolve !== 'function') return;
+    const fn = session.waitResolve;
+    session.waitResolve = null;
+    try { fn(); } catch (_) {}
+  }
+
+  function waitForStreamProgress(session) {
+    if (!session || session.aborted || session.streamEnded) return Promise.resolve();
+    return new Promise((resolve) => {
+      session.waitResolve = resolve;
+    });
+  }
+
+  function abortAndClearStreamQueue() {
+    while (streamQueue.length > 0) {
+      const q = streamQueue.shift();
+      if (!q) continue;
+      q.aborted = true;
+      q.streamEnded = true;
+      if (q.controller) {
+        try { q.controller.abort(); } catch (_) {}
+      }
+      wakeStreamSession(q);
+    }
+  }
+
+  function clearActivePlaybackStateFields() {
+    state.ttsAbortController = null;
+    state.ttsCurrentChunk = null;
+    state.ttsAppliedPitch = 1.0;
+    state.ttsAppliedDspKey = '';
+    state.ttsMessageGainAnchor = null;
+    state.ttsPlayingMsgId = null;
+    state.ttsStreamingMsgId = null;
+    state.ttsPaused = false;
+    state.ttsActiveModelId = null;
+    state.ttsActiveVoiceApiId = null;
+    state.ttsActiveSamplingKey = '';
+    state.ttsActiveSignature = '';
+    state.ttsActiveTagPackKey = '';
+    state.ttsActiveVoiceSnapshot = null;
+    state.ttsPausedTime = 0;
+    state.ttsPausedDuration = 0;
+    state.ttsPitchChangedWhilePaused = false;
+    resetTtsScrubState();
+  }
+
+  function stopActivePlayback(reason = 'manual', opts = null) {
+    const keepQueue = Boolean(opts && opts.keepQueue);
+    const prevMsgId = state.ttsPlayingMsgId || state.ttsStreamingMsgId || (activeStreamSession && activeStreamSession.msgId) || null;
+    const hadActive = Boolean(prevMsgId || state.ttsAbortController || activeStreamSession || ttsAudio.src || (!keepQueue && streamQueue.length > 0));
+
     state.ttsSessionId += 1;
     clearTimeout(state.ttsPitchRepatchTimer);
     state.ttsPitchRepatchTimer = null;
+
+    if (activeStreamSession) {
+      const prevStream = activeStreamSession;
+      activeStreamSession = null;
+      prevStream.aborted = true;
+      prevStream.streamEnded = true;
+      if (prevStream.controller) {
+        try { prevStream.controller.abort(); } catch (_) {}
+      }
+      wakeStreamSession(prevStream);
+    }
+
+    if (!keepQueue) {
+      abortAndClearStreamQueue();
+    }
 
     if (state.ttsAbortController) {
       const ctrl = state.ttsAbortController;
@@ -2560,28 +2715,64 @@
     activeChunkOnError = null;
     detachAndUnloadTtsAudio();
     releaseAudioSessionToIdle();
-
-    state.ttsCurrentChunk = null;
-    state.ttsAppliedPitch = 1.0;
-    state.ttsAppliedDspKey = '';
-    state.ttsMessageGainAnchor = null;
-    state.ttsPlayingMsgId = null;
-    state.ttsPaused = false;
-    state.ttsActiveModelId = null;
-    state.ttsActiveVoiceApiId = null;
-    state.ttsActiveSamplingKey = '';
-    state.ttsActiveSignature = '';
-    state.ttsActiveTagPackKey = '';
-    state.ttsPausedTime = 0;
-    state.ttsPausedDuration = 0;
-    state.ttsPitchChangedWhilePaused = false;
-    resetTtsScrubState();
+    clearActivePlaybackStateFields();
     updateTtsIcons();
+
+    if (hadActive && prevMsgId) {
+      bus.emit('tts:stopped', { msgId: prevMsgId, reason: String(reason || 'manual') });
+    }
+  }
+
+  function buildRequestConfigFromSnapshot(snapshot) {
+    const snap = (snapshot && typeof snapshot === 'object') ? snapshot : buildVoiceSnapshot();
+    const ttsId = snap.ttsId || state.ttsId;
+    const voiceApiId = resolveVoiceApiId(ttsId, snap.voice);
+    const voiceId = String(snap.voiceId || '').trim();
+    const samples = Array.isArray(snap.samples) ? snap.samples.slice() : [];
+    const sampleTranscript = String(snap.sampleTranscript || '').trim();
+    const samplingParams = snap.samplingParams || getActiveTtsSamplingParams(ttsId, snap);
+    const samplingKey = snap.samplingKey !== undefined ? snap.samplingKey : formatTtsSamplingKey(samplingParams);
+    const signature = buildVoiceCacheTag(ttsId, voiceApiId, voiceId, samples, sampleTranscript, samplingKey);
+    const tpActive = isVoiceTagPackActive(ttsId, snap);
+    const tpSig = tpActive ? `${getTtsTagMode(ttsId)}:${getTagPackSignature(snap.tagPack)}` : '';
+    const tagPackKey = tpActive ? `1:${tpSig.length}:${hashShortString(tpSig)}` : '0';
+    return {
+      ttsId,
+      voiceApiId,
+      voiceId,
+      samples,
+      sampleTranscript,
+      samplingParams,
+      samplingKey,
+      signature,
+      tagPackKey,
+      snapshot: snap,
+      messageLang: null
+    };
+  }
+
+  function buildCurrentRequestConfig() {
+    return buildRequestConfigFromSnapshot(buildVoiceSnapshot());
+  }
+
+  // When UI persona/voice already moved on (handoff), keep active playback locked to its frozen snapshot;
+  // when UI still matches the active voice signature, read live UI sliders (speed/pitch/DSP) in real time.
+  function getEffectiveVoiceDraftForPlayback(snapshotOverride = null) {
+    const snap = (snapshotOverride && typeof snapshotOverride === 'object')
+      ? snapshotOverride
+      : state.ttsActiveVoiceSnapshot;
+    if (!snap) return state.voiceDraft;
+    const curCfg = buildCurrentRequestConfig();
+    if (state.ttsActiveSignature && state.ttsActiveSignature === curCfg.signature) {
+      return state.voiceDraft;
+    }
+    return snap;
   }
 
   function applyLiveSpeedToPlayingAudio() {
     if (!state.ttsPlayingMsgId || !state.ttsCurrentChunk) return;
-    const safeSpeed = Math.max(0.70, Math.min(1.60, Number(state.voiceDraft.speed) || 1.0));
+    const effDraft = getEffectiveVoiceDraftForPlayback();
+    const safeSpeed = Math.max(0.70, Math.min(1.60, Number(effDraft && effDraft.speed) || 1.0));
     const appliedPitch = state.ttsAppliedPitch || 1.0;
     const rate = Math.max(0.5, Math.min(4.0, safeSpeed / appliedPitch));
     applyAudioRateSafely(ttsAudio, rate);
@@ -2597,9 +2788,11 @@
     const oldOnError = activeChunkOnError || ttsAudio.onerror;
     const nextUrl = URL.createObjectURL(blob);
 
+    stopSilentKeepalive();
     cancelPendingAudioSessionTimer();
     setAudioSessionType(TTS_ACTIVE_AUDIO_SESSION);
     state.ttsRepatching = true;
+    ttsAudio.loop = false;
     ttsAudio.onloadedmetadata = () => {
       if (state.ttsSessionId !== sessionId) return;
       if (progress > 0 && Number.isFinite(ttsAudio.duration) && ttsAudio.duration > 0) {
@@ -2625,11 +2818,18 @@
 
   async function repatchPlayingChunkWithCurrentPitch(forcePlay = false) {
     if (!state.ttsPlayingMsgId || !state.ttsCurrentChunk) return;
+    const curCfg = buildCurrentRequestConfig();
+    const sigMatchesUi = !state.ttsActiveSignature || state.ttsActiveSignature === curCfg.signature;
+    // Live UI slider tweak while another persona's post is finishing on its snapshot -> ignore without stopping playback
+    if (!forcePlay && !sigMatchesUi) {
+      return;
+    }
     if (state.ttsPaused && !forcePlay) {
       state.ttsPitchChangedWhilePaused = true;
       return;
     }
 
+    const effDraft = getEffectiveVoiceDraftForPlayback();
     const sessionId = state.ttsSessionId;
     const targetChunk = state.ttsCurrentChunk;
     const rawTime = Number.isFinite(ttsAudio.currentTime) && ttsAudio.currentTime > 0
@@ -2643,8 +2843,9 @@
     // Fast synchronous resume path from RAM DSP cache (zero await, stays inside iOS user gesture)
     const syncSource = tryBuildCachedPlaybackSourceSync(
       targetChunk,
-      state.voiceDraft.speed,
-      state.voiceDraft.pitch
+      effDraft.speed,
+      effDraft.pitch,
+      effDraft
     );
     if (syncSource) {
       startPatchedBlobOnAudio(sessionId, syncSource, progress);
@@ -2653,8 +2854,9 @@
 
     const asyncSource = await buildPatchedPlaybackSource(
       targetChunk,
-      state.voiceDraft.speed,
-      state.voiceDraft.pitch
+      effDraft.speed,
+      effDraft.pitch,
+      effDraft
     );
     if (state.ttsSessionId !== sessionId || state.ttsCurrentChunk !== targetChunk || state.ttsPaused) return;
     startPatchedBlobOnAudio(sessionId, asyncSource, progress);
@@ -2662,6 +2864,7 @@
 
   function pauseActivePlayback() {
     if (!state.ttsPlayingMsgId || state.ttsPaused) return;
+    const pausedMsgId = state.ttsPlayingMsgId;
     if (Number.isFinite(ttsAudio.currentTime) && ttsAudio.currentTime > 0) {
       state.ttsPausedTime = ttsAudio.currentTime;
     }
@@ -2674,29 +2877,17 @@
     detachAndUnloadTtsAudio();
     releaseAudioSessionToIdle();
     updateTtsIcons();
-  }
-
-  function buildCurrentRequestConfig() {
-    const ttsId = state.ttsId;
-    const d = state.voiceDraft || {};
-    const voiceApiId = resolveVoiceApiId(ttsId, d.voice);
-    const voiceId = String(d.voiceId || '').trim();
-    const samples = Array.isArray(d.samples) ? d.samples.slice() : [];
-    const sampleTranscript = String(d.sampleTranscript || '').trim();
-    const samplingParams = getActiveTtsSamplingParams(ttsId);
-    const samplingKey = formatTtsSamplingKey(samplingParams);
-    const signature = buildVoiceCacheTag(ttsId, voiceApiId, voiceId, samples, sampleTranscript, samplingKey);
-    const tpActive = isVoiceTagPackActive(ttsId);
-    const tpSig = tpActive ? `${getTtsTagMode(ttsId)}:${getTagPackSignature(d.tagPack)}` : '';
-    const tagPackKey = tpActive ? `1:${tpSig.length}:${hashShortString(tpSig)}` : '0';
-    return { ttsId, voiceApiId, voiceId, samples, sampleTranscript, samplingParams, samplingKey, signature, tagPackKey };
+    bus.emit('tts:paused', { msgId: pausedMsgId });
   }
 
   function resumeActivePlaybackIfCompatible() {
     if (!state.ttsPlayingMsgId || !state.ttsPaused || !state.ttsCurrentChunk) return false;
-    const curCfg = buildCurrentRequestConfig();
-    if (state.ttsActiveSignature !== curCfg.signature) return false;
-    if ((state.ttsActiveTagPackKey || '') !== curCfg.tagPackKey) return false;
+    const isStreamIsolated = Boolean(activeStreamSession && activeStreamSession.msgId === state.ttsPlayingMsgId);
+    if (!isStreamIsolated) {
+      const curCfg = buildCurrentRequestConfig();
+      if (state.ttsActiveSignature !== curCfg.signature) return false;
+      if ((state.ttsActiveTagPackKey || '') !== curCfg.tagPackKey) return false;
+    }
 
     state.ttsPaused = false;
     updateTtsIcons();
@@ -2707,16 +2898,18 @@
       try { fn(); } catch (_) {}
     }
 
-    const desiredPitch = Math.max(0.75, Math.min(1.25, Number(state.voiceDraft.pitch) || 1.0));
+    const effDraft = getEffectiveVoiceDraftForPlayback();
+    const desiredPitch = Math.max(0.75, Math.min(1.25, Number(effDraft && effDraft.pitch) || 1.0));
     const pitchDiff = Math.abs(desiredPitch - (state.ttsAppliedPitch || 1.0));
-    const dspChanged = state.ttsAppliedDspKey !== getCurrentTtsDspOptions().key;
-    const needsReload = state.ttsPitchChangedWhilePaused || pitchDiff > 0.006 || dspChanged || !ttsAudio.src || ttsAudio.src === SILENT_WAV_URL;
+    const dspChanged = state.ttsAppliedDspKey !== getCurrentTtsDspOptions(desiredPitch, effDraft).key;
+    const needsReload = state.ttsPitchChangedWhilePaused || pitchDiff > 0.006 || dspChanged || !ttsAudio.src || isSilentAudioSrc(ttsAudio.src);
 
     if (needsReload) {
       const hasSyncCache = Boolean(tryBuildCachedPlaybackSourceSync(
         state.ttsCurrentChunk,
-        state.voiceDraft.speed,
-        state.voiceDraft.pitch
+        effDraft.speed,
+        effDraft.pitch,
+        effDraft
       ));
       if (!hasSyncCache) {
         // Re-bless <audio> synchronously before async DSP re-render (e.g. if user moved pitch/DSP slider while paused)
@@ -2739,13 +2932,17 @@
     return true;
   }
 
-  async function playCanonicalChunkOnSingleAudio(canonical, sessionId, onPlaybackStarted = null, startFrac = 0, startPaused = false) {
+  async function playCanonicalChunkOnSingleAudio(canonical, sessionId, onPlaybackStarted = null, startFrac = 0, startPaused = false, dspOverride = null) {
     if (state.ttsSessionId !== sessionId) return 'aborted';
+
+    const effSpeed = dspOverride && typeof dspOverride.speed === 'number' ? dspOverride.speed : state.voiceDraft.speed;
+    const effPitch = dspOverride && typeof dspOverride.pitch === 'number' ? dspOverride.pitch : state.voiceDraft.pitch;
 
     const { blob, appliedPitch, appliedDspKey, playbackRate } = await buildPatchedPlaybackSource(
       canonical,
-      state.voiceDraft.speed,
-      state.voiceDraft.pitch
+      effSpeed,
+      effPitch,
+      dspOverride
     );
     if (state.ttsSessionId !== sessionId) return 'aborted';
 
@@ -2816,13 +3013,15 @@
         return;
       }
 
+      stopSilentKeepalive();
       cancelPendingAudioSessionTimer();
       setAudioSessionType(TTS_ACTIVE_AUDIO_SESSION);
       const blobUrl = URL.createObjectURL(blob);
 
       const enforceRate = () => {
         if (state.ttsSessionId !== sessionId) return;
-        const curSpeed = Math.max(0.70, Math.min(1.60, Number(state.voiceDraft.speed) || 1.0));
+        const curDraft = getEffectiveVoiceDraftForPlayback(dspOverride);
+        const curSpeed = Math.max(0.70, Math.min(1.60, Number(curDraft && curDraft.speed) || 1.0));
         const curRate = Math.max(0.5, Math.min(4.0, curSpeed / (state.ttsAppliedPitch || 1.0)));
         applyAudioRateSafely(ttsAudio, curRate);
       };
@@ -2845,6 +3044,7 @@
 
       if (!startOffsetApplied) state.ttsRepatching = true;
 
+      ttsAudio.loop = false;
       ttsAudio.onloadedmetadata = applyStartOffsetIfReady;
       ttsAudio.onplaying = () => {
         enforceRate();
@@ -2876,6 +3076,990 @@
     });
   }
 
+  /* =========================================================================
+     INCREMENTAL STREAMING TTS CHUNKER & STAGED PREFETCH ENGINE
+     ========================================================================= */
+  const STREAM_ABBREV_END_RE = /(?:^|[\s(\[«“"'-])(?:т\.д|т\.е|т\.п|т\.к|т\.н|и\s+др|др|пр|см|стр|гг|вв|руб|коп|тыс|млн|млрд|mr|mrs|ms|dr|prof|st|vs|etc|e\.g|i\.e|fig|no|vol|v)\.$/i;
+  const RAW_TAG_CLUSTER_RE = /(?:\{\{[^{}\r\n]{1,80}\}\}[ \t]*)+/g;
+
+  function findSafeStreamingScanEnd(raw, fromOffset) {
+    let end = raw.length;
+    if (fromOffset >= end) return fromOffset;
+
+    const slice = raw.slice(fromOffset, end);
+
+    // 1. Stop before an unclosed fenced code block (``` without matching closing ```)
+    const fenceRe = /```/g;
+    let fenceCount = 0;
+    let lastFenceIdx = -1;
+    let fm;
+    while ((fm = fenceRe.exec(slice)) !== null) {
+      fenceCount += 1;
+      lastFenceIdx = fm.index;
+    }
+    if (fenceCount % 2 === 1 && lastFenceIdx >= 0) {
+      end = fromOffset + lastFenceIdx;
+    }
+
+    // 2. Hold back incomplete trailing tags, control directives, inline code, or markdown links
+    const tail = raw.slice(fromOffset, end);
+    const holdbackPatterns = [
+      /(\{\{[^{}\r\n]{0,84}\}?|\{)$/,
+      /(\[\[(?:[^\]\r\n]{0,164}\]?)|\[)$/,
+      /(\[\/?(?:att(?::[a-z]*)?|[a-z-]{1,20}))$/i,
+      /(!?\[[^\]\r\n]{0,80}\]\([^)\r\n]{0,200})$/
+    ];
+    for (let i = 0; i < holdbackPatterns.length; i++) {
+      const m = tail.match(holdbackPatterns[i]);
+      if (m && m.index !== undefined) {
+        const candEnd = fromOffset + m.index;
+        if (candEnd < end) end = candEnd;
+      }
+    }
+
+    // Also hold back an unclosed inline backtick
+    const subTail = raw.slice(fromOffset, end);
+    let tickCount = 0;
+    let lastTick = -1;
+    for (let i = 0; i < subTail.length; i++) {
+      if (subTail[i] === '`') {
+        tickCount += 1;
+        lastTick = i;
+      }
+    }
+    if (tickCount % 2 === 1 && lastTick >= 0) {
+      end = fromOffset + lastTick;
+    }
+
+    return Math.max(fromOffset, end);
+  }
+
+  function trimBackDanglingRawTags(rawSegment) {
+    // Keep trailing {{tag}} or [[...]] attached to the NEXT chunk instead of leaving it orphaned at chunk end
+    const m = rawSegment.match(/(?:[ \t]*(?:\{\{[^{}\r\n]{1,80}\}\}|\[\[\s*(?:VOICE|HANDOFF)\s*:[^\]\r\n]{1,160}\]\])+[ \t]*)+$/i);
+    if (m && m.index > 0) {
+      return m.index;
+    }
+    return rawSegment.length;
+  }
+
+  function getUnifiedChunkLimits(ttsId, isFirstChunk) {
+    const limits = getTtsProfile(ttsId).chunk;
+    const isFish = limits.max <= 185;
+    if (isFirstChunk) {
+      const minSpeak = isFish ? 52 : 76;
+      const softMax = isFish ? 135 : Math.min(260, limits.firstMax);
+      const hardMax = isFish ? 168 : Math.min(360, limits.firstMax);
+      return { minSpeak, minParaSpeak: Math.max(28, Math.floor(minSpeak * 0.6)), softMax, hardMax };
+    }
+    const minSpeak = isFish ? 72 : 140;
+    const softMax = isFish ? 148 : Math.min(380, Math.round(limits.max * 0.55));
+    const hardMax = isFish ? 172 : Math.min(540, limits.max);
+    return { minSpeak, minParaSpeak: Math.max(40, Math.floor(minSpeak * 0.6)), softMax, hardMax };
+  }
+
+  function parseRawTagClusterMeta(clusterStr, tagMode, parsedPack) {
+    if (!clusterStr || tagMode === 'none') {
+      return { register: '', hasAnyCompiled: false, isFxOnly: false };
+    }
+    const customFxSet = parsedPack && parsedPack.fxLowerSet instanceof Set ? parsedPack.fxLowerSet : null;
+    const regTags = [];
+    let hasAnyCompiled = false;
+    const innerRe = /\{\{([^{}\r\n]{1,80})\}\}/g;
+    let m;
+    while ((m = innerRe.exec(clusterStr)) !== null) {
+      const rawInner = m[1].replace(/\s+/g, ' ').trim();
+      if (!rawInner) continue;
+      const compiled = compileSingleContainerTag(rawInner, tagMode, parsedPack);
+      if (!compiled) continue;
+      hasAnyCompiled = true;
+      const parts = rawInner.toLowerCase().split(/\s*,\s*/).map((p) => p.replace(/\s+/g, ' ').trim()).filter(Boolean);
+      for (let i = 0; i < parts.length; i++) {
+        const tok = parts[i];
+        if (STANDALONE_FX_TAG_RE.test(tok)) continue;
+        if (customFxSet && customFxSet.has(tok)) continue;
+        if (!regTags.includes(tok)) regTags.push(tok);
+      }
+    }
+    const register = regTags.join('|');
+    return {
+      register,
+      hasAnyCompiled,
+      isFxOnly: hasAnyCompiled && !register
+    };
+  }
+
+  function extractRegisterFromCompiledCluster(clusterStr, parsedPack) {
+    if (!clusterStr) return '';
+    const tags = extractDeliveryTagsFromCluster(clusterStr, parsedPack);
+    if (!tags.length) return '';
+    return tags.map((t) => t.slice(1, -1).toLowerCase().trim()).filter(Boolean).join('|');
+  }
+
+  // Causally invariant tag-aware chunk cut selector (shared by live streaming & static replay for 100% cache hit parity).
+  // Strict 4-phase causal progression so online token-by-token cuts match offline full-text cuts identically:
+  //   Phase 1 (<= softMax): Tier 1 — instant cut on .!?… or \n\n before a DIFFERENT register tag
+  //   Phase 2 (fullSpeak >= softMax + 2): Tier 2a — best .!?… or \n\n strictly <= softMax
+  //   Phase 3 (softMax < sLen <= hardMax): Tier 2b — first .!?… or \n\n finishing a giant sentence before hardMax
+  //   Phase 4 (fullSpeak >= hardMax + 2, or isFinal && fullSpeak > hardMax): Tier 3 (clause before tag <= hardMax) -> Tier 4 (ceiling <= hardMax)
+  function findNextTagAwareCut(rawSegment, ttsId, snapshot, isFirstChunk, initialRegister = '', isFinal = false) {
+    if (!rawSegment) return null;
+    const { minSpeak, minParaSpeak, softMax, hardMax } = getUnifiedChunkLimits(ttsId, isFirstChunk);
+    const fullClean = cleanTextForTts(rawSegment, ttsId, snapshot);
+    const fullSpeak = fullClean ? getSpeakableCharWeight(fullClean) : 0;
+
+    if (fullSpeak < minParaSpeak) return null;
+
+    const softTrigger = softMax + 2;
+    const hardTrigger = hardMax + 2;
+    const tagMode = isVoiceTagPackActive(ttsId, snapshot) ? getTtsTagMode(ttsId) : 'none';
+    const parsedPack = tagMode !== 'none' ? parseTagPack(snapshot && snapshot.tagPack) : null;
+
+    // 1. Collect protected spans (code fences, inline code, {{...}}, [[...]], URLs)
+    const codeAndUrlSpans = [];
+    const codeUrlRe = /```[\s\S]*?```|`[^`\n]+`|\[\[[^\]\r\n]{1,160}\]\]|https?:\/\/\S+/g;
+    let pm;
+    while ((pm = codeUrlRe.exec(rawSegment)) !== null) {
+      codeAndUrlSpans.push([pm.index, pm.index + pm[0].length]);
+    }
+    const isInsideCodeOrUrl = (pos) => {
+      for (let i = 0; i < codeAndUrlSpans.length; i++) {
+        if (pos > codeAndUrlSpans[i][0] && pos < codeAndUrlSpans[i][1]) return true;
+      }
+      return false;
+    };
+
+    const tagClusters = [];
+    const protectedSpans = codeAndUrlSpans.slice();
+    if (tagMode !== 'none') {
+      RAW_TAG_CLUSTER_RE.lastIndex = 0;
+      let tm;
+      while ((tm = RAW_TAG_CLUSTER_RE.exec(rawSegment)) !== null) {
+        if (isInsideCodeOrUrl(tm.index)) continue;
+        const start = tm.index;
+        const trimmedStr = tm[0].replace(/[ \t]+$/, '');
+        const end = start + trimmedStr.length;
+        const meta = parseRawTagClusterMeta(trimmedStr, tagMode, parsedPack);
+        tagClusters.push({
+          start,
+          end,
+          register: meta.register,
+          hasAnyCompiled: meta.hasAnyCompiled,
+          isFxOnly: meta.isFxOnly
+        });
+        protectedSpans.push([start, end]);
+      }
+    } else {
+      const anyTagRe = /\{\{[^{}\r\n]{1,80}\}\}/g;
+      let tm;
+      while ((tm = anyTagRe.exec(rawSegment)) !== null) {
+        if (!isInsideCodeOrUrl(tm.index)) {
+          protectedSpans.push([tm.index, tm.index + tm[0].length]);
+        }
+      }
+    }
+
+    const isInsideProtected = (pos) => {
+      for (let i = 0; i < protectedSpans.length; i++) {
+        if (pos > protectedSpans[i][0] && pos < protectedSpans[i][1]) return true;
+      }
+      return false;
+    };
+
+    const findClusterStartingAt = (pos) => {
+      for (let i = 0; i < tagClusters.length; i++) {
+        if (tagClusters[i].start === pos) return tagClusters[i];
+        if (tagClusters[i].start > pos) break;
+      }
+      return null;
+    };
+
+    const getRegisterBefore = (pos) => {
+      let reg = initialRegister || '';
+      for (let i = 0; i < tagClusters.length; i++) {
+        if (tagClusters[i].end > pos) break;
+        if (tagClusters[i].register) reg = tagClusters[i].register;
+      }
+      return reg;
+    };
+
+    const speakCache = new Map();
+    const speakLenAt = (relIdx) => {
+      if (speakCache.has(relIdx)) return speakCache.get(relIdx);
+      const sub = rawSegment.slice(0, relIdx);
+      const cleaned = cleanTextForTts(sub, ttsId, snapshot);
+      const w = cleaned ? getSpeakableCharWeight(cleaned) : 0;
+      speakCache.set(relIdx, w);
+      return w;
+    };
+
+    // 2. Gather candidate boundaries: para (\n\n), sent (.!?…), clause (— – ; : ,)
+    const rawCandidates = [];
+
+    const paraRe = /\n{2,}/g;
+    let m;
+    while ((m = paraRe.exec(rawSegment)) !== null) {
+      if (isInsideProtected(m.index)) continue;
+      rawCandidates.push({ pos: m.index + m[0].length, kind: 'para' });
+    }
+
+    const sentRe = /([.!?…])(["»”')\]*_]*)(?=\s|\{\{|$)/g;
+    while ((m = sentRe.exec(rawSegment)) !== null) {
+      const punctIdx = m.index;
+      const punct = m[1];
+      const cutPos = punctIdx + m[0].length;
+      if (isInsideProtected(punctIdx)) continue;
+      if (cutPos >= rawSegment.length) continue;
+      if (punct === '.') {
+        const prevCh = punctIdx > 0 ? rawSegment[punctIdx - 1] : '';
+        const nextCh = rawSegment[punctIdx + 1] || '';
+        if (nextCh === '.') continue;
+        if (/\d/.test(prevCh) && /\d/.test(nextCh)) continue;
+        const lineStart = rawSegment.lastIndexOf('\n', punctIdx) + 1;
+        if (/^\s*\d{1,3}\.$/.test(rawSegment.slice(lineStart, punctIdx + 1))) continue;
+        if (/(?:^|\s)[A-ZА-ЯЁ]\.$/.test(rawSegment.slice(Math.max(0, punctIdx - 4), punctIdx + 1))) continue;
+        const prefixCheck = rawSegment.slice(Math.max(0, punctIdx - 12), punctIdx + 1);
+        if (STREAM_ABBREV_END_RE.test(prefixCheck)) continue;
+      }
+      rawCandidates.push({ pos: cutPos, kind: 'sent' });
+    }
+
+    const clauseRe = /([—–;:,])(?=\s|\{\{|$)|(\s-\s)(?=\S|\{\{)/g;
+    while ((m = clauseRe.exec(rawSegment)) !== null) {
+      const idx = m.index;
+      if (isInsideProtected(idx)) continue;
+      const cutPos = m[2] ? (idx + 2) : (idx + 1);
+      if (cutPos >= rawSegment.length) continue;
+      rawCandidates.push({ pos: cutPos, kind: 'clause' });
+    }
+
+    rawCandidates.sort((a, b) => a.pos - b.pos);
+
+    // 3. Classify each candidate with lookahead tag-cluster metadata
+    const candidates = [];
+    for (let i = 0; i < rawCandidates.length; i++) {
+      const c = rawCandidates[i];
+      let afterWs = c.pos;
+      while (afterWs < rawSegment.length && (rawSegment[afterWs] === ' ' || rawSegment[afterWs] === '\t')) {
+        afterWs += 1;
+      }
+      // Require non-whitespace after the boundary so trailing-only tails are never split off
+      // and live streaming knows whether a {{tag}} cluster starts right after the boundary
+      if (afterWs >= rawSegment.length) {
+        continue;
+      }
+      const nextCluster = findClusterStartingAt(afterWs);
+      // Wait 1 token if a tag cluster reaches the very end of the live buffer so compound tags ({{a}}{{b}}) finish arriving
+      if (!isFinal && nextCluster && nextCluster.end >= rawSegment.length && fullSpeak < hardTrigger) {
+        continue;
+      }
+
+      const regBefore = getRegisterBefore(c.pos);
+      const hasTagAhead = Boolean(nextCluster && nextCluster.hasAnyCompiled);
+      const isShift = Boolean(hasTagAhead && nextCluster.register && nextCluster.register !== regBefore);
+      const isSupportingTag = Boolean(hasTagAhead && nextCluster.register && nextCluster.register === regBefore);
+      const isFxOnlyAhead = Boolean(hasTagAhead && nextCluster.isFxOnly);
+      const sLen = speakLenAt(c.pos);
+      if (sLen <= 0) continue;
+
+      candidates.push({
+        pos: c.pos,
+        kind: c.kind,
+        sLen,
+        hasTagAhead,
+        isShift,
+        isSupportingTag,
+        isFxOnlyAhead
+      });
+    }
+
+    const makeResult = (pos, kind) => {
+      const trimmedPos = trimBackDanglingRawTags(rawSegment.slice(0, pos));
+      return {
+        cutRel: trimmedPos > 0 ? trimmedPos : pos,
+        wasParagraphBreak: kind === 'para'
+      };
+    };
+
+    const pickLatest = (list, preferPara = false) => {
+      if (!list.length) return null;
+      if (preferPara) {
+        const paras = list.filter((c) => c.kind === 'para');
+        if (paras.length > 0) return paras[paras.length - 1];
+      }
+      return list[list.length - 1];
+    };
+
+    // Phase 1 (Tier 1): Instant cut on .!?… or \n\n before a DIFFERENT register tag (strictly <= softMax for causal parity)
+    for (let i = 0; i < candidates.length; i++) {
+      const c = candidates[i];
+      if (c.kind !== 'para' && c.kind !== 'sent') continue;
+      if (!c.isShift) continue;
+      const reqMin = c.kind === 'para' ? minParaSpeak : minSpeak;
+      if (c.sLen >= reqMin && c.sLen <= softMax) {
+        return makeResult(c.pos, c.kind);
+      }
+    }
+
+    // Hold until buffer clearly passes softMax (guarantees every candidate <= softMax has complete lookahead)
+    if (fullSpeak < softTrigger && !(isFinal && fullSpeak > hardMax)) {
+      return null;
+    }
+
+    // Phase 2 (Tier 2a): Sentence / paragraph boundary strictly <= softMax
+    const majorUnderSoft = candidates.filter((c) => {
+      if (c.kind !== 'para' && c.kind !== 'sent') return false;
+      const reqMin = c.kind === 'para' ? minParaSpeak : minSpeak;
+      return c.sLen >= reqMin && c.sLen <= softMax;
+    });
+
+    const chosenUnderSoft =
+      pickLatest(majorUnderSoft.filter((c) => !c.isSupportingTag), true) ||
+      pickLatest(majorUnderSoft, true);
+
+    if (chosenUnderSoft) {
+      return makeResult(chosenUnderSoft.pos, chosenUnderSoft.kind);
+    }
+
+    // Phase 3 (Tier 2b): Giant sentence without any break <= softMax — take FIRST sentence/paragraph ending in (softMax, hardMax]
+    for (let i = 0; i < candidates.length; i++) {
+      const c = candidates[i];
+      if (c.kind !== 'para' && c.kind !== 'sent') continue;
+      if (c.sLen > softMax && c.sLen <= hardMax) {
+        return makeResult(c.pos, c.kind);
+      }
+    }
+
+    // Wait up to hardMax before chopping inside a giant sentence
+    if (fullSpeak < hardTrigger && !(isFinal && fullSpeak > hardMax)) {
+      return null;
+    }
+
+    // Phase 4 (Tier 3): Giant sentence > hardMax -> clause boundary (—, –, ;, :, ,) strictly BEFORE a tag cluster (<= hardMax)
+    const clauseMin = Math.max(24, Math.floor(minSpeak * 0.55));
+    const clauseTagged = candidates.filter((c) =>
+      c.kind === 'clause' && c.hasTagAhead && c.sLen >= clauseMin && c.sLen <= hardMax
+    );
+    let chosen =
+      pickLatest(clauseTagged.filter((c) => c.isShift), false) ||
+      pickLatest(clauseTagged.filter((c) => c.isFxOnlyAhead), false) ||
+      pickLatest(clauseTagged, false);
+
+    // Phase 4 (Tier 4): Emergency ceiling valve (<= hardMax) — strictly prefix-only so online === offline
+    if (!chosen) {
+      const plainMin = Math.max(24, Math.floor(minSpeak * 0.5));
+      const clausePlain = candidates.filter((c) => c.kind === 'clause' && c.sLen >= plainMin && c.sLen <= hardMax);
+      chosen = pickLatest(clausePlain, false);
+
+      if (!chosen && tagClusters.length > 0) {
+        for (let i = tagClusters.length - 1; i >= 0; i--) {
+          const tc = tagClusters[i];
+          if (tc.start <= 0) continue;
+          const sLen = speakLenAt(tc.start);
+          if (sLen >= plainMin && sLen <= hardMax) {
+            chosen = { pos: tc.start, kind: 'tag' };
+            break;
+          }
+        }
+      }
+
+      if (!chosen) {
+        // Binary search exact prefix position whose speakable length <= hardMax (independent of future text length)
+        let lo = 1;
+        let hi = rawSegment.length;
+        while (lo < hi) {
+          const mid = (lo + hi + 1) >> 1;
+          if (speakLenAt(mid) <= hardMax) lo = mid;
+          else hi = mid - 1;
+        }
+        const hardEndPos = Math.max(30, Math.min(rawSegment.length - 1, lo));
+        const minSpacePos = Math.floor(hardEndPos * 0.4);
+        for (let p = hardEndPos; p >= minSpacePos; p--) {
+          if (isInsideProtected(p)) continue;
+          if (/\s/.test(rawSegment[p])) {
+            chosen = { pos: p + 1, kind: 'space' };
+            break;
+          }
+        }
+        if (!chosen && hardEndPos > 0) {
+          chosen = { pos: hardEndPos, kind: 'hard' };
+        }
+      }
+    }
+
+    if (!chosen || chosen.pos <= 0) return null;
+    return makeResult(chosen.pos, chosen.kind);
+  }
+
+  // Deterministic static raw-text splitter using the exact same tag-aware boundaries as live streaming
+  function splitRawTextIntoChunks(rawText, ttsId = state.ttsId, snapshot = null) {
+    const raw = String(rawText || '');
+    if (!raw.trim()) return [];
+    const snap = (snapshot && typeof snapshot === 'object') ? snapshot : state.voiceDraft;
+    const contState = createTagContinuityState(ttsId, snap);
+    const maxLimit = getTtsProfile(ttsId).chunk.max;
+    const out = [];
+
+    let offset = 0;
+    let inCodeFence = false;
+    let safety = 0;
+
+    while (offset < raw.length && safety < 256) {
+      safety += 1;
+      if (inCodeFence) {
+        const closeIdx = raw.indexOf('```', offset);
+        if (closeIdx === -1) break;
+        offset = closeIdx + 3;
+        inCodeFence = false;
+        continue;
+      }
+
+      const segment = raw.slice(offset);
+      const activeReg = extractRegisterFromCompiledCluster(contState.prevDeliveryCluster, contState.parsedPack);
+      const cutInfo = findNextTagAwareCut(segment, ttsId, snap, out.length === 0, activeReg, true);
+
+      let cutRaw;
+      let nextParaBreak = false;
+      if (cutInfo && cutInfo.cutRel > 0 && cutInfo.cutRel < segment.length) {
+        cutRaw = segment.slice(0, cutInfo.cutRel);
+        offset += cutInfo.cutRel;
+        nextParaBreak = Boolean(cutInfo.wasParagraphBreak);
+      } else {
+        cutRaw = segment;
+        offset = raw.length;
+      }
+
+      const fenceHits = (cutRaw.match(/```/g) || []).length;
+      if (fenceHits % 2 === 1) inCodeFence = !inCodeFence;
+
+      const cleaned = cleanTextForTts(cutRaw, ttsId, snap);
+      if (cleaned) {
+        const pieces = cleaned.length > maxLimit ? splitTextByLimit(cleaned, maxLimit) : [cleaned];
+        for (let i = 0; i < pieces.length; i++) {
+          const piece = applySingleChunkContinuity(pieces[i], contState, {
+            afterParagraphBreak: i === 0 && contState.pendingParagraphBreak
+          });
+          contState.pendingParagraphBreak = false;
+          if (piece) out.push(piece);
+        }
+      }
+      if (nextParaBreak) {
+        contState.pendingParagraphBreak = true;
+      }
+    }
+
+    return out;
+  }
+
+  function ensureSessionChunkRequested(session, idx) {
+    if (!session || session.aborted) return null;
+    if (idx < 0 || idx >= session.chunks.length) return null;
+    if (!session.queued && state.ttsSessionId !== session.sessionId) return null;
+
+    if (!session.chunkPromises[idx]) {
+      const chunkText = session.chunks[idx];
+      const p = fetchTtsChunkCanonicalWav(chunkText, session.reqCfg, session.controller.signal)
+        .then(async (canonical) => {
+          if (session.aborted) return canonical;
+          session.canonicals[idx] = canonical;
+          recordBufferedMessageChunk(session.msgId, session.chunks.length, idx, canonical, true);
+
+          if (!session.queued && state.ttsSessionId === session.sessionId) {
+            while (state.ttsCanonicalChunks.length <= idx) {
+              state.ttsCanonicalChunks.push(null);
+              state.ttsChunkLoaded.push(false);
+              state.ttsChunkActualSec.push(null);
+            }
+            state.ttsCanonicalChunks[idx] = canonical;
+            state.ttsChunkLoaded[idx] = true;
+            const durSec = getCanonicalWavDurationSec(canonical);
+            if (durSec) state.ttsChunkActualSec[idx] = durSec;
+            updateScrubBarUI();
+          } else if (session.queued && idx === 0) {
+            // Pre-bake DSP/RMS for next queued speaker's chunk #0 while current speaker finishes
+            try {
+              const snap = session.snapshot;
+              const dspOpts = getCurrentTtsDspOptions(snap.pitch, snap);
+              const anchor = { value: session.gainAnchor };
+              const baked = await renderDspProcessedWav(canonical, dspOpts, anchor);
+              if (typeof anchor.value === 'number' && Number.isFinite(anchor.value) && anchor.value > 0) {
+                session.gainAnchor = anchor.value;
+              }
+              if (baked) session.chunk0Prebaked = true;
+            } catch (_) {}
+          }
+          return canonical;
+        });
+      p.catch(() => {});
+      session.chunkPromises[idx] = p;
+    }
+    return session.chunkPromises[idx];
+  }
+
+  function enqueueEmittedStreamChunks(session, cleanedText) {
+    if (!session || session.aborted || !cleanedText) return;
+    const ttsId = session.reqCfg.ttsId;
+    const maxLimit = getTtsProfile(ttsId).chunk.max;
+    const rawPieces = cleanedText.length > maxLimit ? splitTextByLimit(cleanedText, maxLimit) : [cleanedText];
+
+    let emittedAny = false;
+    for (let i = 0; i < rawPieces.length; i++) {
+      const piece = applySingleChunkContinuity(rawPieces[i], session.continuity, {
+        afterParagraphBreak: i === 0 && session.continuity.pendingParagraphBreak
+      });
+      session.continuity.pendingParagraphBreak = false;
+      if (!piece) continue;
+
+      if (!session.reqCfg.messageLang && getTtsProfile(ttsId).provider === 'gemini') {
+        session.reqCfg.messageLang = detectTtsLanguage(piece);
+      }
+
+      const idx = session.chunks.length;
+      session.chunks.push(piece);
+      session.chunkPromises.push(null);
+      session.canonicals.push(null);
+      emittedAny = true;
+
+      if (!session.queued && state.ttsSessionId === session.sessionId) {
+        state.ttsChunkWeights.push(getSpeakableCharWeight(piece));
+        state.ttsChunkActualSec.push(null);
+        state.ttsChunkLoaded.push(false);
+        state.ttsCanonicalChunks.push(null);
+      }
+
+      // Active session: prefetch chunk #0 immediately and keep 1 chunk lookahead (so chunk #1 prefetches while #0 downloads)
+      // Queued session: prefetch ONLY chunk #0 of queue[0] (never waste API calls on deep queue items)
+      if (!session.queued && state.ttsSessionId === session.sessionId) {
+        const lookaheadCap = Math.max(0, state.ttsActiveChunkIndex) + 1;
+        if (idx <= lookaheadCap) {
+          ensureSessionChunkRequested(session, idx);
+        }
+      } else if (session.queued && idx === 0 && streamQueue[0] === session) {
+        ensureSessionChunkRequested(session, 0);
+      }
+    }
+
+    if (emittedAny) {
+      if (!session.queued && state.ttsSessionId === session.sessionId) {
+        updateScrubBarUI();
+      }
+      wakeStreamSession(session);
+    }
+  }
+
+  function drainStreamTextBuffer(session, isFinal = false) {
+    if (!session || session.aborted) return;
+    const raw = session.rawBuffer || '';
+    const ttsId = session.reqCfg.ttsId;
+    const snap = session.snapshot;
+
+    // Head-of-stream holdback for [[VOICE:...]] or opening {{tag}} before chunk #0 is emitted
+    if (!isFinal && session.chunks.length === 0) {
+      const tail = raw.slice(session.consumedOffset);
+      const leadTrim = tail.trimStart();
+      if (!leadTrim) return;
+      if (leadTrim.startsWith('[') && !leadTrim.includes(']]') && leadTrim.length < 64) {
+        return;
+      }
+      if (leadTrim.startsWith('{{') && !leadTrim.includes('}}') && leadTrim.length < 84) {
+        return;
+      }
+    }
+
+    let safetyGuard = 0;
+    const maxLoops = isFinal ? 64 : 12;
+    while (safetyGuard < maxLoops) {
+      safetyGuard += 1;
+      if (session.consumedOffset >= raw.length) break;
+
+      if (session.inCodeFence) {
+        const closeIdx = raw.indexOf('```', session.consumedOffset);
+        if (closeIdx === -1) {
+          if (isFinal) session.consumedOffset = raw.length;
+          break;
+        }
+        session.consumedOffset = closeIdx + 3;
+        session.inCodeFence = false;
+        continue;
+      }
+
+      const safeEnd = isFinal ? raw.length : findSafeStreamingScanEnd(raw, session.consumedOffset);
+      if (safeEnd <= session.consumedOffset) break;
+
+      const segment = raw.slice(session.consumedOffset, safeEnd);
+      const activeReg = extractRegisterFromCompiledCluster(session.continuity.prevDeliveryCluster, session.continuity.parsedPack);
+      const cutInfo = findNextTagAwareCut(segment, ttsId, snap, session.chunks.length === 0, activeReg, isFinal);
+
+      if (!cutInfo || cutInfo.cutRel <= 0) {
+        if (!isFinal) break;
+        // Final remainder fits in one chunk -> emit it completely
+        session.consumedOffset = raw.length;
+        const cleanedFinal = cleanTextForTts(segment, ttsId, snap);
+        if (cleanedFinal) {
+          enqueueEmittedStreamChunks(session, cleanedFinal);
+        }
+        break;
+      }
+
+      const cutRaw = segment.slice(0, cutInfo.cutRel);
+      session.consumedOffset += cutInfo.cutRel;
+      const fenceHits = (cutRaw.match(/```/g) || []).length;
+      if (fenceHits % 2 === 1) session.inCodeFence = !session.inCodeFence;
+
+      const cleaned = cleanTextForTts(cutRaw, ttsId, snap);
+      if (cleaned) {
+        enqueueEmittedStreamChunks(session, cleaned);
+      }
+      if (cutInfo.wasParagraphBreak) {
+        session.continuity.pendingParagraphBreak = true;
+      }
+    }
+  }
+
+  function promoteQueuedSessionSeamlessly(nextSession, opts = null) {
+    if (!nextSession || nextSession.aborted || state.micState !== 'idle') return false;
+
+    const sessionId = ++state.ttsSessionId;
+    nextSession.queued = false;
+    nextSession.sessionId = sessionId;
+    nextSession.preserveAudioSession = Boolean(opts && opts.preserveAudioSession);
+    activeStreamSession = nextSession;
+
+    state.ttsAbortController = nextSession.controller;
+    state.ttsPlayingMsgId = nextSession.msgId;
+    state.ttsStreamingMsgId = nextSession.streamEnded ? null : nextSession.msgId;
+    state.ttsPaused = false;
+    state.ttsMessageGainAnchor = nextSession.gainAnchor;
+    state.ttsActiveModelId = nextSession.reqCfg.ttsId;
+    state.ttsActiveVoiceApiId = nextSession.reqCfg.voiceApiId;
+    state.ttsActiveSamplingKey = nextSession.reqCfg.samplingKey;
+    state.ttsActiveSignature = nextSession.reqCfg.signature;
+    state.ttsActiveTagPackKey = nextSession.reqCfg.tagPackKey;
+    state.ttsActiveVoiceSnapshot = nextSession.snapshot;
+    state.ttsPausedTime = 0;
+    state.ttsPausedDuration = 0;
+    state.ttsPitchChangedWhilePaused = false;
+    resetTtsScrubState();
+
+    // Hydrate scrub bar arrays from already-emitted / already-fetched chunks
+    state.ttsChunkWeights = nextSession.chunks.map(getSpeakableCharWeight);
+    state.ttsChunkActualSec = nextSession.canonicals.map((c) => (c ? getCanonicalWavDurationSec(c) : null));
+    state.ttsChunkLoaded = nextSession.canonicals.map((c) => Boolean(c));
+    state.ttsCanonicalChunks = nextSession.canonicals.slice();
+    updateTtsIcons();
+
+    if (nextSession.chunks.length > 0 && !nextSession.chunkPromises[0]) {
+      ensureSessionChunkRequested(nextSession, 0);
+    }
+    if (nextSession.chunks.length > 1 && !nextSession.chunkPromises[1]) {
+      ensureSessionChunkRequested(nextSession, 1);
+    }
+
+    // If another item sits behind in queue, allow queue[0] to prefetch its chunk #0 when ready
+    if (streamQueue.length > 0 && streamQueue[0].chunks.length > 0 && !streamQueue[0].chunkPromises[0]) {
+      ensureSessionChunkRequested(streamQueue[0], 0);
+    }
+
+    nextSession.loopPromise = runStreamPlaybackLoop(nextSession);
+    return true;
+  }
+
+  async function runStreamPlaybackLoop(session) {
+    const sessionId = session.sessionId;
+    const msgId = session.msgId;
+    let completedNaturally = false;
+
+    try {
+      let i = 0;
+      let startFrac = 0;
+      let startPaused = false;
+      let hasSpokenAnyChunk = Boolean(session.preserveAudioSession);
+
+      while (true) {
+        if (state.ttsSessionId !== sessionId || session.aborted) return;
+
+        while (i >= session.chunks.length) {
+          if (session.streamEnded) break;
+          if (!state.ttsPaused) {
+            startSilentKeepalive(sessionId, !hasSpokenAnyChunk);
+          }
+          await waitForStreamProgress(session);
+          if (state.ttsSessionId !== sessionId || session.aborted) return;
+          if (state.ttsPendingSeek) {
+            const req = state.ttsPendingSeek;
+            state.ttsPendingSeek = null;
+            i = req.chunkIndex;
+            startFrac = req.chunkFrac;
+            startPaused = Boolean(req.paused);
+            break;
+          }
+        }
+
+        if (i >= session.chunks.length && session.streamEnded) {
+          completedNaturally = true;
+          break;
+        }
+        if (state.ttsSessionId !== sessionId || session.aborted) return;
+
+        if (!session.canonicals[i] && !state.ttsPaused) {
+          startSilentKeepalive(sessionId, !hasSpokenAnyChunk);
+        }
+
+        const canonical = session.canonicals[i] || (await ensureSessionChunkRequested(session, i));
+        if (state.ttsSessionId !== sessionId || session.aborted) return;
+
+        if (state.ttsPendingSeek) {
+          const req = state.ttsPendingSeek;
+          state.ttsPendingSeek = null;
+          i = req.chunkIndex;
+          startFrac = req.chunkFrac;
+          startPaused = Boolean(req.paused);
+          continue;
+        }
+
+        state.ttsActiveChunkIndex = i;
+        state.ttsLastChunkFrac = startFrac;
+        updateScrubBarUI();
+
+        const effDraft = getEffectiveVoiceDraftForPlayback(session.snapshot);
+        const playResult = await playCanonicalChunkOnSingleAudio(
+          canonical,
+          sessionId,
+          () => {
+            hasSpokenAnyChunk = true;
+            if (i + 1 < session.chunks.length && !session.chunkPromises[i + 1]) {
+              ensureSessionChunkRequested(session, i + 1);
+            }
+          },
+          startFrac,
+          startPaused,
+          effDraft
+        );
+
+        if (state.ttsSessionId !== sessionId || session.aborted) return;
+
+        if (playResult === 'seek' && state.ttsPendingSeek) {
+          const req = state.ttsPendingSeek;
+          state.ttsPendingSeek = null;
+          i = req.chunkIndex;
+          startFrac = req.chunkFrac;
+          startPaused = Boolean(req.paused);
+          continue;
+        }
+
+        state.ttsLastChunkFrac = 1;
+        updateScrubBarUI();
+        i += 1;
+        startFrac = 0;
+        startPaused = false;
+      }
+    } catch (err) {
+      if (state.ttsSessionId !== sessionId || session.aborted || (err && err.name === 'AbortError')) return;
+      showToast(err && err.message ? err.message : 'TTS playback error');
+    } finally {
+      if (state.ttsSessionId === sessionId) {
+        if (activeStreamSession === session) {
+          activeStreamSession = null;
+        }
+        activeChunkOnEnded = null;
+        activeChunkOnError = null;
+
+        // Seamless FIFO handoff to next queued message without dropping iOS <audio> session
+        let nextQueued = null;
+        if (completedNaturally && !session.aborted && state.micState === 'idle') {
+          while (streamQueue.length > 0 && !nextQueued) {
+            const cand = streamQueue.shift();
+            if (cand && !cand.aborted) nextQueued = cand;
+          }
+        }
+
+        if (nextQueued) {
+          bus.emit('tts:ended', { msgId });
+          promoteQueuedSessionSeamlessly(nextQueued, { preserveAudioSession: hasSpokenAnyChunk });
+        } else {
+          detachAndUnloadTtsAudio();
+          releaseAudioSessionToIdle();
+          clearActivePlaybackStateFields();
+          updateTtsIcons();
+          if (completedNaturally && !session.aborted) {
+            bus.emit('tts:ended', { msgId });
+          }
+        }
+      }
+    }
+  }
+
+  function findStreamSessionByMsgId(msgId) {
+    if (!msgId) return null;
+    if (activeStreamSession && activeStreamSession.msgId === msgId) return activeStreamSession;
+    for (let i = 0; i < streamQueue.length; i++) {
+      if (streamQueue[i] && streamQueue[i].msgId === msgId) return streamQueue[i];
+    }
+    return null;
+  }
+
+  function beginStreamPlayback(msgId, opts = null) {
+    if (!msgId) return false;
+    const o = opts && typeof opts === 'object' ? opts : {};
+    if (state.micState !== 'idle') return false;
+
+    const wantsQueue = Boolean(o.enqueue || o.staged);
+    const hasActiveNow = Boolean(activeStreamSession || state.ttsPlayingMsgId);
+    const shouldEnqueue = wantsQueue && hasActiveNow;
+
+    const snapshot = o.snapshot && typeof o.snapshot === 'object'
+      ? o.snapshot
+      : buildVoiceSnapshot(o.presetKey ? { presetKey: o.presetKey } : null);
+    const reqCfg = buildRequestConfigFromSnapshot(snapshot);
+    const controller = new AbortController();
+
+    const session = {
+      msgId,
+      sessionId: 0,
+      queued: shouldEnqueue,
+      preserveAudioSession: false,
+      snapshot,
+      reqCfg,
+      controller,
+      continuity: createTagContinuityState(reqCfg.ttsId, snapshot),
+      chunks: [],
+      chunkPromises: [],
+      canonicals: [],
+      gainAnchor: null,
+      chunk0Prebaked: false,
+      rawBuffer: '',
+      consumedOffset: 0,
+      inCodeFence: false,
+      streamEnded: false,
+      aborted: false,
+      waitResolve: null,
+      loopPromise: null
+    };
+
+    markStreamMsgHandled(msgId);
+
+    if (shouldEnqueue) {
+      for (let i = streamQueue.length - 1; i >= 0; i--) {
+        if (streamQueue[i] && streamQueue[i].msgId === msgId) {
+          const dup = streamQueue.splice(i, 1)[0];
+          dup.aborted = true;
+          dup.streamEnded = true;
+          try { dup.controller.abort(); } catch (_) {}
+          wakeStreamSession(dup);
+        }
+      }
+      streamQueue.push(session);
+      return true;
+    }
+
+    stopActivePlayback('stream_start');
+    if (o.fromUserGesture) unlockAudioSyncInUserGesture(true);
+
+    const sessionId = ++state.ttsSessionId;
+    session.sessionId = sessionId;
+    activeStreamSession = session;
+
+    state.ttsAbortController = controller;
+    state.ttsPlayingMsgId = msgId;
+    state.ttsStreamingMsgId = msgId;
+    state.ttsPaused = false;
+    state.ttsMessageGainAnchor = null;
+    state.ttsActiveModelId = reqCfg.ttsId;
+    state.ttsActiveVoiceApiId = reqCfg.voiceApiId;
+    state.ttsActiveSamplingKey = reqCfg.samplingKey;
+    state.ttsActiveSignature = reqCfg.signature;
+    state.ttsActiveTagPackKey = reqCfg.tagPackKey;
+    state.ttsActiveVoiceSnapshot = snapshot;
+    state.ttsPausedTime = 0;
+    state.ttsPausedDuration = 0;
+    state.ttsPitchChangedWhilePaused = false;
+    resetTtsScrubState();
+    updateTtsIcons();
+
+    session.loopPromise = runStreamPlaybackLoop(session);
+    return true;
+  }
+
+  function updateStreamVoice(msgId, nextSnapshot) {
+    const session = findStreamSessionByMsgId(msgId);
+    if (!session || session.aborted || session.chunks.length > 0) return false;
+    const snap = nextSnapshot && typeof nextSnapshot === 'object' ? nextSnapshot : buildVoiceSnapshot();
+    const reqCfg = buildRequestConfigFromSnapshot(snap);
+    session.snapshot = snap;
+    session.reqCfg = reqCfg;
+    session.continuity = createTagContinuityState(reqCfg.ttsId, snap);
+    if (!session.queued && state.ttsSessionId === session.sessionId) {
+      state.ttsActiveModelId = reqCfg.ttsId;
+      state.ttsActiveVoiceApiId = reqCfg.voiceApiId;
+      state.ttsActiveSamplingKey = reqCfg.samplingKey;
+      state.ttsActiveSignature = reqCfg.signature;
+      state.ttsActiveTagPackKey = reqCfg.tagPackKey;
+      state.ttsActiveVoiceSnapshot = snap;
+    }
+    return true;
+  }
+
+  function pushStreamText(msgId, fullRawText) {
+    const session = findStreamSessionByMsgId(msgId);
+    if (!session || session.aborted || session.streamEnded) return;
+    if (typeof fullRawText !== 'string') return;
+    if (fullRawText.length < session.rawBuffer.length) return;
+    session.rawBuffer = fullRawText;
+    drainStreamTextBuffer(session, false);
+  }
+
+  function endStreamPlayback(msgId, finalRawText = null) {
+    const session = findStreamSessionByMsgId(msgId);
+    if (!session || session.aborted) return;
+    if (typeof finalRawText === 'string' && finalRawText.length >= session.consumedOffset) {
+      session.rawBuffer = finalRawText;
+    }
+    drainStreamTextBuffer(session, true);
+    session.streamEnded = true;
+    wakeStreamSession(session);
+  }
+
+  function abortStreamPlayback(msgId, reason = 'stream_abort') {
+    if (!msgId) return false;
+    const qIdx = streamQueue.findIndex((s) => s && s.msgId === msgId);
+    if (qIdx !== -1) {
+      const removed = streamQueue.splice(qIdx, 1)[0];
+      removed.aborted = true;
+      removed.streamEnded = true;
+      try { removed.controller.abort(); } catch (_) {}
+      wakeStreamSession(removed);
+      return true;
+    }
+    if (activeStreamSession && activeStreamSession.msgId === msgId) {
+      stopActivePlayback(reason);
+      return true;
+    }
+    return false;
+  }
+
+  function abortAllStagedPlayback() {
+    abortAndClearStreamQueue();
+  }
+
+  function commitStagedPlayback(msgId) {
+    const qIdx = streamQueue.findIndex((s) => s && s.msgId === msgId);
+    if (qIdx === -1 || state.micState !== 'idle') return false;
+    const session = streamQueue.splice(qIdx, 1)[0];
+    if (!session || session.aborted) return false;
+    stopActivePlayback('handoff_commit', { keepQueue: true });
+    return promoteQueuedSessionSeamlessly(session);
+  }
+
+  function isStreamActiveFor(msgId = null) {
+    if (!activeStreamSession) return false;
+    return msgId ? activeStreamSession.msgId === msgId : true;
+  }
+
+  function hasStagedFor(msgId = null) {
+    if (msgId) return streamQueue.some((s) => s && s.msgId === msgId);
+    return streamQueue.length > 0;
+  }
+
   function findMessageById(msgId) {
     const chat = getActiveChat();
     if (chat) {
@@ -2894,26 +4078,27 @@
 
     if (state.ttsPlayingMsgId === msgId) {
       if (!state.ttsPaused) {
-        if (state.ttsCurrentChunk && ttsAudio.src && ttsAudio.src !== SILENT_WAV_URL) {
+        if (state.ttsCurrentChunk && ttsAudio.src && !isSilentAudioSrc(ttsAudio.src)) {
           pauseActivePlayback();
         } else {
-          stopActivePlayback();
+          stopActivePlayback('user_stop');
         }
         return;
       }
       if (resumeActivePlaybackIfCompatible()) return;
     }
 
-    stopActivePlayback();
+    stopActivePlayback('switch_message');
 
     const msg = findMessageById(msgId);
     if (!msg) return;
 
-    const reqCfg = buildCurrentRequestConfig();
+    const snapshot = buildVoiceSnapshot();
+    const reqCfg = buildRequestConfigFromSnapshot(snapshot);
     const rawText = msg.role === 'user' ? (msg.text || '') : (msg.plainText || '');
-    const cleaned = cleanTextForTts(rawText, reqCfg.ttsId);
+    const cleaned = cleanTextForTts(rawText, reqCfg.ttsId, snapshot);
     reqCfg.messageLang = getTtsProfile(reqCfg.ttsId).provider === 'gemini' ? detectTtsLanguage(cleaned) : null;
-    const chunks = chunkTextForTts(cleaned, reqCfg.ttsId);
+    const chunks = splitRawTextIntoChunks(rawText, reqCfg.ttsId, snapshot);
 
     if (chunks.length === 0) {
       showToast('No text to speak');
@@ -2926,6 +4111,7 @@
     const controller = new AbortController();
     state.ttsAbortController = controller;
     state.ttsPlayingMsgId = msgId;
+    state.ttsStreamingMsgId = null;
     state.ttsPaused = false;
     state.ttsMessageGainAnchor = null;
     state.ttsActiveModelId = reqCfg.ttsId;
@@ -2933,6 +4119,7 @@
     state.ttsActiveSamplingKey = reqCfg.samplingKey;
     state.ttsActiveSignature = reqCfg.signature;
     state.ttsActiveTagPackKey = reqCfg.tagPackKey;
+    state.ttsActiveVoiceSnapshot = snapshot;
     state.ttsPausedTime = 0;
     state.ttsPausedDuration = 0;
     state.ttsPitchChangedWhilePaused = false;
@@ -2949,6 +4136,8 @@
     state.ttsScrubDragging = false;
     state.ttsScrubDragPct = 0;
     updateTtsIcons();
+
+    let completedNaturally = false;
 
     try {
       const chunkBuffer = new Array(chunks.length).fill(null);
@@ -3028,32 +4217,22 @@
         startFrac = 0;
         startPaused = false;
       }
+
+      completedNaturally = true;
     } catch (err) {
       if (state.ttsSessionId !== sessionId || (err && err.name === 'AbortError')) return;
       showToast(err && err.message ? err.message : 'TTS playback error');
     } finally {
       if (state.ttsSessionId === sessionId) {
-        state.ttsAbortController = null;
-        state.ttsCurrentChunk = null;
-        state.ttsAppliedPitch = 1.0;
-        state.ttsAppliedDspKey = '';
-        state.ttsMessageGainAnchor = null;
         activeChunkOnEnded = null;
         activeChunkOnError = null;
         detachAndUnloadTtsAudio();
         releaseAudioSessionToIdle();
-        state.ttsPlayingMsgId = null;
-        state.ttsPaused = false;
-        state.ttsActiveModelId = null;
-        state.ttsActiveVoiceApiId = null;
-        state.ttsActiveSamplingKey = '';
-        state.ttsActiveSignature = '';
-        state.ttsActiveTagPackKey = '';
-        state.ttsPausedTime = 0;
-        state.ttsPausedDuration = 0;
-        state.ttsPitchChangedWhilePaused = false;
-        resetTtsScrubState();
+        clearActivePlaybackStateFields();
         updateTtsIcons();
+        if (completedNaturally) {
+          bus.emit('tts:ended', { msgId });
+        }
       }
     }
   }
@@ -3179,7 +4358,7 @@
         if (state.ttsPausedDuration > 0) {
           frac = Math.max(0, Math.min(1, (state.ttsPausedTime || 0) / state.ttsPausedDuration));
         }
-      } else if (!state.ttsRepatching && ttsAudio.src && ttsAudio.src !== SILENT_WAV_URL && Number.isFinite(ttsAudio.duration) && ttsAudio.duration > 0) {
+      } else if (!state.ttsRepatching && ttsAudio.src && !isSilentAudioSrc(ttsAudio.src) && Number.isFinite(ttsAudio.duration) && ttsAudio.duration > 0) {
         frac = Math.max(0, Math.min(1, (ttsAudio.currentTime || 0) / ttsAudio.duration));
         state.ttsLastChunkFrac = frac;
       }
@@ -3224,7 +4403,7 @@
       target.chunkIndex === state.ttsActiveChunkIndex &&
       state.ttsCurrentChunk &&
       ttsAudio.src &&
-      ttsAudio.src !== SILENT_WAV_URL &&
+      !isSilentAudioSrc(ttsAudio.src) &&
       Number.isFinite(ttsAudio.duration) &&
       ttsAudio.duration > 0
     ) {
@@ -3392,11 +4571,14 @@
     updateScrubBarUI();
   }
 
-  bus.on('mic:starting', () => stopActivePlayback());
+  bus.on('mic:starting', () => stopActivePlayback('mic_start'));
   bus.on('ai:done', (info) => {
-    if (info && info.msgId && state.autoTts && state.micState === 'idle') {
-      togglePlayback(info.msgId, false);
-    }
+    if (!info || !info.msgId || !state.autoTts || state.micState !== 'idle') return;
+    if (info.skipAutoTts) return;
+    if (handledStreamMsgIds.has(info.msgId)) return;
+    if (activeStreamSession && activeStreamSession.msgId === info.msgId) return;
+    if (hasStagedFor(info.msgId)) return;
+    togglePlayback(info.msgId, false);
   });
 
 
@@ -3570,10 +4752,10 @@
     if (!msg) return { loadedChunks: [], totalChunks: 0 };
     const reqCfg = buildCurrentRequestConfig();
     const rawText = msg.role === 'user' ? (msg.text || '') : (msg.plainText || '');
-    const cleaned = cleanTextForTts(rawText, reqCfg.ttsId);
+    const cleaned = cleanTextForTts(rawText, reqCfg.ttsId, reqCfg.snapshot);
     const isGemini = getTtsProfile(reqCfg.ttsId).provider === 'gemini';
     reqCfg.messageLang = isGemini ? detectTtsLanguage(cleaned) : null;
-    const textChunks = chunkTextForTts(cleaned, reqCfg.ttsId);
+    const textChunks = splitRawTextIntoChunks(rawText, reqCfg.ttsId, reqCfg.snapshot);
     if (textChunks.length === 0) return { loadedChunks: [], totalChunks: 0 };
 
     const loaded = [];
@@ -3753,6 +4935,15 @@
   APP.tts = {
     toggle: togglePlayback,
     stop: stopActivePlayback,
+    beginStream: beginStreamPlayback,
+    pushStreamText,
+    endStream: endStreamPlayback,
+    abortStream: abortStreamPlayback,
+    updateStreamVoice,
+    commitStaged: commitStagedPlayback,
+    abortAllStaged: abortAllStagedPlayback,
+    isStreamActive: isStreamActiveFor,
+    hasStaged: hasStagedFor,
     releaseIdleAudio: releaseIdleAudioOnLifecycle,
     unlockSync: unlockAudioSyncInUserGesture,
     applyLiveSpeed: applyLiveSpeedToPlayingAudio,
