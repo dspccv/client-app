@@ -262,62 +262,53 @@
 
     .os-center-oled-bg {
       position: absolute;
-      left: 0;
-      right: 0;
-      top: -28px;
-      bottom: -28px;
+      inset: 0;
       z-index: 1;
       pointer-events: none;
-      -webkit-mask-image: linear-gradient(
-        90deg,
-        transparent 0%,
-        rgba(0, 0, 0, 0.08) 4%,
-        rgba(0, 0, 0, 0.28) 9%,
-        rgba(0, 0, 0, 0.56) 15%,
-        rgba(0, 0, 0, 0.84) 22%,
-        #000 30%,
-        #000 70%,
-        rgba(0, 0, 0, 0.84) 78%,
-        rgba(0, 0, 0, 0.56) 85%,
-        rgba(0, 0, 0, 0.28) 91%,
-        rgba(0, 0, 0, 0.08) 96%,
-        transparent 100%
-      );
-      mask-image: linear-gradient(
-        90deg,
-        transparent 0%,
-        rgba(0, 0, 0, 0.08) 4%,
-        rgba(0, 0, 0, 0.28) 9%,
-        rgba(0, 0, 0, 0.56) 15%,
-        rgba(0, 0, 0, 0.84) 22%,
-        #000 30%,
-        #000 70%,
-        rgba(0, 0, 0, 0.84) 78%,
-        rgba(0, 0, 0, 0.56) 85%,
-        rgba(0, 0, 0, 0.28) 91%,
-        rgba(0, 0, 0, 0.08) 96%,
-        transparent 100%
-      );
+      overflow: visible;
     }
 
     .os-center-oled-fill {
+      position: relative;
       width: 100%;
       height: 100%;
+      background-color: #000000;
+    }
+
+    .os-center-oled-fill::before,
+    .os-center-oled-fill::after {
+      content: "";
+      position: absolute;
+      left: 0;
+      right: 0;
+      height: 58px;
+      pointer-events: none;
+    }
+
+    .os-center-oled-fill::before {
+      bottom: calc(100% - 1px);
+      background: linear-gradient(
+        0deg,
+        #000000 0%,
+        rgba(0, 0, 0, 0.95) 4%,
+        rgba(0, 0, 0, 0.78) 17%,
+        rgba(0, 0, 0, 0.50) 37%,
+        rgba(0, 0, 0, 0.24) 60%,
+        rgba(0, 0, 0, 0.08) 82%,
+        rgba(0, 0, 0, 0) 100%
+      );
+    }
+
+    .os-center-oled-fill::after {
+      top: calc(100% - 1px);
       background: linear-gradient(
         180deg,
-        rgba(0, 0, 0, 0) 0%,
-        rgba(0, 0, 0, 0.06) 5%,
-        rgba(0, 0, 0, 0.20) 11%,
-        rgba(0, 0, 0, 0.46) 17%,
-        rgba(0, 0, 0, 0.76) 23%,
-        rgba(0, 0, 0, 0.95) 28%,
-        #000000 33%,
-        #000000 67%,
-        rgba(0, 0, 0, 0.95) 72%,
-        rgba(0, 0, 0, 0.76) 77%,
-        rgba(0, 0, 0, 0.46) 83%,
-        rgba(0, 0, 0, 0.20) 89%,
-        rgba(0, 0, 0, 0.06) 95%,
+        #000000 0%,
+        rgba(0, 0, 0, 0.95) 4%,
+        rgba(0, 0, 0, 0.78) 17%,
+        rgba(0, 0, 0, 0.50) 37%,
+        rgba(0, 0, 0, 0.24) 60%,
+        rgba(0, 0, 0, 0.08) 82%,
         rgba(0, 0, 0, 0) 100%
       );
     }
@@ -434,6 +425,12 @@
       display: block;
       fill: currentColor;
       stroke: none;
+      transform-origin: center center;
+      will-change: transform, opacity;
+    }
+
+    .os-center-menu-btn svg circle {
+      will-change: opacity;
     }
 
     .os-center-menu-btn:active {
@@ -669,6 +666,8 @@
   let centerOledEl = null;
   let centerRailEl = null;
   let centerMenuBtnEl = null;
+  let centerMenuSvgEl = null;
+  let centerMenuDotEls = [];
   let interactionsBound = false;
 
   let activeConfig = null;
@@ -784,6 +783,8 @@
     centerOledEl = document.getElementById('oledSpinnerCenterOled');
     centerRailEl = document.getElementById('oledSpinnerCenterRail');
     centerMenuBtnEl = document.getElementById('oledSpinnerCenterMenuBtn');
+    centerMenuSvgEl = centerMenuBtnEl ? centerMenuBtnEl.querySelector('svg') : null;
+    centerMenuDotEls = centerMenuSvgEl ? Array.from(centerMenuSvgEl.querySelectorAll('circle')) : [];
 
     panelEl.style.setProperty('--panels-bottom', `${bottomOffsetPx}px`);
     bindInteractions();
@@ -1007,6 +1008,31 @@
       const cardPoolIdx = looping ? mod(nearestVirtual, CENTER_POOL_SIZE) : 0;
       hydrateCenterCard(cardPoolIdx, nearestIdx);
       triggerTickClick(cardPoolIdx, dir);
+    }
+
+    // Sync 3-dot settings icon shimmer/cross-fade smoothly with drum rotation
+    if (centerMenuSvgEl && centerMenuDotEls.length > 0) {
+      const distFromDetent = looping
+        ? Math.abs(curPos - nearestVirtual)
+        : Math.min(0.5, Math.abs(curPos));
+      if (distFromDetent < 0.004) {
+        centerMenuSvgEl.style.transform = 'scale(1)';
+        for (let i = 0; i < centerMenuDotEls.length; i++) {
+          centerMenuDotEls[i].style.opacity = '1';
+        }
+      } else {
+        const motionMix = smoothstep(0.01, 0.16, distFromDetent);
+        const midDip = Math.pow(Math.sin(Math.PI * curPos), 2);
+        const svgScale = 1 - 0.11 * midDip;
+        const spread = 0.085 * motionMix;
+        centerMenuSvgEl.style.transform = `scale(${svgScale.toFixed(4)})`;
+        for (let i = 0; i < centerMenuDotEls.length; i++) {
+          const offsetIdx = i - 1; // -1, 0, +1
+          const dotDip = Math.pow(Math.sin(Math.PI * (curPos + offsetIdx * spread)), 2);
+          const dotOp = 1 - 0.84 * dotDip;
+          centerMenuDotEls[i].style.opacity = dotOp.toFixed(3);
+        }
+      }
     }
 
     // Optical center lens handoff on pooled OLED cards (seamless across circular wrap)
