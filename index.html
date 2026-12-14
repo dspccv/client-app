@@ -8991,14 +8991,14 @@
     }
 
     /* ==========================================================================
-       GLASS PERSONA PICKER OVERLAY (8 visible slots + elevated active plaque)
-       Zero borders & zero outlines — specular gradient rim & layered shadows only
+       OLED CENTER-STAGE PERSONA PICKER (8 visible slots, stationary black OLED center)
+       Zero borders & zero outlines — soft edge-feathered masks & layered glass only
        ========================================================================== */
     .persona-picker-backdrop {
       position: absolute;
       inset: 0;
       z-index: 52;
-      background: rgba(0, 0, 0, 0.44);
+      background: rgba(0, 0, 0, 0.46);
       backdrop-filter: blur(10px);
       -webkit-backdrop-filter: blur(10px);
       opacity: 0;
@@ -9015,23 +9015,26 @@
     }
 
     .persona-picker-panel {
-      --pp-slot-h: 48px;
-      --pp-selected-h: 64px;
-      --pp-gap: 6px;
-      --pp-pad-y: 12px;
+      --pp-slot-h: 46px;
+      --pp-gap: 4px;
+      --pp-center-h: 96px;
+      --pp-stage-h: 462px;
+      --pp-pad-y: 208px;
       --panels-bottom: 166px;
       position: absolute;
       left: 16px;
       right: 16px;
       bottom: calc(var(--panels-bottom) + 6px);
+      height: var(--pp-stage-h);
+      max-height: calc(100dvh - var(--safe-top) - var(--panels-bottom) - 24px);
       z-index: 54;
       isolation: isolate;
       border-radius: 28px;
       overflow: hidden;
       box-shadow:
-        0 26px 68px rgba(0, 0, 0, 0.80),
-        0 8px 24px rgba(0, 0, 0, 0.48),
-        inset 0 1px 0 rgba(255, 255, 255, 0.16);
+        0 26px 68px rgba(0, 0, 0, 0.82),
+        0 8px 24px rgba(0, 0, 0, 0.50),
+        inset 0 1px 0 rgba(255, 255, 255, 0.14);
       opacity: 0;
       visibility: hidden;
       pointer-events: none;
@@ -9054,16 +9057,16 @@
         visibility 0s linear 0s;
     }
 
-    /* Separate static glass layer prevents WebKit backdrop-filter glitches during list scroll */
+    /* Static translucent frosted backdrop behind scroll track & OLED center plaque */
     .persona-picker-glass-bg {
       position: absolute;
       inset: 0;
       z-index: 0;
       pointer-events: none;
       background:
-        radial-gradient(120% 85% at 18% 0%, rgba(255, 255, 255, 0.13) 0%, rgba(255, 255, 255, 0) 56%),
-        radial-gradient(95% 70% at 88% 100%, rgba(168, 182, 214, 0.09) 0%, rgba(168, 182, 214, 0) 60%),
-        linear-gradient(160deg, rgba(44, 47, 56, 0.56) 0%, rgba(22, 24, 30, 0.68) 54%, rgba(14, 15, 20, 0.78) 100%);
+        radial-gradient(115% 80% at 20% 0%, rgba(255, 255, 255, 0.11) 0%, rgba(255, 255, 255, 0) 56%),
+        radial-gradient(95% 70% at 85% 100%, rgba(164, 178, 210, 0.08) 0%, rgba(164, 178, 210, 0) 60%),
+        linear-gradient(162deg, rgba(40, 43, 52, 0.56) 0%, rgba(20, 22, 28, 0.70) 52%, rgba(12, 13, 18, 0.80) 100%);
       backdrop-filter: blur(34px) saturate(165%);
       -webkit-backdrop-filter: blur(34px) saturate(165%);
     }
@@ -9075,113 +9078,13 @@
       border-radius: inherit;
       padding: 1px;
       pointer-events: none;
-      z-index: 3;
+      z-index: 6;
       background: linear-gradient(
         138deg,
-        rgba(255, 255, 255, 0.34) 0%,
-        rgba(255, 255, 255, 0.12) 24%,
-        rgba(255, 255, 255, 0.03) 50%,
-        rgba(255, 255, 255, 0.10) 76%,
-        rgba(255, 255, 255, 0.24) 100%
-      );
-      -webkit-mask:
-        linear-gradient(#fff 0 0) content-box,
-        linear-gradient(#fff 0 0);
-      -webkit-mask-composite: xor;
-      mask:
-        linear-gradient(#fff 0 0) content-box,
-        linear-gradient(#fff 0 0);
-      mask-composite: exclude;
-    }
-
-    .persona-picker-list {
-      position: relative;
-      z-index: 2;
-      width: 100%;
-      max-height: min(
-        calc(var(--pp-slot-h) * 7 + var(--pp-selected-h) + var(--pp-gap) * 7 + var(--pp-pad-y) * 2),
-        calc(100dvh - var(--safe-top) - var(--panels-bottom) - 24px)
-      );
-      overflow-y: auto;
-      overflow-x: hidden;
-      -webkit-overflow-scrolling: touch;
-      overscroll-behavior-y: contain;
-      touch-action: pan-y;
-      padding: var(--pp-pad-y) 13px;
-      display: flex;
-      flex-direction: column;
-      gap: var(--pp-gap);
-      scrollbar-width: none;
-    }
-
-    .persona-picker-list::-webkit-scrollbar {
-      display: none;
-    }
-
-    .persona-picker-slot {
-      position: relative;
-      width: 100%;
-      min-height: var(--pp-slot-h);
-      flex-shrink: 0;
-      padding: 0 14px;
-      border-radius: 16px;
-      background: rgba(255, 255, 255, 0.036);
-      color: rgba(220, 224, 234, 0.80);
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 10px;
-      text-align: left;
-      -webkit-touch-callout: none;
-      -webkit-user-select: none;
-      user-select: none;
-      transition:
-        background-color 0.14s ease,
-        transform 0.18s cubic-bezier(0.22, 1, 0.36, 1),
-        color 0.14s ease;
-    }
-
-    .persona-picker-slot:active:not(.is-selected) {
-      background: rgba(255, 255, 255, 0.10);
-      color: #ffffff;
-      transform: scale(0.985);
-    }
-
-    /* Enlarged elevated frosted plaque for the currently selected persona */
-    .persona-picker-slot.is-selected {
-      position: relative;
-      z-index: 2;
-      min-height: var(--pp-selected-h);
-      margin: 3px -3px;
-      width: calc(100% + 6px);
-      padding: 0 16px;
-      border-radius: 20px;
-      background: linear-gradient(
-        135deg,
-        rgba(255, 255, 255, 0.22) 0%,
-        rgba(220, 226, 240, 0.12) 52%,
-        rgba(255, 255, 255, 0.08) 100%
-      );
-      color: #ffffff;
-      box-shadow:
-        0 14px 30px rgba(0, 0, 0, 0.50),
-        0 4px 12px rgba(0, 0, 0, 0.34),
-        inset 0 1px 0 rgba(255, 255, 255, 0.38),
-        inset 0 -1px 0 rgba(255, 255, 255, 0.08);
-    }
-
-    .persona-picker-slot.is-selected::before {
-      content: "";
-      position: absolute;
-      inset: 0;
-      border-radius: inherit;
-      padding: 1px;
-      pointer-events: none;
-      background: linear-gradient(
-        135deg,
-        rgba(255, 255, 255, 0.44) 0%,
-        rgba(255, 255, 255, 0.16) 28%,
-        rgba(255, 255, 255, 0.04) 55%,
+        rgba(255, 255, 255, 0.30) 0%,
+        rgba(255, 255, 255, 0.10) 24%,
+        rgba(255, 255, 255, 0.025) 50%,
+        rgba(255, 255, 255, 0.09) 76%,
         rgba(255, 255, 255, 0.22) 100%
       );
       -webkit-mask:
@@ -9194,15 +9097,102 @@
       mask-composite: exclude;
     }
 
-    .persona-picker-slot.is-selected.is-hold-priming {
-      transform: scale(0.972);
+    /* Native scroll-snap list behind fixed OLED center plaque; soft top/bottom dissolve */
+    .persona-picker-list {
+      position: relative;
+      z-index: 2;
+      width: 100%;
+      height: 100%;
+      overflow-y: auto;
+      overflow-x: hidden;
+      scroll-snap-type: y mandatory;
+      -webkit-overflow-scrolling: touch;
+      overscroll-behavior-y: contain;
+      touch-action: pan-y;
+      padding: var(--pp-pad-y) 6px;
+      display: flex;
+      flex-direction: column;
+      gap: var(--pp-gap);
+      scrollbar-width: none;
+      -webkit-mask-image: linear-gradient(180deg, transparent 0%, rgba(0, 0, 0, 0.68) 7%, #000 14%, #000 86%, rgba(0, 0, 0, 0.68) 93%, transparent 100%);
+      mask-image: linear-gradient(180deg, transparent 0%, rgba(0, 0, 0, 0.68) 7%, #000 14%, #000 86%, rgba(0, 0, 0, 0.68) 93%, transparent 100%);
+    }
+
+    .persona-picker-list::-webkit-scrollbar {
+      display: none;
+    }
+
+    /* Peripheral persona slot with soft edge-faded plaque */
+    .persona-picker-slot {
+      position: relative;
+      width: 100%;
+      height: var(--pp-slot-h);
+      min-height: var(--pp-slot-h);
+      flex-shrink: 0;
+      scroll-snap-align: center;
+      scroll-snap-stop: normal;
+      padding: 0 22px;
+      background: transparent;
+      color: rgba(226, 229, 238, 0.78);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      text-align: left;
+      will-change: transform, opacity;
+      -webkit-touch-callout: none;
+      -webkit-user-select: none;
+      user-select: none;
+      transition: color 0.14s ease;
+    }
+
+    .persona-picker-slot::before {
+      content: "";
+      position: absolute;
+      inset: 1px 4px;
+      z-index: 0;
+      border-radius: 14px;
+      pointer-events: none;
+      background: linear-gradient(
+        90deg,
+        transparent 0%,
+        rgba(12, 13, 18, 0.36) 11%,
+        rgba(28, 30, 38, 0.56) 28%,
+        rgba(34, 37, 46, 0.60) 50%,
+        rgba(28, 30, 38, 0.56) 72%,
+        rgba(12, 13, 18, 0.36) 89%,
+        transparent 100%
+      );
+      -webkit-mask-image: linear-gradient(180deg, transparent 0%, #000 14%, #000 86%, transparent 100%);
+      mask-image: linear-gradient(180deg, transparent 0%, #000 14%, #000 86%, transparent 100%);
+      transition: background 0.14s ease;
+    }
+
+    .persona-picker-slot > * {
+      position: relative;
+      z-index: 1;
+    }
+
+    .persona-picker-slot:active {
+      color: #ffffff;
+    }
+
+    .persona-picker-slot:active::before {
+      background: linear-gradient(
+        90deg,
+        transparent 0%,
+        rgba(255, 255, 255, 0.08) 14%,
+        rgba(255, 255, 255, 0.13) 50%,
+        rgba(255, 255, 255, 0.08) 86%,
+        transparent 100%
+      );
     }
 
     .persona-picker-name {
       flex: 1 1 auto;
       min-width: 0;
       font-family: var(--font-sans);
-      font-size: 15px;
+      font-size: 14.5px;
       font-weight: 450;
       line-height: 1.22;
       letter-spacing: -0.01em;
@@ -9212,31 +9202,126 @@
       text-overflow: ellipsis;
     }
 
-    .persona-picker-slot.is-selected .persona-picker-name {
-      font-size: 21px;
-      font-weight: 600;
-      letter-spacing: -0.022em;
-      color: #ffffff;
-      text-shadow: 0 1px 10px rgba(0, 0, 0, 0.32);
-    }
-
     .persona-picker-meta {
       flex: 0 0 auto;
       display: inline-flex;
       align-items: center;
       gap: 4px;
-      color: rgba(220, 224, 234, 0.62);
+      color: rgba(224, 228, 238, 0.72);
       pointer-events: none;
     }
 
-    .persona-picker-slot.is-selected .persona-picker-meta {
-      gap: 5px;
-      color: rgba(255, 255, 255, 0.90);
+    /* Stationary pure-black OLED center plaque (1.5x height = 96px) */
+    .pp-center-oled {
+      position: absolute;
+      left: 0;
+      right: 0;
+      top: 50%;
+      height: var(--pp-center-h);
+      transform: translate3d(0, -50%, 0);
+      z-index: 4;
+      pointer-events: none;
+      display: flex;
+      align-items: center;
+      justify-content: center;
     }
 
+    /* Ambient soft shadow halo beneath OLED band */
+    .pp-center-oled::before {
+      content: "";
+      position: absolute;
+      left: -8px;
+      right: -8px;
+      top: -14px;
+      bottom: -14px;
+      z-index: 0;
+      pointer-events: none;
+      background: radial-gradient(ellipse 76% 64% at 50% 50%, rgba(0, 0, 0, 0.62) 0%, rgba(0, 0, 0, 0) 100%);
+    }
+
+    /* Two-layer nested masks: wide transparent fade on left/right + subtle softening on top/bottom */
+    .pp-center-oled-bg {
+      position: absolute;
+      inset: 0;
+      z-index: 1;
+      pointer-events: none;
+      -webkit-mask-image: linear-gradient(90deg, transparent 0%, rgba(0, 0, 0, 0.42) 6%, rgba(0, 0, 0, 0.88) 14%, #000 22%, #000 78%, rgba(0, 0, 0, 0.88) 86%, rgba(0, 0, 0, 0.42) 94%, transparent 100%);
+      mask-image: linear-gradient(90deg, transparent 0%, rgba(0, 0, 0, 0.42) 6%, rgba(0, 0, 0, 0.88) 14%, #000 22%, #000 78%, rgba(0, 0, 0, 0.88) 86%, rgba(0, 0, 0, 0.42) 94%, transparent 100%);
+    }
+
+    .pp-center-oled-fill {
+      width: 100%;
+      height: 100%;
+      background-color: #000000;
+      -webkit-mask-image: linear-gradient(180deg, transparent 0%, rgba(0, 0, 0, 0.72) 6%, #000 13%, #000 87%, rgba(0, 0, 0, 0.72) 94%, transparent 100%);
+      mask-image: linear-gradient(180deg, transparent 0%, rgba(0, 0, 0, 0.72) 6%, #000 13%, #000 87%, rgba(0, 0, 0, 0.72) 94%, transparent 100%);
+    }
+
+    .pp-center-oled-viewport {
+      position: relative;
+      z-index: 2;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      pointer-events: none;
+      -webkit-mask-image: linear-gradient(180deg, transparent 0%, #000 16%, #000 84%, transparent 100%);
+      mask-image: linear-gradient(180deg, transparent 0%, #000 16%, #000 84%, transparent 100%);
+      transition: transform 0.18s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    .pp-center-oled.is-hold-priming .pp-center-oled-viewport {
+      transform: scale(0.955);
+    }
+
+    .pp-center-rail {
+      position: absolute;
+      left: 0;
+      right: 0;
+      top: 0;
+      display: flex;
+      flex-direction: column;
+      will-change: transform;
+      pointer-events: none;
+    }
+
+    .pp-center-card {
+      width: 100%;
+      height: var(--pp-center-h);
+      min-height: var(--pp-center-h);
+      flex-shrink: 0;
+      padding: 0 28px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      text-align: center;
+      pointer-events: none;
+    }
+
+    .pp-center-name {
+      max-width: 100%;
+      font-family: var(--font-sans);
+      font-size: 23px;
+      font-weight: 600;
+      line-height: 1.15;
+      letter-spacing: -0.022em;
+      color: #ffffff;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .pp-center-meta {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      color: rgba(255, 255, 255, 0.92);
+    }
+
+    /* Icon sizing hierarchy: AI vendor logos are visibly larger than persona & link icons */
     .pp-ico {
-      width: 15px;
-      height: 15px;
       display: inline-flex;
       align-items: center;
       justify-content: center;
@@ -9244,68 +9329,116 @@
     }
 
     .pp-ico svg {
-      width: 14px;
-      height: 14px;
       display: block;
     }
 
-    .persona-picker-slot.is-selected .pp-ico {
-      width: 17px;
-      height: 17px;
-    }
-
-    .persona-picker-slot.is-selected .pp-ico svg {
-      width: 16px;
-      height: 16px;
-    }
-
-    .pp-ico-persona {
-      opacity: 0.72;
-    }
-
-    .pp-ico-link {
-      width: 13px;
-      height: 13px;
-      margin: 0 1px;
+    /* Peripheral slot icon sizes */
+    .persona-picker-meta .pp-ico-persona {
+      width: 11px;
+      height: 11px;
       opacity: 0.56;
     }
 
-    .pp-ico-link svg {
+    .persona-picker-meta .pp-ico-persona svg {
+      width: 11px;
+      height: 11px;
+    }
+
+    .persona-picker-meta .pp-ico-link {
+      width: 10px;
+      height: 10px;
+      margin: 0 1px;
+      opacity: 0.48;
+    }
+
+    .persona-picker-meta .pp-ico-link svg {
+      width: 10px;
+      height: 10px;
+    }
+
+    .persona-picker-meta .pp-ico-wave {
+      width: 12px;
+      height: 12px;
+      opacity: 0.64;
+    }
+
+    .persona-picker-meta .pp-ico-wave svg {
       width: 12px;
       height: 12px;
     }
 
-    .persona-picker-slot.is-selected .pp-ico-link {
-      width: 14px;
-      height: 14px;
-      opacity: 0.72;
+    .persona-picker-meta .pp-ico-vendor {
+      width: 15px;
+      height: 15px;
+      color: rgba(240, 242, 248, 0.88);
     }
 
-    .persona-picker-slot.is-selected .pp-ico-link svg {
+    .persona-picker-meta .pp-ico-vendor svg {
+      width: 15px;
+      height: 15px;
+    }
+
+    /* Center OLED plaque icon sizes (AI vendor logos clearly larger than persona/link/wave) */
+    .pp-center-meta .pp-ico-persona {
+      width: 12px;
+      height: 12px;
+      opacity: 0.54;
+    }
+
+    .pp-center-meta .pp-ico-persona svg {
+      width: 12px;
+      height: 12px;
+    }
+
+    .pp-center-meta .pp-ico-link {
+      width: 11px;
+      height: 11px;
+      margin: 0 2px;
+      opacity: 0.46;
+    }
+
+    .pp-center-meta .pp-ico-link svg {
+      width: 11px;
+      height: 11px;
+    }
+
+    .pp-center-meta .pp-ico-wave {
+      width: 13px;
+      height: 13px;
+      opacity: 0.64;
+    }
+
+    .pp-center-meta .pp-ico-wave svg {
       width: 13px;
       height: 13px;
     }
 
-    .pp-ico-wave {
-      opacity: 0.78;
+    .pp-center-meta .pp-ico-vendor {
+      width: 19px;
+      height: 19px;
+      color: #ffffff;
+    }
+
+    .pp-center-meta .pp-ico-vendor svg {
+      width: 19px;
+      height: 19px;
     }
 
     .pp-ico-vendor.is-inherited {
-      opacity: 0.56;
+      opacity: 0.62;
     }
 
     @media (max-width: 395px) {
-      .persona-picker-slot.is-selected .persona-picker-name {
-        font-size: 19.5px;
+      .pp-center-name {
+        font-size: 21.5px;
       }
-      .persona-picker-meta {
-        gap: 3px;
+      .persona-picker-slot {
+        padding: 0 18px;
       }
-      .persona-picker-slot.is-selected .persona-picker-meta {
-        gap: 4px;
+      .pp-center-card {
+        padding: 0 22px;
       }
     }
-
   </style>
   <script>
     (function () {
@@ -10866,6 +10999,12 @@
     <div class="persona-picker-panel" id="personaPickerPanel" role="dialog" aria-modal="true" aria-label="Select Persona" aria-hidden="true">
       <div class="persona-picker-glass-bg" aria-hidden="true"></div>
       <div class="persona-picker-list" id="personaPickerList" role="listbox" aria-label="Personas"></div>
+      <div class="pp-center-oled" id="personaPickerCenterOled" aria-hidden="true">
+        <div class="pp-center-oled-bg"><div class="pp-center-oled-fill"></div></div>
+        <div class="pp-center-oled-viewport">
+          <div class="pp-center-rail" id="personaPickerCenterRail"></div>
+        </div>
+      </div>
     </div>
 
     <!-- =====================================================================

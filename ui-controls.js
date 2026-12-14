@@ -910,6 +910,10 @@
   window.addEventListener('resize', () => {
     updateComposerLayout();
     syncFloatingPanelsPosition();
+    if (isPersonaPickerOpen()) {
+      syncPersonaPickerPadding();
+      updatePersonaPickerVisuals();
+    }
     updateScrollBottomBtn();
   });
   if (document.fonts && document.fonts.ready) {
@@ -1008,20 +1012,111 @@
   }
 
   /* =========================================================================
-     1A. GLASS PERSONA PICKER OVERLAY & DOCK GESTURES
-     - Short tap on #personaDockBtn -> Glass Persona Picker (8 visible slots)
+     1A. OLED CENTER-STAGE PERSONA PICKER OVERLAY & DOCK GESTURES
+     - Short tap on #personaDockBtn -> OLED Center-Stage Persona Picker (8 visible slots)
+     - Stationary pure-black OLED center plaque scrolls persona cards on list scroll
+     - Tap any slot (peripheral or centered) -> selects persona & closes picker
      - Press-and-hold on #personaDockBtn -> Full-screen #personaPanel
-     - Press-and-hold on SELECTED slot inside Picker -> #personaPanel (closes Picker)
-     - Press-and-hold on NON-selected slot -> disabled
+     - Press-and-hold on CENTERED ACTIVE persona inside Picker -> #personaPanel (closes Picker)
+     - Press-and-hold on NON-selected personas -> disabled
      ========================================================================= */
   const PERSONA_HOLD_MS = 420;
   const PERSONA_HOLD_MOVE_CANCEL_PX = 10;
+  const PP_SLOT_H = 46;
+  const PP_GAP = 4;
+  const PP_STRIDE = PP_SLOT_H + PP_GAP;
+  const PP_CENTER_H = 96;
+  const PP_EXTRA_SPREAD = Math.round((PP_CENTER_H - PP_SLOT_H) / 2) + PP_GAP;
+
+  const personaPickerCenterOled = document.getElementById('personaPickerCenterOled');
+  const personaPickerCenterRail = document.getElementById('personaPickerCenterRail');
+
+  let ppSlotEls = [];
+  let ppSyncRafId = 0;
+  let ppCenteredIdx = 0;
+  let ppCancelCenterHold = null;
+  let ppSuppressClickUntil = 0;
 
   function isPersonaPickerOpen() {
     return Boolean(personaPickerPanel && personaPickerPanel.classList.contains('open'));
   }
 
+  function getPersonaPickerMetrics(count) {
+    const n = Math.max(1, Number(count) || 1);
+    let stageH;
+    if (n === 1) {
+      stageH = 132;
+    } else {
+      const maxSide = Math.min(3.5, n - 1);
+      stageH = Math.min(462, Math.round(2 * (PP_EXTRA_SPREAD + maxSide * PP_STRIDE + PP_SLOT_H / 2 + 12)));
+    }
+    return { stageH };
+  }
+
+  function syncPersonaPickerPadding() {
+    if (!personaPickerPanel) return 0;
+    const count = ppSlotEls.length || (Array.isArray(state.personas) ? state.personas.length : 1);
+    const { stageH } = getPersonaPickerMetrics(count);
+    personaPickerPanel.style.setProperty('--pp-stage-h', `${stageH}px`);
+    const actualH = personaPickerPanel.clientHeight || stageH;
+    const padY = Math.max(0, Math.round((actualH - PP_SLOT_H) / 2));
+    personaPickerPanel.style.setProperty('--pp-pad-y', `${padY}px`);
+    return padY;
+  }
+
+  function updatePersonaPickerVisuals() {
+    ppSyncRafId = 0;
+    if (!personaPickerList || ppSlotEls.length === 0) return;
+
+    const maxIdx = Math.max(0, ppSlotEls.length - 1);
+    const rawFrac = personaPickerList.scrollTop / PP_STRIDE;
+    const clampedFrac = Math.max(0, Math.min(maxIdx, rawFrac));
+    ppCenteredIdx = Math.max(0, Math.min(maxIdx, Math.round(clampedFrac)));
+
+    if (personaPickerCenterRail) {
+      const railY = -(rawFrac * PP_CENTER_H);
+      personaPickerCenterRail.style.transform = `translate3d(0, ${railY.toFixed(2)}px, 0)`;
+    }
+
+    for (let i = 0; i < ppSlotEls.length; i++) {
+      const el = ppSlotEls[i];
+      const d = i - rawFrac;
+      const absD = Math.abs(d);
+      const push = absD < 1 ? d * PP_EXTRA_SPREAD : (d > 0 ? PP_EXTRA_SPREAD : -PP_EXTRA_SPREAD);
+
+      // Hide the underlying small slot smoothly as it passes behind the stationary black OLED center plaque
+      let opacity;
+      if (absD <= 0.34) {
+        opacity = 0;
+      } else if (absD < 0.78) {
+        opacity = (absD - 0.34) / 0.44;
+      } else {
+        opacity = Math.max(0.32, 1 - Math.max(0, absD - 1) * 0.16);
+      }
+
+      const scale = absD < 1
+        ? 0.94 + 0.06 * absD
+        : Math.max(0.91, 1 - Math.max(0, absD - 1) * 0.025);
+
+      el.style.transform = `translate3d(0, ${push.toFixed(2)}px, 0) scale(${scale.toFixed(4)})`;
+      el.style.opacity = opacity.toFixed(3);
+      el.style.pointerEvents = absD < 0.5 ? 'none' : 'auto';
+    }
+  }
+
+  function schedulePersonaPickerVisualSync() {
+    if (ppSyncRafId) return;
+    ppSyncRafId = requestAnimationFrame(updatePersonaPickerVisuals);
+  }
+
   function closePersonaPicker() {
+    if (typeof ppCancelCenterHold === 'function') {
+      ppCancelCenterHold();
+    }
+    if (ppSyncRafId) {
+      cancelAnimationFrame(ppSyncRafId);
+      ppSyncRafId = 0;
+    }
     if (!personaPickerPanel) return;
     const wasOpen = personaPickerPanel.classList.contains('open');
     personaPickerPanel.classList.remove('open');
@@ -1038,52 +1133,59 @@
     }
   }
 
-  let cancelActivePickerSlotHold = null;
-  if (personaPickerList) {
-    personaPickerList.addEventListener('scroll', () => {
-      if (typeof cancelActivePickerSlotHold === 'function') {
-        cancelActivePickerSlotHold();
-      }
-    }, { passive: true });
+  function buildPersonaPickerMetaHtml(p) {
+    const explicitModelId = (p && typeof p.linkedModel === 'string') ? p.linkedModel.trim() : '';
+    const effectiveModelId = explicitModelId || state.modelId || '';
+    const llmSvg = getLlmVendorIcon(effectiveModelId);
+
+    const linkedVoiceKey = (
+      p &&
+      typeof p.linkedVoice === 'string' &&
+      p.linkedVoice.trim() &&
+      state.voicePresets &&
+      state.voicePresets[p.linkedVoice.trim()]
+    ) ? p.linkedVoice.trim() : '';
+
+    let voiceMetaHtml = '';
+    if (linkedVoiceKey) {
+      const vp = state.voicePresets[linkedVoiceKey];
+      const effectiveTtsId = (vp && vp.ttsId && TTS_MODELS.some((t) => t.id === vp.ttsId))
+        ? vp.ttsId
+        : state.ttsId;
+      const ttsSvg = getTtsVendorIcon(effectiveTtsId);
+      voiceMetaHtml =
+        `<span class="pp-ico pp-ico-link" aria-hidden="true">${ICONS.linkChain}</span>` +
+        `<span class="pp-ico pp-ico-wave" aria-hidden="true">${ICONS.voiceWaveSmall}</span>` +
+        `<span class="pp-ico pp-ico-vendor" aria-hidden="true">${ttsSvg}</span>`;
+    }
+
+    return (
+      `<span class="pp-ico pp-ico-persona" aria-hidden="true">${ICONS.personaSmall}</span>` +
+      `<span class="pp-ico pp-ico-vendor${explicitModelId ? '' : ' is-inherited'}" aria-hidden="true">${llmSvg}</span>` +
+      voiceMetaHtml
+    );
   }
 
   function renderPersonaPickerList() {
     if (!personaPickerList) return;
-    if (typeof cancelActivePickerSlotHold === 'function') {
-      cancelActivePickerSlotHold();
+    if (typeof ppCancelCenterHold === 'function') {
+      ppCancelCenterHold();
     }
     const list = Array.isArray(state.personas) ? state.personas : [];
     const activeIdx = Math.max(0, Math.min(list.length - 1, Number(state.activePersonaIndex) || 0));
     personaPickerList.innerHTML = '';
+    if (personaPickerCenterRail) {
+      personaPickerCenterRail.innerHTML = '';
+    }
+    ppSlotEls = [];
 
-    const frag = document.createDocumentFragment();
+    const slotFrag = document.createDocumentFragment();
+    const railFrag = document.createDocumentFragment();
+
     list.forEach((p, idx) => {
       const isSelected = idx === activeIdx;
       const name = getPersonaDisplayName(idx);
-      const explicitModelId = (p && typeof p.linkedModel === 'string') ? p.linkedModel.trim() : '';
-      const effectiveModelId = explicitModelId || state.modelId || '';
-      const llmSvg = getLlmVendorIcon(effectiveModelId);
-
-      const linkedVoiceKey = (
-        p &&
-        typeof p.linkedVoice === 'string' &&
-        p.linkedVoice.trim() &&
-        state.voicePresets &&
-        state.voicePresets[p.linkedVoice.trim()]
-      ) ? p.linkedVoice.trim() : '';
-
-      let voiceMetaHtml = '';
-      if (linkedVoiceKey) {
-        const vp = state.voicePresets[linkedVoiceKey];
-        const effectiveTtsId = (vp && vp.ttsId && TTS_MODELS.some((t) => t.id === vp.ttsId))
-          ? vp.ttsId
-          : state.ttsId;
-        const ttsSvg = getTtsVendorIcon(effectiveTtsId);
-        voiceMetaHtml =
-          `<span class="pp-ico pp-ico-link" aria-hidden="true">${ICONS.linkChain}</span>` +
-          `<span class="pp-ico pp-ico-wave" aria-hidden="true">${ICONS.voiceWaveSmall}</span>` +
-          `<span class="pp-ico pp-ico-vendor" aria-hidden="true">${ttsSvg}</span>`;
-      }
+      const metaHtml = buildPersonaPickerMetaHtml(p);
 
       const btn = document.createElement('button');
       btn.type = 'button';
@@ -1093,87 +1195,10 @@
       btn.dataset.personaIdx = String(idx);
       btn.innerHTML =
         `<span class="persona-picker-name">${escapeHtml(name)}</span>` +
-        `<span class="persona-picker-meta">` +
-          `<span class="pp-ico pp-ico-persona" aria-hidden="true">${ICONS.personaSmall}</span>` +
-          `<span class="pp-ico pp-ico-vendor${explicitModelId ? '' : ' is-inherited'}" aria-hidden="true">${llmSvg}</span>` +
-          voiceMetaHtml +
-        `</span>`;
-
-      let slotSuppressClickUntil = 0;
-
-      if (isSelected) {
-        let holdTimer = null;
-        let primeTimer = null;
-        let activePtrId = null;
-        let startX = 0;
-        let startY = 0;
-
-        const clearSlotHold = () => {
-          if (holdTimer) {
-            clearTimeout(holdTimer);
-            holdTimer = null;
-          }
-          if (primeTimer) {
-            clearTimeout(primeTimer);
-            primeTimer = null;
-          }
-          activePtrId = null;
-          btn.classList.remove('is-hold-priming');
-          if (cancelActivePickerSlotHold === clearSlotHold) {
-            cancelActivePickerSlotHold = null;
-          }
-        };
-
-        btn.addEventListener('pointerdown', (e) => {
-          if (state.micState !== 'idle') return;
-          if (e.pointerType === 'mouse' && e.button !== 0) return;
-          clearSlotHold();
-          cancelActivePickerSlotHold = clearSlotHold;
-          activePtrId = e.pointerId;
-          startX = e.clientX;
-          startY = e.clientY;
-          primeTimer = setTimeout(() => {
-            primeTimer = null;
-            if (activePtrId !== null) btn.classList.add('is-hold-priming');
-          }, 90);
-          holdTimer = setTimeout(() => {
-            holdTimer = null;
-            if (activePtrId === null || state.micState !== 'idle') return;
-            slotSuppressClickUntil = Date.now() + 900;
-            clearSlotHold();
-            clearWindowSelection();
-            try { if (navigator.vibrate) navigator.vibrate(10); } catch (_) {}
-            closePersonaPicker();
-            setBottomPanel('persona');
-          }, PERSONA_HOLD_MS);
-        }, { passive: true });
-
-        btn.addEventListener('pointermove', (e) => {
-          if (activePtrId === null || e.pointerId !== activePtrId) return;
-          if (Math.hypot(e.clientX - startX, e.clientY - startY) > PERSONA_HOLD_MOVE_CANCEL_PX) {
-            clearSlotHold();
-          }
-        }, { passive: true });
-
-        btn.addEventListener('pointerup', (e) => {
-          if (activePtrId !== null && e.pointerId !== activePtrId) return;
-          clearSlotHold();
-        }, { passive: true });
-
-        btn.addEventListener('pointercancel', (e) => {
-          if (activePtrId !== null && e.pointerId !== activePtrId) return;
-          clearSlotHold();
-        }, { passive: true });
-
-        btn.addEventListener('pointerleave', (e) => {
-          if (e.pointerType === 'mouse') clearSlotHold();
-        }, { passive: true });
-
-        btn.addEventListener('contextmenu', (e) => e.preventDefault());
-      }
+        `<span class="persona-picker-meta">${metaHtml}</span>`;
 
       btn.addEventListener('click', (e) => {
-        if (Date.now() < slotSuppressClickUntil) {
+        if (Date.now() < ppSuppressClickUntil) {
           e.preventDefault();
           e.stopPropagation();
           return;
@@ -1185,11 +1210,142 @@
         closePersonaPicker();
       });
 
-      frag.appendChild(btn);
+      ppSlotEls.push(btn);
+      slotFrag.appendChild(btn);
+
+      if (personaPickerCenterRail) {
+        const card = document.createElement('div');
+        card.className = 'pp-center-card';
+        card.dataset.personaIdx = String(idx);
+        card.innerHTML =
+          `<span class="pp-center-name">${escapeHtml(name)}</span>` +
+          `<span class="pp-center-meta">${metaHtml}</span>`;
+        railFrag.appendChild(card);
+      }
     });
 
-    personaPickerList.appendChild(frag);
+    personaPickerList.appendChild(slotFrag);
+    if (personaPickerCenterRail) {
+      personaPickerCenterRail.appendChild(railFrag);
+    }
+    syncPersonaPickerPadding();
+    updatePersonaPickerVisuals();
   }
+
+  function bindPersonaPickerListInteractions() {
+    if (!personaPickerList || personaPickerList._ppInteractionsBound) return;
+    personaPickerList._ppInteractionsBound = true;
+
+    let holdTimer = null;
+    let primeTimer = null;
+    let activePtrId = null;
+    let startX = 0;
+    let startY = 0;
+    let startScrollTop = 0;
+    let startedInCenterBand = false;
+    let pointerMoved = false;
+    let holdFired = false;
+
+    const clearCenterHold = () => {
+      if (holdTimer) {
+        clearTimeout(holdTimer);
+        holdTimer = null;
+      }
+      if (primeTimer) {
+        clearTimeout(primeTimer);
+        primeTimer = null;
+      }
+      if (personaPickerCenterOled) {
+        personaPickerCenterOled.classList.remove('is-hold-priming');
+      }
+    };
+
+    ppCancelCenterHold = () => {
+      clearCenterHold();
+      activePtrId = null;
+      startedInCenterBand = false;
+    };
+
+    personaPickerList.addEventListener('scroll', () => {
+      if (activePtrId !== null && Math.abs(personaPickerList.scrollTop - startScrollTop) > 3) {
+        pointerMoved = true;
+        clearCenterHold();
+      }
+      schedulePersonaPickerVisualSync();
+    }, { passive: true });
+
+    personaPickerList.addEventListener('pointerdown', (e) => {
+      if (state.micState !== 'idle' || !isPersonaPickerOpen()) return;
+      if (e.pointerType === 'mouse' && e.button !== 0) return;
+
+      clearCenterHold();
+      activePtrId = e.pointerId;
+      startX = e.clientX;
+      startY = e.clientY;
+      startScrollTop = personaPickerList.scrollTop;
+      pointerMoved = false;
+      holdFired = false;
+
+      const listRect = personaPickerList.getBoundingClientRect();
+      const centerY = listRect.top + listRect.height / 2;
+      startedInCenterBand = Math.abs(e.clientY - centerY) <= (PP_CENTER_H / 2);
+
+      // Press-and-hold works strictly on the currently SELECTED active persona in the center OLED plaque
+      if (startedInCenterBand && ppCenteredIdx === state.activePersonaIndex) {
+        primeTimer = setTimeout(() => {
+          primeTimer = null;
+          if (activePtrId !== null && !pointerMoved && personaPickerCenterOled) {
+            personaPickerCenterOled.classList.add('is-hold-priming');
+          }
+        }, 90);
+        holdTimer = setTimeout(() => {
+          holdTimer = null;
+          if (activePtrId === null || pointerMoved || state.micState !== 'idle') return;
+          if (ppCenteredIdx !== state.activePersonaIndex) return;
+          holdFired = true;
+          ppSuppressClickUntil = Date.now() + 900;
+          clearCenterHold();
+          activePtrId = null;
+          clearWindowSelection();
+          try { if (navigator.vibrate) navigator.vibrate(10); } catch (_) {}
+          closePersonaPicker();
+          setBottomPanel('persona');
+        }, PERSONA_HOLD_MS);
+      }
+    }, { passive: true });
+
+    personaPickerList.addEventListener('pointermove', (e) => {
+      if (activePtrId === null || e.pointerId !== activePtrId) return;
+      if (Math.hypot(e.clientX - startX, e.clientY - startY) > PERSONA_HOLD_MOVE_CANCEL_PX) {
+        pointerMoved = true;
+        clearCenterHold();
+      }
+    }, { passive: true });
+
+    const finishPointer = (e, allowCenterTap) => {
+      if (activePtrId === null || e.pointerId !== activePtrId) return;
+      const wasCenterTap = allowCenterTap && startedInCenterBand && !pointerMoved && !holdFired;
+      const scrolledDelta = Math.abs(personaPickerList.scrollTop - startScrollTop);
+      clearCenterHold();
+      activePtrId = null;
+      startedInCenterBand = false;
+
+      if (wasCenterTap && scrolledDelta <= 4) {
+        ppSuppressClickUntil = Date.now() + 400;
+        const targetIdx = ppCenteredIdx;
+        if (targetIdx !== state.activePersonaIndex) {
+          selectPersonaByIndex(targetIdx, { source: 'manual' });
+        }
+        closePersonaPicker();
+      }
+    };
+
+    personaPickerList.addEventListener('pointerup', (e) => finishPointer(e, true), { passive: true });
+    personaPickerList.addEventListener('pointercancel', (e) => finishPointer(e, false), { passive: true });
+    personaPickerList.addEventListener('contextmenu', (e) => e.preventDefault());
+  }
+
+  bindPersonaPickerListInteractions();
 
   function openPersonaPicker() {
     if (state.micState !== 'idle' || !personaPickerPanel) return;
@@ -1216,18 +1372,15 @@
     }
     updateScrollBottomBtn();
 
-    const scrollActiveIntoCenter = () => {
+    const snapActiveToCenter = () => {
       if (!personaPickerList) return;
-      const selEl = personaPickerList.querySelector('.persona-picker-slot.is-selected');
-      if (selEl && personaPickerList.scrollHeight > personaPickerList.clientHeight) {
-        const target = selEl.offsetTop - Math.floor((personaPickerList.clientHeight - selEl.offsetHeight) / 2);
-        personaPickerList.scrollTop = Math.max(0, target);
-      } else {
-        personaPickerList.scrollTop = 0;
-      }
+      syncPersonaPickerPadding();
+      const activeIdx = Math.max(0, Math.min(Math.max(0, ppSlotEls.length - 1), Number(state.activePersonaIndex) || 0));
+      personaPickerList.scrollTop = activeIdx * PP_STRIDE;
+      updatePersonaPickerVisuals();
     };
-    scrollActiveIntoCenter();
-    requestAnimationFrame(scrollActiveIntoCenter);
+    snapActiveToCenter();
+    requestAnimationFrame(snapActiveToCenter);
   }
 
   function togglePersonaPicker() {
