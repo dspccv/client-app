@@ -13,6 +13,7 @@
     getTtsTagMode, isVoiceTagPackActive, parseTagPack, formatTagPackForLlm, buildVoiceSnapshot,
     formatUsd3, showToast, formatCompactTimestamp, formatAbsoluteChatDate, getActiveChat,
     createNewChatObject, sortChatsPinnedFirst,
+    rebuildHistoryCatalog, getHistoryCatalog, resolveHistoryHandle, getHistoryHandleById, getFolderPathLabels, formatChatForLlmRead, searchHistoryCatalog,
     stripControlDirectives, extractDialogueOnlySpeech, stripTtsTagsOutsideCode, sanitizeTextForLlmHistory, parseResponseErrorText,
     escapeHtml
   } = core;
@@ -1315,17 +1316,84 @@
     }
   }
 
-  const AI_WORKSPACE_TOOLS = [
+  const AI_HISTORY_READ_TOOLS = [
+    {
+      type: 'function',
+      function: {
+        name: 'get_history_catalog',
+        description: 'Return the user chat & folder history tree (DFS indented) with ephemeral handles (F# folders, C# chats), ACTIVE flag, pin, color, and message counts. Visually hidden items appear normally under their real names.',
+        parameters: {
+          type: 'object',
+          properties: {
+            folder: { type: 'string', description: 'Optional folder handle (e.g. "F2" or "root") to list all items inside a specific folder.' },
+            full: { type: 'boolean', description: 'Optional: set true to force full listing when catalog is compacted (>140 items).' }
+          }
+        }
+      }
+    },
+    {
+      type: 'function',
+      function: {
+        name: 'read_chat',
+        description: 'Read messages and Note Mode cards from a specific chat by handle (e.g. "C3") obtained from get_history_catalog or search_history.',
+        parameters: {
+          type: 'object',
+          properties: {
+            chat: { type: 'string', description: 'Chat handle (e.g. "C3").' },
+            limit: { type: 'integer', description: 'Max messages to return (default 24, max 80).' },
+            offset: { type: 'integer', description: 'Number of messages to skip from start or end (default 0).' },
+            from_end: { type: 'boolean', description: 'If true (default), read the most recent messages; if false, read from the beginning.' }
+          },
+          required: ['chat']
+        }
+      }
+    },
+    {
+      type: 'function',
+      function: {
+        name: 'search_history',
+        description: 'Search folders, chat titles, and message text across history. Returns matching handles and snippets.',
+        parameters: {
+          type: 'object',
+          properties: {
+            query: { type: 'string', description: 'Search keyword or phrase.' },
+            include_messages: { type: 'boolean', description: 'Search inside message text as well as titles/folders (default true).' },
+            max_results: { type: 'integer', description: 'Max matches per category (default 20, max 50).' }
+          },
+          required: ['query']
+        }
+      }
+    }
+  ];
+
+  const AI_HISTORY_WRITE_TOOLS = [
+    {
+      type: 'function',
+      function: {
+        name: 'append_chat_note',
+        description: 'Append a Note Mode card (summary, comment, or note) to an existing chat by handle (e.g. "C4"). Preferred over create_chat when adding to an existing chat.',
+        parameters: {
+          type: 'object',
+          properties: {
+            chat: { type: 'string', description: 'Target chat handle (e.g. "C4").' },
+            content: { type: 'string', description: 'Clean Markdown note/summary text to append.' }
+          },
+          required: ['chat', 'content']
+        }
+      }
+    },
     {
       type: 'function',
       function: {
         name: 'create_chat',
-        description: 'Create a new chat only when explicitly asked to save/move/extract a post, text, OCR, summary, several posts, or the whole chat into a separate chat.',
+        description: 'Create a new chat when explicitly asked to save/move/extract a post, text, OCR, summary, several posts, or the whole chat into a new chat.',
         parameters: {
           type: 'object',
           properties: {
             title: { type: 'string', description: 'Short title; fix typos/STT errors.' },
-            content: { type: 'string', description: 'Clean Markdown text when saving a single post, note, OCR, or summary; saved as the opening assistant post preserving formatting.' },
+            folder: { type: 'string', description: 'Optional target folder handle (e.g. "F2" or "root").' },
+            content: { type: 'string', description: 'Clean Markdown text when saving a single post, note, OCR, or summary.' },
+            as_note: { type: 'boolean', description: 'If true, save content as a Note Mode card instead of an assistant post.' },
             messages: {
               type: 'array',
               description: 'Ordered messages when saving multiple posts or selected dialogue turns; strictly preserve original user/assistant roles.',
@@ -1340,15 +1408,42 @@
             },
             copy_current_chat: { type: 'boolean', description: 'Set true ONLY when asked to save/copy the entire current chat verbatim with original roles and formatting.' },
             pinned: { type: 'boolean', description: 'Pin chat if requested.' },
-            color: { type: 'string', description: 'Badge color if requested.' },
-            folder_path: { type: 'string', description: 'Folder path if requested.' },
-            reply: { type: 'string', description: '1-sentence confirmation in active persona tone.' }
+            color: { type: 'string', description: 'Badge color hex or CSS color if requested.' },
+            folder_path: { type: 'string', description: 'Optional fallback folder name/path if handle was not fetched.' },
+            reply: { type: 'string', description: 'Optional 1-sentence fallback confirmation in active persona tone.' }
           },
           required: ['title']
         }
       }
     }
   ];
+
+  function getHistoryToolsForAccess(accessLevel) {
+    if (state.globalHistoryAccess === false) return [];
+    if (accessLevel === 'read_write') return AI_HISTORY_READ_TOOLS.concat(AI_HISTORY_WRITE_TOOLS);
+    if (accessLevel === 'read') return AI_HISTORY_READ_TOOLS.slice();
+    return [];
+  }
+
+  function isHistoryReadToolName(name) {
+    return name === 'get_history_catalog' || name === 'read_chat' || name === 'search_history';
+  }
+
+  function isHistoryWriteToolName(name) {
+    return name === 'create_chat' || name === 'append_chat_note';
+  }
+
+  function getToolLiveStatusLabel(callsList) {
+    if (!Array.isArray(callsList) || callsList.length === 0) return 'Working…';
+    const names = callsList.map((tc) => tc && tc.name).filter(Boolean);
+    if (names.includes('read_lore_nodes')) return 'Reading knowledge…';
+    if (names.includes('get_history_catalog')) return 'Checking chat history…';
+    if (names.includes('search_history')) return 'Searching history…';
+    if (names.includes('read_chat')) return 'Reading chat…';
+    if (names.includes('append_chat_note')) return 'Saving note…';
+    if (names.includes('create_chat')) return 'Creating chat…';
+    return 'Working…';
+  }
 
   function getAiHistoryAccessLevel() {
     if (state.globalHistoryAccess === false) return 'off';
@@ -1882,9 +1977,9 @@
     ];
 
     if (historyAccess === 'read_write') {
-      lines.push('2. History: READ_WRITE. On explicit request to save/extract into a new chat, call create_chat (clean title, 1-sentence reply): use content for a single post/summary/OCR (saved as opening assistant post with Markdown), messages[] for several posts (never alter original user/assistant roles), or copy_current_chat=true for the whole chat.');
+      lines.push('2. History: READ_WRITE. When user mentions other chats/folders or asks to inspect, search, save, or append notes: call get_history_catalog first (DFS tree with ephemeral handles F#/C#, ACTIVE flag, pin/color; visually hidden items appear normally) or search_history / read_chat. Fuzzy-match approximate folder/chat names and mention naturally in your reply which one you used. Use append_chat_note(chat, content) to add a summary/note to an existing chat, or create_chat(title, folder?, content/messages/copy_current_chat, pinned?, color?, as_note?) for a new chat. Handles re-index after create/delete—use returned handles or re-fetch catalog. Never mention internal handles (F#/C#) or tool names to the user.');
     } else if (historyAccess === 'read') {
-      lines.push('2. History: READ_ONLY. Refuse chat/folder edits and tell user to enable Write and read in Persona Settings.');
+      lines.push('2. History: READ_ONLY. Call get_history_catalog, search_history, or read_chat when user asks about other chats/folders (handles F#/C#, flags ACTIVE/pin/color; visually hidden items appear normally). Refuse chat/folder edits or note writes and tell user to enable Write and read in Persona Settings. Never mention internal handles (F#/C#) or tool names to the user.');
     } else if (state.globalHistoryAccess === false) {
       lines.push('2. History: OFF (disabled globally in Settings -> Privacy). Refuse all chat history and folder access and tell user to enable LLM History Access in Settings -> Privacy.');
     } else {
@@ -2049,8 +2144,14 @@
     while ((mm = msgPairRe.exec(s)) !== null) {
       messages.push({ role: mm[1], content: decodeJsonEscaped(mm[2]) });
     }
-    if (title || content || copyCurrentChat || messages.length > 0) {
+    const chatRef = extractJsonStrField('chat');
+    const folderRef = extractJsonStrField('folder');
+    const queryStr = extractJsonStrField('query');
+    if (title || content || copyCurrentChat || messages.length > 0 || chatRef || folderRef || queryStr) {
       const out = { title, content, reply };
+      if (chatRef) out.chat = chatRef;
+      if (folderRef) out.folder = folderRef;
+      if (queryStr) out.query = queryStr;
       if (copyCurrentChat) out.copy_current_chat = true;
       if (messages.length > 0) out.messages = messages;
       return out;
@@ -2147,25 +2248,208 @@
     return cloned;
   }
 
-  function executeWorkspaceToolCall(tc, sourceChat = null, sourceExcludeMsgId = null, capturedModelLabel = '') {
+  function resolveFolderByFallbackPath(rawPath) {
+    const clean = String(rawPath || '').trim().toLowerCase();
+    if (!clean || clean === 'root' || clean === '/') return null;
+    const folders = Array.isArray(state.folders) ? state.folders : [];
+    const exactPath = folders.find((f) => f && f.id && getFolderPathLabels(f.id).toLowerCase() === clean);
+    if (exactPath) return exactPath.id;
+    const exactName = folders.find((f) => f && f.id && String(f.name || '').trim().toLowerCase() === clean);
+    if (exactName) return exactName.id;
+    return null;
+  }
+
+  function preResolveBatchHandles(callsList) {
+    const resolvedByIdx = new Map();
+    if (!Array.isArray(callsList) || callsList.length === 0) return resolvedByIdx;
+
+    for (let i = 0; i < callsList.length; i++) {
+      const tc = callsList[i];
+      if (!tc || !tc.name) continue;
+      const args = parseToolArgumentsSafe(tc.arguments) || {};
+      const entry = {};
+
+      if (typeof args.chat === 'string' && args.chat.trim()) {
+        const resChat = resolveHistoryHandle(args.chat, 'chat');
+        entry.chatResolved = resChat || null;
+      }
+      if (typeof args.folder === 'string' && args.folder.trim()) {
+        const resFolder = resolveHistoryHandle(args.folder, 'folder');
+        entry.folderResolved = resFolder || null;
+      }
+      resolvedByIdx.set(i, entry);
+    }
+    return resolvedByIdx;
+  }
+
+  function executeHistoryReadToolCall(tc, preResolved = null, effHistoryAccess = null) {
     const fnName = tc && tc.name ? String(tc.name).trim() : '';
-    if (fnName !== 'create_chat') {
-      return { ok: false, message: `Unknown command: ${fnName || 'tool'}` };
+    const access = effHistoryAccess || getAiHistoryAccessLevel();
+    if (state.globalHistoryAccess === false || (access !== 'read' && access !== 'read_write')) {
+      return {
+        ok: false,
+        denied: true,
+        error: state.globalHistoryAccess === false
+          ? 'LLM History Access is disabled globally in Settings -> Privacy.'
+          : 'History access is disabled for this persona in Persona Settings.'
+      };
     }
 
-    if (!canAiWriteHistory()) {
+    const args = parseToolArgumentsSafe(tc.arguments) || {};
+
+    if (fnName === 'get_history_catalog') {
+      const folderArg = preResolved && preResolved.folderResolved
+        ? (preResolved.folderResolved.kind === 'root' ? 'root' : preResolved.folderResolved.id)
+        : (typeof args.folder === 'string' && args.folder.trim() ? args.folder.trim() : null);
+      const res = getHistoryCatalog({
+        folder: folderArg,
+        full: Boolean(args.full)
+      });
+      if (!res || !res.ok) {
+        return { ok: false, error: (res && res.error) || 'Failed to read history catalog.' };
+      }
+      return {
+        ok: true,
+        version: res.version,
+        folderCount: res.folderCount,
+        chatCount: res.chatCount,
+        activeHandle: res.activeHandle,
+        compacted: Boolean(res.compacted),
+        catalog: res.text
+      };
+    }
+
+    if (fnName === 'read_chat') {
+      const rawChatRef = typeof args.chat === 'string' ? args.chat.trim() : '';
+      const resolved = (preResolved && preResolved.chatResolved)
+        ? preResolved.chatResolved
+        : resolveHistoryHandle(rawChatRef, 'chat');
+      if (!resolved || resolved.kind !== 'chat' || !resolved.item) {
+        return { ok: false, error: `Chat not found: ${rawChatRef || '(empty)'}. Call get_history_catalog to refresh handles.` };
+      }
+      const formatted = formatChatForLlmRead(resolved.item, {
+        limit: args.limit,
+        offset: args.offset,
+        fromEnd: args.from_end !== false
+      });
+      return {
+        ok: true,
+        handle: resolved.handle,
+        title: resolved.item.title || 'New Chat',
+        content: formatted
+      };
+    }
+
+    if (fnName === 'search_history') {
+      const q = typeof args.query === 'string' ? args.query.trim() : '';
+      const res = searchHistoryCatalog(q, {
+        includeMessages: args.include_messages !== false,
+        maxResults: args.max_results
+      });
+      if (!res || !res.ok) {
+        return { ok: false, error: (res && res.error) || 'Search failed.' };
+      }
+      return {
+        ok: true,
+        version: res.version,
+        results: res.text
+      };
+    }
+
+    return { ok: false, error: `Unknown history read tool: ${fnName}` };
+  }
+
+  function executeWorkspaceToolCall(tc, sourceChat = null, sourceExcludeMsgId = null, capturedModelLabel = '', opts = null) {
+    const fnName = tc && tc.name ? String(tc.name).trim() : '';
+    const o = opts && typeof opts === 'object' ? opts : {};
+    const access = o.effHistoryAccess || getAiHistoryAccessLevel();
+    const canWrite = state.globalHistoryAccess !== false && access === 'read_write';
+
+    if (!canWrite) {
       return {
         ok: false,
         denied: true,
         message: state.globalHistoryAccess === false
-          ? 'No permission to access or create chats — LLM History Access is disabled globally in Settings → Privacy.'
-          : 'No permission to create chats — enable Write and read chat history access in Persona Settings.'
+          ? 'No permission to modify chat history — LLM History Access is disabled globally in Settings -> Privacy.'
+          : 'No permission to modify chat history — enable Write and read chat history access in Persona Settings.'
       };
     }
 
     const args = parseToolArgumentsSafe(tc.arguments);
     if (!args) {
-      return { ok: false, message: 'Failed to parse chat creation parameters.' };
+      return { ok: false, message: 'Failed to parse tool parameters.' };
+    }
+
+    const preResolved = o.preResolved || null;
+
+    if (fnName === 'append_chat_note') {
+      const rawChatRef = typeof args.chat === 'string' ? args.chat.trim() : '';
+      const resolved = (preResolved && preResolved.chatResolved)
+        ? preResolved.chatResolved
+        : resolveHistoryHandle(rawChatRef, 'chat');
+      if (!resolved || resolved.kind !== 'chat' || !resolved.item) {
+        return {
+          ok: false,
+          message: `Target chat not found: ${rawChatRef || '(empty)'}. Call get_history_catalog to get current handles.`
+        };
+      }
+
+      const targetChat = state.chats.find((c) => c && c.id === resolved.id) || resolved.item;
+      const cleanNote = stripAttControlTags(sanitizeTextForLlmHistory(String(args.content || '')), false).trim();
+      if (!cleanNote) {
+        return { ok: false, message: 'Empty note content — nothing was appended.' };
+      }
+
+      const now = new Date();
+      const ts = now.getTime();
+      const noteMsg = {
+        id: `u-${ts}-${Math.floor(Math.random() * 1000)}`,
+        role: 'user',
+        kind: 'note',
+        timestamp: formatCompactTimestamp(now),
+        createdAt: ts,
+        collapsed: false,
+        text: cleanNote
+      };
+
+      if (!Array.isArray(targetChat.messages)) targetChat.messages = [];
+      targetChat.messages.push(noteMsg);
+      targetChat.date = formatAbsoluteChatDate(now);
+      targetChat.updatedAt = ts;
+      persistChat(targetChat);
+
+      const catInfo = rebuildHistoryCatalog();
+      const newHandle = getHistoryHandleById(targetChat.id, 'chat') || resolved.handle;
+      const folderPathStr = getFolderPathLabels(targetChat.folderId);
+
+      if (APP.history && typeof APP.history.renderChatList === 'function') {
+        APP.history.renderChatList();
+      }
+      if (targetChat.id === state.activeChatId && APP.feed && typeof APP.feed.render === 'function') {
+        APP.feed.render(false);
+      }
+      if (APP.feed && typeof APP.feed.isPreviewOpen === 'function' && APP.feed.isPreviewOpen() &&
+          typeof APP.feed.getPreviewChatId === 'function' && APP.feed.getPreviewChatId() === targetChat.id &&
+          typeof APP.feed.refreshPreview === 'function') {
+        APP.feed.refreshPreview();
+      }
+      showToast(`Note added: ${targetChat.title || 'Chat'}`);
+
+      return {
+        ok: true,
+        mutated: true,
+        chatId: targetChat.id,
+        handle: newHandle,
+        title: targetChat.title || 'New Chat',
+        folder: folderPathStr,
+        messageCount: targetChat.messages.length,
+        catalogVersion: catInfo.version,
+        reply: `Added note to "${targetChat.title || 'New Chat'}" (${folderPathStr}).`
+      };
+    }
+
+    if (fnName !== 'create_chat') {
+      return { ok: false, message: `Unknown command: ${fnName || 'tool'}` };
     }
 
     const rawTitle = String(args.title || '').replace(/[\r\n]+/g, ' ').replace(/\s+/g, ' ').trim();
@@ -2193,12 +2477,40 @@
     }
 
     if (builtMessages.length === 0 && typeof args.content === 'string' && args.content.trim()) {
-      const singlePost = buildSavedChatMessage('assistant', args.content, modelLabel, now, 0, baseTs);
-      if (singlePost) builtMessages.push(singlePost);
+      if (args.as_note === true) {
+        const cleanNote = stripAttControlTags(sanitizeTextForLlmHistory(args.content), false).trim();
+        if (cleanNote) {
+          builtMessages.push({
+            id: `u-${baseTs}-${Math.floor(Math.random() * 1000)}`,
+            role: 'user',
+            kind: 'note',
+            timestamp: formatCompactTimestamp(now),
+            createdAt: baseTs,
+            collapsed: false,
+            text: cleanNote
+          });
+        }
+      } else {
+        const singlePost = buildSavedChatMessage('assistant', args.content, modelLabel, now, 0, baseTs);
+        if (singlePost) builtMessages.push(singlePost);
+      }
     }
 
     if (builtMessages.length === 0) {
       return { ok: false, message: 'Empty content — chat was not created.' };
+    }
+
+    let targetFolderId = null;
+    if (preResolved && preResolved.folderResolved) {
+      targetFolderId = preResolved.folderResolved.kind === 'folder' ? preResolved.folderResolved.id : null;
+    } else if (typeof args.folder === 'string' && args.folder.trim()) {
+      const resFolder = resolveHistoryHandle(args.folder, 'folder');
+      if (!resFolder) {
+        return { ok: false, message: `Folder not found: ${args.folder.trim()}. Call get_history_catalog to get valid folder handles.` };
+      }
+      targetFolderId = resFolder.kind === 'folder' ? resFolder.id : null;
+    } else if (typeof args.folder_path === 'string' && args.folder_path.trim()) {
+      targetFolderId = resolveFolderByFallbackPath(args.folder_path);
     }
 
     const dateLabel = formatAbsoluteChatDate(now);
@@ -2210,8 +2522,8 @@
       date: dateLabel,
       pinned: Boolean(args.pinned),
       color: cleanColor,
-      folderId: null,
-      meta: folderPath ? { requestedFolderPath: folderPath } : undefined,
+      folderId: targetFolderId,
+      meta: (!targetFolderId && folderPath) ? { requestedFolderPath: folderPath } : undefined,
       messages: builtMessages
     });
 
@@ -2219,6 +2531,11 @@
     sortChatsPinnedFirst();
     persistChat(newChat);
     persistSettings(true);
+
+    const catInfo = rebuildHistoryCatalog();
+    const newHandle = getHistoryHandleById(newChat.id, 'chat') || newChat.id;
+    const folderLabel = getFolderPathLabels(targetFolderId);
+
     if (APP.history && typeof APP.history.renderChatList === 'function') {
       APP.history.renderChatList();
     }
@@ -2227,9 +2544,14 @@
     const modelReply = typeof args.reply === 'string' ? stripAttControlTags(args.reply, false).trim() : '';
     return {
       ok: true,
+      mutated: true,
       chatId: newChat.id,
+      handle: newHandle,
+      folder: folderLabel,
+      catalogVersion: catInfo.version,
+      reindexed: true,
       title: cleanTitle,
-      reply: modelReply || `Created chat "${cleanTitle}".`
+      reply: modelReply || `Created chat "${cleanTitle}" (${folderLabel}).`
     };
   }
 
@@ -3387,7 +3709,7 @@
       ? getEffectiveHistoryAccessForPersona(handoffOpts.targetPersona)
       : getAiHistoryAccessLevel();
     const modelSupportsTools = !curModel || curModel.supportsTools !== false;
-    const useWorkspaceTools = state.globalHistoryAccess !== false && effHistoryAccessForTurn === 'read_write' && modelSupportsTools;
+    const historyToolDefs = modelSupportsTools ? getHistoryToolsForAccess(effHistoryAccessForTurn) : [];
 
     // Enforce client-side 5-min attachment TTL BEFORE summary & outgoing request assembly
     const turnPlan = prepareAttachmentsForTurn(chat, aiId, Date.now());
@@ -3424,7 +3746,7 @@
 
     const useLoreTool = Boolean(loreToolDef);
     const combinedTools = [];
-    if (useWorkspaceTools) combinedTools.push(...AI_WORKSPACE_TOOLS);
+    if (historyToolDefs.length > 0) combinedTools.push(...historyToolDefs);
     if (useLoreTool) combinedTools.push(loreToolDef);
     const useAnyTools = combinedTools.length > 0;
 
@@ -3583,24 +3905,31 @@
       .map((k) => toolCallsByIdx[k])
       .filter((tc) => tc && tc.name);
 
+    let anyWriteToolExecuted = false;
+
     const finalizeResponseWithTools = (callsList) => {
       applyVoiceDirectiveIfPresent(rawAssistantText);
       const rawClean = stripControlDirectives(stripAttControlTags(rawAssistantText, false), false);
       const cleanVisible = activeSpeechMode === 'dialogue_only'
         ? extractDialogueOnlySpeech(rawClean, { streaming: false })
         : rawClean;
-      const workspaceCalls = (Array.isArray(callsList) ? callsList : collectSortedToolCalls())
-        .filter((tc) => tc && tc.name !== 'read_lore_nodes');
+      const trailingWriteCalls = (Array.isArray(callsList) ? callsList : collectSortedToolCalls())
+        .filter((tc) => tc && isHistoryWriteToolName(tc.name));
 
-      if (workspaceCalls.length === 0) {
-        return { text: cleanVisible, rawTextForTts: rawClean, usedToolCalls: false };
+      if (trailingWriteCalls.length === 0) {
+        return { text: cleanVisible, rawTextForTts: rawClean, usedToolCalls: anyWriteToolExecuted };
       }
 
+      const batchResolved = preResolveBatchHandles(trailingWriteCalls);
       const toolReplies = [];
-      workspaceCalls.forEach((tc) => {
-        const res = executeWorkspaceToolCall(tc, chat, aiId, capturedModelLabel);
-        if (res && res.ok && res.reply) {
-          toolReplies.push(res.reply);
+      trailingWriteCalls.forEach((tc, idx) => {
+        const res = executeWorkspaceToolCall(tc, chat, aiId, capturedModelLabel, {
+          effHistoryAccess: effHistoryAccessForTurn,
+          preResolved: batchResolved.get(idx) || null
+        });
+        if (res && res.ok) {
+          anyWriteToolExecuted = true;
+          if (res.reply) toolReplies.push(res.reply);
         } else if (res && res.message) {
           toolReplies.push(res.message);
         }
@@ -3626,10 +3955,11 @@
       }
     };
 
-    const MAX_LORE_TOOL_ROUNDS = 2;
+    const MAX_TOOL_ROUNDS = 5;
+    const executedReadToolSigs = new Set();
 
     try {
-      for (let loreRound = 0; loreRound <= MAX_LORE_TOOL_ROUNDS; loreRound++) {
+      for (let toolRound = 0; toolRound <= MAX_TOOL_ROUNDS; toolRound++) {
         toolCallsByIdx = Object.create(null);
         reasoningBuffer = '';
         let roundUsage = null;
@@ -3650,7 +3980,7 @@
           if (state.generatingMsgId !== aiId) return;
 
           // Safe auto-fallback if a specific model/endpoint rejects explicit cache_control blocks
-          if (loreRound === 0 && usePromptCaching && isCacheControlRejectionError(resp.status, detail)) {
+          if (toolRound === 0 && usePromptCaching && isCacheControlRejectionError(resp.status, detail)) {
             saveModelCapsOverride(capturedModelId, { supportsPromptCaching: false });
             requestBody.messages = buildChatRequestMessages(
               chat,
@@ -3705,7 +4035,7 @@
         }
 
         // Release temporary base64 attachment buffers from RAM right after response headers arrive when no tool round-trip is possible
-        if (!useLoreTool || loreRound >= MAX_LORE_TOOL_ROUNDS) {
+        if (!useAnyTools || toolRound >= MAX_TOOL_ROUNDS) {
           clearResolvedAttachments(resolvedAttMap, requestBody);
         }
 
@@ -3766,9 +4096,8 @@
             if (Array.isArray(delta.tool_calls) && delta.tool_calls.length > 0) {
               mergeIncomingToolCalls(delta.tool_calls);
               const callsSoFar = collectSortedToolCalls();
-              const readingLore = callsSoFar.some((tc) => tc.name === 'read_lore_nodes');
               if (!aiMsg.plainText && aiMsg.images.length === 0) {
-                aiMsg.liveThinking = readingLore ? 'Reading knowledge…' : 'Creating chat…';
+                aiMsg.liveThinking = getToolLiveStatusLabel(callsSoFar);
                 APP.feed.scheduleStreamUpdate(aiMsg);
               }
             }
@@ -3840,16 +4169,11 @@
           finalUsage = addRoundUsage(finalUsage, roundUsage);
         }
 
-        // Circuit 2: execute read_lore_nodes tool calls and run a follow-up completion round with the retrieved nodes
+        // Execute multi-round tool calls (lore + history read/write) on ephemeral requestBody.messages only
         const allRoundCalls = collectSortedToolCalls();
-        const loreCalls = !streamError && useLoreTool && loreRound < MAX_LORE_TOOL_ROUNDS
-          ? allRoundCalls.filter((tc) => tc.name === 'read_lore_nodes')
-          : [];
-
-        if (loreCalls.length > 0 && APP.lore && typeof APP.lore.executeReadLoreTool === 'function') {
+        if (!streamError && useAnyTools && allRoundCalls.length > 0 && toolRound < MAX_TOOL_ROUNDS) {
           if (roundPushedTts && ttsStreamingStarted && !ttsStreamFinalized && APP.tts) {
-            // Reset TTS stream cleanly if the model spoke filler text before calling read_lore_nodes
-            finalizeTtsStreamAbort('lore_tool_round');
+            finalizeTtsStreamAbort('tool_round');
             ttsStreamFinalized = false;
             ttsStreamingStarted = Boolean(APP.tts.beginStream(aiId, {
               snapshot: activeVoiceSnapshot,
@@ -3858,8 +4182,9 @@
             }));
           }
 
+          const batchResolved = preResolveBatchHandles(allRoundCalls);
           const assistantToolCallsPayload = allRoundCalls.map((tc, idx) => ({
-            id: tc.id || `call_lore_${loreRound}_${idx}`,
+            id: tc.id || `call_tool_${toolRound}_${idx}`,
             type: 'function',
             function: {
               name: tc.name,
@@ -3876,39 +4201,56 @@
           for (let ci = 0; ci < allRoundCalls.length; ci++) {
             const tc = allRoundCalls[ci];
             const callId = assistantToolCallsPayload[ci].id;
-            if (tc.name === 'read_lore_nodes') {
-              const resultJson = APP.lore.executeReadLoreTool(tc.arguments, effectivePersona, activeLoreTree, chat.id);
-              requestBody.messages.push({
-                role: 'tool',
-                tool_call_id: callId,
-                name: 'read_lore_nodes',
-                content: resultJson
+            const callName = tc.name;
+            let resultStr = '';
+
+            if (callName === 'read_lore_nodes' && APP.lore && typeof APP.lore.executeReadLoreTool === 'function') {
+              resultStr = APP.lore.executeReadLoreTool(tc.arguments, effectivePersona, activeLoreTree, chat.id);
+            } else if (isHistoryReadToolName(callName)) {
+              const normArgs = parseToolArgumentsSafe(tc.arguments) || {};
+              const sig = `${callName}:${JSON.stringify(normArgs)}`;
+              if (executedReadToolSigs.has(sig)) {
+                resultStr = JSON.stringify({
+                  ok: true,
+                  duplicate: true,
+                  note: 'Already retrieved in this turn with no tree changes; use the previous result above.'
+                });
+              } else {
+                executedReadToolSigs.add(sig);
+                const readRes = executeHistoryReadToolCall(tc, batchResolved.get(ci) || null, effHistoryAccessForTurn);
+                resultStr = JSON.stringify(readRes || { ok: false, error: 'Read failed' });
+              }
+            } else if (isHistoryWriteToolName(callName)) {
+              const wsRes = executeWorkspaceToolCall(tc, chat, aiId, capturedModelLabel, {
+                effHistoryAccess: effHistoryAccessForTurn,
+                preResolved: batchResolved.get(ci) || null
               });
+              if (wsRes && wsRes.ok) {
+                anyWriteToolExecuted = true;
+                executedReadToolSigs.clear();
+              }
+              resultStr = JSON.stringify(wsRes || { ok: false });
             } else {
-              const wsRes = executeWorkspaceToolCall(tc, chat, aiId, capturedModelLabel);
-              requestBody.messages.push({
-                role: 'tool',
-                tool_call_id: callId,
-                name: tc.name,
-                content: JSON.stringify(wsRes || { ok: false })
-              });
+              resultStr = JSON.stringify({ ok: false, error: `Unknown tool: ${callName}` });
             }
+
+            requestBody.messages.push({
+              role: 'tool',
+              tool_call_id: callId,
+              name: callName,
+              content: resultStr
+            });
           }
 
-          // On the final allowed round, remove read_lore_nodes so the model is guaranteed to emit a final response
-          if (loreRound + 1 >= MAX_LORE_TOOL_ROUNDS && Array.isArray(requestBody.tools)) {
-            const remainingTools = requestBody.tools.filter((t) => !(t && t.function && t.function.name === 'read_lore_nodes'));
-            if (remainingTools.length > 0) {
-              requestBody.tools = remainingTools;
-            } else {
-              delete requestBody.tools;
-              delete requestBody.tool_choice;
-            }
+          // On the final allowed round, strip tools so the model is guaranteed to emit a final response
+          if (toolRound + 1 >= MAX_TOOL_ROUNDS) {
+            delete requestBody.tools;
+            delete requestBody.tool_choice;
           }
 
           aiMsg.plainText = '';
           aiMsg.streaming = false;
-          aiMsg.liveThinking = 'Reading knowledge…';
+          aiMsg.liveThinking = getToolLiveStatusLabel(allRoundCalls);
           APP.feed.scheduleStreamUpdate(aiMsg);
           continue;
         }

@@ -1700,6 +1700,7 @@
 
   async function idbDeleteMany(storeName, keys) {
     if (!keys || keys.length === 0) return true;
+    if (storeName === 'chats') invalidateHistoryCatalog();
     try {
       const db = await openDB();
       return await new Promise((resolve, reject) => {
@@ -1715,6 +1716,7 @@
   }
 
   async function idbClear(storeName) {
+    if (storeName === 'chats' || storeName === 'kv') invalidateHistoryCatalog();
     try {
       const db = await openDB();
       return await new Promise((resolve, reject) => {
@@ -2169,6 +2171,7 @@
 
   function persistChat(chat) {
     if (!chat || !chat.id) return;
+    invalidateHistoryCatalog();
     idbPut('chats', sanitizeChatForDB(chat));
   }
 
@@ -2197,6 +2200,7 @@
   }
 
   function persistFolders() {
+    invalidateHistoryCatalog();
     const clean = (Array.isArray(state.folders) ? state.folders : [])
       .map(sanitizeFolderForDB)
       .filter(Boolean);
@@ -2938,7 +2942,562 @@
 
     if (foldersDirty) {
       persistFolders();
+    } else {
+      invalidateHistoryCatalog();
     }
+  }
+
+  /* =========================================================================
+     LLM HISTORY CATALOG & EPHEMERAL HANDLE INDEX (DFS, COLOR & PIN, NO HIDDEN FILTER)
+     - Visual hidden curtain is intentionally ignored here: all folders/chats are visible
+     - Sequential ephemeral handles F1..Fn / C1..Cm rebuild cleanly on any tree mutation
+     ========================================================================= */
+  const HISTORY_CATALOG_FULL_LIMIT = 140;
+  const historyCatalogCache = {
+    dirty: true,
+    version: 0,
+    activeChatId: null,
+    folderCount: 0,
+    chatCount: 0,
+    activeHandle: null,
+    handleToEntry: new Map(),
+    idToHandle: new Map(),
+    folderChildren: new Map(),
+    folderMap: new Map(),
+    chatMap: new Map(),
+    fullText: ''
+  };
+
+  function invalidateHistoryCatalog() {
+    if (typeof historyCatalogCache === 'object' && historyCatalogCache) {
+      historyCatalogCache.dirty = true;
+    }
+  }
+
+  function sanitizeCatalogLabel(raw, fallback) {
+    const s = String(raw || '').replace(/[\r\n\t]+/g, ' ').replace(/\s{2,}/g, ' ').trim();
+    return s || fallback;
+  }
+
+  function getFolderPathLabels(folderId) {
+    if (!folderId) return 'Root';
+    const fMap = new Map();
+    const folders = Array.isArray(state.folders) ? state.folders : [];
+    for (let i = 0; i < folders.length; i++) {
+      const f = folders[i];
+      if (f && f.id) fMap.set(f.id, f);
+    }
+    const parts = [];
+    const visited = new Set();
+    let cur = folderId;
+    while (cur && !visited.has(cur)) {
+      visited.add(cur);
+      const node = fMap.get(cur);
+      if (!node) break;
+      parts.unshift(sanitizeCatalogLabel(node.name, 'Untitled Folder'));
+      cur = node.parentId || null;
+    }
+    return parts.length > 0 ? parts.join(' / ') : 'Root';
+  }
+
+  function formatCatalogFolderFlags(folder, extraCountText) {
+    const flags = [];
+    if (folder.pinned) flags.push('pin');
+    if (folder.color) flags.push(`color:${folder.color}`);
+    if (extraCountText) flags.push(extraCountText);
+    return flags.length > 0 ? ` (${flags.join(', ')})` : '';
+  }
+
+  function formatCatalogChatFlags(chat, isActive) {
+    const flags = [];
+    if (isActive) flags.push('ACTIVE');
+    if (chat.pinned) flags.push('pin');
+    if (chat.color) flags.push(`color:${chat.color}`);
+    const msgCount = Array.isArray(chat.messages) ? chat.messages.length : 0;
+    flags.push(`${msgCount}m`);
+    return ` (${flags.join(', ')})`;
+  }
+
+  function compareTreeSiblings(a, b) {
+    const aPin = Boolean(a.item && a.item.pinned);
+    const bPin = Boolean(b.item && b.item.pinned);
+    if (aPin !== bPin) return aPin ? -1 : 1;
+    const aOrd = Number(a.item && a.item.order);
+    const bOrd = Number(b.item && b.item.order);
+    const ao = Number.isFinite(aOrd) ? aOrd : 0;
+    const bo = Number.isFinite(bOrd) ? bOrd : 0;
+    if (ao !== bo) return ao - bo;
+    return String(a.id || '').localeCompare(String(b.id || ''));
+  }
+
+  function buildHistoryCatalogGraph() {
+    const folders = Array.isArray(state.folders) ? state.folders : [];
+    const chats = Array.isArray(state.chats) ? state.chats : [];
+    const folderMap = new Map();
+    const chatMap = new Map();
+    const childrenByParent = new Map();
+
+    const addChild = (pid, entry) => {
+      const key = pid || null;
+      if (!childrenByParent.has(key)) childrenByParent.set(key, []);
+      childrenByParent.get(key).push(entry);
+    };
+
+    for (let i = 0; i < folders.length; i++) {
+      const f = folders[i];
+      if (!f || !f.id || folderMap.has(f.id)) continue;
+      folderMap.set(f.id, f);
+    }
+
+    folderMap.forEach((f, fid) => {
+      let pid = (typeof f.parentId === 'string' && folderMap.has(f.parentId)) ? f.parentId : null;
+      if (pid) {
+        const seen = new Set([fid]);
+        let cur = pid;
+        while (cur) {
+          if (seen.has(cur)) {
+            pid = null;
+            break;
+          }
+          seen.add(cur);
+          const parent = folderMap.get(cur);
+          cur = parent && parent.parentId && folderMap.has(parent.parentId) ? parent.parentId : null;
+        }
+      }
+      addChild(pid, { kind: 'folder', id: fid, item: f });
+    });
+
+    for (let i = 0; i < chats.length; i++) {
+      const c = chats[i];
+      if (!c || !c.id || chatMap.has(c.id)) continue;
+      chatMap.set(c.id, c);
+      const pid = (typeof c.folderId === 'string' && folderMap.has(c.folderId)) ? c.folderId : null;
+      addChild(pid, { kind: 'chat', id: c.id, item: c });
+    }
+
+    childrenByParent.forEach((arr) => arr.sort(compareTreeSiblings));
+
+    const handleToEntry = new Map();
+    const idToHandle = new Map();
+    let fSeq = 0;
+    let cSeq = 0;
+    let activeHandle = null;
+    const visitedFolders = new Set();
+
+    const assignDfs = (pid) => {
+      const kids = childrenByParent.get(pid) || [];
+      for (let i = 0; i < kids.length; i++) {
+        const k = kids[i];
+        if (k.kind === 'folder') {
+          if (visitedFolders.has(k.id)) continue;
+          visitedFolders.add(k.id);
+          fSeq += 1;
+          const h = `F${fSeq}`;
+          handleToEntry.set(h, { kind: 'folder', id: k.id });
+          idToHandle.set(`folder:${k.id}`, h);
+          assignDfs(k.id);
+        } else {
+          cSeq += 1;
+          const h = `C${cSeq}`;
+          handleToEntry.set(h, { kind: 'chat', id: k.id });
+          idToHandle.set(`chat:${k.id}`, h);
+          if (k.id === state.activeChatId) activeHandle = h;
+        }
+      }
+    };
+
+    assignDfs(null);
+
+    historyCatalogCache.dirty = false;
+    historyCatalogCache.version += 1;
+    historyCatalogCache.activeChatId = state.activeChatId || null;
+    historyCatalogCache.folderCount = fSeq;
+    historyCatalogCache.chatCount = cSeq;
+    historyCatalogCache.activeHandle = activeHandle;
+    historyCatalogCache.handleToEntry = handleToEntry;
+    historyCatalogCache.idToHandle = idToHandle;
+    historyCatalogCache.folderChildren = childrenByParent;
+    historyCatalogCache.folderMap = folderMap;
+    historyCatalogCache.chatMap = chatMap;
+    historyCatalogCache.fullText = '';
+  }
+
+  function ensureHistoryCatalogIndex(force = false) {
+    if (force || historyCatalogCache.dirty || historyCatalogCache.activeChatId !== (state.activeChatId || null)) {
+      buildHistoryCatalogGraph();
+    }
+  }
+
+  function renderCatalogSubtreeLines(parentId, startDepth, opts = null) {
+    const o = opts && typeof opts === 'object' ? opts : {};
+    const compact = Boolean(o.compact);
+    const keepChatIds = o.keepChatIds || null;
+    const lines = [];
+    const visited = new Set();
+
+    const walk = (pid, depth) => {
+      const kids = historyCatalogCache.folderChildren.get(pid) || [];
+      const indent = depth > 0 ? '  '.repeat(depth) : '';
+      for (let i = 0; i < kids.length; i++) {
+        const k = kids[i];
+        if (k.kind === 'folder') {
+          if (visited.has(k.id)) continue;
+          visited.add(k.id);
+          const h = historyCatalogCache.idToHandle.get(`folder:${k.id}`) || k.id;
+          const name = sanitizeCatalogLabel(k.item.name, 'Untitled Folder');
+          let extra = '';
+          if (compact) {
+            const st = getFolderSubtreeStats(k.id);
+            const parts = [];
+            if (st.folderCount > 0) parts.push(`${st.folderCount}f`);
+            parts.push(`${st.chatCount}c`);
+            extra = parts.join('/');
+          }
+          lines.push(`${indent}[${h}/] ${name}${formatCatalogFolderFlags(k.item, extra)}`);
+          walk(k.id, depth + 1);
+        } else {
+          if (compact && depth > 0 && keepChatIds && !keepChatIds.has(k.id)) continue;
+          const h = historyCatalogCache.idToHandle.get(`chat:${k.id}`) || k.id;
+          const title = sanitizeCatalogLabel(k.item.title, 'New Chat');
+          const isActive = k.id === state.activeChatId;
+          lines.push(`${indent}[${h}] ${title}${formatCatalogChatFlags(k.item, isActive)}`);
+        }
+      }
+    };
+
+    walk(parentId, startDepth);
+    return lines;
+  }
+
+  function rebuildHistoryCatalog(opts = null) {
+    const o = opts && typeof opts === 'object' ? opts : {};
+    ensureHistoryCatalogIndex(true);
+    return getHistoryCatalog(Object.assign({}, o, { force: false }));
+  }
+
+  function normalizeHandleToken(raw) {
+    if (typeof raw !== 'string') return '';
+    return raw.trim().replace(/^\[|\]$/g, '').replace(/\/+$/, '').trim();
+  }
+
+  function resolveHistoryHandle(ref, expectedKind = null) {
+    ensureHistoryCatalogIndex(false);
+    if (ref === null || ref === undefined || ref === '') {
+      if (expectedKind === 'folder' || expectedKind === null) {
+        return { kind: 'root', id: null, handle: 'root', item: null };
+      }
+      return null;
+    }
+
+    const token = normalizeHandleToken(String(ref));
+    if (!token || token.toLowerCase() === 'root' || token === '/') {
+      if (expectedKind === 'folder' || expectedKind === null) {
+        return { kind: 'root', id: null, handle: 'root', item: null };
+      }
+      return null;
+    }
+
+    const upper = token.toUpperCase();
+    const mapped = historyCatalogCache.handleToEntry.get(upper);
+    if (mapped) {
+      if (expectedKind && mapped.kind !== expectedKind) return null;
+      const item = mapped.kind === 'folder'
+        ? historyCatalogCache.folderMap.get(mapped.id)
+        : historyCatalogCache.chatMap.get(mapped.id);
+      if (!item) return null;
+      return { kind: mapped.kind, id: mapped.id, handle: upper, item };
+    }
+
+    if ((!expectedKind || expectedKind === 'folder') && historyCatalogCache.folderMap.has(token)) {
+      const f = historyCatalogCache.folderMap.get(token);
+      const h = historyCatalogCache.idToHandle.get(`folder:${token}`) || token;
+      return { kind: 'folder', id: token, handle: h, item: f };
+    }
+    if ((!expectedKind || expectedKind === 'chat') && historyCatalogCache.chatMap.has(token)) {
+      const c = historyCatalogCache.chatMap.get(token);
+      const h = historyCatalogCache.idToHandle.get(`chat:${token}`) || token;
+      return { kind: 'chat', id: token, handle: h, item: c };
+    }
+
+    return null;
+  }
+
+  function getHistoryHandleById(id, kind = null) {
+    if (!id) return null;
+    ensureHistoryCatalogIndex(false);
+    if (kind === 'folder' || !kind) {
+      const fh = historyCatalogCache.idToHandle.get(`folder:${id}`);
+      if (fh) return fh;
+    }
+    if (kind === 'chat' || !kind) {
+      const ch = historyCatalogCache.idToHandle.get(`chat:${id}`);
+      if (ch) return ch;
+    }
+    return null;
+  }
+
+  function getHistoryCatalog(opts = null) {
+    const o = opts && typeof opts === 'object' ? opts : {};
+    ensureHistoryCatalogIndex(Boolean(o.force));
+
+    const folderRef = o.folder !== undefined && o.folder !== null && String(o.folder).trim() !== ''
+      ? String(o.folder).trim()
+      : null;
+
+    if (folderRef) {
+      const resolved = resolveHistoryHandle(folderRef, 'folder');
+      if (!resolved) {
+        return {
+          ok: false,
+          error: `Folder not found: ${folderRef}`,
+          version: historyCatalogCache.version,
+          folderCount: historyCatalogCache.folderCount,
+          chatCount: historyCatalogCache.chatCount,
+          activeHandle: historyCatalogCache.activeHandle,
+          text: ''
+        };
+      }
+      const targetId = resolved.kind === 'root' ? null : resolved.id;
+      const pathStr = targetId ? getFolderPathLabels(targetId) : 'Root';
+      const header = targetId
+        ? `Catalog v${historyCatalogCache.version} · Folder [${resolved.handle}/] ${pathStr}${formatCatalogFolderFlags(resolved.item, '')}:`
+        : `Catalog v${historyCatalogCache.version} · Root (${historyCatalogCache.folderCount} folders, ${historyCatalogCache.chatCount} chats, active=${historyCatalogCache.activeHandle || 'none'}):`;
+      const lines = renderCatalogSubtreeLines(targetId, 0, { compact: false });
+      const text = lines.length > 0 ? `${header}\n${lines.join('\n')}` : `${header}\n(empty)`;
+      return {
+        ok: true,
+        version: historyCatalogCache.version,
+        folderCount: historyCatalogCache.folderCount,
+        chatCount: historyCatalogCache.chatCount,
+        activeHandle: historyCatalogCache.activeHandle,
+        compacted: false,
+        text
+      };
+    }
+
+    const totalItems = historyCatalogCache.folderCount + historyCatalogCache.chatCount;
+    const shouldCompact = !o.full && totalItems > HISTORY_CATALOG_FULL_LIMIT;
+
+    if (!shouldCompact && historyCatalogCache.fullText) {
+      return {
+        ok: true,
+        version: historyCatalogCache.version,
+        folderCount: historyCatalogCache.folderCount,
+        chatCount: historyCatalogCache.chatCount,
+        activeHandle: historyCatalogCache.activeHandle,
+        compacted: false,
+        text: historyCatalogCache.fullText
+      };
+    }
+
+    const header = `Catalog v${historyCatalogCache.version} (${historyCatalogCache.folderCount} folders, ${historyCatalogCache.chatCount} chats, active=${historyCatalogCache.activeHandle || 'none'}):`;
+    let lines;
+    if (shouldCompact) {
+      const keepChatIds = new Set();
+      if (state.activeChatId) keepChatIds.add(state.activeChatId);
+      const recent = [];
+      historyCatalogCache.chatMap.forEach((c) => {
+        if (c.pinned) keepChatIds.add(c.id);
+        recent.push({ id: c.id, ts: getChatLastPostMs(c) });
+      });
+      recent.sort((a, b) => b.ts - a.ts);
+      for (let i = 0; i < Math.min(15, recent.length); i++) {
+        keepChatIds.add(recent[i].id);
+      }
+      lines = renderCatalogSubtreeLines(null, 0, { compact: true, keepChatIds });
+      lines.push(`(Compacted: >${HISTORY_CATALOG_FULL_LIMIT} items. Pass folder="F#" to list all chats inside a folder.)`);
+    } else {
+      lines = renderCatalogSubtreeLines(null, 0, { compact: false });
+    }
+
+    const text = lines.length > 0 ? `${header}\n${lines.join('\n')}` : `${header}\n(empty)`;
+    if (!shouldCompact) {
+      historyCatalogCache.fullText = text;
+    }
+
+    return {
+      ok: true,
+      version: historyCatalogCache.version,
+      folderCount: historyCatalogCache.folderCount,
+      chatCount: historyCatalogCache.chatCount,
+      activeHandle: historyCatalogCache.activeHandle,
+      compacted: shouldCompact,
+      text
+    };
+  }
+
+  function formatChatForLlmRead(chat, opts = null) {
+    if (!chat || typeof chat !== 'object') return '';
+    ensureHistoryCatalogIndex(false);
+    const o = opts && typeof opts === 'object' ? opts : {};
+    const limit = Math.max(1, Math.min(80, Math.round(Number(o.limit) || 24)));
+    const offset = Math.max(0, Math.round(Number(o.offset) || 0));
+    const fromEnd = o.fromEnd !== false;
+    const maxChars = Math.max(1000, Math.min(28000, Math.round(Number(o.maxChars) || 12000)));
+    const perMsgMax = 2400;
+
+    const handle = historyCatalogCache.idToHandle.get(`chat:${chat.id}`) || chat.id;
+    const title = sanitizeCatalogLabel(chat.title, 'New Chat');
+    const pathStr = getFolderPathLabels(chat.folderId);
+    const folderHandle = chat.folderId ? (historyCatalogCache.idToHandle.get(`folder:${chat.folderId}`) || '') : 'root';
+    const msgs = Array.isArray(chat.messages) ? chat.messages : [];
+    const total = msgs.length;
+
+    let startIdx = 0;
+    let endIdx = 0;
+    if (total > 0) {
+      if (fromEnd) {
+        endIdx = Math.max(0, total - offset);
+        startIdx = Math.max(0, endIdx - limit);
+      } else {
+        startIdx = Math.min(total, offset);
+        endIdx = Math.min(total, startIdx + limit);
+      }
+    }
+
+    const headerParts = [
+      `[${handle}] ${title}`,
+      `folder: ${folderHandle && folderHandle !== 'root' ? `[${folderHandle}/] ` : ''}${pathStr}`,
+      `pin: ${chat.pinned ? 'yes' : 'no'}`,
+      `color: ${chat.color || 'none'}`,
+      chat.id === state.activeChatId ? 'ACTIVE' : null,
+      `messages: ${total}`
+    ].filter(Boolean);
+
+    if (total > 0) {
+      headerParts.push(`showing: ${startIdx + 1}..${endIdx}`);
+    }
+
+    const out = [headerParts.join(' | ')];
+    if (total === 0) {
+      out.push('(no messages)');
+      return out.join('\n');
+    }
+
+    let usedChars = out[0].length;
+    let truncated = false;
+
+    for (let i = startIdx; i < endIdx; i++) {
+      const m = msgs[i];
+      if (!m) continue;
+      const isNote = m.kind === 'note';
+      const roleTag = isNote ? 'NOTE' : (m.role === 'assistant' ? 'ASSISTANT' : 'USER');
+      let body = typeof m.text === 'string' ? m.text : '';
+      if (m.role === 'assistant' && !isNote) {
+        body = sanitizeTextForLlmHistory(body);
+      }
+      body = body.trim();
+
+      const extras = [];
+      if (Array.isArray(m.attachments) && m.attachments.length > 0) {
+        m.attachments.forEach((a) => {
+          if (a && a.name) extras.push(`[att: ${sanitizeCatalogLabel(a.name, 'file')}]`);
+        });
+      }
+      if (Array.isArray(m.images) && m.images.length > 0) {
+        extras.push(`[${m.images.length} img]`);
+      }
+      if (extras.length > 0) {
+        body = body ? `${body}\n${extras.join(' ')}` : extras.join(' ');
+      }
+      if (!body) body = '(empty)';
+      if (body.length > perMsgMax) {
+        body = body.slice(0, perMsgMax).trimEnd() + '… [clipped]';
+      }
+
+      const line = `#${i + 1} [${roleTag}]: ${body}`;
+      if (usedChars + line.length + 2 > maxChars) {
+        const remain = maxChars - usedChars - 40;
+        if (remain > 120) {
+          out.push(line.slice(0, remain).trimEnd() + '… [budget limit]');
+        }
+        truncated = true;
+        break;
+      }
+      out.push(line);
+      usedChars += line.length + 1;
+    }
+
+    if (truncated || startIdx > 0 || endIdx < total) {
+      out.push(`(Range ${startIdx + 1}..${endIdx} of ${total}. Use offset/limit/from_end to read more.)`);
+    }
+
+    return out.join('\n');
+  }
+
+  function searchHistoryCatalog(query, opts = null) {
+    ensureHistoryCatalogIndex(false);
+    const q = String(query || '').trim().toLowerCase();
+    const o = opts && typeof opts === 'object' ? opts : {};
+    const includeMessages = o.includeMessages !== false;
+    const maxResults = Math.max(1, Math.min(50, Math.round(Number(o.maxResults) || 20)));
+
+    if (!q) {
+      return { ok: false, error: 'Empty search query', version: historyCatalogCache.version, text: '' };
+    }
+
+    const folderHits = [];
+    const chatHits = [];
+
+    historyCatalogCache.folderMap.forEach((f, fid) => {
+      const name = sanitizeCatalogLabel(f.name, 'Untitled Folder');
+      if (name.toLowerCase().includes(q)) {
+        const h = historyCatalogCache.idToHandle.get(`folder:${fid}`) || fid;
+        folderHits.push(`[${h}/] ${getFolderPathLabels(fid)}${formatCatalogFolderFlags(f, '')}`);
+      }
+    });
+
+    historyCatalogCache.chatMap.forEach((c, cid) => {
+      if (chatHits.length >= maxResults) return;
+      const title = sanitizeCatalogLabel(c.title, 'New Chat');
+      const h = historyCatalogCache.idToHandle.get(`chat:${cid}`) || cid;
+      const pathStr = getFolderPathLabels(c.folderId);
+      let snippet = '';
+      let matched = title.toLowerCase().includes(q);
+
+      if (!matched && includeMessages && Array.isArray(c.messages)) {
+        for (let i = c.messages.length - 1; i >= 0; i--) {
+          const m = c.messages[i];
+          if (!m || typeof m.text !== 'string') continue;
+          const clean = (m.role === 'assistant' && m.kind !== 'note') ? sanitizeTextForLlmHistory(m.text) : m.text;
+          const idx = clean.toLowerCase().indexOf(q);
+          if (idx !== -1) {
+            matched = true;
+            const s = Math.max(0, idx - 36);
+            const e = Math.min(clean.length, idx + q.length + 64);
+            snippet = clean.slice(s, e).replace(/\s+/g, ' ').trim();
+            if (s > 0) snippet = '…' + snippet;
+            if (e < clean.length) snippet += '…';
+            break;
+          }
+        }
+      }
+
+      if (matched) {
+        const isActive = cid === state.activeChatId;
+        const line = `[${h}] ${title} (${pathStr})${formatCatalogChatFlags(c, isActive)}${snippet ? ` — "${snippet}"` : ''}`;
+        chatHits.push(line);
+      }
+    });
+
+    const parts = [`Search "${query}" (Catalog v${historyCatalogCache.version}):`];
+    if (folderHits.length > 0) {
+      parts.push('Folders:\n' + folderHits.slice(0, maxResults).join('\n'));
+    }
+    if (chatHits.length > 0) {
+      parts.push('Chats:\n' + chatHits.join('\n'));
+    }
+    if (folderHits.length === 0 && chatHits.length === 0) {
+      parts.push('(no matches)');
+    }
+
+    return {
+      ok: true,
+      version: historyCatalogCache.version,
+      folderHitsCount: folderHits.length,
+      chatHitsCount: chatHits.length,
+      text: parts.join('\n')
+    };
   }
 
   /* =========================================================================
@@ -4237,6 +4796,7 @@
     clearWindowSelection, isEditableTarget,
     showToast, formatCompactTimestamp, formatAbsoluteChatDate, parseCompactTimestampMs, parseEntityIdTimestampMs, getMessageTimestampMs, getChatLastPostMs, formatTimestampLabel, formatChatDateLabel, formatMMSS, getActiveChat, createNewChatObject, createNewFolderObject,
     isDescendantFolder, getFolderDescendantIds, getFolderSubtreeStats, normalizeFoldersTree,
+    invalidateHistoryCatalog, rebuildHistoryCatalog, getHistoryCatalog, resolveHistoryHandle, getHistoryHandleById, getFolderPathLabels, formatChatForLlmRead, searchHistoryCatalog,
     copyToClipboard, escapeHtml, pluralChats, pluralFolders, sortChatsPinnedFirst, sortFoldersPinnedFirst,
     setAudioSessionType, setPreservesPitch, getDecodeAudioContext, closeDecodeAudioContext,
     getSharedDecodeAudioCtx: () => sharedDecodeAudioCtx,
