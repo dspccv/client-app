@@ -79,9 +79,9 @@
       position: absolute;
       left: 0;
       right: 0;
-      bottom: calc(var(--panels-bottom) + (var(--os-slot-h) * 0.5) + 6px);
+      bottom: calc(var(--panels-bottom) + 6px);
       height: var(--os-stage-h);
-      max-height: calc(100dvh - var(--safe-top) - var(--panels-bottom) - (var(--os-slot-h) * 0.5) - 16px);
+      max-height: calc(100dvh - var(--safe-top) - var(--panels-bottom) - 16px);
       z-index: 54;
       isolation: isolate;
       background: transparent;
@@ -443,6 +443,61 @@
       display: none;
     }
 
+    .oled-spinner-panel:not(.open) .os-center-menu-btn,
+    .oled-spinner-panel:not(.open) .os-confirm-fab {
+      pointer-events: none;
+    }
+
+    .os-confirm-fab {
+      position: absolute;
+      left: 50%;
+      top: calc(100% + 12px);
+      z-index: 6;
+      width: 50px;
+      height: 50px;
+      min-width: 50px;
+      min-height: 50px;
+      border-radius: 50%;
+      background-color: var(--save-bg, #cfd2da);
+      color: var(--save-fg, #121316);
+      box-shadow:
+        0 8px 24px rgba(0, 0, 0, 0.72),
+        0 2px 6px rgba(0, 0, 0, 0.45);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      pointer-events: auto;
+      cursor: pointer;
+      touch-action: manipulation;
+      will-change: transform;
+      transform: translate3d(-50%, 0, 0) scale(1);
+      -webkit-tap-highlight-color: transparent;
+      -webkit-touch-callout: none;
+      -webkit-user-select: none;
+      user-select: none;
+      transition:
+        transform 0.14s cubic-bezier(0.22, 1, 0.36, 1),
+        opacity 0.14s ease,
+        background-color 0.14s ease;
+    }
+
+    .os-confirm-fab:active {
+      transition-duration: 0.08s;
+      transform: translate3d(-50%, 0, 0) scale(0.92);
+      opacity: 0.88;
+    }
+
+    .os-confirm-fab svg {
+      width: 32px;
+      height: 32px;
+      flex-shrink: 0;
+      stroke: currentColor;
+      fill: none;
+      stroke-width: 1.8;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+    }
+
     .os-center-name {
       max-width: calc(100% - 48px);
       font-family: var(--font-sans);
@@ -646,6 +701,7 @@
   let centerMenuBtnEl = null;
   let centerMenuSvgEl = null;
   let centerMenuDotEls = [];
+  let confirmFabEl = null;
   let interactionsBound = false;
 
   let activeConfig = null;
@@ -706,7 +762,7 @@
 
   function ensureDom() {
     ensureStyles();
-    if (panelEl && backdropEl && listEl && centerOledEl && centerRailEl && centerMenuBtnEl) return true;
+    if (panelEl && backdropEl && listEl && centerOledEl && centerRailEl && centerMenuBtnEl && confirmFabEl) return true;
     if (!appShell) return false;
 
     backdropEl = document.getElementById('oledSpinnerBackdrop');
@@ -738,7 +794,12 @@
           '<div class="os-center-oled-viewport" aria-hidden="true">' +
             '<div class="os-center-rail" id="oledSpinnerCenterRail"></div>' +
           '</div>' +
-        '</div>';
+        '</div>' +
+        '<button type="button" class="os-confirm-fab" id="oledSpinnerConfirmBtn" aria-label="Confirm selection">' +
+          '<svg viewBox="0 0 32 32" aria-hidden="true">' +
+            '<polyline points="6.5 16.5 13.2 23.2 25.5 9.2"></polyline>' +
+          '</svg>' +
+        '</button>';
     }
 
     const popoverBackdropEl = document.getElementById('popoverBackdrop');
@@ -763,6 +824,7 @@
     centerMenuBtnEl = document.getElementById('oledSpinnerCenterMenuBtn');
     centerMenuSvgEl = centerMenuBtnEl ? centerMenuBtnEl.querySelector('svg') : null;
     centerMenuDotEls = centerMenuSvgEl ? Array.from(centerMenuSvgEl.querySelectorAll('circle')) : [];
+    confirmFabEl = document.getElementById('oledSpinnerConfirmBtn');
 
     panelEl.style.setProperty('--panels-bottom', `${bottomOffsetPx}px`);
     bindInteractions();
@@ -1476,6 +1538,23 @@
         suppressClickUntil = Date.now() + 450;
         close();
         menuFn(idxCopy, itemCopy);
+      });
+    }
+
+    if (confirmFabEl) {
+      confirmFabEl.addEventListener('pointerdown', (e) => {
+        e.stopPropagation();
+      }, { passive: true });
+      confirmFabEl.addEventListener('click', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        if (state.micState !== 'idle' || !isOpen() || currentItems.length === 0) return;
+        const count = currentItems.length;
+        const targetIdx = pickCommitIdx !== null
+          ? pickCommitIdx
+          : (count > 1 ? mod(Math.round(pos), count) : 0);
+        suppressClickUntil = Date.now() + 450;
+        commitSelection(targetIdx);
       });
     }
 
