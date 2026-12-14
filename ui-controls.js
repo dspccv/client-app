@@ -24,7 +24,7 @@
     TTS_MODELS, AI_HISTORY_ACCESS_OPTIONS, PIN_LOCK_MODES, ICONS,
     PERSONA_MODES, TTS_SPEECH_MODES, LORE_DEFAULTS,
     TAG_PACK_REACTIVITY_OPTIONS, TAG_PACK_TRANSITION_OPTIONS,
-    TAG_PACK_FX_RATE_OPTIONS, TAG_PACK_STAGES
+    TAG_PACK_FX_RATE_OPTIONS, TAG_PACK_STAGES, DSP_PRESETS
   } = cfg;
   /* ARCHIVED: STT & Morph catalogs
   const { STT_MODELS, MORPH_MODES } = cfg;
@@ -38,7 +38,7 @@
     generatePersonaId, normalizePersonaMode, normalizeTtsSpeechMode, clampLoreTokenBudget, clampLoreStickyTurns,
     normalizeUserProfile, getEffectiveUserProfile,
     getActivePersona, getPersonaAiHistoryAccess,
-    clampDspBipolar20, clampDspCompressorPercent, normalizeVoicePreset,
+    clampDspMacroPercent, normalizeDspPreset, matchDspPresetId, normalizeVoicePreset,
     isVoiceDraftDirty,
     formatUsd3, formatCompactInt, formatAbsoluteChatDate, showToast, escapeHtml, isEditableTarget, clearWindowSelection
   } = core;
@@ -2906,15 +2906,17 @@
   let dspEnabledRowEl = null;
   let dspFilterToggleBtn = null;
   let dspFilterStateTextEl = null;
-  let dspReverbBlock = null;
-  let dspReverbSlider = null;
-  let dspReverbVal = null;
-  let dspEchoBlock = null;
-  let dspEchoSlider = null;
-  let dspEchoVal = null;
-  let dspCompBlock = null;
-  let dspCompSlider = null;
-  let dspCompVal = null;
+  let dspPresetsSectionEl = null;
+  let dspPresetBtns = Object.create(null);
+  let dspWeightBlock = null;
+  let dspWeightSlider = null;
+  let dspWeightVal = null;
+  let dspPresenceBlock = null;
+  let dspPresenceSlider = null;
+  let dspPresenceVal = null;
+  let dspSpaceBlock = null;
+  let dspSpaceSlider = null;
+  let dspSpaceVal = null;
 
   const MAX_VOICE_SAMPLES = 3;
   const MAX_VOICE_SAMPLE_BYTES = 6 * 1024 * 1024;
@@ -3165,9 +3167,11 @@
         sampleTranscript: ttsSampleTranscriptInput ? ttsSampleTranscriptInput.value : state.voiceDraft.sampleTranscript,
         seed: ttsSeedInput ? ttsSeedInput.value : state.voiceDraft.seed,
         dspFilter: Boolean(state.voiceDraft && state.voiceDraft.dspFilter),
-        dspReverb: clampDspBipolar20(state.voiceDraft && state.voiceDraft.dspReverb),
-        dspEcho: clampDspBipolar20(state.voiceDraft && state.voiceDraft.dspEcho),
-        dspCompressor: clampDspCompressorPercent(state.voiceDraft && state.voiceDraft.dspCompressor),
+        dspWeight: clampDspMacroPercent(state.voiceDraft && state.voiceDraft.dspWeight, 56),
+        dspPresence: clampDspMacroPercent(state.voiceDraft && state.voiceDraft.dspPresence, 54),
+        dspSpace: clampDspMacroPercent(state.voiceDraft && state.voiceDraft.dspSpace, 0),
+        dspComms: Boolean(state.voiceDraft && state.voiceDraft.dspComms),
+        dspPreset: normalizeDspPreset(state.voiceDraft && state.voiceDraft.dspPreset),
         tagPackEnabled: state.voiceDraft.tagPackEnabled !== false,
         tagPack: normalizeTagPack(state.voiceDraft.tagPack)
       }),
@@ -4763,7 +4767,7 @@
       audioSlidersContainerEl.appendChild(ttsTopKBlock);
     }
 
-    // DSP Filtering sub-accordion (aligned with Advanced, gray body with Enabled On/Off switch first)
+    // Studio Preamp sub-accordion (Enabled switch + 4 vibe presets + 3 macro sliders with 2% precision)
     if (dspAccordionBtn && dspAccordionCollapse && dspAccordionBody) {
       dspAccordionBtn.addEventListener('click', () => {
         if (state.micState !== 'idle') return;
@@ -4781,7 +4785,7 @@
       dspFilterToggleBtn.className = 'audio-switch-btn';
       dspFilterToggleBtn.setAttribute('role', 'switch');
       dspFilterToggleBtn.setAttribute('aria-checked', 'false');
-      dspFilterToggleBtn.setAttribute('aria-label', 'DSP Filtering Enabled');
+      dspFilterToggleBtn.setAttribute('aria-label', 'Studio Preamp Enabled');
       dspFilterToggleBtn.innerHTML = `
         <span class="audio-switch-val" id="dspFilterStateText">Off</span>
         <span class="audio-toggle-btn" aria-hidden="true"></span>
@@ -4798,62 +4802,58 @@
 
       dspEnabledRowEl.appendChild(dspFilterToggleBtn);
 
-      const reverbCtrl = createAudioSliderBlock({
-        idPrefix: 'dspReverb', labelText: 'Reverb',
-        min: -20, max: 20, step: 1, valText: '0', minLabel: '-20', maxLabel: '+20',
-        onInput: (val) => {
-          if (state.micState !== 'idle') return;
-          state.voiceDraft.dspReverb = clampDspBipolar20(val);
-          syncAudioPanelUI();
-          persistSettings();
-          scheduleLiveDspRepatch(false);
-        },
-        onChange: () => {
-          persistSettings();
-          scheduleLiveDspRepatch(true);
-        },
-        onReset: () => {
-          state.voiceDraft.dspReverb = 0;
-          syncAudioPanelUI();
-          persistSettings();
-          scheduleLiveDspRepatch(true);
-        }
-      });
-      dspReverbBlock = reverbCtrl.block;
-      dspReverbSlider = reverbCtrl.input;
-      dspReverbVal = reverbCtrl.strong;
+      const syncDraftDspPresetMatch = () => {
+        state.voiceDraft.dspPreset = matchDspPresetId(
+          state.voiceDraft.dspWeight,
+          state.voiceDraft.dspPresence,
+          state.voiceDraft.dspSpace,
+          Boolean(state.voiceDraft.dspComms)
+        );
+      };
 
-      const echoCtrl = createAudioSliderBlock({
-        idPrefix: 'dspEcho', labelText: 'Deep Echo',
-        min: -20, max: 20, step: 1, valText: '0', minLabel: '-20', maxLabel: '+20',
-        onInput: (val) => {
-          if (state.micState !== 'idle') return;
-          state.voiceDraft.dspEcho = clampDspBipolar20(val);
-          syncAudioPanelUI();
-          persistSettings();
-          scheduleLiveDspRepatch(false);
-        },
-        onChange: () => {
-          persistSettings();
-          scheduleLiveDspRepatch(true);
-        },
-        onReset: () => {
-          state.voiceDraft.dspEcho = 0;
-          syncAudioPanelUI();
-          persistSettings();
-          scheduleLiveDspRepatch(true);
-        }
-      });
-      dspEchoBlock = echoCtrl.block;
-      dspEchoSlider = echoCtrl.input;
-      dspEchoVal = echoCtrl.strong;
+      dspPresetsSectionEl = document.createElement('div');
+      dspPresetsSectionEl.className = 'dsp-presets-section';
+      dspPresetsSectionEl.id = 'dspPresetsSection';
+      const presetsHead = document.createElement('div');
+      presetsHead.className = 'section-label';
+      presetsHead.textContent = 'Vibe Presets';
+      const presetsGrid = document.createElement('div');
+      presetsGrid.className = 'dsp-presets-grid';
+      presetsGrid.id = 'dspPresetsGrid';
+      dspPresetBtns = Object.create(null);
 
-      const compCtrl = createAudioSliderBlock({
-        idPrefix: 'dspComp', labelText: 'Compressor',
-        min: 0, max: 100, step: 5, valText: '50%', minLabel: '0%', maxLabel: '100%',
+      (DSP_PRESETS || []).forEach((preset) => {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'dsp-preset-btn';
+        btn.id = `dspPresetBtn-${preset.id}`;
+        btn.dataset.dspPreset = preset.id;
+        btn.setAttribute('aria-pressed', 'false');
+        btn.textContent = preset.label;
+        btn.addEventListener('click', () => {
+          if (state.micState !== 'idle' || btn.disabled) return;
+          state.voiceDraft.dspWeight = preset.weight;
+          state.voiceDraft.dspPresence = preset.presence;
+          state.voiceDraft.dspSpace = preset.space;
+          state.voiceDraft.dspComms = Boolean(preset.comms);
+          state.voiceDraft.dspPreset = preset.id;
+          syncAudioPanelUI();
+          persistSettings();
+          scheduleLiveDspRepatch(true);
+        });
+        dspPresetBtns[preset.id] = btn;
+        presetsGrid.appendChild(btn);
+      });
+      dspPresetsSectionEl.appendChild(presetsHead);
+      dspPresetsSectionEl.appendChild(presetsGrid);
+
+      const weightCtrl = createAudioSliderBlock({
+        idPrefix: 'dspWeight', labelText: 'Weight / Sub',
+        min: 0, max: 100, step: 2, valText: '56%', minLabel: '0%', maxLabel: '100%',
         onInput: (val) => {
           if (state.micState !== 'idle') return;
-          state.voiceDraft.dspCompressor = clampDspCompressorPercent(val);
+          state.voiceDraft.dspWeight = clampDspMacroPercent(val, 56);
+          syncDraftDspPresetMatch();
           syncAudioPanelUI();
           persistSettings();
           scheduleLiveDspRepatch(false);
@@ -4863,21 +4863,77 @@
           scheduleLiveDspRepatch(true);
         },
         onReset: () => {
-          state.voiceDraft.dspCompressor = 50;
+          state.voiceDraft.dspWeight = 0;
+          syncDraftDspPresetMatch();
           syncAudioPanelUI();
           persistSettings();
           scheduleLiveDspRepatch(true);
         }
       });
-      dspCompBlock = compCtrl.block;
-      dspCompSlider = compCtrl.input;
-      dspCompVal = compCtrl.strong;
+      dspWeightBlock = weightCtrl.block;
+      dspWeightSlider = weightCtrl.input;
+      dspWeightVal = weightCtrl.strong;
+
+      const presenceCtrl = createAudioSliderBlock({
+        idPrefix: 'dspPresence', labelText: 'Presence / Upfront',
+        min: 0, max: 100, step: 2, valText: '54%', minLabel: '0%', maxLabel: '100%',
+        onInput: (val) => {
+          if (state.micState !== 'idle') return;
+          state.voiceDraft.dspPresence = clampDspMacroPercent(val, 54);
+          syncDraftDspPresetMatch();
+          syncAudioPanelUI();
+          persistSettings();
+          scheduleLiveDspRepatch(false);
+        },
+        onChange: () => {
+          persistSettings();
+          scheduleLiveDspRepatch(true);
+        },
+        onReset: () => {
+          state.voiceDraft.dspPresence = 0;
+          syncDraftDspPresetMatch();
+          syncAudioPanelUI();
+          persistSettings();
+          scheduleLiveDspRepatch(true);
+        }
+      });
+      dspPresenceBlock = presenceCtrl.block;
+      dspPresenceSlider = presenceCtrl.input;
+      dspPresenceVal = presenceCtrl.strong;
+
+      const spaceCtrl = createAudioSliderBlock({
+        idPrefix: 'dspSpace', labelText: 'Space / Air',
+        min: 0, max: 100, step: 2, valText: '0%', minLabel: '0%', maxLabel: '100%',
+        onInput: (val) => {
+          if (state.micState !== 'idle') return;
+          state.voiceDraft.dspSpace = clampDspMacroPercent(val, 0);
+          syncDraftDspPresetMatch();
+          syncAudioPanelUI();
+          persistSettings();
+          scheduleLiveDspRepatch(false);
+        },
+        onChange: () => {
+          persistSettings();
+          scheduleLiveDspRepatch(true);
+        },
+        onReset: () => {
+          state.voiceDraft.dspSpace = 0;
+          syncDraftDspPresetMatch();
+          syncAudioPanelUI();
+          persistSettings();
+          scheduleLiveDspRepatch(true);
+        }
+      });
+      dspSpaceBlock = spaceCtrl.block;
+      dspSpaceSlider = spaceCtrl.input;
+      dspSpaceVal = spaceCtrl.strong;
 
       dspAccordionBody.innerHTML = '';
       dspAccordionBody.appendChild(dspEnabledRowEl);
-      dspAccordionBody.appendChild(dspReverbBlock);
-      dspAccordionBody.appendChild(dspEchoBlock);
-      dspAccordionBody.appendChild(dspCompBlock);
+      dspAccordionBody.appendChild(dspPresetsSectionEl);
+      dspAccordionBody.appendChild(dspWeightBlock);
+      dspAccordionBody.appendChild(dspPresenceBlock);
+      dspAccordionBody.appendChild(dspSpaceBlock);
     }
 
   }
@@ -5010,14 +5066,32 @@
     }
 
     const dspOn = Boolean(state.voiceDraft && state.voiceDraft.dspFilter);
-    [dspReverbBlock, dspEchoBlock, dspCompBlock].forEach((b) => {
-      if (b) b.classList.toggle('is-disabled', !dspOn || isMicLocked);
+    const dspCommsOn = Boolean(state.voiceDraft && state.voiceDraft.dspComms);
+    const dspDis = !dspOn || isMicLocked;
+    const weightDis = dspDis || dspCommsOn;
+    if (dspPresetsSectionEl) {
+      dspPresetsSectionEl.classList.toggle('is-disabled', dspDis);
+    }
+    Object.keys(dspPresetBtns).forEach((pid) => {
+      const btn = dspPresetBtns[pid];
+      if (!btn) return;
+      btn.disabled = dspDis;
+      if (dspDis) btn.setAttribute('aria-disabled', 'true');
+      else btn.removeAttribute('aria-disabled');
     });
-    [dspReverbSlider, dspEchoSlider, dspCompSlider].forEach((s) => {
+    if (dspWeightBlock) dspWeightBlock.classList.toggle('is-disabled', weightDis);
+    if (dspWeightSlider) {
+      dspWeightSlider.disabled = weightDis;
+      if (weightDis) dspWeightSlider.setAttribute('aria-disabled', 'true');
+      else dspWeightSlider.removeAttribute('aria-disabled');
+    }
+    [dspPresenceBlock, dspSpaceBlock].forEach((b) => {
+      if (b) b.classList.toggle('is-disabled', dspDis);
+    });
+    [dspPresenceSlider, dspSpaceSlider].forEach((s) => {
       if (!s) return;
-      const dis = !dspOn || isMicLocked;
-      s.disabled = dis;
-      if (dis) s.setAttribute('aria-disabled', 'true');
+      s.disabled = dspDis;
+      if (dspDis) s.setAttribute('aria-disabled', 'true');
       else s.removeAttribute('aria-disabled');
     });
   }
@@ -5151,16 +5225,24 @@
       }
     }
 
-    const fmtSigned20 = (v) => (v > 0 ? `+${v}` : String(v));
-    const dspReverbNum = clampDspBipolar20(d.dspReverb);
-    const dspEchoNum = clampDspBipolar20(d.dspEcho);
-    const dspCompPct = clampDspCompressorPercent(d.dspCompressor);
-    if (dspReverbSlider) dspReverbSlider.value = String(dspReverbNum);
-    if (dspReverbVal) dspReverbVal.textContent = fmtSigned20(dspReverbNum);
-    if (dspEchoSlider) dspEchoSlider.value = String(dspEchoNum);
-    if (dspEchoVal) dspEchoVal.textContent = fmtSigned20(dspEchoNum);
-    if (dspCompSlider) dspCompSlider.value = String(dspCompPct);
-    if (dspCompVal) dspCompVal.textContent = `${dspCompPct}%`;
+    const dspWeightPct = clampDspMacroPercent(d.dspWeight, 56);
+    const dspPresencePct = clampDspMacroPercent(d.dspPresence, 54);
+    const dspSpacePct = clampDspMacroPercent(d.dspSpace, 0);
+    const dspCommsOn = Boolean(d.dspComms);
+    const activeDspPresetId = matchDspPresetId(dspWeightPct, dspPresencePct, dspSpacePct, dspCommsOn);
+    if (dspWeightSlider) dspWeightSlider.value = String(dspWeightPct);
+    if (dspWeightVal) dspWeightVal.textContent = dspCommsOn ? 'Comms' : `${dspWeightPct}%`;
+    if (dspPresenceSlider) dspPresenceSlider.value = String(dspPresencePct);
+    if (dspPresenceVal) dspPresenceVal.textContent = `${dspPresencePct}%`;
+    if (dspSpaceSlider) dspSpaceSlider.value = String(dspSpacePct);
+    if (dspSpaceVal) dspSpaceVal.textContent = `${dspSpacePct}%`;
+    Object.keys(dspPresetBtns).forEach((pid) => {
+      const btn = dspPresetBtns[pid];
+      if (!btn) return;
+      const isAct = activeDspPresetId === pid;
+      btn.classList.toggle('is-active', isAct);
+      btn.setAttribute('aria-pressed', String(isAct));
+    });
 
     if (dspFilterToggleBtn) {
       const on = Boolean(d.dspFilter);

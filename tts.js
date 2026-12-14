@@ -15,7 +15,7 @@
     idbGet, idbGetAll, idbPut, idbDeleteMany,
     recordUsageEntry, captureRateLimitHeaders,
     getTtsProfile, getTtsTagMode, parseTagPack, getTagPackSignature,
-    clampDspBipolar20, clampDspCompressorPercent, getActiveTtsSamplingParams, formatTtsSamplingKey, buildVoiceSnapshot,
+    clampDspMacroPercent, getActiveTtsSamplingParams, formatTtsSamplingKey, buildVoiceSnapshot,
     showToast, getActiveChat, normalizeTtsSpeechMode, getActiveSpeechMode,
     setAudioSessionType, setPreservesPitch,
     getDecodeAudioContext, closeDecodeAudioContext, getSharedDecodeAudioCtx,
@@ -808,6 +808,45 @@
     return wavBuf;
   }
 
+  function encodeFloatChannelsToWav(channels, sampleRate) {
+    if (!Array.isArray(channels) || channels.length <= 1) {
+      return encodeFloatMonoToWav((channels && channels[0]) || new Float32Array(0), sampleRate);
+    }
+    const chL = channels[0];
+    const chR = channels[1] || channels[0];
+    const numFrames = Math.min(chL.length, chR.length);
+    const numChannels = 2;
+    const blockAlign = numChannels * 2;
+    const dataSize = numFrames * blockAlign;
+    const wavBuf = new ArrayBuffer(44 + dataSize);
+    const view = new DataView(wavBuf);
+    const writeStr = (off, s) => {
+      for (let i = 0; i < s.length; i++) view.setUint8(off + i, s.charCodeAt(i));
+    };
+    writeStr(0, 'RIFF');
+    view.setUint32(4, 36 + dataSize, true);
+    writeStr(8, 'WAVE');
+    writeStr(12, 'fmt ');
+    view.setUint32(16, 16, true);
+    view.setUint16(20, 1, true);
+    view.setUint16(22, numChannels, true);
+    view.setUint32(24, sampleRate, true);
+    view.setUint32(28, sampleRate * blockAlign, true);
+    view.setUint16(32, blockAlign, true);
+    view.setUint16(34, 16, true);
+    writeStr(36, 'data');
+    view.setUint32(40, dataSize, true);
+    let pos = 44;
+    for (let i = 0; i < numFrames; i++) {
+      const sL = Math.max(-1, Math.min(1, chL[i] || 0));
+      const sR = Math.max(-1, Math.min(1, chR[i] || 0));
+      view.setInt16(pos, sL < 0 ? sL * 0x8000 : sL * 0x7fff, true);
+      view.setInt16(pos + 2, sR < 0 ? sR * 0x8000 : sR * 0x7fff, true);
+      pos += 4;
+    }
+    return wavBuf;
+  }
+
 
   const NATIVE_MP3_DECODE_RATE = 44100;
 
@@ -957,51 +996,49 @@
   }
 
   /* =========================================================================
-     LAYER 3: OFFLINE 44.1 kHz DSP FILTERING & WAV PITCH PATCH
+     LAYER 3: OFFLINE 44.1 kHz STUDIO PREAMP DSP & WAV PITCH PATCH
      ========================================================================= */
-  const dspReverbIrCache = new Map();
+  const dspRoomIrCache = new Map();
+  let cachedCommsDriveCurve = null;
 
   function getCurrentTtsDspOptions(pitchOverride, draftOverride = null) {
     const d = (draftOverride && typeof draftOverride === 'object') ? draftOverride : (state.voiceDraft || {});
     const dspFilter = Boolean(d.dspFilter);
-    const reverbVal = dspFilter ? clampDspBipolar20(d.dspReverb) : 0;
-    const echoVal = dspFilter ? clampDspBipolar20(d.dspEcho) : 0;
-    const compPct = dspFilter ? clampDspCompressorPercent(d.dspCompressor) : 0;
+    const weightPct = dspFilter ? clampDspMacroPercent(d.dspWeight, 56) : 0;
+    const presencePct = dspFilter ? clampDspMacroPercent(d.dspPresence, 54) : 0;
+    const spacePct = dspFilter ? clampDspMacroPercent(d.dspSpace, 0) : 0;
+    const comms = dspFilter ? Boolean(d.dspComms) : false;
     const rawPitch = pitchOverride !== undefined ? pitchOverride : d.pitch;
     const safePitch = Math.round(Math.max(0.75, Math.min(1.25, Number(rawPitch) || 1.0)) * 100) / 100;
     return {
       dspFilter,
-      reverbVal,
-      echoVal,
-      compPct,
-      reverb: reverbVal / 20,
-      echo: echoVal / 20,
-      compressor: compPct / 100,
+      weightPct,
+      presencePct,
+      spacePct,
+      comms,
+      weight: weightPct / 100,
+      presence: presencePct / 100,
+      space: spacePct / 100,
       pitch: safePitch,
-      key: `dsp=${dspFilter ? 1 : 0}|r=${reverbVal}|e=${echoVal}|c=${compPct}|p=${safePitch.toFixed(2)}`
+      key: `dsp=${dspFilter ? 1 : 0}|w=${weightPct}|pr=${presencePct}|sp=${spacePct}|cm=${comms ? 1 : 0}|p=${safePitch.toFixed(2)}`
     };
   }
 
-  // Smooth downward expander/gate for negative Reverb (-1..-20): dries out room tails without chopping speech
-  function applyDryDeVerbGate(samples, sampleRate, strength) {
-    if (!samples || samples.length === 0 || strength <= 0.005) return samples;
-    const s = Math.max(0, Math.min(1, strength));
-    const thresh = 0.015 + s * 0.042; // -36 dBFS .. -25 dBFS
-    const floorGain = Math.max(0.10, 1.0 - s * 0.85);
-    const attCoeff = Math.exp(-1 / (sampleRate * 0.006));
-    const relCoeff = Math.exp(-1 / (sampleRate * (0.045 - s * 0.020)));
-    let env = 0;
-    let gain = 1.0;
-    const out = new Float32Array(samples.length);
-    for (let i = 0; i < samples.length; i++) {
-      const x = samples[i];
-      const ax = Math.abs(x);
-      env = ax > env ? (attCoeff * env + (1 - attCoeff) * ax) : (relCoeff * env + (1 - relCoeff) * ax);
-      const targetGain = env >= thresh ? 1.0 : (floorGain + (1.0 - floorGain) * Math.pow(env / thresh, 1.6));
-      gain = targetGain > gain ? (0.85 * gain + 0.15 * targetGain) : (0.992 * gain + 0.008 * targetGain);
-      out[i] = x * gain;
+  // Warm soft-clip transfer curve for Lo-Fi / Comms (subtle radio/helmet saturation without harsh digital clipping)
+  function getCommsWaveShaperCurve() {
+    if (cachedCommsDriveCurve) return cachedCommsDriveCurve;
+    const n = 2048;
+    const curve = new Float32Array(n);
+    const drive = 2.6;
+    const norm = Math.tanh(drive);
+    for (let i = 0; i < n; i++) {
+      const x = (i * 2) / (n - 1) - 1;
+      // Mild asymmetric warmth (tiny 2nd-harmonic radio grit)
+      const biased = x + 0.06 * x * x;
+      curve[i] = Math.tanh(drive * biased) / norm;
     }
-    return out;
+    cachedCommsDriveCurve = curve;
+    return curve;
   }
 
   // Extract mono Float32 samples directly from a 16-bit PCM WAV buffer (fast, zero decodeAudioData overhead)
@@ -1032,53 +1069,90 @@
     return { samples: mono, sampleRate: meta.origSampleRate || NATIVE_MP3_DECODE_RATE };
   }
 
-  // Deterministic seeded short dark chamber IR (identical acoustic character across all chunks)
-  function getDeterministicReverbIR(ctx, sampleRate, durationSec, preDelaySec, decayPower, lpHz) {
-    const key = `${sampleRate}:${durationSec}:${preDelaySec}:${decayPower}:${lpHz}`;
-    if (dspReverbIrCache.has(key)) return dspReverbIrCache.get(key);
+  // Extract 1 or 2 Float32 channels from a 16-bit PCM WAV buffer (preserves Stereo Space/Air on MP3 export)
+  function extractChannelsFloatFromWav(wavBuf) {
+    const meta = parseWavHeaderMetadata(wavBuf);
+    if (!meta || meta.bitsPerSample !== 16 || meta.dataOffset < 0) return null;
+    const dataStart = meta.dataOffset + 8;
+    const availBytes = Math.max(0, wavBuf.byteLength - dataStart);
+    const dataBytes = meta.dataSize > 0 && meta.dataSize !== 0xFFFFFFFF ? Math.min(meta.dataSize, availBytes) : availBytes;
+    const numChannels = Math.max(1, meta.numChannels || 1);
+    const numFrames = Math.floor(dataBytes / (numChannels * 2));
+    if (numFrames <= 0) return null;
+    const view = new DataView(wavBuf, dataStart, numFrames * numChannels * 2);
+    if (numChannels === 1) {
+      const mono = new Float32Array(numFrames);
+      for (let i = 0; i < numFrames; i++) {
+        mono[i] = view.getInt16(i * 2, true) / 32768;
+      }
+      return { channels: [mono], sampleRate: meta.origSampleRate || NATIVE_MP3_DECODE_RATE };
+    }
+    const chL = new Float32Array(numFrames);
+    const chR = new Float32Array(numFrames);
+    for (let i = 0; i < numFrames; i++) {
+      const base = i * numChannels * 2;
+      chL[i] = view.getInt16(base, true) / 32768;
+      chR[i] = view.getInt16(base + 2, true) / 32768;
+    }
+    return { channels: [chL, chR], sampleRate: meta.origSampleRate || NATIVE_MP3_DECODE_RATE };
+  }
+
+  // Deterministic decorrelated 2-channel live studio room IR (identical room across all chunks, zero bass mud)
+  function getDeterministicStereoRoomIR(ctx, sampleRate, durationSec, preDelaySec, decayPower, lpHz) {
+    const key = `st:${sampleRate}:${durationSec}:${preDelaySec}:${decayPower}:${lpHz}`;
+    if (dspRoomIrCache.has(key)) return dspRoomIrCache.get(key);
 
     const length = Math.max(256, Math.round(sampleRate * durationSec));
     const preFrames = Math.max(0, Math.round(sampleRate * preDelaySec));
-    const buf = ctx.createBuffer(1, length, sampleRate);
-    const ch = buf.getChannelData(0);
-
-    // Deterministic xorshift32 PRNG + 1-pole low-pass for dark stone/metal chamber tail
-    let seed = 0x57524B47;
+    const buf = ctx.createBuffer(2, length, sampleRate);
     const rc = 1 / (2 * Math.PI * lpHz);
     const dt = 1 / sampleRate;
     const alpha = dt / (rc + dt);
-    let lpState = 0;
 
-    for (let i = preFrames; i < length; i++) {
-      seed ^= (seed << 13);
-      seed ^= (seed >>> 17);
-      seed ^= (seed << 5);
-      const white = ((seed >>> 0) / 4294967295) * 2 - 1;
-      const t = (i - preFrames) / Math.max(1, length - preFrames);
-      const env = Math.pow(1 - t, decayPower);
-      lpState += alpha * (white - lpState);
-      ch[i] = lpState * env;
+    const channelSeeds = [0x524F4F4D, 0x3A91C75B];
+    const earlyTapsByChannel = [
+      [[0.007, 0.30], [0.014, -0.22], [0.023, 0.16], [0.036, -0.11]],
+      [[0.009, -0.28], [0.018, 0.21], [0.029, -0.15], [0.041, 0.10]]
+    ];
+
+    for (let chIdx = 0; chIdx < 2; chIdx++) {
+      const ch = buf.getChannelData(chIdx);
+      let seed = channelSeeds[chIdx];
+      let lpState = 0;
+      for (let i = preFrames; i < length; i++) {
+        seed ^= (seed << 13);
+        seed ^= (seed >>> 17);
+        seed ^= (seed << 5);
+        const white = ((seed >>> 0) / 4294967295) * 2 - 1;
+        const t = (i - preFrames) / Math.max(1, length - preFrames);
+        const env = Math.pow(1 - t, decayPower);
+        lpState += alpha * (white - lpState);
+        ch[i] = lpState * env;
+      }
+      earlyTapsByChannel[chIdx].forEach(([sec, amp]) => {
+        const pos = Math.round(sec * sampleRate);
+        if (pos >= 0 && pos < length) ch[pos] += amp;
+      });
     }
 
-    // Subtle early reflections for metallic armor/crypt body
-    const taps = [
-      [0.008, 0.34],
-      [0.015, -0.26],
-      [0.023, 0.20],
-      [0.034, -0.15]
-    ];
-    taps.forEach(([sec, amp]) => {
-      const pos = Math.round(sec * sampleRate);
-      if (pos >= 0 && pos < length) ch[pos] += amp;
-    });
-
-    dspReverbIrCache.set(key, buf);
+    if (dspRoomIrCache.size >= 16) {
+      dspRoomIrCache.delete(dspRoomIrCache.keys().next().value);
+    }
+    dspRoomIrCache.set(key, buf);
     return buf;
   }
 
-  // ITU-R BS.1770 K-weighted dual-gate (100 ms blocks, -50 dBFS abs / -10 dB rel) loudness leveling + soft limiter
-  function normalizeActiveSpeechRms(samples, sampleRate, targetRms = 0.175, gainAnchor = null) {
-    if (!samples || samples.length === 0) return { samples, appliedGain: 1.0 };
+  // ITU-R BS.1770 K-weighted dual-gate (100 ms blocks, -50 dBFS abs / -10 dB rel) linked mono/stereo loudness leveling + soft limiter
+  function normalizeActiveSpeechRmsChannels(channels, sampleRate, targetRms = 0.175, gainAnchor = null) {
+    if (!Array.isArray(channels) || channels.length === 0 || !channels[0] || channels[0].length === 0) {
+      return { channels: channels || [], appliedGain: 1.0 };
+    }
+    const chCount = channels.length >= 2 ? 2 : 1;
+    const chL = channels[0];
+    const chR = chCount === 2 ? channels[1] : null;
+    const numFrames = chCount === 2 ? Math.min(chL.length, chR.length) : chL.length;
+    if (numFrames <= 0) return { channels, appliedGain: 1.0 };
+
     const fs = Math.max(8000, Number(sampleRate) || NATIVE_MP3_DECODE_RATE);
     const hop = Math.max(256, Math.round(fs * 0.05)); // 50 ms half-block (100 ms overlapping analysis blocks)
     const absGateSq = 1e-5; // -50 dBFS absolute floor
@@ -1118,14 +1192,25 @@
     let globalEnergy = 0;
     let maxPeak = 0;
 
-    for (let i = 0; i < samples.length; i += hop) {
-      const end = Math.min(samples.length, i + hop);
+    for (let i = 0; i < numFrames; i += hop) {
+      const end = Math.min(numFrames, i + hop);
       const len = end - i;
       let frameSum = 0;
       for (let j = i; j < end; j++) {
-        const x0 = samples[j];
-        const ax0 = Math.abs(x0);
-        if (ax0 > maxPeak) maxPeak = ax0;
+        let x0;
+        if (chCount === 2) {
+          const l = chL[j];
+          const r = chR[j];
+          const al = Math.abs(l);
+          const ar = Math.abs(r);
+          if (al > maxPeak) maxPeak = al;
+          if (ar > maxPeak) maxPeak = ar;
+          x0 = (l + r) * 0.5;
+        } else {
+          x0 = chL[j];
+          const ax0 = Math.abs(x0);
+          if (ax0 > maxPeak) maxPeak = ax0;
+        }
         const y1 = hpB0 * x0 + hpZ1;
         hpZ1 = hpB1 * x0 - hpA1 * y1 + hpZ2;
         hpZ2 = hpB2 * x0 - hpA2 * y1;
@@ -1179,10 +1264,10 @@
         rms = Math.sqrt(unGatedMeanSq);
       }
     } else {
-      rms = Math.sqrt(globalEnergy / samples.length);
+      rms = Math.sqrt(globalEnergy / numFrames);
     }
 
-    if (!Number.isFinite(rms) || rms < 1e-4) return { samples, appliedGain: 1.0 };
+    if (!Number.isFinite(rms) || rms < 1e-4) return { channels, appliedGain: 1.0 };
 
     const MIN_GAIN = 0.55;
     const MAX_GAIN = 2.15;
@@ -1210,27 +1295,38 @@
 
     const ceilKnee = 0.86;
     const ceilHeadroom = 0.10; // asymptotic cap at ~0.96
-    const fadeInSamples = Math.min(Math.round(fs * 0.008), samples.length);
-    const fadeOutSamples = Math.min(Math.round(fs * 0.006), Math.max(0, samples.length - fadeInSamples));
-    const fadeOutStart = samples.length - fadeOutSamples;
-    const out = new Float32Array(samples.length);
+    const fadeInSamples = Math.min(Math.round(fs * 0.008), numFrames);
+    const fadeOutSamples = Math.min(Math.round(fs * 0.006), Math.max(0, numFrames - fadeInSamples));
+    const fadeOutStart = numFrames - fadeOutSamples;
 
-    for (let i = 0; i < samples.length; i++) {
-      let x = samples[i] * gain;
-      if (i < fadeInSamples) {
-        x *= i / fadeInSamples;
-      } else if (fadeOutSamples > 1 && i >= fadeOutStart) {
-        x *= (samples.length - 1 - i) / fadeOutSamples;
+    const outChannels = [];
+    for (let c = 0; c < chCount; c++) {
+      const src = channels[c];
+      const out = new Float32Array(numFrames);
+      for (let i = 0; i < numFrames; i++) {
+        let x = src[i] * gain;
+        if (i < fadeInSamples) {
+          x *= i / fadeInSamples;
+        } else if (fadeOutSamples > 1 && i >= fadeOutStart) {
+          x *= (numFrames - 1 - i) / fadeOutSamples;
+        }
+        const ax = Math.abs(x);
+        if (ax > ceilKnee) {
+          const over = (ax - ceilKnee) / ceilHeadroom;
+          const limited = ceilKnee + ceilHeadroom * Math.tanh(over);
+          x = x < 0 ? -limited : limited;
+        }
+        out[i] = x;
       }
-      const ax = Math.abs(x);
-      if (ax > ceilKnee) {
-        const over = (ax - ceilKnee) / ceilHeadroom;
-        const limited = ceilKnee + ceilHeadroom * Math.tanh(over);
-        x = x < 0 ? -limited : limited;
-      }
-      out[i] = x;
+      outChannels.push(out);
     }
-    return { samples: out, appliedGain: gain };
+
+    return { channels: outChannels, appliedGain: gain };
+  }
+
+  function normalizeActiveSpeechRms(samples, sampleRate, targetRms = 0.175, gainAnchor = null) {
+    const res = normalizeActiveSpeechRmsChannels([samples], sampleRate, targetRms, gainAnchor);
+    return { samples: res.channels[0] || samples, appliedGain: res.appliedGain };
   }
 
   async function renderDspProcessedWav(canonical, dspOpts, gainAnchor = null) {
@@ -1253,9 +1349,10 @@
 
     const safePitch = Math.max(0.75, Math.min(1.25, Number(dspOpts.pitch) || 1.0));
     const dspOn = Boolean(dspOpts.dspFilter);
-    const reverbSigned = dspOn ? Math.max(-1, Math.min(1, Number(dspOpts.reverb) || 0)) : 0;
-    const echoSigned = dspOn ? Math.max(-1, Math.min(1, Number(dspOpts.echo) || 0)) : 0;
-    const compAmt = dspOn ? Math.max(0, Math.min(1, Number(dspOpts.compressor) || 0)) : 0;
+    const weightAmt = dspOn ? Math.max(0, Math.min(1, Number(dspOpts.weight) || 0)) : 0;
+    const presenceAmt = dspOn ? Math.max(0, Math.min(1, Number(dspOpts.presence) || 0)) : 0;
+    const spaceAmt = dspOn ? Math.max(0, Math.min(1, Number(dspOpts.space) || 0)) : 0;
+    const commsOn = Boolean(dspOn && dspOpts.comms);
     const needsPitch = Math.abs(safePitch - 1.0) >= 0.001;
     const needsGraph = dspOn || needsPitch;
 
@@ -1311,250 +1408,240 @@
 
     const OAC = window.OfflineAudioContext || window.webkitOfflineAudioContext;
     const renderRate = NATIVE_MP3_DECODE_RATE;
-    const reverbPos = reverbSigned > 0 ? reverbSigned : 0;
-    const reverbNeg = reverbSigned < 0 ? -reverbSigned : 0;
-    const echoPos = echoSigned > 0 ? echoSigned : 0;
-    const echoNeg = echoSigned < 0 ? -echoSigned : 0;
+    const useStereo = Boolean(dspOn && spaceAmt > 0.005);
+    const outChannelCount = useStereo ? 2 : 1;
 
-    // Compact tail cap (<= 0.36s) so cavernous reverb/echo stays lush without creating long gaps between chunks
-    let tailSec = 0.015;
-    if (reverbPos > 0) tailSec += 0.08 + reverbPos * 0.16;
-    if (echoPos > 0) tailSec += 0.10 + echoPos * 0.18;
-    else if (echoNeg > 0) tailSec += 0.05 + echoNeg * 0.08;
-    tailSec = Math.min(0.36, tailSec);
-
+    // Compact room tail (<= 0.28s) keeps studio space natural without inserting audible gaps between chunks
+    const tailSec = useStereo ? Math.min(0.28, 0.06 + spaceAmt * 0.20) : 0.015;
     const pitchedDur = decoded.duration / safePitch;
     const totalFrames = Math.max(128, Math.ceil((pitchedDur + tailSec) * renderRate));
 
-    let renderedMono = null;
+    let renderedChannels = null;
     let pitchBakedInDsp = false;
 
     if (OAC) {
       try {
-        const ctx = new OAC(1, totalFrames, renderRate);
+        const ctx = new OAC(outChannelCount, totalFrames, renderRate);
         const src = ctx.createBufferSource();
         src.buffer = decoded;
-        // Bake Pitch FIRST before EQ / Reverb / Echo / Compressor so filters hit exact frequencies at native 44.1 kHz
+        // Bake Pitch FIRST before preamp EQ / Compressor / Comms / Stereo Space so every filter hits exact Hz at 44.1 kHz
         src.playbackRate.value = safePitch;
         pitchBakedInDsp = true;
-        let head = src;
 
-        // 1. Pre-EQ (only when DSP Filtering is active)
+        // Normalize source to clean mono center bus before preamp processing
+        const inBus = ctx.createGain();
+        inBus.channelCount = 1;
+        inBus.channelCountMode = 'explicit';
+        src.connect(inBus);
+        let head = inBus;
+
         if (dspOn) {
-          const hpf = ctx.createBiquadFilter();
-          hpf.type = 'highpass';
-          hpf.frequency.value = 95;
-          hpf.Q.value = 0.72;
-          head.connect(hpf);
-          head = hpf;
+          // 1. Weight / Sub: 70 Hz sub-rumble HPF + velvety 125 Hz low-shelf (0..+5.5 dB) + subtle 280 Hz mud trim (0..-2.0 dB)
+          if (!commsOn) {
+            const subHpf = ctx.createBiquadFilter();
+            subHpf.type = 'highpass';
+            subHpf.frequency.value = 70;
+            subHpf.Q.value = 0.71;
+            head.connect(subHpf);
+            head = subHpf;
 
-          const mudCut = ctx.createBiquadFilter();
-          mudCut.type = 'peaking';
-          mudCut.frequency.value = 220;
-          mudCut.Q.value = 1.15;
-          mudCut.gain.value = -3.5;
-          head.connect(mudCut);
-          head = mudCut;
+            if (weightAmt > 0.005) {
+              const weightShelf = ctx.createBiquadFilter();
+              weightShelf.type = 'lowshelf';
+              weightShelf.frequency.value = 125;
+              weightShelf.gain.value = weightAmt * 5.5;
+              head.connect(weightShelf);
+              head = weightShelf;
 
-          const presence = ctx.createBiquadFilter();
-          presence.type = 'peaking';
-          presence.frequency.value = 3400;
-          presence.Q.value = 0.95;
-          presence.gain.value = 3.0;
-          head.connect(presence);
-          head = presence;
+              const boxTrim = ctx.createBiquadFilter();
+              boxTrim.type = 'peaking';
+              boxTrim.frequency.value = 280;
+              boxTrim.Q.value = 1.25;
+              boxTrim.gain.value = -weightAmt * 2.0;
+              head.connect(boxTrim);
+              head = boxTrim;
+            }
+          }
 
-          const airShelf = ctx.createBiquadFilter();
-          airShelf.type = 'highshelf';
-          airShelf.frequency.value = 8500;
-          airShelf.gain.value = 1.5;
-          head.connect(airShelf);
-          head = airShelf;
+          // 2. Presence / Upfront: 3.5 kHz presence + 6.8 kHz gentle de-ess + 10.5 kHz neural hiss roll-off + broadcast compressor
+          if (presenceAmt > 0.005) {
+            const presPeak = ctx.createBiquadFilter();
+            presPeak.type = 'peaking';
+            presPeak.frequency.value = 3500;
+            presPeak.Q.value = 1.0;
+            presPeak.gain.value = commsOn ? (presenceAmt * 2.4) : (presenceAmt * 3.8);
+            head.connect(presPeak);
+            head = presPeak;
+
+            if (!commsOn) {
+              const deEss = ctx.createBiquadFilter();
+              deEss.type = 'peaking';
+              deEss.frequency.value = 6800;
+              deEss.Q.value = 2.2;
+              deEss.gain.value = -presenceAmt * 1.8;
+              head.connect(deEss);
+              head = deEss;
+
+              const sandTrim = ctx.createBiquadFilter();
+              sandTrim.type = 'highshelf';
+              sandTrim.frequency.value = 10500;
+              sandTrim.gain.value = -presenceAmt * 4.5;
+              head.connect(sandTrim);
+              head = sandTrim;
+            }
+
+            const comp = ctx.createDynamicsCompressor();
+            comp.threshold.value = -10 - presenceAmt * 14;
+            comp.knee.value = 16 - presenceAmt * 8;
+            comp.ratio.value = 1.4 + presenceAmt * 2.8;
+            comp.attack.value = 0.014 - presenceAmt * 0.008;
+            comp.release.value = 0.16 - presenceAmt * 0.05;
+            head.connect(comp);
+            head = comp;
+          }
+
+          // 3. Lo-Fi / Comms: Radio/phone/helmet bandpass (320 Hz - 3.3 kHz) + nasal focus + warm WaveShaper drive
+          if (commsOn) {
+            const commsHp = ctx.createBiquadFilter();
+            commsHp.type = 'highpass';
+            commsHp.frequency.value = 320;
+            commsHp.Q.value = 0.9;
+            head.connect(commsHp);
+
+            const commsLp = ctx.createBiquadFilter();
+            commsLp.type = 'lowpass';
+            commsLp.frequency.value = 3300;
+            commsLp.Q.value = 0.9;
+            commsHp.connect(commsLp);
+
+            const commsMid = ctx.createBiquadFilter();
+            commsMid.type = 'peaking';
+            commsMid.frequency.value = 1550;
+            commsMid.Q.value = 1.1;
+            commsMid.gain.value = 3.5;
+            commsLp.connect(commsMid);
+
+            const preDrive = ctx.createGain();
+            preDrive.gain.value = 1.35;
+            commsMid.connect(preDrive);
+
+            const shaper = ctx.createWaveShaper();
+            shaper.curve = getCommsWaveShaperCurve();
+            shaper.oversample = '2x';
+            preDrive.connect(shaper);
+
+            const postLp = ctx.createBiquadFilter();
+            postLp.type = 'lowpass';
+            postLp.frequency.value = 3600;
+            postLp.Q.value = 0.75;
+            shaper.connect(postLp);
+
+            const postTrim = ctx.createGain();
+            postTrim.gain.value = 0.82;
+            postLp.connect(postTrim);
+            head = postTrim;
+          }
         }
 
-        // 2. User DSP Reverb (-20..+20):
-        //    +1..+20 -> cavernous hall/crypt reverb
-        //    -1..-20 -> dry/tight close-booth dampening (boxy room dip + soft high-tail trim + post de-verb gate)
-        if (reverbPos > 0.005) {
-          const rSendHp = ctx.createBiquadFilter();
-          rSendHp.type = 'highpass';
-          rSendHp.frequency.value = 145;
-          head.connect(rSendHp);
+        // 4. Space / Air: Center dry voice + bass-free stereo Haas micro-delay (15-21 ms L / 22-28 ms R) + short stereo room IR
+        if (useStereo) {
+          const merger = ctx.createChannelMerger(2);
 
-          const hallConv = ctx.createConvolver();
-          hallConv.normalize = true;
-          const hallDur = Math.round((0.75 + reverbPos * 0.95) * 100) / 100;
-          hallConv.buffer = getDeterministicReverbIR(ctx, renderRate, hallDur, 0.018, 2.05, 3400);
-          rSendHp.connect(hallConv);
+          // Center dry voice keeps sub/weight 100% locked in the center
+          const dryGain = ctx.createGain();
+          dryGain.gain.value = 1.0 - spaceAmt * 0.10;
+          head.connect(dryGain);
+          dryGain.connect(merger, 0, 0);
+          dryGain.connect(merger, 0, 1);
 
-          const hallWet = ctx.createGain();
-          hallWet.gain.value = reverbPos * 0.65;
-          const hallDry = ctx.createGain();
-          hallDry.gain.value = 1.0 - reverbPos * 0.22;
-          const hallSum = ctx.createGain();
+          // Bass-cut & air-damped wet send
+          const wetHp = ctx.createBiquadFilter();
+          wetHp.type = 'highpass';
+          wetHp.frequency.value = 260;
+          wetHp.Q.value = 0.72;
+          head.connect(wetHp);
 
-          head.connect(hallDry);
-          hallDry.connect(hallSum);
-          hallConv.connect(hallWet);
-          hallWet.connect(hallSum);
-          head = hallSum;
-        } else if (reverbNeg > 0.005) {
-          const boxDip = ctx.createBiquadFilter();
-          boxDip.type = 'peaking';
-          boxDip.frequency.value = 420;
-          boxDip.Q.value = 1.4;
-          boxDip.gain.value = -reverbNeg * 4.5;
-          head.connect(boxDip);
-          head = boxDip;
+          const wetLp = ctx.createBiquadFilter();
+          wetLp.type = 'lowpass';
+          wetLp.frequency.value = 5800;
+          wetLp.Q.value = 0.72;
+          wetHp.connect(wetLp);
 
-          const dryShelf = ctx.createBiquadFilter();
-          dryShelf.type = 'highshelf';
-          dryShelf.frequency.value = 6500;
-          dryShelf.gain.value = -reverbNeg * 2.5;
-          head.connect(dryShelf);
-          head = dryShelf;
+          // Stereo Haas micro-delay (asymmetric L/R taps, gentle wet level so mono phone speakers stay clean)
+          const haasL = ctx.createDelay(0.1);
+          haasL.delayTime.value = 0.015 + spaceAmt * 0.006;
+          const haasR = ctx.createDelay(0.1);
+          haasR.delayTime.value = 0.022 + spaceAmt * 0.006;
+
+          const haasGainL = ctx.createGain();
+          haasGainL.gain.value = spaceAmt * 0.18;
+          const haasGainR = ctx.createGain();
+          haasGainR.gain.value = spaceAmt * 0.18;
+
+          wetLp.connect(haasL);
+          haasL.connect(haasGainL);
+          haasGainL.connect(merger, 0, 0);
+
+          wetLp.connect(haasR);
+          haasR.connect(haasGainR);
+          haasGainR.connect(merger, 0, 1);
+
+          merger.connect(ctx.destination);
+
+          // Short decorrelated stereo room reflections summed straight to 2-channel destination
+          const roomConv = ctx.createConvolver();
+          roomConv.normalize = true;
+          const roomDur = Math.round((0.18 + spaceAmt * 0.24) * 100) / 100;
+          roomConv.buffer = getDeterministicStereoRoomIR(ctx, renderRate, roomDur, 0.012, 2.6, 4200);
+          wetLp.connect(roomConv);
+
+          const roomWet = ctx.createGain();
+          roomWet.gain.value = spaceAmt * 0.24;
+          roomConv.connect(roomWet);
+          roomWet.connect(ctx.destination);
+        } else {
+          head.connect(ctx.destination);
         }
 
-        // 3. User DSP Deep Echo (-20..+20):
-        //    +1..+20 -> deep booming hollow cavern echo (145ms + 235ms, 310 Hz boom, dark feedback)
-        //    -1..-20 -> tight crisp slapback / metallic wall echo (42ms + 76ms, 650..3800 Hz band)
-        if (echoPos > 0.005) {
-          const eInHp = ctx.createBiquadFilter();
-          eInHp.type = 'highpass';
-          eInHp.frequency.value = 145;
-          eInHp.Q.value = 0.75;
-
-          const eBoom = ctx.createBiquadFilter();
-          eBoom.type = 'peaking';
-          eBoom.frequency.value = 310;
-          eBoom.Q.value = 1.35;
-          eBoom.gain.value = 4.5;
-
-          const eInLp = ctx.createBiquadFilter();
-          eInLp.type = 'lowpass';
-          eInLp.frequency.value = 1850;
-          eInLp.Q.value = 0.85;
-
-          head.connect(eInHp);
-          eInHp.connect(eBoom);
-          eBoom.connect(eInLp);
-
-          const makeCavernTap = (delaySec, fbGain, dampHz) => {
-            const dly = ctx.createDelay(0.5);
-            dly.delayTime.value = delaySec;
-            const damp = ctx.createBiquadFilter();
-            damp.type = 'lowpass';
-            damp.frequency.value = dampHz;
-            const fb = ctx.createGain();
-            fb.gain.value = fbGain;
-
-            eInLp.connect(dly);
-            dly.connect(damp);
-            damp.connect(fb);
-            fb.connect(dly);
-            return damp;
-          };
-
-          const tapA = makeCavernTap(0.145, 0.24 + echoPos * 0.34, 1500);
-          const tapB = makeCavernTap(0.235, 0.20 + echoPos * 0.30, 1250);
-
-          const echoWet = ctx.createGain();
-          echoWet.gain.value = echoPos * 0.56;
-          const echoDry = ctx.createGain();
-          echoDry.gain.value = 1.0 - echoPos * 0.16;
-          const echoSum = ctx.createGain();
-
-          head.connect(echoDry);
-          echoDry.connect(echoSum);
-          tapA.connect(echoWet);
-          tapB.connect(echoWet);
-          echoWet.connect(echoSum);
-          head = echoSum;
-        } else if (echoNeg > 0.005) {
-          const sInHp = ctx.createBiquadFilter();
-          sInHp.type = 'highpass';
-          sInHp.frequency.value = 650;
-          const sInLp = ctx.createBiquadFilter();
-          sInLp.type = 'lowpass';
-          sInLp.frequency.value = 3800;
-          head.connect(sInHp);
-          sInHp.connect(sInLp);
-
-          const makeSlapTap = (delaySec, fbGain) => {
-            const dly = ctx.createDelay(0.25);
-            dly.delayTime.value = delaySec;
-            const fb = ctx.createGain();
-            fb.gain.value = fbGain;
-            sInLp.connect(dly);
-            dly.connect(fb);
-            fb.connect(dly);
-            return dly;
-          };
-
-          const slapA = makeSlapTap(0.042, 0.12 + echoNeg * 0.28);
-          const slapB = makeSlapTap(0.076, 0.09 + echoNeg * 0.22);
-
-          const slapWet = ctx.createGain();
-          slapWet.gain.value = echoNeg * 0.44;
-          const slapDry = ctx.createGain();
-          slapDry.gain.value = 1.0 - echoNeg * 0.10;
-          const slapSum = ctx.createGain();
-
-          head.connect(slapDry);
-          slapDry.connect(slapSum);
-          slapA.connect(slapWet);
-          slapB.connect(slapWet);
-          slapWet.connect(slapSum);
-          head = slapSum;
-        }
-
-        // 4. User DSP Dynamics Compressor (0..100%; bypassed when 0 or DSP Filtering is Off)
-        if (compAmt > 0.005) {
-          const comp = ctx.createDynamicsCompressor();
-          comp.threshold.value = -8 - compAmt * 24;
-          comp.knee.value = Math.max(4, 18 - compAmt * 12);
-          comp.ratio.value = 1.5 + compAmt * 6.5;
-          comp.attack.value = 0.012 - compAmt * 0.009;
-          comp.release.value = 0.16 - compAmt * 0.08;
-          head.connect(comp);
-          head = comp;
-        }
-
-        head.connect(ctx.destination);
         src.start(0);
         const rendered = await ctx.startRendering();
         if (rendered && rendered.length > 0) {
-          renderedMono = rendered.getChannelData(0);
+          if (useStereo && rendered.numberOfChannels >= 2) {
+            renderedChannels = [
+              new Float32Array(rendered.getChannelData(0)),
+              new Float32Array(rendered.getChannelData(1))
+            ];
+          } else {
+            renderedChannels = [new Float32Array(rendered.getChannelData(0))];
+          }
         }
       } catch (_) {
         pitchBakedInDsp = false;
       }
     }
 
-    if (!renderedMono) {
+    if (!renderedChannels) {
       const ch0 = decoded.getChannelData(0);
-      renderedMono = new Float32Array(ch0);
+      renderedChannels = [new Float32Array(ch0)];
       pitchBakedInDsp = false;
     }
 
-    // Apply post-render dry de-verb gate when Reverb is negative (-1..-20)
-    if (reverbNeg > 0.005) {
-      renderedMono = applyDryDeVerbGate(renderedMono, renderRate, reverbNeg);
-    }
-
-    // Smooth end fade-out on the reverb/echo tail so chunk boundaries never click
-    const fadeMs = (reverbPos > 0 || echoPos > 0 || echoNeg > 0) ? 0.035 : 0.015;
-    const fadeSamples = Math.min(Math.round(renderRate * fadeMs), renderedMono.length);
+    // Smooth end fade-out on room tail so chunk boundaries never click
+    const fadeSec = useStereo ? 0.028 : 0.015;
+    const fadeSamples = Math.min(Math.round(renderRate * fadeSec), renderedChannels[0].length);
     if (fadeSamples > 1) {
-      const startFade = renderedMono.length - fadeSamples;
-      for (let i = 0; i < fadeSamples; i++) {
-        renderedMono[startFade + i] *= (fadeSamples - 1 - i) / fadeSamples;
+      for (let c = 0; c < renderedChannels.length; c++) {
+        const buf = renderedChannels[c];
+        const startFade = buf.length - fadeSamples;
+        for (let i = 0; i < fadeSamples; i++) {
+          buf[startFade + i] *= (fadeSamples - 1 - i) / fadeSamples;
+        }
       }
     }
 
-    // 5. Active-speech RMS loudness leveling (ALWAYS ON by default) + soft peak limiter
-    const leveledRes = normalizeActiveSpeechRms(renderedMono, renderRate, 0.175, gainAnchor);
-    const wavBuf = encodeFloatMonoToWav(leveledRes.samples, renderRate);
+    // 5. Linked Active-Speech RMS Loudness Leveling (ALWAYS ON) + Soft Peak Limiter
+    const leveledRes = normalizeActiveSpeechRmsChannels(renderedChannels, renderRate, 0.175, gainAnchor);
+    const wavBuf = encodeFloatChannelsToWav(leveledRes.channels, renderRate);
     const meta = parseWavHeaderMetadata(wavBuf);
     if (!meta) return null;
 
@@ -5253,20 +5340,34 @@
     return res;
   }
 
-  function encodeFloatMonoToMp3Blob(samples, sampleRate, kbps = 128) {
+  function encodeFloatChannelsToMp3Blob(channels, sampleRate, kbps = 128) {
     if (!window.lamejs || typeof window.lamejs.Mp3Encoder !== 'function') return null;
-    const encoder = new window.lamejs.Mp3Encoder(1, sampleRate, kbps);
-    const pcm16 = new Int16Array(samples.length);
-    for (let i = 0; i < samples.length; i++) {
-      const s = Math.max(-1, Math.min(1, samples[i] || 0));
-      pcm16[i] = s < 0 ? Math.round(s * 0x8000) : Math.round(s * 0x7fff);
+    if (!Array.isArray(channels) || channels.length === 0 || !channels[0]) return null;
+    const isStereo = channels.length >= 2 && Boolean(channels[1]);
+    const chL = channels[0];
+    const chR = isStereo ? channels[1] : null;
+    const numFrames = isStereo ? Math.min(chL.length, chR.length) : chL.length;
+    if (numFrames <= 0) return null;
+
+    const encoder = new window.lamejs.Mp3Encoder(isStereo ? 2 : 1, sampleRate, isStereo ? Math.max(160, kbps) : kbps);
+    const pcmL = new Int16Array(numFrames);
+    const pcmR = isStereo ? new Int16Array(numFrames) : null;
+    for (let i = 0; i < numFrames; i++) {
+      const sL = Math.max(-1, Math.min(1, chL[i] || 0));
+      pcmL[i] = sL < 0 ? Math.round(sL * 0x8000) : Math.round(sL * 0x7fff);
+      if (isStereo) {
+        const sR = Math.max(-1, Math.min(1, chR[i] || 0));
+        pcmR[i] = sR < 0 ? Math.round(sR * 0x8000) : Math.round(sR * 0x7fff);
+      }
     }
 
     const mp3Parts = [];
     const blockSize = 1152;
-    for (let i = 0; i < pcm16.length; i += blockSize) {
-      const chunk = pcm16.subarray(i, Math.min(i + blockSize, pcm16.length));
-      const encoded = encoder.encodeBuffer(chunk);
+    for (let i = 0; i < numFrames; i += blockSize) {
+      const end = Math.min(i + blockSize, numFrames);
+      const encoded = isStereo
+        ? encoder.encodeBuffer(pcmL.subarray(i, end), pcmR.subarray(i, end))
+        : encoder.encodeBuffer(pcmL.subarray(i, end));
       if (encoded && encoded.length > 0) {
         mp3Parts.push(new Uint8Array(encoded));
       }
@@ -5360,57 +5461,64 @@
       // Kick off lamejs load in parallel with chunk DSP rendering
       const lamePromise = loadLameJsLibrary();
 
-      const monoParts = [];
+      const chunkChannelParts = [];
       let exportRate = NATIVE_MP3_DECODE_RATE;
+      let exportChannelCount = 1;
       let appliedPitch = 1.0;
       const exportGainAnchor = { value: null };
 
       for (let i = 0; i < loadedChunks.length; i++) {
         const processed = await renderDspProcessedWav(loadedChunks[i], dspOpts, exportGainAnchor);
         if (!processed || !processed.wavBuf) continue;
-        const extracted = extractMonoFloatFromWav(processed.wavBuf);
-        if (!extracted || !extracted.samples || extracted.samples.length === 0) continue;
+        const extracted = extractChannelsFloatFromWav(processed.wavBuf);
+        if (!extracted || !Array.isArray(extracted.channels) || !extracted.channels[0] || extracted.channels[0].length === 0) continue;
         exportRate = extracted.sampleRate || NATIVE_MP3_DECODE_RATE;
+        if (extracted.channels.length >= 2) exportChannelCount = 2;
         if (processed.pitchBaked) appliedPitch = processed.bakedPitch || safePitch;
-        monoParts.push(extracted.samples);
+        chunkChannelParts.push(extracted.channels);
       }
 
-      if (monoParts.length === 0) {
+      if (chunkChannelParts.length === 0) {
         return { ok: false, empty: true };
       }
 
-      // Stitch loaded chunks with a tiny 35 ms clean pause between them
+      // Stitch loaded chunks with a tiny 35 ms clean pause between them (preserving stereo when Space / Air is active)
       const gapFrames = Math.round(exportRate * 0.035);
       let totalLen = 0;
-      monoParts.forEach((arr, idx) => {
-        totalLen += arr.length + (idx > 0 ? gapFrames : 0);
+      chunkChannelParts.forEach((chs, idx) => {
+        totalLen += chs[0].length + (idx > 0 ? gapFrames : 0);
       });
-      const stitched = new Float32Array(totalLen);
-      let cursor = 0;
-      for (let i = 0; i < monoParts.length; i++) {
-        if (i > 0) cursor += gapFrames;
-        stitched.set(monoParts[i], cursor);
-        cursor += monoParts[i].length;
+      const stitchedChannels = [];
+      for (let c = 0; c < exportChannelCount; c++) {
+        const buf = new Float32Array(totalLen);
+        let cursor = 0;
+        for (let i = 0; i < chunkChannelParts.length; i++) {
+          if (i > 0) cursor += gapFrames;
+          const srcCh = chunkChannelParts[i][c] || chunkChannelParts[i][0];
+          buf.set(srcCh, cursor);
+          cursor += srcCh.length;
+        }
+        stitchedChannels.push(buf);
       }
 
       // Apply exact Speed compensation (matches <audio> playbackRate = speed / appliedPitch with preservesPitch=true)
       const tempoRatio = safeSpeed / (appliedPitch || 1.0);
-      const finalSamples = Math.abs(tempoRatio - 1.0) >= 0.01
-        ? wsolaTimeStretchMono(stitched, exportRate, tempoRatio)
-        : stitched;
+      const finalChannels = Math.abs(tempoRatio - 1.0) >= 0.01
+        ? stitchedChannels.map((ch) => wsolaTimeStretchMono(ch, exportRate, tempoRatio))
+        : stitchedChannels;
 
       const now = new Date();
       const stamp = `${now.getFullYear()}${String(now.getMonth() + 1).padStart(2, '0')}${String(now.getDate()).padStart(2, '0')}-${String(now.getHours()).padStart(2, '0')}${String(now.getMinutes()).padStart(2, '0')}${String(now.getSeconds()).padStart(2, '0')}`;
       const partTag = loadedChunks.length < totalChunks ? `-part${loadedChunks.length}of${totalChunks}` : '';
 
       await lamePromise;
-      let outBlob = encodeFloatMonoToMp3Blob(finalSamples, exportRate, 128);
+      let outBlob = encodeFloatChannelsToMp3Blob(finalChannels, exportRate, 128);
       let filename = `voice-${stamp}${partTag}.mp3`;
       let mimeType = 'audio/mpeg';
 
       if (!outBlob) {
         // Offline fallback if MP3 encoder CDN could not be loaded
-        const wavBuf = encodeFloatMonoToWav(finalSamples, exportRate);
+        const wavBuf = encodeFloatChannelsToWav(finalChannels, exportRate);
         outBlob = new Blob([wavBuf], { type: 'audio/wav' });
         filename = `voice-${stamp}${partTag}.wav`;
         mimeType = 'audio/wav';

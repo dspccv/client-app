@@ -8928,6 +8928,68 @@
       transition: none;
     }
 
+    /* Studio Preamp DSP: 4 one-tap vibe presets (2x2 borderless pills) */
+    .dsp-presets-section {
+      display: flex;
+      flex-direction: column;
+      gap: 7px;
+      width: 100%;
+      transition: opacity 0.16s ease;
+    }
+
+    .dsp-presets-section.is-disabled {
+      opacity: 0.4;
+      pointer-events: none;
+    }
+
+    .dsp-presets-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+      width: 100%;
+    }
+
+    .dsp-preset-btn {
+      height: 40px;
+      min-height: 40px;
+      padding: 0 10px;
+      border-radius: 13px;
+      background-color: var(--voice-layer-panel, #1e1f24);
+      color: var(--menu-text);
+      font-size: 13.5px;
+      font-weight: 500;
+      letter-spacing: -0.008em;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      text-align: center;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      transition: background-color 0.14s ease, color 0.14s ease, transform 0.1s ease, opacity 0.14s ease;
+    }
+
+    .dsp-preset-btn:active:not(:disabled) {
+      background-color: var(--surface-composer);
+      transform: scale(0.97);
+    }
+
+    .dsp-preset-btn.is-active {
+      background-color: var(--save-bg);
+      color: var(--save-fg);
+      font-weight: 600;
+    }
+
+    .dsp-preset-btn.is-active:active:not(:disabled) {
+      background-color: var(--save-bg);
+      opacity: 0.86;
+    }
+
+    .dsp-preset-btn:disabled {
+      opacity: 0.45;
+      pointer-events: none;
+    }
+
   </style>
   <script>
     (function () {
@@ -9545,10 +9607,10 @@
                       </div>
                     </div>
 
-                    <!-- Nested Black-Canvas Sub-Accordion: DSP Filtering (Enabled card + individual gray slider cards) -->
+                    <!-- Nested Black-Canvas Sub-Accordion: Studio Preamp (Enabled + 4 vibe presets + 3 macro sliders) -->
                     <div class="audio-accordion is-sub" id="dspControlsGroup">
                       <button class="audio-accordion-trigger" id="dspAccordionBtn" type="button" aria-expanded="false" aria-controls="dspAccordionCollapse">
-                        <span>DSP Filtering</span>
+                        <span>Studio Preamp</span>
                         <svg class="chev" viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9"></polyline></svg>
                       </button>
                       <div class="audio-accordion-collapse" id="dspAccordionCollapse">
