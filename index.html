@@ -8990,6 +8990,322 @@
       pointer-events: none;
     }
 
+    /* ==========================================================================
+       GLASS PERSONA PICKER OVERLAY (8 visible slots + elevated active plaque)
+       Zero borders & zero outlines — specular gradient rim & layered shadows only
+       ========================================================================== */
+    .persona-picker-backdrop {
+      position: absolute;
+      inset: 0;
+      z-index: 52;
+      background: rgba(0, 0, 0, 0.44);
+      backdrop-filter: blur(10px);
+      -webkit-backdrop-filter: blur(10px);
+      opacity: 0;
+      visibility: hidden;
+      pointer-events: none;
+      transition: opacity 0.2s ease, visibility 0s linear 0.22s;
+    }
+
+    .persona-picker-backdrop.visible {
+      opacity: 1;
+      visibility: visible;
+      pointer-events: auto;
+      transition: opacity 0.2s ease, visibility 0s linear 0s;
+    }
+
+    .persona-picker-panel {
+      --pp-slot-h: 48px;
+      --pp-selected-h: 64px;
+      --pp-gap: 6px;
+      --pp-pad-y: 12px;
+      --panels-bottom: 166px;
+      position: absolute;
+      left: 16px;
+      right: 16px;
+      bottom: calc(var(--panels-bottom) + 6px);
+      z-index: 54;
+      isolation: isolate;
+      border-radius: 28px;
+      overflow: hidden;
+      box-shadow:
+        0 26px 68px rgba(0, 0, 0, 0.80),
+        0 8px 24px rgba(0, 0, 0, 0.48),
+        inset 0 1px 0 rgba(255, 255, 255, 0.16);
+      opacity: 0;
+      visibility: hidden;
+      pointer-events: none;
+      transform-origin: center bottom;
+      transform: translate3d(0, 14px, 0) scale(0.95);
+      transition:
+        opacity 0.18s ease,
+        transform 0.24s cubic-bezier(0.22, 1.12, 0.36, 1),
+        visibility 0s linear 0.22s;
+    }
+
+    .persona-picker-panel.open {
+      opacity: 1;
+      visibility: visible;
+      pointer-events: auto;
+      transform: translate3d(0, 0, 0) scale(1);
+      transition:
+        opacity 0.18s ease,
+        transform 0.26s cubic-bezier(0.22, 1.12, 0.36, 1),
+        visibility 0s linear 0s;
+    }
+
+    /* Separate static glass layer prevents WebKit backdrop-filter glitches during list scroll */
+    .persona-picker-glass-bg {
+      position: absolute;
+      inset: 0;
+      z-index: 0;
+      pointer-events: none;
+      background:
+        radial-gradient(120% 85% at 18% 0%, rgba(255, 255, 255, 0.13) 0%, rgba(255, 255, 255, 0) 56%),
+        radial-gradient(95% 70% at 88% 100%, rgba(168, 182, 214, 0.09) 0%, rgba(168, 182, 214, 0) 60%),
+        linear-gradient(160deg, rgba(44, 47, 56, 0.56) 0%, rgba(22, 24, 30, 0.68) 54%, rgba(14, 15, 20, 0.78) 100%);
+      backdrop-filter: blur(34px) saturate(165%);
+      -webkit-backdrop-filter: blur(34px) saturate(165%);
+    }
+
+    .persona-picker-panel::before {
+      content: "";
+      position: absolute;
+      inset: 0;
+      border-radius: inherit;
+      padding: 1px;
+      pointer-events: none;
+      z-index: 3;
+      background: linear-gradient(
+        138deg,
+        rgba(255, 255, 255, 0.34) 0%,
+        rgba(255, 255, 255, 0.12) 24%,
+        rgba(255, 255, 255, 0.03) 50%,
+        rgba(255, 255, 255, 0.10) 76%,
+        rgba(255, 255, 255, 0.24) 100%
+      );
+      -webkit-mask:
+        linear-gradient(#fff 0 0) content-box,
+        linear-gradient(#fff 0 0);
+      -webkit-mask-composite: xor;
+      mask:
+        linear-gradient(#fff 0 0) content-box,
+        linear-gradient(#fff 0 0);
+      mask-composite: exclude;
+    }
+
+    .persona-picker-list {
+      position: relative;
+      z-index: 2;
+      width: 100%;
+      max-height: min(
+        calc(var(--pp-slot-h) * 7 + var(--pp-selected-h) + var(--pp-gap) * 7 + var(--pp-pad-y) * 2),
+        calc(100dvh - var(--safe-top) - var(--panels-bottom) - 24px)
+      );
+      overflow-y: auto;
+      overflow-x: hidden;
+      -webkit-overflow-scrolling: touch;
+      overscroll-behavior-y: contain;
+      touch-action: pan-y;
+      padding: var(--pp-pad-y) 13px;
+      display: flex;
+      flex-direction: column;
+      gap: var(--pp-gap);
+      scrollbar-width: none;
+    }
+
+    .persona-picker-list::-webkit-scrollbar {
+      display: none;
+    }
+
+    .persona-picker-slot {
+      position: relative;
+      width: 100%;
+      min-height: var(--pp-slot-h);
+      flex-shrink: 0;
+      padding: 0 14px;
+      border-radius: 16px;
+      background: rgba(255, 255, 255, 0.036);
+      color: rgba(220, 224, 234, 0.80);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      text-align: left;
+      -webkit-touch-callout: none;
+      -webkit-user-select: none;
+      user-select: none;
+      transition:
+        background-color 0.14s ease,
+        transform 0.18s cubic-bezier(0.22, 1, 0.36, 1),
+        color 0.14s ease;
+    }
+
+    .persona-picker-slot:active:not(.is-selected) {
+      background: rgba(255, 255, 255, 0.10);
+      color: #ffffff;
+      transform: scale(0.985);
+    }
+
+    /* Enlarged elevated frosted plaque for the currently selected persona */
+    .persona-picker-slot.is-selected {
+      position: relative;
+      z-index: 2;
+      min-height: var(--pp-selected-h);
+      margin: 3px -3px;
+      width: calc(100% + 6px);
+      padding: 0 16px;
+      border-radius: 20px;
+      background: linear-gradient(
+        135deg,
+        rgba(255, 255, 255, 0.22) 0%,
+        rgba(220, 226, 240, 0.12) 52%,
+        rgba(255, 255, 255, 0.08) 100%
+      );
+      color: #ffffff;
+      box-shadow:
+        0 14px 30px rgba(0, 0, 0, 0.50),
+        0 4px 12px rgba(0, 0, 0, 0.34),
+        inset 0 1px 0 rgba(255, 255, 255, 0.38),
+        inset 0 -1px 0 rgba(255, 255, 255, 0.08);
+    }
+
+    .persona-picker-slot.is-selected::before {
+      content: "";
+      position: absolute;
+      inset: 0;
+      border-radius: inherit;
+      padding: 1px;
+      pointer-events: none;
+      background: linear-gradient(
+        135deg,
+        rgba(255, 255, 255, 0.44) 0%,
+        rgba(255, 255, 255, 0.16) 28%,
+        rgba(255, 255, 255, 0.04) 55%,
+        rgba(255, 255, 255, 0.22) 100%
+      );
+      -webkit-mask:
+        linear-gradient(#fff 0 0) content-box,
+        linear-gradient(#fff 0 0);
+      -webkit-mask-composite: xor;
+      mask:
+        linear-gradient(#fff 0 0) content-box,
+        linear-gradient(#fff 0 0);
+      mask-composite: exclude;
+    }
+
+    .persona-picker-slot.is-selected.is-hold-priming {
+      transform: scale(0.972);
+    }
+
+    .persona-picker-name {
+      flex: 1 1 auto;
+      min-width: 0;
+      font-family: var(--font-sans);
+      font-size: 15px;
+      font-weight: 450;
+      line-height: 1.22;
+      letter-spacing: -0.01em;
+      color: inherit;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .persona-picker-slot.is-selected .persona-picker-name {
+      font-size: 21px;
+      font-weight: 600;
+      letter-spacing: -0.022em;
+      color: #ffffff;
+      text-shadow: 0 1px 10px rgba(0, 0, 0, 0.32);
+    }
+
+    .persona-picker-meta {
+      flex: 0 0 auto;
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      color: rgba(220, 224, 234, 0.62);
+      pointer-events: none;
+    }
+
+    .persona-picker-slot.is-selected .persona-picker-meta {
+      gap: 5px;
+      color: rgba(255, 255, 255, 0.90);
+    }
+
+    .pp-ico {
+      width: 15px;
+      height: 15px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+    }
+
+    .pp-ico svg {
+      width: 14px;
+      height: 14px;
+      display: block;
+    }
+
+    .persona-picker-slot.is-selected .pp-ico {
+      width: 17px;
+      height: 17px;
+    }
+
+    .persona-picker-slot.is-selected .pp-ico svg {
+      width: 16px;
+      height: 16px;
+    }
+
+    .pp-ico-persona {
+      opacity: 0.72;
+    }
+
+    .pp-ico-link {
+      width: 13px;
+      height: 13px;
+      margin: 0 1px;
+      opacity: 0.56;
+    }
+
+    .pp-ico-link svg {
+      width: 12px;
+      height: 12px;
+    }
+
+    .persona-picker-slot.is-selected .pp-ico-link {
+      width: 14px;
+      height: 14px;
+      opacity: 0.72;
+    }
+
+    .persona-picker-slot.is-selected .pp-ico-link svg {
+      width: 13px;
+      height: 13px;
+    }
+
+    .pp-ico-wave {
+      opacity: 0.78;
+    }
+
+    .pp-ico-vendor.is-inherited {
+      opacity: 0.56;
+    }
+
+    @media (max-width: 395px) {
+      .persona-picker-slot.is-selected .persona-picker-name {
+        font-size: 19.5px;
+      }
+      .persona-picker-meta {
+        gap: 3px;
+      }
+      .persona-picker-slot.is-selected .persona-picker-meta {
+        gap: 4px;
+      }
+    }
+
   </style>
   <script>
     (function () {
@@ -9869,6 +10185,14 @@
                         </button>
                       </div>
 
+                      <div class="audio-field-row" id="personaLinkModelRow">
+                        <span class="audio-field-label">Link Model</span>
+                        <button class="audio-select-btn" id="personaLinkModelBtn" type="button" data-popover="personaLinkModel" aria-haspopup="listbox">
+                          <span id="personaLinkModelLabel">None</span>
+                          <svg class="chev" viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9"></polyline></svg>
+                        </button>
+                      </div>
+
                       <div class="audio-field-row" id="personaLinkVoiceRow">
                         <span class="audio-field-label">Link Voice</span>
                         <button class="audio-select-btn" id="personaLinkVoiceBtn" type="button" data-popover="personaLinkVoice" aria-haspopup="listbox">
@@ -10534,6 +10858,15 @@
         </button>
       </div>
     </aside>
+
+    <!-- =====================================================================
+         GLASS PERSONA PICKER OVERLAY (z-index 52 / 54, above dock, below settings)
+         ===================================================================== -->
+    <div class="persona-picker-backdrop" id="personaPickerBackdrop" aria-hidden="true"></div>
+    <div class="persona-picker-panel" id="personaPickerPanel" role="dialog" aria-modal="true" aria-label="Select Persona" aria-hidden="true">
+      <div class="persona-picker-glass-bg" aria-hidden="true"></div>
+      <div class="persona-picker-list" id="personaPickerList" role="listbox" aria-label="Personas"></div>
+    </div>
 
     <!-- =====================================================================
          POPOVERS (z-index 58 / 60) & TOAST

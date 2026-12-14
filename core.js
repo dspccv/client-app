@@ -1152,6 +1152,7 @@
       firstMes: typeof src.firstMes === 'string' ? src.firstMes : '',
       alternateGreetings: normalizeAlternateGreetings(src.alternateGreetings),
       postHistoryInstructions: typeof src.postHistoryInstructions === 'string' ? src.postHistoryInstructions : '',
+      linkedModel: typeof src.linkedModel === 'string' ? src.linkedModel.trim().slice(0, 128) : '',
       linkedVoice: typeof src.linkedVoice === 'string' ? src.linkedVoice.trim().slice(0, 64) : '',
       aiHistoryAccess: src.aiHistoryAccess !== undefined
         ? normalizeAiHistoryAccess(src.aiHistoryAccess)
@@ -1197,6 +1198,7 @@
       if (dAlts[i] !== sAlts[i]) return true;
     }
 
+    if (normLine(draft.linkedModel, 128) !== normLine(saved.linkedModel, 128)) return true;
     if (normLine(draft.linkedVoice, 64) !== normLine(saved.linkedVoice, 64)) return true;
 
     if (normalizeAiHistoryAccess(draft.aiHistoryAccess) !== normalizeAiHistoryAccess(saved.aiHistoryAccess)) {
@@ -2287,10 +2289,67 @@
     audioWave: '<svg viewBox="0 0 24 24"><line x1="4" y1="10" x2="4" y2="14"></line><line x1="8" y1="6" x2="8" y2="18"></line><line x1="12" y1="3" x2="12" y2="21"></line><line x1="16" y1="7" x2="16" y2="17"></line><line x1="20" y1="10" x2="20" y2="14"></line></svg>',
     book: '<svg viewBox="0 0 24 24"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"></path><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"></path></svg>',
     sparkles: '<svg viewBox="0 0 24 24"><path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9L12 3z"></path><path d="M19 3l.7 1.8L21.5 5.5l-1.8.7L19 8l-.7-1.8-1.8-.7 1.8-.7L19 3z"></path><path d="M5 16l.7 1.8L7.5 18.5l-1.8.7L5 21l-.7-1.8-1.8-.7 1.8-.7L5 16z"></path></svg>',
+    personaSmall: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8.5" r="4"></circle><path d="M4.5 20c1.2-3.6 4.1-5.5 7.5-5.5s6.3 1.9 7.5 5.5"></path></svg>',
+    linkChain: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a4.5 4.5 0 0 0 6.8.5l2.6-2.6a4.5 4.5 0 0 0-6.36-6.36l-1.5 1.5"></path><path d="M14 11a4.5 4.5 0 0 0-6.8-.5l-2.6 2.6a4.5 4.5 0 0 0 6.36 6.36l1.5-1.5"></path></svg>',
+    voiceWaveSmall: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="5" y1="10.2" x2="5" y2="13.8"></line><line x1="7.8" y1="6.8" x2="7.8" y2="17.2"></line><line x1="10.6" y1="3.6" x2="10.6" y2="20.4"></line><line x1="13.4" y1="8" x2="13.4" y2="16"></line><line x1="16.2" y1="5.4" x2="16.2" y2="18.6"></line><line x1="19" y1="9.6" x2="19" y2="14.4"></line></svg>',
     micIdle: '<rect x="9" y="2" width="6" height="12" rx="3"></rect><path d="M5 10a7 7 0 0 0 14 0"></path><line x1="12" y1="19" x2="12" y2="22"></line>',
     micStop: '<rect x="7" y="7" width="10" height="10" rx="2.4" fill="currentColor" stroke="none"></rect>',
     micSpinner: '<circle cx="12" cy="12" r="8.5" stroke="currentColor" stroke-width="2.3" stroke-opacity="0.22" fill="none"></circle><path d="M12 3.5a8.5 8.5 0 0 1 8.5 8.5" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" fill="none"></path>'
   };
+
+  /* Local inline vendor SVG marks for LLM & TTS providers (zero network fetch, crisp at 13–16px) */
+  const VENDOR_ICONS = {
+    gemini: '<svg viewBox="0 0 24 24" class="pp-vendor-svg" fill="currentColor" stroke="none"><path d="M12 1.8c.42 5.45 4.75 9.78 10.2 10.2-5.45.42-9.78 4.75-10.2 10.2-.42-5.45-4.75-9.78-10.2-10.2 5.45-.42 9.78-4.75 10.2-10.2Z"></path></svg>',
+    claude: '<svg viewBox="0 0 24 24" class="pp-vendor-svg" fill="none" stroke="currentColor" stroke-width="2.05" stroke-linecap="round"><line x1="12" y1="2.4" x2="12" y2="21.6"></line><line x1="2.4" y1="12" x2="21.6" y2="12"></line><line x1="5.2" y1="5.2" x2="18.8" y2="18.8"></line><line x1="18.8" y1="5.2" x2="5.2" y2="18.8"></line><line x1="8.3" y1="3.1" x2="15.7" y2="20.9"></line><line x1="20.9" y1="8.3" x2="3.1" y2="15.7"></line></svg>',
+    openai: '<svg viewBox="0 0 24 24" class="pp-vendor-svg" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4.2c2.1 0 3.7 1.5 3.7 3.5v4.3l-3.7 2.1" transform="rotate(0 12 12)"/><path d="M12 4.2c2.1 0 3.7 1.5 3.7 3.5v4.3l-3.7 2.1" transform="rotate(60 12 12)"/><path d="M12 4.2c2.1 0 3.7 1.5 3.7 3.5v4.3l-3.7 2.1" transform="rotate(120 12 12)"/><path d="M12 4.2c2.1 0 3.7 1.5 3.7 3.5v4.3l-3.7 2.1" transform="rotate(180 12 12)"/><path d="M12 4.2c2.1 0 3.7 1.5 3.7 3.5v4.3l-3.7 2.1" transform="rotate(240 12 12)"/><path d="M12 4.2c2.1 0 3.7 1.5 3.7 3.5v4.3l-3.7 2.1" transform="rotate(300 12 12)"/></svg>',
+    grok: '<svg viewBox="0 0 24 24" class="pp-vendor-svg" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M17.5 6.8A7.6 7.6 0 1 0 19.6 12"></path><line x1="20.4" y1="3.6" x2="8.4" y2="15.6"></line></svg>',
+    deepseek: '<svg viewBox="0 0 24 24" class="pp-vendor-svg" fill="currentColor" stroke="none"><path fill-rule="evenodd" d="M13.2 5.2c4.4 0 7.8 3.1 7.8 7.1 0 3.7-3.2 6.5-7.6 6.5-3.2 0-5.8-1.4-7.1-3.6-.8.9-1.9 1.6-3.1 1.7-.5.04-.7-.5-.35-.86.95-.96 1.38-2.02 1.32-3.15-.06-1.08-.56-2.06-1.42-2.92-.34-.34-.12-.88.36-.84 1.32.12 2.48.88 3.25 1.88 1.25-3.32 3.72-5.77 6.81-5.77Zm2.6 5.2a1.15 1.15 0 1 0 0 2.3 1.15 1.15 0 0 0 0-2.3Z"></path></svg>',
+    meta: '<svg viewBox="0 0 24 24" class="pp-vendor-svg" fill="none" stroke="currentColor" stroke-width="2.15" stroke-linecap="round" stroke-linejoin="round"><path d="M6.7 16.4c-2.3 0-3.7-1.9-3.7-4.4 0-2.5 1.4-4.4 3.7-4.4 2.4 0 3.8 2.1 5.3 4.4 1.5 2.3 2.9 4.4 5.3 4.4 2.3 0 3.7-1.9 3.7-4.4 0-2.5-1.4-4.4-3.7-4.4-2.4 0-3.8 2.1-5.3 4.4-1.5 2.3-2.9 4.4-5.3 4.4Z"></path></svg>',
+    mistral: '<svg viewBox="0 0 24 24" class="pp-vendor-svg" fill="currentColor" stroke="none"><rect x="3" y="4" width="3.6" height="3.2"></rect><rect x="17.4" y="4" width="3.6" height="3.2"></rect><rect x="3" y="7.2" width="7.2" height="3.2"></rect><rect x="13.8" y="7.2" width="7.2" height="3.2"></rect><rect x="3" y="10.4" width="18" height="3.2"></rect><rect x="3" y="13.6" width="3.6" height="3.2"></rect><rect x="10.2" y="13.6" width="3.6" height="3.2"></rect><rect x="17.4" y="13.6" width="3.6" height="3.2"></rect><rect x="3" y="16.8" width="5.4" height="3.2"></rect><rect x="15.6" y="16.8" width="5.4" height="3.2"></rect></svg>',
+    qwen: '<svg viewBox="0 0 24 24" class="pp-vendor-svg" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2.8 19.8 7.3 19.8 16.7 12 21.2 4.2 16.7 4.2 7.3"></polygon><circle cx="12" cy="12" r="2.8" fill="currentColor" stroke="none"></circle><line x1="14.2" y1="14.2" x2="18.6" y2="18.6"></line></svg>',
+    elevenlabs: '<svg viewBox="0 0 24 24" class="pp-vendor-svg" fill="currentColor" stroke="none"><rect x="6.6" y="3.8" width="3.9" height="16.4" rx="1.1"></rect><rect x="13.5" y="3.8" width="3.9" height="16.4" rx="1.1"></rect></svg>',
+    fish: '<svg viewBox="0 0 24 24" class="pp-vendor-svg" fill="currentColor" stroke="none"><path fill-rule="evenodd" d="M13.6 6.2c3.8 0 6.8 2.6 8 5.8-1.2 3.2-4.2 5.8-8 5.8-2.6 0-4.9-1.1-6.5-2.8l-3.8 2.6c-.45.3-1.02-.1-.88-.62L3.8 12l-1.38-4.98c-.14-.52.43-.92.88-.62l3.8 2.6c1.6-1.7 3.9-2.8 6.5-2.8Zm2.8 4.45a1.25 1.25 0 1 0 0 2.5 1.25 1.25 0 0 0 0-2.5Z"></path></svg>',
+    heygen: '<svg viewBox="0 0 24 24" class="pp-vendor-svg" fill="currentColor" stroke="none"><rect x="4.5" y="4" width="3.8" height="16" rx="1.9"></rect><rect x="15.7" y="4" width="3.8" height="16" rx="1.9"></rect><rect x="7.4" y="10.2" width="9.2" height="3.6" rx="1.8"></rect></svg>',
+    genericLlm: '<svg viewBox="0 0 24 24" class="pp-vendor-svg" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 3 19.5 7.5 19.5 16.5 12 21 4.5 16.5 4.5 7.5"></polygon><circle cx="12" cy="12" r="2.1" fill="currentColor" stroke="none"></circle></svg>',
+    genericTts: '<svg viewBox="0 0 24 24" class="pp-vendor-svg" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><polygon points="10 6 5.5 9.5 2.5 9.5 2.5 14.5 5.5 14.5 10 18 10 6"></polygon><path d="M14.2 8.8a4.6 4.6 0 0 1 0 6.4"></path><path d="M17.4 6.2a8.2 8.2 0 0 1 0 11.6"></path></svg>'
+  };
+
+  function getLlmVendorKey(modelId) {
+    const id = String(modelId || '').toLowerCase().trim();
+    if (!id) return 'genericLlm';
+    if (id.startsWith('google/') || id.includes('gemini') || id.includes('gemma')) return 'gemini';
+    if (id.startsWith('anthropic/') || id.includes('claude')) return 'claude';
+    if (id.startsWith('openai/') || id.includes('gpt') || id.includes('chatgpt') || /(?:^|\/)o[134](?:$|-|\.)/.test(id)) return 'openai';
+    if (id.startsWith('x-ai/') || id.includes('grok')) return 'grok';
+    if (id.startsWith('deepseek/') || id.includes('deepseek')) return 'deepseek';
+    if (id.startsWith('meta-llama/') || id.startsWith('meta/') || id.includes('llama')) return 'meta';
+    if (id.startsWith('mistralai/') || id.includes('mistral') || id.includes('mixtral') || id.includes('pixtral') || id.includes('codestral')) return 'mistral';
+    if (id.startsWith('qwen/') || id.includes('qwen')) return 'qwen';
+    return 'genericLlm';
+  }
+
+  function getTtsVendorKey(ttsId) {
+    const id = String(ttsId || '').toLowerCase().trim();
+    if (!id) return 'genericTts';
+    const prof = getTtsProfile(id);
+    if (prof && prof.provider === 'gemini') return 'gemini';
+    if (prof && prof.provider === 'fish') return 'fish';
+    if (prof && prof.provider === 'grok') return 'grok';
+    if (prof && prof.provider === 'eleven') return 'elevenlabs';
+    if (prof && prof.provider === 'mistral') return 'mistral';
+    if (prof && prof.provider === 'heygen') return 'heygen';
+    return 'genericTts';
+  }
+
+  function getLlmVendorIcon(modelId) {
+    const key = getLlmVendorKey(modelId);
+    return VENDOR_ICONS[key] || VENDOR_ICONS.genericLlm;
+  }
+
+  function getTtsVendorIcon(ttsId) {
+    const key = getTtsVendorKey(ttsId);
+    return VENDOR_ICONS[key] || VENDOR_ICONS.genericTts;
+  }
 
   /* =========================================================================
      DOM REFERENCES
@@ -2353,8 +2412,13 @@
   const personaSelectLabel = document.getElementById('personaSelectLabel');
   const personaInstructionsFieldWrap = document.getElementById('personaInstructionsFieldWrap');
   const personaInstructionsPreviewInput = document.getElementById('personaInstructionsPreviewInput');
+  const personaLinkModelBtn = document.getElementById('personaLinkModelBtn');
+  const personaLinkModelLabel = document.getElementById('personaLinkModelLabel');
   const personaLinkVoiceBtn = document.getElementById('personaLinkVoiceBtn');
   const personaLinkVoiceLabel = document.getElementById('personaLinkVoiceLabel');
+  const personaPickerBackdrop = document.getElementById('personaPickerBackdrop');
+  const personaPickerPanel = document.getElementById('personaPickerPanel');
+  const personaPickerList = document.getElementById('personaPickerList');
   const personaHistoryAccessBtn = document.getElementById('personaHistoryAccessBtn');
   const personaHistoryAccessLabel = document.getElementById('personaHistoryAccessLabel');
   const personaAvatarBtn = document.getElementById('personaAvatarBtn');
@@ -4114,7 +4178,9 @@
     speedSlider, pitchSlider, speedVal, pitchVal,
     personaPanel, personaSelectBtn, personaSelectLabel,
     personaInstructionsFieldWrap, personaInstructionsPreviewInput,
+    personaLinkModelBtn, personaLinkModelLabel,
     personaLinkVoiceBtn, personaLinkVoiceLabel,
+    personaPickerBackdrop, personaPickerPanel, personaPickerList,
     personaHistoryAccessBtn, personaHistoryAccessLabel,
     personaAvatarBtn, personaAvatarLabel, personaAvatarFileInput,
     personaBgBtn, personaBgLabel, personaBgFileInput,
@@ -4139,7 +4205,7 @@
     STT_MODELS, MORPH_MODES,
     GEMINI_VOICES, GROK_FALLBACK_VOICES, MISTRAL_VOXTRAL3_FALLBACK_VOICES, MISTRAL_MINI_FALLBACK_VOICES, HEYGEN_FALLBACK_VOICES,
     ELEVENLABS_OPENROUTER_FALLBACK_VOICES, ELEVENLABS_BYOK_FALLBACK_VOICES,
-    ICONS,
+    ICONS, VENDOR_ICONS,
     FISH_S2_TAG_POOL, TAG_PACK_REACTIVITY_OPTIONS, TAG_PACK_TRANSITION_OPTIONS,
     TAG_PACK_FX_RATE_OPTIONS, TAG_PACK_STAGES, DEFAULT_TAG_PACK_GEMINI, DEFAULT_TAG_PACK_FISH, DEFAULT_GEMINI_TTS_SYSTEM_PROMPT, DEFAULT_GEMINI_VOICE_DIRECTION, DEFAULT_FISH_PROMPTED_TAGGING,
     TTS_IR_EVENTS, TTS_IR_PAIRED, TTS_IR_ALL, TTS_LEGACY_TAGS,
@@ -4164,7 +4230,8 @@
     normalizePinMode, getPinDigitLength, normalizePinHash, hashPinCode, sha256BytesHex, isPinLockActive, syncPinLockCacheFlag,
     generatePersonaId, normalizePersonaMode, normalizeTtsSpeechMode, getActiveSpeechMode, clampLoreTokenBudget, clampLoreStickyTurns,
     normalizeUserProfile, getEffectiveUserProfile, normalizeAlternateGreetings, normalizeCardMeta, getPersonaLoreKey,
-    normalizePersonaVisual, normalizePersona, isPersonaDraftDirty, getActivePersona, getPersonaAiHistoryAccess, getEffectiveAiHistoryAccess, clampDspMacroPercent, normalizeDspPreset, matchDspPresetId, clampDspBipolar20, clampDspCompressorPercent, normalizeVoiceSamples, normalizeVoicePreset, isVoiceDraftDirty,
+    normalizePersonaVisual, normalizePersona, isPersonaDraftDirty,
+    getLlmVendorKey, getTtsVendorKey, getLlmVendorIcon, getTtsVendorIcon, getActivePersona, getPersonaAiHistoryAccess, getEffectiveAiHistoryAccess, clampDspMacroPercent, normalizeDspPreset, matchDspPresetId, clampDspBipolar20, clampDspCompressorPercent, normalizeVoiceSamples, normalizeVoicePreset, isVoiceDraftDirty,
     ttsModelSupportsSamplingParams, getActiveTtsSamplingParams, formatTtsSamplingKey, buildVoiceSnapshot,
     formatUsd3, formatCompactInt,
     clearWindowSelection, isEditableTarget,
