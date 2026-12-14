@@ -9153,10 +9153,20 @@
         visibility 0s linear 0s;
     }
 
-    /* Native scroll-snap track; untransformed slot wrappers keep WebKit snap targets rock-solid */
-    .persona-picker-list {
+    /* Non-scrolling mask wrapper keeps WebKit scroll compositor smooth on #personaPickerList */
+    .persona-picker-viewport {
       position: relative;
       z-index: 2;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      -webkit-mask-image: linear-gradient(180deg, transparent 0%, rgba(0, 0, 0, 0.65) 6%, #000 13%, #000 87%, rgba(0, 0, 0, 0.65) 94%, transparent 100%);
+      mask-image: linear-gradient(180deg, transparent 0%, rgba(0, 0, 0, 0.65) 6%, #000 13%, #000 87%, rgba(0, 0, 0, 0.65) 94%, transparent 100%);
+    }
+
+    /* Native scroll-snap track; block layout + real ::before/::after spacers avoid WebKit flex bottom-padding scrollHeight bug */
+    .persona-picker-list {
+      position: relative;
       width: 100%;
       height: 100%;
       overflow-y: auto;
@@ -9165,13 +9175,18 @@
       -webkit-overflow-scrolling: touch;
       overscroll-behavior-y: contain;
       touch-action: pan-y;
-      padding: var(--pp-pad-y) 0;
-      display: flex;
-      flex-direction: column;
-      gap: var(--pp-gap);
+      padding: 0;
+      display: block;
       scrollbar-width: none;
-      -webkit-mask-image: linear-gradient(180deg, transparent 0%, rgba(0, 0, 0, 0.65) 6%, #000 13%, #000 87%, rgba(0, 0, 0, 0.65) 94%, transparent 100%);
-      mask-image: linear-gradient(180deg, transparent 0%, rgba(0, 0, 0, 0.65) 6%, #000 13%, #000 87%, rgba(0, 0, 0, 0.65) 94%, transparent 100%);
+    }
+
+    .persona-picker-list::before,
+    .persona-picker-list::after {
+      content: "";
+      display: block;
+      width: 100%;
+      height: var(--pp-pad-y);
+      pointer-events: none;
     }
 
     .persona-picker-list.is-settling {
@@ -9188,7 +9203,7 @@
       width: 100%;
       height: var(--pp-slot-h);
       min-height: var(--pp-slot-h);
-      flex-shrink: 0;
+      margin-bottom: var(--pp-gap);
       scroll-snap-align: center;
       scroll-snap-stop: normal;
       touch-action: pan-y;
@@ -9199,6 +9214,10 @@
       -webkit-touch-callout: none;
       -webkit-user-select: none;
       user-select: none;
+    }
+
+    .persona-picker-slot:last-child {
+      margin-bottom: 0;
     }
 
     /* Visual inner plaque with horizontal Photoshop motion-blur fade (no vertical drop shadow) */
@@ -11173,7 +11192,9 @@
          ===================================================================== -->
     <div class="persona-picker-backdrop" id="personaPickerBackdrop" aria-hidden="true"></div>
     <div class="persona-picker-panel" id="personaPickerPanel" role="dialog" aria-modal="true" aria-label="Select Persona" aria-hidden="true">
-      <div class="persona-picker-list" id="personaPickerList" role="listbox" aria-label="Personas"></div>
+      <div class="persona-picker-viewport">
+        <div class="persona-picker-list" id="personaPickerList" role="listbox" aria-label="Personas"></div>
+      </div>
       <div class="pp-center-oled" id="personaPickerCenterOled" aria-hidden="true">
         <div class="pp-center-oled-bg"><div class="pp-center-oled-fill"></div></div>
         <div class="pp-center-oled-viewport">
