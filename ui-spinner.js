@@ -443,135 +443,51 @@
       display: none;
     }
 
-    .oled-spinner-panel:not(.open) .os-center-menu-btn,
-    .oled-spinner-panel:not(.open) .os-confirm-fab,
-    .oled-spinner-panel:not(.open) .os-cancel-fab {
+    .oled-spinner-panel:not(.open) .os-center-menu-btn {
       pointer-events: none;
     }
 
-    .oled-spinner-panel:not(.open) .os-cancel-fab {
+    .oled-spinner-fab-cluster {
+      --fab-size: 50px;
+      --fab-offset: calc(var(--fab-size) * 2 - 10px);
+      right: 55px;
+      bottom: calc(max(49px, calc(var(--safe-bottom) + 23px)) + 76px);
+      z-index: 54;
+      opacity: 0;
+      visibility: hidden;
+      pointer-events: none;
+      transform: translate3d(0, 16px, 0);
+      transition:
+        opacity 0.16s ease,
+        transform 0.18s cubic-bezier(0.22, 1, 0.36, 1),
+        visibility 0s linear 0.18s;
+    }
+
+    .oled-spinner-fab-cluster.open {
+      opacity: 1;
+      visibility: visible;
+      transform: translate3d(0, 0, 0);
+      transition:
+        opacity 0.16s ease,
+        transform 0.18s cubic-bezier(0.22, 1, 0.36, 1),
+        visibility 0s linear 0s;
+    }
+
+    .oled-spinner-fab-cluster:not(.open) .fab-main,
+    .oled-spinner-fab-cluster:not(.open) .fab-sat {
+      pointer-events: none !important;
+    }
+
+    .oled-spinner-fab-cluster:not(.open) .fab-sat {
       opacity: 0;
       transform: translate3d(0, 0, 0) scale(0.32);
       transition: none;
     }
 
-    .os-fab-cluster {
-      --os-fab-size: 50px;
-      --os-fab-offset: calc(var(--os-fab-size) * 2 - 10px);
-      position: absolute;
-      left: 50%;
-      top: calc(100% + 12px);
-      z-index: 6;
-      width: var(--os-fab-size);
-      height: var(--os-fab-size);
-      transform: translate3d(-50%, 0, 0);
-      pointer-events: none;
-    }
-
-    .os-confirm-fab,
-    .os-cancel-fab {
-      position: absolute;
-      inset: 0;
-      width: var(--os-fab-size);
-      height: var(--os-fab-size);
-      min-width: var(--os-fab-size);
-      min-height: var(--os-fab-size);
-      border-radius: 50%;
-      box-shadow:
-        0 8px 24px rgba(0, 0, 0, 0.72),
-        0 2px 6px rgba(0, 0, 0, 0.45);
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
-      cursor: pointer;
-      touch-action: manipulation;
-      -webkit-tap-highlight-color: transparent;
-      -webkit-touch-callout: none;
-      -webkit-user-select: none;
-      user-select: none;
-    }
-
-    .os-confirm-fab {
-      z-index: 2;
-      background-color: var(--save-bg, #cfd2da);
-      color: var(--save-fg, #121316);
-      pointer-events: auto;
-      will-change: transform;
-      transform: translate3d(0, 0, 0) scale(1);
-      transition:
-        transform 0.14s cubic-bezier(0.22, 1, 0.36, 1),
-        opacity 0.14s ease,
-        background-color 0.14s ease;
-    }
-
-    .os-confirm-fab:active {
-      transition-duration: 0.08s;
-      transform: translate3d(0, 0, 0) scale(0.92);
-      opacity: 0.88;
-    }
-
-    .os-confirm-fab.is-launching {
-      animation: osFabLaunchRecoil 0.38s cubic-bezier(0.22, 1, 0.36, 1);
-    }
-
-    @keyframes osFabLaunchRecoil {
-      0% { transform: translate3d(0, 0, 0) scale(1); }
-      30% { transform: translate3d(0, 0, 0) scale(0.85); }
-      68% { transform: translate3d(0, 0, 0) scale(1.07); }
-      100% { transform: translate3d(0, 0, 0) scale(1); }
-    }
-
-    @keyframes osFabIconPop {
-      0% { opacity: 0; transform: scale(0.65); }
-      55% { opacity: 1; transform: scale(1.1); }
-      100% { opacity: 1; transform: scale(1); }
-    }
-
-    .os-cancel-fab {
-      z-index: 1;
-      background-color: #000000;
-      color: #ffffff;
-      opacity: 0;
-      pointer-events: none;
-      will-change: transform, opacity;
-      transform: translate3d(0, 0, 0) scale(0.32);
-      transition:
-        transform 0.24s cubic-bezier(0.55, 0.06, 0.68, 0.19),
-        opacity 0.16s ease,
-        background-color 0.12s ease;
-    }
-
-    .os-fab-cluster.is-expanded .os-cancel-fab {
-      opacity: 1;
-      pointer-events: auto;
-      transform: translate3d(calc(var(--os-fab-offset) * -1), 0, 0) scale(1);
-      transition:
-        transform 0.48s cubic-bezier(0.34, 1.56, 0.64, 1),
-        opacity 0.18s ease,
-        background-color 0.12s ease;
-    }
-
-    .os-fab-cluster.is-expanded .os-cancel-fab svg {
-      animation: osFabIconPop 0.42s cubic-bezier(0.22, 1, 0.36, 1);
-    }
-
-    .os-fab-cluster.is-expanded .os-cancel-fab:active {
-      transition-duration: 0.08s;
-      background-color: #181a20;
-      transform: translate3d(calc(var(--os-fab-offset) * -1), 0, 0) scale(0.9);
-    }
-
-    .os-confirm-fab svg,
-    .os-cancel-fab svg {
+    .oled-spinner-fab-cluster .fab-sat svg {
       width: 32px;
       height: 32px;
-      flex-shrink: 0;
-      stroke: currentColor;
-      fill: none;
       stroke-width: 1.8;
-      stroke-linecap: round;
-      stroke-linejoin: round;
-      pointer-events: none;
     }
 
     .os-center-name {
@@ -778,10 +694,10 @@
   let centerMenuSvgEl = null;
   let centerMenuDotEls = [];
   let fabClusterEl = null;
+  let closeFabEl = null;
   let confirmFabEl = null;
-  let cancelFabEl = null;
-  let cancelFabExpanded = false;
-  let confirmRecoilTimer = null;
+  let confirmFabExpanded = false;
+  let closeRecoilTimer = null;
   let dragSettleTimer = null;
   let interactionsBound = false;
 
@@ -843,7 +759,7 @@
 
   function ensureDom() {
     ensureStyles();
-    if (panelEl && backdropEl && listEl && centerOledEl && centerRailEl && centerMenuBtnEl && fabClusterEl && confirmFabEl && cancelFabEl) return true;
+    if (panelEl && backdropEl && listEl && centerOledEl && centerRailEl && centerMenuBtnEl && fabClusterEl && closeFabEl && confirmFabEl) return true;
     if (!appShell) return false;
 
     backdropEl = document.getElementById('oledSpinnerBackdrop');
@@ -875,20 +791,30 @@
           '<div class="os-center-oled-viewport" aria-hidden="true">' +
             '<div class="os-center-rail" id="oledSpinnerCenterRail"></div>' +
           '</div>' +
-        '</div>' +
-        '<div class="os-fab-cluster" id="oledSpinnerFabCluster">' +
-          '<button type="button" class="os-cancel-fab" id="oledSpinnerCancelBtn" aria-label="Cancel" aria-hidden="true" tabindex="-1">' +
-            '<svg viewBox="0 0 32 32" aria-hidden="true">' +
-              '<line x1="25" y1="7" x2="7" y2="25"></line>' +
-              '<line x1="7" y1="7" x2="25" y2="25"></line>' +
-            '</svg>' +
-          '</button>' +
-          '<button type="button" class="os-confirm-fab" id="oledSpinnerConfirmBtn" aria-label="Confirm selection">' +
+        '</div>';
+    }
+
+    fabClusterEl = document.getElementById('oledSpinnerFabCluster');
+    if (!fabClusterEl) {
+      fabClusterEl = document.createElement('div');
+      fabClusterEl.id = 'oledSpinnerFabCluster';
+      fabClusterEl.className = 'fab-cluster oled-spinner-fab-cluster';
+      fabClusterEl.setAttribute('data-fab-dir', 'fan-left');
+      fabClusterEl.setAttribute('aria-hidden', 'true');
+      fabClusterEl.innerHTML =
+        '<button class="fab-sat" id="oledSpinnerConfirmBtn" data-slot="1" type="button" aria-label="Confirm selection" aria-hidden="true" tabindex="-1">' +
+          '<span class="fab-sat-icon">' +
             '<svg viewBox="0 0 32 32" aria-hidden="true">' +
               '<polyline points="6.5 16.5 13.2 23.2 25.5 9.2"></polyline>' +
             '</svg>' +
-          '</button>' +
-        '</div>';
+          '</span>' +
+        '</button>' +
+        '<button class="fab-main" id="oledSpinnerCloseBtn" type="button" aria-label="Close">' +
+          '<svg viewBox="0 0 32 32" aria-hidden="true">' +
+            '<line x1="27" y1="5" x2="5" y2="27"></line>' +
+            '<line x1="5" y1="5" x2="27" y2="27"></line>' +
+          '</svg>' +
+        '</button>';
     }
 
     const popoverBackdropEl = document.getElementById('popoverBackdrop');
@@ -906,6 +832,13 @@
         appShell.appendChild(panelEl);
       }
     }
+    if (!fabClusterEl.parentNode) {
+      if (popoverBackdropEl && popoverBackdropEl.parentNode === appShell) {
+        appShell.insertBefore(fabClusterEl, popoverBackdropEl);
+      } else {
+        appShell.appendChild(fabClusterEl);
+      }
+    }
 
     listEl = document.getElementById('oledSpinnerList');
     centerOledEl = document.getElementById('oledSpinnerCenterOled');
@@ -913,9 +846,8 @@
     centerMenuBtnEl = document.getElementById('oledSpinnerCenterMenuBtn');
     centerMenuSvgEl = centerMenuBtnEl ? centerMenuBtnEl.querySelector('svg') : null;
     centerMenuDotEls = centerMenuSvgEl ? Array.from(centerMenuSvgEl.querySelectorAll('circle')) : [];
-    fabClusterEl = document.getElementById('oledSpinnerFabCluster');
+    closeFabEl = document.getElementById('oledSpinnerCloseBtn');
     confirmFabEl = document.getElementById('oledSpinnerConfirmBtn');
-    cancelFabEl = document.getElementById('oledSpinnerCancelBtn');
 
     panelEl.style.setProperty('--panels-bottom', `${bottomOffsetPx}px`);
     bindInteractions();
@@ -959,40 +891,40 @@
     }
   }
 
-  function clearConfirmRecoil() {
-    if (confirmRecoilTimer) {
-      clearTimeout(confirmRecoilTimer);
-      confirmRecoilTimer = null;
+  function clearCloseRecoil() {
+    if (closeRecoilTimer) {
+      clearTimeout(closeRecoilTimer);
+      closeRecoilTimer = null;
     }
-    if (confirmFabEl) {
-      confirmFabEl.classList.remove('is-launching');
+    if (closeFabEl) {
+      closeFabEl.classList.remove('is-launching');
     }
   }
 
-  function setCancelFabExpanded(expanded, opts = null) {
+  function setConfirmFabExpanded(expanded, opts = null) {
     const next = Boolean(expanded) && currentItems.length > 1;
-    const prev = cancelFabExpanded;
+    const prev = confirmFabExpanded;
     const silent = Boolean(opts && opts.silent);
-    cancelFabExpanded = next;
+    confirmFabExpanded = next;
 
     if (fabClusterEl) {
       fabClusterEl.classList.toggle('is-expanded', next);
     }
-    if (cancelFabEl) {
-      cancelFabEl.setAttribute('aria-hidden', String(!next));
-      cancelFabEl.tabIndex = next ? 0 : -1;
+    if (confirmFabEl) {
+      confirmFabEl.setAttribute('aria-hidden', String(!next));
+      confirmFabEl.tabIndex = next ? 0 : -1;
     }
 
-    if (!silent && next && !prev && confirmFabEl && isOpen()) {
-      clearConfirmRecoil();
-      void confirmFabEl.offsetWidth;
-      confirmFabEl.classList.add('is-launching');
-      confirmRecoilTimer = setTimeout(() => {
-        confirmRecoilTimer = null;
-        if (confirmFabEl) confirmFabEl.classList.remove('is-launching');
+    if (!silent && next && !prev && closeFabEl && isOpen()) {
+      clearCloseRecoil();
+      void closeFabEl.offsetWidth;
+      closeFabEl.classList.add('is-launching');
+      closeRecoilTimer = setTimeout(() => {
+        closeRecoilTimer = null;
+        if (closeFabEl) closeFabEl.classList.remove('is-launching');
       }, 420);
     } else if (silent) {
-      clearConfirmRecoil();
+      clearCloseRecoil();
     }
   }
 
@@ -1419,9 +1351,9 @@
 
       if (phase === 'snap' && Math.abs(pos - snapTarget) < 0.14 && Math.abs(vel) < 1.65) {
         const landedIdx = looping ? mod(snapTarget, currentItems.length) : 0;
-        setCancelFabExpanded(landedIdx !== activeItemIdx);
+        setConfirmFabExpanded(landedIdx !== activeItemIdx);
       } else if (phase === 'idle') {
-        setCancelFabExpanded(centeredIdx !== activeItemIdx);
+        setConfirmFabExpanded(centeredIdx !== activeItemIdx);
       }
 
       if (shouldFireSeatVirtual !== null) {
@@ -1461,7 +1393,7 @@
     seatClickFired = true;
     lastTickVirtual = targetIdx;
     renderFrame(pos, false);
-    setCancelFabExpanded(targetIdx !== activeItemIdx, { silent: true });
+    setConfirmFabExpanded(targetIdx !== activeItemIdx, { silent: true });
   }
 
   function commitSelection(targetIdx) {
@@ -1685,6 +1617,19 @@
       });
     }
 
+    if (closeFabEl) {
+      closeFabEl.addEventListener('pointerdown', (e) => {
+        e.stopPropagation();
+      }, { passive: true });
+      closeFabEl.addEventListener('click', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        if (state.micState !== 'idle' || !isOpen()) return;
+        suppressClickUntil = Date.now() + 450;
+        close();
+      });
+    }
+
     if (confirmFabEl) {
       confirmFabEl.addEventListener('pointerdown', (e) => {
         e.stopPropagation();
@@ -1692,26 +1637,13 @@
       confirmFabEl.addEventListener('click', (e) => {
         e.preventDefault();
         e.stopPropagation();
-        if (state.micState !== 'idle' || !isOpen() || currentItems.length === 0) return;
+        if (state.micState !== 'idle' || !isOpen() || !confirmFabExpanded || currentItems.length === 0) return;
         const count = currentItems.length;
         const targetIdx = pickCommitIdx !== null
           ? pickCommitIdx
           : (count > 1 ? mod(Math.round(pos), count) : 0);
         suppressClickUntil = Date.now() + 450;
         commitSelection(targetIdx);
-      });
-    }
-
-    if (cancelFabEl) {
-      cancelFabEl.addEventListener('pointerdown', (e) => {
-        e.stopPropagation();
-      }, { passive: true });
-      cancelFabEl.addEventListener('click', (e) => {
-        e.preventDefault();
-        e.stopPropagation();
-        if (state.micState !== 'idle' || !isOpen() || !cancelFabExpanded) return;
-        suppressClickUntil = Date.now() + 450;
-        close();
       });
     }
 
@@ -1842,7 +1774,7 @@
 
       renderFrame(pos, true);
 
-      // Only reveal/hide cancel cross while dragging if finger is nearly stationary on a slot
+      // Only reveal/hide confirm checkmark while dragging if finger is nearly stationary on a slot
       let dragSpeed = Infinity;
       if (dragSamples.length >= 2) {
         const lastS = dragSamples[dragSamples.length - 1];
@@ -1855,14 +1787,14 @@
       const distToSlot = looping ? Math.abs(pos - Math.round(pos)) : Math.abs(pos);
       clearDragSettleTimer();
       if (dragSpeed < 0.35 && distToSlot < 0.22) {
-        setCancelFabExpanded(centeredIdx !== activeItemIdx);
+        setConfirmFabExpanded(centeredIdx !== activeItemIdx);
       } else {
         dragSettleTimer = setTimeout(() => {
           dragSettleTimer = null;
           if (!isOpen() || phase !== 'drag') return;
           const dSlot = isLooping() ? Math.abs(pos - Math.round(pos)) : Math.abs(pos);
           if (dSlot < 0.32) {
-            setCancelFabExpanded(centeredIdx !== activeItemIdx);
+            setConfirmFabExpanded(centeredIdx !== activeItemIdx);
           }
         }, 140);
       }
@@ -1977,8 +1909,8 @@
     clearWheelTimer();
     clearDragSettleTimer();
     clearClickAnims();
-    clearConfirmRecoil();
-    setCancelFabExpanded(false, { silent: true });
+    clearCloseRecoil();
+    setConfirmFabExpanded(false, { silent: true });
     activeDragging = false;
 
     activeConfig = config;
@@ -2012,6 +1944,10 @@
     backdropEl.setAttribute('aria-hidden', 'false');
     panelEl.classList.add('open');
     panelEl.setAttribute('aria-hidden', 'false');
+    if (fabClusterEl) {
+      fabClusterEl.classList.add('open');
+      fabClusterEl.setAttribute('aria-hidden', 'false');
+    }
 
     if (prevOnClose) {
       try { prevOnClose(); } catch (_) {}
@@ -2056,8 +1992,8 @@
     clearWheelTimer();
     clearDragSettleTimer();
     clearClickAnims();
-    clearConfirmRecoil();
-    setCancelFabExpanded(false, { silent: true });
+    clearCloseRecoil();
+    setConfirmFabExpanded(false, { silent: true });
     activeDragging = false;
     vel = 0;
     phase = 'idle';
@@ -2071,6 +2007,10 @@
     if (panelEl) {
       panelEl.classList.remove('open');
       panelEl.setAttribute('aria-hidden', 'true');
+    }
+    if (fabClusterEl) {
+      fabClusterEl.classList.remove('open');
+      fabClusterEl.setAttribute('aria-hidden', 'true');
     }
     if (backdropEl) {
       backdropEl.classList.remove('visible');
