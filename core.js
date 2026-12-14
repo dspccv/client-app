@@ -1198,10 +1198,10 @@
       src.customModelEnabled !== undefined ||
       src.customApiEnabled !== undefined ||
       src.selfHostEnabled !== undefined;
-    const legacyLinkedModel = typeof src.linkedModel === 'string' ? src.linkedModel.trim().slice(0, 160) : '';
+    const rawLinkedModel = typeof src.linkedModel === 'string' ? src.linkedModel.trim().slice(0, 160) : '';
 
-    let customModelEnabled = hasEndpointFields ? Boolean(src.customModelEnabled) : Boolean(legacyLinkedModel);
-    let customApiEnabled = hasEndpointFields ? Boolean(src.customApiEnabled) : Boolean(legacyLinkedModel);
+    let customModelEnabled = hasEndpointFields ? Boolean(src.customModelEnabled) : false;
+    let customApiEnabled = hasEndpointFields ? Boolean(src.customApiEnabled) : false;
     let selfHostEnabled = hasEndpointFields ? Boolean(src.selfHostEnabled) : false;
     if (customApiEnabled && selfHostEnabled) {
       selfHostEnabled = false;
@@ -1209,9 +1209,7 @@
 
     const customApiProvider = normalizeCustomApiProvider(src.customApiProvider);
     const customApiKey = typeof src.customApiKey === 'string' ? src.customApiKey.trim().slice(0, 256) : '';
-    const customApiModel = hasEndpointFields
-      ? (typeof src.customApiModel === 'string' ? src.customApiModel.trim().slice(0, 160) : '')
-      : legacyLinkedModel;
+    const customApiModel = typeof src.customApiModel === 'string' ? src.customApiModel.trim().slice(0, 160) : '';
     const customApiReasoning = normalizeLockReasoning(src.customApiReasoning);
 
     const selfHostUrl = normalizeSelfHostUrl(src.selfHostUrl);
@@ -1220,9 +1218,16 @@
     const selfHostManualModel = typeof src.selfHostManualModel === 'string' ? src.selfHostManualModel.trim().slice(0, 160) : '';
     const selfHostReasoning = normalizeLockReasoning(src.selfHostReasoning);
 
-    const effectiveLockedModel = customModelEnabled
+    const customLockedModel = customModelEnabled
       ? (customApiEnabled ? customApiModel : (selfHostEnabled ? (selfHostManualModel || selfHostModel) : ''))
       : '';
+    const isMirroredLegacyCustom =
+      src.linkedReasoning === undefined &&
+      customModelEnabled &&
+      rawLinkedModel &&
+      rawLinkedModel === customLockedModel;
+    const linkedModel = isMirroredLegacyCustom ? '' : rawLinkedModel;
+    const linkedReasoning = linkedModel ? normalizeLockReasoning(src.linkedReasoning) : '';
 
     return {
       id,
@@ -1236,7 +1241,8 @@
       firstMes: typeof src.firstMes === 'string' ? src.firstMes : '',
       alternateGreetings: normalizeAlternateGreetings(src.alternateGreetings),
       postHistoryInstructions: typeof src.postHistoryInstructions === 'string' ? src.postHistoryInstructions : '',
-      linkedModel: effectiveLockedModel,
+      linkedModel,
+      linkedReasoning,
       customModelEnabled,
       customApiEnabled,
       customApiProvider,
@@ -1278,12 +1284,8 @@
         const sel = typeof persona.selfHostModel === 'string' ? persona.selfHostModel.trim() : '';
         return man || sel;
       }
-      return '';
     }
-    if (persona.customModelEnabled === undefined && typeof persona.linkedModel === 'string') {
-      return persona.linkedModel.trim();
-    }
-    return '';
+    return typeof persona.linkedModel === 'string' ? persona.linkedModel.trim() : '';
   }
 
   function getPersonaEndpointConfig(personaOverride = null) {
@@ -1343,6 +1345,9 @@
       }
     }
 
+    const globalLockedModel = (p && typeof p.linkedModel === 'string') ? p.linkedModel.trim() : '';
+    const globalLockedReasoning = globalLockedModel ? normalizeLockReasoning(p && p.linkedReasoning) : '';
+
     if (state.provider === 'direct') {
       const baseUrl = normalizeSelfHostUrl((state.apiKeys && state.apiKeys.customUrl) || '');
       return {
@@ -1355,8 +1360,8 @@
         baseUrl,
         apiKey: String((state.apiKeys && state.apiKeys.openrouter) || '').trim(),
         usesGlobalKey: true,
-        lockedModel: '',
-        lockedReasoning: '',
+        lockedModel: globalLockedModel,
+        lockedReasoning: globalLockedReasoning,
         cacheKey: `app:direct:${baseUrl || 'empty'}`
       };
     }
@@ -1371,8 +1376,8 @@
       baseUrl: OPENROUTER_API_BASE,
       apiKey: String((state.apiKeys && state.apiKeys.openrouter) || '').trim(),
       usesGlobalKey: true,
-      lockedModel: '',
-      lockedReasoning: '',
+      lockedModel: globalLockedModel,
+      lockedReasoning: globalLockedReasoning,
       cacheKey: 'app:openrouter'
     };
   }
@@ -1403,6 +1408,13 @@
     for (let i = 0; i < dAlts.length; i++) {
       if (dAlts[i] !== sAlts[i]) return true;
     }
+
+    const dLinkedModel = normLine(draft.linkedModel, 160);
+    const sLinkedModel = normLine(saved.linkedModel, 160);
+    if (dLinkedModel !== sLinkedModel) return true;
+    const dLinkedReason = dLinkedModel ? normalizeLockReasoning(draft.linkedReasoning) : '';
+    const sLinkedReason = sLinkedModel ? normalizeLockReasoning(saved.linkedReasoning) : '';
+    if (dLinkedReason !== sLinkedReason) return true;
 
     if (Boolean(draft.customModelEnabled) !== Boolean(saved.customModelEnabled)) return true;
     if (Boolean(draft.customApiEnabled) !== Boolean(saved.customApiEnabled)) return true;
@@ -2718,6 +2730,10 @@
   const personaLinkModelLabel = document.getElementById('personaLinkModelLabel');
   const personaLinkVoiceBtn = document.getElementById('personaLinkVoiceBtn');
   const personaLinkVoiceLabel = document.getElementById('personaLinkVoiceLabel');
+  const personaLockModelBtn = document.getElementById('personaLockModelBtn');
+  const personaLockModelLabel = document.getElementById('personaLockModelLabel');
+  const personaLockReasoningBtn = document.getElementById('personaLockReasoningBtn');
+  const personaLockReasoningLabel = document.getElementById('personaLockReasoningLabel');
   const personaPickerBackdrop = document.getElementById('personaPickerBackdrop');
   const personaPickerPanel = document.getElementById('personaPickerPanel');
   const personaPickerList = document.getElementById('personaPickerList');
@@ -5147,6 +5163,8 @@
     personaInstructionsFieldWrap, personaInstructionsPreviewInput,
     personaLinkModelBtn, personaLinkModelLabel,
     personaLinkVoiceBtn, personaLinkVoiceLabel,
+    personaLockModelBtn, personaLockModelLabel,
+    personaLockReasoningBtn, personaLockReasoningLabel,
     personaPickerBackdrop, personaPickerPanel, personaPickerList,
     personaHistoryAccessBtn, personaHistoryAccessLabel,
     personaAvatarBtn, personaAvatarLabel, personaAvatarFileInput,

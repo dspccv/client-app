@@ -9948,7 +9948,7 @@
               <div class="audio-accordion-collapse" id="personaSettingsCollapse">
                 <div class="audio-accordion-inner">
                   <div class="audio-accordion-stack" id="personaSettingsBody">
-                    <!-- Grouped Gray Card: Mode + Speech Filter + Link Voice + Access to chat history -->
+                    <!-- Grouped Gray Card: Mode + Speech Filter + Link Voice + Lock Model + Lock Reasoning + Access to chat history -->
                     <div class="audio-card is-grouped" id="personaBaseCard">
                       <div class="audio-field-row" id="personaModeRow">
                         <span class="audio-field-label">Mode</span>
@@ -9970,6 +9970,22 @@
                         <span class="audio-field-label">Link Voice</span>
                         <button class="audio-select-btn" id="personaLinkVoiceBtn" type="button" data-popover="personaLinkVoice" aria-haspopup="listbox">
                           <span id="personaLinkVoiceLabel">None</span>
+                          <svg class="chev" viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9"></polyline></svg>
+                        </button>
+                      </div>
+
+                      <div class="audio-field-row persona-api-subrow" id="personaLockModelRow">
+                        <span class="audio-field-label">Lock Model</span>
+                        <button class="audio-select-btn" id="personaLockModelBtn" type="button" data-popover="personaLockModel" aria-haspopup="listbox">
+                          <span id="personaLockModelLabel">None</span>
+                          <svg class="chev" viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9"></polyline></svg>
+                        </button>
+                      </div>
+
+                      <div class="audio-field-row persona-api-subrow is-disabled" id="personaLockReasoningRow">
+                        <span class="audio-field-label">Lock Reasoning</span>
+                        <button class="audio-select-btn" id="personaLockReasoningBtn" type="button" data-popover="personaLockReasoning" aria-haspopup="listbox" disabled>
+                          <span id="personaLockReasoningLabel">None</span>
                           <svg class="chev" viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9"></polyline></svg>
                         </button>
                       </div>

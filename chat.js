@@ -712,10 +712,11 @@
     return getModelsForEndpoint(ep);
   }
 
-  function getCurrentModelObj(personaOverride = null) {
+  function getCurrentModelObj(personaOverride = null, opts = null) {
     const ep = getActiveEndpointConfig(personaOverride);
     const list = getModelsForEndpoint(ep);
-    const targetId = (personaOverride && getPersonaLockedModelId(personaOverride)) || state.modelId;
+    const useLocked = Boolean(opts && opts.useLockedModel);
+    const targetId = (useLocked && personaOverride && getPersonaLockedModelId(personaOverride)) || state.modelId;
 
     if (targetId) {
       const exact = list.find((m) => m && m.id === targetId);
@@ -889,15 +890,13 @@
         state.modelsLoading = false;
         state.modelsError = normalizedModels.length > 0 ? '' : 'No text LLM models found';
         if (normalizedModels.length > 0) {
-          const desiredId = activeEpNow.lockedModel || state.modelId;
+          const desiredId = state.modelId || activeEpNow.lockedModel;
           const existing = normalizedModels.find((m) => m.id === desiredId);
           if (existing) {
-            applySelectedModel(existing, false);
-            if (activeEpNow.lockedReasoning) {
+            if (o.reapplyLockReasoning && activeEpNow.lockedReasoning && existing.id === activeEpNow.lockedModel) {
               state.thinking = activeEpNow.lockedReasoning;
-              coerceThinkingForModel(existing);
-              if (APP.ui) APP.ui.syncHeader();
             }
+            applySelectedModel(existing, false);
           } else if (!activeEpNow.lockedModel) {
             applySelectedModel(normalizedModels[0], false);
           }
@@ -981,7 +980,7 @@
     }
 
     // 2. Reasoning lock: if set, apply and coerce to model caps; if None (''), keep current thinking (coerced to model caps)
-    const curModelObj = getCurrentModelObj(persona);
+    const curModelObj = getCurrentModelObj(persona, { useLockedModel: true });
     if (ep.lockedReasoning) {
       state.thinking = ep.lockedReasoning;
     }
@@ -997,7 +996,11 @@
       (ep.mode === 'custom_api' && Boolean(ep.apiKey)) ||
       (ep.mode === 'self_host' && Boolean(ep.baseUrl));
     if (needsFetch && canFetch && !o.skipFetch) {
-      fetchModelsForEndpoint(ep, { showFeedback: false, force: false }).catch(() => {});
+      fetchModelsForEndpoint(ep, {
+        showFeedback: false,
+        force: false,
+        reapplyLockReasoning: Boolean(ep.lockedReasoning)
+      }).catch(() => {});
     }
   }
 
@@ -4002,7 +4005,7 @@
       : getCurrentActivePersonaName();
     const effectivePersona = getEffectivePersonaForTurn(isHandoffEntrance, handoffOpts);
     const endpoint = buildChatApiEndpoint(effectivePersona);
-    const curModel = getCurrentModelObj(effectivePersona);
+    const curModel = getCurrentModelObj(effectivePersona, { useLockedModel: isHandoffEntrance });
     const capturedModelId = curModel ? curModel.id : state.modelId;
     const capturedModelLabel = curModel ? curModel.label : state.modelLabel;
     const activeSpeechMode = effectivePersona && typeof normalizeTtsSpeechMode === 'function'
@@ -4026,7 +4029,7 @@
       personaName: capturedPersonaName || undefined,
       timestamp: formatCompactTimestamp(new Date()),
       collapsed: false,
-      liveThinking: state.thinking !== 'none' ? 'Thinking…' : 'Connecting…',
+      liveThinking: capturedThinking !== 'none' ? 'Thinking…' : 'Connecting…',
       streaming: false,
       isError: false,
       plainText: '',

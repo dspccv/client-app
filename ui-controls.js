@@ -13,6 +13,8 @@
     personaPanel, personaSelectBtn, personaSelectLabel,
     personaInstructionsFieldWrap, personaInstructionsPreviewInput,
     personaLinkVoiceBtn, personaLinkVoiceLabel,
+    personaLockModelBtn, personaLockModelLabel,
+    personaLockReasoningBtn, personaLockReasoningLabel,
     personaHistoryAccessBtn, personaHistoryAccessLabel,
     personaAvatarBtn, personaAvatarLabel, personaAvatarFileInput,
     personaBgBtn, personaBgLabel, personaBgFileInput,
@@ -1031,10 +1033,6 @@
 
   function buildPersonaPickerMetaHtml(p) {
     const explicitModelId = getPersonaLockedModelId(p);
-    const llmBadgeHtml = explicitModelId
-      ? `<span class="os-ico os-ico-vendor" aria-hidden="true">${getLlmVendorIcon(explicitModelId)}</span>`
-      : '<span class="os-meta-auto" aria-hidden="true">AUTO</span>';
-
     const linkedVoiceKey = (
       p &&
       typeof p.linkedVoice === 'string' &&
@@ -1043,25 +1041,22 @@
       state.voicePresets[p.linkedVoice.trim()]
     ) ? p.linkedVoice.trim() : '';
 
-    const linkIconHtml = linkedVoiceKey
-      ? `<span class="os-ico os-ico-link" aria-hidden="true">${ICONS.linkChain}</span>`
-      : '<span class="os-ico os-ico-link is-empty" aria-hidden="true"></span>';
-
-    let voiceBadgeHtml = '<span class="os-meta-auto" aria-hidden="true">AUTO</span>';
+    let html = '';
+    if (explicitModelId) {
+      html +=
+        `<span class="os-ico os-ico-persona" aria-hidden="true">${ICONS.personaSmall}</span>` +
+        `<span class="os-ico os-ico-vendor" aria-hidden="true">${getLlmVendorIcon(explicitModelId)}</span>`;
+    }
     if (linkedVoiceKey) {
       const vp = state.voicePresets[linkedVoiceKey];
       const effectiveTtsId = inferPresetTtsId(vp, state.ttsId);
       const ttsSvg = getTtsVendorIcon(effectiveTtsId);
-      voiceBadgeHtml = `<span class="os-ico os-ico-vendor" aria-hidden="true">${ttsSvg}</span>`;
+      html +=
+        `<span class="os-ico os-ico-link" aria-hidden="true">${ICONS.linkChain}</span>` +
+        `<span class="os-ico os-ico-wave" aria-hidden="true">${ICONS.voiceWaveSmall}</span>` +
+        `<span class="os-ico os-ico-vendor" aria-hidden="true">${ttsSvg}</span>`;
     }
-
-    return (
-      `<span class="os-ico os-ico-persona" aria-hidden="true">${ICONS.personaSmall}</span>` +
-      llmBadgeHtml +
-      linkIconHtml +
-      `<span class="os-ico os-ico-wave" aria-hidden="true">${ICONS.voiceWaveSmall}</span>` +
-      voiceBadgeHtml
-    );
+    return html;
   }
 
   function buildPersonaSpinnerConfig() {
@@ -1082,12 +1077,19 @@
       id: 'persona',
       ariaLabel: 'Select Persona',
       listAriaLabel: 'Personas',
+      menuAriaLabel: 'Persona Settings',
       items,
       activeIndex: activeIdx,
       onSelect: (idx) => {
         if (idx !== state.activePersonaIndex) {
           selectPersonaByIndex(idx, { source: 'manual' });
         }
+      },
+      onMenu: (idx) => {
+        if (Number.isInteger(idx) && idx !== state.activePersonaIndex) {
+          selectPersonaByIndex(idx, { source: 'manual' });
+        }
+        setBottomPanel('persona');
       },
       onHoldActive: () => {
         setBottomPanel('persona');
@@ -1936,6 +1938,13 @@
 
   function getDraftEndpointConfigForBlock(blockKind) {
     const d = state.personaDraft || getActivePersona() || {};
+    if (blockKind === 'global') {
+      return getPersonaEndpointConfig(Object.assign({}, d, {
+        customModelEnabled: false,
+        customApiEnabled: false,
+        selfHostEnabled: false
+      }));
+    }
     if (blockKind === 'self_host') {
       return getPersonaEndpointConfig(Object.assign({}, d, {
         customModelEnabled: true,
@@ -1991,6 +2000,7 @@
   }
 
   function renderPersonaLockModelPopover(blockKind, anchorEl, preserveSearch = false) {
+    const isGlobal = blockKind === 'global';
     const isSelfHost = blockKind === 'self_host';
     const ep = getDraftEndpointConfigForBlock(blockKind);
     const models = APP.chat && typeof APP.chat.getModelsForEndpoint === 'function'
@@ -2001,8 +2011,8 @@
       : null;
     const isLoading = Boolean(cacheEntry && cacheEntry.loading);
     const errText = (cacheEntry && cacheEntry.error) || '';
-    const fieldKey = isSelfHost ? 'selfHostModel' : 'customApiModel';
-    const reasonFieldKey = isSelfHost ? 'selfHostReasoning' : 'customApiReasoning';
+    const fieldKey = isGlobal ? 'linkedModel' : (isSelfHost ? 'selfHostModel' : 'customApiModel');
+    const reasonFieldKey = isGlobal ? 'linkedReasoning' : (isSelfHost ? 'selfHostReasoning' : 'customApiReasoning');
     const curLocked = (state.personaDraft && typeof state.personaDraft[fieldKey] === 'string')
       ? state.personaDraft[fieldKey].trim()
       : '';
@@ -2051,15 +2061,19 @@
         btn.addEventListener('click', () => {
           const nextId = btn.dataset.selectPersonaLockModel || '';
           state.personaDraft[fieldKey] = nextId;
-          // Reset locked reasoning if incompatible with newly locked model
-          const curReason = normalizeLockReasoning(state.personaDraft[reasonFieldKey]);
-          if (curReason) {
-            const effModelForReason = isSelfHost
-              ? ((state.personaDraft.selfHostManualModel || '').trim() || nextId)
-              : nextId;
-            const rInfo = getReasoningOptionsForLockedModel(effModelForReason, ep);
-            if (!rInfo.available || !rInfo.levels.some((l) => l.id === curReason)) {
-              state.personaDraft[reasonFieldKey] = '';
+          // Reset locked reasoning when model is cleared (global) or incompatible with newly locked model
+          if (isGlobal && !nextId) {
+            state.personaDraft[reasonFieldKey] = '';
+          } else {
+            const curReason = normalizeLockReasoning(state.personaDraft[reasonFieldKey]);
+            if (curReason) {
+              const effModelForReason = isSelfHost
+                ? ((state.personaDraft.selfHostManualModel || '').trim() || nextId)
+                : nextId;
+              const rInfo = getReasoningOptionsForLockedModel(effModelForReason, ep);
+              if (!rInfo.available || !rInfo.levels.some((l) => l.id === curReason)) {
+                state.personaDraft[reasonFieldKey] = '';
+              }
             }
           }
           syncPersonaUI();
@@ -2462,8 +2476,10 @@
       });
     }
 
-    if (type === 'personaCustomApiModel' || type === 'personaSelfHostModel') {
-      const blockKind = type === 'personaSelfHostModel' ? 'self_host' : 'custom_api';
+    if (type === 'personaLockModel' || type === 'personaCustomApiModel' || type === 'personaSelfHostModel') {
+      const blockKind = type === 'personaLockModel'
+        ? 'global'
+        : (type === 'personaSelfHostModel' ? 'self_host' : 'custom_api');
       anchorEl.classList.add('open');
       popoverMenu.classList.add('gemini-model-menu');
       activePersonaModelPopoverState = { type, blockKind, anchorEl };
@@ -2481,15 +2497,26 @@
       }
     }
 
-    if (type === 'personaCustomApiReasoning' || type === 'personaSelfHostReasoning') {
+    if (type === 'personaLockReasoning' || type === 'personaCustomApiReasoning' || type === 'personaSelfHostReasoning') {
+      const isGlobal = type === 'personaLockReasoning';
       const isSelfHost = type === 'personaSelfHostReasoning';
-      const blockKind = isSelfHost ? 'self_host' : 'custom_api';
-      const reasonKey = isSelfHost ? 'selfHostReasoning' : 'customApiReasoning';
+      const blockKind = isGlobal ? 'global' : (isSelfHost ? 'self_host' : 'custom_api');
+      const reasonKey = isGlobal ? 'linkedReasoning' : (isSelfHost ? 'selfHostReasoning' : 'customApiReasoning');
       const ep = getDraftEndpointConfigForBlock(blockKind);
-      const lockedModelId = isSelfHost
-        ? ((state.personaDraft.selfHostManualModel || '').trim() || (state.personaDraft.selfHostModel || '').trim())
-        : (state.personaDraft.customApiModel || '').trim();
+      const lockedModelId = isGlobal
+        ? (state.personaDraft.linkedModel || '').trim()
+        : (isSelfHost
+          ? ((state.personaDraft.selfHostManualModel || '').trim() || (state.personaDraft.selfHostModel || '').trim())
+          : (state.personaDraft.customApiModel || '').trim());
+      if (isGlobal && !lockedModelId) {
+        closePopover();
+        return;
+      }
       const rInfo = getReasoningOptionsForLockedModel(lockedModelId, ep);
+      if (isGlobal && !rInfo.available) {
+        closePopover();
+        return;
+      }
       const curReason = normalizeLockReasoning(state.personaDraft && state.personaDraft[reasonKey]);
 
       anchorEl.classList.add('open');
@@ -7697,6 +7724,25 @@
       });
     };
 
+    // Global App Key Lock Model & Lock Reasoning (under Link Voice)
+    const globalEp = getDraftEndpointConfigForBlock('global');
+    const globalModelId = typeof d.linkedModel === 'string' ? d.linkedModel.trim() : '';
+    const globalModelLbl = personaLockModelLabel || document.getElementById('personaLockModelLabel');
+    if (globalModelLbl) {
+      globalModelLbl.textContent = globalModelId ? getModelDisplayLabel(globalModelId, globalEp) : 'None';
+    }
+    const globalReasonInfo = globalModelId
+      ? getReasoningOptionsForLockedModel(globalModelId, globalEp)
+      : { available: false, levels: [] };
+    const globalReasonLbl = personaLockReasoningLabel || document.getElementById('personaLockReasoningLabel');
+    if (globalReasonLbl) {
+      globalReasonLbl.textContent = (globalModelId && globalReasonInfo.available)
+        ? getLockReasoningLabel(d.linkedReasoning)
+        : 'None';
+    }
+    setSubRow('personaLockModelRow', ['personaLockModelBtn'], true);
+    setSubRow('personaLockReasoningRow', ['personaLockReasoningBtn'], Boolean(globalModelId) && globalReasonInfo.available);
+
     setSw('personaCustomModelToggle', 'personaCustomModelVal', masterOn, isMicLocked);
     const wrapEl = document.getElementById('personaModelApiWrap');
     if (wrapEl) wrapEl.classList.toggle('is-disabled', !masterOn || isMicLocked);
@@ -8115,7 +8161,7 @@
     if (state.openPopover === 'model') {
       renderModelDropdownContent(true);
     } else if (
-      (state.openPopover === 'personaCustomApiModel' || state.openPopover === 'personaSelfHostModel') &&
+      (state.openPopover === 'personaLockModel' || state.openPopover === 'personaCustomApiModel' || state.openPopover === 'personaSelfHostModel') &&
       activePersonaModelPopoverState &&
       activePersonaModelPopoverState.type === state.openPopover
     ) {
