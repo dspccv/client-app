@@ -4709,13 +4709,11 @@
                   applyVoiceDirectiveIfPresent(roundAssistantText);
                   aiMsg.plainText = stripControlDirectives(stripAttControlTags(roundAssistantText, true), true);
                   const leadTrimRaw = roundAssistantText.trimStart();
-                  const afterLeadTagsRaw = leadTrimRaw.replace(/^(?:\{\{[^{}
-]{1,140}\}\}\s*)+/, '');
+                  const afterLeadTagsRaw = leadTrimRaw.replace(/^(?:\{\{[^{}\r\n]{1,140}\}\}\s*)+/, '');
                   const awaitingLeadVoiceDir = !voiceDirectiveApplied && (
                     (leadTrimRaw.startsWith('{{') && !leadTrimRaw.includes('}}') && leadTrimRaw.length < 144) ||
                     afterLeadTagsRaw === '[' ||
-                    (/^\[\[\s*(?:v(?:o(?:i(?:c(?:e(?::[^\]
-]{0,160})?)?)?)?)?)?$/i.test(afterLeadTagsRaw) && afterLeadTagsRaw.length < 180)
+                    (/^\[\[\s*(?:v(?:o(?:i(?:c(?:e(?::[^\]\r\n]{0,160})?)?)?)?)?)?$/i.test(afterLeadTagsRaw) && afterLeadTagsRaw.length < 180)
                   );
                   if (!awaitingLeadVoiceDir && ttsStreamingStarted && !ttsStreamFinalized && APP.tts && typeof APP.tts.pushStreamText === 'function') {
                     const ttsStreamText = stripControlDirectives(stripAttControlTags(roundAssistantText, true, true), true);
