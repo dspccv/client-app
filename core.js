@@ -41,6 +41,27 @@
     { id: 'xhigh', label: 'xHigh' }
   ];
 
+  const CUSTOM_API_PROVIDERS = [
+    { id: 'auto', label: 'Auto' },
+    { id: 'openrouter', label: 'OpenRouter' },
+    { id: 'openai', label: 'OpenAI' },
+    { id: 'gemini', label: 'Gemini Direct' },
+    { id: 'anthropic', label: 'Anthropic' },
+    { id: 'xai', label: 'xAI (Grok)' },
+    { id: 'deepseek', label: 'DeepSeek' },
+    { id: 'groq', label: 'Groq' }
+  ];
+
+  const CUSTOM_API_PROVIDER_META = {
+    openrouter: { id: 'openrouter', label: 'OpenRouter', baseUrl: OPENROUTER_API_BASE, protocol: 'openai', isOpenRouter: true },
+    openai: { id: 'openai', label: 'OpenAI', baseUrl: 'https://api.openai.com/v1', protocol: 'openai', isOpenRouter: false },
+    gemini: { id: 'gemini', label: 'Gemini Direct', baseUrl: 'https://generativelanguage.googleapis.com/v1beta/openai', protocol: 'openai', isOpenRouter: false },
+    anthropic: { id: 'anthropic', label: 'Anthropic', baseUrl: 'https://api.anthropic.com/v1', protocol: 'anthropic', isOpenRouter: false },
+    xai: { id: 'xai', label: 'xAI (Grok)', baseUrl: 'https://api.x.ai/v1', protocol: 'openai', isOpenRouter: false },
+    deepseek: { id: 'deepseek', label: 'DeepSeek', baseUrl: 'https://api.deepseek.com/v1', protocol: 'openai', isOpenRouter: false },
+    groq: { id: 'groq', label: 'Groq', baseUrl: 'https://api.groq.com/openai/v1', protocol: 'openai', isOpenRouter: false }
+  };
+
   // Fallback Gemini list used only before first successful GET /api/v1/models
   const FALLBACK_GEMINI_MODELS = [
     {
@@ -1133,6 +1154,38 @@
     };
   }
 
+  function normalizeCustomApiProvider(v) {
+    const s = String(v || '').trim().toLowerCase();
+    return CUSTOM_API_PROVIDERS.some((p) => p.id === s) ? s : 'auto';
+  }
+
+  function detectCustomApiProvider(apiKey, explicitProvider = 'auto') {
+    const exp = normalizeCustomApiProvider(explicitProvider);
+    if (exp !== 'auto') return exp;
+    const k = String(apiKey || '').trim();
+    if (!k) return 'openrouter';
+    if (/^sk-or-/i.test(k)) return 'openrouter';
+    if (/^AIza/i.test(k)) return 'gemini';
+    if (/^sk-ant-/i.test(k)) return 'anthropic';
+    if (/^xai-/i.test(k)) return 'xai';
+    if (/^gsk_/i.test(k)) return 'groq';
+    if (/^sk-/i.test(k)) return 'openai';
+    return 'openrouter';
+  }
+
+  function normalizeLockReasoning(v) {
+    const s = String(v || '').trim().toLowerCase();
+    if (s === 'none' || s === 'minimal' || s === 'low' || s === 'medium' || s === 'high' || s === 'xhigh') {
+      return s;
+    }
+    return '';
+  }
+
+  function normalizeSelfHostUrl(v) {
+    if (typeof v !== 'string') return '';
+    return v.trim().replace(/\/+$/, '').slice(0, 320);
+  }
+
   function normalizePersona(raw, fallbackAccess = 'read_write') {
     const src = raw && typeof raw === 'object' ? raw : {};
     const fbAccess = normalizeAiHistoryAccess(fallbackAccess);
@@ -1140,6 +1193,37 @@
     const id = typeof src.id === 'string' && src.id.trim()
       ? src.id.trim().slice(0, 64)
       : generatePersonaId();
+
+    const hasEndpointFields =
+      src.customModelEnabled !== undefined ||
+      src.customApiEnabled !== undefined ||
+      src.selfHostEnabled !== undefined;
+    const legacyLinkedModel = typeof src.linkedModel === 'string' ? src.linkedModel.trim().slice(0, 160) : '';
+
+    let customModelEnabled = hasEndpointFields ? Boolean(src.customModelEnabled) : Boolean(legacyLinkedModel);
+    let customApiEnabled = hasEndpointFields ? Boolean(src.customApiEnabled) : Boolean(legacyLinkedModel);
+    let selfHostEnabled = hasEndpointFields ? Boolean(src.selfHostEnabled) : false;
+    if (customApiEnabled && selfHostEnabled) {
+      selfHostEnabled = false;
+    }
+
+    const customApiProvider = normalizeCustomApiProvider(src.customApiProvider);
+    const customApiKey = typeof src.customApiKey === 'string' ? src.customApiKey.trim().slice(0, 256) : '';
+    const customApiModel = hasEndpointFields
+      ? (typeof src.customApiModel === 'string' ? src.customApiModel.trim().slice(0, 160) : '')
+      : legacyLinkedModel;
+    const customApiReasoning = normalizeLockReasoning(src.customApiReasoning);
+
+    const selfHostUrl = normalizeSelfHostUrl(src.selfHostUrl);
+    const selfHostApiKey = typeof src.selfHostApiKey === 'string' ? src.selfHostApiKey.trim().slice(0, 256) : '';
+    const selfHostModel = typeof src.selfHostModel === 'string' ? src.selfHostModel.trim().slice(0, 160) : '';
+    const selfHostManualModel = typeof src.selfHostManualModel === 'string' ? src.selfHostManualModel.trim().slice(0, 160) : '';
+    const selfHostReasoning = normalizeLockReasoning(src.selfHostReasoning);
+
+    const effectiveLockedModel = customModelEnabled
+      ? (customApiEnabled ? customApiModel : (selfHostEnabled ? (selfHostManualModel || selfHostModel) : ''))
+      : '';
+
     return {
       id,
       name: typeof src.name === 'string' ? src.name.trim().slice(0, 64) : '',
@@ -1152,7 +1236,19 @@
       firstMes: typeof src.firstMes === 'string' ? src.firstMes : '',
       alternateGreetings: normalizeAlternateGreetings(src.alternateGreetings),
       postHistoryInstructions: typeof src.postHistoryInstructions === 'string' ? src.postHistoryInstructions : '',
-      linkedModel: typeof src.linkedModel === 'string' ? src.linkedModel.trim().slice(0, 128) : '',
+      linkedModel: effectiveLockedModel,
+      customModelEnabled,
+      customApiEnabled,
+      customApiProvider,
+      customApiKey,
+      customApiModel,
+      customApiReasoning,
+      selfHostEnabled,
+      selfHostUrl,
+      selfHostApiKey,
+      selfHostModel,
+      selfHostManualModel,
+      selfHostReasoning,
       linkedVoice: typeof src.linkedVoice === 'string' ? src.linkedVoice.trim().slice(0, 64) : '',
       aiHistoryAccess: src.aiHistoryAccess !== undefined
         ? normalizeAiHistoryAccess(src.aiHistoryAccess)
@@ -1168,6 +1264,116 @@
       cardMeta: normalizeCardMeta(src.cardMeta),
       avatar: normalizePersonaVisual(src.avatar),
       pillBg: normalizePersonaVisual(src.pillBg)
+    };
+  }
+
+  function getPersonaLockedModelId(persona) {
+    if (!persona || typeof persona !== 'object') return '';
+    if (persona.customModelEnabled) {
+      if (persona.customApiEnabled) {
+        return typeof persona.customApiModel === 'string' ? persona.customApiModel.trim() : '';
+      }
+      if (persona.selfHostEnabled) {
+        const man = typeof persona.selfHostManualModel === 'string' ? persona.selfHostManualModel.trim() : '';
+        const sel = typeof persona.selfHostModel === 'string' ? persona.selfHostModel.trim() : '';
+        return man || sel;
+      }
+      return '';
+    }
+    if (persona.customModelEnabled === undefined && typeof persona.linkedModel === 'string') {
+      return persona.linkedModel.trim();
+    }
+    return '';
+  }
+
+  function getPersonaEndpointConfig(personaOverride = null) {
+    const p = (personaOverride && typeof personaOverride === 'object')
+      ? personaOverride
+      : (state.personaDraft && typeof state.personaDraft === 'object' ? state.personaDraft : getActivePersona());
+
+    if (p && p.customModelEnabled) {
+      if (p.customApiEnabled) {
+        const explicitProvider = normalizeCustomApiProvider(p.customApiProvider);
+        const ownKey = typeof p.customApiKey === 'string' ? p.customApiKey.trim() : '';
+        const usesGlobalKey = !ownKey;
+        const provider = detectCustomApiProvider(ownKey, explicitProvider);
+        const meta = CUSTOM_API_PROVIDER_META[provider] || CUSTOM_API_PROVIDER_META.openrouter;
+        const apiKey = ownKey || (provider === 'openrouter' ? String((state.apiKeys && state.apiKeys.openrouter) || '').trim() : '');
+        const keySig = ownKey
+          ? `${ownKey.slice(0, 8)}:${ownKey.length}:${ownKey.slice(-4)}`
+          : 'global';
+        const cacheKey = usesGlobalKey && provider === 'openrouter'
+          ? 'app:openrouter'
+          : `api:${provider}:${keySig}`;
+        return {
+          mode: 'custom_api',
+          protocol: meta.protocol,
+          provider,
+          explicitProvider,
+          providerLabel: meta.label,
+          isOpenRouter: Boolean(meta.isOpenRouter),
+          baseUrl: meta.baseUrl,
+          apiKey,
+          usesGlobalKey,
+          lockedModel: typeof p.customApiModel === 'string' ? p.customApiModel.trim() : '',
+          lockedReasoning: normalizeLockReasoning(p.customApiReasoning),
+          cacheKey
+        };
+      }
+      if (p.selfHostEnabled) {
+        const baseUrl = normalizeSelfHostUrl(p.selfHostUrl);
+        const apiKey = typeof p.selfHostApiKey === 'string' ? p.selfHostApiKey.trim() : '';
+        const manualModel = typeof p.selfHostManualModel === 'string' ? p.selfHostManualModel.trim() : '';
+        const pickedModel = typeof p.selfHostModel === 'string' ? p.selfHostModel.trim() : '';
+        const keySig = apiKey ? `${apiKey.slice(0, 6)}:${apiKey.length}` : 'nokey';
+        return {
+          mode: 'self_host',
+          protocol: 'openai',
+          provider: 'self_host',
+          explicitProvider: 'self_host',
+          providerLabel: 'Self-Host',
+          isOpenRouter: false,
+          baseUrl,
+          apiKey,
+          usesGlobalKey: false,
+          lockedModel: manualModel || pickedModel,
+          lockedReasoning: normalizeLockReasoning(p.selfHostReasoning),
+          cacheKey: `sh:${baseUrl || 'empty'}:${keySig}`
+        };
+      }
+    }
+
+    if (state.provider === 'direct') {
+      const baseUrl = normalizeSelfHostUrl((state.apiKeys && state.apiKeys.customUrl) || '');
+      return {
+        mode: 'app',
+        protocol: 'openai',
+        provider: 'direct',
+        explicitProvider: 'direct',
+        providerLabel: 'Custom URL',
+        isOpenRouter: false,
+        baseUrl,
+        apiKey: String((state.apiKeys && state.apiKeys.openrouter) || '').trim(),
+        usesGlobalKey: true,
+        lockedModel: '',
+        lockedReasoning: '',
+        cacheKey: `app:direct:${baseUrl || 'empty'}`
+      };
+    }
+
+    return {
+      mode: 'app',
+      protocol: 'openai',
+      provider: 'openrouter',
+      explicitProvider: 'openrouter',
+      providerLabel: 'OpenRouter',
+      isOpenRouter: true,
+      baseUrl: OPENROUTER_API_BASE,
+      apiKey: String((state.apiKeys && state.apiKeys.openrouter) || '').trim(),
+      usesGlobalKey: true,
+      lockedModel: '',
+      lockedReasoning: '',
+      cacheKey: 'app:openrouter'
     };
   }
 
@@ -1198,7 +1404,20 @@
       if (dAlts[i] !== sAlts[i]) return true;
     }
 
-    if (normLine(draft.linkedModel, 128) !== normLine(saved.linkedModel, 128)) return true;
+    if (Boolean(draft.customModelEnabled) !== Boolean(saved.customModelEnabled)) return true;
+    if (Boolean(draft.customApiEnabled) !== Boolean(saved.customApiEnabled)) return true;
+    if (normalizeCustomApiProvider(draft.customApiProvider) !== normalizeCustomApiProvider(saved.customApiProvider)) return true;
+    if (normLine(draft.customApiKey, 256) !== normLine(saved.customApiKey, 256)) return true;
+    if (normLine(draft.customApiModel, 160) !== normLine(saved.customApiModel, 160)) return true;
+    if (normalizeLockReasoning(draft.customApiReasoning) !== normalizeLockReasoning(saved.customApiReasoning)) return true;
+
+    if (Boolean(draft.selfHostEnabled) !== Boolean(saved.selfHostEnabled)) return true;
+    if (normalizeSelfHostUrl(draft.selfHostUrl) !== normalizeSelfHostUrl(saved.selfHostUrl)) return true;
+    if (normLine(draft.selfHostApiKey, 256) !== normLine(saved.selfHostApiKey, 256)) return true;
+    if (normLine(draft.selfHostModel, 160) !== normLine(saved.selfHostModel, 160)) return true;
+    if (normLine(draft.selfHostManualModel, 160) !== normLine(saved.selfHostManualModel, 160)) return true;
+    if (normalizeLockReasoning(draft.selfHostReasoning) !== normalizeLockReasoning(saved.selfHostReasoning)) return true;
+
     if (normLine(draft.linkedVoice, 64) !== normLine(saved.linkedVoice, 64)) return true;
 
     if (normalizeAiHistoryAccess(draft.aiHistoryAccess) !== normalizeAiHistoryAccess(saved.aiHistoryAccess)) {
@@ -1330,12 +1549,15 @@
     const targetTtsId = src.ttsId && TTS_MODELS.some((t) => t.id === src.ttsId) ? src.ttsId : '';
     const sp = Number(src.speed);
     const pi = Number(src.pitch);
-    const tagPackEnabled = src.tagPackEnabled !== undefined
-      ? Boolean(src.tagPackEnabled)
-      : (fb && fb.tagPackEnabled !== undefined ? Boolean(fb.tagPackEnabled) : true);
     const tagPack = normalizeTagPack(
       src.tagPack !== undefined ? src.tagPack : (fb && fb.tagPack !== undefined ? fb.tagPack : undefined)
     );
+    let tagPackEnabled = src.tagPackEnabled !== undefined
+      ? Boolean(src.tagPackEnabled)
+      : (fb && fb.tagPackEnabled !== undefined ? Boolean(fb.tagPackEnabled) : true);
+    if (targetTtsId && getTtsTagMode(targetTtsId) === 'fish' && tagPack.fishOverrideEnabled && tagPackEnabled) {
+      tagPackEnabled = false;
+    }
     return {
       name: typeof src.name === 'string' ? src.name.trim().slice(0, 32) : '',
       ttsId: targetTtsId,
@@ -1486,9 +1708,10 @@
     if (!rawDraft) {
       rawDraft = state.voiceDraft || {};
     }
+    const fallbackTts = o.presetKey ? TTS_MODELS[0].id : state.ttsId;
     const candidateTtsId = typeof o.ttsId === 'string' && o.ttsId.trim()
       ? o.ttsId.trim()
-      : (rawDraft.ttsId && TTS_MODELS.some((t) => t.id === rawDraft.ttsId) ? rawDraft.ttsId : state.ttsId);
+      : inferPresetTtsId(rawDraft, fallbackTts);
     const ttsId = (candidateTtsId && TTS_MODELS.some((t) => t.id === candidateTtsId))
       ? candidateTtsId
       : state.ttsId;
@@ -1587,6 +1810,30 @@
     { id: 'N2lVS1w4EtoT3dr4eOWO', name: 'Callum' },
     { id: 'TX3LPaxmHKxFdv7VOQHJ', name: 'Liam' }
   ];
+
+  function inferPresetTtsId(preset, fallbackTtsId) {
+    const p = preset && typeof preset === 'object' ? preset : null;
+    if (p && typeof p.ttsId === 'string' && TTS_MODELS.some((t) => t.id === p.ttsId)) {
+      return p.ttsId;
+    }
+    if (p && typeof p.voiceId === 'string' && p.voiceId.trim()) {
+      return 'fish-audio/s2.1-pro';
+    }
+    const v = p && typeof p.voice === 'string' ? p.voice.trim() : '';
+    if (v) {
+      if (GEMINI_VOICES.includes(v)) return 'google/gemini-3.8-flash-lite-tts';
+      if (GROK_FALLBACK_VOICES.includes(v)) return 'x-ai/grok-voice-tts-1.0';
+      if (MISTRAL_VOXTRAL3_FALLBACK_VOICES.includes(v)) return 'mistralai/voxtral-mini-tts-3-0';
+      if (MISTRAL_MINI_FALLBACK_VOICES.includes(v)) return 'mistralai/voxtral-mini-tts-2603';
+      if (HEYGEN_FALLBACK_VOICES.includes(v)) return 'heygen/heygen-voice-1';
+      if (ELEVENLABS_BYOK_FALLBACK_VOICES.some((ev) => ev.id === v)) return 'elevenlabs-byok';
+      if (ELEVENLABS_OPENROUTER_FALLBACK_VOICES.includes(v)) return 'elevenlabs/eleven-v4-turbo';
+    }
+    if (typeof fallbackTtsId === 'string' && TTS_MODELS.some((t) => t.id === fallbackTtsId)) {
+      return fallbackTtsId;
+    }
+    return TTS_MODELS[0].id;
+  }
 
 
   /* =========================================================================
@@ -1753,6 +2000,7 @@
     },
 
     chatModels: JSON.parse(JSON.stringify(FALLBACK_GEMINI_MODELS)),
+    endpointModelsCache: {},
     modelCapsOverrides: {},
     endpointProbedAt: {},
     modelsLoading: false,
@@ -3882,6 +4130,102 @@
     return outParas.join('\n\n');
   }
 
+  const TTS_BRACKET_CONNECTORS = new Set([
+    'with', 'in', 'a', 'an', 'and', 'or', 'the', 'of', 'to', 'into', 'on', 'at',
+    'but', 'then', 'as', 'by', 'for', 'from', 'out', 'up', 'down', 'off', 'over',
+    'very', 'so', 'too', 'more', 'less', 'slightly', 'barely', 'almost', 'half',
+    'quite', 'rather', 'just', 'super', 'ultra', 'extra', 'increasingly', 'mildly',
+    'faintly', 'really', 'bit', 'little', 'getting', 'becoming', 'turning', 'dropping'
+  ]);
+
+  const TTS_BRACKET_LEXICON = new Set(
+    FISH_S2_TAG_POOL.join(' ').toLowerCase().split(/\s+/)
+      .concat(TTS_IR_ALL)
+      .concat(TTS_LEGACY_TAGS)
+      .concat([
+        'rapid', 'rapidly', 'rapid-fire', 'excited', 'excitedly', 'softly', 'slowly', 'quickly',
+        'loudly', 'quiet', 'quietly', 'calmly', 'gently', 'warmly', 'cold', 'coldly', 'sharp',
+        'sharply', 'dry', 'dryly', 'deadpan', 'raspy', 'rasp', 'hoarse', 'husky', 'gravelly',
+        'velvety', 'strained', 'scream', 'screams', 'screaming', 'yell', 'yells', 'yelling',
+        'murmur', 'murmurs', 'murmuring', 'mutter', 'mutters', 'muttering', 'mumble', 'mumbling',
+        'snarl', 'snarls', 'snarling', 'hiss', 'hisses', 'hissing', 'pant', 'pants', 'panting',
+        'sob', 'sobs', 'sobbing', 'crying', 'weep', 'weeps', 'weeping', 'giggles', 'giggling',
+        'snicker', 'snickering', 'scoff', 'scoffs', 'scoffing', 'snort', 'snorts', 'snorting',
+        'inhale', 'inhales', 'inhaling', 'exhale', 'exhales', 'exhaling', 'beat', 'hesitation',
+        'hesitantly', 'stammer', 'stammers', 'stammering', 'stutter', 'stutters', 'stuttering',
+        'trembling', 'shaky', 'shaking', 'cracking', 'intense', 'intensely', 'explosive',
+        'furiously', 'menacingly', 'playfully', 'sarcastically', 'mockingly', 'teasing',
+        'teasingly', 'seductive', 'flirty', 'whispered', 'whispers', 'whispering', 'shout',
+        'shouts', 'shouting', 'roar', 'roars', 'roaring', 'growl', 'growls', 'growling',
+        'hushed', 'low', 'high', 'fast', 'slow', 'urgently', 'frantic', 'frantically',
+        'panicked', 'anxiously', 'nervously', 'exhausted', 'bored', 'annoyed', 'irritated',
+        'exasperated', 'impatient', 'dismissive', 'smugly', 'confidently', 'proud', 'cheerful',
+        'happily', 'joyful', 'sadly', 'somber', 'melancholy', 'mournful', 'bitter', 'bitterly',
+        'grim', 'seriously', 'stern', 'dramatic', 'theatrical', 'breathy', 'airy', 'intimate',
+        'monotone', 'flat', 'flatly', 'robotic', 'energetic', 'enthusiastic', 'curious',
+        'confused', 'skeptical', 'doubtful', 'relieved', 'shocked', 'gasp', 'gasps', 'gasping',
+        'groan', 'groans', 'groaning', 'moan', 'moaning', 'yawn', 'yawning', 'cough', 'coughing',
+        'sneeze', 'sneezing', 'whistle', 'whistling', 'hum', 'humming', 'chanting', 'staccato',
+        'clipped', 'abrupt', 'sudden', 'suddenly', 'rising', 'falling', 'tone', 'voice', 'pace',
+        'delivery', 'register', 'pitch', 'volume', 'speed', 'tempo', 'cadence', 'intensity',
+        'emotion', 'throat', 'clearing', 'deep', 'short', 'long', 'slight', 'angrily', 'icy',
+        'fiery', 'booming', 'muffled', 'choked', 'cackle', 'cackling', 'chuckles', 'chuckling',
+        'sighs', 'sighing', 'laughs', 'laughing', 'breaths', 'pauses', 'brisk', 'briskly',
+        'crisp', 'hurried', 'hurriedly', 'rushed', 'measured', 'deliberate', 'deliberately',
+        'emphatic', 'emphatically', 'pointed', 'pointedly', 'bluntly', 'curtly', 'wry', 'wryly',
+        'ironic', 'ironically', 'cynical', 'cynically', 'venomous', 'vicious', 'viciously',
+        'fierce', 'fiercely', 'wild', 'wildly', 'manic', 'unhinged', 'tensely', 'tight',
+        'tightly', 'relaxed', 'casual', 'casually', 'tender', 'tenderly', 'affectionate',
+        'shyly', 'timid', 'timidly', 'meek', 'meekly', 'bold', 'boldly', 'firm', 'firmly',
+        'bright', 'brightly', 'dark', 'darkly', 'heavy', 'heavily', 'light', 'lightly',
+        'drawl', 'drawling', 'purr', 'purring', 'cooing', 'fast-paced', 'slow-paced',
+        'drawn-out', 'matter-of-fact', 'dead-serious', 'half-whisper', 'sotto', 'voce'
+      ])
+  );
+
+  const TTS_BRACKET_CANDIDATE_RE = /\[([^[\]\r\n]{2,140})\]/g;
+
+  function isLikelySquareBracketTtsTag(rawInner) {
+    const inner = String(rawInner || '').trim();
+    if (inner.length < 2 || inner.length > 140) return false;
+    // Reject client/system tags, citations, URLs, code syntax, non-ASCII, and ALL-CAPS labels
+    if (/[^A-Za-z ,;.'’!?&-]/.test(inner)) return false;
+    if (inner === inner.toUpperCase() && /[A-Z]/.test(inner)) return false;
+
+    const lower = inner.toLowerCase();
+    // Match exact custom stage tags configured in the active voice preset
+    if (typeof state === 'object' && state && state.voiceDraft && state.voiceDraft.tagPack) {
+      const parsedPack = parseTagPack(state.voiceDraft.tagPack);
+      if (parsedPack && parsedPack.allowedSet && parsedPack.allowedSet.has(lower)) {
+        return true;
+      }
+    }
+
+    const words = lower.replace(/[^a-z'-]+/g, ' ').trim().split(/\s+/).filter(Boolean);
+    if (words.length === 0 || words.length > 16) return false;
+
+    let contentCount = 0;
+    let lexHits = 0;
+    for (let i = 0; i < words.length; i++) {
+      const w = words[i].replace(/^'+|'+$/g, '');
+      if (!w) continue;
+      if (TTS_BRACKET_CONNECTORS.has(w)) continue;
+      contentCount += 1;
+      if (TTS_BRACKET_LEXICON.has(w)) {
+        lexHits += 1;
+      } else if (w.includes('-')) {
+        const subParts = w.split('-').filter(Boolean);
+        if (subParts.length > 0 && subParts.some((sp) => TTS_BRACKET_LEXICON.has(sp))) {
+          lexHits += 1;
+        }
+      }
+    }
+
+    if (contentCount === 0) return false;
+    if (contentCount === 1) return lexHits === 1;
+    return (lexHits / contentCount) >= 0.5;
+  }
+
   function stripWhitelistedTtsTags(text, hideIncompleteTail = false) {
     if (!text) return '';
     // 0. Strip hidden client control directives ([[VOICE:...]], [[HANDOFF:...]]) and ironclad [[say]] wrappers
@@ -3898,23 +4242,37 @@
       return needsSpace ? ' ' : '';
     });
 
-    // 2. Also strip legacy [tag] IR tokens from older chats
+    // 2. Strip legacy [tag] IR tokens and leaked square-bracket TTS delivery tags (e.g. [excited, rapid])
+    //    Strictly preserves Markdown links [label](url) / [label][ref], checkboxes, citations, client notes & non-ASCII
     s = s.replace(TTS_STRIP_RE, '');
+    s = s.replace(TTS_BRACKET_CANDIDATE_RE, (match, inner, offset, full) => {
+      const prev = offset > 0 ? full[offset - 1] : '';
+      const next = offset + match.length < full.length ? full[offset + match.length] : '';
+      if (prev === '[' || next === ']' || next === '(' || next === '[') {
+        return match;
+      }
+      if (!isLikelySquareBracketTtsTag(inner)) {
+        return match;
+      }
+      const needsSpace =
+        prev && next &&
+        !/[\s(\[«“"'*_~]/.test(prev) &&
+        !/[\s.,!?;:…)\]"'»”*_~]/.test(next);
+      return needsSpace ? ' ' : '';
+    });
 
-    // 3. Hide partial streaming tag tails so {{...}} never flickers in chat bubbles
+    // 3. Hide partial streaming tag tails so {{...}} or leaked [...] never flicker in chat bubbles
     if (hideIncompleteTail) {
       const braceTail = s.match(/(\{\{[^{}\r\n]{0,140}\}?|\{)$/);
       if (braceTail) {
         s = s.slice(0, s.length - braceTail[1].length);
       } else {
-        const tailMatch = s.match(/(\[\/?[a-z-]*)$/i);
+        const tailMatch = s.match(/(\[\/?[a-z][a-z ,'-]{0,46}|\[\/?)$/);
         if (tailMatch) {
-          const rawTail = tailMatch[1].toLowerCase();
-          const isClosing = rawTail.startsWith('[/');
-          const body = rawTail.slice(isClosing ? 2 : 1);
-          const candidates = isClosing ? TTS_IR_PAIRED : TTS_IR_ALL;
-          if (body.length === 0 || candidates.some((t) => t.startsWith(body))) {
-            s = s.slice(0, s.length - tailMatch[1].length);
+          const rawTail = tailMatch[1];
+          const prevChar = s.length > rawTail.length ? s[s.length - rawTail.length - 1] : '';
+          if (prevChar !== '[') {
+            s = s.slice(0, s.length - rawTail.length);
           }
         }
       }
@@ -4759,7 +5117,7 @@
     BACKUP_MIN_MAX_FILES, BACKUP_MAX_MAX_FILES, BACKUP_DEFAULT_MAX_FILES,
     PIN_LOCK_STORAGE_KEY, PIN_LOCK_MODES,
     PERSONA_MODES, TTS_SPEECH_MODES, LORE_DEFAULTS, LORE_KV_PREFIX,
-    ALL_THINKING_LEVELS, FALLBACK_GEMINI_MODELS, AI_HISTORY_ACCESS_OPTIONS,
+    ALL_THINKING_LEVELS, CUSTOM_API_PROVIDERS, CUSTOM_API_PROVIDER_META, FALLBACK_GEMINI_MODELS, AI_HISTORY_ACCESS_OPTIONS,
     TTS_MODELS, TTS_PROFILES, ELEVEN_BYOK_MODEL_ID, TTS_SAMPLING_DEFAULTS, DSP_PRESETS,
     STT_MODELS, MORPH_MODES,
     GEMINI_VOICES, GROK_FALLBACK_VOICES, MISTRAL_VOXTRAL3_FALLBACK_VOICES, MISTRAL_MINI_FALLBACK_VOICES, HEYGEN_FALLBACK_VOICES,
@@ -4781,7 +5139,7 @@
     openDB, idbGet, idbGetAll, idbGetAllKeys, idbPut, idbDeleteMany, idbClear,
     buildSettingsSnapshot, persistSettings, readNavState, saveNavState, recordChatScrollPosition, flushPendingPersistence, sanitizeChatForDB, persistChat, sanitizeFolderForDB, persistFolders,
     pruneUsageLog24h, recordUsageEntry, normalizeResetTimestampMs, captureRateLimitHeaders,
-    getTtsProfile, isElevenTtsTagsSupported, getTtsTagMode, ttsModelSupportsTagPack,
+    getTtsProfile, inferPresetTtsId, isElevenTtsTagsSupported, getTtsTagMode, ttsModelSupportsTagPack,
     createDefaultTagPack, normalizeTagPack, parseStageTagsInput, getTagPackSignature,
     getDefaultTagPackForTts, isBuiltinDefaultTagPack, parseTagPack, formatTagPackForLlm,
     clampTtsServerSpeed, clampTtsTemperature, clampTtsTopP, clampTtsTopK,
@@ -4789,7 +5147,7 @@
     normalizePinMode, getPinDigitLength, normalizePinHash, hashPinCode, sha256BytesHex, isPinLockActive, syncPinLockCacheFlag,
     generatePersonaId, normalizePersonaMode, normalizeTtsSpeechMode, getActiveSpeechMode, clampLoreTokenBudget, clampLoreStickyTurns,
     normalizeUserProfile, getEffectiveUserProfile, normalizeAlternateGreetings, normalizeCardMeta, getPersonaLoreKey,
-    normalizePersonaVisual, normalizePersona, isPersonaDraftDirty,
+    normalizeCustomApiProvider, detectCustomApiProvider, normalizeLockReasoning, normalizeSelfHostUrl, getPersonaLockedModelId, getPersonaEndpointConfig, normalizePersonaVisual, normalizePersona, isPersonaDraftDirty,
     getLlmVendorKey, getTtsVendorKey, getLlmVendorIcon, getTtsVendorIcon, getActivePersona, getPersonaAiHistoryAccess, getEffectiveAiHistoryAccess, clampDspMacroPercent, normalizeDspPreset, matchDspPresetId, clampDspBipolar20, clampDspCompressorPercent, normalizeVoiceSamples, normalizeVoicePreset, isVoiceDraftDirty,
     ttsModelSupportsSamplingParams, getActiveTtsSamplingParams, formatTtsSamplingKey, buildVoiceSnapshot,
     formatUsd3, formatCompactInt,

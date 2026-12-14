@@ -4336,6 +4336,104 @@
       pointer-events: none;
     }
 
+    /* Model popover search bar */
+    .mdd-search-wrap {
+      padding: 2px 4px 6px;
+      position: sticky;
+      top: 0;
+      z-index: 2;
+      background-color: var(--menu-bg);
+    }
+
+    .mdd-search-input {
+      width: 100%;
+      height: 32px;
+      border-radius: 10px;
+      padding: 0 10px;
+      background-color: var(--menu-dark);
+      color: var(--menu-active-text);
+      font-size: 13px;
+      line-height: 1.2;
+      border: 0;
+      outline: none;
+    }
+
+    .mdd-search-input::placeholder {
+      color: var(--text-meta);
+    }
+
+    /* Persona Model / API / Self-Host sub-accordion rows */
+    .persona-api-subrow {
+      transition: opacity 0.16s ease;
+    }
+
+    .persona-api-subrow.is-disabled {
+      opacity: 0.38;
+      pointer-events: none;
+    }
+
+    .persona-api-input-group {
+      flex: 1;
+      min-width: 0;
+      display: flex;
+      align-items: center;
+      justify-content: flex-end;
+      gap: 4px;
+    }
+
+    .persona-api-input-group .audio-input.is-bare {
+      padding-right: 4px;
+    }
+
+    .persona-api-refresh-btn {
+      width: 32px;
+      height: 32px;
+      margin-right: 6px;
+      border-radius: 10px;
+      background-color: transparent;
+      color: var(--text-level);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+      transition: background-color 0.14s ease, color 0.14s ease, transform 0.14s ease;
+    }
+
+    .persona-api-refresh-btn svg {
+      width: 15px;
+      height: 15px;
+      stroke: currentColor;
+      fill: none;
+      stroke-width: 2;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+    }
+
+    .persona-api-refresh-btn:active:not(:disabled) {
+      background-color: rgba(255, 255, 255, 0.08);
+      color: var(--menu-active-text);
+      transform: scale(0.94);
+    }
+
+    .persona-api-refresh-btn.is-loading svg {
+      animation: personaApiSpin 0.85s linear infinite;
+    }
+
+    @keyframes personaApiSpin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
+
+    .persona-selfhost-hint {
+      font-size: 11.5px;
+      line-height: 1.42;
+      color: var(--text-meta);
+      padding: 0 6px 2px var(--voice-label-rail, 18px);
+    }
+
+    .persona-selfhost-hint code {
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 11px;
+      color: var(--text-level);
+    }
+
     .tagpack-stage-section {
       transition: opacity 0.16s ease;
     }
@@ -10296,14 +10394,6 @@
                         </button>
                       </div>
 
-                      <div class="audio-field-row" id="personaLinkModelRow">
-                        <span class="audio-field-label">Link Model</span>
-                        <button class="audio-select-btn" id="personaLinkModelBtn" type="button" data-popover="personaLinkModel" aria-haspopup="listbox">
-                          <span id="personaLinkModelLabel">None</span>
-                          <svg class="chev" viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9"></polyline></svg>
-                        </button>
-                      </div>
-
                       <div class="audio-field-row" id="personaLinkVoiceRow">
                         <span class="audio-field-label">Link Voice</span>
                         <button class="audio-select-btn" id="personaLinkVoiceBtn" type="button" data-popover="personaLinkVoice" aria-haspopup="listbox">
@@ -10508,7 +10598,114 @@
                       </button>
                       <div class="audio-accordion-collapse" id="personaModelApiCollapse">
                         <div class="audio-accordion-inner">
-                          <div class="audio-accordion-stack" id="personaModelApiBody"></div>
+                          <div class="audio-accordion-stack" id="personaModelApiBody">
+                            <!-- Master Switch: Custom Model & Endpoint -->
+                            <div class="audio-field-row audio-row-card" id="personaCustomModelToggleRow">
+                              <span class="audio-field-label">Custom Model &amp; Endpoint</span>
+                              <button class="audio-switch-btn" id="personaCustomModelToggle" type="button" role="switch" aria-checked="false" aria-label="Custom Model and Endpoint">
+                                <span class="audio-switch-val" id="personaCustomModelVal">Off</span>
+                                <span class="audio-toggle-btn" aria-hidden="true"></span>
+                              </button>
+                            </div>
+
+                            <div class="tagpack-controls-wrap is-disabled" id="personaModelApiWrap">
+                              <!-- Block 1: Custom API Key (Cloud Providers or Global App Key) -->
+                              <div class="audio-card is-grouped" id="personaCustomApiCard">
+                                <div class="audio-field-row" id="personaCustomApiToggleRow">
+                                  <span class="audio-field-label">Use Custom API Key</span>
+                                  <button class="audio-switch-btn" id="personaCustomApiToggle" type="button" role="switch" aria-checked="false" aria-label="Use Custom API Key">
+                                    <span class="audio-switch-val" id="personaCustomApiVal">Off</span>
+                                    <span class="audio-toggle-btn" aria-hidden="true"></span>
+                                  </button>
+                                </div>
+
+                                <div class="audio-field-row persona-api-subrow is-disabled" id="personaCustomApiProviderRow">
+                                  <span class="audio-field-label">Provider</span>
+                                  <button class="audio-select-btn" id="personaCustomApiProviderBtn" type="button" data-popover="personaCustomApiProvider" aria-haspopup="listbox" disabled>
+                                    <span id="personaCustomApiProviderLabel">Auto</span>
+                                    <svg class="chev" viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9"></polyline></svg>
+                                  </button>
+                                </div>
+
+                                <div class="audio-field-row persona-api-subrow is-disabled" id="personaCustomApiKeyRow">
+                                  <label class="audio-field-label" for="personaCustomApiKeyInput">API Key</label>
+                                  <div class="persona-api-input-group">
+                                    <input class="audio-input is-bare" id="personaCustomApiKeyInput" type="password" placeholder="Global App Key" autocomplete="off" spellcheck="false" disabled />
+                                    <button class="persona-api-refresh-btn" id="personaCustomApiRefreshBtn" type="button" aria-label="Refresh models for API key" title="Fetch models" disabled>
+                                      <svg viewBox="0 0 24 24"><polyline points="23 4 23 10 17 10"></polyline><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"></path></svg>
+                                    </button>
+                                  </div>
+                                </div>
+
+                                <div class="audio-field-row persona-api-subrow is-disabled" id="personaCustomApiModelRow">
+                                  <span class="audio-field-label">Lock Model</span>
+                                  <button class="audio-select-btn" id="personaCustomApiModelBtn" type="button" data-popover="personaCustomApiModel" aria-haspopup="listbox" disabled>
+                                    <span id="personaCustomApiModelLabel">None</span>
+                                    <svg class="chev" viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9"></polyline></svg>
+                                  </button>
+                                </div>
+
+                                <div class="audio-field-row persona-api-subrow is-disabled" id="personaCustomApiReasoningRow">
+                                  <span class="audio-field-label">Lock Reasoning</span>
+                                  <button class="audio-select-btn" id="personaCustomApiReasoningBtn" type="button" data-popover="personaCustomApiReasoning" aria-haspopup="listbox" disabled>
+                                    <span id="personaCustomApiReasoningLabel">None</span>
+                                    <svg class="chev" viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9"></polyline></svg>
+                                  </button>
+                                </div>
+                              </div>
+
+                              <!-- Block 2: Self-Host (OpenAI-Compatible Server) -->
+                              <div class="audio-card is-grouped" id="personaSelfHostCard">
+                                <div class="audio-field-row" id="personaSelfHostToggleRow">
+                                  <span class="audio-field-label">Use Self-Host</span>
+                                  <button class="audio-switch-btn" id="personaSelfHostToggle" type="button" role="switch" aria-checked="false" aria-label="Use Self-Host">
+                                    <span class="audio-switch-val" id="personaSelfHostVal">Off</span>
+                                    <span class="audio-toggle-btn" aria-hidden="true"></span>
+                                  </button>
+                                </div>
+
+                                <div class="audio-field-row persona-api-subrow is-disabled" id="personaSelfHostUrlRow">
+                                  <label class="audio-field-label" for="personaSelfHostUrlInput">Base URL</label>
+                                  <div class="persona-api-input-group">
+                                    <input class="audio-input is-bare" id="personaSelfHostUrlInput" type="url" placeholder="https://host/v1" autocomplete="off" spellcheck="false" disabled />
+                                    <button class="persona-api-refresh-btn" id="personaSelfHostRefreshBtn" type="button" aria-label="Fetch self-host models" title="Fetch models" disabled>
+                                      <svg viewBox="0 0 24 24"><polyline points="23 4 23 10 17 10"></polyline><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"></path></svg>
+                                    </button>
+                                  </div>
+                                </div>
+
+                                <div class="audio-field-row persona-api-subrow is-disabled" id="personaSelfHostKeyRow">
+                                  <label class="audio-field-label" for="personaSelfHostKeyInput">API Key</label>
+                                  <input class="audio-input is-bare" id="personaSelfHostKeyInput" type="password" placeholder="Optional Bearer" autocomplete="off" spellcheck="false" disabled />
+                                </div>
+
+                                <div class="audio-field-row persona-api-subrow is-disabled" id="personaSelfHostModelRow">
+                                  <span class="audio-field-label">Lock Model</span>
+                                  <button class="audio-select-btn" id="personaSelfHostModelBtn" type="button" data-popover="personaSelfHostModel" aria-haspopup="listbox" disabled>
+                                    <span id="personaSelfHostModelLabel">None</span>
+                                    <svg class="chev" viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9"></polyline></svg>
+                                  </button>
+                                </div>
+
+                                <div class="audio-field-row persona-api-subrow is-disabled" id="personaSelfHostManualModelRow">
+                                  <label class="audio-field-label" for="personaSelfHostManualModelInput">Manual Model ID</label>
+                                  <input class="audio-input is-bare" id="personaSelfHostManualModelInput" type="text" placeholder="Optional override" autocomplete="off" spellcheck="false" disabled />
+                                </div>
+
+                                <div class="audio-field-row persona-api-subrow is-disabled" id="personaSelfHostReasoningRow">
+                                  <span class="audio-field-label">Lock Reasoning</span>
+                                  <button class="audio-select-btn" id="personaSelfHostReasoningBtn" type="button" data-popover="personaSelfHostReasoning" aria-haspopup="listbox" disabled>
+                                    <span id="personaSelfHostReasoningLabel">None</span>
+                                    <svg class="chev" viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9"></polyline></svg>
+                                  </button>
+                                </div>
+                              </div>
+
+                              <div class="persona-selfhost-hint" id="personaSelfHostHint">
+                                OpenAI-compatible <code>/v1</code> base URL (Ollama, vLLM, llama.cpp, LM Studio, LiteLLM). From HTTPS/iOS PWA, use an <code>https://</code> reverse proxy or tunnel (plain LAN <code>http://</code> is blocked by Mixed Content) and allow CORS (<code>Access-Control-Allow-Origin</code>, headers <code>Authorization, Content-Type</code>). Leave API Key blank if auth is off.
+                              </div>
+                            </div>
+                          </div>
                         </div>
                       </div>
                     </div>

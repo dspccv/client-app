@@ -4,10 +4,11 @@
   const { state, dom, cfg, core, bus } = APP;
   const { chatFeed, chatInput, sendBtn } = dom;
   const {
-    OPENROUTER_API_BASE, ALL_THINKING_LEVELS, FALLBACK_GEMINI_MODELS
+    OPENROUTER_API_BASE, ALL_THINKING_LEVELS, CUSTOM_API_PROVIDER_META, FALLBACK_GEMINI_MODELS
   } = cfg;
   const {
     idbPut, persistSettings, saveNavState, persistChat, normalizeAiHistoryAccess, getActivePersona, getEffectiveAiHistoryAccess,
+    getPersonaEndpointConfig, getPersonaLockedModelId, normalizeLockReasoning,
     getEffectiveUserProfile, normalizeTtsSpeechMode, getActiveSpeechMode,
     pruneUsageLog24h, recordUsageEntry, captureRateLimitHeaders,
     inferPresetTtsId, getTtsTagMode, isVoiceTagPackActive, parseTagPack, formatTagPackForLlm, buildVoiceSnapshot,
@@ -222,24 +223,20 @@
   }
 
   /* =========================================================================
-     OPENROUTER GEMINI MODELS DISCOVERY & CAPABILITIES
+     MULTI-PROVIDER TEXT LLM MODELS DISCOVERY, CACHING & CAPABILITIES
+     - Unlocks ALL text LLM models (strictly filters out TTS, STT, image, video, audio, embedding, moderation, batch)
+     - Supports OpenRouter, OpenAI, Gemini Direct, Anthropic Direct, xAI, DeepSeek, Groq & Self-Host (/v1/models)
+     - Caches models per endpoint signature in state.endpointModelsCache
      ========================================================================= */
   const EXCLUDED_MODEL_SUBSTRINGS = [
-    '-tts',
-    'tts-',
-    '-transcribe',
-    '-image',
-    'image-preview',
-    'imagen',
-    'embedding',
-    'live-',
-    '-live',
-    '-audio',
-    'lyria',
-    'veo',
-    ':batch',
-    '-batch',
-    '/batch'
+    '-tts', 'tts-', '/tts', 'tts-1',
+    '-transcribe', 'transcribe-', 'whisper', 'stt-', '-stt',
+    '-image', 'image-preview', 'image-gen', 'imagen', 'dall-e', 'dalle', 'flux', 'stable-diffusion', 'sdxl', 'recraft', 'ideogram', 'midjourney',
+    'embedding', 'embed-', '-embed', 'text-embedding', 'bge-', 'rerank',
+    'moderation', 'omni-moderation',
+    'live-', '-live', '-audio', 'audio-preview', 'realtime',
+    'lyria', 'veo', 'sora', 'kling', 'runway', 'pika', 'luma', 'minimax-video', 'speech-', '-speech',
+    ':batch', '-batch', '/batch'
   ];
 
   function isBatchModelMeta(raw) {
@@ -251,45 +248,69 @@
     return false;
   }
 
-  function isTextGeminiModel(raw) {
-    if (!raw || typeof raw.id !== 'string') return false;
+  function isTextLlmModel(raw, providerHint = 'openrouter') {
+    if (!raw) return false;
+    const rawId = typeof raw.id === 'string' ? raw.id : (typeof raw.name === 'string' ? raw.name : '');
+    if (!rawId || !rawId.trim()) return false;
     if (isBatchModelMeta(raw)) return false;
-    const id = raw.id.toLowerCase();
-    if (!id.startsWith('google/gemini-')) return false;
+
+    const id = rawId.toLowerCase().trim();
+    const title = String(raw.name || raw.display_name || '').toLowerCase();
+
+    // OpenRouter synthetic router aliases
+    if (id === 'openrouter/auto' || id === 'openrouter/bodybuilder') return false;
+
     if (EXCLUDED_MODEL_SUBSTRINGS.some((sub) => id.includes(sub))) return false;
+    if (/\b(?:tts|text-to-speech|speech-to-text|whisper|embedding|moderation|image generation|video generation)\b/.test(title)) {
+      return false;
+    }
+
+    // Legacy non-chat OpenAI base/instruct/search models
+    if (providerHint === 'openai') {
+      if (/^(?:babbage|davinci|curie|ada|text-|code-|ft:.*tts|gpt-image|chatgpt-image|o\d+-deep-research)/.test(id)) return false;
+      if (id.includes('search-preview') && id.includes('audio')) return false;
+    }
 
     const arch = raw.architecture || {};
     if (Array.isArray(arch.output_modalities) && arch.output_modalities.length > 0) {
       if (!arch.output_modalities.includes('text')) return false;
+      // Exclude dedicated image/audio generation models even if they also emit text captions
+      const nonTextOut = arch.output_modalities.filter((m) => m !== 'text');
+      if (nonTextOut.length > 0 && (id.includes('image') || id.includes('audio') || id.includes('tts'))) return false;
+    }
+    if (typeof arch.modality === 'string' && arch.modality.includes('->')) {
+      const outMod = arch.modality.split('->')[1].toLowerCase();
+      if (!outMod.includes('text')) return false;
     }
     return true;
   }
 
-  function formatGeminiShortLabel(raw) {
-    const id = raw.id || '';
+  function formatShortModelLabel(raw, providerHint = 'openrouter') {
+    const id = String((raw && (raw.id || raw.name)) || '').trim();
     const isFree = id.endsWith(':free');
-    const cleanId = id.replace(/^google\/gemini-/i, '').replace(/:free$/i, '');
+    const cleanId = id.replace(/:free$/i, '');
 
-    // Prefer clean name from OpenRouter title if concise, otherwise build from slug
     let base = '';
-    if (raw.name && typeof raw.name === 'string') {
-      base = raw.name
-        .replace(/^Google:\s*/i, '')
-        .replace(/^Gemini\s+/i, '')
+    const displayName = raw && (raw.display_name || raw.name);
+    if (displayName && typeof displayName === 'string' && displayName.trim() && displayName.trim() !== id) {
+      base = displayName
+        .replace(/^(?:Google|Anthropic|OpenAI|xAI|DeepSeek|Meta|Mistral|MistralAI|Qwen|Cohere|Perplexity|Microsoft|NVIDIA|Amazon|AI21|Nous|MoonshotAI|Z\.AI|MiniMax|Inception)\s*:\s*/i, '')
         .replace(/\s*\(free\)\s*$/i, '')
         .trim();
     }
     if (!base) {
-      base = cleanId
+      const tail = cleanId.includes('/') ? cleanId.split('/').slice(1).join('/') : cleanId;
+      base = (tail || cleanId)
+        .replace(/^models\//i, '')
         .split('-')
-        .map((part) => (/^\d/.test(part) ? part : part.charAt(0).toUpperCase() + part.slice(1)))
+        .map((part) => (/^\d/.test(part) || part.length <= 2 ? part : part.charAt(0).toUpperCase() + part.slice(1)))
         .join(' ');
     }
     return isFree ? `${base} (:free)` : base;
   }
 
   function parseGeminiVersionScore(id) {
-    const m = id.toLowerCase().match(/google\/gemini-(\d+(?:\.\d+)?)/);
+    const m = String(id || '').toLowerCase().match(/gemini-(\d+(?:\.\d+)?)/);
     return m ? parseFloat(m[1]) : 0;
   }
 
@@ -335,9 +356,9 @@
     return [];
   }
 
-  function deriveThinkingLevels(raw) {
-    const id = (raw.id || '').toLowerCase();
-    const params = Array.isArray(raw.supported_parameters)
+  function deriveThinkingLevels(raw, providerHint = 'openrouter') {
+    const id = String((raw && raw.id) || '').toLowerCase();
+    const params = Array.isArray(raw && raw.supported_parameters)
       ? raw.supported_parameters.map((p) => String(p).toLowerCase())
       : [];
 
@@ -346,48 +367,74 @@
       params.includes('include_reasoning') ||
       params.includes('reasoning_effort');
 
-    const isKnownThinkingId =
-      id.includes('thinking') ||
-      /gemini-(2\.5|3|4)/.test(id);
+    const isGemini = id.includes('gemini-');
+    const isClaudeThinking = /claude-(?:3[.-]7|4|sonnet-4|opus-4|haiku-4)/.test(id);
+    const isOpenAiReasoning = /(?:^|\/)(?:o1|o3|o4|gpt-5)(?:$|[.-])/.test(id);
+    const isDeepSeekReasoning = /deepseek[-_/](?:r1|reasoner)/.test(id) || /deepseek.*thinking/.test(id);
+    const isGrokReasoning = /grok-(?:3-mini|4)/.test(id);
+    const isQwenReasoning = /(?:qwq|qwen3)/.test(id);
+    const isGenericThinking = id.includes('thinking') || id.includes('reasoner') || id.includes('-r1');
 
-    // If API explicitly gave supported_parameters, trust it strictly
+    const isKnownThinkingId =
+      (isGemini && /gemini-(2\.5|3|4)/.test(id)) ||
+      isClaudeThinking ||
+      isOpenAiReasoning ||
+      isDeepSeekReasoning ||
+      isGrokReasoning ||
+      isQwenReasoning ||
+      isGenericThinking;
+
     const supportsReasoning = params.length > 0 ? hasReasoningParam : isKnownThinkingId;
 
     if (!supportsReasoning) {
       return { supportsReasoning: false, thinkingLevels: ['none'] };
     }
 
-    // Trust explicit effort enum from API metadata if present
     const explicit = extractExplicitEffortsFromMeta(raw);
     if (explicit.length > 0) {
       return { supportsReasoning: true, thinkingLevels: explicit };
     }
 
-    const ver = parseGeminiVersionScore(id);
-    const isFlashOrLite = id.includes('flash') || id.includes('lite');
-    const isProOrUltra = (id.includes('pro') || id.includes('ultra')) && !isFlashOrLite;
+    if (isGemini) {
+      const ver = parseGeminiVersionScore(id);
+      const isFlashOrLite = id.includes('flash') || id.includes('lite');
+      const isProOrUltra = (id.includes('pro') || id.includes('ultra')) && !isFlashOrLite;
 
-    // Gemini 2.5 Pro, 3.x Pro, and dedicated *-thinking models require low..high
-    if (id.includes('thinking') || (/gemini-2\.5-pro/.test(id) && !isFlashOrLite) || (ver >= 3 && ver < 4 && isProOrUltra)) {
+      if (id.includes('thinking') || (/gemini-2\.5-pro/.test(id) && !isFlashOrLite) || (ver >= 3 && ver < 4 && isProOrUltra)) {
+        return { supportsReasoning: true, thinkingLevels: ['low', 'medium', 'high'] };
+      }
+      if ((ver >= 4 && !isFlashOrLite) || id.includes('neon')) {
+        return { supportsReasoning: true, thinkingLevels: ['minimal', 'low', 'medium', 'high', 'xhigh'] };
+      }
+      if (ver >= 3 && isFlashOrLite) {
+        return { supportsReasoning: true, thinkingLevels: ['none', 'minimal', 'low', 'medium', 'high'] };
+      }
+      if (ver >= 2.5 && isFlashOrLite) {
+        return { supportsReasoning: true, thinkingLevels: ['none', 'low', 'medium', 'high'] };
+      }
       return { supportsReasoning: true, thinkingLevels: ['low', 'medium', 'high'] };
     }
 
-    // Gemini 4.x flagship / non-flash models (e.g. 4 Argon, 4 Carbon, 4 Hydrogen, 4 Neon): reasoning is mandatory (no 'none'), minimal..xhigh allowed
-    if ((ver >= 4 && !isFlashOrLite) || id.includes('neon')) {
-      return { supportsReasoning: true, thinkingLevels: ['minimal', 'low', 'medium', 'high', 'xhigh'] };
+    if (isOpenAiReasoning) {
+      if (/(?:^|\/)gpt-5/.test(id)) {
+        return { supportsReasoning: true, thinkingLevels: ['none', 'minimal', 'low', 'medium', 'high'] };
+      }
+      return { supportsReasoning: true, thinkingLevels: ['low', 'medium', 'high'] };
     }
 
-    // Gemini 3.x / 4.x Flash & Flash-Lite: toggleable including minimal
-    if (ver >= 3 && isFlashOrLite) {
-      return { supportsReasoning: true, thinkingLevels: ['none', 'minimal', 'low', 'medium', 'high'] };
-    }
-
-    // Gemini 2.5 Flash / Flash-Lite: toggleable without minimal
-    if (ver >= 2.5 && isFlashOrLite) {
+    if (isClaudeThinking) {
       return { supportsReasoning: true, thinkingLevels: ['none', 'low', 'medium', 'high'] };
     }
 
-    return { supportsReasoning: true, thinkingLevels: ['low', 'medium', 'high'] };
+    if (isDeepSeekReasoning) {
+      return { supportsReasoning: true, thinkingLevels: ['low', 'medium', 'high'] };
+    }
+
+    if (providerHint === 'self_host') {
+      return { supportsReasoning: true, thinkingLevels: ['none', 'low', 'medium', 'high'] };
+    }
+
+    return { supportsReasoning: true, thinkingLevels: ['none', 'low', 'medium', 'high'] };
   }
 
   function applyModelCapsOverride(modelObj) {
@@ -422,6 +469,25 @@
     return modelObj;
   }
 
+  function findModelInAllCaches(modelId) {
+    if (!modelId) return null;
+    const ep = getPersonaEndpointConfig();
+    const activeList = getModelsForEndpoint(ep);
+    const hitActive = activeList.find((m) => m && m.id === modelId);
+    if (hitActive) return hitActive;
+    const hitGlobal = (state.chatModels || []).find((m) => m && m.id === modelId);
+    if (hitGlobal) return hitGlobal;
+    const cache = state.endpointModelsCache || {};
+    const keys = Object.keys(cache);
+    for (let i = 0; i < keys.length; i++) {
+      const list = cache[keys[i]] && cache[keys[i]].models;
+      if (!Array.isArray(list)) continue;
+      const found = list.find((m) => m && m.id === modelId);
+      if (found) return found;
+    }
+    return null;
+  }
+
   function saveModelCapsOverride(modelId, patch) {
     if (!modelId || !patch) return;
     const prev = state.modelCapsOverrides[modelId] || {};
@@ -431,20 +497,31 @@
     });
     idbPut('kv', { key: 'modelCapsOverrides', value: state.modelCapsOverrides });
 
-    const m = state.chatModels.find((item) => item.id === modelId);
-    if (m) {
-      applyModelCapsOverride(m);
-      if (state.modelId === modelId) {
-        coerceThinkingForModel(m);
-        if (APP.ui) APP.ui.syncHeader();
-        persistSettings();
-      }
+    const applyInList = (list) => {
+      if (!Array.isArray(list)) return null;
+      const found = list.find((item) => item && item.id === modelId);
+      if (found) applyModelCapsOverride(found);
+      return found || null;
+    };
+
+    let matched = applyInList(state.chatModels);
+    const cache = state.endpointModelsCache || {};
+    Object.keys(cache).forEach((k) => {
+      const m = applyInList(cache[k] && cache[k].models);
+      if (m && !matched) matched = m;
+    });
+
+    if (matched && state.modelId === modelId) {
+      coerceThinkingForModel(matched);
+      if (APP.ui) APP.ui.syncHeader();
+      persistSettings();
     }
     bus.emit('models:updated');
   }
 
-  async function fetchModelEndpointsCapabilities(modelId) {
-    if (!modelId || state.provider !== 'openrouter') return;
+  async function fetchModelEndpointsCapabilities(modelId, epOverride = null) {
+    const ep = epOverride || getPersonaEndpointConfig();
+    if (!modelId || !ep || !ep.isOpenRouter) return;
     const cleanId = String(modelId).split(':')[0];
     const parts = cleanId.split('/');
     if (parts.length !== 2) return;
@@ -455,7 +532,7 @@
 
     try {
       const headers = { Accept: 'application/json' };
-      const key = (state.apiKeys.openrouter || '').trim();
+      const key = (ep.apiKey || state.apiKeys.openrouter || '').trim();
       if (key) headers.Authorization = `Bearer ${key}`;
 
       const url = `${OPENROUTER_API_BASE}/models/${encodeURIComponent(parts[0])}/${encodeURIComponent(parts[1])}/endpoints`;
@@ -470,16 +547,16 @@
       let explicitEfforts = [];
       let mandatoryReasoning = false;
 
-      endpoints.forEach((ep) => {
-        if (!ep || typeof ep !== 'object') return;
-        if (Array.isArray(ep.supported_parameters)) {
-          ep.supported_parameters.forEach((p) => paramSet.add(String(p).toLowerCase()));
+      endpoints.forEach((endpointItem) => {
+        if (!endpointItem || typeof endpointItem !== 'object') return;
+        if (Array.isArray(endpointItem.supported_parameters)) {
+          endpointItem.supported_parameters.forEach((p) => paramSet.add(String(p).toLowerCase()));
         }
-        const epEfforts = extractExplicitEffortsFromMeta(ep);
+        const epEfforts = extractExplicitEffortsFromMeta(endpointItem);
         if (epEfforts.length > 0 && explicitEfforts.length === 0) {
           explicitEfforts = epEfforts;
         }
-        if (ep.reasoning_required === true || ep.mandatory_reasoning === true) {
+        if (endpointItem.reasoning_required === true || endpointItem.mandatory_reasoning === true) {
           mandatoryReasoning = true;
         }
       });
@@ -497,7 +574,7 @@
         patch.supportsReasoning = true;
         patch.thinkingLevels = explicitEfforts;
       } else if (mandatoryReasoning) {
-        const cur = state.chatModels.find((m) => m.id === modelId);
+        const cur = findModelInAllCaches(modelId);
         const curLevels = (cur && cur.thinkingLevels) || ['minimal', 'low', 'medium', 'high'];
         const withoutNone = curLevels.filter((l) => l !== 'none');
         if (withoutNone.length > 0) {
@@ -512,80 +589,147 @@
     } catch (_) {}
   }
 
-  function deriveFlexSupport(raw) {
-    const id = (raw.id || '').toLowerCase();
+  function deriveFlexSupport(raw, isOpenRouter = true) {
+    if (!isOpenRouter) return false;
+    const id = String((raw && raw.id) || '').toLowerCase();
     if (id.endsWith(':free')) return false;
-    const ver = parseGeminiVersionScore(id);
-    // Paid Gemini 2.5+ / 3.x / 4.x can attempt Flex (Step 2 shows explicit chat error if model rejects it)
-    return ver >= 2.5;
+    if (id.startsWith('google/gemini-')) {
+      return parseGeminiVersionScore(id) >= 2.5;
+    }
+    return false;
   }
 
-  function normalizeOpenRouterGeminiModels(rawList) {
+  function deriveModelMeta(raw, epCfg = null) {
+    const providerHint = (epCfg && epCfg.provider) || 'openrouter';
+    const isOr = Boolean(!epCfg || epCfg.isOpenRouter);
+    const id = String((typeof raw === 'string' ? raw : (raw && (raw.id || raw.name))) || '').trim();
+    const obj = (raw && typeof raw === 'object') ? raw : { id };
+    const isFree = id.endsWith(':free');
+    const { supportsReasoning, thinkingLevels } = deriveThinkingLevels(obj, providerHint);
+    const supportsFlex = deriveFlexSupport(obj, isOr);
+    const promptPrice = parseFloat(obj.pricing && obj.pricing.prompt) || 0;
+    const completionPrice = parseFloat(obj.pricing && obj.pricing.completion) || 0;
+    const cacheReadPrice = parseFloat(obj.pricing && obj.pricing.input_cache_read);
+    const cacheWritePrice = parseFloat(obj.pricing && obj.pricing.input_cache_write);
+
+    return applyModelCapsOverride({
+      id,
+      label: formatShortModelLabel(obj, providerHint),
+      fullName: (obj.display_name || obj.name || id),
+      supportsFlex,
+      supportsReasoning,
+      supportsPromptCaching: isOr,
+      thinkingLevels,
+      isFree,
+      contextLength: obj.context_length || obj.max_context_length || 0,
+      pricing: {
+        prompt: promptPrice,
+        completion: completionPrice,
+        cacheRead: Number.isFinite(cacheReadPrice) ? cacheReadPrice : null,
+        cacheWrite: Number.isFinite(cacheWritePrice) ? cacheWritePrice : null
+      }
+    });
+  }
+
+  function normalizeEndpointModels(rawList, epCfg = null) {
+    const providerHint = (epCfg && epCfg.provider) || 'openrouter';
+    const isOr = Boolean(!epCfg || epCfg.isOpenRouter);
     const seen = new Set();
     const mapped = [];
 
     (rawList || []).forEach((raw) => {
-      if (!isTextGeminiModel(raw)) return;
-      if (seen.has(raw.id)) return;
-      seen.add(raw.id);
-
-      const id = raw.id;
-      const isFree = id.endsWith(':free');
-      const { supportsReasoning, thinkingLevels } = deriveThinkingLevels(raw);
-      const supportsFlex = deriveFlexSupport(raw);
-      const promptPrice = parseFloat(raw.pricing && raw.pricing.prompt) || 0;
-      const completionPrice = parseFloat(raw.pricing && raw.pricing.completion) || 0;
-      const cacheReadPrice = parseFloat(raw.pricing && raw.pricing.input_cache_read);
-      const cacheWritePrice = parseFloat(raw.pricing && raw.pricing.input_cache_write);
-
-      mapped.push(applyModelCapsOverride({
-        id,
-        label: formatGeminiShortLabel(raw),
-        fullName: raw.name || id,
-        supportsFlex,
-        supportsReasoning,
-        supportsPromptCaching: true,
-        thinkingLevels,
-        isFree,
-        contextLength: raw.context_length || 0,
-        pricing: {
-          prompt: promptPrice,
-          completion: completionPrice,
-          cacheRead: Number.isFinite(cacheReadPrice) ? cacheReadPrice : null,
-          cacheWrite: Number.isFinite(cacheWritePrice) ? cacheWritePrice : null
-        }
-      }));
+      const normalizedRaw = typeof raw === 'string'
+        ? { id: raw }
+        : (raw && typeof raw === 'object' ? Object.assign({}, raw, { id: raw.id || raw.name || '' }) : null);
+      if (!normalizedRaw || !normalizedRaw.id) return;
+      if (!isTextLlmModel(normalizedRaw, providerHint)) return;
+      const cleanId = String(normalizedRaw.id).trim();
+      if (!cleanId || seen.has(cleanId)) return;
+      seen.add(cleanId);
+      mapped.push(deriveModelMeta(normalizedRaw, epCfg));
     });
 
-    // Sort: newest version first, paid before :free, Pro/Flagship -> Flash -> Lite
-    mapped.sort((a, b) => {
-      const va = parseGeminiVersionScore(a.id);
-      const vb = parseGeminiVersionScore(b.id);
-      if (vb !== va) return vb - va;
-
-      if (a.isFree !== b.isFree) return a.isFree ? 1 : -1;
-
-      const tierRank = (m) => {
-        const l = m.id.toLowerCase();
-        if (l.includes('pro') || l.includes('ultra') || l.includes('argon')) return 0;
-        if (l.includes('flash-lite') || l.includes('lite')) return 2;
-        if (l.includes('flash')) return 1;
-        return 3;
+    if (isOr) {
+      const vendorRank = (id) => {
+        const l = String(id || '').toLowerCase();
+        if (l.startsWith('google/gemini-')) return 0;
+        if (l.startsWith('anthropic/')) return 1;
+        if (l.startsWith('openai/')) return 2;
+        if (l.startsWith('x-ai/')) return 3;
+        if (l.startsWith('deepseek/')) return 4;
+        if (l.startsWith('qwen/')) return 5;
+        if (l.startsWith('mistralai/')) return 6;
+        if (l.startsWith('meta-llama/')) return 7;
+        return 8;
       };
-      const ra = tierRank(a);
-      const rb = tierRank(b);
-      if (ra !== rb) return ra - rb;
-
-      return a.label.localeCompare(b.label);
-    });
+      mapped.sort((a, b) => {
+        const vra = vendorRank(a.id);
+        const vrb = vendorRank(b.id);
+        if (vra !== vrb) return vra - vrb;
+        if (vra === 0) {
+          const va = parseGeminiVersionScore(a.id);
+          const vb = parseGeminiVersionScore(b.id);
+          if (vb !== va) return vb - va;
+        }
+        if (a.isFree !== b.isFree) return a.isFree ? 1 : -1;
+        return a.label.localeCompare(b.label);
+      });
+    } else {
+      mapped.sort((a, b) => a.label.localeCompare(b.label));
+    }
 
     return mapped;
   }
 
-  function getCurrentModelObj() {
+  function getActiveEndpointConfig(personaOverride = null) {
+    return getPersonaEndpointConfig(personaOverride);
+  }
+
+  function getEndpointCacheEntry(epCfg) {
+    if (!epCfg || !epCfg.cacheKey) return null;
+    if (!state.endpointModelsCache || typeof state.endpointModelsCache !== 'object') {
+      state.endpointModelsCache = {};
+    }
+    return state.endpointModelsCache[epCfg.cacheKey] || null;
+  }
+
+  function getModelsForEndpoint(epCfg) {
+    const ep = epCfg || getActiveEndpointConfig();
+    if (!ep) return state.chatModels || [];
+    const entry = getEndpointCacheEntry(ep);
+    if (entry && Array.isArray(entry.models) && entry.models.length > 0) {
+      return entry.models;
+    }
+    if (ep.cacheKey === 'app:openrouter') {
+      return Array.isArray(state.chatModels) ? state.chatModels : [];
+    }
+    return [];
+  }
+
+  function getActiveModels(personaOverride = null) {
+    const ep = getActiveEndpointConfig(personaOverride);
+    return getModelsForEndpoint(ep);
+  }
+
+  function getCurrentModelObj(personaOverride = null) {
+    const ep = getActiveEndpointConfig(personaOverride);
+    const list = getModelsForEndpoint(ep);
+    const targetId = (personaOverride && getPersonaLockedModelId(personaOverride)) || state.modelId;
+
+    if (targetId) {
+      const exact = list.find((m) => m && m.id === targetId);
+      if (exact) return exact;
+      if (ep && ep.mode !== 'app') {
+        return deriveModelMeta({ id: targetId }, ep);
+      }
+      const inGlobal = (state.chatModels || []).find((m) => m && m.id === targetId);
+      if (inGlobal) return inGlobal;
+      return deriveModelMeta({ id: targetId }, ep);
+    }
+
     return (
-      state.chatModels.find((m) => m.id === state.modelId) ||
-      state.chatModels[0] ||
+      list[0] ||
+      (state.chatModels && state.chatModels[0]) ||
       FALLBACK_GEMINI_MODELS[0]
     );
   }
@@ -624,67 +768,236 @@
     fetchModelEndpointsCapabilities(target.id);
   }
 
-  async function fetchGeminiModelsFromOpenRouter(showFeedback = false) {
-    if (state.modelsLoading) return;
-    state.modelsLoading = true;
-    state.modelsError = '';
+  function buildModelsListUrlAndHeaders(epCfg) {
+    const ep = epCfg || getActiveEndpointConfig();
+    if (!ep) return { error: 'Endpoint is not configured' };
 
-    if (state.openPopover === 'model') {
-      if (APP.ui) APP.ui.renderModelDropdown();
+    if (ep.protocol === 'anthropic') {
+      if (!ep.apiKey) return { error: 'Enter Anthropic API key first' };
+      return {
+        url: `${ep.baseUrl.replace(/\/+$/, '')}/models?limit=100`,
+        headers: {
+          Accept: 'application/json',
+          'x-api-key': ep.apiKey,
+          'anthropic-version': '2023-06-01',
+          'anthropic-dangerous-direct-browser-access': 'true'
+        }
+      };
     }
 
-    try {
-      const headers = { Accept: 'application/json' };
-      const key = (state.apiKeys.openrouter || '').trim();
-      if (key) {
-        headers.Authorization = `Bearer ${key}`;
+    const base = String(ep.baseUrl || '').trim().replace(/\/+$/, '');
+    if (!base) {
+      return { error: ep.mode === 'self_host' ? 'Enter Self-Host Base URL first' : 'Endpoint URL is not set' };
+    }
+
+    if (!ep.isOpenRouter && ep.mode === 'custom_api' && !ep.apiKey) {
+      return { error: `Enter ${ep.providerLabel} API key first` };
+    }
+
+    const cleanBase = base.replace(/\/chat\/completions$/i, '').replace(/\/models$/i, '');
+    const url = `${cleanBase}/models`;
+    const headers = { Accept: 'application/json' };
+    if (ep.apiKey) {
+      headers.Authorization = `Bearer ${ep.apiKey}`;
+    }
+    return { url, headers };
+  }
+
+  async function fetchModelsForEndpoint(epCfgOrNull = null, opts = null) {
+    const o = opts && typeof opts === 'object' ? opts : {};
+    const showFeedback = Boolean(o.showFeedback);
+    const force = Boolean(o.force);
+    const ep = epCfgOrNull || getActiveEndpointConfig();
+    if (!ep || !ep.cacheKey) return { ok: false, models: [], error: 'Invalid endpoint' };
+
+    if (!state.endpointModelsCache || typeof state.endpointModelsCache !== 'object') {
+      state.endpointModelsCache = {};
+    }
+
+    const cacheKey = ep.cacheKey;
+    const prev = state.endpointModelsCache[cacheKey] || { models: [], loading: false, error: '', updatedAt: 0 };
+    if (prev.loading) {
+      return { ok: true, models: prev.models || [], loading: true };
+    }
+    if (!force && Array.isArray(prev.models) && prev.models.length > 0 && (Date.now() - (prev.updatedAt || 0)) < 120000) {
+      return { ok: true, models: prev.models, cached: true };
+    }
+
+    const reqInfo = buildModelsListUrlAndHeaders(ep);
+    if (reqInfo.error) {
+      state.endpointModelsCache[cacheKey] = {
+        models: prev.models || [],
+        loading: false,
+        error: reqInfo.error,
+        updatedAt: prev.updatedAt || 0
+      };
+      if (cacheKey === getActiveEndpointConfig().cacheKey) {
+        state.modelsLoading = false;
+        state.modelsError = reqInfo.error;
       }
+      if (showFeedback) showToast(reqInfo.error);
+      bus.emit('models:updated');
+      return { ok: false, models: [], error: reqInfo.error };
+    }
 
-      const resp = await fetch(`${OPENROUTER_API_BASE}/models`, {
-        method: 'GET',
-        headers
-      });
+    state.endpointModelsCache[cacheKey] = Object.assign({}, prev, { loading: true, error: '' });
+    const isActiveAtStart = cacheKey === getActiveEndpointConfig().cacheKey;
+    if (isActiveAtStart) {
+      state.modelsLoading = true;
+      state.modelsError = '';
+      if (state.openPopover === 'model' && APP.ui) APP.ui.renderModelDropdown();
+    }
+    bus.emit('models:updated');
 
+    try {
+      const resp = await fetch(reqInfo.url, { method: 'GET', headers: reqInfo.headers });
       if (!resp.ok) {
-        throw new Error(`HTTP ${resp.status}`);
+        const errDetail = await parseResponseErrorText(resp);
+        throw new Error(errDetail ? `HTTP ${resp.status}: ${errDetail}` : `HTTP ${resp.status}`);
       }
 
       const payload = await resp.json();
-      const rawList = Array.isArray(payload && payload.data) ? payload.data : [];
-      const geminiModels = normalizeOpenRouterGeminiModels(rawList);
+      const rawList = Array.isArray(payload && payload.data)
+        ? payload.data
+        : (Array.isArray(payload && payload.models)
+          ? payload.models
+          : (Array.isArray(payload) ? payload : []));
 
-      if (geminiModels.length > 0) {
-        state.chatModels = geminiModels;
+      const normalizedModels = normalizeEndpointModels(rawList, ep);
 
-        // Re-bind current model if it exists in fresh list, else keep first available
-        const existing = geminiModels.find((m) => m.id === state.modelId);
-        applySelectedModel(existing || geminiModels[0], true);
+      state.endpointModelsCache[cacheKey] = {
+        models: normalizedModels,
+        loading: false,
+        error: normalizedModels.length > 0 ? '' : 'No text LLM models found',
+        updatedAt: Date.now()
+      };
 
+      if (cacheKey === 'app:openrouter' && normalizedModels.length > 0) {
+        state.chatModels = normalizedModels;
         idbPut('kv', {
           key: 'cachedGeminiModels',
           value: {
-            models: geminiModels,
+            models: normalizedModels,
             updatedAt: Date.now()
           }
         });
+      }
 
-        if (showFeedback) {
-          showToast(`Loaded Gemini models: ${geminiModels.length}`);
+      const activeEpNow = getActiveEndpointConfig();
+      if (activeEpNow.cacheKey === cacheKey) {
+        state.modelsLoading = false;
+        state.modelsError = normalizedModels.length > 0 ? '' : 'No text LLM models found';
+        if (normalizedModels.length > 0) {
+          const desiredId = activeEpNow.lockedModel || state.modelId;
+          const existing = normalizedModels.find((m) => m.id === desiredId);
+          if (existing) {
+            applySelectedModel(existing, true);
+            if (activeEpNow.lockedReasoning) {
+              state.thinking = activeEpNow.lockedReasoning;
+              coerceThinkingForModel(existing);
+              if (APP.ui) APP.ui.syncHeader();
+              persistSettings();
+            }
+          } else if (!activeEpNow.lockedModel) {
+            applySelectedModel(normalizedModels[0], true);
+          }
         }
-      } else {
-        state.modelsError = 'No Gemini text models found';
       }
-    } catch (err) {
-      state.modelsError = `Failed to load models (${err.message || 'network'})`;
+
       if (showFeedback) {
-        showToast(state.modelsError);
+        if (normalizedModels.length > 0) {
+          showToast(`Loaded models (${ep.providerLabel}): ${normalizedModels.length}`);
+        } else {
+          showToast(`No text models returned by ${ep.providerLabel}`);
+        }
       }
+
+      return { ok: normalizedModels.length > 0, models: normalizedModels, error: normalizedModels.length > 0 ? '' : 'No text LLM models found' };
+    } catch (err) {
+      const isHttpsSelfHostHint = ep.mode === 'self_host' && /^http:\/\//i.test(ep.baseUrl) && window.location && window.location.protocol === 'https:';
+      const errMsg = isHttpsSelfHostHint
+        ? 'Blocked by Mixed Content (use https:// for Self-Host)'
+        : `Failed to load models (${(err && err.message) || 'network/CORS'})`;
+
+      state.endpointModelsCache[cacheKey] = {
+        models: prev.models || [],
+        loading: false,
+        error: errMsg,
+        updatedAt: prev.updatedAt || 0
+      };
+      if (getActiveEndpointConfig().cacheKey === cacheKey) {
+        state.modelsLoading = false;
+        state.modelsError = errMsg;
+      }
+      if (showFeedback) showToast(errMsg);
+      return { ok: false, models: prev.models || [], error: errMsg };
     } finally {
-      state.modelsLoading = false;
-      if (state.openPopover === 'model') {
-        if (APP.ui) APP.ui.renderModelDropdown();
+      if (getActiveEndpointConfig().cacheKey === cacheKey) {
+        state.modelsLoading = false;
+        if (state.openPopover === 'model' && APP.ui) APP.ui.renderModelDropdown();
       }
       bus.emit('models:updated');
+    }
+  }
+
+  async function fetchGeminiModelsFromOpenRouter(showFeedback = false) {
+    const ep = getActiveEndpointConfig();
+    if (ep.cacheKey === 'app:openrouter') {
+      return await fetchModelsForEndpoint(ep, { showFeedback, force: true });
+    }
+    // Always keep global OpenRouter catalog warm as well
+    await fetchModelsForEndpoint({
+      mode: 'app',
+      protocol: 'openai',
+      provider: 'openrouter',
+      providerLabel: 'OpenRouter',
+      isOpenRouter: true,
+      baseUrl: OPENROUTER_API_BASE,
+      apiKey: String((state.apiKeys && state.apiKeys.openrouter) || '').trim(),
+      cacheKey: 'app:openrouter'
+    }, { showFeedback: false, force: true });
+    return await fetchModelsForEndpoint(ep, { showFeedback, force: true });
+  }
+
+  function applyPersonaEndpoint(persona, opts = null) {
+    const o = opts && typeof opts === 'object' ? opts : {};
+    const ep = getActiveEndpointConfig(persona);
+    const list = getModelsForEndpoint(ep);
+
+    // 1. Model selection: lockedModel takes precedence; otherwise keep current if available in endpoint list, else pick first available
+    if (ep.lockedModel) {
+      const found = list.find((m) => m && m.id === ep.lockedModel);
+      const targetModel = found || deriveModelMeta({ id: ep.lockedModel }, ep);
+      applySelectedModel(targetModel, false);
+    } else if (list.length > 0) {
+      const existing = list.find((m) => m && m.id === state.modelId);
+      if (existing) {
+        applySelectedModel(existing, false);
+      } else {
+        applySelectedModel(list[0], false);
+      }
+    } else {
+      if (APP.ui) APP.ui.syncHeader();
+    }
+
+    // 2. Reasoning lock: if set, apply and coerce to model caps; if None (''), keep current thinking (coerced to model caps)
+    const curModelObj = getCurrentModelObj(persona);
+    if (ep.lockedReasoning) {
+      state.thinking = ep.lockedReasoning;
+    }
+    coerceThinkingForModel(curModelObj);
+
+    if (APP.ui) APP.ui.syncHeader();
+    if (o.persist !== false) persistSettings(true);
+
+    // 3. Background-fetch models for this endpoint if not yet cached
+    const entry = getEndpointCacheEntry(ep);
+    const needsFetch = !entry || !Array.isArray(entry.models) || entry.models.length === 0;
+    const canFetch = ep.isOpenRouter ||
+      (ep.mode === 'custom_api' && Boolean(ep.apiKey)) ||
+      (ep.mode === 'self_host' && Boolean(ep.baseUrl));
+    if (needsFetch && canFetch && !o.skipFetch) {
+      fetchModelsForEndpoint(ep, { showFeedback: false, force: false }).catch(() => {});
     }
   }
 
@@ -882,14 +1195,85 @@
     return '…' + cleanTail;
   }
 
-  function buildChatApiEndpoint() {
+  function buildChatApiEndpoint(personaOverride = null) {
+    const ep = getPersonaEndpointConfig(personaOverride);
+
+    if (ep.mode === 'self_host') {
+      if (!ep.baseUrl) {
+        return { error: 'Self-Host Base URL is empty. Set it in Persona Settings → Model, API Key and Self-Host.' };
+      }
+      if (/^http:\/\//i.test(ep.baseUrl) && window.location && window.location.protocol === 'https:') {
+        return { error: 'Self-Host URL uses http:// from an HTTPS page (blocked by Mixed Content). Use an https:// proxy/tunnel.' };
+      }
+      const cleanBase = ep.baseUrl.replace(/\/+$/, '');
+      const url = /\/chat\/completions$/i.test(cleanBase) ? cleanBase : `${cleanBase}/chat/completions`;
+      return {
+        url,
+        apiKey: ep.apiKey || '',
+        isOpenRouter: false,
+        protocol: 'openai',
+        provider: 'self_host',
+        providerLabel: 'Self-Host',
+        mode: 'self_host',
+        baseUrl: cleanBase,
+        cacheKey: ep.cacheKey
+      };
+    }
+
+    if (ep.mode === 'custom_api') {
+      if (!ep.apiKey) {
+        return {
+          error: ep.usesGlobalKey && ep.isOpenRouter
+            ? 'OpenRouter Key is not set. Enter a key in Settings or Persona Settings → Model, API Key and Self-Host.'
+            : `${ep.providerLabel} API Key is not set. Enter it in Persona Settings → Model, API Key and Self-Host.`
+        };
+      }
+      const cleanBase = ep.baseUrl.replace(/\/+$/, '');
+      if (ep.protocol === 'anthropic') {
+        return {
+          url: `${cleanBase}/messages`,
+          apiKey: ep.apiKey,
+          isOpenRouter: false,
+          protocol: 'anthropic',
+          provider: 'anthropic',
+          providerLabel: ep.providerLabel,
+          mode: 'custom_api',
+          baseUrl: cleanBase,
+          cacheKey: ep.cacheKey
+        };
+      }
+      const url = /\/chat\/completions$/i.test(cleanBase) ? cleanBase : `${cleanBase}/chat/completions`;
+      return {
+        url,
+        apiKey: ep.apiKey,
+        isOpenRouter: Boolean(ep.isOpenRouter),
+        protocol: 'openai',
+        provider: ep.provider,
+        providerLabel: ep.providerLabel,
+        mode: 'custom_api',
+        baseUrl: cleanBase,
+        cacheKey: ep.cacheKey
+      };
+    }
+
+    // Default App Settings mode
     if (state.provider === 'direct') {
       const base = (state.apiKeys.customUrl || '').trim().replace(/\/+$/, '');
       if (!base) {
         return { error: 'Custom Endpoint URL is not set. Open Settings → AI Providers / API Keys.' };
       }
       const url = /\/chat\/completions$/i.test(base) ? base : `${base}/chat/completions`;
-      return { url, apiKey: (state.apiKeys.openrouter || '').trim(), isOpenRouter: false };
+      return {
+        url,
+        apiKey: (state.apiKeys.openrouter || '').trim(),
+        isOpenRouter: false,
+        protocol: 'openai',
+        provider: 'direct',
+        providerLabel: 'Custom URL',
+        mode: 'app',
+        baseUrl: base,
+        cacheKey: ep.cacheKey
+      };
     }
 
     const key = (state.apiKeys.openrouter || '').trim();
@@ -899,8 +1283,143 @@
     return {
       url: `${OPENROUTER_API_BASE}/chat/completions`,
       apiKey: key,
-      isOpenRouter: true
+      isOpenRouter: true,
+      protocol: 'openai',
+      provider: 'openrouter',
+      providerLabel: 'OpenRouter',
+      mode: 'app',
+      baseUrl: OPENROUTER_API_BASE,
+      cacheKey: ep.cacheKey
     };
+  }
+
+  /* ---- Anthropic Direct Messages API Adapter (Browser CORS) ---- */
+  function convertOpenAiContentToAnthropicBlocks(content) {
+    if (typeof content === 'string') {
+      return content ? [{ type: 'text', text: content }] : [];
+    }
+    if (!Array.isArray(content)) return [];
+    const blocks = [];
+    for (let i = 0; i < content.length; i++) {
+      const p = content[i];
+      if (!p || typeof p !== 'object') continue;
+      if (p.type === 'text' && typeof p.text === 'string' && p.text.length > 0) {
+        blocks.push({ type: 'text', text: p.text });
+      } else if (p.type === 'image_url' && p.image_url && typeof p.image_url.url === 'string') {
+        const m = p.image_url.url.match(/^data:([^;]+);base64,(.+)$/i);
+        if (m) {
+          blocks.push({
+            type: 'image',
+            source: { type: 'base64', media_type: m[1], data: m[2] }
+          });
+        }
+      } else if (p.type === 'file' && p.file && typeof p.file.file_data === 'string') {
+        const m = p.file.file_data.match(/^data:(application\/pdf);base64,(.+)$/i);
+        if (m) {
+          blocks.push({
+            type: 'document',
+            source: { type: 'base64', media_type: 'application/pdf', data: m[2] }
+          });
+        }
+      }
+    }
+    return blocks;
+  }
+
+  function buildAnthropicPayloadFromOpenAi(openAiBody, curModel, capturedThinking) {
+    const sysChunks = [];
+    const anthMsgs = [];
+    const rawMsgs = Array.isArray(openAiBody && openAiBody.messages) ? openAiBody.messages : [];
+
+    for (let i = 0; i < rawMsgs.length; i++) {
+      const m = rawMsgs[i];
+      if (!m) continue;
+      if (m.role === 'system') {
+        const txt = extractStrictPlainText(m.content);
+        if (txt) sysChunks.push(txt);
+        continue;
+      }
+      if (m.role === 'tool') {
+        const resBlock = {
+          type: 'tool_result',
+          tool_use_id: m.tool_call_id || `tool_${i}`,
+          content: typeof m.content === 'string' ? m.content : JSON.stringify(m.content || '')
+        };
+        const prev = anthMsgs[anthMsgs.length - 1];
+        if (prev && prev.role === 'user' && Array.isArray(prev.content)) {
+          prev.content.push(resBlock);
+        } else {
+          anthMsgs.push({ role: 'user', content: [resBlock] });
+        }
+        continue;
+      }
+      if (m.role === 'assistant') {
+        const blocks = convertOpenAiContentToAnthropicBlocks(m.content);
+        if (Array.isArray(m.tool_calls)) {
+          m.tool_calls.forEach((tc, ti) => {
+            if (!tc || !tc.function) return;
+            let parsedIn = {};
+            try { parsedIn = JSON.parse(tc.function.arguments || '{}'); } catch (_) {}
+            blocks.push({
+              type: 'tool_use',
+              id: tc.id || `call_${i}_${ti}`,
+              name: tc.function.name || 'tool',
+              input: parsedIn && typeof parsedIn === 'object' ? parsedIn : {}
+            });
+          });
+        }
+        if (blocks.length > 0) {
+          const prev = anthMsgs[anthMsgs.length - 1];
+          if (prev && prev.role === 'assistant' && Array.isArray(prev.content)) {
+            prev.content.push(...blocks);
+          } else {
+            anthMsgs.push({ role: 'assistant', content: blocks });
+          }
+        }
+        continue;
+      }
+      const blocks = convertOpenAiContentToAnthropicBlocks(m.content);
+      if (blocks.length > 0) {
+        const prev = anthMsgs[anthMsgs.length - 1];
+        if (prev && prev.role === 'user' && Array.isArray(prev.content)) {
+          prev.content.push(...blocks);
+        } else {
+          anthMsgs.push({ role: 'user', content: blocks });
+        }
+      }
+    }
+
+    if (anthMsgs.length === 0 || anthMsgs[0].role !== 'user') {
+      anthMsgs.unshift({ role: 'user', content: [{ type: 'text', text: '[Context]' }] });
+    }
+
+    const body = {
+      model: openAiBody.model,
+      max_tokens: 8192,
+      messages: anthMsgs,
+      stream: true
+    };
+    if (sysChunks.length > 0) {
+      body.system = sysChunks.join('\n\n');
+    }
+    if (Array.isArray(openAiBody.tools) && openAiBody.tools.length > 0) {
+      body.tools = openAiBody.tools
+        .filter((t) => t && t.function && t.function.name)
+        .map((t) => ({
+          name: t.function.name,
+          description: t.function.description || '',
+          input_schema: t.function.parameters || { type: 'object', properties: {} }
+        }));
+    }
+    if (curModel && curModel.supportsReasoning && capturedThinking && capturedThinking !== 'none') {
+      const budgetMap = { minimal: 1024, low: 2048, medium: 4096, high: 8192, xhigh: 16384 };
+      const budget = budgetMap[capturedThinking] || 4096;
+      body.thinking = { type: 'enabled', budget_tokens: budget };
+      if (body.max_tokens <= budget) {
+        body.max_tokens = budget + 4096;
+      }
+    }
+    return body;
   }
 
   function extractStrictPlainText(val) {
@@ -3177,11 +3696,14 @@
       }
     }
 
-    if (status === 401) {
-      return 'Invalid API key (401). Check your OpenRouter Key in Settings.';
+    if (status === 401 || status === 403) {
+      return `Invalid or unauthorized API key (${status}). Check your API key in Settings or Persona Settings.${detail ? '\n(' + detail + ')' : ''}`;
     }
     if (status === 402) {
-      return 'Insufficient OpenRouter balance (402).';
+      return `Insufficient API balance (402).${detail ? '\n(' + detail + ')' : ''}`;
+    }
+    if (status === 404) {
+      return `Model "${modelLabel}" or endpoint was not found (404). Refresh models or check Lock Model / Base URL.${detail ? '\n(' + detail + ')' : ''}`;
     }
     if (status === 413) {
       return 'Attachments are too large (413). Reduce file size and try again.';
@@ -3375,7 +3897,7 @@
     const attachments = state.pendingAttachments.slice();
     if (!text && attachments.length === 0) return;
 
-    const preflightEndpoint = buildChatApiEndpoint();
+    const preflightEndpoint = buildChatApiEndpoint(state.personaDraft || getActivePersona());
     if (preflightEndpoint.error) {
       showToast(formatErrorToastText(preflightEndpoint.error));
       return;
@@ -3472,9 +3994,6 @@
   async function runAssistantCompletion(chat, sendRecovery = null, handoffOpts = null) {
     if (!chat) return;
     const isHandoffEntrance = Boolean(handoffOpts && typeof handoffOpts === 'object');
-    const curModel = getCurrentModelObj();
-    const capturedModelId = curModel ? curModel.id : state.modelId;
-    const capturedModelLabel = curModel ? curModel.label : state.modelLabel;
     const capturedPersonaIdx = isHandoffEntrance && typeof handoffOpts.toPersonaIdx === 'number'
       ? handoffOpts.toPersonaIdx
       : (Number(state.activePersonaIndex) || 0);
@@ -3482,6 +4001,10 @@
       ? handoffOpts.toPersonaName
       : getCurrentActivePersonaName();
     const effectivePersona = getEffectivePersonaForTurn(isHandoffEntrance, handoffOpts);
+    const endpoint = buildChatApiEndpoint(effectivePersona);
+    const curModel = getCurrentModelObj(effectivePersona);
+    const capturedModelId = curModel ? curModel.id : state.modelId;
+    const capturedModelLabel = curModel ? curModel.label : state.modelLabel;
     const activeSpeechMode = effectivePersona && typeof normalizeTtsSpeechMode === 'function'
       ? normalizeTtsSpeechMode(effectivePersona.ttsSpeechMode)
       : 'all';
@@ -3489,8 +4012,11 @@
       ? handoffOpts.targetVoiceSnapshot
       : (typeof buildVoiceSnapshot === 'function' ? buildVoiceSnapshot() : null);
     const availableLevels = getAvailableThinkingLevels(curModel);
-    const capturedThinking = state.thinking;
-    const usingFlex = state.provider === 'openrouter' && Boolean(curModel && curModel.supportsFlex) && Boolean(state.flexEnabled);
+    const epCfgForTurn = getActiveEndpointConfig(effectivePersona);
+    const capturedThinking = (isHandoffEntrance && epCfgForTurn && epCfgForTurn.lockedReasoning)
+      ? epCfgForTurn.lockedReasoning
+      : state.thinking;
+    const usingFlex = Boolean(endpoint && endpoint.isOpenRouter) && Boolean(curModel && curModel.supportsFlex) && Boolean(state.flexEnabled);
 
     const aiId = 'a-' + (Date.now() + 1);
     const aiMsg = {
@@ -3627,7 +4153,14 @@
       setAssistantError(chat, aiMsg, errorText);
     };
 
-    const endpoint = buildChatApiEndpoint();
+    if (!capturedModelId) {
+      failCompletion('No model selected. Pick a model in the header or Persona Settings.');
+      if (APP.ui) APP.ui.syncSendButton();
+      if (APP.feed && typeof APP.feed.setAutoScroll === 'function') APP.feed.setAutoScroll(true);
+      APP.feed.render(true);
+      return;
+    }
+
     if (endpoint.error) {
       failCompletion(endpoint.error);
       if (APP.ui) APP.ui.syncSendButton();
@@ -3792,9 +4325,11 @@
     const requestBody = {
       model: capturedModelId,
       messages: outgoingMessages,
-      stream: true,
-      stream_options: { include_usage: true }
+      stream: true
     };
+    if (endpoint.protocol !== 'anthropic' && endpoint.mode !== 'self_host') {
+      requestBody.stream_options = { include_usage: true };
+    }
 
     if (useAnyTools) {
       requestBody.tools = combinedTools.slice();
@@ -3814,10 +4349,14 @@
     }
 
     if (curModel && curModel.supportsReasoning) {
-      if (state.thinking === 'none' && availableLevels.some((l) => l.id === 'none')) {
-        requestBody.reasoning = { enabled: false };
-      } else if (state.thinking !== 'none') {
-        requestBody.reasoning = { effort: state.thinking };
+      if (endpoint.isOpenRouter) {
+        if (capturedThinking === 'none' && availableLevels.some((l) => l.id === 'none')) {
+          requestBody.reasoning = { enabled: false };
+        } else if (capturedThinking !== 'none') {
+          requestBody.reasoning = { effort: capturedThinking };
+        }
+      } else if (endpoint.protocol !== 'anthropic' && capturedThinking !== 'none' && (endpoint.provider === 'openai' || endpoint.provider === 'gemini' || endpoint.provider === 'xai' || endpoint.provider === 'groq')) {
+        requestBody.reasoning_effort = capturedThinking;
       }
     }
 
@@ -3829,13 +4368,23 @@
       'Content-Type': 'application/json',
       Accept: 'text/event-stream'
     };
-    if (endpoint.apiKey) {
+    if (endpoint.protocol === 'anthropic') {
+      headers['x-api-key'] = endpoint.apiKey;
+      headers['anthropic-version'] = '2023-06-01';
+      headers['anthropic-dangerous-direct-browser-access'] = 'true';
+    } else if (endpoint.apiKey) {
       headers.Authorization = `Bearer ${endpoint.apiKey}`;
     }
     if (endpoint.isOpenRouter) {
       headers['HTTP-Referer'] = window.location.origin || 'https://localhost';
       headers['X-Title'] = 'OpenRouter PWA';
     }
+
+    const serializeRequestBodyForFetch = () => (
+      endpoint.protocol === 'anthropic'
+        ? JSON.stringify(buildAnthropicPayloadFromOpenAi(requestBody, curModel, capturedThinking))
+        : JSON.stringify(requestBody)
+    );
 
     let reasoningBuffer = '';
     let rawAssistantText = '';
@@ -3973,7 +4522,7 @@
         let resp = await fetch(endpoint.url, {
           method: 'POST',
           headers,
-          body: JSON.stringify(requestBody),
+          body: serializeRequestBodyForFetch(),
           signal: controller.signal
         });
 
@@ -4001,7 +4550,7 @@
             resp = await fetch(endpoint.url, {
               method: 'POST',
               headers,
-              body: JSON.stringify(requestBody),
+              body: serializeRequestBodyForFetch(),
               signal: controller.signal
             });
             captureRateLimitHeaders(resp.headers, capturedModelId);
@@ -4019,7 +4568,7 @@
             resp = await fetch(endpoint.url, {
               method: 'POST',
               headers,
-              body: JSON.stringify(requestBody),
+              body: serializeRequestBodyForFetch(),
               signal: controller.signal
             });
             captureRateLimitHeaders(resp.headers, capturedModelId);
@@ -4054,15 +4603,41 @@
             failCompletion(formatApiErrorForChat(data.error.code || 0, msg, usingFlex, capturedModelLabel));
             return;
           }
-          collectTopLevelCitations(data);
-          const choice = data && data.choices && data.choices[0];
-          const msgObj = choice && choice.message;
-          const extracted = collectMultimodalFromObj(msgObj);
-          roundAssistantText = extracted.textOut || '';
-          if (msgObj && Array.isArray(msgObj.tool_calls)) {
-            mergeIncomingToolCalls(msgObj.tool_calls);
+          if (endpoint.protocol === 'anthropic' && Array.isArray(data && data.content)) {
+            data.content.forEach((blk, bi) => {
+              if (!blk) return;
+              if (blk.type === 'text' && typeof blk.text === 'string') {
+                roundAssistantText += blk.text;
+              } else if (blk.type === 'tool_use' && blk.name) {
+                toolCallsByIdx[bi] = {
+                  id: blk.id || `call_anth_${bi}`,
+                  name: blk.name,
+                  arguments: JSON.stringify(blk.input || {})
+                };
+              }
+            });
+            if (data.usage) {
+              const pTok = Number(data.usage.input_tokens) || 0;
+              const cTok = Number(data.usage.output_tokens) || 0;
+              roundUsage = mergeStreamUsage(roundUsage, {
+                prompt_tokens: pTok,
+                completion_tokens: cTok,
+                total_tokens: pTok + cTok,
+                cache_read_input_tokens: Number(data.usage.cache_read_input_tokens) || 0,
+                cache_creation_input_tokens: Number(data.usage.cache_creation_input_tokens) || 0
+              });
+            }
+          } else {
+            collectTopLevelCitations(data);
+            const choice = data && data.choices && data.choices[0];
+            const msgObj = choice && choice.message;
+            const extracted = collectMultimodalFromObj(msgObj);
+            roundAssistantText = extracted.textOut || '';
+            if (msgObj && Array.isArray(msgObj.tool_calls)) {
+              mergeIncomingToolCalls(msgObj.tool_calls);
+            }
+            if (data && data.usage) roundUsage = mergeStreamUsage(roundUsage, data.usage);
           }
-          if (data && data.usage) roundUsage = mergeStreamUsage(roundUsage, data.usage);
         } else {
           const reader = resp.body.getReader();
           const decoder = new TextDecoder('utf-8');
@@ -4085,6 +4660,71 @@
             if (parsed && parsed.error) {
               const errMsg = parsed.error.message || (parsed.error.metadata && parsed.error.metadata.raw) || 'Stream error';
               streamError = { code: parsed.error.code || 0, message: errMsg };
+              return;
+            }
+
+            if (endpoint.protocol === 'anthropic') {
+              if (parsed.type === 'message_start' && parsed.message && parsed.message.usage) {
+                const u = parsed.message.usage;
+                roundUsage = mergeStreamUsage(roundUsage, {
+                  prompt_tokens: Number(u.input_tokens) || 0,
+                  cache_read_input_tokens: Number(u.cache_read_input_tokens) || 0,
+                  cache_creation_input_tokens: Number(u.cache_creation_input_tokens) || 0
+                });
+              } else if (parsed.type === 'message_delta' && parsed.usage) {
+                const cTok = Number(parsed.usage.output_tokens) || 0;
+                const pTok = Number(roundUsage && roundUsage.prompt_tokens) || 0;
+                roundUsage = mergeStreamUsage(roundUsage, {
+                  completion_tokens: cTok,
+                  total_tokens: pTok + cTok
+                });
+              } else if (parsed.type === 'content_block_start' && parsed.content_block && parsed.content_block.type === 'tool_use') {
+                const bIdx = typeof parsed.index === 'number' ? parsed.index : 0;
+                toolCallsByIdx[bIdx] = {
+                  id: parsed.content_block.id || `call_anth_${bIdx}`,
+                  name: parsed.content_block.name || '',
+                  arguments: ''
+                };
+                if (!aiMsg.plainText && aiMsg.images.length === 0) {
+                  aiMsg.liveThinking = getToolLiveStatusLabel(collectSortedToolCalls());
+                  APP.feed.scheduleStreamUpdate(aiMsg);
+                }
+              } else if (parsed.type === 'content_block_delta' && parsed.delta) {
+                const d = parsed.delta;
+                if (d.type === 'input_json_delta' && typeof d.partial_json === 'string') {
+                  const bIdx = typeof parsed.index === 'number' ? parsed.index : 0;
+                  if (toolCallsByIdx[bIdx]) {
+                    toolCallsByIdx[bIdx].arguments += d.partial_json;
+                  }
+                } else if (d.type === 'thinking_delta' && typeof d.thinking === 'string') {
+                  if (!aiMsg.plainText && aiMsg.images.length === 0 && Object.keys(toolCallsByIdx).length === 0) {
+                    reasoningBuffer += d.thinking;
+                    aiMsg.liveThinking = formatLiveThinkingSnippet(reasoningBuffer);
+                    APP.feed.scheduleStreamUpdate(aiMsg);
+                  }
+                } else if (d.type === 'text_delta' && typeof d.text === 'string' && d.text) {
+                  if (aiMsg.liveThinking !== null) aiMsg.liveThinking = null;
+                  aiMsg.streaming = true;
+                  roundAssistantText += d.text;
+                  applyVoiceDirectiveIfPresent(roundAssistantText);
+                  aiMsg.plainText = stripControlDirectives(stripAttControlTags(roundAssistantText, true), true);
+                  const leadTrimRaw = roundAssistantText.trimStart();
+                  const afterLeadTagsRaw = leadTrimRaw.replace(/^(?:\{\{[^{}
+]{1,140}\}\}\s*)+/, '');
+                  const awaitingLeadVoiceDir = !voiceDirectiveApplied && (
+                    (leadTrimRaw.startsWith('{{') && !leadTrimRaw.includes('}}') && leadTrimRaw.length < 144) ||
+                    afterLeadTagsRaw === '[' ||
+                    (/^\[\[\s*(?:v(?:o(?:i(?:c(?:e(?::[^\]
+]{0,160})?)?)?)?)?)?$/i.test(afterLeadTagsRaw) && afterLeadTagsRaw.length < 180)
+                  );
+                  if (!awaitingLeadVoiceDir && ttsStreamingStarted && !ttsStreamFinalized && APP.tts && typeof APP.tts.pushStreamText === 'function') {
+                    const ttsStreamText = stripControlDirectives(stripAttControlTags(roundAssistantText, true, true), true);
+                    APP.tts.pushStreamText(aiId, ttsStreamText);
+                    roundPushedTts = true;
+                  }
+                  APP.feed.scheduleStreamUpdate(aiMsg);
+                }
+              }
               return;
             }
 
@@ -4471,13 +5111,22 @@
     retryUser: retryFromUserMessage,
     retryAssistant: retryAssistantMessage,
     getCurrentModel: getCurrentModelObj,
+    getActiveEndpointConfig,
+    getModelsForEndpoint,
+    getActiveModels,
+    getEndpointCacheEntry,
     getAvailableThinkingLevels,
     coerceThinking: coerceThinkingForModel,
     applySelectedModel,
+    applyPersonaEndpoint,
     deriveThinkingLevels,
+    deriveModelMeta,
+    formatShortModelLabel,
+    isTextLlmModel,
     applyModelCapsOverride,
     isBatchModelMeta,
     fetchModels: fetchGeminiModelsFromOpenRouter,
+    fetchModelsForEndpoint,
     fetchBalance: fetchOpenRouterBalance,
     scheduleBalanceRefresh: scheduleBalanceRefreshAfterRequest,
     getDisplayBalance: getAccountDisplayBalance,
