@@ -9164,7 +9164,7 @@
       mask-image: linear-gradient(180deg, transparent 0%, rgba(0, 0, 0, 0.65) 6%, #000 14%, #000 86%, rgba(0, 0, 0, 0.65) 94%, transparent 100%);
     }
 
-    /* Weighted rotary wheel track (driven directly at 60/120fps rAF in lockstep with center OLED rail) */
+    /* Cylindrical combination-lock rotary wheel track (60/120fps rAF in lockstep with center OLED rail) */
     .persona-picker-list {
       position: relative;
       width: 100%;
@@ -9174,6 +9174,7 @@
       touch-action: none;
       padding: 0;
       display: block;
+      perspective: 760px;
     }
 
     /* Absolute center-anchored slot shell; transformed directly so tap hitbox matches visual plaque 1:1 */
@@ -9190,6 +9191,7 @@
       display: block;
       text-align: left;
       touch-action: none;
+      transform-style: flat;
       will-change: transform, opacity;
       -webkit-backface-visibility: hidden;
       backface-visibility: hidden;
@@ -9198,13 +9200,13 @@
       user-select: none;
     }
 
-    /* Visual inner plaque with warm graphite horizontal motion-blur fade (no cold blue tint) */
+    /* Visual inner plaque with matte charcoal graphite horizontal motion-blur fade (matched to #1e1f24) */
     .persona-picker-slot-inner {
       position: relative;
       width: 100%;
       height: 100%;
       padding: 0 32px;
-      color: rgba(238, 233, 220, 0.82);
+      color: rgba(220, 221, 226, 0.86);
       display: flex;
       align-items: center;
       justify-content: space-between;
@@ -9224,15 +9226,15 @@
       background: linear-gradient(
         90deg,
         transparent 0%,
-        rgba(28, 25, 19, 0.06) 4%,
-        rgba(28, 25, 19, 0.22) 10%,
-        rgba(35, 32, 23, 0.48) 17%,
-        rgba(42, 38, 27, 0.70) 26%,
-        rgba(47, 42, 30, 0.80) 50%,
-        rgba(42, 38, 27, 0.70) 74%,
-        rgba(35, 32, 23, 0.48) 83%,
-        rgba(28, 25, 19, 0.22) 90%,
-        rgba(28, 25, 19, 0.06) 96%,
+        rgba(24, 25, 29, 0.08) 4%,
+        rgba(26, 27, 31, 0.28) 10%,
+        rgba(28, 29, 34, 0.54) 17%,
+        rgba(30, 31, 36, 0.76) 26%,
+        rgba(32, 33, 38, 0.88) 50%,
+        rgba(30, 31, 36, 0.76) 74%,
+        rgba(28, 29, 34, 0.54) 83%,
+        rgba(26, 27, 31, 0.28) 90%,
+        rgba(24, 25, 29, 0.08) 96%,
         transparent 100%
       );
       transition: background 0.14s ease;
@@ -9244,18 +9246,18 @@
     }
 
     .persona-picker-slot:active .persona-picker-slot-inner {
-      color: #fffdf6;
+      color: #ffffff;
     }
 
     .persona-picker-slot:active .persona-picker-slot-inner::before {
       background: linear-gradient(
         90deg,
         transparent 0%,
-        rgba(255, 248, 226, 0.03) 6%,
-        rgba(255, 248, 226, 0.11) 20%,
-        rgba(255, 248, 226, 0.16) 50%,
-        rgba(255, 248, 226, 0.11) 80%,
-        rgba(255, 248, 226, 0.03) 94%,
+        rgba(255, 255, 255, 0.03) 6%,
+        rgba(255, 255, 255, 0.11) 20%,
+        rgba(255, 255, 255, 0.16) 50%,
+        rgba(255, 255, 255, 0.11) 80%,
+        rgba(255, 255, 255, 0.03) 94%,
         transparent 100%
       );
     }
@@ -9264,10 +9266,10 @@
       flex: 1 1 auto;
       min-width: 0;
       font-family: var(--font-sans);
-      font-size: 14.5px;
+      font-size: 16.5px;
       font-weight: 450;
       line-height: 1.22;
-      letter-spacing: -0.01em;
+      letter-spacing: -0.012em;
       color: inherit;
       white-space: nowrap;
       overflow: hidden;
@@ -9279,7 +9281,7 @@
       display: inline-flex;
       align-items: center;
       gap: 4px;
-      color: rgba(236, 230, 214, 0.75);
+      color: rgba(218, 220, 226, 0.74);
       pointer-events: none;
     }
 
@@ -9388,6 +9390,45 @@
       pointer-events: none;
     }
 
+    /* Soft feathered horizontal click-in glow pulse inside the center OLED band (zero borders) */
+    .pp-center-oled-click-glow {
+      position: absolute;
+      left: 0;
+      right: 0;
+      top: 0;
+      bottom: 0;
+      z-index: 1;
+      pointer-events: none;
+      opacity: 0;
+      background: radial-gradient(
+        ellipse 64% 62% at 50% 50%,
+        rgba(255, 255, 255, 0.14) 0%,
+        rgba(220, 224, 236, 0.05) 45%,
+        transparent 100%
+      );
+      will-change: opacity, transform;
+    }
+
+    .pp-center-oled.is-tick-glow .pp-center-oled-click-glow {
+      animation: ppGlowTick 0.15s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+    }
+
+    .pp-center-oled.is-seat-glow .pp-center-oled-click-glow {
+      animation: ppGlowSeat 0.28s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+    }
+
+    @keyframes ppGlowTick {
+      0% { opacity: 0; transform: scaleX(0.88); }
+      30% { opacity: 0.55; transform: scaleX(1.0); }
+      100% { opacity: 0; transform: scaleX(1.04); }
+    }
+
+    @keyframes ppGlowSeat {
+      0% { opacity: 0; transform: scaleX(0.84) scaleY(0.9); }
+      28% { opacity: 0.95; transform: scaleX(1.03) scaleY(1.02); }
+      100% { opacity: 0; transform: scaleX(1.08) scaleY(1); }
+    }
+
     .pp-center-card {
       width: 100%;
       height: var(--pp-center-h);
@@ -9395,15 +9436,65 @@
       flex-shrink: 0;
       padding: 0 36px;
       display: flex;
-      flex-direction: column;
       align-items: center;
       justify-content: center;
-      gap: 9px;
       text-align: center;
       pointer-events: none;
       will-change: transform, opacity;
       -webkit-backface-visibility: hidden;
       backface-visibility: hidden;
+    }
+
+    .pp-center-card-inner {
+      width: 100%;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 9px;
+      pointer-events: none;
+      will-change: transform;
+    }
+
+    .pp-center-card-inner.is-tick-down {
+      animation: ppTickDown 0.13s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    .pp-center-card-inner.is-tick-up {
+      animation: ppTickUp 0.13s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    .pp-center-card-inner.is-seat-click {
+      animation: ppSeatClick 0.24s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    @keyframes ppTickDown {
+      0% { transform: translate3d(0, 3.5px, 0) scale(0.972); }
+      45% { transform: translate3d(0, -0.8px, 0) scale(1.016); }
+      100% { transform: translate3d(0, 0, 0) scale(1); }
+    }
+
+    @keyframes ppTickUp {
+      0% { transform: translate3d(0, -3.5px, 0) scale(0.972); }
+      45% { transform: translate3d(0, 0.8px, 0) scale(1.016); }
+      100% { transform: translate3d(0, 0, 0) scale(1); }
+    }
+
+    @keyframes ppSeatClick {
+      0% { transform: scale(0.945); }
+      38% { transform: scale(1.045); }
+      72% { transform: scale(0.992); }
+      100% { transform: scale(1); }
+    }
+
+    .pp-center-card-inner.is-seat-click .pp-center-name {
+      animation: ppSeatNameBloom 0.26s ease-out;
+    }
+
+    @keyframes ppSeatNameBloom {
+      0% { text-shadow: 0 0 0 rgba(255, 255, 255, 0); }
+      32% { text-shadow: 0 0 18px rgba(255, 255, 255, 0.34); }
+      100% { text-shadow: 0 0 0 rgba(255, 255, 255, 0); }
     }
 
     .pp-center-name {
@@ -9475,14 +9566,14 @@
     }
 
     .persona-picker-meta .pp-ico-vendor {
-      width: 15px;
-      height: 15px;
-      color: rgba(247, 242, 228, 0.90);
+      width: 16px;
+      height: 16px;
+      color: rgba(232, 234, 240, 0.90);
     }
 
     .persona-picker-meta .pp-ico-vendor svg {
-      width: 15px;
-      height: 15px;
+      width: 16px;
+      height: 16px;
     }
 
     /* Center OLED plaque vendor icon sizes */
@@ -11177,6 +11268,7 @@
       </div>
       <div class="pp-center-oled" id="personaPickerCenterOled" aria-hidden="true">
         <div class="pp-center-oled-bg"><div class="pp-center-oled-fill"></div></div>
+        <div class="pp-center-oled-click-glow" aria-hidden="true"></div>
         <div class="pp-center-oled-viewport">
           <div class="pp-center-rail" id="personaPickerCenterRail"></div>
         </div>
