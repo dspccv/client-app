@@ -1052,7 +1052,6 @@
       const effectiveTtsId = inferPresetTtsId(vp, state.ttsId);
       const ttsSvg = getTtsVendorIcon(effectiveTtsId);
       html +=
-        `<span class="os-ico os-ico-link" aria-hidden="true">${ICONS.linkChain}</span>` +
         `<span class="os-ico os-ico-wave" aria-hidden="true">${ICONS.voiceWaveSmall}</span>` +
         `<span class="os-ico os-ico-vendor" aria-hidden="true">${ttsSvg}</span>`;
     }

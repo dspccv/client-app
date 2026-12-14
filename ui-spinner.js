@@ -281,34 +281,35 @@
       position: absolute;
       left: 0;
       right: 0;
-      height: 58px;
       pointer-events: none;
     }
 
     .os-center-oled-fill::before {
       bottom: calc(100% - 1px);
+      height: 22px;
       background: linear-gradient(
         0deg,
         #000000 0%,
-        rgba(0, 0, 0, 0.95) 4%,
-        rgba(0, 0, 0, 0.78) 17%,
-        rgba(0, 0, 0, 0.50) 37%,
-        rgba(0, 0, 0, 0.24) 60%,
-        rgba(0, 0, 0, 0.08) 82%,
+        rgba(0, 0, 0, 0.92) 10%,
+        rgba(0, 0, 0, 0.66) 26%,
+        rgba(0, 0, 0, 0.34) 46%,
+        rgba(0, 0, 0, 0.12) 68%,
+        rgba(0, 0, 0, 0.03) 86%,
         rgba(0, 0, 0, 0) 100%
       );
     }
 
     .os-center-oled-fill::after {
       top: calc(100% - 1px);
+      height: 26px;
       background: linear-gradient(
         180deg,
         #000000 0%,
-        rgba(0, 0, 0, 0.95) 4%,
-        rgba(0, 0, 0, 0.78) 17%,
-        rgba(0, 0, 0, 0.50) 37%,
-        rgba(0, 0, 0, 0.24) 60%,
-        rgba(0, 0, 0, 0.08) 82%,
+        rgba(0, 0, 0, 0.94) 10%,
+        rgba(0, 0, 0, 0.68) 26%,
+        rgba(0, 0, 0, 0.36) 46%,
+        rgba(0, 0, 0, 0.13) 68%,
+        rgba(0, 0, 0, 0.03) 86%,
         rgba(0, 0, 0, 0) 100%
       );
     }
@@ -484,11 +485,6 @@
       display: block;
     }
 
-    .os-ico-link.is-empty {
-      opacity: 0 !important;
-      visibility: hidden;
-    }
-
     .os-meta-auto {
       display: inline-flex;
       align-items: center;
@@ -520,17 +516,8 @@
       height: 12px;
     }
 
-    .oled-spinner-meta .os-ico-link {
-      width: 13px;
-      height: 13px;
-      margin: 0 3px;
-      color: rgba(148, 152, 164, 0.68);
-      opacity: 1;
-    }
-
-    .oled-spinner-meta .os-ico-link svg {
-      width: 13px;
-      height: 13px;
+    .oled-spinner-meta .os-ico-vendor + .os-ico-wave {
+      margin-left: 6px;
     }
 
     .oled-spinner-meta .os-ico-wave {
@@ -583,17 +570,8 @@
       height: 11px;
     }
 
-    .os-center-meta .os-ico-link {
-      width: 13px;
-      height: 13px;
-      margin: 0 4px;
-      color: rgba(146, 150, 162, 0.82);
-      opacity: 1;
-    }
-
-    .os-center-meta .os-ico-link svg {
-      width: 13px;
-      height: 13px;
+    .os-center-meta .os-ico-vendor + .os-ico-wave {
+      margin-left: 8px;
     }
 
     .os-center-meta .os-ico-wave {
@@ -651,11 +629,11 @@
       .oled-spinner-meta {
         gap: 4px;
       }
-      .oled-spinner-meta .os-ico-link {
-        margin: 0 3px;
+      .oled-spinner-meta .os-ico-vendor + .os-ico-wave {
+        margin-left: 5px;
       }
-      .os-center-meta .os-ico-link {
-        margin: 0 4px;
+      .os-center-meta .os-ico-vendor + .os-ico-wave {
+        margin-left: 7px;
       }
     }
   `;
