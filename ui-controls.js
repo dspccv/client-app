@@ -1016,9 +1016,9 @@
   /* =========================================================================
      1A. OLED CENTER-STAGE PERSONA PICKER OVERLAY & DOCK GESTURES
      - Short tap on #personaDockBtn -> Frameless OLED Persona Picker (8 visible slots)
-     - Stationary pure-black OLED center plaque scrolls persona cards on list scroll
-     - Pure native iOS scroll-snap + momentum physics (zero JS settle hijacking, zero scroll reflow)
-     - Main OLED plaque shows strictly vendor logos (LLM first, linked TTS second)
+     - Weighted 60/120fps rAF rotary wheel physics (heavier 76px/slot gear ratio, soft-knee velocity cap, viscous coast + critically damped magnetic detent)
+     - Peripheral slots & stationary pure-black OLED center rail rendered in lockstep on the same rAF tick (zero scroll lag / zero strobing)
+     - Main OLED plaque shows strictly vendor logos (LLM first, linked TTS second) with smooth crossfade
      - Peripheral plaques show persona + LLM + spaced link + wave + TTS
      - Tap any slot (peripheral or centered) -> selects persona & closes picker
      - Press-and-hold on #personaDockBtn -> Full-screen #personaPanel
@@ -1026,27 +1026,39 @@
      - Press-and-hold on NON-selected personas -> disabled
      ========================================================================= */
   const PERSONA_HOLD_MS = 420;
-  const PERSONA_HOLD_MOVE_CANCEL_PX = 10;
+  const PERSONA_HOLD_MOVE_CANCEL_PX = 8;
   const PP_SLOT_H = 46;
   const PP_GAP = 4;
   const PP_STRIDE = PP_SLOT_H + PP_GAP;
   const PP_CENTER_H = 96;
   const PP_EXTRA_SPREAD = Math.round((PP_CENTER_H - PP_SLOT_H) / 2) + PP_GAP;
+  const PP_DRAG_PX_PER_SLOT = 76;
+  const PP_MAX_VEL = 10.5;
+  const PP_DECAY = 2.45;
+  const PP_HANDOFF_VEL = 0.95;
+  const PP_SPRING_K = 225;
+  const PP_SPRING_C = 30.2;
+  const PP_OVERSCROLL_MAX = 0.36;
 
   const personaPickerCenterOled = document.getElementById('personaPickerCenterOled');
   const personaPickerCenterRail = document.getElementById('personaPickerCenterRail');
 
   let ppSlotEls = [];
-  let ppSlotInnerEls = [];
+  let ppCenterCardEls = [];
   let ppSlotPointerNone = [];
-  let ppSyncRafId = 0;
-  let ppOpenRaf1 = 0;
+  let ppSlotHidden = [];
+  let ppCardHidden = [];
+  let ppPos = 0;
+  let ppVel = 0;
+  let ppPhase = 'idle'; // 'idle' | 'drag' | 'coast' | 'snap'
+  let ppSnapTarget = 0;
+  let ppAnimRafId = 0;
+  let ppLastAnimTs = 0;
   let ppCenteredIdx = 0;
-  let ppOriginTop = 0;
+  let ppLastHapticIdx = 0;
   let ppCancelCenterHold = null;
   let ppSuppressClickUntil = 0;
-  let ppTouchDragging = false;
-  let ppMouseDragging = false;
+  let ppActiveDragging = false;
   let ppWheelSnapTimer = null;
 
   function isPersonaPickerOpen() {
@@ -1054,13 +1066,17 @@
   }
 
   function isPersonaPickerUserDragging() {
-    return ppTouchDragging || ppMouseDragging;
+    return ppActiveDragging;
   }
 
-  function cancelPersonaPickerOpenRafs() {
-    if (ppOpenRaf1) {
-      cancelAnimationFrame(ppOpenRaf1);
-      ppOpenRaf1 = 0;
+  function stopPersonaPickerPhysics() {
+    if (ppAnimRafId) {
+      cancelAnimationFrame(ppAnimRafId);
+      ppAnimRafId = 0;
+    }
+    ppLastAnimTs = 0;
+    if (ppPhase !== 'drag') {
+      ppPhase = 'idle';
     }
   }
 
@@ -1080,7 +1096,6 @@
       const maxSide = Math.min(3.5, n - 1);
       stageH = Math.min(462, Math.round(2 * (PP_EXTRA_SPREAD + maxSide * PP_STRIDE + PP_SLOT_H / 2 + 12)));
     }
-    // Keep stageH even so (stageH - PP_SLOT_H) / 2 lands on an exact integer pixel
     if (stageH % 2 !== 0) stageH += 1;
     return { stageH };
   }
@@ -1090,76 +1105,115 @@
     const count = ppSlotEls.length || (Array.isArray(state.personas) ? state.personas.length : 1);
     const { stageH } = getPersonaPickerMetrics(count);
     personaPickerPanel.style.setProperty('--pp-stage-h', `${stageH}px`);
-    const actualH = personaPickerPanel.clientHeight || stageH;
-    const padY = Math.max(0, Math.floor((actualH - PP_SLOT_H) / 2));
-    personaPickerPanel.style.setProperty('--pp-pad-y', `${padY}px`);
-    if (personaPickerList && ppSlotEls.length > 0) {
-      const listH = personaPickerList.clientHeight || actualH;
-      ppOriginTop = Math.max(0, Math.round((ppSlotEls[0].offsetTop + PP_SLOT_H / 2) - listH / 2));
-    } else {
-      ppOriginTop = 0;
+    return stageH;
+  }
+
+  function applyPersonaPickerRubberBand(rawPos, maxIdx) {
+    if (rawPos < 0) {
+      const over = -rawPos;
+      const damped = over / (1 + over * 2.8);
+      return -Math.min(PP_OVERSCROLL_MAX, damped);
     }
-    return padY;
+    if (rawPos > maxIdx) {
+      const over = rawPos - maxIdx;
+      const damped = over / (1 + over * 2.8);
+      return maxIdx + Math.min(PP_OVERSCROLL_MAX, damped);
+    }
+    return rawPos;
   }
 
-  function getExactSlotScrollTop(idx) {
-    if (ppSlotEls.length === 0) return 0;
-    const maxIdx = ppSlotEls.length - 1;
-    const clamped = Math.max(0, Math.min(maxIdx, Number(idx) || 0));
-    return Math.max(0, Math.round(ppOriginTop + clamped * PP_STRIDE));
-  }
-
-  function getPersonaPickerScrollFrac() {
-    if (!personaPickerList || ppSlotEls.length <= 1) return 0;
-    return (personaPickerList.scrollTop - ppOriginTop) / PP_STRIDE;
-  }
-
-  function updatePersonaPickerVisuals(forcedExactIdx) {
-    ppSyncRafId = 0;
+  function renderPersonaPickerFrame(posVal, allowHaptic = false) {
     if (!personaPickerList || ppSlotEls.length === 0) return;
 
     const maxIdx = Math.max(0, ppSlotEls.length - 1);
-    const hasForced = typeof forcedExactIdx === 'number' && Number.isFinite(forcedExactIdx);
-    const rawFrac = hasForced ? Math.max(0, Math.min(maxIdx, forcedExactIdx)) : getPersonaPickerScrollFrac();
-    const clampedFrac = Math.max(0, Math.min(maxIdx, rawFrac));
-    const nearestIdx = Math.max(0, Math.min(maxIdx, Math.round(clampedFrac)));
+    const pos = Number.isFinite(posVal) ? posVal : ppPos;
+    const clampedPos = Math.max(0, Math.min(maxIdx, pos));
+    const nearestIdx = Math.max(0, Math.min(maxIdx, Math.round(clampedPos)));
     ppCenteredIdx = nearestIdx;
 
+    if (allowHaptic && nearestIdx !== ppLastHapticIdx) {
+      ppLastHapticIdx = nearestIdx;
+      try {
+        if (navigator.vibrate) navigator.vibrate(4);
+      } catch (_) {}
+    }
+
     if (personaPickerCenterRail) {
-      const snappedFrac = (hasForced || Math.abs(clampedFrac - nearestIdx) < 0.008) ? nearestIdx : clampedFrac;
-      const railY = -(snappedFrac * PP_CENTER_H);
+      const railPos = (ppPhase === 'idle' && Math.abs(pos - nearestIdx) < 0.004) ? nearestIdx : pos;
+      const railY = -(railPos * PP_CENTER_H);
       const railYStr = Math.abs(railY - Math.round(railY)) < 0.01 ? String(Math.round(railY)) : railY.toFixed(2);
       personaPickerCenterRail.style.transform = `translate3d(0, ${railYStr}px, 0)`;
     }
 
+    // Soft smoothstep crossfade & subtle depth scale on center OLED cards so fast flicks never strobe
+    for (let i = 0; i < ppCenterCardEls.length; i++) {
+      const cardEl = ppCenterCardEls[i];
+      const absD = Math.abs(i - pos);
+      if (absD >= 1.05) {
+        if (ppCardHidden[i] !== true) {
+          ppCardHidden[i] = true;
+          cardEl.style.opacity = '0';
+          cardEl.style.transform = 'scale(0.90)';
+        }
+      } else {
+        ppCardHidden[i] = false;
+        const fadeT = Math.max(0, 1 - absD / 0.92);
+        const cardOp = fadeT * fadeT * (3 - 2 * fadeT);
+        const cardScale = 0.90 + 0.10 * cardOp;
+        cardEl.style.opacity = cardOp.toFixed(3);
+        cardEl.style.transform = `scale(${cardScale.toFixed(4)})`;
+      }
+    }
+
+    // C1-smooth peripheral slot positioning directly on slot shells (1:1 visual & tap hitbox alignment)
     for (let i = 0; i < ppSlotEls.length; i++) {
       const slotEl = ppSlotEls[i];
-      const innerEl = ppSlotInnerEls[i];
-      const d = i - clampedFrac;
+      const d = i - pos;
       const absD = Math.abs(d);
-      const push = absD < 1 ? d * PP_EXTRA_SPREAD : (d > 0 ? PP_EXTRA_SPREAD : -PP_EXTRA_SPREAD);
 
-      // Hide the underlying small slot smoothly as it passes behind the stationary black OLED center plaque
+      if (absD > 4.6) {
+        if (ppSlotHidden[i] !== true) {
+          ppSlotHidden[i] = true;
+          slotEl.style.visibility = 'hidden';
+          slotEl.style.opacity = '0';
+          if (ppSlotPointerNone[i] !== true) {
+            ppSlotPointerNone[i] = true;
+            slotEl.style.pointerEvents = 'none';
+          }
+        }
+        continue;
+      }
+
+      if (ppSlotHidden[i] !== false) {
+        ppSlotHidden[i] = false;
+        slotEl.style.visibility = 'visible';
+      }
+
+      const sign = d >= 0 ? 1 : -1;
+      const push = absD < 1
+        ? sign * PP_EXTRA_SPREAD * Math.sin(absD * Math.PI * 0.5)
+        : sign * PP_EXTRA_SPREAD;
+      const y = d * PP_STRIDE + push;
+
       let opacity;
-      if (absD <= 0.36) {
+      if (absD <= 0.42) {
         opacity = 0;
-      } else if (absD < 0.80) {
-        opacity = (absD - 0.36) / 0.44;
+      } else if (absD < 0.95) {
+        const t = (absD - 0.42) / 0.53;
+        opacity = t * t * (3 - 2 * t);
       } else {
-        opacity = Math.max(0.32, 1 - Math.max(0, absD - 1) * 0.16);
+        opacity = Math.max(0.28, 1 - Math.max(0, absD - 1) * 0.17);
       }
 
       const scale = absD < 1
-        ? 0.94 + 0.06 * absD
-        : Math.max(0.91, 1 - Math.max(0, absD - 1) * 0.025);
+        ? 0.93 + 0.07 * absD
+        : Math.max(0.90, 1 - Math.max(0, absD - 1) * 0.025);
 
-      if (innerEl) {
-        const pushStr = Math.abs(push - Math.round(push)) < 0.01 ? String(Math.round(push)) : push.toFixed(2);
-        innerEl.style.transform = `translate3d(0, ${pushStr}px, 0) scale(${scale.toFixed(4)})`;
-        innerEl.style.opacity = opacity.toFixed(3);
-      }
+      const yStr = Math.abs(y - Math.round(y)) < 0.01 ? String(Math.round(y)) : y.toFixed(2);
+      slotEl.style.transform = `translate3d(0, ${yStr}px, 0) scale(${scale.toFixed(4)})`;
+      slotEl.style.opacity = opacity.toFixed(3);
 
-      const wantNone = absD < 0.5;
+      const wantNone = absD < 0.55;
       if (ppSlotPointerNone[i] !== wantNone) {
         ppSlotPointerNone[i] = wantNone;
         slotEl.style.pointerEvents = wantNone ? 'none' : 'auto';
@@ -1167,42 +1221,97 @@
     }
   }
 
-  function schedulePersonaPickerVisualSync() {
-    if (ppSyncRafId) return;
-    ppSyncRafId = requestAnimationFrame(() => updatePersonaPickerVisuals());
+  function startPersonaPickerPhysicsLoop() {
+    if (ppAnimRafId) return;
+    ppLastAnimTs = performance.now();
+
+    const tick = (now) => {
+      ppAnimRafId = 0;
+      if (!isPersonaPickerOpen() || ppPhase === 'drag' || ppPhase === 'idle' || ppSlotEls.length === 0) {
+        ppLastAnimTs = 0;
+        return;
+      }
+
+      const maxIdx = Math.max(0, ppSlotEls.length - 1);
+      const dtTotal = Math.min(0.05, Math.max(0.001, (now - ppLastAnimTs) / 1000));
+      ppLastAnimTs = now;
+      const subSteps = dtTotal > 0.018 ? 2 : 1;
+      const dt = dtTotal / subSteps;
+
+      for (let s = 0; s < subSteps; s++) {
+        if (ppPhase === 'coast') {
+          ppVel *= Math.exp(-PP_DECAY * dt);
+          ppPos += ppVel * dt;
+
+          if (ppPos < -PP_OVERSCROLL_MAX) {
+            ppPos = -PP_OVERSCROLL_MAX;
+            ppVel = 0;
+          } else if (ppPos > maxIdx + PP_OVERSCROLL_MAX) {
+            ppPos = maxIdx + PP_OVERSCROLL_MAX;
+            ppVel = 0;
+          }
+
+          if (ppPos < 0 || ppPos > maxIdx) {
+            ppVel *= Math.exp(-22 * dt);
+          }
+
+          if (Math.abs(ppVel) <= PP_HANDOFF_VEL || ppPos < 0 || ppPos > maxIdx) {
+            const projected = ppPos + ppVel * 0.14;
+            ppSnapTarget = Math.max(0, Math.min(maxIdx, Math.round(projected)));
+            ppPhase = 'snap';
+          }
+        } else if (ppPhase === 'snap') {
+          const acc = -PP_SPRING_K * (ppPos - ppSnapTarget) - PP_SPRING_C * ppVel;
+          ppVel += acc * dt;
+          ppPos += ppVel * dt;
+
+          if (Math.abs(ppPos - ppSnapTarget) < 0.002 && Math.abs(ppVel) < 0.018) {
+            ppPos = ppSnapTarget;
+            ppVel = 0;
+            ppPhase = 'idle';
+            break;
+          }
+        }
+      }
+
+      renderPersonaPickerFrame(ppPos, true);
+
+      if (ppPhase === 'coast' || ppPhase === 'snap') {
+        ppAnimRafId = requestAnimationFrame(tick);
+      } else {
+        ppLastAnimTs = 0;
+      }
+    };
+
+    ppAnimRafId = requestAnimationFrame(tick);
   }
 
   function snapPersonaPickerImmediate(explicitIdx = null) {
     if (!personaPickerList || ppSlotEls.length === 0) return;
+    stopPersonaPickerPhysics();
+    clearPersonaPickerWheelTimer();
     const maxIdx = Math.max(0, ppSlotEls.length - 1);
     const hasExplicit = typeof explicitIdx === 'number' && Number.isFinite(explicitIdx);
     const targetIdx = hasExplicit
       ? Math.max(0, Math.min(maxIdx, Math.round(explicitIdx)))
-      : Math.max(0, Math.min(maxIdx, Math.round(getPersonaPickerScrollFrac())));
-    const targetTop = getExactSlotScrollTop(targetIdx);
-
-    personaPickerList.classList.add('is-settling');
-    personaPickerList.scrollTop = targetTop;
-    void personaPickerList.scrollTop;
-    personaPickerList.classList.remove('is-settling');
-    updatePersonaPickerVisuals(targetIdx);
+      : Math.max(0, Math.min(maxIdx, Math.round(ppPos)));
+    ppPos = targetIdx;
+    ppVel = 0;
+    ppSnapTarget = targetIdx;
+    ppPhase = 'idle';
+    ppLastHapticIdx = targetIdx;
+    renderPersonaPickerFrame(ppPos, false);
   }
 
   function closePersonaPicker() {
     if (typeof ppCancelCenterHold === 'function') {
       ppCancelCenterHold();
     }
-    cancelPersonaPickerOpenRafs();
+    stopPersonaPickerPhysics();
     clearPersonaPickerWheelTimer();
-    ppTouchDragging = false;
-    ppMouseDragging = false;
-    if (personaPickerList) {
-      personaPickerList.classList.remove('is-settling');
-    }
-    if (ppSyncRafId) {
-      cancelAnimationFrame(ppSyncRafId);
-      ppSyncRafId = 0;
-    }
+    ppActiveDragging = false;
+    ppVel = 0;
+    ppPhase = 'idle';
     if (!personaPickerPanel) return;
     const wasOpen = personaPickerPanel.classList.contains('open');
     personaPickerPanel.classList.remove('open');
@@ -1293,8 +1402,10 @@
       personaPickerCenterRail.innerHTML = '';
     }
     ppSlotEls = [];
-    ppSlotInnerEls = [];
+    ppCenterCardEls = [];
     ppSlotPointerNone = [];
+    ppSlotHidden = [];
+    ppCardHidden = [];
 
     const slotFrag = document.createDocumentFragment();
     const railFrag = document.createDocumentFragment();
@@ -1333,8 +1444,8 @@
       });
 
       ppSlotEls.push(btn);
-      ppSlotInnerEls.push(inner);
       ppSlotPointerNone.push(null);
+      ppSlotHidden.push(null);
       slotFrag.appendChild(btn);
 
       if (personaPickerCenterRail) {
@@ -1344,6 +1455,8 @@
         card.innerHTML =
           `<span class="pp-center-name">${escapeHtml(name)}</span>` +
           `<span class="pp-center-meta">${centerMetaHtml}</span>`;
+        ppCenterCardEls.push(card);
+        ppCardHidden.push(null);
         railFrag.appendChild(card);
       }
     });
@@ -1353,7 +1466,12 @@
       personaPickerCenterRail.appendChild(railFrag);
     }
     syncPersonaPickerPadding();
-    updatePersonaPickerVisuals(initialIdx);
+    ppPos = initialIdx;
+    ppVel = 0;
+    ppSnapTarget = initialIdx;
+    ppPhase = 'idle';
+    ppLastHapticIdx = initialIdx;
+    renderPersonaPickerFrame(ppPos, false);
   }
 
   function bindPersonaPickerListInteractions() {
@@ -1365,11 +1483,13 @@
     let activePtrId = null;
     let startX = 0;
     let startY = 0;
-    let startScrollTop = 0;
+    let startPos = 0;
     let startedInCenterBand = false;
-    let startedOnSlot = false;
+    let startedSlotIdx = null;
+    let wasCoastingOnDown = false;
     let pointerMoved = false;
     let holdFired = false;
+    let dragSamples = [];
 
     const clearCenterHold = () => {
       if (holdTimer) {
@@ -1388,63 +1508,44 @@
     ppCancelCenterHold = () => {
       clearCenterHold();
       activePtrId = null;
+      ppActiveDragging = false;
       startedInCenterBand = false;
-      startedOnSlot = false;
+      startedSlotIdx = null;
+      wasCoastingOnDown = false;
+      dragSamples = [];
     };
 
-    const gentleAlignIfOffCenter = () => {
-      if (!isPersonaPickerOpen() || isPersonaPickerUserDragging() || !personaPickerList || ppSlotEls.length === 0) return;
-      updatePersonaPickerVisuals();
-      const targetTop = getExactSlotScrollTop(ppCenteredIdx);
-      if (Math.abs(personaPickerList.scrollTop - targetTop) > 1.5) {
-        try {
-          personaPickerList.scrollTo({ top: targetTop, behavior: 'smooth' });
-        } catch (_) {
-          personaPickerList.scrollTop = targetTop;
-          updatePersonaPickerVisuals(ppCenteredIdx);
-        }
+    // Prevent iOS Safari native bounce/scroll hijack while dragging the rotary wheel
+    personaPickerList.addEventListener('touchmove', (e) => {
+      if (isPersonaPickerOpen() && activePtrId !== null && e.cancelable) {
+        e.preventDefault();
       }
-    };
+    }, { passive: false });
 
-    personaPickerList.addEventListener('touchstart', () => {
-      if (!isPersonaPickerOpen()) return;
-      ppTouchDragging = true;
+    personaPickerList.addEventListener('wheel', (e) => {
+      if (!isPersonaPickerOpen() || ppSlotEls.length === 0) return;
+      if (e.cancelable) e.preventDefault();
+      clearCenterHold();
       clearPersonaPickerWheelTimer();
-    }, { passive: true });
+      stopPersonaPickerPhysics();
 
-    const onTouchRelease = (e) => {
-      if (!ppTouchDragging) return;
-      if (e && e.touches && e.touches.length > 0) return;
-      ppTouchDragging = false;
-    };
+      const maxIdx = Math.max(0, ppSlotEls.length - 1);
+      const deltaSlots = e.deltaY / (PP_DRAG_PX_PER_SLOT * 1.35);
+      ppPos = applyPersonaPickerRubberBand(ppPos + deltaSlots, maxIdx);
+      ppVel = 0;
+      ppPhase = 'idle';
+      renderPersonaPickerFrame(ppPos, true);
 
-    personaPickerList.addEventListener('touchend', onTouchRelease, { passive: true });
-    personaPickerList.addEventListener('touchcancel', onTouchRelease, { passive: true });
-
-    personaPickerList.addEventListener('wheel', () => {
-      if (!isPersonaPickerOpen()) return;
-      clearPersonaPickerWheelTimer();
-      if (!('onscrollend' in window)) {
-        ppWheelSnapTimer = setTimeout(() => {
-          ppWheelSnapTimer = null;
-          gentleAlignIfOffCenter();
-        }, 160);
-      }
-    }, { passive: true });
-
-    personaPickerList.addEventListener('scroll', () => {
-      if (activePtrId !== null && Math.abs(personaPickerList.scrollTop - startScrollTop) > 3) {
-        pointerMoved = true;
-        clearCenterHold();
-      }
-      schedulePersonaPickerVisualSync();
-    }, { passive: true });
-
-    if ('onscrollend' in window) {
-      personaPickerList.addEventListener('scrollend', () => {
-        gentleAlignIfOffCenter();
-      }, { passive: true });
-    }
+      ppWheelSnapTimer = setTimeout(() => {
+        ppWheelSnapTimer = null;
+        if (!isPersonaPickerOpen() || ppActiveDragging || ppSlotEls.length === 0) return;
+        const mIdx = Math.max(0, ppSlotEls.length - 1);
+        ppSnapTarget = Math.max(0, Math.min(mIdx, Math.round(ppPos)));
+        ppVel = 0;
+        ppPhase = 'snap';
+        startPersonaPickerPhysicsLoop();
+      }, 115);
+    }, { passive: false });
 
     personaPickerList.addEventListener('pointerdown', (e) => {
       if (state.micState !== 'idle' || !isPersonaPickerOpen()) return;
@@ -1452,21 +1553,32 @@
 
       clearPersonaPickerWheelTimer();
       clearCenterHold();
+      wasCoastingOnDown = (ppPhase === 'coast' && Math.abs(ppVel) > 0.65);
+      stopPersonaPickerPhysics();
+      ppVel = 0;
+
+      const now = performance.now();
       activePtrId = e.pointerId;
-      if (e.pointerType === 'mouse') ppMouseDragging = true;
+      ppActiveDragging = true;
       startX = e.clientX;
       startY = e.clientY;
-      startScrollTop = personaPickerList.scrollTop;
+      startPos = ppPos;
       pointerMoved = false;
       holdFired = false;
+      dragSamples = [{ y: e.clientY, t: now }];
 
       const listRect = personaPickerList.getBoundingClientRect();
       const centerY = listRect.top + listRect.height / 2;
       startedInCenterBand = Math.abs(e.clientY - centerY) <= (PP_CENTER_H / 2);
-      startedOnSlot = Boolean(e.target && e.target.closest && e.target.closest('.persona-picker-slot'));
+
+      const slotBtn = !startedInCenterBand && e.target && e.target.closest
+        ? e.target.closest('.persona-picker-slot')
+        : null;
+      const parsedIdx = slotBtn ? Number(slotBtn.dataset.personaIdx) : NaN;
+      startedSlotIdx = Number.isInteger(parsedIdx) ? parsedIdx : null;
 
       // Press-and-hold works strictly on the currently SELECTED active persona in the center OLED plaque
-      if (startedInCenterBand && ppCenteredIdx === state.activePersonaIndex) {
+      if (startedInCenterBand && !wasCoastingOnDown && ppCenteredIdx === state.activePersonaIndex) {
         primeTimer = setTimeout(() => {
           primeTimer = null;
           if (activePtrId !== null && !pointerMoved && personaPickerCenterOled) {
@@ -1481,8 +1593,8 @@
           ppSuppressClickUntil = Date.now() + 900;
           clearCenterHold();
           activePtrId = null;
-          ppTouchDragging = false;
-          ppMouseDragging = false;
+          ppActiveDragging = false;
+          dragSamples = [];
           clearWindowSelection();
           try { if (navigator.vibrate) navigator.vibrate(10); } catch (_) {}
           closePersonaPicker();
@@ -1491,31 +1603,51 @@
       }
     }, { passive: true });
 
-    personaPickerList.addEventListener('pointermove', (e) => {
-      if (activePtrId === null || e.pointerId !== activePtrId) return;
-      if (Math.hypot(e.clientX - startX, e.clientY - startY) > PERSONA_HOLD_MOVE_CANCEL_PX) {
+    window.addEventListener('pointermove', (e) => {
+      if (activePtrId === null || e.pointerId !== activePtrId || !isPersonaPickerOpen()) return;
+      const dx = e.clientX - startX;
+      const dy = e.clientY - startY;
+
+      if (!pointerMoved) {
+        if (Math.hypot(dx, dy) <= PERSONA_HOLD_MOVE_CANCEL_PX) return;
         pointerMoved = true;
         clearCenterHold();
+        ppPhase = 'drag';
       }
+
+      const maxIdx = Math.max(0, ppSlotEls.length - 1);
+      const rawPos = startPos - (dy / PP_DRAG_PX_PER_SLOT);
+      ppPos = applyPersonaPickerRubberBand(rawPos, maxIdx);
+
+      const now = performance.now();
+      dragSamples.push({ y: e.clientY, t: now });
+      const cutoff = now - 95;
+      while (dragSamples.length > 2 && dragSamples[0].t < cutoff) {
+        dragSamples.shift();
+      }
+
+      renderPersonaPickerFrame(ppPos, true);
     }, { passive: true });
 
     const finishPointer = (e, allowTap) => {
-      if (e && e.pointerType === 'mouse') {
-        ppMouseDragging = false;
-      }
       if (activePtrId === null || (e && e.pointerId !== activePtrId)) return;
-      const wasCenterTap = allowTap && startedInCenterBand && !pointerMoved && !holdFired;
-      const wasEmptyTap = allowTap && !startedInCenterBand && !startedOnSlot && !pointerMoved && !holdFired;
-      const scrolledDelta = Math.abs(personaPickerList.scrollTop - startScrollTop);
+
+      const wasCenterTap = allowTap && startedInCenterBand && !pointerMoved && !holdFired && !wasCoastingOnDown;
+      const tapSlotIdx = (allowTap && !startedInCenterBand && startedSlotIdx !== null && !pointerMoved && !holdFired && !wasCoastingOnDown)
+        ? startedSlotIdx
+        : null;
+      const wasEmptyTap = allowTap && !startedInCenterBand && startedSlotIdx === null && !pointerMoved && !holdFired && !wasCoastingOnDown;
+      const samples = dragSamples;
+
       clearCenterHold();
       activePtrId = null;
+      ppActiveDragging = false;
       startedInCenterBand = false;
-      startedOnSlot = false;
+      startedSlotIdx = null;
+      wasCoastingOnDown = false;
+      dragSamples = [];
 
-      if (scrolledDelta > 4) {
-        ppSuppressClickUntil = Date.now() + 250;
-        return;
-      }
+      if (holdFired) return;
 
       if (wasCenterTap) {
         ppSuppressClickUntil = Date.now() + 400;
@@ -1527,24 +1659,62 @@
         return;
       }
 
+      if (tapSlotIdx !== null) {
+        ppSuppressClickUntil = Date.now() + 400;
+        if (tapSlotIdx !== state.activePersonaIndex) {
+          selectPersonaByIndex(tapSlotIdx, { source: 'manual' });
+        }
+        closePersonaPicker();
+        return;
+      }
+
       if (wasEmptyTap) {
         ppSuppressClickUntil = Date.now() + 300;
         closePersonaPicker();
+        return;
       }
+
+      ppSuppressClickUntil = Date.now() + 300;
+      if (!isPersonaPickerOpen() || ppSlotEls.length === 0) return;
+
+      const maxIdx = Math.max(0, ppSlotEls.length - 1);
+      const now = performance.now();
+      let velSlotsPerSec = 0;
+
+      if (pointerMoved && samples.length >= 2) {
+        const last = samples[samples.length - 1];
+        // If finger paused >75ms before lift, treat as deliberate placement with zero flick velocity
+        if (now - last.t <= 75) {
+          let first = samples[0];
+          for (let i = samples.length - 2; i >= 0; i--) {
+            if (last.t - samples[i].t >= 24) {
+              first = samples[i];
+              break;
+            }
+          }
+          const dtSec = (last.t - first.t) / 1000;
+          if (dtSec > 0.004) {
+            const rawSlotsPerSec = -((last.y - first.y) / dtSec) / PP_DRAG_PX_PER_SLOT;
+            const absScaled = Math.abs(rawSlotsPerSec) * 0.72;
+            const velMag = PP_MAX_VEL * Math.tanh(absScaled / PP_MAX_VEL);
+            velSlotsPerSec = (rawSlotsPerSec >= 0 ? 1 : -1) * velMag;
+          }
+        }
+      }
+
+      ppVel = velSlotsPerSec;
+      if (Math.abs(ppVel) > PP_HANDOFF_VEL && ppPos >= 0 && ppPos <= maxIdx) {
+        ppPhase = 'coast';
+      } else {
+        const projected = ppPos + ppVel * 0.12;
+        ppSnapTarget = Math.max(0, Math.min(maxIdx, Math.round(projected)));
+        ppPhase = 'snap';
+      }
+      startPersonaPickerPhysicsLoop();
     };
 
-    personaPickerList.addEventListener('pointerup', (e) => finishPointer(e, true), { passive: true });
-    personaPickerList.addEventListener('pointercancel', (e) => finishPointer(e, false), { passive: true });
-    window.addEventListener('pointerup', (e) => {
-      if (ppMouseDragging && e.pointerType === 'mouse') {
-        ppMouseDragging = false;
-      }
-    }, { passive: true });
-    window.addEventListener('pointercancel', (e) => {
-      if (ppMouseDragging && e.pointerType === 'mouse') {
-        ppMouseDragging = false;
-      }
-    }, { passive: true });
+    window.addEventListener('pointerup', (e) => finishPointer(e, true), { passive: true });
+    window.addEventListener('pointercancel', (e) => finishPointer(e, false), { passive: true });
     personaPickerList.addEventListener('contextmenu', (e) => e.preventDefault());
   }
 
@@ -1561,23 +1731,15 @@
       document.activeElement.blur();
     }
 
-    cancelPersonaPickerOpenRafs();
+    stopPersonaPickerPhysics();
     clearPersonaPickerWheelTimer();
-    ppTouchDragging = false;
-    ppMouseDragging = false;
+    ppActiveDragging = false;
 
     const list = Array.isArray(state.personas) ? state.personas : [];
     const activeIdx = Math.max(0, Math.min(Math.max(0, list.length - 1), Number(state.activePersonaIndex) || 0));
 
     syncFloatingPanelsPosition();
     renderPersonaPickerList({ initialIdx: activeIdx });
-
-    // Force synchronous layout, cache origin, and lock exact scrollTop BEFORE revealing panel so text never jitters on frame 0
-    void personaPickerPanel.offsetHeight;
-    syncPersonaPickerPadding();
-    if (personaPickerList) {
-      void personaPickerList.offsetHeight;
-    }
     snapPersonaPickerImmediate(activeIdx);
 
     if (personaPickerBackdrop) {
@@ -1590,18 +1752,6 @@
       personaDockBtn.classList.add('is-active');
     }
     updateScrollBottomBtn();
-
-    ppOpenRaf1 = requestAnimationFrame(() => {
-      ppOpenRaf1 = 0;
-      if (!isPersonaPickerOpen() || !personaPickerList || isPersonaPickerUserDragging()) return;
-      syncPersonaPickerPadding();
-      const verifiedTop = getExactSlotScrollTop(activeIdx);
-      if (Math.abs(personaPickerList.scrollTop - verifiedTop) > 0.5) {
-        snapPersonaPickerImmediate(activeIdx);
-      } else {
-        updatePersonaPickerVisuals(activeIdx);
-      }
-    });
   }
 
   function togglePersonaPicker() {
