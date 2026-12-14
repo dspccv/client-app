@@ -444,37 +444,60 @@
     }
 
     .oled-spinner-panel:not(.open) .os-center-menu-btn,
-    .oled-spinner-panel:not(.open) .os-confirm-fab {
+    .oled-spinner-panel:not(.open) .os-confirm-fab,
+    .oled-spinner-panel:not(.open) .os-cancel-fab {
       pointer-events: none;
     }
 
-    .os-confirm-fab {
+    .oled-spinner-panel:not(.open) .os-cancel-fab {
+      opacity: 0;
+      transform: translate3d(0, 0, 0) scale(0.32);
+      transition: none;
+    }
+
+    .os-fab-cluster {
+      --os-fab-size: 50px;
+      --os-fab-offset: calc(var(--os-fab-size) * 2 - 10px);
       position: absolute;
       left: 50%;
       top: calc(100% + 12px);
       z-index: 6;
-      width: 50px;
-      height: 50px;
-      min-width: 50px;
-      min-height: 50px;
+      width: var(--os-fab-size);
+      height: var(--os-fab-size);
+      transform: translate3d(-50%, 0, 0);
+      pointer-events: none;
+    }
+
+    .os-confirm-fab,
+    .os-cancel-fab {
+      position: absolute;
+      inset: 0;
+      width: var(--os-fab-size);
+      height: var(--os-fab-size);
+      min-width: var(--os-fab-size);
+      min-height: var(--os-fab-size);
       border-radius: 50%;
-      background-color: var(--save-bg, #cfd2da);
-      color: var(--save-fg, #121316);
       box-shadow:
         0 8px 24px rgba(0, 0, 0, 0.72),
         0 2px 6px rgba(0, 0, 0, 0.45);
       display: inline-flex;
       align-items: center;
       justify-content: center;
-      pointer-events: auto;
       cursor: pointer;
       touch-action: manipulation;
-      will-change: transform;
-      transform: translate3d(-50%, 0, 0) scale(1);
       -webkit-tap-highlight-color: transparent;
       -webkit-touch-callout: none;
       -webkit-user-select: none;
       user-select: none;
+    }
+
+    .os-confirm-fab {
+      z-index: 2;
+      background-color: var(--save-bg, #cfd2da);
+      color: var(--save-fg, #121316);
+      pointer-events: auto;
+      will-change: transform;
+      transform: translate3d(0, 0, 0) scale(1);
       transition:
         transform 0.14s cubic-bezier(0.22, 1, 0.36, 1),
         opacity 0.14s ease,
@@ -483,11 +506,63 @@
 
     .os-confirm-fab:active {
       transition-duration: 0.08s;
-      transform: translate3d(-50%, 0, 0) scale(0.92);
+      transform: translate3d(0, 0, 0) scale(0.92);
       opacity: 0.88;
     }
 
-    .os-confirm-fab svg {
+    .os-confirm-fab.is-launching {
+      animation: osFabLaunchRecoil 0.38s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    @keyframes osFabLaunchRecoil {
+      0% { transform: translate3d(0, 0, 0) scale(1); }
+      30% { transform: translate3d(0, 0, 0) scale(0.85); }
+      68% { transform: translate3d(0, 0, 0) scale(1.07); }
+      100% { transform: translate3d(0, 0, 0) scale(1); }
+    }
+
+    @keyframes osFabIconPop {
+      0% { opacity: 0; transform: scale(0.65); }
+      55% { opacity: 1; transform: scale(1.1); }
+      100% { opacity: 1; transform: scale(1); }
+    }
+
+    .os-cancel-fab {
+      z-index: 1;
+      background-color: #000000;
+      color: #ffffff;
+      opacity: 0;
+      pointer-events: none;
+      will-change: transform, opacity;
+      transform: translate3d(0, 0, 0) scale(0.32);
+      transition:
+        transform 0.24s cubic-bezier(0.55, 0.06, 0.68, 0.19),
+        opacity 0.16s ease,
+        background-color 0.12s ease;
+    }
+
+    .os-fab-cluster.is-expanded .os-cancel-fab {
+      opacity: 1;
+      pointer-events: auto;
+      transform: translate3d(calc(var(--os-fab-offset) * -1), 0, 0) scale(1);
+      transition:
+        transform 0.48s cubic-bezier(0.34, 1.56, 0.64, 1),
+        opacity 0.18s ease,
+        background-color 0.12s ease;
+    }
+
+    .os-fab-cluster.is-expanded .os-cancel-fab svg {
+      animation: osFabIconPop 0.42s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    .os-fab-cluster.is-expanded .os-cancel-fab:active {
+      transition-duration: 0.08s;
+      background-color: #181a20;
+      transform: translate3d(calc(var(--os-fab-offset) * -1), 0, 0) scale(0.9);
+    }
+
+    .os-confirm-fab svg,
+    .os-cancel-fab svg {
       width: 32px;
       height: 32px;
       flex-shrink: 0;
@@ -496,6 +571,7 @@
       stroke-width: 1.8;
       stroke-linecap: round;
       stroke-linejoin: round;
+      pointer-events: none;
     }
 
     .os-center-name {
@@ -701,7 +777,12 @@
   let centerMenuBtnEl = null;
   let centerMenuSvgEl = null;
   let centerMenuDotEls = [];
+  let fabClusterEl = null;
   let confirmFabEl = null;
+  let cancelFabEl = null;
+  let cancelFabExpanded = false;
+  let confirmRecoilTimer = null;
+  let dragSettleTimer = null;
   let interactionsBound = false;
 
   let activeConfig = null;
@@ -762,7 +843,7 @@
 
   function ensureDom() {
     ensureStyles();
-    if (panelEl && backdropEl && listEl && centerOledEl && centerRailEl && centerMenuBtnEl && confirmFabEl) return true;
+    if (panelEl && backdropEl && listEl && centerOledEl && centerRailEl && centerMenuBtnEl && fabClusterEl && confirmFabEl && cancelFabEl) return true;
     if (!appShell) return false;
 
     backdropEl = document.getElementById('oledSpinnerBackdrop');
@@ -795,11 +876,19 @@
             '<div class="os-center-rail" id="oledSpinnerCenterRail"></div>' +
           '</div>' +
         '</div>' +
-        '<button type="button" class="os-confirm-fab" id="oledSpinnerConfirmBtn" aria-label="Confirm selection">' +
-          '<svg viewBox="0 0 32 32" aria-hidden="true">' +
-            '<polyline points="6.5 16.5 13.2 23.2 25.5 9.2"></polyline>' +
-          '</svg>' +
-        '</button>';
+        '<div class="os-fab-cluster" id="oledSpinnerFabCluster">' +
+          '<button type="button" class="os-cancel-fab" id="oledSpinnerCancelBtn" aria-label="Cancel" aria-hidden="true" tabindex="-1">' +
+            '<svg viewBox="0 0 32 32" aria-hidden="true">' +
+              '<line x1="25" y1="7" x2="7" y2="25"></line>' +
+              '<line x1="7" y1="7" x2="25" y2="25"></line>' +
+            '</svg>' +
+          '</button>' +
+          '<button type="button" class="os-confirm-fab" id="oledSpinnerConfirmBtn" aria-label="Confirm selection">' +
+            '<svg viewBox="0 0 32 32" aria-hidden="true">' +
+              '<polyline points="6.5 16.5 13.2 23.2 25.5 9.2"></polyline>' +
+            '</svg>' +
+          '</button>' +
+        '</div>';
     }
 
     const popoverBackdropEl = document.getElementById('popoverBackdrop');
@@ -824,7 +913,9 @@
     centerMenuBtnEl = document.getElementById('oledSpinnerCenterMenuBtn');
     centerMenuSvgEl = centerMenuBtnEl ? centerMenuBtnEl.querySelector('svg') : null;
     centerMenuDotEls = centerMenuSvgEl ? Array.from(centerMenuSvgEl.querySelectorAll('circle')) : [];
+    fabClusterEl = document.getElementById('oledSpinnerFabCluster');
     confirmFabEl = document.getElementById('oledSpinnerConfirmBtn');
+    cancelFabEl = document.getElementById('oledSpinnerCancelBtn');
 
     panelEl.style.setProperty('--panels-bottom', `${bottomOffsetPx}px`);
     bindInteractions();
@@ -858,6 +949,50 @@
     if (cardAnimEl) {
       cardAnimEl.classList.remove('is-tick-down', 'is-tick-up', 'is-seat-click');
       cardAnimEl = null;
+    }
+  }
+
+  function clearDragSettleTimer() {
+    if (dragSettleTimer) {
+      clearTimeout(dragSettleTimer);
+      dragSettleTimer = null;
+    }
+  }
+
+  function clearConfirmRecoil() {
+    if (confirmRecoilTimer) {
+      clearTimeout(confirmRecoilTimer);
+      confirmRecoilTimer = null;
+    }
+    if (confirmFabEl) {
+      confirmFabEl.classList.remove('is-launching');
+    }
+  }
+
+  function setCancelFabExpanded(expanded, opts = null) {
+    const next = Boolean(expanded) && currentItems.length > 1;
+    const prev = cancelFabExpanded;
+    const silent = Boolean(opts && opts.silent);
+    cancelFabExpanded = next;
+
+    if (fabClusterEl) {
+      fabClusterEl.classList.toggle('is-expanded', next);
+    }
+    if (cancelFabEl) {
+      cancelFabEl.setAttribute('aria-hidden', String(!next));
+      cancelFabEl.tabIndex = next ? 0 : -1;
+    }
+
+    if (!silent && next && !prev && confirmFabEl && isOpen()) {
+      clearConfirmRecoil();
+      void confirmFabEl.offsetWidth;
+      confirmFabEl.classList.add('is-launching');
+      confirmRecoilTimer = setTimeout(() => {
+        confirmRecoilTimer = null;
+        if (confirmFabEl) confirmFabEl.classList.remove('is-launching');
+      }, 420);
+    } else if (silent) {
+      clearConfirmRecoil();
     }
   }
 
@@ -1282,6 +1417,13 @@
 
       renderFrame(pos, true);
 
+      if (phase === 'snap' && Math.abs(pos - snapTarget) < 0.14 && Math.abs(vel) < 1.65) {
+        const landedIdx = looping ? mod(snapTarget, currentItems.length) : 0;
+        setCancelFabExpanded(landedIdx !== activeItemIdx);
+      } else if (phase === 'idle') {
+        setCancelFabExpanded(centeredIdx !== activeItemIdx);
+      }
+
       if (shouldFireSeatVirtual !== null) {
         lastTickVirtual = shouldFireSeatVirtual;
         const cardPoolIdx = looping ? mod(shouldFireSeatVirtual, CENTER_POOL_SIZE) : 0;
@@ -1319,6 +1461,7 @@
     seatClickFired = true;
     lastTickVirtual = targetIdx;
     renderFrame(pos, false);
+    setCancelFabExpanded(targetIdx !== activeItemIdx, { silent: true });
   }
 
   function commitSelection(targetIdx) {
@@ -1505,6 +1648,7 @@
 
     cancelCenterHold = () => {
       clearCenterHold();
+      clearDragSettleTimer();
       activePtrId = null;
       activeDragging = false;
       startedInCenterBand = false;
@@ -1558,6 +1702,19 @@
       });
     }
 
+    if (cancelFabEl) {
+      cancelFabEl.addEventListener('pointerdown', (e) => {
+        e.stopPropagation();
+      }, { passive: true });
+      cancelFabEl.addEventListener('click', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        if (state.micState !== 'idle' || !isOpen() || !cancelFabExpanded) return;
+        suppressClickUntil = Date.now() + 450;
+        close();
+      });
+    }
+
     listEl.addEventListener('touchmove', (e) => {
       if (isOpen() && activePtrId !== null && e.cancelable) {
         e.preventDefault();
@@ -1598,6 +1755,7 @@
 
       clearPickCommit();
       clearWheelTimer();
+      clearDragSettleTimer();
       clearCenterHold();
       wasCoastingOnDown = (phase === 'coast' && Math.abs(vel) > 0.65);
       stopPhysics();
@@ -1683,6 +1841,31 @@
       }
 
       renderFrame(pos, true);
+
+      // Only reveal/hide cancel cross while dragging if finger is nearly stationary on a slot
+      let dragSpeed = Infinity;
+      if (dragSamples.length >= 2) {
+        const lastS = dragSamples[dragSamples.length - 1];
+        const firstS = dragSamples[0];
+        const dtS = (lastS.t - firstS.t) / 1000;
+        if (dtS > 0.015) {
+          dragSpeed = Math.abs((lastS.y - firstS.y) / dtS) / TUNING.dragPxPerSlot;
+        }
+      }
+      const distToSlot = looping ? Math.abs(pos - Math.round(pos)) : Math.abs(pos);
+      clearDragSettleTimer();
+      if (dragSpeed < 0.35 && distToSlot < 0.22) {
+        setCancelFabExpanded(centeredIdx !== activeItemIdx);
+      } else {
+        dragSettleTimer = setTimeout(() => {
+          dragSettleTimer = null;
+          if (!isOpen() || phase !== 'drag') return;
+          const dSlot = isLooping() ? Math.abs(pos - Math.round(pos)) : Math.abs(pos);
+          if (dSlot < 0.32) {
+            setCancelFabExpanded(centeredIdx !== activeItemIdx);
+          }
+        }, 140);
+      }
     }, { passive: true });
 
     const finishPointer = (e, allowTap) => {
@@ -1697,6 +1880,7 @@
       const samples = dragSamples;
 
       clearCenterHold();
+      clearDragSettleTimer();
       activePtrId = null;
       activeDragging = false;
       startedInCenterBand = false;
@@ -1791,7 +1975,10 @@
     clearPickCommit();
     stopPhysics();
     clearWheelTimer();
+    clearDragSettleTimer();
     clearClickAnims();
+    clearConfirmRecoil();
+    setCancelFabExpanded(false, { silent: true });
     activeDragging = false;
 
     activeConfig = config;
@@ -1867,7 +2054,10 @@
     clearPickCommit();
     stopPhysics();
     clearWheelTimer();
+    clearDragSettleTimer();
     clearClickAnims();
+    clearConfirmRecoil();
+    setCancelFabExpanded(false, { silent: true });
     activeDragging = false;
     vel = 0;
     phase = 'idle';
