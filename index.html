@@ -8915,6 +8915,13 @@
 
     .tagpack-direction-row {
       cursor: pointer;
+      transition: opacity 0.16s ease;
+    }
+
+    .tagpack-direction-row.is-disabled {
+      opacity: 0.42;
+      pointer-events: none;
+      cursor: default;
     }
 
     .tagpack-direction-btn .chev {
@@ -9323,26 +9330,34 @@
                           <div class="audio-accordion-stack" id="tagPackAccordionBody">
                             <div class="audio-row-card" id="tagPackEnabledCard">
                               <div class="audio-field-row">
-                                <span class="audio-field-label">Enabled</span>
-                                <button class="audio-switch-btn" id="tagPackEnabledToggle" type="button" role="switch" aria-checked="true" aria-label="Enable Dynamic TTS Tagging">
+                                <span class="audio-field-label">DTTS Tagging</span>
+                                <button class="audio-switch-btn" id="tagPackEnabledToggle" type="button" role="switch" aria-checked="true" aria-label="Enable DTTS Tagging">
                                   <span class="audio-switch-val" id="tagPackEnabledVal">On</span>
                                   <span class="audio-toggle-btn is-on" aria-hidden="true"></span>
                                 </button>
                               </div>
                             </div>
 
-                            <div class="tagpack-controls-wrap" id="tagPackControlsWrap">
-                              <!-- Fish Audio Override DTTS tagging -->
-                              <div class="audio-row-card tts-hidden" id="tagPackFishOverrideSection">
-                                <div class="audio-field-row tagpack-direction-row" id="tagPackFishOverrideRow">
-                                  <span class="audio-field-label">Override DTTS tagging</span>
-                                  <button class="audio-select-btn tagpack-direction-btn is-placeholder" id="tagPackFishOverrideBtn" type="button" aria-label="Edit Override DTTS tagging">
-                                    <span id="tagPackFishOverridePreview">None</span>
-                                    <svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><polyline points="9 6 15 12 9 18"></polyline></svg>
-                                  </button>
-                                </div>
+                            <!-- Fish Audio Prompted Tagging (mutually exclusive with DTTS Tagging) -->
+                            <div class="audio-card is-grouped tts-hidden" id="tagPackFishOverrideSection">
+                              <div class="audio-field-row" id="tagPackFishOverrideToggleRow">
+                                <span class="audio-field-label">Use prompted tagging</span>
+                                <button class="audio-switch-btn" id="tagPackFishOverrideToggle" type="button" role="switch" aria-checked="false" aria-label="Use prompted tagging">
+                                  <span class="audio-switch-val" id="tagPackFishOverrideToggleVal">Off</span>
+                                  <span class="audio-toggle-btn" aria-hidden="true"></span>
+                                </button>
                               </div>
 
+                              <div class="audio-field-row tagpack-direction-row is-disabled" id="tagPackFishOverrideRow">
+                                <span class="audio-field-label">Override DTTS tagging</span>
+                                <button class="audio-select-btn tagpack-direction-btn is-placeholder" id="tagPackFishOverrideBtn" type="button" aria-label="Edit Override DTTS tagging" disabled>
+                                  <span id="tagPackFishOverridePreview">None</span>
+                                  <svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><polyline points="9 6 15 12 9 18"></polyline></svg>
+                                </button>
+                              </div>
+                            </div>
+
+                            <div class="tagpack-controls-wrap" id="tagPackControlsWrap">
                               <!-- Voice Dynamics -->
                               <div class="audio-section" id="tagPackDynamicsSection">
                                 <div class="section-label">Voice Dynamics</div>

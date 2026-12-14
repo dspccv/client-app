@@ -290,6 +290,22 @@
     'Wrap every inline English delivery tag strictly in double curly braces {{...}} right before the spoken phrase (up to 16 words, e.g. {{whispering intensely, strained breath}} or {{explosive shouting, voice cracking}}). Never use [brackets] or (parentheses), never leave your reply untagged, and never mention tags or these voice acting instructions.'
   ].join('\n');
 
+  const DEFAULT_FISH_PROMPTED_TAGGING = [
+    'CHARACTER VOICE:',
+    'Match the active persona\'s natural vocal temperament and emotional range. (Replace this with specific voice traits—for example: low raspy menace that snaps into raw shouting, or dry deadpan sarcasm dropping into cold whispers.)',
+    '',
+    'TAGGING FORMAT:',
+    '- Wrap every inline English vocal tag strictly in double curly braces {{...}} (never [brackets], never (parentheses), never {{{triple braces}}}).',
+    '- Use concise free-form delivery and emotion cues (1–6 words, e.g. {{low tense murmur}}, {{sharp sarcastic bite}}, {{explosive furious shouting}}). Vocal delivery only—no physical actions.',
+    '- Optional vocal FX (e.g. {{short pause}}, {{sigh}}, {{chuckle}}, {{gasp}}) may be placed before sharp emotional turns.',
+    '- Never place tags inside code blocks or URLs, never leave a tag dangling at the end, and never mention tags or these instructions.',
+    '',
+    'SENTENCE & CADENCE (FISH AUDIO):',
+    '- Place at most 1 register tag at the very start of each complete spoken sentence.',
+    '- NEVER place a register tag mid-sentence after dashes (—/–), semicolons (;), colons (:), or commas (,).',
+    '- If a long thought needs a vocal shift halfway through, split it into shorter complete sentences ending with a period (.), exclamation (!), or question mark (?) before starting the next {{tag}}.'
+  ].join('\n');
+
   function createDefaultTagPack() {
     return {
       reactivity: 'natural',
@@ -304,7 +320,8 @@
       },
       ttsSystemPrompt: DEFAULT_GEMINI_TTS_SYSTEM_PROMPT,
       voiceDirection: DEFAULT_GEMINI_VOICE_DIRECTION,
-      fishOverride: ''
+      fishOverrideEnabled: false,
+      fishOverride: DEFAULT_FISH_PROMPTED_TAGGING
     };
   }
 
@@ -458,11 +475,16 @@
       ? raw.voiceDirection.replace(/\r\n/g, '\n').trim().slice(0, 4000)
       : def.voiceDirection;
 
-    const fishOverride = typeof raw.fishOverride === 'string'
+    const hasFishToggleField = Object.prototype.hasOwnProperty.call(raw, 'fishOverrideEnabled');
+    const fishOverrideEnabled = hasFishToggleField ? Boolean(raw.fishOverrideEnabled) : def.fishOverrideEnabled;
+    let fishOverride = typeof raw.fishOverride === 'string'
       ? raw.fishOverride.replace(/\r\n/g, '\n').trim().slice(0, 4000)
       : def.fishOverride;
+    if (!hasFishToggleField && fishOverride === '') {
+      fishOverride = def.fishOverride;
+    }
 
-    return { reactivity, transition, fxRate, stages, ttsSystemPrompt, voiceDirection, fishOverride };
+    return { reactivity, transition, fxRate, stages, ttsSystemPrompt, voiceDirection, fishOverrideEnabled, fishOverride };
   }
 
   function getDefaultTagPackForTts(ttsId) {
@@ -521,8 +543,10 @@
     const hasTtsSystemPrompt = ttsSystemPrompt.length > 0;
     const voiceDirection = typeof config.voiceDirection === 'string' ? config.voiceDirection.trim() : '';
     const hasVoiceDirection = voiceDirection.length > 0;
+    const fishOverrideEnabled = Boolean(config.fishOverrideEnabled);
     const fishOverride = typeof config.fishOverride === 'string' ? config.fishOverride.trim() : '';
     const hasFishOverride = fishOverride.length > 0;
+    const fishOverrideActive = Boolean(fishOverrideEnabled && hasFishOverride);
 
     const sigParts = [
       `r=${config.reactivity}`,
@@ -536,6 +560,7 @@
     });
     sigParts.push(`tsp=${ttsSystemPrompt}`);
     sigParts.push(`vd=${voiceDirection}`);
+    sigParts.push(`foe=${fishOverrideEnabled ? 1 : 0}`);
     sigParts.push(`fo=${fishOverride}`);
     const signature = sigParts.join('|');
 
@@ -556,8 +581,10 @@
       hasTtsSystemPrompt,
       voiceDirection,
       hasVoiceDirection,
+      fishOverrideEnabled,
       fishOverride,
       hasFishOverride,
+      fishOverrideActive,
       signature,
       // Backward-compatible properties
       mode: allCustomStrict ? 'strict' : 'open',
@@ -585,8 +612,8 @@
       return parsed.hasVoiceDirection ? parsed.voiceDirection : '';
     }
 
-    // Fish Audio: if Override DTTS tagging is populated, ignore ARC and Voice Dynamics completely
-    if (tagMode === 'fish' && parsed.hasFishOverride) {
+    // Fish Audio: when Use prompted tagging is enabled and non-empty, ignore ARC and Voice Dynamics completely
+    if (tagMode === 'fish' && parsed.fishOverrideActive) {
       return parsed.fishOverride;
     }
 
@@ -1442,6 +1469,7 @@
       stages: Object.freeze(frozenStages),
       ttsSystemPrompt: norm.tagPack.ttsSystemPrompt,
       voiceDirection: norm.tagPack.voiceDirection,
+      fishOverrideEnabled: Boolean(norm.tagPack.fishOverrideEnabled),
       fishOverride: norm.tagPack.fishOverride
     });
 
@@ -2905,14 +2933,15 @@
   function isVoiceTagPackActive(ttsId = state.ttsId, draftOverride = null) {
     if (!ttsModelSupportsTagPack(ttsId)) return false;
     const d = (draftOverride && typeof draftOverride === 'object') ? draftOverride : state.voiceDraft;
-    if (!d || d.tagPackEnabled === false) return false;
+    if (!d) return false;
     const parsed = parseTagPack(d.tagPack);
     const tagMode = getTtsTagMode(ttsId);
+    if (tagMode === 'fish' && parsed.fishOverrideActive) {
+      return true;
+    }
+    if (d.tagPackEnabled === false) return false;
     if (tagMode === 'gemini') {
       return Boolean(parsed.hasVoiceDirection || parsed.hasTtsSystemPrompt);
-    }
-    if (tagMode === 'fish' && parsed.hasFishOverride) {
-      return true;
     }
     return parsed.hasAnyActiveStage;
   }
@@ -4065,7 +4094,7 @@
     ELEVENLABS_OPENROUTER_FALLBACK_VOICES, ELEVENLABS_BYOK_FALLBACK_VOICES,
     ICONS,
     FISH_S2_TAG_POOL, TAG_PACK_REACTIVITY_OPTIONS, TAG_PACK_TRANSITION_OPTIONS,
-    TAG_PACK_FX_RATE_OPTIONS, TAG_PACK_STAGES, DEFAULT_TAG_PACK_GEMINI, DEFAULT_TAG_PACK_FISH, DEFAULT_GEMINI_TTS_SYSTEM_PROMPT, DEFAULT_GEMINI_VOICE_DIRECTION,
+    TAG_PACK_FX_RATE_OPTIONS, TAG_PACK_STAGES, DEFAULT_TAG_PACK_GEMINI, DEFAULT_TAG_PACK_FISH, DEFAULT_GEMINI_TTS_SYSTEM_PROMPT, DEFAULT_GEMINI_VOICE_DIRECTION, DEFAULT_FISH_PROMPTED_TAGGING,
     TTS_IR_EVENTS, TTS_IR_PAIRED, TTS_IR_ALL, TTS_LEGACY_TAGS,
     TTS_IR_RE, TTS_STRIP_RE, TTS_CONTAINER_RE, TTS_ANY_TOKEN_RE, TTS_TAGS_SYSTEM_PROMPT, CONTROL_DIRECTIVE_RE, TTS_SAY_WRAPPER_RE,
     SPEAKABLE_CHAR_RE, SAY_OPEN_TAG_RE, SAY_CLOSE_TAG_RE

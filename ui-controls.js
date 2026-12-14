@@ -2305,7 +2305,7 @@
         return;
       }
       const tp = normalizeTagPack(state.voiceDraft.tagPack);
-      if (curTagMode === 'fish' && tp.fishOverride && tp.fishOverride.trim()) {
+      if (curTagMode === 'fish' && tp.fishOverrideEnabled) {
         closePopover();
         return;
       }
@@ -2859,6 +2859,8 @@
   let tagPackEnabledValEl = null;
   let tagPackControlsWrapEl = null;
   let tagPackFishOverrideSectionEl = null;
+  let tagPackFishOverrideToggleBtn = null;
+  let tagPackFishOverrideToggleValEl = null;
   let tagPackFishOverrideRowEl = null;
   let tagPackFishOverrideBtnEl = null;
   let tagPackFishOverridePreviewEl = null;
@@ -3316,7 +3318,7 @@
     if (!stageMeta) return;
 
     const tp = normalizeTagPack(state.voiceDraft.tagPack);
-    if (getTtsTagMode(state.ttsId) === 'fish' && tp.fishOverride && tp.fishOverride.trim()) return;
+    if (getTtsTagMode(state.ttsId) === 'fish' && tp.fishOverrideEnabled) return;
     if (stageId === 'fx' && tp.fxRate === 'off') return;
 
     const currentVal = (tp.stages[stageId] && typeof tp.stages[stageId].tags === 'string')
@@ -3406,10 +3408,11 @@
   async function openTagPackFishOverrideEditor() {
     if (state.micState !== 'idle') return;
     if (getTtsTagMode(state.ttsId) !== 'fish') return;
-    if (!state.voiceDraft || state.voiceDraft.tagPackEnabled === false) return;
+    if (!state.voiceDraft) return;
     if (!APP.modal || typeof APP.modal.openTextEditor !== 'function') return;
 
     const tp = normalizeTagPack(state.voiceDraft.tagPack);
+    if (!tp.fishOverrideEnabled) return;
     const currentVal = typeof tp.fishOverride === 'string' ? tp.fishOverride : '';
 
     const nextVal = await APP.modal.openTextEditor({
@@ -3417,7 +3420,7 @@
       fieldType: 'instructions',
       multiline: true,
       value: currentVal,
-      placeholder: 'Custom Fish Audio tagging instructions (overrides ARC & enables free-form tags; leave empty to use ARC)...',
+      placeholder: 'Character voice override, {{tag}} format, and Fish Audio cadence instructions...',
       maxLength: 4000,
       trim: true,
       allowEmpty: true
@@ -4181,6 +4184,8 @@
     tagPackEnabledValEl = document.getElementById('tagPackEnabledVal');
     tagPackControlsWrapEl = document.getElementById('tagPackControlsWrap');
     tagPackFishOverrideSectionEl = document.getElementById('tagPackFishOverrideSection');
+    tagPackFishOverrideToggleBtn = document.getElementById('tagPackFishOverrideToggle');
+    tagPackFishOverrideToggleValEl = document.getElementById('tagPackFishOverrideToggleVal');
     tagPackFishOverrideRowEl = document.getElementById('tagPackFishOverrideRow');
     tagPackFishOverrideBtnEl = document.getElementById('tagPackFishOverrideBtn');
     tagPackFishOverridePreviewEl = document.getElementById('tagPackFishOverridePreview');
@@ -4245,7 +4250,26 @@
         if (state.micState !== 'idle' || tagPackEnabledToggleBtn.disabled) return;
         const nextOn = !(state.voiceDraft.tagPackEnabled !== false);
         state.voiceDraft.tagPackEnabled = nextOn;
-        state.voiceDraft.tagPack = normalizeTagPack(state.voiceDraft.tagPack);
+        const nextTp = normalizeTagPack(state.voiceDraft.tagPack);
+        if (nextOn && nextTp.fishOverrideEnabled) {
+          nextTp.fishOverrideEnabled = false;
+        }
+        state.voiceDraft.tagPack = normalizeTagPack(nextTp);
+        syncAudioPanelUI();
+        persistSettings();
+      });
+    }
+
+    if (tagPackFishOverrideToggleBtn) {
+      tagPackFishOverrideToggleBtn.addEventListener('click', () => {
+        if (state.micState !== 'idle' || tagPackFishOverrideToggleBtn.disabled) return;
+        const nextTp = normalizeTagPack(state.voiceDraft.tagPack);
+        const nextOn = !Boolean(nextTp.fishOverrideEnabled);
+        nextTp.fishOverrideEnabled = nextOn;
+        if (nextOn) {
+          state.voiceDraft.tagPackEnabled = false;
+        }
+        state.voiceDraft.tagPack = normalizeTagPack(nextTp);
         syncAudioPanelUI();
         persistSettings();
       });
@@ -4888,11 +4912,12 @@
     const supportsTransition = supportsArcStages;
     const tpOn = Boolean(state.voiceDraft && state.voiceDraft.tagPackEnabled !== false);
     const tp = normalizeTagPack(state.voiceDraft && state.voiceDraft.tagPack);
-    const hasFishOverride = Boolean(isFishTag && tp.fishOverride && tp.fishOverride.trim());
+    const fishPromptedOn = Boolean(isFishTag && tp.fishOverrideEnabled);
     const tpInteractive = supportsTagPack && tpOn && !isMicLocked;
-    const fishOverrideInteractive = tpInteractive && isFishTag;
-    const arcMuted = isGeminiTag || hasFishOverride;
-    const arcInteractive = tpInteractive && !arcMuted;
+    const fishToggleInteractive = isFishTag && !isMicLocked;
+    const fishOverrideFieldInteractive = fishToggleInteractive && fishPromptedOn;
+    const arcMuted = isGeminiTag || (tpOn && fishPromptedOn);
+    const arcInteractive = tpInteractive && !isGeminiTag && !fishPromptedOn;
     const dirInteractive = tpInteractive && isGeminiTag;
 
     if (tagPackAccordionEl) {
@@ -4911,9 +4936,17 @@
     if (tagPackFishOverrideSectionEl) {
       tagPackFishOverrideSectionEl.classList.toggle('tts-hidden', !isFishTag);
     }
+    if (tagPackFishOverrideToggleBtn) {
+      tagPackFishOverrideToggleBtn.disabled = !fishToggleInteractive;
+      if (!fishToggleInteractive) tagPackFishOverrideToggleBtn.setAttribute('aria-disabled', 'true');
+      else tagPackFishOverrideToggleBtn.removeAttribute('aria-disabled');
+    }
+    if (tagPackFishOverrideRowEl) {
+      tagPackFishOverrideRowEl.classList.toggle('is-disabled', !fishOverrideFieldInteractive);
+    }
     if (tagPackFishOverrideBtnEl) {
-      tagPackFishOverrideBtnEl.disabled = !fishOverrideInteractive;
-      if (!fishOverrideInteractive) tagPackFishOverrideBtnEl.setAttribute('aria-disabled', 'true');
+      tagPackFishOverrideBtnEl.disabled = !fishOverrideFieldInteractive;
+      if (!fishOverrideFieldInteractive) tagPackFishOverrideBtnEl.setAttribute('aria-disabled', 'true');
       else tagPackFishOverrideBtnEl.removeAttribute('aria-disabled');
     }
 
@@ -5054,6 +5087,15 @@
     }
     if (tagPackEnabledValEl) {
       tagPackEnabledValEl.textContent = tpOn ? 'On' : 'Off';
+    }
+    const foOn = Boolean(tp.fishOverrideEnabled);
+    if (tagPackFishOverrideToggleBtn) {
+      tagPackFishOverrideToggleBtn.setAttribute('aria-checked', String(foOn));
+      const pill = tagPackFishOverrideToggleBtn.querySelector('.audio-toggle-btn');
+      if (pill) pill.classList.toggle('is-on', foOn);
+    }
+    if (tagPackFishOverrideToggleValEl) {
+      tagPackFishOverrideToggleValEl.textContent = foOn ? 'On' : 'Off';
     }
     if (tagPackFishOverridePreviewEl) {
       const foRaw = typeof tp.fishOverride === 'string' ? tp.fishOverride.replace(/\s*\n+\s*/g, ' ').trim() : '';

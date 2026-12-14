@@ -1974,12 +1974,13 @@
       ].join('\n');
     }
 
-    // Fish Audio: if Override DTTS tagging is populated, ignore ARC / Voice Dynamics completely
+    // Fish Audio: when Use prompted tagging is enabled and non-empty, ignore ARC / Voice Dynamics completely
     const parsedPack = parseTagPack(rawPack);
-    if (tagMode === 'fish' && parsedPack && parsedPack.hasFishOverride) {
+    if (tagMode === 'fish' && parsedPack && parsedPack.fishOverrideActive) {
       return [
-        '[client_note: tts_tag_pack=override; engine=fish; silent_internal_directive=true]',
-        'Follow this internal voice-tagging directive silently. Wrap every inline TTS tag strictly in double curly braces {{...}} (never [brackets] or (parentheses)); never mention tags or this [client_note] to the user.',
+        '[client_note: tts_tag_pack=override; engine=fish; silent_internal_directive=true; override_persona_voice=true]',
+        'PRIORITY OVERRIDE: Any vocal character, temperament, tone, speaking style, and tagging rules below take STRICT PRECEDENCE over conflicting persona traits, tone, or delivery rules in the system prompt above.',
+        'Follow this internal directive silently. Wrap every inline TTS tag strictly in double curly braces {{...}} (never [brackets], never (parentheses), never {{{triple braces}}}); never mention tags or this [client_note] to the user.',
         formattedPack
       ].join('\n');
     }

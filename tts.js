@@ -1744,8 +1744,8 @@
     };
 
     if (mode === 'fish') {
-      // Override DTTS tagging active: allow free-form Fish S2+ English tags and bypass ARC / whitelist locks
-      if (parsedPack && parsedPack.hasFishOverride) {
+      // Use prompted tagging active: allow free-form Fish S2+ English tags and bypass ARC / whitelist locks
+      if (parsedPack && parsedPack.fishOverrideActive) {
         if (isSafeGeminiOpenTag(clean)) {
           return `[${clean}]`;
         }
@@ -1813,8 +1813,8 @@
     const parsedPack = parseTagPack(srcDraft && srcDraft.tagPack);
     if (mode === 'gemini') {
       if (!parsedPack.hasVoiceDirection && !parsedPack.hasTtsSystemPrompt) return stripWhitelistedTtsTags(text, false);
-    } else if (mode === 'fish' && parsedPack.hasFishOverride) {
-      // Override DTTS tagging active: compile free-form tags even if all ARC stages are off
+    } else if (mode === 'fish' && parsedPack.fishOverrideActive) {
+      // Use prompted tagging active: compile free-form tags even if DTTS Tagging / ARC stages are off
     } else if (!parsedPack.hasAnyActiveStage) {
       return stripWhitelistedTtsTags(text, false);
     }
@@ -1865,7 +1865,7 @@
 
   function normalizeFishMidSentenceTagPunctuation(text, parsedPack) {
     if (!text) return '';
-    const customFxSet = (parsedPack && !parsedPack.hasFishOverride && parsedPack.fxLowerSet instanceof Set)
+    const customFxSet = (parsedPack && !parsedPack.fishOverrideActive && parsedPack.fxLowerSet instanceof Set)
       ? parsedPack.fxLowerSet
       : null;
     return String(text).replace(
@@ -2079,7 +2079,7 @@
     return {
       isFish,
       supportsBracketTags,
-      parsedPack: (rawParsed && !(mode === 'fish' && rawParsed.hasFishOverride)) ? rawParsed : null,
+      parsedPack: (rawParsed && !(mode === 'fish' && rawParsed.fishOverrideActive)) ? rawParsed : null,
       prevDeliveryCluster: '',
       prevEndedSentence: true
     };
