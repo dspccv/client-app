@@ -9164,7 +9164,7 @@
       mask-image: linear-gradient(180deg, transparent 0%, rgba(0, 0, 0, 0.65) 6%, #000 14%, #000 86%, rgba(0, 0, 0, 0.65) 94%, transparent 100%);
     }
 
-    /* Cylindrical combination-lock rotary wheel track (60/120fps rAF in lockstep with center OLED rail) */
+    /* Weighted combination-lock rotary wheel track with optical center lens lift (60/120fps rAF) */
     .persona-picker-list {
       position: relative;
       width: 100%;
@@ -9174,11 +9174,11 @@
       touch-action: none;
       padding: 0;
       display: block;
-      perspective: 760px;
     }
 
     /* Absolute center-anchored slot shell; transformed directly so tap hitbox matches visual plaque 1:1 */
     .persona-picker-slot {
+      --pp-bg-op: 1;
       position: absolute;
       left: 0;
       right: 0;
@@ -9191,7 +9191,6 @@
       display: block;
       text-align: left;
       touch-action: none;
-      transform-style: flat;
       will-change: transform, opacity;
       -webkit-backface-visibility: hidden;
       backface-visibility: hidden;
@@ -9200,13 +9199,13 @@
       user-select: none;
     }
 
-    /* Visual inner plaque with matte charcoal graphite horizontal motion-blur fade (matched to #1e1f24) */
+    /* Visual inner plaque with cool midnight-slate graphite fade (exact IMG_8297 tint #1e1f27) */
     .persona-picker-slot-inner {
       position: relative;
       width: 100%;
       height: 100%;
       padding: 0 32px;
-      color: rgba(220, 221, 226, 0.86);
+      color: rgba(218, 220, 228, 0.86);
       display: flex;
       align-items: center;
       justify-content: space-between;
@@ -9223,18 +9222,19 @@
       bottom: 2px;
       z-index: 0;
       pointer-events: none;
+      opacity: var(--pp-bg-op, 1);
       background: linear-gradient(
         90deg,
         transparent 0%,
-        rgba(24, 25, 29, 0.08) 4%,
-        rgba(26, 27, 31, 0.28) 10%,
-        rgba(28, 29, 34, 0.54) 17%,
-        rgba(30, 31, 36, 0.76) 26%,
-        rgba(32, 33, 38, 0.88) 50%,
-        rgba(30, 31, 36, 0.76) 74%,
-        rgba(28, 29, 34, 0.54) 83%,
-        rgba(26, 27, 31, 0.28) 90%,
-        rgba(24, 25, 29, 0.08) 96%,
+        rgba(24, 25, 31, 0.14) 4%,
+        rgba(26, 27, 33, 0.40) 10%,
+        rgba(28, 29, 36, 0.68) 17%,
+        rgba(30, 31, 38, 0.86) 25%,
+        rgba(32, 33, 41, 0.94) 50%,
+        rgba(30, 31, 38, 0.86) 75%,
+        rgba(28, 29, 36, 0.68) 83%,
+        rgba(26, 27, 33, 0.40) 90%,
+        rgba(24, 25, 31, 0.14) 96%,
         transparent 100%
       );
       transition: background 0.14s ease;
@@ -9469,21 +9469,21 @@
     }
 
     @keyframes ppTickDown {
-      0% { transform: translate3d(0, 3.5px, 0) scale(0.972); }
-      45% { transform: translate3d(0, -0.8px, 0) scale(1.016); }
+      0% { transform: translate3d(0, 1.8px, 0) scale(0.978); }
+      46% { transform: translate3d(0, -0.4px, 0) scale(1.015); }
       100% { transform: translate3d(0, 0, 0) scale(1); }
     }
 
     @keyframes ppTickUp {
-      0% { transform: translate3d(0, -3.5px, 0) scale(0.972); }
-      45% { transform: translate3d(0, 0.8px, 0) scale(1.016); }
+      0% { transform: translate3d(0, -1.8px, 0) scale(0.978); }
+      46% { transform: translate3d(0, 0.4px, 0) scale(1.015); }
       100% { transform: translate3d(0, 0, 0) scale(1); }
     }
 
     @keyframes ppSeatClick {
-      0% { transform: scale(0.945); }
-      38% { transform: scale(1.045); }
-      72% { transform: scale(0.992); }
+      0% { transform: scale(0.955); }
+      38% { transform: scale(1.042); }
+      72% { transform: scale(0.994); }
       100% { transform: scale(1); }
     }
 

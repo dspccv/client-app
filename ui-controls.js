@@ -1020,7 +1020,7 @@
        * Non-linear drag detent notches (soft hold in valleys, crisp click-over across ridges)
        * Periodic magnetic ratchet torque during coast + subtle underdamped spring click-in
        * Distinct tick click animation per notch & tactile seat click-in glow + bloom on settle
-       * Subtle 3D cylindrical rotateX curvature on peripheral slots in lockstep with center OLED rail
+       * Optical center lens lift (smooth S-curve parting, convex scale 1.00->1.052, early slate-to-OLED fade)
      - Main OLED plaque shows strictly vendor logos (LLM first, linked TTS second) with smooth crossfade
      - Peripheral plaques show persona + LLM + spaced link + wave + TTS
      - Tap any slot (peripheral or centered) -> selects persona & closes picker
@@ -1054,6 +1054,7 @@
   let ppCenterCardInnerEls = [];
   let ppSlotPointerNone = [];
   let ppSlotHidden = [];
+  let ppSlotBgOp = [];
   let ppCardHidden = [];
   let ppPos = 0;
   let ppVel = 0;
@@ -1252,6 +1253,11 @@
     return u;
   }
 
+  function ppSmoothstep(edge0, edge1, x) {
+    const t = Math.max(0, Math.min(1, (x - edge0) / (edge1 - edge0)));
+    return t * t * (3 - 2 * t);
+  }
+
   function renderPersonaPickerFrame(posVal, allowTickFeedback = false) {
     if (!personaPickerList || ppSlotEls.length === 0) return;
 
@@ -1274,27 +1280,26 @@
       personaPickerCenterRail.style.transform = `translate3d(0, ${railYStr}px, 0)`;
     }
 
-    // Soft smoothstep crossfade & subtle depth scale on center OLED cards
+    // Optical center lens handoff on OLED cards (clean crossfade synced with slot melt)
     for (let i = 0; i < ppCenterCardEls.length; i++) {
       const cardEl = ppCenterCardEls[i];
       const absD = Math.abs(i - pos);
-      if (absD >= 1.05) {
+      if (absD >= 0.85) {
         if (ppCardHidden[i] !== true) {
           ppCardHidden[i] = true;
           cardEl.style.opacity = '0';
-          cardEl.style.transform = 'scale(0.90)';
+          cardEl.style.transform = 'scale(0.91)';
         }
       } else {
         ppCardHidden[i] = false;
-        const fadeT = Math.max(0, 1 - absD / 0.90);
-        const cardOp = fadeT * fadeT * (3 - 2 * fadeT);
-        const cardScale = 0.90 + 0.10 * cardOp;
+        const cardOp = 1 - ppSmoothstep(0.08, 0.78, absD);
+        const cardScale = 0.91 + 0.09 * cardOp;
         cardEl.style.opacity = cardOp.toFixed(3);
         cardEl.style.transform = `scale(${cardScale.toFixed(4)})`;
       }
     }
 
-    // Cylindrical drum slot positioning directly on slot shells (1:1 visual & tap hitbox alignment)
+    // Flat optical lens positioning: smooth S-curve parting, convex scale lift (1.00->1.052), early slate fade into OLED black
     for (let i = 0; i < ppSlotEls.length; i++) {
       const slotEl = ppSlotEls[i];
       const d = i - pos;
@@ -1319,28 +1324,31 @@
       }
 
       const sign = d >= 0 ? 1 : -1;
-      const push = absD < 1
-        ? sign * PP_EXTRA_SPREAD * Math.sin(absD * Math.PI * 0.5)
-        : sign * PP_EXTRA_SPREAD;
+      const push = sign * PP_EXTRA_SPREAD * ppSmoothstep(0, 1.12, absD);
       const y = d * PP_STRIDE + push;
 
       let opacity;
-      if (absD <= 0.42) {
+      if (absD <= 0.34) {
         opacity = 0;
-      } else if (absD < 0.95) {
-        const t = (absD - 0.42) / 0.53;
-        opacity = t * t * (3 - 2 * t);
+      } else if (absD < 0.86) {
+        opacity = ppSmoothstep(0.34, 0.86, absD);
       } else {
-        opacity = Math.max(0.26, 1 - Math.max(0, absD - 1) * 0.18);
+        opacity = Math.max(0.30, 1 - (absD - 1) * 0.15);
       }
 
       const scale = absD < 1
-        ? 0.94 + 0.06 * absD
-        : Math.max(0.89, 1 - Math.max(0, absD - 1) * 0.03);
-      const rotX = Math.max(-40, Math.min(40, -d * 10.5));
+        ? 1 + 0.052 * (1 - ppSmoothstep(0, 1, absD))
+        : Math.max(0.91, 1 - (absD - 1) * 0.032);
+
+      const bgOp = ppSmoothstep(0.54, 0.96, absD);
+      const bgOpStr = bgOp <= 0.002 ? '0' : (bgOp >= 0.998 ? '1' : bgOp.toFixed(3));
+      if (ppSlotBgOp[i] !== bgOpStr) {
+        ppSlotBgOp[i] = bgOpStr;
+        slotEl.style.setProperty('--pp-bg-op', bgOpStr);
+      }
 
       const yStr = Math.abs(y - Math.round(y)) < 0.01 ? String(Math.round(y)) : y.toFixed(2);
-      slotEl.style.transform = `translate3d(0, ${yStr}px, 0) rotateX(${rotX.toFixed(1)}deg) scale(${scale.toFixed(4)})`;
+      slotEl.style.transform = `translate3d(0, ${yStr}px, 0) scale(${scale.toFixed(4)})`;
       slotEl.style.opacity = opacity.toFixed(3);
 
       const wantNone = absD < 0.55;
@@ -1562,6 +1570,7 @@
     ppCenterCardInnerEls = [];
     ppSlotPointerNone = [];
     ppSlotHidden = [];
+    ppSlotBgOp = [];
     ppCardHidden = [];
 
     const slotFrag = document.createDocumentFragment();
@@ -1603,6 +1612,7 @@
       ppSlotEls.push(btn);
       ppSlotPointerNone.push(null);
       ppSlotHidden.push(null);
+      ppSlotBgOp.push(null);
       slotFrag.appendChild(btn);
 
       if (personaPickerCenterRail) {
