@@ -79,9 +79,9 @@
       position: absolute;
       left: 0;
       right: 0;
-      bottom: calc(var(--panels-bottom) + var(--os-slot-h) + 6px);
+      bottom: calc(var(--panels-bottom) + (var(--os-slot-h) * 0.5) + 6px);
       height: var(--os-stage-h);
-      max-height: calc(100dvh - var(--safe-top) - var(--panels-bottom) - var(--os-slot-h) - 16px);
+      max-height: calc(100dvh - var(--safe-top) - var(--panels-bottom) - (var(--os-slot-h) * 0.5) - 16px);
       z-index: 54;
       isolation: isolate;
       background: transparent;
@@ -329,8 +329,8 @@
       height: 100%;
       overflow: hidden;
       pointer-events: none;
-      -webkit-mask-image: linear-gradient(180deg, transparent 0%, rgba(0, 0, 0, 0.72) 4%, #000 10%, #000 93%, rgba(0, 0, 0, 0.72) 97%, transparent 100%);
-      mask-image: linear-gradient(180deg, transparent 0%, rgba(0, 0, 0, 0.72) 4%, #000 10%, #000 93%, rgba(0, 0, 0, 0.72) 97%, transparent 100%);
+      -webkit-mask-image: linear-gradient(180deg, transparent 0%, rgba(0, 0, 0, 0.75) 3%, #000 8%, #000 95%, rgba(0, 0, 0, 0.75) 98%, transparent 100%);
+      mask-image: linear-gradient(180deg, transparent 0%, rgba(0, 0, 0, 0.75) 3%, #000 8%, #000 95%, rgba(0, 0, 0, 0.75) 98%, transparent 100%);
       transition: transform 0.2s cubic-bezier(0.22, 1, 0.36, 1);
     }
 
@@ -462,88 +462,94 @@
       white-space: nowrap;
     }
 
-    /* Peripheral slot meta sizing (+50% indicator icons in gray, larger white brand logos) */
+    /* Peripheral slot meta sizing: uniform muted gray across circles, link, brands & AUTO (dimmer than label) */
     .oled-spinner-meta {
       gap: 5px;
-      color: rgba(146, 150, 162, 0.85);
+      color: rgba(148, 152, 164, 0.68);
     }
 
     .oled-spinner-meta .os-ico-persona {
-      width: 16.5px;
-      height: 16.5px;
-      color: rgba(146, 150, 162, 0.85);
+      width: 21px;
+      height: 21px;
+      border-radius: 50%;
+      box-shadow: inset 0 0 0 1.2px currentColor;
+      color: rgba(148, 152, 164, 0.68);
       opacity: 1;
     }
 
     .oled-spinner-meta .os-ico-persona svg {
-      width: 16.5px;
-      height: 16.5px;
+      width: 12px;
+      height: 12px;
     }
 
     .oled-spinner-meta .os-ico-link {
-      width: 15px;
-      height: 15px;
-      margin: 0 4px;
-      color: rgba(146, 150, 162, 0.85);
+      width: 13px;
+      height: 13px;
+      margin: 0 3px;
+      color: rgba(148, 152, 164, 0.68);
       opacity: 1;
     }
 
     .oled-spinner-meta .os-ico-link svg {
-      width: 15px;
-      height: 15px;
+      width: 13px;
+      height: 13px;
     }
 
     .oled-spinner-meta .os-ico-wave {
-      width: 18px;
-      height: 18px;
-      color: rgba(146, 150, 162, 0.85);
+      width: 21px;
+      height: 21px;
+      border-radius: 50%;
+      box-shadow: inset 0 0 0 1.2px currentColor;
+      color: rgba(148, 152, 164, 0.68);
       opacity: 1;
     }
 
     .oled-spinner-meta .os-ico-wave svg {
-      width: 18px;
-      height: 18px;
+      width: 13px;
+      height: 13px;
     }
 
     .oled-spinner-meta .os-ico-vendor {
-      width: 22px;
-      height: 22px;
-      color: #ffffff;
+      width: 21px;
+      height: 21px;
+      color: rgba(148, 152, 164, 0.68);
       opacity: 1;
     }
 
     .oled-spinner-meta .os-ico-vendor svg {
-      width: 22px;
-      height: 22px;
+      width: 21px;
+      height: 21px;
       opacity: 1;
     }
 
     .oled-spinner-meta .os-meta-auto {
-      height: 22px;
-      font-size: 10.5px;
+      height: 21px;
+      font-size: 10px;
       font-weight: 600;
       letter-spacing: 0.04em;
-      color: rgba(255, 255, 255, 0.70);
+      color: rgba(148, 152, 164, 0.68);
     }
 
-    /* Center selector meta sizing (gray indicators, dimmed white AUTO, uniform white brand logos) */
+    /* Center selector meta sizing: gray circled indicators & link, bright white slightly larger brand logos */
     .os-center-meta .os-ico-persona {
-      width: 14px;
-      height: 14px;
-      color: rgba(146, 150, 162, 0.85);
+      width: 20px;
+      height: 20px;
+      border-radius: 50%;
+      box-shadow: inset 0 0 0 1.2px currentColor;
+      color: rgba(146, 150, 162, 0.82);
       opacity: 1;
     }
 
     .os-center-meta .os-ico-persona svg {
-      width: 14px;
-      height: 14px;
+      width: 11px;
+      height: 11px;
     }
 
     .os-center-meta .os-ico-link {
       width: 13px;
       height: 13px;
-      margin: 0 5px;
-      color: rgba(146, 150, 162, 0.85);
+      margin: 0 4px;
+      color: rgba(146, 150, 162, 0.82);
       opacity: 1;
     }
 
@@ -553,32 +559,34 @@
     }
 
     .os-center-meta .os-ico-wave {
-      width: 15px;
-      height: 15px;
-      color: rgba(146, 150, 162, 0.85);
+      width: 20px;
+      height: 20px;
+      border-radius: 50%;
+      box-shadow: inset 0 0 0 1.2px currentColor;
+      color: rgba(146, 150, 162, 0.82);
       opacity: 1;
     }
 
     .os-center-meta .os-ico-wave svg {
-      width: 15px;
-      height: 15px;
+      width: 12px;
+      height: 12px;
     }
 
     .os-center-meta .os-ico-vendor {
-      width: 22px;
-      height: 22px;
+      width: 23px;
+      height: 23px;
       color: #ffffff;
       opacity: 1;
     }
 
     .os-center-meta .os-ico-vendor svg {
-      width: 22px;
-      height: 22px;
+      width: 23px;
+      height: 23px;
       opacity: 1;
     }
 
     .os-center-meta .os-meta-auto {
-      height: 22px;
+      height: 23px;
       font-size: 11px;
       font-weight: 650;
       letter-spacing: 0.05em;
@@ -637,8 +645,14 @@
 
   let pos = 0;
   let vel = 0;
-  let phase = 'idle'; // 'idle' | 'drag' | 'coast' | 'snap'
+  let phase = 'idle'; // 'idle' | 'drag' | 'coast' | 'snap' | 'pick'
   let snapTarget = 0;
+  let pickStartPos = 0;
+  let pickTargetPos = 0;
+  let pickStartTs = 0;
+  let pickDurationMs = 200;
+  let pickCommitIdx = null;
+  let pickCloseTimer = null;
   let seatClickFired = true;
   let animRafId = 0;
   let lastAnimTs = 0;
@@ -827,6 +841,14 @@
     }
   }
 
+  function clearPickCommit() {
+    if (pickCloseTimer) {
+      clearTimeout(pickCloseTimer);
+      pickCloseTimer = null;
+    }
+    pickCommitIdx = null;
+  }
+
   function getStageHeight(count) {
     const n = Math.max(1, Number(count) || 1);
     let stageH;
@@ -981,6 +1003,7 @@
       hydrateSlot(p, itemIdx);
 
       const slotEl = slotEls[p];
+      slotEl.dataset.spinnerVirtual = String(v);
       const d = v - curPos;
       const absD = Math.abs(d);
 
@@ -1053,6 +1076,40 @@
       }
 
       const looping = isLooping();
+
+      if (phase === 'pick') {
+        const rawT = pickDurationMs > 0 ? Math.min(1, Math.max(0, (now - pickStartTs) / pickDurationMs)) : 1;
+        const eased = 1 - Math.pow(1 - rawT, 3);
+        pos = pickStartPos + (pickTargetPos - pickStartPos) * eased;
+        renderFrame(pos, true);
+
+        if (rawT >= 1) {
+          pos = pickTargetPos;
+          vel = 0;
+          phase = 'idle';
+          renderFrame(pos, false);
+          const landedIdx = pickCommitIdx;
+          pickCommitIdx = null;
+          const landedVirt = Math.round(pickTargetPos);
+          lastTickVirtual = landedVirt;
+          const cardPoolIdx = looping ? mod(landedVirt, CENTER_POOL_SIZE) : 0;
+          triggerSeatClick(cardPoolIdx);
+          if (landedIdx !== null) {
+            clearPickCommit();
+            pickCloseTimer = setTimeout(() => {
+              pickCloseTimer = null;
+              if (isOpen()) {
+                commitSelection(landedIdx);
+              }
+            }, 170);
+          }
+          lastAnimTs = 0;
+        } else {
+          animRafId = requestAnimationFrame(tick);
+        }
+        return;
+      }
+
       const dtTotal = Math.min(0.05, Math.max(0.001, (now - lastAnimTs) / 1000));
       lastAnimTs = now;
       const subSteps = dtTotal > 0.018 ? 2 : 1;
@@ -1129,6 +1186,7 @@
   function snapImmediate(explicitIdx = null) {
     const count = currentItems.length;
     if (!listEl || count === 0 || slotEls.length === 0) return;
+    clearPickCommit();
     stopPhysics();
     clearWheelTimer();
     clearClickAnims();
@@ -1149,6 +1207,7 @@
   }
 
   function commitSelection(targetIdx) {
+    clearPickCommit();
     const cfgCopy = activeConfig;
     const item = currentItems[targetIdx];
     close();
@@ -1157,11 +1216,50 @@
     }
   }
 
+  function selectViaTravel(targetIdx, targetVirtual = null) {
+    const count = currentItems.length;
+    if (!isOpen() || count === 0 || targetIdx < 0 || targetIdx >= count) return;
+
+    clearPickCommit();
+    clearWheelTimer();
+    stopPhysics();
+
+    const looping = isLooping();
+    let targetV = 0;
+    if (looping) {
+      if (Number.isInteger(targetVirtual)) {
+        targetV = targetVirtual;
+      } else {
+        const base = Math.round(pos);
+        let delta = mod(targetIdx - mod(base, count), count);
+        if (delta > count / 2) delta -= count;
+        targetV = base + delta;
+      }
+    }
+
+    const dist = Math.abs(targetV - pos);
+    if (dist < 0.02) {
+      commitSelection(targetIdx);
+      return;
+    }
+
+    pickStartPos = pos;
+    pickTargetPos = targetV;
+    pickStartTs = performance.now();
+    pickDurationMs = Math.round(Math.min(310, 135 + dist * 42));
+    pickCommitIdx = targetIdx;
+    vel = 0;
+    seatClickFired = false;
+    phase = 'pick';
+    startPhysicsLoop();
+  }
+
   function renderItems(items, activeIdx, initialIdx) {
     if (!listEl) return;
     if (typeof cancelCenterHold === 'function') {
       cancelCenterHold();
     }
+    clearPickCommit();
     clearClickAnims();
 
     currentItems = Array.isArray(items) ? items : [];
@@ -1212,8 +1310,9 @@
           }
           e.stopPropagation();
           const idx = Number(btn.dataset.spinnerIdx);
+          const virt = Number(btn.dataset.spinnerVirtual);
           if (Number.isInteger(idx) && idx >= 0 && idx < currentItems.length) {
-            commitSelection(idx);
+            selectViaTravel(idx, Number.isInteger(virt) ? virt : null);
           }
         });
 
@@ -1269,6 +1368,7 @@
     let startLinearPos = 0;
     let startedInCenterBand = false;
     let startedSlotIdx = null;
+    let startedSlotVirtual = null;
     let wasCoastingOnDown = false;
     let pointerMoved = false;
     let holdFired = false;
@@ -1294,6 +1394,7 @@
       activeDragging = false;
       startedInCenterBand = false;
       startedSlotIdx = null;
+      startedSlotVirtual = null;
       wasCoastingOnDown = false;
       dragSamples = [];
     };
@@ -1312,6 +1413,7 @@
     listEl.addEventListener('wheel', (e) => {
       if (!isOpen() || currentItems.length === 0) return;
       if (e.cancelable) e.preventDefault();
+      clearPickCommit();
       clearCenterHold();
       clearWheelTimer();
       stopPhysics();
@@ -1340,6 +1442,7 @@
       if (state.micState !== 'idle' || !isOpen()) return;
       if (e.pointerType === 'mouse' && e.button !== 0) return;
 
+      clearPickCommit();
       clearWheelTimer();
       clearCenterHold();
       wasCoastingOnDown = (phase === 'coast' && Math.abs(vel) > 0.65);
@@ -1365,7 +1468,9 @@
         ? e.target.closest('.oled-spinner-slot')
         : null;
       const parsedIdx = slotBtn ? Number(slotBtn.dataset.spinnerIdx) : NaN;
+      const parsedVirt = slotBtn ? Number(slotBtn.dataset.spinnerVirtual) : NaN;
       startedSlotIdx = Number.isInteger(parsedIdx) ? parsedIdx : null;
+      startedSlotVirtual = Number.isInteger(parsedVirt) ? parsedVirt : null;
 
       // Press-and-hold works strictly on the currently active item centered in the OLED band
       const hasHoldHandler = Boolean(activeConfig && typeof activeConfig.onHoldActive === 'function');
@@ -1433,6 +1538,7 @@
       const tapSlotIdx = (allowTap && !startedInCenterBand && startedSlotIdx !== null && !pointerMoved && !holdFired && !wasCoastingOnDown)
         ? startedSlotIdx
         : null;
+      const tapSlotVirtual = tapSlotIdx !== null ? startedSlotVirtual : null;
       const wasEmptyTap = allowTap && !startedInCenterBand && startedSlotIdx === null && !pointerMoved && !holdFired && !wasCoastingOnDown;
       const samples = dragSamples;
 
@@ -1441,6 +1547,7 @@
       activeDragging = false;
       startedInCenterBand = false;
       startedSlotIdx = null;
+      startedSlotVirtual = null;
       wasCoastingOnDown = false;
       dragSamples = [];
 
@@ -1453,8 +1560,8 @@
       }
 
       if (tapSlotIdx !== null) {
-        suppressClickUntil = Date.now() + 400;
-        commitSelection(tapSlotIdx);
+        suppressClickUntil = Date.now() + 450;
+        selectViaTravel(tapSlotIdx, tapSlotVirtual);
         return;
       }
 
@@ -1527,6 +1634,7 @@
       ? activeConfig.onClose
       : null;
 
+    clearPickCommit();
     stopPhysics();
     clearWheelTimer();
     clearClickAnims();
@@ -1566,7 +1674,7 @@
   }
 
   function refresh(configPatch) {
-    if (!isOpen() || activeDragging || !configPatch) return;
+    if (!isOpen() || activeDragging || phase === 'pick' || pickCloseTimer || !configPatch) return;
     if (configPatch.id && activeId && configPatch.id !== activeId) return;
 
     activeConfig = Object.assign({}, activeConfig || {}, configPatch);
@@ -1590,6 +1698,7 @@
     if (typeof cancelCenterHold === 'function') {
       cancelCenterHold();
     }
+    clearPickCommit();
     stopPhysics();
     clearWheelTimer();
     clearClickAnims();
