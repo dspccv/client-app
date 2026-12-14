@@ -10,7 +10,7 @@
     idbPut, persistSettings, saveNavState, persistChat, normalizeAiHistoryAccess, getActivePersona, getEffectiveAiHistoryAccess,
     getEffectiveUserProfile, normalizeTtsSpeechMode, getActiveSpeechMode,
     pruneUsageLog24h, recordUsageEntry, captureRateLimitHeaders,
-    getTtsTagMode, isVoiceTagPackActive, parseTagPack, formatTagPackForLlm, buildVoiceSnapshot,
+    inferPresetTtsId, getTtsTagMode, isVoiceTagPackActive, parseTagPack, formatTagPackForLlm, buildVoiceSnapshot,
     formatUsd3, showToast, formatCompactTimestamp, formatAbsoluteChatDate, getActiveChat,
     createNewChatObject, sortChatsPinnedFirst,
     rebuildHistoryCatalog, getHistoryCatalog, resolveHistoryHandle, getHistoryHandleById, getFolderPathLabels, formatChatForLlmRead, searchHistoryCatalog,
@@ -2049,8 +2049,8 @@
 
   // Ephemeral per-turn Tag Pack cue injected strictly on the final user message (never in system prompt, preserving prompt cache)
   function buildEphemeralTagPackCue(voiceSnapshot = null) {
-    const ttsId = (voiceSnapshot && voiceSnapshot.ttsId) || state.ttsId;
     const draftLike = voiceSnapshot || state.voiceDraft;
+    const ttsId = (voiceSnapshot && voiceSnapshot.ttsId) || inferPresetTtsId(draftLike, state.ttsId);
     if (!isVoiceTagPackActive(ttsId, draftLike)) return '';
 
     const tagMode = getTtsTagMode(ttsId);
@@ -2064,7 +2064,7 @@
     if (tagMode === 'gemini') {
       return [
         '[client_note: tts_voice_direction=active; engine=gemini; silent_internal_directive=true]',
-        'Follow this internal voice-tagging directive silently; never mention or acknowledge it to the user.',
+        'Follow this internal voice-tagging directive silently. Wrap every inline TTS delivery tag strictly in double curly braces {{...}} (never [brackets], never (parentheses), never {{{triple braces}}}); never mention tags or this [client_note] to the user.',
         formattedPack
       ].join('\n');
     }
@@ -3909,7 +3909,11 @@
 
     const finalizeResponseWithTools = (callsList) => {
       applyVoiceDirectiveIfPresent(rawAssistantText);
-      const rawClean = stripControlDirectives(stripAttControlTags(rawAssistantText, false), false);
+      const tagsActiveForTurn = Boolean(activeVoiceSnapshot ? activeVoiceSnapshot.tagPackActive : isVoiceTagPackActive(state.ttsId, state.voiceDraft));
+      let rawClean = stripControlDirectives(stripAttControlTags(rawAssistantText, false), false);
+      if (!tagsActiveForTurn) {
+        rawClean = stripTtsTagsOutsideCode(rawClean, false);
+      }
       const cleanVisible = activeSpeechMode === 'dialogue_only'
         ? extractDialogueOnlySpeech(rawClean, { streaming: false })
         : rawClean;

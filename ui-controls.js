@@ -34,7 +34,7 @@
   */
   const {
     persistSettings,
-    getTtsProfile, getTtsTagMode, ttsModelSupportsTagPack, normalizeTagPack, parseStageTagsInput,
+    getTtsProfile, inferPresetTtsId, getTtsTagMode, ttsModelSupportsTagPack, normalizeTagPack, parseStageTagsInput,
     clampTtsTemperature, clampTtsTopP, clampTtsTopK,
     normalizeTtsSeed, normalizeAiHistoryAccess, normalizePinMode, normalizePersonaVisual, normalizePersona, isPersonaDraftDirty,
     generatePersonaId, normalizePersonaMode, normalizeTtsSpeechMode, clampLoreTokenBudget, clampLoreStickyTurns,
@@ -1294,9 +1294,7 @@
     let voiceMetaHtml = '';
     if (linkedVoiceKey) {
       const vp = state.voicePresets[linkedVoiceKey];
-      const effectiveTtsId = (vp && vp.ttsId && TTS_MODELS.some((t) => t.id === vp.ttsId))
-        ? vp.ttsId
-        : state.ttsId;
+      const effectiveTtsId = inferPresetTtsId(vp, state.ttsId);
       const ttsSvg = getTtsVendorIcon(effectiveTtsId);
       voiceMetaHtml =
         `<span class="pp-ico pp-ico-link" aria-hidden="true">${ICONS.linkChain}</span>` +
@@ -1327,9 +1325,7 @@
     let ttsIconHtml = '';
     if (linkedVoiceKey) {
       const vp = state.voicePresets[linkedVoiceKey];
-      const effectiveTtsId = (vp && vp.ttsId && TTS_MODELS.some((t) => t.id === vp.ttsId))
-        ? vp.ttsId
-        : state.ttsId;
+      const effectiveTtsId = inferPresetTtsId(vp, state.ttsId);
       const ttsSvg = getTtsVendorIcon(effectiveTtsId);
       ttsIconHtml = `<span class="pp-ico pp-ico-vendor" aria-hidden="true">${ttsSvg}</span>`;
     }
@@ -3083,12 +3079,20 @@
       popoverMenu.querySelectorAll('[data-select-tts]').forEach((btn) => {
         btn.addEventListener('click', () => {
           const nextTts = btn.dataset.selectTts;
+          const prevTagMode = getTtsTagMode(state.ttsId);
+          const nextTagMode = getTtsTagMode(nextTts);
           if (nextTts !== state.ttsId) {
             stopTtsOnManualVoiceChange('manual_voice_change');
           }
           state.ttsId = nextTts;
           state.voiceDraft.ttsId = state.ttsId;
-          state.voiceDraft.tagPack = normalizeTagPack(state.voiceDraft.tagPack);
+          const nextTp = normalizeTagPack(state.voiceDraft.tagPack);
+          state.voiceDraft.tagPack = nextTp;
+          if (prevTagMode === 'fish' && nextTagMode !== 'fish' && nextTp.fishOverrideEnabled && state.voiceDraft.tagPackEnabled === false) {
+            state.voiceDraft.tagPackEnabled = true;
+          } else if (nextTagMode === 'fish' && nextTp.fishOverrideEnabled && state.voiceDraft.tagPackEnabled !== false) {
+            state.voiceDraft.tagPackEnabled = false;
+          }
           /* ARCHIVED: Server speed clamp on TTS change
           state.voiceDraft.serverSpeed = clampTtsServerSpeed(state.voiceDraft.serverSpeed, state.ttsId);
           */
@@ -4042,10 +4046,12 @@
     }
     state.activeVoicePreset = key;
     const saved = state.voicePresets[key];
-    if (saved.ttsId && TTS_MODELS.some((t) => t.id === saved.ttsId)) {
-      state.ttsId = saved.ttsId;
+    const resolvedTtsId = inferPresetTtsId(saved, state.ttsId);
+    if (!saved.ttsId && resolvedTtsId) {
+      saved.ttsId = resolvedTtsId;
     }
-    state.voiceDraft = normalizeVoicePreset(saved, saved);
+    state.ttsId = resolvedTtsId;
+    state.voiceDraft = normalizeVoicePreset(Object.assign({}, saved, { ttsId: resolvedTtsId }), saved);
     state.voiceDraft.ttsId = state.ttsId;
     APP.tts.ensureValidVoice();
     syncAudioPanelUI();
@@ -4905,8 +4911,11 @@
     if (!saved) return;
     const prevTtsId = state.ttsId;
     const prevDraft = state.voiceDraft;
-    const nextTtsId = (saved.ttsId && TTS_MODELS.some((t) => t.id === saved.ttsId)) ? saved.ttsId : state.ttsId;
-    const nextDraft = normalizeVoicePreset(saved, saved);
+    const nextTtsId = inferPresetTtsId(saved, state.ttsId);
+    if (!saved.ttsId && nextTtsId) {
+      saved.ttsId = nextTtsId;
+    }
+    const nextDraft = normalizeVoicePreset(Object.assign({}, saved, { ttsId: nextTtsId }), saved);
     nextDraft.ttsId = nextTtsId;
     const synthesisChanged = hasVoiceSynthesisDiverged(prevDraft, prevTtsId, nextDraft, nextTtsId);
     if (synthesisChanged) {
