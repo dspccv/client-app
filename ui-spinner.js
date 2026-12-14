@@ -223,7 +223,7 @@
       flex: 1 1 auto;
       min-width: 0;
       font-family: var(--font-sans);
-      font-size: 16.5px;
+      font-size: 17.5px;
       font-weight: 450;
       line-height: 1.22;
       letter-spacing: -0.012em;
@@ -404,10 +404,51 @@
       100% { transform: scale(1); }
     }
 
+    .os-center-menu-btn {
+      position: absolute;
+      left: 14px;
+      top: 50%;
+      transform: translate3d(0, -50%, 0);
+      z-index: 5;
+      width: 36px;
+      height: 42px;
+      padding: 0;
+      background: transparent;
+      color: rgba(218, 222, 232, 0.74);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      pointer-events: auto;
+      cursor: pointer;
+      touch-action: manipulation;
+      -webkit-tap-highlight-color: transparent;
+      -webkit-touch-callout: none;
+      -webkit-user-select: none;
+      user-select: none;
+      transition: color 0.14s ease, transform 0.12s ease, opacity 0.14s ease;
+    }
+
+    .os-center-menu-btn svg {
+      width: 20px;
+      height: 20px;
+      display: block;
+      fill: currentColor;
+      stroke: none;
+    }
+
+    .os-center-menu-btn:active {
+      color: #ffffff;
+      transform: translate3d(0, -50%, 0) scale(0.9);
+    }
+
+    .os-center-menu-btn.is-hidden {
+      display: none;
+    }
+
     .os-center-name {
-      max-width: 100%;
+      max-width: calc(100% - 48px);
       font-family: var(--font-sans);
-      font-size: 23px;
+      font-size: 25px;
       font-weight: 600;
       line-height: 1.15;
       letter-spacing: -0.022em;
@@ -598,8 +639,11 @@
     }
 
     @media (max-width: 395px) {
+      .os-center-menu-btn {
+        left: 8px;
+      }
       .os-center-name {
-        font-size: 21.5px;
+        font-size: 23.5px;
       }
       .oled-spinner-slot-inner {
         padding: 0 24px;
@@ -624,6 +668,7 @@
   let listEl = null;
   let centerOledEl = null;
   let centerRailEl = null;
+  let centerMenuBtnEl = null;
   let interactionsBound = false;
 
   let activeConfig = null;
@@ -684,7 +729,7 @@
 
   function ensureDom() {
     ensureStyles();
-    if (panelEl && backdropEl && listEl && centerOledEl && centerRailEl) return true;
+    if (panelEl && backdropEl && listEl && centerOledEl && centerRailEl && centerMenuBtnEl) return true;
     if (!appShell) return false;
 
     backdropEl = document.getElementById('oledSpinnerBackdrop');
@@ -708,9 +753,12 @@
         '<div class="oled-spinner-viewport">' +
           '<div class="oled-spinner-list" id="oledSpinnerList" role="listbox" aria-label="Options"></div>' +
         '</div>' +
-        '<div class="os-center-oled" id="oledSpinnerCenterOled" aria-hidden="true">' +
-          '<div class="os-center-oled-bg"><div class="os-center-oled-fill"></div></div>' +
-          '<div class="os-center-oled-viewport">' +
+        '<div class="os-center-oled" id="oledSpinnerCenterOled">' +
+          '<div class="os-center-oled-bg" aria-hidden="true"><div class="os-center-oled-fill"></div></div>' +
+          '<button type="button" class="os-center-menu-btn is-hidden" id="oledSpinnerCenterMenuBtn" aria-label="Settings">' +
+            '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="5.5" r="1.75"></circle><circle cx="12" cy="12" r="1.75"></circle><circle cx="12" cy="18.5" r="1.75"></circle></svg>' +
+          '</button>' +
+          '<div class="os-center-oled-viewport" aria-hidden="true">' +
             '<div class="os-center-rail" id="oledSpinnerCenterRail"></div>' +
           '</div>' +
         '</div>';
@@ -735,6 +783,7 @@
     listEl = document.getElementById('oledSpinnerList');
     centerOledEl = document.getElementById('oledSpinnerCenterOled');
     centerRailEl = document.getElementById('oledSpinnerCenterRail');
+    centerMenuBtnEl = document.getElementById('oledSpinnerCenterMenuBtn');
 
     panelEl.style.setProperty('--panels-bottom', `${bottomOffsetPx}px`);
     bindInteractions();
@@ -1404,6 +1453,28 @@
       close();
     });
 
+    if (centerMenuBtnEl) {
+      centerMenuBtnEl.addEventListener('pointerdown', (e) => {
+        e.stopPropagation();
+      }, { passive: true });
+      centerMenuBtnEl.addEventListener('click', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        if (state.micState !== 'idle' || !isOpen()) return;
+        const cfgCopy = activeConfig;
+        const menuFn = cfgCopy && (typeof cfgCopy.onMenu === 'function'
+          ? cfgCopy.onMenu
+          : (typeof cfgCopy.onHoldActive === 'function' ? cfgCopy.onHoldActive : null));
+        if (!menuFn) return;
+        const count = currentItems.length;
+        const idxCopy = count > 1 ? mod(Math.round(pos), count) : 0;
+        const itemCopy = currentItems[idxCopy];
+        suppressClickUntil = Date.now() + 450;
+        close();
+        menuFn(idxCopy, itemCopy);
+      });
+    }
+
     listEl.addEventListener('touchmove', (e) => {
       if (isOpen() && activePtrId !== null && e.cancelable) {
         e.preventDefault();
@@ -1652,6 +1723,11 @@
     if (config.listAriaLabel && listEl) {
       listEl.setAttribute('aria-label', config.listAriaLabel);
     }
+    if (centerMenuBtnEl) {
+      const hasMenu = Boolean(typeof config.onMenu === 'function' || typeof config.onHoldActive === 'function');
+      centerMenuBtnEl.classList.toggle('is-hidden', !hasMenu);
+      centerMenuBtnEl.setAttribute('aria-label', config.menuAriaLabel || 'Settings');
+    }
 
     const items = Array.isArray(config.items) ? config.items : [];
     const activeIdx = Math.max(0, Math.min(Math.max(0, items.length - 1), Number(config.activeIndex) || 0));
@@ -1678,6 +1754,13 @@
     if (configPatch.id && activeId && configPatch.id !== activeId) return;
 
     activeConfig = Object.assign({}, activeConfig || {}, configPatch);
+    if (centerMenuBtnEl) {
+      const hasMenu = Boolean(typeof activeConfig.onMenu === 'function' || typeof activeConfig.onHoldActive === 'function');
+      centerMenuBtnEl.classList.toggle('is-hidden', !hasMenu);
+      if (activeConfig.menuAriaLabel) {
+        centerMenuBtnEl.setAttribute('aria-label', activeConfig.menuAriaLabel);
+      }
+    }
     const items = Array.isArray(activeConfig.items) ? activeConfig.items : currentItems;
     const activeIdx = Math.max(0, Math.min(Math.max(0, items.length - 1), Number(activeConfig.activeIndex) || 0));
     const keepIdx = (typeof configPatch.initialIndex === 'number' && Number.isFinite(configPatch.initialIndex))
