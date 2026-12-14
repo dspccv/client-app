@@ -322,44 +322,6 @@
       );
     }
 
-    .os-center-oled-click-glow {
-      position: absolute;
-      left: 0;
-      right: 0;
-      top: 0;
-      bottom: 0;
-      z-index: 1;
-      pointer-events: none;
-      opacity: 0;
-      background: radial-gradient(
-        ellipse 64% 62% at 50% 50%,
-        rgba(255, 255, 255, 0.14) 0%,
-        rgba(220, 224, 236, 0.05) 45%,
-        transparent 100%
-      );
-      will-change: opacity, transform;
-    }
-
-    .os-center-oled.is-tick-glow .os-center-oled-click-glow {
-      animation: osGlowTick 0.15s cubic-bezier(0.22, 1, 0.36, 1) forwards;
-    }
-
-    .os-center-oled.is-seat-glow .os-center-oled-click-glow {
-      animation: osGlowSeat 0.28s cubic-bezier(0.22, 1, 0.36, 1) forwards;
-    }
-
-    @keyframes osGlowTick {
-      0% { opacity: 0; transform: scaleX(0.88); }
-      30% { opacity: 0.55; transform: scaleX(1.0); }
-      100% { opacity: 0; transform: scaleX(1.04); }
-    }
-
-    @keyframes osGlowSeat {
-      0% { opacity: 0; transform: scaleX(0.84) scaleY(0.9); }
-      28% { opacity: 0.95; transform: scaleX(1.03) scaleY(1.02); }
-      100% { opacity: 0; transform: scaleX(1.08) scaleY(1); }
-    }
-
     .os-center-oled-viewport {
       position: relative;
       z-index: 2;
@@ -367,9 +329,9 @@
       height: 100%;
       overflow: hidden;
       pointer-events: none;
-      -webkit-mask-image: linear-gradient(180deg, transparent 0%, rgba(0, 0, 0, 0.52) 9%, #000 18%, #000 84%, rgba(0, 0, 0, 0.52) 92%, transparent 100%);
-      mask-image: linear-gradient(180deg, transparent 0%, rgba(0, 0, 0, 0.52) 9%, #000 18%, #000 84%, rgba(0, 0, 0, 0.52) 92%, transparent 100%);
-      transition: transform 0.18s cubic-bezier(0.22, 1, 0.36, 1);
+      -webkit-mask-image: linear-gradient(180deg, transparent 0%, rgba(0, 0, 0, 0.72) 4%, #000 10%, #000 93%, rgba(0, 0, 0, 0.72) 97%, transparent 100%);
+      mask-image: linear-gradient(180deg, transparent 0%, rgba(0, 0, 0, 0.72) 4%, #000 10%, #000 93%, rgba(0, 0, 0, 0.72) 97%, transparent 100%);
+      transition: transform 0.2s cubic-bezier(0.22, 1, 0.36, 1);
     }
 
     .os-center-oled.is-hold-priming .os-center-oled-viewport {
@@ -402,57 +364,44 @@
     }
 
     .os-center-card-inner {
+      position: relative;
       width: 100%;
       height: 100%;
-      padding-top: 4px;
       display: flex;
-      flex-direction: column;
       align-items: center;
       justify-content: center;
-      gap: 11px;
       pointer-events: none;
-      will-change: transform;
     }
 
-    .os-center-card-inner.is-tick-down {
-      animation: osTickDown 0.13s cubic-bezier(0.22, 1, 0.36, 1);
+    .os-center-card-inner.is-tick-down .os-center-name {
+      animation: osTickDown 0.28s cubic-bezier(0.22, 1, 0.36, 1);
     }
 
-    .os-center-card-inner.is-tick-up {
-      animation: osTickUp 0.13s cubic-bezier(0.22, 1, 0.36, 1);
+    .os-center-card-inner.is-tick-up .os-center-name {
+      animation: osTickUp 0.28s cubic-bezier(0.22, 1, 0.36, 1);
     }
 
-    .os-center-card-inner.is-seat-click {
-      animation: osSeatClick 0.24s cubic-bezier(0.22, 1, 0.36, 1);
+    .os-center-card-inner.is-seat-click .os-center-name {
+      animation: osSeatClick 0.46s cubic-bezier(0.22, 1, 0.36, 1);
     }
 
     @keyframes osTickDown {
-      0% { transform: translate3d(0, 1.8px, 0) scale(0.978); }
-      46% { transform: translate3d(0, -0.4px, 0) scale(1.015); }
+      0% { transform: translate3d(0, 1.4px, 0) scale(0.974); }
+      48% { transform: translate3d(0, -0.3px, 0) scale(1.016); }
       100% { transform: translate3d(0, 0, 0) scale(1); }
     }
 
     @keyframes osTickUp {
-      0% { transform: translate3d(0, -1.8px, 0) scale(0.978); }
-      46% { transform: translate3d(0, 0.4px, 0) scale(1.015); }
+      0% { transform: translate3d(0, -1.4px, 0) scale(0.974); }
+      48% { transform: translate3d(0, 0.3px, 0) scale(1.016); }
       100% { transform: translate3d(0, 0, 0) scale(1); }
     }
 
     @keyframes osSeatClick {
-      0% { transform: scale(0.955); }
-      38% { transform: scale(1.042); }
-      72% { transform: scale(0.994); }
+      0% { transform: scale(0.96); }
+      44% { transform: scale(1.036); }
+      76% { transform: scale(0.996); }
       100% { transform: scale(1); }
-    }
-
-    .os-center-card-inner.is-seat-click .os-center-name {
-      animation: osSeatNameBloom 0.26s ease-out;
-    }
-
-    @keyframes osSeatNameBloom {
-      0% { text-shadow: 0 0 0 rgba(255, 255, 255, 0); }
-      32% { text-shadow: 0 0 18px rgba(255, 255, 255, 0.34); }
-      100% { text-shadow: 0 0 0 rgba(255, 255, 255, 0); }
     }
 
     .os-center-name {
@@ -466,15 +415,19 @@
       white-space: nowrap;
       overflow: hidden;
       text-overflow: ellipsis;
+      transform-origin: center center;
+      will-change: transform;
     }
 
     .os-center-meta {
-      align-self: flex-end;
+      position: absolute;
+      right: 0;
+      bottom: 6px;
       display: inline-flex;
       align-items: center;
       justify-content: flex-end;
       gap: 5px;
-      color: #ffffff;
+      color: rgba(146, 150, 162, 0.85);
     }
 
     .os-center-meta:empty {
@@ -509,108 +462,123 @@
       white-space: nowrap;
     }
 
-    /* Peripheral slot meta sizing */
+    /* Peripheral slot meta sizing (+50% indicator icons in gray, larger white brand logos) */
+    .oled-spinner-meta {
+      gap: 5px;
+      color: rgba(146, 150, 162, 0.85);
+    }
+
     .oled-spinner-meta .os-ico-persona {
-      width: 11px;
-      height: 11px;
-      opacity: 0.56;
+      width: 16.5px;
+      height: 16.5px;
+      color: rgba(146, 150, 162, 0.85);
+      opacity: 1;
     }
 
     .oled-spinner-meta .os-ico-persona svg {
-      width: 11px;
-      height: 11px;
+      width: 16.5px;
+      height: 16.5px;
     }
 
     .oled-spinner-meta .os-ico-link {
-      width: 10px;
-      height: 10px;
-      margin: 0 5px;
-      opacity: 0.52;
+      width: 15px;
+      height: 15px;
+      margin: 0 4px;
+      color: rgba(146, 150, 162, 0.85);
+      opacity: 1;
     }
 
     .oled-spinner-meta .os-ico-link svg {
-      width: 10px;
-      height: 10px;
+      width: 15px;
+      height: 15px;
     }
 
     .oled-spinner-meta .os-ico-wave {
-      width: 12px;
-      height: 12px;
-      opacity: 0.64;
+      width: 18px;
+      height: 18px;
+      color: rgba(146, 150, 162, 0.85);
+      opacity: 1;
     }
 
     .oled-spinner-meta .os-ico-wave svg {
-      width: 12px;
-      height: 12px;
+      width: 18px;
+      height: 18px;
     }
 
     .oled-spinner-meta .os-ico-vendor {
-      width: 16px;
-      height: 16px;
-      color: rgba(232, 234, 240, 0.90);
+      width: 22px;
+      height: 22px;
+      color: #ffffff;
+      opacity: 1;
     }
 
     .oled-spinner-meta .os-ico-vendor svg {
-      width: 16px;
-      height: 16px;
+      width: 22px;
+      height: 22px;
+      opacity: 1;
     }
 
     .oled-spinner-meta .os-meta-auto {
-      height: 16px;
-      font-size: 9.5px;
+      height: 22px;
+      font-size: 10.5px;
       font-weight: 600;
       letter-spacing: 0.04em;
-      color: rgba(218, 220, 228, 0.62);
+      color: rgba(255, 255, 255, 0.70);
     }
 
-    /* Center selector meta sizing */
+    /* Center selector meta sizing (gray indicators, dimmed white AUTO, uniform white brand logos) */
     .os-center-meta .os-ico-persona {
-      width: 13px;
-      height: 13px;
-      opacity: 0.68;
+      width: 14px;
+      height: 14px;
+      color: rgba(146, 150, 162, 0.85);
+      opacity: 1;
     }
 
     .os-center-meta .os-ico-persona svg {
+      width: 14px;
+      height: 14px;
+    }
+
+    .os-center-meta .os-ico-link {
+      width: 13px;
+      height: 13px;
+      margin: 0 5px;
+      color: rgba(146, 150, 162, 0.85);
+      opacity: 1;
+    }
+
+    .os-center-meta .os-ico-link svg {
       width: 13px;
       height: 13px;
     }
 
-    .os-center-meta .os-ico-link {
-      width: 12px;
-      height: 12px;
-      margin: 0 6px;
-      opacity: 0.60;
-    }
-
-    .os-center-meta .os-ico-link svg {
-      width: 12px;
-      height: 12px;
-    }
-
     .os-center-meta .os-ico-wave {
-      width: 14px;
-      height: 14px;
-      opacity: 0.74;
+      width: 15px;
+      height: 15px;
+      color: rgba(146, 150, 162, 0.85);
+      opacity: 1;
     }
 
     .os-center-meta .os-ico-wave svg {
-      width: 14px;
-      height: 14px;
+      width: 15px;
+      height: 15px;
     }
 
     .os-center-meta .os-ico-vendor {
-      width: 20px;
-      height: 20px;
+      width: 22px;
+      height: 22px;
       color: #ffffff;
+      opacity: 1;
     }
 
     .os-center-meta .os-ico-vendor svg {
-      width: 20px;
-      height: 20px;
+      width: 22px;
+      height: 22px;
+      opacity: 1;
     }
 
     .os-center-meta .os-meta-auto {
-      height: 20px;
+      height: 22px;
       font-size: 11px;
       font-weight: 650;
       letter-spacing: 0.05em;
@@ -618,7 +586,7 @@
     }
 
     .os-ico-vendor.is-inherited {
-      opacity: 0.66;
+      opacity: 1;
     }
 
     @media (max-width: 395px) {
@@ -626,16 +594,19 @@
         font-size: 21.5px;
       }
       .oled-spinner-slot-inner {
-        padding: 0 26px;
+        padding: 0 24px;
       }
       .os-center-card {
-        padding: 0 26px;
+        padding: 0 24px;
+      }
+      .oled-spinner-meta {
+        gap: 4px;
       }
       .oled-spinner-meta .os-ico-link {
-        margin: 0 4px;
+        margin: 0 3px;
       }
       .os-center-meta .os-ico-link {
-        margin: 0 5px;
+        margin: 0 4px;
       }
     }
   `;
@@ -673,7 +644,6 @@
   let lastAnimTs = 0;
   let centeredIdx = 0;
   let lastTickVirtual = 0;
-  let glowTimer = null;
   let cardAnimTimer = null;
   let cardAnimEl = null;
   let cancelCenterHold = null;
@@ -726,7 +696,6 @@
         '</div>' +
         '<div class="os-center-oled" id="oledSpinnerCenterOled" aria-hidden="true">' +
           '<div class="os-center-oled-bg"><div class="os-center-oled-fill"></div></div>' +
-          '<div class="os-center-oled-click-glow" aria-hidden="true"></div>' +
           '<div class="os-center-oled-viewport">' +
             '<div class="os-center-rail" id="oledSpinnerCenterRail"></div>' +
           '</div>' +
@@ -778,16 +747,9 @@
   }
 
   function clearClickAnims() {
-    if (glowTimer) {
-      clearTimeout(glowTimer);
-      glowTimer = null;
-    }
     if (cardAnimTimer) {
       clearTimeout(cardAnimTimer);
       cardAnimTimer = null;
-    }
-    if (centerOledEl) {
-      centerOledEl.classList.remove('is-tick-glow', 'is-seat-glow');
     }
     if (cardAnimEl) {
       cardAnimEl.classList.remove('is-tick-down', 'is-tick-up', 'is-seat-click');
@@ -813,21 +775,7 @@
         cardAnimTimer = null;
         innerEl.classList.remove('is-tick-down', 'is-tick-up');
         if (cardAnimEl === innerEl) cardAnimEl = null;
-      }, 160);
-    }
-
-    if (centerOledEl) {
-      if (glowTimer) {
-        clearTimeout(glowTimer);
-        glowTimer = null;
-      }
-      centerOledEl.classList.remove('is-tick-glow', 'is-seat-glow');
-      void centerOledEl.offsetWidth;
-      centerOledEl.classList.add('is-tick-glow');
-      glowTimer = setTimeout(() => {
-        glowTimer = null;
-        if (centerOledEl) centerOledEl.classList.remove('is-tick-glow');
-      }, 170);
+      }, 310);
     }
 
     try {
@@ -853,21 +801,7 @@
         cardAnimTimer = null;
         innerEl.classList.remove('is-seat-click');
         if (cardAnimEl === innerEl) cardAnimEl = null;
-      }, 280);
-    }
-
-    if (centerOledEl) {
-      if (glowTimer) {
-        clearTimeout(glowTimer);
-        glowTimer = null;
-      }
-      centerOledEl.classList.remove('is-tick-glow', 'is-seat-glow');
-      void centerOledEl.offsetWidth;
-      centerOledEl.classList.add('is-seat-glow');
-      glowTimer = setTimeout(() => {
-        glowTimer = null;
-        if (centerOledEl) centerOledEl.classList.remove('is-seat-glow');
-      }, 300);
+      }, 490);
     }
 
     try {
@@ -1023,12 +957,12 @@
           if (cardHidden[p] !== true) {
             cardHidden[p] = true;
             cardEl.style.opacity = '0';
-            cardEl.style.transform = `translate3d(0, ${(d * TUNING.centerH).toFixed(2)}px, 0) scale(0.91)`;
+            cardEl.style.transform = `translate3d(0, ${(d * TUNING.centerH).toFixed(2)}px, 0) scale(0.93)`;
           }
         } else {
           cardHidden[p] = false;
           const cardOp = 1 - smoothstep(0.08, 0.78, absD);
-          const cardScale = 0.91 + 0.09 * cardOp;
+          const cardScale = 0.93 + 0.07 * cardOp;
           const y = d * TUNING.centerH;
           const yStr = Math.abs(y - Math.round(y)) < 0.01 ? String(Math.round(y)) : y.toFixed(2);
           cardEl.style.opacity = cardOp.toFixed(3);
