@@ -7,7 +7,7 @@
 
   /* =========================================================================
      OLED CENTER-STAGE ROTARY SPINNER (REUSABLE: PERSONA, VOICE, ETC.)
-     - Self-contained CSS + DOM + weighted combination-lock drum physics (60/120fps rAF)
+     - Self-contained CSS + DOM + circular revolver-drum detent physics (60/120fps rAF)
      - Edit TUNING & STYLES below to tweak feel, animation, colors, and typography in one file
      - Exports: APP.spinner
      ========================================================================= */
@@ -17,11 +17,12 @@
     holdMoveCancelPx: 8,
 
     // Geometry (px)
-    slotH: 46,
-    gap: 4,
-    centerH: 96,
-    maxStageH: 462,
-    singleStageH: 132,
+    slotH: 56,            // +20% vs 46px
+    gap: 4,               // preserved gap
+    centerH: 106,         // +10% vs 96px
+    visiblePerSide: 4,    // 4 slots visible above & below selector
+    maxStageH: 618,
+    singleStageH: 146,
 
     // Combination-lock drum physics
     dragPxPerSlot: 76,
@@ -32,13 +33,17 @@
     detentTorque: 24.0,   // periodic magnetic ratchet torque during coast
     springK: 285,         // magnetic detent seat spring stiffness
     springC: 26.8,        // damping (zeta ~0.79 -> crisp tactile settle)
-    overscrollMax: 0.34   // rubber-band edge cap (slots)
+    overscrollMax: 0.34   // single-item rubber-band cap (slots)
   };
 
   const STRIDE = TUNING.slotH + TUNING.gap;
   const EXTRA_SPREAD = Math.round((TUNING.centerH - TUNING.slotH) / 2) + TUNING.gap;
   const DETENT_BARRIER = TUNING.detentTorque / Math.PI;
   const TWO_PI = Math.PI * 2;
+
+  const SLOT_POOL_RADIUS = TUNING.visiblePerSide + 1;
+  const SLOT_POOL_SIZE = SLOT_POOL_RADIUS * 2 + 1; // 11 pooled slots (-5..+5)
+  const CENTER_POOL_SIZE = 3;                      // 3 pooled OLED cards (-1..+1)
 
   const SPINNER_CSS = `
     /* ==========================================================================
@@ -74,9 +79,9 @@
       position: absolute;
       left: 0;
       right: 0;
-      bottom: calc(var(--panels-bottom) + 6px);
+      bottom: calc(var(--panels-bottom) + var(--os-slot-h) + 6px);
       height: var(--os-stage-h);
-      max-height: calc(100dvh - var(--safe-top) - var(--panels-bottom) - 24px);
+      max-height: calc(100dvh - var(--safe-top) - var(--panels-bottom) - var(--os-slot-h) - 16px);
       z-index: 54;
       isolation: isolate;
       background: transparent;
@@ -110,8 +115,8 @@
       width: 100%;
       height: 100%;
       overflow: hidden;
-      -webkit-mask-image: linear-gradient(180deg, transparent 0%, rgba(0, 0, 0, 0.65) 6%, #000 14%, #000 86%, rgba(0, 0, 0, 0.65) 94%, transparent 100%);
-      mask-image: linear-gradient(180deg, transparent 0%, rgba(0, 0, 0, 0.65) 6%, #000 14%, #000 86%, rgba(0, 0, 0, 0.65) 94%, transparent 100%);
+      -webkit-mask-image: linear-gradient(180deg, transparent 0%, rgba(0, 0, 0, 0.72) 4%, #000 10%, #000 90%, rgba(0, 0, 0, 0.72) 96%, transparent 100%);
+      mask-image: linear-gradient(180deg, transparent 0%, rgba(0, 0, 0, 0.72) 4%, #000 10%, #000 90%, rgba(0, 0, 0, 0.72) 96%, transparent 100%);
     }
 
     .oled-spinner-list {
@@ -142,6 +147,7 @@
       will-change: transform, opacity;
       -webkit-backface-visibility: hidden;
       backface-visibility: hidden;
+      -webkit-tap-highlight-color: transparent;
       -webkit-touch-callout: none;
       -webkit-user-select: none;
       user-select: none;
@@ -200,11 +206,15 @@
       background: linear-gradient(
         90deg,
         transparent 0%,
-        rgba(255, 255, 255, 0.03) 6%,
-        rgba(255, 255, 255, 0.11) 20%,
-        rgba(255, 255, 255, 0.16) 50%,
-        rgba(255, 255, 255, 0.11) 80%,
-        rgba(255, 255, 255, 0.03) 94%,
+        rgba(31, 32, 40, 0.18) 4%,
+        rgba(34, 35, 44, 0.46) 10%,
+        rgba(37, 38, 47, 0.74) 17%,
+        rgba(40, 41, 51, 0.90) 25%,
+        rgba(43, 44, 55, 0.96) 50%,
+        rgba(40, 41, 51, 0.90) 75%,
+        rgba(37, 38, 47, 0.74) 83%,
+        rgba(34, 35, 44, 0.46) 90%,
+        rgba(31, 32, 40, 0.18) 96%,
         transparent 100%
       );
     }
@@ -357,8 +367,8 @@
       height: 100%;
       overflow: hidden;
       pointer-events: none;
-      -webkit-mask-image: linear-gradient(180deg, transparent 0%, rgba(0, 0, 0, 0.42) 15%, #000 28%, #000 72%, rgba(0, 0, 0, 0.42) 85%, transparent 100%);
-      mask-image: linear-gradient(180deg, transparent 0%, rgba(0, 0, 0, 0.42) 15%, #000 28%, #000 72%, rgba(0, 0, 0, 0.42) 85%, transparent 100%);
+      -webkit-mask-image: linear-gradient(180deg, transparent 0%, rgba(0, 0, 0, 0.52) 9%, #000 18%, #000 84%, rgba(0, 0, 0, 0.52) 92%, transparent 100%);
+      mask-image: linear-gradient(180deg, transparent 0%, rgba(0, 0, 0, 0.52) 9%, #000 18%, #000 84%, rgba(0, 0, 0, 0.52) 92%, transparent 100%);
       transition: transform 0.18s cubic-bezier(0.22, 1, 0.36, 1);
     }
 
@@ -367,22 +377,20 @@
     }
 
     .os-center-rail {
-      position: absolute;
-      left: 0;
-      right: 0;
-      top: 0;
-      display: flex;
-      flex-direction: column;
-      will-change: transform;
+      position: relative;
+      width: 100%;
+      height: 100%;
       pointer-events: none;
     }
 
     .os-center-card {
+      position: absolute;
+      left: 0;
+      right: 0;
+      top: 0;
       width: 100%;
       height: var(--os-center-h);
-      min-height: var(--os-center-h);
-      flex-shrink: 0;
-      padding: 0 36px;
+      padding: 0 32px;
       display: flex;
       align-items: center;
       justify-content: center;
@@ -395,11 +403,13 @@
 
     .os-center-card-inner {
       width: 100%;
+      height: 100%;
+      padding-top: 4px;
       display: flex;
       flex-direction: column;
       align-items: center;
       justify-content: center;
-      gap: 9px;
+      gap: 11px;
       pointer-events: none;
       will-change: transform;
     }
@@ -459,10 +469,11 @@
     }
 
     .os-center-meta {
+      align-self: flex-end;
       display: inline-flex;
       align-items: center;
-      justify-content: center;
-      gap: 14px;
+      justify-content: flex-end;
+      gap: 5px;
       color: #ffffff;
     }
 
@@ -470,7 +481,7 @@
       display: none;
     }
 
-    /* Shared icon helpers for any spinner content (Persona, Voice, etc.) */
+    /* Shared icon & badge helpers for spinner content (Persona, Voice, etc.) */
     .os-ico {
       display: inline-flex;
       align-items: center;
@@ -482,6 +493,23 @@
       display: block;
     }
 
+    .os-ico-link.is-empty {
+      opacity: 0 !important;
+      visibility: hidden;
+    }
+
+    .os-meta-auto {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+      font-family: var(--font-sans);
+      line-height: 1;
+      text-transform: uppercase;
+      white-space: nowrap;
+    }
+
+    /* Peripheral slot meta sizing */
     .oled-spinner-meta .os-ico-persona {
       width: 11px;
       height: 11px;
@@ -496,7 +524,7 @@
     .oled-spinner-meta .os-ico-link {
       width: 10px;
       height: 10px;
-      margin: 0 6px;
+      margin: 0 5px;
       opacity: 0.52;
     }
 
@@ -527,6 +555,49 @@
       height: 16px;
     }
 
+    .oled-spinner-meta .os-meta-auto {
+      height: 16px;
+      font-size: 9.5px;
+      font-weight: 600;
+      letter-spacing: 0.04em;
+      color: rgba(218, 220, 228, 0.62);
+    }
+
+    /* Center selector meta sizing */
+    .os-center-meta .os-ico-persona {
+      width: 13px;
+      height: 13px;
+      opacity: 0.68;
+    }
+
+    .os-center-meta .os-ico-persona svg {
+      width: 13px;
+      height: 13px;
+    }
+
+    .os-center-meta .os-ico-link {
+      width: 12px;
+      height: 12px;
+      margin: 0 6px;
+      opacity: 0.60;
+    }
+
+    .os-center-meta .os-ico-link svg {
+      width: 12px;
+      height: 12px;
+    }
+
+    .os-center-meta .os-ico-wave {
+      width: 14px;
+      height: 14px;
+      opacity: 0.74;
+    }
+
+    .os-center-meta .os-ico-wave svg {
+      width: 14px;
+      height: 14px;
+    }
+
     .os-center-meta .os-ico-vendor {
       width: 20px;
       height: 20px;
@@ -536,6 +607,14 @@
     .os-center-meta .os-ico-vendor svg {
       width: 20px;
       height: 20px;
+    }
+
+    .os-center-meta .os-meta-auto {
+      height: 20px;
+      font-size: 11px;
+      font-weight: 650;
+      letter-spacing: 0.05em;
+      color: rgba(255, 255, 255, 0.72);
     }
 
     .os-ico-vendor.is-inherited {
@@ -550,9 +629,12 @@
         padding: 0 26px;
       }
       .os-center-card {
-        padding: 0 28px;
+        padding: 0 26px;
       }
       .oled-spinner-meta .os-ico-link {
+        margin: 0 4px;
+      }
+      .os-center-meta .os-ico-link {
         margin: 0 5px;
       }
     }
@@ -571,11 +653,15 @@
   let activeItemIdx = 0;
 
   let slotEls = [];
-  let centerCardEls = [];
-  let centerCardInnerEls = [];
+  let slotInnerEls = [];
+  let slotBoundItem = [];
   let slotPointerNone = [];
   let slotHidden = [];
   let slotBgOp = [];
+
+  let centerCardEls = [];
+  let centerCardInnerEls = [];
+  let cardBoundItem = [];
   let cardHidden = [];
 
   let pos = 0;
@@ -586,7 +672,7 @@
   let animRafId = 0;
   let lastAnimTs = 0;
   let centeredIdx = 0;
-  let lastTickIdx = 0;
+  let lastTickVirtual = 0;
   let glowTimer = null;
   let cardAnimTimer = null;
   let cardAnimEl = null;
@@ -595,6 +681,14 @@
   let activeDragging = false;
   let wheelSnapTimer = null;
   let bottomOffsetPx = 166;
+
+  function mod(n, m) {
+    return ((n % m) + m) % m;
+  }
+
+  function isLooping() {
+    return currentItems.length > 1;
+  }
 
   function ensureStyles() {
     if (document.getElementById('oledSpinnerStyles')) return;
@@ -701,8 +795,8 @@
     }
   }
 
-  function triggerTickClick(idx, dir) {
-    const innerEl = centerCardInnerEls[idx];
+  function triggerTickClick(cardPoolIdx, dir) {
+    const innerEl = centerCardInnerEls[cardPoolIdx];
     if (innerEl) {
       if (cardAnimEl && cardAnimEl !== innerEl) {
         cardAnimEl.classList.remove('is-tick-down', 'is-tick-up', 'is-seat-click');
@@ -741,8 +835,8 @@
     } catch (_) {}
   }
 
-  function triggerSeatClick(idx) {
-    const innerEl = centerCardInnerEls[idx];
+  function triggerSeatClick(cardPoolIdx) {
+    const innerEl = centerCardInnerEls[cardPoolIdx];
     if (innerEl) {
       if (cardAnimEl && cardAnimEl !== innerEl) {
         cardAnimEl.classList.remove('is-tick-down', 'is-tick-up', 'is-seat-click');
@@ -805,10 +899,9 @@
     if (n === 1) {
       stageH = TUNING.singleStageH;
     } else {
-      const maxSide = Math.min(3.5, n - 1);
       stageH = Math.min(
         TUNING.maxStageH,
-        Math.round(2 * (EXTRA_SPREAD + maxSide * STRIDE + TUNING.slotH / 2 + 12))
+        Math.round(2 * (EXTRA_SPREAD + TUNING.visiblePerSide * STRIDE + TUNING.slotH / 2 + 12))
       );
     }
     if (stageH % 2 !== 0) stageH += 1;
@@ -817,7 +910,7 @@
 
   function syncStageMetrics() {
     if (!panelEl) return 0;
-    const count = slotEls.length || currentItems.length || 1;
+    const count = currentItems.length || 1;
     const stageH = getStageHeight(count);
     panelEl.style.setProperty('--os-stage-h', `${stageH}px`);
     return stageH;
@@ -831,29 +924,23 @@
     }
   }
 
-  function applyRubberBand(rawPos, maxIdx) {
-    if (rawPos < 0) {
-      const over = -rawPos;
-      return -Math.min(TUNING.overscrollMax, over / (1 + over * 2.8));
-    }
-    if (rawPos > maxIdx) {
-      const over = rawPos - maxIdx;
-      return maxIdx + Math.min(TUNING.overscrollMax, over / (1 + over * 2.8));
-    }
-    return rawPos;
+  function applySingleRubberBand(rawPos) {
+    const over = Math.abs(rawPos);
+    const damped = Math.min(TUNING.overscrollMax, over / (1 + over * 2.8));
+    return rawPos < 0 ? -damped : damped;
   }
 
   // Combination-lock drag detent warp: soft resistance in valleys, crisp click-over across ridges
-  function mapDragDetent(linearPos, maxIdx) {
-    if (linearPos <= 0 || linearPos >= maxIdx) {
-      return applyRubberBand(linearPos, maxIdx);
+  function mapDragDetent(linearPos, looping) {
+    if (!looping) {
+      return applySingleRubberBand(linearPos);
     }
     return linearPos - (TUNING.dragDetent * Math.sin(TWO_PI * linearPos)) / TWO_PI;
   }
 
   // Inverse via Newton's method so catching a moving drum has zero position jump
-  function invertDragDetent(visualPos, maxIdx) {
-    if (visualPos <= 0 || visualPos >= maxIdx) return visualPos;
+  function invertDragDetent(visualPos, looping) {
+    if (!looping) return visualPos;
     let u = visualPos;
     for (let k = 0; k < 4; k++) {
       const f = u - (TUNING.dragDetent * Math.sin(TWO_PI * u)) / TWO_PI - visualPos;
@@ -868,68 +955,116 @@
     return t * t * (3 - 2 * t);
   }
 
-  function renderFrame(posVal, allowTickFeedback = false) {
-    if (!listEl || slotEls.length === 0) return;
+  function hydrateSlot(poolIdx, itemIdx) {
+    if (slotBoundItem[poolIdx] === itemIdx) return;
+    slotBoundItem[poolIdx] = itemIdx;
+    const btn = slotEls[poolIdx];
+    const item = currentItems[itemIdx];
+    const isSelected = Boolean(item && (item.isSelected !== undefined ? item.isSelected : itemIdx === activeItemIdx));
+    const label = (item && typeof item.label === 'string') ? item.label : String(itemIdx + 1);
+    const slotMetaHtml = (item && typeof item.slotMetaHtml === 'string') ? item.slotMetaHtml : '';
 
-    const maxIdx = Math.max(0, slotEls.length - 1);
+    btn.classList.toggle('is-selected', isSelected);
+    btn.setAttribute('aria-selected', String(isSelected));
+    btn.dataset.spinnerIdx = String(itemIdx);
+    slotInnerEls[poolIdx].innerHTML =
+      `<span class="oled-spinner-name">${escapeHtml(label)}</span>` +
+      `<span class="oled-spinner-meta">${slotMetaHtml}</span>`;
+  }
+
+  function hydrateCenterCard(poolIdx, itemIdx) {
+    if (cardBoundItem[poolIdx] === itemIdx) return;
+    cardBoundItem[poolIdx] = itemIdx;
+    const card = centerCardEls[poolIdx];
+    const item = currentItems[itemIdx];
+    const label = (item && typeof item.label === 'string') ? item.label : String(itemIdx + 1);
+    const centerMetaHtml = (item && typeof item.centerMetaHtml === 'string') ? item.centerMetaHtml : '';
+
+    card.dataset.spinnerIdx = String(itemIdx);
+    centerCardInnerEls[poolIdx].innerHTML =
+      `<span class="os-center-name">${escapeHtml(label)}</span>` +
+      `<span class="os-center-meta">${centerMetaHtml}</span>`;
+  }
+
+  function renderFrame(posVal, allowTickFeedback = false) {
+    const count = currentItems.length;
+    if (!listEl || count === 0 || slotEls.length === 0) return;
+
+    const looping = count > 1;
     const curPos = Number.isFinite(posVal) ? posVal : pos;
-    const clampedPos = Math.max(0, Math.min(maxIdx, curPos));
-    const nearestIdx = Math.max(0, Math.min(maxIdx, Math.round(clampedPos)));
+    const nearestVirtual = looping ? Math.round(curPos) : 0;
+    const nearestIdx = looping ? mod(nearestVirtual, count) : 0;
     centeredIdx = nearestIdx;
 
-    if (allowTickFeedback && nearestIdx !== lastTickIdx) {
-      const dir = nearestIdx > lastTickIdx ? 1 : -1;
-      lastTickIdx = nearestIdx;
-      triggerTickClick(nearestIdx, dir);
+    if (allowTickFeedback && nearestVirtual !== lastTickVirtual) {
+      const dir = nearestVirtual > lastTickVirtual ? 1 : -1;
+      lastTickVirtual = nearestVirtual;
+      const cardPoolIdx = looping ? mod(nearestVirtual, CENTER_POOL_SIZE) : 0;
+      hydrateCenterCard(cardPoolIdx, nearestIdx);
+      triggerTickClick(cardPoolIdx, dir);
     }
 
-    if (centerRailEl) {
-      const railPos = (phase === 'idle' && Math.abs(curPos - nearestIdx) < 0.004) ? nearestIdx : curPos;
-      const railY = -(railPos * TUNING.centerH);
-      const railYStr = Math.abs(railY - Math.round(railY)) < 0.01 ? String(Math.round(railY)) : railY.toFixed(2);
-      centerRailEl.style.transform = `translate3d(0, ${railYStr}px, 0)`;
-    }
+    // Optical center lens handoff on pooled OLED cards (seamless across circular wrap)
+    if (centerCardEls.length > 0) {
+      const cStart = looping ? nearestVirtual - 1 : 0;
+      const cEnd = looping ? nearestVirtual + 1 : 0;
+      const railPos = (phase === 'idle' && Math.abs(curPos - nearestVirtual) < 0.004) ? nearestVirtual : curPos;
 
-    // Optical center lens handoff on OLED cards (clean crossfade synced with slot melt)
-    for (let i = 0; i < centerCardEls.length; i++) {
-      const cardEl = centerCardEls[i];
-      const absD = Math.abs(i - curPos);
-      if (absD >= 0.85) {
-        if (cardHidden[i] !== true) {
-          cardHidden[i] = true;
-          cardEl.style.opacity = '0';
-          cardEl.style.transform = 'scale(0.91)';
+      for (let v = cStart; v <= cEnd; v++) {
+        const p = looping ? mod(v, CENTER_POOL_SIZE) : 0;
+        const itemIdx = looping ? mod(v, count) : 0;
+        hydrateCenterCard(p, itemIdx);
+
+        const cardEl = centerCardEls[p];
+        const d = v - railPos;
+        const absD = Math.abs(d);
+
+        if (absD >= 0.85) {
+          if (cardHidden[p] !== true) {
+            cardHidden[p] = true;
+            cardEl.style.opacity = '0';
+            cardEl.style.transform = `translate3d(0, ${(d * TUNING.centerH).toFixed(2)}px, 0) scale(0.91)`;
+          }
+        } else {
+          cardHidden[p] = false;
+          const cardOp = 1 - smoothstep(0.08, 0.78, absD);
+          const cardScale = 0.91 + 0.09 * cardOp;
+          const y = d * TUNING.centerH;
+          const yStr = Math.abs(y - Math.round(y)) < 0.01 ? String(Math.round(y)) : y.toFixed(2);
+          cardEl.style.opacity = cardOp.toFixed(3);
+          cardEl.style.transform = `translate3d(0, ${yStr}px, 0) scale(${cardScale.toFixed(4)})`;
         }
-      } else {
-        cardHidden[i] = false;
-        const cardOp = 1 - smoothstep(0.08, 0.78, absD);
-        const cardScale = 0.91 + 0.09 * cardOp;
-        cardEl.style.opacity = cardOp.toFixed(3);
-        cardEl.style.transform = `scale(${cardScale.toFixed(4)})`;
       }
     }
 
-    // Flat optical lens positioning: smooth S-curve parting, convex scale lift (1.00->1.052), early slate fade into OLED black
-    for (let i = 0; i < slotEls.length; i++) {
-      const slotEl = slotEls[i];
-      const d = i - curPos;
+    // Flat optical lens positioning across pooled revolver-drum slots (4 visible per side)
+    const sStart = looping ? nearestVirtual - SLOT_POOL_RADIUS : 0;
+    const sEnd = looping ? nearestVirtual + SLOT_POOL_RADIUS : 0;
+
+    for (let v = sStart; v <= sEnd; v++) {
+      const p = looping ? mod(v, SLOT_POOL_SIZE) : 0;
+      const itemIdx = looping ? mod(v, count) : 0;
+      hydrateSlot(p, itemIdx);
+
+      const slotEl = slotEls[p];
+      const d = v - curPos;
       const absD = Math.abs(d);
 
-      if (absD > 4.6) {
-        if (slotHidden[i] !== true) {
-          slotHidden[i] = true;
+      if (absD > 4.65) {
+        if (slotHidden[p] !== true) {
+          slotHidden[p] = true;
           slotEl.style.visibility = 'hidden';
           slotEl.style.opacity = '0';
-          if (slotPointerNone[i] !== true) {
-            slotPointerNone[i] = true;
+          if (slotPointerNone[p] !== true) {
+            slotPointerNone[p] = true;
             slotEl.style.pointerEvents = 'none';
           }
         }
         continue;
       }
 
-      if (slotHidden[i] !== false) {
-        slotHidden[i] = false;
+      if (slotHidden[p] !== false) {
+        slotHidden[p] = false;
         slotEl.style.visibility = 'visible';
       }
 
@@ -943,17 +1078,20 @@
       } else if (absD < 0.86) {
         opacity = smoothstep(0.34, 0.86, absD);
       } else {
-        opacity = Math.max(0.30, 1 - (absD - 1) * 0.15);
+        opacity = Math.max(0.38, 1 - (absD - 1) * 0.14);
+        if (absD > 4.1) {
+          opacity *= 1 - smoothstep(4.1, 4.65, absD);
+        }
       }
 
       const scale = absD < 1
         ? 1 + 0.052 * (1 - smoothstep(0, 1, absD))
-        : Math.max(0.91, 1 - (absD - 1) * 0.032);
+        : Math.max(0.90, 1 - (absD - 1) * 0.030);
 
       const bgOp = smoothstep(0.54, 0.96, absD);
       const bgOpStr = bgOp <= 0.002 ? '0' : (bgOp >= 0.998 ? '1' : bgOp.toFixed(3));
-      if (slotBgOp[i] !== bgOpStr) {
-        slotBgOp[i] = bgOpStr;
+      if (slotBgOp[p] !== bgOpStr) {
+        slotBgOp[p] = bgOpStr;
         slotEl.style.setProperty('--os-bg-op', bgOpStr);
       }
 
@@ -961,9 +1099,9 @@
       slotEl.style.transform = `translate3d(0, ${yStr}px, 0) scale(${scale.toFixed(4)})`;
       slotEl.style.opacity = opacity.toFixed(3);
 
-      const wantNone = absD < 0.55;
-      if (slotPointerNone[i] !== wantNone) {
-        slotPointerNone[i] = wantNone;
+      const wantNone = absD < 0.55 || opacity < 0.05;
+      if (slotPointerNone[p] !== wantNone) {
+        slotPointerNone[p] = wantNone;
         slotEl.style.pointerEvents = wantNone ? 'none' : 'auto';
       }
     }
@@ -975,17 +1113,17 @@
 
     const tick = (now) => {
       animRafId = 0;
-      if (!isOpen() || phase === 'drag' || phase === 'idle' || slotEls.length === 0) {
+      if (!isOpen() || phase === 'drag' || phase === 'idle' || currentItems.length === 0) {
         lastAnimTs = 0;
         return;
       }
 
-      const maxIdx = Math.max(0, slotEls.length - 1);
+      const looping = isLooping();
       const dtTotal = Math.min(0.05, Math.max(0.001, (now - lastAnimTs) / 1000));
       lastAnimTs = now;
       const subSteps = dtTotal > 0.018 ? 2 : 1;
       const dt = dtTotal / subSteps;
-      let shouldFireSeatIdx = null;
+      let shouldFireSeatVirtual = null;
 
       for (let s = 0; s < subSteps; s++) {
         if (phase === 'coast') {
@@ -994,23 +1132,22 @@
           vel *= Math.exp(-TUNING.decay * dt);
           pos += vel * dt;
 
-          if (pos < -TUNING.overscrollMax) {
-            pos = -TUNING.overscrollMax;
-            vel = 0;
-          } else if (pos > maxIdx + TUNING.overscrollMax) {
-            pos = maxIdx + TUNING.overscrollMax;
-            vel = 0;
-          }
-
-          if (pos < 0 || pos > maxIdx) {
+          if (!looping) {
+            if (pos < -TUNING.overscrollMax) {
+              pos = -TUNING.overscrollMax;
+              vel = 0;
+            } else if (pos > TUNING.overscrollMax) {
+              pos = TUNING.overscrollMax;
+              vel = 0;
+            }
             vel *= Math.exp(-24 * dt);
-            snapTarget = Math.max(0, Math.min(maxIdx, Math.round(pos)));
+            snapTarget = 0;
             phase = 'snap';
           } else {
             const pot = (TUNING.detentTorque / TWO_PI) * (1 - Math.cos(TWO_PI * pos));
             const energy = 0.5 * vel * vel + pot;
             if (energy < DETENT_BARRIER * 1.04) {
-              snapTarget = Math.max(0, Math.min(maxIdx, Math.round(pos)));
+              snapTarget = Math.round(pos);
               phase = 'snap';
             }
           }
@@ -1021,7 +1158,7 @@
 
           if (!seatClickFired && Math.abs(pos - snapTarget) < 0.085 && Math.abs(vel) < 3.2) {
             seatClickFired = true;
-            shouldFireSeatIdx = snapTarget;
+            shouldFireSeatVirtual = snapTarget;
           }
 
           if (Math.abs(pos - snapTarget) < 0.002 && Math.abs(vel) < 0.02) {
@@ -1030,7 +1167,7 @@
             phase = 'idle';
             if (!seatClickFired) {
               seatClickFired = true;
-              shouldFireSeatIdx = snapTarget;
+              shouldFireSeatVirtual = snapTarget;
             }
             break;
           }
@@ -1039,9 +1176,10 @@
 
       renderFrame(pos, true);
 
-      if (shouldFireSeatIdx !== null) {
-        lastTickIdx = shouldFireSeatIdx;
-        triggerSeatClick(shouldFireSeatIdx);
+      if (shouldFireSeatVirtual !== null) {
+        lastTickVirtual = shouldFireSeatVirtual;
+        const cardPoolIdx = looping ? mod(shouldFireSeatVirtual, CENTER_POOL_SIZE) : 0;
+        triggerSeatClick(cardPoolIdx);
       }
 
       if (phase === 'coast' || phase === 'snap') {
@@ -1055,21 +1193,24 @@
   }
 
   function snapImmediate(explicitIdx = null) {
-    if (!listEl || slotEls.length === 0) return;
+    const count = currentItems.length;
+    if (!listEl || count === 0 || slotEls.length === 0) return;
     stopPhysics();
     clearWheelTimer();
     clearClickAnims();
-    const maxIdx = Math.max(0, slotEls.length - 1);
+
+    const looping = count > 1;
     const hasExplicit = typeof explicitIdx === 'number' && Number.isFinite(explicitIdx);
-    const targetIdx = hasExplicit
-      ? Math.max(0, Math.min(maxIdx, Math.round(explicitIdx)))
-      : Math.max(0, Math.min(maxIdx, Math.round(pos)));
+    const targetIdx = looping
+      ? mod(hasExplicit ? Math.round(explicitIdx) : Math.round(pos), count)
+      : 0;
+
     pos = targetIdx;
     vel = 0;
     snapTarget = targetIdx;
     phase = 'idle';
     seatClickFired = true;
-    lastTickIdx = targetIdx;
+    lastTickVirtual = targetIdx;
     renderFrame(pos, false);
   }
 
@@ -1090,84 +1231,86 @@
     clearClickAnims();
 
     currentItems = Array.isArray(items) ? items : [];
-    const maxIdx = Math.max(0, currentItems.length - 1);
+    const count = currentItems.length;
+    const maxIdx = Math.max(0, count - 1);
     activeItemIdx = Math.max(0, Math.min(maxIdx, Number(activeIdx) || 0));
     const startIdx = (typeof initialIdx === 'number' && Number.isFinite(initialIdx))
-      ? Math.max(0, Math.min(maxIdx, Math.round(initialIdx)))
+      ? (count > 1 ? mod(Math.round(initialIdx), count) : 0)
       : activeItemIdx;
 
     listEl.innerHTML = '';
     if (centerRailEl) centerRailEl.innerHTML = '';
 
     slotEls = [];
-    centerCardEls = [];
-    centerCardInnerEls = [];
+    slotInnerEls = [];
+    slotBoundItem = [];
     slotPointerNone = [];
     slotHidden = [];
     slotBgOp = [];
+
+    centerCardEls = [];
+    centerCardInnerEls = [];
+    cardBoundItem = [];
     cardHidden = [];
 
-    const slotFrag = document.createDocumentFragment();
-    const railFrag = document.createDocumentFragment();
+    if (count > 0) {
+      const looping = count > 1;
+      const slotPoolCount = looping ? SLOT_POOL_SIZE : 1;
+      const centerPoolCount = looping ? CENTER_POOL_SIZE : 1;
 
-    currentItems.forEach((item, idx) => {
-      const isSelected = Boolean(item && (item.isSelected !== undefined ? item.isSelected : idx === activeItemIdx));
-      const label = (item && typeof item.label === 'string') ? item.label : String(idx + 1);
-      const slotMetaHtml = (item && typeof item.slotMetaHtml === 'string') ? item.slotMetaHtml : '';
-      const centerMetaHtml = (item && typeof item.centerMetaHtml === 'string') ? item.centerMetaHtml : '';
+      const slotFrag = document.createDocumentFragment();
+      for (let p = 0; p < slotPoolCount; p++) {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'oled-spinner-slot';
+        btn.setAttribute('role', 'option');
+        btn.setAttribute('aria-selected', 'false');
 
-      const btn = document.createElement('button');
-      btn.type = 'button';
-      btn.className = `oled-spinner-slot${isSelected ? ' is-selected' : ''}`;
-      btn.setAttribute('role', 'option');
-      btn.setAttribute('aria-selected', String(isSelected));
-      btn.dataset.spinnerIdx = String(idx);
+        const inner = document.createElement('span');
+        inner.className = 'oled-spinner-slot-inner';
+        btn.appendChild(inner);
 
-      const inner = document.createElement('span');
-      inner.className = 'oled-spinner-slot-inner';
-      inner.innerHTML =
-        `<span class="oled-spinner-name">${escapeHtml(label)}</span>` +
-        `<span class="oled-spinner-meta">${slotMetaHtml}</span>`;
-      btn.appendChild(inner);
-
-      btn.addEventListener('click', (e) => {
-        if (Date.now() < suppressClickUntil) {
-          e.preventDefault();
+        btn.addEventListener('click', (e) => {
+          if (Date.now() < suppressClickUntil) {
+            e.preventDefault();
+            e.stopPropagation();
+            return;
+          }
           e.stopPropagation();
-          return;
-        }
-        e.stopPropagation();
-        commitSelection(idx);
-      });
+          const idx = Number(btn.dataset.spinnerIdx);
+          if (Number.isInteger(idx) && idx >= 0 && idx < currentItems.length) {
+            commitSelection(idx);
+          }
+        });
 
-      slotEls.push(btn);
-      slotPointerNone.push(null);
-      slotHidden.push(null);
-      slotBgOp.push(null);
-      slotFrag.appendChild(btn);
+        slotEls.push(btn);
+        slotInnerEls.push(inner);
+        slotBoundItem.push(-1);
+        slotPointerNone.push(null);
+        slotHidden.push(null);
+        slotBgOp.push(null);
+        slotFrag.appendChild(btn);
+      }
+      listEl.appendChild(slotFrag);
 
       if (centerRailEl) {
-        const card = document.createElement('div');
-        card.className = 'os-center-card';
-        card.dataset.spinnerIdx = String(idx);
+        const railFrag = document.createDocumentFragment();
+        for (let p = 0; p < centerPoolCount; p++) {
+          const card = document.createElement('div');
+          card.className = 'os-center-card';
 
-        const cardInner = document.createElement('div');
-        cardInner.className = 'os-center-card-inner';
-        cardInner.innerHTML =
-          `<span class="os-center-name">${escapeHtml(label)}</span>` +
-          `<span class="os-center-meta">${centerMetaHtml}</span>`;
-        card.appendChild(cardInner);
+          const cardInner = document.createElement('div');
+          cardInner.className = 'os-center-card-inner';
+          card.appendChild(cardInner);
 
-        centerCardEls.push(card);
-        centerCardInnerEls.push(cardInner);
-        cardHidden.push(null);
-        railFrag.appendChild(card);
+          centerCardEls.push(card);
+          centerCardInnerEls.push(cardInner);
+          cardBoundItem.push(-1);
+          cardHidden.push(null);
+          railFrag.appendChild(card);
+        }
+        centerRailEl.appendChild(railFrag);
       }
-    });
-
-    listEl.appendChild(slotFrag);
-    if (centerRailEl) {
-      centerRailEl.appendChild(railFrag);
     }
 
     syncStageMetrics();
@@ -1176,7 +1319,7 @@
     snapTarget = startIdx;
     phase = 'idle';
     seatClickFired = true;
-    lastTickIdx = startIdx;
+    lastTickVirtual = startIdx;
     renderFrame(pos, false);
   }
 
@@ -1233,16 +1376,16 @@
     }, { passive: false });
 
     listEl.addEventListener('wheel', (e) => {
-      if (!isOpen() || slotEls.length === 0) return;
+      if (!isOpen() || currentItems.length === 0) return;
       if (e.cancelable) e.preventDefault();
       clearCenterHold();
       clearWheelTimer();
       stopPhysics();
 
-      const maxIdx = Math.max(0, slotEls.length - 1);
-      const curLinear = invertDragDetent(pos, maxIdx);
+      const looping = isLooping();
+      const curLinear = invertDragDetent(pos, looping);
       const nextLinear = curLinear + e.deltaY / (TUNING.dragPxPerSlot * 1.35);
-      pos = mapDragDetent(nextLinear, maxIdx);
+      pos = mapDragDetent(nextLinear, looping);
       vel = 0;
       phase = 'idle';
       seatClickFired = false;
@@ -1250,9 +1393,8 @@
 
       wheelSnapTimer = setTimeout(() => {
         wheelSnapTimer = null;
-        if (!isOpen() || activeDragging || slotEls.length === 0) return;
-        const mIdx = Math.max(0, slotEls.length - 1);
-        snapTarget = Math.max(0, Math.min(mIdx, Math.round(pos)));
+        if (!isOpen() || activeDragging || currentItems.length === 0) return;
+        snapTarget = isLooping() ? Math.round(pos) : 0;
         vel = 0;
         phase = 'snap';
         seatClickFired = false;
@@ -1270,13 +1412,13 @@
       stopPhysics();
       vel = 0;
 
-      const maxIdx = Math.max(0, slotEls.length - 1);
+      const looping = isLooping();
       const now = performance.now();
       activePtrId = e.pointerId;
       activeDragging = true;
       startX = e.clientX;
       startY = e.clientY;
-      startLinearPos = invertDragDetent(pos, maxIdx);
+      startLinearPos = invertDragDetent(pos, looping);
       pointerMoved = false;
       holdFired = false;
       dragSamples = [{ y: e.clientY, t: now }];
@@ -1336,9 +1478,9 @@
         seatClickFired = false;
       }
 
-      const maxIdx = Math.max(0, slotEls.length - 1);
+      const looping = isLooping();
       const linearPos = startLinearPos - (dy / TUNING.dragPxPerSlot);
-      pos = mapDragDetent(linearPos, maxIdx);
+      pos = mapDragDetent(linearPos, looping);
 
       const now = performance.now();
       dragSamples.push({ y: e.clientY, t: now });
@@ -1389,9 +1531,9 @@
       }
 
       suppressClickUntil = Date.now() + 300;
-      if (!isOpen() || slotEls.length === 0) return;
+      if (!isOpen() || currentItems.length === 0) return;
 
-      const maxIdx = Math.max(0, slotEls.length - 1);
+      const looping = isLooping();
       const now = performance.now();
       let velSlotsPerSec = 0;
 
@@ -1417,18 +1559,23 @@
 
       vel = velSlotsPerSec;
       seatClickFired = false;
-      const pot0 = (TUNING.detentTorque / TWO_PI) * (1 - Math.cos(TWO_PI * pos));
-      const energy0 = 0.5 * vel * vel + pot0;
 
-      if (energy0 > DETENT_BARRIER * 1.38 && pos >= 0 && pos <= maxIdx) {
-        phase = 'coast';
-      } else {
+      if (!looping) {
         phase = 'snap';
-        if (Math.abs(vel) > 1.35) {
-          const stepped = vel > 0 ? Math.floor(pos) + 1 : Math.ceil(pos) - 1;
-          snapTarget = Math.max(0, Math.min(maxIdx, stepped));
+        snapTarget = 0;
+      } else {
+        const pot0 = (TUNING.detentTorque / TWO_PI) * (1 - Math.cos(TWO_PI * pos));
+        const energy0 = 0.5 * vel * vel + pot0;
+
+        if (energy0 > DETENT_BARRIER * 1.38) {
+          phase = 'coast';
         } else {
-          snapTarget = Math.max(0, Math.min(maxIdx, Math.round(pos)));
+          phase = 'snap';
+          if (Math.abs(vel) > 1.35) {
+            snapTarget = vel > 0 ? Math.floor(pos) + 1 : Math.ceil(pos) - 1;
+          } else {
+            snapTarget = Math.round(pos);
+          }
         }
       }
       startPhysicsLoop();

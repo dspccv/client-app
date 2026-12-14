@@ -1029,10 +1029,11 @@
     }
   }
 
-  function buildPersonaPickerSlotMetaHtml(p) {
+  function buildPersonaPickerMetaHtml(p) {
     const explicitModelId = getPersonaLockedModelId(p);
-    const effectiveModelId = explicitModelId || state.modelId || '';
-    const llmSvg = getLlmVendorIcon(effectiveModelId);
+    const llmBadgeHtml = explicitModelId
+      ? `<span class="os-ico os-ico-vendor" aria-hidden="true">${getLlmVendorIcon(explicitModelId)}</span>`
+      : '<span class="os-meta-auto" aria-hidden="true">AUTO</span>';
 
     const linkedVoiceKey = (
       p &&
@@ -1042,61 +1043,40 @@
       state.voicePresets[p.linkedVoice.trim()]
     ) ? p.linkedVoice.trim() : '';
 
-    let voiceMetaHtml = '';
+    const linkIconHtml = linkedVoiceKey
+      ? `<span class="os-ico os-ico-link" aria-hidden="true">${ICONS.linkChain}</span>`
+      : '<span class="os-ico os-ico-link is-empty" aria-hidden="true"></span>';
+
+    let voiceBadgeHtml = '<span class="os-meta-auto" aria-hidden="true">AUTO</span>';
     if (linkedVoiceKey) {
       const vp = state.voicePresets[linkedVoiceKey];
       const effectiveTtsId = inferPresetTtsId(vp, state.ttsId);
       const ttsSvg = getTtsVendorIcon(effectiveTtsId);
-      voiceMetaHtml =
-        `<span class="os-ico os-ico-link" aria-hidden="true">${ICONS.linkChain}</span>` +
-        `<span class="os-ico os-ico-wave" aria-hidden="true">${ICONS.voiceWaveSmall}</span>` +
-        `<span class="os-ico os-ico-vendor" aria-hidden="true">${ttsSvg}</span>`;
+      voiceBadgeHtml = `<span class="os-ico os-ico-vendor" aria-hidden="true">${ttsSvg}</span>`;
     }
 
     return (
       `<span class="os-ico os-ico-persona" aria-hidden="true">${ICONS.personaSmall}</span>` +
-      `<span class="os-ico os-ico-vendor${explicitModelId ? '' : ' is-inherited'}" aria-hidden="true">${llmSvg}</span>` +
-      voiceMetaHtml
-    );
-  }
-
-  function buildPersonaPickerCenterMetaHtml(p) {
-    const explicitModelId = getPersonaLockedModelId(p);
-    const effectiveModelId = explicitModelId || state.modelId || '';
-    const llmSvg = getLlmVendorIcon(effectiveModelId);
-
-    const linkedVoiceKey = (
-      p &&
-      typeof p.linkedVoice === 'string' &&
-      p.linkedVoice.trim() &&
-      state.voicePresets &&
-      state.voicePresets[p.linkedVoice.trim()]
-    ) ? p.linkedVoice.trim() : '';
-
-    let ttsIconHtml = '';
-    if (linkedVoiceKey) {
-      const vp = state.voicePresets[linkedVoiceKey];
-      const effectiveTtsId = inferPresetTtsId(vp, state.ttsId);
-      const ttsSvg = getTtsVendorIcon(effectiveTtsId);
-      ttsIconHtml = `<span class="os-ico os-ico-vendor" aria-hidden="true">${ttsSvg}</span>`;
-    }
-
-    return (
-      `<span class="os-ico os-ico-vendor${explicitModelId ? '' : ' is-inherited'}" aria-hidden="true">${llmSvg}</span>` +
-      ttsIconHtml
+      llmBadgeHtml +
+      linkIconHtml +
+      `<span class="os-ico os-ico-wave" aria-hidden="true">${ICONS.voiceWaveSmall}</span>` +
+      voiceBadgeHtml
     );
   }
 
   function buildPersonaSpinnerConfig() {
     const list = Array.isArray(state.personas) ? state.personas : [];
     const activeIdx = Math.max(0, Math.min(Math.max(0, list.length - 1), Number(state.activePersonaIndex) || 0));
-    const items = list.map((p, idx) => ({
-      id: (p && p.id) || String(idx),
-      label: getPersonaDisplayName(idx),
-      isSelected: idx === activeIdx,
-      slotMetaHtml: buildPersonaPickerSlotMetaHtml(p),
-      centerMetaHtml: buildPersonaPickerCenterMetaHtml(p)
-    }));
+    const items = list.map((p, idx) => {
+      const metaHtml = buildPersonaPickerMetaHtml(p);
+      return {
+        id: (p && p.id) || String(idx),
+        label: getPersonaDisplayName(idx),
+        isSelected: idx === activeIdx,
+        slotMetaHtml: metaHtml,
+        centerMetaHtml: metaHtml
+      };
+    });
 
     return {
       id: 'persona',
