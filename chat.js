@@ -512,9 +512,10 @@
     });
 
     if (matched && state.modelId === modelId) {
+      const prevThinking = state.thinking;
       coerceThinkingForModel(matched);
       if (APP.ui) APP.ui.syncHeader();
-      persistSettings();
+      if (state.thinking !== prevThinking) persistSettings();
     }
     bus.emit('models:updated');
   }
@@ -891,15 +892,14 @@
           const desiredId = activeEpNow.lockedModel || state.modelId;
           const existing = normalizedModels.find((m) => m.id === desiredId);
           if (existing) {
-            applySelectedModel(existing, true);
+            applySelectedModel(existing, false);
             if (activeEpNow.lockedReasoning) {
               state.thinking = activeEpNow.lockedReasoning;
               coerceThinkingForModel(existing);
               if (APP.ui) APP.ui.syncHeader();
-              persistSettings();
             }
           } else if (!activeEpNow.lockedModel) {
-            applySelectedModel(normalizedModels[0], true);
+            applySelectedModel(normalizedModels[0], false);
           }
         }
       }

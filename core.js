@@ -1845,6 +1845,7 @@
     if (dbPromise) return dbPromise;
     dbPromise = new Promise((resolve, reject) => {
       if (!window.indexedDB) {
+        dbPromise = null;
         reject(new Error('IndexedDB unavailable'));
         return;
       }
@@ -1867,35 +1868,76 @@
           db.createObjectStore('media', { keyPath: 'id' });
         }
       };
-      req.onsuccess = () => resolve(req.result);
-      req.onerror = () => reject(req.error || new Error('IndexedDB open error'));
+      req.onsuccess = () => {
+        const db = req.result;
+        db.onclose = () => {
+          dbPromise = null;
+        };
+        db.onversionchange = () => {
+          try { db.close(); } catch (_) {}
+          dbPromise = null;
+        };
+        resolve(db);
+      };
+      req.onerror = () => {
+        dbPromise = null;
+        reject(req.error || new Error('IndexedDB open error'));
+      };
+      req.onblocked = () => {
+        dbPromise = null;
+        reject(new Error('IndexedDB open blocked'));
+      };
     });
     return dbPromise;
   }
 
+  async function idbGetStrict(storeName, key) {
+    const db = await openDB();
+    return await new Promise((resolve, reject) => {
+      let settled = false;
+      const done = (fn, val) => {
+        if (settled) return;
+        settled = true;
+        fn(val);
+      };
+      const tx = db.transaction(storeName, 'readonly');
+      tx.onabort = () => done(reject, tx.error || new Error('IndexedDB transaction aborted'));
+      tx.onerror = () => done(reject, tx.error || new Error('IndexedDB transaction error'));
+      const req = tx.objectStore(storeName).get(key);
+      req.onsuccess = () => done(resolve, req.result);
+      req.onerror = () => done(reject, req.error || new Error('IndexedDB get error'));
+    });
+  }
+
   async function idbGet(storeName, key) {
     try {
-      const db = await openDB();
-      return await new Promise((resolve, reject) => {
-        const tx = db.transaction(storeName, 'readonly');
-        const req = tx.objectStore(storeName).get(key);
-        req.onsuccess = () => resolve(req.result);
-        req.onerror = () => reject(req.error);
-      });
+      return await idbGetStrict(storeName, key);
     } catch (_) {
       return undefined;
     }
   }
 
+  async function idbGetAllStrict(storeName) {
+    const db = await openDB();
+    return await new Promise((resolve, reject) => {
+      let settled = false;
+      const done = (fn, val) => {
+        if (settled) return;
+        settled = true;
+        fn(val);
+      };
+      const tx = db.transaction(storeName, 'readonly');
+      tx.onabort = () => done(reject, tx.error || new Error('IndexedDB transaction aborted'));
+      tx.onerror = () => done(reject, tx.error || new Error('IndexedDB transaction error'));
+      const req = tx.objectStore(storeName).getAll();
+      req.onsuccess = () => done(resolve, req.result || []);
+      req.onerror = () => done(reject, req.error || new Error('IndexedDB getAll error'));
+    });
+  }
+
   async function idbGetAll(storeName) {
     try {
-      const db = await openDB();
-      return await new Promise((resolve, reject) => {
-        const tx = db.transaction(storeName, 'readonly');
-        const req = tx.objectStore(storeName).getAll();
-        req.onsuccess = () => resolve(req.result || []);
-        req.onerror = () => reject(req.error);
-      });
+      return await idbGetAllStrict(storeName);
     } catch (_) {
       return [];
     }
@@ -1981,6 +2023,7 @@
      APPLICATION STATE
      ========================================================================= */
   const state = {
+    hydrated: false,
     chats: [],
     folders: [],
     nextOrder: -1,
@@ -2283,7 +2326,13 @@
   }
 
   function persistSettings(immediate = false) {
+    if (!state.hydrated) {
+      clearTimeout(persistSettingsTimer);
+      persistSettingsTimer = null;
+      return;
+    }
     const saveNow = () => {
+      if (!state.hydrated) return;
       idbPut('kv', { key: 'settings', value: buildSettingsSnapshot() });
     };
     if (immediate) {
@@ -2300,6 +2349,7 @@
   }
 
   function flushPendingPersistence() {
+    if (!state.hydrated) return;
     saveNavState();
     if (persistSettingsTimer) {
       persistSettings(true);
@@ -5136,7 +5186,7 @@
   APP.cfg = cfg;
   APP.media = media;
   APP.core = {
-    openDB, idbGet, idbGetAll, idbGetAllKeys, idbPut, idbDeleteMany, idbClear,
+    openDB, idbGet, idbGetStrict, idbGetAll, idbGetAllStrict, idbGetAllKeys, idbPut, idbDeleteMany, idbClear,
     buildSettingsSnapshot, persistSettings, readNavState, saveNavState, recordChatScrollPosition, flushPendingPersistence, sanitizeChatForDB, persistChat, sanitizeFolderForDB, persistFolders,
     pruneUsageLog24h, recordUsageEntry, normalizeResetTimestampMs, captureRateLimitHeaders,
     getTtsProfile, inferPresetTtsId, isElevenTtsTagsSupported, getTtsTagMode, ttsModelSupportsTagPack,

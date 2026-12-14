@@ -5,19 +5,37 @@
   const { chatFeed } = dom;
   const { TTS_MODELS, STT_MODELS, MORPH_MODES } = cfg;
   const {
-    idbGet, idbGetAll, persistSettings, readNavState, saveNavState,
+    idbGet, idbGetStrict, idbGetAll, idbGetAllStrict, persistSettings, readNavState, saveNavState,
     recordChatScrollPosition, flushPendingPersistence, persistChat,
     pruneUsageLog24h, normalizeResetTimestampMs,
     normalizeAiHistoryAccess, clampAutoBackupIntervalMin, clampAutoBackupMaxFiles,
     normalizePinMode, getPinDigitLength, normalizePinHash, isPinLockActive, syncPinLockCacheFlag,
     normalizeUserProfile, normalizePersona, getPersonaAiHistoryAccess, clampDspBipolar20, clampDspCompressorPercent, normalizeVoicePreset,
-    createNewChatObject, sortChatsPinnedFirst, setAudioSessionType
+    createNewChatObject, sortChatsPinnedFirst, setAudioSessionType, showToast
   } = core;
+
+  async function readStrictWithRetry(readFn, attempts = 3, delayMs = 140) {
+    let lastErr = null;
+    for (let i = 0; i < attempts; i++) {
+      try {
+        const value = await readFn();
+        return { ok: true, value };
+      } catch (err) {
+        lastErr = err;
+        if (i + 1 < attempts) {
+          await new Promise((resolve) => setTimeout(resolve, delayMs * (i + 1)));
+        }
+      }
+    }
+    return { ok: false, value: undefined, error: lastErr };
+  }
 
   /* =========================================================================
      ASYNC INITIALIZATION (HYDRATE INDEXEDDB -> MIGRATE MEDIA -> RENDER -> FETCH)
      ========================================================================= */
   async function hydrateFromIndexedDB() {
+    state.hydrated = false;
+
     // 1. Load per-model capability overrides & cached Gemini models (fast boot)
     const capsOvRec = await idbGet('kv', 'modelCapsOverrides');
     if (capsOvRec && capsOvRec.value && typeof capsOvRec.value === 'object') {
@@ -59,8 +77,14 @@
       state.elevenByokVoices = cachedElevenRec.value;
     }
 
-    // 2. Load settings
-    const settingsRec = await idbGet('kv', 'settings');
+    // 2. Load settings strictly (never treat transient IndexedDB errors as empty defaults)
+    const strictGet = typeof idbGetStrict === 'function' ? idbGetStrict : idbGet;
+    const strictGetAll = typeof idbGetAllStrict === 'function' ? idbGetAllStrict : idbGetAll;
+    const settingsRes = await readStrictWithRetry(() => strictGet('kv', 'settings'));
+    const settingsReadOk = Boolean(settingsRes && settingsRes.ok);
+    const settingsRec = settingsReadOk ? settingsRes.value : undefined;
+    let personasNeedsIdPersist = false;
+
     if (settingsRec && settingsRec.value) {
       const s = settingsRec.value;
       if (s.provider === 'openrouter' || s.provider === 'direct') state.provider = s.provider;
@@ -159,7 +183,6 @@
       // Migrate & hydrate dynamic personas (strip legacy ttsTags, inherit legacy aiHistoryAccess, validate linkedVoice, preserve stable IDs)
       const legacyHistoryAccess = normalizeAiHistoryAccess(s.aiHistoryAccess);
       const sanitizeLinkedVoice = (v) => (v && state.voicePresets && state.voicePresets[v] ? v : '');
-      let personasNeedsIdPersist = false;
       if (Array.isArray(s.personas) && s.personas.length > 0) {
         state.personas = s.personas.map((p, idx) => {
           const hasId = Boolean(p && typeof p.id === 'string' && p.id.trim());
@@ -193,9 +216,6 @@
       } else if (activePer) {
         state.personaDraft = normalizePersona(activePer, activePer.aiHistoryAccess);
       }
-      if (personasNeedsIdPersist) {
-        persistSettings(false);
-      }
       state.aiHistoryAccess = getPersonaAiHistoryAccess();
 
       if (s.modelId) {
@@ -211,29 +231,47 @@
         APP.chat.applySelectedModel(state.chatModels[0], false);
       }
 
+      // Restore active persona's locked endpoint / model / reasoning on cold start
+      if (
+        activePer &&
+        activePer.customModelEnabled &&
+        (activePer.customApiEnabled || activePer.selfHostEnabled) &&
+        APP.chat &&
+        typeof APP.chat.applyPersonaEndpoint === 'function'
+      ) {
+        APP.chat.applyPersonaEndpoint(activePer, { persist: false, skipFetch: true });
+      }
+
       if (s.activeChatId) state.activeChatId = s.activeChatId;
     } else {
       APP.chat.applySelectedModel(state.chatModels[0], false);
     }
 
-    // 3. Load folders & chats + prefer synchronous localStorage nav state for last active chat, scroll & expanded folders
+    // 3. Load folders & chats strictly + prefer synchronous localStorage nav state for last active chat, scroll & expanded folders
     const navState = readNavState();
     state.chatScrollPositions = navState.scrollByChatId || {};
     state.expandedFolderIds = new Set(
       Array.isArray(navState.expandedFolderIds) ? navState.expandedFolderIds : []
     );
 
-    const foldersRec = await idbGet('kv', 'folders');
+    const foldersRes = await readStrictWithRetry(() => strictGet('kv', 'folders'));
+    const foldersReadOk = Boolean(foldersRes && foldersRes.ok);
+    const foldersRec = foldersReadOk ? foldersRes.value : undefined;
     if (foldersRec && Array.isArray(foldersRec.value)) {
       state.folders = foldersRec.value;
     } else {
       state.folders = [];
     }
 
-    const savedChats = await idbGetAll('chats');
-    if (savedChats && savedChats.length > 0) {
+    const chatsRes = await readStrictWithRetry(() => strictGetAll('chats'));
+    const chatsReadOk = Boolean(chatsRes && chatsRes.ok);
+    const savedChats = chatsReadOk && Array.isArray(chatsRes.value) ? chatsRes.value : [];
+
+    const fullHydrationOk = settingsReadOk && foldersReadOk && chatsReadOk;
+
+    if (savedChats.length > 0) {
       state.chats = savedChats;
-      if (typeof core.normalizeFoldersTree === 'function') {
+      if (foldersReadOk && typeof core.normalizeFoldersTree === 'function') {
         core.normalizeFoldersTree();
       }
       sortChatsPinnedFirst();
@@ -242,8 +280,10 @@
       } else if (!state.chats.some((c) => c.id === state.activeChatId)) {
         state.activeChatId = state.chats[0].id;
       }
-      saveNavState();
-    } else {
+      if (fullHydrationOk) {
+        saveNavState();
+      }
+    } else if (fullHydrationOk) {
       if (typeof core.normalizeFoldersTree === 'function') {
         core.normalizeFoldersTree();
       }
@@ -252,14 +292,28 @@
       state.activeChatId = fresh.id;
       persistChat(fresh);
       saveNavState();
-      persistSettings(true);
+    } else {
+      // Read-only fallback chat in memory when IndexedDB failed — never persisted
+      const tempChat = createNewChatObject();
+      state.chats = [tempChat];
+      state.activeChatId = tempChat.id;
+    }
+
+    if (fullHydrationOk) {
+      state.hydrated = true;
+      if (personasNeedsIdPersist) {
+        persistSettings(false);
+      }
+      if (savedChats.length === 0) {
+        persistSettings(true);
+      }
     }
 
     // 3b. Index live media keys (keys-only IDB scan, zero RAM blobs) and migrate any legacy inline payloads
     if (APP.media && typeof APP.media.initIndex === 'function') {
       await APP.media.initIndex();
     }
-    if (APP.media && typeof APP.media.migrateLegacyChats === 'function') {
+    if (state.hydrated && APP.media && typeof APP.media.migrateLegacyChats === 'function') {
       await APP.media.migrateLegacyChats();
     }
 
@@ -298,26 +352,34 @@
     }
 
     APP.drawer.setLastFetchedOrKey(state.apiKeys.openrouter || '');
+    return { ok: fullHydrationOk, settingsReadOk, foldersReadOk, chatsReadOk };
   }
 
   async function initApp() {
     // Keep iOS AVAudioSession non-intrusive ('ambient') at startup so switching to the PWA never ducks background audio
     setAudioSessionType('ambient');
 
-    await hydrateFromIndexedDB();
+    const hydration = await hydrateFromIndexedDB();
 
-    const pinActive = isPinLockActive();
-    syncPinLockCacheFlag(state.pinMode, state.pinHash);
-    if (pinActive && APP.modal && typeof APP.modal.openPinUnlock === 'function') {
-      document.documentElement.classList.add('pin-locked');
-      await APP.modal.openPinUnlock({
-        digits: getPinDigitLength(state.pinMode),
-        expectedHash: state.pinHash,
-        allowCancel: false,
-        prompt: 'Enter PIN code'
-      });
+    if (hydration && hydration.settingsReadOk) {
+      const pinActive = isPinLockActive();
+      syncPinLockCacheFlag(state.pinMode, state.pinHash);
+      if (pinActive && APP.modal && typeof APP.modal.openPinUnlock === 'function') {
+        document.documentElement.classList.add('pin-locked');
+        await APP.modal.openPinUnlock({
+          digits: getPinDigitLength(state.pinMode),
+          expectedHash: state.pinHash,
+          allowCancel: false,
+          prompt: 'Enter PIN code'
+        });
+      } else {
+        document.documentElement.classList.remove('pin-locked');
+      }
     } else {
       document.documentElement.classList.remove('pin-locked');
+      if (typeof showToast === 'function') {
+        showToast('Storage read error — reload app (read-only)');
+      }
     }
 
     APP.ui.syncHeader();
@@ -337,7 +399,7 @@
     APP.tts.ensureValidVoice();
     APP.ui.syncAudioPanel();
 
-    // Fetch live Gemini text models, TTS voices & account balance on startup
+    // Fetch live text models, TTS voices & account balance on startup
     APP.chat.fetchModels(false);
     APP.chat.fetchBalance(false);
     APP.tts.fetchModels();
@@ -345,19 +407,21 @@
       APP.tts.fetchElevenVoices();
     }
 
-    if (APP.backup && typeof APP.backup.startScheduler === 'function') {
+    if (state.hydrated && APP.backup && typeof APP.backup.startScheduler === 'function') {
       APP.backup.startScheduler();
     }
 
     // Background sweep of any orphaned blobs left behind by prior interrupted sessions
-    setTimeout(() => {
-      if (APP.media && typeof APP.media.gcUnused === 'function') {
-        APP.media.gcUnused({ silent: true });
-      }
-    }, 2500);
+    if (state.hydrated) {
+      setTimeout(() => {
+        if (state.hydrated && APP.media && typeof APP.media.gcUnused === 'function') {
+          APP.media.gcUnused({ silent: true });
+        }
+      }, 2500);
+    }
 
     const handleBackgroundLifecycle = () => {
-      if (state.activeChatId && chatFeed) {
+      if (state.hydrated && state.activeChatId && chatFeed) {
         recordChatScrollPosition(state.activeChatId, chatFeed.scrollTop, true);
       }
       flushPendingPersistence();
@@ -392,7 +456,7 @@
       if (age > 15000 && (state.apiKeys.openrouter || '').trim()) {
         APP.chat.fetchBalance(false);
       }
-      if (APP.backup && typeof APP.backup.maybeRunAutoBackup === 'function') {
+      if (state.hydrated && APP.backup && typeof APP.backup.maybeRunAutoBackup === 'function') {
         APP.backup.maybeRunAutoBackup();
       }
     };
