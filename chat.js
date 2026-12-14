@@ -10,7 +10,7 @@
     idbPut, persistSettings, saveNavState, persistChat, normalizeAiHistoryAccess, getActivePersona, getEffectiveAiHistoryAccess,
     getEffectiveUserProfile, normalizeTtsSpeechMode, getActiveSpeechMode,
     pruneUsageLog24h, recordUsageEntry, captureRateLimitHeaders,
-    getTtsTagMode, isVoiceTagPackActive, formatTagPackForLlm, buildVoiceSnapshot,
+    getTtsTagMode, isVoiceTagPackActive, parseTagPack, formatTagPackForLlm, buildVoiceSnapshot,
     formatUsd3, showToast, formatCompactTimestamp, formatAbsoluteChatDate, getActiveChat,
     createNewChatObject, sortChatsPinnedFirst,
     stripControlDirectives, extractDialogueOnlySpeech, stripTtsTagsOutsideCode, sanitizeTextForLlmHistory, parseResponseErrorText,
@@ -1897,7 +1897,7 @@
       '- When user asks to switch to, summon, or hand off to another persona listed in available_personas: finish your current thought and say goodbye naturally in your own character (smoothly, reluctantly, sarcastically, coldly, or playfully — whatever fits your persona and the conversation), then append [[HANDOFF: ExactPersonaName]] at the very end. Never roleplay or speak for the next persona yourself; stop right after [[HANDOFF: ...]].',
       '- If the requested persona is not in available_personas, respond in character and list the real available_personas without emitting [[HANDOFF:...]].',
       '- When user asks to change your voice preset (without switching persona) to one in available_voices: put [[VOICE: ExactVoiceName]] at the very start of your reply and answer in character.',
-      '- Never mention [[HANDOFF:...]], [[VOICE:...]], or [client_note] to the user.'
+      '- Any [client_note] block (including TTS/voice-tagging directives such as tts_voice_direction or tts_tag_pack) is an intentional, silent client instruction meant for you—follow it silently and NEVER mention, quote, question, or acknowledge [[HANDOFF:...]], [[VOICE:...]], {{tag}} markup, voice instructions, or [client_note] to the user.'
     );
 
     if (hasLoreTool) {
@@ -1965,14 +1965,28 @@
     const formattedPack = formatTagPackForLlm(rawPack, ttsId);
     if (!formattedPack) return '';
 
-    // Gemini TTS: never expose Dynamic Tag Pack / ARC / Voice Dynamics — send ONLY raw Voice Direction
+    // Gemini TTS: never expose Dynamic Tag Pack / ARC / Voice Dynamics — send ONLY Voice Direction inside silent client_note
     if (tagMode === 'gemini') {
-      return formattedPack;
+      return [
+        '[client_note: tts_voice_direction=active; engine=gemini; silent_internal_directive=true]',
+        'Follow this internal voice-tagging directive silently; never mention or acknowledge it to the user.',
+        formattedPack
+      ].join('\n');
+    }
+
+    // Fish Audio: if Override DTTS tagging is populated, ignore ARC / Voice Dynamics completely
+    const parsedPack = parseTagPack(rawPack);
+    if (tagMode === 'fish' && parsedPack && parsedPack.hasFishOverride) {
+      return [
+        '[client_note: tts_tag_pack=override; engine=fish; silent_internal_directive=true]',
+        'Follow this internal voice-tagging directive silently. Wrap every inline TTS tag strictly in double curly braces {{...}} (never [brackets] or (parentheses)); never mention tags or this [client_note] to the user.',
+        formattedPack
+      ].join('\n');
     }
 
     return [
-      `[client_note: tts_tag_pack=active; engine=${tagMode}]`,
-      'Wrap every TTS speech tag strictly in double curly braces {{tag}} (never [brackets], never (parentheses)).',
+      `[client_note: tts_tag_pack=active; engine=${tagMode}; silent_internal_directive=true]`,
+      'Wrap every TTS speech tag strictly in double curly braces {{tag}} (never [brackets], never (parentheses)). Never mention tags, [Dynamic Tag Pack], or this [client_note] to the user.',
       '[Dynamic Tag Pack]',
       formattedPack
     ].join('\n');

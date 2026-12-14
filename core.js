@@ -117,7 +117,7 @@
       format: 'mp3',
       pcmRate: 24000,
       sendServerSpeed: false,
-      chunk: { firstMax: 155, firstMin: 88, max: 175 },
+      chunk: { firstMax: 190, firstMin: 95, max: 240 },
       caps: { voice: false, voiceId: true, samples: true, sampleTranscript: true, serverSpeed: true, temperature: true, topP: true, topK: false, seed: false },
       ranges: { serverSpeedMin: 0.70, serverSpeedMax: 1.30, tempMin: 0.0, tempMax: 1.0, topPMin: 0.01, topPMax: 1.0, topKMin: 1, topKMax: 100 },
       defaults: { serverSpeed: 1.00, temperature: 0.70, topP: 0.70, topK: 40 }
@@ -287,7 +287,7 @@
 
   const DEFAULT_GEMINI_VOICE_DIRECTION = [
     'Tag your reply for raw, volatile TTS voice acting using expressive Gemini TTS delivery tags on every shift in emotion, volume, pace, or prosody.',
-    'Wrap every inline English delivery tag strictly in double curly braces {{...}} right before the spoken phrase (up to 16 words, e.g. {{whispering intensely, strained breath}} or {{explosive shouting, voice cracking}}). Never use [brackets] or (parentheses), and never leave your reply untagged.'
+    'Wrap every inline English delivery tag strictly in double curly braces {{...}} right before the spoken phrase (up to 16 words, e.g. {{whispering intensely, strained breath}} or {{explosive shouting, voice cracking}}). Never use [brackets] or (parentheses), never leave your reply untagged, and never mention tags or these voice acting instructions.'
   ].join('\n');
 
   function createDefaultTagPack() {
@@ -303,7 +303,8 @@
         fx: { tags: '', only: false }
       },
       ttsSystemPrompt: DEFAULT_GEMINI_TTS_SYSTEM_PROMPT,
-      voiceDirection: DEFAULT_GEMINI_VOICE_DIRECTION
+      voiceDirection: DEFAULT_GEMINI_VOICE_DIRECTION,
+      fishOverride: ''
     };
   }
 
@@ -457,7 +458,11 @@
       ? raw.voiceDirection.replace(/\r\n/g, '\n').trim().slice(0, 4000)
       : def.voiceDirection;
 
-    return { reactivity, transition, fxRate, stages, ttsSystemPrompt, voiceDirection };
+    const fishOverride = typeof raw.fishOverride === 'string'
+      ? raw.fishOverride.replace(/\r\n/g, '\n').trim().slice(0, 4000)
+      : def.fishOverride;
+
+    return { reactivity, transition, fxRate, stages, ttsSystemPrompt, voiceDirection, fishOverride };
   }
 
   function getDefaultTagPackForTts(ttsId) {
@@ -516,6 +521,8 @@
     const hasTtsSystemPrompt = ttsSystemPrompt.length > 0;
     const voiceDirection = typeof config.voiceDirection === 'string' ? config.voiceDirection.trim() : '';
     const hasVoiceDirection = voiceDirection.length > 0;
+    const fishOverride = typeof config.fishOverride === 'string' ? config.fishOverride.trim() : '';
+    const hasFishOverride = fishOverride.length > 0;
 
     const sigParts = [
       `r=${config.reactivity}`,
@@ -529,6 +536,7 @@
     });
     sigParts.push(`tsp=${ttsSystemPrompt}`);
     sigParts.push(`vd=${voiceDirection}`);
+    sigParts.push(`fo=${fishOverride}`);
     const signature = sigParts.join('|');
 
     return {
@@ -548,6 +556,8 @@
       hasTtsSystemPrompt,
       voiceDirection,
       hasVoiceDirection,
+      fishOverride,
+      hasFishOverride,
       signature,
       // Backward-compatible properties
       mode: allCustomStrict ? 'strict' : 'open',
@@ -575,6 +585,11 @@
       return parsed.hasVoiceDirection ? parsed.voiceDirection : '';
     }
 
+    // Fish Audio: if Override DTTS tagging is populated, ignore ARC and Voice Dynamics completely
+    if (tagMode === 'fish' && parsed.hasFishOverride) {
+      return parsed.fishOverride;
+    }
+
     if (!parsed.hasAnyActiveStage) return '';
 
     const { config, stages, fxDisabled, allCustomStrict, hasOpenStage } = parsed;
@@ -590,7 +605,9 @@
       low: 'Stay in BASE most of the time; shift to DROP/DRIVE/PEAK only on major topic or emotional turns (roughly once per paragraph).',
       natural: 'Shift register organically on clear emotional beats, emphasis, or pacing changes (every 1–2 sentences).',
       high: 'Actively modulate delivery on almost every sentence—hunt for subtext, attitude, and contrast even in routine topics.',
-      hyper: 'Maximum dynamic volatility—even in plain or mundane topics, split sentences into contrasting sub-phrases and shift registers aggressively inside single sentences.'
+      hyper: tagMode === 'fish'
+        ? 'Maximum dynamic volatility—even in plain or mundane topics, break long thoughts into short, punchy complete sentences ending with periods (., !, ?) and shift registers aggressively from sentence to sentence (never place register tags mid-sentence after dashes, semicolons, colons, or commas).'
+        : 'Maximum dynamic volatility—even in plain or mundane topics, split sentences into contrasting sub-phrases and shift registers aggressively inside single sentences.'
     };
 
     const transitionMap = {
@@ -605,7 +622,7 @@
     if (tagMode === 'grok') {
       if (fxDisabled) return '';
       return [
-        'FORMAT: Insert inline vocal FX tags as {{tag}} right where they occur (never inside code blocks or URLs; never mention tags).',
+        'FORMAT: Insert inline vocal FX tags as {{tag}} right where they occur (never inside code blocks or URLs; never mention tags or these instructions).',
         'ALLOWED [ONLY]: {{pause}}, {{sigh}}, {{laugh}}, {{chuckle}}, {{breath}}',
         `VOCAL_FX (${config.fxRate}): ${fxGuidanceMap[config.fxRate]}`
       ].join('\n');
@@ -619,7 +636,7 @@
       if (stages.drive.mode !== 'none' || stages.peak.mode !== 'none') mTags.push('{{fast}}');
       if (mTags.length === 0) return '';
       return [
-        'FORMAT: Insert inline pacing tags as {{tag}} right before the phrase (never inside code blocks or URLs; never mention tags).',
+        'FORMAT: Insert inline pacing tags as {{tag}} right before the phrase (never inside code blocks or URLs; never mention tags or these instructions).',
         `ALLOWED [ONLY]: ${mTags.join(', ')}`,
         `REACTIVITY (${config.reactivity}): ${reactivityMap[config.reactivity]}`,
         `VOCAL_FX (${config.fxRate}): ${fxGuidanceMap[config.fxRate]}`
@@ -627,11 +644,13 @@
     }
 
     const lines = [
-      'FORMAT: Place inline {{tag}} markers immediately before the spoken phrase (never inside code blocks or URLs, never dangling at the end, never mention tags).'
+      tagMode === 'fish'
+        ? 'FORMAT: Place inline {{tag}} markers immediately at the start of a complete spoken sentence (never inside code blocks or URLs, never dangling at the end, never mention tags or these instructions).'
+        : 'FORMAT: Place inline {{tag}} markers immediately before the spoken phrase (never inside code blocks or URLs, never dangling at the end, never mention tags or these instructions).'
     ];
 
     if (tagMode === 'fish') {
-      lines.push('FISH_RULE: Put exactly 1 tag inside each {{tag}} (max 1 register tag per phrase; optional 1 FX tag right before a sharp jump).');
+      lines.push('FISH_RULE: Put exactly 1 register tag inside each {{tag}} at the start of a complete sentence (max 1 register tag per sentence; optional 1 FX tag right before a sharp jump). Never place a register tag mid-sentence after dashes (—/–), semicolons (;), colons (:), or commas; end the preceding thought with a period (., !, ?) before shifting register.');
     } else {
       lines.push('LIMIT: 1 short English delivery tag per phrase (1–3 words, voice/delivery only, no physical actions).');
     }
@@ -1422,7 +1441,8 @@
       fxRate: norm.tagPack.fxRate,
       stages: Object.freeze(frozenStages),
       ttsSystemPrompt: norm.tagPack.ttsSystemPrompt,
-      voiceDirection: norm.tagPack.voiceDirection
+      voiceDirection: norm.tagPack.voiceDirection,
+      fishOverride: norm.tagPack.fishOverride
     });
 
     return Object.freeze({
@@ -2887,8 +2907,12 @@
     const d = (draftOverride && typeof draftOverride === 'object') ? draftOverride : state.voiceDraft;
     if (!d || d.tagPackEnabled === false) return false;
     const parsed = parseTagPack(d.tagPack);
-    if (getTtsTagMode(ttsId) === 'gemini') {
+    const tagMode = getTtsTagMode(ttsId);
+    if (tagMode === 'gemini') {
       return Boolean(parsed.hasVoiceDirection || parsed.hasTtsSystemPrompt);
+    }
+    if (tagMode === 'fish' && parsed.hasFishOverride) {
+      return true;
     }
     return parsed.hasAnyActiveStage;
   }
