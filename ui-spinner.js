@@ -24,16 +24,20 @@
     maxStageH: 618,
     singleStageH: 146,
 
-    // Combination-lock drum physics
-    dragPxPerSlot: 76,
-    dragDetent: 0.50,     // 0..0.75: tactile valley hold & ridge snap under finger
-    maxVel: 11.2,         // soft-knee max velocity (slots/sec)
-    flickGain: 0.78,      // finger velocity multiplier before tanh compression
-    decay: 1.90,          // viscous drag during coast (1/sec)
-    detentTorque: 24.0,   // periodic magnetic ratchet torque during coast
-    springK: 285,         // magnetic detent seat spring stiffness
-    springC: 26.8,        // damping (zeta ~0.79 -> crisp tactile settle)
-    overscrollMax: 0.34   // single-item rubber-band cap (slots)
+    // Kinetic flywheel + magnetic detent physics
+    dragPxPerSlot: 64,
+    dragDetent: 0.28,     // subtle tactile valley notch under finger without stickiness
+    maxVel: 28.5,         // high-ceiling flywheel velocity (slots/sec)
+    flickGain: 1.22,      // responsive flick amplification before soft-knee compression
+    decay: 0.96,          // low-drag flywheel coast (1/sec)
+    detentTorque: 14.5,   // rhythmic magnetic ratchet torque during coast
+    springK: 320,         // crisp detent capture stiffness
+    springC: 21.8,        // underdamped (zeta ~0.61 -> tactile micro-overshoot settle)
+    overscrollMax: 0.42,  // single-item rubber-band cap (slots)
+
+    // 3D cylindrical barrel projection
+    cylinderRadius: 340,  // virtual drum radius (px) preserving center OLED clearance
+    perspective: 920      // 3D viewport perspective depth (px)
   };
 
   const STRIDE = TUNING.slotH + TUNING.gap;
@@ -128,6 +132,10 @@
       touch-action: none;
       padding: 0;
       display: block;
+      perspective: ${TUNING.perspective}px;
+      -webkit-perspective: ${TUNING.perspective}px;
+      perspective-origin: 50% 50%;
+      -webkit-perspective-origin: 50% 50%;
     }
 
     .oled-spinner-slot {
@@ -144,6 +152,7 @@
       display: block;
       text-align: left;
       touch-action: none;
+      transform-origin: 50% 50%;
       will-change: transform, opacity;
       -webkit-backface-visibility: hidden;
       backface-visibility: hidden;
@@ -981,7 +990,7 @@
     }
 
     try {
-      if (navigator.vibrate) navigator.vibrate(5);
+      if (navigator.vibrate) navigator.vibrate(3);
     } catch (_) {}
   }
 
@@ -1240,7 +1249,13 @@
 
       const sign = d >= 0 ? 1 : -1;
       const push = sign * EXTRA_SPREAD * smoothstep(0, 1.12, absD);
-      const y = d * STRIDE + push;
+      const arc = d * STRIDE + push;
+      const R = TUNING.cylinderRadius;
+      const angleRad = Math.max(-1.32, Math.min(1.32, arc / R));
+      const angleDeg = -angleRad * (180 / Math.PI);
+      const cosA = Math.cos(angleRad);
+      const y = Math.sin(angleRad) * R;
+      const z = (cosA - 1) * R;
 
       let opacity;
       if (absD <= 0.34) {
@@ -1248,15 +1263,15 @@
       } else if (absD < 0.86) {
         opacity = smoothstep(0.34, 0.86, absD);
       } else {
-        opacity = Math.max(0.38, 1 - (absD - 1) * 0.14);
+        opacity = Math.max(0.34, Math.pow(Math.max(0, cosA), 0.72));
         if (absD > 4.1) {
           opacity *= 1 - smoothstep(4.1, 4.65, absD);
         }
       }
 
       const scale = absD < 1
-        ? 1 + 0.052 * (1 - smoothstep(0, 1, absD))
-        : Math.max(0.90, 1 - (absD - 1) * 0.030);
+        ? 1 + 0.042 * (1 - smoothstep(0, 1, absD))
+        : Math.max(0.92, 1 - (absD - 1) * 0.018);
 
       const bgOp = smoothstep(0.54, 0.96, absD);
       const bgOpStr = bgOp <= 0.002 ? '0' : (bgOp >= 0.998 ? '1' : bgOp.toFixed(3));
@@ -1266,7 +1281,9 @@
       }
 
       const yStr = Math.abs(y - Math.round(y)) < 0.01 ? String(Math.round(y)) : y.toFixed(2);
-      slotEl.style.transform = `translate3d(0, ${yStr}px, 0) scale(${scale.toFixed(4)})`;
+      const zStr = Math.abs(z) < 0.05 ? '0' : z.toFixed(1);
+      const degStr = Math.abs(angleDeg) < 0.05 ? '0' : angleDeg.toFixed(2);
+      slotEl.style.transform = `translate3d(0, ${yStr}px, ${zStr}px) rotateX(${degStr}deg) scale(${scale.toFixed(4)})`;
       slotEl.style.opacity = opacity.toFixed(3);
 
       const wantNone = absD < 0.55 || opacity < 0.05;
@@ -1325,7 +1342,7 @@
 
       const dtTotal = Math.min(0.05, Math.max(0.001, (now - lastAnimTs) / 1000));
       lastAnimTs = now;
-      const subSteps = dtTotal > 0.018 ? 2 : 1;
+      const subSteps = Math.min(4, Math.max(2, Math.ceil(dtTotal / 0.008)));
       const dt = dtTotal / subSteps;
       let shouldFireSeatVirtual = null;
 
