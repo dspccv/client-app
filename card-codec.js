@@ -2,17 +2,17 @@
    card-codec.js — BOSSBUCKET Optical Passport v1.3 (Bottom-Dock Stealth PNG)
    - Geometry: 1280x1280 (80x80 JPEG 16x16 MCU aligned)
    - Top-Left Optical Spine (432x1056):
-       y=0..15    Top fiducials + 4-level stealth calibration strip
+       y=0..15    Top fiducials + 4-level neutral grayscale calibration strip
        y=16..47   8x8 3x-redundant Control Header (magic 0xBB 0xC3)
-       y=48..1039 2x2 Stealth Binary Luma [16, 108] + Y-Locked Ambient Chroma
+       y=48..1039 2x2 Pure Monochrome Stealth Binary Luma [16, 108] (zero chroma)
                   RS(255,207) -> 52 blocks -> 10,764 B net compressed (~45 KB text)
        y=1040..1055 Bottom fiducials + redundant calibration strip
    - Top-Right Main Cover (848x1056, x=432..1280):
-       Smart portrait/square framing with smooth ambient gradient backdrop
-   - Full-Width Bottom Dock (1280x224, y=1056..1280):
-       Left   (16..416,  1072..1264, 400x192): BOSSBUCKET identity & metadata plaque
-       Center (448..1056, 1072..1264, 608x192): Native Pill Background (zero-crop contain)
-       Right  (1072..1264, 1072..1264, 192x192): Native Avatar (zero-crop contain)
+       Smart portrait/square framing over pure #000000 OLED black
+   - Full-Width Bottom Dock (1280x224, y=1056..1280) on pure #000000 OLED black:
+       Left   (16..416,  1072..1264, 400x192): White print crop marks + centered bossbucket identity
+       Center (448..1056, 1072..1264, 608x192): Native Pill Background (zero-crop contain, #000000)
+       Right  (1072..1264, 1072..1264, 192x192): Native Avatar (zero-crop contain, #000000)
    - Backward-compatible decoder: reads v1.3 (0xC3), v1.2 (0xC2), v1.0 (0xC1)
      plus lossless `bbCk` PNG chunk + SillyTavern `ccv3` tEXt chunk.
    Zero external dependencies. Target: iOS Safari Standalone 16.4+ / PWA.
@@ -1022,130 +1022,44 @@
     ctx.closePath();
   }
 
-  // Extract smooth top/bottom/mid RGB stops from an image to render a silky, non-blocky backdrop
-  function sampleEdgeColors(img) {
-    try {
-      const c = document.createElement('canvas');
-      c.width = 8;
-      c.height = 8;
-      const g = c.getContext('2d', { willReadFrequently: true });
-      g.imageSmoothingEnabled = true;
-      drawCoverFit(g, img, 0, 0, 8, 8);
-      const px = g.getImageData(0, 0, 8, 8).data;
-      const avgBand = (rowStart, rowEnd) => {
-        let r = 0, gr = 0, b = 0, n = 0;
-        for (let y = rowStart; y < rowEnd; y++) {
-          for (let x = 0; x < 8; x++) {
-            const p = (y * 8 + x) * 4;
-            r += px[p];
-            gr += px[p + 1];
-            b += px[p + 2];
-            n++;
-          }
-        }
-        return [
-          Math.round((r / n) * 0.30),
-          Math.round((gr / n) * 0.30),
-          Math.round((b / n) * 0.30)
-        ];
-      };
-      return {
-        top: avgBand(0, 2),
-        mid: avgBand(2, 6),
-        bot: avgBand(6, 8)
-      };
-    } catch (_) {
-      return { top: [12, 14, 18], mid: [9, 10, 14], bot: [12, 14, 18] };
-    }
-  }
+  const APP_VERSION_BADGE = 'v 1.10';
 
-  // Smooth non-blocky cover renderer for 848x1056 (aspect ~4:5):
-  // Portraits (<= 0.90) fill edge-to-edge; square/wide art fits cleanly over a silky ambient gradient.
+  // Pure OLED #000000 cover renderer for 848x1056 (~4:5):
+  // Portraits (<= 0.90) fill edge-to-edge; square/wide art fits cleanly (contain) on #000000.
   function drawCoverSmart(ctx, img, dx, dy, dw, dh) {
     const sw = img.naturalWidth || img.width;
     const sh = img.naturalHeight || img.height;
     if (!sw || !sh) return;
+    ctx.fillStyle = '#000000';
+    ctx.fillRect(dx, dy, dw, dh);
     const srcRatio = sw / sh;
     if (srcRatio <= 0.90) {
       drawCoverFit(ctx, img, dx, dy, dw, dh);
       return;
     }
-
-    const tones = sampleEdgeColors(img);
-    const grad = ctx.createLinearGradient(dx, dy, dx, dy + dh);
-    grad.addColorStop(0, `rgb(${tones.top[0]},${tones.top[1]},${tones.top[2]})`);
-    grad.addColorStop(0.5, `rgb(${tones.mid[0]},${tones.mid[1]},${tones.mid[2]})`);
-    grad.addColorStop(1, `rgb(${tones.bot[0]},${tones.bot[1]},${tones.bot[2]})`);
-    ctx.fillStyle = grad;
-    ctx.fillRect(dx, dy, dw, dh);
-
     const rect = computeContainRect(img, dw, dh);
     ctx.drawImage(img, 0, 0, sw, sh, dx + rect[0], dy + rect[1], rect[2], rect[3]);
   }
 
-  function sampleCoverAmbientChroma(coverImg) {
-    if (!coverImg) return null;
-    try {
-      const mw = 16;
-      const mh = 48;
-      const tmp = document.createElement('canvas');
-      tmp.width = mw;
-      tmp.height = mh;
-      const tctx = tmp.getContext('2d', { willReadFrequently: true });
-      tctx.imageSmoothingEnabled = true;
-      drawCoverFit(tctx, coverImg, 0, 0, mw, mh);
-      const px = tctx.getImageData(0, 0, mw, mh).data;
-
-      const cbGrid = new Float32Array(mw * mh);
-      const crGrid = new Float32Array(mw * mh);
-      let avgCb = 0;
-      let avgCr = 0;
-      for (let i = 0; i < mw * mh; i++) {
-        const r = px[i * 4];
-        const g = px[i * 4 + 1];
-        const b = px[i * 4 + 2];
-        cbGrid[i] = (-0.168736 * r - 0.331264 * g + 0.5 * b) * 0.38;
-        crGrid[i] = (0.5 * r - 0.418688 * g - 0.081312 * b) * 0.38;
-        avgCb += cbGrid[i];
-        avgCr += crGrid[i];
-      }
-      avgCb /= (mw * mh);
-      avgCr /= (mw * mh);
-
-      return { mw, mh, cbGrid, crGrid, avgCb, avgCr };
-    } catch (_) {
-      return null;
-    }
-  }
-
-  function yCbCrToRgbClamped(y, cb, cr) {
-    const maxChromaScale = Math.min(1.0, Math.max(0.0, (y - 6) / 40.0));
-    const cbs = Math.max(-22, Math.min(22, cb)) * maxChromaScale;
-    const crs = Math.max(-22, Math.min(22, cr)) * maxChromaScale;
-    const r = Math.max(0, Math.min(255, Math.round(y + 1.402 * crs)));
-    const g = Math.max(0, Math.min(255, Math.round(y - 0.344136 * cbs - 0.714136 * crs)));
-    const b = Math.max(0, Math.min(255, Math.round(y + 1.772 * cbs)));
-    return [r, g, b];
-  }
-
-  function drawFiducial(ctx, x, y, avgCb, avgCr) {
-    const hi = yCbCrToRgbClamped(LAYOUT.STEALTH_LEVELS[1], avgCb || 0, avgCr || 0);
-    const lo = yCbCrToRgbClamped(LAYOUT.STEALTH_LEVELS[0], avgCb || 0, avgCr || 0);
-    ctx.fillStyle = `rgb(${hi[0]},${hi[1]},${hi[2]})`;
+  function drawFiducial(ctx, x, y) {
+    const hi = LAYOUT.STEALTH_LEVELS[1];
+    const lo = LAYOUT.STEALTH_LEVELS[0];
+    const hiCss = `rgb(${hi},${hi},${hi})`;
+    const loCss = `rgb(${lo},${lo},${lo})`;
+    ctx.fillStyle = hiCss;
     ctx.fillRect(x, y, 16, 16);
-    ctx.fillStyle = `rgb(${lo[0]},${lo[1]},${lo[2]})`;
+    ctx.fillStyle = loCss;
     ctx.fillRect(x + 2, y + 2, 12, 12);
-    ctx.fillStyle = `rgb(${hi[0]},${hi[1]},${hi[2]})`;
+    ctx.fillStyle = hiCss;
     ctx.fillRect(x + 5, y + 5, 6, 6);
   }
 
-  function drawCalibrationStrip(ctx, y, h, avgCb, avgCr) {
-    ctx.fillStyle = '#090A0D';
+  function drawCalibrationStrip(ctx, y, h) {
+    ctx.fillStyle = '#000000';
     ctx.fillRect(LAYOUT.CALIB_X0 - 8, y, LAYOUT.CALIB_PATCH_W * 4 + 16, h);
     for (let i = 0; i < 4; i++) {
       const lv = LAYOUT.STEALTH_CALIB_4[i];
-      const rgb = yCbCrToRgbClamped(lv, (avgCb || 0) * 0.6, (avgCr || 0) * 0.6);
-      ctx.fillStyle = `rgb(${rgb[0]},${rgb[1]},${rgb[2]})`;
+      ctx.fillStyle = `rgb(${lv},${lv},${lv})`;
       ctx.fillRect(LAYOUT.CALIB_X0 + i * LAYOUT.CALIB_PATCH_W, y, LAYOUT.CALIB_PATCH_W, h);
     }
   }
@@ -1170,14 +1084,14 @@
     return rep;
   }
 
-  function drawHeaderBand(ctx, headerRep27, avgCb, avgCr) {
+  function drawHeaderBand(ctx, headerRep27) {
     const cell = LAYOUT.HEADER_CELL;
     const cols = LAYOUT.HEADER_COLS;
     const y0 = LAYOUT.HEADER_Y;
-    const hi = yCbCrToRgbClamped(LAYOUT.STEALTH_LEVELS[1], avgCb || 0, avgCr || 0);
-    const lo = yCbCrToRgbClamped(LAYOUT.STEALTH_LEVELS[0], avgCb || 0, avgCr || 0);
-    const hiCss = `rgb(${hi[0]},${hi[1]},${hi[2]})`;
-    const loCss = `rgb(${lo[0]},${lo[1]},${lo[2]})`;
+    const hi = LAYOUT.STEALTH_LEVELS[1];
+    const lo = LAYOUT.STEALTH_LEVELS[0];
+    const hiCss = `rgb(${hi},${hi},${hi})`;
+    const loCss = `rgb(${lo},${lo},${lo})`;
 
     for (let bitIdx = 0; bitIdx < 216; bitIdx++) {
       const byteVal = headerRep27[bitIdx >> 3];
@@ -1189,7 +1103,8 @@
     }
   }
 
-  function encodeRsBlocksToMatrix(ctx, compressedBytes, ambient) {
+  // Pure neutral monochrome 2x2 matrix (Cb = 0, Cr = 0 -> zero color blotches under JPEG 4:2:0)
+  function encodeRsBlocksToMatrix(ctx, compressedBytes) {
     const geom = getDataGeometry('v3');
     const totalRawBytes = new Uint8Array(geom.rawBytes);
 
@@ -1221,17 +1136,10 @@
     const offset = LAYOUT.INTERLEAVE_OFFSET;
     const numCells = geom.numCells;
     const cols = geom.cols;
-    const rows = geom.rows;
     const cell = geom.cell; // 2
     const rowStridePx = LAYOUT.SPINE_W * 4;
     const lv0 = LAYOUT.STEALTH_LEVELS[0];
     const lv1 = LAYOUT.STEALTH_LEVELS[1];
-
-    const hasAmb = Boolean(ambient && ambient.cbGrid && ambient.crGrid);
-    const mw = hasAmb ? ambient.mw : 1;
-    const mh = hasAmb ? ambient.mh : 1;
-    const cbGrid = hasAmb ? ambient.cbGrid : null;
-    const crGrid = hasAmb ? ambient.crGrid : null;
 
     let symIdx = 0;
     for (let bi = 0; bi < totalRawBytes.length; bi++) {
@@ -1243,43 +1151,14 @@
         const r = Math.floor(cellIdx / cols);
         const c = cellIdx % cols;
 
-        let rr = yLv;
-        let gg = yLv;
-        let bb = yLv;
-        if (hasAmb) {
-          const fx = (c / cols) * (mw - 1);
-          const fy = (r / rows) * (mh - 1);
-          const x0 = Math.floor(fx);
-          const y0 = Math.floor(fy);
-          const x1 = Math.min(mw - 1, x0 + 1);
-          const y1 = Math.min(mh - 1, y0 + 1);
-          const tx = fx - x0;
-          const ty = fy - y0;
-
-          const i00 = y0 * mw + x0;
-          const i10 = y0 * mw + x1;
-          const i01 = y1 * mw + x0;
-          const i11 = y1 * mw + x1;
-
-          const cb = (cbGrid[i00] * (1 - tx) + cbGrid[i10] * tx) * (1 - ty) +
-                     (cbGrid[i01] * (1 - tx) + cbGrid[i11] * tx) * ty;
-          const cr = (crGrid[i00] * (1 - tx) + crGrid[i10] * tx) * (1 - ty) +
-                     (crGrid[i01] * (1 - tx) + crGrid[i11] * tx) * ty;
-
-          const rgb = yCbCrToRgbClamped(yLv, cb, cr);
-          rr = rgb[0];
-          gg = rgb[1];
-          bb = rgb[2];
-        }
-
         const px0 = c * cell;
         const py0 = r * cell;
         for (let dy = 0; dy < cell; dy++) {
           let p = (py0 + dy) * rowStridePx + px0 * 4;
           for (let dx = 0; dx < cell; dx++) {
-            buf[p] = rr;
-            buf[p + 1] = gg;
-            buf[p + 2] = bb;
+            buf[p] = yLv;
+            buf[p + 1] = yLv;
+            buf[p + 2] = yLv;
             buf[p + 3] = 255;
             p += 4;
           }
@@ -1295,23 +1174,19 @@
     const x = LAYOUT.COVER_X;
     const w = LAYOUT.COVER_W;
     const h = LAYOUT.COVER_H;
-    const grad = ctx.createLinearGradient(x, 0, x + w, h);
-    grad.addColorStop(0, '#141720');
-    grad.addColorStop(0.5, '#0B0D12');
-    grad.addColorStop(1, '#191324');
-    ctx.fillStyle = grad;
+    ctx.fillStyle = '#000000';
     ctx.fillRect(x, 0, w, h);
 
     ctx.save();
-    ctx.fillStyle = 'rgba(255,255,255,0.08)';
-    ctx.font = '700 280px -apple-system, BlinkMacSystemFont, "SF Pro Display", sans-serif';
+    ctx.fillStyle = 'rgba(255,255,255,0.06)';
+    ctx.font = '700 280px "Google Sans", "Inter", -apple-system, BlinkMacSystemFont, sans-serif';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     const initial = (charName || '?').trim().slice(0, 1).toUpperCase() || '?';
     ctx.fillText(initial, x + w * 0.5, h * 0.46);
 
-    ctx.fillStyle = 'rgba(255,255,255,0.55)';
-    ctx.font = '600 36px -apple-system, BlinkMacSystemFont, "SF Pro Display", sans-serif';
+    ctx.fillStyle = '#8e9196';
+    ctx.font = '500 34px "Google Sans", "Inter", -apple-system, BlinkMacSystemFont, sans-serif';
     ctx.fillText((charName || 'Character').slice(0, 28), x + w * 0.5, h * 0.65);
     ctx.restore();
   }
@@ -1327,155 +1202,142 @@
     return out + '…';
   }
 
-  function drawBottomBrandPlaque(ctx, payload, budget, avgCb, avgCr) {
+  function resolveLockedModelDisplayName(lockedName) {
+    const raw = cleanString(lockedName).trim();
+    if (!raw) return '';
+    const models = (APP.chat && typeof APP.chat.getActiveModels === 'function')
+      ? APP.chat.getActiveModels()
+      : (APP.state && Array.isArray(APP.state.chatModels) ? APP.state.chatModels : []);
+    if (Array.isArray(models)) {
+      const hit = models.find((m) => m && m.id === raw);
+      if (hit && hit.label) return hit.label;
+    }
+    return raw.includes('/') ? raw.split('/').pop() : raw;
+  }
+
+  function resolveVoiceModelDisplayName(voiceObj) {
+    if (!voiceObj || typeof voiceObj !== 'object') return '';
+    const ttsId = cleanString(voiceObj.ttsId || (voiceObj.settings && voiceObj.settings.ttsId)).trim();
+    const catalog = (APP.cfg && Array.isArray(APP.cfg.TTS_MODELS)) ? APP.cfg.TTS_MODELS : [];
+    if (ttsId) {
+      const found = catalog.find((m) => m && m.id === ttsId);
+      if (found && found.name) return found.name;
+      return ttsId.includes('/') ? ttsId.split('/').pop() : ttsId;
+    }
+    return cleanString(voiceObj.name).trim();
+  }
+
+  function drawBottomBrandPlaque(ctx, payload) {
     const x = LAYOUT.PLAQUE_X;
     const y = LAYOUT.PLAQUE_Y;
     const w = LAYOUT.PLAQUE_W;
     const h = LAYOUT.PLAQUE_H;
-
-    const surfaceRgb = yCbCrToRgbClamped(20, avgCb * 0.85, avgCr * 0.85);
-    const rimRgb = yCbCrToRgbClamped(58, avgCb * 0.9, avgCr * 0.9);
-    const accentRgb = yCbCrToRgbClamped(196, avgCb * 0.45, avgCr * 0.45);
-    const mutedRgb = yCbCrToRgbClamped(126, avgCb * 0.4, avgCr * 0.4);
+    const cx = x + w * 0.5;
 
     ctx.save();
-    drawRoundedRectPath(ctx, x, y, w, h, 14);
-    ctx.fillStyle = `rgb(${surfaceRgb[0]},${surfaceRgb[1]},${surfaceRgb[2]})`;
-    ctx.fill();
-    ctx.strokeStyle = `rgba(${rimRgb[0]},${rimRgb[1]},${rimRgb[2]},0.65)`;
-    ctx.lineWidth = 1.5;
-    ctx.stroke();
 
-    // Subtle corner registration ticks inside plaque
-    const tk = 8;
-    ctx.strokeStyle = `rgba(${accentRgb[0]},${accentRgb[1]},${accentRgb[2]},0.30)`;
-    ctx.lineWidth = 1.5;
+    // Pure #000000 OLED background — zero panel fill, zero border
+    ctx.fillStyle = '#000000';
+    ctx.fillRect(x, y, w, h);
+
+    // Crisp white typographic print crop marks in the 4 corners
+    const arm = 16;
+    const pad = 4;
+    ctx.strokeStyle = '#FFFFFF';
+    ctx.lineWidth = 2;
+    ctx.lineCap = 'square';
     ctx.beginPath();
-    ctx.moveTo(x + 12, y + 12 + tk); ctx.lineTo(x + 12, y + 12); ctx.lineTo(x + 12 + tk, y + 12);
-    ctx.moveTo(x + w - 12 - tk, y + 12); ctx.lineTo(x + w - 12, y + 12); ctx.lineTo(x + w - 12, y + 12 + tk);
-    ctx.moveTo(x + 12, y + h - 12 - tk); ctx.lineTo(x + 12, y + h - 12); ctx.lineTo(x + 12 + tk, y + h - 12);
-    ctx.moveTo(x + w - 12 - tk, y + h - 12); ctx.lineTo(x + w - 12, y + h - 12); ctx.lineTo(x + w - 12, y + h - 12 - tk);
+    // Top-left
+    ctx.moveTo(x + pad, y + pad + arm);
+    ctx.lineTo(x + pad, y + pad);
+    ctx.lineTo(x + pad + arm, y + pad);
+    // Top-right
+    ctx.moveTo(x + w - pad - arm, y + pad);
+    ctx.lineTo(x + w - pad, y + pad);
+    ctx.lineTo(x + w - pad, y + pad + arm);
+    // Bottom-left
+    ctx.moveTo(x + pad, y + h - pad - arm);
+    ctx.lineTo(x + pad, y + h - pad);
+    ctx.lineTo(x + pad + arm, y + h - pad);
+    // Bottom-right
+    ctx.moveTo(x + w - pad - arm, y + h - pad);
+    ctx.lineTo(x + w - pad, y + h - pad);
+    ctx.lineTo(x + w - pad, y + h - pad - arm);
     ctx.stroke();
 
-    // Header row: BOSSBUCKET logo + passport fill badge
-    ctx.fillStyle = `rgb(${accentRgb[0]},${accentRgb[1]},${accentRgb[2]})`;
-    ctx.font = '800 22px "Chakra Petch", -apple-system, BlinkMacSystemFont, "SF Pro Display", sans-serif';
-    ctx.textAlign = 'left';
-    ctx.textBaseline = 'middle';
-    ctx.fillText('BOSSBUCKET', x + 22, y + 36);
+    // Collect centered info rows:
+    // 1. bossbucket + version badge (exact app menu font & colors)
+    // 2. Persona name
+    // 3. Locked LLM model (only when locked)
+    // 4. Voice TTS model (only when voice is attached)
+    const pMeta = (payload && payload.persona) || {};
+    const dispName = cleanString(pMeta.name || pMeta.charName || 'Character').trim();
+    const lockedLabel = (pMeta.lockedModel && pMeta.lockedModel.name)
+      ? resolveLockedModelDisplayName(pMeta.lockedModel.name)
+      : '';
+    const voiceModelLabel = resolveVoiceModelDisplayName(payload && payload.voice);
 
-    const badgeText = budget.opticalOverflow
-      ? 'PNG FULL'
-      : `v1.3 · ${budget.fillPercent}%`;
-    ctx.font = '600 11px ui-monospace, SFMono-Regular, Menlo, monospace';
-    const badgeW = Math.ceil(ctx.measureText(badgeText).width) + 16;
-    const badgeX = x + w - 22 - badgeW;
-    const badgeY = y + 25;
-    drawRoundedRectPath(ctx, badgeX, badgeY, badgeW, 22, 6);
-    ctx.fillStyle = budget.opticalOverflow
-      ? 'rgba(242, 184, 188, 0.16)'
-      : 'rgba(255, 255, 255, 0.08)';
-    ctx.fill();
-    ctx.fillStyle = budget.opticalOverflow
-      ? '#F2B8BC'
-      : `rgb(${accentRgb[0]},${accentRgb[1]},${accentRgb[2]})`;
-    ctx.textAlign = 'center';
-    ctx.fillText(badgeText, badgeX + badgeW * 0.5, badgeY + 11.5);
+    const rows = [{ kind: 'brand', h: 36 }];
+    if (dispName) rows.push({ kind: 'persona', text: dispName, h: 28 });
+    if (lockedLabel) rows.push({ kind: 'meta', text: lockedLabel, h: 22 });
+    if (voiceModelLabel) rows.push({ kind: 'meta', text: voiceModelLabel, h: 22 });
 
-    // Hairline divider
-    ctx.fillStyle = `rgba(${rimRgb[0]},${rimRgb[1]},${rimRgb[2]},0.45)`;
-    ctx.fillRect(x + 22, y + 58, w - 44, 1);
-
-    // Persona display name
-    const pMeta = payload.persona || {};
-    const dispName = cleanString(pMeta.name || pMeta.charName || 'Character');
-    ctx.textAlign = 'left';
-    ctx.fillStyle = '#F1F3F6';
-    ctx.font = '700 22px -apple-system, BlinkMacSystemFont, "SF Pro Display", "Inter", sans-serif';
-    ctx.fillText(fitTextEllipsis(ctx, dispName, w - 44), x + 22, y + 86);
-
-    // Structured metadata rows
-    const voiceName = (payload.voice && cleanString(payload.voice.name)) || 'None';
-    const hasMp3 = Boolean(payload.voice && Array.isArray(payload.voice.sampleRefs) && payload.voice.sampleRefs.length > 0);
-    const lockedRaw = (pMeta.lockedModel && cleanString(pMeta.lockedModel.name)) || '';
-    const lockedShort = lockedRaw
-      ? (lockedRaw.includes('/') ? lockedRaw.split('/').pop() : lockedRaw)
-      : 'Unlocked';
-    const loreBlocks = budget.totalLoreBlocks || 0;
-    const loreLabel = loreBlocks > 0
-      ? (budget.loreTruncated ? `${budget.keptLoreBlocks}/${loreBlocks} blocks` : `${loreBlocks} ${loreBlocks === 1 ? 'block' : 'blocks'}`)
-      : 'None';
-
-    const rows = [
-      ['MODEL', lockedShort],
-      ['VOICE', hasMp3 ? `${voiceName} · MP3` : voiceName],
-      ['LORE', loreLabel]
-    ];
-
+    const gap = 8;
+    let totalH = 0;
     for (let i = 0; i < rows.length; i++) {
-      const ry = y + 118 + i * 21;
-      ctx.font = '600 11px ui-monospace, SFMono-Regular, Menlo, monospace';
-      ctx.fillStyle = `rgb(${mutedRgb[0]},${mutedRgb[1]},${mutedRgb[2]})`;
-      ctx.fillText(rows[i][0], x + 22, ry);
-
-      ctx.font = '500 12.5px ui-monospace, SFMono-Regular, Menlo, monospace';
-      ctx.fillStyle = 'rgba(232, 236, 244, 0.86)';
-      ctx.fillText(fitTextEllipsis(ctx, rows[i][1], w - 102), x + 80, ry);
+      totalH += rows[i].h + (i > 0 ? gap : 0);
     }
 
-    ctx.restore();
-  }
+    let curY = y + Math.round((h - totalH) * 0.5);
+    const maxTextW = w - 48;
 
-  function drawEmptyPillPlaceholder(ctx, payload, avgCb, avgCr) {
-    const x = LAYOUT.PILL_X;
-    const y = LAYOUT.PILL_Y;
-    const w = LAYOUT.PILL_W;
-    const h = LAYOUT.PILL_H;
+    for (let i = 0; i < rows.length; i++) {
+      const row = rows[i];
+      const midY = curY + row.h * 0.5;
 
-    const bgRgb = yCbCrToRgbClamped(16, avgCb * 0.7, avgCr * 0.7);
-    const rimRgb = yCbCrToRgbClamped(48, avgCb * 0.7, avgCr * 0.7);
-    ctx.save();
-    drawRoundedRectPath(ctx, x, y, w, h, 12);
-    ctx.fillStyle = `rgb(${bgRgb[0]},${bgRgb[1]},${bgRgb[2]})`;
-    ctx.fill();
-    ctx.strokeStyle = `rgba(${rimRgb[0]},${rimRgb[1]},${rimRgb[2]},0.55)`;
-    ctx.lineWidth = 1;
-    ctx.stroke();
+      if (row.kind === 'brand') {
+        // Exact app drawer wordmark: Chakra Petch 700, #e3e3e3, lowercase "bossbucket" + pill badge "v 1.10"
+        ctx.font = '700 32px "Chakra Petch", "Google Sans Code", ui-monospace, SFMono-Regular, Menlo, monospace';
+        const prevSpacing = typeof ctx.letterSpacing === 'string' ? ctx.letterSpacing : null;
+        if (prevSpacing !== null) ctx.letterSpacing = '0.8px';
+        const brandW = ctx.measureText('bossbucket').width;
+        ctx.fillStyle = '#e3e3e3';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText('bossbucket', cx, midY + 1);
+        if (prevSpacing !== null) ctx.letterSpacing = prevSpacing;
 
-    const pMeta = payload.persona || {};
-    const charName = cleanString(pMeta.charName || pMeta.name || 'Character');
-    const tags = (pMeta.cardMeta && Array.isArray(pMeta.cardMeta.tags)) ? pMeta.cardMeta.tags.slice(0, 5) : [];
-
-    ctx.fillStyle = 'rgba(232, 236, 244, 0.45)';
-    ctx.font = '600 11px ui-monospace, SFMono-Regular, Menlo, monospace';
-    ctx.textAlign = 'left';
-    ctx.textBaseline = 'middle';
-    ctx.fillText('CHARACTER CARD · OPTICAL CARRIER', x + 22, y + 36);
-
-    ctx.fillStyle = 'rgba(241, 243, 246, 0.85)';
-    ctx.font = '600 20px -apple-system, BlinkMacSystemFont, "SF Pro Display", sans-serif';
-    ctx.fillText(fitTextEllipsis(ctx, charName, w - 44), x + 22, y + 72);
-
-    if (tags.length > 0) {
-      let cx = x + 22;
-      const cy = y + 124;
-      ctx.font = '500 12px ui-monospace, SFMono-Regular, Menlo, monospace';
-      for (let i = 0; i < tags.length; i++) {
-        const t = cleanString(tags[i]).trim().slice(0, 18);
-        if (!t) continue;
-        const tw = Math.ceil(ctx.measureText(t).width) + 18;
-        if (cx + tw > x + w - 22) break;
-        drawRoundedRectPath(ctx, cx, cy - 13, tw, 26, 7);
-        ctx.fillStyle = 'rgba(255,255,255,0.07)';
-        ctx.fill();
-        ctx.fillStyle = 'rgba(220,226,236,0.78)';
-        ctx.fillText(t, cx + 9, cy + 0.5);
-        cx += tw + 8;
+        // Version pill right beside the wordmark (matches .drawer-version-badge)
+        ctx.font = '500 12px "Google Sans", "Inter", -apple-system, BlinkMacSystemFont, sans-serif';
+        const badgeTextW = ctx.measureText(APP_VERSION_BADGE).width;
+        const pillW = Math.ceil(badgeTextW) + 14;
+        const pillH = 20;
+        const pillX = Math.round(cx + brandW * 0.5 + 7);
+        const pillY = Math.round(midY - 17);
+        if (pillX + pillW <= x + w - 12) {
+          drawRoundedRectPath(ctx, pillX, pillY, pillW, pillH, pillH * 0.5);
+          ctx.fillStyle = '#1e1f24';
+          ctx.fill();
+          ctx.fillStyle = '#8e9196';
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.fillText(APP_VERSION_BADGE, pillX + pillW * 0.5, pillY + pillH * 0.5 + 0.5);
+        }
+      } else if (row.kind === 'persona') {
+        ctx.font = '500 21px "Google Sans", "Inter", -apple-system, BlinkMacSystemFont, sans-serif';
+        ctx.fillStyle = '#f1f3f6';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(fitTextEllipsis(ctx, row.text, maxTextW), cx, midY);
+      } else {
+        ctx.font = '400 15px "Google Sans", "Inter", -apple-system, BlinkMacSystemFont, sans-serif';
+        ctx.fillStyle = '#8e9196';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(fitTextEllipsis(ctx, row.text, maxTextW), cx, midY);
       }
-    } else {
-      ctx.fillStyle = 'rgba(170, 178, 194, 0.42)';
-      ctx.font = '500 13px -apple-system, BlinkMacSystemFont, "SF Pro Display", sans-serif';
-      ctx.fillText('No custom pill background attached', x + 22, y + 124);
+
+      curY += row.h + gap;
     }
 
     ctx.restore();
@@ -1508,31 +1370,25 @@
 
     const budget = await fitPayloadToOptical(payload);
     const coverImg = o.coverImg || o.avatarImg || null;
-    const ambient = sampleCoverAmbientChroma(coverImg);
-    const avgCb = ambient ? ambient.avgCb : 0;
-    const avgCr = ambient ? ambient.avgCr : 0;
 
-    const baseBg = yCbCrToRgbClamped(11, avgCb * 0.85, avgCr * 0.85);
-    const baseBgCss = `rgb(${baseBg[0]},${baseBg[1]},${baseBg[2]})`;
-
-    // 1. Base chassis background
-    ctx.fillStyle = baseBgCss;
+    // 1. Pure #000000 OLED chassis background
+    ctx.fillStyle = '#000000';
     ctx.fillRect(0, 0, LAYOUT.WIDTH, LAYOUT.HEIGHT);
 
-    // 2. Top-Right Main Cover (x=432..1280, y=0..1056, 848x1056 ~ 4:5)
+    // 2. Top-Right Main Cover (x=432..1280, y=0..1056, 848x1056 ~ 4:5) on pure #000000
     if (coverImg) {
       drawCoverSmart(ctx, coverImg, LAYOUT.COVER_X, 0, LAYOUT.COVER_W, LAYOUT.COVER_H);
     } else {
       drawDefaultCover(ctx, payload.persona && (payload.persona.charName || payload.persona.name));
     }
 
-    // 3. Top-Left Optical Spine (x=0..432, y=0..1056)
+    // 3. Top-Left Optical Spine (x=0..432, y=0..1056) — strictly neutral monochrome
     // 3a. Top Fiducials + Top Calibration Strip (y=0..15)
-    ctx.fillStyle = baseBgCss;
+    ctx.fillStyle = '#000000';
     ctx.fillRect(0, LAYOUT.TOP_CALIB_Y, LAYOUT.SPINE_W, LAYOUT.TOP_CALIB_H);
-    drawFiducial(ctx, 0, LAYOUT.TOP_CALIB_Y, avgCb, avgCr);
-    drawFiducial(ctx, LAYOUT.SPINE_W - 16, LAYOUT.TOP_CALIB_Y, avgCb, avgCr);
-    drawCalibrationStrip(ctx, LAYOUT.TOP_CALIB_Y, LAYOUT.TOP_CALIB_H, avgCb, avgCr);
+    drawFiducial(ctx, 0, LAYOUT.TOP_CALIB_Y);
+    drawFiducial(ctx, LAYOUT.SPINE_W - 16, LAYOUT.TOP_CALIB_Y);
+    drawCalibrationStrip(ctx, LAYOUT.TOP_CALIB_Y, LAYOUT.TOP_CALIB_H);
 
     // 3b. Control Header (y=16..47)
     let flags = 0;
@@ -1546,29 +1402,26 @@
     const optLen = budget.compressed ? budget.compressed.length : 0;
     const optCrc = budget.compressed ? crc16Ccitt(budget.compressed) : 0;
     const headerRep27 = buildHeaderBytes(flags, optLen, optCrc);
-    drawHeaderBand(ctx, headerRep27, avgCb, avgCr);
+    drawHeaderBand(ctx, headerRep27);
 
-    // 3c. Optical 2x2 Stealth Binary Matrix + Ambient Cover Chroma (y=48..1039)
-    encodeRsBlocksToMatrix(ctx, budget.compressed, ambient);
+    // 3c. Optical 2x2 Pure Monochrome Stealth Binary Matrix (y=48..1039)
+    encodeRsBlocksToMatrix(ctx, budget.compressed);
 
     // 3d. Bottom Optical Anchor + Redundant Calibration Strip (y=1040..1055)
-    ctx.fillStyle = baseBgCss;
+    ctx.fillStyle = '#000000';
     ctx.fillRect(0, LAYOUT.BOT_CALIB_Y, LAYOUT.SPINE_W, LAYOUT.BOT_CALIB_H);
-    drawFiducial(ctx, 0, LAYOUT.BOT_CALIB_Y, avgCb, avgCr);
-    drawFiducial(ctx, LAYOUT.SPINE_W - 16, LAYOUT.BOT_CALIB_Y, avgCb, avgCr);
-    drawCalibrationStrip(ctx, LAYOUT.BOT_CALIB_Y, LAYOUT.BOT_CALIB_H, avgCb, avgCr);
+    drawFiducial(ctx, 0, LAYOUT.BOT_CALIB_Y);
+    drawFiducial(ctx, LAYOUT.SPINE_W - 16, LAYOUT.BOT_CALIB_Y);
+    drawCalibrationStrip(ctx, LAYOUT.BOT_CALIB_Y, LAYOUT.BOT_CALIB_H);
 
-    // 4. Full-Width Bottom Dock (y=1056..1280, 1280x224)
-    ctx.fillStyle = baseBgCss;
+    // 4. Full-Width Bottom Dock (y=1056..1280, 1280x224) on pure #000000 OLED black
+    ctx.fillStyle = '#000000';
     ctx.fillRect(0, LAYOUT.FOOTER_Y, LAYOUT.WIDTH, LAYOUT.FOOTER_H);
-    const sepRgb = yCbCrToRgbClamped(42, avgCb, avgCr);
-    ctx.fillStyle = `rgba(${sepRgb[0]},${sepRgb[1]},${sepRgb[2]},0.65)`;
-    ctx.fillRect(0, LAYOUT.FOOTER_Y, LAYOUT.WIDTH, 1);
 
-    // 4a. Left Plaque (BOSSBUCKET logo + metadata, 400x192)
-    drawBottomBrandPlaque(ctx, payload, budget, avgCb, avgCr);
+    // 4a. Left Centered Info Block (400x192, pure #000000 + white print crop marks)
+    drawBottomBrandPlaque(ctx, payload);
 
-    // 4b. Center-Right Pill Background Slot (608x192, outer stroke keeps interior pixels pure)
+    // 4b. Center-Right Pill Background Slot (608x192, zero-crop contain on pure #000000)
     if (hasPillSlot && o.pillImg && pillRect) {
       const sw = o.pillImg.naturalWidth || o.pillImg.width;
       const sh = o.pillImg.naturalHeight || o.pillImg.height;
@@ -1578,14 +1431,9 @@
         o.pillImg, 0, 0, sw, sh,
         LAYOUT.PILL_X + pillRect[0], LAYOUT.PILL_Y + pillRect[1], pillRect[2], pillRect[3]
       );
-      ctx.strokeStyle = `rgba(${sepRgb[0]},${sepRgb[1]},${sepRgb[2]},0.75)`;
-      ctx.lineWidth = 1;
-      ctx.strokeRect(LAYOUT.PILL_X - 0.5, LAYOUT.PILL_Y - 0.5, LAYOUT.PILL_W + 1, LAYOUT.PILL_H + 1);
-    } else {
-      drawEmptyPillPlaceholder(ctx, payload, avgCb, avgCr);
     }
 
-    // 4c. Far-Right Native Avatar Slot (192x192, zero-crop contain, outer stroke keeps interior pixels pure)
+    // 4c. Far-Right Native Avatar Slot (192x192, zero-crop contain on pure #000000)
     if (hasAvatarSlot && o.avatarImg && avatarRect) {
       const sw = o.avatarImg.naturalWidth || o.avatarImg.width;
       const sh = o.avatarImg.naturalHeight || o.avatarImg.height;
@@ -1595,22 +1443,6 @@
         o.avatarImg, 0, 0, sw, sh,
         LAYOUT.AVATAR_X + avatarRect[0], LAYOUT.AVATAR_Y + avatarRect[1], avatarRect[2], avatarRect[3]
       );
-      ctx.strokeStyle = `rgba(${sepRgb[0]},${sepRgb[1]},${sepRgb[2]},0.75)`;
-      ctx.lineWidth = 1;
-      ctx.strokeRect(LAYOUT.AVATAR_X - 0.5, LAYOUT.AVATAR_Y - 0.5, LAYOUT.AVATAR_W + 1, LAYOUT.AVATAR_H + 1);
-    } else {
-      const emptyAvBg = yCbCrToRgbClamped(16, avgCb * 0.7, avgCr * 0.7);
-      ctx.save();
-      drawRoundedRectPath(ctx, LAYOUT.AVATAR_X, LAYOUT.AVATAR_Y, LAYOUT.AVATAR_W, LAYOUT.AVATAR_H, 12);
-      ctx.fillStyle = `rgb(${emptyAvBg[0]},${emptyAvBg[1]},${emptyAvBg[2]})`;
-      ctx.fill();
-      ctx.fillStyle = 'rgba(220,226,236,0.22)';
-      ctx.font = '700 64px -apple-system, BlinkMacSystemFont, "SF Pro Display", sans-serif';
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      const init = cleanString(payload.persona && (payload.persona.name || payload.persona.charName)).trim().slice(0, 1).toUpperCase() || '?';
-      ctx.fillText(init, LAYOUT.AVATAR_X + LAYOUT.AVATAR_W * 0.5, LAYOUT.AVATAR_Y + LAYOUT.AVATAR_H * 0.5);
-      ctx.restore();
     }
 
     return { payload, budget };
