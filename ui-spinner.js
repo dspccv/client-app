@@ -9,7 +9,7 @@
      OLED MINIMALIST POPUP LIST PICKER (REUSABLE: PERSONA, VOICE, ETC.)
      - Self-contained CSS + DOM + native iOS scroll sheet (pure black OLED, zero border/outline)
      - Drop-in APP.spinner API compatible with existing adapters & lifecycle hooks
-     - Supports dynamic width-aware subList overflow ("Name and N more") with clean icon breathing room
+     - Supports per-row circular link button + floating micro tooltip ("Linked to:")
      - Exports: APP.spinner
      ========================================================================= */
   const HOLD_MS = 420;
@@ -28,10 +28,16 @@
       '<line x1="6" y1="6" x2="18" y2="18"></line>' +
     '</svg>';
 
+  const LINK_CHAIN_SVG =
+    '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
+      '<path d="M10 13a4.5 4.5 0 0 0 6.8.5l2.6-2.6a4.5 4.5 0 0 0-6.36-6.36l-1.5 1.5"></path>' +
+      '<path d="M14 11a4.5 4.5 0 0 0-6.8-.5l-2.6 2.6a4.5 4.5 0 0 0 6.36 6.36l1.5-1.5"></path>' +
+    '</svg>';
+
   const PICKER_CSS = `
     /* ==========================================================================
        OLED MINIMALIST POPUP LIST PICKER (Self-contained in ui-spinner.js)
-       Zero borders & zero outlines — pure black OLED panel with subtle 15% sheen
+       Zero borders & zero outlines — pure black OLED panel with balanced 50% sheen
        ========================================================================== */
     .oled-spinner-backdrop {
       position: absolute;
@@ -70,14 +76,14 @@
       background-color: #000000;
       background-image: linear-gradient(
         180deg,
-        rgba(255, 255, 255, 0.008) 0%,
-        rgba(255, 255, 255, 0.002) 26%,
-        rgba(0, 0, 0, 0) 100%
+        rgba(255, 255, 255, 0.021) 0%,
+        rgba(255, 255, 255, 0.006) 28%,
+        rgba(0, 0, 0, 0.06) 100%
       );
       box-shadow:
         0 24px 60px rgba(0, 0, 0, 0.9),
         0 6px 20px rgba(0, 0, 0, 0.65),
-        inset 0 0.5px 0 rgba(255, 255, 255, 0.015);
+        inset 0 0.5px 0 rgba(255, 255, 255, 0.04);
       overflow: hidden;
       opacity: 0;
       visibility: hidden;
@@ -104,11 +110,11 @@
       z-index: 4;
       background: linear-gradient(
         145deg,
-        rgba(255, 255, 255, 0.036) 0%,
-        rgba(255, 255, 255, 0.014) 28%,
-        rgba(255, 255, 255, 0.006) 54%,
-        rgba(255, 255, 255, 0.014) 80%,
-        rgba(255, 255, 255, 0.028) 100%
+        rgba(255, 255, 255, 0.11) 0%,
+        rgba(255, 255, 255, 0.04) 26%,
+        rgba(255, 255, 255, 0.018) 54%,
+        rgba(255, 255, 255, 0.04) 80%,
+        rgba(255, 255, 255, 0.09) 100%
       );
       -webkit-mask:
         linear-gradient(#fff 0 0) content-box,
@@ -159,8 +165,8 @@
       background: linear-gradient(
         90deg,
         rgba(255, 255, 255, 0) 0%,
-        rgba(255, 255, 255, 0.055) 14%,
-        rgba(255, 255, 255, 0.055) 86%,
+        rgba(255, 255, 255, 0.07) 14%,
+        rgba(255, 255, 255, 0.07) 86%,
         rgba(255, 255, 255, 0) 100%
       );
     }
@@ -216,8 +222,8 @@
       min-width: 33px;
       min-height: 33px;
       border-radius: 50%;
-      background-color: rgba(255, 255, 255, 0.055);
-      color: rgba(214, 218, 228, 0.84);
+      background-color: rgba(255, 255, 255, 0.065);
+      color: rgba(214, 218, 228, 0.86);
       display: inline-flex;
       align-items: center;
       justify-content: center;
@@ -241,7 +247,7 @@
 
     .oled-spinner-left-btn:active:not(:disabled),
     .os-sheet-close-btn:active {
-      background-color: rgba(255, 255, 255, 0.14);
+      background-color: rgba(255, 255, 255, 0.15);
       color: #ffffff;
       transform: scale(0.9);
     }
@@ -278,17 +284,17 @@
       border-radius: 16px;
       display: flex;
       align-items: center;
-      gap: 4px;
+      gap: 6px;
       padding: 0 4px 0 0;
       background-color: transparent;
       transition: background-color 0.14s ease, transform 0.14s ease;
     }
 
     .os-row.is-selected {
-      background-color: rgba(255, 255, 255, 0.068);
+      background-color: rgba(255, 255, 255, 0.075);
       box-shadow:
         0 2px 10px rgba(0, 0, 0, 0.44),
-        inset 0 0.5px 0 rgba(255, 255, 255, 0.015);
+        inset 0 0.5px 0 rgba(255, 255, 255, 0.035);
     }
 
     .os-row.is-selected::after {
@@ -300,10 +306,10 @@
       pointer-events: none;
       background: linear-gradient(
         135deg,
-        rgba(255, 255, 255, 0.04) 0%,
-        rgba(255, 255, 255, 0.015) 36%,
-        rgba(255, 255, 255, 0.008) 68%,
-        rgba(255, 255, 255, 0.026) 100%
+        rgba(255, 255, 255, 0.11) 0%,
+        rgba(255, 255, 255, 0.04) 32%,
+        rgba(255, 255, 255, 0.02) 68%,
+        rgba(255, 255, 255, 0.07) 100%
       );
       -webkit-mask:
         linear-gradient(#fff 0 0) content-box,
@@ -317,14 +323,14 @@
 
     .os-row.is-hold-priming {
       transform: scale(0.975);
-      background-color: rgba(255, 255, 255, 0.1);
+      background-color: rgba(255, 255, 255, 0.11);
     }
 
     .os-row-select {
       flex: 1 1 auto;
       min-width: 0;
       min-height: 62px;
-      padding: 10px 8px 10px 13px;
+      padding: 10px 4px 10px 13px;
       border-radius: 16px;
       background: transparent;
       display: flex;
@@ -342,7 +348,7 @@
     }
 
     .os-row-select.no-menu-pad {
-      padding-right: 13px;
+      padding-right: 10px;
     }
 
     .os-row-avatar {
@@ -353,7 +359,7 @@
       border-radius: 50%;
       overflow: hidden;
       background-color: rgba(255, 255, 255, 0.065);
-      color: rgba(206, 210, 222, 0.8);
+      color: rgba(206, 210, 222, 0.82);
       display: inline-flex;
       align-items: center;
       justify-content: center;
@@ -362,13 +368,13 @@
       font-size: 15px;
       font-weight: 600;
       letter-spacing: -0.01em;
-      box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.07);
+      box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.09);
     }
 
     .os-row.is-selected .os-row-avatar {
-      background-color: rgba(255, 255, 255, 0.11);
+      background-color: rgba(255, 255, 255, 0.12);
       color: #ffffff;
-      box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.16);
+      box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.2);
     }
 
     .os-row-avatar img {
@@ -386,7 +392,7 @@
       flex-direction: column;
       justify-content: center;
       gap: 3px;
-      padding-right: 6px;
+      padding-right: 4px;
     }
 
     .os-row-title-line {
@@ -401,7 +407,7 @@
       height: 6.5px;
       border-radius: 50%;
       background-color: #ffffff;
-      box-shadow: 0 0 8px rgba(255, 255, 255, 0.6);
+      box-shadow: 0 0 8px rgba(255, 255, 255, 0.62);
       flex-shrink: 0;
       display: none;
     }
@@ -479,16 +485,67 @@
       color: rgba(176, 180, 196, 0.86);
     }
 
+    /* Circular link button placed directly beside the vendor logo */
+    .os-row-link-btn {
+      flex: 0 0 auto;
+      width: 28px;
+      height: 28px;
+      min-width: 28px;
+      min-height: 28px;
+      border-radius: 50%;
+      padding: 0;
+      margin-right: 2px;
+      background-color: rgba(255, 255, 255, 0.065);
+      box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.14);
+      color: rgba(196, 200, 214, 0.86);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      touch-action: manipulation;
+      -webkit-tap-highlight-color: transparent;
+      transition: background-color 0.14s ease, color 0.14s ease, box-shadow 0.14s ease, transform 0.1s ease;
+    }
+
+    .os-row-link-btn svg {
+      width: 13.5px;
+      height: 13.5px;
+      display: block;
+      pointer-events: none;
+    }
+
+    .os-row.is-selected .os-row-link-btn {
+      background-color: rgba(255, 255, 255, 0.1);
+      box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.2);
+      color: rgba(236, 239, 246, 0.94);
+    }
+
+    .os-row-link-btn:active,
+    .os-row-link-btn.is-open {
+      background-color: rgba(255, 255, 255, 0.18);
+      box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.34);
+      color: #ffffff;
+    }
+
+    .os-row-link-btn:active {
+      transform: scale(0.9);
+    }
+
     .os-row-meta {
       flex: 0 0 auto;
       display: inline-flex;
       align-items: center;
       justify-content: flex-end;
-      gap: 7px;
+      gap: 9px;
       line-height: 0;
-      color: rgba(214, 218, 228, 0.82);
-      pointer-events: none;
-      margin-left: 4px;
+      color: rgba(226, 230, 240, 0.88);
+      padding: 4px 2px;
+      cursor: pointer;
+      touch-action: manipulation;
+    }
+
+    .oled-spinner-panel[data-picker-id="persona"] .os-row-meta {
+      gap: 10px;
     }
 
     .os-row-meta:empty {
@@ -496,50 +553,22 @@
     }
 
     .os-row.is-selected .os-row-meta {
-      color: rgba(246, 248, 252, 0.96);
+      color: #ffffff;
     }
 
-    /* Shared vendor & indicator icon helpers */
+    /* Shared vendor icon helpers */
     .os-ico {
       display: inline-flex;
       align-items: center;
       justify-content: center;
       flex-shrink: 0;
       line-height: 0;
+      overflow: visible;
     }
 
     .os-ico svg {
       display: block;
-    }
-
-    .os-row-meta .os-ico-persona,
-    .os-row-meta .os-ico-wave {
-      width: 18px;
-      height: 18px;
-      border-radius: 50%;
-      box-shadow: inset 0 0 0 1.1px currentColor;
-      color: rgba(164, 168, 182, 0.72);
-    }
-
-    .os-row.is-selected .os-row-meta .os-ico-persona,
-    .os-row.is-selected .os-row-meta .os-ico-wave {
-      color: rgba(210, 214, 226, 0.86);
-    }
-
-    .os-row-meta .os-ico-persona svg {
-      width: 12px;
-      height: 12px;
-    }
-
-    .os-row-meta .os-ico-wave svg {
-      width: 12.5px;
-      height: 12.5px;
-    }
-
-    .os-row-meta .os-ico-pair {
-      display: inline-flex;
-      align-items: center;
-      gap: 4.5px;
+      overflow: visible;
     }
 
     .os-row-meta .os-ico-vendor {
@@ -557,6 +586,12 @@
     .oled-spinner-panel[data-picker-id="persona"] .os-row-meta .os-ico-vendor svg {
       width: 28px;
       height: 28px;
+    }
+
+    /* Fish Audio mark: ~7% larger for balanced optical weight on pure black */
+    .os-row-meta .os-ico-vendor svg.pp-vendor-fish {
+      transform: scale(1.07);
+      transform-origin: center;
     }
 
     .os-row-menu-btn {
@@ -603,6 +638,135 @@
       color: rgba(156, 160, 174, 0.72);
     }
 
+    /* Micro tooltip popover for linked personas */
+    .os-tooltip-catcher {
+      position: absolute;
+      inset: 0;
+      z-index: 55;
+      background: transparent;
+      pointer-events: auto;
+    }
+
+    .os-tooltip-card {
+      position: absolute;
+      z-index: 56;
+      min-width: 148px;
+      max-width: 236px;
+      padding: 10px 13px 11px;
+      border-radius: 15px;
+      background-color: #08090c;
+      background-image: linear-gradient(
+        180deg,
+        rgba(255, 255, 255, 0.032) 0%,
+        rgba(255, 255, 255, 0.008) 45%,
+        rgba(0, 0, 0, 0.06) 100%
+      );
+      box-shadow:
+        0 16px 40px rgba(0, 0, 0, 0.92),
+        0 4px 14px rgba(0, 0, 0, 0.65),
+        inset 0 0.5px 0 rgba(255, 255, 255, 0.06);
+      isolation: isolate;
+      opacity: 0;
+      visibility: hidden;
+      pointer-events: none;
+      transform: translate3d(0, 4px, 0) scale(0.95);
+      transition:
+        opacity 0.14s ease,
+        transform 0.16s cubic-bezier(0.22, 1, 0.36, 1),
+        visibility 0s linear 0.16s;
+      -webkit-tap-highlight-color: transparent;
+      -webkit-touch-callout: none;
+      -webkit-user-select: none;
+      user-select: none;
+    }
+
+    .os-tooltip-card::after {
+      content: "";
+      position: absolute;
+      inset: 0;
+      border-radius: inherit;
+      padding: 1px;
+      pointer-events: none;
+      background: linear-gradient(
+        145deg,
+        rgba(255, 255, 255, 0.15) 0%,
+        rgba(255, 255, 255, 0.05) 35%,
+        rgba(255, 255, 255, 0.025) 70%,
+        rgba(255, 255, 255, 0.1) 100%
+      );
+      -webkit-mask:
+        linear-gradient(#fff 0 0) content-box,
+        linear-gradient(#fff 0 0);
+      -webkit-mask-composite: xor;
+      mask:
+        linear-gradient(#fff 0 0) content-box,
+        linear-gradient(#fff 0 0);
+      mask-composite: exclude;
+    }
+
+    .os-tooltip-card.open {
+      opacity: 1;
+      visibility: visible;
+      pointer-events: auto;
+      transform: translate3d(0, 0, 0) scale(1);
+      transition:
+        opacity 0.14s ease,
+        transform 0.16s cubic-bezier(0.22, 1, 0.36, 1),
+        visibility 0s linear 0s;
+    }
+
+    .os-tip-head {
+      display: flex;
+      align-items: center;
+      gap: 5.5px;
+      margin-bottom: 6px;
+      font-family: var(--font-sans);
+      font-size: 11.5px;
+      font-weight: 600;
+      letter-spacing: 0.01em;
+      color: rgba(162, 166, 182, 0.84);
+    }
+
+    .os-tip-ico {
+      width: 12px;
+      height: 12px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+    }
+
+    .os-tip-ico svg {
+      width: 12px;
+      height: 12px;
+      display: block;
+    }
+
+    .os-tip-list {
+      display: flex;
+      flex-direction: column;
+      gap: 3.5px;
+      max-height: 184px;
+      overflow-y: auto;
+      -webkit-overflow-scrolling: touch;
+      scrollbar-width: none;
+    }
+
+    .os-tip-list::-webkit-scrollbar {
+      display: none;
+    }
+
+    .os-tip-item {
+      font-family: var(--font-sans);
+      font-size: 13.5px;
+      font-weight: 480;
+      line-height: 1.3;
+      color: rgba(242, 244, 250, 0.96);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
     @media (max-width: 395px) {
       .oled-spinner-panel {
         left: 10px;
@@ -612,8 +776,11 @@
       .os-sheet-header {
         padding: 13px 10px 10px 15px;
       }
+      .os-row {
+        gap: 5px;
+      }
       .os-row-select {
-        padding: 9px 6px 9px 11px;
+        padding: 9px 4px 9px 11px;
         gap: 10px;
       }
       .os-row-avatar {
@@ -626,6 +793,22 @@
       }
       .os-row-sub {
         font-size: 12px;
+      }
+      .os-row-link-btn {
+        width: 26px;
+        height: 26px;
+        min-width: 26px;
+        min-height: 26px;
+      }
+      .os-row-link-btn svg {
+        width: 12.5px;
+        height: 12.5px;
+      }
+      .os-row-meta {
+        gap: 8px;
+      }
+      .oled-spinner-panel[data-picker-id="persona"] .os-row-meta {
+        gap: 9px;
       }
       .os-row-meta .os-ico-vendor,
       .os-row-meta .os-ico-vendor svg {
@@ -647,6 +830,8 @@
   let actionsEl = null;
   let closeBtnEl = null;
   let listEl = null;
+  let tooltipCatcherEl = null;
+  let tooltipEl = null;
   let interactionsBound = false;
 
   let activeConfig = null;
@@ -655,6 +840,8 @@
   let activeItemIdx = 0;
   let bottomOffsetPx = 166;
   let closeHideTimer = null;
+  let tooltipHideTimer = null;
+  let activeTooltipAnchorBtn = null;
   let fitSubListRafId = 0;
   let isListPointerActive = false;
   let cancelRowHold = null;
@@ -680,7 +867,9 @@
 
   function ensureDom() {
     ensureStyles();
-    if (panelEl && backdropEl && listEl && titleEl && countEl && actionsEl && closeBtnEl) return true;
+    if (panelEl && backdropEl && listEl && titleEl && countEl && actionsEl && closeBtnEl && tooltipEl && tooltipCatcherEl) {
+      return true;
+    }
     if (!appShell) return false;
 
     backdropEl = document.getElementById('oledSpinnerBackdrop');
@@ -718,21 +907,38 @@
         '<div class="oled-spinner-list" id="oledSpinnerList" role="listbox" aria-label="Options"></div>';
     }
 
+    tooltipCatcherEl = document.getElementById('oledSpinnerTooltipCatcher');
+    if (!tooltipCatcherEl) {
+      tooltipCatcherEl = document.createElement('div');
+      tooltipCatcherEl.id = 'oledSpinnerTooltipCatcher';
+      tooltipCatcherEl.className = 'os-tooltip-catcher';
+      tooltipCatcherEl.setAttribute('aria-hidden', 'true');
+      tooltipCatcherEl.hidden = true;
+    }
+
+    tooltipEl = document.getElementById('oledSpinnerTooltip');
+    if (!tooltipEl) {
+      tooltipEl = document.createElement('div');
+      tooltipEl.id = 'oledSpinnerTooltip';
+      tooltipEl.className = 'os-tooltip-card';
+      tooltipEl.setAttribute('role', 'tooltip');
+      tooltipEl.setAttribute('aria-hidden', 'true');
+      tooltipEl.hidden = true;
+    }
+
     const popoverBackdropEl = document.getElementById('popoverBackdrop');
-    if (!backdropEl.parentNode) {
+    const insertBeforeAnchor = (el) => {
+      if (el.parentNode) return;
       if (popoverBackdropEl && popoverBackdropEl.parentNode === appShell) {
-        appShell.insertBefore(backdropEl, popoverBackdropEl);
+        appShell.insertBefore(el, popoverBackdropEl);
       } else {
-        appShell.appendChild(backdropEl);
+        appShell.appendChild(el);
       }
-    }
-    if (!panelEl.parentNode) {
-      if (popoverBackdropEl && popoverBackdropEl.parentNode === appShell) {
-        appShell.insertBefore(panelEl, popoverBackdropEl);
-      } else {
-        appShell.appendChild(panelEl);
-      }
-    }
+    };
+    insertBeforeAnchor(backdropEl);
+    insertBeforeAnchor(panelEl);
+    insertBeforeAnchor(tooltipCatcherEl);
+    insertBeforeAnchor(tooltipEl);
 
     titleEl = document.getElementById('oledSpinnerTitle');
     countEl = document.getElementById('oledSpinnerCount');
@@ -743,6 +949,103 @@
     panelEl.style.setProperty('--panels-bottom', `${bottomOffsetPx}px`);
     bindInteractions();
     return Boolean(panelEl && backdropEl && listEl);
+  }
+
+  function closeTooltip(immediate = false) {
+    if (tooltipHideTimer) {
+      clearTimeout(tooltipHideTimer);
+      tooltipHideTimer = null;
+    }
+    if (activeTooltipAnchorBtn) {
+      activeTooltipAnchorBtn.classList.remove('is-open');
+      activeTooltipAnchorBtn.setAttribute('aria-expanded', 'false');
+      activeTooltipAnchorBtn = null;
+    }
+    if (tooltipCatcherEl) {
+      tooltipCatcherEl.hidden = true;
+    }
+    if (!tooltipEl) return;
+    const wasOpen = tooltipEl.classList.contains('open');
+    tooltipEl.classList.remove('open');
+    tooltipEl.setAttribute('aria-hidden', 'true');
+    if (immediate || !wasOpen) {
+      tooltipEl.hidden = true;
+    } else {
+      tooltipHideTimer = setTimeout(() => {
+        tooltipHideTimer = null;
+        if (tooltipEl && !tooltipEl.classList.contains('open')) {
+          tooltipEl.hidden = true;
+        }
+      }, 170);
+    }
+  }
+
+  function openLinkTooltip(anchorBtn, spec) {
+    if (!anchorBtn || !spec || !Array.isArray(spec.items) || spec.items.length === 0) return;
+    if (!tooltipEl || !tooltipCatcherEl || !appShell) return;
+
+    if (activeTooltipAnchorBtn === anchorBtn && tooltipEl.classList.contains('open')) {
+      closeTooltip();
+      return;
+    }
+
+    closeTooltip(true);
+    activeTooltipAnchorBtn = anchorBtn;
+    anchorBtn.classList.add('is-open');
+    anchorBtn.setAttribute('aria-expanded', 'true');
+
+    const titleText = typeof spec.title === 'string' && spec.title.trim() ? spec.title.trim() : 'Linked to:';
+    const iconHtml = typeof spec.iconHtml === 'string' && spec.iconHtml ? spec.iconHtml : LINK_CHAIN_SVG;
+    const rowsHtml = spec.items
+      .map((name) => `<div class="os-tip-item">${escapeHtml(String(name || ''))}</div>`)
+      .join('');
+
+    tooltipEl.innerHTML =
+      '<div class="os-tip-head">' +
+        `<span class="os-tip-ico" aria-hidden="true">${iconHtml}</span>` +
+        `<span>${escapeHtml(titleText)}</span>` +
+      '</div>' +
+      `<div class="os-tip-list">${rowsHtml}</div>`;
+
+    tooltipCatcherEl.hidden = false;
+    tooltipEl.hidden = false;
+    tooltipEl.style.top = '0px';
+    tooltipEl.style.left = '0px';
+
+    const shellRect = appShell.getBoundingClientRect();
+    const btnRect = anchorBtn.getBoundingClientRect();
+    const tipW = tooltipEl.offsetWidth || 180;
+    const tipH = tooltipEl.offsetHeight || 72;
+    const gap = 8;
+    const padX = 12;
+    const padTop = 14;
+    const padBottom = 14;
+
+    const btnCenterX = (btnRect.left - shellRect.left) + (btnRect.width / 2);
+    const leftPx = Math.max(
+      padX,
+      Math.min(Math.round(btnCenterX - tipW / 2), Math.round(shellRect.width - tipW - padX))
+    );
+
+    const spaceAbove = (btnRect.top - shellRect.top) - padTop - gap;
+    const spaceBelow = (shellRect.bottom - btnRect.bottom) - padBottom - gap;
+    let topPx;
+    if (spaceAbove >= tipH || spaceAbove >= spaceBelow) {
+      topPx = Math.max(padTop, Math.round((btnRect.top - shellRect.top) - tipH - gap));
+      tooltipEl.style.transformOrigin = 'bottom center';
+    } else {
+      topPx = Math.min(
+        Math.round(shellRect.height - tipH - padBottom),
+        Math.round((btnRect.bottom - shellRect.top) + gap)
+      );
+      tooltipEl.style.transformOrigin = 'top center';
+    }
+
+    tooltipEl.style.left = `${leftPx}px`;
+    tooltipEl.style.top = `${topPx}px`;
+    void tooltipEl.offsetWidth;
+    tooltipEl.classList.add('open');
+    tooltipEl.setAttribute('aria-hidden', 'false');
   }
 
   function bindInteractions() {
@@ -760,6 +1063,25 @@
       if (state.micState !== 'idle' || !isOpen()) return;
       close();
     });
+
+    if (tooltipCatcherEl) {
+      tooltipCatcherEl.addEventListener('click', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        closeTooltip();
+      });
+    }
+
+    if (tooltipEl) {
+      tooltipEl.addEventListener('click', (e) => {
+        e.stopPropagation();
+        closeTooltip();
+      });
+    }
+
+    listEl.addEventListener('scroll', () => {
+      if (activeTooltipAnchorBtn) closeTooltip(true);
+    }, { passive: true });
 
     listEl.addEventListener('touchstart', () => {
       isListPointerActive = true;
@@ -812,6 +1134,7 @@
         e.preventDefault();
         e.stopPropagation();
         if (state.micState !== 'idle' || !isOpen() || btn.disabled) return;
+        closeTooltip(true);
         const idxCopy = activeItemIdx;
         const itemCopy = currentItems[idxCopy];
         if (act.closeOnClick) {
@@ -882,7 +1205,6 @@
       return;
     }
 
-    // Find maximum count of full names that fit alongside " and N more" with comfortable margin
     let fitCount = 0;
     for (let m = names.length - 1; m >= 1; m--) {
       const rem = names.length - m;
@@ -904,7 +1226,6 @@
       return;
     }
 
-    // Even the first name + " and N more" exceeds available width: ellipsize first name and keep suffix intact
     const rem = names.length - 1;
     const firstMain = `${prefix}${names[0]}`;
     subEl.innerHTML =
@@ -940,6 +1261,7 @@
 
   function renderListItems(items, activeIdx) {
     if (!listEl) return;
+    closeTooltip(true);
     if (typeof cancelRowHold === 'function') {
       cancelRowHold();
       cancelRowHold = null;
@@ -978,6 +1300,9 @@
       const metaHtml = (item && typeof item.metaHtml === 'string')
         ? item.metaHtml
         : ((item && typeof item.slotMetaHtml === 'string') ? item.slotMetaHtml : '');
+      const linkTooltip = (item && item.linkTooltip && typeof item.linkTooltip === 'object' && Array.isArray(item.linkTooltip.items) && item.linkTooltip.items.length > 0)
+        ? item.linkTooltip
+        : null;
       const showAvatar = Boolean(item && (item.showAvatar || item.avatarUrl));
       const avatarUrl = (item && typeof item.avatarUrl === 'string' && item.avatarUrl) ? item.avatarUrl : '';
 
@@ -1015,8 +1340,7 @@
             `<span class="os-row-title">${escapeHtml(label)}</span>` +
           '</span>' +
           `<span class="os-row-sub">${initialSubHtml}</span>` +
-        '</span>' +
-        `<span class="os-row-meta" aria-hidden="true">${metaHtml}</span>`;
+        '</span>';
 
       if (subList) {
         const bodyEl = selectBtn.querySelector('.os-row-body');
@@ -1105,6 +1429,38 @@
 
       row.appendChild(selectBtn);
 
+      if (linkTooltip) {
+        const linkBtn = document.createElement('button');
+        linkBtn.type = 'button';
+        linkBtn.className = 'os-row-link-btn';
+        linkBtn.setAttribute('aria-label', linkTooltip.ariaLabel || `Linked personas: ${label}`);
+        linkBtn.setAttribute('aria-expanded', 'false');
+        linkBtn.innerHTML = (typeof linkTooltip.iconHtml === 'string' && linkTooltip.iconHtml)
+          ? linkTooltip.iconHtml
+          : LINK_CHAIN_SVG;
+        linkBtn.addEventListener('click', (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          if (state.micState !== 'idle' || !isOpen()) return;
+          openLinkTooltip(linkBtn, linkTooltip);
+        });
+        row.appendChild(linkBtn);
+      }
+
+      if (metaHtml) {
+        const metaEl = document.createElement('span');
+        metaEl.className = 'os-row-meta';
+        metaEl.setAttribute('aria-hidden', 'true');
+        metaEl.innerHTML = metaHtml;
+        metaEl.addEventListener('click', (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          if (state.micState !== 'idle' || !isOpen()) return;
+          commitSelection(idx);
+        });
+        row.appendChild(metaEl);
+      }
+
       if (hasMenu) {
         const menuBtn = document.createElement('button');
         menuBtn.type = 'button';
@@ -1185,6 +1541,7 @@
       : null;
 
     clearCloseHideTimer();
+    closeTooltip(true);
     isListPointerActive = false;
 
     activeConfig = config;
@@ -1257,12 +1614,14 @@
 
   function syncLayout() {
     if (!isOpen() || !panelEl) return;
+    closeTooltip(true);
     panelEl.style.setProperty('--panels-bottom', `${bottomOffsetPx}px`);
     scheduleFitSubLists();
   }
 
   function close() {
     clearCloseHideTimer();
+    closeTooltip(true);
     if (fitSubListRafId) {
       cancelAnimationFrame(fitSubListRafId);
       fitSubListRafId = 0;

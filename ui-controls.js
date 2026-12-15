@@ -1048,6 +1048,26 @@
     return isPersonaPickerOpen() || isVoicePickerOpen();
   }
 
+  function getTtsEngineShortName(ttsId) {
+    const prof = getTtsProfile(ttsId);
+    const provider = prof && prof.provider ? prof.provider : '';
+    if (provider === 'fish') return 'Fish Audio';
+    if (provider === 'gemini') return 'Gemini TTS';
+    if (provider === 'grok') return 'Grok Voice';
+    if (provider === 'eleven') return 'ElevenLabs';
+    if (provider === 'mistral') return 'Mistral Voxtral';
+    if (provider === 'heygen') return 'HeyGen';
+    const found = Array.isArray(TTS_MODELS) ? TTS_MODELS.find((t) => t && t.id === ttsId) : null;
+    return (found && found.name) ? found.name : 'TTS';
+  }
+
+  function formatShortVoiceId(rawId) {
+    const clean = String(rawId || '').trim();
+    if (!clean) return '';
+    if (clean.length <= 9) return `ID ${clean}`;
+    return `ID ${clean.slice(0, 4)}…${clean.slice(-4)}`;
+  }
+
   function buildPersonaPickerMetaHtml(p) {
     const explicitModelId = getPersonaLockedModelId(p);
     const linkedEntry = (p && typeof p.linkedVoice === 'string' && p.linkedVoice.trim())
@@ -1056,21 +1076,15 @@
 
     let html = '';
     if (explicitModelId) {
-      html +=
-        '<span class="os-ico-pair">' +
-          `<span class="os-ico os-ico-persona" aria-hidden="true">${ICONS.personaSmall}</span>` +
-          `<span class="os-ico os-ico-vendor" aria-hidden="true">${getLlmVendorIcon(explicitModelId)}</span>` +
-        '</span>';
+      html += `<span class="os-ico os-ico-vendor" aria-hidden="true">${getLlmVendorIcon(explicitModelId)}</span>`;
     }
     if (linkedEntry && linkedEntry.preset) {
       const vp = linkedEntry.preset;
       const effectiveTtsId = inferPresetTtsId(vp, state.ttsId);
       const ttsSvg = getTtsVendorIcon(effectiveTtsId);
-      html +=
-        '<span class="os-ico-pair">' +
-          `<span class="os-ico os-ico-wave" aria-hidden="true">${ICONS.voiceWaveSmall}</span>` +
-          `<span class="os-ico os-ico-vendor" aria-hidden="true">${ttsSvg}</span>` +
-        '</span>';
+      if (ttsSvg) {
+        html += `<span class="os-ico os-ico-vendor" aria-hidden="true">${ttsSvg}</span>`;
+      }
     }
     return html;
   }
@@ -1087,9 +1101,24 @@
     const linkedEntry = (typeof p.linkedVoice === 'string' && p.linkedVoice.trim())
       ? findVoicePresetEntry(p.linkedVoice.trim())
       : null;
-    if (linkedEntry) {
-      const vName = getPresetDisplayName(linkedEntry.key);
-      if (vName) parts.push(vName);
+    if (linkedEntry && linkedEntry.preset) {
+      const vp = linkedEntry.preset;
+      const effectiveTtsId = inferPresetTtsId(vp, state.ttsId);
+      const prof = getTtsProfile(effectiveTtsId);
+      const engineName = getTtsEngineShortName(effectiveTtsId);
+      if (prof && prof.provider === 'fish') {
+        const hasSamples = Array.isArray(vp.samples) && vp.samples.length > 0;
+        const hasVoiceId = Boolean(typeof vp.voiceId === 'string' && vp.voiceId.trim());
+        if (hasSamples) {
+          parts.push(`${engineName} · Sample`);
+        } else if (hasVoiceId) {
+          parts.push(`${engineName} · ID`);
+        } else {
+          parts.push(engineName);
+        }
+      } else {
+        parts.push(engineName);
+      }
     }
     if (parts.length === 0) return '';
     return `<span class="os-row-sub-text">${escapeHtml(parts.join(' · '))}</span>`;
@@ -1433,13 +1462,50 @@
     return { text: `${pName}${extra}`, avatarUrl };
   }
 
-  function buildVoicePickerSubList(voiceKey) {
+  function buildVoicePickerSubHtml(vp) {
+    if (!vp || typeof vp !== 'object') return '';
+    const effectiveTtsId = inferPresetTtsId(vp, state.ttsId);
+    const prof = getTtsProfile(effectiveTtsId);
+    const engineName = getTtsEngineShortName(effectiveTtsId);
+    const parts = [engineName];
+    const samples = Array.isArray(vp.samples) ? vp.samples : [];
+    const hasSamples = samples.length > 0;
+
+    if (prof && prof.provider === 'fish') {
+      if (hasSamples) {
+        const firstName = (samples[0] && typeof samples[0].name === 'string' && samples[0].name.trim())
+          ? samples[0].name.trim()
+          : 'Sample';
+        const suffix = samples.length > 1 ? ` +${samples.length - 1}` : '';
+        parts.push(`${firstName}${suffix}`);
+      } else if (typeof vp.voiceId === 'string' && vp.voiceId.trim()) {
+        const shortId = formatShortVoiceId(vp.voiceId);
+        if (shortId) parts.push(shortId);
+      }
+    } else if (prof && prof.caps && prof.caps.samples && hasSamples) {
+      const firstName = (samples[0] && typeof samples[0].name === 'string' && samples[0].name.trim())
+        ? samples[0].name.trim()
+        : 'Sample';
+      const suffix = samples.length > 1 ? ` +${samples.length - 1}` : '';
+      parts.push(`${firstName}${suffix}`);
+    } else if (prof && prof.caps && prof.caps.voice) {
+      const voiceName = (APP.tts && typeof APP.tts.resolveVoiceName === 'function')
+        ? APP.tts.resolveVoiceName(effectiveTtsId, vp.voice)
+        : (typeof vp.voice === 'string' ? vp.voice.trim() : '');
+      if (voiceName) parts.push(voiceName);
+    }
+
+    return `<span class="os-row-sub-text">${escapeHtml(parts.join(' · '))}</span>`;
+  }
+
+  function buildVoicePickerLinkTooltip(voiceKey) {
     const linked = getPersonasLinkedToVoice(voiceKey);
     if (!linked || linked.length === 0) return null;
     const names = linked.map((entry) => getPersonaDisplayName(entry.index));
     return {
+      title: 'Linked to:',
       iconHtml: ICONS.linkChain,
-      prefix: 'Linked to: ',
+      ariaLabel: `Linked to ${names.length} ${names.length === 1 ? 'persona' : 'personas'}`,
       items: names
     };
   }
@@ -1463,7 +1529,8 @@
         id: key,
         label: getPresetDisplayName(key),
         isSelected: key === activeKey,
-        subList: buildVoicePickerSubList(key),
+        subHtml: buildVoicePickerSubHtml(vp),
+        linkTooltip: buildVoicePickerLinkTooltip(key),
         metaHtml: buildVoicePickerMetaHtml(vp)
       };
     });
