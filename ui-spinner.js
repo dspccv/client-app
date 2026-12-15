@@ -654,11 +654,12 @@
     .os-center-meta {
       position: absolute;
       right: 0;
-      bottom: 6px;
+      bottom: 4px;
       display: inline-flex;
       align-items: center;
       justify-content: flex-end;
       gap: 5px;
+      line-height: 0;
       color: rgba(146, 150, 162, 0.85);
     }
 
@@ -672,6 +673,7 @@
       align-items: center;
       justify-content: center;
       flex-shrink: 0;
+      line-height: 0;
     }
 
     .os-ico svg {
@@ -689,9 +691,12 @@
       white-space: nowrap;
     }
 
-    /* Peripheral slot meta sizing: uniform muted gray across circles, link, brands & AUTO (dimmer than label) */
+    /* Peripheral slot meta sizing: vertically centered on pill, 1.5x brand icons, larger glyphs inside circles */
     .oled-spinner-meta {
+      align-self: center;
+      height: 100%;
       gap: 5px;
+      line-height: 0;
       color: rgba(148, 152, 164, 0.68);
     }
 
@@ -705,8 +710,8 @@
     }
 
     .oled-spinner-meta .os-ico-persona svg {
-      width: 12px;
-      height: 12px;
+      width: 15px;
+      height: 15px;
     }
 
     .oled-spinner-meta .os-ico-vendor + .os-ico-wave {
@@ -723,32 +728,33 @@
     }
 
     .oled-spinner-meta .os-ico-wave svg {
-      width: 13px;
-      height: 13px;
+      width: 16px;
+      height: 16px;
     }
 
     .oled-spinner-meta .os-ico-vendor {
-      width: 21px;
-      height: 21px;
+      width: 32px;
+      height: 32px;
+      align-self: center;
       color: rgba(148, 152, 164, 0.68);
       opacity: 1;
     }
 
     .oled-spinner-meta .os-ico-vendor svg {
-      width: 21px;
-      height: 21px;
+      width: 32px;
+      height: 32px;
       opacity: 1;
     }
 
     .oled-spinner-meta .os-meta-auto {
-      height: 21px;
+      height: 32px;
       font-size: 10px;
       font-weight: 600;
       letter-spacing: 0.04em;
       color: rgba(148, 152, 164, 0.68);
     }
 
-    /* Center selector meta sizing: gray circled indicators & link, bright white slightly larger brand logos */
+    /* Center selector meta sizing: matching larger glyphs inside circles & 1.5x bright white brand logos */
     .os-center-meta .os-ico-persona {
       width: 20px;
       height: 20px;
@@ -759,8 +765,8 @@
     }
 
     .os-center-meta .os-ico-persona svg {
-      width: 11px;
-      height: 11px;
+      width: 14px;
+      height: 14px;
     }
 
     .os-center-meta .os-ico-vendor + .os-ico-wave {
@@ -777,25 +783,25 @@
     }
 
     .os-center-meta .os-ico-wave svg {
-      width: 12px;
-      height: 12px;
+      width: 15px;
+      height: 15px;
     }
 
     .os-center-meta .os-ico-vendor {
-      width: 23px;
-      height: 23px;
+      width: 34px;
+      height: 34px;
       color: #ffffff;
       opacity: 1;
     }
 
     .os-center-meta .os-ico-vendor svg {
-      width: 23px;
-      height: 23px;
+      width: 34px;
+      height: 34px;
       opacity: 1;
     }
 
     .os-center-meta .os-meta-auto {
-      height: 23px;
+      height: 34px;
       font-size: 11px;
       font-weight: 650;
       letter-spacing: 0.05em;
