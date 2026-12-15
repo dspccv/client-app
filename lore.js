@@ -6,9 +6,10 @@
   /* =========================================================================
      CONSTANTS & STOP-WORD FILTERS
      ========================================================================= */
-  const LORE_TREE_VERSION = 1;
+  const LORE_TREE_VERSION = 2;
   const MAX_NODES_PER_TREE = 400;
   const MAX_NODE_CONTENT_CHARS = 24000;
+  const MAX_RAW_SOURCE_CHARS = 400000;
   const MAX_KEY_LEN = 80;
   const MAX_KEYS_PER_NODE = 32;
   const MAX_LINKS_PER_NODE = 24;
@@ -26,9 +27,17 @@
     'текст', 'данные', 'раздел', 'часть', 'информация', 'описание', 'заметка', 'общее'
   ]);
 
-  const CORE_HEADING_RE = /\b(?:personality|appearance|look|looks|speech|voice|dialogue|mannerism|trait|traits|identity|profile|abilities|combat|skill|skills|psychology|behavior|mandate|role|objective|scope|rules|constraints|principles|persona)\b/i;
-  const LORE_HEADING_RE = /\b(?:world|setting|lore|universe|history|background|backstory|character|characters|cast|npc|npcs|faction|factions|organization|organizations|corporation|corporations|location|locations|district|districts|geography|timeline|glossary|terms|equipment|gear|inventory|cyberware|magic|technology|architecture|modules|dependencies|compliance|policies|stakeholders|clients|deals|playbook|reference)\b/i;
-  const ENTITY_LIST_HEADING_RE = /\b(?:main characters|characters|cast|npcs|factions|organizations|locations|districts|glossary|stakeholders|clients|team|crew|modules|services)\b/i;
+  const CORE_HEADING_RE = /\b(?:personality|appearance|look|looks|speech|voice|dialogue|mannerism|trait|traits|identity|profile|abilities|combat|skill|skills|psychology|behavior|mandate|role|objective|scope|rules|constraints|principles|persona|char|character_profile|bio|core)\b/i;
+  const LORE_HEADING_RE = /\b(?:world|setting|lore|universe|history|background|backstory|character|characters|cast|npc|npcs|faction|factions|organization|organizations|corporation|corporations|location|locations|district|districts|geography|timeline|glossary|terms|equipment|gear|inventory|cyberware|magic|technology|architecture|modules|dependencies|compliance|policies|stakeholders|clients|deals|playbook|reference|relations|relationships|creatures|monsters|items|events|politics|religion|culture|society)\b/i;
+  const ENTITY_LIST_HEADING_RE = /\b(?:main characters|characters|cast|npcs|factions|organizations|locations|districts|glossary|stakeholders|clients|team|crew|modules|services|relationships|relations|items|creatures)\b/i;
+  const XML_SECTION_TAGS = new Set([
+    'world', 'setting', 'lore', 'universe', 'history', 'background', 'backstory',
+    'characters', 'cast', 'npcs', 'npc', 'factions', 'faction', 'organizations',
+    'locations', 'location', 'districts', 'geography', 'timeline', 'glossary',
+    'equipment', 'gear', 'inventory', 'magic', 'technology', 'items', 'creatures',
+    'relationships', 'relations', 'rules', 'society', 'politics', 'culture',
+    'personality', 'appearance', 'speech', 'voice', 'profile', 'identity', 'core', 'bio'
+  ]);
 
   const SELECTIVE_LOGIC_MODES = ['and_any', 'and_all', 'not_any', 'not_all'];
 
@@ -95,6 +104,95 @@
   }
 
   /* =========================================================================
+     V3 @@ DECORATOR PARSER (CCv3 LOREBOOK ENTRIES)
+     ========================================================================= */
+  function parseBoolArg(raw, defaultVal = true) {
+    const s = String(raw || '').trim().toLowerCase();
+    if (!s) return defaultVal;
+    if (s === 'false' || s === '0' || s === 'no' || s === 'off') return false;
+    if (s === 'true' || s === '1' || s === 'yes' || s === 'on') return true;
+    return defaultVal;
+  }
+
+  function parseV3Decorators(rawContent) {
+    const text = String(rawContent || '').replace(/\r\n/g, '\n');
+    if (!text.trimStart().startsWith('@@')) {
+      return { content: text.trim(), patch: null };
+    }
+
+    const lines = text.split('\n');
+    const patch = {
+      additionalKeys: [],
+      excludeKeys: []
+    };
+    let idx = 0;
+
+    while (idx < lines.length) {
+      const trimmed = lines[idx].trim();
+      if (!trimmed) {
+        idx += 1;
+        continue;
+      }
+      const m = trimmed.match(/^@{2,3}([a-zA-Z0-9_-]+)(?:\s+(.*))?$/);
+      if (!m) break;
+
+      const isFallback = trimmed.startsWith('@@@');
+      const name = m[1].toLowerCase();
+      const arg = (m[2] || '').trim();
+
+      if (!isFallback) {
+        if (name === 'dont_activate') {
+          patch.enabled = false;
+        } else if (name === 'activate' || name === 'constant') {
+          patch.constant = parseBoolArg(arg, true);
+        } else if (name === 'match_whole_words') {
+          patch.matchWholeWords = parseBoolArg(arg, true);
+        } else if (name === 'case_sensitive') {
+          patch.caseSensitive = parseBoolArg(arg, true);
+        } else if (name === 'use_regex') {
+          patch.useRegex = parseBoolArg(arg, true);
+        } else if (name === 'additional_keys' && arg) {
+          patch.additionalKeys.push(...arg.split(/[,;]+/).map((s) => s.trim()).filter(Boolean));
+        } else if (name === 'exclude_keys' && arg) {
+          patch.excludeKeys.push(...arg.split(/[,;]+/).map((s) => s.trim()).filter(Boolean));
+        } else if (name === 'activate_only_after') {
+          const n = parseInt(arg, 10);
+          if (Number.isFinite(n) && n >= 0) patch.delay = n;
+        } else if (name === 'activate_only_every') {
+          const n = parseInt(arg, 10);
+          if (Number.isFinite(n) && n >= 0) patch.activateOnlyEvery = n;
+        } else if (name === 'priority') {
+          const n = parseInt(arg, 10);
+          if (Number.isFinite(n)) patch.priority = n;
+        } else if (name === 'sticky') {
+          const n = parseInt(arg, 10);
+          if (Number.isFinite(n) && n >= 0) patch.stickyTurns = n;
+        } else if (name === 'cooldown') {
+          const n = parseInt(arg, 10);
+          if (Number.isFinite(n) && n >= 0) patch.cooldown = n;
+        } else if (name === 'probability') {
+          const n = parseInt(arg, 10);
+          if (Number.isFinite(n)) patch.probability = Math.max(0, Math.min(100, n));
+        } else if (name === 'prevent_recursion') {
+          patch.preventRecursion = parseBoolArg(arg, true);
+        } else if (name === 'exclude_recursion') {
+          patch.excludeRecursion = parseBoolArg(arg, true);
+        } else if (name === 'group' && arg) {
+          patch.group = arg.slice(0, 48);
+        } else if (name === 'group_weight') {
+          const n = parseInt(arg, 10);
+          if (Number.isFinite(n) && n > 0) patch.groupWeight = n;
+        }
+      }
+
+      idx += 1;
+    }
+
+    const cleanedContent = lines.slice(idx).join('\n').trim();
+    return { content: cleanedContent, patch };
+  }
+
+  /* =========================================================================
      LORE NODE & TREE NORMALIZATION + INDEXEDDB PERSISTENCE
      ========================================================================= */
   function normalizeSelectiveLogic(raw) {
@@ -156,6 +254,26 @@
     return clean.length > 130 ? `${clean.slice(0, 129).trim()}…` : clean;
   }
 
+  function normalizeBookMeta(raw) {
+    const src = raw && typeof raw === 'object' ? raw : {};
+    const tbNum = Number(src.tokenBudget !== undefined ? src.tokenBudget : src.token_budget);
+    const tokenBudget = Number.isFinite(tbNum) && tbNum > 0
+      ? core.clampLoreTokenBudget(tbNum)
+      : null;
+
+    const sdNum = Number(src.scanDepth !== undefined ? src.scanDepth : src.scan_depth);
+    const scanDepth = Number.isFinite(sdNum) && sdNum >= 1
+      ? Math.max(1, Math.min(12, Math.round(sdNum)))
+      : null;
+
+    return {
+      tokenBudget,
+      scanDepth,
+      caseSensitive: Boolean(src.caseSensitive !== undefined ? src.caseSensitive : src.case_sensitive),
+      recursiveScanning: Boolean(src.recursiveScanning !== undefined ? src.recursiveScanning : src.recursive_scanning)
+    };
+  }
+
   function normalizeNode(raw, index = 0, usedIds = null) {
     const src = raw && typeof raw === 'object' ? raw : {};
     const title = typeof src.title === 'string' && src.title.trim()
@@ -197,6 +315,33 @@
       src.secondaryKeys !== undefined ? src.secondaryKeys : src.secondary_keys,
       false
     );
+    const excludeKeys = normalizeKeyList(
+      src.excludeKeys !== undefined ? src.excludeKeys : src.exclude_keys,
+      false
+    );
+
+    const probRaw = src.probability;
+    const probNum = probRaw !== null && probRaw !== undefined && probRaw !== '' ? Number(probRaw) : 100;
+    const probability = Number.isFinite(probNum) ? Math.max(0, Math.min(100, Math.round(probNum))) : 100;
+    const useProbability = src.useProbability !== undefined
+      ? Boolean(src.useProbability)
+      : (src.use_probability !== undefined ? Boolean(src.use_probability) : true);
+
+    const group = typeof src.group === 'string' ? src.group.replace(/[\r\n|,]+/g, ' ').trim().slice(0, 48) : '';
+    const gwRaw = src.groupWeight !== undefined ? src.groupWeight : src.group_weight;
+    const gwNum = gwRaw !== null && gwRaw !== undefined && gwRaw !== '' ? Number(gwRaw) : 100;
+    const groupWeight = Number.isFinite(gwNum) && gwNum > 0 ? Math.max(1, Math.min(1000, Math.round(gwNum))) : 100;
+
+    const cdNum = Number(src.cooldown);
+    const cooldown = Number.isFinite(cdNum) && cdNum > 0 ? Math.max(0, Math.min(50, Math.round(cdNum))) : 0;
+
+    const delayNum = Number(src.delay);
+    const delay = Number.isFinite(delayNum) && delayNum > 0 ? Math.max(0, Math.min(50, Math.round(delayNum))) : 0;
+
+    const everyNum = Number(src.activateOnlyEvery !== undefined ? src.activateOnlyEvery : src.activate_only_every);
+    const activateOnlyEvery = Number.isFinite(everyNum) && everyNum > 1
+      ? Math.max(0, Math.min(50, Math.round(everyNum)))
+      : 0;
 
     return {
       id,
@@ -205,17 +350,28 @@
       summary,
       keys,
       secondaryKeys,
+      excludeKeys,
       selective: Boolean(src.selective && secondaryKeys.length > 0),
       selectiveLogic: normalizeSelectiveLogic(
         src.selectiveLogic !== undefined ? src.selectiveLogic : src.selective_logic
       ),
       useRegex: Boolean(src.useRegex !== undefined ? src.useRegex : src.use_regex),
       caseSensitive: Boolean(src.caseSensitive !== undefined ? src.caseSensitive : src.case_sensitive),
+      matchWholeWords: Boolean(src.matchWholeWords !== undefined ? src.matchWholeWords : src.match_whole_words),
       constant: Boolean(src.constant),
       hidden: Boolean(src.hidden),
       enabled: src.enabled !== false,
       priority,
       stickyTurns,
+      probability,
+      useProbability,
+      group,
+      groupWeight,
+      cooldown,
+      delay,
+      activateOnlyEvery,
+      preventRecursion: Boolean(src.preventRecursion !== undefined ? src.preventRecursion : src.prevent_recursion),
+      excludeRecursion: Boolean(src.excludeRecursion !== undefined ? src.excludeRecursion : src.exclude_recursion),
       links: normalizeLinkList(src.links, id),
       content
     };
@@ -226,6 +382,8 @@
       version: LORE_TREE_VERSION,
       personaId: String(personaId || '').trim(),
       updatedAt: Date.now(),
+      rawSource: '',
+      bookMeta: normalizeBookMeta(null),
       nodes: []
     };
   }
@@ -266,12 +424,18 @@
       }
     }
 
+    const rawSource = typeof src.rawSource === 'string'
+      ? src.rawSource.replace(/\r\n/g, '\n').slice(0, MAX_RAW_SOURCE_CHARS)
+      : '';
+
     return {
       version: LORE_TREE_VERSION,
       personaId: pid,
       updatedAt: typeof src.updatedAt === 'number' && Number.isFinite(src.updatedAt) && src.updatedAt > 0
         ? Math.floor(src.updatedAt)
         : Date.now(),
+      rawSource,
+      bookMeta: normalizeBookMeta(src.bookMeta),
       nodes
     };
   }
@@ -305,7 +469,15 @@
   async function saveTree(personaId, rawTree, opts = {}) {
     const pid = String(personaId || '').trim();
     if (!pid) return null;
-    const tree = normalizeTree(rawTree, pid);
+    const existing = treeCache.get(pid) || null;
+    const merged = rawTree && typeof rawTree === 'object' ? Object.assign({}, rawTree) : {};
+    if (merged.rawSource === undefined && existing && typeof existing.rawSource === 'string') {
+      merged.rawSource = existing.rawSource;
+    }
+    if (merged.bookMeta === undefined && existing && existing.bookMeta) {
+      merged.bookMeta = existing.bookMeta;
+    }
+    const tree = normalizeTree(merged, pid);
     tree.updatedAt = Date.now();
     treeCache.set(pid, tree);
     const kvKey = core.getPersonaLoreKey(pid);
@@ -536,7 +708,8 @@
   }
 
   /* =========================================================================
-     DETERMINISTIC MARKDOWN SPLITTER ($0, 0ms) FOR LONG CARDS & RAW DOCS
+     DETERMINISTIC STRUCTURAL SPLITTER ($0, 0ms) FOR CARDS, DOCS & RAW LORE
+     Supports Markdown #, XML <tag>...</tag>, [Section], **Header:** & paragraphs
      ========================================================================= */
   function extractEntityKeysFromName(rawName, charName = '') {
     const clean = String(rawName || '')
@@ -600,6 +773,22 @@
       add(m[1]);
     }
 
+    // Fallback: extract recurring capitalized proper nouns if keys are still sparse
+    if (keys.length < 3) {
+      const freq = new Map();
+      const singleProperRe = /(?:^|[^.!?\n]\s+)\b([A-Z\u0410-\u042f][a-z\u0430-\u044f]{3,22})\b/g;
+      while ((m = singleProperRe.exec(body)) !== null) {
+        const w = m[1];
+        const wl = w.toLowerCase();
+        if (GENERIC_STOP_KEYS.has(wl) || (charLower && wl === charLower)) continue;
+        freq.set(w, (freq.get(w) || 0) + 1);
+      }
+      const ranked = Array.from(freq.entries()).sort((a, b) => b[1] - a[1]);
+      for (let i = 0; i < ranked.length && keys.length < 6; i++) {
+        add(ranked[i][0]);
+      }
+    }
+
     return keys.slice(0, 10);
   }
 
@@ -644,13 +833,16 @@
 
   function autoLinkNodesByMention(nodes) {
     if (!Array.isArray(nodes) || nodes.length < 2) return;
-    const matchers = nodes.map((n) => ({
-      id: n.id,
-      terms: (n.keys || []).filter((k) => k.length >= 4).slice(0, 3).map((k) => k.toLowerCase())
-    }));
+    const matchers = nodes
+      .filter((n) => n && !n.excludeRecursion)
+      .map((n) => ({
+        id: n.id,
+        terms: (n.keys || []).filter((k) => k.length >= 4).slice(0, 3).map((k) => k.toLowerCase())
+      }));
 
     for (let i = 0; i < nodes.length; i++) {
       const node = nodes[i];
+      if (!node || node.preventRecursion) continue;
       const textLower = String(node.content || '').toLowerCase();
       if (!textLower) continue;
       const existing = new Set(node.links || []);
@@ -665,43 +857,178 @@
     }
   }
 
+  function humanizeTagTitle(raw) {
+    const clean = String(raw || '').replace(/[_-]+/g, ' ').trim();
+    if (!clean) return '';
+    return clean.replace(/\b[a-z]/g, (c) => c.toUpperCase());
+  }
+
+  function parseStructuredSections(src) {
+    const lines = String(src || '').split('\n');
+    const sections = [];
+    let currentTitle = '';
+    let currentLines = [];
+    let activeXmlTag = '';
+    let xmlLines = [];
+
+    const flushCurrent = () => {
+      const body = currentLines.join('\n').replace(/^\s*---+\s*$/gm, '').trim();
+      if (currentTitle || body) {
+        sections.push({ title: currentTitle, body });
+      }
+      currentTitle = '';
+      currentLines = [];
+    };
+
+    const mdHeadRe = /^(#{1,3})\s+(.+?)\s*#*$/;
+    const bracketHeadRe = /^\[([A-Za-z\u0400-\u04ff][A-Za-z0-9\u0400-\u04ff' /&_-]{1,48})\]\s*:?\s*$/;
+    const boldHeadRe = /^\*\*([A-Za-z\u0400-\u04ff][A-Za-z0-9\u0400-\u04ff' /&_-]{1,48}?):?\*\*:?\s*$/;
+    const xmlOpenOnlyRe = /^<([a-zA-Z][a-zA-Z0-9_-]{1,32})>\s*$/;
+    const xmlInlineRe = /^<([a-zA-Z][a-zA-Z0-9_-]{1,32})>([\s\S]+?)<\/\1>\s*$/;
+
+    for (let i = 0; i < lines.length; i++) {
+      const line = lines[i];
+      const trimmed = line.trim();
+
+      if (activeXmlTag) {
+        const closeRe = new RegExp(`^<\\/${activeXmlTag}>\\s*$`, 'i');
+        if (closeRe.test(trimmed)) {
+          const body = xmlLines.join('\n').trim();
+          if (body) {
+            sections.push({ title: humanizeTagTitle(activeXmlTag), body });
+          }
+          activeXmlTag = '';
+          xmlLines = [];
+        } else {
+          xmlLines.push(line);
+        }
+        continue;
+      }
+
+      const xmlIn = trimmed.match(xmlInlineRe);
+      if (xmlIn && XML_SECTION_TAGS.has(xmlIn[1].toLowerCase())) {
+        flushCurrent();
+        const body = xmlIn[2].trim();
+        if (body) {
+          sections.push({ title: humanizeTagTitle(xmlIn[1]), body });
+        }
+        continue;
+      }
+
+      const xmlOp = trimmed.match(xmlOpenOnlyRe);
+      if (xmlOp && XML_SECTION_TAGS.has(xmlOp[1].toLowerCase())) {
+        flushCurrent();
+        activeXmlTag = xmlOp[1].toLowerCase();
+        xmlLines = [];
+        continue;
+      }
+
+      const hm = line.match(mdHeadRe);
+      if (hm) {
+        flushCurrent();
+        currentTitle = hm[2].trim();
+        continue;
+      }
+
+      const bm = trimmed.match(bracketHeadRe);
+      if (bm && (LORE_HEADING_RE.test(bm[1]) || CORE_HEADING_RE.test(bm[1]))) {
+        flushCurrent();
+        currentTitle = bm[1].trim();
+        continue;
+      }
+
+      const boldM = trimmed.match(boldHeadRe);
+      if (boldM && (LORE_HEADING_RE.test(boldM[1]) || CORE_HEADING_RE.test(boldM[1]))) {
+        flushCurrent();
+        currentTitle = boldM[1].trim();
+        continue;
+      }
+
+      currentLines.push(line);
+    }
+
+    if (activeXmlTag && xmlLines.length > 0) {
+      const body = xmlLines.join('\n').trim();
+      if (body) sections.push({ title: humanizeTagTitle(activeXmlTag), body });
+    }
+    flushCurrent();
+    return sections;
+  }
+
+  function chunkPlainProseToNodes(rawText, charName, usedIds, targetChunkChars = 950) {
+    const paras = String(rawText || '').split(/\n{2,}/).map((p) => p.trim()).filter(Boolean);
+    if (paras.length === 0) return [];
+    const chunks = [];
+    let buf = [];
+    let bufLen = 0;
+
+    const flush = () => {
+      if (buf.length === 0) return;
+      chunks.push(buf.join('\n\n'));
+      buf = [];
+      bufLen = 0;
+    };
+
+    for (let i = 0; i < paras.length; i++) {
+      const p = paras[i];
+      if (bufLen > 0 && (bufLen + p.length + 2) > targetChunkChars) {
+        flush();
+      }
+      buf.push(p);
+      bufLen += p.length + 2;
+    }
+    flush();
+
+    const nodes = [];
+    for (let i = 0; i < chunks.length; i++) {
+      const body = chunks[i];
+      const keys = extractKeysFromSection('', body, charName);
+      const firstLine = body.split('\n')[0].replace(/^[#*\s-]+/, '').trim();
+      const title = (keys[0] && keys[0].length >= 3)
+        ? keys[0]
+        : (firstLine.slice(0, 48) || `Lore ${i + 1}`);
+      const id = makeUniqueNodeId(title, usedIds);
+      nodes.push(normalizeNode({
+        id,
+        parentId: null,
+        title,
+        summary: buildAutoSummary(title, body),
+        keys,
+        content: body,
+        priority: 100
+      }, i));
+    }
+    return nodes;
+  }
+
   function splitMarkdownToCoreAndLore(rawText, charName = '', opts = {}) {
     const src = String(rawText || '').replace(/\r\n/g, '\n').trim();
     const forceAllLore = Boolean(opts && opts.allLore);
     if (!src) return { coreText: '', nodes: [] };
 
-    const lines = src.split('\n');
-    const sections = [];
-    let currentTitle = '';
-    let currentLines = [];
-
-    const flush = () => {
-      const body = currentLines.join('\n').replace(/^\s*---+\s*$/gm, '').trim();
-      if (currentTitle || body) {
-        sections.push({ title: currentTitle, body });
-      }
-    };
-
-    for (let i = 0; i < lines.length; i++) {
-      const line = lines[i];
-      const hm = line.match(/^(#{1,3})\s+(.+?)\s*#*$/);
-      if (hm) {
-        flush();
-        currentTitle = hm[2].trim();
-        currentLines = [];
-      } else {
-        currentLines.push(line);
-      }
-    }
-    flush();
+    const sections = parseStructuredSections(src);
+    const usedIds = new Set();
 
     if (sections.length <= 1 && !forceAllLore) {
       return { coreText: src, nodes: [] };
     }
 
+    if (forceAllLore && sections.length <= 1 && (!sections[0] || !sections[0].title)) {
+      const rawBody = sections[0] ? sections[0].body : src;
+      const exploded = splitBoldEntityList(rawBody, null, charName, usedIds);
+      if (exploded && exploded.length >= 2) {
+        autoLinkNodesByMention(exploded);
+        return { coreText: '', nodes: exploded };
+      }
+      if (rawBody.length > 1200) {
+        const proseNodes = chunkPlainProseToNodes(rawBody, charName, usedIds);
+        autoLinkNodesByMention(proseNodes);
+        return { coreText: '', nodes: proseNodes };
+      }
+    }
+
     const coreParts = [];
     const nodes = [];
-    const usedIds = new Set();
     const charLower = String(charName || '').trim().toLowerCase();
 
     for (let i = 0; i < sections.length; i++) {
@@ -733,7 +1060,7 @@
 
       const secTitle = titleClean || `Section ${i + 1}`;
       const parentId = makeUniqueNodeId(secTitle, usedIds);
-      const exploded = ENTITY_LIST_HEADING_RE.test(secTitle)
+      const exploded = (ENTITY_LIST_HEADING_RE.test(secTitle) || forceAllLore)
         ? splitBoldEntityList(sec.body, parentId, charName, usedIds)
         : null;
 
@@ -772,10 +1099,296 @@
   }
 
   /* =========================================================================
+     LORE SOURCE SERIALIZER & COMPILER (::: ... ::: UNSPLITTABLE BLOCKS)
+     Safe with {{...}} TTS/macro tags, [...] Fish tags, and <...> XML blocks
+     ========================================================================= */
+  function formatNodeFlagsForHeader(node) {
+    const flags = [];
+    if (node.constant) flags.push('const');
+    if (node.enabled === false) flags.push('off');
+    if (node.matchWholeWords) flags.push('whole');
+    if (node.caseSensitive) flags.push('case');
+    if (node.useRegex) flags.push('regex');
+    if (node.hidden) flags.push('hidden');
+    if (node.preventRecursion) flags.push('no_rec');
+    if (node.excludeRecursion) flags.push('ex_rec');
+    if (node.useProbability !== false && node.probability < 100) flags.push(`prob=${node.probability}`);
+    if (node.group) {
+      flags.push(node.groupWeight !== 100 ? `group=${node.group}:${node.groupWeight}` : `group=${node.group}`);
+    }
+    if (node.cooldown > 0) flags.push(`cd=${node.cooldown}`);
+    if (node.delay > 0) flags.push(`delay=${node.delay}`);
+    if (node.activateOnlyEvery > 1) flags.push(`every=${node.activateOnlyEvery}`);
+    if (node.stickyTurns !== null && node.stickyTurns !== undefined) flags.push(`sticky=${node.stickyTurns}`);
+    if (node.priority !== 100) flags.push(`prio=${node.priority}`);
+    if (node.selective && Array.isArray(node.secondaryKeys) && node.secondaryKeys.length > 0) {
+      flags.push(`sec=${node.secondaryKeys.join(';')}`);
+      if (node.selectiveLogic && node.selectiveLogic !== 'and_any') {
+        flags.push(`logic=${node.selectiveLogic}`);
+      }
+    }
+    if (Array.isArray(node.excludeKeys) && node.excludeKeys.length > 0) {
+      flags.push(`ex=${node.excludeKeys.join(';')}`);
+    }
+    return flags;
+  }
+
+  function serializeNodesToSource(nodes) {
+    if (!Array.isArray(nodes) || nodes.length === 0) return '';
+    const blocks = [];
+    for (let i = 0; i < nodes.length; i++) {
+      const n = nodes[i];
+      if (!n || (!n.content && !n.title)) continue;
+      const body = String(n.content || '').replace(/\r\n/g, '\n').trim();
+      const fence = /^:{3,}/m.test(body) ? '::::' : ':::';
+      const safeTitle = String(n.title || `Entry ${i + 1}`).replace(/[|\r\n]+/g, ' ').trim();
+      const keysPart = Array.isArray(n.keys) && n.keys.length > 0
+        ? n.keys.map((k) => String(k).replace(/[|\r\n]+/g, ' ').trim()).filter(Boolean).join(', ')
+        : '';
+      const flags = formatNodeFlagsForHeader(n);
+
+      let header = `${fence} ${safeTitle}`;
+      if (keysPart || flags.length > 0) {
+        header += ` | ${keysPart}`;
+      }
+      if (flags.length > 0) {
+        header += ` | ${flags.join(', ')}`;
+      }
+      blocks.push(`${header}\n${body}\n${fence}`);
+    }
+    return blocks.join('\n\n');
+  }
+
+  function parseFencedBlockHeader(headerRaw, body, fallbackIdx, charName) {
+    const parts = String(headerRaw || '').split('|').map((s) => s.trim());
+    const rawTitle = parts[0] || '';
+    const rawKeys = parts.length >= 2 ? parts[1] : '';
+    const rawFlags = parts.length >= 3 ? parts.slice(2).join('|') : '';
+
+    const meta = {
+      constant: false,
+      enabled: true,
+      matchWholeWords: false,
+      caseSensitive: false,
+      useRegex: false,
+      hidden: false,
+      preventRecursion: false,
+      excludeRecursion: false,
+      probability: 100,
+      useProbability: true,
+      group: '',
+      groupWeight: 100,
+      cooldown: 0,
+      delay: 0,
+      activateOnlyEvery: 0,
+      stickyTurns: null,
+      priority: 100,
+      secondaryKeys: [],
+      selective: false,
+      selectiveLogic: 'and_any',
+      excludeKeys: [],
+      links: [],
+      parentId: null,
+      id: ''
+    };
+
+    if (rawFlags) {
+      const tokens = rawFlags.split(',').map((t) => t.trim()).filter(Boolean);
+      for (let i = 0; i < tokens.length; i++) {
+        const tok = tokens[i];
+        const eqIdx = tok.indexOf('=');
+        const k = (eqIdx === -1 ? tok : tok.slice(0, eqIdx)).trim().toLowerCase();
+        const v = eqIdx === -1 ? '' : tok.slice(eqIdx + 1).trim();
+
+        if (k === 'const' || k === 'constant') meta.constant = true;
+        else if (k === 'off' || k === 'disabled') meta.enabled = false;
+        else if (k === 'whole' || k === 'match_whole_words') meta.matchWholeWords = true;
+        else if (k === 'case' || k === 'case_sensitive') meta.caseSensitive = true;
+        else if (k === 'regex' || k === 'use_regex') meta.useRegex = true;
+        else if (k === 'hidden') meta.hidden = true;
+        else if (k === 'no_rec' || k === 'prevent_recursion') meta.preventRecursion = true;
+        else if (k === 'ex_rec' || k === 'exclude_recursion') meta.excludeRecursion = true;
+        else if ((k === 'prob' || k === 'probability') && v !== '') {
+          const n = parseInt(v, 10);
+          if (Number.isFinite(n)) meta.probability = Math.max(0, Math.min(100, n));
+        } else if (k === 'group' && v) {
+          const colonIdx = v.lastIndexOf(':');
+          if (colonIdx > 0 && /^\d+$/.test(v.slice(colonIdx + 1))) {
+            meta.group = v.slice(0, colonIdx).trim();
+            meta.groupWeight = parseInt(v.slice(colonIdx + 1), 10);
+          } else {
+            meta.group = v;
+          }
+        } else if ((k === 'cd' || k === 'cooldown') && v !== '') {
+          const n = parseInt(v, 10);
+          if (Number.isFinite(n)) meta.cooldown = Math.max(0, n);
+        } else if (k === 'delay' && v !== '') {
+          const n = parseInt(v, 10);
+          if (Number.isFinite(n)) meta.delay = Math.max(0, n);
+        } else if (k === 'every' && v !== '') {
+          const n = parseInt(v, 10);
+          if (Number.isFinite(n)) meta.activateOnlyEvery = Math.max(0, n);
+        } else if (k === 'sticky' && v !== '') {
+          const n = parseInt(v, 10);
+          if (Number.isFinite(n)) meta.stickyTurns = Math.max(0, n);
+        } else if ((k === 'prio' || k === 'priority') && v !== '') {
+          const n = parseInt(v, 10);
+          if (Number.isFinite(n)) meta.priority = n;
+        } else if ((k === 'sec' || k === 'secondary') && v) {
+          meta.secondaryKeys = v.split(';').map((s) => s.trim()).filter(Boolean);
+          meta.selective = meta.secondaryKeys.length > 0;
+        } else if (k === 'logic' && v) {
+          meta.selectiveLogic = normalizeSelectiveLogic(v);
+        } else if ((k === 'ex' || k === 'exclude') && v) {
+          meta.excludeKeys = v.split(';').map((s) => s.trim()).filter(Boolean);
+        } else if (k === 'links' && v) {
+          meta.links = v.split(';').map((s) => s.trim()).filter(Boolean);
+        } else if (k === 'parent' && v) {
+          meta.parentId = v;
+        } else if (k === 'id' && v) {
+          meta.id = v;
+        }
+      }
+    }
+
+    // Apply any leading V3 @@ decorators inside the fenced block too
+    const dec = parseV3Decorators(body);
+    const cleanBody = dec.content;
+    if (dec.patch) {
+      if (dec.patch.enabled !== undefined) meta.enabled = dec.patch.enabled;
+      if (dec.patch.constant !== undefined) meta.constant = dec.patch.constant;
+      if (dec.patch.matchWholeWords !== undefined) meta.matchWholeWords = dec.patch.matchWholeWords;
+      if (dec.patch.caseSensitive !== undefined) meta.caseSensitive = dec.patch.caseSensitive;
+      if (dec.patch.useRegex !== undefined) meta.useRegex = dec.patch.useRegex;
+      if (dec.patch.delay !== undefined) meta.delay = dec.patch.delay;
+      if (dec.patch.activateOnlyEvery !== undefined) meta.activateOnlyEvery = dec.patch.activateOnlyEvery;
+      if (dec.patch.priority !== undefined) meta.priority = dec.patch.priority;
+      if (dec.patch.stickyTurns !== undefined) meta.stickyTurns = dec.patch.stickyTurns;
+      if (dec.patch.cooldown !== undefined) meta.cooldown = dec.patch.cooldown;
+      if (dec.patch.probability !== undefined) meta.probability = dec.patch.probability;
+      if (dec.patch.preventRecursion !== undefined) meta.preventRecursion = dec.patch.preventRecursion;
+      if (dec.patch.excludeRecursion !== undefined) meta.excludeRecursion = dec.patch.excludeRecursion;
+      if (dec.patch.group) meta.group = dec.patch.group;
+      if (dec.patch.groupWeight) meta.groupWeight = dec.patch.groupWeight;
+      if (dec.patch.excludeKeys.length > 0) meta.excludeKeys = meta.excludeKeys.concat(dec.patch.excludeKeys);
+    }
+
+    let keys = normalizeKeyList(rawKeys, false);
+    if (dec.patch && dec.patch.additionalKeys.length > 0) {
+      keys = normalizeKeyList(keys.concat(dec.patch.additionalKeys), false);
+    }
+
+    let title = rawTitle;
+    if (!title) {
+      const firstLine = cleanBody.split('\n')[0].replace(/^[#*\s-]+/, '').trim();
+      title = (keys[0] && keys[0].length >= 2) ? keys[0] : (firstLine.slice(0, 60) || `Entry ${fallbackIdx + 1}`);
+    }
+
+    if (keys.length === 0 && !meta.constant) {
+      keys = extractKeysFromSection(title, cleanBody, charName);
+    }
+
+    return Object.assign(meta, {
+      title,
+      keys,
+      content: cleanBody
+    });
+  }
+
+  function compileSourceToNodes(rawSource, opts = {}) {
+    const src = String(rawSource || '').replace(/\r\n/g, '\n').trim();
+    if (!src) return [];
+    const charName = typeof opts.charName === 'string' ? opts.charName : '';
+
+    const lines = src.split('\n');
+    const segments = [];
+    let freeBuf = [];
+    let inFence = false;
+    let fenceLen = 3;
+    let fenceHeader = '';
+    let fenceBuf = [];
+
+    const flushFree = () => {
+      const text = freeBuf.join('\n').trim();
+      if (text) segments.push({ kind: 'free', text });
+      freeBuf = [];
+    };
+
+    const openFenceRe = /^(:{3,})(?:\s+(.*))?$/;
+
+    for (let i = 0; i < lines.length; i++) {
+      const line = lines[i];
+      if (!inFence) {
+        const m = line.match(openFenceRe);
+        if (m) {
+          flushFree();
+          inFence = true;
+          fenceLen = m[1].length;
+          fenceHeader = (m[2] || '').trim();
+          fenceBuf = [];
+        } else {
+          freeBuf.push(line);
+        }
+      } else {
+        const closeRe = new RegExp(`^:{${fenceLen},}\\s*$`);
+        if (closeRe.test(line)) {
+          segments.push({ kind: 'fenced', header: fenceHeader, body: fenceBuf.join('\n').trim() });
+          inFence = false;
+          fenceHeader = '';
+          fenceBuf = [];
+        } else {
+          fenceBuf.push(line);
+        }
+      }
+    }
+
+    if (inFence) {
+      const body = fenceBuf.join('\n').trim();
+      if (body || fenceHeader) {
+        segments.push({ kind: 'fenced', header: fenceHeader, body });
+      }
+    } else {
+      flushFree();
+    }
+
+    const usedIds = new Set();
+    const nodes = [];
+
+    for (let i = 0; i < segments.length && nodes.length < MAX_NODES_PER_TREE; i++) {
+      const seg = segments[i];
+      if (seg.kind === 'fenced') {
+        if (!seg.body && !seg.header) continue;
+        const parsed = parseFencedBlockHeader(seg.header, seg.body, nodes.length, charName);
+        if (!parsed.content && !parsed.title) continue;
+        nodes.push(normalizeNode(parsed, nodes.length, usedIds));
+      } else {
+        const splitRes = splitMarkdownToCoreAndLore(seg.text, charName, { allLore: true });
+        if (splitRes.nodes.length > 0) {
+          for (let j = 0; j < splitRes.nodes.length && nodes.length < MAX_NODES_PER_TREE; j++) {
+            nodes.push(normalizeNode(splitRes.nodes[j], nodes.length, usedIds));
+          }
+        } else if (seg.text) {
+          const fallbackTitle = seg.text.split('\n')[0].replace(/^[#*\s-]+/, '').trim().slice(0, 60) || `Entry ${nodes.length + 1}`;
+          nodes.push(normalizeNode({
+            title: fallbackTitle,
+            keys: extractKeysFromSection(fallbackTitle, seg.text, charName),
+            content: seg.text
+          }, nodes.length, usedIds));
+        }
+      }
+    }
+
+    autoLinkNodesByMention(nodes);
+    return normalizeTree({ nodes }, '').nodes;
+  }
+
+  /* =========================================================================
      CHARACTER BOOK CONVERTER (V2 / V3 / SILLYTAVERN WORLD INFO)
      ========================================================================= */
-  function convertCharacterBookToNodes(book) {
+  function convertCharacterBookToNodes(book, bookMetaOverride = null) {
     if (!book || typeof book !== 'object') return [];
+    const bookMeta = bookMetaOverride || normalizeBookMeta(book);
+
     let rawEntries = [];
     if (Array.isArray(book.entries)) {
       rawEntries = book.entries;
@@ -791,8 +1404,13 @@
     for (let i = 0; i < rawEntries.length && nodes.length < MAX_NODES_PER_TREE; i++) {
       const e = rawEntries[i];
       if (!e || typeof e !== 'object') continue;
-      const content = typeof e.content === 'string' ? e.content.replace(/\r\n/g, '\n').trim() : '';
+      const rawContent = typeof e.content === 'string' ? e.content.replace(/\r\n/g, '\n').trim() : '';
+      if (!rawContent) continue;
+
+      const dec = parseV3Decorators(rawContent);
+      const content = dec.content;
       if (!content) continue;
+      const dp = dec.patch || {};
 
       const title = (typeof e.name === 'string' && e.name.trim())
         ? e.name.trim()
@@ -800,28 +1418,92 @@
           ? e.comment.trim()
           : (Array.isArray(e.keys) && e.keys[0] ? String(e.keys[0]).trim() : `Lore ${i + 1}`));
 
-      const keys = normalizeKeyList(e.keys !== undefined ? e.keys : e.key, false);
+      const ext = e.extensions && typeof e.extensions === 'object' ? e.extensions : {};
+
+      let keys = normalizeKeyList(e.keys !== undefined ? e.keys : e.key, false);
+      if (Array.isArray(dp.additionalKeys) && dp.additionalKeys.length > 0) {
+        keys = normalizeKeyList(keys.concat(dp.additionalKeys), false);
+      }
+
       const secondaryKeys = normalizeKeyList(
         e.secondary_keys !== undefined ? e.secondary_keys : (e.keysecondary !== undefined ? e.keysecondary : e.secondaryKeys),
         false
       );
 
-      const ext = e.extensions && typeof e.extensions === 'object' ? e.extensions : {};
-      const enabled = e.enabled !== undefined ? Boolean(e.enabled) : (e.disable !== undefined ? !e.disable : true);
+      let excludeKeys = normalizeKeyList(
+        e.exclude_keys !== undefined ? e.exclude_keys : (e.excludeKeys !== undefined ? e.excludeKeys : ext.excludeKeys),
+        false
+      );
+      if (Array.isArray(dp.excludeKeys) && dp.excludeKeys.length > 0) {
+        excludeKeys = normalizeKeyList(excludeKeys.concat(dp.excludeKeys), false);
+      }
+
+      let enabled = e.enabled !== undefined ? Boolean(e.enabled) : (e.disable !== undefined ? !e.disable : true);
+      if (dp.enabled !== undefined) enabled = dp.enabled;
+
       const selectiveLogic = e.selective_logic !== undefined
         ? e.selective_logic
         : (e.selectiveLogic !== undefined ? e.selectiveLogic : ext.selectiveLogic);
-      const priority = Number.isFinite(Number(e.priority))
+
+      let priority = Number.isFinite(Number(e.priority))
         ? Number(e.priority)
         : (Number.isFinite(Number(e.insertion_order))
           ? Number(e.insertion_order)
           : (Number.isFinite(Number(e.order)) ? Number(e.order) : 100));
+      if (dp.priority !== undefined) priority = dp.priority;
 
-      const stickyVal = ext.sticky !== undefined ? ext.sticky : (e.sticky !== undefined ? e.sticky : null);
+      let stickyVal = ext.sticky !== undefined ? ext.sticky : (e.sticky !== undefined ? e.sticky : null);
+      if (dp.stickyTurns !== undefined) stickyVal = dp.stickyTurns;
+
+      const rawCaseSensitive = e.case_sensitive !== undefined
+        ? e.case_sensitive
+        : (e.caseSensitive !== undefined ? e.caseSensitive : ext.case_sensitive);
+      const caseSensitive = dp.caseSensitive !== undefined
+        ? dp.caseSensitive
+        : (rawCaseSensitive !== undefined && rawCaseSensitive !== null ? Boolean(rawCaseSensitive) : Boolean(bookMeta.caseSensitive));
+
+      const rawWhole = e.match_whole_words !== undefined
+        ? e.match_whole_words
+        : (e.matchWholeWords !== undefined ? e.matchWholeWords : ext.match_whole_words);
+      const matchWholeWords = dp.matchWholeWords !== undefined ? dp.matchWholeWords : Boolean(rawWhole);
+
+      const rawUseRegex = e.use_regex !== undefined ? e.use_regex : (e.useRegex !== undefined ? e.useRegex : false);
+      const useRegex = dp.useRegex !== undefined ? dp.useRegex : Boolean(rawUseRegex);
+
+      const constant = dp.constant !== undefined ? dp.constant : Boolean(e.constant);
+
+      const rawProb = e.probability !== undefined ? e.probability : ext.probability;
+      const probability = dp.probability !== undefined ? dp.probability : rawProb;
+      const useProbability = e.useProbability !== undefined
+        ? Boolean(e.useProbability)
+        : (ext.useProbability !== undefined ? Boolean(ext.useProbability) : true);
+
+      const group = dp.group || (typeof e.group === 'string' ? e.group : (typeof ext.group === 'string' ? ext.group : ''));
+      const groupWeight = dp.groupWeight !== undefined
+        ? dp.groupWeight
+        : (e.group_weight !== undefined ? e.group_weight : (e.groupWeight !== undefined ? e.groupWeight : ext.group_weight));
+
+      const cooldown = dp.cooldown !== undefined
+        ? dp.cooldown
+        : (e.cooldown !== undefined ? e.cooldown : ext.cooldown);
+      const delay = dp.delay !== undefined
+        ? dp.delay
+        : (e.delay !== undefined ? e.delay : ext.delay);
+      const activateOnlyEvery = dp.activateOnlyEvery !== undefined
+        ? dp.activateOnlyEvery
+        : (e.activate_only_every !== undefined ? e.activate_only_every : ext.activateOnlyEvery);
+
+      const preventRecursion = dp.preventRecursion !== undefined
+        ? dp.preventRecursion
+        : Boolean(e.prevent_recursion !== undefined ? e.prevent_recursion : (e.preventRecursion !== undefined ? e.preventRecursion : ext.prevent_recursion));
+      const excludeRecursion = dp.excludeRecursion !== undefined
+        ? dp.excludeRecursion
+        : Boolean(e.exclude_recursion !== undefined ? e.exclude_recursion : (e.excludeRecursion !== undefined ? e.excludeRecursion : ext.exclude_recursion));
 
       const preferredId = (typeof ext.nodeId === 'string' && ext.nodeId.trim())
         ? ext.nodeId.trim()
         : (e.id !== undefined && e.id !== null ? `lb_${e.id}_${title}` : title);
+
       nodes.push(normalizeNode({
         id: makeUniqueNodeId(preferredId, usedIds),
         parentId: typeof ext.parentId === 'string' && ext.parentId.trim() ? ext.parentId.trim() : null,
@@ -829,15 +1511,26 @@
         summary: buildAutoSummary(title, content),
         keys,
         secondaryKeys,
+        excludeKeys,
         selective: Boolean(e.selective && secondaryKeys.length > 0),
         selectiveLogic,
-        useRegex: Boolean(e.use_regex !== undefined ? e.use_regex : (e.useRegex !== undefined ? e.useRegex : false)),
-        caseSensitive: Boolean(e.case_sensitive !== undefined ? e.case_sensitive : (e.caseSensitive !== undefined ? e.caseSensitive : ext.case_sensitive)),
-        constant: Boolean(e.constant),
+        useRegex,
+        caseSensitive,
+        matchWholeWords,
+        constant,
         hidden: Boolean(ext.hidden),
         enabled,
         priority,
         stickyTurns: stickyVal,
+        probability,
+        useProbability,
+        group,
+        groupWeight,
+        cooldown,
+        delay,
+        activateOnlyEvery,
+        preventRecursion,
+        excludeRecursion,
         links: Array.isArray(ext.links) ? ext.links : [],
         content
       }, i));
@@ -850,6 +1543,16 @@
   /* =========================================================================
      UNIVERSAL CARD & FILE IMPORTER (V1 / V2 / V3 PNG, JSON, LOREBOOK, TXT/MD)
      ========================================================================= */
+  function extractDepthPromptText(data, rawObj) {
+    const dp = (data && data.extensions && data.extensions.depth_prompt && typeof data.extensions.depth_prompt === 'object')
+      ? data.extensions.depth_prompt
+      : ((rawObj && rawObj.extensions && rawObj.extensions.depth_prompt && typeof rawObj.extensions.depth_prompt === 'object')
+        ? rawObj.extensions.depth_prompt
+        : null);
+    if (!dp || typeof dp.prompt !== 'string') return '';
+    return dp.prompt.replace(/\r\n/g, '\n').trim();
+  }
+
   function parseCardJson(rawObj, opts = {}) {
     if (!rawObj || typeof rawObj !== 'object') {
       throw new Error('Invalid JSON structure');
@@ -857,11 +1560,15 @@
 
     // Case A: Standalone World Info / Lorebook JSON (no character name/description, has entries)
     if (!rawObj.data && !rawObj.name && rawObj.entries && typeof rawObj.entries === 'object') {
-      const nodes = convertCharacterBookToNodes(rawObj);
+      const bookMeta = normalizeBookMeta(rawObj);
+      const nodes = convertCharacterBookToNodes(rawObj, bookMeta);
+      const rawSource = serializeNodesToSource(nodes);
       return {
         kind: 'lorebook',
         personaPatch: null,
         nodes,
+        rawSource,
+        bookMeta,
         stats: { spec: 'lorebook', nodeCount: nodes.length, splitApplied: false }
       };
     }
@@ -885,32 +1592,43 @@
     const mesExample = typeof data.mes_example === 'string' ? data.mes_example.replace(/\r\n/g, '\n').trim() : '';
     const firstMes = typeof data.first_mes === 'string' ? data.first_mes.replace(/\r\n/g, '\n').trim() : '';
     const alternateGreetings = core.normalizeAlternateGreetings(data.alternate_greetings);
-    const postHistoryInstructions = typeof data.post_history_instructions === 'string'
+
+    let postHistoryInstructions = typeof data.post_history_instructions === 'string'
       ? data.post_history_instructions.replace(/\r\n/g, '\n').trim()
       : '';
+    const depthPrompt = extractDepthPromptText(data, rawObj);
+    if (depthPrompt && !postHistoryInstructions.includes(depthPrompt)) {
+      postHistoryInstructions = postHistoryInstructions
+        ? `${postHistoryInstructions}\n\n${depthPrompt}`
+        : depthPrompt;
+    }
 
-    let nodes = convertCharacterBookToNodes(data.character_book);
+    const bookMeta = normalizeBookMeta(data.character_book);
+    let nodes = convertCharacterBookToNodes(data.character_book, bookMeta);
     let coreDescription = description;
     let splitApplied = false;
 
-    // Deterministic $0 split when character_book is empty and description is a long Markdown sheet
-    if (nodes.length === 0 && description.length >= 1800 && /^#{1,3}\s+/m.test(description)) {
+    // Deterministic $0 structural split when description contains world/lore sections
+    const shouldTrySplit = (nodes.length === 0 && description.length >= 1400) ||
+      (nodes.length <= 1 && description.length >= 2600);
+    if (shouldTrySplit) {
       const splitRes = splitMarkdownToCoreAndLore(description, nickname || name, { allLore: false });
       if (splitRes.nodes.length > 0 && splitRes.coreText.length >= 120) {
         coreDescription = splitRes.coreText;
-        nodes = splitRes.nodes;
+        nodes = nodes.length > 0 ? normalizeTree({ nodes: nodes.concat(splitRes.nodes) }, '').nodes : splitRes.nodes;
+        if (nodes.length > 1) autoLinkNodesByMention(nodes);
         splitApplied = true;
       }
     }
 
-    // Compose unified Core instructions cleanly
+    // Compose unified Core instructions cleanly + deterministic wiki-rot cleanup ($0, 0ms)
     const instrParts = [];
     if (systemPrompt) instrParts.push(systemPrompt);
     if (coreDescription) instrParts.push(coreDescription);
     if (personality && !coreDescription.includes(personality)) {
       instrParts.push(`# Personality\n${personality}`);
     }
-    const instructions = instrParts.join('\n\n').trim();
+    const instructions = sanitizeCardTextDeterministic(instrParts.join('\n\n').trim());
 
     // Extract V3 embedded data URI assets (avatar / background) if present
     let embeddedAvatar = null;
@@ -947,9 +1665,10 @@
     const bbExt = data.extensions && data.extensions.bossbucket && typeof data.extensions.bossbucket === 'object'
       ? data.extensions.bossbucket
       : null;
-    const resolvedMode = opts.mode === 'workspace'
-      ? 'workspace'
-      : (bbExt && bbExt.mode === 'workspace' ? 'workspace' : 'roleplay');
+    const resolvedMode = bbExt && bbExt.mode === 'workspace' ? 'workspace' : 'roleplay';
+    const resolvedBudget = (bbExt && bbExt.loreTokenBudget)
+      ? core.clampLoreTokenBudget(bbExt.loreTokenBudget)
+      : (bookMeta.tokenBudget || cfg.LORE_DEFAULTS.tokenBudget);
 
     const personaPatch = {
       name: name || 'Imported Persona',
@@ -962,19 +1681,24 @@
       alternateGreetings,
       postHistoryInstructions,
       loreEnabled: true,
-      loreToolEnabled: bbExt && bbExt.loreToolEnabled !== undefined ? Boolean(bbExt.loreToolEnabled) : (resolvedMode === 'workspace'),
+      loreToolEnabled: false,
+      loreShadowPrefetch: false,
       ttsSpeechMode: bbExt && bbExt.ttsSpeechMode ? core.normalizeTtsSpeechMode(bbExt.ttsSpeechMode) : 'all',
-      loreTokenBudget: bbExt && bbExt.loreTokenBudget ? core.clampLoreTokenBudget(bbExt.loreTokenBudget) : cfg.LORE_DEFAULTS.tokenBudget,
+      loreTokenBudget: resolvedBudget,
       loreStickyTurns: bbExt && bbExt.loreStickyTurns !== undefined ? core.clampLoreStickyTurns(bbExt.loreStickyTurns) : cfg.LORE_DEFAULTS.stickyTurns,
       cardMeta
     };
     if (embeddedAvatar) personaPatch.avatar = embeddedAvatar;
     if (embeddedBg) personaPatch.pillBg = embeddedBg;
 
+    const rawSource = serializeNodesToSource(nodes);
+
     return {
       kind: 'card',
       personaPatch,
       nodes,
+      rawSource,
+      bookMeta,
       stats: {
         spec,
         specVersion,
@@ -1019,11 +1743,10 @@
       return parseCardJson(parsed, Object.assign({ source: 'json' }, opts));
     }
 
-    // 3. Raw Markdown / Plain Text Document -> deterministic lore nodes ($0)
+    // 3. Raw Markdown / Plain Text Document -> deterministic lore nodes ($0, respects ::: blocks)
     const rawText = (await file.text()).replace(/\r\n/g, '\n').trim();
     if (!rawText) throw new Error('File is empty');
-    const splitRes = splitMarkdownToCoreAndLore(rawText, opts.charName || '', { allLore: true });
-    let nodes = splitRes.nodes;
+    let nodes = compileSourceToNodes(rawText, { charName: opts.charName || '' });
     if (nodes.length === 0) {
       const title = fileName.replace(/\.[^.]+$/, '').trim() || 'Imported Document';
       nodes = [normalizeNode({
@@ -1038,14 +1761,16 @@
     return {
       kind: 'raw_doc',
       rawText,
+      rawSource: rawText,
       personaPatch: null,
       nodes,
+      bookMeta: null,
       stats: { spec: 'raw_text', nodeCount: nodes.length, splitApplied: true }
     };
   }
 
   /* =========================================================================
-     CIRCUIT 1 CLIENT MATCHER (0ms, LIGHT STEMMING, SELECTIVE AND/NOT, STICKY)
+     CIRCUIT 1 CLIENT MATCHER (0ms, STEMMING, WHOLE-WORD, SELECTIVE, RPG RULES)
      ========================================================================= */
   const LATIN_SUFFIX_RE = /(?:ings|ing|ions|ion|ment|ness|able|ible|ies|ied|ers|est|ed|es|s)$/i;
   const CYRILLIC_SUFFIX_RE = /(?:иями|ями|ами|ого|его|ому|ему|ыми|ими|ою|ею|ой|ей|ий|ый|ое|ее|ая|яя|ов|ев|ом|ем|ах|ях|ам|ям|ии|ию|ия|у|ю|а|я|е|и|о|ы)$/i;
@@ -1102,21 +1827,23 @@
     const hay = opts.caseSensitive ? haystackRaw : haystackLower;
     const needle = opts.caseSensitive ? k : k.toLowerCase();
 
-    // Multi-word phrase: check direct substring with word-ish boundaries
+    // Whole-word matching when explicitly enabled or for short tokens (<= 4 chars)
+    if (opts.matchWholeWords || needle.length <= 4) {
+      const re = new RegExp(
+        `(?:^|[^a-z0-9\\u0400-\\u04ff])${escapeRegexStr(needle)}(?:$|[^a-z0-9\\u0400-\\u04ff])`,
+        opts.caseSensitive ? '' : 'i'
+      );
+      return re.test(haystackRaw);
+    }
+
+    // Multi-word phrase: check direct substring or stem coverage
     if (/\s/.test(needle)) {
       if (hay.includes(needle)) return true;
-      // Fallback: all significant words of phrase present as stems
       const parts = needle.split(/\s+/).filter((p) => p.length >= 3);
       if (parts.length >= 2 && !opts.caseSensitive) {
         return parts.every((p) => haystackStems.has(stemWord(p)));
       }
       return false;
-    }
-
-    // Short single token (<= 4 chars): enforce non-word boundary to avoid substring noise
-    if (needle.length <= 4) {
-      const re = new RegExp(`(?:^|[^a-z0-9\\u0400-\\u04ff])${escapeRegexStr(needle)}(?:$|[^a-z0-9\\u0400-\\u04ff])`, opts.caseSensitive ? '' : 'i');
-      return re.test(haystackRaw);
     }
 
     if (hay.includes(needle)) return true;
@@ -1127,12 +1854,23 @@
     return false;
   }
 
-  function doesNodeMatch(node, haystackRaw, haystackLower, haystackStems) {
+  function doesNodeMatch(node, haystackRaw, haystackLower, haystackStems, defaultCaseSensitive = false) {
     if (!node || !node.enabled || node.constant) return false;
     const keys = Array.isArray(node.keys) ? node.keys : [];
     if (keys.length === 0) return false;
 
-    const matchOpts = { useRegex: Boolean(node.useRegex), caseSensitive: Boolean(node.caseSensitive) };
+    const matchOpts = {
+      useRegex: Boolean(node.useRegex),
+      caseSensitive: Boolean(node.caseSensitive || defaultCaseSensitive),
+      matchWholeWords: Boolean(node.matchWholeWords)
+    };
+
+    // V3 @@exclude_keys check: immediately block activation if any excluded term appears
+    if (Array.isArray(node.excludeKeys) && node.excludeKeys.length > 0) {
+      const excluded = node.excludeKeys.some((ek) => matchSingleKey(ek, haystackRaw, haystackLower, haystackStems, matchOpts));
+      if (excluded) return false;
+    }
+
     const primaryHit = keys.some((k) => matchSingleKey(k, haystackRaw, haystackLower, haystackStems, matchOpts));
     if (!primaryHit) return false;
 
@@ -1154,14 +1892,57 @@
     }
   }
 
+  function resolveInclusionGroups(nodes) {
+    if (!Array.isArray(nodes) || nodes.length <= 1) return nodes;
+    const grouped = new Map();
+    const ungrouped = [];
+
+    for (let i = 0; i < nodes.length; i++) {
+      const n = nodes[i];
+      if (!n.group) {
+        ungrouped.push(n);
+      } else {
+        const gKey = n.group.toLowerCase();
+        if (!grouped.has(gKey)) grouped.set(gKey, []);
+        grouped.get(gKey).push(n);
+      }
+    }
+
+    const winners = ungrouped.slice();
+    grouped.forEach((groupNodes) => {
+      if (groupNodes.length === 1) {
+        winners.push(groupNodes[0]);
+        return;
+      }
+      let totalWeight = 0;
+      for (let i = 0; i < groupNodes.length; i++) {
+        totalWeight += Math.max(1, Number(groupNodes[i].groupWeight) || 100);
+      }
+      let roll = Math.random() * totalWeight;
+      let picked = groupNodes[0];
+      for (let i = 0; i < groupNodes.length; i++) {
+        roll -= Math.max(1, Number(groupNodes[i].groupWeight) || 100);
+        if (roll <= 0) {
+          picked = groupNodes[i];
+          break;
+        }
+      }
+      winners.push(picked);
+    });
+    return winners;
+  }
+
   function getOrCreateChatLoreState(chatId) {
     const cid = String(chatId || '_default');
     if (!state.chatLoreStates || typeof state.chatLoreStates !== 'object') {
       state.chatLoreStates = {};
     }
     if (!state.chatLoreStates[cid] || typeof state.chatLoreStates[cid] !== 'object') {
-      state.chatLoreStates[cid] = { sticky: {}, prefetchedIds: [] };
+      state.chatLoreStates[cid] = { sticky: {}, cooldowns: {}, prefetchedIds: [] };
     }
+    if (!state.chatLoreStates[cid].sticky) state.chatLoreStates[cid].sticky = {};
+    if (!state.chatLoreStates[cid].cooldowns) state.chatLoreStates[cid].cooldowns = {};
+    if (!Array.isArray(state.chatLoreStates[cid].prefetchedIds)) state.chatLoreStates[cid].prefetchedIds = [];
     return state.chatLoreStates[cid];
   }
 
@@ -1221,6 +2002,7 @@
       return emptyResult;
     }
 
+    const bookMeta = normalizeBookMeta(tree.bookMeta);
     const userProfile = opts.userProfile || core.getEffectiveUserProfile(persona);
     const byId = new Map();
     const constantNodes = [];
@@ -1238,10 +2020,11 @@
 
     const manifestBlock = persona.loreToolEnabled ? buildManifestPrompt(tree, persona) : '';
 
-    // Build scan window: last 2 recent messages + current userText
+    // Build scan window using bookMeta.scanDepth (default 2 recent messages) + current userText
     const recentPieces = [];
     const recentMessages = Array.isArray(opts.recentMessages) ? opts.recentMessages : [];
-    const sliceStart = Math.max(0, recentMessages.length - 2);
+    const scanDepth = bookMeta.scanDepth || 2;
+    const sliceStart = Math.max(0, recentMessages.length - scanDepth);
     for (let i = sliceStart; i < recentMessages.length; i++) {
       const m = recentMessages[i];
       if (!m) continue;
@@ -1258,18 +2041,33 @@
 
     const chatState = getOrCreateChatLoreState(opts.chatId);
     const defaultSticky = core.clampLoreStickyTurns(persona.loreStickyTurns);
+    const turnNum = Math.floor(recentMessages.length / 2) + 1;
 
-    // Tier 1: direct matches on current turn
-    const directHits = [];
-    const directSet = new Set();
+    // Advance cooldowns from previous turn
+    const activeCooldowns = {};
+    const prevCooldowns = chatState.cooldowns || {};
+    Object.keys(prevCooldowns).forEach((cid) => {
+      const rem = Number(prevCooldowns[cid]) || 0;
+      if (rem > 0) activeCooldowns[cid] = rem;
+    });
+
+    // Tier 1: direct matches on current turn (respecting delay, activateOnlyEvery, cooldown, probability, groups)
+    const rawDirectHits = [];
     for (let i = 0; i < tree.nodes.length; i++) {
       const n = tree.nodes[i];
       if (!n || !n.enabled || n.constant) continue;
-      if (doesNodeMatch(n, haystackRaw, haystackLower, haystackStems)) {
-        directHits.push(n);
-        directSet.add(n.id);
+      if (n.delay > 0 && turnNum < n.delay) continue;
+      if (n.activateOnlyEvery > 1 && (turnNum % n.activateOnlyEvery) !== 0) continue;
+      if ((activeCooldowns[n.id] || 0) > 0) continue;
+      if (!doesNodeMatch(n, haystackRaw, haystackLower, haystackStems, bookMeta.caseSensitive)) continue;
+      if (n.useProbability !== false && n.probability < 100) {
+        if (n.probability <= 0 || Math.random() * 100 >= n.probability) continue;
       }
+      rawDirectHits.push(n);
     }
+
+    const directHits = resolveInclusionGroups(rawDirectHits);
+    const directSet = new Set(directHits.map((n) => n.id));
 
     // Tier 2: shadow-prefetched IDs queued after the previous assistant reply
     const prefetchHits = [];
@@ -1279,23 +2077,25 @@
       const pid = queuedPrefetch[i];
       if (directSet.has(pid) || prefetchSet.has(pid)) continue;
       const node = byId.get(pid);
-      if (node && !node.constant) {
+      if (node && !node.constant && (activeCooldowns[pid] || 0) <= 0) {
         prefetchHits.push(node);
         prefetchSet.add(pid);
       }
     }
     chatState.prefetchedIds = [];
 
-    // Tier 3: 1-hop links from directly matched nodes
+    // Tier 3: 1-hop links from directly matched nodes (respecting preventRecursion & excludeRecursion)
     const linkHits = [];
     const linkSet = new Set();
     for (let i = 0; i < directHits.length; i++) {
-      const links = Array.isArray(directHits[i].links) ? directHits[i].links : [];
+      const srcNode = directHits[i];
+      if (srcNode.preventRecursion) continue;
+      const links = Array.isArray(srcNode.links) ? srcNode.links : [];
       for (let j = 0; j < links.length; j++) {
         const lid = links[j];
         if (directSet.has(lid) || prefetchSet.has(lid) || linkSet.has(lid)) continue;
         const linked = byId.get(lid);
-        if (linked && !linked.constant) {
+        if (linked && !linked.constant && !linked.excludeRecursion && (activeCooldowns[lid] || 0) <= 0) {
           linkHits.push(linked);
           linkSet.add(lid);
         }
@@ -1312,18 +2112,33 @@
       if (!node || node.constant || rem <= 0) return;
       if (!directSet.has(sid) && !prefetchSet.has(sid) && !linkSet.has(sid)) {
         stickyHits.push(node);
-        if (rem - 1 > 0) nextSticky[sid] = rem - 1;
+        if (rem - 1 > 0) {
+          nextSticky[sid] = rem - 1;
+        } else if (node.cooldown > 0) {
+          activeCooldowns[sid] = node.cooldown;
+        }
       }
     });
 
-    // Refresh TTL for newly triggered & prefetched nodes
+    // Decrement existing cooldowns for next turn, then arm cooldowns on newly triggered nodes without sticky
+    const nextCooldowns = {};
+    Object.keys(activeCooldowns).forEach((cid) => {
+      const rem = (Number(activeCooldowns[cid]) || 0) - 1;
+      if (rem > 0) nextCooldowns[cid] = rem;
+    });
+
     const refreshSticky = (node) => {
       const ttl = node.stickyTurns !== null && node.stickyTurns !== undefined ? node.stickyTurns : defaultSticky;
-      if (ttl > 0) nextSticky[node.id] = ttl;
+      if (ttl > 0) {
+        nextSticky[node.id] = ttl;
+      } else if (node.cooldown > 0) {
+        nextCooldowns[node.id] = node.cooldown;
+      }
     };
     directHits.forEach(refreshSticky);
     prefetchHits.forEach(refreshSticky);
     chatState.sticky = nextSticky;
+    chatState.cooldowns = nextCooldowns;
 
     const sortByPrio = (a, b) => (b.priority || 0) - (a.priority || 0);
     directHits.sort(sortByPrio);
@@ -1332,7 +2147,7 @@
     stickyHits.sort(sortByPrio);
 
     // Enforce strict token budget by tier priority
-    const budget = core.clampLoreTokenBudget(persona.loreTokenBudget);
+    const budget = core.clampLoreTokenBudget(persona.loreTokenBudget || bookMeta.tokenBudget || cfg.LORE_DEFAULTS.tokenBudget);
     const candidates = [
       ...directHits.map((n) => ({ node: n, tier: 'direct' })),
       ...prefetchHits.map((n) => ({ node: n, tier: 'prefetch' })),
@@ -1515,7 +2330,6 @@
           const isUser = speakerLower === userName || speakerLower === 'user' || speakerLower === 'you';
           flushTurn();
           currentRole = isChar ? 'assistant' : 'user';
-          // Preserve third-party speaker name in example prompts (e.g. David / Pilar)
           const formatted = (!isChar && !isUser) ? `${speakerRaw}: ${rest}` : rest;
           currentBuf = formatted ? [formatted] : [];
         } else if (currentRole) {
@@ -1525,7 +2339,6 @@
       flushTurn();
     }
 
-    // Ensure synthetic examples start with 'user' and end with 'assistant' for clean alternating history
     while (turns.length > 0 && turns[0].role !== 'user') turns.shift();
     while (turns.length > 0 && turns[turns.length - 1].role !== 'assistant') turns.pop();
     return turns.slice(0, maxMsgs);
@@ -1569,10 +2382,7 @@
   }
 
   /* =========================================================================
-     ON-DEMAND LLM UTILITIES:
-     1) Extractive Block-Index Compiler (0% hallucination, verbatim preservation)
-     2) Card Wiki-Rot Sanitizer
-     3) Async Shadow Prefetch (0ms voice latency)
+     ON-DEMAND LLM UTILITIES (KEPT FOR COMPATIBILITY)
      ========================================================================= */
   function resolveFastUtilityModel() {
     const list = Array.isArray(state.chatModels) ? state.chatModels : [];
@@ -1668,7 +2478,6 @@
         pushBlock(p);
         continue;
       }
-      // Split oversized paragraph by lines or sentences
       const lines = p.split('\n');
       let buf = '';
       for (let li = 0; li < lines.length; li++) {
@@ -1853,6 +2662,7 @@
     const p = persona || core.getActivePersona();
     if (!p) return null;
     const t = tree || getCachedTree(p.id) || createEmptyTree(p.id);
+    const bookMeta = normalizeBookMeta(t.bookMeta);
     const logicToNum = { and_any: 0, not_all: 1, not_any: 2, and_all: 3 };
 
     const bookEntries = (t.nodes || []).map((n, idx) => ({
@@ -1865,19 +2675,50 @@
       selective_logic: logicToNum[n.selectiveLogic] !== undefined ? logicToNum[n.selectiveLogic] : 0,
       use_regex: Boolean(n.useRegex),
       case_sensitive: Boolean(n.caseSensitive),
+      match_whole_words: Boolean(n.matchWholeWords),
       constant: Boolean(n.constant),
       enabled: n.enabled !== false,
       priority: Number(n.priority) || 100,
       insertion_order: Number(n.priority) || 100,
+      probability: n.probability !== undefined ? n.probability : 100,
+      useProbability: n.useProbability !== false,
+      group: n.group || '',
+      group_weight: n.groupWeight || 100,
+      cooldown: n.cooldown || 0,
+      delay: n.delay || 0,
+      prevent_recursion: Boolean(n.preventRecursion),
+      exclude_recursion: Boolean(n.excludeRecursion),
       content: n.content || '',
       extensions: {
         nodeId: n.id,
         parentId: n.parentId || null,
         links: n.links || [],
         hidden: Boolean(n.hidden),
-        sticky: n.stickyTurns
+        sticky: n.stickyTurns,
+        match_whole_words: Boolean(n.matchWholeWords),
+        probability: n.probability !== undefined ? n.probability : 100,
+        useProbability: n.useProbability !== false,
+        group: n.group || '',
+        group_weight: n.groupWeight || 100,
+        cooldown: n.cooldown || 0,
+        delay: n.delay || 0,
+        prevent_recursion: Boolean(n.preventRecursion),
+        exclude_recursion: Boolean(n.excludeRecursion),
+        excludeKeys: Array.isArray(n.excludeKeys) ? n.excludeKeys : [],
+        activateOnlyEvery: n.activateOnlyEvery || 0
       }
     }));
+
+    const characterBook = bookEntries.length > 0
+      ? {
+          name: `${p.name || 'Persona'} Lore`,
+          token_budget: bookMeta.tokenBudget || p.loreTokenBudget || cfg.LORE_DEFAULTS.tokenBudget,
+          scan_depth: bookMeta.scanDepth || 2,
+          case_sensitive: Boolean(bookMeta.caseSensitive),
+          recursive_scanning: Boolean(bookMeta.recursiveScanning),
+          entries: bookEntries
+        }
+      : null;
 
     return {
       spec: 'chara_card_v2',
@@ -1897,7 +2738,7 @@
         creator_notes: (p.cardMeta && p.cardMeta.creatorNotes) || '',
         character_version: (p.cardMeta && p.cardMeta.characterVersion) || '1.0',
         tags: (p.cardMeta && Array.isArray(p.cardMeta.tags)) ? p.cardMeta.tags : [p.mode || 'roleplay'],
-        character_book: bookEntries.length > 0 ? { name: `${p.name || 'Persona'} Lore`, entries: bookEntries } : null,
+        character_book: characterBook,
         extensions: {
           bossbucket: {
             mode: p.mode || 'roleplay',
@@ -1920,6 +2761,7 @@
     slugifyId,
     getPersonaCharDisplayName,
     resolveMacros,
+    parseV3Decorators,
     createEmptyTree,
     normalizeNode,
     normalizeTree,
@@ -1931,6 +2773,8 @@
     listAllLoreEntries,
     extractPngCardPayload,
     splitMarkdownToCoreAndLore,
+    serializeNodesToSource,
+    compileSourceToNodes,
     convertCharacterBookToNodes,
     parseCardJson,
     parseImportFile,
