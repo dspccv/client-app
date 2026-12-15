@@ -8875,6 +8875,21 @@
       transition: background-color 0.14s ease, opacity 0.14s ease;
     }
 
+    .audio-nested-accordion .lore-node-item {
+      background-color: var(--voice-layer-deep, #15161a);
+    }
+
+    .persona-action-btn.is-primary {
+      background-color: var(--save-bg);
+      color: var(--save-fg);
+      font-weight: 600;
+    }
+
+    .persona-action-btn.is-primary:active:not(:disabled) {
+      background-color: var(--save-bg);
+      opacity: 0.86;
+    }
+
     .lore-node-item.is-disabled {
       opacity: 0.48;
     }
@@ -9948,16 +9963,8 @@
               <div class="audio-accordion-collapse" id="personaSettingsCollapse">
                 <div class="audio-accordion-inner">
                   <div class="audio-accordion-stack" id="personaSettingsBody">
-                    <!-- Grouped Gray Card: Mode + Speech Filter + Link Voice + Lock Model + Lock Reasoning + Access to chat history -->
+                    <!-- Grouped Gray Card: Speech Filter + Link Voice + Lock Model + Lock Reasoning + Access to chat history -->
                     <div class="audio-card is-grouped" id="personaBaseCard">
-                      <div class="audio-field-row" id="personaModeRow">
-                        <span class="audio-field-label">Mode</span>
-                        <button class="audio-select-btn" id="personaModeBtn" type="button" data-popover="personaMode" aria-haspopup="listbox">
-                          <span id="personaModeLabel">Roleplay</span>
-                          <svg class="chev" viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9"></polyline></svg>
-                        </button>
-                      </div>
-
                       <div class="audio-field-row" id="personaTtsSpeechRow">
                         <span class="audio-field-label">Speech Filter</span>
                         <button class="audio-select-btn" id="personaTtsSpeechBtn" type="button" data-popover="personaTtsSpeech" aria-haspopup="listbox">
@@ -9999,10 +10006,30 @@
                       </div>
                     </div>
 
-                    <!-- Sub-Accordion: Knowledge / Lore (Dynamic Tree + Static Core Lore) -->
+                    <!-- Sub-Accordion: Speech Samples -->
+                    <div class="audio-accordion is-sub" id="personaSpeechSamplesAccordion">
+                      <button class="audio-accordion-trigger" id="personaSpeechSamplesAccordionBtn" type="button" aria-expanded="false" aria-controls="personaSpeechSamplesCollapse">
+                        <span id="personaSpeechSamplesTriggerLabel">Speech Samples</span>
+                        <svg class="chev" viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9"></polyline></svg>
+                      </button>
+                      <div class="audio-accordion-collapse" id="personaSpeechSamplesCollapse">
+                        <div class="audio-accordion-inner">
+                          <div class="audio-accordion-stack" id="personaSpeechSamplesBody">
+                            <div class="audio-section">
+                              <div class="section-label" id="personaMesExampleLabel">Dialogue Examples</div>
+                              <div class="audio-tagpack-wrap persona-mini-preview-wrap" id="personaMesExampleWrap">
+                                <textarea class="audio-tagpack-textarea persona-mini-preview-ta" id="personaMesExamplePreview" readonly tabindex="-1" placeholder="Few-shot speech examples..." aria-label="Dialogue Examples"></textarea>
+                              </div>
+                            </div>
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+
+                    <!-- Sub-Accordion: Card Bridge (Lore Source -> Dynamic Lore + Scenario / Greetings / Tail / User) -->
                     <div class="audio-accordion is-sub" id="personaKnowledgeAccordion">
                       <button class="audio-accordion-trigger" id="personaKnowledgeAccordionBtn" type="button" aria-expanded="false" aria-controls="personaKnowledgeCollapse">
-                        <span id="personaKnowledgeTriggerLabel">Knowledge / Lore</span>
+                        <span id="personaKnowledgeTriggerLabel">Card Bridge</span>
                         <span class="accordion-trigger-right">
                           <span class="accordion-balance-val" id="personaLoreCountBadge">0</span>
                           <svg class="chev" viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9"></polyline></svg>
@@ -10020,89 +10047,49 @@
                                 </button>
                               </div>
 
-                              <div class="audio-field-row">
-                                <label class="audio-field-label" for="personaLoreBudgetInput">Token Budget</label>
-                                <input type="text" class="audio-input is-bare" id="personaLoreBudgetInput" inputmode="numeric" value="1200" placeholder="1200" autocomplete="off" aria-label="Lore token budget">
-                              </div>
-
-                              <div class="audio-field-row">
-                                <label class="audio-field-label" for="personaLoreStickyInput">Sticky Turns</label>
-                                <input type="text" class="audio-input is-bare" id="personaLoreStickyInput" inputmode="numeric" value="3" placeholder="3" autocomplete="off" aria-label="Sticky decay turns">
-                              </div>
-
-                              <div class="audio-field-row">
-                                <span class="audio-field-label">Index Tool (Circuit 2)</span>
-                                <button class="audio-switch-btn" id="personaLoreToolToggle" type="button" role="switch" aria-checked="false" aria-label="Enable LLM index tool">
-                                  <span class="audio-switch-val" id="personaLoreToolVal">Off</span>
-                                  <span class="audio-toggle-btn" aria-hidden="true"></span>
-                                </button>
-                              </div>
-
-                              <div class="audio-field-row">
-                                <span class="audio-field-label">Shadow Prefetch</span>
-                                <button class="audio-switch-btn" id="personaLorePrefetchToggle" type="button" role="switch" aria-checked="false" aria-label="Enable async shadow prefetch">
-                                  <span class="audio-switch-val" id="personaLorePrefetchVal">Off</span>
-                                  <span class="audio-toggle-btn" aria-hidden="true"></span>
+                              <div class="audio-field-row tagpack-direction-row" id="personaLoreSourceRow">
+                                <span class="audio-field-label">Lore Source</span>
+                                <button class="audio-select-btn tagpack-direction-btn is-placeholder" id="personaLoreSourceBtn" type="button" aria-label="Edit Lore Source">
+                                  <span id="personaLoreSourcePreview">None</span>
+                                  <svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><polyline points="9 6 15 12 9 18"></polyline></svg>
                                 </button>
                               </div>
                             </div>
 
                             <div class="persona-card-actions">
-                              <button class="persona-action-btn" id="personaLoreAddNodeBtn" type="button">
-                                <span>+ Add Node</span>
-                              </button>
-                              <button class="persona-action-btn" id="personaLoreAiCompileBtn" type="button">
-                                <span>AI Index Text</span>
-                              </button>
-                            </div>
-
-                            <div class="persona-card-actions">
-                              <button class="persona-action-btn" id="personaCardSanitizeBtn" type="button">
-                                <span>Clean Card</span>
+                              <button class="persona-action-btn is-primary" id="personaLoreBuildBtn" type="button">
+                                <span>Turn to Dynamic Lore</span>
                               </button>
                               <button class="persona-action-btn" id="personaLoreClearBtn" type="button">
-                                <span>Clear Tree</span>
+                                <span>Clear Lore</span>
                               </button>
                             </div>
 
-                            <div class="audio-section" id="personaStaticLoreSection">
-                              <div class="section-label" id="personaStaticLoreLabel">Static Core Lore (always in context)</div>
-                              <div class="audio-tagpack-wrap persona-mini-preview-wrap" id="personaStaticLoreWrap">
-                                <textarea
-                                  class="audio-tagpack-textarea persona-mini-preview-ta"
-                                  id="personaStaticLorePreview"
-                                  readonly
-                                  tabindex="-1"
-                                  placeholder="Optional always-on lore..."
-                                  aria-label="Static Core Lore"
-                                ></textarea>
+                            <div class="persona-selfhost-hint" id="personaLoreSyntaxHint">
+                              Source text is never sent raw to the LLM. Wrap a block in <code>::: Title | key1, key2 :::</code> … <code>:::</code> to keep it unsplit; plain text outside fences auto-chunks on build.
+                            </div>
+
+                            <div class="audio-nested-accordion" id="personaLoreNodesAccordion">
+                              <button class="audio-nested-trigger" id="personaLoreNodesAccordionBtn" type="button" aria-expanded="false" aria-controls="personaLoreNodesCollapse">
+                                <span id="personaLoreNodesLabel">Active Nodes</span>
+                                <span class="audio-nested-trigger-right">
+                                  <span class="accordion-balance-val" id="personaLoreNodesCount">0</span>
+                                  <svg class="chev" viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9"></polyline></svg>
+                                </span>
+                              </button>
+                              <div class="audio-nested-collapse" id="personaLoreNodesCollapse">
+                                <div class="audio-nested-inner">
+                                  <div class="audio-nested-body" id="personaLoreNodesBody">
+                                    <div class="lore-node-list" id="personaLoreNodesList"></div>
+                                  </div>
+                                </div>
                               </div>
                             </div>
 
-                            <div class="audio-section" id="personaLoreNodesSection">
-                              <div class="section-label">
-                                <span id="personaLoreNodesLabel">Indexed Nodes</span>
-                              </div>
-                              <div class="lore-node-list" id="personaLoreNodesList"></div>
-                            </div>
-                          </div>
-                        </div>
-                      </div>
-                    </div>
-
-                    <!-- Sub-Accordion: Speech Samples / Behaviour Matrix -->
-                    <div class="audio-accordion is-sub" id="personaSpeechSamplesAccordion">
-                      <button class="audio-accordion-trigger" id="personaSpeechSamplesAccordionBtn" type="button" aria-expanded="false" aria-controls="personaSpeechSamplesCollapse">
-                        <span id="personaSpeechSamplesTriggerLabel">Speech Samples / Behaviour Matrix</span>
-                        <svg class="chev" viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9"></polyline></svg>
-                      </button>
-                      <div class="audio-accordion-collapse" id="personaSpeechSamplesCollapse">
-                        <div class="audio-accordion-inner">
-                          <div class="audio-accordion-stack" id="personaSpeechSamplesBody">
                             <div class="audio-section">
                               <div class="section-label" id="personaScenarioLabel">Scenario</div>
                               <div class="audio-tagpack-wrap persona-mini-preview-wrap" id="personaScenarioWrap">
-                                <textarea class="audio-tagpack-textarea persona-mini-preview-ta" id="personaScenarioPreview" readonly tabindex="-1" placeholder="Setting or session context..." aria-label="Scenario"></textarea>
+                                <textarea class="audio-tagpack-textarea persona-mini-preview-ta" id="personaScenarioPreview" readonly tabindex="-1" placeholder="Setting or scene context..." aria-label="Scenario"></textarea>
                               </div>
                             </div>
 
@@ -10110,13 +10097,6 @@
                               <div class="section-label" id="personaFirstMesLabel">First Message / Greeting</div>
                               <div class="audio-tagpack-wrap persona-mini-preview-wrap" id="personaFirstMesWrap">
                                 <textarea class="audio-tagpack-textarea persona-mini-preview-ta" id="personaFirstMesPreview" readonly tabindex="-1" placeholder="Opening message on new chat..." aria-label="First Message"></textarea>
-                              </div>
-                            </div>
-
-                            <div class="audio-section">
-                              <div class="section-label" id="personaMesExampleLabel">Dialogue Examples</div>
-                              <div class="audio-tagpack-wrap persona-mini-preview-wrap" id="personaMesExampleWrap">
-                                <textarea class="audio-tagpack-textarea persona-mini-preview-ta" id="personaMesExamplePreview" readonly tabindex="-1" placeholder="Few-shot speech / output examples..." aria-label="Dialogue Examples"></textarea>
                               </div>
                             </div>
 

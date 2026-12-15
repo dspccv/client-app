@@ -6466,8 +6466,14 @@
 
     if (sourceId && APP.lore && typeof APP.lore.loadTree === 'function' && typeof APP.lore.saveTree === 'function') {
       APP.lore.loadTree(sourceId).then((srcTree) => {
-        if (srcTree && Array.isArray(srcTree.nodes) && srcTree.nodes.length > 0) {
-          return APP.lore.saveTree(cloned.id, { nodes: JSON.parse(JSON.stringify(srcTree.nodes)) });
+        const hasNodes = Boolean(srcTree && Array.isArray(srcTree.nodes) && srcTree.nodes.length > 0);
+        const hasSrc = Boolean(srcTree && typeof srcTree.rawSource === 'string' && srcTree.rawSource.trim());
+        if (hasNodes || hasSrc) {
+          return APP.lore.saveTree(cloned.id, {
+            nodes: hasNodes ? JSON.parse(JSON.stringify(srcTree.nodes)) : [],
+            rawSource: hasSrc ? srcTree.rawSource : '',
+            bookMeta: srcTree.bookMeta ? Object.assign({}, srcTree.bookMeta) : undefined
+          });
         }
         return APP.lore.syncActivePersonaLore();
       }).then(() => {
@@ -6763,8 +6769,17 @@
         state.aiHistoryAccess = getPersonaAiHistoryAccess();
 
         const nodes = Array.isArray(res.nodes) ? res.nodes : [];
-        if (nodes.length > 0) {
-          await APP.lore.saveTree(normalized.id, { nodes });
+        const rawSource = typeof res.rawSource === 'string'
+          ? res.rawSource
+          : (nodes.length > 0 && typeof APP.lore.serializeNodesToSource === 'function'
+            ? APP.lore.serializeNodesToSource(nodes)
+            : '');
+        if (nodes.length > 0 || rawSource.trim()) {
+          await APP.lore.saveTree(normalized.id, {
+            nodes,
+            rawSource,
+            bookMeta: res.bookMeta || undefined
+          });
         } else {
           await APP.lore.deleteTree(normalized.id);
         }
@@ -6788,13 +6803,29 @@
         showToast(parts.join(' · '));
       } else {
         const newNodes = Array.isArray(res.nodes) ? res.nodes : [];
-        if (newNodes.length === 0) {
+        const incomingSource = typeof res.rawSource === 'string' && res.rawSource.trim()
+          ? res.rawSource.trim()
+          : (typeof APP.lore.serializeNodesToSource === 'function' ? APP.lore.serializeNodesToSource(newNodes) : '');
+        if (newNodes.length === 0 && !incomingSource) {
           showToast('No lore entries found in file');
           return;
         }
         const existingTree = await APP.lore.loadTree(pid);
-        const combined = (existingTree && Array.isArray(existingTree.nodes) ? existingTree.nodes : []).concat(newNodes);
-        await APP.lore.saveTree(pid, { nodes: combined });
+        const existingNodes = existingTree && Array.isArray(existingTree.nodes) ? existingTree.nodes : [];
+        const existingSource = existingTree && typeof existingTree.rawSource === 'string' && existingTree.rawSource.trim()
+          ? existingTree.rawSource.trim()
+          : (existingNodes.length > 0 && typeof APP.lore.serializeNodesToSource === 'function'
+            ? APP.lore.serializeNodesToSource(existingNodes)
+            : '');
+        const combinedNodes = existingNodes.concat(newNodes);
+        const combinedSource = [existingSource, incomingSource].filter(Boolean).join('
+
+');
+        await APP.lore.saveTree(pid, {
+          nodes: combinedNodes,
+          rawSource: combinedSource,
+          bookMeta: res.bookMeta || (existingTree && existingTree.bookMeta) || undefined
+        });
         renderPersonaLoreList();
         showToast(`Added ${newNodes.length} ${newNodes.length === 1 ? 'node' : 'nodes'}`);
       }
@@ -6865,161 +6896,107 @@
     showToast(`Exported ${filename}`);
   }
 
-  async function addManualLoreNode() {
+  function getEffectiveLoreSourceText(tree) {
+    if (!tree || typeof tree !== 'object') return '';
+    if (typeof tree.rawSource === 'string' && tree.rawSource.trim()) {
+      return tree.rawSource;
+    }
+    if (Array.isArray(tree.nodes) && tree.nodes.length > 0 && APP.lore && typeof APP.lore.serializeNodesToSource === 'function') {
+      return APP.lore.serializeNodesToSource(tree.nodes);
+    }
+    return '';
+  }
+
+  async function openPersonaLoreSourceEditor() {
     if (state.micState !== 'idle' || !APP.lore || !APP.modal || typeof APP.modal.openTextEditor !== 'function') return;
     const pid = getActivePersonaId();
     if (!pid) return;
 
-    const title = await APP.modal.openTextEditor({
-      title: 'New Node Title',
-      value: '',
-      placeholder: 'Entity, rule, or topic title...',
-      maxLength: 100,
-      allowEmpty: false
-    });
-    if (title === null || !String(title).trim()) return;
+    const tree = await APP.lore.loadTree(pid);
+    const currentSource = getEffectiveLoreSourceText(tree);
 
-    const keysRaw = await APP.modal.openTextEditor({
-      title: 'Trigger Keys (comma-separated)',
-      value: String(title).trim(),
-      placeholder: 'keyword1, keyword2 (leave blank for constant/manual)',
-      maxLength: 300,
-      allowEmpty: true
-    });
-    if (keysRaw === null) return;
-
-    const content = await APP.modal.openTextEditor({
-      title: `Content: ${String(title).trim()}`,
+    const nextVal = await APP.modal.openTextEditor({
+      title: 'Lore Source',
       fieldType: 'instructions',
       multiline: true,
-      value: '',
-      placeholder: 'Verbatim facts, rules, or lore details...',
-      trim: true,
-      allowEmpty: false
+      value: currentSource,
+      placeholder: 'Paste raw lore or ::: Title | key1, key2 ::: blocks...
+Never sent raw to LLM — tap "Turn to Dynamic Lore" to build nodes.',
+      trim: false,
+      allowEmpty: true
     });
-    if (content === null || !String(content).trim()) return;
 
-    const tree = await APP.lore.loadTree(pid);
-    const nodes = (tree && Array.isArray(tree.nodes) ? tree.nodes.slice() : []);
-    const newNode = APP.lore.normalizeNode({
-      title: String(title).trim(),
-      keys: String(keysRaw || ''),
-      content: String(content).trim()
-    }, nodes.length);
-    nodes.push(newNode);
-    await APP.lore.saveTree(pid, { nodes });
+    if (nextVal === null) return;
+    const cleaned = String(nextVal).replace(/\r\n/g, '\n');
+    const nodes = tree && Array.isArray(tree.nodes) ? tree.nodes : [];
+    await APP.lore.saveTree(pid, {
+      nodes,
+      rawSource: cleaned,
+      bookMeta: tree && tree.bookMeta ? tree.bookMeta : undefined
+    });
     renderPersonaLoreList();
-    showToast(`Added node: ${newNode.title}`);
+    showToast(cleaned.trim() ? 'Lore source saved' : 'Lore source cleared');
   }
 
-  async function handleAiIndexRawText() {
-    if (state.micState !== 'idle' || personaCardBusy || !APP.lore || !APP.modal || typeof APP.modal.openTextEditor !== 'function') return;
+  async function handleBuildDynamicLoreFromSource() {
+    if (state.micState !== 'idle' || personaCardBusy || !APP.lore) return;
+    if (typeof APP.lore.compileSourceToNodes !== 'function') return;
     const pid = getActivePersonaId();
     if (!pid) return;
 
-    const rawInput = await APP.modal.openTextEditor({
-      title: 'AI Index Raw Text',
-      fieldType: 'instructions',
-      multiline: true,
-      value: '',
-      placeholder: 'Paste raw notes, lore, or documentation to index verbatim by block IDs...',
-      trim: true,
-      allowEmpty: false
-    });
-    if (rawInput === null || !String(rawInput).trim()) return;
-
-    personaCardBusy = true;
-    const btn = document.getElementById('personaLoreAiCompileBtn');
-    const sp = btn ? btn.querySelector('span') : null;
-    const prevLbl = sp ? sp.textContent : '';
-    if (btn) btn.disabled = true;
-    if (sp) sp.textContent = 'Indexing…';
-
-    try {
-      const compiledNodes = await APP.lore.compileRawTextToLore(String(rawInput).trim(), state.personaDraft);
-      const existing = await APP.lore.loadTree(pid);
-      const merged = (existing && Array.isArray(existing.nodes) ? existing.nodes : []).concat(compiledNodes);
-      await APP.lore.saveTree(pid, { nodes: merged });
-      renderPersonaLoreList();
-      showToast(`Indexed ${compiledNodes.length} ${compiledNodes.length === 1 ? 'node' : 'nodes'}`);
-    } catch (err) {
-      showToast(err && err.message ? err.message : 'AI indexing failed');
-    } finally {
-      personaCardBusy = false;
-      if (btn) btn.disabled = false;
-      if (sp && prevLbl) sp.textContent = prevLbl;
-    }
-  }
-
-  async function handleSanitizePersonaCard() {
-    if (state.micState !== 'idle' || personaCardBusy || !APP.lore) return;
-    const curInstr = state.personaDraft && typeof state.personaDraft.instructions === 'string'
-      ? state.personaDraft.instructions.trim()
-      : '';
-    if (!curInstr) {
-      showToast('System instructions are empty');
+    const tree = await APP.lore.loadTree(pid);
+    const rawSource = getEffectiveLoreSourceText(tree).trim();
+    if (!rawSource) {
+      showToast('Lore source is empty');
       return;
     }
 
-    const hasApi = Boolean(
-      (state.apiKeys && state.apiKeys.openrouter && state.apiKeys.openrouter.trim()) ||
-      (state.provider === 'custom' && state.apiKeys && state.apiKeys.customUrl && state.apiKeys.customUrl.trim())
-    );
+    const charName = (state.personaDraft && (state.personaDraft.nickname || state.personaDraft.name)) || '';
+    const compiled = APP.lore.compileSourceToNodes(rawSource, { charName });
+    if (!Array.isArray(compiled) || compiled.length === 0) {
+      showToast('No lore blocks found');
+      return;
+    }
 
-    openConfirmDialog({
-      title: 'Clean Card?',
-      subtitle: hasApi
-        ? 'Remove wiki metadata and death spoilers from instructions using a fast model?'
-        : 'Remove wiki metadata lines offline (set API key for full spoiler cleanup)?',
-      cancelLabel: 'Cancel',
-      confirmLabel: 'Clean',
-      danger: false,
-      onConfirm: async () => {
-        if (personaCardBusy) return;
-        personaCardBusy = true;
-        const btn = document.getElementById('personaCardSanitizeBtn');
-        const sp = btn ? btn.querySelector('span') : null;
-        const prevLbl = sp ? sp.textContent : '';
-        if (btn) btn.disabled = true;
-        if (sp) sp.textContent = 'Cleaning…';
-        try {
-          const res = await APP.lore.sanitizePersonaCard(state.personaDraft, { useLlm: hasApi });
-          if (res && typeof res.instructions === 'string') {
-            state.personaDraft.instructions = res.instructions;
-            syncPersonaUI();
-            persistSettings();
-            showToast(res.removedSummary || 'Card cleaned');
-          }
-        } catch (err) {
-          showToast(err && err.message ? err.message : 'Card cleanup failed');
-        } finally {
-          personaCardBusy = false;
-          if (btn) btn.disabled = false;
-          if (sp && prevLbl) sp.textContent = prevLbl;
-        }
-      }
+    const canonicalSource = typeof APP.lore.serializeNodesToSource === 'function'
+      ? APP.lore.serializeNodesToSource(compiled)
+      : rawSource;
+
+    await APP.lore.saveTree(pid, {
+      nodes: compiled,
+      rawSource: canonicalSource,
+      bookMeta: tree && tree.bookMeta ? tree.bookMeta : undefined
     });
+    if (state.personaDraft && state.personaDraft.loreEnabled === false) {
+      state.personaDraft.loreEnabled = true;
+      syncPersonaUI();
+      persistSettings();
+    } else {
+      renderPersonaLoreList();
+    }
+    showToast(`Built ${compiled.length} dynamic ${compiled.length === 1 ? 'node' : 'nodes'}`);
   }
 
   function handleClearLoreTree() {
     if (state.micState !== 'idle' || !APP.lore) return;
     const pid = getActivePersonaId();
     const tree = getActiveLoreTreeSync();
-    if (!pid || !tree || !Array.isArray(tree.nodes) || tree.nodes.length === 0) {
-      showToast('Tree is already empty');
+    const nodeCount = tree && Array.isArray(tree.nodes) ? tree.nodes.length : 0;
+    const hasSource = Boolean(getEffectiveLoreSourceText(tree).trim());
+    if (!pid || (nodeCount === 0 && !hasSource)) {
+      showToast('Lore is already empty');
       return;
     }
-    const count = tree.nodes.length;
     openConfirmDialog({
-      title: `Clear ${count} ${count === 1 ? 'node' : 'nodes'}?`,
-      subtitle: 'All dynamic lore nodes for this persona will be deleted.',
+      title: nodeCount > 0 ? `Clear ${nodeCount} ${nodeCount === 1 ? 'node' : 'nodes'}?` : 'Clear Lore Source?',
+      subtitle: 'Lore source and all dynamic nodes for this persona will be deleted.',
       cancelLabel: 'Cancel',
       confirmLabel: 'Clear',
       danger: true,
       onConfirm: async () => {
         await APP.lore.deleteTree(pid);
         renderPersonaLoreList();
-        showToast('Lore tree cleared');
+        showToast('Lore cleared');
       }
     });
   }
@@ -7036,18 +7013,21 @@
 
     if (action === 'toggle-enabled') {
       node.enabled = node.enabled === false;
+      if (typeof APP.lore.serializeNodesToSource === 'function') tree.rawSource = APP.lore.serializeNodesToSource(tree.nodes);
       await APP.lore.saveTree(pid, tree);
       renderPersonaLoreList();
       return;
     }
     if (action === 'toggle-constant') {
       node.constant = !node.constant;
+      if (typeof APP.lore.serializeNodesToSource === 'function') tree.rawSource = APP.lore.serializeNodesToSource(tree.nodes);
       await APP.lore.saveTree(pid, tree);
       renderPersonaLoreList();
       return;
     }
     if (action === 'toggle-hidden') {
       node.hidden = !node.hidden;
+      if (typeof APP.lore.serializeNodesToSource === 'function') tree.rawSource = APP.lore.serializeNodesToSource(tree.nodes);
       await APP.lore.saveTree(pid, tree);
       renderPersonaLoreList();
       return;
@@ -7069,6 +7049,7 @@
       } else {
         node.selective = !node.selective;
       }
+      if (typeof APP.lore.serializeNodesToSource === 'function') tree.rawSource = APP.lore.serializeNodesToSource(tree.nodes);
       await APP.lore.saveTree(pid, tree);
       renderPersonaLoreList();
       return;
@@ -7077,6 +7058,7 @@
       const order = ['and_any', 'and_all', 'not_any', 'not_all'];
       const curI = order.indexOf(node.selectiveLogic);
       node.selectiveLogic = order[(curI + 1) % order.length];
+      if (typeof APP.lore.serializeNodesToSource === 'function') tree.rawSource = APP.lore.serializeNodesToSource(tree.nodes);
       await APP.lore.saveTree(pid, tree);
       renderPersonaLoreList();
       showToast(`Selective logic: ${node.selectiveLogic.toUpperCase().replace('_', ' ')}`);
@@ -7084,6 +7066,7 @@
     }
     if (action === 'toggle-regex') {
       node.useRegex = !node.useRegex;
+      if (typeof APP.lore.serializeNodesToSource === 'function') tree.rawSource = APP.lore.serializeNodesToSource(tree.nodes);
       await APP.lore.saveTree(pid, tree);
       renderPersonaLoreList();
       return;
@@ -7103,6 +7086,7 @@
       });
       if (next === null) return;
       node.content = String(next).trim();
+      if (typeof APP.lore.serializeNodesToSource === 'function') tree.rawSource = APP.lore.serializeNodesToSource(tree.nodes);
       await APP.lore.saveTree(pid, tree);
       renderPersonaLoreList();
       return;
@@ -7118,6 +7102,7 @@
       });
       if (next === null || !String(next).trim()) return;
       node.title = String(next).trim();
+      if (typeof APP.lore.serializeNodesToSource === 'function') tree.rawSource = APP.lore.serializeNodesToSource(tree.nodes);
       await APP.lore.saveTree(pid, tree);
       renderPersonaLoreList();
       return;
@@ -7133,6 +7118,7 @@
       });
       if (next === null) return;
       node.keys = String(next).split(/[,;\n]+/).map((s) => s.trim()).filter(Boolean);
+      if (typeof APP.lore.serializeNodesToSource === 'function') tree.rawSource = APP.lore.serializeNodesToSource(tree.nodes);
       await APP.lore.saveTree(pid, tree);
       renderPersonaLoreList();
       return;
@@ -7149,6 +7135,7 @@
       if (next === null) return;
       node.secondaryKeys = String(next).split(/[,;\n]+/).map((s) => s.trim()).filter(Boolean);
       node.selective = node.secondaryKeys.length > 0 ? Boolean(node.selective || true) : false;
+      if (typeof APP.lore.serializeNodesToSource === 'function') tree.rawSource = APP.lore.serializeNodesToSource(tree.nodes);
       await APP.lore.saveTree(pid, tree);
       renderPersonaLoreList();
       return;
@@ -7165,6 +7152,7 @@
       });
       if (next === null) return;
       node.links = String(next).split(/[,;\n]+/).map((s) => s.trim()).filter(Boolean);
+      if (typeof APP.lore.serializeNodesToSource === 'function') tree.rawSource = APP.lore.serializeNodesToSource(tree.nodes);
       await APP.lore.saveTree(pid, tree);
       renderPersonaLoreList();
       return;
@@ -7180,6 +7168,7 @@
       });
       if (next === null) return;
       node.summary = String(next).trim();
+      if (typeof APP.lore.serializeNodesToSource === 'function') tree.rawSource = APP.lore.serializeNodesToSource(tree.nodes);
       await APP.lore.saveTree(pid, tree);
       renderPersonaLoreList();
     }
@@ -7200,7 +7189,10 @@
         const tree = await APP.lore.loadTree(pid);
         if (!tree || !Array.isArray(tree.nodes)) return;
         const nextNodes = tree.nodes.filter((n) => n && n.id !== nodeId);
-        await APP.lore.saveTree(pid, { nodes: nextNodes });
+        const nextSource = typeof APP.lore.serializeNodesToSource === 'function'
+          ? APP.lore.serializeNodesToSource(nextNodes)
+          : (tree.rawSource || '');
+        await APP.lore.saveTree(pid, { nodes: nextNodes, rawSource: nextSource, bookMeta: tree.bookMeta });
         renderPersonaLoreList();
         showToast(`Deleted: ${node.title}`);
       }
@@ -7210,15 +7202,34 @@
   function renderPersonaLoreList() {
     const listEl = document.getElementById('personaLoreNodesList');
     const badgeEl = document.getElementById('personaLoreCountBadge');
+    const nodesCountEl = document.getElementById('personaLoreNodesCount');
     const clearBtn = document.getElementById('personaLoreClearBtn');
+    const buildBtn = document.getElementById('personaLoreBuildBtn');
+    const sourceBtn = document.getElementById('personaLoreSourceBtn');
+    const sourcePreviewEl = document.getElementById('personaLoreSourcePreview');
     const tree = getActiveLoreTreeSync();
     const nodes = tree && Array.isArray(tree.nodes) ? tree.nodes : [];
+    const rawSource = getEffectiveLoreSourceText(tree);
+    const hasSource = Boolean(rawSource && rawSource.trim());
 
     if (badgeEl) {
       badgeEl.textContent = String(nodes.length);
     }
+    if (nodesCountEl) {
+      nodesCountEl.textContent = String(nodes.length);
+    }
+    if (sourcePreviewEl) {
+      const oneLine = hasSource ? rawSource.replace(/\s*\n+\s*/g, ' ').trim().slice(0, 120) : '';
+      sourcePreviewEl.textContent = oneLine || 'None';
+      if (sourceBtn) {
+        sourceBtn.classList.toggle('is-placeholder', !oneLine);
+      }
+    }
+    if (buildBtn) {
+      buildBtn.disabled = !hasSource;
+    }
     if (clearBtn) {
-      clearBtn.disabled = nodes.length === 0;
+      clearBtn.disabled = nodes.length === 0 && !hasSource;
     }
     if (!listEl) return;
 
@@ -7226,10 +7237,7 @@
     if (nodes.length === 0) {
       const empty = document.createElement('div');
       empty.className = 'lore-node-empty';
-      const isWs = normalizePersonaMode(state.personaDraft && state.personaDraft.mode) === 'workspace';
-      empty.textContent = isWs
-        ? 'No graph nodes yet. Import a doc or tap + Add Node.'
-        : 'No lore nodes yet. Import a card/doc or tap + Add Node.';
+      empty.textContent = 'No active nodes yet. Import a card or edit Lore Source and tap Turn to Dynamic Lore.';
       listEl.appendChild(empty);
       return;
     }
@@ -7502,6 +7510,7 @@
     [
       ['personaSettingsAccordionBtn', 'personaSettingsCollapse'],
       ['personaKnowledgeAccordionBtn', 'personaKnowledgeCollapse'],
+      ['personaLoreNodesAccordionBtn', 'personaLoreNodesCollapse'],
       ['personaSpeechSamplesAccordionBtn', 'personaSpeechSamplesCollapse'],
       ['personaVisualsAccordionBtn', 'personaVisualsCollapse'],
       ['personaModelApiAccordionBtn', 'personaModelApiCollapse']
@@ -7618,7 +7627,7 @@
       });
     }
 
-    // Lore & Circuit 2 settings toggles / inputs
+    // Card Bridge: Dynamic Lore toggle, Lore Source modal row, Turn to Dynamic Lore & Clear buttons
     const loreEnabledToggle = document.getElementById('personaLoreEnabledToggle');
     if (loreEnabledToggle) {
       loreEnabledToggle.addEventListener('click', () => {
@@ -7629,104 +7638,50 @@
       });
     }
 
-    const loreBudgetInput = document.getElementById('personaLoreBudgetInput');
-    if (loreBudgetInput) {
-      loreBudgetInput.addEventListener('input', () => {
-        const digits = loreBudgetInput.value.replace(/[^\d]/g, '').slice(0, 5);
-        if (loreBudgetInput.value !== digits) loreBudgetInput.value = digits;
-        if (digits) {
-          state.personaDraft.loreTokenBudget = clampLoreTokenBudget(Number(digits));
-          syncPersonaDirtyBar();
-          persistSettings();
-        }
+    const loreSourceRow = document.getElementById('personaLoreSourceRow');
+    const loreSourceBtn = document.getElementById('personaLoreSourceBtn');
+    if (loreSourceRow) {
+      loreSourceRow.addEventListener('click', (e) => {
+        if (e.target && e.target.closest && e.target.closest('#personaLoreSourceBtn')) return;
+        e.preventDefault();
+        e.stopPropagation();
+        openPersonaLoreSourceEditor();
       });
-      loreBudgetInput.addEventListener('blur', () => {
-        const clamped = clampLoreTokenBudget(Number(loreBudgetInput.value));
-        state.personaDraft.loreTokenBudget = clamped;
-        loreBudgetInput.value = String(clamped);
-        syncPersonaDirtyBar();
-        persistSettings();
+    }
+    if (loreSourceBtn) {
+      loreSourceBtn.addEventListener('click', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        openPersonaLoreSourceEditor();
       });
     }
 
-    const loreStickyInput = document.getElementById('personaLoreStickyInput');
-    if (loreStickyInput) {
-      loreStickyInput.addEventListener('input', () => {
-        const digits = loreStickyInput.value.replace(/[^\d]/g, '').slice(0, 2);
-        if (loreStickyInput.value !== digits) loreStickyInput.value = digits;
-        if (digits !== '') {
-          state.personaDraft.loreStickyTurns = clampLoreStickyTurns(Number(digits));
-          syncPersonaDirtyBar();
-          persistSettings();
-        }
-      });
-      loreStickyInput.addEventListener('blur', () => {
-        const clamped = clampLoreStickyTurns(Number(loreStickyInput.value));
-        state.personaDraft.loreStickyTurns = clamped;
-        loreStickyInput.value = String(clamped);
-        syncPersonaDirtyBar();
-        persistSettings();
-      });
-    }
-
-    const loreToolToggle = document.getElementById('personaLoreToolToggle');
-    if (loreToolToggle) {
-      loreToolToggle.addEventListener('click', () => {
-        if (state.micState !== 'idle') return;
-        state.personaDraft.loreToolEnabled = !Boolean(state.personaDraft.loreToolEnabled);
-        syncPersonaUI();
-        persistSettings();
-      });
-    }
-
-    const lorePrefetchToggle = document.getElementById('personaLorePrefetchToggle');
-    if (lorePrefetchToggle) {
-      lorePrefetchToggle.addEventListener('click', () => {
-        if (state.micState !== 'idle') return;
-        state.personaDraft.loreShadowPrefetch = !Boolean(state.personaDraft.loreShadowPrefetch);
-        syncPersonaUI();
-        persistSettings();
-      });
-    }
-
-    // Lore & Card action buttons
-    const addNodeBtn = document.getElementById('personaLoreAddNodeBtn');
-    if (addNodeBtn) addNodeBtn.addEventListener('click', addManualLoreNode);
-
-    const aiCompileBtn = document.getElementById('personaLoreAiCompileBtn');
-    if (aiCompileBtn) aiCompileBtn.addEventListener('click', handleAiIndexRawText);
-
-    const sanitizeBtn = document.getElementById('personaCardSanitizeBtn');
-    if (sanitizeBtn) sanitizeBtn.addEventListener('click', handleSanitizePersonaCard);
+    const loreBuildBtn = document.getElementById('personaLoreBuildBtn');
+    if (loreBuildBtn) loreBuildBtn.addEventListener('click', handleBuildDynamicLoreFromSource);
 
     const clearTreeBtn = document.getElementById('personaLoreClearBtn');
     if (clearTreeBtn) clearTreeBtn.addEventListener('click', handleClearLoreTree);
 
-    // Modal preview fields (Static Core Lore, Scenario, First Message, Dialogue Examples, Post-History, User Bio)
-    bindPreviewModalField(
-      document.getElementById('personaStaticLoreWrap'),
-      document.getElementById('personaStaticLorePreview'),
-      () => openPersonaFieldEditor('lore', () => getActivePersonaSkin().staticLoreLabel, () => getActivePersonaSkin().staticLorePlaceholder)
-    );
+    // Modal preview fields (Scenario, First Message, Dialogue Examples, Post-History, User Bio)
     bindPreviewModalField(
       document.getElementById('personaScenarioWrap'),
       document.getElementById('personaScenarioPreview'),
-      () => openPersonaFieldEditor('scenario', () => getActivePersonaSkin().scenarioLabel, () => getActivePersonaSkin().scenarioPlaceholder)
+      () => openPersonaFieldEditor('scenario', 'Scenario', 'Setting or scene context...')
     );
     bindPreviewModalField(
       document.getElementById('personaFirstMesWrap'),
       document.getElementById('personaFirstMesPreview'),
-      () => openPersonaFieldEditor('firstMes', () => getActivePersonaSkin().firstMesLabel, () => getActivePersonaSkin().firstMesPlaceholder)
+      () => openPersonaFieldEditor('firstMes', 'First Message / Greeting', 'Opening message on new chat...')
     );
     bindPreviewModalField(
       document.getElementById('personaMesExampleWrap'),
       document.getElementById('personaMesExamplePreview'),
-      () => openPersonaFieldEditor('mesExample', () => getActivePersonaSkin().mesExampleLabel, () => getActivePersonaSkin().mesExamplePlaceholder)
+      () => openPersonaFieldEditor('mesExample', 'Dialogue Examples', 'Few-shot speech examples...')
     );
     bindPreviewModalField(
       document.getElementById('personaPostHistoryWrap'),
       document.getElementById('personaPostHistoryPreview'),
-      () => openPersonaFieldEditor('postHistoryInstructions', () => getActivePersonaSkin().postHistoryLabel, () => getActivePersonaSkin().postHistoryPlaceholder)
+      () => openPersonaFieldEditor('postHistoryInstructions', 'Post-History Instructions', 'Ephemeral tail reminder before Tag Pack...')
     );
     bindPreviewModalField(
       document.getElementById('personaUserBioWrap'),
@@ -8339,8 +8294,6 @@
       }
     }
 
-    // Dynamic Roleplay / Workspace skin labels & placeholders
-    const skin = getActivePersonaSkin();
     const setText = (id, val) => {
       const el = document.getElementById(id);
       if (el && el.textContent !== val) el.textContent = val;
@@ -8363,39 +8316,13 @@
       if (valEl) valEl.textContent = isOn ? 'On' : 'Off';
     };
 
-    setText('personaInstructionsLabel', skin.instructionsLabel);
-    if (personaInstructionsPreviewInput && personaInstructionsPreviewInput.placeholder !== skin.instructionsPlaceholder) {
-      personaInstructionsPreviewInput.placeholder = skin.instructionsPlaceholder;
-    }
-    setText('personaModeLabel', getModeLabel(state.personaDraft.mode));
     setText('personaTtsSpeechLabel', getTtsSpeechModeLabel(state.personaDraft.ttsSpeechMode));
-    setText('personaKnowledgeTriggerLabel', skin.knowledgeTrigger);
-    setText('personaStaticLoreLabel', skin.staticLoreLabel);
-    setText('personaLoreNodesLabel', skin.nodesLabel);
-    setText('personaSpeechSamplesTriggerLabel', skin.samplesTrigger);
-    setText('personaScenarioLabel', skin.scenarioLabel);
-    setText('personaFirstMesLabel', skin.firstMesLabel);
-    setText('personaMesExampleLabel', skin.mesExampleLabel);
-    setText('personaPostHistoryLabel', skin.postHistoryLabel);
-
     setSwitch('personaLoreEnabledToggle', 'personaLoreEnabledVal', state.personaDraft.loreEnabled !== false);
-    setSwitch('personaLoreToolToggle', 'personaLoreToolVal', Boolean(state.personaDraft.loreToolEnabled));
-    setSwitch('personaLorePrefetchToggle', 'personaLorePrefetchVal', Boolean(state.personaDraft.loreShadowPrefetch));
 
-    const budgetEl = document.getElementById('personaLoreBudgetInput');
-    if (budgetEl && budgetEl !== document.activeElement) {
-      budgetEl.value = String(clampLoreTokenBudget(state.personaDraft.loreTokenBudget));
-    }
-    const stickyEl = document.getElementById('personaLoreStickyInput');
-    if (stickyEl && stickyEl !== document.activeElement) {
-      stickyEl.value = String(clampLoreStickyTurns(state.personaDraft.loreStickyTurns));
-    }
-
-    setField('personaStaticLorePreview', state.personaDraft.lore, skin.staticLorePlaceholder);
-    setField('personaScenarioPreview', state.personaDraft.scenario, skin.scenarioPlaceholder);
-    setField('personaFirstMesPreview', state.personaDraft.firstMes, skin.firstMesPlaceholder);
-    setField('personaMesExamplePreview', state.personaDraft.mesExample, skin.mesExamplePlaceholder);
-    setField('personaPostHistoryPreview', state.personaDraft.postHistoryInstructions, skin.postHistoryPlaceholder);
+    setField('personaScenarioPreview', state.personaDraft.scenario, 'Setting or scene context...');
+    setField('personaFirstMesPreview', state.personaDraft.firstMes, 'Opening message on new chat...');
+    setField('personaMesExamplePreview', state.personaDraft.mesExample, 'Few-shot speech examples...');
+    setField('personaPostHistoryPreview', state.personaDraft.postHistoryInstructions, 'Ephemeral tail reminder before Tag Pack...');
 
     const up = normalizeUserProfile(state.userProfile);
     const userNameEl = document.getElementById('personaUserNameInput');
