@@ -8,6 +8,7 @@
     sanitizeChatForDB, sanitizeFolderForDB,
     clampAutoBackupIntervalMin, clampAutoBackupMaxFiles,
     syncPinLockCacheFlag, getPersonaLoreKey,
+    ensureVoicePresetsNormalized, findVoicePresetEntry, resolveVoicePresetKey,
     showToast, formatAbsoluteChatDate, pluralChats, pluralFolders
   } = core;
 
@@ -210,7 +211,8 @@
       if (!e || !e.personaId || !e.tree) continue;
       if (validIds.size > 0 && !validIds.has(e.personaId)) continue;
       const nodes = Array.isArray(e.tree.nodes) ? e.tree.nodes : [];
-      if (nodes.length === 0) continue;
+      const hasRawSrc = typeof e.tree.rawSource === 'string' && e.tree.rawSource.trim().length > 0;
+      if (nodes.length === 0 && !hasRawSrc) continue;
       loreMap[e.personaId] = JSON.parse(JSON.stringify(e.tree));
       loreNodeCount += nodes.length;
     }
@@ -1074,7 +1076,8 @@
       const normalizedTree = (APP.lore && typeof APP.lore.normalizeTree === 'function')
         ? APP.lore.normalizeTree(rawTree, pid)
         : Object.assign({ version: 1, personaId: pid, updatedAt: Date.now(), nodes: [] }, rawTree, { personaId: pid });
-      if (!Array.isArray(normalizedTree.nodes) || normalizedTree.nodes.length === 0) continue;
+      const hasRawSrc = typeof normalizedTree.rawSource === 'string' && normalizedTree.rawSource.trim().length > 0;
+      if ((!Array.isArray(normalizedTree.nodes) || normalizedTree.nodes.length === 0) && !hasRawSrc) continue;
       const kvKey = typeof getPersonaLoreKey === 'function'
         ? getPersonaLoreKey(pid)
         : `${LORE_KV_PREFIX}${pid}`;
@@ -1101,6 +1104,34 @@
       };
     } else if (!restoredSettings.apiKeys || typeof restoredSettings.apiKeys !== 'object') {
       restoredSettings.apiKeys = { openrouter: '', customUrl: '', elevenlabs: '' };
+    }
+
+    // Ensure restored voice presets have stable independent IDs and migrate legacy linkedVoice references
+    if (restoredSettings.voicePresets && typeof restoredSettings.voicePresets === 'object') {
+      if (typeof ensureVoicePresetsNormalized === 'function') {
+        ensureVoicePresetsNormalized(restoredSettings.voicePresets);
+      }
+      if (restoredSettings.activeVoicePreset && typeof resolveVoicePresetKey === 'function') {
+        const resolvedKey = resolveVoicePresetKey(restoredSettings.activeVoicePreset, restoredSettings.voicePresets);
+        if (resolvedKey) restoredSettings.activeVoicePreset = resolvedKey;
+      }
+      const migrateVoiceRef = (ref) => {
+        if (!ref || typeof ref !== 'string') return '';
+        const found = typeof findVoicePresetEntry === 'function'
+          ? findVoicePresetEntry(ref, restoredSettings.voicePresets)
+          : null;
+        return found ? found.id : '';
+      };
+      if (Array.isArray(restoredSettings.personas)) {
+        restoredSettings.personas.forEach((p) => {
+          if (p && typeof p === 'object' && p.linkedVoice) {
+            p.linkedVoice = migrateVoiceRef(p.linkedVoice);
+          }
+        });
+      }
+      if (restoredSettings.personaDraft && typeof restoredSettings.personaDraft === 'object' && restoredSettings.personaDraft.linkedVoice) {
+        restoredSettings.personaDraft.linkedVoice = migrateVoiceRef(restoredSettings.personaDraft.linkedVoice);
+      }
     }
 
     const restoredFolders = (Array.isArray(payload.folders) ? payload.folders : [])

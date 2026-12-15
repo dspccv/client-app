@@ -11,6 +11,7 @@
     normalizeAiHistoryAccess, clampAutoBackupIntervalMin, clampAutoBackupMaxFiles,
     normalizePinMode, getPinDigitLength, normalizePinHash, isPinLockActive, syncPinLockCacheFlag,
     normalizeUserProfile, normalizePersona, getPersonaAiHistoryAccess, clampDspBipolar20, clampDspCompressorPercent, normalizeVoicePreset,
+    ensureVoicePresetsNormalized, findVoicePresetEntry, resolveVoicePresetKey,
     createNewChatObject, sortChatsPinnedFirst, setAudioSessionType, showToast
   } = core;
 
@@ -130,20 +131,33 @@
         if (savedKeys.length > 0) {
           const nextPresets = {};
           savedKeys.forEach((k) => {
-            nextPresets[k] = normalizeVoicePreset(s.voicePresets[k], state.voicePresets[k]);
+            const rawVp = s.voicePresets[k];
+            if (!rawVp || typeof rawVp.id !== 'string' || !rawVp.id.trim()) {
+              personasNeedsIdPersist = true;
+            }
+            nextPresets[k] = rawVp;
           });
           state.voicePresets = nextPresets;
         }
       }
+      if (typeof ensureVoicePresetsNormalized === 'function') {
+        ensureVoicePresetsNormalized(state.voicePresets);
+      }
       const presetKeys = Object.keys(state.voicePresets);
-      if (s.activeVoicePreset && state.voicePresets[s.activeVoicePreset]) {
-        state.activeVoicePreset = s.activeVoicePreset;
+      const resolvedActiveVoiceKey = (s.activeVoicePreset && typeof resolveVoicePresetKey === 'function')
+        ? resolveVoicePresetKey(s.activeVoicePreset, state.voicePresets)
+        : (s.activeVoicePreset && state.voicePresets[s.activeVoicePreset] ? s.activeVoicePreset : '');
+      if (resolvedActiveVoiceKey && state.voicePresets[resolvedActiveVoiceKey]) {
+        state.activeVoicePreset = resolvedActiveVoiceKey;
       } else if (presetKeys.length > 0) {
         state.activeVoicePreset = presetKeys[0];
       }
       const activeVp = state.voicePresets[state.activeVoicePreset];
       if (s.voiceDraft && typeof s.voiceDraft === 'object') {
-        state.voiceDraft = normalizeVoicePreset(s.voiceDraft, activeVp);
+        const seededDraft = (activeVp && activeVp.id)
+          ? Object.assign({}, s.voiceDraft, { id: activeVp.id })
+          : s.voiceDraft;
+        state.voiceDraft = normalizeVoicePreset(seededDraft, activeVp);
         if (activeVp && typeof activeVp.speed === 'number') {
           state.voiceDraft.speed = activeVp.speed;
         }
@@ -182,7 +196,15 @@
 
       // Migrate & hydrate dynamic personas (strip legacy ttsTags, inherit legacy aiHistoryAccess, validate linkedVoice, preserve stable IDs)
       const legacyHistoryAccess = normalizeAiHistoryAccess(s.aiHistoryAccess);
-      const sanitizeLinkedVoice = (v) => (v && state.voicePresets && state.voicePresets[v] ? v : '');
+      const sanitizeLinkedVoice = (v) => {
+        if (!v || !state.voicePresets) return '';
+        const found = typeof findVoicePresetEntry === 'function'
+          ? findVoicePresetEntry(v, state.voicePresets)
+          : (state.voicePresets[v] ? { key: v, id: (state.voicePresets[v].id || v) } : null);
+        if (!found) return '';
+        if (found.id !== v) personasNeedsIdPersist = true;
+        return found.id;
+      };
       if (Array.isArray(s.personas) && s.personas.length > 0) {
         state.personas = s.personas.map((p, idx) => {
           const hasId = Boolean(p && typeof p.id === 'string' && p.id.trim());

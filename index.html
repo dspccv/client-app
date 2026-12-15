@@ -9110,6 +9110,243 @@
       opacity: 0.45;
       pointer-events: none;
     }
+
+    /* ==========================================================================
+       BOSSBUCKET OPTICAL PASSPORT EXPORT PREVIEW & IMPORT REPORT MODALS
+       Zero borders & zero outlines; native monochrome dark surfaces
+       ========================================================================== */
+    .ios-passport-modal {
+      top: 50%;
+      max-width: 356px;
+      transform-origin: center center;
+      transform: translate3d(-50%, -50%, 0) scale(0.96);
+    }
+
+    .ios-passport-modal.open {
+      transform: translate3d(-50%, -50%, 0) scale(1);
+    }
+
+    .ios-passport-card {
+      width: 100%;
+      padding: 12px;
+      border-radius: 18px;
+      background-color: var(--menu-dark);
+      box-shadow: 0 18px 44px rgba(0, 0, 0, 0.72);
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      pointer-events: none;
+    }
+
+    .ios-passport-modal.open .ios-passport-card {
+      pointer-events: auto;
+    }
+
+    .card-export-preview-wrap {
+      position: relative;
+      width: 100%;
+      aspect-ratio: 1 / 1;
+      border-radius: 12px;
+      overflow: hidden;
+      background-color: #07080a;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .card-export-canvas {
+      width: 100%;
+      height: 100%;
+      display: block;
+      object-fit: contain;
+    }
+
+    .card-export-cover-btn {
+      position: absolute;
+      right: 10px;
+      bottom: 10px;
+      height: 34px;
+      padding: 0 12px;
+      border-radius: var(--radius-pill);
+      background-color: rgba(20, 21, 26, 0.86);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      color: var(--text-bright);
+      font-size: 12.5px;
+      font-weight: 500;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      box-shadow: 0 4px 16px rgba(0, 0, 0, 0.6);
+      transition: background-color 0.14s ease, transform 0.1s ease;
+    }
+
+    .card-export-cover-btn:active {
+      background-color: rgba(46, 48, 56, 0.94);
+      transform: scale(0.95);
+    }
+
+    .card-export-cover-btn svg {
+      width: 14px;
+      height: 14px;
+      stroke: currentColor;
+      fill: none;
+      stroke-width: 1.9;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+    }
+
+    .card-export-status {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      padding: 8px 10px;
+      border-radius: 12px;
+      background-color: var(--menu-bg);
+      font-size: 12px;
+      line-height: 1.35;
+      color: var(--menu-text);
+      font-variant-numeric: tabular-nums;
+    }
+
+    .card-export-status-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+
+    .card-export-status-val {
+      color: var(--menu-active-text);
+      font-weight: 500;
+    }
+
+    .card-export-status-val.is-warn {
+      color: #f2b8bc;
+    }
+
+    .card-export-actions {
+      display: flex;
+      flex-direction: column;
+      gap: 7px;
+      width: 100%;
+    }
+
+    .card-export-actions-row {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+      width: 100%;
+    }
+
+    .card-import-report-list {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      max-height: 44dvh;
+      overflow-y: auto;
+      -webkit-overflow-scrolling: touch;
+    }
+
+    .card-import-report-row {
+      padding: 10px 12px;
+      border-radius: 12px;
+      background-color: var(--menu-bg);
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+    }
+
+    .card-import-report-k {
+      font-size: 11px;
+      font-weight: 600;
+      letter-spacing: 0.04em;
+      text-transform: uppercase;
+      color: var(--text-level);
+    }
+
+    .card-import-report-v {
+      font-size: 13.5px;
+      line-height: 1.35;
+      color: var(--menu-active-text);
+      word-break: break-word;
+    }
+
+    .card-import-report-sub {
+      font-size: 12px;
+      line-height: 1.3;
+      color: var(--text-meta);
+    }
+
+    .card-import-report-row.is-ok .card-import-report-k {
+      color: #9dd4b2;
+    }
+
+    .card-import-report-row.is-warn .card-import-report-k {
+      color: #f2b8bc;
+    }
+
+    /* Voice Picker linked persona badge (computed dynamically via voice.id reverse-lookup) */
+    .os-voice-link {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      max-width: 104px;
+      padding: 2px 7px 2px 5px;
+      border-radius: 9999px;
+      background-color: rgba(255, 255, 255, 0.09);
+      color: rgba(241, 243, 246, 0.78);
+      font-size: 11px;
+      font-weight: 500;
+      line-height: 1.2;
+      white-space: nowrap;
+      overflow: hidden;
+      flex-shrink: 0;
+    }
+
+    .os-voice-link svg {
+      width: 11px;
+      height: 11px;
+      flex-shrink: 0;
+      stroke: currentColor;
+      fill: none;
+      stroke-width: 2.1;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+    }
+
+    .os-voice-link-name {
+      min-width: 0;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    .os-voice-link-av {
+      width: 13px;
+      height: 13px;
+      border-radius: 50%;
+      object-fit: cover;
+      flex-shrink: 0;
+    }
+
+    .mdd-link-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 3px;
+      margin-left: 6px;
+      padding: 1px 6px;
+      border-radius: 9999px;
+      background-color: rgba(255, 255, 255, 0.08);
+      color: var(--text-level);
+      font-size: 11px;
+      font-weight: 400;
+      max-width: 110px;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      vertical-align: middle;
+    }
   </style>
   <script>
     (function () {
@@ -9940,10 +10177,10 @@
               </button>
               <button class="persona-action-btn" id="personaCardExportBtn" type="button">
                 <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8"></path><polyline points="16 6 12 2 8 6"></polyline><line x1="12" y1="2" x2="12" y2="15"></line></svg>
-                <span>Export V2 JSON</span>
+                <span>Export Card</span>
               </button>
             </div>
-            <input type="file" id="personaCardFileInput" accept=".png,.json,.txt,.md,image/png,application/json,text/plain,text/markdown" hidden>
+            <input type="file" id="personaCardFileInput" accept=".png,.jpg,.jpeg,.webp,.heic,.heif,.json,.txt,.md,image/*,application/json,text/plain,text/markdown" hidden>
           </section>
 
           <!-- System instructions / Core Mandate -->
@@ -10047,6 +10284,11 @@
                         <div class="audio-accordion-inner">
                           <div class="audio-accordion-stack" id="personaKnowledgeBody">
                             <div class="audio-card is-grouped" id="personaLoreSettingsCard">
+                              <div class="audio-field-row" id="personaCharNameRow">
+                                <label class="audio-field-label" for="personaCharNameInput">Character Name</label>
+                                <input type="text" class="audio-input is-bare" id="personaCharNameInput" placeholder="Auto ({{char}})" autocomplete="off" aria-label="Canonical character name for macros">
+                              </div>
+
                               <div class="audio-field-row">
                                 <span class="audio-field-label">Dynamic Lore</span>
                                 <button class="audio-switch-btn" id="personaLoreEnabledToggle" type="button" role="switch" aria-checked="true" aria-label="Enable Dynamic Lore">
@@ -10873,6 +11115,59 @@
       </div>
     </div>
 
+    <div class="ios-text-modal-backdrop" id="cardExportBackdrop" aria-hidden="true"></div>
+    <div class="ios-text-modal ios-passport-modal" id="cardExportModal" role="dialog" aria-modal="true" aria-labelledby="cardExportTitle" aria-hidden="true">
+      <div class="ios-text-modal-body">
+        <div class="ios-text-modal-title" id="cardExportTitle">Export Card</div>
+        <div class="ios-passport-card">
+          <div class="card-export-preview-wrap">
+            <canvas class="card-export-canvas" id="cardExportCanvas" width="1280" height="1280"></canvas>
+            <button class="card-export-cover-btn" id="cardExportCoverBtn" type="button">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2.5"></rect><circle cx="8.5" cy="9.5" r="1.5"></circle><path d="M21 15l-4.5-4.5a1.4 1.4 0 0 0-2 0L6 19"></path></svg>
+              <span>Change Cover</span>
+            </button>
+          </div>
+          <input type="file" id="cardExportCoverInput" accept="image/png,image/jpeg,image/webp,image/avif,image/*" hidden>
+          <div class="card-export-status" id="cardExportStatus">
+            <div class="card-export-status-row">
+              <span>PNG File (Lossless)</span>
+              <span class="card-export-status-val" id="cardExportPngStatus">100%</span>
+            </div>
+            <div class="card-export-status-row">
+              <span>TG / Photo Bar</span>
+              <span class="card-export-status-val" id="cardExportBarStatus">…</span>
+            </div>
+            <div class="card-export-status-row" id="cardExportSampleRow" hidden>
+              <span>Voice Sample</span>
+              <span class="card-export-status-val" id="cardExportSampleStatus"></span>
+            </div>
+          </div>
+          <div class="card-export-actions">
+            <button class="ios-confirm-btn is-primary" id="cardExportBundleBtn" type="button" hidden>Export PNG + MP3</button>
+            <div class="card-export-actions-row">
+              <button class="ios-confirm-btn" id="cardExportCancelBtn" type="button">Cancel</button>
+              <button class="ios-confirm-btn is-primary" id="cardExportPngBtn" type="button">Export PNG</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="ios-text-modal-backdrop" id="cardImportReportBackdrop" aria-hidden="true"></div>
+    <div class="ios-text-modal ios-passport-modal" id="cardImportReportModal" role="dialog" aria-modal="true" aria-labelledby="cardImportReportTitle" aria-hidden="true">
+      <div class="ios-text-modal-body">
+        <div class="ios-text-modal-title" id="cardImportReportTitle">Import Report</div>
+        <div class="ios-passport-card">
+          <div class="card-import-report-list" id="cardImportReportList"></div>
+          <input type="file" id="cardImportSampleInput" accept="audio/mpeg,audio/mp3,audio/wav,.mp3,.wav" multiple hidden>
+          <div class="card-export-actions">
+            <button class="ios-confirm-btn is-primary" id="cardImportAttachMp3Btn" type="button" hidden>Attach MP3 Sample</button>
+            <button class="ios-confirm-btn" id="cardImportReportDoneBtn" type="button">Done</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
     <div class="toast" id="toast"></div>
   </div>
 
@@ -10882,6 +11177,7 @@
       var modules = [
         './core.js',
         './lore.js',
+        './card-codec.js',
         './ui-modal.js',
         './tts.js',
         './stt.js',

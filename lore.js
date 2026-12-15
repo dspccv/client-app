@@ -79,8 +79,9 @@
     const p = persona && typeof persona === 'object' ? persona : core.getActivePersona();
     if (!p) return 'Assistant';
     const nick = typeof p.nickname === 'string' ? p.nickname.trim() : '';
+    const canon = (p.cardMeta && typeof p.cardMeta.charName === 'string') ? p.cardMeta.charName.trim() : '';
     const name = typeof p.name === 'string' ? p.name.trim() : '';
-    return nick || name || 'Assistant';
+    return nick || canon || name || 'Assistant';
   }
 
   function resolveMacros(text, personaOverride = null, userProfileOverride = null) {
@@ -90,7 +91,10 @@
       ? userProfileOverride
       : core.getEffectiveUserProfile(p);
     const charDisplay = getPersonaCharDisplayName(p);
-    const charLegal = (p && typeof p.name === 'string' && p.name.trim()) ? p.name.trim() : charDisplay;
+    const charCanon = (p && p.cardMeta && typeof p.cardMeta.charName === 'string' && p.cardMeta.charName.trim())
+      ? p.cardMeta.charName.trim()
+      : '';
+    const charLegal = charCanon || ((p && typeof p.name === 'string' && p.name.trim()) ? p.name.trim() : charDisplay);
     const userDisplay = (u && typeof u.name === 'string' && u.name.trim()) ? u.name.trim() : 'User';
 
     return text
@@ -1651,6 +1655,7 @@
       : null;
 
     const cardMeta = core.normalizeCardMeta({
+      charName: name || '',
       spec,
       specVersion,
       creator: data.creator || '',
@@ -1709,26 +1714,171 @@
     };
   }
 
+  async function buildBbckImportResult(decoded, fileName = 'passport.png') {
+    const payload = decoded && decoded.payload ? decoded.payload : null;
+    if (!payload || !payload.persona) {
+      throw new Error('Invalid BOSSBUCKET passport payload');
+    }
+
+    const p = payload.persona;
+    const uiName = typeof p.name === 'string' && p.name.trim() ? p.name.trim().slice(0, 64) : 'Imported Persona';
+    const charName = typeof p.charName === 'string' && p.charName.trim()
+      ? p.charName.trim().slice(0, 64)
+      : ((p.cardMeta && typeof p.cardMeta.charName === 'string' && p.cardMeta.charName.trim())
+        ? p.cardMeta.charName.trim().slice(0, 64)
+        : uiName);
+
+    const loreObj = payload.lore && typeof payload.lore === 'object' ? payload.lore : null;
+    const rawSource = loreObj && typeof loreObj.rawSource === 'string'
+      ? loreObj.rawSource.replace(/\r\n/g, '\n').trim()
+      : '';
+    const bookMeta = normalizeBookMeta(loreObj && loreObj.bookMeta);
+    const nodes = rawSource ? compileSourceToNodes(rawSource, { charName }) : [];
+
+    const cardMeta = core.normalizeCardMeta(Object.assign({}, p.cardMeta || {}, {
+      charName,
+      spec: 'bbck_passport_v1',
+      specVersion: String(payload.v || 1),
+      source: decoded.source === 'optical' ? 'bbck_optical' : 'bbck_png',
+      importedAt: Date.now()
+    }));
+
+    const instructions = typeof p.instructions === 'string'
+      ? p.instructions
+      : (typeof p.prompt === 'string' ? p.prompt : '');
+    const firstMes = typeof p.firstMes === 'string'
+      ? p.firstMes
+      : (typeof p.first_mes === 'string' ? p.first_mes : '');
+    const alternateGreetings = core.normalizeAlternateGreetings(
+      Array.isArray(p.alternateGreetings) ? p.alternateGreetings : p.alternate_greetings
+    );
+    const mesExample = typeof p.mesExample === 'string'
+      ? p.mesExample
+      : (typeof p.mes_example === 'string' ? p.mes_example : '');
+    const postHistoryInstructions = typeof p.postHistoryInstructions === 'string'
+      ? p.postHistoryInstructions
+      : (typeof p.post_history_instructions === 'string' ? p.post_history_instructions : '');
+
+    const userNameOverride = typeof p.userNameOverride === 'string'
+      ? p.userNameOverride.trim().slice(0, 48)
+      : (p.userProfile && typeof p.userProfile.name === 'string' ? p.userProfile.name.trim().slice(0, 48) : '');
+    const userBioOverride = typeof p.userBioOverride === 'string'
+      ? p.userBioOverride.replace(/\r\n/g, '\n').trim().slice(0, 2000)
+      : (p.userProfile && typeof p.userProfile.bio === 'string' ? p.userProfile.bio.replace(/\r\n/g, '\n').trim().slice(0, 2000) : '');
+
+    const personaPatch = {
+      name: uiName,
+      nickname: typeof p.nickname === 'string' ? p.nickname.trim().slice(0, 64) : '',
+      mode: core.normalizePersonaMode(p.mode || p.personaMode),
+      instructions,
+      lore: typeof p.lore === 'string' ? p.lore : '',
+      scenario: typeof p.scenario === 'string' ? p.scenario : '',
+      mesExample,
+      firstMes,
+      alternateGreetings,
+      postHistoryInstructions,
+      // Never import endpoint URLs or API keys; locked model resolves separately against receiver's key
+      linkedModel: '',
+      linkedReasoning: '',
+      customModelEnabled: false,
+      customApiEnabled: false,
+      selfHostEnabled: false,
+      aiHistoryAccess: p.aiHistoryAccess !== undefined ? core.normalizeAiHistoryAccess(p.aiHistoryAccess) : 'read_write',
+      ttsSpeechMode: core.normalizeTtsSpeechMode(p.ttsSpeechMode || p.speechFilter),
+      loreEnabled: loreObj && loreObj.enabled !== undefined ? Boolean(loreObj.enabled) : true,
+      loreTokenBudget: core.clampLoreTokenBudget(
+        (loreObj && loreObj.tokenBudget !== null && loreObj.tokenBudget !== undefined)
+          ? loreObj.tokenBudget
+          : (bookMeta.tokenBudget || cfg.LORE_DEFAULTS.tokenBudget)
+      ),
+      loreStickyTurns: core.clampLoreStickyTurns(
+        (loreObj && loreObj.stickyTurns !== null && loreObj.stickyTurns !== undefined)
+          ? loreObj.stickyTurns
+          : cfg.LORE_DEFAULTS.stickyTurns
+      ),
+      loreToolEnabled: Boolean(p.loreToolEnabled),
+      loreShadowPrefetch: Boolean(p.loreShadowPrefetch),
+      userNameOverride,
+      userBioOverride,
+      cardMeta
+    };
+
+    const visuals = decoded.visuals || {};
+    if (visuals.avatarBlob) {
+      const av = await downscaleImageBlobToVisual(visuals.avatarBlob, fileName, 384, 0.88);
+      if (av) personaPatch.avatar = av;
+    }
+    if (visuals.pillBlob) {
+      const bg = await downscaleImageBlobToVisual(visuals.pillBlob, `${uiName}_pill.jpg`, 576, 0.86);
+      if (bg) personaPatch.pillBg = bg;
+    }
+
+    const lockedModel = (p.lockedModel && typeof p.lockedModel === 'object' && typeof p.lockedModel.name === 'string' && p.lockedModel.name.trim())
+      ? {
+          name: p.lockedModel.name.trim(),
+          reasoning: core.normalizeLockReasoning(p.lockedModel.reasoning)
+        }
+      : null;
+
+    return {
+      kind: 'bbck',
+      source: decoded.source || 'bbck',
+      personaId: typeof p.id === 'string' && p.id.trim() ? p.id.trim().slice(0, 64) : '',
+      personaPatch,
+      nodes,
+      rawSource,
+      bookMeta,
+      lockedModel,
+      voiceData: payload.voice || null,
+      visuals,
+      stats: {
+        spec: 'bbck_passport_v1',
+        specVersion: String(payload.v || 1),
+        source: decoded.source || 'bbck',
+        nodeCount: nodes.length,
+        greetingCount: (firstMes ? 1 : 0) + alternateGreetings.length,
+        correctedBytes: (decoded.stats && decoded.stats.correctedBytes) || 0,
+        loreTruncated: Boolean(decoded.stats && decoded.stats.loreTruncated),
+        hasSampleRef: Boolean(decoded.stats && decoded.stats.hasSampleRef)
+      }
+    };
+  }
+
   async function parseImportFile(file, opts = {}) {
     if (!file) throw new Error('No file selected');
     const fileName = String(file.name || 'import');
     const lowerName = fileName.toLowerCase();
     const mime = String(file.type || '').toLowerCase();
+    const isPng = mime === 'image/png' || lowerName.endsWith('.png');
+    const isRasterImg = isPng || mime.startsWith('image/') || /\.(?:jpe?g|webp|heic|heif)$/i.test(lowerName);
 
-    // 1. PNG Character Card (V3 ccv3 or V2/V1 chara)
-    if (mime === 'image/png' || lowerName.endsWith('.png')) {
-      const ab = await file.arrayBuffer();
-      const extracted = await extractPngCardPayload(ab);
-      if (!extracted || !extracted.cardJson) {
-        throw new Error('No character card metadata (ccv3/chara) found in PNG');
+    // 1. Image Character Card: try BOSSBUCKET Optical Passport (bbCk chunk -> optical spine) first, then PNG ccv3/chara
+    if (isRasterImg) {
+      if (APP.cardCodec && typeof APP.cardCodec.decodePassportFile === 'function') {
+        try {
+          const decoded = await APP.cardCodec.decodePassportFile(file);
+          if (decoded && decoded.payload) {
+            return await buildBbckImportResult(decoded, fileName);
+          }
+        } catch (_) {}
       }
-      const res = parseCardJson(extracted.cardJson, Object.assign({ source: 'png' }, opts));
-      if (res.personaPatch && !res.personaPatch.avatar) {
-        const avatarVisual = await downscaleImageBlobToVisual(file, fileName, 384, 0.86);
-        if (avatarVisual) res.personaPatch.avatar = avatarVisual;
+
+      if (isPng) {
+        const ab = await file.arrayBuffer();
+        const extracted = await extractPngCardPayload(ab);
+        if (!extracted || !extracted.cardJson) {
+          throw new Error('No BOSSBUCKET passport or character card metadata (ccv3/chara) found in PNG');
+        }
+        const res = parseCardJson(extracted.cardJson, Object.assign({ source: 'png' }, opts));
+        if (res.personaPatch && !res.personaPatch.avatar) {
+          const avatarVisual = await downscaleImageBlobToVisual(file, fileName, 384, 0.86);
+          if (avatarVisual) res.personaPatch.avatar = avatarVisual;
+        }
+        res.stats.pngChunk = extracted.chunkKey;
+        return res;
       }
-      res.stats.pngChunk = extracted.chunkKey;
-      return res;
+
+      throw new Error('No BOSSBUCKET optical passport data found in image');
     }
 
     // 2. JSON Character Card or Standalone Lorebook
@@ -2291,7 +2441,10 @@
     const p = persona || core.getActivePersona();
     const u = userProfile || core.getEffectiveUserProfile(p);
     const charName = getPersonaCharDisplayName(p).toLowerCase();
-    const legalName = (p && p.name ? p.name.trim().toLowerCase() : charName);
+    const canonName = (p && p.cardMeta && typeof p.cardMeta.charName === 'string' && p.cardMeta.charName.trim())
+      ? p.cardMeta.charName.trim().toLowerCase()
+      : charName;
+    const legalName = (p && p.name ? p.name.trim().toLowerCase() : canonName);
     const userName = (u && u.name ? u.name.trim().toLowerCase() : 'user');
 
     const blocks = raw.split(/<START>/i).map((b) => b.trim()).filter(Boolean);
@@ -2326,7 +2479,7 @@
           const speakerRaw = m[1].trim();
           const speakerLower = speakerRaw.toLowerCase();
           const rest = m[2].trim();
-          const isChar = speakerLower === charName || speakerLower === legalName || speakerLower === 'assistant' || speakerLower === 'bot';
+          const isChar = speakerLower === charName || speakerLower === canonName || speakerLower === legalName || speakerLower === 'assistant' || speakerLower === 'bot';
           const isUser = speakerLower === userName || speakerLower === 'user' || speakerLower === 'you';
           flushTurn();
           currentRole = isChar ? 'assistant' : 'user';
@@ -2709,9 +2862,13 @@
       }
     }));
 
+    const exportCharName = (p.cardMeta && typeof p.cardMeta.charName === 'string' && p.cardMeta.charName.trim())
+      ? p.cardMeta.charName.trim()
+      : (p.name || 'Persona');
+
     const characterBook = bookEntries.length > 0
       ? {
-          name: `${p.name || 'Persona'} Lore`,
+          name: `${exportCharName} Lore`,
           token_budget: bookMeta.tokenBudget || p.loreTokenBudget || cfg.LORE_DEFAULTS.tokenBudget,
           scan_depth: bookMeta.scanDepth || 2,
           case_sensitive: Boolean(bookMeta.caseSensitive),
@@ -2724,7 +2881,7 @@
       spec: 'chara_card_v2',
       spec_version: '2.0',
       data: {
-        name: p.name || 'Persona',
+        name: exportCharName,
         nickname: p.nickname || '',
         description: p.instructions || '',
         personality: '',
@@ -2777,6 +2934,7 @@
     compileSourceToNodes,
     convertCharacterBookToNodes,
     parseCardJson,
+    buildBbckImportResult,
     parseImportFile,
     stemWord,
     evaluateTurnLore,

@@ -39,12 +39,14 @@
     clampTtsTemperature, clampTtsTopP, clampTtsTopK,
     normalizeTtsSeed, normalizeAiHistoryAccess, normalizePinMode,
     normalizeCustomApiProvider, detectCustomApiProvider, normalizeLockReasoning, normalizeSelfHostUrl, getPersonaLockedModelId, getPersonaEndpointConfig,
-    normalizePersonaVisual, normalizePersona, isPersonaDraftDirty,
+    normalizePersonaVisual, normalizePersona, normalizeCardMeta, isPersonaDraftDirty,
     generatePersonaId, normalizePersonaMode, normalizeTtsSpeechMode, clampLoreTokenBudget, clampLoreStickyTurns,
     normalizeUserProfile, getEffectiveUserProfile,
     getActivePersona, getPersonaAiHistoryAccess,
     getLlmVendorIcon, getTtsVendorIcon,
-    clampDspMacroPercent, normalizeDspPreset, matchDspPresetId, normalizeVoicePreset,
+    clampDspMacroPercent, normalizeDspPreset, matchDspPresetId, generateVoiceId, normalizeVoicePreset,
+    findVoicePresetEntry, resolveVoicePresetKey, getVoicePresetDisplayName, getPersonasLinkedToVoice,
+    ensureVoicePresetsNormalized, computeVoiceSampleRefs, resolveImportedVoicePreset,
     isVoiceDraftDirty,
     formatUsd3, formatCompactInt, formatAbsoluteChatDate, showToast, escapeHtml, isEditableTarget, clearWindowSelection
   } = core;
@@ -1048,13 +1050,9 @@
 
   function buildPersonaPickerMetaHtml(p) {
     const explicitModelId = getPersonaLockedModelId(p);
-    const linkedVoiceKey = (
-      p &&
-      typeof p.linkedVoice === 'string' &&
-      p.linkedVoice.trim() &&
-      state.voicePresets &&
-      state.voicePresets[p.linkedVoice.trim()]
-    ) ? p.linkedVoice.trim() : '';
+    const linkedEntry = (p && typeof p.linkedVoice === 'string' && p.linkedVoice.trim())
+      ? findVoicePresetEntry(p.linkedVoice.trim())
+      : null;
 
     let html = '';
     if (explicitModelId) {
@@ -1062,8 +1060,8 @@
         `<span class="os-ico os-ico-persona" aria-hidden="true">${ICONS.personaSmall}</span>` +
         `<span class="os-ico os-ico-vendor" aria-hidden="true">${getLlmVendorIcon(explicitModelId)}</span>`;
     }
-    if (linkedVoiceKey) {
-      const vp = state.voicePresets[linkedVoiceKey];
+    if (linkedEntry && linkedEntry.preset) {
+      const vp = linkedEntry.preset;
       const effectiveTtsId = inferPresetTtsId(vp, state.ttsId);
       const ttsSvg = getTtsVendorIcon(effectiveTtsId);
       html +=
@@ -1110,11 +1108,11 @@
         },
         {
           id: 'export',
-          ariaLabel: 'Export V2 JSON',
-          title: 'Export V2 JSON',
+          ariaLabel: 'Export Card',
+          title: 'Export Card',
           iconHtml: PERSONA_CARD_EXPORT_SVG,
           onClick: (idx) => {
-            exportActivePersonaV2Json(idx);
+            openCardExportModal(idx);
           }
         }
       ],
@@ -1299,6 +1297,8 @@
       : Object.assign({}, saved, { ttsId: inferPresetTtsId(saved, state.ttsId) });
     const presetData = normalizeVoicePreset(sourceObj, saved);
     presetData.ttsId = inferPresetTtsId(presetData, state.ttsId);
+    presetData.name = getPresetDisplayName(key);
+    delete presetData.id;
 
     const payload = {
       type: VOICE_CLIPBOARD_MARKER,
@@ -1369,56 +1369,69 @@
       return;
     }
 
-    const preservedName = (existing.name && existing.name.trim()) ? existing.name.trim() : key;
-    const resolvedTtsId = inferPresetTtsId(incoming, inferPresetTtsId(existing, state.ttsId));
+    const pastedName = (typeof incoming.name === 'string' && incoming.name.trim())
+      ? incoming.name.trim().slice(0, 32)
+      : 'Voice';
+    const newVoiceId = generateVoiceId();
+    const resolvedTtsId = inferPresetTtsId(incoming, state.ttsId);
     const normalized = normalizeVoicePreset(
-      Object.assign({}, incoming, { name: preservedName, ttsId: resolvedTtsId }),
-      existing
+      Object.assign({}, incoming, { id: newVoiceId, name: pastedName, ttsId: resolvedTtsId })
     );
     normalized.ttsId = resolvedTtsId;
 
-    state.voicePresets[key] = normalized;
-
-    if (key === state.activeVoicePreset) {
-      const prevTtsId = state.ttsId;
-      const prevDraft = state.voiceDraft;
-      const nextDraft = normalizeVoicePreset(normalized, normalized);
-      nextDraft.ttsId = resolvedTtsId;
-      const synthesisChanged = hasVoiceSynthesisDiverged(prevDraft, prevTtsId, nextDraft, resolvedTtsId);
-      if (synthesisChanged) {
-        stopTtsOnManualVoiceChange('manual_voice_change');
-      }
-      state.ttsId = resolvedTtsId;
-      state.voiceDraft = nextDraft;
-      APP.tts.ensureValidVoice();
-      if (!synthesisChanged) {
-        APP.tts.applyLiveSpeed();
-        scheduleLiveDspRepatch(true);
-      }
-    }
-
-    syncAudioPanelUI();
+    state.voicePresets[newVoiceId] = normalized;
+    selectVoicePresetByKey(newVoiceId, { source: 'manual' });
     syncPersonaUI();
     refreshVoicePickerIfOpen();
     persistSettings(true);
-    showToast(`Pasted: ${preservedName}`);
+    showToast(`Added voice: ${pastedName}`);
   }
 
-  function buildVoicePickerMetaHtml(vp) {
+  function buildVoiceLinkedBadgeText(voiceKey) {
+    const linked = getPersonasLinkedToVoice(voiceKey);
+    if (!linked || linked.length === 0) return null;
+    const first = linked[0];
+    const pName = getPersonaDisplayName(first.index);
+    const extra = linked.length > 1 ? ` +${linked.length - 1}` : '';
+    // Check whether another persona shares the same UI label so we can show a mini avatar disambiguator
+    const allPersonas = Array.isArray(state.personas) ? state.personas : [];
+    const nameLower = pName.toLowerCase();
+    let dupCount = 0;
+    for (let i = 0; i < allPersonas.length; i++) {
+      if (getPersonaDisplayName(i).toLowerCase() === nameLower) dupCount += 1;
+    }
+    const avatarUrl = (dupCount > 1 && first.persona && first.persona.avatar && first.persona.avatar.dataUrl)
+      ? first.persona.avatar.dataUrl
+      : '';
+    return { text: `${pName}${extra}`, avatarUrl };
+  }
+
+  function buildVoicePickerMetaHtml(voiceKey, vp) {
+    let html = '';
+    const linkInfo = buildVoiceLinkedBadgeText(voiceKey);
+    if (linkInfo) {
+      const avHtml = linkInfo.avatarUrl
+        ? `<img class="os-voice-link-av" src="${escapeHtml(linkInfo.avatarUrl)}" alt="" draggable="false">`
+        : '';
+      html += `<span class="os-voice-link" aria-hidden="true">${ICONS.linkChain}${avHtml}<span class="os-voice-link-name">${escapeHtml(linkInfo.text)}</span></span>`;
+    }
     const effectiveTtsId = inferPresetTtsId(vp, state.ttsId);
     const ttsSvg = getTtsVendorIcon(effectiveTtsId);
-    if (!ttsSvg) return '';
-    return `<span class="os-ico os-ico-vendor" aria-hidden="true">${ttsSvg}</span>`;
+    if (ttsSvg) {
+      html += `<span class="os-ico os-ico-vendor" aria-hidden="true">${ttsSvg}</span>`;
+    }
+    return html;
   }
 
   function buildVoiceSpinnerConfig() {
+    ensureVoicePresetsNormalized(state.voicePresets);
     const presets = state.voicePresets || {};
     const keys = Object.keys(presets);
-    const activeKey = state.activeVoicePreset;
+    const activeKey = resolveVoicePresetKey(state.activeVoicePreset) || state.activeVoicePreset;
     const activeIdx = Math.max(0, keys.indexOf(activeKey));
     const items = keys.map((key) => {
       const vp = presets[key];
-      const metaHtml = buildVoicePickerMetaHtml(vp);
+      const metaHtml = buildVoicePickerMetaHtml(key, vp);
       return {
         id: key,
         label: getPresetDisplayName(key),
@@ -2634,10 +2647,12 @@
       keys.forEach((key) => {
         const p = state.voicePresets[key];
         const label = (p && p.name && p.name.trim()) ? p.name.trim() : key;
+        const linkInfo = buildVoiceLinkedBadgeText(key);
+        const badgeHtml = linkInfo ? `<span class="mdd-link-badge">${escapeHtml(linkInfo.text)}</span>` : '';
         const sel = state.activeVoicePreset === key ? 'selected' : '';
         html += `
           <button class="model-opt ${sel}" data-select-voice-preset="${escapeHtml(key)}">
-            <span>${escapeHtml(label)}</span>
+            <span>${escapeHtml(label)}${badgeHtml}</span>
             ${ICONS.mddCheck}
           </button>`;
       });
@@ -2934,24 +2949,31 @@
     }
 
     if (type === 'personaLinkVoice') {
+      ensureVoicePresetsNormalized(state.voicePresets);
       anchorEl.classList.add('open');
       popoverMenu.classList.add('selector-menu');
-      const curLinked = (state.personaDraft && typeof state.personaDraft.linkedVoice === 'string')
+      const curLinkedRaw = (state.personaDraft && typeof state.personaDraft.linkedVoice === 'string')
         ? state.personaDraft.linkedVoice.trim()
         : '';
+      const curLinkedEntry = curLinkedRaw ? findVoicePresetEntry(curLinkedRaw) : null;
+      const curLinkedKey = curLinkedEntry ? curLinkedEntry.key : '';
       const keys = Object.keys(state.voicePresets || {});
       let html = '<div class="mdd-list">';
       html += `
-        <button class="model-opt ${!curLinked ? 'selected' : ''}" data-select-persona-link-voice="">
+        <button class="model-opt ${!curLinkedKey ? 'selected' : ''}" data-select-persona-link-voice="">
           <span>None</span>
           ${ICONS.mddCheck}
         </button>`;
       keys.forEach((key) => {
+        const vp = state.voicePresets[key];
+        const vpId = (vp && typeof vp.id === 'string' && vp.id.trim()) ? vp.id.trim() : key;
         const label = getPresetDisplayName(key);
-        const sel = curLinked === key ? 'selected' : '';
+        const linkInfo = buildVoiceLinkedBadgeText(key);
+        const badgeHtml = linkInfo ? `<span class="mdd-link-badge">${escapeHtml(linkInfo.text)}</span>` : '';
+        const sel = curLinkedKey === key ? 'selected' : '';
         html += `
-          <button class="model-opt ${sel}" data-select-persona-link-voice="${escapeHtml(key)}">
-            <span>${escapeHtml(label)}</span>
+          <button class="model-opt ${sel}" data-select-persona-link-voice="${escapeHtml(vpId)}">
+            <span>${escapeHtml(label)}${badgeHtml}</span>
             ${ICONS.mddCheck}
           </button>`;
       });
@@ -3786,7 +3808,11 @@
       return;
     }
     if (e.key === 'Escape') {
-      if (APP.modal && APP.modal.isOpen && APP.modal.isOpen()) {
+      if (isCardExportModalOpen()) {
+        closeCardExportModal();
+      } else if (isCardImportReportOpen()) {
+        closeCardImportReportModal();
+      } else if (APP.modal && APP.modal.isOpen && APP.modal.isOpen()) {
         APP.modal.close();
       } else if (APP.feed && APP.feed.isLightboxOpen()) {
         APP.feed.closeLightbox();
@@ -4237,7 +4263,8 @@
     return false;
   }
 
-  function selectVoicePresetByKey(key, opts = null) {
+  function selectVoicePresetByKey(keyOrId, opts = null) {
+    const key = resolveVoicePresetKey(keyOrId) || keyOrId;
     if (!key || !state.voicePresets[key]) return;
     const source = (opts && opts.source) ? String(opts.source) : 'manual';
     if (source === 'manual') {
@@ -4461,6 +4488,7 @@
 
     const clonedSaved = normalizeVoicePreset(
       Object.assign({}, rawDraft, {
+        id: generateVoiceId(),
         name: newName,
         ttsId: state.ttsId
       }),
@@ -4499,13 +4527,15 @@
         const curKeys = Object.keys(state.voicePresets || {});
         if (curKeys.length <= 1 || !state.voicePresets[targetKey]) return;
         const idx = curKeys.indexOf(targetKey);
+        const targetId = (state.voicePresets[targetKey] && state.voicePresets[targetKey].id) || '';
         delete state.voicePresets[targetKey];
+        const matchesDeleted = (ref) => Boolean(ref && (ref === targetKey || (targetId && ref === targetId)));
         if (Array.isArray(state.personas)) {
           state.personas.forEach((p) => {
-            if (p && p.linkedVoice === targetKey) p.linkedVoice = '';
+            if (p && matchesDeleted(p.linkedVoice)) p.linkedVoice = '';
           });
         }
-        if (state.personaDraft && state.personaDraft.linkedVoice === targetKey) {
+        if (state.personaDraft && matchesDeleted(state.personaDraft.linkedVoice)) {
           state.personaDraft.linkedVoice = '';
         }
         const remaining = Object.keys(state.voicePresets || {});
@@ -6379,8 +6409,9 @@
     }
 
     // Auto-apply linked voice preset (always restores saved persona binding & resets voiceDraft)
-    if (saved.linkedVoice && state.voicePresets && state.voicePresets[saved.linkedVoice]) {
-      selectVoicePresetByKey(saved.linkedVoice, { source });
+    const linkedVoiceKey = saved.linkedVoice ? resolveVoicePresetKey(saved.linkedVoice) : '';
+    if (linkedVoiceKey && state.voicePresets && state.voicePresets[linkedVoiceKey]) {
+      selectVoicePresetByKey(linkedVoiceKey, { source });
     }
 
     if (APP.lore && typeof APP.lore.syncActivePersonaLore === 'function') {
@@ -6718,6 +6749,707 @@
     cardFileInput.click();
   }
 
+  /* =========================================================================
+     BOSSBUCKET OPTICAL PASSPORT EXPORT PREVIEW & UNIFIED IMPORT REPORT MODALS
+     ========================================================================= */
+  let cardExportState = null;
+  let cardExportModalBound = false;
+  let cardImportReportState = null;
+  let cardImportReportBound = false;
+
+  function isCardExportModalOpen() {
+    const modal = document.getElementById('cardExportModal');
+    return Boolean(modal && modal.classList.contains('open'));
+  }
+
+  function closeCardExportModal() {
+    const backdrop = document.getElementById('cardExportBackdrop');
+    const modal = document.getElementById('cardExportModal');
+    if (backdrop) {
+      backdrop.classList.remove('visible');
+      backdrop.setAttribute('aria-hidden', 'true');
+    }
+    if (modal) {
+      modal.classList.remove('open');
+      modal.setAttribute('aria-hidden', 'true');
+    }
+    cardExportState = null;
+  }
+
+  function isCardImportReportOpen() {
+    const modal = document.getElementById('cardImportReportModal');
+    return Boolean(modal && modal.classList.contains('open'));
+  }
+
+  function closeCardImportReportModal() {
+    const backdrop = document.getElementById('cardImportReportBackdrop');
+    const modal = document.getElementById('cardImportReportModal');
+    if (backdrop) {
+      backdrop.classList.remove('visible');
+      backdrop.setAttribute('aria-hidden', 'true');
+    }
+    if (modal) {
+      modal.classList.remove('open');
+      modal.setAttribute('aria-hidden', 'true');
+    }
+    cardImportReportState = null;
+  }
+
+  function triggerBlobDownload(blob, filename) {
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = filename;
+    a.style.display = 'none';
+    document.body.appendChild(a);
+    a.click();
+    setTimeout(() => {
+      try { document.body.removeChild(a); } catch (_) {}
+      try { URL.revokeObjectURL(url); } catch (_) {}
+    }, 4500);
+  }
+
+  async function renderCardExportPreview() {
+    if (!cardExportState || !APP.cardCodec) return;
+    const canvas = document.getElementById('cardExportCanvas');
+    const pngStatusEl = document.getElementById('cardExportPngStatus');
+    const barStatusEl = document.getElementById('cardExportBarStatus');
+    const sampleRowEl = document.getElementById('cardExportSampleRow');
+    const sampleStatusEl = document.getElementById('cardExportSampleStatus');
+    const bundleBtn = document.getElementById('cardExportBundleBtn');
+    const pngBtn = document.getElementById('cardExportPngBtn');
+    if (!canvas) return;
+
+    const st = cardExportState;
+    const hasCustomCover = Boolean(st.customCoverImg);
+    const hasAvatarSlot = Boolean(st.avatarImg && hasCustomCover);
+    const hasPillSlot = Boolean(st.pillImg);
+
+    const payload = await APP.cardCodec.buildCardPayload(st.persona, {
+      loreTree: st.loreTree,
+      voicePreset: st.voicePreset,
+      sampleRefs: st.sampleRefs,
+      hasAvatarSlot,
+      hasPillSlot
+    });
+    st.payload = payload;
+
+    const { budget } = await APP.cardCodec.renderPassportToCanvas(canvas, payload, {
+      coverImg: st.customCoverImg || st.avatarImg || null,
+      avatarImg: st.avatarImg || null,
+      pillImg: st.pillImg || null,
+      hasAvatarSlot,
+      hasPillSlot
+    });
+    st.budget = budget;
+
+    if (pngStatusEl) {
+      const nodeCount = st.loreTree && Array.isArray(st.loreTree.nodes) ? st.loreTree.nodes.length : 0;
+      pngStatusEl.textContent = nodeCount > 0 ? `100% · ${nodeCount} lore nodes` : '100% · Full card';
+    }
+    if (barStatusEl) {
+      barStatusEl.classList.toggle('is-warn', Boolean(budget.loreTruncated || budget.opticalOverflow));
+      if (budget.opticalOverflow) {
+        barStatusEl.textContent = `Overflow (${budget.fillPercent}%) · Send as File`;
+      } else if (budget.loreTruncated) {
+        barStatusEl.textContent = `${budget.fillPercent}% · ${budget.keptLoreBlocks}/${budget.totalLoreBlocks} blocks`;
+      } else {
+        barStatusEl.textContent = `${budget.fillPercent}% · TG / Photos OK`;
+      }
+    }
+
+    const sampleCount = Array.isArray(st.voiceSamples) ? st.voiceSamples.length : 0;
+    if (sampleRowEl) sampleRowEl.hidden = sampleCount === 0;
+    if (sampleStatusEl && sampleCount > 0) {
+      sampleStatusEl.textContent = sampleCount === 1
+        ? (st.voiceSamples[0].name || '1 MP3 file')
+        : `${sampleCount} audio files`;
+    }
+    if (bundleBtn) {
+      bundleBtn.hidden = sampleCount === 0;
+      bundleBtn.textContent = sampleCount > 1 ? `Export PNG + ${sampleCount} MP3` : 'Export PNG + MP3';
+    }
+    if (pngBtn) {
+      pngBtn.classList.toggle('is-primary', sampleCount === 0);
+      pngBtn.textContent = sampleCount > 0 ? 'PNG Only' : 'Export PNG';
+    }
+  }
+
+  async function executeCardPassportExport(includeSamples) {
+    if (!cardExportState || !APP.cardCodec || cardExportState.exporting) return;
+    const st = cardExportState;
+    st.exporting = true;
+    const pngBtn = document.getElementById('cardExportPngBtn');
+    const bundleBtn = document.getElementById('cardExportBundleBtn');
+    if (pngBtn) pngBtn.disabled = true;
+    if (bundleBtn) bundleBtn.disabled = true;
+
+    try {
+      const canvas = document.getElementById('cardExportCanvas');
+      const hasCustomCover = Boolean(st.customCoverImg);
+      const hasAvatarSlot = Boolean(st.avatarImg && hasCustomCover);
+      const hasPillSlot = Boolean(st.pillImg);
+
+      const encoded = await APP.cardCodec.encodePassportPng(st.payload, {
+        canvas,
+        coverImg: st.customCoverImg || st.avatarImg || null,
+        avatarImg: st.avatarImg || null,
+        pillImg: st.pillImg || null,
+        hasAvatarSlot,
+        hasPillSlot,
+        sourcePersona: st.persona,
+        loreTree: st.loreTree,
+        includeCcv3: true
+      });
+
+      const slug = (APP.lore && typeof APP.lore.slugifyId === 'function')
+        ? APP.lore.slugifyId(st.persona && st.persona.name, 'persona')
+        : 'persona';
+      const pngName = `${slug}-card.png`;
+
+      const filesToShare = [];
+      const downloadItems = [{ blob: encoded.blob, name: pngName }];
+
+      if (typeof File !== 'undefined') {
+        filesToShare.push(new File([encoded.blob], pngName, { type: 'image/png' }));
+      }
+
+      if (includeSamples && Array.isArray(st.voiceSamples) && st.voiceSamples.length > 0 && APP.media && typeof APP.media.dataUrlToBlob === 'function') {
+        for (let i = 0; i < st.voiceSamples.length; i++) {
+          const smp = st.voiceSamples[i];
+          if (!smp || !smp.dataUrl) continue;
+          const parsed = APP.media.dataUrlToBlob(smp.dataUrl, 'audio/mpeg');
+          if (!parsed || !parsed.blob) continue;
+          const ext = parsed.mimeType.includes('wav') ? 'wav' : 'mp3';
+          const rawSmpName = (smp.name && smp.name.trim()) ? smp.name.trim() : `${slug}-voice-${i + 1}.${ext}`;
+          downloadItems.push({ blob: parsed.blob, name: rawSmpName });
+          if (typeof File !== 'undefined') {
+            filesToShare.push(new File([parsed.blob], rawSmpName, { type: parsed.mimeType || 'audio/mpeg' }));
+          }
+        }
+      }
+
+      const ua = navigator.userAgent || '';
+      const isMobileTouch = /iPad|iPhone|iPod|Android/i.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+      let shared = false;
+
+      if (isMobileTouch && typeof navigator.share === 'function' && filesToShare.length > 0) {
+        try {
+          if (typeof navigator.canShare !== 'function' || navigator.canShare({ files: filesToShare })) {
+            await navigator.share({ files: filesToShare, title: pngName });
+            shared = true;
+          }
+        } catch (err) {
+          if (err && err.name === 'AbortError') {
+            return;
+          }
+        }
+      }
+
+      if (!shared) {
+        for (let i = 0; i < downloadItems.length; i++) {
+          const item = downloadItems[i];
+          setTimeout(() => triggerBlobDownload(item.blob, item.name), i * 260);
+        }
+      }
+
+      closeCardExportModal();
+      showToast(downloadItems.length > 1 ? `Exported PNG + ${downloadItems.length - 1} MP3` : `Exported ${pngName}`);
+    } catch (err) {
+      showToast(err && err.message ? err.message : 'Export failed');
+    } finally {
+      if (cardExportState) cardExportState.exporting = false;
+      if (pngBtn) pngBtn.disabled = false;
+      if (bundleBtn) bundleBtn.disabled = false;
+    }
+  }
+
+  function ensureCardExportModalBindings() {
+    if (cardExportModalBound) return;
+    cardExportModalBound = true;
+
+    const backdrop = document.getElementById('cardExportBackdrop');
+    const cancelBtn = document.getElementById('cardExportCancelBtn');
+    const pngBtn = document.getElementById('cardExportPngBtn');
+    const bundleBtn = document.getElementById('cardExportBundleBtn');
+    const coverBtn = document.getElementById('cardExportCoverBtn');
+    const coverInput = document.getElementById('cardExportCoverInput');
+
+    if (backdrop) backdrop.addEventListener('click', closeCardExportModal);
+    if (cancelBtn) cancelBtn.addEventListener('click', closeCardExportModal);
+    if (pngBtn) pngBtn.addEventListener('click', () => executeCardPassportExport(false));
+    if (bundleBtn) bundleBtn.addEventListener('click', () => executeCardPassportExport(true));
+
+    if (coverBtn && coverInput) {
+      coverBtn.addEventListener('click', () => {
+        if (!cardExportState || cardExportState.exporting) return;
+        coverInput.value = '';
+        coverInput.click();
+      });
+      coverInput.addEventListener('change', async () => {
+        const file = coverInput.files && coverInput.files[0];
+        coverInput.value = '';
+        if (!file || !cardExportState || !APP.cardCodec) return;
+        try {
+          const img = await APP.cardCodec.loadImageFromBlob(file);
+          cardExportState.customCoverImg = img;
+          await renderCardExportPreview();
+          showToast('Cover updated');
+        } catch (_) {
+          showToast('Failed to load cover image');
+        }
+      });
+    }
+  }
+
+  async function openCardExportModal(targetIdx = null) {
+    if (state.micState !== 'idle') return;
+    if (!APP.cardCodec || typeof APP.cardCodec.encodePassportPng !== 'function') {
+      exportActivePersonaV2Json(targetIdx);
+      return;
+    }
+
+    ensureCardExportModalBindings();
+    closePopover();
+    closeVoicePresetContextMenu();
+    closePersonaPicker();
+
+    const list = Array.isArray(state.personas) ? state.personas : [];
+    const useIndexed = Number.isInteger(targetIdx) && targetIdx >= 0 && targetIdx < list.length && targetIdx !== state.activePersonaIndex;
+    const rawPersona = useIndexed ? list[targetIdx] : (state.personaDraft || getActivePersona());
+    if (!rawPersona) return;
+
+    const persona = normalizePersona(rawPersona, rawPersona.aiHistoryAccess);
+    const pid = persona.id || getActivePersonaId();
+    const loreTree = (pid && APP.lore && typeof APP.lore.loadTree === 'function')
+      ? await APP.lore.loadTree(pid)
+      : (useIndexed ? null : getActiveLoreTreeSync());
+
+    ensureVoicePresetsNormalized(state.voicePresets);
+    let voicePreset = null;
+    let voiceSamples = [];
+    if (persona.linkedVoice) {
+      const entry = findVoicePresetEntry(persona.linkedVoice);
+      if (entry && entry.preset) {
+        voicePreset = Object.assign({}, entry.preset, {
+          name: getPresetDisplayName(entry.key)
+        });
+        voiceSamples = Array.isArray(entry.preset.samples) ? entry.preset.samples.slice() : [];
+      }
+    }
+    const sampleRefs = voiceSamples.length > 0 ? await computeVoiceSampleRefs(voiceSamples) : [];
+
+    const avatarImg = (persona.avatar && persona.avatar.dataUrl)
+      ? await APP.cardCodec.loadImageFromDataUrl(persona.avatar.dataUrl)
+      : null;
+    const pillImg = (persona.pillBg && persona.pillBg.dataUrl)
+      ? await APP.cardCodec.loadImageFromDataUrl(persona.pillBg.dataUrl)
+      : null;
+
+    cardExportState = {
+      persona,
+      loreTree,
+      voicePreset,
+      voiceSamples,
+      sampleRefs,
+      avatarImg,
+      pillImg,
+      customCoverImg: null,
+      payload: null,
+      budget: null,
+      exporting: false
+    };
+
+    const titleEl = document.getElementById('cardExportTitle');
+    if (titleEl) {
+      titleEl.textContent = `Export · ${persona.name || 'Character'}`;
+    }
+
+    const backdrop = document.getElementById('cardExportBackdrop');
+    const modal = document.getElementById('cardExportModal');
+    if (backdrop) {
+      backdrop.classList.add('visible');
+      backdrop.setAttribute('aria-hidden', 'false');
+    }
+    if (modal) {
+      modal.classList.add('open');
+      modal.setAttribute('aria-hidden', 'false');
+    }
+
+    try {
+      await renderCardExportPreview();
+    } catch (err) {
+      showToast(err && err.message ? err.message : 'Preview render failed');
+    }
+  }
+
+  function renderCardImportReportList() {
+    const listEl = document.getElementById('cardImportReportList');
+    const attachBtn = document.getElementById('cardImportAttachMp3Btn');
+    if (!listEl || !cardImportReportState) return;
+
+    const items = cardImportReportState.items || [];
+    listEl.innerHTML = '';
+    items.forEach((it) => {
+      const row = document.createElement('div');
+      row.className = `card-import-report-row${it.kind === 'warn' ? ' is-warn' : (it.kind === 'ok' ? ' is-ok' : '')}`;
+      row.innerHTML = `
+        <span class="card-import-report-k">${escapeHtml(it.label || '')}</span>
+        <span class="card-import-report-v">${escapeHtml(it.value || '')}</span>
+        ${it.sub ? `<span class="card-import-report-sub">${escapeHtml(it.sub)}</span>` : ''}
+      `;
+      listEl.appendChild(row);
+    });
+
+    const hasMissing = Boolean(cardImportReportState.voiceKey && Array.isArray(cardImportReportState.missingSamples) && cardImportReportState.missingSamples.length > 0);
+    if (attachBtn) {
+      attachBtn.hidden = !hasMissing;
+      if (hasMissing) {
+        const cnt = cardImportReportState.missingSamples.length;
+        attachBtn.textContent = cnt > 1 ? `Attach MP3 Samples (${cnt})` : 'Attach MP3 Sample';
+      }
+    }
+  }
+
+  function ensureCardImportReportBindings() {
+    if (cardImportReportBound) return;
+    cardImportReportBound = true;
+
+    const backdrop = document.getElementById('cardImportReportBackdrop');
+    const doneBtn = document.getElementById('cardImportReportDoneBtn');
+    const attachBtn = document.getElementById('cardImportAttachMp3Btn');
+    const sampleInput = document.getElementById('cardImportSampleInput');
+
+    if (backdrop) backdrop.addEventListener('click', closeCardImportReportModal);
+    if (doneBtn) doneBtn.addEventListener('click', closeCardImportReportModal);
+
+    if (attachBtn && sampleInput) {
+      attachBtn.addEventListener('click', () => {
+        if (!cardImportReportState || !cardImportReportState.voiceKey) return;
+        sampleInput.value = '';
+        // Synchronous click inside live tap gesture (iOS Safari compliant)
+        sampleInput.click();
+      });
+
+      sampleInput.addEventListener('change', async () => {
+        const files = sampleInput.files ? Array.from(sampleInput.files) : [];
+        sampleInput.value = '';
+        if (!files.length || !cardImportReportState || !cardImportReportState.voiceKey) return;
+
+        const vKey = cardImportReportState.voiceKey;
+        const vp = state.voicePresets && state.voicePresets[vKey];
+        if (!vp) return;
+
+        if (!Array.isArray(vp.samples)) vp.samples = [];
+        let attachedCount = 0;
+
+        for (let i = 0; i < files.length && vp.samples.length < MAX_VOICE_SAMPLES; i++) {
+          const f = files[i];
+          if (!f || f.size > MAX_VOICE_SAMPLE_BYTES) continue;
+          const mime = (f.type || '').toLowerCase();
+          if (!mime.startsWith('audio/') && !/\.(?:mp3|wav|m4a|ogg|aac)$/i.test(f.name || '')) continue;
+          try {
+            const dataUrl = await readAudioFileAsDataUrl(f);
+            if (!/^data:audio\//i.test(dataUrl)) continue;
+            vp.samples.push({
+              id: 'smp-' + Date.now() + '-' + Math.floor(Math.random() * 10000),
+              name: f.name || `sample-${vp.samples.length + 1}.mp3`,
+              size: f.size || 0,
+              dataUrl
+            });
+            attachedCount += 1;
+          } catch (_) {}
+        }
+
+        if (attachedCount > 0) {
+          if (state.activeVoicePreset === vKey && state.voiceDraft) {
+            state.voiceDraft.samples = vp.samples.map((s) => Object.assign({}, s));
+          }
+          cardImportReportState.missingSamples = [];
+          cardImportReportState.items = cardImportReportState.items.map((it) => {
+            if (it.id === 'sample') {
+              return {
+                id: 'sample',
+                kind: 'ok',
+                label: 'Voice Sample',
+                value: `Attached ${attachedCount} audio ${attachedCount === 1 ? 'file' : 'files'}`,
+                sub: 'Saved to linked voice preset.'
+              };
+            }
+            return it;
+          });
+          syncAudioPanelUI();
+          persistSettings(true);
+          renderCardImportReportList();
+          showToast(`Attached ${attachedCount} audio ${attachedCount === 1 ? 'sample' : 'samples'}`);
+        } else {
+          showToast('Select a valid MP3/WAV file (max 6 MB)');
+        }
+      });
+    }
+  }
+
+  function openCardImportReportModal(opts) {
+    ensureCardImportReportBindings();
+    cardImportReportState = {
+      title: (opts && opts.title) || 'Import Report',
+      items: (opts && Array.isArray(opts.items)) ? opts.items.slice() : [],
+      voiceKey: (opts && opts.voiceKey) || '',
+      missingSamples: (opts && Array.isArray(opts.missingSamples)) ? opts.missingSamples.slice() : []
+    };
+
+    const titleEl = document.getElementById('cardImportReportTitle');
+    if (titleEl) titleEl.textContent = cardImportReportState.title;
+    renderCardImportReportList();
+
+    const backdrop = document.getElementById('cardImportReportBackdrop');
+    const modal = document.getElementById('cardImportReportModal');
+    if (backdrop) {
+      backdrop.classList.add('visible');
+      backdrop.setAttribute('aria-hidden', 'false');
+    }
+    if (modal) {
+      modal.classList.add('open');
+      modal.setAttribute('aria-hidden', 'false');
+    }
+  }
+
+  async function applyBbckPassportImport(res) {
+    const list = Array.isArray(state.personas) ? state.personas : [];
+    const incomingId = typeof res.personaId === 'string' ? res.personaId.trim() : '';
+    const existingIdx = incomingId ? list.findIndex((p) => p && p.id === incomingId) : -1;
+
+    let targetIdx = -1;
+    let mode = 'new'; // 'update' | 'new' | 'reuse_empty'
+    let preservedTransport = null;
+
+    if (existingIdx !== -1) {
+      const existingName = getPersonaDisplayName(existingIdx);
+      let shouldUpdate = false;
+      if (APP.modal && typeof APP.modal.openConfirm === 'function') {
+        shouldUpdate = await APP.modal.openConfirm({
+          title: 'Persona Already Exists',
+          message: `"${existingName}" matches this card ID. Update it in place (keeps local API/Self-Host settings) or import as a separate copy?`,
+          confirmLabel: 'Update',
+          cancelLabel: 'Import as Copy',
+          danger: false
+        });
+      }
+      if (shouldUpdate) {
+        mode = 'update';
+        targetIdx = existingIdx;
+        const ex = list[existingIdx];
+        preservedTransport = {
+          linkedModel: ex.linkedModel || '',
+          linkedReasoning: ex.linkedReasoning || '',
+          customModelEnabled: Boolean(ex.customModelEnabled),
+          customApiEnabled: Boolean(ex.customApiEnabled),
+          customApiProvider: ex.customApiProvider || 'auto',
+          customApiKey: ex.customApiKey || '',
+          customApiModel: ex.customApiModel || '',
+          customApiReasoning: ex.customApiReasoning || '',
+          selfHostEnabled: Boolean(ex.selfHostEnabled),
+          selfHostUrl: ex.selfHostUrl || '',
+          selfHostApiKey: ex.selfHostApiKey || '',
+          selfHostModel: ex.selfHostModel || '',
+          selfHostManualModel: ex.selfHostManualModel || '',
+          selfHostReasoning: ex.selfHostReasoning || ''
+        };
+      } else {
+        mode = 'new';
+      }
+    } else {
+      // Reuse active slot only if it is completely untouched/empty
+      const curActive = list[state.activePersonaIndex];
+      const isBlankSlot = Boolean(
+        curActive &&
+        !String(curActive.name || '').trim() &&
+        !String(curActive.instructions || '').trim() &&
+        !String(curActive.firstMes || '').trim() &&
+        !curActive.avatar &&
+        !curActive.pillBg
+      );
+      if (isBlankSlot) {
+        mode = 'reuse_empty';
+        targetIdx = state.activePersonaIndex;
+      }
+    }
+
+    const reportItems = [];
+    let resolvedLinkedModel = preservedTransport ? preservedTransport.linkedModel : '';
+    let resolvedLinkedReasoning = preservedTransport ? preservedTransport.linkedReasoning : '';
+
+    // 1. Match locked LLM model against receiver's current active API key catalog (strictly name-only, zero endpoints/keys)
+    if (res.lockedModel && res.lockedModel.name) {
+      const activeModels = (APP.chat && typeof APP.chat.getActiveModels === 'function')
+        ? APP.chat.getActiveModels()
+        : (Array.isArray(state.chatModels) ? state.chatModels : []);
+      const match = (APP.cardCodec && typeof APP.cardCodec.matchLlmModel === 'function')
+        ? APP.cardCodec.matchLlmModel(res.lockedModel.name, activeModels)
+        : { status: 'miss', matchedId: null, matchedModel: null };
+
+      if (match.matchedId) {
+        resolvedLinkedModel = match.matchedId;
+        const rawReason = normalizeLockReasoning(res.lockedModel.reasoning);
+        if (rawReason && match.matchedModel && APP.chat && typeof APP.chat.coerceThinking === 'function') {
+          resolvedLinkedReasoning = APP.chat.coerceThinking(match.matchedModel, rawReason);
+        } else {
+          resolvedLinkedReasoning = rawReason;
+        }
+        if (match.status === 'family') {
+          reportItems.push({
+            id: 'llm',
+            kind: 'info',
+            label: 'LLM Substituted',
+            value: `${res.lockedModel.name} → ${match.matchedId}`,
+            sub: 'Exact model unavailable on current API key; matched closest model in same family.'
+          });
+        }
+      } else {
+        if (!preservedTransport) {
+          resolvedLinkedModel = '';
+          resolvedLinkedReasoning = '';
+        }
+        reportItems.push({
+          id: 'llm',
+          kind: 'warn',
+          label: 'Recommended LLM',
+          value: res.lockedModel.name,
+          sub: 'Not found on your current API key. Using your active chat model instead.'
+        });
+      }
+    }
+
+    // 2. Import / link voice preset by voice.id + check TTS availability & missing MP3 samples
+    let resolvedLinkedVoiceId = '';
+    let importedVoiceKey = '';
+    let missingSamples = [];
+
+    if (res.voiceData && typeof res.voiceData === 'object') {
+      const voiceRes = await resolveImportedVoicePreset(res.voiceData);
+      if (voiceRes) {
+        resolvedLinkedVoiceId = voiceRes.id;
+        importedVoiceKey = voiceRes.key;
+        missingSamples = Array.isArray(voiceRes.missingSamples) ? voiceRes.missingSamples : [];
+
+        if (voiceRes.ttsRecommended && APP.cardCodec && typeof APP.cardCodec.matchTtsModel === 'function') {
+          const ttsCheck = APP.cardCodec.matchTtsModel(voiceRes.ttsRecommended);
+          if (!ttsCheck.available) {
+            reportItems.push({
+              id: 'tts',
+              kind: 'warn',
+              label: 'Recommended TTS',
+              value: ttsCheck.modelName || voiceRes.ttsRecommended,
+              sub: ttsCheck.reason || 'Voice preset saved & linked, but this TTS engine requires an API key.'
+            });
+          }
+        }
+
+        if (missingSamples.length > 0) {
+          const names = missingSamples.map((s) => s.name).join(', ');
+          reportItems.push({
+            id: 'sample',
+            kind: 'warn',
+            label: 'Voice Sample Needed',
+            value: names,
+            sub: 'Tap below to attach the exported MP3 file for this voice.'
+          });
+        }
+      }
+    }
+
+    if (res.stats && res.stats.loreTruncated) {
+      reportItems.push({
+        id: 'optical',
+        kind: 'warn',
+        label: 'Optical Photo Transfer',
+        value: 'Lore was trimmed to fit compressed photo bar',
+        sub: 'Send the PNG as a File (uncompressed) for 100% full lore transfer.'
+      });
+    }
+
+    // 3. Assemble & save persona
+    const finalId = mode === 'update'
+      ? incomingId
+      : (mode === 'reuse_empty' ? (incomingId || list[targetIdx].id || generatePersonaId()) : ((incomingId && existingIdx === -1) ? incomingId : generatePersonaId()));
+
+    const mergedRaw = Object.assign(
+      {},
+      res.personaPatch,
+      preservedTransport || {},
+      {
+        id: finalId,
+        linkedModel: resolvedLinkedModel,
+        linkedReasoning: resolvedLinkedReasoning,
+        linkedVoice: resolvedLinkedVoiceId
+      }
+    );
+
+    const normalized = normalizePersona(mergedRaw, mergedRaw.aiHistoryAccess);
+    if (mode === 'new') {
+      state.personas.push(normalized);
+      targetIdx = state.personas.length - 1;
+    } else {
+      state.personas[targetIdx] = normalized;
+    }
+
+    state.activePersonaIndex = targetIdx;
+    state.personaDraft = normalizePersona(normalized, normalized.aiHistoryAccess);
+    state.aiHistoryAccess = getPersonaAiHistoryAccess();
+
+    // 4. Save Lore Tree (and reset stale chatLoreStates on update)
+    const nodes = Array.isArray(res.nodes) ? res.nodes : [];
+    const rawSource = typeof res.rawSource === 'string' ? res.rawSource : '';
+    if (nodes.length > 0 || rawSource.trim()) {
+      await APP.lore.saveTree(normalized.id, {
+        nodes,
+        rawSource,
+        bookMeta: res.bookMeta || undefined
+      });
+    } else {
+      await APP.lore.deleteTree(normalized.id);
+    }
+    if (mode === 'update') {
+      state.chatLoreStates = {};
+    }
+
+    // 5. Apply endpoint & linked voice immediately
+    if (APP.chat && typeof APP.chat.applyPersonaEndpoint === 'function') {
+      APP.chat.applyPersonaEndpoint(normalized, { persist: false });
+    }
+    if (importedVoiceKey && state.voicePresets && state.voicePresets[importedVoiceKey]) {
+      selectVoicePresetByKey(importedVoiceKey, { source: 'manual' });
+    }
+
+    syncPersonaUI();
+    syncAudioPanelUI();
+    persistSettings(true);
+
+    // If active chat is empty, render starter greeting right away
+    const activeChat = core.getActiveChat ? core.getActiveChat() : null;
+    if (activeChat && Array.isArray(activeChat.messages) && activeChat.messages.length === 0 && APP.feed && typeof APP.feed.render === 'function') {
+      if (activeChat.meta && activeChat.meta.greetingCleared) {
+        delete activeChat.meta.greetingCleared;
+      }
+      APP.feed.render(false);
+    }
+
+    if (reportItems.length > 0) {
+      openCardImportReportModal({
+        title: `Imported · ${normalized.name || 'Character'}`,
+        items: reportItems,
+        voiceKey: importedVoiceKey,
+        missingSamples
+      });
+    } else {
+      const parts = [mode === 'update' ? `Updated ${normalized.name}` : `Imported ${normalized.name}`];
+      if (res.source === 'optical') parts.push('optical');
+      if (nodes.length > 0) parts.push(`${nodes.length} lore`);
+      if (importedVoiceKey) parts.push(`voice: ${getPresetDisplayName(importedVoiceKey)}`);
+      showToast(parts.join(' · '));
+    }
+  }
+
   async function handlePersonaCardFilePicked(file, targetIdx = null) {
     if (!file || state.micState !== 'idle' || personaCardBusy) return;
     if (!APP.lore || typeof APP.lore.parseImportFile !== 'function') {
@@ -6752,7 +7484,9 @@
         mode: curMode
       });
 
-      if (res.kind === 'card' && res.personaPatch) {
+      if (res.kind === 'bbck' && res.personaPatch) {
+        await applyBbckPassportImport(res);
+      } else if (res.kind === 'card' && res.personaPatch) {
         const idx = state.activePersonaIndex;
         const base = state.personaDraft || getActivePersona() || normalizePersona(null);
         const mergedRaw = Object.assign({}, base, res.personaPatch, {
@@ -6787,7 +7521,6 @@
         syncPersonaUI();
         persistSettings(true);
 
-        // If active chat is empty, render starter greeting right away
         const activeChat = core.getActiveChat ? core.getActiveChat() : null;
         if (activeChat && Array.isArray(activeChat.messages) && activeChat.messages.length === 0 && APP.feed && typeof APP.feed.render === 'function') {
           if (activeChat.meta && activeChat.meta.greetingCleared) {
@@ -7382,10 +8115,12 @@
       APP.chat.applyPersonaEndpoint(normalized, { persist: false });
     }
 
-    if (normalized.linkedVoice && state.voicePresets && state.voicePresets[normalized.linkedVoice]) {
-      const linkChanged = prevLinked !== normalized.linkedVoice || state.activeVoicePreset !== normalized.linkedVoice;
+    const nextLinkedKey = normalized.linkedVoice ? resolveVoicePresetKey(normalized.linkedVoice) : '';
+    const prevLinkedKey = prevLinked ? resolveVoicePresetKey(prevLinked) : '';
+    if (nextLinkedKey && state.voicePresets && state.voicePresets[nextLinkedKey]) {
+      const linkChanged = prevLinkedKey !== nextLinkedKey || state.activeVoicePreset !== nextLinkedKey;
       if (linkChanged) {
-        selectVoicePresetByKey(normalized.linkedVoice, { source: 'manual' });
+        selectVoicePresetByKey(nextLinkedKey, { source: 'manual' });
       }
     }
 
@@ -7620,7 +8355,33 @@
     }
     if (cardExportBtn) {
       cardExportBtn.addEventListener('click', () => {
-        exportActivePersonaV2Json();
+        openCardExportModal(null);
+      });
+    }
+
+    // Card Bridge: Canonical Character Name ({{char}}) decoupled from UI label persona.name
+    const charNameInput = document.getElementById('personaCharNameInput');
+    if (charNameInput) {
+      charNameInput.addEventListener('input', () => {
+        const cleanVal = charNameInput.value.slice(0, 64);
+        const curMeta = (state.personaDraft && state.personaDraft.cardMeta && typeof state.personaDraft.cardMeta === 'object')
+          ? Object.assign({}, state.personaDraft.cardMeta)
+          : {};
+        curMeta.charName = cleanVal;
+        state.personaDraft.cardMeta = normalizeCardMeta(curMeta);
+        syncPersonaDirtyBar();
+        persistSettings();
+      });
+      charNameInput.addEventListener('blur', () => {
+        const cleanVal = charNameInput.value.trim().slice(0, 64);
+        if (charNameInput.value !== cleanVal) charNameInput.value = cleanVal;
+        const curMeta = (state.personaDraft && state.personaDraft.cardMeta && typeof state.personaDraft.cardMeta === 'object')
+          ? Object.assign({}, state.personaDraft.cardMeta)
+          : {};
+        curMeta.charName = cleanVal;
+        state.personaDraft.cardMeta = normalizeCardMeta(curMeta);
+        syncPersonaDirtyBar();
+        persistSettings();
       });
     }
 
@@ -8237,14 +8998,14 @@
       }
     }
 
-    const linkedKey = (state.personaDraft.linkedVoice && state.voicePresets && state.voicePresets[state.personaDraft.linkedVoice])
-      ? state.personaDraft.linkedVoice
-      : '';
-    if (state.personaDraft.linkedVoice && !linkedKey) {
+    const linkedEntry = state.personaDraft.linkedVoice ? findVoicePresetEntry(state.personaDraft.linkedVoice) : null;
+    if (state.personaDraft.linkedVoice && !linkedEntry) {
       state.personaDraft.linkedVoice = '';
+    } else if (linkedEntry && state.personaDraft.linkedVoice !== linkedEntry.id) {
+      state.personaDraft.linkedVoice = linkedEntry.id;
     }
     if (personaLinkVoiceLabel) {
-      personaLinkVoiceLabel.textContent = linkedKey ? getPresetDisplayName(linkedKey) : 'None';
+      personaLinkVoiceLabel.textContent = linkedEntry ? getPresetDisplayName(linkedEntry.key) : 'None';
     }
 
     const personaAccess = getPersonaAiHistoryAccess();
@@ -8316,6 +9077,14 @@
     setText('personaTtsSpeechLabel', getTtsSpeechModeLabel(state.personaDraft.ttsSpeechMode));
     setSwitch('personaLoreEnabledToggle', 'personaLoreEnabledVal', state.personaDraft.loreEnabled !== false);
 
+    const charNameEl = document.getElementById('personaCharNameInput');
+    if (charNameEl && charNameEl !== document.activeElement) {
+      const nextCharName = (state.personaDraft.cardMeta && typeof state.personaDraft.cardMeta.charName === 'string')
+        ? state.personaDraft.cardMeta.charName
+        : '';
+      if (charNameEl.value !== nextCharName) charNameEl.value = nextCharName;
+    }
+
     setField('personaScenarioPreview', state.personaDraft.scenario, 'Setting or scene context...');
     setField('personaFirstMesPreview', state.personaDraft.firstMes, 'Opening message on new chat...');
     setField('personaMesExamplePreview', state.personaDraft.mesExample, 'Few-shot speech examples...');
@@ -8336,6 +9105,7 @@
     renderPersonaLoreList();
     syncPersonaDirtyBar();
     refreshPersonaPickerIfOpen();
+    refreshVoicePickerIfOpen();
 
     const nextSpeechMode = normalizeTtsSpeechMode(state.personaDraft && state.personaDraft.ttsSpeechMode);
     if (lastAppliedSpeechMode !== null && lastAppliedSpeechMode !== nextSpeechMode) {
@@ -8515,6 +9285,8 @@
     renderPersonaLoreList();
   });
   bus.on('mic:starting', () => {
+    closeCardExportModal();
+    closeCardImportReportModal();
     closePersonaPicker();
     closeVoicePicker();
     closeVoicePresetContextMenu();

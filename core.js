@@ -1101,6 +1101,7 @@
 
   function normalizeCardMeta(raw) {
     if (!raw || typeof raw !== 'object') return null;
+    const charName = typeof raw.charName === 'string' ? raw.charName.trim().slice(0, 64) : '';
     const spec = typeof raw.spec === 'string' ? raw.spec.trim().slice(0, 48) : '';
     const specVersion = typeof raw.specVersion === 'string' ? raw.specVersion.trim().slice(0, 24) : '';
     const creator = typeof raw.creator === 'string' ? raw.creator.trim().slice(0, 80) : '';
@@ -1117,10 +1118,11 @@
     const importedAt = typeof raw.importedAt === 'number' && Number.isFinite(raw.importedAt) && raw.importedAt > 0
       ? Math.floor(raw.importedAt)
       : 0;
-    if (!spec && !specVersion && !creator && !characterVersion && !source && !fullPath && !creatorNotes && tags.length === 0 && !importedAt) {
+    if (!charName && !spec && !specVersion && !creator && !characterVersion && !source && !fullPath && !creatorNotes && tags.length === 0 && !importedAt) {
       return null;
     }
     return {
+      charName,
       spec,
       specVersion,
       creator,
@@ -1390,6 +1392,9 @@
 
     if (normLine(draft.name, 64) !== normLine(saved.name, 64)) return true;
     if (normLine(draft.nickname, 64) !== normLine(saved.nickname, 64)) return true;
+    const dCharName = draft.cardMeta && typeof draft.cardMeta.charName === 'string' ? normLine(draft.cardMeta.charName, 64) : '';
+    const sCharName = saved.cardMeta && typeof saved.cardMeta.charName === 'string' ? normLine(saved.cardMeta.charName, 64) : '';
+    if (dCharName !== sCharName) return true;
 
     const dMode = normalizePersonaMode(draft.mode);
     const sMode = normalizePersonaMode(saved.mode);
@@ -1555,9 +1560,16 @@
     return out;
   }
 
+  function generateVoiceId() {
+    return 'v-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 8);
+  }
+
   function normalizeVoicePreset(vp, fallback) {
     const fb = fallback || { voice: 'Puck', speed: 1.00, pitch: 1.00 };
     const src = vp && typeof vp === 'object' ? vp : {};
+    const id = typeof src.id === 'string' && src.id.trim()
+      ? src.id.trim().slice(0, 64)
+      : (fb && typeof fb.id === 'string' && fb.id.trim() ? fb.id.trim().slice(0, 64) : generateVoiceId());
     const targetTtsId = src.ttsId && TTS_MODELS.some((t) => t.id === src.ttsId) ? src.ttsId : '';
     const sp = Number(src.speed);
     const pi = Number(src.pitch);
@@ -1571,6 +1583,7 @@
       tagPackEnabled = false;
     }
     return {
+      id,
       name: typeof src.name === 'string' ? src.name.trim().slice(0, 32) : '',
       ttsId: targetTtsId,
       voice: src.voice || fb.voice || 'Puck',
@@ -1601,6 +1614,266 @@
       })(),
       tagPackEnabled,
       tagPack
+    };
+  }
+
+  function findVoicePresetEntry(ref, presetsObj = null) {
+    const map = (presetsObj && typeof presetsObj === 'object') ? presetsObj : state.voicePresets;
+    const q = typeof ref === 'string' ? ref.trim() : '';
+    if (!q || !map || typeof map !== 'object') return null;
+    if (Object.prototype.hasOwnProperty.call(map, q) && map[q]) {
+      const p = map[q];
+      return { key: q, id: (p && typeof p.id === 'string' && p.id.trim()) ? p.id.trim() : q, preset: p };
+    }
+    const keys = Object.keys(map);
+    for (let i = 0; i < keys.length; i++) {
+      const k = keys[i];
+      const p = map[k];
+      if (p && typeof p.id === 'string' && p.id.trim() === q) {
+        return { key: k, id: p.id.trim(), preset: p };
+      }
+    }
+    return null;
+  }
+
+  function resolveVoicePresetKey(ref, presetsObj = null) {
+    const found = findVoicePresetEntry(ref, presetsObj);
+    return found ? found.key : '';
+  }
+
+  function getVoicePresetDisplayName(ref, presetsObj = null) {
+    const found = findVoicePresetEntry(ref, presetsObj);
+    if (!found) return typeof ref === 'string' ? ref.trim() : '';
+    const n = found.preset && typeof found.preset.name === 'string' ? found.preset.name.trim() : '';
+    return n || found.key;
+  }
+
+  function getPersonasLinkedToVoice(voiceKeyOrId) {
+    const target = findVoicePresetEntry(voiceKeyOrId);
+    if (!target) return [];
+    const list = Array.isArray(state.personas) ? state.personas : [];
+    const out = [];
+    for (let i = 0; i < list.length; i++) {
+      const p = list[i];
+      if (!p || !p.linkedVoice) continue;
+      const linked = findVoicePresetEntry(p.linkedVoice);
+      if (linked && linked.key === target.key) {
+        out.push({ index: i, persona: p });
+      }
+    }
+    return out;
+  }
+
+  function ensureVoicePresetsNormalized(presetsObj = null) {
+    const map = (presetsObj && typeof presetsObj === 'object') ? presetsObj : state.voicePresets;
+    if (!map || typeof map !== 'object') return {};
+    const usedIds = new Set();
+    const keys = Object.keys(map);
+    for (let i = 0; i < keys.length; i++) {
+      const k = keys[i];
+      const raw = map[k];
+      if (!raw || typeof raw !== 'object') continue;
+      let stableId = typeof raw.id === 'string' && raw.id.trim() ? raw.id.trim().slice(0, 64) : '';
+      if (!stableId) {
+        const slotM = k.match(/^Voice\s+(\d+)$/i);
+        stableId = slotM ? `v-slot-${slotM[1]}` : (k.startsWith('v-') ? k.slice(0, 64) : generateVoiceId());
+      }
+      while (usedIds.has(stableId)) {
+        stableId = generateVoiceId();
+      }
+      usedIds.add(stableId);
+      map[k] = normalizeVoicePreset(Object.assign({}, raw, { id: stableId }), raw);
+    }
+    return map;
+  }
+
+  async function computeVoiceSampleRefs(samples) {
+    if (!Array.isArray(samples) || samples.length === 0) return [];
+    const refs = [];
+    for (let i = 0; i < samples.length && refs.length < 3; i++) {
+      const s = samples[i];
+      if (!s || typeof s.dataUrl !== 'string' || !/^data:audio\//i.test(s.dataUrl)) continue;
+      const parsed = dataUrlToBlob(s.dataUrl, 'audio/mpeg');
+      if (!parsed || !parsed.blob) continue;
+      const ab = await parsed.blob.arrayBuffer();
+      const sha256 = await sha256BytesHex(new Uint8Array(ab));
+      refs.push({
+        name: String(s.name || `sample-${i + 1}.mp3`).slice(0, 80),
+        size: parsed.blob.size || Math.max(0, Number(s.size) || 0),
+        mime: parsed.mimeType || 'audio/mpeg',
+        sha256
+      });
+    }
+    return refs;
+  }
+
+  async function findExistingVoiceSampleBySha256(targetSha256) {
+    const want = typeof targetSha256 === 'string' ? targetSha256.trim().toLowerCase() : '';
+    if (!want || !state.voicePresets || typeof state.voicePresets !== 'object') return null;
+    const keys = Object.keys(state.voicePresets);
+    for (let ki = 0; ki < keys.length; ki++) {
+      const vp = state.voicePresets[keys[ki]];
+      if (!vp || !Array.isArray(vp.samples) || vp.samples.length === 0) continue;
+      for (let si = 0; si < vp.samples.length; si++) {
+        const s = vp.samples[si];
+        if (!s || typeof s.dataUrl !== 'string') continue;
+        const parsed = dataUrlToBlob(s.dataUrl, 'audio/mpeg');
+        if (!parsed || !parsed.blob) continue;
+        const ab = await parsed.blob.arrayBuffer();
+        const hex = await sha256BytesHex(new Uint8Array(ab));
+        if (hex === want) {
+          return Object.assign({}, s);
+        }
+      }
+    }
+    return null;
+  }
+
+  function getVoicePresetFingerprint(preset, sampleShas = null) {
+    const norm = normalizeVoicePreset(preset || {}, preset || {});
+    const effTts = inferPresetTtsId(norm, '');
+    const shas = Array.isArray(sampleShas)
+      ? sampleShas.map((x) => String(x || '').trim().toLowerCase()).filter(Boolean).sort()
+      : [];
+    return JSON.stringify({
+      ttsId: effTts,
+      voice: norm.voice,
+      speed: norm.speed,
+      pitch: norm.pitch,
+      serverSpeed: norm.serverSpeed,
+      voiceId: norm.voiceId,
+      sampleTranscript: norm.sampleTranscript.trim(),
+      temperature: norm.temperature,
+      topP: norm.topP,
+      topK: norm.topK,
+      seed: norm.seed,
+      morphId: norm.morphId,
+      dspFilter: norm.dspFilter,
+      dspWeight: norm.dspWeight,
+      dspPresence: norm.dspPresence,
+      dspSpace: norm.dspSpace,
+      dspComms: norm.dspComms,
+      tagPackEnabled: norm.tagPackEnabled,
+      tagPackSig: getTagPackSignature(norm.tagPack),
+      sampleShas: shas
+    });
+  }
+
+  async function resolveImportedVoicePreset(incomingVoice, opts = null) {
+    if (!incomingVoice || typeof incomingVoice !== 'object') return null;
+    ensureVoicePresetsNormalized(state.voicePresets);
+
+    const o = opts && typeof opts === 'object' ? opts : {};
+    const rawSettings = (incomingVoice.settings && typeof incomingVoice.settings === 'object')
+      ? Object.assign({}, incomingVoice.settings)
+      : Object.assign({}, incomingVoice);
+
+    const incName = typeof incomingVoice.name === 'string' && incomingVoice.name.trim()
+      ? incomingVoice.name.trim().slice(0, 32)
+      : (typeof rawSettings.name === 'string' && rawSettings.name.trim() ? rawSettings.name.trim().slice(0, 32) : 'Voice');
+
+    const incTts = typeof (incomingVoice.ttsId || incomingVoice.ttsModel || rawSettings.ttsId) === 'string'
+      ? String(incomingVoice.ttsId || incomingVoice.ttsModel || rawSettings.ttsId).trim()
+      : '';
+
+    const rawRefs = Array.isArray(incomingVoice.sampleRefs)
+      ? incomingVoice.sampleRefs
+      : (incomingVoice.sampleRef ? [incomingVoice.sampleRef] : []);
+    const incSampleShas = rawRefs
+      .map((r) => (r && typeof r.sha256 === 'string' ? r.sha256.trim().toLowerCase() : ''))
+      .filter(Boolean);
+
+    const candidateNorm = normalizeVoicePreset(Object.assign({}, rawSettings, {
+      name: incName,
+      ttsId: incTts,
+      samples: []
+    }));
+    const incFp = getVoicePresetFingerprint(candidateNorm, incSampleShas);
+
+    const existingFpFor = async (vp) => {
+      const refs = await computeVoiceSampleRefs(vp.samples);
+      return getVoicePresetFingerprint(vp, refs.map((r) => r.sha256));
+    };
+
+    const incId = typeof incomingVoice.id === 'string' ? incomingVoice.id.trim().slice(0, 64) : '';
+    const byId = incId ? findVoicePresetEntry(incId) : null;
+
+    // 1. Exact ID + name + settings match -> link directly without duplicating
+    if (byId && byId.preset) {
+      const exName = getVoicePresetDisplayName(byId.key);
+      if (exName === incName && (await existingFpFor(byId.preset)) === incFp) {
+        return {
+          action: 'link',
+          key: byId.key,
+          id: byId.id,
+          preset: byId.preset,
+          ttsRecommended: incTts || candidateNorm.ttsId || '',
+          missingSamples: []
+        };
+      }
+    }
+
+    // 2. Any existing preset with identical name + identical settings -> link directly
+    const keys = Object.keys(state.voicePresets || {});
+    for (let i = 0; i < keys.length; i++) {
+      const k = keys[i];
+      const vp = state.voicePresets[k];
+      if (!vp) continue;
+      const exName = getVoicePresetDisplayName(k);
+      if (exName !== incName) continue;
+      if ((await existingFpFor(vp)) === incFp) {
+        return {
+          action: 'link',
+          key: k,
+          id: vp.id || k,
+          preset: vp,
+          ttsRecommended: incTts || candidateNorm.ttsId || '',
+          missingSamples: []
+        };
+      }
+    }
+
+    // 3. Create new preset (reuse incoming ID if unused, otherwise mint fresh ID; keep visible name clean)
+    const newId = (incId && !byId && !Object.prototype.hasOwnProperty.call(state.voicePresets, incId))
+      ? incId
+      : generateVoiceId();
+
+    // Auto-reattach any local voice sample whose SHA-256 already exists on this device
+    const attachedSamples = [];
+    const missingSamples = [];
+    for (let i = 0; i < rawRefs.length && i < 3; i++) {
+      const ref = rawRefs[i];
+      if (!ref || !ref.sha256) continue;
+      const found = await findExistingVoiceSampleBySha256(ref.sha256);
+      if (found) {
+        attachedSamples.push(found);
+      } else {
+        missingSamples.push({
+          name: String(ref.name || `sample-${i + 1}.mp3`).slice(0, 80),
+          size: Math.max(0, Number(ref.size) || 0),
+          mime: String(ref.mime || 'audio/mpeg'),
+          sha256: String(ref.sha256).trim().toLowerCase()
+        });
+      }
+    }
+
+    const created = normalizeVoicePreset(Object.assign({}, candidateNorm, {
+      id: newId,
+      name: incName,
+      samples: attachedSamples
+    }));
+
+    if (!o.dryRun) {
+      state.voicePresets[newId] = created;
+    }
+
+    return {
+      action: 'create',
+      key: newId,
+      id: newId,
+      preset: created,
+      ttsRecommended: incTts || created.ttsId || '',
+      missingSamples
     };
   }
 
@@ -1710,9 +1983,10 @@
   // Immutable client-side snapshot of active voice/TTS settings (isolates playback & prefetch sessions from live UI edits)
   function buildVoiceSnapshot(opts = null) {
     const o = opts && typeof opts === 'object' ? opts : {};
-    const presetKey = typeof o.presetKey === 'string' && o.presetKey.trim()
+    const rawPresetRef = typeof o.presetKey === 'string' && o.presetKey.trim()
       ? o.presetKey.trim()
       : (typeof state.activeVoicePreset === 'string' ? state.activeVoicePreset : '');
+    const presetKey = resolveVoicePresetKey(rawPresetRef) || rawPresetRef;
     let rawDraft = o.voiceDraft && typeof o.voiceDraft === 'object' ? o.voiceDraft : null;
     if (!rawDraft && o.presetKey && state.voicePresets && state.voicePresets[presetKey]) {
       rawDraft = state.voicePresets[presetKey];
@@ -1754,6 +2028,7 @@
     });
 
     return Object.freeze({
+      id: norm.id,
       presetKey,
       name: norm.name,
       ttsId,
@@ -2078,12 +2353,12 @@
 
     activeVoicePreset: 'Voice 1',
     voicePresets: {
-      'Voice 1': normalizeVoicePreset({ voice: 'Puck', speed: 1.15, pitch: 1.00 }),
-      'Voice 2': normalizeVoicePreset({ voice: 'Zephyr', speed: 1.25, pitch: 0.96 }),
-      'Voice 3': normalizeVoicePreset({ voice: 'Charon', speed: 1.00, pitch: 0.92 }),
-      'Voice 4': normalizeVoicePreset({ voice: 'Fenrir', speed: 1.10, pitch: 0.88 })
+      'Voice 1': normalizeVoicePreset({ id: 'v-slot-1', voice: 'Puck', speed: 1.15, pitch: 1.00 }),
+      'Voice 2': normalizeVoicePreset({ id: 'v-slot-2', voice: 'Zephyr', speed: 1.25, pitch: 0.96 }),
+      'Voice 3': normalizeVoicePreset({ id: 'v-slot-3', voice: 'Charon', speed: 1.00, pitch: 0.92 }),
+      'Voice 4': normalizeVoicePreset({ id: 'v-slot-4', voice: 'Fenrir', speed: 1.10, pitch: 0.88 })
     },
-    voiceDraft: normalizeVoicePreset({ voice: 'Puck', speed: 1.15, pitch: 1.00 }),
+    voiceDraft: normalizeVoicePreset({ id: 'v-slot-1', voice: 'Puck', speed: 1.15, pitch: 1.00 }),
 
     userProfile: normalizeUserProfile({ name: '', bio: '' }),
 
@@ -5216,7 +5491,7 @@
     generatePersonaId, normalizePersonaMode, normalizeTtsSpeechMode, getActiveSpeechMode, clampLoreTokenBudget, clampLoreStickyTurns,
     normalizeUserProfile, getEffectiveUserProfile, normalizeAlternateGreetings, normalizeCardMeta, getPersonaLoreKey,
     normalizeCustomApiProvider, detectCustomApiProvider, normalizeLockReasoning, normalizeSelfHostUrl, getPersonaLockedModelId, getPersonaEndpointConfig, normalizePersonaVisual, normalizePersona, isPersonaDraftDirty,
-    getLlmVendorKey, getTtsVendorKey, getLlmVendorIcon, getTtsVendorIcon, getActivePersona, getPersonaAiHistoryAccess, getEffectiveAiHistoryAccess, clampDspMacroPercent, normalizeDspPreset, matchDspPresetId, clampDspBipolar20, clampDspCompressorPercent, normalizeVoiceSamples, normalizeVoicePreset, isVoiceDraftDirty,
+    getLlmVendorKey, getTtsVendorKey, getLlmVendorIcon, getTtsVendorIcon, getActivePersona, getPersonaAiHistoryAccess, getEffectiveAiHistoryAccess, clampDspMacroPercent, normalizeDspPreset, matchDspPresetId, clampDspBipolar20, clampDspCompressorPercent, normalizeVoiceSamples, generateVoiceId, normalizeVoicePreset, findVoicePresetEntry, resolveVoicePresetKey, getVoicePresetDisplayName, getPersonasLinkedToVoice, ensureVoicePresetsNormalized, computeVoiceSampleRefs, findExistingVoiceSampleBySha256, getVoicePresetFingerprint, resolveImportedVoicePreset, isVoiceDraftDirty,
     ttsModelSupportsSamplingParams, getActiveTtsSamplingParams, formatTtsSamplingKey, buildVoiceSnapshot,
     formatUsd3, formatCompactInt,
     clearWindowSelection, isEditableTarget,
