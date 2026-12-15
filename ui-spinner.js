@@ -157,7 +157,7 @@
       position: relative;
       width: 100%;
       height: 100%;
-      padding: 0 32px;
+      padding: 0 36px;
       color: rgba(218, 220, 228, 0.86);
       display: flex;
       align-items: center;
@@ -169,27 +169,55 @@
     .oled-spinner-slot-inner::before {
       content: "";
       position: absolute;
-      left: 0;
-      right: 0;
+      left: 16px;
+      right: 16px;
       top: 2px;
       bottom: 2px;
       z-index: 0;
+      border-radius: 9999px;
+      pointer-events: none;
+      opacity: var(--os-bg-op, 1);
+      background-color: rgba(22, 22, 24, 0.88);
+      background-image: linear-gradient(
+        180deg,
+        rgba(255, 255, 255, 0.028) 0%,
+        rgba(255, 255, 255, 0.005) 42%,
+        rgba(0, 0, 0, 0.07) 100%
+      );
+      box-shadow:
+        0 3px 12px rgba(0, 0, 0, 0.42),
+        inset 0 0.5px 0 rgba(255, 255, 255, 0.05);
+      transition: background-color 0.14s ease;
+    }
+
+    .oled-spinner-slot-inner::after {
+      content: "";
+      position: absolute;
+      left: 16px;
+      right: 16px;
+      top: 2px;
+      bottom: 2px;
+      z-index: 0;
+      border-radius: 9999px;
+      padding: 1px;
       pointer-events: none;
       opacity: var(--os-bg-op, 1);
       background: linear-gradient(
-        90deg,
-        transparent 0%,
-        rgba(24, 25, 31, 0.14) 4%,
-        rgba(26, 27, 33, 0.40) 10%,
-        rgba(28, 29, 36, 0.68) 17%,
-        rgba(30, 31, 38, 0.86) 25%,
-        rgba(32, 33, 41, 0.94) 50%,
-        rgba(30, 31, 38, 0.86) 75%,
-        rgba(28, 29, 36, 0.68) 83%,
-        rgba(26, 27, 33, 0.40) 90%,
-        rgba(24, 25, 31, 0.14) 96%,
-        transparent 100%
+        135deg,
+        rgba(255, 255, 255, 0.27) 0%,
+        rgba(255, 255, 255, 0.13) 22%,
+        rgba(255, 255, 255, 0.085) 50%,
+        rgba(255, 255, 255, 0.125) 78%,
+        rgba(255, 255, 255, 0.24) 100%
       );
+      -webkit-mask:
+        linear-gradient(#fff 0 0) content-box,
+        linear-gradient(#fff 0 0);
+      -webkit-mask-composite: xor;
+      mask:
+        linear-gradient(#fff 0 0) content-box,
+        linear-gradient(#fff 0 0);
+      mask-composite: exclude;
       transition: background 0.14s ease;
     }
 
@@ -203,19 +231,17 @@
     }
 
     .oled-spinner-slot:active .oled-spinner-slot-inner::before {
+      background-color: rgba(34, 34, 38, 0.94);
+    }
+
+    .oled-spinner-slot:active .oled-spinner-slot-inner::after {
       background: linear-gradient(
-        90deg,
-        transparent 0%,
-        rgba(31, 32, 40, 0.18) 4%,
-        rgba(34, 35, 44, 0.46) 10%,
-        rgba(37, 38, 47, 0.74) 17%,
-        rgba(40, 41, 51, 0.90) 25%,
-        rgba(43, 44, 55, 0.96) 50%,
-        rgba(40, 41, 51, 0.90) 75%,
-        rgba(37, 38, 47, 0.74) 83%,
-        rgba(34, 35, 44, 0.46) 90%,
-        rgba(31, 32, 40, 0.18) 96%,
-        transparent 100%
+        135deg,
+        rgba(255, 255, 255, 0.34) 0%,
+        rgba(255, 255, 255, 0.17) 22%,
+        rgba(255, 255, 255, 0.11) 50%,
+        rgba(255, 255, 255, 0.16) 78%,
+        rgba(255, 255, 255, 0.30) 100%
       );
     }
 
@@ -668,7 +694,12 @@
         font-size: 23.5px;
       }
       .oled-spinner-slot-inner {
-        padding: 0 24px;
+        padding: 0 30px;
+      }
+      .oled-spinner-slot-inner::before,
+      .oled-spinner-slot-inner::after {
+        left: 14px;
+        right: 14px;
       }
       .os-center-card {
         padding: 0 24px;
