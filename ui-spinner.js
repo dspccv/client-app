@@ -605,7 +605,7 @@
       height: 26px;
       transform: scale(1.14);
       transform-origin: center;
-      filter: brightness(1.22) drop-shadow(0 0 0.85px rgba(255, 255, 255, 0.45));
+      filter: brightness(1.04) drop-shadow(0 0 0.35px rgba(255, 255, 255, 0.18));
     }
 
     .oled-spinner-panel[data-picker-id="persona"] .os-row-meta .os-ico-vendor svg.pp-vendor-fish {

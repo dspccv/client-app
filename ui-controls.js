@@ -932,6 +932,37 @@
      ========================================================================= */
   let lastHeaderVendorKey = '';
 
+  function formatHeaderModelLabel(rawLabel, modelId) {
+    const base = String(rawLabel || '').trim();
+    if (!base) return '';
+    const vendorKey = core.getLlmVendorKey ? core.getLlmVendorKey(modelId) : '';
+    let s = base;
+
+    if (vendorKey === 'gemini') {
+      s = s.replace(/^(?:google\s*[:\-–—]?\s*)?gemini(?=[\s:\-–—/]+|$)[\s:\-–—/]*/i, '');
+    } else if (vendorKey === 'deepseek') {
+      for (let i = 0; i < 2; i++) {
+        const nxt = s.replace(/^deep\s*seek(?=[\s:\-–—/]+|$)[\s:\-–—/]*/i, '');
+        if (nxt === s) break;
+        s = nxt;
+      }
+    } else if (vendorKey === 'mistral') {
+      for (let i = 0; i < 2; i++) {
+        const nxt = s.replace(/^mistral(?:\s*ai)?(?=[\s:\-–—/]+|$)[\s:\-–—/]*/i, '');
+        if (nxt === s) break;
+        s = nxt;
+      }
+    } else if (vendorKey === 'grok') {
+      s = s.replace(/^x[\s.\-]?ai(?=[\s:\-–—/]+|$)[\s:\-–—/]*/i, '');
+    } else if (vendorKey === 'claude') {
+      s = s.replace(/^(?:anthropic\s*[:\-–—]?\s*)?claude(?=[\s:\-–—/]+|$)[\s:\-–—/]*/i, '');
+      s = s.replace(/^anthropic(?=[\s:\-–—/]+|$)[\s:\-–—/]*/i, '');
+    }
+
+    s = s.trim();
+    return s || base;
+  }
+
   function syncHeaderUI() {
     const curModel = APP.chat.getCurrentModel();
     const curModelId = (curModel && curModel.id) ? curModel.id : state.modelId;
@@ -942,7 +973,8 @@
         modelBtnIcon.innerHTML = curModelId ? getLlmVendorIcon(curModelId) : '';
       }
     }
-    modelBtnLabel.textContent = curModel ? curModel.label : state.modelLabel;
+    const rawHeaderLabel = curModel ? curModel.label : state.modelLabel;
+    modelBtnLabel.textContent = formatHeaderModelLabel(rawHeaderLabel, curModelId);
 
     const availableLevels = APP.chat.getAvailableThinkingLevels(curModel);
     const hasThinking = !(availableLevels.length <= 1 && availableLevels[0].id === 'none');
