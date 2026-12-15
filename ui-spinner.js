@@ -113,6 +113,12 @@
         visibility 0s linear 0s;
     }
 
+    .oled-spinner-panel:not(.open),
+    .oled-spinner-panel:not(.open) * {
+      pointer-events: none !important;
+      touch-action: auto !important;
+    }
+
     .oled-spinner-viewport {
       position: relative;
       z-index: 2;
@@ -873,6 +879,7 @@
   let confirmFabEl = null;
   let confirmFabExpanded = false;
   let closeRecoilTimer = null;
+  let closeHideTimer = null;
   let dragSettleTimer = null;
   let interactionsBound = false;
 
@@ -943,6 +950,7 @@
       backdropEl.id = 'oledSpinnerBackdrop';
       backdropEl.className = 'oled-spinner-backdrop';
       backdropEl.setAttribute('aria-hidden', 'true');
+      backdropEl.hidden = true;
     }
 
     panelEl = document.getElementById('oledSpinnerPanel');
@@ -954,6 +962,7 @@
       panelEl.setAttribute('aria-modal', 'true');
       panelEl.setAttribute('aria-label', 'Select Item');
       panelEl.setAttribute('aria-hidden', 'true');
+      panelEl.hidden = true;
       panelEl.innerHTML =
         '<div class="oled-spinner-viewport">' +
           '<div class="oled-spinner-list" id="oledSpinnerList" role="listbox" aria-label="Options"></div>' +
@@ -976,6 +985,7 @@
       fabClusterEl.className = 'fab-cluster oled-spinner-fab-cluster';
       fabClusterEl.setAttribute('data-fab-dir', 'fan-left');
       fabClusterEl.setAttribute('aria-hidden', 'true');
+      fabClusterEl.hidden = true;
       fabClusterEl.innerHTML =
         '<button class="fab-sat" id="oledSpinnerConfirmBtn" data-slot="1" type="button" aria-label="Confirm selection" aria-hidden="true" tabindex="-1">' +
           '<span class="fab-sat-icon">' +
@@ -998,6 +1008,7 @@
       leftActionsEl.id = 'oledSpinnerLeftActions';
       leftActionsEl.className = 'oled-spinner-left-actions is-empty';
       leftActionsEl.setAttribute('aria-hidden', 'true');
+      leftActionsEl.hidden = true;
     }
 
     const popoverBackdropEl = document.getElementById('popoverBackdrop');
@@ -1450,7 +1461,7 @@
 
       if (slotHidden[p] !== false) {
         slotHidden[p] = false;
-        slotEl.style.visibility = 'visible';
+        slotEl.style.visibility = '';
       }
 
       const sign = d >= 0 ? 1 : -1;
@@ -1495,7 +1506,7 @@
       const wantNone = absD < 0.55 || opacity < 0.05;
       if (slotPointerNone[p] !== wantNone) {
         slotPointerNone[p] = wantNone;
-        slotEl.style.pointerEvents = wantNone ? 'none' : 'auto';
+        slotEl.style.pointerEvents = wantNone ? 'none' : '';
       }
     }
   }
@@ -2151,6 +2162,23 @@
     listEl.addEventListener('contextmenu', (e) => e.preventDefault());
   }
 
+  function clearCloseHideTimer() {
+    if (closeHideTimer) {
+      clearTimeout(closeHideTimer);
+      closeHideTimer = null;
+    }
+  }
+
+  function setOverlayHidden(isHidden) {
+    const h = Boolean(isHidden);
+    if (backdropEl) backdropEl.hidden = h;
+    if (panelEl) panelEl.hidden = h;
+    if (fabClusterEl) fabClusterEl.hidden = h;
+    if (leftActionsEl) {
+      leftActionsEl.hidden = h || leftActionsEl.classList.contains('is-empty');
+    }
+  }
+
   function open(config) {
     if (state.micState !== 'idle' || !config || !ensureDom()) return false;
 
@@ -2158,6 +2186,7 @@
       ? activeConfig.onClose
       : null;
 
+    clearCloseHideTimer();
     clearPickCommit();
     stopPhysics();
     clearWheelTimer();
@@ -2188,6 +2217,9 @@
     panelEl.classList.toggle('os-meta-middle', config.centerMetaAlign === 'middle');
     renderLeftActions(config.leftActions);
 
+    const wasHidden = Boolean(panelEl.hidden);
+    setOverlayHidden(false);
+
     const items = Array.isArray(config.items) ? config.items : [];
     const activeIdx = Math.max(0, Math.min(Math.max(0, items.length - 1), Number(config.activeIndex) || 0));
     const initialIdx = (typeof config.initialIndex === 'number' && Number.isFinite(config.initialIndex))
@@ -2196,6 +2228,10 @@
 
     renderItems(items, activeIdx, initialIdx);
     snapImmediate(initialIdx);
+
+    if (wasHidden) {
+      void panelEl.offsetWidth;
+    }
 
     backdropEl.classList.add('visible');
     backdropEl.setAttribute('aria-hidden', 'false');
@@ -2206,6 +2242,7 @@
       fabClusterEl.setAttribute('aria-hidden', 'false');
     }
     if (leftActionsEl && !leftActionsEl.classList.contains('is-empty')) {
+      leftActionsEl.hidden = false;
       leftActionsEl.classList.add('open');
       leftActionsEl.setAttribute('aria-hidden', 'false');
     }
@@ -2231,9 +2268,13 @@
     panelEl.classList.toggle('os-meta-middle', Boolean(activeConfig && activeConfig.centerMetaAlign === 'middle'));
     if (Object.prototype.hasOwnProperty.call(configPatch, 'leftActions')) {
       renderLeftActions(activeConfig.leftActions);
-      if (leftActionsEl && !leftActionsEl.classList.contains('is-empty')) {
-        leftActionsEl.classList.add('open');
-        leftActionsEl.setAttribute('aria-hidden', 'false');
+      if (leftActionsEl) {
+        const isEmpty = leftActionsEl.classList.contains('is-empty');
+        leftActionsEl.hidden = isEmpty;
+        if (!isEmpty) {
+          leftActionsEl.classList.add('open');
+          leftActionsEl.setAttribute('aria-hidden', 'false');
+        }
       }
     }
     const items = Array.isArray(activeConfig.items) ? activeConfig.items : currentItems;
@@ -2253,6 +2294,7 @@
   }
 
   function close() {
+    clearCloseHideTimer();
     if (typeof cancelCenterHold === 'function') {
       cancelCenterHold();
     }
@@ -2273,6 +2315,11 @@
     activeConfig = null;
     activeId = null;
 
+    for (let p = 0; p < slotEls.length; p++) {
+      if (slotEls[p]) slotEls[p].style.pointerEvents = 'none';
+      slotPointerNone[p] = true;
+    }
+
     if (panelEl) {
       panelEl.classList.remove('open');
       panelEl.setAttribute('aria-hidden', 'true');
@@ -2288,6 +2335,17 @@
     if (backdropEl) {
       backdropEl.classList.remove('visible');
       backdropEl.setAttribute('aria-hidden', 'true');
+    }
+
+    if (wasOpen) {
+      closeHideTimer = setTimeout(() => {
+        closeHideTimer = null;
+        if (!isOpen()) {
+          setOverlayHidden(true);
+        }
+      }, 240);
+    } else {
+      setOverlayHidden(true);
     }
 
     if (wasOpen && prevConfig && typeof prevConfig.onClose === 'function') {

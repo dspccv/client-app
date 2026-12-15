@@ -810,7 +810,7 @@
     const shouldShow =
       distFromBottom > 70 &&
       !state.activeBottomPanel &&
-      !isPersonaPickerOpen();
+      !isAnyPickerOpen();
     if (shouldShow !== lastScrollBtnVisible) {
       lastScrollBtnVisible = shouldShow;
       scrollBottomBtn.classList.toggle('visible', shouldShow);
@@ -950,8 +950,9 @@
     if (isVoicePresetContextMenuOpen()) {
       closeVoicePresetContextMenu();
     }
-    if (nextPanel !== null && isPersonaPickerOpen()) {
+    if (nextPanel !== null && isAnyPickerOpen()) {
       closePersonaPicker();
+      closeVoicePicker();
     }
     if (state.openPopover) {
       closePopover();
@@ -989,7 +990,7 @@
     personaPanel.classList.toggle('open', isPersona);
     dockScrim.classList.toggle('visible', false);
 
-    audioDockBtn.classList.toggle('is-active', isAudio);
+    audioDockBtn.classList.toggle('is-active', isAudio || isVoicePickerOpen());
     personaDockBtn.classList.toggle('is-active', isPersona || isPersonaPickerOpen());
 
     if (isAudio && wasAudioDraftDirty) {
@@ -1029,6 +1030,20 @@
     if (APP.spinner && typeof APP.spinner.close === 'function' && APP.spinner.isOpen('persona')) {
       APP.spinner.close();
     }
+  }
+
+  function isVoicePickerOpen() {
+    return Boolean(APP.spinner && typeof APP.spinner.isOpen === 'function' && APP.spinner.isOpen('voice'));
+  }
+
+  function closeVoicePicker() {
+    if (APP.spinner && typeof APP.spinner.close === 'function' && APP.spinner.isOpen('voice')) {
+      APP.spinner.close();
+    }
+  }
+
+  function isAnyPickerOpen() {
+    return isPersonaPickerOpen() || isVoicePickerOpen();
   }
 
   function buildPersonaPickerMetaHtml(p) {
@@ -1232,7 +1247,349 @@
     });
   }
 
-  audioDockBtn.addEventListener('click', () => toggleBottomPanel('audio'));
+  /* =========================================================================
+     1A-2. OLED CENTER-STAGE VOICE PICKER ADAPTER (delegates to APP.spinner)
+     - Short tap on #audioDockBtn -> Frameless OLED Voice Picker via APP.spinner
+     - Press-and-hold on #audioDockBtn -> Full-screen #audioPanel
+     - Press-and-hold on CENTERED ACTIVE voice or 3-dot button -> #audioPanel
+     - Left action buttons: Copy & Paste voice settings via clipboard
+     ========================================================================= */
+  const VOICE_CLIPBOARD_MARKER = 'bossbucket_voice_preset_v1';
+
+  async function writeTextToClipboard(text) {
+    if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+      try {
+        await navigator.clipboard.writeText(text);
+        return true;
+      } catch (_) {}
+    }
+    try {
+      const ta = document.createElement('textarea');
+      ta.value = text;
+      ta.setAttribute('readonly', '');
+      ta.style.position = 'fixed';
+      ta.style.top = '-9999px';
+      ta.style.left = '-9999px';
+      ta.style.opacity = '0';
+      document.body.appendChild(ta);
+      ta.select();
+      ta.setSelectionRange(0, text.length);
+      const ok = document.execCommand('copy');
+      document.body.removeChild(ta);
+      return Boolean(ok);
+    } catch (_) {
+      return false;
+    }
+  }
+
+  async function copyVoicePresetSettingsToClipboard(targetKey) {
+    if (state.micState !== 'idle') return;
+    const key = (targetKey && state.voicePresets && state.voicePresets[targetKey])
+      ? targetKey
+      : state.activeVoicePreset;
+    const saved = key && state.voicePresets ? state.voicePresets[key] : null;
+    if (!saved) {
+      showToast('Voice preset not found');
+      return;
+    }
+
+    const useLiveDraft = key === state.activeVoicePreset && state.voiceDraft && typeof state.voiceDraft === 'object';
+    const sourceObj = useLiveDraft
+      ? Object.assign({}, state.voiceDraft, { ttsId: state.ttsId })
+      : Object.assign({}, saved, { ttsId: inferPresetTtsId(saved, state.ttsId) });
+    const presetData = normalizeVoicePreset(sourceObj, saved);
+    presetData.ttsId = inferPresetTtsId(presetData, state.ttsId);
+
+    const payload = {
+      type: VOICE_CLIPBOARD_MARKER,
+      version: 1,
+      preset: presetData
+    };
+    const ok = await writeTextToClipboard(JSON.stringify(payload, null, 2));
+    if (ok) {
+      showToast(`Copied: ${getPresetDisplayName(key)}`);
+    } else {
+      showToast('Clipboard copy failed');
+    }
+  }
+
+  async function pasteVoicePresetSettingsFromClipboard(targetKey) {
+    if (state.micState !== 'idle') return;
+    const key = (targetKey && state.voicePresets && state.voicePresets[targetKey])
+      ? targetKey
+      : state.activeVoicePreset;
+    const existing = key && state.voicePresets ? state.voicePresets[key] : null;
+    if (!existing) {
+      showToast('Voice preset not found');
+      return;
+    }
+
+    if (!navigator.clipboard || typeof navigator.clipboard.readText !== 'function') {
+      showToast('Clipboard access unavailable');
+      return;
+    }
+
+    let rawText = '';
+    try {
+      rawText = await navigator.clipboard.readText();
+    } catch (_) {
+      showToast('Clipboard access denied');
+      return;
+    }
+
+    const trimmed = String(rawText || '').trim();
+    if (!trimmed) {
+      showToast('Clipboard is empty');
+      return;
+    }
+
+    let parsed = null;
+    try {
+      parsed = JSON.parse(trimmed);
+    } catch (_) {
+      showToast('Invalid voice settings in clipboard');
+      return;
+    }
+
+    let incoming = null;
+    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+      if (parsed.type === VOICE_CLIPBOARD_MARKER && parsed.preset && typeof parsed.preset === 'object' && !Array.isArray(parsed.preset)) {
+        incoming = parsed.preset;
+      } else if (
+        'ttsId' in parsed || 'voice' in parsed || 'voiceId' in parsed ||
+        'speed' in parsed || 'pitch' in parsed || 'dspFilter' in parsed ||
+        'tagPack' in parsed || 'dspWeight' in parsed
+      ) {
+        incoming = parsed;
+      }
+    }
+
+    if (!incoming) {
+      showToast('Invalid voice settings in clipboard');
+      return;
+    }
+
+    const preservedName = (existing.name && existing.name.trim()) ? existing.name.trim() : key;
+    const resolvedTtsId = inferPresetTtsId(incoming, inferPresetTtsId(existing, state.ttsId));
+    const normalized = normalizeVoicePreset(
+      Object.assign({}, incoming, { name: preservedName, ttsId: resolvedTtsId }),
+      existing
+    );
+    normalized.ttsId = resolvedTtsId;
+
+    state.voicePresets[key] = normalized;
+
+    if (key === state.activeVoicePreset) {
+      const prevTtsId = state.ttsId;
+      const prevDraft = state.voiceDraft;
+      const nextDraft = normalizeVoicePreset(normalized, normalized);
+      nextDraft.ttsId = resolvedTtsId;
+      const synthesisChanged = hasVoiceSynthesisDiverged(prevDraft, prevTtsId, nextDraft, resolvedTtsId);
+      if (synthesisChanged) {
+        stopTtsOnManualVoiceChange('manual_voice_change');
+      }
+      state.ttsId = resolvedTtsId;
+      state.voiceDraft = nextDraft;
+      APP.tts.ensureValidVoice();
+      if (!synthesisChanged) {
+        APP.tts.applyLiveSpeed();
+        scheduleLiveDspRepatch(true);
+      }
+    }
+
+    syncAudioPanelUI();
+    syncPersonaUI();
+    refreshVoicePickerIfOpen();
+    persistSettings(true);
+    showToast(`Pasted: ${preservedName}`);
+  }
+
+  function buildVoicePickerMetaHtml(vp) {
+    const effectiveTtsId = inferPresetTtsId(vp, state.ttsId);
+    const ttsSvg = getTtsVendorIcon(effectiveTtsId);
+    if (!ttsSvg) return '';
+    return `<span class="os-ico os-ico-vendor" aria-hidden="true">${ttsSvg}</span>`;
+  }
+
+  function buildVoiceSpinnerConfig() {
+    const presets = state.voicePresets || {};
+    const keys = Object.keys(presets);
+    const activeKey = state.activeVoicePreset;
+    const activeIdx = Math.max(0, keys.indexOf(activeKey));
+    const items = keys.map((key) => {
+      const vp = presets[key];
+      const metaHtml = buildVoicePickerMetaHtml(vp);
+      return {
+        id: key,
+        label: getPresetDisplayName(key),
+        isSelected: key === activeKey,
+        slotMetaHtml: metaHtml,
+        centerMetaHtml: metaHtml
+      };
+    });
+
+    return {
+      id: 'voice',
+      ariaLabel: 'Select Voice',
+      listAriaLabel: 'Voices',
+      menuAriaLabel: 'Voice Settings',
+      centerMetaAlign: 'middle',
+      items,
+      activeIndex: activeIdx,
+      leftActions: [
+        {
+          id: 'copy',
+          ariaLabel: 'Copy Voice Settings',
+          title: 'Copy Voice Settings',
+          iconHtml: ICONS.copy,
+          onClick: (idx, item) => {
+            const targetKey = (item && item.id) || keys[idx] || state.activeVoicePreset;
+            copyVoicePresetSettingsToClipboard(targetKey);
+          }
+        },
+        {
+          id: 'paste',
+          ariaLabel: 'Paste Voice Settings',
+          title: 'Paste Voice Settings',
+          iconHtml: ICONS.paste,
+          onClick: (idx, item) => {
+            const targetKey = (item && item.id) || keys[idx] || state.activeVoicePreset;
+            pasteVoicePresetSettingsFromClipboard(targetKey);
+          }
+        }
+      ],
+      onSelect: (idx, item) => {
+        const targetKey = (item && item.id) || keys[idx];
+        if (targetKey && targetKey !== state.activeVoicePreset) {
+          selectVoicePresetByKey(targetKey, { source: 'manual' });
+        }
+      },
+      onMenu: (idx, item) => {
+        const targetKey = (item && item.id) || keys[idx];
+        if (targetKey && targetKey !== state.activeVoicePreset) {
+          selectVoicePresetByKey(targetKey, { source: 'manual' });
+        }
+        setBottomPanel('audio');
+      },
+      onHoldActive: () => {
+        setBottomPanel('audio');
+      },
+      onClose: () => {
+        if (audioDockBtn) {
+          audioDockBtn.classList.toggle('is-active', state.activeBottomPanel === 'audio');
+        }
+        updateScrollBottomBtn();
+      }
+    };
+  }
+
+  function refreshVoicePickerIfOpen() {
+    if (!APP.spinner || typeof APP.spinner.isOpen !== 'function') return;
+    if (!APP.spinner.isOpen('voice') || APP.spinner.isDragging()) return;
+    APP.spinner.refresh(buildVoiceSpinnerConfig());
+  }
+
+  function openVoicePicker() {
+    if (state.micState !== 'idle' || !APP.spinner || typeof APP.spinner.open !== 'function') return;
+    if (isVoicePresetContextMenuOpen()) closeVoicePresetContextMenu();
+    if (state.openPopover) closePopover();
+    if (state.activeBottomPanel) setBottomPanel(null);
+    if (APP.drawer && APP.drawer.isOpen && APP.drawer.isOpen()) APP.drawer.close();
+    if (APP.history && APP.history.isOpen && APP.history.isOpen()) APP.history.close();
+    if (isEditableTarget(document.activeElement) && typeof document.activeElement.blur === 'function') {
+      document.activeElement.blur();
+    }
+
+    syncFloatingPanelsPosition();
+    const opened = APP.spinner.open(buildVoiceSpinnerConfig());
+    if (opened && audioDockBtn) {
+      audioDockBtn.classList.add('is-active');
+    }
+    updateScrollBottomBtn();
+  }
+
+  function toggleVoicePicker() {
+    if (state.micState !== 'idle') return;
+    if (isVoicePickerOpen()) closeVoicePicker();
+    else openVoicePicker();
+  }
+
+  function attachAudioDockGestures() {
+    if (!audioDockBtn || audioDockBtn._audioDockGesturesBound) return;
+    audioDockBtn._audioDockGesturesBound = true;
+
+    let holdTimer = null;
+    let activePtrId = null;
+    let startX = 0;
+    let startY = 0;
+    let suppressClickUntil = 0;
+
+    const clearHold = () => {
+      if (holdTimer) {
+        clearTimeout(holdTimer);
+        holdTimer = null;
+      }
+      activePtrId = null;
+    };
+
+    audioDockBtn.addEventListener('pointerdown', (e) => {
+      if (state.micState !== 'idle') return;
+      if (e.pointerType === 'mouse' && e.button !== 0) return;
+      clearHold();
+      activePtrId = e.pointerId;
+      startX = e.clientX;
+      startY = e.clientY;
+      holdTimer = setTimeout(() => {
+        holdTimer = null;
+        if (activePtrId === null || state.micState !== 'idle') return;
+        suppressClickUntil = Date.now() + 900;
+        clearHold();
+        clearWindowSelection();
+        try { if (navigator.vibrate) navigator.vibrate(10); } catch (_) {}
+        closeVoicePicker();
+        setBottomPanel('audio');
+      }, PERSONA_HOLD_MS);
+    }, { passive: true });
+
+    audioDockBtn.addEventListener('pointermove', (e) => {
+      if (activePtrId === null || e.pointerId !== activePtrId || !holdTimer) return;
+      if (Math.hypot(e.clientX - startX, e.clientY - startY) > 8) {
+        clearHold();
+      }
+    }, { passive: true });
+
+    audioDockBtn.addEventListener('pointerup', (e) => {
+      if (activePtrId !== null && e.pointerId !== activePtrId) return;
+      clearHold();
+    }, { passive: true });
+
+    audioDockBtn.addEventListener('pointercancel', (e) => {
+      if (activePtrId !== null && e.pointerId !== activePtrId) return;
+      clearHold();
+    }, { passive: true });
+
+    audioDockBtn.addEventListener('pointerleave', (e) => {
+      if (e.pointerType === 'mouse') clearHold();
+    }, { passive: true });
+
+    audioDockBtn.addEventListener('contextmenu', (e) => e.preventDefault());
+
+    audioDockBtn.addEventListener('click', (e) => {
+      if (state.micState !== 'idle') return;
+      if (Date.now() < suppressClickUntil) {
+        e.preventDefault();
+        e.stopPropagation();
+        return;
+      }
+      if (state.activeBottomPanel === 'audio') {
+        setBottomPanel(null);
+      } else {
+        toggleVoicePicker();
+      }
+    });
+  }
+
+  attachAudioDockGestures();
   attachPersonaDockGestures();
   dockScrim.addEventListener('click', () => setBottomPanel(null));
 
@@ -1411,7 +1768,7 @@
   function isAnyOverlayBlockingMicSwipe() {
     if (document.documentElement.classList.contains('pin-locked')) return true;
     if (state.micState !== 'idle' || state.micStarting) return true;
-    if (state.activeBottomPanel || state.openPopover || isPersonaPickerOpen()) return true;
+    if (state.activeBottomPanel || state.openPopover || isAnyPickerOpen()) return true;
     if (drawer && drawer.classList.contains('open')) return true;
     if (historyDrawerEl && historyDrawerEl.classList.contains('open')) return true;
     if (APP.modal && typeof APP.modal.isOpen === 'function' && APP.modal.isOpen()) return true;
@@ -2229,8 +2586,9 @@
     if (isVoicePresetContextMenuOpen()) {
       closeVoicePresetContextMenu();
     }
-    if (isPersonaPickerOpen()) {
+    if (isAnyPickerOpen()) {
       closePersonaPicker();
+      closeVoicePicker();
     }
 
     if (type === 'info' && state.openPopover === 'info' && state.openInfoMsgId === payload.id) {
@@ -3438,8 +3796,9 @@
         closeVoicePresetContextMenu();
       } else if (state.openPopover) {
         closePopover();
-      } else if (isPersonaPickerOpen()) {
+      } else if (isAnyPickerOpen()) {
         closePersonaPicker();
+        closeVoicePicker();
       } else if (APP.inspector && APP.inspector.isOpen && APP.inspector.isOpen()) {
         APP.inspector.close();
       } else if (state.activeBottomPanel) {
@@ -5910,6 +6269,7 @@
 
     syncTtsSamplingSlidersDisabledState();
     syncAudioDirtyBar();
+    refreshVoicePickerIfOpen();
 
     autoTtsBtn.classList.toggle('is-active', Boolean(state.autoTts));
     autoTtsBtn.setAttribute('aria-pressed', String(Boolean(state.autoTts)));
@@ -8232,6 +8592,7 @@
   });
   bus.on('mic:starting', () => {
     closePersonaPicker();
+    closeVoicePicker();
     closeVoicePresetContextMenu();
     closeConfirmDialog();
     if (APP.inspector && APP.inspector.isOpen && APP.inspector.isOpen()) {
@@ -8255,6 +8616,9 @@
     openPersonaPicker,
     closePersonaPicker,
     isPersonaPickerOpen,
+    openVoicePicker,
+    closeVoicePicker,
+    isVoicePickerOpen,
     setTier2Collapsed,
     isTier2Collapsed: () => tier2Collapsed,
     openPopover,
