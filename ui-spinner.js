@@ -273,7 +273,7 @@
       display: inline-flex;
       align-items: center;
       gap: 4px;
-      color: rgba(218, 220, 226, 0.74);
+      color: rgba(218, 220, 228, 0.74);
       pointer-events: none;
     }
 
@@ -525,6 +525,117 @@
       stroke-width: 1.8;
     }
 
+    .oled-spinner-left-actions {
+      --os-act-size: 42px;
+      position: absolute;
+      left: 55px;
+      bottom: calc(max(49px, calc(var(--safe-bottom) + 23px)) + 76px);
+      height: 50px;
+      z-index: 54;
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      opacity: 0;
+      visibility: hidden;
+      pointer-events: none;
+      transform: translate3d(0, 16px, 0);
+      transition:
+        opacity 0.16s ease,
+        transform 0.18s cubic-bezier(0.22, 1, 0.36, 1),
+        visibility 0s linear 0.18s;
+    }
+
+    .oled-spinner-left-actions.open {
+      opacity: 1;
+      visibility: visible;
+      transform: translate3d(0, 0, 0);
+      transition:
+        opacity 0.16s ease,
+        transform 0.18s cubic-bezier(0.22, 1, 0.36, 1),
+        visibility 0s linear 0s;
+    }
+
+    .oled-spinner-left-actions.is-empty {
+      display: none;
+    }
+
+    .oled-spinner-left-btn {
+      position: relative;
+      width: var(--os-act-size);
+      height: var(--os-act-size);
+      min-width: var(--os-act-size);
+      min-height: var(--os-act-size);
+      border-radius: 50%;
+      background-color: #16171b;
+      color: #d6d9e2;
+      box-shadow:
+        0 8px 24px rgba(0, 0, 0, 0.72),
+        0 2px 6px rgba(0, 0, 0, 0.45);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      pointer-events: auto;
+      cursor: pointer;
+      touch-action: manipulation;
+      -webkit-tap-highlight-color: transparent;
+      -webkit-touch-callout: none;
+      -webkit-user-select: none;
+      user-select: none;
+      transition: background-color 0.14s ease, color 0.14s ease, transform 0.1s ease, opacity 0.14s ease;
+    }
+
+    .oled-spinner-left-btn::after {
+      content: "";
+      position: absolute;
+      inset: 0;
+      border-radius: inherit;
+      padding: 1px;
+      pointer-events: none;
+      background: linear-gradient(
+        135deg,
+        rgba(255, 255, 255, 0.24) 0%,
+        rgba(255, 255, 255, 0.09) 24%,
+        rgba(255, 255, 255, 0.03) 50%,
+        rgba(255, 255, 255, 0.09) 76%,
+        rgba(255, 255, 255, 0.22) 100%
+      );
+      -webkit-mask:
+        linear-gradient(#fff 0 0) content-box,
+        linear-gradient(#fff 0 0);
+      -webkit-mask-composite: xor;
+      mask:
+        linear-gradient(#fff 0 0) content-box,
+        linear-gradient(#fff 0 0);
+      mask-composite: exclude;
+    }
+
+    .oled-spinner-left-btn svg {
+      width: 19px;
+      height: 19px;
+      flex-shrink: 0;
+      stroke: currentColor;
+      fill: none;
+      stroke-width: 1.85;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+      pointer-events: none;
+    }
+
+    .oled-spinner-left-btn:active:not(:disabled) {
+      background-color: #24262d;
+      color: #ffffff;
+      transform: scale(0.9);
+    }
+
+    .oled-spinner-left-btn:disabled {
+      opacity: 0.42;
+      pointer-events: none;
+    }
+
+    .oled-spinner-left-actions:not(.open) .oled-spinner-left-btn {
+      pointer-events: none !important;
+    }
+
     .os-center-name {
       max-width: calc(100% - 48px);
       font-family: var(--font-sans);
@@ -722,6 +833,10 @@
       .os-center-meta .os-ico-vendor + .os-ico-wave {
         margin-left: 7px;
       }
+      .oled-spinner-left-actions {
+        left: 36px;
+        gap: 12px;
+      }
     }
   `;
 
@@ -734,6 +849,7 @@
   let centerMenuSvgEl = null;
   let centerMenuDotEls = [];
   let fabClusterEl = null;
+  let leftActionsEl = null;
   let closeFabEl = null;
   let confirmFabEl = null;
   let confirmFabExpanded = false;
@@ -799,7 +915,7 @@
 
   function ensureDom() {
     ensureStyles();
-    if (panelEl && backdropEl && listEl && centerOledEl && centerRailEl && centerMenuBtnEl && fabClusterEl && closeFabEl && confirmFabEl) return true;
+    if (panelEl && backdropEl && listEl && centerOledEl && centerRailEl && centerMenuBtnEl && fabClusterEl && leftActionsEl && closeFabEl && confirmFabEl) return true;
     if (!appShell) return false;
 
     backdropEl = document.getElementById('oledSpinnerBackdrop');
@@ -857,6 +973,14 @@
         '</button>';
     }
 
+    leftActionsEl = document.getElementById('oledSpinnerLeftActions');
+    if (!leftActionsEl) {
+      leftActionsEl = document.createElement('div');
+      leftActionsEl.id = 'oledSpinnerLeftActions';
+      leftActionsEl.className = 'oled-spinner-left-actions is-empty';
+      leftActionsEl.setAttribute('aria-hidden', 'true');
+    }
+
     const popoverBackdropEl = document.getElementById('popoverBackdrop');
     if (!backdropEl.parentNode) {
       if (popoverBackdropEl && popoverBackdropEl.parentNode === appShell) {
@@ -879,6 +1003,13 @@
         appShell.appendChild(fabClusterEl);
       }
     }
+    if (!leftActionsEl.parentNode) {
+      if (popoverBackdropEl && popoverBackdropEl.parentNode === appShell) {
+        appShell.insertBefore(leftActionsEl, popoverBackdropEl);
+      } else {
+        appShell.appendChild(leftActionsEl);
+      }
+    }
 
     listEl = document.getElementById('oledSpinnerList');
     centerOledEl = document.getElementById('oledSpinnerCenterOled');
@@ -892,6 +1023,62 @@
     panelEl.style.setProperty('--panels-bottom', `${bottomOffsetPx}px`);
     bindInteractions();
     return Boolean(panelEl && listEl && centerOledEl && centerRailEl);
+  }
+
+  function renderLeftActions(actions) {
+    if (!leftActionsEl) return;
+    leftActionsEl.innerHTML = '';
+    const list = Array.isArray(actions) ? actions.filter((a) => a && typeof a === 'object') : [];
+    if (list.length === 0) {
+      leftActionsEl.classList.add('is-empty');
+      leftActionsEl.classList.remove('open');
+      leftActionsEl.setAttribute('aria-hidden', 'true');
+      return;
+    }
+
+    leftActionsEl.classList.remove('is-empty');
+    const frag = document.createDocumentFragment();
+    list.forEach((act, i) => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'oled-spinner-left-btn';
+      const actId = typeof act.id === 'string' && act.id ? act.id : String(i);
+      btn.id = `oledSpinnerLeftBtn-${actId}`;
+      btn.dataset.actionId = actId;
+      const label = typeof act.ariaLabel === 'string' && act.ariaLabel ? act.ariaLabel : (act.title || actId);
+      btn.setAttribute('aria-label', label);
+      if (typeof act.title === 'string' && act.title) {
+        btn.title = act.title;
+      }
+      if (act.disabled) {
+        btn.disabled = true;
+        btn.setAttribute('aria-disabled', 'true');
+      }
+      btn.innerHTML = typeof act.iconHtml === 'string' ? act.iconHtml : '';
+
+      btn.addEventListener('pointerdown', (e) => {
+        e.stopPropagation();
+      }, { passive: true });
+
+      btn.addEventListener('click', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        if (state.micState !== 'idle' || !isOpen() || btn.disabled) return;
+        const count = currentItems.length;
+        const idxCopy = count > 1 ? mod(Math.round(pos), count) : 0;
+        const itemCopy = currentItems[idxCopy];
+        suppressClickUntil = Date.now() + 450;
+        if (act.closeOnClick) {
+          close();
+        }
+        if (typeof act.onClick === 'function') {
+          act.onClick(idxCopy, itemCopy, btn);
+        }
+      });
+
+      frag.appendChild(btn);
+    });
+    leftActionsEl.appendChild(frag);
   }
 
   function isOpen(id) {
@@ -1979,6 +2166,8 @@
       centerMenuBtnEl.setAttribute('aria-label', config.menuAriaLabel || 'Settings');
     }
 
+    renderLeftActions(config.leftActions);
+
     const items = Array.isArray(config.items) ? config.items : [];
     const activeIdx = Math.max(0, Math.min(Math.max(0, items.length - 1), Number(config.activeIndex) || 0));
     const initialIdx = (typeof config.initialIndex === 'number' && Number.isFinite(config.initialIndex))
@@ -1995,6 +2184,10 @@
     if (fabClusterEl) {
       fabClusterEl.classList.add('open');
       fabClusterEl.setAttribute('aria-hidden', 'false');
+    }
+    if (leftActionsEl && !leftActionsEl.classList.contains('is-empty')) {
+      leftActionsEl.classList.add('open');
+      leftActionsEl.setAttribute('aria-hidden', 'false');
     }
 
     if (prevOnClose) {
@@ -2013,6 +2206,13 @@
       centerMenuBtnEl.classList.toggle('is-hidden', !hasMenu);
       if (activeConfig.menuAriaLabel) {
         centerMenuBtnEl.setAttribute('aria-label', activeConfig.menuAriaLabel);
+      }
+    }
+    if (Object.prototype.hasOwnProperty.call(configPatch, 'leftActions')) {
+      renderLeftActions(activeConfig.leftActions);
+      if (leftActionsEl && !leftActionsEl.classList.contains('is-empty')) {
+        leftActionsEl.classList.add('open');
+        leftActionsEl.setAttribute('aria-hidden', 'false');
       }
     }
     const items = Array.isArray(activeConfig.items) ? activeConfig.items : currentItems;
@@ -2059,6 +2259,10 @@
     if (fabClusterEl) {
       fabClusterEl.classList.remove('open');
       fabClusterEl.setAttribute('aria-hidden', 'true');
+    }
+    if (leftActionsEl) {
+      leftActionsEl.classList.remove('open');
+      leftActionsEl.setAttribute('aria-hidden', 'true');
     }
     if (backdropEl) {
       backdropEl.classList.remove('visible');

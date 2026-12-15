@@ -1058,6 +1058,9 @@
     return html;
   }
 
+  const PERSONA_CARD_IMPORT_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg>';
+  const PERSONA_CARD_EXPORT_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8"></path><polyline points="16 6 12 2 8 6"></polyline><line x1="12" y1="2" x2="12" y2="15"></line></svg>';
+
   function buildPersonaSpinnerConfig() {
     const list = Array.isArray(state.personas) ? state.personas : [];
     const activeIdx = Math.max(0, Math.min(Math.max(0, list.length - 1), Number(state.activePersonaIndex) || 0));
@@ -1079,6 +1082,27 @@
       menuAriaLabel: 'Persona Settings',
       items,
       activeIndex: activeIdx,
+      leftActions: [
+        {
+          id: 'import',
+          ariaLabel: 'Import Card / Doc',
+          title: 'Import Card / Doc',
+          iconHtml: PERSONA_CARD_IMPORT_SVG,
+          disabled: Boolean(personaCardBusy),
+          onClick: (idx) => {
+            openPersonaCardImportPicker(idx);
+          }
+        },
+        {
+          id: 'export',
+          ariaLabel: 'Export V2 JSON',
+          title: 'Export V2 JSON',
+          iconHtml: PERSONA_CARD_EXPORT_SVG,
+          onClick: (idx) => {
+            exportActivePersonaV2Json(idx);
+          }
+        }
+      ],
       onSelect: (idx) => {
         if (idx !== state.activePersonaIndex) {
           selectPersonaByIndex(idx, { source: 'manual' });
@@ -6316,21 +6340,42 @@
   }
 
   let personaCardBusy = false;
+  let pendingPersonaImportIdx = null;
 
-  async function handlePersonaCardFilePicked(file) {
+  function openPersonaCardImportPicker(targetIdx = null) {
+    if (state.micState !== 'idle' || personaCardBusy) return;
+    ensurePersonaPanelBindings();
+    const cardFileInput = document.getElementById('personaCardFileInput');
+    if (!cardFileInput) return;
+    pendingPersonaImportIdx = Number.isInteger(targetIdx) ? targetIdx : null;
+    cardFileInput.value = '';
+    cardFileInput.click();
+  }
+
+  async function handlePersonaCardFilePicked(file, targetIdx = null) {
     if (!file || state.micState !== 'idle' || personaCardBusy) return;
     if (!APP.lore || typeof APP.lore.parseImportFile !== 'function') {
       showToast('Card importer unavailable');
       return;
     }
 
+    const list = Array.isArray(state.personas) ? state.personas : [];
+    if (Number.isInteger(targetIdx) && targetIdx >= 0 && targetIdx < list.length && targetIdx !== state.activePersonaIndex) {
+      selectPersonaByIndex(targetIdx, { source: 'manual' });
+    }
+
     personaCardBusy = true;
     const importBtn = document.getElementById('personaCardImportBtn');
+    const spinnerImportBtn = document.getElementById('oledSpinnerLeftBtn-import');
     const prevSpanText = importBtn && importBtn.querySelector('span') ? importBtn.querySelector('span').textContent : '';
     if (importBtn) {
       importBtn.disabled = true;
       const sp = importBtn.querySelector('span');
       if (sp) sp.textContent = 'Importing…';
+    }
+    if (spinnerImportBtn) {
+      spinnerImportBtn.disabled = true;
+      spinnerImportBtn.setAttribute('aria-disabled', 'true');
     }
 
     try {
@@ -6402,21 +6447,32 @@
         const sp = importBtn.querySelector('span');
         if (sp && prevSpanText) sp.textContent = prevSpanText;
       }
+      if (spinnerImportBtn) {
+        spinnerImportBtn.disabled = false;
+        spinnerImportBtn.removeAttribute('aria-disabled');
+      }
     }
   }
 
-  async function exportActivePersonaV2Json() {
+  async function exportActivePersonaV2Json(targetIdx = null) {
     if (state.micState !== 'idle') return;
     if (!APP.lore || typeof APP.lore.exportPersonaAsV2Json !== 'function') return;
 
-    const pid = getActivePersonaId();
-    const tree = typeof APP.lore.loadTree === 'function' ? await APP.lore.loadTree(pid) : getActiveLoreTreeSync();
-    const v2 = APP.lore.exportPersonaAsV2Json(state.personaDraft, tree);
+    const list = Array.isArray(state.personas) ? state.personas : [];
+    const useIndexed = Number.isInteger(targetIdx) && targetIdx >= 0 && targetIdx < list.length && targetIdx !== state.activePersonaIndex;
+    const targetPersona = useIndexed ? list[targetIdx] : state.personaDraft;
+    const pid = useIndexed
+      ? ((targetPersona && typeof targetPersona.id === 'string') ? targetPersona.id.trim() : '')
+      : getActivePersonaId();
+    const tree = (pid && typeof APP.lore.loadTree === 'function')
+      ? await APP.lore.loadTree(pid)
+      : (useIndexed ? { version: 1, personaId: pid, updatedAt: 0, nodes: [] } : getActiveLoreTreeSync());
+    const v2 = APP.lore.exportPersonaAsV2Json(targetPersona, tree);
     if (!v2) return;
 
     const jsonStr = JSON.stringify(v2, null, 2);
     const slug = (typeof APP.lore.slugifyId === 'function'
-      ? APP.lore.slugifyId(state.personaDraft && state.personaDraft.name, 'persona')
+      ? APP.lore.slugifyId(targetPersona && targetPersona.name, 'persona')
       : 'persona');
     const filename = `${slug}-card-v2.json`;
     const blob = new Blob([jsonStr], { type: 'application/json' });
@@ -7186,14 +7242,14 @@
     const cardExportBtn = document.getElementById('personaCardExportBtn');
     if (cardImportBtn && cardFileInput) {
       cardImportBtn.addEventListener('click', () => {
-        if (state.micState !== 'idle' || personaCardBusy) return;
-        cardFileInput.value = '';
-        cardFileInput.click();
+        openPersonaCardImportPicker(null);
       });
       cardFileInput.addEventListener('change', () => {
         const f = cardFileInput.files && cardFileInput.files[0];
+        const targetIdx = pendingPersonaImportIdx;
+        pendingPersonaImportIdx = null;
         cardFileInput.value = '';
-        if (f) handlePersonaCardFilePicked(f);
+        if (f) handlePersonaCardFilePicked(f, targetIdx);
       });
     }
     if (cardExportBtn) {
