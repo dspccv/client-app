@@ -1017,10 +1017,10 @@
   }
 
   /* =========================================================================
-     1A. OLED CENTER-STAGE PERSONA PICKER ADAPTER (delegates to APP.spinner)
-     - Short tap on #personaDockBtn -> Frameless OLED Persona Picker via APP.spinner
+     1A. OLED MINIMALIST PERSONA LIST PICKER ADAPTER (delegates to APP.spinner)
+     - Short tap on #personaDockBtn -> Minimalist OLED Persona List via APP.spinner
      - Press-and-hold on #personaDockBtn -> Full-screen #personaPanel
-     - Press-and-hold on CENTERED ACTIVE persona inside Picker -> #personaPanel
+     - Tap 3-dot button or press-and-hold any row -> #personaPanel
      ========================================================================= */
   const PERSONA_HOLD_MS = 420;
 
@@ -1057,18 +1057,42 @@
     let html = '';
     if (explicitModelId) {
       html +=
-        `<span class="os-ico os-ico-persona" aria-hidden="true">${ICONS.personaSmall}</span>` +
-        `<span class="os-ico os-ico-vendor" aria-hidden="true">${getLlmVendorIcon(explicitModelId)}</span>`;
+        '<span class="os-ico-pair">' +
+          `<span class="os-ico os-ico-persona" aria-hidden="true">${ICONS.personaSmall}</span>` +
+          `<span class="os-ico os-ico-vendor" aria-hidden="true">${getLlmVendorIcon(explicitModelId)}</span>` +
+        '</span>';
     }
     if (linkedEntry && linkedEntry.preset) {
       const vp = linkedEntry.preset;
       const effectiveTtsId = inferPresetTtsId(vp, state.ttsId);
       const ttsSvg = getTtsVendorIcon(effectiveTtsId);
       html +=
-        `<span class="os-ico os-ico-wave" aria-hidden="true">${ICONS.voiceWaveSmall}</span>` +
-        `<span class="os-ico os-ico-vendor" aria-hidden="true">${ttsSvg}</span>`;
+        '<span class="os-ico-pair">' +
+          `<span class="os-ico os-ico-wave" aria-hidden="true">${ICONS.voiceWaveSmall}</span>` +
+          `<span class="os-ico os-ico-vendor" aria-hidden="true">${ttsSvg}</span>` +
+        '</span>';
     }
     return html;
+  }
+
+  function buildPersonaPickerSubHtml(p) {
+    if (!p || typeof p !== 'object') return '';
+    const parts = [];
+    const explicitModelId = getPersonaLockedModelId(p);
+    if (explicitModelId) {
+      const epCfg = getPersonaEndpointConfig(p);
+      const modelLbl = getModelDisplayLabel(explicitModelId, epCfg);
+      if (modelLbl && modelLbl !== 'None') parts.push(modelLbl);
+    }
+    const linkedEntry = (typeof p.linkedVoice === 'string' && p.linkedVoice.trim())
+      ? findVoicePresetEntry(p.linkedVoice.trim())
+      : null;
+    if (linkedEntry) {
+      const vName = getPresetDisplayName(linkedEntry.key);
+      if (vName) parts.push(vName);
+    }
+    if (parts.length === 0) return '';
+    return `<span class="os-row-sub-text">${escapeHtml(parts.join(' · '))}</span>`;
   }
 
   const PERSONA_CARD_IMPORT_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg>';
@@ -1078,18 +1102,21 @@
     const list = Array.isArray(state.personas) ? state.personas : [];
     const activeIdx = Math.max(0, Math.min(Math.max(0, list.length - 1), Number(state.activePersonaIndex) || 0));
     const items = list.map((p, idx) => {
-      const metaHtml = buildPersonaPickerMetaHtml(p);
+      const avatarUrl = (p && p.avatar && typeof p.avatar.dataUrl === 'string') ? p.avatar.dataUrl : '';
       return {
         id: (p && p.id) || String(idx),
         label: getPersonaDisplayName(idx),
         isSelected: idx === activeIdx,
-        slotMetaHtml: metaHtml,
-        centerMetaHtml: metaHtml
+        showAvatar: true,
+        avatarUrl,
+        subHtml: buildPersonaPickerSubHtml(p),
+        metaHtml: buildPersonaPickerMetaHtml(p)
       };
     });
 
     return {
       id: 'persona',
+      title: 'Personas',
       ariaLabel: 'Select Persona',
       listAriaLabel: 'Personas',
       menuAriaLabel: 'Persona Settings',
@@ -1246,11 +1273,11 @@
   }
 
   /* =========================================================================
-     1A-2. OLED CENTER-STAGE VOICE PICKER ADAPTER (delegates to APP.spinner)
-     - Short tap on #audioDockBtn -> Frameless OLED Voice Picker via APP.spinner
+     1A-2. OLED MINIMALIST VOICE LIST PICKER ADAPTER (delegates to APP.spinner)
+     - Short tap on #audioDockBtn -> Minimalist OLED Voice List via APP.spinner
      - Press-and-hold on #audioDockBtn -> Full-screen #audioPanel
-     - Press-and-hold on CENTERED ACTIVE voice or 3-dot button -> #audioPanel
-     - Left action buttons: Copy & Paste voice settings via clipboard
+     - Tap 3-dot button or press-and-hold any row -> #audioPanel
+     - Header action buttons: Copy & Paste voice settings via clipboard
      ========================================================================= */
   const VOICE_CLIPBOARD_MARKER = 'bossbucket_voice_preset_v1';
 
@@ -1406,41 +1433,21 @@
     return { text: `${pName}${extra}`, avatarUrl };
   }
 
-  const VOICE_SELECTOR_LINK_MAX_LINES = 4;
-
-  function buildVoicePickerSlotMetaHtml(voiceKey, vp) {
-    const linked = getPersonasLinkedToVoice(voiceKey);
-    let html = '';
-    if (linked && linked.length > 0) {
-      html += `<span class="os-ico os-ico-link-pill" aria-hidden="true">${ICONS.linkChain}</span>`;
-    }
-    const effectiveTtsId = inferPresetTtsId(vp, state.ttsId);
-    const ttsSvg = getTtsVendorIcon(effectiveTtsId);
-    if (ttsSvg) {
-      html += `<span class="os-ico os-ico-vendor" aria-hidden="true">${ttsSvg}</span>`;
-    }
-    return html;
-  }
-
-  function buildVoicePickerCenterLinkHtml(voiceKey) {
+  function buildVoicePickerSubHtml(voiceKey) {
     const linked = getPersonasLinkedToVoice(voiceKey);
     if (!linked || linked.length === 0) return '';
-    const hasOverflow = linked.length > VOICE_SELECTOR_LINK_MAX_LINES;
-    const shownCount = hasOverflow ? (VOICE_SELECTOR_LINK_MAX_LINES - 1) : linked.length;
-    let namesHtml = '';
-    for (let i = 0; i < shownCount; i++) {
-      const pName = getPersonaDisplayName(linked[i].index);
-      namesHtml += `<span class="os-vlink-item">${escapeHtml(pName)}</span>`;
-    }
-    if (hasOverflow) {
-      namesHtml += '<span class="os-vlink-more">...</span>';
-    }
+    const names = linked.map((entry) => getPersonaDisplayName(entry.index));
     return (
-      '<span class="os-voice-link-card" aria-hidden="true">' +
-        `<span class="os-vlink-head">${ICONS.linkChain}<span>Linked to:</span></span>` +
-        `<span class="os-vlink-list">${namesHtml}</span>` +
-      '</span>'
+      `<span class="os-row-sub-ico" aria-hidden="true">${ICONS.linkChain}</span>` +
+      `<span class="os-row-sub-text">Linked to: ${escapeHtml(names.join(', '))}</span>`
     );
+  }
+
+  function buildVoicePickerMetaHtml(vp) {
+    const effectiveTtsId = inferPresetTtsId(vp, state.ttsId);
+    const ttsSvg = getTtsVendorIcon(effectiveTtsId);
+    if (!ttsSvg) return '';
+    return `<span class="os-ico os-ico-vendor" aria-hidden="true">${ttsSvg}</span>`;
   }
 
   function buildVoiceSpinnerConfig() {
@@ -1451,24 +1458,21 @@
     const activeIdx = Math.max(0, keys.indexOf(activeKey));
     const items = keys.map((key) => {
       const vp = presets[key];
-      const effectiveTtsId = inferPresetTtsId(vp, state.ttsId);
-      const ttsSvg = getTtsVendorIcon(effectiveTtsId) || '';
       return {
         id: key,
         label: getPresetDisplayName(key),
         isSelected: key === activeKey,
-        slotMetaHtml: buildVoicePickerSlotMetaHtml(key, vp),
-        centerTitleBadgeHtml: ttsSvg,
-        centerMetaHtml: buildVoicePickerCenterLinkHtml(key)
+        subHtml: buildVoicePickerSubHtml(key),
+        metaHtml: buildVoicePickerMetaHtml(vp)
       };
     });
 
     return {
       id: 'voice',
+      title: 'Voices',
       ariaLabel: 'Select Voice',
       listAriaLabel: 'Voices',
       menuAriaLabel: 'Voice Settings',
-      centerMetaAlign: 'middle',
       items,
       activeIndex: activeIdx,
       leftActions: [
