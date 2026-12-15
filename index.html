@@ -5252,6 +5252,13 @@
     #historyDrawer {
       /* Raise history cross by half diameter (+25px) so bottom Color satellite clears safe area */
       --voice-close-bottom: calc(max(49px, calc(var(--safe-bottom) + 23px)) + 76px + (var(--voice-close-size) / 2));
+      background-color: #0a0b0e;
+      background-image: linear-gradient(
+        180deg,
+        rgba(210, 222, 255, 0.015) 0%,
+        rgba(210, 222, 255, 0.004) 28%,
+        rgba(0, 0, 0, 0.08) 100%
+      );
     }
 
     .history-sheet-body {
@@ -5263,13 +5270,7 @@
       display: flex;
       flex-direction: column;
       overflow: hidden;
-      background-color: #0a0b0e;
-      background-image: linear-gradient(
-        180deg,
-        rgba(210, 222, 255, 0.015) 0%,
-        rgba(210, 222, 255, 0.004) 28%,
-        rgba(0, 0, 0, 0.08) 100%
-      );
+      background: transparent;
     }
 
     #historyPanelScroll {
@@ -5413,12 +5414,13 @@
       z-index: 4;
       flex-shrink: 0;
       width: 100%;
-      background-color: var(--bg);
+      background: transparent;
       display: flex;
       flex-direction: column;
     }
 
     .history-panel-title-row {
+      background-color: transparent;
       padding-bottom: 6px;
     }
 
@@ -5817,7 +5819,7 @@
     }
 
     .chat-item.selected:not(.is-folder):not(.has-color) .chat-item-meta {
-      color: rgba(190, 194, 208, 0.88);
+      color: rgba(190, 194, 208, 0.7);
     }
 
     .chat-item.has-color,
@@ -5840,7 +5842,7 @@
 
     .chat-item.has-color .chat-item-meta,
     .chat-item.has-color.selected .chat-item-meta {
-      color: rgba(24, 26, 31, 0.62);
+      color: rgba(24, 26, 31, 0.54);
     }
 
     .chat-item.has-color .chat-pin-indicator {
@@ -5874,7 +5876,7 @@
 
     .chat-item.has-color.is-dark-color .chat-item-meta,
     .chat-item.has-color.is-dark-color.selected .chat-item-meta {
-      color: rgba(211, 213, 217, 0.62);
+      color: rgba(211, 213, 217, 0.52);
     }
 
     .chat-item.has-color.is-dark-color .chat-pin-indicator {
@@ -6353,7 +6355,7 @@
     }
 
     .dnd-drag-ghost .chat-item:not(.has-color):not(.is-hidden) .chat-item-meta {
-      color: rgba(190, 194, 208, 0.88);
+      color: rgba(190, 194, 208, 0.7);
     }
 
     .dnd-drag-ghost.is-settling .dnd-drag-ghost-card {
@@ -6447,7 +6449,7 @@
       font-size: 12.5px;
       line-height: 1.28;
       font-weight: 450;
-      color: rgba(154, 158, 174, 0.8);
+      color: rgba(154, 158, 174, 0.62);
       white-space: nowrap;
       overflow: hidden;
       text-overflow: ellipsis;
