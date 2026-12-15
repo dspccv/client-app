@@ -2,13 +2,14 @@
   'use strict';
 
   const { state, dom, core, bus } = APP;
-  const { appShell } = dom;
+  const { appShell, measureCtx } = dom;
   const { escapeHtml, clearWindowSelection } = core;
 
   /* =========================================================================
      OLED MINIMALIST POPUP LIST PICKER (REUSABLE: PERSONA, VOICE, ETC.)
-     - Self-contained CSS + DOM + native iOS scroll sheet (zero border/outline)
+     - Self-contained CSS + DOM + native iOS scroll sheet (pure black OLED, zero border/outline)
      - Drop-in APP.spinner API compatible with existing adapters & lifecycle hooks
+     - Supports dynamic width-aware subList overflow ("Name and N more") with clean icon breathing room
      - Exports: APP.spinner
      ========================================================================= */
   const HOLD_MS = 420;
@@ -30,13 +31,13 @@
   const PICKER_CSS = `
     /* ==========================================================================
        OLED MINIMALIST POPUP LIST PICKER (Self-contained in ui-spinner.js)
-       Zero borders & zero outlines — Liquid Glass specular hairlines & shadows
+       Zero borders & zero outlines — pure black OLED panel with subtle 15% sheen
        ========================================================================== */
     .oled-spinner-backdrop {
       position: absolute;
       inset: 0;
       z-index: 52;
-      background: rgba(0, 0, 0, 0.52);
+      background: rgba(0, 0, 0, 0.56);
       backdrop-filter: blur(12px);
       -webkit-backdrop-filter: blur(12px);
       opacity: 0;
@@ -58,27 +59,25 @@
       left: 14px;
       right: 14px;
       bottom: calc(var(--panels-bottom) + 8px);
-      max-width: 400px;
+      max-width: 404px;
       margin: 0 auto;
-      max-height: min(472px, calc(100dvh - var(--safe-top) - var(--panels-bottom) - 22px));
+      max-height: min(520px, calc(100dvh - var(--safe-top) - var(--panels-bottom) - 20px));
       z-index: 54;
       isolation: isolate;
       display: flex;
       flex-direction: column;
       border-radius: 24px;
-      background-color: rgba(16, 17, 20, 0.94);
+      background-color: #000000;
       background-image: linear-gradient(
         180deg,
-        rgba(255, 255, 255, 0.042) 0%,
-        rgba(255, 255, 255, 0.012) 28%,
-        rgba(0, 0, 0, 0.12) 100%
+        rgba(255, 255, 255, 0.008) 0%,
+        rgba(255, 255, 255, 0.002) 26%,
+        rgba(0, 0, 0, 0) 100%
       );
-      backdrop-filter: blur(28px);
-      -webkit-backdrop-filter: blur(28px);
       box-shadow:
-        0 24px 60px rgba(0, 0, 0, 0.84),
-        0 6px 18px rgba(0, 0, 0, 0.52),
-        inset 0 0.5px 0 rgba(255, 255, 255, 0.08);
+        0 24px 60px rgba(0, 0, 0, 0.9),
+        0 6px 20px rgba(0, 0, 0, 0.65),
+        inset 0 0.5px 0 rgba(255, 255, 255, 0.015);
       overflow: hidden;
       opacity: 0;
       visibility: hidden;
@@ -105,11 +104,11 @@
       z-index: 4;
       background: linear-gradient(
         145deg,
-        rgba(255, 255, 255, 0.22) 0%,
-        rgba(255, 255, 255, 0.08) 26%,
-        rgba(255, 255, 255, 0.035) 54%,
-        rgba(255, 255, 255, 0.08) 80%,
-        rgba(255, 255, 255, 0.18) 100%
+        rgba(255, 255, 255, 0.036) 0%,
+        rgba(255, 255, 255, 0.014) 28%,
+        rgba(255, 255, 255, 0.006) 54%,
+        rgba(255, 255, 255, 0.014) 80%,
+        rgba(255, 255, 255, 0.028) 100%
       );
       -webkit-mask:
         linear-gradient(#fff 0 0) content-box,
@@ -146,7 +145,7 @@
       align-items: center;
       justify-content: space-between;
       gap: 10px;
-      padding: 13px 12px 10px 18px;
+      padding: 14px 12px 11px 18px;
     }
 
     .os-sheet-header::after {
@@ -160,8 +159,8 @@
       background: linear-gradient(
         90deg,
         rgba(255, 255, 255, 0) 0%,
-        rgba(255, 255, 255, 0.075) 14%,
-        rgba(255, 255, 255, 0.075) 86%,
+        rgba(255, 255, 255, 0.055) 14%,
+        rgba(255, 255, 255, 0.055) 86%,
         rgba(255, 255, 255, 0) 100%
       );
     }
@@ -175,7 +174,7 @@
 
     .os-sheet-title {
       font-family: var(--font-sans);
-      font-size: 14px;
+      font-size: 14.5px;
       font-weight: 600;
       letter-spacing: -0.01em;
       color: rgba(238, 240, 246, 0.92);
@@ -186,9 +185,9 @@
 
     .os-sheet-count {
       font-family: var(--font-sans);
-      font-size: 12px;
+      font-size: 12.5px;
       font-weight: 500;
-      color: rgba(154, 158, 172, 0.68);
+      color: rgba(154, 158, 172, 0.66);
       font-variant-numeric: tabular-nums;
     }
 
@@ -212,12 +211,12 @@
     .oled-spinner-left-btn,
     .os-sheet-close-btn {
       position: relative;
-      width: 32px;
-      height: 32px;
-      min-width: 32px;
-      min-height: 32px;
+      width: 33px;
+      height: 33px;
+      min-width: 33px;
+      min-height: 33px;
       border-radius: 50%;
-      background-color: rgba(255, 255, 255, 0.065);
+      background-color: rgba(255, 255, 255, 0.055);
       color: rgba(214, 218, 228, 0.84);
       display: inline-flex;
       align-items: center;
@@ -230,8 +229,8 @@
 
     .oled-spinner-left-btn svg,
     .os-sheet-close-btn svg {
-      width: 15.5px;
-      height: 15.5px;
+      width: 16px;
+      height: 16px;
       stroke: currentColor;
       fill: none;
       stroke-width: 1.9;
@@ -242,7 +241,7 @@
 
     .oled-spinner-left-btn:active:not(:disabled),
     .os-sheet-close-btn:active {
-      background-color: rgba(255, 255, 255, 0.15);
+      background-color: rgba(255, 255, 255, 0.14);
       color: #ffffff;
       transform: scale(0.9);
     }
@@ -261,10 +260,10 @@
       overflow-x: hidden;
       -webkit-overflow-scrolling: touch;
       overscroll-behavior: contain;
-      padding: 6px 8px 9px;
+      padding: 7px 8px 10px;
       display: flex;
       flex-direction: column;
-      gap: 3px;
+      gap: 4px;
       scrollbar-width: none;
     }
 
@@ -275,8 +274,8 @@
     .os-row {
       position: relative;
       width: 100%;
-      min-height: 52px;
-      border-radius: 15px;
+      min-height: 62px;
+      border-radius: 16px;
       display: flex;
       align-items: center;
       gap: 4px;
@@ -286,10 +285,10 @@
     }
 
     .os-row.is-selected {
-      background-color: rgba(255, 255, 255, 0.085);
+      background-color: rgba(255, 255, 255, 0.068);
       box-shadow:
-        0 2px 10px rgba(0, 0, 0, 0.34),
-        inset 0 0.5px 0 rgba(255, 255, 255, 0.07);
+        0 2px 10px rgba(0, 0, 0, 0.44),
+        inset 0 0.5px 0 rgba(255, 255, 255, 0.015);
     }
 
     .os-row.is-selected::after {
@@ -301,10 +300,10 @@
       pointer-events: none;
       background: linear-gradient(
         135deg,
-        rgba(255, 255, 255, 0.22) 0%,
-        rgba(255, 255, 255, 0.08) 32%,
-        rgba(255, 255, 255, 0.04) 68%,
-        rgba(255, 255, 255, 0.14) 100%
+        rgba(255, 255, 255, 0.04) 0%,
+        rgba(255, 255, 255, 0.015) 36%,
+        rgba(255, 255, 255, 0.008) 68%,
+        rgba(255, 255, 255, 0.026) 100%
       );
       -webkit-mask:
         linear-gradient(#fff 0 0) content-box,
@@ -318,19 +317,19 @@
 
     .os-row.is-hold-priming {
       transform: scale(0.975);
-      background-color: rgba(255, 255, 255, 0.11);
+      background-color: rgba(255, 255, 255, 0.1);
     }
 
     .os-row-select {
       flex: 1 1 auto;
       min-width: 0;
-      min-height: 52px;
-      padding: 8px 6px 8px 12px;
-      border-radius: 15px;
+      min-height: 62px;
+      padding: 10px 8px 10px 13px;
+      border-radius: 16px;
       background: transparent;
       display: flex;
       align-items: center;
-      gap: 10px;
+      gap: 12px;
       text-align: left;
       cursor: pointer;
       touch-action: manipulation;
@@ -339,37 +338,37 @@
     }
 
     .os-row:not(.is-selected) .os-row-select:active {
-      background-color: rgba(255, 255, 255, 0.055);
+      background-color: rgba(255, 255, 255, 0.045);
     }
 
     .os-row-select.no-menu-pad {
-      padding-right: 12px;
+      padding-right: 13px;
     }
 
     .os-row-avatar {
       position: relative;
-      width: 34px;
-      height: 34px;
-      min-width: 34px;
+      width: 40px;
+      height: 40px;
+      min-width: 40px;
       border-radius: 50%;
       overflow: hidden;
-      background-color: rgba(255, 255, 255, 0.07);
-      color: rgba(206, 210, 222, 0.78);
+      background-color: rgba(255, 255, 255, 0.065);
+      color: rgba(206, 210, 222, 0.8);
       display: inline-flex;
       align-items: center;
       justify-content: center;
       flex-shrink: 0;
       font-family: var(--font-sans);
-      font-size: 13.5px;
+      font-size: 15px;
       font-weight: 600;
       letter-spacing: -0.01em;
-      box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.09);
+      box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.07);
     }
 
     .os-row.is-selected .os-row-avatar {
-      background-color: rgba(255, 255, 255, 0.12);
+      background-color: rgba(255, 255, 255, 0.11);
       color: #ffffff;
-      box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.22);
+      box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.16);
     }
 
     .os-row-avatar img {
@@ -386,22 +385,23 @@
       display: flex;
       flex-direction: column;
       justify-content: center;
-      gap: 2px;
+      gap: 3px;
+      padding-right: 6px;
     }
 
     .os-row-title-line {
       display: flex;
       align-items: center;
-      gap: 6px;
+      gap: 7px;
       min-width: 0;
     }
 
     .os-row-active-dot {
-      width: 6px;
-      height: 6px;
+      width: 6.5px;
+      height: 6.5px;
       border-radius: 50%;
       background-color: #ffffff;
-      box-shadow: 0 0 8px rgba(255, 255, 255, 0.65);
+      box-shadow: 0 0 8px rgba(255, 255, 255, 0.6);
       flex-shrink: 0;
       display: none;
     }
@@ -414,11 +414,11 @@
       flex: 0 1 auto;
       min-width: 0;
       font-family: var(--font-sans);
-      font-size: 15.5px;
+      font-size: 17px;
       font-weight: 480;
       line-height: 1.24;
-      letter-spacing: -0.014em;
-      color: rgba(220, 224, 234, 0.88);
+      letter-spacing: -0.015em;
+      color: rgba(224, 228, 238, 0.9);
       white-space: nowrap;
       overflow: hidden;
       text-overflow: ellipsis;
@@ -432,13 +432,13 @@
     .os-row-sub {
       display: flex;
       align-items: center;
-      gap: 4px;
+      gap: 4.5px;
       min-width: 0;
       font-family: var(--font-sans);
-      font-size: 11.5px;
+      font-size: 12.5px;
       font-weight: 450;
       line-height: 1.28;
-      color: rgba(154, 158, 174, 0.78);
+      color: rgba(154, 158, 174, 0.8);
     }
 
     .os-row-sub:empty {
@@ -446,30 +446,37 @@
     }
 
     .os-row.is-selected .os-row-sub {
-      color: rgba(188, 192, 206, 0.86);
+      color: rgba(190, 194, 208, 0.88);
     }
 
     .os-row-sub-ico {
-      width: 11.5px;
-      height: 11.5px;
+      width: 12.5px;
+      height: 12.5px;
       display: inline-flex;
       align-items: center;
       justify-content: center;
       flex-shrink: 0;
-      opacity: 0.85;
+      opacity: 0.86;
     }
 
     .os-row-sub-ico svg {
-      width: 11.5px;
-      height: 11.5px;
+      width: 12.5px;
+      height: 12.5px;
       display: block;
     }
 
     .os-row-sub-text {
+      flex: 0 1 auto;
       min-width: 0;
       overflow: hidden;
       text-overflow: ellipsis;
       white-space: nowrap;
+    }
+
+    .os-row-sub-more {
+      flex: 0 0 auto;
+      white-space: nowrap;
+      color: rgba(176, 180, 196, 0.86);
     }
 
     .os-row-meta {
@@ -477,9 +484,9 @@
       display: inline-flex;
       align-items: center;
       justify-content: flex-end;
-      gap: 6px;
+      gap: 7px;
       line-height: 0;
-      color: rgba(164, 168, 182, 0.72);
+      color: rgba(214, 218, 228, 0.82);
       pointer-events: none;
       margin-left: 4px;
     }
@@ -489,7 +496,7 @@
     }
 
     .os-row.is-selected .os-row-meta {
-      color: rgba(240, 242, 248, 0.9);
+      color: rgba(246, 248, 252, 0.96);
     }
 
     /* Shared vendor & indicator icon helpers */
@@ -507,48 +514,59 @@
 
     .os-row-meta .os-ico-persona,
     .os-row-meta .os-ico-wave {
-      width: 16px;
-      height: 16px;
+      width: 18px;
+      height: 18px;
       border-radius: 50%;
-      box-shadow: inset 0 0 0 1.05px currentColor;
-      opacity: 0.72;
+      box-shadow: inset 0 0 0 1.1px currentColor;
+      color: rgba(164, 168, 182, 0.72);
+    }
+
+    .os-row.is-selected .os-row-meta .os-ico-persona,
+    .os-row.is-selected .os-row-meta .os-ico-wave {
+      color: rgba(210, 214, 226, 0.86);
     }
 
     .os-row-meta .os-ico-persona svg {
-      width: 11px;
-      height: 11px;
+      width: 12px;
+      height: 12px;
     }
 
     .os-row-meta .os-ico-wave svg {
-      width: 11.5px;
-      height: 11.5px;
+      width: 12.5px;
+      height: 12.5px;
     }
 
     .os-row-meta .os-ico-pair {
       display: inline-flex;
       align-items: center;
-      gap: 3.5px;
+      gap: 4.5px;
     }
 
     .os-row-meta .os-ico-vendor {
-      width: 21px;
-      height: 21px;
+      width: 26px;
+      height: 26px;
       color: inherit;
     }
 
     .os-row-meta .os-ico-vendor svg {
-      width: 21px;
-      height: 21px;
+      width: 26px;
+      height: 26px;
+    }
+
+    .oled-spinner-panel[data-picker-id="persona"] .os-row-meta .os-ico-vendor,
+    .oled-spinner-panel[data-picker-id="persona"] .os-row-meta .os-ico-vendor svg {
+      width: 28px;
+      height: 28px;
     }
 
     .os-row-menu-btn {
       flex: 0 0 auto;
-      width: 32px;
-      height: 36px;
-      border-radius: 11px;
+      width: 34px;
+      height: 40px;
+      border-radius: 12px;
       padding: 0;
       background: transparent;
-      color: rgba(166, 170, 184, 0.68);
+      color: rgba(166, 170, 184, 0.66);
       display: inline-flex;
       align-items: center;
       justify-content: center;
@@ -559,12 +577,12 @@
     }
 
     .os-row.is-selected .os-row-menu-btn {
-      color: rgba(214, 218, 228, 0.86);
+      color: rgba(214, 218, 228, 0.88);
     }
 
     .os-row-menu-btn svg {
-      width: 17px;
-      height: 17px;
+      width: 18px;
+      height: 18px;
       display: block;
       fill: currentColor;
       stroke: none;
@@ -572,16 +590,16 @@
     }
 
     .os-row-menu-btn:active {
-      background-color: rgba(255, 255, 255, 0.11);
+      background-color: rgba(255, 255, 255, 0.1);
       color: #ffffff;
       transform: scale(0.9);
     }
 
     .os-empty-state {
-      padding: 24px 16px;
+      padding: 26px 16px;
       text-align: center;
       font-family: var(--font-sans);
-      font-size: 13.5px;
+      font-size: 14px;
       color: rgba(156, 160, 174, 0.72);
     }
 
@@ -592,19 +610,32 @@
         border-radius: 22px;
       }
       .os-sheet-header {
-        padding: 12px 10px 9px 15px;
+        padding: 13px 10px 10px 15px;
       }
       .os-row-select {
-        padding: 7px 4px 7px 10px;
-        gap: 9px;
+        padding: 9px 6px 9px 11px;
+        gap: 10px;
+      }
+      .os-row-avatar {
+        width: 38px;
+        height: 38px;
+        min-width: 38px;
       }
       .os-row-title {
-        font-size: 15px;
+        font-size: 16px;
+      }
+      .os-row-sub {
+        font-size: 12px;
       }
       .os-row-meta .os-ico-vendor,
       .os-row-meta .os-ico-vendor svg {
-        width: 20px;
-        height: 20px;
+        width: 24px;
+        height: 24px;
+      }
+      .oled-spinner-panel[data-picker-id="persona"] .os-row-meta .os-ico-vendor,
+      .oled-spinner-panel[data-picker-id="persona"] .os-row-meta .os-ico-vendor svg {
+        width: 26px;
+        height: 26px;
       }
     }
   `;
@@ -624,8 +655,20 @@
   let activeItemIdx = 0;
   let bottomOffsetPx = 166;
   let closeHideTimer = null;
+  let fitSubListRafId = 0;
   let isListPointerActive = false;
   let cancelRowHold = null;
+  let subListBindings = [];
+  let fallbackMeasureCtx = null;
+
+  function getTextMeasureCtx() {
+    if (measureCtx) return measureCtx;
+    if (!fallbackMeasureCtx) {
+      const c = document.createElement('canvas');
+      fallbackMeasureCtx = c.getContext('2d');
+    }
+    return fallbackMeasureCtx;
+  }
 
   function ensureStyles() {
     if (document.getElementById('oledSpinnerStyles')) return;
@@ -806,12 +849,102 @@
     return clean ? clean.charAt(0).toUpperCase() : '?';
   }
 
+  function renderFittedSubList(subEl, spec, availWidthPx) {
+    const names = Array.isArray(spec.items) ? spec.items.filter(Boolean) : [];
+    if (names.length === 0) {
+      subEl.innerHTML = '';
+      return;
+    }
+
+    const prefix = typeof spec.prefix === 'string' ? spec.prefix : '';
+    const iconHtml = typeof spec.iconHtml === 'string' && spec.iconHtml
+      ? `<span class="os-row-sub-ico" aria-hidden="true">${spec.iconHtml}</span>`
+      : '';
+    const iconReserve = iconHtml ? 18 : 0;
+    const maxTextW = Math.max(48, Math.floor(availWidthPx - iconReserve - 8));
+
+    const ctx = getTextMeasureCtx();
+    if (ctx) {
+      const cs = window.getComputedStyle(subEl);
+      const weight = cs.fontWeight || '450';
+      const size = cs.fontSize || '12.5px';
+      const family = cs.fontFamily || '"Google Sans", "Inter", -apple-system, BlinkMacSystemFont, sans-serif';
+      ctx.font = `${weight} ${size} ${family}`;
+    }
+
+    const measure = (str) => (ctx ? ctx.measureText(str).width : str.length * 6.8);
+
+    const fullText = `${prefix}${names.join(', ')}`;
+    if (names.length === 1 || measure(fullText) <= maxTextW) {
+      subEl.innerHTML =
+        iconHtml +
+        `<span class="os-row-sub-text">${escapeHtml(fullText)}</span>`;
+      return;
+    }
+
+    // Find maximum count of full names that fit alongside " and N more" with comfortable margin
+    let fitCount = 0;
+    for (let m = names.length - 1; m >= 1; m--) {
+      const rem = names.length - m;
+      const candMain = `${prefix}${names.slice(0, m).join(', ')}`;
+      const candMore = ` and ${rem} more`;
+      if (measure(candMain + candMore) <= maxTextW) {
+        fitCount = m;
+        break;
+      }
+    }
+
+    if (fitCount >= 1) {
+      const rem = names.length - fitCount;
+      const mainText = `${prefix}${names.slice(0, fitCount).join(', ')}`;
+      subEl.innerHTML =
+        iconHtml +
+        `<span class="os-row-sub-text">${escapeHtml(mainText)}</span>` +
+        `<span class="os-row-sub-more"> and ${rem} more</span>`;
+      return;
+    }
+
+    // Even the first name + " and N more" exceeds available width: ellipsize first name and keep suffix intact
+    const rem = names.length - 1;
+    const firstMain = `${prefix}${names[0]}`;
+    subEl.innerHTML =
+      iconHtml +
+      `<span class="os-row-sub-text">${escapeHtml(firstMain)}</span>` +
+      `<span class="os-row-sub-more"> and ${rem} more</span>`;
+  }
+
+  function fitAllSubLists() {
+    if (!panelEl || panelEl.hidden || subListBindings.length === 0) return;
+    for (let i = 0; i < subListBindings.length; i++) {
+      const entry = subListBindings[i];
+      if (!entry || !entry.subEl || !entry.subEl.isConnected) continue;
+      const w = entry.subEl.clientWidth || (entry.bodyEl ? entry.bodyEl.clientWidth : 0);
+      if (w > 24) {
+        renderFittedSubList(entry.subEl, entry.spec, w);
+      }
+    }
+  }
+
+  function scheduleFitSubLists() {
+    if (fitSubListRafId) {
+      cancelAnimationFrame(fitSubListRafId);
+      fitSubListRafId = 0;
+    }
+    if (subListBindings.length === 0) return;
+    fitAllSubLists();
+    fitSubListRafId = requestAnimationFrame(() => {
+      fitSubListRafId = 0;
+      fitAllSubLists();
+    });
+  }
+
   function renderListItems(items, activeIdx) {
     if (!listEl) return;
     if (typeof cancelRowHold === 'function') {
       cancelRowHold();
       cancelRowHold = null;
     }
+    subListBindings = [];
 
     currentItems = Array.isArray(items) ? items : [];
     const count = currentItems.length;
@@ -838,7 +971,10 @@
     currentItems.forEach((item, idx) => {
       const isSelected = Boolean(item && (item.isSelected !== undefined ? item.isSelected : idx === activeItemIdx));
       const label = (item && typeof item.label === 'string') ? item.label : String(idx + 1);
-      const subHtml = (item && typeof item.subHtml === 'string') ? item.subHtml : '';
+      const subList = (item && item.subList && typeof item.subList === 'object' && Array.isArray(item.subList.items) && item.subList.items.length > 0)
+        ? item.subList
+        : null;
+      const subHtml = (!subList && item && typeof item.subHtml === 'string') ? item.subHtml : '';
       const metaHtml = (item && typeof item.metaHtml === 'string')
         ? item.metaHtml
         : ((item && typeof item.slotMetaHtml === 'string') ? item.slotMetaHtml : '');
@@ -864,6 +1000,13 @@
         }
       }
 
+      let initialSubHtml = subHtml;
+      if (subList) {
+        const ico = subList.iconHtml ? `<span class="os-row-sub-ico" aria-hidden="true">${subList.iconHtml}</span>` : '';
+        const pref = typeof subList.prefix === 'string' ? subList.prefix : '';
+        initialSubHtml = `${ico}<span class="os-row-sub-text">${escapeHtml(pref + subList.items.join(', '))}</span>`;
+      }
+
       selectBtn.innerHTML =
         avatarHtml +
         '<span class="os-row-body">' +
@@ -871,9 +1014,17 @@
             '<span class="os-row-active-dot" aria-hidden="true"></span>' +
             `<span class="os-row-title">${escapeHtml(label)}</span>` +
           '</span>' +
-          `<span class="os-row-sub">${subHtml}</span>` +
+          `<span class="os-row-sub">${initialSubHtml}</span>` +
         '</span>' +
         `<span class="os-row-meta" aria-hidden="true">${metaHtml}</span>`;
+
+      if (subList) {
+        const bodyEl = selectBtn.querySelector('.os-row-body');
+        const subEl = selectBtn.querySelector('.os-row-sub');
+        if (subEl) {
+          subListBindings.push({ bodyEl, subEl, spec: subList });
+        }
+      }
 
       let holdTimer = null;
       let primeTimer = null;
@@ -1038,6 +1189,7 @@
 
     activeConfig = config;
     activeId = typeof config.id === 'string' && config.id ? config.id : 'default';
+    panelEl.dataset.pickerId = activeId;
 
     if (typeof config.bottomOffsetPx === 'number' && Number.isFinite(config.bottomOffsetPx)) {
       setBottomOffset(config.bottomOffsetPx);
@@ -1070,6 +1222,7 @@
     panelEl.classList.add('open');
     panelEl.setAttribute('aria-hidden', 'false');
 
+    scheduleFitSubLists();
     scrollActiveIntoView();
 
     if (prevOnClose) {
@@ -1095,6 +1248,7 @@
     const items = Array.isArray(activeConfig.items) ? activeConfig.items : currentItems;
     const activeIdx = Math.max(0, Math.min(Math.max(0, items.length - 1), Number(activeConfig.activeIndex) || 0));
     renderListItems(items, activeIdx);
+    scheduleFitSubLists();
 
     if (listEl) {
       listEl.scrollTop = prevScrollTop;
@@ -1104,10 +1258,15 @@
   function syncLayout() {
     if (!isOpen() || !panelEl) return;
     panelEl.style.setProperty('--panels-bottom', `${bottomOffsetPx}px`);
+    scheduleFitSubLists();
   }
 
   function close() {
     clearCloseHideTimer();
+    if (fitSubListRafId) {
+      cancelAnimationFrame(fitSubListRafId);
+      fitSubListRafId = 0;
+    }
     if (typeof cancelRowHold === 'function') {
       cancelRowHold();
       cancelRowHold = null;

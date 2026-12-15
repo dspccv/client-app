@@ -1433,14 +1433,15 @@
     return { text: `${pName}${extra}`, avatarUrl };
   }
 
-  function buildVoicePickerSubHtml(voiceKey) {
+  function buildVoicePickerSubList(voiceKey) {
     const linked = getPersonasLinkedToVoice(voiceKey);
-    if (!linked || linked.length === 0) return '';
+    if (!linked || linked.length === 0) return null;
     const names = linked.map((entry) => getPersonaDisplayName(entry.index));
-    return (
-      `<span class="os-row-sub-ico" aria-hidden="true">${ICONS.linkChain}</span>` +
-      `<span class="os-row-sub-text">Linked to: ${escapeHtml(names.join(', '))}</span>`
-    );
+    return {
+      iconHtml: ICONS.linkChain,
+      prefix: 'Linked to: ',
+      items: names
+    };
   }
 
   function buildVoicePickerMetaHtml(vp) {
@@ -1462,7 +1463,7 @@
         id: key,
         label: getPresetDisplayName(key),
         isSelected: key === activeKey,
-        subHtml: buildVoicePickerSubHtml(key),
+        subList: buildVoicePickerSubList(key),
         metaHtml: buildVoicePickerMetaHtml(vp)
       };
     });
