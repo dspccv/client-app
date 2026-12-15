@@ -5,7 +5,7 @@
   const {
     appShell, chatFeed, dockScrim, bottomDock, tier2Row, floatingPanelsLayer, scrollBottomBtn,
     composerCapsule, composerInputWrap, chatInput, clearInputBtn, sendBtn, sendIconSvg,
-    modelBtnLabel, thinkingBtnLabel,
+    modelBtnIcon, modelBtnLabel, thinkingBtnLabel,
     personaDockBtn, audioDockBtn, autoTtsBtn,
     audioPanel,
     ttsSelectLabel, voiceSelectLabel,
@@ -930,8 +930,18 @@
   /* =========================================================================
      1. HEADER SYNC (ALWAYS SHOWS "None" WHEN THINKING IS OFF / UNAVAILABLE)
      ========================================================================= */
+  let lastHeaderVendorKey = '';
+
   function syncHeaderUI() {
     const curModel = APP.chat.getCurrentModel();
+    const curModelId = (curModel && curModel.id) ? curModel.id : state.modelId;
+    if (modelBtnIcon) {
+      const nextVendorKey = (core.getLlmVendorKey ? core.getLlmVendorKey(curModelId) : '') || curModelId || '';
+      if (nextVendorKey !== lastHeaderVendorKey || !modelBtnIcon.innerHTML) {
+        lastHeaderVendorKey = nextVendorKey;
+        modelBtnIcon.innerHTML = curModelId ? getLlmVendorIcon(curModelId) : '';
+      }
+    }
     modelBtnLabel.textContent = curModel ? curModel.label : state.modelLabel;
 
     const availableLevels = APP.chat.getAvailableThinkingLevels(curModel);
@@ -2343,7 +2353,10 @@
         const curObj = APP.chat.getCurrentModel();
         itemsHtml += `
           <button class="model-opt selected" data-select-model="${escapeHtml(state.modelId)}" title="${escapeHtml(state.modelId)}">
-            <span>${escapeHtml((curObj && curObj.label) || state.modelLabel || state.modelId)}</span>
+            <span class="mdd-opt-lead">
+              <span class="mdd-vendor-ico" aria-hidden="true">${getLlmVendorIcon(state.modelId)}</span>
+              <span class="mdd-opt-label">${escapeHtml((curObj && curObj.label) || state.modelLabel || state.modelId)}</span>
+            </span>
             ${ICONS.mddCheck}
           </button>`;
       }
@@ -2354,7 +2367,10 @@
           const sel = state.modelId === m.id ? 'selected' : '';
           itemsHtml += `
             <button class="model-opt ${sel}" data-select-model="${escapeHtml(m.id)}" title="${escapeHtml(m.id)}">
-              <span>${escapeHtml(m.label)}</span>
+              <span class="mdd-opt-lead">
+                <span class="mdd-vendor-ico" aria-hidden="true">${getLlmVendorIcon(m.id)}</span>
+                <span class="mdd-opt-label">${escapeHtml(m.label)}</span>
+              </span>
               ${ICONS.mddCheck}
             </button>`;
         });
@@ -2525,7 +2541,10 @@
         if (curLocked && !models.some((m) => m && m.id === curLocked)) {
           itemsHtml += `
             <button class="model-opt selected" data-select-persona-lock-model="${escapeHtml(curLocked)}" title="${escapeHtml(curLocked)}">
-              <span>${escapeHtml(getModelDisplayLabel(curLocked, ep))}</span>
+              <span class="mdd-opt-lead">
+                <span class="mdd-vendor-ico" aria-hidden="true">${getLlmVendorIcon(curLocked)}</span>
+                <span class="mdd-opt-label">${escapeHtml(getModelDisplayLabel(curLocked, ep))}</span>
+              </span>
               ${ICONS.mddCheck}
             </button>`;
         }
@@ -2538,7 +2557,10 @@
           const sel = curLocked === m.id ? 'selected' : '';
           itemsHtml += `
             <button class="model-opt ${sel}" data-select-persona-lock-model="${escapeHtml(m.id)}" title="${escapeHtml(m.id)}">
-              <span>${escapeHtml(m.label || m.id)}</span>
+              <span class="mdd-opt-lead">
+                <span class="mdd-vendor-ico" aria-hidden="true">${getLlmVendorIcon(m.id)}</span>
+                <span class="mdd-opt-label">${escapeHtml(m.label || m.id)}</span>
+              </span>
               ${ICONS.mddCheck}
             </button>`;
         });
@@ -2737,16 +2759,20 @@
       anchorEl.classList.add('open');
       popoverMenu.classList.add('selector-menu');
       const keys = Object.keys(state.voicePresets || {});
-      let html = '<div class="mdd-list">';
+      let html = '<div class="mdd-list has-wide-icons">';
       keys.forEach((key) => {
         const p = state.voicePresets[key];
         const label = (p && p.name && p.name.trim()) ? p.name.trim() : key;
+        const effTtsId = inferPresetTtsId(p, state.ttsId);
         const linkInfo = buildVoiceLinkedBadgeText(key);
         const badgeHtml = linkInfo ? `<span class="mdd-link-badge">${escapeHtml(linkInfo.text)}</span>` : '';
         const sel = state.activeVoicePreset === key ? 'selected' : '';
         html += `
           <button class="model-opt ${sel}" data-select-voice-preset="${escapeHtml(key)}">
-            <span>${escapeHtml(label)}${badgeHtml}</span>
+            <span class="mdd-opt-lead">
+              <span class="mdd-vendor-ico" aria-hidden="true">${getTtsVendorIcon(effTtsId)}</span>
+              <span class="mdd-opt-label">${escapeHtml(label)}${badgeHtml}</span>
+            </span>
             ${ICONS.mddCheck}
           </button>`;
       });
@@ -3377,12 +3403,15 @@
     if (type === 'tts') {
       anchorEl.classList.add('open');
       popoverMenu.classList.add('selector-menu');
-      let html = '<div class="mdd-list">';
+      let html = '<div class="mdd-list has-wide-icons">';
       TTS_MODELS.forEach((t) => {
         const sel = state.ttsId === t.id ? 'selected' : '';
         html += `
           <button class="model-opt ${sel}" data-select-tts="${escapeHtml(t.id)}">
-            <span>${escapeHtml(t.name)}</span>
+            <span class="mdd-opt-lead">
+              <span class="mdd-vendor-ico" aria-hidden="true">${getTtsVendorIcon(t.id)}</span>
+              <span class="mdd-opt-label">${escapeHtml(t.name)}</span>
+            </span>
             ${ICONS.mddCheck}
           </button>`;
       });

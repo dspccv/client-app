@@ -430,7 +430,48 @@
 
     .gemini-model-trigger.gmt-part-model {
       flex: 0 1 auto;
-      padding: 6px 3px 6px 10px;
+      gap: 7px;
+      padding: 6px 3px 6px 6px;
+    }
+
+    .gmt-vendor-ico {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+      height: 18px;
+      line-height: 0;
+      color: var(--text-header);
+      overflow: visible;
+    }
+
+    .gmt-vendor-ico:empty {
+      display: none;
+    }
+
+    .gmt-vendor-ico svg {
+      width: 18px;
+      height: 18px;
+      display: block;
+      overflow: visible;
+    }
+
+    .gmt-vendor-ico svg.pp-vendor-wide {
+      width: 22px;
+      height: 15px;
+    }
+
+    .gmt-vendor-ico svg.pp-vendor-eleven {
+      width: 32px;
+      height: 15px;
+    }
+
+    .gmt-vendor-ico svg.pp-vendor-fish {
+      width: 22px;
+      height: 22px;
+      transform: scale(1.1);
+      transform-origin: center;
+      filter: brightness(1.18) drop-shadow(0 0 0.7px rgba(255, 255, 255, 0.42));
     }
 
     .gemini-model-trigger.gmt-part-thinking {
@@ -579,7 +620,66 @@
       min-height: 42px;
     }
 
-    .model-opt span:first-child {
+    .model-opt > span:first-child {
+      min-width: 0;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    .model-opt > .mdd-opt-lead {
+      display: inline-flex;
+      align-items: center;
+      gap: 9px;
+      flex: 1 1 auto;
+      min-width: 0;
+      overflow: hidden;
+    }
+
+    .mdd-vendor-ico {
+      width: 22px;
+      height: 20px;
+      flex: 0 0 22px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      line-height: 0;
+      color: var(--menu-active-text);
+      overflow: visible;
+    }
+
+    .mdd-list.has-wide-icons .mdd-vendor-ico {
+      width: 30px;
+      flex: 0 0 30px;
+    }
+
+    .mdd-vendor-ico svg {
+      width: 18px;
+      height: 18px;
+      display: block;
+      overflow: visible;
+    }
+
+    .mdd-vendor-ico svg.pp-vendor-wide {
+      width: 22px;
+      height: 15px;
+    }
+
+    .mdd-vendor-ico svg.pp-vendor-eleven {
+      width: 30px;
+      height: 14px;
+    }
+
+    .mdd-vendor-ico svg.pp-vendor-fish {
+      width: 22px;
+      height: 22px;
+      transform: scale(1.14);
+      transform-origin: center;
+      filter: brightness(1.18) drop-shadow(0 0 0.7px rgba(255, 255, 255, 0.42));
+    }
+
+    .mdd-opt-label {
+      flex: 1 1 auto;
       min-width: 0;
       overflow: hidden;
       text-overflow: ellipsis;
@@ -9452,6 +9552,7 @@
       <div class="header-center">
         <div class="gemini-header-triggers">
           <button class="gemini-model-trigger gmt-part-model" id="modelDropdownBtn" data-popover="model" aria-label="Select model">
+            <span class="gmt-vendor-ico" id="modelBtnIcon" aria-hidden="true"></span>
             <span class="gmt-model" id="modelBtnLabel">4 Argon</span>
           </button>
           <button class="gemini-model-trigger gmt-part-thinking" id="thinkingDropdownBtn" data-popover="thinking" aria-label="Thinking level and Flex">
@@ -11176,6 +11277,7 @@
       var v = Date.now();
       var modules = [
         './core.js',
+        './vendor-icons.js',
         './lore.js',
         './card-codec.js',
         './ui-modal.js',

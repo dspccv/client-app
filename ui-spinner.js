@@ -558,7 +558,8 @@
     }
 
     .os-row-meta .os-ico-vendor {
-      width: 26px;
+      width: auto;
+      min-width: 26px;
       height: 26px;
       color: inherit;
     }
@@ -568,16 +569,49 @@
       height: 26px;
     }
 
-    .oled-spinner-panel[data-picker-id="persona"] .os-row-meta .os-ico-vendor,
+    .os-row-meta .os-ico-vendor svg.pp-vendor-wide {
+      width: 32px;
+      height: 22px;
+    }
+
+    .os-row-meta .os-ico-vendor svg.pp-vendor-eleven {
+      width: 44px;
+      height: 20px;
+    }
+
+    .oled-spinner-panel[data-picker-id="persona"] .os-row-meta .os-ico-vendor {
+      min-width: 28px;
+      height: 28px;
+    }
+
     .oled-spinner-panel[data-picker-id="persona"] .os-row-meta .os-ico-vendor svg {
       width: 28px;
       height: 28px;
     }
 
-    /* Fish Audio mark: ~7% larger for balanced optical weight on pure black */
+    .oled-spinner-panel[data-picker-id="persona"] .os-row-meta .os-ico-vendor svg.pp-vendor-wide {
+      width: 34px;
+      height: 23px;
+    }
+
+    .oled-spinner-panel[data-picker-id="persona"] .os-row-meta .os-ico-vendor svg.pp-vendor-eleven {
+      width: 46px;
+      height: 21px;
+    }
+
+    /* Fish Audio mark: larger & brighter so thin waveform bars balance against colored marks */
     .os-row-meta .os-ico-vendor svg.pp-vendor-fish {
-      transform: scale(1.07);
+      width: 31px;
+      height: 26px;
+      transform: scale(1.14);
       transform-origin: center;
+      filter: brightness(1.22) drop-shadow(0 0 0.85px rgba(255, 255, 255, 0.45));
+    }
+
+    .oled-spinner-panel[data-picker-id="persona"] .os-row-meta .os-ico-vendor svg.pp-vendor-fish {
+      width: 33px;
+      height: 28px;
+      transform: scale(1.15);
     }
 
     .os-row-menu-btn {
@@ -796,14 +830,44 @@
       .oled-spinner-panel[data-picker-id="persona"] .os-row-meta {
         gap: 9px;
       }
-      .os-row-meta .os-ico-vendor,
+      .os-row-meta .os-ico-vendor {
+        min-width: 24px;
+        height: 24px;
+      }
       .os-row-meta .os-ico-vendor svg {
         width: 24px;
         height: 24px;
       }
-      .oled-spinner-panel[data-picker-id="persona"] .os-row-meta .os-ico-vendor,
+      .os-row-meta .os-ico-vendor svg.pp-vendor-wide {
+        width: 29px;
+        height: 20px;
+      }
+      .os-row-meta .os-ico-vendor svg.pp-vendor-eleven {
+        width: 40px;
+        height: 18px;
+      }
+      .os-row-meta .os-ico-vendor svg.pp-vendor-fish {
+        width: 29px;
+        height: 24px;
+      }
+      .oled-spinner-panel[data-picker-id="persona"] .os-row-meta .os-ico-vendor {
+        min-width: 26px;
+        height: 26px;
+      }
       .oled-spinner-panel[data-picker-id="persona"] .os-row-meta .os-ico-vendor svg {
         width: 26px;
+        height: 26px;
+      }
+      .oled-spinner-panel[data-picker-id="persona"] .os-row-meta .os-ico-vendor svg.pp-vendor-wide {
+        width: 31px;
+        height: 21px;
+      }
+      .oled-spinner-panel[data-picker-id="persona"] .os-row-meta .os-ico-vendor svg.pp-vendor-eleven {
+        width: 42px;
+        height: 19px;
+      }
+      .oled-spinner-panel[data-picker-id="persona"] .os-row-meta .os-ico-vendor svg.pp-vendor-fish {
+        width: 31px;
         height: 26px;
       }
     }
