@@ -6818,9 +6818,7 @@
             ? APP.lore.serializeNodesToSource(existingNodes)
             : '');
         const combinedNodes = existingNodes.concat(newNodes);
-        const combinedSource = [existingSource, incomingSource].filter(Boolean).join('
-
-');
+        const combinedSource = [existingSource, incomingSource].filter(Boolean).join('\n\n');
         await APP.lore.saveTree(pid, {
           nodes: combinedNodes,
           rawSource: combinedSource,
@@ -6920,8 +6918,7 @@
       fieldType: 'instructions',
       multiline: true,
       value: currentSource,
-      placeholder: 'Paste raw lore or ::: Title | key1, key2 ::: blocks...
-Never sent raw to LLM — tap "Turn to Dynamic Lore" to build nodes.',
+      placeholder: 'Paste raw lore or ::: Title | key1, key2 ::: blocks...\nNever sent raw to LLM — tap "Turn to Dynamic Lore" to build nodes.',
       trim: false,
       allowEmpty: true
     });
