@@ -1406,14 +1406,13 @@
     return { text: `${pName}${extra}`, avatarUrl };
   }
 
-  function buildVoicePickerMetaHtml(voiceKey, vp) {
+  const VOICE_SELECTOR_LINK_MAX_LINES = 4;
+
+  function buildVoicePickerSlotMetaHtml(voiceKey, vp) {
+    const linked = getPersonasLinkedToVoice(voiceKey);
     let html = '';
-    const linkInfo = buildVoiceLinkedBadgeText(voiceKey);
-    if (linkInfo) {
-      const avHtml = linkInfo.avatarUrl
-        ? `<img class="os-voice-link-av" src="${escapeHtml(linkInfo.avatarUrl)}" alt="" draggable="false">`
-        : '';
-      html += `<span class="os-voice-link" aria-hidden="true">${ICONS.linkChain}${avHtml}<span class="os-voice-link-name">${escapeHtml(linkInfo.text)}</span></span>`;
+    if (linked && linked.length > 0) {
+      html += `<span class="os-ico os-ico-link-pill" aria-hidden="true">${ICONS.linkChain}</span>`;
     }
     const effectiveTtsId = inferPresetTtsId(vp, state.ttsId);
     const ttsSvg = getTtsVendorIcon(effectiveTtsId);
@@ -1421,6 +1420,27 @@
       html += `<span class="os-ico os-ico-vendor" aria-hidden="true">${ttsSvg}</span>`;
     }
     return html;
+  }
+
+  function buildVoicePickerCenterLinkHtml(voiceKey) {
+    const linked = getPersonasLinkedToVoice(voiceKey);
+    if (!linked || linked.length === 0) return '';
+    const hasOverflow = linked.length > VOICE_SELECTOR_LINK_MAX_LINES;
+    const shownCount = hasOverflow ? (VOICE_SELECTOR_LINK_MAX_LINES - 1) : linked.length;
+    let namesHtml = '';
+    for (let i = 0; i < shownCount; i++) {
+      const pName = getPersonaDisplayName(linked[i].index);
+      namesHtml += `<span class="os-vlink-item">${escapeHtml(pName)}</span>`;
+    }
+    if (hasOverflow) {
+      namesHtml += '<span class="os-vlink-more">...</span>';
+    }
+    return (
+      '<span class="os-voice-link-card" aria-hidden="true">' +
+        `<span class="os-vlink-head">${ICONS.linkChain}<span>Linked to:</span></span>` +
+        `<span class="os-vlink-list">${namesHtml}</span>` +
+      '</span>'
+    );
   }
 
   function buildVoiceSpinnerConfig() {
@@ -1431,13 +1451,15 @@
     const activeIdx = Math.max(0, keys.indexOf(activeKey));
     const items = keys.map((key) => {
       const vp = presets[key];
-      const metaHtml = buildVoicePickerMetaHtml(key, vp);
+      const effectiveTtsId = inferPresetTtsId(vp, state.ttsId);
+      const ttsSvg = getTtsVendorIcon(effectiveTtsId) || '';
       return {
         id: key,
         label: getPresetDisplayName(key),
         isSelected: key === activeKey,
-        slotMetaHtml: metaHtml,
-        centerMetaHtml: metaHtml
+        slotMetaHtml: buildVoicePickerSlotMetaHtml(key, vp),
+        centerTitleBadgeHtml: ttsSvg,
+        centerMetaHtml: buildVoicePickerCenterLinkHtml(key)
       };
     });
 

@@ -406,15 +406,15 @@
       pointer-events: none;
     }
 
-    .os-center-card-inner.is-tick-down .os-center-name {
+    .os-center-card-inner.is-tick-down .os-center-title-wrap {
       animation: osTickDown 0.28s cubic-bezier(0.22, 1, 0.36, 1);
     }
 
-    .os-center-card-inner.is-tick-up .os-center-name {
+    .os-center-card-inner.is-tick-up .os-center-title-wrap {
       animation: osTickUp 0.28s cubic-bezier(0.22, 1, 0.36, 1);
     }
 
-    .os-center-card-inner.is-seat-click .os-center-name {
+    .os-center-card-inner.is-seat-click .os-center-title-wrap {
       animation: osSeatClick 0.46s cubic-bezier(0.22, 1, 0.36, 1);
     }
 
@@ -642,8 +642,18 @@
       pointer-events: none !important;
     }
 
-    .os-center-name {
+    .os-center-title-wrap {
+      position: relative;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
       max-width: calc(100% - 48px);
+      transform-origin: center center;
+      will-change: transform;
+    }
+
+    .os-center-name {
+      max-width: 100%;
       font-family: var(--font-sans);
       font-size: 25px;
       font-weight: 600;
@@ -653,8 +663,26 @@
       white-space: nowrap;
       overflow: hidden;
       text-overflow: ellipsis;
-      transform-origin: center center;
-      will-change: transform;
+    }
+
+    .os-center-title-badge {
+      position: absolute;
+      left: calc(100% + 4px);
+      top: -10px;
+      width: 20px;
+      height: 20px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      line-height: 0;
+      color: rgba(244, 246, 250, 0.84);
+      pointer-events: none;
+    }
+
+    .os-center-title-badge svg {
+      width: 20px;
+      height: 20px;
+      display: block;
     }
 
     .os-center-meta {
@@ -664,23 +692,115 @@
       display: inline-flex;
       align-items: center;
       justify-content: flex-end;
-      gap: 5px;
+      gap: 4px;
       line-height: 0;
       color: rgba(146, 150, 162, 0.85);
     }
 
     .oled-spinner-panel.os-meta-middle .os-center-meta {
       top: 50%;
+      right: -16px;
       bottom: auto;
       transform: translate3d(0, -50%, 0);
     }
 
-    .oled-spinner-panel.os-meta-middle .os-center-name {
-      max-width: calc(100% - 84px);
+    .oled-spinner-panel.os-meta-middle .os-center-card-inner:not(.has-center-meta) .os-center-title-wrap {
+      max-width: calc(100% - 76px);
+    }
+
+    .oled-spinner-panel.os-meta-middle .os-center-card-inner.has-center-meta {
+      padding-left: 24px;
+      padding-right: 106px;
+    }
+
+    .oled-spinner-panel.os-meta-middle .os-center-card-inner.has-center-meta .os-center-title-wrap {
+      max-width: calc(100% - 26px);
+      margin-right: 18px;
     }
 
     .os-center-meta:empty {
       display: none;
+    }
+
+    /* Voice selector right-side linked personas plaque */
+    .os-voice-link-card {
+      display: flex;
+      flex-direction: column;
+      align-items: flex-end;
+      justify-content: center;
+      gap: 2px;
+      min-width: 72px;
+      max-width: 108px;
+      max-height: calc(var(--os-center-h) - 18px);
+      padding: 5px 8px;
+      border-radius: 12px;
+      background-color: rgba(255, 255, 255, 0.055);
+      box-shadow:
+        inset 0 0.5px 0 rgba(255, 255, 255, 0.08),
+        0 2px 10px rgba(0, 0, 0, 0.45);
+      overflow: hidden;
+      line-height: 1.2;
+      text-align: right;
+      pointer-events: none;
+    }
+
+    .os-vlink-head {
+      display: inline-flex;
+      align-items: center;
+      justify-content: flex-end;
+      gap: 3px;
+      width: 100%;
+      font-family: var(--font-sans);
+      font-size: 9.5px;
+      font-weight: 500;
+      letter-spacing: 0.01em;
+      line-height: 1.2;
+      color: rgba(164, 168, 182, 0.86);
+      white-space: nowrap;
+    }
+
+    .os-vlink-head svg {
+      width: 11px;
+      height: 11px;
+      flex-shrink: 0;
+      display: block;
+    }
+
+    .os-vlink-list {
+      display: flex;
+      flex-direction: column;
+      align-items: flex-end;
+      gap: 1px;
+      width: 100%;
+      min-width: 0;
+      overflow: hidden;
+    }
+
+    .os-vlink-item {
+      display: block;
+      width: 100%;
+      font-family: var(--font-sans);
+      font-size: 10.5px;
+      font-weight: 500;
+      line-height: 1.22;
+      letter-spacing: -0.01em;
+      color: rgba(236, 238, 244, 0.92);
+      text-align: right;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .os-vlink-more {
+      display: block;
+      width: 100%;
+      font-family: var(--font-sans);
+      font-size: 10.5px;
+      font-weight: 600;
+      line-height: 1.05;
+      letter-spacing: 0.08em;
+      color: rgba(176, 180, 194, 0.82);
+      text-align: right;
     }
 
     /* Shared icon & badge helpers for spinner content (Persona, Voice, etc.) */
@@ -707,118 +827,134 @@
       white-space: nowrap;
     }
 
-    /* Peripheral slot meta sizing: vertically centered on pill, 1.5x brand icons, larger glyphs inside circles */
+    /* Peripheral slot meta sizing: -15% scaled icon+logo composition, enlarged link icon pill for voices */
     .oled-spinner-meta {
       align-self: center;
       height: 100%;
-      gap: 5px;
+      gap: 4px;
       line-height: 0;
       color: rgba(148, 152, 164, 0.68);
     }
 
     .oled-spinner-meta .os-ico-persona {
-      width: 21px;
-      height: 21px;
+      width: 18px;
+      height: 18px;
       border-radius: 50%;
-      box-shadow: inset 0 0 0 1.2px currentColor;
+      box-shadow: inset 0 0 0 1.1px currentColor;
       color: rgba(148, 152, 164, 0.68);
       opacity: 1;
     }
 
     .oled-spinner-meta .os-ico-persona svg {
-      width: 15px;
-      height: 15px;
+      width: 13px;
+      height: 13px;
     }
 
     .oled-spinner-meta .os-ico-vendor + .os-ico-wave {
-      margin-left: 6px;
+      margin-left: 5px;
     }
 
     .oled-spinner-meta .os-ico-wave {
-      width: 21px;
-      height: 21px;
+      width: 18px;
+      height: 18px;
       border-radius: 50%;
-      box-shadow: inset 0 0 0 1.2px currentColor;
+      box-shadow: inset 0 0 0 1.1px currentColor;
       color: rgba(148, 152, 164, 0.68);
       opacity: 1;
     }
 
     .oled-spinner-meta .os-ico-wave svg {
-      width: 16px;
-      height: 16px;
+      width: 14px;
+      height: 14px;
+    }
+
+    .oled-spinner-meta .os-ico-link-pill {
+      width: 22px;
+      height: 22px;
+      border-radius: 50%;
+      background-color: rgba(255, 255, 255, 0.075);
+      box-shadow: inset 0 0 0 1.2px rgba(176, 180, 194, 0.72);
+      color: rgba(214, 218, 228, 0.88);
+      margin-right: 2px;
+      opacity: 1;
+    }
+
+    .oled-spinner-meta .os-ico-link-pill svg {
+      width: 15px;
+      height: 15px;
     }
 
     .oled-spinner-meta .os-ico-vendor {
-      width: 32px;
-      height: 32px;
+      width: 27px;
+      height: 27px;
       align-self: center;
       color: rgba(148, 152, 164, 0.68);
       opacity: 1;
     }
 
     .oled-spinner-meta .os-ico-vendor svg {
-      width: 32px;
-      height: 32px;
+      width: 27px;
+      height: 27px;
       opacity: 1;
     }
 
     .oled-spinner-meta .os-meta-auto {
-      height: 32px;
-      font-size: 10px;
+      height: 27px;
+      font-size: 9px;
       font-weight: 600;
       letter-spacing: 0.04em;
       color: rgba(148, 152, 164, 0.68);
     }
 
-    /* Center selector meta sizing: matching larger glyphs inside circles & 1.5x bright white brand logos */
+    /* Center selector meta sizing: -15% scaled icon+logo composition */
     .os-center-meta .os-ico-persona {
-      width: 20px;
-      height: 20px;
+      width: 17px;
+      height: 17px;
       border-radius: 50%;
-      box-shadow: inset 0 0 0 1.2px currentColor;
+      box-shadow: inset 0 0 0 1.1px currentColor;
       color: rgba(146, 150, 162, 0.82);
       opacity: 1;
     }
 
     .os-center-meta .os-ico-persona svg {
-      width: 14px;
-      height: 14px;
+      width: 12px;
+      height: 12px;
     }
 
     .os-center-meta .os-ico-vendor + .os-ico-wave {
-      margin-left: 8px;
+      margin-left: 7px;
     }
 
     .os-center-meta .os-ico-wave {
-      width: 20px;
-      height: 20px;
+      width: 17px;
+      height: 17px;
       border-radius: 50%;
-      box-shadow: inset 0 0 0 1.2px currentColor;
+      box-shadow: inset 0 0 0 1.1px currentColor;
       color: rgba(146, 150, 162, 0.82);
       opacity: 1;
     }
 
     .os-center-meta .os-ico-wave svg {
-      width: 15px;
-      height: 15px;
+      width: 13px;
+      height: 13px;
     }
 
     .os-center-meta .os-ico-vendor {
-      width: 31px;
-      height: 31px;
+      width: 26px;
+      height: 26px;
       color: rgba(244, 246, 250, 0.84);
       opacity: 1;
     }
 
     .os-center-meta .os-ico-vendor svg {
-      width: 31px;
-      height: 31px;
+      width: 26px;
+      height: 26px;
       opacity: 1;
     }
 
     .os-center-meta .os-meta-auto {
-      height: 31px;
-      font-size: 11px;
+      height: 26px;
+      font-size: 9.5px;
       font-weight: 650;
       letter-spacing: 0.05em;
       color: rgba(255, 255, 255, 0.72);
@@ -835,6 +971,15 @@
       .os-center-name {
         font-size: 23.5px;
       }
+      .os-center-title-badge {
+        width: 18px;
+        height: 18px;
+        top: -9px;
+      }
+      .os-center-title-badge svg {
+        width: 18px;
+        height: 18px;
+      }
       .oled-spinner-slot-inner {
         padding: 0 30px;
       }
@@ -846,17 +991,25 @@
       .os-center-card {
         padding: 0 24px;
       }
-      .oled-spinner-panel.os-meta-middle .os-center-name {
-        max-width: calc(100% - 80px);
+      .oled-spinner-panel.os-meta-middle .os-center-meta {
+        right: -12px;
+      }
+      .oled-spinner-panel.os-meta-middle .os-center-card-inner.has-center-meta {
+        padding-left: 22px;
+        padding-right: 98px;
+      }
+      .os-voice-link-card {
+        max-width: 98px;
+        padding: 5px 7px;
       }
       .oled-spinner-meta {
-        gap: 4px;
+        gap: 3.5px;
       }
       .oled-spinner-meta .os-ico-vendor + .os-ico-wave {
-        margin-left: 5px;
+        margin-left: 4px;
       }
       .os-center-meta .os-ico-vendor + .os-ico-wave {
-        margin-left: 7px;
+        margin-left: 6px;
       }
       .oled-spinner-left-actions {
         left: 36px;
@@ -1346,13 +1499,19 @@
     if (cardBoundItem[poolIdx] === itemIdx) return;
     cardBoundItem[poolIdx] = itemIdx;
     const card = centerCardEls[poolIdx];
+    const inner = centerCardInnerEls[poolIdx];
     const item = currentItems[itemIdx];
     const label = (item && typeof item.label === 'string') ? item.label : String(itemIdx + 1);
+    const centerTitleBadgeHtml = (item && typeof item.centerTitleBadgeHtml === 'string') ? item.centerTitleBadgeHtml : '';
     const centerMetaHtml = (item && typeof item.centerMetaHtml === 'string') ? item.centerMetaHtml : '';
 
     card.dataset.spinnerIdx = String(itemIdx);
-    centerCardInnerEls[poolIdx].innerHTML =
-      `<span class="os-center-name">${escapeHtml(label)}</span>` +
+    inner.classList.toggle('has-center-meta', Boolean(centerMetaHtml));
+    inner.innerHTML =
+      `<span class="os-center-title-wrap${centerTitleBadgeHtml ? ' has-title-badge' : ''}">` +
+        `<span class="os-center-name">${escapeHtml(label)}</span>` +
+        (centerTitleBadgeHtml ? `<span class="os-center-title-badge" aria-hidden="true">${centerTitleBadgeHtml}</span>` : '') +
+      `</span>` +
       `<span class="os-center-meta">${centerMetaHtml}</span>`;
   }
 
