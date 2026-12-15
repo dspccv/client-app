@@ -5254,6 +5254,17 @@
       --voice-close-bottom: calc(max(49px, calc(var(--safe-bottom) + 23px)) + 76px + (var(--voice-close-size) / 2));
     }
 
+    #historyPanelScroll {
+      background-color: #0e0f13;
+      background-image: linear-gradient(
+        180deg,
+        rgba(255, 255, 255, 0.021) 0%,
+        rgba(255, 255, 255, 0.006) 28%,
+        rgba(0, 0, 0, 0.06) 100%
+      );
+      padding-top: 10px;
+    }
+
     #drawerPanelHeader {
       padding-top: calc(max(10px, var(--safe-top)) + var(--drawer-x-half));
     }
@@ -5716,7 +5727,7 @@
     }
 
     .chat-list {
-      --history-row-h: 52px;
+      --history-row-h: 56px;
       position: relative;
       display: flex;
       flex-direction: column;
@@ -5729,12 +5740,12 @@
       --dnd-shift: 0px;
       position: relative;
       flex-shrink: 0;
-      min-height: var(--history-row-h, 52px);
+      min-height: var(--history-row-h, 56px);
       display: flex;
       align-items: stretch;
       margin-left: calc(min(var(--tree-depth, 0), 5) * 16px);
       border-radius: 12px;
-      background-color: var(--bg);
+      background-color: transparent;
       overflow: hidden;
       touch-action: pan-y;
       transform: translate3d(0, var(--dnd-shift, 0px), 0);
@@ -5753,8 +5764,6 @@
       margin-bottom: 10px;
     }
 
-    .chat-item.active { background-color: #101011; }
-
     .chat-item:not(.is-folder) > * {
       position: relative;
       z-index: 1;
@@ -5768,25 +5777,74 @@
       border-radius: inherit;
       pointer-events: none;
       opacity: 0;
-      background-color: rgba(236, 237, 244, 0.12);
+      background-color: rgba(255, 255, 255, 0.075);
       transition: opacity 0.14s ease;
     }
 
-    .chat-item.selected:not(.is-folder)::before {
+    .chat-item.has-color:not(.is-folder)::before {
+      background-color: rgba(255, 255, 255, 0.12);
+    }
+
+    .chat-item.selected:not(.is-folder):not(.is-hidden) {
+      box-shadow:
+        0 2px 10px rgba(0, 0, 0, 0.44),
+        inset 0 0.5px 0 rgba(255, 255, 255, 0.035);
+    }
+
+    .chat-item.selected:not(.is-folder):not(.is-hidden)::before {
       opacity: 1;
     }
 
-    .chat-item.selected .chat-item-meta { color: var(--text-level); }
+    .chat-item.selected:not(.is-folder):not(.is-hidden)::after {
+      content: "";
+      position: absolute;
+      inset: 0;
+      z-index: 2;
+      border-radius: inherit;
+      padding: 1px;
+      pointer-events: none;
+      background: linear-gradient(
+        135deg,
+        rgba(255, 255, 255, 0.11) 0%,
+        rgba(255, 255, 255, 0.04) 32%,
+        rgba(255, 255, 255, 0.02) 68%,
+        rgba(255, 255, 255, 0.07) 100%
+      );
+      -webkit-mask:
+        linear-gradient(#fff 0 0) content-box,
+        linear-gradient(#fff 0 0);
+      -webkit-mask-composite: xor;
+      mask:
+        linear-gradient(#fff 0 0) content-box,
+        linear-gradient(#fff 0 0);
+      mask-composite: exclude;
+    }
+
+    .chat-item.selected:not(.is-folder):not(.has-color) .chat-title {
+      font-weight: 590;
+      color: #ffffff;
+    }
+
+    .chat-item.selected:not(.is-folder):not(.has-color) .chat-item-meta {
+      color: rgba(190, 194, 208, 0.88);
+    }
 
     .chat-item.has-color,
     .chat-item.has-color.active,
     .chat-item.has-color.selected {
       background-color: var(--chat-color);
+    }
+
+    .chat-item.has-color:not(.selected) {
       box-shadow: none;
     }
 
     .chat-item.has-color .chat-title {
       color: #181a1f;
+    }
+
+    .chat-item.has-color.selected:not(.is-folder) .chat-title {
+      font-weight: 590;
     }
 
     .chat-item.has-color .chat-item-meta,
@@ -5816,7 +5874,11 @@
     }
 
     .chat-item.has-color.is-dark-color .chat-title {
-      color: var(--text-chat);
+      color: rgba(224, 228, 238, 0.9);
+    }
+
+    .chat-item.has-color.is-dark-color.selected:not(.is-folder) .chat-title {
+      color: #ffffff;
     }
 
     .chat-item.has-color.is-dark-color .chat-item-meta,
@@ -5857,7 +5919,7 @@
     }
 
     .chat-item.is-folder.has-color .chat-title {
-      color: var(--text-chat);
+      color: rgba(224, 228, 238, 0.9);
     }
 
     .chat-item.is-folder.has-color .chat-pin-indicator {
@@ -5888,11 +5950,12 @@
     .chat-item.is-hidden.is-folder.has-color,
     .chat-item.is-hidden.is-folder.has-color.active,
     .chat-item.is-hidden.is-folder.has-color.selected {
-      background-color: var(--bg);
+      background-color: transparent;
       box-shadow: none;
     }
 
-    .chat-item.is-hidden::before {
+    .chat-item.is-hidden::before,
+    .chat-item.is-hidden::after {
       opacity: 0 !important;
     }
 
@@ -6014,7 +6077,7 @@
 
     .chat-item.is-folder.is-folder-anim-anchor,
     .chat-item.is-folder.is-folder-shifting {
-      background-color: var(--bg) !important;
+      background-color: #0e0f13 !important;
     }
 
     .chat-item.is-folder-entering {
@@ -6233,12 +6296,12 @@
     }
 
     .dnd-drag-ghost.is-folder-ghost .chat-item:not(.is-hidden),
-    .dnd-drag-ghost .chat-item:not(.has-color):not(.active):not(.selected):not(.is-hidden) {
-      background-color: #131314 !important;
+    .dnd-drag-ghost .chat-item:not(.has-color):not(.selected):not(.is-hidden) {
+      background-color: #16181e !important;
     }
 
-    .dnd-drag-ghost .chat-item.active:not(.has-color):not(.is-hidden) {
-      background-color: #101011 !important;
+    .dnd-drag-ghost .chat-item.selected:not(.is-folder):not(.has-color):not(.is-hidden) {
+      background-color: #1c1e24 !important;
     }
 
     .dnd-drag-ghost.is-settling .dnd-drag-ghost-card {
@@ -6316,25 +6379,36 @@
     }
 
     .chat-title {
-      font-family: 'Google Sans', 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
-      font-size: 15px;
-      line-height: 1.28;
-      font-weight: 500;
-      letter-spacing: -0.008em;
-      color: var(--text-chat);
+      font-family: var(--font-sans);
+      font-size: 17px;
+      line-height: 1.24;
+      font-weight: 480;
+      letter-spacing: -0.015em;
+      color: rgba(224, 228, 238, 0.9);
       overflow: hidden;
       text-overflow: ellipsis;
       white-space: nowrap;
     }
 
     .chat-item-meta {
-      font-size: 12px;
-      line-height: 1.25;
-      font-weight: 400;
-      color: var(--text-meta);
+      font-family: var(--font-sans);
+      font-size: 12.5px;
+      line-height: 1.28;
+      font-weight: 450;
+      color: rgba(154, 158, 174, 0.8);
       white-space: nowrap;
       overflow: hidden;
       text-overflow: ellipsis;
+    }
+
+    @media (max-width: 395px) {
+      .chat-title {
+        font-size: 16px;
+      }
+
+      .chat-item-meta {
+        font-size: 12px;
+      }
     }
 
     .chat-pin-indicator {
