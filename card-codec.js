@@ -955,6 +955,51 @@
     ctx.drawImage(img, sx, sy, cw, ch, dx, dy, dw, dh);
   }
 
+  function computeContainRect(img, dw, dh) {
+    const sw = img ? (img.naturalWidth || img.width || 0) : 0;
+    const sh = img ? (img.naturalHeight || img.height || 0) : 0;
+    if (!sw || !sh) return [0, 0, dw, dh];
+    const scale = Math.min(dw / sw, dh / sh);
+    const rw = Math.max(1, Math.min(dw, Math.round(sw * scale)));
+    const rh = Math.max(1, Math.min(dh, Math.round(sh * scale)));
+    const rx = Math.floor((dw - rw) * 0.5);
+    const ry = Math.floor((dh - rh) * 0.5);
+    return [rx, ry, rw, rh];
+  }
+
+  // Zero-dependency iOS-safe cover renderer: portraits (<= 0.82 aspect) fill edge-to-edge;
+  // square/wide avatars render uncropped (contain) over a soft darkened ambient backdrop.
+  function drawCoverSmart(ctx, img, dx, dy, dw, dh) {
+    const sw = img.naturalWidth || img.width;
+    const sh = img.naturalHeight || img.height;
+    if (!sw || !sh) return;
+    const srcRatio = sw / sh;
+    if (srcRatio <= 0.82) {
+      drawCoverFit(ctx, img, dx, dy, dw, dh);
+      return;
+    }
+    // Hardware-fast tiny-canvas blur backdrop (works identically on all iOS Safari versions)
+    try {
+      const blurCanvas = document.createElement('canvas');
+      blurCanvas.width = 24;
+      blurCanvas.height = 36;
+      const bctx = blurCanvas.getContext('2d');
+      bctx.imageSmoothingEnabled = true;
+      drawCoverFit(bctx, img, 0, 0, 24, 36);
+      ctx.save();
+      ctx.imageSmoothingEnabled = true;
+      ctx.drawImage(blurCanvas, 0, 0, 24, 36, dx, dy, dw, dh);
+      ctx.fillStyle = 'rgba(7, 8, 10, 0.72)';
+      ctx.fillRect(dx, dy, dw, dh);
+      ctx.restore();
+    } catch (_) {
+      ctx.fillStyle = '#07080A';
+      ctx.fillRect(dx, dy, dw, dh);
+    }
+    const rect = computeContainRect(img, dw, dh);
+    ctx.drawImage(img, 0, 0, sw, sh, dx + rect[0], dy + rect[1], rect[2], rect[3]);
+  }
+
   // Extract low-frequency (Cb, Cr) ambient color field from the cover art so the optical bar
   // inherits the artwork's palette without disturbing the Luma (Y) data channel.
   function sampleCoverAmbientChroma(coverImg, cols, rows) {
@@ -1206,12 +1251,20 @@
     const ctx = canvas.getContext('2d', { willReadFrequently: true });
     ctx.imageSmoothingEnabled = true;
 
-    const hasAvatarSlot = Boolean(o.avatarImg && o.hasAvatarSlot !== false);
+    // ALWAYS preserve native avatar slot whenever avatarImg exists so cover aspect never crops the avatar
+    const hasAvatarSlot = Boolean(o.avatarImg);
     const hasPillSlot = Boolean(o.pillImg && o.hasPillSlot !== false);
     const hasVisualBand = hasAvatarSlot || hasPillSlot;
 
+    const avatarRect = hasAvatarSlot ? computeContainRect(o.avatarImg, LAYOUT.AVATAR_W, LAYOUT.VISUAL_H) : null;
+    const pillRect = hasPillSlot ? computeContainRect(o.pillImg, LAYOUT.PILL_W, LAYOUT.VISUAL_H) : null;
+
+    const visualsOut = { hasAvatarSlot, hasPillSlot };
+    if (avatarRect) visualsOut.avatarRect = avatarRect;
+    if (pillRect) visualsOut.pillRect = pillRect;
+
     const payload = Object.assign({}, fullPayload, {
-      visuals: { hasAvatarSlot, hasPillSlot }
+      visuals: visualsOut
     });
 
     const budget = await fitPayloadToOptical(payload, hasVisualBand);
@@ -1224,9 +1277,9 @@
     ctx.fillStyle = '#090A0D';
     ctx.fillRect(0, 0, LAYOUT.WIDTH, LAYOUT.HEIGHT);
 
-    // 2. Right Cover (848x1280)
+    // 2. Right Cover (848x1280) — smart framing prevents brutal face cropping on square/wide avatars
     if (coverImg) {
-      drawCoverFit(ctx, coverImg, LAYOUT.COVER_X, 0, LAYOUT.COVER_W, LAYOUT.HEIGHT);
+      drawCoverSmart(ctx, coverImg, LAYOUT.COVER_X, 0, LAYOUT.COVER_W, LAYOUT.HEIGHT);
     } else {
       drawDefaultCover(ctx, payload.persona && (payload.persona.charName || payload.persona.name));
     }
@@ -1272,21 +1325,55 @@
     const headerRep27 = buildHeaderBytes(flags, optLen, optCrc);
     drawHeaderBand(ctx, headerRep27, avgCb, avgCr);
 
-    // 5. Optional Native Visual Band (y=96..223)
+    // 5. Optional Native Visual Band (y=96..223) — zero-crop contain fit with exact crop rects
     if (hasVisualBand) {
       ctx.fillStyle = `rgb(${bgTop[0]},${bgTop[1]},${bgTop[2]})`;
       ctx.fillRect(0, LAYOUT.VISUAL_Y, LAYOUT.SPINE_W, LAYOUT.VISUAL_H);
-      if (hasAvatarSlot && o.avatarImg) {
-        drawCoverFit(ctx, o.avatarImg, LAYOUT.AVATAR_X, LAYOUT.VISUAL_Y, LAYOUT.AVATAR_W, LAYOUT.VISUAL_H);
+      if (hasAvatarSlot && o.avatarImg && avatarRect) {
+        const sw = o.avatarImg.naturalWidth || o.avatarImg.width;
+        const sh = o.avatarImg.naturalHeight || o.avatarImg.height;
+        ctx.fillStyle = '#000000';
+        ctx.fillRect(LAYOUT.AVATAR_X, LAYOUT.VISUAL_Y, LAYOUT.AVATAR_W, LAYOUT.VISUAL_H);
+        ctx.drawImage(
+          o.avatarImg, 0, 0, sw, sh,
+          LAYOUT.AVATAR_X + avatarRect[0], LAYOUT.VISUAL_Y + avatarRect[1], avatarRect[2], avatarRect[3]
+        );
       } else {
         ctx.fillStyle = '#101218';
         ctx.fillRect(LAYOUT.AVATAR_X, LAYOUT.VISUAL_Y, LAYOUT.AVATAR_W, LAYOUT.VISUAL_H);
       }
-      if (hasPillSlot && o.pillImg) {
-        drawCoverFit(ctx, o.pillImg, LAYOUT.PILL_X, LAYOUT.VISUAL_Y, LAYOUT.PILL_W, LAYOUT.VISUAL_H);
-      } else {
-        ctx.fillStyle = '#101218';
+      if (hasPillSlot && o.pillImg && pillRect) {
+        const sw = o.pillImg.naturalWidth || o.pillImg.width;
+        const sh = o.pillImg.naturalHeight || o.pillImg.height;
+        ctx.fillStyle = '#000000';
         ctx.fillRect(LAYOUT.PILL_X, LAYOUT.VISUAL_Y, LAYOUT.PILL_W, LAYOUT.VISUAL_H);
+        ctx.drawImage(
+          o.pillImg, 0, 0, sw, sh,
+          LAYOUT.PILL_X + pillRect[0], LAYOUT.VISUAL_Y + pillRect[1], pillRect[2], pillRect[3]
+        );
+      } else {
+        const plaqueBg = yCbCrToRgbClamped(18, avgCb, avgCr);
+        ctx.fillStyle = `rgb(${plaqueBg[0]},${plaqueBg[1]},${plaqueBg[2]})`;
+        ctx.fillRect(LAYOUT.PILL_X, LAYOUT.VISUAL_Y, LAYOUT.PILL_W, LAYOUT.VISUAL_H);
+        const pMeta = payload.persona || {};
+        const dispName = cleanString(pMeta.name || pMeta.charName || 'Character').slice(0, 22);
+        const voiceName = (payload.voice && cleanString(payload.voice.name)) || '';
+        const lockedName = (pMeta.lockedModel && cleanString(pMeta.lockedModel.name)) || '';
+        ctx.save();
+        ctx.fillStyle = 'rgba(235,238,245,0.86)';
+        ctx.font = '700 20px -apple-system, BlinkMacSystemFont, "SF Pro Display", sans-serif';
+        ctx.textAlign = 'left';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(dispName, LAYOUT.PILL_X + 16, LAYOUT.VISUAL_Y + 46);
+        ctx.fillStyle = 'rgba(180,188,204,0.52)';
+        ctx.font = '500 12px ui-monospace, SFMono-Regular, Menlo, monospace';
+        const line2 = voiceName ? `VOICE · ${voiceName.slice(0, 22)}` : 'PASSPORT CARD';
+        ctx.fillText(line2, LAYOUT.PILL_X + 16, LAYOUT.VISUAL_Y + 74);
+        if (lockedName) {
+          const shortM = lockedName.includes('/') ? lockedName.split('/').pop() : lockedName;
+          ctx.fillText(`LLM · ${shortM.slice(0, 24)}`, LAYOUT.PILL_X + 16, LAYOUT.VISUAL_Y + 94);
+        }
+        ctx.restore();
       }
     }
 
@@ -1430,9 +1517,21 @@
     return canvasToBlob(tmp, mime || 'image/jpeg', quality || 0.92);
   }
 
-  async function extractVisualBlobs(canvas, hasAvatarSlot, hasPillSlot) {
+  function sanitizeSlotRect(rect, maxW, maxH) {
+    if (!Array.isArray(rect) || rect.length !== 4) return [0, 0, maxW, maxH];
+    const rx = Math.max(0, Math.min(maxW - 1, Math.round(Number(rect[0]) || 0)));
+    const ry = Math.max(0, Math.min(maxH - 1, Math.round(Number(rect[1]) || 0)));
+    const rw = Math.max(8, Math.min(maxW - rx, Math.round(Number(rect[2]) || maxW)));
+    const rh = Math.max(8, Math.min(maxH - ry, Math.round(Number(rect[3]) || maxH)));
+    return [rx, ry, rw, rh];
+  }
+
+  async function extractVisualBlobs(canvas, visualsOrHasAvatar, legacyHasPill) {
     const sx = canvas.width / LAYOUT.WIDTH;
     const sy = canvas.height / LAYOUT.HEIGHT;
+    const isMetaObj = visualsOrHasAvatar && typeof visualsOrHasAvatar === 'object';
+    const hasAvatarSlot = isMetaObj ? Boolean(visualsOrHasAvatar.hasAvatarSlot) : Boolean(visualsOrHasAvatar);
+    const hasPillSlot = isMetaObj ? Boolean(visualsOrHasAvatar.hasPillSlot) : Boolean(legacyHasPill);
 
     const coverBlob = await cropRegionToBlob(
       canvas,
@@ -1443,10 +1542,11 @@
 
     let avatarBlob = null;
     if (hasAvatarSlot) {
+      const ar = sanitizeSlotRect(isMetaObj ? visualsOrHasAvatar.avatarRect : null, LAYOUT.AVATAR_W, LAYOUT.VISUAL_H);
       avatarBlob = await cropRegionToBlob(
         canvas,
-        LAYOUT.AVATAR_X * sx, LAYOUT.VISUAL_Y * sy, LAYOUT.AVATAR_W * sx, LAYOUT.VISUAL_H * sy,
-        256, 256,
+        (LAYOUT.AVATAR_X + ar[0]) * sx, (LAYOUT.VISUAL_Y + ar[1]) * sy, ar[2] * sx, ar[3] * sy,
+        Math.max(16, Math.round(ar[2] * 2)), Math.max(16, Math.round(ar[3] * 2)),
         'image/jpeg', 0.92
       );
     } else {
@@ -1455,10 +1555,11 @@
 
     let pillBlob = null;
     if (hasPillSlot) {
+      const pr = sanitizeSlotRect(isMetaObj ? visualsOrHasAvatar.pillRect : null, LAYOUT.PILL_W, LAYOUT.VISUAL_H);
       pillBlob = await cropRegionToBlob(
         canvas,
-        LAYOUT.PILL_X * sx, LAYOUT.VISUAL_Y * sy, LAYOUT.PILL_W * sx, LAYOUT.VISUAL_H * sy,
-        LAYOUT.PILL_W * 2, LAYOUT.VISUAL_H * 2,
+        (LAYOUT.PILL_X + pr[0]) * sx, (LAYOUT.VISUAL_Y + pr[1]) * sy, pr[2] * sx, pr[3] * sy,
+        Math.max(16, Math.round(pr[2] * 2)), Math.max(16, Math.round(pr[3] * 2)),
         'image/jpeg', 0.92
       );
     }
@@ -1638,10 +1739,8 @@
     }
 
     if (bbckPayload) {
-      const hasAvatarSlot = Boolean(bbckPayload.visuals && bbckPayload.visuals.hasAvatarSlot);
-      const hasPillSlot = Boolean(bbckPayload.visuals && bbckPayload.visuals.hasPillSlot);
       const visuals = canvas
-        ? await extractVisualBlobs(canvas, hasAvatarSlot, hasPillSlot)
+        ? await extractVisualBlobs(canvas, bbckPayload.visuals || {})
         : { coverBlob: null, avatarBlob: null, pillBlob: null };
 
       const hasSample = Boolean(
@@ -1666,9 +1765,7 @@
     const opt = await decodeOpticalFromCanvas(canvas);
     if (!opt) return null;
 
-    const hasAvatarSlot = Boolean(opt.payload.visuals && opt.payload.visuals.hasAvatarSlot);
-    const hasPillSlot = Boolean(opt.payload.visuals && opt.payload.visuals.hasPillSlot);
-    const visuals = await extractVisualBlobs(canvas, hasAvatarSlot, hasPillSlot);
+    const visuals = await extractVisualBlobs(canvas, opt.payload.visuals || {});
 
     return {
       source: 'optical',
