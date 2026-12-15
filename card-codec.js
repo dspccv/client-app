@@ -1,13 +1,20 @@
 /* ==========================================================================
-   card-codec.js — BOSSBUCKET Optical Passport v1.2 (Dual-Carrier Stealth PNG)
+   card-codec.js — BOSSBUCKET Optical Passport v1.3 (Bottom-Dock Stealth PNG)
    - Geometry: 1280x1280 (80x80 JPEG 16x16 MCU aligned)
-   - Left Spine (432x1280): Stealth Branding + Dual-Strip Luma Calibration +
-     8x8 Control Header + Optional Native Avatar (128x128) & Pill (288x128) +
-     2x2 Binary Luma [16, 108] with Y-Locked Ambient Cover Chroma & RS(255,207)
-   - Net optical capacity: 11.4–12.6 KB compressed (~45–60 KB raw text)
-   - Backward-compatible decoder: reads both v1.2 (2x2 stealth 0xC2) and
-     legacy v1.0 (4x4 PAM-4 0xC1) optical bars + lossless `bbCk` PNG chunk
-   - Dual-Carrier PNG: Lossless `bbCk` chunk + SillyTavern `ccv3` tEXt chunk
+   - Top-Left Optical Spine (432x1056):
+       y=0..15    Top fiducials + 4-level stealth calibration strip
+       y=16..47   8x8 3x-redundant Control Header (magic 0xBB 0xC3)
+       y=48..1039 2x2 Stealth Binary Luma [16, 108] + Y-Locked Ambient Chroma
+                  RS(255,207) -> 52 blocks -> 10,764 B net compressed (~45 KB text)
+       y=1040..1055 Bottom fiducials + redundant calibration strip
+   - Top-Right Main Cover (848x1056, x=432..1280):
+       Smart portrait/square framing with smooth ambient gradient backdrop
+   - Full-Width Bottom Dock (1280x224, y=1056..1280):
+       Left   (16..416,  1072..1264, 400x192): BOSSBUCKET identity & metadata plaque
+       Center (448..1056, 1072..1264, 608x192): Native Pill Background (zero-crop contain)
+       Right  (1072..1264, 1072..1264, 192x192): Native Avatar (zero-crop contain)
+   - Backward-compatible decoder: reads v1.3 (0xC3), v1.2 (0xC2), v1.0 (0xC1)
+     plus lossless `bbCk` PNG chunk + SillyTavern `ccv3` tEXt chunk.
    Zero external dependencies. Target: iOS Safari Standalone 16.4+ / PWA.
    ========================================================================== */
 (function (global) {
@@ -18,8 +25,9 @@
   /* ============================ CONSTANTS ============================ */
   const FORMAT_VERSION = 1;
   const HEADER_MAGIC_0 = 0xBB;
-  const HEADER_MAGIC_V1_PAM4 = 0xC1; // Legacy 4x4 PAM-4
-  const HEADER_MAGIC_V2_BIN2 = 0xC2; // High-density 2x2 Stealth Binary + Ambient Chroma
+  const HEADER_MAGIC_V1_PAM4 = 0xC1; // Legacy 4x4 PAM-4 (top visual band)
+  const HEADER_MAGIC_V2_BIN2 = 0xC2; // Legacy 2x2 Stealth Binary (top visual band)
+  const HEADER_MAGIC_V3_DOCK = 0xC3; // Current v1.3 2x2 Stealth Binary + Full-Width Bottom Dock
 
   const FLAG_HAS_AVATAR = 1 << 0;
   const FLAG_HAS_PILL = 1 << 1;
@@ -33,28 +41,55 @@
     COVER_X: 432,
     COVER_W: 848,
 
-    BRAND_Y: 0,
-    BRAND_H: 64,
-    TOP_CALIB_Y: 42,
+    // v1.3 Bottom-Dock coordinates (every boundary is an exact multiple of 16px MCU)
+    FOOTER_Y: 1056,
+    FOOTER_H: 224,
+    COVER_H: 1056,
+
+    TOP_CALIB_Y: 0,
     TOP_CALIB_H: 16,
     CALIB_X0: 24,
     CALIB_PATCH_W: 96,
 
-    HEADER_Y: 64,
+    HEADER_Y: 16,
     HEADER_H: 32,
     HEADER_CELL: 8,
     HEADER_COLS: 54,
     HEADER_ROWS: 4,
 
-    VISUAL_Y: 96,
-    VISUAL_H: 128,
-    AVATAR_X: 0,
-    AVATAR_W: 128,
-    PILL_X: 144,
-    PILL_W: 288,
+    DATA_Y: 48,
+    DATA_H: 992, // 1040 - 48 = 62 * 16
+    BOT_CALIB_Y: 1040,
+    BOT_CALIB_H: 16,
 
-    BOTTOM_Y: 1264,
-    BOTTOM_H: 16,
+    // Bottom Dock slots (y=1072..1264, h=192)
+    PLAQUE_X: 16,
+    PLAQUE_Y: 1072,
+    PLAQUE_W: 400,
+    PLAQUE_H: 192,
+
+    PILL_X: 448,
+    PILL_Y: 1072,
+    PILL_W: 608,
+    PILL_H: 192,
+
+    AVATAR_X: 1072,
+    AVATAR_Y: 1072,
+    AVATAR_W: 192,
+    AVATAR_H: 192,
+
+    // Legacy v1.0 / v1.2 coordinates (kept solely for backward-compatible decoding)
+    LEGACY_TOP_CALIB_Y: 42,
+    LEGACY_TOP_CALIB_H: 16,
+    LEGACY_HEADER_Y: 64,
+    LEGACY_VISUAL_Y: 96,
+    LEGACY_VISUAL_H: 128,
+    LEGACY_AVATAR_X: 0,
+    LEGACY_AVATAR_W: 128,
+    LEGACY_PILL_X: 144,
+    LEGACY_PILL_W: 288,
+    LEGACY_BOTTOM_Y: 1264,
+    LEGACY_BOTTOM_H: 16,
 
     // Stealth dark matte binary Luma levels (0 -> 16, 1 -> 108; zero blinding white noise)
     STEALTH_LEVELS: [16, 108],
@@ -62,7 +97,6 @@
     DATA_CELL: 2,
     DATA_COLS: 216, // 432 / 2
 
-    // Legacy 4x4 PAM-4 constants (for decoding older 0xC1 cards)
     LEGACY_CELL: 4,
     LEGACY_COLS: 108,
     LEGACY_PAM_LEVELS: [16, 94, 172, 244],
@@ -71,30 +105,46 @@
     RS_NSYM: 48,
     RS_K: 207, // 255 - 48, corrects up to 24 arbitrary corrupted bytes/block
 
-    INTERLEAVE_STRIDE: 7919, // Prime, coprime with 28080, 31536, 112320, 126144
+    INTERLEAVE_STRIDE: 7919, // Prime, coprime with 107136, 112320, 126144, 28080, 31536
     INTERLEAVE_OFFSET: 137
   });
 
-  function getDataGeometry(hasVisualBand, isLegacyPam4) {
-    const dataY = hasVisualBand ? (LAYOUT.VISUAL_Y + LAYOUT.VISUAL_H) : LAYOUT.VISUAL_Y;
-    const dataH = LAYOUT.BOTTOM_Y - dataY; // 1040 or 1168
-    if (isLegacyPam4) {
+  function getDataGeometry(modeOrHasVisual, legacyPam4Flag) {
+    // v1.3 Bottom-Dock geometry (default when called without legacy mode)
+    if (modeOrHasVisual === 'v3' || modeOrHasVisual === undefined) {
+      const dataY = LAYOUT.DATA_Y; // 48
+      const dataH = LAYOUT.DATA_H; // 992
+      const cell = LAYOUT.DATA_CELL; // 2
+      const cols = LAYOUT.DATA_COLS; // 216
+      const rows = Math.floor(dataH / cell); // 496
+      const numCells = cols * rows; // 107136
+      const rawBytes = Math.floor(numCells / 8); // 13392
+      const numBlocks = Math.floor(rawBytes / LAYOUT.RS_N); // 52
+      const netCapacity = numBlocks * LAYOUT.RS_K; // 10764 bytes compressed (~45 KB text)
+      return { dataY, dataH, cell, rows, cols, numCells, rawBytes, numBlocks, netCapacity, bitsPerCell: 1 };
+    }
+
+    // Legacy v1.0 / v1.2 geometry
+    const hasVisualBand = Boolean(modeOrHasVisual);
+    const dataY = hasVisualBand ? (LAYOUT.LEGACY_VISUAL_Y + LAYOUT.LEGACY_VISUAL_H) : LAYOUT.LEGACY_VISUAL_Y;
+    const dataH = LAYOUT.LEGACY_BOTTOM_Y - dataY;
+    if (legacyPam4Flag) {
       const cell = LAYOUT.LEGACY_CELL;
-      const cols = LAYOUT.LEGACY_COLS; // 108
-      const rows = Math.floor(dataH / cell); // 260 or 292
-      const numCells = cols * rows; // 28080 or 31536
-      const rawBytes = Math.floor(numCells / 4); // 7020 or 7884
-      const numBlocks = Math.floor(rawBytes / LAYOUT.RS_N); // 27 or 30
-      const netCapacity = numBlocks * LAYOUT.RS_K; // 5589 or 6210
+      const cols = LAYOUT.LEGACY_COLS;
+      const rows = Math.floor(dataH / cell);
+      const numCells = cols * rows;
+      const rawBytes = Math.floor(numCells / 4);
+      const numBlocks = Math.floor(rawBytes / LAYOUT.RS_N);
+      const netCapacity = numBlocks * LAYOUT.RS_K;
       return { dataY, dataH, cell, rows, cols, numCells, rawBytes, numBlocks, netCapacity, bitsPerCell: 2 };
     }
-    const cell = LAYOUT.DATA_CELL; // 2
-    const cols = LAYOUT.DATA_COLS; // 216
-    const rows = Math.floor(dataH / cell); // 520 or 584
-    const numCells = cols * rows; // 112320 or 126144
-    const rawBytes = Math.floor(numCells / 8); // 14040 or 15768
-    const numBlocks = Math.floor(rawBytes / LAYOUT.RS_N); // 55 or 61
-    const netCapacity = numBlocks * LAYOUT.RS_K; // 11385 or 12627 bytes compressed (~45-60 KB text)
+    const cell = LAYOUT.DATA_CELL;
+    const cols = LAYOUT.DATA_COLS;
+    const rows = Math.floor(dataH / cell);
+    const numCells = cols * rows;
+    const rawBytes = Math.floor(numCells / 8);
+    const numBlocks = Math.floor(rawBytes / LAYOUT.RS_N);
+    const netCapacity = numBlocks * LAYOUT.RS_K;
     return { dataY, dataH, cell, rows, cols, numCells, rawBytes, numBlocks, netCapacity, bitsPerCell: 1 };
   }
 
@@ -445,7 +495,6 @@
   function resolveLockedModelExport(persona) {
     if (!persona || typeof persona !== 'object') return null;
 
-    // Strictly export ONLY locked model name + reasoning (NEVER API keys, URLs, or endpoints)
     if (persona.customModelEnabled) {
       if (persona.selfHostEnabled) {
         const m = cleanString(persona.selfHostManualModel || persona.selfHostModel).trim();
@@ -496,7 +545,6 @@
       if (Object.keys(stagesOut).length > 0) out.stages = stagesOut;
     }
 
-    // Omit untouched built-in default prompts (~2.3 KB saved; normalizeTagPack restores them automatically)
     const tsp = cleanString(rawTagPack.ttsSystemPrompt).trim();
     if (tsp !== defTsp) out.ttsSystemPrompt = tsp;
 
@@ -622,7 +670,6 @@
     if (cleanString(p.userBioOverride).trim()) personaExport.userBioOverride = cleanString(p.userBioOverride).trim();
     if (Object.keys(cardMeta).length > 0) personaExport.cardMeta = cardMeta;
 
-    // Canonical single-layer lore (rawSource + bookMeta only; nodes compile deterministically)
     let loreExport = null;
     const loreTree = o.loreTree || null;
     let rawSource = cleanString(loreTree && loreTree.rawSource);
@@ -666,6 +713,7 @@
       v: FORMAT_VERSION,
       persona: personaExport,
       visuals: {
+        layout: 'v3_bottom',
         hasAvatarSlot: Boolean(o.hasAvatarSlot),
         hasPillSlot: Boolean(o.hasPillSlot)
       }
@@ -704,8 +752,8 @@
     return JSON.parse(JSON.stringify(p));
   }
 
-  async function fitPayloadToOptical(fullPayload, hasVisualBand) {
-    const geom = getDataGeometry(hasVisualBand, false);
+  async function fitPayloadToOptical(fullPayload) {
+    const geom = getDataGeometry('v3');
     const fullComp = await compressPayloadJson(fullPayload);
     const totalBlocks = (fullPayload.lore && fullPayload.lore.rawSource)
       ? splitLoreBlocks(fullPayload.lore.rawSource).length
@@ -726,8 +774,6 @@
       };
     }
 
-    // Progressive optical trimming (lossless PNG `bbCk` chunk ALWAYS keeps 100% full data):
-    // Stage 1: Drop creatorNotes from cardMeta
     let working = clonePayloadShallow(fullPayload);
     if (working.persona && working.persona.cardMeta && working.persona.cardMeta.creatorNotes) {
       delete working.persona.cardMeta.creatorNotes;
@@ -748,7 +794,6 @@
       }
     }
 
-    // Stage 2: Binary-search lore blocks (constant blocks prioritized first)
     if (working.lore && working.lore.rawSource && totalBlocks > 0) {
       const blocks = splitLoreBlocks(working.lore.rawSource);
       const ordered = blocks.slice().sort((a, b) => {
@@ -799,11 +844,9 @@
           keptLoreBlocks: bestCount
         };
       }
-      // Even 0 lore blocks didn't fit yet -> continue stripping optional secondary fields
       working = zeroCandidate;
     }
 
-    // Stage 3: Drop alternateGreetings, then mesExample, then sampleTranscript
     const trimSteps = [
       (w) => { if (w.persona && w.persona.alternateGreetings) delete w.persona.alternateGreetings; },
       (w) => { if (w.persona && w.persona.mesExample) delete w.persona.mesExample; },
@@ -842,11 +885,8 @@
     };
   }
 
-  async function measureOpticalBudget(fullPayload, hasVisualBand) {
-    const visualBand = hasVisualBand !== undefined
-      ? Boolean(hasVisualBand)
-      : Boolean(fullPayload && fullPayload.visuals && (fullPayload.visuals.hasAvatarSlot || fullPayload.visuals.hasPillSlot));
-    const res = await fitPayloadToOptical(fullPayload, visualBand);
+  async function measureOpticalBudget(fullPayload) {
+    const res = await fitPayloadToOptical(fullPayload);
     return {
       rawBytes: res.rawBytes,
       compressedBytes: res.compressedBytes,
@@ -967,42 +1007,83 @@
     return [rx, ry, rw, rh];
   }
 
-  // Zero-dependency iOS-safe cover renderer: portraits (<= 0.82 aspect) fill edge-to-edge;
-  // square/wide avatars render uncropped (contain) over a soft darkened ambient backdrop.
+  function drawRoundedRectPath(ctx, x, y, w, h, r) {
+    const rad = Math.max(0, Math.min(r, Math.min(w, h) * 0.5));
+    ctx.beginPath();
+    ctx.moveTo(x + rad, y);
+    ctx.lineTo(x + w - rad, y);
+    ctx.quadraticCurveTo(x + w, y, x + w, y + rad);
+    ctx.lineTo(x + w, y + h - rad);
+    ctx.quadraticCurveTo(x + w, y + h, x + w - rad, y + h);
+    ctx.lineTo(x + rad, y + h);
+    ctx.quadraticCurveTo(x, y + h, x, y + h - rad);
+    ctx.lineTo(x, y + rad);
+    ctx.quadraticCurveTo(x, y, x + rad, y);
+    ctx.closePath();
+  }
+
+  // Extract smooth top/bottom/mid RGB stops from an image to render a silky, non-blocky backdrop
+  function sampleEdgeColors(img) {
+    try {
+      const c = document.createElement('canvas');
+      c.width = 8;
+      c.height = 8;
+      const g = c.getContext('2d', { willReadFrequently: true });
+      g.imageSmoothingEnabled = true;
+      drawCoverFit(g, img, 0, 0, 8, 8);
+      const px = g.getImageData(0, 0, 8, 8).data;
+      const avgBand = (rowStart, rowEnd) => {
+        let r = 0, gr = 0, b = 0, n = 0;
+        for (let y = rowStart; y < rowEnd; y++) {
+          for (let x = 0; x < 8; x++) {
+            const p = (y * 8 + x) * 4;
+            r += px[p];
+            gr += px[p + 1];
+            b += px[p + 2];
+            n++;
+          }
+        }
+        return [
+          Math.round((r / n) * 0.30),
+          Math.round((gr / n) * 0.30),
+          Math.round((b / n) * 0.30)
+        ];
+      };
+      return {
+        top: avgBand(0, 2),
+        mid: avgBand(2, 6),
+        bot: avgBand(6, 8)
+      };
+    } catch (_) {
+      return { top: [12, 14, 18], mid: [9, 10, 14], bot: [12, 14, 18] };
+    }
+  }
+
+  // Smooth non-blocky cover renderer for 848x1056 (aspect ~4:5):
+  // Portraits (<= 0.90) fill edge-to-edge; square/wide art fits cleanly over a silky ambient gradient.
   function drawCoverSmart(ctx, img, dx, dy, dw, dh) {
     const sw = img.naturalWidth || img.width;
     const sh = img.naturalHeight || img.height;
     if (!sw || !sh) return;
     const srcRatio = sw / sh;
-    if (srcRatio <= 0.82) {
+    if (srcRatio <= 0.90) {
       drawCoverFit(ctx, img, dx, dy, dw, dh);
       return;
     }
-    // Hardware-fast tiny-canvas blur backdrop (works identically on all iOS Safari versions)
-    try {
-      const blurCanvas = document.createElement('canvas');
-      blurCanvas.width = 24;
-      blurCanvas.height = 36;
-      const bctx = blurCanvas.getContext('2d');
-      bctx.imageSmoothingEnabled = true;
-      drawCoverFit(bctx, img, 0, 0, 24, 36);
-      ctx.save();
-      ctx.imageSmoothingEnabled = true;
-      ctx.drawImage(blurCanvas, 0, 0, 24, 36, dx, dy, dw, dh);
-      ctx.fillStyle = 'rgba(7, 8, 10, 0.72)';
-      ctx.fillRect(dx, dy, dw, dh);
-      ctx.restore();
-    } catch (_) {
-      ctx.fillStyle = '#07080A';
-      ctx.fillRect(dx, dy, dw, dh);
-    }
+
+    const tones = sampleEdgeColors(img);
+    const grad = ctx.createLinearGradient(dx, dy, dx, dy + dh);
+    grad.addColorStop(0, `rgb(${tones.top[0]},${tones.top[1]},${tones.top[2]})`);
+    grad.addColorStop(0.5, `rgb(${tones.mid[0]},${tones.mid[1]},${tones.mid[2]})`);
+    grad.addColorStop(1, `rgb(${tones.bot[0]},${tones.bot[1]},${tones.bot[2]})`);
+    ctx.fillStyle = grad;
+    ctx.fillRect(dx, dy, dw, dh);
+
     const rect = computeContainRect(img, dw, dh);
     ctx.drawImage(img, 0, 0, sw, sh, dx + rect[0], dy + rect[1], rect[2], rect[3]);
   }
 
-  // Extract low-frequency (Cb, Cr) ambient color field from the cover art so the optical bar
-  // inherits the artwork's palette without disturbing the Luma (Y) data channel.
-  function sampleCoverAmbientChroma(coverImg, cols, rows) {
+  function sampleCoverAmbientChroma(coverImg) {
     if (!coverImg) return null;
     try {
       const mw = 16;
@@ -1012,25 +1093,19 @@
       tmp.height = mh;
       const tctx = tmp.getContext('2d', { willReadFrequently: true });
       tctx.imageSmoothingEnabled = true;
-      // Draw cover art slightly mirrored along its left edge for seamless visual bleed
       drawCoverFit(tctx, coverImg, 0, 0, mw, mh);
       const px = tctx.getImageData(0, 0, mw, mh).data;
 
       const cbGrid = new Float32Array(mw * mh);
       const crGrid = new Float32Array(mw * mh);
+      let avgCb = 0;
+      let avgCr = 0;
       for (let i = 0; i < mw * mh; i++) {
         const r = px[i * 4];
         const g = px[i * 4 + 1];
         const b = px[i * 4 + 2];
-        // BT.601 Cb, Cr centered at 0, softly damped (0.38x) for tasteful dark tint
         cbGrid[i] = (-0.168736 * r - 0.331264 * g + 0.5 * b) * 0.38;
         crGrid[i] = (0.5 * r - 0.418688 * g - 0.081312 * b) * 0.38;
-      }
-
-      // Compute average chroma for top/bottom chrome tint
-      let avgCb = 0;
-      let avgCr = 0;
-      for (let i = 0; i < mw * mh; i++) {
         avgCb += cbGrid[i];
         avgCr += crGrid[i];
       }
@@ -1044,7 +1119,6 @@
   }
 
   function yCbCrToRgbClamped(y, cb, cr) {
-    // Damp chroma when Y is dark so none of R/G/B clips at 0 (preserving exact Y Luma)
     const maxChromaScale = Math.min(1.0, Math.max(0.0, (y - 6) / 40.0));
     const cbs = Math.max(-22, Math.min(22, cb)) * maxChromaScale;
     const crs = Math.max(-22, Math.min(22, cr)) * maxChromaScale;
@@ -1079,7 +1153,7 @@
   function buildHeaderBytes(flags, payloadLen, payloadCrc) {
     const raw = new Uint8Array(9);
     raw[0] = HEADER_MAGIC_0;
-    raw[1] = HEADER_MAGIC_V2_BIN2;
+    raw[1] = HEADER_MAGIC_V3_DOCK;
     raw[2] = flags & 0xFF;
     raw[3] = (payloadLen >>> 8) & 0xFF;
     raw[4] = payloadLen & 0xFF;
@@ -1115,8 +1189,8 @@
     }
   }
 
-  function encodeRsBlocksToMatrix(ctx, compressedBytes, hasVisualBand, ambient) {
-    const geom = getDataGeometry(hasVisualBand, false);
+  function encodeRsBlocksToMatrix(ctx, compressedBytes, ambient) {
+    const geom = getDataGeometry('v3');
     const totalRawBytes = new Uint8Array(geom.rawBytes);
 
     if (compressedBytes && compressedBytes.length > 0) {
@@ -1132,7 +1206,6 @@
         srcOff += sliceLen;
         dstOff += LAYOUT.RS_N;
       }
-      // Subtle deterministic carbon fill for unused trailing bytes
       for (let i = dstOff; i < totalRawBytes.length; i++) {
         totalRawBytes[i] = ((i * 73 + 41) ^ (i >>> 3)) & 0xFF;
       }
@@ -1174,7 +1247,6 @@
         let gg = yLv;
         let bb = yLv;
         if (hasAmb) {
-          // Bilinear lookup into low-res ambient chroma grid (smooth color gradient across spine)
           const fx = (c / cols) * (mw - 1);
           const fy = (r / rows) * (mh - 1);
           const x0 = Math.floor(fx);
@@ -1222,7 +1294,7 @@
   function drawDefaultCover(ctx, charName) {
     const x = LAYOUT.COVER_X;
     const w = LAYOUT.COVER_W;
-    const h = LAYOUT.HEIGHT;
+    const h = LAYOUT.COVER_H;
     const grad = ctx.createLinearGradient(x, 0, x + w, h);
     grad.addColorStop(0, '#141720');
     grad.addColorStop(0.5, '#0B0D12');
@@ -1236,11 +1308,176 @@
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     const initial = (charName || '?').trim().slice(0, 1).toUpperCase() || '?';
-    ctx.fillText(initial, x + w * 0.5, h * 0.48);
+    ctx.fillText(initial, x + w * 0.5, h * 0.46);
 
     ctx.fillStyle = 'rgba(255,255,255,0.55)';
     ctx.font = '600 36px -apple-system, BlinkMacSystemFont, "SF Pro Display", sans-serif';
     ctx.fillText((charName || 'Character').slice(0, 28), x + w * 0.5, h * 0.65);
+    ctx.restore();
+  }
+
+  function fitTextEllipsis(ctx, text, maxWidth) {
+    const raw = cleanString(text);
+    if (!raw) return '';
+    if (ctx.measureText(raw).width <= maxWidth) return raw;
+    let out = raw;
+    while (out.length > 1 && ctx.measureText(out + '…').width > maxWidth) {
+      out = out.slice(0, -1);
+    }
+    return out + '…';
+  }
+
+  function drawBottomBrandPlaque(ctx, payload, budget, avgCb, avgCr) {
+    const x = LAYOUT.PLAQUE_X;
+    const y = LAYOUT.PLAQUE_Y;
+    const w = LAYOUT.PLAQUE_W;
+    const h = LAYOUT.PLAQUE_H;
+
+    const surfaceRgb = yCbCrToRgbClamped(20, avgCb * 0.85, avgCr * 0.85);
+    const rimRgb = yCbCrToRgbClamped(58, avgCb * 0.9, avgCr * 0.9);
+    const accentRgb = yCbCrToRgbClamped(196, avgCb * 0.45, avgCr * 0.45);
+    const mutedRgb = yCbCrToRgbClamped(126, avgCb * 0.4, avgCr * 0.4);
+
+    ctx.save();
+    drawRoundedRectPath(ctx, x, y, w, h, 14);
+    ctx.fillStyle = `rgb(${surfaceRgb[0]},${surfaceRgb[1]},${surfaceRgb[2]})`;
+    ctx.fill();
+    ctx.strokeStyle = `rgba(${rimRgb[0]},${rimRgb[1]},${rimRgb[2]},0.65)`;
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+
+    // Subtle corner registration ticks inside plaque
+    const tk = 8;
+    ctx.strokeStyle = `rgba(${accentRgb[0]},${accentRgb[1]},${accentRgb[2]},0.30)`;
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.moveTo(x + 12, y + 12 + tk); ctx.lineTo(x + 12, y + 12); ctx.lineTo(x + 12 + tk, y + 12);
+    ctx.moveTo(x + w - 12 - tk, y + 12); ctx.lineTo(x + w - 12, y + 12); ctx.lineTo(x + w - 12, y + 12 + tk);
+    ctx.moveTo(x + 12, y + h - 12 - tk); ctx.lineTo(x + 12, y + h - 12); ctx.lineTo(x + 12 + tk, y + h - 12);
+    ctx.moveTo(x + w - 12 - tk, y + h - 12); ctx.lineTo(x + w - 12, y + h - 12); ctx.lineTo(x + w - 12, y + h - 12 - tk);
+    ctx.stroke();
+
+    // Header row: BOSSBUCKET logo + passport fill badge
+    ctx.fillStyle = `rgb(${accentRgb[0]},${accentRgb[1]},${accentRgb[2]})`;
+    ctx.font = '800 22px "Chakra Petch", -apple-system, BlinkMacSystemFont, "SF Pro Display", sans-serif';
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('BOSSBUCKET', x + 22, y + 36);
+
+    const badgeText = budget.opticalOverflow
+      ? 'PNG FULL'
+      : `v1.3 · ${budget.fillPercent}%`;
+    ctx.font = '600 11px ui-monospace, SFMono-Regular, Menlo, monospace';
+    const badgeW = Math.ceil(ctx.measureText(badgeText).width) + 16;
+    const badgeX = x + w - 22 - badgeW;
+    const badgeY = y + 25;
+    drawRoundedRectPath(ctx, badgeX, badgeY, badgeW, 22, 6);
+    ctx.fillStyle = budget.opticalOverflow
+      ? 'rgba(242, 184, 188, 0.16)'
+      : 'rgba(255, 255, 255, 0.08)';
+    ctx.fill();
+    ctx.fillStyle = budget.opticalOverflow
+      ? '#F2B8BC'
+      : `rgb(${accentRgb[0]},${accentRgb[1]},${accentRgb[2]})`;
+    ctx.textAlign = 'center';
+    ctx.fillText(badgeText, badgeX + badgeW * 0.5, badgeY + 11.5);
+
+    // Hairline divider
+    ctx.fillStyle = `rgba(${rimRgb[0]},${rimRgb[1]},${rimRgb[2]},0.45)`;
+    ctx.fillRect(x + 22, y + 58, w - 44, 1);
+
+    // Persona display name
+    const pMeta = payload.persona || {};
+    const dispName = cleanString(pMeta.name || pMeta.charName || 'Character');
+    ctx.textAlign = 'left';
+    ctx.fillStyle = '#F1F3F6';
+    ctx.font = '700 22px -apple-system, BlinkMacSystemFont, "SF Pro Display", "Inter", sans-serif';
+    ctx.fillText(fitTextEllipsis(ctx, dispName, w - 44), x + 22, y + 86);
+
+    // Structured metadata rows
+    const voiceName = (payload.voice && cleanString(payload.voice.name)) || 'None';
+    const hasMp3 = Boolean(payload.voice && Array.isArray(payload.voice.sampleRefs) && payload.voice.sampleRefs.length > 0);
+    const lockedRaw = (pMeta.lockedModel && cleanString(pMeta.lockedModel.name)) || '';
+    const lockedShort = lockedRaw
+      ? (lockedRaw.includes('/') ? lockedRaw.split('/').pop() : lockedRaw)
+      : 'Unlocked';
+    const loreBlocks = budget.totalLoreBlocks || 0;
+    const loreLabel = loreBlocks > 0
+      ? (budget.loreTruncated ? `${budget.keptLoreBlocks}/${loreBlocks} blocks` : `${loreBlocks} ${loreBlocks === 1 ? 'block' : 'blocks'}`)
+      : 'None';
+
+    const rows = [
+      ['MODEL', lockedShort],
+      ['VOICE', hasMp3 ? `${voiceName} · MP3` : voiceName],
+      ['LORE', loreLabel]
+    ];
+
+    for (let i = 0; i < rows.length; i++) {
+      const ry = y + 118 + i * 21;
+      ctx.font = '600 11px ui-monospace, SFMono-Regular, Menlo, monospace';
+      ctx.fillStyle = `rgb(${mutedRgb[0]},${mutedRgb[1]},${mutedRgb[2]})`;
+      ctx.fillText(rows[i][0], x + 22, ry);
+
+      ctx.font = '500 12.5px ui-monospace, SFMono-Regular, Menlo, monospace';
+      ctx.fillStyle = 'rgba(232, 236, 244, 0.86)';
+      ctx.fillText(fitTextEllipsis(ctx, rows[i][1], w - 102), x + 80, ry);
+    }
+
+    ctx.restore();
+  }
+
+  function drawEmptyPillPlaceholder(ctx, payload, avgCb, avgCr) {
+    const x = LAYOUT.PILL_X;
+    const y = LAYOUT.PILL_Y;
+    const w = LAYOUT.PILL_W;
+    const h = LAYOUT.PILL_H;
+
+    const bgRgb = yCbCrToRgbClamped(16, avgCb * 0.7, avgCr * 0.7);
+    const rimRgb = yCbCrToRgbClamped(48, avgCb * 0.7, avgCr * 0.7);
+    ctx.save();
+    drawRoundedRectPath(ctx, x, y, w, h, 12);
+    ctx.fillStyle = `rgb(${bgRgb[0]},${bgRgb[1]},${bgRgb[2]})`;
+    ctx.fill();
+    ctx.strokeStyle = `rgba(${rimRgb[0]},${rimRgb[1]},${rimRgb[2]},0.55)`;
+    ctx.lineWidth = 1;
+    ctx.stroke();
+
+    const pMeta = payload.persona || {};
+    const charName = cleanString(pMeta.charName || pMeta.name || 'Character');
+    const tags = (pMeta.cardMeta && Array.isArray(pMeta.cardMeta.tags)) ? pMeta.cardMeta.tags.slice(0, 5) : [];
+
+    ctx.fillStyle = 'rgba(232, 236, 244, 0.45)';
+    ctx.font = '600 11px ui-monospace, SFMono-Regular, Menlo, monospace';
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('CHARACTER CARD · OPTICAL CARRIER', x + 22, y + 36);
+
+    ctx.fillStyle = 'rgba(241, 243, 246, 0.85)';
+    ctx.font = '600 20px -apple-system, BlinkMacSystemFont, "SF Pro Display", sans-serif';
+    ctx.fillText(fitTextEllipsis(ctx, charName, w - 44), x + 22, y + 72);
+
+    if (tags.length > 0) {
+      let cx = x + 22;
+      const cy = y + 124;
+      ctx.font = '500 12px ui-monospace, SFMono-Regular, Menlo, monospace';
+      for (let i = 0; i < tags.length; i++) {
+        const t = cleanString(tags[i]).trim().slice(0, 18);
+        if (!t) continue;
+        const tw = Math.ceil(ctx.measureText(t).width) + 18;
+        if (cx + tw > x + w - 22) break;
+        drawRoundedRectPath(ctx, cx, cy - 13, tw, 26, 7);
+        ctx.fillStyle = 'rgba(255,255,255,0.07)';
+        ctx.fill();
+        ctx.fillStyle = 'rgba(220,226,236,0.78)';
+        ctx.fillText(t, cx + 9, cy + 0.5);
+        cx += tw + 8;
+      }
+    } else {
+      ctx.fillStyle = 'rgba(170, 178, 194, 0.42)';
+      ctx.font = '500 13px -apple-system, BlinkMacSystemFont, "SF Pro Display", sans-serif';
+      ctx.fillText('No custom pill background attached', x + 22, y + 124);
+    }
+
     ctx.restore();
   }
 
@@ -1251,15 +1488,17 @@
     const ctx = canvas.getContext('2d', { willReadFrequently: true });
     ctx.imageSmoothingEnabled = true;
 
-    // ALWAYS preserve native avatar slot whenever avatarImg exists so cover aspect never crops the avatar
     const hasAvatarSlot = Boolean(o.avatarImg);
     const hasPillSlot = Boolean(o.pillImg && o.hasPillSlot !== false);
-    const hasVisualBand = hasAvatarSlot || hasPillSlot;
 
-    const avatarRect = hasAvatarSlot ? computeContainRect(o.avatarImg, LAYOUT.AVATAR_W, LAYOUT.VISUAL_H) : null;
-    const pillRect = hasPillSlot ? computeContainRect(o.pillImg, LAYOUT.PILL_W, LAYOUT.VISUAL_H) : null;
+    const avatarRect = hasAvatarSlot ? computeContainRect(o.avatarImg, LAYOUT.AVATAR_W, LAYOUT.AVATAR_H) : null;
+    const pillRect = hasPillSlot ? computeContainRect(o.pillImg, LAYOUT.PILL_W, LAYOUT.PILL_H) : null;
 
-    const visualsOut = { hasAvatarSlot, hasPillSlot };
+    const visualsOut = {
+      layout: 'v3_bottom',
+      hasAvatarSlot,
+      hasPillSlot
+    };
     if (avatarRect) visualsOut.avatarRect = avatarRect;
     if (pillRect) visualsOut.pillRect = pillRect;
 
@@ -1267,51 +1506,35 @@
       visuals: visualsOut
     });
 
-    const budget = await fitPayloadToOptical(payload, hasVisualBand);
+    const budget = await fitPayloadToOptical(payload);
     const coverImg = o.coverImg || o.avatarImg || null;
     const ambient = sampleCoverAmbientChroma(coverImg);
     const avgCb = ambient ? ambient.avgCb : 0;
     const avgCr = ambient ? ambient.avgCr : 0;
 
-    // 1. Base dark background
-    ctx.fillStyle = '#090A0D';
+    const baseBg = yCbCrToRgbClamped(11, avgCb * 0.85, avgCr * 0.85);
+    const baseBgCss = `rgb(${baseBg[0]},${baseBg[1]},${baseBg[2]})`;
+
+    // 1. Base chassis background
+    ctx.fillStyle = baseBgCss;
     ctx.fillRect(0, 0, LAYOUT.WIDTH, LAYOUT.HEIGHT);
 
-    // 2. Right Cover (848x1280) — smart framing prevents brutal face cropping on square/wide avatars
+    // 2. Top-Right Main Cover (x=432..1280, y=0..1056, 848x1056 ~ 4:5)
     if (coverImg) {
-      drawCoverSmart(ctx, coverImg, LAYOUT.COVER_X, 0, LAYOUT.COVER_W, LAYOUT.HEIGHT);
+      drawCoverSmart(ctx, coverImg, LAYOUT.COVER_X, 0, LAYOUT.COVER_W, LAYOUT.COVER_H);
     } else {
       drawDefaultCover(ctx, payload.persona && (payload.persona.charName || payload.persona.name));
     }
 
-    // 3. Top Stealth Branding + Fiducials + Top Calibration Strip (y=0..63)
-    const bgTop = yCbCrToRgbClamped(12, avgCb, avgCr);
-    ctx.fillStyle = `rgb(${bgTop[0]},${bgTop[1]},${bgTop[2]})`;
-    ctx.fillRect(0, LAYOUT.BRAND_Y, LAYOUT.SPINE_W, LAYOUT.BRAND_H);
-    drawFiducial(ctx, 0, 0, avgCb, avgCr);
-    drawFiducial(ctx, LAYOUT.SPINE_W - 16, 0, avgCb, avgCr);
-
-    ctx.save();
-    const titleRgb = yCbCrToRgbClamped(186, avgCb * 0.5, avgCr * 0.5);
-    ctx.fillStyle = `rgb(${titleRgb[0]},${titleRgb[1]},${titleRgb[2]})`;
-    ctx.font = '800 22px -apple-system, BlinkMacSystemFont, "SF Pro Display", "Inter", sans-serif';
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.fillText('BOSSBUCKET', LAYOUT.SPINE_W * 0.5, 16);
-
-    ctx.fillStyle = 'rgba(220,225,235,0.44)';
-    ctx.font = '600 10px ui-monospace, SFMono-Regular, Menlo, monospace';
-    const kbUsed = (budget.compressedBytes / 1024).toFixed(1);
-    const kbCap = (budget.capacityBytes / 1024).toFixed(1);
-    const subLabel = budget.opticalOverflow
-      ? `PNG FULL · ${kbUsed}/${kbCap} KB`
-      : `PASSPORT v1.2 · ${budget.fillPercent}%`;
-    ctx.fillText(subLabel, LAYOUT.SPINE_W * 0.5, 32);
-    ctx.restore();
-
+    // 3. Top-Left Optical Spine (x=0..432, y=0..1056)
+    // 3a. Top Fiducials + Top Calibration Strip (y=0..15)
+    ctx.fillStyle = baseBgCss;
+    ctx.fillRect(0, LAYOUT.TOP_CALIB_Y, LAYOUT.SPINE_W, LAYOUT.TOP_CALIB_H);
+    drawFiducial(ctx, 0, LAYOUT.TOP_CALIB_Y, avgCb, avgCr);
+    drawFiducial(ctx, LAYOUT.SPINE_W - 16, LAYOUT.TOP_CALIB_Y, avgCb, avgCr);
     drawCalibrationStrip(ctx, LAYOUT.TOP_CALIB_Y, LAYOUT.TOP_CALIB_H, avgCb, avgCr);
 
-    // 4. Control Header (y=64..95)
+    // 3b. Control Header (y=16..47)
     let flags = 0;
     if (hasAvatarSlot) flags |= FLAG_HAS_AVATAR;
     if (hasPillSlot) flags |= FLAG_HAS_PILL;
@@ -1325,67 +1548,70 @@
     const headerRep27 = buildHeaderBytes(flags, optLen, optCrc);
     drawHeaderBand(ctx, headerRep27, avgCb, avgCr);
 
-    // 5. Optional Native Visual Band (y=96..223) — zero-crop contain fit with exact crop rects
-    if (hasVisualBand) {
-      ctx.fillStyle = `rgb(${bgTop[0]},${bgTop[1]},${bgTop[2]})`;
-      ctx.fillRect(0, LAYOUT.VISUAL_Y, LAYOUT.SPINE_W, LAYOUT.VISUAL_H);
-      if (hasAvatarSlot && o.avatarImg && avatarRect) {
-        const sw = o.avatarImg.naturalWidth || o.avatarImg.width;
-        const sh = o.avatarImg.naturalHeight || o.avatarImg.height;
-        ctx.fillStyle = '#000000';
-        ctx.fillRect(LAYOUT.AVATAR_X, LAYOUT.VISUAL_Y, LAYOUT.AVATAR_W, LAYOUT.VISUAL_H);
-        ctx.drawImage(
-          o.avatarImg, 0, 0, sw, sh,
-          LAYOUT.AVATAR_X + avatarRect[0], LAYOUT.VISUAL_Y + avatarRect[1], avatarRect[2], avatarRect[3]
-        );
-      } else {
-        ctx.fillStyle = '#101218';
-        ctx.fillRect(LAYOUT.AVATAR_X, LAYOUT.VISUAL_Y, LAYOUT.AVATAR_W, LAYOUT.VISUAL_H);
-      }
-      if (hasPillSlot && o.pillImg && pillRect) {
-        const sw = o.pillImg.naturalWidth || o.pillImg.width;
-        const sh = o.pillImg.naturalHeight || o.pillImg.height;
-        ctx.fillStyle = '#000000';
-        ctx.fillRect(LAYOUT.PILL_X, LAYOUT.VISUAL_Y, LAYOUT.PILL_W, LAYOUT.VISUAL_H);
-        ctx.drawImage(
-          o.pillImg, 0, 0, sw, sh,
-          LAYOUT.PILL_X + pillRect[0], LAYOUT.VISUAL_Y + pillRect[1], pillRect[2], pillRect[3]
-        );
-      } else {
-        const plaqueBg = yCbCrToRgbClamped(18, avgCb, avgCr);
-        ctx.fillStyle = `rgb(${plaqueBg[0]},${plaqueBg[1]},${plaqueBg[2]})`;
-        ctx.fillRect(LAYOUT.PILL_X, LAYOUT.VISUAL_Y, LAYOUT.PILL_W, LAYOUT.VISUAL_H);
-        const pMeta = payload.persona || {};
-        const dispName = cleanString(pMeta.name || pMeta.charName || 'Character').slice(0, 22);
-        const voiceName = (payload.voice && cleanString(payload.voice.name)) || '';
-        const lockedName = (pMeta.lockedModel && cleanString(pMeta.lockedModel.name)) || '';
-        ctx.save();
-        ctx.fillStyle = 'rgba(235,238,245,0.86)';
-        ctx.font = '700 20px -apple-system, BlinkMacSystemFont, "SF Pro Display", sans-serif';
-        ctx.textAlign = 'left';
-        ctx.textBaseline = 'middle';
-        ctx.fillText(dispName, LAYOUT.PILL_X + 16, LAYOUT.VISUAL_Y + 46);
-        ctx.fillStyle = 'rgba(180,188,204,0.52)';
-        ctx.font = '500 12px ui-monospace, SFMono-Regular, Menlo, monospace';
-        const line2 = voiceName ? `VOICE · ${voiceName.slice(0, 22)}` : 'PASSPORT CARD';
-        ctx.fillText(line2, LAYOUT.PILL_X + 16, LAYOUT.VISUAL_Y + 74);
-        if (lockedName) {
-          const shortM = lockedName.includes('/') ? lockedName.split('/').pop() : lockedName;
-          ctx.fillText(`LLM · ${shortM.slice(0, 24)}`, LAYOUT.PILL_X + 16, LAYOUT.VISUAL_Y + 94);
-        }
-        ctx.restore();
-      }
+    // 3c. Optical 2x2 Stealth Binary Matrix + Ambient Cover Chroma (y=48..1039)
+    encodeRsBlocksToMatrix(ctx, budget.compressed, ambient);
+
+    // 3d. Bottom Optical Anchor + Redundant Calibration Strip (y=1040..1055)
+    ctx.fillStyle = baseBgCss;
+    ctx.fillRect(0, LAYOUT.BOT_CALIB_Y, LAYOUT.SPINE_W, LAYOUT.BOT_CALIB_H);
+    drawFiducial(ctx, 0, LAYOUT.BOT_CALIB_Y, avgCb, avgCr);
+    drawFiducial(ctx, LAYOUT.SPINE_W - 16, LAYOUT.BOT_CALIB_Y, avgCb, avgCr);
+    drawCalibrationStrip(ctx, LAYOUT.BOT_CALIB_Y, LAYOUT.BOT_CALIB_H, avgCb, avgCr);
+
+    // 4. Full-Width Bottom Dock (y=1056..1280, 1280x224)
+    ctx.fillStyle = baseBgCss;
+    ctx.fillRect(0, LAYOUT.FOOTER_Y, LAYOUT.WIDTH, LAYOUT.FOOTER_H);
+    const sepRgb = yCbCrToRgbClamped(42, avgCb, avgCr);
+    ctx.fillStyle = `rgba(${sepRgb[0]},${sepRgb[1]},${sepRgb[2]},0.65)`;
+    ctx.fillRect(0, LAYOUT.FOOTER_Y, LAYOUT.WIDTH, 1);
+
+    // 4a. Left Plaque (BOSSBUCKET logo + metadata, 400x192)
+    drawBottomBrandPlaque(ctx, payload, budget, avgCb, avgCr);
+
+    // 4b. Center-Right Pill Background Slot (608x192, outer stroke keeps interior pixels pure)
+    if (hasPillSlot && o.pillImg && pillRect) {
+      const sw = o.pillImg.naturalWidth || o.pillImg.width;
+      const sh = o.pillImg.naturalHeight || o.pillImg.height;
+      ctx.fillStyle = '#000000';
+      ctx.fillRect(LAYOUT.PILL_X, LAYOUT.PILL_Y, LAYOUT.PILL_W, LAYOUT.PILL_H);
+      ctx.drawImage(
+        o.pillImg, 0, 0, sw, sh,
+        LAYOUT.PILL_X + pillRect[0], LAYOUT.PILL_Y + pillRect[1], pillRect[2], pillRect[3]
+      );
+      ctx.strokeStyle = `rgba(${sepRgb[0]},${sepRgb[1]},${sepRgb[2]},0.75)`;
+      ctx.lineWidth = 1;
+      ctx.strokeRect(LAYOUT.PILL_X - 0.5, LAYOUT.PILL_Y - 0.5, LAYOUT.PILL_W + 1, LAYOUT.PILL_H + 1);
+    } else {
+      drawEmptyPillPlaceholder(ctx, payload, avgCb, avgCr);
     }
 
-    // 6. Optical 2x2 Stealth Binary Matrix + Ambient Cover Chroma
-    encodeRsBlocksToMatrix(ctx, budget.compressed, hasVisualBand, ambient);
-
-    // 7. Bottom Anchor + Redundant Calibration Strip (y=1264..1279)
-    ctx.fillStyle = `rgb(${bgTop[0]},${bgTop[1]},${bgTop[2]})`;
-    ctx.fillRect(0, LAYOUT.BOTTOM_Y, LAYOUT.SPINE_W, LAYOUT.BOTTOM_H);
-    drawFiducial(ctx, 0, LAYOUT.BOTTOM_Y, avgCb, avgCr);
-    drawFiducial(ctx, LAYOUT.SPINE_W - 16, LAYOUT.BOTTOM_Y, avgCb, avgCr);
-    drawCalibrationStrip(ctx, LAYOUT.BOTTOM_Y, LAYOUT.BOTTOM_H, avgCb, avgCr);
+    // 4c. Far-Right Native Avatar Slot (192x192, zero-crop contain, outer stroke keeps interior pixels pure)
+    if (hasAvatarSlot && o.avatarImg && avatarRect) {
+      const sw = o.avatarImg.naturalWidth || o.avatarImg.width;
+      const sh = o.avatarImg.naturalHeight || o.avatarImg.height;
+      ctx.fillStyle = '#000000';
+      ctx.fillRect(LAYOUT.AVATAR_X, LAYOUT.AVATAR_Y, LAYOUT.AVATAR_W, LAYOUT.AVATAR_H);
+      ctx.drawImage(
+        o.avatarImg, 0, 0, sw, sh,
+        LAYOUT.AVATAR_X + avatarRect[0], LAYOUT.AVATAR_Y + avatarRect[1], avatarRect[2], avatarRect[3]
+      );
+      ctx.strokeStyle = `rgba(${sepRgb[0]},${sepRgb[1]},${sepRgb[2]},0.75)`;
+      ctx.lineWidth = 1;
+      ctx.strokeRect(LAYOUT.AVATAR_X - 0.5, LAYOUT.AVATAR_Y - 0.5, LAYOUT.AVATAR_W + 1, LAYOUT.AVATAR_H + 1);
+    } else {
+      const emptyAvBg = yCbCrToRgbClamped(16, avgCb * 0.7, avgCr * 0.7);
+      ctx.save();
+      drawRoundedRectPath(ctx, LAYOUT.AVATAR_X, LAYOUT.AVATAR_Y, LAYOUT.AVATAR_W, LAYOUT.AVATAR_H, 12);
+      ctx.fillStyle = `rgb(${emptyAvBg[0]},${emptyAvBg[1]},${emptyAvBg[2]})`;
+      ctx.fill();
+      ctx.fillStyle = 'rgba(220,226,236,0.22)';
+      ctx.font = '700 64px -apple-system, BlinkMacSystemFont, "SF Pro Display", sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      const init = cleanString(payload.persona && (payload.persona.name || payload.persona.charName)).trim().slice(0, 1).toUpperCase() || '?';
+      ctx.fillText(init, LAYOUT.AVATAR_X + LAYOUT.AVATAR_W * 0.5, LAYOUT.AVATAR_Y + LAYOUT.AVATAR_H * 0.5);
+      ctx.restore();
+    }
 
     return { payload, budget };
   }
@@ -1455,24 +1681,22 @@
 
   function isValidMonotonicCentroids(c) {
     if (!c || c.length !== 4) return false;
-    // Lowered monotonic step floor (> 9) to accept stealth low-contrast palettes after P3/contrast shift
     return (c[1] - c[0] > 9) && (c[2] - c[1] > 9) && (c[3] - c[2] > 9);
   }
 
-  function decodeHeaderFromPixels(data, w, h, sx, sy, topCentroids) {
+  function decodeHeaderAtY(data, w, h, sx, sy, topCentroids, headerY, allowedMagics) {
     const threshold = (topCentroids[0] + topCentroids[3]) * 0.5;
     const raw27 = new Uint8Array(27);
     const cell = LAYOUT.HEADER_CELL;
     const cols = LAYOUT.HEADER_COLS;
-    const y0 = LAYOUT.HEADER_Y;
 
     for (let bitIdx = 0; bitIdx < 216; bitIdx++) {
       const r = Math.floor(bitIdx / cols);
       const c = bitIdx % cols;
       const cx0 = (c * cell + 2) * sx;
       const cx1 = (c * cell + 6) * sx;
-      const cy0 = (y0 + r * cell + 2) * sy;
-      const cy1 = (y0 + r * cell + 6) * sy;
+      const cy0 = (headerY + r * cell + 2) * sy;
+      const cy1 = (headerY + r * cell + 6) * sy;
 
       let luma = 0;
       luma += sampleLumaAt(data, w, h, cx0 + (cx1 - cx0) * 0.25, cy0 + (cy1 - cy0) * 0.25);
@@ -1495,11 +1719,13 @@
     }
 
     if (hdr[0] !== HEADER_MAGIC_0) return null;
-    if (hdr[1] !== HEADER_MAGIC_V2_BIN2 && hdr[1] !== HEADER_MAGIC_V1_PAM4) return null;
+    if (allowedMagics.indexOf(hdr[1]) === -1) return null;
     const expectedCrc = (hdr[7] << 8) | hdr[8];
     if (crc16Ccitt(hdr, 0, 7) !== expectedCrc) return null;
 
     return {
+      magic1: hdr[1],
+      isV3Dock: hdr[1] === HEADER_MAGIC_V3_DOCK,
       isLegacyPam4: hdr[1] === HEADER_MAGIC_V1_PAM4,
       flags: hdr[2],
       payloadLen: (hdr[3] << 8) | hdr[4],
@@ -1526,27 +1752,40 @@
     return [rx, ry, rw, rh];
   }
 
-  async function extractVisualBlobs(canvas, visualsOrHasAvatar, legacyHasPill) {
+  async function extractVisualBlobs(canvas, visualsMeta, forceV3Dock) {
     const sx = canvas.width / LAYOUT.WIDTH;
     const sy = canvas.height / LAYOUT.HEIGHT;
-    const isMetaObj = visualsOrHasAvatar && typeof visualsOrHasAvatar === 'object';
-    const hasAvatarSlot = isMetaObj ? Boolean(visualsOrHasAvatar.hasAvatarSlot) : Boolean(visualsOrHasAvatar);
-    const hasPillSlot = isMetaObj ? Boolean(visualsOrHasAvatar.hasPillSlot) : Boolean(legacyHasPill);
+    const meta = (visualsMeta && typeof visualsMeta === 'object') ? visualsMeta : {};
+    const isV3 = Boolean(forceV3Dock || meta.layout === 'v3_bottom');
+    const hasAvatarSlot = Boolean(meta.hasAvatarSlot);
+    const hasPillSlot = Boolean(meta.hasPillSlot);
 
+    const coverH = isV3 ? LAYOUT.COVER_H : LAYOUT.HEIGHT;
     const coverBlob = await cropRegionToBlob(
       canvas,
-      LAYOUT.COVER_X * sx, 0, LAYOUT.COVER_W * sx, LAYOUT.HEIGHT * sy,
-      LAYOUT.COVER_W, LAYOUT.HEIGHT,
+      LAYOUT.COVER_X * sx, 0, LAYOUT.COVER_W * sx, coverH * sy,
+      LAYOUT.COVER_W, coverH,
       'image/jpeg', 0.92
     );
 
+    const avX = isV3 ? LAYOUT.AVATAR_X : LAYOUT.LEGACY_AVATAR_X;
+    const avY = isV3 ? LAYOUT.AVATAR_Y : LAYOUT.LEGACY_VISUAL_Y;
+    const avW = isV3 ? LAYOUT.AVATAR_W : LAYOUT.LEGACY_AVATAR_W;
+    const avH = isV3 ? LAYOUT.AVATAR_H : LAYOUT.LEGACY_VISUAL_H;
+
+    const plX = isV3 ? LAYOUT.PILL_X : LAYOUT.LEGACY_PILL_X;
+    const plY = isV3 ? LAYOUT.PILL_Y : LAYOUT.LEGACY_VISUAL_Y;
+    const plW = isV3 ? LAYOUT.PILL_W : LAYOUT.LEGACY_PILL_W;
+    const plH = isV3 ? LAYOUT.PILL_H : LAYOUT.LEGACY_VISUAL_H;
+
     let avatarBlob = null;
     if (hasAvatarSlot) {
-      const ar = sanitizeSlotRect(isMetaObj ? visualsOrHasAvatar.avatarRect : null, LAYOUT.AVATAR_W, LAYOUT.VISUAL_H);
+      const ar = sanitizeSlotRect(meta.avatarRect, avW, avH);
+      const outScale = isV3 ? 1.5 : 2;
       avatarBlob = await cropRegionToBlob(
         canvas,
-        (LAYOUT.AVATAR_X + ar[0]) * sx, (LAYOUT.VISUAL_Y + ar[1]) * sy, ar[2] * sx, ar[3] * sy,
-        Math.max(16, Math.round(ar[2] * 2)), Math.max(16, Math.round(ar[3] * 2)),
+        (avX + ar[0]) * sx, (avY + ar[1]) * sy, ar[2] * sx, ar[3] * sy,
+        Math.max(16, Math.round(ar[2] * outScale)), Math.max(16, Math.round(ar[3] * outScale)),
         'image/jpeg', 0.92
       );
     } else {
@@ -1555,11 +1794,12 @@
 
     let pillBlob = null;
     if (hasPillSlot) {
-      const pr = sanitizeSlotRect(isMetaObj ? visualsOrHasAvatar.pillRect : null, LAYOUT.PILL_W, LAYOUT.VISUAL_H);
+      const pr = sanitizeSlotRect(meta.pillRect, plW, plH);
+      const outScale = isV3 ? 1.5 : 2;
       pillBlob = await cropRegionToBlob(
         canvas,
-        (LAYOUT.PILL_X + pr[0]) * sx, (LAYOUT.VISUAL_Y + pr[1]) * sy, pr[2] * sx, pr[3] * sy,
-        Math.max(16, Math.round(pr[2] * 2)), Math.max(16, Math.round(pr[3] * 2)),
+        (plX + pr[0]) * sx, (plY + pr[1]) * sy, pr[2] * sx, pr[3] * sy,
+        Math.max(16, Math.round(pr[2] * outScale)), Math.max(16, Math.round(pr[3] * outScale)),
         'image/jpeg', 0.92
       );
     }
@@ -1567,34 +1807,24 @@
     return { coverBlob, avatarBlob, pillBlob };
   }
 
-  async function decodeOpticalFromCanvas(canvas) {
-    const w = canvas.width;
-    const h = canvas.height;
-    if (w < 400 || h < 400) return null;
-    const ratio = w / h;
-    if (ratio < 0.92 || ratio > 1.08) return null;
-
-    const ctx = canvas.getContext('2d', { willReadFrequently: true });
-    const imgData = ctx.getImageData(0, 0, w, h);
-    const data = imgData.data;
-    const sx = w / LAYOUT.WIDTH;
-    const sy = h / LAYOUT.HEIGHT;
-
-    const topC = sampleCalibrationCentroids(data, w, h, sx, sy, LAYOUT.TOP_CALIB_Y, LAYOUT.TOP_CALIB_H);
-    const botC = sampleCalibrationCentroids(data, w, h, sx, sy, LAYOUT.BOTTOM_Y, LAYOUT.BOTTOM_H);
+  async function tryDecodeOpticalLayout(data, w, h, sx, sy, spec) {
+    const topC = sampleCalibrationCentroids(data, w, h, sx, sy, spec.topCalibY, spec.topCalibH);
+    const botC = sampleCalibrationCentroids(data, w, h, sx, sy, spec.botCalibY, spec.botCalibH);
     const useTop = isValidMonotonicCentroids(topC);
     const useBot = isValidMonotonicCentroids(botC);
     if (!useTop && !useBot) return null;
     const cTop = useTop ? topC : botC;
     const cBot = useBot ? botC : topC;
 
-    const header = decodeHeaderFromPixels(data, w, h, sx, sy, cTop);
+    const header = decodeHeaderAtY(data, w, h, sx, sy, cTop, spec.headerY, spec.allowedMagics);
     if (!header || header.payloadLen === 0) return null;
 
     const hasAvatarSlot = Boolean(header.flags & FLAG_HAS_AVATAR);
     const hasPillSlot = Boolean(header.flags & FLAG_HAS_PILL);
     const hasVisualBand = hasAvatarSlot || hasPillSlot;
-    const geom = getDataGeometry(hasVisualBand, header.isLegacyPam4);
+    const geom = header.isV3Dock
+      ? getDataGeometry('v3')
+      : getDataGeometry(hasVisualBand, header.isLegacyPam4);
 
     if (header.payloadLen > geom.netCapacity) return null;
 
@@ -1608,9 +1838,9 @@
     const cols = geom.cols;
     const cell = geom.cell;
     const dataY = geom.dataY;
+    const spanY = Math.max(1, spec.botCalibY - spec.topCalibY);
 
     if (header.isLegacyPam4) {
-      // Legacy 4x4 PAM-4 decoder (0xC1)
       let symIdx = 0;
       for (let bi = 0; bi < neededRawBytes; bi++) {
         let byteVal = 0;
@@ -1631,7 +1861,7 @@
             sampleLumaAt(data, w, h, cx0 + 0.75 * (cx1 - cx0), cy0 + 0.75 * (cy1 - cy0))
           ) * 0.25;
 
-          const t = (dataY + r * cell) / LAYOUT.HEIGHT;
+          const t = Math.max(0, Math.min(1, ((dataY + r * cell) - spec.topCalibY) / spanY));
           let bestSym = 0;
           let bestDist = Infinity;
           for (let k = 0; k < 4; k++) {
@@ -1648,7 +1878,6 @@
         rawBytes[bi] = byteVal;
       }
     } else {
-      // High-density 2x2 Stealth Binary decoder (0xC2)
       const thTop = (cTop[0] + cTop[3]) * 0.5;
       const thBot = (cBot[0] + cBot[3]) * 0.5;
       let symIdx = 0;
@@ -1668,7 +1897,7 @@
             sampleLumaAt(data, w, h, x0 + 1.65 * sx, y0 + 1.65 * sy)
           ) * 0.25;
 
-          const t = (dataY + r * 2) / LAYOUT.HEIGHT;
+          const t = Math.max(0, Math.min(1, ((dataY + r * 2) - spec.topCalibY) / spanY));
           const thresh = thTop + (thBot - thTop) * t;
           const bit = luma >= thresh ? 1 : 0;
           byteVal = (byteVal << 1) | bit;
@@ -1698,6 +1927,7 @@
 
     return {
       source: 'optical',
+      isV3Dock: header.isV3Dock,
       payload,
       stats: {
         correctedBytes: totalCorrected,
@@ -1705,6 +1935,41 @@
         hasSampleRef: Boolean(header.flags & FLAG_HAS_SAMPLE_REF)
       }
     };
+  }
+
+  async function decodeOpticalFromCanvas(canvas) {
+    const w = canvas.width;
+    const h = canvas.height;
+    if (w < 400 || h < 400) return null;
+    const ratio = w / h;
+    if (ratio < 0.92 || ratio > 1.08) return null;
+
+    const ctx = canvas.getContext('2d', { willReadFrequently: true });
+    const imgData = ctx.getImageData(0, 0, w, h);
+    const data = imgData.data;
+    const sx = w / LAYOUT.WIDTH;
+    const sy = h / LAYOUT.HEIGHT;
+
+    // 1. Try current v1.3 Bottom-Dock layout (0xC3)
+    const v3Res = await tryDecodeOpticalLayout(data, w, h, sx, sy, {
+      topCalibY: LAYOUT.TOP_CALIB_Y,
+      topCalibH: LAYOUT.TOP_CALIB_H,
+      botCalibY: LAYOUT.BOT_CALIB_Y,
+      botCalibH: LAYOUT.BOT_CALIB_H,
+      headerY: LAYOUT.HEADER_Y,
+      allowedMagics: [HEADER_MAGIC_V3_DOCK]
+    });
+    if (v3Res) return v3Res;
+
+    // 2. Fallback to legacy v1.2 / v1.0 layouts (0xC2 / 0xC1)
+    return tryDecodeOpticalLayout(data, w, h, sx, sy, {
+      topCalibY: LAYOUT.LEGACY_TOP_CALIB_Y,
+      topCalibH: LAYOUT.LEGACY_TOP_CALIB_H,
+      botCalibY: LAYOUT.LEGACY_BOTTOM_Y,
+      botCalibH: LAYOUT.LEGACY_BOTTOM_H,
+      headerY: LAYOUT.LEGACY_HEADER_Y,
+      allowedMagics: [HEADER_MAGIC_V2_BIN2, HEADER_MAGIC_V1_PAM4]
+    });
   }
 
   async function extractBbckChunkPayload(fileOrBlob) {
@@ -1740,7 +2005,7 @@
 
     if (bbckPayload) {
       const visuals = canvas
-        ? await extractVisualBlobs(canvas, bbckPayload.visuals || {})
+        ? await extractVisualBlobs(canvas, bbckPayload.visuals || {}, false)
         : { coverBlob: null, avatarBlob: null, pillBlob: null };
 
       const hasSample = Boolean(
@@ -1765,7 +2030,7 @@
     const opt = await decodeOpticalFromCanvas(canvas);
     if (!opt) return null;
 
-    const visuals = await extractVisualBlobs(canvas, opt.payload.visuals || {});
+    const visuals = await extractVisualBlobs(canvas, opt.payload.visuals || {}, opt.isV3Dock);
 
     return {
       source: 'optical',
