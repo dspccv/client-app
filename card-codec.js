@@ -1,11 +1,13 @@
 /* ==========================================================================
-   card-codec.js — BOSSBUCKET Optical Passport v1 (Dual-Carrier PNG Codec)
+   card-codec.js — BOSSBUCKET Optical Passport v1.2 (Dual-Carrier Stealth PNG)
    - Geometry: 1280x1280 (80x80 JPEG 16x16 MCU aligned)
-   - Left Spine (432x1280): Branding + Self-Calibrating Luma + 8x8 Header +
-     Optional Native Avatar (128x128) & Pill (288x128) + 4x4 PAM-4 RS(255,207)
-   - Right Cover (848x1280): Cover art (2:3 portrait compatible)
-   - Dual-Carrier PNG: Lossless `bbCk` chunk + optional SillyTavern `ccv3`
-     tEXt chunk + Telegram/iPhone-surviving optical spine
+   - Left Spine (432x1280): Stealth Branding + Dual-Strip Luma Calibration +
+     8x8 Control Header + Optional Native Avatar (128x128) & Pill (288x128) +
+     2x2 Binary Luma [16, 108] with Y-Locked Ambient Cover Chroma & RS(255,207)
+   - Net optical capacity: 11.4–12.6 KB compressed (~45–60 KB raw text)
+   - Backward-compatible decoder: reads both v1.2 (2x2 stealth 0xC2) and
+     legacy v1.0 (4x4 PAM-4 0xC1) optical bars + lossless `bbCk` PNG chunk
+   - Dual-Carrier PNG: Lossless `bbCk` chunk + SillyTavern `ccv3` tEXt chunk
    Zero external dependencies. Target: iOS Safari Standalone 16.4+ / PWA.
    ========================================================================== */
 (function (global) {
@@ -16,7 +18,8 @@
   /* ============================ CONSTANTS ============================ */
   const FORMAT_VERSION = 1;
   const HEADER_MAGIC_0 = 0xBB;
-  const HEADER_MAGIC_1 = 0xC1;
+  const HEADER_MAGIC_V1_PAM4 = 0xC1; // Legacy 4x4 PAM-4
+  const HEADER_MAGIC_V2_BIN2 = 0xC2; // High-density 2x2 Stealth Binary + Ambient Chroma
 
   const FLAG_HAS_AVATAR = 1 << 0;
   const FLAG_HAS_PILL = 1 << 1;
@@ -53,28 +56,46 @@
     BOTTOM_Y: 1264,
     BOTTOM_H: 16,
 
-    DATA_CELL: 4,
-    DATA_COLS: 108, // 432 / 4
-    PAM_LEVELS: [16, 94, 172, 244],
+    // Stealth dark matte binary Luma levels (0 -> 16, 1 -> 108; zero blinding white noise)
+    STEALTH_LEVELS: [16, 108],
+    STEALTH_CALIB_4: [16, 46, 78, 108],
+    DATA_CELL: 2,
+    DATA_COLS: 216, // 432 / 2
+
+    // Legacy 4x4 PAM-4 constants (for decoding older 0xC1 cards)
+    LEGACY_CELL: 4,
+    LEGACY_COLS: 108,
+    LEGACY_PAM_LEVELS: [16, 94, 172, 244],
 
     RS_N: 255,
     RS_NSYM: 48,
     RS_K: 207, // 255 - 48, corrects up to 24 arbitrary corrupted bytes/block
 
-    INTERLEAVE_STRIDE: 7919, // Prime, coprime with both 28080 and 31536
+    INTERLEAVE_STRIDE: 7919, // Prime, coprime with 28080, 31536, 112320, 126144
     INTERLEAVE_OFFSET: 137
   });
 
-  function getDataGeometry(hasVisualBand) {
+  function getDataGeometry(hasVisualBand, isLegacyPam4) {
     const dataY = hasVisualBand ? (LAYOUT.VISUAL_Y + LAYOUT.VISUAL_H) : LAYOUT.VISUAL_Y;
     const dataH = LAYOUT.BOTTOM_Y - dataY; // 1040 or 1168
-    const rows = Math.floor(dataH / LAYOUT.DATA_CELL); // 260 or 292
-    const cols = LAYOUT.DATA_COLS; // 108
-    const numCells = cols * rows; // 28080 or 31536
-    const rawBytes = Math.floor(numCells / 4); // 7020 or 7884
-    const numBlocks = Math.floor(rawBytes / LAYOUT.RS_N); // 27 or 30
-    const netCapacity = numBlocks * LAYOUT.RS_K; // 5589 or 6210 bytes compressed
-    return { dataY, dataH, rows, cols, numCells, rawBytes, numBlocks, netCapacity };
+    if (isLegacyPam4) {
+      const cell = LAYOUT.LEGACY_CELL;
+      const cols = LAYOUT.LEGACY_COLS; // 108
+      const rows = Math.floor(dataH / cell); // 260 or 292
+      const numCells = cols * rows; // 28080 or 31536
+      const rawBytes = Math.floor(numCells / 4); // 7020 or 7884
+      const numBlocks = Math.floor(rawBytes / LAYOUT.RS_N); // 27 or 30
+      const netCapacity = numBlocks * LAYOUT.RS_K; // 5589 or 6210
+      return { dataY, dataH, cell, rows, cols, numCells, rawBytes, numBlocks, netCapacity, bitsPerCell: 2 };
+    }
+    const cell = LAYOUT.DATA_CELL; // 2
+    const cols = LAYOUT.DATA_COLS; // 216
+    const rows = Math.floor(dataH / cell); // 520 or 584
+    const numCells = cols * rows; // 112320 or 126144
+    const rawBytes = Math.floor(numCells / 8); // 14040 or 15768
+    const numBlocks = Math.floor(rawBytes / LAYOUT.RS_N); // 55 or 61
+    const netCapacity = numBlocks * LAYOUT.RS_K; // 11385 or 12627 bytes compressed (~45-60 KB text)
+    return { dataY, dataH, cell, rows, cols, numCells, rawBytes, numBlocks, netCapacity, bitsPerCell: 1 };
   }
 
   /* ============================ CRC16 & CRC32 ============================ */
@@ -215,7 +236,6 @@
       return { data: msg.subarray(0, n - nsym), corrected: 0 };
     }
 
-    // Berlekamp-Massey (lowest-degree-first: [1, L_1, L_2, ...])
     let errLoc = [1];
     let oldLoc = [1];
     for (let i = 0; i < nsym; i++) {
@@ -243,7 +263,6 @@
     const errs = errLoc.length - 1;
     if (errs === 0 || errs * 2 > nsym) return null;
 
-    // Chien search
     const errPos = [];
     const xList = [];
     for (let p = 0; p < n; p++) {
@@ -256,7 +275,6 @@
     }
     if (errPos.length !== errs) return null;
 
-    // Error evaluator Omega(x) = (S(x) * Lambda(x)) mod x^nsym
     const omega = new Uint8Array(nsym);
     for (let i = 0; i < nsym; i++) {
       let s = 0;
@@ -267,13 +285,11 @@
       omega[i] = s;
     }
 
-    // Formal derivative Lambda'(x) in GF(2^m)
     const lamPrime = [];
     for (let i = 1; i < errLoc.length; i++) {
       lamPrime.push((i & 1) ? errLoc[i] : 0);
     }
 
-    // Forney algorithm (fcr = 0)
     for (let idx = 0; idx < errs; idx++) {
       const Xi = xList[idx];
       const XiInv = gfInv(Xi);
@@ -287,11 +303,16 @@
     return { data: msg.subarray(0, n - nsym), corrected: errs };
   }
 
-  /* ============================ COMPRESSION (DEFLATE-RAW) ============================ */
+  /* ============================ COMPRESSION (iOS WEBKIT SAFE) ============================ */
   const textEncoder = new TextEncoder();
   const textDecoder = new TextDecoder();
 
   async function runStream(u8, stream) {
+    if (typeof Response !== 'undefined' && typeof Blob !== 'undefined') {
+      const piped = new Blob([u8]).stream().pipeThrough(stream);
+      const ab = await new Response(piped).arrayBuffer();
+      return new Uint8Array(ab);
+    }
     const writer = stream.writable.getWriter();
     const writePromise = writer.write(u8).then(() => writer.close());
     const reader = stream.readable.getReader();
@@ -416,7 +437,7 @@
     return btoa(bin);
   }
 
-  /* ============================ PAYLOAD ALLOWLIST & BUILDER ============================ */
+  /* ============================ COMPACT PAYLOAD BUILDER ============================ */
   function cleanString(v) {
     return typeof v === 'string' ? v : '';
   }
@@ -424,38 +445,69 @@
   function resolveLockedModelExport(persona) {
     if (!persona || typeof persona !== 'object') return null;
 
-    // Strictly export ONLY locked model name + reasoning (NEVER API keys, URLs, or custom endpoints)
+    // Strictly export ONLY locked model name + reasoning (NEVER API keys, URLs, or endpoints)
     if (persona.customModelEnabled) {
       if (persona.selfHostEnabled) {
         const m = cleanString(persona.selfHostManualModel || persona.selfHostModel).trim();
         if (m) {
-          return {
-            name: m,
-            reasoning: cleanString(persona.selfHostReasoning || '')
-          };
+          return { name: m, reasoning: cleanString(persona.selfHostReasoning || '') };
         }
       }
       if (persona.customApiEnabled) {
         const m = cleanString(persona.customApiModel).trim();
         if (m) {
-          return {
-            name: m,
-            reasoning: cleanString(persona.customApiReasoning || '')
-          };
+          return { name: m, reasoning: cleanString(persona.customApiReasoning || '') };
         }
       }
     }
 
     const globalLocked = cleanString(persona.linkedModel).trim();
     if (globalLocked) {
-      return {
-        name: globalLocked,
-        reasoning: cleanString(persona.linkedReasoning || '')
-      };
+      return { name: globalLocked, reasoning: cleanString(persona.linkedReasoning || '') };
+    }
+    return null;
+  }
+
+  function compactTagPackForExport(rawTagPack) {
+    if (!rawTagPack || typeof rawTagPack !== 'object') return undefined;
+    const cfg = APP.cfg || {};
+    const defTsp = cleanString(cfg.DEFAULT_GEMINI_TTS_SYSTEM_PROMPT).trim();
+    const defVd = cleanString(cfg.DEFAULT_GEMINI_VOICE_DIRECTION).trim();
+    const defFo = cleanString(cfg.DEFAULT_FISH_PROMPTED_TAGGING).trim();
+
+    const out = {};
+    if (rawTagPack.reactivity && rawTagPack.reactivity !== 'natural') out.reactivity = rawTagPack.reactivity;
+    if (rawTagPack.transition && rawTagPack.transition !== 'balanced') out.transition = rawTagPack.transition;
+    if (rawTagPack.fxRate && rawTagPack.fxRate !== 'natural') out.fxRate = rawTagPack.fxRate;
+
+    if (rawTagPack.stages && typeof rawTagPack.stages === 'object') {
+      const stagesOut = {};
+      const stageKeys = Object.keys(rawTagPack.stages);
+      for (let i = 0; i < stageKeys.length; i++) {
+        const sk = stageKeys[i];
+        const st = rawTagPack.stages[sk];
+        if (!st || typeof st !== 'object') continue;
+        const tags = cleanString(st.tags).trim();
+        const only = Boolean(st.only);
+        if (tags || only) {
+          stagesOut[sk] = only ? { tags, only: true } : { tags };
+        }
+      }
+      if (Object.keys(stagesOut).length > 0) out.stages = stagesOut;
     }
 
-    // Unlocked persona: omit model completely
-    return null;
+    // Omit untouched built-in default prompts (~2.3 KB saved; normalizeTagPack restores them automatically)
+    const tsp = cleanString(rawTagPack.ttsSystemPrompt).trim();
+    if (tsp !== defTsp) out.ttsSystemPrompt = tsp;
+
+    const vd = cleanString(rawTagPack.voiceDirection).trim();
+    if (vd !== defVd) out.voiceDirection = vd;
+
+    if (rawTagPack.fishOverrideEnabled) out.fishOverrideEnabled = true;
+    const fo = cleanString(rawTagPack.fishOverride).trim();
+    if (fo !== defFo) out.fishOverride = fo;
+
+    return Object.keys(out).length > 0 ? out : undefined;
   }
 
   function sanitizeVoiceForExport(voicePreset, sampleRefs) {
@@ -473,24 +525,27 @@
       ttsId: effTts,
       voice: cleanString(norm.voice || 'Puck'),
       speed: typeof norm.speed === 'number' ? norm.speed : 1.0,
-      pitch: typeof norm.pitch === 'number' ? norm.pitch : 1.0,
-      serverSpeed: typeof norm.serverSpeed === 'number' ? norm.serverSpeed : 1.0,
-      voiceId: cleanString(norm.voiceId || ''),
-      sampleTranscript: cleanString(norm.sampleTranscript || ''),
-      temperature: norm.temperature,
-      topP: norm.topP,
-      topK: norm.topK,
-      seed: norm.seed !== undefined ? norm.seed : null,
-      morphId: cleanString(norm.morphId || 'off'),
-      dspFilter: Boolean(norm.dspFilter),
-      dspWeight: norm.dspWeight,
-      dspPresence: norm.dspPresence,
-      dspSpace: norm.dspSpace,
-      dspComms: Boolean(norm.dspComms),
-      dspPreset: cleanString(norm.dspPreset || ''),
-      tagPackEnabled: norm.tagPackEnabled !== false,
-      tagPack: norm.tagPack || null
+      pitch: typeof norm.pitch === 'number' ? norm.pitch : 1.0
     };
+
+    if (typeof norm.serverSpeed === 'number' && norm.serverSpeed !== 1.0) settings.serverSpeed = norm.serverSpeed;
+    if (cleanString(norm.voiceId).trim()) settings.voiceId = cleanString(norm.voiceId).trim();
+    if (cleanString(norm.sampleTranscript).trim()) settings.sampleTranscript = cleanString(norm.sampleTranscript);
+    if (norm.temperature !== undefined && norm.temperature !== 1.0) settings.temperature = norm.temperature;
+    if (norm.topP !== undefined && norm.topP !== 0.95) settings.topP = norm.topP;
+    if (norm.topK !== undefined && norm.topK !== 40) settings.topK = norm.topK;
+    if (norm.seed !== null && norm.seed !== undefined) settings.seed = norm.seed;
+    if (norm.morphId && norm.morphId !== 'off') settings.morphId = norm.morphId;
+    if (norm.dspFilter) settings.dspFilter = true;
+    if (norm.dspWeight !== undefined && norm.dspWeight !== 56) settings.dspWeight = norm.dspWeight;
+    if (norm.dspPresence !== undefined && norm.dspPresence !== 54) settings.dspPresence = norm.dspPresence;
+    if (norm.dspSpace !== undefined && norm.dspSpace !== 0) settings.dspSpace = norm.dspSpace;
+    if (norm.dspComms) settings.dspComms = true;
+    if (norm.dspPreset && norm.dspPreset !== 'studio') settings.dspPreset = norm.dspPreset;
+    if (norm.tagPackEnabled === false) settings.tagPackEnabled = false;
+
+    const compactTp = compactTagPackForExport(norm.tagPack);
+    if (compactTp) settings.tagPack = compactTp;
 
     const cleanRefs = Array.isArray(sampleRefs)
       ? sampleRefs
@@ -517,39 +572,55 @@
     return voiceObj;
   }
 
+  function compactCardMetaForExport(rawMeta, charName) {
+    const out = {};
+    if (charName) out.charName = charName;
+    if (!rawMeta || typeof rawMeta !== 'object') return out;
+    if (cleanString(rawMeta.creator).trim()) out.creator = cleanString(rawMeta.creator).trim();
+    if (cleanString(rawMeta.characterVersion).trim()) out.characterVersion = cleanString(rawMeta.characterVersion).trim();
+    if (cleanString(rawMeta.creatorNotes).trim()) out.creatorNotes = cleanString(rawMeta.creatorNotes).trim();
+    if (Array.isArray(rawMeta.tags) && rawMeta.tags.length > 0) out.tags = rawMeta.tags.slice(0, 32);
+    return out;
+  }
+
   async function buildCardPayload(persona, opts) {
     const o = opts || {};
     const p = persona || {};
     const core = APP.core;
     const loreMod = APP.lore;
 
-    const cardMeta = (p.cardMeta && typeof p.cardMeta === 'object') ? Object.assign({}, p.cardMeta) : {};
     const uiName = cleanString(p.name).trim() || 'Character';
-    const charName = cleanString(cardMeta.charName || uiName).trim() || uiName;
-    cardMeta.charName = charName;
+    const charName = cleanString((p.cardMeta && p.cardMeta.charName) || uiName).trim() || uiName;
+    const cardMeta = compactCardMetaForExport(p.cardMeta, charName);
 
     const personaExport = {
       id: cleanString(p.id).trim() || null,
       name: uiName,
-      charName,
-      nickname: cleanString(p.nickname || ''),
-      mode: cleanString(p.mode || 'roleplay'),
-      instructions: cleanString(p.instructions || ''),
-      lore: cleanString(p.lore || ''),
-      scenario: cleanString(p.scenario || ''),
-      mesExample: cleanString(p.mesExample || ''),
-      firstMes: cleanString(p.firstMes || ''),
-      alternateGreetings: Array.isArray(p.alternateGreetings) ? p.alternateGreetings.map(cleanString) : [],
-      postHistoryInstructions: cleanString(p.postHistoryInstructions || ''),
-      lockedModel: resolveLockedModelExport(p),
-      aiHistoryAccess: cleanString(p.aiHistoryAccess || 'read_write'),
-      ttsSpeechMode: cleanString(p.ttsSpeechMode || 'all'),
-      loreToolEnabled: Boolean(p.loreToolEnabled),
-      loreShadowPrefetch: Boolean(p.loreShadowPrefetch),
-      userNameOverride: cleanString(p.userNameOverride || ''),
-      userBioOverride: cleanString(p.userBioOverride || ''),
-      cardMeta
+      charName
     };
+
+    if (cleanString(p.nickname).trim()) personaExport.nickname = cleanString(p.nickname).trim();
+    if (p.mode && p.mode !== 'roleplay') personaExport.mode = cleanString(p.mode);
+    if (cleanString(p.instructions)) personaExport.instructions = cleanString(p.instructions);
+    if (cleanString(p.lore)) personaExport.lore = cleanString(p.lore);
+    if (cleanString(p.scenario)) personaExport.scenario = cleanString(p.scenario);
+    if (cleanString(p.mesExample)) personaExport.mesExample = cleanString(p.mesExample);
+    if (cleanString(p.firstMes)) personaExport.firstMes = cleanString(p.firstMes);
+    if (Array.isArray(p.alternateGreetings) && p.alternateGreetings.length > 0) {
+      personaExport.alternateGreetings = p.alternateGreetings.map(cleanString).filter(Boolean);
+    }
+    if (cleanString(p.postHistoryInstructions)) personaExport.postHistoryInstructions = cleanString(p.postHistoryInstructions);
+
+    const locked = resolveLockedModelExport(p);
+    if (locked) personaExport.lockedModel = locked;
+
+    if (p.aiHistoryAccess && p.aiHistoryAccess !== 'read_write') personaExport.aiHistoryAccess = cleanString(p.aiHistoryAccess);
+    if (p.ttsSpeechMode && p.ttsSpeechMode !== 'all') personaExport.ttsSpeechMode = cleanString(p.ttsSpeechMode);
+    if (p.loreToolEnabled) personaExport.loreToolEnabled = true;
+    if (p.loreShadowPrefetch) personaExport.loreShadowPrefetch = true;
+    if (cleanString(p.userNameOverride).trim()) personaExport.userNameOverride = cleanString(p.userNameOverride).trim();
+    if (cleanString(p.userBioOverride).trim()) personaExport.userBioOverride = cleanString(p.userBioOverride).trim();
+    if (Object.keys(cardMeta).length > 0) personaExport.cardMeta = cardMeta;
 
     // Canonical single-layer lore (rawSource + bookMeta only; nodes compile deterministically)
     let loreExport = null;
@@ -558,18 +629,22 @@
     if (!rawSource.trim() && loreTree && Array.isArray(loreTree.nodes) && loreTree.nodes.length > 0 && loreMod && typeof loreMod.serializeNodesToSource === 'function') {
       rawSource = loreMod.serializeNodesToSource(loreTree.nodes);
     }
-    const hasLoreData = Boolean(rawSource.trim() || (loreTree && loreTree.bookMeta) || p.loreEnabled !== undefined);
+    const hasCustomBudget = typeof p.loreTokenBudget === 'number' && p.loreTokenBudget !== 1200;
+    const hasCustomSticky = typeof p.loreStickyTurns === 'number' && p.loreStickyTurns !== 3;
+    const hasLoreData = Boolean(rawSource.trim() || p.loreEnabled === false || hasCustomBudget || hasCustomSticky);
     if (hasLoreData) {
-      loreExport = {
-        enabled: p.loreEnabled !== undefined ? Boolean(p.loreEnabled) : true,
-        tokenBudget: typeof p.loreTokenBudget === 'number' ? p.loreTokenBudget : null,
-        stickyTurns: typeof p.loreStickyTurns === 'number' ? p.loreStickyTurns : null,
-        rawSource,
-        bookMeta: (loreTree && loreTree.bookMeta) ? loreTree.bookMeta : null
-      };
+      loreExport = { enabled: p.loreEnabled !== false };
+      if (hasCustomBudget) loreExport.tokenBudget = p.loreTokenBudget;
+      if (hasCustomSticky) loreExport.stickyTurns = p.loreStickyTurns;
+      if (rawSource.trim()) loreExport.rawSource = rawSource;
+      if (loreTree && loreTree.bookMeta) {
+        const bm = loreTree.bookMeta;
+        if (bm.tokenBudget || bm.scanDepth || bm.caseSensitive || bm.recursiveScanning) {
+          loreExport.bookMeta = bm;
+        }
+      }
     }
 
-    // Resolve voice preset + compute SHA-256 sampleRefs without embedding MP3 bytes
     let voicePreset = o.voicePreset || null;
     if (!voicePreset && p.linkedVoice && core && typeof core.findVoicePresetEntry === 'function') {
       const entry = core.findVoicePresetEntry(p.linkedVoice);
@@ -587,21 +662,20 @@
 
     const voiceExport = sanitizeVoiceForExport(voicePreset, sampleRefs);
 
-    const visualsMeta = {
-      hasAvatarSlot: Boolean(o.hasAvatarSlot),
-      hasPillSlot: Boolean(o.hasPillSlot)
-    };
-
-    return {
+    const out = {
       v: FORMAT_VERSION,
       persona: personaExport,
-      lore: loreExport,
-      voice: voiceExport,
-      visuals: visualsMeta
+      visuals: {
+        hasAvatarSlot: Boolean(o.hasAvatarSlot),
+        hasPillSlot: Boolean(o.hasPillSlot)
+      }
     };
+    if (loreExport) out.lore = loreExport;
+    if (voiceExport) out.voice = voiceExport;
+    return out;
   }
 
-  /* ============================ LORE OPTICAL TRIMMING ============================ */
+  /* ============================ GRACEFUL OPTICAL TRIMMING ============================ */
   function splitLoreBlocks(rawSource) {
     if (!rawSource || !rawSource.trim()) return [];
     const fenceRe = /^:{3,}\s*([^\n]*)\n([\s\S]*?)^:{3,}\s*$/gm;
@@ -626,8 +700,12 @@
     return { rawBytes: jsonBytes.length, compressed };
   }
 
+  function clonePayloadShallow(p) {
+    return JSON.parse(JSON.stringify(p));
+  }
+
   async function fitPayloadToOptical(fullPayload, hasVisualBand) {
-    const geom = getDataGeometry(hasVisualBand);
+    const geom = getDataGeometry(hasVisualBand, false);
     const fullComp = await compressPayloadJson(fullPayload);
     const totalBlocks = (fullPayload.lore && fullPayload.lore.rawSource)
       ? splitLoreBlocks(fullPayload.lore.rawSource).length
@@ -648,23 +726,44 @@
       };
     }
 
-    if (fullPayload.lore && fullPayload.lore.rawSource && totalBlocks > 0) {
-      const blocks = splitLoreBlocks(fullPayload.lore.rawSource);
+    // Progressive optical trimming (lossless PNG `bbCk` chunk ALWAYS keeps 100% full data):
+    // Stage 1: Drop creatorNotes from cardMeta
+    let working = clonePayloadShallow(fullPayload);
+    if (working.persona && working.persona.cardMeta && working.persona.cardMeta.creatorNotes) {
+      delete working.persona.cardMeta.creatorNotes;
+      const c1 = await compressPayloadJson(working);
+      if (c1.compressed.length <= geom.netCapacity) {
+        return {
+          opticalPayload: working,
+          compressed: c1.compressed,
+          rawBytes: fullComp.rawBytes,
+          compressedBytes: c1.compressed.length,
+          capacityBytes: geom.netCapacity,
+          fillPercent: Math.min(100, Math.round((c1.compressed.length / geom.netCapacity) * 100)),
+          loreTruncated: true,
+          opticalOverflow: false,
+          totalLoreBlocks: totalBlocks,
+          keptLoreBlocks: totalBlocks
+        };
+      }
+    }
+
+    // Stage 2: Binary-search lore blocks (constant blocks prioritized first)
+    if (working.lore && working.lore.rawSource && totalBlocks > 0) {
+      const blocks = splitLoreBlocks(working.lore.rawSource);
       const ordered = blocks.slice().sort((a, b) => {
         if (a.isConstant !== b.isConstant) return a.isConstant ? -1 : 1;
         return a.index - b.index;
       });
 
-      const makeTrimmed = (count) => {
+      const makeTrimmed = (baseObj, count) => {
         const chosen = ordered.slice(0, count).sort((a, b) => a.index - b.index);
-        return Object.assign({}, fullPayload, {
-          lore: Object.assign({}, fullPayload.lore, {
-            rawSource: chosen.map((b) => b.full).join('\n\n')
-          })
-        });
+        const clone = clonePayloadShallow(baseObj);
+        clone.lore.rawSource = chosen.map((b) => b.full).join('\n\n');
+        return clone;
       };
 
-      const zeroCandidate = makeTrimmed(0);
+      const zeroCandidate = makeTrimmed(working, 0);
       const zeroComp = await compressPayloadJson(zeroCandidate);
       if (zeroComp.compressed.length <= geom.netCapacity) {
         let lo = 0;
@@ -675,7 +774,7 @@
 
         while (lo <= hi) {
           const mid = (lo + hi) >> 1;
-          const cand = makeTrimmed(mid);
+          const cand = makeTrimmed(working, mid);
           const comp = await compressPayloadJson(cand);
           if (comp.compressed.length <= geom.netCapacity) {
             bestCount = mid;
@@ -698,6 +797,33 @@
           opticalOverflow: false,
           totalLoreBlocks: totalBlocks,
           keptLoreBlocks: bestCount
+        };
+      }
+      // Even 0 lore blocks didn't fit yet -> continue stripping optional secondary fields
+      working = zeroCandidate;
+    }
+
+    // Stage 3: Drop alternateGreetings, then mesExample, then sampleTranscript
+    const trimSteps = [
+      (w) => { if (w.persona && w.persona.alternateGreetings) delete w.persona.alternateGreetings; },
+      (w) => { if (w.persona && w.persona.mesExample) delete w.persona.mesExample; },
+      (w) => { if (w.voice && w.voice.settings && w.voice.settings.sampleTranscript) delete w.voice.settings.sampleTranscript; }
+    ];
+    for (let i = 0; i < trimSteps.length; i++) {
+      trimSteps[i](working);
+      const comp = await compressPayloadJson(working);
+      if (comp.compressed.length <= geom.netCapacity) {
+        return {
+          opticalPayload: working,
+          compressed: comp.compressed,
+          rawBytes: fullComp.rawBytes,
+          compressedBytes: comp.compressed.length,
+          capacityBytes: geom.netCapacity,
+          fillPercent: Math.min(100, Math.round((comp.compressed.length / geom.netCapacity) * 100)),
+          loreTruncated: true,
+          opticalOverflow: false,
+          totalLoreBlocks: totalBlocks,
+          keptLoreBlocks: 0
         };
       }
     }
@@ -750,11 +876,7 @@
             persona_id: (payload && payload.persona && payload.persona.id) || null
           }
         });
-        return {
-          spec: 'chara_card_v3',
-          spec_version: '3.0',
-          data
-        };
+        return { spec: 'chara_card_v3', spec_version: '3.0', data };
       }
     }
 
@@ -771,7 +893,7 @@
         scenario: cleanString(p.scenario || ''),
         first_mes: cleanString(p.firstMes || ''),
         mes_example: cleanString(p.mesExample || ''),
-        creator_notes: (p.cardMeta && cleanString(p.cardMeta.creatorNotes)) || 'Exported via BOSSBUCKET Optical Passport v1',
+        creator_notes: (p.cardMeta && cleanString(p.cardMeta.creatorNotes)) || 'Exported via BOSSBUCKET Optical Passport',
         system_prompt: '',
         post_history_instructions: cleanString(p.postHistoryInstructions || ''),
         alternate_greetings: Array.isArray(p.alternateGreetings) ? p.alternateGreetings : [],
@@ -781,16 +903,13 @@
         creation_date: nowSec,
         modification_date: nowSec,
         extensions: {
-          bossbucket_passport: {
-            v: FORMAT_VERSION,
-            persona_id: p.id || null
-          }
+          bossbucket_passport: { v: FORMAT_VERSION, persona_id: p.id || null }
         }
       }
     };
   }
 
-  /* ============================ IMAGE & CANVAS HELPERS ============================ */
+  /* ============================ IMAGE, AMBIENT CHROMA & CANVAS ============================ */
   function loadImageFromBlob(blob) {
     return new Promise((resolve, reject) => {
       const url = URL.createObjectURL(blob);
@@ -836,21 +955,78 @@
     ctx.drawImage(img, sx, sy, cw, ch, dx, dy, dw, dh);
   }
 
-  function drawFiducial(ctx, x, y) {
-    ctx.fillStyle = '#F4F4F4';
+  // Extract low-frequency (Cb, Cr) ambient color field from the cover art so the optical bar
+  // inherits the artwork's palette without disturbing the Luma (Y) data channel.
+  function sampleCoverAmbientChroma(coverImg, cols, rows) {
+    if (!coverImg) return null;
+    try {
+      const mw = 16;
+      const mh = 48;
+      const tmp = document.createElement('canvas');
+      tmp.width = mw;
+      tmp.height = mh;
+      const tctx = tmp.getContext('2d', { willReadFrequently: true });
+      tctx.imageSmoothingEnabled = true;
+      // Draw cover art slightly mirrored along its left edge for seamless visual bleed
+      drawCoverFit(tctx, coverImg, 0, 0, mw, mh);
+      const px = tctx.getImageData(0, 0, mw, mh).data;
+
+      const cbGrid = new Float32Array(mw * mh);
+      const crGrid = new Float32Array(mw * mh);
+      for (let i = 0; i < mw * mh; i++) {
+        const r = px[i * 4];
+        const g = px[i * 4 + 1];
+        const b = px[i * 4 + 2];
+        // BT.601 Cb, Cr centered at 0, softly damped (0.38x) for tasteful dark tint
+        cbGrid[i] = (-0.168736 * r - 0.331264 * g + 0.5 * b) * 0.38;
+        crGrid[i] = (0.5 * r - 0.418688 * g - 0.081312 * b) * 0.38;
+      }
+
+      // Compute average chroma for top/bottom chrome tint
+      let avgCb = 0;
+      let avgCr = 0;
+      for (let i = 0; i < mw * mh; i++) {
+        avgCb += cbGrid[i];
+        avgCr += crGrid[i];
+      }
+      avgCb /= (mw * mh);
+      avgCr /= (mw * mh);
+
+      return { mw, mh, cbGrid, crGrid, avgCb, avgCr };
+    } catch (_) {
+      return null;
+    }
+  }
+
+  function yCbCrToRgbClamped(y, cb, cr) {
+    // Damp chroma when Y is dark so none of R/G/B clips at 0 (preserving exact Y Luma)
+    const maxChromaScale = Math.min(1.0, Math.max(0.0, (y - 6) / 40.0));
+    const cbs = Math.max(-22, Math.min(22, cb)) * maxChromaScale;
+    const crs = Math.max(-22, Math.min(22, cr)) * maxChromaScale;
+    const r = Math.max(0, Math.min(255, Math.round(y + 1.402 * crs)));
+    const g = Math.max(0, Math.min(255, Math.round(y - 0.344136 * cbs - 0.714136 * crs)));
+    const b = Math.max(0, Math.min(255, Math.round(y + 1.772 * cbs)));
+    return [r, g, b];
+  }
+
+  function drawFiducial(ctx, x, y, avgCb, avgCr) {
+    const hi = yCbCrToRgbClamped(LAYOUT.STEALTH_LEVELS[1], avgCb || 0, avgCr || 0);
+    const lo = yCbCrToRgbClamped(LAYOUT.STEALTH_LEVELS[0], avgCb || 0, avgCr || 0);
+    ctx.fillStyle = `rgb(${hi[0]},${hi[1]},${hi[2]})`;
     ctx.fillRect(x, y, 16, 16);
-    ctx.fillStyle = '#0A0A0A';
+    ctx.fillStyle = `rgb(${lo[0]},${lo[1]},${lo[2]})`;
     ctx.fillRect(x + 2, y + 2, 12, 12);
-    ctx.fillStyle = '#F4F4F4';
+    ctx.fillStyle = `rgb(${hi[0]},${hi[1]},${hi[2]})`;
     ctx.fillRect(x + 5, y + 5, 6, 6);
   }
 
-  function drawCalibrationStrip(ctx, y, h) {
-    ctx.fillStyle = '#07080A';
+  function drawCalibrationStrip(ctx, y, h, avgCb, avgCr) {
+    ctx.fillStyle = '#090A0D';
     ctx.fillRect(LAYOUT.CALIB_X0 - 8, y, LAYOUT.CALIB_PATCH_W * 4 + 16, h);
     for (let i = 0; i < 4; i++) {
-      const lv = LAYOUT.PAM_LEVELS[i];
-      ctx.fillStyle = `rgb(${lv},${lv},${lv})`;
+      const lv = LAYOUT.STEALTH_CALIB_4[i];
+      const rgb = yCbCrToRgbClamped(lv, (avgCb || 0) * 0.6, (avgCr || 0) * 0.6);
+      ctx.fillStyle = `rgb(${rgb[0]},${rgb[1]},${rgb[2]})`;
       ctx.fillRect(LAYOUT.CALIB_X0 + i * LAYOUT.CALIB_PATCH_W, y, LAYOUT.CALIB_PATCH_W, h);
     }
   }
@@ -858,7 +1034,7 @@
   function buildHeaderBytes(flags, payloadLen, payloadCrc) {
     const raw = new Uint8Array(9);
     raw[0] = HEADER_MAGIC_0;
-    raw[1] = HEADER_MAGIC_1;
+    raw[1] = HEADER_MAGIC_V2_BIN2;
     raw[2] = flags & 0xFF;
     raw[3] = (payloadLen >>> 8) & 0xFF;
     raw[4] = payloadLen & 0xFF;
@@ -875,23 +1051,27 @@
     return rep;
   }
 
-  function drawHeaderBand(ctx, headerRep27) {
+  function drawHeaderBand(ctx, headerRep27, avgCb, avgCr) {
     const cell = LAYOUT.HEADER_CELL;
     const cols = LAYOUT.HEADER_COLS;
     const y0 = LAYOUT.HEADER_Y;
+    const hi = yCbCrToRgbClamped(LAYOUT.STEALTH_LEVELS[1], avgCb || 0, avgCr || 0);
+    const lo = yCbCrToRgbClamped(LAYOUT.STEALTH_LEVELS[0], avgCb || 0, avgCr || 0);
+    const hiCss = `rgb(${hi[0]},${hi[1]},${hi[2]})`;
+    const loCss = `rgb(${lo[0]},${lo[1]},${lo[2]})`;
+
     for (let bitIdx = 0; bitIdx < 216; bitIdx++) {
       const byteVal = headerRep27[bitIdx >> 3];
       const bit = (byteVal >>> (7 - (bitIdx & 7))) & 1;
       const r = Math.floor(bitIdx / cols);
       const c = bitIdx % cols;
-      const lv = bit ? LAYOUT.PAM_LEVELS[3] : LAYOUT.PAM_LEVELS[0];
-      ctx.fillStyle = `rgb(${lv},${lv},${lv})`;
+      ctx.fillStyle = bit ? hiCss : loCss;
       ctx.fillRect(c * cell, y0 + r * cell, cell, cell);
     }
   }
 
-  function encodeRsBlocksToMatrix(ctx, compressedBytes, hasVisualBand) {
-    const geom = getDataGeometry(hasVisualBand);
+  function encodeRsBlocksToMatrix(ctx, compressedBytes, hasVisualBand, ambient) {
+    const geom = getDataGeometry(hasVisualBand, false);
     const totalRawBytes = new Uint8Array(geom.rawBytes);
 
     if (compressedBytes && compressedBytes.length > 0) {
@@ -907,6 +1087,7 @@
         srcOff += sliceLen;
         dstOff += LAYOUT.RS_N;
       }
+      // Subtle deterministic carbon fill for unused trailing bytes
       for (let i = dstOff; i < totalRawBytes.length; i++) {
         totalRawBytes[i] = ((i * 73 + 41) ^ (i >>> 3)) & 0xFF;
       }
@@ -922,26 +1103,66 @@
     const offset = LAYOUT.INTERLEAVE_OFFSET;
     const numCells = geom.numCells;
     const cols = geom.cols;
-    const cell = LAYOUT.DATA_CELL;
+    const rows = geom.rows;
+    const cell = geom.cell; // 2
     const rowStridePx = LAYOUT.SPINE_W * 4;
+    const lv0 = LAYOUT.STEALTH_LEVELS[0];
+    const lv1 = LAYOUT.STEALTH_LEVELS[1];
+
+    const hasAmb = Boolean(ambient && ambient.cbGrid && ambient.crGrid);
+    const mw = hasAmb ? ambient.mw : 1;
+    const mh = hasAmb ? ambient.mh : 1;
+    const cbGrid = hasAmb ? ambient.cbGrid : null;
+    const crGrid = hasAmb ? ambient.crGrid : null;
 
     let symIdx = 0;
     for (let bi = 0; bi < totalRawBytes.length; bi++) {
       const byteVal = totalRawBytes[bi];
-      for (let s = 3; s >= 0; s--) {
-        const sym = (byteVal >>> (s * 2)) & 3;
-        const lv = LAYOUT.PAM_LEVELS[sym];
+      for (let bitPos = 7; bitPos >= 0; bitPos--) {
+        const bit = (byteVal >>> bitPos) & 1;
+        const yLv = bit ? lv1 : lv0;
         const cellIdx = (symIdx * stride + offset) % numCells;
         const r = Math.floor(cellIdx / cols);
         const c = cellIdx % cols;
+
+        let rr = yLv;
+        let gg = yLv;
+        let bb = yLv;
+        if (hasAmb) {
+          // Bilinear lookup into low-res ambient chroma grid (smooth color gradient across spine)
+          const fx = (c / cols) * (mw - 1);
+          const fy = (r / rows) * (mh - 1);
+          const x0 = Math.floor(fx);
+          const y0 = Math.floor(fy);
+          const x1 = Math.min(mw - 1, x0 + 1);
+          const y1 = Math.min(mh - 1, y0 + 1);
+          const tx = fx - x0;
+          const ty = fy - y0;
+
+          const i00 = y0 * mw + x0;
+          const i10 = y0 * mw + x1;
+          const i01 = y1 * mw + x0;
+          const i11 = y1 * mw + x1;
+
+          const cb = (cbGrid[i00] * (1 - tx) + cbGrid[i10] * tx) * (1 - ty) +
+                     (cbGrid[i01] * (1 - tx) + cbGrid[i11] * tx) * ty;
+          const cr = (crGrid[i00] * (1 - tx) + crGrid[i10] * tx) * (1 - ty) +
+                     (crGrid[i01] * (1 - tx) + crGrid[i11] * tx) * ty;
+
+          const rgb = yCbCrToRgbClamped(yLv, cb, cr);
+          rr = rgb[0];
+          gg = rgb[1];
+          bb = rgb[2];
+        }
+
         const px0 = c * cell;
         const py0 = r * cell;
         for (let dy = 0; dy < cell; dy++) {
           let p = (py0 + dy) * rowStridePx + px0 * 4;
           for (let dx = 0; dx < cell; dx++) {
-            buf[p] = lv;
-            buf[p + 1] = lv;
-            buf[p + 2] = lv;
+            buf[p] = rr;
+            buf[p + 1] = gg;
+            buf[p + 2] = bb;
             buf[p + 3] = 255;
             p += 4;
           }
@@ -994,41 +1215,48 @@
     });
 
     const budget = await fitPayloadToOptical(payload, hasVisualBand);
+    const coverImg = o.coverImg || o.avatarImg || null;
+    const ambient = sampleCoverAmbientChroma(coverImg);
+    const avgCb = ambient ? ambient.avgCb : 0;
+    const avgCr = ambient ? ambient.avgCr : 0;
 
-    // 1. Base background
-    ctx.fillStyle = '#07080A';
+    // 1. Base dark background
+    ctx.fillStyle = '#090A0D';
     ctx.fillRect(0, 0, LAYOUT.WIDTH, LAYOUT.HEIGHT);
 
     // 2. Right Cover (848x1280)
-    const coverImg = o.coverImg || o.avatarImg || null;
     if (coverImg) {
       drawCoverFit(ctx, coverImg, LAYOUT.COVER_X, 0, LAYOUT.COVER_W, LAYOUT.HEIGHT);
     } else {
       drawDefaultCover(ctx, payload.persona && (payload.persona.charName || payload.persona.name));
     }
 
-    // 3. Top Branding + Fiducials + Top Calibration Strip (y=0..63)
-    ctx.fillStyle = '#07080A';
+    // 3. Top Stealth Branding + Fiducials + Top Calibration Strip (y=0..63)
+    const bgTop = yCbCrToRgbClamped(12, avgCb, avgCr);
+    ctx.fillStyle = `rgb(${bgTop[0]},${bgTop[1]},${bgTop[2]})`;
     ctx.fillRect(0, LAYOUT.BRAND_Y, LAYOUT.SPINE_W, LAYOUT.BRAND_H);
-    drawFiducial(ctx, 0, 0);
-    drawFiducial(ctx, LAYOUT.SPINE_W - 16, 0);
+    drawFiducial(ctx, 0, 0, avgCb, avgCr);
+    drawFiducial(ctx, LAYOUT.SPINE_W - 16, 0, avgCb, avgCr);
 
     ctx.save();
-    ctx.fillStyle = '#F2F4F8';
+    const titleRgb = yCbCrToRgbClamped(186, avgCb * 0.5, avgCr * 0.5);
+    ctx.fillStyle = `rgb(${titleRgb[0]},${titleRgb[1]},${titleRgb[2]})`;
     ctx.font = '800 22px -apple-system, BlinkMacSystemFont, "SF Pro Display", "Inter", sans-serif';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillText('BOSSBUCKET', LAYOUT.SPINE_W * 0.5, 16);
 
-    ctx.fillStyle = 'rgba(255,255,255,0.48)';
+    ctx.fillStyle = 'rgba(220,225,235,0.44)';
     ctx.font = '600 10px ui-monospace, SFMono-Regular, Menlo, monospace';
+    const kbUsed = (budget.compressedBytes / 1024).toFixed(1);
+    const kbCap = (budget.capacityBytes / 1024).toFixed(1);
     const subLabel = budget.opticalOverflow
-      ? 'PNG FULL · OVERFLOW'
-      : `OPTICAL v1 · ${budget.fillPercent}%`;
+      ? `PNG FULL · ${kbUsed}/${kbCap} KB`
+      : `PASSPORT v1.2 · ${budget.fillPercent}%`;
     ctx.fillText(subLabel, LAYOUT.SPINE_W * 0.5, 32);
     ctx.restore();
 
-    drawCalibrationStrip(ctx, LAYOUT.TOP_CALIB_Y, LAYOUT.TOP_CALIB_H);
+    drawCalibrationStrip(ctx, LAYOUT.TOP_CALIB_Y, LAYOUT.TOP_CALIB_H, avgCb, avgCr);
 
     // 4. Control Header (y=64..95)
     let flags = 0;
@@ -1042,11 +1270,11 @@
     const optLen = budget.compressed ? budget.compressed.length : 0;
     const optCrc = budget.compressed ? crc16Ccitt(budget.compressed) : 0;
     const headerRep27 = buildHeaderBytes(flags, optLen, optCrc);
-    drawHeaderBand(ctx, headerRep27);
+    drawHeaderBand(ctx, headerRep27, avgCb, avgCr);
 
     // 5. Optional Native Visual Band (y=96..223)
     if (hasVisualBand) {
-      ctx.fillStyle = '#07080A';
+      ctx.fillStyle = `rgb(${bgTop[0]},${bgTop[1]},${bgTop[2]})`;
       ctx.fillRect(0, LAYOUT.VISUAL_Y, LAYOUT.SPINE_W, LAYOUT.VISUAL_H);
       if (hasAvatarSlot && o.avatarImg) {
         drawCoverFit(ctx, o.avatarImg, LAYOUT.AVATAR_X, LAYOUT.VISUAL_Y, LAYOUT.AVATAR_W, LAYOUT.VISUAL_H);
@@ -1062,15 +1290,15 @@
       }
     }
 
-    // 6. Optical PAM-4 RS(255,207) Data Matrix
-    encodeRsBlocksToMatrix(ctx, budget.compressed, hasVisualBand);
+    // 6. Optical 2x2 Stealth Binary Matrix + Ambient Cover Chroma
+    encodeRsBlocksToMatrix(ctx, budget.compressed, hasVisualBand, ambient);
 
     // 7. Bottom Anchor + Redundant Calibration Strip (y=1264..1279)
-    ctx.fillStyle = '#07080A';
+    ctx.fillStyle = `rgb(${bgTop[0]},${bgTop[1]},${bgTop[2]})`;
     ctx.fillRect(0, LAYOUT.BOTTOM_Y, LAYOUT.SPINE_W, LAYOUT.BOTTOM_H);
-    drawFiducial(ctx, 0, LAYOUT.BOTTOM_Y);
-    drawFiducial(ctx, LAYOUT.SPINE_W - 16, LAYOUT.BOTTOM_Y);
-    drawCalibrationStrip(ctx, LAYOUT.BOTTOM_Y, LAYOUT.BOTTOM_H);
+    drawFiducial(ctx, 0, LAYOUT.BOTTOM_Y, avgCb, avgCr);
+    drawFiducial(ctx, LAYOUT.SPINE_W - 16, LAYOUT.BOTTOM_Y, avgCb, avgCr);
+    drawCalibrationStrip(ctx, LAYOUT.BOTTOM_Y, LAYOUT.BOTTOM_H, avgCb, avgCr);
 
     return { payload, budget };
   }
@@ -1092,7 +1320,7 @@
     const rawPngBlob = await canvasToBlob(canvas, 'image/png');
     const rawPngU8 = new Uint8Array(await rawPngBlob.arrayBuffer());
 
-    // 1) Lossless `bbCk` chunk (unlimited lore size, full settings)
+    // 1) Lossless `bbCk` chunk (unlimited lore size, 100% untruncated settings)
     const fullCompressed = await deflateRaw(textEncoder.encode(JSON.stringify(payload)));
     const chunks = [{ type: 'bbCk', data: fullCompressed }];
 
@@ -1133,14 +1361,15 @@
           cnt++;
         }
       }
-      centroids[i] = cnt > 0 ? (sum / cnt) : LAYOUT.PAM_LEVELS[i];
+      centroids[i] = cnt > 0 ? (sum / cnt) : LAYOUT.STEALTH_CALIB_4[i];
     }
     return centroids;
   }
 
   function isValidMonotonicCentroids(c) {
     if (!c || c.length !== 4) return false;
-    return (c[1] - c[0] > 18) && (c[2] - c[1] > 18) && (c[3] - c[2] > 18);
+    // Lowered monotonic step floor (> 9) to accept stealth low-contrast palettes after P3/contrast shift
+    return (c[1] - c[0] > 9) && (c[2] - c[1] > 9) && (c[3] - c[2] > 9);
   }
 
   function decodeHeaderFromPixels(data, w, h, sx, sy, topCentroids) {
@@ -1178,11 +1407,13 @@
       hdr[i] = (a & b) | (b & c) | (a & c);
     }
 
-    if (hdr[0] !== HEADER_MAGIC_0 || hdr[1] !== HEADER_MAGIC_1) return null;
+    if (hdr[0] !== HEADER_MAGIC_0) return null;
+    if (hdr[1] !== HEADER_MAGIC_V2_BIN2 && hdr[1] !== HEADER_MAGIC_V1_PAM4) return null;
     const expectedCrc = (hdr[7] << 8) | hdr[8];
     if (crc16Ccitt(hdr, 0, 7) !== expectedCrc) return null;
 
     return {
+      isLegacyPam4: hdr[1] === HEADER_MAGIC_V1_PAM4,
       flags: hdr[2],
       payloadLen: (hdr[3] << 8) | hdr[4],
       payloadCrc: (hdr[5] << 8) | hdr[6]
@@ -1262,7 +1493,7 @@
     const hasAvatarSlot = Boolean(header.flags & FLAG_HAS_AVATAR);
     const hasPillSlot = Boolean(header.flags & FLAG_HAS_PILL);
     const hasVisualBand = hasAvatarSlot || hasPillSlot;
-    const geom = getDataGeometry(hasVisualBand);
+    const geom = getDataGeometry(hasVisualBand, header.isLegacyPam4);
 
     if (header.payloadLen > geom.netCapacity) return null;
 
@@ -1274,44 +1505,76 @@
     const offset = LAYOUT.INTERLEAVE_OFFSET;
     const numCells = geom.numCells;
     const cols = geom.cols;
-    const cell = LAYOUT.DATA_CELL;
+    const cell = geom.cell;
     const dataY = geom.dataY;
 
-    let symIdx = 0;
-    for (let bi = 0; bi < neededRawBytes; bi++) {
-      let byteVal = 0;
-      for (let s = 0; s < 4; s++) {
-        const cellIdx = (symIdx * stride + offset) % numCells;
-        const r = Math.floor(cellIdx / cols);
-        const c = cellIdx % cols;
+    if (header.isLegacyPam4) {
+      // Legacy 4x4 PAM-4 decoder (0xC1)
+      let symIdx = 0;
+      for (let bi = 0; bi < neededRawBytes; bi++) {
+        let byteVal = 0;
+        for (let s = 0; s < 4; s++) {
+          const cellIdx = (symIdx * stride + offset) % numCells;
+          const r = Math.floor(cellIdx / cols);
+          const c = cellIdx % cols;
 
-        const cx0 = (c * cell + 1.0) * sx;
-        const cx1 = (c * cell + 3.0) * sx;
-        const cy0 = (dataY + r * cell + 1.0) * sy;
-        const cy1 = (dataY + r * cell + 3.0) * sy;
+          const cx0 = (c * cell + 1.0) * sx;
+          const cx1 = (c * cell + 3.0) * sx;
+          const cy0 = (dataY + r * cell + 1.0) * sy;
+          const cy1 = (dataY + r * cell + 3.0) * sy;
 
-        const luma = (
-          sampleLumaAt(data, w, h, cx0 + 0.25 * (cx1 - cx0), cy0 + 0.25 * (cy1 - cy0)) +
-          sampleLumaAt(data, w, h, cx0 + 0.75 * (cx1 - cx0), cy0 + 0.25 * (cy1 - cy0)) +
-          sampleLumaAt(data, w, h, cx0 + 0.25 * (cx1 - cx0), cy0 + 0.75 * (cy1 - cy0)) +
-          sampleLumaAt(data, w, h, cx0 + 0.75 * (cx1 - cx0), cy0 + 0.75 * (cy1 - cy0))
-        ) * 0.25;
+          const luma = (
+            sampleLumaAt(data, w, h, cx0 + 0.25 * (cx1 - cx0), cy0 + 0.25 * (cy1 - cy0)) +
+            sampleLumaAt(data, w, h, cx0 + 0.75 * (cx1 - cx0), cy0 + 0.25 * (cy1 - cy0)) +
+            sampleLumaAt(data, w, h, cx0 + 0.25 * (cx1 - cx0), cy0 + 0.75 * (cy1 - cy0)) +
+            sampleLumaAt(data, w, h, cx0 + 0.75 * (cx1 - cx0), cy0 + 0.75 * (cy1 - cy0))
+          ) * 0.25;
 
-        const t = (dataY + r * cell) / LAYOUT.HEIGHT;
-        let bestSym = 0;
-        let bestDist = Infinity;
-        for (let k = 0; k < 4; k++) {
-          const ck = cTop[k] + (cBot[k] - cTop[k]) * t;
-          const d = Math.abs(luma - ck);
-          if (d < bestDist) {
-            bestDist = d;
-            bestSym = k;
+          const t = (dataY + r * cell) / LAYOUT.HEIGHT;
+          let bestSym = 0;
+          let bestDist = Infinity;
+          for (let k = 0; k < 4; k++) {
+            const ck = cTop[k] + (cBot[k] - cTop[k]) * t;
+            const d = Math.abs(luma - ck);
+            if (d < bestDist) {
+              bestDist = d;
+              bestSym = k;
+            }
           }
+          byteVal = (byteVal << 2) | bestSym;
+          symIdx++;
         }
-        byteVal = (byteVal << 2) | bestSym;
-        symIdx++;
+        rawBytes[bi] = byteVal;
       }
-      rawBytes[bi] = byteVal;
+    } else {
+      // High-density 2x2 Stealth Binary decoder (0xC2)
+      const thTop = (cTop[0] + cTop[3]) * 0.5;
+      const thBot = (cBot[0] + cBot[3]) * 0.5;
+      let symIdx = 0;
+      for (let bi = 0; bi < neededRawBytes; bi++) {
+        let byteVal = 0;
+        for (let b = 0; b < 8; b++) {
+          const cellIdx = (symIdx * stride + offset) % numCells;
+          const r = Math.floor(cellIdx / cols);
+          const c = cellIdx % cols;
+
+          const x0 = c * 2 * sx;
+          const y0 = (dataY + r * 2) * sy;
+          const luma = (
+            sampleLumaAt(data, w, h, x0 + 0.35 * sx, y0 + 0.35 * sy) +
+            sampleLumaAt(data, w, h, x0 + 1.65 * sx, y0 + 0.35 * sy) +
+            sampleLumaAt(data, w, h, x0 + 0.35 * sx, y0 + 1.65 * sy) +
+            sampleLumaAt(data, w, h, x0 + 1.65 * sx, y0 + 1.65 * sy)
+          ) * 0.25;
+
+          const t = (dataY + r * 2) / LAYOUT.HEIGHT;
+          const thresh = thTop + (thBot - thTop) * t;
+          const bit = luma >= thresh ? 1 : 0;
+          byteVal = (byteVal << 1) | bit;
+          symIdx++;
+        }
+        rawBytes[bi] = byteVal;
+      }
     }
 
     const compressed = new Uint8Array(header.payloadLen);
