@@ -73,7 +73,7 @@
       display: flex;
       flex-direction: column;
       border-radius: 24px;
-      background-color: #000000;
+      background-color: #0e0f13;
       background-image: linear-gradient(
         180deg,
         rgba(255, 255, 255, 0.021) 0%,
@@ -402,20 +402,6 @@
       min-width: 0;
     }
 
-    .os-row-active-dot {
-      width: 6.5px;
-      height: 6.5px;
-      border-radius: 50%;
-      background-color: #ffffff;
-      box-shadow: 0 0 8px rgba(255, 255, 255, 0.62);
-      flex-shrink: 0;
-      display: none;
-    }
-
-    .os-row.is-selected .os-row-active-dot {
-      display: inline-block;
-    }
-
     .os-row-title {
       flex: 0 1 auto;
       min-width: 0;
@@ -654,7 +640,7 @@
       max-width: 236px;
       padding: 10px 13px 11px;
       border-radius: 15px;
-      background-color: #08090c;
+      background-color: #0e0f13;
       background-image: linear-gradient(
         180deg,
         rgba(255, 255, 255, 0.032) 0%,
@@ -1336,7 +1322,6 @@
         avatarHtml +
         '<span class="os-row-body">' +
           '<span class="os-row-title-line">' +
-            '<span class="os-row-active-dot" aria-hidden="true"></span>' +
             `<span class="os-row-title">${escapeHtml(label)}</span>` +
           '</span>' +
           `<span class="os-row-sub">${initialSubHtml}</span>` +
