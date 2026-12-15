@@ -1352,15 +1352,20 @@
 
     const hasAvatarSlot = Boolean(o.avatarImg);
     const hasPillSlot = Boolean(o.pillImg && o.hasPillSlot !== false);
+    const coverImg = o.coverImg || o.avatarImg || null;
+    const avatarInCover = Boolean(hasAvatarSlot && coverImg && coverImg === o.avatarImg);
 
     const avatarRect = hasAvatarSlot ? computeContainRect(o.avatarImg, LAYOUT.AVATAR_W, LAYOUT.AVATAR_H) : null;
     const pillRect = hasPillSlot ? computeContainRect(o.pillImg, LAYOUT.PILL_W, LAYOUT.PILL_H) : null;
+    const coverRect = avatarInCover ? computeContainRect(coverImg, LAYOUT.COVER_W, LAYOUT.COVER_H) : null;
 
     const visualsOut = {
       layout: 'v3_bottom',
       hasAvatarSlot,
       hasPillSlot
     };
+    if (avatarInCover) visualsOut.avatarInCover = true;
+    if (coverRect) visualsOut.coverRect = coverRect;
     if (avatarRect) visualsOut.avatarRect = avatarRect;
     if (pillRect) visualsOut.pillRect = pillRect;
 
@@ -1369,15 +1374,26 @@
     });
 
     const budget = await fitPayloadToOptical(payload);
-    const coverImg = o.coverImg || o.avatarImg || null;
 
     // 1. Pure #000000 OLED chassis background
     ctx.fillStyle = '#000000';
     ctx.fillRect(0, 0, LAYOUT.WIDTH, LAYOUT.HEIGHT);
 
-    // 2. Top-Right Main Cover (x=432..1280, y=0..1056, 848x1056 ~ 4:5) on pure #000000
+    // 2. Top-Right Main Cover (x=432..1280, y=0..1056) on pure #000000
+    // When cover IS the avatar, render uncropped (contain) so import extracts full-res 848px avatar with exact aspect
     if (coverImg) {
-      drawCoverSmart(ctx, coverImg, LAYOUT.COVER_X, 0, LAYOUT.COVER_W, LAYOUT.COVER_H);
+      if (avatarInCover && coverRect) {
+        const sw = coverImg.naturalWidth || coverImg.width;
+        const sh = coverImg.naturalHeight || coverImg.height;
+        ctx.fillStyle = '#000000';
+        ctx.fillRect(LAYOUT.COVER_X, 0, LAYOUT.COVER_W, LAYOUT.COVER_H);
+        ctx.drawImage(
+          coverImg, 0, 0, sw, sh,
+          LAYOUT.COVER_X + coverRect[0], coverRect[1], coverRect[2], coverRect[3]
+        );
+      } else {
+        drawCoverSmart(ctx, coverImg, LAYOUT.COVER_X, 0, LAYOUT.COVER_W, LAYOUT.COVER_H);
+      }
     } else {
       drawDefaultCover(ctx, payload.persona && (payload.persona.charName || payload.persona.name));
     }
@@ -1567,12 +1583,13 @@
 
   async function cropRegionToBlob(sourceCanvas, x, y, w, h, outW, outH, mime, quality) {
     const tmp = document.createElement('canvas');
-    tmp.width = outW;
-    tmp.height = outH;
+    tmp.width = Math.max(1, Math.round(outW));
+    tmp.height = Math.max(1, Math.round(outH));
     const tctx = tmp.getContext('2d');
     tctx.imageSmoothingEnabled = true;
-    tctx.drawImage(sourceCanvas, x, y, w, h, 0, 0, outW, outH);
-    return canvasToBlob(tmp, mime || 'image/jpeg', quality || 0.92);
+    tctx.imageSmoothingQuality = 'high';
+    tctx.drawImage(sourceCanvas, x, y, w, h, 0, 0, tmp.width, tmp.height);
+    return canvasToBlob(tmp, mime || 'image/png', quality);
   }
 
   function sanitizeSlotRect(rect, maxW, maxH) {
@@ -1596,8 +1613,8 @@
     const coverBlob = await cropRegionToBlob(
       canvas,
       LAYOUT.COVER_X * sx, 0, LAYOUT.COVER_W * sx, coverH * sy,
-      LAYOUT.COVER_W, coverH,
-      'image/jpeg', 0.92
+      Math.round(LAYOUT.COVER_W * sx), Math.round(coverH * sy),
+      'image/png'
     );
 
     const avX = isV3 ? LAYOUT.AVATAR_X : LAYOUT.LEGACY_AVATAR_X;
@@ -1611,14 +1628,23 @@
     const plH = isV3 ? LAYOUT.PILL_H : LAYOUT.LEGACY_VISUAL_H;
 
     let avatarBlob = null;
-    if (hasAvatarSlot) {
+    if (isV3 && meta.avatarInCover && Array.isArray(meta.coverRect) && meta.coverRect.length === 4) {
+      // High-res native extraction directly from the 848x1056 cover (4.4x sharper than 192px slot, zero crop)
+      const cr = sanitizeSlotRect(meta.coverRect, LAYOUT.COVER_W, LAYOUT.COVER_H);
+      avatarBlob = await cropRegionToBlob(
+        canvas,
+        (LAYOUT.COVER_X + cr[0]) * sx, cr[1] * sy, cr[2] * sx, cr[3] * sy,
+        Math.max(16, Math.round(cr[2] * sx)), Math.max(16, Math.round(cr[3] * sy)),
+        'image/png'
+      );
+    } else if (hasAvatarSlot) {
+      // Native 1:1 crop without bilinear upscaling blur or double-JPEG
       const ar = sanitizeSlotRect(meta.avatarRect, avW, avH);
-      const outScale = isV3 ? 1.5 : 2;
       avatarBlob = await cropRegionToBlob(
         canvas,
         (avX + ar[0]) * sx, (avY + ar[1]) * sy, ar[2] * sx, ar[3] * sy,
-        Math.max(16, Math.round(ar[2] * outScale)), Math.max(16, Math.round(ar[3] * outScale)),
-        'image/jpeg', 0.92
+        Math.max(16, Math.round(ar[2] * sx)), Math.max(16, Math.round(ar[3] * sy)),
+        'image/png'
       );
     } else {
       avatarBlob = coverBlob;
@@ -1627,12 +1653,11 @@
     let pillBlob = null;
     if (hasPillSlot) {
       const pr = sanitizeSlotRect(meta.pillRect, plW, plH);
-      const outScale = isV3 ? 1.5 : 2;
       pillBlob = await cropRegionToBlob(
         canvas,
         (plX + pr[0]) * sx, (plY + pr[1]) * sy, pr[2] * sx, pr[3] * sy,
-        Math.max(16, Math.round(pr[2] * outScale)), Math.max(16, Math.round(pr[3] * outScale)),
-        'image/jpeg', 0.92
+        Math.max(16, Math.round(pr[2] * sx)), Math.max(16, Math.round(pr[3] * sy)),
+        'image/png'
       );
     }
 
