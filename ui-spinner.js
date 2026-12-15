@@ -663,6 +663,16 @@
       color: rgba(146, 150, 162, 0.85);
     }
 
+    .oled-spinner-panel.os-meta-middle .os-center-meta {
+      top: 50%;
+      bottom: auto;
+      transform: translate3d(0, -50%, 0);
+    }
+
+    .oled-spinner-panel.os-meta-middle .os-center-name {
+      max-width: calc(100% - 84px);
+    }
+
     .os-center-meta:empty {
       display: none;
     }
@@ -788,20 +798,20 @@
     }
 
     .os-center-meta .os-ico-vendor {
-      width: 34px;
-      height: 34px;
-      color: #ffffff;
+      width: 31px;
+      height: 31px;
+      color: rgba(244, 246, 250, 0.84);
       opacity: 1;
     }
 
     .os-center-meta .os-ico-vendor svg {
-      width: 34px;
-      height: 34px;
+      width: 31px;
+      height: 31px;
       opacity: 1;
     }
 
     .os-center-meta .os-meta-auto {
-      height: 34px;
+      height: 31px;
       font-size: 11px;
       font-weight: 650;
       letter-spacing: 0.05em;
@@ -829,6 +839,9 @@
       }
       .os-center-card {
         padding: 0 24px;
+      }
+      .oled-spinner-panel.os-meta-middle .os-center-name {
+        max-width: calc(100% - 80px);
       }
       .oled-spinner-meta {
         gap: 4px;
@@ -2172,6 +2185,7 @@
       centerMenuBtnEl.setAttribute('aria-label', config.menuAriaLabel || 'Settings');
     }
 
+    panelEl.classList.toggle('os-meta-middle', config.centerMetaAlign === 'middle');
     renderLeftActions(config.leftActions);
 
     const items = Array.isArray(config.items) ? config.items : [];
@@ -2214,6 +2228,7 @@
         centerMenuBtnEl.setAttribute('aria-label', activeConfig.menuAriaLabel);
       }
     }
+    panelEl.classList.toggle('os-meta-middle', Boolean(activeConfig && activeConfig.centerMetaAlign === 'middle'));
     if (Object.prototype.hasOwnProperty.call(configPatch, 'leftActions')) {
       renderLeftActions(activeConfig.leftActions);
       if (leftActionsEl && !leftActionsEl.classList.contains('is-empty')) {
