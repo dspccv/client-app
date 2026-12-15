@@ -25,12 +25,12 @@
     singleStageH: 146,
 
     // Kinetic flywheel + magnetic detent physics
-    dragPxPerSlot: 64,
-    dragDetent: 0.28,     // subtle tactile valley notch under finger without stickiness
-    maxVel: 28.5,         // high-ceiling flywheel velocity (slots/sec)
-    flickGain: 1.22,      // responsive flick amplification before soft-knee compression
-    decay: 0.96,          // low-drag flywheel coast (1/sec)
-    detentTorque: 14.5,   // rhythmic magnetic ratchet torque during coast
+    dragPxPerSlot: 70,
+    dragDetent: 0.30,     // subtle tactile valley notch under finger without stickiness
+    maxVel: 16.5,         // weighted flywheel speed ceiling (slots/sec)
+    flickGain: 0.68,      // tempered flick gain so light swipes stay controlled
+    decay: 1.32,          // smooth weighted coast without runaway spin (1/sec)
+    detentTorque: 16.0,   // rhythmic magnetic ratchet torque during coast
     springK: 320,         // crisp detent capture stiffness
     springC: 21.8,        // underdamped (zeta ~0.61 -> tactile micro-overshoot settle)
     overscrollMax: 0.42,  // single-item rubber-band cap (slots)
