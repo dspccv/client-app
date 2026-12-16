@@ -9724,13 +9724,14 @@
     }
 
     /* ==========================================================================
-       PERSONA VOICE (#audioPanel) & PERSONA SETTINGS (#personaPanel) — REDESIGN
-       Matches #historyDrawer canvas (#0c0c10), .history-glass-btn flat matte plaques (#1c1c21)
-       with pill geometry, tapered dividers, collapsed dock Liquid Glass buttons,
-       +1px text (+2px accordions), and 50px slider hit-box; close FABs untouched.
+       UNIFIED SETTINGS REDESIGN (#audioPanel, #personaPanel, #drawer) & MAIN CHAT PILL RADII
+       Canvas #0c0c10, flat matte plaques #1c1c21 with pill geometry (9999px / 23px),
+       tapered dividers, collapsed dock Liquid Glass buttons, +1px text (+2px accordions),
+       50px slider hit-box; close FABs untouched.
        ========================================================================== */
     #audioPanel.slide-panel,
-    #personaPanel.slide-panel {
+    #personaPanel.slide-panel,
+    #drawer {
       --voice-layer-base: #0c0c10;
       --voice-layer-panel: #1c1c21;
       --voice-layer-deep: #1c1c21;
@@ -9747,7 +9748,8 @@
     }
 
     #audioPanel.slide-panel .audio-panel-header,
-    #personaPanel.slide-panel .audio-panel-header {
+    #personaPanel.slide-panel .audio-panel-header,
+    #drawer .audio-panel-header {
       position: relative;
       background-color: #0c0c10;
     }
@@ -9785,9 +9787,162 @@
       padding-top: 12px;
     }
 
+    /* Settings Drawer (#drawer) Brand Header, Quick Start & OpenRouter Key Field */
+    #drawer #drawerPanelHeader {
+      padding-top: calc(max(10px, var(--safe-top)) + 20px);
+      padding-bottom: 12px;
+    }
+
+    #drawer .drawer-brand-name {
+      font-size: 30px;
+      letter-spacing: 0.028em;
+      color: #f4f6fb;
+    }
+
+    #drawer .drawer-version-badge {
+      left: calc(100% + 6px);
+      top: -4px;
+      font-size: 10.5px;
+      padding: 2px 7px;
+      background-color: #1c1c21;
+      color: rgba(178, 182, 198, 0.86);
+    }
+
+    #drawer #drawerPanelScroll {
+      background: transparent;
+      padding-top: 28px;
+      gap: 18px;
+    }
+
+    .drawer-quickstart {
+      display: flex;
+      flex-direction: column;
+      gap: 11px;
+      width: 100%;
+      padding: 0 var(--voice-right-rail, 18px) 0 var(--voice-label-rail, 18px);
+      background: transparent;
+      flex-shrink: 0;
+    }
+
+    .drawer-qs-title {
+      width: 100%;
+      text-align: right;
+      font-family: var(--font-sans);
+      font-size: 13.5px;
+      font-weight: 600;
+      line-height: 1.2;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: rgba(244, 246, 252, 0.94);
+    }
+
+    .drawer-qs-lead {
+      font-family: var(--font-sans);
+      font-size: 14.5px;
+      line-height: 1.46;
+      font-weight: 430;
+      color: rgba(196, 200, 214, 0.86);
+    }
+
+    .drawer-qs-steps {
+      list-style: none;
+      margin: 2px 0;
+      padding: 0;
+      display: flex;
+      flex-direction: column;
+      gap: 9px;
+      font-family: var(--font-sans);
+      font-size: 14.5px;
+      line-height: 1.46;
+      color: rgba(186, 190, 206, 0.84);
+    }
+
+    .drawer-qs-steps strong {
+      font-weight: 560;
+      color: rgba(242, 244, 250, 0.95);
+    }
+
+    .drawer-qs-link {
+      color: #e6ebff;
+      text-decoration: underline;
+      text-decoration-color: rgba(230, 235, 255, 0.36);
+      text-underline-offset: 2px;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    .drawer-qs-link:active {
+      opacity: 0.72;
+    }
+
+    .drawer-qs-privacy {
+      margin-top: 2px;
+      font-family: var(--font-sans);
+      font-size: 13px;
+      line-height: 1.4;
+      color: rgba(154, 158, 174, 0.72);
+    }
+
+    .drawer-or-key-block {
+      display: flex;
+      flex-direction: column;
+      gap: 7px;
+      width: 100%;
+      flex-shrink: 0;
+    }
+
+    #drawer .drawer-or-key-wrap {
+      height: 48px;
+      min-height: 48px;
+      padding: 0 10px 0 18px;
+      border-radius: var(--radius-pill);
+      background-color: #1c1c21;
+      transition: background-color 0.14s ease;
+    }
+
+    #drawer .drawer-or-key-wrap:focus-within {
+      background-color: #24242b;
+    }
+
+    #drawer .drawer-or-key-wrap input {
+      color: rgba(240, 242, 248, 0.95);
+      caret-color: #ffffff;
+    }
+
+    #drawer .drawer-or-key-wrap input::placeholder {
+      color: rgba(142, 146, 162, 0.58);
+    }
+
+    #drawer .drawer-accordions-group {
+      position: relative;
+      padding-top: 10px;
+      gap: 6px;
+    }
+
+    #drawer .drawer-accordions-group::before {
+      content: "";
+      position: absolute;
+      left: 16px;
+      right: 16px;
+      top: 0;
+      height: 1px;
+      pointer-events: none;
+      background: linear-gradient(
+        90deg,
+        rgba(255, 255, 255, 0) 0%,
+        rgba(255, 255, 255, 0.07) 14%,
+        rgba(255, 255, 255, 0.07) 86%,
+        rgba(255, 255, 255, 0) 100%
+      );
+    }
+
+    #drawer .drawer-accordion-plaque {
+      padding: 6px 0 12px;
+    }
+
     /* Typography (+1px everywhere, +2px on accordions) */
     #audioPanel.slide-panel .section-label,
-    #personaPanel.slide-panel .section-label {
+    #personaPanel.slide-panel .section-label,
+    #drawer .section-label {
       background-color: transparent;
       font-family: var(--font-sans);
       font-size: 13.5px;
@@ -9799,13 +9954,16 @@
     #audioPanel.slide-panel .section-label strong,
     #audioPanel.slide-panel .section-label-val,
     #personaPanel.slide-panel .section-label strong,
-    #personaPanel.slide-panel .section-label-val {
+    #personaPanel.slide-panel .section-label-val,
+    #drawer .section-label strong,
+    #drawer .section-label-val {
       font-weight: 580;
       color: rgba(240, 242, 248, 0.95);
     }
 
     #audioPanel.slide-panel .audio-accordion-trigger,
-    #personaPanel.slide-panel .audio-accordion-trigger {
+    #personaPanel.slide-panel .audio-accordion-trigger,
+    #drawer .audio-accordion-trigger {
       font-family: var(--font-sans);
       font-size: 17.5px;
       font-weight: 560;
@@ -9815,7 +9973,8 @@
     }
 
     #audioPanel.slide-panel .audio-accordion.is-sub > .audio-accordion-trigger,
-    #personaPanel.slide-panel .audio-accordion.is-sub > .audio-accordion-trigger {
+    #personaPanel.slide-panel .audio-accordion.is-sub > .audio-accordion-trigger,
+    #drawer .audio-accordion.is-sub > .audio-accordion-trigger {
       font-size: 17px;
       font-weight: 520;
       letter-spacing: -0.014em;
@@ -9823,12 +9982,14 @@
     }
 
     #audioPanel.slide-panel .audio-accordion-trigger:active,
-    #personaPanel.slide-panel .audio-accordion-trigger:active {
+    #personaPanel.slide-panel .audio-accordion-trigger:active,
+    #drawer .audio-accordion-trigger:active {
       background-color: rgba(255, 255, 255, 0.045);
     }
 
     #audioPanel.slide-panel .audio-field-label,
     #personaPanel.slide-panel .audio-field-label,
+    #drawer .audio-field-label,
     #audioPanel.slide-panel .audio-accordion-stack .audio-nested-trigger,
     #personaPanel.slide-panel .audio-accordion-stack .audio-nested-trigger,
     #audioPanel.slide-panel .audio-accordion-stack .audio-nested-trigger.open,
@@ -9843,7 +10004,9 @@
     #audioPanel.slide-panel .audio-select-btn,
     #audioPanel.slide-panel .audio-switch-val,
     #personaPanel.slide-panel .audio-select-btn,
-    #personaPanel.slide-panel .audio-switch-val {
+    #personaPanel.slide-panel .audio-switch-val,
+    #drawer .audio-select-btn,
+    #drawer .audio-switch-val {
       font-family: var(--font-sans);
       font-size: 15.5px;
       font-weight: 460;
@@ -9851,7 +10014,8 @@
       color: rgba(178, 182, 198, 0.9);
     }
 
-    #personaPanel.slide-panel .accordion-balance-val {
+    #personaPanel.slide-panel .accordion-balance-val,
+    #drawer .accordion-balance-val {
       font-family: var(--font-sans);
       font-size: 15px;
       font-weight: 480;
@@ -9859,14 +10023,17 @@
     }
 
     #audioPanel.slide-panel .audio-select-btn.is-placeholder > span,
-    #personaPanel.slide-panel .audio-select-btn.is-placeholder > span {
+    #personaPanel.slide-panel .audio-select-btn.is-placeholder > span,
+    #drawer .audio-select-btn.is-placeholder > span {
       color: rgba(142, 146, 162, 0.58);
     }
 
     #audioPanel.slide-panel .audio-select-btn .chev,
     #audioPanel.slide-panel .audio-preset-btn .chev,
     #personaPanel.slide-panel .audio-select-btn .chev,
-    #personaPanel.slide-panel .audio-preset-btn .chev {
+    #personaPanel.slide-panel .audio-preset-btn .chev,
+    #drawer .audio-select-btn .chev,
+    #drawer .media-mgr-tool-btn .chev {
       stroke: rgba(176, 180, 196, 0.8);
     }
 
@@ -9879,13 +10046,15 @@
       stroke-width: 2.1;
     }
 
+    /* Frameless accordion chevrons — bold & prominent, slightly tuned down */
     #audioPanel.slide-panel .audio-accordion-trigger .chev,
-    #personaPanel.slide-panel .audio-accordion-trigger .chev {
-      width: 23px;
-      height: 23px;
-      margin-right: -2px;
+    #personaPanel.slide-panel .audio-accordion-trigger .chev,
+    #drawer .audio-accordion-trigger .chev {
+      width: 19px;
+      height: 19px;
+      margin-right: -1px;
       stroke: #ffffff;
-      stroke-width: 3;
+      stroke-width: 2.55;
     }
 
     #audioPanel.slide-panel .audio-override-note,
@@ -9923,7 +10092,13 @@
     #personaPanel.slide-panel .audio-nested-accordion,
     #personaPanel.slide-panel .audio-accordion-body,
     #personaPanel.slide-panel .audio-preset-btn,
-    #personaPanel.slide-panel .audio-tagpack-wrap {
+    #personaPanel.slide-panel .audio-tagpack-wrap,
+    #drawer .audio-card,
+    #drawer .audio-row-card,
+    #drawer .drawer-section-card,
+    #drawer .backup-stats-card,
+    #drawer .media-mgr-card,
+    #drawer .media-mgr-empty {
       position: relative;
       isolation: isolate;
       overflow: hidden;
@@ -9938,7 +10113,8 @@
     #audioPanel.slide-panel .audio-slider-card,
     #personaPanel.slide-panel .audio-preset-btn,
     #personaPanel.slide-panel .audio-row-card,
-    #personaPanel.slide-panel .audio-slider-card {
+    #personaPanel.slide-panel .audio-slider-card,
+    #drawer .audio-row-card {
       border-radius: var(--radius-pill);
     }
 
@@ -9973,7 +10149,13 @@
     #personaPanel.slide-panel .audio-card .audio-select-btn.open,
     #personaPanel.slide-panel .audio-row-card .audio-switch-btn:active,
     #personaPanel.slide-panel .audio-card .audio-switch-btn:active,
-    #personaPanel.slide-panel .audio-tagpack-stage-field-wrap:active:not(.is-disabled) {
+    #personaPanel.slide-panel .audio-tagpack-stage-field-wrap:active:not(.is-disabled),
+    #drawer .audio-card .audio-select-btn:active,
+    #drawer .audio-card .audio-select-btn.open,
+    #drawer .audio-row-card .audio-select-btn:active,
+    #drawer .audio-row-card .audio-select-btn.open,
+    #drawer .audio-row-card .audio-switch-btn:active,
+    #drawer .audio-card .audio-switch-btn:active {
       background-color: rgba(255, 255, 255, 0.055);
     }
 
@@ -9981,7 +10163,8 @@
     #audioPanel.slide-panel .audio-card.is-grouped > .audio-field-row:not(.tts-hidden) ~ .audio-field-row:not(.tts-hidden)::before,
     #audioPanel.slide-panel .audio-card.is-grouped > .audio-field-row:not(.tts-hidden) ~ .audio-tagpack-stage-field-wrap:not(.tts-hidden)::before,
     #personaPanel.slide-panel .audio-card.is-grouped > .audio-field-row:not(.tts-hidden) ~ .audio-field-row:not(.tts-hidden)::before,
-    #personaPanel.slide-panel .audio-card.is-grouped > .audio-field-row:not(.tts-hidden) ~ .audio-tagpack-stage-field-wrap:not(.tts-hidden)::before {
+    #personaPanel.slide-panel .audio-card.is-grouped > .audio-field-row:not(.tts-hidden) ~ .audio-tagpack-stage-field-wrap:not(.tts-hidden)::before,
+    #drawer .audio-card.is-grouped > .audio-field-row:not(.tts-hidden) ~ .audio-field-row:not(.tts-hidden)::before {
       left: 18px;
       right: 18px;
       height: 1px;
@@ -10022,14 +10205,16 @@
     #audioPanel.slide-panel .audio-input:not(.is-bare),
     #audioPanel.slide-panel .audio-textarea,
     #personaPanel.slide-panel .audio-input:not(.is-bare),
-    #personaPanel.slide-panel .audio-textarea {
+    #personaPanel.slide-panel .audio-textarea,
+    #drawer .audio-input:not(.is-bare) {
       background-color: #141419;
       box-shadow: none;
       color: rgba(236, 239, 246, 0.94);
     }
 
     #audioPanel.slide-panel .audio-card.is-grouped .audio-input:not(.is-bare),
-    #personaPanel.slide-panel .audio-card.is-grouped .audio-input:not(.is-bare) {
+    #personaPanel.slide-panel .audio-card.is-grouped .audio-input:not(.is-bare),
+    #drawer .audio-card.is-grouped .audio-input:not(.is-bare) {
       border-radius: var(--radius-pill);
       padding: 0 14px;
     }
@@ -10042,12 +10227,14 @@
     #audioPanel.slide-panel .audio-input:not(.is-bare):focus,
     #audioPanel.slide-panel .audio-textarea:focus,
     #personaPanel.slide-panel .audio-input:not(.is-bare):focus,
-    #personaPanel.slide-panel .audio-textarea:focus {
+    #personaPanel.slide-panel .audio-textarea:focus,
+    #drawer .audio-input:not(.is-bare):focus {
       background-color: #101015;
     }
 
     #audioPanel.slide-panel .audio-input.is-bare,
-    #personaPanel.slide-panel .audio-input.is-bare {
+    #personaPanel.slide-panel .audio-input.is-bare,
+    #drawer .audio-input.is-bare {
       color: rgba(178, 182, 198, 0.92);
     }
 
@@ -10059,7 +10246,8 @@
     #audioPanel.slide-panel .audio-tagpack-textarea::placeholder,
     #personaPanel.slide-panel .audio-tagpack-textarea::placeholder,
     #audioPanel.slide-panel .audio-input::placeholder,
-    #personaPanel.slide-panel .audio-input::placeholder {
+    #personaPanel.slide-panel .audio-input::placeholder,
+    #drawer .audio-input::placeholder {
       color: rgba(142, 146, 162, 0.58);
     }
 
@@ -10112,14 +10300,313 @@
       color: rgba(178, 182, 198, 0.85);
     }
 
+    /* Drawer Accordions Inner Surfaces Cleanup (API Keys, Billing & Balance, Media & Docs, Data Backup) */
+    #drawer .accordion-body {
+      padding: 15px 15px 16px;
+      gap: 12px;
+    }
+
+    #drawer .field-group {
+      gap: 6px;
+    }
+
+    #drawer .field-label {
+      font-family: var(--font-sans);
+      font-size: 13.5px;
+      font-weight: 500;
+      color: rgba(154, 158, 174, 0.82);
+      padding-left: 10px;
+    }
+
+    #drawer .drawer-section-card .input-wrap {
+      height: 44px;
+      padding: 0 10px 0 16px;
+      border-radius: var(--radius-pill);
+      background-color: #141419;
+    }
+
+    #drawer .drawer-section-card .input-wrap input {
+      color: rgba(236, 239, 246, 0.94);
+    }
+
+    #drawer .drawer-section-card .input-wrap input::placeholder {
+      color: rgba(142, 146, 162, 0.56);
+    }
+
+    #drawer .eye-btn {
+      width: 32px;
+      height: 32px;
+      border-radius: 50%;
+      color: rgba(178, 182, 198, 0.78);
+      transition: background-color 0.12s ease, color 0.12s ease;
+    }
+
+    #drawer .eye-btn:active {
+      background-color: rgba(255, 255, 255, 0.08);
+      color: #ffffff;
+    }
+
+    /* Billing & Balance Stats Cleanup */
+    #drawer .balance-accordion-body {
+      padding: 15px;
+    }
+
+    #drawer .stats-card {
+      gap: 12px;
+    }
+
+    #drawer .stats-balance-val {
+      font-size: 22px;
+      font-weight: 560;
+      letter-spacing: -0.02em;
+      color: #ffffff;
+    }
+
+    #drawer .stats-balance-lbl {
+      font-size: 13px;
+      color: rgba(154, 158, 174, 0.78);
+    }
+
+    #drawer .stats-limit-head {
+      font-size: 13px;
+      color: rgba(178, 182, 198, 0.84);
+    }
+
+    #drawer .stats-progress-track,
+    #drawer .backup-stats-bar-track {
+      height: 6px;
+      background-color: rgba(255, 255, 255, 0.09);
+    }
+
+    #drawer .stats-progress-fill,
+    #drawer .backup-stats-bar-fill {
+      background-color: #e6e8f0;
+    }
+
+    #drawer .backup-stats-bar-fill.is-over {
+      background-color: var(--rec-red);
+    }
+
+    #drawer .balance-accordion-body .stats-quota-box,
+    #drawer .balance-accordion-body .stats-table,
+    #drawer .backup-stats-table {
+      background-color: #141419;
+      border-radius: 16px;
+      padding: 12px 14px;
+      font-size: 14px;
+    }
+
+    #drawer .stats-quota-title {
+      font-size: 13px;
+      font-weight: 520;
+      color: rgba(236, 239, 246, 0.92);
+    }
+
+    #drawer .stats-quota-reset {
+      font-size: 12.5px;
+      color: rgba(154, 158, 174, 0.72);
+    }
+
+    #drawer .stats-quota-row {
+      font-size: 13.5px;
+    }
+
+    #drawer .stats-quota-model,
+    #drawer .backup-stats-lbl {
+      color: rgba(196, 200, 214, 0.86);
+    }
+
+    #drawer .stats-quota-val,
+    #drawer .stats-row-val,
+    #drawer .backup-stats-val {
+      color: rgba(242, 244, 250, 0.95);
+      font-weight: 520;
+    }
+
+    #drawer .stats-table {
+      gap: 0;
+    }
+
+    #drawer .stats-row {
+      position: relative;
+      padding: 7px 0;
+    }
+
+    #drawer .stats-row:first-child {
+      padding-top: 2px;
+    }
+
+    #drawer .stats-row:last-child {
+      padding-bottom: 2px;
+    }
+
+    #drawer .stats-row + .stats-row::before {
+      content: "";
+      position: absolute;
+      left: 0;
+      right: 0;
+      top: 0;
+      height: 1px;
+      pointer-events: none;
+      background: linear-gradient(
+        90deg,
+        rgba(255, 255, 255, 0) 0%,
+        rgba(255, 255, 255, 0.065) 14%,
+        rgba(255, 255, 255, 0.065) 86%,
+        rgba(255, 255, 255, 0) 100%
+      );
+    }
+
+    #drawer .stats-row-name {
+      font-size: 14px;
+      color: rgba(236, 239, 246, 0.94);
+    }
+
+    #drawer .stats-row-sub {
+      font-size: 12.5px;
+      color: rgba(154, 158, 174, 0.7);
+    }
+
+    /* Media & Docs Manager Cleanup */
+    #drawer .media-mgr-stack {
+      gap: 12px;
+    }
+
+    #drawer .media-mgr-tabs {
+      padding: 4px;
+      border-radius: var(--radius-pill);
+      background-color: #1c1c21;
+    }
+
+    #drawer .media-mgr-tab {
+      min-height: 38px;
+      border-radius: var(--radius-pill);
+      font-size: 14.5px;
+      color: rgba(178, 182, 198, 0.82);
+    }
+
+    #drawer .media-mgr-tab.is-active {
+      background-color: #2b2b34;
+      color: #ffffff;
+    }
+
+    #drawer .media-mgr-tab-count {
+      font-size: 12.5px;
+      color: rgba(154, 158, 174, 0.7);
+    }
+
+    #drawer .media-mgr-tab.is-active .media-mgr-tab-count {
+      color: rgba(232, 236, 246, 0.86);
+    }
+
+    #drawer .media-mgr-tool-btn {
+      height: 42px;
+      min-height: 42px;
+      padding: 0 15px;
+      border-radius: var(--radius-pill);
+      background-color: #1c1c21;
+      color: rgba(232, 236, 246, 0.92);
+      font-size: 14.5px;
+    }
+
+    #drawer .media-mgr-tool-btn:active,
+    #drawer .media-mgr-tool-btn.open {
+      background-color: #28282f;
+      color: #ffffff;
+    }
+
+    #drawer .media-mgr-sel-bar {
+      padding: 8px 10px 8px 16px;
+      border-radius: var(--radius-pill);
+      background-color: #24242c;
+      font-size: 13.5px;
+      color: rgba(240, 242, 248, 0.95);
+    }
+
+    #drawer .media-mgr-sel-clear {
+      padding: 5px 12px;
+      border-radius: var(--radius-pill);
+      background-color: #141419;
+      color: rgba(232, 236, 246, 0.9);
+      font-size: 13px;
+    }
+
+    #drawer .media-mgr-empty {
+      font-size: 14px;
+      color: rgba(154, 158, 174, 0.72);
+    }
+
+    #drawer .media-mgr-card-main {
+      padding: 12px 6px 12px 15px;
+      gap: 8px;
+    }
+
+    #drawer .media-mgr-context {
+      font-size: 14.5px;
+      color: rgba(236, 239, 246, 0.92);
+    }
+
+    #drawer .media-mgr-file-btn {
+      padding: 9px 12px;
+      border-radius: 16px;
+      background-color: #141419;
+    }
+
+    #drawer .media-mgr-file-btn:active {
+      background-color: #28282f;
+    }
+
+    #drawer .media-mgr-type-badge,
+    #drawer .media-mgr-ref-pill {
+      border-radius: var(--radius-pill);
+      padding: 3px 8px;
+    }
+
+    #drawer .media-mgr-file-name {
+      font-size: 14px;
+    }
+
+    #drawer .media-mgr-file-sub,
+    #drawer .media-mgr-meta {
+      font-size: 12.5px;
+      color: rgba(154, 158, 174, 0.7);
+    }
+
+    /* Data Backup Cleanup */
+    #drawer .backup-accordion-stack {
+      gap: 14px;
+    }
+
+    #drawer .backup-stats-card {
+      padding: 15px;
+      gap: 10px;
+    }
+
+    #drawer .backup-stats-title {
+      font-size: 13.5px;
+      color: rgba(178, 182, 198, 0.84);
+    }
+
+    #drawer .backup-stats-total {
+      font-size: 14px;
+      font-weight: 560;
+    }
+
+    #drawer .backup-stats-note {
+      font-size: 12.5px;
+      color: rgba(154, 158, 174, 0.72);
+    }
+
     #audioPanel.slide-panel .audio-toggle-btn,
-    #personaPanel.slide-panel .audio-toggle-btn {
+    #personaPanel.slide-panel .audio-toggle-btn,
+    #drawer .audio-toggle-btn {
       background-color: rgba(255, 255, 255, 0.12);
       box-shadow: none;
     }
 
     #audioPanel.slide-panel .audio-toggle-btn::after,
-    #personaPanel.slide-panel .audio-toggle-btn::after {
+    #personaPanel.slide-panel .audio-toggle-btn::after,
+    #drawer .audio-toggle-btn::after {
       background-color: #d6d9e2;
     }
 
@@ -10128,7 +10615,10 @@
     #audioPanel.slide-panel .audio-switch-btn[aria-checked="true"] .audio-toggle-btn,
     #personaPanel.slide-panel .audio-toggle-btn.is-on,
     #personaPanel.slide-panel .audio-toggle-btn[aria-pressed="true"],
-    #personaPanel.slide-panel .audio-switch-btn[aria-checked="true"] .audio-toggle-btn {
+    #personaPanel.slide-panel .audio-switch-btn[aria-checked="true"] .audio-toggle-btn,
+    #drawer .audio-toggle-btn.is-on,
+    #drawer .audio-toggle-btn[aria-pressed="true"],
+    #drawer .audio-switch-btn[aria-checked="true"] .audio-toggle-btn {
       background-color: var(--save-bg);
     }
 
@@ -10137,7 +10627,10 @@
     #audioPanel.slide-panel .audio-switch-btn[aria-checked="true"] .audio-toggle-btn::after,
     #personaPanel.slide-panel .audio-toggle-btn.is-on::after,
     #personaPanel.slide-panel .audio-toggle-btn[aria-pressed="true"]::after,
-    #personaPanel.slide-panel .audio-switch-btn[aria-checked="true"] .audio-toggle-btn::after {
+    #personaPanel.slide-panel .audio-switch-btn[aria-checked="true"] .audio-toggle-btn::after,
+    #drawer .audio-toggle-btn.is-on::after,
+    #drawer .audio-toggle-btn[aria-pressed="true"]::after,
+    #drawer .audio-switch-btn[aria-checked="true"] .audio-toggle-btn::after {
       background-color: var(--save-fg);
     }
 
@@ -10146,7 +10639,8 @@
     #audioPanel.slide-panel .audio-file-btn,
     #audioPanel.slide-panel .audio-script-icon-btn,
     #audioPanel.slide-panel .audio-sample-rm,
-    #personaPanel.slide-panel .persona-action-btn {
+    #personaPanel.slide-panel .persona-action-btn,
+    #drawer .backup-create-btn {
       position: relative;
       isolation: isolate;
       overflow: hidden;
@@ -10160,7 +10654,8 @@
     #audioPanel.slide-panel .audio-file-btn::before,
     #audioPanel.slide-panel .audio-script-icon-btn::before,
     #audioPanel.slide-panel .audio-sample-rm::before,
-    #personaPanel.slide-panel .persona-action-btn::before {
+    #personaPanel.slide-panel .persona-action-btn::before,
+    #drawer .backup-create-btn::before {
       content: "";
       position: absolute;
       inset: 0;
@@ -10195,6 +10690,30 @@
       font-size: 14.5px;
       font-weight: 520;
       letter-spacing: -0.01em;
+    }
+
+    #drawer .backup-create-btn {
+      height: 46px;
+      min-height: 46px;
+      border-radius: var(--radius-pill);
+      font-family: var(--font-sans);
+      font-size: 16px;
+      font-weight: 600;
+      letter-spacing: -0.01em;
+      background-color: var(--save-bg);
+      color: var(--save-fg);
+      box-shadow: 0 2px 10px rgba(0, 0, 0, 0.48);
+    }
+
+    #drawer .backup-create-btn::before {
+      opacity: 0.25;
+    }
+
+    #drawer .backup-create-btn:active:not(:disabled) {
+      background-color: var(--save-bg);
+      color: var(--save-fg);
+      opacity: 0.88;
+      transform: scale(0.975);
     }
 
     #audioPanel.slide-panel .audio-file-btn {
@@ -10242,7 +10761,7 @@
       transform: scale(0.96);
     }
 
-    /* Enlarged touch hit-box for #audioPanel sliders (full 50px vertical hit area + 24px thumb) */
+    /* Enlarged touch hit-box for sliders (full 50px vertical hit area + 24px thumb) */
     #audioPanel.slide-panel .audio-slider-card,
     #personaPanel.slide-panel .audio-slider-card {
       --slider-bound-w: 40px;
@@ -10319,13 +10838,59 @@
       cursor: pointer;
     }
 
+    /* Main Chat & Popover Pill-Matched Corner Radii (23px cards/menus, concentric 17px/pill inner controls) */
+    .msg-user-card,
+    .msg-note-card,
+    .msg-error-card,
+    .code-block-wrap,
+    .msg-att-img-box,
+    .ai-img-box,
+    .chat-preview-feed .msg-user-card,
+    .chat-preview-feed .msg-note-card,
+    .chat-preview-feed .code-block-wrap {
+      border-radius: 23px;
+    }
+
+    .code-block-head {
+      padding: 8px 12px 8px 16px;
+    }
+
+    .code-copy-btn,
+    .msg-att-lazy-btn {
+      border-radius: var(--radius-pill);
+    }
+
+    .msg-note-edit-ta {
+      border-radius: 16px;
+    }
+
+    .popover-menu,
+    .popover-menu.gemini-model-menu,
+    .popover-menu.info-popover {
+      border-radius: 23px;
+    }
+
+    .popover-menu .model-opt,
+    .popover-menu .mdd-flex-item,
+    .popover-menu .mdd-thinking-group,
+    .popover-menu .mdd-thinking-btn,
+    .popover-menu .mdd-think-opt {
+      border-radius: 17px;
+    }
+
+    .popover-menu .mdd-search-input,
+    .popover-menu.info-popover .info-download-btn {
+      border-radius: var(--radius-pill) !important;
+    }
+
     @media (max-width: 395px) {
       #audioPanel.slide-panel .audio-preset-btn,
       #personaPanel.slide-panel .audio-preset-btn {
         font-size: 16.5px;
       }
       #audioPanel.slide-panel .audio-accordion-trigger,
-      #personaPanel.slide-panel .audio-accordion-trigger {
+      #personaPanel.slide-panel .audio-accordion-trigger,
+      #drawer .audio-accordion-trigger {
         font-size: 17px;
       }
       #audioPanel.slide-panel .audio-accordion.is-sub > .audio-accordion-trigger,
@@ -10334,6 +10899,7 @@
       }
       #audioPanel.slide-panel .audio-field-label,
       #personaPanel.slide-panel .audio-field-label,
+      #drawer .audio-field-label,
       #audioPanel.slide-panel .audio-accordion-stack .audio-nested-trigger,
       #personaPanel.slide-panel .audio-accordion-stack .audio-nested-trigger {
         font-size: 15.5px;
@@ -10341,12 +10907,21 @@
       #audioPanel.slide-panel .audio-select-btn,
       #audioPanel.slide-panel .audio-switch-val,
       #personaPanel.slide-panel .audio-select-btn,
-      #personaPanel.slide-panel .audio-switch-val {
+      #personaPanel.slide-panel .audio-switch-val,
+      #drawer .audio-select-btn,
+      #drawer .audio-switch-val {
         font-size: 15px;
       }
       #audioPanel.slide-panel .audio-slider-card,
       #personaPanel.slide-panel .audio-slider-card {
         --slider-bound-w: 38px;
+      }
+      #drawer .drawer-brand-name {
+        font-size: 28px;
+      }
+      .drawer-qs-lead,
+      .drawer-qs-steps {
+        font-size: 14px;
       }
     }
   </style>
@@ -11565,6 +12140,28 @@
       </div>
 
       <div class="audio-panel-scroll drawer-panel-scroll" id="drawerPanelScroll">
+        <!-- Quick Start & Primary OpenRouter API Key -->
+        <section class="drawer-quickstart" id="drawerQuickStartSection" aria-label="Quick Start">
+          <div class="drawer-qs-title">QUICK START</div>
+          <p class="drawer-qs-lead">Get running in 3 steps with a single API key for Chat, Voice (TTS), and Dictation (STT).</p>
+          <ol class="drawer-qs-steps">
+            <li><strong>1. Get API Key</strong> — Sign in at <a class="drawer-qs-link" href="https://openrouter.ai/settings/keys" target="_blank" rel="noopener noreferrer">openrouter.ai/settings/keys</a>, add credits, and generate a new key.</li>
+            <li><strong>2. Paste Below</strong> — Drop your key into the OpenRouter field right under this card.</li>
+            <li><strong>3. Start Chatting</strong> — Everything works out of the box. Live balance and token costs update automatically.</li>
+          </ol>
+          <p class="drawer-qs-privacy">🔒 Zero-server storage. Your keys stay strictly on your phone.</p>
+        </section>
+
+        <div class="drawer-or-key-block" id="drawerOrKeySection">
+          <label class="section-label" for="orKeyInput">OpenRouter Key</label>
+          <div class="input-wrap drawer-or-key-wrap">
+            <input type="password" id="orKeyInput" placeholder="sk-or-v1-..." autocomplete="off">
+            <button class="eye-btn" type="button" data-toggle-pw="orKeyInput" aria-label="Show OpenRouter Key">
+              <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path><circle cx="12" cy="12" r="3"></circle></svg>
+            </button>
+          </div>
+        </div>
+
         <!-- Voice-Style Accordions: AI Providers / API Keys & Billing & Balance -->
         <div class="drawer-accordions-group">
           <div class="audio-accordion" id="apiKeysAccordion">
@@ -11577,16 +12174,6 @@
                 <div class="drawer-accordion-plaque">
                   <div class="drawer-section-card">
                     <div class="accordion-body">
-                      <div class="field-group">
-                        <label class="field-label" for="orKeyInput">OpenRouter Key</label>
-                        <div class="input-wrap">
-                          <input type="password" id="orKeyInput" placeholder="sk-or-v1-..." autocomplete="off">
-                          <button class="eye-btn" type="button" data-toggle-pw="orKeyInput" aria-label="Show OpenRouter Key">
-                            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path><circle cx="12" cy="12" r="3"></circle></svg>
-                          </button>
-                        </div>
-                      </div>
-
                       <div class="field-group">
                         <label class="field-label" for="customUrlInput">Custom Endpoint URL</label>
                         <div class="input-wrap">
