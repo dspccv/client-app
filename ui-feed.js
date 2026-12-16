@@ -2231,10 +2231,11 @@
             fb.classList.add('is-expanded');
             fb.setAttribute('aria-label', 'Collapse');
           }
-          const activeChat = getActiveChat();
-          const mId = blk.dataset.msgId;
-          if (activeChat && mId) {
-            const mObj = activeChat.messages.find((m) => m && m.id === mId);
+          const isPreviewBlk = Boolean(chatPreviewFeed && chatPreviewFeed.contains(collapsible));
+          const targetChat = isPreviewBlk ? findChatForPreview(previewChatId) : getActiveChat();
+          const mId = isPreviewBlk ? blk.dataset.previewMsgId : blk.dataset.msgId;
+          if (targetChat && mId) {
+            const mObj = targetChat.messages.find((m) => m && m.id === mId);
             if (mObj) mObj.collapsed = false;
           }
         }
@@ -2246,11 +2247,34 @@
     collapsible.classList.toggle('has-fade', snap.willOverflow);
   }
 
-  function resyncAllCollapsedSnaps() {
-    chatFeed.querySelectorAll('.msg-collapsible.is-collapsed').forEach((col) => {
+  function resyncCollapsedSnapsIn(containerEl) {
+    if (!containerEl) return;
+    containerEl.querySelectorAll('.msg-collapsible.is-collapsed').forEach((col) => {
       const blk = col.closest('.msg-block');
       if (blk && activeCollapseAnims.has(blk)) return;
       applyCollapsibleSnap(col);
+    });
+  }
+
+  function resyncAllCollapsedSnaps() {
+    resyncCollapsedSnapsIn(chatFeed);
+    if (isPreviewOpen() && chatPreviewFeed) {
+      resyncCollapsedSnapsIn(chatPreviewFeed);
+    }
+  }
+
+  function hasActiveCollapseAnim(feedEl) {
+    for (const rec of activeCollapseAnimSet) {
+      if (!feedEl || rec.feedEl === feedEl) return true;
+    }
+    return false;
+  }
+
+  function interruptCollapseAnims(feedEl) {
+    activeCollapseAnimSet.forEach((rec) => {
+      if (!feedEl || rec.feedEl === feedEl) {
+        rec.interrupted = true;
+      }
     });
   }
 
@@ -2262,18 +2286,22 @@
     activeCollapseAnimSet.delete(rec);
   }
 
-  function cancelAllCollapseAnims() {
-    activeCollapseAnimSet.forEach((rec) => {
+  function cancelAllCollapseAnims(feedEl = null) {
+    Array.from(activeCollapseAnimSet).forEach((rec) => {
+      if (feedEl && rec.feedEl !== feedEl) return;
       cancelAnimationFrame(rec.rafId);
       if (rec.block) activeCollapseAnims.delete(rec.block);
+      activeCollapseAnimSet.delete(rec);
     });
-    activeCollapseAnimSet.clear();
   }
 
-  function toggleMessageCollapse(block, msg, chat, nextCollapsed) {
+  function toggleMessageCollapse(block, msg, chat, nextCollapsed, opts = null) {
     if (!block || !msg || !chat) return;
     if (state.micState !== 'idle') return;
-    if (msg.role === 'user' && state.editingMsgId === msg.id) return;
+    const isPreview = Boolean(opts && opts.isPreview);
+    const feedEl = (opts && opts.feedEl) || (isPreview ? chatPreviewFeed : chatFeed);
+    if (!feedEl) return;
+    if (msg.role === 'user' && ((isPreview && previewEditingMsgId === msg.id) || (!isPreview && state.editingMsgId === msg.id))) return;
 
     const collapsed = Boolean(nextCollapsed);
     if (Boolean(msg.collapsed) === collapsed && !activeCollapseAnims.has(block)) return;
@@ -2294,11 +2322,12 @@
     if (!collapsible) return;
 
     cancelBlockCollapseAnim(block);
+    if (isPreview) cancelPreviewSnap();
 
-    const feedRect = chatFeed.getBoundingClientRect();
+    const feedRect = feedEl.getBoundingClientRect();
     const blockRect = block.getBoundingClientRect();
     const blockTopInViewport = blockRect.top - feedRect.top;
-    const startScrollTop = chatFeed.scrollTop;
+    const startScrollTop = feedEl.scrollTop;
     const blockTopInFeed = startScrollTop + blockTopInViewport;
     const startHeight = collapsible.getBoundingClientRect().height;
 
@@ -2311,8 +2340,8 @@
     collapsible.style.setProperty('--msg-collapsed-h', `${snap.height}px`);
     collapsible.style.setProperty('--msg-fade-h', `${snap.fadeHeight}px`);
     collapsible.style.height = `${startHeight.toFixed(2)}px`;
-    if (Math.abs(chatFeed.scrollTop - startScrollTop) > 0.5) {
-      chatFeed.scrollTop = startScrollTop;
+    if (Math.abs(feedEl.scrollTop - startScrollTop) > 0.5) {
+      feedEl.scrollTop = startScrollTop;
     }
 
     const willOverflow = snap.willOverflow;
@@ -2324,7 +2353,11 @@
       collapsible.style.height = '';
       collapsible.classList.toggle('is-collapsed', collapsed);
       collapsible.classList.toggle('has-fade', collapsed && willOverflow);
-      if (APP.ui) APP.ui.updateScrollBottomBtn();
+      if (isPreview) {
+        if (chat.id === state.activeChatId) renderFeed(false);
+      } else if (APP.ui) {
+        APP.ui.updateScrollBottomBtn();
+      }
       return;
     }
 
@@ -2342,7 +2375,7 @@
         const curBottomOnScreen = blockTopInViewport + startHeight;
         const topGlideBottomOnScreen = (blockTopInFeed - topGlideScroll) + targetHeight;
         const lowerPostsShift = Math.abs(curBottomOnScreen - topGlideBottomOnScreen);
-        const screenH = window.innerHeight || chatFeed.clientHeight || 800;
+        const screenH = feedEl.clientHeight || window.innerHeight || 800;
         const shiftThreshold = screenH * COLLAPSE_LOWER_SHIFT_THRESHOLD_RATIO;
         scrollMode = lowerPostsShift < shiftThreshold ? 'lock-bottom' : 'glide-top';
       } else {
@@ -2354,10 +2387,12 @@
       ? Math.round(Math.max(240, Math.min(380, 225 + Math.sqrt(delta) * 4.2)))
       : Math.round(Math.max(320, Math.min(500, 290 + Math.sqrt(delta) * 5.8)));
 
-    cancelPendingScrollRestore();
-    collapseScrollInterrupted = false;
+    if (!isPreview) {
+      cancelPendingScrollRestore();
+      collapseScrollInterrupted = false;
+    }
 
-    const animRec = { rafId: 0, block };
+    const animRec = { rafId: 0, block, feedEl, interrupted: false };
     activeCollapseAnims.set(block, animRec);
     activeCollapseAnimSet.add(animRec);
 
@@ -2365,8 +2400,8 @@
     let fadeSynced = false;
 
     const applyFrameScroll = (curH, eased) => {
-      if (collapseScrollInterrupted) return;
-      const maxScroll = Math.max(0, chatFeed.scrollHeight - chatFeed.clientHeight);
+      if (animRec.interrupted || (!isPreview && collapseScrollInterrupted)) return;
+      const maxScroll = Math.max(0, feedEl.scrollHeight - feedEl.clientHeight);
       let desired;
       if (scrollMode === 'lock-top') {
         desired = Math.min(startScrollTop, maxScroll);
@@ -2376,8 +2411,8 @@
       } else {
         desired = Math.max(0, Math.min(startScrollTop + (topGlideScroll - startScrollTop) * eased, maxScroll));
       }
-      if (Math.abs(chatFeed.scrollTop - desired) > 0.05) {
-        chatFeed.scrollTop = desired;
+      if (Math.abs(feedEl.scrollTop - desired) > 0.05) {
+        feedEl.scrollTop = desired;
       }
     };
 
@@ -2394,6 +2429,15 @@
       collapsible.style.height = '';
 
       applyFrameScroll(targetHeight, 1);
+
+      if (isPreview) {
+        previewSnapSettleGuardUntil = Date.now() + 90;
+        if (chat.id === state.activeChatId) {
+          renderFeed(false);
+        }
+        return;
+      }
+
       syncAutoScrollMetrics();
       const { rawDist } = getFeedScrollMetrics();
       autoScrollEnabled = rawDist <= getAutoScrollThresholdPx();
@@ -2449,7 +2493,7 @@
         applyCollapsibleSnap(col);
       }
     }
-    if (autoScrollEnabled && !isUserTouchingFeed && activeCollapseAnimSet.size === 0 && !isRenderingFeed) {
+    if (autoScrollEnabled && !isUserTouchingFeed && !hasActiveCollapseAnim(chatFeed) && !isRenderingFeed) {
       const { rawDist } = getFeedScrollMetrics();
       if (rawDist > 1) {
         isRenderingFeed = true;
@@ -2553,7 +2597,7 @@
 
     const threshold = getAutoScrollThresholdPx();
     const recentUpScroll = (Date.now() - lastUserUpScrollAt) < 280;
-    if (!isUserTouchingFeed && activeCollapseAnimSet.size === 0 && !recentUpScroll) {
+    if (!isUserTouchingFeed && !hasActiveCollapseAnim(chatFeed) && !recentUpScroll) {
       if (!autoScrollEnabled && distBefore <= threshold) {
         autoScrollEnabled = true;
       }
@@ -2728,7 +2772,7 @@
         state.generatingMsgId &&
         rawDist > 2 &&
         (Date.now() - lastUserUpScrollAt) >= 280 &&
-        activeCollapseAnimSet.size === 0 &&
+        !hasActiveCollapseAnim(chatFeed) &&
         !isRenderingFeed
       ) {
         isRenderingFeed = true;
@@ -2772,7 +2816,7 @@
   chatFeed.addEventListener('scroll', () => {
     if (
       isRenderingFeed ||
-      activeCollapseAnimSet.size > 0 ||
+      hasActiveCollapseAnim(chatFeed) ||
       (APP.ui && APP.ui.isEditScrollAnimating && APP.ui.isEditScrollAnimating())
     ) {
       syncAutoScrollMetrics();
@@ -2891,7 +2935,7 @@
 
   // Wake evicted WebKit GPU tiles when returning to standalone PWA from background
   document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState !== 'visible' || isRenderingFeed || activeCollapseAnimSet.size > 0 || isUserTouchingFeed) return;
+    if (document.visibilityState !== 'visible' || isRenderingFeed || hasActiveCollapseAnim(chatFeed) || isUserTouchingFeed) return;
     requestAnimationFrame(() => {
       if (isRenderingFeed || isUserTouchingFeed) return;
       const maxScroll = Math.max(0, chatFeed.scrollHeight - chatFeed.clientHeight);
@@ -2977,7 +3021,7 @@
         : null;
 
     cancelPendingScrollRestore();
-    cancelAllCollapseAnims();
+    cancelAllCollapseAnims(chatFeed);
     if (APP.ui && APP.ui.cancelEditScroll) {
       APP.ui.cancelEditScroll(!state.editingMsgId);
     }
@@ -3578,7 +3622,7 @@
     chatFeed.textContent = '';
     chatFeed.appendChild(frag);
     observeLazyImagesInContainer(chatFeed, false);
-    resyncAllCollapsedSnaps();
+    resyncCollapsedSnapsIn(chatFeed);
 
     if (state.micState !== 'idle') {
       APP.stt.applyMicLock(state.micState);
@@ -3659,7 +3703,7 @@
     }
 
     requestAnimationFrame(() => {
-      resyncAllCollapsedSnaps();
+      resyncCollapsedSnapsIn(chatFeed);
       if (!isUserTouchingFeed && state.activeChatId === chat.id && (restoreScroll || scrollToBottom)) {
         applyTargetScroll();
       }
@@ -3936,7 +3980,7 @@
         };
       }
 
-      const walk = (node, cardRef) => {
+      const walk = (node, cardRef, clipBottom) => {
         for (let child = node.firstChild; child; child = child.nextSibling) {
           if (child.nodeType === 1) {
             const el = child;
@@ -3944,7 +3988,9 @@
             const r = el.getBoundingClientRect();
             if (r.height <= 0 && r.width <= 0) continue;
             const relTop = (r.top - feedRect.top) * invScaleY;
-            const relBottom = (r.bottom - feedRect.top) * invScaleY;
+            const rawRelBottom = (r.bottom - feedRect.top) * invScaleY;
+            const relBottom = clipBottom !== null ? Math.min(rawRelBottom, clipBottom) : rawRelBottom;
+            if (relBottom <= relTop + 0.5) continue;
             if (relBottom < winMin || relTop > winMax) continue;
 
             if (el.matches && (el.matches(ATOMIC_COLLAPSE_SELECTOR) || el.classList.contains('live-thinking-row'))) {
@@ -3963,8 +4009,9 @@
                 const cr = rects[i];
                 if (cr.width < 1 || cr.height < 2) continue;
                 const ct = (cr.top - feedRect.top) * invScaleY;
-                const cb = (cr.bottom - feedRect.top) * invScaleY;
-                if (cb < winMin || ct > winMax) continue;
+                const rawCb = (cr.bottom - feedRect.top) * invScaleY;
+                const cb = clipBottom !== null ? Math.min(rawCb, clipBottom) : rawCb;
+                if (cb <= ct + 0.5 || cb < winMin || ct > winMax) continue;
                 rawBands.push({
                   top: curTop + ct,
                   bottom: curTop + cb,
@@ -3975,7 +4022,10 @@
               continue;
             }
 
-            walk(el, cardRef);
+            const nextClip = (el.classList && (el.classList.contains('is-collapsed') || el.classList.contains('is-animating')))
+              ? (clipBottom !== null ? Math.min(clipBottom, relBottom) : relBottom)
+              : clipBottom;
+            walk(el, cardRef, nextClip);
           } else if (child.nodeType === 3) {
             if (!child.nodeValue || !/\S/.test(child.nodeValue)) continue;
             sharedMeasureRange.selectNodeContents(child);
@@ -3984,8 +4034,9 @@
               const cr = rects[i];
               if (cr.width < 1 || cr.height < 2) continue;
               const ct = (cr.top - feedRect.top) * invScaleY;
-              const cb = (cr.bottom - feedRect.top) * invScaleY;
-              if (cb < winMin || ct > winMax) continue;
+              const rawCb = (cr.bottom - feedRect.top) * invScaleY;
+              const cb = clipBottom !== null ? Math.min(rawCb, clipBottom) : rawCb;
+              if (cb <= ct + 0.5 || cb < winMin || ct > winMax) continue;
               rawBands.push({
                 top: curTop + ct,
                 bottom: curTop + cb,
@@ -3997,7 +4048,7 @@
         }
       };
 
-      walk(blk, cardBounds);
+      walk(blk, cardBounds, null);
     }
 
     if (rawBands.length === 0) return null;
@@ -4051,7 +4102,7 @@
   }
 
   function alignPreviewTop(opts = null) {
-    if (!chatPreviewFeed || !isPreviewOpen() || previewTouching || previewEditingMsgId) return;
+    if (!chatPreviewFeed || !isPreviewOpen() || previewTouching || previewEditingMsgId || hasActiveCollapseAnim(chatPreviewFeed)) return;
     const animate = Boolean(opts && opts.animate);
     const preferDown = Boolean(opts && opts.preferDown);
 
@@ -4207,10 +4258,10 @@
       clearTimeout(previewSnapTimer);
       previewSnapTimer = null;
     }
-    if (!isPreviewOpen() || previewTouching || previewEditingMsgId) return;
+    if (!isPreviewOpen() || previewTouching || previewEditingMsgId || hasActiveCollapseAnim(chatPreviewFeed)) return;
     previewSnapTimer = setTimeout(() => {
       previewSnapTimer = null;
-      if (!isPreviewOpen() || previewTouching || previewSnapAnimating || previewEditingMsgId) return;
+      if (!isPreviewOpen() || previewTouching || previewSnapAnimating || previewEditingMsgId || hasActiveCollapseAnim(chatPreviewFeed)) return;
       alignPreviewTop({ animate: true, preferDown: false });
     }, delayMs);
   }
@@ -4497,6 +4548,7 @@
     const forceScrollBottom = Boolean(opts && typeof opts === 'object' && opts.scrollToBottom);
 
     cancelPreviewSnap();
+    cancelAllCollapseAnims(chatPreviewFeed);
 
     if (chatPreviewTitle) {
       const title = (chat.title || '').trim();
@@ -4538,8 +4590,8 @@
       if (msg.role === 'user') {
         const card = document.createElement('div');
         card.className = isNote
-          ? `msg-note-card${isEditingPreviewNote ? ' is-editing' : ''}`
-          : 'msg-user-card';
+          ? `msg-note-card${isEditingPreviewNote ? ' is-editing' : (msg.collapsed ? ' collapsed' : '')}`
+          : `msg-user-card${msg.collapsed ? ' collapsed' : ''}`;
 
         if (isEditingPreviewNote) {
           const noteLbl = document.createElement('span');
@@ -4635,39 +4687,117 @@
           pendingPreviewEditAutoGrow = autoGrowNoteTa;
           pendingPreviewEditCard = card;
         } else {
-        const hasAtts = Array.isArray(msg.attachments) && msg.attachments.length > 0;
-        const hasText = Boolean(msg.text && msg.text.trim());
+          const hasAtts = Array.isArray(msg.attachments) && msg.attachments.length > 0;
+          const hasText = Boolean(msg.text && msg.text.trim());
+          const userCollapsible = document.createElement('div');
+          userCollapsible.className = `msg-collapsible user-collapsible${msg.collapsed ? ' is-collapsed' : ''}`;
 
-        if (isNote && (hasAtts || hasText)) {
-          const noteLbl = document.createElement('span');
-          noteLbl.className = 'msg-note-label';
-          noteLbl.setAttribute('aria-hidden', 'true');
-          noteLbl.textContent = 'Note';
-          card.appendChild(noteLbl);
-        }
-
-        if (hasAtts) {
-          const attRow = document.createElement('div');
-          attRow.className = `msg-attachments-row${!hasText ? ' only-attachments' : ''}`;
-          msg.attachments.forEach((att) => {
-            const node = buildAttachmentElement(att);
-            if (node) attRow.appendChild(node);
-          });
-          if (attRow.childElementCount > 0) {
-            card.appendChild(attRow);
+          if (isNote && (hasAtts || hasText)) {
+            const noteLbl = document.createElement('span');
+            noteLbl.className = 'msg-note-label';
+            noteLbl.setAttribute('aria-hidden', 'true');
+            noteLbl.textContent = 'Note';
+            card.appendChild(noteLbl);
           }
-        }
 
-        if (hasText) {
-          const textEl = document.createElement('div');
-          textEl.className = 'msg-body';
-          textEl.textContent = msg.text;
-          card.appendChild(textEl);
-        }
+          if (hasAtts) {
+            const attRow = document.createElement('div');
+            attRow.className = `msg-attachments-row${!hasText ? ' only-attachments' : ''}`;
+            msg.attachments.forEach((att) => {
+              const node = buildAttachmentElement(att);
+              if (node) attRow.appendChild(node);
+            });
+            if (attRow.childElementCount > 0) {
+              userCollapsible.appendChild(attRow);
+            }
+          }
 
-        if (card.childElementCount > 0) {
-          block.appendChild(card);
-        }
+          if (hasText) {
+            const textEl = document.createElement('div');
+            textEl.className = 'msg-body';
+            textEl.textContent = msg.text;
+            userCollapsible.appendChild(textEl);
+          }
+
+          if (userCollapsible.childElementCount > 0) {
+            card.appendChild(userCollapsible);
+          }
+
+          if (card.childElementCount > 0) {
+            let cardTap = null;
+            const hasActiveTextSelection = () => {
+              try {
+                const sel = window.getSelection ? window.getSelection() : null;
+                return Boolean(sel && !sel.isCollapsed && String(sel).trim().length > 0);
+              } catch (_) {
+                return false;
+              }
+            };
+
+            card.addEventListener('pointerdown', (e) => {
+              if (state.micState !== 'idle' || previewEditingMsgId === msg.id) {
+                cardTap = null;
+                return;
+              }
+              if (e.pointerType === 'mouse' && e.button !== 0) {
+                cardTap = null;
+                return;
+              }
+              cardTap = {
+                id: e.pointerId,
+                x: e.clientX,
+                y: e.clientY,
+                ts: Date.now(),
+                moved: false,
+                hadSelection: hasActiveTextSelection()
+              };
+            }, { passive: true });
+
+            card.addEventListener('pointermove', (e) => {
+              if (!cardTap || e.pointerId !== cardTap.id) return;
+              if (Math.hypot(e.clientX - cardTap.x, e.clientY - cardTap.y) > 10) {
+                cardTap.moved = true;
+              }
+            }, { passive: true });
+
+            card.addEventListener('pointercancel', () => {
+              if (cardTap) cardTap.moved = true;
+            }, { passive: true });
+
+            card.addEventListener('click', (e) => {
+              if (state.micState !== 'idle' || previewEditingMsgId === msg.id) return;
+              const tap = cardTap;
+              cardTap = null;
+
+              if (msg.collapsed) {
+                e.preventDefault();
+                e.stopPropagation();
+                toggleMessageCollapse(block, msg, chat, false, { feedEl: chatPreviewFeed, isPreview: true });
+                return;
+              }
+
+              if (
+                e.target &&
+                e.target.closest &&
+                e.target.closest('a, button, audio, video, input, textarea, [data-lightbox-src], [data-lightbox-media-id], .msg-att-chip.is-clickable')
+              ) {
+                return;
+              }
+
+              if (tap && (tap.moved || tap.hadSelection || (Date.now() - tap.ts) > 340)) {
+                return;
+              }
+              if (hasActiveTextSelection()) return;
+
+              const snap = computeCollapsedMetrics(userCollapsible);
+              if (!snap.willOverflow) return;
+
+              e.stopPropagation();
+              toggleMessageCollapse(block, msg, chat, true, { feedEl: chatPreviewFeed, isPreview: true });
+            });
+
+            block.appendChild(card);
+          }
         }
       } else {
         if (msg.liveThinking) {
@@ -4679,6 +4809,9 @@
           `;
           block.appendChild(liveRow);
         } else {
+          const aiCollapsible = document.createElement('div');
+          aiCollapsible.className = `msg-collapsible ai-collapsible${msg.collapsed ? ' is-collapsed' : ''}`;
+
           const displayPlain = msg.isError ? (msg.plainText || '') : resolveAssistantDisplayText(msg.plainText || '', Boolean(msg.streaming));
           const useDialogueDisplay = !msg.isError && isDialogueOnlyDisplay();
           if (displayPlain || (!useDialogueDisplay && msg.html) || msg.streaming || (msg.isError && msg.html)) {
@@ -4695,7 +4828,7 @@
             } else {
               aiContent.innerHTML = renderMarkdownToHtml(displayPlain, false, msg.id);
             }
-            block.appendChild(aiContent);
+            aiCollapsible.appendChild(aiContent);
           }
 
           if (Array.isArray(msg.images) && msg.images.length > 0) {
@@ -4706,7 +4839,7 @@
               if (node) imgGrid.appendChild(node);
             });
             if (imgGrid.childElementCount > 0) {
-              block.appendChild(imgGrid);
+              aiCollapsible.appendChild(imgGrid);
             }
           }
 
@@ -4728,8 +4861,18 @@
               citRow.appendChild(a);
             });
             if (citRow.childElementCount > 0) {
-              block.appendChild(citRow);
+              aiCollapsible.appendChild(citRow);
             }
+          }
+
+          if (aiCollapsible.childElementCount > 0) {
+            aiCollapsible.addEventListener('click', (e) => {
+              if (!msg.collapsed || state.micState !== 'idle') return;
+              e.preventDefault();
+              e.stopPropagation();
+              toggleMessageCollapse(block, msg, chat, false, { feedEl: chatPreviewFeed, isPreview: true });
+            });
+            block.appendChild(aiCollapsible);
           }
         }
       }
@@ -4774,6 +4917,17 @@
           requestDeletePreviewMessage(msg, msgIdx);
         });
 
+        const foldBtn = document.createElement('button');
+        foldBtn.type = 'button';
+        foldBtn.className = `preview-msg-icon-btn collapse-btn${msg.collapsed ? '' : ' is-expanded'}`;
+        foldBtn.setAttribute('aria-label', msg.collapsed ? 'Expand' : 'Collapse');
+        foldBtn.innerHTML = ICONS.chevron;
+        foldBtn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          if (state.micState !== 'idle' || isEditingPreviewNote) return;
+          toggleMessageCollapse(block, msg, chat, !msg.collapsed, { feedEl: chatPreviewFeed, isPreview: true });
+        });
+
         if (isNote) {
           const editBtn = document.createElement('button');
           editBtn.type = 'button';
@@ -4790,6 +4944,7 @@
 
         actions.appendChild(copyBtn);
         actions.appendChild(delBtn);
+        actions.appendChild(foldBtn);
         footer.appendChild(actions);
         block.appendChild(footer);
 
@@ -4800,6 +4955,7 @@
     chatPreviewFeed.textContent = '';
     chatPreviewFeed.appendChild(frag);
     observeLazyImagesInContainer(chatPreviewFeed, true);
+    resyncCollapsedSnapsIn(chatPreviewFeed);
 
     const maxScroll = Math.max(0, chatPreviewFeed.scrollHeight - chatPreviewFeed.clientHeight);
     if (forceScrollBottom) {
@@ -4846,6 +5002,7 @@
     previewChatId = null;
     previewTouching = false;
     cancelPreviewSnap();
+    cancelAllCollapseAnims(chatPreviewFeed);
     if (chatPreviewFeed) unloadMediaInContainer(chatPreviewFeed, true);
     resetPreviewBottomPad();
     resetPreviewInput();
@@ -4909,11 +5066,15 @@
       !msgs[0].liveThinking;
     const preferDown = !preserveScroll && !isOpeningAssistantPost;
 
+    resyncCollapsedSnapsIn(chatPreviewFeed);
     alignPreviewTop({ animate: false, preferDown });
     previewOpenAlignRaf = requestAnimationFrame(() => {
       previewOpenAlignRaf = null;
-      if (isPreviewOpen() && !previewTouching) {
-        alignPreviewTop({ animate: false, preferDown });
+      if (isPreviewOpen()) {
+        resyncCollapsedSnapsIn(chatPreviewFeed);
+        if (!previewTouching) {
+          alignPreviewTop({ animate: false, preferDown });
+        }
       }
     });
 
@@ -5178,6 +5339,7 @@
   if (chatPreviewFeed) {
     chatPreviewFeed.addEventListener('touchstart', () => {
       previewTouching = true;
+      interruptCollapseAnims(chatPreviewFeed);
       cancelPreviewSnap();
     }, { passive: true });
 
@@ -5189,6 +5351,7 @@
     chatPreviewFeed.addEventListener('touchcancel', onPreviewTouchEnd, { passive: true });
 
     chatPreviewFeed.addEventListener('wheel', () => {
+      interruptCollapseAnims(chatPreviewFeed);
       if (previewSnapRaf) {
         cancelAnimationFrame(previewSnapRaf);
         previewSnapRaf = null;
@@ -5198,7 +5361,7 @@
     }, { passive: true });
 
     chatPreviewFeed.addEventListener('scroll', () => {
-      if (previewSnapAnimating || Date.now() < previewSnapSettleGuardUntil) return;
+      if (previewSnapAnimating || hasActiveCollapseAnim(chatPreviewFeed) || Date.now() < previewSnapSettleGuardUntil) return;
       if (!previewTouching) {
         schedulePreviewSnap(140);
       }
@@ -5207,7 +5370,14 @@
     chatPreviewFeed.addEventListener('load', (e) => {
       const el = e.target;
       if (!el || el.tagName !== 'IMG') return;
-      if (isPreviewOpen() && !previewTouching && !previewSnapAnimating) {
+      const col = el.closest ? el.closest('.msg-collapsible.is-collapsed') : null;
+      if (col) {
+        const blk = col.closest('.msg-block');
+        if (!blk || !activeCollapseAnims.has(blk)) {
+          applyCollapsibleSnap(col);
+        }
+      }
+      if (isPreviewOpen() && !previewTouching && !previewSnapAnimating && !hasActiveCollapseAnim(chatPreviewFeed)) {
         alignPreviewTop({ animate: false, preferDown: false });
       }
     }, true);
@@ -5216,7 +5386,7 @@
   if (chatPreviewFeed) {
     chatPreviewFeed.addEventListener('click', (e) => {
       const lbMediaTarget = e.target && e.target.closest ? e.target.closest('[data-lightbox-media-id]') : null;
-      if (lbMediaTarget && state.micState === 'idle') {
+      if (lbMediaTarget && state.micState === 'idle' && !lbMediaTarget.closest('.msg-collapsible.is-collapsed')) {
         e.stopPropagation();
         openMediaViewer({
           mediaId: lbMediaTarget.dataset.lightboxMediaId,
@@ -5229,7 +5399,7 @@
       }
 
       const lbTarget = e.target && e.target.closest ? e.target.closest('[data-lightbox-src]') : null;
-      if (lbTarget && state.micState === 'idle') {
+      if (lbTarget && state.micState === 'idle' && !lbTarget.closest('.msg-collapsible.is-collapsed')) {
         if (!lbTarget.closest('a.md-link')) {
           e.stopPropagation();
           openImageLightbox(lbTarget.dataset.lightboxSrc, lbTarget.dataset.lightboxTitle || lbTarget.getAttribute('alt') || '');
@@ -5238,7 +5408,7 @@
       }
 
       const collapseBtn = e.target && e.target.closest ? e.target.closest('[data-code-collapse]') : null;
-      if (collapseBtn && state.micState === 'idle') {
+      if (collapseBtn && state.micState === 'idle' && !collapseBtn.closest('.msg-collapsible.is-collapsed')) {
         e.stopPropagation();
         handleCodeBlockCollapseClick(collapseBtn, true);
         return;

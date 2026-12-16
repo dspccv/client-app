@@ -1754,6 +1754,11 @@
       stroke-width: 1.8;
       stroke-linecap: round;
       stroke-linejoin: round;
+      transition: transform 0.34s cubic-bezier(0.28, 0.08, 0.12, 1);
+    }
+
+    .preview-msg-icon-btn.collapse-btn.is-expanded svg {
+      transform: rotate(180deg);
     }
 
     .chat-preview-composer {
@@ -1994,10 +1999,54 @@
       padding: 10px 13px;
     }
 
-    /* Mid-tone between #14141a Note Mode panel and #23232c user bubble */
+    /* Slightly lighter tone between #14141a Note Mode panel and #23232c user bubble */
     .chat-preview-feed .msg-note-card {
-      background-color: #1b1b22;
+      background-color: #202028;
       padding: 10px 14px 12px 16px;
+    }
+
+    .chat-preview-feed .msg-collapsible {
+      --msg-collapsed-h: calc(17px * 1.5 * 3);
+      --msg-fade-h: calc(17px * 1.5 * 1.25);
+    }
+
+    .chat-preview-feed .msg-user-card .msg-collapsible::after,
+    .chat-preview-feed .msg-user-card .clamped::after {
+      background: linear-gradient(
+        180deg,
+        rgba(35, 35, 44, 0) 0%,
+        rgba(35, 35, 44, 0.08) 28%,
+        rgba(35, 35, 44, 0.28) 56%,
+        rgba(35, 35, 44, 0.54) 80%,
+        rgba(35, 35, 44, 0.76) 92%,
+        #23232c 100%
+      );
+    }
+
+    .chat-preview-feed .msg-note-card .msg-collapsible::after,
+    .chat-preview-feed .msg-note-card .clamped::after {
+      background: linear-gradient(
+        180deg,
+        rgba(32, 32, 40, 0) 0%,
+        rgba(32, 32, 40, 0.08) 28%,
+        rgba(32, 32, 40, 0.28) 56%,
+        rgba(32, 32, 40, 0.54) 80%,
+        rgba(32, 32, 40, 0.76) 92%,
+        #202028 100%
+      );
+    }
+
+    .chat-preview-feed .ai-collapsible::after,
+    .chat-preview-feed .ai-content.clamped::after {
+      background: linear-gradient(
+        180deg,
+        rgba(20, 20, 26, 0) 0%,
+        rgba(20, 20, 26, 0.08) 28%,
+        rgba(20, 20, 26, 0.28) 56%,
+        rgba(20, 20, 26, 0.54) 80%,
+        rgba(20, 20, 26, 0.76) 92%,
+        #14141a 100%
+      );
     }
 
     .chat-preview-feed .msg-body {
@@ -3728,9 +3777,9 @@
       display: none;
     }
 
-    /* Match Media & Docs FAB satellite plaque material & keep larger icons on Chat History FAB */
+    /* Pure black fill & larger icons on Chat History FAB satellites (red delete button preserved) */
     #historyFabCluster .fab-sat {
-      background-color: #0e0f12;
+      background-color: #000000;
     }
 
     #historyFabCluster .fab-sat svg {
@@ -3739,7 +3788,7 @@
     }
 
     #historyFabCluster.is-expanded:not(.is-preview-mode) .fab-sat:not(.fab-sat-preview):disabled {
-      background-color: #0e0f12;
+      background-color: #000000;
       color: #464952;
       box-shadow:
         0 8px 24px rgba(0, 0, 0, 0.72),
