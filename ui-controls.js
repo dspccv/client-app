@@ -4260,20 +4260,12 @@
         z-index: 89;
         width: 224px;
         padding: 6px;
-        border-radius: 16px;
-        background-color: rgba(20, 20, 26, 0.96);
-        background-image: linear-gradient(
-          180deg,
-          rgba(255, 255, 255, 0.032) 0%,
-          rgba(255, 255, 255, 0.008) 45%,
-          rgba(0, 0, 0, 0.06) 100%
-        );
-        backdrop-filter: blur(22px);
-        -webkit-backdrop-filter: blur(22px);
-        box-shadow:
-          0 18px 46px rgba(0, 0, 0, 0.9),
-          0 4px 16px rgba(0, 0, 0, 0.65),
-          inset 0 0.5px 0 rgba(255, 255, 255, 0.06);
+        border-radius: 23px;
+        background-color: #1c1c21;
+        background-image: none;
+        backdrop-filter: none;
+        -webkit-backdrop-filter: none;
+        box-shadow: none;
         isolation: isolate;
         overflow: hidden;
         display: flex;
@@ -4286,29 +4278,6 @@
         transform: scale(0.92);
         transition: opacity 0.16s ease, transform 0.18s cubic-bezier(0.22, 1, 0.36, 1), visibility 0s linear 0.18s;
       }
-      .ctx-menu.ios-ctx-menu.voice-preset-ctx-menu::after {
-        content: "";
-        position: absolute;
-        inset: 0;
-        border-radius: inherit;
-        padding: 1px;
-        pointer-events: none;
-        background: linear-gradient(
-          145deg,
-          rgba(255, 255, 255, 0.16) 0%,
-          rgba(255, 255, 255, 0.055) 35%,
-          rgba(255, 255, 255, 0.025) 70%,
-          rgba(255, 255, 255, 0.11) 100%
-        );
-        -webkit-mask:
-          linear-gradient(#fff 0 0) content-box,
-          linear-gradient(#fff 0 0);
-        -webkit-mask-composite: xor;
-        mask:
-          linear-gradient(#fff 0 0) content-box,
-          linear-gradient(#fff 0 0);
-        mask-composite: exclude;
-      }
       .ctx-menu.ios-ctx-menu.voice-preset-ctx-menu.open {
         opacity: 1;
         visibility: visible;
@@ -4319,8 +4288,8 @@
       .ctx-menu.ios-ctx-menu.voice-preset-ctx-menu .vp-ctx-item {
         width: 100%;
         min-height: 40px;
-        padding: 0 12px;
-        border-radius: 11px;
+        padding: 0 14px;
+        border-radius: 17px;
         display: flex;
         align-items: center;
         justify-content: space-between;
@@ -4373,7 +4342,7 @@
       }
       .ctx-menu.ios-ctx-menu.voice-preset-ctx-menu .ctx-divider {
         height: 1px;
-        margin: 4px 10px;
+        margin: 4px 14px;
         background: linear-gradient(
           90deg,
           rgba(255, 255, 255, 0) 0%,
