@@ -3606,9 +3606,23 @@
       display: none;
     }
 
-    /* Dark graphite fill on Chat History FAB satellites (original shadow & style preserved) */
+    /* Pure black fill & bolder icons on Chat History FAB satellites */
     #historyFabCluster .fab-sat {
-      background-color: #0e0f12;
+      background-color: #000000;
+    }
+
+    #historyFabCluster .fab-sat svg {
+      width: 22px;
+      height: 22px;
+      stroke-width: 1.75;
+    }
+
+    #historyFabCluster.is-expanded:not(.is-preview-mode) .fab-sat:not(.fab-sat-preview):disabled {
+      background-color: #000000;
+      color: #464952;
+      box-shadow:
+        0 8px 24px rgba(0, 0, 0, 0.72),
+        0 2px 6px rgba(0, 0, 0, 0.45);
     }
 
     /* Archived preview Open/Back FAB satellites (kept in DOM for potential restore) */
@@ -5744,7 +5758,7 @@
       margin-left: calc(min(var(--tree-depth, 0), 5) * 16px);
       border-radius: 12px;
       background-color: transparent;
-      overflow: hidden;
+      overflow: visible;
       touch-action: pan-y;
       transform: translate3d(0, var(--dnd-shift, 0px), 0);
       transition:
@@ -5765,6 +5779,55 @@
     .chat-item:not(.is-folder) > * {
       position: relative;
       z-index: 1;
+    }
+
+    .chat-item > .chat-item-sep,
+    .chat-item:not(.is-folder) > .chat-item-sep {
+      position: absolute;
+      left: 10px;
+      right: 10px;
+      top: -3px;
+      height: 1px;
+      z-index: 0;
+      pointer-events: none;
+      background: linear-gradient(
+        90deg,
+        rgba(255, 255, 255, 0) 0%,
+        rgba(255, 255, 255, 0.07) 14%,
+        rgba(255, 255, 255, 0.07) 86%,
+        rgba(255, 255, 255, 0) 100%
+      );
+      transition: opacity 0.14s ease;
+    }
+
+    .chat-item:first-child > .chat-item-sep {
+      display: none;
+    }
+
+    .chat-item.is-folder-tail + .chat-item > .chat-item-sep {
+      top: -13px;
+    }
+
+    .chat-item.is-folder.is-folder-tail + .chat-item > .chat-item-sep {
+      top: -8px;
+    }
+
+    .chat-item.selected:not(.is-folder) > .chat-item-sep,
+    .chat-item.selected:not(.is-folder) + .chat-item > .chat-item-sep,
+    .chat-item.has-color:not(.is-folder) > .chat-item-sep,
+    .chat-item.has-color:not(.is-folder) + .chat-item > .chat-item-sep,
+    .chat-item.is-hidden > .chat-item-sep,
+    .chat-item.is-hidden + .chat-item > .chat-item-sep,
+    .chat-item.is-drag-source + .chat-item > .chat-item-sep,
+    .chat-item.is-note-swiping > .chat-item-sep,
+    .chat-item.is-note-swipe-commit > .chat-item-sep,
+    .chat-item.is-note-swipe-settling > .chat-item-sep,
+    .chat-item.is-hold-priming > .chat-item-sep,
+    .chat-item.is-drop-into > .chat-item-sep,
+    .chat-item.is-folder-leaving > .chat-item-sep,
+    .chat-item.is-dnd-leaving-clone > .chat-item-sep,
+    .dnd-drag-ghost .chat-item-sep {
+      opacity: 0;
     }
 
     .chat-item:not(.is-folder)::before {
@@ -6170,7 +6233,12 @@
       transform: translate3d(0, var(--dnd-shift, 0px), 0) scale(0.975);
       transition:
         transform 0.22s cubic-bezier(0.22, 1, 0.36, 1),
-        background-color 0.14s ease;
+        background-color 0.14s ease,
+        box-shadow 0.14s ease;
+    }
+
+    .chat-item.is-hold-priming:not(.is-hidden) {
+      box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.22);
     }
 
     .chat-item.is-drag-source {
@@ -6301,66 +6369,15 @@
 
     .dnd-drag-ghost.is-folder-ghost .chat-item:not(.is-hidden),
     .dnd-drag-ghost .chat-item:not(.has-color):not(.is-hidden) {
-      background-color: #1d1d22 !important;
-      box-shadow: inset 0 0.5px 0 rgba(236, 236, 246, 0.04) !important;
+      background-color: #0c0c10 !important;
     }
 
-    .dnd-drag-ghost .chat-item:not(.has-color):not(.is-hidden)::before,
-    .dnd-drag-ghost.is-folder-ghost .chat-item:not(.is-hidden)::before {
-      opacity: 0 !important;
-    }
-
-    .dnd-drag-ghost .chat-item.has-color:not(.is-folder):not(.is-hidden) {
-      box-shadow: inset 0 0.5px 0 rgba(236, 236, 246, 0.04) !important;
-    }
-
-    .dnd-drag-ghost .chat-item.has-color:not(.is-folder):not(.is-hidden)::before {
-      opacity: 1 !important;
+    .dnd-drag-ghost .chat-item:not(.is-hidden) {
+      box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.22) !important;
     }
 
     .dnd-drag-ghost .chat-item:not(.is-hidden)::after {
-      content: "";
-      position: absolute;
-      inset: 0;
-      z-index: 2;
-      border-radius: inherit;
-      padding: 1px;
-      pointer-events: none;
-      background: linear-gradient(
-        135deg,
-        rgba(236, 236, 246, 0.11) 0%,
-        rgba(236, 236, 246, 0.04) 32%,
-        rgba(236, 236, 246, 0.02) 68%,
-        rgba(236, 236, 246, 0.07) 100%
-      );
-      -webkit-mask:
-        linear-gradient(#fff 0 0) content-box,
-        linear-gradient(#fff 0 0);
-      -webkit-mask-composite: xor;
-      mask:
-        linear-gradient(#fff 0 0) content-box,
-        linear-gradient(#fff 0 0);
-      mask-composite: exclude;
-    }
-
-    .dnd-drag-ghost .chat-item.is-folder:not(.is-hidden) > * {
-      position: relative;
-      z-index: 1;
-    }
-
-    .dnd-drag-ghost .chat-item:not(.has-color):not(.is-hidden) .chat-title,
-    .dnd-drag-ghost .chat-item.is-folder:not(.is-hidden) .chat-title,
-    .dnd-drag-ghost .chat-item.has-color.is-dark-color:not(.is-hidden) .chat-title {
-      font-weight: 500;
-      color: #ffffff;
-    }
-
-    .dnd-drag-ghost .chat-item.has-color:not(.is-folder):not(.is-hidden) .chat-title {
-      font-weight: 500;
-    }
-
-    .dnd-drag-ghost .chat-item:not(.has-color):not(.is-hidden) .chat-item-meta {
-      color: rgba(190, 194, 208, 0.7);
+      display: none !important;
     }
 
     .dnd-drag-ghost.is-settling .dnd-drag-ghost-card {
@@ -9659,11 +9676,6 @@
         <stop offset="32%" stop-color="#ffffff" stop-opacity="0.016"/>
         <stop offset="100%" stop-color="#ffffff" stop-opacity="0"/>
       </linearGradient>
-      <linearGradient id="folderPaperFill" x1="0" y1="0" x2="0" y2="1">
-        <stop offset="0%" stop-color="#ffffff"/>
-        <stop offset="60%" stop-color="#eef0f5"/>
-        <stop offset="100%" stop-color="#d5d9e2"/>
-      </linearGradient>
     </defs>
   </svg>
   <div class="app-shell" id="appShell">
@@ -11158,10 +11170,10 @@
         <button class="fab-sat" id="historyFabColorBtn" data-slot="bottom" type="button" aria-label="Color selected chats" aria-hidden="true" tabindex="-1">
           <span class="fab-sat-icon">
             <svg viewBox="0 0 24 24" aria-hidden="true">
-              <circle cx="13.5" cy="6.5" r="0.95" fill="currentColor" stroke="none"></circle>
-              <circle cx="17.5" cy="10.5" r="0.95" fill="currentColor" stroke="none"></circle>
-              <circle cx="8.5" cy="7.5" r="0.95" fill="currentColor" stroke="none"></circle>
-              <circle cx="6.5" cy="12.5" r="0.95" fill="currentColor" stroke="none"></circle>
+              <circle cx="13.5" cy="6.5" r="1.15" fill="currentColor" stroke="none"></circle>
+              <circle cx="17.5" cy="10.5" r="1.15" fill="currentColor" stroke="none"></circle>
+              <circle cx="8.5" cy="7.5" r="1.15" fill="currentColor" stroke="none"></circle>
+              <circle cx="6.5" cy="12.5" r="1.15" fill="currentColor" stroke="none"></circle>
               <path d="M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10c.926 0 1.648-.746 1.648-1.688 0-.437-.18-.835-.437-1.125-.29-.289-.438-.652-.438-1.125a1.64 1.64 0 0 1 1.668-1.668h1.996c3.051 0 5.555-2.503 5.555-5.554C21.965 6.012 17.461 2 12 2z"></path>
             </svg>
           </span>

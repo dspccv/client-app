@@ -41,23 +41,21 @@
 
   const SOLID_FOLDER_ICON =
     '<svg viewBox="0 0 44 39" aria-hidden="true">' +
-      '<path d="M2 6.6C2 4.6 3.6 3 5.6 3H12.9C14.7 3 15.6 3.85 16.5 4.95C17.4 6.05 18.2 6.6 20 6.6H38.4C40.4 6.6 42 8.2 42 10.2V31.8C42 34.1 40.1 36 37.8 36H6.2C3.9 36 2 34.1 2 31.8V6.6Z" fill="currentColor"/>' +
-      '<path d="M2 6.6C2 4.6 3.6 3 5.6 3H12.9C14.7 3 15.6 3.85 16.5 4.95C17.4 6.05 18.2 6.6 20 6.6H38.4C40.4 6.6 42 8.2 42 10.2V31.8C42 34.1 40.1 36 37.8 36H6.2C3.9 36 2 34.1 2 31.8V6.6Z" fill="url(#folderBackShade)"/>' +
-      '<path class="folder-rim-layer" d="M2.45 10.8V6.6C2.45 4.85 3.85 3.45 5.6 3.45H12.9C14.5 3.45 15.3 4.2 16.15 5.25C17.05 6.35 17.95 7.05 20 7.05H38.4C40.15 7.05 41.55 8.45 41.55 10.2V11.2" fill="none" stroke="url(#folderBackRim)" stroke-width="0.85"/>' +
-      '<rect class="folder-paper-layer" x="4.3" y="8.2" width="35.4" height="6.8" rx="2.1" fill="url(#folderPaperFill)"/>' +
-      '<rect x="2" y="10.1" width="40" height="2.4" rx="1.2" fill="url(#folderCreaseShade)"/>' +
-      '<rect x="2" y="10.8" width="40" height="25.2" rx="4.4" fill="currentColor"/>' +
-      '<rect class="folder-front-light-layer" x="2" y="10.8" width="40" height="25.2" rx="4.4" fill="url(#folderFrontLight)"/>' +
-      '<rect class="folder-rim-layer" x="2.45" y="11.25" width="39.1" height="24.3" rx="3.95" fill="none" stroke="url(#folderFrontRim)" stroke-width="0.85"/>' +
+      '<path d="M2 6.8C2 4.7 3.7 3 5.8 3H14.2C16.1 3 17 3.9 17.9 5.1C18.8 6.3 19.7 7.2 21.6 7.2H38.2C40.3 7.2 42 8.9 42 11V32C42 34.2 40.2 36 38 36H6C3.8 36 2 34.2 2 32V6.8Z" fill="currentColor"/>' +
+      '<path d="M2 6.8C2 4.7 3.7 3 5.8 3H14.2C16.1 3 17 3.9 17.9 5.1C18.8 6.3 19.7 7.2 21.6 7.2H38.2C40.3 7.2 42 8.9 42 11V32C42 34.2 40.2 36 38 36H6C3.8 36 2 34.2 2 32V6.8Z" fill="url(#folderBackShade)"/>' +
+      '<path class="folder-rim-layer" d="M2.45 10.6V6.8C2.45 4.95 3.95 3.45 5.8 3.45H14.2C15.9 3.45 16.7 4.25 17.55 5.4C18.45 6.6 19.45 7.65 21.6 7.65H38.2C40.05 7.65 41.55 9.15 41.55 11V11.6" fill="none" stroke="url(#folderBackRim)" stroke-width="0.85"/>' +
+      '<rect x="2" y="9.4" width="40" height="2.4" rx="1.2" fill="url(#folderCreaseShade)"/>' +
+      '<rect x="2" y="10.2" width="40" height="25.8" rx="4" fill="currentColor"/>' +
+      '<rect class="folder-front-light-layer" x="2" y="10.2" width="40" height="25.8" rx="4" fill="url(#folderFrontLight)"/>' +
+      '<rect class="folder-rim-layer" x="2.45" y="10.65" width="39.1" height="24.9" rx="3.55" fill="none" stroke="url(#folderFrontRim)" stroke-width="0.85"/>' +
     '</svg>';
 
   const SOLID_FOLDER_OPEN_ICON =
     '<svg viewBox="0 0 44 39" aria-hidden="true">' +
-      '<path d="M2 6.6C2 4.6 3.6 3 5.6 3H12.9C14.7 3 15.6 3.85 16.5 4.95C17.4 6.05 18.2 6.6 20 6.6H36.4C38.4 6.6 40 8.2 40 10.2V31.8C40 34.1 38.1 36 35.8 36H6.2C3.9 36 2 34.1 2 31.8V6.6Z" fill="currentColor"/>' +
-      '<path d="M2 6.6C2 4.6 3.6 3 5.6 3H12.9C14.7 3 15.6 3.85 16.5 4.95C17.4 6.05 18.2 6.6 20 6.6H36.4C38.4 6.6 40 8.2 40 10.2V31.8C40 34.1 38.1 36 35.8 36H6.2C3.9 36 2 34.1 2 31.8V6.6Z" fill="url(#folderBackOpenShade)"/>' +
-      '<path class="folder-rim-layer" d="M2.45 11.4V6.6C2.45 4.85 3.85 3.45 5.6 3.45H12.9C14.5 3.45 15.3 4.2 16.15 5.25C17.05 6.35 17.95 7.05 20 7.05H36.4C38.15 7.05 39.55 8.45 39.55 10.2V12.2" fill="none" stroke="url(#folderBackRim)" stroke-width="0.85"/>' +
-      '<rect class="folder-paper-layer" x="4.3" y="8.2" width="33.4" height="8.4" rx="2.1" fill="url(#folderPaperFill)"/>' +
-      '<rect x="3.2" y="12.1" width="36.2" height="2.4" rx="1.2" fill="url(#folderCreaseShade)"/>' +
+      '<path d="M2 6.8C2 4.7 3.7 3 5.8 3H14.2C16.1 3 17 3.9 17.9 5.1C18.8 6.3 19.7 7.2 21.6 7.2H36.2C38.3 7.2 40 8.9 40 11V32C40 34.2 38.2 36 36 36H6C3.8 36 2 34.2 2 32V6.8Z" fill="currentColor"/>' +
+      '<path d="M2 6.8C2 4.7 3.7 3 5.8 3H14.2C16.1 3 17 3.9 17.9 5.1C18.8 6.3 19.7 7.2 21.6 7.2H36.2C38.3 7.2 40 8.9 40 11V32C40 34.2 38.2 36 36 36H6C3.8 36 2 34.2 2 32V6.8Z" fill="url(#folderBackOpenShade)"/>' +
+      '<path class="folder-rim-layer" d="M2.45 11.4V6.8C2.45 4.95 3.95 3.45 5.8 3.45H14.2C15.9 3.45 16.7 4.25 17.55 5.4C18.45 6.6 19.45 7.65 21.6 7.65H36.2C38.05 7.65 39.55 9.15 39.55 11V12.2" fill="none" stroke="url(#folderBackRim)" stroke-width="0.85"/>' +
+      '<rect x="3.2" y="11.8" width="36.2" height="2.4" rx="1.2" fill="url(#folderCreaseShade)"/>' +
       '<path d="M4.32 16.77C4.59 14.55 6.56 12.80 8.80 12.80L38.20 12.80C40.44 12.80 41.99 14.55 41.72 16.77L39.88 32.03C39.61 34.25 37.64 36.00 35.40 36.00L6.00 36.00C3.76 36.00 2.21 34.25 2.48 32.03Z" fill="currentColor"/>' +
       '<path class="folder-front-light-layer" d="M4.32 16.77C4.59 14.55 6.56 12.80 8.80 12.80L38.20 12.80C40.44 12.80 41.99 14.55 41.72 16.77L39.88 32.03C39.61 34.25 37.64 36.00 35.40 36.00L6.00 36.00C3.76 36.00 2.21 34.25 2.48 32.03Z" fill="url(#folderOpenFlapLight)"/>' +
       '<path class="folder-rim-layer" d="M4.79 16.77C5.03 14.80 6.78 13.25 8.77 13.25L38.13 13.25C40.12 13.25 41.49 14.80 41.26 16.77L39.42 32.03C39.19 34.00 37.44 35.55 35.45 35.55L6.07 35.55C4.08 35.55 2.71 34.00 2.95 32.03Z" fill="none" stroke="url(#folderFrontRim)" stroke-width="0.85"/>' +
@@ -4407,6 +4405,11 @@
           <div class="chat-item-meta">${escapeHtml(dateLabel)} · ${msgCount} ${msgCount === 1 ? 'msg' : 'msgs'}</div>
         `;
       }
+
+      const sepEl = document.createElement('div');
+      sepEl.className = 'chat-item-sep';
+      sepEl.setAttribute('aria-hidden', 'true');
+      row.appendChild(sepEl);
 
       row.appendChild(mainArea);
 
