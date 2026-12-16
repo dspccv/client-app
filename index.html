@@ -9722,6 +9722,474 @@
       white-space: nowrap;
       vertical-align: middle;
     }
+
+    /* ==========================================================================
+       PERSONA VOICE PANEL (#audioPanel) — OLED COOL SLATE-INDIGO REDESIGN
+       Matches #historyDrawer canvas (#0c0c10), ui-spinner.js panel & tapered dividers,
+       and collapsed dock button Liquid Glass material; close FAB untouched.
+       ========================================================================== */
+    #audioPanel.slide-panel {
+      --voice-layer-base: #0c0c10;
+      --voice-layer-panel: #101116;
+      --voice-layer-deep: #101116;
+      --voice-layer-input: rgba(0, 0, 0, 0.28);
+      --voice-dropdown-bg: #101116;
+      --voice-dropdown-active-bg: #171821;
+      --voice-slider-card-bg: #101116;
+      --voice-param-label-size: 15px;
+      --voice-param-label-weight: 470;
+      --voice-param-label-color: rgba(236, 239, 246, 0.93);
+      --voice-value-color: rgba(176, 180, 196, 0.88);
+      background-color: #0c0c10;
+      background-image: none;
+    }
+
+    #audioPanel.slide-panel .audio-panel-header {
+      position: relative;
+      background-color: #0c0c10;
+    }
+
+    #audioPanel.slide-panel .audio-panel-header::after {
+      content: "";
+      position: absolute;
+      left: 16px;
+      right: 16px;
+      bottom: 0;
+      height: 1px;
+      pointer-events: none;
+      background: linear-gradient(
+        90deg,
+        rgba(255, 255, 255, 0) 0%,
+        rgba(255, 255, 255, 0.07) 14%,
+        rgba(255, 255, 255, 0.07) 86%,
+        rgba(255, 255, 255, 0) 100%
+      );
+    }
+
+    #audioPanel.slide-panel .audio-panel-title {
+      font-family: var(--font-sans);
+      font-size: 18px;
+      font-weight: 560;
+      letter-spacing: -0.015em;
+      color: rgba(242, 244, 250, 0.95);
+    }
+
+    #audioPanel.slide-panel .audio-panel-scroll {
+      background: transparent;
+      padding-top: 12px;
+    }
+
+    /* Typography adapted to OLED picker & history sheet */
+    #audioPanel.slide-panel .section-label {
+      background-color: transparent;
+      font-family: var(--font-sans);
+      font-size: 12.5px;
+      font-weight: 500;
+      letter-spacing: 0.005em;
+      color: rgba(154, 158, 174, 0.78);
+    }
+
+    #audioPanel.slide-panel .section-label strong,
+    #audioPanel.slide-panel .section-label-val {
+      font-weight: 580;
+      color: rgba(240, 242, 248, 0.95);
+    }
+
+    #audioPanel.slide-panel .audio-accordion-trigger {
+      font-family: var(--font-sans);
+      font-size: 15.5px;
+      font-weight: 560;
+      letter-spacing: -0.014em;
+      color: rgba(238, 240, 246, 0.94);
+    }
+
+    #audioPanel.slide-panel .audio-accordion.is-sub > .audio-accordion-trigger {
+      font-size: 15px;
+      font-weight: 520;
+      letter-spacing: -0.012em;
+      color: rgba(224, 228, 238, 0.9);
+    }
+
+    #audioPanel.slide-panel .audio-accordion-trigger:active {
+      background-color: rgba(255, 255, 255, 0.045);
+    }
+
+    #audioPanel.slide-panel .audio-field-label,
+    #audioPanel.slide-panel .audio-accordion-stack .audio-nested-trigger {
+      font-family: var(--font-sans);
+      font-size: 15px;
+      font-weight: 470;
+      letter-spacing: -0.012em;
+      color: rgba(236, 239, 246, 0.93);
+    }
+
+    #audioPanel.slide-panel .audio-select-btn,
+    #audioPanel.slide-panel .audio-switch-val {
+      font-family: var(--font-sans);
+      font-size: 14.5px;
+      font-weight: 460;
+      letter-spacing: -0.008em;
+      color: rgba(176, 180, 196, 0.88);
+    }
+
+    #audioPanel.slide-panel .audio-select-btn.is-placeholder > span {
+      color: rgba(142, 146, 162, 0.56);
+    }
+
+    #audioPanel.slide-panel .audio-select-btn .chev,
+    #audioPanel.slide-panel .audio-preset-btn .chev,
+    #audioPanel.slide-panel .audio-accordion-trigger .chev,
+    #audioPanel.slide-panel .audio-nested-trigger .chev {
+      stroke: rgba(176, 180, 196, 0.78);
+    }
+
+    #audioPanel.slide-panel .audio-override-note,
+    #audioPanel.slide-panel .audio-nested-hint {
+      font-family: var(--font-sans);
+      font-size: 12px;
+      font-weight: 450;
+      color: rgba(154, 158, 174, 0.66);
+    }
+
+    /* All panels in #audioPanel adopt the Voice Picker OLED panel surface (.oled-spinner-panel) */
+    #audioPanel.slide-panel .audio-card,
+    #audioPanel.slide-panel .audio-row-card,
+    #audioPanel.slide-panel .audio-slider-card,
+    #audioPanel.slide-panel .audio-nested-accordion,
+    #audioPanel.slide-panel .audio-accordion-body,
+    #audioPanel.slide-panel .audio-preset-btn {
+      position: relative;
+      isolation: isolate;
+      overflow: hidden;
+      background-color: #101116;
+      background-image: linear-gradient(
+        180deg,
+        rgba(255, 255, 255, 0.022) 0%,
+        rgba(255, 255, 255, 0.006) 28%,
+        rgba(0, 0, 0, 0.06) 100%
+      );
+      box-shadow:
+        0 6px 16px -4px rgba(0, 0, 0, 0.56),
+        0 2px 6px rgba(0, 0, 0, 0.42),
+        inset 0 0.5px 0 rgba(255, 255, 255, 0.04);
+    }
+
+    #audioPanel.slide-panel .audio-card::after,
+    #audioPanel.slide-panel .audio-row-card::after,
+    #audioPanel.slide-panel .audio-slider-card::after,
+    #audioPanel.slide-panel .audio-nested-accordion::after,
+    #audioPanel.slide-panel .audio-accordion-body::after,
+    #audioPanel.slide-panel .audio-preset-btn::after {
+      content: "";
+      position: absolute;
+      inset: 0;
+      border-radius: inherit;
+      padding: 1px;
+      pointer-events: none;
+      z-index: 3;
+      background: linear-gradient(
+        145deg,
+        rgba(255, 255, 255, 0.11) 0%,
+        rgba(255, 255, 255, 0.04) 26%,
+        rgba(255, 255, 255, 0.018) 54%,
+        rgba(255, 255, 255, 0.04) 80%,
+        rgba(255, 255, 255, 0.09) 100%
+      );
+      -webkit-mask:
+        linear-gradient(#fff 0 0) content-box,
+        linear-gradient(#fff 0 0);
+      -webkit-mask-composite: xor;
+      mask:
+        linear-gradient(#fff 0 0) content-box,
+        linear-gradient(#fff 0 0);
+      mask-composite: exclude;
+    }
+
+    #audioPanel.slide-panel .audio-preset-btn {
+      font-family: var(--font-sans);
+      font-size: 16px;
+      font-weight: 520;
+      letter-spacing: -0.014em;
+      color: rgba(242, 244, 250, 0.96);
+    }
+
+    #audioPanel.slide-panel .audio-preset-btn:active,
+    #audioPanel.slide-panel .audio-preset-btn.open,
+    #audioPanel.slide-panel .audio-preset-btn.ctx-active,
+    #audioPanel.slide-panel .audio-preset-btn.context-highlight {
+      background-color: #171821;
+    }
+
+    #audioPanel.slide-panel .audio-card .audio-select-btn:active,
+    #audioPanel.slide-panel .audio-card .audio-select-btn.open,
+    #audioPanel.slide-panel .audio-row-card .audio-switch-btn:active,
+    #audioPanel.slide-panel .audio-card .audio-switch-btn:active,
+    #audioPanel.slide-panel .audio-tagpack-stage-field-wrap:active:not(.is-disabled) {
+      background-color: rgba(255, 255, 255, 0.045);
+    }
+
+    /* Tapered horizontal dividers from Voice Picker (.os-sheet-header::after) */
+    #audioPanel.slide-panel .audio-card.is-grouped > .audio-field-row:not(.tts-hidden) ~ .audio-field-row:not(.tts-hidden)::before,
+    #audioPanel.slide-panel .audio-card.is-grouped > .audio-field-row:not(.tts-hidden) ~ .audio-tagpack-stage-field-wrap:not(.tts-hidden)::before {
+      left: 14px;
+      right: 14px;
+      height: 1px;
+      background-color: transparent;
+      background-image: linear-gradient(
+        90deg,
+        rgba(255, 255, 255, 0) 0%,
+        rgba(255, 255, 255, 0.075) 14%,
+        rgba(255, 255, 255, 0.075) 86%,
+        rgba(255, 255, 255, 0) 100%
+      );
+    }
+
+    #audioPanel.slide-panel .audio-nested-trigger {
+      position: relative;
+    }
+
+    #audioPanel.slide-panel .audio-nested-trigger.open::after {
+      content: "";
+      position: absolute;
+      left: 14px;
+      right: 14px;
+      bottom: 0;
+      height: 1px;
+      pointer-events: none;
+      background: linear-gradient(
+        90deg,
+        rgba(255, 255, 255, 0) 0%,
+        rgba(255, 255, 255, 0.075) 14%,
+        rgba(255, 255, 255, 0.075) 86%,
+        rgba(255, 255, 255, 0) 100%
+      );
+    }
+
+    /* Recessed inputs, sample rows & OLED switches inside #audioPanel cards */
+    #audioPanel.slide-panel .audio-input:not(.is-bare),
+    #audioPanel.slide-panel .audio-textarea {
+      background-color: rgba(0, 0, 0, 0.28);
+      box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.06);
+      color: rgba(236, 239, 246, 0.94);
+    }
+
+    #audioPanel.slide-panel .audio-input:not(.is-bare):focus,
+    #audioPanel.slide-panel .audio-textarea:focus {
+      background-color: rgba(255, 255, 255, 0.055);
+      box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.14);
+    }
+
+    #audioPanel.slide-panel .audio-input.is-bare {
+      color: rgba(176, 180, 196, 0.9);
+    }
+
+    #audioPanel.slide-panel .audio-sample-row {
+      background-color: rgba(255, 255, 255, 0.045);
+      box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.06);
+      color: rgba(236, 239, 246, 0.92);
+    }
+
+    #audioPanel.slide-panel .audio-toggle-btn {
+      background-color: rgba(255, 255, 255, 0.11);
+      box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.08);
+    }
+
+    #audioPanel.slide-panel .audio-toggle-btn::after {
+      background-color: #d6d9e2;
+    }
+
+    #audioPanel.slide-panel .audio-toggle-btn.is-on,
+    #audioPanel.slide-panel .audio-toggle-btn[aria-pressed="true"],
+    #audioPanel.slide-panel .audio-switch-btn[aria-checked="true"] .audio-toggle-btn {
+      background-color: var(--save-bg);
+      box-shadow: none;
+    }
+
+    #audioPanel.slide-panel .audio-toggle-btn.is-on::after,
+    #audioPanel.slide-panel .audio-toggle-btn[aria-pressed="true"]::after,
+    #audioPanel.slide-panel .audio-switch-btn[aria-checked="true"] .audio-toggle-btn::after {
+      background-color: var(--save-fg);
+    }
+
+    /* Buttons adopt collapsed dock Persona/Voice Liquid Glass material (#1b1b23 + 135deg rim) */
+    #audioPanel.slide-panel .dsp-preset-btn,
+    #audioPanel.slide-panel .audio-file-btn,
+    #audioPanel.slide-panel .audio-script-icon-btn,
+    #audioPanel.slide-panel .audio-sample-rm {
+      position: relative;
+      isolation: isolate;
+      overflow: hidden;
+      background-color: #1b1b23;
+      color: #d4d6de;
+      box-shadow: 0 2px 10px rgba(0, 0, 0, 0.45);
+      transition: background-color 0.14s ease, color 0.14s ease, box-shadow 0.14s ease, transform 0.1s ease, opacity 0.14s ease;
+    }
+
+    #audioPanel.slide-panel .dsp-preset-btn::before,
+    #audioPanel.slide-panel .audio-file-btn::before,
+    #audioPanel.slide-panel .audio-script-icon-btn::before,
+    #audioPanel.slide-panel .audio-sample-rm::before {
+      content: "";
+      position: absolute;
+      inset: 0;
+      border-radius: inherit;
+      padding: 1px;
+      pointer-events: none;
+      z-index: 2;
+      background: linear-gradient(
+        135deg,
+        rgba(255, 255, 255, 0.25) 0%,
+        rgba(255, 255, 255, 0.09) 24%,
+        rgba(255, 255, 255, 0.02) 50%,
+        rgba(255, 255, 255, 0.09) 76%,
+        rgba(255, 255, 255, 0.23) 100%
+      );
+      -webkit-mask:
+        linear-gradient(#fff 0 0) content-box,
+        linear-gradient(#fff 0 0);
+      -webkit-mask-composite: xor;
+      mask:
+        linear-gradient(#fff 0 0) content-box,
+        linear-gradient(#fff 0 0);
+      mask-composite: exclude;
+    }
+
+    #audioPanel.slide-panel .dsp-preset-btn {
+      height: 42px;
+      min-height: 42px;
+      border-radius: 14px;
+      font-family: var(--font-sans);
+      font-size: 13.5px;
+      font-weight: 520;
+      letter-spacing: -0.01em;
+    }
+
+    #audioPanel.slide-panel .audio-file-btn {
+      height: 38px;
+      min-height: 38px;
+      border-radius: 12px;
+      font-family: var(--font-sans);
+      font-size: 13.5px;
+      font-weight: 520;
+      letter-spacing: -0.01em;
+    }
+
+    #audioPanel.slide-panel .dsp-preset-btn:active:not(:disabled),
+    #audioPanel.slide-panel .audio-file-btn:active:not(:disabled),
+    #audioPanel.slide-panel .audio-script-icon-btn:active:not(:disabled),
+    #audioPanel.slide-panel .audio-sample-rm:active {
+      background-color: #252530;
+      color: #ffffff;
+      transform: scale(0.95);
+    }
+
+    #audioPanel.slide-panel .dsp-preset-btn.is-active {
+      background-color: var(--save-bg);
+      color: var(--save-fg);
+      font-weight: 600;
+      box-shadow: 0 2px 10px rgba(0, 0, 0, 0.48);
+    }
+
+    #audioPanel.slide-panel .dsp-preset-btn.is-active::before {
+      opacity: 0.25;
+    }
+
+    #audioPanel.slide-panel .dsp-preset-btn.is-active:active:not(:disabled) {
+      background-color: var(--save-bg);
+      color: var(--save-fg);
+      opacity: 0.88;
+      transform: scale(0.96);
+    }
+
+    /* Enlarged touch hit-box for #audioPanel sliders (full 50px vertical hit area + 24px thumb) */
+    #audioPanel.slide-panel .audio-slider-card {
+      --slider-bound-w: 36px;
+      height: 50px;
+      min-height: 50px;
+      gap: 6px;
+    }
+
+    #audioPanel.slide-panel .slider-bound {
+      font-family: var(--font-sans);
+      font-size: 11.5px;
+      font-weight: 500;
+      letter-spacing: -0.01em;
+      color: rgba(154, 158, 174, 0.64);
+    }
+
+    #audioPanel.slide-panel .audio-slider-card input[type="range"].mono-range {
+      height: 50px;
+      padding: 0;
+      background: transparent;
+      border-radius: 0;
+      cursor: pointer;
+      touch-action: manipulation;
+    }
+
+    #audioPanel.slide-panel .audio-slider-card input[type="range"].mono-range::-webkit-slider-runnable-track {
+      height: 4px;
+      border-radius: var(--radius-pill);
+      background: rgba(255, 255, 255, 0.13);
+    }
+
+    #audioPanel.slide-panel .audio-slider-card input[type="range"].mono-range::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 24px;
+      height: 24px;
+      margin-top: -10px;
+      border-radius: 50%;
+      background: #eef0f6;
+      box-shadow:
+        0 2px 8px rgba(0, 0, 0, 0.68),
+        0 0 0 1px rgba(255, 255, 255, 0.2);
+      cursor: pointer;
+      transition: transform 0.12s ease, background-color 0.12s ease;
+    }
+
+    #audioPanel.slide-panel .audio-slider-card input[type="range"].mono-range:active::-webkit-slider-thumb {
+      transform: scale(1.12);
+      background: #ffffff;
+    }
+
+    #audioPanel.slide-panel .audio-slider-card input[type="range"].mono-range::-moz-range-track {
+      height: 4px;
+      border-radius: var(--radius-pill);
+      background: rgba(255, 255, 255, 0.13);
+    }
+
+    #audioPanel.slide-panel .audio-slider-card input[type="range"].mono-range::-moz-range-thumb {
+      width: 24px;
+      height: 24px;
+      border: none;
+      border-radius: 50%;
+      background: #eef0f6;
+      box-shadow:
+        0 2px 8px rgba(0, 0, 0, 0.68),
+        0 0 0 1px rgba(255, 255, 255, 0.2);
+      cursor: pointer;
+    }
+
+    @media (max-width: 395px) {
+      #audioPanel.slide-panel .audio-preset-btn {
+        font-size: 15.5px;
+      }
+      #audioPanel.slide-panel .audio-accordion-trigger {
+        font-size: 15px;
+      }
+      #audioPanel.slide-panel .audio-accordion.is-sub > .audio-accordion-trigger,
+      #audioPanel.slide-panel .audio-field-label,
+      #audioPanel.slide-panel .audio-accordion-stack .audio-nested-trigger {
+        font-size: 14.5px;
+      }
+      #audioPanel.slide-panel .audio-select-btn,
+      #audioPanel.slide-panel .audio-switch-val {
+        font-size: 14px;
+      }
+      #audioPanel.slide-panel .audio-slider-card {
+        --slider-bound-w: 34px;
+      }
+    }
   </style>
   <script>
     (function () {
