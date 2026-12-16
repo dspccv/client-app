@@ -11,7 +11,7 @@
   } = dom;
   const { TTS_MODELS, STT_MODELS, PIN_LOCK_MODES, ICONS } = cfg;
   const {
-    persistSettings, clampAutoBackupIntervalMin, clampAutoBackupMaxFiles,
+    idbGet, idbPut, persistSettings, clampAutoBackupIntervalMin, clampAutoBackupMaxFiles,
     normalizePinMode, getPinDigitLength, normalizePinHash, hashPinCode, isPinLockActive, syncPinLockCacheFlag,
     formatUsd3, formatCompactInt, formatTimestampLabel, showToast, escapeHtml, clearWindowSelection
   } = core;
@@ -21,8 +21,12 @@
   const drawerFabDeleteMediaBtn = document.getElementById('drawerFabDeleteMediaBtn');
   const drawerFabSelectAllBtn = document.getElementById('drawerFabSelectAllBtn');
   const closeDrawerBtn = document.getElementById('closeDrawerBtn');
+  const quickStartAccordionBtn = document.getElementById('quickStartAccordionBtn');
+  const quickStartAccordionCollapse = document.getElementById('quickStartAccordionCollapse');
   const apiAccordionBtn = document.getElementById('apiAccordionBtn');
   const apiAccordionCollapse = document.getElementById('apiAccordionCollapse');
+  const addCustomProviderKeyBtn = document.getElementById('addCustomProviderKeyBtn');
+  const customProviderKeysList = document.getElementById('customProviderKeysList');
   const menuBtn = document.getElementById('btn-menu');
 
   const mediaAccordionBtn = document.getElementById('mediaAccordionBtn');
@@ -468,8 +472,208 @@
   }
 
   /* =========================================================================
+     CUSTOM AI PROVIDER KEYS (DYNAMIC ADD / DELETE, PERSISTED IN IDB KV)
+     ========================================================================= */
+  const CUSTOM_KEYS_KV_ID = 'customProviderKeys';
+  const EYE_ICON_SVG = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path><circle cx="12" cy="12" r="3"></circle></svg>';
+  const TRASH_ICON_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><polyline points="3 6 5 6 21 6"></polyline><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"></path><path d="M10 11v6"></path><path d="M14 11v6"></path><path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"></path></svg>';
+
+  let customProviderEntries = [{ id: 'cpk-0', value: '', visible: false }];
+  let customKeysLoaded = false;
+  let customKeysLoading = false;
+  let customKeysSaveTimer = null;
+  let customKeySeq = 1;
+
+  function syncLegacyElevenKeyFromCustomEntries() {
+    const matched = customProviderEntries.find((e) => e && /^sk_[A-Za-z0-9]{16,}$/.test(String(e.value || '').trim()));
+    const nextEleven = matched ? String(matched.value).trim() : '';
+    if (nextEleven !== (state.apiKeys.elevenlabs || '')) {
+      state.apiKeys.elevenlabs = nextEleven;
+      if (elevenKeyInput) elevenKeyInput.value = nextEleven;
+      persistSettings(true);
+      if (nextEleven && APP.tts && typeof APP.tts.fetchElevenVoices === 'function') {
+        APP.tts.fetchElevenVoices();
+      }
+    }
+  }
+
+  function persistCustomProviderKeys(immediate = false) {
+    const cleanValues = customProviderEntries.map((e) => String((e && e.value) || '').trim());
+    state.customProviderKeys = cleanValues;
+    const saveNow = () => {
+      if (typeof idbPut === 'function') {
+        idbPut('kv', { key: CUSTOM_KEYS_KV_ID, value: cleanValues });
+      }
+    };
+    if (immediate) {
+      clearTimeout(customKeysSaveTimer);
+      customKeysSaveTimer = null;
+      saveNow();
+      syncLegacyElevenKeyFromCustomEntries();
+      return;
+    }
+    clearTimeout(customKeysSaveTimer);
+    customKeysSaveTimer = setTimeout(() => {
+      customKeysSaveTimer = null;
+      saveNow();
+      syncLegacyElevenKeyFromCustomEntries();
+    }, 220);
+  }
+
+  function renderCustomProviderKeys(focusIdx = -1) {
+    if (!customProviderKeysList) return;
+    if (!Array.isArray(customProviderEntries) || customProviderEntries.length === 0) {
+      customProviderEntries = [{ id: `cpk-${customKeySeq++}`, value: '', visible: false }];
+    }
+
+    const frag = document.createDocumentFragment();
+    let inputToFocus = null;
+
+    customProviderEntries.forEach((entry, idx) => {
+      const inputId = `customProviderKeyInput_${entry.id}`;
+      const item = document.createElement('div');
+      item.className = 'field-group drawer-custom-key-item';
+      item.dataset.customKeyIdx = String(idx);
+
+      const label = document.createElement('label');
+      label.className = 'field-label';
+      label.setAttribute('for', inputId);
+      label.textContent = 'Custom AI Provider';
+
+      const row = document.createElement('div');
+      row.className = 'drawer-custom-key-row';
+
+      const wrap = document.createElement('div');
+      wrap.className = 'input-wrap';
+
+      const inp = document.createElement('input');
+      inp.type = entry.visible ? 'text' : 'password';
+      inp.id = inputId;
+      inp.className = 'drawer-custom-key-input';
+      inp.placeholder = 'API key...';
+      inp.autocomplete = 'off';
+      inp.spellcheck = false;
+      inp.value = entry.value || '';
+
+      inp.addEventListener('input', () => {
+        entry.value = (inp.value || '').trim();
+        persistCustomProviderKeys(false);
+      });
+      inp.addEventListener('change', () => {
+        entry.value = (inp.value || '').trim();
+        persistCustomProviderKeys(true);
+      });
+      inp.addEventListener('blur', () => {
+        entry.value = (inp.value || '').trim();
+        persistCustomProviderKeys(true);
+      });
+
+      const eyeBtn = document.createElement('button');
+      eyeBtn.type = 'button';
+      eyeBtn.className = 'eye-btn';
+      eyeBtn.setAttribute('aria-label', 'Show API Key');
+      eyeBtn.innerHTML = EYE_ICON_SVG;
+      eyeBtn.addEventListener('click', () => {
+        if (state.micState !== 'idle') return;
+        entry.visible = !entry.visible;
+        inp.type = entry.visible ? 'text' : 'password';
+      });
+
+      wrap.appendChild(inp);
+      wrap.appendChild(eyeBtn);
+
+      const delBtn = document.createElement('button');
+      delBtn.type = 'button';
+      delBtn.className = 'drawer-key-del-btn';
+      delBtn.setAttribute('aria-label', 'Delete API Key');
+      delBtn.innerHTML = TRASH_ICON_SVG;
+      delBtn.addEventListener('click', () => {
+        if (state.micState !== 'idle') return;
+        if (customProviderEntries.length > 1) {
+          customProviderEntries.splice(idx, 1);
+          persistCustomProviderKeys(true);
+          renderCustomProviderKeys();
+        } else {
+          entry.value = '';
+          inp.value = '';
+          persistCustomProviderKeys(true);
+        }
+      });
+
+      row.appendChild(wrap);
+      row.appendChild(delBtn);
+      item.appendChild(label);
+      item.appendChild(row);
+      frag.appendChild(item);
+
+      if (idx === focusIdx) {
+        inputToFocus = inp;
+      }
+    });
+
+    customProviderKeysList.textContent = '';
+    customProviderKeysList.appendChild(frag);
+
+    if (inputToFocus) {
+      requestAnimationFrame(() => {
+        try { inputToFocus.focus(); } catch (_) {}
+      });
+    }
+  }
+
+  async function loadCustomProviderKeys() {
+    if (customKeysLoaded || customKeysLoading) return;
+    customKeysLoading = true;
+    try {
+      const rec = typeof idbGet === 'function' ? await idbGet('kv', CUSTOM_KEYS_KV_ID) : null;
+      const savedList = rec && Array.isArray(rec.value) ? rec.value : null;
+      if (savedList && savedList.length > 0) {
+        customProviderEntries = savedList.map((val) => ({
+          id: `cpk-${customKeySeq++}`,
+          value: typeof val === 'string' ? val : '',
+          visible: false
+        }));
+      } else {
+        const legacyEleven = String((state.apiKeys && state.apiKeys.elevenlabs) || '').trim();
+        if (legacyEleven && customProviderEntries.length === 1 && !customProviderEntries[0].value) {
+          customProviderEntries[0].value = legacyEleven;
+        }
+      }
+      state.customProviderKeys = customProviderEntries.map((e) => e.value);
+      customKeysLoaded = true;
+      renderCustomProviderKeys();
+    } catch (_) {
+      customKeysLoaded = false;
+    } finally {
+      customKeysLoading = false;
+    }
+  }
+
+  if (addCustomProviderKeyBtn) {
+    addCustomProviderKeyBtn.addEventListener('click', () => {
+      if (state.micState !== 'idle') return;
+      customProviderEntries.push({
+        id: `cpk-${customKeySeq++}`,
+        value: '',
+        visible: false
+      });
+      persistCustomProviderKeys(true);
+      renderCustomProviderKeys(customProviderEntries.length - 1);
+    });
+  }
+
+  renderCustomProviderKeys();
+  loadCustomProviderKeys();
+
+  /* =========================================================================
      BALANCE & STATS ACCORDION
      ========================================================================= */
+  let freeQuotaAccordionOpen = false;
+  const STATS_TYPE_ICONS = {
+    chat: '<svg viewBox="0 0 24 24"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"></path></svg>',
+    tts: '<svg viewBox="0 0 24 24"><line x1="5" y1="10.2" x2="5" y2="13.8"></line><line x1="7.8" y1="6.8" x2="7.8" y2="17.2"></line><line x1="10.6" y1="3.6" x2="10.6" y2="20.4"></line><line x1="13.4" y1="8" x2="13.4" y2="16"></line><line x1="16.2" y1="5.4" x2="16.2" y2="18.6"></line><line x1="19" y1="9.6" x2="19" y2="14.4"></line></svg>',
+    stt: '<svg viewBox="0 0 24 24"><rect x="9" y="2" width="6" height="12" rx="3"></rect><path d="M5 10a7 7 0 0 0 14 0"></path><line x1="12" y1="19" x2="12" y2="22"></line></svg>'
+  };
   function syncBalanceButtonUI() {
     if (!balanceBtnVal) return;
     const bal = APP.chat.getDisplayBalance();
@@ -524,80 +728,154 @@
         ? `<div class="stats-balance-lbl" style="font-size:11px;">API today: $${formatUsd3(state.keyInfo.usageDaily)}</div>`
         : '';
 
-    const chatRows = [];
+    const allRows = [];
     const seenChatIds = new Set();
+    const seenTtsIds = new Set();
+    const seenSttIds = new Set();
+
+    const pushChatRow = (id, label, isFreeFlag, u) => {
+      const requests = Number(u.requests) || 0;
+      const tokens = Number(u.tokens) || 0;
+      const promptTokens = Number(u.promptTokens) || 0;
+      const cachedTokens = Number(u.cachedTokens) || 0;
+      const cost = Number(u.cost) || 0;
+      const isFree = Boolean(isFreeFlag || String(id).endsWith(':free'));
+      let subText = '';
+      let valText = '';
+
+      if (isFree) {
+        const mRl = state.modelRateLimits && state.modelRateLimits[id];
+        const mLimit = mRl && typeof mRl.limit === 'number' && mRl.limit > 0 ? mRl.limit : freeLimit;
+        const mUsed =
+          mRl && typeof mRl.limit === 'number' && typeof mRl.remaining === 'number' && mRl.limit >= mRl.remaining
+            ? Math.max(requests, mRl.limit - mRl.remaining)
+            : requests;
+        subText = `${mUsed}/${mLimit} req${tokens > 0 ? ` · ${formatCompactInt(tokens)} tok` : ''}`;
+        valText = '$0.000';
+      } else {
+        if (tokens > 0 && cachedTokens > 0 && promptTokens > 0) {
+          const hitPct = Math.min(100, Math.round((cachedTokens / promptTokens) * 100));
+          subText = `${formatCompactInt(tokens)} tok · ${hitPct}% cached`;
+        } else {
+          subText = tokens > 0 ? `${formatCompactInt(tokens)} tok` : '0 tok';
+        }
+        valText = cost > 0 ? `$${formatUsd3(cost)}` : '$0.000';
+      }
+
+      allRows.push({
+        kind: 'chat',
+        id,
+        label,
+        isFree,
+        requests,
+        activity: requests + tokens,
+        isUsed: requests > 0 || tokens > 0 || cost > 0,
+        cost,
+        subText,
+        valText
+      });
+    };
+
     (state.chatModels || []).forEach((m) => {
+      if (!m || !m.id || seenChatIds.has(m.id)) return;
       seenChatIds.add(m.id);
       const u = byKey[`chat:${m.id}`] || { requests: 0, tokens: 0, promptTokens: 0, cachedTokens: 0, cost: 0, isFree: Boolean(m.isFree) };
-      chatRows.push({
-        id: m.id,
-        label: m.label,
-        isFree: Boolean(m.isFree || m.id.endsWith(':free')),
-        requests: u.requests,
-        tokens: u.tokens,
-        promptTokens: u.promptTokens || 0,
-        cachedTokens: u.cachedTokens || 0,
-        cost: u.cost
-      });
+      pushChatRow(m.id, m.label || m.id, Boolean(m.isFree), u);
     });
 
     Object.values(byKey).forEach((u) => {
-      if (u.type === 'chat' && !seenChatIds.has(u.modelId)) {
-        chatRows.push({
-          id: u.modelId,
-          label: u.modelLabel || u.modelId,
-          isFree: u.isFree,
-          requests: u.requests,
-          tokens: u.tokens,
-          promptTokens: u.promptTokens || 0,
-          cachedTokens: u.cachedTokens || 0,
-          cost: u.cost
-        });
+      if (u && u.type === 'chat' && u.modelId && !seenChatIds.has(u.modelId)) {
+        seenChatIds.add(u.modelId);
+        pushChatRow(u.modelId, u.modelLabel || u.modelId, Boolean(u.isFree), u);
       }
     });
 
-    const ttsRows = TTS_MODELS.map((t) => {
-      const u = byKey[`tts:${t.id}`] || { requests: 0, chars: 0, cost: 0 };
-      return {
-        id: t.id,
-        label: t.name,
-        isFree: Boolean(t.id.endsWith(':free') || (t.usdPer1MChars === 0 && t.id !== 'elevenlabs-byok')),
-        requests: u.requests,
-        chars: u.chars,
-        cost: u.cost
-      };
-    });
-
-    const sttRows = STT_MODELS.map((s) => {
-      const u = byKey[`stt:${s.id}`] || { requests: 0, seconds: 0, cost: 0 };
-      return {
-        id: s.id,
-        label: s.name,
-        isFree: Boolean(s.id.endsWith(':free')),
-        requests: u.requests,
-        seconds: u.seconds,
-        cost: u.cost
-      };
-    });
-
-    // Sort all spend lists by descending USD cost, then activity
-    const sortBySpendDesc = (a, b) => {
-      const diff = (Number(b.cost) || 0) - (Number(a.cost) || 0);
-      if (Math.abs(diff) > 1e-9) return diff;
-      const aAct = (Number(a.requests) || 0) + (Number(a.tokens) || 0) + (Number(a.chars) || 0) + (Number(a.seconds) || 0);
-      const bAct = (Number(b.requests) || 0) + (Number(b.tokens) || 0) + (Number(b.chars) || 0) + (Number(b.seconds) || 0);
-      if (bAct !== aAct) return bAct - aAct;
-      return String(a.label || '').localeCompare(String(b.label || ''));
+    const pushTtsRow = (id, label, isFreeFlag, u) => {
+      const requests = Number(u.requests) || 0;
+      const chars = Number(u.chars) || 0;
+      const cost = Number(u.cost) || 0;
+      allRows.push({
+        kind: 'tts',
+        id,
+        label,
+        isFree: Boolean(isFreeFlag),
+        requests,
+        activity: requests + chars,
+        isUsed: requests > 0 || chars > 0 || cost > 0,
+        cost,
+        subText: chars > 0 ? `${formatCompactInt(chars)} chars` : '0 chars',
+        valText: cost > 0 ? `$${formatUsd3(cost)}` : '$0.000'
+      });
     };
 
-    chatRows.sort(sortBySpendDesc);
-    ttsRows.sort(sortBySpendDesc);
-    sttRows.sort(sortBySpendDesc);
+    TTS_MODELS.forEach((t) => {
+      if (!t || !t.id || seenTtsIds.has(t.id)) return;
+      seenTtsIds.add(t.id);
+      const u = byKey[`tts:${t.id}`] || { requests: 0, chars: 0, cost: 0 };
+      const isFree = Boolean(t.id.endsWith(':free') || (t.usdPer1MChars === 0 && t.id !== 'elevenlabs-byok'));
+      pushTtsRow(t.id, t.name || t.id, isFree, u);
+    });
 
-    // Build explicit Free Quota breakdown across all models offering a free tier
+    Object.values(byKey).forEach((u) => {
+      if (u && u.type === 'tts' && u.modelId && !seenTtsIds.has(u.modelId)) {
+        seenTtsIds.add(u.modelId);
+        pushTtsRow(u.modelId, u.modelLabel || u.modelId, Boolean(u.isFree || String(u.modelId).endsWith(':free')), u);
+      }
+    });
+
+    const pushSttRow = (id, label, isFreeFlag, u) => {
+      const requests = Number(u.requests) || 0;
+      const seconds = Number(u.seconds) || 0;
+      const cost = Number(u.cost) || 0;
+      allRows.push({
+        kind: 'stt',
+        id,
+        label,
+        isFree: Boolean(isFreeFlag),
+        requests,
+        activity: requests + seconds,
+        isUsed: requests > 0 || seconds > 0 || cost > 0,
+        cost,
+        subText: seconds > 0 ? `${formatCompactInt(seconds)} sec` : '0 sec',
+        valText: cost > 0 ? `$${formatUsd3(cost)}` : '$0.000'
+      });
+    };
+
+    STT_MODELS.forEach((s) => {
+      if (!s || !s.id || seenSttIds.has(s.id)) return;
+      seenSttIds.add(s.id);
+      const u = byKey[`stt:${s.id}`] || { requests: 0, seconds: 0, cost: 0 };
+      pushSttRow(s.id, s.name || s.id, Boolean(s.id.endsWith(':free')), u);
+    });
+
+    Object.values(byKey).forEach((u) => {
+      if (u && u.type === 'stt' && u.modelId && !seenSttIds.has(u.modelId)) {
+        seenSttIds.add(u.modelId);
+        pushSttRow(u.modelId, u.modelLabel || u.modelId, Boolean(u.isFree || String(u.modelId).endsWith(':free')), u);
+      }
+    });
+
+    // Unified spend-first sort across ALL models (LLM + TTS + STT): highest spend at top, zero-spend rows after
+    allRows.sort((a, b) => {
+      const aCost = Number(a.cost) || 0;
+      const bCost = Number(b.cost) || 0;
+      const costDiff = bCost - aCost;
+      if (Math.abs(costDiff) > 1e-9) return costDiff;
+      const aPaid = aCost > 0 ? 1 : 0;
+      const bPaid = bCost > 0 ? 1 : 0;
+      if (bPaid !== aPaid) return bPaid - aPaid;
+      const aUsed = a.isUsed ? 1 : 0;
+      const bUsed = b.isUsed ? 1 : 0;
+      if (bUsed !== aUsed) return bUsed - aUsed;
+      if (b.requests !== a.requests) return b.requests - a.requests;
+      if (b.activity !== a.activity) return b.activity - a.activity;
+      return String(a.label || '').localeCompare(String(b.label || ''));
+    });
+
+    // Build Free Quota breakdown across all models offering a free tier
     const freeQuotaEntries = [];
     const seenFreeIds = new Set();
-    const collectFreeEntry = (item, unitType) => {
+    allRows.forEach((item) => {
       if (!item || !item.isFree || seenFreeIds.has(item.id)) return;
       seenFreeIds.add(item.id);
       const mRl = state.modelRateLimits && state.modelRateLimits[item.id];
@@ -610,16 +888,11 @@
       freeQuotaEntries.push({
         id: item.id,
         label: item.label,
-        unitType,
         used,
         limit,
         resetIn
       });
-    };
-
-    chatRows.forEach((r) => collectFreeEntry(r, 'chat'));
-    ttsRows.forEach((r) => collectFreeEntry(r, 'tts'));
-    sttRows.forEach((r) => collectFreeEntry(r, 'stt'));
+    });
 
     let freeQuotaHtml = '';
     if (freeQuotaEntries.length === 0) {
@@ -637,78 +910,24 @@
       freeQuotaHtml += '</div>';
     }
 
-    const sectionHead = (title) =>
-      `<div style="font-size:11px;font-weight:500;letter-spacing:0.04em;text-transform:uppercase;color:var(--text-meta);padding-top:4px;">${title}</div>`;
-
     let tableHtml = '';
-
-    tableHtml += sectionHead('Chat · Gemini (24h)');
-    chatRows.forEach((r) => {
-      const isUsed = r.requests > 0 || r.tokens > 0 || r.cost > 0;
-      const dimStyle = isUsed ? '' : 'opacity:0.55;';
-      let subText = '';
-      let valText = '';
-
-      if (r.isFree) {
-        const mRl = state.modelRateLimits && state.modelRateLimits[r.id];
-        const mLimit = mRl && typeof mRl.limit === 'number' && mRl.limit > 0 ? mRl.limit : freeLimit;
-        const mUsed =
-          mRl && typeof mRl.limit === 'number' && typeof mRl.remaining === 'number' && mRl.limit >= mRl.remaining
-            ? Math.max(r.requests, mRl.limit - mRl.remaining)
-            : r.requests;
-        subText = `${mUsed}/${mLimit} req${r.tokens > 0 ? ` · ${formatCompactInt(r.tokens)} tok` : ''}`;
-        valText = '$0.000';
-      } else {
-        if (r.tokens > 0 && r.cachedTokens > 0 && r.promptTokens > 0) {
-          const hitPct = Math.min(100, Math.round((r.cachedTokens / r.promptTokens) * 100));
-          subText = `${formatCompactInt(r.tokens)} tok · ${hitPct}% cached`;
-        } else {
-          subText = r.tokens > 0 ? `${formatCompactInt(r.tokens)} tok` : '0 tok';
-        }
-        valText = r.cost > 0 ? `$${formatUsd3(r.cost)}` : '$0.000';
-      }
-
+    allRows.forEach((r) => {
+      const dimStyle = r.isUsed ? '' : 'opacity:0.55;';
+      const typeIcon = STATS_TYPE_ICONS[r.kind] || STATS_TYPE_ICONS.chat;
       tableHtml += `
         <div class="stats-row" style="${dimStyle}">
-          <div style="min-width:0;">
+          <div class="stats-row-main">
             <div class="stats-row-name">${escapeHtml(r.label)}</div>
-            <div class="stats-row-sub">${escapeHtml(subText)}</div>
+            <div class="stats-row-sub">${escapeHtml(r.subText)}</div>
           </div>
-          <div class="stats-row-val">${escapeHtml(valText)}</div>
+          <div class="stats-row-right">
+            <span class="stats-row-type-ico" aria-hidden="true">${typeIcon}</span>
+            <div class="stats-row-val">${escapeHtml(r.valText)}</div>
+          </div>
         </div>`;
     });
 
-    tableHtml += sectionHead('TTS · Speech (24h)');
-    ttsRows.forEach((r) => {
-      const isUsed = r.requests > 0 || r.chars > 0 || r.cost > 0;
-      const dimStyle = isUsed ? '' : 'opacity:0.55;';
-      const subText = r.chars > 0 ? `${formatCompactInt(r.chars)} chars` : '0 chars';
-      const valText = r.cost > 0 ? `$${formatUsd3(r.cost)}` : '$0.000';
-      tableHtml += `
-        <div class="stats-row" style="${dimStyle}">
-          <div style="min-width:0;">
-            <div class="stats-row-name">${escapeHtml(r.label)}</div>
-            <div class="stats-row-sub">${escapeHtml(subText)}</div>
-          </div>
-          <div class="stats-row-val">${escapeHtml(valText)}</div>
-        </div>`;
-    });
-
-    tableHtml += sectionHead('STT · Microphone (24h)');
-    sttRows.forEach((r) => {
-      const isUsed = r.requests > 0 || r.seconds > 0 || r.cost > 0;
-      const dimStyle = isUsed ? '' : 'opacity:0.55;';
-      const subText = r.seconds > 0 ? `${formatCompactInt(r.seconds)} sec` : '0 sec';
-      const valText = r.cost > 0 ? `$${formatUsd3(r.cost)}` : '$0.000';
-      tableHtml += `
-        <div class="stats-row" style="${dimStyle}">
-          <div style="min-width:0;">
-            <div class="stats-row-name">${escapeHtml(r.label)}</div>
-            <div class="stats-row-sub">${escapeHtml(subText)}</div>
-          </div>
-          <div class="stats-row-val">${escapeHtml(valText)}</div>
-        </div>`;
-    });
+    const quotaOpenClass = freeQuotaAccordionOpen ? ' open' : '';
 
     statsPanel.innerHTML = `
       <div class="stats-card">
@@ -728,12 +947,21 @@
           </div>
         </div>
 
-        <div class="stats-quota-box">
-          <div class="stats-quota-head">
-            <span class="stats-quota-title">Free Quota (24h)</span>
-            <span class="stats-quota-reset">Resets in ${escapeHtml(globalRst)}</span>
+        <div class="stats-quota-accordion" id="statsQuotaAccordion">
+          <button class="stats-quota-trigger${quotaOpenClass}" id="statsQuotaAccordionBtn" type="button" aria-expanded="${freeQuotaAccordionOpen}" aria-controls="statsQuotaAccordionCollapse">
+            <span>Free Quota (24h)</span>
+            <span class="stats-quota-trigger-right">
+              <span class="stats-quota-reset">Resets in ${escapeHtml(globalRst)}</span>
+              <svg class="chev" viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9"></polyline></svg>
+            </span>
+          </button>
+          <div class="stats-quota-collapse${quotaOpenClass}" id="statsQuotaAccordionCollapse">
+            <div class="stats-quota-inner">
+              <div class="stats-quota-body">
+                ${freeQuotaHtml}
+              </div>
+            </div>
           </div>
-          ${freeQuotaHtml}
         </div>
 
         <div class="stats-table stats-table-scroll">
@@ -746,6 +974,19 @@
       refreshBtn.addEventListener('click', (e) => {
         e.stopPropagation();
         APP.chat.fetchBalance(true);
+      });
+    }
+
+    const quotaBtn = document.getElementById('statsQuotaAccordionBtn');
+    const quotaCollapse = document.getElementById('statsQuotaAccordionCollapse');
+    if (quotaBtn && quotaCollapse) {
+      quotaBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        if (state.micState !== 'idle') return;
+        freeQuotaAccordionOpen = !freeQuotaAccordionOpen;
+        quotaBtn.classList.toggle('open', freeQuotaAccordionOpen);
+        quotaCollapse.classList.toggle('open', freeQuotaAccordionOpen);
+        quotaBtn.setAttribute('aria-expanded', String(freeQuotaAccordionOpen));
       });
     }
   }
@@ -1018,6 +1259,7 @@
     if (elevenKeyInput && elevenKeyInput.value !== state.apiKeys.elevenlabs) {
       elevenKeyInput.value = state.apiKeys.elevenlabs || '';
     }
+    loadCustomProviderKeys();
     syncPrivacyUI();
     syncMediaHeaderUI();
     syncBackupUI();
@@ -1196,12 +1438,24 @@
     });
   }
 
+  if (quickStartAccordionBtn && quickStartAccordionCollapse) {
+    quickStartAccordionBtn.addEventListener('click', () => {
+      if (state.micState !== 'idle') return;
+      const isOpen = quickStartAccordionBtn.classList.toggle('open');
+      quickStartAccordionCollapse.classList.toggle('open', isOpen);
+      quickStartAccordionBtn.setAttribute('aria-expanded', String(isOpen));
+    });
+  }
+
   if (apiAccordionBtn && apiAccordionCollapse) {
     apiAccordionBtn.addEventListener('click', () => {
       if (state.micState !== 'idle') return;
       const isOpen = apiAccordionBtn.classList.toggle('open');
       apiAccordionCollapse.classList.toggle('open', isOpen);
       apiAccordionBtn.setAttribute('aria-expanded', String(isOpen));
+      if (isOpen) {
+        loadCustomProviderKeys();
+      }
     });
   }
 
