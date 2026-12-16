@@ -948,41 +948,123 @@
       pointer-events: none;
     }
 
-    /* Compact Borderless ••• Message Info Popover */
+    /* Minimalist OLED ••• Message Info Popover (mirrors .os-tooltip-card in ui-spinner.js) */
     .popover-menu.info-popover {
-      min-width: 204px;
-      max-width: min(304px, calc(100% - 20px));
+      min-width: 196px;
+      max-width: min(268px, calc(100% - 20px));
       width: auto;
-      overflow-x: hidden;
-      padding: 10px 12px;
-      border-radius: 14px;
-      box-shadow: 0 14px 36px rgba(0, 0, 0, 0.84);
+      padding: 10px 13px 11px;
+      border-radius: 15px;
+      background-color: #0e0f13;
+      background-image: linear-gradient(
+        180deg,
+        rgba(255, 255, 255, 0.032) 0%,
+        rgba(255, 255, 255, 0.008) 45%,
+        rgba(0, 0, 0, 0.06) 100%
+      );
+      box-shadow:
+        0 16px 40px rgba(0, 0, 0, 0.92),
+        0 4px 14px rgba(0, 0, 0, 0.65),
+        inset 0 0.5px 0 rgba(255, 255, 255, 0.06);
+      isolation: isolate;
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+      transform: translate3d(0, -4px, 0) scale(0.95);
+      transition:
+        opacity 0.14s ease,
+        transform 0.16s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    .popover-menu.info-popover.drop-up {
+      transform: translate3d(0, 4px, 0) scale(0.95);
+    }
+
+    .popover-menu.info-popover.open {
+      transform: translate3d(0, 0, 0) scale(1);
+    }
+
+    .popover-menu.info-popover::after {
+      content: "";
+      position: absolute;
+      inset: 0;
+      border-radius: inherit;
+      padding: 1px;
+      pointer-events: none;
+      background: linear-gradient(
+        145deg,
+        rgba(255, 255, 255, 0.15) 0%,
+        rgba(255, 255, 255, 0.05) 35%,
+        rgba(255, 255, 255, 0.025) 70%,
+        rgba(255, 255, 255, 0.1) 100%
+      );
+      -webkit-mask:
+        linear-gradient(#fff 0 0) content-box,
+        linear-gradient(#fff 0 0);
+      -webkit-mask-composite: xor;
+      mask:
+        linear-gradient(#fff 0 0) content-box,
+        linear-gradient(#fff 0 0);
+      mask-composite: exclude;
     }
 
     .info-pop-stack {
       display: flex;
       flex-direction: column;
-      gap: 6px;
+      gap: 4px;
       min-width: 0;
+      min-height: 0;
       width: 100%;
+      overflow-y: auto;
+      overflow-x: hidden;
+      -webkit-overflow-scrolling: touch;
+      scrollbar-width: none;
+    }
+
+    .info-pop-stack::-webkit-scrollbar {
+      display: none;
     }
 
     .info-pop-time {
-      font-size: 13px;
+      position: relative;
+      font-family: var(--font-sans);
+      font-size: 11.5px;
+      font-weight: 600;
       line-height: 1.3;
-      color: var(--text-header);
+      letter-spacing: 0.01em;
+      color: rgba(162, 166, 182, 0.84);
       font-variant-numeric: tabular-nums;
       white-space: pre-wrap;
       overflow-wrap: break-word;
+      padding-bottom: 6px;
+      margin-bottom: 2px;
+    }
+
+    .info-pop-time::after {
+      content: "";
+      position: absolute;
+      left: 0;
+      right: 0;
+      bottom: 0;
+      height: 1px;
+      background: linear-gradient(
+        90deg,
+        rgba(255, 255, 255, 0.08) 0%,
+        rgba(255, 255, 255, 0.04) 70%,
+        rgba(255, 255, 255, 0) 100%
+      );
+      pointer-events: none;
     }
 
     .info-pop-model {
-      font-size: 13px;
-      line-height: 1.35;
-      color: var(--text-level);
-      padding: 6px 9px;
-      border-radius: 8px;
-      background-color: var(--menu-dark);
+      font-family: var(--font-sans);
+      font-size: 13.5px;
+      font-weight: 480;
+      line-height: 1.32;
+      color: rgba(162, 166, 182, 0.82);
+      padding: 0;
+      border-radius: 0;
+      background-color: transparent;
       white-space: normal;
       overflow-wrap: anywhere;
       word-break: break-word;
@@ -990,16 +1072,38 @@
     }
 
     .info-pop-model strong {
-      color: var(--menu-active-text);
+      color: rgba(242, 244, 250, 0.96);
       font-weight: 500;
     }
 
     .info-pop-sub {
       display: block;
-      margin-top: 2px;
+      margin-top: 1px;
+      font-family: var(--font-sans);
       font-size: 11.5px;
-      line-height: 1.32;
-      color: var(--text-meta);
+      font-weight: 500;
+      line-height: 1.3;
+      color: rgba(154, 158, 174, 0.62);
+    }
+
+    .popover-menu.info-popover .info-download-btn {
+      margin-top: 7px !important;
+      height: 31px !important;
+      padding: 0 10px !important;
+      border-radius: 9px !important;
+      background-color: rgba(255, 255, 255, 0.065) !important;
+      color: rgba(242, 244, 250, 0.92) !important;
+      font-family: var(--font-sans) !important;
+      font-size: 12.5px !important;
+      font-weight: 500 !important;
+      letter-spacing: 0.005em;
+      transition: opacity 0.14s ease, background-color 0.14s ease, color 0.14s ease, transform 0.1s ease !important;
+    }
+
+    .popover-menu.info-popover .info-download-btn:active {
+      background-color: rgba(255, 255, 255, 0.14) !important;
+      color: #ffffff !important;
+      transform: scale(0.97);
     }
 
     /* ==========================================================================
@@ -2159,7 +2263,7 @@
         var(--t2-bg-img);
     }
 
-    /* Native iOS Liquid Glass diagonal specular 1px rim riding the pill shell edge */
+    /* Native iOS Liquid Glass diagonal specular 1px rim riding the pill shell edge (matches .composer-capsule::before) */
     .t2-pill-shell::after {
       content: "";
       position: absolute;
@@ -2170,11 +2274,11 @@
       z-index: 2;
       background: linear-gradient(
         135deg,
-        rgba(255, 255, 255, 0.22) 0%,
-        rgba(255, 255, 255, 0.085) 22%,
-        rgba(255, 255, 255, 0.025) 48%,
-        rgba(255, 255, 255, 0.08) 74%,
-        rgba(255, 255, 255, 0.20) 100%
+        rgba(255, 255, 255, 0.28) 0%,
+        rgba(255, 255, 255, 0.11) 22%,
+        rgba(255, 255, 255, 0.035) 48%,
+        rgba(255, 255, 255, 0.10) 74%,
+        rgba(255, 255, 255, 0.25) 100%
       );
       -webkit-mask:
         linear-gradient(#fff 0 0) content-box,
@@ -2648,17 +2752,6 @@
     }
 
     /* Adaptive dark controls when expanded pill has a light custom background image */
-    html:not(.t2-collapsed) .tier2-row.has-custom-bg.is-light-bg:not(.is-collapsed) .t2-pill-shell::after {
-      background: linear-gradient(
-        135deg,
-        rgba(255, 255, 255, 0.46) 0%,
-        rgba(255, 255, 255, 0.18) 24%,
-        rgba(0, 0, 0, 0.08) 50%,
-        rgba(255, 255, 255, 0.18) 76%,
-        rgba(255, 255, 255, 0.40) 100%
-      );
-    }
-
     html:not(.t2-collapsed) .tier2-row.has-custom-bg.is-light-bg:not(.is-collapsed) .tier2-btn:not(.t2-persona) {
       color: #181a20;
     }
