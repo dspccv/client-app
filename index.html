@@ -3728,9 +3728,9 @@
       display: none;
     }
 
-    /* Pure black fill & larger icons on Chat History FAB satellites */
+    /* Match Media & Docs FAB satellite plaque material & keep larger icons on Chat History FAB */
     #historyFabCluster .fab-sat {
-      background-color: #000000;
+      background-color: #0e0f12;
     }
 
     #historyFabCluster .fab-sat svg {
@@ -3739,11 +3739,20 @@
     }
 
     #historyFabCluster.is-expanded:not(.is-preview-mode) .fab-sat:not(.fab-sat-preview):disabled {
-      background-color: #000000;
+      background-color: #0e0f12;
       color: #464952;
       box-shadow:
         0 8px 24px rgba(0, 0, 0, 0.72),
         0 2px 6px rgba(0, 0, 0, 0.45);
+    }
+
+    #historyFabDeleteBtn {
+      background-color: var(--send-stop-bg) !important;
+      color: #ffdfe1 !important;
+    }
+
+    #historyFabDeleteBtn:active:not(:disabled) {
+      background-color: var(--mic-rec-bg) !important;
     }
 
     /* Archived preview Open/Back FAB satellites (kept in DOM for potential restore) */

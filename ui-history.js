@@ -2661,7 +2661,7 @@
       const vt = visTop(i);
       const vb = visBottom(i);
       if (localY >= vt + r.height * DND_INTO_ENTER_EDGE && localY <= vb - r.height * DND_INTO_ENTER_EDGE) {
-        const nextShiftFrom = (shiftFrom !== null && shiftFrom <= i) ? shiftFrom : null;
+        const nextShiftFrom = shiftFrom !== null ? shiftFrom : null;
         return {
           mode: 'into',
           rowIndex: i,
@@ -2901,13 +2901,17 @@
     } else if (prevTarget && prevTarget.mode === 'into') {
       const idx = dnd.staticRows.findIndex((r) => r.type === 'folder' && r.id === prevTarget.folderId);
       if (idx !== -1) {
+        const nextShiftFrom = (
+          typeof prevTarget.shiftFrom === 'number' &&
+          prevTarget.shiftFrom <= idx
+        ) ? prevTarget.shiftFrom : null;
         nextTarget = {
           mode: 'into',
           rowIndex: idx,
           folderId: prevTarget.folderId,
           folderEl: dnd.staticRows[idx].el,
           folderExpanded: true,
-          shiftFrom: prevTarget.shiftFrom
+          shiftFrom: nextShiftFrom
         };
       }
     }
