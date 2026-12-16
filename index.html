@@ -1135,7 +1135,7 @@
     }
 
     .chat-preview-feed .msg-note-edit-ta {
-      background-color: #141415;
+      background-color: #111117;
     }
 
     .msg-note-edit-actions {
@@ -1513,7 +1513,7 @@
       right: 0;
       bottom: calc(var(--voice-close-bottom) + var(--voice-close-size) * 2.15);
       z-index: 6;
-      background-color: #161617;
+      background-color: #14141a;
       border-radius: 0 0 24px 24px;
       box-shadow: 0 20px 52px rgba(0, 0, 0, 0.86);
       display: flex;
@@ -1558,7 +1558,7 @@
       align-items: center;
       justify-content: flex-start;
       text-align: center;
-      background-color: #161617;
+      background-color: #14141a;
     }
 
     .chat-preview-mode-title {
@@ -1655,7 +1655,7 @@
     .chat-preview-composer {
       position: relative;
       flex-shrink: 0;
-      background-color: #161617;
+      background-color: #14141a;
       padding: 10px 16px 14px;
       display: flex;
       flex-direction: column;
@@ -1669,7 +1669,7 @@
       right: 16px;
       top: 0;
       height: 1px;
-      background-color: #303032;
+      background-color: #2c2c37;
       pointer-events: none;
     }
 
@@ -1761,47 +1761,52 @@
       align-items: center;
       justify-content: space-between;
       gap: 8px;
-      min-height: 28px;
+      min-height: 34px;
       width: 100%;
     }
 
     .chat-preview-tools {
       display: inline-flex;
       align-items: center;
-      gap: 18px;
+      gap: 16px;
       flex-shrink: 0;
     }
 
     .chat-preview-tool-btn {
-      width: 30px;
-      height: 28px;
-      border-radius: 8px;
-      background: transparent;
-      color: var(--text-bright);
+      position: relative;
+      width: 33px;
+      height: 33px;
+      min-width: 33px;
+      min-height: 33px;
+      border-radius: 50%;
+      background-color: #1e1e26;
+      color: rgba(214, 218, 228, 0.86);
       display: inline-flex;
       align-items: center;
       justify-content: center;
-      transition: opacity 0.12s ease, transform 0.1s ease, color 0.12s ease;
+      transition: background-color 0.14s ease, color 0.14s ease, transform 0.1s ease, opacity 0.14s ease;
     }
 
     .chat-preview-tool-btn:active:not(:disabled) {
-      opacity: 0.55;
+      background-color: #2a2a35;
+      color: #ffffff;
       transform: scale(0.9);
     }
 
     .chat-preview-tool-btn:disabled {
-      opacity: 0.28;
+      opacity: 0.38;
       pointer-events: none;
     }
 
     .chat-preview-tool-btn svg {
-      width: 19px;
-      height: 19px;
+      width: 16px;
+      height: 16px;
       stroke: currentColor;
       fill: none;
-      stroke-width: 1.55;
+      stroke-width: 1.9;
       stroke-linecap: round;
       stroke-linejoin: round;
+      pointer-events: none;
     }
 
     .chat-preview-tool-btn svg * {
@@ -1823,8 +1828,8 @@
       min-height: var(--menu-item-h, 44px);
       padding: 0 18px;
       border-radius: var(--radius-pill);
-      background-color: #202022;
-      color: #d6d7dc;
+      background-color: #1e1e26;
+      color: #d6d8e2;
       font-family: var(--font-sans);
       font-size: 15px;
       font-weight: 500;
@@ -1865,7 +1870,7 @@
     }
 
     .chat-preview-mode-btn:active {
-      background-color: #2a2a2c;
+      background-color: #282832;
       color: #ffffff;
       transform: scale(0.985);
     }
@@ -1880,14 +1885,14 @@
 
     .chat-preview-feed .msg-user-card {
       max-width: 90%;
-      background-color: #252527;
+      background-color: #23232c;
       border-radius: 16px;
       padding: 10px 13px;
     }
 
-    /* Mid-tone between #161617 Note Mode panel and #252527 user bubble */
+    /* Mid-tone between #14141a Note Mode panel and #23232c user bubble */
     .chat-preview-feed .msg-note-card {
-      background-color: #1d1d1e;
+      background-color: #1b1b22;
       padding: 10px 14px 12px 16px;
     }
 
@@ -1895,25 +1900,25 @@
       font-size: 17px;
       line-height: 1.5;
       font-variation-settings: "opsz" 17;
-      color: #c1c2c6;
+      color: #c1c3ca;
     }
 
     .chat-preview-feed .ai-content strong {
-      color: #d2d3d7;
+      color: #d4d6de;
     }
 
     .chat-preview-feed .msg-body code {
       font-size: 15px;
-      background-color: #0f0f10;
-      color: #b7b8bc;
+      background-color: #0e0e13;
+      color: #b7b9c2;
     }
 
     .chat-preview-feed .code-block-wrap {
-      background-color: #0f0f10;
+      background-color: #0e0e13;
     }
 
     .chat-preview-feed .code-block-head {
-      background-color: #0a0a0a;
+      background-color: #09090d;
     }
 
     /* ==========================================================================
@@ -7614,7 +7619,7 @@
 
     .chat-preview-feed .msg-att-img-box.is-missing,
     .chat-preview-feed .ai-img-box.is-missing {
-      background-color: #111112;
+      background-color: #101015;
     }
 
     .media-missing-inner {
