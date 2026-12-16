@@ -9724,12 +9724,13 @@
     }
 
     /* ==========================================================================
-       PERSONA VOICE PANEL (#audioPanel) — HISTORY-STYLE FLAT PLAQUES REDESIGN
-       Matches #historyDrawer canvas (#0c0c10), .history-glass-btn flat matte plaques (#1c1c21),
-       tapered dividers, collapsed dock Liquid Glass buttons, +1px text (+2px accordions),
-       and 50px slider hit-box; close FAB untouched.
+       PERSONA VOICE (#audioPanel) & PERSONA SETTINGS (#personaPanel) — REDESIGN
+       Matches #historyDrawer canvas (#0c0c10), .history-glass-btn flat matte plaques (#1c1c21)
+       with pill geometry, tapered dividers, collapsed dock Liquid Glass buttons,
+       +1px text (+2px accordions), and 50px slider hit-box; close FABs untouched.
        ========================================================================== */
-    #audioPanel.slide-panel {
+    #audioPanel.slide-panel,
+    #personaPanel.slide-panel {
       --voice-layer-base: #0c0c10;
       --voice-layer-panel: #1c1c21;
       --voice-layer-deep: #1c1c21;
@@ -9745,12 +9746,14 @@
       background-image: none;
     }
 
-    #audioPanel.slide-panel .audio-panel-header {
+    #audioPanel.slide-panel .audio-panel-header,
+    #personaPanel.slide-panel .audio-panel-header {
       position: relative;
       background-color: #0c0c10;
     }
 
-    #audioPanel.slide-panel .audio-panel-header::after {
+    #audioPanel.slide-panel .audio-panel-header::after,
+    #personaPanel.slide-panel .audio-panel-header::after {
       content: "";
       position: absolute;
       left: 16px;
@@ -9767,7 +9770,8 @@
       );
     }
 
-    #audioPanel.slide-panel .audio-panel-title {
+    #audioPanel.slide-panel .audio-panel-title,
+    #personaPanel.slide-panel .audio-panel-title {
       font-family: var(--font-sans);
       font-size: 19px;
       font-weight: 560;
@@ -9775,13 +9779,15 @@
       color: rgba(242, 244, 250, 0.95);
     }
 
-    #audioPanel.slide-panel .audio-panel-scroll {
+    #audioPanel.slide-panel .audio-panel-scroll,
+    #personaPanel.slide-panel .audio-panel-scroll {
       background: transparent;
       padding-top: 12px;
     }
 
     /* Typography (+1px everywhere, +2px on accordions) */
-    #audioPanel.slide-panel .section-label {
+    #audioPanel.slide-panel .section-label,
+    #personaPanel.slide-panel .section-label {
       background-color: transparent;
       font-family: var(--font-sans);
       font-size: 13.5px;
@@ -9791,12 +9797,15 @@
     }
 
     #audioPanel.slide-panel .section-label strong,
-    #audioPanel.slide-panel .section-label-val {
+    #audioPanel.slide-panel .section-label-val,
+    #personaPanel.slide-panel .section-label strong,
+    #personaPanel.slide-panel .section-label-val {
       font-weight: 580;
       color: rgba(240, 242, 248, 0.95);
     }
 
-    #audioPanel.slide-panel .audio-accordion-trigger {
+    #audioPanel.slide-panel .audio-accordion-trigger,
+    #personaPanel.slide-panel .audio-accordion-trigger {
       font-family: var(--font-sans);
       font-size: 17.5px;
       font-weight: 560;
@@ -9805,18 +9814,25 @@
       border-radius: var(--radius-pill);
     }
 
-    #audioPanel.slide-panel .audio-accordion.is-sub > .audio-accordion-trigger {
+    #audioPanel.slide-panel .audio-accordion.is-sub > .audio-accordion-trigger,
+    #personaPanel.slide-panel .audio-accordion.is-sub > .audio-accordion-trigger {
       font-size: 17px;
       font-weight: 520;
       letter-spacing: -0.014em;
       color: #f6f8fc;
     }
 
-    #audioPanel.slide-panel .audio-accordion-trigger:active {
+    #audioPanel.slide-panel .audio-accordion-trigger:active,
+    #personaPanel.slide-panel .audio-accordion-trigger:active {
       background-color: rgba(255, 255, 255, 0.045);
     }
 
-    #audioPanel.slide-panel .audio-field-label {
+    #audioPanel.slide-panel .audio-field-label,
+    #personaPanel.slide-panel .audio-field-label,
+    #audioPanel.slide-panel .audio-accordion-stack .audio-nested-trigger,
+    #personaPanel.slide-panel .audio-accordion-stack .audio-nested-trigger,
+    #audioPanel.slide-panel .audio-accordion-stack .audio-nested-trigger.open,
+    #personaPanel.slide-panel .audio-accordion-stack .audio-nested-trigger.open {
       font-family: var(--font-sans);
       font-size: 16px;
       font-weight: 470;
@@ -9824,16 +9840,10 @@
       color: rgba(236, 239, 246, 0.94);
     }
 
-    #audioPanel.slide-panel .audio-accordion-stack .audio-nested-trigger {
-      font-family: var(--font-sans);
-      font-size: 17px;
-      font-weight: 500;
-      letter-spacing: -0.013em;
-      color: #f6f8fc;
-    }
-
     #audioPanel.slide-panel .audio-select-btn,
-    #audioPanel.slide-panel .audio-switch-val {
+    #audioPanel.slide-panel .audio-switch-val,
+    #personaPanel.slide-panel .audio-select-btn,
+    #personaPanel.slide-panel .audio-switch-val {
       font-family: var(--font-sans);
       font-size: 15.5px;
       font-weight: 460;
@@ -9841,16 +9851,36 @@
       color: rgba(178, 182, 198, 0.9);
     }
 
-    #audioPanel.slide-panel .audio-select-btn.is-placeholder > span {
+    #personaPanel.slide-panel .accordion-balance-val {
+      font-family: var(--font-sans);
+      font-size: 15px;
+      font-weight: 480;
+      color: rgba(178, 182, 198, 0.9);
+    }
+
+    #audioPanel.slide-panel .audio-select-btn.is-placeholder > span,
+    #personaPanel.slide-panel .audio-select-btn.is-placeholder > span {
       color: rgba(142, 146, 162, 0.58);
     }
 
     #audioPanel.slide-panel .audio-select-btn .chev,
-    #audioPanel.slide-panel .audio-preset-btn .chev {
+    #audioPanel.slide-panel .audio-preset-btn .chev,
+    #personaPanel.slide-panel .audio-select-btn .chev,
+    #personaPanel.slide-panel .audio-preset-btn .chev {
       stroke: rgba(176, 180, 196, 0.8);
     }
 
-    #audioPanel.slide-panel .audio-accordion-trigger .chev {
+    #audioPanel.slide-panel .audio-nested-trigger .chev,
+    #personaPanel.slide-panel .audio-nested-trigger .chev {
+      width: var(--voice-select-chev-w, 14px);
+      height: var(--voice-select-chev-w, 14px);
+      margin-right: 0;
+      stroke: rgba(176, 180, 196, 0.8);
+      stroke-width: 2.1;
+    }
+
+    #audioPanel.slide-panel .audio-accordion-trigger .chev,
+    #personaPanel.slide-panel .audio-accordion-trigger .chev {
       width: 23px;
       height: 23px;
       margin-right: -2px;
@@ -9858,20 +9888,25 @@
       stroke-width: 3;
     }
 
-    #audioPanel.slide-panel .audio-nested-trigger .chev {
-      width: 21px;
-      height: 21px;
-      margin-right: -2px;
-      stroke: #f6f8fc;
-      stroke-width: 2.85;
-    }
-
     #audioPanel.slide-panel .audio-override-note,
-    #audioPanel.slide-panel .audio-nested-hint {
+    #audioPanel.slide-panel .audio-nested-hint,
+    #personaPanel.slide-panel .audio-override-note,
+    #personaPanel.slide-panel .audio-nested-hint {
       font-family: var(--font-sans);
       font-size: 13px;
       font-weight: 450;
       color: rgba(154, 158, 174, 0.68);
+    }
+
+    #personaPanel.slide-panel .persona-selfhost-hint {
+      font-family: var(--font-sans);
+      font-size: 12.5px;
+      color: rgba(154, 158, 174, 0.68);
+    }
+
+    #personaPanel.slide-panel .persona-selfhost-hint code {
+      font-size: 12px;
+      color: rgba(206, 210, 224, 0.86);
     }
 
     /* Flat matte gray plaques matching #historyDrawer toolbar buttons (.history-glass-btn) with pill geometry */
@@ -9880,7 +9915,15 @@
     #audioPanel.slide-panel .audio-slider-card,
     #audioPanel.slide-panel .audio-nested-accordion,
     #audioPanel.slide-panel .audio-accordion-body,
-    #audioPanel.slide-panel .audio-preset-btn {
+    #audioPanel.slide-panel .audio-preset-btn,
+    #audioPanel.slide-panel .audio-tagpack-wrap,
+    #personaPanel.slide-panel .audio-card,
+    #personaPanel.slide-panel .audio-row-card,
+    #personaPanel.slide-panel .audio-slider-card,
+    #personaPanel.slide-panel .audio-nested-accordion,
+    #personaPanel.slide-panel .audio-accordion-body,
+    #personaPanel.slide-panel .audio-preset-btn,
+    #personaPanel.slide-panel .audio-tagpack-wrap {
       position: relative;
       isolation: isolate;
       overflow: hidden;
@@ -9892,11 +9935,15 @@
 
     #audioPanel.slide-panel .audio-preset-btn,
     #audioPanel.slide-panel .audio-row-card,
-    #audioPanel.slide-panel .audio-slider-card {
+    #audioPanel.slide-panel .audio-slider-card,
+    #personaPanel.slide-panel .audio-preset-btn,
+    #personaPanel.slide-panel .audio-row-card,
+    #personaPanel.slide-panel .audio-slider-card {
       border-radius: var(--radius-pill);
     }
 
-    #audioPanel.slide-panel .audio-preset-btn {
+    #audioPanel.slide-panel .audio-preset-btn,
+    #personaPanel.slide-panel .audio-preset-btn {
       font-family: var(--font-sans);
       font-size: 17px;
       font-weight: 520;
@@ -9907,7 +9954,13 @@
     #audioPanel.slide-panel .audio-preset-btn:active,
     #audioPanel.slide-panel .audio-preset-btn.open,
     #audioPanel.slide-panel .audio-preset-btn.ctx-active,
-    #audioPanel.slide-panel .audio-preset-btn.context-highlight {
+    #audioPanel.slide-panel .audio-preset-btn.context-highlight,
+    #personaPanel.slide-panel .audio-preset-btn:active,
+    #personaPanel.slide-panel .audio-preset-btn.open,
+    #personaPanel.slide-panel .audio-preset-btn.ctx-active,
+    #personaPanel.slide-panel .audio-preset-btn.context-highlight,
+    #audioPanel.slide-panel .audio-tagpack-wrap:active:not(.is-disabled),
+    #personaPanel.slide-panel .audio-tagpack-wrap:active:not(.is-disabled) {
       background-color: #28282f;
     }
 
@@ -9915,13 +9968,20 @@
     #audioPanel.slide-panel .audio-card .audio-select-btn.open,
     #audioPanel.slide-panel .audio-row-card .audio-switch-btn:active,
     #audioPanel.slide-panel .audio-card .audio-switch-btn:active,
-    #audioPanel.slide-panel .audio-tagpack-stage-field-wrap:active:not(.is-disabled) {
+    #audioPanel.slide-panel .audio-tagpack-stage-field-wrap:active:not(.is-disabled),
+    #personaPanel.slide-panel .audio-card .audio-select-btn:active,
+    #personaPanel.slide-panel .audio-card .audio-select-btn.open,
+    #personaPanel.slide-panel .audio-row-card .audio-switch-btn:active,
+    #personaPanel.slide-panel .audio-card .audio-switch-btn:active,
+    #personaPanel.slide-panel .audio-tagpack-stage-field-wrap:active:not(.is-disabled) {
       background-color: rgba(255, 255, 255, 0.055);
     }
 
     /* Tapered horizontal dividers from Voice Picker (.os-sheet-header::after) */
     #audioPanel.slide-panel .audio-card.is-grouped > .audio-field-row:not(.tts-hidden) ~ .audio-field-row:not(.tts-hidden)::before,
-    #audioPanel.slide-panel .audio-card.is-grouped > .audio-field-row:not(.tts-hidden) ~ .audio-tagpack-stage-field-wrap:not(.tts-hidden)::before {
+    #audioPanel.slide-panel .audio-card.is-grouped > .audio-field-row:not(.tts-hidden) ~ .audio-tagpack-stage-field-wrap:not(.tts-hidden)::before,
+    #personaPanel.slide-panel .audio-card.is-grouped > .audio-field-row:not(.tts-hidden) ~ .audio-field-row:not(.tts-hidden)::before,
+    #personaPanel.slide-panel .audio-card.is-grouped > .audio-field-row:not(.tts-hidden) ~ .audio-tagpack-stage-field-wrap:not(.tts-hidden)::before {
       left: 18px;
       right: 18px;
       height: 1px;
@@ -9935,11 +9995,13 @@
       );
     }
 
-    #audioPanel.slide-panel .audio-nested-trigger {
+    #audioPanel.slide-panel .audio-nested-trigger,
+    #personaPanel.slide-panel .audio-nested-trigger {
       position: relative;
     }
 
-    #audioPanel.slide-panel .audio-nested-trigger.open::after {
+    #audioPanel.slide-panel .audio-nested-trigger.open::after,
+    #personaPanel.slide-panel .audio-nested-trigger.open::after {
       content: "";
       position: absolute;
       left: 18px;
@@ -9956,30 +10018,49 @@
       );
     }
 
-    /* Recessed inputs, sample rows & switches inside #audioPanel plaques */
+    /* Recessed inputs, sample rows, lore nodes & switches inside plaques */
     #audioPanel.slide-panel .audio-input:not(.is-bare),
-    #audioPanel.slide-panel .audio-textarea {
+    #audioPanel.slide-panel .audio-textarea,
+    #personaPanel.slide-panel .audio-input:not(.is-bare),
+    #personaPanel.slide-panel .audio-textarea {
       background-color: #141419;
       box-shadow: none;
       color: rgba(236, 239, 246, 0.94);
     }
 
-    #audioPanel.slide-panel .audio-card.is-grouped .audio-input:not(.is-bare) {
+    #audioPanel.slide-panel .audio-card.is-grouped .audio-input:not(.is-bare),
+    #personaPanel.slide-panel .audio-card.is-grouped .audio-input:not(.is-bare) {
       border-radius: var(--radius-pill);
       padding: 0 14px;
     }
 
-    #audioPanel.slide-panel .audio-textarea {
+    #audioPanel.slide-panel .audio-textarea,
+    #personaPanel.slide-panel .audio-textarea {
       border-radius: 16px;
     }
 
     #audioPanel.slide-panel .audio-input:not(.is-bare):focus,
-    #audioPanel.slide-panel .audio-textarea:focus {
+    #audioPanel.slide-panel .audio-textarea:focus,
+    #personaPanel.slide-panel .audio-input:not(.is-bare):focus,
+    #personaPanel.slide-panel .audio-textarea:focus {
       background-color: #101015;
     }
 
-    #audioPanel.slide-panel .audio-input.is-bare {
+    #audioPanel.slide-panel .audio-input.is-bare,
+    #personaPanel.slide-panel .audio-input.is-bare {
       color: rgba(178, 182, 198, 0.92);
+    }
+
+    #audioPanel.slide-panel .audio-tagpack-textarea,
+    #personaPanel.slide-panel .audio-tagpack-textarea {
+      color: rgba(236, 239, 246, 0.92);
+    }
+
+    #audioPanel.slide-panel .audio-tagpack-textarea::placeholder,
+    #personaPanel.slide-panel .audio-tagpack-textarea::placeholder,
+    #audioPanel.slide-panel .audio-input::placeholder,
+    #personaPanel.slide-panel .audio-input::placeholder {
+      color: rgba(142, 146, 162, 0.58);
     }
 
     #audioPanel.slide-panel .audio-sample-row {
@@ -9991,24 +10072,72 @@
       color: rgba(236, 239, 246, 0.92);
     }
 
-    #audioPanel.slide-panel .audio-toggle-btn {
+    #personaPanel.slide-panel .lore-node-empty {
+      background-color: #141419;
+      border-radius: 16px;
+      font-size: 14px;
+      color: rgba(154, 158, 174, 0.72);
+    }
+
+    #personaPanel.slide-panel .lore-node-item,
+    #personaPanel.slide-panel .audio-nested-accordion .lore-node-item {
+      background-color: #141419;
+      border-radius: 16px;
+    }
+
+    #personaPanel.slide-panel .lore-node-title {
+      font-size: 15px;
+      font-weight: 500;
+      color: rgba(236, 239, 246, 0.94);
+    }
+
+    #personaPanel.slide-panel .lore-node-summary {
+      font-size: 13.5px;
+      color: rgba(178, 182, 198, 0.84);
+    }
+
+    #personaPanel.slide-panel .lore-node-keys {
+      font-size: 12.5px;
+      color: rgba(154, 158, 174, 0.68);
+    }
+
+    #personaPanel.slide-panel .lore-badge {
+      border-radius: var(--radius-pill);
+      background-color: rgba(255, 255, 255, 0.08);
+    }
+
+    #personaPanel.slide-panel .lore-node-ico-btn,
+    #personaPanel.slide-panel .persona-api-refresh-btn {
+      border-radius: 50%;
+      color: rgba(178, 182, 198, 0.85);
+    }
+
+    #audioPanel.slide-panel .audio-toggle-btn,
+    #personaPanel.slide-panel .audio-toggle-btn {
       background-color: rgba(255, 255, 255, 0.12);
       box-shadow: none;
     }
 
-    #audioPanel.slide-panel .audio-toggle-btn::after {
+    #audioPanel.slide-panel .audio-toggle-btn::after,
+    #personaPanel.slide-panel .audio-toggle-btn::after {
       background-color: #d6d9e2;
     }
 
     #audioPanel.slide-panel .audio-toggle-btn.is-on,
     #audioPanel.slide-panel .audio-toggle-btn[aria-pressed="true"],
-    #audioPanel.slide-panel .audio-switch-btn[aria-checked="true"] .audio-toggle-btn {
+    #audioPanel.slide-panel .audio-switch-btn[aria-checked="true"] .audio-toggle-btn,
+    #personaPanel.slide-panel .audio-toggle-btn.is-on,
+    #personaPanel.slide-panel .audio-toggle-btn[aria-pressed="true"],
+    #personaPanel.slide-panel .audio-switch-btn[aria-checked="true"] .audio-toggle-btn {
       background-color: var(--save-bg);
     }
 
     #audioPanel.slide-panel .audio-toggle-btn.is-on::after,
     #audioPanel.slide-panel .audio-toggle-btn[aria-pressed="true"]::after,
-    #audioPanel.slide-panel .audio-switch-btn[aria-checked="true"] .audio-toggle-btn::after {
+    #audioPanel.slide-panel .audio-switch-btn[aria-checked="true"] .audio-toggle-btn::after,
+    #personaPanel.slide-panel .audio-toggle-btn.is-on::after,
+    #personaPanel.slide-panel .audio-toggle-btn[aria-pressed="true"]::after,
+    #personaPanel.slide-panel .audio-switch-btn[aria-checked="true"] .audio-toggle-btn::after {
       background-color: var(--save-fg);
     }
 
@@ -10016,7 +10145,8 @@
     #audioPanel.slide-panel .dsp-preset-btn,
     #audioPanel.slide-panel .audio-file-btn,
     #audioPanel.slide-panel .audio-script-icon-btn,
-    #audioPanel.slide-panel .audio-sample-rm {
+    #audioPanel.slide-panel .audio-sample-rm,
+    #personaPanel.slide-panel .persona-action-btn {
       position: relative;
       isolation: isolate;
       overflow: hidden;
@@ -10029,7 +10159,8 @@
     #audioPanel.slide-panel .dsp-preset-btn::before,
     #audioPanel.slide-panel .audio-file-btn::before,
     #audioPanel.slide-panel .audio-script-icon-btn::before,
-    #audioPanel.slide-panel .audio-sample-rm::before {
+    #audioPanel.slide-panel .audio-sample-rm::before,
+    #personaPanel.slide-panel .persona-action-btn::before {
       content: "";
       position: absolute;
       inset: 0;
@@ -10055,7 +10186,8 @@
       mask-composite: exclude;
     }
 
-    #audioPanel.slide-panel .dsp-preset-btn {
+    #audioPanel.slide-panel .dsp-preset-btn,
+    #personaPanel.slide-panel .persona-action-btn {
       height: 42px;
       min-height: 42px;
       border-radius: var(--radius-pill);
@@ -10082,24 +10214,28 @@
     #audioPanel.slide-panel .dsp-preset-btn:active:not(:disabled),
     #audioPanel.slide-panel .audio-file-btn:active:not(:disabled),
     #audioPanel.slide-panel .audio-script-icon-btn:active:not(:disabled),
-    #audioPanel.slide-panel .audio-sample-rm:active {
+    #audioPanel.slide-panel .audio-sample-rm:active,
+    #personaPanel.slide-panel .persona-action-btn:active:not(:disabled) {
       background-color: #252530;
       color: #ffffff;
       transform: scale(0.95);
     }
 
-    #audioPanel.slide-panel .dsp-preset-btn.is-active {
+    #audioPanel.slide-panel .dsp-preset-btn.is-active,
+    #personaPanel.slide-panel .persona-action-btn.is-primary {
       background-color: var(--save-bg);
       color: var(--save-fg);
       font-weight: 600;
       box-shadow: 0 2px 10px rgba(0, 0, 0, 0.48);
     }
 
-    #audioPanel.slide-panel .dsp-preset-btn.is-active::before {
+    #audioPanel.slide-panel .dsp-preset-btn.is-active::before,
+    #personaPanel.slide-panel .persona-action-btn.is-primary::before {
       opacity: 0.25;
     }
 
-    #audioPanel.slide-panel .dsp-preset-btn.is-active:active:not(:disabled) {
+    #audioPanel.slide-panel .dsp-preset-btn.is-active:active:not(:disabled),
+    #personaPanel.slide-panel .persona-action-btn.is-primary:active:not(:disabled) {
       background-color: var(--save-bg);
       color: var(--save-fg);
       opacity: 0.88;
@@ -10107,14 +10243,16 @@
     }
 
     /* Enlarged touch hit-box for #audioPanel sliders (full 50px vertical hit area + 24px thumb) */
-    #audioPanel.slide-panel .audio-slider-card {
+    #audioPanel.slide-panel .audio-slider-card,
+    #personaPanel.slide-panel .audio-slider-card {
       --slider-bound-w: 40px;
       height: 50px;
       min-height: 50px;
       gap: 6px;
     }
 
-    #audioPanel.slide-panel .slider-bound {
+    #audioPanel.slide-panel .slider-bound,
+    #personaPanel.slide-panel .slider-bound {
       font-family: var(--font-sans);
       font-size: 12.5px;
       font-weight: 500;
@@ -10122,7 +10260,8 @@
       color: rgba(154, 158, 174, 0.68);
     }
 
-    #audioPanel.slide-panel .audio-slider-card input[type="range"].mono-range {
+    #audioPanel.slide-panel .audio-slider-card input[type="range"].mono-range,
+    #personaPanel.slide-panel .audio-slider-card input[type="range"].mono-range {
       height: 50px;
       padding: 0;
       background: transparent;
@@ -10131,13 +10270,15 @@
       touch-action: manipulation;
     }
 
-    #audioPanel.slide-panel .audio-slider-card input[type="range"].mono-range::-webkit-slider-runnable-track {
+    #audioPanel.slide-panel .audio-slider-card input[type="range"].mono-range::-webkit-slider-runnable-track,
+    #personaPanel.slide-panel .audio-slider-card input[type="range"].mono-range::-webkit-slider-runnable-track {
       height: 4px;
       border-radius: var(--radius-pill);
       background: rgba(255, 255, 255, 0.14);
     }
 
-    #audioPanel.slide-panel .audio-slider-card input[type="range"].mono-range::-webkit-slider-thumb {
+    #audioPanel.slide-panel .audio-slider-card input[type="range"].mono-range::-webkit-slider-thumb,
+    #personaPanel.slide-panel .audio-slider-card input[type="range"].mono-range::-webkit-slider-thumb {
       -webkit-appearance: none;
       appearance: none;
       width: 24px;
@@ -10152,18 +10293,21 @@
       transition: transform 0.12s ease, background-color 0.12s ease;
     }
 
-    #audioPanel.slide-panel .audio-slider-card input[type="range"].mono-range:active::-webkit-slider-thumb {
+    #audioPanel.slide-panel .audio-slider-card input[type="range"].mono-range:active::-webkit-slider-thumb,
+    #personaPanel.slide-panel .audio-slider-card input[type="range"].mono-range:active::-webkit-slider-thumb {
       transform: scale(1.12);
       background: #ffffff;
     }
 
-    #audioPanel.slide-panel .audio-slider-card input[type="range"].mono-range::-moz-range-track {
+    #audioPanel.slide-panel .audio-slider-card input[type="range"].mono-range::-moz-range-track,
+    #personaPanel.slide-panel .audio-slider-card input[type="range"].mono-range::-moz-range-track {
       height: 4px;
       border-radius: var(--radius-pill);
       background: rgba(255, 255, 255, 0.14);
     }
 
-    #audioPanel.slide-panel .audio-slider-card input[type="range"].mono-range::-moz-range-thumb {
+    #audioPanel.slide-panel .audio-slider-card input[type="range"].mono-range::-moz-range-thumb,
+    #personaPanel.slide-panel .audio-slider-card input[type="range"].mono-range::-moz-range-thumb {
       width: 24px;
       height: 24px;
       border: none;
@@ -10176,24 +10320,32 @@
     }
 
     @media (max-width: 395px) {
-      #audioPanel.slide-panel .audio-preset-btn {
+      #audioPanel.slide-panel .audio-preset-btn,
+      #personaPanel.slide-panel .audio-preset-btn {
         font-size: 16.5px;
       }
-      #audioPanel.slide-panel .audio-accordion-trigger {
+      #audioPanel.slide-panel .audio-accordion-trigger,
+      #personaPanel.slide-panel .audio-accordion-trigger {
         font-size: 17px;
       }
       #audioPanel.slide-panel .audio-accordion.is-sub > .audio-accordion-trigger,
-      #audioPanel.slide-panel .audio-accordion-stack .audio-nested-trigger {
+      #personaPanel.slide-panel .audio-accordion.is-sub > .audio-accordion-trigger {
         font-size: 16.5px;
       }
-      #audioPanel.slide-panel .audio-field-label {
+      #audioPanel.slide-panel .audio-field-label,
+      #personaPanel.slide-panel .audio-field-label,
+      #audioPanel.slide-panel .audio-accordion-stack .audio-nested-trigger,
+      #personaPanel.slide-panel .audio-accordion-stack .audio-nested-trigger {
         font-size: 15.5px;
       }
       #audioPanel.slide-panel .audio-select-btn,
-      #audioPanel.slide-panel .audio-switch-val {
+      #audioPanel.slide-panel .audio-switch-val,
+      #personaPanel.slide-panel .audio-select-btn,
+      #personaPanel.slide-panel .audio-switch-val {
         font-size: 15px;
       }
-      #audioPanel.slide-panel .audio-slider-card {
+      #audioPanel.slide-panel .audio-slider-card,
+      #personaPanel.slide-panel .audio-slider-card {
         --slider-bound-w: 38px;
       }
     }
