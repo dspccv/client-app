@@ -28,7 +28,7 @@
       --bg: #000000;
       --menu-bg: #1e1f24;
       --menu-dark: #15161a;
-      --folder-default-color: #4a4e5a;
+      --folder-default-color: #ebcb6b;
       --surface-composer: #2e3038;
       --composer-btn: #3e414c;
       --save-bg: #cfd2da;
@@ -3606,7 +3606,7 @@
       display: none;
     }
 
-    /* Pure black fill & bolder icons on Chat History FAB satellites */
+    /* Pure black fill & larger icons on Chat History FAB satellites */
     #historyFabCluster .fab-sat {
       background-color: #000000;
     }
@@ -3614,7 +3614,6 @@
     #historyFabCluster .fab-sat svg {
       width: 22px;
       height: 22px;
-      stroke-width: 1.75;
     }
 
     #historyFabCluster.is-expanded:not(.is-preview-mode) .fab-sat:not(.fab-sat-preview):disabled {
@@ -5513,12 +5512,12 @@
       flex: 0 0 auto;
       height: var(--menu-item-h, 44px);
       min-height: var(--menu-item-h, 44px);
-      padding: 0 9px 0 10px;
+      padding: 0 7px 0 8px;
       border-radius: var(--radius-pill);
       display: inline-flex;
       align-items: center;
       justify-content: center;
-      gap: 5px;
+      gap: 2px;
       white-space: nowrap;
     }
 
@@ -5535,7 +5534,7 @@
       flex-shrink: 0;
       stroke: currentColor;
       fill: none;
-      stroke-width: 1.9;
+      stroke-width: 2.35;
       stroke-linecap: round;
       stroke-linejoin: round;
     }
@@ -5680,8 +5679,8 @@
       }
 
       .history-find-active-btn {
-        padding: 0 8px 0 9px;
-        gap: 4px;
+        padding: 0 6px 0 7px;
+        gap: 2px;
       }
 
       .history-goto-arrow {
@@ -5882,7 +5881,7 @@
     }
 
     .chat-item.selected:not(.is-folder):not(.has-color) .chat-title {
-      font-weight: 500;
+      font-weight: 400;
       color: #ffffff;
     }
 
@@ -5905,7 +5904,7 @@
     }
 
     .chat-item.has-color.selected:not(.is-folder) .chat-title {
-      font-weight: 500;
+      font-weight: 400;
     }
 
     .chat-item.has-color .chat-item-meta,
@@ -5985,7 +5984,7 @@
 
     .chat-item.is-folder.selected:not(.is-hidden) .chat-title,
     .chat-item.is-folder.has-color.selected:not(.is-hidden) .chat-title {
-      font-weight: 500;
+      font-weight: 400;
       color: #ffffff;
     }
 
@@ -11098,8 +11097,8 @@
 
           <button class="history-glass-btn history-find-active-btn" id="historyFindActiveBtn" type="button" title="Go to active chat" aria-label="Go to active chat">
             <svg class="history-goto-arrow" viewBox="0 0 24 24" aria-hidden="true">
-              <line x1="5" y1="12" x2="19" y2="12"></line>
-              <polyline points="13 6 19 12 13 18"></polyline>
+              <line x1="4" y1="12" x2="20" y2="12"></line>
+              <polyline points="14 6 20 12 14 18"></polyline>
             </svg>
             <span class="chat-active-badge history-find-active-badge">ACTIVE</span>
           </button>
@@ -11170,10 +11169,10 @@
         <button class="fab-sat" id="historyFabColorBtn" data-slot="bottom" type="button" aria-label="Color selected chats" aria-hidden="true" tabindex="-1">
           <span class="fab-sat-icon">
             <svg viewBox="0 0 24 24" aria-hidden="true">
-              <circle cx="13.5" cy="6.5" r="1.15" fill="currentColor" stroke="none"></circle>
-              <circle cx="17.5" cy="10.5" r="1.15" fill="currentColor" stroke="none"></circle>
-              <circle cx="8.5" cy="7.5" r="1.15" fill="currentColor" stroke="none"></circle>
-              <circle cx="6.5" cy="12.5" r="1.15" fill="currentColor" stroke="none"></circle>
+              <circle cx="13.5" cy="6.5" r="0.95" fill="currentColor" stroke="none"></circle>
+              <circle cx="17.5" cy="10.5" r="0.95" fill="currentColor" stroke="none"></circle>
+              <circle cx="8.5" cy="7.5" r="0.95" fill="currentColor" stroke="none"></circle>
+              <circle cx="6.5" cy="12.5" r="0.95" fill="currentColor" stroke="none"></circle>
               <path d="M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10c.926 0 1.648-.746 1.648-1.688 0-.437-.18-.835-.437-1.125-.29-.289-.438-.652-.438-1.125a1.64 1.64 0 0 1 1.668-1.668h1.996c3.051 0 5.555-2.503 5.555-5.554C21.965 6.012 17.461 2 12 2z"></path>
             </svg>
           </span>

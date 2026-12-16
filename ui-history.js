@@ -1413,7 +1413,7 @@
     });
   }
 
-  const DEFAULT_FOLDER_COLOR = String((APP.modal && APP.modal.DEFAULT_FOLDER_COLOR) || '#626773').toLowerCase();
+  const DEFAULT_FOLDER_COLOR = '#ebcb6b';
   const DEFAULT_CHAT_COLOR = String((APP.modal && APP.modal.DEFAULT_CHAT_COLOR) || '#000000').toLowerCase();
 
   function applyColorToEntries(entries, pickedColor) {
