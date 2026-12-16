@@ -36,6 +36,11 @@
   const historySearchLabel = document.getElementById('historySearchLabel');
   const historySearchTitlesToggle = document.getElementById('historySearchTitlesToggle');
   const historySearchCloseBtn = document.getElementById('historySearchCloseBtn');
+  const historySortBtn = document.getElementById('historySortBtn');
+  const historySortBackdrop = document.getElementById('historySortBackdrop');
+  const historySortMenu = document.getElementById('historySortMenu');
+  const historySortAzBtn = document.getElementById('historySortAzBtn');
+  const historySortDateBtn = document.getElementById('historySortDateBtn');
   const newChatBtn = document.getElementById('btn-new-chat');
   const historyBtn = document.getElementById('btn-history');
 
@@ -656,6 +661,7 @@
 
   function enterEyedropperMode() {
     if (state.micState !== 'idle' || getTotalSelectedCount() === 0) return;
+    closeSortMenu();
     clearPendingChatTap();
     cancelNoteSwipe();
     clearDndPending();
@@ -761,6 +767,7 @@
 
   if (bus && typeof bus.on === 'function') {
     bus.on('preview:changed', () => {
+      if (isChatPreviewOpen()) closeSortMenu();
       syncHistoryFabPreviewMode();
     });
   }
@@ -852,6 +859,7 @@
   if (historyNewFolderBtn) {
     historyNewFolderBtn.addEventListener('click', () => {
       if (state.micState !== 'idle' || dnd.active || dnd.settling) return;
+      closeSortMenu();
       clearPendingChatTap();
       const wasSearching = isSearchActive();
       if (wasSearching) clearSearchState({ skipRender: true });
@@ -882,6 +890,7 @@
   if (historyNewChatBtn) {
     historyNewChatBtn.addEventListener('click', () => {
       if (state.micState !== 'idle' || dnd.active || dnd.settling) return;
+      closeSortMenu();
       clearPendingChatTap();
       const wasSearching = isSearchActive();
       if (wasSearching) clearSearchState({ skipRender: true });
@@ -926,6 +935,7 @@
     }
     clearPendingChatTap();
     lastSelectorTap = null;
+    closeSortMenu();
     exitEyedropperMode();
     const keepPreviewState = isChatPreviewOpen();
     if (!keepPreviewState) {
@@ -959,6 +969,7 @@
     clearTimeout(activeLocatePulseTimer);
     activeLocatePulseTimer = null;
     lastSelectorTap = null;
+    closeSortMenu();
     exitEyedropperMode();
     flushFolderAnim(true);
     cancelNoteSwipe();
@@ -999,6 +1010,7 @@
   if (closeHistoryBtn) {
     closeHistoryBtn.addEventListener('click', () => {
       if (dnd.active || dnd.settling) return;
+      closeSortMenu();
       clearPendingChatTap();
       if (isChatPreviewOpen()) {
         closeHistory();
@@ -1105,6 +1117,7 @@
 
   if (historyFindActiveBtn) {
     historyFindActiveBtn.addEventListener('click', () => {
+      closeSortMenu();
       locateActiveChat();
     });
   }
@@ -1112,6 +1125,7 @@
   if (historySearchBtn) {
     historySearchBtn.addEventListener('click', async () => {
       if (state.micState !== 'idle' || dnd.active || dnd.settling) return;
+      closeSortMenu();
       clearPendingChatTap();
       if (!APP.modal || typeof APP.modal.openTextEditor !== 'function') return;
 
@@ -1172,6 +1186,266 @@
   }
 
   syncSearchUI();
+
+  /* =========================================================================
+     SORT SELECTED ITEMS DROPDOWN & ENGINE (FOLDERS ALWAYS ON TOP)
+     ========================================================================= */
+  let sortMenuOpen = false;
+  const historyNameCollator = typeof Intl !== 'undefined' && typeof Intl.Collator === 'function'
+    ? new Intl.Collator(undefined, { sensitivity: 'base', numeric: true })
+    : null;
+
+  function compareHistoryNames(aName, bName) {
+    const a = String(aName || '').trim();
+    const b = String(bName || '').trim();
+    if (historyNameCollator) return historyNameCollator.compare(a, b);
+    return a.localeCompare(b, undefined, { sensitivity: 'base', numeric: true });
+  }
+
+  function parseDateFallbackMs(raw) {
+    if (typeof raw === 'number' && Number.isFinite(raw) && raw > 0) return raw;
+    if (typeof raw !== 'string') return 0;
+    const s = raw.trim();
+    if (!s) return 0;
+    const parsed = Date.parse(s);
+    return Number.isFinite(parsed) ? parsed : 0;
+  }
+
+  function getChatLastUpdateMs(chat) {
+    if (!chat) return 0;
+    let best = 0;
+    const upd = Number(chat.updatedAt);
+    if (Number.isFinite(upd) && upd > 0) best = Math.max(best, upd);
+    if (Array.isArray(chat.messages)) {
+      for (let i = chat.messages.length - 1; i >= 0; i--) {
+        const m = chat.messages[i];
+        if (!m) continue;
+        const mc = Number(m.createdAt);
+        if (Number.isFinite(mc) && mc > 0) {
+          best = Math.max(best, mc);
+          break;
+        }
+      }
+    }
+    if (best > 0) return best;
+    const cr = Number(chat.createdAt);
+    if (Number.isFinite(cr) && cr > 0) return cr;
+    const rawDate = parseDateFallbackMs(chat.date);
+    if (rawDate > 0) return rawDate;
+    if (typeof formatChatDateLabel === 'function') {
+      const labelMs = parseDateFallbackMs(formatChatDateLabel(chat));
+      if (labelMs > 0) return labelMs;
+    }
+    return 0;
+  }
+
+  function getFolderLastUpdateInfo(folderId, cache) {
+    if (cache && cache.has(folderId)) return cache.get(folderId);
+    const descIds = getFolderDescendantIds(folderId);
+    let latestChatMs = 0;
+    (state.chats || []).forEach((c) => {
+      if (!c || !c.folderId || !descIds.has(c.folderId)) return;
+      const ms = getChatLastUpdateMs(c);
+      if (ms > latestChatMs) latestChatMs = ms;
+    });
+    const folder = findFolderById(folderId);
+    let fallbackMs = 0;
+    if (folder) {
+      const fu = Number(folder.updatedAt);
+      const fc = Number(folder.createdAt);
+      if (Number.isFinite(fu) && fu > 0) fallbackMs = Math.max(fallbackMs, fu);
+      if (Number.isFinite(fc) && fc > 0) fallbackMs = Math.max(fallbackMs, fc);
+    }
+    const info = { latestChatMs, fallbackMs };
+    if (cache) cache.set(folderId, info);
+    return info;
+  }
+
+  function closeSortMenu() {
+    if (!sortMenuOpen && (!historySortMenu || !historySortMenu.classList.contains('open'))) return;
+    sortMenuOpen = false;
+    if (historySortBtn) {
+      historySortBtn.classList.remove('open');
+      historySortBtn.setAttribute('aria-expanded', 'false');
+    }
+    if (historySortBackdrop) {
+      historySortBackdrop.classList.remove('visible');
+      historySortBackdrop.setAttribute('aria-hidden', 'true');
+    }
+    if (historySortMenu) {
+      historySortMenu.classList.remove('open');
+      historySortMenu.setAttribute('aria-hidden', 'true');
+    }
+  }
+
+  function openSortMenu() {
+    if (state.micState !== 'idle' || dnd.active || dnd.settling || isSearchActive()) return;
+    if (!historyDrawer || !historyDrawer.classList.contains('open')) return;
+    if (!historySortMenu || !historySortBtn) return;
+
+    clearPendingChatTap();
+    exitEyedropperMode();
+    if (isChatPreviewOpen()) closeChatPreviewIfOpen();
+
+    const drawerRect = historyDrawer.getBoundingClientRect();
+    const btnRect = historySortBtn.getBoundingClientRect();
+    if (drawerRect.width > 0 && btnRect.height > 0) {
+      const topPx = Math.max(8, Math.round(btnRect.bottom - drawerRect.top + 6));
+      const rightPx = Math.max(12, Math.round(drawerRect.right - btnRect.right));
+      historySortMenu.style.top = `${topPx}px`;
+      historySortMenu.style.right = `${rightPx}px`;
+    }
+
+    sortMenuOpen = true;
+    historySortBtn.classList.add('open');
+    historySortBtn.setAttribute('aria-expanded', 'true');
+    if (historySortBackdrop) {
+      historySortBackdrop.classList.add('visible');
+      historySortBackdrop.setAttribute('aria-hidden', 'false');
+    }
+    historySortMenu.classList.add('open');
+    historySortMenu.setAttribute('aria-hidden', 'false');
+  }
+
+  function sortSelectedItems(mode) {
+    closeSortMenu();
+    if (state.micState !== 'idle' || dnd.active || dnd.settling) return;
+    clearPendingChatTap();
+
+    const totalSelected = getTotalSelectedCount();
+    if (totalSelected === 0) {
+      showToast('Select items to sort');
+      return;
+    }
+
+    const selectedEntries = getSelectedEntriesInOrder();
+    if (selectedEntries.length < 2) {
+      showToast('Select at least 2 items');
+      return;
+    }
+
+    const parentIds = new Set();
+    selectedEntries.forEach((entry) => {
+      const pid = (entry.type === 'folder' ? entry.item.parentId : entry.item.folderId) || null;
+      parentIds.add(pid);
+    });
+
+    const folderDateCache = mode === 'date' ? new Map() : null;
+    const compareFolders = (a, b) => {
+      if (mode === 'date') {
+        const ia = getFolderLastUpdateInfo(a.id, folderDateCache);
+        const ib = getFolderLastUpdateInfo(b.id, folderDateCache);
+        if (ib.latestChatMs !== ia.latestChatMs) return ib.latestChatMs - ia.latestChatMs;
+        if (ib.fallbackMs !== ia.fallbackMs) return ib.fallbackMs - ia.fallbackMs;
+      }
+      const cmp = compareHistoryNames(a.item && a.item.name, b.item && b.item.name);
+      if (cmp !== 0) return cmp;
+      return String(a.id).localeCompare(String(b.id));
+    };
+
+    const compareChats = (a, b) => {
+      if (mode === 'date') {
+        const da = getChatLastUpdateMs(a.item);
+        const db = getChatLastUpdateMs(b.item);
+        if (db !== da) return db - da;
+      }
+      const cmp = compareHistoryNames(a.item && a.item.title, b.item && b.item.title);
+      if (cmp !== 0) return cmp;
+      return String(a.id).localeCompare(String(b.id));
+    };
+
+    const sortPartitionSelected = (partition) => {
+      const selIndices = [];
+      const selFolders = [];
+      const selChats = [];
+      for (let i = 0; i < partition.length; i++) {
+        const entry = partition[i];
+        if (isItemSelected(entry.type, entry.id)) {
+          selIndices.push(i);
+          if (entry.type === 'folder') selFolders.push(entry);
+          else selChats.push(entry);
+        }
+      }
+      if (selIndices.length < 2) {
+        return { list: partition, eligible: false, changed: false };
+      }
+
+      selFolders.sort(compareFolders);
+      selChats.sort(compareChats);
+
+      // Folders ALWAYS stay on top of chats in every sort mode
+      const sortedSelected = selFolders.concat(selChats);
+      const next = partition.slice();
+      let changed = false;
+      for (let k = 0; k < selIndices.length; k++) {
+        const slot = selIndices[k];
+        if (next[slot] !== sortedSelected[k]) changed = true;
+        next[slot] = sortedSelected[k];
+      }
+      return { list: next, eligible: true, changed };
+    };
+
+    let eligibleGroups = 0;
+    let anyChanged = false;
+
+    parentIds.forEach((pid) => {
+      const children = getContainerChildren(pid);
+      const pinnedPart = children.filter((e) => Boolean(e.item && e.item.pinned));
+      const unpinnedPart = children.filter((e) => !e.item || !e.item.pinned);
+
+      const pinnedRes = sortPartitionSelected(pinnedPart);
+      const unpinnedRes = sortPartitionSelected(unpinnedPart);
+
+      if (pinnedRes.eligible) eligibleGroups += 1;
+      if (unpinnedRes.eligible) eligibleGroups += 1;
+
+      if (pinnedRes.changed || unpinnedRes.changed) {
+        anyChanged = true;
+        reindexContainer(pid, pinnedRes.list.concat(unpinnedRes.list));
+      }
+    });
+
+    if (eligibleGroups === 0) {
+      showToast('Select 2+ items in same group');
+      return;
+    }
+
+    if (anyChanged) {
+      saveNavState();
+      persistSettings(true);
+      renderChatList();
+    }
+    showToast(mode === 'date' ? 'Sorted by last update' : 'Sorted A–Z');
+  }
+
+  if (historySortBtn) {
+    historySortBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      if (sortMenuOpen) closeSortMenu();
+      else openSortMenu();
+    });
+  }
+
+  if (historySortBackdrop) {
+    historySortBackdrop.addEventListener('click', (e) => {
+      e.stopPropagation();
+      closeSortMenu();
+    });
+  }
+
+  if (historySortAzBtn) {
+    historySortAzBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      sortSelectedItems('az');
+    });
+  }
+
+  if (historySortDateBtn) {
+    historySortDateBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      sortSelectedItems('date');
+    });
+  }
 
   /* =========================================================================
      FAB SATELLITE ACTIONS (Delete | Duplicate | Rename | Pin | Color)
@@ -1488,6 +1762,12 @@
   }, true);
 
   document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && sortMenuOpen) {
+      e.preventDefault();
+      e.stopPropagation();
+      closeSortMenu();
+      return;
+    }
     if (e.key === 'Escape' && eyedropperActive) {
       e.preventDefault();
       e.stopPropagation();

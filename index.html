@@ -5667,6 +5667,166 @@
       overflow: visible;
     }
 
+    .chat-create-actions .history-ico-btn svg {
+      width: 26px;
+      height: 26px;
+      transform: translateY(-1px);
+    }
+
+    /* Cool OLED #14141a Sort Dropdown Panel (matches #voicePresetCtxMenu / .info-popover) */
+    .history-sort-backdrop {
+      position: absolute;
+      inset: 0;
+      z-index: 8;
+      background: rgba(0, 0, 0, 0.28);
+      opacity: 0;
+      visibility: hidden;
+      pointer-events: none;
+      transition: opacity 0.14s ease, visibility 0s linear 0.14s;
+    }
+
+    .history-sort-backdrop.visible {
+      opacity: 1;
+      visibility: visible;
+      pointer-events: auto;
+      transition: opacity 0.14s ease, visibility 0s linear 0s;
+    }
+
+    .history-sort-menu {
+      position: absolute;
+      top: 0;
+      right: var(--voice-scroll-pad-x, 16px);
+      z-index: 9;
+      min-width: 174px;
+      max-width: calc(100% - 32px);
+      padding: 6px;
+      border-radius: 17px;
+      background-color: #14141a;
+      background-image: linear-gradient(
+        180deg,
+        rgba(255, 255, 255, 0.036) 0%,
+        rgba(255, 255, 255, 0.008) 45%,
+        rgba(0, 0, 0, 0.08) 100%
+      );
+      box-shadow:
+        0 18px 44px rgba(0, 0, 0, 0.9),
+        0 4px 14px rgba(0, 0, 0, 0.65),
+        inset 0 0.5px 0 rgba(255, 255, 255, 0.06);
+      isolation: isolate;
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+      opacity: 0;
+      visibility: hidden;
+      pointer-events: none;
+      transform-origin: right top;
+      transform: translate3d(0, -6px, 0) scale(0.95);
+      transition:
+        opacity 0.14s ease,
+        transform 0.16s cubic-bezier(0.22, 1, 0.36, 1),
+        visibility 0s linear 0.16s;
+    }
+
+    .history-sort-menu.open {
+      opacity: 1;
+      visibility: visible;
+      pointer-events: auto;
+      transform: translate3d(0, 0, 0) scale(1);
+      transition:
+        opacity 0.14s ease,
+        transform 0.16s cubic-bezier(0.22, 1, 0.36, 1),
+        visibility 0s linear 0s;
+    }
+
+    .history-sort-menu::after {
+      content: "";
+      position: absolute;
+      inset: 0;
+      border-radius: inherit;
+      padding: 1px;
+      pointer-events: none;
+      background: linear-gradient(
+        145deg,
+        rgba(255, 255, 255, 0.15) 0%,
+        rgba(255, 255, 255, 0.05) 35%,
+        rgba(255, 255, 255, 0.025) 70%,
+        rgba(255, 255, 255, 0.1) 100%
+      );
+      -webkit-mask:
+        linear-gradient(#fff 0 0) content-box,
+        linear-gradient(#fff 0 0);
+      -webkit-mask-composite: xor;
+      mask:
+        linear-gradient(#fff 0 0) content-box,
+        linear-gradient(#fff 0 0);
+      mask-composite: exclude;
+    }
+
+    .history-sort-header {
+      position: relative;
+      padding: 6px 11px 8px;
+      margin-bottom: 2px;
+      font-family: var(--font-sans);
+      font-size: 12px;
+      font-weight: 500;
+      line-height: 1.2;
+      letter-spacing: 0.005em;
+      color: rgba(162, 166, 182, 0.8);
+      pointer-events: none;
+    }
+
+    .history-sort-header::after {
+      content: "";
+      position: absolute;
+      left: 10px;
+      right: 10px;
+      bottom: 0;
+      height: 1px;
+      background: linear-gradient(
+        90deg,
+        rgba(255, 255, 255, 0) 0%,
+        rgba(255, 255, 255, 0.08) 16%,
+        rgba(255, 255, 255, 0.08) 84%,
+        rgba(255, 255, 255, 0) 100%
+      );
+      pointer-events: none;
+    }
+
+    .history-sort-item {
+      width: 100%;
+      padding: 10px 11px;
+      border-radius: 11px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      font-family: var(--font-sans);
+      font-size: 14.5px;
+      font-weight: 450;
+      line-height: 1.2;
+      color: rgba(242, 244, 250, 0.94);
+      text-align: left;
+      transition: background-color 0.12s ease, color 0.12s ease, transform 0.08s ease;
+    }
+
+    .history-sort-item:active {
+      background-color: rgba(255, 255, 255, 0.09);
+      color: #ffffff;
+      transform: scale(0.98);
+    }
+
+    .history-sort-btn.open {
+      background-color: rgba(255, 255, 255, 0.08);
+      color: #ffffff;
+    }
+
+    #historyDrawer:not(.open) .history-sort-backdrop,
+    #historyDrawer:not(.open) .history-sort-menu {
+      visibility: hidden !important;
+      pointer-events: none !important;
+    }
+
     .history-glass-btn {
       position: relative;
       isolation: isolate;
@@ -5840,6 +6000,11 @@
       .history-search-ico {
         width: 21px;
         height: 21px;
+      }
+
+      .chat-create-actions .history-ico-btn svg {
+        width: 25px;
+        height: 25px;
       }
 
       .history-search-titles-lbl,
@@ -12707,16 +12872,16 @@
         <div class="history-header-bar" id="historyHeaderBar">
           <div class="chat-create-actions">
             <button class="history-ico-btn" id="historyNewFolderBtn" type="button" title="New Folder" aria-label="New Folder">
-              <svg viewBox="0 0 24 24" aria-hidden="true">
-                <path fill="currentColor" d="M1.8 6.65C1.8 5.52 2.72 4.6 3.85 4.6H8.25C9.15 4.6 9.65 5.0 10.1 5.62C10.55 6.24 11.05 6.75 11.9 6.75H13.03A5.65 5.65 0 0 0 13.78 8.75H1.8Z"></path>
-                <path fill="currentColor" d="M3.3 10.00H14.82A5.65 5.65 0 0 0 19.60 11.36V17.85A2.35 2.35 0 0 1 17.25 20.2H4.15A2.35 2.35 0 0 1 1.8 17.85V11.5A1.5 1.5 0 0 1 3.3 10.00Z"></path>
-                <path fill="currentColor" fill-rule="evenodd" d="M18.60 1.40A4.40 4.40 0 1 0 18.60 10.20A4.40 4.40 0 1 0 18.60 1.40ZM17.90 3.85A0.70 0.70 0 0 1 19.30 3.85V5.10H20.55A0.70 0.70 0 0 1 20.55 6.50H19.30V7.75A0.70 0.70 0 0 1 17.90 7.75V6.50H16.65A0.70 0.70 0 0 1 16.65 5.10H17.90Z"></path>
+              <svg viewBox="0 0 28 28" aria-hidden="true">
+                <path fill="currentColor" d="M1.4 8.1C1.4 6.83 2.43 5.8 3.7 5.8H8.65C9.68 5.8 10.25 6.26 10.78 6.95C11.3 7.64 11.88 8.15 12.85 8.15H14.02A7.40 7.40 0 0 0 14.92 10.55H1.4Z"></path>
+                <path fill="currentColor" d="M3.00 12.55H16.64A7.40 7.40 0 0 0 21.80 14.18V20.90A2.7 2.7 0 0 1 19.10 23.60H4.10A2.7 2.7 0 0 1 1.40 20.90V14.15A1.6 1.6 0 0 1 3.00 12.55Z"></path>
+                <path fill="currentColor" fill-rule="evenodd" d="M21.30 1.65A5.15 5.15 0 1 0 21.30 11.95A5.15 5.15 0 1 0 21.30 1.65ZM20.34 4.71A0.96 0.96 0 0 1 22.26 4.71V5.84H23.39A0.96 0.96 0 0 1 23.39 7.76H22.26V8.89A0.96 0.96 0 0 1 20.34 8.89V7.76H19.21A0.96 0.96 0 0 1 19.21 5.84H20.34Z"></path>
               </svg>
             </button>
             <button class="history-ico-btn" id="historyNewChatBtn" type="button" title="New Chat" aria-label="New Chat">
-              <svg viewBox="0 0 24 24" aria-hidden="true">
-                <path fill="currentColor" fill-rule="evenodd" d="M4.7 5.40H12.96A5.65 5.65 0 0 0 19.60 11.36V15.2A2.9 2.9 0 0 1 16.7 18.1H9.95L6.35 20.7C5.74 21.14 4.9 20.7 4.9 19.95V18.1H4.7A2.9 2.9 0 0 1 1.8 15.2V8.3A2.9 2.9 0 0 1 4.7 5.40ZM5.80 9.65H11.10A0.80 0.80 0 0 1 11.10 11.25H5.80A0.80 0.80 0 0 1 5.80 9.65ZM5.80 13.05H8.80A0.80 0.80 0 0 1 8.80 14.65H5.80A0.80 0.80 0 0 1 5.80 13.05Z"></path>
-                <path fill="currentColor" fill-rule="evenodd" d="M18.60 1.40A4.40 4.40 0 1 0 18.60 10.20A4.40 4.40 0 1 0 18.60 1.40ZM17.90 3.85A0.70 0.70 0 0 1 19.30 3.85V5.10H20.55A0.70 0.70 0 0 1 20.55 6.50H19.30V7.75A0.70 0.70 0 0 1 17.90 7.75V6.50H16.65A0.70 0.70 0 0 1 16.65 5.10H17.90Z"></path>
+              <svg viewBox="0 0 28 28" aria-hidden="true">
+                <path fill="currentColor" fill-rule="evenodd" d="M4.70 6.60H13.90A7.40 7.40 0 0 0 21.80 14.18V18.10A3.3 3.3 0 0 1 18.50 21.40H10.65L6.55 24.35C5.86 24.85 4.9 24.35 4.9 23.5V21.40H4.70A3.3 3.3 0 0 1 1.40 18.10V9.90A3.3 3.3 0 0 1 4.70 6.60ZM6.42 11.03H13.18A1.12 1.12 0 0 1 13.18 13.27H6.42A1.12 1.12 0 0 1 6.42 11.03ZM6.42 15.23H10.28A1.12 1.12 0 0 1 10.28 17.47H6.42A1.12 1.12 0 0 1 6.42 15.23Z"></path>
+                <path fill="currentColor" fill-rule="evenodd" d="M21.30 1.65A5.15 5.15 0 1 0 21.30 11.95A5.15 5.15 0 1 0 21.30 1.65ZM20.34 4.71A0.96 0.96 0 0 1 22.26 4.71V5.84H23.39A0.96 0.96 0 0 1 23.39 7.76H22.26V8.89A0.96 0.96 0 0 1 20.34 8.89V7.76H19.21A0.96 0.96 0 0 1 19.21 5.84H20.34Z"></path>
               </svg>
             </button>
           </div>
@@ -12743,7 +12908,7 @@
               </button>
             </div>
 
-            <button class="history-ico-btn history-sort-btn" id="historySortBtn" type="button" title="Sort chats" aria-label="Sort chats">
+            <button class="history-ico-btn history-sort-btn" id="historySortBtn" type="button" title="Sort selected" aria-label="Sort selected" aria-haspopup="menu" aria-expanded="false" aria-controls="historySortMenu">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.45" stroke-linecap="round" aria-hidden="true">
                 <line x1="4" y1="6.9" x2="20" y2="6.9"></line>
                 <line x1="4" y1="12" x2="15" y2="12"></line>
@@ -12757,6 +12922,17 @@
           </button>
         </div>
       </header>
+
+      <div class="history-sort-backdrop" id="historySortBackdrop" aria-hidden="true"></div>
+      <div class="history-sort-menu" id="historySortMenu" role="menu" aria-label="Sort selected items" aria-hidden="true">
+        <div class="history-sort-header">Sort selected:</div>
+        <button class="history-sort-item" id="historySortAzBtn" data-history-sort="az" type="button" role="menuitem">
+          <span>A–Z</span>
+        </button>
+        <button class="history-sort-item" id="historySortDateBtn" data-history-sort="date" type="button" role="menuitem">
+          <span>Last update</span>
+        </button>
+      </div>
 
       <div class="history-sheet-body" id="historySheetBody">
         <div class="audio-panel-scroll drawer-panel-scroll" id="historyPanelScroll">
