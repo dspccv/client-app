@@ -6458,6 +6458,11 @@
 
     autoTtsBtn.classList.toggle('is-active', Boolean(state.autoTts));
     autoTtsBtn.setAttribute('aria-pressed', String(Boolean(state.autoTts)));
+    const hfBtn = document.getElementById('handsFreeBtn');
+    if (hfBtn) {
+      hfBtn.classList.toggle('is-active', Boolean(state.handsFree));
+      hfBtn.setAttribute('aria-pressed', String(Boolean(state.handsFree)));
+    }
   }
 
   // Speed autosaves directly into active preset and does NOT trigger dirty state
@@ -9286,6 +9291,16 @@
     autoTtsBtn.setAttribute('aria-pressed', String(state.autoTts));
     persistSettings();
   });
+
+  const handsFreeBtnEl = document.getElementById('handsFreeBtn');
+  if (handsFreeBtnEl) {
+    handsFreeBtnEl.addEventListener('click', () => {
+      if (state.micState !== 'idle') return;
+      state.handsFree = !state.handsFree;
+      handsFreeBtnEl.classList.toggle('is-active', state.handsFree);
+      handsFreeBtnEl.setAttribute('aria-pressed', String(state.handsFree));
+    });
+  }
 
   document.getElementById('attachBtn').addEventListener('click', () => {
     if (state.micState !== 'idle') return;

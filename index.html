@@ -2128,7 +2128,7 @@
       width: calc(100vw - 32px);
       height: 82px;
       pointer-events: none;
-      background-color: rgba(20, 20, 20, 0.9);
+      background-color: rgba(18, 18, 24, 0.92);
       backdrop-filter: blur(18px);
       -webkit-backdrop-filter: blur(18px);
       transition: left 0.32s cubic-bezier(0.22, 1, 0.36, 1);
@@ -2143,7 +2143,7 @@
     .tier2-row.has-custom-bg .t2-pill-bg {
       backdrop-filter: none;
       -webkit-backdrop-filter: none;
-      background-color: #141414;
+      background-color: #121218;
       background-image:
         linear-gradient(rgba(10, 10, 14, 0.22), rgba(10, 10, 14, 0.22)),
         var(--t2-bg-img);
@@ -2288,7 +2288,7 @@
       min-height: 0;
       padding: 0;
       border-radius: 50%;
-      background-color: #1c1c1e;
+      background-color: #1b1b23;
       color: #d4d6de;
       box-shadow: 0 2px 10px rgba(0, 0, 0, 0.45);
       overflow: hidden;
@@ -2329,7 +2329,7 @@
     }
 
     .t2-persona:active {
-      background-color: #252528;
+      background-color: #252530;
       transform: scale(0.94);
     }
 
@@ -2458,7 +2458,7 @@
     .tier2-row.is-collapsed .t2-audio {
       width: var(--menu-item-h);
       height: var(--menu-item-h);
-      background-color: #1c1c1e;
+      background-color: #1b1b23;
       color: #d4d6de;
       box-shadow: 0 2px 10px rgba(0, 0, 0, 0.45);
       transition:
@@ -2478,7 +2478,7 @@
 
     html.t2-collapsed .t2-audio:active,
     .tier2-row.is-collapsed .t2-audio:active {
-      background-color: #252528;
+      background-color: #252530;
       transform: scale(0.94);
     }
 
@@ -2574,7 +2574,7 @@
     }
 
     .t2-scrub-btn {
-      width: 30px;
+      width: 31px;
       height: 38px;
       border-radius: 9999px;
       color: #ced0d8;
@@ -2592,20 +2592,20 @@
     }
 
     .t2-scrub-btn svg {
-      width: 15px;
-      height: 15px;
+      width: 16.5px;
+      height: 16.5px;
       fill: currentColor;
       stroke: none;
     }
 
     .t2-scrub-play {
-      width: 32px;
+      width: 33px;
       color: #bec1ca;
     }
 
     .t2-scrub-play svg {
-      width: 16px;
-      height: 16px;
+      width: 17.5px;
+      height: 17.5px;
       transform: translateX(1px);
     }
 
@@ -2621,6 +2621,19 @@
       min-height: 38px;
       padding: 0;
       border-radius: 50%;
+      transition: background-color 0.14s ease, color 0.14s ease, box-shadow 0.14s ease, transform 0.1s ease;
+    }
+
+    .t2-mode-pill.is-active {
+      background-color: #14141b;
+      color: #d8dbe4;
+      box-shadow: inset 0 0 0 1.2px rgba(216, 219, 228, 0.56);
+    }
+
+    .t2-mode-pill.is-active:active {
+      background-color: #1d1d26;
+      color: #e4e7ef;
+      transform: scale(0.9);
     }
 
     .t2-mode-pill svg {
@@ -2662,6 +2675,19 @@
     html:not(.t2-collapsed) .tier2-row.has-custom-bg.is-light-bg:not(.is-collapsed) .tier2-btn:not(.t2-persona).is-active {
       background-color: rgba(0, 0, 0, 0.14);
       color: #0a0b0e;
+    }
+
+    html:not(.t2-collapsed) .tier2-row.has-custom-bg.is-light-bg:not(.is-collapsed) .tier2-btn.t2-mode-pill.is-active {
+      background-color: #d8dbe2;
+      color: #181a20;
+      box-shadow:
+        inset 0 0 0 1px rgba(24, 26, 32, 0.14),
+        0 2px 6px rgba(0, 0, 0, 0.16);
+    }
+
+    html:not(.t2-collapsed) .tier2-row.has-custom-bg.is-light-bg:not(.is-collapsed) .tier2-btn.t2-mode-pill.is-active:active {
+      background-color: #c8ccd4;
+      color: #121419;
     }
 
     html:not(.t2-collapsed) .tier2-row.has-custom-bg.is-light-bg:not(.is-collapsed) .t2-scrub-btn {
@@ -2706,10 +2732,10 @@
         padding: 0 3px;
       }
       .t2-scrub-btn {
-        width: 27px;
+        width: 28px;
       }
       .t2-scrub-play {
-        width: 29px;
+        width: 30px;
       }
     }
 
@@ -4690,7 +4716,7 @@
       margin: 0 16px 0;
       min-height: 60px;
       border-radius: 30px;
-      background-color: rgba(44, 46, 52, 0.88);
+      background-color: rgba(27, 27, 35, 0.92);
       backdrop-filter: blur(18px);
       -webkit-backdrop-filter: blur(18px);
       box-shadow: 0 6px 20px rgba(0, 0, 0, 0.52);
@@ -4722,7 +4748,7 @@
     }
 
     .composer-capsule.is-mic-armed {
-      background-color: rgba(54, 56, 64, 0.94);
+      background-color: rgba(37, 37, 48, 0.95);
       box-shadow: 0 8px 26px rgba(0, 0, 0, 0.62);
     }
 
@@ -4982,7 +5008,7 @@
       margin-bottom: -32px;
       border-radius: 28px;
       padding: 0;
-      background-color: rgba(34, 36, 42, 0.92);
+      background-color: rgba(27, 27, 35, 0.94);
       box-shadow: 0 10px 30px rgba(0, 0, 0, 0.68);
     }
 
@@ -5145,7 +5171,7 @@
       z-index: 4;
       isolation: isolate;
       border-radius: 28px;
-      background-color: rgba(34, 36, 42, 0.92);
+      background-color: rgba(27, 27, 35, 0.94);
       backdrop-filter: blur(18px);
       -webkit-backdrop-filter: blur(18px);
       box-shadow: 0 10px 30px rgba(0, 0, 0, 0.68);
