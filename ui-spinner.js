@@ -326,6 +326,10 @@
       background-color: rgba(255, 255, 255, 0.11);
     }
 
+    .os-row.ctx-active {
+      background-color: rgba(255, 255, 255, 0.095);
+    }
+
     .os-row-select {
       flex: 1 1 auto;
       min-width: 0;
@@ -1155,6 +1159,12 @@
     return null;
   }
 
+  function getHoldItemHandler() {
+    if (!activeConfig) return null;
+    if (typeof activeConfig.onHoldItem === 'function') return activeConfig.onHoldItem;
+    return null;
+  }
+
   function renderHeaderActions(actions) {
     if (!actionsEl) return;
     actionsEl.innerHTML = '';
@@ -1337,6 +1347,8 @@
     }
 
     const hasMenu = Boolean(getMenuHandler());
+    const hasHoldItem = Boolean(getHoldItemHandler());
+    const hasHold = hasMenu || hasHoldItem;
     const menuAriaLabel = (activeConfig && activeConfig.menuAriaLabel) || 'Settings';
     const frag = document.createDocumentFragment();
 
@@ -1419,7 +1431,7 @@
         row.classList.remove('is-hold-priming');
       };
 
-      if (hasMenu) {
+      if (hasHold) {
         selectBtn.addEventListener('pointerdown', (e) => {
           if (state.micState !== 'idle' || !isOpen()) return;
           if (e.pointerType === 'mouse' && e.button !== 0) return;
@@ -1442,7 +1454,14 @@
             clearHold();
             clearWindowSelection();
             try { if (navigator.vibrate) navigator.vibrate(10); } catch (_) {}
-            openItemSettings(idx);
+            const holdFn = getHoldItemHandler();
+            if (holdFn) {
+              isListPointerActive = false;
+              closeTooltip(true);
+              holdFn(idx, currentItems[idx], row);
+            } else {
+              openItemSettings(idx);
+            }
           }, HOLD_MS);
         }, { passive: true });
 

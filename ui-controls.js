@@ -1225,10 +1225,17 @@
         }
         setBottomPanel('persona');
       },
+      onHoldItem: (idx, item, rowEl) => {
+        if (!Number.isInteger(idx) || !rowEl) return;
+        openVoicePresetContextMenu(rowEl, 'persona', { targetIdx: idx, fromHold: true });
+      },
       onHoldActive: () => {
         setBottomPanel('persona');
       },
       onClose: () => {
+        if (isVoicePresetContextMenuOpen()) {
+          closeVoicePresetContextMenu();
+        }
         if (personaDockBtn) {
           personaDockBtn.classList.toggle('is-active', state.activeBottomPanel === 'persona');
         }
@@ -1620,10 +1627,18 @@
         }
         setBottomPanel('audio');
       },
+      onHoldItem: (idx, item, rowEl) => {
+        const targetKey = (item && item.id) || keys[idx];
+        if (!targetKey || !rowEl) return;
+        openVoicePresetContextMenu(rowEl, 'voice', { targetKey, fromHold: true });
+      },
       onHoldActive: () => {
         setBottomPanel('audio');
       },
       onClose: () => {
+        if (isVoicePresetContextMenuOpen()) {
+          closeVoicePresetContextMenu();
+        }
         if (audioDockBtn) {
           audioDockBtn.classList.toggle('is-active', state.activeBottomPanel === 'audio');
         }
@@ -4076,6 +4091,7 @@
 
   let voicePresetCtxBackdropEl = null;
   let voicePresetCtxMenuEl = null;
+  let voicePresetCtxAnchorEl = null;
   let voicePresetLongPressPointerDown = false;
   let voicePresetCtxIgnoreBackdropUntil = 0;
 
@@ -4221,34 +4237,45 @@
         text-overflow: ellipsis;
         white-space: nowrap;
       }
-      .voice-preset-ctx-backdrop {
+      .ctx-backdrop.voice-preset-ctx-backdrop {
         position: absolute;
         inset: 0;
         z-index: 88;
-        background: rgba(0, 0, 0, 0.36);
-        backdrop-filter: blur(2px);
-        -webkit-backdrop-filter: blur(2px);
+        background: rgba(0, 0, 0, 0.44);
+        backdrop-filter: blur(3px);
+        -webkit-backdrop-filter: blur(3px);
         opacity: 0;
         visibility: hidden;
         pointer-events: none;
         transition: opacity 0.16s ease, visibility 0s linear 0.18s;
       }
-      .voice-preset-ctx-backdrop.visible {
+      .ctx-backdrop.voice-preset-ctx-backdrop.visible {
         opacity: 1;
         visibility: visible;
         pointer-events: auto;
         transition: opacity 0.16s ease, visibility 0s linear 0s;
       }
-      .voice-preset-ctx-menu {
+      .ctx-menu.ios-ctx-menu.voice-preset-ctx-menu {
         position: absolute;
         z-index: 89;
-        width: 226px;
+        width: 224px;
         padding: 6px;
         border-radius: 16px;
-        background-color: rgba(34, 36, 42, 0.94);
+        background-color: rgba(20, 20, 26, 0.96);
+        background-image: linear-gradient(
+          180deg,
+          rgba(255, 255, 255, 0.032) 0%,
+          rgba(255, 255, 255, 0.008) 45%,
+          rgba(0, 0, 0, 0.06) 100%
+        );
         backdrop-filter: blur(22px);
         -webkit-backdrop-filter: blur(22px);
-        box-shadow: 0 18px 46px rgba(0, 0, 0, 0.72);
+        box-shadow:
+          0 18px 46px rgba(0, 0, 0, 0.9),
+          0 4px 16px rgba(0, 0, 0, 0.65),
+          inset 0 0.5px 0 rgba(255, 255, 255, 0.06);
+        isolation: isolate;
+        overflow: hidden;
         display: flex;
         flex-direction: column;
         gap: 2px;
@@ -4259,14 +4286,37 @@
         transform: scale(0.92);
         transition: opacity 0.16s ease, transform 0.18s cubic-bezier(0.22, 1, 0.36, 1), visibility 0s linear 0.18s;
       }
-      .voice-preset-ctx-menu.open {
+      .ctx-menu.ios-ctx-menu.voice-preset-ctx-menu::after {
+        content: "";
+        position: absolute;
+        inset: 0;
+        border-radius: inherit;
+        padding: 1px;
+        pointer-events: none;
+        background: linear-gradient(
+          145deg,
+          rgba(255, 255, 255, 0.16) 0%,
+          rgba(255, 255, 255, 0.055) 35%,
+          rgba(255, 255, 255, 0.025) 70%,
+          rgba(255, 255, 255, 0.11) 100%
+        );
+        -webkit-mask:
+          linear-gradient(#fff 0 0) content-box,
+          linear-gradient(#fff 0 0);
+        -webkit-mask-composite: xor;
+        mask:
+          linear-gradient(#fff 0 0) content-box,
+          linear-gradient(#fff 0 0);
+        mask-composite: exclude;
+      }
+      .ctx-menu.ios-ctx-menu.voice-preset-ctx-menu.open {
         opacity: 1;
         visibility: visible;
         pointer-events: auto;
         transform: scale(1);
         transition: opacity 0.16s ease, transform 0.18s cubic-bezier(0.22, 1, 0.36, 1), visibility 0s linear 0s;
       }
-      .voice-preset-ctx-menu .vp-ctx-item {
+      .ctx-menu.ios-ctx-menu.voice-preset-ctx-menu .vp-ctx-item {
         width: 100%;
         min-height: 40px;
         padding: 0 12px;
@@ -4275,49 +4325,62 @@
         align-items: center;
         justify-content: space-between;
         gap: 12px;
-        font-size: 15px;
-        font-weight: 400;
-        color: var(--menu-active-text, #e8eaef);
+        font-family: var(--font-sans);
+        font-size: 14.5px;
+        font-weight: 450;
+        color: rgba(238, 240, 246, 0.92);
         text-align: left;
         background-color: transparent;
-        transition: background-color 0.12s ease, opacity 0.12s ease;
+        transition: background-color 0.12s ease, color 0.12s ease, opacity 0.12s ease;
       }
-      .voice-preset-ctx-menu .vp-ctx-item:active:not(:disabled) {
-        background-color: rgba(255, 255, 255, 0.1);
+      .ctx-menu.ios-ctx-menu.voice-preset-ctx-menu .vp-ctx-item:active:not(:disabled) {
+        background-color: rgba(255, 255, 255, 0.085);
+        color: #ffffff;
       }
-      .voice-preset-ctx-menu .vp-ctx-item.is-danger {
-        color: #ff6b6b;
+      .ctx-menu.ios-ctx-menu.voice-preset-ctx-menu .vp-ctx-item.is-danger {
+        color: var(--rec-red, #f05d62);
       }
-      .voice-preset-ctx-menu .vp-ctx-item.is-stub {
+      .ctx-menu.ios-ctx-menu.voice-preset-ctx-menu .vp-ctx-item.is-danger:active:not(:disabled) {
+        background-color: rgba(240, 93, 98, 0.14);
+        color: #ff7b80;
+      }
+      .ctx-menu.ios-ctx-menu.voice-preset-ctx-menu .vp-ctx-item.is-stub {
         color: var(--text-level, #8e9196);
         opacity: 0.78;
       }
-      .voice-preset-ctx-menu .vp-ctx-item:disabled,
-      .voice-preset-ctx-menu .vp-ctx-item.is-disabled {
+      .ctx-menu.ios-ctx-menu.voice-preset-ctx-menu .vp-ctx-item:disabled,
+      .ctx-menu.ios-ctx-menu.voice-preset-ctx-menu .vp-ctx-item.is-disabled {
         opacity: 0.34;
         pointer-events: none;
       }
-      .voice-preset-ctx-menu .vp-ctx-icon {
-        width: 17px;
-        height: 17px;
+      .ctx-menu.ios-ctx-menu.voice-preset-ctx-menu .vp-ctx-icon {
+        width: 16px;
+        height: 16px;
         display: inline-flex;
         align-items: center;
         justify-content: center;
         flex-shrink: 0;
+        opacity: 0.86;
       }
-      .voice-preset-ctx-menu .vp-ctx-icon svg {
-        width: 17px;
-        height: 17px;
+      .ctx-menu.ios-ctx-menu.voice-preset-ctx-menu .vp-ctx-icon svg {
+        width: 16px;
+        height: 16px;
         stroke: currentColor;
         fill: none;
         stroke-width: 1.9;
         stroke-linecap: round;
         stroke-linejoin: round;
       }
-      .voice-preset-ctx-menu .ctx-divider {
+      .ctx-menu.ios-ctx-menu.voice-preset-ctx-menu .ctx-divider {
         height: 1px;
-        margin: 4px 8px;
-        background-color: rgba(255, 255, 255, 0.09);
+        margin: 4px 10px;
+        background: linear-gradient(
+          90deg,
+          rgba(255, 255, 255, 0) 0%,
+          rgba(255, 255, 255, 0.09) 14%,
+          rgba(255, 255, 255, 0.09) 86%,
+          rgba(255, 255, 255, 0) 100%
+        );
       }
     `;
     document.head.appendChild(st);
@@ -4468,9 +4531,11 @@
     return { key: newKey, name: candidate };
   }
 
-  async function renameActiveVoicePreset() {
+  async function renameActiveVoicePreset(explicitKey = null) {
     if (state.micState !== 'idle') return;
-    const targetKey = state.activeVoicePreset;
+    const targetKey = (explicitKey && state.voicePresets && state.voicePresets[explicitKey])
+      ? explicitKey
+      : state.activeVoicePreset;
     if (!targetKey || !state.voicePresets[targetKey]) return;
     if (!APP.modal || typeof APP.modal.openTextEditor !== 'function') return;
 
@@ -4632,43 +4697,60 @@
     persistSettings();
   }
 
-  function duplicateActiveVoicePreset() {
+  function duplicateActiveVoicePreset(explicitKey = null) {
     if (state.micState !== 'idle') return;
-    const activeKey = state.activeVoicePreset;
-    const rawDraft = captureLiveVoiceDraft();
+    const targetKey = (explicitKey && state.voicePresets && state.voicePresets[explicitKey])
+      ? explicitKey
+      : state.activeVoicePreset;
+    if (!targetKey || !state.voicePresets[targetKey]) return;
+
+    const isAct = targetKey === state.activeVoicePreset;
+    const savedSrc = state.voicePresets[targetKey];
+    const resolvedTtsId = isAct ? state.ttsId : inferPresetTtsId(savedSrc, state.ttsId);
+    const rawDraft = isAct
+      ? captureLiveVoiceDraft()
+      : normalizeVoicePreset(Object.assign({}, savedSrc, { ttsId: resolvedTtsId }), savedSrc);
     const baseName = (rawDraft.name && rawDraft.name.trim())
       ? rawDraft.name.trim()
-      : getPresetDisplayName(activeKey);
+      : getPresetDisplayName(targetKey);
     const { key: newKey, name: newName } = generateDuplicatePresetKeyAndName(baseName);
 
     const clonedSaved = normalizeVoicePreset(
       Object.assign({}, rawDraft, {
         id: generateVoiceId(),
         name: newName,
-        ttsId: state.ttsId
+        ttsId: resolvedTtsId
       }),
       rawDraft
     );
+    clonedSaved.ttsId = resolvedTtsId;
 
     state.voicePresets[newKey] = clonedSaved;
-    state.activeVoicePreset = newKey;
-    state.voiceDraft = normalizeVoicePreset(clonedSaved, clonedSaved);
-    state.voiceDraft.ttsId = state.ttsId;
-
-    APP.tts.ensureValidVoice();
-    syncAudioPanelUI();
-    APP.tts.applyLiveSpeed();
-    scheduleLiveDspRepatch(true);
+    if (isAct) {
+      state.activeVoicePreset = newKey;
+      state.ttsId = resolvedTtsId;
+      state.voiceDraft = normalizeVoicePreset(clonedSaved, clonedSaved);
+      state.voiceDraft.ttsId = state.ttsId;
+      APP.tts.ensureValidVoice();
+      syncAudioPanelUI();
+      APP.tts.applyLiveSpeed();
+      scheduleLiveDspRepatch(true);
+    } else {
+      selectVoicePresetByKey(newKey, { source: 'manual' });
+    }
+    syncPersonaUI();
     persistSettings(true);
     showToast(`Duplicated: ${newName}`);
   }
 
-  function requestDeleteActiveVoicePreset() {
+  function requestDeleteActiveVoicePreset(explicitKey = null) {
     if (state.micState !== 'idle') return;
     const keys = Object.keys(state.voicePresets || {});
     if (keys.length <= 1) return;
 
-    const targetKey = state.activeVoicePreset;
+    const targetKey = (explicitKey && state.voicePresets && state.voicePresets[explicitKey])
+      ? explicitKey
+      : state.activeVoicePreset;
     if (!targetKey || !state.voicePresets[targetKey]) return;
     const displayName = getPresetDisplayName(targetKey);
 
@@ -4681,6 +4763,7 @@
       onConfirm: () => {
         const curKeys = Object.keys(state.voicePresets || {});
         if (curKeys.length <= 1 || !state.voicePresets[targetKey]) return;
+        const wasActive = targetKey === state.activeVoicePreset;
         const idx = curKeys.indexOf(targetKey);
         const targetId = (state.voicePresets[targetKey] && state.voicePresets[targetKey].id) || '';
         delete state.voicePresets[targetKey];
@@ -4695,8 +4778,13 @@
         }
         const remaining = Object.keys(state.voicePresets || {});
         if (remaining.length === 0) return;
-        const nextKey = remaining[Math.min(Math.max(0, idx), remaining.length - 1)];
-        selectVoicePresetByKey(nextKey);
+        if (wasActive) {
+          const nextKey = remaining[Math.min(Math.max(0, idx), remaining.length - 1)];
+          selectVoicePresetByKey(nextKey);
+        } else {
+          syncAudioPanelUI();
+          persistSettings(true);
+        }
         syncPersonaUI();
         showToast(`Deleted: ${displayName}`);
       }
@@ -4704,7 +4792,18 @@
   }
 
   function ensureVoicePresetContextMenu() {
+    injectAudioPanelExtraStyles();
     if (voicePresetCtxMenuEl && voicePresetCtxBackdropEl) return;
+
+    const releaseHoldGuard = () => {
+      if (!voicePresetLongPressPointerDown) return;
+      voicePresetLongPressPointerDown = false;
+      voicePresetCtxIgnoreBackdropUntil = Date.now() + 280;
+    };
+    window.addEventListener('pointerup', releaseHoldGuard, { passive: true });
+    window.addEventListener('pointercancel', releaseHoldGuard, { passive: true });
+    window.addEventListener('touchend', releaseHoldGuard, { passive: true });
+    window.addEventListener('touchcancel', releaseHoldGuard, { passive: true });
 
     voicePresetCtxBackdropEl = document.createElement('div');
     voicePresetCtxBackdropEl.id = 'voicePresetCtxBackdrop';
@@ -4722,7 +4821,7 @@
     voicePresetCtxMenuEl.id = 'voicePresetCtxMenu';
     voicePresetCtxMenuEl.className = 'ctx-menu ios-ctx-menu voice-preset-ctx-menu';
     voicePresetCtxMenuEl.setAttribute('role', 'menu');
-    voicePresetCtxMenuEl.setAttribute('aria-label', 'Voice preset actions');
+    voicePresetCtxMenuEl.setAttribute('aria-label', 'Preset actions');
     voicePresetCtxMenuEl.addEventListener('contextmenu', (e) => {
       e.preventDefault();
     });
@@ -4738,23 +4837,68 @@
   function closeVoicePresetContextMenu() {
     if (voicePresetCtxMenuEl) voicePresetCtxMenuEl.classList.remove('open');
     if (voicePresetCtxBackdropEl) voicePresetCtxBackdropEl.classList.remove('visible');
+    if (voicePresetCtxAnchorEl) {
+      voicePresetCtxAnchorEl.classList.remove('ctx-active');
+      voicePresetCtxAnchorEl = null;
+    }
     if (voicePresetSelectBtn) voicePresetSelectBtn.classList.remove('ctx-active');
     if (personaSelectBtn) personaSelectBtn.classList.remove('ctx-active');
   }
 
-  function openVoicePresetContextMenu(anchorEl, kind = 'voice') {
+  function openVoicePresetContextMenu(anchorEl, kind = 'voice', opts = null) {
     if (state.micState !== 'idle' || !anchorEl) return;
     ensureVoicePresetContextMenu();
     closePopover();
+    if (voicePresetCtxAnchorEl && voicePresetCtxAnchorEl !== anchorEl) {
+      voicePresetCtxAnchorEl.classList.remove('ctx-active');
+    }
 
     if (isEditableTarget(document.activeElement) && typeof document.activeElement.blur === 'function') {
       document.activeElement.blur();
     }
 
+    const cfgOpts = opts && typeof opts === 'object' ? opts : {};
+    if (cfgOpts.fromHold) {
+      voicePresetLongPressPointerDown = true;
+      voicePresetCtxIgnoreBackdropUntil = Date.now() + 360;
+    }
+
     const isPersonaCtx = kind === 'persona';
+    const targetPersonaIdx = isPersonaCtx
+      ? (Number.isInteger(cfgOpts.targetIdx) ? cfgOpts.targetIdx : state.activePersonaIndex)
+      : null;
+    const targetVoiceKey = !isPersonaCtx
+      ? ((cfgOpts.targetKey && state.voicePresets && state.voicePresets[cfgOpts.targetKey]) ? cfgOpts.targetKey : state.activeVoicePreset)
+      : null;
+
     const canDelete = isPersonaCtx
       ? (Array.isArray(state.personas) && state.personas.length > 1)
       : (Object.keys(state.voicePresets || {}).length > 1);
+    const importDisabled = isPersonaCtx && Boolean(personaCardBusy);
+
+    voicePresetCtxMenuEl.setAttribute('aria-label', isPersonaCtx ? 'Persona actions' : 'Voice preset actions');
+
+    const extraActionsHtml = isPersonaCtx
+      ? `
+        <button type="button" class="vp-ctx-item${importDisabled ? ' is-disabled' : ''}" role="menuitem" data-vp-action="import"${importDisabled ? ' disabled aria-disabled="true"' : ''}>
+          <span>Import</span>
+          <span class="vp-ctx-icon" aria-hidden="true">${ICONS.import}</span>
+        </button>
+        <button type="button" class="vp-ctx-item" role="menuitem" data-vp-action="share">
+          <span>Share</span>
+          <span class="vp-ctx-icon" aria-hidden="true">${ICONS.share}</span>
+        </button>
+      `
+      : `
+        <button type="button" class="vp-ctx-item" role="menuitem" data-vp-action="copy-settings">
+          <span>Copy Settings</span>
+          <span class="vp-ctx-icon" aria-hidden="true">${ICONS.copy}</span>
+        </button>
+        <button type="button" class="vp-ctx-item" role="menuitem" data-vp-action="paste-settings">
+          <span>Paste Settings</span>
+          <span class="vp-ctx-icon" aria-hidden="true">${ICONS.paste}</span>
+        </button>
+      `;
 
     voicePresetCtxMenuEl.innerHTML = `
       <button type="button" class="vp-ctx-item" role="menuitem" data-vp-action="rename">
@@ -4770,18 +4914,7 @@
         <span class="vp-ctx-icon" aria-hidden="true">${ICONS.trash}</span>
       </button>
       <div class="ctx-divider" role="separator"></div>
-      <button type="button" class="vp-ctx-item is-stub" role="menuitem" data-vp-action="import">
-        <span>Import</span>
-        <span class="vp-ctx-icon" aria-hidden="true">${ICONS.import}</span>
-      </button>
-      <button type="button" class="vp-ctx-item is-stub" role="menuitem" data-vp-action="paste-settings">
-        <span>Paste Settings</span>
-        <span class="vp-ctx-icon" aria-hidden="true">${ICONS.paste}</span>
-      </button>
-      <button type="button" class="vp-ctx-item is-stub" role="menuitem" data-vp-action="share">
-        <span>Share</span>
-        <span class="vp-ctx-icon" aria-hidden="true">${ICONS.share}</span>
-      </button>
+      ${extraActionsHtml}
     `;
 
     voicePresetCtxMenuEl.querySelectorAll('[data-vp-action]').forEach((itemBtn) => {
@@ -4791,28 +4924,30 @@
         const action = itemBtn.dataset.vpAction;
         closeVoicePresetContextMenu();
         if (action === 'rename') {
-          if (isPersonaCtx) renameActivePersona();
-          else renameActiveVoicePreset();
+          if (isPersonaCtx) renameActivePersona(targetPersonaIdx);
+          else renameActiveVoicePreset(targetVoiceKey);
         } else if (action === 'duplicate') {
-          if (isPersonaCtx) duplicateActivePersona();
-          else duplicateActiveVoicePreset();
+          if (isPersonaCtx) duplicateActivePersona(targetPersonaIdx);
+          else duplicateActiveVoicePreset(targetVoiceKey);
         } else if (action === 'delete') {
-          if (isPersonaCtx) requestDeleteActivePersona();
-          else requestDeleteActiveVoicePreset();
+          if (isPersonaCtx) requestDeleteActivePersona(targetPersonaIdx);
+          else requestDeleteActiveVoicePreset(targetVoiceKey);
         } else if (action === 'import') {
-          showToast('Import: coming soon');
-        } else if (action === 'paste-settings') {
-          showToast('Paste Settings: coming soon');
+          openPersonaCardImportPicker(targetPersonaIdx);
         } else if (action === 'share') {
-          showToast('Share: coming soon');
+          openCardExportModal(targetPersonaIdx);
+        } else if (action === 'copy-settings') {
+          copyVoicePresetSettingsToClipboard(targetVoiceKey);
+        } else if (action === 'paste-settings') {
+          pasteVoicePresetSettingsFromClipboard(targetVoiceKey);
         }
       });
     });
 
     const shellRect = appShell.getBoundingClientRect();
     const rect = anchorEl.getBoundingClientRect();
-    const menuW = voicePresetCtxMenuEl.offsetWidth || 226;
-    const menuH = voicePresetCtxMenuEl.scrollHeight || voicePresetCtxMenuEl.offsetHeight || 230;
+    const menuW = voicePresetCtxMenuEl.offsetWidth || 224;
+    const menuH = voicePresetCtxMenuEl.scrollHeight || voicePresetCtxMenuEl.offsetHeight || 220;
     const gap = 8;
     const topSafe = Math.max(12, Math.ceil(getTopSafeInsetPx()) + 8);
     const bottomSafe = 16;
@@ -4826,7 +4961,8 @@
       topPx = Math.max(topSafe, Math.round(rect.top - shellRect.top - menuH - gap));
       voicePresetCtxMenuEl.style.transformOrigin = 'bottom center';
     } else {
-      topPx = Math.round(rect.bottom - shellRect.top + gap);
+      const maxTop = Math.max(topSafe, Math.round(shellRect.height - menuH - bottomSafe));
+      topPx = Math.min(maxTop, Math.max(topSafe, Math.round(rect.bottom - shellRect.top + gap)));
       voicePresetCtxMenuEl.style.transformOrigin = 'top center';
     }
 
@@ -4836,6 +4972,7 @@
     voicePresetCtxMenuEl.style.top = `${topPx}px`;
     voicePresetCtxMenuEl.style.left = `${leftPx}px`;
 
+    voicePresetCtxAnchorEl = anchorEl;
     anchorEl.classList.add('ctx-active');
     voicePresetCtxBackdropEl.classList.add('visible');
     voicePresetCtxMenuEl.classList.add('open');
@@ -6588,10 +6725,12 @@
     persistSettings(true);
   }
 
-  async function renameActivePersona() {
+  async function renameActivePersona(explicitIdx = null) {
     if (state.micState !== 'idle') return;
-    const idx = state.activePersonaIndex;
     const list = Array.isArray(state.personas) ? state.personas : [];
+    const idx = (Number.isInteger(explicitIdx) && explicitIdx >= 0 && explicitIdx < list.length)
+      ? explicitIdx
+      : state.activePersonaIndex;
     if (!list[idx]) return;
     if (!APP.modal || typeof APP.modal.openTextEditor !== 'function') return;
 
@@ -6639,21 +6778,30 @@
     return candidate;
   }
 
-  function duplicateActivePersona() {
+  function duplicateActivePersona(explicitIdx = null) {
     if (state.micState !== 'idle') return;
-    const idx = state.activePersonaIndex;
-    const sourceId = (state.personaDraft && state.personaDraft.id) || (state.personas[idx] && state.personas[idx].id) || '';
+    const list = Array.isArray(state.personas) ? state.personas : [];
+    const idx = (Number.isInteger(explicitIdx) && explicitIdx >= 0 && explicitIdx < list.length)
+      ? explicitIdx
+      : state.activePersonaIndex;
+    if (!list[idx]) return;
+    const isAct = idx === state.activePersonaIndex;
+    const sourceObj = isAct ? (state.personaDraft || list[idx]) : list[idx];
+    const sourceId = (sourceObj && sourceObj.id) || (list[idx] && list[idx].id) || '';
     const baseName = getPersonaDisplayName(idx);
     const newName = generateDuplicatePersonaName(baseName);
     const newId = typeof generatePersonaId === 'function' ? generatePersonaId() : ('p-' + Date.now().toString(36));
     const cloned = normalizePersona(
-      Object.assign({}, state.personaDraft, { id: newId, name: newName }),
-      getPersonaAiHistoryAccess()
+      Object.assign({}, sourceObj, { id: newId, name: newName }),
+      (sourceObj && sourceObj.aiHistoryAccess) || getPersonaAiHistoryAccess()
     );
     state.personas.push(cloned);
     state.activePersonaIndex = state.personas.length - 1;
     state.personaDraft = normalizePersona(cloned, cloned.aiHistoryAccess);
     state.aiHistoryAccess = getPersonaAiHistoryAccess();
+    if (!isAct && APP.chat && typeof APP.chat.applyPersonaEndpoint === 'function') {
+      APP.chat.applyPersonaEndpoint(cloned, { persist: false });
+    }
 
     if (sourceId && APP.lore && typeof APP.lore.loadTree === 'function' && typeof APP.lore.saveTree === 'function') {
       APP.lore.loadTree(sourceId).then((srcTree) => {
@@ -6677,12 +6825,14 @@
     showToast(`Duplicated: ${newName}`);
   }
 
-  function requestDeleteActivePersona() {
+  function requestDeleteActivePersona(explicitIdx = null) {
     if (state.micState !== 'idle') return;
     const list = Array.isArray(state.personas) ? state.personas : [];
     if (list.length <= 1) return;
 
-    const targetIdx = state.activePersonaIndex;
+    const targetIdx = (Number.isInteger(explicitIdx) && explicitIdx >= 0 && explicitIdx < list.length)
+      ? explicitIdx
+      : state.activePersonaIndex;
     if (!list[targetIdx]) return;
     const removedId = list[targetIdx].id || '';
     const displayName = getPersonaDisplayName(targetIdx);
@@ -6695,12 +6845,21 @@
       danger: true,
       onConfirm: () => {
         if (!Array.isArray(state.personas) || state.personas.length <= 1 || !state.personas[targetIdx]) return;
+        const wasActive = targetIdx === state.activePersonaIndex;
         state.personas.splice(targetIdx, 1);
         if (removedId && APP.lore && typeof APP.lore.deleteTree === 'function') {
           APP.lore.deleteTree(removedId);
         }
-        const nextIdx = Math.min(Math.max(0, targetIdx), state.personas.length - 1);
-        selectPersonaByIndex(nextIdx);
+        if (wasActive) {
+          const nextIdx = Math.min(Math.max(0, targetIdx), state.personas.length - 1);
+          selectPersonaByIndex(nextIdx);
+        } else {
+          if (targetIdx < state.activePersonaIndex) {
+            state.activePersonaIndex = Math.max(0, state.activePersonaIndex - 1);
+          }
+          syncPersonaUI();
+          persistSettings(true);
+        }
         showToast(`Deleted: ${displayName}`);
       }
     });
