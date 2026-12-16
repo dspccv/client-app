@@ -866,9 +866,14 @@
       insertEntryAtViewportTop('folder', folder, target);
       persistFolders();
 
+      clearAllSelections();
+      lastSelectorTap = null;
+      state.selectedFolderIds.add(folder.id);
+
       saveNavState();
       persistSettings(true);
       renderChatList();
+      setHistoryFabExpanded(true);
       ensureCreatedRowVisible('folder', folder.id);
       showToast(targetParentId ? 'Folder created inside folder' : 'Folder created');
     });
@@ -891,9 +896,14 @@
       insertEntryAtViewportTop('chat', fresh, target);
       persistChat(fresh);
 
+      clearAllSelections();
+      lastSelectorTap = null;
+      state.selectedChatIds.add(fresh.id);
+
       saveNavState();
       persistSettings(true);
       renderChatList();
+      setHistoryFabExpanded(true);
       ensureCreatedRowVisible('chat', fresh.id);
       showToast(targetParentId ? 'Chat created in folder' : 'New chat created');
     });
@@ -1413,7 +1423,7 @@
     });
   }
 
-  const DEFAULT_FOLDER_COLOR = '#ebcb6b';
+  const DEFAULT_FOLDER_COLOR = String((APP.modal && APP.modal.DEFAULT_FOLDER_COLOR) || '#ebcb6b').toLowerCase();
   const DEFAULT_CHAT_COLOR = String((APP.modal && APP.modal.DEFAULT_CHAT_COLOR) || '#000000').toLowerCase();
 
   function applyColorToEntries(entries, pickedColor) {
@@ -1498,8 +1508,9 @@
 
       const getEffectiveColor = (entry) => {
         const raw = typeof entry.item.color === 'string' ? entry.item.color.trim().toLowerCase() : '';
-        if (raw) return raw;
-        return entry.type === 'folder' ? DEFAULT_FOLDER_COLOR : DEFAULT_CHAT_COLOR;
+        const def = entry.type === 'folder' ? DEFAULT_FOLDER_COLOR : DEFAULT_CHAT_COLOR;
+        if (!raw || raw === def) return '';
+        return raw;
       };
 
       const hiddenCount = selected.filter((entry) => Boolean(entry.item && entry.item.hidden)).length;

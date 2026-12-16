@@ -12,6 +12,7 @@
   const FALLBACK_COPY_ICON = '<svg viewBox="0 0 24 24"><rect x="9" y="9" width="13" height="13" rx="2.5"></rect><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path></svg>';
   const FALLBACK_PASTE_ICON = '<svg viewBox="0 0 24 24"><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"></path><rect x="8" y="2" width="8" height="4" rx="1" ry="1"></rect></svg>';
   const FALLBACK_CHECK_ICON = '<svg viewBox="0 0 24 24"><polyline points="20 6 9 17 4 12"></polyline></svg>';
+  const FALLBACK_NO_FILL_ICON = '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="7.5"></circle><line x1="6.7" y1="17.3" x2="17.3" y2="6.7"></line></svg>';
   const FALLBACK_EYEDROPPER_ICON = '<svg viewBox="0 0 24 24"><path d="M2 22l1-1h3l9-9"></path><path d="M3 21v-3l9-9"></path><path d="M15 6l3.4-3.4a2.1 2.1 0 1 1 3 3L18 9l.4.4a2.1 2.1 0 1 1-3 3l-3.8-3.8a2.1 2.1 0 1 1 3-3l.4.4z"></path></svg>';
   const FALLBACK_EYE_ICON = '<svg viewBox="0 0 24 24"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path><circle cx="12" cy="12" r="3"></circle></svg>';
   const FALLBACK_EYE_OFF_ICON = '<svg viewBox="0 0 24 24"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94"></path><path d="M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19"></path><path d="M14.12 14.12a3 3 0 1 1-4.24-4.24"></path><line x1="1" y1="1" x2="23" y2="23"></line></svg>';
@@ -68,7 +69,8 @@
   ]);
   */
 
-  const DEFAULT_FOLDER_COLOR = '#4A4E5A';
+  const FOLDER_GRAY_COLOR = '#4A4E5A';
+  const DEFAULT_FOLDER_COLOR = '#EBCB6B';
   const DEFAULT_CHAT_COLOR = '#000000';
 
   function applyNightPostProcess(hex) {
@@ -142,11 +144,11 @@
     { value: '#3F4320', label: 'Olive Moss' },
     { value: '#2B2D18', label: 'Deep Olive' },
     { value: '#203D57', label: 'Prussian Slate' },
-    // Row 4 (13–14 + 2 invariant defaults: Folder Gray & pure Black)
+    // Row 4 (13–14 + Folder Gray & Reset-to-Default black swatch)
     { value: '#182837', label: 'Midnight Steel' },
     { value: '#1F432E', label: 'Racing Green' },
-    { value: DEFAULT_FOLDER_COLOR, label: 'Folder Gray', invariant: true },
-    { value: DEFAULT_CHAT_COLOR, label: 'Default Black', isDefault: true, invariant: true, swatchColor: DEFAULT_CHAT_COLOR }
+    { value: FOLDER_GRAY_COLOR, label: 'Folder Gray', invariant: true },
+    { value: '', label: 'Reset to Default', isDefault: true, invariant: true, swatchColor: DEFAULT_CHAT_COLOR }
   ]);
 
   const CHAT_COLOR_PALETTE_NIGHT = Object.freeze(
@@ -1171,7 +1173,7 @@
           normalizedCurrent !== null &&
           (
             (val && val.toLowerCase() === normalizedCurrent) ||
-            (isDef && (normalizedCurrent === '' || normalizedCurrent === '#000000' || (swatchColor && normalizedCurrent === swatchColor.toLowerCase())))
+            (isDef && normalizedCurrent === '')
           );
 
         const btn = document.createElement('button');
@@ -1183,16 +1185,25 @@
           (isSelected ? ' is-selected' : '');
         btn.setAttribute('role', 'option');
         btn.setAttribute('aria-selected', String(isSelected));
-        btn.setAttribute('aria-label', entry.label || (isDef ? 'Default' : val));
+        btn.setAttribute('aria-label', entry.label || (isDef ? 'Reset to Default' : val));
         btn.dataset.colorValue = val;
         if (swatchColor) {
           btn.style.backgroundColor = swatchColor;
         } else if (!isDef && val) {
           btn.style.backgroundColor = val;
         }
-        if (isSelected) {
+        if (isDef) {
+          btn.innerHTML = FALLBACK_NO_FILL_ICON;
+          const svg = btn.querySelector('svg');
+          if (svg) {
+            svg.style.width = '18px';
+            svg.style.height = '18px';
+            svg.style.strokeWidth = '1.9';
+            svg.style.stroke = isSelected ? '#ffffff' : 'rgba(241, 243, 246, 0.58)';
+          }
+        } else if (isSelected) {
           btn.innerHTML = ICONS.check || FALLBACK_CHECK_ICON;
-          if (!isDef && isColorDark(val)) {
+          if (isColorDark(val)) {
             const svg = btn.querySelector('svg');
             if (svg) svg.style.stroke = '#d6d9e0';
           }
