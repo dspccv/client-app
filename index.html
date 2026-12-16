@@ -342,7 +342,7 @@
       background-color: var(--bg);
       padding: max(10px, var(--safe-top)) 12px 10px;
       display: grid;
-      grid-template-columns: 78px minmax(0, 1fr) 78px;
+      grid-template-columns: 82px minmax(0, 1fr) 82px;
       align-items: center;
       gap: 4px;
       width: 100%;
@@ -352,7 +352,7 @@
     .header-right {
       display: flex;
       align-items: center;
-      gap: 10px;
+      gap: 6px;
       min-height: 44px;
     }
 
@@ -365,14 +365,14 @@
     }
 
     .hdr-ico-btn {
-      width: 34px;
-      height: 34px;
-      min-width: 34px;
-      min-height: 34px;
-      flex: 0 0 34px;
-      border-radius: 10px;
+      width: 38px;
+      height: 38px;
+      min-width: 38px;
+      min-height: 38px;
+      flex: 0 0 38px;
+      border-radius: 12px;
       background: transparent;
-      color: #d8dae2;
+      color: #d2d5df;
       display: inline-flex;
       align-items: center;
       justify-content: center;
@@ -382,18 +382,15 @@
     .hdr-ico-btn:active {
       background-color: rgba(255, 255, 255, 0.08);
       color: #ffffff;
-      transform: scale(0.92);
+      transform: scale(0.9);
     }
 
     .hdr-ico-btn svg {
-      width: 23px;
-      height: 23px;
+      width: 22px;
+      height: 22px;
+      display: block;
       flex-shrink: 0;
-      stroke: currentColor;
-      fill: none;
-      stroke-width: 1.65;
-      stroke-linecap: round;
-      stroke-linejoin: round;
+      overflow: visible;
     }
 
     .header-center {
@@ -6601,13 +6598,34 @@
     }
 
     @keyframes historyActiveLocatePulse {
-      0% { box-shadow: inset 0 0 0 0 rgba(255, 255, 255, 0); }
-      28% { box-shadow: inset 0 0 0 1.5px rgba(255, 255, 255, 0.36); }
-      100% { box-shadow: inset 0 0 0 0 rgba(255, 255, 255, 0); }
+      0% {
+        box-shadow:
+          inset 0 0 0 0 rgba(255, 255, 255, 0),
+          0 0 0 0 rgba(218, 224, 245, 0);
+      }
+      12% {
+        box-shadow:
+          inset 0 0 0 1.6px rgba(244, 246, 255, 0.82),
+          0 0 18px 0 rgba(206, 214, 242, 0.24),
+          inset 0 0 14px 0 rgba(226, 232, 252, 0.14);
+      }
+      38% {
+        box-shadow:
+          inset 0 0 0 1.5px rgba(240, 243, 255, 0.68),
+          0 0 15px 0 rgba(206, 214, 242, 0.18),
+          inset 0 0 10px 0 rgba(226, 232, 252, 0.10);
+      }
+      100% {
+        box-shadow:
+          inset 0 0 0 1.5px rgba(244, 246, 255, 0),
+          0 0 0 0 rgba(206, 214, 242, 0),
+          inset 0 0 0 0 rgba(226, 232, 252, 0);
+      }
     }
 
     .chat-item.is-active-locate-pulse {
-      animation: historyActiveLocatePulse 0.72s cubic-bezier(0.22, 1, 0.36, 1) both;
+      z-index: 2;
+      animation: historyActiveLocatePulse 2.3s cubic-bezier(0.22, 0.85, 0.36, 1) both;
     }
 
     .dnd-drag-ghost {
@@ -11447,14 +11465,14 @@
       <div class="header-left">
         <button class="hdr-ico-btn" id="btn-menu" type="button" title="Settings" aria-label="Settings">
           <svg viewBox="0 0 24 24" aria-hidden="true">
-            <path d="M12.2 3h-0.4a1.8 1.8 0 0 0 -1.8 1.8v0.16a1.8 1.8 0 0 1 -0.9 1.56l-0.39 0.22a1.8 1.8 0 0 1 -1.8 0l-0.13 -0.07a1.8 1.8 0 0 0 -2.46 0.66l-0.2 0.34a1.8 1.8 0 0 0 0.66 2.46l0.14 0.09a1.8 1.8 0 0 1 0.9 1.55v0.45a1.8 1.8 0 0 1 -0.9 1.57l-0.14 0.08a1.8 1.8 0 0 0 -0.66 2.46l0.2 0.34a1.8 1.8 0 0 0 2.46 0.66l0.13 -0.07a1.8 1.8 0 0 1 1.8 0l0.39 0.22a1.8 1.8 0 0 1 0.9 1.56V19.2a1.8 1.8 0 0 0 1.8 1.8h0.4a1.8 1.8 0 0 0 1.8 -1.8v-0.16a1.8 1.8 0 0 1 0.9 -1.56l0.39 -0.22a1.8 1.8 0 0 1 1.8 0l0.13 0.07a1.8 1.8 0 0 0 2.46 -0.66l0.2 -0.35a1.8 1.8 0 0 0 -0.66 -2.46l-0.14 -0.07a1.8 1.8 0 0 1 -0.9 -1.57v-0.44a1.8 1.8 0 0 1 0.9 -1.57l0.14 -0.08a1.8 1.8 0 0 0 0.66 -2.46l-0.2 -0.34a1.8 1.8 0 0 0 -2.46 -0.66l-0.13 0.07a1.8 1.8 0 0 1 -1.8 0l-0.39 -0.22a1.8 1.8 0 0 1 -0.9 -1.56V4.8a1.8 1.8 0 0 0 -1.8 -1.8z"></path>
-            <circle cx="12" cy="12" r="2.7"></circle>
+            <path fill="currentColor" fill-rule="evenodd" d="M9.89 3.73Q9.92 2.68 10.97 2.68L13.03 2.68Q14.08 2.68 14.11 3.73L14.13 4.50Q14.16 5.55 15.07 6.08L15.59 6.38Q16.50 6.90 17.43 6.40L18.11 6.04Q19.03 5.54 19.55 6.44L20.59 8.24Q21.11 9.14 20.22 9.69L19.56 10.10Q18.66 10.65 18.66 11.70L18.66 12.30Q18.66 13.35 19.56 13.90L20.22 14.31Q21.11 14.86 20.59 15.76L19.55 17.56Q19.03 18.46 18.11 17.96L17.43 17.60Q16.50 17.10 15.59 17.62L15.07 17.92Q14.16 18.45 14.13 19.50L14.11 20.27Q14.08 21.32 13.03 21.32L10.97 21.32Q9.92 21.32 9.89 20.27L9.87 19.50Q9.84 18.45 8.93 17.92L8.41 17.62Q7.50 17.10 6.57 17.60L5.89 17.96Q4.97 18.46 4.45 17.56L3.41 15.76Q2.89 14.86 3.78 14.31L4.44 13.90Q5.34 13.35 5.34 12.30L5.34 11.70Q5.34 10.65 4.44 10.10L3.78 9.69Q2.89 9.14 3.41 8.24L4.45 6.44Q4.97 5.54 5.89 6.04L6.57 6.40Q7.50 6.90 8.41 6.38L8.93 6.08Q9.84 5.55 9.87 4.50ZM12.00 8.55A3.45 3.45 0 1 0 12.00 15.45A3.45 3.45 0 1 0 12.00 8.55Z"></path>
           </svg>
         </button>
 
         <button class="hdr-ico-btn" id="btn-history" type="button" title="Chat History" aria-label="Chat History">
           <svg viewBox="0 0 24 24" aria-hidden="true">
-            <path d="M3 7.2A2.2 2.2 0 0 1 5.2 5h4.3l1.7 2h7.6A2.2 2.2 0 0 1 21 9.2v8.1a2.2 2.2 0 0 1-2.2 2.2H5.2A2.2 2.2 0 0 1 3 17.3V7.2z"></path>
+            <path fill="currentColor" d="M2 6.45C2 5.26 2.96 4.3 4.15 4.3H8.75C9.68 4.3 10.22 4.74 10.72 5.38C11.2 6.0 11.75 6.48 12.68 6.48H19.85C21.04 6.48 22 7.44 22 8.63V8.65H2V6.45Z"></path>
+            <path fill="currentColor" d="M3.45 10.25H20.55A1.45 1.45 0 0 1 22 11.7V17.25A2.45 2.45 0 0 1 19.55 19.7H4.45A2.45 2.45 0 0 1 2 17.25V11.7A1.45 1.45 0 0 1 3.45 10.25Z"></path>
           </svg>
         </button>
       </div>
@@ -11475,8 +11493,9 @@
       <div class="header-right">
         <button class="hdr-ico-btn" id="btn-new-chat" type="button" title="New Chat" aria-label="New Chat">
           <svg viewBox="0 0 24 24" aria-hidden="true">
-            <path d="M16.5 3.8a2.12 2.12 0 0 1 3 3L8.2 18.1l-4.2 1.2 1.2-4.2L16.5 3.8z"></path>
-            <line x1="11.5" y1="19.5" x2="20.5" y2="19.5"></line>
+            <path fill="currentColor" d="M3.68 19.44L4.87 15.61L13.21 7.26L16.54 10.59L8.19 18.93L4.36 20.12Q3.35 20.45 3.68 19.44Z"></path>
+            <path fill="currentColor" d="M14.49 5.99L15.90 4.58Q17.00 3.48 18.09 4.58L19.22 5.71Q20.32 6.80 19.22 7.90L17.81 9.31Z"></path>
+            <path fill="currentColor" d="M12.2 18.45H20.4A1.15 1.15 0 0 1 20.4 20.75H12.2A1.15 1.15 0 0 1 12.2 18.45Z"></path>
           </svg>
         </button>
       </div>

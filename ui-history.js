@@ -339,7 +339,7 @@
         activeLocatePulseTimer = setTimeout(() => {
           activeLocatePulseTimer = null;
           rowEl.classList.remove('is-active-locate-pulse');
-        }, 760);
+        }, 2350);
       }
     }
     return true;
@@ -2060,6 +2060,7 @@
 
   function setCatalogSelectionForItem(type, id, shouldSelect) {
     const parentId = getItemParentId(type, id);
+    const targetType = type === 'folder' ? 'folder' : 'chat';
     let targets = [];
     if (isSearchActive() && chatListEl) {
       const parentAttr = parentId || '';
@@ -2068,11 +2069,12 @@
         const el = domRows[i];
         if ((el.dataset.parentId || '') !== parentAttr) continue;
         const rType = el.dataset.itemType || 'chat';
+        if (rType !== targetType) continue;
         const rId = el.dataset.itemId || el.dataset.chatId;
         if (rId) targets.push({ type: rType, id: rId });
       }
     } else {
-      targets = getContainerChildren(parentId);
+      targets = getContainerChildren(parentId).filter((entry) => entry.type === targetType);
     }
     if (!targets || targets.length === 0) return;
 
