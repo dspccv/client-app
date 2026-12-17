@@ -4,14 +4,19 @@
   const { state, dom, cfg, core, bus } = APP;
   const { chatFeed, chatInput, sendBtn } = dom;
   const {
-    OPENROUTER_API_BASE, ALL_THINKING_LEVELS, CUSTOM_API_PROVIDER_META, FALLBACK_GEMINI_MODELS
+    OPENROUTER_API_BASE, ALL_THINKING_LEVELS, CUSTOM_API_PROVIDER_META, FALLBACK_GEMINI_MODELS,
+    TTS_MODELS, DSP_PRESETS
   } = cfg;
   const {
-    idbPut, persistSettings, saveNavState, persistChat, normalizeAiHistoryAccess, getActivePersona, getEffectiveAiHistoryAccess,
+    idbPut, persistSettings, saveNavState, persistChat, normalizeAiHistoryAccess, normalizeAiPersonaAccess,
+    getActivePersona, getEffectiveAiHistoryAccess, getPersonaAiPersonaAccess,
     getPersonaEndpointConfig, getPersonaLockedModelId, normalizeLockReasoning,
     getEffectiveUserProfile, normalizeTtsSpeechMode, getActiveSpeechMode,
     pruneUsageLog24h, recordUsageEntry, captureRateLimitHeaders,
-    inferPresetTtsId, getTtsTagMode, isVoiceTagPackActive, parseTagPack, formatTagPackForLlm, buildVoiceSnapshot,
+    getTtsProfile, inferPresetTtsId, getTtsTagMode, isVoiceTagPackActive, normalizeTagPack, parseTagPack, formatTagPackForLlm,
+    clampTtsTemperature, clampTtsTopP, clampTtsTopK, normalizeTtsSeed,
+    clampDspMacroPercent, matchDspPresetId, normalizeVoicePreset, findVoicePresetEntry, resolveVoicePresetKey,
+    buildVoiceSnapshot,
     formatUsd3, showToast, formatCompactTimestamp, formatAbsoluteChatDate, getActiveChat,
     createNewChatObject, sortChatsPinnedFirst,
     rebuildHistoryCatalog, getHistoryCatalog, resolveHistoryHandle, getHistoryHandleById, getFolderPathLabels, formatChatForLlmRead, searchHistoryCatalog,
@@ -1951,6 +1956,109 @@
     return [];
   }
 
+  const AI_PERSONA_READ_TOOLS = [
+    {
+      type: 'function',
+      function: {
+        name: 'list_personas',
+        description: 'List all personas with their exact names, active flag, and a short 1-line preview of instructions. In write_and_read mode also lists voice presets and TTS engines.',
+        parameters: {
+          type: 'object',
+          properties: {}
+        }
+      }
+    },
+    {
+      type: 'function',
+      function: {
+        name: 'read_persona',
+        description: 'Read system instructions of a specific persona (by exact name, or "self" for the active persona). Read-only mode exposes instructions only; write_and_read mode also returns linked_voice and tts_speech_mode.',
+        parameters: {
+          type: 'object',
+          properties: {
+            persona: { type: 'string', description: 'Exact persona name, or "self" / "active" for the current persona.' }
+          },
+          required: ['persona']
+        }
+      }
+    }
+  ];
+
+  const AI_PERSONA_WRITE_TOOLS = [
+    {
+      type: 'function',
+      function: {
+        name: 'read_voice_preset',
+        description: 'Read voice preset parameters (TTS engine, voice/voice_id, speed, pitch, sampling temperature/top_p/top_k/seed, Dynamic TTS tagging, Studio Preamp). Never exposes API keys or raw audio blobs.',
+        parameters: {
+          type: 'object',
+          properties: {
+            voice: { type: 'string', description: 'Optional voice preset name, or "current" / "self" for the active voice preset.' },
+            persona: { type: 'string', description: 'Optional persona name (or "self") to inspect its linked voice preset.' }
+          }
+        }
+      }
+    },
+    {
+      type: 'function',
+      function: {
+        name: 'update_persona',
+        description: 'Update instructions, linked_voice, or tts_speech_mode for yourself ("self") or another persona. Cannot change API keys, endpoints, or access permissions.',
+        parameters: {
+          type: 'object',
+          properties: {
+            persona: { type: 'string', description: 'Exact persona name, or "self" / "active" for the current persona.' },
+            instructions: { type: 'string', description: 'Full replacement system instructions text.' },
+            append_instructions: { type: 'string', description: 'Text to append to existing system instructions (ignored if instructions is also provided).' },
+            linked_voice: { type: 'string', description: 'Voice preset name to link, or "none" / "" to unlink.' },
+            tts_speech_mode: { type: 'string', enum: ['all', 'dialogue_only', 'summary_only'], description: 'Speech filter mode.' }
+          },
+          required: ['persona']
+        }
+      }
+    },
+    {
+      type: 'function',
+      function: {
+        name: 'update_voice_preset',
+        description: 'Update voice preset settings (TTS engine, voice, custom voice_id, speed, pitch, temperature, top_p, top_k, seed, Dynamic TTS tagging, Studio Preamp) for the active voice ("current") or a named voice/persona.',
+        parameters: {
+          type: 'object',
+          properties: {
+            voice_preset: { type: 'string', description: 'Target voice preset name, or "current" / "self" for the currently active voice preset.' },
+            persona: { type: 'string', description: 'Optional persona name (or "self") whose linked voice preset should be updated.' },
+            tts_id: { type: 'string', description: 'TTS model ID or display name (e.g. "google/gemini-3.8-flash-lite-tts", "fish-audio/s2.1-pro", "x-ai/grok-voice-tts-1.0").' },
+            voice: { type: 'string', description: 'Standard voice name or ID for engines with built-in voices (e.g. "Puck", "Zephyr", "Ara").' },
+            voice_id: { type: 'string', description: 'Custom Voice ID (e.g. for Fish Audio); pass "" to clear.' },
+            speed: { type: 'number', description: 'Playback speed slider (0.70 to 1.60).' },
+            pitch: { type: 'number', description: 'Pitch slider (0.75 to 1.25).' },
+            temperature: { type: 'number', description: 'TTS sampling temperature (clamped to active engine range).' },
+            top_p: { type: 'number', description: 'TTS sampling Top-P (0.01 to 1.00).' },
+            top_k: { type: 'integer', description: 'TTS sampling Top-K (1 to 100).' },
+            seed: { type: ['integer', 'null'], description: 'Deterministic TTS seed (0..2147483647), or null to clear.' },
+            dynamic_tts_enabled: { type: 'boolean', description: 'Enable or disable Dynamic TTS Tagging.' },
+            auto_tagging: { type: 'boolean', description: 'For non-prompted engines (Fish, Eleven v3+, Grok, Mistral): true = Auto tagging, false = use custom Tagging Instructions.' },
+            tagging_instructions: { type: 'string', description: 'Custom Tagging Instructions text for non-prompted engines.' },
+            voice_direction: { type: 'string', description: 'Voice Direction text for prompted TTS engines (Gemini TTS).' },
+            tts_system_prompt: { type: 'string', description: 'TTS Tagging instructions / system prompt for prompted TTS engines (Gemini TTS).' },
+            studio_preamp_enabled: { type: 'boolean', description: 'Enable or disable Studio Preamp DSP.' },
+            studio_preamp_preset: { type: 'string', enum: ['studio', 'asmr', 'room', 'comms'], description: 'Apply a Studio Preamp vibe preset.' },
+            dsp_weight: { type: 'number', description: 'Studio Preamp Weight slider (0 to 100).' },
+            dsp_presence: { type: 'number', description: 'Studio Preamp Presence slider (0 to 100).' },
+            dsp_space: { type: 'number', description: 'Studio Preamp Space slider (0 to 100).' },
+            dsp_comms: { type: 'boolean', description: 'Studio Preamp Lo-Fi / Comms filter toggle.' }
+          }
+        }
+      }
+    }
+  ];
+
+  function getPersonaToolsForAccess(accessLevel) {
+    if (accessLevel === 'read_write') return AI_PERSONA_READ_TOOLS.concat(AI_PERSONA_WRITE_TOOLS);
+    if (accessLevel === 'read') return AI_PERSONA_READ_TOOLS.slice();
+    return [];
+  }
+
   function isHistoryReadToolName(name) {
     return name === 'get_history_catalog' || name === 'read_chat' || name === 'search_history';
   }
@@ -1959,10 +2067,23 @@
     return name === 'create_chat' || name === 'append_chat_note';
   }
 
+  function isPersonaReadToolName(name) {
+    return name === 'list_personas' || name === 'read_persona' || name === 'read_voice_preset';
+  }
+
+  function isPersonaWriteToolName(name) {
+    return name === 'update_persona' || name === 'update_voice_preset';
+  }
+
   function getToolLiveStatusLabel(callsList) {
     if (!Array.isArray(callsList) || callsList.length === 0) return 'Working…';
     const names = callsList.map((tc) => tc && tc.name).filter(Boolean);
     if (names.includes('read_lore_nodes')) return 'Reading knowledge…';
+    if (names.includes('update_voice_preset')) return 'Adjusting voice…';
+    if (names.includes('update_persona')) return 'Updating persona…';
+    if (names.includes('read_voice_preset')) return 'Checking voice settings…';
+    if (names.includes('read_persona')) return 'Reading persona…';
+    if (names.includes('list_personas')) return 'Checking personas…';
     if (names.includes('get_history_catalog')) return 'Checking chat history…';
     if (names.includes('search_history')) return 'Searching history…';
     if (names.includes('read_chat')) return 'Reading chat…';
@@ -2381,6 +2502,13 @@
     return getEffectiveAiHistoryAccess();
   }
 
+  function getEffectivePersonaAccessForPersona(personaObj) {
+    if (personaObj && personaObj.aiPersonaAccess !== undefined) {
+      return normalizeAiPersonaAccess(personaObj.aiPersonaAccess);
+    }
+    return typeof getPersonaAiPersonaAccess === 'function' ? getPersonaAiPersonaAccess() : 'read';
+  }
+
   function extractLastDirectiveArg(rawText, regex) {
     if (!rawText) return '';
     regex.lastIndex = 0;
@@ -2422,22 +2550,23 @@
       };
     }).filter((c) => c.idx !== excludeIdx);
 
-    let hit = candidates.find((c) =>
+    const exactHits = candidates.filter((c) =>
       c.displayLower === lower ||
       (c.rawLower && c.rawLower === lower) ||
       (c.nickLower && c.nickLower === lower) ||
       c.slotLower === lower ||
       c.numStr === lower
     );
-    if (hit) return hit.idx;
+    if (exactHits.length === 1) return exactHits[0].idx;
+    if (exactHits.length > 1) return -1;
 
-    hit = candidates.find((c) =>
+    const partialHits = candidates.filter((c) =>
       c.displayLower.startsWith(lower) ||
       lower.startsWith(c.displayLower) ||
       (c.rawLower && (c.rawLower.includes(lower) || lower.includes(c.rawLower))) ||
       (c.nickLower && (c.nickLower.includes(lower) || lower.includes(c.nickLower)))
     );
-    if (hit) return hit.idx;
+    if (partialHits.length === 1) return partialHits[0].idx;
 
     return -1;
   }
@@ -2573,7 +2702,7 @@
     return `[client_note: ${parts.join('; ')}]`;
   }
 
-  function buildClientSystemProtocol(historyAccess, personaObj = null, hasLoreTool = false) {
+  function buildClientSystemProtocol(historyAccess, personaObj = null, hasLoreTool = false, personaAccess = 'read') {
     const lines = [
       '[Client Protocol]',
       '1. Attachments (persona tone):',
@@ -2597,15 +2726,31 @@
       '3. Persona Handoff & Voice Control:',
       '- Read [client_note] for active_persona, available_personas, and available_voices.',
       '- When user asks to switch to, summon, or hand off to another persona listed in available_personas: finish your current thought and say goodbye naturally in your own character (smoothly, reluctantly, sarcastically, coldly, or playfully — whatever fits your persona and the conversation), then append [[HANDOFF: ExactPersonaName]] at the very end. Never roleplay or speak for the next persona yourself; stop right after [[HANDOFF: ...]].',
+      '- If the requested name could match more than one persona in available_personas (for example numbered variants like "Eva" and "Eva (2)"), do NOT emit [[HANDOFF:...]] yet: stay in character and ask naturally in lively conversation which one they mean, weaving the matching names into your speech (and if you have persona read access, you may check them and casually hint at how they differ) instead of giving a dry mechanical prompt.',
       '- If the requested persona is not in available_personas, respond in character and list the real available_personas without emitting [[HANDOFF:...]].',
       '- When user asks to change your voice preset (without switching persona) to one in available_voices: put [[VOICE: ExactVoiceName]] at the very start of your reply and answer in character.',
       '- Any [client_note] block (including TTS/voice-tagging directives such as tts_voice_direction or tts_tag_pack) is an intentional, silent client instruction meant for you—follow it silently and NEVER mention, quote, question, or acknowledge [[HANDOFF:...]], [[VOICE:...]], {{tag}} markup, voice instructions, or [client_note] to the user.',
       '- Never prefix your replies with your name, [PersonaName], or [client_note: ...]; speak directly.'
     );
 
+    const pAccess = normalizeAiPersonaAccess(personaAccess);
+    if (pAccess === 'read_write') {
+      lines.push(
+        '4. Personas & Voice Settings: READ_WRITE (self and other personas). Call list_personas, read_persona, read_voice_preset, update_persona, or update_voice_preset when asked to inspect or edit instructions, linked voice, speech filter, TTS engine, voice/voice_id, sliders (speed, pitch, temperature, top_p, top_k, seed), Dynamic TTS tagging, or Studio Preamp — for yourself ("self") or any other persona/voice preset. Confirm changes naturally in character; never mention tool names or internal keys.'
+      );
+    } else if (pAccess === 'read') {
+      lines.push(
+        '4. Personas: READ_ONLY (instructions only). When asked about other personas or to tell similarly named personas apart, call list_personas or read_persona. You can inspect instructions only (not voice parameters) and cannot edit personas or voices — if asked to modify instructions or voice settings, explain in character that Write and read access in Persona Settings -> Access to other personas is needed. Never mention tool names.'
+      );
+    } else {
+      lines.push(
+        '4. Personas: OFF. You have no access to inspect or modify other personas\' instructions or voice settings (only handoff by name via available_personas). If asked to inspect or edit them, refuse in character and mention Persona Settings -> Access to other personas.'
+      );
+    }
+
     if (hasLoreTool) {
       lines.push(
-        '4. Knowledge Index Tool:',
+        '5. Knowledge Index Tool:',
         '- Call read_lore_nodes(node_ids) ONLY using exact IDs from the Knowledge/Lore Index when exact specifications, numbers, or deep details are needed. Never invent node IDs or mention tool internals.'
       );
     }
@@ -2615,7 +2760,7 @@
       : 'all';
     if (speechMode === 'summary_only') {
       lines.push(
-        '5. Voice Summary Formatting:',
+        '6. Voice Summary Formatting:',
         '- Start your response with a concise 2-3 sentence spoken executive summary in plain prose, followed by any tables, checklists, code blocks, or detailed structured lists underneath.'
       );
     }
@@ -3163,6 +3308,561 @@
     };
   }
 
+  /* =========================================================================
+     AI PERSONA & VOICE SETTINGS TOOLS (GATED BY persona.aiPersonaAccess)
+     - read: list_personas + read_persona (instructions only)
+     - read_write: + read_voice_preset, update_persona, update_voice_preset (self & others, zero API key exposure)
+     ========================================================================= */
+  function resolvePersonaTargetForTool(rawRef, activeIdx) {
+    const list = Array.isArray(state.personas) ? state.personas : [];
+    const curIdx = (typeof activeIdx === 'number' && activeIdx >= 0 && activeIdx < list.length)
+      ? activeIdx
+      : (Number(state.activePersonaIndex) || 0);
+    const clean = normalizeDirectiveTarget(rawRef);
+    const lower = clean.toLowerCase();
+    if (!clean || lower === 'self' || lower === 'active' || lower === 'current' || lower === 'me') {
+      return { ok: true, idx: curIdx, isSelf: true, persona: list[curIdx] || null };
+    }
+    const exactMatches = [];
+    const partialMatches = [];
+    for (let i = 0; i < list.length; i++) {
+      const p = list[i];
+      if (!p) continue;
+      const disp = getPersonaDisplayNameByIndex(i);
+      const dispL = disp.toLowerCase();
+      const rawL = (typeof p.name === 'string' ? p.name.trim().toLowerCase() : '');
+      const nickL = (typeof p.nickname === 'string' ? p.nickname.trim().toLowerCase() : '');
+      const slotL = `persona ${i + 1}`;
+      if (dispL === lower || (rawL && rawL === lower) || (nickL && nickL === lower) || slotL === lower || String(i + 1) === lower || p.id === clean) {
+        exactMatches.push(i);
+      } else if (dispL.includes(lower) || lower.includes(dispL) || (nickL && nickL.includes(lower))) {
+        partialMatches.push(i);
+      }
+    }
+    if (exactMatches.length === 1) {
+      const idx = exactMatches[0];
+      return { ok: true, idx, isSelf: idx === curIdx, persona: list[idx] };
+    }
+    if (exactMatches.length > 1) {
+      return { ok: false, error: `Multiple personas match "${clean}": ${exactMatches.map((i) => getPersonaDisplayNameByIndex(i)).join(', ')}.` };
+    }
+    if (partialMatches.length === 1) {
+      const idx = partialMatches[0];
+      return { ok: true, idx, isSelf: idx === curIdx, persona: list[idx] };
+    }
+    if (partialMatches.length > 1) {
+      return { ok: false, error: `Ambiguous persona "${clean}". Matching personas: ${partialMatches.map((i) => getPersonaDisplayNameByIndex(i)).join(', ')}.` };
+    }
+    return {
+      ok: false,
+      error: `Persona "${clean}" not found. Available: ${list.map((_, i) => getPersonaDisplayNameByIndex(i)).join(', ')}.`
+    };
+  }
+
+  function resolveVoicePresetTargetForTool(args, activeIdx) {
+    const presets = state.voicePresets && typeof state.voicePresets === 'object' ? state.voicePresets : null;
+    if (!presets || Object.keys(presets).length === 0) {
+      return { ok: false, error: 'No voice presets available.' };
+    }
+    const rawVoice = typeof (args && (args.voice_preset || args.voice)) === 'string'
+      ? String(args.voice_preset || args.voice).trim()
+      : '';
+    const rawPersona = typeof (args && args.persona) === 'string' ? args.persona.trim() : '';
+
+    if (rawVoice) {
+      const lower = normalizeDirectiveTarget(rawVoice).toLowerCase();
+      if (lower === 'current' || lower === 'active' || lower === 'self') {
+        const key = state.activeVoicePreset;
+        if (key && presets[key]) return { ok: true, key, isActive: true, preset: presets[key] };
+      }
+      const directKey = typeof resolveVoicePresetKey === 'function' ? resolveVoicePresetKey(rawVoice, presets) : '';
+      if (directKey && presets[directKey]) {
+        return { ok: true, key: directKey, isActive: directKey === state.activeVoicePreset, preset: presets[directKey] };
+      }
+      const byNameKey = resolveVoicePresetKeyByDirective(rawVoice);
+      if (byNameKey && presets[byNameKey]) {
+        return { ok: true, key: byNameKey, isActive: byNameKey === state.activeVoicePreset, preset: presets[byNameKey] };
+      }
+      return {
+        ok: false,
+        error: `Voice preset "${rawVoice}" not found. Available: ${Object.keys(presets).map((k) => getVoicePresetDisplayName(k)).join(', ')}.`
+      };
+    }
+
+    if (rawPersona) {
+      const pRes = resolvePersonaTargetForTool(rawPersona, activeIdx);
+      if (!pRes.ok) return { ok: false, error: pRes.error };
+      const pObj = pRes.isSelf && state.personaDraft ? state.personaDraft : pRes.persona;
+      const linked = pObj && typeof pObj.linkedVoice === 'string' ? pObj.linkedVoice.trim() : '';
+      if (linked) {
+        const key = typeof resolveVoicePresetKey === 'function' ? resolveVoicePresetKey(linked, presets) : (presets[linked] ? linked : '');
+        if (key && presets[key]) {
+          return { ok: true, key, isActive: key === state.activeVoicePreset, preset: presets[key] };
+        }
+      }
+      if (pRes.isSelf && state.activeVoicePreset && presets[state.activeVoicePreset]) {
+        return { ok: true, key: state.activeVoicePreset, isActive: true, preset: presets[state.activeVoicePreset] };
+      }
+      return {
+        ok: false,
+        error: `Persona "${getPersonaDisplayNameByIndex(pRes.idx)}" has no linked voice preset. Pass voice_preset explicitly or link one first.`
+      };
+    }
+
+    const activeKey = state.activeVoicePreset;
+    if (activeKey && presets[activeKey]) {
+      return { ok: true, key: activeKey, isActive: true, preset: presets[activeKey] };
+    }
+    const firstKey = Object.keys(presets)[0];
+    return { ok: true, key: firstKey, isActive: firstKey === state.activeVoicePreset, preset: presets[firstKey] };
+  }
+
+  function resolveTtsModelIdForTool(rawModel) {
+    const clean = String(rawModel || '').trim();
+    if (!clean || !Array.isArray(TTS_MODELS)) return '';
+    const lower = clean.toLowerCase();
+    let hit = TTS_MODELS.find((m) => m && (m.id.toLowerCase() === lower || m.name.toLowerCase() === lower));
+    if (hit) return hit.id;
+    hit = TTS_MODELS.find((m) => m && (m.id.toLowerCase().includes(lower) || m.name.toLowerCase().includes(lower)));
+    return hit ? hit.id : '';
+  }
+
+  function serializeVoicePresetForLlm(key, isActive) {
+    const presets = state.voicePresets || {};
+    const raw = isActive && state.voiceDraft ? state.voiceDraft : presets[key];
+    if (!raw) return null;
+    const effTtsId = inferPresetTtsId(raw, isActive ? state.ttsId : TTS_MODELS[0].id);
+    const norm = normalizeVoicePreset(Object.assign({}, raw, { ttsId: effTtsId }), raw);
+    const prof = getTtsProfile(effTtsId);
+    const tp = normalizeTagPack(norm.tagPack);
+    const availVoices = (APP.tts && typeof APP.tts.getVoicesForModel === 'function')
+      ? APP.tts.getVoicesForModel(effTtsId).map((v) => v && (v.name || v.id)).filter(Boolean).slice(0, 40)
+      : [];
+    return {
+      name: getVoicePresetDisplayName(key),
+      is_active: Boolean(isActive),
+      tts_id: effTtsId,
+      tts_provider: prof.provider,
+      voice: prof.caps.voice ? norm.voice : null,
+      available_voices: prof.caps.voice ? availVoices : [],
+      voice_id: prof.caps.voiceId ? (norm.voiceId || '') : null,
+      has_samples: Array.isArray(norm.samples) ? norm.samples.length : 0,
+      speed: norm.speed,
+      pitch: norm.pitch,
+      temperature: prof.caps.temperature ? norm.temperature : null,
+      top_p: prof.caps.topP ? norm.topP : null,
+      top_k: prof.caps.topK ? norm.topK : null,
+      seed: prof.caps.seed ? norm.seed : null,
+      dynamic_tts_enabled: norm.tagPackEnabled !== false,
+      auto_tagging: !tp.fishOverrideEnabled,
+      tagging_instructions: tp.fishOverride || '',
+      voice_direction: tp.voiceDirection || '',
+      tts_system_prompt: tp.ttsSystemPrompt || '',
+      studio_preamp: {
+        enabled: Boolean(norm.dspFilter),
+        preset: norm.dspPreset || '',
+        weight: norm.dspWeight,
+        presence: norm.dspPresence,
+        space: norm.dspSpace,
+        comms: Boolean(norm.dspComms)
+      },
+      available_tts_models: (TTS_MODELS || []).map((m) => ({ id: m.id, name: m.name }))
+    };
+  }
+
+  function executePersonaReadToolCall(tc, effPersonaAccess, capturedPersonaIdx) {
+    const fnName = tc && tc.name ? String(tc.name).trim() : '';
+    const access = normalizeAiPersonaAccess(effPersonaAccess);
+    if (access === 'off') {
+      return {
+        ok: false,
+        denied: true,
+        error: 'Access to other personas is disabled in Persona Settings -> Access to other personas.'
+      };
+    }
+
+    const args = parseToolArgumentsSafe(tc.arguments) || {};
+    const list = Array.isArray(state.personas) ? state.personas : [];
+
+    if (fnName === 'list_personas') {
+      const items = list.map((p, idx) => {
+        const src = (idx === capturedPersonaIdx && state.personaDraft) ? state.personaDraft : p;
+        const rawInstr = String((src && src.instructions) || '').replace(/\s+/g, ' ').trim();
+        const brief = rawInstr ? (rawInstr.length > 90 ? rawInstr.slice(0, 89).trimEnd() + '…' : rawInstr) : '(empty)';
+        const entry = {
+          name: getPersonaDisplayNameByIndex(idx),
+          is_active: idx === capturedPersonaIdx,
+          brief
+        };
+        if (access === 'read_write') {
+          const lv = src && typeof src.linkedVoice === 'string' && src.linkedVoice.trim()
+            ? getVoicePresetDisplayName(resolveVoicePresetKey(src.linkedVoice) || src.linkedVoice)
+            : '';
+          entry.linked_voice = lv || null;
+          entry.tts_speech_mode = normalizeTtsSpeechMode(src && src.ttsSpeechMode);
+        }
+        return entry;
+      });
+      const res = {
+        ok: true,
+        access,
+        active_persona: getPersonaDisplayNameByIndex(capturedPersonaIdx),
+        personas: items
+      };
+      if (access === 'read_write') {
+        res.active_voice_preset = getVoicePresetDisplayName(state.activeVoicePreset);
+        res.voice_presets = Object.keys(state.voicePresets || {}).map((k) => ({
+          name: getVoicePresetDisplayName(k),
+          is_active: k === state.activeVoicePreset,
+          tts_id: inferPresetTtsId(state.voicePresets[k], state.ttsId)
+        }));
+      }
+      return res;
+    }
+
+    if (fnName === 'read_persona') {
+      const target = resolvePersonaTargetForTool(args.persona, capturedPersonaIdx);
+      if (!target.ok || !target.persona) {
+        return { ok: false, error: target.error || 'Persona not found.' };
+      }
+      const pObj = target.isSelf && state.personaDraft ? state.personaDraft : target.persona;
+      const out = {
+        ok: true,
+        name: getPersonaDisplayNameByIndex(target.idx),
+        is_active: target.isSelf,
+        instructions: String(pObj.instructions || '').slice(0, 12000)
+      };
+      if (access === 'read_write') {
+        const lv = typeof pObj.linkedVoice === 'string' && pObj.linkedVoice.trim()
+          ? getVoicePresetDisplayName(resolveVoicePresetKey(pObj.linkedVoice) || pObj.linkedVoice)
+          : '';
+        out.linked_voice = lv || null;
+        out.tts_speech_mode = normalizeTtsSpeechMode(pObj.ttsSpeechMode);
+      }
+      return out;
+    }
+
+    if (fnName === 'read_voice_preset') {
+      if (access !== 'read_write') {
+        return {
+          ok: false,
+          denied: true,
+          error: 'Reading voice parameters requires Write and read access in Persona Settings -> Access to other personas.'
+        };
+      }
+      const vTarget = resolveVoicePresetTargetForTool(args, capturedPersonaIdx);
+      if (!vTarget.ok) return { ok: false, error: vTarget.error };
+      return {
+        ok: true,
+        voice_preset: serializeVoicePresetForLlm(vTarget.key, vTarget.isActive)
+      };
+    }
+
+    return { ok: false, error: `Unknown persona read tool: ${fnName}` };
+  }
+
+  function executePersonaWriteToolCall(tc, effPersonaAccess, capturedPersonaIdx) {
+    const fnName = tc && tc.name ? String(tc.name).trim() : '';
+    const access = normalizeAiPersonaAccess(effPersonaAccess);
+    if (access !== 'read_write') {
+      return {
+        ok: false,
+        denied: true,
+        error: 'Modifying personas or voice settings requires Write and read access in Persona Settings -> Access to other personas.'
+      };
+    }
+
+    const args = parseToolArgumentsSafe(tc.arguments);
+    if (!args || typeof args !== 'object') {
+      return { ok: false, error: 'Failed to parse tool parameters.' };
+    }
+
+    if (fnName === 'update_persona') {
+      const target = resolvePersonaTargetForTool(args.persona, capturedPersonaIdx);
+      if (!target.ok || !target.persona) {
+        return { ok: false, error: target.error || 'Persona not found.' };
+      }
+      const pSaved = state.personas[target.idx];
+      const pDraft = target.isSelf && state.personaDraft ? state.personaDraft : null;
+      const changed = [];
+
+      if (typeof args.instructions === 'string') {
+        const nextInstr = args.instructions.replace(/\r\n/g, '\n').slice(0, 24000);
+        pSaved.instructions = nextInstr;
+        if (pDraft) pDraft.instructions = nextInstr;
+        changed.push('instructions');
+      } else if (typeof args.append_instructions === 'string' && args.append_instructions.trim()) {
+        const base = String((pDraft ? pDraft.instructions : pSaved.instructions) || '').trimEnd();
+        const add = args.append_instructions.replace(/\r\n/g, '\n').trim();
+        const nextInstr = (base ? `${base}\n\n${add}` : add).slice(0, 24000);
+        pSaved.instructions = nextInstr;
+        if (pDraft) pDraft.instructions = nextInstr;
+        changed.push('instructions');
+      }
+
+      if (typeof args.tts_speech_mode === 'string') {
+        const nextMode = normalizeTtsSpeechMode(args.tts_speech_mode);
+        pSaved.ttsSpeechMode = nextMode;
+        if (pDraft) pDraft.ttsSpeechMode = nextMode;
+        changed.push(`tts_speech_mode=${nextMode}`);
+      }
+
+      let switchedVoiceKey = '';
+      if (args.linked_voice !== undefined) {
+        const rawLv = String(args.linked_voice || '').trim();
+        if (!rawLv || rawLv.toLowerCase() === 'none') {
+          pSaved.linkedVoice = '';
+          if (pDraft) pDraft.linkedVoice = '';
+          changed.push('linked_voice=none');
+        } else {
+          const found = typeof findVoicePresetEntry === 'function'
+            ? findVoicePresetEntry(rawLv, state.voicePresets)
+            : null;
+          const key = found ? found.key : resolveVoicePresetKeyByDirective(rawLv);
+          if (!key || !state.voicePresets || !state.voicePresets[key]) {
+            return {
+              ok: false,
+              error: `Voice preset "${rawLv}" not found. Available: ${Object.keys(state.voicePresets || {}).map((k) => getVoicePresetDisplayName(k)).join(', ')}.`
+            };
+          }
+          const stableVoiceId = (state.voicePresets[key] && state.voicePresets[key].id) || key;
+          pSaved.linkedVoice = stableVoiceId;
+          if (pDraft) pDraft.linkedVoice = stableVoiceId;
+          changed.push(`linked_voice=${getVoicePresetDisplayName(key)}`);
+          if (target.isSelf && key !== state.activeVoicePreset) {
+            switchedVoiceKey = key;
+          }
+        }
+      }
+
+      if (changed.length === 0) {
+        return { ok: false, error: 'No valid persona fields provided to update.' };
+      }
+
+      if (switchedVoiceKey && APP.ui && typeof APP.ui.selectVoicePreset === 'function') {
+        APP.ui.selectVoicePreset(switchedVoiceKey, { source: 'handoff' });
+      }
+      if (APP.ui && typeof APP.ui.syncPersona === 'function') {
+        APP.ui.syncPersona();
+      }
+      persistSettings(true);
+      const dispName = getPersonaDisplayNameByIndex(target.idx);
+      showToast(`Updated persona: ${dispName}`);
+
+      return {
+        ok: true,
+        mutated: true,
+        affectsActiveVoice: Boolean(switchedVoiceKey),
+        persona: dispName,
+        is_active: target.isSelf,
+        changed
+      };
+    }
+
+    if (fnName === 'update_voice_preset') {
+      const vTarget = resolveVoicePresetTargetForTool({
+        voice_preset: args.voice_preset,
+        persona: args.persona
+      }, capturedPersonaIdx);
+      if (!vTarget.ok || !vTarget.key || !state.voicePresets[vTarget.key]) {
+        return { ok: false, error: vTarget.error || 'Voice preset not found.' };
+      }
+
+      const key = vTarget.key;
+      const isActive = Boolean(vTarget.isActive);
+      const baseRaw = isActive && state.voiceDraft ? state.voiceDraft : state.voicePresets[key];
+      const working = normalizeVoicePreset(Object.assign({}, baseRaw), baseRaw);
+      let effTtsId = inferPresetTtsId(working, isActive ? state.ttsId : TTS_MODELS[0].id);
+      const changed = [];
+
+      if (typeof args.tts_id === 'string' && args.tts_id.trim()) {
+        const resolvedTts = resolveTtsModelIdForTool(args.tts_id);
+        if (!resolvedTts) {
+          return {
+            ok: false,
+            error: `Unknown TTS engine "${args.tts_id}". Available: ${(TTS_MODELS || []).map((m) => m.id).join(', ')}.`
+          };
+        }
+        effTtsId = resolvedTts;
+        working.ttsId = resolvedTts;
+        changed.push(`tts_id=${resolvedTts}`);
+      } else if (!working.ttsId) {
+        working.ttsId = effTtsId;
+      }
+
+      const prof = getTtsProfile(effTtsId);
+
+      if (typeof args.voice === 'string' && args.voice.trim()) {
+        const rawV = args.voice.trim();
+        if (APP.tts && typeof APP.tts.getVoicesForModel === 'function') {
+          const vList = APP.tts.getVoicesForModel(effTtsId) || [];
+          const match = vList.find((v) =>
+            v && (
+              String(v.id || '').toLowerCase() === rawV.toLowerCase() ||
+              String(v.name || '').toLowerCase() === rawV.toLowerCase()
+            )
+          );
+          working.voice = match ? match.id : rawV;
+        } else {
+          working.voice = rawV;
+        }
+        changed.push(`voice=${working.voice}`);
+      }
+
+      if (args.voice_id !== undefined) {
+        working.voiceId = String(args.voice_id || '').trim().slice(0, 128);
+        changed.push(`voice_id=${working.voiceId || 'cleared'}`);
+      }
+
+      if (args.speed !== undefined && Number.isFinite(Number(args.speed))) {
+        const sp = Math.round(Math.max(0.70, Math.min(1.60, Number(args.speed))) * 100) / 100;
+        working.speed = sp;
+        changed.push(`speed=${sp.toFixed(2)}x`);
+      }
+
+      if (args.pitch !== undefined && Number.isFinite(Number(args.pitch))) {
+        const pi = Math.round(Math.max(0.75, Math.min(1.25, Number(args.pitch))) * 100) / 100;
+        working.pitch = pi;
+        changed.push(`pitch=${pi.toFixed(2)}x`);
+      }
+
+      if (args.temperature !== undefined && Number.isFinite(Number(args.temperature))) {
+        working.temperature = clampTtsTemperature(args.temperature, effTtsId);
+        changed.push(`temperature=${working.temperature}`);
+      }
+
+      if (args.top_p !== undefined && Number.isFinite(Number(args.top_p))) {
+        working.topP = clampTtsTopP(args.top_p, effTtsId);
+        changed.push(`top_p=${working.topP}`);
+      }
+
+      if (args.top_k !== undefined && Number.isFinite(Number(args.top_k))) {
+        working.topK = clampTtsTopK(args.top_k, effTtsId);
+        changed.push(`top_k=${working.topK}`);
+      }
+
+      if (args.seed !== undefined) {
+        working.seed = normalizeTtsSeed(args.seed);
+        changed.push(`seed=${working.seed === null ? 'random' : working.seed}`);
+      }
+
+      if (typeof args.dynamic_tts_enabled === 'boolean') {
+        working.tagPackEnabled = args.dynamic_tts_enabled;
+        changed.push(`dynamic_tts=${working.tagPackEnabled ? 'on' : 'off'}`);
+      }
+
+      const tp = normalizeTagPack(working.tagPack);
+      let tpChanged = false;
+      if (typeof args.auto_tagging === 'boolean') {
+        tp.fishOverrideEnabled = !args.auto_tagging;
+        tpChanged = true;
+        changed.push(`auto_tagging=${args.auto_tagging ? 'on' : 'off'}`);
+      }
+      if (typeof args.tagging_instructions === 'string') {
+        tp.fishOverride = args.tagging_instructions.replace(/\r\n/g, '\n').trim().slice(0, 4000);
+        tpChanged = true;
+        changed.push('tagging_instructions');
+      }
+      if (typeof args.voice_direction === 'string') {
+        tp.voiceDirection = args.voice_direction.replace(/\r\n/g, '\n').trim().slice(0, 4000);
+        tpChanged = true;
+        changed.push('voice_direction');
+      }
+      if (typeof args.tts_system_prompt === 'string') {
+        tp.ttsSystemPrompt = args.tts_system_prompt.replace(/\r\n/g, '\n').trim().slice(0, 4000);
+        tpChanged = true;
+        changed.push('tts_system_prompt');
+      }
+      if (tpChanged) {
+        working.tagPack = normalizeTagPack(tp);
+      }
+
+      if (typeof args.studio_preamp_enabled === 'boolean') {
+        working.dspFilter = args.studio_preamp_enabled;
+        changed.push(`studio_preamp=${working.dspFilter ? 'on' : 'off'}`);
+      }
+
+      if (typeof args.studio_preamp_preset === 'string' && args.studio_preamp_preset.trim()) {
+        const pid = args.studio_preamp_preset.trim().toLowerCase();
+        const foundPre = Array.isArray(DSP_PRESETS) ? DSP_PRESETS.find((p) => p && p.id === pid) : null;
+        if (foundPre) {
+          working.dspFilter = true;
+          working.dspWeight = foundPre.weight;
+          working.dspPresence = foundPre.presence;
+          working.dspSpace = foundPre.space;
+          working.dspComms = Boolean(foundPre.comms);
+          working.dspPreset = foundPre.id;
+          changed.push(`studio_preamp_preset=${foundPre.id}`);
+        }
+      }
+
+      let dspSlidersTouched = false;
+      if (args.dsp_weight !== undefined && Number.isFinite(Number(args.dsp_weight))) {
+        working.dspWeight = clampDspMacroPercent(args.dsp_weight, working.dspWeight);
+        dspSlidersTouched = true;
+        changed.push(`dsp_weight=${working.dspWeight}`);
+      }
+      if (args.dsp_presence !== undefined && Number.isFinite(Number(args.dsp_presence))) {
+        working.dspPresence = clampDspMacroPercent(args.dsp_presence, working.dspPresence);
+        dspSlidersTouched = true;
+        changed.push(`dsp_presence=${working.dspPresence}`);
+      }
+      if (args.dsp_space !== undefined && Number.isFinite(Number(args.dsp_space))) {
+        working.dspSpace = clampDspMacroPercent(args.dsp_space, working.dspSpace);
+        dspSlidersTouched = true;
+        changed.push(`dsp_space=${working.dspSpace}`);
+      }
+      if (typeof args.dsp_comms === 'boolean') {
+        working.dspComms = args.dsp_comms;
+        dspSlidersTouched = true;
+        changed.push(`dsp_comms=${working.dspComms ? 'on' : 'off'}`);
+      }
+      if (dspSlidersTouched) {
+        working.dspPreset = matchDspPresetId(working.dspWeight, working.dspPresence, working.dspSpace, working.dspComms);
+      }
+
+      if (changed.length === 0) {
+        return { ok: false, error: 'No valid voice parameters provided to update.' };
+      }
+
+      const finalPreset = normalizeVoicePreset(working, working);
+      state.voicePresets[key] = finalPreset;
+
+      if (isActive) {
+        state.ttsId = effTtsId;
+        state.voiceDraft = normalizeVoicePreset(finalPreset, finalPreset);
+        if (APP.tts && typeof APP.tts.ensureValidVoice === 'function') {
+          APP.tts.ensureValidVoice();
+          state.voicePresets[key].voice = state.voiceDraft.voice;
+        }
+      }
+
+      if (APP.ui && typeof APP.ui.syncAudioPanel === 'function') {
+        APP.ui.syncAudioPanel();
+      }
+      if (APP.ui && typeof APP.ui.syncPersona === 'function') {
+        APP.ui.syncPersona();
+      }
+      persistSettings(true);
+
+      const dispName = getVoicePresetDisplayName(key);
+      showToast(`Updated voice: ${dispName}`);
+
+      return {
+        ok: true,
+        mutated: true,
+        affectsActiveVoice: isActive,
+        voice_preset: dispName,
+        is_active: isActive,
+        tts_provider: prof.provider,
+        changed,
+        current: serializeVoicePresetForLlm(key, isActive)
+      };
+    }
+
+    return { ok: false, error: `Unknown persona write tool: ${fnName}` };
+  }
+
   function isToolsRejectionError(status, detail) {
     if (status !== 400 && status !== 422) return false;
     const lower = String(detail || '').toLowerCase();
@@ -3242,7 +3942,8 @@
     const effHistoryAccess = isHandoffEntrance
       ? getEffectiveHistoryAccessForPersona(activePersona)
       : getAiHistoryAccessLevel();
-    sysParts.push(buildClientSystemProtocol(effHistoryAccess, activePersona, hasLoreTool));
+    const effPersonaAccess = getEffectivePersonaAccessForPersona(activePersona);
+    sysParts.push(buildClientSystemProtocol(effHistoryAccess, activePersona, hasLoreTool, effPersonaAccess));
     const sysInstructions = sysParts.join('\n\n');
 
     if (sysInstructions) {
@@ -4106,7 +4807,7 @@
     const activeSpeechMode = effectivePersona && typeof normalizeTtsSpeechMode === 'function'
       ? normalizeTtsSpeechMode(effectivePersona.ttsSpeechMode)
       : 'all';
-    const activeVoiceSnapshot = isHandoffEntrance && handoffOpts.targetVoiceSnapshot
+    let activeVoiceSnapshot = isHandoffEntrance && handoffOpts.targetVoiceSnapshot
       ? handoffOpts.targetVoiceSnapshot
       : (typeof buildVoiceSnapshot === 'function' ? buildVoiceSnapshot() : null);
     const availableLevels = getAvailableThinkingLevels(curModel);
@@ -4339,8 +5040,10 @@
     const effHistoryAccessForTurn = isHandoffEntrance
       ? getEffectiveHistoryAccessForPersona(handoffOpts.targetPersona)
       : getAiHistoryAccessLevel();
+    const effPersonaAccessForTurn = getEffectivePersonaAccessForPersona(effectivePersona);
     const modelSupportsTools = !curModel || curModel.supportsTools !== false;
     const historyToolDefs = modelSupportsTools ? getHistoryToolsForAccess(effHistoryAccessForTurn) : [];
+    const personaToolDefs = modelSupportsTools ? getPersonaToolsForAccess(effPersonaAccessForTurn) : [];
 
     // Enforce client-side 5-min attachment TTL BEFORE summary & outgoing request assembly
     const turnPlan = prepareAttachmentsForTurn(chat, aiId, Date.now());
@@ -4378,6 +5081,7 @@
     const useLoreTool = Boolean(loreToolDef);
     const combinedTools = [];
     if (historyToolDefs.length > 0) combinedTools.push(...historyToolDefs);
+    if (personaToolDefs.length > 0) combinedTools.push(...personaToolDefs);
     if (useLoreTool) combinedTools.push(loreToolDef);
     const useAnyTools = combinedTools.length > 0;
 
@@ -4990,6 +5694,33 @@
                 executedReadToolSigs.clear();
               }
               resultStr = JSON.stringify(wsRes || { ok: false });
+            } else if (isPersonaReadToolName(callName)) {
+              const normArgs = parseToolArgumentsSafe(tc.arguments) || {};
+              const sig = `${callName}:${JSON.stringify(normArgs)}`;
+              if (executedReadToolSigs.has(sig)) {
+                resultStr = JSON.stringify({
+                  ok: true,
+                  duplicate: true,
+                  note: 'Already retrieved in this turn with no changes; use the previous result above.'
+                });
+              } else {
+                executedReadToolSigs.add(sig);
+                const pReadRes = executePersonaReadToolCall(tc, effPersonaAccessForTurn, capturedPersonaIdx);
+                resultStr = JSON.stringify(pReadRes || { ok: false, error: 'Read failed' });
+              }
+            } else if (isPersonaWriteToolName(callName)) {
+              const pWriteRes = executePersonaWriteToolCall(tc, effPersonaAccessForTurn, capturedPersonaIdx);
+              if (pWriteRes && pWriteRes.ok) {
+                anyWriteToolExecuted = true;
+                executedReadToolSigs.clear();
+                if (pWriteRes.affectsActiveVoice && typeof buildVoiceSnapshot === 'function') {
+                  activeVoiceSnapshot = buildVoiceSnapshot();
+                  if (ttsStreamingStarted && !ttsStreamFinalized && APP.tts && typeof APP.tts.updateStreamVoice === 'function') {
+                    APP.tts.updateStreamVoice(aiId, activeVoiceSnapshot, activeSpeechMode);
+                  }
+                }
+              }
+              resultStr = JSON.stringify(pWriteRes || { ok: false, error: 'Update failed' });
             } else {
               resultStr = JSON.stringify({ ok: false, error: `Unknown tool: ${callName}` });
             }

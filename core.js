@@ -821,6 +821,17 @@
     return 'read_write';
   }
 
+  const AI_PERSONA_ACCESS_OPTIONS = [
+    { id: 'off', label: 'None' },
+    { id: 'read', label: 'Read only' },
+    { id: 'read_write', label: 'Write and read' }
+  ];
+
+  function normalizeAiPersonaAccess(v) {
+    if (v === 'off' || v === 'read' || v === 'read_write') return v;
+    return 'read';
+  }
+
   const BACKUP_MIN_INTERVAL_MIN = 5;
   const BACKUP_MAX_INTERVAL_MIN = 14 * 1440 + 23 * 60 + 59; // 14d 23h 59m
   const BACKUP_DEFAULT_INTERVAL_MIN = 1440; // 1d 0h 0m
@@ -1230,9 +1241,10 @@
     return v.trim().replace(/\/+$/, '').slice(0, 320);
   }
 
-  function normalizePersona(raw, fallbackAccess = 'read_write') {
+  function normalizePersona(raw, fallbackAccess = 'read_write', fallbackPersonaAccess = 'read') {
     const src = raw && typeof raw === 'object' ? raw : {};
     const fbAccess = normalizeAiHistoryAccess(fallbackAccess);
+    const fbPersonaAccess = normalizeAiPersonaAccess(fallbackPersonaAccess);
     const mode = normalizePersonaMode(src.mode);
     const id = typeof src.id === 'string' && src.id.trim()
       ? src.id.trim().slice(0, 64)
@@ -1303,6 +1315,9 @@
       aiHistoryAccess: src.aiHistoryAccess !== undefined
         ? normalizeAiHistoryAccess(src.aiHistoryAccess)
         : fbAccess,
+      aiPersonaAccess: src.aiPersonaAccess !== undefined
+        ? normalizeAiPersonaAccess(src.aiPersonaAccess)
+        : fbPersonaAccess,
       ttsSpeechMode: normalizeTtsSpeechMode(src.ttsSpeechMode),
       loreEnabled: src.loreEnabled !== undefined ? Boolean(src.loreEnabled) : true,
       loreTokenBudget: clampLoreTokenBudget(src.loreTokenBudget),
@@ -1483,6 +1498,10 @@
       return true;
     }
 
+    if (normalizeAiPersonaAccess(draft.aiPersonaAccess) !== normalizeAiPersonaAccess(saved.aiPersonaAccess)) {
+      return true;
+    }
+
     if (normalizeTtsSpeechMode(draft.ttsSpeechMode) !== normalizeTtsSpeechMode(saved.ttsSpeechMode)) {
       return true;
     }
@@ -1537,6 +1556,90 @@
   function getEffectiveAiHistoryAccess() {
     if (state.globalHistoryAccess === false) return 'off';
     return getPersonaAiHistoryAccess();
+  }
+
+  function getPersonaAiPersonaAccess(personaOverride = null) {
+    if (personaOverride && typeof personaOverride === 'object' && personaOverride.aiPersonaAccess !== undefined) {
+      return normalizeAiPersonaAccess(personaOverride.aiPersonaAccess);
+    }
+    const draft = state.personaDraft;
+    if (draft && typeof draft === 'object' && draft.aiPersonaAccess !== undefined) {
+      return normalizeAiPersonaAccess(draft.aiPersonaAccess);
+    }
+    const active = getActivePersona();
+    if (active && active.aiPersonaAccess !== undefined) {
+      return normalizeAiPersonaAccess(active.aiPersonaAccess);
+    }
+    return 'read';
+  }
+
+  function getPersonaResolvedDisplayName(persona, idx = 0) {
+    if (persona && typeof persona.name === 'string' && persona.name.trim()) {
+      return persona.name.trim().slice(0, 64);
+    }
+    return `Persona ${Number(idx) + 1}`;
+  }
+
+  function isPersonaNameTaken(candidateName, excludeIdx = -1, personasList = null) {
+    const clean = String(candidateName || '').trim().toLowerCase();
+    if (!clean) return false;
+    const list = Array.isArray(personasList) ? personasList : (Array.isArray(state.personas) ? state.personas : []);
+    for (let i = 0; i < list.length; i++) {
+      if (i === excludeIdx) continue;
+      if (getPersonaResolvedDisplayName(list[i], i).toLowerCase() === clean) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  function makeUniquePersonaName(baseName, excludeIdx = -1, personasList = null, maxLen = 32) {
+    const limit = Math.max(8, Number(maxLen) || 32);
+    const list = Array.isArray(personasList) ? personasList : (Array.isArray(state.personas) ? state.personas : []);
+    const fallback = `Persona ${excludeIdx >= 0 ? (excludeIdx + 1) : (list.length + 1)}`;
+    const rawTrim = String(baseName || '').trim().slice(0, limit) || fallback;
+    if (!isPersonaNameTaken(rawTrim, excludeIdx, list)) {
+      return rawTrim;
+    }
+    const stem = rawTrim.replace(/\s*\(\d+\)$/, '').trim() || rawTrim;
+    let n = 2;
+    while (n < 999) {
+      const suffix = ` (${n})`;
+      const cand = `${stem.slice(0, Math.max(1, limit - suffix.length)).trim()}${suffix}`;
+      if (!isPersonaNameTaken(cand, excludeIdx, list)) {
+        return cand;
+      }
+      n += 1;
+    }
+    return `${stem.slice(0, Math.max(1, limit - 5)).trim()} (${Date.now().toString(36).slice(-2)})`;
+  }
+
+  function ensureUniquePersonaNames(personasList = null) {
+    const list = Array.isArray(personasList) ? personasList : (Array.isArray(state.personas) ? state.personas : []);
+    const seen = new Set();
+    let changed = false;
+    for (let i = 0; i < list.length; i++) {
+      const p = list[i];
+      if (!p || typeof p !== 'object') continue;
+      const disp = getPersonaResolvedDisplayName(p, i);
+      const lower = disp.toLowerCase();
+      if (seen.has(lower)) {
+        const stem = disp.replace(/\s*\(\d+\)$/, '').trim() || disp;
+        let n = 2;
+        let nextName = `${stem} (2)`;
+        while (seen.has(nextName.toLowerCase()) || isPersonaNameTaken(nextName, i, list)) {
+          n += 1;
+          const suffix = ` (${n})`;
+          nextName = `${stem.slice(0, Math.max(1, 64 - suffix.length)).trim()}${suffix}`;
+        }
+        p.name = nextName;
+        seen.add(nextName.toLowerCase());
+        changed = true;
+      } else {
+        seen.add(lower);
+      }
+    }
+    return changed;
   }
 
   const DSP_PRESETS = [
@@ -3038,6 +3141,8 @@
   const personaPickerBackdrop = document.getElementById('personaPickerBackdrop');
   const personaPickerPanel = document.getElementById('personaPickerPanel');
   const personaPickerList = document.getElementById('personaPickerList');
+  const personaOtherAccessBtn = document.getElementById('personaOtherAccessBtn');
+  const personaOtherAccessLabel = document.getElementById('personaOtherAccessLabel');
   const personaHistoryAccessBtn = document.getElementById('personaHistoryAccessBtn');
   const personaHistoryAccessLabel = document.getElementById('personaHistoryAccessLabel');
   const personaAvatarBtn = document.getElementById('personaAvatarBtn');
@@ -5466,6 +5571,7 @@
     personaLockModelBtn, personaLockModelLabel,
     personaLockReasoningBtn, personaLockReasoningLabel,
     personaPickerBackdrop, personaPickerPanel, personaPickerList,
+    personaOtherAccessBtn, personaOtherAccessLabel,
     personaHistoryAccessBtn, personaHistoryAccessLabel,
     personaAvatarBtn, personaAvatarLabel, personaAvatarFileInput,
     personaBgBtn, personaBgLabel, personaBgFileInput,
@@ -5486,7 +5592,7 @@
     PIN_LOCK_STORAGE_KEY, PIN_LOCK_MODES,
     HANDS_FREE_PAUSE_MIN_SEC, HANDS_FREE_PAUSE_MAX_SEC, HANDS_FREE_PAUSE_DEFAULT_SEC, HANDS_FREE_BUTTON_OPTIONS,
     PERSONA_MODES, TTS_SPEECH_MODES, LORE_DEFAULTS, LORE_KV_PREFIX,
-    ALL_THINKING_LEVELS, CUSTOM_API_PROVIDERS, CUSTOM_API_PROVIDER_META, FALLBACK_GEMINI_MODELS, AI_HISTORY_ACCESS_OPTIONS,
+    ALL_THINKING_LEVELS, CUSTOM_API_PROVIDERS, CUSTOM_API_PROVIDER_META, FALLBACK_GEMINI_MODELS, AI_HISTORY_ACCESS_OPTIONS, AI_PERSONA_ACCESS_OPTIONS,
     TTS_MODELS, TTS_PROFILES, ELEVEN_BYOK_MODEL_ID, TTS_SAMPLING_DEFAULTS, DSP_PRESETS,
     STT_MODELS, MORPH_MODES,
     GEMINI_VOICES, GROK_FALLBACK_VOICES, MISTRAL_VOXTRAL3_FALLBACK_VOICES, MISTRAL_MINI_FALLBACK_VOICES, HEYGEN_FALLBACK_VOICES,
@@ -5512,13 +5618,13 @@
     createDefaultTagPack, normalizeTagPack, parseStageTagsInput, getTagPackSignature,
     getDefaultTagPackForTts, isBuiltinDefaultTagPack, parseTagPack, formatTagPackForLlm,
     clampTtsServerSpeed, clampTtsTemperature, clampTtsTopP, clampTtsTopK,
-    normalizeTtsSeed, normalizeAiHistoryAccess, clampAutoBackupIntervalMin, clampAutoBackupMaxFiles,
+    normalizeTtsSeed, normalizeAiHistoryAccess, normalizeAiPersonaAccess, clampAutoBackupIntervalMin, clampAutoBackupMaxFiles,
     normalizePinMode, getPinDigitLength, normalizePinHash, hashPinCode, sha256BytesHex, isPinLockActive, syncPinLockCacheFlag,
     clampHandsFreePauseSec, normalizeHandsFreeButton, getHandsFreeButtonLabel,
     generatePersonaId, normalizePersonaMode, normalizeTtsSpeechMode, getActiveSpeechMode, clampLoreTokenBudget, clampLoreStickyTurns,
     normalizeUserProfile, getEffectiveUserProfile, normalizeAlternateGreetings, normalizeCardMeta, getPersonaLoreKey,
     normalizeCustomApiProvider, detectCustomApiProvider, normalizeLockReasoning, normalizeSelfHostUrl, getPersonaLockedModelId, getPersonaEndpointConfig, normalizePersonaVisual, normalizePersona, isPersonaDraftDirty,
-    getLlmVendorKey, getTtsVendorKey, getLlmVendorIcon, getTtsVendorIcon, getActivePersona, getPersonaAiHistoryAccess, getEffectiveAiHistoryAccess, clampDspMacroPercent, normalizeDspPreset, matchDspPresetId, clampDspBipolar20, clampDspCompressorPercent, normalizeVoiceSamples, generateVoiceId, normalizeVoicePreset, findVoicePresetEntry, resolveVoicePresetKey, getVoicePresetDisplayName, getPersonasLinkedToVoice, ensureVoicePresetsNormalized, computeVoiceSampleRefs, findExistingVoiceSampleBySha256, getVoicePresetFingerprint, resolveImportedVoicePreset, isVoiceDraftDirty,
+    getLlmVendorKey, getTtsVendorKey, getLlmVendorIcon, getTtsVendorIcon, getActivePersona, getPersonaAiHistoryAccess, getEffectiveAiHistoryAccess, getPersonaAiPersonaAccess, getPersonaResolvedDisplayName, isPersonaNameTaken, makeUniquePersonaName, ensureUniquePersonaNames, clampDspMacroPercent, normalizeDspPreset, matchDspPresetId, clampDspBipolar20, clampDspCompressorPercent, normalizeVoiceSamples, generateVoiceId, normalizeVoicePreset, findVoicePresetEntry, resolveVoicePresetKey, getVoicePresetDisplayName, getPersonasLinkedToVoice, ensureVoicePresetsNormalized, computeVoiceSampleRefs, findExistingVoiceSampleBySha256, getVoicePresetFingerprint, resolveImportedVoicePreset, isVoiceDraftDirty,
     ttsModelSupportsSamplingParams, getActiveTtsSamplingParams, formatTtsSamplingKey, buildVoiceSnapshot,
     formatUsd3, formatCompactInt,
     clearWindowSelection, isEditableTarget,

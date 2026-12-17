@@ -15,6 +15,7 @@
     personaLinkVoiceBtn, personaLinkVoiceLabel,
     personaLockModelBtn, personaLockModelLabel,
     personaLockReasoningBtn, personaLockReasoningLabel,
+    personaOtherAccessBtn, personaOtherAccessLabel,
     personaHistoryAccessBtn, personaHistoryAccessLabel,
     personaAvatarBtn, personaAvatarLabel, personaAvatarFileInput,
     personaBgBtn, personaBgLabel, personaBgFileInput,
@@ -24,7 +25,7 @@
   } = dom;
   const {
     ALL_THINKING_LEVELS, CUSTOM_API_PROVIDERS, CUSTOM_API_PROVIDER_META,
-    TTS_MODELS, STT_MODELS, HANDS_FREE_BUTTON_OPTIONS, AI_HISTORY_ACCESS_OPTIONS, PIN_LOCK_MODES, ICONS,
+    TTS_MODELS, STT_MODELS, HANDS_FREE_BUTTON_OPTIONS, AI_HISTORY_ACCESS_OPTIONS, AI_PERSONA_ACCESS_OPTIONS, PIN_LOCK_MODES, ICONS,
     PERSONA_MODES, TTS_SPEECH_MODES, LORE_DEFAULTS,
     TAG_PACK_REACTIVITY_OPTIONS, TAG_PACK_TRANSITION_OPTIONS,
     TAG_PACK_FX_RATE_OPTIONS, TAG_PACK_STAGES, DSP_PRESETS
@@ -37,13 +38,13 @@
     persistSettings,
     getTtsProfile, inferPresetTtsId, getTtsTagMode, ttsModelSupportsTagPack, ttsModelSupportsPrompt, normalizeTagPack, parseStageTagsInput,
     clampTtsTemperature, clampTtsTopP, clampTtsTopK,
-    normalizeTtsSeed, normalizeAiHistoryAccess, normalizePinMode,
+    normalizeTtsSeed, normalizeAiHistoryAccess, normalizeAiPersonaAccess, normalizePinMode,
     normalizeHandsFreeButton, getHandsFreeButtonLabel,
     normalizeCustomApiProvider, detectCustomApiProvider, normalizeLockReasoning, normalizeSelfHostUrl, getPersonaLockedModelId, getPersonaEndpointConfig,
     normalizePersonaVisual, normalizePersona, normalizeCardMeta, isPersonaDraftDirty,
     generatePersonaId, normalizePersonaMode, normalizeTtsSpeechMode, clampLoreTokenBudget, clampLoreStickyTurns,
     normalizeUserProfile, getEffectiveUserProfile,
-    getActivePersona, getPersonaAiHistoryAccess,
+    getActivePersona, getPersonaAiHistoryAccess, getPersonaAiPersonaAccess, isPersonaNameTaken, makeUniquePersonaName,
     getLlmVendorIcon, getTtsVendorIcon,
     clampDspMacroPercent, normalizeDspPreset, matchDspPresetId, generateVoiceId, normalizeVoicePreset,
     findVoicePresetEntry, resolveVoicePresetKey, getVoicePresetDisplayName, getPersonasLinkedToVoice,
@@ -3344,6 +3345,39 @@
       popoverMenu.querySelectorAll('[data-select-persona-link-voice]').forEach((btn) => {
         btn.addEventListener('click', () => {
           state.personaDraft.linkedVoice = btn.dataset.selectPersonaLinkVoice || '';
+          syncPersonaUI();
+          persistSettings();
+          closePopover();
+        });
+      });
+    }
+
+    if (type === 'personaOtherAccess') {
+      anchorEl.classList.add('open');
+      popoverMenu.classList.add('selector-menu');
+      const curAccess = getPersonaAiPersonaAccess();
+      const opts = Array.isArray(AI_PERSONA_ACCESS_OPTIONS) ? AI_PERSONA_ACCESS_OPTIONS : [
+        { id: 'off', label: 'None' },
+        { id: 'read', label: 'Read only' },
+        { id: 'read_write', label: 'Write and read' }
+      ];
+      let html = '<div class="mdd-list">';
+      opts.forEach((opt) => {
+        const sel = curAccess === opt.id ? 'selected' : '';
+        html += `
+          <button class="model-opt ${sel}" data-select-persona-other="${escapeHtml(opt.id)}">
+            <span>${escapeHtml(opt.label)}</span>
+            ${ICONS.mddCheck}
+          </button>`;
+      });
+      html += '</div>';
+      popoverMenu.innerHTML = html;
+      positionPopover(anchorEl, { align: 'right', dropUp: false, autoFlip: true, matchWidth: true });
+
+      popoverMenu.querySelectorAll('[data-select-persona-other]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const nextVal = normalizeAiPersonaAccess(btn.dataset.selectPersonaOther);
+          state.personaDraft.aiPersonaAccess = nextVal;
           syncPersonaUI();
           persistSettings();
           closePopover();
@@ -6915,6 +6949,16 @@
     return 'Write and read';
   }
 
+  function getPersonaAccessLabel(val) {
+    const norm = normalizeAiPersonaAccess(val);
+    const opts = Array.isArray(AI_PERSONA_ACCESS_OPTIONS) ? AI_PERSONA_ACCESS_OPTIONS : [];
+    const found = opts.find((o) => o.id === norm);
+    if (found) return found.label;
+    if (norm === 'off') return 'None';
+    if (norm === 'read_write') return 'Write and read';
+    return 'Read only';
+  }
+
   function syncPersonaDirtyBar() {
     const saved = getActivePersona();
     const dirty = isPersonaDraftDirty(state.personaDraft, saved);
@@ -7007,6 +7051,11 @@
     const trimmed = String(nextName).trim().slice(0, 32);
     if (!trimmed) return;
 
+    if (typeof isPersonaNameTaken === 'function' && isPersonaNameTaken(trimmed, idx)) {
+      showToast(`Persona "${trimmed}" already exists`);
+      return;
+    }
+
     state.personas[idx].name = trimmed;
     if (state.activePersonaIndex === idx && state.personaDraft) {
       state.personaDraft.name = trimmed;
@@ -7089,6 +7138,7 @@
       linkedReasoning: '',
       linkedVoice: '',
       aiHistoryAccess: 'read_write',
+      aiPersonaAccess: 'read',
       ttsSpeechMode: 'all',
       loreEnabled: true
     }, 'read_write');
@@ -7892,7 +7942,9 @@
           selfHostApiKey: ex.selfHostApiKey || '',
           selfHostModel: ex.selfHostModel || '',
           selfHostManualModel: ex.selfHostManualModel || '',
-          selfHostReasoning: ex.selfHostReasoning || ''
+          selfHostReasoning: ex.selfHostReasoning || '',
+          aiHistoryAccess: ex.aiHistoryAccess,
+          aiPersonaAccess: ex.aiPersonaAccess
         };
       } else {
         mode = 'new';
@@ -8024,7 +8076,17 @@
       }
     );
 
-    const normalized = normalizePersona(mergedRaw, mergedRaw.aiHistoryAccess);
+    const excludeForName = mode === 'new' ? -1 : targetIdx;
+    if (typeof makeUniquePersonaName === 'function') {
+      mergedRaw.name = makeUniquePersonaName(
+        mergedRaw.name || (res.personaPatch && res.personaPatch.name) || 'Persona',
+        excludeForName,
+        state.personas,
+        64
+      );
+    }
+
+    const normalized = normalizePersona(mergedRaw, mergedRaw.aiHistoryAccess, mergedRaw.aiPersonaAccess);
     if (mode === 'new') {
       state.personas.push(normalized);
       targetIdx = state.personas.length - 1;
@@ -8124,12 +8186,21 @@
         const mergedRaw = Object.assign({}, base, res.personaPatch, {
           id: pid || base.id,
           linkedVoice: base.linkedVoice || '',
-          aiHistoryAccess: getPersonaAiHistoryAccess()
+          aiHistoryAccess: getPersonaAiHistoryAccess(),
+          aiPersonaAccess: getPersonaAiPersonaAccess()
         });
         if (!res.personaPatch.avatar && base.avatar) mergedRaw.avatar = base.avatar;
         if (!res.personaPatch.pillBg && base.pillBg) mergedRaw.pillBg = base.pillBg;
+        if (typeof makeUniquePersonaName === 'function') {
+          mergedRaw.name = makeUniquePersonaName(
+            mergedRaw.name || getPersonaDisplayName(idx),
+            idx,
+            state.personas,
+            64
+          );
+        }
 
-        const normalized = normalizePersona(mergedRaw, mergedRaw.aiHistoryAccess);
+        const normalized = normalizePersona(mergedRaw, mergedRaw.aiHistoryAccess, mergedRaw.aiPersonaAccess);
         state.personas[idx] = normalized;
         state.personaDraft = normalizePersona(normalized, normalized.aiHistoryAccess);
         state.aiHistoryAccess = getPersonaAiHistoryAccess();
@@ -9637,6 +9708,11 @@
     }
     if (personaLinkVoiceLabel) {
       personaLinkVoiceLabel.textContent = linkedEntry ? getPresetDisplayName(linkedEntry.key) : 'None';
+    }
+
+    const otherPersonaAccess = getPersonaAiPersonaAccess();
+    if (personaOtherAccessLabel) {
+      personaOtherAccessLabel.textContent = getPersonaAccessLabel(otherPersonaAccess);
     }
 
     const personaAccess = getPersonaAiHistoryAccess();
