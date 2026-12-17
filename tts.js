@@ -368,13 +368,25 @@
     revokeActiveTtsBlobUrl(0);
   }
 
+  function isHandsFreeMicLive() {
+    if (!APP.handsFree) return false;
+    if (typeof APP.handsFree.hasActiveStreams === 'function' && APP.handsFree.hasActiveStreams()) {
+      return true;
+    }
+    if (state.handsFree && typeof APP.handsFree.getPhase === 'function') {
+      const p = APP.handsFree.getPhase();
+      if (p === 'starting' || p === 'listening' || p === 'countdown') return true;
+    }
+    return false;
+  }
+
   function releaseAudioSessionToIdle() {
     cancelPendingAudioSessionTimer();
     closeDecodeAudioContext();
     if (!state.ttsPlayingMsgId) {
       syncMediaSession('none');
     }
-    if (state.micState === 'idle' && !state.micStarting) {
+    if (state.micState === 'idle' && !state.micStarting && !isHandsFreeMicLive()) {
       setAudioSessionType('ambient');
     }
   }
@@ -448,7 +460,7 @@
         autoTtsOn
       );
       const awaitingLlmStream = Boolean(state.generatingMsgId && autoTtsOn);
-      if (handsFreeBridgeActive || awaitingSttAutoSend || awaitingLlmStream) {
+      if (handsFreeBridgeActive || awaitingSttAutoSend || awaitingLlmStream || isHandsFreeMicLive()) {
         scheduleSilentPrimeSafetyCheck(3000);
         return;
       }
@@ -458,8 +470,28 @@
   }
 
   // Must be called synchronously inside a user tap handler on iOS Safari
-  function unlockAudioSyncInUserGesture(forceSilentPrime = false) {
+  function unlockAudioSyncInUserGesture(forceSilentPrime = false, opts = null) {
     clearSilentPrimeSafetyTimer();
+    if (opts && opts.blessOnly) {
+      if (!state.ttsPlayingMsgId && !activeStreamSession) {
+        try {
+          ttsAudio.onended = null;
+          ttsAudio.onerror = null;
+          ttsAudio.onloadedmetadata = null;
+          ttsAudio.onplaying = null;
+          silentKeepaliveSessionId = 0;
+          markInternalAudioTransition(420);
+          ttsAudio.loop = false;
+          ttsAudio.removeAttribute('loop');
+          ttsAudio.src = SILENT_WAV_URL;
+          applyAudioRateSafely(ttsAudio, 1.0);
+          const p = ttsAudio.play();
+          if (p && typeof p.catch === 'function') p.catch(() => {});
+        } catch (_) {}
+      }
+      return;
+    }
+
     if (state.micState === 'idle' && !state.micStarting && ((APP.stt && APP.stt.hasActiveStreams()) || state.mediaStream)) {
       if (APP.stt) APP.stt.releaseStreams(false);
     }
@@ -468,6 +500,7 @@
       state.micState !== 'idle' ||
       state.micStarting ||
       state.mediaStream ||
+      isHandsFreeMicLive() ||
       (APP.stt && typeof APP.stt.hasActiveStreams === 'function' && APP.stt.hasActiveStreams())
     );
     if (!micStillLive) {

@@ -26,6 +26,7 @@
   let sttSessionToken = 0;
   let sttAbortController = null;
   let sttRetryTimer = null;
+  let captureHandsFree = false;
 
   function setRecTimersText(text) {
     if (micStatusTimer) micStatusTimer.textContent = text;
@@ -68,9 +69,42 @@
     const isRecording = mode === 'recording';
     const isTranscribing = mode === 'transcribing';
     const isLocked = isRecording || isTranscribing;
+    const isHfMode = Boolean(captureHandsFree && isLocked);
+    const manualLocked = isLocked && !isHfMode;
 
-    document.body.classList.toggle('mic-recording', isRecording);
-    document.body.classList.toggle('mic-transcribing', isTranscribing);
+    document.body.classList.toggle('mic-recording', isRecording && !isHfMode);
+    document.body.classList.toggle('mic-transcribing', isTranscribing && !isHfMode);
+
+    const hfBtnEl = dom.handsFreeBtn || document.getElementById('handsFreeBtn');
+    const hfRingEl = document.getElementById('handsFreeRingBtn');
+
+    if (isHfMode) {
+      if (micBtn) {
+        micBtn.disabled = true;
+        micBtn.setAttribute('aria-disabled', 'true');
+      }
+      if (hfBtnEl) {
+        hfBtnEl.disabled = false;
+        hfBtnEl.removeAttribute('aria-disabled');
+      }
+      if (hfRingEl) {
+        hfRingEl.disabled = false;
+        hfRingEl.removeAttribute('aria-disabled');
+      }
+      if (recDeck) recDeck.setAttribute('aria-hidden', 'true');
+      if (micCancelPill) {
+        micCancelPill.disabled = true;
+        micCancelPill.setAttribute('aria-hidden', 'true');
+        micCancelPill.tabIndex = -1;
+        micCancelPill.setAttribute('aria-disabled', 'true');
+      }
+      micBtn.classList.remove('recording', 'transcribing');
+      if (APP.ui) {
+        if (typeof APP.ui.syncHandsFreeButtons === 'function') APP.ui.syncHandsFreeButtons();
+        APP.ui.updateScrollBottomBtn();
+      }
+      return;
+    }
 
     appShell.querySelectorAll('button, input, textarea').forEach((el) => {
       if (el === scrollBottomBtn) {
@@ -78,43 +112,48 @@
         el.removeAttribute('aria-disabled');
         return;
       }
-      if (el === micCancelPill) {
-        el.disabled = !isLocked;
-        el.setAttribute('aria-hidden', String(!isLocked));
-        el.tabIndex = isLocked ? 0 : -1;
-        if (!isLocked) el.setAttribute('aria-disabled', 'true');
-        else el.removeAttribute('aria-disabled');
-        return;
-      }
-      if (el === recStopBtn || el === recSendBtn) {
-        el.disabled = !isRecording;
-        el.tabIndex = isRecording ? 0 : -1;
-        if (!isRecording) el.setAttribute('aria-disabled', 'true');
-        else el.removeAttribute('aria-disabled');
-        return;
-      }
-      if (el === micBtn) {
-        el.disabled = isLocked;
-        if (isLocked) el.setAttribute('aria-disabled', 'true');
-        else el.removeAttribute('aria-disabled');
-        return;
-      }
-      if (el === sendBtn && isRecording) {
+      if (el === hfRingEl) {
         el.disabled = false;
         el.removeAttribute('aria-disabled');
         return;
       }
-      el.disabled = isLocked;
-      if (isLocked) el.setAttribute('aria-disabled', 'true');
+      if (el === micCancelPill) {
+        el.disabled = !manualLocked;
+        el.setAttribute('aria-hidden', String(!manualLocked));
+        el.tabIndex = manualLocked ? 0 : -1;
+        if (!manualLocked) el.setAttribute('aria-disabled', 'true');
+        else el.removeAttribute('aria-disabled');
+        return;
+      }
+      if (el === recStopBtn || el === recSendBtn) {
+        el.disabled = !(isRecording && !isHfMode);
+        el.tabIndex = (isRecording && !isHfMode) ? 0 : -1;
+        if (!(isRecording && !isHfMode)) el.setAttribute('aria-disabled', 'true');
+        else el.removeAttribute('aria-disabled');
+        return;
+      }
+      if (el === micBtn) {
+        el.disabled = manualLocked;
+        if (manualLocked) el.setAttribute('aria-disabled', 'true');
+        else el.removeAttribute('aria-disabled');
+        return;
+      }
+      if (el === sendBtn && isRecording && !isHfMode) {
+        el.disabled = false;
+        el.removeAttribute('aria-disabled');
+        return;
+      }
+      el.disabled = manualLocked;
+      if (manualLocked) el.setAttribute('aria-disabled', 'true');
       else el.removeAttribute('aria-disabled');
     });
 
     if (recDeck) {
-      recDeck.setAttribute('aria-hidden', String(!isLocked));
+      recDeck.setAttribute('aria-hidden', String(!manualLocked));
     }
 
-    micBtn.classList.toggle('recording', isRecording);
-    micBtn.classList.toggle('transcribing', isTranscribing);
+    micBtn.classList.toggle('recording', isRecording && !isHfMode);
+    micBtn.classList.toggle('transcribing', isTranscribing && !isHfMode);
 
     if (isRecording) {
       micIconSvg.classList.remove('mic-spinner-svg');
@@ -293,6 +332,8 @@
       sttAbortController = null;
     }
 
+    const wasHf = captureHandsFree;
+    captureHandsFree = false;
     state.autoSendAfterTranscribe = false;
     state.recordedChunks = [];
     releaseMicStreamAndRestoreAudio(true);
@@ -306,6 +347,8 @@
       APP.ui.syncSendButton();
       APP.ui.updateScrollBottomBtn();
     }
+
+    bus.emit('stt:idle', { handsFree: wasHf, outcome: 'canceled' });
 
     if (!silent) {
       try { if (navigator.vibrate) navigator.vibrate(12); } catch (_) {}
@@ -321,6 +364,8 @@
       state.micCancelPending = true;
     }
     if (state.micState === 'recording') {
+      const wasHf = captureHandsFree;
+      captureHandsFree = false;
       sttSessionToken += 1;
       clearInterval(state.recInterval);
       state.recInterval = null;
@@ -331,6 +376,7 @@
         setAudioSessionType('ambient');
       }
       applyAppMicLock('idle');
+      bus.emit('stt:idle', { handsFree: wasHf, outcome: 'canceled' });
       if (APP.ui) {
         APP.ui.updateComposerLayout();
         APP.ui.syncSendButton();
@@ -502,10 +548,11 @@
     throw lastError || new Error('Transcription error');
   }
 
-  async function startMicRecording() {
+  async function startMicRecording(opts = null) {
     // Re-entrancy guard: prevents double-tap from opening a second leaked getUserMedia stream
-    if (state.micStarting || state.micState !== 'idle') return;
-    if (state.handsFree && APP.handsFree && typeof APP.handsFree.pause === 'function') {
+    if (state.micStarting || state.micState !== 'idle') return false;
+    const handsFree = Boolean(opts && opts.handsFree);
+    if (!handsFree && state.handsFree && APP.handsFree && typeof APP.handsFree.pause === 'function') {
       APP.handsFree.pause({ silent: true });
     }
 
@@ -527,18 +574,22 @@
     const endpoint = buildSttEndpoint();
     if (endpoint.error) {
       showToast(endpoint.error);
-      return;
+      if (handsFree) bus.emit('stt:idle', { handsFree: true, outcome: 'failed', reason: 'endpoint' });
+      return false;
     }
 
     if (!navigator.mediaDevices || typeof navigator.mediaDevices.getUserMedia !== 'function') {
       showToast('Microphone is unavailable in this browser');
-      return;
+      if (handsFree) bus.emit('stt:idle', { handsFree: true, outcome: 'unsupported', reason: 'no_mic' });
+      return false;
     }
     if (typeof MediaRecorder === 'undefined') {
       showToast('MediaRecorder is not supported');
-      return;
+      if (handsFree) bus.emit('stt:idle', { handsFree: true, outcome: 'unsupported', reason: 'no_recorder' });
+      return false;
     }
 
+    captureHandsFree = handsFree;
     state.micStarting = true;
     state.micCancelPending = false;
     micBtn.disabled = true;
@@ -570,6 +621,7 @@
         }
       }
     } catch (err) {
+      captureHandsFree = false;
       state.micStarting = false;
       micBtn.disabled = false;
       releaseMicStreamAndRestoreAudio(true);
@@ -579,18 +631,21 @@
       } else {
         showToast('Failed to access microphone');
       }
-      return;
+      if (handsFree) bus.emit('stt:idle', { handsFree: true, outcome: 'failed', reason: name || 'mic_error' });
+      return false;
     }
 
     // Immediately register every acquired MediaStream so it can never be orphaned
     activeMicStreams.add(stream);
 
-    if (state.micCancelPending || document.visibilityState === 'hidden') {
+    if (state.micCancelPending || document.visibilityState === 'hidden' || (handsFree && !state.handsFree)) {
+      captureHandsFree = false;
       state.micStarting = false;
       state.micCancelPending = false;
       micBtn.disabled = false;
       releaseMicStreamAndRestoreAudio(true);
-      return;
+      if (handsFree) bus.emit('stt:idle', { handsFree: true, outcome: 'canceled' });
+      return false;
     }
 
     const mimeType = pickSupportedRecorderMimeType();
@@ -601,11 +656,13 @@
       try {
         recorder = new MediaRecorder(stream);
       } catch (err2) {
+        captureHandsFree = false;
         state.micStarting = false;
         micBtn.disabled = false;
         releaseMicStreamAndRestoreAudio(true);
         showToast('Failed to initialize recording');
-        return;
+        if (handsFree) bus.emit('stt:idle', { handsFree: true, outcome: 'failed', reason: 'recorder_init' });
+        return false;
       }
     }
 
@@ -624,7 +681,11 @@
     stream.getAudioTracks().forEach((track) => {
       track.onended = () => {
         if (state.micState === 'recording' && state.mediaStream === stream) {
-          stopMicAndTranscribe(false);
+          if (captureHandsFree) {
+            cancelMicRecording({ silent: true });
+          } else {
+            stopMicAndTranscribe(false);
+          }
         }
       };
     });
@@ -632,30 +693,41 @@
     state.micStarting = false;
     state.recSeconds = 0;
     state.recStartedAt = Date.now();
-    setRecTimersText('0:00');
+    if (!handsFree) {
+      setRecTimersText('0:00');
+    }
     applyAppMicLock('recording');
 
     clearInterval(state.recInterval);
-    state.recInterval = setInterval(() => {
-      state.recSeconds += 1;
-      setRecTimersText(formatMMSS(state.recSeconds));
-    }, 1000);
+    if (!handsFree) {
+      state.recInterval = setInterval(() => {
+        state.recSeconds += 1;
+        setRecTimersText(formatMMSS(state.recSeconds));
+      }, 1000);
+    }
 
     try {
       recorder.start(250);
     } catch (_) {
+      captureHandsFree = false;
       clearInterval(state.recInterval);
       state.recInterval = null;
       releaseMicStreamAndRestoreAudio(true);
       applyAppMicLock('idle');
       showToast('Failed to start recording');
+      if (handsFree) bus.emit('stt:idle', { handsFree: true, outcome: 'failed', reason: 'recorder_start' });
+      return false;
     }
+
+    bus.emit('stt:recording', { handsFree, stream });
+    return true;
   }
 
   async function stopMicAndTranscribe(autoSend = false) {
     if (state.micState !== 'recording') return;
 
     const myToken = ++sttSessionToken;
+    const wasHandsFree = captureHandsFree;
     clearInterval(state.recInterval);
     state.recInterval = null;
 
@@ -666,6 +738,7 @@
     const elapsedSec = Math.max(1, Math.round((Date.now() - (state.recStartedAt || Date.now())) / 1000));
 
     applyAppMicLock('transcribing');
+    bus.emit('stt:transcribing', { handsFree: wasHandsFree, autoSend: shouldAutoSend });
 
     // Synchronously unlock iOS <audio> inside the Send tap before the first await so Auto-TTS works after STT finishes
     const shouldPrimeAutoTts = Boolean(
@@ -681,6 +754,7 @@
     let readyForAutoSend = false;
     let appendedToInput = false;
     let snapshotBeforeSend = '';
+    let outcome = 'done';
 
     try {
       if (recorder && recorder.state !== 'inactive') {
@@ -717,12 +791,14 @@
       state.recordedChunks = [];
 
       if (!audioBlob || audioBlob.size < 256) {
+        outcome = 'too_short';
         showToast('Recording is too short');
         return;
       }
 
       const endpoint = buildSttEndpoint();
       if (endpoint.error) {
+        outcome = 'error';
         showToast(endpoint.error);
         return;
       }
@@ -733,6 +809,7 @@
 
       const fetchResult = await fetchSttWithRetry(endpoint, audioBlob, ext, sttId, myToken);
       if (!fetchResult || fetchResult.canceled || myToken !== sttSessionToken) {
+        outcome = 'canceled';
         return;
       }
 
@@ -771,6 +848,7 @@
       bus.emit('usage:added');
 
       if (!transcript) {
+        outcome = 'empty';
         showToast('No speech recognized');
         return;
       }
@@ -780,14 +858,17 @@
       if (appendedToInput && shouldAutoSend) {
         snapshotBeforeSend = chatInput.value;
         readyForAutoSend = true;
+        outcome = 'sent';
       }
     } catch (err) {
+      outcome = 'error';
       if (hasDirtyMicResources()) releaseMicStreamAndRestoreAudio(true);
       if (myToken === sttSessionToken) {
         showToast(err && err.message ? err.message : 'Transcription error');
       }
     } finally {
       if (myToken === sttSessionToken) {
+        captureHandsFree = false;
         state.autoSendAfterTranscribe = false;
         if (hasDirtyMicResources()) releaseMicStreamAndRestoreAudio(true);
         applyAppMicLock('idle');
@@ -802,6 +883,7 @@
         if (appendedToInput && !readyForAutoSend) {
           scrollComposerToEnd();
         }
+        bus.emit('stt:idle', { handsFree: wasHandsFree, outcome });
       }
     }
 
@@ -817,6 +899,9 @@
             APP.ui.syncSendButton();
           }
           scrollComposerToEnd();
+        }
+        if (wasHandsFree) {
+          bus.emit('stt:idle', { handsFree: true, outcome: 'error' });
         }
       }
     }
@@ -906,150 +991,6 @@
     });
   }
 
-  async function transcribeAudioBlob(audioBlob, opts = {}) {
-    if (!audioBlob || audioBlob.size < 256) {
-      return { transcript: '', tooShort: true, canceled: false };
-    }
-    const endpoint = buildSttEndpoint();
-    if (endpoint.error) {
-      throw new Error(endpoint.error);
-    }
-
-    const mimeType = String((opts && opts.mimeType) || audioBlob.type || 'audio/mp4');
-    const elapsedSec = Math.max(1, Math.round(Number(opts && opts.elapsedSec) || 1));
-    const sttId = state.sttId;
-    const sttMeta = STT_MODELS.find((s) => s.id === sttId) || STT_MODELS[0];
-    const ext = getFileExtForAudioMime(mimeType);
-    const extSignal = (opts && opts.signal) || null;
-    const maxAttempts = 2;
-    let lastError = null;
-
-    for (let attempt = 1; attempt <= maxAttempts; attempt++) {
-      if (extSignal && extSignal.aborted) {
-        return { transcript: '', canceled: true };
-      }
-
-      if (attempt > 1) {
-        await new Promise((resolve) => {
-          const t = setTimeout(resolve, 850);
-          if (extSignal) {
-            extSignal.addEventListener('abort', () => { clearTimeout(t); resolve(); }, { once: true });
-          }
-        });
-        if (extSignal && extSignal.aborted) {
-          return { transcript: '', canceled: true };
-        }
-      }
-
-      const fd = new FormData();
-      fd.append('file', audioBlob, `voice${ext}`);
-      fd.append('model', sttId);
-
-      const headers = {};
-      if (endpoint.apiKey) headers.Authorization = `Bearer ${endpoint.apiKey}`;
-      if (endpoint.isOpenRouter) {
-        headers['HTTP-Referer'] = window.location.origin || 'https://localhost';
-        headers['X-Title'] = 'OpenRouter PWA';
-      }
-
-      const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
-      let timedOut = false;
-      const onExtAbort = () => {
-        if (controller) {
-          try { controller.abort(); } catch (_) {}
-        }
-      };
-      if (extSignal) {
-        if (extSignal.aborted) return { transcript: '', canceled: true };
-        extSignal.addEventListener('abort', onExtAbort, { once: true });
-      }
-      const timeoutId = controller ? setTimeout(() => {
-        timedOut = true;
-        try { controller.abort(); } catch (_) {}
-      }, 45000) : null;
-
-      try {
-        const resp = await fetch(endpoint.url, {
-          method: 'POST',
-          headers,
-          body: fd,
-          signal: controller ? controller.signal : undefined
-        });
-        if (timeoutId) clearTimeout(timeoutId);
-        if (extSignal) extSignal.removeEventListener('abort', onExtAbort);
-
-        if (extSignal && extSignal.aborted) {
-          return { transcript: '', canceled: true };
-        }
-
-        captureRateLimitHeaders(resp.headers, sttId);
-
-        if (!resp.ok) {
-          const detail = await parseResponseErrorText(resp);
-          const err = new Error(`STT error (${resp.status}): ${detail || 'transcription failed'}`);
-          if (attempt < maxAttempts && isRetryableSttStatus(resp.status)) {
-            lastError = err;
-            continue;
-          }
-          throw err;
-        }
-
-        const ct = (resp.headers.get('content-type') || '').toLowerCase();
-        let transcript = '';
-        if (ct.includes('application/json')) {
-          const json = await resp.json();
-          transcript = String((json && (json.text || (json.data && json.data.text))) || '').trim();
-        } else if (ct.startsWith('text/plain') || !ct) {
-          const rawTxt = String(await resp.text()).trim();
-          if (!/^<(?:!doctype|html|head|body)\b/i.test(rawTxt)) {
-            transcript = rawTxt;
-          }
-        } else {
-          throw new Error(`STT returned a non-text response (${ct.split(';')[0]})`);
-        }
-
-        if (extSignal && extSignal.aborted) {
-          return { transcript: '', canceled: true };
-        }
-
-        transcript = sanitizeTextForLlmHistory(transcript);
-
-        const estCost = sttMeta && sttMeta.usdPerMin
-          ? (elapsedSec / 60) * sttMeta.usdPerMin
-          : 0;
-        recordUsageEntry({
-          type: 'stt',
-          modelId: sttId,
-          modelLabel: sttMeta ? sttMeta.name : sttId,
-          seconds: elapsedSec,
-          cost: estCost,
-          isFree: false
-        });
-        bus.emit('usage:added');
-
-        return { transcript, canceled: false, tooShort: false };
-      } catch (err) {
-        if (timeoutId) clearTimeout(timeoutId);
-        if (extSignal) extSignal.removeEventListener('abort', onExtAbort);
-        if (extSignal && extSignal.aborted) {
-          return { transcript: '', canceled: true };
-        }
-        const isAbort = err && err.name === 'AbortError';
-        if (isAbort && !timedOut) {
-          return { transcript: '', canceled: true };
-        }
-        const isNetworkOrTimeout = timedOut || !err || err.name === 'TypeError';
-        lastError = timedOut ? new Error('STT timed out — check connection') : err;
-        if (attempt < maxAttempts && isNetworkOrTimeout) {
-          continue;
-        }
-        throw lastError;
-      }
-    }
-
-    throw lastError || new Error('Transcription error');
-  }
-
   APP.stt = {
     start: startMicRecording,
     stop: stopMicAndTranscribe,
@@ -1057,11 +998,7 @@
     abortOnBackground: abortMicOnBackground,
     releaseStreams: releaseMicStreamAndRestoreAudio,
     hasActiveStreams: () => activeMicStreams.size > 0,
-    applyMicLock: applyAppMicLock,
-    buildEndpoint: buildSttEndpoint,
-    pickMimeType: pickSupportedRecorderMimeType,
-    appendTranscript: appendTranscriptToInput,
-    scrollComposerToEnd,
-    transcribeBlob: transcribeAudioBlob
+    isHandsFreeCapture: () => captureHandsFree,
+    applyMicLock: applyAppMicLock
   };
 })(window.APP = window.APP || {});

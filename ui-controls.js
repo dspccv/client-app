@@ -4276,8 +4276,12 @@
   popoverBackdrop.addEventListener('click', closePopover);
   document.addEventListener('keydown', (e) => {
     if (state.micState !== 'idle') {
-      if (e.key === 'Escape' && APP.stt && typeof APP.stt.cancel === 'function') {
-        APP.stt.cancel();
+      if (e.key === 'Escape') {
+        if (state.handsFree && APP.handsFree && typeof APP.handsFree.exit === 'function') {
+          APP.handsFree.exit();
+        } else if (APP.stt && typeof APP.stt.cancel === 'function') {
+          APP.stt.cancel();
+        }
       }
       return;
     }
@@ -9877,6 +9881,10 @@
 
   if (handsFreeBtnEl) {
     handsFreeBtnEl.addEventListener('click', () => {
+      if (state.handsFree && APP.handsFree && typeof APP.handsFree.exit === 'function') {
+        APP.handsFree.exit();
+        return;
+      }
       if (state.micState !== 'idle' || state.micStarting) return;
       if (APP.handsFree && typeof APP.handsFree.toggle === 'function') {
         APP.handsFree.toggle();
