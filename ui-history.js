@@ -1202,63 +1202,421 @@
     return a.localeCompare(b, undefined, { sensitivity: 'base', numeric: true });
   }
 
-  function parseDateFallbackMs(raw) {
-    if (typeof raw === 'number' && Number.isFinite(raw) && raw > 0) return raw;
-    if (typeof raw !== 'string') return 0;
-    const s = raw.trim();
-    if (!s) return 0;
-    const parsed = Date.parse(s);
-    return Number.isFinite(parsed) ? parsed : 0;
+  const HISTORY_MONTH_MAP = {
+    jan: 0, january: 0,
+    feb: 1, february: 1,
+    mar: 2, march: 2,
+    apr: 3, april: 3,
+    may: 4,
+    jun: 5, june: 5,
+    jul: 6, july: 6,
+    aug: 7, august: 7,
+    sep: 8, sept: 8, september: 8,
+    oct: 9, october: 9,
+    nov: 10, november: 10,
+    dec: 11, december: 11
+  };
+
+  const HISTORY_WEEKDAY_MAP = {
+    sun: 0, sunday: 0,
+    mon: 1, monday: 1,
+    tue: 2, tues: 2, tuesday: 2,
+    wed: 3, weds: 3, wednesday: 3,
+    thu: 4, thur: 4, thurs: 4, thursday: 4,
+    fri: 5, friday: 5,
+    sat: 6, saturday: 6
+  };
+
+  function isSameLocalCalendarDay(msA, msB) {
+    if (!(msA > 0) || !(msB > 0)) return false;
+    const da = new Date(msA);
+    const db = new Date(msB);
+    return (
+      da.getFullYear() === db.getFullYear() &&
+      da.getMonth() === db.getMonth() &&
+      da.getDate() === db.getDate()
+    );
   }
 
-  function getChatLastUpdateMs(chat) {
-    if (!chat) return 0;
-    let best = 0;
-    const upd = Number(chat.updatedAt);
-    if (Number.isFinite(upd) && upd > 0) best = Math.max(best, upd);
-    if (Array.isArray(chat.messages)) {
-      for (let i = chat.messages.length - 1; i >= 0; i--) {
-        const m = chat.messages[i];
-        if (!m) continue;
-        const mc = Number(m.createdAt);
-        if (Number.isFinite(mc) && mc > 0) {
-          best = Math.max(best, mc);
-          break;
+  function pickBetterDateInfo(a, b) {
+    const aOk = Boolean(a && Number.isFinite(a.ms) && a.ms > 0);
+    const bOk = Boolean(b && Number.isFinite(b.ms) && b.ms > 0);
+    if (!aOk && !bOk) return { ms: 0, hasTime: false };
+    if (!aOk) return b;
+    if (!bOk) return a;
+    if (isSameLocalCalendarDay(a.ms, b.ms)) {
+      if (a.hasTime !== b.hasTime) return a.hasTime ? a : b;
+      return b.ms > a.ms ? b : a;
+    }
+    return b.ms > a.ms ? b : a;
+  }
+
+  function extractEpochFromId(idStr) {
+    if (typeof idStr !== 'string' || !idStr) return 0;
+    const m = idStr.match(/(?:^|[-_])(1\d{12})(?:[-_]|$)/);
+    if (!m) return 0;
+    const ms = Number(m[1]);
+    return (Number.isFinite(ms) && ms >= 1420070400000 && ms <= 4102444800000) ? ms : 0;
+  }
+
+  function parseTimeParts(rawStr) {
+    if (typeof rawStr !== 'string') return null;
+    const m = rawStr.match(/(?:^|[^\d:])(\d{1,2}):(\d{2})(?::(\d{2}))?\s*(am|pm)?(?![a-z\d])/i);
+    if (!m) return null;
+    let h = Number(m[1]);
+    const min = Number(m[2]);
+    const sec = m[3] !== undefined ? Number(m[3]) : 0;
+    const mer = m[4] ? m[4].toLowerCase() : '';
+    if (mer) {
+      if (h < 1 || h > 12) return null;
+      if (mer === 'pm' && h < 12) h += 12;
+      if (mer === 'am' && h === 12) h = 0;
+    } else if (h < 0 || h > 23) {
+      return null;
+    }
+    if (min < 0 || min > 59 || sec < 0 || sec > 59) return null;
+    const tokenStart = m.index + (m[0].length - m[0].trimStart().length);
+    const matchedLen = m[0].length;
+    const stripped = `${rawStr.slice(0, m.index)} ${rawStr.slice(m.index + matchedLen)}`;
+    return { h, min, sec, stripped, tokenStart };
+  }
+
+  function parseHistoryDateInfo(raw, nowMs) {
+    if (raw === null || raw === undefined || raw === '') return { ms: 0, hasTime: false };
+    const refNow = (typeof nowMs === 'number' && Number.isFinite(nowMs) && nowMs > 0) ? nowMs : Date.now();
+
+    if (raw instanceof Date) {
+      const t = raw.getTime();
+      return Number.isFinite(t) && t > 0 ? { ms: t, hasTime: true } : { ms: 0, hasTime: false };
+    }
+    if (typeof raw === 'number') {
+      if (!Number.isFinite(raw) || raw <= 0) return { ms: 0, hasTime: false };
+      if (raw >= 1e11) return { ms: raw, hasTime: true };
+      if (raw >= 1e9) return { ms: raw * 1000, hasTime: true };
+      return { ms: 0, hasTime: false };
+    }
+    if (typeof raw !== 'string') return { ms: 0, hasTime: false };
+
+    const s = raw.trim();
+    if (!s) return { ms: 0, hasTime: false };
+
+    if (/^\d{10,13}$/.test(s)) {
+      const num = Number(s);
+      if (Number.isFinite(num) && num > 0) {
+        return { ms: s.length <= 10 ? num * 1000 : num, hasTime: true };
+      }
+    }
+
+    // ISO-8601 date / datetime
+    const isoMatch = s.match(/^(\d{4})-(\d{2})-(\d{2})(?:[T\s](\d{2}):(\d{2})(?::(\d{2})(?:\.\d+)?)?(Z|[+-]\d{2}:?\d{2})?)?$/i);
+    if (isoMatch) {
+      if (isoMatch[7]) {
+        const parsedIso = Date.parse(s);
+        return Number.isFinite(parsedIso) && parsedIso > 0
+          ? { ms: parsedIso, hasTime: true }
+          : { ms: 0, hasTime: false };
+      }
+      const yr = Number(isoMatch[1]);
+      const mo = Number(isoMatch[2]) - 1;
+      const dy = Number(isoMatch[3]);
+      const hasT = isoMatch[4] !== undefined;
+      const hh = hasT ? Number(isoMatch[4]) : 0;
+      const mm = hasT ? Number(isoMatch[5]) : 0;
+      const ss = isoMatch[6] !== undefined ? Number(isoMatch[6]) : 0;
+      const dt = new Date(yr, mo, dy, hh, mm, ss, 0);
+      const t = dt.getTime();
+      return Number.isFinite(t) && t > 0 ? { ms: t, hasTime: hasT } : { ms: 0, hasTime: false };
+    }
+
+    const nowDate = new Date(refNow);
+    const todayYear = nowDate.getFullYear();
+    const todayMonth = nowDate.getMonth();
+    const todayDay = nowDate.getDate();
+    const lower = s.toLowerCase();
+
+    // Relative "just now" / "X ago"
+    if (/^(?:just\s+now|now)$/i.test(lower)) {
+      return { ms: refNow, hasTime: true };
+    }
+    const agoMatch = lower.match(/^(\d+)\s*(s|sec|secs|second|seconds|m|min|mins|minute|minutes|h|hr|hrs|hour|hours|d|day|days|w|wk|wks|week|weeks)\.?\s*ago$/i);
+    if (agoMatch) {
+      const n = Number(agoMatch[1]);
+      const u = agoMatch[2];
+      if (Number.isFinite(n) && n >= 0) {
+        if (/^(?:s|sec)/.test(u)) return { ms: refNow - n * 1000, hasTime: true };
+        if (/^(?:m|min)/.test(u)) return { ms: refNow - n * 60000, hasTime: true };
+        if (/^(?:h|hr)/.test(u)) return { ms: refNow - n * 3600000, hasTime: true };
+        if (/^(?:d|day)/.test(u)) {
+          return { ms: new Date(todayYear, todayMonth, todayDay - n, 0, 0, 0, 0).getTime(), hasTime: false };
+        }
+        if (/^(?:w|wk)/.test(u)) {
+          return { ms: new Date(todayYear, todayMonth, todayDay - n * 7, 0, 0, 0, 0).getTime(), hasTime: false };
         }
       }
     }
-    if (best > 0) return best;
-    const cr = Number(chat.createdAt);
-    if (Number.isFinite(cr) && cr > 0) return cr;
-    const rawDate = parseDateFallbackMs(chat.date);
-    if (rawDate > 0) return rawDate;
-    if (typeof formatChatDateLabel === 'function') {
-      const labelMs = parseDateFallbackMs(formatChatDateLabel(chat));
-      if (labelMs > 0) return labelMs;
+
+    const timeInfo = parseTimeParts(s);
+    const hasTime = Boolean(timeInfo);
+    const hh = timeInfo ? timeInfo.h : 0;
+    const mm = timeInfo ? timeInfo.min : 0;
+    const ss = timeInfo ? timeInfo.sec : 0;
+    const datePartRaw = (timeInfo ? timeInfo.stripped : s)
+      .replace(/[·•|@—–]/g, ' ')
+      .replace(/\bat\b/gi, ' ')
+      .replace(/[,]+/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim();
+
+    if (!datePartRaw) {
+      if (hasTime) {
+        const dt = new Date(todayYear, todayMonth, todayDay, hh, mm, ss, 0);
+        return { ms: dt.getTime(), hasTime: true };
+      }
+      return { ms: 0, hasTime: false };
     }
-    return 0;
+
+    const dateLower = datePartRaw.toLowerCase();
+
+    // Relative calendar day keywords
+    if (/\bday\s+before\s+yesterday\b/i.test(dateLower)) {
+      return { ms: new Date(todayYear, todayMonth, todayDay - 2, hh, mm, ss, 0).getTime(), hasTime };
+    }
+    if (/\byesterday\b/i.test(dateLower)) {
+      return { ms: new Date(todayYear, todayMonth, todayDay - 1, hh, mm, ss, 0).getTime(), hasTime };
+    }
+    if (/\btoday\b/i.test(dateLower)) {
+      return { ms: new Date(todayYear, todayMonth, todayDay, hh, mm, ss, 0).getTime(), hasTime };
+    }
+    if (/\btomorrow\b/i.test(dateLower)) {
+      return { ms: new Date(todayYear, todayMonth, todayDay + 1, hh, mm, ss, 0).getTime(), hasTime };
+    }
+
+    // Month-name formats: "Dec 9, 2026", "Dec 9", "9 Dec 2026", "9 Dec" (optionally prefixed by weekday)
+    const tokens = dateLower.split(/\s+/).filter(Boolean);
+    let monthIdx = -1;
+    let monthTokPos = -1;
+    for (let i = 0; i < tokens.length; i++) {
+      const cleanTok = tokens[i].replace(/\.+$/, '');
+      if (Object.prototype.hasOwnProperty.call(HISTORY_MONTH_MAP, cleanTok)) {
+        monthIdx = HISTORY_MONTH_MAP[cleanTok];
+        monthTokPos = i;
+        break;
+      }
+    }
+    if (monthIdx !== -1) {
+      const numTokens = [];
+      for (let i = 0; i < tokens.length; i++) {
+        if (i === monthTokPos) continue;
+        const dm = tokens[i].match(/^(\d{1,4})(?:st|nd|rd|th)?$/i);
+        if (dm) numTokens.push(Number(dm[1]));
+      }
+      if (numTokens.length >= 1) {
+        let dayNum = -1;
+        let yearNum = -1;
+        for (let i = 0; i < numTokens.length; i++) {
+          const val = numTokens[i];
+          if (val >= 1000 && val <= 2999 && yearNum === -1) {
+            yearNum = val;
+          } else if (val >= 1 && val <= 31 && dayNum === -1) {
+            dayNum = val;
+          }
+        }
+        if (dayNum >= 1 && dayNum <= 31) {
+          let resolvedYear = yearNum !== -1 ? yearNum : todayYear;
+          let dt = new Date(resolvedYear, monthIdx, dayNum, hh, mm, ss, 0);
+          if (yearNum === -1 && dt.getTime() > refNow + 86400000) {
+            resolvedYear = todayYear - 1;
+            dt = new Date(resolvedYear, monthIdx, dayNum, hh, mm, ss, 0);
+          }
+          const t = dt.getTime();
+          if (Number.isFinite(t) && t > 0) {
+            return { ms: t, hasTime };
+          }
+        }
+      }
+    }
+
+    // Numeric slash / dot / dash dates
+    const numDateMatch = datePartRaw.match(/(\d{1,4})([/.\-])(\d{1,2})\2(\d{2,4})/);
+    if (numDateMatch) {
+      const p1 = Number(numDateMatch[1]);
+      const sep = numDateMatch[2];
+      const p2 = Number(numDateMatch[3]);
+      const p3 = Number(numDateMatch[4]);
+      let yr = 0;
+      let mo = 0;
+      let dy = 0;
+      if (p1 >= 1000) {
+        yr = p1;
+        mo = p2 - 1;
+        dy = p3;
+      } else {
+        yr = p3 < 100 ? (2000 + p3) : p3;
+        if (sep === '.') {
+          if (p2 > 12 && p1 <= 12) {
+            mo = p1 - 1;
+            dy = p2;
+          } else {
+            dy = p1;
+            mo = p2 - 1;
+          }
+        } else {
+          if (p1 > 12 && p2 <= 12) {
+            dy = p1;
+            mo = p2 - 1;
+          } else {
+            mo = p1 - 1;
+            dy = p2;
+          }
+        }
+      }
+      if (yr >= 1970 && yr <= 2999 && mo >= 0 && mo <= 11 && dy >= 1 && dy <= 31) {
+        const dt = new Date(yr, mo, dy, hh, mm, ss, 0);
+        const t = dt.getTime();
+        if (Number.isFinite(t) && t > 0) {
+          return { ms: t, hasTime };
+        }
+      }
+    }
+
+    // Bare weekday names (e.g. "Mon", "Tuesday, 2:15 PM")
+    for (let i = 0; i < tokens.length; i++) {
+      const cleanTok = tokens[i].replace(/\.+$/, '');
+      if (Object.prototype.hasOwnProperty.call(HISTORY_WEEKDAY_MAP, cleanTok)) {
+        const targetDow = HISTORY_WEEKDAY_MAP[cleanTok];
+        const todayDow = nowDate.getDay();
+        let diffDays = (todayDow - targetDow + 7) % 7;
+        let dt = new Date(todayYear, todayMonth, todayDay - diffDays, hh, mm, ss, 0);
+        if (diffDays === 0 && hasTime && dt.getTime() > refNow + 300000) {
+          dt = new Date(todayYear, todayMonth, todayDay - 7, hh, mm, ss, 0);
+        }
+        const t = dt.getTime();
+        if (Number.isFinite(t) && t > 0) {
+          return { ms: t, hasTime };
+        }
+        break;
+      }
+    }
+
+    const fallbackParsed = Date.parse(s);
+    if (Number.isFinite(fallbackParsed) && fallbackParsed > 0) {
+      return { ms: fallbackParsed, hasTime };
+    }
+    return { ms: 0, hasTime: false };
   }
 
-  function getFolderLastUpdateInfo(folderId, cache) {
+  function combineDayAndTimeInfo(dayInfo, timeStr, nowMs) {
+    const parsedTime = parseTimeParts(timeStr);
+    if (!parsedTime) return parseHistoryDateInfo(timeStr, nowMs);
+    const cleanedRest = parsedTime.stripped
+      .replace(/[·•|@—–,]/g, ' ')
+      .replace(/\bat\b/gi, ' ')
+      .trim();
+    if (cleanedRest) {
+      return parseHistoryDateInfo(timeStr, nowMs);
+    }
+    if (dayInfo && dayInfo.ms > 0) {
+      const base = new Date(dayInfo.ms);
+      const dt = new Date(base.getFullYear(), base.getMonth(), base.getDate(), parsedTime.h, parsedTime.min, parsedTime.sec, 0);
+      const t = dt.getTime();
+      if (Number.isFinite(t) && t > 0) {
+        return { ms: t, hasTime: true };
+      }
+    }
+    return parseHistoryDateInfo(timeStr, nowMs);
+  }
+
+  function getChatLastUpdateMs(chat, nowMs) {
+    if (!chat) return 0;
+    const refNow = (typeof nowMs === 'number' && Number.isFinite(nowMs) && nowMs > 0) ? nowMs : Date.now();
+
+    let labelInfo = parseHistoryDateInfo(chat.date, refNow);
+    if (typeof formatChatDateLabel === 'function') {
+      labelInfo = pickBetterDateInfo(labelInfo, parseHistoryDateInfo(formatChatDateLabel(chat), refNow));
+    }
+
+    let bestExplicit = { ms: 0, hasTime: false };
+    const chatUpdFields = [chat.updatedAt, chat.lastUpdated, chat.modifiedAt, chat.lastModified, chat.lastMessageAt];
+    for (let i = 0; i < chatUpdFields.length; i++) {
+      bestExplicit = pickBetterDateInfo(bestExplicit, parseHistoryDateInfo(chatUpdFields[i], refNow));
+    }
+
+    if (Array.isArray(chat.messages)) {
+      for (let i = 0; i < chat.messages.length; i++) {
+        const m = chat.messages[i];
+        if (!m || typeof m !== 'object') continue;
+        let msgInfo = { ms: 0, hasTime: false };
+        const msgFields = [m.updatedAt, m.editedAt, m.modifiedAt, m.createdAt, m.timestamp, m.ts, m.date];
+        for (let j = 0; j < msgFields.length; j++) {
+          msgInfo = pickBetterDateInfo(msgInfo, parseHistoryDateInfo(msgFields[j], refNow));
+        }
+        if (m.time !== undefined && m.time !== null && m.time !== '') {
+          const dayAnchor = msgInfo.ms > 0 ? msgInfo : labelInfo;
+          msgInfo = pickBetterDateInfo(msgInfo, combineDayAndTimeInfo(dayAnchor, String(m.time), refNow));
+        }
+        bestExplicit = pickBetterDateInfo(bestExplicit, msgInfo);
+      }
+    }
+
+    if (bestExplicit.ms > 0) {
+      if (!bestExplicit.hasTime && labelInfo.ms > 0 && labelInfo.hasTime && isSameLocalCalendarDay(bestExplicit.ms, labelInfo.ms)) {
+        return labelInfo.ms;
+      }
+      return bestExplicit.ms;
+    }
+
+    let createdInfo = { ms: 0, hasTime: false };
+    const chatCreateFields = [chat.createdAt, chat.timestamp, chat.ts];
+    for (let i = 0; i < chatCreateFields.length; i++) {
+      createdInfo = pickBetterDateInfo(createdInfo, parseHistoryDateInfo(chatCreateFields[i], refNow));
+    }
+
+    const combinedFallback = pickBetterDateInfo(createdInfo, labelInfo);
+    if (combinedFallback.ms > 0) return combinedFallback.ms;
+
+    // Last-resort fallback: epoch timestamp embedded in message IDs or chat ID
+    let idBest = 0;
+    if (Array.isArray(chat.messages)) {
+      for (let i = chat.messages.length - 1; i >= 0; i--) {
+        const m = chat.messages[i];
+        const ms = m ? extractEpochFromId(m.id) : 0;
+        if (ms > idBest) idBest = ms;
+      }
+    }
+    const chatIdMs = extractEpochFromId(chat.id);
+    if (chatIdMs > idBest) idBest = chatIdMs;
+    return idBest;
+  }
+
+  function getFolderLastUpdateMs(folderId, nowMs, cache, getChatMsFn) {
     if (cache && cache.has(folderId)) return cache.get(folderId);
+    const refNow = (typeof nowMs === 'number' && Number.isFinite(nowMs) && nowMs > 0) ? nowMs : Date.now();
     const descIds = getFolderDescendantIds(folderId);
     let latestChatMs = 0;
     (state.chats || []).forEach((c) => {
       if (!c || !c.folderId || !descIds.has(c.folderId)) return;
-      const ms = getChatLastUpdateMs(c);
+      const ms = getChatMsFn ? getChatMsFn(c) : getChatLastUpdateMs(c, refNow);
       if (ms > latestChatMs) latestChatMs = ms;
     });
-    const folder = findFolderById(folderId);
+
     let fallbackMs = 0;
-    if (folder) {
-      const fu = Number(folder.updatedAt);
-      const fc = Number(folder.createdAt);
-      if (Number.isFinite(fu) && fu > 0) fallbackMs = Math.max(fallbackMs, fu);
-      if (Number.isFinite(fc) && fc > 0) fallbackMs = Math.max(fallbackMs, fc);
+    if (latestChatMs <= 0) {
+      descIds.forEach((fid) => {
+        const folder = findFolderById(fid);
+        if (!folder) return;
+        let fInfo = { ms: 0, hasTime: false };
+        const fields = [folder.updatedAt, folder.modifiedAt, folder.createdAt, folder.date];
+        for (let i = 0; i < fields.length; i++) {
+          fInfo = pickBetterDateInfo(fInfo, parseHistoryDateInfo(fields[i], refNow));
+        }
+        const fMs = fInfo.ms > 0 ? fInfo.ms : extractEpochFromId(folder.id);
+        if (fMs > fallbackMs) fallbackMs = fMs;
+      });
     }
-    const info = { latestChatMs, fallbackMs };
-    if (cache) cache.set(folderId, info);
-    return info;
+
+    const effectiveMs = latestChatMs > 0 ? latestChatMs : fallbackMs;
+    if (cache) cache.set(folderId, effectiveMs);
+    return effectiveMs;
   }
 
   function closeSortMenu() {
@@ -1330,23 +1688,32 @@
       parentIds.add(pid);
     });
 
+    const nowMs = Date.now();
     const folderDateCache = mode === 'date' ? new Map() : null;
-    const compareFolders = (a, b) => {
+    const chatDateCache = mode === 'date' ? new Map() : null;
+    const getCachedChatMs = (chat) => {
+      if (!chat) return 0;
+      if (chatDateCache.has(chat.id)) return chatDateCache.get(chat.id);
+      const ms = getChatLastUpdateMs(chat, nowMs);
+      chatDateCache.set(chat.id, ms);
+      return ms;
+    };
+
+    const compareFoldersForward = (a, b) => {
       if (mode === 'date') {
-        const ia = getFolderLastUpdateInfo(a.id, folderDateCache);
-        const ib = getFolderLastUpdateInfo(b.id, folderDateCache);
-        if (ib.latestChatMs !== ia.latestChatMs) return ib.latestChatMs - ia.latestChatMs;
-        if (ib.fallbackMs !== ia.fallbackMs) return ib.fallbackMs - ia.fallbackMs;
+        const da = getFolderLastUpdateMs(a.id, nowMs, folderDateCache, getCachedChatMs);
+        const db = getFolderLastUpdateMs(b.id, nowMs, folderDateCache, getCachedChatMs);
+        if (db !== da) return db - da;
       }
       const cmp = compareHistoryNames(a.item && a.item.name, b.item && b.item.name);
       if (cmp !== 0) return cmp;
       return String(a.id).localeCompare(String(b.id));
     };
 
-    const compareChats = (a, b) => {
+    const compareChatsForward = (a, b) => {
       if (mode === 'date') {
-        const da = getChatLastUpdateMs(a.item);
-        const db = getChatLastUpdateMs(b.item);
+        const da = getCachedChatMs(a.item);
+        const db = getCachedChatMs(b.item);
         if (db !== da) return db - da;
       }
       const cmp = compareHistoryNames(a.item && a.item.title, b.item && b.item.title);
@@ -1354,7 +1721,7 @@
       return String(a.id).localeCompare(String(b.id));
     };
 
-    const sortPartitionSelected = (partition) => {
+    const planPartitionSort = (partition, reverse) => {
       const selIndices = [];
       const selFolders = [];
       const selChats = [];
@@ -1370,10 +1737,10 @@
         return { list: partition, eligible: false, changed: false };
       }
 
-      selFolders.sort(compareFolders);
-      selChats.sort(compareChats);
+      selFolders.sort((a, b) => (reverse ? compareFoldersForward(b, a) : compareFoldersForward(a, b)));
+      selChats.sort((a, b) => (reverse ? compareChatsForward(b, a) : compareChatsForward(a, b)));
 
-      // Folders ALWAYS stay on top of chats in every sort mode
+      // Folders ALWAYS stay on top of chats in every sort mode and direction
       const sortedSelected = selFolders.concat(selChats);
       const next = partition.slice();
       let changed = false;
@@ -1385,37 +1752,56 @@
       return { list: next, eligible: true, changed };
     };
 
-    let eligibleGroups = 0;
-    let anyChanged = false;
-
+    const containerGroups = [];
     parentIds.forEach((pid) => {
       const children = getContainerChildren(pid);
-      const pinnedPart = children.filter((e) => Boolean(e.item && e.item.pinned));
-      const unpinnedPart = children.filter((e) => !e.item || !e.item.pinned);
-
-      const pinnedRes = sortPartitionSelected(pinnedPart);
-      const unpinnedRes = sortPartitionSelected(unpinnedPart);
-
-      if (pinnedRes.eligible) eligibleGroups += 1;
-      if (unpinnedRes.eligible) eligibleGroups += 1;
-
-      if (pinnedRes.changed || unpinnedRes.changed) {
-        anyChanged = true;
-        reindexContainer(pid, pinnedRes.list.concat(unpinnedRes.list));
-      }
+      containerGroups.push({
+        pid,
+        pinnedPart: children.filter((e) => Boolean(e.item && e.item.pinned)),
+        unpinnedPart: children.filter((e) => !e.item || !e.item.pinned)
+      });
     });
 
-    if (eligibleGroups === 0) {
+    const buildPlans = (reverse) => {
+      let eligible = 0;
+      let changed = false;
+      const plans = containerGroups.map((grp) => {
+        const pinnedRes = planPartitionSort(grp.pinnedPart, reverse);
+        const unpinnedRes = planPartitionSort(grp.unpinnedPart, reverse);
+        if (pinnedRes.eligible) eligible += 1;
+        if (unpinnedRes.eligible) eligible += 1;
+        if (pinnedRes.changed || unpinnedRes.changed) changed = true;
+        return { pid: grp.pid, pinnedRes, unpinnedRes };
+      });
+      return { eligible, changed, plans };
+    };
+
+    const forwardRun = buildPlans(false);
+    if (forwardRun.eligible === 0) {
       showToast('Select 2+ items in same group');
       return;
     }
 
-    if (anyChanged) {
+    // If the forward sort matches current order 1-to-1, automatically apply reverse sort
+    const useReverse = !forwardRun.changed;
+    const chosenRun = useReverse ? buildPlans(true) : forwardRun;
+
+    if (chosenRun.changed) {
+      chosenRun.plans.forEach(({ pid, pinnedRes, unpinnedRes }) => {
+        if (pinnedRes.changed || unpinnedRes.changed) {
+          reindexContainer(pid, pinnedRes.list.concat(unpinnedRes.list));
+        }
+      });
       saveNavState();
       persistSettings(true);
       renderChatList();
     }
-    showToast(mode === 'date' ? 'Sorted by last update' : 'Sorted A–Z');
+
+    if (mode === 'date') {
+      showToast(useReverse ? 'Sorted: Oldest first' : 'Sorted: Newest first');
+    } else {
+      showToast(useReverse ? 'Sorted Z–A' : 'Sorted A–Z');
+    }
   }
 
   if (historySortBtn) {
@@ -2058,7 +2444,7 @@
     return chat ? (chat.folderId || null) : null;
   }
 
-  function setCatalogSelectionForItem(type, id, shouldSelect) {
+  function selectCatalogForItem(type, id) {
     const parentId = getItemParentId(type, id);
     const targetType = type === 'folder' ? 'folder' : 'chat';
     let targets = [];
@@ -2076,21 +2462,11 @@
     } else {
       targets = getContainerChildren(parentId).filter((entry) => entry.type === targetType);
     }
-    if (!targets || targets.length === 0) return;
 
-    targets.forEach((entry) => {
-      const set = entry.type === 'folder' ? state.selectedFolderIds : state.selectedChatIds;
-      if (shouldSelect) set.add(entry.id);
-      else set.delete(entry.id);
-      const rowEl = chatListEl && chatListEl.querySelector(`.chat-item[data-item-type="${entry.type}"][data-item-id="${entry.id}"]`);
-      if (rowEl) {
-        rowEl.classList.toggle('selected', shouldSelect);
-        const checkCol = rowEl.querySelector('.chat-check-col');
-        if (checkCol) checkCol.setAttribute('aria-checked', String(shouldSelect));
-      }
-    });
+    const nextChatIds = targetType === 'chat' ? targets.map((entry) => entry.id) : [];
+    const nextFolderIds = targetType === 'folder' ? targets.map((entry) => entry.id) : [];
+    applySelectionSetsToDom(nextChatIds, nextFolderIds, targets.length > 0);
 
-    setHistoryFabExpanded(getTotalSelectedCount() > 0);
     if (navigator.vibrate) {
       try { navigator.vibrate(12); } catch (_) {}
     }
@@ -2108,10 +2484,17 @@
       !lastSelectorTap.dragged &&
       (now - lastSelectorTap.ts) <= SELECTOR_DOUBLE_TAP_MS
     ) {
-      const shouldSelectCatalog = !lastSelectorTap.wasSelectedBeforeFirstTap;
+      const wasSelectedBeforeFirstTap = Boolean(lastSelectorTap.wasSelectedBeforeFirstTap);
       lastSelectorTap = null;
       endDragSelect();
-      setCatalogSelectionForItem(type, id, shouldSelectCatalog);
+      if (wasSelectedBeforeFirstTap) {
+        applySelectionSetsToDom([], [], false);
+        if (navigator.vibrate) {
+          try { navigator.vibrate(12); } catch (_) {}
+        }
+      } else {
+        selectCatalogForItem(type, id);
+      }
       return;
     }
 
