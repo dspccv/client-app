@@ -23,13 +23,13 @@
   const VAD_CAL_POST_TTS_MS = 180;
   const POST_TTS_RESTART_DELAY_MS = 380;
   const VAD_SPEECH_CONFIRM_MS = 140;
-  const VAD_RESUME_SPEECH_MS = 120;
+  const VAD_RESUME_SPEECH_MS = 90;
   const VAD_SILENCE_BEFORE_COUNTDOWN_MS = 750;
   const VAD_FLOOR_MIN_DB = -70;
   const VAD_FLOOR_MAX_DB = -36;
   const VAD_SPEECH_MIN_DB = -54.0;
   const VAD_CONTINUE_MIN_DB = -57.0;
-  const VAD_RESUME_MIN_DB = -53.0;
+  const VAD_RESUME_MIN_DB = -55.5;
   const VAD_VOICE_RATIO_MIN = 0.18;
   const VAD_CONT_RATIO_MIN = 0.12;
   const WAVE_BAR_COUNT = 28;
@@ -81,7 +81,7 @@
   let vadPreSpeechHighMs = 0;
   let vadSteadyMeanDb = -58;
   let vadSteadyAboveMs = 0;
-  let vadDisplayCeilingDb = -20;
+  let vadDisplayCeilingDb = -36;
   let vadVisDb = -74;
   let vadHasDetectedSpeech = false;
   let vadHasAnyAudioEnergy = false;
@@ -105,7 +105,7 @@
     vadLiveVoiceActive = false;
     vadLiveSnrDb = 0;
     vadVisDb = -74;
-    vadDisplayCeilingDb = vadNoiseFloorDb + 38;
+    vadDisplayCeilingDb = vadNoiseFloorDb + 26;
   }
   resetWaveHistory();
 
@@ -663,7 +663,7 @@
 
   function getActiveCutoffDb() {
     if (phase === 'countdown') {
-      return Math.max(VAD_RESUME_MIN_DB, vadNoiseFloorDb + 7.5);
+      return Math.max(VAD_RESUME_MIN_DB, vadNoiseFloorDb + 6.0);
     }
     if (vadHasDetectedSpeech) {
       return Math.max(VAD_CONTINUE_MIN_DB, vadNoiseFloorDb + 5.0);
@@ -1008,12 +1008,12 @@
     const plotBottom = plotY + plotH;
 
     const dispMinDb = Math.max(-75, vadNoiseFloorDb - 3);
-    const baseCeilDb = Math.min(-6, vadNoiseFloorDb + 38);
+    const baseCeilDb = Math.min(-6, vadNoiseFloorDb + 26);
     vadDisplayCeilingDb = Math.max(baseCeilDb, vadDisplayCeilingDb - dt * 6.0);
-    const dispMaxDb = Math.max(dispMinDb + 34, vadDisplayCeilingDb);
+    const dispMaxDb = Math.max(dispMinDb + 24, vadDisplayCeilingDb);
     const dbToPlotNorm = (db) => {
       const u = Math.max(0, Math.min(1, (db - dispMinDb) / (dispMaxDb - dispMinDb)));
-      return Math.pow(u, 1.25);
+      return u;
     };
 
     const floorNorm = dbToPlotNorm(vadNoiseFloorDb);
@@ -1434,7 +1434,7 @@
     vadPreSpeechHighMs = 0;
     vadSteadyMeanDb = -62;
     vadSteadyAboveMs = 0;
-    vadDisplayCeilingDb = -24;
+    vadDisplayCeilingDb = -36;
     vadVisDb = -74;
     vadHasDetectedSpeech = false;
     vadHasAnyAudioEnergy = false;
@@ -1551,7 +1551,7 @@
           vadNoiseFloorDb = Math.max(VAD_FLOOR_MIN_DB, Math.min(-40, db));
         }
         vadSteadyMeanDb = vadNoiseFloorDb;
-        vadDisplayCeilingDb = Math.max(vadDisplayCeilingDb, vadNoiseFloorDb + 38);
+        vadDisplayCeilingDb = Math.max(vadDisplayCeilingDb, vadNoiseFloorDb + 26);
         vadFloorSeeded = true;
       } else if (db > -74 && db < vadNoiseFloorDb) {
         // Very gentle downward floor follower so brief quiet lulls never drag thresholds down during countdown
@@ -1652,7 +1652,7 @@
           }
         } else {
           // Gentle decay bridges brief consonant dips inside a word while still rejecting isolated micro-rustles
-          vadResumeAccumMs = Math.max(0, vadResumeAccumMs - VAD_POLL_MS * 0.45);
+          vadResumeAccumMs = Math.max(0, vadResumeAccumMs - VAD_POLL_MS * 0.40);
         }
       }
     }, VAD_POLL_MS);
