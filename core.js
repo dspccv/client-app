@@ -1005,6 +1005,38 @@
     } catch (_) {}
   }
 
+  const HANDS_FREE_PAUSE_MIN_SEC = 2;
+  const HANDS_FREE_PAUSE_MAX_SEC = 120;
+  const HANDS_FREE_PAUSE_DEFAULT_SEC = 3;
+  const HANDS_FREE_BUTTON_OPTIONS = [
+    { id: 'single_tap', label: 'Single tap', sub: 'Headset Play / Pause' },
+    { id: 'double_tap', label: 'Double tap', sub: 'Headset Next track' },
+    { id: 'triple_tap', label: 'Triple tap', sub: 'Headset Prev track' },
+    { id: 'off', label: 'Off', sub: 'Auto-send pause & screen only' }
+  ];
+
+  function clampHandsFreePauseSec(v) {
+    const n = Number(v);
+    if (!Number.isFinite(n)) return HANDS_FREE_PAUSE_DEFAULT_SEC;
+    return Math.max(HANDS_FREE_PAUSE_MIN_SEC, Math.min(HANDS_FREE_PAUSE_MAX_SEC, Math.round(n)));
+  }
+
+  function normalizeHandsFreeButton(v) {
+    const s = String(v || '').trim();
+    if (!s) return 'single_tap';
+    if (HANDS_FREE_BUTTON_OPTIONS.some((o) => o.id === s)) return s;
+    if (/^key:[A-Za-z0-9_.\-+]{1,40}$/.test(s)) return s;
+    return 'single_tap';
+  }
+
+  function getHandsFreeButtonLabel(v) {
+    const norm = normalizeHandsFreeButton(v);
+    const found = HANDS_FREE_BUTTON_OPTIONS.find((o) => o.id === norm);
+    if (found) return found.label;
+    if (norm.startsWith('key:')) return `Key: ${norm.slice(4)}`;
+    return 'Single tap';
+  }
+
   const PERSONA_MODES = [
     { id: 'roleplay', label: 'Roleplay' },
     { id: 'workspace', label: 'Workspace' }
@@ -2345,6 +2377,9 @@
 
     ttsId: 'google/gemini-3.8-flash-lite-tts',
     sttId: 'openai/whisper-large-v3',
+    handsFreePauseSec: HANDS_FREE_PAUSE_DEFAULT_SEC,
+    handsFreeButton: 'single_tap',
+    micAccordionOpen: false,
     morphId: 'off',
 
     autoTts: false,
@@ -2499,6 +2534,8 @@
       thinking: state.thinking,
       ttsId: state.ttsId,
       sttId: state.sttId,
+      handsFreePauseSec: clampHandsFreePauseSec(state.handsFreePauseSec),
+      handsFreeButton: normalizeHandsFreeButton(state.handsFreeButton),
       morphId: (state.morphId === 'wraith' || state.morphId === 'wraith_heavy') ? state.morphId : 'off',
       dspFilter: Boolean(state.voiceDraft && state.voiceDraft.dspFilter),
       dspWeight: clampDspMacroPercent(state.voiceDraft && state.voiceDraft.dspWeight, 56),
@@ -2952,6 +2989,13 @@
   const privacyHistoryAccessToggle = document.getElementById('privacyHistoryAccessToggle');
   const privacyHistoryAccessVal = document.getElementById('privacyHistoryAccessVal');
   const pinLockOverlay = document.getElementById('pinLockOverlay');
+  const micAccordionBtn = document.getElementById('micAccordionBtn');
+  const micAccordionCollapse = document.getElementById('micAccordionCollapse');
+  const micSttBtn = document.getElementById('micSttBtn');
+  const micSttLabel = document.getElementById('micSttLabel');
+  const micAutoSendPauseInput = document.getElementById('micAutoSendPauseInput');
+  const micHandsFreeBtn = document.getElementById('micHandsFreeBtn');
+  const micHandsFreeBtnLabel = document.getElementById('micHandsFreeBtnLabel');
   const personaDockBtn = document.getElementById('personaDockBtn');
   const audioDockBtn = document.getElementById('audioDockBtn');
   const ttsScrubBar = document.getElementById('ttsScrubBar');
@@ -5404,6 +5448,7 @@
     modelBtnIcon, modelBtnLabel, thinkingBtnLabel,
     balanceAccordionBtn, balanceAccordionCollapse, balanceBtnVal,
     privacyAccordionBtn, privacyAccordionCollapse, privacyBtnVal, privacyPinBtn, privacyPinLabel, privacyHistoryAccessToggle, privacyHistoryAccessVal, pinLockOverlay,
+    micAccordionBtn, micAccordionCollapse, micSttBtn, micSttLabel, micAutoSendPauseInput, micHandsFreeBtn, micHandsFreeBtnLabel,
     personaDockBtn, audioDockBtn, ttsScrubBar, scrubPlayBtn, autoTtsBtn,
     statsPanel, audioPanel, saveVoicePresetBtn,
     ttsSelectLabel, voiceSelectLabel, sttSelectLabel, morphSelectLabel,
@@ -5433,6 +5478,7 @@
     BACKUP_MIN_INTERVAL_MIN, BACKUP_MAX_INTERVAL_MIN, BACKUP_DEFAULT_INTERVAL_MIN,
     BACKUP_MIN_MAX_FILES, BACKUP_MAX_MAX_FILES, BACKUP_DEFAULT_MAX_FILES,
     PIN_LOCK_STORAGE_KEY, PIN_LOCK_MODES,
+    HANDS_FREE_PAUSE_MIN_SEC, HANDS_FREE_PAUSE_MAX_SEC, HANDS_FREE_PAUSE_DEFAULT_SEC, HANDS_FREE_BUTTON_OPTIONS,
     PERSONA_MODES, TTS_SPEECH_MODES, LORE_DEFAULTS, LORE_KV_PREFIX,
     ALL_THINKING_LEVELS, CUSTOM_API_PROVIDERS, CUSTOM_API_PROVIDER_META, FALLBACK_GEMINI_MODELS, AI_HISTORY_ACCESS_OPTIONS,
     TTS_MODELS, TTS_PROFILES, ELEVEN_BYOK_MODEL_ID, TTS_SAMPLING_DEFAULTS, DSP_PRESETS,
@@ -5462,6 +5508,7 @@
     clampTtsServerSpeed, clampTtsTemperature, clampTtsTopP, clampTtsTopK,
     normalizeTtsSeed, normalizeAiHistoryAccess, clampAutoBackupIntervalMin, clampAutoBackupMaxFiles,
     normalizePinMode, getPinDigitLength, normalizePinHash, hashPinCode, sha256BytesHex, isPinLockActive, syncPinLockCacheFlag,
+    clampHandsFreePauseSec, normalizeHandsFreeButton, getHandsFreeButtonLabel,
     generatePersonaId, normalizePersonaMode, normalizeTtsSpeechMode, getActiveSpeechMode, clampLoreTokenBudget, clampLoreStickyTurns,
     normalizeUserProfile, getEffectiveUserProfile, normalizeAlternateGreetings, normalizeCardMeta, getPersonaLoreKey,
     normalizeCustomApiProvider, detectCustomApiProvider, normalizeLockReasoning, normalizeSelfHostUrl, getPersonaLockedModelId, getPersonaEndpointConfig, normalizePersonaVisual, normalizePersona, isPersonaDraftDirty,

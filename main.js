@@ -10,6 +10,7 @@
     pruneUsageLog24h, normalizeResetTimestampMs,
     normalizeAiHistoryAccess, clampAutoBackupIntervalMin, clampAutoBackupMaxFiles,
     normalizePinMode, getPinDigitLength, normalizePinHash, isPinLockActive, syncPinLockCacheFlag,
+    clampHandsFreePauseSec, normalizeHandsFreeButton,
     normalizeUserProfile, normalizePersona, getPersonaAiHistoryAccess, clampDspBipolar20, clampDspCompressorPercent, normalizeVoicePreset,
     ensureVoicePresetsNormalized, findVoicePresetEntry, resolveVoicePresetKey,
     createNewChatObject, sortChatsPinnedFirst, setAudioSessionType, showToast
@@ -124,6 +125,8 @@
 
       if (s.ttsId && TTS_MODELS.some((t) => t.id === s.ttsId)) state.ttsId = s.ttsId;
       if (s.sttId && STT_MODELS.some((st) => st.id === s.sttId)) state.sttId = s.sttId;
+      if (s.handsFreePauseSec !== undefined) state.handsFreePauseSec = clampHandsFreePauseSec(s.handsFreePauseSec);
+      if (s.handsFreeButton !== undefined) state.handsFreeButton = normalizeHandsFreeButton(s.handsFreeButton);
       state.morphId = (s.morphId && MORPH_MODES.some((m) => m.id === s.morphId)) ? s.morphId : 'off';
 
       if (s.voicePresets && typeof s.voicePresets === 'object') {

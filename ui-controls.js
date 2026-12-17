@@ -24,13 +24,13 @@
   } = dom;
   const {
     ALL_THINKING_LEVELS, CUSTOM_API_PROVIDERS, CUSTOM_API_PROVIDER_META,
-    TTS_MODELS, AI_HISTORY_ACCESS_OPTIONS, PIN_LOCK_MODES, ICONS,
+    TTS_MODELS, STT_MODELS, HANDS_FREE_BUTTON_OPTIONS, AI_HISTORY_ACCESS_OPTIONS, PIN_LOCK_MODES, ICONS,
     PERSONA_MODES, TTS_SPEECH_MODES, LORE_DEFAULTS,
     TAG_PACK_REACTIVITY_OPTIONS, TAG_PACK_TRANSITION_OPTIONS,
     TAG_PACK_FX_RATE_OPTIONS, TAG_PACK_STAGES, DSP_PRESETS
   } = cfg;
-  /* ARCHIVED: STT & Morph catalogs
-  const { STT_MODELS, MORPH_MODES } = cfg;
+  /* ARCHIVED: Morph catalog
+  const { MORPH_MODES } = cfg;
   const { sttSelectLabel, morphSelectLabel } = dom;
   */
   const {
@@ -38,6 +38,7 @@
     getTtsProfile, inferPresetTtsId, getTtsTagMode, ttsModelSupportsTagPack, normalizeTagPack, parseStageTagsInput,
     clampTtsTemperature, clampTtsTopP, clampTtsTopK,
     normalizeTtsSeed, normalizeAiHistoryAccess, normalizePinMode,
+    normalizeHandsFreeButton, getHandsFreeButtonLabel,
     normalizeCustomApiProvider, detectCustomApiProvider, normalizeLockReasoning, normalizeSelfHostUrl, getPersonaLockedModelId, getPersonaEndpointConfig,
     normalizePersonaVisual, normalizePersona, normalizeCardMeta, isPersonaDraftDirty,
     generatePersonaId, normalizePersonaMode, normalizeTtsSpeechMode, clampLoreTokenBudget, clampLoreStickyTurns,
@@ -3580,32 +3581,98 @@
       });
     }
 
-    /* ARCHIVED: STT & Morph popovers
     if (type === 'stt') {
       anchorEl.classList.add('open');
       popoverMenu.classList.add('selector-menu');
+      const models = Array.isArray(STT_MODELS) ? STT_MODELS : [];
       let html = '<div class="mdd-list">';
-      STT_MODELS.forEach((s) => {
+      models.forEach((s) => {
         const sel = state.sttId === s.id ? 'selected' : '';
         html += `
-          <button class="model-opt ${sel}" data-select-stt="${escapeHtml(s.id)}">
-            <span>${escapeHtml(s.name)}</span>
+          <button class="model-opt ${sel}" type="button" data-select-stt="${escapeHtml(s.id)}">
+            <span class="mdd-opt-lead">
+              <span class="mdd-vendor-ico" aria-hidden="true">${getLlmVendorIcon(s.id)}</span>
+              <span class="mdd-opt-label">${escapeHtml(s.name)}</span>
+            </span>
             ${ICONS.mddCheck}
           </button>`;
       });
       html += '</div>';
       popoverMenu.innerHTML = html;
-      positionPopover(anchorEl, { align: 'left', dropUp: true, matchWidth: true });
+      positionPopover(anchorEl, { align: 'right', dropUp: false, autoFlip: true, fixedWidth: 252 });
 
       popoverMenu.querySelectorAll('[data-select-stt]').forEach((btn) => {
         btn.addEventListener('click', () => {
           state.sttId = btn.dataset.selectStt;
-          syncAudioPanelUI();
-          persistSettings();
+          if (APP.drawer && typeof APP.drawer.syncMicStt === 'function') {
+            APP.drawer.syncMicStt();
+          }
+          persistSettings(true);
           closePopover();
         });
       });
     }
+
+    if (type === 'handsFreeButton') {
+      anchorEl.classList.add('open');
+      popoverMenu.classList.add('selector-menu');
+      const curBtn = normalizeHandsFreeButton(state.handsFreeButton);
+      const opts = Array.isArray(HANDS_FREE_BUTTON_OPTIONS) ? HANDS_FREE_BUTTON_OPTIONS : [];
+      let html = '<div class="mdd-list">';
+      opts.forEach((opt) => {
+        const sel = curBtn === opt.id ? 'selected' : '';
+        html += `
+          <button class="model-opt has-sub ${sel}" type="button" data-select-hf-btn="${escapeHtml(opt.id)}">
+            <span class="model-opt-text">
+              <span class="model-opt-main">${escapeHtml(opt.label)}</span>
+              <span class="model-opt-sub">${escapeHtml(opt.sub || '')}</span>
+            </span>
+            ${ICONS.mddCheck}
+          </button>`;
+      });
+      if (curBtn.startsWith('key:')) {
+        html += `
+          <button class="model-opt has-sub selected" type="button" data-select-hf-btn="${escapeHtml(curBtn)}">
+            <span class="model-opt-text">
+              <span class="model-opt-main">${escapeHtml(getHandsFreeButtonLabel(curBtn))}</span>
+              <span class="model-opt-sub">Custom Bluetooth / remote key</span>
+            </span>
+            ${ICONS.mddCheck}
+          </button>`;
+      }
+      html += '<div class="ctx-sep" role="separator"></div>';
+      html += `
+        <button class="model-opt" type="button" id="popoverDetectHeadsetTapBtn">
+          <span>Detect headset tap…</span>
+        </button>`;
+      html += '</div>';
+      popoverMenu.innerHTML = html;
+      positionPopover(anchorEl, { align: 'right', dropUp: false, autoFlip: true, fixedWidth: 256 });
+
+      popoverMenu.querySelectorAll('[data-select-hf-btn]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          state.handsFreeButton = normalizeHandsFreeButton(btn.dataset.selectHfBtn);
+          if (APP.drawer && typeof APP.drawer.syncMicStt === 'function') {
+            APP.drawer.syncMicStt();
+          }
+          persistSettings(true);
+          closePopover();
+        });
+      });
+
+      const detectBtn = document.getElementById('popoverDetectHeadsetTapBtn');
+      if (detectBtn) {
+        detectBtn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          closePopover();
+          if (APP.drawer && typeof APP.drawer.startHandsFreeButtonDetect === 'function') {
+            APP.drawer.startHandsFreeButtonDetect();
+          }
+        });
+      }
+    }
+
+    /* ARCHIVED: Morph popover
 
     if (type === 'morph') {
       anchorEl.classList.add('open');

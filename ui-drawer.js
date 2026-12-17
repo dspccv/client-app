@@ -13,6 +13,7 @@
   const {
     idbGet, idbPut, persistSettings, clampAutoBackupIntervalMin, clampAutoBackupMaxFiles,
     normalizePinMode, getPinDigitLength, normalizePinHash, hashPinCode, isPinLockActive, syncPinLockCacheFlag,
+    clampHandsFreePauseSec, normalizeHandsFreeButton, getHandsFreeButtonLabel,
     formatUsd3, formatCompactInt, formatTimestampLabel, showToast, escapeHtml, clearWindowSelection
   } = core;
 
@@ -25,6 +26,11 @@
   const quickStartAccordionCollapse = document.getElementById('quickStartAccordionCollapse');
   const apiAccordionBtn = document.getElementById('apiAccordionBtn');
   const apiAccordionCollapse = document.getElementById('apiAccordionCollapse');
+  const micAccordionBtn = document.getElementById('micAccordionBtn');
+  const micAccordionCollapse = document.getElementById('micAccordionCollapse');
+  const micSttLabel = document.getElementById('micSttLabel');
+  const micAutoSendPauseInput = document.getElementById('micAutoSendPauseInput');
+  const micHandsFreeBtnLabel = document.getElementById('micHandsFreeBtnLabel');
   const addCustomProviderKeyBtn = document.getElementById('addCustomProviderKeyBtn');
   const customProviderKeysList = document.getElementById('customProviderKeysList');
   const menuBtn = document.getElementById('btn-menu');
@@ -475,7 +481,27 @@
      CUSTOM AI PROVIDER KEYS (DYNAMIC ADD / DELETE, PERSISTED IN IDB KV)
      ========================================================================= */
   const CUSTOM_KEYS_KV_ID = 'customProviderKeys';
+  const PASTE_ICON_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"></path><rect x="8" y="2" width="8" height="4" rx="1" ry="1"></rect></svg>';
   const EYE_ICON_SVG = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path><circle cx="12" cy="12" r="3"></circle></svg>';
+
+  async function readClipboardKeyText() {
+    if (!navigator.clipboard || typeof navigator.clipboard.readText !== 'function') {
+      showToast('Clipboard access unavailable');
+      return null;
+    }
+    try {
+      const txt = await navigator.clipboard.readText();
+      const cleaned = String(txt || '').trim();
+      if (!cleaned) {
+        showToast('Clipboard is empty');
+        return null;
+      }
+      return cleaned;
+    } catch (_) {
+      showToast('Clipboard access denied');
+      return null;
+    }
+  }
   const TRASH_ICON_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><polyline points="3 6 5 6 21 6"></polyline><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"></path><path d="M10 11v6"></path><path d="M14 11v6"></path><path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"></path></svg>';
 
   let customProviderEntries = [{ id: 'cpk-0', value: '', visible: false }];
@@ -568,6 +594,22 @@
         persistCustomProviderKeys(true);
       });
 
+      const pasteBtn = document.createElement('button');
+      pasteBtn.type = 'button';
+      pasteBtn.className = 'paste-key-btn';
+      pasteBtn.setAttribute('aria-label', 'Paste API Key');
+      pasteBtn.title = 'Paste';
+      pasteBtn.innerHTML = PASTE_ICON_SVG;
+      pasteBtn.addEventListener('click', async () => {
+        if (state.micState !== 'idle') return;
+        const pasted = await readClipboardKeyText();
+        if (!pasted) return;
+        entry.value = pasted;
+        inp.value = pasted;
+        persistCustomProviderKeys(true);
+        showToast('API key pasted');
+      });
+
       const eyeBtn = document.createElement('button');
       eyeBtn.type = 'button';
       eyeBtn.className = 'eye-btn';
@@ -580,6 +622,7 @@
       });
 
       wrap.appendChild(inp);
+      wrap.appendChild(pasteBtn);
       wrap.appendChild(eyeBtn);
 
       const delBtn = document.createElement('button');
@@ -1249,6 +1292,210 @@
     }
   }
 
+  /* =========================================================================
+     MICROPHONE / STT SETTINGS & HEADSET TAP DETECTOR
+     ========================================================================= */
+  let hfDetectBackdropEl = null;
+  let hfDetectModalEl = null;
+  let hfDetectActive = false;
+  let hfDetectKeyHandler = null;
+  let hfDetectTimeout = null;
+
+  function syncMicSttUI() {
+    const models = Array.isArray(STT_MODELS) ? STT_MODELS : [];
+    const sttObj = models.find((s) => s && s.id === state.sttId) || models[0];
+    if (micSttLabel) {
+      micSttLabel.textContent = sttObj ? sttObj.name : (state.sttId || 'Whisper Large v3');
+    }
+
+    const pauseSec = clampHandsFreePauseSec(state.handsFreePauseSec);
+    state.handsFreePauseSec = pauseSec;
+    if (micAutoSendPauseInput && micAutoSendPauseInput !== document.activeElement) {
+      if (micAutoSendPauseInput.value !== String(pauseSec)) {
+        micAutoSendPauseInput.value = String(pauseSec);
+      }
+    }
+
+    const btnNorm = normalizeHandsFreeButton(state.handsFreeButton);
+    state.handsFreeButton = btnNorm;
+    if (micHandsFreeBtnLabel) {
+      micHandsFreeBtnLabel.textContent = getHandsFreeButtonLabel(btnNorm);
+    }
+  }
+
+  function ensureHandsFreeDetectModal() {
+    if (hfDetectBackdropEl && hfDetectModalEl) return;
+    const host = dom.appShell || document.body;
+
+    hfDetectBackdropEl = document.createElement('div');
+    hfDetectBackdropEl.id = 'hfDetectBackdrop';
+    hfDetectBackdropEl.className = 'ios-text-modal-backdrop';
+    hfDetectBackdropEl.setAttribute('aria-hidden', 'true');
+
+    hfDetectModalEl = document.createElement('div');
+    hfDetectModalEl.id = 'hfDetectModal';
+    hfDetectModalEl.className = 'ios-text-modal hf-detect-modal';
+    hfDetectModalEl.setAttribute('role', 'dialog');
+    hfDetectModalEl.setAttribute('aria-modal', 'true');
+    hfDetectModalEl.setAttribute('aria-labelledby', 'hfDetectTitle');
+    hfDetectModalEl.setAttribute('aria-hidden', 'true');
+    hfDetectModalEl.innerHTML = `
+      <div class="ios-text-modal-body">
+        <div class="ios-text-modal-title" id="hfDetectTitle">Tap your headset</div>
+        <div class="ios-confirm-modal-card">
+          <div class="hf-detect-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24">
+              <path d="M4.5 13v-1.8a7.5 7.5 0 0 1 15 0V13"></path>
+              <rect x="3" y="12" width="3.4" height="5.4" rx="1.6"></rect>
+              <rect x="17.6" y="12" width="3.4" height="5.4" rx="1.6"></rect>
+              <path d="M19.3 17.4v.6a2.8 2.8 0 0 1-2.8 2.8h-2.8"></path>
+              <circle cx="12.5" cy="20.8" r="0.95" fill="currentColor" stroke="none"></circle>
+            </svg>
+          </div>
+          <div class="ios-confirm-modal-msg">Press your headphone or Bluetooth button now to assign it for Hands-free control.</div>
+          <button type="button" class="ios-confirm-btn" id="hfDetectCancelBtn">Cancel</button>
+        </div>
+      </div>
+    `;
+
+    host.appendChild(hfDetectBackdropEl);
+    host.appendChild(hfDetectModalEl);
+
+    hfDetectBackdropEl.addEventListener('click', () => stopHandsFreeButtonDetect(true));
+    const cancelBtn = hfDetectModalEl.querySelector('#hfDetectCancelBtn');
+    if (cancelBtn) {
+      cancelBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        stopHandsFreeButtonDetect(true);
+      });
+    }
+  }
+
+  function clearHandsFreeDetectMediaHandlers() {
+    try {
+      if (typeof navigator !== 'undefined' && navigator.mediaSession && typeof navigator.mediaSession.setActionHandler === 'function') {
+        ['play', 'pause', 'stop', 'nexttrack', 'previoustrack'].forEach((act) => {
+          try { navigator.mediaSession.setActionHandler(act, null); } catch (_) {}
+        });
+        navigator.mediaSession.playbackState = 'none';
+      }
+    } catch (_) {}
+    if (APP.tts && typeof APP.tts.releaseIdleAudio === 'function') {
+      APP.tts.releaseIdleAudio();
+    }
+  }
+
+  function stopHandsFreeButtonDetect(releaseAudio = true) {
+    if (!hfDetectActive) return;
+    hfDetectActive = false;
+
+    if (hfDetectTimeout) {
+      clearTimeout(hfDetectTimeout);
+      hfDetectTimeout = null;
+    }
+    if (hfDetectKeyHandler) {
+      window.removeEventListener('keydown', hfDetectKeyHandler, true);
+      hfDetectKeyHandler = null;
+    }
+    if (releaseAudio) {
+      clearHandsFreeDetectMediaHandlers();
+    }
+    if (hfDetectBackdropEl) {
+      hfDetectBackdropEl.classList.remove('visible');
+      hfDetectBackdropEl.setAttribute('aria-hidden', 'true');
+    }
+    if (hfDetectModalEl) {
+      hfDetectModalEl.classList.remove('open');
+      hfDetectModalEl.setAttribute('aria-hidden', 'true');
+    }
+  }
+
+  function commitDetectedHandsFreeButton(bindingId) {
+    if (!hfDetectActive) return;
+    const norm = normalizeHandsFreeButton(bindingId);
+    stopHandsFreeButtonDetect(true);
+    state.handsFreeButton = norm;
+    syncMicSttUI();
+    persistSettings(true);
+    try { if (navigator.vibrate) navigator.vibrate(12); } catch (_) {}
+    showToast(`Assigned: ${getHandsFreeButtonLabel(norm)}`);
+  }
+
+  function startHandsFreeButtonDetect() {
+    if (state.micState !== 'idle') return;
+    ensureHandsFreeDetectModal();
+    stopHandsFreeButtonDetect(false);
+
+    // Synchronously arm iOS <audio> + MediaSession inside the tap gesture so headset taps route here
+    if (APP.tts && typeof APP.tts.unlockSync === 'function') {
+      APP.tts.unlockSync(true);
+    }
+
+    hfDetectActive = true;
+    if (hfDetectBackdropEl) {
+      hfDetectBackdropEl.classList.add('visible');
+      hfDetectBackdropEl.setAttribute('aria-hidden', 'false');
+    }
+    if (hfDetectModalEl) {
+      hfDetectModalEl.classList.add('open');
+      hfDetectModalEl.setAttribute('aria-hidden', 'false');
+    }
+
+    try {
+      if (typeof navigator !== 'undefined' && navigator.mediaSession && typeof navigator.mediaSession.setActionHandler === 'function') {
+        const ms = navigator.mediaSession;
+        if (typeof MediaMetadata === 'function') {
+          ms.metadata = new MediaMetadata({
+            title: 'Tap headset to assign',
+            artist: 'bossbucket'
+          });
+        }
+        ms.playbackState = 'playing';
+        const bindAction = (act, targetId) => {
+          try {
+            ms.setActionHandler(act, () => commitDetectedHandsFreeButton(targetId));
+          } catch (_) {}
+        };
+        bindAction('play', 'single_tap');
+        bindAction('pause', 'single_tap');
+        bindAction('stop', 'single_tap');
+        bindAction('nexttrack', 'double_tap');
+        bindAction('previoustrack', 'triple_tap');
+      }
+    } catch (_) {}
+
+    hfDetectKeyHandler = (e) => {
+      if (!hfDetectActive) return;
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        e.stopPropagation();
+        stopHandsFreeButtonDetect(true);
+        return;
+      }
+      if (e.key === 'Shift' || e.key === 'Control' || e.key === 'Alt' || e.key === 'Meta') return;
+      e.preventDefault();
+      e.stopPropagation();
+      const rawKey = String(e.code || e.key || '').trim();
+      if (rawKey === 'MediaPlayPause') {
+        commitDetectedHandsFreeButton('single_tap');
+      } else if (rawKey === 'MediaTrackNext') {
+        commitDetectedHandsFreeButton('double_tap');
+      } else if (rawKey === 'MediaTrackPrevious') {
+        commitDetectedHandsFreeButton('triple_tap');
+      } else if (rawKey) {
+        const safeCode = rawKey.replace(/[^A-Za-z0-9_.\-+]/g, '').slice(0, 40);
+        if (safeCode) commitDetectedHandsFreeButton(`key:${safeCode}`);
+      }
+    };
+    window.addEventListener('keydown', hfDetectKeyHandler, true);
+
+    hfDetectTimeout = setTimeout(() => {
+      if (!hfDetectActive) return;
+      stopHandsFreeButtonDetect(true);
+      showToast('No headset tap detected');
+    }, 15000);
+  }
+
   function syncDrawerSettingsUI() {
     if (orKeyInput && orKeyInput.value !== state.apiKeys.openrouter) {
       orKeyInput.value = state.apiKeys.openrouter || '';
@@ -1260,6 +1507,7 @@
       elevenKeyInput.value = state.apiKeys.elevenlabs || '';
     }
     loadCustomProviderKeys();
+    syncMicSttUI();
     syncPrivacyUI();
     syncMediaHeaderUI();
     syncBackupUI();
@@ -1360,6 +1608,7 @@
   }
 
   function closeDrawer() {
+    stopHandsFreeButtonDetect(true);
     stopStatsTickTimer();
     clearMediaSelection({ silent: true });
     if (APP.ui && typeof APP.ui.closePopover === 'function') {
@@ -1474,6 +1723,43 @@
         stopStatsTickTimer();
       }
     });
+  }
+
+  if (micAccordionBtn && micAccordionCollapse) {
+    micAccordionBtn.addEventListener('click', () => {
+      if (state.micState !== 'idle') return;
+      const isOpen = micAccordionBtn.classList.toggle('open');
+      micAccordionCollapse.classList.toggle('open', isOpen);
+      micAccordionBtn.setAttribute('aria-expanded', String(isOpen));
+      state.micAccordionOpen = isOpen;
+      if (isOpen) {
+        syncMicSttUI();
+      }
+    });
+  }
+
+  if (micAutoSendPauseInput) {
+    micAutoSendPauseInput.addEventListener('input', () => {
+      const digits = micAutoSendPauseInput.value.replace(/[^\d]/g, '').slice(0, 3);
+      if (micAutoSendPauseInput.value !== digits) micAutoSendPauseInput.value = digits;
+      if (digits) {
+        const num = Number(digits);
+        if (num >= 2 && num <= 120) {
+          state.handsFreePauseSec = num;
+          persistSettings(false);
+        }
+      }
+    });
+
+    const commitAutoSendPause = () => {
+      const clamped = clampHandsFreePauseSec(micAutoSendPauseInput.value);
+      state.handsFreePauseSec = clamped;
+      micAutoSendPauseInput.value = String(clamped);
+      persistSettings(true);
+    };
+
+    micAutoSendPauseInput.addEventListener('change', commitAutoSendPause);
+    micAutoSendPauseInput.addEventListener('blur', commitAutoSendPause);
   }
 
   if (privacyAccordionBtn && privacyAccordionCollapse) {
@@ -1617,6 +1903,27 @@
     });
   });
 
+  document.querySelectorAll('[data-paste-target]').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      if (state.micState !== 'idle') return;
+      const targetId = btn.dataset.pasteTarget;
+      const inp = targetId ? document.getElementById(targetId) : null;
+      if (!inp) return;
+      const pasted = await readClipboardKeyText();
+      if (!pasted) return;
+      inp.value = pasted;
+      if (inp === orKeyInput) {
+        handleOrKeyChange(true);
+      } else {
+        inp.dispatchEvent(new Event('input', { bubbles: true }));
+        inp.dispatchEvent(new Event('change', { bubbles: true }));
+      }
+      showToast('API key pasted');
+    });
+  });
+
+  bus.on('mic:starting', () => stopHandsFreeButtonDetect(true));
+
   bus.on('balance:updated', () => {
     syncBalanceButtonUI();
     if (state.balanceAccordionOpen) renderStatsPanelContent();
@@ -1643,6 +1950,8 @@
     isOpen: () => Boolean(drawer && drawer.classList.contains('open')),
     syncSettings: syncDrawerSettingsUI,
     syncBalanceBtn: syncBalanceButtonUI,
+    syncMicStt: syncMicSttUI,
+    startHandsFreeButtonDetect,
     syncPrivacy: syncPrivacyUI,
     handlePinModeSelect,
     syncBackup: syncBackupUI,

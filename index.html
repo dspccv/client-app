@@ -10107,7 +10107,8 @@
 
     #drawer .drawer-accordions-group {
       position: relative;
-      padding-top: 10px;
+      margin-top: 21px;
+      padding-top: 37px;
       gap: 6px;
     }
 
@@ -10537,6 +10538,109 @@
     #drawer .eye-btn:active {
       background-color: rgba(255, 255, 255, 0.08);
       color: #ffffff;
+    }
+
+    #drawer .paste-key-btn {
+      width: 32px;
+      height: 32px;
+      border-radius: 50%;
+      color: rgba(178, 182, 198, 0.78);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+      transition: background-color 0.12s ease, color 0.12s ease, transform 0.1s ease;
+    }
+
+    #drawer .paste-key-btn:active {
+      background-color: rgba(255, 255, 255, 0.08);
+      color: #ffffff;
+      transform: scale(0.92);
+    }
+
+    #drawer .paste-key-btn svg {
+      width: 16px;
+      height: 16px;
+      stroke: currentColor;
+      fill: none;
+      stroke-width: 1.8;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+    }
+
+    #drawer .drawer-field-sub {
+      font-size: 12.5px;
+      font-weight: 400;
+      color: rgba(154, 158, 174, 0.72);
+      margin-left: 3px;
+    }
+
+    #drawer .drawer-num-unit-wrap {
+      flex: 1;
+      min-width: 62px;
+      display: flex;
+      align-items: center;
+      justify-content: flex-end;
+      padding-right: var(--voice-right-rail, 18px);
+    }
+
+    #drawer .drawer-num-unit-wrap .audio-input.is-bare {
+      flex: 1;
+      min-width: 34px;
+      padding: 0 3px 0 8px;
+    }
+
+    #drawer .drawer-num-unit {
+      font-size: 15px;
+      font-weight: 450;
+      color: rgba(154, 158, 174, 0.72);
+      pointer-events: none;
+      flex-shrink: 0;
+    }
+
+    @media (max-width: 395px) {
+      #drawer .drawer-field-sub {
+        font-size: 11.5px;
+      }
+    }
+
+    .hf-detect-modal {
+      top: 50%;
+      max-width: 332px;
+      transform-origin: center center;
+      transform: translate3d(-50%, -50%, 0) scale(0.96);
+    }
+
+    .hf-detect-modal.open {
+      transform: translate3d(-50%, -50%, 0) scale(1);
+    }
+
+    .hf-detect-icon {
+      width: 52px;
+      height: 52px;
+      margin: 2px auto 0;
+      border-radius: 50%;
+      background-color: rgba(255, 255, 255, 0.08);
+      color: #f1f3f6;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      animation: hfDetectPulse 1.5s ease-in-out infinite;
+    }
+
+    .hf-detect-icon svg {
+      width: 24px;
+      height: 24px;
+      stroke: currentColor;
+      fill: none;
+      stroke-width: 1.85;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+    }
+
+    @keyframes hfDetectPulse {
+      0%, 100% { box-shadow: 0 0 0 0 rgba(207, 210, 218, 0.28); }
+      50% { box-shadow: 0 0 0 11px rgba(207, 210, 218, 0); }
     }
 
     /* Billing & Balance Stats Cleanup */
@@ -12622,14 +12726,38 @@
           <label class="section-label" for="orKeyInput">OpenRouter Key</label>
           <div class="input-wrap drawer-or-key-wrap">
             <input type="password" id="orKeyInput" placeholder="sk-or-v1-..." autocomplete="off">
+            <button class="paste-key-btn" type="button" data-paste-target="orKeyInput" aria-label="Paste OpenRouter Key" title="Paste">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"></path><rect x="8" y="2" width="8" height="4" rx="1" ry="1"></rect></svg>
+            </button>
             <button class="eye-btn" type="button" data-toggle-pw="orKeyInput" aria-label="Show OpenRouter Key">
               <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path><circle cx="12" cy="12" r="3"></circle></svg>
             </button>
           </div>
         </div>
 
-        <!-- Voice-Style Accordions: AI Providers / API Keys & Billing & Balance -->
+        <!-- Voice-Style Accordions: Billing & Balance, AI Providers, Microphone / STT, Privacy, Media & Docs, Data Backup -->
         <div class="drawer-accordions-group">
+          <div class="audio-accordion" id="balanceBillingAccordion">
+            <button class="audio-accordion-trigger" id="balanceAccordionBtn" type="button" aria-expanded="false" aria-controls="balanceAccordionCollapse">
+              <span>Billing &amp; Balance</span>
+              <span class="accordion-trigger-right">
+                <span class="accordion-balance-val" id="balanceBtnVal">$0.000</span>
+                <svg class="chev" viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9"></polyline></svg>
+              </span>
+            </button>
+            <div class="audio-accordion-collapse" id="balanceAccordionCollapse">
+              <div class="audio-accordion-inner">
+                <div class="drawer-accordion-plaque">
+                  <div class="drawer-section-card">
+                    <div class="accordion-body balance-accordion-body">
+                      <div id="statsPanel" aria-label="Balance and Billing"></div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+
           <div class="audio-accordion" id="apiKeysAccordion">
             <button class="audio-accordion-trigger" id="apiAccordionBtn" type="button" aria-expanded="false" aria-controls="apiAccordionCollapse">
               <span>AI Providers / API Keys</span>
@@ -12654,6 +12782,9 @@
                             <div class="drawer-custom-key-row">
                               <div class="input-wrap">
                                 <input type="password" id="customProviderKeyInput0" class="drawer-custom-key-input" placeholder="API key..." autocomplete="off">
+                                <button class="paste-key-btn" type="button" data-paste-target="customProviderKeyInput0" aria-label="Paste API Key" title="Paste">
+                                  <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"></path><rect x="8" y="2" width="8" height="4" rx="1" ry="1"></rect></svg>
+                                </button>
                                 <button class="eye-btn" type="button" data-toggle-pw="customProviderKeyInput0" aria-label="Show API Key">
                                   <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path><circle cx="12" cy="12" r="3"></circle></svg>
                                 </button>
@@ -12682,20 +12813,39 @@
             </div>
           </div>
 
-          <div class="audio-accordion" id="balanceBillingAccordion">
-            <button class="audio-accordion-trigger" id="balanceAccordionBtn" type="button" aria-expanded="false" aria-controls="balanceAccordionCollapse">
-              <span>Billing &amp; Balance</span>
-              <span class="accordion-trigger-right">
-                <span class="accordion-balance-val" id="balanceBtnVal">$0.000</span>
-                <svg class="chev" viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9"></polyline></svg>
-              </span>
+          <div class="audio-accordion" id="micSttAccordion">
+            <button class="audio-accordion-trigger" id="micAccordionBtn" type="button" aria-expanded="false" aria-controls="micAccordionCollapse">
+              <span>Microphone / STT</span>
+              <svg class="chev" viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9"></polyline></svg>
             </button>
-            <div class="audio-accordion-collapse" id="balanceAccordionCollapse">
+            <div class="audio-accordion-collapse" id="micAccordionCollapse">
               <div class="audio-accordion-inner">
                 <div class="drawer-accordion-plaque">
-                  <div class="drawer-section-card">
-                    <div class="accordion-body balance-accordion-body">
-                      <div id="statsPanel" aria-label="Balance and Billing"></div>
+                  <div class="backup-accordion-stack" id="micAccordionBody">
+                    <div class="audio-card is-grouped" id="micSttSettingsCard">
+                      <div class="audio-field-row" id="micSttModelRow">
+                        <span class="audio-field-label">STT Model</span>
+                        <button class="audio-select-btn" id="micSttBtn" type="button" data-popover="stt" aria-haspopup="listbox" aria-label="STT Model">
+                          <span id="micSttLabel">Whisper Large v3</span>
+                          <svg class="chev" viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9"></polyline></svg>
+                        </button>
+                      </div>
+
+                      <div class="audio-field-row" id="micAutoSendPauseRow">
+                        <label class="audio-field-label" for="micAutoSendPauseInput">Auto-send pause <span class="drawer-field-sub">(2–120 seconds)</span></label>
+                        <div class="drawer-num-unit-wrap">
+                          <input type="text" class="audio-input is-bare" id="micAutoSendPauseInput" inputmode="numeric" value="3" placeholder="3" autocomplete="off" aria-label="Auto-send pause in seconds (2 to 120)">
+                          <span class="drawer-num-unit" aria-hidden="true">s</span>
+                        </div>
+                      </div>
+
+                      <div class="audio-field-row" id="micHandsFreeBtnRow">
+                        <span class="audio-field-label">Hands-free button</span>
+                        <button class="audio-select-btn" id="micHandsFreeBtn" type="button" data-popover="handsFreeButton" aria-haspopup="listbox" aria-label="Hands-free control button">
+                          <span id="micHandsFreeBtnLabel">Single tap</span>
+                          <svg class="chev" viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9"></polyline></svg>
+                        </button>
+                      </div>
                     </div>
                   </div>
                 </div>
