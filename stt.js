@@ -26,7 +26,6 @@
   let sttSessionToken = 0;
   let sttAbortController = null;
   let sttRetryTimer = null;
-  let captureHandsFree = false;
 
   function setRecTimersText(text) {
     if (micStatusTimer) micStatusTimer.textContent = text;
@@ -69,42 +68,11 @@
     const isRecording = mode === 'recording';
     const isTranscribing = mode === 'transcribing';
     const isLocked = isRecording || isTranscribing;
-    const isHfMode = Boolean(captureHandsFree && isLocked);
-    const manualLocked = isLocked && !isHfMode;
+    const isHandsFree = Boolean(state.handsFree);
 
-    document.body.classList.toggle('mic-recording', isRecording && !isHfMode);
-    document.body.classList.toggle('mic-transcribing', isTranscribing && !isHfMode);
-
-    const hfBtnEl = dom.handsFreeBtn || document.getElementById('handsFreeBtn');
-    const hfRingEl = document.getElementById('handsFreeRingBtn');
-
-    if (isHfMode) {
-      if (micBtn) {
-        micBtn.disabled = true;
-        micBtn.setAttribute('aria-disabled', 'true');
-      }
-      if (hfBtnEl) {
-        hfBtnEl.disabled = false;
-        hfBtnEl.removeAttribute('aria-disabled');
-      }
-      if (hfRingEl) {
-        hfRingEl.disabled = false;
-        hfRingEl.removeAttribute('aria-disabled');
-      }
-      if (recDeck) recDeck.setAttribute('aria-hidden', 'true');
-      if (micCancelPill) {
-        micCancelPill.disabled = true;
-        micCancelPill.setAttribute('aria-hidden', 'true');
-        micCancelPill.tabIndex = -1;
-        micCancelPill.setAttribute('aria-disabled', 'true');
-      }
-      micBtn.classList.remove('recording', 'transcribing');
-      if (APP.ui) {
-        if (typeof APP.ui.syncHandsFreeButtons === 'function') APP.ui.syncHandsFreeButtons();
-        APP.ui.updateScrollBottomBtn();
-      }
-      return;
-    }
+    const showNormalMicUi = isLocked && !isHandsFree;
+    document.body.classList.toggle('mic-recording', isRecording && !isHandsFree);
+    document.body.classList.toggle('mic-transcribing', isTranscribing && !isHandsFree);
 
     appShell.querySelectorAll('button, input, textarea').forEach((el) => {
       if (el === scrollBottomBtn) {
@@ -112,50 +80,60 @@
         el.removeAttribute('aria-disabled');
         return;
       }
-      if (el === hfRingEl) {
+      if (isHandsFree && (el.id === 'handsFreeBtn' || el.id === 'handsFreeRingBtn')) {
         el.disabled = false;
         el.removeAttribute('aria-disabled');
         return;
       }
+      if (isHandsFree && el.id === 'autoTtsBtn') {
+        el.disabled = true;
+        el.setAttribute('aria-disabled', 'true');
+        return;
+      }
       if (el === micCancelPill) {
-        el.disabled = !manualLocked;
-        el.setAttribute('aria-hidden', String(!manualLocked));
-        el.tabIndex = manualLocked ? 0 : -1;
-        if (!manualLocked) el.setAttribute('aria-disabled', 'true');
+        const showCancel = isLocked && !isHandsFree;
+        el.hidden = !showCancel;
+        el.disabled = !showCancel;
+        el.setAttribute('aria-hidden', String(!showCancel));
+        el.tabIndex = showCancel ? 0 : -1;
+        if (!showCancel) el.setAttribute('aria-disabled', 'true');
         else el.removeAttribute('aria-disabled');
         return;
       }
       if (el === recStopBtn || el === recSendBtn) {
-        el.disabled = !(isRecording && !isHfMode);
-        el.tabIndex = (isRecording && !isHfMode) ? 0 : -1;
-        if (!(isRecording && !isHfMode)) el.setAttribute('aria-disabled', 'true');
+        const showDeck = isRecording && !isHandsFree;
+        el.disabled = !showDeck;
+        el.tabIndex = showDeck ? 0 : -1;
+        if (!showDeck) el.setAttribute('aria-disabled', 'true');
         else el.removeAttribute('aria-disabled');
         return;
       }
       if (el === micBtn) {
-        el.disabled = manualLocked;
-        if (manualLocked) el.setAttribute('aria-disabled', 'true');
+        const lockMic = isLocked || isHandsFree;
+        el.disabled = lockMic;
+        if (lockMic) el.setAttribute('aria-disabled', 'true');
         else el.removeAttribute('aria-disabled');
         return;
       }
-      if (el === sendBtn && isRecording && !isHfMode) {
+      if (el === sendBtn && isRecording && !isHandsFree) {
         el.disabled = false;
         el.removeAttribute('aria-disabled');
         return;
       }
-      el.disabled = manualLocked;
-      if (manualLocked) el.setAttribute('aria-disabled', 'true');
+      el.disabled = isLocked;
+      if (isLocked) el.setAttribute('aria-disabled', 'true');
       else el.removeAttribute('aria-disabled');
     });
 
     if (recDeck) {
-      recDeck.setAttribute('aria-hidden', String(!manualLocked));
+      recDeck.hidden = !showNormalMicUi;
+      recDeck.setAttribute('aria-hidden', String(!showNormalMicUi));
     }
 
-    micBtn.classList.toggle('recording', isRecording && !isHfMode);
-    micBtn.classList.toggle('transcribing', isTranscribing && !isHfMode);
+    micBtn.classList.toggle('recording', isRecording && !isHandsFree);
+    micBtn.classList.toggle('transcribing', isTranscribing && !isHandsFree);
 
-    if (isRecording) {
+    if (isRecording && !isHandsFree) {
       micIconSvg.classList.remove('mic-spinner-svg');
       micIconSvg.innerHTML = ICONS.micStop;
       micBtn.setAttribute('aria-label', 'Stop recording');
@@ -169,7 +147,7 @@
       if (recDeckSpinner) recDeckSpinner.hidden = true;
       if (recDeckText) recDeckText.textContent = 'Recording';
       if (recDeckTimer) recDeckTimer.hidden = false;
-    } else if (isTranscribing) {
+    } else if (isTranscribing && !isHandsFree) {
       micIconSvg.classList.add('mic-spinner-svg');
       micIconSvg.innerHTML = ICONS.micSpinner;
       micBtn.setAttribute('aria-label', 'Transcribing…');
@@ -203,6 +181,11 @@
       APP.ui.syncSendButton();
       APP.ui.updateScrollBottomBtn();
     }
+    if (isHandsFree && sendBtn && isLocked) {
+      sendBtn.disabled = true;
+      sendBtn.setAttribute('aria-disabled', 'true');
+    }
+    bus.emit('stt:state', { mode, autoSend: Boolean(state.autoSendAfterTranscribe) });
   }
 
   /* =========================================================================
@@ -237,7 +220,18 @@
     );
   }
 
-  function releaseMicStreamAndRestoreAudio(restorePlaybackSession = true) {
+  function shouldKeepAudioWarmForAutoTts() {
+    return Boolean(
+      state.autoTts &&
+      (
+        (state.micState === 'transcribing' && state.autoSendAfterTranscribe) ||
+        state.generatingMsgId
+      )
+    );
+  }
+
+  function releaseMicStreamAndRestoreAudio(restorePlaybackSession = true, opts = null) {
+    const preserveRecorderCallbacks = Boolean(opts && opts.preserveRecorderCallbacks);
     const hadRecorder = Boolean(state.mediaRecorder);
     const hadStreams = Boolean(state.mediaStream || activeMicStreams.size > 0);
     const hadDirtySession = Boolean(state.micSessionDirty);
@@ -254,11 +248,13 @@
     if (state.mediaRecorder) {
       const rec = state.mediaRecorder;
       state.mediaRecorder = null;
-      try { rec.ondataavailable = null; } catch (_) {}
-      try { rec.onstop = null; } catch (_) {}
-      try { rec.onerror = null; } catch (_) {}
+      if (!preserveRecorderCallbacks) {
+        try { rec.ondataavailable = null; } catch (_) {}
+        try { rec.onstop = null; } catch (_) {}
+        try { rec.onerror = null; } catch (_) {}
+      }
       try {
-        if (rec.state && rec.state !== 'inactive') {
+        if (rec.state && rec.state !== 'inactive' && (!preserveRecorderCallbacks || rec.state === 'recording')) {
           rec.stop();
         }
       } catch (_) {}
@@ -280,18 +276,21 @@
 
     if (restorePlaybackSession) {
       const isTtsActivelyPlaying = Boolean(state.ttsPlayingMsgId && !state.ttsPaused);
-      const keepWarmForAutoTts = Boolean(state.micState === 'transcribing' && state.autoSendAfterTranscribe && (state.autoTts || state.handsFree));
+      const keepWarmForAutoTts = shouldKeepAudioWarmForAutoTts();
       // If hardware mic never actually opened (e.g. permission denied) or app is hidden, settle session directly
       if ((!hadStreams && !hadRecorder) || document.visibilityState === 'hidden') {
         if (!isTtsActivelyPlaying) {
           setAudioSessionType(keepWarmForAutoTts ? 'playback' : 'ambient');
+          if (keepWarmForAutoTts && APP.tts && typeof APP.tts.ensureKeepalive === 'function') {
+            APP.tts.ensureKeepalive();
+          }
         }
         return;
       }
 
       // Two-step iOS WebKit audioSession reset after stopping real mic tracks:
       // 1) stay in 'auto' briefly while CoreAudio tears down the hardware input node (drops orange mic dot)
-      // 2) transition to 'playback' if record-to-send Auto-TTS is waiting, otherwise return to 'ambient'
+      // 2) transition to 'playback' (+ keepalive) if record-to-send Auto-TTS is waiting, otherwise return to 'ambient'
       setAudioSessionType('auto');
       state.audioSessionRestoreTimer = setTimeout(() => {
         state.audioSessionRestoreTimer = null;
@@ -302,8 +301,11 @@
           !state.mediaStream &&
           (!state.ttsPlayingMsgId || state.ttsPaused)
         ) {
-          const stillWarmForAutoTts = Boolean(state.micState === 'transcribing' && state.autoSendAfterTranscribe && (state.autoTts || state.handsFree));
+          const stillWarmForAutoTts = shouldKeepAudioWarmForAutoTts();
           setAudioSessionType(stillWarmForAutoTts ? 'playback' : 'ambient');
+          if (stillWarmForAutoTts && APP.tts && typeof APP.tts.ensureKeepalive === 'function') {
+            APP.tts.ensureKeepalive();
+          }
         }
       }, 200);
     }
@@ -332,23 +334,22 @@
       sttAbortController = null;
     }
 
-    const wasHf = captureHandsFree;
-    captureHandsFree = false;
     state.autoSendAfterTranscribe = false;
     state.recordedChunks = [];
+    bus.emit('stt:stopping', { autoSend: false, canceled: true });
     releaseMicStreamAndRestoreAudio(true);
     applyAppMicLock('idle');
-    if (APP.tts && typeof APP.tts.releaseIdleAudio === 'function') {
-      APP.tts.releaseIdleAudio();
+    if (APP.tts) {
+      if (typeof APP.tts.clearBgPrime === 'function') APP.tts.clearBgPrime();
+      if (typeof APP.tts.releaseIdleAudio === 'function') APP.tts.releaseIdleAudio();
     }
+    bus.emit('stt:canceled', { silent });
 
     if (APP.ui) {
       APP.ui.updateComposerLayout();
       APP.ui.syncSendButton();
       APP.ui.updateScrollBottomBtn();
     }
-
-    bus.emit('stt:idle', { handsFree: wasHf, outcome: 'canceled' });
 
     if (!silent) {
       try { if (navigator.vibrate) navigator.vibrate(12); } catch (_) {}
@@ -357,44 +358,52 @@
   }
 
   function abortMicOnBackground() {
-    if (APP.handsFree && typeof APP.handsFree.onVisibilityHidden === 'function') {
-      APP.handsFree.onVisibilityHidden();
-    }
     if (state.micStarting) {
       state.micCancelPending = true;
     }
     if (state.micState === 'recording') {
-      const wasHf = captureHandsFree;
-      captureHandsFree = false;
       sttSessionToken += 1;
       clearInterval(state.recInterval);
       state.recInterval = null;
       state.autoSendAfterTranscribe = false;
       state.recordedChunks = [];
+      bus.emit('stt:stopping', { autoSend: false, background: true });
       releaseMicStreamAndRestoreAudio(false);
+      if (APP.tts && typeof APP.tts.clearBgPrime === 'function') {
+        APP.tts.clearBgPrime();
+      }
       if (!state.ttsPlayingMsgId || state.ttsPaused) {
         setAudioSessionType('ambient');
       }
       applyAppMicLock('idle');
-      bus.emit('stt:idle', { handsFree: wasHf, outcome: 'canceled' });
       if (APP.ui) {
         APP.ui.updateComposerLayout();
         APP.ui.syncSendButton();
         APP.ui.updateScrollBottomBtn();
       }
     } else if (hasDirtyMicResources()) {
-      releaseMicStreamAndRestoreAudio(false);
+      const keepWarm = shouldKeepAudioWarmForAutoTts();
+      releaseMicStreamAndRestoreAudio(false, {
+        preserveRecorderCallbacks: state.micState === 'transcribing'
+      });
       if (!state.ttsPlayingMsgId || state.ttsPaused) {
-        const keepWarm = Boolean(state.micState === 'transcribing' && state.autoSendAfterTranscribe && (state.autoTts || state.handsFree));
         setAudioSessionType(keepWarm ? 'playback' : 'ambient');
+        if (keepWarm && APP.tts && typeof APP.tts.ensureKeepalive === 'function') {
+          APP.tts.ensureKeepalive();
+        }
       }
     } else if (state.audioSessionRestoreTimer) {
       clearTimeout(state.audioSessionRestoreTimer);
       state.audioSessionRestoreTimer = null;
+      const keepWarm = shouldKeepAudioWarmForAutoTts();
       if (!state.ttsPlayingMsgId || state.ttsPaused) {
-        const keepWarm = Boolean(state.micState === 'transcribing' && state.autoSendAfterTranscribe && (state.autoTts || state.handsFree));
         setAudioSessionType(keepWarm ? 'playback' : 'ambient');
+        if (keepWarm && APP.tts && typeof APP.tts.ensureKeepalive === 'function') {
+          APP.tts.ensureKeepalive();
+        }
       }
+    } else if (shouldKeepAudioWarmForAutoTts() && APP.tts && typeof APP.tts.ensureKeepalive === 'function') {
+      APP.tts.ensureKeepalive();
     }
   }
 
@@ -549,12 +558,9 @@
   }
 
   async function startMicRecording(opts = null) {
+    const silentOnFailure = Boolean(opts && opts.silentOnFailure);
     // Re-entrancy guard: prevents double-tap from opening a second leaked getUserMedia stream
     if (state.micStarting || state.micState !== 'idle') return false;
-    const handsFree = Boolean(opts && opts.handsFree);
-    if (!handsFree && state.handsFree && APP.handsFree && typeof APP.handsFree.pause === 'function') {
-      APP.handsFree.pause({ silent: true });
-    }
 
     if (APP.ui) {
       APP.ui.closePopover();
@@ -574,22 +580,18 @@
     const endpoint = buildSttEndpoint();
     if (endpoint.error) {
       showToast(endpoint.error);
-      if (handsFree) bus.emit('stt:idle', { handsFree: true, outcome: 'failed', reason: 'endpoint' });
       return false;
     }
 
     if (!navigator.mediaDevices || typeof navigator.mediaDevices.getUserMedia !== 'function') {
-      showToast('Microphone is unavailable in this browser');
-      if (handsFree) bus.emit('stt:idle', { handsFree: true, outcome: 'unsupported', reason: 'no_mic' });
+      if (!silentOnFailure) showToast('Microphone is unavailable in this browser');
       return false;
     }
     if (typeof MediaRecorder === 'undefined') {
-      showToast('MediaRecorder is not supported');
-      if (handsFree) bus.emit('stt:idle', { handsFree: true, outcome: 'unsupported', reason: 'no_recorder' });
+      if (!silentOnFailure) showToast('MediaRecorder is not supported');
       return false;
     }
 
-    captureHandsFree = handsFree;
     state.micStarting = true;
     state.micCancelPending = false;
     micBtn.disabled = true;
@@ -621,30 +623,28 @@
         }
       }
     } catch (err) {
-      captureHandsFree = false;
       state.micStarting = false;
-      micBtn.disabled = false;
+      micBtn.disabled = Boolean(state.handsFree);
       releaseMicStreamAndRestoreAudio(true);
-      const name = err && err.name ? err.name : '';
-      if (name === 'NotAllowedError' || name === 'PermissionDeniedError') {
-        showToast('Microphone access is blocked in Safari settings');
-      } else {
-        showToast('Failed to access microphone');
+      if (!silentOnFailure) {
+        const name = err && err.name ? err.name : '';
+        if (name === 'NotAllowedError' || name === 'PermissionDeniedError') {
+          showToast('Microphone access is blocked in Safari settings');
+        } else {
+          showToast('Failed to access microphone');
+        }
       }
-      if (handsFree) bus.emit('stt:idle', { handsFree: true, outcome: 'failed', reason: name || 'mic_error' });
       return false;
     }
 
     // Immediately register every acquired MediaStream so it can never be orphaned
     activeMicStreams.add(stream);
 
-    if (state.micCancelPending || document.visibilityState === 'hidden' || (handsFree && !state.handsFree)) {
-      captureHandsFree = false;
+    if (state.micCancelPending || document.visibilityState === 'hidden') {
       state.micStarting = false;
       state.micCancelPending = false;
-      micBtn.disabled = false;
+      micBtn.disabled = Boolean(state.handsFree);
       releaseMicStreamAndRestoreAudio(true);
-      if (handsFree) bus.emit('stt:idle', { handsFree: true, outcome: 'canceled' });
       return false;
     }
 
@@ -656,12 +656,10 @@
       try {
         recorder = new MediaRecorder(stream);
       } catch (err2) {
-        captureHandsFree = false;
         state.micStarting = false;
-        micBtn.disabled = false;
+        micBtn.disabled = Boolean(state.handsFree);
         releaseMicStreamAndRestoreAudio(true);
-        showToast('Failed to initialize recording');
-        if (handsFree) bus.emit('stt:idle', { handsFree: true, outcome: 'failed', reason: 'recorder_init' });
+        if (!silentOnFailure) showToast('Failed to initialize recording');
         return false;
       }
     }
@@ -681,11 +679,7 @@
     stream.getAudioTracks().forEach((track) => {
       track.onended = () => {
         if (state.micState === 'recording' && state.mediaStream === stream) {
-          if (captureHandsFree) {
-            cancelMicRecording({ silent: true });
-          } else {
-            stopMicAndTranscribe(false);
-          }
+          stopMicAndTranscribe(false);
         }
       };
     });
@@ -693,33 +687,27 @@
     state.micStarting = false;
     state.recSeconds = 0;
     state.recStartedAt = Date.now();
-    if (!handsFree) {
-      setRecTimersText('0:00');
-    }
+    setRecTimersText('0:00');
     applyAppMicLock('recording');
 
     clearInterval(state.recInterval);
-    if (!handsFree) {
-      state.recInterval = setInterval(() => {
-        state.recSeconds += 1;
-        setRecTimersText(formatMMSS(state.recSeconds));
-      }, 1000);
-    }
+    state.recInterval = setInterval(() => {
+      state.recSeconds += 1;
+      setRecTimersText(formatMMSS(state.recSeconds));
+    }, 1000);
 
     try {
       recorder.start(250);
     } catch (_) {
-      captureHandsFree = false;
       clearInterval(state.recInterval);
       state.recInterval = null;
       releaseMicStreamAndRestoreAudio(true);
       applyAppMicLock('idle');
-      showToast('Failed to start recording');
-      if (handsFree) bus.emit('stt:idle', { handsFree: true, outcome: 'failed', reason: 'recorder_start' });
+      if (!silentOnFailure) showToast('Failed to start recording');
       return false;
     }
 
-    bus.emit('stt:recording', { handsFree, stream });
+    bus.emit('stt:started', { stream });
     return true;
   }
 
@@ -727,7 +715,6 @@
     if (state.micState !== 'recording') return;
 
     const myToken = ++sttSessionToken;
-    const wasHandsFree = captureHandsFree;
     clearInterval(state.recInterval);
     state.recInterval = null;
 
@@ -737,13 +724,13 @@
     const recorder = state.mediaRecorder;
     const elapsedSec = Math.max(1, Math.round((Date.now() - (state.recStartedAt || Date.now())) / 1000));
 
+    bus.emit('stt:stopping', { autoSend: shouldAutoSend, canceled: false });
     applyAppMicLock('transcribing');
-    bus.emit('stt:transcribing', { handsFree: wasHandsFree, autoSend: shouldAutoSend });
 
     // Synchronously unlock iOS <audio> inside the Send tap before the first await so Auto-TTS works after STT finishes
     const shouldPrimeAutoTts = Boolean(
       shouldAutoSend &&
-      (state.autoTts || state.handsFree) &&
+      state.autoTts &&
       APP.tts &&
       typeof APP.tts.unlockSync === 'function'
     );
@@ -754,7 +741,6 @@
     let readyForAutoSend = false;
     let appendedToInput = false;
     let snapshotBeforeSend = '';
-    let outcome = 'done';
 
     try {
       if (recorder && recorder.state !== 'inactive') {
@@ -791,14 +777,12 @@
       state.recordedChunks = [];
 
       if (!audioBlob || audioBlob.size < 256) {
-        outcome = 'too_short';
         showToast('Recording is too short');
         return;
       }
 
       const endpoint = buildSttEndpoint();
       if (endpoint.error) {
-        outcome = 'error';
         showToast(endpoint.error);
         return;
       }
@@ -809,7 +793,6 @@
 
       const fetchResult = await fetchSttWithRetry(endpoint, audioBlob, ext, sttId, myToken);
       if (!fetchResult || fetchResult.canceled || myToken !== sttSessionToken) {
-        outcome = 'canceled';
         return;
       }
 
@@ -848,7 +831,6 @@
       bus.emit('usage:added');
 
       if (!transcript) {
-        outcome = 'empty';
         showToast('No speech recognized');
         return;
       }
@@ -858,22 +840,20 @@
       if (appendedToInput && shouldAutoSend) {
         snapshotBeforeSend = chatInput.value;
         readyForAutoSend = true;
-        outcome = 'sent';
       }
     } catch (err) {
-      outcome = 'error';
       if (hasDirtyMicResources()) releaseMicStreamAndRestoreAudio(true);
       if (myToken === sttSessionToken) {
         showToast(err && err.message ? err.message : 'Transcription error');
       }
     } finally {
       if (myToken === sttSessionToken) {
-        captureHandsFree = false;
         state.autoSendAfterTranscribe = false;
         if (hasDirtyMicResources()) releaseMicStreamAndRestoreAudio(true);
         applyAppMicLock('idle');
-        if (shouldPrimeAutoTts && !readyForAutoSend && APP.tts && typeof APP.tts.releaseIdleAudio === 'function') {
-          APP.tts.releaseIdleAudio();
+        if (shouldPrimeAutoTts && !readyForAutoSend && APP.tts) {
+          if (typeof APP.tts.clearBgPrime === 'function') APP.tts.clearBgPrime();
+          if (typeof APP.tts.releaseIdleAudio === 'function') APP.tts.releaseIdleAudio();
         }
         if (APP.ui) {
           APP.ui.updateComposerLayout();
@@ -883,7 +863,12 @@
         if (appendedToInput && !readyForAutoSend) {
           scrollComposerToEnd();
         }
-        bus.emit('stt:idle', { handsFree: wasHandsFree, outcome });
+        bus.emit('stt:done', {
+          autoSend: shouldAutoSend,
+          readyForAutoSend,
+          appended: appendedToInput,
+          canceled: false
+        });
       }
     }
 
@@ -900,15 +885,18 @@
           }
           scrollComposerToEnd();
         }
-        if (wasHandsFree) {
-          bus.emit('stt:idle', { handsFree: true, outcome: 'error' });
+      } finally {
+        bus.emit('stt:autosend_end', { started: Boolean(state.generatingMsgId || state.ttsPlayingMsgId) });
+        if (shouldPrimeAutoTts && !state.generatingMsgId && !state.ttsPlayingMsgId && APP.tts) {
+          if (typeof APP.tts.clearBgPrime === 'function') APP.tts.clearBgPrime();
+          if (typeof APP.tts.releaseIdleAudio === 'function') APP.tts.releaseIdleAudio();
         }
       }
     }
   }
 
   micBtn.addEventListener('click', () => {
-    if (state.micStarting || state.micState === 'transcribing') return;
+    if (state.handsFree || state.micStarting || state.micState === 'transcribing') return;
     if (state.micState === 'recording') {
       stopMicAndTranscribe(false);
     } else {
@@ -919,7 +907,7 @@
   if (recStopBtn) {
     recStopBtn.addEventListener('click', (e) => {
       e.stopPropagation();
-      if (state.micState !== 'recording') return;
+      if (state.handsFree || state.micState !== 'recording') return;
       try { if (navigator.vibrate) navigator.vibrate(10); } catch (_) {}
       stopMicAndTranscribe(false);
     });
@@ -928,7 +916,7 @@
   if (recSendBtn) {
     recSendBtn.addEventListener('click', (e) => {
       e.stopPropagation();
-      if (state.micState !== 'recording') return;
+      if (state.handsFree || state.micState !== 'recording') return;
       try { if (navigator.vibrate) navigator.vibrate(10); } catch (_) {}
       stopMicAndTranscribe(true);
     });
@@ -943,7 +931,7 @@
     let cancelSuppressClickUntil = 0;
 
     micCancelPill.addEventListener('pointerdown', (e) => {
-      if (state.micState !== 'recording' && state.micState !== 'transcribing') return;
+      if (state.handsFree || (state.micState !== 'recording' && state.micState !== 'transcribing')) return;
       if (e.pointerType === 'mouse' && e.button !== 0) return;
       cancelPtrId = e.pointerId;
       cancelStartX = e.clientX;
@@ -983,6 +971,7 @@
 
     micCancelPill.addEventListener('click', (e) => {
       e.stopPropagation();
+      if (state.handsFree) return;
       if (Date.now() < cancelSuppressClickUntil) {
         e.preventDefault();
         return;
@@ -998,7 +987,8 @@
     abortOnBackground: abortMicOnBackground,
     releaseStreams: releaseMicStreamAndRestoreAudio,
     hasActiveStreams: () => activeMicStreams.size > 0,
-    isHandsFreeCapture: () => captureHandsFree,
+    getActiveStream: () => state.mediaStream,
     applyMicLock: applyAppMicLock
   };
 })(window.APP = window.APP || {});
+/* hands-free */
