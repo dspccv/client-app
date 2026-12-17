@@ -198,7 +198,18 @@
     );
   }
 
-  function releaseMicStreamAndRestoreAudio(restorePlaybackSession = true) {
+  function shouldKeepAudioWarmForAutoTts() {
+    return Boolean(
+      state.autoTts &&
+      (
+        (state.micState === 'transcribing' && state.autoSendAfterTranscribe) ||
+        state.generatingMsgId
+      )
+    );
+  }
+
+  function releaseMicStreamAndRestoreAudio(restorePlaybackSession = true, opts = null) {
+    const preserveRecorderCallbacks = Boolean(opts && opts.preserveRecorderCallbacks);
     const hadRecorder = Boolean(state.mediaRecorder);
     const hadStreams = Boolean(state.mediaStream || activeMicStreams.size > 0);
     const hadDirtySession = Boolean(state.micSessionDirty);
@@ -215,11 +226,13 @@
     if (state.mediaRecorder) {
       const rec = state.mediaRecorder;
       state.mediaRecorder = null;
-      try { rec.ondataavailable = null; } catch (_) {}
-      try { rec.onstop = null; } catch (_) {}
-      try { rec.onerror = null; } catch (_) {}
+      if (!preserveRecorderCallbacks) {
+        try { rec.ondataavailable = null; } catch (_) {}
+        try { rec.onstop = null; } catch (_) {}
+        try { rec.onerror = null; } catch (_) {}
+      }
       try {
-        if (rec.state && rec.state !== 'inactive') {
+        if (rec.state && rec.state !== 'inactive' && (!preserveRecorderCallbacks || rec.state === 'recording')) {
           rec.stop();
         }
       } catch (_) {}
@@ -241,18 +254,21 @@
 
     if (restorePlaybackSession) {
       const isTtsActivelyPlaying = Boolean(state.ttsPlayingMsgId && !state.ttsPaused);
-      const keepWarmForAutoTts = Boolean(state.micState === 'transcribing' && state.autoSendAfterTranscribe && state.autoTts);
+      const keepWarmForAutoTts = shouldKeepAudioWarmForAutoTts();
       // If hardware mic never actually opened (e.g. permission denied) or app is hidden, settle session directly
       if ((!hadStreams && !hadRecorder) || document.visibilityState === 'hidden') {
         if (!isTtsActivelyPlaying) {
           setAudioSessionType(keepWarmForAutoTts ? 'playback' : 'ambient');
+          if (keepWarmForAutoTts && APP.tts && typeof APP.tts.ensureKeepalive === 'function') {
+            APP.tts.ensureKeepalive();
+          }
         }
         return;
       }
 
       // Two-step iOS WebKit audioSession reset after stopping real mic tracks:
       // 1) stay in 'auto' briefly while CoreAudio tears down the hardware input node (drops orange mic dot)
-      // 2) transition to 'playback' if record-to-send Auto-TTS is waiting, otherwise return to 'ambient'
+      // 2) transition to 'playback' (+ keepalive) if record-to-send Auto-TTS is waiting, otherwise return to 'ambient'
       setAudioSessionType('auto');
       state.audioSessionRestoreTimer = setTimeout(() => {
         state.audioSessionRestoreTimer = null;
@@ -263,8 +279,11 @@
           !state.mediaStream &&
           (!state.ttsPlayingMsgId || state.ttsPaused)
         ) {
-          const stillWarmForAutoTts = Boolean(state.micState === 'transcribing' && state.autoSendAfterTranscribe && state.autoTts);
+          const stillWarmForAutoTts = shouldKeepAudioWarmForAutoTts();
           setAudioSessionType(stillWarmForAutoTts ? 'playback' : 'ambient');
+          if (stillWarmForAutoTts && APP.tts && typeof APP.tts.ensureKeepalive === 'function') {
+            APP.tts.ensureKeepalive();
+          }
         }
       }, 200);
     }
@@ -297,8 +316,9 @@
     state.recordedChunks = [];
     releaseMicStreamAndRestoreAudio(true);
     applyAppMicLock('idle');
-    if (APP.tts && typeof APP.tts.releaseIdleAudio === 'function') {
-      APP.tts.releaseIdleAudio();
+    if (APP.tts) {
+      if (typeof APP.tts.clearBgPrime === 'function') APP.tts.clearBgPrime();
+      if (typeof APP.tts.releaseIdleAudio === 'function') APP.tts.releaseIdleAudio();
     }
 
     if (APP.ui) {
@@ -324,6 +344,9 @@
       state.autoSendAfterTranscribe = false;
       state.recordedChunks = [];
       releaseMicStreamAndRestoreAudio(false);
+      if (APP.tts && typeof APP.tts.clearBgPrime === 'function') {
+        APP.tts.clearBgPrime();
+      }
       if (!state.ttsPlayingMsgId || state.ttsPaused) {
         setAudioSessionType('ambient');
       }
@@ -334,18 +357,28 @@
         APP.ui.updateScrollBottomBtn();
       }
     } else if (hasDirtyMicResources()) {
-      releaseMicStreamAndRestoreAudio(false);
+      const keepWarm = shouldKeepAudioWarmForAutoTts();
+      releaseMicStreamAndRestoreAudio(false, {
+        preserveRecorderCallbacks: state.micState === 'transcribing'
+      });
       if (!state.ttsPlayingMsgId || state.ttsPaused) {
-        const keepWarm = Boolean(state.micState === 'transcribing' && state.autoSendAfterTranscribe && state.autoTts);
         setAudioSessionType(keepWarm ? 'playback' : 'ambient');
+        if (keepWarm && APP.tts && typeof APP.tts.ensureKeepalive === 'function') {
+          APP.tts.ensureKeepalive();
+        }
       }
     } else if (state.audioSessionRestoreTimer) {
       clearTimeout(state.audioSessionRestoreTimer);
       state.audioSessionRestoreTimer = null;
+      const keepWarm = shouldKeepAudioWarmForAutoTts();
       if (!state.ttsPlayingMsgId || state.ttsPaused) {
-        const keepWarm = Boolean(state.micState === 'transcribing' && state.autoSendAfterTranscribe && state.autoTts);
         setAudioSessionType(keepWarm ? 'playback' : 'ambient');
+        if (keepWarm && APP.tts && typeof APP.tts.ensureKeepalive === 'function') {
+          APP.tts.ensureKeepalive();
+        }
       }
+    } else if (shouldKeepAudioWarmForAutoTts() && APP.tts && typeof APP.tts.ensureKeepalive === 'function') {
+      APP.tts.ensureKeepalive();
     }
   }
 
@@ -785,8 +818,9 @@
         state.autoSendAfterTranscribe = false;
         if (hasDirtyMicResources()) releaseMicStreamAndRestoreAudio(true);
         applyAppMicLock('idle');
-        if (shouldPrimeAutoTts && !readyForAutoSend && APP.tts && typeof APP.tts.releaseIdleAudio === 'function') {
-          APP.tts.releaseIdleAudio();
+        if (shouldPrimeAutoTts && !readyForAutoSend && APP.tts) {
+          if (typeof APP.tts.clearBgPrime === 'function') APP.tts.clearBgPrime();
+          if (typeof APP.tts.releaseIdleAudio === 'function') APP.tts.releaseIdleAudio();
         }
         if (APP.ui) {
           APP.ui.updateComposerLayout();
@@ -811,6 +845,11 @@
             APP.ui.syncSendButton();
           }
           scrollComposerToEnd();
+        }
+      } finally {
+        if (shouldPrimeAutoTts && !state.generatingMsgId && !state.ttsPlayingMsgId && APP.tts) {
+          if (typeof APP.tts.clearBgPrime === 'function') APP.tts.clearBgPrime();
+          if (typeof APP.tts.releaseIdleAudio === 'function') APP.tts.releaseIdleAudio();
         }
       }
     }

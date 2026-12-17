@@ -462,7 +462,7 @@
       flushPendingPersistence();
       APP.stt.abortOnBackground();
       if (APP.tts && APP.tts.releaseIdleAudio) {
-        APP.tts.releaseIdleAudio();
+        APP.tts.releaseIdleAudio({ background: true });
       }
       if (APP.feed && typeof APP.feed.unloadMediaForBackground === 'function') {
         APP.feed.unloadMediaForBackground();
@@ -482,7 +482,7 @@
       }
       // Reconciles iOS background audio interruptions without touching AVAudioSession when already idle/'ambient'
       if (APP.tts && APP.tts.releaseIdleAudio) {
-        APP.tts.releaseIdleAudio();
+        APP.tts.releaseIdleAudio({ background: false });
       }
       if (APP.feed && typeof APP.feed.rehydrateVisibleMedia === 'function') {
         APP.feed.rehydrateVisibleMedia();
