@@ -84,7 +84,7 @@
   let vadLiveVoiceActive = false;
   let vadLiveSnrDb = 0;
 
-  // Scrolling live dBFS history so bars, noise floor & dashed cutoff share one exact auto-ranging scale
+  // Scrolling live dBFS history (bars, thin floor baseline & dashed cutoff share one auto-ranging scale)
   const vadWaveHistory = new Array(WAVE_BAR_COUNT);
   function resetWaveHistory() {
     for (let i = 0; i < WAVE_BAR_COUNT; i++) {
@@ -100,49 +100,100 @@
   let neonColorReqId = 0;
   let currentAiNeon = DEFAULT_AI_NEON;
 
-  // Retina Canvas HUD state (draws ring, thinking-physics spinner, unboxed voice wave & status text cleanly)
+  // Retina Canvas HUD & continuous fluid ring transition state (zero abrupt color snaps)
   let hudCanvas = null;
   let hudCtx = null;
   let hudRafId = null;
   let hudLastCssSize = 0;
   let hudLastDpr = 0;
+  let hudLastFrameMs = 0;
+
+  const ringAnim = {
+    whiteAlpha: 0,    // 0 = unified slate track, 1 = glowing white
+    whiteSpan: 1,     // 0..1 angular coverage of the white arc (wipes away right-to-left / CCW)
+    runnerAlpha: 0,   // 0..1 visibility of the thinking-physics runner arc
+    runnerTime: 0,    // continuous clock for runner arc (starts cleanly at 12 o'clock when runner emerges)
+    aiAlpha: 0        // 0..1 neon AI color bloom during speaking
+  };
+
+  function resetRingAnimForEnter() {
+    ringAnim.whiteAlpha = 0;
+    ringAnim.whiteSpan = 1;
+    ringAnim.runnerAlpha = 0;
+    ringAnim.runnerTime = 0;
+    ringAnim.aiAlpha = 0;
+    hudLastFrameMs = 0;
+  }
 
   /* =========================================================================
      SELF-CONTAINED HUD STYLES & RETINA CANVAS SETUP
+     Moves backdrop-filter blur onto ::before (z-index: 0) and isolates canvas
+     on its own GPU layer (z-index: 2) so iOS WebKit never blurs the HUD/wave.
      ========================================================================= */
   function injectDynamicHudStyles() {
-    if (document.getElementById('hfDynamicHudStyles')) return;
-    const style = document.createElement('style');
-    style.id = 'hfDynamicHudStyles';
+    let style = document.getElementById('hfDynamicHudStyles');
+    if (!style) {
+      style = document.createElement('style');
+      style.id = 'hfDynamicHudStyles';
+      document.head.appendChild(style);
+    }
     style.textContent = `
-      #handsFreeOverlay .hf-ring-svg,
-      #handsFreeOverlay .hf-ring-center {
+      #handsFreeOverlay {
+        background: transparent !important;
+        backdrop-filter: none !important;
+        -webkit-backdrop-filter: none !important;
+        isolation: isolate !important;
+      }
+      #handsFreeOverlay::before {
+        content: "";
+        position: absolute;
+        inset: 0;
+        z-index: 0;
+        background: rgba(5, 5, 9, 0.78);
+        backdrop-filter: blur(8px);
+        -webkit-backdrop-filter: blur(8px);
+        pointer-events: none;
+      }
+      #handsFreeOverlay > :not(#handsFreeRingBtn),
+      #handsFreeOverlay #handsFreeRingBtn > :not(#hfRingCanvas) {
         display: none !important;
+        visibility: hidden !important;
+        opacity: 0 !important;
+        pointer-events: none !important;
       }
       #handsFreeOverlay #handsFreeRingBtn {
         position: relative !important;
+        z-index: 2 !important;
+        isolation: isolate !important;
         display: flex !important;
         align-items: center !important;
         justify-content: center !important;
         overflow: visible !important;
         background: transparent !important;
+        box-shadow: none !important;
+        backdrop-filter: none !important;
+        -webkit-backdrop-filter: none !important;
         opacity: 1 !important;
         pointer-events: auto !important;
-        transform: scale(1) !important;
+        transform: translate3d(0, 0, 0) scale(1) !important;
+        -webkit-transform: translate3d(0, 0, 0) scale(1) !important;
         transition: transform 0.14s ease !important;
       }
       #handsFreeOverlay #handsFreeRingBtn:active {
-        transform: scale(0.965) !important;
+        transform: translate3d(0, 0, 0) scale(0.965) !important;
+        -webkit-transform: translate3d(0, 0, 0) scale(0.965) !important;
       }
       #handsFreeOverlay #hfRingCanvas {
         position: absolute;
-        left: -26px;
-        top: -26px;
-        width: calc(100% + 52px);
-        height: calc(100% + 52px);
+        left: -28px;
+        top: -28px;
+        width: calc(100% + 56px);
+        height: calc(100% + 56px);
         pointer-events: none;
-        display: block;
-        z-index: 1;
+        display: block !important;
+        z-index: 2 !important;
+        transform: translate3d(0, 0, 0);
+        -webkit-transform: translate3d(0, 0, 0);
       }
       body.hands-free-active.hf-send-allowed #btn-send {
         pointer-events: auto !important;
@@ -160,7 +211,6 @@
         pointer-events: none !important;
       }
     `;
-    document.head.appendChild(style);
   }
 
   function ensureHudCanvas() {
@@ -182,6 +232,12 @@
   function easeInOutCubic(x) {
     const t = Math.max(0, Math.min(1, x));
     return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
+  }
+
+  function approach(cur, target, maxStep) {
+    if (cur < target) return Math.min(target, cur + maxStep);
+    if (cur > target) return Math.max(target, cur - maxStep);
+    return target;
   }
 
   function getActiveCutoffDb() {
@@ -218,14 +274,11 @@
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillStyle = color;
-    ctx.shadowColor = 'rgba(0, 0, 0, 0.85)';
-    ctx.shadowBlur = 12;
-    ctx.shadowOffsetX = 0;
-    ctx.shadowOffsetY = 2;
     ctx.fillText(text, cx, cy);
-    ctx.shadowColor = 'transparent';
-    ctx.shadowBlur = 0;
-    ctx.shadowOffsetY = 0;
+  }
+
+  function isSpinnerPhase(p) {
+    return p === 'transcribing' || p === 'thinking' || p === 'generating';
   }
 
   function renderHudCanvasFrame(nowMs) {
@@ -235,7 +288,10 @@
     const btnSize = Math.round(ringBtnEl.clientWidth || 240);
     if (btnSize < 40) return;
 
-    const bleed = 26;
+    const dt = hudLastFrameMs > 0 ? Math.min(0.06, Math.max(0.001, (nowMs - hudLastFrameMs) * 0.001)) : 0.016;
+    hudLastFrameMs = nowMs;
+
+    const bleed = 28;
     const cssSize = btnSize + bleed * 2;
     const dpr = Math.min(3, window.devicePixelRatio || 1);
 
@@ -268,94 +324,128 @@
     }
 
     // ---------------------------------------------------------------------
-    // 1. OUTER DONUT RING / THINKING-PHYSICS RUNNER SPINNER
+    // 0. FLUID CONTINUOUS RING TRANSITION ENGINE (ZERO ABRUPT COLOR JUMPS)
+    // ---------------------------------------------------------------------
+    const wantsSpinner = isSpinnerPhase(phase);
+    const wantsWhite = phase === 'starting' || phase === 'listening' || phase === 'countdown';
+    const wantsAi = phase === 'speaking';
+
+    if (phase === 'starting') {
+      // Smoothly ignite from the unified base ring color into bright white (no sudden flash!)
+      ringAnim.whiteSpan = approach(ringAnim.whiteSpan, 1, dt * 3.8);
+      ringAnim.whiteAlpha = approach(ringAnim.whiteAlpha, 0.72, dt * 1.9);
+      ringAnim.runnerAlpha = approach(ringAnim.runnerAlpha, 0, dt * 4.2);
+      ringAnim.aiAlpha = approach(ringAnim.aiAlpha, 0, dt * 3.4);
+    } else if (phase === 'listening') {
+      // Full glowing white; if returning from countdown, white arc smoothly refills back to 360 deg
+      ringAnim.whiteSpan = approach(ringAnim.whiteSpan, 1, dt * 4.2);
+      ringAnim.whiteAlpha = approach(ringAnim.whiteAlpha, 1, dt * 2.5);
+      ringAnim.runnerAlpha = approach(ringAnim.runnerAlpha, 0, dt * 4.5);
+      ringAnim.aiAlpha = approach(ringAnim.aiAlpha, 0, dt * 3.8);
+    } else if (phase === 'countdown') {
+      // White arc retracts smoothly counter-clockwise, revealing the unified base ring beneath
+      ringAnim.whiteSpan = Math.max(0, Math.min(1, 1 - countdownFrac));
+      ringAnim.whiteAlpha = approach(ringAnim.whiteAlpha, 1, dt * 4.0);
+      ringAnim.runnerAlpha = approach(ringAnim.runnerAlpha, 0, dt * 5.0);
+      ringAnim.aiAlpha = approach(ringAnim.aiAlpha, 0, dt * 4.0);
+    } else if (wantsSpinner) {
+      // First wipe away any remaining white arc cleanly (directional sweep ~0.34s),
+      // then let the runner smoothly emerge right behind the retreating edge!
+      if (ringAnim.whiteAlpha > 0.01 && ringAnim.whiteSpan > 0.002) {
+        ringAnim.whiteSpan = approach(ringAnim.whiteSpan, 0, dt * 2.95);
+        if (ringAnim.whiteSpan <= 0.002) {
+          ringAnim.whiteAlpha = 0;
+        }
+      } else {
+        ringAnim.whiteAlpha = 0;
+        ringAnim.whiteSpan = 0;
+      }
+
+      if (ringAnim.whiteSpan <= 0.28) {
+        if (ringAnim.runnerAlpha <= 0.005) {
+          ringAnim.runnerTime = 0; // Start runner fresh from 12 o'clock right behind the wipe
+        }
+        ringAnim.runnerAlpha = approach(ringAnim.runnerAlpha, 1, dt * 3.8);
+      } else {
+        ringAnim.runnerAlpha = approach(ringAnim.runnerAlpha, 0, dt * 5.0);
+      }
+      ringAnim.aiAlpha = approach(ringAnim.aiAlpha, 0, dt * 3.6);
+    } else if (wantsAi) {
+      // Runner fades out cleanly while ring blooms smoothly into pulsing neon AI color
+      ringAnim.whiteAlpha = approach(ringAnim.whiteAlpha, 0, dt * 4.0);
+      if (ringAnim.whiteAlpha <= 0.01) ringAnim.whiteSpan = 1;
+      ringAnim.runnerAlpha = approach(ringAnim.runnerAlpha, 0, dt * 3.8);
+      ringAnim.aiAlpha = approach(ringAnim.aiAlpha, 1, dt * 2.6);
+    } else {
+      // idle ('Tap to start'): settle gently back to unified resting base ring
+      ringAnim.whiteAlpha = approach(ringAnim.whiteAlpha, 0, dt * 2.8);
+      if (ringAnim.whiteAlpha <= 0.01) ringAnim.whiteSpan = 1;
+      ringAnim.runnerAlpha = approach(ringAnim.runnerAlpha, 0, dt * 3.5);
+      ringAnim.aiAlpha = approach(ringAnim.aiAlpha, 0, dt * 2.8);
+    }
+
+    if (ringAnim.runnerAlpha > 0.005) {
+      ringAnim.runnerTime += dt;
+    }
+
+    // ---------------------------------------------------------------------
+    // 1. LAYERED RING RENDERING ON ONE UNIFIED BASE TRACK COLOR
     // ---------------------------------------------------------------------
     ctx.save();
-    if (phase === 'idle') {
-      ctx.beginPath();
-      ctx.arc(cx, cy, R, 0, Math.PI * 2);
-      ctx.strokeStyle = 'rgba(156, 162, 180, 0.62)';
-      ctx.lineWidth = ringThickness;
-      ctx.stroke();
-    } else if (phase === 'listening') {
-      const breath = 0.5 + 0.5 * Math.sin(tSec * 3.1);
-      const voiceBoost = vadLiveVoiceActive ? Math.min(1, Math.max(0.32, (vadLiveSnrDb - 3) / 16)) : 0;
 
-      ctx.beginPath();
-      ctx.arc(cx, cy, R, 0, Math.PI * 2);
-      ctx.strokeStyle = `rgba(255, 255, 255, ${(0.11 + breath * 0.08 + voiceBoost * 0.14).toFixed(3)})`;
-      ctx.lineWidth = ringThickness + 16 + voiceBoost * 8;
-      ctx.stroke();
+    // Layer A: Unified resting track (exact same calm cool-slate color across idle, countdown reveal & spinner)
+    ctx.beginPath();
+    ctx.arc(cx, cy, R, 0, Math.PI * 2);
+    ctx.strokeStyle = 'rgba(154, 162, 182, 0.34)';
+    ctx.lineWidth = ringThickness;
+    ctx.stroke();
 
-      ctx.beginPath();
-      ctx.arc(cx, cy, R, 0, Math.PI * 2);
-      ctx.strokeStyle = `rgba(255, 255, 255, ${(0.21 + breath * 0.11 + voiceBoost * 0.16).toFixed(3)})`;
-      ctx.lineWidth = ringThickness + 7 + voiceBoost * 4;
-      ctx.stroke();
+    // Layer B: White glowing arc (full 360 on listening/starting; directional CCW retract on countdown & wipe-to-runner)
+    if (ringAnim.whiteAlpha > 0.005 && ringAnim.whiteSpan > 0.004) {
+      const wa = easeInOutCubic(ringAnim.whiteAlpha);
+      const span = Math.max(0, Math.min(1, ringAnim.whiteSpan));
+      const startA = -Math.PI * 0.5;
+      const endA = startA + Math.PI * 2 * span;
+      const isFull = span >= 0.997;
 
+      const breath = phase === 'listening' ? (0.5 + 0.5 * Math.sin(tSec * 3.1)) : 0.35;
+      const voiceBoost = (phase === 'listening' && vadLiveVoiceActive)
+        ? Math.min(1, Math.max(0.32, (vadLiveSnrDb - 3) / 16))
+        : 0;
+
+      // Soft outer white neon glow
       ctx.beginPath();
-      ctx.arc(cx, cy, R, 0, Math.PI * 2);
-      ctx.strokeStyle = '#ffffff';
-      ctx.lineWidth = ringThickness + voiceBoost * 2.2;
-      ctx.stroke();
-    } else if (phase === 'countdown') {
-      ctx.beginPath();
-      ctx.arc(cx, cy, R, 0, Math.PI * 2);
-      ctx.strokeStyle = 'rgba(255, 255, 255, 0.14)';
-      ctx.lineWidth = ringThickness + 11;
+      if (isFull) ctx.arc(cx, cy, R, 0, Math.PI * 2);
+      else ctx.arc(cx, cy, R, startA, endA, false);
+      ctx.strokeStyle = `rgba(255, 255, 255, ${(wa * (0.11 + breath * 0.07 + voiceBoost * 0.13)).toFixed(3)})`;
+      ctx.lineWidth = ringThickness + 16 + voiceBoost * 7;
+      ctx.lineCap = isFull ? 'butt' : 'round';
       ctx.stroke();
 
       ctx.beginPath();
-      ctx.arc(cx, cy, R, 0, Math.PI * 2);
-      ctx.strokeStyle = '#ffffff';
-      ctx.lineWidth = ringThickness;
+      if (isFull) ctx.arc(cx, cy, R, 0, Math.PI * 2);
+      else ctx.arc(cx, cy, R, startA, endA, false);
+      ctx.strokeStyle = `rgba(255, 255, 255, ${(wa * (0.20 + breath * 0.10 + voiceBoost * 0.15)).toFixed(3)})`;
+      ctx.lineWidth = ringThickness + 7 + voiceBoost * 3.5;
+      ctx.lineCap = isFull ? 'butt' : 'round';
       ctx.stroke();
 
-      // Counter-clockwise gray sweep starting at 12 o'clock
-      if (countdownFrac > 0.002) {
-        const startA = -Math.PI * 0.5;
-        const endA = startA - Math.PI * 2 * countdownFrac;
-        ctx.beginPath();
-        ctx.arc(cx, cy, R, startA, endA, true);
-        ctx.strokeStyle = '#6c7284';
-        ctx.lineWidth = ringThickness + 2.4;
-        ctx.lineCap = 'butt';
-        ctx.stroke();
-      }
-    } else if (phase === 'speaking') {
-      // Pure pulsing neon AI color ring — no text, no wave
-      const { r, g, b } = currentAiNeon || DEFAULT_AI_NEON;
-      const pulse = 0.5 + 0.5 * Math.sin(tSec * 3.4);
-
+      // Core white arc
       ctx.beginPath();
-      ctx.arc(cx, cy, R, 0, Math.PI * 2);
-      ctx.strokeStyle = `rgba(${r}, ${g}, ${b}, ${(0.14 + pulse * 0.16).toFixed(3)})`;
-      ctx.lineWidth = ringThickness + 20 + pulse * 7;
+      if (isFull) ctx.arc(cx, cy, R, 0, Math.PI * 2);
+      else ctx.arc(cx, cy, R, startA, endA, false);
+      ctx.strokeStyle = `rgba(255, 255, 255, ${wa.toFixed(3)})`;
+      ctx.lineWidth = ringThickness + voiceBoost * 2.0;
+      ctx.lineCap = isFull ? 'butt' : 'round';
       ctx.stroke();
+    }
 
-      ctx.beginPath();
-      ctx.arc(cx, cy, R, 0, Math.PI * 2);
-      ctx.strokeStyle = `rgba(${r}, ${g}, ${b}, ${(0.28 + pulse * 0.18).toFixed(3)})`;
-      ctx.lineWidth = ringThickness + 9 + pulse * 3.5;
-      ctx.stroke();
-
-      ctx.beginPath();
-      ctx.arc(cx, cy, R, 0, Math.PI * 2);
-      ctx.strokeStyle = `rgb(${r}, ${g}, ${b})`;
-      ctx.lineWidth = ringThickness + pulse * 2.0;
-      ctx.stroke();
-    } else {
-      // starting | transcribing | thinking | generating -> exact chat thinking-ring-spinner physics
-      // Subtle translucent full track
-      ctx.beginPath();
-      ctx.arc(cx, cy, R, 0, Math.PI * 2);
-      ctx.strokeStyle = 'rgba(212, 215, 222, 0.20)';
-      ctx.lineWidth = ringThickness;
-      ctx.stroke();
-
-      // Combined linear orbit (1.15s) + eased stretch-and-whip arc slide (1.55s)
-      const rotAngle = ((tSec % SPINNER_ROT_PERIOD) / SPINNER_ROT_PERIOD) * Math.PI * 2;
-      const slideU = (tSec % SPINNER_SLIDE_PERIOD) / SPINNER_SLIDE_PERIOD;
+    // Layer C: Thinking-physics runner arc (linear 1.15s orbit + 1.55s eased stretch-and-whip slide)
+    if (ringAnim.runnerAlpha > 0.005) {
+      const ra = easeInOutCubic(ringAnim.runnerAlpha);
+      const rt = ringAnim.runnerTime;
+      const rotAngle = ((rt % SPINNER_ROT_PERIOD) / SPINNER_ROT_PERIOD) * Math.PI * 2;
+      const slideU = (rt % SPINNER_SLIDE_PERIOD) / SPINNER_SLIDE_PERIOD;
       let arcLenFrac;
       let arcOffFrac;
       if (slideU < 0.5) {
@@ -371,31 +461,53 @@
       const arcStart = -Math.PI * 0.5 + rotAngle + arcOffFrac * Math.PI * 2;
       const arcEnd = arcStart + arcLenFrac * Math.PI * 2;
 
-      // Soft luminous runner halo
       ctx.beginPath();
       ctx.arc(cx, cy, R, arcStart, arcEnd);
-      ctx.strokeStyle = 'rgba(224, 228, 240, 0.16)';
+      ctx.strokeStyle = `rgba(232, 236, 248, ${(ra * 0.17).toFixed(3)})`;
       ctx.lineWidth = ringThickness + 9;
       ctx.lineCap = 'round';
       ctx.stroke();
 
-      // Core runner arc
       ctx.beginPath();
       ctx.arc(cx, cy, R, arcStart, arcEnd);
-      ctx.strokeStyle = 'rgba(226, 230, 240, 0.94)';
+      ctx.strokeStyle = `rgba(236, 240, 250, ${(ra * 0.94).toFixed(3)})`;
       ctx.lineWidth = ringThickness;
       ctx.lineCap = 'round';
+      ctx.stroke();
+    }
+
+    // Layer D: Speaking AI neon pulsing ring (zero text, zero wave)
+    if (ringAnim.aiAlpha > 0.005) {
+      const aa = easeInOutCubic(ringAnim.aiAlpha);
+      const { r, g, b } = currentAiNeon || DEFAULT_AI_NEON;
+      const pulse = 0.5 + 0.5 * Math.sin(tSec * 3.4);
+
+      ctx.beginPath();
+      ctx.arc(cx, cy, R, 0, Math.PI * 2);
+      ctx.strokeStyle = `rgba(${r}, ${g}, ${b}, ${(aa * (0.14 + pulse * 0.16)).toFixed(3)})`;
+      ctx.lineWidth = ringThickness + 20 + pulse * 7;
+      ctx.stroke();
+
+      ctx.beginPath();
+      ctx.arc(cx, cy, R, 0, Math.PI * 2);
+      ctx.strokeStyle = `rgba(${r}, ${g}, ${b}, ${(aa * (0.28 + pulse * 0.18)).toFixed(3)})`;
+      ctx.lineWidth = ringThickness + 9 + pulse * 3.5;
+      ctx.stroke();
+
+      ctx.beginPath();
+      ctx.arc(cx, cy, R, 0, Math.PI * 2);
+      ctx.strokeStyle = `rgba(${r}, ${g}, ${b}, ${aa.toFixed(3)})`;
+      ctx.lineWidth = ringThickness + pulse * 2.0;
       ctx.stroke();
     }
     ctx.restore();
 
     // ---------------------------------------------------------------------
-    // 2. INNER STATUS LABEL & UNBOXED LIVE VOICE WAVE + CUTOFF LINE
+    // 2. INNER STATUS LABEL & NAKED VOICE WAVE (ZERO DARK PLAQUE, ZERO BLUR)
     // ---------------------------------------------------------------------
     const maxTextW = innerR * 1.66;
 
     if (phase === 'speaking') {
-      // Explicitly no status text and no wave while AI is speaking
       return;
     }
 
@@ -404,25 +516,19 @@
       return;
     }
 
-    if (phase === 'starting' || phase === 'transcribing' || phase === 'thinking' || phase === 'generating') {
-      const lbl = getStatusLabelForPhase(phase);
-      drawFittedCenterText(ctx, lbl, cx, cy, maxTextW, 19, '500', 'rgba(240, 243, 252, 0.94)');
+    if (phase === 'starting') {
+      drawFittedCenterText(ctx, 'Listening', cx, cy, maxTextW, 19, '500', 'rgba(240, 244, 252, 0.90)');
+      return;
+    }
+
+    if (wantsSpinner) {
+      drawFittedCenterText(ctx, getStatusLabelForPhase(phase), cx, cy, maxTextW, 19, '500', 'rgba(240, 243, 252, 0.94)');
       return;
     }
 
     // phase === 'listening' || phase === 'countdown'
-    // Upper half: clean status (+ live countdown seconds during countdown)
     const statusY = phase === 'countdown' ? (cy - innerR * 0.34) : (cy - innerR * 0.22);
-    drawFittedCenterText(
-      ctx,
-      phase === 'countdown' ? 'Listening' : 'Listening',
-      cx,
-      statusY,
-      maxTextW,
-      19,
-      '500',
-      'rgba(248, 250, 255, 0.96)'
-    );
+    drawFittedCenterText(ctx, 'Listening', cx, statusY, maxTextW, 19, '500', 'rgba(248, 250, 255, 0.96)');
 
     if (phase === 'countdown' && remCountdownSec > 0.05) {
       drawFittedCenterText(
@@ -433,33 +539,36 @@
         maxTextW,
         14.5,
         '600',
-        'rgba(140, 255, 214, 0.94)'
+        'rgba(125, 255, 207, 0.94)'
       );
     }
 
-    // Lower half: naked, unboxed scrolling voice waveform (zero tinted plaque!)
+    // Pure unboxed scrolling voice wave + crisp dashed cutoff line (ZERO tinted rectangle)
     const plotW = Math.round(innerR * 1.44);
     const plotH = Math.max(30, Math.round(innerR * 0.44));
     const plotX = cx - plotW * 0.5;
     const plotY = cy + Math.round(innerR * 0.06);
     const plotBottom = plotY + plotH;
 
-    // Auto-ranging dB display window anchored to live room noise floor
     const dispMinDb = Math.max(-78, vadNoiseFloorDb - 5);
     const dispMaxDb = Math.max(dispMinDb + 24, vadNoiseFloorDb + 26);
     const dbToPlotNorm = (db) => Math.max(0, Math.min(1, (db - dispMinDb) / (dispMaxDb - dispMinDb)));
 
     const floorNorm = dbToPlotNorm(vadNoiseFloorDb);
     const cutoffNorm = dbToPlotNorm(getActiveCutoffDb());
-    const floorH = Math.max(1, Math.min(plotH, floorNorm * plotH));
+    const floorY = plotBottom - Math.max(1, Math.min(plotH - 2, floorNorm * plotH));
     const cutoffY = plotBottom - Math.max(3, Math.min(plotH - 2, cutoffNorm * plotH));
 
     ctx.save();
-    // Subtle ambient noise-floor wash at the very bottom (no dark card/border!)
-    ctx.fillStyle = 'rgba(160, 170, 196, 0.14)';
-    ctx.fillRect(plotX, plotBottom - floorH, plotW, floorH);
+    // Hairline 1px room noise-floor baseline (no filled box!)
+    ctx.beginPath();
+    ctx.moveTo(plotX, Math.round(floorY) + 0.5);
+    ctx.lineTo(plotX + plotW, Math.round(floorY) + 0.5);
+    ctx.strokeStyle = 'rgba(170, 178, 202, 0.24)';
+    ctx.lineWidth = 1;
+    ctx.stroke();
 
-    // 28 scrolling voice bars (oldest left -> newest right)
+    // 28 crisp scrolling bars (oldest left -> newest right)
     const step = plotW / WAVE_BAR_COUNT;
     const barW = Math.max(2.0, step * 0.56);
     for (let i = 0; i < WAVE_BAR_COUNT; i++) {
@@ -472,20 +581,20 @@
       if (sample.active) {
         ctx.fillStyle = phase === 'countdown' ? '#7dffcf' : '#ffffff';
       } else {
-        ctx.fillStyle = 'rgba(176, 184, 208, 0.52)';
+        ctx.fillStyle = 'rgba(176, 184, 208, 0.54)';
       }
       drawRoundedRectPath(ctx, bx, by, barW, h, barW * 0.5);
       ctx.fill();
     }
 
-    // Crisp dashed cutoff threshold line showing exact noise/voice split
+    // Crisp dashed cutoff threshold line (crossing this line = voice detected / countdown canceled)
     ctx.beginPath();
     ctx.setLineDash([4, 3]);
     ctx.moveTo(plotX, Math.round(cutoffY) + 0.5);
     ctx.lineTo(plotX + plotW, Math.round(cutoffY) + 0.5);
     ctx.strokeStyle = phase === 'countdown'
-      ? 'rgba(125, 255, 207, 0.90)'
-      : 'rgba(255, 210, 110, 0.90)';
+      ? 'rgba(125, 255, 207, 0.92)'
+      : 'rgba(255, 210, 110, 0.92)';
     ctx.lineWidth = 1.4;
     ctx.stroke();
     ctx.setLineDash([]);
@@ -511,6 +620,7 @@
       cancelAnimationFrame(hudRafId);
       hudRafId = null;
     }
+    hudLastFrameMs = 0;
     if (hudCtx && hudCanvas) {
       hudCtx.setTransform(1, 0, 0, 1, 0, 0);
       hudCtx.clearRect(0, 0, hudCanvas.width, hudCanvas.height);
@@ -519,8 +629,6 @@
 
   /* =========================================================================
      DOMINANT THEMATIC NEON COLOR EXTRACTOR (PILL BACKGROUND IMAGE)
-     Downscales to 64x20 matching pill aspect, trims near-black/white/gray,
-     clusters HSL hues with saturation/mid-lightness weighting, boosts to neon.
      ========================================================================= */
   function rgbToHsl(r255, g255, b255) {
     const r = r255 / 255;
@@ -851,14 +959,11 @@
     if (overlayEl) {
       overlayEl.setAttribute('data-hf-phase', nextPhase);
     }
-    const label = getStatusLabelForPhase(nextPhase);
-    if (statusTextEl) {
-      statusTextEl.textContent = label;
-    }
-    if (subTextEl) {
-      subTextEl.textContent = '';
-    }
+    // Keep legacy DOM text empty so nothing can ever ghost over the canvas HUD
+    if (statusTextEl) statusTextEl.textContent = '';
+    if (subTextEl) subTextEl.textContent = '';
     if (ringBtnEl) {
+      const label = getStatusLabelForPhase(nextPhase);
       ringBtnEl.setAttribute('aria-label', label || 'Hands Free speaking');
     }
     if (nextPhase !== 'countdown') {
@@ -952,6 +1057,8 @@
 
   function commitAutoSendFromCountdown() {
     if (!state.handsFree || state.micState !== 'recording') return;
+    ringAnim.whiteSpan = 0;
+    ringAnim.whiteAlpha = 0;
     stopVad(false);
     stopCountdownVisuals();
     clearIdleTimer();
@@ -1303,6 +1410,10 @@
       }
     }
     startingSinceTs = Date.now();
+    // Ensure white ignition always starts cleanly from full 360-degree span at low alpha
+    if (ringAnim.whiteAlpha <= 0.05) {
+      ringAnim.whiteSpan = 1;
+    }
     setPhase('starting');
 
     if (state.ttsPlayingMsgId && APP.tts && typeof APP.tts.stop === 'function') {
@@ -1448,6 +1559,7 @@
     state.handsFree = true;
     pendingResumeMicOnForeground = false;
     pendingAutoSendTransition = false;
+    resetRingAnimForEnter();
 
     ensureHudCanvas();
     document.body.classList.add('hands-free-active');
@@ -1470,15 +1582,16 @@
       APP.ui.updateScrollBottomBtn();
     }
 
-    startHudLoop();
-
     if (state.ttsPlayingMsgId && !state.ttsPaused && APP.tts && typeof APP.tts.isSpeakingRealAudio === 'function' && APP.tts.isSpeakingRealAudio()) {
       setPhase('speaking');
     } else if (state.generatingMsgId) {
+      ringAnim.whiteSpan = 0;
       setPhase('thinking');
     } else {
       startHandsFreeMic({ fromUserGesture: true, skipUnlock: true, silentOnFailure: false });
     }
+
+    startHudLoop();
   }
 
   function exitHandsFree() {
