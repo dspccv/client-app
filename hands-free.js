@@ -27,9 +27,16 @@
   const VAD_SPEECH_MIN_DB = -58;
   const VAD_CONTINUE_MIN_DB = -61;
   const VAD_RESUME_MIN_DB = -59;
-  const WAVE_DB_MIN = -74;
-  const WAVE_DB_MAX = -20;
-  const WAVE_BAR_COUNT = 26;
+  const WAVE_BAR_COUNT = 28;
+
+  // Exact physics constants from .thinking-ring-spinner in index.html (r=8.5, C=53.407)
+  const SPINNER_ROT_PERIOD = 1.15;
+  const SPINNER_SLIDE_PERIOD = 1.55;
+  const SPINNER_C = 2 * Math.PI * 8.5;
+  const SPINNER_ARC_MIN = 9 / SPINNER_C;
+  const SPINNER_ARC_MAX = 29 / SPINNER_C;
+  const SPINNER_MID_OFFSET = 14 / SPINNER_C;
+  const SPINNER_END_OFFSET = 53.4 / SPINNER_C;
 
   const DEFAULT_AI_NEON = Object.freeze({
     r: 92,
@@ -76,17 +83,15 @@
   let vadRunning = false;
   let vadLiveVoiceActive = false;
   let vadLiveSnrDb = 0;
-  let vadLastDb = WAVE_DB_MIN;
 
-  // Scrolling live voice waveform buffer for the HUD visualizer
+  // Scrolling live dBFS history so bars, noise floor & dashed cutoff share one exact auto-ranging scale
   const vadWaveHistory = new Array(WAVE_BAR_COUNT);
   function resetWaveHistory() {
     for (let i = 0; i < WAVE_BAR_COUNT; i++) {
-      vadWaveHistory[i] = { norm: 0, active: false };
+      vadWaveHistory[i] = { db: -80, active: false };
     }
     vadLiveVoiceActive = false;
     vadLiveSnrDb = 0;
-    vadLastDb = WAVE_DB_MIN;
   }
   resetWaveHistory();
 
@@ -95,24 +100,23 @@
   let neonColorReqId = 0;
   let currentAiNeon = DEFAULT_AI_NEON;
 
-  // Retina Canvas HUD state (completely bypasses iOS Safari SVG filter/transform repaint bugs)
+  // Retina Canvas HUD state (draws ring, thinking-physics spinner, unboxed voice wave & status text cleanly)
   let hudCanvas = null;
   let hudCtx = null;
   let hudRafId = null;
   let hudLastCssSize = 0;
   let hudLastDpr = 0;
-  let hudSubTextCache = '';
 
   /* =========================================================================
      SELF-CONTAINED HUD STYLES & RETINA CANVAS SETUP
-     Injected into <head> so HUD renders & #btn-send locks work even if index.html is cached
      ========================================================================= */
   function injectDynamicHudStyles() {
     if (document.getElementById('hfDynamicHudStyles')) return;
     const style = document.createElement('style');
     style.id = 'hfDynamicHudStyles';
     style.textContent = `
-      #handsFreeOverlay .hf-ring-svg {
+      #handsFreeOverlay .hf-ring-svg,
+      #handsFreeOverlay .hf-ring-center {
         display: none !important;
       }
       #handsFreeOverlay #handsFreeRingBtn {
@@ -121,6 +125,7 @@
         align-items: center !important;
         justify-content: center !important;
         overflow: visible !important;
+        background: transparent !important;
         opacity: 1 !important;
         pointer-events: auto !important;
         transform: scale(1) !important;
@@ -138,42 +143,6 @@
         pointer-events: none;
         display: block;
         z-index: 1;
-      }
-      #handsFreeOverlay .hf-ring-center {
-        position: relative;
-        z-index: 2;
-        display: flex;
-        flex-direction: column;
-        align-items: center;
-        justify-content: center;
-        text-align: center;
-        max-width: 66%;
-        padding: 0 6px;
-        pointer-events: none;
-        transition: transform 0.18s ease;
-      }
-      #handsFreeOverlay:not([data-hf-phase="idle"]) .hf-ring-center {
-        transform: translateY(-20px);
-      }
-      #handsFreeOverlay[data-hf-phase="idle"] .hf-ring-center {
-        transform: translateY(0);
-      }
-      #handsFreeOverlay .hf-ring-status {
-        font-size: 19px;
-        font-weight: 500;
-        line-height: 1.22;
-        letter-spacing: -0.015em;
-        color: rgba(246, 248, 255, 0.96);
-        text-shadow: 0 2px 14px rgba(0, 0, 0, 0.92);
-      }
-      #handsFreeOverlay .hf-ring-sub {
-        margin-top: 3px;
-        font-size: 14.5px;
-        font-weight: 600;
-        line-height: 1.18;
-        font-variant-numeric: tabular-nums;
-        color: rgba(218, 224, 240, 0.88);
-        text-shadow: 0 1px 10px rgba(0, 0, 0, 0.9);
       }
       body.hands-free-active.hf-send-allowed #btn-send {
         pointer-events: auto !important;
@@ -210,8 +179,9 @@
     return hudCtx;
   }
 
-  function dbToWaveNorm(db) {
-    return Math.max(0, Math.min(1, (db - WAVE_DB_MIN) / (WAVE_DB_MAX - WAVE_DB_MIN)));
+  function easeInOutCubic(x) {
+    const t = Math.max(0, Math.min(1, x));
+    return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
   }
 
   function getActiveCutoffDb() {
@@ -235,10 +205,27 @@
     ctx.closePath();
   }
 
-  function setSubTextFast(txt) {
-    if (!subTextEl || txt === hudSubTextCache) return;
-    hudSubTextCache = txt;
-    subTextEl.textContent = txt;
+  function drawFittedCenterText(ctx, text, cx, cy, maxW, baseSize, weight, color) {
+    if (!text) return;
+    const fontFamily = '"Google Sans", "Inter", -apple-system, BlinkMacSystemFont, sans-serif';
+    let fontSize = baseSize;
+    ctx.font = `${weight} ${fontSize}px ${fontFamily}`;
+    let measured = ctx.measureText(text).width;
+    if (measured > maxW && maxW > 40) {
+      fontSize = Math.max(12.5, Math.floor(fontSize * (maxW / measured)));
+      ctx.font = `${weight} ${fontSize}px ${fontFamily}`;
+    }
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = color;
+    ctx.shadowColor = 'rgba(0, 0, 0, 0.85)';
+    ctx.shadowBlur = 12;
+    ctx.shadowOffsetX = 0;
+    ctx.shadowOffsetY = 2;
+    ctx.fillText(text, cx, cy);
+    ctx.shadowColor = 'transparent';
+    ctx.shadowBlur = 0;
+    ctx.shadowOffsetY = 0;
   }
 
   function renderHudCanvasFrame(nowMs) {
@@ -269,57 +256,49 @@
     const innerR = Math.max(36, R - ringThickness * 0.5);
     const tSec = nowMs * 0.001;
 
-    // Update countdown fraction using Date.now() (immune to WebKit rAF timestamp drift)
+    let remCountdownSec = 0;
     if (phase === 'countdown') {
       const elapsed = Math.max(0, Date.now() - countdownStartTs);
       countdownFrac = countdownDurationMs > 0 ? Math.min(1, elapsed / countdownDurationMs) : 1;
-      const remSec = Math.max(0, (countdownDurationMs - elapsed) / 1000);
-      setSubTextFast(remSec > 0.05 ? `${remSec.toFixed(1)}s` : '');
+      remCountdownSec = Math.max(0, (countdownDurationMs - elapsed) / 1000);
       if (countdownFrac >= 1) {
         commitAutoSendFromCountdown();
         return;
       }
-    } else if (phase === 'listening') {
-      setSubTextFast(vadHasDetectedSpeech ? (vadLiveVoiceActive ? 'Voice' : 'Listening') : '');
-    } else {
-      setSubTextFast('');
     }
 
     // ---------------------------------------------------------------------
-    // 1. OUTER NEON DONUT RING
+    // 1. OUTER DONUT RING / THINKING-PHYSICS RUNNER SPINNER
     // ---------------------------------------------------------------------
     ctx.save();
     if (phase === 'idle') {
       ctx.beginPath();
       ctx.arc(cx, cy, R, 0, Math.PI * 2);
-      ctx.strokeStyle = 'rgba(154, 160, 178, 0.66)';
+      ctx.strokeStyle = 'rgba(156, 162, 180, 0.62)';
       ctx.lineWidth = ringThickness;
       ctx.stroke();
     } else if (phase === 'listening') {
       const breath = 0.5 + 0.5 * Math.sin(tSec * 3.1);
-      const voiceBoost = vadLiveVoiceActive ? Math.min(1, Math.max(0.35, (vadLiveSnrDb - 3) / 16)) : 0;
+      const voiceBoost = vadLiveVoiceActive ? Math.min(1, Math.max(0.32, (vadLiveSnrDb - 3) / 16)) : 0;
 
-      // Soft multi-pass outer white neon halo (works reliably on every iOS GPU)
       ctx.beginPath();
       ctx.arc(cx, cy, R, 0, Math.PI * 2);
-      ctx.strokeStyle = `rgba(255, 255, 255, ${(0.12 + breath * 0.08 + voiceBoost * 0.14).toFixed(3)})`;
+      ctx.strokeStyle = `rgba(255, 255, 255, ${(0.11 + breath * 0.08 + voiceBoost * 0.14).toFixed(3)})`;
       ctx.lineWidth = ringThickness + 16 + voiceBoost * 8;
       ctx.stroke();
 
       ctx.beginPath();
       ctx.arc(cx, cy, R, 0, Math.PI * 2);
-      ctx.strokeStyle = `rgba(255, 255, 255, ${(0.22 + breath * 0.12 + voiceBoost * 0.16).toFixed(3)})`;
+      ctx.strokeStyle = `rgba(255, 255, 255, ${(0.21 + breath * 0.11 + voiceBoost * 0.16).toFixed(3)})`;
       ctx.lineWidth = ringThickness + 7 + voiceBoost * 4;
       ctx.stroke();
 
-      // Core pure white ring
       ctx.beginPath();
       ctx.arc(cx, cy, R, 0, Math.PI * 2);
       ctx.strokeStyle = '#ffffff';
       ctx.lineWidth = ringThickness + voiceBoost * 2.2;
       ctx.stroke();
     } else if (phase === 'countdown') {
-      // Base glowing white ring
       ctx.beginPath();
       ctx.arc(cx, cy, R, 0, Math.PI * 2);
       ctx.strokeStyle = 'rgba(255, 255, 255, 0.14)';
@@ -332,7 +311,7 @@
       ctx.lineWidth = ringThickness;
       ctx.stroke();
 
-      // Counter-clockwise gray sweep starting at 12 o'clock, eating away the white ring
+      // Counter-clockwise gray sweep starting at 12 o'clock
       if (countdownFrac > 0.002) {
         const startA = -Math.PI * 0.5;
         const endA = startA - Math.PI * 2 * countdownFrac;
@@ -344,39 +323,66 @@
         ctx.stroke();
       }
     } else if (phase === 'speaking') {
+      // Pure pulsing neon AI color ring — no text, no wave
       const { r, g, b } = currentAiNeon || DEFAULT_AI_NEON;
-      const pulse = 0.5 + 0.5 * Math.sin(tSec * 3.6);
+      const pulse = 0.5 + 0.5 * Math.sin(tSec * 3.4);
 
       ctx.beginPath();
       ctx.arc(cx, cy, R, 0, Math.PI * 2);
-      ctx.strokeStyle = `rgba(${r}, ${g}, ${b}, ${(0.15 + pulse * 0.14).toFixed(3)})`;
-      ctx.lineWidth = ringThickness + 18 + pulse * 6;
+      ctx.strokeStyle = `rgba(${r}, ${g}, ${b}, ${(0.14 + pulse * 0.16).toFixed(3)})`;
+      ctx.lineWidth = ringThickness + 20 + pulse * 7;
       ctx.stroke();
 
       ctx.beginPath();
       ctx.arc(cx, cy, R, 0, Math.PI * 2);
-      ctx.strokeStyle = `rgba(${r}, ${g}, ${b}, ${(0.28 + pulse * 0.16).toFixed(3)})`;
-      ctx.lineWidth = ringThickness + 8 + pulse * 3;
+      ctx.strokeStyle = `rgba(${r}, ${g}, ${b}, ${(0.28 + pulse * 0.18).toFixed(3)})`;
+      ctx.lineWidth = ringThickness + 9 + pulse * 3.5;
       ctx.stroke();
 
       ctx.beginPath();
       ctx.arc(cx, cy, R, 0, Math.PI * 2);
       ctx.strokeStyle = `rgb(${r}, ${g}, ${b})`;
-      ctx.lineWidth = ringThickness + pulse * 1.5;
+      ctx.lineWidth = ringThickness + pulse * 2.0;
       ctx.stroke();
     } else {
-      // starting | transcribing | thinking | generating -> breathing matte gray + orbiting arc
-      const breathe = 0.55 + 0.24 * (0.5 + 0.5 * Math.sin(tSec * 3.8));
+      // starting | transcribing | thinking | generating -> exact chat thinking-ring-spinner physics
+      // Subtle translucent full track
       ctx.beginPath();
       ctx.arc(cx, cy, R, 0, Math.PI * 2);
-      ctx.strokeStyle = `rgba(154, 160, 178, ${breathe.toFixed(3)})`;
+      ctx.strokeStyle = 'rgba(212, 215, 222, 0.20)';
       ctx.lineWidth = ringThickness;
       ctx.stroke();
 
-      const spinA = -Math.PI * 0.5 + tSec * 2.8;
+      // Combined linear orbit (1.15s) + eased stretch-and-whip arc slide (1.55s)
+      const rotAngle = ((tSec % SPINNER_ROT_PERIOD) / SPINNER_ROT_PERIOD) * Math.PI * 2;
+      const slideU = (tSec % SPINNER_SLIDE_PERIOD) / SPINNER_SLIDE_PERIOD;
+      let arcLenFrac;
+      let arcOffFrac;
+      if (slideU < 0.5) {
+        const e = easeInOutCubic(slideU * 2);
+        arcLenFrac = SPINNER_ARC_MIN + (SPINNER_ARC_MAX - SPINNER_ARC_MIN) * e;
+        arcOffFrac = SPINNER_MID_OFFSET * e;
+      } else {
+        const e = easeInOutCubic((slideU - 0.5) * 2);
+        arcLenFrac = SPINNER_ARC_MAX + (SPINNER_ARC_MIN - SPINNER_ARC_MAX) * e;
+        arcOffFrac = SPINNER_MID_OFFSET + (SPINNER_END_OFFSET - SPINNER_MID_OFFSET) * e;
+      }
+
+      const arcStart = -Math.PI * 0.5 + rotAngle + arcOffFrac * Math.PI * 2;
+      const arcEnd = arcStart + arcLenFrac * Math.PI * 2;
+
+      // Soft luminous runner halo
       ctx.beginPath();
-      ctx.arc(cx, cy, R, spinA, spinA + 0.85);
-      ctx.strokeStyle = 'rgba(236, 240, 252, 0.55)';
+      ctx.arc(cx, cy, R, arcStart, arcEnd);
+      ctx.strokeStyle = 'rgba(224, 228, 240, 0.16)';
+      ctx.lineWidth = ringThickness + 9;
+      ctx.lineCap = 'round';
+      ctx.stroke();
+
+      // Core runner arc
+      ctx.beginPath();
+      ctx.arc(cx, cy, R, arcStart, arcEnd);
+      ctx.strokeStyle = 'rgba(226, 230, 240, 0.94)';
       ctx.lineWidth = ringThickness;
       ctx.lineCap = 'round';
       ctx.stroke();
@@ -384,102 +390,105 @@
     ctx.restore();
 
     // ---------------------------------------------------------------------
-    // 2. LIVE VOICE WAVE + NOISE-FLOOR & CUTOFF THRESHOLD VISUALIZER
+    // 2. INNER STATUS LABEL & UNBOXED LIVE VOICE WAVE + CUTOFF LINE
     // ---------------------------------------------------------------------
-    if (phase === 'idle') return;
+    const maxTextW = innerR * 1.66;
 
-    const waveW = Math.round(innerR * 1.38);
-    const waveH = Math.max(30, Math.round(innerR * 0.44));
-    const waveX = cx - waveW * 0.5;
-    const waveY = cy + Math.round(innerR * 0.17);
-    const wavePadX = 6;
-    const wavePadY = 5;
-    const plotX = waveX + wavePadX;
-    const plotY = waveY + wavePadY;
-    const plotW = Math.max(20, waveW - wavePadX * 2);
-    const plotH = Math.max(16, waveH - wavePadY * 2);
+    if (phase === 'speaking') {
+      // Explicitly no status text and no wave while AI is speaking
+      return;
+    }
+
+    if (phase === 'idle') {
+      drawFittedCenterText(ctx, 'Tap to start', cx, cy, maxTextW, 19.5, '500', 'rgba(232, 236, 244, 0.90)');
+      return;
+    }
+
+    if (phase === 'starting' || phase === 'transcribing' || phase === 'thinking' || phase === 'generating') {
+      const lbl = getStatusLabelForPhase(phase);
+      drawFittedCenterText(ctx, lbl, cx, cy, maxTextW, 19, '500', 'rgba(240, 243, 252, 0.94)');
+      return;
+    }
+
+    // phase === 'listening' || phase === 'countdown'
+    // Upper half: clean status (+ live countdown seconds during countdown)
+    const statusY = phase === 'countdown' ? (cy - innerR * 0.34) : (cy - innerR * 0.22);
+    drawFittedCenterText(
+      ctx,
+      phase === 'countdown' ? 'Listening' : 'Listening',
+      cx,
+      statusY,
+      maxTextW,
+      19,
+      '500',
+      'rgba(248, 250, 255, 0.96)'
+    );
+
+    if (phase === 'countdown' && remCountdownSec > 0.05) {
+      drawFittedCenterText(
+        ctx,
+        `${remCountdownSec.toFixed(1)}s`,
+        cx,
+        cy - innerR * 0.13,
+        maxTextW,
+        14.5,
+        '600',
+        'rgba(140, 255, 214, 0.94)'
+      );
+    }
+
+    // Lower half: naked, unboxed scrolling voice waveform (zero tinted plaque!)
+    const plotW = Math.round(innerR * 1.44);
+    const plotH = Math.max(30, Math.round(innerR * 0.44));
+    const plotX = cx - plotW * 0.5;
+    const plotY = cy + Math.round(innerR * 0.06);
     const plotBottom = plotY + plotH;
 
+    // Auto-ranging dB display window anchored to live room noise floor
+    const dispMinDb = Math.max(-78, vadNoiseFloorDb - 5);
+    const dispMaxDb = Math.max(dispMinDb + 24, vadNoiseFloorDb + 26);
+    const dbToPlotNorm = (db) => Math.max(0, Math.min(1, (db - dispMinDb) / (dispMaxDb - dispMinDb)));
+
+    const floorNorm = dbToPlotNorm(vadNoiseFloorDb);
+    const cutoffNorm = dbToPlotNorm(getActiveCutoffDb());
+    const floorH = Math.max(1, Math.min(plotH, floorNorm * plotH));
+    const cutoffY = plotBottom - Math.max(3, Math.min(plotH - 2, cutoffNorm * plotH));
+
     ctx.save();
-    // Subtle translucent dark pill backing so wave & cutoff line pop cleanly
-    drawRoundedRectPath(ctx, waveX, waveY, waveW, waveH, 10);
-    ctx.fillStyle = 'rgba(10, 11, 17, 0.52)';
-    ctx.fill();
-    ctx.strokeStyle = 'rgba(255, 255, 255, 0.08)';
-    ctx.lineWidth = 1;
-    ctx.stroke();
+    // Subtle ambient noise-floor wash at the very bottom (no dark card/border!)
+    ctx.fillStyle = 'rgba(160, 170, 196, 0.14)';
+    ctx.fillRect(plotX, plotBottom - floorH, plotW, floorH);
 
+    // 28 scrolling voice bars (oldest left -> newest right)
     const step = plotW / WAVE_BAR_COUNT;
-    const barW = Math.max(1.8, step * 0.56);
+    const barW = Math.max(2.0, step * 0.56);
+    for (let i = 0; i < WAVE_BAR_COUNT; i++) {
+      const sample = vadWaveHistory[i] || { db: -80, active: false };
+      const norm = dbToPlotNorm(sample.db);
+      const h = Math.max(2.5, Math.min(plotH, norm * plotH));
+      const bx = plotX + i * step + (step - barW) * 0.5;
+      const by = plotBottom - h;
 
-    if (phase === 'listening' || phase === 'countdown') {
-      const floorNorm = dbToWaveNorm(vadNoiseFloorDb);
-      const cutoffNorm = dbToWaveNorm(getActiveCutoffDb());
-      const floorH = Math.max(0, Math.min(plotH, floorNorm * plotH));
-      const cutoffY = plotBottom - Math.max(2, Math.min(plotH - 2, cutoffNorm * plotH));
-
-      // Shaded ambient room noise floor band
-      if (floorH > 1) {
-        ctx.fillStyle = 'rgba(130, 138, 162, 0.16)';
-        ctx.fillRect(plotX, plotBottom - floorH, plotW, floorH);
+      if (sample.active) {
+        ctx.fillStyle = phase === 'countdown' ? '#7dffcf' : '#ffffff';
+      } else {
+        ctx.fillStyle = 'rgba(176, 184, 208, 0.52)';
       }
-
-      // 26 scrolling live microphone bars (oldest left -> newest right)
-      for (let i = 0; i < WAVE_BAR_COUNT; i++) {
-        const sample = vadWaveHistory[i] || { norm: 0, active: false };
-        const h = Math.max(2.5, Math.min(plotH, sample.norm * plotH));
-        const bx = plotX + i * step + (step - barW) * 0.5;
-        const by = plotBottom - h;
-
-        if (sample.active) {
-          ctx.fillStyle = phase === 'countdown' ? '#8cffd6' : '#ffffff';
-        } else {
-          ctx.fillStyle = 'rgba(160, 168, 190, 0.52)';
-        }
-        drawRoundedRectPath(ctx, bx, by, barW, h, barW * 0.5);
-        ctx.fill();
-      }
-
-      // Live dashed cutoff threshold line (crossing this line = voice detected / countdown canceled)
-      ctx.beginPath();
-      ctx.setLineDash([4, 3]);
-      ctx.moveTo(plotX, Math.round(cutoffY) + 0.5);
-      ctx.lineTo(plotX + plotW, Math.round(cutoffY) + 0.5);
-      ctx.strokeStyle = phase === 'countdown'
-        ? 'rgba(140, 255, 214, 0.78)'
-        : 'rgba(255, 206, 112, 0.82)';
-      ctx.lineWidth = 1.25;
-      ctx.stroke();
-      ctx.setLineDash([]);
-    } else if (phase === 'speaking') {
-      const { r, g, b } = currentAiNeon || DEFAULT_AI_NEON;
-      const midY = plotY + plotH * 0.5;
-      for (let i = 0; i < WAVE_BAR_COUNT; i++) {
-        const p = i / (WAVE_BAR_COUNT - 1);
-        const env = Math.sin(p * Math.PI);
-        const w1 = Math.sin(tSec * 6.4 + i * 0.52);
-        const w2 = Math.cos(tSec * 4.1 - i * 0.34);
-        const amp = (0.24 + 0.76 * Math.abs(w1 * 0.62 + w2 * 0.38)) * env;
-        const h = Math.max(3, amp * plotH * 0.92);
-        const bx = plotX + i * step + (step - barW) * 0.5;
-        drawRoundedRectPath(ctx, bx, midY - h * 0.5, barW, h, barW * 0.5);
-        ctx.fillStyle = `rgba(${r}, ${g}, ${b}, ${(0.55 + amp * 0.45).toFixed(3)})`;
-        ctx.fill();
-      }
-    } else {
-      // starting | transcribing | thinking | generating -> calm traveling bar pulse
-      const midY = plotY + plotH * 0.5;
-      const focusIdx = ((tSec * 14) % WAVE_BAR_COUNT);
-      for (let i = 0; i < WAVE_BAR_COUNT; i++) {
-        const dist = Math.min(Math.abs(i - focusIdx), WAVE_BAR_COUNT - Math.abs(i - focusIdx));
-        const bump = Math.max(0, 1 - dist / 4.5);
-        const h = 3 + bump * (plotH * 0.58);
-        const bx = plotX + i * step + (step - barW) * 0.5;
-        drawRoundedRectPath(ctx, bx, midY - h * 0.5, barW, h, barW * 0.5);
-        ctx.fillStyle = `rgba(194, 200, 218, ${(0.28 + bump * 0.62).toFixed(3)})`;
-        ctx.fill();
-      }
+      drawRoundedRectPath(ctx, bx, by, barW, h, barW * 0.5);
+      ctx.fill();
     }
+
+    // Crisp dashed cutoff threshold line showing exact noise/voice split
+    ctx.beginPath();
+    ctx.setLineDash([4, 3]);
+    ctx.moveTo(plotX, Math.round(cutoffY) + 0.5);
+    ctx.lineTo(plotX + plotW, Math.round(cutoffY) + 0.5);
+    ctx.strokeStyle = phase === 'countdown'
+      ? 'rgba(125, 255, 207, 0.90)'
+      : 'rgba(255, 210, 110, 0.90)';
+    ctx.lineWidth = 1.4;
+    ctx.stroke();
+    ctx.setLineDash([]);
     ctx.restore();
   }
 
@@ -727,7 +736,6 @@
      ========================================================================= */
   function stopCountdownVisuals() {
     countdownFrac = 0;
-    setSubTextFast('');
   }
 
   function clearIdleTimer() {
@@ -771,10 +779,6 @@
       phase === 'generating'
     );
 
-    // Send/Stop button in composer is genuinely pressable whenever it performs a valid action:
-    // - recording (Send immediately without waiting for auto-send pause)
-    // - LLM generating (Stop button aborts generation cleanly)
-    // - idle or speaking (Send typed text / attachments)
     const canUseSendBtn = Boolean(
       isRecording ||
       isGeneratingLlm ||
@@ -832,13 +836,13 @@
   }
 
   function getStatusLabelForPhase(p) {
-    if (p === 'starting') return 'Starting…';
+    if (p === 'starting') return 'Listening';
     if (p === 'listening') return 'Listening';
-    if (p === 'countdown') return 'Sending…';
-    if (p === 'transcribing') return 'Transcribing…';
-    if (p === 'thinking') return 'Thinking…';
-    if (p === 'generating') return 'Generating audio…';
-    if (p === 'speaking') return 'Speaking';
+    if (p === 'countdown') return 'Listening';
+    if (p === 'transcribing') return 'Transcribing';
+    if (p === 'thinking') return 'Thinking';
+    if (p === 'generating') return 'Generating audio';
+    if (p === 'speaking') return '';
     return 'Tap to start';
   }
 
@@ -847,8 +851,15 @@
     if (overlayEl) {
       overlayEl.setAttribute('data-hf-phase', nextPhase);
     }
+    const label = getStatusLabelForPhase(nextPhase);
     if (statusTextEl) {
-      statusTextEl.textContent = getStatusLabelForPhase(nextPhase);
+      statusTextEl.textContent = label;
+    }
+    if (subTextEl) {
+      subTextEl.textContent = '';
+    }
+    if (ringBtnEl) {
+      ringBtnEl.setAttribute('aria-label', label || 'Hands Free speaking');
     }
     if (nextPhase !== 'countdown') {
       stopCountdownVisuals();
@@ -899,7 +910,6 @@
     } catch (_) {}
   }
 
-  // Create & unlock a single long-lived AudioContext synchronously inside user tap (no destination sink)
   function primeVadCtxSync() {
     const AC = window.AudioContext || window.webkitAudioContext;
     if (!AC) return;
@@ -938,7 +948,6 @@
     countdownFrac = 0;
     vadResumeAccumMs = 0;
     setPhase('countdown');
-    setSubTextFast(`${pauseSec.toFixed(1)}s`);
   }
 
   function commitAutoSendFromCountdown() {
@@ -952,15 +961,14 @@
     }
   }
 
-  function pushWaveSample(norm, active) {
+  function pushWaveSample(db, active) {
     vadWaveHistory.shift();
     vadWaveHistory.push({
-      norm: Math.max(0, Math.min(1, Number(norm) || 0)),
+      db: Number.isFinite(db) ? db : -80,
       active: Boolean(active)
     });
   }
 
-  // Pure-JS DC removal + 2nd-order Butterworth 180 Hz high-pass filter (zero extra WebAudio nodes, zero destination sink)
   function computeVoiceBandMetrics(samples, len, hpCoeffs) {
     if (!samples || len < 96) return { rms: 0, peak: 0 };
     let mean = 0;
@@ -1081,7 +1089,6 @@
         return;
       }
 
-      // Interval-level countdown completion guard (fires even if rAF is throttled)
       if (phase === 'countdown' && Date.now() - countdownStartTs >= countdownDurationMs) {
         commitAutoSendFromCountdown();
         return;
@@ -1091,7 +1098,7 @@
         if (typeof vadCtx.resume === 'function') {
           vadCtx.resume().catch(() => {});
         }
-        pushWaveSample(0, false);
+        pushWaveSample(-80, false);
         vadZeroTicks += 1;
         if (vadZeroTicks >= 15 && !vadRebuiltOnce) {
           vadRebuiltOnce = true;
@@ -1117,7 +1124,7 @@
 
       const { rms, peak } = computeVoiceBandMetrics(vadFloatBuf, len, hpCoeffs);
       if (peak < 1e-6) {
-        pushWaveSample(0, false);
+        pushWaveSample(-80, false);
         vadZeroTicks += 1;
         if (vadZeroTicks >= 15 && !vadRebuiltOnce) {
           vadRebuiltOnce = true;
@@ -1133,18 +1140,16 @@
       const peakDb = 20 * Math.log10(Math.max(peak, 1e-6));
       const now = Date.now();
       const sinceStart = now - vadStartedAt;
-      vadLastDb = db;
 
       if (!vadFloorSeeded) {
         vadNoiseFloorDb = Math.max(VAD_FLOOR_MIN_DB, Math.min(-38, db));
         vadFloorSeeded = true;
       } else if (db < vadNoiseFloorDb) {
-        // Asymmetric minimum follower: drops quickly toward true room silence even if user spoke immediately
         vadNoiseFloorDb = Math.max(VAD_FLOOR_MIN_DB, vadNoiseFloorDb * 0.74 + db * 0.26);
       }
 
       if (sinceStart < VAD_CLICK_GUARD_MS) {
-        pushWaveSample(dbToWaveNorm(db), false);
+        pushWaveSample(db, false);
         return;
       }
 
@@ -1168,9 +1173,8 @@
         ? isResumeFrame
         : (vadHasDetectedSpeech ? isContinueFrame : isSpeechStartFrame);
       vadLiveVoiceActive = frameCrossedCutoff;
-      pushWaveSample(dbToWaveNorm(db), frameCrossedCutoff);
+      pushWaveSample(db, frameCrossedCutoff);
 
-      // Never raise noise floor during speech or countdown
       if (phase === 'listening' && !isContinueFrame && db > vadNoiseFloorDb) {
         vadNoiseFloorDb = Math.min(VAD_FLOOR_MAX_DB, vadNoiseFloorDb * 0.985 + db * 0.015);
       }
@@ -1444,7 +1448,6 @@
     state.handsFree = true;
     pendingResumeMicOnForeground = false;
     pendingAutoSendTransition = false;
-    hudSubTextCache = '';
 
     ensureHudCanvas();
     document.body.classList.add('hands-free-active');
@@ -1563,6 +1566,7 @@
   function syncExternalState() {
     if (!state.handsFree) return;
     if (state.micStarting || phase === 'starting') return;
+    if (postTtsRestartTimer !== null) return;
     if (state.micState === 'recording') {
       syncActiveRecordingState();
       return;
@@ -1725,7 +1729,6 @@
      DOM EVENTS: CIRCLE TAP, COMPOSER SEND INTERRUPT, OUTSIDE EXIT, KEYS, VISIBILITY
      ========================================================================= */
   if (sendBtn) {
-    // Capture-phase hook: if user taps Send with typed text while AI is speaking in Hands-Free, stop TTS cleanly
     sendBtn.addEventListener('click', () => {
       if (!state.handsFree) return;
       if (phase === 'speaking' && state.micState === 'idle' && state.ttsPlayingMsgId) {
