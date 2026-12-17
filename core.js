@@ -1028,7 +1028,7 @@
 
   const HANDS_FREE_PAUSE_MIN_SEC = 2;
   const HANDS_FREE_PAUSE_MAX_SEC = 120;
-  const HANDS_FREE_PAUSE_DEFAULT_SEC = 3;
+  const HANDS_FREE_PAUSE_DEFAULT_SEC = 4;
   const HANDS_FREE_BUTTON_OPTIONS = [
     { id: 'single_tap', label: 'Single tap', sub: 'Headset Play / Pause' },
     { id: 'double_tap', label: 'Double tap', sub: 'Headset Next track' },
@@ -2197,9 +2197,9 @@
   }
 
   const STT_MODELS = [
+    { id: 'google/gemini-3.5-transcribe', name: 'Gemini 3.5 Transcribe', usdPerMin: 0.005 },
     { id: 'openai/whisper-large-v3', name: 'Whisper Large v3', usdPerMin: 0.0015 },
-    { id: 'x-ai/grok-stt-2.0', name: 'Grok STT 2.0', usdPerMin: 0.00168 },
-    { id: 'google/gemini-3.5-transcribe', name: 'Gemini 3.5 Transcribe', usdPerMin: 0.005 }
+    { id: 'x-ai/grok-stt-2.0', name: 'Grok STT 2.0', usdPerMin: 0.00168 }
   ];
 
   const MORPH_MODES = [
@@ -2487,7 +2487,7 @@
     modelThinkingExpanded: false,
 
     ttsId: 'google/gemini-3.8-flash-lite-tts',
-    sttId: 'openai/whisper-large-v3',
+    sttId: 'google/gemini-3.5-transcribe',
     handsFreePauseSec: HANDS_FREE_PAUSE_DEFAULT_SEC,
     handsFreeButton: 'single_tap',
     micAccordionOpen: false,

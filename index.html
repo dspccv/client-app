@@ -1762,31 +1762,63 @@
       position: relative;
       flex-shrink: 0;
       background-color: #14141a;
-      padding: 10px 16px 14px;
+      padding: 6px 16px 14px;
       display: flex;
       flex-direction: column;
-      gap: 8px;
-    }
-
-    .chat-preview-composer::before {
-      content: "";
-      position: absolute;
-      left: 16px;
-      right: 16px;
-      top: 0;
-      height: 1px;
-      background-color: #2c2c37;
-      pointer-events: none;
+      gap: 10px;
     }
 
     .chat-preview-input-row {
       position: relative;
-      display: block;
+      isolation: isolate;
+      display: flex;
+      align-items: center;
       width: 100%;
+      min-height: var(--menu-item-h, 44px);
+      padding: 6px 16px;
+      border-radius: var(--radius-pill);
+      background-color: rgba(36, 36, 46, 0.96);
+      background-image: none;
+      backdrop-filter: blur(20px);
+      -webkit-backdrop-filter: blur(20px);
+      box-shadow:
+        0 6px 20px rgba(0, 0, 0, 0.45),
+        inset 0 0.5px 0 rgba(232, 234, 246, 0.06);
+      overflow: hidden;
+      transition: border-radius 0.18s ease;
+    }
+
+    .chat-preview-input-row::after {
+      content: "";
+      position: absolute;
+      inset: 0;
+      border-radius: inherit;
+      padding: 1px;
+      pointer-events: none;
+      z-index: 4;
+      background: linear-gradient(
+        135deg,
+        rgba(232, 234, 246, 0.22) 0%,
+        rgba(232, 234, 246, 0.085) 24%,
+        rgba(232, 234, 246, 0.022) 50%,
+        rgba(232, 234, 246, 0.08) 76%,
+        rgba(232, 234, 246, 0.19) 100%
+      );
+      -webkit-mask:
+        linear-gradient(#fff 0 0) content-box,
+        linear-gradient(#fff 0 0);
+      -webkit-mask-composite: xor;
+      mask:
+        linear-gradient(#fff 0 0) content-box,
+        linear-gradient(#fff 0 0);
+      mask-composite: exclude;
     }
 
     .chat-preview-input-row.is-expanded {
-      display: block;
+      display: flex;
+      align-items: stretch;
+      padding: 7px 16px;
+      border-radius: 23px;
     }
 
     .chat-preview-input {
@@ -1797,8 +1829,8 @@
       padding: 5px 2px;
       border-radius: 0;
       background-color: transparent;
-      color: var(--text-input);
-      caret-color: var(--text-input);
+      color: var(--menu-active-text);
+      caret-color: var(--menu-active-text);
       font-family: var(--font-sans);
       font-size: 16px !important;
       line-height: 22px;
@@ -1816,111 +1848,88 @@
       color: var(--text-placeholder);
     }
 
-    .chat-preview-input-btns {
-      position: absolute;
-      right: 26px;
-      top: calc(100% + 4px);
-      transform: translateY(-50%);
-      z-index: 2;
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
-      gap: 9px;
-      height: 32px;
-    }
-
-    .chat-preview-send-btn {
-      width: 32px;
-      height: 32px;
-      flex-shrink: 0;
-      border-radius: 50%;
-      background: transparent;
-      color: var(--text-dim);
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
-      transition: color 0.14s ease, background-color 0.14s ease, transform 0.1s ease;
-    }
-
-    .chat-preview-send-btn.ready {
-      color: var(--text-btn-bright);
-    }
-
-    .chat-preview-send-btn:active:not(:disabled) {
-      background-color: rgba(255, 255, 255, 0.08);
-      color: #ffffff;
-      transform: scale(0.92);
-    }
-
-    .chat-preview-send-btn svg {
-      width: 21px;
-      height: 21px;
-      stroke: currentColor;
-      fill: none;
-      stroke-width: 1.9;
-      stroke-linecap: round;
-      stroke-linejoin: round;
-    }
-
     .chat-preview-toolbar {
       display: flex;
       align-items: center;
       justify-content: space-between;
-      gap: 8px;
-      min-height: 34px;
+      gap: 10px;
+      min-height: 40px;
       width: 100%;
+      padding: 0 2px;
     }
 
     .chat-preview-tools {
       display: inline-flex;
       align-items: center;
-      gap: 16px;
+      gap: 10px;
       flex-shrink: 0;
     }
 
-    .chat-preview-tool-btn {
+    .chat-preview-tool-btn,
+    .chat-preview-send-btn {
       position: relative;
-      width: 33px;
-      height: 33px;
-      min-width: 33px;
-      min-height: 33px;
+      width: 40px;
+      height: 40px;
+      min-width: 40px;
+      min-height: 40px;
+      flex-shrink: 0;
       border-radius: 50%;
-      background-color: #1e1e26;
-      color: rgba(214, 218, 228, 0.86);
+      background-color: #2a2a35;
+      color: rgba(214, 218, 228, 0.88);
+      box-shadow:
+        0 4px 14px rgba(0, 0, 0, 0.44),
+        inset 0 0.5px 0 rgba(232, 234, 246, 0.08);
       display: inline-flex;
       align-items: center;
       justify-content: center;
       transition: background-color 0.14s ease, color 0.14s ease, transform 0.1s ease, opacity 0.14s ease;
     }
 
-    .chat-preview-tool-btn:active:not(:disabled) {
-      background-color: #2a2a35;
+    .chat-preview-send-btn {
+      opacity: 0.36;
+    }
+
+    .chat-preview-send-btn.ready {
+      opacity: 1;
+      color: var(--menu-active-text);
+    }
+
+    .chat-preview-tool-btn:active:not(:disabled),
+    .chat-preview-send-btn.ready:active:not(:disabled) {
+      background-color: #343442;
       color: #ffffff;
       transform: scale(0.9);
     }
 
-    .chat-preview-tool-btn:disabled {
-      opacity: 0.38;
+    .chat-preview-tool-btn:disabled,
+    .chat-preview-send-btn:disabled {
+      opacity: 0.36;
       pointer-events: none;
     }
 
-    .chat-preview-tool-btn svg {
-      width: 16px;
-      height: 16px;
+    .chat-preview-tool-btn.is-done {
+      color: #ffffff;
+    }
+
+    .chat-preview-tool-btn svg,
+    .chat-preview-send-btn svg {
+      width: 18px;
+      height: 18px;
       stroke: currentColor;
       fill: none;
-      stroke-width: 1.9;
+      stroke-width: 1.85;
       stroke-linecap: round;
       stroke-linejoin: round;
       pointer-events: none;
     }
 
-    .chat-preview-tool-btn svg * {
+    .chat-preview-tool-btn svg *,
+    .chat-preview-send-btn svg * {
       stroke-width: inherit;
     }
 
     .chat-preview-mode-actions {
-      margin-top: 16px;
+      margin-top: 6px;
       display: flex;
       flex-direction: column;
       gap: 10px;
@@ -10270,8 +10279,8 @@
 
     #drawer .drawer-accordions-group {
       position: relative;
-      margin-top: 6px;
-      padding-top: 22px;
+      margin-top: 0;
+      padding-top: 0;
       gap: 6px;
     }
 
@@ -10281,23 +10290,6 @@
       gap: 4px;
       padding: 2px 0 6px;
       width: 100%;
-    }
-
-    #drawer .drawer-accordions-group::before {
-      content: "";
-      position: absolute;
-      left: 16px;
-      right: 16px;
-      top: 0;
-      height: 1px;
-      pointer-events: none;
-      background: linear-gradient(
-        90deg,
-        rgba(255, 255, 255, 0) 0%,
-        rgba(255, 255, 255, 0.07) 14%,
-        rgba(255, 255, 255, 0.07) 86%,
-        rgba(255, 255, 255, 0) 100%
-      );
     }
 
     #drawer .drawer-accordion-plaque {
@@ -12515,7 +12507,7 @@
         <!-- Archived STT / Morph Controls -->
         <div id="audioArchivedControls" hidden aria-hidden="true">
           <button class="panel-select-btn" id="sttSelectBtn" type="button" data-popover="stt">
-            <span id="sttSelectLabel">Whisper Large v3</span>
+            <span id="sttSelectLabel">Gemini 3.5 Transcribe</span>
             <svg class="chev" viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9"></polyline></svg>
           </button>
           <button class="panel-select-btn" id="morphSelectBtn" type="button" data-popover="morph">
@@ -13068,7 +13060,7 @@
                                 <div class="audio-field-row" id="micSttModelRow">
                                   <span class="audio-field-label">STT Model</span>
                                   <button class="audio-select-btn" id="micSttBtn" type="button" data-popover="stt" aria-haspopup="listbox" aria-label="STT Model">
-                                    <span id="micSttLabel">Whisper Large v3</span>
+                                    <span id="micSttLabel">Gemini 3.5 Transcribe</span>
                                     <svg class="chev" viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9"></polyline></svg>
                                   </button>
                                 </div>
@@ -13076,7 +13068,7 @@
                                 <div class="audio-field-row" id="micAutoSendPauseRow">
                                   <label class="audio-field-label" for="micAutoSendPauseInput">Auto-send pause <span class="drawer-field-sub">(2–120 seconds)</span></label>
                                   <div class="drawer-num-unit-wrap">
-                                    <input type="text" class="audio-input is-bare" id="micAutoSendPauseInput" inputmode="numeric" value="3" placeholder="3" autocomplete="off" aria-label="Auto-send pause in seconds (2 to 120)">
+                                    <input type="text" class="audio-input is-bare" id="micAutoSendPauseInput" inputmode="numeric" value="4" placeholder="4" autocomplete="off" aria-label="Auto-send pause in seconds (2 to 120)">
                                     <span class="drawer-num-unit" aria-hidden="true">s</span>
                                   </div>
                                 </div>
@@ -13368,26 +13360,25 @@
         <div class="chat-preview-composer" id="chatPreviewComposer">
           <div class="chat-preview-input-row" id="chatPreviewInputRow">
             <textarea class="chat-preview-input" id="chatPreviewInput" rows="1" placeholder="Add a note..." aria-label="Add a note"></textarea>
-            <div class="chat-preview-input-btns">
-              <button class="chat-preview-send-btn" id="chatPreviewSendBtn" type="button" aria-label="Add note">
-                <svg viewBox="0 0 24 24" aria-hidden="true">
-                  <line x1="12" y1="19" x2="12" y2="5"></line>
-                  <polyline points="6 11 12 5 18 11"></polyline>
-                </svg>
-              </button>
-            </div>
           </div>
           <div class="chat-preview-toolbar" id="chatPreviewToolbar">
             <div class="chat-preview-tools">
               <button class="chat-preview-tool-btn" id="chatPreviewClearBtn" type="button" aria-label="Clear note" disabled>
                 <svg viewBox="0 0 24 24" aria-hidden="true">
-                  <line x1="17.5" y1="6.5" x2="6.5" y2="17.5"></line>
-                  <line x1="6.5" y1="6.5" x2="17.5" y2="17.5"></line>
+                  <path d="m7 21-4.3-4.3c-1-1-1-2.5 0-3.4l9.6-9.6c1-1 2.5-1 3.4 0l5.6 5.6c1 1 1 2.5 0 3.4L13 21"></path>
+                  <path d="M22 21H7"></path>
+                  <path d="m5 11 9 9"></path>
                 </svg>
               </button>
               <button class="chat-preview-tool-btn" id="chatPreviewCopyInputBtn" type="button" aria-label="Copy" disabled></button>
               <button class="chat-preview-tool-btn" id="chatPreviewPasteInputBtn" type="button" aria-label="Paste"></button>
             </div>
+            <button class="chat-preview-send-btn" id="chatPreviewSendBtn" type="button" aria-label="Add note">
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <line x1="12" y1="19" x2="12" y2="5"></line>
+                <polyline points="6 11 12 5 18 11"></polyline>
+              </svg>
+            </button>
           </div>
           <div class="chat-preview-mode-actions" id="chatPreviewModeActions">
             <button class="chat-preview-mode-btn" id="chatPreviewActivateBtn" type="button">Set as Active Chat</button>
