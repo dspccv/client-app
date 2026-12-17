@@ -11,7 +11,7 @@
     normalizeAiHistoryAccess, clampAutoBackupIntervalMin, clampAutoBackupMaxFiles,
     normalizePinMode, getPinDigitLength, normalizePinHash, isPinLockActive, syncPinLockCacheFlag,
     clampHandsFreePauseSec, normalizeHandsFreeButton,
-    normalizeUserProfile, normalizePersona, getPersonaAiHistoryAccess, ensureUniquePersonaNames, clampDspBipolar20, clampDspCompressorPercent, normalizeVoicePreset,
+    normalizeUserProfile, normalizePersona, getPersonaAiHistoryAccess, clampDspBipolar20, clampDspCompressorPercent, normalizeVoicePreset,
     ensureVoicePresetsNormalized, findVoicePresetEntry, resolveVoicePresetKey,
     createNewChatObject, sortChatsPinnedFirst, setAudioSessionType, showToast
   } = core;
@@ -225,9 +225,6 @@
           return norm;
         });
       }
-      if (typeof ensureUniquePersonaNames === 'function' && ensureUniquePersonaNames(state.personas)) {
-        personasNeedsIdPersist = true;
-      }
       if (typeof s.activePersonaIndex === 'number' && Number.isFinite(s.activePersonaIndex)) {
         state.activePersonaIndex = Math.max(0, Math.min(state.personas.length - 1, Math.floor(s.activePersonaIndex)));
       } else {
@@ -238,14 +235,7 @@
         const draftSeed = (s.personaDraft.id && typeof s.personaDraft.id === 'string' && s.personaDraft.id.trim())
           ? s.personaDraft
           : Object.assign({}, s.personaDraft, { id: activePer ? activePer.id : 'p-slot-1' });
-        const normDraft = normalizePersona(
-          draftSeed,
-          activePer ? activePer.aiHistoryAccess : legacyHistoryAccess,
-          activePer ? activePer.aiPersonaAccess : 'read'
-        );
-        if (activePer && activePer.name && normDraft.id === activePer.id) {
-          normDraft.name = activePer.name;
-        }
+        const normDraft = normalizePersona(draftSeed, activePer ? activePer.aiHistoryAccess : legacyHistoryAccess);
         normDraft.linkedVoice = sanitizeLinkedVoice(normDraft.linkedVoice);
         state.personaDraft = normDraft;
       } else if (activePer) {

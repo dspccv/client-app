@@ -15,7 +15,6 @@
     personaLinkVoiceBtn, personaLinkVoiceLabel,
     personaLockModelBtn, personaLockModelLabel,
     personaLockReasoningBtn, personaLockReasoningLabel,
-    personaOtherAccessBtn, personaOtherAccessLabel,
     personaHistoryAccessBtn, personaHistoryAccessLabel,
     personaAvatarBtn, personaAvatarLabel, personaAvatarFileInput,
     personaBgBtn, personaBgLabel, personaBgFileInput,
@@ -25,7 +24,7 @@
   } = dom;
   const {
     ALL_THINKING_LEVELS, CUSTOM_API_PROVIDERS, CUSTOM_API_PROVIDER_META,
-    TTS_MODELS, STT_MODELS, HANDS_FREE_BUTTON_OPTIONS, AI_HISTORY_ACCESS_OPTIONS, AI_PERSONA_ACCESS_OPTIONS, PIN_LOCK_MODES, ICONS,
+    TTS_MODELS, STT_MODELS, HANDS_FREE_BUTTON_OPTIONS, AI_HISTORY_ACCESS_OPTIONS, PIN_LOCK_MODES, ICONS,
     PERSONA_MODES, TTS_SPEECH_MODES, LORE_DEFAULTS,
     TAG_PACK_REACTIVITY_OPTIONS, TAG_PACK_TRANSITION_OPTIONS,
     TAG_PACK_FX_RATE_OPTIONS, TAG_PACK_STAGES, DSP_PRESETS
@@ -36,15 +35,15 @@
   */
   const {
     persistSettings,
-    getTtsProfile, inferPresetTtsId, getTtsTagMode, ttsModelSupportsTagPack, ttsModelSupportsPrompt, normalizeTagPack, parseStageTagsInput,
+    getTtsProfile, inferPresetTtsId, getTtsTagMode, ttsModelSupportsTagPack, normalizeTagPack, parseStageTagsInput,
     clampTtsTemperature, clampTtsTopP, clampTtsTopK,
-    normalizeTtsSeed, normalizeAiHistoryAccess, normalizeAiPersonaAccess, normalizePinMode,
+    normalizeTtsSeed, normalizeAiHistoryAccess, normalizePinMode,
     normalizeHandsFreeButton, getHandsFreeButtonLabel,
     normalizeCustomApiProvider, detectCustomApiProvider, normalizeLockReasoning, normalizeSelfHostUrl, getPersonaLockedModelId, getPersonaEndpointConfig,
     normalizePersonaVisual, normalizePersona, normalizeCardMeta, isPersonaDraftDirty,
     generatePersonaId, normalizePersonaMode, normalizeTtsSpeechMode, clampLoreTokenBudget, clampLoreStickyTurns,
     normalizeUserProfile, getEffectiveUserProfile,
-    getActivePersona, getPersonaAiHistoryAccess, getPersonaAiPersonaAccess, isPersonaNameTaken, makeUniquePersonaName,
+    getActivePersona, getPersonaAiHistoryAccess,
     getLlmVendorIcon, getTtsVendorIcon,
     clampDspMacroPercent, normalizeDspPreset, matchDspPresetId, generateVoiceId, normalizeVoicePreset,
     findVoicePresetEntry, resolveVoicePresetKey, getVoicePresetDisplayName, getPersonasLinkedToVoice,
@@ -129,7 +128,6 @@
   let tier2FeedAnim = null;
   let lastFeedBottomPx = null;
   let lastPanelsBottomPx = null;
-  let lastHandsFreeBottomPx = null;
   let lastPanelsMaxHPx = null;
   let previewNormalBottomPx = null;
 
@@ -301,10 +299,6 @@
       if (APP.spinner && typeof APP.spinner.setBottomOffset === 'function') {
         APP.spinner.setBottomOffset(bottomOffsetPx);
       }
-    }
-    if (lastHandsFreeBottomPx !== bottomOffsetPx && APP.handsFree && typeof APP.handsFree.setBottomOffset === 'function') {
-      lastHandsFreeBottomPx = bottomOffsetPx;
-      APP.handsFree.setBottomOffset(bottomOffsetPx);
     }
     if (lastPanelsMaxHPx !== maxH) {
       lastPanelsMaxHPx = maxH;
@@ -819,8 +813,7 @@
     const shouldShow =
       distFromBottom > 70 &&
       !state.activeBottomPanel &&
-      !isAnyPickerOpen() &&
-      !state.handsFree;
+      !isAnyPickerOpen();
     if (shouldShow !== lastScrollBtnVisible) {
       lastScrollBtnVisible = shouldShow;
       scrollBottomBtn.classList.toggle('visible', shouldShow);
@@ -1013,9 +1006,6 @@
       APP.inspector.close();
     }
     if (nextPanel !== null) {
-      if (state.handsFree && APP.handsFree && typeof APP.handsFree.pause === 'function') {
-        APP.handsFree.pause({ silent: true });
-      }
       if (APP.drawer && APP.drawer.isOpen && APP.drawer.isOpen()) {
         APP.drawer.close();
       }
@@ -1142,178 +1132,6 @@
     return html;
   }
 
-  function normalizeVendorSvgSig(svgHtml) {
-    if (!svgHtml || typeof svgHtml !== 'string') return '';
-    return svgHtml
-      .replace(/<title[\s\S]*?<\/title>/gi, '')
-      .replace(/\s(?:id|aria-label|title|data-[a-z0-9_-]+)="[^"]*"/gi, '')
-      .replace(/url\(#[^)]*\)/gi, 'url(#)')
-      .replace(/(?:xlink:)?href="#[^"]*"/gi, 'href="#"')
-      .replace(/\s+/g, ' ')
-      .trim();
-  }
-
-  function buildPersonaDropdownMetaHtml(p) {
-    if (!p || typeof p !== 'object') return '';
-    const explicitModelId = getPersonaLockedModelId(p);
-    const linkedEntry = (typeof p.linkedVoice === 'string' && p.linkedVoice.trim())
-      ? findVoicePresetEntry(p.linkedVoice.trim())
-      : null;
-
-    const icons = [];
-    let llmVendorKey = '';
-    let llmSig = '';
-
-    if (explicitModelId) {
-      llmVendorKey = core.getLlmVendorKey ? core.getLlmVendorKey(explicitModelId) : '';
-      const llmSvg = getLlmVendorIcon(explicitModelId);
-      if (llmSvg) {
-        llmSig = normalizeVendorSvgSig(llmSvg);
-        icons.push(llmSvg);
-      }
-    }
-
-    if (linkedEntry && linkedEntry.preset) {
-      const vp = linkedEntry.preset;
-      const effectiveTtsId = inferPresetTtsId(vp, state.ttsId);
-      const ttsVendorKey = core.getTtsVendorKey ? core.getTtsVendorKey(effectiveTtsId) : '';
-      const ttsSvg = getTtsVendorIcon(effectiveTtsId);
-      if (ttsSvg) {
-        const ttsSig = normalizeVendorSvgSig(ttsSvg);
-        const sameVendor = Boolean(
-          (llmVendorKey && ttsVendorKey && llmVendorKey === ttsVendorKey) ||
-          (llmSig && ttsSig && llmSig === ttsSig)
-        );
-        if (!sameVendor) {
-          icons.push(ttsSvg);
-        }
-      }
-    }
-
-    if (icons.length === 0) return '';
-    return icons
-      .map((svg) => `<span class="mdd-persona-vendor-ico" aria-hidden="true">${svg}</span>`)
-      .join('');
-  }
-
-  function getVoiceLinkedPersonaNames(voiceKey) {
-    const linked = getPersonasLinkedToVoice(voiceKey);
-    if (!linked || linked.length === 0) return [];
-    return linked.map((entry) => getPersonaDisplayName(entry.index)).filter(Boolean);
-  }
-
-  function buildVoiceDropdownLinkedPlaceholderHtml(voiceKey) {
-    const names = getVoiceLinkedPersonaNames(voiceKey);
-    if (names.length === 0) return '';
-    const pillsHtml = names
-      .map((n) => `<span class="mdd-link-pill">${escapeHtml(n)}</span>`)
-      .join('');
-    return `<span class="mdd-linked-group" data-voice-linked-key="${escapeHtml(voiceKey)}"><span class="mdd-link-ico" aria-hidden="true">${ICONS.linkChain}</span>${pillsHtml}</span>`;
-  }
-
-  function fitVoiceDropdownLinkedGroups() {
-    if (!popoverMenu) return;
-    const groups = popoverMenu.querySelectorAll('.mdd-linked-group[data-voice-linked-key]');
-    if (!groups || groups.length === 0) return;
-
-    const ctx = measureCtx || document.createElement('canvas').getContext('2d');
-    const baseCs = window.getComputedStyle(popoverMenu);
-    const fontFamily = (baseCs && baseCs.fontFamily) || '"Google Sans", "Inter", -apple-system, BlinkMacSystemFont, sans-serif';
-    const measurePillText = (str) => {
-      if (!ctx) return str.length * 6.6;
-      ctx.font = `450 11.5px ${fontFamily}`;
-      return ctx.measureText(str).width;
-    };
-
-    const LINK_ICO_W = 12;
-    const GROUP_GAP = 4;
-    const PILL_PAD_X = 16; // 7px left + 7px right + 2px safety
-
-    groups.forEach((groupEl) => {
-      const voiceKey = groupEl.dataset.voiceLinkedKey;
-      const names = getVoiceLinkedPersonaNames(voiceKey);
-      if (names.length === 0) {
-        groupEl.innerHTML = '';
-        return;
-      }
-
-      const nameRowEl = groupEl.closest('.mdd-opt-name-row');
-      const voiceNameEl = nameRowEl ? nameRowEl.querySelector('.mdd-opt-voice-name') : null;
-      if (!nameRowEl || !voiceNameEl) return;
-
-      voiceNameEl.style.maxWidth = '';
-      const rowAvailW = nameRowEl.clientWidth;
-      if (rowAvailW <= 24) return;
-
-      const nameCs = window.getComputedStyle(voiceNameEl);
-      let voiceNameW = voiceNameEl.scrollWidth || voiceNameEl.offsetWidth || 0;
-      if (ctx) {
-        ctx.font = `${nameCs.fontWeight || '400'} ${nameCs.fontSize || '15px'} ${nameCs.fontFamily || fontFamily}`;
-        voiceNameW = Math.ceil(ctx.measureText(voiceNameEl.textContent || '').width) + 2;
-      }
-
-      const rowGap = 7;
-      const minGroupW = 104;
-      const maxVoiceW = Math.max(58, rowAvailW - rowGap - minGroupW);
-      if (voiceNameW > maxVoiceW) {
-        voiceNameEl.style.maxWidth = `${Math.floor(maxVoiceW)}px`;
-        voiceNameW = maxVoiceW;
-      }
-
-      const availForGroup = Math.max(0, Math.floor(rowAvailW - voiceNameW - rowGap));
-      const availForPills = Math.max(0, availForGroup - LINK_ICO_W - GROUP_GAP);
-      const n = names.length;
-      const pillWidths = names.map((nm) => Math.ceil(measurePillText(nm)) + PILL_PAD_X);
-      const moreWidth = (rem) => Math.ceil(measurePillText(`and ${rem} more`)) + GROUP_GAP + 3;
-      const icoHtml = `<span class="mdd-link-ico" aria-hidden="true">${ICONS.linkChain}</span>`;
-
-      let totalAll = 0;
-      for (let i = 0; i < n; i++) {
-        totalAll += pillWidths[i] + (i > 0 ? GROUP_GAP : 0);
-      }
-
-      if (totalAll <= availForPills) {
-        groupEl.innerHTML = icoHtml + names
-          .map((nm) => `<span class="mdd-link-pill">${escapeHtml(nm)}</span>`)
-          .join('');
-        return;
-      }
-
-      let fitCount = 0;
-      for (let k = n - 1; k >= 1; k--) {
-        let sumW = 0;
-        for (let i = 0; i < k; i++) {
-          sumW += pillWidths[i] + (i > 0 ? GROUP_GAP : 0);
-        }
-        const rem = n - k;
-        if (sumW + moreWidth(rem) <= availForPills) {
-          fitCount = k;
-          break;
-        }
-      }
-
-      if (fitCount >= 1) {
-        const rem = n - fitCount;
-        const pillsHtml = names.slice(0, fitCount)
-          .map((nm) => `<span class="mdd-link-pill">${escapeHtml(nm)}</span>`)
-          .join('');
-        groupEl.innerHTML = `${icoHtml}${pillsHtml}<span class="mdd-link-more">and ${rem} more</span>`;
-        return;
-      }
-
-      // Even the 1st persona pill is wider than the remaining row: clamp ONLY to remaining width minus "and N more" (if n > 1)
-      const rem = n - 1;
-      const reservedMore = rem > 0 ? moreWidth(rem) : 0;
-      const maxFirstPillW = Math.floor(availForPills - reservedMore);
-      if (maxFirstPillW >= 28) {
-        const moreHtml = rem > 0 ? `<span class="mdd-link-more">and ${rem} more</span>` : '';
-        groupEl.innerHTML = `${icoHtml}<span class="mdd-link-pill is-clamped" style="max-width:${maxFirstPillW}px">${escapeHtml(names[0])}</span>${moreHtml}`;
-      } else {
-        groupEl.innerHTML = `${icoHtml}<span class="mdd-link-more">${n}</span>`;
-      }
-    });
-  }
-
   function buildPersonaPickerSubHtml(p) {
     if (!p || typeof p !== 'object') return '';
     const parts = [];
@@ -1379,8 +1197,8 @@
       leftActions: [
         {
           id: 'import',
-          ariaLabel: 'Import (PNG, JSON)',
-          title: 'Import (PNG, JSON)',
+          ariaLabel: 'Import Card / Doc',
+          title: 'Import Card / Doc',
           iconHtml: PERSONA_CARD_IMPORT_SVG,
           disabled: Boolean(personaCardBusy),
           onClick: (idx) => {
@@ -1389,8 +1207,8 @@
         },
         {
           id: 'export',
-          ariaLabel: 'Share (PNG)',
-          title: 'Share (PNG)',
+          ariaLabel: 'Export Card',
+          title: 'Export Card',
           iconHtml: PERSONA_CARD_EXPORT_SVG,
           onClick: (idx) => {
             openCardExportModal(idx);
@@ -1435,9 +1253,6 @@
 
   function openPersonaPicker() {
     if (state.micState !== 'idle' || !APP.spinner || typeof APP.spinner.open !== 'function') return;
-    if (state.handsFree && APP.handsFree && typeof APP.handsFree.pause === 'function') {
-      APP.handsFree.pause({ silent: true });
-    }
     if (isVoicePresetContextMenuOpen()) closeVoicePresetContextMenu();
     if (state.openPopover) closePopover();
     if (state.activeBottomPanel) setBottomPanel(null);
@@ -1841,9 +1656,6 @@
 
   function openVoicePicker() {
     if (state.micState !== 'idle' || !APP.spinner || typeof APP.spinner.open !== 'function') return;
-    if (state.handsFree && APP.handsFree && typeof APP.handsFree.pause === 'function') {
-      APP.handsFree.pause({ silent: true });
-    }
     if (isVoicePresetContextMenuOpen()) closeVoicePresetContextMenu();
     if (state.openPopover) closePopover();
     if (state.activeBottomPanel) setBottomPanel(null);
@@ -2121,7 +1933,6 @@
   function isAnyOverlayBlockingMicSwipe() {
     if (document.documentElement.classList.contains('pin-locked')) return true;
     if (state.micState !== 'idle' || state.micStarting) return true;
-    if (state.handsFree) return true;
     if (state.activeBottomPanel || state.openPopover || isAnyPickerOpen()) return true;
     if (drawer && drawer.classList.contains('open')) return true;
     if (historyDrawerEl && historyDrawerEl.classList.contains('open')) return true;
@@ -2967,9 +2778,6 @@
     }
 
     if (type === 'model' || type === 'thinking' || type === 'info') {
-      if ((type === 'model' || type === 'thinking') && state.handsFree && APP.handsFree && typeof APP.handsFree.pause === 'function') {
-        APP.handsFree.pause({ silent: true });
-      }
       setBottomPanel(null);
     }
 
@@ -3004,29 +2812,21 @@
         const p = state.voicePresets[key];
         const label = (p && p.name && p.name.trim()) ? p.name.trim() : key;
         const effTtsId = inferPresetTtsId(p, state.ttsId);
-        const linkedHtml = buildVoiceDropdownLinkedPlaceholderHtml(key);
+        const linkInfo = buildVoiceLinkedBadgeText(key);
+        const badgeHtml = linkInfo ? `<span class="mdd-link-badge">${escapeHtml(linkInfo.text)}</span>` : '';
         const sel = state.activeVoicePreset === key ? 'selected' : '';
         html += `
           <button class="model-opt ${sel}" data-select-voice-preset="${escapeHtml(key)}">
             <span class="mdd-opt-lead">
               <span class="mdd-vendor-ico" aria-hidden="true">${getTtsVendorIcon(effTtsId)}</span>
-              <span class="mdd-opt-name-row">
-                <span class="mdd-opt-voice-name">${escapeHtml(label)}</span>
-                ${linkedHtml}
-              </span>
+              <span class="mdd-opt-label">${escapeHtml(label)}${badgeHtml}</span>
             </span>
             ${ICONS.mddCheck}
           </button>`;
       });
       html += '</div>';
       popoverMenu.innerHTML = html;
-      const rowEl = anchorEl.closest && anchorEl.closest('.audio-preset-row');
-      const popW = rowEl ? Math.round(rowEl.getBoundingClientRect().width) : null;
-      positionPopover(anchorEl, { align: 'center', dropUp: false, autoFlip: true, matchWidth: !popW, fixedWidth: popW });
-      fitVoiceDropdownLinkedGroups();
-      requestAnimationFrame(() => {
-        if (state.openPopover === 'voicePreset') fitVoiceDropdownLinkedGroups();
-      });
+      positionPopover(anchorEl, { align: 'center', dropUp: false, autoFlip: true, matchWidth: true });
 
       popoverMenu.querySelectorAll('[data-select-voice-preset]').forEach((btn) => {
         btn.addEventListener('click', () => {
@@ -3043,20 +2843,16 @@
       let html = '<div class="mdd-list">';
       list.forEach((p, idx) => {
         const label = getPersonaDisplayName(idx);
-        const metaHtml = buildPersonaDropdownMetaHtml(p);
         const sel = state.activePersonaIndex === idx ? 'selected' : '';
         html += `
           <button class="model-opt ${sel}" data-select-persona-idx="${idx}">
-            <span class="mdd-opt-label">${escapeHtml(label)}</span>
-            ${metaHtml ? `<span class="mdd-persona-meta" aria-hidden="true">${metaHtml}</span>` : ''}
+            <span>${escapeHtml(label)}</span>
             ${ICONS.mddCheck}
           </button>`;
       });
       html += '</div>';
       popoverMenu.innerHTML = html;
-      const rowEl = anchorEl.closest && anchorEl.closest('.audio-preset-row');
-      const popW = rowEl ? Math.round(rowEl.getBoundingClientRect().width) : null;
-      positionPopover(anchorEl, { align: 'center', dropUp: false, autoFlip: true, matchWidth: !popW, fixedWidth: popW });
+      positionPopover(anchorEl, { align: 'center', dropUp: false, autoFlip: true, matchWidth: true });
 
       popoverMenu.querySelectorAll('[data-select-persona-idx]').forEach((btn) => {
         btn.addEventListener('click', () => {
@@ -3340,52 +3136,12 @@
         const vp = state.voicePresets[key];
         const vpId = (vp && typeof vp.id === 'string' && vp.id.trim()) ? vp.id.trim() : key;
         const label = getPresetDisplayName(key);
-        const linkedHtml = buildVoiceDropdownLinkedPlaceholderHtml(key);
+        const linkInfo = buildVoiceLinkedBadgeText(key);
+        const badgeHtml = linkInfo ? `<span class="mdd-link-badge">${escapeHtml(linkInfo.text)}</span>` : '';
         const sel = curLinkedKey === key ? 'selected' : '';
         html += `
           <button class="model-opt ${sel}" data-select-persona-link-voice="${escapeHtml(vpId)}">
-            <span class="mdd-opt-name-row">
-              <span class="mdd-opt-voice-name">${escapeHtml(label)}</span>
-              ${linkedHtml}
-            </span>
-            ${ICONS.mddCheck}
-          </button>`;
-      });
-      html += '</div>';
-      popoverMenu.innerHTML = html;
-      const shellW = appShell ? Math.round(appShell.getBoundingClientRect().width) : 390;
-      const plvW = Math.min(316, Math.max(Math.round(anchorEl.getBoundingClientRect().width), Math.min(276, shellW - 32)));
-      positionPopover(anchorEl, { align: 'right', dropUp: false, autoFlip: true, fixedWidth: plvW });
-      fitVoiceDropdownLinkedGroups();
-      requestAnimationFrame(() => {
-        if (state.openPopover === 'personaLinkVoice') fitVoiceDropdownLinkedGroups();
-      });
-
-      popoverMenu.querySelectorAll('[data-select-persona-link-voice]').forEach((btn) => {
-        btn.addEventListener('click', () => {
-          state.personaDraft.linkedVoice = btn.dataset.selectPersonaLinkVoice || '';
-          syncPersonaUI();
-          persistSettings();
-          closePopover();
-        });
-      });
-    }
-
-    if (type === 'personaOtherAccess') {
-      anchorEl.classList.add('open');
-      popoverMenu.classList.add('selector-menu');
-      const curAccess = getPersonaAiPersonaAccess();
-      const opts = Array.isArray(AI_PERSONA_ACCESS_OPTIONS) ? AI_PERSONA_ACCESS_OPTIONS : [
-        { id: 'off', label: 'None' },
-        { id: 'read', label: 'Read only' },
-        { id: 'read_write', label: 'Write and read' }
-      ];
-      let html = '<div class="mdd-list">';
-      opts.forEach((opt) => {
-        const sel = curAccess === opt.id ? 'selected' : '';
-        html += `
-          <button class="model-opt ${sel}" data-select-persona-other="${escapeHtml(opt.id)}">
-            <span>${escapeHtml(opt.label)}</span>
+            <span>${escapeHtml(label)}${badgeHtml}</span>
             ${ICONS.mddCheck}
           </button>`;
       });
@@ -3393,10 +3149,9 @@
       popoverMenu.innerHTML = html;
       positionPopover(anchorEl, { align: 'right', dropUp: false, autoFlip: true, matchWidth: true });
 
-      popoverMenu.querySelectorAll('[data-select-persona-other]').forEach((btn) => {
+      popoverMenu.querySelectorAll('[data-select-persona-link-voice]').forEach((btn) => {
         btn.addEventListener('click', () => {
-          const nextVal = normalizeAiPersonaAccess(btn.dataset.selectPersonaOther);
-          state.personaDraft.aiPersonaAccess = nextVal;
+          state.personaDraft.linkedVoice = btn.dataset.selectPersonaLinkVoice || '';
           syncPersonaUI();
           persistSettings();
           closePopover();
@@ -3715,12 +3470,20 @@
       popoverMenu.querySelectorAll('[data-select-tts]').forEach((btn) => {
         btn.addEventListener('click', () => {
           const nextTts = btn.dataset.selectTts;
+          const prevTagMode = getTtsTagMode(state.ttsId);
+          const nextTagMode = getTtsTagMode(nextTts);
           if (nextTts !== state.ttsId) {
             stopTtsOnManualVoiceChange('manual_voice_change');
           }
           state.ttsId = nextTts;
           state.voiceDraft.ttsId = state.ttsId;
-          state.voiceDraft.tagPack = normalizeTagPack(state.voiceDraft.tagPack);
+          const nextTp = normalizeTagPack(state.voiceDraft.tagPack);
+          state.voiceDraft.tagPack = nextTp;
+          if (prevTagMode === 'fish' && nextTagMode !== 'fish' && nextTp.fishOverrideEnabled && state.voiceDraft.tagPackEnabled === false) {
+            state.voiceDraft.tagPackEnabled = true;
+          } else if (nextTagMode === 'fish' && nextTp.fishOverrideEnabled && state.voiceDraft.tagPackEnabled !== false) {
+            state.voiceDraft.tagPackEnabled = false;
+          }
           /* ARCHIVED: Server speed clamp on TTS change
           state.voiceDraft.serverSpeed = clampTtsServerSpeed(state.voiceDraft.serverSpeed, state.ttsId);
           */
@@ -4276,12 +4039,8 @@
   popoverBackdrop.addEventListener('click', closePopover);
   document.addEventListener('keydown', (e) => {
     if (state.micState !== 'idle') {
-      if (e.key === 'Escape') {
-        if (state.handsFree && APP.handsFree && typeof APP.handsFree.exit === 'function') {
-          APP.handsFree.exit();
-        } else if (APP.stt && typeof APP.stt.cancel === 'function') {
-          APP.stt.cancel();
-        }
+      if (e.key === 'Escape' && APP.stt && typeof APP.stt.cancel === 'function') {
+        APP.stt.cancel();
       }
       return;
     }
@@ -4324,8 +4083,6 @@
           } else {
             APP.drawer.close();
           }
-        } else if (state.handsFree && APP.handsFree && typeof APP.handsFree.exit === 'function') {
-          APP.handsFree.exit();
         }
       }
     }
@@ -4341,8 +4098,6 @@
   let wasAudioDraftDirty = false;
   let voicePresetSelectBtn = null;
   let voicePresetSelectLabel = null;
-  let voicePresetMoreBtn = null;
-  let personaMoreBtn = null;
   let presetSettingsAccordionBtn = null;
   let presetSettingsCollapse = null;
   let audioBaseCardEl = null;
@@ -4895,7 +4650,7 @@
 
   async function openTagPackTtsSystemPromptEditor() {
     if (state.micState !== 'idle') return;
-    if (!ttsModelSupportsPrompt(state.ttsId)) return;
+    if (getTtsTagMode(state.ttsId) !== 'gemini') return;
     if (!state.voiceDraft || state.voiceDraft.tagPackEnabled === false) return;
     if (!APP.modal || typeof APP.modal.openTextEditor !== 'function') return;
 
@@ -4903,11 +4658,11 @@
     const currentVal = typeof tp.ttsSystemPrompt === 'string' ? tp.ttsSystemPrompt : '';
 
     const nextVal = await APP.modal.openTextEditor({
-      title: 'Tagging instructions',
+      title: 'TTS System Prompt',
       fieldType: 'instructions',
       multiline: true,
       value: currentVal,
-      placeholder: 'System prompt sent directly to TTS engine (optional {{lang}} macro)...',
+      placeholder: 'System prompt sent directly to Gemini TTS (optional {{lang}} macro)...',
       maxLength: 4000,
       trim: true,
       allowEmpty: true
@@ -4923,7 +4678,7 @@
 
   async function openTagPackVoiceDirectionEditor() {
     if (state.micState !== 'idle') return;
-    if (!ttsModelSupportsPrompt(state.ttsId)) return;
+    if (getTtsTagMode(state.ttsId) !== 'gemini') return;
     if (!state.voiceDraft || state.voiceDraft.tagPackEnabled === false) return;
     if (!APP.modal || typeof APP.modal.openTextEditor !== 'function') return;
 
@@ -4935,7 +4690,7 @@
       fieldType: 'instructions',
       multiline: true,
       value: currentVal,
-      placeholder: 'Voice direction & tagging instructions sent to the chat LLM...',
+      placeholder: 'Tagging instructions sent directly to the chat LLM...',
       maxLength: 4000,
       trim: true,
       allowEmpty: true
@@ -4951,8 +4706,8 @@
 
   async function openTagPackFishOverrideEditor() {
     if (state.micState !== 'idle') return;
-    if (!ttsModelSupportsTagPack(state.ttsId) || ttsModelSupportsPrompt(state.ttsId)) return;
-    if (!state.voiceDraft || state.voiceDraft.tagPackEnabled === false) return;
+    if (getTtsTagMode(state.ttsId) !== 'fish') return;
+    if (!state.voiceDraft) return;
     if (!APP.modal || typeof APP.modal.openTextEditor !== 'function') return;
 
     const tp = normalizeTagPack(state.voiceDraft.tagPack);
@@ -4960,11 +4715,11 @@
     const currentVal = typeof tp.fishOverride === 'string' ? tp.fishOverride : '';
 
     const nextVal = await APP.modal.openTextEditor({
-      title: 'Tagging Instructions',
+      title: 'Override DTTS tagging',
       fieldType: 'instructions',
       multiline: true,
       value: currentVal,
-      placeholder: 'Custom {{tag}} instructions sent to the chat LLM when Auto tagging is Off...',
+      placeholder: 'Character voice override, {{tag}} format, and Fish Audio cadence instructions...',
       maxLength: 4000,
       trim: true,
       allowEmpty: true
@@ -4976,58 +4731,6 @@
     state.voiceDraft.tagPack = normalizeTagPack(nextTp);
     syncAudioPanelUI();
     persistSettings();
-  }
-
-  function pickDefaultAvailableTtsId() {
-    const models = Array.isArray(TTS_MODELS) ? TTS_MODELS : [];
-    const hasOrKey = Boolean((state.apiKeys && state.apiKeys.openrouter || '').trim());
-    const hasElevenKey = Boolean((state.apiKeys && state.apiKeys.elevenlabs || '').trim());
-    const geminiDefault = models.find((t) => t && t.id === 'google/gemini-3.8-flash-lite-tts')
-      || models.find((t) => t && String(t.id || '').startsWith('google/gemini'));
-    if (hasOrKey && geminiDefault) return geminiDefault.id;
-    if (!hasOrKey && hasElevenKey && models.some((t) => t && t.id === 'elevenlabs-byok')) {
-      return 'elevenlabs-byok';
-    }
-    if (geminiDefault) return geminiDefault.id;
-    return (models[0] && models[0].id) ? models[0].id : 'google/gemini-3.8-flash-lite-tts';
-  }
-
-  function createNewDefaultVoicePreset() {
-    if (state.micState !== 'idle') return;
-    ensureVoicePresetsNormalized(state.voicePresets);
-    const presets = state.voicePresets || {};
-    const keys = Object.keys(presets);
-    const existingNames = new Set(keys.map((k) => getPresetDisplayName(k).toLowerCase()));
-
-    let idx = keys.length + 1;
-    let newKey = `Voice ${idx}`;
-    while (Object.prototype.hasOwnProperty.call(presets, newKey) || existingNames.has(newKey.toLowerCase())) {
-      idx += 1;
-      newKey = `Voice ${idx}`;
-    }
-
-    const defaultTtsId = pickDefaultAvailableTtsId();
-    const voices = (APP.tts && typeof APP.tts.getVoices === 'function')
-      ? APP.tts.getVoices(defaultTtsId)
-      : [];
-    const defaultVoice = (voices && voices[0] && voices[0].id) ? voices[0].id : 'Puck';
-
-    const freshPreset = normalizeVoicePreset({
-      id: generateVoiceId(),
-      name: newKey,
-      ttsId: defaultTtsId,
-      voice: defaultVoice,
-      speed: 1.00,
-      pitch: 1.00,
-      tagPackEnabled: true
-    });
-    freshPreset.ttsId = defaultTtsId;
-
-    state.voicePresets[newKey] = freshPreset;
-    selectVoicePresetByKey(newKey, { source: 'manual' });
-    syncPersonaUI();
-    persistSettings(true);
-    showToast(`Created: ${newKey}`);
   }
 
   function duplicateActiveVoicePreset(explicitKey = null) {
@@ -5214,11 +4917,11 @@
     const extraActionsHtml = isPersonaCtx
       ? `
         <button type="button" class="vp-ctx-item${importDisabled ? ' is-disabled' : ''}" role="menuitem" data-vp-action="import"${importDisabled ? ' disabled aria-disabled="true"' : ''}>
-          <span>Import (PNG, JSON)</span>
+          <span>Import</span>
           <span class="vp-ctx-icon" aria-hidden="true">${ICONS.import}</span>
         </button>
         <button type="button" class="vp-ctx-item" role="menuitem" data-vp-action="share">
-          <span>Share (PNG)</span>
+          <span>Share</span>
           <span class="vp-ctx-icon" aria-hidden="true">${ICONS.share}</span>
         </button>
       `
@@ -5234,10 +4937,6 @@
       `;
 
     voicePresetCtxMenuEl.innerHTML = `
-      <button type="button" class="vp-ctx-item" role="menuitem" data-vp-action="new">
-        <span>New</span>
-        <span class="vp-ctx-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><line x1="12" y1="5" x2="12" y2="19"></line><line x1="5" y1="12" x2="19" y2="12"></line></svg></span>
-      </button>
       <button type="button" class="vp-ctx-item" role="menuitem" data-vp-action="rename">
         <span>Rename</span>
         <span class="vp-ctx-icon" aria-hidden="true">${ICONS.editPencil}</span>
@@ -5260,10 +4959,7 @@
         if (itemBtn.disabled) return;
         const action = itemBtn.dataset.vpAction;
         closeVoicePresetContextMenu();
-        if (action === 'new') {
-          if (isPersonaCtx) createNewDefaultPersona();
-          else createNewDefaultVoicePreset();
-        } else if (action === 'rename') {
+        if (action === 'rename') {
           if (isPersonaCtx) renameActivePersona(targetPersonaIdx);
           else renameActiveVoicePreset(targetVoiceKey);
         } else if (action === 'duplicate') {
@@ -5307,10 +5003,7 @@
     }
 
     const anchorCenterX = (rect.left - shellRect.left) + (rect.width / 2);
-    const rawLeft = rect.width <= 64
-      ? ((rect.right - shellRect.left) - menuW)
-      : (anchorCenterX - menuW / 2);
-    const leftPx = Math.max(12, Math.min(Math.round(rawLeft), Math.round(shellRect.width - menuW - 12)));
+    const leftPx = Math.max(12, Math.min(Math.round(anchorCenterX - menuW / 2), Math.round(shellRect.width - menuW - 12)));
 
     voicePresetCtxMenuEl.style.top = `${topPx}px`;
     voicePresetCtxMenuEl.style.left = `${leftPx}px`;
@@ -5851,18 +5544,6 @@
     }
     voicePresetSelectBtn = document.getElementById('voicePresetSelectBtn');
     voicePresetSelectLabel = document.getElementById('voicePresetSelectLabel');
-    voicePresetMoreBtn = document.getElementById('voicePresetMoreBtn');
-    if (voicePresetMoreBtn) {
-      voicePresetMoreBtn.addEventListener('click', (e) => {
-        e.stopPropagation();
-        if (state.micState !== 'idle') return;
-        if (isVoicePresetContextMenuOpen() && voicePresetCtxAnchorEl === voicePresetMoreBtn) {
-          closeVoicePresetContextMenu();
-          return;
-        }
-        openVoicePresetContextMenu(voicePresetMoreBtn, 'voice');
-      });
-    }
     presetSettingsAccordionBtn = document.getElementById('presetSettingsAccordionBtn');
     presetSettingsCollapse = document.getElementById('presetSettingsCollapse');
     audioBaseCardEl = document.getElementById('audioBaseCard');
@@ -5944,7 +5625,13 @@
     if (tagPackEnabledToggleBtn) {
       tagPackEnabledToggleBtn.addEventListener('click', () => {
         if (state.micState !== 'idle' || tagPackEnabledToggleBtn.disabled) return;
-        state.voiceDraft.tagPackEnabled = !(state.voiceDraft.tagPackEnabled !== false);
+        const nextOn = !(state.voiceDraft.tagPackEnabled !== false);
+        state.voiceDraft.tagPackEnabled = nextOn;
+        const nextTp = normalizeTagPack(state.voiceDraft.tagPack);
+        if (nextOn && nextTp.fishOverrideEnabled) {
+          nextTp.fishOverrideEnabled = false;
+        }
+        state.voiceDraft.tagPack = normalizeTagPack(nextTp);
         syncAudioPanelUI();
         persistSettings();
       });
@@ -5954,8 +5641,11 @@
       tagPackFishOverrideToggleBtn.addEventListener('click', () => {
         if (state.micState !== 'idle' || tagPackFishOverrideToggleBtn.disabled) return;
         const nextTp = normalizeTagPack(state.voiceDraft.tagPack);
-        // Auto tagging On <-> fishOverrideEnabled=false; Auto tagging Off <-> fishOverrideEnabled=true (custom Tagging Instructions)
-        nextTp.fishOverrideEnabled = !Boolean(nextTp.fishOverrideEnabled);
+        const nextOn = !Boolean(nextTp.fishOverrideEnabled);
+        nextTp.fishOverrideEnabled = nextOn;
+        if (nextOn) {
+          state.voiceDraft.tagPackEnabled = false;
+        }
         state.voiceDraft.tagPack = normalizeTagPack(nextTp);
         syncAudioPanelUI();
         persistSettings();
@@ -6641,23 +6331,23 @@
     if (audioProviderFieldsEl) audioProviderFieldsEl.classList.toggle('tts-hidden', !hasAdvancedFields);
     if (advancedSettingsAccordionEl) advancedSettingsAccordionEl.classList.remove('tts-hidden');
 
-    if (voicePresetMoreBtn) {
-      voicePresetMoreBtn.disabled = isMicLocked;
-      if (isMicLocked) voicePresetMoreBtn.setAttribute('aria-disabled', 'true');
-      else voicePresetMoreBtn.removeAttribute('aria-disabled');
-    }
-
     const tagMode = getTtsTagMode(state.ttsId);
     const supportsTagPack = tagMode !== 'none';
-    const isPromptedTts = supportsTagPack && ttsModelSupportsPrompt(state.ttsId);
-    const isNonPromptedTagTts = supportsTagPack && !isPromptedTts;
+    const isGeminiTag = tagMode === 'gemini';
+    const isFishTag = tagMode === 'fish';
+    const supportsArcStages = isFishTag || tagMode === 'eleven';
+    const showArcStages = supportsArcStages || isGeminiTag;
+    const supportsReactivity = supportsArcStages || tagMode === 'mistral';
+    const supportsTransition = supportsArcStages;
     const tpOn = Boolean(state.voiceDraft && state.voiceDraft.tagPackEnabled !== false);
     const tp = normalizeTagPack(state.voiceDraft && state.voiceDraft.tagPack);
-    const autoTaggingOn = !Boolean(tp.fishOverrideEnabled);
+    const fishPromptedOn = Boolean(isFishTag && tp.fishOverrideEnabled);
     const tpInteractive = supportsTagPack && tpOn && !isMicLocked;
-    const autoToggleInteractive = tpInteractive && isNonPromptedTagTts;
-    const customTagInstrInteractive = autoToggleInteractive && !autoTaggingOn;
-    const dirInteractive = tpInteractive && isPromptedTts;
+    const fishToggleInteractive = isFishTag && !isMicLocked;
+    const fishOverrideFieldInteractive = fishToggleInteractive && fishPromptedOn;
+    const arcMuted = isGeminiTag || (tpOn && fishPromptedOn);
+    const arcInteractive = tpInteractive && !isGeminiTag && !fishPromptedOn;
+    const dirInteractive = tpInteractive && isGeminiTag;
 
     if (tagPackAccordionEl) {
       tagPackAccordionEl.classList.toggle('tts-hidden', !supportsTagPack);
@@ -6672,38 +6362,67 @@
       tagPackControlsWrapEl.classList.toggle('is-disabled', !tpInteractive);
     }
 
-    // Non-prompted engines (Fish Audio, Eleven v3+, Grok, Mistral): Auto tagging On/Off + Tagging Instructions
     if (tagPackFishOverrideSectionEl) {
-      tagPackFishOverrideSectionEl.classList.toggle('tts-hidden', !isNonPromptedTagTts);
+      tagPackFishOverrideSectionEl.classList.toggle('tts-hidden', !isFishTag);
     }
     if (tagPackFishOverrideToggleBtn) {
-      tagPackFishOverrideToggleBtn.disabled = !autoToggleInteractive;
-      if (!autoToggleInteractive) tagPackFishOverrideToggleBtn.setAttribute('aria-disabled', 'true');
+      tagPackFishOverrideToggleBtn.disabled = !fishToggleInteractive;
+      if (!fishToggleInteractive) tagPackFishOverrideToggleBtn.setAttribute('aria-disabled', 'true');
       else tagPackFishOverrideToggleBtn.removeAttribute('aria-disabled');
     }
     if (tagPackFishOverrideRowEl) {
-      tagPackFishOverrideRowEl.classList.toggle('is-disabled', !customTagInstrInteractive);
+      tagPackFishOverrideRowEl.classList.toggle('is-disabled', !fishOverrideFieldInteractive);
     }
     if (tagPackFishOverrideBtnEl) {
-      tagPackFishOverrideBtnEl.disabled = !customTagInstrInteractive;
-      if (!customTagInstrInteractive) tagPackFishOverrideBtnEl.setAttribute('aria-disabled', 'true');
+      tagPackFishOverrideBtnEl.disabled = !fishOverrideFieldInteractive;
+      if (!fishOverrideFieldInteractive) tagPackFishOverrideBtnEl.setAttribute('aria-disabled', 'true');
       else tagPackFishOverrideBtnEl.removeAttribute('aria-disabled');
     }
 
-    // Voice Dynamics & 5 Stage sections stay hidden in UI (preserved in code for Auto tagging engine)
     if (tagPackDynamicsSectionEl) {
-      tagPackDynamicsSectionEl.classList.add('tts-hidden');
+      tagPackDynamicsSectionEl.classList.toggle('is-muted', arcMuted);
     }
+    setRowVisibilityAndLock(tagPackReactivityRowEl, [tagPackReactivityBtnEl], supportsReactivity || isGeminiTag, !arcInteractive || !supportsReactivity);
+    setRowVisibilityAndLock(tagPackTransitionRowEl, [tagPackTransitionBtnEl], supportsTransition || isGeminiTag, !arcInteractive || !supportsTransition);
+    setRowVisibilityAndLock(tagPackFxRateRowEl, [tagPackFxRateBtnEl], supportsTagPack, !arcInteractive);
+    [tagPackReactivityRowEl, tagPackTransitionRowEl, tagPackFxRateRowEl].forEach((row) => {
+      if (row) row.classList.remove('is-disabled');
+    });
+
     (TAG_PACK_STAGES || []).forEach((st) => {
       const els = tagPackStageEls[st.id];
-      if (els && els.section) {
-        els.section.classList.add('tts-hidden');
+      if (!els) return;
+      const stageData = tp.stages[st.id] || { tags: '', only: false };
+      const parsedStage = parseStageTagsInput(stageData.tags);
+      const hasCustom = parsedStage.mode === 'custom';
+      const fxMuted = !arcMuted && st.id === 'fx' && tp.fxRate === 'off';
+      const stageMuted = arcMuted || fxMuted;
+      const stageInteractive = arcInteractive && supportsArcStages && !fxMuted;
+      const onlyEnabled = stageInteractive && hasCustom;
+
+      if (els.section) {
+        els.section.classList.toggle('tts-hidden', !showArcStages);
+        els.section.classList.toggle('is-muted', stageMuted);
+      }
+      if (els.onlyRow) {
+        els.onlyRow.classList.toggle('is-disabled', !onlyEnabled);
+      }
+      if (els.onlyToggle) {
+        els.onlyToggle.disabled = !onlyEnabled;
+        if (!onlyEnabled) els.onlyToggle.setAttribute('aria-disabled', 'true');
+        else els.onlyToggle.removeAttribute('aria-disabled');
+      }
+      if (els.fieldWrap) {
+        els.fieldWrap.classList.toggle('is-disabled', !stageInteractive);
+      }
+      if (els.preview) {
+        els.preview.disabled = !stageInteractive;
+        if (!stageInteractive) els.preview.setAttribute('aria-disabled', 'true');
+        else els.preview.removeAttribute('aria-disabled');
       }
     });
 
-    // Prompted engines (Gemini TTS & other prompted OpenRouter TTS): Tagging instructions + Voice Direction
     if (tagPackGeminiSectionEl) {
-      tagPackGeminiSectionEl.classList.toggle('tts-hidden', !isPromptedTts);
       tagPackGeminiSectionEl.classList.toggle('is-disabled', !dirInteractive);
     }
     [tagPackTtsSystemPromptBtnEl, tagPackVoiceDirectionBtnEl].forEach((btn) => {
@@ -6816,14 +6535,14 @@
     if (tagPackEnabledValEl) {
       tagPackEnabledValEl.textContent = tpOn ? 'On' : 'Off';
     }
-    const autoTagOn = !Boolean(tp.fishOverrideEnabled);
+    const foOn = Boolean(tp.fishOverrideEnabled);
     if (tagPackFishOverrideToggleBtn) {
-      tagPackFishOverrideToggleBtn.setAttribute('aria-checked', String(autoTagOn));
+      tagPackFishOverrideToggleBtn.setAttribute('aria-checked', String(foOn));
       const pill = tagPackFishOverrideToggleBtn.querySelector('.audio-toggle-btn');
-      if (pill) pill.classList.toggle('is-on', autoTagOn);
+      if (pill) pill.classList.toggle('is-on', foOn);
     }
     if (tagPackFishOverrideToggleValEl) {
-      tagPackFishOverrideToggleValEl.textContent = autoTagOn ? 'On' : 'Off';
+      tagPackFishOverrideToggleValEl.textContent = foOn ? 'On' : 'Off';
     }
     if (tagPackFishOverridePreviewEl) {
       const foRaw = typeof tp.fishOverride === 'string' ? tp.fishOverride.replace(/\s*\n+\s*/g, ' ').trim() : '';
@@ -6910,7 +6629,13 @@
     syncAudioDirtyBar();
     refreshVoicePickerIfOpen();
 
-    syncHandsFreeButtonsUI();
+    autoTtsBtn.classList.toggle('is-active', Boolean(state.autoTts));
+    autoTtsBtn.setAttribute('aria-pressed', String(Boolean(state.autoTts)));
+    const hfBtn = document.getElementById('handsFreeBtn');
+    if (hfBtn) {
+      hfBtn.classList.toggle('is-active', Boolean(state.handsFree));
+      hfBtn.setAttribute('aria-pressed', String(Boolean(state.handsFree)));
+    }
   }
 
   // Speed autosaves directly into active preset and does NOT trigger dirty state
@@ -6966,16 +6691,6 @@
     if (norm === 'off') return 'Never';
     if (norm === 'read') return 'Read only';
     return 'Write and read';
-  }
-
-  function getPersonaAccessLabel(val) {
-    const norm = normalizeAiPersonaAccess(val);
-    const opts = Array.isArray(AI_PERSONA_ACCESS_OPTIONS) ? AI_PERSONA_ACCESS_OPTIONS : [];
-    const found = opts.find((o) => o.id === norm);
-    if (found) return found.label;
-    if (norm === 'off') return 'None';
-    if (norm === 'read_write') return 'Write and read';
-    return 'Read only';
   }
 
   function syncPersonaDirtyBar() {
@@ -7070,11 +6785,6 @@
     const trimmed = String(nextName).trim().slice(0, 32);
     if (!trimmed) return;
 
-    if (typeof isPersonaNameTaken === 'function' && isPersonaNameTaken(trimmed, idx)) {
-      showToast(`Persona "${trimmed}" already exists`);
-      return;
-    }
-
     state.personas[idx].name = trimmed;
     if (state.activePersonaIndex === idx && state.personaDraft) {
       state.personaDraft.name = trimmed;
@@ -7102,69 +6812,6 @@
       n += 1;
     }
     return candidate;
-  }
-
-  function pickDefaultAvailableLlmModelId() {
-    const activeModels = (APP.chat && typeof APP.chat.getActiveModels === 'function')
-      ? APP.chat.getActiveModels()
-      : [];
-    const globalModels = Array.isArray(state.chatModels) ? state.chatModels : [];
-    const pool = (Array.isArray(activeModels) && activeModels.length > 0) ? activeModels : globalModels;
-
-    if (Array.isArray(pool) && pool.length > 0) {
-      const isArgon = (m) => {
-        if (!m || !m.id) return false;
-        const hay = `${m.id} ${m.label || ''} ${m.fullName || ''}`.toLowerCase();
-        return hay.includes('argon');
-      };
-      const isGemini = (m) => {
-        if (!m || !m.id) return false;
-        const idL = String(m.id).toLowerCase();
-        return idL.startsWith('google/gemini') || idL.includes('gemini');
-      };
-      const paidArgon = pool.find((m) => isArgon(m) && !m.isFree && !String(m.id).endsWith(':free'));
-      if (paidArgon) return paidArgon.id;
-      const anyArgon = pool.find(isArgon);
-      if (anyArgon) return anyArgon.id;
-      const paidGemini = pool.find((m) => isGemini(m) && !m.isFree && !String(m.id).endsWith(':free'));
-      if (paidGemini) return paidGemini.id;
-      const anyGemini = pool.find(isGemini);
-      if (anyGemini) return anyGemini.id;
-      if (pool[0] && pool[0].id) return pool[0].id;
-    }
-
-    return (typeof state.modelId === 'string' && state.modelId.trim()) ? state.modelId.trim() : '';
-  }
-
-  function createNewDefaultPersona() {
-    if (state.micState !== 'idle') return;
-    if (!Array.isArray(state.personas)) state.personas = [];
-    const existingNames = new Set(state.personas.map((_, i) => getPersonaDisplayName(i).toLowerCase()));
-
-    let num = state.personas.length + 1;
-    let newName = `Persona ${num}`;
-    while (existingNames.has(newName.toLowerCase())) {
-      num += 1;
-      newName = `Persona ${num}`;
-    }
-
-    const defaultModelId = pickDefaultAvailableLlmModelId();
-    const freshPersona = normalizePersona({
-      id: typeof generatePersonaId === 'function' ? generatePersonaId() : ('p-' + Date.now().toString(36)),
-      name: newName,
-      instructions: '',
-      linkedModel: defaultModelId,
-      linkedReasoning: '',
-      linkedVoice: '',
-      aiHistoryAccess: 'read_write',
-      aiPersonaAccess: 'read',
-      ttsSpeechMode: 'all',
-      loreEnabled: true
-    }, 'read_write');
-
-    state.personas.push(freshPersona);
-    selectPersonaByIndex(state.personas.length - 1, { source: 'manual' });
-    showToast(`Created: ${newName}`);
   }
 
   function duplicateActivePersona(explicitIdx = null) {
@@ -7961,9 +7608,7 @@
           selfHostApiKey: ex.selfHostApiKey || '',
           selfHostModel: ex.selfHostModel || '',
           selfHostManualModel: ex.selfHostManualModel || '',
-          selfHostReasoning: ex.selfHostReasoning || '',
-          aiHistoryAccess: ex.aiHistoryAccess,
-          aiPersonaAccess: ex.aiPersonaAccess
+          selfHostReasoning: ex.selfHostReasoning || ''
         };
       } else {
         mode = 'new';
@@ -8095,17 +7740,7 @@
       }
     );
 
-    const excludeForName = mode === 'new' ? -1 : targetIdx;
-    if (typeof makeUniquePersonaName === 'function') {
-      mergedRaw.name = makeUniquePersonaName(
-        mergedRaw.name || (res.personaPatch && res.personaPatch.name) || 'Persona',
-        excludeForName,
-        state.personas,
-        64
-      );
-    }
-
-    const normalized = normalizePersona(mergedRaw, mergedRaw.aiHistoryAccess, mergedRaw.aiPersonaAccess);
+    const normalized = normalizePersona(mergedRaw, mergedRaw.aiHistoryAccess);
     if (mode === 'new') {
       state.personas.push(normalized);
       targetIdx = state.personas.length - 1;
@@ -8183,7 +7818,14 @@
     }
 
     personaCardBusy = true;
+    const importBtn = document.getElementById('personaCardImportBtn');
     const spinnerImportBtn = document.getElementById('oledSpinnerLeftBtn-import');
+    const prevSpanText = importBtn && importBtn.querySelector('span') ? importBtn.querySelector('span').textContent : '';
+    if (importBtn) {
+      importBtn.disabled = true;
+      const sp = importBtn.querySelector('span');
+      if (sp) sp.textContent = 'Importing…';
+    }
     if (spinnerImportBtn) {
       spinnerImportBtn.disabled = true;
       spinnerImportBtn.setAttribute('aria-disabled', 'true');
@@ -8205,21 +7847,12 @@
         const mergedRaw = Object.assign({}, base, res.personaPatch, {
           id: pid || base.id,
           linkedVoice: base.linkedVoice || '',
-          aiHistoryAccess: getPersonaAiHistoryAccess(),
-          aiPersonaAccess: getPersonaAiPersonaAccess()
+          aiHistoryAccess: getPersonaAiHistoryAccess()
         });
         if (!res.personaPatch.avatar && base.avatar) mergedRaw.avatar = base.avatar;
         if (!res.personaPatch.pillBg && base.pillBg) mergedRaw.pillBg = base.pillBg;
-        if (typeof makeUniquePersonaName === 'function') {
-          mergedRaw.name = makeUniquePersonaName(
-            mergedRaw.name || getPersonaDisplayName(idx),
-            idx,
-            state.personas,
-            64
-          );
-        }
 
-        const normalized = normalizePersona(mergedRaw, mergedRaw.aiHistoryAccess, mergedRaw.aiPersonaAccess);
+        const normalized = normalizePersona(mergedRaw, mergedRaw.aiHistoryAccess);
         state.personas[idx] = normalized;
         state.personaDraft = normalizePersona(normalized, normalized.aiHistoryAccess);
         state.aiHistoryAccess = getPersonaAiHistoryAccess();
@@ -8286,6 +7919,11 @@
       showToast(err && err.message ? err.message : 'Import failed');
     } finally {
       personaCardBusy = false;
+      if (importBtn) {
+        importBtn.disabled = false;
+        const sp = importBtn.querySelector('span');
+        if (sp && prevSpanText) sp.textContent = prevSpanText;
+      }
       if (spinnerImportBtn) {
         spinnerImportBtn.disabled = false;
         spinnerImportBtn.removeAttribute('aria-disabled');
@@ -8648,6 +8286,7 @@
 
   function renderPersonaLoreList() {
     const listEl = document.getElementById('personaLoreNodesList');
+    const badgeEl = document.getElementById('personaLoreCountBadge');
     const nodesCountEl = document.getElementById('personaLoreNodesCount');
     const clearBtn = document.getElementById('personaLoreClearBtn');
     const buildBtn = document.getElementById('personaLoreBuildBtn');
@@ -8658,6 +8297,9 @@
     const rawSource = getEffectiveLoreSourceText(tree);
     const hasSource = Boolean(rawSource && rawSource.trim());
 
+    if (badgeEl) {
+      badgeEl.textContent = String(nodes.length);
+    }
     if (nodesCountEl) {
       nodesCountEl.textContent = String(nodes.length);
     }
@@ -8952,19 +8594,6 @@
 
     attachPersonaPresetLongPress(personaSelectBtn);
 
-    personaMoreBtn = document.getElementById('personaMoreBtn');
-    if (personaMoreBtn) {
-      personaMoreBtn.addEventListener('click', (e) => {
-        e.stopPropagation();
-        if (state.micState !== 'idle') return;
-        if (isVoicePresetContextMenuOpen() && voicePresetCtxAnchorEl === personaMoreBtn) {
-          closeVoicePresetContextMenu();
-          return;
-        }
-        openVoicePresetContextMenu(personaMoreBtn, 'persona');
-      });
-    }
-
     [
       ['personaSettingsAccordionBtn', 'personaSettingsCollapse'],
       ['personaKnowledgeAccordionBtn', 'personaKnowledgeCollapse'],
@@ -9063,15 +8692,25 @@
     bindVisualInput(personaAvatarFileInput, 'avatar');
     bindVisualInput(personaBgFileInput, 'pillBg');
 
-    // Card / Document Import file input (triggered from context menu & OLED Persona Picker)
+    // Card / Document Import & V2 JSON Export
+    const cardImportBtn = document.getElementById('personaCardImportBtn');
     const cardFileInput = document.getElementById('personaCardFileInput');
-    if (cardFileInput) {
+    const cardExportBtn = document.getElementById('personaCardExportBtn');
+    if (cardImportBtn && cardFileInput) {
+      cardImportBtn.addEventListener('click', () => {
+        openPersonaCardImportPicker(null);
+      });
       cardFileInput.addEventListener('change', () => {
         const f = cardFileInput.files && cardFileInput.files[0];
         const targetIdx = pendingPersonaImportIdx;
         pendingPersonaImportIdx = null;
         cardFileInput.value = '';
         if (f) handlePersonaCardFilePicked(f, targetIdx);
+      });
+    }
+    if (cardExportBtn) {
+      cardExportBtn.addEventListener('click', () => {
+        openCardExportModal(null);
       });
     }
 
@@ -9539,11 +9178,6 @@
   function syncPersonaModelApiUI() {
     const d = state.personaDraft || getActivePersona() || {};
     const isMicLocked = state.micState !== 'idle';
-    if (personaMoreBtn) {
-      personaMoreBtn.disabled = isMicLocked;
-      if (isMicLocked) personaMoreBtn.setAttribute('aria-disabled', 'true');
-      else personaMoreBtn.removeAttribute('aria-disabled');
-    }
     const masterOn = Boolean(d.customModelEnabled);
     const apiOn = masterOn && Boolean(d.customApiEnabled);
     const shOn = masterOn && Boolean(d.selfHostEnabled) && !apiOn;
@@ -9729,11 +9363,6 @@
       personaLinkVoiceLabel.textContent = linkedEntry ? getPresetDisplayName(linkedEntry.key) : 'None';
     }
 
-    const otherPersonaAccess = getPersonaAiPersonaAccess();
-    if (personaOtherAccessLabel) {
-      personaOtherAccessLabel.textContent = getPersonaAccessLabel(otherPersonaAccess);
-    }
-
     const personaAccess = getPersonaAiHistoryAccess();
     state.aiHistoryAccess = personaAccess;
     if (personaHistoryAccessLabel) {
@@ -9850,56 +9479,26 @@
     }
   }
 
-  const handsFreeBtnEl = dom.handsFreeBtn || document.getElementById('handsFreeBtn');
-
-  function syncHandsFreeButtonsUI() {
-    const hfOn = Boolean(state.handsFree);
-    const hfBtn = dom.handsFreeBtn || document.getElementById('handsFreeBtn');
-    if (autoTtsBtn) {
-      autoTtsBtn.classList.toggle('is-active', Boolean(state.autoTts));
-      autoTtsBtn.setAttribute('aria-pressed', String(Boolean(state.autoTts)));
-      autoTtsBtn.classList.toggle('is-hf-locked', hfOn);
-      if (state.micState === 'idle') {
-        autoTtsBtn.disabled = hfOn;
-        if (hfOn) autoTtsBtn.setAttribute('aria-disabled', 'true');
-        else autoTtsBtn.removeAttribute('aria-disabled');
-      }
-    }
-    if (hfBtn) {
-      hfBtn.classList.toggle('is-active', hfOn);
-      hfBtn.setAttribute('aria-pressed', String(hfOn));
-    }
-    updateScrollBottomBtn();
-  }
-
   autoTtsBtn.addEventListener('click', () => {
-    if (state.micState !== 'idle' || state.handsFree) return;
+    if (state.micState !== 'idle') return;
     state.autoTts = !state.autoTts;
-    syncHandsFreeButtonsUI();
+    autoTtsBtn.classList.toggle('is-active', state.autoTts);
+    autoTtsBtn.setAttribute('aria-pressed', String(state.autoTts));
     persistSettings();
   });
 
+  const handsFreeBtnEl = document.getElementById('handsFreeBtn');
   if (handsFreeBtnEl) {
     handsFreeBtnEl.addEventListener('click', () => {
-      if (state.handsFree && APP.handsFree && typeof APP.handsFree.exit === 'function') {
-        APP.handsFree.exit();
-        return;
-      }
-      if (state.micState !== 'idle' || state.micStarting) return;
-      if (APP.handsFree && typeof APP.handsFree.toggle === 'function') {
-        APP.handsFree.toggle();
-      } else {
-        state.handsFree = !state.handsFree;
-        syncHandsFreeButtonsUI();
-      }
+      if (state.micState !== 'idle') return;
+      state.handsFree = !state.handsFree;
+      handsFreeBtnEl.classList.toggle('is-active', state.handsFree);
+      handsFreeBtnEl.setAttribute('aria-pressed', String(state.handsFree));
     });
   }
 
   document.getElementById('attachBtn').addEventListener('click', () => {
     if (state.micState !== 'idle') return;
-    if (state.handsFree && APP.handsFree && typeof APP.handsFree.pause === 'function') {
-      APP.handsFree.pause({ silent: true });
-    }
     closePopover();
     setBottomPanel(null);
     if (APP.feed) APP.feed.openFilePicker();
@@ -9936,7 +9535,6 @@
     sendBtn.classList.toggle('ready', hasPayload);
     sendBtn.setAttribute('aria-label', 'Send');
     sendIconSvg.innerHTML = '<line x1="12" y1="19" x2="12" y2="5"></line><polyline points="6 11 12 5 18 11"></polyline>';
-    syncHandsFreeButtonsUI();
   }
 
   let composerEndJumpTimers = [];
@@ -10066,7 +9664,6 @@
   APP.ui = {
     syncHeader: syncHeaderUI,
     syncAudioPanel: syncAudioPanelUI,
-    syncHandsFreeButtons: syncHandsFreeButtonsUI,
     syncTtsSamplingDisabled: syncTtsSamplingSlidersDisabledState,
     syncPersona: syncPersonaUI,
     selectVoicePreset: selectVoicePresetByKey,
