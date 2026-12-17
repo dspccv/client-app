@@ -2656,10 +2656,11 @@
       stroke-linejoin: round;
     }
 
-    /* Transparent TTS Scrub Bar: bare icons on empty background; fills clipped cleanly inside outer pill */
+    /* Transparent TTS Scrub Bar: 44px drag hitbox preserved; visual pill hugs icons via .t2-scrub-track */
     .t2-scrub-bar {
       --scrub-buffered: 0%;
       --scrub-progress: 0%;
+      --scrub-pill-h: 26px;
       pointer-events: auto;
       position: relative;
       flex: 1;
@@ -2679,7 +2680,22 @@
       touch-action: none;
     }
 
-    /* Layer 1: Loaded chunks buffer clipped cleanly to .t2-scrub-bar pill bounds (slate-indigo matched to #1b1b23) */
+    /* Visual compact pill track centered inside the full-height drag hitbox */
+    .t2-scrub-track {
+      position: absolute;
+      left: 0;
+      right: 0;
+      top: 50%;
+      height: var(--scrub-pill-h);
+      transform: translate3d(0, -50%, 0);
+      z-index: 0;
+      border-radius: 9999px;
+      overflow: hidden;
+      clip-path: inset(0 round 9999px);
+      pointer-events: none;
+    }
+
+    /* Layer 1: Loaded chunks buffer clipped cleanly to .t2-scrub-track pill bounds (slate-indigo matched to #1b1b23) */
     .t2-scrub-buffered {
       position: absolute;
       top: 0;
@@ -2693,7 +2709,7 @@
       transition: width 0.24s ease-out;
     }
 
-    /* Layer 2: Active playback progress clipped cleanly to .t2-scrub-bar pill bounds (tone-matched to #1b1b23, lifted alpha/tone) */
+    /* Layer 2: Active playback progress clipped cleanly to .t2-scrub-track pill bounds (tone-matched to #1b1b23, lifted alpha/tone) */
     .t2-scrub-fill {
       position: absolute;
       top: 0;
@@ -2723,6 +2739,7 @@
     }
 
     .t2-scrub-btn {
+      position: relative;
       width: 31px;
       height: 38px;
       border-radius: 9999px;
@@ -2731,16 +2748,35 @@
       align-items: center;
       justify-content: center;
       flex-shrink: 0;
-      transition: background-color 0.12s ease, color 0.12s ease, transform 0.1s ease;
+      transition: color 0.12s ease, transform 0.1s ease;
+    }
+
+    .t2-scrub-btn::before {
+      content: "";
+      position: absolute;
+      left: 0;
+      right: 0;
+      top: 50%;
+      height: var(--scrub-pill-h);
+      transform: translateY(-50%);
+      border-radius: 9999px;
+      background-color: transparent;
+      pointer-events: none;
+      transition: background-color 0.12s ease;
     }
 
     .t2-scrub-btn:active {
-      background-color: rgba(180, 184, 232, 0.11);
       color: #ffffff;
       transform: scale(0.9);
     }
 
+    .t2-scrub-btn:active::before {
+      background-color: rgba(180, 184, 232, 0.11);
+    }
+
     .t2-scrub-btn svg {
+      position: relative;
+      z-index: 1;
       width: 16.5px;
       height: 16.5px;
       fill: currentColor;
@@ -2835,8 +2871,11 @@
     }
 
     html:not(.t2-collapsed) .tier2-row.has-custom-bg.is-light-bg:not(.is-collapsed) .t2-scrub-btn:active {
-      background-color: rgba(0, 0, 0, 0.09);
       color: #0a0b0e;
+    }
+
+    html:not(.t2-collapsed) .tier2-row.has-custom-bg.is-light-bg:not(.is-collapsed) .t2-scrub-btn:active::before {
+      background-color: rgba(0, 0, 0, 0.09);
     }
 
     html:not(.t2-collapsed) .tier2-row.has-custom-bg.is-light-bg:not(.is-collapsed) .t2-scrub-buffered {
@@ -12134,8 +12173,10 @@
         </div>
 
         <div class="t2-scrub-bar" id="ttsScrubBar" role="group" aria-label="Audio playback progress">
-          <div class="t2-scrub-buffered" id="ttsScrubBuffered"></div>
-          <div class="t2-scrub-fill" id="ttsScrubFill"></div>
+          <div class="t2-scrub-track" aria-hidden="true">
+            <div class="t2-scrub-buffered" id="ttsScrubBuffered"></div>
+            <div class="t2-scrub-fill" id="ttsScrubFill"></div>
+          </div>
           <div class="t2-scrub-controls">
             <button class="t2-scrub-btn" id="scrubRewindBtn" type="button" aria-label="Rewind">
               <svg viewBox="0 0 24 24" aria-hidden="true">
