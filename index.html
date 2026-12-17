@@ -2107,8 +2107,8 @@
 
     .hf-ring-btn {
       position: relative;
-      width: var(--hf-ring-size);
-      height: var(--hf-ring-size);
+      width: auto;
+      height: min(var(--hf-ring-size), 100%);
       max-width: 100%;
       max-height: 100%;
       aspect-ratio: 1 / 1;
@@ -2232,12 +2232,14 @@
       filter: drop-shadow(0 0 10px rgba(242, 244, 250, 0.14));
     }
 
+    .hf-overlay.hf-state-starting .hf-ring-track,
     .hf-overlay.hf-state-transcribing .hf-ring-track,
     .hf-overlay.hf-state-sending .hf-ring-track,
     .hf-overlay.hf-state-thinking .hf-ring-track {
       stroke: #444754;
     }
 
+    .hf-overlay.hf-state-starting .hf-ring-progress,
     .hf-overlay.hf-state-transcribing .hf-ring-progress,
     .hf-overlay.hf-state-sending .hf-ring-progress,
     .hf-overlay.hf-state-thinking .hf-ring-progress,
