@@ -2669,7 +2669,7 @@
       touch-action: none;
     }
 
-    /* Layer 1: Loaded chunks buffer clipped cleanly to .t2-scrub-bar pill bounds */
+    /* Layer 1: Loaded chunks buffer clipped cleanly to .t2-scrub-bar pill bounds (slate-indigo matched to #1b1b23) */
     .t2-scrub-buffered {
       position: absolute;
       top: 0;
@@ -2678,12 +2678,12 @@
       z-index: 0;
       width: var(--scrub-buffered);
       border-radius: 0;
-      background-color: rgba(255, 255, 255, 0.065);
+      background-color: rgba(150, 152, 202, 0.095);
       pointer-events: none;
       transition: width 0.24s ease-out;
     }
 
-    /* Layer 2: Active playback progress clipped cleanly to .t2-scrub-bar pill bounds */
+    /* Layer 2: Active playback progress clipped cleanly to .t2-scrub-bar pill bounds (slate-indigo matched to #252530) */
     .t2-scrub-fill {
       position: absolute;
       top: 0;
@@ -2692,7 +2692,7 @@
       z-index: 1;
       width: var(--scrub-progress);
       border-radius: 0;
-      background-color: rgba(255, 255, 255, 0.085);
+      background-color: rgba(164, 166, 218, 0.105);
       pointer-events: none;
       transition: width 0.18s linear;
     }
@@ -2716,7 +2716,7 @@
       width: 31px;
       height: 38px;
       border-radius: 9999px;
-      color: #ced0d8;
+      color: #d4d6de;
       display: inline-flex;
       align-items: center;
       justify-content: center;
@@ -2725,7 +2725,7 @@
     }
 
     .t2-scrub-btn:active {
-      background-color: rgba(255, 255, 255, 0.08);
+      background-color: rgba(180, 184, 232, 0.11);
       color: #ffffff;
       transform: scale(0.9);
     }
@@ -2739,7 +2739,7 @@
 
     .t2-scrub-play {
       width: 33px;
-      color: #bec1ca;
+      color: #d4d6de;
     }
 
     .t2-scrub-play svg {
@@ -10107,9 +10107,17 @@
 
     #drawer .drawer-accordions-group {
       position: relative;
-      margin-top: 21px;
-      padding-top: 37px;
+      margin-top: 6px;
+      padding-top: 22px;
       gap: 6px;
+    }
+
+    #drawer .drawer-advanced-stack {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      padding: 2px 0 6px;
+      width: 100%;
     }
 
     #drawer .drawer-accordions-group::before {
@@ -11449,7 +11457,8 @@
         font-size: 17px;
       }
       #audioPanel.slide-panel .audio-accordion.is-sub > .audio-accordion-trigger,
-      #personaPanel.slide-panel .audio-accordion.is-sub > .audio-accordion-trigger {
+      #personaPanel.slide-panel .audio-accordion.is-sub > .audio-accordion-trigger,
+      #drawer .audio-accordion.is-sub > .audio-accordion-trigger {
         font-size: 16.5px;
       }
       #audioPanel.slide-panel .audio-field-label,
@@ -12696,31 +12705,6 @@
       </div>
 
       <div class="audio-panel-scroll drawer-panel-scroll" id="drawerPanelScroll">
-        <!-- Quick Start Accordion -->
-        <div class="audio-accordion" id="quickStartAccordion">
-          <button class="audio-accordion-trigger" id="quickStartAccordionBtn" type="button" aria-expanded="false" aria-controls="quickStartAccordionCollapse">
-            <span>Quick Start</span>
-            <svg class="chev" viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9"></polyline></svg>
-          </button>
-          <div class="audio-accordion-collapse" id="quickStartAccordionCollapse">
-            <div class="audio-accordion-inner">
-              <div class="drawer-accordion-plaque">
-                <div class="drawer-section-card">
-                  <div class="accordion-body drawer-quickstart-body">
-                    <p class="drawer-qs-lead">Get running in 3 steps with a single API key for Chat, Voice (TTS), and Dictation (STT).</p>
-                    <ol class="drawer-qs-steps">
-                      <li><strong>1. Get API Key</strong> — Sign in at <a class="drawer-qs-link" href="https://openrouter.ai/settings/keys" target="_blank" rel="noopener noreferrer">openrouter.ai/settings/keys</a>, add credits, and generate a new key.</li>
-                      <li><strong>2. Paste Below</strong> — Drop your key into the OpenRouter field right under this card.</li>
-                      <li><strong>3. Start Chatting</strong> — Everything works out of the box. Live balance and token costs update automatically.</li>
-                    </ol>
-                    <p class="drawer-qs-privacy">🔒 Zero-server storage. Your keys stay strictly on your phone.</p>
-                  </div>
-                </div>
-              </div>
-            </div>
-          </div>
-        </div>
-
         <!-- Primary OpenRouter API Key (always outside Quick Start accordion) -->
         <div class="drawer-or-key-block" id="drawerOrKeySection">
           <label class="section-label" for="orKeyInput">OpenRouter Key</label>
@@ -12735,267 +12719,303 @@
           </div>
         </div>
 
-        <!-- Voice-Style Accordions: Billing & Balance, AI Providers, Microphone / STT, Privacy, Media & Docs, Data Backup -->
+        <!-- Voice-Style Accordions: Quick Start, Billing & Balance, Advanced Settings -->
         <div class="drawer-accordions-group">
-          <div class="audio-accordion" id="balanceBillingAccordion">
-            <button class="audio-accordion-trigger" id="balanceAccordionBtn" type="button" aria-expanded="false" aria-controls="balanceAccordionCollapse">
-              <span>Billing &amp; Balance</span>
-              <span class="accordion-trigger-right">
-                <span class="accordion-balance-val" id="balanceBtnVal">$0.000</span>
+          <div class="audio-accordion" id="quickStartAccordion">
+              <button class="audio-accordion-trigger" id="quickStartAccordionBtn" type="button" aria-expanded="false" aria-controls="quickStartAccordionCollapse">
+                <span>Quick Start</span>
                 <svg class="chev" viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9"></polyline></svg>
-              </span>
-            </button>
-            <div class="audio-accordion-collapse" id="balanceAccordionCollapse">
-              <div class="audio-accordion-inner">
-                <div class="drawer-accordion-plaque">
-                  <div class="drawer-section-card">
-                    <div class="accordion-body balance-accordion-body">
-                      <div id="statsPanel" aria-label="Balance and Billing"></div>
+              </button>
+              <div class="audio-accordion-collapse" id="quickStartAccordionCollapse">
+                <div class="audio-accordion-inner">
+                  <div class="drawer-accordion-plaque">
+                    <div class="drawer-section-card">
+                      <div class="accordion-body drawer-quickstart-body">
+                        <p class="drawer-qs-lead">Get running in 3 steps with a single API key for Chat, Voice (TTS), and Dictation (STT).</p>
+                        <ol class="drawer-qs-steps">
+                          <li><strong>1. Get API Key</strong> — Sign in at <a class="drawer-qs-link" href="https://openrouter.ai/settings/keys" target="_blank" rel="noopener noreferrer">openrouter.ai/settings/keys</a>, add credits, and generate a new key.</li>
+                          <li><strong>2. Paste Above</strong> — Drop your key into the OpenRouter field right above this card.</li>
+                          <li><strong>3. Start Chatting</strong> — Everything works out of the box. Live balance and token costs update automatically.</li>
+                        </ol>
+                        <p class="drawer-qs-privacy">🔒 Zero-server storage. Your keys stay strictly on your phone.</p>
+                      </div>
                     </div>
                   </div>
                 </div>
               </div>
             </div>
-          </div>
 
-          <div class="audio-accordion" id="apiKeysAccordion">
-            <button class="audio-accordion-trigger" id="apiAccordionBtn" type="button" aria-expanded="false" aria-controls="apiAccordionCollapse">
-              <span>AI Providers / API Keys</span>
+          <div class="audio-accordion" id="balanceBillingAccordion">
+              <button class="audio-accordion-trigger" id="balanceAccordionBtn" type="button" aria-expanded="false" aria-controls="balanceAccordionCollapse">
+                <span>Billing &amp; Balance</span>
+                <span class="accordion-trigger-right">
+                  <span class="accordion-balance-val" id="balanceBtnVal">$0.000</span>
+                  <svg class="chev" viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9"></polyline></svg>
+                </span>
+              </button>
+              <div class="audio-accordion-collapse" id="balanceAccordionCollapse">
+                <div class="audio-accordion-inner">
+                  <div class="drawer-accordion-plaque">
+                    <div class="drawer-section-card">
+                      <div class="accordion-body balance-accordion-body">
+                        <div id="statsPanel" aria-label="Balance and Billing"></div>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+          <div class="audio-accordion" id="drawerAdvancedAccordion">
+            <button class="audio-accordion-trigger" id="drawerAdvancedAccordionBtn" type="button" aria-expanded="false" aria-controls="drawerAdvancedAccordionCollapse">
+              <span>Advanced Settings</span>
               <svg class="chev" viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9"></polyline></svg>
             </button>
-            <div class="audio-accordion-collapse" id="apiAccordionCollapse">
+            <div class="audio-accordion-collapse" id="drawerAdvancedAccordionCollapse">
               <div class="audio-accordion-inner">
-                <div class="drawer-accordion-plaque">
-                  <div class="drawer-custom-keys-stack">
-                    <button class="drawer-add-key-btn" id="addCustomProviderKeyBtn" type="button">
-                      <svg viewBox="0 0 24 24" aria-hidden="true">
-                        <line x1="12" y1="5" x2="12" y2="19"></line>
-                        <line x1="5" y1="12" x2="19" y2="12"></line>
-                      </svg>
-                      <span>Add</span>
-                    </button>
-                    <div class="drawer-section-card">
-                      <div class="accordion-body">
-                        <div class="drawer-custom-key-list" id="customProviderKeysList">
-                          <div class="field-group drawer-custom-key-item" data-custom-key-idx="0">
-                            <label class="field-label" for="customProviderKeyInput0">Custom AI Provider</label>
-                            <div class="drawer-custom-key-row">
-                              <div class="input-wrap">
-                                <input type="password" id="customProviderKeyInput0" class="drawer-custom-key-input" placeholder="API key..." autocomplete="off">
-                                <button class="paste-key-btn" type="button" data-paste-target="customProviderKeyInput0" aria-label="Paste API Key" title="Paste">
-                                  <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"></path><rect x="8" y="2" width="8" height="4" rx="1" ry="1"></rect></svg>
-                                </button>
-                                <button class="eye-btn" type="button" data-toggle-pw="customProviderKeyInput0" aria-label="Show API Key">
-                                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path><circle cx="12" cy="12" r="3"></circle></svg>
-                                </button>
-                              </div>
-                              <button class="drawer-key-del-btn" type="button" data-del-custom-key="0" aria-label="Delete API Key">
+                <div class="drawer-advanced-stack" id="drawerAdvancedStack">
+                  <div class="audio-accordion is-sub" id="apiKeysAccordion">
+                      <button class="audio-accordion-trigger" id="apiAccordionBtn" type="button" aria-expanded="false" aria-controls="apiAccordionCollapse">
+                        <span>AI Providers / API Keys</span>
+                        <svg class="chev" viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9"></polyline></svg>
+                      </button>
+                      <div class="audio-accordion-collapse" id="apiAccordionCollapse">
+                        <div class="audio-accordion-inner">
+                          <div class="drawer-accordion-plaque">
+                            <div class="drawer-custom-keys-stack">
+                              <button class="drawer-add-key-btn" id="addCustomProviderKeyBtn" type="button">
                                 <svg viewBox="0 0 24 24" aria-hidden="true">
-                                  <polyline points="3 6 5 6 21 6"></polyline>
-                                  <path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"></path>
-                                  <path d="M10 11v6"></path>
-                                  <path d="M14 11v6"></path>
-                                  <path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"></path>
+                                  <line x1="12" y1="5" x2="12" y2="19"></line>
+                                  <line x1="5" y1="12" x2="19" y2="12"></line>
                                 </svg>
+                                <span>Add</span>
                               </button>
+                              <div class="drawer-section-card">
+                                <div class="accordion-body">
+                                  <div class="drawer-custom-key-list" id="customProviderKeysList">
+                                    <div class="field-group drawer-custom-key-item" data-custom-key-idx="0">
+                                      <label class="field-label" for="customProviderKeyInput0">Custom AI Provider</label>
+                                      <div class="drawer-custom-key-row">
+                                        <div class="input-wrap">
+                                          <input type="password" id="customProviderKeyInput0" class="drawer-custom-key-input" placeholder="API key..." autocomplete="off">
+                                          <button class="paste-key-btn" type="button" data-paste-target="customProviderKeyInput0" aria-label="Paste API Key" title="Paste">
+                                            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"></path><rect x="8" y="2" width="8" height="4" rx="1" ry="1"></rect></svg>
+                                          </button>
+                                          <button class="eye-btn" type="button" data-toggle-pw="customProviderKeyInput0" aria-label="Show API Key">
+                                            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path><circle cx="12" cy="12" r="3"></circle></svg>
+                                          </button>
+                                        </div>
+                                        <button class="drawer-key-del-btn" type="button" data-del-custom-key="0" aria-label="Delete API Key">
+                                          <svg viewBox="0 0 24 24" aria-hidden="true">
+                                            <polyline points="3 6 5 6 21 6"></polyline>
+                                            <path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"></path>
+                                            <path d="M10 11v6"></path>
+                                            <path d="M14 11v6"></path>
+                                            <path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"></path>
+                                          </svg>
+                                        </button>
+                                      </div>
+                                    </div>
+                                  </div>
+                                  <div hidden aria-hidden="true">
+                                    <input type="url" id="customUrlInput" autocomplete="off">
+                                    <input type="password" id="elevenKeyInput" autocomplete="off">
+                                  </div>
+                                </div>
+                              </div>
                             </div>
                           </div>
                         </div>
-                        <div hidden aria-hidden="true">
-                          <input type="url" id="customUrlInput" autocomplete="off">
-                          <input type="password" id="elevenKeyInput" autocomplete="off">
+                      </div>
+                    </div>
+
+                  <div class="audio-accordion is-sub" id="micSttAccordion">
+                      <button class="audio-accordion-trigger" id="micAccordionBtn" type="button" aria-expanded="false" aria-controls="micAccordionCollapse">
+                        <span>Microphone / STT</span>
+                        <svg class="chev" viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9"></polyline></svg>
+                      </button>
+                      <div class="audio-accordion-collapse" id="micAccordionCollapse">
+                        <div class="audio-accordion-inner">
+                          <div class="drawer-accordion-plaque">
+                            <div class="backup-accordion-stack" id="micAccordionBody">
+                              <div class="audio-card is-grouped" id="micSttSettingsCard">
+                                <div class="audio-field-row" id="micSttModelRow">
+                                  <span class="audio-field-label">STT Model</span>
+                                  <button class="audio-select-btn" id="micSttBtn" type="button" data-popover="stt" aria-haspopup="listbox" aria-label="STT Model">
+                                    <span id="micSttLabel">Whisper Large v3</span>
+                                    <svg class="chev" viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9"></polyline></svg>
+                                  </button>
+                                </div>
+
+                                <div class="audio-field-row" id="micAutoSendPauseRow">
+                                  <label class="audio-field-label" for="micAutoSendPauseInput">Auto-send pause <span class="drawer-field-sub">(2–120 seconds)</span></label>
+                                  <div class="drawer-num-unit-wrap">
+                                    <input type="text" class="audio-input is-bare" id="micAutoSendPauseInput" inputmode="numeric" value="3" placeholder="3" autocomplete="off" aria-label="Auto-send pause in seconds (2 to 120)">
+                                    <span class="drawer-num-unit" aria-hidden="true">s</span>
+                                  </div>
+                                </div>
+
+                                <div class="audio-field-row" id="micHandsFreeBtnRow">
+                                  <span class="audio-field-label">Hands-free button</span>
+                                  <button class="audio-select-btn" id="micHandsFreeBtn" type="button" data-popover="handsFreeButton" aria-haspopup="listbox" aria-label="Hands-free control button">
+                                    <span id="micHandsFreeBtnLabel">Single tap</span>
+                                    <svg class="chev" viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9"></polyline></svg>
+                                  </button>
+                                </div>
+                              </div>
+                            </div>
+                          </div>
                         </div>
                       </div>
                     </div>
-                  </div>
-                </div>
-              </div>
-            </div>
-          </div>
 
-          <div class="audio-accordion" id="micSttAccordion">
-            <button class="audio-accordion-trigger" id="micAccordionBtn" type="button" aria-expanded="false" aria-controls="micAccordionCollapse">
-              <span>Microphone / STT</span>
-              <svg class="chev" viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9"></polyline></svg>
-            </button>
-            <div class="audio-accordion-collapse" id="micAccordionCollapse">
-              <div class="audio-accordion-inner">
-                <div class="drawer-accordion-plaque">
-                  <div class="backup-accordion-stack" id="micAccordionBody">
-                    <div class="audio-card is-grouped" id="micSttSettingsCard">
-                      <div class="audio-field-row" id="micSttModelRow">
-                        <span class="audio-field-label">STT Model</span>
-                        <button class="audio-select-btn" id="micSttBtn" type="button" data-popover="stt" aria-haspopup="listbox" aria-label="STT Model">
-                          <span id="micSttLabel">Whisper Large v3</span>
+                  <div class="audio-accordion is-sub" id="privacyAccordion">
+                      <button class="audio-accordion-trigger" id="privacyAccordionBtn" type="button" aria-expanded="false" aria-controls="privacyAccordionCollapse">
+                        <span>Privacy</span>
+                        <span class="accordion-trigger-right">
+                          <span class="accordion-balance-val" id="privacyBtnVal" hidden aria-hidden="true"></span>
                           <svg class="chev" viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9"></polyline></svg>
-                        </button>
-                      </div>
+                        </span>
+                      </button>
+                      <div class="audio-accordion-collapse" id="privacyAccordionCollapse">
+                        <div class="audio-accordion-inner">
+                          <div class="drawer-accordion-plaque">
+                            <div class="backup-accordion-stack" id="privacyAccordionBody">
+                              <div class="audio-card is-grouped" id="privacySettingsCard">
+                                <div class="audio-field-row" id="privacyPinRow">
+                                  <span class="audio-field-label">PIN Lock</span>
+                                  <button class="audio-select-btn" id="privacyPinBtn" type="button" data-popover="pinLock" aria-haspopup="listbox" aria-label="PIN Lock">
+                                    <span id="privacyPinLabel">None</span>
+                                    <svg class="chev" viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9"></polyline></svg>
+                                  </button>
+                                </div>
 
-                      <div class="audio-field-row" id="micAutoSendPauseRow">
-                        <label class="audio-field-label" for="micAutoSendPauseInput">Auto-send pause <span class="drawer-field-sub">(2–120 seconds)</span></label>
-                        <div class="drawer-num-unit-wrap">
-                          <input type="text" class="audio-input is-bare" id="micAutoSendPauseInput" inputmode="numeric" value="3" placeholder="3" autocomplete="off" aria-label="Auto-send pause in seconds (2 to 120)">
-                          <span class="drawer-num-unit" aria-hidden="true">s</span>
+                                <div class="audio-field-row" id="privacyHistoryAccessRow">
+                                  <span class="audio-field-label">LLM History Access</span>
+                                  <button class="audio-switch-btn" id="privacyHistoryAccessToggle" type="button" role="switch" aria-checked="true" aria-label="Global LLM access to chat history and folders">
+                                    <span class="audio-switch-val" id="privacyHistoryAccessVal">On</span>
+                                    <span class="audio-toggle-btn is-on" aria-hidden="true"></span>
+                                  </button>
+                                </div>
+                              </div>
+                            </div>
+                          </div>
                         </div>
                       </div>
+                    </div>
 
-                      <div class="audio-field-row" id="micHandsFreeBtnRow">
-                        <span class="audio-field-label">Hands-free button</span>
-                        <button class="audio-select-btn" id="micHandsFreeBtn" type="button" data-popover="handsFreeButton" aria-haspopup="listbox" aria-label="Hands-free control button">
-                          <span id="micHandsFreeBtnLabel">Single tap</span>
+                  <div class="audio-accordion is-sub" id="mediaDocsAccordion">
+                      <button class="audio-accordion-trigger" id="mediaAccordionBtn" type="button" aria-expanded="false" aria-controls="mediaAccordionCollapse">
+                        <span>Media &amp; Docs</span>
+                        <span class="accordion-trigger-right">
+                          <span class="accordion-balance-val" id="mediaBtnVal">0 B</span>
                           <svg class="chev" viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9"></polyline></svg>
-                        </button>
+                        </span>
+                      </button>
+                      <div class="audio-accordion-collapse" id="mediaAccordionCollapse">
+                        <div class="audio-accordion-inner">
+                          <div class="drawer-accordion-plaque">
+                            <div class="media-mgr-stack" id="mediaAccordionBody">
+                              <div class="media-mgr-tabs" role="tablist" aria-label="Attachment folders">
+                                <button class="media-mgr-tab is-active" id="mediaTabMediaBtn" type="button" role="tab" aria-selected="true" data-media-tab="media">
+                                  <span>Media</span>
+                                  <span class="media-mgr-tab-count" id="mediaTabMediaCount">0</span>
+                                </button>
+                                <button class="media-mgr-tab" id="mediaTabDocsBtn" type="button" role="tab" aria-selected="false" data-media-tab="docs">
+                                  <span>Docs</span>
+                                  <span class="media-mgr-tab-count" id="mediaTabDocsCount">0</span>
+                                </button>
+                              </div>
+
+                              <div class="media-mgr-toolbar">
+                                <button class="media-mgr-tool-btn" id="mediaSortBtn" type="button" data-popover="mediaSort" aria-haspopup="listbox" aria-label="Sort files">
+                                  <span id="mediaSortLabel">Newest</span>
+                                  <svg class="chev" viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9"></polyline></svg>
+                                </button>
+                                <button class="media-mgr-tool-btn" id="mediaSelectBtn" type="button" data-popover="mediaSelect" aria-haspopup="listbox" aria-label="Select files by period or size">
+                                  <span>Select…</span>
+                                  <svg class="chev" viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9"></polyline></svg>
+                                </button>
+                              </div>
+
+                              <div class="media-mgr-sel-bar" id="mediaSelBar" hidden>
+                                <span id="mediaSelSummary">0 selected</span>
+                                <button class="media-mgr-sel-clear" id="mediaSelClearBtn" type="button">Clear</button>
+                              </div>
+
+                              <div class="media-mgr-list" id="mediaMgrList" aria-label="Stored files"></div>
+                            </div>
+                          </div>
+                        </div>
                       </div>
                     </div>
-                  </div>
-                </div>
-              </div>
-            </div>
-          </div>
 
-          <div class="audio-accordion" id="privacyAccordion">
-            <button class="audio-accordion-trigger" id="privacyAccordionBtn" type="button" aria-expanded="false" aria-controls="privacyAccordionCollapse">
-              <span>Privacy</span>
-              <span class="accordion-trigger-right">
-                <span class="accordion-balance-val" id="privacyBtnVal" hidden aria-hidden="true"></span>
-                <svg class="chev" viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9"></polyline></svg>
-              </span>
-            </button>
-            <div class="audio-accordion-collapse" id="privacyAccordionCollapse">
-              <div class="audio-accordion-inner">
-                <div class="drawer-accordion-plaque">
-                  <div class="backup-accordion-stack" id="privacyAccordionBody">
-                    <div class="audio-card is-grouped" id="privacySettingsCard">
-                      <div class="audio-field-row" id="privacyPinRow">
-                        <span class="audio-field-label">PIN Lock</span>
-                        <button class="audio-select-btn" id="privacyPinBtn" type="button" data-popover="pinLock" aria-haspopup="listbox" aria-label="PIN Lock">
-                          <span id="privacyPinLabel">None</span>
+                  <div class="audio-accordion is-sub" id="dataBackupAccordion">
+                      <button class="audio-accordion-trigger" id="backupAccordionBtn" type="button" aria-expanded="false" aria-controls="backupAccordionCollapse">
+                        <span>Data Backup</span>
+                        <span class="accordion-trigger-right">
+                          <span class="accordion-balance-val" id="backupBtnVal">Off</span>
                           <svg class="chev" viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9"></polyline></svg>
-                        </button>
-                      </div>
-
-                      <div class="audio-field-row" id="privacyHistoryAccessRow">
-                        <span class="audio-field-label">LLM History Access</span>
-                        <button class="audio-switch-btn" id="privacyHistoryAccessToggle" type="button" role="switch" aria-checked="true" aria-label="Global LLM access to chat history and folders">
-                          <span class="audio-switch-val" id="privacyHistoryAccessVal">On</span>
-                          <span class="audio-toggle-btn is-on" aria-hidden="true"></span>
-                        </button>
-                      </div>
-                    </div>
-                  </div>
-                </div>
-              </div>
-            </div>
-          </div>
-
-          <div class="audio-accordion" id="mediaDocsAccordion">
-            <button class="audio-accordion-trigger" id="mediaAccordionBtn" type="button" aria-expanded="false" aria-controls="mediaAccordionCollapse">
-              <span>Media &amp; Docs</span>
-              <span class="accordion-trigger-right">
-                <span class="accordion-balance-val" id="mediaBtnVal">0 B</span>
-                <svg class="chev" viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9"></polyline></svg>
-              </span>
-            </button>
-            <div class="audio-accordion-collapse" id="mediaAccordionCollapse">
-              <div class="audio-accordion-inner">
-                <div class="drawer-accordion-plaque">
-                  <div class="media-mgr-stack" id="mediaAccordionBody">
-                    <div class="media-mgr-tabs" role="tablist" aria-label="Attachment folders">
-                      <button class="media-mgr-tab is-active" id="mediaTabMediaBtn" type="button" role="tab" aria-selected="true" data-media-tab="media">
-                        <span>Media</span>
-                        <span class="media-mgr-tab-count" id="mediaTabMediaCount">0</span>
+                        </span>
                       </button>
-                      <button class="media-mgr-tab" id="mediaTabDocsBtn" type="button" role="tab" aria-selected="false" data-media-tab="docs">
-                        <span>Docs</span>
-                        <span class="media-mgr-tab-count" id="mediaTabDocsCount">0</span>
-                      </button>
-                    </div>
+                      <div class="audio-accordion-collapse" id="backupAccordionCollapse">
+                        <div class="audio-accordion-inner">
+                          <div class="drawer-accordion-plaque">
+                            <div class="backup-accordion-stack" id="backupAccordionBody">
+                              <!-- Grouped Gray Card: Automatic Backup, Backup Interval, Max Backups, Include API Keys -->
+                              <div class="audio-card is-grouped" id="backupSettingsCard">
+                                <div class="audio-field-row" id="backupAutoRow">
+                                  <span class="audio-field-label">Automatic Backup</span>
+                                  <button class="audio-switch-btn" id="backupAutoToggle" type="button" role="switch" aria-checked="false" aria-label="Automatic Backup">
+                                    <span class="audio-switch-val" id="backupAutoVal">Off</span>
+                                    <span class="audio-toggle-btn" aria-hidden="true"></span>
+                                  </button>
+                                </div>
 
-                    <div class="media-mgr-toolbar">
-                      <button class="media-mgr-tool-btn" id="mediaSortBtn" type="button" data-popover="mediaSort" aria-haspopup="listbox" aria-label="Sort files">
-                        <span id="mediaSortLabel">Newest</span>
-                        <svg class="chev" viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9"></polyline></svg>
-                      </button>
-                      <button class="media-mgr-tool-btn" id="mediaSelectBtn" type="button" data-popover="mediaSelect" aria-haspopup="listbox" aria-label="Select files by period or size">
-                        <span>Select…</span>
-                        <svg class="chev" viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9"></polyline></svg>
-                      </button>
-                    </div>
+                                <div class="audio-field-row" id="backupIntervalRow">
+                                  <span class="audio-field-label">Backup Interval</span>
+                                  <button class="audio-select-btn" id="backupIntervalBtn" type="button" aria-label="Backup Interval">
+                                    <span id="backupIntervalLabel">1d 0h 0m</span>
+                                    <svg class="chev" viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9"></polyline></svg>
+                                  </button>
+                                </div>
 
-                    <div class="media-mgr-sel-bar" id="mediaSelBar" hidden>
-                      <span id="mediaSelSummary">0 selected</span>
-                      <button class="media-mgr-sel-clear" id="mediaSelClearBtn" type="button">Clear</button>
-                    </div>
+                                <div class="audio-field-row" id="backupMaxFilesRow">
+                                  <label class="audio-field-label" for="backupMaxFilesInput">Max Backups</label>
+                                  <input type="text" class="audio-input is-bare" id="backupMaxFilesInput" inputmode="numeric" value="5" placeholder="5" autocomplete="off" aria-label="Max Backups">
+                                </div>
 
-                    <div class="media-mgr-list" id="mediaMgrList" aria-label="Stored files"></div>
-                  </div>
-                </div>
-              </div>
-            </div>
-          </div>
+                                <div class="audio-field-row" id="backupIncludeKeysRow">
+                                  <span class="audio-field-label">Include API Keys</span>
+                                  <button class="audio-switch-btn" id="backupIncludeKeysToggle" type="button" role="switch" aria-checked="true" aria-label="Include API Keys">
+                                    <span class="audio-switch-val" id="backupIncludeKeysVal">On</span>
+                                    <span class="audio-toggle-btn is-on" aria-hidden="true"></span>
+                                  </button>
+                                </div>
+                              </div>
 
-          <div class="audio-accordion" id="dataBackupAccordion">
-            <button class="audio-accordion-trigger" id="backupAccordionBtn" type="button" aria-expanded="false" aria-controls="backupAccordionCollapse">
-              <span>Data Backup</span>
-              <span class="accordion-trigger-right">
-                <span class="accordion-balance-val" id="backupBtnVal">Off</span>
-                <svg class="chev" viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9"></polyline></svg>
-              </span>
-            </button>
-            <div class="audio-accordion-collapse" id="backupAccordionCollapse">
-              <div class="audio-accordion-inner">
-                <div class="drawer-accordion-plaque">
-                  <div class="backup-accordion-stack" id="backupAccordionBody">
-                    <!-- Grouped Gray Card: Automatic Backup, Backup Interval, Max Backups, Include API Keys -->
-                    <div class="audio-card is-grouped" id="backupSettingsCard">
-                      <div class="audio-field-row" id="backupAutoRow">
-                        <span class="audio-field-label">Automatic Backup</span>
-                        <button class="audio-switch-btn" id="backupAutoToggle" type="button" role="switch" aria-checked="false" aria-label="Automatic Backup">
-                          <span class="audio-switch-val" id="backupAutoVal">Off</span>
-                          <span class="audio-toggle-btn" aria-hidden="true"></span>
-                        </button>
-                      </div>
+                              <!-- Restore Backup Dropdown (Local Snapshots + Load from file...) -->
+                              <div class="audio-row-card" id="backupRestoreCard">
+                                <div class="audio-field-row" id="backupRestoreRow">
+                                  <span class="audio-field-label">Restore Backup</span>
+                                  <button class="audio-select-btn" id="backupRestoreBtn" type="button" data-popover="backupRestore" aria-haspopup="listbox" aria-label="Restore Backup">
+                                    <span id="backupRestoreLabel">Load…</span>
+                                    <svg class="chev" viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9"></polyline></svg>
+                                  </button>
+                                </div>
+                              </div>
+                              <input type="file" id="backupFileInput" accept=".gz,.bbk,.json,application/gzip,application/x-gzip,application/json" hidden>
 
-                      <div class="audio-field-row" id="backupIntervalRow">
-                        <span class="audio-field-label">Backup Interval</span>
-                        <button class="audio-select-btn" id="backupIntervalBtn" type="button" aria-label="Backup Interval">
-                          <span id="backupIntervalLabel">1d 0h 0m</span>
-                          <svg class="chev" viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9"></polyline></svg>
-                        </button>
-                      </div>
+                              <!-- Storage Size Breakdown & Safe Cap -->
+                              <div class="backup-stats-card" id="backupStatsPanel" aria-label="Backup storage breakdown"></div>
 
-                      <div class="audio-field-row" id="backupMaxFilesRow">
-                        <label class="audio-field-label" for="backupMaxFilesInput">Max Backups</label>
-                        <input type="text" class="audio-input is-bare" id="backupMaxFilesInput" inputmode="numeric" value="5" placeholder="5" autocomplete="off" aria-label="Max Backups">
-                      </div>
-
-                      <div class="audio-field-row" id="backupIncludeKeysRow">
-                        <span class="audio-field-label">Include API Keys</span>
-                        <button class="audio-switch-btn" id="backupIncludeKeysToggle" type="button" role="switch" aria-checked="true" aria-label="Include API Keys">
-                          <span class="audio-switch-val" id="backupIncludeKeysVal">On</span>
-                          <span class="audio-toggle-btn is-on" aria-hidden="true"></span>
-                        </button>
+                              <!-- Manual Export Action -->
+                              <button class="backup-create-btn" id="backupCreateBtn" type="button">Create Backup</button>
+                            </div>
+                          </div>
+                        </div>
                       </div>
                     </div>
-
-                    <!-- Restore Backup Dropdown (Local Snapshots + Load from file...) -->
-                    <div class="audio-row-card" id="backupRestoreCard">
-                      <div class="audio-field-row" id="backupRestoreRow">
-                        <span class="audio-field-label">Restore Backup</span>
-                        <button class="audio-select-btn" id="backupRestoreBtn" type="button" data-popover="backupRestore" aria-haspopup="listbox" aria-label="Restore Backup">
-                          <span id="backupRestoreLabel">Load…</span>
-                          <svg class="chev" viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9"></polyline></svg>
-                        </button>
-                      </div>
-                    </div>
-                    <input type="file" id="backupFileInput" accept=".gz,.bbk,.json,application/gzip,application/x-gzip,application/json" hidden>
-
-                    <!-- Storage Size Breakdown & Safe Cap -->
-                    <div class="backup-stats-card" id="backupStatsPanel" aria-label="Backup storage breakdown"></div>
-
-                    <!-- Manual Export Action -->
-                    <button class="backup-create-btn" id="backupCreateBtn" type="button">Create Backup</button>
-                  </div>
                 </div>
               </div>
             </div>

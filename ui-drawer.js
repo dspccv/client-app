@@ -24,6 +24,8 @@
   const closeDrawerBtn = document.getElementById('closeDrawerBtn');
   const quickStartAccordionBtn = document.getElementById('quickStartAccordionBtn');
   const quickStartAccordionCollapse = document.getElementById('quickStartAccordionCollapse');
+  const drawerAdvancedAccordionBtn = document.getElementById('drawerAdvancedAccordionBtn');
+  const drawerAdvancedAccordionCollapse = document.getElementById('drawerAdvancedAccordionCollapse');
   const apiAccordionBtn = document.getElementById('apiAccordionBtn');
   const apiAccordionCollapse = document.getElementById('apiAccordionCollapse');
   const micAccordionBtn = document.getElementById('micAccordionBtn');
@@ -144,9 +146,11 @@
     }, 420);
   }
 
+  let drawerAdvancedOpen = false;
+
   function syncDrawerFabCluster(opts = {}) {
     const isOpen = Boolean(drawer && drawer.classList.contains('open'));
-    const nextExpanded = Boolean(isOpen && state.mediaAccordionOpen && selectedMediaIds.size > 0);
+    const nextExpanded = Boolean(isOpen && drawerAdvancedOpen && state.mediaAccordionOpen && selectedMediaIds.size > 0);
     const wasExpanded = drawerFabExpanded;
     drawerFabExpanded = nextExpanded;
 
@@ -1693,6 +1697,24 @@
       const isOpen = quickStartAccordionBtn.classList.toggle('open');
       quickStartAccordionCollapse.classList.toggle('open', isOpen);
       quickStartAccordionBtn.setAttribute('aria-expanded', String(isOpen));
+    });
+  }
+
+  if (drawerAdvancedAccordionBtn && drawerAdvancedAccordionCollapse) {
+    drawerAdvancedAccordionBtn.addEventListener('click', () => {
+      if (state.micState !== 'idle') return;
+      const isOpen = drawerAdvancedAccordionBtn.classList.toggle('open');
+      drawerAdvancedAccordionCollapse.classList.toggle('open', isOpen);
+      drawerAdvancedAccordionBtn.setAttribute('aria-expanded', String(isOpen));
+      drawerAdvancedOpen = isOpen;
+      if (isOpen) {
+        if (state.mediaAccordionOpen) renderMediaManagerList();
+        if (state.backupAccordionOpen) renderBackupStatsPanel();
+        syncDrawerFabCluster();
+      } else {
+        stopHandsFreeButtonDetect(true);
+        clearMediaSelection();
+      }
     });
   }
 
