@@ -5,7 +5,7 @@
   const { chatInput, sendBtn, micBtn, autoTtsBtn } = dom;
   const {
     clampHandsFreePauseSec, normalizeHandsFreeButton,
-    normalizePersonaVisual, getActivePersona, isEditableTarget
+    isEditableTarget
   } = core;
 
   const overlayEl = document.getElementById('handsFreeOverlay');
@@ -29,19 +29,20 @@
   const VAD_RESUME_MIN_DB = -59;
   const WAVE_BAR_COUNT = 28;
 
-  // C^2-continuous runner spinner physics (matches chat thinking spinner rhythm with zero midpoint/wrap hitch)
+  // C^2-continuous runner spinner physics (zero midpoint/wrap hitch)
   const RUNNER_CYCLE_SEC = 1.48;
   const RUNNER_STEP_RAD = Math.PI * 1.45;
   const RUNNER_BASE_OMEGA = Math.PI * 0.92;
   const RUNNER_MIN_ARC = 0.48;
 
-  const DEFAULT_AI_NEON = Object.freeze({
-    r: 92,
-    g: 200,
+  // Very light sky-blue neon palette for AI speaking ring & live wave graph
+  const AI_SKY_NEON = Object.freeze({
+    r: 184,
+    g: 236,
     b: 255,
-    color: '#5cc8ff',
-    glow1: 'rgba(92, 200, 255, 0.85)',
-    glow2: 'rgba(92, 200, 255, 0.42)'
+    color: '#b8ecff',
+    glow1: 'rgba(184, 236, 255, 0.85)',
+    glow2: 'rgba(184, 236, 255, 0.42)'
   });
 
   let phase = 'idle'; // 'idle' | 'starting' | 'listening' | 'countdown' | 'transcribing' | 'thinking' | 'generating' | 'speaking'
@@ -81,7 +82,7 @@
   let vadLiveVoiceActive = false;
   let vadLiveSnrDb = 0;
 
-  // Scrolling live dBFS history (bars, thin floor baseline & dashed cutoff share one auto-ranging scale)
+  // Scrolling live dBFS history for user microphone graph
   const vadWaveHistory = new Array(WAVE_BAR_COUNT);
   function resetWaveHistory() {
     for (let i = 0; i < WAVE_BAR_COUNT; i++) {
@@ -92,15 +93,20 @@
   }
   resetWaveHistory();
 
-  // Dominant neon color cache keyed by pillBg dataUrl
-  const neonColorCache = new Map();
-  let neonColorReqId = 0;
-  let currentAiNeon = DEFAULT_AI_NEON;
+  // Scrolling live amplitude history for AI TTS playback graph (same 28-bar / 25 Hz cadence as user graph)
+  const aiWaveHistory = new Float32Array(WAVE_BAR_COUNT);
+  let aiWaveSampleAccMs = 0;
+  function resetAiWaveHistory() {
+    aiWaveHistory.fill(0);
+    aiWaveSampleAccMs = 0;
+  }
 
-  // Retina Canvas HUD & continuous fluid ring transition state (zero blur, zero full-screen scrim, zero abrupt snaps)
+  // Zero-DOM-thrash Retina Canvas HUD state (styles injected ONCE, geometry cached outside rAF)
+  let hudStylesInjected = false;
   let hudCanvas = null;
   let hudCtx = null;
   let hudRafId = null;
+  let hudBtnSize = 0;
   let hudLastCssSize = 0;
   let hudLastDpr = 0;
   let hudLastFrameMs = 0;
@@ -110,7 +116,7 @@
     whiteSpan: 1,     // 0..1 angular coverage of the white arc (wipes away CCW)
     runnerAlpha: 0,   // 0..1 visibility of the smooth runner arc
     runnerTime: 0,    // continuous clock for runner arc
-    aiAlpha: 0,       // 0..1 neon AI color bloom during speaking
+    aiAlpha: 0,       // 0..1 light sky-blue neon bloom during speaking
     aiPulse: 0,       // 0..1 smoothed real-time TTS audio amplitude
     userPulse: 0      // 0..1 smoothed real-time mic voice amplitude
   };
@@ -124,14 +130,14 @@
     ringAnim.aiPulse = 0;
     ringAnim.userPulse = 0;
     hudLastFrameMs = 0;
+    resetAiWaveHistory();
   }
 
   /* =========================================================================
-     SELF-CONTAINED HUD STYLES & RETINA CANVAS SETUP
-     Zero backdrop-filter blur and zero outer scrim: outside the ring is
-     completely untouched; only the interior of the circle is softly darkened.
+     SELF-CONTAINED HUD STYLES & RETINA CANVAS SETUP (INJECTED STRICTLY ONCE)
      ========================================================================= */
   function injectDynamicHudStyles() {
+    if (hudStylesInjected && document.getElementById('hfDynamicHudStyles')) return;
     let style = document.getElementById('hfDynamicHudStyles');
     if (!style) {
       style = document.createElement('style');
@@ -179,10 +185,10 @@
       }
       #handsFreeOverlay #hfRingCanvas {
         position: absolute;
-        left: -30px;
-        top: -30px;
-        width: calc(100% + 60px);
-        height: calc(100% + 60px);
+        left: -28px;
+        top: -28px;
+        width: calc(100% + 56px);
+        height: calc(100% + 56px);
         pointer-events: none;
         display: block !important;
         z-index: 2 !important;
@@ -205,6 +211,24 @@
         pointer-events: none !important;
       }
     `;
+    hudStylesInjected = true;
+  }
+
+  function refreshHudCanvasGeometry() {
+    if (!ringBtnEl || !hudCanvas) return;
+    const measured = Math.round(ringBtnEl.clientWidth || 0);
+    if (measured < 40) return;
+    hudBtnSize = measured;
+    const bleed = 28;
+    const cssSize = hudBtnSize + bleed * 2;
+    // Cap DPR at 2 so 3x iPhones stay locked at native 60/120fps without huge 1128x1128 textures
+    const dpr = Math.min(2, window.devicePixelRatio || 1);
+    if (cssSize !== hudLastCssSize || dpr !== hudLastDpr) {
+      hudLastCssSize = cssSize;
+      hudLastDpr = dpr;
+      hudCanvas.width = Math.round(cssSize * dpr);
+      hudCanvas.height = Math.round(cssSize * dpr);
+    }
   }
 
   function ensureHudCanvas() {
@@ -220,6 +244,7 @@
       }
       hudCtx = hudCanvas.getContext('2d');
     }
+    refreshHudCanvasGeometry();
     return hudCtx;
   }
 
@@ -280,18 +305,19 @@
     return p === 'transcribing' || p === 'thinking' || p === 'generating';
   }
 
+  // Hot 60/120fps render frame: strictly ZERO DOM style mutations and ZERO layout reads!
   function renderHudCanvasFrame(nowMs) {
-    const ctx = ensureHudCanvas();
-    if (!ctx || !hudCanvas || !ringBtnEl) return;
+    if (!hudCtx || !hudCanvas) return;
+    if (hudBtnSize < 40) {
+      refreshHudCanvasGeometry();
+      if (hudBtnSize < 40) return;
+    }
 
-    const btnSize = Math.round(ringBtnEl.clientWidth || 240);
-    if (btnSize < 40) return;
-
+    const ctx = hudCtx;
     const dt = hudLastFrameMs > 0 ? Math.min(0.05, Math.max(0.001, (nowMs - hudLastFrameMs) * 0.001)) : 0.016;
     hudLastFrameMs = nowMs;
 
-    // 60fps direct audio-start detector: the very frame chunk 0 begins audible playback,
-    // switch immediately out of Thinking/Generating into Speaking (drops status text & starts blue pulse).
+    // Direct 60fps audio-start detector: switch to Speaking on the exact frame chunk 0 becomes audible
     if (
       (phase === 'thinking' || phase === 'generating') &&
       state.ttsPlayingMsgId &&
@@ -301,28 +327,18 @@
       APP.tts.isSpeakingRealAudio()
     ) {
       pendingAutoSendTransition = false;
-      syncPersonaTheme();
       setPhase('speaking');
     }
 
-    const bleed = 30;
-    const cssSize = btnSize + bleed * 2;
-    const dpr = Math.min(3, window.devicePixelRatio || 1);
-
-    if (cssSize !== hudLastCssSize || dpr !== hudLastDpr) {
-      hudLastCssSize = cssSize;
-      hudLastDpr = dpr;
-      hudCanvas.width = Math.round(cssSize * dpr);
-      hudCanvas.height = Math.round(cssSize * dpr);
-    }
-
+    const cssSize = hudLastCssSize;
+    const dpr = hudLastDpr;
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, cssSize, cssSize);
 
     const cx = cssSize * 0.5;
     const cy = cssSize * 0.5;
-    const ringThickness = Math.max(22, Math.round(btnSize * 0.118));
-    const R = (btnSize * 0.5) - (ringThickness * 0.52);
+    const ringThickness = Math.max(22, Math.round(hudBtnSize * 0.118));
+    const R = (hudBtnSize * 0.5) - (ringThickness * 0.52);
     const innerR = Math.max(36, R - ringThickness * 0.5);
     const tSec = nowMs * 0.001;
 
@@ -338,7 +354,7 @@
     }
 
     // ---------------------------------------------------------------------
-    // 0. FLUID CONTINUOUS RING TRANSITIONS + REAL-TIME VOICE & TTS AMPLITUDE
+    // 0. FLUID CONTINUOUS RING TRANSITIONS + LIVE VOICE / TTS ENVELOPE
     // ---------------------------------------------------------------------
     const wantsSpinner = isSpinnerPhase(phase);
     const wantsAi = phase === 'speaking';
@@ -394,14 +410,12 @@
       ringAnim.runnerTime += dt;
     }
 
-    // Smooth real-time user voice pulse (listening)
     const rawUserPulse = (phase === 'listening' && vadLiveVoiceActive)
       ? Math.max(0.28, Math.min(1, (vadLiveSnrDb - 3) / 17))
       : 0;
     const userRate = rawUserPulse > ringAnim.userPulse ? 16 : 7;
     ringAnim.userPulse += (rawUserPulse - ringAnim.userPulse) * Math.min(1, dt * userRate);
 
-    // Smooth real-time AI TTS playback amplitude pulse (speaking)
     let rawAiPulse = 0;
     if (wantsAi && APP.tts && typeof APP.tts.getPlaybackLevel === 'function') {
       rawAiPulse = Math.max(0, Math.min(1, Number(APP.tts.getPlaybackLevel()) || 0));
@@ -409,23 +423,32 @@
     const aiRate = rawAiPulse > ringAnim.aiPulse ? 18 : 7.5;
     ringAnim.aiPulse += (rawAiPulse - ringAnim.aiPulse) * Math.min(1, dt * aiRate);
 
+    // Push live TTS amplitude into the 28-bar scrolling AI wave graph at exact 25 Hz (40ms) cadence
+    if (wantsAi) {
+      aiWaveSampleAccMs += dt * 1000;
+      while (aiWaveSampleAccMs >= VAD_POLL_MS) {
+        aiWaveSampleAccMs -= VAD_POLL_MS;
+        aiWaveHistory.copyWithin(0, 1);
+        aiWaveHistory[WAVE_BAR_COUNT - 1] = rawAiPulse;
+      }
+    }
+
     // ---------------------------------------------------------------------
     // 1. SEMI-TRANSPARENT DARKENED INNER DISC ONLY (OUTSIDE RING UNTOUCHED)
     // ---------------------------------------------------------------------
-    ctx.save();
     ctx.beginPath();
     ctx.arc(cx, cy, R, 0, Math.PI * 2);
     ctx.fillStyle = 'rgba(7, 8, 13, 0.74)';
     ctx.fill();
 
     // ---------------------------------------------------------------------
-    // 2. LAYERED RING RENDERING ON ONE UNIFIED BASE TRACK COLOR
+    // 2. LAYERED RING RENDERING ON ONE UNIFIED BASE TRACK COLOR (2-PASS LEAN)
     // ---------------------------------------------------------------------
-    // Layer A: Unified resting track
     ctx.beginPath();
     ctx.arc(cx, cy, R, 0, Math.PI * 2);
     ctx.strokeStyle = 'rgba(154, 162, 182, 0.36)';
     ctx.lineWidth = ringThickness;
+    ctx.lineCap = 'butt';
     ctx.stroke();
 
     // Layer B: White glowing arc (user recording + CCW countdown + wipe-to-runner)
@@ -443,16 +466,8 @@
       ctx.beginPath();
       if (isFull) ctx.arc(cx, cy, dynR, 0, Math.PI * 2);
       else ctx.arc(cx, cy, R, startA, endA, false);
-      ctx.strokeStyle = `rgba(255, 255, 255, ${(wa * (0.10 + breath * 0.07 + vp * 0.16)).toFixed(3)})`;
-      ctx.lineWidth = ringThickness + 16 + vp * 10;
-      ctx.lineCap = isFull ? 'butt' : 'round';
-      ctx.stroke();
-
-      ctx.beginPath();
-      if (isFull) ctx.arc(cx, cy, dynR, 0, Math.PI * 2);
-      else ctx.arc(cx, cy, R, startA, endA, false);
-      ctx.strokeStyle = `rgba(255, 255, 255, ${(wa * (0.19 + breath * 0.10 + vp * 0.18)).toFixed(3)})`;
-      ctx.lineWidth = ringThickness + 7 + vp * 5;
+      ctx.strokeStyle = `rgba(255, 255, 255, ${(wa * (0.16 + breath * 0.08 + vp * 0.18)).toFixed(3)})`;
+      ctx.lineWidth = ringThickness + 12 + vp * 8;
       ctx.lineCap = isFull ? 'butt' : 'round';
       ctx.stroke();
 
@@ -492,41 +507,65 @@
       ctx.stroke();
     }
 
-    // Layer D: Speaking AI neon ring pulsing from REAL TTS chunk audio amplitude (sky-blue / persona neon)
+    // Layer D: Speaking AI neon ring in very light sky-blue (#b8ecff), pulsing from real TTS amplitude
     if (ringAnim.aiAlpha > 0.005) {
       const aa = easeInOutCubic(ringAnim.aiAlpha);
-      const { r, g, b } = currentAiNeon || DEFAULT_AI_NEON;
+      const { r, g, b } = AI_SKY_NEON;
       const idleBreath = 0.06 * (0.5 + 0.5 * Math.sin(tSec * 2.8));
       const ap = Math.min(1, ringAnim.aiPulse + idleBreath);
       const dynR = R + ap * 2.8;
 
       ctx.beginPath();
       ctx.arc(cx, cy, dynR, 0, Math.PI * 2);
-      ctx.strokeStyle = `rgba(${r}, ${g}, ${b}, ${(aa * (0.10 + ap * 0.24)).toFixed(3)})`;
-      ctx.lineWidth = ringThickness + 14 + ap * 18;
-      ctx.stroke();
-
-      ctx.beginPath();
-      ctx.arc(cx, cy, dynR, 0, Math.PI * 2);
-      ctx.strokeStyle = `rgba(${r}, ${g}, ${b}, ${(aa * (0.22 + ap * 0.28)).toFixed(3)})`;
-      ctx.lineWidth = ringThickness + 6 + ap * 9;
+      ctx.strokeStyle = `rgba(${r}, ${g}, ${b}, ${(aa * (0.16 + ap * 0.28)).toFixed(3)})`;
+      ctx.lineWidth = ringThickness + 12 + ap * 14;
+      ctx.lineCap = 'butt';
       ctx.stroke();
 
       ctx.beginPath();
       ctx.arc(cx, cy, dynR, 0, Math.PI * 2);
       ctx.strokeStyle = `rgba(${r}, ${g}, ${b}, ${aa.toFixed(3)})`;
-      ctx.lineWidth = ringThickness + ap * 3.4;
+      ctx.lineWidth = ringThickness + ap * 3.2;
+      ctx.lineCap = 'butt';
       ctx.stroke();
     }
-    ctx.restore();
 
     // ---------------------------------------------------------------------
-    // 3. INNER STATUS LABEL & NAKED VOICE WAVE
+    // 3. INNER STATUS LABEL & LIVE VOICE WAVE (BOTH USER & AI MODEL)
     // ---------------------------------------------------------------------
     const maxTextW = innerR * 1.66;
 
     if (phase === 'speaking') {
-      // No status text and no wave while AI speaks — just the darkened disc & audio-reactive neon ring
+      // No status text during AI playback — centered 28-bar scrolling voice graph in light sky-blue
+      const plotW = Math.round(innerR * 1.46);
+      const plotH = Math.max(32, Math.round(innerR * 0.46));
+      const plotX = cx - plotW * 0.5;
+      const plotY = cy - plotH * 0.5;
+      const plotBottom = plotY + plotH;
+
+      // Subtle hairline baseline
+      ctx.beginPath();
+      ctx.moveTo(plotX, Math.round(plotBottom) - 0.5);
+      ctx.lineTo(plotX + plotW, Math.round(plotBottom) - 0.5);
+      ctx.strokeStyle = 'rgba(184, 236, 255, 0.22)';
+      ctx.lineWidth = 1;
+      ctx.stroke();
+
+      const step = plotW / WAVE_BAR_COUNT;
+      const barW = Math.max(2.0, step * 0.56);
+      for (let i = 0; i < WAVE_BAR_COUNT; i++) {
+        const rawVal = aiWaveHistory[i] || 0;
+        const shaped = rawVal > 0.01 ? Math.pow(rawVal, 0.82) : 0;
+        const h = Math.max(2.5, Math.min(plotH, shaped * plotH));
+        const bx = plotX + i * step + (step - barW) * 0.5;
+        const by = plotBottom - h;
+
+        ctx.fillStyle = rawVal >= 0.14
+          ? '#dff6ff'
+          : 'rgba(184, 236, 255, 0.36)';
+        drawRoundedRectPath(ctx, bx, by, barW, h, barW * 0.5);
+        ctx.fill();
+      }
       return;
     }
 
@@ -577,7 +616,6 @@
     const floorY = plotBottom - Math.max(1, Math.min(plotH - 2, floorNorm * plotH));
     const cutoffY = plotBottom - Math.max(3, Math.min(plotH - 2, cutoffNorm * plotH));
 
-    ctx.save();
     ctx.beginPath();
     ctx.moveTo(plotX, Math.round(floorY) + 0.5);
     ctx.lineTo(plotX + plotW, Math.round(floorY) + 0.5);
@@ -594,11 +632,9 @@
       const bx = plotX + i * step + (step - barW) * 0.5;
       const by = plotBottom - h;
 
-      if (sample.active) {
-        ctx.fillStyle = phase === 'countdown' ? '#7dffcf' : '#ffffff';
-      } else {
-        ctx.fillStyle = 'rgba(176, 184, 208, 0.54)';
-      }
+      ctx.fillStyle = sample.active
+        ? (phase === 'countdown' ? '#7dffcf' : '#ffffff')
+        : 'rgba(176, 184, 208, 0.54)';
       drawRoundedRectPath(ctx, bx, by, barW, h, barW * 0.5);
       ctx.fill();
     }
@@ -613,7 +649,6 @@
     ctx.lineWidth = 1.4;
     ctx.stroke();
     ctx.setLineDash([]);
-    ctx.restore();
   }
 
   function startHudLoop() {
@@ -642,216 +677,11 @@
     }
   }
 
-  /* =========================================================================
-     DOMINANT THEMATIC NEON COLOR EXTRACTOR (PILL BACKGROUND IMAGE)
-     ========================================================================= */
-  function rgbToHsl(r255, g255, b255) {
-    const r = r255 / 255;
-    const g = g255 / 255;
-    const b = b255 / 255;
-    const max = Math.max(r, g, b);
-    const min = Math.min(r, g, b);
-    const d = max - min;
-    const l = (max + min) * 0.5;
-    if (d === 0) return { h: 0, s: 0, l, max };
-    const s = d / (1 - Math.abs(2 * l - 1));
-    let h = 0;
-    if (max === r) h = ((g - b) / d + (g < b ? 6 : 0)) * 60;
-    else if (max === g) h = ((b - r) / d + 2) * 60;
-    else h = ((r - g) / d + 4) * 60;
-    return { h, s, l, max };
-  }
-
-  function hslToRgb(hDeg, s, l) {
-    const h = ((hDeg % 360) + 360) % 360;
-    const c = (1 - Math.abs(2 * l - 1)) * s;
-    const x = c * (1 - Math.abs(((h / 60) % 2) - 1));
-    const m = l - c * 0.5;
-    let r = 0;
-    let g = 0;
-    let b = 0;
-    if (h < 60) { r = c; g = x; b = 0; }
-    else if (h < 120) { r = x; g = c; b = 0; }
-    else if (h < 180) { r = 0; g = c; b = x; }
-    else if (h < 240) { r = 0; g = x; b = c; }
-    else if (h < 300) { r = x; g = 0; b = c; }
-    else { r = c; g = 0; b = x; }
-    return {
-      r: Math.round((r + m) * 255),
-      g: Math.round((g + m) * 255),
-      b: Math.round((b + m) * 255)
-    };
-  }
-
-  function extractDominantNeonColor(dataUrl) {
-    if (!dataUrl) return Promise.resolve(DEFAULT_AI_NEON);
-    if (neonColorCache.has(dataUrl)) {
-      return Promise.resolve(neonColorCache.get(dataUrl));
-    }
-
-    return new Promise((resolve) => {
-      const img = new Image();
-      img.onload = () => {
-        try {
-          const nw = img.naturalWidth || img.width || 1;
-          const nh = img.naturalHeight || img.height || 1;
-          const targetAspect = 358 / 82;
-          const imgAspect = nw / nh;
-          let sx = 0;
-          let sy = 0;
-          let sw = nw;
-          let sh = nh;
-          if (imgAspect > targetAspect) {
-            sw = nh * targetAspect;
-            sx = (nw - sw) * 0.5;
-          } else {
-            sh = nw / targetAspect;
-            sy = (nh - sh) * 0.5;
-          }
-
-          const cw = 64;
-          const ch = 20;
-          const canvas = document.createElement('canvas');
-          canvas.width = cw;
-          canvas.height = ch;
-          const ctx = canvas.getContext('2d', { willReadFrequently: true });
-          ctx.drawImage(img, sx, sy, sw, sh, 0, 0, cw, ch);
-          const data = ctx.getImageData(0, 0, cw, ch).data;
-
-          const BINS = 36;
-          const binWeight = new Float64Array(BINS);
-          const binCos = new Float64Array(BINS);
-          const binSin = new Float64Array(BINS);
-          const binSat = new Float64Array(BINS);
-          const binLit = new Float64Array(BINS);
-
-          let validPixels = 0;
-          let coloredPixels = 0;
-
-          for (let i = 0; i < data.length; i += 4) {
-            if (data[i + 3] < 140) continue;
-            validPixels += 1;
-            const { h, s, l, max } = rgbToHsl(data[i], data[i + 1], data[i + 2]);
-            if (l < 0.12 || max < 0.16 || l > 0.90 || s < 0.16) continue;
-
-            coloredPixels += 1;
-            const lightFactor = Math.max(0.08, 1 - Math.abs(l - 0.50) * 1.35);
-            const w = Math.pow(s, 1.8) * lightFactor;
-            const bin = Math.min(BINS - 1, Math.floor(h / (360 / BINS)));
-            const rad = (h * Math.PI) / 180;
-            binWeight[bin] += w;
-            binCos[bin] += Math.cos(rad) * w;
-            binSin[bin] += Math.sin(rad) * w;
-            binSat[bin] += s * w;
-            binLit[bin] += l * w;
-          }
-
-          if (validPixels === 0 || coloredPixels < Math.max(8, validPixels * 0.03)) {
-            cacheNeonColor(dataUrl, DEFAULT_AI_NEON);
-            resolve(DEFAULT_AI_NEON);
-            return;
-          }
-
-          let bestBin = 0;
-          let bestScore = -1;
-          for (let b = 0; b < BINS; b++) {
-            const prev = (b + BINS - 1) % BINS;
-            const next = (b + 1) % BINS;
-            const score = binWeight[b] + 0.35 * (binWeight[prev] + binWeight[next]);
-            if (score > bestScore) {
-              bestScore = score;
-              bestBin = b;
-            }
-          }
-
-          if (bestScore <= 0) {
-            cacheNeonColor(dataUrl, DEFAULT_AI_NEON);
-            resolve(DEFAULT_AI_NEON);
-            return;
-          }
-
-          const clusterBins = [(bestBin + BINS - 1) % BINS, bestBin, (bestBin + 1) % BINS];
-          let sumW = 0;
-          let sumCos = 0;
-          let sumSin = 0;
-          let sumS = 0;
-          let sumL = 0;
-          for (let k = 0; k < clusterBins.length; k++) {
-            const idx = clusterBins[k];
-            sumW += binWeight[idx];
-            sumCos += binCos[idx];
-            sumSin += binSin[idx];
-            sumS += binSat[idx];
-            sumL += binLit[idx];
-          }
-
-          let avgH = (Math.atan2(sumSin, sumCos) * 180) / Math.PI;
-          if (avgH < 0) avgH += 360;
-          const avgS = sumW > 0 ? (sumS / sumW) : 0.8;
-          const avgL = sumW > 0 ? (sumL / sumW) : 0.55;
-
-          const outS = Math.max(0.78, Math.min(0.98, avgS * 1.32 + 0.18));
-          let outL = Math.max(0.58, Math.min(0.68, avgL * 0.36 + 0.44));
-          if (avgH >= 210 && avgH <= 275) {
-            outL = Math.min(0.73, outL + 0.05);
-          }
-
-          const { r, g, b } = hslToRgb(avgH, outS, outL);
-          const result = Object.freeze({
-            r,
-            g,
-            b,
-            color: `rgb(${r}, ${g}, ${b})`,
-            glow1: `rgba(${r}, ${g}, ${b}, 0.86)`,
-            glow2: `rgba(${r}, ${g}, ${b}, 0.44)`
-          });
-          cacheNeonColor(dataUrl, result);
-          resolve(result);
-        } catch (_) {
-          resolve(DEFAULT_AI_NEON);
-        }
-      };
-      img.onerror = () => resolve(DEFAULT_AI_NEON);
-      img.src = dataUrl;
-    });
-  }
-
-  function cacheNeonColor(key, val) {
-    if (neonColorCache.size >= 24) {
-      const oldest = neonColorCache.keys().next().value;
-      if (oldest !== undefined) neonColorCache.delete(oldest);
-    }
-    neonColorCache.set(key, val);
-  }
-
-  function applyNeonThemeVars(theme) {
-    const t = theme || DEFAULT_AI_NEON;
-    currentAiNeon = t;
-    if (!overlayEl) return;
-    overlayEl.style.setProperty('--hf-ai-color', t.color);
-    overlayEl.style.setProperty('--hf-ai-glow-1', t.glow1);
-    overlayEl.style.setProperty('--hf-ai-glow-2', t.glow2);
-  }
-
   function syncPersonaTheme() {
     if (!overlayEl) return;
-    const srcPersona = state.personaDraft || getActivePersona();
-    const curBg = normalizePersonaVisual(srcPersona && srcPersona.pillBg);
-    const dataUrl = (curBg && curBg.dataUrl) ? curBg.dataUrl : '';
-    neonColorReqId += 1;
-    const reqId = neonColorReqId;
-    if (!dataUrl) {
-      applyNeonThemeVars(DEFAULT_AI_NEON);
-      return;
-    }
-    if (neonColorCache.has(dataUrl)) {
-      applyNeonThemeVars(neonColorCache.get(dataUrl));
-      return;
-    }
-    extractDominantNeonColor(dataUrl).then((res) => {
-      if (reqId !== neonColorReqId) return;
-      applyNeonThemeVars(res);
-    });
+    overlayEl.style.setProperty('--hf-ai-color', AI_SKY_NEON.color);
+    overlayEl.style.setProperty('--hf-ai-glow-1', AI_SKY_NEON.glow1);
+    overlayEl.style.setProperty('--hf-ai-glow-2', AI_SKY_NEON.glow2);
   }
 
   /* =========================================================================
@@ -970,7 +800,13 @@
   }
 
   function setPhase(nextPhase) {
+    const prevPhase = phase;
     phase = nextPhase;
+    if (nextPhase === 'speaking' && prevPhase !== 'speaking') {
+      resetAiWaveHistory();
+    } else if (prevPhase === 'speaking' && nextPhase !== 'speaking') {
+      resetAiWaveHistory();
+    }
     if (overlayEl) {
       overlayEl.setAttribute('data-hf-phase', nextPhase);
     }
@@ -1574,7 +1410,6 @@
     pendingAutoSendTransition = false;
     resetRingAnimForEnter();
 
-    ensureHudCanvas();
     document.body.classList.add('hands-free-active');
     if (overlayEl) {
       overlayEl.classList.add('open');
@@ -1590,6 +1425,7 @@
     }
 
     syncPersonaTheme();
+    ensureHudCanvas();
     if (APP.ui) {
       APP.ui.syncAudioPanel();
       APP.ui.updateScrollBottomBtn();
@@ -1618,6 +1454,7 @@
     stopVad(true);
     stopCountdownVisuals();
     stopHudLoop();
+    resetAiWaveHistory();
     pendingResumeMicOnForeground = false;
     pendingAutoSendTransition = false;
 
@@ -1701,13 +1538,11 @@
     if (pendingAutoSendTransition && !state.generatingMsgId) return;
 
     if (state.ttsPlayingMsgId && !state.ttsPaused) {
-      // Once speaking has started for this active playback, NEVER revert to thinking/generating during inter-chunk swaps
       if (phase === 'speaking') {
         syncComposerLockForPhase();
         return;
       }
       if (APP.tts && typeof APP.tts.isSpeakingRealAudio === 'function' && APP.tts.isSpeakingRealAudio()) {
-        syncPersonaTheme();
         setPhase('speaking');
         return;
       }
@@ -1800,7 +1635,6 @@
 
   bus.on('tts:fetching', () => {
     if (!state.handsFree) return;
-    // Stay cleanly on Thinking while LLM is still generating; only show Generating audio if LLM already finished
     if (phase !== 'speaking' && !state.generatingMsgId) {
       setPhase('generating');
     }
@@ -1811,7 +1645,6 @@
     pendingAutoSendTransition = false;
     clearTimeout(postTtsRestartTimer);
     postTtsRestartTimer = null;
-    syncPersonaTheme();
     if (phase !== 'speaking') {
       setPhase('speaking');
     }
@@ -1860,8 +1693,14 @@
   });
 
   /* =========================================================================
-     DOM EVENTS: CIRCLE TAP, COMPOSER SEND INTERRUPT, OUTSIDE EXIT, KEYS, VISIBILITY
+     DOM EVENTS: RESIZE, CIRCLE TAP, COMPOSER SEND INTERRUPT, OUTSIDE EXIT, KEYS, VISIBILITY
      ========================================================================= */
+  window.addEventListener('resize', () => {
+    if (state.handsFree) {
+      refreshHudCanvasGeometry();
+    }
+  }, { passive: true });
+
   if (sendBtn) {
     sendBtn.addEventListener('click', () => {
       if (!state.handsFree) return;

@@ -617,6 +617,12 @@
     const completionPrice = parseFloat(obj.pricing && obj.pricing.completion) || 0;
     const cacheReadPrice = parseFloat(obj.pricing && obj.pricing.input_cache_read);
     const cacheWritePrice = parseFloat(obj.pricing && obj.pricing.input_cache_write);
+    const maxCompletionTokens = Number(
+      (obj.top_provider && obj.top_provider.max_completion_tokens) ||
+      obj.max_completion_tokens ||
+      obj.max_output_tokens ||
+      0
+    ) || 0;
 
     return applyModelCapsOverride({
       id,
@@ -628,6 +634,7 @@
       thinkingLevels,
       isFree,
       contextLength: obj.context_length || obj.max_context_length || 0,
+      maxCompletionTokens,
       pricing: {
         prompt: promptPrice,
         completion: completionPrice,
@@ -1163,7 +1170,6 @@
     }
     if (APP.ui) APP.ui.syncSendButton();
     APP.feed.render();
-    bus.emit('ai:aborted', { msgId });
     if (notify) {
       showToast('Generation stopped');
     }
@@ -4565,7 +4571,7 @@
     if (APP.ui) APP.ui.setBottomPanel(null);
     clearPendingHandoff({ abortStaged: true, commitPersona: true, abortReason: 'edit_retry' });
     if (APP.tts) APP.tts.stop('edit_retry');
-    if ((state.autoTts || state.handsFree) && APP.tts) {
+    if (state.autoTts && APP.tts) {
       APP.tts.unlockSync(true);
     }
     abortGeneration(false, true);
@@ -4608,7 +4614,7 @@
     state.editingMsgDraft = '';
     clearPendingHandoff({ abortStaged: true, commitPersona: true, abortReason: 'edit_retry' });
     if (APP.tts) APP.tts.stop('edit_retry');
-    if ((state.autoTts || state.handsFree) && APP.tts) {
+    if (state.autoTts && APP.tts) {
       APP.tts.unlockSync(true);
     }
     abortGeneration(false, true);
@@ -4647,7 +4653,7 @@
     state.editingMsgDraft = '';
     clearPendingHandoff({ abortStaged: true, commitPersona: true, abortReason: 'edit_retry' });
     if (APP.tts) APP.tts.stop('edit_retry');
-    if ((state.autoTts || state.handsFree) && APP.tts) {
+    if (state.autoTts && APP.tts) {
       APP.tts.unlockSync(true);
     }
     abortGeneration(false, true);
@@ -4707,7 +4713,7 @@
     clearPendingHandoff({ abortStaged: true, commitPersona: true, abortReason: 'new_send' });
 
     // Unlock iOS Safari single <audio> synchronously inside Send tap when Auto TTS is enabled
-    if (state.autoTts || state.handsFree) {
+    if (state.autoTts) {
       if (APP.tts) APP.tts.unlockSync(true);
     }
 
@@ -4947,12 +4953,10 @@
         if (restoredToComposer) {
           if (activeSendRecovery === sendRecovery) activeSendRecovery = null;
           showToast(formatErrorToastText(errorText));
-          bus.emit('ai:error', { msgId: aiId, chatId: chat.id, error: errorText });
           return;
         }
       }
       setAssistantError(chat, aiMsg, errorText);
-      bus.emit('ai:error', { msgId: aiId, chatId: chat.id, error: errorText });
     };
 
     if (!capturedModelId) {
@@ -4976,7 +4980,6 @@
     state.generatingMsgId = aiId;
     state.generatingChatId = chat.id;
     activeSendRecovery = sendRecovery || null;
-    bus.emit('ai:start', { msgId: aiId, chatId: chat.id });
 
     // Start Streaming TTS synchronously (staged if Persona A is still finishing its farewell speech)
     let ttsStagedForHandoff = false;
@@ -4987,7 +4990,7 @@
         prevId &&
         (state.ttsPlayingMsgId === prevId || (APP.tts && typeof APP.tts.isStreamActive === 'function' && APP.tts.isStreamActive(prevId)))
       );
-      if (prevTtsStillPlaying && (state.autoTts || state.handsFree) && state.micState === 'idle' && APP.tts && typeof APP.tts.beginStream === 'function') {
+      if (prevTtsStillPlaying && state.autoTts && state.micState === 'idle' && APP.tts && typeof APP.tts.beginStream === 'function') {
         ttsStreamingStarted = Boolean(APP.tts.beginStream(aiId, { snapshot: activeVoiceSnapshot, speechMode: activeSpeechMode, staged: true }));
         ttsStagedForHandoff = ttsStreamingStarted;
         if (ttsStagedForHandoff) {
@@ -5027,11 +5030,11 @@
         if (handoffOpts.deferUiSwitch && APP.ui && typeof APP.ui.selectPersona === 'function') {
           APP.ui.selectPersona(capturedPersonaIdx, { source: 'handoff' });
         }
-        if ((state.autoTts || state.handsFree) && state.micState === 'idle' && APP.tts && typeof APP.tts.beginStream === 'function') {
+        if (state.autoTts && state.micState === 'idle' && APP.tts && typeof APP.tts.beginStream === 'function') {
           ttsStreamingStarted = Boolean(APP.tts.beginStream(aiId, { snapshot: activeVoiceSnapshot, speechMode: activeSpeechMode, fromUserGesture: false }));
         }
       }
-    } else if ((state.autoTts || state.handsFree) && state.micState === 'idle' && APP.tts && typeof APP.tts.beginStream === 'function') {
+    } else if (state.autoTts && state.micState === 'idle' && APP.tts && typeof APP.tts.beginStream === 'function') {
       ttsStreamingStarted = Boolean(APP.tts.beginStream(aiId, { snapshot: activeVoiceSnapshot, speechMode: activeSpeechMode, fromUserGesture: true }));
     }
 
@@ -5145,7 +5148,55 @@
     const payloadMetrics = measureRequestPayload(outgoingMessages, requestBody.tools);
     const sentPayloadChars = payloadMetrics.total;
 
+    const computeSafeOpenRouterMaxTokens = () => {
+      const hasReasoning = Boolean(curModel && curModel.supportsReasoning && capturedThinking && capturedThinking !== 'none');
+      let cap = 8192;
+      if (hasReasoning) {
+        if (capturedThinking === 'high' || capturedThinking === 'xhigh') cap = 16384;
+        else if (capturedThinking === 'medium') cap = 12288;
+        else cap = 10240;
+      }
+
+      const modelOutCap = Number(curModel && curModel.maxCompletionTokens) || 0;
+      if (modelOutCap > 0) {
+        cap = Math.min(cap, modelOutCap);
+      }
+
+      const estInputTokens = Math.ceil(((payloadMetrics.total || 0) + (payloadMetrics.tools || 0)) / 3.0) + 512;
+      const ctxLen = Number(curModel && curModel.contextLength) || 0;
+      if (ctxLen > 1024) {
+        cap = Math.min(cap, Math.max(512, ctxLen - estInputTokens));
+      }
+
+      // Guard against OpenRouter's upfront credit reservation (input + max_tokens * completionPrice)
+      const cPrice = Number(curModel && curModel.pricing && curModel.pricing.completion) || 0;
+      const pPrice = Number(curModel && curModel.pricing && curModel.pricing.prompt) || 0;
+      if (cPrice > 0) {
+        const acctBal = getAccountDisplayBalance();
+        const keyRem = (typeof state.keyInfo.limitRemaining === 'number' && Number.isFinite(state.keyInfo.limitRemaining))
+          ? state.keyInfo.limitRemaining
+          : null;
+        let effFunds = null;
+        if (typeof acctBal === 'number' && acctBal > 0) effFunds = acctBal;
+        if (typeof keyRem === 'number' && keyRem > 0) {
+          effFunds = effFunds === null ? keyRem : Math.min(effFunds, keyRem);
+        }
+        if (effFunds !== null) {
+          const estPromptCost = estInputTokens * pPrice;
+          const availForOut = Math.max(0, effFunds * 0.80 - estPromptCost);
+          const affordableOut = Math.floor(availForOut / cPrice);
+          if (affordableOut > 0) {
+            cap = Math.min(cap, Math.max(512, affordableOut));
+          }
+        }
+      }
+
+      return Math.max(512, Math.round(cap));
+    };
+
     if (endpoint.isOpenRouter) {
+      // Cap max_tokens to realistic output bounds so OpenRouter never pre-reserves 64k-200k tokens against user balance
+      requestBody.max_tokens = computeSafeOpenRouterMaxTokens();
       // OpenRouter native flag to always include cached_tokens + exact discounted cost in SSE usage
       requestBody.usage = { include: true };
       // Stable per-chat identifier helps OpenRouter sticky-route to the same provider/replica for cache hits
@@ -5385,6 +5436,43 @@
             if (!resp.ok) {
               detail = await parseResponseErrorText(resp);
               if (state.generatingMsgId !== aiId) return;
+            }
+          }
+
+          // Safe auto-retry if OpenRouter rejects due to upfront max_tokens credit reservation (402)
+          if (
+            !resp.ok &&
+            endpoint.isOpenRouter &&
+            (resp.status === 402 || /exceed.*available\s+funds|more\s+credits|fewer\s+max_tokens|can\s+only\s+afford/i.test(String(detail || '')))
+          ) {
+            for (let budgetTry = 0; budgetTry < 2 && !resp.ok; budgetTry++) {
+              const curCap = Number(requestBody.max_tokens) || 8192;
+              const affordM = String(detail || '').match(/can\s+only\s+afford\s+([\d,]+)/i);
+              let nextCap = 0;
+              if (affordM && affordM[1]) {
+                const parsedAfford = parseInt(affordM[1].replace(/,/g, ''), 10);
+                if (Number.isFinite(parsedAfford) && parsedAfford >= 256) {
+                  nextCap = Math.max(256, Math.min(curCap - 1, Math.floor(parsedAfford * 0.88)));
+                }
+              }
+              if (!nextCap) {
+                if (curCap > 2048) nextCap = Math.max(2048, Math.floor(curCap * 0.5));
+                else if (curCap > 1024) nextCap = 1024;
+                else break;
+              }
+              if (nextCap >= curCap) break;
+              requestBody.max_tokens = nextCap;
+              resp = await fetch(endpoint.url, {
+                method: 'POST',
+                headers,
+                body: serializeRequestBodyForFetch(),
+                signal: controller.signal
+              });
+              captureRateLimitHeaders(resp.headers, capturedModelId);
+              if (!resp.ok) {
+                detail = await parseResponseErrorText(resp);
+                if (state.generatingMsgId !== aiId) return;
+              }
             }
           }
 
@@ -5915,13 +6003,8 @@
           APP.feed.render(shouldAutoScroll);
         }
 
-        if (!restoredToComposer && !aiMsg.isError) {
-          const hasText = Boolean(aiMsg.plainText && aiMsg.plainText.trim());
-          bus.emit('ai:done', {
-            msgId: aiId,
-            skipAutoTts: !hasText || ttsStreamingStarted || ttsStagedForHandoff,
-            emptyText: !hasText
-          });
+        if (!restoredToComposer && !aiMsg.isError && aiMsg.plainText) {
+          bus.emit('ai:done', { msgId: aiId, skipAutoTts: ttsStreamingStarted || ttsStagedForHandoff });
         }
       }
     }
