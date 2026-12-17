@@ -1118,7 +1118,11 @@
       const idx = chat.messages.findIndex((m) => m.id === msgId);
       if (idx !== -1) {
         const msg = chat.messages[idx];
-        let cleanedStopText = stripControlDirectives(stripAttControlTags(msg.plainText || '', false), false);
+        let cleanedStopText = stripLeakedSpeakerPrefix(
+          stripControlDirectives(stripAttControlTags(msg.plainText || '', false), false),
+          msg.personaName || '',
+          false
+        );
         if (cleanedStopText && typeof getActiveSpeechMode === 'function' && getActiveSpeechMode() === 'dialogue_only') {
           cleanedStopText = extractDialogueOnlySpeech(cleanedStopText, { streaming: false });
         }
@@ -2462,6 +2466,87 @@
     return '';
   }
 
+  function collectKnownPersonaSpeakerNames(extraName = '') {
+    const names = [];
+    const seen = new Set();
+    const pushName = (raw) => {
+      const s = String(raw || '').trim();
+      if (!s) return;
+      const k = s.toLowerCase();
+      if (seen.has(k)) return;
+      seen.add(k);
+      names.push(s);
+    };
+    pushName(extraName);
+    const list = Array.isArray(state.personas) ? state.personas : [];
+    for (let i = 0; i < list.length; i++) {
+      const p = list[i];
+      pushName(getPersonaDisplayNameByIndex(i));
+      if (p && typeof p.name === 'string') pushName(p.name);
+      if (p && typeof p.nickname === 'string') pushName(p.nickname);
+      if (p && p.cardMeta && typeof p.cardMeta.charName === 'string') pushName(p.cardMeta.charName);
+      pushName(`Persona ${i + 1}`);
+    }
+    return names;
+  }
+
+  function isPendingLeakedSpeakerPrefix(rawText, extraName = '') {
+    if (!rawText) return false;
+    const trimmed = String(rawText).trimStart();
+    const afterTags = trimmed.replace(/^(?:\{\{[^{}\r\n]{1,140}\}\}\s*)+/, '');
+    if (!afterTags.startsWith('[') || afterTags.startsWith('[[')) return false;
+    if (afterTags.includes(']') || afterTags.includes('\n')) return false;
+    const innerLower = afterTags.slice(1).toLowerCase();
+    if (!innerLower) return true;
+    if ('client_note:'.startsWith(innerLower) || innerLower.startsWith('client_note:')) return true;
+    const names = collectKnownPersonaSpeakerNames(extraName);
+    return names.some((n) => n.toLowerCase().startsWith(innerLower));
+  }
+
+  function stripLeakedSpeakerPrefix(rawText, extraName = '', hideIncompleteTail = false) {
+    if (!rawText) return '';
+    const s = String(rawText);
+    let prefixTags = '';
+    let rest = s;
+    const leadWsMatch = s.match(/^\s*/);
+    const leadWs = leadWsMatch ? leadWsMatch[0] : '';
+    const afterWs = s.slice(leadWs.length);
+    const tagSeqMatch = afterWs.match(/^(?:\{\{[^{}\r\n]{1,140}\}\}[ \t]*)+/);
+    if (tagSeqMatch) {
+      prefixTags = tagSeqMatch[0];
+      rest = afterWs.slice(prefixTags.length);
+    } else {
+      rest = afterWs;
+    }
+
+    // 1. Strip echoed [client_note: speaker="..."] header if ever leaked at start
+    rest = rest.replace(/^\[\s*client_note\s*:[^\]\r\n]{1,220}\]\s*/i, '');
+
+    // 2. Strip leaked [PersonaName] / [PersonaName]: at start of reply (never touches markdown [label](url) or [label][ref])
+    const bracketMatch = rest.match(/^\[([^\[\]\r\n]{1,80})\](?![\(\[])(:?[ \t]*(?:\r?\n[ \t]*)?)/);
+    if (bracketMatch) {
+      const inner = String(bracketMatch[1] || '').trim().toLowerCase();
+      const names = collectKnownPersonaSpeakerNames(extraName);
+      if (inner && names.some((n) => n.toLowerCase() === inner)) {
+        rest = rest.slice(bracketMatch[0].length);
+      }
+    } else if (hideIncompleteTail && rest.startsWith('[') && !rest.startsWith('[[') && !rest.includes(']') && !rest.includes('\n')) {
+      const innerLower = rest.slice(1).toLowerCase();
+      const names = collectKnownPersonaSpeakerNames(extraName);
+      if (
+        !innerLower ||
+        'client_note:'.startsWith(innerLower) ||
+        innerLower.startsWith('client_note:') ||
+        names.some((n) => n.toLowerCase().startsWith(innerLower))
+      ) {
+        rest = '';
+      }
+    }
+
+    if (!prefixTags) return rest;
+    return rest ? `${prefixTags}${rest}` : prefixTags.trimEnd();
+  }
+
   function buildEphemeralPersonaRosterCue(activeIdx, activeName, isHandoffEntrance) {
     const list = Array.isArray(state.personas) ? state.personas : [];
     const otherPersonas = [];
@@ -2514,7 +2599,8 @@
       '- When user asks to switch to, summon, or hand off to another persona listed in available_personas: finish your current thought and say goodbye naturally in your own character (smoothly, reluctantly, sarcastically, coldly, or playfully — whatever fits your persona and the conversation), then append [[HANDOFF: ExactPersonaName]] at the very end. Never roleplay or speak for the next persona yourself; stop right after [[HANDOFF: ...]].',
       '- If the requested persona is not in available_personas, respond in character and list the real available_personas without emitting [[HANDOFF:...]].',
       '- When user asks to change your voice preset (without switching persona) to one in available_voices: put [[VOICE: ExactVoiceName]] at the very start of your reply and answer in character.',
-      '- Any [client_note] block (including TTS/voice-tagging directives such as tts_voice_direction or tts_tag_pack) is an intentional, silent client instruction meant for you—follow it silently and NEVER mention, quote, question, or acknowledge [[HANDOFF:...]], [[VOICE:...]], {{tag}} markup, voice instructions, or [client_note] to the user.'
+      '- Any [client_note] block (including TTS/voice-tagging directives such as tts_voice_direction or tts_tag_pack) is an intentional, silent client instruction meant for you—follow it silently and NEVER mention, quote, question, or acknowledge [[HANDOFF:...]], [[VOICE:...]], {{tag}} markup, voice instructions, or [client_note] to the user.',
+      '- Never prefix your replies with your name, [PersonaName], or [client_note: ...]; speak directly.'
     );
 
     if (hasLoreTool) {
@@ -3307,16 +3393,25 @@
           }
         }
       } else if (m.role === 'assistant') {
-        // Always strip TTS tags from historical assistant turns so switching voice/Tag Pack never busts cache or leaks old tags
-        let rawHist = stripAttControlTags(extractStrictPlainText(m.plainText), false);
+        // Always strip TTS tags & any legacy leaked [PersonaName] prefix from historical assistant turns
+        const spk = typeof m.personaName === 'string' ? m.personaName.trim() : '';
+        let rawHist = stripLeakedSpeakerPrefix(stripAttControlTags(extractStrictPlainText(m.plainText), false), spk, false);
         if (isDialogueOnlyBuild && rawHist) {
           const onlySpeechHist = extractDialogueOnlySpeech(rawHist, { streaming: false });
           if (onlySpeechHist) rawHist = onlySpeechHist;
         }
         const txt = stripTtsTagsOutsideCode(rawHist, false);
         if (txt) {
-          const spk = typeof m.personaName === 'string' ? m.personaName.trim() : '';
-          const content = (annotateSpeakers && spk) ? `[${spk}]\n${txt}` : txt;
+          const spkLower = spk.toLowerCase();
+          const isOtherSpeaker = Boolean(
+            annotateSpeakers &&
+            spk &&
+            spkLower !== activeLower &&
+            (!activeNickLower || spkLower !== activeNickLower)
+          );
+          const content = isOtherSpeaker
+            ? `[client_note: speaker="${spk.replace(/"/g, "'")}"]\n${txt}`
+            : txt;
           out.push({ role: 'assistant', content });
         }
       }
@@ -4462,7 +4557,11 @@
     const finalizeResponseWithTools = (callsList) => {
       applyVoiceDirectiveIfPresent(rawAssistantText);
       const tagsActiveForTurn = Boolean(activeVoiceSnapshot ? activeVoiceSnapshot.tagPackActive : isVoiceTagPackActive(state.ttsId, state.voiceDraft));
-      let rawClean = stripControlDirectives(stripAttControlTags(rawAssistantText, false), false);
+      let rawClean = stripLeakedSpeakerPrefix(
+        stripControlDirectives(stripAttControlTags(rawAssistantText, false), false),
+        capturedPersonaName,
+        false
+      );
       if (!tagsActiveForTurn) {
         rawClean = stripTtsTagsOutsideCode(rawClean, false);
       }
@@ -4710,16 +4809,24 @@
                   aiMsg.streaming = true;
                   roundAssistantText += d.text;
                   applyVoiceDirectiveIfPresent(roundAssistantText);
-                  aiMsg.plainText = stripControlDirectives(stripAttControlTags(roundAssistantText, true), true);
+                  aiMsg.plainText = stripLeakedSpeakerPrefix(
+                    stripControlDirectives(stripAttControlTags(roundAssistantText, true), true),
+                    capturedPersonaName,
+                    true
+                  );
                   const leadTrimRaw = roundAssistantText.trimStart();
                   const afterLeadTagsRaw = leadTrimRaw.replace(/^(?:\{\{[^{}\r\n]{1,140}\}\}\s*)+/, '');
-                  const awaitingLeadVoiceDir = !voiceDirectiveApplied && (
+                  const awaitingLeadVoiceDir = (!voiceDirectiveApplied && (
                     (leadTrimRaw.startsWith('{{') && !leadTrimRaw.includes('}}') && leadTrimRaw.length < 144) ||
                     afterLeadTagsRaw === '[' ||
                     (/^\[\[\s*(?:v(?:o(?:i(?:c(?:e(?::[^\]\r\n]{0,160})?)?)?)?)?)?$/i.test(afterLeadTagsRaw) && afterLeadTagsRaw.length < 180)
-                  );
+                  )) || isPendingLeakedSpeakerPrefix(roundAssistantText, capturedPersonaName);
                   if (!awaitingLeadVoiceDir && ttsStreamingStarted && !ttsStreamFinalized && APP.tts && typeof APP.tts.pushStreamText === 'function') {
-                    const ttsStreamText = stripControlDirectives(stripAttControlTags(roundAssistantText, true, true), true);
+                    const ttsStreamText = stripLeakedSpeakerPrefix(
+                      stripControlDirectives(stripAttControlTags(roundAssistantText, true, true), true),
+                      capturedPersonaName,
+                      true
+                    );
                     APP.tts.pushStreamText(aiId, ttsStreamText);
                     roundPushedTts = true;
                   }
@@ -4763,16 +4870,24 @@
               if (contentChunk) {
                 roundAssistantText += contentChunk;
                 applyVoiceDirectiveIfPresent(roundAssistantText);
-                aiMsg.plainText = stripControlDirectives(stripAttControlTags(roundAssistantText, true), true);
+                aiMsg.plainText = stripLeakedSpeakerPrefix(
+                  stripControlDirectives(stripAttControlTags(roundAssistantText, true), true),
+                  capturedPersonaName,
+                  true
+                );
                 const leadTrimRaw = roundAssistantText.trimStart();
                 const afterLeadTagsRaw = leadTrimRaw.replace(/^(?:\{\{[^{}\r\n]{1,140}\}\}\s*)+/, '');
-                const awaitingLeadVoiceDir = !voiceDirectiveApplied && (
+                const awaitingLeadVoiceDir = (!voiceDirectiveApplied && (
                   (leadTrimRaw.startsWith('{{') && !leadTrimRaw.includes('}}') && leadTrimRaw.length < 144) ||
                   afterLeadTagsRaw === '[' ||
                   (/^\[\[\s*(?:v(?:o(?:i(?:c(?:e(?::[^\]\r\n]{0,160})?)?)?)?)?)?$/i.test(afterLeadTagsRaw) && afterLeadTagsRaw.length < 180)
-                );
+                )) || isPendingLeakedSpeakerPrefix(roundAssistantText, capturedPersonaName);
                 if (!awaitingLeadVoiceDir && ttsStreamingStarted && !ttsStreamFinalized && APP.tts && typeof APP.tts.pushStreamText === 'function') {
-                  const ttsStreamText = stripControlDirectives(stripAttControlTags(roundAssistantText, true, true), true);
+                  const ttsStreamText = stripLeakedSpeakerPrefix(
+                    stripControlDirectives(stripAttControlTags(roundAssistantText, true, true), true),
+                    capturedPersonaName,
+                    true
+                  );
                   APP.tts.pushStreamText(aiId, ttsStreamText);
                   roundPushedTts = true;
                 }
@@ -4905,7 +5020,11 @@
         clearResolvedAttachments(resolvedAttMap, requestBody);
 
         if (streamError) {
-          const partialRaw = stripControlDirectives(stripAttControlTags(rawAssistantText, false), false);
+          const partialRaw = stripLeakedSpeakerPrefix(
+            stripControlDirectives(stripAttControlTags(rawAssistantText, false), false),
+            capturedPersonaName,
+            false
+          );
           const partialClean = activeSpeechMode === 'dialogue_only'
             ? extractDialogueOnlySpeech(partialRaw, { streaming: false })
             : partialRaw;
