@@ -1163,6 +1163,7 @@
     }
     if (APP.ui) APP.ui.syncSendButton();
     APP.feed.render();
+    bus.emit('ai:aborted', { msgId });
     if (notify) {
       showToast('Generation stopped');
     }
@@ -4564,7 +4565,7 @@
     if (APP.ui) APP.ui.setBottomPanel(null);
     clearPendingHandoff({ abortStaged: true, commitPersona: true, abortReason: 'edit_retry' });
     if (APP.tts) APP.tts.stop('edit_retry');
-    if (state.autoTts && APP.tts) {
+    if ((state.autoTts || state.handsFree) && APP.tts) {
       APP.tts.unlockSync(true);
     }
     abortGeneration(false, true);
@@ -4607,7 +4608,7 @@
     state.editingMsgDraft = '';
     clearPendingHandoff({ abortStaged: true, commitPersona: true, abortReason: 'edit_retry' });
     if (APP.tts) APP.tts.stop('edit_retry');
-    if (state.autoTts && APP.tts) {
+    if ((state.autoTts || state.handsFree) && APP.tts) {
       APP.tts.unlockSync(true);
     }
     abortGeneration(false, true);
@@ -4646,7 +4647,7 @@
     state.editingMsgDraft = '';
     clearPendingHandoff({ abortStaged: true, commitPersona: true, abortReason: 'edit_retry' });
     if (APP.tts) APP.tts.stop('edit_retry');
-    if (state.autoTts && APP.tts) {
+    if ((state.autoTts || state.handsFree) && APP.tts) {
       APP.tts.unlockSync(true);
     }
     abortGeneration(false, true);
@@ -4706,7 +4707,7 @@
     clearPendingHandoff({ abortStaged: true, commitPersona: true, abortReason: 'new_send' });
 
     // Unlock iOS Safari single <audio> synchronously inside Send tap when Auto TTS is enabled
-    if (state.autoTts) {
+    if (state.autoTts || state.handsFree) {
       if (APP.tts) APP.tts.unlockSync(true);
     }
 
@@ -4946,10 +4947,12 @@
         if (restoredToComposer) {
           if (activeSendRecovery === sendRecovery) activeSendRecovery = null;
           showToast(formatErrorToastText(errorText));
+          bus.emit('ai:error', { msgId: aiId, chatId: chat.id, error: errorText });
           return;
         }
       }
       setAssistantError(chat, aiMsg, errorText);
+      bus.emit('ai:error', { msgId: aiId, chatId: chat.id, error: errorText });
     };
 
     if (!capturedModelId) {
@@ -4973,6 +4976,7 @@
     state.generatingMsgId = aiId;
     state.generatingChatId = chat.id;
     activeSendRecovery = sendRecovery || null;
+    bus.emit('ai:start', { msgId: aiId, chatId: chat.id });
 
     // Start Streaming TTS synchronously (staged if Persona A is still finishing its farewell speech)
     let ttsStagedForHandoff = false;
@@ -4983,7 +4987,7 @@
         prevId &&
         (state.ttsPlayingMsgId === prevId || (APP.tts && typeof APP.tts.isStreamActive === 'function' && APP.tts.isStreamActive(prevId)))
       );
-      if (prevTtsStillPlaying && state.autoTts && state.micState === 'idle' && APP.tts && typeof APP.tts.beginStream === 'function') {
+      if (prevTtsStillPlaying && (state.autoTts || state.handsFree) && state.micState === 'idle' && APP.tts && typeof APP.tts.beginStream === 'function') {
         ttsStreamingStarted = Boolean(APP.tts.beginStream(aiId, { snapshot: activeVoiceSnapshot, speechMode: activeSpeechMode, staged: true }));
         ttsStagedForHandoff = ttsStreamingStarted;
         if (ttsStagedForHandoff) {
@@ -5023,11 +5027,11 @@
         if (handoffOpts.deferUiSwitch && APP.ui && typeof APP.ui.selectPersona === 'function') {
           APP.ui.selectPersona(capturedPersonaIdx, { source: 'handoff' });
         }
-        if (state.autoTts && state.micState === 'idle' && APP.tts && typeof APP.tts.beginStream === 'function') {
+        if ((state.autoTts || state.handsFree) && state.micState === 'idle' && APP.tts && typeof APP.tts.beginStream === 'function') {
           ttsStreamingStarted = Boolean(APP.tts.beginStream(aiId, { snapshot: activeVoiceSnapshot, speechMode: activeSpeechMode, fromUserGesture: false }));
         }
       }
-    } else if (state.autoTts && state.micState === 'idle' && APP.tts && typeof APP.tts.beginStream === 'function') {
+    } else if ((state.autoTts || state.handsFree) && state.micState === 'idle' && APP.tts && typeof APP.tts.beginStream === 'function') {
       ttsStreamingStarted = Boolean(APP.tts.beginStream(aiId, { snapshot: activeVoiceSnapshot, speechMode: activeSpeechMode, fromUserGesture: true }));
     }
 
@@ -5911,8 +5915,13 @@
           APP.feed.render(shouldAutoScroll);
         }
 
-        if (!restoredToComposer && !aiMsg.isError && aiMsg.plainText) {
-          bus.emit('ai:done', { msgId: aiId, skipAutoTts: ttsStreamingStarted || ttsStagedForHandoff });
+        if (!restoredToComposer && !aiMsg.isError) {
+          const hasText = Boolean(aiMsg.plainText && aiMsg.plainText.trim());
+          bus.emit('ai:done', {
+            msgId: aiId,
+            skipAutoTts: !hasText || ttsStreamingStarted || ttsStagedForHandoff,
+            emptyText: !hasText
+          });
         }
       }
     }

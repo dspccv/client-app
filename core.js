@@ -1050,6 +1050,10 @@
     return 'single_tap';
   }
 
+  function isAutoTtsEffective() {
+    return Boolean(state.autoTts || state.handsFree);
+  }
+
   function getHandsFreeButtonLabel(v) {
     const norm = normalizeHandsFreeButton(v);
     const found = HANDS_FREE_BUTTON_OPTIONS.find((o) => o.id === norm);
@@ -2494,6 +2498,7 @@
     morphId: 'off',
 
     autoTts: false,
+    handsFree: false,
     aiHistoryAccess: 'read_write',
     activeBottomPanel: null,
 
@@ -3111,6 +3116,7 @@
   const audioDockBtn = document.getElementById('audioDockBtn');
   const ttsScrubBar = document.getElementById('ttsScrubBar');
   const scrubPlayBtn = document.getElementById('scrubPlayBtn');
+  const handsFreeBtn = document.getElementById('handsFreeBtn');
   const autoTtsBtn = document.getElementById('autoTtsBtn');
 
   const statsPanel = document.getElementById('statsPanel');
@@ -5560,7 +5566,7 @@
     balanceAccordionBtn, balanceAccordionCollapse, balanceBtnVal,
     privacyAccordionBtn, privacyAccordionCollapse, privacyBtnVal, privacyPinBtn, privacyPinLabel, privacyHistoryAccessToggle, privacyHistoryAccessVal, pinLockOverlay,
     micAccordionBtn, micAccordionCollapse, micSttBtn, micSttLabel, micAutoSendPauseInput, micHandsFreeBtn, micHandsFreeBtnLabel,
-    personaDockBtn, audioDockBtn, ttsScrubBar, scrubPlayBtn, autoTtsBtn,
+    personaDockBtn, audioDockBtn, ttsScrubBar, scrubPlayBtn, handsFreeBtn, autoTtsBtn,
     statsPanel, audioPanel, saveVoicePresetBtn,
     ttsSelectLabel, voiceSelectLabel, sttSelectLabel, morphSelectLabel,
     speedSlider, pitchSlider, speedVal, pitchVal,
@@ -5620,7 +5626,7 @@
     clampTtsServerSpeed, clampTtsTemperature, clampTtsTopP, clampTtsTopK,
     normalizeTtsSeed, normalizeAiHistoryAccess, normalizeAiPersonaAccess, clampAutoBackupIntervalMin, clampAutoBackupMaxFiles,
     normalizePinMode, getPinDigitLength, normalizePinHash, hashPinCode, sha256BytesHex, isPinLockActive, syncPinLockCacheFlag,
-    clampHandsFreePauseSec, normalizeHandsFreeButton, getHandsFreeButtonLabel,
+    clampHandsFreePauseSec, normalizeHandsFreeButton, getHandsFreeButtonLabel, isAutoTtsEffective,
     generatePersonaId, normalizePersonaMode, normalizeTtsSpeechMode, getActiveSpeechMode, clampLoreTokenBudget, clampLoreStickyTurns,
     normalizeUserProfile, getEffectiveUserProfile, normalizeAlternateGreetings, normalizeCardMeta, getPersonaLoreKey,
     normalizeCustomApiProvider, detectCustomApiProvider, normalizeLockReasoning, normalizeSelfHostUrl, getPersonaLockedModelId, getPersonaEndpointConfig, normalizePersonaVisual, normalizePersona, isPersonaDraftDirty,

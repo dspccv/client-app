@@ -241,17 +241,18 @@
 
     if (restorePlaybackSession) {
       const isTtsActivelyPlaying = Boolean(state.ttsPlayingMsgId && !state.ttsPaused);
-      // If hardware mic never actually opened (e.g. permission denied) or app is hidden, return to 'ambient' directly
+      const keepWarmForAutoTts = Boolean(state.micState === 'transcribing' && state.autoSendAfterTranscribe && (state.autoTts || state.handsFree));
+      // If hardware mic never actually opened (e.g. permission denied) or app is hidden, settle session directly
       if ((!hadStreams && !hadRecorder) || document.visibilityState === 'hidden') {
         if (!isTtsActivelyPlaying) {
-          setAudioSessionType('ambient');
+          setAudioSessionType(keepWarmForAutoTts ? 'playback' : 'ambient');
         }
         return;
       }
 
       // Two-step iOS WebKit audioSession reset after stopping real mic tracks:
       // 1) stay in 'auto' briefly while CoreAudio tears down the hardware input node (drops orange mic dot)
-      // 2) switch to 'ambient' (even while state.micState === 'transcribing') so background audio restores immediately
+      // 2) transition to 'playback' if record-to-send Auto-TTS is waiting, otherwise return to 'ambient'
       setAudioSessionType('auto');
       state.audioSessionRestoreTimer = setTimeout(() => {
         state.audioSessionRestoreTimer = null;
@@ -262,7 +263,8 @@
           !state.mediaStream &&
           (!state.ttsPlayingMsgId || state.ttsPaused)
         ) {
-          setAudioSessionType('ambient');
+          const stillWarmForAutoTts = Boolean(state.micState === 'transcribing' && state.autoSendAfterTranscribe && (state.autoTts || state.handsFree));
+          setAudioSessionType(stillWarmForAutoTts ? 'playback' : 'ambient');
         }
       }, 200);
     }
@@ -295,6 +297,9 @@
     state.recordedChunks = [];
     releaseMicStreamAndRestoreAudio(true);
     applyAppMicLock('idle');
+    if (APP.tts && typeof APP.tts.releaseIdleAudio === 'function') {
+      APP.tts.releaseIdleAudio();
+    }
 
     if (APP.ui) {
       APP.ui.updateComposerLayout();
@@ -309,6 +314,9 @@
   }
 
   function abortMicOnBackground() {
+    if (APP.handsFree && typeof APP.handsFree.onVisibilityHidden === 'function') {
+      APP.handsFree.onVisibilityHidden();
+    }
     if (state.micStarting) {
       state.micCancelPending = true;
     }
@@ -331,13 +339,15 @@
     } else if (hasDirtyMicResources()) {
       releaseMicStreamAndRestoreAudio(false);
       if (!state.ttsPlayingMsgId || state.ttsPaused) {
-        setAudioSessionType('ambient');
+        const keepWarm = Boolean(state.micState === 'transcribing' && state.autoSendAfterTranscribe && (state.autoTts || state.handsFree));
+        setAudioSessionType(keepWarm ? 'playback' : 'ambient');
       }
     } else if (state.audioSessionRestoreTimer) {
       clearTimeout(state.audioSessionRestoreTimer);
       state.audioSessionRestoreTimer = null;
       if (!state.ttsPlayingMsgId || state.ttsPaused) {
-        setAudioSessionType('ambient');
+        const keepWarm = Boolean(state.micState === 'transcribing' && state.autoSendAfterTranscribe && (state.autoTts || state.handsFree));
+        setAudioSessionType(keepWarm ? 'playback' : 'ambient');
       }
     }
   }
@@ -495,6 +505,9 @@
   async function startMicRecording() {
     // Re-entrancy guard: prevents double-tap from opening a second leaked getUserMedia stream
     if (state.micStarting || state.micState !== 'idle') return;
+    if (state.handsFree && APP.handsFree && typeof APP.handsFree.pause === 'function') {
+      APP.handsFree.pause({ silent: true });
+    }
 
     if (APP.ui) {
       APP.ui.closePopover();
@@ -654,6 +667,17 @@
 
     applyAppMicLock('transcribing');
 
+    // Synchronously unlock iOS <audio> inside the Send tap before the first await so Auto-TTS works after STT finishes
+    const shouldPrimeAutoTts = Boolean(
+      shouldAutoSend &&
+      (state.autoTts || state.handsFree) &&
+      APP.tts &&
+      typeof APP.tts.unlockSync === 'function'
+    );
+    if (shouldPrimeAutoTts) {
+      APP.tts.unlockSync(true);
+    }
+
     let readyForAutoSend = false;
     let appendedToInput = false;
     let snapshotBeforeSend = '';
@@ -767,6 +791,9 @@
         state.autoSendAfterTranscribe = false;
         if (hasDirtyMicResources()) releaseMicStreamAndRestoreAudio(true);
         applyAppMicLock('idle');
+        if (shouldPrimeAutoTts && !readyForAutoSend && APP.tts && typeof APP.tts.releaseIdleAudio === 'function') {
+          APP.tts.releaseIdleAudio();
+        }
         if (APP.ui) {
           APP.ui.updateComposerLayout();
           APP.ui.syncSendButton();
@@ -879,6 +906,150 @@
     });
   }
 
+  async function transcribeAudioBlob(audioBlob, opts = {}) {
+    if (!audioBlob || audioBlob.size < 256) {
+      return { transcript: '', tooShort: true, canceled: false };
+    }
+    const endpoint = buildSttEndpoint();
+    if (endpoint.error) {
+      throw new Error(endpoint.error);
+    }
+
+    const mimeType = String((opts && opts.mimeType) || audioBlob.type || 'audio/mp4');
+    const elapsedSec = Math.max(1, Math.round(Number(opts && opts.elapsedSec) || 1));
+    const sttId = state.sttId;
+    const sttMeta = STT_MODELS.find((s) => s.id === sttId) || STT_MODELS[0];
+    const ext = getFileExtForAudioMime(mimeType);
+    const extSignal = (opts && opts.signal) || null;
+    const maxAttempts = 2;
+    let lastError = null;
+
+    for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+      if (extSignal && extSignal.aborted) {
+        return { transcript: '', canceled: true };
+      }
+
+      if (attempt > 1) {
+        await new Promise((resolve) => {
+          const t = setTimeout(resolve, 850);
+          if (extSignal) {
+            extSignal.addEventListener('abort', () => { clearTimeout(t); resolve(); }, { once: true });
+          }
+        });
+        if (extSignal && extSignal.aborted) {
+          return { transcript: '', canceled: true };
+        }
+      }
+
+      const fd = new FormData();
+      fd.append('file', audioBlob, `voice${ext}`);
+      fd.append('model', sttId);
+
+      const headers = {};
+      if (endpoint.apiKey) headers.Authorization = `Bearer ${endpoint.apiKey}`;
+      if (endpoint.isOpenRouter) {
+        headers['HTTP-Referer'] = window.location.origin || 'https://localhost';
+        headers['X-Title'] = 'OpenRouter PWA';
+      }
+
+      const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+      let timedOut = false;
+      const onExtAbort = () => {
+        if (controller) {
+          try { controller.abort(); } catch (_) {}
+        }
+      };
+      if (extSignal) {
+        if (extSignal.aborted) return { transcript: '', canceled: true };
+        extSignal.addEventListener('abort', onExtAbort, { once: true });
+      }
+      const timeoutId = controller ? setTimeout(() => {
+        timedOut = true;
+        try { controller.abort(); } catch (_) {}
+      }, 45000) : null;
+
+      try {
+        const resp = await fetch(endpoint.url, {
+          method: 'POST',
+          headers,
+          body: fd,
+          signal: controller ? controller.signal : undefined
+        });
+        if (timeoutId) clearTimeout(timeoutId);
+        if (extSignal) extSignal.removeEventListener('abort', onExtAbort);
+
+        if (extSignal && extSignal.aborted) {
+          return { transcript: '', canceled: true };
+        }
+
+        captureRateLimitHeaders(resp.headers, sttId);
+
+        if (!resp.ok) {
+          const detail = await parseResponseErrorText(resp);
+          const err = new Error(`STT error (${resp.status}): ${detail || 'transcription failed'}`);
+          if (attempt < maxAttempts && isRetryableSttStatus(resp.status)) {
+            lastError = err;
+            continue;
+          }
+          throw err;
+        }
+
+        const ct = (resp.headers.get('content-type') || '').toLowerCase();
+        let transcript = '';
+        if (ct.includes('application/json')) {
+          const json = await resp.json();
+          transcript = String((json && (json.text || (json.data && json.data.text))) || '').trim();
+        } else if (ct.startsWith('text/plain') || !ct) {
+          const rawTxt = String(await resp.text()).trim();
+          if (!/^<(?:!doctype|html|head|body)\b/i.test(rawTxt)) {
+            transcript = rawTxt;
+          }
+        } else {
+          throw new Error(`STT returned a non-text response (${ct.split(';')[0]})`);
+        }
+
+        if (extSignal && extSignal.aborted) {
+          return { transcript: '', canceled: true };
+        }
+
+        transcript = sanitizeTextForLlmHistory(transcript);
+
+        const estCost = sttMeta && sttMeta.usdPerMin
+          ? (elapsedSec / 60) * sttMeta.usdPerMin
+          : 0;
+        recordUsageEntry({
+          type: 'stt',
+          modelId: sttId,
+          modelLabel: sttMeta ? sttMeta.name : sttId,
+          seconds: elapsedSec,
+          cost: estCost,
+          isFree: false
+        });
+        bus.emit('usage:added');
+
+        return { transcript, canceled: false, tooShort: false };
+      } catch (err) {
+        if (timeoutId) clearTimeout(timeoutId);
+        if (extSignal) extSignal.removeEventListener('abort', onExtAbort);
+        if (extSignal && extSignal.aborted) {
+          return { transcript: '', canceled: true };
+        }
+        const isAbort = err && err.name === 'AbortError';
+        if (isAbort && !timedOut) {
+          return { transcript: '', canceled: true };
+        }
+        const isNetworkOrTimeout = timedOut || !err || err.name === 'TypeError';
+        lastError = timedOut ? new Error('STT timed out — check connection') : err;
+        if (attempt < maxAttempts && isNetworkOrTimeout) {
+          continue;
+        }
+        throw lastError;
+      }
+    }
+
+    throw lastError || new Error('Transcription error');
+  }
+
   APP.stt = {
     start: startMicRecording,
     stop: stopMicAndTranscribe,
@@ -886,6 +1057,11 @@
     abortOnBackground: abortMicOnBackground,
     releaseStreams: releaseMicStreamAndRestoreAudio,
     hasActiveStreams: () => activeMicStreams.size > 0,
-    applyMicLock: applyAppMicLock
+    applyMicLock: applyAppMicLock,
+    buildEndpoint: buildSttEndpoint,
+    pickMimeType: pickSupportedRecorderMimeType,
+    appendTranscript: appendTranscriptToInput,
+    scrollComposerToEnd,
+    transcribeBlob: transcribeAudioBlob
   };
 })(window.APP = window.APP || {});

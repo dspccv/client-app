@@ -104,6 +104,9 @@
         mediaSessionHandlersBound = true;
         try {
           ms.setActionHandler('play', () => {
+            if (state.handsFree && APP.handsFree && typeof APP.handsFree.handleMediaAction === 'function') {
+              if (APP.handsFree.handleMediaAction('play')) return;
+            }
             if (state.ttsPlayingMsgId && state.ttsPaused) {
               resumeActivePlaybackIfCompatible();
             }
@@ -111,6 +114,9 @@
         } catch (_) {}
         try {
           ms.setActionHandler('pause', () => {
+            if (state.handsFree && APP.handsFree && typeof APP.handsFree.handleMediaAction === 'function') {
+              if (APP.handsFree.handleMediaAction('pause')) return;
+            }
             if (state.ttsPlayingMsgId && !state.ttsPaused) {
               pauseActivePlayback();
             }
@@ -118,8 +124,25 @@
         } catch (_) {}
         try {
           ms.setActionHandler('stop', () => {
+            if (state.handsFree && APP.handsFree && typeof APP.handsFree.handleMediaAction === 'function') {
+              if (APP.handsFree.handleMediaAction('stop')) return;
+            }
             if (state.ttsPlayingMsgId) {
               stopActivePlayback('media_session_stop');
+            }
+          });
+        } catch (_) {}
+        try {
+          ms.setActionHandler('nexttrack', () => {
+            if (state.handsFree && APP.handsFree && typeof APP.handsFree.handleMediaAction === 'function') {
+              APP.handsFree.handleMediaAction('nexttrack');
+            }
+          });
+        } catch (_) {}
+        try {
+          ms.setActionHandler('previoustrack', () => {
+            if (state.handsFree && APP.handsFree && typeof APP.handsFree.handleMediaAction === 'function') {
+              APP.handsFree.handleMediaAction('previoustrack');
             }
           });
         } catch (_) {}
@@ -203,6 +226,14 @@
       }
       return;
     }
+    if (
+      state.handsFree &&
+      APP.handsFree &&
+      typeof APP.handsFree.onExternalAudioPause === 'function' &&
+      APP.handsFree.onExternalAudioPause()
+    ) {
+      return;
+    }
     pauseActivePlayback();
   });
 
@@ -228,9 +259,54 @@
   }
 
   let silentKeepaliveSessionId = 0;
+  let handsFreeBridgeActive = false;
+
+  function setHandsFreeBridge(active) {
+    const next = Boolean(active);
+    handsFreeBridgeActive = next;
+    if (next) {
+      if (state.ttsPlayingMsgId || activeStreamSession || state.micState !== 'idle' || state.micStarting) {
+        return;
+      }
+      clearSilentPrimeSafetyTimer();
+      cancelPendingAudioSessionTimer();
+      setAudioSessionType(TTS_ACTIVE_AUDIO_SESSION);
+      syncMediaSession('playing', null);
+      if (ttsAudio.src === SILENT_BRIDGE_WAV_URL && ttsAudio.loop) {
+        if (ttsAudio.paused) {
+          try {
+            const p = ttsAudio.play();
+            if (p && typeof p.catch === 'function') p.catch(() => {});
+          } catch (_) {}
+        }
+        return;
+      }
+      try {
+        ttsAudio.onended = null;
+        ttsAudio.onerror = null;
+        ttsAudio.onloadedmetadata = null;
+        ttsAudio.onplaying = null;
+        markInternalAudioTransition(420);
+        ttsAudio.loop = true;
+        ttsAudio.src = SILENT_BRIDGE_WAV_URL;
+        applyAudioRateSafely(ttsAudio, 1.0);
+        const p = ttsAudio.play();
+        if (p && typeof p.catch === 'function') p.catch(() => {});
+      } catch (_) {}
+      return;
+    }
+
+    if (!state.ttsPlayingMsgId && !activeStreamSession) {
+      if (ttsAudio.src === SILENT_BRIDGE_WAV_URL || state.ttsActiveBlobUrl) {
+        detachAndUnloadTtsAudio();
+      }
+      releaseAudioSessionToIdle();
+    }
+  }
 
   function startSilentKeepalive(sessionId) {
     if (!sessionId || state.ttsSessionId !== sessionId || state.ttsPaused) return;
+    handsFreeBridgeActive = false;
     clearSilentPrimeSafetyTimer();
     setAudioSessionType(TTS_ACTIVE_AUDIO_SESSION);
     syncMediaSession('playing', state.ttsPlayingMsgId);
@@ -347,6 +423,10 @@
       return;
     }
 
+    if (handsFreeBridgeActive && !isHidden) {
+      return;
+    }
+    handsFreeBridgeActive = false;
     if (ttsAudio.src || state.ttsActiveBlobUrl) {
       detachAndUnloadTtsAudio();
     }
@@ -360,14 +440,15 @@
       if (state.ttsPlayingMsgId || activeStreamSession || ttsAudio.src !== SILENT_BRIDGE_WAV_URL) {
         return;
       }
-      // Keep blessed silent bridge alive throughout record-to-send STT transcription or pending LLM start
+      // Keep blessed silent bridge alive throughout record-to-send STT transcription, Hands-Free standby, or pending LLM start
+      const autoTtsOn = Boolean(state.autoTts || state.handsFree);
       const awaitingSttAutoSend = Boolean(
         state.micState === 'transcribing' &&
         state.autoSendAfterTranscribe &&
-        state.autoTts
+        autoTtsOn
       );
-      const awaitingLlmStream = Boolean(state.generatingMsgId && state.autoTts);
-      if (awaitingSttAutoSend || awaitingLlmStream) {
+      const awaitingLlmStream = Boolean(state.generatingMsgId && autoTtsOn);
+      if (handsFreeBridgeActive || awaitingSttAutoSend || awaitingLlmStream) {
         scheduleSilentPrimeSafetyCheck(3000);
         return;
       }
@@ -3436,9 +3517,11 @@
       return true;
     }
 
+    handsFreeBridgeActive = false;
     setAudioSessionType(TTS_ACTIVE_AUDIO_SESSION);
     syncMediaSession('playing', state.ttsPlayingMsgId);
     applyLiveSpeedToPlayingAudio();
+    bus.emit('tts:started', { msgId: state.ttsPlayingMsgId });
     const p = ttsAudio.play();
     if (p && typeof p.catch === 'function') {
       p.catch(() => {
@@ -3487,6 +3570,8 @@
       const notifyStarted = () => {
         if (startedNotified || state.ttsSessionId !== sessionId) return;
         startedNotified = true;
+        handsFreeBridgeActive = false;
+        bus.emit('tts:started', { msgId: state.ttsPlayingMsgId });
         if (typeof onPlaybackStarted === 'function') {
           try { onPlaybackStarted(); } catch (_) {}
         }
@@ -4420,7 +4505,9 @@
       }
     } catch (err) {
       if (state.ttsSessionId !== sessionId || session.aborted || (err && err.name === 'AbortError')) return;
-      showToast(err && err.message ? err.message : 'TTS playback error');
+      const errMsg = err && err.message ? err.message : 'TTS playback error';
+      showToast(errMsg);
+      bus.emit('tts:error', { msgId, error: errMsg });
     } finally {
       if (state.ttsSessionId === sessionId) {
         if (activeStreamSession === session) {
@@ -4870,7 +4957,9 @@
       completedNaturally = true;
     } catch (err) {
       if (state.ttsSessionId !== sessionId || (err && err.name === 'AbortError')) return;
-      showToast(err && err.message ? err.message : 'TTS playback error');
+      const errMsg = err && err.message ? err.message : 'TTS playback error';
+      showToast(errMsg);
+      bus.emit('tts:error', { msgId, error: errMsg });
     } finally {
       if (state.ttsSessionId === sessionId) {
         activeChunkOnEnded = null;
@@ -5222,7 +5311,7 @@
 
   bus.on('mic:starting', () => stopActivePlayback('mic_start'));
   bus.on('ai:done', (info) => {
-    if (!info || !info.msgId || !state.autoTts || state.micState !== 'idle') return;
+    if (!info || !info.msgId || !(state.autoTts || state.handsFree) || state.micState !== 'idle') return;
     if (info.skipAutoTts) return;
     if (handledStreamMsgIds.has(info.msgId)) return;
     if (activeStreamSession && activeStreamSession.msgId === info.msgId) return;
@@ -5617,6 +5706,7 @@
     hasStaged: hasStagedFor,
     releaseIdleAudio: releaseIdleAudioOnLifecycle,
     unlockSync: unlockAudioSyncInUserGesture,
+    setHandsFreeBridge,
     applyLiveSpeed: applyLiveSpeedToPlayingAudio,
     repatchPitch: repatchPlayingChunkWithCurrentPitch,
     seekPercent: seekActiveTtsToPercent,
