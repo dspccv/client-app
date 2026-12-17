@@ -5283,12 +5283,16 @@
       flex-shrink: 0;
     }
 
+    body.mic-transcribing .rec-center-status {
+      font-size: 16px;
+      font-weight: 500;
+      line-height: 1.2;
+      gap: 10px;
+      color: #dcdfe6;
+    }
+
     .rec-deck-spinner {
-      width: 16px;
-      height: 16px;
-      flex-shrink: 0;
-      color: #e2e4ea;
-      animation: orbitSpin 0.85s linear infinite;
+      margin-top: 0;
     }
 
     .rec-center-timer {
@@ -10101,7 +10105,7 @@
     #audioPanel.slide-panel .audio-panel-scroll,
     #personaPanel.slide-panel .audio-panel-scroll {
       background: transparent;
-      padding-top: 12px;
+      padding-top: 18px;
     }
 
     /* Settings Drawer (#drawer) Brand Header, Quick Start Accordion & OpenRouter Key Field */
@@ -11945,10 +11949,12 @@
             <span class="rec-div-line"></span>
             <div class="rec-center-status" id="recCenterStatus">
               <span class="rec-dot" id="recDeckDot"></span>
-              <svg class="rec-deck-spinner" id="recDeckSpinner" viewBox="0 0 24 24" hidden>
-                <circle cx="12" cy="12" r="8.5" stroke="currentColor" stroke-width="2.3" stroke-opacity="0.22" fill="none"></circle>
-                <path d="M12 3.5a8.5 8.5 0 0 1 8.5 8.5" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" fill="none"></path>
-              </svg>
+              <span class="thinking-ring-spinner rec-deck-spinner" id="recDeckSpinner" aria-hidden="true" hidden>
+                <svg viewBox="0 0 24 24">
+                  <circle class="thinking-ring-track" cx="12" cy="12" r="8.5"></circle>
+                  <circle class="thinking-ring-arc" cx="12" cy="12" r="8.5"></circle>
+                </svg>
+              </span>
               <span class="rec-center-text" id="recDeckText">Recording</span>
               <span class="rec-center-timer" id="recDeckTimer">0:00</span>
             </div>

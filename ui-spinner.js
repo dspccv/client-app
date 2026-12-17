@@ -74,19 +74,19 @@
       display: flex;
       flex-direction: column;
       border-radius: 23px;
-      background-color: rgba(27, 27, 35, 0.95);
+      background-color: rgba(24, 24, 31, 0.98);
       background-image: linear-gradient(
         180deg,
-        rgba(255, 255, 255, 0.042) 0%,
-        rgba(255, 255, 255, 0.01) 42%,
-        rgba(0, 0, 0, 0.05) 100%
+        rgba(26, 26, 33, 0.98) 0%,
+        rgba(24, 24, 31, 0.98) 52%,
+        rgba(23, 23, 30, 0.98) 100%
       );
       backdrop-filter: blur(20px);
       -webkit-backdrop-filter: blur(20px);
       box-shadow:
         0 24px 60px rgba(0, 0, 0, 0.86),
         0 6px 20px rgba(0, 0, 0, 0.6),
-        inset 0 0.5px 0 rgba(255, 255, 255, 0.08);
+        inset 0 0.5px 0 rgba(232, 234, 246, 0.06);
       overflow: hidden;
       opacity: 0;
       visibility: hidden;
@@ -113,11 +113,11 @@
       z-index: 4;
       background: linear-gradient(
         135deg,
-        rgba(255, 255, 255, 0.25) 0%,
-        rgba(255, 255, 255, 0.095) 24%,
-        rgba(255, 255, 255, 0.025) 50%,
-        rgba(255, 255, 255, 0.09) 76%,
-        rgba(255, 255, 255, 0.22) 100%
+        rgba(232, 234, 246, 0.22) 0%,
+        rgba(232, 234, 246, 0.085) 24%,
+        rgba(232, 234, 246, 0.022) 50%,
+        rgba(232, 234, 246, 0.08) 76%,
+        rgba(232, 234, 246, 0.19) 100%
       );
       -webkit-mask:
         linear-gradient(#fff 0 0) content-box,
@@ -225,7 +225,7 @@
       min-width: 33px;
       min-height: 33px;
       border-radius: 50%;
-      background-color: #262632;
+      background-color: #2b2b33;
       color: rgba(214, 218, 228, 0.86);
       display: inline-flex;
       align-items: center;
@@ -250,7 +250,7 @@
 
     .oled-spinner-left-btn:active:not(:disabled),
     .os-sheet-close-btn:active {
-      background-color: #323242;
+      background-color: #35353f;
       color: #ffffff;
       transform: scale(0.9);
     }
@@ -294,7 +294,7 @@
     }
 
     .os-row.is-selected {
-      background-color: #262632;
+      background-color: #2b2b33;
       box-shadow: none;
     }
 
@@ -324,11 +324,11 @@
 
     .os-row.is-hold-priming {
       transform: scale(0.975);
-      background-color: #313140;
+      background-color: #32323c;
     }
 
     .os-row.ctx-active {
-      background-color: #2c2c3a;
+      background-color: #2e2e37;
     }
 
     .os-row-select {
@@ -377,7 +377,7 @@
     }
 
     .os-row.is-selected .os-row-avatar {
-      background-color: #323242;
+      background-color: #35353f;
       color: #ffffff;
       box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.2);
     }
@@ -506,14 +506,14 @@
     }
 
     .os-row.is-selected .os-row-link-btn {
-      background-color: #323242;
+      background-color: #35353f;
       box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.22);
       color: rgba(236, 239, 246, 0.94);
     }
 
     .os-row-link-btn:active,
     .os-row-link-btn.is-open {
-      background-color: #3c3c4f;
+      background-color: #3f3f4a;
       box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.34);
       color: #ffffff;
     }
@@ -684,12 +684,12 @@
       max-width: 236px;
       padding: 10px 13px 11px;
       border-radius: 17px;
-      background-color: rgba(31, 31, 41, 0.97);
+      background-color: rgba(29, 29, 36, 0.98);
       background-image: linear-gradient(
         180deg,
-        rgba(255, 255, 255, 0.036) 0%,
-        rgba(255, 255, 255, 0.008) 45%,
-        rgba(0, 0, 0, 0.06) 100%
+        rgba(31, 31, 39, 0.98) 0%,
+        rgba(29, 29, 36, 0.98) 52%,
+        rgba(28, 28, 35, 0.98) 100%
       );
       box-shadow:
         0 16px 40px rgba(0, 0, 0, 0.92),
@@ -719,10 +719,10 @@
       pointer-events: none;
       background: linear-gradient(
         135deg,
-        rgba(255, 255, 255, 0.22) 0%,
-        rgba(255, 255, 255, 0.08) 32%,
-        rgba(255, 255, 255, 0.025) 68%,
-        rgba(255, 255, 255, 0.16) 100%
+        rgba(232, 234, 246, 0.2) 0%,
+        rgba(232, 234, 246, 0.075) 32%,
+        rgba(232, 234, 246, 0.022) 68%,
+        rgba(232, 234, 246, 0.14) 100%
       );
       -webkit-mask:
         linear-gradient(#fff 0 0) content-box,
