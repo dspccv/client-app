@@ -5148,6 +5148,46 @@
     const payloadMetrics = measureRequestPayload(outgoingMessages, requestBody.tools);
     const sentPayloadChars = payloadMetrics.total;
 
+    const isOpenRouterLike = Boolean(endpoint.isOpenRouter || /openrouter/i.test(String(endpoint.url || '')));
+
+    const isBudgetOrFundsError = (status, detail) => {
+      if (status === 402) return true;
+      return /exceed.{0,28}(?:available\s+funds|balance|credits|limit)|more\s+credits|fewer\s+max_tokens|can\s+only\s+afford|insufficient\s+(?:funds|credits|balance)/i.test(String(detail || ''));
+    };
+
+    const computeNextReducedMaxTokens = (curCap, detail) => {
+      const capNow = Number(curCap) || 8192;
+      const affordM = String(detail || '').match(/can\s+only\s+afford\s+([\d,]+)\b/i);
+      if (affordM && affordM[1]) {
+        const parsedAfford = parseInt(affordM[1].replace(/,/g, ''), 10);
+        if (Number.isFinite(parsedAfford) && parsedAfford >= 256) {
+          const safeAfford = Math.max(256, Math.min(capNow - 1, Math.floor(parsedAfford * 0.85)));
+          if (safeAfford < capNow) return safeAfford;
+        }
+      }
+      if (capNow > 4096) return Math.min(4096, Math.floor(capNow * 0.5));
+      if (capNow > 2048) return 2048;
+      if (capNow > 1024) return 1024;
+      if (capNow > 512) return 512;
+      return 0;
+    };
+
+    const waitBudgetSettle = (ms) => new Promise((resolve) => {
+      if (!ms || ms <= 0 || controller.signal.aborted) {
+        resolve();
+        return;
+      }
+      const onAbort = () => {
+        clearTimeout(tid);
+        resolve();
+      };
+      const tid = setTimeout(() => {
+        controller.signal.removeEventListener('abort', onAbort);
+        resolve();
+      }, ms);
+      controller.signal.addEventListener('abort', onAbort, { once: true });
+    });
+
     const computeSafeOpenRouterMaxTokens = () => {
       const hasReasoning = Boolean(curModel && curModel.supportsReasoning && capturedThinking && capturedThinking !== 'none');
       let cap = 8192;
@@ -5168,7 +5208,7 @@
         cap = Math.min(cap, Math.max(512, ctxLen - estInputTokens));
       }
 
-      // Guard against OpenRouter's upfront credit reservation (input + max_tokens * completionPrice)
+      // Guard against OpenRouter's upfront credit reservation (input + max_tokens * completionPrice + parallel TTS holds)
       const cPrice = Number(curModel && curModel.pricing && curModel.pricing.completion) || 0;
       const pPrice = Number(curModel && curModel.pricing && curModel.pricing.prompt) || 0;
       if (cPrice > 0) {
@@ -5182,8 +5222,9 @@
           effFunds = effFunds === null ? keyRem : Math.min(effFunds, keyRem);
         }
         if (effFunds !== null) {
+          const safetyRatio = effFunds < 10 ? 0.70 : 0.80;
           const estPromptCost = estInputTokens * pPrice;
-          const availForOut = Math.max(0, effFunds * 0.80 - estPromptCost);
+          const availForOut = Math.max(0, effFunds * safetyRatio - estPromptCost);
           const affordableOut = Math.floor(availForOut / cPrice);
           if (affordableOut > 0) {
             cap = Math.min(cap, Math.max(512, affordableOut));
@@ -5194,9 +5235,11 @@
       return Math.max(512, Math.round(cap));
     };
 
-    if (endpoint.isOpenRouter) {
+    if (isOpenRouterLike) {
       // Cap max_tokens to realistic output bounds so OpenRouter never pre-reserves 64k-200k tokens against user balance
       requestBody.max_tokens = computeSafeOpenRouterMaxTokens();
+    }
+    if (endpoint.isOpenRouter) {
       // OpenRouter native flag to always include cached_tokens + exact discounted cost in SSE usage
       requestBody.usage = { include: true };
       // Stable per-chat identifier helps OpenRouter sticky-route to the same provider/replica for cache hits
@@ -5371,6 +5414,7 @@
 
     const MAX_TOOL_ROUNDS = 5;
     const executedReadToolSigs = new Set();
+    let sseBudgetRetries = 0;
 
     try {
       for (let toolRound = 0; toolRound <= MAX_TOOL_ROUNDS; toolRound++) {
@@ -5439,29 +5483,21 @@
             }
           }
 
-          // Safe auto-retry if OpenRouter rejects due to upfront max_tokens credit reservation (402)
+          // Safe auto-retry if provider/OpenRouter rejects due to upfront max_tokens credit reservation (402)
           if (
             !resp.ok &&
-            endpoint.isOpenRouter &&
-            (resp.status === 402 || /exceed.*available\s+funds|more\s+credits|fewer\s+max_tokens|can\s+only\s+afford/i.test(String(detail || '')))
+            endpoint.protocol !== 'anthropic' &&
+            isBudgetOrFundsError(resp.status, detail)
           ) {
-            for (let budgetTry = 0; budgetTry < 2 && !resp.ok; budgetTry++) {
+            for (let budgetTry = 0; budgetTry < 4 && !resp.ok; budgetTry++) {
               const curCap = Number(requestBody.max_tokens) || 8192;
-              const affordM = String(detail || '').match(/can\s+only\s+afford\s+([\d,]+)/i);
-              let nextCap = 0;
-              if (affordM && affordM[1]) {
-                const parsedAfford = parseInt(affordM[1].replace(/,/g, ''), 10);
-                if (Number.isFinite(parsedAfford) && parsedAfford >= 256) {
-                  nextCap = Math.max(256, Math.min(curCap - 1, Math.floor(parsedAfford * 0.88)));
-                }
-              }
-              if (!nextCap) {
-                if (curCap > 2048) nextCap = Math.max(2048, Math.floor(curCap * 0.5));
-                else if (curCap > 1024) nextCap = 1024;
-                else break;
-              }
-              if (nextCap >= curCap) break;
+              const nextCap = computeNextReducedMaxTokens(curCap, detail);
+              if (!nextCap || nextCap >= curCap) break;
               requestBody.max_tokens = nextCap;
+              if (budgetTry > 0) {
+                await waitBudgetSettle(350);
+                if (state.generatingMsgId !== aiId || controller.signal.aborted) return;
+              }
               resp = await fetch(endpoint.url, {
                 method: 'POST',
                 headers,
@@ -5472,6 +5508,7 @@
               if (!resp.ok) {
                 detail = await parseResponseErrorText(resp);
                 if (state.generatingMsgId !== aiId) return;
+                if (!isBudgetOrFundsError(resp.status, detail)) break;
               }
             }
           }
@@ -5836,6 +5873,27 @@
           aiMsg.liveThinking = getToolLiveStatusLabel(allRoundCalls);
           APP.feed.scheduleStreamUpdate(aiMsg);
           continue;
+        }
+
+        // Retry if an HTTP 200 SSE stream returned a 402/funds credit-reservation error before emitting any text
+        if (
+          streamError &&
+          !roundAssistantText &&
+          endpoint.protocol !== 'anthropic' &&
+          sseBudgetRetries < 3 &&
+          isBudgetOrFundsError(streamError.code, streamError.message)
+        ) {
+          const curCap = Number(requestBody.max_tokens) || 8192;
+          const nextCap = computeNextReducedMaxTokens(curCap, streamError.message);
+          if (nextCap && nextCap < curCap) {
+            sseBudgetRetries += 1;
+            requestBody.max_tokens = nextCap;
+            streamError = null;
+            await waitBudgetSettle(350);
+            if (state.generatingMsgId !== aiId || controller.signal.aborted) return;
+            toolRound -= 1;
+            continue;
+          }
         }
 
         // Terminal round: finalize response

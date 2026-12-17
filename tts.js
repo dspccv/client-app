@@ -3182,6 +3182,28 @@
       const newlyDropped = new Set();
       let paramDropRetries = 0;
       const MAX_PARAM_DROP_RETRIES = 6;
+      let budgetRetries = 0;
+      const MAX_BUDGET_RETRIES = 3;
+
+      const waitAbortable = (ms) => new Promise((resolve, reject) => {
+        if (signal && signal.aborted) {
+          const ae = new Error('Aborted');
+          ae.name = 'AbortError';
+          reject(ae);
+          return;
+        }
+        const onAbort = () => {
+          clearTimeout(tid);
+          const ae = new Error('Aborted');
+          ae.name = 'AbortError';
+          reject(ae);
+        };
+        const tid = setTimeout(() => {
+          if (signal) signal.removeEventListener('abort', onAbort);
+          resolve();
+        }, ms);
+        if (signal) signal.addEventListener('abort', onAbort, { once: true });
+      });
 
       for (let aIdx = 0; aIdx < attemptOrder.length; aIdx++) {
         if (signal && signal.aborted) {
@@ -3342,6 +3364,27 @@
             aIdx -= 1;
             continue;
           }
+        }
+
+        // OpenRouter/provider concurrent credit-hold collision (402 while LLM SSE stream is still reserving max_tokens)
+        const isFundsHoldErr =
+          resp.status === 402 ||
+          /exceed.{0,28}(?:available\s+funds|balance|credits|limit)|more\s+credits|insufficient\s+(?:funds|credits|balance)/i.test(lowerErr);
+
+        if (isFundsHoldErr && budgetRetries < MAX_BUDGET_RETRIES) {
+          budgetRetries += 1;
+          if (state.generatingMsgId) {
+            // Wait up to 4s for the concurrent LLM stream to finish and release its upfront OpenRouter reservation
+            const waitStart = Date.now();
+            while (state.generatingMsgId && (Date.now() - waitStart) < 4000) {
+              await waitAbortable(220);
+            }
+            await waitAbortable(450);
+          } else {
+            await waitAbortable(650 * budgetRetries);
+          }
+          aIdx -= 1;
+          continue;
         }
 
         const isUnsupportedFmtFallback =
@@ -4357,13 +4400,13 @@
         state.ttsCanonicalChunks.push(null);
       }
 
-      // Kick off chunk #0 immediately (both active & staged), warm chunk #1 while #0 synthesizes, or lookahead for active + 1
+      // Kick off chunk #0 immediately (both active & staged); lookahead active + 1 (skip parallel chunk #1 while LLM is still holding credit reservation)
       if (idx === 0) {
         ensureSessionChunkRequested(session, 0);
       } else if (
         !session.staged &&
         state.ttsSessionId === session.sessionId &&
-        (idx === state.ttsActiveChunkIndex + 1 || (idx === 1 && state.ttsActiveChunkIndex <= 0))
+        (idx === state.ttsActiveChunkIndex + 1 || (idx === 1 && state.ttsActiveChunkIndex <= 0 && !state.generatingMsgId))
       ) {
         ensureSessionChunkRequested(session, idx);
       }
@@ -5946,4 +5989,4 @@
     fetchElevenVoices: fetchElevenLabsByokVoices
   };
 })(window.APP = window.APP || {});
-/* hands-free */
+/* tts */

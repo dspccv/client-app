@@ -37,6 +37,88 @@
     if (recDeckText) recDeckText.textContent = text;
   }
 
+  /* =========================================================================
+     STT HALLUCINATION & NOISE FILTER (CYRILLIC + LATIN ONLY)
+     Drops ASR silence/rustle/sigh phantoms: Hindi/Devanagari, CJK, Korean,
+     Arabic, Thai, non-speech tags ([music], (sigh)), subtitle credits & loops.
+     ========================================================================= */
+  const STT_ALLOWED_LETTER_RE = /[A-Za-z\u00C0-\u024F\u0400-\u04FF]/g;
+  // Comprehensive non-Cyrillic/non-Latin scripts commonly hallucinated by ASR on sighs/rustles
+  const STT_FOREIGN_SCRIPT_RE = /[\u0370-\u03FF\u0530-\u058F\u0590-\u077F\u0900-\u137F\u1780-\u17FF\u3040-\u30FF\u3400-\u4DBF\u4E00-\u9FFF\uAC00-\uD7AF\uF900-\uFAFF]/g;
+  const STT_FOREIGN_TOKEN_RE = /[\u0370-\u03FF\u0530-\u058F\u0590-\u077F\u0900-\u137F\u1780-\u17FF\u3040-\u30FF\u3400-\u4DBF\u4E00-\u9FFF\uAC00-\uD7AF\uF900-\uFAFF]/;
+
+  const STT_STAGE_ANNOTATION_RE = /(?:\[[^\]\r\n]{1,48}\]|\([^)\r\n]{1,48}\)|\*[^*\r\n]{1,36}\*)/g;
+  const STT_NON_SPEECH_INNER_RE = /^(?:music|музыка|sigh|sighs|sighing|вздох|вздыхает|breath|breathing|exhale|inhale|дыхание|cough|coughing|кашель|laugh|laughter|laughing|смех|chuckle|silence|тишина|applause|аплодисменты|inaudible|неразборчиво|static|шум|rustling|шорох|noise|background\s+noise|blank_audio|blank\s+audio|no\s+speech|sound|clicking|click|beep|hum|groan|panting|sniff|snort|snoring|clear(?:s|ing)?\s+throat|whispering|unintelligible|foreign\s+language|speaking\s+foreign|cheering|gasp|хрип|треск|помехи|щелчок|фон|фоновый\s+шум)$/i;
+
+  const STT_PHANTOM_EXACT_RE = /^(?:субтитры\s+(?:сделал|создавал|делал|подготовил)\b.*|редактор\s+субтитров\b.*|корректор\b.*|автор\s+субтитров\b.*|продолжение\s+следует|спасибо\s+за\s+(?:просмотр|внимание)|подписывайтесь\s+на\s+канал.*|подпишитесь\s+на\s+канал.*|ставьте\s+лайк(?:и)?.*|ставь\s+лайк.*|до\s+новых\s+встреч|дима\s+торжок.*|синецкий.*|а\.?\s*семкин.*|а\.?\s*егорова.*|конец\s+фильма|тишина|музыка|thank\s+you\s+for\s+watching.*|thanks\s+for\s+watching.*|thank\s+you\s+for\s+listening.*|thanks\s+for\s+listening.*|please\s+subscribe.*|subscribe\s+to\s+(?:my|the)\s+channel.*|like\s+and\s+subscribe.*|subtitles\s+by\b.*|captions\s+by\b.*|transcribed\s+by\b.*|amara\.org.*|mbc\s+news.*|all\s+rights\s+reserved.*|copyright\b.*|background\s+noise|no\s+speech|inaudible|silence)$/i;
+
+  const STT_SINGLE_NOISE_CHAR_RE = /^[бвгджзклмнпрстфхцчшщъыьэbcdfghjklmnpqrstvwxz]$/i;
+
+  function filterSttHallucinations(rawTranscript) {
+    let s = String(rawTranscript || '').trim();
+    if (!s) return '';
+
+    // 1. Strip music symbols & non-speech stage annotations ([music], (sigh), [тишина], etc.)
+    s = s.replace(/[♪♫♬♩]+/g, ' ');
+    s = s.replace(STT_STAGE_ANNOTATION_RE, (full) => {
+      const inner = full.slice(1, -1).replace(/\s+/g, ' ').trim();
+      if (!inner || STT_NON_SPEECH_INNER_RE.test(inner)) return ' ';
+      return full;
+    });
+    s = s.replace(/\s+/g, ' ').trim();
+    if (!s) return '';
+
+    // 2. Enforce Cyrillic + Latin scripts only (blocks Hindi/Devanagari, CJK, Korean, Arabic, Thai, etc. from breath/rustle)
+    const allowedMatches = s.match(STT_ALLOWED_LETTER_RE) || [];
+    const foreignMatches = s.match(STT_FOREIGN_SCRIPT_RE) || [];
+    const allowedCount = allowedMatches.length;
+    const foreignCount = foreignMatches.length;
+
+    if (allowedCount === 0) return '';
+
+    if (foreignCount > 0) {
+      const foreignRatio = foreignCount / (allowedCount + foreignCount);
+      // Heavy foreign-script presence or tiny mixed noise -> drop entire phantom
+      if (foreignRatio >= 0.25 || allowedCount <= 3) {
+        return '';
+      }
+      // Stray foreign-script token appended to real Russian/English speech -> strip only the foreign tokens
+      s = s
+        .split(/\s+/)
+        .filter((tok) => tok && !STT_FOREIGN_TOKEN_RE.test(tok))
+        .join(' ')
+        .replace(/^[\s,.;:!?—–-]+|[\s,;—–-]+$/g, '')
+        .trim();
+      if (!s) return '';
+    }
+
+    // 3. Reject known ASR silence/subtitle phantom phrases (short utterances <= 100 chars)
+    const normPhrase = s
+      .replace(/^[\s"'«»“”„.,!?;:…—–\-()\[\]]+|[\s"'«»“”„.,!?;:…—–\-()\[\]]+$/g, '')
+      .replace(/\s+/g, ' ')
+      .trim();
+    if (!normPhrase) return '';
+    if (normPhrase.length <= 100 && STT_PHANTOM_EXACT_RE.test(normPhrase)) {
+      return '';
+    }
+
+    // 4. Reject single-consonant hiss/click or degenerate repeated-letter breath loops ("ммммм", "а а а а а")
+    const lettersOnly = normPhrase.toLowerCase().replace(/[^a-z\u00e0-\u024f\u0400-\u04ff]/g, '');
+    if (!lettersOnly) return '';
+    if (lettersOnly.length === 1 && STT_SINGLE_NOISE_CHAR_RE.test(lettersOnly)) {
+      return '';
+    }
+    if (lettersOnly.length >= 4) {
+      const uniq = new Set(lettersOnly.split(''));
+      if (uniq.size === 1) return '';
+      if (uniq.size === 2 && /^(?:[аоуэыиеaeiouyhmхшсф]+)$/i.test(lettersOnly) && normPhrase.split(/\s+/).length >= 3) {
+        return '';
+      }
+    }
+
+    return s;
+  }
+
   function appendTranscriptToInput(transcript) {
     const clean = String(transcript || '').trim();
     if (!clean) return false;
@@ -463,7 +545,7 @@
   }
 
   function isRetryableSttStatus(status) {
-    return status === 408 || status === 429 || status >= 500;
+    return status === 402 || status === 408 || status === 429 || status >= 500;
   }
 
   function waitCancellable(ms, token) {
@@ -821,7 +903,7 @@
         return;
       }
 
-      transcript = sanitizeTextForLlmHistory(transcript);
+      transcript = filterSttHallucinations(sanitizeTextForLlmHistory(transcript));
 
       const estCost = sttMeta && sttMeta.usdPerMin
         ? (elapsedSec / 60) * sttMeta.usdPerMin
