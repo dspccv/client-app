@@ -2,7 +2,7 @@
   'use strict';
 
   const { state, dom, core, bus } = APP;
-  const { chatInput, sendBtn, micBtn, autoTtsBtn } = dom;
+  const { appShell, chatInput, sendBtn, micBtn, autoTtsBtn } = dom;
   const {
     clampHandsFreePauseSec, normalizeHandsFreeButton,
     isEditableTarget
@@ -104,6 +104,7 @@
   // Zero-DOM-thrash Retina Canvas HUD state (styles injected ONCE, geometry cached outside rAF)
   let hudStylesInjected = false;
   let hudCanvas = null;
+  let micScrimEl = null;
   let hudCtx = null;
   let hudRafId = null;
   let hudBtnSize = 0;
@@ -210,8 +211,153 @@
         visibility: hidden !important;
         pointer-events: none !important;
       }
+
+      /* Fullscreen semi-transparent dark lock scrim while mic is ON (zero blur, sits strictly UNDER ring & expanded pill / Hands-Free btn) */
+      #hfMicScrim {
+        position: absolute;
+        inset: 0;
+        z-index: 44;
+        background: rgba(4, 5, 10, 0.46);
+        opacity: 0;
+        visibility: hidden;
+        pointer-events: none;
+        touch-action: none;
+        transition:
+          opacity 0.18s ease,
+          visibility 0s linear 0.18s;
+      }
+      body.hands-free-active.hf-mic-locked #hfMicScrim {
+        z-index: 47 !important;
+        opacity: 1;
+        visibility: visible;
+        pointer-events: auto !important;
+        transition:
+          opacity 0.18s ease,
+          visibility 0s linear 0s;
+      }
+
+      /* Lift ring above #hfMicScrim (47) while letting empty space around ring hit the lock scrim */
+      body.hands-free-active.hf-mic-locked #handsFreeOverlay {
+        z-index: 49 !important;
+        pointer-events: none !important;
+      }
+      body.hands-free-active.hf-mic-locked #handsFreeRingBtn {
+        pointer-events: auto !important;
+      }
+
+      /* Break #bottomDock stacking context ONLY during mic lock so composer sits under scrim (44 < 47)
+         while expanded persona pill (or collapsed #handsFreeBtn alone) stays uncovered above scrim (51 > 47) */
+      body.hands-free-active.hf-mic-locked #bottomDock {
+        z-index: auto !important;
+      }
+      body.hands-free-active.hf-mic-locked #bottomDock::before,
+      body.hands-free-active.hf-mic-locked #bottomDock::after {
+        z-index: 42 !important;
+      }
+      body.hands-free-active.hf-mic-locked #composerCapsule {
+        z-index: 44 !important;
+        pointer-events: none !important;
+      }
+      body.hands-free-active.hf-mic-locked #composerCapsule *,
+      body.hands-free-active.hf-mic-locked #topHeader,
+      body.hands-free-active.hf-mic-locked #topHeader *,
+      body.hands-free-active.hf-mic-locked #chatFeed,
+      body.hands-free-active.hf-mic-locked #chatFeed * {
+        pointer-events: none !important;
+      }
+      body.hands-free-active.hf-mic-locked #btn-send {
+        pointer-events: none !important;
+        opacity: 0.32 !important;
+        background-color: transparent !important;
+        color: var(--text-muted) !important;
+        box-shadow: none !important;
+      }
+
+      /* Case A: Expanded persona pill stays completely uncovered above scrim (51 > 47); all controls on it disabled except #handsFreeBtn */
+      html:not(.t2-collapsed) body.hands-free-active.hf-mic-locked #tier2Row:not(.is-collapsed) {
+        z-index: 51 !important;
+        pointer-events: none !important;
+      }
+      html:not(.t2-collapsed) body.hands-free-active.hf-mic-locked #tier2Row:not(.is-collapsed) #personaDockBtn {
+        opacity: 1 !important;
+        pointer-events: none !important;
+      }
+      html:not(.t2-collapsed) body.hands-free-active.hf-mic-locked #tier2Row:not(.is-collapsed) #audioDockBtn,
+      html:not(.t2-collapsed) body.hands-free-active.hf-mic-locked #tier2Row:not(.is-collapsed) #ttsScrubBar,
+      html:not(.t2-collapsed) body.hands-free-active.hf-mic-locked #tier2Row:not(.is-collapsed) #autoTtsBtn {
+        opacity: 0.36 !important;
+        pointer-events: none !important;
+      }
+      html:not(.t2-collapsed) body.hands-free-active.hf-mic-locked #tier2Row:not(.is-collapsed) #handsFreeBtn {
+        opacity: 1 !important;
+        pointer-events: auto !important;
+      }
+
+      /* Case B: Collapsed tier-2 row sits under scrim EXCEPT #handsFreeBtn alone (51 > 47) */
+      html.t2-collapsed body.hands-free-active.hf-mic-locked #tier2Row,
+      body.hands-free-active.hf-mic-locked #tier2Row.is-collapsed {
+        z-index: auto !important;
+        isolation: auto !important;
+        transform: none !important;
+        -webkit-backface-visibility: visible !important;
+        backface-visibility: visible !important;
+        pointer-events: none !important;
+      }
+      html.t2-collapsed body.hands-free-active.hf-mic-locked #tier2Row .t2-pill-shell,
+      body.hands-free-active.hf-mic-locked #tier2Row.is-collapsed .t2-pill-shell {
+        z-index: 43 !important;
+      }
+      html.t2-collapsed body.hands-free-active.hf-mic-locked #tier2Row .t2-agent-pair,
+      body.hands-free-active.hf-mic-locked #tier2Row.is-collapsed .t2-agent-pair,
+      html.t2-collapsed body.hands-free-active.hf-mic-locked #tier2Row #ttsScrubBar,
+      body.hands-free-active.hf-mic-locked #tier2Row.is-collapsed #ttsScrubBar,
+      html.t2-collapsed body.hands-free-active.hf-mic-locked #tier2Row #autoTtsBtn,
+      body.hands-free-active.hf-mic-locked #tier2Row.is-collapsed #autoTtsBtn {
+        position: relative !important;
+        z-index: 44 !important;
+        pointer-events: none !important;
+      }
+      html.t2-collapsed body.hands-free-active.hf-mic-locked #tier2Row .t2-modes-pair,
+      body.hands-free-active.hf-mic-locked #tier2Row.is-collapsed .t2-modes-pair {
+        z-index: auto !important;
+        pointer-events: none !important;
+      }
+      html.t2-collapsed body.hands-free-active.hf-mic-locked #tier2Row #handsFreeBtn,
+      body.hands-free-active.hf-mic-locked #tier2Row.is-collapsed #handsFreeBtn {
+        position: relative !important;
+        z-index: 51 !important;
+        opacity: 1 !important;
+        pointer-events: auto !important;
+      }
     `;
     hudStylesInjected = true;
+  }
+
+  function ensureMicScrim() {
+    if (micScrimEl && micScrimEl.isConnected) return micScrimEl;
+    const host = appShell || (overlayEl && overlayEl.parentElement) || document.body;
+    if (!host) return null;
+    micScrimEl = document.getElementById('hfMicScrim');
+    if (!micScrimEl) {
+      micScrimEl = document.createElement('div');
+      micScrimEl.id = 'hfMicScrim';
+      micScrimEl.setAttribute('aria-hidden', 'true');
+      const swallow = (e) => {
+        if (!state.handsFree || !isMicLockedPhase()) return;
+        e.preventDefault();
+        e.stopPropagation();
+      };
+      micScrimEl.addEventListener('pointerdown', swallow, { passive: false });
+      micScrimEl.addEventListener('mousedown', swallow);
+      micScrimEl.addEventListener('click', swallow);
+      micScrimEl.addEventListener('touchmove', swallow, { passive: false });
+      if (overlayEl && overlayEl.parentElement === host) {
+        host.insertBefore(micScrimEl, overlayEl);
+      } else {
+        host.appendChild(micScrimEl);
+      }
+    }
+    return micScrimEl;
   }
 
   function refreshHudCanvasGeometry() {
@@ -234,6 +380,7 @@
   function ensureHudCanvas() {
     if (!ringBtnEl) return null;
     injectDynamicHudStyles();
+    ensureMicScrim();
     if (!hudCanvas) {
       hudCanvas = document.getElementById('hfRingCanvas');
       if (!hudCanvas) {
@@ -713,31 +860,44 @@
     }, HF_IDLE_TIMEOUT_MS);
   }
 
+  function isMicLockedPhase() {
+    return Boolean(
+      state.handsFree && (
+        state.micState === 'recording' ||
+        phase === 'starting' ||
+        phase === 'listening' ||
+        phase === 'countdown'
+      )
+    );
+  }
+
   function syncComposerLockForPhase() {
     if (!state.handsFree) {
-      document.body.classList.remove('hf-input-locked', 'hf-send-allowed');
+      document.body.classList.remove('hf-input-locked', 'hf-send-allowed', 'hf-mic-locked');
       return;
     }
 
-    const isRecording = state.micState === 'recording';
+    const micLocked = isMicLockedPhase();
     const isTranscribing = state.micState === 'transcribing' || phase === 'transcribing';
     const isGeneratingLlm = Boolean(state.generatingMsgId);
     const lockTextInput = Boolean(
+      micLocked ||
       state.micState !== 'idle' ||
-      phase === 'starting' ||
-      phase === 'listening' ||
-      phase === 'countdown' ||
       phase === 'transcribing' ||
       phase === 'thinking' ||
       phase === 'generating'
     );
 
+    // While mic is ON (hf-mic-locked): EVERYTHING is locked except the ring and #handsFreeBtn.
+    // When mic is OFF: #btn-send works for Stop (LLM generating) or typed Send (idle/speaking).
     const canUseSendBtn = Boolean(
-      isRecording ||
-      isGeneratingLlm ||
-      (!lockTextInput && state.micState === 'idle')
-    ) && !isTranscribing && phase !== 'starting';
+      !micLocked &&
+      !isTranscribing &&
+      (isGeneratingLlm || (!lockTextInput && state.micState === 'idle'))
+    );
 
+    if (micLocked) ensureMicScrim();
+    document.body.classList.toggle('hf-mic-locked', micLocked);
     document.body.classList.toggle('hf-input-locked', lockTextInput);
     document.body.classList.toggle('hf-send-allowed', canUseSendBtn);
     document.body.classList.remove('mic-recording', 'mic-transcribing');
@@ -1464,7 +1624,7 @@
     state.autoTts = savedAutoTts;
     phase = 'idle';
 
-    document.body.classList.remove('hands-free-active', 'hf-input-locked', 'hf-send-allowed', 'mic-recording', 'mic-transcribing');
+    document.body.classList.remove('hands-free-active', 'hf-input-locked', 'hf-send-allowed', 'hf-mic-locked', 'mic-recording', 'mic-transcribing');
     if (micCancelPillEl) micCancelPillEl.hidden = true;
     if (recDeckEl) recDeckEl.hidden = true;
     if (overlayEl) {
@@ -1701,9 +1861,33 @@
     }
   }, { passive: true });
 
+  // Airtight capture-phase gate while mic is ON: only #handsFreeRingBtn and #handsFreeBtn can receive pointer/click events
+  const blockNonAllowedDuringMicLock = (e) => {
+    if (!isMicLockedPhase()) return;
+    const target = e.target;
+    if (
+      target &&
+      (
+        (ringBtnEl && (target === ringBtnEl || ringBtnEl.contains(target))) ||
+        (handsFreeBtnEl && (target === handsFreeBtnEl || handsFreeBtnEl.contains(target)))
+      )
+    ) {
+      return;
+    }
+    e.preventDefault();
+    e.stopImmediatePropagation();
+  };
+  document.addEventListener('pointerdown', blockNonAllowedDuringMicLock, true);
+  document.addEventListener('click', blockNonAllowedDuringMicLock, true);
+
   if (sendBtn) {
-    sendBtn.addEventListener('click', () => {
+    sendBtn.addEventListener('click', (e) => {
       if (!state.handsFree) return;
+      if (isMicLockedPhase()) {
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        return;
+      }
       if (phase === 'speaking' && state.micState === 'idle' && state.ttsPlayingMsgId) {
         const hasPayload = Boolean(
           (chatInput && chatInput.value.trim()) ||
@@ -1727,6 +1911,10 @@
   if (overlayEl) {
     overlayEl.addEventListener('click', (e) => {
       if (!state.handsFree) return;
+      if (isMicLockedPhase()) {
+        e.stopPropagation();
+        return;
+      }
       if (e.target === ringBtnEl || (ringBtnEl && ringBtnEl.contains(e.target))) {
         return;
       }
