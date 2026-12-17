@@ -1790,6 +1790,8 @@
     }
 
     .chat-preview-input {
+      -webkit-appearance: none;
+      appearance: none;
       min-width: 0;
       width: 100%;
       min-height: 32px;
@@ -1917,6 +1919,44 @@
 
     .chat-preview-tool-btn svg * {
       stroke-width: inherit;
+    }
+
+    /* Strip cast shadows from Note Mode text input, editing plaques, and send arrow */
+    #chatPreviewPanel .chat-preview-input-row,
+    #chatPreviewPanel .chat-preview-input,
+    #chatPreviewPanel .chat-preview-input:focus,
+    #chatPreviewPanel .chat-preview-input-btns,
+    #chatPreviewPanel .chat-preview-send-btn,
+    #chatPreviewPanel .chat-preview-send-btn:active,
+    #chatPreviewPanel .chat-preview-send-btn svg,
+    #chatPreviewPanel .chat-preview-tool-btn,
+    #chatPreviewPanel .chat-preview-tool-btn:active,
+    #chatPreviewPanel .chat-preview-tool-btn svg,
+    #chatPreviewPanel .msg-note-edit-ta,
+    #chatPreviewPanel .msg-note-edit-ta:focus,
+    #chatPreviewPanel .msg-note-edit-btn,
+    #chatPreviewPanel .msg-note-edit-btn:active {
+      box-shadow: none !important;
+      -webkit-box-shadow: none !important;
+      text-shadow: none !important;
+      filter: none !important;
+    }
+
+    #chatPreviewPanel .chat-preview-input-row::before,
+    #chatPreviewPanel .chat-preview-input-row::after,
+    #chatPreviewPanel .chat-preview-input::before,
+    #chatPreviewPanel .chat-preview-input::after,
+    #chatPreviewPanel .chat-preview-send-btn::before,
+    #chatPreviewPanel .chat-preview-send-btn::after,
+    #chatPreviewPanel .chat-preview-tool-btn::before,
+    #chatPreviewPanel .chat-preview-tool-btn::after,
+    #chatPreviewPanel .msg-note-edit-ta::before,
+    #chatPreviewPanel .msg-note-edit-ta::after,
+    #chatPreviewPanel .msg-note-edit-btn::before,
+    #chatPreviewPanel .msg-note-edit-btn::after {
+      box-shadow: none !important;
+      -webkit-box-shadow: none !important;
+      filter: none !important;
     }
 
     .chat-preview-mode-actions {
@@ -10107,8 +10147,9 @@
 
     #drawer .drawer-accordions-group {
       position: relative;
-      margin-top: 6px;
-      padding-top: 22px;
+      /* Lowered by 2x lowercase height of 17.5px accordion titles (~18px), keeping the divider centered */
+      margin-top: 15px;
+      padding-top: 31px;
       gap: 6px;
     }
 
