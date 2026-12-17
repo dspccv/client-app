@@ -35,7 +35,7 @@
   */
   const {
     persistSettings,
-    getTtsProfile, inferPresetTtsId, getTtsTagMode, ttsModelSupportsTagPack, normalizeTagPack, parseStageTagsInput,
+    getTtsProfile, inferPresetTtsId, getTtsTagMode, ttsModelSupportsTagPack, ttsModelSupportsPrompt, normalizeTagPack, parseStageTagsInput,
     clampTtsTemperature, clampTtsTopP, clampTtsTopK,
     normalizeTtsSeed, normalizeAiHistoryAccess, normalizePinMode,
     normalizeHandsFreeButton, getHandsFreeButtonLabel,
@@ -3470,20 +3470,12 @@
       popoverMenu.querySelectorAll('[data-select-tts]').forEach((btn) => {
         btn.addEventListener('click', () => {
           const nextTts = btn.dataset.selectTts;
-          const prevTagMode = getTtsTagMode(state.ttsId);
-          const nextTagMode = getTtsTagMode(nextTts);
           if (nextTts !== state.ttsId) {
             stopTtsOnManualVoiceChange('manual_voice_change');
           }
           state.ttsId = nextTts;
           state.voiceDraft.ttsId = state.ttsId;
-          const nextTp = normalizeTagPack(state.voiceDraft.tagPack);
-          state.voiceDraft.tagPack = nextTp;
-          if (prevTagMode === 'fish' && nextTagMode !== 'fish' && nextTp.fishOverrideEnabled && state.voiceDraft.tagPackEnabled === false) {
-            state.voiceDraft.tagPackEnabled = true;
-          } else if (nextTagMode === 'fish' && nextTp.fishOverrideEnabled && state.voiceDraft.tagPackEnabled !== false) {
-            state.voiceDraft.tagPackEnabled = false;
-          }
+          state.voiceDraft.tagPack = normalizeTagPack(state.voiceDraft.tagPack);
           /* ARCHIVED: Server speed clamp on TTS change
           state.voiceDraft.serverSpeed = clampTtsServerSpeed(state.voiceDraft.serverSpeed, state.ttsId);
           */
@@ -4098,6 +4090,12 @@
   let wasAudioDraftDirty = false;
   let voicePresetSelectBtn = null;
   let voicePresetSelectLabel = null;
+  let voicePresetNewBtn = null;
+  let voicePresetRenameBtn = null;
+  let voicePresetDuplicateBtn = null;
+  let voicePresetDeleteBtn = null;
+  let voicePresetCopyBtn = null;
+  let voicePresetPasteBtn = null;
   let presetSettingsAccordionBtn = null;
   let presetSettingsCollapse = null;
   let audioBaseCardEl = null;
@@ -4650,7 +4648,7 @@
 
   async function openTagPackTtsSystemPromptEditor() {
     if (state.micState !== 'idle') return;
-    if (getTtsTagMode(state.ttsId) !== 'gemini') return;
+    if (!ttsModelSupportsPrompt(state.ttsId)) return;
     if (!state.voiceDraft || state.voiceDraft.tagPackEnabled === false) return;
     if (!APP.modal || typeof APP.modal.openTextEditor !== 'function') return;
 
@@ -4658,11 +4656,11 @@
     const currentVal = typeof tp.ttsSystemPrompt === 'string' ? tp.ttsSystemPrompt : '';
 
     const nextVal = await APP.modal.openTextEditor({
-      title: 'TTS System Prompt',
+      title: 'Tagging instructions',
       fieldType: 'instructions',
       multiline: true,
       value: currentVal,
-      placeholder: 'System prompt sent directly to Gemini TTS (optional {{lang}} macro)...',
+      placeholder: 'System prompt sent directly to TTS engine (optional {{lang}} macro)...',
       maxLength: 4000,
       trim: true,
       allowEmpty: true
@@ -4678,7 +4676,7 @@
 
   async function openTagPackVoiceDirectionEditor() {
     if (state.micState !== 'idle') return;
-    if (getTtsTagMode(state.ttsId) !== 'gemini') return;
+    if (!ttsModelSupportsPrompt(state.ttsId)) return;
     if (!state.voiceDraft || state.voiceDraft.tagPackEnabled === false) return;
     if (!APP.modal || typeof APP.modal.openTextEditor !== 'function') return;
 
@@ -4690,7 +4688,7 @@
       fieldType: 'instructions',
       multiline: true,
       value: currentVal,
-      placeholder: 'Tagging instructions sent directly to the chat LLM...',
+      placeholder: 'Voice direction & tagging instructions sent to the chat LLM...',
       maxLength: 4000,
       trim: true,
       allowEmpty: true
@@ -4706,8 +4704,8 @@
 
   async function openTagPackFishOverrideEditor() {
     if (state.micState !== 'idle') return;
-    if (getTtsTagMode(state.ttsId) !== 'fish') return;
-    if (!state.voiceDraft) return;
+    if (!ttsModelSupportsTagPack(state.ttsId) || ttsModelSupportsPrompt(state.ttsId)) return;
+    if (!state.voiceDraft || state.voiceDraft.tagPackEnabled === false) return;
     if (!APP.modal || typeof APP.modal.openTextEditor !== 'function') return;
 
     const tp = normalizeTagPack(state.voiceDraft.tagPack);
@@ -4715,11 +4713,11 @@
     const currentVal = typeof tp.fishOverride === 'string' ? tp.fishOverride : '';
 
     const nextVal = await APP.modal.openTextEditor({
-      title: 'Override DTTS tagging',
+      title: 'Tagging Instructions',
       fieldType: 'instructions',
       multiline: true,
       value: currentVal,
-      placeholder: 'Character voice override, {{tag}} format, and Fish Audio cadence instructions...',
+      placeholder: 'Custom {{tag}} instructions sent to the chat LLM when Auto tagging is Off...',
       maxLength: 4000,
       trim: true,
       allowEmpty: true
@@ -4731,6 +4729,58 @@
     state.voiceDraft.tagPack = normalizeTagPack(nextTp);
     syncAudioPanelUI();
     persistSettings();
+  }
+
+  function pickDefaultAvailableTtsId() {
+    const models = Array.isArray(TTS_MODELS) ? TTS_MODELS : [];
+    const hasOrKey = Boolean((state.apiKeys && state.apiKeys.openrouter || '').trim());
+    const hasElevenKey = Boolean((state.apiKeys && state.apiKeys.elevenlabs || '').trim());
+    const geminiDefault = models.find((t) => t && t.id === 'google/gemini-3.8-flash-lite-tts')
+      || models.find((t) => t && String(t.id || '').startsWith('google/gemini'));
+    if (hasOrKey && geminiDefault) return geminiDefault.id;
+    if (!hasOrKey && hasElevenKey && models.some((t) => t && t.id === 'elevenlabs-byok')) {
+      return 'elevenlabs-byok';
+    }
+    if (geminiDefault) return geminiDefault.id;
+    return (models[0] && models[0].id) ? models[0].id : 'google/gemini-3.8-flash-lite-tts';
+  }
+
+  function createNewDefaultVoicePreset() {
+    if (state.micState !== 'idle') return;
+    ensureVoicePresetsNormalized(state.voicePresets);
+    const presets = state.voicePresets || {};
+    const keys = Object.keys(presets);
+    const existingNames = new Set(keys.map((k) => getPresetDisplayName(k).toLowerCase()));
+
+    let idx = keys.length + 1;
+    let newKey = `Voice ${idx}`;
+    while (Object.prototype.hasOwnProperty.call(presets, newKey) || existingNames.has(newKey.toLowerCase())) {
+      idx += 1;
+      newKey = `Voice ${idx}`;
+    }
+
+    const defaultTtsId = pickDefaultAvailableTtsId();
+    const voices = (APP.tts && typeof APP.tts.getVoices === 'function')
+      ? APP.tts.getVoices(defaultTtsId)
+      : [];
+    const defaultVoice = (voices && voices[0] && voices[0].id) ? voices[0].id : 'Puck';
+
+    const freshPreset = normalizeVoicePreset({
+      id: generateVoiceId(),
+      name: newKey,
+      ttsId: defaultTtsId,
+      voice: defaultVoice,
+      speed: 1.00,
+      pitch: 1.00,
+      tagPackEnabled: true
+    });
+    freshPreset.ttsId = defaultTtsId;
+
+    state.voicePresets[newKey] = freshPreset;
+    selectVoicePresetByKey(newKey, { source: 'manual' });
+    syncPersonaUI();
+    persistSettings(true);
+    showToast(`Created: ${newKey}`);
   }
 
   function duplicateActiveVoicePreset(explicitKey = null) {
@@ -4936,7 +4986,15 @@
         </button>
       `;
 
-    voicePresetCtxMenuEl.innerHTML = `
+    const newVoiceBtnHtml = isPersonaCtx
+      ? ''
+      : `
+      <button type="button" class="vp-ctx-item" role="menuitem" data-vp-action="new">
+        <span>New</span>
+        <span class="vp-ctx-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><line x1="12" y1="5" x2="12" y2="19"></line><line x1="5" y1="12" x2="19" y2="12"></line></svg></span>
+      </button>`;
+
+    voicePresetCtxMenuEl.innerHTML = `${newVoiceBtnHtml}
       <button type="button" class="vp-ctx-item" role="menuitem" data-vp-action="rename">
         <span>Rename</span>
         <span class="vp-ctx-icon" aria-hidden="true">${ICONS.editPencil}</span>
@@ -4959,7 +5017,9 @@
         if (itemBtn.disabled) return;
         const action = itemBtn.dataset.vpAction;
         closeVoicePresetContextMenu();
-        if (action === 'rename') {
+        if (action === 'new') {
+          if (!isPersonaCtx) createNewDefaultVoicePreset();
+        } else if (action === 'rename') {
           if (isPersonaCtx) renameActivePersona(targetPersonaIdx);
           else renameActiveVoicePreset(targetVoiceKey);
         } else if (action === 'duplicate') {
@@ -5544,6 +5604,49 @@
     }
     voicePresetSelectBtn = document.getElementById('voicePresetSelectBtn');
     voicePresetSelectLabel = document.getElementById('voicePresetSelectLabel');
+    voicePresetNewBtn = document.getElementById('voicePresetNewBtn');
+    voicePresetRenameBtn = document.getElementById('voicePresetRenameBtn');
+    voicePresetDuplicateBtn = document.getElementById('voicePresetDuplicateBtn');
+    voicePresetDeleteBtn = document.getElementById('voicePresetDeleteBtn');
+    voicePresetCopyBtn = document.getElementById('voicePresetCopyBtn');
+    voicePresetPasteBtn = document.getElementById('voicePresetPasteBtn');
+
+    if (voicePresetNewBtn) {
+      voicePresetNewBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        createNewDefaultVoicePreset();
+      });
+    }
+    if (voicePresetRenameBtn) {
+      voicePresetRenameBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        renameActiveVoicePreset();
+      });
+    }
+    if (voicePresetDuplicateBtn) {
+      voicePresetDuplicateBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        duplicateActiveVoicePreset();
+      });
+    }
+    if (voicePresetDeleteBtn) {
+      voicePresetDeleteBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        requestDeleteActiveVoicePreset();
+      });
+    }
+    if (voicePresetCopyBtn) {
+      voicePresetCopyBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        copyVoicePresetSettingsToClipboard();
+      });
+    }
+    if (voicePresetPasteBtn) {
+      voicePresetPasteBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        pasteVoicePresetSettingsFromClipboard();
+      });
+    }
     presetSettingsAccordionBtn = document.getElementById('presetSettingsAccordionBtn');
     presetSettingsCollapse = document.getElementById('presetSettingsCollapse');
     audioBaseCardEl = document.getElementById('audioBaseCard');
@@ -5625,13 +5728,7 @@
     if (tagPackEnabledToggleBtn) {
       tagPackEnabledToggleBtn.addEventListener('click', () => {
         if (state.micState !== 'idle' || tagPackEnabledToggleBtn.disabled) return;
-        const nextOn = !(state.voiceDraft.tagPackEnabled !== false);
-        state.voiceDraft.tagPackEnabled = nextOn;
-        const nextTp = normalizeTagPack(state.voiceDraft.tagPack);
-        if (nextOn && nextTp.fishOverrideEnabled) {
-          nextTp.fishOverrideEnabled = false;
-        }
-        state.voiceDraft.tagPack = normalizeTagPack(nextTp);
+        state.voiceDraft.tagPackEnabled = !(state.voiceDraft.tagPackEnabled !== false);
         syncAudioPanelUI();
         persistSettings();
       });
@@ -5641,11 +5738,8 @@
       tagPackFishOverrideToggleBtn.addEventListener('click', () => {
         if (state.micState !== 'idle' || tagPackFishOverrideToggleBtn.disabled) return;
         const nextTp = normalizeTagPack(state.voiceDraft.tagPack);
-        const nextOn = !Boolean(nextTp.fishOverrideEnabled);
-        nextTp.fishOverrideEnabled = nextOn;
-        if (nextOn) {
-          state.voiceDraft.tagPackEnabled = false;
-        }
+        // Auto tagging On <-> fishOverrideEnabled=false; Auto tagging Off <-> fishOverrideEnabled=true (custom Tagging Instructions)
+        nextTp.fishOverrideEnabled = !Boolean(nextTp.fishOverrideEnabled);
         state.voiceDraft.tagPack = normalizeTagPack(nextTp);
         syncAudioPanelUI();
         persistSettings();
@@ -6331,23 +6425,31 @@
     if (audioProviderFieldsEl) audioProviderFieldsEl.classList.toggle('tts-hidden', !hasAdvancedFields);
     if (advancedSettingsAccordionEl) advancedSettingsAccordionEl.classList.remove('tts-hidden');
 
+    const canDeletePreset = Object.keys(state.voicePresets || {}).length > 1;
+    [voicePresetNewBtn, voicePresetRenameBtn, voicePresetDuplicateBtn, voicePresetCopyBtn, voicePresetPasteBtn].forEach((btn) => {
+      if (!btn) return;
+      btn.disabled = isMicLocked;
+      if (isMicLocked) btn.setAttribute('aria-disabled', 'true');
+      else btn.removeAttribute('aria-disabled');
+    });
+    if (voicePresetDeleteBtn) {
+      const delDis = isMicLocked || !canDeletePreset;
+      voicePresetDeleteBtn.disabled = delDis;
+      if (delDis) voicePresetDeleteBtn.setAttribute('aria-disabled', 'true');
+      else voicePresetDeleteBtn.removeAttribute('aria-disabled');
+    }
+
     const tagMode = getTtsTagMode(state.ttsId);
     const supportsTagPack = tagMode !== 'none';
-    const isGeminiTag = tagMode === 'gemini';
-    const isFishTag = tagMode === 'fish';
-    const supportsArcStages = isFishTag || tagMode === 'eleven';
-    const showArcStages = supportsArcStages || isGeminiTag;
-    const supportsReactivity = supportsArcStages || tagMode === 'mistral';
-    const supportsTransition = supportsArcStages;
+    const isPromptedTts = supportsTagPack && ttsModelSupportsPrompt(state.ttsId);
+    const isNonPromptedTagTts = supportsTagPack && !isPromptedTts;
     const tpOn = Boolean(state.voiceDraft && state.voiceDraft.tagPackEnabled !== false);
     const tp = normalizeTagPack(state.voiceDraft && state.voiceDraft.tagPack);
-    const fishPromptedOn = Boolean(isFishTag && tp.fishOverrideEnabled);
+    const autoTaggingOn = !Boolean(tp.fishOverrideEnabled);
     const tpInteractive = supportsTagPack && tpOn && !isMicLocked;
-    const fishToggleInteractive = isFishTag && !isMicLocked;
-    const fishOverrideFieldInteractive = fishToggleInteractive && fishPromptedOn;
-    const arcMuted = isGeminiTag || (tpOn && fishPromptedOn);
-    const arcInteractive = tpInteractive && !isGeminiTag && !fishPromptedOn;
-    const dirInteractive = tpInteractive && isGeminiTag;
+    const autoToggleInteractive = tpInteractive && isNonPromptedTagTts;
+    const customTagInstrInteractive = autoToggleInteractive && !autoTaggingOn;
+    const dirInteractive = tpInteractive && isPromptedTts;
 
     if (tagPackAccordionEl) {
       tagPackAccordionEl.classList.toggle('tts-hidden', !supportsTagPack);
@@ -6362,67 +6464,38 @@
       tagPackControlsWrapEl.classList.toggle('is-disabled', !tpInteractive);
     }
 
+    // Non-prompted engines (Fish Audio, Eleven v3+, Grok, Mistral): Auto tagging On/Off + Tagging Instructions
     if (tagPackFishOverrideSectionEl) {
-      tagPackFishOverrideSectionEl.classList.toggle('tts-hidden', !isFishTag);
+      tagPackFishOverrideSectionEl.classList.toggle('tts-hidden', !isNonPromptedTagTts);
     }
     if (tagPackFishOverrideToggleBtn) {
-      tagPackFishOverrideToggleBtn.disabled = !fishToggleInteractive;
-      if (!fishToggleInteractive) tagPackFishOverrideToggleBtn.setAttribute('aria-disabled', 'true');
+      tagPackFishOverrideToggleBtn.disabled = !autoToggleInteractive;
+      if (!autoToggleInteractive) tagPackFishOverrideToggleBtn.setAttribute('aria-disabled', 'true');
       else tagPackFishOverrideToggleBtn.removeAttribute('aria-disabled');
     }
     if (tagPackFishOverrideRowEl) {
-      tagPackFishOverrideRowEl.classList.toggle('is-disabled', !fishOverrideFieldInteractive);
+      tagPackFishOverrideRowEl.classList.toggle('is-disabled', !customTagInstrInteractive);
     }
     if (tagPackFishOverrideBtnEl) {
-      tagPackFishOverrideBtnEl.disabled = !fishOverrideFieldInteractive;
-      if (!fishOverrideFieldInteractive) tagPackFishOverrideBtnEl.setAttribute('aria-disabled', 'true');
+      tagPackFishOverrideBtnEl.disabled = !customTagInstrInteractive;
+      if (!customTagInstrInteractive) tagPackFishOverrideBtnEl.setAttribute('aria-disabled', 'true');
       else tagPackFishOverrideBtnEl.removeAttribute('aria-disabled');
     }
 
+    // Voice Dynamics & 5 Stage sections stay hidden in UI (preserved in code for Auto tagging engine)
     if (tagPackDynamicsSectionEl) {
-      tagPackDynamicsSectionEl.classList.toggle('is-muted', arcMuted);
+      tagPackDynamicsSectionEl.classList.add('tts-hidden');
     }
-    setRowVisibilityAndLock(tagPackReactivityRowEl, [tagPackReactivityBtnEl], supportsReactivity || isGeminiTag, !arcInteractive || !supportsReactivity);
-    setRowVisibilityAndLock(tagPackTransitionRowEl, [tagPackTransitionBtnEl], supportsTransition || isGeminiTag, !arcInteractive || !supportsTransition);
-    setRowVisibilityAndLock(tagPackFxRateRowEl, [tagPackFxRateBtnEl], supportsTagPack, !arcInteractive);
-    [tagPackReactivityRowEl, tagPackTransitionRowEl, tagPackFxRateRowEl].forEach((row) => {
-      if (row) row.classList.remove('is-disabled');
-    });
-
     (TAG_PACK_STAGES || []).forEach((st) => {
       const els = tagPackStageEls[st.id];
-      if (!els) return;
-      const stageData = tp.stages[st.id] || { tags: '', only: false };
-      const parsedStage = parseStageTagsInput(stageData.tags);
-      const hasCustom = parsedStage.mode === 'custom';
-      const fxMuted = !arcMuted && st.id === 'fx' && tp.fxRate === 'off';
-      const stageMuted = arcMuted || fxMuted;
-      const stageInteractive = arcInteractive && supportsArcStages && !fxMuted;
-      const onlyEnabled = stageInteractive && hasCustom;
-
-      if (els.section) {
-        els.section.classList.toggle('tts-hidden', !showArcStages);
-        els.section.classList.toggle('is-muted', stageMuted);
-      }
-      if (els.onlyRow) {
-        els.onlyRow.classList.toggle('is-disabled', !onlyEnabled);
-      }
-      if (els.onlyToggle) {
-        els.onlyToggle.disabled = !onlyEnabled;
-        if (!onlyEnabled) els.onlyToggle.setAttribute('aria-disabled', 'true');
-        else els.onlyToggle.removeAttribute('aria-disabled');
-      }
-      if (els.fieldWrap) {
-        els.fieldWrap.classList.toggle('is-disabled', !stageInteractive);
-      }
-      if (els.preview) {
-        els.preview.disabled = !stageInteractive;
-        if (!stageInteractive) els.preview.setAttribute('aria-disabled', 'true');
-        else els.preview.removeAttribute('aria-disabled');
+      if (els && els.section) {
+        els.section.classList.add('tts-hidden');
       }
     });
 
+    // Prompted engines (Gemini TTS & other prompted OpenRouter TTS): Tagging instructions + Voice Direction
     if (tagPackGeminiSectionEl) {
+      tagPackGeminiSectionEl.classList.toggle('tts-hidden', !isPromptedTts);
       tagPackGeminiSectionEl.classList.toggle('is-disabled', !dirInteractive);
     }
     [tagPackTtsSystemPromptBtnEl, tagPackVoiceDirectionBtnEl].forEach((btn) => {
@@ -6535,14 +6608,14 @@
     if (tagPackEnabledValEl) {
       tagPackEnabledValEl.textContent = tpOn ? 'On' : 'Off';
     }
-    const foOn = Boolean(tp.fishOverrideEnabled);
+    const autoTagOn = !Boolean(tp.fishOverrideEnabled);
     if (tagPackFishOverrideToggleBtn) {
-      tagPackFishOverrideToggleBtn.setAttribute('aria-checked', String(foOn));
+      tagPackFishOverrideToggleBtn.setAttribute('aria-checked', String(autoTagOn));
       const pill = tagPackFishOverrideToggleBtn.querySelector('.audio-toggle-btn');
-      if (pill) pill.classList.toggle('is-on', foOn);
+      if (pill) pill.classList.toggle('is-on', autoTagOn);
     }
     if (tagPackFishOverrideToggleValEl) {
-      tagPackFishOverrideToggleValEl.textContent = foOn ? 'On' : 'Off';
+      tagPackFishOverrideToggleValEl.textContent = autoTagOn ? 'On' : 'Off';
     }
     if (tagPackFishOverridePreviewEl) {
       const foRaw = typeof tp.fishOverride === 'string' ? tp.fishOverride.replace(/\s*\n+\s*/g, ' ').trim() : '';

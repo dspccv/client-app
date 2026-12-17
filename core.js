@@ -123,6 +123,7 @@
       provider: 'gemini',
       optionSlug: 'google-ai-studio',
       tagMode: 'gemini',
+      supportsTtsPrompt: true,
       format: 'wav',
       pcmRate: 24000,
       sendServerSpeed: true,
@@ -133,6 +134,7 @@
     },
     fish: {
       provider: 'fish',
+      supportsTtsPrompt: false,
       optionSlug: 'fish-audio',
       tagMode: 'fish',
       format: 'mp3',
@@ -145,6 +147,7 @@
     },
     grok: {
       provider: 'grok',
+      supportsTtsPrompt: false,
       optionSlug: 'xai',
       tagMode: 'grok',
       format: 'mp3',
@@ -157,6 +160,7 @@
     },
     eleven: {
       provider: 'eleven',
+      supportsTtsPrompt: false,
       optionSlug: 'elevenlabs',
       tagMode: 'eleven',
       format: 'mp3',
@@ -169,6 +173,7 @@
     },
     mistral: {
       provider: 'mistral',
+      supportsTtsPrompt: false,
       optionSlug: 'mistral',
       tagMode: 'mistral',
       format: 'mp3',
@@ -181,6 +186,7 @@
     },
     heygen: {
       provider: 'heygen',
+      supportsTtsPrompt: false,
       optionSlug: 'heygen',
       tagMode: 'none',
       format: 'pcm',
@@ -221,6 +227,10 @@
 
   function ttsModelSupportsTagPack(ttsId) {
     return getTtsTagMode(ttsId) !== 'none';
+  }
+
+  function ttsModelSupportsPrompt(ttsId) {
+    return Boolean(getTtsProfile(ttsId).supportsTtsPrompt);
   }
 
   /* ---- Dynamic Tag Pack Catalogs, Parser & TTS-Aware LLM Compiler ---- */
@@ -628,14 +638,14 @@
 
     const parsed = parseTagPack(rawInput);
 
-    // Gemini TTS: ignore ARC and Voice Dynamics completely — send ONLY Voice Direction
-    if (tagMode === 'gemini') {
+    // Prompted TTS engines (Gemini TTS, etc.): ignore ARC and Voice Dynamics — send ONLY Voice Direction
+    if (ttsModelSupportsPrompt(effTtsId)) {
       return parsed.hasVoiceDirection ? parsed.voiceDirection : '';
     }
 
-    // Fish Audio: when Use prompted tagging is enabled and non-empty, ignore ARC and Voice Dynamics completely
-    if (tagMode === 'fish' && parsed.fishOverrideActive) {
-      return parsed.fishOverride;
+    // Non-prompted engines (Fish, Eleven v3+, Grok, Mistral): when Auto tagging is Off, use Tagging Instructions
+    if (parsed.fishOverrideEnabled) {
+      return parsed.hasFishOverride ? parsed.fishOverride : '';
     }
 
     if (!parsed.hasAnyActiveStage) return '';
@@ -1611,9 +1621,7 @@
     let tagPackEnabled = src.tagPackEnabled !== undefined
       ? Boolean(src.tagPackEnabled)
       : (fb && fb.tagPackEnabled !== undefined ? Boolean(fb.tagPackEnabled) : true);
-    if (targetTtsId && getTtsTagMode(targetTtsId) === 'fish' && tagPack.fishOverrideEnabled && tagPackEnabled) {
-      tagPackEnabled = false;
-    }
+
     return {
       id,
       name: typeof src.name === 'string' ? src.name.trim().slice(0, 32) : '',
@@ -4210,15 +4218,13 @@
   function isVoiceTagPackActive(ttsId = state.ttsId, draftOverride = null) {
     if (!ttsModelSupportsTagPack(ttsId)) return false;
     const d = (draftOverride && typeof draftOverride === 'object') ? draftOverride : state.voiceDraft;
-    if (!d) return false;
+    if (!d || d.tagPackEnabled === false) return false;
     const parsed = parseTagPack(d.tagPack);
-    const tagMode = getTtsTagMode(ttsId);
-    if (tagMode === 'fish' && parsed.fishOverrideActive) {
-      return true;
-    }
-    if (d.tagPackEnabled === false) return false;
-    if (tagMode === 'gemini') {
+    if (ttsModelSupportsPrompt(ttsId)) {
       return Boolean(parsed.hasVoiceDirection || parsed.hasTtsSystemPrompt);
+    }
+    if (parsed.fishOverrideEnabled) {
+      return Boolean(parsed.hasFishOverride);
     }
     return parsed.hasAnyActiveStage;
   }
@@ -5502,7 +5508,7 @@
     openDB, idbGet, idbGetStrict, idbGetAll, idbGetAllStrict, idbGetAllKeys, idbPut, idbDeleteMany, idbClear,
     buildSettingsSnapshot, persistSettings, readNavState, saveNavState, recordChatScrollPosition, flushPendingPersistence, sanitizeChatForDB, persistChat, sanitizeFolderForDB, persistFolders,
     pruneUsageLog24h, recordUsageEntry, normalizeResetTimestampMs, captureRateLimitHeaders,
-    getTtsProfile, inferPresetTtsId, isElevenTtsTagsSupported, getTtsTagMode, ttsModelSupportsTagPack,
+    getTtsProfile, inferPresetTtsId, isElevenTtsTagsSupported, getTtsTagMode, ttsModelSupportsTagPack, ttsModelSupportsPrompt,
     createDefaultTagPack, normalizeTagPack, parseStageTagsInput, getTagPackSignature,
     getDefaultTagPackForTts, isBuiltinDefaultTagPack, parseTagPack, formatTagPackForLlm,
     clampTtsServerSpeed, clampTtsTemperature, clampTtsTopP, clampTtsTopK,

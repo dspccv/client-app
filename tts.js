@@ -14,7 +14,7 @@
   const {
     idbGet, idbGetAll, idbPut, idbDeleteMany,
     recordUsageEntry, captureRateLimitHeaders,
-    getTtsProfile, getTtsTagMode, parseTagPack, getTagPackSignature,
+    getTtsProfile, getTtsTagMode, ttsModelSupportsPrompt, parseTagPack, getTagPackSignature,
     clampDspMacroPercent, getActiveTtsSamplingParams, formatTtsSamplingKey, buildVoiceSnapshot,
     showToast, getActiveChat, normalizeTtsSpeechMode, getActiveSpeechMode,
     setAudioSessionType, setPreservesPitch,
@@ -1861,6 +1861,12 @@
     }
 
     if (mode === 'eleven') {
+      if (parsedPack && parsedPack.fishOverrideActive) {
+        if (isSafeOpenEnglishTag(clean)) {
+          return `[${clean}]`;
+        }
+        return '';
+      }
       const exact = resolveCustomExact(lower);
       if (exact) return `[${exact}]`;
       if (isStrict) return '';
@@ -1897,11 +1903,14 @@
     if (mode === 'none') return stripWhitelistedTtsTags(text, false);
 
     const srcDraft = (draftOverride && typeof draftOverride === 'object') ? draftOverride : state.voiceDraft;
+    if (srcDraft && srcDraft.tagPackEnabled === false) {
+      return stripWhitelistedTtsTags(text, false);
+    }
     const parsedPack = parseTagPack(srcDraft && srcDraft.tagPack);
-    if (mode === 'gemini') {
+    if (ttsModelSupportsPrompt(ttsId)) {
       if (!parsedPack.hasVoiceDirection && !parsedPack.hasTtsSystemPrompt) return stripWhitelistedTtsTags(text, false);
-    } else if (mode === 'fish' && parsedPack.fishOverrideActive) {
-      // Use prompted tagging active: compile free-form tags even if DTTS Tagging / ARC stages are off
+    } else if (parsedPack.fishOverrideEnabled) {
+      if (!parsedPack.hasFishOverride) return stripWhitelistedTtsTags(text, false);
     } else if (!parsedPack.hasAnyActiveStage) {
       return stripWhitelistedTtsTags(text, false);
     }
@@ -2166,7 +2175,7 @@
     return {
       isFish,
       supportsBracketTags,
-      parsedPack: (rawParsed && !(mode === 'fish' && rawParsed.fishOverrideActive)) ? rawParsed : null,
+      parsedPack: (rawParsed && !rawParsed.fishOverrideActive) ? rawParsed : null,
       prevDeliveryCluster: '',
       prevEndedSentence: true
     };
@@ -3241,16 +3250,17 @@
     const tagMode = getTtsTagMode(ttsId);
     const tpActive = isVoiceTagPackActive(ttsId, snap);
     const parsedTp = parseTagPack(snap.tagPack);
-    const geminiUseRawSysPrompt = Boolean(tagMode === 'gemini' && snap.tagPackEnabled !== false);
+    const isPromptedTts = ttsModelSupportsPrompt(ttsId);
+    const geminiUseRawSysPrompt = Boolean(isPromptedTts && snap.tagPackEnabled !== false);
     const geminiTtsSysPrompt = geminiUseRawSysPrompt ? parsedTp.ttsSystemPrompt : '';
-    const geminiSysPromptKey = tagMode === 'gemini'
+    const geminiSysPromptKey = isPromptedTts
       ? (geminiUseRawSysPrompt
         ? (geminiTtsSysPrompt ? `tsp=${hashShortString(geminiTtsSysPrompt)}` : 'tsp=empty')
         : 'tsp=off')
       : '';
     const tpSig = tpActive
-      ? (tagMode === 'gemini'
-        ? `gemini:${geminiSysPromptKey}`
+      ? (isPromptedTts
+        ? `${tagMode}:${geminiSysPromptKey}`
         : `${tagMode}:${getTagPackSignature(snap.tagPack)}`)
       : '';
     const tagPackKey = tpActive ? `1:${tpSig.length}:${hashShortString(tpSig)}` : '0';
