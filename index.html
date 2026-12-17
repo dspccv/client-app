@@ -1781,7 +1781,9 @@
       background-image: none;
       backdrop-filter: blur(20px);
       -webkit-backdrop-filter: blur(20px);
-      box-shadow: inset 0 0.5px 0 rgba(232, 234, 246, 0.06);
+      box-shadow:
+        0 6px 20px rgba(0, 0, 0, 0.45),
+        inset 0 0.5px 0 rgba(232, 234, 246, 0.06);
       overflow: hidden;
       transition: border-radius 0.18s ease;
     }
@@ -1874,7 +1876,9 @@
       border-radius: 50%;
       background-color: #2a2a35;
       color: rgba(214, 218, 228, 0.88);
-      box-shadow: inset 0 0.5px 0 rgba(232, 234, 246, 0.08);
+      box-shadow:
+        0 4px 14px rgba(0, 0, 0, 0.44),
+        inset 0 0.5px 0 rgba(232, 234, 246, 0.08);
       display: inline-flex;
       align-items: center;
       justify-content: center;
@@ -10275,8 +10279,7 @@
 
     #drawer .drawer-accordions-group {
       position: relative;
-      /* Shift accordions down by 2 lowercase x-heights of 17.5px accordion labels (~19px) */
-      margin-top: 19px;
+      margin-top: 0;
       padding-top: 0;
       gap: 6px;
     }
@@ -11663,9 +11666,6 @@
       #personaPanel.slide-panel .audio-accordion-trigger,
       #drawer .audio-accordion-trigger {
         font-size: 17px;
-      }
-      #drawer .drawer-accordions-group {
-        margin-top: 18px;
       }
       #audioPanel.slide-panel .audio-accordion.is-sub > .audio-accordion-trigger,
       #personaPanel.slide-panel .audio-accordion.is-sub > .audio-accordion-trigger,
