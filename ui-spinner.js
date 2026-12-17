@@ -37,7 +37,7 @@
   const PICKER_CSS = `
     /* ==========================================================================
        OLED MINIMALIST POPUP LIST PICKER (Self-contained in ui-spinner.js)
-       Zero borders & zero outlines — pure black OLED panel with balanced 50% sheen
+       Zero borders & zero outlines — slate-indigo OLED panel tone-matched to dock voice button
        ========================================================================== */
     .oled-spinner-backdrop {
       position: absolute;
@@ -74,7 +74,7 @@
       display: flex;
       flex-direction: column;
       border-radius: 23px;
-      background-color: #0c0c10;
+      background-color: #14141a;
       background-image: none;
       box-shadow:
         0 24px 60px rgba(0, 0, 0, 0.9),
@@ -104,12 +104,12 @@
       pointer-events: none;
       z-index: 4;
       background: linear-gradient(
-        145deg,
-        rgba(255, 255, 255, 0.11) 0%,
-        rgba(255, 255, 255, 0.04) 26%,
-        rgba(255, 255, 255, 0.018) 54%,
-        rgba(255, 255, 255, 0.04) 80%,
-        rgba(255, 255, 255, 0.09) 100%
+        135deg,
+        rgba(255, 255, 255, 0.24) 0%,
+        rgba(255, 255, 255, 0.09) 24%,
+        rgba(255, 255, 255, 0.025) 50%,
+        rgba(255, 255, 255, 0.085) 76%,
+        rgba(255, 255, 255, 0.21) 100%
       );
       -webkit-mask:
         linear-gradient(#fff 0 0) content-box,
@@ -217,7 +217,7 @@
       min-width: 33px;
       min-height: 33px;
       border-radius: 50%;
-      background-color: #1c1c21;
+      background-color: #22222c;
       color: rgba(214, 218, 228, 0.86);
       display: inline-flex;
       align-items: center;
@@ -242,7 +242,7 @@
 
     .oled-spinner-left-btn:active:not(:disabled),
     .os-sheet-close-btn:active {
-      background-color: #28282f;
+      background-color: #2e2e3b;
       color: #ffffff;
       transform: scale(0.9);
     }
@@ -286,7 +286,7 @@
     }
 
     .os-row.is-selected {
-      background-color: #1c1c21;
+      background-color: #22222c;
       box-shadow: none;
     }
 
@@ -299,10 +299,10 @@
       pointer-events: none;
       background: linear-gradient(
         135deg,
-        rgba(236, 236, 246, 0.09) 0%,
-        rgba(236, 236, 246, 0.03) 34%,
-        rgba(236, 236, 246, 0.015) 68%,
-        rgba(236, 236, 246, 0.06) 100%
+        rgba(236, 238, 250, 0.16) 0%,
+        rgba(236, 238, 250, 0.06) 34%,
+        rgba(236, 238, 250, 0.025) 68%,
+        rgba(236, 238, 250, 0.12) 100%
       );
       -webkit-mask:
         linear-gradient(#fff 0 0) content-box,
@@ -316,11 +316,11 @@
 
     .os-row.is-hold-priming {
       transform: scale(0.975);
-      background-color: #28282f;
+      background-color: #2e2e3b;
     }
 
     .os-row.ctx-active {
-      background-color: #24242b;
+      background-color: #292935;
     }
 
     .os-row-select {
@@ -369,7 +369,7 @@
     }
 
     .os-row.is-selected .os-row-avatar {
-      background-color: #28282f;
+      background-color: #2e2e3b;
       color: #ffffff;
       box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.2);
     }
@@ -498,14 +498,14 @@
     }
 
     .os-row.is-selected .os-row-link-btn {
-      background-color: #28282f;
-      box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.2);
+      background-color: #2e2e3b;
+      box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.22);
       color: rgba(236, 239, 246, 0.94);
     }
 
     .os-row-link-btn:active,
     .os-row-link-btn.is-open {
-      background-color: #32323c;
+      background-color: #383847;
       box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.34);
       color: #ffffff;
     }
@@ -676,7 +676,7 @@
       max-width: 236px;
       padding: 10px 13px 11px;
       border-radius: 17px;
-      background-color: #14141a;
+      background-color: #1b1b23;
       background-image: none;
       box-shadow:
         0 16px 40px rgba(0, 0, 0, 0.92),
@@ -705,11 +705,11 @@
       padding: 1px;
       pointer-events: none;
       background: linear-gradient(
-        145deg,
-        rgba(255, 255, 255, 0.15) 0%,
-        rgba(255, 255, 255, 0.05) 35%,
-        rgba(255, 255, 255, 0.025) 70%,
-        rgba(255, 255, 255, 0.1) 100%
+        135deg,
+        rgba(255, 255, 255, 0.22) 0%,
+        rgba(255, 255, 255, 0.08) 32%,
+        rgba(255, 255, 255, 0.03) 66%,
+        rgba(255, 255, 255, 0.16) 100%
       );
       -webkit-mask:
         linear-gradient(#fff 0 0) content-box,
