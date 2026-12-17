@@ -71,7 +71,10 @@
   let vadAnyEnergyAccumMs = 0;
   let vadSilenceAccumMs = 0;
   let vadResumeAccumMs = 0;
+  let vadZeroTicks = 0;
+  let vadRebuiltOnce = false;
   let vadRunning = false;
+  let startingSinceTs = 0;
 
   // Dominant neon color cache keyed by pillBg dataUrl
   const neonColorCache = new Map();
@@ -329,7 +332,7 @@
     idleTimeoutId = setTimeout(() => {
       idleTimeoutId = null;
       if (!state.handsFree || (phase !== 'listening' && phase !== 'countdown')) return;
-      stopVad();
+      stopVad(false);
       stopCountdownVisuals();
       if (state.micState === 'recording' && APP.stt && typeof APP.stt.cancel === 'function') {
         APP.stt.cancel({ silent: true });
@@ -448,12 +451,7 @@
   /* =========================================================================
      PASSIVE ADAPTIVE VAD & AUTO-SEND COUNTDOWN
      ========================================================================= */
-  function stopVad() {
-    vadRunning = false;
-    if (vadIntervalId) {
-      clearInterval(vadIntervalId);
-      vadIntervalId = null;
-    }
+  function disconnectVadNodes() {
     if (vadSource) {
       try { vadSource.disconnect(); } catch (_) {}
       vadSource = null;
@@ -462,14 +460,46 @@
       try { vadAnalyser.disconnect(); } catch (_) {}
       vadAnalyser = null;
     }
-    if (vadCtx) {
-      const c = vadCtx;
-      vadCtx = null;
-      try {
-        if (c.state !== 'closed' && typeof c.close === 'function') {
-          c.close().catch(() => {});
-        }
-      } catch (_) {}
+  }
+
+  function closeVadCtx() {
+    if (!vadCtx) return;
+    const c = vadCtx;
+    vadCtx = null;
+    try {
+      if (c.state !== 'closed' && typeof c.close === 'function') {
+        c.close().catch(() => {});
+      }
+    } catch (_) {}
+  }
+
+  // Create & unlock a single long-lived AudioContext synchronously inside user tap (no destination sink)
+  function primeVadCtxSync() {
+    const AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC) return;
+    try {
+      if (!vadCtx || vadCtx.state === 'closed') {
+        vadCtx = new AC();
+      }
+      if (vadCtx.state === 'suspended' && typeof vadCtx.resume === 'function') {
+        vadCtx.resume().catch(() => {});
+      }
+    } catch (_) {}
+  }
+
+  function stopVad(closeContext = false) {
+    vadRunning = false;
+    if (vadIntervalId) {
+      clearInterval(vadIntervalId);
+      vadIntervalId = null;
+    }
+    disconnectVadNodes();
+    if (closeContext) {
+      closeVadCtx();
+    } else if (vadCtx && vadCtx.state === 'running' && typeof vadCtx.suspend === 'function') {
+      // Suspend between turns so iOS CoreAudio never keeps PlayAndRecord alive while TTS plays,
+      // while preserving gesture-unlocked state for automatic mic restarts after tts:ended.
+      try { vadCtx.suspend().catch(() => {}); } catch (_) {}
     }
     vadFloatBuf = null;
     vadByteBuf = null;
@@ -510,7 +540,7 @@
 
   function commitAutoSendFromCountdown() {
     if (!state.handsFree || state.micState !== 'recording') return;
-    stopVad();
+    stopVad(false);
     stopCountdownVisuals();
     clearIdleTimer();
     setPhase('transcribing');
@@ -519,7 +549,7 @@
     }
   }
 
-  // Pure-JS DC removal + 2nd-order Butterworth 180 Hz high-pass filter (avoids adding WebAudio nodes or destination sink on iOS)
+  // Pure-JS DC removal + 2nd-order Butterworth 180 Hz high-pass filter (zero extra WebAudio nodes, zero destination sink)
   function computeVoiceBandMetrics(samples, len, hpCoeffs) {
     if (!samples || len < 96) return { rms: 0, peak: 0 };
     let mean = 0;
@@ -568,8 +598,49 @@
     };
   }
 
+  function wirePassiveVadGraph(stream, forceFreshCtx = false) {
+    disconnectVadNodes();
+    if (forceFreshCtx) closeVadCtx();
+
+    const AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC || !stream) return null;
+
+    const attachOnce = () => {
+      if (!vadCtx || vadCtx.state === 'closed') {
+        vadCtx = new AC();
+      }
+      // Strictly 2-node passive tap (MediaStreamSource -> AnalyserNode, NO destination connection)
+      vadSource = vadCtx.createMediaStreamSource(stream);
+      vadAnalyser = vadCtx.createAnalyser();
+      vadAnalyser.fftSize = 1024;
+      vadAnalyser.smoothingTimeConstant = 0.14;
+      vadSource.connect(vadAnalyser);
+      vadFloatBuf = new Float32Array(vadAnalyser.fftSize);
+      vadByteBuf = new Uint8Array(vadAnalyser.fftSize);
+      if (vadCtx.state !== 'running' && typeof vadCtx.resume === 'function') {
+        vadCtx.resume().catch(() => {});
+      }
+      return makeButterworthHpCoeffs(180, vadCtx.sampleRate || 48000);
+    };
+
+    try {
+      return attachOnce();
+    } catch (_) {
+      // Fallback: sample-rate mismatch on reused AudioContext -> rebuild fresh once
+      disconnectVadNodes();
+      closeVadCtx();
+      try {
+        return attachOnce();
+      } catch (_2) {
+        disconnectVadNodes();
+        closeVadCtx();
+        return null;
+      }
+    }
+  }
+
   function attachVadToStream(stream) {
-    stopVad();
+    stopVad(false);
     if (!state.handsFree || !stream) return;
 
     vadStartedAt = Date.now();
@@ -583,170 +654,211 @@
     vadAnyEnergyAccumMs = 0;
     vadSilenceAccumMs = 0;
     vadResumeAccumMs = 0;
+    vadZeroTicks = 0;
+    vadRebuiltOnce = false;
 
-    const AC = window.AudioContext || window.webkitAudioContext;
-    if (!AC) return;
+    let hpCoeffs = wirePassiveVadGraph(stream, false);
+    if (!hpCoeffs) {
+      stopVad(false);
+      return;
+    }
 
-    try {
-      vadCtx = new AC();
-      vadSource = vadCtx.createMediaStreamSource(stream);
-      vadAnalyser = vadCtx.createAnalyser();
-      vadAnalyser.fftSize = 1024;
-      vadAnalyser.smoothingTimeConstant = 0.14;
-      // Strictly 2-node passive tap (NO destination connection) so iOS CoreAudio/MediaRecorder never stalls
-      vadSource.connect(vadAnalyser);
-      vadFloatBuf = new Float32Array(vadAnalyser.fftSize);
-      vadByteBuf = new Uint8Array(vadAnalyser.fftSize);
+    vadRunning = true;
 
-      if (vadCtx.state !== 'running' && typeof vadCtx.resume === 'function') {
-        vadCtx.resume().catch(() => {});
+    vadIntervalId = setInterval(() => {
+      if (!state.handsFree || state.micState !== 'recording' || !vadAnalyser || !vadCtx) {
+        stopVad(false);
+        return;
+      }
+      if (vadCtx.state !== 'running') {
+        if (typeof vadCtx.resume === 'function') {
+          vadCtx.resume().catch(() => {});
+        }
+        vadZeroTicks += 1;
+        if (vadZeroTicks >= 15 && !vadRebuiltOnce) {
+          vadRebuiltOnce = true;
+          vadZeroTicks = 0;
+          const nextCoeffs = wirePassiveVadGraph(stream, true);
+          if (nextCoeffs) hpCoeffs = nextCoeffs;
+        }
+        return;
       }
 
-      const hpCoeffs = makeButterworthHpCoeffs(180, vadCtx.sampleRate || 48000);
-      vadRunning = true;
-
-      vadIntervalId = setInterval(() => {
-        if (!state.handsFree || state.micState !== 'recording' || !vadAnalyser || !vadCtx) {
-          stopVad();
-          return;
+      let len = 0;
+      if (typeof vadAnalyser.getFloatTimeDomainData === 'function' && vadFloatBuf) {
+        vadAnalyser.getFloatTimeDomainData(vadFloatBuf);
+        len = vadFloatBuf.length;
+      } else if (vadByteBuf && vadFloatBuf) {
+        vadAnalyser.getByteTimeDomainData(vadByteBuf);
+        len = vadByteBuf.length;
+        for (let i = 0; i < len; i++) {
+          vadFloatBuf[i] = (vadByteBuf[i] - 128) / 128;
         }
-        if (vadCtx.state !== 'running') {
-          if (typeof vadCtx.resume === 'function') {
-            vadCtx.resume().catch(() => {});
+      }
+      if (len === 0) return;
+
+      const { rms, peak } = computeVoiceBandMetrics(vadFloatBuf, len, hpCoeffs);
+      if (peak < 1e-6) {
+        vadZeroTicks += 1;
+        if (vadZeroTicks >= 15 && !vadRebuiltOnce) {
+          vadRebuiltOnce = true;
+          vadZeroTicks = 0;
+          const nextCoeffs = wirePassiveVadGraph(stream, true);
+          if (nextCoeffs) hpCoeffs = nextCoeffs;
+        }
+        return;
+      }
+      vadZeroTicks = 0;
+
+      const db = 20 * Math.log10(Math.max(rms, 1e-6));
+      const peakDb = 20 * Math.log10(Math.max(peak, 1e-6));
+      const now = Date.now();
+      const sinceStart = now - vadStartedAt;
+
+      if (!vadFloorSeeded) {
+        vadNoiseFloorDb = Math.max(VAD_FLOOR_MIN_DB, Math.min(-38, db));
+        vadFloorSeeded = true;
+      } else if (db < vadNoiseFloorDb) {
+        // Asymmetric minimum follower: drops rapidly toward true room silence even if user spoke immediately
+        vadNoiseFloorDb = Math.max(VAD_FLOOR_MIN_DB, vadNoiseFloorDb * 0.78 + db * 0.22);
+      }
+
+      if (sinceStart < VAD_CLICK_GUARD_MS) {
+        return;
+      }
+
+      const snrDb = db - vadNoiseFloorDb;
+      const peakSnrDb = peakDb - vadNoiseFloorDb;
+
+      const isSpeechStartFrame =
+        (db >= VAD_SPEECH_MIN_DB && snrDb >= 6.5) ||
+        (peakDb >= -48 && peakSnrDb >= 11.5);
+
+      const isContinueFrame =
+        (db >= VAD_CONTINUE_MIN_DB && snrDb >= 4.0) ||
+        (peakDb >= -51 && peakSnrDb >= 9.0);
+
+      const isResumeFrame =
+        (db >= VAD_RESUME_MIN_DB && snrDb >= 4.8) ||
+        (peakDb >= -49 && peakSnrDb >= 10.0);
+
+      // Never raise noise floor during speech or countdown
+      if (phase === 'listening' && !isContinueFrame && db > vadNoiseFloorDb) {
+        vadNoiseFloorDb = Math.min(VAD_FLOOR_MAX_DB, vadNoiseFloorDb * 0.985 + db * 0.015);
+      }
+
+      if (isContinueFrame) {
+        vadAnyEnergyAccumMs += VAD_POLL_MS;
+        if (vadAnyEnergyAccumMs >= 80) vadHasAnyAudioEnergy = true;
+      } else {
+        vadAnyEnergyAccumMs = Math.max(0, vadAnyEnergyAccumMs - VAD_POLL_MS * 0.5);
+      }
+
+      const strongBoost = snrDb >= 12 ? 1.5 : 1.0;
+
+      if (phase === 'listening') {
+        const normLvl = Math.max(0, Math.min(1, (snrDb - 2.5) / 20));
+        setVadVisualLevel(normLvl);
+
+        if (!vadHasDetectedSpeech) {
+          if (db >= VAD_SPEECH_MIN_DB) {
+            if (db > vadPreSpeechPeakDb) vadPreSpeechPeakDb = db;
+            vadPreSpeechHighMs += VAD_POLL_MS;
           }
-          return;
-        }
+          // Retroactive catch: user started speaking right at t=0 before room floor settled, then paused
+          const retroSpeechDrop =
+            !isContinueFrame &&
+            vadPreSpeechHighMs >= 100 &&
+            vadPreSpeechPeakDb >= VAD_SPEECH_MIN_DB &&
+            (vadPreSpeechPeakDb - vadNoiseFloorDb) >= 8.5;
 
-        let len = 0;
-        if (typeof vadAnalyser.getFloatTimeDomainData === 'function' && vadFloatBuf) {
-          vadAnalyser.getFloatTimeDomainData(vadFloatBuf);
-          len = vadFloatBuf.length;
-        } else if (vadByteBuf && vadFloatBuf) {
-          vadAnalyser.getByteTimeDomainData(vadByteBuf);
-          len = vadByteBuf.length;
-          for (let i = 0; i < len; i++) {
-            vadFloatBuf[i] = (vadByteBuf[i] - 128) / 128;
+          if (isSpeechStartFrame) {
+            vadVoiceAccumMs += VAD_POLL_MS * strongBoost;
+            if (vadVoiceAccumMs >= VAD_SPEECH_CONFIRM_MS) {
+              vadHasDetectedSpeech = true;
+              vadSilenceAccumMs = 0;
+              resetIdleTimer();
+            }
+          } else if (retroSpeechDrop) {
+            vadHasDetectedSpeech = true;
+            vadSilenceAccumMs = VAD_POLL_MS;
+            resetIdleTimer();
+          } else {
+            vadVoiceAccumMs = Math.max(0, vadVoiceAccumMs - VAD_POLL_MS * 0.55);
           }
-        }
-        if (len === 0) return;
-
-        const { rms, peak } = computeVoiceBandMetrics(vadFloatBuf, len, hpCoeffs);
-        if (peak < 1e-6) return;
-
-        const db = 20 * Math.log10(Math.max(rms, 1e-6));
-        const peakDb = 20 * Math.log10(Math.max(peak, 1e-6));
-        const now = Date.now();
-        const sinceStart = now - vadStartedAt;
-
-        if (!vadFloorSeeded) {
-          vadNoiseFloorDb = Math.max(VAD_FLOOR_MIN_DB, Math.min(-38, db));
-          vadFloorSeeded = true;
-        } else if (db < vadNoiseFloorDb) {
-          // Asymmetric minimum follower: drops rapidly toward true room silence even if user spoke immediately
-          vadNoiseFloorDb = Math.max(VAD_FLOOR_MIN_DB, vadNoiseFloorDb * 0.78 + db * 0.22);
-        }
-
-        if (sinceStart < VAD_CLICK_GUARD_MS) {
-          return;
-        }
-
-        const snrDb = db - vadNoiseFloorDb;
-        const peakSnrDb = peakDb - vadNoiseFloorDb;
-
-        const isSpeechStartFrame =
-          (db >= VAD_SPEECH_MIN_DB && snrDb >= 6.5) ||
-          (peakDb >= -48 && peakSnrDb >= 11.5);
-
-        const isContinueFrame =
-          (db >= VAD_CONTINUE_MIN_DB && snrDb >= 4.0) ||
-          (peakDb >= -51 && peakSnrDb >= 9.0);
-
-        const isResumeFrame =
-          (db >= VAD_RESUME_MIN_DB && snrDb >= 4.8) ||
-          (peakDb >= -49 && peakSnrDb >= 10.0);
-
-        // Never raise noise floor during speech or countdown
-        if (phase === 'listening' && !isContinueFrame && db > vadNoiseFloorDb) {
-          vadNoiseFloorDb = Math.min(VAD_FLOOR_MAX_DB, vadNoiseFloorDb * 0.985 + db * 0.015);
-        }
-
-        if (isContinueFrame) {
-          vadAnyEnergyAccumMs += VAD_POLL_MS;
-          if (vadAnyEnergyAccumMs >= 80) vadHasAnyAudioEnergy = true;
         } else {
-          vadAnyEnergyAccumMs = Math.max(0, vadAnyEnergyAccumMs - VAD_POLL_MS * 0.5);
-        }
-
-        const strongBoost = snrDb >= 12 ? 1.5 : 1.0;
-
-        if (phase === 'listening') {
-          const normLvl = Math.max(0, Math.min(1, (snrDb - 2.5) / 20));
-          setVadVisualLevel(normLvl);
-
-          if (!vadHasDetectedSpeech) {
-            if (db >= VAD_SPEECH_MIN_DB) {
-              if (db > vadPreSpeechPeakDb) vadPreSpeechPeakDb = db;
-              vadPreSpeechHighMs += VAD_POLL_MS;
-            }
-            // Retroactive catch: user started speaking right at t=0 before room floor settled, then paused
-            const retroSpeechDrop =
-              !isContinueFrame &&
-              vadPreSpeechHighMs >= 100 &&
-              vadPreSpeechPeakDb >= VAD_SPEECH_MIN_DB &&
-              (vadPreSpeechPeakDb - vadNoiseFloorDb) >= 8.5;
-
-            if (isSpeechStartFrame) {
-              vadVoiceAccumMs += VAD_POLL_MS * strongBoost;
-              if (vadVoiceAccumMs >= VAD_SPEECH_CONFIRM_MS) {
-                vadHasDetectedSpeech = true;
-                vadSilenceAccumMs = 0;
-                resetIdleTimer();
-              }
-            } else if (retroSpeechDrop) {
-              vadHasDetectedSpeech = true;
-              vadSilenceAccumMs = VAD_POLL_MS;
-              resetIdleTimer();
-            } else {
-              vadVoiceAccumMs = Math.max(0, vadVoiceAccumMs - VAD_POLL_MS * 0.55);
-            }
+          if (isContinueFrame) {
+            vadSilenceAccumMs = 0;
+            resetIdleTimer();
           } else {
-            if (isContinueFrame) {
-              vadSilenceAccumMs = 0;
-              resetIdleTimer();
-            } else {
-              vadSilenceAccumMs += VAD_POLL_MS;
-              if (vadSilenceAccumMs >= VAD_SILENCE_BEFORE_COUNTDOWN_MS) {
-                startAutoSendCountdown();
-              }
+            vadSilenceAccumMs += VAD_POLL_MS;
+            if (vadSilenceAccumMs >= VAD_SILENCE_BEFORE_COUNTDOWN_MS) {
+              startAutoSendCountdown();
             }
           }
-        } else if (phase === 'countdown') {
-          if (isResumeFrame) {
-            vadResumeAccumMs += VAD_POLL_MS * strongBoost;
-            if (vadResumeAccumMs >= VAD_RESUME_SPEECH_MS) {
-              // User resumed speaking before countdown finished -> cancel countdown & keep recording
-              vadHasDetectedSpeech = true;
-              vadSilenceAccumMs = 0;
-              vadResumeAccumMs = 0;
-              stopCountdownVisuals();
-              setPhase('listening');
-            }
-          } else {
-            vadResumeAccumMs = Math.max(0, vadResumeAccumMs - VAD_POLL_MS * 0.5);
-          }
         }
-      }, VAD_POLL_MS);
-    } catch (_) {
-      stopVad();
-    }
+      } else if (phase === 'countdown') {
+        if (isResumeFrame) {
+          vadResumeAccumMs += VAD_POLL_MS * strongBoost;
+          if (vadResumeAccumMs >= VAD_RESUME_SPEECH_MS) {
+            // User resumed speaking before countdown finished -> cancel countdown & keep recording
+            vadHasDetectedSpeech = true;
+            vadSilenceAccumMs = 0;
+            vadResumeAccumMs = 0;
+            stopCountdownVisuals();
+            setPhase('listening');
+          }
+        } else {
+          vadResumeAccumMs = Math.max(0, vadResumeAccumMs - VAD_POLL_MS * 0.5);
+        }
+      }
+    }, VAD_POLL_MS);
   }
 
   /* =========================================================================
      CORE HANDS-FREE ACTIONS (MIC START, INTERRUPT, PRIMARY TAP)
      ========================================================================= */
+  function getLiveMicStream() {
+    if (APP.stt && typeof APP.stt.getActiveStream === 'function') {
+      const s = APP.stt.getActiveStream();
+      if (s) return s;
+    }
+    return state.mediaStream || null;
+  }
+
+  function syncActiveRecordingState(streamHint = null) {
+    if (!state.handsFree || state.micState !== 'recording') return false;
+    pendingAutoSendTransition = false;
+    document.body.classList.remove('mic-recording', 'mic-transcribing');
+    if (micCancelPillEl) micCancelPillEl.hidden = true;
+    if (recDeckEl) recDeckEl.hidden = true;
+    if (ringBtnEl) {
+      ringBtnEl.disabled = false;
+      ringBtnEl.removeAttribute('aria-disabled');
+    }
+    if (handsFreeBtnEl) {
+      handsFreeBtnEl.disabled = false;
+      handsFreeBtnEl.removeAttribute('aria-disabled');
+    }
+    if (phase !== 'listening' && phase !== 'countdown') {
+      setPhase('listening');
+    } else {
+      syncComposerLockForPhase();
+    }
+    const stream = streamHint || getLiveMicStream();
+    if (stream && !vadRunning) {
+      attachVadToStream(stream);
+    }
+    return true;
+  }
+
   async function startHandsFreeMic(opts = null) {
     if (!state.handsFree) return false;
-    if (state.micState === 'recording' || state.micStarting) return true;
+    if (state.micState === 'recording') {
+      syncActiveRecordingState();
+      return true;
+    }
+    if (state.micStarting) return true;
     const silentOnFailure = Boolean(opts && opts.silentOnFailure);
     const fromUserGesture = Boolean(opts && opts.fromUserGesture);
 
@@ -757,9 +869,13 @@
     pendingResumeMicOnForeground = false;
 
     const skipUnlock = Boolean(opts && opts.skipUnlock);
-    if (fromUserGesture && !skipUnlock && APP.tts && typeof APP.tts.unlockSync === 'function') {
-      APP.tts.unlockSync(true);
+    if (fromUserGesture) {
+      primeVadCtxSync();
+      if (!skipUnlock && APP.tts && typeof APP.tts.unlockSync === 'function') {
+        APP.tts.unlockSync(true);
+      }
     }
+    startingSinceTs = Date.now();
     setPhase('starting');
 
     if (state.ttsPlayingMsgId && APP.tts && typeof APP.tts.stop === 'function') {
@@ -771,20 +887,78 @@
       return false;
     }
 
-    const ok = await APP.stt.start({ silentOnFailure });
-    if (!state.handsFree) return false;
-    if (!ok) {
-      if (state.micState === 'idle' && !state.generatingMsgId && !state.ttsPlayingMsgId) {
-        setPhase('idle');
-      }
-      return false;
+    let ok = false;
+    try {
+      ok = Boolean(await APP.stt.start({ silentOnFailure }));
+    } catch (_) {
+      ok = false;
     }
-    return true;
+    if (!state.handsFree) return false;
+
+    // Direct factual reconciliation: even if stt:started was missed or stt.js is an older cached build,
+    // force the ring into Listening, unlock the ring button, hide normal mic pills, and attach VAD.
+    if (ok || state.micState === 'recording') {
+      syncActiveRecordingState();
+      return true;
+    }
+
+    if (state.micState === 'idle' && !state.micStarting && !state.generatingMsgId && !state.ttsPlayingMsgId) {
+      setPhase('idle');
+    }
+    return false;
   }
 
   function handlePrimaryAction(fromUserGesture = true) {
     if (!state.handsFree) return;
-    if (phase === 'starting') return;
+
+    if (fromUserGesture) {
+      primeVadCtxSync();
+    }
+
+    // Never deadlock: if hardware mic is already recording regardless of phase drift, handle as active recording tap
+    if (state.micState === 'recording' || phase === 'listening' || phase === 'countdown') {
+      const hadSpeech = vadHasDetectedSpeech || vadHasAnyAudioEnergy || !vadRunning;
+      stopVad(false);
+      stopCountdownVisuals();
+      clearIdleTimer();
+      if (state.micState === 'recording') {
+        if (hadSpeech && APP.stt && typeof APP.stt.stop === 'function') {
+          // Dump spoken speech into #chatInput without sending to LLM; returns to Tap to start
+          setPhase('transcribing');
+          APP.stt.stop(false);
+        } else if (APP.stt && typeof APP.stt.cancel === 'function') {
+          APP.stt.cancel({ silent: true });
+          setPhase('idle');
+        } else {
+          setPhase('idle');
+        }
+      } else {
+        setPhase('idle');
+      }
+      return;
+    }
+
+    if (state.micState === 'transcribing' || phase === 'transcribing') {
+      // Cancel in-flight transcription while keeping any previous text already in #chatInput
+      pendingAutoSendTransition = false;
+      if (APP.stt && typeof APP.stt.cancel === 'function') {
+        APP.stt.cancel({ silent: true });
+      }
+      setPhase('idle');
+      return;
+    }
+
+    if (phase === 'starting') {
+      // Allow tap recovery if getUserMedia/start hung or micStarting cleared without updating phase
+      if (state.micStarting && (Date.now() - startingSinceTs) < 4000) {
+        return;
+      }
+      if (state.micStarting && APP.stt && typeof APP.stt.cancel === 'function') {
+        APP.stt.cancel({ silent: true });
+      }
+      setPhase('idle');
+      return;
+    }
 
     if (phase === 'idle') {
       // Blur chatInput if user was manually editing before tapping the circle
@@ -792,34 +966,6 @@
         try { chatInput.blur(); } catch (_) {}
       }
       startHandsFreeMic({ fromUserGesture, silentOnFailure: false });
-      return;
-    }
-
-    if (phase === 'listening' || phase === 'countdown') {
-      const hadSpeech = vadHasDetectedSpeech || vadHasAnyAudioEnergy || !vadRunning;
-      stopVad();
-      stopCountdownVisuals();
-      clearIdleTimer();
-      if (hadSpeech && APP.stt && typeof APP.stt.stop === 'function') {
-        // Dump spoken speech into #chatInput without sending to LLM; returns to Tap to start
-        setPhase('transcribing');
-        APP.stt.stop(false);
-      } else if (APP.stt && typeof APP.stt.cancel === 'function') {
-        APP.stt.cancel({ silent: true });
-        setPhase('idle');
-      } else {
-        setPhase('idle');
-      }
-      return;
-    }
-
-    if (phase === 'transcribing') {
-      // Cancel in-flight transcription while keeping any previous text already in #chatInput
-      pendingAutoSendTransition = false;
-      if (APP.stt && typeof APP.stt.cancel === 'function') {
-        APP.stt.cancel({ silent: true });
-      }
-      setPhase('idle');
       return;
     }
 
@@ -875,7 +1021,8 @@
       try { document.activeElement.blur(); } catch (_) {}
     }
 
-    // Bless iOS <audio> synchronously inside user tap before any async getUserMedia/countdown
+    // Bless iOS <audio> and single long-lived VAD AudioContext synchronously inside user tap
+    primeVadCtxSync();
     if (APP.tts && typeof APP.tts.unlockSync === 'function') {
       APP.tts.unlockSync(true);
     }
@@ -924,7 +1071,7 @@
     clearTimeout(fgResumeTimer);
     fgResumeTimer = null;
     clearIdleTimer();
-    stopVad();
+    stopVad(true);
     stopCountdownVisuals();
     pendingResumeMicOnForeground = false;
     pendingAutoSendTransition = false;
@@ -1000,7 +1147,12 @@
      ========================================================================= */
   function syncExternalState() {
     if (!state.handsFree) return;
-    if (state.micState === 'recording' || state.micState === 'transcribing') return;
+    if (state.micStarting || phase === 'starting') return;
+    if (state.micState === 'recording') {
+      syncActiveRecordingState();
+      return;
+    }
+    if (state.micState === 'transcribing') return;
     if (pendingAutoSendTransition && !state.generatingMsgId) return;
 
     if (state.ttsPlayingMsgId && !state.ttsPaused) {
@@ -1028,17 +1180,28 @@
     }
   }
 
-  bus.on('stt:started', (ev) => {
-    if (!state.handsFree) return;
-    pendingAutoSendTransition = false;
-    setPhase('listening');
-    if (ev && ev.stream) {
-      attachVadToStream(ev.stream);
+  bus.on('stt:state', (ev) => {
+    if (!state.handsFree || !ev) return;
+    if (ev.mode === 'recording') {
+      syncActiveRecordingState();
+    } else if (ev.mode === 'transcribing') {
+      document.body.classList.remove('mic-recording', 'mic-transcribing');
+      if (micCancelPillEl) micCancelPillEl.hidden = true;
+      if (recDeckEl) recDeckEl.hidden = true;
+      if (ringBtnEl) {
+        ringBtnEl.disabled = false;
+        ringBtnEl.removeAttribute('aria-disabled');
+      }
     }
   });
 
+  bus.on('stt:started', (ev) => {
+    if (!state.handsFree) return;
+    syncActiveRecordingState(ev && ev.stream ? ev.stream : null);
+  });
+
   bus.on('stt:stopping', (ev) => {
-    stopVad();
+    stopVad(false);
     stopCountdownVisuals();
     clearIdleTimer();
     if (!state.handsFree) return;
@@ -1063,19 +1226,19 @@
     pendingAutoSendTransition = false;
     if (!state.handsFree) return;
     if (!ev || !ev.started) {
-      if (state.micState === 'idle' && !state.generatingMsgId && !state.ttsPlayingMsgId) {
+      if (!state.micStarting && state.micState === 'idle' && !state.generatingMsgId && !state.ttsPlayingMsgId) {
         setPhase('idle');
       }
     }
   });
 
   bus.on('stt:canceled', () => {
-    stopVad();
+    stopVad(false);
     stopCountdownVisuals();
     clearIdleTimer();
     pendingAutoSendTransition = false;
     if (!state.handsFree) return;
-    if (state.micState === 'idle' && !state.generatingMsgId && !state.ttsPlayingMsgId) {
+    if (!state.micStarting && state.micState === 'idle' && !state.generatingMsgId && !state.ttsPlayingMsgId) {
       setPhase('idle');
     }
   });
@@ -1098,7 +1261,7 @@
 
   bus.on('tts:paused', () => {
     if (!state.handsFree) return;
-    if (state.micState === 'idle' && !state.generatingMsgId) {
+    if (!state.micStarting && state.micState === 'idle' && !state.generatingMsgId) {
       setPhase('idle');
     }
   });
@@ -1109,7 +1272,7 @@
     if (reason === 'hf_interrupt' || reason === 'mic_start' || reason === 'stream_start' || reason === 'switch_message') {
       return;
     }
-    if (state.micState === 'idle' && !state.generatingMsgId && !state.ttsPlayingMsgId) {
+    if (!state.micStarting && state.micState === 'idle' && !state.generatingMsgId && !state.ttsPlayingMsgId) {
       setPhase('idle');
     }
   });
@@ -1182,7 +1345,7 @@
   document.addEventListener('visibilitychange', () => {
     if (!state.handsFree) return;
     if (document.visibilityState === 'hidden') {
-      stopVad();
+      stopVad(true);
       if (phase === 'listening' || phase === 'countdown') {
         pendingResumeMicOnForeground = true;
       }
