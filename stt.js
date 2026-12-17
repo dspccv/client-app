@@ -115,7 +115,7 @@
         else el.removeAttribute('aria-disabled');
         return;
       }
-      if (el === sendBtn && isRecording && !isHandsFree) {
+      if (el === sendBtn && isRecording) {
         el.disabled = false;
         el.removeAttribute('aria-disabled');
         return;
@@ -181,9 +181,15 @@
       APP.ui.syncSendButton();
       APP.ui.updateScrollBottomBtn();
     }
-    if (isHandsFree && sendBtn && isLocked) {
-      sendBtn.disabled = true;
-      sendBtn.setAttribute('aria-disabled', 'true');
+    if (isHandsFree && sendBtn) {
+      if (isRecording) {
+        sendBtn.disabled = false;
+        sendBtn.removeAttribute('aria-disabled');
+      } else if (isTranscribing) {
+        sendBtn.disabled = true;
+        sendBtn.setAttribute('aria-disabled', 'true');
+        sendBtn.classList.remove('ready', 'streaming');
+      }
     }
     bus.emit('stt:state', { mode, autoSend: Boolean(state.autoSendAfterTranscribe) });
   }

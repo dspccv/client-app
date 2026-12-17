@@ -10,15 +10,12 @@
 
   const overlayEl = document.getElementById('handsFreeOverlay');
   const ringBtnEl = document.getElementById('handsFreeRingBtn');
-  const ringProgressEl = document.getElementById('hfRingProgress');
   const statusTextEl = document.getElementById('hfStatusText');
   const subTextEl = document.getElementById('hfSubText');
   const handsFreeBtnEl = document.getElementById('handsFreeBtn');
   const micCancelPillEl = document.getElementById('micCancelPill');
   const recDeckEl = document.getElementById('recDeck');
 
-  const RING_RADIUS = 128;
-  const RING_CIRCUMFERENCE = 2 * Math.PI * RING_RADIUS;
   const HF_IDLE_TIMEOUT_MS = 10 * 60 * 1000; // 10 minutes of silence -> Tap to start
   const VAD_POLL_MS = 40;
   const VAD_CLICK_GUARD_MS = 140;
@@ -30,28 +27,31 @@
   const VAD_SPEECH_MIN_DB = -58;
   const VAD_CONTINUE_MIN_DB = -61;
   const VAD_RESUME_MIN_DB = -59;
+  const WAVE_DB_MIN = -74;
+  const WAVE_DB_MAX = -20;
+  const WAVE_BAR_COUNT = 26;
+
   const DEFAULT_AI_NEON = Object.freeze({
+    r: 92,
+    g: 200,
+    b: 255,
     color: '#5cc8ff',
     glow1: 'rgba(92, 200, 255, 0.85)',
     glow2: 'rgba(92, 200, 255, 0.42)'
   });
 
-  if (ringProgressEl) {
-    ringProgressEl.style.strokeDasharray = RING_CIRCUMFERENCE.toFixed(2);
-    ringProgressEl.style.strokeDashoffset = RING_CIRCUMFERENCE.toFixed(2);
-  }
-
   let phase = 'idle'; // 'idle' | 'starting' | 'listening' | 'countdown' | 'transcribing' | 'thinking' | 'generating' | 'speaking'
   let savedAutoTts = false;
   let idleTimeoutId = null;
-  let countdownRafId = null;
   let countdownStartTs = 0;
   let countdownDurationMs = 4000;
+  let countdownFrac = 0;
   let pendingResumeMicOnForeground = false;
   let pendingAutoSendTransition = false;
   let postTtsRestartTimer = null;
   let lastMediaActionTs = 0;
   let fgResumeTimer = null;
+  let startingSinceTs = 0;
 
   // Passive voice-band SNR VAD state (strictly 2 nodes: MediaStreamSource -> AnalyserNode; HPF runs in pure JS)
   let vadCtx = null;
@@ -74,11 +74,439 @@
   let vadZeroTicks = 0;
   let vadRebuiltOnce = false;
   let vadRunning = false;
-  let startingSinceTs = 0;
+  let vadLiveVoiceActive = false;
+  let vadLiveSnrDb = 0;
+  let vadLastDb = WAVE_DB_MIN;
+
+  // Scrolling live voice waveform buffer for the HUD visualizer
+  const vadWaveHistory = new Array(WAVE_BAR_COUNT);
+  function resetWaveHistory() {
+    for (let i = 0; i < WAVE_BAR_COUNT; i++) {
+      vadWaveHistory[i] = { norm: 0, active: false };
+    }
+    vadLiveVoiceActive = false;
+    vadLiveSnrDb = 0;
+    vadLastDb = WAVE_DB_MIN;
+  }
+  resetWaveHistory();
 
   // Dominant neon color cache keyed by pillBg dataUrl
   const neonColorCache = new Map();
   let neonColorReqId = 0;
+  let currentAiNeon = DEFAULT_AI_NEON;
+
+  // Retina Canvas HUD state (completely bypasses iOS Safari SVG filter/transform repaint bugs)
+  let hudCanvas = null;
+  let hudCtx = null;
+  let hudRafId = null;
+  let hudLastCssSize = 0;
+  let hudLastDpr = 0;
+  let hudSubTextCache = '';
+
+  /* =========================================================================
+     SELF-CONTAINED HUD STYLES & RETINA CANVAS SETUP
+     Injected into <head> so HUD renders & #btn-send locks work even if index.html is cached
+     ========================================================================= */
+  function injectDynamicHudStyles() {
+    if (document.getElementById('hfDynamicHudStyles')) return;
+    const style = document.createElement('style');
+    style.id = 'hfDynamicHudStyles';
+    style.textContent = `
+      #handsFreeOverlay .hf-ring-svg {
+        display: none !important;
+      }
+      #handsFreeOverlay #handsFreeRingBtn {
+        position: relative !important;
+        display: flex !important;
+        align-items: center !important;
+        justify-content: center !important;
+        overflow: visible !important;
+        opacity: 1 !important;
+        pointer-events: auto !important;
+        transform: scale(1) !important;
+        transition: transform 0.14s ease !important;
+      }
+      #handsFreeOverlay #handsFreeRingBtn:active {
+        transform: scale(0.965) !important;
+      }
+      #handsFreeOverlay #hfRingCanvas {
+        position: absolute;
+        left: -26px;
+        top: -26px;
+        width: calc(100% + 52px);
+        height: calc(100% + 52px);
+        pointer-events: none;
+        display: block;
+        z-index: 1;
+      }
+      #handsFreeOverlay .hf-ring-center {
+        position: relative;
+        z-index: 2;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        text-align: center;
+        max-width: 66%;
+        padding: 0 6px;
+        pointer-events: none;
+        transition: transform 0.18s ease;
+      }
+      #handsFreeOverlay:not([data-hf-phase="idle"]) .hf-ring-center {
+        transform: translateY(-20px);
+      }
+      #handsFreeOverlay[data-hf-phase="idle"] .hf-ring-center {
+        transform: translateY(0);
+      }
+      #handsFreeOverlay .hf-ring-status {
+        font-size: 19px;
+        font-weight: 500;
+        line-height: 1.22;
+        letter-spacing: -0.015em;
+        color: rgba(246, 248, 255, 0.96);
+        text-shadow: 0 2px 14px rgba(0, 0, 0, 0.92);
+      }
+      #handsFreeOverlay .hf-ring-sub {
+        margin-top: 3px;
+        font-size: 14.5px;
+        font-weight: 600;
+        line-height: 1.18;
+        font-variant-numeric: tabular-nums;
+        color: rgba(218, 224, 240, 0.88);
+        text-shadow: 0 1px 10px rgba(0, 0, 0, 0.9);
+      }
+      body.hands-free-active.hf-send-allowed #btn-send {
+        pointer-events: auto !important;
+        opacity: 1 !important;
+      }
+      body.hands-free-active:not(.hf-send-allowed) #btn-send {
+        pointer-events: none !important;
+        opacity: 0.32 !important;
+      }
+      body.hands-free-active #micCancelPill,
+      body.hands-free-active #recDeck {
+        display: none !important;
+        opacity: 0 !important;
+        visibility: hidden !important;
+        pointer-events: none !important;
+      }
+    `;
+    document.head.appendChild(style);
+  }
+
+  function ensureHudCanvas() {
+    if (!ringBtnEl) return null;
+    injectDynamicHudStyles();
+    if (!hudCanvas) {
+      hudCanvas = document.getElementById('hfRingCanvas');
+      if (!hudCanvas) {
+        hudCanvas = document.createElement('canvas');
+        hudCanvas.id = 'hfRingCanvas';
+        hudCanvas.setAttribute('aria-hidden', 'true');
+        ringBtnEl.insertBefore(hudCanvas, ringBtnEl.firstChild);
+      }
+      hudCtx = hudCanvas.getContext('2d');
+    }
+    return hudCtx;
+  }
+
+  function dbToWaveNorm(db) {
+    return Math.max(0, Math.min(1, (db - WAVE_DB_MIN) / (WAVE_DB_MAX - WAVE_DB_MIN)));
+  }
+
+  function getActiveCutoffDb() {
+    if (phase === 'countdown') {
+      return Math.max(VAD_RESUME_MIN_DB, vadNoiseFloorDb + 4.8);
+    }
+    if (vadHasDetectedSpeech) {
+      return Math.max(VAD_CONTINUE_MIN_DB, vadNoiseFloorDb + 4.0);
+    }
+    return Math.max(VAD_SPEECH_MIN_DB, vadNoiseFloorDb + 6.5);
+  }
+
+  function drawRoundedRectPath(ctx, x, y, w, h, r) {
+    const rad = Math.min(r, w * 0.5, h * 0.5);
+    ctx.beginPath();
+    ctx.moveTo(x + rad, y);
+    ctx.arcTo(x + w, y, x + w, y + h, rad);
+    ctx.arcTo(x + w, y + h, x, y + h, rad);
+    ctx.arcTo(x, y + h, x, y, rad);
+    ctx.arcTo(x, y, x + w, y, rad);
+    ctx.closePath();
+  }
+
+  function setSubTextFast(txt) {
+    if (!subTextEl || txt === hudSubTextCache) return;
+    hudSubTextCache = txt;
+    subTextEl.textContent = txt;
+  }
+
+  function renderHudCanvasFrame(nowMs) {
+    const ctx = ensureHudCanvas();
+    if (!ctx || !hudCanvas || !ringBtnEl) return;
+
+    const btnSize = Math.round(ringBtnEl.clientWidth || 240);
+    if (btnSize < 40) return;
+
+    const bleed = 26;
+    const cssSize = btnSize + bleed * 2;
+    const dpr = Math.min(3, window.devicePixelRatio || 1);
+
+    if (cssSize !== hudLastCssSize || dpr !== hudLastDpr) {
+      hudLastCssSize = cssSize;
+      hudLastDpr = dpr;
+      hudCanvas.width = Math.round(cssSize * dpr);
+      hudCanvas.height = Math.round(cssSize * dpr);
+    }
+
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, cssSize, cssSize);
+
+    const cx = cssSize * 0.5;
+    const cy = cssSize * 0.5;
+    const ringThickness = Math.max(22, Math.round(btnSize * 0.118));
+    const R = (btnSize * 0.5) - (ringThickness * 0.52);
+    const innerR = Math.max(36, R - ringThickness * 0.5);
+    const tSec = nowMs * 0.001;
+
+    // Update countdown fraction using Date.now() (immune to WebKit rAF timestamp drift)
+    if (phase === 'countdown') {
+      const elapsed = Math.max(0, Date.now() - countdownStartTs);
+      countdownFrac = countdownDurationMs > 0 ? Math.min(1, elapsed / countdownDurationMs) : 1;
+      const remSec = Math.max(0, (countdownDurationMs - elapsed) / 1000);
+      setSubTextFast(remSec > 0.05 ? `${remSec.toFixed(1)}s` : '');
+      if (countdownFrac >= 1) {
+        commitAutoSendFromCountdown();
+        return;
+      }
+    } else if (phase === 'listening') {
+      setSubTextFast(vadHasDetectedSpeech ? (vadLiveVoiceActive ? 'Voice' : 'Listening') : '');
+    } else {
+      setSubTextFast('');
+    }
+
+    // ---------------------------------------------------------------------
+    // 1. OUTER NEON DONUT RING
+    // ---------------------------------------------------------------------
+    ctx.save();
+    if (phase === 'idle') {
+      ctx.beginPath();
+      ctx.arc(cx, cy, R, 0, Math.PI * 2);
+      ctx.strokeStyle = 'rgba(154, 160, 178, 0.66)';
+      ctx.lineWidth = ringThickness;
+      ctx.stroke();
+    } else if (phase === 'listening') {
+      const breath = 0.5 + 0.5 * Math.sin(tSec * 3.1);
+      const voiceBoost = vadLiveVoiceActive ? Math.min(1, Math.max(0.35, (vadLiveSnrDb - 3) / 16)) : 0;
+
+      // Soft multi-pass outer white neon halo (works reliably on every iOS GPU)
+      ctx.beginPath();
+      ctx.arc(cx, cy, R, 0, Math.PI * 2);
+      ctx.strokeStyle = `rgba(255, 255, 255, ${(0.12 + breath * 0.08 + voiceBoost * 0.14).toFixed(3)})`;
+      ctx.lineWidth = ringThickness + 16 + voiceBoost * 8;
+      ctx.stroke();
+
+      ctx.beginPath();
+      ctx.arc(cx, cy, R, 0, Math.PI * 2);
+      ctx.strokeStyle = `rgba(255, 255, 255, ${(0.22 + breath * 0.12 + voiceBoost * 0.16).toFixed(3)})`;
+      ctx.lineWidth = ringThickness + 7 + voiceBoost * 4;
+      ctx.stroke();
+
+      // Core pure white ring
+      ctx.beginPath();
+      ctx.arc(cx, cy, R, 0, Math.PI * 2);
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = ringThickness + voiceBoost * 2.2;
+      ctx.stroke();
+    } else if (phase === 'countdown') {
+      // Base glowing white ring
+      ctx.beginPath();
+      ctx.arc(cx, cy, R, 0, Math.PI * 2);
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.14)';
+      ctx.lineWidth = ringThickness + 11;
+      ctx.stroke();
+
+      ctx.beginPath();
+      ctx.arc(cx, cy, R, 0, Math.PI * 2);
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = ringThickness;
+      ctx.stroke();
+
+      // Counter-clockwise gray sweep starting at 12 o'clock, eating away the white ring
+      if (countdownFrac > 0.002) {
+        const startA = -Math.PI * 0.5;
+        const endA = startA - Math.PI * 2 * countdownFrac;
+        ctx.beginPath();
+        ctx.arc(cx, cy, R, startA, endA, true);
+        ctx.strokeStyle = '#6c7284';
+        ctx.lineWidth = ringThickness + 2.4;
+        ctx.lineCap = 'butt';
+        ctx.stroke();
+      }
+    } else if (phase === 'speaking') {
+      const { r, g, b } = currentAiNeon || DEFAULT_AI_NEON;
+      const pulse = 0.5 + 0.5 * Math.sin(tSec * 3.6);
+
+      ctx.beginPath();
+      ctx.arc(cx, cy, R, 0, Math.PI * 2);
+      ctx.strokeStyle = `rgba(${r}, ${g}, ${b}, ${(0.15 + pulse * 0.14).toFixed(3)})`;
+      ctx.lineWidth = ringThickness + 18 + pulse * 6;
+      ctx.stroke();
+
+      ctx.beginPath();
+      ctx.arc(cx, cy, R, 0, Math.PI * 2);
+      ctx.strokeStyle = `rgba(${r}, ${g}, ${b}, ${(0.28 + pulse * 0.16).toFixed(3)})`;
+      ctx.lineWidth = ringThickness + 8 + pulse * 3;
+      ctx.stroke();
+
+      ctx.beginPath();
+      ctx.arc(cx, cy, R, 0, Math.PI * 2);
+      ctx.strokeStyle = `rgb(${r}, ${g}, ${b})`;
+      ctx.lineWidth = ringThickness + pulse * 1.5;
+      ctx.stroke();
+    } else {
+      // starting | transcribing | thinking | generating -> breathing matte gray + orbiting arc
+      const breathe = 0.55 + 0.24 * (0.5 + 0.5 * Math.sin(tSec * 3.8));
+      ctx.beginPath();
+      ctx.arc(cx, cy, R, 0, Math.PI * 2);
+      ctx.strokeStyle = `rgba(154, 160, 178, ${breathe.toFixed(3)})`;
+      ctx.lineWidth = ringThickness;
+      ctx.stroke();
+
+      const spinA = -Math.PI * 0.5 + tSec * 2.8;
+      ctx.beginPath();
+      ctx.arc(cx, cy, R, spinA, spinA + 0.85);
+      ctx.strokeStyle = 'rgba(236, 240, 252, 0.55)';
+      ctx.lineWidth = ringThickness;
+      ctx.lineCap = 'round';
+      ctx.stroke();
+    }
+    ctx.restore();
+
+    // ---------------------------------------------------------------------
+    // 2. LIVE VOICE WAVE + NOISE-FLOOR & CUTOFF THRESHOLD VISUALIZER
+    // ---------------------------------------------------------------------
+    if (phase === 'idle') return;
+
+    const waveW = Math.round(innerR * 1.38);
+    const waveH = Math.max(30, Math.round(innerR * 0.44));
+    const waveX = cx - waveW * 0.5;
+    const waveY = cy + Math.round(innerR * 0.17);
+    const wavePadX = 6;
+    const wavePadY = 5;
+    const plotX = waveX + wavePadX;
+    const plotY = waveY + wavePadY;
+    const plotW = Math.max(20, waveW - wavePadX * 2);
+    const plotH = Math.max(16, waveH - wavePadY * 2);
+    const plotBottom = plotY + plotH;
+
+    ctx.save();
+    // Subtle translucent dark pill backing so wave & cutoff line pop cleanly
+    drawRoundedRectPath(ctx, waveX, waveY, waveW, waveH, 10);
+    ctx.fillStyle = 'rgba(10, 11, 17, 0.52)';
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.08)';
+    ctx.lineWidth = 1;
+    ctx.stroke();
+
+    const step = plotW / WAVE_BAR_COUNT;
+    const barW = Math.max(1.8, step * 0.56);
+
+    if (phase === 'listening' || phase === 'countdown') {
+      const floorNorm = dbToWaveNorm(vadNoiseFloorDb);
+      const cutoffNorm = dbToWaveNorm(getActiveCutoffDb());
+      const floorH = Math.max(0, Math.min(plotH, floorNorm * plotH));
+      const cutoffY = plotBottom - Math.max(2, Math.min(plotH - 2, cutoffNorm * plotH));
+
+      // Shaded ambient room noise floor band
+      if (floorH > 1) {
+        ctx.fillStyle = 'rgba(130, 138, 162, 0.16)';
+        ctx.fillRect(plotX, plotBottom - floorH, plotW, floorH);
+      }
+
+      // 26 scrolling live microphone bars (oldest left -> newest right)
+      for (let i = 0; i < WAVE_BAR_COUNT; i++) {
+        const sample = vadWaveHistory[i] || { norm: 0, active: false };
+        const h = Math.max(2.5, Math.min(plotH, sample.norm * plotH));
+        const bx = plotX + i * step + (step - barW) * 0.5;
+        const by = plotBottom - h;
+
+        if (sample.active) {
+          ctx.fillStyle = phase === 'countdown' ? '#8cffd6' : '#ffffff';
+        } else {
+          ctx.fillStyle = 'rgba(160, 168, 190, 0.52)';
+        }
+        drawRoundedRectPath(ctx, bx, by, barW, h, barW * 0.5);
+        ctx.fill();
+      }
+
+      // Live dashed cutoff threshold line (crossing this line = voice detected / countdown canceled)
+      ctx.beginPath();
+      ctx.setLineDash([4, 3]);
+      ctx.moveTo(plotX, Math.round(cutoffY) + 0.5);
+      ctx.lineTo(plotX + plotW, Math.round(cutoffY) + 0.5);
+      ctx.strokeStyle = phase === 'countdown'
+        ? 'rgba(140, 255, 214, 0.78)'
+        : 'rgba(255, 206, 112, 0.82)';
+      ctx.lineWidth = 1.25;
+      ctx.stroke();
+      ctx.setLineDash([]);
+    } else if (phase === 'speaking') {
+      const { r, g, b } = currentAiNeon || DEFAULT_AI_NEON;
+      const midY = plotY + plotH * 0.5;
+      for (let i = 0; i < WAVE_BAR_COUNT; i++) {
+        const p = i / (WAVE_BAR_COUNT - 1);
+        const env = Math.sin(p * Math.PI);
+        const w1 = Math.sin(tSec * 6.4 + i * 0.52);
+        const w2 = Math.cos(tSec * 4.1 - i * 0.34);
+        const amp = (0.24 + 0.76 * Math.abs(w1 * 0.62 + w2 * 0.38)) * env;
+        const h = Math.max(3, amp * plotH * 0.92);
+        const bx = plotX + i * step + (step - barW) * 0.5;
+        drawRoundedRectPath(ctx, bx, midY - h * 0.5, barW, h, barW * 0.5);
+        ctx.fillStyle = `rgba(${r}, ${g}, ${b}, ${(0.55 + amp * 0.45).toFixed(3)})`;
+        ctx.fill();
+      }
+    } else {
+      // starting | transcribing | thinking | generating -> calm traveling bar pulse
+      const midY = plotY + plotH * 0.5;
+      const focusIdx = ((tSec * 14) % WAVE_BAR_COUNT);
+      for (let i = 0; i < WAVE_BAR_COUNT; i++) {
+        const dist = Math.min(Math.abs(i - focusIdx), WAVE_BAR_COUNT - Math.abs(i - focusIdx));
+        const bump = Math.max(0, 1 - dist / 4.5);
+        const h = 3 + bump * (plotH * 0.58);
+        const bx = plotX + i * step + (step - barW) * 0.5;
+        drawRoundedRectPath(ctx, bx, midY - h * 0.5, barW, h, barW * 0.5);
+        ctx.fillStyle = `rgba(194, 200, 218, ${(0.28 + bump * 0.62).toFixed(3)})`;
+        ctx.fill();
+      }
+    }
+    ctx.restore();
+  }
+
+  function startHudLoop() {
+    if (hudRafId !== null) return;
+    ensureHudCanvas();
+    const loop = (now) => {
+      if (!state.handsFree) {
+        hudRafId = null;
+        return;
+      }
+      renderHudCanvasFrame(now);
+      hudRafId = requestAnimationFrame(loop);
+    };
+    hudRafId = requestAnimationFrame(loop);
+  }
+
+  function stopHudLoop() {
+    if (hudRafId !== null) {
+      cancelAnimationFrame(hudRafId);
+      hudRafId = null;
+    }
+    if (hudCtx && hudCanvas) {
+      hudCtx.setTransform(1, 0, 0, 1, 0, 0);
+      hudCtx.clearRect(0, 0, hudCanvas.width, hudCanvas.height);
+    }
+  }
 
   /* =========================================================================
      DOMINANT THEMATIC NEON COLOR EXTRACTOR (PILL BACKGROUND IMAGE)
@@ -172,7 +600,6 @@
             if (data[i + 3] < 140) continue;
             validPixels += 1;
             const { h, s, l, max } = rgbToHsl(data[i], data[i + 1], data[i + 2]);
-            // Cut off near-black, near-white, and desaturated neutral pixels
             if (l < 0.12 || max < 0.16 || l > 0.90 || s < 0.16) continue;
 
             coloredPixels += 1;
@@ -193,7 +620,6 @@
             return;
           }
 
-          // Smooth histogram across neighboring hue bins to find true thematic peak
           let bestBin = 0;
           let bestScore = -1;
           for (let b = 0; b < BINS; b++) {
@@ -212,7 +638,6 @@
             return;
           }
 
-          // Circular weighted average over peak bin and its 2 immediate neighbors
           const clusterBins = [(bestBin + BINS - 1) % BINS, bestBin, (bestBin + 1) % BINS];
           let sumW = 0;
           let sumCos = 0;
@@ -233,7 +658,6 @@
           const avgS = sumW > 0 ? (sumS / sumW) : 0.8;
           const avgL = sumW > 0 ? (sumL / sumW) : 0.55;
 
-          // Boost saturation & normalize lightness for vibrant OLED neon ring
           const outS = Math.max(0.78, Math.min(0.98, avgS * 1.32 + 0.18));
           let outL = Math.max(0.58, Math.min(0.68, avgL * 0.36 + 0.44));
           if (avgH >= 210 && avgH <= 275) {
@@ -242,6 +666,9 @@
 
           const { r, g, b } = hslToRgb(avgH, outS, outL);
           const result = Object.freeze({
+            r,
+            g,
+            b,
             color: `rgb(${r}, ${g}, ${b})`,
             glow1: `rgba(${r}, ${g}, ${b}, 0.86)`,
             glow2: `rgba(${r}, ${g}, ${b}, 0.44)`
@@ -266,8 +693,9 @@
   }
 
   function applyNeonThemeVars(theme) {
-    if (!overlayEl) return;
     const t = theme || DEFAULT_AI_NEON;
+    currentAiNeon = t;
+    if (!overlayEl) return;
     overlayEl.style.setProperty('--hf-ai-color', t.color);
     overlayEl.style.setProperty('--hf-ai-glow-1', t.glow1);
     overlayEl.style.setProperty('--hf-ai-glow-2', t.glow2);
@@ -295,28 +723,11 @@
   }
 
   /* =========================================================================
-     RING UI, PHASE MANAGEMENT & INPUT LOCKING
+     RING UI, PHASE MANAGEMENT & COMPOSER SEND/STOP LOCKING
      ========================================================================= */
-  function setCountdownProgress(frac) {
-    if (!ringProgressEl) return;
-    const clamped = Math.max(0, Math.min(1, Number(frac) || 0));
-    const offset = RING_CIRCUMFERENCE * (1 - clamped);
-    ringProgressEl.style.strokeDashoffset = offset.toFixed(2);
-  }
-
-  function setVadVisualLevel(level01) {
-    if (!ringBtnEl) return;
-    const scale = 1 + Math.max(0, Math.min(1, level01)) * 0.048;
-    ringBtnEl.style.setProperty('--hf-vad-scale', scale.toFixed(4));
-  }
-
   function stopCountdownVisuals() {
-    if (countdownRafId) {
-      cancelAnimationFrame(countdownRafId);
-      countdownRafId = null;
-    }
-    setCountdownProgress(0);
-    if (subTextEl) subTextEl.textContent = '';
+    countdownFrac = 0;
+    setSubTextFast('');
   }
 
   function clearIdleTimer() {
@@ -343,10 +754,14 @@
 
   function syncComposerLockForPhase() {
     if (!state.handsFree) {
-      document.body.classList.remove('hf-input-locked');
+      document.body.classList.remove('hf-input-locked', 'hf-send-allowed');
       return;
     }
-    const lockControls = Boolean(
+
+    const isRecording = state.micState === 'recording';
+    const isTranscribing = state.micState === 'transcribing' || phase === 'transcribing';
+    const isGeneratingLlm = Boolean(state.generatingMsgId);
+    const lockTextInput = Boolean(
       state.micState !== 'idle' ||
       phase === 'starting' ||
       phase === 'listening' ||
@@ -355,12 +770,24 @@
       phase === 'thinking' ||
       phase === 'generating'
     );
-    document.body.classList.toggle('hf-input-locked', lockControls);
+
+    // Send/Stop button in composer is genuinely pressable whenever it performs a valid action:
+    // - recording (Send immediately without waiting for auto-send pause)
+    // - LLM generating (Stop button aborts generation cleanly)
+    // - idle or speaking (Send typed text / attachments)
+    const canUseSendBtn = Boolean(
+      isRecording ||
+      isGeneratingLlm ||
+      (!lockTextInput && state.micState === 'idle')
+    ) && !isTranscribing && phase !== 'starting';
+
+    document.body.classList.toggle('hf-input-locked', lockTextInput);
+    document.body.classList.toggle('hf-send-allowed', canUseSendBtn);
     document.body.classList.remove('mic-recording', 'mic-transcribing');
     if (micCancelPillEl) micCancelPillEl.hidden = true;
     if (recDeckEl) recDeckEl.hidden = true;
 
-    if (lockControls) {
+    if (lockTextInput) {
       if (document.activeElement === chatInput && chatInput && typeof chatInput.blur === 'function') {
         try { chatInput.blur(); } catch (_) {}
       }
@@ -368,18 +795,21 @@
         chatInput.disabled = true;
         chatInput.setAttribute('aria-disabled', 'true');
       }
-      if (sendBtn) {
-        sendBtn.disabled = true;
-        sendBtn.setAttribute('aria-disabled', 'true');
-      }
     } else if (state.micState === 'idle') {
       if (chatInput) {
         chatInput.disabled = false;
         chatInput.removeAttribute('aria-disabled');
       }
-      if (sendBtn) {
+    }
+
+    if (sendBtn) {
+      if (canUseSendBtn) {
         sendBtn.disabled = false;
         sendBtn.removeAttribute('aria-disabled');
+      } else {
+        sendBtn.disabled = true;
+        sendBtn.setAttribute('aria-disabled', 'true');
+        sendBtn.classList.remove('ready', 'streaming');
       }
     }
 
@@ -423,9 +853,6 @@
     if (nextPhase !== 'countdown') {
       stopCountdownVisuals();
     }
-    if (nextPhase !== 'listening') {
-      setVadVisualLevel(0);
-    }
     if (nextPhase === 'listening') {
       resetIdleTimer();
     } else {
@@ -433,7 +860,6 @@
     }
     syncComposerLockForPhase();
 
-    // Keep foreground headset MediaSession listener armed while waiting in Tap to start
     if (
       state.handsFree &&
       nextPhase === 'idle' &&
@@ -497,45 +923,22 @@
     if (closeContext) {
       closeVadCtx();
     } else if (vadCtx && vadCtx.state === 'running' && typeof vadCtx.suspend === 'function') {
-      // Suspend between turns so iOS CoreAudio never keeps PlayAndRecord alive while TTS plays,
-      // while preserving gesture-unlocked state for automatic mic restarts after tts:ended.
       try { vadCtx.suspend().catch(() => {}); } catch (_) {}
     }
     vadFloatBuf = null;
     vadByteBuf = null;
-    setVadVisualLevel(0);
+    resetWaveHistory();
   }
 
   function startAutoSendCountdown() {
     if (!state.handsFree || state.micState !== 'recording' || phase !== 'listening') return;
     const pauseSec = clampHandsFreePauseSec(state.handsFreePauseSec);
     countdownDurationMs = pauseSec * 1000;
-    countdownStartTs = (typeof performance !== 'undefined' && performance.now) ? performance.now() : Date.now();
+    countdownStartTs = Date.now();
+    countdownFrac = 0;
     vadResumeAccumMs = 0;
     setPhase('countdown');
-    setCountdownProgress(0);
-    if (subTextEl) subTextEl.textContent = `${pauseSec}s`;
-
-    const tick = (now) => {
-      if (!state.handsFree || phase !== 'countdown' || state.micState !== 'recording') {
-        countdownRafId = null;
-        return;
-      }
-      const elapsed = Math.max(0, now - countdownStartTs);
-      const frac = countdownDurationMs > 0 ? Math.min(1, elapsed / countdownDurationMs) : 1;
-      setCountdownProgress(frac);
-      const remSec = Math.max(0, Math.ceil((countdownDurationMs - elapsed) / 1000));
-      if (subTextEl) subTextEl.textContent = remSec > 0 ? `${remSec}s` : '';
-
-      if (frac >= 1) {
-        countdownRafId = null;
-        commitAutoSendFromCountdown();
-        return;
-      }
-      countdownRafId = requestAnimationFrame(tick);
-    };
-
-    countdownRafId = requestAnimationFrame(tick);
+    setSubTextFast(`${pauseSec.toFixed(1)}s`);
   }
 
   function commitAutoSendFromCountdown() {
@@ -547,6 +950,14 @@
     if (APP.stt && typeof APP.stt.stop === 'function') {
       APP.stt.stop(true);
     }
+  }
+
+  function pushWaveSample(norm, active) {
+    vadWaveHistory.shift();
+    vadWaveHistory.push({
+      norm: Math.max(0, Math.min(1, Number(norm) || 0)),
+      active: Boolean(active)
+    });
   }
 
   // Pure-JS DC removal + 2nd-order Butterworth 180 Hz high-pass filter (zero extra WebAudio nodes, zero destination sink)
@@ -609,7 +1020,6 @@
       if (!vadCtx || vadCtx.state === 'closed') {
         vadCtx = new AC();
       }
-      // Strictly 2-node passive tap (MediaStreamSource -> AnalyserNode, NO destination connection)
       vadSource = vadCtx.createMediaStreamSource(stream);
       vadAnalyser = vadCtx.createAnalyser();
       vadAnalyser.fftSize = 1024;
@@ -626,7 +1036,6 @@
     try {
       return attachOnce();
     } catch (_) {
-      // Fallback: sample-rate mismatch on reused AudioContext -> rebuild fresh once
       disconnectVadNodes();
       closeVadCtx();
       try {
@@ -656,6 +1065,7 @@
     vadResumeAccumMs = 0;
     vadZeroTicks = 0;
     vadRebuiltOnce = false;
+    resetWaveHistory();
 
     let hpCoeffs = wirePassiveVadGraph(stream, false);
     if (!hpCoeffs) {
@@ -670,10 +1080,18 @@
         stopVad(false);
         return;
       }
+
+      // Interval-level countdown completion guard (fires even if rAF is throttled)
+      if (phase === 'countdown' && Date.now() - countdownStartTs >= countdownDurationMs) {
+        commitAutoSendFromCountdown();
+        return;
+      }
+
       if (vadCtx.state !== 'running') {
         if (typeof vadCtx.resume === 'function') {
           vadCtx.resume().catch(() => {});
         }
+        pushWaveSample(0, false);
         vadZeroTicks += 1;
         if (vadZeroTicks >= 15 && !vadRebuiltOnce) {
           vadRebuiltOnce = true;
@@ -699,6 +1117,7 @@
 
       const { rms, peak } = computeVoiceBandMetrics(vadFloatBuf, len, hpCoeffs);
       if (peak < 1e-6) {
+        pushWaveSample(0, false);
         vadZeroTicks += 1;
         if (vadZeroTicks >= 15 && !vadRebuiltOnce) {
           vadRebuiltOnce = true;
@@ -714,21 +1133,24 @@
       const peakDb = 20 * Math.log10(Math.max(peak, 1e-6));
       const now = Date.now();
       const sinceStart = now - vadStartedAt;
+      vadLastDb = db;
 
       if (!vadFloorSeeded) {
         vadNoiseFloorDb = Math.max(VAD_FLOOR_MIN_DB, Math.min(-38, db));
         vadFloorSeeded = true;
       } else if (db < vadNoiseFloorDb) {
-        // Asymmetric minimum follower: drops rapidly toward true room silence even if user spoke immediately
-        vadNoiseFloorDb = Math.max(VAD_FLOOR_MIN_DB, vadNoiseFloorDb * 0.78 + db * 0.22);
+        // Asymmetric minimum follower: drops quickly toward true room silence even if user spoke immediately
+        vadNoiseFloorDb = Math.max(VAD_FLOOR_MIN_DB, vadNoiseFloorDb * 0.74 + db * 0.26);
       }
 
       if (sinceStart < VAD_CLICK_GUARD_MS) {
+        pushWaveSample(dbToWaveNorm(db), false);
         return;
       }
 
       const snrDb = db - vadNoiseFloorDb;
       const peakSnrDb = peakDb - vadNoiseFloorDb;
+      vadLiveSnrDb = snrDb;
 
       const isSpeechStartFrame =
         (db >= VAD_SPEECH_MIN_DB && snrDb >= 6.5) ||
@@ -741,6 +1163,12 @@
       const isResumeFrame =
         (db >= VAD_RESUME_MIN_DB && snrDb >= 4.8) ||
         (peakDb >= -49 && peakSnrDb >= 10.0);
+
+      const frameCrossedCutoff = phase === 'countdown'
+        ? isResumeFrame
+        : (vadHasDetectedSpeech ? isContinueFrame : isSpeechStartFrame);
+      vadLiveVoiceActive = frameCrossedCutoff;
+      pushWaveSample(dbToWaveNorm(db), frameCrossedCutoff);
 
       // Never raise noise floor during speech or countdown
       if (phase === 'listening' && !isContinueFrame && db > vadNoiseFloorDb) {
@@ -757,15 +1185,11 @@
       const strongBoost = snrDb >= 12 ? 1.5 : 1.0;
 
       if (phase === 'listening') {
-        const normLvl = Math.max(0, Math.min(1, (snrDb - 2.5) / 20));
-        setVadVisualLevel(normLvl);
-
         if (!vadHasDetectedSpeech) {
           if (db >= VAD_SPEECH_MIN_DB) {
             if (db > vadPreSpeechPeakDb) vadPreSpeechPeakDb = db;
             vadPreSpeechHighMs += VAD_POLL_MS;
           }
-          // Retroactive catch: user started speaking right at t=0 before room floor settled, then paused
           const retroSpeechDrop =
             !isContinueFrame &&
             vadPreSpeechHighMs >= 100 &&
@@ -801,7 +1225,6 @@
         if (isResumeFrame) {
           vadResumeAccumMs += VAD_POLL_MS * strongBoost;
           if (vadResumeAccumMs >= VAD_RESUME_SPEECH_MS) {
-            // User resumed speaking before countdown finished -> cancel countdown & keep recording
             vadHasDetectedSpeech = true;
             vadSilenceAccumMs = 0;
             vadResumeAccumMs = 0;
@@ -895,8 +1318,6 @@
     }
     if (!state.handsFree) return false;
 
-    // Direct factual reconciliation: even if stt:started was missed or stt.js is an older cached build,
-    // force the ring into Listening, unlock the ring button, hide normal mic pills, and attach VAD.
     if (ok || state.micState === 'recording') {
       syncActiveRecordingState();
       return true;
@@ -915,7 +1336,6 @@
       primeVadCtxSync();
     }
 
-    // Never deadlock: if hardware mic is already recording regardless of phase drift, handle as active recording tap
     if (state.micState === 'recording' || phase === 'listening' || phase === 'countdown') {
       const hadSpeech = vadHasDetectedSpeech || vadHasAnyAudioEnergy || !vadRunning;
       stopVad(false);
@@ -923,7 +1343,6 @@
       clearIdleTimer();
       if (state.micState === 'recording') {
         if (hadSpeech && APP.stt && typeof APP.stt.stop === 'function') {
-          // Dump spoken speech into #chatInput without sending to LLM; returns to Tap to start
           setPhase('transcribing');
           APP.stt.stop(false);
         } else if (APP.stt && typeof APP.stt.cancel === 'function') {
@@ -939,7 +1358,6 @@
     }
 
     if (state.micState === 'transcribing' || phase === 'transcribing') {
-      // Cancel in-flight transcription while keeping any previous text already in #chatInput
       pendingAutoSendTransition = false;
       if (APP.stt && typeof APP.stt.cancel === 'function') {
         APP.stt.cancel({ silent: true });
@@ -949,7 +1367,6 @@
     }
 
     if (phase === 'starting') {
-      // Allow tap recovery if getUserMedia/start hung or micStarting cleared without updating phase
       if (state.micStarting && (Date.now() - startingSinceTs) < 4000) {
         return;
       }
@@ -961,7 +1378,6 @@
     }
 
     if (phase === 'idle') {
-      // Blur chatInput if user was manually editing before tapping the circle
       if (document.activeElement === chatInput && chatInput && typeof chatInput.blur === 'function') {
         try { chatInput.blur(); } catch (_) {}
       }
@@ -970,7 +1386,6 @@
     }
 
     if (phase === 'thinking' || phase === 'generating') {
-      // Abort LLM request & TTS stream (like composer Stop), then immediately start listening again
       if (APP.chat && typeof APP.chat.abort === 'function') {
         APP.chat.abort(false, true);
       }
@@ -982,7 +1397,6 @@
     }
 
     if (phase === 'speaking') {
-      // Interrupt AI speech & immediately start listening
       if (APP.tts && typeof APP.tts.stop === 'function') {
         APP.tts.stop('hf_interrupt');
       }
@@ -1008,7 +1422,6 @@
     if (state.handsFree) return;
     if (state.micState !== 'idle' || state.micStarting) return;
 
-    // Close overlays/drawers cleanly
     if (APP.ui) {
       APP.ui.closePopover();
       APP.ui.setBottomPanel(null);
@@ -1021,7 +1434,6 @@
       try { document.activeElement.blur(); } catch (_) {}
     }
 
-    // Bless iOS <audio> and single long-lived VAD AudioContext synchronously inside user tap
     primeVadCtxSync();
     if (APP.tts && typeof APP.tts.unlockSync === 'function') {
       APP.tts.unlockSync(true);
@@ -1032,7 +1444,9 @@
     state.handsFree = true;
     pendingResumeMicOnForeground = false;
     pendingAutoSendTransition = false;
+    hudSubTextCache = '';
 
+    ensureHudCanvas();
     document.body.classList.add('hands-free-active');
     if (overlayEl) {
       overlayEl.classList.add('open');
@@ -1053,7 +1467,8 @@
       APP.ui.updateScrollBottomBtn();
     }
 
-    // If AI is already speaking or thinking when user enters Hands-Free, mirror that state; otherwise open mic!
+    startHudLoop();
+
     if (state.ttsPlayingMsgId && !state.ttsPaused && APP.tts && typeof APP.tts.isSpeakingRealAudio === 'function' && APP.tts.isSpeakingRealAudio()) {
       setPhase('speaking');
     } else if (state.generatingMsgId) {
@@ -1073,6 +1488,7 @@
     clearIdleTimer();
     stopVad(true);
     stopCountdownVisuals();
+    stopHudLoop();
     pendingResumeMicOnForeground = false;
     pendingAutoSendTransition = false;
 
@@ -1082,7 +1498,7 @@
     state.autoTts = savedAutoTts;
     phase = 'idle';
 
-    document.body.classList.remove('hands-free-active', 'hf-input-locked', 'mic-recording', 'mic-transcribing');
+    document.body.classList.remove('hands-free-active', 'hf-input-locked', 'hf-send-allowed', 'mic-recording', 'mic-transcribing');
     if (micCancelPillEl) micCancelPillEl.hidden = true;
     if (recDeckEl) recDeckEl.hidden = true;
     if (overlayEl) {
@@ -1104,7 +1520,6 @@
       APP.stt.cancel({ silent: true });
     }
 
-    // Restore composer input/buttons cleanly when mic is idle
     if (state.micState === 'idle') {
       if (chatInput) {
         chatInput.disabled = false;
@@ -1158,12 +1573,16 @@
     if (state.ttsPlayingMsgId && !state.ttsPaused) {
       if (APP.tts && typeof APP.tts.isSpeakingRealAudio === 'function' && APP.tts.isSpeakingRealAudio()) {
         if (phase !== 'speaking') setPhase('speaking');
+        else syncComposerLockForPhase();
         return;
       }
       if (state.generatingMsgId) {
         if (phase !== 'generating' && phase !== 'thinking') setPhase('thinking');
+        else syncComposerLockForPhase();
       } else if (phase !== 'generating') {
         setPhase('generating');
+      } else {
+        syncComposerLockForPhase();
       }
       return;
     }
@@ -1171,12 +1590,16 @@
     if (state.generatingMsgId) {
       if (phase !== 'thinking' && phase !== 'generating') {
         setPhase('thinking');
+      } else {
+        syncComposerLockForPhase();
       }
       return;
     }
 
     if (phase === 'thinking' || phase === 'generating' || phase === 'speaking') {
       setPhase('idle');
+    } else {
+      syncComposerLockForPhase();
     }
   }
 
@@ -1185,13 +1608,8 @@
     if (ev.mode === 'recording') {
       syncActiveRecordingState();
     } else if (ev.mode === 'transcribing') {
-      document.body.classList.remove('mic-recording', 'mic-transcribing');
-      if (micCancelPillEl) micCancelPillEl.hidden = true;
-      if (recDeckEl) recDeckEl.hidden = true;
-      if (ringBtnEl) {
-        ringBtnEl.disabled = false;
-        ringBtnEl.removeAttribute('aria-disabled');
-      }
+      if (phase !== 'transcribing') setPhase('transcribing');
+      else syncComposerLockForPhase();
     }
   });
 
@@ -1208,6 +1626,8 @@
     if (ev && ev.background) {
       pendingResumeMicOnForeground = true;
       setPhase('idle');
+    } else if (!ev || !ev.canceled) {
+      setPhase('transcribing');
     }
   });
 
@@ -1280,7 +1700,6 @@
   bus.on('tts:ended', () => {
     if (!state.handsFree) return;
     clearTimeout(postTtsRestartTimer);
-    // Short settle so chained Persona Handoff (staged TTS / Persona B generation) can claim the session first
     postTtsRestartTimer = setTimeout(() => {
       postTtsRestartTimer = null;
       if (!state.handsFree) return;
@@ -1303,8 +1722,24 @@
   });
 
   /* =========================================================================
-     DOM EVENTS: CIRCLE TAP, OUTSIDE-CIRCLE EXIT, CUSTOM KEY, VISIBILITY
+     DOM EVENTS: CIRCLE TAP, COMPOSER SEND INTERRUPT, OUTSIDE EXIT, KEYS, VISIBILITY
      ========================================================================= */
+  if (sendBtn) {
+    // Capture-phase hook: if user taps Send with typed text while AI is speaking in Hands-Free, stop TTS cleanly
+    sendBtn.addEventListener('click', () => {
+      if (!state.handsFree) return;
+      if (phase === 'speaking' && state.micState === 'idle' && state.ttsPlayingMsgId) {
+        const hasPayload = Boolean(
+          (chatInput && chatInput.value.trim()) ||
+          (state.pendingAttachments && state.pendingAttachments.length > 0)
+        );
+        if (hasPayload && APP.tts && typeof APP.tts.stop === 'function') {
+          APP.tts.stop('hf_interrupt');
+        }
+      }
+    }, true);
+  }
+
   if (ringBtnEl) {
     ringBtnEl.addEventListener('click', (e) => {
       e.stopPropagation();
@@ -1320,7 +1755,6 @@
         return;
       }
       e.stopPropagation();
-      // If user was editing chatInput in Tap to start, first outside tap dismisses keyboard instead of exiting Hands-Free
       if (phase === 'idle' && document.activeElement === chatInput && chatInput && typeof chatInput.blur === 'function') {
         try { chatInput.blur(); } catch (_) {}
         return;
