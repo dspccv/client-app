@@ -129,6 +129,7 @@
   let tier2FeedAnim = null;
   let lastFeedBottomPx = null;
   let lastPanelsBottomPx = null;
+  let lastHandsFreeBottomPx = null;
   let lastPanelsMaxHPx = null;
   let previewNormalBottomPx = null;
 
@@ -300,6 +301,10 @@
       if (APP.spinner && typeof APP.spinner.setBottomOffset === 'function') {
         APP.spinner.setBottomOffset(bottomOffsetPx);
       }
+    }
+    if (lastHandsFreeBottomPx !== bottomOffsetPx && APP.handsFree && typeof APP.handsFree.setBottomOffset === 'function') {
+      lastHandsFreeBottomPx = bottomOffsetPx;
+      APP.handsFree.setBottomOffset(bottomOffsetPx);
     }
     if (lastPanelsMaxHPx !== maxH) {
       lastPanelsMaxHPx = maxH;
@@ -814,7 +819,8 @@
     const shouldShow =
       distFromBottom > 70 &&
       !state.activeBottomPanel &&
-      !isAnyPickerOpen();
+      !isAnyPickerOpen() &&
+      !state.handsFree;
     if (shouldShow !== lastScrollBtnVisible) {
       lastScrollBtnVisible = shouldShow;
       scrollBottomBtn.classList.toggle('visible', shouldShow);
@@ -1007,6 +1013,9 @@
       APP.inspector.close();
     }
     if (nextPanel !== null) {
+      if (state.handsFree && APP.handsFree && typeof APP.handsFree.pause === 'function') {
+        APP.handsFree.pause({ silent: true });
+      }
       if (APP.drawer && APP.drawer.isOpen && APP.drawer.isOpen()) {
         APP.drawer.close();
       }
@@ -1426,6 +1435,9 @@
 
   function openPersonaPicker() {
     if (state.micState !== 'idle' || !APP.spinner || typeof APP.spinner.open !== 'function') return;
+    if (state.handsFree && APP.handsFree && typeof APP.handsFree.pause === 'function') {
+      APP.handsFree.pause({ silent: true });
+    }
     if (isVoicePresetContextMenuOpen()) closeVoicePresetContextMenu();
     if (state.openPopover) closePopover();
     if (state.activeBottomPanel) setBottomPanel(null);
@@ -1829,6 +1841,9 @@
 
   function openVoicePicker() {
     if (state.micState !== 'idle' || !APP.spinner || typeof APP.spinner.open !== 'function') return;
+    if (state.handsFree && APP.handsFree && typeof APP.handsFree.pause === 'function') {
+      APP.handsFree.pause({ silent: true });
+    }
     if (isVoicePresetContextMenuOpen()) closeVoicePresetContextMenu();
     if (state.openPopover) closePopover();
     if (state.activeBottomPanel) setBottomPanel(null);
@@ -2106,6 +2121,7 @@
   function isAnyOverlayBlockingMicSwipe() {
     if (document.documentElement.classList.contains('pin-locked')) return true;
     if (state.micState !== 'idle' || state.micStarting) return true;
+    if (state.handsFree) return true;
     if (state.activeBottomPanel || state.openPopover || isAnyPickerOpen()) return true;
     if (drawer && drawer.classList.contains('open')) return true;
     if (historyDrawerEl && historyDrawerEl.classList.contains('open')) return true;
@@ -2951,6 +2967,9 @@
     }
 
     if (type === 'model' || type === 'thinking' || type === 'info') {
+      if ((type === 'model' || type === 'thinking') && state.handsFree && APP.handsFree && typeof APP.handsFree.pause === 'function') {
+        APP.handsFree.pause({ silent: true });
+      }
       setBottomPanel(null);
     }
 
@@ -4301,6 +4320,8 @@
           } else {
             APP.drawer.close();
           }
+        } else if (state.handsFree && APP.handsFree && typeof APP.handsFree.exit === 'function') {
+          APP.handsFree.exit();
         }
       }
     }
@@ -6885,13 +6906,7 @@
     syncAudioDirtyBar();
     refreshVoicePickerIfOpen();
 
-    autoTtsBtn.classList.toggle('is-active', Boolean(state.autoTts));
-    autoTtsBtn.setAttribute('aria-pressed', String(Boolean(state.autoTts)));
-    const hfBtn = document.getElementById('handsFreeBtn');
-    if (hfBtn) {
-      hfBtn.classList.toggle('is-active', Boolean(state.handsFree));
-      hfBtn.setAttribute('aria-pressed', String(Boolean(state.handsFree)));
-    }
+    syncHandsFreeButtonsUI();
   }
 
   // Speed autosaves directly into active preset and does NOT trigger dirty state
@@ -9831,26 +9846,52 @@
     }
   }
 
+  const handsFreeBtnEl = dom.handsFreeBtn || document.getElementById('handsFreeBtn');
+
+  function syncHandsFreeButtonsUI() {
+    const hfOn = Boolean(state.handsFree);
+    const hfBtn = dom.handsFreeBtn || document.getElementById('handsFreeBtn');
+    if (autoTtsBtn) {
+      autoTtsBtn.classList.toggle('is-active', Boolean(state.autoTts));
+      autoTtsBtn.setAttribute('aria-pressed', String(Boolean(state.autoTts)));
+      autoTtsBtn.classList.toggle('is-hf-locked', hfOn);
+      if (state.micState === 'idle') {
+        autoTtsBtn.disabled = hfOn;
+        if (hfOn) autoTtsBtn.setAttribute('aria-disabled', 'true');
+        else autoTtsBtn.removeAttribute('aria-disabled');
+      }
+    }
+    if (hfBtn) {
+      hfBtn.classList.toggle('is-active', hfOn);
+      hfBtn.setAttribute('aria-pressed', String(hfOn));
+    }
+    updateScrollBottomBtn();
+  }
+
   autoTtsBtn.addEventListener('click', () => {
-    if (state.micState !== 'idle') return;
+    if (state.micState !== 'idle' || state.handsFree) return;
     state.autoTts = !state.autoTts;
-    autoTtsBtn.classList.toggle('is-active', state.autoTts);
-    autoTtsBtn.setAttribute('aria-pressed', String(state.autoTts));
+    syncHandsFreeButtonsUI();
     persistSettings();
   });
 
-  const handsFreeBtnEl = document.getElementById('handsFreeBtn');
   if (handsFreeBtnEl) {
     handsFreeBtnEl.addEventListener('click', () => {
-      if (state.micState !== 'idle') return;
-      state.handsFree = !state.handsFree;
-      handsFreeBtnEl.classList.toggle('is-active', state.handsFree);
-      handsFreeBtnEl.setAttribute('aria-pressed', String(state.handsFree));
+      if (state.micState !== 'idle' || state.micStarting) return;
+      if (APP.handsFree && typeof APP.handsFree.toggle === 'function') {
+        APP.handsFree.toggle();
+      } else {
+        state.handsFree = !state.handsFree;
+        syncHandsFreeButtonsUI();
+      }
     });
   }
 
   document.getElementById('attachBtn').addEventListener('click', () => {
     if (state.micState !== 'idle') return;
+    if (state.handsFree && APP.handsFree && typeof APP.handsFree.pause === 'function') {
+      APP.handsFree.pause({ silent: true });
+    }
     closePopover();
     setBottomPanel(null);
     if (APP.feed) APP.feed.openFilePicker();
@@ -9887,6 +9928,7 @@
     sendBtn.classList.toggle('ready', hasPayload);
     sendBtn.setAttribute('aria-label', 'Send');
     sendIconSvg.innerHTML = '<line x1="12" y1="19" x2="12" y2="5"></line><polyline points="6 11 12 5 18 11"></polyline>';
+    syncHandsFreeButtonsUI();
   }
 
   let composerEndJumpTimers = [];
@@ -10016,6 +10058,7 @@
   APP.ui = {
     syncHeader: syncHeaderUI,
     syncAudioPanel: syncAudioPanelUI,
+    syncHandsFreeButtons: syncHandsFreeButtonsUI,
     syncTtsSamplingDisabled: syncTtsSamplingSlidersDisabledState,
     syncPersona: syncPersonaUI,
     selectVoicePreset: selectVoicePresetByKey,
