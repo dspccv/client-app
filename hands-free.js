@@ -22,18 +22,16 @@
   const VAD_CAL_NORMAL_MS = 140;
   const VAD_CAL_POST_TTS_MS = 180;
   const POST_TTS_RESTART_DELAY_MS = 380;
-  const VAD_SPEECH_CONFIRM_MS = 180;
-  const VAD_RESUME_SPEECH_MS = 220;
+  const VAD_SPEECH_CONFIRM_MS = 140;
+  const VAD_RESUME_SPEECH_MS = 120;
   const VAD_SILENCE_BEFORE_COUNTDOWN_MS = 750;
-  const VAD_FLOOR_MIN_DB = -72;
+  const VAD_FLOOR_MIN_DB = -70;
   const VAD_FLOOR_MAX_DB = -36;
-  const VAD_SPEECH_MIN_DB = -47.5;
-  const VAD_CONTINUE_MIN_DB = -51.0;
-  const VAD_RESUME_MIN_DB = -46.0;
-  const VAD_VOICE_RATIO_MIN = 0.30;
-  const VAD_CONT_RATIO_MIN = 0.22;
-  const VAD_CREST_MAX_DB = 16.5;
-  const VAD_CONT_CREST_MAX_DB = 18.0;
+  const VAD_SPEECH_MIN_DB = -54.0;
+  const VAD_CONTINUE_MIN_DB = -57.0;
+  const VAD_RESUME_MIN_DB = -53.0;
+  const VAD_VOICE_RATIO_MIN = 0.18;
+  const VAD_CONT_RATIO_MIN = 0.12;
   const WAVE_BAR_COUNT = 28;
 
   // C^2-continuous runner spinner physics (zero midpoint/wrap hitch)
@@ -79,7 +77,6 @@
   let vadWarmupDbs = [];
   let vadNoiseFloorDb = -62;
   let vadFloorSeeded = false;
-  let vadSpeechLevelDb = null;
   let vadPreSpeechPeakDb = -120;
   let vadPreSpeechHighMs = 0;
   let vadSteadyMeanDb = -58;
@@ -666,23 +663,13 @@
 
   function getActiveCutoffDb() {
     if (phase === 'countdown') {
-      const base = Math.max(VAD_RESUME_MIN_DB, vadNoiseFloorDb + 12.0);
-      if (typeof vadSpeechLevelDb === 'number' && Number.isFinite(vadSpeechLevelDb)) {
-        const anchored = Math.min(vadNoiseFloorDb + 21.0, vadSpeechLevelDb - 15.0);
-        return Math.max(base, anchored);
-      }
-      return base;
+      return Math.max(VAD_RESUME_MIN_DB, vadNoiseFloorDb + 7.5);
     }
     if (vadHasDetectedSpeech) {
-      const base = Math.max(VAD_CONTINUE_MIN_DB, vadNoiseFloorDb + 8.0);
-      if (typeof vadSpeechLevelDb === 'number' && Number.isFinite(vadSpeechLevelDb)) {
-        const anchored = Math.min(vadNoiseFloorDb + 16.0, vadSpeechLevelDb - 18.0);
-        return Math.max(base, anchored);
-      }
-      return base;
+      return Math.max(VAD_CONTINUE_MIN_DB, vadNoiseFloorDb + 5.0);
     }
     const postTtsExtra = (vadIsPostTts && (Date.now() - vadStartedAt) < vadWarmupMs + 800) ? 2.0 : 0;
-    return Math.max(VAD_SPEECH_MIN_DB, vadNoiseFloorDb + 11.0 + postTtsExtra);
+    return Math.max(VAD_SPEECH_MIN_DB, vadNoiseFloorDb + 8.0 + postTtsExtra);
   }
 
   function drawRoundedRectPath(ctx, x, y, w, h, r) {
@@ -1324,12 +1311,12 @@
 
     for (let i = 0; i < len; i++) {
       const x0 = samples[i] - mean;
-      // Stage 1: 240 Hz Butterworth HPF (removes rumble/DC; preserves broadband + HF rustle for ratio comparison)
+      // Stage 1: 150 Hz Butterworth HPF (removes DC/rumble; preserves male fundamental + broadband for ratio comparison)
       const yHp = hp.b0 * x0 + hp.b1 * hx1 + hp.b2 * hx2 - hp.a1 * hy1 - hp.a2 * hy2;
       hx2 = hx1; hx1 = x0;
       hy2 = hy1; hy1 = yHp;
 
-      // Stage 2: 3000 Hz Butterworth LPF (isolates human vocal formants 240-3000 Hz; rejects cloth rustle/hiss/breath)
+      // Stage 2: 3400 Hz Butterworth LPF (telephony voice band 150-3400 Hz; attenuates 5-20 kHz cloth rustle/hiss)
       const yV = lp.b0 * yHp + lp.b1 * lx1 + lp.b2 * lx2 - lp.a1 * ly1 - lp.a2 * ly2;
       lx2 = lx1; lx1 = yHp;
       ly2 = ly1; ly1 = yV;
@@ -1385,8 +1372,8 @@
 
   function makeVoiceBandCoeffs(sampleRate) {
     return {
-      hp: makeButterworthHpCoeffs(240, sampleRate),
-      lp: makeButterworthLpCoeffs(3000, sampleRate)
+      hp: makeButterworthHpCoeffs(150, sampleRate),
+      lp: makeButterworthLpCoeffs(3400, sampleRate)
     };
   }
 
@@ -1443,7 +1430,6 @@
     vadWarmupDbs = [];
     vadNoiseFloorDb = -62;
     vadFloorSeeded = false;
-    vadSpeechLevelDb = null;
     vadPreSpeechPeakDb = -120;
     vadPreSpeechHighMs = 0;
     vadSteadyMeanDb = -62;
@@ -1507,7 +1493,7 @@
       }
       if (len === 0) return;
 
-      const { rms, hpPeak, voiceRatio, crestDb } = computeVoiceBandMetrics(vadFloatBuf, len, filterCoeffs);
+      const { rms, hpPeak, voiceRatio } = computeVoiceBandMetrics(vadFloatBuf, len, filterCoeffs);
       // Ignore hardware dropout / muted CoreAudio ramp-in buffers (< -86 dBFS broadband peak)
       if (hpPeak < 5e-5) {
         vadVisDb = vadVisDb * 0.72 + (-78) * 0.28;
@@ -1575,9 +1561,9 @@
       const snrDb = db - vadNoiseFloorDb;
       vadLiveSnrDb = snrDb;
 
-      // Spectral + crest gate: rejects cloth rustle, sighs/breaths (low voiceRatio) and sharp taps/clicks (high crestDb)
-      const isVoicedSpectral = voiceRatio >= VAD_VOICE_RATIO_MIN && crestDb <= VAD_CREST_MAX_DB;
-      const isContSpectral = voiceRatio >= VAD_CONT_RATIO_MIN && crestDb <= VAD_CONT_CREST_MAX_DB;
+      // Soft HF-hiss rejector: cloth rustle & airy sighs sit at voiceRatio ~0.01-0.06; real speech sits at 0.45-0.97
+      const isVoicedSpectral = voiceRatio >= VAD_VOICE_RATIO_MIN;
+      const isContSpectral = voiceRatio >= VAD_CONT_RATIO_MIN;
 
       const cutoffDb = getActiveCutoffDb();
       const isSpeechStartFrame = db >= cutoffDb && isVoicedSpectral;
@@ -1590,8 +1576,8 @@
       vadLiveVoiceActive = frameCrossedCutoff;
       pushWaveSample(vadVisDb, frameCrossedCutoff);
 
-      // Adapt noise floor slowly upward during non-speech silence (both listening & countdown)
-      if (((phase === 'listening' && !isContinueFrame) || (phase === 'countdown' && !isResumeFrame)) && db > vadNoiseFloorDb) {
+      // Adapt noise floor slowly upward ONLY during quiet non-speech listening (NEVER during countdown so user speech cannot lock itself out)
+      if (phase === 'listening' && !isContinueFrame && db > vadNoiseFloorDb && db < vadNoiseFloorDb + 6.0) {
         vadNoiseFloorDb = Math.min(VAD_FLOOR_MAX_DB, vadNoiseFloorDb * 0.985 + db * 0.015);
       }
 
@@ -1608,10 +1594,12 @@
 
       if (isContinueFrame) {
         vadAnyEnergyAccumMs += VAD_POLL_MS;
-        if (vadAnyEnergyAccumMs >= 120) vadHasAnyAudioEnergy = true;
+        if (vadAnyEnergyAccumMs >= 80) vadHasAnyAudioEnergy = true;
       } else {
-        vadAnyEnergyAccumMs = Math.max(0, vadAnyEnergyAccumMs - VAD_POLL_MS * 0.7);
+        vadAnyEnergyAccumMs = Math.max(0, vadAnyEnergyAccumMs - VAD_POLL_MS * 0.5);
       }
+
+      const strongBoost = snrDb >= 13.0 ? 1.35 : 1.0;
 
       if (phase === 'listening') {
         if (!vadHasDetectedSpeech) {
@@ -1623,35 +1611,27 @@
           const retroSpeechDrop =
             !vadIsPostTts &&
             !isContinueFrame &&
-            vadPreSpeechHighMs >= 160 &&
+            vadPreSpeechHighMs >= 120 &&
             vadPreSpeechPeakDb >= VAD_SPEECH_MIN_DB &&
-            (vadPreSpeechPeakDb - vadNoiseFloorDb) >= 12.0;
+            (vadPreSpeechPeakDb - vadNoiseFloorDb) >= 9.5;
 
-          const startBoost = snrDb >= 16.0 ? 1.25 : 1.0;
           if (isSpeechStartFrame) {
-            vadVoiceAccumMs += VAD_POLL_MS * startBoost;
+            vadVoiceAccumMs += VAD_POLL_MS * strongBoost;
             if (vadVoiceAccumMs >= VAD_SPEECH_CONFIRM_MS) {
               vadHasDetectedSpeech = true;
               vadSilenceAccumMs = 0;
-              vadSpeechLevelDb = Math.max(-45, Math.min(-16, db));
               resetIdleTimer();
             }
           } else if (retroSpeechDrop) {
             vadHasDetectedSpeech = true;
             vadSilenceAccumMs = VAD_POLL_MS;
-            vadSpeechLevelDb = Math.max(-45, Math.min(-16, vadPreSpeechPeakDb));
             resetIdleTimer();
           } else {
-            vadVoiceAccumMs = Math.max(0, vadVoiceAccumMs - VAD_POLL_MS * 0.85);
+            vadVoiceAccumMs = Math.max(0, vadVoiceAccumMs - VAD_POLL_MS * 0.55);
           }
         } else {
           if (isContinueFrame) {
             vadSilenceAccumMs = 0;
-            if (isVoicedSpectral) {
-              vadSpeechLevelDb = vadSpeechLevelDb === null
-                ? Math.max(-45, Math.min(-16, db))
-                : Math.max(-45, Math.min(-16, vadSpeechLevelDb * 0.88 + db * 0.12));
-            }
             resetIdleTimer();
           } else {
             vadSilenceAccumMs += VAD_POLL_MS;
@@ -1661,9 +1641,8 @@
           }
         }
       } else if (phase === 'countdown') {
-        const resumeBoost = snrDb >= 18.0 ? 1.15 : 1.0;
         if (isResumeFrame) {
-          vadResumeAccumMs += VAD_POLL_MS * resumeBoost;
+          vadResumeAccumMs += VAD_POLL_MS * strongBoost;
           if (vadResumeAccumMs >= VAD_RESUME_SPEECH_MS) {
             vadHasDetectedSpeech = true;
             vadSilenceAccumMs = 0;
@@ -1672,8 +1651,8 @@
             setPhase('listening');
           }
         } else {
-          // Fast decay so isolated rustles/shifts can never accumulate to reset the send timer
-          vadResumeAccumMs = Math.max(0, vadResumeAccumMs - VAD_POLL_MS * 1.25);
+          // Gentle decay bridges brief consonant dips inside a word while still rejecting isolated micro-rustles
+          vadResumeAccumMs = Math.max(0, vadResumeAccumMs - VAD_POLL_MS * 0.45);
         }
       }
     }, VAD_POLL_MS);
