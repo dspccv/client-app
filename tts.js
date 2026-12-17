@@ -14,7 +14,7 @@
   const {
     idbGet, idbGetAll, idbPut, idbDeleteMany,
     recordUsageEntry, captureRateLimitHeaders,
-    getTtsProfile, getTtsTagMode, parseTagPack, getTagPackSignature,
+    getTtsProfile, getTtsTagMode, ttsModelSupportsPrompt, parseTagPack, getTagPackSignature,
     clampDspMacroPercent, getActiveTtsSamplingParams, formatTtsSamplingKey, buildVoiceSnapshot,
     showToast, getActiveChat, normalizeTtsSpeechMode, getActiveSpeechMode,
     setAudioSessionType, setPreservesPitch,
@@ -53,44 +53,8 @@
   }
 
   const SILENT_WAV_URL = createSilentWavDataUrl(0.05, 8000);
-
-  // 8s sub-audible (-90.3 dBFS, 10 Hz +/-1 LSB) WAV Blob keeps iOS Safari background audio session & JS alive
-  // across chunk boundaries, STT transcription, and LLM streaming without ever dropping activeAudioCount to 0.
-  function createKeepaliveWavBlobUrl(durationSec = 8.0, sampleRate = 8000) {
-    const numSamples = Math.max(8000, Math.round(sampleRate * durationSec));
-    const dataSize = numSamples * 2;
-    const buf = new ArrayBuffer(44 + dataSize);
-    const v = new DataView(buf);
-    const writeStr = (off, s) => {
-      for (let i = 0; i < s.length; i++) v.setUint8(off + i, s.charCodeAt(i));
-    };
-    writeStr(0, 'RIFF');
-    v.setUint32(4, 36 + dataSize, true);
-    writeStr(8, 'WAVE');
-    writeStr(12, 'fmt ');
-    v.setUint32(16, 16, true);
-    v.setUint16(20, 1, true);
-    v.setUint16(22, 1, true);
-    v.setUint32(24, sampleRate, true);
-    v.setUint32(28, sampleRate * 2, true);
-    v.setUint16(32, 2, true);
-    v.setUint16(34, 16, true);
-    writeStr(36, 'data');
-    v.setUint32(40, dataSize, true);
-    const halfPeriod = Math.max(1, Math.round(sampleRate / 20));
-    for (let i = 0; i < numSamples; i++) {
-      const phase = i % (halfPeriod * 2);
-      const sample = phase === 0 ? 1 : (phase === halfPeriod ? -1 : 0);
-      v.setInt16(44 + i * 2, sample, true);
-    }
-    try {
-      return URL.createObjectURL(new Blob([buf], { type: 'audio/wav' }));
-    } catch (_) {
-      return createSilentWavDataUrl(0.4, 8000);
-    }
-  }
-
-  const SILENT_BRIDGE_WAV_URL = createKeepaliveWavBlobUrl(8.0, 8000);
+  // 0.4s silent WAV bridge keeps iOS Safari audio gesture unlock & background session alive during waits & chunk handoffs
+  const SILENT_BRIDGE_WAV_URL = createSilentWavDataUrl(0.4, 8000);
   // 'playback' keeps TTS alive when switching apps or locking screen on iOS Safari; idle/paused returns to 'ambient'
   const TTS_ACTIVE_AUDIO_SESSION = 'playback';
 
@@ -103,21 +67,8 @@
   ttsAudio.setAttribute('playsinline', '');
   ttsAudio.preload = 'auto';
 
-  // Dedicated secondary <audio> for continuous iOS background audio assertion (never swaps src between TTS chunks)
-  const bgKeepaliveAudio = new Audio();
-  bgKeepaliveAudio.playsInline = true;
-  bgKeepaliveAudio.setAttribute('playsinline', '');
-  bgKeepaliveAudio.preload = 'auto';
-  bgKeepaliveAudio.loop = true;
-  bgKeepaliveAudio.muted = false;
-  bgKeepaliveAudio.src = SILENT_BRIDGE_WAV_URL;
-
   let ignoreInternalPauseUntil = 0;
-  let ignoreBgPauseUntil = 0;
   let realAudioHasStartedPlaying = false;
-  let ttsAudioUnlockedByGesture = false;
-  let bgKeepaliveActive = false;
-  let bgAutoPrimeActive = false;
   let mediaSessionHandlersBound = false;
   let lastMediaSessionTitle = '';
   let silentPrimeSafetyTimer = null;
@@ -153,6 +104,9 @@
         mediaSessionHandlersBound = true;
         try {
           ms.setActionHandler('play', () => {
+            if (state.handsFree && APP.handsFree && typeof APP.handsFree.handleMediaAction === 'function') {
+              if (APP.handsFree.handleMediaAction('play')) return;
+            }
             if (state.ttsPlayingMsgId && state.ttsPaused) {
               resumeActivePlaybackIfCompatible();
             }
@@ -160,6 +114,9 @@
         } catch (_) {}
         try {
           ms.setActionHandler('pause', () => {
+            if (state.handsFree && APP.handsFree && typeof APP.handsFree.handleMediaAction === 'function') {
+              if (APP.handsFree.handleMediaAction('pause')) return;
+            }
             if (state.ttsPlayingMsgId && !state.ttsPaused) {
               pauseActivePlayback();
             }
@@ -167,8 +124,25 @@
         } catch (_) {}
         try {
           ms.setActionHandler('stop', () => {
+            if (state.handsFree && APP.handsFree && typeof APP.handsFree.handleMediaAction === 'function') {
+              if (APP.handsFree.handleMediaAction('stop')) return;
+            }
             if (state.ttsPlayingMsgId) {
               stopActivePlayback('media_session_stop');
+            }
+          });
+        } catch (_) {}
+        try {
+          ms.setActionHandler('nexttrack', () => {
+            if (state.handsFree && APP.handsFree && typeof APP.handsFree.handleMediaAction === 'function') {
+              APP.handsFree.handleMediaAction('nexttrack');
+            }
+          });
+        } catch (_) {}
+        try {
+          ms.setActionHandler('previoustrack', () => {
+            if (state.handsFree && APP.handsFree && typeof APP.handsFree.handleMediaAction === 'function') {
+              APP.handsFree.handleMediaAction('previoustrack');
             }
           });
         } catch (_) {}
@@ -211,7 +185,7 @@
 
   function getTtsEndToleranceSec() {
     const rate = Number.isFinite(ttsAudio.playbackRate) && ttsAudio.playbackRate > 0 ? ttsAudio.playbackRate : 1.0;
-    return Math.max(0.25, 0.28 * rate);
+    return Math.max(0.22, 0.22 * rate);
   }
 
   function isTtsAudioAtEnd() {
@@ -252,6 +226,14 @@
       }
       return;
     }
+    if (
+      state.handsFree &&
+      APP.handsFree &&
+      typeof APP.handsFree.onExternalAudioPause === 'function' &&
+      APP.handsFree.onExternalAudioPause()
+    ) {
+      return;
+    }
     pauseActivePlayback();
   });
 
@@ -277,109 +259,97 @@
   }
 
   let silentKeepaliveSessionId = 0;
+  let handsFreeBridgeActive = false;
 
-  function isAwaitingBackgroundAutoTts() {
-    if (!state.autoTts) return false;
-    const awaitingStt = Boolean(state.micState === 'transcribing' && state.autoSendAfterTranscribe);
-    const awaitingLlm = Boolean(state.generatingMsgId);
-    return Boolean(awaitingStt || awaitingLlm || bgAutoPrimeActive);
-  }
-
-  function markBgInternalPause(ms = 420) {
-    const now = typeof performance !== 'undefined' && performance.now ? performance.now() : Date.now();
-    ignoreBgPauseUntil = Math.max(ignoreBgPauseUntil, now + ms);
-  }
-
-  function startBgKeepalive(skipSessionChange = false) {
-    bgKeepaliveActive = true;
-    if (!skipSessionChange) {
-      setAudioSessionType(TTS_ACTIVE_AUDIO_SESSION);
-      syncMediaSession('playing', state.ttsPlayingMsgId);
-    }
-    try {
-      if (bgKeepaliveAudio.src !== SILENT_BRIDGE_WAV_URL) {
-        bgKeepaliveAudio.src = SILENT_BRIDGE_WAV_URL;
-      }
-      bgKeepaliveAudio.loop = true;
-      bgKeepaliveAudio.muted = false;
-      if (bgKeepaliveAudio.paused) {
-        const p = bgKeepaliveAudio.play();
-        if (p && typeof p.catch === 'function') p.catch(() => {});
-      }
-    } catch (_) {}
-  }
-
-  function stopBgKeepalive() {
-    bgKeepaliveActive = false;
-    bgAutoPrimeActive = false;
-    silentKeepaliveSessionId = 0;
-    clearSilentPrimeSafetyTimer();
-    markBgInternalPause(420);
-    try {
-      if (!bgKeepaliveAudio.paused) {
-        bgKeepaliveAudio.pause();
-      }
-    } catch (_) {}
-  }
-
-  bgKeepaliveAudio.addEventListener('pause', () => {
-    const now = typeof performance !== 'undefined' && performance.now ? performance.now() : Date.now();
-    if (now < ignoreBgPauseUntil || !bgKeepaliveActive) return;
-    if (state.micState !== 'idle' || state.micStarting) return;
-    if (state.ttsPlayingMsgId && !state.ttsPaused) {
-      // If real speech is actively playing on ttsAudio, let ttsAudio's own pause handler govern external interruptions
-      if (realAudioHasStartedPlaying && !ttsAudio.paused && ttsAudio.src && !isSilentAudioSrc(ttsAudio.src)) {
+  function setHandsFreeBridge(active) {
+    const next = Boolean(active);
+    handsFreeBridgeActive = next;
+    if (next) {
+      if (state.ttsPlayingMsgId || activeStreamSession || state.micState !== 'idle' || state.micStarting) {
         return;
       }
-      // Otherwise iOS externally interrupted our background session while waiting between chunks / for chunk 0
-      if (state.ttsCurrentChunk) {
-        pauseActivePlayback();
-      } else {
-        stopBgKeepalive();
+      clearSilentPrimeSafetyTimer();
+      cancelPendingAudioSessionTimer();
+      setAudioSessionType(TTS_ACTIVE_AUDIO_SESSION);
+      syncMediaSession('playing', null);
+      if (ttsAudio.src === SILENT_BRIDGE_WAV_URL && ttsAudio.loop) {
+        if (ttsAudio.paused) {
+          try {
+            const p = ttsAudio.play();
+            if (p && typeof p.catch === 'function') p.catch(() => {});
+          } catch (_) {}
+        }
+        return;
       }
-    } else if (bgAutoPrimeActive) {
-      stopBgKeepalive();
+      try {
+        ttsAudio.onended = null;
+        ttsAudio.onerror = null;
+        ttsAudio.onloadedmetadata = null;
+        ttsAudio.onplaying = null;
+        markInternalAudioTransition(420);
+        ttsAudio.loop = true;
+        ttsAudio.src = SILENT_BRIDGE_WAV_URL;
+        applyAudioRateSafely(ttsAudio, 1.0);
+        const p = ttsAudio.play();
+        if (p && typeof p.catch === 'function') p.catch(() => {});
+      } catch (_) {}
+      return;
     }
-  });
+
+    if (!state.ttsPlayingMsgId && !activeStreamSession) {
+      if (ttsAudio.src === SILENT_BRIDGE_WAV_URL || state.ttsActiveBlobUrl) {
+        detachAndUnloadTtsAudio();
+      }
+      releaseAudioSessionToIdle();
+    }
+  }
 
   function startSilentKeepalive(sessionId) {
     if (!sessionId || state.ttsSessionId !== sessionId || state.ttsPaused) return;
+    handsFreeBridgeActive = false;
     clearSilentPrimeSafetyTimer();
+    setAudioSessionType(TTS_ACTIVE_AUDIO_SESSION);
+    syncMediaSession('playing', state.ttsPlayingMsgId);
+    if (ttsAudio.src === SILENT_BRIDGE_WAV_URL && ttsAudio.loop) {
+      silentKeepaliveSessionId = sessionId;
+      if (ttsAudio.paused) {
+        try {
+          const p = ttsAudio.play();
+          if (p && typeof p.catch === 'function') p.catch(() => {});
+        } catch (_) {}
+      }
+      return;
+    }
     silentKeepaliveSessionId = sessionId;
-    startBgKeepalive(false);
+    try {
+      ttsAudio.onended = null;
+      ttsAudio.onerror = null;
+      ttsAudio.onloadedmetadata = null;
+      ttsAudio.onplaying = null;
+      markInternalAudioTransition(420);
+      ttsAudio.loop = true;
+      ttsAudio.src = SILENT_BRIDGE_WAV_URL;
+      applyAudioRateSafely(ttsAudio, 1.0);
+      const p = ttsAudio.play();
+      if (p && typeof p.catch === 'function') p.catch(() => {});
+    } catch (_) {}
   }
 
   function stopSilentKeepalive(shouldPause = false) {
     silentKeepaliveSessionId = 0;
     clearSilentPrimeSafetyTimer();
-    if (shouldPause) {
-      stopBgKeepalive();
-    }
-  }
-
-  function ensureKeepaliveRunning() {
-    if (state.ttsPaused) return;
-    const shouldRun = Boolean(
-      (state.ttsPlayingMsgId && !state.ttsPaused) ||
-      isAwaitingBackgroundAutoTts()
-    );
-    if (!shouldRun) return;
-    cancelPendingAudioSessionTimer();
-    startBgKeepalive(false);
-    if (!state.ttsPlayingMsgId) {
-      scheduleSilentPrimeSafetyCheck(4000);
-    }
-  }
-
-  function clearBgPrime() {
-    bgAutoPrimeActive = false;
-    if (!state.ttsPlayingMsgId && !activeStreamSession) {
-      stopBgKeepalive();
+    try {
+      ttsAudio.loop = false;
+      ttsAudio.removeAttribute('loop');
+    } catch (_) {}
+    if (shouldPause && ttsAudio.src === SILENT_BRIDGE_WAV_URL) {
+      pauseTtsAudioInternally();
     }
   }
 
   function detachAndUnloadTtsAudio() {
-    stopBgKeepalive();
+    silentKeepaliveSessionId = 0;
+    clearSilentPrimeSafetyTimer();
     try {
       ttsAudio.loop = false;
       ttsAudio.removeAttribute('loop');
@@ -398,39 +368,37 @@
     revokeActiveTtsBlobUrl(0);
   }
 
+  function isHandsFreeMicLive() {
+    if (!APP.handsFree) return false;
+    if (typeof APP.handsFree.hasActiveStreams === 'function' && APP.handsFree.hasActiveStreams()) {
+      return true;
+    }
+    if (state.handsFree && typeof APP.handsFree.getPhase === 'function') {
+      const p = APP.handsFree.getPhase();
+      if (p === 'starting' || p === 'listening' || p === 'countdown') return true;
+    }
+    return false;
+  }
+
   function releaseAudioSessionToIdle() {
     cancelPendingAudioSessionTimer();
     closeDecodeAudioContext();
     if (!state.ttsPlayingMsgId) {
       syncMediaSession('none');
     }
-    if (state.micState === 'idle' && !state.micStarting) {
+    if (state.micState === 'idle' && !state.micStarting && !isHandsFreeMicLive()) {
       setAudioSessionType('ambient');
     }
   }
 
-  function releaseIdleAudioOnLifecycle(opts = null) {
-    const isBackground = Boolean(
-      (opts && opts.background) ||
-      (typeof document !== 'undefined' && document.visibilityState === 'hidden')
-    );
+  function releaseIdleAudioOnLifecycle() {
+    if (state.micState !== 'idle' || state.micStarting) return;
 
-    if (state.micState !== 'idle' || state.micStarting) {
-      // Never kill background Auto-TTS keepalive while STT transcription is completing in background
-      if (isBackground && isAwaitingBackgroundAutoTts() && !state.mediaStream && !(APP.stt && APP.stt.hasActiveStreams && APP.stt.hasActiveStreams())) {
-        startBgKeepalive(false);
-      }
-      return;
-    }
+    const isHidden = typeof document !== 'undefined' && document.visibilityState === 'hidden';
 
     if (state.ttsPlayingMsgId && !state.ttsPaused) {
       // Never disturb active TTS when switching away from the app so iOS keeps background audio alive
-      if (isBackground) {
-        if (!bgKeepaliveActive || bgKeepaliveAudio.paused) {
-          startBgKeepalive(false);
-        }
-        return;
-      }
+      if (isHidden) return;
 
       // Returning to foreground: recover missed EOF or reflect genuine external pause
       if (
@@ -452,14 +420,8 @@
       return;
     }
 
-    // Preserve keepalive bridge while STT auto-send / LLM generation is pending Auto-TTS
-    if (isAwaitingBackgroundAutoTts()) {
-      if (isBackground) startBgKeepalive(false);
-      return;
-    }
-
     if (state.ttsPlayingMsgId && state.ttsPaused) {
-      if (ttsAudio.src || bgKeepaliveActive) {
+      if (ttsAudio.src) {
         if (Number.isFinite(ttsAudio.currentTime) && ttsAudio.currentTime > 0) {
           state.ttsPausedTime = ttsAudio.currentTime;
         }
@@ -473,38 +435,63 @@
       return;
     }
 
-    if (ttsAudio.src || state.ttsActiveBlobUrl || bgKeepaliveActive || !bgKeepaliveAudio.paused) {
+    if (handsFreeBridgeActive && !isHidden) {
+      return;
+    }
+    handsFreeBridgeActive = false;
+    if (ttsAudio.src || state.ttsActiveBlobUrl) {
       detachAndUnloadTtsAudio();
     }
     releaseAudioSessionToIdle();
   }
 
-  function scheduleSilentPrimeSafetyCheck(delayMs = 4000) {
+  function scheduleSilentPrimeSafetyCheck(delayMs = 3000) {
     clearSilentPrimeSafetyTimer();
     silentPrimeSafetyTimer = setTimeout(() => {
       silentPrimeSafetyTimer = null;
-      if (state.ttsPlayingMsgId || activeStreamSession) {
+      if (state.ttsPlayingMsgId || activeStreamSession || ttsAudio.src !== SILENT_BRIDGE_WAV_URL) {
         return;
       }
+      // Keep blessed silent bridge alive throughout record-to-send STT transcription, Hands-Free standby, or pending LLM start
+      const autoTtsOn = Boolean(state.autoTts || state.handsFree);
       const awaitingSttAutoSend = Boolean(
         state.micState === 'transcribing' &&
         state.autoSendAfterTranscribe &&
-        state.autoTts
+        autoTtsOn
       );
-      const awaitingLlmStream = Boolean(state.generatingMsgId && state.autoTts);
-      if (awaitingSttAutoSend || awaitingLlmStream) {
-        scheduleSilentPrimeSafetyCheck(4000);
+      const awaitingLlmStream = Boolean(state.generatingMsgId && autoTtsOn);
+      if (handsFreeBridgeActive || awaitingSttAutoSend || awaitingLlmStream || isHandsFreeMicLive()) {
+        scheduleSilentPrimeSafetyCheck(3000);
         return;
       }
-      bgAutoPrimeActive = false;
       detachAndUnloadTtsAudio();
       releaseAudioSessionToIdle();
     }, delayMs);
   }
 
   // Must be called synchronously inside a user tap handler on iOS Safari
-  function unlockAudioSyncInUserGesture(forceSilentPrime = false) {
+  function unlockAudioSyncInUserGesture(forceSilentPrime = false, opts = null) {
     clearSilentPrimeSafetyTimer();
+    if (opts && opts.blessOnly) {
+      if (!state.ttsPlayingMsgId && !activeStreamSession) {
+        try {
+          ttsAudio.onended = null;
+          ttsAudio.onerror = null;
+          ttsAudio.onloadedmetadata = null;
+          ttsAudio.onplaying = null;
+          silentKeepaliveSessionId = 0;
+          markInternalAudioTransition(420);
+          ttsAudio.loop = false;
+          ttsAudio.removeAttribute('loop');
+          ttsAudio.src = SILENT_WAV_URL;
+          applyAudioRateSafely(ttsAudio, 1.0);
+          const p = ttsAudio.play();
+          if (p && typeof p.catch === 'function') p.catch(() => {});
+        } catch (_) {}
+      }
+      return;
+    }
+
     if (state.micState === 'idle' && !state.micStarting && ((APP.stt && APP.stt.hasActiveStreams()) || state.mediaStream)) {
       if (APP.stt) APP.stt.releaseStreams(false);
     }
@@ -513,6 +500,7 @@
       state.micState !== 'idle' ||
       state.micStarting ||
       state.mediaStream ||
+      isHandsFreeMicLive() ||
       (APP.stt && typeof APP.stt.hasActiveStreams === 'function' && APP.stt.hasActiveStreams())
     );
     if (!micStillLive) {
@@ -521,42 +509,35 @@
     }
 
     if (forceSilentPrime || !state.ttsPlayingMsgId) {
-      if (forceSilentPrime && state.autoTts && !state.ttsPlayingMsgId) {
-        bgAutoPrimeActive = true;
+      // Avoid switching audioSession to 'playback' while hardware mic tracks are still closing (keeps orange mic dot release clean)
+      if (!micStillLive) {
+        setAudioSessionType(TTS_ACTIVE_AUDIO_SESSION);
       }
-
-      // Bless & start dedicated background keepalive audio synchronously inside user gesture
-      // (skip switching audioSession to 'playback' while hardware mic tracks are still tearing down)
-      startBgKeepalive(micStillLive);
-
-      // Also bless primary ttsAudio once inside user gesture without disrupting active real speech
-      const isHidden = typeof document !== 'undefined' && document.visibilityState === 'hidden';
-      const ttsIsIdle = !state.ttsPlayingMsgId || state.ttsPaused || !ttsAudio.src || isSilentAudioSrc(ttsAudio.src);
-      if (ttsIsIdle && (!ttsAudioUnlockedByGesture || !isHidden)) {
-        try {
-          ttsAudio.onended = null;
-          ttsAudio.onerror = null;
-          ttsAudio.onloadedmetadata = null;
-          ttsAudio.onplaying = null;
-          markInternalAudioTransition(320);
-          ttsAudio.loop = false;
-          try { ttsAudio.removeAttribute('loop'); } catch (_) {}
-          ttsAudio.src = SILENT_WAV_URL;
-          applyAudioRateSafely(ttsAudio, 1.0);
-          const p = ttsAudio.play();
-          if (p && typeof p.then === 'function') {
-            p.then(() => {
-              ttsAudioUnlockedByGesture = true;
-            }).catch(() => {});
-          } else {
-            ttsAudioUnlockedByGesture = true;
-          }
-        } catch (_) {}
+      // Reuse already-active looping silent bridge without reloading src when called back-to-back or right after STT
+      if (ttsAudio.src === SILENT_BRIDGE_WAV_URL && ttsAudio.loop) {
+        if (ttsAudio.paused) {
+          try {
+            const p = ttsAudio.play();
+            if (p && typeof p.catch === 'function') p.catch(() => {});
+          } catch (_) {}
+        }
+        scheduleSilentPrimeSafetyCheck(3000);
+        return;
       }
-
-      if (!state.ttsPlayingMsgId) {
-        scheduleSilentPrimeSafetyCheck(4000);
-      }
+      try {
+        ttsAudio.onended = null;
+        ttsAudio.onerror = null;
+        ttsAudio.onloadedmetadata = null;
+        ttsAudio.onplaying = null;
+        silentKeepaliveSessionId = 0;
+        markInternalAudioTransition(420);
+        ttsAudio.loop = true;
+        ttsAudio.src = SILENT_BRIDGE_WAV_URL;
+        applyAudioRateSafely(ttsAudio, 1.0);
+        const p = ttsAudio.play();
+        if (p && typeof p.catch === 'function') p.catch(() => {});
+        scheduleSilentPrimeSafetyCheck(3000);
+      } catch (_) {}
     }
   }
 
@@ -1032,54 +1013,22 @@
     return wavBuf;
   }
 
-  function raceWithTimeout(promise, ms) {
-    return new Promise((resolve, reject) => {
-      let done = false;
-      const tid = setTimeout(() => {
-        if (done) return;
-        done = true;
-        reject(new Error('Audio processing timeout'));
-      }, ms);
-      Promise.resolve(promise).then(
-        (val) => {
-          if (done) return;
-          done = true;
-          clearTimeout(tid);
-          resolve(val);
-        },
-        (err) => {
-          if (done) return;
-          done = true;
-          clearTimeout(tid);
-          reject(err);
-        }
-      );
-    });
-  }
-
   // Decode compressed audio at native 44.1 kHz via OfflineAudioContext (zero live AudioContext, zero 12 kHz low-pass cutoff)
   async function decodeAudioBufferOffline(rawArrayBuf, targetRate = NATIVE_MP3_DECODE_RATE) {
-    const isHidden = typeof document !== 'undefined' && document.visibilityState === 'hidden';
     const OAC = window.OfflineAudioContext || window.webkitOfflineAudioContext;
     if (OAC) {
       try {
         const decCtx = new OAC(1, 128, targetRate);
-        const decoded = await raceWithTimeout(
-          decCtx.decodeAudioData(rawArrayBuf.slice(0)),
-          isHidden ? 2200 : 8000
-        );
+        const decoded = await decCtx.decodeAudioData(rawArrayBuf.slice(0));
         if (decoded && decoded.length > 0) return decoded;
       } catch (_) {}
     }
-
-    // Never open a live AudioContext while backgrounded on iOS (it suspends and can disrupt AVAudioSession)
-    if (isHidden) return null;
 
     for (let attempt = 0; attempt < 2; attempt++) {
       const ctx = getDecodeAudioContext();
       if (!ctx) return null;
       try {
-        return await raceWithTimeout(ctx.decodeAudioData(rawArrayBuf.slice(0)), 6000);
+        return await ctx.decodeAudioData(rawArrayBuf.slice(0));
       } catch (_) {
         // retry once on fresh context
       } finally {
@@ -1769,8 +1718,7 @@
         }
 
         src.start(0);
-        const isHiddenRender = typeof document !== 'undefined' && document.visibilityState === 'hidden';
-        const rendered = await raceWithTimeout(ctx.startRendering(), isHiddenRender ? 2500 : 12000);
+        const rendered = await ctx.startRendering();
         if (rendered && rendered.length > 0) {
           if (useStereo && rendered.numberOfChannels >= 2) {
             renderedChannels = [
@@ -2027,6 +1975,12 @@
     }
 
     if (mode === 'eleven') {
+      if (parsedPack && parsedPack.fishOverrideActive) {
+        if (isSafeOpenEnglishTag(clean)) {
+          return `[${clean}]`;
+        }
+        return '';
+      }
       const exact = resolveCustomExact(lower);
       if (exact) return `[${exact}]`;
       if (isStrict) return '';
@@ -2063,11 +2017,14 @@
     if (mode === 'none') return stripWhitelistedTtsTags(text, false);
 
     const srcDraft = (draftOverride && typeof draftOverride === 'object') ? draftOverride : state.voiceDraft;
+    if (srcDraft && srcDraft.tagPackEnabled === false) {
+      return stripWhitelistedTtsTags(text, false);
+    }
     const parsedPack = parseTagPack(srcDraft && srcDraft.tagPack);
-    if (mode === 'gemini') {
+    if (ttsModelSupportsPrompt(ttsId)) {
       if (!parsedPack.hasVoiceDirection && !parsedPack.hasTtsSystemPrompt) return stripWhitelistedTtsTags(text, false);
-    } else if (mode === 'fish' && parsedPack.fishOverrideActive) {
-      // Use prompted tagging active: compile free-form tags even if DTTS Tagging / ARC stages are off
+    } else if (parsedPack.fishOverrideEnabled) {
+      if (!parsedPack.hasFishOverride) return stripWhitelistedTtsTags(text, false);
     } else if (!parsedPack.hasAnyActiveStage) {
       return stripWhitelistedTtsTags(text, false);
     }
@@ -2332,7 +2289,7 @@
     return {
       isFish,
       supportsBracketTags,
-      parsedPack: (rawParsed && !(mode === 'fish' && rawParsed.fishOverrideActive)) ? rawParsed : null,
+      parsedPack: (rawParsed && !rawParsed.fishOverrideActive) ? rawParsed : null,
       prevDeliveryCluster: '',
       prevEndedSentence: true
     };
@@ -3407,16 +3364,17 @@
     const tagMode = getTtsTagMode(ttsId);
     const tpActive = isVoiceTagPackActive(ttsId, snap);
     const parsedTp = parseTagPack(snap.tagPack);
-    const geminiUseRawSysPrompt = Boolean(tagMode === 'gemini' && snap.tagPackEnabled !== false);
+    const isPromptedTts = ttsModelSupportsPrompt(ttsId);
+    const geminiUseRawSysPrompt = Boolean(isPromptedTts && snap.tagPackEnabled !== false);
     const geminiTtsSysPrompt = geminiUseRawSysPrompt ? parsedTp.ttsSystemPrompt : '';
-    const geminiSysPromptKey = tagMode === 'gemini'
+    const geminiSysPromptKey = isPromptedTts
       ? (geminiUseRawSysPrompt
         ? (geminiTtsSysPrompt ? `tsp=${hashShortString(geminiTtsSysPrompt)}` : 'tsp=empty')
         : 'tsp=off')
       : '';
     const tpSig = tpActive
-      ? (tagMode === 'gemini'
-        ? `gemini:${geminiSysPromptKey}`
+      ? (isPromptedTts
+        ? `${tagMode}:${geminiSysPromptKey}`
         : `${tagMode}:${getTagPackSignature(snap.tagPack)}`)
       : '';
     const tagPackKey = tpActive ? `1:${tpSig.length}:${hashShortString(tpSig)}` : '0';
@@ -3460,8 +3418,10 @@
     const oldOnError = activeChunkOnError || ttsAudio.onerror;
     const nextUrl = URL.createObjectURL(blob);
 
+    stopSilentKeepalive(false);
     cancelPendingAudioSessionTimer();
-    startBgKeepalive(false);
+    setAudioSessionType(TTS_ACTIVE_AUDIO_SESSION);
+    syncMediaSession('playing', state.ttsPlayingMsgId);
     state.ttsRepatching = true;
     ttsAudio.loop = false;
     try { ttsAudio.removeAttribute('loop'); } catch (_) {}
@@ -3590,8 +3550,11 @@
       return true;
     }
 
-    startBgKeepalive(false);
+    handsFreeBridgeActive = false;
+    setAudioSessionType(TTS_ACTIVE_AUDIO_SESSION);
+    syncMediaSession('playing', state.ttsPlayingMsgId);
     applyLiveSpeedToPlayingAudio();
+    bus.emit('tts:started', { msgId: state.ttsPlayingMsgId });
     const p = ttsAudio.play();
     if (p && typeof p.catch === 'function') {
       p.catch(() => {
@@ -3640,6 +3603,8 @@
       const notifyStarted = () => {
         if (startedNotified || state.ttsSessionId !== sessionId) return;
         startedNotified = true;
+        handsFreeBridgeActive = false;
+        bus.emit('tts:started', { msgId: state.ttsPlayingMsgId });
         if (typeof onPlaybackStarted === 'function') {
           try { onPlaybackStarted(); } catch (_) {}
         }
@@ -3705,8 +3670,10 @@
         return;
       }
 
+      stopSilentKeepalive(false);
       cancelPendingAudioSessionTimer();
-      startBgKeepalive(false);
+      setAudioSessionType(TTS_ACTIVE_AUDIO_SESSION);
+      syncMediaSession('playing', state.ttsPlayingMsgId);
       const blobUrl = URL.createObjectURL(blob);
 
       const enforceRate = () => {
@@ -3796,8 +3763,7 @@
       revokeActiveTtsBlobUrl(800);
       state.ttsActiveBlobUrl = blobUrl;
 
-      const isHiddenPlay = typeof document !== 'undefined' && document.visibilityState === 'hidden';
-      const retryDelays = isHiddenPlay ? [80, 220, 500, 950] : [80, 200, 420];
+      const retryDelays = [80, 200, 420];
       let retryIdx = 0;
       const attemptPlay = () => {
         if (settled || state.ttsSessionId !== sessionId) return;
@@ -3806,8 +3772,6 @@
           playPromise
             .then(() => {
               if (settled || state.ttsSessionId !== sessionId) return;
-              ttsAudioUnlockedByGesture = true;
-              bgAutoPrimeActive = false;
               if (!ttsAudio.paused && !isSilentAudioSrc(ttsAudio.src)) {
                 realAudioHasStartedPlaying = true;
               }
@@ -3823,7 +3787,7 @@
                 const waitMs = retryDelays[retryIdx++];
                 setTimeout(() => {
                   if (!settled && state.ttsSessionId === sessionId && !state.ttsPaused && ttsAudio.src === blobUrl) {
-                    startBgKeepalive(false);
+                    setAudioSessionType(TTS_ACTIVE_AUDIO_SESSION);
                     attemptPlay();
                   }
                 }, waitMs);
@@ -4574,7 +4538,9 @@
       }
     } catch (err) {
       if (state.ttsSessionId !== sessionId || session.aborted || (err && err.name === 'AbortError')) return;
-      showToast(err && err.message ? err.message : 'TTS playback error');
+      const errMsg = err && err.message ? err.message : 'TTS playback error';
+      showToast(errMsg);
+      bus.emit('tts:error', { msgId, error: errMsg });
     } finally {
       if (state.ttsSessionId === sessionId) {
         if (activeStreamSession === session) {
@@ -5024,7 +4990,9 @@
       completedNaturally = true;
     } catch (err) {
       if (state.ttsSessionId !== sessionId || (err && err.name === 'AbortError')) return;
-      showToast(err && err.message ? err.message : 'TTS playback error');
+      const errMsg = err && err.message ? err.message : 'TTS playback error';
+      showToast(errMsg);
+      bus.emit('tts:error', { msgId, error: errMsg });
     } finally {
       if (state.ttsSessionId === sessionId) {
         activeChunkOnEnded = null;
@@ -5376,7 +5344,7 @@
 
   bus.on('mic:starting', () => stopActivePlayback('mic_start'));
   bus.on('ai:done', (info) => {
-    if (!info || !info.msgId || !state.autoTts || state.micState !== 'idle') return;
+    if (!info || !info.msgId || !(state.autoTts || state.handsFree) || state.micState !== 'idle') return;
     if (info.skipAutoTts) return;
     if (handledStreamMsgIds.has(info.msgId)) return;
     if (activeStreamSession && activeStreamSession.msgId === info.msgId) return;
@@ -5771,8 +5739,7 @@
     hasStaged: hasStagedFor,
     releaseIdleAudio: releaseIdleAudioOnLifecycle,
     unlockSync: unlockAudioSyncInUserGesture,
-    ensureKeepalive: ensureKeepaliveRunning,
-    clearBgPrime,
+    setHandsFreeBridge,
     applyLiveSpeed: applyLiveSpeedToPlayingAudio,
     repatchPitch: repatchPlayingChunkWithCurrentPitch,
     seekPercent: seekActiveTtsToPercent,
