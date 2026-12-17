@@ -1132,6 +1132,178 @@
     return html;
   }
 
+  function normalizeVendorSvgSig(svgHtml) {
+    if (!svgHtml || typeof svgHtml !== 'string') return '';
+    return svgHtml
+      .replace(/<title[\s\S]*?<\/title>/gi, '')
+      .replace(/\s(?:id|aria-label|title|data-[a-z0-9_-]+)="[^"]*"/gi, '')
+      .replace(/url\(#[^)]*\)/gi, 'url(#)')
+      .replace(/(?:xlink:)?href="#[^"]*"/gi, 'href="#"')
+      .replace(/\s+/g, ' ')
+      .trim();
+  }
+
+  function buildPersonaDropdownMetaHtml(p) {
+    if (!p || typeof p !== 'object') return '';
+    const explicitModelId = getPersonaLockedModelId(p);
+    const linkedEntry = (typeof p.linkedVoice === 'string' && p.linkedVoice.trim())
+      ? findVoicePresetEntry(p.linkedVoice.trim())
+      : null;
+
+    const icons = [];
+    let llmVendorKey = '';
+    let llmSig = '';
+
+    if (explicitModelId) {
+      llmVendorKey = core.getLlmVendorKey ? core.getLlmVendorKey(explicitModelId) : '';
+      const llmSvg = getLlmVendorIcon(explicitModelId);
+      if (llmSvg) {
+        llmSig = normalizeVendorSvgSig(llmSvg);
+        icons.push(llmSvg);
+      }
+    }
+
+    if (linkedEntry && linkedEntry.preset) {
+      const vp = linkedEntry.preset;
+      const effectiveTtsId = inferPresetTtsId(vp, state.ttsId);
+      const ttsVendorKey = core.getTtsVendorKey ? core.getTtsVendorKey(effectiveTtsId) : '';
+      const ttsSvg = getTtsVendorIcon(effectiveTtsId);
+      if (ttsSvg) {
+        const ttsSig = normalizeVendorSvgSig(ttsSvg);
+        const sameVendor = Boolean(
+          (llmVendorKey && ttsVendorKey && llmVendorKey === ttsVendorKey) ||
+          (llmSig && ttsSig && llmSig === ttsSig)
+        );
+        if (!sameVendor) {
+          icons.push(ttsSvg);
+        }
+      }
+    }
+
+    if (icons.length === 0) return '';
+    return icons
+      .map((svg) => `<span class="mdd-persona-vendor-ico" aria-hidden="true">${svg}</span>`)
+      .join('');
+  }
+
+  function getVoiceLinkedPersonaNames(voiceKey) {
+    const linked = getPersonasLinkedToVoice(voiceKey);
+    if (!linked || linked.length === 0) return [];
+    return linked.map((entry) => getPersonaDisplayName(entry.index)).filter(Boolean);
+  }
+
+  function buildVoiceDropdownLinkedPlaceholderHtml(voiceKey) {
+    const names = getVoiceLinkedPersonaNames(voiceKey);
+    if (names.length === 0) return '';
+    const pillsHtml = names
+      .map((n) => `<span class="mdd-link-pill">${escapeHtml(n)}</span>`)
+      .join('');
+    return `<span class="mdd-linked-group" data-voice-linked-key="${escapeHtml(voiceKey)}"><span class="mdd-link-ico" aria-hidden="true">${ICONS.linkChain}</span>${pillsHtml}</span>`;
+  }
+
+  function fitVoiceDropdownLinkedGroups() {
+    if (!popoverMenu) return;
+    const groups = popoverMenu.querySelectorAll('.mdd-linked-group[data-voice-linked-key]');
+    if (!groups || groups.length === 0) return;
+
+    const ctx = measureCtx || document.createElement('canvas').getContext('2d');
+    const baseCs = window.getComputedStyle(popoverMenu);
+    const fontFamily = (baseCs && baseCs.fontFamily) || '"Google Sans", "Inter", -apple-system, BlinkMacSystemFont, sans-serif';
+    const measurePillText = (str) => {
+      if (!ctx) return str.length * 6.6;
+      ctx.font = `450 11.5px ${fontFamily}`;
+      return ctx.measureText(str).width;
+    };
+
+    const LINK_ICO_W = 12;
+    const GROUP_GAP = 4;
+    const PILL_PAD_X = 16; // 7px left + 7px right + 2px safety
+
+    groups.forEach((groupEl) => {
+      const voiceKey = groupEl.dataset.voiceLinkedKey;
+      const names = getVoiceLinkedPersonaNames(voiceKey);
+      if (names.length === 0) {
+        groupEl.innerHTML = '';
+        return;
+      }
+
+      const nameRowEl = groupEl.closest('.mdd-opt-name-row');
+      const voiceNameEl = nameRowEl ? nameRowEl.querySelector('.mdd-opt-voice-name') : null;
+      if (!nameRowEl || !voiceNameEl) return;
+
+      voiceNameEl.style.maxWidth = '';
+      const rowAvailW = nameRowEl.clientWidth;
+      if (rowAvailW <= 24) return;
+
+      const nameCs = window.getComputedStyle(voiceNameEl);
+      let voiceNameW = voiceNameEl.scrollWidth || voiceNameEl.offsetWidth || 0;
+      if (ctx) {
+        ctx.font = `${nameCs.fontWeight || '400'} ${nameCs.fontSize || '15px'} ${nameCs.fontFamily || fontFamily}`;
+        voiceNameW = Math.ceil(ctx.measureText(voiceNameEl.textContent || '').width) + 2;
+      }
+
+      const rowGap = 7;
+      const minGroupW = 104;
+      const maxVoiceW = Math.max(58, rowAvailW - rowGap - minGroupW);
+      if (voiceNameW > maxVoiceW) {
+        voiceNameEl.style.maxWidth = `${Math.floor(maxVoiceW)}px`;
+        voiceNameW = maxVoiceW;
+      }
+
+      const availForGroup = Math.max(0, Math.floor(rowAvailW - voiceNameW - rowGap));
+      const availForPills = Math.max(0, availForGroup - LINK_ICO_W - GROUP_GAP);
+      const n = names.length;
+      const pillWidths = names.map((nm) => Math.ceil(measurePillText(nm)) + PILL_PAD_X);
+      const moreWidth = (rem) => Math.ceil(measurePillText(`and ${rem} more`)) + GROUP_GAP + 3;
+      const icoHtml = `<span class="mdd-link-ico" aria-hidden="true">${ICONS.linkChain}</span>`;
+
+      let totalAll = 0;
+      for (let i = 0; i < n; i++) {
+        totalAll += pillWidths[i] + (i > 0 ? GROUP_GAP : 0);
+      }
+
+      if (totalAll <= availForPills) {
+        groupEl.innerHTML = icoHtml + names
+          .map((nm) => `<span class="mdd-link-pill">${escapeHtml(nm)}</span>`)
+          .join('');
+        return;
+      }
+
+      let fitCount = 0;
+      for (let k = n - 1; k >= 1; k--) {
+        let sumW = 0;
+        for (let i = 0; i < k; i++) {
+          sumW += pillWidths[i] + (i > 0 ? GROUP_GAP : 0);
+        }
+        const rem = n - k;
+        if (sumW + moreWidth(rem) <= availForPills) {
+          fitCount = k;
+          break;
+        }
+      }
+
+      if (fitCount >= 1) {
+        const rem = n - fitCount;
+        const pillsHtml = names.slice(0, fitCount)
+          .map((nm) => `<span class="mdd-link-pill">${escapeHtml(nm)}</span>`)
+          .join('');
+        groupEl.innerHTML = `${icoHtml}${pillsHtml}<span class="mdd-link-more">and ${rem} more</span>`;
+        return;
+      }
+
+      // Even the 1st persona pill is wider than the remaining row: clamp ONLY to remaining width minus "and N more" (if n > 1)
+      const rem = n - 1;
+      const reservedMore = rem > 0 ? moreWidth(rem) : 0;
+      const maxFirstPillW = Math.floor(availForPills - reservedMore);
+      if (maxFirstPillW >= 28) {
+        const moreHtml = rem > 0 ? `<span class="mdd-link-more">and ${rem} more</span>` : '';
+        groupEl.innerHTML = `${icoHtml}<span class="mdd-link-pill is-clamped" style="max-width:${maxFirstPillW}px">${escapeHtml(names[0])}</span>${moreHtml}`;
+      } else {
+        groupEl.innerHTML = `${icoHtml}<span class="mdd-link-more">${n}</span>`;
+      }
+    });
+  }
+
   function buildPersonaPickerSubHtml(p) {
     if (!p || typeof p !== 'object') return '';
     const parts = [];
@@ -2812,21 +2984,29 @@
         const p = state.voicePresets[key];
         const label = (p && p.name && p.name.trim()) ? p.name.trim() : key;
         const effTtsId = inferPresetTtsId(p, state.ttsId);
-        const linkInfo = buildVoiceLinkedBadgeText(key);
-        const badgeHtml = linkInfo ? `<span class="mdd-link-badge">${escapeHtml(linkInfo.text)}</span>` : '';
+        const linkedHtml = buildVoiceDropdownLinkedPlaceholderHtml(key);
         const sel = state.activeVoicePreset === key ? 'selected' : '';
         html += `
           <button class="model-opt ${sel}" data-select-voice-preset="${escapeHtml(key)}">
             <span class="mdd-opt-lead">
               <span class="mdd-vendor-ico" aria-hidden="true">${getTtsVendorIcon(effTtsId)}</span>
-              <span class="mdd-opt-label">${escapeHtml(label)}${badgeHtml}</span>
+              <span class="mdd-opt-name-row">
+                <span class="mdd-opt-voice-name">${escapeHtml(label)}</span>
+                ${linkedHtml}
+              </span>
             </span>
             ${ICONS.mddCheck}
           </button>`;
       });
       html += '</div>';
       popoverMenu.innerHTML = html;
-      positionPopover(anchorEl, { align: 'center', dropUp: false, autoFlip: true, matchWidth: true });
+      const rowEl = anchorEl.closest && anchorEl.closest('.audio-preset-row');
+      const popW = rowEl ? Math.round(rowEl.getBoundingClientRect().width) : null;
+      positionPopover(anchorEl, { align: 'center', dropUp: false, autoFlip: true, matchWidth: !popW, fixedWidth: popW });
+      fitVoiceDropdownLinkedGroups();
+      requestAnimationFrame(() => {
+        if (state.openPopover === 'voicePreset') fitVoiceDropdownLinkedGroups();
+      });
 
       popoverMenu.querySelectorAll('[data-select-voice-preset]').forEach((btn) => {
         btn.addEventListener('click', () => {
@@ -2843,16 +3023,20 @@
       let html = '<div class="mdd-list">';
       list.forEach((p, idx) => {
         const label = getPersonaDisplayName(idx);
+        const metaHtml = buildPersonaDropdownMetaHtml(p);
         const sel = state.activePersonaIndex === idx ? 'selected' : '';
         html += `
           <button class="model-opt ${sel}" data-select-persona-idx="${idx}">
-            <span>${escapeHtml(label)}</span>
+            <span class="mdd-opt-label">${escapeHtml(label)}</span>
+            ${metaHtml ? `<span class="mdd-persona-meta" aria-hidden="true">${metaHtml}</span>` : ''}
             ${ICONS.mddCheck}
           </button>`;
       });
       html += '</div>';
       popoverMenu.innerHTML = html;
-      positionPopover(anchorEl, { align: 'center', dropUp: false, autoFlip: true, matchWidth: true });
+      const rowEl = anchorEl.closest && anchorEl.closest('.audio-preset-row');
+      const popW = rowEl ? Math.round(rowEl.getBoundingClientRect().width) : null;
+      positionPopover(anchorEl, { align: 'center', dropUp: false, autoFlip: true, matchWidth: !popW, fixedWidth: popW });
 
       popoverMenu.querySelectorAll('[data-select-persona-idx]').forEach((btn) => {
         btn.addEventListener('click', () => {
@@ -3136,18 +3320,26 @@
         const vp = state.voicePresets[key];
         const vpId = (vp && typeof vp.id === 'string' && vp.id.trim()) ? vp.id.trim() : key;
         const label = getPresetDisplayName(key);
-        const linkInfo = buildVoiceLinkedBadgeText(key);
-        const badgeHtml = linkInfo ? `<span class="mdd-link-badge">${escapeHtml(linkInfo.text)}</span>` : '';
+        const linkedHtml = buildVoiceDropdownLinkedPlaceholderHtml(key);
         const sel = curLinkedKey === key ? 'selected' : '';
         html += `
           <button class="model-opt ${sel}" data-select-persona-link-voice="${escapeHtml(vpId)}">
-            <span>${escapeHtml(label)}${badgeHtml}</span>
+            <span class="mdd-opt-name-row">
+              <span class="mdd-opt-voice-name">${escapeHtml(label)}</span>
+              ${linkedHtml}
+            </span>
             ${ICONS.mddCheck}
           </button>`;
       });
       html += '</div>';
       popoverMenu.innerHTML = html;
-      positionPopover(anchorEl, { align: 'right', dropUp: false, autoFlip: true, matchWidth: true });
+      const shellW = appShell ? Math.round(appShell.getBoundingClientRect().width) : 390;
+      const plvW = Math.min(316, Math.max(Math.round(anchorEl.getBoundingClientRect().width), Math.min(276, shellW - 32)));
+      positionPopover(anchorEl, { align: 'right', dropUp: false, autoFlip: true, fixedWidth: plvW });
+      fitVoiceDropdownLinkedGroups();
+      requestAnimationFrame(() => {
+        if (state.openPopover === 'personaLinkVoice') fitVoiceDropdownLinkedGroups();
+      });
 
       popoverMenu.querySelectorAll('[data-select-persona-link-voice]').forEach((btn) => {
         btn.addEventListener('click', () => {
