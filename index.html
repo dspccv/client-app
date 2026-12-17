@@ -11197,52 +11197,63 @@
       background-color: var(--save-fg);
     }
 
-    /* Buttons adopt collapsed dock Persona/Voice Liquid Glass material (#1b1b23 + 135deg rim) */
-    #audioPanel.slide-panel .audio-preset-actions-row {
-      display: grid;
-      grid-template-columns: repeat(6, 1fr);
-      gap: 7px;
+    /* Unified preset selector row: [ dropdown pill ] + [ circular ••• button ] */
+    #audioPanel.slide-panel .audio-preset-row,
+    #personaPanel.slide-panel .audio-preset-row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
       width: 100%;
-      margin-top: 2px;
     }
 
-    #audioPanel.slide-panel .audio-preset-act-btn {
-      height: 38px;
-      min-height: 38px;
+    #audioPanel.slide-panel .audio-preset-row > .audio-preset-btn,
+    #personaPanel.slide-panel .audio-preset-row > .audio-preset-btn {
+      flex: 1 1 auto;
+      min-width: 0;
+      width: auto;
+    }
+
+    #audioPanel.slide-panel .audio-preset-more-btn,
+    #personaPanel.slide-panel .audio-preset-more-btn {
+      width: var(--voice-ctrl-h, 46px);
+      height: var(--voice-ctrl-h, 46px);
+      min-width: var(--voice-ctrl-h, 46px);
+      min-height: var(--voice-ctrl-h, 46px);
+      flex: 0 0 var(--voice-ctrl-h, 46px);
       padding: 0;
-      border-radius: var(--radius-pill);
+      border-radius: 50%;
+      background-color: #1c1c21;
+      color: rgba(236, 239, 246, 0.92);
       display: inline-flex;
       align-items: center;
       justify-content: center;
+      transition: background-color 0.14s ease, color 0.14s ease, transform 0.1s ease, opacity 0.14s ease;
     }
 
-    #audioPanel.slide-panel .audio-preset-act-btn svg {
-      width: 17px;
-      height: 17px;
+    #audioPanel.slide-panel .audio-preset-more-btn:active:not(:disabled),
+    #personaPanel.slide-panel .audio-preset-more-btn:active:not(:disabled),
+    #audioPanel.slide-panel .audio-preset-more-btn.ctx-active,
+    #personaPanel.slide-panel .audio-preset-more-btn.ctx-active {
+      background-color: #28282f;
+      color: #ffffff;
+      transform: scale(0.94);
+    }
+
+    #audioPanel.slide-panel .audio-preset-more-btn:disabled,
+    #personaPanel.slide-panel .audio-preset-more-btn:disabled {
+      opacity: 0.36;
+      pointer-events: none;
+    }
+
+    #audioPanel.slide-panel .audio-preset-more-btn svg,
+    #personaPanel.slide-panel .audio-preset-more-btn svg {
+      width: 19px;
+      height: 19px;
       flex-shrink: 0;
-      stroke: currentColor;
-      fill: none;
-      stroke-width: 1.85;
-      stroke-linecap: round;
-      stroke-linejoin: round;
       pointer-events: none;
     }
 
-    #audioPanel.slide-panel .audio-preset-act-btn.is-danger {
-      color: rgba(240, 93, 98, 0.9);
-    }
-
-    #audioPanel.slide-panel .audio-preset-act-btn.is-danger:active:not(:disabled) {
-      background-color: rgba(240, 93, 98, 0.16);
-      color: #ff7b80;
-    }
-
-    #audioPanel.slide-panel .audio-preset-act-btn:disabled {
-      opacity: 0.34;
-      pointer-events: none;
-    }
-
-    #audioPanel.slide-panel .audio-preset-act-btn,
+    /* Buttons adopt collapsed dock Persona/Voice Liquid Glass material (#1b1b23 + 135deg rim) */
     #audioPanel.slide-panel .dsp-preset-btn,
     #audioPanel.slide-panel .audio-file-btn,
     #audioPanel.slide-panel .audio-script-icon-btn,
@@ -11258,7 +11269,6 @@
       transition: background-color 0.14s ease, color 0.14s ease, box-shadow 0.14s ease, transform 0.1s ease, opacity 0.14s ease;
     }
 
-    #audioPanel.slide-panel .audio-preset-act-btn::before,
     #audioPanel.slide-panel .dsp-preset-btn::before,
     #audioPanel.slide-panel .audio-file-btn::before,
     #audioPanel.slide-panel .audio-script-icon-btn::before,
@@ -11339,7 +11349,6 @@
       border-radius: 50%;
     }
 
-    #audioPanel.slide-panel .audio-preset-act-btn:active:not(:disabled),
     #audioPanel.slide-panel .dsp-preset-btn:active:not(:disabled),
     #audioPanel.slide-panel .audio-file-btn:active:not(:disabled),
     #audioPanel.slide-panel .audio-script-icon-btn:active:not(:disabled),
@@ -11850,28 +11859,13 @@
           <!-- User Presets -->
           <section class="audio-section" id="audioUserPresetsSection">
             <div class="section-label">User Presets</div>
-            <button class="audio-preset-btn" id="voicePresetSelectBtn" type="button" data-popover="voicePreset" aria-haspopup="listbox">
-              <span id="voicePresetSelectLabel">Voice 1</span>
-              <svg class="chev" viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9"></polyline></svg>
-            </button>
-            <div class="audio-preset-actions-row" id="voicePresetActionsRow" role="toolbar" aria-label="Voice preset actions">
-              <button class="audio-preset-act-btn" id="voicePresetNewBtn" type="button" title="New preset" aria-label="New preset">
-                <svg viewBox="0 0 24 24" aria-hidden="true"><line x1="12" y1="5" x2="12" y2="19"></line><line x1="5" y1="12" x2="19" y2="12"></line></svg>
+            <div class="audio-preset-row">
+              <button class="audio-preset-btn" id="voicePresetSelectBtn" type="button" data-popover="voicePreset" aria-haspopup="listbox">
+                <span id="voicePresetSelectLabel">Voice 1</span>
+                <svg class="chev" viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9"></polyline></svg>
               </button>
-              <button class="audio-preset-act-btn" id="voicePresetRenameBtn" type="button" title="Rename preset" aria-label="Rename preset">
-                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20h9"></path><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4 12.5-12.5z"></path></svg>
-              </button>
-              <button class="audio-preset-act-btn" id="voicePresetDuplicateBtn" type="button" title="Duplicate preset" aria-label="Duplicate preset">
-                <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="8" width="13" height="13" rx="2.5"></rect><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path><line x1="14.5" y1="11.5" x2="14.5" y2="17.5"></line><line x1="11.5" y1="14.5" x2="17.5" y2="14.5"></line></svg>
-              </button>
-              <button class="audio-preset-act-btn is-danger" id="voicePresetDeleteBtn" type="button" title="Delete preset" aria-label="Delete preset">
-                <svg viewBox="0 0 24 24" aria-hidden="true"><polyline points="3 6 5 6 21 6"></polyline><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"></path><path d="M10 11v6"></path><path d="M14 11v6"></path><path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"></path></svg>
-              </button>
-              <button class="audio-preset-act-btn" id="voicePresetCopyBtn" type="button" title="Copy settings" aria-label="Copy settings">
-                <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2.5"></rect><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path></svg>
-              </button>
-              <button class="audio-preset-act-btn" id="voicePresetPasteBtn" type="button" title="Paste settings" aria-label="Paste settings">
-                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"></path><rect x="8" y="2" width="8" height="4" rx="1" ry="1"></rect></svg>
+              <button class="audio-preset-more-btn" id="voicePresetMoreBtn" type="button" aria-haspopup="menu" aria-label="Voice preset actions" title="Preset actions">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="1.75" fill="currentColor"></circle><circle cx="12" cy="12" r="1.75" fill="currentColor"></circle><circle cx="19" cy="12" r="1.75" fill="currentColor"></circle></svg>
               </button>
             </div>
           </section>
@@ -12373,21 +12367,16 @@
         </div>
 
         <div class="audio-panel-scroll" id="personaPanelScroll">
-          <!-- Persona selector + Card Import / Export -->
+          <!-- Persona selector -->
           <section class="audio-section" id="personaSelectorSection">
             <div class="section-label">Persona selector</div>
-            <button class="audio-preset-btn" id="personaSelectBtn" type="button" data-popover="personaPreset" aria-haspopup="listbox">
-              <span id="personaSelectLabel">Persona 1</span>
-              <svg class="chev" viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9"></polyline></svg>
-            </button>
-            <div class="persona-card-actions">
-              <button class="persona-action-btn" id="personaCardImportBtn" type="button">
-                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg>
-                <span>Import Card / Doc</span>
+            <div class="audio-preset-row">
+              <button class="audio-preset-btn" id="personaSelectBtn" type="button" data-popover="personaPreset" aria-haspopup="listbox">
+                <span id="personaSelectLabel">Persona 1</span>
+                <svg class="chev" viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9"></polyline></svg>
               </button>
-              <button class="persona-action-btn" id="personaCardExportBtn" type="button">
-                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8"></path><polyline points="16 6 12 2 8 6"></polyline><line x1="12" y1="2" x2="12" y2="15"></line></svg>
-                <span>Export Card</span>
+              <button class="audio-preset-more-btn" id="personaMoreBtn" type="button" aria-haspopup="menu" aria-label="Persona actions" title="Persona actions">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="1.75" fill="currentColor"></circle><circle cx="12" cy="12" r="1.75" fill="currentColor"></circle><circle cx="19" cy="12" r="1.75" fill="currentColor"></circle></svg>
               </button>
             </div>
             <input type="file" id="personaCardFileInput" accept=".png,.jpg,.jpeg,.webp,.heic,.heif,.json,.txt,.md,image/*,application/json,text/plain,text/markdown" hidden>
@@ -12481,14 +12470,11 @@
                       </div>
                     </div>
 
-                    <!-- Sub-Accordion: Card Bridge (Lore Source -> Dynamic Lore + Scenario / Greetings / Tail / User) -->
+                    <!-- Sub-Accordion: Character Card Bridge (Lore Source -> Dynamic Lore + Scenario / Greetings / Tail / User) -->
                     <div class="audio-accordion is-sub" id="personaKnowledgeAccordion">
                       <button class="audio-accordion-trigger" id="personaKnowledgeAccordionBtn" type="button" aria-expanded="false" aria-controls="personaKnowledgeCollapse">
-                        <span id="personaKnowledgeTriggerLabel">Card Bridge</span>
-                        <span class="accordion-trigger-right">
-                          <span class="accordion-balance-val" id="personaLoreCountBadge">0</span>
-                          <svg class="chev" viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9"></polyline></svg>
-                        </span>
+                        <span id="personaKnowledgeTriggerLabel">Character Card Bridge</span>
+                        <svg class="chev" viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9"></polyline></svg>
                       </button>
                       <div class="audio-accordion-collapse" id="personaKnowledgeCollapse">
                         <div class="audio-accordion-inner">
