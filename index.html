@@ -2693,7 +2693,7 @@
       transition: width 0.24s ease-out;
     }
 
-    /* Layer 2: Active playback progress clipped cleanly to .t2-scrub-bar pill bounds (tone-matched to #1b1b23, mid over Layer 1) */
+    /* Layer 2: Active playback progress clipped cleanly to .t2-scrub-bar pill bounds (tone-matched to #1b1b23, lifted alpha/tone) */
     .t2-scrub-fill {
       position: absolute;
       top: 0;
@@ -2702,7 +2702,7 @@
       z-index: 1;
       width: var(--scrub-progress);
       border-radius: 0;
-      background-color: rgba(128, 125, 146, 0.06);
+      background-color: rgba(148, 146, 176, 0.085);
       pointer-events: none;
       transition: width 0.18s linear;
     }
