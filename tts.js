@@ -1921,10 +1921,11 @@
       }
       const rms = count > 0 ? Math.sqrt(sumSq / count) : 0;
       const db = 20 * Math.log10(Math.max(rms, 1e-5));
-      const raw = Math.max(0, Math.min(1, (db + 46) / 37));
-      const shaped = Math.pow(raw, 0.85);
-      // Light 1-pole temporal smoothing baked in (fast attack, gentle release)
-      const alpha = shaped > prev ? 0.72 : 0.42;
+      // Wide 44 dB perceptual range (-46..-2 dBFS) with convex expansion so studio-leveled speech (-26..-8 dBFS) shows rich low/mid/high gradation
+      const raw = Math.max(0, Math.min(1, (db + 46) / 44));
+      const shaped = Math.pow(raw, 1.65);
+      // Natural VU-style 1-pole smoothing (fast attack, musical release)
+      const alpha = shaped > prev ? 0.78 : 0.48;
       prev = prev + (shaped - prev) * alpha;
       env[b] = prev;
     }
