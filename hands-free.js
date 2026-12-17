@@ -29,14 +29,11 @@
   const VAD_RESUME_MIN_DB = -59;
   const WAVE_BAR_COUNT = 28;
 
-  // Exact physics constants from .thinking-ring-spinner in index.html (r=8.5, C=53.407)
-  const SPINNER_ROT_PERIOD = 1.15;
-  const SPINNER_SLIDE_PERIOD = 1.55;
-  const SPINNER_C = 2 * Math.PI * 8.5;
-  const SPINNER_ARC_MIN = 9 / SPINNER_C;
-  const SPINNER_ARC_MAX = 29 / SPINNER_C;
-  const SPINNER_MID_OFFSET = 14 / SPINNER_C;
-  const SPINNER_END_OFFSET = 53.4 / SPINNER_C;
+  // C^2-continuous runner spinner physics (matches chat thinking spinner rhythm with zero midpoint/wrap hitch)
+  const RUNNER_CYCLE_SEC = 1.48;
+  const RUNNER_STEP_RAD = Math.PI * 1.45;
+  const RUNNER_BASE_OMEGA = Math.PI * 0.92;
+  const RUNNER_MIN_ARC = 0.48;
 
   const DEFAULT_AI_NEON = Object.freeze({
     r: 92,
@@ -100,7 +97,7 @@
   let neonColorReqId = 0;
   let currentAiNeon = DEFAULT_AI_NEON;
 
-  // Retina Canvas HUD & continuous fluid ring transition state (zero abrupt color snaps)
+  // Retina Canvas HUD & continuous fluid ring transition state (zero blur, zero full-screen scrim, zero abrupt snaps)
   let hudCanvas = null;
   let hudCtx = null;
   let hudRafId = null;
@@ -110,10 +107,12 @@
 
   const ringAnim = {
     whiteAlpha: 0,    // 0 = unified slate track, 1 = glowing white
-    whiteSpan: 1,     // 0..1 angular coverage of the white arc (wipes away right-to-left / CCW)
-    runnerAlpha: 0,   // 0..1 visibility of the thinking-physics runner arc
-    runnerTime: 0,    // continuous clock for runner arc (starts cleanly at 12 o'clock when runner emerges)
-    aiAlpha: 0        // 0..1 neon AI color bloom during speaking
+    whiteSpan: 1,     // 0..1 angular coverage of the white arc (wipes away CCW)
+    runnerAlpha: 0,   // 0..1 visibility of the smooth runner arc
+    runnerTime: 0,    // continuous clock for runner arc
+    aiAlpha: 0,       // 0..1 neon AI color bloom during speaking
+    aiPulse: 0,       // 0..1 smoothed real-time TTS audio amplitude
+    userPulse: 0      // 0..1 smoothed real-time mic voice amplitude
   };
 
   function resetRingAnimForEnter() {
@@ -122,13 +121,15 @@
     ringAnim.runnerAlpha = 0;
     ringAnim.runnerTime = 0;
     ringAnim.aiAlpha = 0;
+    ringAnim.aiPulse = 0;
+    ringAnim.userPulse = 0;
     hudLastFrameMs = 0;
   }
 
   /* =========================================================================
      SELF-CONTAINED HUD STYLES & RETINA CANVAS SETUP
-     Moves backdrop-filter blur onto ::before (z-index: 0) and isolates canvas
-     on its own GPU layer (z-index: 2) so iOS WebKit never blurs the HUD/wave.
+     Zero backdrop-filter blur and zero outer scrim: outside the ring is
+     completely untouched; only the interior of the circle is softly darkened.
      ========================================================================= */
   function injectDynamicHudStyles() {
     let style = document.getElementById('hfDynamicHudStyles');
@@ -142,17 +143,11 @@
         background: transparent !important;
         backdrop-filter: none !important;
         -webkit-backdrop-filter: none !important;
-        isolation: isolate !important;
       }
-      #handsFreeOverlay::before {
-        content: "";
-        position: absolute;
-        inset: 0;
-        z-index: 0;
-        background: rgba(5, 5, 9, 0.78);
-        backdrop-filter: blur(8px);
-        -webkit-backdrop-filter: blur(8px);
-        pointer-events: none;
+      #handsFreeOverlay::before,
+      #handsFreeOverlay::after {
+        display: none !important;
+        content: none !important;
       }
       #handsFreeOverlay > :not(#handsFreeRingBtn),
       #handsFreeOverlay #handsFreeRingBtn > :not(#hfRingCanvas) {
@@ -164,7 +159,6 @@
       #handsFreeOverlay #handsFreeRingBtn {
         position: relative !important;
         z-index: 2 !important;
-        isolation: isolate !important;
         display: flex !important;
         align-items: center !important;
         justify-content: center !important;
@@ -185,10 +179,10 @@
       }
       #handsFreeOverlay #hfRingCanvas {
         position: absolute;
-        left: -28px;
-        top: -28px;
-        width: calc(100% + 56px);
-        height: calc(100% + 56px);
+        left: -30px;
+        top: -30px;
+        width: calc(100% + 60px);
+        height: calc(100% + 60px);
         pointer-events: none;
         display: block !important;
         z-index: 2 !important;
@@ -232,6 +226,11 @@
   function easeInOutCubic(x) {
     const t = Math.max(0, Math.min(1, x));
     return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
+  }
+
+  function smootherstep(edge0, edge1, x) {
+    const t = Math.max(0, Math.min(1, (x - edge0) / (edge1 - edge0)));
+    return t * t * t * (t * (t * 6 - 15) + 10);
   }
 
   function approach(cur, target, maxStep) {
@@ -288,10 +287,25 @@
     const btnSize = Math.round(ringBtnEl.clientWidth || 240);
     if (btnSize < 40) return;
 
-    const dt = hudLastFrameMs > 0 ? Math.min(0.06, Math.max(0.001, (nowMs - hudLastFrameMs) * 0.001)) : 0.016;
+    const dt = hudLastFrameMs > 0 ? Math.min(0.05, Math.max(0.001, (nowMs - hudLastFrameMs) * 0.001)) : 0.016;
     hudLastFrameMs = nowMs;
 
-    const bleed = 28;
+    // 60fps direct audio-start detector: the very frame chunk 0 begins audible playback,
+    // switch immediately out of Thinking/Generating into Speaking (drops status text & starts blue pulse).
+    if (
+      (phase === 'thinking' || phase === 'generating') &&
+      state.ttsPlayingMsgId &&
+      !state.ttsPaused &&
+      APP.tts &&
+      typeof APP.tts.isSpeakingRealAudio === 'function' &&
+      APP.tts.isSpeakingRealAudio()
+    ) {
+      pendingAutoSendTransition = false;
+      syncPersonaTheme();
+      setPhase('speaking');
+    }
+
+    const bleed = 30;
     const cssSize = btnSize + bleed * 2;
     const dpr = Math.min(3, window.devicePixelRatio || 1);
 
@@ -324,35 +338,29 @@
     }
 
     // ---------------------------------------------------------------------
-    // 0. FLUID CONTINUOUS RING TRANSITION ENGINE (ZERO ABRUPT COLOR JUMPS)
+    // 0. FLUID CONTINUOUS RING TRANSITIONS + REAL-TIME VOICE & TTS AMPLITUDE
     // ---------------------------------------------------------------------
     const wantsSpinner = isSpinnerPhase(phase);
-    const wantsWhite = phase === 'starting' || phase === 'listening' || phase === 'countdown';
     const wantsAi = phase === 'speaking';
 
     if (phase === 'starting') {
-      // Smoothly ignite from the unified base ring color into bright white (no sudden flash!)
       ringAnim.whiteSpan = approach(ringAnim.whiteSpan, 1, dt * 3.8);
       ringAnim.whiteAlpha = approach(ringAnim.whiteAlpha, 0.72, dt * 1.9);
       ringAnim.runnerAlpha = approach(ringAnim.runnerAlpha, 0, dt * 4.2);
       ringAnim.aiAlpha = approach(ringAnim.aiAlpha, 0, dt * 3.4);
     } else if (phase === 'listening') {
-      // Full glowing white; if returning from countdown, white arc smoothly refills back to 360 deg
       ringAnim.whiteSpan = approach(ringAnim.whiteSpan, 1, dt * 4.2);
       ringAnim.whiteAlpha = approach(ringAnim.whiteAlpha, 1, dt * 2.5);
       ringAnim.runnerAlpha = approach(ringAnim.runnerAlpha, 0, dt * 4.5);
       ringAnim.aiAlpha = approach(ringAnim.aiAlpha, 0, dt * 3.8);
     } else if (phase === 'countdown') {
-      // White arc retracts smoothly counter-clockwise, revealing the unified base ring beneath
       ringAnim.whiteSpan = Math.max(0, Math.min(1, 1 - countdownFrac));
       ringAnim.whiteAlpha = approach(ringAnim.whiteAlpha, 1, dt * 4.0);
       ringAnim.runnerAlpha = approach(ringAnim.runnerAlpha, 0, dt * 5.0);
       ringAnim.aiAlpha = approach(ringAnim.aiAlpha, 0, dt * 4.0);
     } else if (wantsSpinner) {
-      // First wipe away any remaining white arc cleanly (directional sweep ~0.34s),
-      // then let the runner smoothly emerge right behind the retreating edge!
       if (ringAnim.whiteAlpha > 0.01 && ringAnim.whiteSpan > 0.002) {
-        ringAnim.whiteSpan = approach(ringAnim.whiteSpan, 0, dt * 2.95);
+        ringAnim.whiteSpan = approach(ringAnim.whiteSpan, 0, dt * 3.0);
         if (ringAnim.whiteSpan <= 0.002) {
           ringAnim.whiteAlpha = 0;
         }
@@ -363,7 +371,7 @@
 
       if (ringAnim.whiteSpan <= 0.28) {
         if (ringAnim.runnerAlpha <= 0.005) {
-          ringAnim.runnerTime = 0; // Start runner fresh from 12 o'clock right behind the wipe
+          ringAnim.runnerTime = 0;
         }
         ringAnim.runnerAlpha = approach(ringAnim.runnerAlpha, 1, dt * 3.8);
       } else {
@@ -371,13 +379,11 @@
       }
       ringAnim.aiAlpha = approach(ringAnim.aiAlpha, 0, dt * 3.6);
     } else if (wantsAi) {
-      // Runner fades out cleanly while ring blooms smoothly into pulsing neon AI color
       ringAnim.whiteAlpha = approach(ringAnim.whiteAlpha, 0, dt * 4.0);
       if (ringAnim.whiteAlpha <= 0.01) ringAnim.whiteSpan = 1;
-      ringAnim.runnerAlpha = approach(ringAnim.runnerAlpha, 0, dt * 3.8);
-      ringAnim.aiAlpha = approach(ringAnim.aiAlpha, 1, dt * 2.6);
+      ringAnim.runnerAlpha = approach(ringAnim.runnerAlpha, 0, dt * 4.2);
+      ringAnim.aiAlpha = approach(ringAnim.aiAlpha, 1, dt * 3.2);
     } else {
-      // idle ('Tap to start'): settle gently back to unified resting base ring
       ringAnim.whiteAlpha = approach(ringAnim.whiteAlpha, 0, dt * 2.8);
       if (ringAnim.whiteAlpha <= 0.01) ringAnim.whiteSpan = 1;
       ringAnim.runnerAlpha = approach(ringAnim.runnerAlpha, 0, dt * 3.5);
@@ -388,19 +394,41 @@
       ringAnim.runnerTime += dt;
     }
 
+    // Smooth real-time user voice pulse (listening)
+    const rawUserPulse = (phase === 'listening' && vadLiveVoiceActive)
+      ? Math.max(0.28, Math.min(1, (vadLiveSnrDb - 3) / 17))
+      : 0;
+    const userRate = rawUserPulse > ringAnim.userPulse ? 16 : 7;
+    ringAnim.userPulse += (rawUserPulse - ringAnim.userPulse) * Math.min(1, dt * userRate);
+
+    // Smooth real-time AI TTS playback amplitude pulse (speaking)
+    let rawAiPulse = 0;
+    if (wantsAi && APP.tts && typeof APP.tts.getPlaybackLevel === 'function') {
+      rawAiPulse = Math.max(0, Math.min(1, Number(APP.tts.getPlaybackLevel()) || 0));
+    }
+    const aiRate = rawAiPulse > ringAnim.aiPulse ? 18 : 7.5;
+    ringAnim.aiPulse += (rawAiPulse - ringAnim.aiPulse) * Math.min(1, dt * aiRate);
+
     // ---------------------------------------------------------------------
-    // 1. LAYERED RING RENDERING ON ONE UNIFIED BASE TRACK COLOR
+    // 1. SEMI-TRANSPARENT DARKENED INNER DISC ONLY (OUTSIDE RING UNTOUCHED)
     // ---------------------------------------------------------------------
     ctx.save();
-
-    // Layer A: Unified resting track (exact same calm cool-slate color across idle, countdown reveal & spinner)
     ctx.beginPath();
     ctx.arc(cx, cy, R, 0, Math.PI * 2);
-    ctx.strokeStyle = 'rgba(154, 162, 182, 0.34)';
+    ctx.fillStyle = 'rgba(7, 8, 13, 0.74)';
+    ctx.fill();
+
+    // ---------------------------------------------------------------------
+    // 2. LAYERED RING RENDERING ON ONE UNIFIED BASE TRACK COLOR
+    // ---------------------------------------------------------------------
+    // Layer A: Unified resting track
+    ctx.beginPath();
+    ctx.arc(cx, cy, R, 0, Math.PI * 2);
+    ctx.strokeStyle = 'rgba(154, 162, 182, 0.36)';
     ctx.lineWidth = ringThickness;
     ctx.stroke();
 
-    // Layer B: White glowing arc (full 360 on listening/starting; directional CCW retract on countdown & wipe-to-runner)
+    // Layer B: White glowing arc (user recording + CCW countdown + wipe-to-runner)
     if (ringAnim.whiteAlpha > 0.005 && ringAnim.whiteSpan > 0.004) {
       const wa = easeInOutCubic(ringAnim.whiteAlpha);
       const span = Math.max(0, Math.min(1, ringAnim.whiteSpan));
@@ -408,106 +436,97 @@
       const endA = startA + Math.PI * 2 * span;
       const isFull = span >= 0.997;
 
-      const breath = phase === 'listening' ? (0.5 + 0.5 * Math.sin(tSec * 3.1)) : 0.35;
-      const voiceBoost = (phase === 'listening' && vadLiveVoiceActive)
-        ? Math.min(1, Math.max(0.32, (vadLiveSnrDb - 3) / 16))
-        : 0;
+      const breath = phase === 'listening' ? (0.5 + 0.5 * Math.sin(tSec * 3.0)) : 0.32;
+      const vp = ringAnim.userPulse;
+      const dynR = R + vp * 2.2;
 
-      // Soft outer white neon glow
       ctx.beginPath();
-      if (isFull) ctx.arc(cx, cy, R, 0, Math.PI * 2);
+      if (isFull) ctx.arc(cx, cy, dynR, 0, Math.PI * 2);
       else ctx.arc(cx, cy, R, startA, endA, false);
-      ctx.strokeStyle = `rgba(255, 255, 255, ${(wa * (0.11 + breath * 0.07 + voiceBoost * 0.13)).toFixed(3)})`;
-      ctx.lineWidth = ringThickness + 16 + voiceBoost * 7;
+      ctx.strokeStyle = `rgba(255, 255, 255, ${(wa * (0.10 + breath * 0.07 + vp * 0.16)).toFixed(3)})`;
+      ctx.lineWidth = ringThickness + 16 + vp * 10;
       ctx.lineCap = isFull ? 'butt' : 'round';
       ctx.stroke();
 
       ctx.beginPath();
-      if (isFull) ctx.arc(cx, cy, R, 0, Math.PI * 2);
+      if (isFull) ctx.arc(cx, cy, dynR, 0, Math.PI * 2);
       else ctx.arc(cx, cy, R, startA, endA, false);
-      ctx.strokeStyle = `rgba(255, 255, 255, ${(wa * (0.20 + breath * 0.10 + voiceBoost * 0.15)).toFixed(3)})`;
-      ctx.lineWidth = ringThickness + 7 + voiceBoost * 3.5;
+      ctx.strokeStyle = `rgba(255, 255, 255, ${(wa * (0.19 + breath * 0.10 + vp * 0.18)).toFixed(3)})`;
+      ctx.lineWidth = ringThickness + 7 + vp * 5;
       ctx.lineCap = isFull ? 'butt' : 'round';
       ctx.stroke();
 
-      // Core white arc
       ctx.beginPath();
-      if (isFull) ctx.arc(cx, cy, R, 0, Math.PI * 2);
+      if (isFull) ctx.arc(cx, cy, dynR, 0, Math.PI * 2);
       else ctx.arc(cx, cy, R, startA, endA, false);
       ctx.strokeStyle = `rgba(255, 255, 255, ${wa.toFixed(3)})`;
-      ctx.lineWidth = ringThickness + voiceBoost * 2.0;
+      ctx.lineWidth = ringThickness + vp * 2.4;
       ctx.lineCap = isFull ? 'butt' : 'round';
       ctx.stroke();
     }
 
-    // Layer C: Thinking-physics runner arc (linear 1.15s orbit + 1.55s eased stretch-and-whip slide)
+    // Layer C: C^2-smooth liquid runner arc (transcribing / thinking / generating)
     if (ringAnim.runnerAlpha > 0.005) {
       const ra = easeInOutCubic(ringAnim.runnerAlpha);
       const rt = ringAnim.runnerTime;
-      const rotAngle = ((rt % SPINNER_ROT_PERIOD) / SPINNER_ROT_PERIOD) * Math.PI * 2;
-      const slideU = (rt % SPINNER_SLIDE_PERIOD) / SPINNER_SLIDE_PERIOD;
-      let arcLenFrac;
-      let arcOffFrac;
-      if (slideU < 0.5) {
-        const e = easeInOutCubic(slideU * 2);
-        arcLenFrac = SPINNER_ARC_MIN + (SPINNER_ARC_MAX - SPINNER_ARC_MIN) * e;
-        arcOffFrac = SPINNER_MID_OFFSET * e;
-      } else {
-        const e = easeInOutCubic((slideU - 0.5) * 2);
-        arcLenFrac = SPINNER_ARC_MAX + (SPINNER_ARC_MIN - SPINNER_ARC_MAX) * e;
-        arcOffFrac = SPINNER_MID_OFFSET + (SPINNER_END_OFFSET - SPINNER_MID_OFFSET) * e;
-      }
-
-      const arcStart = -Math.PI * 0.5 + rotAngle + arcOffFrac * Math.PI * 2;
-      const arcEnd = arcStart + arcLenFrac * Math.PI * 2;
+      const cycle = Math.floor(rt / RUNNER_CYCLE_SEC);
+      const u = (rt / RUNNER_CYCLE_SEC) - cycle;
+      const headAdv = smootherstep(0.0, 0.66, u);
+      const tailAdv = smootherstep(0.24, 1.0, u);
+      const baseAngle = -Math.PI * 0.5 + rt * RUNNER_BASE_OMEGA + cycle * RUNNER_STEP_RAD;
+      const arcStart = baseAngle + tailAdv * RUNNER_STEP_RAD;
+      const arcEnd = baseAngle + headAdv * RUNNER_STEP_RAD + RUNNER_MIN_ARC;
 
       ctx.beginPath();
       ctx.arc(cx, cy, R, arcStart, arcEnd);
-      ctx.strokeStyle = `rgba(232, 236, 248, ${(ra * 0.17).toFixed(3)})`;
+      ctx.strokeStyle = `rgba(232, 236, 248, ${(ra * 0.16).toFixed(3)})`;
       ctx.lineWidth = ringThickness + 9;
       ctx.lineCap = 'round';
       ctx.stroke();
 
       ctx.beginPath();
       ctx.arc(cx, cy, R, arcStart, arcEnd);
-      ctx.strokeStyle = `rgba(236, 240, 250, ${(ra * 0.94).toFixed(3)})`;
+      ctx.strokeStyle = `rgba(238, 242, 252, ${(ra * 0.95).toFixed(3)})`;
       ctx.lineWidth = ringThickness;
       ctx.lineCap = 'round';
       ctx.stroke();
     }
 
-    // Layer D: Speaking AI neon pulsing ring (zero text, zero wave)
+    // Layer D: Speaking AI neon ring pulsing from REAL TTS chunk audio amplitude (sky-blue / persona neon)
     if (ringAnim.aiAlpha > 0.005) {
       const aa = easeInOutCubic(ringAnim.aiAlpha);
       const { r, g, b } = currentAiNeon || DEFAULT_AI_NEON;
-      const pulse = 0.5 + 0.5 * Math.sin(tSec * 3.4);
+      const idleBreath = 0.06 * (0.5 + 0.5 * Math.sin(tSec * 2.8));
+      const ap = Math.min(1, ringAnim.aiPulse + idleBreath);
+      const dynR = R + ap * 2.8;
 
       ctx.beginPath();
-      ctx.arc(cx, cy, R, 0, Math.PI * 2);
-      ctx.strokeStyle = `rgba(${r}, ${g}, ${b}, ${(aa * (0.14 + pulse * 0.16)).toFixed(3)})`;
-      ctx.lineWidth = ringThickness + 20 + pulse * 7;
+      ctx.arc(cx, cy, dynR, 0, Math.PI * 2);
+      ctx.strokeStyle = `rgba(${r}, ${g}, ${b}, ${(aa * (0.10 + ap * 0.24)).toFixed(3)})`;
+      ctx.lineWidth = ringThickness + 14 + ap * 18;
       ctx.stroke();
 
       ctx.beginPath();
-      ctx.arc(cx, cy, R, 0, Math.PI * 2);
-      ctx.strokeStyle = `rgba(${r}, ${g}, ${b}, ${(aa * (0.28 + pulse * 0.18)).toFixed(3)})`;
-      ctx.lineWidth = ringThickness + 9 + pulse * 3.5;
+      ctx.arc(cx, cy, dynR, 0, Math.PI * 2);
+      ctx.strokeStyle = `rgba(${r}, ${g}, ${b}, ${(aa * (0.22 + ap * 0.28)).toFixed(3)})`;
+      ctx.lineWidth = ringThickness + 6 + ap * 9;
       ctx.stroke();
 
       ctx.beginPath();
-      ctx.arc(cx, cy, R, 0, Math.PI * 2);
+      ctx.arc(cx, cy, dynR, 0, Math.PI * 2);
       ctx.strokeStyle = `rgba(${r}, ${g}, ${b}, ${aa.toFixed(3)})`;
-      ctx.lineWidth = ringThickness + pulse * 2.0;
+      ctx.lineWidth = ringThickness + ap * 3.4;
       ctx.stroke();
     }
     ctx.restore();
 
     // ---------------------------------------------------------------------
-    // 2. INNER STATUS LABEL & NAKED VOICE WAVE (ZERO DARK PLAQUE, ZERO BLUR)
+    // 3. INNER STATUS LABEL & NAKED VOICE WAVE
     // ---------------------------------------------------------------------
     const maxTextW = innerR * 1.66;
 
     if (phase === 'speaking') {
+      // No status text and no wave while AI speaks — just the darkened disc & audio-reactive neon ring
       return;
     }
 
@@ -543,7 +562,6 @@
       );
     }
 
-    // Pure unboxed scrolling voice wave + crisp dashed cutoff line (ZERO tinted rectangle)
     const plotW = Math.round(innerR * 1.44);
     const plotH = Math.max(30, Math.round(innerR * 0.44));
     const plotX = cx - plotW * 0.5;
@@ -560,7 +578,6 @@
     const cutoffY = plotBottom - Math.max(3, Math.min(plotH - 2, cutoffNorm * plotH));
 
     ctx.save();
-    // Hairline 1px room noise-floor baseline (no filled box!)
     ctx.beginPath();
     ctx.moveTo(plotX, Math.round(floorY) + 0.5);
     ctx.lineTo(plotX + plotW, Math.round(floorY) + 0.5);
@@ -568,7 +585,6 @@
     ctx.lineWidth = 1;
     ctx.stroke();
 
-    // 28 crisp scrolling bars (oldest left -> newest right)
     const step = plotW / WAVE_BAR_COUNT;
     const barW = Math.max(2.0, step * 0.56);
     for (let i = 0; i < WAVE_BAR_COUNT; i++) {
@@ -587,7 +603,6 @@
       ctx.fill();
     }
 
-    // Crisp dashed cutoff threshold line (crossing this line = voice detected / countdown canceled)
     ctx.beginPath();
     ctx.setLineDash([4, 3]);
     ctx.moveTo(plotX, Math.round(cutoffY) + 0.5);
@@ -959,7 +974,6 @@
     if (overlayEl) {
       overlayEl.setAttribute('data-hf-phase', nextPhase);
     }
-    // Keep legacy DOM text empty so nothing can ever ghost over the canvas HUD
     if (statusTextEl) statusTextEl.textContent = '';
     if (subTextEl) subTextEl.textContent = '';
     if (ringBtnEl) {
@@ -1410,7 +1424,6 @@
       }
     }
     startingSinceTs = Date.now();
-    // Ensure white ignition always starts cleanly from full 360-degree span at low alpha
     if (ringAnim.whiteAlpha <= 0.05) {
       ringAnim.whiteSpan = 1;
     }
@@ -1688,13 +1701,18 @@
     if (pendingAutoSendTransition && !state.generatingMsgId) return;
 
     if (state.ttsPlayingMsgId && !state.ttsPaused) {
+      // Once speaking has started for this active playback, NEVER revert to thinking/generating during inter-chunk swaps
+      if (phase === 'speaking') {
+        syncComposerLockForPhase();
+        return;
+      }
       if (APP.tts && typeof APP.tts.isSpeakingRealAudio === 'function' && APP.tts.isSpeakingRealAudio()) {
-        if (phase !== 'speaking') setPhase('speaking');
-        else syncComposerLockForPhase();
+        syncPersonaTheme();
+        setPhase('speaking');
         return;
       }
       if (state.generatingMsgId) {
-        if (phase !== 'generating' && phase !== 'thinking') setPhase('thinking');
+        if (phase !== 'thinking') setPhase('thinking');
         else syncComposerLockForPhase();
       } else if (phase !== 'generating') {
         setPhase('generating');
@@ -1782,7 +1800,8 @@
 
   bus.on('tts:fetching', () => {
     if (!state.handsFree) return;
-    if (phase !== 'speaking') {
+    // Stay cleanly on Thinking while LLM is still generating; only show Generating audio if LLM already finished
+    if (phase !== 'speaking' && !state.generatingMsgId) {
       setPhase('generating');
     }
   });
@@ -1793,7 +1812,9 @@
     clearTimeout(postTtsRestartTimer);
     postTtsRestartTimer = null;
     syncPersonaTheme();
-    setPhase('speaking');
+    if (phase !== 'speaking') {
+      setPhase('speaking');
+    }
   });
 
   bus.on('tts:paused', () => {
