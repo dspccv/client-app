@@ -1344,6 +1344,7 @@
       cardMeta: normalizeCardMeta(src.cardMeta),
       avatar: normalizePersonaVisual(src.avatar),
       pillBg: normalizePersonaVisual(src.pillBg),
+      animatedBg: src.animatedBg !== undefined ? Boolean(src.animatedBg) : true,
       hfRingColor: normalizeHexColor(src.hfRingColor)
     };
   }
@@ -1544,6 +1545,10 @@
     const dBg = normalizePersonaVisual(draft.pillBg);
     const sBg = normalizePersonaVisual(saved.pillBg);
     if ((dBg ? dBg.dataUrl : '') !== (sBg ? sBg.dataUrl : '') || (dBg ? dBg.name : '') !== (sBg ? sBg.name : '')) {
+      return true;
+    }
+
+    if (Boolean(draft.animatedBg !== false) !== Boolean(saved.animatedBg !== false)) {
       return true;
     }
 

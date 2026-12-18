@@ -2600,10 +2600,13 @@
 
     html.t2-collapsed .t2-pill-aura,
     .tier2-row.is-collapsed .t2-pill-aura,
+    .tier2-row.no-animated-bg .t2-pill-aura,
     html.t2-collapsed .t2-pill-highlights,
     .tier2-row.is-collapsed .t2-pill-highlights,
+    .tier2-row.no-animated-bg .t2-pill-highlights,
     html.t2-collapsed .t2-pill-bloom,
-    .tier2-row.is-collapsed .t2-pill-bloom {
+    .tier2-row.is-collapsed .t2-pill-bloom,
+    .tier2-row.no-animated-bg .t2-pill-bloom {
       opacity: 0 !important;
       visibility: hidden !important;
       transition: none !important;
@@ -3041,15 +3044,31 @@
       transition: background-color 0.14s ease, color 0.14s ease, box-shadow 0.14s ease, transform 0.1s ease;
     }
 
+    /* Open pill active state: 0.36 translucent plaque with fully opaque icon */
     .t2-mode-pill.is-active {
-      background-color: #d4d6de;
-      color: #1b1b23;
+      background-color: rgba(212, 214, 222, 0.36);
+      color: #ffffff;
       box-shadow: none;
     }
 
     .t2-mode-pill.is-active:active {
-      background-color: #c2c4cc;
-      color: #14141b;
+      background-color: rgba(212, 214, 222, 0.46);
+      color: #ffffff;
+      transform: scale(0.9);
+    }
+
+    /* Collapsed pill active state: composer-capsule text input color (#1b1b23) plaque with fully opaque icon */
+    html.t2-collapsed .t2-mode-pill.is-active,
+    .tier2-row.is-collapsed .t2-mode-pill.is-active {
+      background-color: rgba(27, 27, 35, 0.92);
+      color: #eef0f4;
+      box-shadow: none;
+    }
+
+    html.t2-collapsed .t2-mode-pill.is-active:active,
+    .tier2-row.is-collapsed .t2-mode-pill.is-active:active {
+      background-color: rgba(37, 37, 48, 0.95);
+      color: #ffffff;
       transform: scale(0.9);
     }
 
@@ -3084,14 +3103,14 @@
     }
 
     html:not(.t2-collapsed) .tier2-row.has-custom-bg.is-light-bg:not(.is-collapsed) .tier2-btn.t2-mode-pill.is-active {
-      background-color: #1b1b23;
-      color: #d4d6de;
+      background-color: rgba(27, 27, 35, 0.36);
+      color: #0a0b0e;
       box-shadow: none;
     }
 
     html:not(.t2-collapsed) .tier2-row.has-custom-bg.is-light-bg:not(.is-collapsed) .tier2-btn.t2-mode-pill.is-active:active {
-      background-color: #252530;
-      color: #e4e6ed;
+      background-color: rgba(27, 27, 35, 0.46);
+      color: #0a0b0e;
     }
 
     html:not(.t2-collapsed) .tier2-row.has-custom-bg.is-light-bg:not(.is-collapsed) .t2-scrub-btn {
@@ -13779,6 +13798,14 @@
                                 <button class="audio-select-btn" id="personaBgBtn" type="button" data-popover="personaBg" aria-haspopup="listbox" aria-label="Background Image">
                                   <span id="personaBgLabel">None</span>
                                   <svg class="chev" viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9"></polyline></svg>
+                                </button>
+                              </div>
+
+                              <div class="audio-field-row" id="personaAnimatedBgRow">
+                                <span class="audio-field-label">Animated background</span>
+                                <button class="audio-switch-btn" id="personaAnimatedBgToggle" type="button" role="switch" aria-checked="true" aria-label="Animated background">
+                                  <span class="audio-switch-val" id="personaAnimatedBgVal">On</span>
+                                  <span class="audio-toggle-btn is-on" aria-hidden="true"></span>
                                 </button>
                               </div>
 

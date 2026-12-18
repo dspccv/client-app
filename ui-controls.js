@@ -9078,6 +9078,16 @@
     bindVisualInput(personaAvatarFileInput, 'avatar');
     bindVisualInput(personaBgFileInput, 'pillBg');
 
+    const animatedBgToggle = document.getElementById('personaAnimatedBgToggle');
+    if (animatedBgToggle) {
+      animatedBgToggle.addEventListener('click', () => {
+        if (state.micState !== 'idle') return;
+        state.personaDraft.animatedBg = state.personaDraft.animatedBg === false;
+        syncPersonaUI();
+        persistSettings();
+      });
+    }
+
     const openPersonaRingColorPicker = async () => {
       if (state.micState !== 'idle') return;
       if (!APP.modal || typeof APP.modal.openSpectrumColorPicker !== 'function') return;
@@ -9692,6 +9702,12 @@
       if (isMicLocked) personaMoreBtn.setAttribute('aria-disabled', 'true');
       else personaMoreBtn.removeAttribute('aria-disabled');
     }
+    const animBgBtn = document.getElementById('personaAnimatedBgToggle');
+    if (animBgBtn) {
+      animBgBtn.disabled = isMicLocked;
+      if (isMicLocked) animBgBtn.setAttribute('aria-disabled', 'true');
+      else animBgBtn.removeAttribute('aria-disabled');
+    }
     const masterOn = Boolean(d.customModelEnabled);
     const apiOn = masterOn && Boolean(d.customApiEnabled);
     const shOn = masterOn && Boolean(d.selfHostEnabled) && !apiOn;
@@ -9971,6 +9987,9 @@
 
     setText('personaTtsSpeechLabel', getTtsSpeechModeLabel(state.personaDraft.ttsSpeechMode));
     setSwitch('personaLoreEnabledToggle', 'personaLoreEnabledVal', state.personaDraft.loreEnabled !== false);
+    const animatedBgOn = state.personaDraft.animatedBg !== false;
+    setSwitch('personaAnimatedBgToggle', 'personaAnimatedBgVal', animatedBgOn);
+    syncT2SpeechGlowForAnimatedBg(animatedBgOn);
 
     const charNameEl = document.getElementById('personaCharNameInput');
     if (charNameEl && charNameEl !== document.activeElement) {
@@ -10288,6 +10307,7 @@
     const isSpeaking = Boolean(
       visible &&
       !tier2Collapsed &&
+      isT2AnimatedBgEnabled() &&
       state.ttsPlayingMsgId &&
       !state.ttsPaused &&
       (t2GlowState.hasSpoken || realAudioNow)
@@ -10371,17 +10391,37 @@
     t2GlowState.rafId = requestAnimationFrame(renderT2SpeechGlowFrame);
   }
 
+  function isT2AnimatedBgEnabled() {
+    const src = (state.personaDraft && typeof state.personaDraft === 'object')
+      ? state.personaDraft
+      : getActivePersona();
+    return !src || src.animatedBg !== false;
+  }
+
   function startT2SpeechGlowLoop() {
-    if (tier2Collapsed || document.visibilityState === 'hidden') return;
+    if (tier2Collapsed || !isT2AnimatedBgEnabled() || document.visibilityState === 'hidden') return;
     if (t2GlowState.rafId !== null) return;
     t2GlowState.lastMs = 0;
     t2GlowState.rafId = requestAnimationFrame(renderT2SpeechGlowFrame);
   }
 
   function syncT2SpeechGlowForCollapse(collapsed) {
-    if (collapsed) {
+    if (collapsed || !isT2AnimatedBgEnabled()) {
       stopT2SpeechGlowLoop(true);
     } else if (state.ttsPlayingMsgId && !state.ttsPaused) {
+      t2GlowState.hasSpoken = true;
+      startT2SpeechGlowLoop();
+    }
+  }
+
+  function syncT2SpeechGlowForAnimatedBg(enabled) {
+    const on = Boolean(enabled);
+    if (tier2Row) {
+      tier2Row.classList.toggle('no-animated-bg', !on);
+    }
+    if (!on) {
+      stopT2SpeechGlowLoop(true);
+    } else if (!tier2Collapsed && state.ttsPlayingMsgId && !state.ttsPaused) {
       t2GlowState.hasSpoken = true;
       startT2SpeechGlowLoop();
     }
@@ -10409,7 +10449,7 @@
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'hidden') {
       stopT2SpeechGlowLoop(true);
-    } else if (state.ttsPlayingMsgId && !state.ttsPaused && !tier2Collapsed) {
+    } else if (state.ttsPlayingMsgId && !state.ttsPaused && !tier2Collapsed && isT2AnimatedBgEnabled()) {
       t2GlowState.hasSpoken = true;
       startT2SpeechGlowLoop();
     }
