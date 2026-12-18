@@ -2050,6 +2050,9 @@
     if (tier2Row) {
       tier2Row.classList.toggle('is-collapsed', collapsed);
     }
+    if (typeof syncT2SpeechGlowForCollapse === 'function') {
+      syncT2SpeechGlowForCollapse(collapsed);
+    }
   }
 
   function setTier2Collapsed(nextCollapsed, opts = {}) {
@@ -9785,15 +9788,19 @@
     if (ringColorLbl) {
       ringColorLbl.textContent = curRingHex;
     }
+    const rr = parseInt(curRingHex.slice(1, 3), 16);
+    const rg = parseInt(curRingHex.slice(3, 5), 16);
+    const rb = parseInt(curRingHex.slice(5, 7), 16);
+    const ringRgbStr = (Number.isFinite(rr) && Number.isFinite(rg) && Number.isFinite(rb))
+      ? `${rr}, ${rg}, ${rb}`
+      : '184, 236, 255';
     const ringColorDot = personaRingColorSwatch || document.getElementById('personaRingColorSwatch');
     if (ringColorDot) {
       ringColorDot.style.backgroundColor = curRingHex;
-      const rr = parseInt(curRingHex.slice(1, 3), 16);
-      const rg = parseInt(curRingHex.slice(3, 5), 16);
-      const rb = parseInt(curRingHex.slice(5, 7), 16);
-      if (Number.isFinite(rr) && Number.isFinite(rg) && Number.isFinite(rb)) {
-        ringColorDot.style.boxShadow = `0 0 8px rgba(${rr}, ${rg}, ${rb}, 0.55), inset 0 0 0 1px rgba(255, 255, 255, 0.28)`;
-      }
+      ringColorDot.style.boxShadow = `0 0 8px rgba(${ringRgbStr}, 0.55), inset 0 0 0 1px rgba(255, 255, 255, 0.28)`;
+    }
+    if (tier2Row) {
+      tier2Row.style.setProperty('--t2-speak-rgb', ringRgbStr);
     }
 
     if (personaDockBtn && personaDockAvatarImg) {
@@ -9803,10 +9810,21 @@
         }
         personaDockAvatarImg.hidden = false;
         personaDockBtn.classList.add('has-avatar');
+        if (tier2Row) {
+          const safeAvUrl = `url("${curAvatar.dataUrl.replace(/"/g, '\"')}")`;
+          if (tier2Row.style.getPropertyValue('--t2-avatar-img') !== safeAvUrl) {
+            tier2Row.style.setProperty('--t2-avatar-img', safeAvUrl);
+          }
+          tier2Row.classList.add('has-avatar');
+        }
       } else {
         personaDockBtn.classList.remove('has-avatar');
         personaDockAvatarImg.hidden = true;
         personaDockAvatarImg.removeAttribute('src');
+        if (tier2Row) {
+          tier2Row.classList.remove('has-avatar');
+          tier2Row.style.removeProperty('--t2-avatar-img');
+        }
       }
     }
 
@@ -10090,6 +10108,245 @@
     closeConfirmDialog();
     if (APP.inspector && APP.inspector.isOpen && APP.inspector.isOpen()) {
       APP.inspector.close();
+    }
+  });
+
+  /* =========================================================================
+     AUDIO-REACTIVE OPTICAL BLOOM & AMBILIGHT GLOW ON PERSONA PILL & AVATAR
+     Drives static-blur compositor layers strictly via opacity & scale3d at
+     native 60/120fps from APP.tts.getPlaybackLevel(); 0% idle cost when silent.
+     ========================================================================= */
+  const t2PillAuraEl = document.getElementById('t2PillAura');
+  const t2PillBgEl = document.getElementById('t2PillBg');
+  const t2PillBloomEl = document.getElementById('t2PillBloom');
+  const t2PillRimGlowEl = document.getElementById('t2PillRimGlow');
+  const t2AvatarAuraEl = document.getElementById('t2AvatarAura');
+  const t2AvatarBloomEl = document.getElementById('t2AvatarBloom');
+  const t2AvatarRimEl = document.getElementById('t2AvatarRim');
+
+  const t2GlowState = {
+    rafId: null,
+    lastMs: 0,
+    presence: 0,
+    fastEnv: 0,
+    slowEnv: 0,
+    hasSpoken: false,
+    painted: false
+  };
+
+  function clearT2SpeechGlowStyles() {
+    if (!t2GlowState.painted) return;
+    t2GlowState.painted = false;
+    if (t2PillAuraEl) {
+      t2PillAuraEl.style.opacity = '';
+      t2PillAuraEl.style.transform = '';
+    }
+    if (t2PillBgEl) {
+      t2PillBgEl.style.transform = '';
+    }
+    if (t2PillBloomEl) {
+      t2PillBloomEl.style.opacity = '';
+      t2PillBloomEl.style.transform = '';
+    }
+    if (t2PillRimGlowEl) {
+      t2PillRimGlowEl.style.opacity = '';
+    }
+    if (t2AvatarAuraEl) {
+      t2AvatarAuraEl.style.opacity = '';
+      t2AvatarAuraEl.style.transform = '';
+    }
+    if (t2AvatarBloomEl) {
+      t2AvatarBloomEl.style.opacity = '';
+      t2AvatarBloomEl.style.transform = '';
+    }
+    if (t2AvatarRimEl) {
+      t2AvatarRimEl.style.opacity = '';
+    }
+    if (personaDockAvatarImg) {
+      personaDockAvatarImg.style.transform = '';
+    }
+  }
+
+  function stopT2SpeechGlowLoop(immediateReset) {
+    if (t2GlowState.rafId !== null) {
+      cancelAnimationFrame(t2GlowState.rafId);
+      t2GlowState.rafId = null;
+    }
+    t2GlowState.lastMs = 0;
+    if (immediateReset) {
+      t2GlowState.presence = 0;
+      t2GlowState.fastEnv = 0;
+      t2GlowState.slowEnv = 0;
+      clearT2SpeechGlowStyles();
+    }
+  }
+
+  function renderT2SpeechGlowFrame(nowMs) {
+    const dt = t2GlowState.lastMs > 0
+      ? Math.min(0.05, Math.max(0.001, (nowMs - t2GlowState.lastMs) * 0.001))
+      : 0.016;
+    t2GlowState.lastMs = nowMs;
+
+    const visible = typeof document === 'undefined' || document.visibilityState === 'visible';
+    const realAudioNow = Boolean(
+      APP.tts &&
+      typeof APP.tts.isSpeakingRealAudio === 'function' &&
+      APP.tts.isSpeakingRealAudio()
+    );
+    if (realAudioNow) {
+      t2GlowState.hasSpoken = true;
+    }
+
+    const isSpeaking = Boolean(
+      visible &&
+      !tier2Collapsed &&
+      state.ttsPlayingMsgId &&
+      !state.ttsPaused &&
+      (t2GlowState.hasSpoken || realAudioNow)
+    );
+
+    const rawLvl = (isSpeaking && APP.tts && typeof APP.tts.getPlaybackLevel === 'function')
+      ? Math.max(0, Math.min(1, Number(APP.tts.getPlaybackLevel()) || 0))
+      : 0;
+    // Convex-lifted curve so conversational volume blooms visibly while loud peaks swell cleanly
+    const shaped = rawLvl > 0 ? Math.pow(rawLvl, 0.78) : 0;
+
+    const targetPresence = isSpeaking ? 1 : 0;
+    const pRate = targetPresence > t2GlowState.presence ? 3.8 : 2.6;
+    t2GlowState.presence += (targetPresence - t2GlowState.presence) * Math.min(1, dt * pRate);
+
+    const fRate = shaped > t2GlowState.fastEnv ? 15.0 : 5.8;
+    t2GlowState.fastEnv += (shaped - t2GlowState.fastEnv) * Math.min(1, dt * fRate);
+
+    const sRate = shaped > t2GlowState.slowEnv ? 6.8 : 2.6;
+    t2GlowState.slowEnv += (shaped - t2GlowState.slowEnv) * Math.min(1, dt * sRate);
+
+    if (
+      !isSpeaking &&
+      t2GlowState.presence <= 0.003 &&
+      t2GlowState.fastEnv <= 0.003 &&
+      t2GlowState.slowEnv <= 0.003
+    ) {
+      stopT2SpeechGlowLoop(true);
+      return;
+    }
+
+    const pr = Math.max(0, Math.min(1, t2GlowState.presence));
+    const p = pr * pr * (3 - 2 * pr);
+    const wave = 0.055 * (0.5 + 0.5 * Math.sin(nowMs * 0.0027));
+    const dynFast = Math.min(1, t2GlowState.fastEnv + wave);
+    const dynSlow = Math.min(1, t2GlowState.slowEnv + wave * 0.85);
+
+    const hasCustomBg = Boolean(tier2Row && tier2Row.classList.contains('has-custom-bg'));
+    const isLightBg = Boolean(tier2Row && tier2Row.classList.contains('is-light-bg'));
+    const hasAvatar = Boolean(personaDockBtn && personaDockBtn.classList.contains('has-avatar'));
+
+    t2GlowState.painted = true;
+
+    if (t2PillAuraEl) {
+      const auraOp = hasCustomBg
+        ? (p * (0.20 + dynSlow * 0.56 + dynFast * 0.22))
+        : (p * (0.18 + dynSlow * 0.44 + dynFast * 0.20));
+      const sx = 1 + p * (0.012 + dynSlow * 0.036);
+      const sy = 1 + p * (0.04 + dynSlow * 0.14);
+      t2PillAuraEl.style.opacity = auraOp.toFixed(3);
+      t2PillAuraEl.style.transform = `translate3d(0, 0, 0) scale3d(${sx.toFixed(4)}, ${sy.toFixed(4)}, 1)`;
+    }
+
+    if (t2PillBgEl) {
+      const bgScale = 1 + p * (0.004 + dynSlow * 0.026);
+      t2PillBgEl.style.transform = `translate3d(0, 0, 0) scale3d(${bgScale.toFixed(4)}, ${bgScale.toFixed(4)}, 1)`;
+    }
+
+    if (t2PillBloomEl) {
+      let bloomOp;
+      if (hasCustomBg) {
+        bloomOp = isLightBg
+          ? (p * (0.14 + dynFast * 0.40))
+          : (p * (0.14 + dynSlow * 0.28 + dynFast * 0.48));
+      } else {
+        bloomOp = p * (0.16 + dynFast * 0.48);
+      }
+      const bScale = 1 + p * (0.008 + dynSlow * 0.030);
+      t2PillBloomEl.style.opacity = bloomOp.toFixed(3);
+      t2PillBloomEl.style.transform = `translate3d(0, 0, 0) scale3d(${bScale.toFixed(4)}, ${bScale.toFixed(4)}, 1)`;
+    }
+
+    if (t2PillRimGlowEl) {
+      const rimOp = p * (0.22 + dynFast * 0.78);
+      t2PillRimGlowEl.style.opacity = rimOp.toFixed(3);
+    }
+
+    if (t2AvatarAuraEl) {
+      const avAuraOp = hasAvatar
+        ? (p * (0.22 + dynSlow * 0.52 + dynFast * 0.24))
+        : (p * (0.16 + dynSlow * 0.36 + dynFast * 0.22));
+      const avScale = 1.02 + p * (0.03 + dynSlow * 0.16 + dynFast * 0.05);
+      t2AvatarAuraEl.style.opacity = avAuraOp.toFixed(3);
+      t2AvatarAuraEl.style.transform = `translate3d(0, 0, 0) scale3d(${avScale.toFixed(4)}, ${avScale.toFixed(4)}, 1)`;
+    }
+
+    if (t2AvatarBloomEl && hasAvatar) {
+      const avBloomOp = p * (0.12 + dynSlow * 0.22 + dynFast * 0.46);
+      const avBScale = 1.01 + p * (0.01 + dynSlow * 0.036);
+      t2AvatarBloomEl.style.opacity = avBloomOp.toFixed(3);
+      t2AvatarBloomEl.style.transform = `translate3d(0, 0, 0) scale3d(${avBScale.toFixed(4)}, ${avBScale.toFixed(4)}, 1)`;
+    }
+
+    if (t2AvatarRimEl) {
+      const avRimOp = p * (0.24 + dynFast * 0.76);
+      t2AvatarRimEl.style.opacity = avRimOp.toFixed(3);
+    }
+
+    if (personaDockAvatarImg && hasAvatar) {
+      const imgScale = 1 + p * (0.005 + dynSlow * 0.034);
+      personaDockAvatarImg.style.transform = `translate3d(0, 0, 0) scale3d(${imgScale.toFixed(4)}, ${imgScale.toFixed(4)}, 1)`;
+    }
+
+    t2GlowState.rafId = requestAnimationFrame(renderT2SpeechGlowFrame);
+  }
+
+  function startT2SpeechGlowLoop() {
+    if (tier2Collapsed || document.visibilityState === 'hidden') return;
+    if (t2GlowState.rafId !== null) return;
+    t2GlowState.lastMs = 0;
+    t2GlowState.rafId = requestAnimationFrame(renderT2SpeechGlowFrame);
+  }
+
+  function syncT2SpeechGlowForCollapse(collapsed) {
+    if (collapsed) {
+      stopT2SpeechGlowLoop(true);
+    } else if (state.ttsPlayingMsgId && !state.ttsPaused) {
+      t2GlowState.hasSpoken = true;
+      startT2SpeechGlowLoop();
+    }
+  }
+
+  if (bus && typeof bus.on === 'function') {
+    bus.on('tts:playing', () => {
+      t2GlowState.hasSpoken = true;
+      startT2SpeechGlowLoop();
+    });
+    bus.on('tts:paused', () => {
+      t2GlowState.hasSpoken = false;
+      if (t2GlowState.presence > 0.003) startT2SpeechGlowLoop();
+    });
+    bus.on('tts:stopped', () => {
+      t2GlowState.hasSpoken = false;
+      if (t2GlowState.presence > 0.003) startT2SpeechGlowLoop();
+    });
+    bus.on('tts:ended', () => {
+      t2GlowState.hasSpoken = false;
+      if (t2GlowState.presence > 0.003) startT2SpeechGlowLoop();
+    });
+  }
+
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'hidden') {
+      stopT2SpeechGlowLoop(true);
+    } else if (state.ttsPlayingMsgId && !state.ttsPaused && !tier2Collapsed) {
+      t2GlowState.hasSpoken = true;
+      startT2SpeechGlowLoop();
     }
   });
 

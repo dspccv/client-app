@@ -529,7 +529,11 @@
         pointer-events: none !important;
       }
       html.t2-collapsed body.hands-free-active #tier2Row .t2-pill-shell,
-      body.hands-free-active #tier2Row.is-collapsed .t2-pill-shell {
+      body.hands-free-active #tier2Row.is-collapsed .t2-pill-shell,
+      html.t2-collapsed body.hands-free-active #tier2Row .t2-pill-aura,
+      body.hands-free-active #tier2Row.is-collapsed .t2-pill-aura,
+      html.t2-collapsed body.hands-free-active #tier2Row .t2-avatar-aura,
+      body.hands-free-active #tier2Row.is-collapsed .t2-avatar-aura {
         z-index: 43 !important;
       }
       html.t2-collapsed body.hands-free-active #tier2Row .t2-agent-pair,
@@ -919,7 +923,7 @@
       if (isFull) ctx.arc(cx, cy, dynR, 0, Math.PI * 2);
       else ctx.arc(cx, cy, R, startA, endA, false);
       ctx.strokeStyle = `rgba(255, 255, 255, ${(wa * (0.16 + breath * 0.08 + vp * 0.18)).toFixed(3)})`;
-      ctx.lineWidth = ringThickness + 18 + vp * 12;
+      ctx.lineWidth = ringThickness + 12 + vp * 18;
       ctx.lineCap = isFull ? 'butt' : 'round';
       ctx.stroke();
 
@@ -970,7 +974,7 @@
       ctx.beginPath();
       ctx.arc(cx, cy, dynR, 0, Math.PI * 2);
       ctx.strokeStyle = `rgba(${r}, ${g}, ${b}, ${(aa * (0.16 + ap * 0.28)).toFixed(3)})`;
-      ctx.lineWidth = ringThickness + 18 + ap * 21;
+      ctx.lineWidth = ringThickness + 12 + ap * 27;
       ctx.lineCap = 'butt';
       ctx.stroke();
 
