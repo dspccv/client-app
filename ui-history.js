@@ -326,8 +326,11 @@
   function collectHistoryColors() {
     const seen = new Map();
     const visited = new Set();
+    const queue = [null];
+    let head = 0;
 
-    function walk(parentId) {
+    while (head < queue.length) {
+      const parentId = queue[head++];
       const children = getContainerChildren(parentId);
       for (let i = 0; i < children.length; i++) {
         const child = children[i];
@@ -339,7 +342,7 @@
           if (key && !seen.has(key)) {
             seen.set(key, key.toUpperCase());
           }
-          walk(child.id);
+          queue.push(child.id);
         } else {
           const key = getEffectiveItemColor('chat', child.item);
           if (key && !seen.has(key)) {
@@ -349,7 +352,6 @@
       }
     }
 
-    walk(null);
     const out = [];
     seen.forEach((hex, key) => out.push({ key, hex }));
     return out;
@@ -497,7 +499,11 @@
 
     const matched = [];
     const scanVisited = new Set();
-    function scan(parentId) {
+    const scanQueue = [null];
+    let scanHead = 0;
+
+    while (scanHead < scanQueue.length) {
+      const parentId = scanQueue[scanHead++];
       const children = getContainerChildren(parentId);
       for (let i = 0; i < children.length; i++) {
         const child = children[i];
@@ -508,7 +514,7 @@
           if (getEffectiveItemColor('folder', child.item) === needle) {
             matched.push(child);
           }
-          scan(child.id);
+          scanQueue.push(child.id);
         } else {
           if (getEffectiveItemColor('chat', child.item) === needle) {
             matched.push(child);
@@ -516,7 +522,6 @@
         }
       }
     }
-    scan(null);
 
     const entries = [];
     const emittedKeys = new Set();
