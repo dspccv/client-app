@@ -7700,6 +7700,61 @@
       stroke-width: 2.8;
     }
 
+    .ios-color-swatch.is-custom-empty {
+      background-color: #000000;
+      box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.09);
+    }
+
+    .ios-color-swatch.is-custom-empty.is-selected {
+      z-index: 2;
+      box-shadow:
+        0 0 0 2px #ffffff,
+        0 2px 8px rgba(0, 0, 0, 0.65);
+    }
+
+    .ios-color-custom-action {
+      width: 100%;
+      aspect-ratio: 1 / 1;
+      border-radius: 5px;
+      background-color: #262830;
+      color: rgba(241, 243, 246, 0.9);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      position: relative;
+      transition: transform 0.1s ease, background-color 0.14s ease, color 0.14s ease, opacity 0.14s ease;
+    }
+
+    .ios-color-custom-action:active:not(:disabled) {
+      transform: scale(0.86);
+      background-color: var(--surface-composer);
+    }
+
+    .ios-color-custom-action.is-apply:not(:disabled) {
+      background-color: var(--save-bg);
+      color: var(--save-fg);
+    }
+
+    .ios-color-custom-action.is-apply:active:not(:disabled) {
+      opacity: 0.85;
+    }
+
+    .ios-color-custom-action:disabled {
+      opacity: 0.3;
+      pointer-events: none;
+    }
+
+    .ios-color-custom-action svg {
+      width: 13px;
+      height: 13px;
+      stroke: currentColor;
+      fill: none;
+      stroke-width: 2.4;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+      pointer-events: none;
+    }
+
     .ios-color-tools {
       display: grid;
       grid-template-columns: repeat(12, 1fr);
@@ -7724,7 +7779,7 @@
       transition: transform 0.1s ease, background-color 0.14s ease, color 0.14s ease;
     }
 
-    #colorPickerModeBtn { grid-column: 8; }
+    #colorPickerSpectrumBtn { grid-column: 8; }
     #colorPickerEyedropperBtn { grid-column: 10; }
     #colorPickerHideBtn { grid-column: 12; }
 
@@ -7757,6 +7812,12 @@
       stroke-linecap: round;
       stroke-linejoin: round;
       pointer-events: none;
+    }
+
+    .ios-color-tool-btn.is-spectrum svg {
+      width: 16px;
+      height: 16px;
+      stroke: none;
     }
 
     .ios-color-modal-fab {
@@ -12022,7 +12083,7 @@
       --spec-halo: rgba(184, 236, 255, 0.44);
       position: absolute;
       inset: 0;
-      z-index: 95;
+      z-index: 97;
       background-color: #0c0c10;
       display: flex;
       flex-direction: column;
@@ -12139,6 +12200,19 @@
       border-radius: 50%;
       box-shadow: inset 0 0 0 9px var(--spec-color);
       pointer-events: none;
+    }
+
+    .spectrum-color-modal.is-swatch-preview .spectrum-ring-preview {
+      border-radius: 18px;
+      background-color: var(--spec-color);
+      box-shadow:
+        inset 0 0 0 1px rgba(255, 255, 255, 0.2),
+        0 6px 18px rgba(0, 0, 0, 0.45);
+    }
+
+    .spectrum-color-modal.is-swatch-preview .spectrum-ring-halo,
+    .spectrum-color-modal.is-swatch-preview .spectrum-ring-core {
+      display: none;
     }
 
     .spectrum-preview-meta {
@@ -14228,10 +14302,13 @@
           <div class="ios-color-grid" id="colorPickerGrid" role="listbox" aria-label="Select color"></div>
         </div>
         <div class="ios-color-modal-card is-extra">
-          <div class="ios-color-extra-grid" id="colorPickerExtraGrid" role="listbox" aria-label="Extended colors"></div>
+          <div class="ios-color-extra-grid" id="colorPickerExtraGrid" role="listbox" aria-label="Grayscale colors"></div>
+        </div>
+        <div class="ios-color-modal-card is-extra is-custom" id="colorPickerCustomCard">
+          <div class="ios-color-extra-grid ios-color-custom-grid" id="colorPickerCustomGrid" role="listbox" aria-label="Custom colors"></div>
         </div>
         <div class="ios-color-tools" id="colorPickerTools">
-          <button class="ios-color-tool-btn" id="colorPickerModeBtn" type="button" aria-label="Switch palette mode" title="Night / Day palette"></button>
+          <button class="ios-color-tool-btn is-spectrum" id="colorPickerSpectrumBtn" type="button" aria-label="Custom color spectrum" title="Custom color"></button>
           <button class="ios-color-tool-btn" id="colorPickerEyedropperBtn" type="button" aria-label="Pick color from list" title="Pick color"></button>
           <button class="ios-color-tool-btn" id="colorPickerHideBtn" type="button" aria-label="Hide selected" title="Hide"></button>
         </div>
@@ -14248,7 +14325,7 @@
 
     <div class="spectrum-color-modal" id="spectrumColorModal" role="dialog" aria-modal="true" aria-labelledby="spectrumColorTitle" aria-hidden="true">
       <div class="spectrum-color-header">
-        <div class="spectrum-color-title" id="spectrumColorTitle">Hands-Free Ring</div>
+        <div class="spectrum-color-title" id="spectrumColorTitle">Pick Color</div>
       </div>
 
       <div class="spectrum-color-body">
