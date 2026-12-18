@@ -2640,10 +2640,84 @@
   let feedTouchLastY = null;
   let feedTouchUpIntent = false;
   let feedTouchDownIntent = false;
+  let micPadScrollAnim = null;
+  let preMicAutoScroll = true;
+
+  function getMicExtraPadPx() {
+    if (!chatFeed) return 0;
+    if (
+      !chatFeed.classList.contains('has-mic-pad') &&
+      !document.body.classList.contains('mic-recording') &&
+      !document.body.classList.contains('mic-transcribing')
+    ) {
+      return 0;
+    }
+    const val = parseFloat(window.getComputedStyle(chatFeed).getPropertyValue('--mic-extra-pad'));
+    return Number.isFinite(val) && val > 0 ? Math.round(val) : 0;
+  }
+
+  function cancelMicPadScrollAnim() {
+    if (!micPadScrollAnim) return;
+    cancelAnimationFrame(micPadScrollAnim.rafId);
+    micPadScrollAnim = null;
+  }
+
+  function animateFeedScrollForMicPad() {
+    if (!chatFeed) return;
+    cancelMicPadScrollAnim();
+    cancelPendingScrollRestore();
+
+    const startTop = chatFeed.scrollTop;
+    const targetTop = Math.max(0, chatFeed.scrollHeight - chatFeed.clientHeight);
+    const delta = targetTop - startTop;
+    if (delta <= 1) {
+      setAutoScroll(true, { programmaticMs: 260 });
+      syncAutoScrollMetrics();
+      if (APP.ui) APP.ui.updateScrollBottomBtn();
+      return;
+    }
+
+    setAutoScroll(true, { programmaticMs: 420 });
+    const duration = 280;
+    const rec = { rafId: 0, startTime: null };
+    micPadScrollAnim = rec;
+
+    const finish = () => {
+      if (micPadScrollAnim !== rec) return;
+      micPadScrollAnim = null;
+      const finalMax = Math.max(0, chatFeed.scrollHeight - chatFeed.clientHeight);
+      setFeedScrollInstant(finalMax);
+      setAutoScroll(true, { programmaticMs: 240 });
+      if (state.activeChatId) {
+        recordChatScrollPosition(state.activeChatId, chatFeed.scrollTop, false);
+      }
+      if (APP.ui) APP.ui.updateScrollBottomBtn();
+    };
+
+    const step = (now) => {
+      if (micPadScrollAnim !== rec) return;
+      if (rec.startTime === null) rec.startTime = now;
+      const rawT = Math.min(1, (now - rec.startTime) / duration);
+      const eased = rawT >= 1 ? 1 : sampleCubicBezier(rawT, 0.32, 0.72, 0, 1);
+      const liveMax = Math.max(0, chatFeed.scrollHeight - chatFeed.clientHeight);
+      const curTop = Math.min(liveMax, startTop + (liveMax - startTop) * eased);
+      chatFeed.scrollTop = curTop;
+      lastKnownScrollTop = curTop;
+      lastKnownMaxScroll = liveMax;
+      if (rawT < 1) {
+        rec.rafId = requestAnimationFrame(step);
+      } else {
+        finish();
+      }
+    };
+
+    rec.rafId = requestAnimationFrame(step);
+  }
 
   function getAutoScrollThresholdPx() {
     const screenH = window.innerHeight || chatFeed.clientHeight || 600;
-    return Math.max(80, Math.round(screenH * AUTO_SCROLL_VIEWPORT_RATIO));
+    const base = Math.max(80, Math.round(screenH * AUTO_SCROLL_VIEWPORT_RATIO));
+    return base + getMicExtraPadPx();
   }
 
   function getFeedScrollMetrics() {
@@ -2683,6 +2757,7 @@
   }
 
   function scrollToBottomSmooth() {
+    cancelMicPadScrollAnim();
     cancelPendingScrollRestore();
     setAutoScroll(true, { programmaticMs: 700 });
     const maxScroll = Math.max(0, chatFeed.scrollHeight - chatFeed.clientHeight);
@@ -2709,6 +2784,7 @@
   function markFeedTouchStart(e) {
     isUserTouchingFeed = true;
     collapseScrollInterrupted = true;
+    cancelMicPadScrollAnim();
     programmaticScrollUntil = 0;
     clearTimeout(userTouchEndTimer);
     cancelPendingScrollRestore();
@@ -2791,6 +2867,7 @@
   chatFeed.addEventListener('touchcancel', markFeedTouchEnd, { passive: true });
   chatFeed.addEventListener('wheel', (e) => {
     collapseScrollInterrupted = true;
+    cancelMicPadScrollAnim();
     programmaticScrollUntil = 0;
     cancelPendingScrollRestore();
     const { rawDist } = getFeedScrollMetrics();
@@ -2816,6 +2893,7 @@
   chatFeed.addEventListener('scroll', () => {
     if (
       isRenderingFeed ||
+      micPadScrollAnim ||
       hasActiveCollapseAnim(chatFeed) ||
       (APP.ui && APP.ui.isEditScrollAnimating && APP.ui.isEditScrollAnimating())
     ) {
@@ -3004,6 +3082,10 @@
     const restoreScroll = Boolean(opts && opts.restoreScroll);
     const sameChat = Boolean(chat && lastRenderedChatId && lastRenderedChatId === chat.id);
     if (!sameChat && lastRenderedChatId) {
+      cancelMicPadScrollAnim();
+      if (state.micState === 'idle') {
+        chatFeed.classList.remove('has-mic-pad');
+      }
       unloadMediaInContainer(chatFeed, false);
       if (APP.media && typeof APP.media.releaseAllUrls === 'function') {
         APP.media.releaseAllUrls({ keepPinned: true });
@@ -5446,6 +5528,42 @@
   }
 
   if (bus && typeof bus.on === 'function') {
+    bus.on('mic:starting', () => {
+      if (state.handsFree || !chatFeed) return;
+      const { rawDist } = getFeedScrollMetrics();
+      const threshold = getAutoScrollThresholdPx();
+      preMicAutoScroll = Boolean(autoScrollEnabled || rawDist <= threshold);
+    });
+
+    bus.on('stt:state', (ev) => {
+      if (!chatFeed || state.handsFree) return;
+      const mode = ev && ev.mode ? ev.mode : state.micState;
+      if (mode === 'recording') {
+        const hadPad = chatFeed.classList.contains('has-mic-pad');
+        chatFeed.classList.add('has-mic-pad');
+        if (preMicAutoScroll) {
+          requestAnimationFrame(() => {
+            if (!state.handsFree && state.micState === 'recording') {
+              animateFeedScrollForMicPad();
+            }
+          });
+        } else {
+          if (!hadPad) {
+            programmaticScrollUntil = Math.max(programmaticScrollUntil, Date.now() + 260);
+          }
+          syncAutoScrollMetrics();
+        }
+      } else if (mode === 'idle') {
+        cancelMicPadScrollAnim();
+        programmaticScrollUntil = Math.max(programmaticScrollUntil, Date.now() + 260);
+        syncAutoScrollMetrics();
+        const { rawDist } = getFeedScrollMetrics();
+        if (rawDist <= getAutoScrollThresholdPx() && (Date.now() - lastUserUpScrollAt) >= 280) {
+          autoScrollEnabled = true;
+        }
+      }
+    });
+
     bus.on('media:changed', (ev) => {
       if (!ev || !Array.isArray(ev.deletedIds) || ev.deletedIds.length === 0) return;
       if (lightboxActiveMediaId && ev.deletedIds.includes(lightboxActiveMediaId)) {

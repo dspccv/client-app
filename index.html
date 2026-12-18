@@ -215,16 +215,16 @@
       transition: opacity 0.16s ease;
     }
 
+    .chat-feed.has-mic-pad,
     body.mic-recording:not(.hands-free-active) .chat-feed,
     body.mic-transcribing:not(.hands-free-active) .chat-feed {
-      margin-bottom: var(--feed-bottom, 116px);
-      padding-bottom: 160px;
+      --mic-extra-pad: 138px;
     }
 
+    html.t2-collapsed .chat-feed.has-mic-pad,
     html.t2-collapsed body.mic-recording:not(.hands-free-active) .chat-feed,
     html.t2-collapsed body.mic-transcribing:not(.hands-free-active) .chat-feed {
-      margin-bottom: var(--feed-bottom, 116px);
-      padding-bottom: 134px;
+      --mic-extra-pad: 164px;
     }
 
     /* ==========================================================================
@@ -1114,7 +1114,7 @@
       overflow-anchor: none;
       touch-action: pan-y;
       background-color: var(--bg);
-      padding: 8px 16px 38px;
+      padding: 8px 16px calc(38px + var(--mic-extra-pad, 0px));
       display: flex;
       flex-direction: column;
       gap: 20px;
@@ -2229,6 +2229,12 @@
       --t2-inner-opacity: 0.06;
       --t2-peak-opacity: 0;
       --t2-bloom-opacity: 0.10;
+      --t2-aura-blur-near: 5.5px;
+      --t2-aura-blur-far: 13px;
+      --t2-aura-inset-y: 3px;
+      --t2-aura-inset-x: 6px;
+      --t2-aura-radius: 38px;
+      --t2-aura-opacity-mult: 0.44;
       position: relative;
       isolation: isolate;
       z-index: 2;
@@ -2425,11 +2431,11 @@
       will-change: opacity, transform;
     }
 
-    /* Near Gaussian shoulder: compact 5.5px blur hugging the pill edge */
+    /* Near Gaussian shoulder: strictly behind pill shell (z-index: -2), tunable via outer blur CSS vars */
     .t2-pill-aura::before {
-      inset: 4px 7px;
-      border-radius: 37px;
-      opacity: calc(var(--t2-glow-opacity, 0.04) * 0.44);
+      inset: calc(var(--t2-aura-inset-y, 3px) + 1px) calc(var(--t2-aura-inset-x, 6px) + 1px);
+      border-radius: max(0px, calc(var(--t2-aura-radius, 38px) - 1px));
+      opacity: calc(var(--t2-glow-opacity, 0.04) * var(--t2-aura-opacity-mult, 0.44));
       background-color: transparent;
       background-image: radial-gradient(
         ellipse 96% 96% at 50% 50%,
@@ -2438,15 +2444,15 @@
         rgba(var(--t2-speak-rgb, 184, 236, 255), 0.14) 86%,
         rgba(var(--t2-speak-rgb, 184, 236, 255), 0) 100%
       );
-      filter: blur(5.5px);
-      -webkit-filter: blur(5.5px);
+      filter: blur(var(--t2-aura-blur-near, 5.5px));
+      -webkit-filter: blur(var(--t2-aura-blur-near, 5.5px));
     }
 
-    /* Far Gaussian feather tail: tighter 13px rolloff melting cleanly into #000000 */
+    /* Far Gaussian feather tail: smooth rolloff melting cleanly into #000000 outside the pill */
     .t2-pill-aura::after {
-      inset: 3px 6px;
-      border-radius: 38px;
-      opacity: calc(var(--t2-glow-opacity, 0.04) * 0.44);
+      inset: var(--t2-aura-inset-y, 3px) var(--t2-aura-inset-x, 6px);
+      border-radius: var(--t2-aura-radius, 38px);
+      opacity: calc(var(--t2-glow-opacity, 0.04) * var(--t2-aura-opacity-mult, 0.44));
       background-color: transparent;
       background-image: radial-gradient(
         ellipse 94% 94% at 50% 50%,
@@ -2455,8 +2461,8 @@
         rgba(var(--t2-speak-rgb, 184, 236, 255), 0.08) 84%,
         rgba(var(--t2-speak-rgb, 184, 236, 255), 0) 100%
       );
-      filter: blur(13px);
-      -webkit-filter: blur(13px);
+      filter: blur(var(--t2-aura-blur-far, 13px));
+      -webkit-filter: blur(var(--t2-aura-blur-far, 13px));
     }
 
     .tier2-row.has-custom-bg .t2-pill-aura::before {
@@ -2464,8 +2470,8 @@
       background-size: cover;
       background-position: center;
       background-repeat: no-repeat;
-      filter: blur(5.5px);
-      -webkit-filter: blur(5.5px);
+      filter: blur(var(--t2-aura-blur-near, 5.5px));
+      -webkit-filter: blur(var(--t2-aura-blur-near, 5.5px));
     }
 
     .tier2-row.has-custom-bg .t2-pill-aura::after {
@@ -2473,20 +2479,20 @@
       background-size: cover;
       background-position: center;
       background-repeat: no-repeat;
-      filter: blur(13px);
-      -webkit-filter: blur(13px);
+      filter: blur(var(--t2-aura-blur-far, 13px));
+      -webkit-filter: blur(var(--t2-aura-blur-far, 13px));
     }
 
     .tier2-row.has-custom-bg.is-light-bg .t2-pill-aura::before {
-      opacity: calc(var(--t2-glow-opacity, 0.04) * 0.34);
-      filter: blur(5.5px);
-      -webkit-filter: blur(5.5px);
+      opacity: calc(var(--t2-glow-opacity, 0.04) * var(--t2-aura-opacity-mult, 0.44) * 0.78);
+      filter: blur(var(--t2-aura-blur-near, 5.5px));
+      -webkit-filter: blur(var(--t2-aura-blur-near, 5.5px));
     }
 
     .tier2-row.has-custom-bg.is-light-bg .t2-pill-aura::after {
-      opacity: calc(var(--t2-glow-opacity, 0.04) * 0.34);
-      filter: blur(13px);
-      -webkit-filter: blur(13px);
+      opacity: calc(var(--t2-glow-opacity, 0.04) * var(--t2-aura-opacity-mult, 0.44) * 0.78);
+      filter: blur(var(--t2-aura-blur-far, 13px));
+      -webkit-filter: blur(var(--t2-aura-blur-far, 13px));
     }
 
     /* Pass 1: Pre-baked tone-curve peak brightness/contrast crossfade inside clip (zero blend-mode artifacts, zero filter) */
@@ -2520,7 +2526,7 @@
       inset: 0;
       border-radius: inherit;
       pointer-events: none;
-      opacity: calc(var(--t2-peak-opacity, 0) * 0.85);
+      opacity: var(--t2-peak-opacity, 0);
       background-color: #121218;
       background-image: var(--t2-bg-peak-img, var(--t2-bg-img));
       background-size: cover;
@@ -13922,6 +13928,14 @@
                                 </button>
                               </div>
 
+                              <div class="audio-field-row" id="personaAnimModeRow">
+                                <span class="audio-field-label">Animation mode</span>
+                                <button class="audio-select-btn" id="personaAnimModeBtn" type="button" data-popover="personaAnimMode" aria-haspopup="listbox" aria-label="Animation mode">
+                                  <span id="personaAnimModeLabel">Voice-reactive</span>
+                                  <svg class="chev" viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9"></polyline></svg>
+                                </button>
+                              </div>
+
                               <div class="audio-field-row tagpack-direction-row" id="personaRingColorRow">
                                 <span class="audio-field-label">Hands-Free Ring</span>
                                 <button class="audio-select-btn tagpack-direction-btn persona-ring-color-btn" id="personaRingColorBtn" type="button" aria-label="Hands-Free Ring color">
@@ -13931,6 +13945,95 @@
                                   </span>
                                   <svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><polyline points="9 6 15 12 9 18"></polyline></svg>
                                 </button>
+                              </div>
+                            </div>
+
+                            <!-- Global Pill Background Peak Tone & Outer Blur Sliders -->
+                            <div class="tagpack-controls-wrap" id="personaBgTuneWrap">
+                              <div class="audio-sliders-stack" id="pillBgTuneSliders">
+                                <div class="audio-slider-block" id="pillBgHighlightsBlock">
+                                  <div class="section-label" title="Double-tap to reset">
+                                    <span>Peak Highlights:</span>
+                                    <strong class="section-label-val" id="pillBgHighlightsVal">0</strong>
+                                  </div>
+                                  <div class="audio-slider-card">
+                                    <span class="slider-bound slider-bound-min">-100</span>
+                                    <input type="range" class="mono-range" id="pillBgHighlightsSlider" min="-100" max="100" step="1" value="0" aria-label="Peak Highlights">
+                                    <span class="slider-bound slider-bound-max">+100</span>
+                                  </div>
+                                </div>
+
+                                <div class="audio-slider-block" id="pillBgSaturationBlock">
+                                  <div class="section-label" title="Double-tap to reset">
+                                    <span>Peak Saturation:</span>
+                                    <strong class="section-label-val" id="pillBgSaturationVal">0</strong>
+                                  </div>
+                                  <div class="audio-slider-card">
+                                    <span class="slider-bound slider-bound-min">-100</span>
+                                    <input type="range" class="mono-range" id="pillBgSaturationSlider" min="-100" max="100" step="1" value="0" aria-label="Peak Saturation">
+                                    <span class="slider-bound slider-bound-max">+100</span>
+                                  </div>
+                                </div>
+
+                                <div class="audio-slider-block" id="pillBgMidShadowsBlock">
+                                  <div class="section-label" title="Double-tap to reset">
+                                    <span>Mid Shadows:</span>
+                                    <strong class="section-label-val" id="pillBgMidShadowsVal">0</strong>
+                                  </div>
+                                  <div class="audio-slider-card">
+                                    <span class="slider-bound slider-bound-min">-100</span>
+                                    <input type="range" class="mono-range" id="pillBgMidShadowsSlider" min="-100" max="100" step="1" value="0" aria-label="Mid Shadows">
+                                    <span class="slider-bound slider-bound-max">+100</span>
+                                  </div>
+                                </div>
+
+                                <div class="audio-slider-block" id="pillBgDeepShadowsBlock">
+                                  <div class="section-label" title="Double-tap to reset">
+                                    <span>Deep Shadows:</span>
+                                    <strong class="section-label-val" id="pillBgDeepShadowsVal">0</strong>
+                                  </div>
+                                  <div class="audio-slider-card">
+                                    <span class="slider-bound slider-bound-min">-100</span>
+                                    <input type="range" class="mono-range" id="pillBgDeepShadowsSlider" min="-100" max="100" step="1" value="0" aria-label="Deep Shadows">
+                                    <span class="slider-bound slider-bound-max">+100</span>
+                                  </div>
+                                </div>
+
+                                <div class="audio-slider-block" id="pillBgBlurFeatherBlock">
+                                  <div class="section-label" title="Double-tap to reset">
+                                    <span>Blur Feather:</span>
+                                    <strong class="section-label-val" id="pillBgBlurFeatherVal">35</strong>
+                                  </div>
+                                  <div class="audio-slider-card">
+                                    <span class="slider-bound slider-bound-min">0</span>
+                                    <input type="range" class="mono-range" id="pillBgBlurFeatherSlider" min="0" max="100" step="1" value="35" aria-label="Blur Feather">
+                                    <span class="slider-bound slider-bound-max">100</span>
+                                  </div>
+                                </div>
+
+                                <div class="audio-slider-block" id="pillBgBlurRadiusBlock">
+                                  <div class="section-label" title="Double-tap to reset">
+                                    <span>Blur Radius:</span>
+                                    <strong class="section-label-val" id="pillBgBlurRadiusVal">25</strong>
+                                  </div>
+                                  <div class="audio-slider-card">
+                                    <span class="slider-bound slider-bound-min">0</span>
+                                    <input type="range" class="mono-range" id="pillBgBlurRadiusSlider" min="0" max="100" step="1" value="25" aria-label="Blur Radius">
+                                    <span class="slider-bound slider-bound-max">100</span>
+                                  </div>
+                                </div>
+
+                                <div class="audio-slider-block" id="pillBgBlurOpacityBlock">
+                                  <div class="section-label" title="Double-tap to reset">
+                                    <span>Blur Opacity:</span>
+                                    <strong class="section-label-val" id="pillBgBlurOpacityVal">44</strong>
+                                  </div>
+                                  <div class="audio-slider-card">
+                                    <span class="slider-bound slider-bound-min">0</span>
+                                    <input type="range" class="mono-range" id="pillBgBlurOpacitySlider" min="0" max="100" step="1" value="44" aria-label="Blur Opacity">
+                                    <span class="slider-bound slider-bound-max">100</span>
+                                  </div>
+                                </div>
                               </div>
                             </div>
                             <input type="file" id="personaAvatarFileInput" accept="image/png,image/jpeg,image/webp,image/gif,image/avif,image/*" hidden>
