@@ -9449,145 +9449,33 @@
     return 0.2104542553 * l + 0.7936177850 * m - 0.0040720468 * s;
   }
 
-  function boxBlurPremulRgba(buf, w, h, radius, passes) {
-    let cur = buf;
-    let tmp = new Float32Array(buf.length);
-    const inv = 1 / (radius * 2 + 1);
-    for (let pass = 0; pass < passes; pass++) {
-      // Horizontal pass
-      for (let y = 0; y < h; y++) {
-        const rowOff = y * w;
-        for (let x = 0; x < w; x++) {
-          let sr = 0;
-          let sg = 0;
-          let sb = 0;
-          let sa = 0;
-          for (let dx = -radius; dx <= radius; dx++) {
-            const sx = x + dx < 0 ? 0 : (x + dx >= w ? w - 1 : x + dx);
-            const o = (rowOff + sx) * 4;
-            sr += cur[o];
-            sg += cur[o + 1];
-            sb += cur[o + 2];
-            sa += cur[o + 3];
-          }
-          const dst = (rowOff + x) * 4;
-          tmp[dst] = sr * inv;
-          tmp[dst + 1] = sg * inv;
-          tmp[dst + 2] = sb * inv;
-          tmp[dst + 3] = sa * inv;
-        }
-      }
-      // Vertical pass
-      for (let y = 0; y < h; y++) {
-        for (let x = 0; x < w; x++) {
-          let sr = 0;
-          let sg = 0;
-          let sb = 0;
-          let sa = 0;
-          for (let dy = -radius; dy <= radius; dy++) {
-            const sy = y + dy < 0 ? 0 : (y + dy >= h ? h - 1 : y + dy);
-            const o = (sy * w + x) * 4;
-            sr += tmp[o];
-            sg += tmp[o + 1];
-            sb += tmp[o + 2];
-            sa += tmp[o + 3];
-          }
-          const dst = (y * w + x) * 4;
-          cur[dst] = sr * inv;
-          cur[dst + 1] = sg * inv;
-          cur[dst + 2] = sb * inv;
-          cur[dst + 3] = sa * inv;
-        }
-      }
+  function buildAdaptivePillBloomFilters(lums) {
+    if (!lums || lums.length < 4) return null;
+    lums.sort((a, b) => a - b);
+    const pct = (p) => lums[Math.min(lums.length - 1, Math.max(0, Math.floor((lums.length - 1) * p)))];
+    const yLow = Math.max(0.08, pct(0.60));
+    const yHigh = Math.max(yLow + 0.10, pct(0.97));
+    const yMid = 0.5 * (yLow + yHigh);
+    const cMax = 6.5;
+    let b = 0.5 / Math.max(0.12, yMid);
+    let c = 1.0 / (b * Math.max(0.10, yHigh - yLow));
+    if (c > cMax) {
+      c = cMax;
+      // Anchor black floor at p60 so shadows & midtones map cleanly to 0 (no milky washout)
+      b = (0.5 - 0.5 / c) / yLow;
     }
-    return cur;
-  }
-
-  function renderGlowMapDataUrl(premulBuf, w, h, radius, passes) {
-    const blurred = boxBlurPremulRgba(premulBuf, w, h, radius, passes);
-    const outCanvas = document.createElement('canvas');
-    outCanvas.width = w;
-    outCanvas.height = h;
-    const outCtx = outCanvas.getContext('2d');
-    const imgData = outCtx.createImageData(w, h);
-    const dst = imgData.data;
-    const total = w * h;
-    for (let i = 0; i < total; i++) {
-      const o = i * 4;
-      const a = Math.max(0, Math.min(1, blurred[o + 3]));
-      if (a > 0.0005) {
-        const invA = 1 / a;
-        dst[o] = Math.round(Math.max(0.90, Math.min(1, blurred[o] * invA)) * 255);
-        dst[o + 1] = Math.round(Math.max(0.90, Math.min(1, blurred[o + 1] * invA)) * 255);
-        dst[o + 2] = Math.round(Math.max(0.90, Math.min(1, blurred[o + 2] * invA)) * 255);
-        dst[o + 3] = Math.round(a * 255);
-      } else {
-        dst[o] = 255;
-        dst[o + 1] = 252;
-        dst[o + 2] = 248;
-        dst[o + 3] = 0;
-      }
-    }
-    outCtx.putImageData(imgData, 0, 0);
-    return outCanvas.toDataURL('image/png');
-  }
-
-  function buildAdaptivePillGlowMaps(data, cw, ch, srgbLums) {
-    if (!data || !srgbLums || srgbLums.length < 4) return { hiGlowUrl: '', bloomGlowUrl: '' };
-    const sorted = srgbLums.slice().sort((a, b) => a - b);
-    const pct = (p) => sorted[Math.min(sorted.length - 1, Math.max(0, Math.floor((sorted.length - 1) * p)))];
-    const p96 = pct(0.96);
-    const yLow = Math.min(pct(0.42), Math.max(0, p96 - 0.08));
-    const yHigh = Math.max(yLow + 0.10, p96);
-    const invSpan = 1 / (yHigh - yLow);
-
-    const hiPremul = new Float32Array(cw * ch * 4);
-    const bw = Math.max(16, cw >> 1);
-    const bh = Math.max(6, ch >> 1);
-    const blPremul = new Float32Array(bw * bh * 4);
-
-    for (let y = 0; y < ch; y++) {
-      for (let x = 0; x < cw; x++) {
-        const o = (y * cw + x) * 4;
-        const r = data[o] / 255;
-        const g = data[o + 1] / 255;
-        const b = data[o + 2] / 255;
-        const lum = 0.213 * r + 0.715 * g + 0.072 * b;
-        const t = Math.max(0, Math.min(1, (lum - yLow) * invSpan));
-        const sm = t * t * (3 - 2 * t);
-
-        // Pure highlight-weighted alpha: shadows stay untouched while bright areas glow strongly
-        const aHi = 0.86 * Math.pow(sm, 1.40);
-        const aBl = 0.62 * Math.pow(sm, 1.60);
-
-        const maxCh = Math.max(0.0001, r, g, b);
-        const gr = Math.max(0.90, Math.min(1, (r / maxCh) * 0.22 + 0.78));
-        const gg = Math.max(0.90, Math.min(1, (g / maxCh) * 0.22 + 0.772));
-        const gb = Math.max(0.90, Math.min(1, (b / maxCh) * 0.22 + 0.761));
-
-        hiPremul[o] = gr * aHi;
-        hiPremul[o + 1] = gg * aHi;
-        hiPremul[o + 2] = gb * aHi;
-        hiPremul[o + 3] = aHi;
-
-        const bx = x >> 1;
-        const by = y >> 1;
-        const bo = (by * bw + bx) * 4;
-        blPremul[bo] += gr * aBl * 0.25;
-        blPremul[bo + 1] += gg * aBl * 0.25;
-        blPremul[bo + 2] += gb * aBl * 0.25;
-        blPremul[bo + 3] += aBl * 0.25;
-      }
-    }
-
+    b = Math.max(0.45, Math.min(2.2, b));
+    c = Math.max(1.8, Math.min(cMax, c));
+    const b2 = Math.max(0.44, Math.min(2.2, b * 0.99));
+    const c2 = Math.max(1.6, Math.min(cMax, c * 0.88));
     return {
-      hiGlowUrl: renderGlowMapDataUrl(hiPremul, cw, ch, 2, 2),
-      bloomGlowUrl: renderGlowMapDataUrl(blPremul, bw, bh, 3, 2)
+      hiFilter: `saturate(0.18) brightness(${b.toFixed(3)}) contrast(${c.toFixed(2)}) blur(3.5px)`,
+      bloomFilter: `saturate(0.38) brightness(${b2.toFixed(3)}) contrast(${c2.toFixed(2)}) blur(11px)`
     };
   }
 
   function analyzePillBgProfile(dataUrl) {
-    if (!dataUrl) return Promise.resolve({ isLight: false, hiGlowUrl: '', bloomGlowUrl: '' });
+    if (!dataUrl) return Promise.resolve({ isLight: false, hiFilter: '', bloomFilter: '' });
     if (pillBgLightnessCache.has(dataUrl)) {
       return Promise.resolve(pillBgLightnessCache.get(dataUrl));
     }
@@ -9613,8 +9501,8 @@
             sy = (nh - sh) / 2;
           }
 
-          const cw = 96;
-          const ch = 24;
+          const cw = 64;
+          const ch = 16;
           const canvas = document.createElement('canvas');
           canvas.width = cw;
           canvas.height = ch;
@@ -9625,7 +9513,7 @@
 
           const data = ctx.getImageData(0, 0, cw, ch).data;
           // Sample the icon zone (right ~80% of the pill, excluding the avatar circle on the left)
-          const xStart = 18;
+          const xStart = 12;
           const xEnd = cw - 2;
           const yStart = 2;
           const yEnd = ch - 2;
@@ -9645,11 +9533,11 @@
           }
           const avgOkL = count > 0 ? (sumL / count) : 0;
           const isLight = avgOkL > 0.54;
-          const maps = buildAdaptivePillGlowMaps(data, cw, ch, srgbLums);
+          const filters = buildAdaptivePillBloomFilters(srgbLums) || { hiFilter: '', bloomFilter: '' };
           const profile = {
             isLight,
-            hiGlowUrl: maps.hiGlowUrl || '',
-            bloomGlowUrl: maps.bloomGlowUrl || ''
+            hiFilter: filters.hiFilter,
+            bloomFilter: filters.bloomFilter
           };
           if (pillBgLightnessCache.size >= 24) {
             const firstKey = pillBgLightnessCache.keys().next().value;
@@ -9658,10 +9546,10 @@
           pillBgLightnessCache.set(dataUrl, profile);
           resolve(profile);
         } catch (_) {
-          resolve({ isLight: false, hiGlowUrl: '', bloomGlowUrl: '' });
+          resolve({ isLight: false, hiFilter: '', bloomFilter: '' });
         }
       };
-      img.onerror = () => resolve({ isLight: false, hiGlowUrl: '', bloomGlowUrl: '' });
+      img.onerror = () => resolve({ isLight: false, hiFilter: '', bloomFilter: '' });
       img.src = dataUrl;
     });
   }
@@ -9672,41 +9560,17 @@
 
   function applyPillBgProfileToDom(profile) {
     if (!tier2Row) return;
-    const prof = profile || { isLight: false, hiGlowUrl: '', bloomGlowUrl: '' };
+    const prof = profile || { isLight: false, hiFilter: '', bloomFilter: '' };
     tier2Row.classList.toggle('is-light-bg', Boolean(prof.isLight));
-    tier2Row.style.removeProperty('--t2-hi-filter');
-    tier2Row.style.removeProperty('--t2-bloom-filter');
-
-    const hiEl = document.getElementById('t2PillHighlights');
-    if (hiEl) {
-      if (prof.hiGlowUrl) {
-        hiEl.style.backgroundImage = `url("${prof.hiGlowUrl}")`;
-        hiEl.style.backgroundSize = '100% 100%';
-        hiEl.style.backgroundPosition = 'center';
-        hiEl.style.backgroundRepeat = 'no-repeat';
-        hiEl.style.boxShadow = 'inset 0 1px 8px rgba(255, 255, 255, 0.14)';
-      } else {
-        hiEl.style.backgroundImage = '';
-        hiEl.style.backgroundSize = '';
-        hiEl.style.backgroundPosition = '';
-        hiEl.style.backgroundRepeat = '';
-        hiEl.style.boxShadow = '';
-      }
+    if (prof.hiFilter) {
+      tier2Row.style.setProperty('--t2-hi-filter', prof.hiFilter);
+    } else {
+      tier2Row.style.removeProperty('--t2-hi-filter');
     }
-
-    const bloomEl = document.getElementById('t2PillBloom');
-    if (bloomEl) {
-      if (prof.bloomGlowUrl) {
-        bloomEl.style.backgroundImage = `url("${prof.bloomGlowUrl}")`;
-        bloomEl.style.backgroundSize = '100% 100%';
-        bloomEl.style.backgroundPosition = 'center';
-        bloomEl.style.backgroundRepeat = 'no-repeat';
-      } else {
-        bloomEl.style.backgroundImage = '';
-        bloomEl.style.backgroundSize = '';
-        bloomEl.style.backgroundPosition = '';
-        bloomEl.style.backgroundRepeat = '';
-      }
+    if (prof.bloomFilter) {
+      tier2Row.style.setProperty('--t2-bloom-filter', prof.bloomFilter);
+    } else {
+      tier2Row.style.removeProperty('--t2-bloom-filter');
     }
   }
 
@@ -10373,22 +10237,20 @@
     const rawLvl = (isSpeaking && APP.tts && typeof APP.tts.getPlaybackLevel === 'function')
       ? Math.max(0, Math.min(1, Number(APP.tts.getPlaybackLevel()) || 0))
       : 0;
-    // Continuous soft-knee curve without hard cutoff jump for fluid breathing dynamics
-    const normLvl = Math.max(0, (rawLvl - 0.012) / 0.988);
-    const shaped = normLvl > 0
-      ? Math.min(1, Math.pow(normLvl, 0.82) * 1.14)
+    // Snappy highlight curve: quiet gaps drop cleanly near zero while spoken syllables hit strong peaks
+    const shaped = rawLvl > 0.015
+      ? Math.min(1, Math.pow(rawLvl, 0.72) * 1.18)
       : 0;
 
     const targetPresence = isSpeaking ? 1 : 0;
-    const pRate = targetPresence > t2GlowState.presence ? 4.2 : 2.8;
-    t2GlowState.presence += (targetPresence - t2GlowState.presence) * (1 - Math.exp(-dt * pRate));
+    const pRate = targetPresence > t2GlowState.presence ? 5.0 : 3.2;
+    t2GlowState.presence += (targetPresence - t2GlowState.presence) * Math.min(1, dt * pRate);
 
-    // Cascaded 2-stage low-pass envelope filters out syllable jitter while preserving speech flow
-    const fRate = shaped > t2GlowState.fastEnv ? 7.8 : 3.6;
-    t2GlowState.fastEnv += (shaped - t2GlowState.fastEnv) * (1 - Math.exp(-dt * fRate));
+    const fRate = shaped > t2GlowState.fastEnv ? 24.0 : 9.5;
+    t2GlowState.fastEnv += (shaped - t2GlowState.fastEnv) * Math.min(1, dt * fRate);
 
-    const sRate = t2GlowState.fastEnv > t2GlowState.slowEnv ? 4.6 : 2.3;
-    t2GlowState.slowEnv += (t2GlowState.fastEnv - t2GlowState.slowEnv) * (1 - Math.exp(-dt * sRate));
+    const sRate = shaped > t2GlowState.slowEnv ? 8.5 : 3.4;
+    t2GlowState.slowEnv += (shaped - t2GlowState.slowEnv) * Math.min(1, dt * sRate);
 
     if (
       !isSpeaking &&
@@ -10404,18 +10266,19 @@
     const p = pr * pr * (3 - 2 * pr);
     const fast = Math.max(0, Math.min(1, t2GlowState.fastEnv));
     const slow = Math.max(0, Math.min(1, t2GlowState.slowEnv));
-    const motion = fast * 0.50 + slow * 0.50;
     const hasCustomBg = Boolean(tier2Row && tier2Row.classList.contains('has-custom-bg'));
 
     t2GlowState.painted = true;
 
-    const imgScale = 1 + p * (0.001 + slow * 0.009);
+    const imgScale = 1 + p * (0.001 + slow * 0.012);
     const imgTransform = `translate3d(0, 0, 0) scale3d(${imgScale.toFixed(4)}, ${imgScale.toFixed(4)}, 1)`;
 
     if (t2PillAuraEl) {
-      const auraOp = p * (0.04 + slow * 0.24 + fast * 0.10);
-      const sx = 1 + p * (0.002 + slow * 0.009);
-      const sy = 1 + p * (0.005 + slow * 0.024);
+      const auraOp = hasCustomBg
+        ? (p * (0.03 + slow * 0.22 + fast * 0.12))
+        : (p * (0.03 + slow * 0.22 + fast * 0.12));
+      const sx = 1 + p * (0.002 + slow * 0.010);
+      const sy = 1 + p * (0.005 + slow * 0.028);
       t2PillAuraEl.style.opacity = auraOp.toFixed(3);
       t2PillAuraEl.style.transform = `translate3d(0, 0, 0) scale3d(${sx.toFixed(4)}, ${sy.toFixed(4)}, 1)`;
     }
@@ -10425,15 +10288,15 @@
     }
 
     if (t2PillHighlightsEl && hasCustomBg) {
-      const hiOp = p * (0.05 + motion * 0.85);
+      const hiOp = p * (0.02 + fast * 0.84);
       t2PillHighlightsEl.style.opacity = hiOp.toFixed(3);
       t2PillHighlightsEl.style.transform = imgTransform;
     }
 
     if (t2PillBloomEl) {
       const bloomOp = hasCustomBg
-        ? (p * (0.04 + slow * 0.34 + fast * 0.26))
-        : (p * (0.04 + motion * 0.42));
+        ? (p * (0.02 + slow * 0.16 + fast * 0.42))
+        : (p * (0.04 + fast * 0.42));
       t2PillBloomEl.style.opacity = bloomOp.toFixed(3);
       t2PillBloomEl.style.transform = imgTransform;
     }
