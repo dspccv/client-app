@@ -2394,7 +2394,7 @@
       -webkit-clip-path: inset(0 round 9999px);
     }
 
-    /* Soft external OLED Ambilight bloom behind pill (wrapper fades 400ms ease-out; pseudo-elements react via CSS vars) */
+    /* Soft external OLED Ambilight bloom behind pill (tight 2x shorter reach, -50% intensity, 400ms ease-out fade) */
     .t2-pill-aura {
       position: absolute;
       inset: 0;
@@ -2416,40 +2416,44 @@
       position: absolute;
       pointer-events: none;
       transform-origin: center center;
-      transform: translate3d(0, 0, 0) scale3d(var(--t2-glow-scale-x, 1), var(--t2-glow-scale, 1), 1);
+      transform: translate3d(0, 0, 0) scale3d(
+        calc(1 + (var(--t2-glow-scale-x, 1) - 1) * 0.5),
+        calc(1 + (var(--t2-glow-scale, 1) - 1) * 0.5),
+        1
+      );
       will-change: opacity, transform;
     }
 
-    /* Primary OLED bloom ring: soft radial gradient or blurred artwork bleed */
+    /* Primary OLED bloom ring: compact tight halo */
     .t2-pill-aura::before {
-      inset: -7px -5px;
-      border-radius: 48px;
-      opacity: var(--t2-glow-opacity, 0.25);
+      inset: -3.5px -2.5px;
+      border-radius: 44px;
+      opacity: calc(var(--t2-glow-opacity, 0.25) * 0.5);
       background-color: transparent;
       background-image: radial-gradient(
         ellipse 88% 96% at 50% 50%,
-        rgba(var(--t2-speak-rgb, 184, 236, 255), 0.56) 0%,
-        rgba(var(--t2-speak-rgb, 184, 236, 255), 0.24) 52%,
+        rgba(var(--t2-speak-rgb, 184, 236, 255), 0.50) 0%,
+        rgba(var(--t2-speak-rgb, 184, 236, 255), 0.20) 52%,
         rgba(var(--t2-speak-rgb, 184, 236, 255), 0) 86%
       );
-      filter: blur(12px);
-      -webkit-filter: blur(12px);
+      filter: blur(6px);
+      -webkit-filter: blur(6px);
     }
 
-    /* Secondary wide atmospheric OLED halo for Siri / Voice depth without box-shadow */
+    /* Secondary atmospheric OLED halo: halved reach and softened intensity */
     .t2-pill-aura::after {
-      inset: -14px -10px;
-      border-radius: 54px;
-      opacity: calc(var(--t2-glow-opacity, 0.25) * 0.48);
+      inset: -7px -5px;
+      border-radius: 48px;
+      opacity: calc(var(--t2-glow-opacity, 0.25) * 0.22);
       background-color: transparent;
       background-image: radial-gradient(
         ellipse 92% 100% at 50% 50%,
-        rgba(var(--t2-speak-rgb, 184, 236, 255), 0.34) 0%,
-        rgba(var(--t2-speak-rgb, 184, 236, 255), 0.12) 56%,
+        rgba(var(--t2-speak-rgb, 184, 236, 255), 0.30) 0%,
+        rgba(var(--t2-speak-rgb, 184, 236, 255), 0.10) 56%,
         rgba(var(--t2-speak-rgb, 184, 236, 255), 0) 88%
       );
-      filter: blur(20px);
-      -webkit-filter: blur(20px);
+      filter: blur(10px);
+      -webkit-filter: blur(10px);
     }
 
     .tier2-row.has-custom-bg .t2-pill-aura::before {
@@ -2457,8 +2461,8 @@
       background-size: cover;
       background-position: center;
       background-repeat: no-repeat;
-      filter: blur(12px) saturate(1.42) brightness(1.18);
-      -webkit-filter: blur(12px) saturate(1.42) brightness(1.18);
+      filter: blur(6px) saturate(1.30) brightness(1.08);
+      -webkit-filter: blur(6px) saturate(1.30) brightness(1.08);
     }
 
     .tier2-row.has-custom-bg .t2-pill-aura::after {
@@ -2466,21 +2470,21 @@
       background-size: cover;
       background-position: center;
       background-repeat: no-repeat;
-      filter: blur(22px) saturate(1.52) brightness(1.10);
-      -webkit-filter: blur(22px) saturate(1.52) brightness(1.10);
+      filter: blur(11px) saturate(1.38) brightness(1.04);
+      -webkit-filter: blur(11px) saturate(1.38) brightness(1.04);
     }
 
     .tier2-row.has-custom-bg.is-light-bg .t2-pill-aura::before {
-      filter: blur(12px) saturate(1.26) brightness(1.04);
-      -webkit-filter: blur(12px) saturate(1.26) brightness(1.04);
+      filter: blur(6px) saturate(1.18) brightness(1.00);
+      -webkit-filter: blur(6px) saturate(1.18) brightness(1.00);
     }
 
     .tier2-row.has-custom-bg.is-light-bg .t2-pill-aura::after {
-      filter: blur(22px) saturate(1.32) brightness(1.00);
-      -webkit-filter: blur(22px) saturate(1.32) brightness(1.00);
+      filter: blur(11px) saturate(1.22) brightness(0.98);
+      -webkit-filter: blur(11px) saturate(1.22) brightness(0.98);
     }
 
-    /* Pass 1: Restrained glass top sheen inside clip (zero CSS filter, zero box-shadow, WebKit-safe) */
+    /* Pass 1: Color-dodge specular highlight lift inside clip (lifts ultra-bright pixels, leaves shadows untouched, zero CSS filter) */
     .t2-pill-highlights {
       position: absolute;
       left: 0;
@@ -2493,6 +2497,7 @@
       pointer-events: none;
       opacity: 0;
       display: none;
+      mix-blend-mode: color-dodge;
       transition: opacity 400ms ease-out;
       will-change: opacity;
     }
@@ -2511,38 +2516,23 @@
       inset: 0;
       border-radius: inherit;
       pointer-events: none;
-      opacity: var(--t2-inner-opacity, 0.06);
+      opacity: min(1, calc(var(--t2-inner-opacity, 0.06) * 1.55));
+      background-color: #000000;
       background-image:
-        radial-gradient(
-          ellipse 72% 110% at 50% 42%,
-          rgba(255, 253, 248, 0.22) 0%,
-          rgba(255, 251, 246, 0.09) 44%,
-          rgba(255, 250, 245, 0) 82%
-        ),
-        linear-gradient(
-          180deg,
-          rgba(255, 255, 255, 0.16) 0%,
-          rgba(255, 255, 255, 0.03) 36%,
-          rgba(255, 255, 255, 0) 70%
-        );
-      transform: translate3d(0, 0, 0) scale3d(var(--t2-glow-scale-x, 1), var(--t2-glow-scale, 1), 1);
-      will-change: opacity, transform;
+        linear-gradient(rgba(0, 0, 0, 0.34), rgba(0, 0, 0, 0.34)),
+        var(--t2-bg-img);
+      background-size: cover;
+      background-position: center;
+      background-repeat: no-repeat;
+      transform: translate3d(0, 0, 0);
+      will-change: opacity;
     }
 
     .tier2-row.has-custom-bg.is-light-bg .t2-pill-highlights::before {
+      opacity: min(1, calc(var(--t2-inner-opacity, 0.06) * 1.35));
       background-image:
-        radial-gradient(
-          ellipse 72% 110% at 50% 42%,
-          rgba(255, 254, 250, 0.26) 0%,
-          rgba(255, 252, 248, 0.11) 44%,
-          rgba(255, 250, 245, 0) 82%
-        ),
-        linear-gradient(
-          180deg,
-          rgba(255, 255, 255, 0.20) 0%,
-          rgba(255, 255, 255, 0.04) 38%,
-          rgba(255, 255, 255, 0) 72%
-        );
+        linear-gradient(rgba(0, 0, 0, 0.42), rgba(0, 0, 0, 0.42)),
+        var(--t2-bg-img);
     }
 
     /* Pass 2: Soft atmospheric dual-lobe OLED swell inside clip (pure gradients, zero filter/box-shadow) */
@@ -2596,34 +2586,40 @@
       }
     }
 
+    .tier2-row.has-custom-bg .t2-pill-bloom {
+      mix-blend-mode: screen;
+    }
+
     .tier2-row.has-custom-bg .t2-pill-bloom::before {
+      opacity: calc(var(--t2-bloom-opacity, 0.10) * 0.72);
       background-image:
         radial-gradient(
           ellipse 56% 124% at 34% 44%,
-          rgba(255, 250, 242, 0.18) 0%,
-          rgba(255, 250, 242, 0.07) 48%,
+          rgba(255, 250, 242, 0.16) 0%,
+          rgba(255, 250, 242, 0.06) 48%,
           rgba(255, 250, 242, 0) 84%
         ),
         radial-gradient(
           ellipse 54% 118% at 68% 54%,
-          rgba(255, 252, 248, 0.14) 0%,
-          rgba(255, 252, 248, 0.05) 48%,
+          rgba(255, 252, 248, 0.12) 0%,
+          rgba(255, 252, 248, 0.04) 48%,
           rgba(255, 252, 248, 0) 84%
         );
     }
 
     .tier2-row.has-custom-bg.is-light-bg .t2-pill-bloom::before {
+      opacity: calc(var(--t2-bloom-opacity, 0.10) * 0.65);
       background-image:
         radial-gradient(
           ellipse 58% 126% at 34% 44%,
-          rgba(255, 252, 246, 0.22) 0%,
-          rgba(255, 252, 246, 0.08) 48%,
+          rgba(255, 252, 246, 0.20) 0%,
+          rgba(255, 252, 246, 0.07) 48%,
           rgba(255, 252, 246, 0) 86%
         ),
         radial-gradient(
           ellipse 56% 120% at 68% 54%,
-          rgba(255, 254, 250, 0.18) 0%,
-          rgba(255, 254, 250, 0.06) 48%,
+          rgba(255, 254, 250, 0.16) 0%,
+          rgba(255, 254, 250, 0.05) 48%,
           rgba(255, 254, 250, 0) 86%
         );
     }
