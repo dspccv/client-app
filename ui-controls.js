@@ -9432,11 +9432,10 @@
     });
   }
 
-  // Measured peak BT.709 luma LUT + chroma boost matching normal->peak reference delta
-  const PILL_PEAK_CHROMA_GAIN = 1.418;
+  // Pure 1D RGB brightness/contrast tone-curve LUT (no HSL, no saturation; toned down ~15% from full peak)
   const PILL_PEAK_TONE_LUT = (() => {
-    const xs = [0, 64, 120, 155, 195, 218, 255];
-    const ys = [0, 78, 137, 174, 254, 255, 255];
+    const xs = [0, 64, 128, 175, 215, 255];
+    const ys = [0, 73, 138, 206, 249, 255];
     const n = xs.length;
     const h = [];
     const delta = [];
@@ -9488,7 +9487,6 @@
       const imgData = ctx.getImageData(0, 0, tw, th);
       const px = imgData.data;
       const lut = PILL_PEAK_TONE_LUT;
-      const sat = PILL_PEAK_CHROMA_GAIN;
       const scrimKeep = isLight ? 0.92 : 0.78;
       const scrimR = isLight ? 255 * 0.08 : 10 * 0.22;
       const scrimG = isLight ? 255 * 0.08 : 10 * 0.22;
@@ -9497,15 +9495,9 @@
         const rn = px[i] * scrimKeep + scrimR;
         const gn = px[i + 1] * scrimKeep + scrimG;
         const bn = px[i + 2] * scrimKeep + scrimB;
-        const yn = 0.2126 * rn + 0.7152 * gn + 0.0722 * bn;
-        const yi = yn <= 0 ? 0 : (yn >= 255 ? 255 : Math.round(yn));
-        const yp = lut[yi];
-        const ro = yp + (rn - yn) * sat;
-        const go = yp + (gn - yn) * sat;
-        const bo = yp + (bn - yn) * sat;
-        px[i] = ro <= 0 ? 0 : (ro >= 255 ? 255 : Math.round(ro));
-        px[i + 1] = go <= 0 ? 0 : (go >= 255 ? 255 : Math.round(go));
-        px[i + 2] = bo <= 0 ? 0 : (bo >= 255 ? 255 : Math.round(bo));
+        px[i] = lut[rn <= 0 ? 0 : (rn >= 255 ? 255 : Math.round(rn))];
+        px[i + 1] = lut[gn <= 0 ? 0 : (gn >= 255 ? 255 : Math.round(gn))];
+        px[i + 2] = lut[bn <= 0 ? 0 : (bn >= 255 ? 255 : Math.round(bn))];
       }
       ctx.putImageData(imgData, 0, 0);
       try {
@@ -9535,33 +9527,8 @@
     return 0.2104542553 * l + 0.7936177850 * m - 0.0040720468 * s;
   }
 
-  function buildAdaptivePillBloomFilters(lums) {
-    if (!lums || lums.length < 4) return null;
-    lums.sort((a, b) => a - b);
-    const pct = (p) => lums[Math.min(lums.length - 1, Math.max(0, Math.floor((lums.length - 1) * p)))];
-    const yLow = Math.max(0.08, pct(0.60));
-    const yHigh = Math.max(yLow + 0.10, pct(0.97));
-    const yMid = 0.5 * (yLow + yHigh);
-    const cMax = 6.5;
-    let b = 0.5 / Math.max(0.12, yMid);
-    let c = 1.0 / (b * Math.max(0.10, yHigh - yLow));
-    if (c > cMax) {
-      c = cMax;
-      // Anchor black floor at p60 so shadows & midtones map cleanly to 0 (no milky washout)
-      b = (0.5 - 0.5 / c) / yLow;
-    }
-    b = Math.max(0.45, Math.min(2.2, b));
-    c = Math.max(1.8, Math.min(cMax, c));
-    const b2 = Math.max(0.44, Math.min(2.2, b * 0.99));
-    const c2 = Math.max(1.6, Math.min(cMax, c * 0.88));
-    return {
-      hiFilter: `saturate(0.18) brightness(${b.toFixed(3)}) contrast(${c.toFixed(2)}) blur(3.5px)`,
-      bloomFilter: `saturate(0.38) brightness(${b2.toFixed(3)}) contrast(${c2.toFixed(2)}) blur(11px)`
-    };
-  }
-
   function analyzePillBgProfile(dataUrl) {
-    if (!dataUrl) return Promise.resolve({ isLight: false, hiFilter: '', bloomFilter: '', peakDataUrl: '' });
+    if (!dataUrl) return Promise.resolve({ isLight: false, peakDataUrl: '' });
     if (pillBgLightnessCache.has(dataUrl)) {
       return Promise.resolve(pillBgLightnessCache.get(dataUrl));
     }
@@ -9605,26 +9572,18 @@
           const yEnd = ch - 2;
           let sumL = 0;
           let count = 0;
-          const srgbLums = [];
           for (let y = yStart; y < yEnd; y++) {
             for (let x = xStart; x < xEnd; x++) {
               const idx = (y * cw + x) * 4;
-              const r = data[idx];
-              const g = data[idx + 1];
-              const bCh = data[idx + 2];
-              sumL += rgbToOkLabL(r, g, bCh);
-              srgbLums.push((0.213 * r + 0.715 * g + 0.072 * bCh) / 255);
+              sumL += rgbToOkLabL(data[idx], data[idx + 1], data[idx + 2]);
               count += 1;
             }
           }
           const avgOkL = count > 0 ? (sumL / count) : 0;
           const isLight = avgOkL > 0.54;
-          const filters = buildAdaptivePillBloomFilters(srgbLums) || { hiFilter: '', bloomFilter: '' };
           const peakDataUrl = buildPeakTonePillBgDataUrl(img, isLight);
           const profile = {
             isLight,
-            hiFilter: filters.hiFilter,
-            bloomFilter: filters.bloomFilter,
             peakDataUrl
           };
           if (pillBgLightnessCache.size >= 24) {
@@ -9634,10 +9593,10 @@
           pillBgLightnessCache.set(dataUrl, profile);
           resolve(profile);
         } catch (_) {
-          resolve({ isLight: false, hiFilter: '', bloomFilter: '', peakDataUrl: '' });
+          resolve({ isLight: false, peakDataUrl: '' });
         }
       };
-      img.onerror = () => resolve({ isLight: false, hiFilter: '', bloomFilter: '', peakDataUrl: '' });
+      img.onerror = () => resolve({ isLight: false, peakDataUrl: '' });
       img.src = dataUrl;
     });
   }
@@ -9648,18 +9607,8 @@
 
   function applyPillBgProfileToDom(profile) {
     if (!tier2Row) return;
-    const prof = profile || { isLight: false, hiFilter: '', bloomFilter: '', peakDataUrl: '' };
+    const prof = profile || { isLight: false, peakDataUrl: '' };
     tier2Row.classList.toggle('is-light-bg', Boolean(prof.isLight));
-    if (prof.hiFilter) {
-      tier2Row.style.setProperty('--t2-hi-filter', prof.hiFilter);
-    } else {
-      tier2Row.style.removeProperty('--t2-hi-filter');
-    }
-    if (prof.bloomFilter) {
-      tier2Row.style.setProperty('--t2-bloom-filter', prof.bloomFilter);
-    } else {
-      tier2Row.style.removeProperty('--t2-bloom-filter');
-    }
     if (prof.peakDataUrl) {
       tier2Row.style.setProperty('--t2-bg-peak-img', `url("${prof.peakDataUrl.replace(/"/g, '\\"')}")`);
     } else {
