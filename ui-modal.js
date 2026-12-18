@@ -81,62 +81,7 @@
   const DEFAULT_FOLDER_COLOR = '#EBCB6B';
   const DEFAULT_CHAT_COLOR = '#000000';
 
-  function applyNightPostProcess(hex) {
-    if (typeof hex !== 'string') return hex;
-    const raw = hex.trim().replace(/^#/, '');
-    if (raw.length !== 6) return hex;
-    const r = parseInt(raw.slice(0, 2), 16);
-    const g = parseInt(raw.slice(2, 4), 16);
-    const b = parseInt(raw.slice(4, 6), 16);
-    if (!Number.isFinite(r) || !Number.isFinite(g) || !Number.isFinite(b)) return hex;
-
-    const toLin = (c) => {
-      const v = c / 255;
-      return v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4);
-    };
-    const toSrgb = (v) => {
-      const cl = Math.max(0, Math.min(1, v));
-      const s = cl <= 0.0031308 ? 12.92 * cl : 1.055 * Math.pow(cl, 1 / 2.4) - 0.055;
-      return Math.max(0, Math.min(255, Math.round(s * 255)));
-    };
-
-    const rl = toLin(r);
-    const gl = toLin(g);
-    const bl = toLin(b);
-    const l = Math.cbrt(0.4122214708 * rl + 0.5363325363 * gl + 0.0514459929 * bl);
-    const m = Math.cbrt(0.2119034982 * rl + 0.6806995451 * gl + 0.1073969566 * bl);
-    const s = Math.cbrt(0.0883024619 * rl + 0.2817188376 * gl + 0.6299787005 * bl);
-    const L = 0.2104542553 * l + 0.7936177850 * m - 0.0040720468 * s;
-    const a = 1.9779984951 * l - 2.4285922050 * m + 0.4505937099 * s;
-    const bLab = 0.0259040371 * l + 0.7827717662 * m - 0.8086757660 * s;
-
-    let Ln;
-    let cScale;
-    if (L > 0.54) {
-      Ln = Math.max(0.565, L - 0.048);
-      cScale = 0.58;
-    } else {
-      Ln = 0.18 + (L - 0.18) * 0.84;
-      cScale = 0.68;
-    }
-
-    const an = a * cScale;
-    const bn = bLab * cScale;
-    const ln = Ln + 0.3963377774 * an + 0.2158037573 * bn;
-    const mn = Ln - 0.1055613458 * an - 0.0638541728 * bn;
-    const sn = Ln - 0.0894841775 * an - 1.2914855480 * bn;
-    const rOut = ln * ln * ln;
-    const gOut = mn * mn * mn;
-    const bOut = sn * sn * sn;
-
-    const rr = toSrgb(+4.0767416621 * rOut - 3.3077115913 * gOut + 0.2309699292 * bOut);
-    const gg = toSrgb(-1.2684380046 * rOut + 2.6097574011 * gOut - 0.3413193965 * bOut);
-    const bb = toSrgb(-0.0041960863 * rOut - 0.7034186147 * gOut + 1.7076147010 * bOut);
-    const toHex = (n) => n.toString(16).padStart(2, '0').toUpperCase();
-    return `#${toHex(rr)}${toHex(gg)}${toHex(bb)}`;
-  }
-
-  const CHAT_COLOR_PALETTE_DAY = Object.freeze([
+  const CHAT_COLOR_PALETTE = Object.freeze([
     // Row 1 (1–4)
     { value: '#E8BA4C', label: 'Marigold' },
     { value: '#EC8B57', label: 'Tangerine' },
@@ -159,25 +104,14 @@
     { value: '', label: 'Reset to Default', isDefault: true, invariant: true, swatchColor: DEFAULT_CHAT_COLOR }
   ]);
 
-  const CHAT_COLOR_PALETTE_NIGHT = Object.freeze(
-    CHAT_COLOR_PALETTE_DAY.map((entry) => {
-      if (entry.invariant || entry.isDefault) return entry;
-      return Object.freeze({
-        value: applyNightPostProcess(entry.value),
-        label: entry.label
-      });
-    })
-  );
-
   const CHAT_COLOR_GRAYSCALE_PALETTE = Object.freeze([
     '#CBC7BF', '#AFAAA3', '#938E89', '#5E5A56', '#4D4947', '#3B3D41',
     '#303338', '#26292E', '#1D1F24', '#14161A', '#0A0B0E', '#000000'
   ]);
 
-  const CHAT_COLOR_PALETTE = CHAT_COLOR_PALETTE_NIGHT;
   const CHAT_COLOR_EXTRA_PALETTE = CHAT_COLOR_GRAYSCALE_PALETTE;
   const CHAT_COLOR_PALETTES = Object.freeze({
-    night: Object.freeze({
+    default: Object.freeze({
       presets: CHAT_COLOR_PALETTE,
       extra: CHAT_COLOR_GRAYSCALE_PALETTE
     })
@@ -249,15 +183,12 @@
   const toastEl = document.getElementById('toast');
 
   const SPECTRUM_DEFAULT_COLOR = '#B8ECFF';
-  const SPECTRUM_CHAT_DEFAULT_COLOR = '#6087AD';
+  const SPECTRUM_CHAT_DEFAULT_COLOR = '#318EDC';
   const SPECTRUM_QUICK_SWATCHES = Object.freeze([
     '#B8ECFF', '#8AB4FF', '#C79CFF', '#FF8EC7',
     '#FF7A7A', '#FFB86C', '#FFE885', '#7DFFCF'
   ]);
-  const SPECTRUM_CHAT_QUICK_SWATCHES = Object.freeze([
-    '#C28A8D', '#C18D7D', '#B9936E', '#7DA885',
-    '#68A7B5', '#7AA0C4', '#A691BD', '#BE8A9D'
-  ]);
+  const SPECTRUM_CHAT_QUICK_SWATCHES = SPECTRUM_QUICK_SWATCHES;
 
   let activeSession = null;
   let activeColorSession = null;
@@ -368,11 +299,11 @@
   }
 
   function getColorPaletteMode() {
-    return 'night';
+    return 'default';
   }
 
   function setColorPaletteMode() {
-    // Palette mode toggle removed; always uses unified dark palette
+    // Direct unprocessed colors only
   }
 
   if (clearBtn) clearBtn.innerHTML = FALLBACK_CLEAR_ICON;

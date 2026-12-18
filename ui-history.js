@@ -31,6 +31,12 @@
   const historyNewFolderBtn = document.getElementById('historyNewFolderBtn');
   const historyNewChatBtn = document.getElementById('historyNewChatBtn');
   const historyFindActiveBtn = document.getElementById('historyFindActiveBtn');
+  const historyColorFilterBtn = document.getElementById('historyColorFilterBtn');
+  const historyColorBackdrop = document.getElementById('historyColorBackdrop');
+  const historyColorMenu = document.getElementById('historyColorMenu');
+  const historyColorFilterGrid = document.getElementById('historyColorFilterGrid');
+  const historyColorFilterEmpty = document.getElementById('historyColorFilterEmpty');
+  const historyColorFilterNoneBtn = document.getElementById('historyColorFilterNoneBtn');
   const historySearchPill = document.getElementById('historySearchPill');
   const historySearchBtn = document.getElementById('historySearchBtn');
   const historySearchLabel = document.getElementById('historySearchLabel');
@@ -41,6 +47,9 @@
   const historySortMenu = document.getElementById('historySortMenu');
   const historySortAzBtn = document.getElementById('historySortAzBtn');
   const historySortDateBtn = document.getElementById('historySortDateBtn');
+
+  const DEFAULT_FOLDER_COLOR = String((APP.modal && APP.modal.DEFAULT_FOLDER_COLOR) || '#ebcb6b').toLowerCase();
+  const DEFAULT_CHAT_COLOR = String((APP.modal && APP.modal.DEFAULT_CHAT_COLOR) || '#000000').toLowerCase();
   const newChatBtn = document.getElementById('btn-new-chat');
   const historyBtn = document.getElementById('btn-history');
 
@@ -277,6 +286,302 @@
     return walk(null, 0);
   }
 
+  /* =========================================================================
+     CHAT HISTORY COLOR FILTER
+     ========================================================================= */
+  let colorFilter = '';
+  let colorFilterDisplay = '';
+  let colorMenuOpen = false;
+  const colorFilterExpandedFolderIds = new Set();
+
+  function isColorFilterActive() {
+    return colorFilter.length > 0;
+  }
+
+  function getEffectiveItemColor(type, item) {
+    if (!item || item.hidden) return '';
+    const raw = typeof item.color === 'string' ? item.color.trim() : '';
+    if (!raw) return '';
+    const def = type === 'folder' ? DEFAULT_FOLDER_COLOR : DEFAULT_CHAT_COLOR;
+    const lower = raw.toLowerCase();
+    if (lower === def) return '';
+    return lower;
+  }
+
+  function collectHistoryColors() {
+    const seen = new Map();
+    const visited = new Set();
+
+    function walk(parentId) {
+      const children = getContainerChildren(parentId);
+      for (let i = 0; i < children.length; i++) {
+        const child = children[i];
+        if (child.type === 'folder') {
+          if (visited.has(child.id)) continue;
+          visited.add(child.id);
+          if (child.item && child.item.hidden) continue;
+          const key = getEffectiveItemColor('folder', child.item);
+          if (key && !seen.has(key)) {
+            seen.set(key, String(child.item.color || '').trim());
+          }
+          walk(child.id);
+        } else {
+          const key = getEffectiveItemColor('chat', child.item);
+          if (key && !seen.has(key)) {
+            seen.set(key, String(child.item.color || '').trim());
+          }
+        }
+      }
+    }
+
+    walk(null);
+    const out = [];
+    seen.forEach((hex, key) => out.push({ key, hex }));
+    return out;
+  }
+
+  function syncColorFilterUI() {
+    const active = isColorFilterActive();
+    if (historyColorFilterBtn) {
+      historyColorFilterBtn.classList.toggle('is-filtered', active);
+      if (active && colorFilterDisplay) {
+        historyColorFilterBtn.style.setProperty('--history-filter-color', colorFilterDisplay);
+      } else {
+        historyColorFilterBtn.style.removeProperty('--history-filter-color');
+      }
+      historyColorFilterBtn.setAttribute('title', active ? 'Filtered by color' : 'Filter by color');
+      historyColorFilterBtn.setAttribute('aria-label', active ? 'Filtered by color' : 'Filter by color');
+    }
+  }
+
+  function clearColorFilter(opts = {}) {
+    const hadFilter = isColorFilterActive();
+    colorFilter = '';
+    colorFilterDisplay = '';
+    colorFilterExpandedFolderIds.clear();
+    syncColorFilterUI();
+    if (!opts.skipRender && hadFilter) {
+      renderChatList();
+      if (historyPanelScroll) historyPanelScroll.scrollTop = 0;
+    }
+  }
+
+  function applyColorFilter(hex) {
+    closeColorMenu();
+    if (state.micState !== 'idle' || dnd.active || dnd.settling) return;
+    clearPendingChatTap();
+    const clean = String(hex || '').trim();
+    if (!clean) {
+      clearColorFilter();
+      return;
+    }
+    if (isSearchActive()) {
+      clearSearchState({ skipRender: true });
+    }
+    colorFilter = clean.toLowerCase();
+    colorFilterDisplay = clean;
+    colorFilterExpandedFolderIds.clear();
+    syncColorFilterUI();
+    renderChatList();
+    if (historyPanelScroll) historyPanelScroll.scrollTop = 0;
+  }
+
+  function closeColorMenu() {
+    if (!colorMenuOpen && (!historyColorMenu || !historyColorMenu.classList.contains('open'))) return;
+    colorMenuOpen = false;
+    if (historyColorFilterBtn) {
+      historyColorFilterBtn.classList.remove('open');
+      historyColorFilterBtn.setAttribute('aria-expanded', 'false');
+    }
+    if (historyColorBackdrop) {
+      historyColorBackdrop.classList.remove('visible');
+      historyColorBackdrop.setAttribute('aria-hidden', 'true');
+    }
+    if (historyColorMenu) {
+      historyColorMenu.classList.remove('open');
+      historyColorMenu.setAttribute('aria-hidden', 'true');
+    }
+  }
+
+  function renderColorFilterMenuContents() {
+    if (!historyColorFilterGrid) return;
+    const colors = collectHistoryColors();
+    historyColorFilterGrid.innerHTML = '';
+
+    if (colors.length === 0) {
+      historyColorFilterGrid.hidden = true;
+      if (historyColorFilterEmpty) historyColorFilterEmpty.hidden = false;
+    } else {
+      historyColorFilterGrid.hidden = false;
+      if (historyColorFilterEmpty) historyColorFilterEmpty.hidden = true;
+      const frag = document.createDocumentFragment();
+      colors.forEach(({ key, hex }) => {
+        const isSel = colorFilter === key;
+        const isDark = Boolean(APP.modal && typeof APP.modal.isColorDark === 'function' && APP.modal.isColorDark(hex));
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className =
+          'history-color-swatch' +
+          (isDark ? ' is-dark' : '') +
+          (isSel ? ' is-selected' : '');
+        btn.setAttribute('role', 'menuitemradio');
+        btn.setAttribute('aria-checked', String(isSel));
+        btn.setAttribute('aria-label', `Filter by color ${hex}`);
+        btn.dataset.colorFilter = hex;
+        btn.style.backgroundColor = hex;
+        if (isSel) {
+          btn.innerHTML = ICONS.check || '<svg viewBox="0 0 24 24"><polyline points="20 6 9 17 4 12"></polyline></svg>';
+        }
+        frag.appendChild(btn);
+      });
+      historyColorFilterGrid.appendChild(frag);
+    }
+
+    if (historyColorFilterNoneBtn) {
+      const noneSelected = !isColorFilterActive();
+      historyColorFilterNoneBtn.classList.toggle('is-selected', noneSelected);
+      historyColorFilterNoneBtn.setAttribute('aria-checked', String(noneSelected));
+    }
+  }
+
+  function openColorMenu() {
+    if (state.micState !== 'idle' || dnd.active || dnd.settling || isSearchActive()) return;
+    if (!historyDrawer || !historyDrawer.classList.contains('open')) return;
+    if (!historyColorMenu || !historyColorFilterBtn) return;
+
+    closeSortMenu();
+    clearPendingChatTap();
+    exitEyedropperMode();
+    if (isChatPreviewOpen()) closeChatPreviewIfOpen();
+
+    renderColorFilterMenuContents();
+
+    const drawerRect = historyDrawer.getBoundingClientRect();
+    const btnRect = historyColorFilterBtn.getBoundingClientRect();
+    if (drawerRect.width > 0 && btnRect.height > 0) {
+      const topPx = Math.max(8, Math.round(btnRect.bottom - drawerRect.top + 6));
+      const rightPx = Math.max(12, Math.round(drawerRect.right - btnRect.right));
+      historyColorMenu.style.top = `${topPx}px`;
+      historyColorMenu.style.right = `${rightPx}px`;
+    }
+
+    colorMenuOpen = true;
+    historyColorFilterBtn.classList.add('open');
+    historyColorFilterBtn.setAttribute('aria-expanded', 'true');
+    if (historyColorBackdrop) {
+      historyColorBackdrop.classList.add('visible');
+      historyColorBackdrop.setAttribute('aria-hidden', 'false');
+    }
+    historyColorMenu.classList.add('open');
+    historyColorMenu.setAttribute('aria-hidden', 'false');
+  }
+
+  function buildColorFilteredEntries(targetColorLower) {
+    const needle = String(targetColorLower || '').trim().toLowerCase();
+    if (!needle) return buildFullTreeEntries(true);
+
+    const matched = [];
+    const scanVisited = new Set();
+    function scan(parentId) {
+      const children = getContainerChildren(parentId);
+      for (let i = 0; i < children.length; i++) {
+        const child = children[i];
+        if (child.type === 'folder') {
+          if (scanVisited.has(child.id)) continue;
+          scanVisited.add(child.id);
+          if (child.item && child.item.hidden) continue;
+          if (getEffectiveItemColor('folder', child.item) === needle) {
+            matched.push(child);
+          }
+          scan(child.id);
+        } else {
+          if (getEffectiveItemColor('chat', child.item) === needle) {
+            matched.push(child);
+          }
+        }
+      }
+    }
+    scan(null);
+
+    const entries = [];
+    const emittedKeys = new Set();
+    const expandedVisited = new Set();
+
+    function emitUnfilteredChildren(folderId, depth) {
+      const children = getContainerChildren(folderId);
+      for (let i = 0; i < children.length; i++) {
+        const child = children[i];
+        const key = getItemKey(child.type, child.id);
+        if (child.type === 'folder') {
+          if (expandedVisited.has(child.id)) continue;
+          expandedVisited.add(child.id);
+          const expanded = colorFilterExpandedFolderIds.has(child.id);
+          emittedKeys.add(key);
+          entries.push({
+            type: 'folder',
+            id: child.id,
+            item: child.item,
+            parentId: folderId,
+            depth,
+            pinned: child.pinned,
+            expanded
+          });
+          if (expanded) {
+            emitUnfilteredChildren(child.id, depth + 1);
+          }
+        } else {
+          emittedKeys.add(key);
+          entries.push({
+            type: 'chat',
+            id: child.id,
+            item: child.item,
+            parentId: folderId,
+            depth,
+            pinned: child.pinned,
+            expanded: false
+          });
+        }
+      }
+    }
+
+    for (let i = 0; i < matched.length; i++) {
+      const m = matched[i];
+      const key = getItemKey(m.type, m.id);
+      if (emittedKeys.has(key)) continue;
+      emittedKeys.add(key);
+
+      if (m.type === 'folder') {
+        if (expandedVisited.has(m.id)) continue;
+        expandedVisited.add(m.id);
+        const expanded = colorFilterExpandedFolderIds.has(m.id);
+        entries.push({
+          type: 'folder',
+          id: m.id,
+          item: m.item,
+          parentId: null,
+          depth: 0,
+          pinned: m.pinned,
+          expanded
+        });
+        if (expanded) {
+          emitUnfilteredChildren(m.id, 1);
+        }
+      } else {
+        entries.push({
+          type: 'chat',
+          id: m.id,
+          item: m.item,
+          parentId: null,
+          depth: 0,
+          pinned: m.pinned,
+          expanded: false
+        });
+      }
+    }
+
+    return entries;
+  }
+
   function locateActiveChat() {
     if (state.micState !== 'idle' || dnd.active || dnd.settling) return false;
     clearPendingChatTap();
@@ -290,6 +595,9 @@
 
     if (isSearchActive()) {
       clearSearchState({ skipRender: true });
+    }
+    if (isColorFilterActive()) {
+      clearColorFilter({ skipRender: true });
     }
 
     let curParentId = activeChat.folderId || null;
@@ -662,6 +970,7 @@
   function enterEyedropperMode() {
     if (state.micState !== 'idle' || getTotalSelectedCount() === 0) return;
     closeSortMenu();
+    closeColorMenu();
     clearPendingChatTap();
     cancelNoteSwipe();
     clearDndPending();
@@ -767,7 +1076,10 @@
 
   if (bus && typeof bus.on === 'function') {
     bus.on('preview:changed', () => {
-      if (isChatPreviewOpen()) closeSortMenu();
+      if (isChatPreviewOpen()) {
+        closeSortMenu();
+        closeColorMenu();
+      }
       syncHistoryFabPreviewMode();
     });
   }
@@ -860,10 +1172,12 @@
     historyNewFolderBtn.addEventListener('click', () => {
       if (state.micState !== 'idle' || dnd.active || dnd.settling) return;
       closeSortMenu();
+      closeColorMenu();
       clearPendingChatTap();
-      const wasSearching = isSearchActive();
-      if (wasSearching) clearSearchState({ skipRender: true });
-      const target = wasSearching ? { parentId: null, beforeKey: null, atEnd: false } : getViewportTopInsertionPoint();
+      const wasFiltered = isSearchActive() || isColorFilterActive();
+      if (isSearchActive()) clearSearchState({ skipRender: true });
+      if (isColorFilterActive()) clearColorFilter({ skipRender: true });
+      const target = wasFiltered ? { parentId: null, beforeKey: null, atEnd: false } : getViewportTopInsertionPoint();
       const targetParentId = target.parentId || null;
       const folder = createNewFolderObject({
         name: buildUniqueFolderName(targetParentId, 'New Folder'),
@@ -891,10 +1205,12 @@
     historyNewChatBtn.addEventListener('click', () => {
       if (state.micState !== 'idle' || dnd.active || dnd.settling) return;
       closeSortMenu();
+      closeColorMenu();
       clearPendingChatTap();
-      const wasSearching = isSearchActive();
-      if (wasSearching) clearSearchState({ skipRender: true });
-      const target = wasSearching ? { parentId: null, beforeKey: null, atEnd: false } : getViewportTopInsertionPoint();
+      const wasFiltered = isSearchActive() || isColorFilterActive();
+      if (isSearchActive()) clearSearchState({ skipRender: true });
+      if (isColorFilterActive()) clearColorFilter({ skipRender: true });
+      const target = wasFiltered ? { parentId: null, beforeKey: null, atEnd: false } : getViewportTopInsertionPoint();
       const targetParentId = target.parentId || null;
 
       const fresh = createNewChatObject({
@@ -936,14 +1252,17 @@
     clearPendingChatTap();
     lastSelectorTap = null;
     closeSortMenu();
+    closeColorMenu();
     exitEyedropperMode();
     const keepPreviewState = isChatPreviewOpen();
     if (!keepPreviewState) {
       clearAllSelections();
       clearSearchState({ skipRender: true });
+      clearColorFilter({ skipRender: true });
       fabActionsExpanded = false;
     } else {
       syncSearchUI();
+      syncColorFilterUI();
     }
     state.renamingChatId = null;
 
@@ -970,6 +1289,7 @@
     activeLocatePulseTimer = null;
     lastSelectorTap = null;
     closeSortMenu();
+    closeColorMenu();
     exitEyedropperMode();
     flushFolderAnim(true);
     cancelNoteSwipe();
@@ -979,6 +1299,7 @@
     if (!keepPreviewState) {
       clearAllSelections();
       clearSearchState({ skipRender: true });
+      clearColorFilter({ skipRender: true });
       setHistoryFabExpanded(false, { silent: true });
     }
     state.renamingChatId = null;
@@ -1011,6 +1332,7 @@
     closeHistoryBtn.addEventListener('click', () => {
       if (dnd.active || dnd.settling) return;
       closeSortMenu();
+      closeColorMenu();
       clearPendingChatTap();
       if (isChatPreviewOpen()) {
         closeHistory();
@@ -1118,7 +1440,39 @@
   if (historyFindActiveBtn) {
     historyFindActiveBtn.addEventListener('click', () => {
       closeSortMenu();
+      closeColorMenu();
       locateActiveChat();
+    });
+  }
+
+  if (historyColorFilterBtn) {
+    historyColorFilterBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      if (colorMenuOpen) closeColorMenu();
+      else openColorMenu();
+    });
+  }
+
+  if (historyColorBackdrop) {
+    historyColorBackdrop.addEventListener('click', (e) => {
+      e.stopPropagation();
+      closeColorMenu();
+    });
+  }
+
+  if (historyColorFilterGrid) {
+    historyColorFilterGrid.addEventListener('click', (e) => {
+      const btn = e.target && e.target.closest ? e.target.closest('.history-color-swatch') : null;
+      if (!btn || !historyColorFilterGrid.contains(btn)) return;
+      e.stopPropagation();
+      applyColorFilter(btn.dataset.colorFilter || '');
+    });
+  }
+
+  if (historyColorFilterNoneBtn) {
+    historyColorFilterNoneBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      applyColorFilter('');
     });
   }
 
@@ -1126,6 +1480,7 @@
     historySearchBtn.addEventListener('click', async () => {
       if (state.micState !== 'idle' || dnd.active || dnd.settling) return;
       closeSortMenu();
+      closeColorMenu();
       clearPendingChatTap();
       if (!APP.modal || typeof APP.modal.openTextEditor !== 'function') return;
 
@@ -1154,6 +1509,9 @@
         return;
       }
 
+      if (isColorFilterActive()) {
+        clearColorFilter({ skipRender: true });
+      }
       searchQuery = nextQuery;
       searchCollapsedFolderIds.clear();
       syncSearchUI();
@@ -1186,6 +1544,7 @@
   }
 
   syncSearchUI();
+  syncColorFilterUI();
 
   /* =========================================================================
      SORT SELECTED ITEMS DROPDOWN & ENGINE (FOLDERS ALWAYS ON TOP)
@@ -1641,6 +2000,7 @@
     if (!historyDrawer || !historyDrawer.classList.contains('open')) return;
     if (!historySortMenu || !historySortBtn) return;
 
+    closeColorMenu();
     clearPendingChatTap();
     exitEyedropperMode();
     if (isChatPreviewOpen()) closeChatPreviewIfOpen();
@@ -2083,9 +2443,6 @@
     });
   }
 
-  const DEFAULT_FOLDER_COLOR = String((APP.modal && APP.modal.DEFAULT_FOLDER_COLOR) || '#ebcb6b').toLowerCase();
-  const DEFAULT_CHAT_COLOR = String((APP.modal && APP.modal.DEFAULT_CHAT_COLOR) || '#000000').toLowerCase();
-
   function applyColorToEntries(entries, pickedColor) {
     if (!Array.isArray(entries) || entries.length === 0) return;
     const pickedTrim = String(pickedColor || '').trim();
@@ -2148,6 +2505,12 @@
   }, true);
 
   document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && colorMenuOpen) {
+      e.preventDefault();
+      e.stopPropagation();
+      closeColorMenu();
+      return;
+    }
     if (e.key === 'Escape' && sortMenuOpen) {
       e.preventDefault();
       e.stopPropagation();
@@ -2448,7 +2811,7 @@
     const parentId = getItemParentId(type, id);
     const targetType = type === 'folder' ? 'folder' : 'chat';
     let targets = [];
-    if (isSearchActive() && chatListEl) {
+    if ((isSearchActive() || isColorFilterActive()) && chatListEl) {
       const parentAttr = parentId || '';
       const domRows = chatListEl.querySelectorAll('.chat-item');
       for (let i = 0; i < domRows.length; i++) {
@@ -4188,7 +4551,7 @@
   }
 
   function beginDndHold(rowEl, type, id, clientX, clientY, isTouch, pointerId, touchId = null, touchTarget = null) {
-    if (state.micState !== 'idle' || dnd.active || dragSelect.active || isSearchActive()) return;
+    if (state.micState !== 'idle' || dnd.active || dragSelect.active || isSearchActive() || isColorFilterActive()) return;
     if (folderAnim.pendingCollapseFolderId) flushFolderAnim(false);
     if (dnd.settling) flushDndSettleIfNeeded();
     clearDndPending();
@@ -5018,13 +5381,18 @@
       if (!validFolderIds.has(id)) state.selectedFolderIds.delete(id);
     });
 
-    const filtering = isSearchActive();
-    const visibleEntries = filtering ? buildFilteredTreeEntries(searchQuery) : buildFullTreeEntries(true);
+    const textSearching = isSearchActive();
+    const colorFiltering = !textSearching && isColorFilterActive();
+    const visibleEntries = textSearching
+      ? buildFilteredTreeEntries(searchQuery)
+      : (colorFiltering ? buildColorFilteredEntries(colorFilter) : buildFullTreeEntries(true));
 
     if (visibleEntries.length === 0) {
-      chatListEl.innerHTML = filtering
+      chatListEl.innerHTML = textSearching
         ? '<div class="chat-list-empty">No matching chats found</div>'
-        : '<div class="chat-list-empty">Chat history is empty</div>';
+        : (colorFiltering
+          ? '<div class="chat-list-empty">No items with this color</div>'
+          : '<div class="chat-list-empty">Chat history is empty</div>');
       if (!opts.preserveDrag) setHistoryFabExpanded(false, { silent: true });
       return;
     }
@@ -5136,6 +5504,16 @@
               }
               renderChatList();
             }
+            return;
+          }
+          if (isColorFilterActive()) {
+            if (colorFilterExpandedFolderIds.has(item.id)) {
+              colorFilterExpandedFolderIds.delete(item.id);
+              clearFolderSubtreeSelections(item.id);
+            } else {
+              colorFilterExpandedFolderIds.add(item.id);
+            }
+            renderChatList();
             return;
           }
           toggleFolderAnimated(item.id);
