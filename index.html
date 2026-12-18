@@ -2418,17 +2418,17 @@
       pointer-events: none;
       transform-origin: center center;
       transform: translate3d(0, 0, 0) scale3d(
-        calc(1 + (var(--t2-glow-scale-x, 1) - 1) * 0.22),
-        calc(1 + (var(--t2-glow-scale, 1) - 1) * 0.22),
+        calc(1 + (var(--t2-glow-scale-x, 1) - 1) * 0.11),
+        calc(1 + (var(--t2-glow-scale, 1) - 1) * 0.11),
         1
       );
       will-change: opacity, transform;
     }
 
-    /* Near Gaussian shoulder: inset inward with 11px blur so there is no sharp bright collar */
+    /* Near Gaussian shoulder: compact 5.5px blur hugging the pill edge */
     .t2-pill-aura::before {
-      inset: 3px 6px;
-      border-radius: 38px;
+      inset: 4px 7px;
+      border-radius: 37px;
       opacity: calc(var(--t2-glow-opacity, 0.04) * 0.44);
       background-color: transparent;
       background-image: radial-gradient(
@@ -2438,14 +2438,14 @@
         rgba(var(--t2-speak-rgb, 184, 236, 255), 0.14) 86%,
         rgba(var(--t2-speak-rgb, 184, 236, 255), 0) 100%
       );
-      filter: blur(11px);
-      -webkit-filter: blur(11px);
+      filter: blur(5.5px);
+      -webkit-filter: blur(5.5px);
     }
 
-    /* Far Gaussian feather tail: wide 26px atmospheric rolloff melting invisibly into #000000 */
+    /* Far Gaussian feather tail: tighter 13px rolloff melting cleanly into #000000 */
     .t2-pill-aura::after {
-      inset: 1px 4px;
-      border-radius: 40px;
+      inset: 3px 6px;
+      border-radius: 38px;
       opacity: calc(var(--t2-glow-opacity, 0.04) * 0.44);
       background-color: transparent;
       background-image: radial-gradient(
@@ -2455,8 +2455,8 @@
         rgba(var(--t2-speak-rgb, 184, 236, 255), 0.08) 84%,
         rgba(var(--t2-speak-rgb, 184, 236, 255), 0) 100%
       );
-      filter: blur(26px);
-      -webkit-filter: blur(26px);
+      filter: blur(13px);
+      -webkit-filter: blur(13px);
     }
 
     .tier2-row.has-custom-bg .t2-pill-aura::before {
@@ -2464,8 +2464,8 @@
       background-size: cover;
       background-position: center;
       background-repeat: no-repeat;
-      filter: blur(11px);
-      -webkit-filter: blur(11px);
+      filter: blur(5.5px);
+      -webkit-filter: blur(5.5px);
     }
 
     .tier2-row.has-custom-bg .t2-pill-aura::after {
@@ -2473,20 +2473,20 @@
       background-size: cover;
       background-position: center;
       background-repeat: no-repeat;
-      filter: blur(26px);
-      -webkit-filter: blur(26px);
+      filter: blur(13px);
+      -webkit-filter: blur(13px);
     }
 
     .tier2-row.has-custom-bg.is-light-bg .t2-pill-aura::before {
       opacity: calc(var(--t2-glow-opacity, 0.04) * 0.34);
-      filter: blur(11px);
-      -webkit-filter: blur(11px);
+      filter: blur(5.5px);
+      -webkit-filter: blur(5.5px);
     }
 
     .tier2-row.has-custom-bg.is-light-bg .t2-pill-aura::after {
       opacity: calc(var(--t2-glow-opacity, 0.04) * 0.34);
-      filter: blur(26px);
-      -webkit-filter: blur(26px);
+      filter: blur(13px);
+      -webkit-filter: blur(13px);
     }
 
     /* Pass 1: Pre-baked tone-curve peak brightness/contrast crossfade inside clip (zero blend-mode artifacts, zero filter) */
@@ -2520,7 +2520,7 @@
       inset: 0;
       border-radius: inherit;
       pointer-events: none;
-      opacity: var(--t2-peak-opacity, 0);
+      opacity: calc(var(--t2-peak-opacity, 0) * 0.85);
       background-color: #121218;
       background-image: var(--t2-bg-peak-img, var(--t2-bg-img));
       background-size: cover;
@@ -2561,7 +2561,7 @@
       inset: 0;
       border-radius: inherit;
       pointer-events: none;
-      opacity: var(--t2-bloom-opacity, 0.10);
+      opacity: calc(var(--t2-bloom-opacity, 0.10) * 0.85);
       background-image:
         radial-gradient(
           ellipse 66% 124% at 34% 48%,
@@ -6391,24 +6391,26 @@
     }
 
     .history-color-menu {
-      min-width: 196px;
-      max-width: min(232px, calc(100% - 32px));
+      min-width: 174px;
+      max-width: min(210px, calc(100% - 32px));
     }
 
     .history-color-grid {
-      display: grid;
-      grid-template-columns: repeat(4, 1fr);
+      display: flex;
+      flex-direction: column;
       gap: 6px;
       padding: 6px 5px 7px;
-      max-height: 204px;
+      max-height: 240px;
       overflow-y: auto;
       -webkit-overflow-scrolling: touch;
     }
 
     .history-color-swatch {
       width: 100%;
-      aspect-ratio: 1 / 0.78;
-      border-radius: 9px;
+      height: 30px;
+      min-height: 30px;
+      flex-shrink: 0;
+      border-radius: 10px;
       position: relative;
       display: inline-flex;
       align-items: center;

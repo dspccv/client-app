@@ -298,14 +298,29 @@
     return colorFilter.length > 0;
   }
 
+  function normalizeHistoryColorHex(raw) {
+    if (typeof raw !== 'string') return '';
+    const s = raw.trim();
+    if (!s) return '';
+    const m6 = s.match(/^#([0-9a-f]{6})$/i);
+    if (m6) return '#' + m6[1].toLowerCase();
+    const m3 = s.match(/^#([0-9a-f]{3})$/i);
+    if (m3) {
+      const h = m3[1].toLowerCase();
+      return '#' + h[0] + h[0] + h[1] + h[1] + h[2] + h[2];
+    }
+    const m8 = s.match(/^#([0-9a-f]{8})$/i);
+    if (m8) return '#' + m8[1].toLowerCase();
+    return '';
+  }
+
   function getEffectiveItemColor(type, item) {
     if (!item || item.hidden) return '';
-    const raw = typeof item.color === 'string' ? item.color.trim() : '';
-    if (!raw) return '';
+    const norm = normalizeHistoryColorHex(item.color);
+    if (!norm) return '';
     const def = type === 'folder' ? DEFAULT_FOLDER_COLOR : DEFAULT_CHAT_COLOR;
-    const lower = raw.toLowerCase();
-    if (lower === def) return '';
-    return lower;
+    if (norm === def) return '';
+    return norm;
   }
 
   function collectHistoryColors() {
@@ -322,13 +337,13 @@
           if (child.item && child.item.hidden) continue;
           const key = getEffectiveItemColor('folder', child.item);
           if (key && !seen.has(key)) {
-            seen.set(key, String(child.item.color || '').trim());
+            seen.set(key, key.toUpperCase());
           }
           walk(child.id);
         } else {
           const key = getEffectiveItemColor('chat', child.item);
           if (key && !seen.has(key)) {
-            seen.set(key, String(child.item.color || '').trim());
+            seen.set(key, key.toUpperCase());
           }
         }
       }
@@ -370,16 +385,16 @@
     closeColorMenu();
     if (state.micState !== 'idle' || dnd.active || dnd.settling) return;
     clearPendingChatTap();
-    const clean = String(hex || '').trim();
-    if (!clean) {
+    const norm = normalizeHistoryColorHex(hex);
+    if (!norm) {
       clearColorFilter();
       return;
     }
     if (isSearchActive()) {
       clearSearchState({ skipRender: true });
     }
-    colorFilter = clean.toLowerCase();
-    colorFilterDisplay = clean;
+    colorFilter = norm;
+    colorFilterDisplay = norm.toUpperCase();
     colorFilterExpandedFolderIds.clear();
     syncColorFilterUI();
     renderChatList();
@@ -477,7 +492,7 @@
   }
 
   function buildColorFilteredEntries(targetColorLower) {
-    const needle = String(targetColorLower || '').trim().toLowerCase();
+    const needle = normalizeHistoryColorHex(targetColorLower);
     if (!needle) return buildFullTreeEntries(true);
 
     const matched = [];
@@ -5409,9 +5424,8 @@
       const hasVisibleChildren = Boolean(isFolder && isExpanded && nextEntry && nextEntry.parentId === item.id);
       const isFolderTail = Boolean(entry.depth > 0 && nextEntry && nextEntry.depth < entry.depth);
 
-      const rawColorTrim = typeof item.color === 'string' && item.color.trim() ? item.color.trim() : '';
-      const itemDefaultColor = isFolder ? DEFAULT_FOLDER_COLOR : DEFAULT_CHAT_COLOR;
-      const rawColor = (rawColorTrim && rawColorTrim.toLowerCase() !== itemDefaultColor) ? rawColorTrim : '';
+      const effectiveColor = getEffectiveItemColor(entry.type, item);
+      const rawColor = effectiveColor ? effectiveColor.toUpperCase() : '';
       const isDarkColor = Boolean(rawColor && APP.modal && typeof APP.modal.isColorDark === 'function' && APP.modal.isColorDark(rawColor));
 
       const row = document.createElement('div');
