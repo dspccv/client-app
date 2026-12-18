@@ -19,13 +19,14 @@
     personaHistoryAccessBtn, personaHistoryAccessLabel,
     personaAvatarBtn, personaAvatarLabel, personaAvatarFileInput,
     personaBgBtn, personaBgLabel, personaBgFileInput,
+    personaRingColorBtn, personaRingColorLabel, personaRingColorSwatch,
     personaDockAvatarImg,
     personaPanelCloseBtn, personaFabCancelBtn, personaFabDoneBtn,
     popoverBackdrop, popoverMenu, drawer, measureCtx
   } = dom;
   const {
     ALL_THINKING_LEVELS, CUSTOM_API_PROVIDERS, CUSTOM_API_PROVIDER_META,
-    TTS_MODELS, STT_MODELS, HANDS_FREE_BUTTON_OPTIONS, AI_HISTORY_ACCESS_OPTIONS, AI_PERSONA_ACCESS_OPTIONS, PIN_LOCK_MODES, ICONS,
+    TTS_MODELS, STT_MODELS, HANDS_FREE_DEFAULT_RING_COLOR, HANDS_FREE_BUTTON_OPTIONS, AI_HISTORY_ACCESS_OPTIONS, AI_PERSONA_ACCESS_OPTIONS, PIN_LOCK_MODES, ICONS,
     PERSONA_MODES, TTS_SPEECH_MODES, LORE_DEFAULTS,
     TAG_PACK_REACTIVITY_OPTIONS, TAG_PACK_TRANSITION_OPTIONS,
     TAG_PACK_FX_RATE_OPTIONS, TAG_PACK_STAGES, DSP_PRESETS
@@ -41,7 +42,7 @@
     normalizeTtsSeed, normalizeAiHistoryAccess, normalizeAiPersonaAccess, normalizePinMode,
     normalizeHandsFreeButton, getHandsFreeButtonLabel,
     normalizeCustomApiProvider, detectCustomApiProvider, normalizeLockReasoning, normalizeSelfHostUrl, getPersonaLockedModelId, getPersonaEndpointConfig,
-    normalizePersonaVisual, normalizePersona, normalizeCardMeta, isPersonaDraftDirty,
+    normalizeHexColor, normalizePersonaVisual, normalizePersona, normalizeCardMeta, isPersonaDraftDirty,
     generatePersonaId, normalizePersonaMode, normalizeTtsSpeechMode, clampLoreTokenBudget, clampLoreStickyTurns,
     normalizeUserProfile, getEffectiveUserProfile,
     getActivePersona, getPersonaAiHistoryAccess, getPersonaAiPersonaAccess, isPersonaNameTaken, makeUniquePersonaName,
@@ -129,7 +130,6 @@
   let tier2FeedAnim = null;
   let lastFeedBottomPx = null;
   let lastPanelsBottomPx = null;
-  let lastHandsFreeBottomPx = null;
   let lastPanelsMaxHPx = null;
   let previewNormalBottomPx = null;
 
@@ -302,10 +302,6 @@
         APP.spinner.setBottomOffset(bottomOffsetPx);
       }
     }
-    if (lastHandsFreeBottomPx !== bottomOffsetPx && APP.handsFree && typeof APP.handsFree.setBottomOffset === 'function') {
-      lastHandsFreeBottomPx = bottomOffsetPx;
-      APP.handsFree.setBottomOffset(bottomOffsetPx);
-    }
     if (lastPanelsMaxHPx !== maxH) {
       lastPanelsMaxHPx = maxH;
     }
@@ -387,6 +383,8 @@
     bottomDock.style.bottom = '0px';
     bottomDock.style.paddingBottom = '';
     chatFeed.style.removeProperty('--feed-bottom');
+    const hfOverlayClearEl = document.getElementById('handsFreeOverlay');
+    if (hfOverlayClearEl) hfOverlayClearEl.style.removeProperty('--hf-dock-clearance');
     if (audioPanel) audioPanel.style.paddingBottom = '';
     if (audioPanelScrollEl) audioPanelScrollEl.style.paddingBottom = '';
     if (personaPanel) personaPanel.style.paddingBottom = '';
@@ -534,6 +532,8 @@
       bottomDock.style.paddingBottom = '8px';
       const dockH = Math.round(bottomDock.getBoundingClientRect().height || 140);
       const nextFeedBottom = dockH + kbHeight;
+      const hfOverlayKbEl = document.getElementById('handsFreeOverlay');
+      if (hfOverlayKbEl) hfOverlayKbEl.style.setProperty('--hf-dock-clearance', `${nextFeedBottom}px`);
       if (lastFeedBottomPx !== nextFeedBottom) {
         const wasNearBottom =
           (APP.feed && typeof APP.feed.isAutoScrollEnabled === 'function' && APP.feed.isAutoScrollEnabled()) ||
@@ -819,8 +819,7 @@
     const shouldShow =
       distFromBottom > 70 &&
       !state.activeBottomPanel &&
-      !isAnyPickerOpen() &&
-      !state.handsFree;
+      !isAnyPickerOpen();
     if (shouldShow !== lastScrollBtnVisible) {
       lastScrollBtnVisible = shouldShow;
       scrollBottomBtn.classList.toggle('visible', shouldShow);
@@ -1013,9 +1012,6 @@
       APP.inspector.close();
     }
     if (nextPanel !== null) {
-      if (state.handsFree && APP.handsFree && typeof APP.handsFree.pause === 'function') {
-        APP.handsFree.pause({ silent: true });
-      }
       if (APP.drawer && APP.drawer.isOpen && APP.drawer.isOpen()) {
         APP.drawer.close();
       }
@@ -1435,9 +1431,6 @@
 
   function openPersonaPicker() {
     if (state.micState !== 'idle' || !APP.spinner || typeof APP.spinner.open !== 'function') return;
-    if (state.handsFree && APP.handsFree && typeof APP.handsFree.pause === 'function') {
-      APP.handsFree.pause({ silent: true });
-    }
     if (isVoicePresetContextMenuOpen()) closeVoicePresetContextMenu();
     if (state.openPopover) closePopover();
     if (state.activeBottomPanel) setBottomPanel(null);
@@ -1841,9 +1834,6 @@
 
   function openVoicePicker() {
     if (state.micState !== 'idle' || !APP.spinner || typeof APP.spinner.open !== 'function') return;
-    if (state.handsFree && APP.handsFree && typeof APP.handsFree.pause === 'function') {
-      APP.handsFree.pause({ silent: true });
-    }
     if (isVoicePresetContextMenuOpen()) closeVoicePresetContextMenu();
     if (state.openPopover) closePopover();
     if (state.activeBottomPanel) setBottomPanel(null);
@@ -2120,8 +2110,8 @@
 
   function isAnyOverlayBlockingMicSwipe() {
     if (document.documentElement.classList.contains('pin-locked')) return true;
-    if (state.micState !== 'idle' || state.micStarting) return true;
     if (state.handsFree) return true;
+    if (state.micState !== 'idle' || state.micStarting) return true;
     if (state.activeBottomPanel || state.openPopover || isAnyPickerOpen()) return true;
     if (drawer && drawer.classList.contains('open')) return true;
     if (historyDrawerEl && historyDrawerEl.classList.contains('open')) return true;
@@ -2967,9 +2957,6 @@
     }
 
     if (type === 'model' || type === 'thinking' || type === 'info') {
-      if ((type === 'model' || type === 'thinking') && state.handsFree && APP.handsFree && typeof APP.handsFree.pause === 'function') {
-        APP.handsFree.pause({ silent: true });
-      }
       setBottomPanel(null);
     }
 
@@ -4275,13 +4262,13 @@
 
   popoverBackdrop.addEventListener('click', closePopover);
   document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && state.handsFree && APP.handsFree && typeof APP.handsFree.exit === 'function') {
+      APP.handsFree.exit();
+      return;
+    }
     if (state.micState !== 'idle') {
-      if (e.key === 'Escape') {
-        if (state.handsFree && APP.handsFree && typeof APP.handsFree.exit === 'function') {
-          APP.handsFree.exit();
-        } else if (APP.stt && typeof APP.stt.cancel === 'function') {
-          APP.stt.cancel();
-        }
+      if (e.key === 'Escape' && APP.stt && typeof APP.stt.cancel === 'function') {
+        APP.stt.cancel();
       }
       return;
     }
@@ -4324,8 +4311,6 @@
           } else {
             APP.drawer.close();
           }
-        } else if (state.handsFree && APP.handsFree && typeof APP.handsFree.exit === 'function') {
-          APP.handsFree.exit();
         }
       }
     }
@@ -6910,7 +6895,17 @@
     syncAudioDirtyBar();
     refreshVoicePickerIfOpen();
 
-    syncHandsFreeButtonsUI();
+    const hfOn = Boolean(state.handsFree);
+    autoTtsBtn.classList.toggle('is-active', Boolean(state.autoTts));
+    autoTtsBtn.setAttribute('aria-pressed', String(Boolean(state.autoTts)));
+    autoTtsBtn.disabled = hfOn || state.micState !== 'idle';
+    if (hfOn) autoTtsBtn.setAttribute('aria-disabled', 'true');
+    else if (state.micState === 'idle') autoTtsBtn.removeAttribute('aria-disabled');
+    const hfBtn = document.getElementById('handsFreeBtn');
+    if (hfBtn) {
+      hfBtn.classList.toggle('is-active', hfOn);
+      hfBtn.setAttribute('aria-pressed', String(hfOn));
+    }
   }
 
   // Speed autosaves directly into active preset and does NOT trigger dirty state
@@ -9063,6 +9058,41 @@
     bindVisualInput(personaAvatarFileInput, 'avatar');
     bindVisualInput(personaBgFileInput, 'pillBg');
 
+    const openPersonaRingColorPicker = async () => {
+      if (state.micState !== 'idle') return;
+      if (!APP.modal || typeof APP.modal.openSpectrumColorPicker !== 'function') return;
+      const defHex = HANDS_FREE_DEFAULT_RING_COLOR || '#B8ECFF';
+      const curHex = normalizeHexColor(state.personaDraft && state.personaDraft.hfRingColor) || defHex;
+      const picked = await APP.modal.openSpectrumColorPicker({
+        title: 'Hands-Free Ring',
+        value: curHex,
+        defaultValue: defHex
+      });
+      if (picked === null) return;
+      const norm = normalizeHexColor(picked);
+      state.personaDraft.hfRingColor = (!norm || norm === defHex) ? '' : norm;
+      syncPersonaUI();
+      persistSettings();
+    };
+
+    const ringColorRow = document.getElementById('personaRingColorRow');
+    const ringColorBtn = personaRingColorBtn || document.getElementById('personaRingColorBtn');
+    if (ringColorRow) {
+      ringColorRow.addEventListener('click', (e) => {
+        if (e.target && e.target.closest && e.target.closest('#personaRingColorBtn')) return;
+        e.preventDefault();
+        e.stopPropagation();
+        openPersonaRingColorPicker();
+      });
+    }
+    if (ringColorBtn) {
+      ringColorBtn.addEventListener('click', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        openPersonaRingColorPicker();
+      });
+    }
+
     // Card / Document Import file input (triggered from context menu & OLED Persona Picker)
     const cardFileInput = document.getElementById('personaCardFileInput');
     if (cardFileInput) {
@@ -9749,6 +9779,23 @@
       personaBgLabel.textContent = curBg ? curBg.name : 'None';
     }
 
+    const defRingHex = HANDS_FREE_DEFAULT_RING_COLOR || '#B8ECFF';
+    const curRingHex = normalizeHexColor(state.personaDraft && state.personaDraft.hfRingColor) || defRingHex;
+    const ringColorLbl = personaRingColorLabel || document.getElementById('personaRingColorLabel');
+    if (ringColorLbl) {
+      ringColorLbl.textContent = curRingHex;
+    }
+    const ringColorDot = personaRingColorSwatch || document.getElementById('personaRingColorSwatch');
+    if (ringColorDot) {
+      ringColorDot.style.backgroundColor = curRingHex;
+      const rr = parseInt(curRingHex.slice(1, 3), 16);
+      const rg = parseInt(curRingHex.slice(3, 5), 16);
+      const rb = parseInt(curRingHex.slice(5, 7), 16);
+      if (Number.isFinite(rr) && Number.isFinite(rg) && Number.isFinite(rb)) {
+        ringColorDot.style.boxShadow = `0 0 8px rgba(${rr}, ${rg}, ${rb}, 0.55), inset 0 0 0 1px rgba(255, 255, 255, 0.28)`;
+      }
+    }
+
     if (personaDockBtn && personaDockAvatarImg) {
       if (curAvatar && curAvatar.dataUrl) {
         if (personaDockAvatarImg.getAttribute('src') !== curAvatar.dataUrl) {
@@ -9832,6 +9879,9 @@
     syncPersonaDirtyBar();
     refreshPersonaPickerIfOpen();
     refreshVoicePickerIfOpen();
+    if (APP.handsFree && typeof APP.handsFree.syncPersonaTheme === 'function') {
+      APP.handsFree.syncPersonaTheme();
+    }
 
     const nextSpeechMode = normalizeTtsSpeechMode(state.personaDraft && state.personaDraft.ttsSpeechMode);
     if (lastAppliedSpeechMode !== null && lastAppliedSpeechMode !== nextSpeechMode) {
@@ -9850,56 +9900,31 @@
     }
   }
 
-  const handsFreeBtnEl = dom.handsFreeBtn || document.getElementById('handsFreeBtn');
-
-  function syncHandsFreeButtonsUI() {
-    const hfOn = Boolean(state.handsFree);
-    const hfBtn = dom.handsFreeBtn || document.getElementById('handsFreeBtn');
-    if (autoTtsBtn) {
-      autoTtsBtn.classList.toggle('is-active', Boolean(state.autoTts));
-      autoTtsBtn.setAttribute('aria-pressed', String(Boolean(state.autoTts)));
-      autoTtsBtn.classList.toggle('is-hf-locked', hfOn);
-      if (state.micState === 'idle') {
-        autoTtsBtn.disabled = hfOn;
-        if (hfOn) autoTtsBtn.setAttribute('aria-disabled', 'true');
-        else autoTtsBtn.removeAttribute('aria-disabled');
-      }
-    }
-    if (hfBtn) {
-      hfBtn.classList.toggle('is-active', hfOn);
-      hfBtn.setAttribute('aria-pressed', String(hfOn));
-    }
-    updateScrollBottomBtn();
-  }
-
   autoTtsBtn.addEventListener('click', () => {
     if (state.micState !== 'idle' || state.handsFree) return;
     state.autoTts = !state.autoTts;
-    syncHandsFreeButtonsUI();
+    autoTtsBtn.classList.toggle('is-active', state.autoTts);
+    autoTtsBtn.setAttribute('aria-pressed', String(state.autoTts));
     persistSettings();
   });
 
+  const handsFreeBtnEl = document.getElementById('handsFreeBtn');
   if (handsFreeBtnEl) {
-    handsFreeBtnEl.addEventListener('click', () => {
-      if (state.handsFree && APP.handsFree && typeof APP.handsFree.exit === 'function') {
-        APP.handsFree.exit();
-        return;
-      }
-      if (state.micState !== 'idle' || state.micStarting) return;
+    handsFreeBtnEl.addEventListener('click', (e) => {
+      e.stopPropagation();
       if (APP.handsFree && typeof APP.handsFree.toggle === 'function') {
         APP.handsFree.toggle();
-      } else {
-        state.handsFree = !state.handsFree;
-        syncHandsFreeButtonsUI();
+        return;
       }
+      if (state.micState !== 'idle') return;
+      state.handsFree = !state.handsFree;
+      handsFreeBtnEl.classList.toggle('is-active', state.handsFree);
+      handsFreeBtnEl.setAttribute('aria-pressed', String(state.handsFree));
     });
   }
 
   document.getElementById('attachBtn').addEventListener('click', () => {
     if (state.micState !== 'idle') return;
-    if (state.handsFree && APP.handsFree && typeof APP.handsFree.pause === 'function') {
-      APP.handsFree.pause({ silent: true });
-    }
     closePopover();
     setBottomPanel(null);
     if (APP.feed) APP.feed.openFilePicker();
@@ -9917,6 +9942,9 @@
       sendBtn.classList.add('streaming');
       sendBtn.setAttribute('aria-label', 'Stop');
       sendIconSvg.innerHTML = STOP_SQUARE_SVG;
+      if (APP.handsFree && typeof APP.handsFree.syncExternalState === 'function') {
+        APP.handsFree.syncExternalState();
+      }
       return;
     }
     sendBtn.classList.remove('streaming');
@@ -9936,7 +9964,9 @@
     sendBtn.classList.toggle('ready', hasPayload);
     sendBtn.setAttribute('aria-label', 'Send');
     sendIconSvg.innerHTML = '<line x1="12" y1="19" x2="12" y2="5"></line><polyline points="6 11 12 5 18 11"></polyline>';
-    syncHandsFreeButtonsUI();
+    if (APP.handsFree && typeof APP.handsFree.syncExternalState === 'function') {
+      APP.handsFree.syncExternalState();
+    }
   }
 
   let composerEndJumpTimers = [];
@@ -10066,7 +10096,6 @@
   APP.ui = {
     syncHeader: syncHeaderUI,
     syncAudioPanel: syncAudioPanelUI,
-    syncHandsFreeButtons: syncHandsFreeButtonsUI,
     syncTtsSamplingDisabled: syncTtsSamplingSlidersDisabledState,
     syncPersona: syncPersonaUI,
     selectVoicePreset: selectVoicePresetByKey,
@@ -10094,3 +10123,4 @@
     renderModelDropdown: renderModelDropdownContent
   };
 })(window.APP = window.APP || {});
+/* hands-free */

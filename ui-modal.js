@@ -262,10 +262,28 @@
   const pinErrorEl = document.getElementById('pinLockError');
   const pinKeypadEl = document.getElementById('pinLockKeypad');
   const pinCancelBtn = document.getElementById('pinLockCancelBtn');
+  const spectrumModalEl = document.getElementById('spectrumColorModal');
+  const spectrumTitleEl = document.getElementById('spectrumColorTitle');
+  const spectrumHexInput = document.getElementById('spectrumHexInput');
+  const spectrumResetBtn = document.getElementById('spectrumResetBtn');
+  const spectrumSvPad = document.getElementById('spectrumSvPad');
+  const spectrumSvThumb = document.getElementById('spectrumSvThumb');
+  const spectrumHueBar = document.getElementById('spectrumHueBar');
+  const spectrumHueThumb = document.getElementById('spectrumHueThumb');
+  const spectrumSwatchesRow = document.getElementById('spectrumSwatchesRow');
+  const spectrumCancelBtn = document.getElementById('spectrumCancelBtn');
+  const spectrumDoneBtn = document.getElementById('spectrumDoneBtn');
   const toastEl = document.getElementById('toast');
+
+  const SPECTRUM_DEFAULT_COLOR = '#B8ECFF';
+  const SPECTRUM_QUICK_SWATCHES = Object.freeze([
+    '#B8ECFF', '#8AB4FF', '#C79CFF', '#FF8EC7',
+    '#FF7A7A', '#FFB86C', '#FFE885', '#7DFFCF'
+  ]);
 
   let activeSession = null;
   let activeColorSession = null;
+  let activeSpectrumSession = null;
   let activeConfirmSession = null;
   let activeDurationSession = null;
   let activePinSession = null;
@@ -789,7 +807,32 @@
     }
   }
 
+  function finishSpectrumSession(result) {
+    if (!activeSpectrumSession) return;
+    const session = activeSpectrumSession;
+    activeSpectrumSession = null;
+
+    if (spectrumHexInput && document.activeElement === spectrumHexInput) {
+      try { spectrumHexInput.blur(); } catch (_) {}
+    }
+
+    setBackgroundInert(false);
+
+    if (spectrumModalEl) {
+      spectrumModalEl.classList.remove('open');
+      spectrumModalEl.setAttribute('aria-hidden', 'true');
+    }
+
+    if (typeof session.resolve === 'function') {
+      session.resolve(result);
+    }
+  }
+
   function close() {
+    if (activeSpectrumSession) {
+      finishSpectrumSession(null);
+      return;
+    }
     if (activeDurationSession) {
       finishDurationSession(null);
       return;
@@ -826,7 +869,7 @@
   }
 
   function isOpen() {
-    return Boolean(activeSession || activeColorSession || activeConfirmSession || activeDurationSession || activePinSession);
+    return Boolean(activeSession || activeColorSession || activeSpectrumSession || activeConfirmSession || activeDurationSession || activePinSession);
   }
 
   /* =========================================================================
@@ -1001,6 +1044,7 @@
       return Promise.resolve(cfgSession.mode === 'unlock' ? false : null);
     }
 
+    if (activeSpectrumSession) finishSpectrumSession(null);
     if (activeDurationSession) finishDurationSession(null);
     if (activeConfirmSession) finishConfirmSession(false);
     if (activeColorSession) finishColorSession(null);
@@ -1080,6 +1124,7 @@
       return Promise.resolve(false);
     }
 
+    if (activeSpectrumSession) finishSpectrumSession(null);
     if (activeDurationSession) {
       finishDurationSession(null);
     }
@@ -1131,6 +1176,7 @@
       return Promise.resolve(null);
     }
 
+    if (activeSpectrumSession) finishSpectrumSession(null);
     if (activeDurationSession) {
       finishDurationSession(null);
     }
@@ -1278,6 +1324,338 @@
     });
   }
 
+  /* =========================================================================
+     FULL-SCREEN SPECTRUM COLOR PICKER (HSV SV-PAD + HUE SLIDER + HEX INPUT)
+     ========================================================================= */
+  function normalizeSpectrumHex(raw) {
+    if (typeof raw !== 'string') return '';
+    const s = raw.trim();
+    if (!s) return '';
+    const m6 = s.match(/^#?([0-9a-f]{6})$/i);
+    if (m6) return '#' + m6[1].toUpperCase();
+    const m3 = s.match(/^#?([0-9a-f]{3})$/i);
+    if (m3) {
+      const h = m3[1].toUpperCase();
+      return '#' + h[0] + h[0] + h[1] + h[1] + h[2] + h[2];
+    }
+    return '';
+  }
+
+  function hexToRgbObj(hex) {
+    const clean = normalizeSpectrumHex(hex) || SPECTRUM_DEFAULT_COLOR;
+    return {
+      r: parseInt(clean.slice(1, 3), 16),
+      g: parseInt(clean.slice(3, 5), 16),
+      b: parseInt(clean.slice(5, 7), 16)
+    };
+  }
+
+  function rgbToHexStr(r, g, b) {
+    const toH = (n) => Math.max(0, Math.min(255, Math.round(n))).toString(16).padStart(2, '0').toUpperCase();
+    return `#${toH(r)}${toH(g)}${toH(b)}`;
+  }
+
+  function rgbToHsv(r, g, b) {
+    const rn = r / 255;
+    const gn = g / 255;
+    const bn = b / 255;
+    const max = Math.max(rn, gn, bn);
+    const min = Math.min(rn, gn, bn);
+    const d = max - min;
+    const v = max;
+    const s = max > 1e-6 ? (d / max) : 0;
+    let h = 0;
+    if (d > 1e-6) {
+      if (max === rn) h = ((gn - bn) / d + (gn < bn ? 6 : 0)) * 60;
+      else if (max === gn) h = ((bn - rn) / d + 2) * 60;
+      else h = ((rn - gn) / d + 4) * 60;
+    }
+    return { h: (h + 360) % 360, s, v };
+  }
+
+  function hsvToRgb(h, s, v) {
+    const hh = ((h % 360) + 360) % 360;
+    const ss = Math.max(0, Math.min(1, s));
+    const vv = Math.max(0, Math.min(1, v));
+    const c = vv * ss;
+    const x = c * (1 - Math.abs(((hh / 60) % 2) - 1));
+    const m = vv - c;
+    let r1 = 0;
+    let g1 = 0;
+    let b1 = 0;
+    if (hh < 60) { r1 = c; g1 = x; }
+    else if (hh < 120) { r1 = x; g1 = c; }
+    else if (hh < 180) { g1 = c; b1 = x; }
+    else if (hh < 240) { g1 = x; b1 = c; }
+    else if (hh < 300) { r1 = x; b1 = c; }
+    else { r1 = c; b1 = x; }
+    return {
+      r: Math.round((r1 + m) * 255),
+      g: Math.round((g1 + m) * 255),
+      b: Math.round((b1 + m) * 255)
+    };
+  }
+
+  function syncSpectrumUi(skipHexInputUpdate) {
+    if (!activeSpectrumSession || !spectrumModalEl) return;
+    const st = activeSpectrumSession;
+    const rgb = hsvToRgb(st.h, st.s, st.v);
+    const hex = rgbToHexStr(rgb.r, rgb.g, rgb.b);
+    st.hex = hex;
+
+    const pureHueCss = `hsl(${Math.round(st.h)}, 100%, 50%)`;
+    spectrumModalEl.style.setProperty('--spec-color', hex);
+    spectrumModalEl.style.setProperty('--spec-halo', `rgba(${rgb.r}, ${rgb.g}, ${rgb.b}, 0.44)`);
+
+    if (spectrumSvPad) {
+      spectrumSvPad.style.backgroundColor = pureHueCss;
+    }
+    if (spectrumSvThumb) {
+      spectrumSvThumb.style.left = `${(st.s * 100).toFixed(2)}%`;
+      spectrumSvThumb.style.top = `${((1 - st.v) * 100).toFixed(2)}%`;
+    }
+    if (spectrumHueThumb) {
+      spectrumHueThumb.style.left = `${((st.h / 360) * 100).toFixed(2)}%`;
+      spectrumHueThumb.style.backgroundColor = pureHueCss;
+    }
+    if (spectrumHueBar) {
+      spectrumHueBar.setAttribute('aria-valuenow', String(Math.round(st.h)));
+    }
+    if (spectrumHexInput && !skipHexInputUpdate && document.activeElement !== spectrumHexInput) {
+      spectrumHexInput.value = hex;
+    }
+    if (spectrumResetBtn) {
+      spectrumResetBtn.disabled = hex === st.defaultHex;
+    }
+    if (spectrumSwatchesRow) {
+      const nodes = spectrumSwatchesRow.children;
+      for (let i = 0; i < nodes.length; i++) {
+        const swHex = nodes[i].dataset.specSwatch || '';
+        const isSel = swHex === hex;
+        nodes[i].classList.toggle('is-selected', isSel);
+        nodes[i].setAttribute('aria-selected', String(isSel));
+      }
+    }
+  }
+
+  function applySpectrumHex(rawHex, skipHexInputUpdate) {
+    if (!activeSpectrumSession) return false;
+    const norm = normalizeSpectrumHex(rawHex);
+    if (!norm) return false;
+    const rgb = hexToRgbObj(norm);
+    const hsv = rgbToHsv(rgb.r, rgb.g, rgb.b);
+    if (hsv.s > 0.005) activeSpectrumSession.h = hsv.h;
+    activeSpectrumSession.s = hsv.s;
+    activeSpectrumSession.v = hsv.v;
+    syncSpectrumUi(Boolean(skipHexInputUpdate));
+    return true;
+  }
+
+  function updateSpectrumFromSvPoint(clientX, clientY) {
+    if (!activeSpectrumSession || !spectrumSvPad) return;
+    const rect = spectrumSvPad.getBoundingClientRect();
+    if (!rect || rect.width <= 0 || rect.height <= 0) return;
+    const s = Math.max(0, Math.min(1, (clientX - rect.left) / rect.width));
+    const v = Math.max(0, Math.min(1, 1 - (clientY - rect.top) / rect.height));
+    activeSpectrumSession.s = s;
+    activeSpectrumSession.v = v;
+    syncSpectrumUi(false);
+  }
+
+  function updateSpectrumFromHuePoint(clientX) {
+    if (!activeSpectrumSession || !spectrumHueBar) return;
+    const rect = spectrumHueBar.getBoundingClientRect();
+    if (!rect || rect.width <= 0) return;
+    const frac = Math.max(0, Math.min(1, (clientX - rect.left) / rect.width));
+    activeSpectrumSession.h = frac >= 1 ? 359.5 : frac * 360;
+    syncSpectrumUi(false);
+  }
+
+  function openSpectrumColorPicker(opts) {
+    const o = opts && typeof opts === 'object' ? opts : {};
+    if (!spectrumModalEl || !spectrumSvPad || !spectrumHueBar) {
+      return Promise.resolve(null);
+    }
+
+    if (activeDurationSession) finishDurationSession(null);
+    if (activeConfirmSession) finishConfirmSession(false);
+    if (activeColorSession) finishColorSession(null);
+    if (activeSession) finishSession(null);
+    if (activeSpectrumSession) finishSpectrumSession(null);
+    if (typeof clearWindowSelection === 'function') {
+      clearWindowSelection();
+    }
+    if (document.activeElement && typeof document.activeElement.blur === 'function') {
+      try { document.activeElement.blur(); } catch (_) {}
+    }
+
+    const title = typeof o.title === 'string' && o.title.trim() ? o.title.trim() : 'Hands-Free Ring';
+    const defaultHex = normalizeSpectrumHex(o.defaultValue) || SPECTRUM_DEFAULT_COLOR;
+    const initialHex = normalizeSpectrumHex(o.value) || defaultHex;
+    const swatches = Array.isArray(o.quickSwatches) && o.quickSwatches.length > 0
+      ? o.quickSwatches.map(normalizeSpectrumHex).filter(Boolean)
+      : SPECTRUM_QUICK_SWATCHES;
+
+    if (spectrumTitleEl) spectrumTitleEl.textContent = title;
+
+    if (spectrumSwatchesRow) {
+      spectrumSwatchesRow.innerHTML = '';
+      const frag = document.createDocumentFragment();
+      swatches.forEach((hex) => {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'spectrum-quick-swatch';
+        btn.setAttribute('role', 'option');
+        btn.setAttribute('aria-label', hex);
+        btn.dataset.specSwatch = hex;
+        btn.style.backgroundColor = hex;
+        frag.appendChild(btn);
+      });
+      spectrumSwatchesRow.appendChild(frag);
+    }
+
+    const initRgb = hexToRgbObj(initialHex);
+    const initHsv = rgbToHsv(initRgb.r, initRgb.g, initRgb.b);
+
+    return new Promise((resolve) => {
+      activeSpectrumSession = {
+        h: initHsv.s > 0.005 ? initHsv.h : 196,
+        s: initHsv.s,
+        v: initHsv.v,
+        hex: initialHex,
+        defaultHex,
+        resolve
+      };
+
+      if (spectrumHexInput) spectrumHexInput.value = initialHex;
+      syncSpectrumUi(false);
+
+      setBackgroundInert(true, [spectrumModalEl]);
+      spectrumModalEl.classList.add('open');
+      spectrumModalEl.setAttribute('aria-hidden', 'false');
+    });
+  }
+
+  if (spectrumSvPad) {
+    let svPtrId = null;
+    spectrumSvPad.addEventListener('pointerdown', (e) => {
+      if (!activeSpectrumSession) return;
+      if (e.pointerType === 'mouse' && e.button !== 0) return;
+      e.preventDefault();
+      if (spectrumHexInput && document.activeElement === spectrumHexInput) {
+        try { spectrumHexInput.blur(); } catch (_) {}
+      }
+      svPtrId = e.pointerId;
+      try { spectrumSvPad.setPointerCapture(e.pointerId); } catch (_) {}
+      updateSpectrumFromSvPoint(e.clientX, e.clientY);
+    });
+    spectrumSvPad.addEventListener('pointermove', (e) => {
+      if (svPtrId === null || e.pointerId !== svPtrId || !activeSpectrumSession) return;
+      e.preventDefault();
+      updateSpectrumFromSvPoint(e.clientX, e.clientY);
+    });
+    const endSvDrag = (e) => {
+      if (svPtrId === null || (e && e.pointerId !== svPtrId)) return;
+      try { spectrumSvPad.releasePointerCapture(svPtrId); } catch (_) {}
+      svPtrId = null;
+    };
+    spectrumSvPad.addEventListener('pointerup', endSvDrag);
+    spectrumSvPad.addEventListener('pointercancel', endSvDrag);
+  }
+
+  if (spectrumHueBar) {
+    let huePtrId = null;
+    spectrumHueBar.addEventListener('pointerdown', (e) => {
+      if (!activeSpectrumSession) return;
+      if (e.pointerType === 'mouse' && e.button !== 0) return;
+      e.preventDefault();
+      if (spectrumHexInput && document.activeElement === spectrumHexInput) {
+        try { spectrumHexInput.blur(); } catch (_) {}
+      }
+      huePtrId = e.pointerId;
+      try { spectrumHueBar.setPointerCapture(e.pointerId); } catch (_) {}
+      updateSpectrumFromHuePoint(e.clientX);
+    });
+    spectrumHueBar.addEventListener('pointermove', (e) => {
+      if (huePtrId === null || e.pointerId !== huePtrId || !activeSpectrumSession) return;
+      e.preventDefault();
+      updateSpectrumFromHuePoint(e.clientX);
+    });
+    const endHueDrag = (e) => {
+      if (huePtrId === null || (e && e.pointerId !== huePtrId)) return;
+      try { spectrumHueBar.releasePointerCapture(huePtrId); } catch (_) {}
+      huePtrId = null;
+    };
+    spectrumHueBar.addEventListener('pointerup', endHueDrag);
+    spectrumHueBar.addEventListener('pointercancel', endHueDrag);
+  }
+
+  if (spectrumHexInput) {
+    spectrumHexInput.addEventListener('input', () => {
+      if (!activeSpectrumSession) return;
+      let cleaned = spectrumHexInput.value.toUpperCase().replace(/[^0-9A-F#]/g, '');
+      if (cleaned && !cleaned.startsWith('#')) cleaned = '#' + cleaned.replace(/#/g, '');
+      else cleaned = cleaned.replace(/(?!^)#/g, '');
+      cleaned = cleaned.slice(0, 7);
+      if (spectrumHexInput.value !== cleaned) spectrumHexInput.value = cleaned;
+      if (cleaned.length === 7) {
+        applySpectrumHex(cleaned, true);
+      }
+    });
+    spectrumHexInput.addEventListener('blur', () => {
+      if (!activeSpectrumSession) return;
+      if (!applySpectrumHex(spectrumHexInput.value, false)) {
+        spectrumHexInput.value = activeSpectrumSession.hex;
+      }
+    });
+    spectrumHexInput.addEventListener('keydown', (e) => {
+      if (!activeSpectrumSession) return;
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        if (!applySpectrumHex(spectrumHexInput.value, false)) {
+          spectrumHexInput.value = activeSpectrumSession.hex;
+        }
+        try { spectrumHexInput.blur(); } catch (_) {}
+      }
+    });
+  }
+
+  if (spectrumResetBtn) {
+    spectrumResetBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      if (!activeSpectrumSession) return;
+      applySpectrumHex(activeSpectrumSession.defaultHex, false);
+    });
+  }
+
+  if (spectrumSwatchesRow) {
+    spectrumSwatchesRow.addEventListener('click', (e) => {
+      if (!activeSpectrumSession) return;
+      const btn = e.target && e.target.closest ? e.target.closest('.spectrum-quick-swatch') : null;
+      if (!btn || !spectrumSwatchesRow.contains(btn)) return;
+      e.stopPropagation();
+      applySpectrumHex(btn.dataset.specSwatch || '', false);
+    });
+  }
+
+  if (spectrumCancelBtn) {
+    spectrumCancelBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      finishSpectrumSession(null);
+    });
+  }
+
+  if (spectrumDoneBtn) {
+    spectrumDoneBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      if (!activeSpectrumSession) return;
+      if (spectrumHexInput && document.activeElement === spectrumHexInput) {
+        applySpectrumHex(spectrumHexInput.value, false);
+      }
+      finishSpectrumSession(activeSpectrumSession.hex);
+    });
+  }
+
   const WHEEL_ITEM_H_FALLBACK = 42;
   let durationWheelsBuiltMaxDays = -1;
 
@@ -1397,6 +1775,7 @@
     if (activeConfirmSession) finishConfirmSession(false);
     if (activeColorSession) finishColorSession(null);
     if (activeSession) finishSession(null);
+    if (activeSpectrumSession) finishSpectrumSession(null);
     if (activeDurationSession) finishDurationSession(null);
     if (typeof clearWindowSelection === 'function') {
       clearWindowSelection();
@@ -1464,6 +1843,7 @@
       return Promise.resolve(null);
     }
 
+    if (activeSpectrumSession) finishSpectrumSession(null);
     if (activeDurationSession) {
       finishDurationSession(null);
     }
@@ -1919,7 +2299,7 @@
         return;
       }
     }
-    if (e.key === 'Escape' && (activeSession || activeColorSession || activeConfirmSession || activeDurationSession)) {
+    if (e.key === 'Escape' && (activeSession || activeColorSession || activeSpectrumSession || activeConfirmSession || activeDurationSession)) {
       e.preventDefault();
       e.stopPropagation();
       close();
@@ -1947,6 +2327,7 @@
     resolveTitle,
     openTextEditor,
     openColorPicker,
+    openSpectrumColorPicker,
     openConfirm,
     openDurationPicker,
     openPinSetup,

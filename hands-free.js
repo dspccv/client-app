@@ -47,15 +47,47 @@
   const RUNNER_BASE_OMEGA = Math.PI * 0.92;
   const RUNNER_MIN_ARC = 0.48;
 
-  // Very light sky-blue neon palette for AI speaking ring & live wave graph
+  // Default light sky-blue neon palette for AI speaking ring & live wave graph
   const AI_SKY_NEON = Object.freeze({
     r: 184,
     g: 236,
     b: 255,
-    color: '#b8ecff',
+    color: '#B8ECFF',
+    barActive: '#dff6ff',
+    barIdle: 'rgba(184, 236, 255, 0.38)',
+    baseline: 'rgba(184, 236, 255, 0.22)',
     glow1: 'rgba(184, 236, 255, 0.85)',
     glow2: 'rgba(184, 236, 255, 0.42)'
   });
+
+  let activeAiPalette = AI_SKY_NEON;
+
+  function buildAiRingPalette(rawHex) {
+    const clean = (core && typeof core.normalizeHexColor === 'function')
+      ? core.normalizeHexColor(rawHex)
+      : (typeof rawHex === 'string' && /^#?[0-9a-f]{6}$/i.test(rawHex.trim())
+        ? '#' + rawHex.trim().replace(/^#/, '').toUpperCase()
+        : '');
+    if (!clean || clean === AI_SKY_NEON.color) return AI_SKY_NEON;
+    const r = parseInt(clean.slice(1, 3), 16);
+    const g = parseInt(clean.slice(3, 5), 16);
+    const b = parseInt(clean.slice(5, 7), 16);
+    if (!Number.isFinite(r) || !Number.isFinite(g) || !Number.isFinite(b)) return AI_SKY_NEON;
+    const br = Math.min(255, Math.round(r + (255 - r) * 0.35));
+    const bg = Math.min(255, Math.round(g + (255 - g) * 0.35));
+    const bb = Math.min(255, Math.round(b + (255 - b) * 0.35));
+    return Object.freeze({
+      r,
+      g,
+      b,
+      color: clean,
+      barActive: `rgb(${br}, ${bg}, ${bb})`,
+      barIdle: `rgba(${r}, ${g}, ${b}, 0.38)`,
+      baseline: `rgba(${r}, ${g}, ${b}, 0.22)`,
+      glow1: `rgba(${r}, ${g}, ${b}, 0.85)`,
+      glow2: `rgba(${r}, ${g}, ${b}, 0.42)`
+    });
+  }
 
   let phase = 'idle'; // 'idle' | 'starting' | 'listening' | 'countdown' | 'transcribing' | 'thinking' | 'generating' | 'speaking'
   let savedAutoTts = false;
@@ -927,10 +959,10 @@
       ctx.stroke();
     }
 
-    // Layer D: Speaking AI neon ring in very light sky-blue (#b8ecff), pulsing from real TTS amplitude
+    // Layer D: Speaking AI neon ring in active persona color (default #B8ECFF), pulsing from real TTS amplitude
     if (ringAnim.aiAlpha > 0.005) {
       const aa = easeInOutCubic(ringAnim.aiAlpha);
-      const { r, g, b } = AI_SKY_NEON;
+      const { r, g, b } = activeAiPalette;
       const idleBreath = 0.06 * (0.5 + 0.5 * Math.sin(tSec * 2.8));
       const ap = Math.min(1, ringAnim.aiPulse + idleBreath);
       const dynR = R + ap * 2.8;
@@ -967,7 +999,7 @@
       ctx.beginPath();
       ctx.moveTo(plotX, Math.round(plotBottom) - 0.5);
       ctx.lineTo(plotX + plotW, Math.round(plotBottom) - 0.5);
-      ctx.strokeStyle = 'rgba(184, 236, 255, 0.22)';
+      ctx.strokeStyle = activeAiPalette.baseline;
       ctx.lineWidth = 1;
       ctx.stroke();
 
@@ -980,8 +1012,8 @@
         const by = plotBottom - h;
 
         ctx.fillStyle = val >= 0.16
-          ? '#dff6ff'
-          : 'rgba(184, 236, 255, 0.38)';
+          ? activeAiPalette.barActive
+          : activeAiPalette.barIdle;
         drawRoundedRectPath(ctx, bx, by, barW, h, barW * 0.5);
         ctx.fill();
       }
@@ -1102,10 +1134,15 @@
   }
 
   function syncPersonaTheme() {
+    const srcPersona = (state.personaDraft && typeof state.personaDraft === 'object')
+      ? state.personaDraft
+      : (core && typeof core.getActivePersona === 'function' ? core.getActivePersona() : null);
+    const rawHex = srcPersona && typeof srcPersona.hfRingColor === 'string' ? srcPersona.hfRingColor : '';
+    activeAiPalette = buildAiRingPalette(rawHex);
     if (!overlayEl) return;
-    overlayEl.style.setProperty('--hf-ai-color', AI_SKY_NEON.color);
-    overlayEl.style.setProperty('--hf-ai-glow-1', AI_SKY_NEON.glow1);
-    overlayEl.style.setProperty('--hf-ai-glow-2', AI_SKY_NEON.glow2);
+    overlayEl.style.setProperty('--hf-ai-color', activeAiPalette.color);
+    overlayEl.style.setProperty('--hf-ai-glow-1', activeAiPalette.glow1);
+    overlayEl.style.setProperty('--hf-ai-glow-2', activeAiPalette.glow2);
   }
 
   /* =========================================================================

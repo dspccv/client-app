@@ -1029,6 +1029,7 @@
   const HANDS_FREE_PAUSE_MIN_SEC = 2;
   const HANDS_FREE_PAUSE_MAX_SEC = 120;
   const HANDS_FREE_PAUSE_DEFAULT_SEC = 4;
+  const HANDS_FREE_DEFAULT_RING_COLOR = '#B8ECFF';
   const HANDS_FREE_BUTTON_OPTIONS = [
     { id: 'single_tap', label: 'Single tap', sub: 'Headset Play / Pause' },
     { id: 'double_tap', label: 'Double tap', sub: 'Headset Next track' },
@@ -1198,6 +1199,20 @@
     return id ? `${LORE_KV_PREFIX}${id}` : '';
   }
 
+  function normalizeHexColor(raw) {
+    if (typeof raw !== 'string') return '';
+    const s = raw.trim();
+    if (!s) return '';
+    const m6 = s.match(/^#?([0-9a-f]{6})$/i);
+    if (m6) return '#' + m6[1].toUpperCase();
+    const m3 = s.match(/^#?([0-9a-f]{3})$/i);
+    if (m3) {
+      const h = m3[1].toUpperCase();
+      return '#' + h[0] + h[0] + h[1] + h[1] + h[2] + h[2];
+    }
+    return '';
+  }
+
   function normalizePersonaVisual(raw) {
     if (!raw || typeof raw !== 'object') return null;
     const dataUrl = typeof raw.dataUrl === 'string' ? raw.dataUrl.trim() : '';
@@ -1328,7 +1343,8 @@
       userBioOverride: typeof src.userBioOverride === 'string' ? src.userBioOverride.replace(/\r\n/g, '\n').trim().slice(0, 2000) : '',
       cardMeta: normalizeCardMeta(src.cardMeta),
       avatar: normalizePersonaVisual(src.avatar),
-      pillBg: normalizePersonaVisual(src.pillBg)
+      pillBg: normalizePersonaVisual(src.pillBg),
+      hfRingColor: normalizeHexColor(src.hfRingColor)
     };
   }
 
@@ -1528,6 +1544,10 @@
     const dBg = normalizePersonaVisual(draft.pillBg);
     const sBg = normalizePersonaVisual(saved.pillBg);
     if ((dBg ? dBg.dataUrl : '') !== (sBg ? sBg.dataUrl : '') || (dBg ? dBg.name : '') !== (sBg ? sBg.name : '')) {
+      return true;
+    }
+
+    if (normalizeHexColor(draft.hfRingColor) !== normalizeHexColor(saved.hfRingColor)) {
       return true;
     }
 
@@ -3151,6 +3171,9 @@
   const personaBgBtn = document.getElementById('personaBgBtn');
   const personaBgLabel = document.getElementById('personaBgLabel');
   const personaBgFileInput = document.getElementById('personaBgFileInput');
+  const personaRingColorBtn = document.getElementById('personaRingColorBtn');
+  const personaRingColorLabel = document.getElementById('personaRingColorLabel');
+  const personaRingColorSwatch = document.getElementById('personaRingColorSwatch');
   const personaDockAvatarImg = document.getElementById('personaDockAvatarImg');
   const personaPanelCloseBtn = document.getElementById('personaPanelCloseBtn');
   const personaFabCancelBtn = document.getElementById('personaFabCancelBtn');
@@ -5575,6 +5598,7 @@
     personaHistoryAccessBtn, personaHistoryAccessLabel,
     personaAvatarBtn, personaAvatarLabel, personaAvatarFileInput,
     personaBgBtn, personaBgLabel, personaBgFileInput,
+    personaRingColorBtn, personaRingColorLabel, personaRingColorSwatch,
     personaDockAvatarImg,
     personaPanelCloseBtn, personaFabCancelBtn, personaFabDoneBtn,
     savePersonaPresetBtn, personaNameInput, personaTextareaWrap,
@@ -5590,7 +5614,7 @@
     BACKUP_MIN_INTERVAL_MIN, BACKUP_MAX_INTERVAL_MIN, BACKUP_DEFAULT_INTERVAL_MIN,
     BACKUP_MIN_MAX_FILES, BACKUP_MAX_MAX_FILES, BACKUP_DEFAULT_MAX_FILES,
     PIN_LOCK_STORAGE_KEY, PIN_LOCK_MODES,
-    HANDS_FREE_PAUSE_MIN_SEC, HANDS_FREE_PAUSE_MAX_SEC, HANDS_FREE_PAUSE_DEFAULT_SEC, HANDS_FREE_BUTTON_OPTIONS,
+    HANDS_FREE_PAUSE_MIN_SEC, HANDS_FREE_PAUSE_MAX_SEC, HANDS_FREE_PAUSE_DEFAULT_SEC, HANDS_FREE_DEFAULT_RING_COLOR, HANDS_FREE_BUTTON_OPTIONS,
     PERSONA_MODES, TTS_SPEECH_MODES, LORE_DEFAULTS, LORE_KV_PREFIX,
     ALL_THINKING_LEVELS, CUSTOM_API_PROVIDERS, CUSTOM_API_PROVIDER_META, FALLBACK_GEMINI_MODELS, AI_HISTORY_ACCESS_OPTIONS, AI_PERSONA_ACCESS_OPTIONS,
     TTS_MODELS, TTS_PROFILES, ELEVEN_BYOK_MODEL_ID, TTS_SAMPLING_DEFAULTS, DSP_PRESETS,
@@ -5623,7 +5647,7 @@
     clampHandsFreePauseSec, normalizeHandsFreeButton, getHandsFreeButtonLabel,
     generatePersonaId, normalizePersonaMode, normalizeTtsSpeechMode, getActiveSpeechMode, clampLoreTokenBudget, clampLoreStickyTurns,
     normalizeUserProfile, getEffectiveUserProfile, normalizeAlternateGreetings, normalizeCardMeta, getPersonaLoreKey,
-    normalizeCustomApiProvider, detectCustomApiProvider, normalizeLockReasoning, normalizeSelfHostUrl, getPersonaLockedModelId, getPersonaEndpointConfig, normalizePersonaVisual, normalizePersona, isPersonaDraftDirty,
+    normalizeCustomApiProvider, detectCustomApiProvider, normalizeLockReasoning, normalizeSelfHostUrl, getPersonaLockedModelId, getPersonaEndpointConfig, normalizeHexColor, normalizePersonaVisual, normalizePersona, isPersonaDraftDirty,
     getLlmVendorKey, getTtsVendorKey, getLlmVendorIcon, getTtsVendorIcon, getActivePersona, getPersonaAiHistoryAccess, getEffectiveAiHistoryAccess, getPersonaAiPersonaAccess, getPersonaResolvedDisplayName, isPersonaNameTaken, makeUniquePersonaName, ensureUniquePersonaNames, clampDspMacroPercent, normalizeDspPreset, matchDspPresetId, clampDspBipolar20, clampDspCompressorPercent, normalizeVoiceSamples, generateVoiceId, normalizeVoicePreset, findVoicePresetEntry, resolveVoicePresetKey, getVoicePresetDisplayName, getPersonasLinkedToVoice, ensureVoicePresetsNormalized, computeVoiceSampleRefs, findExistingVoiceSampleBySha256, getVoicePresetFingerprint, resolveImportedVoicePreset, isVoiceDraftDirty,
     ttsModelSupportsSamplingParams, getActiveTtsSamplingParams, formatTtsSamplingKey, buildVoiceSnapshot,
     formatUsd3, formatCompactInt,

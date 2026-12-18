@@ -11986,6 +11986,412 @@
         font-size: 14px;
       }
     }
+
+    /* Persona Visuals -> Hands-Free Ring color value row */
+    .persona-ring-color-val {
+      display: inline-flex !important;
+      align-items: center;
+      justify-content: flex-end;
+      gap: 8px;
+    }
+
+    .persona-ring-color-dot {
+      width: 15px;
+      height: 15px;
+      border-radius: 50%;
+      flex-shrink: 0;
+      background-color: #B8ECFF;
+      box-shadow:
+        0 0 8px rgba(184, 236, 255, 0.55),
+        inset 0 0 0 1px rgba(255, 255, 255, 0.28);
+    }
+
+    .persona-ring-color-hex {
+      font-family: var(--font-mono);
+      font-size: 14px;
+      font-weight: 500;
+      letter-spacing: 0.01em;
+      font-variant-numeric: tabular-nums;
+    }
+
+    /* ==========================================================================
+       FULL-SCREEN SPECTRUM COLOR PICKER MODAL (z-index: 95, OLED #0c0c10)
+       ========================================================================== */
+    .spectrum-color-modal {
+      --spec-color: #B8ECFF;
+      --spec-halo: rgba(184, 236, 255, 0.44);
+      position: absolute;
+      inset: 0;
+      z-index: 95;
+      background-color: #0c0c10;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+      opacity: 0;
+      visibility: hidden;
+      pointer-events: none;
+      transform: translate3d(0, 16px, 0);
+      transition:
+        opacity 0.16s ease,
+        transform 0.2s cubic-bezier(0.22, 1, 0.36, 1),
+        visibility 0s linear 0.2s;
+    }
+
+    .spectrum-color-modal.open {
+      opacity: 1;
+      visibility: visible;
+      pointer-events: auto;
+      transform: translate3d(0, 0, 0);
+      transition:
+        opacity 0.16s ease,
+        transform 0.2s cubic-bezier(0.22, 1, 0.36, 1),
+        visibility 0s linear 0s;
+    }
+
+    .spectrum-color-header {
+      position: relative;
+      flex-shrink: 0;
+      width: 100%;
+      padding: max(10px, var(--safe-top)) 16px 10px;
+      background-color: #0c0c10;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .spectrum-color-header::after {
+      content: "";
+      position: absolute;
+      left: 16px;
+      right: 16px;
+      bottom: 0;
+      height: 1px;
+      pointer-events: none;
+      background: linear-gradient(
+        90deg,
+        rgba(255, 255, 255, 0) 0%,
+        rgba(255, 255, 255, 0.07) 14%,
+        rgba(255, 255, 255, 0.07) 86%,
+        rgba(255, 255, 255, 0) 100%
+      );
+    }
+
+    .spectrum-color-title {
+      min-height: 44px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      font-family: var(--font-sans);
+      font-size: 19px;
+      font-weight: 560;
+      letter-spacing: -0.015em;
+      color: rgba(242, 244, 250, 0.95);
+    }
+
+    .spectrum-color-body {
+      flex: 1 1 auto;
+      min-height: 0;
+      width: 100%;
+      padding: 16px 16px 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+      overflow-y: auto;
+      -webkit-overflow-scrolling: touch;
+    }
+
+    .spectrum-preview-card {
+      flex-shrink: 0;
+      width: 100%;
+      padding: 14px 16px;
+      border-radius: 23px;
+      background-color: #1c1c21;
+      display: flex;
+      align-items: center;
+      gap: 16px;
+    }
+
+    .spectrum-ring-preview {
+      position: relative;
+      width: 64px;
+      height: 64px;
+      flex: 0 0 64px;
+      border-radius: 50%;
+      background-color: rgba(7, 8, 13, 0.82);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .spectrum-ring-halo {
+      position: absolute;
+      inset: -4px;
+      border-radius: 50%;
+      box-shadow:
+        0 0 0 6px var(--spec-halo),
+        0 0 18px 2px var(--spec-halo);
+      pointer-events: none;
+    }
+
+    .spectrum-ring-core {
+      position: absolute;
+      inset: 4px;
+      border-radius: 50%;
+      box-shadow: inset 0 0 0 9px var(--spec-color);
+      pointer-events: none;
+    }
+
+    .spectrum-preview-meta {
+      flex: 1 1 auto;
+      min-width: 0;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    .spectrum-preview-k {
+      font-family: var(--font-sans);
+      font-size: 12.5px;
+      font-weight: 500;
+      color: rgba(154, 158, 174, 0.8);
+      padding-left: 4px;
+    }
+
+    .spectrum-hex-row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      width: 100%;
+    }
+
+    .spectrum-hex-input {
+      flex: 1 1 auto;
+      min-width: 0;
+      height: 40px;
+      padding: 0 14px;
+      border-radius: var(--radius-pill);
+      background-color: #141419;
+      color: rgba(242, 244, 250, 0.96);
+      caret-color: #ffffff;
+      font-family: var(--font-mono);
+      font-size: 16px !important;
+      font-weight: 500;
+      letter-spacing: 0.03em;
+      text-transform: uppercase;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .spectrum-hex-input:focus {
+      background-color: #101015;
+    }
+
+    .spectrum-reset-btn {
+      flex-shrink: 0;
+      height: 40px;
+      padding: 0 14px;
+      border-radius: var(--radius-pill);
+      background-color: #282832;
+      color: rgba(232, 236, 246, 0.92);
+      font-family: var(--font-sans);
+      font-size: 14px;
+      font-weight: 500;
+      transition: background-color 0.14s ease, color 0.14s ease, transform 0.1s ease, opacity 0.14s ease;
+    }
+
+    .spectrum-reset-btn:active:not(:disabled) {
+      background-color: #343442;
+      color: #ffffff;
+      transform: scale(0.95);
+    }
+
+    .spectrum-reset-btn:disabled {
+      opacity: 0.38;
+      pointer-events: none;
+    }
+
+    .spectrum-sv-pad {
+      position: relative;
+      flex: 1 1 240px;
+      min-height: 220px;
+      width: 100%;
+      border-radius: 23px;
+      background-color: hsl(196, 100%, 50%);
+      overflow: hidden;
+      touch-action: none;
+      cursor: crosshair;
+      box-shadow: 0 10px 28px rgba(0, 0, 0, 0.55);
+    }
+
+    .spectrum-sv-white {
+      position: absolute;
+      inset: 0;
+      background: linear-gradient(90deg, #ffffff 0%, rgba(255, 255, 255, 0) 100%);
+      pointer-events: none;
+    }
+
+    .spectrum-sv-black {
+      position: absolute;
+      inset: 0;
+      background: linear-gradient(180deg, rgba(0, 0, 0, 0) 0%, #000000 100%);
+      pointer-events: none;
+    }
+
+    .spectrum-sv-thumb {
+      position: absolute;
+      left: 28%;
+      top: 0%;
+      width: 28px;
+      height: 28px;
+      border-radius: 50%;
+      background-color: var(--spec-color);
+      transform: translate3d(-50%, -50%, 0);
+      pointer-events: none;
+      box-shadow:
+        0 0 0 3px #ffffff,
+        0 0 0 5px rgba(0, 0, 0, 0.45),
+        0 4px 14px rgba(0, 0, 0, 0.65);
+      will-change: left, top;
+    }
+
+    .spectrum-hue-wrap {
+      flex-shrink: 0;
+      width: 100%;
+      padding: 4px 0;
+    }
+
+    .spectrum-hue-bar {
+      position: relative;
+      width: 100%;
+      height: 36px;
+      border-radius: var(--radius-pill);
+      background: linear-gradient(
+        90deg,
+        #ff0000 0%,
+        #ffff00 16.67%,
+        #00ff00 33.33%,
+        #00ffff 50%,
+        #0000ff 66.67%,
+        #ff00ff 83.33%,
+        #ff0000 100%
+      );
+      touch-action: none;
+      cursor: pointer;
+      box-shadow:
+        inset 0 1px 2px rgba(0, 0, 0, 0.35),
+        0 4px 16px rgba(0, 0, 0, 0.45);
+    }
+
+    .spectrum-hue-thumb {
+      position: absolute;
+      top: 50%;
+      left: 54%;
+      width: 30px;
+      height: 30px;
+      border-radius: 50%;
+      background-color: hsl(196, 100%, 50%);
+      transform: translate3d(-50%, -50%, 0);
+      pointer-events: none;
+      box-shadow:
+        0 0 0 3px #ffffff,
+        0 0 0 5px rgba(0, 0, 0, 0.42),
+        0 3px 12px rgba(0, 0, 0, 0.65);
+      will-change: left;
+    }
+
+    .spectrum-swatches-row {
+      flex-shrink: 0;
+      display: grid;
+      grid-template-columns: repeat(8, 1fr);
+      gap: 8px;
+      width: 100%;
+      padding: 10px 12px;
+      border-radius: 20px;
+      background-color: #1c1c21;
+    }
+
+    .spectrum-quick-swatch {
+      width: 100%;
+      aspect-ratio: 1 / 1;
+      border-radius: 50%;
+      position: relative;
+      box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.16);
+      transition: transform 0.1s ease, box-shadow 0.14s ease;
+    }
+
+    .spectrum-quick-swatch:active {
+      transform: scale(0.88);
+    }
+
+    .spectrum-quick-swatch.is-selected {
+      box-shadow:
+        0 0 0 2.5px #ffffff,
+        0 2px 10px rgba(0, 0, 0, 0.6);
+    }
+
+    .spectrum-color-footer {
+      flex-shrink: 0;
+      width: 100%;
+      padding: 10px 16px max(24px, calc(var(--safe-bottom) + 14px));
+      background-color: #0c0c10;
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px;
+    }
+
+    .spectrum-act-btn {
+      height: 48px;
+      min-height: 48px;
+      border-radius: var(--radius-pill);
+      font-family: var(--font-sans);
+      font-size: 16px;
+      font-weight: 560;
+      letter-spacing: -0.01em;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      transition: background-color 0.14s ease, opacity 0.14s ease, transform 0.1s ease;
+    }
+
+    .spectrum-act-btn:active {
+      transform: scale(0.97);
+    }
+
+    .spectrum-act-btn.is-cancel {
+      background-color: #1c1c21;
+      color: rgba(232, 236, 246, 0.92);
+    }
+
+    .spectrum-act-btn.is-cancel:active {
+      background-color: #282832;
+    }
+
+    .spectrum-act-btn.is-done {
+      background-color: var(--save-bg);
+      color: var(--save-fg);
+      font-weight: 600;
+    }
+
+    .spectrum-act-btn.is-done:active {
+      opacity: 0.86;
+    }
+
+    @media (max-height: 700px) {
+      .spectrum-color-body {
+        gap: 12px;
+        padding: 12px 16px 8px;
+      }
+      .spectrum-preview-card {
+        padding: 10px 14px;
+      }
+      .spectrum-ring-preview {
+        width: 52px;
+        height: 52px;
+        flex: 0 0 52px;
+      }
+      .spectrum-sv-pad {
+        min-height: 180px;
+      }
+    }
   </style>
   <script>
     (function () {
@@ -12867,16 +13273,8 @@
               <div class="audio-accordion-collapse" id="personaSettingsCollapse">
                 <div class="audio-accordion-inner">
                   <div class="audio-accordion-stack" id="personaSettingsBody">
-                    <!-- Grouped Gray Card: Speech Filter + Link Voice + Lock Model + Lock Reasoning + Access to chat history -->
+                    <!-- Grouped Gray Card: Link Voice + Lock Model + Lock Reasoning + Access to other personas + Access to chat history -->
                     <div class="audio-card is-grouped" id="personaBaseCard">
-                      <div class="audio-field-row" id="personaTtsSpeechRow">
-                        <span class="audio-field-label">Speech Filter</span>
-                        <button class="audio-select-btn" id="personaTtsSpeechBtn" type="button" data-popover="personaTtsSpeech" aria-haspopup="listbox">
-                          <span id="personaTtsSpeechLabel">All text</span>
-                          <svg class="chev" viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9"></polyline></svg>
-                        </button>
-                      </div>
-
                       <div class="audio-field-row" id="personaLinkVoiceRow">
                         <span class="audio-field-label">Link Voice</span>
                         <button class="audio-select-btn" id="personaLinkVoiceBtn" type="button" data-popover="personaLinkVoice" aria-haspopup="listbox">
@@ -12966,6 +13364,14 @@
                                 <button class="audio-select-btn tagpack-direction-btn is-placeholder" id="personaLoreSourceBtn" type="button" aria-label="Edit Lore Source">
                                   <span id="personaLoreSourcePreview">None</span>
                                   <svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><polyline points="9 6 15 12 9 18"></polyline></svg>
+                                </button>
+                              </div>
+
+                              <div class="audio-field-row" id="personaTtsSpeechRow">
+                                <span class="audio-field-label">Speech Filter</span>
+                                <button class="audio-select-btn" id="personaTtsSpeechBtn" type="button" data-popover="personaTtsSpeech" aria-haspopup="listbox">
+                                  <span id="personaTtsSpeechLabel">All text</span>
+                                  <svg class="chev" viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9"></polyline></svg>
                                 </button>
                               </div>
                             </div>
@@ -13062,6 +13468,17 @@
                                 <button class="audio-select-btn" id="personaBgBtn" type="button" data-popover="personaBg" aria-haspopup="listbox" aria-label="Background Image">
                                   <span id="personaBgLabel">None</span>
                                   <svg class="chev" viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9"></polyline></svg>
+                                </button>
+                              </div>
+
+                              <div class="audio-field-row tagpack-direction-row" id="personaRingColorRow">
+                                <span class="audio-field-label">Hands-Free Ring</span>
+                                <button class="audio-select-btn tagpack-direction-btn persona-ring-color-btn" id="personaRingColorBtn" type="button" aria-label="Hands-Free Ring color">
+                                  <span class="persona-ring-color-val">
+                                    <span class="persona-ring-color-dot" id="personaRingColorSwatch" aria-hidden="true"></span>
+                                    <span class="persona-ring-color-hex" id="personaRingColorLabel">#B8ECFF</span>
+                                  </span>
+                                  <svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><polyline points="9 6 15 12 9 18"></polyline></svg>
                                 </button>
                               </div>
                             </div>
@@ -13827,6 +14244,47 @@
           <line x1="5" y1="5" x2="27" y2="27"></line>
         </svg>
       </button>
+    </div>
+
+    <div class="spectrum-color-modal" id="spectrumColorModal" role="dialog" aria-modal="true" aria-labelledby="spectrumColorTitle" aria-hidden="true">
+      <div class="spectrum-color-header">
+        <div class="spectrum-color-title" id="spectrumColorTitle">Hands-Free Ring</div>
+      </div>
+
+      <div class="spectrum-color-body">
+        <div class="spectrum-preview-card">
+          <div class="spectrum-ring-preview" id="spectrumRingPreview" aria-hidden="true">
+            <span class="spectrum-ring-halo"></span>
+            <span class="spectrum-ring-core"></span>
+          </div>
+          <div class="spectrum-preview-meta">
+            <span class="spectrum-preview-k">Web Color</span>
+            <div class="spectrum-hex-row">
+              <input class="spectrum-hex-input" id="spectrumHexInput" type="text" maxlength="7" autocomplete="off" autocorrect="off" autocapitalize="characters" spellcheck="false" aria-label="Hex color code" value="#B8ECFF">
+              <button class="spectrum-reset-btn" id="spectrumResetBtn" type="button">Reset</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="spectrum-sv-pad" id="spectrumSvPad" role="slider" tabindex="0" aria-label="Color saturation and brightness">
+          <div class="spectrum-sv-white" aria-hidden="true"></div>
+          <div class="spectrum-sv-black" aria-hidden="true"></div>
+          <div class="spectrum-sv-thumb" id="spectrumSvThumb" aria-hidden="true"></div>
+        </div>
+
+        <div class="spectrum-hue-wrap">
+          <div class="spectrum-hue-bar" id="spectrumHueBar" role="slider" tabindex="0" aria-label="Color hue" aria-valuemin="0" aria-valuemax="360">
+            <div class="spectrum-hue-thumb" id="spectrumHueThumb" aria-hidden="true"></div>
+          </div>
+        </div>
+
+        <div class="spectrum-swatches-row" id="spectrumSwatchesRow" role="listbox" aria-label="Quick glow colors"></div>
+      </div>
+
+      <div class="spectrum-color-footer">
+        <button class="spectrum-act-btn is-cancel" id="spectrumCancelBtn" type="button">Cancel</button>
+        <button class="spectrum-act-btn is-done" id="spectrumDoneBtn" type="button">Done</button>
+      </div>
     </div>
 
     <div class="pin-lock-overlay" id="pinLockOverlay" role="dialog" aria-modal="true" aria-label="PIN Lock" aria-hidden="true">
