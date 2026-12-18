@@ -2425,34 +2425,34 @@
       will-change: opacity, transform;
     }
 
-    /* Primary plateau shoulder: uniform perimeter hold with steep non-linear knee drop */
+    /* Primary hot contact rim: strong start at pill edge with super-fast exponential (L-shaped) drop */
     .t2-pill-aura::before {
-      inset: -4px;
-      border-radius: 45px;
-      opacity: calc(var(--t2-glow-opacity, 0.25) * 0.46);
-      background-color: transparent;
-      background-image: radial-gradient(
-        ellipse 96% 96% at 50% 50%,
-        rgba(var(--t2-speak-rgb, 184, 236, 255), 0.50) 0%,
-        rgba(var(--t2-speak-rgb, 184, 236, 255), 0.46) 72%,
-        rgba(var(--t2-speak-rgb, 184, 236, 255), 0.16) 85%,
-        rgba(var(--t2-speak-rgb, 184, 236, 255), 0) 95%
-      );
-      filter: blur(2.4px);
-      -webkit-filter: blur(2.4px);
-    }
-
-    /* Secondary outer knee feather: rounds off the G-curve edge without long haze */
-    .t2-pill-aura::after {
-      inset: -5.5px;
-      border-radius: 46.5px;
-      opacity: calc(var(--t2-glow-opacity, 0.25) * 0.16);
+      inset: -1.5px;
+      border-radius: 42.5px;
+      opacity: calc(var(--t2-glow-opacity, 0.25) * 0.72);
       background-color: transparent;
       background-image: radial-gradient(
         ellipse 98% 98% at 50% 50%,
-        rgba(var(--t2-speak-rgb, 184, 236, 255), 0.28) 0%,
-        rgba(var(--t2-speak-rgb, 184, 236, 255), 0.24) 76%,
-        rgba(var(--t2-speak-rgb, 184, 236, 255), 0.08) 90%,
+        rgba(var(--t2-speak-rgb, 184, 236, 255), 0.68) 0%,
+        rgba(var(--t2-speak-rgb, 184, 236, 255), 0.56) 76%,
+        rgba(var(--t2-speak-rgb, 184, 236, 255), 0.14) 90%,
+        rgba(var(--t2-speak-rgb, 184, 236, 255), 0) 100%
+      );
+      filter: blur(1.4px);
+      -webkit-filter: blur(1.4px);
+    }
+
+    /* Secondary short exponential tail: very low intensity outer whisper */
+    .t2-pill-aura::after {
+      inset: -4.5px;
+      border-radius: 45.5px;
+      opacity: calc(var(--t2-glow-opacity, 0.25) * 0.14);
+      background-color: transparent;
+      background-image: radial-gradient(
+        ellipse 96% 96% at 50% 50%,
+        rgba(var(--t2-speak-rgb, 184, 236, 255), 0.34) 0%,
+        rgba(var(--t2-speak-rgb, 184, 236, 255), 0.18) 68%,
+        rgba(var(--t2-speak-rgb, 184, 236, 255), 0.04) 86%,
         rgba(var(--t2-speak-rgb, 184, 236, 255), 0) 100%
       );
       filter: blur(4.2px);
@@ -2464,8 +2464,8 @@
       background-size: cover;
       background-position: center;
       background-repeat: no-repeat;
-      filter: blur(2.4px) saturate(1.26) brightness(1.06);
-      -webkit-filter: blur(2.4px) saturate(1.26) brightness(1.06);
+      filter: blur(1.5px) saturate(1.32) brightness(1.12);
+      -webkit-filter: blur(1.5px) saturate(1.32) brightness(1.12);
     }
 
     .tier2-row.has-custom-bg .t2-pill-aura::after {
@@ -2473,18 +2473,18 @@
       background-size: cover;
       background-position: center;
       background-repeat: no-repeat;
-      filter: blur(4.4px) saturate(1.32) brightness(1.02);
-      -webkit-filter: blur(4.4px) saturate(1.32) brightness(1.02);
+      filter: blur(4.4px) saturate(1.26) brightness(1.02);
+      -webkit-filter: blur(4.4px) saturate(1.26) brightness(1.02);
     }
 
     .tier2-row.has-custom-bg.is-light-bg .t2-pill-aura::before {
-      filter: blur(2.4px) saturate(1.16) brightness(1.00);
-      -webkit-filter: blur(2.4px) saturate(1.16) brightness(1.00);
+      filter: blur(1.5px) saturate(1.18) brightness(1.04);
+      -webkit-filter: blur(1.5px) saturate(1.18) brightness(1.04);
     }
 
     .tier2-row.has-custom-bg.is-light-bg .t2-pill-aura::after {
-      filter: blur(4.4px) saturate(1.20) brightness(0.98);
-      -webkit-filter: blur(4.4px) saturate(1.20) brightness(0.98);
+      filter: blur(4.4px) saturate(1.16) brightness(0.98);
+      -webkit-filter: blur(4.4px) saturate(1.16) brightness(0.98);
     }
 
     /* Pass 1: Pre-baked tone-curve peak brightness/contrast crossfade inside clip (zero blend-mode artifacts, zero filter) */

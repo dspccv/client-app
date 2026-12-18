@@ -9432,10 +9432,10 @@
     });
   }
 
-  // Exact 5-point CapCut peak tone curve LUT: (0,0), (94,93), (150,142), (189,203), (255,255)
+  // Exact 5-point CapCut peak tone curve LUT (4x4 grid): (0,45), (94,121), (150,162), (189,212), (255,255)
   const PILL_PEAK_TONE_LUT = (() => {
     const xs = [0, 94, 150, 189, 255];
-    const ys = [0, 93, 142, 203, 255];
+    const ys = [45, 121, 162, 212, 255];
     const n = xs.length;
     const h = [];
     const delta = [];
