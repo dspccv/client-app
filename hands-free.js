@@ -47,15 +47,32 @@
   const RUNNER_BASE_OMEGA = Math.PI * 0.92;
   const RUNNER_MIN_ARC = 0.48;
 
-  // Very light sky-blue neon palette for AI speaking ring & live wave graph
+  // Default light sky-blue neon palette for AI speaking ring & live wave graph (used when persona has no pill background)
   const AI_SKY_NEON = Object.freeze({
     r: 184,
     g: 236,
     b: 255,
+    barR: 223,
+    barG: 246,
+    barB: 255,
     color: '#b8ecff',
     glow1: 'rgba(184, 236, 255, 0.85)',
     glow2: 'rgba(184, 236, 255, 0.42)'
   });
+
+  // Dynamic persona pill-background theme state & LRU cache
+  const AI_THEME_CACHE_MAX = 24;
+  const aiThemeCache = new Map();
+  let aiThemeReqId = 0;
+  let aiThemeTarget = AI_SKY_NEON;
+  const aiThemeCur = {
+    r: AI_SKY_NEON.r,
+    g: AI_SKY_NEON.g,
+    b: AI_SKY_NEON.b,
+    barR: AI_SKY_NEON.barR,
+    barG: AI_SKY_NEON.barG,
+    barB: AI_SKY_NEON.barB
+  };
 
   let phase = 'idle'; // 'idle' | 'starting' | 'listening' | 'countdown' | 'transcribing' | 'thinking' | 'generating' | 'speaking'
   let savedAutoTts = false;
@@ -385,10 +402,10 @@
       }
       #handsFreeOverlay #hfRingCanvas {
         position: absolute;
-        left: -28px;
-        top: -28px;
-        width: calc(100% + 56px);
-        height: calc(100% + 56px);
+        left: -36px;
+        top: -36px;
+        width: calc(100% + 72px);
+        height: calc(100% + 72px);
         pointer-events: none;
         display: block !important;
         z-index: 2 !important;
@@ -545,8 +562,8 @@
         const cx = rRect.left + rRect.width * 0.5;
         const cy = rRect.top + rRect.height * 0.5;
         const solidRadius = Math.max(rRect.width, rRect.height) * 0.5;
-        // Semi-transparent halo extends up to ~16px past solidRadius; 20px covers both contours cleanly
-        const outerHaloRadius = solidRadius + 20;
+        // Semi-transparent halo extends up to ~23px past solidRadius; 26px covers both contours cleanly
+        const outerHaloRadius = solidRadius + 26;
         if (Math.hypot(clientX - cx, clientY - cy) <= outerHaloRadius) {
           return false;
         }
@@ -634,7 +651,7 @@
     const measured = Math.round(Math.min(ringBtnEl.clientWidth || 0, ringBtnEl.clientHeight || 0));
     if (measured < 40) return;
     hudBtnSize = measured;
-    const bleed = 28;
+    const bleed = 36;
     const cssSize = hudBtnSize + bleed * 2;
     // Cap DPR at 2 so 3x iPhones stay locked at native 60/120fps without huge 1128x1128 textures
     const dpr = Math.min(2, window.devicePixelRatio || 1);
@@ -887,7 +904,7 @@
       if (isFull) ctx.arc(cx, cy, dynR, 0, Math.PI * 2);
       else ctx.arc(cx, cy, R, startA, endA, false);
       ctx.strokeStyle = `rgba(255, 255, 255, ${(wa * (0.16 + breath * 0.08 + vp * 0.18)).toFixed(3)})`;
-      ctx.lineWidth = ringThickness + 12 + vp * 8;
+      ctx.lineWidth = ringThickness + 18 + vp * 12;
       ctx.lineCap = isFull ? 'butt' : 'round';
       ctx.stroke();
 
@@ -927,10 +944,30 @@
       ctx.stroke();
     }
 
-    // Layer D: Speaking AI neon ring in very light sky-blue (#b8ecff), pulsing from real TTS amplitude
+    // Smoothly track active persona AI theme color (instant snap while AI ring is hidden)
+    if (ringAnim.aiAlpha <= 0.01) {
+      aiThemeCur.r = aiThemeTarget.r;
+      aiThemeCur.g = aiThemeTarget.g;
+      aiThemeCur.b = aiThemeTarget.b;
+      aiThemeCur.barR = aiThemeTarget.barR;
+      aiThemeCur.barG = aiThemeTarget.barG;
+      aiThemeCur.barB = aiThemeTarget.barB;
+    } else {
+      const themeLerp = Math.min(1, dt * 8.0);
+      aiThemeCur.r += (aiThemeTarget.r - aiThemeCur.r) * themeLerp;
+      aiThemeCur.g += (aiThemeTarget.g - aiThemeCur.g) * themeLerp;
+      aiThemeCur.b += (aiThemeTarget.b - aiThemeCur.b) * themeLerp;
+      aiThemeCur.barR += (aiThemeTarget.barR - aiThemeCur.barR) * themeLerp;
+      aiThemeCur.barG += (aiThemeTarget.barG - aiThemeCur.barG) * themeLerp;
+      aiThemeCur.barB += (aiThemeTarget.barB - aiThemeCur.barB) * themeLerp;
+    }
+
+    // Layer D: Speaking AI neon ring in persona thematic color (fallback #b8ecff), pulsing from real TTS amplitude
     if (ringAnim.aiAlpha > 0.005) {
       const aa = easeInOutCubic(ringAnim.aiAlpha);
-      const { r, g, b } = AI_SKY_NEON;
+      const r = Math.round(aiThemeCur.r);
+      const g = Math.round(aiThemeCur.g);
+      const b = Math.round(aiThemeCur.b);
       const idleBreath = 0.06 * (0.5 + 0.5 * Math.sin(tSec * 2.8));
       const ap = Math.min(1, ringAnim.aiPulse + idleBreath);
       const dynR = R + ap * 2.8;
@@ -938,7 +975,7 @@
       ctx.beginPath();
       ctx.arc(cx, cy, dynR, 0, Math.PI * 2);
       ctx.strokeStyle = `rgba(${r}, ${g}, ${b}, ${(aa * (0.16 + ap * 0.28)).toFixed(3)})`;
-      ctx.lineWidth = ringThickness + 12 + ap * 14;
+      ctx.lineWidth = ringThickness + 18 + ap * 21;
       ctx.lineCap = 'butt';
       ctx.stroke();
 
@@ -956,7 +993,12 @@
     const maxTextW = innerR * 1.66;
 
     if (phase === 'speaking') {
-      // No status text during AI playback — centered 28-bar scrolling voice graph in light sky-blue
+      // No status text during AI playback — centered 28-bar scrolling voice graph in persona thematic color
+      const r = Math.round(aiThemeCur.r);
+      const g = Math.round(aiThemeCur.g);
+      const b = Math.round(aiThemeCur.b);
+      const barActiveColor = `rgb(${Math.round(aiThemeCur.barR)}, ${Math.round(aiThemeCur.barG)}, ${Math.round(aiThemeCur.barB)})`;
+      const barIdleColor = `rgba(${r}, ${g}, ${b}, 0.38)`;
       const plotW = Math.round(innerR * 1.46);
       const plotH = Math.max(32, Math.round(innerR * 0.46));
       const plotX = cx - plotW * 0.5;
@@ -967,7 +1009,7 @@
       ctx.beginPath();
       ctx.moveTo(plotX, Math.round(plotBottom) - 0.5);
       ctx.lineTo(plotX + plotW, Math.round(plotBottom) - 0.5);
-      ctx.strokeStyle = 'rgba(184, 236, 255, 0.22)';
+      ctx.strokeStyle = `rgba(${r}, ${g}, ${b}, 0.22)`;
       ctx.lineWidth = 1;
       ctx.stroke();
 
@@ -979,9 +1021,7 @@
         const bx = plotX + i * step + (step - barW) * 0.5;
         const by = plotBottom - h;
 
-        ctx.fillStyle = val >= 0.16
-          ? '#dff6ff'
-          : 'rgba(184, 236, 255, 0.38)';
+        ctx.fillStyle = val >= 0.16 ? barActiveColor : barIdleColor;
         drawRoundedRectPath(ctx, bx, by, barW, h, barW * 0.5);
         ctx.fill();
       }
@@ -1101,11 +1141,363 @@
     }
   }
 
+  /* =========================================================================
+     PERSONA PILL BACKGROUND DOMINANT THEMATIC COLOR EXTRACTOR
+     Downscales to 72x24 center-cover crop, filters blacks/whites/grays, clusters
+     via circular 36-bin smoothed hue histogram with chroma & mid-lightness weighting,
+     and tunes HSL + Rec.709 perceptual luminance for crisp OLED neon glow.
+     Works identically whether the tier-2 persona pill is expanded or collapsed.
+     ========================================================================= */
+  function rgbToHsl(r, g, b) {
+    const rn = r / 255;
+    const gn = g / 255;
+    const bn = b / 255;
+    const max = Math.max(rn, gn, bn);
+    const min = Math.min(rn, gn, bn);
+    const l = (max + min) * 0.5;
+    const d = max - min;
+    if (d < 1e-6) return { h: 0, s: 0, l, c: 0 };
+    const s = l > 0.5 ? d / (2 - max - min) : d / (max + min);
+    let h;
+    if (max === rn) h = ((gn - bn) / d + (gn < bn ? 6 : 0)) * 60;
+    else if (max === gn) h = ((bn - rn) / d + 2) * 60;
+    else h = ((rn - gn) / d + 4) * 60;
+    return { h: (h + 360) % 360, s, l, c: d };
+  }
+
+  function hslToRgb(h, s, l) {
+    const hn = (((h % 360) + 360) % 360) / 360;
+    if (s <= 1e-6) {
+      const v = Math.round(Math.max(0, Math.min(1, l)) * 255);
+      return { r: v, g: v, b: v };
+    }
+    const q = l < 0.5 ? l * (1 + s) : l + s - l * s;
+    const p = 2 * l - q;
+    const hue2rgb = (t) => {
+      let x = t;
+      if (x < 0) x += 1;
+      if (x > 1) x -= 1;
+      if (x < 1 / 6) return p + (q - p) * 6 * x;
+      if (x < 1 / 2) return q;
+      if (x < 2 / 3) return p + (q - p) * (2 / 3 - x) * 6;
+      return p;
+    };
+    return {
+      r: Math.round(Math.max(0, Math.min(1, hue2rgb(hn + 1 / 3))) * 255),
+      g: Math.round(Math.max(0, Math.min(1, hue2rgb(hn))) * 255),
+      b: Math.round(Math.max(0, Math.min(1, hue2rgb(hn - 1 / 3))) * 255)
+    };
+  }
+
+  function rgbRelativeLuma(r, g, b) {
+    const lin = (c) => {
+      const v = c / 255;
+      return v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4);
+    };
+    return 0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b);
+  }
+
+  function rgbToHex(r, g, b) {
+    const hex = (n) => Math.max(0, Math.min(255, Math.round(n))).toString(16).padStart(2, '0');
+    return `#${hex(r)}${hex(g)}${hex(b)}`;
+  }
+
+  function buildNeonPaletteFromHsl(h, avgS, avgL, isMonochrome) {
+    let rgb;
+    let barRgb;
+    if (isMonochrome) {
+      const s = Math.min(0.22, Math.max(0.08, avgS * 0.55));
+      const l = 0.80;
+      rgb = hslToRgb(h, s, l);
+      barRgb = hslToRgb(h, Math.min(0.26, s + 0.04), 0.90);
+    } else {
+      const s = Math.max(0.64, Math.min(0.92, 0.66 + (avgS - 0.22) * 0.40));
+      let l = Math.max(0.60, Math.min(0.72, 0.61 + Math.max(0, avgL - 0.30) * 0.24));
+      rgb = hslToRgb(h, s, l);
+      const y = rgbRelativeLuma(rgb.r, rgb.g, rgb.b);
+      if (y < 0.25) {
+        let lo = l;
+        let hi = 0.76;
+        for (let iter = 0; iter < 8; iter++) {
+          const mid = (lo + hi) * 0.5;
+          const probe = hslToRgb(h, s, mid);
+          if (rgbRelativeLuma(probe.r, probe.g, probe.b) < 0.25) lo = mid;
+          else hi = mid;
+        }
+        l = (lo + hi) * 0.5;
+        rgb = hslToRgb(h, s, l);
+      } else if (y > 0.68) {
+        let lo = 0.52;
+        let hi = l;
+        for (let iter = 0; iter < 8; iter++) {
+          const mid = (lo + hi) * 0.5;
+          const probe = hslToRgb(h, s, mid);
+          if (rgbRelativeLuma(probe.r, probe.g, probe.b) > 0.68) hi = mid;
+          else lo = mid;
+        }
+        l = (lo + hi) * 0.5;
+        rgb = hslToRgb(h, s, l);
+      }
+      barRgb = hslToRgb(h, Math.min(0.96, s + 0.04), Math.min(0.90, l + 0.14));
+    }
+
+    return Object.freeze({
+      r: rgb.r,
+      g: rgb.g,
+      b: rgb.b,
+      barR: barRgb.r,
+      barG: barRgb.g,
+      barB: barRgb.b,
+      color: rgbToHex(rgb.r, rgb.g, rgb.b),
+      glow1: `rgba(${rgb.r}, ${rgb.g}, ${rgb.b}, 0.85)`,
+      glow2: `rgba(${rgb.r}, ${rgb.g}, ${rgb.b}, 0.42)`
+    });
+  }
+
+  function extractDominantThemeFromImageData(data, width, height) {
+    const BINS = 36;
+    const makeBins = () => ({
+      w: new Float64Array(BINS),
+      cos: new Float64Array(BINS),
+      sin: new Float64Array(BINS),
+      s: new Float64Array(BINS),
+      l: new Float64Array(BINS),
+      c: new Float64Array(BINS),
+      count: 0
+    });
+
+    const primary = makeBins();
+    const darkChroma = makeBins();
+    let validPixels = 0;
+    let monoW = 0;
+    let monoCos = 0;
+    let monoSin = 0;
+    let monoS = 0;
+    let monoL = 0;
+
+    const invW = width > 1 ? 1 / (width - 1) : 0;
+    const invH = height > 1 ? 1 / (height - 1) : 0;
+
+    for (let y = 0; y < height; y++) {
+      const dy = (y * invH - 0.5) * 2;
+      for (let x = 0; x < width; x++) {
+        const idx = (y * width + x) * 4;
+        const a = data[idx + 3];
+        if (a < 160) continue;
+        validPixels += 1;
+
+        const r = data[idx];
+        const g = data[idx + 1];
+        const b = data[idx + 2];
+        const maxC = Math.max(r, g, b);
+        const { h, s, l, c } = rgbToHsl(r, g, b);
+
+        // Reject blown highlights & pure whites
+        if (l > 0.92 || (l > 0.86 && s < 0.22)) continue;
+
+        const dx = (x * invW - 0.5) * 2;
+        const spatialW = 0.85 + 0.30 * Math.max(0, 1 - 0.45 * (dx * dx + dy * dy));
+        const rad = h * (Math.PI / 180);
+        const cosH = Math.cos(rad);
+        const sinH = Math.sin(rad);
+        const bin = Math.floor(h / 10) % BINS;
+
+        // Primary thematic pixels: excludes crushed blacks, near-whites, and muddy grays
+        if (l >= 0.10 && maxC >= 26 && s >= 0.15 && c >= 0.08) {
+          const lWeight = Math.max(0.15, 1 - Math.abs(l - 0.50) * 1.45);
+          const cWeight = Math.pow(c, 1.35) * (0.35 + 0.65 * s);
+          const w = cWeight * lWeight * spatialW;
+          primary.w[bin] += w;
+          primary.cos[bin] += w * cosH;
+          primary.sin[bin] += w * sinH;
+          primary.s[bin] += w * s;
+          primary.l[bin] += w * l;
+          primary.c[bin] += w * c;
+          primary.count += 1;
+        } else if (l >= 0.05 && l < 0.10 && maxC >= 16 && s >= 0.22 && c >= 0.04) {
+          // Moody dark-neon backup bucket (only used when primary chromatic area is tiny)
+          const w = Math.pow(c, 1.15) * s * spatialW;
+          darkChroma.w[bin] += w;
+          darkChroma.cos[bin] += w * cosH;
+          darkChroma.sin[bin] += w * sinH;
+          darkChroma.s[bin] += w * s;
+          darkChroma.l[bin] += w * l;
+          darkChroma.c[bin] += w * c;
+          darkChroma.count += 1;
+        } else if (l >= 0.12 && l <= 0.88) {
+          const mw = spatialW * (0.4 + 0.6 * (1 - Math.abs(l - 0.5)));
+          monoW += mw;
+          monoCos += mw * cosH;
+          monoSin += mw * sinH;
+          monoS += mw * s;
+          monoL += mw * l;
+        }
+      }
+    }
+
+    if (validPixels === 0) return AI_SKY_NEON;
+
+    const minChromaPixels = Math.max(6, Math.floor(validPixels * 0.02));
+    const bucket = primary.count >= minChromaPixels
+      ? primary
+      : (darkChroma.count >= minChromaPixels ? darkChroma : null);
+
+    if (bucket) {
+      let bestBin = 0;
+      let bestScore = -1;
+      for (let i = 0; i < BINS; i++) {
+        const prev = (i + BINS - 1) % BINS;
+        const next = (i + 1) % BINS;
+        const score = bucket.w[prev] * 0.25 + bucket.w[i] * 0.50 + bucket.w[next] * 0.25;
+        if (score > bestScore) {
+          bestScore = score;
+          bestBin = i;
+        }
+      }
+
+      if (bestScore > 0) {
+        let sumW = 0;
+        let sumCos = 0;
+        let sumSin = 0;
+        let sumS = 0;
+        let sumL = 0;
+        let sumC = 0;
+        for (let off = -2; off <= 2; off++) {
+          const idx = (bestBin + off + BINS) % BINS;
+          const bw = bucket.w[idx];
+          if (bw <= 0) continue;
+          const kernel = off === 0 ? 1.0 : (Math.abs(off) === 1 ? 0.72 : 0.38);
+          sumW += bw * kernel;
+          sumCos += bucket.cos[idx] * kernel;
+          sumSin += bucket.sin[idx] * kernel;
+          sumS += bucket.s[idx] * kernel;
+          sumL += bucket.l[idx] * kernel;
+          sumC += bucket.c[idx] * kernel;
+        }
+        if (sumW > 1e-6) {
+          const meanH = ((Math.atan2(sumSin, sumCos) * 180) / Math.PI + 360) % 360;
+          const meanS = sumS / sumW;
+          const meanL = sumL / sumW;
+          const meanC = sumC / sumW;
+          if (meanC >= 0.04) {
+            return buildNeonPaletteFromHsl(meanH, meanS, meanL, false);
+          }
+        }
+      }
+    }
+
+    if (monoW > 1e-6) {
+      const mH = (Math.hypot(monoCos, monoSin) > 1e-5)
+        ? (((Math.atan2(monoSin, monoCos) * 180) / Math.PI + 360) % 360)
+        : 210;
+      return buildNeonPaletteFromHsl(mH, monoS / monoW, monoL / monoW, true);
+    }
+
+    return AI_SKY_NEON;
+  }
+
+  function extractPillBgTheme(dataUrl) {
+    if (!dataUrl) return Promise.resolve(AI_SKY_NEON);
+    if (aiThemeCache.has(dataUrl)) {
+      return Promise.resolve(aiThemeCache.get(dataUrl));
+    }
+    return new Promise((resolve) => {
+      const img = new Image();
+      img.onload = () => {
+        try {
+          const nw = img.naturalWidth || img.width || 1;
+          const nh = img.naturalHeight || img.height || 1;
+          const cw = 72;
+          const ch = 24;
+          const targetAspect = cw / ch;
+          const imgAspect = nw / nh;
+
+          let sx = 0;
+          let sy = 0;
+          let sw = nw;
+          let sh = nh;
+          if (imgAspect > targetAspect) {
+            sw = nh * targetAspect;
+            sx = (nw - sw) * 0.5;
+          } else {
+            sh = nw / targetAspect;
+            sy = (nh - sh) * 0.5;
+          }
+
+          const canvas = document.createElement('canvas');
+          canvas.width = cw;
+          canvas.height = ch;
+          const ctx = canvas.getContext('2d', { willReadFrequently: true });
+          if (!ctx) {
+            resolve(AI_SKY_NEON);
+            return;
+          }
+          ctx.imageSmoothingEnabled = true;
+          try { ctx.imageSmoothingQuality = 'medium'; } catch (_) {}
+          ctx.drawImage(img, sx, sy, sw, sh, 0, 0, cw, ch);
+
+          const imgData = ctx.getImageData(0, 0, cw, ch);
+          const theme = extractDominantThemeFromImageData(imgData.data, cw, ch);
+          if (aiThemeCache.size >= AI_THEME_CACHE_MAX) {
+            const firstKey = aiThemeCache.keys().next().value;
+            if (firstKey !== undefined) aiThemeCache.delete(firstKey);
+          }
+          aiThemeCache.set(dataUrl, theme);
+          resolve(theme);
+        } catch (_) {
+          resolve(AI_SKY_NEON);
+        }
+      };
+      img.onerror = () => resolve(AI_SKY_NEON);
+      img.src = dataUrl;
+    });
+  }
+
+  function getActivePillBgDataUrl() {
+    const src = (state.personaDraft && typeof state.personaDraft === 'object')
+      ? state.personaDraft
+      : (core && typeof core.getActivePersona === 'function' ? core.getActivePersona() : null);
+    if (!src || !src.pillBg) return '';
+    const norm = (core && typeof core.normalizePersonaVisual === 'function')
+      ? core.normalizePersonaVisual(src.pillBg)
+      : src.pillBg;
+    return (norm && typeof norm.dataUrl === 'string') ? norm.dataUrl : '';
+  }
+
+  function applyAiThemePalette(theme) {
+    const next = theme || AI_SKY_NEON;
+    aiThemeTarget = next;
+    if (ringAnim.aiAlpha <= 0.01) {
+      aiThemeCur.r = next.r;
+      aiThemeCur.g = next.g;
+      aiThemeCur.b = next.b;
+      aiThemeCur.barR = next.barR;
+      aiThemeCur.barG = next.barG;
+      aiThemeCur.barB = next.barB;
+    }
+    if (overlayEl) {
+      overlayEl.style.setProperty('--hf-ai-color', next.color);
+      overlayEl.style.setProperty('--hf-ai-glow-1', next.glow1);
+      overlayEl.style.setProperty('--hf-ai-glow-2', next.glow2);
+    }
+  }
+
   function syncPersonaTheme() {
-    if (!overlayEl) return;
-    overlayEl.style.setProperty('--hf-ai-color', AI_SKY_NEON.color);
-    overlayEl.style.setProperty('--hf-ai-glow-1', AI_SKY_NEON.glow1);
-    overlayEl.style.setProperty('--hf-ai-glow-2', AI_SKY_NEON.glow2);
+    aiThemeReqId += 1;
+    const reqId = aiThemeReqId;
+    const dataUrl = getActivePillBgDataUrl();
+    if (!dataUrl) {
+      applyAiThemePalette(AI_SKY_NEON);
+      return;
+    }
+    if (aiThemeCache.has(dataUrl)) {
+      applyAiThemePalette(aiThemeCache.get(dataUrl));
+      return;
+    }
+    extractPillBgTheme(dataUrl).then((theme) => {
+      if (reqId !== aiThemeReqId) return;
+      applyAiThemePalette(theme);
+    });
   }
 
   /* =========================================================================
