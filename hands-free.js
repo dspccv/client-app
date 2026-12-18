@@ -22,6 +22,7 @@
   const VAD_CAL_NORMAL_MS = 140;
   const VAD_CAL_POST_TTS_MS = 180;
   const POST_TTS_RESTART_DELAY_MS = 380;
+  const EMPTY_STT_RESTART_DELAY_MS = 260;
   const VAD_SPEECH_CONFIRM_MS = 140;
   const VAD_RESUME_SPEECH_MS = 90;
   const VAD_SILENCE_BEFORE_COUNTDOWN_MS = 750;
@@ -59,6 +60,7 @@
   let pendingResumeMicOnForeground = false;
   let pendingAutoSendTransition = false;
   let postTtsRestartTimer = null;
+  let emptySttRestartTimer = null;
   let lastMediaActionTs = 0;
   let fgResumeTimer = null;
   let startingSinceTs = 0;
@@ -344,8 +346,13 @@
         pointer-events: none !important;
       }
       #handsFreeOverlay #handsFreeRingBtn {
+        --hf-ring-size: min(calc(100vw - 44px), 316px, calc(100dvh - var(--hf-dock-clearance, 188px) - max(20px, var(--safe-top, 0px)) - 36px));
         position: relative !important;
         z-index: 2 !important;
+        width: var(--hf-ring-size) !important;
+        height: var(--hf-ring-size) !important;
+        aspect-ratio: 1 / 1 !important;
+        flex: 0 0 auto !important;
         display: flex !important;
         align-items: center !important;
         justify-content: center !important;
@@ -612,7 +619,7 @@
 
   function refreshHudCanvasGeometry() {
     if (!ringBtnEl || !hudCanvas) return;
-    const measured = Math.round(ringBtnEl.clientWidth || 0);
+    const measured = Math.round(Math.min(ringBtnEl.clientWidth || 0, ringBtnEl.clientHeight || 0));
     if (measured < 40) return;
     hudBtnSize = measured;
     const bleed = 28;
@@ -1719,6 +1726,8 @@
 
     clearTimeout(postTtsRestartTimer);
     postTtsRestartTimer = null;
+    clearTimeout(emptySttRestartTimer);
+    emptySttRestartTimer = null;
     clearTimeout(fgResumeTimer);
     fgResumeTimer = null;
     pendingResumeMicOnForeground = false;
@@ -1810,6 +1819,8 @@
       if (state.micStarting && (Date.now() - startingSinceTs) < 4000) {
         return;
       }
+      clearTimeout(emptySttRestartTimer);
+      emptySttRestartTimer = null;
       if (state.micStarting && APP.stt && typeof APP.stt.cancel === 'function') {
         APP.stt.cancel({ silent: true });
       }
@@ -1925,6 +1936,8 @@
 
     clearTimeout(postTtsRestartTimer);
     postTtsRestartTimer = null;
+    clearTimeout(emptySttRestartTimer);
+    emptySttRestartTimer = null;
     clearTimeout(fgResumeTimer);
     fgResumeTimer = null;
     clearIdleTimer();
@@ -2007,7 +2020,7 @@
   function syncExternalState() {
     if (!state.handsFree) return;
     if (state.micStarting || phase === 'starting') return;
-    if (postTtsRestartTimer !== null) return;
+    if (postTtsRestartTimer !== null || emptySttRestartTimer !== null) return;
     if (state.micState === 'recording') {
       syncActiveRecordingState();
       return;
@@ -2090,13 +2103,38 @@
 
   bus.on('stt:done', (ev) => {
     if (!state.handsFree) return;
+    clearTimeout(emptySttRestartTimer);
+    emptySttRestartTimer = null;
     if (ev && ev.readyForAutoSend) {
       pendingAutoSendTransition = true;
       setPhase('thinking');
-    } else {
-      pendingAutoSendTransition = false;
-      setPhase('idle');
+      return;
     }
+    pendingAutoSendTransition = false;
+    if (ev && ev.empty && ev.autoSend && !ev.error && !ev.canceled) {
+      if (document.visibilityState === 'hidden') {
+        pendingResumeMicOnForeground = true;
+        setPhase('idle');
+        return;
+      }
+      if (ringAnim.whiteAlpha <= 0.05) {
+        ringAnim.whiteSpan = 1;
+      }
+      setPhase('starting');
+      emptySttRestartTimer = setTimeout(() => {
+        emptySttRestartTimer = null;
+        if (!state.handsFree) return;
+        if (state.micStarting || state.micState !== 'idle' || state.generatingMsgId || state.ttsPlayingMsgId) return;
+        if (document.visibilityState === 'hidden') {
+          pendingResumeMicOnForeground = true;
+          setPhase('idle');
+          return;
+        }
+        startHandsFreeMic({ fromUserGesture: false, silentOnFailure: true });
+      }, EMPTY_STT_RESTART_DELAY_MS);
+      return;
+    }
+    setPhase('idle');
   });
 
   bus.on('stt:autosend_end', (ev) => {
@@ -2110,6 +2148,8 @@
   });
 
   bus.on('stt:canceled', () => {
+    clearTimeout(emptySttRestartTimer);
+    emptySttRestartTimer = null;
     stopVad(false);
     stopCountdownVisuals();
     clearIdleTimer();
@@ -2132,6 +2172,8 @@
     pendingAutoSendTransition = false;
     clearTimeout(postTtsRestartTimer);
     postTtsRestartTimer = null;
+    clearTimeout(emptySttRestartTimer);
+    emptySttRestartTimer = null;
     if (phase !== 'speaking') {
       setPhase('speaking');
     }
@@ -2182,11 +2224,13 @@
   /* =========================================================================
      DOM EVENTS: RESIZE, CIRCLE TAP, COMPOSER SEND INTERRUPT, OUTSIDE EXIT, KEYS, VISIBILITY
      ========================================================================= */
-  window.addEventListener('resize', () => {
+  const onViewportGeometryChange = () => {
     if (state.handsFree) {
       refreshHudCanvasGeometry();
     }
-  }, { passive: true });
+  };
+  window.addEventListener('resize', onViewportGeometryChange, { passive: true });
+  window.addEventListener('orientationchange', onViewportGeometryChange, { passive: true });
 
   // Airtight capture-phase gate for the ENTIRE Hands-Free session:
   // ONLY #handsFreeRingBtn, #handsFreeBtn, and #hfMicScrim (for upper-half outside-ring exit) can receive events.
@@ -2263,7 +2307,12 @@
     if (document.visibilityState === 'hidden') {
       micWasOpenForChime = false;
       stopVad(true);
-      if (phase === 'listening' || phase === 'countdown') {
+      if (emptySttRestartTimer !== null) {
+        clearTimeout(emptySttRestartTimer);
+        emptySttRestartTimer = null;
+        pendingResumeMicOnForeground = true;
+        setPhase('idle');
+      } else if (phase === 'listening' || phase === 'countdown') {
         pendingResumeMicOnForeground = true;
       }
       return;

@@ -828,6 +828,9 @@
 
     let readyForAutoSend = false;
     let appendedToInput = false;
+    let emptyTranscript = false;
+    let hadError = false;
+    let wasCanceled = false;
     let snapshotBeforeSend = '';
 
     try {
@@ -865,12 +868,14 @@
       state.recordedChunks = [];
 
       if (!audioBlob || audioBlob.size < 256) {
+        emptyTranscript = true;
         showToast('Recording is too short');
         return;
       }
 
       const endpoint = buildSttEndpoint();
       if (endpoint.error) {
+        hadError = true;
         showToast(endpoint.error);
         return;
       }
@@ -881,6 +886,7 @@
 
       const fetchResult = await fetchSttWithRetry(endpoint, audioBlob, ext, sttId, myToken);
       if (!fetchResult || fetchResult.canceled || myToken !== sttSessionToken) {
+        wasCanceled = true;
         return;
       }
 
@@ -919,6 +925,7 @@
       bus.emit('usage:added');
 
       if (!transcript) {
+        emptyTranscript = true;
         showToast('No speech recognized');
         return;
       }
@@ -930,6 +937,7 @@
         readyForAutoSend = true;
       }
     } catch (err) {
+      hadError = true;
       if (hasDirtyMicResources()) releaseMicStreamAndRestoreAudio(true);
       if (myToken === sttSessionToken) {
         showToast(err && err.message ? err.message : 'Transcription error');
@@ -955,7 +963,9 @@
           autoSend: shouldAutoSend,
           readyForAutoSend,
           appended: appendedToInput,
-          canceled: false
+          empty: emptyTranscript,
+          error: hadError,
+          canceled: wasCanceled
         });
       }
     }
