@@ -531,9 +531,7 @@
       html.t2-collapsed body.hands-free-active #tier2Row .t2-pill-shell,
       body.hands-free-active #tier2Row.is-collapsed .t2-pill-shell,
       html.t2-collapsed body.hands-free-active #tier2Row .t2-pill-aura,
-      body.hands-free-active #tier2Row.is-collapsed .t2-pill-aura,
-      html.t2-collapsed body.hands-free-active #tier2Row .t2-avatar-aura,
-      body.hands-free-active #tier2Row.is-collapsed .t2-avatar-aura {
+      body.hands-free-active #tier2Row.is-collapsed .t2-pill-aura {
         z-index: 43 !important;
       }
       html.t2-collapsed body.hands-free-active #tier2Row .t2-agent-pair,

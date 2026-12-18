@@ -9810,21 +9810,10 @@
         }
         personaDockAvatarImg.hidden = false;
         personaDockBtn.classList.add('has-avatar');
-        if (tier2Row) {
-          const safeAvUrl = `url("${curAvatar.dataUrl.replace(/"/g, '\"')}")`;
-          if (tier2Row.style.getPropertyValue('--t2-avatar-img') !== safeAvUrl) {
-            tier2Row.style.setProperty('--t2-avatar-img', safeAvUrl);
-          }
-          tier2Row.classList.add('has-avatar');
-        }
       } else {
         personaDockBtn.classList.remove('has-avatar');
         personaDockAvatarImg.hidden = true;
         personaDockAvatarImg.removeAttribute('src');
-        if (tier2Row) {
-          tier2Row.classList.remove('has-avatar');
-          tier2Row.style.removeProperty('--t2-avatar-img');
-        }
       }
     }
 
@@ -10112,17 +10101,14 @@
   });
 
   /* =========================================================================
-     AUDIO-REACTIVE OPTICAL BLOOM & AMBILIGHT GLOW ON PERSONA PILL & AVATAR
-     Drives static-blur compositor layers strictly via opacity & scale3d at
-     native 60/120fps from APP.tts.getPlaybackLevel(); 0% idle cost when silent.
+     AUDIO-REACTIVE HIGHLIGHT BLOOM & TIGHT AMBILIGHT GLOW ON PERSONA PILL
+     Drives static-filter GPU layers strictly via opacity & scale3d from
+     APP.tts.getPlaybackLevel(); pill background only (avatar untouched, no rim).
      ========================================================================= */
   const t2PillAuraEl = document.getElementById('t2PillAura');
   const t2PillBgEl = document.getElementById('t2PillBg');
+  const t2PillHighlightsEl = document.getElementById('t2PillHighlights');
   const t2PillBloomEl = document.getElementById('t2PillBloom');
-  const t2PillRimGlowEl = document.getElementById('t2PillRimGlow');
-  const t2AvatarAuraEl = document.getElementById('t2AvatarAura');
-  const t2AvatarBloomEl = document.getElementById('t2AvatarBloom');
-  const t2AvatarRimEl = document.getElementById('t2AvatarRim');
 
   const t2GlowState = {
     rafId: null,
@@ -10144,26 +10130,13 @@
     if (t2PillBgEl) {
       t2PillBgEl.style.transform = '';
     }
+    if (t2PillHighlightsEl) {
+      t2PillHighlightsEl.style.opacity = '';
+      t2PillHighlightsEl.style.transform = '';
+    }
     if (t2PillBloomEl) {
       t2PillBloomEl.style.opacity = '';
       t2PillBloomEl.style.transform = '';
-    }
-    if (t2PillRimGlowEl) {
-      t2PillRimGlowEl.style.opacity = '';
-    }
-    if (t2AvatarAuraEl) {
-      t2AvatarAuraEl.style.opacity = '';
-      t2AvatarAuraEl.style.transform = '';
-    }
-    if (t2AvatarBloomEl) {
-      t2AvatarBloomEl.style.opacity = '';
-      t2AvatarBloomEl.style.transform = '';
-    }
-    if (t2AvatarRimEl) {
-      t2AvatarRimEl.style.opacity = '';
-    }
-    if (personaDockAvatarImg) {
-      personaDockAvatarImg.style.transform = '';
     }
   }
 
@@ -10208,17 +10181,19 @@
     const rawLvl = (isSpeaking && APP.tts && typeof APP.tts.getPlaybackLevel === 'function')
       ? Math.max(0, Math.min(1, Number(APP.tts.getPlaybackLevel()) || 0))
       : 0;
-    // Convex-lifted curve so conversational volume blooms visibly while loud peaks swell cleanly
-    const shaped = rawLvl > 0 ? Math.pow(rawLvl, 0.78) : 0;
+    // Snappy highlight curve: quiet gaps drop cleanly near zero while spoken syllables hit strong peaks
+    const shaped = rawLvl > 0.015
+      ? Math.min(1, Math.pow(rawLvl, 0.72) * 1.18)
+      : 0;
 
     const targetPresence = isSpeaking ? 1 : 0;
-    const pRate = targetPresence > t2GlowState.presence ? 3.8 : 2.6;
+    const pRate = targetPresence > t2GlowState.presence ? 5.0 : 3.2;
     t2GlowState.presence += (targetPresence - t2GlowState.presence) * Math.min(1, dt * pRate);
 
-    const fRate = shaped > t2GlowState.fastEnv ? 15.0 : 5.8;
+    const fRate = shaped > t2GlowState.fastEnv ? 24.0 : 9.5;
     t2GlowState.fastEnv += (shaped - t2GlowState.fastEnv) * Math.min(1, dt * fRate);
 
-    const sRate = shaped > t2GlowState.slowEnv ? 6.8 : 2.6;
+    const sRate = shaped > t2GlowState.slowEnv ? 8.5 : 3.4;
     t2GlowState.slowEnv += (shaped - t2GlowState.slowEnv) * Math.min(1, dt * sRate);
 
     if (
@@ -10233,74 +10208,41 @@
 
     const pr = Math.max(0, Math.min(1, t2GlowState.presence));
     const p = pr * pr * (3 - 2 * pr);
-    const wave = 0.055 * (0.5 + 0.5 * Math.sin(nowMs * 0.0027));
-    const dynFast = Math.min(1, t2GlowState.fastEnv + wave);
-    const dynSlow = Math.min(1, t2GlowState.slowEnv + wave * 0.85);
-
+    const fast = Math.max(0, Math.min(1, t2GlowState.fastEnv));
+    const slow = Math.max(0, Math.min(1, t2GlowState.slowEnv));
     const hasCustomBg = Boolean(tier2Row && tier2Row.classList.contains('has-custom-bg'));
-    const isLightBg = Boolean(tier2Row && tier2Row.classList.contains('is-light-bg'));
-    const hasAvatar = Boolean(personaDockBtn && personaDockBtn.classList.contains('has-avatar'));
 
     t2GlowState.painted = true;
 
+    const imgScale = 1 + p * (0.002 + slow * 0.016);
+    const imgTransform = `translate3d(0, 0, 0) scale3d(${imgScale.toFixed(4)}, ${imgScale.toFixed(4)}, 1)`;
+
     if (t2PillAuraEl) {
       const auraOp = hasCustomBg
-        ? (p * (0.20 + dynSlow * 0.56 + dynFast * 0.22))
-        : (p * (0.18 + dynSlow * 0.44 + dynFast * 0.20));
-      const sx = 1 + p * (0.012 + dynSlow * 0.036);
-      const sy = 1 + p * (0.04 + dynSlow * 0.14);
+        ? (p * (0.04 + slow * 0.28 + fast * 0.14))
+        : (p * (0.04 + slow * 0.24 + fast * 0.14));
+      const sx = 1 + p * (0.003 + slow * 0.012);
+      const sy = 1 + p * (0.008 + slow * 0.036);
       t2PillAuraEl.style.opacity = auraOp.toFixed(3);
       t2PillAuraEl.style.transform = `translate3d(0, 0, 0) scale3d(${sx.toFixed(4)}, ${sy.toFixed(4)}, 1)`;
     }
 
     if (t2PillBgEl) {
-      const bgScale = 1 + p * (0.004 + dynSlow * 0.026);
-      t2PillBgEl.style.transform = `translate3d(0, 0, 0) scale3d(${bgScale.toFixed(4)}, ${bgScale.toFixed(4)}, 1)`;
+      t2PillBgEl.style.transform = imgTransform;
+    }
+
+    if (t2PillHighlightsEl && hasCustomBg) {
+      const hiOp = p * (0.03 + fast * 0.94);
+      t2PillHighlightsEl.style.opacity = hiOp.toFixed(3);
+      t2PillHighlightsEl.style.transform = imgTransform;
     }
 
     if (t2PillBloomEl) {
-      let bloomOp;
-      if (hasCustomBg) {
-        bloomOp = isLightBg
-          ? (p * (0.14 + dynFast * 0.40))
-          : (p * (0.14 + dynSlow * 0.28 + dynFast * 0.48));
-      } else {
-        bloomOp = p * (0.16 + dynFast * 0.48);
-      }
-      const bScale = 1 + p * (0.008 + dynSlow * 0.030);
+      const bloomOp = hasCustomBg
+        ? (p * (0.02 + slow * 0.18 + fast * 0.56))
+        : (p * (0.04 + fast * 0.44));
       t2PillBloomEl.style.opacity = bloomOp.toFixed(3);
-      t2PillBloomEl.style.transform = `translate3d(0, 0, 0) scale3d(${bScale.toFixed(4)}, ${bScale.toFixed(4)}, 1)`;
-    }
-
-    if (t2PillRimGlowEl) {
-      const rimOp = p * (0.22 + dynFast * 0.78);
-      t2PillRimGlowEl.style.opacity = rimOp.toFixed(3);
-    }
-
-    if (t2AvatarAuraEl) {
-      const avAuraOp = hasAvatar
-        ? (p * (0.22 + dynSlow * 0.52 + dynFast * 0.24))
-        : (p * (0.16 + dynSlow * 0.36 + dynFast * 0.22));
-      const avScale = 1.02 + p * (0.03 + dynSlow * 0.16 + dynFast * 0.05);
-      t2AvatarAuraEl.style.opacity = avAuraOp.toFixed(3);
-      t2AvatarAuraEl.style.transform = `translate3d(0, 0, 0) scale3d(${avScale.toFixed(4)}, ${avScale.toFixed(4)}, 1)`;
-    }
-
-    if (t2AvatarBloomEl && hasAvatar) {
-      const avBloomOp = p * (0.12 + dynSlow * 0.22 + dynFast * 0.46);
-      const avBScale = 1.01 + p * (0.01 + dynSlow * 0.036);
-      t2AvatarBloomEl.style.opacity = avBloomOp.toFixed(3);
-      t2AvatarBloomEl.style.transform = `translate3d(0, 0, 0) scale3d(${avBScale.toFixed(4)}, ${avBScale.toFixed(4)}, 1)`;
-    }
-
-    if (t2AvatarRimEl) {
-      const avRimOp = p * (0.24 + dynFast * 0.76);
-      t2AvatarRimEl.style.opacity = avRimOp.toFixed(3);
-    }
-
-    if (personaDockAvatarImg && hasAvatar) {
-      const imgScale = 1 + p * (0.005 + dynSlow * 0.034);
-      personaDockAvatarImg.style.transform = `translate3d(0, 0, 0) scale3d(${imgScale.toFixed(4)}, ${imgScale.toFixed(4)}, 1)`;
+      t2PillBloomEl.style.transform = imgTransform;
     }
 
     t2GlowState.rafId = requestAnimationFrame(renderT2SpeechGlowFrame);
