@@ -9432,10 +9432,11 @@
     });
   }
 
-  // Exact 5-point CapCut peak tone curve LUT (4x4 grid): (0,45), (94,121), (150,162), (189,212), (255,255)
+  // Measured peak BT.709 luma LUT + chroma boost matching normal->peak reference delta
+  const PILL_PEAK_CHROMA_GAIN = 1.418;
   const PILL_PEAK_TONE_LUT = (() => {
-    const xs = [0, 94, 150, 189, 255];
-    const ys = [45, 121, 162, 212, 255];
+    const xs = [0, 64, 120, 155, 195, 218, 255];
+    const ys = [0, 78, 137, 174, 254, 255, 255];
     const n = xs.length;
     const h = [];
     const delta = [];
@@ -9472,7 +9473,7 @@
     return lut;
   })();
 
-  function buildPeakTonePillBgDataUrl(img) {
+  function buildPeakTonePillBgDataUrl(img, isLight) {
     try {
       const nw = img.naturalWidth || img.width || 1;
       const nh = img.naturalHeight || img.height || 1;
@@ -9487,10 +9488,24 @@
       const imgData = ctx.getImageData(0, 0, tw, th);
       const px = imgData.data;
       const lut = PILL_PEAK_TONE_LUT;
+      const sat = PILL_PEAK_CHROMA_GAIN;
+      const scrimKeep = isLight ? 0.92 : 0.78;
+      const scrimR = isLight ? 255 * 0.08 : 10 * 0.22;
+      const scrimG = isLight ? 255 * 0.08 : 10 * 0.22;
+      const scrimB = isLight ? 255 * 0.08 : 14 * 0.22;
       for (let i = 0; i < px.length; i += 4) {
-        px[i] = lut[px[i]];
-        px[i + 1] = lut[px[i + 1]];
-        px[i + 2] = lut[px[i + 2]];
+        const rn = px[i] * scrimKeep + scrimR;
+        const gn = px[i + 1] * scrimKeep + scrimG;
+        const bn = px[i + 2] * scrimKeep + scrimB;
+        const yn = 0.2126 * rn + 0.7152 * gn + 0.0722 * bn;
+        const yi = yn <= 0 ? 0 : (yn >= 255 ? 255 : Math.round(yn));
+        const yp = lut[yi];
+        const ro = yp + (rn - yn) * sat;
+        const go = yp + (gn - yn) * sat;
+        const bo = yp + (bn - yn) * sat;
+        px[i] = ro <= 0 ? 0 : (ro >= 255 ? 255 : Math.round(ro));
+        px[i + 1] = go <= 0 ? 0 : (go >= 255 ? 255 : Math.round(go));
+        px[i + 2] = bo <= 0 ? 0 : (bo >= 255 ? 255 : Math.round(bo));
       }
       ctx.putImageData(imgData, 0, 0);
       try {
@@ -9605,7 +9620,7 @@
           const avgOkL = count > 0 ? (sumL / count) : 0;
           const isLight = avgOkL > 0.54;
           const filters = buildAdaptivePillBloomFilters(srgbLums) || { hiFilter: '', bloomFilter: '' };
-          const peakDataUrl = buildPeakTonePillBgDataUrl(img);
+          const peakDataUrl = buildPeakTonePillBgDataUrl(img, isLight);
           const profile = {
             isLight,
             hiFilter: filters.hiFilter,
