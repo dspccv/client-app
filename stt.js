@@ -18,7 +18,9 @@
   const recDeck = document.getElementById('recDeck');
   const recStopBtn = document.getElementById('recStopBtn');
   const recSendBtn = document.getElementById('recSendBtn');
-  const recDeckDot = document.getElementById('recDeckDot');
+  const recWaveWrap = document.getElementById('recWaveWrap');
+  const recWaveCanvas = document.getElementById('recWaveCanvas');
+  const recTranscribingState = document.getElementById('recTranscribingState');
   const recDeckSpinner = document.getElementById('recDeckSpinner');
   const recDeckText = document.getElementById('recDeckText');
   const recDeckTimer = document.getElementById('recDeckTimer');
@@ -27,14 +29,429 @@
   let sttAbortController = null;
   let sttRetryTimer = null;
 
-  function setRecTimersText(text) {
-    if (micStatusTimer) micStatusTimer.textContent = text;
-    if (recDeckTimer) recDeckTimer.textContent = text;
+  function formatRecScreenTimer(totalSec) {
+    const s = Math.max(0, Math.floor(Number(totalSec) || 0));
+    const mins = Math.floor(s / 60);
+    const secs = s % 60;
+    return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
+  }
+
+  function setRecTimersFromSeconds(sec) {
+    if (micStatusTimer) micStatusTimer.textContent = formatMMSS(sec);
+    if (recDeckTimer) recDeckTimer.textContent = formatRecScreenTimer(sec);
   }
 
   function setRecStatusText(text) {
     if (micStatusHint) micStatusHint.textContent = text;
     if (recDeckText) recDeckText.textContent = text;
+  }
+
+  /* =========================================================================
+     PASSIVE VOICE-BAND LIVE WAVEFORM (DIRECT PORT FROM HANDS-FREE MODE)
+     Strictly 2 nodes (MediaStreamSource -> AnalyserNode, zero destination sink)
+     with immediate teardown on stop/cancel/background to protect iOS audioSession.
+     ========================================================================= */
+  const REC_WAVE_POLL_MS = 40;
+  const REC_WAVE_BAR_COUNT = 44;
+  const REC_WAVE_FLOOR_MIN_DB = -70;
+  const REC_WAVE_FLOOR_MAX_DB = -38;
+
+  let waveCtx = null;
+  let waveSource = null;
+  let waveAnalyser = null;
+  let waveFloatBuf = null;
+  let waveByteBuf = null;
+  let wavePollId = null;
+  let waveRafId = null;
+  let waveCanvasCtx = null;
+  let waveLastW = 0;
+  let waveLastH = 0;
+  let waveLastDpr = 0;
+  let waveLastFrameMs = 0;
+  let waveStartedAt = 0;
+  let waveWarmupDbs = [];
+  let waveFloorSeeded = false;
+  let waveFloorDb = -62;
+  let waveCeilingDb = -36;
+  let waveVisDb = -74;
+  let waveZeroTicks = 0;
+  let waveRebuiltOnce = false;
+  let waveFilterCoeffs = null;
+
+  const waveHistory = new Array(REC_WAVE_BAR_COUNT);
+  function resetRecWaveHistory() {
+    for (let i = 0; i < REC_WAVE_BAR_COUNT; i++) {
+      waveHistory[i] = { db: -80, active: false };
+    }
+    waveFloorDb = -62;
+    waveFloorSeeded = false;
+    waveWarmupDbs = [];
+    waveVisDb = -74;
+    waveCeilingDb = -36;
+  }
+  resetRecWaveHistory();
+
+  function pushRecWaveSample(db, active) {
+    waveHistory.shift();
+    waveHistory.push({
+      db: Number.isFinite(db) ? db : -80,
+      active: Boolean(active)
+    });
+  }
+
+  function makeWaveHpCoeffs(cutoffHz, sampleRate) {
+    const sr = Math.max(8000, Number(sampleRate) || 48000);
+    const w0 = (2 * Math.PI * cutoffHz) / sr;
+    const cosW = Math.cos(w0);
+    const sinW = Math.sin(w0);
+    const alpha = sinW / Math.SQRT2;
+    const a0 = 1 + alpha;
+    return {
+      b0: ((1 + cosW) * 0.5) / a0,
+      b1: -(1 + cosW) / a0,
+      b2: ((1 + cosW) * 0.5) / a0,
+      a1: (-2 * cosW) / a0,
+      a2: (1 - alpha) / a0
+    };
+  }
+
+  function makeWaveLpCoeffs(cutoffHz, sampleRate) {
+    const sr = Math.max(8000, Number(sampleRate) || 48000);
+    const clampedFc = Math.min(cutoffHz, sr * 0.42);
+    const w0 = (2 * Math.PI * clampedFc) / sr;
+    const cosW = Math.cos(w0);
+    const sinW = Math.sin(w0);
+    const alpha = sinW / Math.SQRT2;
+    const a0 = 1 + alpha;
+    return {
+      b0: ((1 - cosW) * 0.5) / a0,
+      b1: (1 - cosW) / a0,
+      b2: ((1 - cosW) * 0.5) / a0,
+      a1: (-2 * cosW) / a0,
+      a2: (1 - alpha) / a0
+    };
+  }
+
+  function computeRecWaveBand(samples, len, coeffs) {
+    if (!samples || len < 96 || !coeffs) return { rms: 0, hpPeak: 0 };
+    let mean = 0;
+    for (let i = 0; i < len; i++) mean += samples[i];
+    mean /= len;
+
+    const { hp, lp } = coeffs;
+    let hx1 = 0, hx2 = 0, hy1 = 0, hy2 = 0;
+    let lx1 = 0, lx2 = 0, ly1 = 0, ly2 = 0;
+    let sumVoice = 0;
+    let hpPeak = 0;
+    const warmup = 48;
+
+    for (let i = 0; i < len; i++) {
+      const x0 = samples[i] - mean;
+      const yHp = hp.b0 * x0 + hp.b1 * hx1 + hp.b2 * hx2 - hp.a1 * hy1 - hp.a2 * hy2;
+      hx2 = hx1; hx1 = x0;
+      hy2 = hy1; hy1 = yHp;
+
+      const yV = lp.b0 * yHp + lp.b1 * lx1 + lp.b2 * lx2 - lp.a1 * ly1 - lp.a2 * ly2;
+      lx2 = lx1; lx1 = yHp;
+      ly2 = ly1; ly1 = yV;
+
+      if (i >= warmup) {
+        sumVoice += yV * yV;
+        const ah = Math.abs(yHp);
+        if (ah > hpPeak) hpPeak = ah;
+      }
+    }
+    return { rms: Math.sqrt(sumVoice / (len - warmup)), hpPeak };
+  }
+
+  function disconnectRecWaveNodes() {
+    if (waveSource) {
+      try { waveSource.disconnect(); } catch (_) {}
+      waveSource = null;
+    }
+    if (waveAnalyser) {
+      try { waveAnalyser.disconnect(); } catch (_) {}
+      waveAnalyser = null;
+    }
+  }
+
+  function closeRecWaveCtx() {
+    if (!waveCtx) return;
+    const c = waveCtx;
+    waveCtx = null;
+    try {
+      if (c.state !== 'closed' && typeof c.close === 'function') {
+        c.close().catch(() => {});
+      }
+    } catch (_) {}
+  }
+
+  function primeRecWaveCtxSync() {
+    if (state.handsFree) return;
+    const AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC) return;
+    try {
+      if (!waveCtx || waveCtx.state === 'closed') {
+        waveCtx = new AC();
+      }
+      if (waveCtx.state === 'suspended' && typeof waveCtx.resume === 'function') {
+        waveCtx.resume().catch(() => {});
+      }
+    } catch (_) {}
+  }
+
+  function wirePassiveRecWaveGraph(stream, forceFreshCtx = false) {
+    disconnectRecWaveNodes();
+    if (forceFreshCtx) closeRecWaveCtx();
+    const AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC || !stream) return null;
+
+    const attachOnce = () => {
+      if (!waveCtx || waveCtx.state === 'closed') {
+        waveCtx = new AC();
+      }
+      waveSource = waveCtx.createMediaStreamSource(stream);
+      waveAnalyser = waveCtx.createAnalyser();
+      waveAnalyser.fftSize = 1024;
+      waveAnalyser.smoothingTimeConstant = 0.14;
+      waveSource.connect(waveAnalyser);
+      const sr = Math.max(8000, Number(waveCtx.sampleRate) || 48000);
+      waveFloatBuf = new Float32Array(waveAnalyser.fftSize);
+      waveByteBuf = new Uint8Array(waveAnalyser.fftSize);
+      if (waveCtx.state !== 'running' && typeof waveCtx.resume === 'function') {
+        waveCtx.resume().catch(() => {});
+      }
+      return {
+        hp: makeWaveHpCoeffs(150, sr),
+        lp: makeWaveLpCoeffs(3400, sr)
+      };
+    };
+
+    try {
+      return attachOnce();
+    } catch (_) {
+      disconnectRecWaveNodes();
+      closeRecWaveCtx();
+      try {
+        return attachOnce();
+      } catch (_2) {
+        disconnectRecWaveNodes();
+        closeRecWaveCtx();
+        return null;
+      }
+    }
+  }
+
+  function drawRecWaveRoundedRect(ctx, x, y, w, h, r) {
+    const rad = Math.min(r, w * 0.5, h * 0.5);
+    ctx.beginPath();
+    ctx.moveTo(x + rad, y);
+    ctx.arcTo(x + w, y, x + w, y + h, rad);
+    ctx.arcTo(x + w, y + h, x, y + h, rad);
+    ctx.arcTo(x, y + h, x, y, rad);
+    ctx.arcTo(x, y, x + w, y, rad);
+    ctx.closePath();
+  }
+
+  function renderRecWaveFrame(nowMs) {
+    if (!recWaveCanvas) return;
+    if (!waveCanvasCtx) waveCanvasCtx = recWaveCanvas.getContext('2d');
+    if (!waveCanvasCtx) return;
+
+    const w = Math.round(recWaveCanvas.clientWidth || 0);
+    const h = Math.round(recWaveCanvas.clientHeight || 0);
+    if (w < 20 || h < 12) return;
+
+    const dpr = Math.min(2, window.devicePixelRatio || 1);
+    if (w !== waveLastW || h !== waveLastH || dpr !== waveLastDpr) {
+      waveLastW = w;
+      waveLastH = h;
+      waveLastDpr = dpr;
+      recWaveCanvas.width = Math.round(w * dpr);
+      recWaveCanvas.height = Math.round(h * dpr);
+    }
+
+    const dt = waveLastFrameMs > 0 ? Math.min(0.05, Math.max(0.001, (nowMs - waveLastFrameMs) * 0.001)) : 0.016;
+    waveLastFrameMs = nowMs;
+
+    const ctx = waveCanvasCtx;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, w, h);
+
+    const padX = 2;
+    const plotX = padX;
+    const plotW = Math.max(20, w - padX * 2);
+    const plotTop = 2;
+    const plotH = Math.max(12, h - 4);
+    const plotBottom = plotTop + plotH;
+
+    const dispMinDb = Math.max(-75, waveFloorDb - 3);
+    const baseCeilDb = Math.min(-6, waveFloorDb + 26);
+    waveCeilingDb = Math.max(baseCeilDb, waveCeilingDb - dt * 6.0);
+    const dispMaxDb = Math.max(dispMinDb + 24, waveCeilingDb);
+    const dbToNorm = (db) => Math.max(0, Math.min(1, (db - dispMinDb) / (dispMaxDb - dispMinDb)));
+
+    const floorNorm = dbToNorm(waveFloorDb);
+    const floorY = plotBottom - Math.max(1, Math.min(plotH - 2, floorNorm * plotH));
+
+    ctx.beginPath();
+    ctx.moveTo(plotX, Math.round(floorY) + 0.5);
+    ctx.lineTo(plotX + plotW, Math.round(floorY) + 0.5);
+    ctx.strokeStyle = 'rgba(164, 174, 204, 0.18)';
+    ctx.lineWidth = 1;
+    ctx.stroke();
+
+    const step = plotW / REC_WAVE_BAR_COUNT;
+    const barW = Math.max(2.0, Math.min(4.2, step * 0.54));
+    for (let i = 0; i < REC_WAVE_BAR_COUNT; i++) {
+      const sample = waveHistory[i] || { db: -80, active: false };
+      const norm = dbToNorm(sample.db);
+      const bh = Math.max(2.5, Math.min(plotH, norm * plotH));
+      const bx = plotX + i * step + (step - barW) * 0.5;
+      const by = plotBottom - bh;
+
+      ctx.fillStyle = sample.active
+        ? '#eef3ff'
+        : 'rgba(164, 174, 204, 0.44)';
+      drawRecWaveRoundedRect(ctx, bx, by, barW, bh, barW * 0.5);
+      ctx.fill();
+    }
+  }
+
+  function stopRecWave(closeContext = true) {
+    if (wavePollId) {
+      clearInterval(wavePollId);
+      wavePollId = null;
+    }
+    if (waveRafId !== null) {
+      cancelAnimationFrame(waveRafId);
+      waveRafId = null;
+    }
+    waveLastFrameMs = 0;
+    disconnectRecWaveNodes();
+    if (closeContext) closeRecWaveCtx();
+    waveFloatBuf = null;
+    waveByteBuf = null;
+    waveFilterCoeffs = null;
+    resetRecWaveHistory();
+    if (waveCanvasCtx && recWaveCanvas) {
+      waveCanvasCtx.setTransform(1, 0, 0, 1, 0, 0);
+      waveCanvasCtx.clearRect(0, 0, recWaveCanvas.width, recWaveCanvas.height);
+    }
+  }
+
+  function startRecWave(stream) {
+    stopRecWave(false);
+    if (state.handsFree || state.micState !== 'recording' || !stream || !recWaveCanvas) return;
+
+    waveStartedAt = Date.now();
+    waveZeroTicks = 0;
+    waveRebuiltOnce = false;
+    resetRecWaveHistory();
+
+    waveFilterCoeffs = wirePassiveRecWaveGraph(stream, false);
+    if (!waveFilterCoeffs) {
+      stopRecWave(true);
+      return;
+    }
+
+    wavePollId = setInterval(() => {
+      if (state.handsFree || state.micState !== 'recording' || !waveAnalyser || !waveCtx) {
+        stopRecWave(true);
+        return;
+      }
+
+      if (waveCtx.state !== 'running') {
+        if (typeof waveCtx.resume === 'function') waveCtx.resume().catch(() => {});
+        pushRecWaveSample(-80, false);
+        waveZeroTicks += 1;
+        if (waveZeroTicks >= 15 && !waveRebuiltOnce) {
+          waveRebuiltOnce = true;
+          waveZeroTicks = 0;
+          const next = wirePassiveRecWaveGraph(stream, true);
+          if (next) waveFilterCoeffs = next;
+        }
+        return;
+      }
+
+      let len = 0;
+      if (typeof waveAnalyser.getFloatTimeDomainData === 'function' && waveFloatBuf) {
+        waveAnalyser.getFloatTimeDomainData(waveFloatBuf);
+        len = waveFloatBuf.length;
+      } else if (waveByteBuf && waveFloatBuf) {
+        waveAnalyser.getByteTimeDomainData(waveByteBuf);
+        len = waveByteBuf.length;
+        for (let i = 0; i < len; i++) {
+          waveFloatBuf[i] = (waveByteBuf[i] - 128) / 128;
+        }
+      }
+      if (len === 0) return;
+
+      const { rms, hpPeak } = computeRecWaveBand(waveFloatBuf, len, waveFilterCoeffs);
+      if (hpPeak < 5e-5) {
+        waveVisDb = waveVisDb * 0.72 + (-78) * 0.28;
+        pushRecWaveSample(waveVisDb, false);
+        waveZeroTicks += 1;
+        if (waveZeroTicks >= 15 && !waveRebuiltOnce) {
+          waveRebuiltOnce = true;
+          waveZeroTicks = 0;
+          const next = wirePassiveRecWaveGraph(stream, true);
+          if (next) waveFilterCoeffs = next;
+        }
+        return;
+      }
+      waveZeroTicks = 0;
+
+      const db = 20 * Math.log10(Math.max(rms, 1e-6));
+      const visAlpha = db > waveVisDb ? 0.76 : 0.42;
+      waveVisDb = waveVisDb + (db - waveVisDb) * visAlpha;
+      if (db > waveCeilingDb) {
+        waveCeilingDb = Math.min(-4, db + 3);
+      }
+
+      const sinceStart = Date.now() - waveStartedAt;
+      if (sinceStart < 180) {
+        if (db > -74) {
+          waveWarmupDbs.push(db);
+          if (waveWarmupDbs.length >= 2) {
+            const sorted = waveWarmupDbs.slice().sort((a, b) => a - b);
+            const p25 = sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * 0.25))];
+            waveFloorDb = Math.max(REC_WAVE_FLOOR_MIN_DB, Math.min(-40, p25));
+          }
+        }
+        pushRecWaveSample(waveVisDb, false);
+        return;
+      }
+
+      if (!waveFloorSeeded) {
+        if (waveWarmupDbs.length > 0) {
+          const sorted = waveWarmupDbs.slice().sort((a, b) => a - b);
+          const p25 = sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * 0.25))];
+          waveFloorDb = Math.max(REC_WAVE_FLOOR_MIN_DB, Math.min(-40, p25));
+        } else {
+          waveFloorDb = Math.max(REC_WAVE_FLOOR_MIN_DB, Math.min(-40, db));
+        }
+        waveCeilingDb = Math.max(waveCeilingDb, waveFloorDb + 26);
+        waveFloorSeeded = true;
+      } else if (db > -74 && db < waveFloorDb) {
+        waveFloorDb = Math.max(REC_WAVE_FLOOR_MIN_DB, waveFloorDb * 0.96 + db * 0.04);
+      } else if (db > waveFloorDb && db < waveFloorDb + 5.5) {
+        waveFloorDb = Math.min(REC_WAVE_FLOOR_MAX_DB, waveFloorDb * 0.985 + db * 0.015);
+      }
+
+      const activeCutoff = Math.max(-55, waveFloorDb + 6.5);
+      pushRecWaveSample(waveVisDb, db >= activeCutoff);
+    }, REC_WAVE_POLL_MS);
+
+    const loop = (now) => {
+      if (state.handsFree || state.micState !== 'recording') {
+        waveRafId = null;
+        return;
+      }
+      renderRecWaveFrame(now);
+      waveRafId = requestAnimationFrame(loop);
+    };
+    waveRafId = requestAnimationFrame(loop);
   }
 
   /* =========================================================================
@@ -225,10 +642,11 @@
       micStatusTimer.style.display = 'inline';
       micStatusHint.textContent = 'Recording…';
 
-      if (recDeckDot) recDeckDot.hidden = false;
+      if (recWaveWrap) recWaveWrap.hidden = false;
+      if (recDeckTimer) recDeckTimer.hidden = false;
+      if (recTranscribingState) recTranscribingState.hidden = true;
       if (recDeckSpinner) recDeckSpinner.hidden = true;
       if (recDeckText) recDeckText.textContent = 'Recording';
-      if (recDeckTimer) recDeckTimer.hidden = false;
     } else if (isTranscribing && !isHandsFree) {
       micIconSvg.classList.add('mic-spinner-svg');
       micIconSvg.innerHTML = ICONS.micSpinner;
@@ -240,10 +658,11 @@
       const label = state.autoSendAfterTranscribe ? 'Transcribing & sending…' : 'Transcribing…';
       micStatusHint.textContent = label;
 
-      if (recDeckDot) recDeckDot.hidden = true;
+      if (recWaveWrap) recWaveWrap.hidden = true;
+      if (recDeckTimer) recDeckTimer.hidden = true;
+      if (recTranscribingState) recTranscribingState.hidden = false;
       if (recDeckSpinner) recDeckSpinner.hidden = false;
       if (recDeckText) recDeckText.textContent = label;
-      if (recDeckTimer) recDeckTimer.hidden = true;
     } else {
       micIconSvg.classList.remove('mic-spinner-svg');
       micIconSvg.innerHTML = ICONS.micIdle;
@@ -251,10 +670,11 @@
       micStatusBar.classList.remove('active');
       chatInput.style.display = 'block';
 
-      if (recDeckDot) recDeckDot.hidden = false;
+      if (recWaveWrap) recWaveWrap.hidden = false;
+      if (recDeckTimer) recDeckTimer.hidden = false;
+      if (recTranscribingState) recTranscribingState.hidden = true;
       if (recDeckSpinner) recDeckSpinner.hidden = true;
       if (recDeckText) recDeckText.textContent = 'Recording';
-      if (recDeckTimer) recDeckTimer.hidden = false;
     }
 
     if (APP.ui) {
@@ -319,6 +739,7 @@
   }
 
   function releaseMicStreamAndRestoreAudio(restorePlaybackSession = true, opts = null) {
+    stopRecWave(true);
     const preserveRecorderCallbacks = Boolean(opts && opts.preserveRecorderCallbacks);
     const hadRecorder = Boolean(state.mediaRecorder);
     const hadStreams = Boolean(state.mediaStream || activeMicStreams.size > 0);
@@ -692,6 +1113,9 @@
 
     // Clean any leftover stream & close WebAudio context before requesting hardware mic
     releaseMicStreamAndRestoreAudio(false);
+    if (!state.handsFree) {
+      primeRecWaveCtxSync();
+    }
     state.micSessionDirty = true;
     // Keep audioSession in 'auto' so iOS ties mic hardware lifetime strictly to MediaStreamTrack
     setAudioSessionType('auto');
@@ -781,13 +1205,13 @@
     state.micStarting = false;
     state.recSeconds = 0;
     state.recStartedAt = Date.now();
-    setRecTimersText('0:00');
+    setRecTimersFromSeconds(0);
     applyAppMicLock('recording');
 
     clearInterval(state.recInterval);
     state.recInterval = setInterval(() => {
       state.recSeconds += 1;
-      setRecTimersText(formatMMSS(state.recSeconds));
+      setRecTimersFromSeconds(state.recSeconds);
     }, 1000);
 
     try {
@@ -799,6 +1223,10 @@
       applyAppMicLock('idle');
       if (!silentOnFailure) showToast('Failed to start recording');
       return false;
+    }
+
+    if (!state.handsFree) {
+      startRecWave(stream);
     }
 
     bus.emit('stt:started', { stream });
@@ -818,6 +1246,7 @@
     const recorder = state.mediaRecorder;
     const elapsedSec = Math.max(1, Math.round((Date.now() - (state.recStartedAt || Date.now())) / 1000));
 
+    stopRecWave(true);
     bus.emit('stt:stopping', { autoSend: shouldAutoSend, canceled: false });
     applyAppMicLock('transcribing');
 
