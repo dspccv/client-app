@@ -2045,15 +2045,17 @@
     rec.rafId = requestAnimationFrame(tick);
   }
 
-  const T2_GLOW_ATTACK_60 = 0.34;
-  const T2_GLOW_RELEASE_60 = 0.065;
-  const T2_GLOW_FADE_MS = 440;
+  const T2_GLOW_ATTACK_60 = 0.16;
+  const T2_GLOW_RELEASE_60 = 0.105;
+  const T2_GLOW_SMOOTH_60 = 0.18;
+  const T2_GLOW_FADE_MS = 540;
 
   const t2GlowState = {
     rafId: null,
     lastMs: 0,
     phaseSec: 0,
     voiceEnv: 0,
+    voiceSmooth: 0,
     speakingClassOn: false,
     fadeUntilMs: 0,
     hasSpoken: false,
@@ -10251,6 +10253,7 @@
     t2GlowState.lastMs = 0;
     if (immediateReset) {
       t2GlowState.voiceEnv = 0;
+      t2GlowState.voiceSmooth = 0;
       t2GlowState.fadeUntilMs = 0;
       clearT2SpeechGlowStyles();
     }
@@ -10306,43 +10309,55 @@
       }
       if (typeof rawLvl === 'number' && Number.isFinite(rawLvl)) {
         const clamped = Math.max(0, Math.min(1, rawLvl));
-        targetVoice = clamped > 0.012 ? Math.min(1, Math.pow(clamped, 0.72) * 1.32) : 0;
+        targetVoice = clamped > 0.012 ? Math.min(1, clamped * 1.35) : 0;
       } else {
         targetVoice = samplePseudoVocalModulation(t2GlowState.phaseSec);
       }
     }
 
-    // Frame-rate-independent asymmetric envelope follower (fast attack ~0.34, smooth release ~0.065 at 60fps)
+    // 2-stage frame-rate-independent smooth envelope (organic non-jittery glide, returns cleanly to 0 between words)
     const frames60 = dt * 60;
     const rate60 = targetVoice > t2GlowState.voiceEnv ? T2_GLOW_ATTACK_60 : T2_GLOW_RELEASE_60;
-    const alpha = 1 - Math.pow(1 - rate60, frames60);
-    t2GlowState.voiceEnv += (targetVoice - t2GlowState.voiceEnv) * alpha;
+    const alpha1 = 1 - Math.pow(1 - rate60, frames60);
+    t2GlowState.voiceEnv += (targetVoice - t2GlowState.voiceEnv) * alpha1;
     if (t2GlowState.voiceEnv < 0.0005 && targetVoice === 0) {
       t2GlowState.voiceEnv = 0;
+    }
+
+    const alpha2 = 1 - Math.pow(1 - T2_GLOW_SMOOTH_60, frames60);
+    t2GlowState.voiceSmooth += (t2GlowState.voiceEnv - t2GlowState.voiceSmooth) * alpha2;
+    if (t2GlowState.voiceSmooth < 0.0005 && t2GlowState.voiceEnv === 0) {
+      t2GlowState.voiceSmooth = 0;
     }
 
     if (
       !isSpeaking &&
       nowMs >= t2GlowState.fadeUntilMs &&
-      t2GlowState.voiceEnv <= 0.004
+      t2GlowState.voiceEnv <= 0.004 &&
+      t2GlowState.voiceSmooth <= 0.004
     ) {
       stopT2SpeechGlowLoop(true);
       return;
     }
 
-    const voiceLevel = Math.max(0, Math.min(1, t2GlowState.voiceEnv));
+    const smoothVoice = Math.max(0, Math.min(1, t2GlowState.voiceSmooth));
+    // Gentle-start convex LUT curve: stays at 0 (normal brightness) on pauses/soft tails, rises smoothly to 1.0 on peaks
+    const lutNorm = Math.max(0, Math.min(1, (smoothVoice - 0.15) / 0.43));
+    const peakOpacity = Math.pow(lutNorm, 1.95);
+    // Soft outer halo curve breathing smoothly in sync with speech
+    const glowNorm = Math.max(0, Math.min(1, (smoothVoice - 0.08) / 0.50));
+    const glowDrive = Math.pow(glowNorm, 1.45);
     const ambient = isSpeaking
       ? (0.5 + 0.5 * Math.sin(t2GlowState.phaseSec * 2.55))
       : 0;
-    const energy = Math.max(0, Math.min(1, ambient * 0.20 + voiceLevel * 0.80));
+    const energy = Math.max(0, Math.min(1, ambient * 0.20 + glowDrive * 0.80));
 
     if (tier2Row) {
       t2GlowState.painted = true;
-      const glowOpacity = 0.14 + voiceLevel * 0.86;  // 0.14 .. 1.00 outer blur halo driven by speech
-      const glowScaleY = 1.0 + voiceLevel * 0.12;    // 1.00 .. 1.12
-      const glowScaleX = 1.0 + voiceLevel * 0.036;   // proportional horizontal bleed within 16px margins
+      const glowOpacity = 0.04 + glowDrive * 0.96;   // 0.04 .. 1.00 outer blur halo driven smoothly by speech
+      const glowScaleY = 1.0 + glowDrive * 0.10;     // 1.00 .. 1.10
+      const glowScaleX = 1.0 + glowDrive * 0.030;    // proportional horizontal bleed
       const innerOpacity = 0.06 + energy * 0.30;     // restrained glass highlight (default pill)
-      const peakOpacity = voiceLevel;                // 0 -> 1 pure speech-driven crossfade to CapCut peak LUT
       const bloomOpacity = 0.10 + energy * 0.44;     // soft internal glow (default pill only)
 
       tier2Row.style.setProperty('--t2-glow-opacity', glowOpacity.toFixed(3));
@@ -10379,15 +10394,15 @@
     });
     bus.on('tts:paused', () => {
       t2GlowState.hasSpoken = false;
-      if (t2GlowState.speakingClassOn || t2GlowState.voiceEnv > 0.004) startT2SpeechGlowLoop();
+      if (t2GlowState.speakingClassOn || t2GlowState.voiceEnv > 0.004 || t2GlowState.voiceSmooth > 0.004) startT2SpeechGlowLoop();
     });
     bus.on('tts:stopped', () => {
       t2GlowState.hasSpoken = false;
-      if (t2GlowState.speakingClassOn || t2GlowState.voiceEnv > 0.004) startT2SpeechGlowLoop();
+      if (t2GlowState.speakingClassOn || t2GlowState.voiceEnv > 0.004 || t2GlowState.voiceSmooth > 0.004) startT2SpeechGlowLoop();
     });
     bus.on('tts:ended', () => {
       t2GlowState.hasSpoken = false;
-      if (t2GlowState.speakingClassOn || t2GlowState.voiceEnv > 0.004) startT2SpeechGlowLoop();
+      if (t2GlowState.speakingClassOn || t2GlowState.voiceEnv > 0.004 || t2GlowState.voiceSmooth > 0.004) startT2SpeechGlowLoop();
     });
   }
 
