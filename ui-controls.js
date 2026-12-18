@@ -9472,85 +9472,7 @@
     return lut;
   })();
 
-  function blurRgbaGaussian3Pass(pixels, w, h, radius) {
-    const r = Math.max(1, Math.floor(radius));
-    if (w < 2 || h < 2) return;
-    const len = w * h * 4;
-    const tmp = new Uint8ClampedArray(len);
-    const inv = 1 / (r * 2 + 1);
-
-    for (let pass = 0; pass < 3; pass++) {
-      // Horizontal separable pass with edge clamping
-      for (let y = 0; y < h; y++) {
-        const rowOff = y * w * 4;
-        let sr = 0;
-        let sg = 0;
-        let sb = 0;
-        for (let k = -r; k <= r; k++) {
-          const cx = k < 0 ? 0 : (k >= w ? w - 1 : k);
-          const idx = rowOff + cx * 4;
-          sr += pixels[idx];
-          sg += pixels[idx + 1];
-          sb += pixels[idx + 2];
-        }
-        for (let x = 0; x < w; x++) {
-          const outIdx = rowOff + x * 4;
-          tmp[outIdx] = (sr * inv + 0.5) | 0;
-          tmp[outIdx + 1] = (sg * inv + 0.5) | 0;
-          tmp[outIdx + 2] = (sb * inv + 0.5) | 0;
-          tmp[outIdx + 3] = pixels[outIdx + 3];
-
-          const addX = x + r + 1 < w ? x + r + 1 : w - 1;
-          const remX = x - r > 0 ? x - r : 0;
-          const addIdx = rowOff + addX * 4;
-          const remIdx = rowOff + remX * 4;
-          sr += pixels[addIdx] - pixels[remIdx];
-          sg += pixels[addIdx + 1] - pixels[remIdx + 1];
-          sb += pixels[addIdx + 2] - pixels[remIdx + 2];
-        }
-      }
-
-      // Vertical separable pass with edge clamping
-      for (let x = 0; x < w; x++) {
-        const colOff = x * 4;
-        let sr = 0;
-        let sg = 0;
-        let sb = 0;
-        for (let k = -r; k <= r; k++) {
-          const cy = k < 0 ? 0 : (k >= h ? h - 1 : k);
-          const idx = cy * w * 4 + colOff;
-          sr += tmp[idx];
-          sg += tmp[idx + 1];
-          sb += tmp[idx + 2];
-        }
-        for (let y = 0; y < h; y++) {
-          const outIdx = y * w * 4 + colOff;
-          pixels[outIdx] = (sr * inv + 0.5) | 0;
-          pixels[outIdx + 1] = (sg * inv + 0.5) | 0;
-          pixels[outIdx + 2] = (sb * inv + 0.5) | 0;
-          pixels[outIdx + 3] = tmp[outIdx + 3];
-
-          const addY = y + r + 1 < h ? y + r + 1 : h - 1;
-          const remY = y - r > 0 ? y - r : 0;
-          const addIdx = addY * w * 4 + colOff;
-          const remIdx = remY * w * 4 + colOff;
-          sr += tmp[addIdx] - tmp[remIdx];
-          sg += tmp[addIdx + 1] - tmp[remIdx + 1];
-          sb += tmp[addIdx + 2] - tmp[remIdx + 2];
-        }
-      }
-    }
-  }
-
-  function exportCanvasDataUrl(canvas, quality) {
-    try {
-      const webp = canvas.toDataURL('image/webp', quality);
-      if (webp && webp.startsWith('data:image/webp;base64,')) return webp;
-    } catch (_) {}
-    return canvas.toDataURL('image/jpeg', quality);
-  }
-
-  function buildPeakTonePillBgAssets(img) {
+  function buildPeakTonePillBgDataUrl(img) {
     try {
       const nw = img.naturalWidth || img.width || 1;
       const nh = img.naturalHeight || img.height || 1;
@@ -9571,31 +9493,13 @@
         px[i + 2] = lut[px[i + 2]];
       }
       ctx.putImageData(imgData, 0, 0);
-      const peakDataUrl = exportCanvasDataUrl(canvas, 0.90);
-
-      // Build matching LUT-mapped blurred copy for the upper inner blur layer (zero WebKit filter clip issues)
-      let peakBlurDataUrl = '';
       try {
-        const blurScale = Math.min(1, 360 / tw, 180 / th);
-        const bw = Math.max(2, Math.round(tw * blurScale));
-        const bh = Math.max(2, Math.round(th * blurScale));
-        const blurCanvas = document.createElement('canvas');
-        blurCanvas.width = bw;
-        blurCanvas.height = bh;
-        const blurCtx = blurCanvas.getContext('2d', { willReadFrequently: true });
-        blurCtx.drawImage(canvas, 0, 0, bw, bh);
-        const blurData = blurCtx.getImageData(0, 0, bw, bh);
-        const pillW = (tier2Row && tier2Row.clientWidth > 120) ? tier2Row.clientWidth : 358;
-        const cssPxPerBlurPx = Math.max(pillW / bw, 82 / bh);
-        const blurRadius = Math.max(2, Math.min(18, Math.round(7.5 / cssPxPerBlurPx - 0.5)));
-        blurRgbaGaussian3Pass(blurData.data, bw, bh, blurRadius);
-        blurCtx.putImageData(blurData, 0, 0);
-        peakBlurDataUrl = exportCanvasDataUrl(blurCanvas, 0.88);
+        const webp = canvas.toDataURL('image/webp', 0.90);
+        if (webp && webp.startsWith('data:image/webp;base64,')) return webp;
       } catch (_) {}
-
-      return { peakDataUrl, peakBlurDataUrl };
+      return canvas.toDataURL('image/jpeg', 0.90);
     } catch (_) {
-      return { peakDataUrl: '', peakBlurDataUrl: '' };
+      return '';
     }
   }
 
@@ -9642,7 +9546,7 @@
   }
 
   function analyzePillBgProfile(dataUrl) {
-    if (!dataUrl) return Promise.resolve({ isLight: false, hiFilter: '', bloomFilter: '', peakDataUrl: '', peakBlurDataUrl: '' });
+    if (!dataUrl) return Promise.resolve({ isLight: false, hiFilter: '', bloomFilter: '', peakDataUrl: '' });
     if (pillBgLightnessCache.has(dataUrl)) {
       return Promise.resolve(pillBgLightnessCache.get(dataUrl));
     }
@@ -9701,13 +9605,12 @@
           const avgOkL = count > 0 ? (sumL / count) : 0;
           const isLight = avgOkL > 0.54;
           const filters = buildAdaptivePillBloomFilters(srgbLums) || { hiFilter: '', bloomFilter: '' };
-          const peakAssets = buildPeakTonePillBgAssets(img);
+          const peakDataUrl = buildPeakTonePillBgDataUrl(img);
           const profile = {
             isLight,
             hiFilter: filters.hiFilter,
             bloomFilter: filters.bloomFilter,
-            peakDataUrl: peakAssets.peakDataUrl,
-            peakBlurDataUrl: peakAssets.peakBlurDataUrl
+            peakDataUrl
           };
           if (pillBgLightnessCache.size >= 24) {
             const firstKey = pillBgLightnessCache.keys().next().value;
@@ -9716,10 +9619,10 @@
           pillBgLightnessCache.set(dataUrl, profile);
           resolve(profile);
         } catch (_) {
-          resolve({ isLight: false, hiFilter: '', bloomFilter: '', peakDataUrl: '', peakBlurDataUrl: '' });
+          resolve({ isLight: false, hiFilter: '', bloomFilter: '', peakDataUrl: '' });
         }
       };
-      img.onerror = () => resolve({ isLight: false, hiFilter: '', bloomFilter: '', peakDataUrl: '', peakBlurDataUrl: '' });
+      img.onerror = () => resolve({ isLight: false, hiFilter: '', bloomFilter: '', peakDataUrl: '' });
       img.src = dataUrl;
     });
   }
@@ -9730,7 +9633,7 @@
 
   function applyPillBgProfileToDom(profile) {
     if (!tier2Row) return;
-    const prof = profile || { isLight: false, hiFilter: '', bloomFilter: '', peakDataUrl: '', peakBlurDataUrl: '' };
+    const prof = profile || { isLight: false, hiFilter: '', bloomFilter: '', peakDataUrl: '' };
     tier2Row.classList.toggle('is-light-bg', Boolean(prof.isLight));
     if (prof.hiFilter) {
       tier2Row.style.setProperty('--t2-hi-filter', prof.hiFilter);
@@ -9746,11 +9649,6 @@
       tier2Row.style.setProperty('--t2-bg-peak-img', `url("${prof.peakDataUrl.replace(/"/g, '\\"')}")`);
     } else {
       tier2Row.style.removeProperty('--t2-bg-peak-img');
-    }
-    if (prof.peakBlurDataUrl) {
-      tier2Row.style.setProperty('--t2-bg-peak-blur-img', `url("${prof.peakBlurDataUrl.replace(/"/g, '\\"')}")`);
-    } else {
-      tier2Row.style.removeProperty('--t2-bg-peak-blur-img');
     }
   }
 
@@ -10343,8 +10241,8 @@
      --t2-bloom-opacity) using an asymmetric envelope follower over 150-3000 Hz
      vocal RMS mixed 80/20 with ambient breathing, plus 3-sine fallback.
      ========================================================================= */
-  const T2_GLOW_ATTACK_60 = 0.15;
-  const T2_GLOW_RELEASE_60 = 0.04;
+  const T2_GLOW_ATTACK_60 = 0.34;
+  const T2_GLOW_RELEASE_60 = 0.065;
   const T2_GLOW_FADE_MS = 440;
 
   const t2GlowState = {
@@ -10444,13 +10342,13 @@
       }
       if (typeof rawLvl === 'number' && Number.isFinite(rawLvl)) {
         const clamped = Math.max(0, Math.min(1, rawLvl));
-        targetVoice = clamped > 0.012 ? Math.min(1, Math.pow(clamped, 0.85) * 1.12) : 0;
+        targetVoice = clamped > 0.012 ? Math.min(1, Math.pow(clamped, 0.72) * 1.32) : 0;
       } else {
         targetVoice = samplePseudoVocalModulation(t2GlowState.phaseSec);
       }
     }
 
-    // Frame-rate-independent asymmetric envelope follower (attack ~0.15, release ~0.04 at 60fps)
+    // Frame-rate-independent asymmetric envelope follower (fast attack ~0.34, smooth release ~0.065 at 60fps)
     const frames60 = dt * 60;
     const rate60 = targetVoice > t2GlowState.voiceEnv ? T2_GLOW_ATTACK_60 : T2_GLOW_RELEASE_60;
     const alpha = 1 - Math.pow(1 - rate60, frames60);
@@ -10468,20 +10366,20 @@
       return;
     }
 
-    // 20% slow ambient breathing sine + 80% smoothed 150-3000 Hz vocal energy
+    const voiceLevel = Math.max(0, Math.min(1, t2GlowState.voiceEnv));
     const ambient = isSpeaking
       ? (0.5 + 0.5 * Math.sin(t2GlowState.phaseSec * 2.55))
       : 0;
-    const energy = Math.max(0, Math.min(1, ambient * 0.20 + t2GlowState.voiceEnv * 0.80));
+    const energy = Math.max(0, Math.min(1, ambient * 0.20 + voiceLevel * 0.80));
 
     if (tier2Row) {
       t2GlowState.painted = true;
-      const glowOpacity = 0.25 + energy * 0.60;      // 0.25 .. 0.85
-      const glowScaleY = 1.0 + energy * 0.12;        // 1.00 .. 1.12
-      const glowScaleX = 1.0 + energy * 0.036;       // proportional horizontal bleed within 16px margins
-      const innerOpacity = 0.06 + energy * 0.30;     // restrained glass highlight inside clip
-      const peakOpacity = Math.max(0, Math.min(1, energy)); // 0 -> 1 crossfade to CapCut peak tone-curve
-      const bloomOpacity = 0.10 + energy * 0.44;     // soft internal dual-lobe mist/blur swell
+      const glowOpacity = 0.14 + voiceLevel * 0.86;  // 0.14 .. 1.00 outer blur halo driven by speech
+      const glowScaleY = 1.0 + voiceLevel * 0.12;    // 1.00 .. 1.12
+      const glowScaleX = 1.0 + voiceLevel * 0.036;   // proportional horizontal bleed within 16px margins
+      const innerOpacity = 0.06 + energy * 0.30;     // restrained glass highlight (default pill)
+      const peakOpacity = voiceLevel;                // 0 -> 1 pure speech-driven crossfade to CapCut peak LUT
+      const bloomOpacity = 0.10 + energy * 0.44;     // soft internal glow (default pill only)
 
       tier2Row.style.setProperty('--t2-glow-opacity', glowOpacity.toFixed(3));
       tier2Row.style.setProperty('--t2-glow-scale', glowScaleY.toFixed(4));
