@@ -2389,7 +2389,7 @@
       -webkit-clip-path: inset(0 round 9999px);
     }
 
-    /* Tight, natural external Ambilight halo behind pill */
+    /* Soft, tight external Ambilight halo behind pill */
     .t2-pill-aura {
       position: absolute;
       inset: -3px -2px;
@@ -2400,8 +2400,8 @@
       background-color: transparent;
       background-image: radial-gradient(
         ellipse 88% 92% at 50% 50%,
-        rgba(var(--t2-speak-rgb, 184, 236, 255), 0.42) 0%,
-        rgba(var(--t2-speak-rgb, 184, 236, 255), 0.13) 58%,
+        rgba(var(--t2-speak-rgb, 184, 236, 255), 0.40) 0%,
+        rgba(var(--t2-speak-rgb, 184, 236, 255), 0.12) 58%,
         rgba(var(--t2-speak-rgb, 184, 236, 255), 0) 84%
       );
       filter: blur(10px);
@@ -2415,11 +2415,11 @@
       background-size: cover;
       background-position: center;
       background-repeat: no-repeat;
-      filter: blur(10px) saturate(1.18) brightness(1.04);
-      -webkit-filter: blur(10px) saturate(1.18) brightness(1.04);
+      filter: blur(10px) saturate(1.12) brightness(1.05);
+      -webkit-filter: blur(10px) saturate(1.12) brightness(1.05);
     }
 
-    /* Pass 1: Filmic luminance-only highlight core (desaturated BEFORE threshold -> zero neon hue shift or clipping) */
+    /* Pass 1: WebKit-safe pure luminance lift (normal compositing, zero contrast/blend artifacts) */
     .t2-pill-highlights {
       position: absolute;
       left: 0;
@@ -2435,9 +2435,8 @@
       background-size: cover;
       background-position: center;
       background-repeat: no-repeat;
-      filter: var(--t2-hi-filter, saturate(0.18) brightness(0.84) contrast(4.6) blur(3.5px));
-      -webkit-filter: var(--t2-hi-filter, saturate(0.18) brightness(0.84) contrast(4.6) blur(3.5px));
-      mix-blend-mode: screen;
+      filter: brightness(1.26) saturate(1.05);
+      -webkit-filter: brightness(1.26) saturate(1.05);
       transform: translate3d(0, 0, 0) scale3d(1, 1, 1);
       will-change: opacity, transform;
     }
@@ -2447,11 +2446,14 @@
     }
 
     .tier2-row.has-custom-bg.is-light-bg .t2-pill-highlights {
-      filter: var(--t2-hi-filter, saturate(0.18) brightness(0.80) contrast(6.2) blur(3.5px));
-      -webkit-filter: var(--t2-hi-filter, saturate(0.18) brightness(0.80) contrast(6.2) blur(3.5px));
+      background-image:
+        linear-gradient(rgba(255, 255, 255, 0.08), rgba(255, 255, 255, 0.08)),
+        var(--t2-bg-img);
+      filter: brightness(1.18) saturate(1.03);
+      -webkit-filter: brightness(1.18) saturate(1.03);
     }
 
-    /* Pass 2: Soft Pro-Mist halation radiating gently from bright zones */
+    /* Pass 2: Gentle diffused inner glow and airy center radiance (normal compositing) */
     .t2-pill-bloom {
       position: absolute;
       left: 0;
@@ -2463,12 +2465,11 @@
       pointer-events: none;
       opacity: 0;
       background-image: radial-gradient(
-        ellipse 64% 120% at 32% 50%,
-        rgba(var(--t2-speak-rgb, 184, 236, 255), 0.34) 0%,
-        rgba(var(--t2-speak-rgb, 184, 236, 255), 0.11) 48%,
+        ellipse 68% 120% at 36% 50%,
+        rgba(var(--t2-speak-rgb, 184, 236, 255), 0.30) 0%,
+        rgba(var(--t2-speak-rgb, 184, 236, 255), 0.10) 48%,
         rgba(var(--t2-speak-rgb, 184, 236, 255), 0) 78%
       );
-      mix-blend-mode: screen;
       transform: translate3d(0, 0, 0) scale3d(1, 1, 1);
       will-change: opacity, transform;
     }
@@ -2481,19 +2482,42 @@
     }
 
     .tier2-row.has-custom-bg .t2-pill-bloom {
+      background-image: none;
+      filter: none;
+      -webkit-filter: none;
+    }
+
+    .tier2-row.has-custom-bg .t2-pill-bloom::before {
+      content: "";
+      position: absolute;
+      inset: 0;
+      pointer-events: none;
+      opacity: 0.28;
       background-image: var(--t2-bg-img);
       background-size: cover;
       background-position: center;
       background-repeat: no-repeat;
-      filter: var(--t2-bloom-filter, saturate(0.38) brightness(0.83) contrast(4.0) blur(11px));
-      -webkit-filter: var(--t2-bloom-filter, saturate(0.38) brightness(0.83) contrast(4.0) blur(11px));
-      mix-blend-mode: screen;
+      filter: blur(12px) brightness(1.38) saturate(1.10);
+      -webkit-filter: blur(12px) brightness(1.38) saturate(1.10);
     }
 
-    .tier2-row.has-custom-bg.is-light-bg .t2-pill-bloom {
-      filter: var(--t2-bloom-filter, saturate(0.38) brightness(0.79) contrast(5.4) blur(11px));
-      -webkit-filter: var(--t2-bloom-filter, saturate(0.38) brightness(0.79) contrast(5.4) blur(11px));
-      mix-blend-mode: screen;
+    .tier2-row.has-custom-bg.is-light-bg .t2-pill-bloom::before {
+      opacity: 0.24;
+      filter: blur(12px) brightness(1.28) saturate(1.05);
+      -webkit-filter: blur(12px) brightness(1.28) saturate(1.05);
+    }
+
+    .tier2-row.has-custom-bg .t2-pill-bloom::after {
+      content: "";
+      position: absolute;
+      inset: 0;
+      pointer-events: none;
+      background-image: radial-gradient(
+        ellipse 72% 115% at 50% 45%,
+        rgba(255, 255, 255, 0.26) 0%,
+        rgba(255, 255, 255, 0.09) 52%,
+        rgba(255, 255, 255, 0) 82%
+      );
     }
 
     html.t2-collapsed .t2-pill-highlights,
