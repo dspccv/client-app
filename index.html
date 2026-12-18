@@ -2958,6 +2958,15 @@
       transition: width 0.18s linear;
     }
 
+    /* Expanded pill scrub layers: proportional alpha lift whose source-over composite matches .t2-mode-pill.is-active rgba(212, 214, 222, 0.36) */
+    html:not(.t2-collapsed) .tier2-row:not(.is-collapsed) .t2-scrub-buffered {
+      background-color: rgba(212, 214, 222, 0.211);
+    }
+
+    html:not(.t2-collapsed) .tier2-row:not(.is-collapsed) .t2-scrub-fill {
+      background-color: rgba(212, 214, 222, 0.189);
+    }
+
     .t2-scrub-bar.is-scrubbing .t2-scrub-fill {
       transition: none;
     }
@@ -3130,11 +3139,11 @@
     }
 
     html:not(.t2-collapsed) .tier2-row.has-custom-bg.is-light-bg:not(.is-collapsed) .t2-scrub-buffered {
-      background-color: rgba(0, 0, 0, 0.08);
+      background-color: rgba(27, 27, 35, 0.1775);
     }
 
     html:not(.t2-collapsed) .tier2-row.has-custom-bg.is-light-bg:not(.is-collapsed) .t2-scrub-fill {
-      background-color: rgba(0, 0, 0, 0.10);
+      background-color: rgba(27, 27, 35, 0.222);
     }
 
     @media (max-width: 395px) {

@@ -209,6 +209,9 @@
   let chimeUnlocked = false;
   let lastOpenChimedStream = null;
   let micWasOpenForChime = false;
+  let pendingCloseChime = false;
+  let closeChimeFallbackTimer = null;
+  let closeChimeSettleTimer = null;
 
   function encodeSamplesToWavDataUrl(samples, sampleRate) {
     const numFrames = samples.length;
@@ -289,18 +292,18 @@
       chimeSilentUrl = encodeSamplesToWavDataUrl(new Float32Array(240), 8000);
     }
     if (!chimeOpenUrl) {
-      // Soft ascending warm droplet (E5 -> A5, 105 ms): clear "mic ready" cue without harshness
+      // Soft ascending warm droplet (E5 -> A5, 105 ms): A-weighted loudness matched to close chime
       chimeOpenUrl = synthChimeDataUrl([
-        { freq: 659.25, start: 0.000, dur: 0.072, gain: 0.85, h2: 0.15, h3: 0.03, tau: 0.026 },
-        { freq: 880.00, start: 0.034, dur: 0.071, gain: 1.00, h2: 0.16, h3: 0.04, tau: 0.029 }
-      ], 0.105, 0.24);
+        { freq: 659.25, start: 0.000, dur: 0.072, gain: 0.85, h2: 0.14, h3: 0.025, tau: 0.026 },
+        { freq: 880.00, start: 0.034, dur: 0.071, gain: 1.00, h2: 0.14, h3: 0.030, tau: 0.028 }
+      ], 0.105, 0.21);
     }
     if (!chimeCloseUrl) {
-      // Soft descending tuck (G5 -> D5, 95 ms): unmistakably distinct from open cue
+      // Soft descending tuck (G5 -> D5, 105 ms): matched A-weighted RMS and harmonics to open chime
       chimeCloseUrl = synthChimeDataUrl([
-        { freq: 783.99, start: 0.000, dur: 0.060, gain: 0.90, h2: 0.09, h3: 0.015, tau: 0.022 },
-        { freq: 587.33, start: 0.030, dur: 0.065, gain: 0.95, h2: 0.07, h3: 0.010, tau: 0.025 }
-      ], 0.095, 0.20);
+        { freq: 783.99, start: 0.000, dur: 0.068, gain: 0.92, h2: 0.14, h3: 0.025, tau: 0.026 },
+        { freq: 587.33, start: 0.032, dur: 0.073, gain: 1.00, h2: 0.15, h3: 0.030, tau: 0.028 }
+      ], 0.105, 0.22);
     }
     if (!chimeAudio) {
       chimeAudio = new Audio();
@@ -354,10 +357,55 @@
     }
   }
 
-  function playCloseChimeOnce() {
+  function clearPendingCloseChime() {
+    pendingCloseChime = false;
+    if (closeChimeFallbackTimer) {
+      clearTimeout(closeChimeFallbackTimer);
+      closeChimeFallbackTimer = null;
+    }
+    if (closeChimeSettleTimer) {
+      clearTimeout(closeChimeSettleTimer);
+      closeChimeSettleTimer = null;
+    }
+  }
+
+  function flushPendingCloseChime(settleMs = 0) {
+    if (!pendingCloseChime) return;
+    pendingCloseChime = false;
+    if (closeChimeFallbackTimer) {
+      clearTimeout(closeChimeFallbackTimer);
+      closeChimeFallbackTimer = null;
+    }
+    const fire = () => {
+      closeChimeSettleTimer = null;
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+      if (state.micState === 'recording' || state.micStarting) return;
+      if (state.ttsPlayingMsgId && !state.ttsPaused) return;
+      playHandsFreeChime('close');
+    };
+    if (settleMs > 0) {
+      if (closeChimeSettleTimer) clearTimeout(closeChimeSettleTimer);
+      closeChimeSettleTimer = setTimeout(fire, settleMs);
+    } else {
+      fire();
+    }
+  }
+
+  // Defer close chime until stt:audio_restored so CoreAudio mic teardown never ducks or clips playback
+  function playCloseChimeOnce(opts = null) {
     if (!micWasOpenForChime) return;
     micWasOpenForChime = false;
-    playHandsFreeChime('close');
+    if (opts && opts.immediate) {
+      clearPendingCloseChime();
+      playHandsFreeChime('close');
+      return;
+    }
+    clearPendingCloseChime();
+    pendingCloseChime = true;
+    closeChimeFallbackTimer = setTimeout(() => {
+      closeChimeFallbackTimer = null;
+      flushPendingCloseChime(0);
+    }, 360);
   }
 
   /* =========================================================================
@@ -1884,6 +1932,7 @@
     const stream = streamHint || getLiveMicStream();
     let playedOpenChime = false;
     if (stream && stream !== lastOpenChimedStream) {
+      clearPendingCloseChime();
       lastOpenChimedStream = stream;
       micWasOpenForChime = true;
       playedOpenChime = playHandsFreeChime('open');
@@ -1983,7 +2032,7 @@
           playCloseChimeOnce();
           setPhase('idle');
         } else {
-          playCloseChimeOnce();
+          playCloseChimeOnce({ immediate: true });
           setPhase('idle');
         }
       } else {
@@ -2274,17 +2323,23 @@
     if (!state.handsFree) return;
     if (ev && ev.background) {
       micWasOpenForChime = false;
+      clearPendingCloseChime();
       pendingResumeMicOnForeground = true;
       setPhase('idle');
     } else {
-      // Catches external track-ended / stop events; deduplicated via micWasOpenForChime
+      // Arm deferred close chime synchronously before releaseMicStreamAndRestoreAudio settles AVAudioSession
       if (micWasOpenForChime) {
-        setTimeout(() => playCloseChimeOnce(), 0);
+        playCloseChimeOnce();
       }
       if (!ev || !ev.canceled) {
         setPhase('transcribing');
       }
     }
+  });
+
+  bus.on('stt:audio_restored', () => {
+    if (!pendingCloseChime) return;
+    flushPendingCloseChime(24);
   });
 
   bus.on('stt:done', (ev) => {
@@ -2354,6 +2409,7 @@
   });
 
   bus.on('tts:playing', () => {
+    clearPendingCloseChime();
     if (!state.handsFree) return;
     pendingAutoSendTransition = false;
     clearTimeout(postTtsRestartTimer);
@@ -2492,6 +2548,7 @@
     if (!state.handsFree) return;
     if (document.visibilityState === 'hidden') {
       micWasOpenForChime = false;
+      clearPendingCloseChime();
       stopVad(true);
       if (emptySttRestartTimer !== null) {
         clearTimeout(emptySttRestartTimer);

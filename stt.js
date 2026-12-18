@@ -367,12 +367,14 @@
       const keepWarmForAutoTts = shouldKeepAudioWarmForAutoTts();
       // If hardware mic never actually opened (e.g. permission denied) or app is hidden, settle session directly
       if ((!hadStreams && !hadRecorder) || document.visibilityState === 'hidden') {
+        const targetSession = isTtsActivelyPlaying ? 'playback' : (keepWarmForAutoTts ? 'playback' : 'ambient');
         if (!isTtsActivelyPlaying) {
-          setAudioSessionType(keepWarmForAutoTts ? 'playback' : 'ambient');
+          setAudioSessionType(targetSession);
           if (keepWarmForAutoTts && APP.tts && typeof APP.tts.ensureKeepalive === 'function') {
             APP.tts.ensureKeepalive();
           }
         }
+        bus.emit('stt:audio_restored', { sessionType: targetSession });
         return;
       }
 
@@ -386,14 +388,18 @@
           state.micState !== 'recording' &&
           !state.micStarting &&
           activeMicStreams.size === 0 &&
-          !state.mediaStream &&
-          (!state.ttsPlayingMsgId || state.ttsPaused)
+          !state.mediaStream
         ) {
+          const stillTtsPlaying = Boolean(state.ttsPlayingMsgId && !state.ttsPaused);
           const stillWarmForAutoTts = shouldKeepAudioWarmForAutoTts();
-          setAudioSessionType(stillWarmForAutoTts ? 'playback' : 'ambient');
-          if (stillWarmForAutoTts && APP.tts && typeof APP.tts.ensureKeepalive === 'function') {
-            APP.tts.ensureKeepalive();
+          const targetSession = stillTtsPlaying ? 'playback' : (stillWarmForAutoTts ? 'playback' : 'ambient');
+          if (!stillTtsPlaying) {
+            setAudioSessionType(targetSession);
+            if (stillWarmForAutoTts && APP.tts && typeof APP.tts.ensureKeepalive === 'function') {
+              APP.tts.ensureKeepalive();
+            }
           }
+          bus.emit('stt:audio_restored', { sessionType: targetSession });
         }
       }, 200);
     }
@@ -816,7 +822,9 @@
     applyAppMicLock('transcribing');
 
     // Synchronously unlock iOS <audio> inside the Send tap before the first await so Auto-TTS works after STT finishes
+    // Skip in Hands-Free: TTS is already unlocked on mode enter/ring tap, and switching audioSession mid-teardown ducks the close chime
     const shouldPrimeAutoTts = Boolean(
+      !state.handsFree &&
       shouldAutoSend &&
       state.autoTts &&
       APP.tts &&
