@@ -2045,6 +2045,21 @@
     rec.rafId = requestAnimationFrame(tick);
   }
 
+  const T2_GLOW_ATTACK_60 = 0.34;
+  const T2_GLOW_RELEASE_60 = 0.065;
+  const T2_GLOW_FADE_MS = 440;
+
+  const t2GlowState = {
+    rafId: null,
+    lastMs: 0,
+    phaseSec: 0,
+    voiceEnv: 0,
+    speakingClassOn: false,
+    fadeUntilMs: 0,
+    hasSpoken: false,
+    painted: false
+  };
+
   function applyTier2CollapsedState(collapsed) {
     document.documentElement.classList.toggle('t2-collapsed', collapsed);
     if (tier2Row) {
@@ -10205,21 +10220,6 @@
      --t2-bloom-opacity) using an asymmetric envelope follower over 150-3000 Hz
      vocal RMS mixed 80/20 with ambient breathing, plus 3-sine fallback.
      ========================================================================= */
-  const T2_GLOW_ATTACK_60 = 0.34;
-  const T2_GLOW_RELEASE_60 = 0.065;
-  const T2_GLOW_FADE_MS = 440;
-
-  const t2GlowState = {
-    rafId: null,
-    lastMs: 0,
-    phaseSec: 0,
-    voiceEnv: 0,
-    speakingClassOn: false,
-    fadeUntilMs: 0,
-    hasSpoken: false,
-    painted: false
-  };
-
   function setT2GlowSpeakingClass(on) {
     const next = Boolean(on);
     if (t2GlowState.speakingClassOn === next) return;
