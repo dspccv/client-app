@@ -9472,7 +9472,85 @@
     return lut;
   })();
 
-  function buildPeakTonePillBgDataUrl(img) {
+  function blurRgbaGaussian3Pass(pixels, w, h, radius) {
+    const r = Math.max(1, Math.floor(radius));
+    if (w < 2 || h < 2) return;
+    const len = w * h * 4;
+    const tmp = new Uint8ClampedArray(len);
+    const inv = 1 / (r * 2 + 1);
+
+    for (let pass = 0; pass < 3; pass++) {
+      // Horizontal separable pass with edge clamping
+      for (let y = 0; y < h; y++) {
+        const rowOff = y * w * 4;
+        let sr = 0;
+        let sg = 0;
+        let sb = 0;
+        for (let k = -r; k <= r; k++) {
+          const cx = k < 0 ? 0 : (k >= w ? w - 1 : k);
+          const idx = rowOff + cx * 4;
+          sr += pixels[idx];
+          sg += pixels[idx + 1];
+          sb += pixels[idx + 2];
+        }
+        for (let x = 0; x < w; x++) {
+          const outIdx = rowOff + x * 4;
+          tmp[outIdx] = (sr * inv + 0.5) | 0;
+          tmp[outIdx + 1] = (sg * inv + 0.5) | 0;
+          tmp[outIdx + 2] = (sb * inv + 0.5) | 0;
+          tmp[outIdx + 3] = pixels[outIdx + 3];
+
+          const addX = x + r + 1 < w ? x + r + 1 : w - 1;
+          const remX = x - r > 0 ? x - r : 0;
+          const addIdx = rowOff + addX * 4;
+          const remIdx = rowOff + remX * 4;
+          sr += pixels[addIdx] - pixels[remIdx];
+          sg += pixels[addIdx + 1] - pixels[remIdx + 1];
+          sb += pixels[addIdx + 2] - pixels[remIdx + 2];
+        }
+      }
+
+      // Vertical separable pass with edge clamping
+      for (let x = 0; x < w; x++) {
+        const colOff = x * 4;
+        let sr = 0;
+        let sg = 0;
+        let sb = 0;
+        for (let k = -r; k <= r; k++) {
+          const cy = k < 0 ? 0 : (k >= h ? h - 1 : k);
+          const idx = cy * w * 4 + colOff;
+          sr += tmp[idx];
+          sg += tmp[idx + 1];
+          sb += tmp[idx + 2];
+        }
+        for (let y = 0; y < h; y++) {
+          const outIdx = y * w * 4 + colOff;
+          pixels[outIdx] = (sr * inv + 0.5) | 0;
+          pixels[outIdx + 1] = (sg * inv + 0.5) | 0;
+          pixels[outIdx + 2] = (sb * inv + 0.5) | 0;
+          pixels[outIdx + 3] = tmp[outIdx + 3];
+
+          const addY = y + r + 1 < h ? y + r + 1 : h - 1;
+          const remY = y - r > 0 ? y - r : 0;
+          const addIdx = addY * w * 4 + colOff;
+          const remIdx = remY * w * 4 + colOff;
+          sr += tmp[addIdx] - tmp[remIdx];
+          sg += tmp[addIdx + 1] - tmp[remIdx + 1];
+          sb += tmp[addIdx + 2] - tmp[remIdx + 2];
+        }
+      }
+    }
+  }
+
+  function exportCanvasDataUrl(canvas, quality) {
+    try {
+      const webp = canvas.toDataURL('image/webp', quality);
+      if (webp && webp.startsWith('data:image/webp;base64,')) return webp;
+    } catch (_) {}
+    return canvas.toDataURL('image/jpeg', quality);
+  }
+
+  function buildPeakTonePillBgAssets(img) {
     try {
       const nw = img.naturalWidth || img.width || 1;
       const nh = img.naturalHeight || img.height || 1;
@@ -9493,13 +9571,31 @@
         px[i + 2] = lut[px[i + 2]];
       }
       ctx.putImageData(imgData, 0, 0);
+      const peakDataUrl = exportCanvasDataUrl(canvas, 0.90);
+
+      // Build matching LUT-mapped blurred copy for the upper inner blur layer (zero WebKit filter clip issues)
+      let peakBlurDataUrl = '';
       try {
-        const webp = canvas.toDataURL('image/webp', 0.90);
-        if (webp && webp.startsWith('data:image/webp;base64,')) return webp;
+        const blurScale = Math.min(1, 360 / tw, 180 / th);
+        const bw = Math.max(2, Math.round(tw * blurScale));
+        const bh = Math.max(2, Math.round(th * blurScale));
+        const blurCanvas = document.createElement('canvas');
+        blurCanvas.width = bw;
+        blurCanvas.height = bh;
+        const blurCtx = blurCanvas.getContext('2d', { willReadFrequently: true });
+        blurCtx.drawImage(canvas, 0, 0, bw, bh);
+        const blurData = blurCtx.getImageData(0, 0, bw, bh);
+        const pillW = (tier2Row && tier2Row.clientWidth > 120) ? tier2Row.clientWidth : 358;
+        const cssPxPerBlurPx = Math.max(pillW / bw, 82 / bh);
+        const blurRadius = Math.max(2, Math.min(18, Math.round(7.5 / cssPxPerBlurPx - 0.5)));
+        blurRgbaGaussian3Pass(blurData.data, bw, bh, blurRadius);
+        blurCtx.putImageData(blurData, 0, 0);
+        peakBlurDataUrl = exportCanvasDataUrl(blurCanvas, 0.88);
       } catch (_) {}
-      return canvas.toDataURL('image/jpeg', 0.90);
+
+      return { peakDataUrl, peakBlurDataUrl };
     } catch (_) {
-      return '';
+      return { peakDataUrl: '', peakBlurDataUrl: '' };
     }
   }
 
@@ -9546,7 +9642,7 @@
   }
 
   function analyzePillBgProfile(dataUrl) {
-    if (!dataUrl) return Promise.resolve({ isLight: false, hiFilter: '', bloomFilter: '' });
+    if (!dataUrl) return Promise.resolve({ isLight: false, hiFilter: '', bloomFilter: '', peakDataUrl: '', peakBlurDataUrl: '' });
     if (pillBgLightnessCache.has(dataUrl)) {
       return Promise.resolve(pillBgLightnessCache.get(dataUrl));
     }
@@ -9605,12 +9701,13 @@
           const avgOkL = count > 0 ? (sumL / count) : 0;
           const isLight = avgOkL > 0.54;
           const filters = buildAdaptivePillBloomFilters(srgbLums) || { hiFilter: '', bloomFilter: '' };
-          const peakDataUrl = buildPeakTonePillBgDataUrl(img);
+          const peakAssets = buildPeakTonePillBgAssets(img);
           const profile = {
             isLight,
             hiFilter: filters.hiFilter,
             bloomFilter: filters.bloomFilter,
-            peakDataUrl
+            peakDataUrl: peakAssets.peakDataUrl,
+            peakBlurDataUrl: peakAssets.peakBlurDataUrl
           };
           if (pillBgLightnessCache.size >= 24) {
             const firstKey = pillBgLightnessCache.keys().next().value;
@@ -9619,10 +9716,10 @@
           pillBgLightnessCache.set(dataUrl, profile);
           resolve(profile);
         } catch (_) {
-          resolve({ isLight: false, hiFilter: '', bloomFilter: '' });
+          resolve({ isLight: false, hiFilter: '', bloomFilter: '', peakDataUrl: '', peakBlurDataUrl: '' });
         }
       };
-      img.onerror = () => resolve({ isLight: false, hiFilter: '', bloomFilter: '' });
+      img.onerror = () => resolve({ isLight: false, hiFilter: '', bloomFilter: '', peakDataUrl: '', peakBlurDataUrl: '' });
       img.src = dataUrl;
     });
   }
@@ -9633,7 +9730,7 @@
 
   function applyPillBgProfileToDom(profile) {
     if (!tier2Row) return;
-    const prof = profile || { isLight: false, hiFilter: '', bloomFilter: '', peakDataUrl: '' };
+    const prof = profile || { isLight: false, hiFilter: '', bloomFilter: '', peakDataUrl: '', peakBlurDataUrl: '' };
     tier2Row.classList.toggle('is-light-bg', Boolean(prof.isLight));
     if (prof.hiFilter) {
       tier2Row.style.setProperty('--t2-hi-filter', prof.hiFilter);
@@ -9649,6 +9746,11 @@
       tier2Row.style.setProperty('--t2-bg-peak-img', `url("${prof.peakDataUrl.replace(/"/g, '\\"')}")`);
     } else {
       tier2Row.style.removeProperty('--t2-bg-peak-img');
+    }
+    if (prof.peakBlurDataUrl) {
+      tier2Row.style.setProperty('--t2-bg-peak-blur-img', `url("${prof.peakBlurDataUrl.replace(/"/g, '\\"')}")`);
+    } else {
+      tier2Row.style.removeProperty('--t2-bg-peak-blur-img');
     }
   }
 
