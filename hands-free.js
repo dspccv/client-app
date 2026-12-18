@@ -33,6 +33,12 @@
   const VAD_RESUME_MIN_DB = -55.5;
   const VAD_VOICE_RATIO_MIN = 0.18;
   const VAD_CONT_RATIO_MIN = 0.12;
+  const VAD_HARMONIC_MIN = 0.44;
+  const VAD_HARMONIC_STRONG = 0.56;
+  const VAD_SFM_MAX = 0.40;
+  const VAD_SFM_STRONG_MAX = 0.32;
+  const VAD_IMPULSE_CREST_DB = 13.0;
+  const VAD_MIN_VOICED_FOR_COUNTDOWN_MS = 120;
   const WAVE_BAR_COUNT = 28;
 
   // C^2-continuous runner spinner physics (zero midpoint/wrap hitch)
@@ -71,6 +77,11 @@
   let vadAnalyser = null;
   let vadFloatBuf = null;
   let vadByteBuf = null;
+  let vadFreqFloatBuf = null;
+  let vadDecBuf = null;
+  let vadDecCumSq = null;
+  let vadDecFactor = 4;
+  let vadSampleRate = 48000;
   let vadIntervalId = null;
   let vadStartedAt = 0;
   let vadIsPostTts = false;
@@ -88,6 +99,7 @@
   let vadHasDetectedSpeech = false;
   let vadHasAnyAudioEnergy = false;
   let vadVoiceAccumMs = 0;
+  let vadVoicedHarmonicMs = 0;
   let vadAnyEnergyAccumMs = 0;
   let vadSilenceAccumMs = 0;
   let vadResumeAccumMs = 0;
@@ -1264,6 +1276,10 @@
     }
     vadFloatBuf = null;
     vadByteBuf = null;
+    vadFreqFloatBuf = null;
+    vadDecBuf = null;
+    vadDecCumSq = null;
+    vadVoicedHarmonicMs = 0;
     resetWaveHistory();
   }
 
@@ -1299,9 +1315,9 @@
     });
   }
 
-  function computeVoiceBandMetrics(samples, len, filterCoeffs) {
+  function computeVoiceBandMetrics(samples, len, filterCoeffs, sampleRate) {
     if (!samples || len < 96 || !filterCoeffs) {
-      return { rms: 0, peak: 0, hpPeak: 0, voiceRatio: 0, crestDb: 99 };
+      return { rms: 0, peak: 0, hpPeak: 0, voiceRatio: 0, crestDb: 99, harmonicity: 0 };
     }
     let mean = 0;
     for (let i = 0; i < len; i++) mean += samples[i];
@@ -1315,6 +1331,14 @@
     let peakVoice = 0;
     let peakHp = 0;
     const warmup = 48;
+
+    const decFactor = vadDecFactor || 4;
+    const invDec = 1 / decFactor;
+    const decBuf = vadDecBuf;
+    const maxDec = decBuf ? decBuf.length : 0;
+    let decAcc = 0;
+    let decCnt = 0;
+    let nDec = 0;
 
     for (let i = 0; i < len; i++) {
       const x0 = samples[i] - mean;
@@ -1335,13 +1359,91 @@
         const ah = Math.abs(yHp);
         if (av > peakVoice) peakVoice = av;
         if (ah > peakHp) peakHp = ah;
+
+        if (decBuf && nDec < maxDec) {
+          decAcc += yV;
+          decCnt += 1;
+          if (decCnt === decFactor) {
+            decBuf[nDec++] = decAcc * invDec;
+            decAcc = 0;
+            decCnt = 0;
+          }
+        }
       }
     }
     const count = len - warmup;
     const rms = Math.sqrt(sumVoice / count);
     const voiceRatio = sumHp > 1e-12 ? Math.min(1, sumVoice / sumHp) : 0;
     const crestDb = rms > 1e-6 ? (20 * Math.log10(Math.max(peakVoice, 1e-6)) - 20 * Math.log10(rms)) : 99;
-    return { rms, peak: peakVoice, hpPeak: peakHp, voiceRatio, crestDb };
+
+    // Amplitude-independent pitch periodicity (normalized autocorrelation across 75-380 Hz)
+    let harmonicity = 0;
+    if (rms > 1e-5 && decBuf && vadDecCumSq && nDec >= 48) {
+      let decMean = 0;
+      for (let i = 0; i < nDec; i++) decMean += decBuf[i];
+      decMean /= nDec;
+      vadDecCumSq[0] = 0;
+      for (let i = 0; i < nDec; i++) {
+        const v = decBuf[i] - decMean;
+        decBuf[i] = v;
+        vadDecCumSq[i + 1] = vadDecCumSq[i] + v * v;
+      }
+
+      const effSr = Math.max(4000, (Number(sampleRate) || 48000) / decFactor);
+      const minLag = Math.max(4, Math.floor(effSr / 380));
+      const maxLag = Math.min(Math.floor(nDec * 0.62), Math.ceil(effSr / 75));
+      const totalSq = vadDecCumSq[nDec];
+      if (totalSq > 1e-12 && maxLag > minLag) {
+        for (let lag = minLag; lag <= maxLag; lag++) {
+          const m = nDec - lag;
+          const e1 = vadDecCumSq[m];
+          const e2 = totalSq - vadDecCumSq[lag];
+          const denom = Math.sqrt(e1 * e2);
+          if (denom > 1e-12) {
+            let dot = 0;
+            for (let i = 0; i < m; i++) {
+              dot += decBuf[i] * decBuf[i + lag];
+            }
+            const corr = dot / denom;
+            if (corr > harmonicity) harmonicity = corr;
+          }
+        }
+      }
+    }
+
+    return { rms, peak: peakVoice, hpPeak: peakHp, voiceRatio, crestDb, harmonicity };
+  }
+
+  function computeSpectralFlatness(analyser, freqBuf, sampleRate, fftSize) {
+    if (!analyser || !freqBuf || typeof analyser.getFloatFrequencyData !== 'function') {
+      return 0.35;
+    }
+    analyser.getFloatFrequencyData(freqBuf);
+    const binCount = freqBuf.length;
+    if (binCount < 16) return 0.35;
+    const sr = Math.max(8000, Number(sampleRate) || 48000);
+    const df = sr / Math.max(256, Number(fftSize) || 1024);
+    const b0 = Math.max(1, Math.floor(250 / df));
+    const b1 = Math.min(binCount - 1, Math.ceil(3200 / df));
+    if (b1 <= b0) return 0.35;
+
+    let sumDb = 0;
+    let sumPow = 0;
+    let maxDb = -120;
+    const n = b1 - b0 + 1;
+    for (let i = b0; i <= b1; i++) {
+      let dbVal = freqBuf[i];
+      if (!Number.isFinite(dbVal) || dbVal < -120) dbVal = -120;
+      else if (dbVal > 0) dbVal = 0;
+      if (dbVal > maxDb) maxDb = dbVal;
+      sumDb += dbVal;
+      sumPow += Math.pow(10, dbVal * 0.1);
+    }
+    if (maxDb <= -119 || sumPow <= 1e-18) return 0.35;
+    const meanDb = sumDb / n;
+    const meanPow = sumPow / n;
+    const sfm = Math.pow(10, meanDb * 0.1) / Math.max(meanPow, 1e-18);
+    return Math.max(0, Math.min(1, sfm));
   }
 
   function makeButterworthHpCoeffs(cutoffHz, sampleRate) {
@@ -1400,12 +1502,18 @@
       vadAnalyser.fftSize = 1024;
       vadAnalyser.smoothingTimeConstant = 0.14;
       vadSource.connect(vadAnalyser);
+      vadSampleRate = Math.max(8000, Number(vadCtx.sampleRate) || 48000);
+      vadDecFactor = vadSampleRate >= 36000 ? 4 : (vadSampleRate >= 12000 ? 2 : 1);
       vadFloatBuf = new Float32Array(vadAnalyser.fftSize);
       vadByteBuf = new Uint8Array(vadAnalyser.fftSize);
+      vadFreqFloatBuf = new Float32Array(vadAnalyser.frequencyBinCount);
+      const maxDecLen = Math.ceil(vadAnalyser.fftSize / vadDecFactor) + 2;
+      vadDecBuf = new Float32Array(maxDecLen);
+      vadDecCumSq = new Float32Array(maxDecLen + 1);
       if (vadCtx.state !== 'running' && typeof vadCtx.resume === 'function') {
         vadCtx.resume().catch(() => {});
       }
-      return makeVoiceBandCoeffs(vadCtx.sampleRate || 48000);
+      return makeVoiceBandCoeffs(vadSampleRate);
     };
 
     try {
@@ -1446,6 +1554,7 @@
     vadHasDetectedSpeech = false;
     vadHasAnyAudioEnergy = false;
     vadVoiceAccumMs = 0;
+    vadVoicedHarmonicMs = 0;
     vadAnyEnergyAccumMs = 0;
     vadSilenceAccumMs = 0;
     vadResumeAccumMs = 0;
@@ -1500,7 +1609,7 @@
       }
       if (len === 0) return;
 
-      const { rms, hpPeak, voiceRatio } = computeVoiceBandMetrics(vadFloatBuf, len, filterCoeffs);
+      const { rms, hpPeak, voiceRatio, crestDb, harmonicity } = computeVoiceBandMetrics(vadFloatBuf, len, filterCoeffs, vadSampleRate);
       // Ignore hardware dropout / muted CoreAudio ramp-in buffers (< -86 dBFS broadband peak)
       if (hpPeak < 5e-5) {
         vadVisDb = vadVisDb * 0.72 + (-78) * 0.28;
@@ -1577,9 +1686,22 @@
       const isContinueFrame = db >= cutoffDb && isContSpectral;
       const isResumeFrame = db >= cutoffDb && isVoicedSpectral;
 
+      // Amplitude-independent voicing gate: separates periodic speech vowels from aperiodic coughs/knocks
+      const spectralFlatness = (db >= cutoffDb - 4 && isContSpectral)
+        ? computeSpectralFlatness(vadAnalyser, vadFreqFloatBuf, vadSampleRate, vadAnalyser.fftSize)
+        : 1.0;
+      const isStrongHarmonic =
+        harmonicity >= VAD_HARMONIC_STRONG &&
+        spectralFlatness <= VAD_SFM_STRONG_MAX;
+      const isVoicedHarmonic =
+        (harmonicity >= VAD_HARMONIC_MIN && spectralFlatness <= VAD_SFM_MAX) ||
+        (harmonicity >= 0.60 && spectralFlatness <= 0.48);
+      const isImpulseBurst = crestDb >= VAD_IMPULSE_CREST_DB && !isStrongHarmonic;
+      const isCleanVoicedFrame = isVoicedHarmonic && !isImpulseBurst;
+
       const frameCrossedCutoff = phase === 'countdown'
-        ? isResumeFrame
-        : (vadHasDetectedSpeech ? isContinueFrame : isSpeechStartFrame);
+        ? (isResumeFrame && isCleanVoicedFrame)
+        : (vadHasDetectedSpeech ? isContinueFrame : (isSpeechStartFrame && isCleanVoicedFrame));
       vadLiveVoiceActive = frameCrossedCutoff;
       pushWaveSample(vadVisDb, frameCrossedCutoff);
 
@@ -1606,15 +1728,19 @@
         vadAnyEnergyAccumMs = Math.max(0, vadAnyEnergyAccumMs - VAD_POLL_MS * 0.5);
       }
 
-      const strongBoost = snrDb >= 13.0 ? 1.35 : 1.0;
+      // Only boost confirmation speed for genuine harmonic speech, never for impulsive cough/knock bursts
+      const strongBoost = (snrDb >= 13.0 && isStrongHarmonic && !isImpulseBurst) ? 1.35 : 1.0;
 
       if (phase === 'listening') {
         if (!vadHasDetectedSpeech) {
-          if (!vadIsPostTts && isVoicedSpectral && db >= VAD_SPEECH_MIN_DB) {
+          if (!vadIsPostTts && isVoicedSpectral && isCleanVoicedFrame && db >= VAD_SPEECH_MIN_DB) {
             if (db > vadPreSpeechPeakDb) vadPreSpeechPeakDb = db;
             vadPreSpeechHighMs += VAD_POLL_MS;
+          } else {
+            vadPreSpeechHighMs = Math.max(0, vadPreSpeechHighMs - VAD_POLL_MS * 0.75);
+            if (vadPreSpeechHighMs <= 0) vadPreSpeechPeakDb = -120;
           }
-          // Retroactive catch ONLY on user-initiated mic start with voiced spectral content
+          // Retroactive catch ONLY on user-initiated mic start with sustained voiced harmonic content
           const retroSpeechDrop =
             !vadIsPostTts &&
             !isContinueFrame &&
@@ -1623,7 +1749,11 @@
             (vadPreSpeechPeakDb - vadNoiseFloorDb) >= 9.5;
 
           if (isSpeechStartFrame) {
-            vadVoiceAccumMs += VAD_POLL_MS * strongBoost;
+            const frameWeight = isCleanVoicedFrame ? strongBoost : (isImpulseBurst ? 0.20 : 0.35);
+            vadVoiceAccumMs += VAD_POLL_MS * frameWeight;
+            if (isCleanVoicedFrame) {
+              vadVoicedHarmonicMs += isStrongHarmonic ? VAD_POLL_MS : Math.round(VAD_POLL_MS * 0.8);
+            }
             if (vadVoiceAccumMs >= VAD_SPEECH_CONFIRM_MS) {
               vadHasDetectedSpeech = true;
               vadSilenceAccumMs = 0;
@@ -1631,27 +1761,44 @@
             }
           } else if (retroSpeechDrop) {
             vadHasDetectedSpeech = true;
+            vadVoicedHarmonicMs = Math.max(vadVoicedHarmonicMs, vadPreSpeechHighMs);
             vadSilenceAccumMs = VAD_POLL_MS;
             resetIdleTimer();
           } else {
             vadVoiceAccumMs = Math.max(0, vadVoiceAccumMs - VAD_POLL_MS * 0.55);
+            vadVoicedHarmonicMs = Math.max(0, vadVoicedHarmonicMs - VAD_POLL_MS * 0.45);
           }
         } else {
           if (isContinueFrame) {
             vadSilenceAccumMs = 0;
+            if (isCleanVoicedFrame) {
+              vadVoicedHarmonicMs = Math.min(2000, vadVoicedHarmonicMs + (isStrongHarmonic ? VAD_POLL_MS : Math.round(VAD_POLL_MS * 0.8)));
+            }
             resetIdleTimer();
           } else {
             vadSilenceAccumMs += VAD_POLL_MS;
             if (vadSilenceAccumMs >= VAD_SILENCE_BEFORE_COUNTDOWN_MS) {
-              startAutoSendCountdown();
+              if (vadVoicedHarmonicMs >= VAD_MIN_VOICED_FOR_COUNTDOWN_MS) {
+                startAutoSendCountdown();
+              } else {
+                // Reject aperiodic cough / impulse burst without leaving Listening
+                vadHasDetectedSpeech = false;
+                vadVoiceAccumMs = 0;
+                vadVoicedHarmonicMs = 0;
+                vadSilenceAccumMs = 0;
+                vadPreSpeechHighMs = 0;
+                vadPreSpeechPeakDb = -120;
+              }
             }
           }
         }
       } else if (phase === 'countdown') {
         if (isResumeFrame) {
-          vadResumeAccumMs += VAD_POLL_MS * strongBoost;
+          const resumeWeight = isCleanVoicedFrame ? strongBoost : (isImpulseBurst ? 0.15 : 0.25);
+          vadResumeAccumMs += VAD_POLL_MS * resumeWeight;
           if (vadResumeAccumMs >= VAD_RESUME_SPEECH_MS) {
             vadHasDetectedSpeech = true;
+            vadVoicedHarmonicMs = Math.max(vadVoicedHarmonicMs, VAD_MIN_VOICED_FOR_COUNTDOWN_MS);
             vadSilenceAccumMs = 0;
             vadResumeAccumMs = 0;
             stopCountdownVisuals();
