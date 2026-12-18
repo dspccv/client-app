@@ -10,7 +10,7 @@
     pruneUsageLog24h, normalizeResetTimestampMs,
     normalizeAiHistoryAccess, clampAutoBackupIntervalMin, clampAutoBackupMaxFiles,
     normalizePinMode, getPinDigitLength, normalizePinHash, isPinLockActive, syncPinLockCacheFlag,
-    clampHandsFreePauseSec, normalizeHandsFreeButton, normalizePillBgTune,
+    clampHandsFreePauseSec, normalizeHandsFreeButton,
     normalizeUserProfile, normalizePersona, getPersonaAiHistoryAccess, ensureUniquePersonaNames, clampDspBipolar20, clampDspCompressorPercent, normalizeVoicePreset,
     ensureVoicePresetsNormalized, findVoicePresetEntry, resolveVoicePresetKey,
     createNewChatObject, sortChatsPinnedFirst, setAudioSessionType, showToast
@@ -99,7 +99,6 @@
       if (typeof s.flexEnabled === 'boolean') state.flexEnabled = s.flexEnabled;
       if (typeof s.thinking === 'string') state.thinking = s.thinking;
       if (typeof s.autoTts === 'boolean') state.autoTts = s.autoTts;
-      state.pillBgTune = normalizePillBgTune(s.pillBgTune);
       state.aiHistoryAccess = normalizeAiHistoryAccess(s.aiHistoryAccess);
 
       if (typeof s.autoBackupEnabled === 'boolean') state.autoBackupEnabled = s.autoBackupEnabled;

@@ -1059,53 +1059,6 @@
     return 'Single tap';
   }
 
-  const PILL_BG_ANIM_MODES = [
-    { id: 'voice', label: 'Voice-reactive' },
-    { id: 'breath', label: 'Breath' }
-  ];
-
-  const PILL_BG_TUNE_DEFAULTS = {
-    highlights: 0,
-    saturation: 0,
-    midShadows: 0,
-    deepShadows: 0,
-    blurFeather: 35,
-    blurRadius: 25,
-    blurOpacity: 44,
-    animMode: 'voice'
-  };
-
-  function clampPillBgTone(v) {
-    const n = Number(v);
-    if (!Number.isFinite(n)) return 0;
-    return Math.max(-100, Math.min(100, Math.round(n)));
-  }
-
-  function clampPillBgBlur(v, fallback = 0) {
-    if (v === undefined || v === null || v === '') return fallback;
-    const n = Number(v);
-    if (!Number.isFinite(n)) return fallback;
-    return Math.max(0, Math.min(100, Math.round(n)));
-  }
-
-  function normalizePillBgAnimMode(v) {
-    return String(v || '').trim().toLowerCase() === 'breath' ? 'breath' : 'voice';
-  }
-
-  function normalizePillBgTune(raw) {
-    const s = raw && typeof raw === 'object' ? raw : {};
-    return {
-      highlights: clampPillBgTone(s.highlights),
-      saturation: clampPillBgTone(s.saturation),
-      midShadows: clampPillBgTone(s.midShadows),
-      deepShadows: clampPillBgTone(s.deepShadows),
-      blurFeather: clampPillBgBlur(s.blurFeather, PILL_BG_TUNE_DEFAULTS.blurFeather),
-      blurRadius: clampPillBgBlur(s.blurRadius, PILL_BG_TUNE_DEFAULTS.blurRadius),
-      blurOpacity: clampPillBgBlur(s.blurOpacity, PILL_BG_TUNE_DEFAULTS.blurOpacity),
-      animMode: normalizePillBgAnimMode(s.animMode)
-    };
-  }
-
   const PERSONA_MODES = [
     { id: 'roleplay', label: 'Roleplay' },
     { id: 'workspace', label: 'Workspace' }
@@ -1391,7 +1344,6 @@
       cardMeta: normalizeCardMeta(src.cardMeta),
       avatar: normalizePersonaVisual(src.avatar),
       pillBg: normalizePersonaVisual(src.pillBg),
-      animatedBg: src.animatedBg !== undefined ? Boolean(src.animatedBg) : true,
       hfRingColor: normalizeHexColor(src.hfRingColor)
     };
   }
@@ -1592,10 +1544,6 @@
     const dBg = normalizePersonaVisual(draft.pillBg);
     const sBg = normalizePersonaVisual(saved.pillBg);
     if ((dBg ? dBg.dataUrl : '') !== (sBg ? sBg.dataUrl : '') || (dBg ? dBg.name : '') !== (sBg ? sBg.name : '')) {
-      return true;
-    }
-
-    if (Boolean(draft.animatedBg !== false) !== Boolean(saved.animatedBg !== false)) {
       return true;
     }
 
@@ -2566,7 +2514,6 @@
     morphId: 'off',
 
     autoTts: false,
-    pillBgTune: normalizePillBgTune(null),
     aiHistoryAccess: 'read_write',
     activeBottomPanel: null,
 
@@ -2748,8 +2695,7 @@
         : 0,
       pinMode: normalizePinMode(state.pinMode),
       pinHash: normalizePinHash(state.pinHash),
-      globalHistoryAccess: state.globalHistoryAccess !== false,
-      pillBgTune: normalizePillBgTune(state.pillBgTune)
+      globalHistoryAccess: state.globalHistoryAccess !== false
     };
   }
 
@@ -5669,7 +5615,6 @@
     BACKUP_MIN_MAX_FILES, BACKUP_MAX_MAX_FILES, BACKUP_DEFAULT_MAX_FILES,
     PIN_LOCK_STORAGE_KEY, PIN_LOCK_MODES,
     HANDS_FREE_PAUSE_MIN_SEC, HANDS_FREE_PAUSE_MAX_SEC, HANDS_FREE_PAUSE_DEFAULT_SEC, HANDS_FREE_DEFAULT_RING_COLOR, HANDS_FREE_BUTTON_OPTIONS,
-    PILL_BG_ANIM_MODES, PILL_BG_TUNE_DEFAULTS,
     PERSONA_MODES, TTS_SPEECH_MODES, LORE_DEFAULTS, LORE_KV_PREFIX,
     ALL_THINKING_LEVELS, CUSTOM_API_PROVIDERS, CUSTOM_API_PROVIDER_META, FALLBACK_GEMINI_MODELS, AI_HISTORY_ACCESS_OPTIONS, AI_PERSONA_ACCESS_OPTIONS,
     TTS_MODELS, TTS_PROFILES, ELEVEN_BYOK_MODEL_ID, TTS_SAMPLING_DEFAULTS, DSP_PRESETS,
@@ -5700,7 +5645,6 @@
     normalizeTtsSeed, normalizeAiHistoryAccess, normalizeAiPersonaAccess, clampAutoBackupIntervalMin, clampAutoBackupMaxFiles,
     normalizePinMode, getPinDigitLength, normalizePinHash, hashPinCode, sha256BytesHex, isPinLockActive, syncPinLockCacheFlag,
     clampHandsFreePauseSec, normalizeHandsFreeButton, getHandsFreeButtonLabel,
-    clampPillBgTone, clampPillBgBlur, normalizePillBgAnimMode, normalizePillBgTune,
     generatePersonaId, normalizePersonaMode, normalizeTtsSpeechMode, getActiveSpeechMode, clampLoreTokenBudget, clampLoreStickyTurns,
     normalizeUserProfile, getEffectiveUserProfile, normalizeAlternateGreetings, normalizeCardMeta, getPersonaLoreKey,
     normalizeCustomApiProvider, detectCustomApiProvider, normalizeLockReasoning, normalizeSelfHostUrl, getPersonaLockedModelId, getPersonaEndpointConfig, normalizeHexColor, normalizePersonaVisual, normalizePersona, isPersonaDraftDirty,

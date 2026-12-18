@@ -18,7 +18,7 @@
 
   const HF_IDLE_TIMEOUT_MS = 10 * 60 * 1000; // 10 minutes of silence -> Tap to start
   const VAD_POLL_MS = 40;
-  const VAD_CHIME_GUARD_MS = 210;
+  const VAD_CHIME_GUARD_MS = 245;
   const VAD_CAL_NORMAL_MS = 140;
   const VAD_CAL_POST_TTS_MS = 180;
   const POST_TTS_RESTART_DELAY_MS = 380;
@@ -287,16 +287,23 @@
     return encodeSamplesToWavDataUrl(buf, sr);
   }
 
+  function isIosPlayAndRecordDevice() {
+    if (typeof navigator === 'undefined') return false;
+    const ua = navigator.userAgent || '';
+    return /iP(?:hone|ad|od)/i.test(ua) || (navigator.platform === 'MacIntel' && Number(navigator.maxTouchPoints) > 1);
+  }
+
   function ensureChimeAssets() {
     if (!chimeSilentUrl) {
       chimeSilentUrl = encodeSamplesToWavDataUrl(new Float32Array(240), 8000);
     }
     if (!chimeOpenUrl) {
-      // Soft ascending warm droplet (E5 -> A5, 105 ms): A-weighted loudness matched to close chime
+      // Soft ascending warm droplet (E5 -> A5) with 32 ms route-switch pad and iOS PlayAndRecord gain compensation
+      const openPeak = isIosPlayAndRecordDevice() ? 0.50 : 0.23;
       chimeOpenUrl = synthChimeDataUrl([
-        { freq: 659.25, start: 0.000, dur: 0.072, gain: 0.85, h2: 0.14, h3: 0.025, tau: 0.026 },
-        { freq: 880.00, start: 0.034, dur: 0.071, gain: 1.00, h2: 0.14, h3: 0.030, tau: 0.028 }
-      ], 0.105, 0.21);
+        { freq: 659.25, start: 0.032, dur: 0.072, gain: 0.94, h2: 0.14, h3: 0.025, tau: 0.026 },
+        { freq: 880.00, start: 0.066, dur: 0.071, gain: 1.00, h2: 0.14, h3: 0.030, tau: 0.028 }
+      ], 0.138, openPeak);
     }
     if (!chimeCloseUrl) {
       // Soft descending tuck (G5 -> D5, 105 ms): matched A-weighted RMS and harmonics to open chime
