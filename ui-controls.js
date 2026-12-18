@@ -9449,8 +9449,33 @@
     return 0.2104542553 * l + 0.7936177850 * m - 0.0040720468 * s;
   }
 
-  function detectPillBgIsLight(dataUrl) {
-    if (!dataUrl) return Promise.resolve(false);
+  function buildAdaptivePillBloomFilters(lums) {
+    if (!lums || lums.length < 4) return null;
+    lums.sort((a, b) => a - b);
+    const pct = (p) => lums[Math.min(lums.length - 1, Math.max(0, Math.floor((lums.length - 1) * p)))];
+    const yLow = Math.max(0.08, pct(0.60));
+    const yHigh = Math.max(yLow + 0.10, pct(0.97));
+    const yMid = 0.5 * (yLow + yHigh);
+    const cMax = 6.5;
+    let b = 0.5 / Math.max(0.12, yMid);
+    let c = 1.0 / (b * Math.max(0.10, yHigh - yLow));
+    if (c > cMax) {
+      c = cMax;
+      // Anchor black floor at p60 so shadows & midtones map cleanly to 0 (no milky washout)
+      b = (0.5 - 0.5 / c) / yLow;
+    }
+    b = Math.max(0.45, Math.min(2.2, b));
+    c = Math.max(1.8, Math.min(cMax, c));
+    const b2 = Math.max(0.44, Math.min(2.2, b * 0.99));
+    const c2 = Math.max(1.6, Math.min(cMax, c * 0.88));
+    return {
+      hiFilter: `saturate(0.18) brightness(${b.toFixed(3)}) contrast(${c.toFixed(2)}) blur(3.5px)`,
+      bloomFilter: `saturate(0.38) brightness(${b2.toFixed(3)}) contrast(${c2.toFixed(2)}) blur(11px)`
+    };
+  }
+
+  function analyzePillBgProfile(dataUrl) {
+    if (!dataUrl) return Promise.resolve({ isLight: false, hiFilter: '', bloomFilter: '' });
     if (pillBgLightnessCache.has(dataUrl)) {
       return Promise.resolve(pillBgLightnessCache.get(dataUrl));
     }
@@ -9494,28 +9519,59 @@
           const yEnd = ch - 2;
           let sumL = 0;
           let count = 0;
+          const srgbLums = [];
           for (let y = yStart; y < yEnd; y++) {
             for (let x = xStart; x < xEnd; x++) {
               const idx = (y * cw + x) * 4;
-              sumL += rgbToOkLabL(data[idx], data[idx + 1], data[idx + 2]);
+              const r = data[idx];
+              const g = data[idx + 1];
+              const bCh = data[idx + 2];
+              sumL += rgbToOkLabL(r, g, bCh);
+              srgbLums.push((0.213 * r + 0.715 * g + 0.072 * bCh) / 255);
               count += 1;
             }
           }
           const avgOkL = count > 0 ? (sumL / count) : 0;
           const isLight = avgOkL > 0.54;
+          const filters = buildAdaptivePillBloomFilters(srgbLums) || { hiFilter: '', bloomFilter: '' };
+          const profile = {
+            isLight,
+            hiFilter: filters.hiFilter,
+            bloomFilter: filters.bloomFilter
+          };
           if (pillBgLightnessCache.size >= 24) {
             const firstKey = pillBgLightnessCache.keys().next().value;
             if (firstKey !== undefined) pillBgLightnessCache.delete(firstKey);
           }
-          pillBgLightnessCache.set(dataUrl, isLight);
-          resolve(isLight);
+          pillBgLightnessCache.set(dataUrl, profile);
+          resolve(profile);
         } catch (_) {
-          resolve(false);
+          resolve({ isLight: false, hiFilter: '', bloomFilter: '' });
         }
       };
-      img.onerror = () => resolve(false);
+      img.onerror = () => resolve({ isLight: false, hiFilter: '', bloomFilter: '' });
       img.src = dataUrl;
     });
+  }
+
+  function detectPillBgIsLight(dataUrl) {
+    return analyzePillBgProfile(dataUrl).then((p) => Boolean(p && p.isLight));
+  }
+
+  function applyPillBgProfileToDom(profile) {
+    if (!tier2Row) return;
+    const prof = profile || { isLight: false, hiFilter: '', bloomFilter: '' };
+    tier2Row.classList.toggle('is-light-bg', Boolean(prof.isLight));
+    if (prof.hiFilter) {
+      tier2Row.style.setProperty('--t2-hi-filter', prof.hiFilter);
+    } else {
+      tier2Row.style.removeProperty('--t2-hi-filter');
+    }
+    if (prof.bloomFilter) {
+      tier2Row.style.setProperty('--t2-bloom-filter', prof.bloomFilter);
+    } else {
+      tier2Row.style.removeProperty('--t2-bloom-filter');
+    }
   }
 
   function applyTier2BgContrast(dataUrl) {
@@ -9523,16 +9579,16 @@
     pillBgLightnessReqId += 1;
     const reqId = pillBgLightnessReqId;
     if (!dataUrl) {
-      tier2Row.classList.remove('is-light-bg');
+      applyPillBgProfileToDom(null);
       return;
     }
     if (pillBgLightnessCache.has(dataUrl)) {
-      tier2Row.classList.toggle('is-light-bg', Boolean(pillBgLightnessCache.get(dataUrl)));
+      applyPillBgProfileToDom(pillBgLightnessCache.get(dataUrl));
       return;
     }
-    detectPillBgIsLight(dataUrl).then((isLight) => {
+    analyzePillBgProfile(dataUrl).then((profile) => {
       if (reqId !== pillBgLightnessReqId || !tier2Row) return;
-      tier2Row.classList.toggle('is-light-bg', Boolean(isLight));
+      applyPillBgProfileToDom(profile);
     });
   }
 
@@ -10214,15 +10270,15 @@
 
     t2GlowState.painted = true;
 
-    const imgScale = 1 + p * (0.002 + slow * 0.016);
+    const imgScale = 1 + p * (0.001 + slow * 0.012);
     const imgTransform = `translate3d(0, 0, 0) scale3d(${imgScale.toFixed(4)}, ${imgScale.toFixed(4)}, 1)`;
 
     if (t2PillAuraEl) {
       const auraOp = hasCustomBg
-        ? (p * (0.04 + slow * 0.28 + fast * 0.14))
-        : (p * (0.04 + slow * 0.24 + fast * 0.14));
-      const sx = 1 + p * (0.003 + slow * 0.012);
-      const sy = 1 + p * (0.008 + slow * 0.036);
+        ? (p * (0.03 + slow * 0.22 + fast * 0.12))
+        : (p * (0.03 + slow * 0.22 + fast * 0.12));
+      const sx = 1 + p * (0.002 + slow * 0.010);
+      const sy = 1 + p * (0.005 + slow * 0.028);
       t2PillAuraEl.style.opacity = auraOp.toFixed(3);
       t2PillAuraEl.style.transform = `translate3d(0, 0, 0) scale3d(${sx.toFixed(4)}, ${sy.toFixed(4)}, 1)`;
     }
@@ -10232,15 +10288,15 @@
     }
 
     if (t2PillHighlightsEl && hasCustomBg) {
-      const hiOp = p * (0.03 + fast * 0.94);
+      const hiOp = p * (0.02 + fast * 0.84);
       t2PillHighlightsEl.style.opacity = hiOp.toFixed(3);
       t2PillHighlightsEl.style.transform = imgTransform;
     }
 
     if (t2PillBloomEl) {
       const bloomOp = hasCustomBg
-        ? (p * (0.02 + slow * 0.18 + fast * 0.56))
-        : (p * (0.04 + fast * 0.44));
+        ? (p * (0.02 + slow * 0.16 + fast * 0.42))
+        : (p * (0.04 + fast * 0.42));
       t2PillBloomEl.style.opacity = bloomOp.toFixed(3);
       t2PillBloomEl.style.transform = imgTransform;
     }
