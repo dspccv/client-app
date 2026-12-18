@@ -10157,42 +10157,46 @@
   });
 
   /* =========================================================================
-     AUDIO-REACTIVE HIGHLIGHT BLOOM & TIGHT AMBILIGHT GLOW ON PERSONA PILL
-     Drives static-filter GPU layers strictly via opacity & scale3d from
-     APP.tts.getPlaybackLevel(); pill background only (avatar untouched, no rim).
+     AUDIO-REACTIVE OLED BLOOM ON PERSONA PILL
+     Drives pseudo-element bloom layers strictly via CSS custom properties
+     (--t2-glow-opacity, --t2-glow-scale, --t2-glow-scale-x, --t2-inner-opacity,
+     --t2-bloom-opacity) using an asymmetric envelope follower over 150-3000 Hz
+     vocal RMS mixed 80/20 with ambient breathing, plus 3-sine fallback.
      ========================================================================= */
-  const t2PillAuraEl = document.getElementById('t2PillAura');
-  const t2PillBgEl = document.getElementById('t2PillBg');
-  const t2PillHighlightsEl = document.getElementById('t2PillHighlights');
-  const t2PillBloomEl = document.getElementById('t2PillBloom');
+  const T2_GLOW_ATTACK_60 = 0.15;
+  const T2_GLOW_RELEASE_60 = 0.04;
+  const T2_GLOW_FADE_MS = 440;
 
   const t2GlowState = {
     rafId: null,
     lastMs: 0,
-    presence: 0,
-    fastEnv: 0,
-    slowEnv: 0,
+    phaseSec: 0,
+    voiceEnv: 0,
+    speakingClassOn: false,
+    fadeUntilMs: 0,
     hasSpoken: false,
     painted: false
   };
 
+  function setT2GlowSpeakingClass(on) {
+    const next = Boolean(on);
+    if (t2GlowState.speakingClassOn === next) return;
+    t2GlowState.speakingClassOn = next;
+    if (tier2Row) {
+      tier2Row.classList.toggle('is-tts-speaking', next);
+    }
+  }
+
   function clearT2SpeechGlowStyles() {
+    setT2GlowSpeakingClass(false);
     if (!t2GlowState.painted) return;
     t2GlowState.painted = false;
-    if (t2PillAuraEl) {
-      t2PillAuraEl.style.opacity = '';
-      t2PillAuraEl.style.transform = '';
-    }
-    if (t2PillBgEl) {
-      t2PillBgEl.style.transform = '';
-    }
-    if (t2PillHighlightsEl) {
-      t2PillHighlightsEl.style.opacity = '';
-      t2PillHighlightsEl.style.transform = '';
-    }
-    if (t2PillBloomEl) {
-      t2PillBloomEl.style.opacity = '';
-      t2PillBloomEl.style.transform = '';
+    if (tier2Row) {
+      tier2Row.style.removeProperty('--t2-glow-opacity');
+      tier2Row.style.removeProperty('--t2-glow-scale');
+      tier2Row.style.removeProperty('--t2-glow-scale-x');
+      tier2Row.style.removeProperty('--t2-inner-opacity');
+      tier2Row.style.removeProperty('--t2-bloom-opacity');
     }
   }
 
@@ -10203,18 +10207,27 @@
     }
     t2GlowState.lastMs = 0;
     if (immediateReset) {
-      t2GlowState.presence = 0;
-      t2GlowState.fastEnv = 0;
-      t2GlowState.slowEnv = 0;
+      t2GlowState.voiceEnv = 0;
+      t2GlowState.fadeUntilMs = 0;
       clearT2SpeechGlowStyles();
     }
+  }
+
+  function samplePseudoVocalModulation(tSec) {
+    // 3 non-harmonic sine waves (Perlin-like organic speech cadence fallback)
+    const n1 = Math.sin(tSec * 2.13 + 0.4);
+    const n2 = Math.sin(tSec * 4.71 + 1.37);
+    const n3 = Math.sin(tSec * 8.29 + 2.61);
+    const combined = 0.5 + 0.5 * (n1 * 0.48 + n2 * 0.34 + n3 * 0.18);
+    return Math.max(0.08, Math.min(0.95, Math.pow(combined, 1.15)));
   }
 
   function renderT2SpeechGlowFrame(nowMs) {
     const dt = t2GlowState.lastMs > 0
       ? Math.min(0.05, Math.max(0.001, (nowMs - t2GlowState.lastMs) * 0.001))
-      : 0.016;
+      : 0.01667;
     t2GlowState.lastMs = nowMs;
+    t2GlowState.phaseSec += dt;
 
     const visible = typeof document === 'undefined' || document.visibilityState === 'visible';
     const realAudioNow = Boolean(
@@ -10234,71 +10247,65 @@
       (t2GlowState.hasSpoken || realAudioNow)
     );
 
-    const rawLvl = (isSpeaking && APP.tts && typeof APP.tts.getPlaybackLevel === 'function')
-      ? Math.max(0, Math.min(1, Number(APP.tts.getPlaybackLevel()) || 0))
-      : 0;
-    // Snappy highlight curve: quiet gaps drop cleanly near zero while spoken syllables hit strong peaks
-    const shaped = rawLvl > 0.015
-      ? Math.min(1, Math.pow(rawLvl, 0.72) * 1.18)
-      : 0;
+    if (isSpeaking) {
+      setT2GlowSpeakingClass(true);
+      t2GlowState.fadeUntilMs = 0;
+    } else if (t2GlowState.speakingClassOn) {
+      setT2GlowSpeakingClass(false);
+      t2GlowState.fadeUntilMs = nowMs + T2_GLOW_FADE_MS;
+    }
 
-    const targetPresence = isSpeaking ? 1 : 0;
-    const pRate = targetPresence > t2GlowState.presence ? 5.0 : 3.2;
-    t2GlowState.presence += (targetPresence - t2GlowState.presence) * Math.min(1, dt * pRate);
+    let targetVoice = 0;
+    if (isSpeaking) {
+      let rawLvl = null;
+      if (APP.tts && typeof APP.tts.getPlaybackLevel === 'function') {
+        rawLvl = APP.tts.getPlaybackLevel('voice');
+      }
+      if (typeof rawLvl === 'number' && Number.isFinite(rawLvl)) {
+        const clamped = Math.max(0, Math.min(1, rawLvl));
+        targetVoice = clamped > 0.012 ? Math.min(1, Math.pow(clamped, 0.85) * 1.12) : 0;
+      } else {
+        targetVoice = samplePseudoVocalModulation(t2GlowState.phaseSec);
+      }
+    }
 
-    const fRate = shaped > t2GlowState.fastEnv ? 24.0 : 9.5;
-    t2GlowState.fastEnv += (shaped - t2GlowState.fastEnv) * Math.min(1, dt * fRate);
-
-    const sRate = shaped > t2GlowState.slowEnv ? 8.5 : 3.4;
-    t2GlowState.slowEnv += (shaped - t2GlowState.slowEnv) * Math.min(1, dt * sRate);
+    // Frame-rate-independent asymmetric envelope follower (attack ~0.15, release ~0.04 at 60fps)
+    const frames60 = dt * 60;
+    const rate60 = targetVoice > t2GlowState.voiceEnv ? T2_GLOW_ATTACK_60 : T2_GLOW_RELEASE_60;
+    const alpha = 1 - Math.pow(1 - rate60, frames60);
+    t2GlowState.voiceEnv += (targetVoice - t2GlowState.voiceEnv) * alpha;
+    if (t2GlowState.voiceEnv < 0.0005 && targetVoice === 0) {
+      t2GlowState.voiceEnv = 0;
+    }
 
     if (
       !isSpeaking &&
-      t2GlowState.presence <= 0.003 &&
-      t2GlowState.fastEnv <= 0.003 &&
-      t2GlowState.slowEnv <= 0.003
+      nowMs >= t2GlowState.fadeUntilMs &&
+      t2GlowState.voiceEnv <= 0.004
     ) {
       stopT2SpeechGlowLoop(true);
       return;
     }
 
-    const pr = Math.max(0, Math.min(1, t2GlowState.presence));
-    const p = pr * pr * (3 - 2 * pr);
-    const fast = Math.max(0, Math.min(1, t2GlowState.fastEnv));
-    const slow = Math.max(0, Math.min(1, t2GlowState.slowEnv));
-    const hasCustomBg = Boolean(tier2Row && tier2Row.classList.contains('has-custom-bg'));
+    // 20% slow ambient breathing sine + 80% smoothed 150-3000 Hz vocal energy
+    const ambient = isSpeaking
+      ? (0.5 + 0.5 * Math.sin(t2GlowState.phaseSec * 2.55))
+      : 0;
+    const energy = Math.max(0, Math.min(1, ambient * 0.20 + t2GlowState.voiceEnv * 0.80));
 
-    t2GlowState.painted = true;
+    if (tier2Row) {
+      t2GlowState.painted = true;
+      const glowOpacity = 0.25 + energy * 0.60;      // 0.25 .. 0.85
+      const glowScaleY = 1.0 + energy * 0.12;        // 1.00 .. 1.12
+      const glowScaleX = 1.0 + energy * 0.036;       // proportional horizontal bleed within 16px margins
+      const innerOpacity = 0.06 + energy * 0.30;     // restrained glass highlight inside clip
+      const bloomOpacity = 0.10 + energy * 0.44;     // soft internal dual-lobe OLED swell
 
-    const imgScale = 1 + p * (0.001 + slow * 0.012);
-    const imgTransform = `translate3d(0, 0, 0) scale3d(${imgScale.toFixed(4)}, ${imgScale.toFixed(4)}, 1)`;
-
-    if (t2PillAuraEl) {
-      const auraOp = hasCustomBg
-        ? (p * (0.03 + slow * 0.22 + fast * 0.12))
-        : (p * (0.03 + slow * 0.22 + fast * 0.12));
-      const sx = 1 + p * (0.002 + slow * 0.010);
-      const sy = 1 + p * (0.005 + slow * 0.028);
-      t2PillAuraEl.style.opacity = auraOp.toFixed(3);
-      t2PillAuraEl.style.transform = `translate3d(0, 0, 0) scale3d(${sx.toFixed(4)}, ${sy.toFixed(4)}, 1)`;
-    }
-
-    if (t2PillBgEl) {
-      t2PillBgEl.style.transform = imgTransform;
-    }
-
-    if (t2PillHighlightsEl && hasCustomBg) {
-      const hiOp = p * (0.02 + fast * 0.84);
-      t2PillHighlightsEl.style.opacity = hiOp.toFixed(3);
-      t2PillHighlightsEl.style.transform = imgTransform;
-    }
-
-    if (t2PillBloomEl) {
-      const bloomOp = hasCustomBg
-        ? (p * (0.02 + slow * 0.16 + fast * 0.42))
-        : (p * (0.04 + fast * 0.42));
-      t2PillBloomEl.style.opacity = bloomOp.toFixed(3);
-      t2PillBloomEl.style.transform = imgTransform;
+      tier2Row.style.setProperty('--t2-glow-opacity', glowOpacity.toFixed(3));
+      tier2Row.style.setProperty('--t2-glow-scale', glowScaleY.toFixed(4));
+      tier2Row.style.setProperty('--t2-glow-scale-x', glowScaleX.toFixed(4));
+      tier2Row.style.setProperty('--t2-inner-opacity', innerOpacity.toFixed(3));
+      tier2Row.style.setProperty('--t2-bloom-opacity', bloomOpacity.toFixed(3));
     }
 
     t2GlowState.rafId = requestAnimationFrame(renderT2SpeechGlowFrame);
@@ -10327,15 +10334,15 @@
     });
     bus.on('tts:paused', () => {
       t2GlowState.hasSpoken = false;
-      if (t2GlowState.presence > 0.003) startT2SpeechGlowLoop();
+      if (t2GlowState.speakingClassOn || t2GlowState.voiceEnv > 0.004) startT2SpeechGlowLoop();
     });
     bus.on('tts:stopped', () => {
       t2GlowState.hasSpoken = false;
-      if (t2GlowState.presence > 0.003) startT2SpeechGlowLoop();
+      if (t2GlowState.speakingClassOn || t2GlowState.voiceEnv > 0.004) startT2SpeechGlowLoop();
     });
     bus.on('tts:ended', () => {
       t2GlowState.hasSpoken = false;
-      if (t2GlowState.presence > 0.003) startT2SpeechGlowLoop();
+      if (t2GlowState.speakingClassOn || t2GlowState.voiceEnv > 0.004) startT2SpeechGlowLoop();
     });
   }
 

@@ -1905,18 +1905,61 @@
     const hopFrames = Math.max(1, Math.round(sr / fps));
     const numBins = Math.max(1, Math.ceil(numFrames / hopFrames));
     const env = new Float32Array(numBins);
+    const voiceEnv = new Float32Array(numBins);
     const view = new DataView(wavBuf, dataStart, numFrames * numChannels * 2);
-    const stride = 4;
+    const stride = sr >= 32000 ? 2 : 1;
+    const effSr = sr / stride;
+
+    // 2nd-order Butterworth vocal bandpass (150 Hz - 3000 Hz) for mid-band speech RMS
+    const hpHz = Math.min(150, effSr * 0.15);
+    const lpHz = Math.min(3000, effSr * 0.42);
+    const wHp = (2 * Math.PI * hpHz) / effSr;
+    const cHp = Math.cos(wHp);
+    const sHp = Math.sin(wHp);
+    const aHp = sHp / Math.SQRT2;
+    const a0Hp = 1 + aHp;
+    const hpB0 = ((1 + cHp) * 0.5) / a0Hp;
+    const hpB1 = -(1 + cHp) / a0Hp;
+    const hpB2 = hpB0;
+    const hpA1 = (-2 * cHp) / a0Hp;
+    const hpA2 = (1 - aHp) / a0Hp;
+
+    const wLp = (2 * Math.PI * lpHz) / effSr;
+    const cLp = Math.cos(wLp);
+    const sLp = Math.sin(wLp);
+    const aLp = sLp / Math.SQRT2;
+    const a0Lp = 1 + aLp;
+    const lpB0 = ((1 - cLp) * 0.5) / a0Lp;
+    const lpB1 = (1 - cLp) / a0Lp;
+    const lpB2 = lpB0;
+    const lpA1 = (-2 * cLp) / a0Lp;
+    const lpA2 = (1 - aLp) / a0Lp;
+
+    let hpZ1 = 0;
+    let hpZ2 = 0;
+    let lpZ1 = 0;
+    let lpZ2 = 0;
     let prev = 0;
 
     for (let b = 0; b < numBins; b++) {
       const startF = b * hopFrames;
       const endF = Math.min(numFrames, startF + hopFrames);
       let sumSq = 0;
+      let voiceSumSq = 0;
       let count = 0;
       for (let f = startF; f < endF; f += stride) {
         const s = view.getInt16(f * numChannels * 2, true) / 32768;
         sumSq += s * s;
+
+        const y1 = hpB0 * s + hpZ1;
+        hpZ1 = hpB1 * s - hpA1 * y1 + hpZ2;
+        hpZ2 = hpB2 * s - hpA2 * y1;
+
+        const y2 = lpB0 * y1 + lpZ1;
+        lpZ1 = lpB1 * y1 - lpA1 * y2 + lpZ2;
+        lpZ2 = lpB2 * y1 - lpA2 * y2;
+
+        voiceSumSq += y2 * y2;
         count += 1;
       }
       const rms = count > 0 ? Math.sqrt(sumSq / count) : 0;
@@ -1928,9 +1971,15 @@
       const alpha = shaped > prev ? 0.78 : 0.48;
       prev = prev + (shaped - prev) * alpha;
       env[b] = prev;
+
+      // Raw unsmoothed 150-3000 Hz vocal RMS (downstream UI applies its own envelope follower)
+      const voiceRms = count > 0 ? Math.sqrt(voiceSumSq / count) : 0;
+      const voiceDb = 20 * Math.log10(Math.max(voiceRms, 1e-5));
+      const voiceRaw = Math.max(0, Math.min(1, (voiceDb + 44) / 38));
+      voiceEnv[b] = Math.pow(voiceRaw, 1.35);
     }
 
-    return { env, fps, durationSec: numFrames / sr };
+    return { env, voiceEnv, fps, durationSec: numFrames / sr };
   }
 
   function getOrBuildEnvelopeForEntry(entry) {
@@ -5954,22 +6003,25 @@
       !isSilentAudioSrc(ttsAudio.src) &&
       (realAudioHasStartedPlaying || (!ttsAudio.paused && ttsAudio.currentTime > 0))
     ),
-    getPlaybackLevel: () => {
+    getPlaybackLevel: (mode) => {
       if (!state.ttsPlayingMsgId || state.ttsPaused || !ttsAudio.src || isSilentAudioSrc(ttsAudio.src) || ttsAudio.paused) {
         return 0;
       }
       const meta = activePlaybackEnvelope;
-      if (!meta || !meta.env || meta.env.length === 0) {
+      const useVoiceBand = mode === 'voice';
+      const arr = meta ? (useVoiceBand ? (meta.voiceEnv || meta.env) : meta.env) : null;
+      if (!meta || !arr || arr.length === 0) {
+        if (useVoiceBand) return realAudioHasStartedPlaying ? null : 0;
         return realAudioHasStartedPlaying ? 0.30 : 0;
       }
       const t = Number(ttsAudio.currentTime) || 0;
       if (t < 0) return 0;
       const fIdx = t * meta.fps;
       const i0 = Math.floor(fIdx);
-      if (i0 >= meta.env.length) return 0;
-      const i1 = Math.min(meta.env.length - 1, i0 + 1);
+      if (i0 >= arr.length) return 0;
+      const i1 = Math.min(arr.length - 1, i0 + 1);
       const frac = fIdx - i0;
-      return meta.env[i0] + (meta.env[i1] - meta.env[i0]) * frac;
+      return arr[i0] + (arr[i1] - arr[i0]) * frac;
     },
     applyLiveSpeed: applyLiveSpeedToPlayingAudio,
     repatchPitch: repatchPlayingChunkWithCurrentPitch,
