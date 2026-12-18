@@ -26,7 +26,7 @@
   } = dom;
   const {
     ALL_THINKING_LEVELS, CUSTOM_API_PROVIDERS, CUSTOM_API_PROVIDER_META,
-    TTS_MODELS, STT_MODELS, HANDS_FREE_DEFAULT_RING_COLOR, HANDS_FREE_BUTTON_OPTIONS, AI_HISTORY_ACCESS_OPTIONS, AI_PERSONA_ACCESS_OPTIONS, PIN_LOCK_MODES, ICONS,
+    TTS_MODELS, STT_MODELS, HANDS_FREE_DEFAULT_RING_COLOR, HANDS_FREE_BUTTON_OPTIONS, PILL_BG_ANIM_MODES, PILL_BG_TUNE_DEFAULTS, AI_HISTORY_ACCESS_OPTIONS, AI_PERSONA_ACCESS_OPTIONS, PIN_LOCK_MODES, ICONS,
     PERSONA_MODES, TTS_SPEECH_MODES, LORE_DEFAULTS,
     TAG_PACK_REACTIVITY_OPTIONS, TAG_PACK_TRANSITION_OPTIONS,
     TAG_PACK_FX_RATE_OPTIONS, TAG_PACK_STAGES, DSP_PRESETS
@@ -41,6 +41,7 @@
     clampTtsTemperature, clampTtsTopP, clampTtsTopK,
     normalizeTtsSeed, normalizeAiHistoryAccess, normalizeAiPersonaAccess, normalizePinMode,
     normalizeHandsFreeButton, getHandsFreeButtonLabel,
+    clampPillBgTone, clampPillBgBlur, normalizePillBgAnimMode, normalizePillBgTune,
     normalizeCustomApiProvider, detectCustomApiProvider, normalizeLockReasoning, normalizeSelfHostUrl, getPersonaLockedModelId, getPersonaEndpointConfig,
     normalizeHexColor, normalizePersonaVisual, normalizePersona, normalizeCardMeta, isPersonaDraftDirty,
     generatePersonaId, normalizePersonaMode, normalizeTtsSpeechMode, clampLoreTokenBudget, clampLoreStickyTurns,
@@ -2054,6 +2055,8 @@
     rafId: null,
     lastMs: 0,
     phaseSec: 0,
+    breathPhaseSec: 0,
+    breathGate: 0,
     voiceEnv: 0,
     voiceSmooth: 0,
     speakingClassOn: false,
@@ -3440,6 +3443,43 @@
           state.aiHistoryAccess = getPersonaAiHistoryAccess();
           syncPersonaUI();
           persistSettings();
+          closePopover();
+        });
+      });
+    }
+
+    if (type === 'personaAnimMode') {
+      anchorEl.classList.add('open');
+      popoverMenu.classList.add('selector-menu');
+      const curTune = getActivePillBgTune();
+      const opts = Array.isArray(PILL_BG_ANIM_MODES) ? PILL_BG_ANIM_MODES : [
+        { id: 'voice', label: 'Voice-reactive' },
+        { id: 'breath', label: 'Breath' }
+      ];
+      let html = '<div class="mdd-list">';
+      opts.forEach((opt) => {
+        const sel = curTune.animMode === opt.id ? 'selected' : '';
+        html += `
+          <button class="model-opt ${sel}" type="button" data-select-pill-anim-mode="${escapeHtml(opt.id)}">
+            <span>${escapeHtml(opt.label)}</span>
+            ${ICONS.mddCheck}
+          </button>`;
+      });
+      html += '</div>';
+      popoverMenu.innerHTML = html;
+      positionPopover(anchorEl, { align: 'right', dropUp: false, autoFlip: true, matchWidth: true });
+
+      popoverMenu.querySelectorAll('[data-select-pill-anim-mode]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const nextMode = normalizePillBgAnimMode(btn.dataset.selectPillAnimMode);
+          const nextTune = getActivePillBgTune();
+          nextTune.animMode = nextMode;
+          state.pillBgTune = nextTune;
+          if (nextMode === 'breath') {
+            t2GlowState.breathPhaseSec = 0;
+          }
+          syncPillBgTuneUI();
+          persistSettings(true);
           closePopover();
         });
       });
@@ -6651,6 +6691,7 @@
       if (isMicLocked) voicePresetMoreBtn.setAttribute('aria-disabled', 'true');
       else voicePresetMoreBtn.removeAttribute('aria-disabled');
     }
+    syncPillBgTuneUI();
 
     const tagMode = getTtsTagMode(state.ttsId);
     const supportsTagPack = tagMode !== 'none';
@@ -9088,6 +9129,50 @@
       });
     }
 
+    const bgTuneDefs = PILL_BG_TUNE_DEFAULTS || {
+      highlights: 0, saturation: 0, midShadows: 0, deepShadows: 0,
+      blurFeather: 35, blurRadius: 25, blurOpacity: 44, animMode: 'voice'
+    };
+    const bindPillTuneSlider = (sliderId, blockId, key, isTone, defaultVal) => {
+      const sliderEl = document.getElementById(sliderId);
+      const blockEl = document.getElementById(blockId);
+      const headEl = blockEl ? blockEl.querySelector('.section-label') : null;
+      if (!sliderEl) return;
+
+      const applyVal = (rawVal, immediate) => {
+        const cur = getActivePillBgTune();
+        cur[key] = isTone ? clampPillBgTone(rawVal) : clampPillBgBlur(rawVal, defaultVal);
+        state.pillBgTune = cur;
+        syncPillBgTuneUI();
+        if (isTone) {
+          scheduleActivePillBgRebuild(Boolean(immediate));
+        } else {
+          applyPillBgBlurVars();
+        }
+        persistSettings(Boolean(immediate));
+      };
+
+      const isResetLocked = attachDoubleTapReset(sliderEl, headEl, () => {
+        applyVal(defaultVal, true);
+      });
+      sliderEl.addEventListener('input', () => {
+        if (state.micState !== 'idle' || isResetLocked()) return;
+        applyVal(sliderEl.value, false);
+      });
+      sliderEl.addEventListener('change', () => {
+        if (state.micState !== 'idle' || isResetLocked()) return;
+        applyVal(sliderEl.value, true);
+      });
+    };
+
+    bindPillTuneSlider('pillBgHighlightsSlider', 'pillBgHighlightsBlock', 'highlights', true, bgTuneDefs.highlights);
+    bindPillTuneSlider('pillBgSaturationSlider', 'pillBgSaturationBlock', 'saturation', true, bgTuneDefs.saturation);
+    bindPillTuneSlider('pillBgMidShadowsSlider', 'pillBgMidShadowsBlock', 'midShadows', true, bgTuneDefs.midShadows);
+    bindPillTuneSlider('pillBgDeepShadowsSlider', 'pillBgDeepShadowsBlock', 'deepShadows', true, bgTuneDefs.deepShadows);
+    bindPillTuneSlider('pillBgBlurFeatherSlider', 'pillBgBlurFeatherBlock', 'blurFeather', false, bgTuneDefs.blurFeather);
+    bindPillTuneSlider('pillBgBlurRadiusSlider', 'pillBgBlurRadiusBlock', 'blurRadius', false, bgTuneDefs.blurRadius);
+    bindPillTuneSlider('pillBgBlurOpacitySlider', 'pillBgBlurOpacityBlock', 'blurOpacity', false, bgTuneDefs.blurOpacity);
+
     const openPersonaRingColorPicker = async () => {
       if (state.micState !== 'idle') return;
       if (!APP.modal || typeof APP.modal.openSpectrumColorPicker !== 'function') return;
@@ -9459,17 +9544,124 @@
     });
   }
 
-  // Pure 1D RGB brightness/contrast tone-curve LUT (no HSL, no saturation; toned down ~15% from full peak)
-  const PILL_PEAK_TONE_LUT = (() => {
-    const xs = [0, 64, 128, 175, 215, 255];
-    const ys = [0, 73, 138, 206, 249, 255];
-    const n = xs.length;
-    const h = [];
-    const delta = [];
-    for (let i = 0; i < n - 1; i++) {
-      h.push(xs[i + 1] - xs[i]);
-      delta.push((ys[i + 1] - ys[i]) / h[i]);
+  function getActivePillBgTune() {
+    if (typeof normalizePillBgTune === 'function') {
+      return normalizePillBgTune(state.pillBgTune);
     }
+    const d = PILL_BG_TUNE_DEFAULTS || {
+      highlights: 0, saturation: 0, midShadows: 0, deepShadows: 0,
+      blurFeather: 35, blurRadius: 25, blurOpacity: 44, animMode: 'voice'
+    };
+    return Object.assign({}, d, state.pillBgTune || {});
+  }
+
+  function formatSignedToneVal(v) {
+    const n = Math.round(Number(v) || 0);
+    return n > 0 ? `+${n}` : String(n);
+  }
+
+  function getPillBgAnimModeLabel(modeId) {
+    const norm = normalizePillBgAnimMode(modeId);
+    const list = Array.isArray(PILL_BG_ANIM_MODES) ? PILL_BG_ANIM_MODES : [];
+    const hit = list.find((m) => m && m.id === norm);
+    return hit ? hit.label : (norm === 'breath' ? 'Breath' : 'Voice-reactive');
+  }
+
+  function applyPillBgBlurVars() {
+    if (!tier2Row) return;
+    const t = getActivePillBgTune();
+    const nearPx = (t.blurFeather / 35) * 5.5;
+    const farPx = (t.blurFeather / 35) * 13.0;
+    const insetY = 8 - t.blurRadius * 0.20;
+    const insetX = 12 - t.blurRadius * 0.24;
+    const auraRadius = Math.max(0, 41 - insetY);
+    const opMult = t.blurOpacity / 100;
+
+    tier2Row.style.setProperty('--t2-aura-blur-near', `${nearPx.toFixed(2)}px`);
+    tier2Row.style.setProperty('--t2-aura-blur-far', `${farPx.toFixed(2)}px`);
+    tier2Row.style.setProperty('--t2-aura-inset-y', `${insetY.toFixed(2)}px`);
+    tier2Row.style.setProperty('--t2-aura-inset-x', `${insetX.toFixed(2)}px`);
+    tier2Row.style.setProperty('--t2-aura-radius', `${auraRadius.toFixed(2)}px`);
+    tier2Row.style.setProperty('--t2-aura-opacity-mult', opMult.toFixed(3));
+  }
+
+  function syncPillBgTuneUI() {
+    const t = getActivePillBgTune();
+    const isMicLocked = state.micState !== 'idle';
+    const animOn = Boolean(!state.personaDraft || state.personaDraft.animatedBg !== false);
+    const interactive = animOn && !isMicLocked;
+
+    const modeLbl = document.getElementById('personaAnimModeLabel');
+    if (modeLbl) modeLbl.textContent = getPillBgAnimModeLabel(t.animMode);
+    const modeRow = document.getElementById('personaAnimModeRow');
+    const modeBtn = document.getElementById('personaAnimModeBtn');
+    if (modeRow) modeRow.classList.toggle('is-disabled', !interactive);
+    if (modeBtn) {
+      modeBtn.disabled = !interactive;
+      if (!interactive) modeBtn.setAttribute('aria-disabled', 'true');
+      else modeBtn.removeAttribute('aria-disabled');
+    }
+
+    const tuneWrap = document.getElementById('personaBgTuneWrap');
+    if (tuneWrap) tuneWrap.classList.toggle('is-disabled', !interactive);
+
+    const setSld = (sliderId, valId, num, formatted) => {
+      const el = document.getElementById(sliderId);
+      const vl = document.getElementById(valId);
+      if (el) {
+        if (Number(el.value) !== num) el.value = String(num);
+        el.disabled = !interactive;
+        if (!interactive) el.setAttribute('aria-disabled', 'true');
+        else el.removeAttribute('aria-disabled');
+      }
+      if (vl) vl.textContent = formatted;
+    };
+
+    setSld('pillBgHighlightsSlider', 'pillBgHighlightsVal', t.highlights, formatSignedToneVal(t.highlights));
+    setSld('pillBgSaturationSlider', 'pillBgSaturationVal', t.saturation, formatSignedToneVal(t.saturation));
+    setSld('pillBgMidShadowsSlider', 'pillBgMidShadowsVal', t.midShadows, formatSignedToneVal(t.midShadows));
+    setSld('pillBgDeepShadowsSlider', 'pillBgDeepShadowsVal', t.deepShadows, formatSignedToneVal(t.deepShadows));
+    setSld('pillBgBlurFeatherSlider', 'pillBgBlurFeatherVal', t.blurFeather, String(t.blurFeather));
+    setSld('pillBgBlurRadiusSlider', 'pillBgBlurRadiusVal', t.blurRadius, String(t.blurRadius));
+    setSld('pillBgBlurOpacitySlider', 'pillBgBlurOpacityVal', t.blurOpacity, String(t.blurOpacity));
+
+    applyPillBgBlurVars();
+  }
+
+  // Strictly monotone Fritsch-Carlson cubic Hermite 1D tone LUT for broad highlights, mid shadows & deep shadows
+  function buildDynamicPillToneLut(hlPct, midShPct, deepShPct) {
+    const hl = Math.max(-1, Math.min(1, (Number(hlPct) || 0) / 100));
+    const ms = Math.max(-1, Math.min(1, (Number(midShPct) || 0) / 100));
+    const ds = Math.max(-1, Math.min(1, (Number(deepShPct) || 0) / 100));
+    const lut = new Uint8Array(256);
+    if (hl === 0 && ms === 0 && ds === 0) {
+      for (let x = 0; x < 256; x++) lut[x] = x;
+      return lut;
+    }
+
+    const xs = [0, 32, 84, 148, 204, 255];
+    const ys = [
+      ds > 0 ? ds * 26 : 0,
+      32 + (ds > 0 ? ds * 38 : ds * 28) + ms * 8,
+      84 + ms * 44 + ds * 12 + hl * 8,
+      148 + (hl > 0 ? hl * 42 : hl * 36) + ms * 16,
+      204 + (hl > 0 ? hl * 46 : hl * 64) + ms * 4,
+      255 + (hl < 0 ? hl * 36 : 0)
+    ];
+
+    for (let i = 0; i < ys.length; i++) {
+      ys[i] = Math.max(0, Math.min(255, ys[i]));
+      if (i > 0 && ys[i] < ys[i - 1]) ys[i] = ys[i - 1];
+    }
+
+    const n = xs.length;
+    const h = new Array(n - 1);
+    const delta = new Array(n - 1);
+    for (let i = 0; i < n - 1; i++) {
+      h[i] = xs[i + 1] - xs[i];
+      delta[i] = (ys[i + 1] - ys[i]) / h[i];
+    }
+
     const m = new Array(n).fill(0);
     m[0] = delta[0];
     m[n - 1] = delta[n - 2];
@@ -9482,7 +9674,23 @@
         m[i] = (w1 + w2) / (w1 / delta[i - 1] + w2 / delta[i]);
       }
     }
-    const lut = new Uint8Array(256);
+
+    for (let i = 0; i < n - 1; i++) {
+      if (delta[i] === 0) {
+        m[i] = 0;
+        m[i + 1] = 0;
+      } else {
+        const a = m[i] / delta[i];
+        const b = m[i + 1] / delta[i];
+        const s = a * a + b * b;
+        if (s > 9) {
+          const tau = 3 / Math.sqrt(s);
+          m[i] = tau * a * delta[i];
+          m[i + 1] = tau * b * delta[i];
+        }
+      }
+    }
+
     for (let x = 0; x < 256; x++) {
       let seg = 0;
       while (seg < n - 2 && x > xs[seg + 1]) seg++;
@@ -9497,10 +9705,11 @@
       lut[x] = Math.max(0, Math.min(255, Math.round(y)));
     }
     return lut;
-  })();
+  }
 
-  function buildPeakTonePillBgDataUrl(img, isLight) {
+  function buildPeakTonePillBgDataUrl(img, isLight, tuneOverride = null) {
     try {
+      const tune = tuneOverride || getActivePillBgTune();
       const nw = img.naturalWidth || img.width || 1;
       const nh = img.naturalHeight || img.height || 1;
       const scale = Math.min(1, 900 / nw, 420 / nh);
@@ -9513,18 +9722,36 @@
       ctx.drawImage(img, 0, 0, tw, th);
       const imgData = ctx.getImageData(0, 0, tw, th);
       const px = imgData.data;
-      const lut = PILL_PEAK_TONE_LUT;
+
+      const lut = buildDynamicPillToneLut(tune.highlights, tune.midShadows, tune.deepShadows);
+      const satNorm = Math.max(-1, Math.min(1, (Number(tune.saturation) || 0) / 100));
+      const satFactor = satNorm > 0 ? (1 + satNorm * 1.15) : (1 + satNorm);
+      const hasSat = Math.abs(satFactor - 1) > 1e-4;
+
       const scrimKeep = isLight ? 0.92 : 0.78;
       const scrimR = isLight ? 255 * 0.08 : 10 * 0.22;
       const scrimG = isLight ? 255 * 0.08 : 10 * 0.22;
       const scrimB = isLight ? 255 * 0.08 : 14 * 0.22;
+
       for (let i = 0; i < px.length; i += 4) {
         const rn = px[i] * scrimKeep + scrimR;
         const gn = px[i + 1] * scrimKeep + scrimG;
         const bn = px[i + 2] * scrimKeep + scrimB;
-        px[i] = lut[rn <= 0 ? 0 : (rn >= 255 ? 255 : Math.round(rn))];
-        px[i + 1] = lut[gn <= 0 ? 0 : (gn >= 255 ? 255 : Math.round(gn))];
-        px[i + 2] = lut[bn <= 0 ? 0 : (bn >= 255 ? 255 : Math.round(bn))];
+        let r = lut[rn <= 0 ? 0 : (rn >= 255 ? 255 : Math.round(rn))];
+        let g = lut[gn <= 0 ? 0 : (gn >= 255 ? 255 : Math.round(gn))];
+        let b = lut[bn <= 0 ? 0 : (bn >= 255 ? 255 : Math.round(bn))];
+        if (hasSat) {
+          const lum = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+          r = lum + (r - lum) * satFactor;
+          g = lum + (g - lum) * satFactor;
+          b = lum + (b - lum) * satFactor;
+          r = r <= 0 ? 0 : (r >= 255 ? 255 : Math.round(r));
+          g = g <= 0 ? 0 : (g >= 255 ? 255 : Math.round(g));
+          b = b <= 0 ? 0 : (b >= 255 ? 255 : Math.round(b));
+        }
+        px[i] = r;
+        px[i + 1] = g;
+        px[i + 2] = b;
       }
       ctx.putImageData(imgData, 0, 0);
       try {
@@ -9537,8 +9764,15 @@
     }
   }
 
-  const pillBgLightnessCache = new Map();
+  const pillBgSourceCache = new Map();
+  const pillBgPeakCache = new Map();
   let pillBgLightnessReqId = 0;
+  let pillBgRebuildTimer = null;
+  let activePillBgDataUrl = '';
+
+  function getPillBgToneCacheKey(dataUrl, tune) {
+    return `${dataUrl}|${tune.highlights},${tune.saturation},${tune.midShadows},${tune.deepShadows}`;
+  }
 
   function rgbToOkLabL(r, g, b) {
     const toLin = (c) => {
@@ -9554,10 +9788,28 @@
     return 0.2104542553 * l + 0.7936177850 * m - 0.0040720468 * s;
   }
 
+  function resolvePeakForSource(dataUrl, srcEntry) {
+    if (!dataUrl || !srcEntry || !srcEntry.img) {
+      return { isLight: false, peakDataUrl: '' };
+    }
+    const tune = getActivePillBgTune();
+    const peakKey = getPillBgToneCacheKey(dataUrl, tune);
+    if (pillBgPeakCache.has(peakKey)) {
+      return { isLight: srcEntry.isLight, peakDataUrl: pillBgPeakCache.get(peakKey) };
+    }
+    const peakDataUrl = buildPeakTonePillBgDataUrl(srcEntry.img, srcEntry.isLight, tune);
+    if (pillBgPeakCache.size >= 32) {
+      const firstKey = pillBgPeakCache.keys().next().value;
+      if (firstKey !== undefined) pillBgPeakCache.delete(firstKey);
+    }
+    pillBgPeakCache.set(peakKey, peakDataUrl);
+    return { isLight: srcEntry.isLight, peakDataUrl };
+  }
+
   function analyzePillBgProfile(dataUrl) {
     if (!dataUrl) return Promise.resolve({ isLight: false, peakDataUrl: '' });
-    if (pillBgLightnessCache.has(dataUrl)) {
-      return Promise.resolve(pillBgLightnessCache.get(dataUrl));
+    if (pillBgSourceCache.has(dataUrl)) {
+      return Promise.resolve(resolvePeakForSource(dataUrl, pillBgSourceCache.get(dataUrl)));
     }
     return new Promise((resolve) => {
       const img = new Image();
@@ -9608,17 +9860,13 @@
           }
           const avgOkL = count > 0 ? (sumL / count) : 0;
           const isLight = avgOkL > 0.54;
-          const peakDataUrl = buildPeakTonePillBgDataUrl(img, isLight);
-          const profile = {
-            isLight,
-            peakDataUrl
-          };
-          if (pillBgLightnessCache.size >= 24) {
-            const firstKey = pillBgLightnessCache.keys().next().value;
-            if (firstKey !== undefined) pillBgLightnessCache.delete(firstKey);
+          const srcEntry = { img, isLight };
+          if (pillBgSourceCache.size >= 16) {
+            const firstKey = pillBgSourceCache.keys().next().value;
+            if (firstKey !== undefined) pillBgSourceCache.delete(firstKey);
           }
-          pillBgLightnessCache.set(dataUrl, profile);
-          resolve(profile);
+          pillBgSourceCache.set(dataUrl, srcEntry);
+          resolve(resolvePeakForSource(dataUrl, srcEntry));
         } catch (_) {
           resolve({ isLight: false, peakDataUrl: '' });
         }
@@ -9637,7 +9885,7 @@
     const prof = profile || { isLight: false, peakDataUrl: '' };
     tier2Row.classList.toggle('is-light-bg', Boolean(prof.isLight));
     if (prof.peakDataUrl) {
-      tier2Row.style.setProperty('--t2-bg-peak-img', `url("${prof.peakDataUrl.replace(/"/g, '\\"')}")`);
+      tier2Row.style.setProperty('--t2-bg-peak-img', `url("${prof.peakDataUrl.replace(/"/g, '\"')}")`);
     } else {
       tier2Row.style.removeProperty('--t2-bg-peak-img');
     }
@@ -9645,20 +9893,40 @@
 
   function applyTier2BgContrast(dataUrl) {
     if (!tier2Row) return;
+    activePillBgDataUrl = dataUrl || '';
     pillBgLightnessReqId += 1;
     const reqId = pillBgLightnessReqId;
     if (!dataUrl) {
       applyPillBgProfileToDom(null);
       return;
     }
-    if (pillBgLightnessCache.has(dataUrl)) {
-      applyPillBgProfileToDom(pillBgLightnessCache.get(dataUrl));
+    if (pillBgSourceCache.has(dataUrl)) {
+      applyPillBgProfileToDom(resolvePeakForSource(dataUrl, pillBgSourceCache.get(dataUrl)));
       return;
     }
     analyzePillBgProfile(dataUrl).then((profile) => {
       if (reqId !== pillBgLightnessReqId || !tier2Row) return;
       applyPillBgProfileToDom(profile);
     });
+  }
+
+  function scheduleActivePillBgRebuild(immediate = false) {
+    if (pillBgRebuildTimer) {
+      clearTimeout(pillBgRebuildTimer);
+      pillBgRebuildTimer = null;
+    }
+    if (!activePillBgDataUrl) return;
+    const run = () => {
+      pillBgRebuildTimer = null;
+      if (activePillBgDataUrl) {
+        applyTier2BgContrast(activePillBgDataUrl);
+      }
+    };
+    if (immediate) {
+      run();
+    } else {
+      pillBgRebuildTimer = setTimeout(run, 48);
+    }
   }
 
   async function handlePersonaVisualFilePicked(file, kind) {
@@ -9990,6 +10258,7 @@
     const animatedBgOn = state.personaDraft.animatedBg !== false;
     setSwitch('personaAnimatedBgToggle', 'personaAnimatedBgVal', animatedBgOn);
     syncT2SpeechGlowForAnimatedBg(animatedBgOn);
+    syncPillBgTuneUI();
 
     const charNameEl = document.getElementById('personaCharNameInput');
     if (charNameEl && charNameEl !== document.activeElement) {
@@ -10273,6 +10542,8 @@
     if (immediateReset) {
       t2GlowState.voiceEnv = 0;
       t2GlowState.voiceSmooth = 0;
+      t2GlowState.breathPhaseSec = 0;
+      t2GlowState.breathGate = 0;
       t2GlowState.fadeUntilMs = 0;
       clearT2SpeechGlowStyles();
     }
@@ -10321,56 +10592,100 @@
       t2GlowState.fadeUntilMs = nowMs + T2_GLOW_FADE_MS;
     }
 
-    let targetVoice = 0;
-    if (isSpeaking) {
-      let rawLvl = null;
-      if (APP.tts && typeof APP.tts.getPlaybackLevel === 'function') {
-        rawLvl = APP.tts.getPlaybackLevel('voice');
-      }
-      if (typeof rawLvl === 'number' && Number.isFinite(rawLvl)) {
-        const clamped = Math.max(0, Math.min(1, rawLvl));
-        targetVoice = clamped > 0.012 ? Math.min(1, clamped * 1.35) : 0;
-      } else {
-        targetVoice = samplePseudoVocalModulation(t2GlowState.phaseSec);
-      }
-    }
-
-    // 2-stage frame-rate-independent smooth envelope (organic non-jittery glide, returns cleanly to 0 between words)
+    const curTune = getActivePillBgTune();
+    const isBreathMode = curTune.animMode === 'breath';
     const frames60 = dt * 60;
-    const rate60 = targetVoice > t2GlowState.voiceEnv ? T2_GLOW_ATTACK_60 : T2_GLOW_RELEASE_60;
-    const alpha1 = 1 - Math.pow(1 - rate60, frames60);
-    t2GlowState.voiceEnv += (targetVoice - t2GlowState.voiceEnv) * alpha1;
-    if (t2GlowState.voiceEnv < 0.0005 && targetVoice === 0) {
-      t2GlowState.voiceEnv = 0;
-    }
 
-    const alpha2 = 1 - Math.pow(1 - T2_GLOW_SMOOTH_60, frames60);
-    t2GlowState.voiceSmooth += (t2GlowState.voiceEnv - t2GlowState.voiceSmooth) * alpha2;
-    if (t2GlowState.voiceSmooth < 0.0005 && t2GlowState.voiceEnv === 0) {
-      t2GlowState.voiceSmooth = 0;
-    }
+    let peakOpacity = 0;
+    let glowDrive = 0;
+    let energy = 0;
 
-    if (
-      !isSpeaking &&
-      nowMs >= t2GlowState.fadeUntilMs &&
-      t2GlowState.voiceEnv <= 0.004 &&
-      t2GlowState.voiceSmooth <= 0.004
-    ) {
-      stopT2SpeechGlowLoop(true);
-      return;
-    }
+    if (isBreathMode) {
+      if (isSpeaking) {
+        t2GlowState.breathPhaseSec += dt;
+      }
+      const gateTarget = isSpeaking ? 1 : 0;
+      const gateRate = gateTarget > t2GlowState.breathGate ? 0.09 : 0.085;
+      const gateAlpha = 1 - Math.pow(1 - gateRate, frames60);
+      t2GlowState.breathGate += (gateTarget - t2GlowState.breathGate) * gateAlpha;
+      if (t2GlowState.breathGate < 0.0005 && gateTarget === 0) {
+        t2GlowState.breathGate = 0;
+      }
 
-    const smoothVoice = Math.max(0, Math.min(1, t2GlowState.voiceSmooth));
-    // Gentle-start convex LUT curve: stays at 0 (normal brightness) on pauses/soft tails, rises smoothly to 1.0 on peaks
-    const lutNorm = Math.max(0, Math.min(1, (smoothVoice - 0.15) / 0.43));
-    const peakOpacity = Math.pow(lutNorm, 1.95);
-    // Soft outer halo curve breathing smoothly in sync with speech
-    const glowNorm = Math.max(0, Math.min(1, (smoothVoice - 0.08) / 0.50));
-    const glowDrive = Math.pow(glowNorm, 1.45);
-    const ambient = isSpeaking
-      ? (0.5 + 0.5 * Math.sin(t2GlowState.phaseSec * 2.55))
-      : 0;
-    const energy = Math.max(0, Math.min(1, ambient * 0.20 + glowDrive * 0.80));
+      // Smooth natural breathing cycle (~3.8s inhale + exhale loop) while AI is speaking
+      const breathWave = 0.5 - 0.5 * Math.cos(t2GlowState.breathPhaseSec * ((2 * Math.PI) / 3.8));
+      const shapedBreath = Math.pow(Math.max(0, Math.min(1, breathWave)), 1.15);
+      const breathLevel = shapedBreath * t2GlowState.breathGate;
+
+      // Decay voice trackers cleanly so switching back to Voice-reactive has no stale jump
+      t2GlowState.voiceEnv *= Math.pow(0.88, frames60);
+      t2GlowState.voiceSmooth *= Math.pow(0.88, frames60);
+
+      if (
+        !isSpeaking &&
+        nowMs >= t2GlowState.fadeUntilMs &&
+        t2GlowState.breathGate <= 0.004
+      ) {
+        stopT2SpeechGlowLoop(true);
+        return;
+      }
+
+      peakOpacity = breathLevel;
+      glowDrive = breathLevel;
+      energy = breathLevel;
+    } else {
+      t2GlowState.breathGate *= Math.pow(0.88, frames60);
+
+      let targetVoice = 0;
+      if (isSpeaking) {
+        let rawLvl = null;
+        if (APP.tts && typeof APP.tts.getPlaybackLevel === 'function') {
+          rawLvl = APP.tts.getPlaybackLevel('voice');
+        }
+        if (typeof rawLvl === 'number' && Number.isFinite(rawLvl)) {
+          const clamped = Math.max(0, Math.min(1, rawLvl));
+          targetVoice = clamped > 0.012 ? Math.min(1, clamped * 1.35) : 0;
+        } else {
+          targetVoice = samplePseudoVocalModulation(t2GlowState.phaseSec);
+        }
+      }
+
+      // 2-stage frame-rate-independent smooth envelope (organic non-jittery glide, returns cleanly to 0 between words)
+      const rate60 = targetVoice > t2GlowState.voiceEnv ? T2_GLOW_ATTACK_60 : T2_GLOW_RELEASE_60;
+      const alpha1 = 1 - Math.pow(1 - rate60, frames60);
+      t2GlowState.voiceEnv += (targetVoice - t2GlowState.voiceEnv) * alpha1;
+      if (t2GlowState.voiceEnv < 0.0005 && targetVoice === 0) {
+        t2GlowState.voiceEnv = 0;
+      }
+
+      const alpha2 = 1 - Math.pow(1 - T2_GLOW_SMOOTH_60, frames60);
+      t2GlowState.voiceSmooth += (t2GlowState.voiceEnv - t2GlowState.voiceSmooth) * alpha2;
+      if (t2GlowState.voiceSmooth < 0.0005 && t2GlowState.voiceEnv === 0) {
+        t2GlowState.voiceSmooth = 0;
+      }
+
+      if (
+        !isSpeaking &&
+        nowMs >= t2GlowState.fadeUntilMs &&
+        t2GlowState.voiceEnv <= 0.004 &&
+        t2GlowState.voiceSmooth <= 0.004
+      ) {
+        stopT2SpeechGlowLoop(true);
+        return;
+      }
+
+      const smoothVoice = Math.max(0, Math.min(1, t2GlowState.voiceSmooth));
+      // Gentle-start convex LUT curve: stays at 0 (normal brightness) on pauses/soft tails, rises smoothly to 1.0 on peaks
+      const lutNorm = Math.max(0, Math.min(1, (smoothVoice - 0.15) / 0.43));
+      peakOpacity = Math.pow(lutNorm, 1.95);
+      // Soft outer halo curve breathing smoothly in sync with speech
+      const glowNorm = Math.max(0, Math.min(1, (smoothVoice - 0.08) / 0.50));
+      glowDrive = Math.pow(glowNorm, 1.45);
+      const ambient = isSpeaking
+        ? (0.5 + 0.5 * Math.sin(t2GlowState.phaseSec * 2.55))
+        : 0;
+      energy = Math.max(0, Math.min(1, ambient * 0.20 + glowDrive * 0.80));
+    }
 
     if (tier2Row) {
       t2GlowState.painted = true;
@@ -10429,6 +10744,9 @@
 
   if (bus && typeof bus.on === 'function') {
     bus.on('tts:playing', () => {
+      if (!t2GlowState.speakingClassOn && t2GlowState.breathGate <= 0.01) {
+        t2GlowState.breathPhaseSec = 0;
+      }
       t2GlowState.hasSpoken = true;
       startT2SpeechGlowLoop();
     });
