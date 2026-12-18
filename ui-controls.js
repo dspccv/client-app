@@ -9432,6 +9432,77 @@
     });
   }
 
+  // Exact 5-point CapCut peak tone curve LUT: (0,0), (94,93), (150,142), (189,203), (255,255)
+  const PILL_PEAK_TONE_LUT = (() => {
+    const xs = [0, 94, 150, 189, 255];
+    const ys = [0, 93, 142, 203, 255];
+    const n = xs.length;
+    const h = [];
+    const delta = [];
+    for (let i = 0; i < n - 1; i++) {
+      h.push(xs[i + 1] - xs[i]);
+      delta.push((ys[i + 1] - ys[i]) / h[i]);
+    }
+    const m = new Array(n).fill(0);
+    m[0] = delta[0];
+    m[n - 1] = delta[n - 2];
+    for (let i = 1; i < n - 1; i++) {
+      if (delta[i - 1] * delta[i] <= 0) {
+        m[i] = 0;
+      } else {
+        const w1 = 2 * h[i] + h[i - 1];
+        const w2 = h[i] + 2 * h[i - 1];
+        m[i] = (w1 + w2) / (w1 / delta[i - 1] + w2 / delta[i]);
+      }
+    }
+    const lut = new Uint8Array(256);
+    for (let x = 0; x < 256; x++) {
+      let seg = 0;
+      while (seg < n - 2 && x > xs[seg + 1]) seg++;
+      const t = (x - xs[seg]) / h[seg];
+      const t2 = t * t;
+      const t3 = t2 * t;
+      const h00 = 2 * t3 - 3 * t2 + 1;
+      const h10 = t3 - 2 * t2 + t;
+      const h01 = -2 * t3 + 3 * t2;
+      const h11 = t3 - t2;
+      const y = h00 * ys[seg] + h10 * h[seg] * m[seg] + h01 * ys[seg + 1] + h11 * h[seg] * m[seg + 1];
+      lut[x] = Math.max(0, Math.min(255, Math.round(y)));
+    }
+    return lut;
+  })();
+
+  function buildPeakTonePillBgDataUrl(img) {
+    try {
+      const nw = img.naturalWidth || img.width || 1;
+      const nh = img.naturalHeight || img.height || 1;
+      const scale = Math.min(1, 900 / nw, 420 / nh);
+      const tw = Math.max(1, Math.round(nw * scale));
+      const th = Math.max(1, Math.round(nh * scale));
+      const canvas = document.createElement('canvas');
+      canvas.width = tw;
+      canvas.height = th;
+      const ctx = canvas.getContext('2d', { willReadFrequently: true });
+      ctx.drawImage(img, 0, 0, tw, th);
+      const imgData = ctx.getImageData(0, 0, tw, th);
+      const px = imgData.data;
+      const lut = PILL_PEAK_TONE_LUT;
+      for (let i = 0; i < px.length; i += 4) {
+        px[i] = lut[px[i]];
+        px[i + 1] = lut[px[i + 1]];
+        px[i + 2] = lut[px[i + 2]];
+      }
+      ctx.putImageData(imgData, 0, 0);
+      try {
+        const webp = canvas.toDataURL('image/webp', 0.90);
+        if (webp && webp.startsWith('data:image/webp;base64,')) return webp;
+      } catch (_) {}
+      return canvas.toDataURL('image/jpeg', 0.90);
+    } catch (_) {
+      return '';
+    }
+  }
+
   const pillBgLightnessCache = new Map();
   let pillBgLightnessReqId = 0;
 
@@ -9534,10 +9605,12 @@
           const avgOkL = count > 0 ? (sumL / count) : 0;
           const isLight = avgOkL > 0.54;
           const filters = buildAdaptivePillBloomFilters(srgbLums) || { hiFilter: '', bloomFilter: '' };
+          const peakDataUrl = buildPeakTonePillBgDataUrl(img);
           const profile = {
             isLight,
             hiFilter: filters.hiFilter,
-            bloomFilter: filters.bloomFilter
+            bloomFilter: filters.bloomFilter,
+            peakDataUrl
           };
           if (pillBgLightnessCache.size >= 24) {
             const firstKey = pillBgLightnessCache.keys().next().value;
@@ -9560,7 +9633,7 @@
 
   function applyPillBgProfileToDom(profile) {
     if (!tier2Row) return;
-    const prof = profile || { isLight: false, hiFilter: '', bloomFilter: '' };
+    const prof = profile || { isLight: false, hiFilter: '', bloomFilter: '', peakDataUrl: '' };
     tier2Row.classList.toggle('is-light-bg', Boolean(prof.isLight));
     if (prof.hiFilter) {
       tier2Row.style.setProperty('--t2-hi-filter', prof.hiFilter);
@@ -9571,6 +9644,11 @@
       tier2Row.style.setProperty('--t2-bloom-filter', prof.bloomFilter);
     } else {
       tier2Row.style.removeProperty('--t2-bloom-filter');
+    }
+    if (prof.peakDataUrl) {
+      tier2Row.style.setProperty('--t2-bg-peak-img', `url("${prof.peakDataUrl.replace(/"/g, '\\"')}")`);
+    } else {
+      tier2Row.style.removeProperty('--t2-bg-peak-img');
     }
   }
 
@@ -10196,6 +10274,7 @@
       tier2Row.style.removeProperty('--t2-glow-scale');
       tier2Row.style.removeProperty('--t2-glow-scale-x');
       tier2Row.style.removeProperty('--t2-inner-opacity');
+      tier2Row.style.removeProperty('--t2-peak-opacity');
       tier2Row.style.removeProperty('--t2-bloom-opacity');
     }
   }
@@ -10299,12 +10378,14 @@
       const glowScaleY = 1.0 + energy * 0.12;        // 1.00 .. 1.12
       const glowScaleX = 1.0 + energy * 0.036;       // proportional horizontal bleed within 16px margins
       const innerOpacity = 0.06 + energy * 0.30;     // restrained glass highlight inside clip
-      const bloomOpacity = 0.10 + energy * 0.44;     // soft internal dual-lobe OLED swell
+      const peakOpacity = Math.max(0, Math.min(1, energy)); // 0 -> 1 crossfade to CapCut peak tone-curve
+      const bloomOpacity = 0.10 + energy * 0.44;     // soft internal dual-lobe mist/blur swell
 
       tier2Row.style.setProperty('--t2-glow-opacity', glowOpacity.toFixed(3));
       tier2Row.style.setProperty('--t2-glow-scale', glowScaleY.toFixed(4));
       tier2Row.style.setProperty('--t2-glow-scale-x', glowScaleX.toFixed(4));
       tier2Row.style.setProperty('--t2-inner-opacity', innerOpacity.toFixed(3));
+      tier2Row.style.setProperty('--t2-peak-opacity', peakOpacity.toFixed(3));
       tier2Row.style.setProperty('--t2-bloom-opacity', bloomOpacity.toFixed(3));
     }
 

@@ -2227,6 +2227,7 @@
       --t2-glow-scale: 1;
       --t2-glow-scale-x: 1;
       --t2-inner-opacity: 0.06;
+      --t2-peak-opacity: 0;
       --t2-bloom-opacity: 0.10;
       position: relative;
       isolation: isolate;
@@ -2394,7 +2395,7 @@
       -webkit-clip-path: inset(0 round 9999px);
     }
 
-    /* Soft external OLED Ambilight bloom behind pill (tight 2x shorter reach, -50% intensity, 400ms ease-out fade) */
+    /* Soft external OLED Ambilight bloom behind pill (uniform perimeter, G-shaped shoulder falloff, 400ms ease-out fade) */
     .t2-pill-aura {
       position: absolute;
       inset: 0;
@@ -2417,43 +2418,45 @@
       pointer-events: none;
       transform-origin: center center;
       transform: translate3d(0, 0, 0) scale3d(
-        calc(1 + (var(--t2-glow-scale-x, 1) - 1) * 0.5),
-        calc(1 + (var(--t2-glow-scale, 1) - 1) * 0.5),
+        calc(1 + (var(--t2-glow-scale-x, 1) - 1) * 0.42),
+        calc(1 + (var(--t2-glow-scale, 1) - 1) * 0.42),
         1
       );
       will-change: opacity, transform;
     }
 
-    /* Primary OLED bloom ring: compact tight halo */
+    /* Primary plateau shoulder: uniform perimeter hold with steep non-linear knee drop */
     .t2-pill-aura::before {
-      inset: -3.5px -2.5px;
-      border-radius: 44px;
-      opacity: calc(var(--t2-glow-opacity, 0.25) * 0.5);
+      inset: -4px;
+      border-radius: 45px;
+      opacity: calc(var(--t2-glow-opacity, 0.25) * 0.46);
       background-color: transparent;
       background-image: radial-gradient(
-        ellipse 88% 96% at 50% 50%,
+        ellipse 96% 96% at 50% 50%,
         rgba(var(--t2-speak-rgb, 184, 236, 255), 0.50) 0%,
-        rgba(var(--t2-speak-rgb, 184, 236, 255), 0.20) 52%,
-        rgba(var(--t2-speak-rgb, 184, 236, 255), 0) 86%
+        rgba(var(--t2-speak-rgb, 184, 236, 255), 0.46) 72%,
+        rgba(var(--t2-speak-rgb, 184, 236, 255), 0.16) 85%,
+        rgba(var(--t2-speak-rgb, 184, 236, 255), 0) 95%
       );
-      filter: blur(6px);
-      -webkit-filter: blur(6px);
+      filter: blur(2.4px);
+      -webkit-filter: blur(2.4px);
     }
 
-    /* Secondary atmospheric OLED halo: halved reach and softened intensity */
+    /* Secondary outer knee feather: rounds off the G-curve edge without long haze */
     .t2-pill-aura::after {
-      inset: -7px -5px;
-      border-radius: 48px;
-      opacity: calc(var(--t2-glow-opacity, 0.25) * 0.22);
+      inset: -5.5px;
+      border-radius: 46.5px;
+      opacity: calc(var(--t2-glow-opacity, 0.25) * 0.16);
       background-color: transparent;
       background-image: radial-gradient(
-        ellipse 92% 100% at 50% 50%,
-        rgba(var(--t2-speak-rgb, 184, 236, 255), 0.30) 0%,
-        rgba(var(--t2-speak-rgb, 184, 236, 255), 0.10) 56%,
-        rgba(var(--t2-speak-rgb, 184, 236, 255), 0) 88%
+        ellipse 98% 98% at 50% 50%,
+        rgba(var(--t2-speak-rgb, 184, 236, 255), 0.28) 0%,
+        rgba(var(--t2-speak-rgb, 184, 236, 255), 0.24) 76%,
+        rgba(var(--t2-speak-rgb, 184, 236, 255), 0.08) 90%,
+        rgba(var(--t2-speak-rgb, 184, 236, 255), 0) 100%
       );
-      filter: blur(10px);
-      -webkit-filter: blur(10px);
+      filter: blur(4.2px);
+      -webkit-filter: blur(4.2px);
     }
 
     .tier2-row.has-custom-bg .t2-pill-aura::before {
@@ -2461,8 +2464,8 @@
       background-size: cover;
       background-position: center;
       background-repeat: no-repeat;
-      filter: blur(6px) saturate(1.30) brightness(1.08);
-      -webkit-filter: blur(6px) saturate(1.30) brightness(1.08);
+      filter: blur(2.4px) saturate(1.26) brightness(1.06);
+      -webkit-filter: blur(2.4px) saturate(1.26) brightness(1.06);
     }
 
     .tier2-row.has-custom-bg .t2-pill-aura::after {
@@ -2470,21 +2473,21 @@
       background-size: cover;
       background-position: center;
       background-repeat: no-repeat;
-      filter: blur(11px) saturate(1.38) brightness(1.04);
-      -webkit-filter: blur(11px) saturate(1.38) brightness(1.04);
+      filter: blur(4.4px) saturate(1.32) brightness(1.02);
+      -webkit-filter: blur(4.4px) saturate(1.32) brightness(1.02);
     }
 
     .tier2-row.has-custom-bg.is-light-bg .t2-pill-aura::before {
-      filter: blur(6px) saturate(1.18) brightness(1.00);
-      -webkit-filter: blur(6px) saturate(1.18) brightness(1.00);
+      filter: blur(2.4px) saturate(1.16) brightness(1.00);
+      -webkit-filter: blur(2.4px) saturate(1.16) brightness(1.00);
     }
 
     .tier2-row.has-custom-bg.is-light-bg .t2-pill-aura::after {
-      filter: blur(11px) saturate(1.22) brightness(0.98);
-      -webkit-filter: blur(11px) saturate(1.22) brightness(0.98);
+      filter: blur(4.4px) saturate(1.20) brightness(0.98);
+      -webkit-filter: blur(4.4px) saturate(1.20) brightness(0.98);
     }
 
-    /* Pass 1: Color-dodge specular highlight lift inside clip (lifts ultra-bright pixels, leaves shadows untouched, zero CSS filter) */
+    /* Pass 1: Pre-baked tone-curve peak brightness/contrast crossfade inside clip (zero blend-mode artifacts, zero filter) */
     .t2-pill-highlights {
       position: absolute;
       left: 0;
@@ -2497,7 +2500,6 @@
       pointer-events: none;
       opacity: 0;
       display: none;
-      mix-blend-mode: color-dodge;
       transition: opacity 400ms ease-out;
       will-change: opacity;
     }
@@ -2516,11 +2518,11 @@
       inset: 0;
       border-radius: inherit;
       pointer-events: none;
-      opacity: min(1, calc(var(--t2-inner-opacity, 0.06) * 1.55));
-      background-color: #000000;
+      opacity: var(--t2-peak-opacity, 0);
+      background-color: #121218;
       background-image:
-        linear-gradient(rgba(0, 0, 0, 0.34), rgba(0, 0, 0, 0.34)),
-        var(--t2-bg-img);
+        linear-gradient(rgba(10, 10, 14, 0.22), rgba(10, 10, 14, 0.22)),
+        var(--t2-bg-peak-img, var(--t2-bg-img));
       background-size: cover;
       background-position: center;
       background-repeat: no-repeat;
@@ -2529,13 +2531,13 @@
     }
 
     .tier2-row.has-custom-bg.is-light-bg .t2-pill-highlights::before {
-      opacity: min(1, calc(var(--t2-inner-opacity, 0.06) * 1.35));
+      background-color: #e6e7eb;
       background-image:
-        linear-gradient(rgba(0, 0, 0, 0.42), rgba(0, 0, 0, 0.42)),
-        var(--t2-bg-img);
+        linear-gradient(rgba(255, 255, 255, 0.08), rgba(255, 255, 255, 0.08)),
+        var(--t2-bg-peak-img, var(--t2-bg-img));
     }
 
-    /* Pass 2: Soft atmospheric dual-lobe OLED swell inside clip (pure gradients, zero filter/box-shadow) */
+    /* Pass 2: Soft atmospheric dual-lobe mist/blur swell inside clip (pure gradients, zero filter/box-shadow) */
     .t2-pill-bloom {
       position: absolute;
       left: 0;
