@@ -1102,13 +1102,16 @@
     // 3. INNER STATUS LABEL & LIVE VOICE WAVE (BOTH USER & AI MODEL)
     // ---------------------------------------------------------------------
     const maxTextW = innerR * 1.66;
+    const statusSize = Math.min(22.5, Math.max(17.5, innerR * 0.215));
+    const hintSize = Math.min(16, Math.max(13, innerR * 0.152));
+    const hintColor = 'rgba(204, 212, 232, 0.68)';
 
     if (phase === 'speaking') {
-      // No status text during AI playback — centered 28-bar scrolling voice graph in light sky-blue
-      const plotW = Math.round(innerR * 1.46);
-      const plotH = Math.max(32, Math.round(innerR * 0.46));
+      // 28-bar scrolling voice graph + "Tap to interrupt" hint below
+      const plotW = Math.round(innerR * 1.44);
+      const plotH = Math.max(30, Math.round(innerR * 0.44));
       const plotX = cx - plotW * 0.5;
-      const plotY = cy - plotH * 0.5;
+      const plotY = cy - Math.round(plotH * 0.68);
       const plotBottom = plotY + plotH;
 
       // Subtle hairline baseline
@@ -1133,30 +1136,29 @@
         drawRoundedRectPath(ctx, bx, by, barW, h, barW * 0.5);
         ctx.fill();
       }
+
+      const interruptHintY = plotBottom + Math.max(20, innerR * 0.21);
+      drawFittedCenterText(ctx, 'Tap to interrupt', cx, interruptHintY, innerR * 1.54, hintSize, '500', hintColor);
       return;
     }
 
-    const statusSize = Math.min(18.5, Math.max(14.5, innerR * 0.178));
-    const hintSize = Math.min(13, Math.max(10.5, innerR * 0.122));
-    const hintColor = 'rgba(196, 204, 224, 0.58)';
-
     if (phase === 'idle') {
-      drawFittedCenterText(ctx, 'Tap to start', cx, cy, maxTextW, statusSize, '500', 'rgba(232, 236, 244, 0.90)');
+      drawFittedCenterText(ctx, 'Tap to start', cx, cy, maxTextW, statusSize, '500', 'rgba(232, 236, 244, 0.92)');
       return;
     }
 
     if (phase === 'starting') {
-      const labelY = cy - Math.max(9, innerR * 0.09);
-      const hintY = cy + Math.max(12, innerR * 0.12);
-      drawFittedCenterText(ctx, 'Listening', cx, labelY, maxTextW, statusSize, '500', 'rgba(240, 244, 252, 0.90)');
+      const labelY = cy - Math.max(11, innerR * 0.115);
+      const hintY = cy + Math.max(14, innerR * 0.145);
+      drawFittedCenterText(ctx, 'Listening', cx, labelY, maxTextW, statusSize, '500', 'rgba(240, 244, 252, 0.92)');
       drawFittedCenterText(ctx, 'Tap to pause', cx, hintY, maxTextW, hintSize, '500', hintColor);
       return;
     }
 
     if (wantsSpinner) {
-      const labelY = cy - Math.max(9, innerR * 0.09);
-      const hintY = cy + Math.max(12, innerR * 0.12);
-      drawFittedCenterText(ctx, getStatusLabelForPhase(phase), cx, labelY, maxTextW, statusSize, '500', 'rgba(240, 243, 252, 0.94)');
+      const labelY = cy - Math.max(11, innerR * 0.115);
+      const hintY = cy + Math.max(14, innerR * 0.145);
+      drawFittedCenterText(ctx, getStatusLabelForPhase(phase), cx, labelY, maxTextW, statusSize, '500', 'rgba(240, 243, 252, 0.95)');
       drawFittedCenterText(ctx, 'Tap to cancel', cx, hintY, maxTextW, hintSize, '500', hintColor);
       return;
     }
@@ -1164,15 +1166,15 @@
     // phase === 'listening' || phase === 'countdown'
     const isCountdownWithTimer = phase === 'countdown' && remCountdownSec > 0.05;
     const statusY = isCountdownWithTimer
-      ? cy - Math.max(30, innerR * 0.42)
-      : cy - Math.max(22, innerR * 0.35);
-    const subY = cy - Math.max(8, innerR * 0.14);
+      ? cy - Math.max(38, innerR * 0.48)
+      : cy - Math.max(29, innerR * 0.40);
+    const subY = cy - Math.max(10, innerR * 0.16);
     drawFittedCenterText(ctx, 'Listening', cx, statusY, maxTextW, statusSize, '500', 'rgba(248, 250, 255, 0.96)');
 
     if (isCountdownWithTimer) {
-      const timerY = cy - Math.max(16, innerR * 0.22);
-      const hintY = cy - Math.max(3, innerR * 0.05);
-      const timerSize = Math.min(14, Math.max(11.5, innerR * 0.132));
+      const timerY = cy - Math.max(20, innerR * 0.25);
+      const hintY = cy - Math.max(4, innerR * 0.05);
+      const timerSize = Math.min(17, Math.max(13.5, innerR * 0.16));
       drawFittedCenterText(
         ctx,
         `${remCountdownSec.toFixed(1)}s`,
@@ -1181,7 +1183,7 @@
         maxTextW,
         timerSize,
         '600',
-        'rgba(125, 255, 207, 0.94)'
+        'rgba(125, 255, 207, 0.95)'
       );
       drawFittedCenterText(ctx, 'Tap to pause', cx, hintY, maxTextW, hintSize, '500', hintColor);
     } else {
@@ -1190,12 +1192,12 @@
 
     const plotW = Math.round(innerR * 1.44);
     const plotH = isCountdownWithTimer
-      ? Math.max(26, Math.round(innerR * 0.40))
-      : Math.max(30, Math.round(innerR * 0.44));
+      ? Math.max(24, Math.round(innerR * 0.36))
+      : Math.max(28, Math.round(innerR * 0.42));
     const plotX = cx - plotW * 0.5;
     const plotY = isCountdownWithTimer
-      ? cy + Math.max(8, Math.round(innerR * 0.10))
-      : cy + Math.round(innerR * 0.06);
+      ? cy + Math.max(12, Math.round(innerR * 0.13))
+      : cy + Math.max(4, Math.round(innerR * 0.05));
     const plotBottom = plotY + plotH;
 
     const dispMinDb = Math.max(-82, vadNoiseFloorDb - 3);
@@ -1376,7 +1378,7 @@
     if (subTextEl) subTextEl.textContent = '';
     if (ringBtnEl) {
       const label = getStatusLabelForPhase(nextPhase);
-      ringBtnEl.setAttribute('aria-label', label || 'Hands Free speaking');
+      ringBtnEl.setAttribute('aria-label', label || 'Tap to interrupt');
     }
     if (nextPhase !== 'countdown') {
       stopCountdownVisuals();

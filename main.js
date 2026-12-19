@@ -10,6 +10,7 @@
     pruneUsageLog24h, normalizeResetTimestampMs,
     normalizeAiHistoryAccess, clampAutoBackupIntervalMin, clampAutoBackupMaxFiles,
     normalizePinMode, getPinDigitLength, normalizePinHash, isPinLockActive, syncPinLockCacheFlag,
+    normalizeColorScheme, applyColorScheme,
     clampHandsFreePauseSec, normalizeHandsFreeButton,
     normalizeUserProfile, normalizePersona, getPersonaAiHistoryAccess, ensureUniquePersonaNames, clampDspBipolar20, clampDspCompressorPercent, normalizeVoicePreset,
     ensureVoicePresetsNormalized, findVoicePresetEntry, resolveVoicePresetKey,
@@ -122,6 +123,7 @@
         state.pinHash = '';
       }
       state.globalHistoryAccess = s.globalHistoryAccess !== false;
+      state.colorScheme = normalizeColorScheme(s.colorScheme);
 
       if (s.ttsId && TTS_MODELS.some((t) => t.id === s.ttsId)) state.ttsId = s.ttsId;
       if (s.sttId && STT_MODELS.some((st) => st.id === s.sttId)) state.sttId = s.sttId;
@@ -280,6 +282,10 @@
       if (s.activeChatId) state.activeChatId = s.activeChatId;
     } else {
       APP.chat.applySelectedModel(state.chatModels[0], false);
+    }
+
+    if (settingsReadOk && typeof applyColorScheme === 'function') {
+      applyColorScheme(state.colorScheme, { cache: true });
     }
 
     // 3. Load folders & chats strictly + prefer synchronous localStorage nav state for last active chat, scroll & expanded folders

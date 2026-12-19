@@ -6913,4 +6913,344 @@ html.pin-locked .pin-lock-cancel-btn {
     min-height: 180px;
   }
 }
-  
+
+/* ==========================================================================
+   COLOR SCHEME ACCORDION CONTROLS (#drawer #colorSchemeAccordion)
+   ========================================================================== */
+#drawer .audio-slider-card {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  --slider-bound-w: 54px;
+  height: 50px;
+  min-height: 50px;
+  border-radius: var(--radius-pill);
+  background-color: #1c1c21;
+  background-image: none;
+  box-shadow: none;
+  padding: 0 18px;
+}
+
+#drawer .audio-slider-card .slider-bound {
+  font-family: var(--font-sans);
+  font-size: 12px;
+  font-weight: 500;
+  letter-spacing: -0.01em;
+  color: rgba(154, 158, 174, 0.72);
+}
+
+#drawer .audio-slider-card input[type="range"].mono-range {
+  height: 50px;
+  padding: 0;
+  background: transparent;
+  border-radius: 0;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+#drawer .audio-slider-card input[type="range"].mono-range::-webkit-slider-runnable-track {
+  height: 4px;
+  border-radius: var(--radius-pill);
+  background: rgba(255, 255, 255, 0.14);
+}
+
+#drawer .audio-slider-card input[type="range"].mono-range::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 24px;
+  height: 24px;
+  margin-top: -10px;
+  border-radius: 50%;
+  background: #eef0f6;
+  box-shadow:
+    0 2px 8px rgba(0, 0, 0, 0.68),
+    0 0 0 1px rgba(255, 255, 255, 0.2);
+  cursor: pointer;
+  transition: transform 0.12s ease, background-color 0.12s ease;
+}
+
+#drawer .audio-slider-card input[type="range"].mono-range:active::-webkit-slider-thumb {
+  transform: scale(1.12);
+  background: #ffffff;
+}
+
+#drawer .audio-slider-card input[type="range"].mono-range::-moz-range-track {
+  height: 4px;
+  border-radius: var(--radius-pill);
+  background: rgba(255, 255, 255, 0.14);
+}
+
+#drawer .audio-slider-card input[type="range"].mono-range::-moz-range-thumb {
+  width: 24px;
+  height: 24px;
+  border: none;
+  border-radius: 50%;
+  background: #eef0f6;
+  box-shadow:
+    0 2px 8px rgba(0, 0, 0, 0.68),
+    0 0 0 1px rgba(255, 255, 255, 0.2);
+  cursor: pointer;
+}
+
+#drawer #colorSchemeGreySection {
+  gap: 10px;
+}
+
+#drawer #colorSchemeGreySection .audio-sliders-stack {
+  gap: 12px;
+}
+
+#drawer .cs-bg-swatch-dot {
+  background-color: #000000;
+  box-shadow:
+    inset 0 0 0 1px rgba(255, 255, 255, 0.28),
+    0 1px 4px rgba(0, 0, 0, 0.55);
+}
+
+#drawer .cs-reset-btn {
+  width: 100%;
+  height: 46px;
+  min-height: 46px;
+  border-radius: var(--radius-pill);
+  background-color: #1b1b23;
+  color: rgba(232, 236, 246, 0.92);
+  font-family: var(--font-sans);
+  font-size: 15px;
+  font-weight: 540;
+  letter-spacing: -0.01em;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: background-color 0.14s ease, color 0.14s ease, transform 0.1s ease, opacity 0.14s ease;
+}
+
+#drawer .cs-reset-btn:active:not(:disabled) {
+  background-color: #252530;
+  color: #ffffff;
+  transform: scale(0.985);
+}
+
+#drawer .cs-reset-btn:disabled {
+  opacity: 0.4;
+  pointer-events: none;
+}
+
+/* ==========================================================================
+   COLOR SCHEME OVERRIDE (html.cs-override) — MENUS, PLAQUES, MODALS & LISTS
+   Menu canvas = --cs-menu-bg; all neutral/tinted greys = --cs-g0..--cs-g9
+   Text colors untouched; accents & custom chat/folder colors preserved.
+   ========================================================================== */
+html.cs-override #audioPanel.slide-panel,
+html.cs-override #personaPanel.slide-panel,
+html.cs-override #drawer {
+  --voice-layer-base: var(--cs-menu-bg);
+  --voice-layer-panel: var(--cs-g4);
+  --voice-layer-deep: var(--cs-g4);
+  --voice-layer-input: var(--cs-g3);
+  --voice-dropdown-bg: var(--cs-g4);
+  --voice-dropdown-active-bg: var(--cs-g5);
+  --voice-slider-card-bg: var(--cs-g4);
+  background-color: var(--cs-menu-bg);
+}
+
+html.cs-override #audioPanel.slide-panel .audio-panel-header,
+html.cs-override #personaPanel.slide-panel .audio-panel-header,
+html.cs-override #drawer .audio-panel-header,
+html.cs-override #historyDrawer,
+html.cs-override .spectrum-color-modal,
+html.cs-override .spectrum-color-header,
+html.cs-override .spectrum-color-footer {
+  background-color: var(--cs-menu-bg);
+}
+
+html.cs-override .chat-item.is-folder.is-folder-anim-anchor,
+html.cs-override .chat-item.is-folder.is-folder-anim-anchor.selected,
+html.cs-override .dnd-drag-ghost.is-folder-ghost .chat-item:not(.is-hidden),
+html.cs-override .dnd-drag-ghost.is-folder-ghost .chat-item.selected:not(.is-hidden) {
+  background-color: var(--cs-menu-bg) !important;
+}
+
+/* Primary matte plaques, cards, sliders, buttons & dropdowns (--cs-g4) */
+html.cs-override #audioPanel.slide-panel .audio-card,
+html.cs-override #audioPanel.slide-panel .audio-row-card,
+html.cs-override #audioPanel.slide-panel .audio-slider-card,
+html.cs-override #audioPanel.slide-panel .audio-nested-accordion,
+html.cs-override #audioPanel.slide-panel .audio-accordion-body,
+html.cs-override #audioPanel.slide-panel .audio-preset-btn,
+html.cs-override #audioPanel.slide-panel .audio-tagpack-wrap,
+html.cs-override #audioPanel.slide-panel .audio-preset-more-btn,
+html.cs-override #audioPanel.slide-panel .dsp-preset-btn:not(.is-active),
+html.cs-override #audioPanel.slide-panel .audio-file-btn,
+html.cs-override #personaPanel.slide-panel .audio-card,
+html.cs-override #personaPanel.slide-panel .audio-row-card,
+html.cs-override #personaPanel.slide-panel .audio-slider-card,
+html.cs-override #personaPanel.slide-panel .audio-nested-accordion,
+html.cs-override #personaPanel.slide-panel .audio-accordion-body,
+html.cs-override #personaPanel.slide-panel .audio-preset-btn,
+html.cs-override #personaPanel.slide-panel .audio-tagpack-wrap,
+html.cs-override #personaPanel.slide-panel .audio-preset-more-btn,
+html.cs-override #personaPanel.slide-panel .persona-action-btn:not(.is-primary),
+html.cs-override #drawer .audio-card,
+html.cs-override #drawer .audio-row-card,
+html.cs-override #drawer .audio-slider-card,
+html.cs-override #drawer .drawer-section-card,
+html.cs-override #drawer .drawer-version-badge,
+html.cs-override #drawer .drawer-or-key-wrap,
+html.cs-override #drawer .drawer-add-key-btn,
+html.cs-override #drawer .backup-stats-card,
+html.cs-override #drawer .media-mgr-card,
+html.cs-override #drawer .media-mgr-empty,
+html.cs-override #drawer .media-mgr-tabs,
+html.cs-override #drawer .media-mgr-tool-btn,
+html.cs-override #drawer .cs-reset-btn,
+html.cs-override .history-glass-btn,
+html.cs-override .history-header-bar.is-searching .history-search-pill,
+html.cs-override .spectrum-preview-card,
+html.cs-override .spectrum-swatches-row,
+html.cs-override .spectrum-act-btn.is-cancel,
+html.cs-override .ctx-menu.ios-ctx-menu,
+html.cs-override .ctx-menu.ios-ctx-menu.voice-preset-ctx-menu {
+  background-color: var(--cs-g4);
+}
+
+/* Pressed / elevated interactive surfaces (--cs-g5) */
+html.cs-override #audioPanel.slide-panel .audio-preset-btn:active,
+html.cs-override #audioPanel.slide-panel .audio-preset-btn.open,
+html.cs-override #audioPanel.slide-panel .audio-preset-btn.ctx-active,
+html.cs-override #audioPanel.slide-panel .audio-preset-btn.context-highlight,
+html.cs-override #audioPanel.slide-panel .audio-preset-more-btn:active:not(:disabled),
+html.cs-override #audioPanel.slide-panel .audio-tagpack-wrap:active:not(.is-disabled),
+html.cs-override #audioPanel.slide-panel .dsp-preset-btn:not(.is-active):active:not(:disabled),
+html.cs-override #audioPanel.slide-panel .audio-file-btn:active,
+html.cs-override #personaPanel.slide-panel .audio-preset-btn:active,
+html.cs-override #personaPanel.slide-panel .audio-preset-btn.open,
+html.cs-override #personaPanel.slide-panel .audio-preset-btn.ctx-active,
+html.cs-override #personaPanel.slide-panel .audio-preset-btn.context-highlight,
+html.cs-override #personaPanel.slide-panel .audio-preset-more-btn:active:not(:disabled),
+html.cs-override #personaPanel.slide-panel .audio-tagpack-wrap:active:not(.is-disabled),
+html.cs-override #personaPanel.slide-panel .persona-action-btn:not(.is-primary):active:not(:disabled),
+html.cs-override #drawer .drawer-or-key-wrap:focus-within,
+html.cs-override #drawer .drawer-add-key-btn:active,
+html.cs-override #drawer .media-mgr-tool-btn:active,
+html.cs-override #drawer .media-mgr-tool-btn.open,
+html.cs-override #drawer .media-mgr-sel-bar,
+html.cs-override #drawer .media-mgr-file-btn:active,
+html.cs-override #drawer .cs-reset-btn:active:not(:disabled),
+html.cs-override .history-search-close-btn:active,
+html.cs-override .spectrum-reset-btn,
+html.cs-override .spectrum-act-btn.is-cancel:active,
+html.cs-override .ios-color-custom-action:not(.is-apply) {
+  background-color: var(--cs-g5);
+}
+
+/* Active tabs, modal buttons, toast & elevated press states (--cs-g6 / --cs-g7) */
+html.cs-override #drawer .media-mgr-tab.is-active,
+html.cs-override .ios-text-modal-tool-btn,
+html.cs-override .toast {
+  background-color: var(--cs-g6);
+}
+
+html.cs-override .ios-text-modal-tool-btn:active:not(:disabled),
+html.cs-override .spectrum-reset-btn:active:not(:disabled) {
+  background-color: var(--cs-g7);
+}
+
+/* Recessed inputs, tables, sort menus, sample rows & lore nodes (--cs-g3 / --cs-g1) */
+html.cs-override #audioPanel.slide-panel .audio-input:not(.is-bare),
+html.cs-override #audioPanel.slide-panel .audio-textarea,
+html.cs-override #audioPanel.slide-panel .audio-sample-row,
+html.cs-override #personaPanel.slide-panel .audio-input:not(.is-bare),
+html.cs-override #personaPanel.slide-panel .audio-textarea,
+html.cs-override #personaPanel.slide-panel .lore-node-empty,
+html.cs-override #personaPanel.slide-panel .lore-node-item,
+html.cs-override #personaPanel.slide-panel .audio-nested-accordion .lore-node-item,
+html.cs-override #drawer .audio-input:not(.is-bare),
+html.cs-override #drawer .drawer-section-card .input-wrap,
+html.cs-override #drawer .balance-accordion-body .stats-quota-box,
+html.cs-override #drawer .balance-accordion-body .stats-table,
+html.cs-override #drawer .stats-quota-accordion,
+html.cs-override #drawer .drawer-key-del-btn:not(:active),
+html.cs-override #drawer .backup-stats-table,
+html.cs-override #drawer .media-mgr-sel-clear,
+html.cs-override #drawer .media-mgr-file-btn,
+html.cs-override .history-sort-menu,
+html.cs-override .spectrum-hex-input,
+html.cs-override .code-block-head {
+  background-color: var(--cs-g3);
+}
+
+html.cs-override #audioPanel.slide-panel .audio-input:not(.is-bare):focus,
+html.cs-override #audioPanel.slide-panel .audio-textarea:focus,
+html.cs-override #personaPanel.slide-panel .audio-input:not(.is-bare):focus,
+html.cs-override #personaPanel.slide-panel .audio-textarea:focus,
+html.cs-override #drawer .audio-input:not(.is-bare):focus,
+html.cs-override .spectrum-hex-input:focus,
+html.cs-override .msg-att-img-box.is-missing,
+html.cs-override .ai-img-box.is-missing,
+html.cs-override .msg-att-chip.is-missing,
+html.cs-override .msg-att-media-card.is-missing,
+html.cs-override .chat-preview-feed .msg-att-img-box.is-missing,
+html.cs-override .chat-preview-feed .ai-img-box.is-missing,
+html.cs-override #drawerFabCluster .fab-sat {
+  background-color: var(--cs-g1);
+}
+
+html.cs-override .ios-text-modal-field-wrap {
+  background-color: rgba(var(--cs-g4-rgb), 0.96);
+}
+
+html.cs-override .layout-inspector-bar {
+  background-color: rgba(var(--cs-g4-rgb), 0.95);
+}
+
+html.cs-override .card-export-preview-wrap {
+  background-color: var(--cs-g0);
+}
+
+html.cs-override .card-export-cover-btn {
+  background-color: rgba(var(--cs-g3-rgb), 0.86);
+}
+
+html.cs-override .card-export-cover-btn:active {
+  background-color: rgba(var(--cs-g6-rgb), 0.94);
+}
+
+/* Duration picker wheel fades matched to --cs-g3 */
+html.cs-override .ios-wheel-stage::before {
+  background: linear-gradient(
+    180deg,
+    var(--cs-g3) 0%,
+    rgba(var(--cs-g3-rgb), 0.88) 42%,
+    rgba(var(--cs-g3-rgb), 0.35) 82%,
+    rgba(var(--cs-g3-rgb), 0) 100%
+  );
+}
+
+html.cs-override .ios-wheel-stage::after {
+  background: linear-gradient(
+    0deg,
+    var(--cs-g3) 0%,
+    rgba(var(--cs-g3-rgb), 0.88) 42%,
+    rgba(var(--cs-g3-rgb), 0.35) 82%,
+    rgba(var(--cs-g3-rgb), 0) 100%
+  );
+}
+
+/* Selection plaques in Chat History & Media Manager */
+html.cs-override .chat-item:not(.has-color)::before {
+  background-color: rgba(var(--cs-sel-rgb), 0.095);
+}
+
+html.cs-override .chat-item.selected:not(.is-hidden):not(.is-drop-into)::after {
+  background: linear-gradient(
+    135deg,
+    rgba(var(--cs-sel-rgb), 0.14) 0%,
+    rgba(var(--cs-sel-rgb), 0.05) 32%,
+    rgba(var(--cs-sel-rgb), 0.025) 68%,
+    rgba(var(--cs-sel-rgb), 0.09) 100%
+  );
+}
+
+html.cs-override .media-mgr-card::before {
+  background-color: rgba(var(--cs-sel-rgb), 0.095);
+}

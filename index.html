@@ -21,7 +21,7 @@
 
   <!-- Critical pre-paint shell lock + modular stylesheets (static release version) -->
   <style>
-    html, body { background-color: #000000; }
+    html, body { background-color: var(--bg, #000000); }
     [hidden] { display: none !important; }
     html.ios-standalone:not(.kb-open),
     html.ios-standalone:not(.kb-open) body { height: var(--pwa-screen-h, 100lvh); }
@@ -51,6 +51,24 @@
         var pinLockFlag = window.localStorage && window.localStorage.getItem('OpenRouterPWA_PinLock_v1');
         if (pinLockFlag === '4' || pinLockFlag === '6') {
           document.documentElement.classList.add('pin-locked');
+        }
+      } catch (_) {}
+      try {
+        var csRaw = window.localStorage && window.localStorage.getItem('OpenRouterPWA_ColorScheme_v1');
+        if (csRaw) {
+          var csData = JSON.parse(csRaw);
+          if (csData && csData.override && csData.vars && typeof csData.vars === 'object') {
+            var csRoot = document.documentElement;
+            var csKeys = Object.keys(csData.vars);
+            for (var ci = 0; ci < csKeys.length; ci++) {
+              csRoot.style.setProperty(csKeys[ci], csData.vars[csKeys[ci]]);
+            }
+            csRoot.classList.add('cs-override');
+            if (csData.chatBg) {
+              var tcMeta = document.querySelector('meta[name="theme-color"]');
+              if (tcMeta) tcMeta.setAttribute('content', csData.chatBg);
+            }
+          }
         }
       } catch (_) {}
       try {
@@ -242,14 +260,20 @@
           </button>
 
           <button class="tier2-btn t2-audio" id="audioDockBtn" aria-label="Voice and audio settings">
-            <svg viewBox="0 0 24 24" aria-hidden="true">
-              <line x1="5" y1="10.2" x2="5" y2="13.8"></line>
-              <line x1="7.8" y1="6.8" x2="7.8" y2="17.2"></line>
-              <line x1="10.6" y1="3.6" x2="10.6" y2="20.4"></line>
-              <line x1="13.4" y1="8" x2="13.4" y2="16"></line>
-              <line x1="16.2" y1="5.4" x2="16.2" y2="18.6"></line>
-              <line x1="19" y1="9.6" x2="19" y2="14.4"></line>
-            </svg>
+            <span class="t2-audio-icon-stage" aria-hidden="true">
+              <svg class="t2-audio-speaker" viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M11.2 5.4L6.6 9.1H3.6a1.1 1.1 0 0 0-1.1 1.1v3.6a1.1 1.1 0 0 0 1.1 1.1h3l4.6 3.7V5.4z"></path>
+                <path d="M15.3 8.8a4.6 4.6 0 0 1 0 6.4"></path>
+                <path d="M18.4 5.7a8.9 8.9 0 0 1 0 12.6"></path>
+              </svg>
+              <span class="t2-audio-eq" id="audioDockEq" aria-hidden="true">
+                <span class="t2-audio-bar"></span>
+                <span class="t2-audio-bar"></span>
+                <span class="t2-audio-bar"></span>
+                <span class="t2-audio-bar"></span>
+                <span class="t2-audio-bar"></span>
+              </span>
+            </span>
           </button>
         </div>
 
@@ -1623,6 +1647,90 @@
 
                               <!-- Manual Export Action -->
                               <button class="backup-create-btn" id="backupCreateBtn" type="button">Create Backup</button>
+                            </div>
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+
+                  <div class="audio-accordion is-sub" id="colorSchemeAccordion">
+                      <button class="audio-accordion-trigger" id="colorSchemeAccordionBtn" type="button" aria-expanded="false" aria-controls="colorSchemeAccordionCollapse">
+                        <span>Color Scheme</span>
+                        <span class="accordion-trigger-right">
+                          <span class="accordion-balance-val" id="colorSchemeBtnVal">Default</span>
+                          <svg class="chev" viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9"></polyline></svg>
+                        </span>
+                      </button>
+                      <div class="audio-accordion-collapse" id="colorSchemeAccordionCollapse">
+                        <div class="audio-accordion-inner">
+                          <div class="drawer-accordion-plaque">
+                            <div class="backup-accordion-stack" id="colorSchemeAccordionBody">
+                              <div class="audio-row-card" id="colorSchemeOverrideCard">
+                                <div class="audio-field-row" id="colorSchemeOverrideRow">
+                                  <span class="audio-field-label">Default scheme override</span>
+                                  <button class="audio-switch-btn" id="colorSchemeOverrideToggle" type="button" role="switch" aria-checked="false" aria-label="Default scheme override">
+                                    <span class="audio-switch-val" id="colorSchemeOverrideVal">Off</span>
+                                    <span class="audio-toggle-btn" aria-hidden="true"></span>
+                                  </button>
+                                </div>
+                              </div>
+
+                              <div class="tagpack-controls-wrap is-disabled" id="colorSchemeControlsWrap">
+                                <div class="audio-section" id="colorSchemeGreySection">
+                                  <div class="section-label">Grey Color Hue</div>
+                                  <div class="audio-sliders-stack">
+                                    <div class="audio-slider-block" id="csWarmthBlock">
+                                      <div class="section-label" title="Double-tap to reset">
+                                        <span>Warmth:</span>
+                                        <strong class="section-label-val" id="csWarmthVal">0</strong>
+                                      </div>
+                                      <div class="audio-slider-card">
+                                        <span class="slider-bound slider-bound-min">Cool</span>
+                                        <input type="range" class="mono-range" id="csWarmthSlider" min="-100" max="100" step="1" value="0" aria-label="Grey warmth" disabled>
+                                        <span class="slider-bound slider-bound-max">Warm</span>
+                                      </div>
+                                    </div>
+
+                                    <div class="audio-slider-block" id="csTintBlock">
+                                      <div class="section-label" title="Double-tap to reset">
+                                        <span>Tint:</span>
+                                        <strong class="section-label-val" id="csTintVal">0</strong>
+                                      </div>
+                                      <div class="audio-slider-card">
+                                        <span class="slider-bound slider-bound-min">Green</span>
+                                        <input type="range" class="mono-range" id="csTintSlider" min="-100" max="100" step="1" value="0" aria-label="Grey tint" disabled>
+                                        <span class="slider-bound slider-bound-max">Magenta</span>
+                                      </div>
+                                    </div>
+                                  </div>
+                                </div>
+
+                                <div class="audio-card is-grouped" id="colorSchemeBgCard">
+                                  <div class="audio-field-row tagpack-direction-row" id="csMainChatBgRow">
+                                    <span class="audio-field-label">Main chat background</span>
+                                    <button class="audio-select-btn tagpack-direction-btn persona-ring-color-btn" id="csMainChatBgBtn" type="button" aria-label="Main chat background color" disabled>
+                                      <span class="persona-ring-color-val">
+                                        <span class="persona-ring-color-dot cs-bg-swatch-dot" id="csMainChatBgSwatch" aria-hidden="true"></span>
+                                        <span class="persona-ring-color-hex" id="csMainChatBgLabel">#000000</span>
+                                      </span>
+                                      <svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><polyline points="9 6 15 12 9 18"></polyline></svg>
+                                    </button>
+                                  </div>
+
+                                  <div class="audio-field-row tagpack-direction-row" id="csMenuBgRow">
+                                    <span class="audio-field-label">Menu background</span>
+                                    <button class="audio-select-btn tagpack-direction-btn persona-ring-color-btn" id="csMenuBgBtn" type="button" aria-label="Menu background color" disabled>
+                                      <span class="persona-ring-color-val">
+                                        <span class="persona-ring-color-dot cs-bg-swatch-dot" id="csMenuBgSwatch" aria-hidden="true"></span>
+                                        <span class="persona-ring-color-hex" id="csMenuBgLabel">#0C0C10</span>
+                                      </span>
+                                      <svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><polyline points="9 6 15 12 9 18"></polyline></svg>
+                                    </button>
+                                  </div>
+                                </div>
+
+                                <button class="cs-reset-btn" id="csResetBtn" type="button" disabled>Reset</button>
+                              </div>
                             </div>
                           </div>
                         </div>

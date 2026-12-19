@@ -10602,6 +10602,7 @@
     renderPersonaLoreList();
   });
   bus.on('mic:starting', () => {
+    stopAudioDockEqLoop(false);
     closeCardExportModal();
     closeCardImportReportModal();
     closePersonaPicker();
@@ -10852,6 +10853,147 @@
     }
   }
 
+
+  /* =========================================================================
+     VOICE DOCK BUTTON SPEAKER <-> 5-BAR AUDIO-REACTIVE EQUALIZER (30 FPS GPU)
+     ========================================================================= */
+  const AUDIO_DOCK_EQ_INTERVAL_MS = 33; // Matches 30fps cached PCM envelope in tts.js
+  const AUDIO_DOCK_EQ_WEIGHTS = [0.54, 0.84, 1.0, 0.80, 0.50];
+  const AUDIO_DOCK_EQ_RATES = [6.3, 9.1, 11.6, 8.4, 5.8];
+  const AUDIO_DOCK_EQ_PHASES = [0.2, 1.45, 2.7, 4.05, 5.2];
+
+  const audioDockEqState = {
+    rafId: null,
+    lastStepMs: 0,
+    phaseSec: 0,
+    env: 0,
+    speaking: false,
+    bars: null,
+    lastScales: [0.22, 0.22, 0.22, 0.22, 0.22],
+    resetTimer: null
+  };
+
+  function getAudioDockEqBars() {
+    if (audioDockEqState.bars && audioDockEqState.bars.length > 0) {
+      return audioDockEqState.bars;
+    }
+    const eqEl = document.getElementById('audioDockEq');
+    if (!eqEl) return [];
+    audioDockEqState.bars = Array.from(eqEl.querySelectorAll('.t2-audio-bar'));
+    return audioDockEqState.bars;
+  }
+
+  function resetAudioDockEqBars() {
+    const bars = getAudioDockEqBars();
+    for (let i = 0; i < bars.length; i++) {
+      if (audioDockEqState.lastScales[i] !== 0.22) {
+        audioDockEqState.lastScales[i] = 0.22;
+        bars[i].style.transform = 'scaleY(0.22)';
+      }
+    }
+  }
+
+  function setAudioDockSpeaking(active) {
+    const next = Boolean(active);
+    if (audioDockEqState.speaking === next) return;
+    audioDockEqState.speaking = next;
+    if (audioDockBtn) {
+      audioDockBtn.classList.toggle('is-speaking', next);
+    }
+    if (audioDockEqState.resetTimer) {
+      clearTimeout(audioDockEqState.resetTimer);
+      audioDockEqState.resetTimer = null;
+    }
+    if (!next) {
+      // Wait for CSS collapse-to-speaker transition (~210ms) before parking bar heights
+      audioDockEqState.resetTimer = setTimeout(() => {
+        audioDockEqState.resetTimer = null;
+        if (!audioDockEqState.speaking) resetAudioDockEqBars();
+      }, 220);
+    }
+  }
+
+  function stopAudioDockEqLoop(immediateReset) {
+    if (audioDockEqState.rafId !== null) {
+      cancelAnimationFrame(audioDockEqState.rafId);
+      audioDockEqState.rafId = null;
+    }
+    audioDockEqState.lastStepMs = 0;
+    audioDockEqState.env = 0;
+    setAudioDockSpeaking(false);
+    if (immediateReset) {
+      if (audioDockEqState.resetTimer) {
+        clearTimeout(audioDockEqState.resetTimer);
+        audioDockEqState.resetTimer = null;
+      }
+      resetAudioDockEqBars();
+    }
+  }
+
+  function tickAudioDockEqFrame(nowMs) {
+    audioDockEqState.rafId = null;
+
+    const visible = typeof document === 'undefined' || document.visibilityState === 'visible';
+    const isPlaying = Boolean(visible && state.ttsPlayingMsgId && !state.ttsPaused);
+    if (!isPlaying) {
+      stopAudioDockEqLoop(false);
+      return;
+    }
+
+    if (audioDockEqState.lastStepMs > 0 && (nowMs - audioDockEqState.lastStepMs) < AUDIO_DOCK_EQ_INTERVAL_MS) {
+      audioDockEqState.rafId = requestAnimationFrame(tickAudioDockEqFrame);
+      return;
+    }
+
+    const dt = audioDockEqState.lastStepMs > 0
+      ? Math.min(0.08, Math.max(0.016, (nowMs - audioDockEqState.lastStepMs) * 0.001))
+      : 0.033;
+    audioDockEqState.lastStepMs = nowMs;
+    audioDockEqState.phaseSec += dt;
+
+    let targetLvl = 0;
+    let rawLvl = null;
+    if (APP.tts && typeof APP.tts.getPlaybackLevel === 'function') {
+      rawLvl = APP.tts.getPlaybackLevel('voice');
+    }
+    if (typeof rawLvl === 'number' && Number.isFinite(rawLvl)) {
+      const clamped = Math.max(0, Math.min(1, rawLvl));
+      targetLvl = clamped > 0.012 ? Math.min(1, Math.pow(clamped * 1.32, 0.88)) : 0;
+    } else {
+      targetLvl = samplePseudoVocalModulation(audioDockEqState.phaseSec);
+    }
+
+    // Fast punch on speech onset, smooth organic drop between syllables
+    const rate = targetLvl > audioDockEqState.env ? 0.56 : 0.30;
+    audioDockEqState.env += (targetLvl - audioDockEqState.env) * rate;
+    const env = audioDockEqState.env;
+
+    const bars = getAudioDockEqBars();
+    const t = audioDockEqState.phaseSec;
+    for (let i = 0; i < bars.length; i++) {
+      const w = AUDIO_DOCK_EQ_WEIGHTS[i] || 0.7;
+      const osc = 0.5 + 0.5 * Math.sin(t * AUDIO_DOCK_EQ_RATES[i] + AUDIO_DOCK_EQ_PHASES[i]);
+      const ripple = 0.5 + 0.5 * Math.cos(t * (AUDIO_DOCK_EQ_RATES[i] * 0.63) - i * 1.15);
+      const shaped = 0.20 + env * w * (0.48 + 0.36 * osc + 0.16 * ripple);
+      const scaleY = Math.max(0.18, Math.min(1.0, shaped));
+      if (Math.abs(scaleY - audioDockEqState.lastScales[i]) >= 0.008) {
+        audioDockEqState.lastScales[i] = scaleY;
+        bars[i].style.transform = `scaleY(${scaleY.toFixed(3)})`;
+      }
+    }
+
+    audioDockEqState.rafId = requestAnimationFrame(tickAudioDockEqFrame);
+  }
+
+  function startAudioDockEqLoop() {
+    if (!audioDockBtn || document.visibilityState === 'hidden') return;
+    if (!state.ttsPlayingMsgId || state.ttsPaused) return;
+    setAudioDockSpeaking(true);
+    if (audioDockEqState.rafId !== null) return;
+    audioDockEqState.lastStepMs = 0;
+    audioDockEqState.rafId = requestAnimationFrame(tickAudioDockEqFrame);
+  }
+
   if (bus && typeof bus.on === 'function') {
     bus.on('tts:playing', () => {
       if (!t2GlowState.speakingClassOn && t2GlowState.breathGate <= 0.01) {
@@ -10859,18 +11001,22 @@
       }
       t2GlowState.hasSpoken = true;
       startT2SpeechGlowLoop();
+      startAudioDockEqLoop();
     });
     bus.on('tts:paused', () => {
       t2GlowState.hasSpoken = false;
       if (t2GlowState.speakingClassOn || t2GlowState.voiceEnv > 0.004 || t2GlowState.voiceSmooth > 0.004) startT2SpeechGlowLoop();
+      stopAudioDockEqLoop(false);
     });
     bus.on('tts:stopped', () => {
       t2GlowState.hasSpoken = false;
       if (t2GlowState.speakingClassOn || t2GlowState.voiceEnv > 0.004 || t2GlowState.voiceSmooth > 0.004) startT2SpeechGlowLoop();
+      stopAudioDockEqLoop(false);
     });
     bus.on('tts:ended', () => {
       t2GlowState.hasSpoken = false;
       if (t2GlowState.speakingClassOn || t2GlowState.voiceEnv > 0.004 || t2GlowState.voiceSmooth > 0.004) startT2SpeechGlowLoop();
+      stopAudioDockEqLoop(false);
     });
   }
 
@@ -10879,9 +11025,13 @@
       scheduleComposerDraftSave(true);
       trimPillBgCachesForBackground();
       stopT2SpeechGlowLoop(true);
-    } else if (state.ttsPlayingMsgId && !state.ttsPaused && !tier2Collapsed && isT2AnimatedBgEnabled()) {
-      t2GlowState.hasSpoken = true;
-      startT2SpeechGlowLoop();
+      stopAudioDockEqLoop(true);
+    } else if (state.ttsPlayingMsgId && !state.ttsPaused) {
+      startAudioDockEqLoop();
+      if (!tier2Collapsed && isT2AnimatedBgEnabled()) {
+        t2GlowState.hasSpoken = true;
+        startT2SpeechGlowLoop();
+      }
     }
   });
 

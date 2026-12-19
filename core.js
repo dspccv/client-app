@@ -1213,6 +1213,215 @@
     return '';
   }
 
+  /* =========================================================================
+     COLOR SCHEME OVERRIDE (NEUTRAL OKLAB GREY LADDER + WARMTH/TINT + BGS)
+     ========================================================================= */
+  const COLOR_SCHEME_STORAGE_KEY = 'OpenRouterPWA_ColorScheme_v1';
+  const COLOR_SCHEME_DEFAULTS = Object.freeze({
+    override: false,
+    warmth: 0,
+    tint: 0,
+    chatBg: '#000000',
+    menuBg: '#0C0C10'
+  });
+
+  function clampColorSchemeAxis(raw) {
+    const n = Number(raw);
+    if (!Number.isFinite(n)) return 0;
+    return Math.max(-100, Math.min(100, Math.round(n)));
+  }
+
+  function normalizeColorScheme(raw) {
+    const src = raw && typeof raw === 'object' ? raw : {};
+    return {
+      override: Boolean(src.override),
+      warmth: clampColorSchemeAxis(src.warmth),
+      tint: clampColorSchemeAxis(src.tint),
+      chatBg: normalizeHexColor(src.chatBg) || COLOR_SCHEME_DEFAULTS.chatBg,
+      menuBg: normalizeHexColor(src.menuBg) || COLOR_SCHEME_DEFAULTS.menuBg
+    };
+  }
+
+  function parseHexToRgbTuple(hex, fallbackRgb) {
+    const norm = normalizeHexColor(hex);
+    if (!norm) return fallbackRgb ? fallbackRgb.slice() : [0, 0, 0];
+    return [
+      parseInt(norm.slice(1, 3), 16),
+      parseInt(norm.slice(3, 5), 16),
+      parseInt(norm.slice(5, 7), 16)
+    ];
+  }
+
+  function rgbTupleToHex(r, g, b) {
+    const h = (v) => Math.max(0, Math.min(255, Math.round(v))).toString(16).padStart(2, '0');
+    return `#${h(r)}${h(g)}${h(b)}`;
+  }
+
+  function computeTintedGreyTuple(v255, warmth, tint) {
+    const base = Math.max(0, Math.min(255, Math.round(v255)));
+    if (warmth === 0 && tint === 0) {
+      return [base, base, base];
+    }
+    const v = base / 255;
+    const lin = v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4);
+    const L = Math.cbrt(lin);
+    const w = Math.max(-100, Math.min(100, warmth)) / 100;
+    const t = Math.max(-100, Math.min(100, tint)) / 100;
+    const scale = 0.036 * Math.min(1, Math.pow(Math.max(0.001, L) / 0.28, 0.9));
+    const bVal = (w * 1.00 - t * 0.20) * scale;
+    const aVal = (t * 0.96 + w * 0.14) * scale;
+
+    const l_ = L + 0.3963377774 * aVal + 0.2158037573 * bVal;
+    const m_ = L - 0.1055613458 * aVal - 0.0638541728 * bVal;
+    const s_ = L - 0.0894841775 * aVal - 1.2914855480 * bVal;
+
+    const l = l_ * l_ * l_;
+    const m = m_ * m_ * m_;
+    const s = s_ * s_ * s_;
+
+    const rLin = +4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s;
+    const gLin = -1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s;
+    const bLin = -0.0041960863 * l - 0.7034186147 * m + 1.7076147010 * s;
+
+    const toSrgb = (x) => {
+      const c = Math.max(0, Math.min(1, x));
+      const out = c <= 0.0031308 ? 12.92 * c : 1.055 * Math.pow(c, 1 / 2.4) - 0.055;
+      return Math.max(0, Math.min(255, Math.round(out * 255)));
+    };
+    return [toSrgb(rLin), toSrgb(gLin), toSrgb(bLin)];
+  }
+
+  const COLOR_SCHEME_ROOT_VAR_KEYS = [
+    '--cs-chat-bg', '--cs-chat-bg-rgb', '--cs-menu-bg', '--cs-menu-bg-rgb',
+    '--cs-g0', '--cs-g0-rgb', '--cs-g1', '--cs-g1-rgb', '--cs-g2', '--cs-g2-rgb',
+    '--cs-g3', '--cs-g3-rgb', '--cs-g4', '--cs-g4-rgb', '--cs-g5', '--cs-g5-rgb',
+    '--cs-g6', '--cs-g6-rgb', '--cs-g7', '--cs-g7-rgb', '--cs-g8', '--cs-g8-rgb',
+    '--cs-g9', '--cs-g9-rgb', '--cs-hi-rgb', '--cs-sel-rgb', '--cs-dock-grad',
+    '--bg', '--menu-bg', '--menu-dark', '--surface-composer', '--composer-btn',
+    '--bg-code', '--bg-header-btn', '--bg-header-btn-active', '--bg-surface-hover',
+    '--composer-btn-active', '--send-ready-bg', '--mic-transcribing-bg',
+    '--bg-drawer', '--bg-drawer-plaque', '--bg-drawer-tab-active', '--bg-drawer-input',
+    '--bg-drawer-row-active', '--bg-drawer-row-selected', '--bg-drawer-row-ctx',
+    '--bg-checkbox-off', '--bg-ctx-menu', '--bg-scroll-btn', '--bg-scroll-btn-active'
+  ];
+
+  function buildColorSchemeCssVars(scheme) {
+    const s = normalizeColorScheme(scheme);
+    const chatRgb = parseHexToRgbTuple(s.chatBg, [0, 0, 0]);
+    const menuRgb = parseHexToRgbTuple(s.menuBg, [12, 12, 16]);
+    const stops = [10, 14, 18, 21, 28, 36, 45, 56, 68, 84];
+    const gTuples = stops.map((v) => computeTintedGreyTuple(v, s.warmth, s.tint));
+    const gHex = gTuples.map((t) => rgbTupleToHex(t[0], t[1], t[2]));
+    const gRgbStr = gTuples.map((t) => `${t[0]}, ${t[1]}, ${t[2]}`);
+    const hiTuple = computeTintedGreyTuple(158, s.warmth, s.tint);
+    const selTuple = computeTintedGreyTuple(228, Math.round(s.warmth * 0.55), Math.round(s.tint * 0.55));
+    const dockBase = computeTintedGreyTuple(30, s.warmth, s.tint);
+
+    const dockCurve = [
+      [1.00, 0], [0.90, 8], [0.80, 16], [0.70, 24], [0.60, 32],
+      [0.53, 42], [0.50, 55], [0.47, 68], [0.40, 76], [0.30, 82],
+      [0.17, 88], [0.07, 94], [0.00, 100]
+    ];
+    const dockStops = dockCurve.map(([k, pct]) => {
+      const r = chatRgb[0] + (dockBase[0] - chatRgb[0]) * k;
+      const g = chatRgb[1] + (dockBase[1] - chatRgb[1]) * k;
+      const b = chatRgb[2] + (dockBase[2] - chatRgb[2]) * k;
+      return `${rgbTupleToHex(r, g, b)} ${pct}%`;
+    });
+
+    const vars = {
+      '--cs-chat-bg': s.chatBg,
+      '--cs-chat-bg-rgb': `${chatRgb[0]}, ${chatRgb[1]}, ${chatRgb[2]}`,
+      '--cs-menu-bg': s.menuBg,
+      '--cs-menu-bg-rgb': `${menuRgb[0]}, ${menuRgb[1]}, ${menuRgb[2]}`,
+      '--cs-hi-rgb': `${hiTuple[0]}, ${hiTuple[1]}, ${hiTuple[2]}`,
+      '--cs-sel-rgb': `${selTuple[0]}, ${selTuple[1]}, ${selTuple[2]}`,
+      '--cs-dock-grad': `linear-gradient(to top, ${dockStops.join(', ')})`,
+
+      '--bg': s.chatBg,
+      '--menu-bg': gHex[4],
+      '--menu-dark': gHex[3],
+      '--surface-composer': gHex[6],
+      '--composer-btn': gHex[8],
+      '--bg-code': gHex[4],
+      '--bg-header-btn': gHex[5],
+      '--bg-header-btn-active': gHex[6],
+      '--bg-surface-hover': gHex[7],
+      '--composer-btn-active': gHex[8],
+      '--send-ready-bg': gHex[9],
+      '--mic-transcribing-bg': gHex[8],
+      '--bg-drawer': s.menuBg,
+      '--bg-drawer-plaque': gHex[4],
+      '--bg-drawer-tab-active': gHex[6],
+      '--bg-drawer-input': gHex[3],
+      '--bg-drawer-row-active': gHex[4],
+      '--bg-drawer-row-selected': gHex[5],
+      '--bg-drawer-row-ctx': gHex[6],
+      '--bg-checkbox-off': gHex[6],
+      '--bg-ctx-menu': gHex[4],
+      '--bg-scroll-btn': gHex[6],
+      '--bg-scroll-btn-active': gHex[7]
+    };
+
+    for (let i = 0; i < gHex.length; i++) {
+      vars[`--cs-g${i}`] = gHex[i];
+      vars[`--cs-g${i}-rgb`] = gRgbStr[i];
+    }
+    return vars;
+  }
+
+  function applyColorScheme(schemeOverride, opts = {}) {
+    const scheme = normalizeColorScheme(schemeOverride !== undefined ? schemeOverride : state.colorScheme);
+    if (schemeOverride !== undefined) {
+      state.colorScheme = scheme;
+    }
+    const root = typeof document !== 'undefined' ? document.documentElement : null;
+    const themeMeta = typeof document !== 'undefined' ? document.querySelector('meta[name="theme-color"]') : null;
+
+    if (!scheme.override) {
+      if (root) {
+        root.classList.remove('cs-override');
+        for (let i = 0; i < COLOR_SCHEME_ROOT_VAR_KEYS.length; i++) {
+          root.style.removeProperty(COLOR_SCHEME_ROOT_VAR_KEYS[i]);
+        }
+      }
+      if (themeMeta) {
+        themeMeta.setAttribute('content', '#000000');
+      }
+      if (opts.cache !== false) {
+        try {
+          if (window.localStorage) window.localStorage.removeItem(COLOR_SCHEME_STORAGE_KEY);
+        } catch (_) {}
+      }
+      return scheme;
+    }
+
+    const vars = buildColorSchemeCssVars(scheme);
+    if (root) {
+      const keys = Object.keys(vars);
+      for (let i = 0; i < keys.length; i++) {
+        root.style.setProperty(keys[i], vars[keys[i]]);
+      }
+      root.classList.add('cs-override');
+    }
+    if (themeMeta) {
+      themeMeta.setAttribute('content', scheme.chatBg);
+    }
+    if (opts.cache !== false) {
+      try {
+        if (window.localStorage) {
+          window.localStorage.setItem(COLOR_SCHEME_STORAGE_KEY, JSON.stringify({
+            override: true,
+            chatBg: scheme.chatBg,
+            vars
+          }));
+        }
+      } catch (_) {}
+    }
+    return scheme;
+  }
+
+
   function normalizePersonaVisual(raw) {
     if (!raw || typeof raw !== 'object') return null;
     const dataUrl = typeof raw.dataUrl === 'string' ? raw.dataUrl.trim() : '';
@@ -2579,6 +2788,15 @@
     globalHistoryAccess: true,
     privacyAccordionOpen: false,
 
+    colorScheme: {
+      override: false,
+      warmth: 0,
+      tint: 0,
+      chatBg: '#000000',
+      menuBg: '#0C0C10'
+    },
+    colorSchemeAccordionOpen: false,
+
     ttsVoicesByModel: {},
     ttsFormatsByModel: {},
     ttsFormatOverrides: {},
@@ -2695,7 +2913,8 @@
         : 0,
       pinMode: normalizePinMode(state.pinMode),
       pinHash: normalizePinHash(state.pinHash),
-      globalHistoryAccess: state.globalHistoryAccess !== false
+      globalHistoryAccess: state.globalHistoryAccess !== false,
+      colorScheme: normalizeColorScheme(state.colorScheme)
     };
   }
 
@@ -5613,7 +5832,7 @@
     DB_NAME, DB_VERSION, OPENROUTER_API_BASE,
     BACKUP_MIN_INTERVAL_MIN, BACKUP_MAX_INTERVAL_MIN, BACKUP_DEFAULT_INTERVAL_MIN,
     BACKUP_MIN_MAX_FILES, BACKUP_MAX_MAX_FILES, BACKUP_DEFAULT_MAX_FILES,
-    PIN_LOCK_STORAGE_KEY, PIN_LOCK_MODES,
+    PIN_LOCK_STORAGE_KEY, PIN_LOCK_MODES, COLOR_SCHEME_STORAGE_KEY, COLOR_SCHEME_DEFAULTS,
     HANDS_FREE_PAUSE_MIN_SEC, HANDS_FREE_PAUSE_MAX_SEC, HANDS_FREE_PAUSE_DEFAULT_SEC, HANDS_FREE_DEFAULT_RING_COLOR, HANDS_FREE_BUTTON_OPTIONS,
     PERSONA_MODES, TTS_SPEECH_MODES, LORE_DEFAULTS, LORE_KV_PREFIX,
     ALL_THINKING_LEVELS, CUSTOM_API_PROVIDERS, CUSTOM_API_PROVIDER_META, FALLBACK_GEMINI_MODELS, AI_HISTORY_ACCESS_OPTIONS, AI_PERSONA_ACCESS_OPTIONS,
@@ -5644,6 +5863,7 @@
     clampTtsServerSpeed, clampTtsTemperature, clampTtsTopP, clampTtsTopK,
     normalizeTtsSeed, normalizeAiHistoryAccess, normalizeAiPersonaAccess, clampAutoBackupIntervalMin, clampAutoBackupMaxFiles,
     normalizePinMode, getPinDigitLength, normalizePinHash, hashPinCode, sha256BytesHex, isPinLockActive, syncPinLockCacheFlag,
+    clampColorSchemeAxis, normalizeColorScheme, buildColorSchemeCssVars, applyColorScheme,
     clampHandsFreePauseSec, normalizeHandsFreeButton, getHandsFreeButtonLabel,
     generatePersonaId, normalizePersonaMode, normalizeTtsSpeechMode, getActiveSpeechMode, clampLoreTokenBudget, clampLoreStickyTurns,
     normalizeUserProfile, getEffectiveUserProfile, normalizeAlternateGreetings, normalizeCardMeta, getPersonaLoreKey,

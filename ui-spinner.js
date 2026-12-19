@@ -871,6 +871,33 @@
         height: 26px;
       }
     }
+
+    /* Color Scheme Override (html.cs-override) */
+    html.cs-override .oled-spinner-panel {
+      background-color: var(--cs-g3);
+    }
+    html.cs-override .oled-spinner-left-btn,
+    html.cs-override .os-sheet-close-btn,
+    html.cs-override .os-row.is-selected {
+      background-color: var(--cs-g5);
+    }
+    html.cs-override .oled-spinner-left-btn:active:not(:disabled),
+    html.cs-override .os-sheet-close-btn:active,
+    html.cs-override .os-row.is-hold-priming,
+    html.cs-override .os-row.is-selected .os-row-avatar,
+    html.cs-override .os-row.is-selected .os-row-link-btn {
+      background-color: var(--cs-g6);
+    }
+    html.cs-override .os-row.ctx-active {
+      background-color: var(--cs-g5);
+    }
+    html.cs-override .os-row-link-btn:active,
+    html.cs-override .os-row-link-btn.is-open {
+      background-color: var(--cs-g7);
+    }
+    html.cs-override .os-tooltip-card {
+      background-color: var(--cs-g4);
+    }
   `;
 
   let backdropEl = null;

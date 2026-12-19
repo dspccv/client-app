@@ -9,10 +9,11 @@
     statsPanel, orKeyInput, customUrlInput, elevenKeyInput,
     drawer
   } = dom;
-  const { TTS_MODELS, STT_MODELS, PIN_LOCK_MODES, ICONS } = cfg;
+  const { TTS_MODELS, STT_MODELS, PIN_LOCK_MODES, COLOR_SCHEME_DEFAULTS, ICONS } = cfg;
   const {
     idbGet, idbPut, persistSettings, clampAutoBackupIntervalMin, clampAutoBackupMaxFiles,
     normalizePinMode, getPinDigitLength, normalizePinHash, hashPinCode, isPinLockActive, syncPinLockCacheFlag,
+    clampColorSchemeAxis, normalizeColorScheme, applyColorScheme, normalizeHexColor,
     clampHandsFreePauseSec, normalizeHandsFreeButton, getHandsFreeButtonLabel,
     formatUsd3, formatCompactInt, formatTimestampLabel, showToast, escapeHtml, clearWindowSelection
   } = core;
@@ -64,6 +65,28 @@
   const backupFileInput = document.getElementById('backupFileInput');
   const backupStatsPanel = document.getElementById('backupStatsPanel');
   const backupCreateBtn = document.getElementById('backupCreateBtn');
+
+  const colorSchemeAccordionBtn = document.getElementById('colorSchemeAccordionBtn');
+  const colorSchemeAccordionCollapse = document.getElementById('colorSchemeAccordionCollapse');
+  const colorSchemeBtnVal = document.getElementById('colorSchemeBtnVal');
+  const colorSchemeOverrideToggle = document.getElementById('colorSchemeOverrideToggle');
+  const colorSchemeOverrideVal = document.getElementById('colorSchemeOverrideVal');
+  const colorSchemeControlsWrap = document.getElementById('colorSchemeControlsWrap');
+  const csWarmthBlock = document.getElementById('csWarmthBlock');
+  const csWarmthSlider = document.getElementById('csWarmthSlider');
+  const csWarmthVal = document.getElementById('csWarmthVal');
+  const csTintBlock = document.getElementById('csTintBlock');
+  const csTintSlider = document.getElementById('csTintSlider');
+  const csTintVal = document.getElementById('csTintVal');
+  const csMainChatBgRow = document.getElementById('csMainChatBgRow');
+  const csMainChatBgBtn = document.getElementById('csMainChatBgBtn');
+  const csMainChatBgSwatch = document.getElementById('csMainChatBgSwatch');
+  const csMainChatBgLabel = document.getElementById('csMainChatBgLabel');
+  const csMenuBgRow = document.getElementById('csMenuBgRow');
+  const csMenuBgBtn = document.getElementById('csMenuBgBtn');
+  const csMenuBgSwatch = document.getElementById('csMenuBgSwatch');
+  const csMenuBgLabel = document.getElementById('csMenuBgLabel');
+  const csResetBtn = document.getElementById('csResetBtn');
 
   let keyReloadTimer = null;
   let lastFetchedOrKey = '';
@@ -1500,6 +1523,178 @@
     }, 15000);
   }
 
+
+  /* =========================================================================
+     COLOR SCHEME OVERRIDE ACCORDION & SPECTRUM PICKER BINDINGS
+     ========================================================================= */
+  const CS_CHAT_BG_QUICK_SWATCHES = Object.freeze([
+    '#000000', '#06070A', '#0A0A0D', '#0D0E12',
+    '#101014', '#141312', '#0B1114', '#120D14'
+  ]);
+  const CS_MENU_BG_QUICK_SWATCHES = Object.freeze([
+    '#0C0C10', '#000000', '#0B0B0B', '#111113',
+    '#141312', '#0D1116', '#101412', '#151016'
+  ]);
+
+  function formatColorSchemeSignedAxis(v) {
+    const n = clampColorSchemeAxis(v);
+    return n > 0 ? `+${n}` : String(n);
+  }
+
+  function attachDrawerDoubleTapReset(sliderEl, headEl, onReset) {
+    let lastTapTs = 0;
+    let lastTapX = 0;
+    let lastTapY = 0;
+    let downX = 0;
+    let downY = 0;
+    let downTs = 0;
+    let ignoreNextInputUntil = 0;
+
+    const triggerReset = () => {
+      if (state.micState !== 'idle' || (sliderEl && sliderEl.disabled)) return;
+      ignoreNextInputUntil = Date.now() + 180;
+      onReset();
+      requestAnimationFrame(() => onReset());
+      setTimeout(() => onReset(), 40);
+    };
+
+    const bindTarget = (el) => {
+      if (!el) return;
+      el.addEventListener('pointerdown', (e) => {
+        if (state.micState !== 'idle' || (sliderEl && sliderEl.disabled)) return;
+        downX = e.clientX;
+        downY = e.clientY;
+        downTs = Date.now();
+      }, { passive: true });
+
+      el.addEventListener('pointerup', (e) => {
+        if (state.micState !== 'idle' || (sliderEl && sliderEl.disabled)) return;
+        const now = Date.now();
+        const moveDist = Math.hypot(e.clientX - downX, e.clientY - downY);
+        if (moveDist > 14 || (now - downTs) > 260) {
+          lastTapTs = 0;
+          return;
+        }
+        const tapDist = Math.hypot(e.clientX - lastTapX, e.clientY - lastTapY);
+        if (lastTapTs > 0 && (now - lastTapTs) <= 340 && tapDist <= 36) {
+          lastTapTs = 0;
+          triggerReset();
+        } else {
+          lastTapTs = now;
+          lastTapX = e.clientX;
+          lastTapY = e.clientY;
+        }
+      }, { passive: true });
+    };
+
+    bindTarget(sliderEl);
+    bindTarget(headEl);
+    return () => Date.now() < ignoreNextInputUntil;
+  }
+
+  function syncColorSchemeUI() {
+    const scheme = normalizeColorScheme(state.colorScheme);
+    state.colorScheme = scheme;
+    const on = Boolean(scheme.override);
+    const isMicLocked = state.micState !== 'idle';
+    const interactive = on && !isMicLocked;
+
+    if (colorSchemeBtnVal) {
+      colorSchemeBtnVal.textContent = on ? 'Custom' : 'Default';
+    }
+    if (colorSchemeOverrideToggle) {
+      colorSchemeOverrideToggle.setAttribute('aria-checked', String(on));
+      const pill = colorSchemeOverrideToggle.querySelector('.audio-toggle-btn');
+      if (pill) pill.classList.toggle('is-on', on);
+    }
+    if (colorSchemeOverrideVal) {
+      colorSchemeOverrideVal.textContent = on ? 'On' : 'Off';
+    }
+    if (colorSchemeControlsWrap) {
+      colorSchemeControlsWrap.classList.toggle('is-disabled', !interactive);
+    }
+
+    if (csWarmthSlider) {
+      if (Number(csWarmthSlider.value) !== scheme.warmth) {
+        csWarmthSlider.value = String(scheme.warmth);
+      }
+      csWarmthSlider.disabled = !interactive;
+      if (!interactive) csWarmthSlider.setAttribute('aria-disabled', 'true');
+      else csWarmthSlider.removeAttribute('aria-disabled');
+    }
+    if (csWarmthVal) {
+      csWarmthVal.textContent = formatColorSchemeSignedAxis(scheme.warmth);
+    }
+
+    if (csTintSlider) {
+      if (Number(csTintSlider.value) !== scheme.tint) {
+        csTintSlider.value = String(scheme.tint);
+      }
+      csTintSlider.disabled = !interactive;
+      if (!interactive) csTintSlider.setAttribute('aria-disabled', 'true');
+      else csTintSlider.removeAttribute('aria-disabled');
+    }
+    if (csTintVal) {
+      csTintVal.textContent = formatColorSchemeSignedAxis(scheme.tint);
+    }
+
+    if (csMainChatBgSwatch) {
+      csMainChatBgSwatch.style.backgroundColor = scheme.chatBg;
+    }
+    if (csMainChatBgLabel) {
+      csMainChatBgLabel.textContent = scheme.chatBg;
+    }
+    if (csMainChatBgBtn) {
+      csMainChatBgBtn.disabled = !interactive;
+      if (!interactive) csMainChatBgBtn.setAttribute('aria-disabled', 'true');
+      else csMainChatBgBtn.removeAttribute('aria-disabled');
+    }
+
+    if (csMenuBgSwatch) {
+      csMenuBgSwatch.style.backgroundColor = scheme.menuBg;
+    }
+    if (csMenuBgLabel) {
+      csMenuBgLabel.textContent = scheme.menuBg;
+    }
+    if (csMenuBgBtn) {
+      csMenuBgBtn.disabled = !interactive;
+      if (!interactive) csMenuBgBtn.setAttribute('aria-disabled', 'true');
+      else csMenuBgBtn.removeAttribute('aria-disabled');
+    }
+
+    if (csResetBtn) {
+      csResetBtn.disabled = !interactive;
+      if (!interactive) csResetBtn.setAttribute('aria-disabled', 'true');
+      else csResetBtn.removeAttribute('aria-disabled');
+    }
+  }
+
+  async function openColorSchemeBgPicker(kind) {
+    if (state.micState !== 'idle') return;
+    const scheme = normalizeColorScheme(state.colorScheme);
+    if (!scheme.override) return;
+    if (!APP.modal || typeof APP.modal.openSpectrumColorPicker !== 'function') return;
+
+    const isChat = kind === 'chat';
+    const defHex = isChat ? COLOR_SCHEME_DEFAULTS.chatBg : COLOR_SCHEME_DEFAULTS.menuBg;
+    const curHex = isChat ? scheme.chatBg : scheme.menuBg;
+    const picked = await APP.modal.openSpectrumColorPicker({
+      title: isChat ? 'Main chat background' : 'Menu background',
+      value: curHex,
+      defaultValue: defHex,
+      previewMode: 'swatch',
+      quickSwatches: isChat ? CS_CHAT_BG_QUICK_SWATCHES : CS_MENU_BG_QUICK_SWATCHES
+    });
+    if (picked === null) return;
+    const norm = normalizeHexColor(picked) || defHex;
+    const next = normalizeColorScheme(state.colorScheme);
+    if (isChat) next.chatBg = norm;
+    else next.menuBg = norm;
+    applyColorScheme(next);
+    syncColorSchemeUI();
+    persistSettings(true);
+  }
+
   function syncDrawerSettingsUI() {
     if (orKeyInput && orKeyInput.value !== state.apiKeys.openrouter) {
       orKeyInput.value = state.apiKeys.openrouter || '';
@@ -1515,6 +1710,7 @@
     syncPrivacyUI();
     syncMediaHeaderUI();
     syncBackupUI();
+    syncColorSchemeUI();
   }
 
   function handleOrKeyChange(immediateFetch = false) {
@@ -1917,6 +2113,105 @@
     });
   }
 
+
+  if (colorSchemeAccordionBtn && colorSchemeAccordionCollapse) {
+    colorSchemeAccordionBtn.addEventListener('click', () => {
+      if (state.micState !== 'idle') return;
+      const isOpen = colorSchemeAccordionBtn.classList.toggle('open');
+      colorSchemeAccordionCollapse.classList.toggle('open', isOpen);
+      colorSchemeAccordionBtn.setAttribute('aria-expanded', String(isOpen));
+      state.colorSchemeAccordionOpen = isOpen;
+      if (isOpen) {
+        syncColorSchemeUI();
+      }
+    });
+  }
+
+  if (colorSchemeOverrideToggle) {
+    colorSchemeOverrideToggle.addEventListener('click', () => {
+      if (state.micState !== 'idle') return;
+      const next = normalizeColorScheme(state.colorScheme);
+      next.override = !next.override;
+      applyColorScheme(next);
+      syncColorSchemeUI();
+      persistSettings(true);
+    });
+  }
+
+  const bindColorSchemeAxisSlider = (sliderEl, blockEl, axisKey) => {
+    if (!sliderEl) return;
+    const headEl = blockEl ? blockEl.querySelector('.section-label') : null;
+    const applyAxis = (rawVal, immediate) => {
+      const next = normalizeColorScheme(state.colorScheme);
+      if (!next.override) return;
+      next[axisKey] = clampColorSchemeAxis(rawVal);
+      applyColorScheme(next);
+      syncColorSchemeUI();
+      persistSettings(Boolean(immediate));
+    };
+    const isResetLocked = attachDrawerDoubleTapReset(sliderEl, headEl, () => {
+      applyAxis(0, true);
+    });
+    sliderEl.addEventListener('input', () => {
+      if (state.micState !== 'idle' || isResetLocked()) return;
+      applyAxis(sliderEl.value, false);
+    });
+    sliderEl.addEventListener('change', () => {
+      if (state.micState !== 'idle' || isResetLocked()) return;
+      applyAxis(sliderEl.value, true);
+    });
+  };
+
+  bindColorSchemeAxisSlider(csWarmthSlider, csWarmthBlock, 'warmth');
+  bindColorSchemeAxisSlider(csTintSlider, csTintBlock, 'tint');
+
+  if (csMainChatBgRow) {
+    csMainChatBgRow.addEventListener('click', (e) => {
+      if (e.target && e.target.closest && e.target.closest('#csMainChatBgBtn')) return;
+      if (csMainChatBgBtn && csMainChatBgBtn.disabled) return;
+      e.preventDefault();
+      e.stopPropagation();
+      openColorSchemeBgPicker('chat');
+    });
+  }
+  if (csMainChatBgBtn) {
+    csMainChatBgBtn.addEventListener('click', (e) => {
+      if (csMainChatBgBtn.disabled) return;
+      e.preventDefault();
+      e.stopPropagation();
+      openColorSchemeBgPicker('chat');
+    });
+  }
+
+  if (csMenuBgRow) {
+    csMenuBgRow.addEventListener('click', (e) => {
+      if (e.target && e.target.closest && e.target.closest('#csMenuBgBtn')) return;
+      if (csMenuBgBtn && csMenuBgBtn.disabled) return;
+      e.preventDefault();
+      e.stopPropagation();
+      openColorSchemeBgPicker('menu');
+    });
+  }
+  if (csMenuBgBtn) {
+    csMenuBgBtn.addEventListener('click', (e) => {
+      if (csMenuBgBtn.disabled) return;
+      e.preventDefault();
+      e.stopPropagation();
+      openColorSchemeBgPicker('menu');
+    });
+  }
+
+  if (csResetBtn) {
+    csResetBtn.addEventListener('click', () => {
+      if (state.micState !== 'idle' || csResetBtn.disabled) return;
+      const resetScheme = normalizeColorScheme(COLOR_SCHEME_DEFAULTS);
+      applyColorScheme(resetScheme);
+      syncColorSchemeUI();
+      persistSettings(true);
+      showToast('Color scheme reset');
+    });
+  }
+
   document.querySelectorAll('[data-toggle-pw]').forEach((btn) => {
     btn.addEventListener('click', () => {
       if (state.micState !== 'idle') return;
@@ -1977,6 +2272,7 @@
     syncPrivacy: syncPrivacyUI,
     handlePinModeSelect,
     syncBackup: syncBackupUI,
+    syncColorScheme: syncColorSchemeUI,
     renderStats: renderStatsPanelContent,
     renderBackupStats: renderBackupStatsPanel,
     renderMediaManager: renderMediaManagerList,

@@ -3797,6 +3797,8 @@
       const searchHoldingScroll = Boolean(mainFeedSearch && mainFeedSearch.open && mainFeedSearch.marks.length > 0);
       if (!isUserTouchingFeed && !searchHoldingScroll && state.activeChatId === chat.id && (restoreScroll || scrollToBottom)) {
         applyTargetScroll();
+      } else if (!isUserTouchingFeed && searchHoldingScroll && state.activeChatId === chat.id && typeof mainFeedSearch.resyncActiveScroll === 'function') {
+        mainFeedSearch.resyncActiveScroll();
       }
       isRenderingFeed = false;
       if (APP.ui) APP.ui.updateScrollBottomBtn();
@@ -4195,6 +4197,7 @@
 
   function alignPreviewTop(opts = null) {
     if (!chatPreviewFeed || !isPreviewOpen() || previewTouching || previewEditingMsgId || hasActiveCollapseAnim(chatPreviewFeed)) return;
+    if (previewFeedSearch && previewFeedSearch.open) return;
     const animate = Boolean(opts && opts.animate);
     const preferDown = Boolean(opts && opts.preferDown);
 
@@ -5766,21 +5769,37 @@
       syncControls();
     };
 
+    let settleTimers = [];
+    const clearSettleTimers = () => {
+      for (let i = 0; i < settleTimers.length; i++) {
+        clearTimeout(settleTimers[i]);
+      }
+      settleTimers = [];
+    };
+
     const scrollToMark = (markEl, instant) => {
       if (!markEl || !markEl.isConnected || !feedEl) return;
-      expandCollapsedAncestorsForMark(markEl, isPreview);
+      const expanded = expandCollapsedAncestorsForMark(markEl, isPreview);
+      if (expanded) {
+        void feedEl.offsetHeight;
+      }
 
       const feedRect = feedEl.getBoundingClientRect();
+      const barRect = (barEl && !barEl.hidden) ? barEl.getBoundingClientRect() : null;
       const markRect = markEl.getBoundingClientRect();
       if (!feedRect.height) return;
 
+      const visibleTop = (barRect && barRect.height > 0)
+        ? Math.max(feedRect.top, barRect.bottom)
+        : feedRect.top;
+      const topClearance = 24;
       const maxScroll = Math.max(0, feedEl.scrollHeight - feedEl.clientHeight);
-      const rawTarget = feedEl.scrollTop + (markRect.top - feedRect.top) - Math.round(feedRect.height * 0.36);
+      const rawTarget = feedEl.scrollTop + (markRect.top - visibleTop) - topClearance;
       const targetTop = Math.max(0, Math.min(Math.round(rawTarget), maxScroll));
 
       if (isPreview) {
         cancelPreviewSnap();
-        previewSnapSettleGuardUntil = Date.now() + 450;
+        previewSnapSettleGuardUntil = Date.now() + 550;
         if (instant || typeof feedEl.scrollTo !== 'function') {
           feedEl.scrollTop = targetTop;
         } else {
@@ -5794,7 +5813,7 @@
         cancelPendingScrollRestore();
         cancelMicPadScrollAnim();
         autoScrollEnabled = false;
-        programmaticScrollUntil = Math.max(programmaticScrollUntil, Date.now() + 450);
+        programmaticScrollUntil = Math.max(programmaticScrollUntil, Date.now() + 550);
         if (instant || typeof feedEl.scrollTo !== 'function') {
           setFeedScrollInstant(targetTop);
         } else {
@@ -5808,6 +5827,15 @@
           recordChatScrollPosition(state.activeChatId, targetTop, false);
         }
         if (APP.ui) APP.ui.updateScrollBottomBtn();
+      }
+    };
+
+    ctrl.resyncActiveScroll = () => {
+      if (!ctrl.open || ctrl.marks.length === 0 || ctrl.activeIndex < 0) return;
+      if (isPreview ? previewTouching : isUserTouchingFeed) return;
+      const el = ctrl.marks[ctrl.activeIndex];
+      if (el && el.isConnected) {
+        scrollToMark(el, true);
       }
     };
 
@@ -5869,6 +5897,7 @@
 
     ctrl.step = (delta) => {
       if (state.micState !== 'idle' || ctrl.marks.length === 0) return;
+      clearSettleTimers();
       const base = ctrl.activeIndex >= 0 ? ctrl.activeIndex : 0;
       focusMatch(base + delta, { instant: false });
     };
@@ -5876,17 +5905,19 @@
     ctrl.openWithQuery = (rawQuery) => {
       const nextQ = String(rawQuery || '').trim();
       if (!nextQ) return false;
+      clearSettleTimers();
       if (!isPreview && APP.ui) {
         APP.ui.closePopover();
         APP.ui.setBottomPanel(null);
       }
+      setBarVisible(true);
+      if (feedEl) void feedEl.offsetHeight;
       ctrl.applyQuery(nextQ, { openBar: true, index: 0, instant: true });
       requestAnimationFrame(() => {
-        if (ctrl.open && ctrl.marks.length > 0 && ctrl.activeIndex >= 0) {
-          const el = ctrl.marks[ctrl.activeIndex];
-          if (el && el.isConnected) scrollToMark(el, true);
-        }
+        ctrl.resyncActiveScroll();
       });
+      settleTimers.push(setTimeout(() => ctrl.resyncActiveScroll(), 120));
+      settleTimers.push(setTimeout(() => ctrl.resyncActiveScroll(), 280));
       return true;
     };
 
@@ -5927,6 +5958,7 @@
     };
 
     ctrl.close = (opts = null) => {
+      clearSettleTimers();
       const wasOpen = ctrl.open || Boolean(ctrl.query) || ctrl.marks.length > 0;
       ctrl.query = '';
       ctrl.marks = [];

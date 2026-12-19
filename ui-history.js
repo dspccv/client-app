@@ -1291,13 +1291,12 @@
     const keepPreviewState = isChatPreviewOpen();
     if (!keepPreviewState) {
       clearAllSelections();
-      clearSearchState({ skipRender: true });
       clearColorFilter({ skipRender: true });
       fabActionsExpanded = false;
     } else {
-      syncSearchUI();
       syncColorFilterUI();
     }
+    syncSearchUI();
     state.renamingChatId = null;
 
     document.body.classList.add('drawer-open');
@@ -1333,7 +1332,6 @@
     const keepPreviewState = isChatPreviewOpen();
     if (!keepPreviewState) {
       clearAllSelections();
-      clearSearchState({ skipRender: true });
       clearColorFilter({ skipRender: true });
       setHistoryFabExpanded(false, { silent: true });
     }
@@ -1544,7 +1542,6 @@
       });
 
       if (result === null) {
-        clearSearchState();
         return;
       }
 
@@ -2707,9 +2704,9 @@
       const single = selected[0];
       const editorOpts = isMulti
         ? {
-            title: `Rename ${selected.length} items (Name 1, 2, 3…)`,
+            title: `Batch Rename (${selected.length} items)`,
             value: '',
-            placeholder: 'Base name → Name 1, Name 2…',
+            placeholder: `Name: your input + 1–${selected.length}`,
             multiline: false,
             confirmSave: true
           }
