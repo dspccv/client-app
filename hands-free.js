@@ -184,6 +184,24 @@
   let hudLastCssSize = 0;
   let hudLastDpr = 0;
   let hudLastFrameMs = 0;
+  let hudResizeObserver = null;
+  let hudFontsPrimed = false;
+
+  function primeHudFonts() {
+    if (hudFontsPrimed) return;
+    hudFontsPrimed = true;
+    try {
+      if (typeof document !== 'undefined' && document.fonts && typeof document.fonts.load === 'function') {
+        document.fonts.load('500 18px "Google Sans"').catch(() => {});
+        document.fonts.load('600 14px "Google Sans"').catch(() => {});
+        if (document.fonts.ready && typeof document.fonts.ready.then === 'function') {
+          document.fonts.ready.then(() => {
+            if (state.handsFree) refreshHudCanvasGeometry();
+          }).catch(() => {});
+        }
+      }
+    } catch (_) {}
+  }
 
   const ringAnim = {
     whiteAlpha: 0,    // 0 = unified slate track, 1 = glowing white
@@ -758,6 +776,17 @@
       }
       hudCtx = hudCanvas.getContext('2d');
     }
+    primeHudFonts();
+    if (!hudResizeObserver && typeof ResizeObserver !== 'undefined' && ringBtnEl) {
+      try {
+        hudResizeObserver = new ResizeObserver(() => {
+          if (state.handsFree) refreshHudCanvasGeometry();
+        });
+        hudResizeObserver.observe(ringBtnEl);
+      } catch (_) {
+        hudResizeObserver = null;
+      }
+    }
     refreshHudCanvasGeometry();
     return hudCtx;
   }
@@ -1107,56 +1136,66 @@
       return;
     }
 
+    const statusSize = Math.min(18.5, Math.max(14.5, innerR * 0.178));
+    const hintSize = Math.min(13, Math.max(10.5, innerR * 0.122));
+    const hintColor = 'rgba(196, 204, 224, 0.58)';
+
     if (phase === 'idle') {
-      drawFittedCenterText(ctx, 'Tap to start', cx, cy, maxTextW, 19.5, '500', 'rgba(232, 236, 244, 0.90)');
+      drawFittedCenterText(ctx, 'Tap to start', cx, cy, maxTextW, statusSize, '500', 'rgba(232, 236, 244, 0.90)');
       return;
     }
 
     if (phase === 'starting') {
-      drawFittedCenterText(ctx, 'Listening', cx, cy, maxTextW, 19, '500', 'rgba(240, 244, 252, 0.90)');
+      const labelY = cy - Math.max(9, innerR * 0.09);
+      const hintY = cy + Math.max(12, innerR * 0.12);
+      drawFittedCenterText(ctx, 'Listening', cx, labelY, maxTextW, statusSize, '500', 'rgba(240, 244, 252, 0.90)');
+      drawFittedCenterText(ctx, 'Tap to pause', cx, hintY, maxTextW, hintSize, '500', hintColor);
       return;
     }
 
     if (wantsSpinner) {
-      drawFittedCenterText(ctx, getStatusLabelForPhase(phase), cx, cy, maxTextW, 19, '500', 'rgba(240, 243, 252, 0.94)');
+      const labelY = cy - Math.max(9, innerR * 0.09);
+      const hintY = cy + Math.max(12, innerR * 0.12);
+      drawFittedCenterText(ctx, getStatusLabelForPhase(phase), cx, labelY, maxTextW, statusSize, '500', 'rgba(240, 243, 252, 0.94)');
+      drawFittedCenterText(ctx, 'Tap to cancel', cx, hintY, maxTextW, hintSize, '500', hintColor);
       return;
     }
 
     // phase === 'listening' || phase === 'countdown'
-    const statusSize = Math.min(19, Math.max(14.5, innerR * 0.185));
-    const statusY = cy - Math.max(22, innerR * 0.35);
+    const isCountdownWithTimer = phase === 'countdown' && remCountdownSec > 0.05;
+    const statusY = isCountdownWithTimer
+      ? cy - Math.max(30, innerR * 0.42)
+      : cy - Math.max(22, innerR * 0.35);
     const subY = cy - Math.max(8, innerR * 0.14);
     drawFittedCenterText(ctx, 'Listening', cx, statusY, maxTextW, statusSize, '500', 'rgba(248, 250, 255, 0.96)');
 
-    if (phase === 'countdown' && remCountdownSec > 0.05) {
+    if (isCountdownWithTimer) {
+      const timerY = cy - Math.max(16, innerR * 0.22);
+      const hintY = cy - Math.max(3, innerR * 0.05);
+      const timerSize = Math.min(14, Math.max(11.5, innerR * 0.132));
       drawFittedCenterText(
         ctx,
         `${remCountdownSec.toFixed(1)}s`,
         cx,
-        subY,
+        timerY,
         maxTextW,
-        14.5,
+        timerSize,
         '600',
         'rgba(125, 255, 207, 0.94)'
       );
-    } else if (phase === 'listening') {
-      const hintSize = Math.min(13, Math.max(10.5, innerR * 0.122));
-      drawFittedCenterText(
-        ctx,
-        'Tap to pause',
-        cx,
-        subY,
-        maxTextW,
-        hintSize,
-        '500',
-        'rgba(196, 204, 224, 0.58)'
-      );
+      drawFittedCenterText(ctx, 'Tap to pause', cx, hintY, maxTextW, hintSize, '500', hintColor);
+    } else {
+      drawFittedCenterText(ctx, 'Tap to pause', cx, subY, maxTextW, hintSize, '500', hintColor);
     }
 
     const plotW = Math.round(innerR * 1.44);
-    const plotH = Math.max(30, Math.round(innerR * 0.44));
+    const plotH = isCountdownWithTimer
+      ? Math.max(26, Math.round(innerR * 0.40))
+      : Math.max(30, Math.round(innerR * 0.44));
     const plotX = cx - plotW * 0.5;
-    const plotY = cy + Math.round(innerR * 0.06);
+    const plotY = isCountdownWithTimer
+      ? cy + Math.max(8, Math.round(innerR * 0.10))
+      : cy + Math.round(innerR * 0.06);
     const plotBottom = plotY + plotH;
 
     const dispMinDb = Math.max(-82, vadNoiseFloorDb - 3);
@@ -2205,22 +2244,16 @@
       return;
     }
 
-    if (phase === 'thinking' || phase === 'generating') {
+    if (phase === 'thinking' || phase === 'generating' || phase === 'speaking') {
+      pendingAutoSendTransition = false;
       if (APP.chat && typeof APP.chat.abort === 'function') {
-        APP.chat.abort(false, true);
+        APP.chat.abort(false, true, 'hf_interrupt');
       }
       if (APP.tts && typeof APP.tts.stop === 'function') {
         APP.tts.stop('hf_interrupt');
       }
       startHandsFreeMic({ fromUserGesture, silentOnFailure: false });
       return;
-    }
-
-    if (phase === 'speaking') {
-      if (APP.tts && typeof APP.tts.stop === 'function') {
-        APP.tts.stop('hf_interrupt');
-      }
-      startHandsFreeMic({ fromUserGesture, silentOnFailure: false });
     }
   }
 
@@ -2283,6 +2316,9 @@
 
     syncPersonaTheme();
     ensureHudCanvas();
+    requestAnimationFrame(() => {
+      if (state.handsFree) refreshHudCanvasGeometry();
+    });
     if (APP.ui) {
       APP.ui.syncAudioPanel();
       APP.ui.updateScrollBottomBtn();

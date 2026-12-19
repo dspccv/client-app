@@ -817,24 +817,59 @@
   /* =========================================================================
      LOCAL SNAPSHOTS (INDEXEDDB `backups` STORE — RING BUFFER)
      ========================================================================= */
+  function extractSnapshotMeta(rec) {
+    if (!rec || !rec.id) return null;
+    return {
+      id: rec.id,
+      createdAt: Number(rec.createdAt) || 0,
+      compressedBytes: Number(rec.compressedBytes) || 0,
+      rawBytes: Number(rec.rawBytes) || 0,
+      gzip: Boolean(rec.gzip),
+      trimmedCount: Number(rec.trimmedCount) || 0,
+      chatCount: Number(rec.chatCount) || 0,
+      folderCount: Number(rec.folderCount) || 0,
+      loreNodeCount: Number(rec.loreNodeCount) || 0,
+      includesApiKeys: Boolean(rec.includesApiKeys)
+    };
+  }
+
   async function listSnapshots() {
+    if (typeof openDB === 'function') {
+      try {
+        const db = await openDB();
+        const items = await new Promise((resolve) => {
+          try {
+            const tx = db.transaction('backups', 'readonly');
+            const store = tx.objectStore('backups');
+            const out = [];
+            const req = store.openCursor();
+            req.onerror = () => resolve(null);
+            req.onsuccess = (ev) => {
+              const cursor = ev.target && ev.target.result;
+              if (cursor) {
+                const meta = extractSnapshotMeta(cursor.value);
+                if (meta) out.push(meta);
+                cursor.continue();
+              } else {
+                resolve(out);
+              }
+            };
+          } catch (_) {
+            resolve(null);
+          }
+        });
+        if (Array.isArray(items)) {
+          items.sort((a, b) => b.createdAt - a.createdAt);
+          return items;
+        }
+      } catch (_) {}
+    }
+
     const all = await idbGetAll('backups');
     if (!Array.isArray(all) || all.length === 0) return [];
-    all.sort((a, b) => (Number(b && b.createdAt) || 0) - (Number(a && a.createdAt) || 0));
-    return all
-      .filter((rec) => rec && rec.id)
-      .map((rec) => ({
-        id: rec.id,
-        createdAt: Number(rec.createdAt) || 0,
-        compressedBytes: Number(rec.compressedBytes) || 0,
-        rawBytes: Number(rec.rawBytes) || 0,
-        gzip: Boolean(rec.gzip),
-        trimmedCount: Number(rec.trimmedCount) || 0,
-        chatCount: Number(rec.chatCount) || 0,
-        folderCount: Number(rec.folderCount) || 0,
-        loreNodeCount: Number(rec.loreNodeCount) || 0,
-        includesApiKeys: Boolean(rec.includesApiKeys)
-      }));
+    const items = all.map(extractSnapshotMeta).filter(Boolean);
+    items.sort((a, b) => b.createdAt - a.createdAt);
+    return items;
   }
 
   async function pruneSnapshotsToLimit(maxFilesOverride) {
@@ -861,15 +896,19 @@
     backupBusy = true;
     try {
       flushPendingPersistence();
-      const { payload, meta } = await buildBackupPayload(state.backupIncludeApiKeys !== false);
-      const jsonStr = JSON.stringify(payload);
-      const packed = await compressJsonString(jsonStr);
+      let built = await buildBackupPayload(state.backupIncludeApiKeys !== false);
+      const meta = built.meta;
+      let jsonStr = JSON.stringify(built.payload);
+      built = null;
+      let packed = await compressJsonString(jsonStr);
+      jsonStr = '';
 
+      const compressedBytes = packed.compressedBytes;
       const id = `snap-${meta.createdAt}-${Math.floor(Math.random() * 10000)}`;
-      const record = {
+      let record = {
         id,
         createdAt: meta.createdAt,
-        compressedBytes: packed.compressedBytes,
+        compressedBytes,
         rawBytes: packed.rawBytes,
         gzip: packed.gzip,
         trimmedCount: meta.trimmedCount,
@@ -879,8 +918,10 @@
         includesApiKeys: meta.includesApiKeys,
         payload: packed.bytes
       };
+      packed = null;
 
       const saved = await idbPut('backups', record);
+      record = null;
       if (!saved) {
         throw new Error('Failed to save local snapshot to IndexedDB');
       }
@@ -891,9 +932,9 @@
       bus.emit('backups:updated');
 
       if (!opts.silent) {
-        showToast(`Auto-backup saved (${formatBytes(packed.compressedBytes)})`);
+        showToast(`Auto-backup saved (${formatBytes(compressedBytes)})`);
       }
-      return { ok: true, id, compressedBytes: packed.compressedBytes, trimmedCount: meta.trimmedCount };
+      return { ok: true, id, compressedBytes, trimmedCount: meta.trimmedCount };
     } catch (err) {
       if (!opts.silent) {
         showToast(err && err.message ? err.message : 'Auto-backup failed');
@@ -906,7 +947,15 @@
 
   async function maybeRunAutoBackup() {
     if (!state.autoBackupEnabled) return false;
-    if (backupBusy || state.micState !== 'idle' || state.generatingMsgId) return false;
+    if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return false;
+    if (
+      backupBusy ||
+      state.handsFree ||
+      state.micStarting ||
+      state.micState !== 'idle' ||
+      state.generatingMsgId ||
+      (state.ttsPlayingMsgId && !state.ttsPaused)
+    ) return false;
 
     const intervalMs = clampAutoBackupIntervalMin(state.autoBackupIntervalMin) * 60 * 1000;
     const lastAt = Number(state.lastAutoBackupAt) || 0;
@@ -929,9 +978,12 @@
     backupBusy = true;
     try {
       flushPendingPersistence();
-      const { payload, meta } = await buildBackupPayload(state.backupIncludeApiKeys !== false);
-      const jsonStr = JSON.stringify(payload);
+      let built = await buildBackupPayload(state.backupIncludeApiKeys !== false);
+      const meta = built.meta;
+      let jsonStr = JSON.stringify(built.payload);
+      built = null;
       const packed = await compressJsonString(jsonStr);
+      jsonStr = '';
 
       const mime = packed.gzip ? 'application/gzip' : 'application/json';
       const filename = buildBackupFilename(new Date(meta.createdAt), packed.gzip);

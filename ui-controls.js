@@ -864,8 +864,71 @@
     return measureCtx.measureText(text).width + 6;
   }
 
+  const COMPOSER_DRAFT_STORAGE_KEY = 'OpenRouterPWA_ComposerDraft_v1';
+  const COMPOSER_DRAFT_MAX_CHARS = 65536;
+  let composerDraftHydrated = false;
+  let composerDraftSaveTimer = null;
+  let lastSavedComposerDraft = null;
+
+  function writeComposerDraftNow(rawVal) {
+    if (composerDraftSaveTimer) {
+      clearTimeout(composerDraftSaveTimer);
+      composerDraftSaveTimer = null;
+    }
+    const text = typeof rawVal === 'string' ? rawVal.slice(0, COMPOSER_DRAFT_MAX_CHARS) : '';
+    if (lastSavedComposerDraft === text) return;
+    lastSavedComposerDraft = text;
+    try {
+      if (!window.localStorage) return;
+      if (text) {
+        window.localStorage.setItem(COMPOSER_DRAFT_STORAGE_KEY, text);
+      } else {
+        window.localStorage.removeItem(COMPOSER_DRAFT_STORAGE_KEY);
+      }
+    } catch (_) {}
+  }
+
+  function scheduleComposerDraftSave(immediate = false) {
+    if (!composerDraftHydrated || !chatInput) return;
+    const val = String(chatInput.value || '');
+    if (immediate || !val) {
+      writeComposerDraftNow(val);
+      return;
+    }
+    if (lastSavedComposerDraft === val) return;
+    if (composerDraftSaveTimer) clearTimeout(composerDraftSaveTimer);
+    composerDraftSaveTimer = setTimeout(() => {
+      composerDraftSaveTimer = null;
+      if (chatInput) writeComposerDraftNow(chatInput.value);
+    }, 180);
+  }
+
+  function restoreComposerDraftOnBoot() {
+    composerDraftHydrated = true;
+    if (!chatInput) return;
+    try {
+      if (!window.localStorage) return;
+      const saved = window.localStorage.getItem(COMPOSER_DRAFT_STORAGE_KEY);
+      if (typeof saved === 'string' && saved.length > 0) {
+        const clean = saved.slice(0, COMPOSER_DRAFT_MAX_CHARS);
+        lastSavedComposerDraft = clean;
+        if (!chatInput.value) {
+          chatInput.value = clean;
+          chatInput.dataset.jumpCaretEnd = '1';
+        }
+      } else {
+        lastSavedComposerDraft = '';
+      }
+    } catch (_) {}
+  }
+
+  restoreComposerDraftOnBoot();
+
   function updateComposerLayout() {
     const isMicActive = state.micState !== 'idle';
+    if (!isMicActive) {
+      scheduleComposerDraftSave(!chatInput.value);
+    }
     const hasAnyText = !isMicActive && chatInput.value.length > 0;
     composerInputWrap.classList.toggle('has-text', hasAnyText);
 
@@ -9529,6 +9592,8 @@
             }
           }
 
+          canvas.width = 0;
+          canvas.height = 0;
           URL.revokeObjectURL(objUrl);
           resolve(dataUrl);
         } catch (err) {
@@ -9754,18 +9819,39 @@
         px[i + 2] = b;
       }
       ctx.putImageData(imgData, 0, 0);
+      let outUrl = '';
       try {
         const webp = canvas.toDataURL('image/webp', 0.90);
-        if (webp && webp.startsWith('data:image/webp;base64,')) return webp;
+        if (webp && webp.startsWith('data:image/webp;base64,')) outUrl = webp;
       } catch (_) {}
-      return canvas.toDataURL('image/jpeg', 0.90);
+      if (!outUrl) {
+        outUrl = canvas.toDataURL('image/jpeg', 0.90);
+      }
+      canvas.width = 0;
+      canvas.height = 0;
+      return outUrl;
     } catch (_) {
       return '';
     }
   }
 
+  const MAX_PILL_BG_SOURCE_CACHE = 4;
+  const MAX_PILL_BG_PEAK_CACHE = 6;
   const pillBgSourceCache = new Map();
   const pillBgPeakCache = new Map();
+
+  function trimPillBgCachesForBackground() {
+    pillBgPeakCache.clear();
+    if (pillBgSourceCache.size > 1) {
+      const keepEntry = activePillBgDataUrl && pillBgSourceCache.has(activePillBgDataUrl)
+        ? pillBgSourceCache.get(activePillBgDataUrl)
+        : null;
+      pillBgSourceCache.clear();
+      if (keepEntry && activePillBgDataUrl) {
+        pillBgSourceCache.set(activePillBgDataUrl, keepEntry);
+      }
+    }
+  }
   let pillBgLightnessReqId = 0;
   let pillBgRebuildTimer = null;
   let activePillBgDataUrl = '';
@@ -9798,9 +9884,10 @@
       return { isLight: srcEntry.isLight, peakDataUrl: pillBgPeakCache.get(peakKey) };
     }
     const peakDataUrl = buildPeakTonePillBgDataUrl(srcEntry.img, srcEntry.isLight, tune);
-    if (pillBgPeakCache.size >= 32) {
+    while (pillBgPeakCache.size >= MAX_PILL_BG_PEAK_CACHE) {
       const firstKey = pillBgPeakCache.keys().next().value;
-      if (firstKey !== undefined) pillBgPeakCache.delete(firstKey);
+      if (firstKey === undefined) break;
+      pillBgPeakCache.delete(firstKey);
     }
     pillBgPeakCache.set(peakKey, peakDataUrl);
     return { isLight: srcEntry.isLight, peakDataUrl };
@@ -9844,6 +9931,8 @@
           ctx.drawImage(img, sx, sy, sw, sh, 0, 0, cw, ch);
 
           const data = ctx.getImageData(0, 0, cw, ch).data;
+          canvas.width = 0;
+          canvas.height = 0;
           // Sample the icon zone (right ~80% of the pill, excluding the avatar circle on the left)
           const xStart = 12;
           const xEnd = cw - 2;
@@ -9861,9 +9950,10 @@
           const avgOkL = count > 0 ? (sumL / count) : 0;
           const isLight = avgOkL > 0.54;
           const srcEntry = { img, isLight };
-          if (pillBgSourceCache.size >= 16) {
+          while (pillBgSourceCache.size >= MAX_PILL_BG_SOURCE_CACHE) {
             const firstKey = pillBgSourceCache.keys().next().value;
-            if (firstKey !== undefined) pillBgSourceCache.delete(firstKey);
+            if (firstKey === undefined) break;
+            pillBgSourceCache.delete(firstKey);
           }
           pillBgSourceCache.set(dataUrl, srcEntry);
           resolve(resolvePeakForSource(dataUrl, srcEntry));
@@ -10766,11 +10856,18 @@
 
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'hidden') {
+      scheduleComposerDraftSave(true);
+      trimPillBgCachesForBackground();
       stopT2SpeechGlowLoop(true);
     } else if (state.ttsPlayingMsgId && !state.ttsPaused && !tier2Collapsed && isT2AnimatedBgEnabled()) {
       t2GlowState.hasSpoken = true;
       startT2SpeechGlowLoop();
     }
+  });
+
+  window.addEventListener('pagehide', () => {
+    scheduleComposerDraftSave(true);
+    trimPillBgCachesForBackground();
   });
 
   APP.ui = {

@@ -1098,10 +1098,17 @@
     return firstLine || 'Failed to send message';
   }
 
+  let activeStreamReader = null;
+
   function cancelActiveStreamHandle() {
     if (state.streamRafId) {
       cancelAnimationFrame(state.streamRafId);
       state.streamRafId = null;
+    }
+    if (activeStreamReader) {
+      const rdr = activeStreamReader;
+      activeStreamReader = null;
+      try { rdr.cancel().catch(() => {}); } catch (_) {}
     }
     if (state.abortController) {
       const ctrl = state.abortController;
@@ -1110,22 +1117,23 @@
     }
   }
 
-  function abortGeneration(notify = true, removeIfEmpty = true) {
-    if (!state.generatingMsgId) return false;
+  function abortGeneration(notify = true, removeIfEmpty = true, abortReason = 'stream_abort') {
+    if (!state.generatingMsgId && !state.abortController && !activeStreamReader) return false;
     const msgId = state.generatingMsgId;
     const targetChatId = state.generatingChatId || state.activeChatId;
+    const reason = String(abortReason || 'stream_abort');
     const recovery = activeSendRecovery && activeSendRecovery.aiMsgId === msgId ? activeSendRecovery : null;
     if (recovery) recovery.aborted = true;
     activeSendRecovery = null;
     state.generatingMsgId = null;
     state.generatingChatId = null;
     cancelActiveStreamHandle();
-    if (APP.tts && typeof APP.tts.abortStream === 'function') {
-      APP.tts.abortStream(msgId, 'stream_abort');
+    if (msgId && APP.tts && typeof APP.tts.abortStream === 'function') {
+      APP.tts.abortStream(msgId, reason);
     }
     const abortedHandoff = pendingHandoffState && pendingHandoffState.nextMsgId === msgId ? pendingHandoffState : null;
 
-    const chat = state.chats.find((c) => c.id === targetChatId) || getActiveChat();
+    const chat = msgId ? (state.chats.find((c) => c.id === targetChatId) || getActiveChat()) : null;
     if (chat) {
       const idx = chat.messages.findIndex((m) => m.id === msgId);
       if (idx !== -1) {
@@ -1149,18 +1157,18 @@
           msg.html = APP.feed.renderMarkdown(msg.plainText, false);
           persistChat(chat);
           if (abortedHandoff) {
-            clearPendingHandoff({ abortStaged: true, commitPersona: true, abortReason: 'stream_abort' });
+            clearPendingHandoff({ abortStaged: true, commitPersona: true, abortReason: reason });
           }
         } else if (removeIfEmpty) {
           chat.messages.splice(idx, 1);
           persistChat(chat);
           if (abortedHandoff) {
-            clearPendingHandoff({ abortStaged: true, commitPersona: false, abortReason: 'stream_abort' });
+            clearPendingHandoff({ abortStaged: true, commitPersona: false, abortReason: reason });
           }
         } else {
           persistChat(chat);
           if (abortedHandoff) {
-            clearPendingHandoff({ abortStaged: true, commitPersona: false, abortReason: 'stream_abort' });
+            clearPendingHandoff({ abortStaged: true, commitPersona: false, abortReason: reason });
           }
         }
       }
@@ -1750,7 +1758,7 @@
       'Content-Type': 'application/json',
       Accept: 'application/json',
       'HTTP-Referer': window.location.origin || 'https://localhost',
-      'X-Title': 'OpenRouter PWA'
+      'X-Title': 'Bossbucket'
     };
     if (endpoint.apiKey) {
       compHeaders.Authorization = `Bearer ${endpoint.apiKey}`;
@@ -5277,7 +5285,7 @@
     }
     if (endpoint.isOpenRouter) {
       headers['HTTP-Referer'] = window.location.origin || 'https://localhost';
-      headers['X-Title'] = 'OpenRouter PWA';
+      headers['X-Title'] = 'Bossbucket';
     }
 
     const serializeRequestBodyForFetch = () => (
@@ -5575,10 +5583,12 @@
           }
         } else {
           const reader = resp.body.getReader();
+          activeStreamReader = reader;
           const decoder = new TextDecoder('utf-8');
           let sseBuffer = '';
 
           const processSseLine = (rawLine) => {
+            if (state.generatingMsgId !== aiId || controller.signal.aborted) return;
             const line = rawLine.trim();
             if (!line || line.startsWith(':')) return;
             if (!line.startsWith('data:')) return;
@@ -5729,33 +5739,43 @@
             }
           };
 
-          while (true) {
-            const { value, done } = await reader.read();
-            if (state.generatingMsgId !== aiId) {
-              try { await reader.cancel(); } catch (_) {}
-              return;
-            }
-            if (done) break;
+          try {
+            while (true) {
+              const { value, done } = await reader.read();
+              if (state.generatingMsgId !== aiId || controller.signal.aborted) {
+                try { await reader.cancel(); } catch (_) {}
+                return;
+              }
+              if (done) break;
 
-            sseBuffer += decoder.decode(value, { stream: true });
-            const lines = sseBuffer.split('\n');
-            sseBuffer = lines.pop() || '';
+              sseBuffer += decoder.decode(value, { stream: true });
+              const lines = sseBuffer.split('\n');
+              sseBuffer = lines.pop() || '';
 
-            for (let i = 0; i < lines.length; i++) {
-              processSseLine(lines[i]);
-              if (streamError) break;
+              for (let i = 0; i < lines.length; i++) {
+                if (state.generatingMsgId !== aiId || controller.signal.aborted) {
+                  try { await reader.cancel(); } catch (_) {}
+                  return;
+                }
+                processSseLine(lines[i]);
+                if (streamError) break;
+              }
+              if (streamError) {
+                try { await reader.cancel(); } catch (_) {}
+                break;
+              }
             }
-            if (streamError) {
-              try { await reader.cancel(); } catch (_) {}
-              break;
+
+            if (!streamError && !controller.signal.aborted && state.generatingMsgId === aiId && sseBuffer.trim()) {
+              processSseLine(sseBuffer);
+            }
+          } finally {
+            if (activeStreamReader === reader) {
+              activeStreamReader = null;
             }
           }
 
-          if (!streamError && sseBuffer.trim()) {
-            processSseLine(sseBuffer);
-          }
-
-          if (state.generatingMsgId !== aiId) return;
+          if (state.generatingMsgId !== aiId || controller.signal.aborted) return;
         }
 
         if (roundUsage) {
@@ -6067,7 +6087,7 @@
       }
     }
 
-    if (pendingNextHandoff && !restoredToComposer && !aiMsg.isError && state.micState === 'idle' && state.activeChatId === chat.id) {
+    if (pendingNextHandoff && !controller.signal.aborted && !restoredToComposer && !aiMsg.isError && state.micState === 'idle' && state.activeChatId === chat.id) {
       const targetPersona = Array.isArray(state.personas) ? state.personas[pendingNextHandoff.toPersonaIdx] : null;
       if (targetPersona) {
         const linkedKey = (typeof targetPersona.linkedVoice === 'string' && state.voicePresets && state.voicePresets[targetPersona.linkedVoice])

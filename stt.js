@@ -2022,7 +2022,7 @@
       if (endpoint.apiKey) headers.Authorization = `Bearer ${endpoint.apiKey}`;
       if (endpoint.isOpenRouter) {
         headers['HTTP-Referer'] = window.location.origin || 'https://localhost';
-        headers['X-Title'] = 'OpenRouter PWA';
+        headers['X-Title'] = 'Bossbucket';
       }
 
       const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;

@@ -6,18 +6,18 @@
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-  <meta name="apple-mobile-web-app-title" content="OpenRouter">
+  <meta name="apple-mobile-web-app-title" content="Bossbucket">
+  <meta name="application-name" content="Bossbucket">
+  <meta property="og:title" content="Bossbucket">
+  <meta property="og:site_name" content="Bossbucket">
   <meta name="theme-color" content="#000000">
   <meta name="format-detection" content="telephone=no">
-  <title>OpenRouter · PWA Client</title>
+  <title>Bossbucket</title>
 
-  <!-- Separate Google Fonts links: Google Sans, Google Sans Code, Inter, Chakra Petch -->
+  <!-- Combined Google Fonts stylesheet (single cold-start request): Google Sans, Google Sans Code, Inter, Chakra Petch -->
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Google+Sans:ital,wght@0,400..700;1,400..700&display=swap" rel="stylesheet">
-  <link href="https://fonts.googleapis.com/css2?family=Google+Sans+Code:wght@400;500&display=swap" rel="stylesheet">
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
-  <link href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@700&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@700&family=Google+Sans:ital,wght@0,400..700;1,400..700&family=Google+Sans+Code:wght@400;500&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
 
   <!-- Critical pre-paint shell lock + modular stylesheets (static release version) -->
   <style>
@@ -29,17 +29,17 @@
     html.pin-locked .pin-lock-overlay { opacity: 1; visibility: visible; pointer-events: auto; transition: none; }
     html.pin-locked .pin-lock-cancel-btn { visibility: hidden; pointer-events: none; }
   </style>
-  <link id="cssCore" rel="stylesheet" href="./styles-core.css?v=1.10.1">
-  <link id="cssPanels" rel="stylesheet" href="./styles-panels.css?v=1.10.1">
-  <script>
+  <link id="cssCore" rel="stylesheet" href="./styles-core.css?v=1.10.2">
+  <link id="cssPanels" rel="stylesheet" href="./styles-panels.css?v=1.10.2">
+  <script data-cfasync="false">
     (function () {
       /* Single source of truth for release version: read ?v= from #cssCore so CSS, JS & UI badges never drift */
       try {
         var cssCoreEl = document.getElementById('cssCore');
         var vMatch = cssCoreEl && (cssCoreEl.getAttribute('href') || '').match(/[?&]v=([^&]+)/);
-        window.APP_VERSION = vMatch ? decodeURIComponent(vMatch[1]) : '1.10.1';
+        window.APP_VERSION = vMatch ? decodeURIComponent(vMatch[1]) : '1.10.2';
       } catch (_) {
-        window.APP_VERSION = '1.10.1';
+        window.APP_VERSION = '1.10.2';
       }
       /* Synchronous pre-body iOS Standalone PWA lock: runs before first paint, zero dependency on safe-area or visualViewport */
       try {
@@ -2087,9 +2087,9 @@
     <div class="toast" id="toast"></div>
   </div>
 
-  <script>
+  <script data-cfasync="false">
     (function () {
-      var v = window.APP_VERSION || '1.10.1';
+      var v = window.APP_VERSION || '1.10.2';
       var versionEls = document.querySelectorAll('[data-app-version]');
       for (var i = 0; i < versionEls.length; i++) {
         versionEls[i].textContent = 'v ' + v;
@@ -2117,6 +2117,7 @@
         var s = document.createElement('script');
         s.src = src + '?v=' + v;
         s.async = false;
+        s.setAttribute('data-cfasync', 'false');
         document.body.appendChild(s);
       });
     })();

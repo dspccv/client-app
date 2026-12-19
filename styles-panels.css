@@ -2371,12 +2371,12 @@
 }
 
 #drawerFabDeleteMediaBtn {
-  background-color: var(--send-stop-bg) !important;
-  color: #ffdfe1 !important;
+  background-color: var(--fab-delete-bg) !important;
+  color: #fff0f1 !important;
 }
 
 #drawerFabDeleteMediaBtn:active:not(:disabled) {
-  background-color: var(--mic-rec-bg) !important;
+  background-color: var(--fab-delete-bg-active) !important;
 }
 
 .media-mgr-stack {

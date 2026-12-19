@@ -26,6 +26,8 @@
   --send-ready-bg: #575c69;
   --send-stop-bg: #6b2b30;
   --mic-rec-bg: #7a292e;
+  --fab-delete-bg: #ae4449;
+  --fab-delete-bg-active: #c24d52;
   --mic-transcribing-bg: #474b57;
 
   --bg-drawer: #111113;
@@ -250,6 +252,17 @@ input {
   border: none;
   outline: none;
   -webkit-font-smoothing: antialiased;
+}
+
+/* Native system font for masked password bullets (prevents Google Sans tofu squares on iOS Safari) */
+input[type="password"] {
+  font-family: -apple-system, BlinkMacSystemFont, "Helvetica Neue", Arial, sans-serif !important;
+  font-optical-sizing: none;
+  font-variation-settings: normal;
+}
+
+input[type="password"]::placeholder {
+  font-family: var(--font-sans);
 }
 
 textarea {
@@ -3880,12 +3893,12 @@ input[type="range"].mono-range::-webkit-slider-thumb {
 }
 
 #historyFabDeleteBtn {
-  background-color: var(--send-stop-bg) !important;
-  color: #ffdfe1 !important;
+  background-color: var(--fab-delete-bg) !important;
+  color: #fff0f1 !important;
 }
 
 #historyFabDeleteBtn:active:not(:disabled) {
-  background-color: var(--mic-rec-bg) !important;
+  background-color: var(--fab-delete-bg-active) !important;
 }
 
 /* Archived preview Open/Back FAB satellites (kept in DOM for potential restore) */
@@ -5581,7 +5594,7 @@ html.t2-collapsed .hands-free-overlay {
 
 .hf-ring-status {
   font-family: var(--font-sans);
-  font-size: 20px;
+  font-size: 18px;
   font-weight: 500;
   line-height: 1.24;
   letter-spacing: -0.015em;
