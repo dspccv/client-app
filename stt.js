@@ -749,11 +749,19 @@
     waveFreqFloatBuf = null;
     waveDecBuf = null;
     waveDecCumSq = null;
+    wavePrevSpecDb = null;
     waveFilterCoeffs = null;
     resetRecWaveHistory();
     if (waveCanvasCtx && recWaveCanvas) {
       waveCanvasCtx.setTransform(1, 0, 0, 1, 0, 0);
       waveCanvasCtx.clearRect(0, 0, recWaveCanvas.width, recWaveCanvas.height);
+    }
+    if (recWaveCanvas && closeContext) {
+      recWaveCanvas.width = 0;
+      recWaveCanvas.height = 0;
+      waveLastW = 0;
+      waveLastH = 0;
+      waveLastDpr = 0;
     }
   }
 
@@ -1699,65 +1707,65 @@
     }
     if (!decoded || !decoded.length) return null;
 
-    const pcm = mixAndResampleTo16k(decoded);
+    let pcm = mixAndResampleTo16k(decoded);
+    decoded = null;
     if (!pcm || pcm.length < 2400) return null;
 
+    const pcmLen = pcm.length;
     const sr = STT_DSP_TARGET_SR;
     // Stage 1: Steep 4th-order Butterworth HPF at 125 Hz (-24 dB/oct cuts car engine/road/AC rumble cleanly)
     applyBiquadInPlace(pcm, makeBiquadHpQ(125, sr, 0.5411961));
     applyBiquadInPlace(pcm, makeBiquadHpQ(125, sr, 1.3065630));
 
-    // Stage 2: STFT Minimum-Statistics Wiener Noise Reduction (N=512, H=256, 50% sqrt-Hann overlap)
+    // Stage 2: Two-pass low-RAM STFT Minimum-Statistics Wiener Noise Reduction (N=512, H=256, 50% sqrt-Hann overlap)
+    // Uses a single ~74 KB chunk window instead of retaining full-recording STFT matrices in RAM.
     const { N, win } = getSttFftTables();
     const H = STT_DSP_HOP_SIZE;
     const halfBins = (N >> 1) + 1;
-    const numFrames = Math.max(1, Math.floor((pcm.length - N) / H) + 1);
+    const numFrames = Math.max(1, Math.floor((pcmLen - N) / H) + 1);
     const outLen = (numFrames - 1) * H + N;
 
-    const specReAll = new Float32Array(numFrames * halfBins);
-    const specImAll = new Float32Array(numFrames * halfBins);
-    const magSqAll = new Float32Array(numFrames * halfBins);
-    const re = new Float32Array(N);
-    const im = new Float32Array(N);
-
-    for (let f = 0; f < numFrames; f++) {
-      const off = f * H;
-      for (let i = 0; i < N; i++) {
-        re[i] = (off + i < pcm.length ? pcm[off + i] : 0) * win[i];
-        im[i] = 0;
-      }
-      sttFftInPlace(re, im, false);
-      const base = f * halfBins;
-      for (let k = 0; k < halfBins; k++) {
-        const r = re[k];
-        const j = im[k];
-        specReAll[base + k] = r;
-        specImAll[base + k] = j;
-        magSqAll[base + k] = r * r + j * j;
-      }
-    }
-
-    // Sliding-window 16th-percentile per-bin noise PSD tracker (~1.15s chunks track shifting car RPM & AC blower)
     const chunkFrames = Math.min(numFrames, 72);
     const numChunks = Math.max(1, Math.ceil(numFrames / chunkFrames));
     const chunkNoisePsd = new Float32Array(numChunks * halfBins);
+    let chunkMagSq = new Float32Array(chunkFrames * halfBins);
     const scratchSort = new Float32Array(chunkFrames);
+    const re = new Float32Array(N);
+    const im = new Float32Array(N);
 
+    // Pass 1: sliding-window 16th-percentile per-bin noise PSD (~1.15s chunks track shifting car RPM & AC blower)
     for (let c = 0; c < numChunks; c++) {
       const f0 = c * chunkFrames;
       const f1 = Math.min(numFrames, f0 + chunkFrames);
       const count = f1 - f0;
       const qIdx = Math.min(count - 1, Math.max(0, Math.floor(count * 0.16)));
       const cBase = c * halfBins;
+
+      for (let i = 0; i < count; i++) {
+        const off = (f0 + i) * H;
+        for (let s = 0; s < N; s++) {
+          re[s] = (off + s < pcmLen ? pcm[off + s] : 0) * win[s];
+          im[s] = 0;
+        }
+        sttFftInPlace(re, im, false);
+        const mBase = i * halfBins;
+        for (let k = 0; k < halfBins; k++) {
+          const r = re[k];
+          const j = im[k];
+          chunkMagSq[mBase + k] = r * r + j * j;
+        }
+      }
+
       for (let k = 0; k < halfBins; k++) {
         for (let i = 0; i < count; i++) {
-          scratchSort[i] = magSqAll[(f0 + i) * halfBins + k];
+          scratchSort[i] = chunkMagSq[i * halfBins + k];
         }
         const slice = scratchSort.subarray(0, count);
         slice.sort();
         chunkNoisePsd[cBase + k] = slice[qIdx] * 1.24;
       }
     }
+    chunkMagSq = null;
 
     const binFloorGain = new Float32Array(halfBins);
     const binPresence = new Float32Array(halfBins);
@@ -1790,8 +1798,15 @@
     const spBin1 = 115;
     const spBinCount = spBin1 - spBin0 + 1;
 
+    // Pass 2: streaming frame-by-frame Wiener suppression + overlap-add synthesis
     for (let f = 0; f < numFrames; f++) {
-      const base = f * halfBins;
+      const off = f * H;
+      for (let i = 0; i < N; i++) {
+        re[i] = (off + i < pcmLen ? pcm[off + i] : 0) * win[i];
+        im[i] = 0;
+      }
+      sttFftInPlace(re, im, false);
+
       const cPos = (f / chunkFrames) - 0.5;
       const c0 = Math.max(0, Math.min(numChunks - 1, Math.floor(cPos)));
       const c1 = Math.max(0, Math.min(numChunks - 1, c0 + 1));
@@ -1801,7 +1816,9 @@
 
       for (let k = 0; k < halfBins; k++) {
         const nPsd = Math.max(1e-12, chunkNoisePsd[c0Base + k] * (1 - cFrac) + chunkNoisePsd[c1Base + k] * cFrac);
-        const pwr = magSqAll[base + k];
+        const r = re[k];
+        const j = im[k];
+        const pwr = r * r + j * j;
         const gamma = Math.min(200, pwr / nPsd);
         const xi = alphaDD * (prevGain[k] * prevGain[k] * prevGamma[k]) + (1 - alphaDD) * Math.max(gamma - 1, 0);
         const gRaw = xi / (1 + xi);
@@ -1820,8 +1837,8 @@
       let spEnergy = 0;
       for (let k = 0; k < halfBins; k++) {
         const totalG = smoothGain[k] * binPresence[k];
-        const outR = specReAll[base + k] * totalG;
-        const outI = specImAll[base + k] * totalG;
+        const outR = re[k] * totalG;
+        const outI = im[k] * totalG;
         re[k] = outR;
         im[k] = outI;
         if (k > 0 && k < halfBins - 1) {
@@ -1836,14 +1853,15 @@
       postSpeechDb[f] = 20 * Math.log10(Math.max(frameRms, 1e-6));
 
       sttFftInPlace(re, im, true);
-      const off = f * H;
       for (let i = 0; i < N; i++) {
         denoised[off + i] += re[i] * win[i];
       }
     }
+    pcm = null;
 
     // Stage 3: Speech-aware leading/trailing silence & car-noise trimming
-    const sortedPostDb = Array.from(postSpeechDb).sort((a, b) => a - b);
+    const sortedPostDb = new Float32Array(postSpeechDb);
+    sortedPostDb.sort();
     const denoisedFloorDb = Math.max(-86, Math.min(-28, sortedPostDb[Math.floor(sortedPostDb.length * 0.15)] || -75));
     const peakPostDb = sortedPostDb[sortedPostDb.length - 1] || -86;
     const peakSnrDb = peakPostDb - denoisedFloorDb;
@@ -1866,25 +1884,23 @@
     }
 
     let trimStart = 0;
-    let trimEnd = Math.min(pcm.length, denoised.length);
+    let trimEnd = Math.min(pcmLen, denoised.length);
     if (firstSpeechF >= 0 && lastSpeechF >= firstSpeechF) {
       const padLeadFrames = 20;
       const padTrailFrames = 24;
       const fStart = Math.max(0, firstSpeechF - padLeadFrames);
       const fEnd = Math.min(numFrames - 1, lastSpeechF + padTrailFrames);
       trimStart = fStart * H;
-      trimEnd = Math.min(denoised.length, Math.min(pcm.length, fEnd * H + N));
+      trimEnd = Math.min(denoised.length, Math.min(pcmLen, fEnd * H + N));
       if (trimEnd - trimStart < 3200) {
         trimStart = 0;
-        trimEnd = Math.min(pcm.length, denoised.length);
+        trimEnd = Math.min(pcmLen, denoised.length);
       }
     }
 
-    const trimmed = denoised.subarray(trimStart, trimEnd);
-    const outSamples = new Float32Array(trimmed.length);
-    outSamples.set(trimmed);
+    const outSamples = denoised.subarray(trimStart, trimEnd);
 
-    // Stage 4: Far-field Adaptive AGC + Soft-Knee Dynamic Leveler + Smooth Limiter
+    // Stage 4: Far-field Adaptive AGC + Soft-Knee Dynamic Leveler + Smooth Limiter (in-place)
     const envFrameLen = H;
     const envCount = Math.max(1, Math.floor(outSamples.length / envFrameLen));
     const frameRmsArr = new Float32Array(envCount);
@@ -1898,7 +1914,8 @@
       frameRmsArr[e] = Math.sqrt(sumSq / envFrameLen);
     }
 
-    const sortedRms = Array.from(frameRmsArr).sort((a, b) => a - b);
+    const sortedRms = new Float32Array(frameRmsArr);
+    sortedRms.sort();
     const floorRms = Math.max(1e-5, sortedRms[Math.floor(sortedRms.length * 0.15)] || 1e-5);
     const speechGateRms = Math.max(1e-4, floorRms * 2.1);
 
@@ -2322,7 +2339,7 @@
       }
 
       const mimeType = state.recordedMimeType || (state.recordedChunks[0] && state.recordedChunks[0].type) || 'audio/mp4';
-      const audioBlob = new Blob(state.recordedChunks, { type: mimeType });
+      let audioBlob = new Blob(state.recordedChunks, { type: mimeType });
       state.recordedChunks = [];
 
       if (!audioBlob || audioBlob.size < 256) {
@@ -2349,6 +2366,8 @@
       let uploadBlob = audioBlob;
       let uploadExt = getFileExtForAudioMime(mimeType);
 
+      bus.emit('memory:pressure', { preserveCurrent: false, aggressive: true });
+
       try {
         const enhanced = await preprocessSttAudioBlob(audioBlob, elapsedSec);
         if (myToken !== sttSessionToken) {
@@ -2363,6 +2382,7 @@
         if (enhanced && enhanced.blob && enhanced.blob.size >= 256) {
           uploadBlob = enhanced.blob;
           uploadExt = enhanced.ext || '.wav';
+          audioBlob = null;
         }
       } catch (_) {}
 

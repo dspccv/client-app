@@ -1827,6 +1827,7 @@
         alignPreviewTop({ animate: false, preferDown: false });
       }
     } else {
+      syncMainFeedBottomSnap({ force: true, keepAtBottom: autoScrollEnabled });
       syncAutoScrollMetrics();
       if (state.activeChatId) {
         recordChatScrollPosition(state.activeChatId, chatFeed.scrollTop, false);
@@ -2440,6 +2441,7 @@
         return;
       }
 
+      syncMainFeedBottomSnap({ force: true });
       syncAutoScrollMetrics();
       const { rawDist } = getFeedScrollMetrics();
       autoScrollEnabled = rawDist <= getAutoScrollThresholdPx();
@@ -2495,6 +2497,9 @@
         applyCollapsibleSnap(col);
       }
     }
+    if (!hasActiveCollapseAnim(chatFeed) && !isRenderingFeed) {
+      syncMainFeedBottomSnap({ force: true });
+    }
     if (autoScrollEnabled && !isUserTouchingFeed && !hasActiveCollapseAnim(chatFeed) && !isRenderingFeed) {
       const { rawDist } = getFeedScrollMetrics();
       if (rawDist > 1) {
@@ -2508,14 +2513,20 @@
 
   if (document.fonts && document.fonts.ready) {
     document.fonts.ready.then(() => {
-      requestAnimationFrame(resyncAllCollapsedSnaps);
+      requestAnimationFrame(() => {
+        resyncAllCollapsedSnaps();
+        syncMainFeedBottomSnap({ force: true, keepAtBottom: autoScrollEnabled && !isUserTouchingFeed });
+      });
     }).catch(() => {});
   }
 
   let collapseResizeTimer = null;
   window.addEventListener('resize', () => {
     clearTimeout(collapseResizeTimer);
-    collapseResizeTimer = setTimeout(resyncAllCollapsedSnaps, 120);
+    collapseResizeTimer = setTimeout(() => {
+      resyncAllCollapsedSnaps();
+      syncMainFeedBottomSnap({ force: true, keepAtBottom: autoScrollEnabled && !isUserTouchingFeed });
+    }, 120);
   }, { passive: true });
 
   function patchStreamingMessageDOM(msg) {
@@ -2597,6 +2608,8 @@
       }
     }
 
+    syncMainFeedBottomSnap();
+
     const threshold = getAutoScrollThresholdPx();
     const recentUpScroll = (Date.now() - lastUserUpScrollAt) < 280;
     if (!isUserTouchingFeed && !hasActiveCollapseAnim(chatFeed) && !recentUpScroll) {
@@ -2642,84 +2655,323 @@
   let feedTouchLastY = null;
   let feedTouchUpIntent = false;
   let feedTouchDownIntent = false;
-  let micPadScrollAnim = null;
-  let preMicAutoScroll = true;
 
-  function getMicExtraPadPx() {
-    if (!chatFeed) return 0;
+  // Strict top-line alignment when main chat feed is scrolled all the way down:
+  // keeps constant mic-recording bottom field (202px) + minimal extra pad (0..72px)
+  // so the first visible line below .top-header is NEVER sliced mid-line.
+  const FEED_MAX_TOP_SNAP_PAD = 72;
+  let feedTopSnapPad = 0;
+  let lastSnapBaseMax = -1;
+  let lastSnapClientH = -1;
+  let mainBottomSnapTimer = null;
+
+  function setMainFeedTopSnapPad(extraPx) {
+    if (!chatFeed) return false;
+    const next = Math.max(0, Math.min(FEED_MAX_TOP_SNAP_PAD, Math.round(Number(extraPx) || 0)));
+    if (next === feedTopSnapPad) return false;
+    feedTopSnapPad = next;
+    if (next > 0) {
+      chatFeed.style.setProperty('--feed-top-snap-pad', `${next}px`);
+    } else {
+      chatFeed.style.removeProperty('--feed-top-snap-pad');
+    }
+    return true;
+  }
+
+  function resetMainFeedTopSnap() {
+    if (mainBottomSnapTimer) {
+      clearTimeout(mainBottomSnapTimer);
+      mainBottomSnapTimer = null;
+    }
+    lastSnapBaseMax = -1;
+    lastSnapClientH = -1;
+    setMainFeedTopSnapPad(0);
+  }
+
+  function collectMainFeedTopBandsAt(targetY) {
+    if (!chatFeed) return null;
+    const clientH = chatFeed.clientHeight;
+    if (clientH <= 0) return null;
+    const feedRect = chatFeed.getBoundingClientRect();
+    if (!feedRect || feedRect.width <= 0 || feedRect.height <= 0) return null;
+
+    const scaleY = feedRect.height / clientH;
+    const invScaleY = scaleY > 0.1 ? (1 / scaleY) : 1;
+    const curTop = chatFeed.scrollTop;
+    const winMin = targetY - 80;
+    const winMax = targetY + 150;
+
+    if (!sharedMeasureRange) sharedMeasureRange = document.createRange();
+
+    const rawBands = [];
+    const blocks = chatFeed.children;
+
+    for (let bi = 0; bi < blocks.length; bi++) {
+      const blk = blocks[bi];
+      if (!blk || blk.nodeType !== 1 || !blk.classList.contains('msg-block')) continue;
+      const br = blk.getBoundingClientRect();
+      if (br.height <= 0 && br.width <= 0) continue;
+      const bDocTop = curTop + (br.top - feedRect.top) * invScaleY;
+      const bDocBottom = curTop + (br.bottom - feedRect.top) * invScaleY;
+      if (bDocBottom < winMin) continue;
+      if (bDocTop > winMax) break;
+
+      const userCard = blk.querySelector(':scope > .msg-user-card, :scope > .msg-note-card');
+      let cardBounds = null;
+      if (userCard) {
+        const cr = userCard.getBoundingClientRect();
+        cardBounds = {
+          top: curTop + (cr.top - feedRect.top) * invScaleY,
+          bottom: curTop + (cr.bottom - feedRect.top) * invScaleY
+        };
+      }
+
+      const walk = (node, cardRef, clipBottom) => {
+        for (let child = node.firstChild; child; child = child.nextSibling) {
+          if (child.nodeType === 1) {
+            const el = child;
+            const r = el.getBoundingClientRect();
+            if (r.height <= 0 && r.width <= 0) continue;
+            const docTop = curTop + (r.top - feedRect.top) * invScaleY;
+            const rawDocBottom = curTop + (r.bottom - feedRect.top) * invScaleY;
+            const docBottom = clipBottom !== null ? Math.min(rawDocBottom, clipBottom) : rawDocBottom;
+            if (docBottom <= docTop + 0.5) continue;
+            if (docBottom < winMin || docTop > winMax) continue;
+
+            if (
+              el.classList &&
+              (el.classList.contains('msg-footer') || el.classList.contains('live-thinking-row'))
+            ) {
+              rawBands.push({
+                top: docTop,
+                bottom: docBottom,
+                isAtomic: true,
+                cardRef: null
+              });
+              continue;
+            }
+
+            if (el.matches && el.matches(ATOMIC_COLLAPSE_SELECTOR)) {
+              rawBands.push({
+                top: docTop,
+                bottom: docBottom,
+                isAtomic: true,
+                cardRef
+              });
+              continue;
+            }
+
+            if (el.tagName === 'CODE' && !el.closest('pre')) {
+              const rects = el.getClientRects();
+              for (let i = 0; i < rects.length; i++) {
+                const cr = rects[i];
+                if (cr.width < 1 || cr.height < 2) continue;
+                const ct = curTop + (cr.top - feedRect.top) * invScaleY;
+                const rawCb = curTop + (cr.bottom - feedRect.top) * invScaleY;
+                const cb = clipBottom !== null ? Math.min(rawCb, clipBottom) : rawCb;
+                if (cb <= ct + 0.5 || cb < winMin || ct > winMax) continue;
+                rawBands.push({
+                  top: ct,
+                  bottom: cb,
+                  isAtomic: (cb - ct) > 64,
+                  cardRef
+                });
+              }
+              continue;
+            }
+
+            const nextClip = (el.classList && (el.classList.contains('is-collapsed') || el.classList.contains('is-animating')))
+              ? (clipBottom !== null ? Math.min(clipBottom, docBottom) : docBottom)
+              : clipBottom;
+            walk(el, cardRef, nextClip);
+          } else if (child.nodeType === 3) {
+            if (!child.nodeValue || !/\S/.test(child.nodeValue)) continue;
+            sharedMeasureRange.selectNodeContents(child);
+            const rects = sharedMeasureRange.getClientRects();
+            for (let i = 0; i < rects.length; i++) {
+              const cr = rects[i];
+              if (cr.width < 1 || cr.height < 2) continue;
+              const ct = curTop + (cr.top - feedRect.top) * invScaleY;
+              const rawCb = curTop + (cr.bottom - feedRect.top) * invScaleY;
+              const cb = clipBottom !== null ? Math.min(rawCb, clipBottom) : rawCb;
+              if (cb <= ct + 0.5 || cb < winMin || ct > winMax) continue;
+              rawBands.push({
+                top: ct,
+                bottom: cb,
+                isAtomic: (cb - ct) > 64,
+                cardRef
+              });
+            }
+          }
+        }
+      };
+
+      walk(blk, cardBounds, null);
+    }
+
+    if (rawBands.length === 0) return null;
+
+    rawBands.sort((a, b) => (a.top - b.top) || (a.bottom - b.bottom));
+    const bands = [Object.assign({}, rawBands[0])];
+    for (let i = 1; i < rawBands.length; i++) {
+      const cur = rawBands[i];
+      const prev = bands[bands.length - 1];
+      if (cur.top < prev.bottom - 2) {
+        if (cur.bottom > prev.bottom) prev.bottom = cur.bottom;
+        prev.isAtomic = prev.isAtomic || cur.isAtomic;
+        if (!prev.cardRef && cur.cardRef) prev.cardRef = cur.cardRef;
+      } else {
+        bands.push(Object.assign({}, cur));
+      }
+    }
+
+    for (let i = 0; i < bands.length; i++) {
+      const b = bands[i];
+      const prevCard = i > 0 ? bands[i - 1].cardRef : null;
+      const nextCard = i + 1 < bands.length ? bands[i + 1].cardRef : null;
+      b.visTop = (b.cardRef && b.cardRef !== prevCard) ? Math.min(b.top, b.cardRef.top) : b.top;
+      b.visBottom = (b.cardRef && b.cardRef !== nextCard) ? Math.max(b.bottom, b.cardRef.bottom) : b.bottom;
+    }
+
+    return bands;
+  }
+
+  function computeMainSnapBeforeBand(bands, idx) {
+    if (!bands || bands.length === 0) return 0;
+    if (idx <= 0) {
+      return bands[0].visTop <= 24 ? 0 : Math.max(0, Math.floor(bands[0].visTop - 8));
+    }
+    if (idx >= bands.length) {
+      return Math.max(0, Math.ceil(bands[bands.length - 1].visBottom) + 2);
+    }
+    const prevBottom = bands[idx - 1].visBottom;
+    const nextTop = bands[idx].visTop;
+    const gap = nextTop - prevBottom;
+
+    if (gap >= 12) {
+      return Math.max(0, Math.max(Math.ceil(prevBottom) + 2, Math.floor(nextTop - 8)));
+    }
+    if (gap >= 3) {
+      return Math.max(
+        0,
+        Math.min(Math.floor(nextTop - 1), Math.max(Math.ceil(prevBottom) + 1, Math.ceil(prevBottom + gap * 0.45)))
+      );
+    }
+    if (gap >= 1) {
+      return Math.max(0, Math.min(Math.floor(nextTop), Math.ceil(prevBottom)));
+    }
+    return Math.max(0, Math.floor(nextTop));
+  }
+
+  function syncMainFeedBottomSnap(opts = null) {
+    if (!chatFeed) return false;
+    const force = Boolean(opts && opts.force);
+    const keepAtBottom = Boolean(opts && opts.keepAtBottom);
+
     if (
-      !chatFeed.classList.contains('has-mic-pad') &&
-      !document.body.classList.contains('mic-recording') &&
-      !document.body.classList.contains('mic-transcribing')
+      state.editingMsgId ||
+      hasActiveCollapseAnim(chatFeed) ||
+      chatFeed.style.paddingBottom ||
+      (APP.ui && APP.ui.isKbOpen && APP.ui.isKbOpen())
     ) {
-      return 0;
-    }
-    const val = parseFloat(window.getComputedStyle(chatFeed).getPropertyValue('--mic-extra-pad'));
-    return Number.isFinite(val) && val > 0 ? Math.round(val) : 0;
-  }
-
-  function cancelMicPadScrollAnim() {
-    if (!micPadScrollAnim) return;
-    cancelAnimationFrame(micPadScrollAnim.rafId);
-    micPadScrollAnim = null;
-  }
-
-  function animateFeedScrollForMicPad() {
-    if (!chatFeed) return;
-    cancelMicPadScrollAnim();
-    cancelPendingScrollRestore();
-
-    const startTop = chatFeed.scrollTop;
-    const targetTop = Math.max(0, chatFeed.scrollHeight - chatFeed.clientHeight);
-    const delta = targetTop - startTop;
-    if (delta <= 1) {
-      setAutoScroll(true, { programmaticMs: 260 });
-      syncAutoScrollMetrics();
-      if (APP.ui) APP.ui.updateScrollBottomBtn();
-      return;
+      return false;
     }
 
-    setAutoScroll(true, { programmaticMs: 420 });
-    const duration = 280;
-    const rec = { rafId: 0, startTime: null };
-    micPadScrollAnim = rec;
+    const clientH = chatFeed.clientHeight;
+    if (clientH <= 0) return false;
 
-    const finish = () => {
-      if (micPadScrollAnim !== rec) return;
-      micPadScrollAnim = null;
-      const finalMax = Math.max(0, chatFeed.scrollHeight - chatFeed.clientHeight);
-      setFeedScrollInstant(finalMax);
-      setAutoScroll(true, { programmaticMs: 240 });
+    const baseMaxScroll = Math.max(0, (chatFeed.scrollHeight - feedTopSnapPad) - clientH);
+    if (baseMaxScroll <= 0) {
+      lastSnapBaseMax = 0;
+      lastSnapClientH = clientH;
+      return setMainFeedTopSnapPad(0);
+    }
+
+    if (!force && baseMaxScroll === lastSnapBaseMax && clientH === lastSnapClientH) {
+      return false;
+    }
+
+    const bands = collectMainFeedTopBandsAt(baseMaxScroll);
+    lastSnapBaseMax = baseMaxScroll;
+    lastSnapClientH = clientH;
+
+    if (!bands || bands.length === 0) {
+      return setMainFeedTopSnapPad(0);
+    }
+
+    let firstIdx = -1;
+    for (let i = 0; i < bands.length; i++) {
+      if (bands[i].visBottom > baseMaxScroll + 0.5) {
+        firstIdx = i;
+        break;
+      }
+    }
+    if (firstIdx === -1) {
+      return setMainFeedTopSnapPad(0);
+    }
+
+    const b = bands[firstIdx];
+    const prevGrazing = firstIdx > 0 && bands[firstIdx - 1].visBottom > baseMaxScroll - 1.0;
+    // For lines inside a user/note bubble, only treat as clipped if the text line itself is cut
+    // (or only a dangling bottom-padding edge of the bubble pokes below .top-header)
+    const isCardTopPadOnly = Boolean(b.cardRef && b.top >= baseMaxScroll + 1.5 && b.bottom > baseMaxScroll + 1.5);
+    const isClipped = !isCardTopPadOnly && (b.top < baseMaxScroll + 1.5 || b.visTop < baseMaxScroll + 0.5);
+
+    let nextExtra = 0;
+    if (!isClipped && prevGrazing) {
+      const snapY = computeMainSnapBeforeBand(bands, firstIdx);
+      const needed = Math.max(0, Math.ceil(snapY - baseMaxScroll));
+      if (needed <= FEED_MAX_TOP_SNAP_PAD) {
+        nextExtra = needed;
+      }
+    } else if (isClipped) {
+      const tallAtomic = b.isAtomic && (b.visBottom - b.visTop) > FEED_MAX_TOP_SNAP_PAD;
+      if (!tallAtomic && firstIdx + 1 < bands.length) {
+        const downSnap = computeMainSnapBeforeBand(bands, firstIdx + 1);
+        const needed = Math.max(0, Math.ceil(downSnap - baseMaxScroll));
+        if (needed <= FEED_MAX_TOP_SNAP_PAD) {
+          nextExtra = needed;
+        } else {
+          const fallbackClear = Math.max(0, Math.ceil(b.visBottom + 2 - baseMaxScroll));
+          if (fallbackClear <= FEED_MAX_TOP_SNAP_PAD) {
+            nextExtra = fallbackClear;
+          }
+        }
+      }
+    }
+
+    const changed = setMainFeedTopSnapPad(nextExtra);
+    if (changed && keepAtBottom && !isUserTouchingFeed) {
+      const prevRenderFlag = isRenderingFeed;
+      isRenderingFeed = true;
+      setFeedScrollInstant(chatFeed.scrollHeight);
+      isRenderingFeed = prevRenderFlag;
       if (state.activeChatId) {
         recordChatScrollPosition(state.activeChatId, chatFeed.scrollTop, false);
       }
       if (APP.ui) APP.ui.updateScrollBottomBtn();
-    };
+    }
+    return changed;
+  }
 
-    const step = (now) => {
-      if (micPadScrollAnim !== rec) return;
-      if (rec.startTime === null) rec.startTime = now;
-      const rawT = Math.min(1, (now - rec.startTime) / duration);
-      const eased = rawT >= 1 ? 1 : sampleCubicBezier(rawT, 0.32, 0.72, 0, 1);
-      const liveMax = Math.max(0, chatFeed.scrollHeight - chatFeed.clientHeight);
-      const curTop = Math.min(liveMax, startTop + (liveMax - startTop) * eased);
-      chatFeed.scrollTop = curTop;
-      lastKnownScrollTop = curTop;
-      lastKnownMaxScroll = liveMax;
-      if (rawT < 1) {
-        rec.rafId = requestAnimationFrame(step);
-      } else {
-        finish();
+  function scheduleMainBottomSnapVerify(delayMs = 120) {
+    if (mainBottomSnapTimer) {
+      clearTimeout(mainBottomSnapTimer);
+      mainBottomSnapTimer = null;
+    }
+    mainBottomSnapTimer = setTimeout(() => {
+      mainBottomSnapTimer = null;
+      if (isUserTouchingFeed || isRenderingFeed || hasActiveCollapseAnim(chatFeed)) return;
+      const { rawDist } = getFeedScrollMetrics();
+      if (rawDist <= 3) {
+        syncMainFeedBottomSnap({ force: true, keepAtBottom: true });
       }
-    };
-
-    rec.rafId = requestAnimationFrame(step);
+    }, delayMs);
   }
 
   function getAutoScrollThresholdPx() {
     const screenH = window.innerHeight || chatFeed.clientHeight || 600;
-    const base = Math.max(80, Math.round(screenH * AUTO_SCROLL_VIEWPORT_RATIO));
-    return base + getMicExtraPadPx();
+    return Math.max(80, Math.round(screenH * AUTO_SCROLL_VIEWPORT_RATIO));
   }
 
   function getFeedScrollMetrics() {
@@ -2759,8 +3011,8 @@
   }
 
   function scrollToBottomSmooth() {
-    cancelMicPadScrollAnim();
     cancelPendingScrollRestore();
+    syncMainFeedBottomSnap({ force: true });
     setAutoScroll(true, { programmaticMs: 700 });
     const maxScroll = Math.max(0, chatFeed.scrollHeight - chatFeed.clientHeight);
     chatFeed.scrollTo({ top: maxScroll, behavior: 'smooth' });
@@ -2786,7 +3038,10 @@
   function markFeedTouchStart(e) {
     isUserTouchingFeed = true;
     collapseScrollInterrupted = true;
-    cancelMicPadScrollAnim();
+    if (mainBottomSnapTimer) {
+      clearTimeout(mainBottomSnapTimer);
+      mainBottomSnapTimer = null;
+    }
     programmaticScrollUntil = 0;
     clearTimeout(userTouchEndTimer);
     cancelPendingScrollRestore();
@@ -2845,6 +3100,9 @@
         lastUserUpScrollAt = 0;
         autoScrollEnabled = true;
       }
+      if (rawDist <= 3 && !hasActiveCollapseAnim(chatFeed) && !isRenderingFeed) {
+        syncMainFeedBottomSnap({ force: true, keepAtBottom: true });
+      }
       if (
         autoScrollEnabled &&
         state.generatingMsgId &&
@@ -2853,6 +3111,7 @@
         !hasActiveCollapseAnim(chatFeed) &&
         !isRenderingFeed
       ) {
+        syncMainFeedBottomSnap();
         isRenderingFeed = true;
         setFeedScrollInstant(chatFeed.scrollHeight);
         isRenderingFeed = false;
@@ -2869,7 +3128,6 @@
   chatFeed.addEventListener('touchcancel', markFeedTouchEnd, { passive: true });
   chatFeed.addEventListener('wheel', (e) => {
     collapseScrollInterrupted = true;
-    cancelMicPadScrollAnim();
     programmaticScrollUntil = 0;
     cancelPendingScrollRestore();
     const { rawDist } = getFeedScrollMetrics();
@@ -2895,7 +3153,6 @@
   chatFeed.addEventListener('scroll', () => {
     if (
       isRenderingFeed ||
-      micPadScrollAnim ||
       hasActiveCollapseAnim(chatFeed) ||
       (APP.ui && APP.ui.isEditScrollAnimating && APP.ui.isEditScrollAnimating())
     ) {
@@ -2948,6 +3205,10 @@
 
     lastKnownScrollTop = curTop;
     lastKnownMaxScroll = maxScroll;
+
+    if (!isUserTouchingFeed && rawDist >= -0.5 && rawDist <= 2.5) {
+      scheduleMainBottomSnapVerify(120);
+    }
 
     if (state.activeChatId) {
       recordChatScrollPosition(state.activeChatId, Math.max(0, Math.min(curTop, maxScroll)), false);
@@ -3087,10 +3348,7 @@
       if (mainFeedSearch && mainFeedSearch.open) {
         mainFeedSearch.close({ silent: true });
       }
-      cancelMicPadScrollAnim();
-      if (state.micState === 'idle') {
-        chatFeed.classList.remove('has-mic-pad');
-      }
+      resetMainFeedTopSnap();
       unloadMediaInContainer(chatFeed, false);
       if (APP.media && typeof APP.media.releaseAllUrls === 'function') {
         APP.media.releaseAllUrls({ keepPinned: true });
@@ -3115,6 +3373,7 @@
     isRenderingFeed = true;
 
     if (!chat || chat.messages.length === 0) {
+      resetMainFeedTopSnap();
       chatFeed.textContent = '';
       lastRenderedChatId = chat ? chat.id : null;
       const empty = document.createElement('div');
@@ -3721,6 +3980,7 @@
     lastRenderedChatId = chat.id;
 
     const applyTargetScroll = () => {
+      syncMainFeedBottomSnap({ force: true });
       const isOpeningGreetingOnly =
         chat.messages.length === 1 &&
         chat.messages[0] &&
@@ -5557,33 +5817,12 @@
       if (previewFeedSearch && previewFeedSearch.inputEl && document.activeElement === previewFeedSearch.inputEl) {
         try { previewFeedSearch.inputEl.blur(); } catch (_) {}
       }
-      if (state.handsFree || !chatFeed) return;
-      const { rawDist } = getFeedScrollMetrics();
-      const threshold = getAutoScrollThresholdPx();
-      preMicAutoScroll = Boolean(autoScrollEnabled || rawDist <= threshold);
     });
 
     bus.on('stt:state', (ev) => {
       if (!chatFeed || state.handsFree) return;
       const mode = ev && ev.mode ? ev.mode : state.micState;
-      if (mode === 'recording') {
-        const hadPad = chatFeed.classList.contains('has-mic-pad');
-        chatFeed.classList.add('has-mic-pad');
-        if (preMicAutoScroll) {
-          requestAnimationFrame(() => {
-            if (!state.handsFree && state.micState === 'recording') {
-              animateFeedScrollForMicPad();
-            }
-          });
-        } else {
-          if (!hadPad) {
-            programmaticScrollUntil = Math.max(programmaticScrollUntil, Date.now() + 260);
-          }
-          syncAutoScrollMetrics();
-        }
-      } else if (mode === 'idle') {
-        cancelMicPadScrollAnim();
-        programmaticScrollUntil = Math.max(programmaticScrollUntil, Date.now() + 260);
+      if (mode === 'idle') {
         syncAutoScrollMetrics();
         const { rawDist } = getFeedScrollMetrics();
         if (rawDist <= getAutoScrollThresholdPx() && (Date.now() - lastUserUpScrollAt) >= 280) {
@@ -5811,7 +6050,6 @@
         }
       } else {
         cancelPendingScrollRestore();
-        cancelMicPadScrollAnim();
         autoScrollEnabled = false;
         programmaticScrollUntil = Math.max(programmaticScrollUntil, Date.now() + 550);
         if (instant || typeof feedEl.scrollTo !== 'function') {
@@ -6092,6 +6330,7 @@
     isAutoScrollEnabled,
     setAutoScroll,
     scrollToBottomSmooth,
+    syncBottomSnap: syncMainFeedBottomSnap,
     renderMarkdown: renderMarkdownToHtml,
     isSafeImageUrl: isSafeRenderImageUrl,
     openLightbox: openImageLightbox,

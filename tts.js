@@ -12,7 +12,7 @@
     SPEAKABLE_CHAR_RE, SAY_OPEN_TAG_RE, SAY_CLOSE_TAG_RE
   } = cfg;
   const {
-    openDB, idbGet, idbGetAll, idbPut, idbDeleteMany,
+    openDB, idbGet, idbGetAll, idbGetAllKeys, idbPut, idbDeleteMany,
     recordUsageEntry, captureRateLimitHeaders,
     getTtsProfile, getTtsTagMode, parseTagPack, getTagPackSignature,
     clampDspMacroPercent, getActiveTtsSamplingParams, formatTtsSamplingKey, buildVoiceSnapshot,
@@ -444,7 +444,7 @@
       try { ttsAudio.load(); } catch (_) {}
     }
     applyAudioRateSafely(ttsAudio, 1.0);
-    revokeActiveTtsBlobUrl(0);
+    revokeActiveTtsBlobUrl(0, true);
   }
 
   function releaseAudioSessionToIdle() {
@@ -478,6 +478,7 @@
         if (!bgKeepaliveActive || bgKeepaliveAudio.paused) {
           startBgKeepalive(false);
         }
+        trimIdleTtsMemory({ preserveCurrent: true, aggressive: true });
         return;
       }
 
@@ -1227,6 +1228,13 @@
      ========================================================================= */
   const dspRoomIrCache = new Map();
   let cachedCommsDriveCurve = null;
+  let dspRenderQueueTail = Promise.resolve();
+
+  function runSerializedDspTask(taskFn) {
+    const next = dspRenderQueueTail.then(taskFn, taskFn);
+    dspRenderQueueTail = next.then(() => {}, () => {});
+    return next;
+  }
 
   function getCurrentTtsDspOptions(pitchOverride, draftOverride = null) {
     const d = (draftOverride && typeof draftOverride === 'object') ? draftOverride : (state.voiceDraft || {});
@@ -1324,53 +1332,59 @@
     return { channels: [chL, chR], sampleRate: meta.origSampleRate || NATIVE_MP3_DECODE_RATE };
   }
 
-  // Deterministic decorrelated 2-channel live studio room IR (identical room across all chunks, zero bass mud)
+  // Deterministic decorrelated 2-channel live studio room IR stored as plain JS Float32Arrays (zero AudioBuffer pinning)
   function getDeterministicStereoRoomIR(ctx, sampleRate, durationSec, preDelaySec, decayPower, lpHz) {
     const key = `st:${sampleRate}:${durationSec}:${preDelaySec}:${decayPower}:${lpHz}`;
-    if (dspRoomIrCache.has(key)) return dspRoomIrCache.get(key);
+    let cached = dspRoomIrCache.get(key);
+    if (!cached) {
+      const length = Math.max(256, Math.round(sampleRate * durationSec));
+      const preFrames = Math.max(0, Math.round(sampleRate * preDelaySec));
+      const rc = 1 / (2 * Math.PI * lpHz);
+      const dt = 1 / sampleRate;
+      const alpha = dt / (rc + dt);
 
-    const length = Math.max(256, Math.round(sampleRate * durationSec));
-    const preFrames = Math.max(0, Math.round(sampleRate * preDelaySec));
-    const buf = ctx.createBuffer(2, length, sampleRate);
-    const rc = 1 / (2 * Math.PI * lpHz);
-    const dt = 1 / sampleRate;
-    const alpha = dt / (rc + dt);
+      const channelSeeds = [0x524F4F4D, 0x3A91C75B];
+      const earlyTapsByChannel = [
+        [[0.007, 0.30], [0.014, -0.22], [0.023, 0.16], [0.036, -0.11]],
+        [[0.009, -0.28], [0.018, 0.21], [0.029, -0.15], [0.041, 0.10]]
+      ];
+      const chArrays = [new Float32Array(length), new Float32Array(length)];
 
-    const channelSeeds = [0x524F4F4D, 0x3A91C75B];
-    const earlyTapsByChannel = [
-      [[0.007, 0.30], [0.014, -0.22], [0.023, 0.16], [0.036, -0.11]],
-      [[0.009, -0.28], [0.018, 0.21], [0.029, -0.15], [0.041, 0.10]]
-    ];
-
-    for (let chIdx = 0; chIdx < 2; chIdx++) {
-      const ch = buf.getChannelData(chIdx);
-      let seed = channelSeeds[chIdx];
-      let lpState = 0;
-      for (let i = preFrames; i < length; i++) {
-        seed ^= (seed << 13);
-        seed ^= (seed >>> 17);
-        seed ^= (seed << 5);
-        const white = ((seed >>> 0) / 4294967295) * 2 - 1;
-        const t = (i - preFrames) / Math.max(1, length - preFrames);
-        const env = Math.pow(1 - t, decayPower);
-        lpState += alpha * (white - lpState);
-        ch[i] = lpState * env;
+      for (let chIdx = 0; chIdx < 2; chIdx++) {
+        const ch = chArrays[chIdx];
+        let seed = channelSeeds[chIdx];
+        let lpState = 0;
+        for (let i = preFrames; i < length; i++) {
+          seed ^= (seed << 13);
+          seed ^= (seed >>> 17);
+          seed ^= (seed << 5);
+          const white = ((seed >>> 0) / 4294967295) * 2 - 1;
+          const t = (i - preFrames) / Math.max(1, length - preFrames);
+          const env = Math.pow(1 - t, decayPower);
+          lpState += alpha * (white - lpState);
+          ch[i] = lpState * env;
+        }
+        earlyTapsByChannel[chIdx].forEach(([sec, amp]) => {
+          const pos = Math.round(sec * sampleRate);
+          if (pos >= 0 && pos < length) ch[pos] += amp;
+        });
       }
-      earlyTapsByChannel[chIdx].forEach(([sec, amp]) => {
-        const pos = Math.round(sec * sampleRate);
-        if (pos >= 0 && pos < length) ch[pos] += amp;
-      });
+
+      if (dspRoomIrCache.size >= 2) {
+        dspRoomIrCache.delete(dspRoomIrCache.keys().next().value);
+      }
+      cached = { left: chArrays[0], right: chArrays[1], length };
+      dspRoomIrCache.set(key, cached);
     }
 
-    if (dspRoomIrCache.size >= 4) {
-      dspRoomIrCache.delete(dspRoomIrCache.keys().next().value);
-    }
-    dspRoomIrCache.set(key, buf);
+    const buf = ctx.createBuffer(2, cached.length, sampleRate);
+    buf.getChannelData(0).set(cached.left);
+    buf.getChannelData(1).set(cached.right);
     return buf;
   }
 
   // ITU-R BS.1770 K-weighted dual-gate (100 ms blocks, -50 dBFS abs / -10 dB rel) linked mono/stereo loudness leveling + soft limiter
-  function normalizeActiveSpeechRmsChannels(channels, sampleRate, targetRms = 0.175, gainAnchor = null) {
+  function normalizeActiveSpeechRmsChannels(channels, sampleRate, targetRms = 0.175, gainAnchor = null, inPlace = true) {
     if (!Array.isArray(channels) || channels.length === 0 || !channels[0] || channels[0].length === 0) {
       return { channels: channels || [], appliedGain: 1.0 };
     }
@@ -1529,7 +1543,7 @@
     const outChannels = [];
     for (let c = 0; c < chCount; c++) {
       const src = channels[c];
-      const out = new Float32Array(numFrames);
+      const out = (inPlace && src.length === numFrames) ? src : new Float32Array(numFrames);
       for (let i = 0; i < numFrames; i++) {
         let x = src[i] * gain;
         if (i < fadeInSamples) {
@@ -1556,7 +1570,39 @@
     return { samples: res.channels[0] || samples, appliedGain: res.appliedGain };
   }
 
-  async function renderDspProcessedWav(canonical, dspOpts, gainAnchor = null) {
+  function renderDspProcessedWav(canonical, dspOpts, gainAnchor = null) {
+    if (!canonical || !dspOpts) return Promise.resolve(null);
+    if (!canonical._dspCache) canonical._dspCache = new Map();
+    if (canonical._dspCache.has(dspOpts.key)) {
+      const cached = canonical._dspCache.get(dspOpts.key);
+      if (
+        gainAnchor &&
+        typeof gainAnchor === 'object' &&
+        (gainAnchor.value === null || !Number.isFinite(gainAnchor.value)) &&
+        cached &&
+        typeof cached.appliedGain === 'number' &&
+        cached.appliedGain > 0
+      ) {
+        gainAnchor.value = cached.appliedGain;
+      }
+      return Promise.resolve(cached);
+    }
+    if (!canonical._dspInflight) canonical._dspInflight = new Map();
+    if (canonical._dspInflight.has(dspOpts.key)) {
+      return canonical._dspInflight.get(dspOpts.key);
+    }
+
+    const taskPromise = runSerializedDspTask(() => renderDspProcessedWavInner(canonical, dspOpts, gainAnchor))
+      .finally(() => {
+        if (canonical._dspInflight && canonical._dspInflight.get(dspOpts.key) === taskPromise) {
+          canonical._dspInflight.delete(dspOpts.key);
+        }
+      });
+    canonical._dspInflight.set(dspOpts.key, taskPromise);
+    return taskPromise;
+  }
+
+  async function renderDspProcessedWavInner(canonical, dspOpts, gainAnchor = null) {
     if (!canonical || !dspOpts) return null;
     if (!canonical._dspCache) canonical._dspCache = new Map();
     if (canonical._dspCache.has(dspOpts.key)) {
@@ -1601,15 +1647,16 @@
         if (decodedFast.numberOfChannels > 1) {
           const c0 = decodedFast.getChannelData(0);
           const c1 = decodedFast.getChannelData(1);
-          rawMono = new Float32Array(decodedFast.length);
-          for (let i = 0; i < decodedFast.length; i++) rawMono[i] = (c0[i] + c1[i]) * 0.5;
+          for (let i = 0; i < decodedFast.length; i++) c0[i] = (c0[i] + c1[i]) * 0.5;
+          rawMono = c0;
         } else {
-          rawMono = new Float32Array(decodedFast.getChannelData(0));
+          rawMono = decodedFast.getChannelData(0);
         }
       }
 
       const leveledFastRes = normalizeActiveSpeechRms(rawMono, outRate, 0.175, gainAnchor);
       const wavBufFast = encodeFloatMonoToWav(leveledFastRes.samples, outRate);
+      rawMono = null;
       const metaFast = parseWavHeaderMetadata(wavBufFast);
       if (!metaFast) return null;
 
@@ -1623,26 +1670,38 @@
         bakedPitch: 1.0,
         appliedGain: leveledFastRes.appliedGain
       };
-      if (canonical._dspCache.size >= 1) {
-        canonical._dspCache.clear();
-      }
+      clearCanonicalDspMap(canonical);
       canonical._dspCache.set(dspOpts.key, entryFast);
+      enforceRamBudget({ preserveCanonical: canonical });
       return entryFast;
     }
-
-    const decoded = await decodeAudioBufferOffline(canonical.originalWav, NATIVE_MP3_DECODE_RATE);
-    if (!decoded || decoded.length === 0) return null;
 
     const OAC = window.OfflineAudioContext || window.webkitOfflineAudioContext;
     const renderRate = NATIVE_MP3_DECODE_RATE;
     const useStereo = Boolean(dspOn && spaceAmt > 0.005);
     const outChannelCount = useStereo ? 2 : 1;
 
+    // Direct 16-bit PCM WAV extraction skips a second OfflineAudioContext & ArrayBuffer.slice() on Gemini WAV
+    let directPcm = null;
+    let decoded = null;
+    if (canonical.isPatchableWav && OAC) {
+      directPcm = extractChannelsFloatFromWav(canonical.originalWav);
+    }
+    if (!directPcm) {
+      decoded = await decodeAudioBufferOffline(canonical.originalWav, NATIVE_MP3_DECODE_RATE);
+      if (!decoded || decoded.length === 0) return null;
+    }
+
+    const srcDurationSec = directPcm
+      ? (directPcm.channels[0].length / Math.max(8000, directPcm.sampleRate || renderRate))
+      : decoded.duration;
+
     // Compact room tail (<= 0.28s) keeps studio space natural without inserting audible gaps between chunks
     const tailSec = useStereo ? Math.min(0.28, 0.06 + spaceAmt * 0.20) : 0.015;
-    const pitchedDur = decoded.duration / safePitch;
+    const pitchedDur = srcDurationSec / safePitch;
     const totalFrames = Math.max(128, Math.ceil((pitchedDur + tailSec) * renderRate));
 
+    let rendered = null;
     let renderedChannels = null;
     let pitchBakedInDsp = false;
 
@@ -1650,7 +1709,18 @@
       try {
         const ctx = new OAC(outChannelCount, totalFrames, renderRate);
         const src = ctx.createBufferSource();
-        src.buffer = decoded;
+        if (directPcm) {
+          const srcChCount = directPcm.channels.length;
+          const srcFrames = directPcm.channels[0].length;
+          const srcRate = Math.max(8000, directPcm.sampleRate || renderRate);
+          const srcBuf = ctx.createBuffer(srcChCount, srcFrames, srcRate);
+          for (let c = 0; c < srcChCount; c++) {
+            srcBuf.getChannelData(c).set(directPcm.channels[c]);
+          }
+          src.buffer = srcBuf;
+        } else {
+          src.buffer = decoded;
+        }
         // Bake Pitch FIRST before preamp EQ / Compressor / Comms / Stereo Space so every filter hits exact Hz at 44.1 kHz
         src.playbackRate.value = safePitch;
         pitchBakedInDsp = true;
@@ -1832,15 +1902,15 @@
 
         src.start(0);
         const isHiddenRender = typeof document !== 'undefined' && document.visibilityState === 'hidden';
-        const rendered = await raceWithTimeout(ctx.startRendering(), isHiddenRender ? 2500 : 12000);
+        rendered = await raceWithTimeout(ctx.startRendering(), isHiddenRender ? 2500 : 12000);
         if (rendered && rendered.length > 0) {
           if (useStereo && rendered.numberOfChannels >= 2) {
             renderedChannels = [
-              new Float32Array(rendered.getChannelData(0)),
-              new Float32Array(rendered.getChannelData(1))
+              rendered.getChannelData(0),
+              rendered.getChannelData(1)
             ];
           } else {
-            renderedChannels = [new Float32Array(rendered.getChannelData(0))];
+            renderedChannels = [rendered.getChannelData(0)];
           }
         }
       } catch (_) {
@@ -1848,15 +1918,26 @@
       }
     }
 
+    let outSampleRate = renderRate;
     if (!renderedChannels) {
-      const ch0 = decoded.getChannelData(0);
-      renderedChannels = [new Float32Array(ch0)];
+      if (directPcm) {
+        renderedChannels = [directPcm.channels[0]];
+        outSampleRate = directPcm.sampleRate || renderRate;
+      } else if (decoded) {
+        renderedChannels = [decoded.getChannelData(0)];
+        outSampleRate = decoded.sampleRate || renderRate;
+      } else {
+        return null;
+      }
       pitchBakedInDsp = false;
+    } else {
+      decoded = null;
+      directPcm = null;
     }
 
     // Smooth end fade-out on room tail so chunk boundaries never click
     const fadeSec = useStereo ? 0.028 : 0.015;
-    const fadeSamples = Math.min(Math.round(renderRate * fadeSec), renderedChannels[0].length);
+    const fadeSamples = Math.min(Math.round(outSampleRate * fadeSec), renderedChannels[0].length);
     if (fadeSamples > 1) {
       for (let c = 0; c < renderedChannels.length; c++) {
         const buf = renderedChannels[c];
@@ -1867,9 +1948,13 @@
       }
     }
 
-    // 5. Linked Active-Speech RMS Loudness Leveling (ALWAYS ON) + Soft Peak Limiter
-    const leveledRes = normalizeActiveSpeechRmsChannels(renderedChannels, renderRate, 0.175, gainAnchor);
-    const wavBuf = encodeFloatChannelsToWav(leveledRes.channels, renderRate);
+    // 5. Linked Active-Speech RMS Loudness Leveling (ALWAYS ON, in-place) + Soft Peak Limiter
+    const leveledRes = normalizeActiveSpeechRmsChannels(renderedChannels, outSampleRate, 0.175, gainAnchor, true);
+    const wavBuf = encodeFloatChannelsToWav(leveledRes.channels, outSampleRate);
+    renderedChannels = null;
+    rendered = null;
+    decoded = null;
+    directPcm = null;
     const meta = parseWavHeaderMetadata(wavBuf);
     if (!meta) return null;
 
@@ -1884,10 +1969,9 @@
       appliedGain: leveledRes.appliedGain
     };
 
-    if (canonical._dspCache.size >= 1) {
-      canonical._dspCache.clear();
-    }
+    clearCanonicalDspMap(canonical);
     canonical._dspCache.set(dspOpts.key, entry);
+    enforceRamBudget({ preserveCanonical: canonical });
     return entry;
   }
 
@@ -2845,42 +2929,243 @@
     return (h >>> 0).toString(36);
   }
 
-  /* ---- Persistent RAM + IndexedDB Canonical WAV Cache ---- */
+  /* ---- Dynamic Byte-Budgeted RAM + Disk-Backed IndexedDB Audio Cache ---- */
   const ttsOriginalWavCache = new Map();
-  const MAX_TTS_CACHE_ITEMS = 6;
-  const MAX_TTS_IDB_ITEMS = 16;
+  const TTS_IDB_INDEX_KEY = 'ttsCacheIndex_v1';
+  const TTS_IDB_LEGACY_FALLBACK_BYTES = 512 * 1024;
+  const ttsIdbMeta = new Map(); // cacheKey -> { size, lastUsedAt }
+  let ttsIdbIndexReady = false;
+  let ttsIdbIndexPromise = null;
+  let ttsIdbIndexDirty = false;
+  let ttsIdbIndexSaveTimer = null;
 
-  // Per-message RAM registry of buffered chunks (persists even after playback stops or switches message)
+  // Lightweight per-message registry storing ONLY cacheKey strings (zero ArrayBuffers in RAM)
   const ttsBufferedByMsgId = new Map();
-  const MAX_MSG_BUFFER_RECORDS = 2;
+  const MAX_MSG_BUFFER_RECORDS = 8;
 
-  function releaseCanonicalDspBuffers(canonical) {
-    if (!canonical || canonical === state.ttsCurrentChunk) return;
-    if (canonical._dspCache && typeof canonical._dspCache.clear === 'function') {
-      canonical._dspCache.clear();
+  function isIosMemoryConstrained() {
+    if (typeof navigator === 'undefined') return false;
+    const ua = navigator.userAgent || '';
+    return /iP(?:hone|ad|od)/i.test(ua) || (navigator.platform === 'MacIntel' && Number(navigator.maxTouchPoints) > 1);
+  }
+
+  function getRamBudgetConfig() {
+    const isHidden = typeof document !== 'undefined' && document.visibilityState === 'hidden';
+    const ios = isIosMemoryConstrained();
+    if (isHidden) {
+      return { maxBytes: 3 * 1024 * 1024, maxItems: 2 };
     }
+    if (state.handsFree) {
+      return {
+        maxBytes: (ios ? 4 : 10) * 1024 * 1024,
+        maxItems: ios ? 3 : 8
+      };
+    }
+    return {
+      maxBytes: (ios ? 6 : 20) * 1024 * 1024,
+      maxItems: ios ? 5 : 16
+    };
+  }
+
+  function getIdbBudgetConfig() {
+    const ios = isIosMemoryConstrained();
+    return {
+      maxBytes: (ios ? 28 : 48) * 1024 * 1024,
+      maxItems: ios ? 48 : 96
+    };
+  }
+
+  function estimateCanonicalRamBytes(canonical) {
+    if (!canonical) return 0;
+    let total = 0;
+    if (canonical.originalWav && typeof canonical.originalWav.byteLength === 'number') {
+      total += canonical.originalWav.byteLength;
+    }
+    if (canonical.decodedWav && typeof canonical.decodedWav.byteLength === 'number') {
+      total += canonical.decodedWav.byteLength;
+    }
+    if (canonical._dspCache && typeof canonical._dspCache.forEach === 'function') {
+      canonical._dspCache.forEach((entry) => {
+        if (!entry) return;
+        if (entry.wavBuf && typeof entry.wavBuf.byteLength === 'number') {
+          total += entry.wavBuf.byteLength;
+        }
+        if (entry._env30) {
+          if (entry._env30.env && entry._env30.env.byteLength) total += entry._env30.env.byteLength;
+          if (entry._env30.voiceEnv && entry._env30.voiceEnv.byteLength) total += entry._env30.voiceEnv.byteLength;
+        }
+      });
+    }
+    return total;
+  }
+
+  function clearCanonicalDspMap(canonical) {
+    if (!canonical || !canonical._dspCache) return;
+    canonical._dspCache.forEach((entry) => {
+      if (!entry) return;
+      entry.wavBuf = null;
+      entry._env30 = null;
+    });
+    canonical._dspCache.clear();
+  }
+
+  function releaseCanonicalDspBuffers(canonical, force = false) {
+    if (!canonical) return;
+    if (!force && canonical === state.ttsCurrentChunk) return;
+    clearCanonicalDspMap(canonical);
     if (!canonical.isPatchableWav) {
       canonical.decodedWav = null;
       canonical.decodedMeta = null;
     }
   }
 
-  function trimIdleTtsMemory(preserveCurrentChunk = true) {
-    dspRoomIrCache.clear();
-    ttsOriginalWavCache.forEach((canonical) => {
-      if (!preserveCurrentChunk || canonical !== state.ttsCurrentChunk) {
-        releaseCanonicalDspBuffers(canonical);
-      }
-    });
-    ttsBufferedByMsgId.forEach((rec) => {
-      if (!rec || !Array.isArray(rec.chunks)) return;
-      for (let k = 0; k < rec.chunks.length; k++) {
-        const c = rec.chunks[k];
-        if (c && (!preserveCurrentChunk || c !== state.ttsCurrentChunk)) {
-          releaseCanonicalDspBuffers(c);
+  function collectPinnedCanonicals(extraPin = null, preserveCurrent = true) {
+    const pinned = new Set();
+    if (extraPin) pinned.add(extraPin);
+    if (preserveCurrent && state.ttsCurrentChunk) {
+      pinned.add(state.ttsCurrentChunk);
+    }
+    const activeIdx = typeof state.ttsActiveChunkIndex === 'number' ? state.ttsActiveChunkIndex : -1;
+    if (preserveCurrent && state.ttsPlayingMsgId) {
+      if (Array.isArray(state.ttsCanonicalChunks)) {
+        if (activeIdx >= 0 && state.ttsCanonicalChunks[activeIdx]) {
+          pinned.add(state.ttsCanonicalChunks[activeIdx]);
+        }
+        const nextIdx = activeIdx >= 0 ? activeIdx + 1 : 0;
+        if (state.ttsCanonicalChunks[nextIdx]) {
+          pinned.add(state.ttsCanonicalChunks[nextIdx]);
         }
       }
+      if (activeStreamSession && Array.isArray(activeStreamSession.canonicals)) {
+        if (activeIdx >= 0 && activeStreamSession.canonicals[activeIdx]) {
+          pinned.add(activeStreamSession.canonicals[activeIdx]);
+        }
+        const nextIdx = activeIdx >= 0 ? activeIdx + 1 : 0;
+        if (activeStreamSession.canonicals[nextIdx]) {
+          pinned.add(activeStreamSession.canonicals[nextIdx]);
+        }
+      }
+    }
+    if (stagedStreamSessions && stagedStreamSessions.size > 0) {
+      stagedStreamSessions.forEach((sess) => {
+        if (sess && Array.isArray(sess.canonicals) && sess.canonicals[0]) {
+          pinned.add(sess.canonicals[0]);
+        }
+      });
+    }
+    return pinned;
+  }
+
+  function computeRamCacheBytes() {
+    let bytes = 0;
+    ttsOriginalWavCache.forEach((canonical) => {
+      bytes += estimateCanonicalRamBytes(canonical);
     });
+    return bytes;
+  }
+
+  function enforceRamBudget(opts = null) {
+    const o = opts && typeof opts === 'object' ? opts : {};
+    const cfgBudget = getRamBudgetConfig();
+    const maxBytes = typeof o.maxBytes === 'number' && o.maxBytes >= 0 ? o.maxBytes : cfgBudget.maxBytes;
+    const maxItems = typeof o.maxItems === 'number' && o.maxItems >= 0 ? o.maxItems : cfgBudget.maxItems;
+    const preserveCurrent = o.preserveCurrent !== false;
+    const aggressive = Boolean(o.aggressive);
+    const pinned = collectPinnedCanonicals(o.preserveCanonical || null, preserveCurrent);
+
+    // Pass 1: strip heavy 44.1 kHz DSP/decoded WAV buffers from non-pinned entries first
+    let totalBytes = computeRamCacheBytes();
+    if (aggressive || totalBytes > maxBytes) {
+      ttsOriginalWavCache.forEach((canonical) => {
+        if (!pinned.has(canonical)) {
+          releaseCanonicalDspBuffers(canonical, !preserveCurrent || canonical !== state.ttsCurrentChunk);
+        }
+      });
+      totalBytes = computeRamCacheBytes();
+    }
+
+    // Pass 2: evict oldest non-pinned entries until within both byte & item budgets
+    if (aggressive || totalBytes > maxBytes || ttsOriginalWavCache.size > maxItems) {
+      const keys = Array.from(ttsOriginalWavCache.keys());
+      for (let i = 0; i < keys.length; i++) {
+        if (!aggressive && totalBytes <= maxBytes && ttsOriginalWavCache.size <= maxItems) break;
+        const k = keys[i];
+        const c = ttsOriginalWavCache.get(k);
+        if (!c || pinned.has(c)) continue;
+        const cBytes = estimateCanonicalRamBytes(c);
+        ttsOriginalWavCache.delete(k);
+        releaseCanonicalDspBuffers(c, true);
+        totalBytes = Math.max(0, totalBytes - cBytes);
+      }
+    }
+  }
+
+  function releaseWindowedSessionChunks(session, chunkBufferArr, activeIdx) {
+    const keepMin = Math.max(0, activeIdx);
+    const keepMax = activeIdx + 1;
+
+    if (Array.isArray(state.ttsCanonicalChunks)) {
+      for (let k = 0; k < state.ttsCanonicalChunks.length; k++) {
+        if (k >= keepMin && k <= keepMax) continue;
+        const c = state.ttsCanonicalChunks[k];
+        if (c && c !== state.ttsCurrentChunk) {
+          releaseCanonicalDspBuffers(c, true);
+          state.ttsCanonicalChunks[k] = null;
+        }
+      }
+    }
+
+    if (session && Array.isArray(session.canonicals)) {
+      for (let k = 0; k < session.canonicals.length; k++) {
+        if (k >= keepMin && k <= keepMax) continue;
+        const c = session.canonicals[k];
+        if (c && c !== state.ttsCurrentChunk) {
+          releaseCanonicalDspBuffers(c, true);
+          session.canonicals[k] = null;
+          if (Array.isArray(session.chunkPromises) && state.ttsChunkLoaded[k]) {
+            session.chunkPromises[k] = null;
+          }
+        }
+      }
+    }
+
+    if (Array.isArray(chunkBufferArr)) {
+      for (let k = 0; k < chunkBufferArr.length; k++) {
+        if (k >= keepMin && k <= keepMax) continue;
+        if (chunkBufferArr[k] && state.ttsChunkLoaded[k]) {
+          chunkBufferArr[k] = null;
+        }
+      }
+    }
+
+    enforceRamBudget();
+  }
+
+  function trimIdleTtsMemory(optsOrPreserve = true) {
+    const isBool = typeof optsOrPreserve === 'boolean';
+    const preserveCurrent = isBool
+      ? optsOrPreserve
+      : (optsOrPreserve && typeof optsOrPreserve === 'object' ? optsOrPreserve.preserveCurrent !== false : true);
+    const aggressive = isBool
+      ? true
+      : (optsOrPreserve && typeof optsOrPreserve === 'object' ? optsOrPreserve.aggressive !== false : true);
+    const clearRefSample = isBool
+      ? !optsOrPreserve
+      : Boolean(optsOrPreserve && typeof optsOrPreserve === 'object' && (optsOrPreserve.clearRefSample || optsOrPreserve.aggressive));
+
+    dspRoomIrCache.clear();
+    flushPendingBlobUrlRevocations();
+    if (clearRefSample) {
+      cachedMergedSampleKey = '';
+      cachedMergedSampleDataUrl = '';
+    }
+    if (!preserveCurrent && state.ttsCurrentChunk) {
+      releaseCanonicalDspBuffers(state.ttsCurrentChunk, true);
+    }
+    enforceRamBudget({ preserveCurrent, aggressive });
+    if (ttsIdbIndexDirty) {
+      scheduleTtsIdbIndexPersist(true);
+    }
   }
 
   function recordBufferedMessageChunk(msgId, totalChunks, idx, canonical, allowGrow = false) {
@@ -2888,37 +3173,115 @@
     const minLen = Math.max(totalChunks || 0, idx + 1);
     let rec = ttsBufferedByMsgId.get(msgId);
     if (!rec || (!allowGrow && rec.totalChunks !== minLen)) {
-      rec = { totalChunks: minLen, chunks: new Array(minLen).fill(null) };
+      rec = { totalChunks: minLen, keys: new Array(minLen).fill(null) };
     } else {
       ttsBufferedByMsgId.delete(msgId);
-      if (minLen > rec.chunks.length) {
-        while (rec.chunks.length < minLen) rec.chunks.push(null);
+      if (minLen > rec.keys.length) {
+        while (rec.keys.length < minLen) rec.keys.push(null);
       }
       rec.totalChunks = Math.max(rec.totalChunks, minLen);
     }
-    rec.chunks[idx] = canonical;
+    if (canonical._cacheKey) {
+      rec.keys[idx] = canonical._cacheKey;
+    }
     ttsBufferedByMsgId.set(msgId, rec);
     while (ttsBufferedByMsgId.size > MAX_MSG_BUFFER_RECORDS) {
       const oldestMsgId = ttsBufferedByMsgId.keys().next().value;
-      const evicted = ttsBufferedByMsgId.get(oldestMsgId);
       ttsBufferedByMsgId.delete(oldestMsgId);
-      if (evicted && Array.isArray(evicted.chunks)) {
-        for (let k = 0; k < evicted.chunks.length; k++) {
-          releaseCanonicalDspBuffers(evicted.chunks[k]);
-        }
-      }
     }
   }
 
   function putTtsCacheRam(key, canonical) {
+    if (!key || !canonical) return;
+    canonical._cacheKey = key;
     if (ttsOriginalWavCache.has(key)) ttsOriginalWavCache.delete(key);
     ttsOriginalWavCache.set(key, canonical);
-    while (ttsOriginalWavCache.size > MAX_TTS_CACHE_ITEMS) {
-      const oldestKey = ttsOriginalWavCache.keys().next().value;
-      const evicted = ttsOriginalWavCache.get(oldestKey);
-      ttsOriginalWavCache.delete(oldestKey);
-      releaseCanonicalDspBuffers(evicted);
+    enforceRamBudget({ preserveCanonical: canonical });
+  }
+
+  function scheduleTtsIdbIndexPersist(immediate = false) {
+    ttsIdbIndexDirty = true;
+    const flushNow = () => {
+      if (!ttsIdbIndexReady || !ttsIdbIndexDirty) return;
+      ttsIdbIndexDirty = false;
+      const entries = Object.create(null);
+      ttsIdbMeta.forEach((meta, k) => {
+        if (!meta) return;
+        entries[k] = {
+          s: Math.max(0, Math.round(Number(meta.size) || 0)),
+          t: Math.max(0, Math.round(Number(meta.lastUsedAt) || 0))
+        };
+      });
+      idbPut('kv', { key: TTS_IDB_INDEX_KEY, value: { v: 1, entries } }).catch(() => {});
+    };
+
+    if (immediate) {
+      if (ttsIdbIndexSaveTimer) {
+        clearTimeout(ttsIdbIndexSaveTimer);
+        ttsIdbIndexSaveTimer = null;
+      }
+      flushNow();
+      return;
     }
+    if (ttsIdbIndexSaveTimer) return;
+    ttsIdbIndexSaveTimer = setTimeout(() => {
+      ttsIdbIndexSaveTimer = null;
+      flushNow();
+    }, 600);
+  }
+
+  async function ensureTtsIdbIndex() {
+    if (ttsIdbIndexReady) return ttsIdbMeta;
+    if (ttsIdbIndexPromise) return await ttsIdbIndexPromise;
+
+    ttsIdbIndexPromise = (async () => {
+      try {
+        const rec = await idbGet('kv', TTS_IDB_INDEX_KEY);
+        const rawEntries = rec && rec.value && rec.value.entries && typeof rec.value.entries === 'object'
+          ? rec.value.entries
+          : null;
+        if (rawEntries) {
+          const keys = Object.keys(rawEntries);
+          for (let i = 0; i < keys.length; i++) {
+            const k = keys[i];
+            const item = rawEntries[k];
+            if (!item || typeof item !== 'object') continue;
+            if (!ttsIdbMeta.has(k)) {
+              ttsIdbMeta.set(k, {
+                size: Math.max(0, Number(item.s !== undefined ? item.s : item.size) || TTS_IDB_LEGACY_FALLBACK_BYTES),
+                lastUsedAt: Math.max(0, Number(item.t !== undefined ? item.t : item.lastUsedAt) || 1)
+              });
+            }
+          }
+          ttsIdbIndexReady = true;
+          return ttsIdbMeta;
+        }
+
+        // One-time zero-deserialization bootstrap using getAllKeys() (never loads WAV ArrayBuffers into RAM)
+        const existingKeys = typeof idbGetAllKeys === 'function' ? await idbGetAllKeys('ttsCache') : [];
+        if (Array.isArray(existingKeys)) {
+          for (let i = 0; i < existingKeys.length; i++) {
+            const k = existingKeys[i];
+            if (typeof k === 'string' && k && !ttsIdbMeta.has(k)) {
+              ttsIdbMeta.set(k, {
+                size: TTS_IDB_LEGACY_FALLBACK_BYTES,
+                lastUsedAt: 1 + i
+              });
+            }
+          }
+        }
+        ttsIdbIndexReady = true;
+        scheduleTtsIdbIndexPersist(false);
+        return ttsIdbMeta;
+      } catch (_) {
+        ttsIdbIndexReady = true;
+        return ttsIdbMeta;
+      } finally {
+        ttsIdbIndexPromise = null;
+      }
+    })();
+
+    return await ttsIdbIndexPromise;
   }
 
   let ttsIdbPruneRunning = false;
@@ -2931,55 +3294,41 @@
     }
     ttsIdbPruneRunning = true;
     try {
-      if (typeof openDB === 'function') {
-        const db = await openDB();
-        const keysToDelete = await new Promise((resolve) => {
-          try {
-            const tx = db.transaction('ttsCache', 'readonly');
-            const store = tx.objectStore('ttsCache');
-            const countReq = store.count();
-            countReq.onerror = () => resolve([]);
-            countReq.onsuccess = () => {
-              const total = Number(countReq.result) || 0;
-              if (total <= MAX_TTS_IDB_ITEMS) {
-                resolve([]);
-                return;
-              }
-              const meta = [];
-              const curReq = store.openCursor();
-              curReq.onerror = () => resolve([]);
-              curReq.onsuccess = (ev) => {
-                const cursor = ev.target && ev.target.result;
-                if (cursor) {
-                  const val = cursor.value;
-                  meta.push({
-                    key: cursor.primaryKey,
-                    lastUsedAt: (val && Number(val.lastUsedAt)) || 0
-                  });
-                  cursor.continue();
-                } else {
-                  if (meta.length <= MAX_TTS_IDB_ITEMS) {
-                    resolve([]);
-                    return;
-                  }
-                  meta.sort((a, b) => a.lastUsedAt - b.lastUsedAt);
-                  resolve(meta.slice(0, meta.length - MAX_TTS_IDB_ITEMS).map((m) => m.key).filter(Boolean));
-                }
-              };
-            };
-          } catch (_) {
-            resolve([]);
-          }
+      await ensureTtsIdbIndex();
+      const { maxBytes, maxItems } = getIdbBudgetConfig();
+      let totalBytes = 0;
+      const items = [];
+      ttsIdbMeta.forEach((meta, key) => {
+        const size = Math.max(0, Number(meta && meta.size) || TTS_IDB_LEGACY_FALLBACK_BYTES);
+        totalBytes += size;
+        items.push({
+          key,
+          size,
+          lastUsedAt: (meta && Number(meta.lastUsedAt)) || 0
         });
-        if (keysToDelete.length > 0) {
-          await idbDeleteMany('ttsCache', keysToDelete);
-        }
-      } else {
-        const all = await idbGetAll('ttsCache');
-        if (!all || all.length <= MAX_TTS_IDB_ITEMS) return;
-        all.sort((a, b) => (a.lastUsedAt || 0) - (b.lastUsedAt || 0));
-        const keysToDelete = all.slice(0, all.length - MAX_TTS_IDB_ITEMS).map((r) => r.key).filter(Boolean);
+      });
+
+      if (items.length <= maxItems && totalBytes <= maxBytes) {
+        return;
+      }
+
+      items.sort((a, b) => a.lastUsedAt - b.lastUsedAt);
+      const keysToDelete = [];
+      let remainCount = items.length;
+      let remainBytes = totalBytes;
+
+      for (let i = 0; i < items.length; i++) {
+        if (remainCount <= maxItems && remainBytes <= maxBytes) break;
+        const entry = items[i];
+        keysToDelete.push(entry.key);
+        ttsIdbMeta.delete(entry.key);
+        remainCount -= 1;
+        remainBytes = Math.max(0, remainBytes - entry.size);
+      }
+
+      if (keysToDelete.length > 0) {
         await idbDeleteMany('ttsCache', keysToDelete);
+        scheduleTtsIdbIndexPersist(false);
       }
     } catch (_) {
     } finally {
@@ -2991,16 +3340,31 @@
     }
   }
 
-  async function getTtsCachePersistent(key) {
+  async function getTtsCachePersistent(key, opts = null) {
+    if (!key) return null;
     if (ttsOriginalWavCache.has(key)) {
       const cached = ttsOriginalWavCache.get(key);
       ttsOriginalWavCache.delete(key);
       ttsOriginalWavCache.set(key, cached);
+      if (ttsIdbIndexReady && ttsIdbMeta.has(key)) {
+        const prev = ttsIdbMeta.get(key);
+        ttsIdbMeta.set(key, {
+          size: prev.size || (cached.originalWav ? cached.originalWav.byteLength : 0),
+          lastUsedAt: Date.now()
+        });
+        scheduleTtsIdbIndexPersist(false);
+      }
       return cached;
     }
 
+    await ensureTtsIdbIndex();
     const rec = await idbGet('ttsCache', key);
-    if (!rec || !rec.wav) return null;
+    if (!rec || !rec.wav) {
+      if (ttsIdbMeta.delete(key)) {
+        scheduleTtsIdbIndexPersist(false);
+      }
+      return null;
+    }
 
     let wavBuf = null;
     if (rec.wav instanceof ArrayBuffer) {
@@ -3020,17 +3384,30 @@
       byteRateOffset: Number(rec.byteRateOffset) || 28,
       numChannels: Number(rec.numChannels) || 1,
       bitsPerSample: Number(rec.bitsPerSample) || 16,
-      sourceFmt: rec.sourceFmt || (rec.isPatchableWav ? 'wav' : 'mp3')
+      sourceFmt: rec.sourceFmt || (rec.isPatchableWav ? 'wav' : 'mp3'),
+      _cacheKey: key
     };
 
-    putTtsCacheRam(key, canonical);
-    idbPut('ttsCache', Object.assign({}, rec, { lastUsedAt: Date.now() }));
+    // Update lightweight metadata index ONLY (never rewrites multi-MB WAV back to IDB on cache read)
+    ttsIdbMeta.set(key, { size: wavBuf.byteLength, lastUsedAt: Date.now() });
+    scheduleTtsIdbIndexPersist(false);
+
+    if (!opts || !opts.skipRamCache) {
+      putTtsCacheRam(key, canonical);
+    }
     return canonical;
   }
 
   function putTtsCache(key, canonical) {
+    if (!key || !canonical) return;
+    canonical._cacheKey = key;
     putTtsCacheRam(key, canonical);
-    if (!canonical || !canonical.originalWav) return;
+    if (!canonical.originalWav) return;
+    const now = Date.now();
+    const sizeBytes = canonical.originalWav.byteLength || 0;
+    ttsIdbMeta.set(key, { size: sizeBytes, lastUsedAt: now });
+    scheduleTtsIdbIndexPersist(false);
+
     const record = {
       key,
       wav: canonical.originalWav,
@@ -3043,9 +3420,29 @@
       numChannels: canonical.numChannels || 1,
       bitsPerSample: canonical.bitsPerSample || 16,
       sourceFmt: canonical.sourceFmt || (canonical.isPatchableWav ? 'wav' : 'mp3'),
-      lastUsedAt: Date.now()
+      lastUsedAt: now
     };
     idbPut('ttsCache', record).then(() => pruneTtsCacheIdb());
+  }
+
+  function getTtsCacheStats() {
+    const ramCfg = getRamBudgetConfig();
+    const idbCfg = getIdbBudgetConfig();
+    let idbBytes = 0;
+    ttsIdbMeta.forEach((m) => {
+      idbBytes += Math.max(0, Number(m && m.size) || 0);
+    });
+    return {
+      ramItems: ttsOriginalWavCache.size,
+      ramBytes: computeRamCacheBytes(),
+      ramBudgetBytes: ramCfg.maxBytes,
+      ramMaxItems: ramCfg.maxItems,
+      idbItems: ttsIdbMeta.size,
+      idbBytes,
+      idbBudgetBytes: idbCfg.maxBytes,
+      idbMaxItems: idbCfg.maxItems,
+      trackedMessages: ttsBufferedByMsgId.size
+    };
   }
 
   /* ---- Language Detection & Strict Anti-Translation TTS Directives (Gemini Only) ---- */
@@ -3229,7 +3626,10 @@
     const chunkLang = isGemini ? detectTtsLanguage(chunkText, messageLang || null) : null;
     const cacheKey = buildTtsChunkCacheKey(signature, chunkText, chunkLang, isGemini, geminiSysPromptKey || '');
     const cached = await getTtsCachePersistent(cacheKey);
-    if (cached) return cached;
+    if (cached) {
+      cached._cacheKey = cacheKey;
+      return cached;
+    }
 
     if (signal && signal.aborted) {
       const abortErr = new Error('Aborted');
@@ -3621,14 +4021,29 @@
   /* =========================================================================
      LAYER 4: PROVIDER-AGNOSTIC SINGLE-<audio> PLAYER & SCRUB BAR
      ========================================================================= */
-  function revokeActiveTtsBlobUrl(deferMs = 0) {
+  const pendingRevokeBlobTimers = new Map();
+
+  function flushPendingBlobUrlRevocations() {
+    pendingRevokeBlobTimers.forEach((tid, url) => {
+      clearTimeout(tid);
+      try { URL.revokeObjectURL(url); } catch (_) {}
+    });
+    pendingRevokeBlobTimers.clear();
+  }
+
+  function revokeActiveTtsBlobUrl(deferMs = 0, flushDeferred = false) {
+    if (flushDeferred) {
+      flushPendingBlobUrlRevocations();
+    }
     if (!state.ttsActiveBlobUrl) return;
     const oldUrl = state.ttsActiveBlobUrl;
     state.ttsActiveBlobUrl = null;
     if (deferMs > 0) {
-      setTimeout(() => {
+      const tid = setTimeout(() => {
+        pendingRevokeBlobTimers.delete(oldUrl);
         try { URL.revokeObjectURL(oldUrl); } catch (_) {}
       }, deferMs);
+      pendingRevokeBlobTimers.set(oldUrl, tid);
     } else {
       try { URL.revokeObjectURL(oldUrl); } catch (_) {}
     }
@@ -3646,6 +4061,50 @@
   let activeStreamSession = null;
   const stagedStreamSessions = new Map();
   const handledStreamMsgIds = new Set();
+  let activePlaybackMeta = { sessionId: 0, isAuto: false, firstChunkInPlayer: false };
+
+  function isAutoPlaybackBlockedBeforeStart(sessionId) {
+    return Boolean(
+      activePlaybackMeta.sessionId === sessionId &&
+      activePlaybackMeta.isAuto &&
+      !activePlaybackMeta.firstChunkInPlayer &&
+      !state.autoTts
+    );
+  }
+
+  function markFirstChunkInPlayer(sessionId) {
+    if (activePlaybackMeta.sessionId === sessionId) {
+      activePlaybackMeta.firstChunkInPlayer = true;
+    }
+    if (activeStreamSession && activeStreamSession.sessionId === sessionId) {
+      activeStreamSession.firstChunkInPlayer = true;
+    }
+  }
+
+  function cancelPendingAutoPlayback(reason = 'auto_tts_off') {
+    let canceled = false;
+    if (stagedStreamSessions.size > 0) {
+      Array.from(stagedStreamSessions.entries()).forEach(([id, sess]) => {
+        if (sess && sess.isAuto) {
+          abortStreamPlayback(id, reason);
+          canceled = true;
+        }
+      });
+    }
+    if (
+      state.ttsPlayingMsgId &&
+      activePlaybackMeta.sessionId === state.ttsSessionId &&
+      activePlaybackMeta.isAuto &&
+      !activePlaybackMeta.firstChunkInPlayer
+    ) {
+      stopActivePlayback(reason);
+      canceled = true;
+    } else if (!state.ttsPlayingMsgId && bgAutoPrimeActive) {
+      clearBgPrime();
+      releaseIdleAudioOnLifecycle();
+    }
+    return canceled;
+  }
 
   function markStreamMsgHandled(msgId) {
     if (!msgId) return;
@@ -3689,6 +4148,7 @@
     state.ttsPausedTime = 0;
     state.ttsPausedDuration = 0;
     state.ttsPitchChangedWhilePaused = false;
+    activePlaybackMeta = { sessionId: 0, isAuto: false, firstChunkInPlayer: false };
     resetTtsScrubState();
   }
 
@@ -3740,6 +4200,11 @@
       releaseAudioSessionToIdle();
     } else {
       clearActivePlaybackStateFields();
+    }
+    if (reason === 'mic_start' || reason === 'hf_interrupt') {
+      trimIdleTtsMemory({ preserveCurrent: false, aggressive: true });
+    } else {
+      enforceRamBudget({ preserveCurrent: false });
     }
     updateTtsIcons();
 
@@ -3903,6 +4368,7 @@
     state.ttsPitchChangedWhilePaused = true;
     // Immediately unload <audio> & release AVAudioSession to 'ambient' so background audio (YouTube) is never ducked while paused
     detachAndUnloadTtsAudio();
+    enforceRamBudget({ preserveCurrent: true });
     syncMediaSession('paused', pausedMsgId);
     releaseAudioSessionToIdle();
     updateTtsIcons();
@@ -3960,7 +4426,7 @@
   }
 
   async function playCanonicalChunkOnSingleAudio(canonical, sessionId, onPlaybackStarted = null, startFrac = 0, startPaused = false, dspOverride = null) {
-    if (state.ttsSessionId !== sessionId) return 'aborted';
+    if (state.ttsSessionId !== sessionId || isAutoPlaybackBlockedBeforeStart(sessionId)) return 'aborted';
 
     const effSpeed = dspOverride && typeof dspOverride.speed === 'number' ? dspOverride.speed : state.voiceDraft.speed;
     const effPitch = dspOverride && typeof dspOverride.pitch === 'number' ? dspOverride.pitch : state.voiceDraft.pitch;
@@ -3974,12 +4440,12 @@
         effPitch,
         dspOverride
       );
-      if (state.ttsSessionId !== sessionId) return 'aborted';
+      if (state.ttsSessionId !== sessionId || isAutoPlaybackBlockedBeforeStart(sessionId)) return 'aborted';
     }
     const { blob, appliedPitch, appliedDspKey, playbackRate, envelope } = source;
 
     return new Promise((resolve, reject) => {
-      if (state.ttsSessionId !== sessionId) {
+      if (state.ttsSessionId !== sessionId || isAutoPlaybackBlockedBeforeStart(sessionId)) {
         resolve('aborted');
         return;
       }
@@ -4021,6 +4487,7 @@
         if (state.ttsResolveCurrentPlay === cancelHandle) state.ttsResolveCurrentPlay = null;
         if (state.ttsSeekInterrupt === seekHandle) state.ttsSeekInterrupt = null;
         if (state.ttsOnResumePrefetch) state.ttsOnResumePrefetch = null;
+        if (state.ttsCurrentChunk === canonical) state.ttsCurrentChunk = null;
         state.ttsRepatching = false;
         activePlaybackEnvelope = null;
         activeChunkOnEnded = null;
@@ -4221,6 +4688,10 @@
 
       loadAndPlayBlob = (forceReload = false) => {
         if (settled || state.ttsSessionId !== sessionId) return;
+        if (isAutoPlaybackBlockedBeforeStart(sessionId)) {
+          finish(null, 'aborted');
+          return;
+        }
         const nextUrl = URL.createObjectURL(blob);
         currentBlobUrl = nextUrl;
         retryIdx = 0;
@@ -4229,6 +4700,7 @@
         ttsAudio.onerror = null;
         applyAudioRateSafely(ttsAudio, playbackRate);
         ttsAudio.src = nextUrl;
+        markFirstChunkInPlayer(sessionId);
         if (forceReload) {
           try { ttsAudio.load(); } catch (_) {}
         }
@@ -4905,14 +5377,14 @@
           completedNaturally = true;
           break;
         }
-        if (state.ttsSessionId !== sessionId || session.aborted) return;
+        if (state.ttsSessionId !== sessionId || session.aborted || isAutoPlaybackBlockedBeforeStart(sessionId)) return;
 
         if (!session.canonicals[i] && !state.ttsPaused) {
           startSilentKeepalive(sessionId);
         }
 
         const canonical = session.canonicals[i] || (await ensureSessionChunkRequested(session, i));
-        if (state.ttsSessionId !== sessionId || session.aborted) return;
+        if (state.ttsSessionId !== sessionId || session.aborted || isAutoPlaybackBlockedBeforeStart(sessionId)) return;
 
         if (state.ttsPendingSeek) {
           const req = state.ttsPendingSeek;
@@ -4925,6 +5397,7 @@
 
         state.ttsActiveChunkIndex = i;
         state.ttsLastChunkFrac = startFrac;
+        releaseWindowedSessionChunks(session, null, i);
         updateScrubBarUI();
 
         const useSnapDsp = Boolean(
@@ -4952,7 +5425,9 @@
           useSnapDsp ? session.snapshot : null
         );
 
-        if (state.ttsSessionId !== sessionId || session.aborted) return;
+        if (playResult === 'aborted' || state.ttsSessionId !== sessionId || session.aborted) return;
+
+        releaseCanonicalDspBuffers(canonical, true);
 
         if (playResult === 'seek' && state.ttsPendingSeek) {
           const req = state.ttsPendingSeek;
@@ -4960,13 +5435,14 @@
           i = req.chunkIndex;
           startFrac = req.chunkFrac;
           startPaused = Boolean(req.paused);
+          releaseWindowedSessionChunks(session, null, i);
           continue;
         }
 
-        releaseCanonicalDspBuffers(canonical);
         state.ttsLastChunkFrac = 1;
         updateScrubBarUI();
         i += 1;
+        releaseWindowedSessionChunks(session, null, i);
         startFrac = 0;
         startPaused = false;
       }
@@ -4993,6 +5469,11 @@
 
         detachAndUnloadTtsAudio();
         clearActivePlaybackStateFields();
+        if (state.handsFree) {
+          trimIdleTtsMemory({ preserveCurrent: false, aggressive: true });
+        } else {
+          enforceRamBudget({ preserveCurrent: false });
+        }
         releaseAudioSessionToIdle();
         updateTtsIcons();
         if (completedNaturally && !session.aborted && !endedEmitted) {
@@ -5012,8 +5493,10 @@
     if (!msgId) return false;
     const o = opts && typeof opts === 'object' ? opts : {};
     const staged = Boolean(o.staged);
+    const isAuto = o.isAuto !== false;
 
     if (!staged && state.micState !== 'idle') return false;
+    if (isAuto && !state.autoTts) return false;
 
     const snapshot = o.snapshot && typeof o.snapshot === 'object'
       ? o.snapshot
@@ -5026,6 +5509,8 @@
       msgId,
       sessionId: 0,
       staged,
+      isAuto,
+      firstChunkInPlayer: false,
       speechMode,
       snapshot,
       reqCfg,
@@ -5067,6 +5552,7 @@
     const sessionId = ++state.ttsSessionId;
     session.sessionId = sessionId;
     activeStreamSession = session;
+    activePlaybackMeta = { sessionId, isAuto, firstChunkInPlayer: false };
 
     state.ttsAbortController = controller;
     state.ttsPlayingMsgId = msgId;
@@ -5141,8 +5627,15 @@
       stagedStreamSessions.delete(msgId);
       staged.aborted = true;
       staged.streamEnded = true;
+      if (Array.isArray(staged.canonicals)) {
+        for (let k = 0; k < staged.canonicals.length; k++) {
+          releaseCanonicalDspBuffers(staged.canonicals[k], true);
+          staged.canonicals[k] = null;
+        }
+      }
       try { staged.controller.abort(); } catch (_) {}
       wakeStreamSession(staged);
+      enforceRamBudget();
       return true;
     }
     if (activeStreamSession && activeStreamSession.msgId === msgId) {
@@ -5156,15 +5649,26 @@
     stagedStreamSessions.forEach((session) => {
       session.aborted = true;
       session.streamEnded = true;
+      if (Array.isArray(session.canonicals)) {
+        for (let k = 0; k < session.canonicals.length; k++) {
+          releaseCanonicalDspBuffers(session.canonicals[k], true);
+          session.canonicals[k] = null;
+        }
+      }
       try { session.controller.abort(); } catch (_) {}
       wakeStreamSession(session);
     });
     stagedStreamSessions.clear();
+    enforceRamBudget();
   }
 
   function commitStagedPlayback(msgId) {
     const session = stagedStreamSessions.get(msgId);
     if (!session || session.aborted || state.micState !== 'idle') return false;
+    if (session.isAuto && !state.autoTts) {
+      abortStreamPlayback(msgId, 'auto_tts_off');
+      return false;
+    }
     stagedStreamSessions.delete(msgId);
 
     // Quietly detach any previous session handles without unloading <audio> or resetting AVAudioSession
@@ -5197,8 +5701,10 @@
     const sessionId = ++state.ttsSessionId;
     session.staged = false;
     session.fromHandoff = true;
+    session.firstChunkInPlayer = false;
     session.sessionId = sessionId;
     activeStreamSession = session;
+    activePlaybackMeta = { sessionId, isAuto: Boolean(session.isAuto), firstChunkInPlayer: false };
 
     state.ttsAbortController = session.controller;
     state.ttsPlayingMsgId = msgId;
@@ -5254,8 +5760,10 @@
     return null;
   }
 
-  async function togglePlayback(msgId, fromUserGesture = true) {
+  async function togglePlayback(msgId, fromUserGesture = true, opts = null) {
     if (state.micState !== 'idle') return;
+    const isAuto = Boolean(opts && opts.isAuto);
+    if (isAuto && !state.autoTts) return;
 
     if (state.ttsPlayingMsgId === msgId) {
       if (!state.ttsPaused) {
@@ -5296,6 +5804,7 @@
     if (fromUserGesture) unlockAudioSyncInUserGesture(true);
 
     const sessionId = ++state.ttsSessionId;
+    activePlaybackMeta = { sessionId, isAuto, firstChunkInPlayer: false };
     const controller = new AbortController();
     state.ttsAbortController = controller;
     state.ttsPlayingMsgId = msgId;
@@ -5366,14 +5875,14 @@
       let startPaused = false;
 
       while (i < chunks.length) {
-        if (state.ttsSessionId !== sessionId) return;
+        if (state.ttsSessionId !== sessionId || isAutoPlaybackBlockedBeforeStart(sessionId)) return;
 
         if (!state.ttsCanonicalChunks[i] && !state.ttsPaused) {
           startSilentKeepalive(sessionId);
         }
 
         const canonical = state.ttsCanonicalChunks[i] || (await ensureChunkRequested(i));
-        if (state.ttsSessionId !== sessionId) return;
+        if (state.ttsSessionId !== sessionId || isAutoPlaybackBlockedBeforeStart(sessionId)) return;
 
         if (state.ttsPendingSeek) {
           const req = state.ttsPendingSeek;
@@ -5386,6 +5895,7 @@
 
         state.ttsActiveChunkIndex = i;
         state.ttsLastChunkFrac = startFrac;
+        releaseWindowedSessionChunks(null, chunkBuffer, i);
         updateScrubBarUI();
 
         const playResult = await playCanonicalChunkOnSingleAudio(
@@ -5404,7 +5914,9 @@
           startPaused
         );
 
-        if (state.ttsSessionId !== sessionId) return;
+        if (playResult === 'aborted' || state.ttsSessionId !== sessionId) return;
+
+        releaseCanonicalDspBuffers(canonical, true);
 
         if (playResult === 'seek' && state.ttsPendingSeek) {
           const req = state.ttsPendingSeek;
@@ -5412,13 +5924,14 @@
           i = req.chunkIndex;
           startFrac = req.chunkFrac;
           startPaused = Boolean(req.paused);
+          releaseWindowedSessionChunks(null, chunkBuffer, i);
           continue;
         }
 
-        releaseCanonicalDspBuffers(canonical);
         state.ttsLastChunkFrac = 1;
         updateScrubBarUI();
         i += 1;
+        releaseWindowedSessionChunks(null, chunkBuffer, i);
         startFrac = 0;
         startPaused = false;
       }
@@ -5433,6 +5946,11 @@
         activeChunkOnError = null;
         detachAndUnloadTtsAudio();
         clearActivePlaybackStateFields();
+        if (state.handsFree) {
+          trimIdleTtsMemory({ preserveCurrent: false, aggressive: true });
+        } else {
+          enforceRamBudget({ preserveCurrent: false });
+        }
         releaseAudioSessionToIdle();
         updateTtsIcons();
         if (completedNaturally) {
@@ -5529,7 +6047,7 @@
     let maxLoadedChunkIdx = -1;
     let loadedDur = 0;
     for (let k = 0; k < weights.length; k++) {
-      if (state.ttsChunkLoaded[k] && state.ttsCanonicalChunks[k]) {
+      if (state.ttsChunkLoaded[k]) {
         maxLoadedChunkIdx = k;
         loadedDur += durs[k];
       } else {
@@ -5777,13 +6295,14 @@
   }
 
   bus.on('mic:starting', () => stopActivePlayback('mic_start'));
+  bus.on('memory:pressure', (opts) => trimIdleTtsMemory(opts || { preserveCurrent: true, aggressive: true }));
   bus.on('ai:done', (info) => {
     if (!info || !info.msgId || !state.autoTts || state.micState !== 'idle') return;
     if (info.skipAutoTts) return;
     if (handledStreamMsgIds.has(info.msgId)) return;
     if (activeStreamSession && activeStreamSession.msgId === info.msgId) return;
     if (stagedStreamSessions.has(info.msgId)) return;
-    togglePlayback(info.msgId, false);
+    togglePlayback(info.msgId, false, { isAuto: true });
   });
 
 
@@ -5946,29 +6465,49 @@
     return new Blob(mp3Parts, { type: 'audio/mpeg' });
   }
 
-  async function collectBufferedChunksForMessage(msgId) {
-    if (!msgId) return { loadedChunks: [], totalChunks: 0 };
+  async function collectBufferedChunkRefsForMessage(msgId) {
+    if (!msgId) return { refs: [], totalChunks: 0 };
+    await ensureTtsIdbIndex();
 
-    // 1. Active playing/paused message buffer (captures partial downloads immediately)
-    if (state.ttsPlayingMsgId === msgId && Array.isArray(state.ttsCanonicalChunks) && state.ttsCanonicalChunks.length > 0) {
-      const loaded = state.ttsCanonicalChunks.filter(Boolean);
-      if (loaded.length > 0) {
-        return { loadedChunks: loaded, totalChunks: state.ttsCanonicalChunks.length };
+    const isKeyAvailable = (k) => Boolean(k && (ttsOriginalWavCache.has(k) || ttsIdbMeta.has(k)));
+
+    // 1. Active playing/paused message buffer (captures partial downloads immediately without loading IDB WAVs)
+    if (state.ttsPlayingMsgId === msgId && Array.isArray(state.ttsChunkLoaded) && state.ttsChunkLoaded.length > 0) {
+      const total = state.ttsChunkLoaded.length;
+      const msgRec = ttsBufferedByMsgId.get(msgId);
+      const refs = [];
+      for (let i = 0; i < total; i++) {
+        const ramChunk = Array.isArray(state.ttsCanonicalChunks) ? state.ttsCanonicalChunks[i] : null;
+        const key = (ramChunk && ramChunk._cacheKey) || (msgRec && Array.isArray(msgRec.keys) ? msgRec.keys[i] : null);
+        if (ramChunk) {
+          refs.push({ key: key || null, canonical: ramChunk });
+        } else if (state.ttsChunkLoaded[i] && isKeyAvailable(key)) {
+          refs.push({ key, canonical: null });
+        }
+      }
+      if (refs.length > 0) {
+        return { refs, totalChunks: total };
       }
     }
 
-    // 2. Recent per-message RAM registry (even after playback stopped or switched)
+    // 2. Recent per-message key registry (checks RAM + lightweight IDB metadata index, zero WAV deserialization)
     const msgRec = ttsBufferedByMsgId.get(msgId);
-    if (msgRec && Array.isArray(msgRec.chunks)) {
-      const loaded = msgRec.chunks.filter(Boolean);
-      if (loaded.length > 0) {
-        return { loadedChunks: loaded, totalChunks: msgRec.totalChunks || msgRec.chunks.length };
+    if (msgRec && Array.isArray(msgRec.keys)) {
+      const refs = [];
+      for (let i = 0; i < msgRec.keys.length; i++) {
+        const key = msgRec.keys[i];
+        if (isKeyAvailable(key)) {
+          refs.push({ key, canonical: ttsOriginalWavCache.get(key) || null });
+        }
+      }
+      if (refs.length > 0) {
+        return { refs, totalChunks: msgRec.totalChunks || msgRec.keys.length };
       }
     }
 
-    // 3. Fallback: inspect RAM/IndexedDB ttsCache for this message under current config (zero network requests)
+    // 3. Fallback: inspect lightweight IDB metadata index under current config (zero network requests, zero WAV reads)
     const msg = findMessageById(msgId);
-    if (!msg) return { loadedChunks: [], totalChunks: 0 };
+    if (!msg) return { refs: [], totalChunks: 0 };
     const reqCfg = buildCurrentRequestConfig();
     const speechMode = msg.role === 'assistant' ? getActiveSpeechMode() : 'all';
     const rawText = msg.role === 'user' ? (msg.text || '') : (msg.plainText || '');
@@ -5976,21 +6515,22 @@
     const isGemini = getTtsProfile(reqCfg.ttsId).provider === 'gemini';
     reqCfg.messageLang = isGemini ? detectTtsLanguage(cleaned) : null;
     const textChunks = chunkTextForTts(cleaned, reqCfg.ttsId);
-    if (textChunks.length === 0) return { loadedChunks: [], totalChunks: 0 };
+    if (textChunks.length === 0) return { refs: [], totalChunks: 0 };
 
-    const loaded = [];
+    const refs = [];
     for (let i = 0; i < textChunks.length; i++) {
       const chunkLang = isGemini ? detectTtsLanguage(textChunks[i], reqCfg.messageLang) : null;
       const cacheKey = buildTtsChunkCacheKey(reqCfg.signature, textChunks[i], chunkLang, isGemini, reqCfg.geminiSysPromptKey || '');
-      const cached = await getTtsCachePersistent(cacheKey);
-      if (cached) loaded.push(cached);
+      if (isKeyAvailable(cacheKey)) {
+        refs.push({ key: cacheKey, canonical: ttsOriginalWavCache.get(cacheKey) || null });
+      }
     }
-    return { loadedChunks: loaded, totalChunks: textChunks.length };
+    return { refs, totalChunks: textChunks.length };
   }
 
   async function getMessageBufferedAudioStatus(msgId) {
-    const res = await collectBufferedChunksForMessage(msgId);
-    return { loaded: res.loadedChunks.length, total: res.totalChunks };
+    const res = await collectBufferedChunkRefsForMessage(msgId);
+    return { loaded: res.refs.length, total: res.totalChunks };
   }
 
   function triggerBlobDownloadFallback(blob, filename) {
@@ -6012,9 +6552,9 @@
 
   async function downloadMessageAudio(msgId) {
     if (audioExportInProgress || !msgId) return { ok: false, empty: true };
-    const { loadedChunks, totalChunks } = await collectBufferedChunksForMessage(msgId);
+    const { refs, totalChunks } = await collectBufferedChunkRefsForMessage(msgId);
     // Strict requirement: if nothing is buffered for this message, do NOT open any save dialog
-    if (loadedChunks.length === 0) {
+    if (refs.length === 0) {
       return { ok: false, empty: true };
     }
 
@@ -6032,16 +6572,27 @@
       let exportChannelCount = 1;
       let appliedPitch = 1.0;
       const exportGainAnchor = { value: null };
+      let loadedCount = 0;
 
-      for (let i = 0; i < loadedChunks.length; i++) {
-        const processed = await renderDspProcessedWav(loadedChunks[i], dspOpts, exportGainAnchor);
-        if (!processed || !processed.wavBuf) continue;
-        const extracted = extractChannelsFloatFromWav(processed.wavBuf);
-        if (!extracted || !Array.isArray(extracted.channels) || !extracted.channels[0] || extracted.channels[0].length === 0) continue;
-        exportRate = extracted.sampleRate || NATIVE_MP3_DECODE_RATE;
-        if (extracted.channels.length >= 2) exportChannelCount = 2;
-        if (processed.pitchBaked) appliedPitch = processed.bakedPitch || safePitch;
-        chunkChannelParts.push(extracted.channels);
+      for (let i = 0; i < refs.length; i++) {
+        const ref = refs[i];
+        const canonical = ref.canonical || (ref.key ? await getTtsCachePersistent(ref.key, { skipRamCache: true }) : null);
+        if (!canonical) continue;
+        loadedCount += 1;
+        try {
+          const processed = await renderDspProcessedWav(canonical, dspOpts, exportGainAnchor);
+          if (!processed || !processed.wavBuf) continue;
+          const extracted = extractChannelsFloatFromWav(processed.wavBuf);
+          if (!extracted || !Array.isArray(extracted.channels) || !extracted.channels[0] || extracted.channels[0].length === 0) continue;
+          exportRate = extracted.sampleRate || NATIVE_MP3_DECODE_RATE;
+          if (extracted.channels.length >= 2) exportChannelCount = 2;
+          if (processed.pitchBaked) appliedPitch = processed.bakedPitch || safePitch;
+          chunkChannelParts.push(extracted.channels);
+        } finally {
+          if (canonical !== state.ttsCurrentChunk) {
+            releaseCanonicalDspBuffers(canonical, true);
+          }
+        }
       }
 
       if (chunkChannelParts.length === 0) {
@@ -6075,7 +6626,7 @@
 
       const now = new Date();
       const stamp = `${now.getFullYear()}${String(now.getMonth() + 1).padStart(2, '0')}${String(now.getDate()).padStart(2, '0')}-${String(now.getHours()).padStart(2, '0')}${String(now.getMinutes()).padStart(2, '0')}${String(now.getSeconds()).padStart(2, '0')}`;
-      const partTag = loadedChunks.length < totalChunks ? `-part${loadedChunks.length}of${totalChunks}` : '';
+      const partTag = loadedCount < totalChunks ? `-part${loadedCount}of${totalChunks}` : '';
 
       await lamePromise;
       let outBlob = encodeFloatChannelsToMp3Blob(finalChannels, exportRate, 128);
@@ -6110,7 +6661,7 @@
         triggerBlobDownloadFallback(outBlob, filename);
       }
 
-      return { ok: true, loaded: loadedChunks.length, total: totalChunks, format: mimeType === 'audio/mpeg' ? 'mp3' : 'wav' };
+      return { ok: true, loaded: loadedCount, total: totalChunks, format: mimeType === 'audio/mpeg' ? 'mp3' : 'wav' };
     } catch (err) {
       showToast(err && err.message ? err.message : 'Failed to save audio');
       return { ok: false, empty: false };
@@ -6169,9 +6720,12 @@
     updateStreamVoice,
     commitStaged: commitStagedPlayback,
     abortAllStaged: abortAllStagedPlayback,
+    cancelPendingAuto: cancelPendingAutoPlayback,
     isStreamActive: isStreamActiveFor,
     hasStaged: hasStagedFor,
     releaseIdleAudio: releaseIdleAudioOnLifecycle,
+    trimMemory: trimIdleTtsMemory,
+    getCacheStats: getTtsCacheStats,
     unlockSync: unlockAudioSyncInUserGesture,
     ensureKeepalive: ensureKeepaliveRunning,
     clearBgPrime,

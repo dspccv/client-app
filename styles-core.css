@@ -199,18 +199,6 @@ body.mic-transcribing:not(.hands-free-active) .bottom-dock::after {
   transition: opacity 0.16s ease;
 }
 
-.chat-feed.has-mic-pad,
-body.mic-recording:not(.hands-free-active) .chat-feed,
-body.mic-transcribing:not(.hands-free-active) .chat-feed {
-  --mic-extra-pad: 138px;
-}
-
-html.t2-collapsed .chat-feed.has-mic-pad,
-html.t2-collapsed body.mic-recording:not(.hands-free-active) .chat-feed,
-html.t2-collapsed body.mic-transcribing:not(.hands-free-active) .chat-feed {
-  --mic-extra-pad: 164px;
-}
-
 /* ==========================================================================
    BASE & iOS PWA GEOMETRY
    ========================================================================== */
@@ -1109,19 +1097,15 @@ html.ios-standalone:not(.kb-open) .app-shell {
 .chat-feed {
   flex: 1;
   min-height: 0;
-  margin-bottom: var(--feed-bottom, 188px);
+  margin-bottom: var(--feed-bottom, 162px);
   overflow-y: auto;
   overflow-anchor: none;
   touch-action: pan-y;
   background-color: var(--bg);
-  padding: 8px 16px calc(38px + var(--mic-extra-pad, 0px));
+  padding: 8px 16px calc(202px + var(--feed-top-snap-pad, 0px));
   display: flex;
   flex-direction: column;
   gap: 20px;
-}
-
-html.t2-collapsed .chat-feed {
-  margin-bottom: var(--feed-bottom, 162px);
 }
 
 .chat-empty {
@@ -5461,12 +5445,13 @@ body.mic-transcribing:not(.hands-free-active) .mic-cancel-pill:active .rec-scree
 
 .rec-screen-hint {
   flex-shrink: 0;
+  margin-top: 4px;
   font-family: var(--font-sans);
-  font-size: 12px;
+  font-size: 16px;
   font-weight: 500;
   line-height: 1.15;
-  letter-spacing: 0.015em;
-  color: rgba(164, 170, 190, 0.58);
+  letter-spacing: 0.005em;
+  color: rgba(164, 170, 190, 0.64);
   transition: color 0.14s ease;
 }
 
@@ -5476,8 +5461,8 @@ body.mic-transcribing:not(.hands-free-active) .mic-cancel-pill:active .rec-scree
 
 .rec-wave-wrap {
   width: 100%;
-  height: 62px;
-  flex: 0 0 62px;
+  height: 58px;
+  flex: 0 0 58px;
   position: relative;
   display: flex;
   align-items: center;

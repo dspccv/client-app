@@ -135,6 +135,16 @@
   let vadSteadyModMs = 0;
   let vadPrevSpecDb = null;
   let vadRecentDbs = [];
+  const vadSortScratch = new Float32Array(VAD_MIN_STAT_FRAMES);
+
+  function computeArrayPercentile(arr, frac) {
+    const n = Math.min(arr.length, vadSortScratch.length);
+    if (n <= 0) return -64;
+    for (let i = 0; i < n; i++) vadSortScratch[i] = arr[i];
+    const slice = vadSortScratch.subarray(0, n);
+    slice.sort();
+    return slice[Math.min(n - 1, Math.max(0, Math.floor(n * frac)))];
+  }
   let vadDisplayCeilingDb = -38;
   let vadVisDb = -78;
   let vadHasDetectedSpeech = false;
@@ -1263,7 +1273,7 @@
     hudRafId = requestAnimationFrame(loop);
   }
 
-  function stopHudLoop() {
+  function stopHudLoop(releaseBacking = false) {
     if (hudRafId !== null) {
       cancelAnimationFrame(hudRafId);
       hudRafId = null;
@@ -1272,6 +1282,13 @@
     if (hudCtx && hudCanvas) {
       hudCtx.setTransform(1, 0, 0, 1, 0, 0);
       hudCtx.clearRect(0, 0, hudCanvas.width, hudCanvas.height);
+    }
+    if (releaseBacking && hudCanvas) {
+      hudCanvas.width = 0;
+      hudCanvas.height = 0;
+      hudLastCssSize = 0;
+      hudLastDpr = 0;
+      hudBtnSize = 0;
     }
   }
 
@@ -1864,8 +1881,7 @@
           vadRecentDbs.push(db);
           if (vadRecentDbs.length > VAD_MIN_STAT_FRAMES) vadRecentDbs.shift();
           if (vadWarmupDbs.length >= 2) {
-            const sorted = vadWarmupDbs.slice().sort((a, b) => a - b);
-            const p25 = sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * 0.25))];
+            const p25 = computeArrayPercentile(vadWarmupDbs, 0.25);
             vadNoiseFloorDb = Math.max(VAD_FLOOR_MIN_DB, Math.min(VAD_FLOOR_MAX_DB, p25));
           }
         }
@@ -1875,8 +1891,7 @@
 
       if (!vadFloorSeeded) {
         if (vadWarmupDbs.length > 0) {
-          const sorted = vadWarmupDbs.slice().sort((a, b) => a - b);
-          const p25 = sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * 0.25))];
+          const p25 = computeArrayPercentile(vadWarmupDbs, 0.25);
           vadNoiseFloorDb = Math.max(VAD_FLOOR_MIN_DB, Math.min(VAD_FLOOR_MAX_DB, p25));
         } else {
           vadNoiseFloorDb = Math.max(VAD_FLOOR_MIN_DB, Math.min(VAD_FLOOR_MAX_DB, db));
@@ -1894,10 +1909,9 @@
         vadRecentDbs.push(db);
         if (vadRecentDbs.length > VAD_MIN_STAT_FRAMES) vadRecentDbs.shift();
         if (vadRecentDbs.length >= 16) {
-          const sortedRecent = vadRecentDbs.slice().sort((a, b) => a - b);
           const msFloor = Math.max(
             VAD_FLOOR_MIN_DB,
-            Math.min(VAD_FLOOR_MAX_DB, sortedRecent[Math.floor(sortedRecent.length * 0.15)])
+            Math.min(VAD_FLOOR_MAX_DB, computeArrayPercentile(vadRecentDbs, 0.15))
           );
           if (msFloor > vadNoiseFloorDb + 1.5) {
             vadNoiseFloorDb = Math.min(VAD_FLOOR_MAX_DB, vadNoiseFloorDb * 0.93 + msFloor * 0.07);
@@ -2315,6 +2329,9 @@
     if (APP.tts && typeof APP.tts.syncMediaSessionHandsFree === 'function') {
       APP.tts.syncMediaSessionHandsFree(true);
     }
+    if (APP.tts && typeof APP.tts.trimMemory === 'function') {
+      APP.tts.trimMemory({ preserveCurrent: true, aggressive: true });
+    }
 
     syncPersonaTheme();
     ensureHudCanvas();
@@ -2329,6 +2346,9 @@
     if (state.ttsPlayingMsgId && !state.ttsPaused && APP.tts && typeof APP.tts.isSpeakingRealAudio === 'function' && APP.tts.isSpeakingRealAudio()) {
       setPhase('speaking');
     } else if (state.generatingMsgId) {
+      if (APP.chat && typeof APP.chat.syncAutoTtsForActiveGeneration === 'function') {
+        APP.chat.syncAutoTtsForActiveGeneration(true);
+      }
       ringAnim.whiteSpan = 0;
       setPhase('thinking');
     } else {
@@ -2350,7 +2370,7 @@
     clearIdleTimer();
     stopVad(true);
     stopCountdownVisuals();
-    stopHudLoop();
+    stopHudLoop(true);
     resetAiWaveHistory();
     pendingResumeMicOnForeground = false;
     pendingAutoSendTransition = false;
@@ -2361,6 +2381,11 @@
     state.handsFree = false;
     state.autoTts = savedAutoTts;
     phase = 'idle';
+
+    if (autoTtsBtn) {
+      autoTtsBtn.classList.toggle('is-active', Boolean(state.autoTts));
+      autoTtsBtn.setAttribute('aria-pressed', String(Boolean(state.autoTts)));
+    }
 
     document.body.classList.remove('hands-free-active', 'hf-input-locked', 'hf-send-allowed', 'hf-mic-locked', 'mic-recording', 'mic-transcribing');
     if (micCancelPillEl) micCancelPillEl.hidden = true;
@@ -2403,7 +2428,17 @@
       }
     }
 
-    if (APP.tts && !state.ttsPlayingMsgId && !state.generatingMsgId) {
+    // Immediately reconcile Auto-TTS state after exiting Hands-Free (cancels pending unplayed auto-TTS when Off)
+    if (APP.chat && typeof APP.chat.syncAutoTtsForActiveGeneration === 'function') {
+      APP.chat.syncAutoTtsForActiveGeneration(false);
+    } else if (!state.autoTts && APP.tts && typeof APP.tts.cancelPendingAuto === 'function') {
+      APP.tts.cancelPendingAuto('auto_tts_off');
+    }
+
+    if (APP.tts && typeof APP.tts.trimMemory === 'function') {
+      APP.tts.trimMemory({ preserveCurrent: Boolean(state.ttsPlayingMsgId), aggressive: false });
+    }
+    if (APP.tts && !state.ttsPlayingMsgId && (!state.generatingMsgId || !state.autoTts)) {
       if (typeof APP.tts.clearBgPrime === 'function') APP.tts.clearBgPrime();
       if (typeof APP.tts.releaseIdleAudio === 'function') APP.tts.releaseIdleAudio();
     }
@@ -2625,6 +2660,10 @@
       );
       if (handoffActive || state.micState !== 'idle') return;
 
+      if (APP.tts && typeof APP.tts.trimMemory === 'function') {
+        APP.tts.trimMemory({ preserveCurrent: false, aggressive: true });
+      }
+
       if (document.visibilityState === 'hidden') {
         pendingResumeMicOnForeground = true;
         setPhase('idle');
@@ -2722,6 +2761,11 @@
       micWasOpenForChime = false;
       clearPendingCloseChime();
       stopVad(true);
+      stopHudLoop(true);
+      bus.emit('memory:pressure', {
+        preserveCurrent: Boolean(state.ttsPlayingMsgId && !state.ttsPaused),
+        aggressive: true
+      });
       if (emptySttRestartTimer !== null) {
         clearTimeout(emptySttRestartTimer);
         emptySttRestartTimer = null;
@@ -2734,6 +2778,7 @@
     }
 
     if (document.visibilityState === 'visible') {
+      startHudLoop();
       clearTimeout(fgResumeTimer);
       if (pendingResumeMicOnForeground && state.micState === 'idle' && !state.generatingMsgId && !state.ttsPlayingMsgId) {
         fgResumeTimer = setTimeout(() => {

@@ -1099,6 +1099,17 @@
   }
 
   let activeStreamReader = null;
+  let activeGenerationTtsBridge = null;
+
+  function syncAutoTtsForActiveGeneration(fromUserGesture = false) {
+    if (activeGenerationTtsBridge && typeof activeGenerationTtsBridge.syncAutoTts === 'function') {
+      return Boolean(activeGenerationTtsBridge.syncAutoTts(Boolean(fromUserGesture)));
+    }
+    if (!state.autoTts && APP.tts && typeof APP.tts.cancelPendingAuto === 'function') {
+      return Boolean(APP.tts.cancelPendingAuto('auto_tts_off'));
+    }
+    return false;
+  }
 
   function cancelActiveStreamHandle() {
     if (state.streamRafId) {
@@ -1125,6 +1136,9 @@
     const recovery = activeSendRecovery && activeSendRecovery.aiMsgId === msgId ? activeSendRecovery : null;
     if (recovery) recovery.aborted = true;
     activeSendRecovery = null;
+    if (activeGenerationTtsBridge && activeGenerationTtsBridge.msgId === msgId) {
+      activeGenerationTtsBridge = null;
+    }
     state.generatingMsgId = null;
     state.generatingChatId = null;
     cancelActiveStreamHandle();
@@ -4937,6 +4951,8 @@
 
     let ttsStreamingStarted = false;
     let ttsStreamFinalized = false;
+    let currentRoundRawText = '';
+    let currentRoundPushedTts = false;
 
     const finalizeTtsStreamEnd = (finalText) => {
       if (!ttsStreamingStarted || ttsStreamFinalized) return;
@@ -4999,7 +5015,7 @@
         (state.ttsPlayingMsgId === prevId || (APP.tts && typeof APP.tts.isStreamActive === 'function' && APP.tts.isStreamActive(prevId)))
       );
       if (prevTtsStillPlaying && state.autoTts && state.micState === 'idle' && APP.tts && typeof APP.tts.beginStream === 'function') {
-        ttsStreamingStarted = Boolean(APP.tts.beginStream(aiId, { snapshot: activeVoiceSnapshot, speechMode: activeSpeechMode, staged: true }));
+        ttsStreamingStarted = Boolean(APP.tts.beginStream(aiId, { snapshot: activeVoiceSnapshot, speechMode: activeSpeechMode, staged: true, isAuto: true }));
         ttsStagedForHandoff = ttsStreamingStarted;
         if (ttsStagedForHandoff) {
           clearPendingHandoff({ abortStaged: true, commitPersona: false });
@@ -5039,11 +5055,11 @@
           APP.ui.selectPersona(capturedPersonaIdx, { source: 'handoff' });
         }
         if (state.autoTts && state.micState === 'idle' && APP.tts && typeof APP.tts.beginStream === 'function') {
-          ttsStreamingStarted = Boolean(APP.tts.beginStream(aiId, { snapshot: activeVoiceSnapshot, speechMode: activeSpeechMode, fromUserGesture: false }));
+          ttsStreamingStarted = Boolean(APP.tts.beginStream(aiId, { snapshot: activeVoiceSnapshot, speechMode: activeSpeechMode, fromUserGesture: false, isAuto: true }));
         }
       }
     } else if (state.autoTts && state.micState === 'idle' && APP.tts && typeof APP.tts.beginStream === 'function') {
-      ttsStreamingStarted = Boolean(APP.tts.beginStream(aiId, { snapshot: activeVoiceSnapshot, speechMode: activeSpeechMode, fromUserGesture: true }));
+      ttsStreamingStarted = Boolean(APP.tts.beginStream(aiId, { snapshot: activeVoiceSnapshot, speechMode: activeSpeechMode, fromUserGesture: true, isAuto: true }));
     }
 
     if (APP.ui) APP.ui.syncSendButton();
@@ -5302,6 +5318,76 @@
     let pendingNextHandoff = null;
     let toolCallsByIdx = Object.create(null);
 
+    const getTtsStreamableText = (rawStr) => {
+      if (!rawStr) return '';
+      const leadTrimRaw = rawStr.trimStart();
+      const afterLeadTagsRaw = leadTrimRaw.replace(/^(?:\{\{[^{}\r\n]{1,140}\}\}\s*)+/, '');
+      const awaitingLeadVoiceDir = (!voiceDirectiveApplied && (
+        (leadTrimRaw.startsWith('{{') && !leadTrimRaw.includes('}}') && leadTrimRaw.length < 144) ||
+        afterLeadTagsRaw === '[' ||
+        (/^\[\[\s*(?:v(?:o(?:i(?:c(?:e(?::[^\]\r\n]{0,160})?)?)?)?)?)?$/i.test(afterLeadTagsRaw) && afterLeadTagsRaw.length < 180)
+      )) || isPendingLeakedSpeakerPrefix(rawStr, capturedPersonaName);
+      if (awaitingLeadVoiceDir) return '';
+      return stripLeakedSpeakerPrefix(
+        stripControlDirectives(stripAttControlTags(rawStr, true, true), true),
+        capturedPersonaName,
+        true
+      );
+    };
+
+    const generationTtsBridge = {
+      msgId: aiId,
+      syncAutoTts: (fromUserGesture = false) => {
+        if (state.generatingMsgId !== aiId || controller.signal.aborted) return false;
+        if (!state.autoTts) {
+          if (ttsStreamingStarted && !ttsStreamFinalized) {
+            const canceled = Boolean(
+              APP.tts &&
+              typeof APP.tts.cancelPendingAuto === 'function' &&
+              APP.tts.cancelPendingAuto('auto_tts_off')
+            );
+            if (canceled) {
+              ttsStreamingStarted = false;
+              ttsStagedForHandoff = false;
+              ttsStreamFinalized = false;
+              currentRoundPushedTts = false;
+              return true;
+            }
+          } else if (APP.tts && typeof APP.tts.cancelPendingAuto === 'function') {
+            return Boolean(APP.tts.cancelPendingAuto('auto_tts_off'));
+          }
+          return false;
+        }
+
+        if (state.micState !== 'idle') return false;
+        if (ttsStreamingStarted && !ttsStreamFinalized) return true;
+        if (!APP.tts || typeof APP.tts.beginStream !== 'function') return false;
+
+        if (!isHandoffEntrance && typeof buildVoiceSnapshot === 'function') {
+          activeVoiceSnapshot = buildVoiceSnapshot();
+        }
+        const started = Boolean(APP.tts.beginStream(aiId, {
+          snapshot: activeVoiceSnapshot,
+          speechMode: activeSpeechMode,
+          fromUserGesture: Boolean(fromUserGesture),
+          isAuto: true
+        }));
+        if (!started) return false;
+
+        ttsStreamingStarted = true;
+        ttsStreamFinalized = false;
+        if (currentRoundRawText) {
+          const streamable = getTtsStreamableText(currentRoundRawText);
+          if (streamable && typeof APP.tts.pushStreamText === 'function') {
+            APP.tts.pushStreamText(aiId, streamable);
+            currentRoundPushedTts = true;
+          }
+        }
+        return true;
+      }
+    };
+    activeGenerationTtsBridge = generationTtsBridge;
+
     const applyVoiceDirectiveIfPresent = (rawTxt) => {
       if (voiceDirectiveApplied) return;
       const voiceArg = extractLastDirectiveArg(rawTxt, VOICE_DIRECTIVE_RE);
@@ -5430,7 +5516,8 @@
         reasoningBuffer = '';
         let roundUsage = null;
         let roundAssistantText = '';
-        let roundPushedTts = false;
+        currentRoundRawText = '';
+        currentRoundPushedTts = false;
 
         let resp = await fetch(endpoint.url, {
           method: 'POST',
@@ -5651,27 +5738,19 @@
                   if (aiMsg.liveThinking !== null) aiMsg.liveThinking = null;
                   aiMsg.streaming = true;
                   roundAssistantText += d.text;
+                  currentRoundRawText = roundAssistantText;
                   applyVoiceDirectiveIfPresent(roundAssistantText);
                   aiMsg.plainText = stripLeakedSpeakerPrefix(
                     stripControlDirectives(stripAttControlTags(roundAssistantText, true), true),
                     capturedPersonaName,
                     true
                   );
-                  const leadTrimRaw = roundAssistantText.trimStart();
-                  const afterLeadTagsRaw = leadTrimRaw.replace(/^(?:\{\{[^{}\r\n]{1,140}\}\}\s*)+/, '');
-                  const awaitingLeadVoiceDir = (!voiceDirectiveApplied && (
-                    (leadTrimRaw.startsWith('{{') && !leadTrimRaw.includes('}}') && leadTrimRaw.length < 144) ||
-                    afterLeadTagsRaw === '[' ||
-                    (/^\[\[\s*(?:v(?:o(?:i(?:c(?:e(?::[^\]\r\n]{0,160})?)?)?)?)?)?$/i.test(afterLeadTagsRaw) && afterLeadTagsRaw.length < 180)
-                  )) || isPendingLeakedSpeakerPrefix(roundAssistantText, capturedPersonaName);
-                  if (!awaitingLeadVoiceDir && ttsStreamingStarted && !ttsStreamFinalized && APP.tts && typeof APP.tts.pushStreamText === 'function') {
-                    const ttsStreamText = stripLeakedSpeakerPrefix(
-                      stripControlDirectives(stripAttControlTags(roundAssistantText, true, true), true),
-                      capturedPersonaName,
-                      true
-                    );
-                    APP.tts.pushStreamText(aiId, ttsStreamText);
-                    roundPushedTts = true;
+                  if (ttsStreamingStarted && !ttsStreamFinalized && APP.tts && typeof APP.tts.pushStreamText === 'function') {
+                    const ttsStreamText = getTtsStreamableText(roundAssistantText);
+                    if (ttsStreamText) {
+                      APP.tts.pushStreamText(aiId, ttsStreamText);
+                      currentRoundPushedTts = true;
+                    }
                   }
                   APP.feed.scheduleStreamUpdate(aiMsg);
                 }
@@ -5712,27 +5791,19 @@
               aiMsg.streaming = true;
               if (contentChunk) {
                 roundAssistantText += contentChunk;
+                currentRoundRawText = roundAssistantText;
                 applyVoiceDirectiveIfPresent(roundAssistantText);
                 aiMsg.plainText = stripLeakedSpeakerPrefix(
                   stripControlDirectives(stripAttControlTags(roundAssistantText, true), true),
                   capturedPersonaName,
                   true
                 );
-                const leadTrimRaw = roundAssistantText.trimStart();
-                const afterLeadTagsRaw = leadTrimRaw.replace(/^(?:\{\{[^{}\r\n]{1,140}\}\}\s*)+/, '');
-                const awaitingLeadVoiceDir = (!voiceDirectiveApplied && (
-                  (leadTrimRaw.startsWith('{{') && !leadTrimRaw.includes('}}') && leadTrimRaw.length < 144) ||
-                  afterLeadTagsRaw === '[' ||
-                  (/^\[\[\s*(?:v(?:o(?:i(?:c(?:e(?::[^\]\r\n]{0,160})?)?)?)?)?)?$/i.test(afterLeadTagsRaw) && afterLeadTagsRaw.length < 180)
-                )) || isPendingLeakedSpeakerPrefix(roundAssistantText, capturedPersonaName);
-                if (!awaitingLeadVoiceDir && ttsStreamingStarted && !ttsStreamFinalized && APP.tts && typeof APP.tts.pushStreamText === 'function') {
-                  const ttsStreamText = stripLeakedSpeakerPrefix(
-                    stripControlDirectives(stripAttControlTags(roundAssistantText, true, true), true),
-                    capturedPersonaName,
-                    true
-                  );
-                  APP.tts.pushStreamText(aiId, ttsStreamText);
-                  roundPushedTts = true;
+                if (ttsStreamingStarted && !ttsStreamFinalized && APP.tts && typeof APP.tts.pushStreamText === 'function') {
+                  const ttsStreamText = getTtsStreamableText(roundAssistantText);
+                  if (ttsStreamText) {
+                    APP.tts.pushStreamText(aiId, ttsStreamText);
+                    currentRoundPushedTts = true;
+                  }
                 }
               }
               APP.feed.scheduleStreamUpdate(aiMsg);
@@ -5785,13 +5856,15 @@
         // Execute multi-round tool calls (lore + history read/write) on ephemeral requestBody.messages only
         const allRoundCalls = collectSortedToolCalls();
         if (!streamError && useAnyTools && allRoundCalls.length > 0 && toolRound < MAX_TOOL_ROUNDS) {
-          if (roundPushedTts && ttsStreamingStarted && !ttsStreamFinalized && APP.tts) {
+          if (currentRoundPushedTts && ttsStreamingStarted && !ttsStreamFinalized && APP.tts) {
             finalizeTtsStreamAbort('tool_round');
             ttsStreamFinalized = false;
-            ttsStreamingStarted = Boolean(APP.tts.beginStream(aiId, {
+            currentRoundPushedTts = false;
+            ttsStreamingStarted = Boolean(state.autoTts && APP.tts.beginStream(aiId, {
               snapshot: activeVoiceSnapshot,
               speechMode: activeSpeechMode,
-              fromUserGesture: false
+              fromUserGesture: false,
+              isAuto: true
             }));
           }
 
@@ -6053,6 +6126,9 @@
         failCompletion(`Connection error: ${errMsg}`);
       }
     } finally {
+      if (activeGenerationTtsBridge === generationTtsBridge) {
+        activeGenerationTtsBridge = null;
+      }
       clearResolvedAttachments(resolvedAttMap, requestBody);
       if (ttsStreamingStarted && !ttsStreamFinalized) {
         if (state.generatingMsgId !== aiId || restoredToComposer || aiMsg.isError || !aiMsg.plainText) {
@@ -6124,6 +6200,7 @@
   APP.chat = {
     sendOrStop: handleSendOrStop,
     abort: abortGeneration,
+    syncAutoTtsForActiveGeneration,
     ensureStarterGreeting,
     cancelStreamHandle: cancelActiveStreamHandle,
     startEdit: startInlineUserEdit,

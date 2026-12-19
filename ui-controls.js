@@ -116,7 +116,7 @@
     btnEl.classList.remove('is-launching');
   }
 
-  const FEED_DEFAULT_PAD_BOTTOM = 38;
+  const FEED_DEFAULT_PAD_BOTTOM = 202;
   let baseViewportHeight = Math.max(
     window.innerHeight || 0,
     window.visualViewport ? Math.round(window.visualViewport.height) : 0
@@ -128,7 +128,6 @@
   let lastKbHeightPx = 0;
   let userScrolledFeedDuringKb = false;
   let editScrollAnim = null;
-  let tier2FeedAnim = null;
   let lastFeedBottomPx = null;
   let lastPanelsBottomPx = null;
   let lastPanelsMaxHPx = null;
@@ -172,7 +171,7 @@
   }
 
   function isEditScrollAnimating() {
-    return Boolean(editScrollAnim || tier2FeedAnim);
+    return Boolean(editScrollAnim);
   }
 
   function animateFeedScrollForEdit(targetScrollTop, opts = null) {
@@ -196,6 +195,9 @@
     if (dist < 1.5) {
       if (shrinkPad) {
         chatFeed.style.paddingBottom = '';
+        if (APP.feed && typeof APP.feed.syncBottomSnap === 'function') {
+          APP.feed.syncBottomSnap({ force: true });
+        }
         chatFeed.scrollTop = Math.min(chatFeed.scrollTop, Math.max(0, chatFeed.scrollHeight - chatFeed.clientHeight));
       }
       updateScrollBottomBtn();
@@ -221,6 +223,9 @@
       editScrollAnim = null;
       if (shrinkPad) {
         chatFeed.style.paddingBottom = '';
+        if (APP.feed && typeof APP.feed.syncBottomSnap === 'function') {
+          APP.feed.syncBottomSnap({ force: true });
+        }
       }
       const finalMax = Math.max(0, chatFeed.scrollHeight - chatFeed.clientHeight);
       chatFeed.scrollTop = Math.max(0, Math.min(clampedTarget, finalMax));
@@ -259,9 +264,6 @@
   }
 
   chatFeed.addEventListener('touchstart', () => {
-    if (tier2FeedAnim) {
-      tier2FeedAnim.userScrolled = true;
-    }
     if (kbOverlayActive || editScrollAnim) {
       userScrolledFeedDuringKb = true;
       cancelEditScrollAnim(false);
@@ -269,9 +271,6 @@
   }, { passive: true });
 
   chatFeed.addEventListener('wheel', () => {
-    if (tier2FeedAnim) {
-      tier2FeedAnim.userScrolled = true;
-    }
     if (kbOverlayActive || editScrollAnim) {
       userScrolledFeedDuringKb = true;
       cancelEditScrollAnim(false);
@@ -315,6 +314,9 @@
   }
 
   function clampFeedScrollAfterResize(wasNearBottom) {
+    if (!kbOverlayActive && APP.feed && typeof APP.feed.syncBottomSnap === 'function') {
+      APP.feed.syncBottomSnap({ force: true });
+    }
     const maxScroll = Math.max(0, chatFeed.scrollHeight - chatFeed.clientHeight);
     if (wasNearBottom) {
       if (APP.feed && typeof APP.feed.setAutoScroll === 'function') {
@@ -375,7 +377,6 @@
         )
       : false;
 
-    cancelTier2FeedAnim(true);
     kbOverlayActive = false;
     lastKbHeightPx = 0;
     userScrolledFeedDuringKb = false;
@@ -517,9 +518,6 @@
     }
 
     if (inChatInput) {
-      if (tier2FeedAnim) {
-        cancelTier2FeedAnim(true);
-      }
       cancelEditScrollAnim(true);
       kbPanelLift = 0;
       if (audioPanel) audioPanel.style.paddingBottom = '';
@@ -695,7 +693,7 @@
         if (editScrollAnim && editScrollAnim.shrinkPad) {
           cancelEditScrollAnim(false);
         }
-        const targetPad = kbHeight + 48;
+        const targetPad = Math.max(FEED_DEFAULT_PAD_BOTTOM, kbHeight + 48);
         if (Math.abs((parseFloat(chatFeed.style.paddingBottom) || 0) - targetPad) >= 2) {
           chatFeed.style.paddingBottom = `${targetPad}px`;
         }
@@ -2012,101 +2010,25 @@
     }
   } catch (_) {}
 
-  const FEED_MARGIN_EXPANDED_PX = 188;
-  const FEED_MARGIN_COLLAPSED_PX = 162;
+  let tier2LayoutSyncRaf = null;
+  let tier2LayoutSyncUntil = 0;
 
-  function cancelTier2FeedAnim(clearInlineMargin = true) {
-    if (tier2FeedAnim) {
-      if (tier2FeedAnim.rafId) cancelAnimationFrame(tier2FeedAnim.rafId);
-      tier2FeedAnim = null;
-    }
-    document.documentElement.classList.remove('t2-animating');
-    if (clearInlineMargin && chatFeed) {
-      chatFeed.style.marginBottom = '';
-    }
-  }
-
-  function startTier2FeedAnim(opts) {
-    const {
-      isCollapsing,
-      isKbDockActive,
-      startMargin,
-      targetMargin,
-      wasAtBottom,
-      startDist,
-      startScrollTop
-    } = opts;
-    const durationMs = isCollapsing ? 260 : 300;
-    const rec = {
-      rafId: 0,
-      startTime: (typeof performance !== 'undefined' && performance.now) ? performance.now() : Date.now(),
-      durationMs,
-      isCollapsing,
-      isKbDockActive,
-      startMargin,
-      targetMargin,
-      wasAtBottom,
-      startDist,
-      startScrollTop,
-      userScrolled: false
-    };
-    tier2FeedAnim = rec;
-
-    const applyFrame = (eased, isFinal) => {
-      if (rec.isKbDockActive || (kbOverlayActive && lastFeedBottomPx !== null)) {
-        if (chatFeed && chatFeed.style.marginBottom) {
-          chatFeed.style.marginBottom = '';
-        }
-        syncViewport();
-      } else if (chatFeed) {
-        if (isFinal) {
-          chatFeed.style.marginBottom = '';
-        } else {
-          const curMargin = rec.startMargin + (rec.targetMargin - rec.startMargin) * eased;
-          chatFeed.style.marginBottom = `${curMargin.toFixed(2)}px`;
-        }
-
-        if (!rec.userScrolled) {
-          const maxScroll = Math.max(0, chatFeed.scrollHeight - chatFeed.clientHeight);
-          if (rec.wasAtBottom) {
-            if (APP.feed && typeof APP.feed.setAutoScroll === 'function') {
-              APP.feed.setAutoScroll(true, { programmaticMs: isFinal ? 220 : 120 });
-            }
-            const curDist = rec.startDist * (1 - eased);
-            chatFeed.scrollTop = Math.max(0, Math.min(maxScroll, maxScroll - curDist));
-          } else {
-            chatFeed.scrollTop = Math.max(0, Math.min(maxScroll, rec.startScrollTop));
-          }
-        }
-      }
+  function scheduleTier2PanelSync(durationMs = 320) {
+    tier2LayoutSyncUntil = Date.now() + durationMs;
+    if (tier2LayoutSyncRaf) return;
+    const step = () => {
       syncFloatingPanelsPosition();
+      if (kbOverlayActive && lastFeedBottomPx !== null) {
+        syncViewport();
+      }
       updateScrollBottomBtn();
-    };
-
-    const tick = (now) => {
-      if (tier2FeedAnim !== rec) return;
-      if (now < rec.startTime) rec.startTime = now;
-      const rawT = rec.durationMs > 0 ? Math.min(1, (now - rec.startTime) / rec.durationMs) : 1;
-      const eased = rawT >= 1
-        ? 1
-        : (rec.isCollapsing
-          ? sampleUiCubicBezier(rawT, 0.32, 0.72, 0, 1)
-          : sampleUiCubicBezier(rawT, 0.22, 1, 0.36, 1));
-
-      const done = rawT >= 1;
-      applyFrame(eased, done);
-
-      if (!done) {
-        rec.rafId = requestAnimationFrame(tick);
+      if (Date.now() < tier2LayoutSyncUntil) {
+        tier2LayoutSyncRaf = requestAnimationFrame(step);
       } else {
-        tier2FeedAnim = null;
-        if (!rec.userScrolled && state.activeChatId && core.recordChatScrollPosition) {
-          core.recordChatScrollPosition(state.activeChatId, chatFeed.scrollTop, false);
-        }
+        tier2LayoutSyncRaf = null;
       }
     };
-
-    rec.rafId = requestAnimationFrame(tick);
+    tier2LayoutSyncRaf = requestAnimationFrame(step);
   }
 
   const T2_GLOW_ATTACK_60 = 0.16;
@@ -2141,16 +2063,6 @@
   function setTier2Collapsed(nextCollapsed, opts = {}) {
     const next = Boolean(nextCollapsed);
     const changed = tier2Collapsed !== next;
-    const isKbDockActive = kbOverlayActive && lastFeedBottomPx !== null;
-    const prevWasAtBottom = tier2FeedAnim ? tier2FeedAnim.wasAtBottom : false;
-    const fallbackStartMargin = tier2Collapsed ? FEED_MARGIN_COLLAPSED_PX : FEED_MARGIN_EXPANDED_PX;
-    const startMargin = chatFeed
-      ? (parseFloat(window.getComputedStyle(chatFeed).marginBottom) || fallbackStartMargin)
-      : fallbackStartMargin;
-    const startScrollTop = chatFeed ? chatFeed.scrollTop : 0;
-    const startMaxScroll = chatFeed ? Math.max(0, chatFeed.scrollHeight - chatFeed.clientHeight) : 0;
-    const startDist = Math.max(0, startMaxScroll - startScrollTop);
-    const wasAtBottom = changed && (prevWasAtBottom || startDist <= 12);
 
     tier2Collapsed = next;
 
@@ -2162,33 +2074,16 @@
       } catch (_) {}
     }
 
+    applyTier2CollapsedState(next);
+
     if (changed && !opts.silent) {
-      cancelTier2FeedAnim(false);
-
-      // Lock current margin-bottom inline before toggling class so WebKit never snaps in 1 frame
-      if (!isKbDockActive && chatFeed) {
-        chatFeed.style.marginBottom = `${startMargin.toFixed(2)}px`;
-      }
-
-      applyTier2CollapsedState(next);
-
       try {
         if (navigator.vibrate) navigator.vibrate(10);
       } catch (_) {}
-
-      const targetMargin = next ? FEED_MARGIN_COLLAPSED_PX : FEED_MARGIN_EXPANDED_PX;
-      startTier2FeedAnim({
-        isCollapsing: next,
-        isKbDockActive,
-        startMargin,
-        targetMargin,
-        wasAtBottom,
-        startDist,
-        startScrollTop
-      });
+      scheduleTier2PanelSync(next ? 280 : 320);
     } else {
-      cancelTier2FeedAnim(true);
-      applyTier2CollapsedState(next);
+      syncFloatingPanelsPosition();
+      updateScrollBottomBtn();
     }
   }
 
@@ -10425,6 +10320,22 @@
     state.autoTts = !state.autoTts;
     autoTtsBtn.classList.toggle('is-active', state.autoTts);
     autoTtsBtn.setAttribute('aria-pressed', String(state.autoTts));
+    if (state.autoTts) {
+      if (state.generatingMsgId) {
+        if (APP.tts && typeof APP.tts.unlockSync === 'function') {
+          APP.tts.unlockSync(true);
+        }
+        if (APP.chat && typeof APP.chat.syncAutoTtsForActiveGeneration === 'function') {
+          APP.chat.syncAutoTtsForActiveGeneration(true);
+        }
+      }
+    } else {
+      if (APP.chat && typeof APP.chat.syncAutoTtsForActiveGeneration === 'function') {
+        APP.chat.syncAutoTtsForActiveGeneration(false);
+      } else if (APP.tts && typeof APP.tts.cancelPendingAuto === 'function') {
+        APP.tts.cancelPendingAuto('auto_tts_off');
+      }
+    }
     persistSettings();
   });
 
