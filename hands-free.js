@@ -24,7 +24,10 @@
   const POST_TTS_RESTART_DELAY_MS = 380;
   const EMPTY_STT_RESTART_DELAY_MS = 260;
   const VAD_SPEECH_CONFIRM_MS = 120;
-  const VAD_RESUME_SPEECH_MS = 90;
+  const VAD_RESUME_SPEECH_MS = 80;
+  const COUNTDOWN_COMMIT_GRACE_MS = 220;
+  const COUNTDOWN_HOLD_EXTEND_MS = 420;
+  const COUNTDOWN_MAX_HOLD_MS = 900;
   const VAD_SILENCE_BEFORE_COUNTDOWN_MS = 750;
   const VAD_FLOOR_MIN_DB = -78;
   const VAD_FLOOR_MAX_DB = -22;
@@ -97,6 +100,7 @@
   let countdownStartTs = 0;
   let countdownDurationMs = 4000;
   let countdownFrac = 0;
+  let countdownHoldUntilTs = 0;
   let pendingResumeMicOnForeground = false;
   let pendingAutoSendTransition = false;
   let postTtsRestartTimer = null;
@@ -477,10 +481,10 @@
       }
       #handsFreeOverlay #hfRingCanvas {
         position: absolute;
-        left: -52px;
-        top: -52px;
-        width: calc(100% + 104px);
-        height: calc(100% + 104px);
+        left: -36px;
+        top: -36px;
+        width: calc(100% + 72px);
+        height: calc(100% + 72px);
         pointer-events: none;
         display: block !important;
         z-index: 2 !important;
@@ -639,8 +643,8 @@
         const cx = rRect.left + rRect.width * 0.5;
         const cy = rRect.top + rRect.height * 0.5;
         const solidRadius = Math.max(rRect.width, rRect.height) * 0.5;
-        // Soft neon halo extends up to ~28-32px past solidRadius; 32px covers both contours cleanly
-        const outerHaloRadius = solidRadius + 32;
+        // Semi-transparent halo extends up to ~23px past solidRadius; 26px covers both contours cleanly
+        const outerHaloRadius = solidRadius + 26;
         if (Math.hypot(clientX - cx, clientY - cy) <= outerHaloRadius) {
           return false;
         }
@@ -728,7 +732,7 @@
     const measured = Math.round(Math.min(ringBtnEl.clientWidth || 0, ringBtnEl.clientHeight || 0));
     if (measured < 40) return;
     hudBtnSize = measured;
-    const bleed = 52;
+    const bleed = 36;
     const cssSize = hudBtnSize + bleed * 2;
     // Cap DPR at 2 so 3x iPhones stay locked at native 60/120fps without huge 1128x1128 textures
     const dpr = Math.min(2, window.devicePixelRatio || 1);
@@ -816,49 +820,24 @@
     return p === 'transcribing' || p === 'thinking' || p === 'generating';
   }
 
-  function drawNeonFullRingGlow(ctx, cx, cy, dynR, coreW, r, g, b, intensity, inReach, outReach) {
-    if (intensity <= 0.004) return;
-    const innerEdge = Math.max(4, dynR - coreW * 0.5);
-    const outerEdge = dynR + coreW * 0.5;
-    const gradInner = Math.max(1, innerEdge - inReach);
-    const gradOuter = outerEdge + outReach;
-    const span = Math.max(1, gradOuter - gradInner);
-
-    const grad = ctx.createRadialGradient(cx, cy, gradInner, cx, cy, gradOuter);
-    const t = (rad) => Math.max(0, Math.min(1, (rad - gradInner) / span));
-    const aPeak = Math.min(0.46, 0.34 * intensity);
-
-    grad.addColorStop(0.0, `rgba(${r}, ${g}, ${b}, 0)`);
-    grad.addColorStop(t(innerEdge - inReach * 0.48), `rgba(${r}, ${g}, ${b}, ${(aPeak * 0.28).toFixed(3)})`);
-    grad.addColorStop(t(innerEdge), `rgba(${r}, ${g}, ${b}, ${aPeak.toFixed(3)})`);
-    grad.addColorStop(t(outerEdge), `rgba(${r}, ${g}, ${b}, ${aPeak.toFixed(3)})`);
-    grad.addColorStop(t(outerEdge + outReach * 0.32), `rgba(${r}, ${g}, ${b}, ${(aPeak * 0.46).toFixed(3)})`);
-    grad.addColorStop(t(outerEdge + outReach * 0.66), `rgba(${r}, ${g}, ${b}, ${(aPeak * 0.14).toFixed(3)})`);
-    grad.addColorStop(1.0, `rgba(${r}, ${g}, ${b}, 0)`);
-
-    ctx.beginPath();
-    ctx.arc(cx, cy, gradOuter, 0, Math.PI * 2);
-    ctx.arc(cx, cy, gradInner, 0, Math.PI * 2, true);
-    ctx.fillStyle = grad;
-    ctx.fill('evenodd');
+  function boostRingExposure(r, g, b, pulse) {
+    const maxC = Math.max(r, g, b, 1);
+    const scale = Math.min(255 / maxC, 1.08 + pulse * 0.06);
+    const sr = r * scale;
+    const sg = g * scale;
+    const sb = b * scale;
+    const lift = 0.14 + pulse * 0.12;
+    return {
+      r: Math.min(255, Math.round(sr + (255 - sr) * lift)),
+      g: Math.min(255, Math.round(sg + (255 - sg) * lift)),
+      b: Math.min(255, Math.round(sb + (255 - sb) * lift))
+    };
   }
 
-  function drawNeonArcGlow(ctx, cx, cy, radius, startA, endA, coreW, r, g, b, intensity, cap) {
-    if (intensity <= 0.004) return;
-    const layers = [
-      { extra: 34, alpha: 0.05 },
-      { extra: 22, alpha: 0.09 },
-      { extra: 12, alpha: 0.14 },
-      { extra: 5, alpha: 0.20 }
-    ];
-    for (let i = 0; i < layers.length; i++) {
-      ctx.beginPath();
-      ctx.arc(cx, cy, radius, startA, endA, false);
-      ctx.strokeStyle = `rgba(${r}, ${g}, ${b}, ${(intensity * layers[i].alpha).toFixed(3)})`;
-      ctx.lineWidth = coreW + layers[i].extra;
-      ctx.lineCap = cap;
-      ctx.stroke();
-    }
+  function isCountdownCommitReady(nowMs) {
+    const baseEnd = countdownStartTs + countdownDurationMs;
+    const effectiveEnd = Math.max(baseEnd + COUNTDOWN_COMMIT_GRACE_MS, countdownHoldUntilTs);
+    return nowMs >= effectiveEnd;
   }
 
   // Hot 60/120fps render frame: strictly ZERO DOM style mutations and ZERO layout reads!
@@ -900,10 +879,11 @@
 
     let remCountdownSec = 0;
     if (phase === 'countdown') {
-      const elapsed = Math.max(0, Date.now() - countdownStartTs);
+      const nowWall = Date.now();
+      const elapsed = Math.max(0, nowWall - countdownStartTs);
       countdownFrac = countdownDurationMs > 0 ? Math.min(1, elapsed / countdownDurationMs) : 1;
       remCountdownSec = Math.max(0, (countdownDurationMs - elapsed) / 1000);
-      if (countdownFrac >= 1) {
+      if (countdownFrac >= 1 && !vadLiveVoiceActive && vadResumeAccumMs <= 0 && isCountdownCommitReady(nowWall)) {
         commitAutoSendFromCountdown();
         return;
       }
@@ -1021,30 +1001,22 @@
       const breath = phase === 'listening' ? (0.5 + 0.5 * Math.sin(tSec * 3.0)) : 0.32;
       const vp = ringAnim.userPulse;
       const dynR = R + vp * 2.2;
-      const coreW = ringThickness + vp * 2.4;
 
-      if (isFull) {
-        const glowIntensity = wa * (0.72 + breath * 0.24 + vp * 0.52);
-        const inReach = Math.min(innerR * 0.42, 16 + vp * 8);
-        const outReach = Math.min(40, 26 + breath * 4 + vp * 12);
-        drawNeonFullRingGlow(ctx, cx, cy, dynR, coreW, 255, 255, 255, glowIntensity, inReach, outReach);
+      ctx.beginPath();
+      if (isFull) ctx.arc(cx, cy, dynR, 0, Math.PI * 2);
+      else ctx.arc(cx, cy, R, startA, endA, false);
+      ctx.strokeStyle = `rgba(255, 255, 255, ${(wa * (0.24 + breath * 0.09 + vp * 0.24)).toFixed(3)})`;
+      ctx.lineWidth = ringThickness + 12 + vp * 18;
+      ctx.lineCap = isFull ? 'butt' : 'round';
+      ctx.stroke();
 
-        ctx.beginPath();
-        ctx.arc(cx, cy, dynR, 0, Math.PI * 2);
-        ctx.strokeStyle = `rgba(255, 255, 255, ${wa.toFixed(3)})`;
-        ctx.lineWidth = coreW;
-        ctx.lineCap = 'butt';
-        ctx.stroke();
-      } else {
-        drawNeonArcGlow(ctx, cx, cy, R, startA, endA, ringThickness, 255, 255, 255, wa * (0.66 + breath * 0.16), 'round');
-
-        ctx.beginPath();
-        ctx.arc(cx, cy, R, startA, endA, false);
-        ctx.strokeStyle = `rgba(255, 255, 255, ${wa.toFixed(3)})`;
-        ctx.lineWidth = ringThickness;
-        ctx.lineCap = 'round';
-        ctx.stroke();
-      }
+      ctx.beginPath();
+      if (isFull) ctx.arc(cx, cy, dynR, 0, Math.PI * 2);
+      else ctx.arc(cx, cy, R, startA, endA, false);
+      ctx.strokeStyle = `rgba(255, 255, 255, ${wa.toFixed(3)})`;
+      ctx.lineWidth = ringThickness + vp * 2.4;
+      ctx.lineCap = isFull ? 'butt' : 'round';
+      ctx.stroke();
     }
 
     // Layer C: C^2-smooth liquid runner arc (transcribing / thinking / generating)
@@ -1074,35 +1046,25 @@
       ctx.stroke();
     }
 
-    // Layer D: Speaking AI neon ring in active persona color (default #B8ECFF), pulsing from real TTS amplitude
+    // Layer D: Speaking AI 2-layer ring in active persona color (default #B8ECFF), lifted exposure, zero inner seam
     if (ringAnim.aiAlpha > 0.005) {
       const aa = easeInOutCubic(ringAnim.aiAlpha);
-      const { r, g, b } = activeAiPalette;
-      const idleBreath = 0.07 * (0.5 + 0.5 * Math.sin(tSec * 2.8));
+      const idleBreath = 0.06 * (0.5 + 0.5 * Math.sin(tSec * 2.8));
       const ap = Math.min(1, ringAnim.aiPulse + idleBreath);
       const dynR = R + ap * 2.8;
-      const coreW = ringThickness + ap * 3.2;
-      const glowIntensity = aa * (0.80 + ap * 0.62);
-      const inReach = Math.min(innerR * 0.44, 18 + ap * 9);
-      const outReach = Math.min(42, 28 + ap * 14);
-
-      drawNeonFullRingGlow(ctx, cx, cy, dynR, coreW, r, g, b, glowIntensity, inReach, outReach);
+      const lit = boostRingExposure(activeAiPalette.r, activeAiPalette.g, activeAiPalette.b, ap);
 
       ctx.beginPath();
       ctx.arc(cx, cy, dynR, 0, Math.PI * 2);
-      ctx.strokeStyle = `rgba(${r}, ${g}, ${b}, ${aa.toFixed(3)})`;
-      ctx.lineWidth = coreW;
+      ctx.strokeStyle = `rgba(${lit.r}, ${lit.g}, ${lit.b}, ${(aa * (0.22 + ap * 0.32)).toFixed(3)})`;
+      ctx.lineWidth = ringThickness + 12 + ap * 27;
       ctx.lineCap = 'butt';
       ctx.stroke();
 
-      // Delicate luminous tube core (keeps persona tint rich while lifting flat fill)
-      const br = Math.min(255, Math.round(r + (255 - r) * 0.42));
-      const bg = Math.min(255, Math.round(g + (255 - g) * 0.42));
-      const bb = Math.min(255, Math.round(b + (255 - b) * 0.42));
       ctx.beginPath();
       ctx.arc(cx, cy, dynR, 0, Math.PI * 2);
-      ctx.strokeStyle = `rgba(${br}, ${bg}, ${bb}, ${(aa * (0.28 + ap * 0.24)).toFixed(3)})`;
-      ctx.lineWidth = Math.max(6, coreW * 0.36);
+      ctx.strokeStyle = `rgba(${lit.r}, ${lit.g}, ${lit.b}, ${aa.toFixed(3)})`;
+      ctx.lineWidth = ringThickness + ap * 3.2;
       ctx.lineCap = 'butt';
       ctx.stroke();
     }
@@ -1289,6 +1251,7 @@
      ========================================================================= */
   function stopCountdownVisuals() {
     countdownFrac = 0;
+    countdownHoldUntilTs = 0;
   }
 
   function clearIdleTimer() {
@@ -1468,6 +1431,7 @@
     countdownDurationMs = pauseSec * 1000;
     countdownStartTs = Date.now();
     countdownFrac = 0;
+    countdownHoldUntilTs = 0;
     vadResumeAccumMs = 0;
     setPhase('countdown');
   }
@@ -1782,16 +1746,15 @@
         return;
       }
 
-      if (phase === 'countdown' && Date.now() - countdownStartTs >= countdownDurationMs) {
-        commitAutoSendFromCountdown();
-        return;
-      }
-
       if (vadCtx.state !== 'running') {
         if (typeof vadCtx.resume === 'function') {
           vadCtx.resume().catch(() => {});
         }
         pushWaveSample(-80, false);
+        if (phase === 'countdown' && isCountdownCommitReady(Date.now())) {
+          commitAutoSendFromCountdown();
+          return;
+        }
         vadZeroTicks += 1;
         if (vadZeroTicks >= 15 && !vadRebuiltOnce) {
           vadRebuiltOnce = true;
@@ -1820,6 +1783,10 @@
       if (hpPeak < 5e-5) {
         vadVisDb = vadVisDb * 0.72 + (-78) * 0.28;
         pushWaveSample(vadVisDb, false);
+        if (phase === 'countdown' && isCountdownCommitReady(Date.now())) {
+          commitAutoSendFromCountdown();
+          return;
+        }
         vadZeroTicks += 1;
         if (vadZeroTicks >= 15 && !vadRebuiltOnce) {
           vadRebuiltOnce = true;
@@ -2037,8 +2004,12 @@
           }
         }
       } else if (phase === 'countdown') {
-        if (isResumeFrame && isCleanVoicedFrame) {
-          vadResumeAccumMs += VAD_POLL_MS * strongBoost;
+        const maxHoldDeadline = countdownStartTs + countdownDurationMs + COUNTDOWN_MAX_HOLD_MS;
+        if (isResumeFrame && !isImpulseBurst) {
+          // Hold commit briefly whenever last-second speech onset (consonant or vowel) is detected
+          countdownHoldUntilTs = Math.min(maxHoldDeadline, Math.max(countdownHoldUntilTs, now + COUNTDOWN_HOLD_EXTEND_MS));
+          const resumeWeight = isCleanVoicedFrame ? strongBoost : (hasSpeechFlux ? 0.65 : 0.45);
+          vadResumeAccumMs += VAD_POLL_MS * resumeWeight;
           if (vadResumeAccumMs >= VAD_RESUME_SPEECH_MS) {
             vadHasDetectedSpeech = true;
             vadVoicedHarmonicMs = Math.max(vadVoicedHarmonicMs, VAD_MIN_VOICED_FOR_COUNTDOWN_MS);
@@ -2051,6 +2022,12 @@
         } else {
           // Gentle decay bridges brief consonant dips inside a word while rejecting isolated micro-rustles & engine rev
           vadResumeAccumMs = Math.max(0, vadResumeAccumMs - VAD_POLL_MS * 0.40);
+          if (vadResumeAccumMs > 0) {
+            countdownHoldUntilTs = Math.min(maxHoldDeadline, Math.max(countdownHoldUntilTs, now + 140));
+          } else if (isCountdownCommitReady(now)) {
+            commitAutoSendFromCountdown();
+            return;
+          }
         }
       }
     }, VAD_POLL_MS);
