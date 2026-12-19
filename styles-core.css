@@ -2762,7 +2762,13 @@ html:not(.t2-collapsed) .tier2-row:not(.is-collapsed) .t2-scrub-fill {
   padding: 0 5px;
   display: flex;
   align-items: center;
-  justify-content: space-between;
+  justify-content: center;
+}
+
+#scrubRewindBtn,
+#scrubForwardBtn {
+  display: none !important;
+  pointer-events: none !important;
 }
 
 .t2-scrub-btn {
@@ -2811,7 +2817,7 @@ html:not(.t2-collapsed) .tier2-row:not(.is-collapsed) .t2-scrub-fill {
 }
 
 .t2-scrub-play {
-  width: 33px;
+  width: 36px;
   color: #d4d6de;
 }
 
@@ -2953,7 +2959,7 @@ html:not(.t2-collapsed) .tier2-row.has-custom-bg.is-light-bg:not(.is-collapsed) 
     width: 28px;
   }
   .t2-scrub-play {
-    width: 30px;
+    width: 34px;
   }
 }
 

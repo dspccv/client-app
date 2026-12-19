@@ -29,10 +29,18 @@
     html.pin-locked .pin-lock-overlay { opacity: 1; visibility: visible; pointer-events: auto; transition: none; }
     html.pin-locked .pin-lock-cancel-btn { visibility: hidden; pointer-events: none; }
   </style>
-  <link rel="stylesheet" href="./styles-core.css?v=1.10.1">
-  <link rel="stylesheet" href="./styles-panels.css?v=1.10.1">
+  <link id="cssCore" rel="stylesheet" href="./styles-core.css?v=1.10.1">
+  <link id="cssPanels" rel="stylesheet" href="./styles-panels.css?v=1.10.1">
   <script>
     (function () {
+      /* Single source of truth for release version: read ?v= from #cssCore so CSS, JS & UI badges never drift */
+      try {
+        var cssCoreEl = document.getElementById('cssCore');
+        var vMatch = cssCoreEl && (cssCoreEl.getAttribute('href') || '').match(/[?&]v=([^&]+)/);
+        window.APP_VERSION = vMatch ? decodeURIComponent(vMatch[1]) : '1.10.1';
+      } catch (_) {
+        window.APP_VERSION = '1.10.1';
+      }
       /* Synchronous pre-body iOS Standalone PWA lock: runs before first paint, zero dependency on safe-area or visualViewport */
       try {
         if (window.localStorage && window.localStorage.getItem('OpenRouterPWA_Tier2Collapsed_v1') === '1') {
@@ -1277,7 +1285,7 @@
         <div class="audio-panel-title drawer-panel-title" id="drawerPanelTitle">
           <span class="drawer-brand-wrap">
             <span class="drawer-brand-name">bossbucket</span>
-            <span class="drawer-version-badge">v 1.10</span>
+            <span class="drawer-version-badge" id="drawerVersionBadge" data-app-version></span>
           </span>
         </div>
       </div>
@@ -2081,7 +2089,11 @@
 
   <script>
     (function () {
-      var v = '1.10.1'; /* Static release version (bump on deploy) */
+      var v = window.APP_VERSION || '1.10.1';
+      var versionEls = document.querySelectorAll('[data-app-version]');
+      for (var i = 0; i < versionEls.length; i++) {
+        versionEls[i].textContent = 'v ' + v;
+      }
       var modules = [
         './core.js',
         './vendor-icons.js',
