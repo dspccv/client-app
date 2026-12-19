@@ -266,27 +266,27 @@
   });
 
   /* =========================================================================
-     PASSIVE VOICE-BAND LIVE WAVEFORM & ACOUSTIC NOISE FILTER (PORT FROM HANDS-FREE)
+     PASSIVE VOICE-BAND LIVE WAVEFORM & ACOUSTIC NOISE FILTER (FAR-FIELD + CAR)
      Strictly 2 nodes (MediaStreamSource -> AnalyserNode, zero destination sink):
-     150-3400 Hz Butterworth bandpass + HF-hiss voiceRatio gate + 75-380 Hz pitch
-     harmonicity + 250-3200 Hz SFM spectral flatness + crestDb impulse rejection.
+     180-3400 Hz Butterworth bandpass + mid-band formant flux (380-3400 Hz) +
+     HF-hiss voiceRatio gate + 75-380 Hz pitch harmonicity + SFM + impulse gate.
      ========================================================================= */
   const REC_WAVE_POLL_MS = 40;
   const REC_WAVE_BAR_COUNT = 44;
   const REC_CHIME_GUARD_MS = 210;
   const REC_CAL_NORMAL_MS = 140;
-  const REC_WAVE_FLOOR_MIN_DB = -70;
-  const REC_WAVE_FLOOR_MAX_DB = -36;
-  const REC_SPEECH_MIN_DB = -54.0;
-  const REC_CONTINUE_MIN_DB = -57.0;
-  const REC_VOICE_RATIO_MIN = 0.18;
-  const REC_CONT_RATIO_MIN = 0.12;
-  const REC_HARMONIC_MIN = 0.44;
-  const REC_HARMONIC_STRONG = 0.56;
-  const REC_SFM_MAX = 0.40;
-  const REC_SFM_STRONG_MAX = 0.32;
-  const REC_IMPULSE_CREST_DB = 13.0;
-  const REC_SPEECH_CONFIRM_MS = 140;
+  const REC_WAVE_FLOOR_MIN_DB = -78;
+  const REC_WAVE_FLOOR_MAX_DB = -22;
+  const REC_SPEECH_MIN_DB = -66.0;
+  const REC_CONTINUE_MIN_DB = -68.0;
+  const REC_VOICE_RATIO_MIN = 0.16;
+  const REC_CONT_RATIO_MIN = 0.11;
+  const REC_HARMONIC_MIN = 0.42;
+  const REC_HARMONIC_STRONG = 0.54;
+  const REC_SFM_MAX = 0.44;
+  const REC_SFM_STRONG_MAX = 0.34;
+  const REC_IMPULSE_CREST_DB = 13.5;
+  const REC_SPEECH_CONFIRM_MS = 120;
 
   let waveCtx = null;
   let waveSource = null;
@@ -324,32 +324,36 @@
   let waveVoiceAccumMs = 0;
   let waveVoicedHarmonicMs = 0;
   let waveSustainedUnvoicedMs = 0;
+  let waveMidFluxAccumMs = 0;
+  let wavePrevSpecDb = null;
 
   const waveHistory = new Array(REC_WAVE_BAR_COUNT);
   function resetRecWaveHistory() {
     for (let i = 0; i < REC_WAVE_BAR_COUNT; i++) {
-      waveHistory[i] = { db: -80, active: false };
+      waveHistory[i] = { db: -84, active: false };
     }
-    waveFloorDb = -62;
-    waveSteadyMeanDb = -62;
+    waveFloorDb = -64;
+    waveSteadyMeanDb = -64;
     waveSteadyAboveMs = 0;
     waveFloorSeeded = false;
     waveWarmupDbs = [];
-    waveVisDb = -74;
-    waveCeilingDb = -36;
+    waveVisDb = -78;
+    waveCeilingDb = -38;
     waveValidTicks = 0;
     waveHasDetectedSpeech = false;
     waveVoiceAccumMs = 0;
     waveVoicedHarmonicMs = 0;
     waveSustainedUnvoicedMs = 0;
+    waveMidFluxAccumMs = 0;
+    wavePrevSpecDb = null;
   }
   resetRecWaveHistory();
 
   function getRecWaveCutoffDb() {
     if (waveHasDetectedSpeech) {
-      return Math.max(REC_CONTINUE_MIN_DB, waveFloorDb + 5.0);
+      return Math.max(REC_CONTINUE_MIN_DB, waveFloorDb + 4.8);
     }
-    return Math.max(REC_SPEECH_MIN_DB, waveFloorDb + 8.0);
+    return Math.max(REC_SPEECH_MIN_DB, waveFloorDb + 7.5);
   }
 
   function getRecWaveSpeechSnapshot() {
@@ -357,7 +361,8 @@
     const hadSpeech = Boolean(
       waveHasDetectedSpeech ||
       waveVoicedHarmonicMs >= 80 ||
-      waveSustainedUnvoicedMs >= 280
+      waveMidFluxAccumMs >= 160 ||
+      waveSustainedUnvoicedMs >= 260
     );
     return { gated, hadSpeech };
   }
@@ -500,22 +505,39 @@
     return { rms, hpPeak, voiceRatio, crestDb, harmonicity };
   }
 
-  function computeRecWaveSpectralFlatness(analyser, freqBuf, sampleRate, fftSize) {
+  function computeRecWaveSpectralFeatures(analyser, freqBuf, sampleRate, fftSize) {
     if (!analyser || !freqBuf || typeof analyser.getFloatFrequencyData !== 'function') {
-      return 0.35;
+      return { sfm: 0.35, midFlux: 0, lowRumbleDominant: false };
     }
     analyser.getFloatFrequencyData(freqBuf);
     const binCount = freqBuf.length;
-    if (binCount < 16) return 0.35;
+    if (binCount < 16) return { sfm: 0.35, midFlux: 0, lowRumbleDominant: false };
     const sr = Math.max(8000, Number(sampleRate) || 48000);
     const df = sr / Math.max(256, Number(fftSize) || 1024);
-    const b0 = Math.max(1, Math.floor(250 / df));
-    const b1 = Math.min(binCount - 1, Math.ceil(3200 / df));
-    if (b1 <= b0) return 0.35;
+    const bLow0 = Math.max(1, Math.floor(80 / df));
+    const bLow1 = Math.min(binCount - 1, Math.ceil(300 / df));
+    const b0 = Math.max(1, Math.floor(320 / df));
+    const b1 = Math.min(binCount - 1, Math.ceil(3400 / df));
+    if (b1 <= b0) return { sfm: 0.35, midFlux: 0, lowRumbleDominant: false };
+
+    if (!wavePrevSpecDb || wavePrevSpecDb.length !== binCount) {
+      wavePrevSpecDb = new Float32Array(binCount);
+      for (let i = 0; i < binCount; i++) {
+        const v = freqBuf[i];
+        wavePrevSpecDb[i] = Number.isFinite(v) ? Math.max(-120, Math.min(0, v)) : -120;
+      }
+    }
+
+    let lowPow = 0;
+    for (let i = bLow0; i <= bLow1; i++) {
+      const dbVal = Number.isFinite(freqBuf[i]) ? Math.max(-120, Math.min(0, freqBuf[i])) : -120;
+      lowPow += Math.pow(10, dbVal * 0.1);
+    }
 
     let sumDb = 0;
     let sumPow = 0;
     let maxDb = -120;
+    let fluxSum = 0;
     const n = b1 - b0 + 1;
     for (let i = b0; i <= b1; i++) {
       let dbVal = freqBuf[i];
@@ -524,12 +546,19 @@
       if (dbVal > maxDb) maxDb = dbVal;
       sumDb += dbVal;
       sumPow += Math.pow(10, dbVal * 0.1);
+      const diff = dbVal - wavePrevSpecDb[i];
+      if (diff > 1.8) fluxSum += diff;
+      wavePrevSpecDb[i] = wavePrevSpecDb[i] * 0.45 + dbVal * 0.55;
     }
-    if (maxDb <= -119 || sumPow <= 1e-18) return 0.35;
+    if (maxDb <= -119 || sumPow <= 1e-18) {
+      return { sfm: 0.35, midFlux: 0, lowRumbleDominant: false };
+    }
     const meanDb = sumDb / n;
     const meanPow = sumPow / n;
-    const sfm = Math.pow(10, meanDb * 0.1) / Math.max(meanPow, 1e-18);
-    return Math.max(0, Math.min(1, sfm));
+    const sfm = Math.max(0, Math.min(1, Math.pow(10, meanDb * 0.1) / Math.max(meanPow, 1e-18)));
+    const midFlux = fluxSum / n;
+    const lowRumbleDominant = lowPow > sumPow * 12.0 && midFlux < 1.2;
+    return { sfm, midFlux, lowRumbleDominant };
   }
 
   function disconnectRecWaveNodes() {
@@ -595,7 +624,7 @@
         waveCtx.resume().catch(() => {});
       }
       return {
-        hp: makeWaveHpCoeffs(150, waveSampleRate),
+        hp: makeWaveHpCoeffs(180, waveSampleRate),
         lp: makeWaveLpCoeffs(3400, waveSampleRate)
       };
     };
@@ -658,7 +687,7 @@
     const plotH = Math.max(12, h - 6);
     const plotBottom = plotTop + plotH;
 
-    const dispMinDb = Math.max(-75, waveFloorDb - 3);
+    const dispMinDb = Math.max(-82, waveFloorDb - 3);
     const baseCeilDb = Math.min(-6, waveFloorDb + 26);
     waveCeilingDb = Math.max(baseCeilDb, waveCeilingDb - dt * 6.0);
     const dispMaxDb = Math.max(dispMinDb + 24, waveCeilingDb);
@@ -813,14 +842,14 @@
         waveCeilingDb = Math.min(-4, db + 3);
       }
 
-      // Phase 2: Short room noise floor calibration after chime decay
+      // Phase 2: Short room / car noise floor calibration after chime decay
       if (sinceStart < waveWarmupMs) {
-        if (db > -74) {
+        if (db > -82) {
           waveWarmupDbs.push(db);
           if (waveWarmupDbs.length >= 2) {
             const sorted = waveWarmupDbs.slice().sort((a, b) => a - b);
             const p25 = sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * 0.25))];
-            waveFloorDb = Math.max(REC_WAVE_FLOOR_MIN_DB, Math.min(-40, p25));
+            waveFloorDb = Math.max(REC_WAVE_FLOOR_MIN_DB, Math.min(REC_WAVE_FLOOR_MAX_DB, p25));
           }
         }
         pushRecWaveSample(waveVisDb, false);
@@ -831,14 +860,14 @@
         if (waveWarmupDbs.length > 0) {
           const sorted = waveWarmupDbs.slice().sort((a, b) => a - b);
           const p25 = sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * 0.25))];
-          waveFloorDb = Math.max(REC_WAVE_FLOOR_MIN_DB, Math.min(-40, p25));
+          waveFloorDb = Math.max(REC_WAVE_FLOOR_MIN_DB, Math.min(REC_WAVE_FLOOR_MAX_DB, p25));
         } else {
-          waveFloorDb = Math.max(REC_WAVE_FLOOR_MIN_DB, Math.min(-40, db));
+          waveFloorDb = Math.max(REC_WAVE_FLOOR_MIN_DB, Math.min(REC_WAVE_FLOOR_MAX_DB, db));
         }
         waveSteadyMeanDb = waveFloorDb;
         waveCeilingDb = Math.max(waveCeilingDb, waveFloorDb + 26);
         waveFloorSeeded = true;
-      } else if (db > -74 && db < waveFloorDb) {
+      } else if (db > -82 && db < waveFloorDb) {
         waveFloorDb = Math.max(REC_WAVE_FLOOR_MIN_DB, waveFloorDb * 0.96 + db * 0.04);
       }
 
@@ -851,47 +880,54 @@
       const isSpeechStartFrame = db >= cutoffDb && isVoicedSpectral;
       const isContinueFrame = db >= cutoffDb && isContSpectral;
 
-      const spectralFlatness = (db >= cutoffDb - 4 && isContSpectral)
-        ? computeRecWaveSpectralFlatness(waveAnalyser, waveFreqFloatBuf, waveSampleRate, waveAnalyser.fftSize)
-        : 1.0;
+      const specFeat = computeRecWaveSpectralFeatures(waveAnalyser, waveFreqFloatBuf, waveSampleRate, waveAnalyser.fftSize);
+      const spectralFlatness = (db >= cutoffDb - 4 && isContSpectral) ? specFeat.sfm : 1.0;
+      const hasSpeechFlux = specFeat.midFlux >= 1.35 && !specFeat.lowRumbleDominant;
       const isStrongHarmonic =
         harmonicity >= REC_HARMONIC_STRONG &&
-        spectralFlatness <= REC_SFM_STRONG_MAX;
+        spectralFlatness <= REC_SFM_STRONG_MAX &&
+        !specFeat.lowRumbleDominant;
       const isVoicedHarmonic =
-        (harmonicity >= REC_HARMONIC_MIN && spectralFlatness <= REC_SFM_MAX) ||
-        (harmonicity >= 0.60 && spectralFlatness <= 0.48);
+        !specFeat.lowRumbleDominant && (
+          (harmonicity >= REC_HARMONIC_MIN && spectralFlatness <= REC_SFM_MAX) ||
+          (harmonicity >= 0.58 && spectralFlatness <= 0.50) ||
+          (hasSpeechFlux && snrDb >= 6.5 && spectralFlatness <= 0.56)
+        );
       const isImpulseBurst = crestDb >= REC_IMPULSE_CREST_DB && !isStrongHarmonic;
       const isCleanVoicedFrame = isVoicedHarmonic && !isImpulseBurst;
 
       const frameCrossedCutoff = waveHasDetectedSpeech
-        ? isContinueFrame
+        ? (isContinueFrame && !specFeat.lowRumbleDominant)
         : (isSpeechStartFrame && isCleanVoicedFrame);
       pushRecWaveSample(waveVisDb, frameCrossedCutoff);
 
-      // Slow ambient noise floor adaptation during non-speech + steady fan hum anti-trap
-      if (!isContinueFrame && db > waveFloorDb && db < waveFloorDb + 6.0) {
+      // Adaptive ambient noise floor tracking (room AC / car engine ramp anti-trap)
+      if (!isContinueFrame && db > waveFloorDb && db < waveFloorDb + 6.5) {
         waveFloorDb = Math.min(REC_WAVE_FLOOR_MAX_DB, waveFloorDb * 0.985 + db * 0.015);
       }
-      if (!waveHasDetectedSpeech && db > waveFloorDb && Math.abs(db - waveSteadyMeanDb) < 2.2) {
+      if (!waveHasDetectedSpeech && db > waveFloorDb && Math.abs(db - waveSteadyMeanDb) < 2.5 && !hasSpeechFlux) {
         waveSteadyAboveMs += REC_WAVE_POLL_MS;
-        if (waveSteadyAboveMs >= 900) {
-          waveFloorDb = Math.min(REC_WAVE_FLOOR_MAX_DB, waveFloorDb * 0.90 + db * 0.10);
+        if (waveSteadyAboveMs >= 640) {
+          waveFloorDb = Math.min(REC_WAVE_FLOOR_MAX_DB, waveFloorDb * 0.88 + db * 0.12);
         }
       } else {
         waveSteadyAboveMs = 0;
       }
       waveSteadyMeanDb = waveSteadyMeanDb * 0.8 + db * 0.2;
 
-      const strongBoost = (snrDb >= 13.0 && isStrongHarmonic && !isImpulseBurst) ? 1.35 : 1.0;
+      const strongBoost = (snrDb >= 12.0 && (isStrongHarmonic || hasSpeechFlux) && !isImpulseBurst) ? 1.35 : 1.0;
       if (isSpeechStartFrame) {
         if (isCleanVoicedFrame) {
           waveVoicedHarmonicMs = Math.min(5000, waveVoicedHarmonicMs + (isStrongHarmonic ? REC_WAVE_POLL_MS : Math.round(REC_WAVE_POLL_MS * 0.8)));
-        } else if (!isImpulseBurst) {
-          // Track sustained non-impulsive voice-band energy so whispered speech passes while single coughs/knocks drop
+        } else if (!isImpulseBurst && !specFeat.lowRumbleDominant) {
+          // Track sustained non-impulsive voice-band energy so whispered/far-field speech passes
           waveSustainedUnvoicedMs = Math.min(5000, waveSustainedUnvoicedMs + REC_WAVE_POLL_MS);
         }
+        if (hasSpeechFlux && !isImpulseBurst) {
+          waveMidFluxAccumMs = Math.min(5000, waveMidFluxAccumMs + REC_WAVE_POLL_MS);
+        }
         if (!waveHasDetectedSpeech) {
-          const frameWeight = isCleanVoicedFrame ? strongBoost : (isImpulseBurst ? 0.20 : 0.35);
+          const frameWeight = isCleanVoicedFrame ? strongBoost : (isImpulseBurst || specFeat.lowRumbleDominant ? 0.15 : 0.40);
           waveVoiceAccumMs += REC_WAVE_POLL_MS * frameWeight;
           if (waveVoiceAccumMs >= REC_SPEECH_CONFIRM_MS) {
             waveHasDetectedSpeech = true;
@@ -901,7 +937,7 @@
         if (!waveHasDetectedSpeech) {
           waveVoiceAccumMs = Math.max(0, waveVoiceAccumMs - REC_WAVE_POLL_MS * 0.55);
         }
-        if (waveSustainedUnvoicedMs < 280) {
+        if (waveSustainedUnvoicedMs < 260) {
           waveSustainedUnvoicedMs = Math.max(0, waveSustainedUnvoicedMs - REC_WAVE_POLL_MS * 0.65);
         }
       }
@@ -1422,6 +1458,511 @@
     return '.m4a';
   }
 
+  /* =========================================================================
+     OFFLINE SPEECH POST-PROCESSING PIPELINE (FAR-FIELD ALEXA + NOISY CAR)
+     Runs strictly after MediaRecorder stops (zero live CoreAudio/BT impact):
+     - Decode via OfflineAudioContext & anti-aliased resample to 16 kHz mono
+     - DC removal + steep 4th-order Butterworth HPF (125 Hz, cuts engine/AC)
+     - STFT Minimum-Statistics Wiener denoiser (N=512, H=256, sqrt-Hann COLA,
+       sliding 1.15s quantile noise tracker + decision-directed gain + presence)
+     - Speech-aware leading/trailing silence & car-noise trimming (320/384ms pad)
+     - Far-field adaptive AGC (up to +34 dB in quiet rooms, noise-safe in cars)
+       + feed-forward RMS leveler + smooth tanh limiter -> 16 kHz PCM16 WAV
+     ========================================================================= */
+  const STT_DSP_TARGET_SR = 16000;
+  const STT_DSP_MAX_SEC = 180;
+  const STT_DSP_MAX_BLOB_BYTES = 18 * 1024 * 1024;
+  const STT_DSP_FFT_SIZE = 512;
+  const STT_DSP_HOP_SIZE = 256;
+
+  let sttFftTables = null;
+  function getSttFftTables() {
+    if (sttFftTables) return sttFftTables;
+    const N = STT_DSP_FFT_SIZE;
+    const bits = Math.round(Math.log2(N));
+    const bitRev = new Uint16Array(N);
+    for (let i = 0; i < N; i++) {
+      let x = i;
+      let r = 0;
+      for (let b = 0; b < bits; b++) {
+        r = (r << 1) | (x & 1);
+        x >>= 1;
+      }
+      bitRev[i] = r;
+    }
+    const cosT = new Float32Array(N >> 1);
+    const sinT = new Float32Array(N >> 1);
+    for (let i = 0; i < (N >> 1); i++) {
+      const ang = (-2 * Math.PI * i) / N;
+      cosT[i] = Math.cos(ang);
+      sinT[i] = Math.sin(ang);
+    }
+    // sqrt-Hann window satisfies exact COLA (w^2[n] + w^2[n+H] === 1.0) at 50% overlap
+    const win = new Float32Array(N);
+    for (let i = 0; i < N; i++) {
+      win[i] = Math.sqrt(0.5 * (1 - Math.cos((2 * Math.PI * i) / N)));
+    }
+    sttFftTables = { N, bitRev, cosT, sinT, win };
+    return sttFftTables;
+  }
+
+  function sttFftInPlace(re, im, inverse) {
+    const { N, bitRev, cosT, sinT } = getSttFftTables();
+    for (let i = 0; i < N; i++) {
+      const j = bitRev[i];
+      if (j > i) {
+        const tr = re[i]; re[i] = re[j]; re[j] = tr;
+        const ti = im[i]; im[i] = im[j]; im[j] = ti;
+      }
+    }
+    const sign = inverse ? -1 : 1;
+    for (let size = 2; size <= N; size <<= 1) {
+      const half = size >> 1;
+      const step = N / size;
+      for (let i = 0; i < N; i += size) {
+        let k = 0;
+        for (let j = 0; j < half; j++) {
+          const wr = cosT[k];
+          const wi = sign * sinT[k];
+          const idx1 = i + j;
+          const idx2 = idx1 + half;
+          const tr = re[idx2] * wr - im[idx2] * wi;
+          const ti = re[idx2] * wi + im[idx2] * wr;
+          re[idx2] = re[idx1] - tr;
+          im[idx2] = im[idx1] - ti;
+          re[idx1] += tr;
+          im[idx1] += ti;
+          k += step;
+        }
+      }
+    }
+    if (inverse) {
+      const invN = 1 / N;
+      for (let i = 0; i < N; i++) {
+        re[i] *= invN;
+        im[i] *= invN;
+      }
+    }
+  }
+
+  function decodeAudioDataCompat(ctx, arrayBuf) {
+    return new Promise((resolve, reject) => {
+      try {
+        const maybePromise = ctx.decodeAudioData(
+          arrayBuf,
+          (decoded) => resolve(decoded),
+          (err) => reject(err || new Error('decodeAudioData failed'))
+        );
+        if (maybePromise && typeof maybePromise.then === 'function') {
+          maybePromise.then(resolve, reject);
+        }
+      } catch (err) {
+        reject(err);
+      }
+    });
+  }
+
+  async function decodeSttBlobOffline(audioBlob) {
+    const rawBuf = await audioBlob.arrayBuffer();
+    if (!rawBuf || rawBuf.byteLength < 64) return null;
+
+    const OAC = window.OfflineAudioContext || window.webkitOfflineAudioContext;
+    if (OAC) {
+      try {
+        const oac = new OAC(1, 1, STT_DSP_TARGET_SR);
+        return await decodeAudioDataCompat(oac, rawBuf.slice(0));
+      } catch (_) {}
+    }
+
+    const AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC) return null;
+    let tmpCtx = null;
+    try {
+      tmpCtx = new AC();
+      return await decodeAudioDataCompat(tmpCtx, rawBuf.slice(0));
+    } finally {
+      if (tmpCtx) {
+        try {
+          if (tmpCtx.state !== 'closed' && typeof tmpCtx.close === 'function') {
+            tmpCtx.close().catch(() => {});
+          }
+        } catch (_) {}
+      }
+    }
+  }
+
+  function makeBiquadHpQ(cutoffHz, sampleRate, Q) {
+    const w0 = (2 * Math.PI * cutoffHz) / sampleRate;
+    const cosW = Math.cos(w0);
+    const sinW = Math.sin(w0);
+    const alpha = sinW / (2 * Q);
+    const a0 = 1 + alpha;
+    return {
+      b0: ((1 + cosW) * 0.5) / a0,
+      b1: -(1 + cosW) / a0,
+      b2: ((1 + cosW) * 0.5) / a0,
+      a1: (-2 * cosW) / a0,
+      a2: (1 - alpha) / a0
+    };
+  }
+
+  function applyBiquadInPlace(samples, c) {
+    let x1 = 0, x2 = 0, y1 = 0, y2 = 0;
+    const { b0, b1, b2, a1, a2 } = c;
+    for (let i = 0; i < samples.length; i++) {
+      const x0 = samples[i];
+      const y0 = b0 * x0 + b1 * x1 + b2 * x2 - a1 * y1 - a2 * y2;
+      x2 = x1; x1 = x0;
+      y2 = y1; y1 = y0;
+      samples[i] = y0;
+    }
+  }
+
+  function mixAndResampleTo16k(audioBuffer) {
+    const srcSr = Math.max(8000, Number(audioBuffer.sampleRate) || 48000);
+    const srcLen = audioBuffer.length || 0;
+    if (srcLen < 256) return null;
+
+    const chCount = Math.max(1, audioBuffer.numberOfChannels || 1);
+    const mono = new Float32Array(srcLen);
+    const chScale = 1 / chCount;
+    for (let ch = 0; ch < chCount; ch++) {
+      const data = audioBuffer.getChannelData(ch);
+      for (let i = 0; i < srcLen; i++) mono[i] += data[i] * chScale;
+    }
+
+    let mean = 0;
+    for (let i = 0; i < srcLen; i++) mean += mono[i];
+    mean /= srcLen;
+    for (let i = 0; i < srcLen; i++) mono[i] -= mean;
+
+    if (Math.abs(srcSr - STT_DSP_TARGET_SR) <= 50) {
+      return mono;
+    }
+
+    if (srcSr > STT_DSP_TARGET_SR) {
+      applyBiquadInPlace(mono, makeWaveLpCoeffs(7200, srcSr));
+    }
+
+    const ratio = srcSr / STT_DSP_TARGET_SR;
+    const dstLen = Math.max(1, Math.round(srcLen / ratio));
+    const out = new Float32Array(dstLen);
+    const maxSrc = srcLen - 1;
+    for (let i = 0; i < dstLen; i++) {
+      const pos = i * ratio;
+      const idx = Math.floor(pos);
+      const frac = pos - idx;
+      const s0 = mono[idx <= maxSrc ? idx : maxSrc];
+      const s1 = mono[idx + 1 <= maxSrc ? idx + 1 : maxSrc];
+      out[i] = s0 + (s1 - s0) * frac;
+    }
+    return out;
+  }
+
+  function encodeMono16kWavBlob(samples, sampleRate) {
+    const numFrames = samples.length;
+    const dataSize = numFrames * 2;
+    const buf = new ArrayBuffer(44 + dataSize);
+    const v = new DataView(buf);
+    const writeStr = (off, s) => {
+      for (let i = 0; i < s.length; i++) v.setUint8(off + i, s.charCodeAt(i));
+    };
+    writeStr(0, 'RIFF');
+    v.setUint32(4, 36 + dataSize, true);
+    writeStr(8, 'WAVE');
+    writeStr(12, 'fmt ');
+    v.setUint32(16, 16, true);
+    v.setUint16(20, 1, true);
+    v.setUint16(22, 1, true);
+    v.setUint32(24, sampleRate, true);
+    v.setUint32(28, sampleRate * 2, true);
+    v.setUint16(32, 2, true);
+    v.setUint16(34, 16, true);
+    writeStr(36, 'data');
+    v.setUint32(40, dataSize, true);
+    for (let i = 0; i < numFrames; i++) {
+      const c = Math.max(-1, Math.min(1, samples[i] || 0));
+      v.setInt16(44 + i * 2, c < 0 ? Math.round(c * 0x8000) : Math.round(c * 0x7fff), true);
+    }
+    return new Blob([buf], { type: 'audio/wav' });
+  }
+
+  async function preprocessSttAudioBlob(audioBlob, elapsedSec) {
+    if (!audioBlob || audioBlob.size < 256 || audioBlob.size > STT_DSP_MAX_BLOB_BYTES) return null;
+    if (Number(elapsedSec) > STT_DSP_MAX_SEC) return null;
+
+    let decoded = null;
+    try {
+      decoded = await decodeSttBlobOffline(audioBlob);
+    } catch (_) {
+      return null;
+    }
+    if (!decoded || !decoded.length) return null;
+
+    const pcm = mixAndResampleTo16k(decoded);
+    if (!pcm || pcm.length < 2400) return null;
+
+    const sr = STT_DSP_TARGET_SR;
+    // Stage 1: Steep 4th-order Butterworth HPF at 125 Hz (-24 dB/oct cuts car engine/road/AC rumble cleanly)
+    applyBiquadInPlace(pcm, makeBiquadHpQ(125, sr, 0.5411961));
+    applyBiquadInPlace(pcm, makeBiquadHpQ(125, sr, 1.3065630));
+
+    // Stage 2: STFT Minimum-Statistics Wiener Noise Reduction (N=512, H=256, 50% sqrt-Hann overlap)
+    const { N, win } = getSttFftTables();
+    const H = STT_DSP_HOP_SIZE;
+    const halfBins = (N >> 1) + 1;
+    const numFrames = Math.max(1, Math.floor((pcm.length - N) / H) + 1);
+    const outLen = (numFrames - 1) * H + N;
+
+    const specReAll = new Float32Array(numFrames * halfBins);
+    const specImAll = new Float32Array(numFrames * halfBins);
+    const magSqAll = new Float32Array(numFrames * halfBins);
+    const re = new Float32Array(N);
+    const im = new Float32Array(N);
+
+    for (let f = 0; f < numFrames; f++) {
+      const off = f * H;
+      for (let i = 0; i < N; i++) {
+        re[i] = (off + i < pcm.length ? pcm[off + i] : 0) * win[i];
+        im[i] = 0;
+      }
+      sttFftInPlace(re, im, false);
+      const base = f * halfBins;
+      for (let k = 0; k < halfBins; k++) {
+        const r = re[k];
+        const j = im[k];
+        specReAll[base + k] = r;
+        specImAll[base + k] = j;
+        magSqAll[base + k] = r * r + j * j;
+      }
+    }
+
+    // Sliding-window 16th-percentile per-bin noise PSD tracker (~1.15s chunks track shifting car RPM & AC blower)
+    const chunkFrames = Math.min(numFrames, 72);
+    const numChunks = Math.max(1, Math.ceil(numFrames / chunkFrames));
+    const chunkNoisePsd = new Float32Array(numChunks * halfBins);
+    const scratchSort = new Float32Array(chunkFrames);
+
+    for (let c = 0; c < numChunks; c++) {
+      const f0 = c * chunkFrames;
+      const f1 = Math.min(numFrames, f0 + chunkFrames);
+      const count = f1 - f0;
+      const qIdx = Math.min(count - 1, Math.max(0, Math.floor(count * 0.16)));
+      const cBase = c * halfBins;
+      for (let k = 0; k < halfBins; k++) {
+        for (let i = 0; i < count; i++) {
+          scratchSort[i] = magSqAll[(f0 + i) * halfBins + k];
+        }
+        const slice = scratchSort.subarray(0, count);
+        slice.sort();
+        chunkNoisePsd[cBase + k] = slice[qIdx] * 1.24;
+      }
+    }
+
+    const binFloorGain = new Float32Array(halfBins);
+    const binPresence = new Float32Array(halfBins);
+    const hzPerBin = sr / N;
+    for (let k = 0; k < halfBins; k++) {
+      const hz = k * hzPerBin;
+      if (hz < 180) binFloorGain[k] = 0.06;
+      else if (hz > 5200) binFloorGain[k] = 0.08;
+      else binFloorGain[k] = 0.16;
+
+      if (hz >= 1350 && hz <= 3900) {
+        const u = (hz - 1350) / (3900 - 1350);
+        binPresence[k] = 1.0 + 0.28 * Math.sin(Math.PI * u);
+      } else {
+        binPresence[k] = 1.0;
+      }
+    }
+
+    const denoised = new Float32Array(outLen);
+    const prevGain = new Float32Array(halfBins);
+    const prevGamma = new Float32Array(halfBins);
+    const curGain = new Float32Array(halfBins);
+    const smoothGain = new Float32Array(halfBins);
+    const postSpeechDb = new Float32Array(numFrames);
+    prevGain.fill(1.0);
+    prevGamma.fill(1.0);
+
+    const alphaDD = 0.92;
+    const spBin0 = 9;
+    const spBin1 = 115;
+    const spBinCount = spBin1 - spBin0 + 1;
+
+    for (let f = 0; f < numFrames; f++) {
+      const base = f * halfBins;
+      const cPos = (f / chunkFrames) - 0.5;
+      const c0 = Math.max(0, Math.min(numChunks - 1, Math.floor(cPos)));
+      const c1 = Math.max(0, Math.min(numChunks - 1, c0 + 1));
+      const cFrac = Math.max(0, Math.min(1, cPos - c0));
+      const c0Base = c0 * halfBins;
+      const c1Base = c1 * halfBins;
+
+      for (let k = 0; k < halfBins; k++) {
+        const nPsd = Math.max(1e-12, chunkNoisePsd[c0Base + k] * (1 - cFrac) + chunkNoisePsd[c1Base + k] * cFrac);
+        const pwr = magSqAll[base + k];
+        const gamma = Math.min(200, pwr / nPsd);
+        const xi = alphaDD * (prevGain[k] * prevGain[k] * prevGamma[k]) + (1 - alphaDD) * Math.max(gamma - 1, 0);
+        const gRaw = xi / (1 + xi);
+        const g = Math.max(binFloorGain[k], Math.min(1.0, gRaw));
+        curGain[k] = g;
+        prevGain[k] = g;
+        prevGamma[k] = gamma;
+      }
+
+      smoothGain[0] = curGain[0];
+      smoothGain[halfBins - 1] = curGain[halfBins - 1];
+      for (let k = 1; k < halfBins - 1; k++) {
+        smoothGain[k] = 0.2 * curGain[k - 1] + 0.6 * curGain[k] + 0.2 * curGain[k + 1];
+      }
+
+      let spEnergy = 0;
+      for (let k = 0; k < halfBins; k++) {
+        const totalG = smoothGain[k] * binPresence[k];
+        const outR = specReAll[base + k] * totalG;
+        const outI = specImAll[base + k] * totalG;
+        re[k] = outR;
+        im[k] = outI;
+        if (k > 0 && k < halfBins - 1) {
+          re[N - k] = outR;
+          im[N - k] = -outI;
+        }
+        if (k >= spBin0 && k <= spBin1) {
+          spEnergy += outR * outR + outI * outI;
+        }
+      }
+      const frameRms = Math.sqrt(Math.max(1e-16, (spEnergy * 2) / (N * N * (spBinCount / halfBins))));
+      postSpeechDb[f] = 20 * Math.log10(Math.max(frameRms, 1e-6));
+
+      sttFftInPlace(re, im, true);
+      const off = f * H;
+      for (let i = 0; i < N; i++) {
+        denoised[off + i] += re[i] * win[i];
+      }
+    }
+
+    // Stage 3: Speech-aware leading/trailing silence & car-noise trimming
+    const sortedPostDb = Array.from(postSpeechDb).sort((a, b) => a - b);
+    const denoisedFloorDb = Math.max(-86, Math.min(-28, sortedPostDb[Math.floor(sortedPostDb.length * 0.15)] || -75));
+    const peakPostDb = sortedPostDb[sortedPostDb.length - 1] || -86;
+    const peakSnrDb = peakPostDb - denoisedFloorDb;
+    const speechThreshDb = Math.max(-74, denoisedFloorDb + 6.5);
+
+    let firstSpeechF = -1;
+    let lastSpeechF = -1;
+    let activeFrameCount = 0;
+    for (let f = 0; f < numFrames; f++) {
+      if (postSpeechDb[f] >= speechThreshDb) {
+        if (firstSpeechF < 0) firstSpeechF = f;
+        lastSpeechF = f;
+        activeFrameCount += 1;
+      }
+    }
+
+    // Conservative noise-only gate: drops pure AC/engine revving with zero voice, never drops quiet couch words
+    if ((activeFrameCount === 0 && peakSnrDb < 4.5) || (activeFrameCount < 4 && peakSnrDb < 5.0 && peakPostDb < -44)) {
+      return { noiseOnly: true, blob: null, ext: '.wav' };
+    }
+
+    let trimStart = 0;
+    let trimEnd = Math.min(pcm.length, denoised.length);
+    if (firstSpeechF >= 0 && lastSpeechF >= firstSpeechF) {
+      const padLeadFrames = 20;
+      const padTrailFrames = 24;
+      const fStart = Math.max(0, firstSpeechF - padLeadFrames);
+      const fEnd = Math.min(numFrames - 1, lastSpeechF + padTrailFrames);
+      trimStart = fStart * H;
+      trimEnd = Math.min(denoised.length, Math.min(pcm.length, fEnd * H + N));
+      if (trimEnd - trimStart < 3200) {
+        trimStart = 0;
+        trimEnd = Math.min(pcm.length, denoised.length);
+      }
+    }
+
+    const trimmed = denoised.subarray(trimStart, trimEnd);
+    const outSamples = new Float32Array(trimmed.length);
+    outSamples.set(trimmed);
+
+    // Stage 4: Far-field Adaptive AGC + Soft-Knee Dynamic Leveler + Smooth Limiter
+    const envFrameLen = H;
+    const envCount = Math.max(1, Math.floor(outSamples.length / envFrameLen));
+    const frameRmsArr = new Float32Array(envCount);
+    for (let e = 0; e < envCount; e++) {
+      const s0 = e * envFrameLen;
+      let sumSq = 0;
+      for (let i = 0; i < envFrameLen; i++) {
+        const v = outSamples[s0 + i];
+        sumSq += v * v;
+      }
+      frameRmsArr[e] = Math.sqrt(sumSq / envFrameLen);
+    }
+
+    const sortedRms = Array.from(frameRmsArr).sort((a, b) => a - b);
+    const floorRms = Math.max(1e-5, sortedRms[Math.floor(sortedRms.length * 0.15)] || 1e-5);
+    const speechGateRms = Math.max(1e-4, floorRms * 2.1);
+
+    let spSumSq = 0;
+    let spCnt = 0;
+    for (let e = 0; e < envCount; e++) {
+      if (frameRmsArr[e] >= speechGateRms) {
+        spSumSq += frameRmsArr[e] * frameRmsArr[e];
+        spCnt += 1;
+      }
+    }
+    let speechRms = spCnt > 0 ? Math.sqrt(spSumSq / spCnt) : (sortedRms[Math.floor(sortedRms.length * 0.85)] || 0.01);
+    speechRms = Math.max(1e-5, speechRms);
+
+    const targetRms = 0.126;
+    const rawGain = targetRms / speechRms;
+    const noiseSafeMaxGain = Math.max(1.6, 0.0158 / floorRms);
+    const baseGain = Math.max(0.45, Math.min(rawGain, noiseSafeMaxGain, 50.0));
+
+    let envState = speechRms * baseGain;
+    const attCoeff = Math.exp(-1 / (0.025 * sr));
+    const relCoeff = Math.exp(-1 / (0.180 * sr));
+    const levelFloor = Math.max(0.008, floorRms * baseGain * 2.2);
+    const compThresh = 0.178;
+    const limKnee = 0.68;
+    const limCeil = 0.90;
+    const limRange = limCeil - limKnee;
+
+    for (let i = 0; i < outSamples.length; i++) {
+      const x = outSamples[i] * baseGain;
+      const ax = Math.abs(x);
+      const coeff = ax > envState ? attCoeff : relCoeff;
+      envState = coeff * envState + (1 - coeff) * ax;
+
+      let dynGain = 1.0;
+      if (envState > compThresh) {
+        dynGain = Math.pow(compThresh / envState, 0.58);
+      } else if (envState > levelFloor && envState < 0.085) {
+        dynGain = Math.min(1.88, Math.pow(0.085 / envState, 0.35));
+      }
+
+      let y = x * dynGain;
+      const ay = Math.abs(y);
+      if (ay > limKnee) {
+        const excess = (ay - limKnee) / limRange;
+        y = (y >= 0 ? 1 : -1) * (limKnee + limRange * Math.tanh(excess));
+      }
+      outSamples[i] = y;
+    }
+
+    const fadeLen = Math.min(Math.round(0.008 * sr), outSamples.length >> 2);
+    for (let i = 0; i < fadeLen; i++) {
+      const f = 0.5 * (1 - Math.cos((Math.PI * i) / fadeLen));
+      outSamples[i] *= f;
+      outSamples[outSamples.length - 1 - i] *= f;
+    }
+
+    return {
+      noiseOnly: false,
+      blob: encodeMono16kWavBlob(outSamples, sr),
+      ext: '.wav'
+    };
+  }
+
   function buildSttEndpoint() {
     if (state.provider === 'direct') {
       const base = (state.apiKeys.customUrl || '').trim().replace(/\/+$/, '');
@@ -1805,9 +2346,27 @@
 
       const sttId = state.sttId;
       const sttMeta = STT_MODELS.find((s) => s.id === sttId) || STT_MODELS[0];
-      const ext = getFileExtForAudioMime(mimeType);
+      let uploadBlob = audioBlob;
+      let uploadExt = getFileExtForAudioMime(mimeType);
 
-      const fetchResult = await fetchSttWithRetry(endpoint, audioBlob, ext, sttId, myToken);
+      try {
+        const enhanced = await preprocessSttAudioBlob(audioBlob, elapsedSec);
+        if (myToken !== sttSessionToken) {
+          wasCanceled = true;
+          return;
+        }
+        if (enhanced && enhanced.noiseOnly) {
+          emptyTranscript = true;
+          showToast('No speech recognized');
+          return;
+        }
+        if (enhanced && enhanced.blob && enhanced.blob.size >= 256) {
+          uploadBlob = enhanced.blob;
+          uploadExt = enhanced.ext || '.wav';
+        }
+      } catch (_) {}
+
+      const fetchResult = await fetchSttWithRetry(endpoint, uploadBlob, uploadExt, sttId, myToken);
       if (!fetchResult || fetchResult.canceled || myToken !== sttSessionToken) {
         wasCanceled = true;
         return;

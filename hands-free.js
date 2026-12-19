@@ -23,22 +23,24 @@
   const VAD_CAL_POST_TTS_MS = 180;
   const POST_TTS_RESTART_DELAY_MS = 380;
   const EMPTY_STT_RESTART_DELAY_MS = 260;
-  const VAD_SPEECH_CONFIRM_MS = 140;
+  const VAD_SPEECH_CONFIRM_MS = 120;
   const VAD_RESUME_SPEECH_MS = 90;
   const VAD_SILENCE_BEFORE_COUNTDOWN_MS = 750;
-  const VAD_FLOOR_MIN_DB = -70;
-  const VAD_FLOOR_MAX_DB = -36;
-  const VAD_SPEECH_MIN_DB = -54.0;
-  const VAD_CONTINUE_MIN_DB = -57.0;
-  const VAD_RESUME_MIN_DB = -55.5;
-  const VAD_VOICE_RATIO_MIN = 0.18;
-  const VAD_CONT_RATIO_MIN = 0.12;
-  const VAD_HARMONIC_MIN = 0.44;
-  const VAD_HARMONIC_STRONG = 0.56;
-  const VAD_SFM_MAX = 0.40;
-  const VAD_SFM_STRONG_MAX = 0.32;
-  const VAD_IMPULSE_CREST_DB = 13.0;
+  const VAD_FLOOR_MIN_DB = -78;
+  const VAD_FLOOR_MAX_DB = -22;
+  const VAD_SPEECH_MIN_DB = -66.0;
+  const VAD_CONTINUE_MIN_DB = -68.0;
+  const VAD_RESUME_MIN_DB = -65.5;
+  const VAD_VOICE_RATIO_MIN = 0.16;
+  const VAD_CONT_RATIO_MIN = 0.11;
+  const VAD_HARMONIC_MIN = 0.42;
+  const VAD_HARMONIC_STRONG = 0.54;
+  const VAD_SFM_MAX = 0.44;
+  const VAD_SFM_STRONG_MAX = 0.34;
+  const VAD_IMPULSE_CREST_DB = 13.5;
   const VAD_MIN_VOICED_FOR_COUNTDOWN_MS = 120;
+  const VAD_MIN_STAT_FRAMES = 60; // ~2.4 s sliding Minimum-Statistics window at 40 ms
+  const VAD_DRONE_ABSORB_MS = 960; // absorb steady engine/AC drone even mid-phrase
   const WAVE_BAR_COUNT = 28;
 
   // C^2-continuous runner spinner physics (zero midpoint/wrap hitch)
@@ -120,14 +122,17 @@
   let vadChimeGuardMs = 0;
   let vadWarmupMs = VAD_CHIME_GUARD_MS + VAD_CAL_NORMAL_MS;
   let vadWarmupDbs = [];
-  let vadNoiseFloorDb = -62;
+  let vadNoiseFloorDb = -64;
   let vadFloorSeeded = false;
   let vadPreSpeechPeakDb = -120;
   let vadPreSpeechHighMs = 0;
-  let vadSteadyMeanDb = -58;
+  let vadSteadyMeanDb = -64;
   let vadSteadyAboveMs = 0;
-  let vadDisplayCeilingDb = -36;
-  let vadVisDb = -74;
+  let vadSteadyModMs = 0;
+  let vadPrevSpecDb = null;
+  let vadRecentDbs = [];
+  let vadDisplayCeilingDb = -38;
+  let vadVisDb = -78;
   let vadHasDetectedSpeech = false;
   let vadHasAnyAudioEnergy = false;
   let vadVoiceAccumMs = 0;
@@ -146,11 +151,11 @@
   const vadWaveHistory = new Array(WAVE_BAR_COUNT);
   function resetWaveHistory() {
     for (let i = 0; i < WAVE_BAR_COUNT; i++) {
-      vadWaveHistory[i] = { db: -80, active: false };
+      vadWaveHistory[i] = { db: -84, active: false };
     }
     vadLiveVoiceActive = false;
     vadLiveSnrDb = 0;
-    vadVisDb = -74;
+    vadVisDb = -78;
     vadDisplayCeilingDb = vadNoiseFloorDb + 26;
   }
   resetWaveHistory();
@@ -472,10 +477,10 @@
       }
       #handsFreeOverlay #hfRingCanvas {
         position: absolute;
-        left: -36px;
-        top: -36px;
-        width: calc(100% + 72px);
-        height: calc(100% + 72px);
+        left: -52px;
+        top: -52px;
+        width: calc(100% + 104px);
+        height: calc(100% + 104px);
         pointer-events: none;
         display: block !important;
         z-index: 2 !important;
@@ -634,8 +639,8 @@
         const cx = rRect.left + rRect.width * 0.5;
         const cy = rRect.top + rRect.height * 0.5;
         const solidRadius = Math.max(rRect.width, rRect.height) * 0.5;
-        // Semi-transparent halo extends up to ~23px past solidRadius; 26px covers both contours cleanly
-        const outerHaloRadius = solidRadius + 26;
+        // Soft neon halo extends up to ~28-32px past solidRadius; 32px covers both contours cleanly
+        const outerHaloRadius = solidRadius + 32;
         if (Math.hypot(clientX - cx, clientY - cy) <= outerHaloRadius) {
           return false;
         }
@@ -723,7 +728,7 @@
     const measured = Math.round(Math.min(ringBtnEl.clientWidth || 0, ringBtnEl.clientHeight || 0));
     if (measured < 40) return;
     hudBtnSize = measured;
-    const bleed = 36;
+    const bleed = 52;
     const cssSize = hudBtnSize + bleed * 2;
     // Cap DPR at 2 so 3x iPhones stay locked at native 60/120fps without huge 1128x1128 textures
     const dpr = Math.min(2, window.devicePixelRatio || 1);
@@ -771,13 +776,13 @@
 
   function getActiveCutoffDb() {
     if (phase === 'countdown') {
-      return Math.max(VAD_RESUME_MIN_DB, vadNoiseFloorDb + 6.0);
+      return Math.max(VAD_RESUME_MIN_DB, vadNoiseFloorDb + 5.8);
     }
     if (vadHasDetectedSpeech) {
-      return Math.max(VAD_CONTINUE_MIN_DB, vadNoiseFloorDb + 5.0);
+      return Math.max(VAD_CONTINUE_MIN_DB, vadNoiseFloorDb + 4.8);
     }
     const postTtsExtra = (vadIsPostTts && (Date.now() - vadStartedAt) < vadWarmupMs + 800) ? 2.0 : 0;
-    return Math.max(VAD_SPEECH_MIN_DB, vadNoiseFloorDb + 8.0 + postTtsExtra);
+    return Math.max(VAD_SPEECH_MIN_DB, vadNoiseFloorDb + 7.5 + postTtsExtra);
   }
 
   function drawRoundedRectPath(ctx, x, y, w, h, r) {
@@ -809,6 +814,51 @@
 
   function isSpinnerPhase(p) {
     return p === 'transcribing' || p === 'thinking' || p === 'generating';
+  }
+
+  function drawNeonFullRingGlow(ctx, cx, cy, dynR, coreW, r, g, b, intensity, inReach, outReach) {
+    if (intensity <= 0.004) return;
+    const innerEdge = Math.max(4, dynR - coreW * 0.5);
+    const outerEdge = dynR + coreW * 0.5;
+    const gradInner = Math.max(1, innerEdge - inReach);
+    const gradOuter = outerEdge + outReach;
+    const span = Math.max(1, gradOuter - gradInner);
+
+    const grad = ctx.createRadialGradient(cx, cy, gradInner, cx, cy, gradOuter);
+    const t = (rad) => Math.max(0, Math.min(1, (rad - gradInner) / span));
+    const aPeak = Math.min(0.46, 0.34 * intensity);
+
+    grad.addColorStop(0.0, `rgba(${r}, ${g}, ${b}, 0)`);
+    grad.addColorStop(t(innerEdge - inReach * 0.48), `rgba(${r}, ${g}, ${b}, ${(aPeak * 0.28).toFixed(3)})`);
+    grad.addColorStop(t(innerEdge), `rgba(${r}, ${g}, ${b}, ${aPeak.toFixed(3)})`);
+    grad.addColorStop(t(outerEdge), `rgba(${r}, ${g}, ${b}, ${aPeak.toFixed(3)})`);
+    grad.addColorStop(t(outerEdge + outReach * 0.32), `rgba(${r}, ${g}, ${b}, ${(aPeak * 0.46).toFixed(3)})`);
+    grad.addColorStop(t(outerEdge + outReach * 0.66), `rgba(${r}, ${g}, ${b}, ${(aPeak * 0.14).toFixed(3)})`);
+    grad.addColorStop(1.0, `rgba(${r}, ${g}, ${b}, 0)`);
+
+    ctx.beginPath();
+    ctx.arc(cx, cy, gradOuter, 0, Math.PI * 2);
+    ctx.arc(cx, cy, gradInner, 0, Math.PI * 2, true);
+    ctx.fillStyle = grad;
+    ctx.fill('evenodd');
+  }
+
+  function drawNeonArcGlow(ctx, cx, cy, radius, startA, endA, coreW, r, g, b, intensity, cap) {
+    if (intensity <= 0.004) return;
+    const layers = [
+      { extra: 34, alpha: 0.05 },
+      { extra: 22, alpha: 0.09 },
+      { extra: 12, alpha: 0.14 },
+      { extra: 5, alpha: 0.20 }
+    ];
+    for (let i = 0; i < layers.length; i++) {
+      ctx.beginPath();
+      ctx.arc(cx, cy, radius, startA, endA, false);
+      ctx.strokeStyle = `rgba(${r}, ${g}, ${b}, ${(intensity * layers[i].alpha).toFixed(3)})`;
+      ctx.lineWidth = coreW + layers[i].extra;
+      ctx.lineCap = cap;
+      ctx.stroke();
+    }
   }
 
   // Hot 60/120fps render frame: strictly ZERO DOM style mutations and ZERO layout reads!
@@ -971,22 +1021,30 @@
       const breath = phase === 'listening' ? (0.5 + 0.5 * Math.sin(tSec * 3.0)) : 0.32;
       const vp = ringAnim.userPulse;
       const dynR = R + vp * 2.2;
+      const coreW = ringThickness + vp * 2.4;
 
-      ctx.beginPath();
-      if (isFull) ctx.arc(cx, cy, dynR, 0, Math.PI * 2);
-      else ctx.arc(cx, cy, R, startA, endA, false);
-      ctx.strokeStyle = `rgba(255, 255, 255, ${(wa * (0.16 + breath * 0.08 + vp * 0.18)).toFixed(3)})`;
-      ctx.lineWidth = ringThickness + 12 + vp * 18;
-      ctx.lineCap = isFull ? 'butt' : 'round';
-      ctx.stroke();
+      if (isFull) {
+        const glowIntensity = wa * (0.72 + breath * 0.24 + vp * 0.52);
+        const inReach = Math.min(innerR * 0.42, 16 + vp * 8);
+        const outReach = Math.min(40, 26 + breath * 4 + vp * 12);
+        drawNeonFullRingGlow(ctx, cx, cy, dynR, coreW, 255, 255, 255, glowIntensity, inReach, outReach);
 
-      ctx.beginPath();
-      if (isFull) ctx.arc(cx, cy, dynR, 0, Math.PI * 2);
-      else ctx.arc(cx, cy, R, startA, endA, false);
-      ctx.strokeStyle = `rgba(255, 255, 255, ${wa.toFixed(3)})`;
-      ctx.lineWidth = ringThickness + vp * 2.4;
-      ctx.lineCap = isFull ? 'butt' : 'round';
-      ctx.stroke();
+        ctx.beginPath();
+        ctx.arc(cx, cy, dynR, 0, Math.PI * 2);
+        ctx.strokeStyle = `rgba(255, 255, 255, ${wa.toFixed(3)})`;
+        ctx.lineWidth = coreW;
+        ctx.lineCap = 'butt';
+        ctx.stroke();
+      } else {
+        drawNeonArcGlow(ctx, cx, cy, R, startA, endA, ringThickness, 255, 255, 255, wa * (0.66 + breath * 0.16), 'round');
+
+        ctx.beginPath();
+        ctx.arc(cx, cy, R, startA, endA, false);
+        ctx.strokeStyle = `rgba(255, 255, 255, ${wa.toFixed(3)})`;
+        ctx.lineWidth = ringThickness;
+        ctx.lineCap = 'round';
+        ctx.stroke();
+      }
     }
 
     // Layer C: C^2-smooth liquid runner arc (transcribing / thinking / generating)
@@ -1020,21 +1078,31 @@
     if (ringAnim.aiAlpha > 0.005) {
       const aa = easeInOutCubic(ringAnim.aiAlpha);
       const { r, g, b } = activeAiPalette;
-      const idleBreath = 0.06 * (0.5 + 0.5 * Math.sin(tSec * 2.8));
+      const idleBreath = 0.07 * (0.5 + 0.5 * Math.sin(tSec * 2.8));
       const ap = Math.min(1, ringAnim.aiPulse + idleBreath);
       const dynR = R + ap * 2.8;
+      const coreW = ringThickness + ap * 3.2;
+      const glowIntensity = aa * (0.80 + ap * 0.62);
+      const inReach = Math.min(innerR * 0.44, 18 + ap * 9);
+      const outReach = Math.min(42, 28 + ap * 14);
 
-      ctx.beginPath();
-      ctx.arc(cx, cy, dynR, 0, Math.PI * 2);
-      ctx.strokeStyle = `rgba(${r}, ${g}, ${b}, ${(aa * (0.16 + ap * 0.28)).toFixed(3)})`;
-      ctx.lineWidth = ringThickness + 12 + ap * 27;
-      ctx.lineCap = 'butt';
-      ctx.stroke();
+      drawNeonFullRingGlow(ctx, cx, cy, dynR, coreW, r, g, b, glowIntensity, inReach, outReach);
 
       ctx.beginPath();
       ctx.arc(cx, cy, dynR, 0, Math.PI * 2);
       ctx.strokeStyle = `rgba(${r}, ${g}, ${b}, ${aa.toFixed(3)})`;
-      ctx.lineWidth = ringThickness + ap * 3.2;
+      ctx.lineWidth = coreW;
+      ctx.lineCap = 'butt';
+      ctx.stroke();
+
+      // Delicate luminous tube core (keeps persona tint rich while lifting flat fill)
+      const br = Math.min(255, Math.round(r + (255 - r) * 0.42));
+      const bg = Math.min(255, Math.round(g + (255 - g) * 0.42));
+      const bb = Math.min(255, Math.round(b + (255 - b) * 0.42));
+      ctx.beginPath();
+      ctx.arc(cx, cy, dynR, 0, Math.PI * 2);
+      ctx.strokeStyle = `rgba(${br}, ${bg}, ${bb}, ${(aa * (0.28 + ap * 0.24)).toFixed(3)})`;
+      ctx.lineWidth = Math.max(6, coreW * 0.36);
       ctx.lineCap = 'butt';
       ctx.stroke();
     }
@@ -1093,19 +1161,33 @@
     }
 
     // phase === 'listening' || phase === 'countdown'
-    const statusY = phase === 'countdown' ? (cy - innerR * 0.34) : (cy - innerR * 0.22);
-    drawFittedCenterText(ctx, 'Listening', cx, statusY, maxTextW, 19, '500', 'rgba(248, 250, 255, 0.96)');
+    const statusSize = Math.min(19, Math.max(14.5, innerR * 0.185));
+    const statusY = cy - Math.max(22, innerR * 0.35);
+    const subY = cy - Math.max(8, innerR * 0.14);
+    drawFittedCenterText(ctx, 'Listening', cx, statusY, maxTextW, statusSize, '500', 'rgba(248, 250, 255, 0.96)');
 
     if (phase === 'countdown' && remCountdownSec > 0.05) {
       drawFittedCenterText(
         ctx,
         `${remCountdownSec.toFixed(1)}s`,
         cx,
-        cy - innerR * 0.13,
+        subY,
         maxTextW,
         14.5,
         '600',
         'rgba(125, 255, 207, 0.94)'
+      );
+    } else if (phase === 'listening') {
+      const hintSize = Math.min(13, Math.max(10.5, innerR * 0.122));
+      drawFittedCenterText(
+        ctx,
+        'Tap to pause',
+        cx,
+        subY,
+        maxTextW,
+        hintSize,
+        '500',
+        'rgba(196, 204, 224, 0.58)'
       );
     }
 
@@ -1115,7 +1197,7 @@
     const plotY = cy + Math.round(innerR * 0.06);
     const plotBottom = plotY + plotH;
 
-    const dispMinDb = Math.max(-75, vadNoiseFloorDb - 3);
+    const dispMinDb = Math.max(-82, vadNoiseFloorDb - 3);
     const baseCeilDb = Math.min(-6, vadNoiseFloorDb + 26);
     vadDisplayCeilingDb = Math.max(baseCeilDb, vadDisplayCeilingDb - dt * 6.0);
     const dispMaxDb = Math.max(dispMinDb + 24, vadDisplayCeilingDb);
@@ -1374,6 +1456,9 @@
     vadDecBuf = null;
     vadDecCumSq = null;
     vadVoicedHarmonicMs = 0;
+    vadSteadyModMs = 0;
+    vadPrevSpecDb = null;
+    vadRecentDbs = [];
     resetWaveHistory();
   }
 
@@ -1508,22 +1593,39 @@
     return { rms, peak: peakVoice, hpPeak: peakHp, voiceRatio, crestDb, harmonicity };
   }
 
-  function computeSpectralFlatness(analyser, freqBuf, sampleRate, fftSize) {
+  function computeSpectralFeatures(analyser, freqBuf, sampleRate, fftSize) {
     if (!analyser || !freqBuf || typeof analyser.getFloatFrequencyData !== 'function') {
-      return 0.35;
+      return { sfm: 0.35, midFlux: 0, lowRumbleDominant: false };
     }
     analyser.getFloatFrequencyData(freqBuf);
     const binCount = freqBuf.length;
-    if (binCount < 16) return 0.35;
+    if (binCount < 16) return { sfm: 0.35, midFlux: 0, lowRumbleDominant: false };
     const sr = Math.max(8000, Number(sampleRate) || 48000);
     const df = sr / Math.max(256, Number(fftSize) || 1024);
-    const b0 = Math.max(1, Math.floor(250 / df));
-    const b1 = Math.min(binCount - 1, Math.ceil(3200 / df));
-    if (b1 <= b0) return 0.35;
+    const bLow0 = Math.max(1, Math.floor(80 / df));
+    const bLow1 = Math.min(binCount - 1, Math.ceil(300 / df));
+    const b0 = Math.max(1, Math.floor(320 / df));
+    const b1 = Math.min(binCount - 1, Math.ceil(3400 / df));
+    if (b1 <= b0) return { sfm: 0.35, midFlux: 0, lowRumbleDominant: false };
+
+    if (!vadPrevSpecDb || vadPrevSpecDb.length !== binCount) {
+      vadPrevSpecDb = new Float32Array(binCount);
+      for (let i = 0; i < binCount; i++) {
+        const v = freqBuf[i];
+        vadPrevSpecDb[i] = Number.isFinite(v) ? Math.max(-120, Math.min(0, v)) : -120;
+      }
+    }
+
+    let lowPow = 0;
+    for (let i = bLow0; i <= bLow1; i++) {
+      const dbVal = Number.isFinite(freqBuf[i]) ? Math.max(-120, Math.min(0, freqBuf[i])) : -120;
+      lowPow += Math.pow(10, dbVal * 0.1);
+    }
 
     let sumDb = 0;
     let sumPow = 0;
     let maxDb = -120;
+    let fluxSum = 0;
     const n = b1 - b0 + 1;
     for (let i = b0; i <= b1; i++) {
       let dbVal = freqBuf[i];
@@ -1532,12 +1634,19 @@
       if (dbVal > maxDb) maxDb = dbVal;
       sumDb += dbVal;
       sumPow += Math.pow(10, dbVal * 0.1);
+      const diff = dbVal - vadPrevSpecDb[i];
+      if (diff > 1.8) fluxSum += diff;
+      vadPrevSpecDb[i] = vadPrevSpecDb[i] * 0.45 + dbVal * 0.55;
     }
-    if (maxDb <= -119 || sumPow <= 1e-18) return 0.35;
+    if (maxDb <= -119 || sumPow <= 1e-18) {
+      return { sfm: 0.35, midFlux: 0, lowRumbleDominant: false };
+    }
     const meanDb = sumDb / n;
     const meanPow = sumPow / n;
-    const sfm = Math.pow(10, meanDb * 0.1) / Math.max(meanPow, 1e-18);
-    return Math.max(0, Math.min(1, sfm));
+    const sfm = Math.max(0, Math.min(1, Math.pow(10, meanDb * 0.1) / Math.max(meanPow, 1e-18)));
+    const midFlux = fluxSum / n;
+    const lowRumbleDominant = lowPow > sumPow * 12.0 && midFlux < 1.2;
+    return { sfm, midFlux, lowRumbleDominant };
   }
 
   function makeButterworthHpCoeffs(cutoffHz, sampleRate) {
@@ -1575,7 +1684,7 @@
 
   function makeVoiceBandCoeffs(sampleRate) {
     return {
-      hp: makeButterworthHpCoeffs(150, sampleRate),
+      hp: makeButterworthHpCoeffs(180, sampleRate),
       lp: makeButterworthLpCoeffs(3400, sampleRate)
     };
   }
@@ -1637,14 +1746,17 @@
     vadChimeGuardMs = chimeGuard;
     vadWarmupMs = chimeGuard + (postTts ? VAD_CAL_POST_TTS_MS : VAD_CAL_NORMAL_MS);
     vadWarmupDbs = [];
-    vadNoiseFloorDb = -62;
+    vadNoiseFloorDb = -64;
     vadFloorSeeded = false;
     vadPreSpeechPeakDb = -120;
     vadPreSpeechHighMs = 0;
-    vadSteadyMeanDb = -62;
+    vadSteadyMeanDb = -64;
     vadSteadyAboveMs = 0;
-    vadDisplayCeilingDb = -36;
-    vadVisDb = -74;
+    vadSteadyModMs = 0;
+    vadPrevSpecDb = null;
+    vadRecentDbs = [];
+    vadDisplayCeilingDb = -38;
+    vadVisDb = -78;
     vadHasDetectedSpeech = false;
     vadHasAnyAudioEnergy = false;
     vadVoiceAccumMs = 0;
@@ -1737,14 +1849,16 @@
         vadDisplayCeilingDb = Math.min(-4, db + 3);
       }
 
-      // Phase 2: Short clean room noise calibration after chime decay
+      // Phase 2: Short room / car cabin noise floor calibration after chime decay
       if (sinceStart < vadWarmupMs) {
-        if (db > -74) {
+        if (db > -82) {
           vadWarmupDbs.push(db);
+          vadRecentDbs.push(db);
+          if (vadRecentDbs.length > VAD_MIN_STAT_FRAMES) vadRecentDbs.shift();
           if (vadWarmupDbs.length >= 2) {
             const sorted = vadWarmupDbs.slice().sort((a, b) => a - b);
             const p25 = sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * 0.25))];
-            vadNoiseFloorDb = Math.max(VAD_FLOOR_MIN_DB, Math.min(-40, p25));
+            vadNoiseFloorDb = Math.max(VAD_FLOOR_MIN_DB, Math.min(VAD_FLOOR_MAX_DB, p25));
           }
         }
         pushWaveSample(vadVisDb, false);
@@ -1754,76 +1868,112 @@
       if (!vadFloorSeeded) {
         if (vadWarmupDbs.length > 0) {
           const sorted = vadWarmupDbs.slice().sort((a, b) => a - b);
-          // 25th percentile of post-chime valid frames (> -74 dB): locks onto quiet room floor even if user begins speaking early
           const p25 = sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * 0.25))];
-          vadNoiseFloorDb = Math.max(VAD_FLOOR_MIN_DB, Math.min(-40, p25));
+          vadNoiseFloorDb = Math.max(VAD_FLOOR_MIN_DB, Math.min(VAD_FLOOR_MAX_DB, p25));
         } else {
-          vadNoiseFloorDb = Math.max(VAD_FLOOR_MIN_DB, Math.min(-40, db));
+          vadNoiseFloorDb = Math.max(VAD_FLOOR_MIN_DB, Math.min(VAD_FLOOR_MAX_DB, db));
         }
         vadSteadyMeanDb = vadNoiseFloorDb;
         vadDisplayCeilingDb = Math.max(vadDisplayCeilingDb, vadNoiseFloorDb + 26);
         vadFloorSeeded = true;
-      } else if (db > -74 && db < vadNoiseFloorDb) {
-        // Very gentle downward floor follower so brief quiet lulls never drag thresholds down during countdown
+      } else if (db > -82 && db < vadNoiseFloorDb) {
+        // Gentle downward floor follower tracks quieter rooms cleanly
         vadNoiseFloorDb = Math.max(VAD_FLOOR_MIN_DB, vadNoiseFloorDb * 0.96 + db * 0.04);
+      }
+
+      // Sliding Minimum-Statistics tracker: tracks rising engine/AC noise via inter-syllable dips even mid-phrase
+      if (phase === 'listening' && db > -82) {
+        vadRecentDbs.push(db);
+        if (vadRecentDbs.length > VAD_MIN_STAT_FRAMES) vadRecentDbs.shift();
+        if (vadRecentDbs.length >= 16) {
+          const sortedRecent = vadRecentDbs.slice().sort((a, b) => a - b);
+          const msFloor = Math.max(
+            VAD_FLOOR_MIN_DB,
+            Math.min(VAD_FLOOR_MAX_DB, sortedRecent[Math.floor(sortedRecent.length * 0.15)])
+          );
+          if (msFloor > vadNoiseFloorDb + 1.5) {
+            vadNoiseFloorDb = Math.min(VAD_FLOOR_MAX_DB, vadNoiseFloorDb * 0.93 + msFloor * 0.07);
+          } else if (msFloor < vadNoiseFloorDb - 1.0) {
+            vadNoiseFloorDb = Math.max(VAD_FLOOR_MIN_DB, vadNoiseFloorDb * 0.95 + msFloor * 0.05);
+          }
+        }
       }
 
       const snrDb = db - vadNoiseFloorDb;
       vadLiveSnrDb = snrDb;
 
-      // Soft HF-hiss rejector: cloth rustle & airy sighs sit at voiceRatio ~0.01-0.06; real speech sits at 0.45-0.97
+      // Always update spectral features so mid-band formant flux & engine rumble ratio stay fresh
+      const specFeat = computeSpectralFeatures(vadAnalyser, vadFreqFloatBuf, vadSampleRate, vadAnalyser.fftSize);
+      const hasSpeechFlux = specFeat.midFlux >= 1.35 && !specFeat.lowRumbleDominant;
+
+      // Soft HF-hiss rejector: cloth rustle & airy sighs sit at voiceRatio ~0.01-0.06; real speech sits at 0.40-0.97
       const isVoicedSpectral = voiceRatio >= VAD_VOICE_RATIO_MIN;
       const isContSpectral = voiceRatio >= VAD_CONT_RATIO_MIN;
 
       const cutoffDb = getActiveCutoffDb();
-      const isSpeechStartFrame = db >= cutoffDb && isVoicedSpectral;
-      const isContinueFrame = db >= cutoffDb && isContSpectral;
-      const isResumeFrame = db >= cutoffDb && isVoicedSpectral;
+      const isSpeechStartFrame = db >= cutoffDb && isVoicedSpectral && !specFeat.lowRumbleDominant;
+      const isContinueFrame = db >= cutoffDb && isContSpectral && !specFeat.lowRumbleDominant;
+      const isResumeFrame = db >= cutoffDb && isVoicedSpectral && !specFeat.lowRumbleDominant;
 
-      // Amplitude-independent voicing gate: separates periodic speech vowels from aperiodic coughs/knocks
-      const spectralFlatness = (db >= cutoffDb - 4 && isContSpectral)
-        ? computeSpectralFlatness(vadAnalyser, vadFreqFloatBuf, vadSampleRate, vadAnalyser.fftSize)
-        : 1.0;
+      // Amplitude-independent voicing + formant-flux gate: separates speech from engine rev, AC fan & coughs
+      const spectralFlatness = (db >= cutoffDb - 4 && isContSpectral) ? specFeat.sfm : 1.0;
       const isStrongHarmonic =
         harmonicity >= VAD_HARMONIC_STRONG &&
-        spectralFlatness <= VAD_SFM_STRONG_MAX;
+        spectralFlatness <= VAD_SFM_STRONG_MAX &&
+        !specFeat.lowRumbleDominant;
       const isVoicedHarmonic =
-        (harmonicity >= VAD_HARMONIC_MIN && spectralFlatness <= VAD_SFM_MAX) ||
-        (harmonicity >= 0.60 && spectralFlatness <= 0.48);
+        !specFeat.lowRumbleDominant && (
+          (harmonicity >= VAD_HARMONIC_MIN && spectralFlatness <= VAD_SFM_MAX) ||
+          (harmonicity >= 0.58 && spectralFlatness <= 0.50) ||
+          (hasSpeechFlux && snrDb >= 6.5 && spectralFlatness <= 0.56)
+        );
       const isImpulseBurst = crestDb >= VAD_IMPULSE_CREST_DB && !isStrongHarmonic;
       const isCleanVoicedFrame = isVoicedHarmonic && !isImpulseBurst;
 
+      // Track flat unmodulated engine/heater drone (human speech modulates constantly in level and spectrum)
+      if (phase === 'listening' && db > vadNoiseFloorDb + 2.5 && !hasSpeechFlux && Math.abs(db - vadSteadyMeanDb) < 2.6) {
+        vadSteadyModMs += VAD_POLL_MS;
+      } else {
+        vadSteadyModMs = Math.max(0, vadSteadyModMs - VAD_POLL_MS * 1.5);
+      }
+      const isSteadyDrone = vadSteadyModMs >= VAD_DRONE_ABSORB_MS;
+
       const frameCrossedCutoff = phase === 'countdown'
         ? (isResumeFrame && isCleanVoicedFrame)
-        : (vadHasDetectedSpeech ? isContinueFrame : (isSpeechStartFrame && isCleanVoicedFrame));
+        : (vadHasDetectedSpeech ? (isContinueFrame && !isSteadyDrone) : (isSpeechStartFrame && isCleanVoicedFrame));
       vadLiveVoiceActive = frameCrossedCutoff;
       pushWaveSample(vadVisDb, frameCrossedCutoff);
 
-      // Adapt noise floor slowly upward ONLY during quiet non-speech listening (NEVER during countdown so user speech cannot lock itself out)
-      if (phase === 'listening' && !isContinueFrame && db > vadNoiseFloorDb && db < vadNoiseFloorDb + 6.0) {
-        vadNoiseFloorDb = Math.min(VAD_FLOOR_MAX_DB, vadNoiseFloorDb * 0.985 + db * 0.015);
-      }
-
-      // Anti-trap: if steady low-variance ambient noise (fan / late CoreAudio ramp) sits above floor before speech, adapt upward
-      if (phase === 'listening' && !vadHasDetectedSpeech && db > vadNoiseFloorDb && Math.abs(db - vadSteadyMeanDb) < 2.2) {
-        vadSteadyAboveMs += VAD_POLL_MS;
-        if (vadSteadyAboveMs >= 900) {
-          vadNoiseFloorDb = Math.min(VAD_FLOOR_MAX_DB, vadNoiseFloorDb * 0.90 + db * 0.10);
+      // Adapt noise floor upward on quiet non-speech listening, steady fan hum, or sustained mid-phrase drone
+      if (phase === 'listening') {
+        if (!isContinueFrame && db > vadNoiseFloorDb && db < vadNoiseFloorDb + 6.5) {
+          vadNoiseFloorDb = Math.min(VAD_FLOOR_MAX_DB, vadNoiseFloorDb * 0.985 + db * 0.015);
+        }
+        if (!vadHasDetectedSpeech && db > vadNoiseFloorDb && Math.abs(db - vadSteadyMeanDb) < 2.5 && !hasSpeechFlux) {
+          vadSteadyAboveMs += VAD_POLL_MS;
+          if (vadSteadyAboveMs >= 640) {
+            vadNoiseFloorDb = Math.min(VAD_FLOOR_MAX_DB, vadNoiseFloorDb * 0.88 + db * 0.12);
+          }
+        } else {
+          vadSteadyAboveMs = 0;
+        }
+        if (vadHasDetectedSpeech && isSteadyDrone) {
+          vadNoiseFloorDb = Math.min(VAD_FLOOR_MAX_DB, vadNoiseFloorDb * 0.85 + db * 0.15);
         }
       } else {
         vadSteadyAboveMs = 0;
       }
       vadSteadyMeanDb = vadSteadyMeanDb * 0.8 + db * 0.2;
 
-      if (isContinueFrame) {
+      if (isContinueFrame && !isSteadyDrone) {
         vadAnyEnergyAccumMs += VAD_POLL_MS;
         if (vadAnyEnergyAccumMs >= 80) vadHasAnyAudioEnergy = true;
       } else {
         vadAnyEnergyAccumMs = Math.max(0, vadAnyEnergyAccumMs - VAD_POLL_MS * 0.5);
       }
 
-      // Only boost confirmation speed for genuine harmonic speech, never for impulsive cough/knock bursts
-      const strongBoost = (snrDb >= 13.0 && isStrongHarmonic && !isImpulseBurst) ? 1.35 : 1.0;
+      // Only boost confirmation speed for genuine harmonic/modulated speech, never for impulsive cough/knock bursts
+      const strongBoost = (snrDb >= 12.0 && (isStrongHarmonic || hasSpeechFlux) && !isImpulseBurst) ? 1.35 : 1.0;
 
       if (phase === 'listening') {
         if (!vadHasDetectedSpeech) {
@@ -1840,10 +1990,10 @@
             !isContinueFrame &&
             vadPreSpeechHighMs >= 120 &&
             vadPreSpeechPeakDb >= VAD_SPEECH_MIN_DB &&
-            (vadPreSpeechPeakDb - vadNoiseFloorDb) >= 9.5;
+            (vadPreSpeechPeakDb - vadNoiseFloorDb) >= 9.0;
 
           if (isSpeechStartFrame) {
-            const frameWeight = isCleanVoicedFrame ? strongBoost : (isImpulseBurst ? 0.20 : 0.35);
+            const frameWeight = isCleanVoicedFrame ? strongBoost : (isImpulseBurst ? 0.15 : 0.35);
             vadVoiceAccumMs += VAD_POLL_MS * frameWeight;
             if (isCleanVoicedFrame) {
               vadVoicedHarmonicMs += isStrongHarmonic ? VAD_POLL_MS : Math.round(VAD_POLL_MS * 0.8);
@@ -1863,7 +2013,7 @@
             vadVoicedHarmonicMs = Math.max(0, vadVoicedHarmonicMs - VAD_POLL_MS * 0.45);
           }
         } else {
-          if (isContinueFrame) {
+          if (isContinueFrame && !isSteadyDrone) {
             vadSilenceAccumMs = 0;
             if (isCleanVoicedFrame) {
               vadVoicedHarmonicMs = Math.min(2000, vadVoicedHarmonicMs + (isStrongHarmonic ? VAD_POLL_MS : Math.round(VAD_POLL_MS * 0.8)));
@@ -1875,7 +2025,7 @@
               if (vadVoicedHarmonicMs >= VAD_MIN_VOICED_FOR_COUNTDOWN_MS) {
                 startAutoSendCountdown();
               } else {
-                // Reject aperiodic cough / impulse burst without leaving Listening
+                // Reject aperiodic cough / impulse / engine burst without leaving Listening
                 vadHasDetectedSpeech = false;
                 vadVoiceAccumMs = 0;
                 vadVoicedHarmonicMs = 0;
@@ -1887,19 +2037,19 @@
           }
         }
       } else if (phase === 'countdown') {
-        if (isResumeFrame) {
-          const resumeWeight = isCleanVoicedFrame ? strongBoost : (isImpulseBurst ? 0.15 : 0.25);
-          vadResumeAccumMs += VAD_POLL_MS * resumeWeight;
+        if (isResumeFrame && isCleanVoicedFrame) {
+          vadResumeAccumMs += VAD_POLL_MS * strongBoost;
           if (vadResumeAccumMs >= VAD_RESUME_SPEECH_MS) {
             vadHasDetectedSpeech = true;
             vadVoicedHarmonicMs = Math.max(vadVoicedHarmonicMs, VAD_MIN_VOICED_FOR_COUNTDOWN_MS);
             vadSilenceAccumMs = 0;
             vadResumeAccumMs = 0;
+            vadSteadyModMs = 0;
             stopCountdownVisuals();
             setPhase('listening');
           }
         } else {
-          // Gentle decay bridges brief consonant dips inside a word while still rejecting isolated micro-rustles
+          // Gentle decay bridges brief consonant dips inside a word while rejecting isolated micro-rustles & engine rev
           vadResumeAccumMs = Math.max(0, vadResumeAccumMs - VAD_POLL_MS * 0.40);
         }
       }
