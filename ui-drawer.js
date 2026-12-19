@@ -86,6 +86,8 @@
   const csMenuBgBtn = document.getElementById('csMenuBgBtn');
   const csMenuBgSwatch = document.getElementById('csMenuBgSwatch');
   const csMenuBgLabel = document.getElementById('csMenuBgLabel');
+  const csChatGradientToggle = document.getElementById('csChatGradientToggle');
+  const csChatGradientVal = document.getElementById('csChatGradientVal');
   const csResetBtn = document.getElementById('csResetBtn');
 
   let keyReloadTimer = null;
@@ -1662,6 +1664,19 @@
       else csMenuBgBtn.removeAttribute('aria-disabled');
     }
 
+    if (csChatGradientToggle) {
+      const gradOn = scheme.chatGradient !== false;
+      csChatGradientToggle.setAttribute('aria-checked', String(gradOn));
+      const gradPill = csChatGradientToggle.querySelector('.audio-toggle-btn');
+      if (gradPill) gradPill.classList.toggle('is-on', gradOn);
+      csChatGradientToggle.disabled = !interactive;
+      if (!interactive) csChatGradientToggle.setAttribute('aria-disabled', 'true');
+      else csChatGradientToggle.removeAttribute('aria-disabled');
+    }
+    if (csChatGradientVal) {
+      csChatGradientVal.textContent = scheme.chatGradient !== false ? 'On' : 'Off';
+    }
+
     if (csResetBtn) {
       csResetBtn.disabled = !interactive;
       if (!interactive) csResetBtn.setAttribute('aria-disabled', 'true');
@@ -2150,7 +2165,7 @@
       persistSettings(Boolean(immediate));
     };
     const isResetLocked = attachDrawerDoubleTapReset(sliderEl, headEl, () => {
-      applyAxis(0, true);
+      applyAxis(COLOR_SCHEME_DEFAULTS[axisKey], true);
     });
     sliderEl.addEventListener('input', () => {
       if (state.micState !== 'idle' || isResetLocked()) return;
@@ -2198,6 +2213,18 @@
       e.preventDefault();
       e.stopPropagation();
       openColorSchemeBgPicker('menu');
+    });
+  }
+
+  if (csChatGradientToggle) {
+    csChatGradientToggle.addEventListener('click', () => {
+      if (state.micState !== 'idle' || csChatGradientToggle.disabled) return;
+      const next = normalizeColorScheme(state.colorScheme);
+      if (!next.override) return;
+      next.chatGradient = !next.chatGradient;
+      applyColorScheme(next);
+      syncColorSchemeUI();
+      persistSettings(true);
     });
   }
 

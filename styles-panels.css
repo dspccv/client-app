@@ -7238,19 +7238,32 @@ html.cs-override .ios-wheel-stage::after {
 
 /* Selection plaques in Chat History & Media Manager */
 html.cs-override .chat-item:not(.has-color)::before {
-  background-color: rgba(var(--cs-sel-rgb), 0.095);
+  background-color: var(--cs-g5);
 }
 
 html.cs-override .chat-item.selected:not(.is-hidden):not(.is-drop-into)::after {
   background: linear-gradient(
     135deg,
-    rgba(var(--cs-sel-rgb), 0.14) 0%,
-    rgba(var(--cs-sel-rgb), 0.05) 32%,
-    rgba(var(--cs-sel-rgb), 0.025) 68%,
-    rgba(var(--cs-sel-rgb), 0.09) 100%
+    rgba(var(--cs-hi-rgb), 0.22) 0%,
+    rgba(var(--cs-hi-rgb), 0.08) 32%,
+    rgba(var(--cs-hi-rgb), 0.04) 68%,
+    rgba(var(--cs-hi-rgb), 0.14) 100%
   );
 }
 
 html.cs-override .media-mgr-card::before {
-  background-color: rgba(var(--cs-sel-rgb), 0.095);
+  background-color: var(--cs-g5);
+}
+
+/* Thin slider track lines tinted with grey ladder (--cs-g7); thumbs untouched */
+html.cs-override #audioPanel.slide-panel .audio-slider-card input[type="range"].mono-range::-webkit-slider-runnable-track,
+html.cs-override #personaPanel.slide-panel .audio-slider-card input[type="range"].mono-range::-webkit-slider-runnable-track,
+html.cs-override #drawer .audio-slider-card input[type="range"].mono-range::-webkit-slider-runnable-track {
+  background: var(--cs-g7);
+}
+
+html.cs-override #audioPanel.slide-panel .audio-slider-card input[type="range"].mono-range::-moz-range-track,
+html.cs-override #personaPanel.slide-panel .audio-slider-card input[type="range"].mono-range::-moz-range-track,
+html.cs-override #drawer .audio-slider-card input[type="range"].mono-range::-moz-range-track {
+  background: var(--cs-g7);
 }

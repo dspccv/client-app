@@ -1219,15 +1219,17 @@
   const COLOR_SCHEME_STORAGE_KEY = 'OpenRouterPWA_ColorScheme_v1';
   const COLOR_SCHEME_DEFAULTS = Object.freeze({
     override: false,
-    warmth: 0,
-    tint: 0,
+    warmth: -42,
+    tint: 18,
     chatBg: '#000000',
-    menuBg: '#0C0C10'
+    menuBg: '#0C0C10',
+    chatGradient: true
   });
 
-  function clampColorSchemeAxis(raw) {
+  function clampColorSchemeAxis(raw, fallback = 0) {
+    if (raw === undefined || raw === null || raw === '') return fallback;
     const n = Number(raw);
-    if (!Number.isFinite(n)) return 0;
+    if (!Number.isFinite(n)) return fallback;
     return Math.max(-100, Math.min(100, Math.round(n)));
   }
 
@@ -1235,10 +1237,11 @@
     const src = raw && typeof raw === 'object' ? raw : {};
     return {
       override: Boolean(src.override),
-      warmth: clampColorSchemeAxis(src.warmth),
-      tint: clampColorSchemeAxis(src.tint),
+      warmth: clampColorSchemeAxis(src.warmth, COLOR_SCHEME_DEFAULTS.warmth),
+      tint: clampColorSchemeAxis(src.tint, COLOR_SCHEME_DEFAULTS.tint),
       chatBg: normalizeHexColor(src.chatBg) || COLOR_SCHEME_DEFAULTS.chatBg,
-      menuBg: normalizeHexColor(src.menuBg) || COLOR_SCHEME_DEFAULTS.menuBg
+      menuBg: normalizeHexColor(src.menuBg) || COLOR_SCHEME_DEFAULTS.menuBg,
+      chatGradient: src.chatGradient !== undefined ? Boolean(src.chatGradient) : COLOR_SCHEME_DEFAULTS.chatGradient
     };
   }
 
@@ -1314,7 +1317,7 @@
     const gHex = gTuples.map((t) => rgbTupleToHex(t[0], t[1], t[2]));
     const gRgbStr = gTuples.map((t) => `${t[0]}, ${t[1]}, ${t[2]}`);
     const hiTuple = computeTintedGreyTuple(158, s.warmth, s.tint);
-    const selTuple = computeTintedGreyTuple(228, Math.round(s.warmth * 0.55), Math.round(s.tint * 0.55));
+    const selTuple = computeTintedGreyTuple(228, s.warmth, s.tint);
     const dockBase = computeTintedGreyTuple(30, s.warmth, s.tint);
 
     const dockCurve = [
@@ -1336,7 +1339,7 @@
       '--cs-menu-bg-rgb': `${menuRgb[0]}, ${menuRgb[1]}, ${menuRgb[2]}`,
       '--cs-hi-rgb': `${hiTuple[0]}, ${hiTuple[1]}, ${hiTuple[2]}`,
       '--cs-sel-rgb': `${selTuple[0]}, ${selTuple[1]}, ${selTuple[2]}`,
-      '--cs-dock-grad': `linear-gradient(to top, ${dockStops.join(', ')})`,
+      '--cs-dock-grad': s.chatGradient ? `linear-gradient(to top, ${dockStops.join(', ')})` : s.chatBg,
 
       '--bg': s.chatBg,
       '--menu-bg': gHex[4],
@@ -2790,10 +2793,11 @@
 
     colorScheme: {
       override: false,
-      warmth: 0,
-      tint: 0,
+      warmth: -42,
+      tint: 18,
       chatBg: '#000000',
-      menuBg: '#0C0C10'
+      menuBg: '#0C0C10',
+      chatGradient: true
     },
     colorSchemeAccordionOpen: false,
 

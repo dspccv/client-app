@@ -876,10 +876,26 @@
     html.cs-override .oled-spinner-panel {
       background-color: var(--cs-g3);
     }
+    html.cs-override .os-row-avatar,
+    html.cs-override .os-row-link-btn {
+      background-color: var(--cs-g4);
+    }
     html.cs-override .oled-spinner-left-btn,
     html.cs-override .os-sheet-close-btn,
     html.cs-override .os-row.is-selected {
       background-color: var(--cs-g5);
+    }
+    html.cs-override .os-row.is-selected::after {
+      background: linear-gradient(
+        135deg,
+        rgba(var(--cs-hi-rgb), 0.22) 0%,
+        rgba(var(--cs-hi-rgb), 0.105) 34%,
+        rgba(var(--cs-hi-rgb), 0.065) 68%,
+        rgba(var(--cs-hi-rgb), 0.175) 100%
+      );
+    }
+    html.cs-override .os-row:not(.is-selected) .os-row-select:active {
+      background-color: rgba(var(--cs-hi-rgb), 0.08);
     }
     html.cs-override .oled-spinner-left-btn:active:not(:disabled),
     html.cs-override .os-sheet-close-btn:active,
