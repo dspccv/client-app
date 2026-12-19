@@ -13,7 +13,7 @@
     isDescendantFolder, getFolderDescendantIds, normalizeFoldersTree,
     escapeHtml, pluralChats, pluralFolders,
     sortChatsPinnedFirst, sortFoldersPinnedFirst, clearWindowSelection,
-    stripTtsTagsOutsideCode
+    stripTtsTagsOutsideCode, copyToClipboard
   } = core;
 
   const historyDrawer = document.getElementById('historyDrawer');
@@ -30,6 +30,13 @@
   const historyHeaderBar = document.getElementById('historyHeaderBar');
   const historyNewFolderBtn = document.getElementById('historyNewFolderBtn');
   const historyNewChatBtn = document.getElementById('historyNewChatBtn');
+  const historyShareBtn = document.getElementById('historyShareBtn');
+  const historyShareBackdrop = document.getElementById('historyShareBackdrop');
+  const historyShareMenu = document.getElementById('historyShareMenu');
+  const historyShareNotesBtn = document.getElementById('historyShareNotesBtn');
+  const historyShareTxtBtn = document.getElementById('historyShareTxtBtn');
+  const historyShareCopyBtn = document.getElementById('historyShareCopyBtn');
+  let shareMenuOpen = false;
   const historyFindActiveBtn = document.getElementById('historyFindActiveBtn');
   const historyColorFilterBtn = document.getElementById('historyColorFilterBtn');
   const historyColorBackdrop = document.getElementById('historyColorBackdrop');
@@ -467,6 +474,7 @@
     if (!historyColorMenu || !historyColorFilterBtn) return;
 
     closeSortMenu();
+    closeShareMenu();
     clearPendingChatTap();
     exitEyedropperMode();
     if (isChatPreviewOpen()) closeChatPreviewIfOpen();
@@ -991,6 +999,7 @@
     if (state.micState !== 'idle' || getTotalSelectedCount() === 0) return;
     closeSortMenu();
     closeColorMenu();
+    closeShareMenu();
     clearPendingChatTap();
     cancelNoteSwipe();
     clearDndPending();
@@ -1034,6 +1043,7 @@
       historyFabRenameBtn.disabled = !canRename;
       historyFabRenameBtn.setAttribute('aria-disabled', String(!canRename));
     }
+    syncHistoryShareBtn();
   }
 
   function syncHistoryFabPreviewMode(opts = {}) {
@@ -1099,6 +1109,7 @@
       if (isChatPreviewOpen()) {
         closeSortMenu();
         closeColorMenu();
+        closeShareMenu();
       }
       syncHistoryFabPreviewMode();
     });
@@ -1193,6 +1204,7 @@
       if (state.micState !== 'idle' || dnd.active || dnd.settling) return;
       closeSortMenu();
       closeColorMenu();
+      closeShareMenu();
       clearPendingChatTap();
       const wasFiltered = isSearchActive() || isColorFilterActive();
       if (isSearchActive()) clearSearchState({ skipRender: true });
@@ -1226,6 +1238,7 @@
       if (state.micState !== 'idle' || dnd.active || dnd.settling) return;
       closeSortMenu();
       closeColorMenu();
+      closeShareMenu();
       clearPendingChatTap();
       const wasFiltered = isSearchActive() || isColorFilterActive();
       if (isSearchActive()) clearSearchState({ skipRender: true });
@@ -1273,6 +1286,7 @@
     lastSelectorTap = null;
     closeSortMenu();
     closeColorMenu();
+    closeShareMenu();
     exitEyedropperMode();
     const keepPreviewState = isChatPreviewOpen();
     if (!keepPreviewState) {
@@ -1310,6 +1324,7 @@
     lastSelectorTap = null;
     closeSortMenu();
     closeColorMenu();
+    closeShareMenu();
     exitEyedropperMode();
     flushFolderAnim(true);
     cancelNoteSwipe();
@@ -1353,6 +1368,7 @@
       if (dnd.active || dnd.settling) return;
       closeSortMenu();
       closeColorMenu();
+      closeShareMenu();
       clearPendingChatTap();
       if (isChatPreviewOpen()) {
         closeHistory();
@@ -1447,13 +1463,20 @@
   function openChatFromHistoryTap(chatId) {
     if (state.micState !== 'idle' || dnd.active || dnd.settling || eyedropperActive) return;
     if (!historyDrawer || !historyDrawer.classList.contains('open')) return;
+    const bodySearchQuery = (isSearchActive() && !searchTitlesOnly) ? searchQuery.trim() : '';
     if (chatId === state.activeChatId) {
       closeChatPreviewIfOpen();
       closeHistory();
+      if (bodySearchQuery && APP.feed && typeof APP.feed.openSearch === 'function') {
+        APP.feed.openSearch(bodySearchQuery);
+      }
       return;
     }
     if (activateChat(chatId)) {
       closeHistory();
+      if (bodySearchQuery && APP.feed && typeof APP.feed.openSearch === 'function') {
+        APP.feed.openSearch(bodySearchQuery);
+      }
     }
   }
 
@@ -1461,6 +1484,7 @@
     historyFindActiveBtn.addEventListener('click', () => {
       closeSortMenu();
       closeColorMenu();
+      closeShareMenu();
       locateActiveChat();
     });
   }
@@ -1501,6 +1525,7 @@
       if (state.micState !== 'idle' || dnd.active || dnd.settling) return;
       closeSortMenu();
       closeColorMenu();
+      closeShareMenu();
       clearPendingChatTap();
       if (!APP.modal || typeof APP.modal.openTextEditor !== 'function') return;
 
@@ -2021,6 +2046,7 @@
     if (!historySortMenu || !historySortBtn) return;
 
     closeColorMenu();
+    closeShareMenu();
     clearPendingChatTap();
     exitEyedropperMode();
     if (isChatPreviewOpen()) closeChatPreviewIfOpen();
@@ -2212,6 +2238,329 @@
       sortSelectedItems('date');
     });
   }
+
+  /* =========================================================================
+     SHARE SELECTED CHATS DROPDOWN & EXPORT (APPLE NOTES / .TXT / CLIPBOARD)
+     ========================================================================= */
+  function canShareSelectedChats() {
+    const folderCount = state.selectedFolderIds ? state.selectedFolderIds.size : 0;
+    const chatCount = state.selectedChatIds ? state.selectedChatIds.size : 0;
+    return chatCount > 0 && folderCount === 0;
+  }
+
+  function closeShareMenu() {
+    if (!shareMenuOpen && (!historyShareMenu || !historyShareMenu.classList.contains('open'))) return;
+    shareMenuOpen = false;
+    if (historyShareBtn) {
+      historyShareBtn.classList.remove('open');
+      historyShareBtn.setAttribute('aria-expanded', 'false');
+    }
+    if (historyShareBackdrop) {
+      historyShareBackdrop.classList.remove('visible');
+      historyShareBackdrop.setAttribute('aria-hidden', 'true');
+    }
+    if (historyShareMenu) {
+      historyShareMenu.classList.remove('open');
+      historyShareMenu.setAttribute('aria-hidden', 'true');
+    }
+  }
+
+  function syncHistoryShareBtn() {
+    const eligible = canShareSelectedChats();
+    if (historyShareBtn) {
+      historyShareBtn.disabled = !eligible;
+      historyShareBtn.setAttribute('aria-disabled', String(!eligible));
+    }
+    if (!eligible && shareMenuOpen) {
+      closeShareMenu();
+    }
+  }
+
+  function openShareMenu() {
+    if (!canShareSelectedChats() || state.micState !== 'idle' || dnd.active || dnd.settling || isSearchActive()) return;
+    if (!historyDrawer || !historyDrawer.classList.contains('open')) return;
+    if (!historyShareMenu || !historyShareBtn) return;
+
+    closeSortMenu();
+    closeColorMenu();
+    clearPendingChatTap();
+    exitEyedropperMode();
+    if (isChatPreviewOpen()) closeChatPreviewIfOpen();
+
+    const drawerRect = historyDrawer.getBoundingClientRect();
+    const btnRect = historyShareBtn.getBoundingClientRect();
+    if (drawerRect.width > 0 && btnRect.height > 0) {
+      const menuW = Math.max(historyShareMenu.offsetWidth || 188, 188);
+      const topPx = Math.max(8, Math.round(btnRect.bottom - drawerRect.top + 6));
+      const rawRight = Math.round(drawerRect.right - btnRect.right);
+      const maxRight = Math.max(12, Math.round(drawerRect.width - menuW - 12));
+      const rightPx = Math.max(12, Math.min(rawRight, maxRight));
+      historyShareMenu.style.top = `${topPx}px`;
+      historyShareMenu.style.right = `${rightPx}px`;
+    }
+
+    shareMenuOpen = true;
+    historyShareBtn.classList.add('open');
+    historyShareBtn.setAttribute('aria-expanded', 'true');
+    if (historyShareBackdrop) {
+      historyShareBackdrop.classList.add('visible');
+      historyShareBackdrop.setAttribute('aria-hidden', 'false');
+    }
+    historyShareMenu.classList.add('open');
+    historyShareMenu.setAttribute('aria-hidden', 'false');
+  }
+
+  function getSelectedChatsForShare() {
+    if (!canShareSelectedChats()) return [];
+    return getSelectedEntriesInOrder()
+      .filter((e) => e && e.type === 'chat' && e.item)
+      .map((e) => e.item);
+  }
+
+  function getExportMessageText(msg) {
+    if (!msg || typeof msg !== 'object') return '';
+    let raw = '';
+    if (msg.role === 'assistant' && msg.kind !== 'note') {
+      raw = (typeof msg.plainText === 'string' && msg.plainText)
+        ? msg.plainText
+        : (typeof msg.text === 'string' ? msg.text : '');
+      if (raw && typeof stripTtsTagsOutsideCode === 'function') {
+        raw = stripTtsTagsOutsideCode(raw, false);
+      }
+    } else {
+      raw = (typeof msg.text === 'string' && msg.text)
+        ? msg.text
+        : (typeof msg.plainText === 'string' ? msg.plainText : '');
+    }
+    return String(raw || '').replace(/\r\n?/g, '\n').trim();
+  }
+
+  function getExportAttachmentLines(msg) {
+    const lines = [];
+    if (Array.isArray(msg.attachments)) {
+      for (let i = 0; i < msg.attachments.length; i++) {
+        const att = msg.attachments[i];
+        if (!att) continue;
+        const name = (typeof att.name === 'string' && att.name.trim()) ? att.name.trim() : 'file';
+        lines.push(`[Attachment: ${name}]`);
+      }
+    }
+    if (Array.isArray(msg.images)) {
+      for (let i = 0; i < msg.images.length; i++) {
+        const img = msg.images[i];
+        if (!img) continue;
+        const alt = (typeof img.alt === 'string' && img.alt.trim()) ? img.alt.trim() : `Image ${i + 1}`;
+        lines.push(`[Attachment: ${alt}]`);
+      }
+    }
+    return lines;
+  }
+
+  function formatSingleChatText(chat, opts = {}) {
+    const title = (chat && typeof chat.title === 'string' && chat.title.trim()) ? chat.title.trim() : 'Untitled Chat';
+    const msgs = Array.isArray(chat && chat.messages) ? chat.messages : [];
+    const blocks = [];
+
+    for (let i = 0; i < msgs.length; i++) {
+      const m = msgs[i];
+      if (!m) continue;
+      const isNote = m.kind === 'note';
+      const speaker = isNote
+        ? 'Note'
+        : (m.role === 'assistant'
+          ? ((typeof m.personaName === 'string' && m.personaName.trim()) ? m.personaName.trim() : 'Assistant')
+          : 'User');
+      const body = getExportMessageText(m);
+      const attLines = getExportAttachmentLines(m);
+      const parts = [];
+      if (body) parts.push(body);
+      if (attLines.length > 0) parts.push(attLines.join('\n'));
+      if (parts.length === 0) continue;
+      blocks.push(`${speaker}:\n${parts.join('\n')}`);
+    }
+
+    const bodyText = blocks.length > 0 ? blocks.join('\n\n') : '(empty chat)';
+    if (opts.bannerHeader) {
+      return `=== ${title} ===\n\n${bodyText}`;
+    }
+    return `${title}\n\n${bodyText}`;
+  }
+
+  function buildCombinedChatsExport(chats) {
+    if (!Array.isArray(chats) || chats.length === 0) return { title: '', text: '' };
+    const firstTitle = (chats[0] && typeof chats[0].title === 'string' && chats[0].title.trim())
+      ? chats[0].title.trim()
+      : 'Untitled Chat';
+    if (chats.length === 1) {
+      return {
+        title: firstTitle,
+        text: formatSingleChatText(chats[0], { bannerHeader: false })
+      };
+    }
+    const divider = '\n\n----------------------------------------\n\n';
+    const text = chats.map((c) => formatSingleChatText(c, { bannerHeader: true })).join(divider);
+    return {
+      title: `${firstTitle} (+${chats.length - 1})`,
+      text
+    };
+  }
+
+  function sanitizeShareFilename(rawTitle, usedLowerSet) {
+    const base = String(rawTitle || 'chat')
+      .replace(/[\\/:*?"<>|\x00-\x1F]+/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim()
+      .replace(/^\.+|\.+$/g, '')
+      .slice(0, 80) || 'chat';
+    let candidate = base;
+    let n = 2;
+    while (usedLowerSet.has(candidate.toLowerCase())) {
+      candidate = `${base.slice(0, 72)} (${n})`;
+      n += 1;
+    }
+    usedLowerSet.add(candidate.toLowerCase());
+    return `${candidate}.txt`;
+  }
+
+  async function writeShareClipboard(text) {
+    if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+      try {
+        await navigator.clipboard.writeText(text);
+        return true;
+      } catch (_) {}
+    }
+    if (typeof copyToClipboard === 'function') {
+      copyToClipboard(text);
+      return true;
+    }
+    return false;
+  }
+
+  function triggerTxtFileDownload(blob, filename) {
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = filename;
+    a.style.display = 'none';
+    document.body.appendChild(a);
+    a.click();
+    setTimeout(() => {
+      try { document.body.removeChild(a); } catch (_) {}
+      try { URL.revokeObjectURL(url); } catch (_) {}
+    }, 4500);
+  }
+
+  async function shareSelectedToAppleNotes() {
+    closeShareMenu();
+    const chats = getSelectedChatsForShare();
+    if (chats.length === 0) return;
+
+    const { title, text } = buildCombinedChatsExport(chats);
+    if (typeof navigator.share === 'function') {
+      try {
+        await navigator.share({ title, text });
+        return;
+      } catch (err) {
+        if (err && err.name === 'AbortError') return;
+      }
+    }
+
+    await writeShareClipboard(text);
+    showToast('Copied for Notes (Share sheet unavailable)');
+  }
+
+  async function shareSelectedAsTxtFiles() {
+    closeShareMenu();
+    const chats = getSelectedChatsForShare();
+    if (chats.length === 0) return;
+
+    const usedNames = new Set();
+    const items = chats.map((chat) => {
+      const title = (chat && typeof chat.title === 'string' && chat.title.trim()) ? chat.title.trim() : 'Untitled Chat';
+      const filename = sanitizeShareFilename(title, usedNames);
+      const content = formatSingleChatText(chat, { bannerHeader: false });
+      const blob = new Blob([content], { type: 'text/plain;charset=utf-8' });
+      return { filename, blob };
+    });
+
+    const ua = navigator.userAgent || '';
+    const isMobileTouch = /iPad|iPhone|iPod|Android/i.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+
+    if (isMobileTouch && items.length > 1 && typeof navigator.share === 'function' && typeof File !== 'undefined') {
+      const files = items.map((it) => new File([it.blob], it.filename, { type: 'text/plain' }));
+      try {
+        if (typeof navigator.canShare !== 'function' || navigator.canShare({ files })) {
+          await navigator.share({ files, title: `${items.length} chats` });
+          return;
+        }
+      } catch (err) {
+        if (err && err.name === 'AbortError') return;
+      }
+    }
+
+    items.forEach((it, idx) => {
+      if (idx === 0) {
+        triggerTxtFileDownload(it.blob, it.filename);
+      } else {
+        setTimeout(() => triggerTxtFileDownload(it.blob, it.filename), idx * 260);
+      }
+    });
+    showToast(items.length === 1 ? `Exported ${items[0].filename}` : `Exported ${items.length} .txt files`);
+  }
+
+  async function shareSelectedToClipboard() {
+    closeShareMenu();
+    const chats = getSelectedChatsForShare();
+    if (chats.length === 0) return;
+
+    const { text } = buildCombinedChatsExport(chats);
+    const ok = await writeShareClipboard(text);
+    if (ok) {
+      showToast(chats.length === 1 ? 'Chat copied' : `Copied ${pluralChats(chats.length)}`);
+    } else {
+      showToast('Copy failed');
+    }
+  }
+
+  if (historyShareBtn) {
+    historyShareBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      if (historyShareBtn.disabled) return;
+      if (shareMenuOpen) closeShareMenu();
+      else openShareMenu();
+    });
+  }
+
+  if (historyShareBackdrop) {
+    historyShareBackdrop.addEventListener('click', (e) => {
+      e.stopPropagation();
+      closeShareMenu();
+    });
+  }
+
+  if (historyShareNotesBtn) {
+    historyShareNotesBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      shareSelectedToAppleNotes();
+    });
+  }
+
+  if (historyShareTxtBtn) {
+    historyShareTxtBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      shareSelectedAsTxtFiles();
+    });
+  }
+
+  if (historyShareCopyBtn) {
+    historyShareCopyBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      shareSelectedToClipboard();
+    });
+  }
+
+  syncHistoryShareBtn();
+
 
   /* =========================================================================
      FAB SATELLITE ACTIONS (Delete | Duplicate | Rename | Pin | Color)
@@ -2525,6 +2874,12 @@
   }, true);
 
   document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && shareMenuOpen) {
+      e.preventDefault();
+      e.stopPropagation();
+      closeShareMenu();
+      return;
+    }
     if (e.key === 'Escape' && colorMenuOpen) {
       e.preventDefault();
       e.stopPropagation();

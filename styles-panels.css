@@ -219,6 +219,7 @@
 }
 
 .history-header-bar.is-searching .chat-create-actions,
+.history-header-bar.is-searching .history-share-btn,
 .history-header-bar.is-searching .history-find-active-btn,
 .history-header-bar.is-searching .history-color-filter-btn,
 .history-header-bar.is-searching .history-sort-btn {
@@ -262,10 +263,15 @@
   transition: background-color 0.14s ease, color 0.14s ease, transform 0.1s ease;
 }
 
-.history-ico-btn:active {
+.history-ico-btn:active:not(:disabled) {
   background-color: rgba(255, 255, 255, 0.08);
   color: #ffffff;
   transform: scale(0.9);
+}
+
+.history-ico-btn:disabled {
+  opacity: 0.34;
+  pointer-events: none;
 }
 
 .history-ico-btn svg {
@@ -426,9 +432,14 @@
 }
 
 .history-sort-btn.open,
-.history-color-filter-btn.open {
+.history-color-filter-btn.open,
+.history-share-btn.open {
   background-color: rgba(255, 255, 255, 0.08);
   color: #ffffff;
+}
+
+.history-share-menu {
+  min-width: 188px;
 }
 
 .history-color-filter-btn .history-color-filter-fill {

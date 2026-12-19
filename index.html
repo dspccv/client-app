@@ -154,6 +154,13 @@
       </div>
 
       <div class="header-right">
+        <button class="hdr-ico-btn" id="btn-chat-search" type="button" title="Find in chat" aria-label="Find in chat" aria-expanded="false" aria-controls="chatSearchBar">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.35" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="10.7" cy="10.7" r="6.1"></circle>
+            <line x1="15.3" y1="15.3" x2="19.8" y2="19.8"></line>
+          </svg>
+        </button>
+
         <button class="hdr-ico-btn" id="btn-new-chat" type="button" title="New Chat" aria-label="New Chat">
           <svg viewBox="0 0 24 24" aria-hidden="true">
             <path fill="currentColor" d="M3.68 19.44L4.87 15.61L13.21 7.26L16.54 10.59L8.19 18.93L4.36 20.12Q3.35 20.45 3.68 19.44Z"></path>
@@ -163,6 +170,25 @@
         </button>
       </div>
     </header>
+
+    <!-- In-Chat Search Dropdown Bar -->
+    <div class="chat-search-bar" id="chatSearchBar" role="search" hidden aria-hidden="true">
+      <div class="chat-search-pill">
+        <input type="search" class="chat-search-input" id="chatSearchInput" placeholder="Find in chat..." autocomplete="off" autocorrect="off" spellcheck="false" enterkeyhint="search" aria-label="Search in chat">
+        <span class="chat-search-count" id="chatSearchCount" aria-live="polite">0/0</span>
+      </div>
+      <div class="chat-search-nav">
+        <button class="chat-search-nav-btn" id="chatSearchPrevBtn" type="button" title="Previous match" aria-label="Previous match" disabled>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><polyline points="18 15 12 9 6 15"></polyline></svg>
+        </button>
+        <button class="chat-search-nav-btn" id="chatSearchNextBtn" type="button" title="Next match" aria-label="Next match" disabled>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><polyline points="6 9 12 15 18 9"></polyline></svg>
+        </button>
+        <button class="chat-search-nav-btn is-close" id="chatSearchCloseBtn" type="button" title="Close search" aria-label="Close search">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
+        </button>
+      </div>
+    </div>
 
     <!-- =====================================================================
          2. CHAT FEED (SEAMLESS #000000)
@@ -1662,6 +1688,14 @@
           </div>
 
           <div class="history-right-actions">
+            <button class="history-ico-btn history-share-btn" id="historyShareBtn" type="button" title="Share selected chats" aria-label="Share selected chats" aria-haspopup="menu" aria-expanded="false" aria-controls="historyShareMenu" disabled>
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.35" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M5 12.5v5.3A2.2 2.2 0 0 0 7.2 20h9.6a2.2 2.2 0 0 0 2.2-2.2v-5.3"></path>
+                <polyline points="8.2 7.8 12 4 15.8 7.8"></polyline>
+                <line x1="12" y1="4" x2="12" y2="14.6"></line>
+              </svg>
+            </button>
+
             <button class="history-ico-btn history-find-active-btn" id="historyFindActiveBtn" type="button" title="Go to active chat" aria-label="Go to active chat">
               <svg viewBox="0 0 24 24" aria-hidden="true">
                 <path fill="currentColor" fill-rule="evenodd" d="M12 3.85A8.15 8.15 0 1 0 12 20.15A8.15 8.15 0 1 0 12 3.85ZM12 6.55A5.45 5.45 0 1 1 12 17.45A5.45 5.45 0 1 1 12 6.55Z"></path>
@@ -1729,6 +1763,20 @@
         </button>
       </div>
 
+      <div class="history-sort-backdrop" id="historyShareBackdrop" aria-hidden="true"></div>
+      <div class="history-sort-menu history-share-menu" id="historyShareMenu" role="menu" aria-label="Share selected chats" aria-hidden="true">
+        <div class="history-sort-header">Share selected:</div>
+        <button class="history-sort-item" id="historyShareNotesBtn" data-history-share="notes" type="button" role="menuitem">
+          <span>Apple Notes</span>
+        </button>
+        <button class="history-sort-item" id="historyShareTxtBtn" data-history-share="txt" type="button" role="menuitem">
+          <span>Text file (.txt)</span>
+        </button>
+        <button class="history-sort-item" id="historyShareCopyBtn" data-history-share="copy" type="button" role="menuitem">
+          <span>Copy to clipboard</span>
+        </button>
+      </div>
+
       <div class="history-sheet-body" id="historySheetBody">
         <div class="audio-panel-scroll drawer-panel-scroll" id="historyPanelScroll">
           <div class="chat-list-section">
@@ -1743,6 +1791,29 @@
         <div class="chat-preview-header" id="chatPreviewHeader">
           <div class="chat-preview-mode-title">Note Mode</div>
           <div class="chat-preview-title" id="chatPreviewTitle"></div>
+          <button class="chat-preview-search-btn" id="chatPreviewSearchBtn" type="button" title="Find in chat" aria-label="Find in chat" aria-expanded="false" aria-controls="chatPreviewSearchBar">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.25" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <circle cx="10.7" cy="10.7" r="6.1"></circle>
+              <line x1="15.3" y1="15.3" x2="19.8" y2="19.8"></line>
+            </svg>
+          </button>
+        </div>
+        <div class="chat-search-bar is-preview-search" id="chatPreviewSearchBar" role="search" hidden aria-hidden="true">
+          <div class="chat-search-pill">
+            <input type="search" class="chat-search-input" id="chatPreviewSearchInput" placeholder="Find in chat..." autocomplete="off" autocorrect="off" spellcheck="false" enterkeyhint="search" aria-label="Search in Note Mode">
+            <span class="chat-search-count" id="chatPreviewSearchCount" aria-live="polite">0/0</span>
+          </div>
+          <div class="chat-search-nav">
+            <button class="chat-search-nav-btn" id="chatPreviewSearchPrevBtn" type="button" title="Previous match" aria-label="Previous match" disabled>
+              <svg viewBox="0 0 24 24" aria-hidden="true"><polyline points="18 15 12 9 6 15"></polyline></svg>
+            </button>
+            <button class="chat-search-nav-btn" id="chatPreviewSearchNextBtn" type="button" title="Next match" aria-label="Next match" disabled>
+              <svg viewBox="0 0 24 24" aria-hidden="true"><polyline points="6 9 12 15 18 9"></polyline></svg>
+            </button>
+            <button class="chat-search-nav-btn is-close" id="chatPreviewSearchCloseBtn" type="button" title="Close search" aria-label="Close search">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
+            </button>
+          </div>
         </div>
         <div class="chat-preview-feed" id="chatPreviewFeed"></div>
         <div class="chat-preview-composer" id="chatPreviewComposer">

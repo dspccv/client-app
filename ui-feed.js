@@ -19,6 +19,8 @@
 
   let appClipboardMirror = null;
   let previewClipboardKnownEmpty = false;
+  let mainFeedSearch = null;
+  let previewFeedSearch = null;
 
   function isNoteMessage(msg) {
     return Boolean(msg && msg.role === 'user' && msg.kind === 'note');
@@ -3082,6 +3084,9 @@
     const restoreScroll = Boolean(opts && opts.restoreScroll);
     const sameChat = Boolean(chat && lastRenderedChatId && lastRenderedChatId === chat.id);
     if (!sameChat && lastRenderedChatId) {
+      if (mainFeedSearch && mainFeedSearch.open) {
+        mainFeedSearch.close({ silent: true });
+      }
       cancelMicPadScrollAnim();
       if (state.micState === 'idle') {
         chatFeed.classList.remove('has-mic-pad');
@@ -3705,6 +3710,9 @@
     chatFeed.appendChild(frag);
     observeLazyImagesInContainer(chatFeed, false);
     resyncCollapsedSnapsIn(chatFeed);
+    if (mainFeedSearch && mainFeedSearch.open && mainFeedSearch.query) {
+      mainFeedSearch.refreshAfterRender();
+    }
 
     if (state.micState !== 'idle') {
       APP.stt.applyMicLock(state.micState);
@@ -3786,7 +3794,8 @@
 
     requestAnimationFrame(() => {
       resyncCollapsedSnapsIn(chatFeed);
-      if (!isUserTouchingFeed && state.activeChatId === chat.id && (restoreScroll || scrollToBottom)) {
+      const searchHoldingScroll = Boolean(mainFeedSearch && mainFeedSearch.open && mainFeedSearch.marks.length > 0);
+      if (!isUserTouchingFeed && !searchHoldingScroll && state.activeChatId === chat.id && (restoreScroll || scrollToBottom)) {
         applyTargetScroll();
       }
       isRenderingFeed = false;
@@ -3796,7 +3805,8 @@
     if (restoreScroll) {
       restoreScrollTimer = setTimeout(() => {
         restoreScrollTimer = null;
-        if (!isUserTouchingFeed && state.activeChatId === chat.id) {
+        const searchHoldingScroll = Boolean(mainFeedSearch && mainFeedSearch.open && mainFeedSearch.marks.length > 0);
+        if (!isUserTouchingFeed && !searchHoldingScroll && state.activeChatId === chat.id) {
           isRenderingFeed = true;
           applyTargetScroll();
           isRenderingFeed = false;
@@ -5038,6 +5048,9 @@
     chatPreviewFeed.appendChild(frag);
     observeLazyImagesInContainer(chatPreviewFeed, true);
     resyncCollapsedSnapsIn(chatPreviewFeed);
+    if (previewFeedSearch && previewFeedSearch.open && previewFeedSearch.query) {
+      previewFeedSearch.refreshAfterRender();
+    }
 
     const maxScroll = Math.max(0, chatPreviewFeed.scrollHeight - chatPreviewFeed.clientHeight);
     if (forceScrollBottom) {
@@ -5079,6 +5092,9 @@
 
   function closePreview() {
     const wasOpen = Boolean(previewChatId || (chatPreviewPanel && chatPreviewPanel.classList.contains('open')));
+    if (previewFeedSearch && previewFeedSearch.open) {
+      previewFeedSearch.close({ silent: true });
+    }
     clearPreviewNoteEditState();
     blurPreviewInput();
     previewChatId = null;
@@ -5121,6 +5137,9 @@
     previewTouching = false;
 
     if (!isSameChat) {
+      if (previewFeedSearch && previewFeedSearch.open) {
+        previewFeedSearch.close({ silent: true });
+      }
       clearPreviewNoteEditState();
       blurPreviewInput();
       resetPreviewInput();
@@ -5529,6 +5548,12 @@
 
   if (bus && typeof bus.on === 'function') {
     bus.on('mic:starting', () => {
+      if (mainFeedSearch && mainFeedSearch.inputEl && document.activeElement === mainFeedSearch.inputEl) {
+        try { mainFeedSearch.inputEl.blur(); } catch (_) {}
+      }
+      if (previewFeedSearch && previewFeedSearch.inputEl && document.activeElement === previewFeedSearch.inputEl) {
+        try { previewFeedSearch.inputEl.blur(); } catch (_) {}
+      }
       if (state.handsFree || !chatFeed) return;
       const { rawDist } = getFeedScrollMetrics();
       const threshold = getAutoScrollThresholdPx();
@@ -5576,6 +5601,458 @@
     });
   }
 
+
+  /* =========================================================================
+     IN-CHAT & NOTE MODE TEXT SEARCH (MODAL TRIGGER + DROPDOWN NAV BAR)
+     ========================================================================= */
+  function clearSearchHighlightsIn(containerEl) {
+    if (!containerEl) return;
+    const marks = containerEl.querySelectorAll('mark.chat-search-mark');
+    if (marks.length === 0) return;
+    const parentsToNormalize = new Set();
+    for (let i = 0; i < marks.length; i++) {
+      const m = marks[i];
+      const p = m.parentNode;
+      if (!p) continue;
+      p.replaceChild(document.createTextNode(m.textContent || ''), m);
+      parentsToNormalize.add(p);
+    }
+    parentsToNormalize.forEach((p) => {
+      try { p.normalize(); } catch (_) {}
+    });
+  }
+
+  function highlightSearchMatchesIn(containerEl, query) {
+    clearSearchHighlightsIn(containerEl);
+    const clean = String(query || '').trim();
+    if (!containerEl || !clean) return [];
+
+    const needle = clean.toLowerCase();
+    const needleLen = needle.length;
+    const marks = [];
+    const bodies = containerEl.querySelectorAll('.msg-body');
+
+    for (let bi = 0; bi < bodies.length; bi++) {
+      const bodyEl = bodies[bi];
+      if (!bodyEl || bodyEl.closest('.is-editing')) continue;
+
+      const textNodes = [];
+      const walker = document.createTreeWalker(bodyEl, NodeFilter.SHOW_TEXT);
+      let node;
+      while ((node = walker.nextNode())) {
+        if (!node.nodeValue) continue;
+        const parent = node.parentElement;
+        if (!parent || parent.closest('button, textarea, input, script, style, .code-block-head')) continue;
+        if (node.nodeValue.toLowerCase().includes(needle)) {
+          textNodes.push(node);
+        }
+      }
+
+      for (let ti = 0; ti < textNodes.length; ti++) {
+        const textNode = textNodes[ti];
+        const raw = textNode.nodeValue || '';
+        const lower = raw.toLowerCase();
+        let pos = 0;
+        let hit = lower.indexOf(needle, pos);
+        if (hit === -1) continue;
+
+        const frag = document.createDocumentFragment();
+        while (hit !== -1) {
+          if (hit > pos) {
+            frag.appendChild(document.createTextNode(raw.slice(pos, hit)));
+          }
+          const mark = document.createElement('mark');
+          mark.className = 'chat-search-mark';
+          mark.textContent = raw.slice(hit, hit + needleLen);
+          frag.appendChild(mark);
+          marks.push(mark);
+          pos = hit + needleLen;
+          hit = lower.indexOf(needle, pos);
+        }
+        if (pos < raw.length) {
+          frag.appendChild(document.createTextNode(raw.slice(pos)));
+        }
+        if (textNode.parentNode) {
+          textNode.parentNode.replaceChild(frag, textNode);
+        }
+      }
+    }
+
+    return marks;
+  }
+
+  function expandCollapsedAncestorsForMark(markEl, isPreview) {
+    if (!markEl || !markEl.isConnected) return false;
+    let expanded = false;
+
+    const codeWrap = markEl.closest('.code-block-wrap.is-collapsed');
+    if (codeWrap) {
+      codeWrap.classList.remove('is-collapsed');
+      const collapseBtn = codeWrap.querySelector('[data-code-collapse]');
+      if (collapseBtn) {
+        collapseBtn.textContent = 'Collapse';
+        collapseBtn.setAttribute('aria-expanded', 'true');
+      }
+      const msgBlk = codeWrap.closest('.msg-block');
+      const msgId = msgBlk ? (msgBlk.dataset.msgId || msgBlk.dataset.previewMsgId || '') : '';
+      setCodeBlockCollapsedState(msgId, codeWrap.dataset.codeIdx, false);
+      expanded = true;
+    }
+
+    const collapsible = markEl.closest('.msg-collapsible.is-collapsed');
+    if (collapsible) {
+      const blk = collapsible.closest('.msg-block');
+      if (blk) cancelBlockCollapseAnim(blk);
+      collapsible.classList.remove('is-collapsed', 'has-fade', 'is-animating');
+      collapsible.style.height = '';
+      collapsible.style.removeProperty('--msg-collapsed-h');
+      collapsible.style.removeProperty('--msg-fade-h');
+
+      if (blk) {
+        const card = blk.querySelector('.msg-user-card, .msg-note-card');
+        if (card) card.classList.remove('collapsed');
+        const foldBtn = blk.querySelector('.collapse-btn');
+        if (foldBtn) {
+          foldBtn.classList.add('is-expanded');
+          foldBtn.setAttribute('aria-label', 'Collapse');
+        }
+        const targetChat = isPreview ? findChatForPreview(previewChatId) : getActiveChat();
+        const mId = isPreview ? blk.dataset.previewMsgId : blk.dataset.msgId;
+        if (targetChat && mId) {
+          const mObj = targetChat.messages.find((m) => m && m.id === mId);
+          if (mObj && mObj.collapsed) {
+            mObj.collapsed = false;
+            persistChat(targetChat);
+          }
+        }
+      }
+      expanded = true;
+    }
+
+    return expanded;
+  }
+
+  function createFeedSearchController(cfgObj) {
+    const {
+      triggerBtn, barEl, inputEl, countEl, prevBtn, nextBtn, closeBtn, feedEl, isPreview
+    } = cfgObj;
+
+    const ctrl = {
+      open: false,
+      query: '',
+      marks: [],
+      activeIndex: -1,
+      inputEl
+    };
+
+    const syncControls = () => {
+      const total = ctrl.marks.length;
+      const cur = (total > 0 && ctrl.activeIndex >= 0) ? (ctrl.activeIndex + 1) : 0;
+      if (countEl) countEl.textContent = `${cur}/${total}`;
+      if (prevBtn) prevBtn.disabled = total === 0;
+      if (nextBtn) nextBtn.disabled = total === 0;
+      if (triggerBtn) {
+        triggerBtn.classList.toggle('is-active', ctrl.open);
+        triggerBtn.setAttribute('aria-expanded', String(ctrl.open));
+      }
+    };
+
+    const setBarVisible = (visible) => {
+      ctrl.open = Boolean(visible);
+      if (barEl) {
+        barEl.hidden = !ctrl.open;
+        barEl.setAttribute('aria-hidden', String(!ctrl.open));
+      }
+      syncControls();
+    };
+
+    const scrollToMark = (markEl, instant) => {
+      if (!markEl || !markEl.isConnected || !feedEl) return;
+      expandCollapsedAncestorsForMark(markEl, isPreview);
+
+      const feedRect = feedEl.getBoundingClientRect();
+      const markRect = markEl.getBoundingClientRect();
+      if (!feedRect.height) return;
+
+      const maxScroll = Math.max(0, feedEl.scrollHeight - feedEl.clientHeight);
+      const rawTarget = feedEl.scrollTop + (markRect.top - feedRect.top) - Math.round(feedRect.height * 0.36);
+      const targetTop = Math.max(0, Math.min(Math.round(rawTarget), maxScroll));
+
+      if (isPreview) {
+        cancelPreviewSnap();
+        previewSnapSettleGuardUntil = Date.now() + 450;
+        if (instant || typeof feedEl.scrollTo !== 'function') {
+          feedEl.scrollTop = targetTop;
+        } else {
+          try {
+            feedEl.scrollTo({ top: targetTop, behavior: 'smooth' });
+          } catch (_) {
+            feedEl.scrollTop = targetTop;
+          }
+        }
+      } else {
+        cancelPendingScrollRestore();
+        cancelMicPadScrollAnim();
+        autoScrollEnabled = false;
+        programmaticScrollUntil = Math.max(programmaticScrollUntil, Date.now() + 450);
+        if (instant || typeof feedEl.scrollTo !== 'function') {
+          setFeedScrollInstant(targetTop);
+        } else {
+          try {
+            feedEl.scrollTo({ top: targetTop, behavior: 'smooth' });
+          } catch (_) {
+            setFeedScrollInstant(targetTop);
+          }
+        }
+        if (state.activeChatId) {
+          recordChatScrollPosition(state.activeChatId, targetTop, false);
+        }
+        if (APP.ui) APP.ui.updateScrollBottomBtn();
+      }
+    };
+
+    const focusMatch = (index, opts = null) => {
+      const total = ctrl.marks.length;
+      if (total === 0) {
+        ctrl.activeIndex = -1;
+        syncControls();
+        return;
+      }
+      const prevEl = ctrl.activeIndex >= 0 ? ctrl.marks[ctrl.activeIndex] : null;
+      if (prevEl && prevEl.isConnected) prevEl.classList.remove('is-active');
+
+      const nextIdx = ((index % total) + total) % total;
+      ctrl.activeIndex = nextIdx;
+      const activeEl = ctrl.marks[nextIdx];
+      if (activeEl && activeEl.isConnected) {
+        activeEl.classList.add('is-active');
+        scrollToMark(activeEl, Boolean(opts && opts.instant));
+      }
+      syncControls();
+    };
+
+    ctrl.applyQuery = (rawQuery, opts = null) => {
+      const o = opts && typeof opts === 'object' ? opts : {};
+      const nextQ = String(rawQuery || '').trim();
+      ctrl.query = nextQ;
+      if (inputEl && o.syncInput !== false && inputEl.value !== nextQ) {
+        inputEl.value = nextQ;
+      }
+      if (o.openBar) {
+        setBarVisible(true);
+      }
+      ctrl.marks = nextQ ? highlightSearchMatchesIn(feedEl, nextQ) : (clearSearchHighlightsIn(feedEl), []);
+      if (ctrl.marks.length > 0) {
+        const targetIdx = typeof o.index === 'number' ? o.index : 0;
+        ctrl.activeIndex = -1;
+        focusMatch(targetIdx, { instant: Boolean(o.instant) });
+      } else {
+        ctrl.activeIndex = -1;
+        syncControls();
+      }
+    };
+
+    ctrl.refreshAfterRender = () => {
+      if (!ctrl.open || !ctrl.query) return;
+      const prevIdx = ctrl.activeIndex >= 0 ? ctrl.activeIndex : 0;
+      ctrl.marks = highlightSearchMatchesIn(feedEl, ctrl.query);
+      if (ctrl.marks.length > 0) {
+        const clamped = Math.min(prevIdx, ctrl.marks.length - 1);
+        ctrl.activeIndex = clamped;
+        const el = ctrl.marks[clamped];
+        if (el) el.classList.add('is-active');
+      } else {
+        ctrl.activeIndex = -1;
+      }
+      syncControls();
+    };
+
+    ctrl.step = (delta) => {
+      if (state.micState !== 'idle' || ctrl.marks.length === 0) return;
+      const base = ctrl.activeIndex >= 0 ? ctrl.activeIndex : 0;
+      focusMatch(base + delta, { instant: false });
+    };
+
+    ctrl.openWithQuery = (rawQuery) => {
+      const nextQ = String(rawQuery || '').trim();
+      if (!nextQ) return false;
+      if (!isPreview && APP.ui) {
+        APP.ui.closePopover();
+        APP.ui.setBottomPanel(null);
+      }
+      ctrl.applyQuery(nextQ, { openBar: true, index: 0, instant: true });
+      requestAnimationFrame(() => {
+        if (ctrl.open && ctrl.marks.length > 0 && ctrl.activeIndex >= 0) {
+          const el = ctrl.marks[ctrl.activeIndex];
+          if (el && el.isConnected) scrollToMark(el, true);
+        }
+      });
+      return true;
+    };
+
+    ctrl.openModal = async () => {
+      if (state.micState !== 'idle') return;
+      if (!isPreview && APP.ui) {
+        APP.ui.closePopover();
+        APP.ui.setBottomPanel(null);
+      }
+      if (isPreview) blurPreviewInput();
+
+      if (!APP.modal || typeof APP.modal.openTextEditor !== 'function') {
+        setBarVisible(true);
+        if (inputEl) {
+          try { inputEl.focus(); } catch (_) {}
+        }
+        return;
+      }
+
+      const result = await APP.modal.openTextEditor({
+        fieldType: 'chatSearch',
+        title: 'Find in Chat',
+        value: ctrl.query,
+        placeholder: 'Search in chat...',
+        saveLabel: 'Find',
+        multiline: false,
+        confirmSave: true,
+        confirmWhenValid: true,
+        allowEmpty: false,
+        trim: true,
+        enterKeyHint: 'search'
+      });
+
+      if (result === null) return;
+      const nextQ = String(result || '').trim();
+      if (!nextQ) return;
+      ctrl.openWithQuery(nextQ);
+    };
+
+    ctrl.close = (opts = null) => {
+      const wasOpen = ctrl.open || Boolean(ctrl.query) || ctrl.marks.length > 0;
+      ctrl.query = '';
+      ctrl.marks = [];
+      ctrl.activeIndex = -1;
+      clearSearchHighlightsIn(feedEl);
+      if (inputEl) {
+        if (document.activeElement === inputEl) {
+          try { inputEl.blur(); } catch (_) {}
+        }
+        inputEl.value = '';
+      }
+      setBarVisible(false);
+      if (wasOpen && !(opts && opts.silent) && !isPreview && APP.ui) {
+        APP.ui.updateScrollBottomBtn();
+      }
+    };
+
+    if (triggerBtn) {
+      triggerBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        ctrl.openModal();
+      });
+    }
+
+    if (inputEl) {
+      inputEl.addEventListener('input', () => {
+        const val = inputEl.value || '';
+        const trimmed = val.trim();
+        ctrl.query = trimmed;
+        ctrl.marks = trimmed ? highlightSearchMatchesIn(feedEl, trimmed) : (clearSearchHighlightsIn(feedEl), []);
+        if (ctrl.marks.length > 0) {
+          ctrl.activeIndex = -1;
+          focusMatch(0, { instant: true });
+        } else {
+          ctrl.activeIndex = -1;
+          syncControls();
+        }
+      });
+
+      inputEl.addEventListener('keydown', (e) => {
+        e.stopPropagation();
+        if (e.key === 'Escape') {
+          e.preventDefault();
+          ctrl.close();
+        } else if (e.key === 'Enter') {
+          e.preventDefault();
+          if (ctrl.marks.length > 0) {
+            ctrl.step(e.shiftKey ? -1 : 1);
+          }
+        }
+      });
+    }
+
+    if (prevBtn) {
+      prevBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        ctrl.step(-1);
+      });
+    }
+
+    if (nextBtn) {
+      nextBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        ctrl.step(1);
+      });
+    }
+
+    if (closeBtn) {
+      closeBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        ctrl.close();
+      });
+    }
+
+    syncControls();
+    return ctrl;
+  }
+
+  mainFeedSearch = createFeedSearchController({
+    triggerBtn: document.getElementById('btn-chat-search'),
+    barEl: document.getElementById('chatSearchBar'),
+    inputEl: document.getElementById('chatSearchInput'),
+    countEl: document.getElementById('chatSearchCount'),
+    prevBtn: document.getElementById('chatSearchPrevBtn'),
+    nextBtn: document.getElementById('chatSearchNextBtn'),
+    closeBtn: document.getElementById('chatSearchCloseBtn'),
+    feedEl: chatFeed,
+    isPreview: false
+  });
+
+  previewFeedSearch = createFeedSearchController({
+    triggerBtn: document.getElementById('chatPreviewSearchBtn'),
+    barEl: document.getElementById('chatPreviewSearchBar'),
+    inputEl: document.getElementById('chatPreviewSearchInput'),
+    countEl: document.getElementById('chatPreviewSearchCount'),
+    prevBtn: document.getElementById('chatPreviewSearchPrevBtn'),
+    nextBtn: document.getElementById('chatPreviewSearchNextBtn'),
+    closeBtn: document.getElementById('chatPreviewSearchCloseBtn'),
+    feedEl: chatPreviewFeed,
+    isPreview: true
+  });
+
+  document.addEventListener('keydown', (e) => {
+    if (e.key !== 'Escape') return;
+    if (APP.modal && typeof APP.modal.isOpen === 'function' && APP.modal.isOpen()) return;
+    if (previewFeedSearch && previewFeedSearch.open && isPreviewOpen()) {
+      e.preventDefault();
+      e.stopPropagation();
+      previewFeedSearch.close();
+      return;
+    }
+    if (
+      mainFeedSearch &&
+      mainFeedSearch.open &&
+      !isPreviewOpen() &&
+      !(APP.history && typeof APP.history.isOpen === 'function' && APP.history.isOpen()) &&
+      !(APP.drawer && typeof APP.drawer.isOpen === 'function' && APP.drawer.isOpen()) &&
+      !state.activeBottomPanel &&
+      !state.openPopover
+    ) {
+      e.preventDefault();
+      e.stopPropagation();
+      mainFeedSearch.close();
+    }
+  }, true);
+
   APP.feed = {
     render: renderFeed,
     patchStreaming: patchStreamingMessageDOM,
@@ -5604,6 +6081,11 @@
     isPreviewEditing: () => Boolean(previewEditingMsgId),
     cancelPreviewEdit: cancelPreviewNoteEdit,
     getPreviewChatId,
-    refreshPreview
+    refreshPreview,
+    openSearch: (q) => mainFeedSearch && mainFeedSearch.openWithQuery(q),
+    closeSearch: () => mainFeedSearch && mainFeedSearch.close(),
+    isSearchOpen: () => Boolean(mainFeedSearch && mainFeedSearch.open),
+    openPreviewSearch: (q) => previewFeedSearch && previewFeedSearch.openWithQuery(q),
+    closePreviewSearch: () => previewFeedSearch && previewFeedSearch.close()
   };
 })(window.APP = window.APP || {});

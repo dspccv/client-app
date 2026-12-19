@@ -131,6 +131,7 @@ body.drawer-open .ios-text-modal textarea {
    (Chat feed stays freely scrollable; inner message actions & other chrome locked)
    ========================================================================== */
 body.mic-recording:not(.hands-free-active) .top-header,
+body.mic-recording:not(.hands-free-active) .chat-search-bar,
 body.mic-recording:not(.hands-free-active) .tier2-row,
 body.mic-recording:not(.hands-free-active) .floating-panels-layer,
 body.mic-recording:not(.hands-free-active) .dock-scrim,
@@ -149,6 +150,7 @@ body.mic-recording:not(.hands-free-active) .chat-feed .msg-note-card,
 body.mic-recording:not(.hands-free-active) .chat-feed .msg-collapsible,
 body.mic-recording:not(.hands-free-active) .chat-feed .msg-footer,
 body.mic-transcribing:not(.hands-free-active) .top-header,
+body.mic-transcribing:not(.hands-free-active) .chat-search-bar,
 body.mic-transcribing:not(.hands-free-active) .tier2-row,
 body.mic-transcribing:not(.hands-free-active) .floating-panels-layer,
 body.mic-transcribing:not(.hands-free-active) .dock-scrim,
@@ -170,8 +172,10 @@ body.mic-transcribing:not(.hands-free-active) .chat-feed .msg-footer {
 }
 
 body.mic-recording:not(.hands-free-active) .top-header,
+body.mic-recording:not(.hands-free-active) .chat-search-bar,
 body.mic-recording:not(.hands-free-active) .msg-footer,
 body.mic-transcribing:not(.hands-free-active) .top-header,
+body.mic-transcribing:not(.hands-free-active) .chat-search-bar,
 body.mic-transcribing:not(.hands-free-active) .msg-footer {
   opacity: 0.35;
   transition: opacity 0.16s ease;
@@ -374,6 +378,11 @@ html.ios-standalone:not(.kb-open) .app-shell {
   background-color: rgba(255, 255, 255, 0.08);
   color: #ffffff;
   transform: scale(0.9);
+}
+
+.hdr-ico-btn.is-active {
+  background-color: rgba(255, 255, 255, 0.09);
+  color: #ffffff;
 }
 
 .hdr-ico-btn svg {
@@ -1656,6 +1665,7 @@ html.t2-collapsed .chat-feed {
 .chat-preview-mode-title {
   min-height: 44px;
   max-width: 100%;
+  padding: 0 42px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -1673,6 +1683,7 @@ html.t2-collapsed .chat-feed {
   margin-top: -7px;
   min-height: 22px;
   max-width: 100%;
+  padding: 0 42px;
   font-size: 15.5px;
   font-weight: 500;
   line-height: 22px;
@@ -1681,6 +1692,42 @@ html.t2-collapsed .chat-feed {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+.chat-preview-search-btn {
+  position: absolute;
+  top: calc(max(10px, var(--safe-top)) + 3px);
+  right: 12px;
+  width: 38px;
+  height: 38px;
+  min-width: 38px;
+  min-height: 38px;
+  border-radius: 12px;
+  background-color: transparent;
+  color: rgba(214, 218, 228, 0.82);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: background-color 0.14s ease, color 0.14s ease, transform 0.1s ease;
+}
+
+.chat-preview-search-btn:active {
+  background-color: rgba(255, 255, 255, 0.08);
+  color: #ffffff;
+  transform: scale(0.9);
+}
+
+.chat-preview-search-btn.is-active {
+  background-color: rgba(255, 255, 255, 0.09);
+  color: #ffffff;
+}
+
+.chat-preview-search-btn svg {
+  width: 21px;
+  height: 21px;
+  display: block;
+  flex-shrink: 0;
+  overflow: visible;
 }
 
 .chat-preview-feed {
@@ -5728,4 +5775,192 @@ body.hands-free-active.hf-input-locked .t2-scrub-bar {
   pointer-events: none !important;
   opacity: 0.36 !important;
   transition: opacity 0.16s ease;
+}
+
+/* ==========================================================================
+   IN-CHAT & NOTE MODE DROPDOWN SEARCH BAR + MATCH HIGHLIGHTS
+   ========================================================================== */
+.chat-search-bar {
+  position: relative;
+  z-index: 28;
+  flex-shrink: 0;
+  width: 100%;
+  padding: 2px 16px 10px;
+  background-color: var(--bg);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  animation: chatSearchDropIn 0.16s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@keyframes chatSearchDropIn {
+  from {
+    opacity: 0;
+    transform: translate3d(0, -6px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+.chat-search-pill {
+  position: relative;
+  isolation: isolate;
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 40px;
+  padding: 0 12px 0 15px;
+  border-radius: var(--radius-pill);
+  background-color: rgba(27, 27, 35, 0.94);
+  box-shadow: inset 0 0.5px 0 rgba(232, 234, 246, 0.06);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  overflow: hidden;
+}
+
+.chat-search-pill::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  padding: 1px;
+  pointer-events: none;
+  z-index: 2;
+  background: linear-gradient(
+    135deg,
+    rgba(232, 234, 246, 0.2) 0%,
+    rgba(232, 234, 246, 0.08) 26%,
+    rgba(232, 234, 246, 0.02) 52%,
+    rgba(232, 234, 246, 0.08) 78%,
+    rgba(232, 234, 246, 0.17) 100%
+  );
+  -webkit-mask:
+    linear-gradient(#fff 0 0) content-box,
+    linear-gradient(#fff 0 0);
+  -webkit-mask-composite: xor;
+  mask:
+    linear-gradient(#fff 0 0) content-box,
+    linear-gradient(#fff 0 0);
+  mask-composite: exclude;
+}
+
+.chat-search-input {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 100%;
+  padding: 0;
+  font-size: 16px !important;
+  line-height: 1.25;
+  color: var(--menu-active-text);
+  caret-color: var(--menu-active-text);
+  -webkit-appearance: none;
+  appearance: none;
+}
+
+.chat-search-input::placeholder {
+  color: var(--text-placeholder);
+}
+
+.chat-search-input::-webkit-search-cancel-button,
+.chat-search-input::-webkit-search-decoration {
+  -webkit-appearance: none;
+  appearance: none;
+}
+
+.chat-search-count {
+  flex: 0 0 auto;
+  font-family: var(--font-sans);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1;
+  color: rgba(162, 166, 182, 0.78);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.chat-search-nav {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.chat-search-nav-btn {
+  width: 36px;
+  height: 36px;
+  min-width: 36px;
+  min-height: 36px;
+  border-radius: 50%;
+  background-color: #1b1b23;
+  color: rgba(226, 230, 240, 0.9);
+  box-shadow: inset 0 0.5px 0 rgba(232, 234, 246, 0.08);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: background-color 0.14s ease, color 0.14s ease, transform 0.1s ease, opacity 0.14s ease;
+}
+
+.chat-search-nav-btn:active:not(:disabled) {
+  background-color: #282834;
+  color: #ffffff;
+  transform: scale(0.9);
+}
+
+.chat-search-nav-btn:disabled {
+  opacity: 0.34;
+  pointer-events: none;
+}
+
+.chat-search-nav-btn svg {
+  width: 17px;
+  height: 17px;
+  stroke: currentColor;
+  fill: none;
+  stroke-width: 2.15;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  pointer-events: none;
+}
+
+.chat-search-nav-btn.is-close svg {
+  width: 15px;
+  height: 15px;
+}
+
+/* Note Mode variant seamlessly matched to #14141a / .chat-preview-input-row */
+.chat-search-bar.is-preview-search {
+  background-color: #14141a;
+  padding: 0 16px 10px;
+}
+
+.chat-search-bar.is-preview-search .chat-search-pill {
+  background-color: rgba(36, 36, 46, 0.96);
+}
+
+.chat-search-bar.is-preview-search .chat-search-nav-btn {
+  background-color: #2a2a35;
+}
+
+.chat-search-bar.is-preview-search .chat-search-nav-btn:active:not(:disabled) {
+  background-color: #343442;
+}
+
+/* Inline search match highlights (main feed + Note Mode) */
+mark.chat-search-mark {
+  background-color: rgba(184, 214, 255, 0.24);
+  color: inherit;
+  border-radius: 4px;
+  padding: 0 1px;
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
+}
+
+mark.chat-search-mark.is-active {
+  background-color: #d8e4ff;
+  color: #0c0d12 !important;
+  border-radius: 4px;
+  padding: 0 2px;
+  box-shadow: 0 0 0 1px rgba(216, 228, 255, 0.45);
 }

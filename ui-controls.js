@@ -5140,10 +5140,11 @@
 
   function duplicateActiveVoicePreset(explicitKey = null) {
     if (state.micState !== 'idle') return;
-    const targetKey = (explicitKey && state.voicePresets && state.voicePresets[explicitKey])
-      ? explicitKey
-      : state.activeVoicePreset;
-    if (!targetKey || !state.voicePresets[targetKey]) return;
+    const resolvedExplicit = explicitKey ? resolveVoicePresetKey(explicitKey) : '';
+    const targetKey = (resolvedExplicit && state.voicePresets && state.voicePresets[resolvedExplicit])
+      ? resolvedExplicit
+      : (resolveVoicePresetKey(state.activeVoicePreset) || state.activeVoicePreset);
+    if (!targetKey || !state.voicePresets || !state.voicePresets[targetKey]) return;
 
     const isAct = targetKey === state.activeVoicePreset;
     const savedSrc = state.voicePresets[targetKey];
@@ -5166,7 +5167,20 @@
     );
     clonedSaved.ttsId = resolvedTtsId;
 
-    state.voicePresets[newKey] = clonedSaved;
+    const prevPresets = state.voicePresets || {};
+    const nextPresets = {};
+    let inserted = false;
+    Object.keys(prevPresets).forEach((k) => {
+      if (k === targetKey) {
+        nextPresets[newKey] = clonedSaved;
+        inserted = true;
+      }
+      nextPresets[k] = prevPresets[k];
+    });
+    if (!inserted) {
+      nextPresets[newKey] = clonedSaved;
+    }
+    state.voicePresets = nextPresets;
     if (isAct) {
       state.activeVoicePreset = newKey;
       state.ttsId = resolvedTtsId;
@@ -7303,12 +7317,18 @@
       Object.assign({}, sourceObj, { id: newId, name: newName }),
       (sourceObj && sourceObj.aiHistoryAccess) || getPersonaAiHistoryAccess()
     );
-    state.personas.push(cloned);
-    state.activePersonaIndex = state.personas.length - 1;
+    state.personas.splice(idx, 0, cloned);
+    state.activePersonaIndex = idx;
     state.personaDraft = normalizePersona(cloned, cloned.aiHistoryAccess);
     state.aiHistoryAccess = getPersonaAiHistoryAccess();
     if (!isAct && APP.chat && typeof APP.chat.applyPersonaEndpoint === 'function') {
       APP.chat.applyPersonaEndpoint(cloned, { persist: false });
+    }
+    if (!isAct && cloned.linkedVoice) {
+      const linkedVoiceKey = resolveVoicePresetKey(cloned.linkedVoice);
+      if (linkedVoiceKey && state.voicePresets && state.voicePresets[linkedVoiceKey]) {
+        selectVoicePresetByKey(linkedVoiceKey, { source: 'manual' });
+      }
     }
 
     if (sourceId && APP.lore && typeof APP.lore.loadTree === 'function' && typeof APP.lore.saveTree === 'function') {
