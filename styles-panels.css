@@ -7814,22 +7814,23 @@ html.cs-override .popover-menu.gemini-model-menu .mdd-ep-trigger.is-active-ep {
 .ios-color-modal,
 .spectrum-color-modal {
   --panel-bg: #000000;
-  --panel-plaque-bg: #2d2d2f;
-  --panel-input-bg: color-mix(in srgb, var(--panel-plaque-bg) 75%, #000000);
-  --panel-input-focus-bg: color-mix(in srgb, var(--panel-plaque-bg) 62%, #000000);
-  --panel-plaque-active-bg: color-mix(in srgb, var(--panel-plaque-bg) 94%, #ffffff);
-  --panel-btn-bg: color-mix(in srgb, var(--panel-plaque-bg) 94%, #000000);
-  --panel-btn-active-bg: color-mix(in srgb, var(--panel-plaque-bg) 93%, #ffffff);
-  --panel-chip-bg: color-mix(in srgb, var(--panel-plaque-bg) 92%, #ffffff);
-  --panel-chip-active-bg: color-mix(in srgb, var(--panel-plaque-bg) 84%, #ffffff);
-  --panel-toggle-off-bg: color-mix(in srgb, var(--panel-plaque-bg) 85%, #ffffff);
-  --panel-on-bg: color-mix(in srgb, var(--panel-plaque-bg) 16%, #ffffff);
-  --panel-on-fg: color-mix(in srgb, var(--panel-plaque-bg) 42%, #000000);
-  --panel-slider-track: color-mix(in srgb, var(--panel-plaque-bg) 82%, #ffffff);
-  --panel-divider-color: color-mix(in srgb, var(--panel-plaque-bg) 90%, #ffffff);
-  --panel-header-divider-color: color-mix(in srgb, var(--panel-plaque-bg) 58%, transparent);
-  --panel-accordion-active-bg: color-mix(in srgb, var(--panel-plaque-bg) 42%, transparent);
-  --panel-modal-surface-bg: color-mix(in srgb, var(--panel-plaque-bg) 96%, transparent);
+  --panel-plaque-base: var(--panel-plaque-bg, #2d2d2f);
+  --panel-plaque-deep-bg: color-mix(in srgb, var(--panel-plaque-base) 52%, #000000);
+  --panel-input-bg: color-mix(in srgb, var(--panel-plaque-base) 82%, #000000);
+  --panel-input-focus-bg: color-mix(in srgb, var(--panel-plaque-base) 74%, #000000);
+  --panel-plaque-active-bg: color-mix(in srgb, var(--panel-plaque-base) 94%, #ffffff);
+  --panel-btn-bg: color-mix(in srgb, var(--panel-plaque-base) 94%, #000000);
+  --panel-btn-active-bg: color-mix(in srgb, var(--panel-plaque-base) 93%, #ffffff);
+  --panel-chip-bg: color-mix(in srgb, var(--panel-plaque-base) 92%, #ffffff);
+  --panel-chip-active-bg: color-mix(in srgb, var(--panel-plaque-base) 84%, #ffffff);
+  --panel-toggle-off-bg: color-mix(in srgb, var(--panel-plaque-base) 85%, #ffffff);
+  --panel-on-bg: color-mix(in srgb, var(--panel-plaque-base) 16%, #ffffff);
+  --panel-on-fg: color-mix(in srgb, var(--panel-plaque-base) 42%, #000000);
+  --panel-slider-track: color-mix(in srgb, var(--panel-plaque-base) 82%, #ffffff);
+  --panel-divider-color: color-mix(in srgb, var(--panel-plaque-base) 90%, #ffffff);
+  --panel-header-divider-color: color-mix(in srgb, var(--panel-plaque-base) 58%, transparent);
+  --panel-accordion-active-bg: color-mix(in srgb, var(--panel-plaque-base) 42%, transparent);
+  --panel-modal-surface-bg: color-mix(in srgb, var(--panel-plaque-base) 96%, transparent);
 
   --panel-title-color: #ffffff;
   --panel-section-label-color: #8e8e90;
@@ -7845,12 +7846,12 @@ html.cs-override .popover-menu.gemini-model-menu .mdd-ep-trigger.is-active-ep {
 #audioPanel.slide-panel,
 #personaPanel.slide-panel {
   --voice-layer-base: var(--panel-bg);
-  --voice-layer-panel: var(--panel-plaque-bg);
-  --voice-layer-deep: var(--panel-plaque-bg);
+  --voice-layer-panel: var(--panel-plaque-base);
+  --voice-layer-deep: var(--panel-plaque-base);
   --voice-layer-input: var(--panel-input-bg);
-  --voice-dropdown-bg: var(--panel-plaque-bg);
+  --voice-dropdown-bg: var(--panel-plaque-base);
   --voice-dropdown-active-bg: var(--panel-plaque-active-bg);
-  --voice-slider-card-bg: var(--panel-plaque-bg);
+  --voice-slider-card-bg: var(--panel-plaque-base);
   --voice-param-label-color: var(--panel-param-color);
   --voice-value-color: var(--panel-value-color);
 
@@ -8000,22 +8001,34 @@ html.cs-override .popover-menu.gemini-model-menu .mdd-ep-trigger.is-active-ep {
 #personaPanel.slide-panel .audio-tagpack-wrap,
 #personaPanel.slide-panel .audio-input:not(.is-bare),
 #personaPanel.slide-panel .audio-textarea {
-  background-color: var(--panel-plaque-bg);
+  background-color: var(--panel-plaque-base);
 }
 
-/* Strip any native iOS Safari or inline gradient / mask effect from text fields */
+/* Strip any native iOS Safari or inline gradient / mask / rim effect from text fields & Voice ID */
 #audioPanel.slide-panel .audio-input,
 #audioPanel.slide-panel .audio-textarea,
 #audioPanel.slide-panel .audio-tagpack-textarea,
+#audioPanel.slide-panel .audio-card input:not([type="range"]),
+#audioPanel.slide-panel .audio-card textarea,
 #personaPanel.slide-panel .audio-input,
 #personaPanel.slide-panel .audio-textarea,
-#personaPanel.slide-panel .audio-tagpack-textarea {
+#personaPanel.slide-panel .audio-tagpack-textarea,
+#personaPanel.slide-panel .audio-card input:not([type="range"]),
+#personaPanel.slide-panel .audio-card textarea {
   -webkit-appearance: none;
   appearance: none;
   background-image: none !important;
   box-shadow: none !important;
   -webkit-mask-image: none !important;
   mask-image: none !important;
+}
+
+#audioPanel.slide-panel .audio-input::before,
+#audioPanel.slide-panel .audio-input::after,
+#personaPanel.slide-panel .audio-input::before,
+#personaPanel.slide-panel .audio-input::after {
+  display: none !important;
+  background: none !important;
 }
 
 /* Pressed / active states derived from base plaque */
@@ -8061,7 +8074,7 @@ html.cs-override .popover-menu.gemini-model-menu .mdd-ep-trigger.is-active-ep {
   color: var(--panel-title-color);
 }
 
-/* Text inputs & recessed items sitting ON a base gray plaque (solid flat darker shade, zero gradient) */
+/* Text inputs & recessed items sitting ON a base gray plaque (solid flat slightly lighter recessed shade, zero gradient) */
 #audioPanel.slide-panel .audio-card .audio-input:not(.is-bare),
 #audioPanel.slide-panel .audio-row-card .audio-input:not(.is-bare),
 #audioPanel.slide-panel .audio-accordion-body .audio-input:not(.is-bare),
@@ -8086,7 +8099,8 @@ html.cs-override .popover-menu.gemini-model-menu .mdd-ep-trigger.is-active-ep {
 #personaPanel.slide-panel .lore-node-empty,
 #personaPanel.slide-panel .lore-node-item,
 #personaPanel.slide-panel .audio-nested-accordion .lore-node-item {
-  background-color: var(--panel-input-bg);
+  background-color: var(--panel-input-bg) !important;
+  background-image: none !important;
 }
 
 #audioPanel.slide-panel .audio-card .audio-input:not(.is-bare):focus,
@@ -8103,7 +8117,8 @@ html.cs-override .popover-menu.gemini-model-menu .mdd-ep-trigger.is-active-ep {
 #personaPanel.slide-panel .audio-card .audio-textarea:focus,
 #personaPanel.slide-panel .audio-accordion-body .audio-textarea:focus,
 #personaPanel.slide-panel .audio-nested-accordion .audio-textarea:focus {
-  background-color: var(--panel-input-focus-bg);
+  background-color: var(--panel-input-focus-bg) !important;
+  background-image: none !important;
 }
 
 #audioPanel.slide-panel .audio-input:not(.is-bare),
@@ -8242,7 +8257,7 @@ html.cs-override .popover-menu.gemini-model-menu .mdd-ep-trigger.is-active-ep {
 }
 
 #personaPanel.slide-panel .lore-badge.is-const {
-  background-color: color-mix(in srgb, var(--panel-plaque-bg) 74%, #ffffff);
+  background-color: color-mix(in srgb, var(--panel-plaque-base) 74%, #ffffff);
   color: var(--panel-title-color);
 }
 
@@ -8291,8 +8306,8 @@ html.cs-override .popover-menu.gemini-model-menu .mdd-ep-trigger.is-active-ep {
 
 #audioPanel.slide-panel .fab-cluster.is-expanded .fab-sat:disabled,
 #personaPanel.slide-panel .fab-cluster.is-expanded .fab-sat:disabled {
-  background-color: color-mix(in srgb, var(--panel-plaque-bg) 56%, #000000);
-  color: color-mix(in srgb, var(--panel-plaque-bg) 58%, #ffffff);
+  background-color: color-mix(in srgb, var(--panel-plaque-base) 56%, #000000);
+  color: color-mix(in srgb, var(--panel-plaque-base) 58%, #ffffff);
 }
 
 /* Slider center track derived lighter from base plaque */
@@ -8330,7 +8345,7 @@ html.cs-override .popover-menu.gemini-model-menu .mdd-ep-trigger.is-active-ep {
 }
 
 .ios-text-modal .ios-text-modal-tool-btn {
-  background-color: var(--panel-plaque-bg);
+  background-color: var(--panel-plaque-base);
   color: var(--panel-param-color);
 }
 
@@ -8339,13 +8354,13 @@ html.cs-override .popover-menu.gemini-model-menu .mdd-ep-trigger.is-active-ep {
   color: var(--panel-title-color);
 }
 
-/* Color Picker Modal (.ios-color-modal): plaques & tool buttons matched to base plaque */
+/* Color Picker Modal (.ios-color-modal): darkened like before, strictly in new base plaque hue */
 .ios-color-modal .ios-color-modal-card {
-  background-color: var(--panel-plaque-bg);
+  background-color: var(--panel-plaque-deep-bg);
 }
 
 .ios-color-modal .ios-color-tool-btn {
-  background-color: var(--panel-plaque-bg);
+  background-color: var(--panel-plaque-deep-bg);
   color: var(--panel-param-color);
 }
 
@@ -8396,7 +8411,7 @@ html.cs-override .popover-menu.gemini-model-menu .mdd-ep-trigger.is-active-ep {
 .spectrum-color-modal .spectrum-preview-card,
 .spectrum-color-modal .spectrum-swatches-row,
 .spectrum-color-modal .spectrum-act-btn.is-cancel {
-  background-color: var(--panel-plaque-bg);
+  background-color: var(--panel-plaque-base);
 }
 
 .spectrum-color-modal .spectrum-preview-k {
@@ -8456,7 +8471,7 @@ html.cs-override .ios-text-modal,
 html.cs-override .ios-color-modal,
 html.cs-override .spectrum-color-modal {
   --panel-bg: var(--cs-menu-bg);
-  --panel-plaque-bg: var(--cs-g4);
+  --panel-plaque-base: var(--cs-g4);
 }
 
 html.cs-override #audioPanel.slide-panel,
@@ -8470,12 +8485,15 @@ html.cs-override .spectrum-color-modal .spectrum-color-footer {
 html.cs-override #audioPanel.slide-panel .audio-tagpack-wrap,
 html.cs-override #personaPanel.slide-panel .audio-tagpack-wrap,
 html.cs-override .ios-text-modal .ios-text-modal-tool-btn,
-html.cs-override .ios-color-modal .ios-color-modal-card,
-html.cs-override .ios-color-modal .ios-color-tool-btn,
 html.cs-override .spectrum-color-modal .spectrum-preview-card,
 html.cs-override .spectrum-color-modal .spectrum-swatches-row,
 html.cs-override .spectrum-color-modal .spectrum-act-btn.is-cancel {
-  background-color: var(--panel-plaque-bg);
+  background-color: var(--panel-plaque-base);
+}
+
+html.cs-override .ios-color-modal .ios-color-modal-card,
+html.cs-override .ios-color-modal .ios-color-tool-btn {
+  background-color: var(--panel-plaque-deep-bg);
 }
 
 html.cs-override .ios-text-modal .ios-text-modal-field-wrap {
