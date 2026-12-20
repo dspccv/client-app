@@ -4790,20 +4790,19 @@
     }
 
     // 2. Plain-text regex extraction (Google's standard human-readable 429 message format)
-    const modelM = text.match(/model:\s*([A-Za-z0-9._:/-]+)/i);
+    const modelM = text.match(/\bmodel:\s*([A-Za-z0-9._:/-]+)/i);
     if (modelM && modelM[1]) {
       detectedModel = modelM[1].trim().replace(/^models\//i, '').replace(/[.,;)]+$/, '');
     }
-    const retryM = text.match(/(?:retry\s+in|retryDelay["']?\s*[:=]\s*["']?)\s*(\d+(?:\.\d+)?)\s*s/i);
+    const retryM = text.match(/(?:retry\s+in|retryDelay["']?\s*[:=]\s*["']?)\s*(\d+(?:\.\d+)?)\s*s\b/i);
     if (retryM && retryM[1]) {
       const sec = parseFloat(retryM[1]);
       if (Number.isFinite(sec) && sec > 0) retryAfterSec = sec;
     }
 
-    const lineMatches = text.match(/Quota exceeded for metric:[^
-]+/gi) || [];
+    const lineMatches = text.match(/Quota exceeded for metric:[^\n]+/gi) || [];
     lineMatches.forEach((line) => {
-      const limM = line.match(/limit:\s*([\d,]+)/i);
+      const limM = line.match(/\blimit:\s*([\d,]+)/i);
       if (!limM) return;
       const val = Number(limM[1].replace(/,/g, ''));
       const lowerLine = line.toLowerCase();
@@ -4817,7 +4816,7 @@
     });
 
     if (rpmLimit === null && tpmLimit === null && rpdLimit === null) {
-      const genericLimM = text.match(/limit:\s*([\d,]+)/i);
+      const genericLimM = text.match(/\blimit:\s*([\d,]+)/i);
       if (genericLimM) {
         classifyViolation('', text, genericLimM[1].replace(/,/g, ''));
       }
@@ -6717,9 +6716,13 @@
       if (!raw) return resp.statusText || '';
       try {
         const j = JSON.parse(raw);
-        if (j && j.error) {
-          const msg = j.error.message || '';
-          const metaRaw = j.error.metadata && j.error.metadata.raw ? String(j.error.metadata.raw) : '';
+        const errObj = Array.isArray(j) ? (j[0] && j[0].error) : (j && j.error);
+        if (errObj) {
+          if (resp.status === 429 && (Array.isArray(errObj.details) || /generativelanguage|quota/i.test(raw))) {
+            parseGeminiQuotaError(raw, '');
+          }
+          const msg = errObj.message || '';
+          const metaRaw = errObj.metadata && errObj.metadata.raw ? String(errObj.metadata.raw) : '';
           if (metaRaw && metaRaw !== msg) {
             return msg ? `${msg} — ${metaRaw}` : metaRaw;
           }
