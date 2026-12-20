@@ -74,7 +74,7 @@
       display: flex;
       flex-direction: column;
       border-radius: 23px;
-      background-color: #16161c;
+      background-color: var(--panel-popover-bg);
       background-image: none;
       box-shadow:
         0 24px 60px rgba(0, 0, 0, 0.9),
@@ -159,10 +159,10 @@
       pointer-events: none;
       background: linear-gradient(
         90deg,
-        rgba(255, 255, 255, 0) 0%,
-        rgba(255, 255, 255, 0.07) 14%,
-        rgba(255, 255, 255, 0.07) 86%,
-        rgba(255, 255, 255, 0) 100%
+        color-mix(in srgb, var(--panel-divider-color) 0%, transparent) 0%,
+        var(--panel-divider-color) 14%,
+        var(--panel-divider-color) 86%,
+        color-mix(in srgb, var(--panel-divider-color) 0%, transparent) 100%
       );
     }
 
@@ -217,7 +217,7 @@
       min-width: 33px;
       min-height: 33px;
       border-radius: 50%;
-      background-color: #23232e;
+      background-color: var(--panel-chip-bg);
       color: rgba(214, 218, 228, 0.86);
       display: inline-flex;
       align-items: center;
@@ -242,7 +242,7 @@
 
     .oled-spinner-left-btn:active:not(:disabled),
     .os-sheet-close-btn:active {
-      background-color: #2f2f3d;
+      background-color: var(--panel-chip-active-bg);
       color: #ffffff;
       transform: scale(0.9);
     }
@@ -286,7 +286,7 @@
     }
 
     .os-row.is-selected {
-      background-color: #23232e;
+      background-color: var(--panel-plaque-active-bg);
       box-shadow: none;
     }
 
@@ -316,11 +316,11 @@
 
     .os-row.is-hold-priming {
       transform: scale(0.975);
-      background-color: #2f2f3d;
+      background-color: var(--panel-plaque-elevated-bg);
     }
 
     .os-row.ctx-active {
-      background-color: #2a2a37;
+      background-color: var(--panel-plaque-active-bg);
     }
 
     .os-row-select {
@@ -341,7 +341,7 @@
     }
 
     .os-row:not(.is-selected) .os-row-select:active {
-      background-color: rgba(255, 255, 255, 0.045);
+      background-color: var(--panel-accordion-active-bg);
     }
 
     .os-row-select.no-menu-pad {
@@ -355,7 +355,7 @@
       min-width: 40px;
       border-radius: 50%;
       overflow: hidden;
-      background-color: rgba(255, 255, 255, 0.065);
+      background-color: var(--panel-plaque-bg);
       color: rgba(206, 210, 222, 0.82);
       display: inline-flex;
       align-items: center;
@@ -369,7 +369,7 @@
     }
 
     .os-row.is-selected .os-row-avatar {
-      background-color: #2f2f3d;
+      background-color: var(--panel-plaque-elevated-bg);
       color: #ffffff;
       box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.2);
     }
@@ -478,7 +478,7 @@
       border-radius: 50%;
       padding: 0;
       margin-right: 2px;
-      background-color: rgba(255, 255, 255, 0.065);
+      background-color: var(--panel-chip-bg);
       box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.14);
       color: rgba(196, 200, 214, 0.86);
       display: inline-flex;
@@ -498,14 +498,14 @@
     }
 
     .os-row.is-selected .os-row-link-btn {
-      background-color: #2f2f3d;
+      background-color: var(--panel-plaque-elevated-bg);
       box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.22);
       color: rgba(236, 239, 246, 0.94);
     }
 
     .os-row-link-btn:active,
     .os-row-link-btn.is-open {
-      background-color: #393949;
+      background-color: var(--panel-chip-active-bg);
       box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.34);
       color: #ffffff;
     }
@@ -676,7 +676,7 @@
       max-width: 236px;
       padding: 10px 13px 11px;
       border-radius: 17px;
-      background-color: #1c1c25;
+      background-color: var(--panel-popover-bg);
       background-image: none;
       box-shadow:
         0 16px 40px rgba(0, 0, 0, 0.92),
@@ -872,48 +872,7 @@
       }
     }
 
-    /* Color Scheme Override (html.cs-override) */
-    html.cs-override .oled-spinner-panel {
-      background-color: var(--cs-g3);
-    }
-    html.cs-override .os-row-avatar,
-    html.cs-override .os-row-link-btn {
-      background-color: var(--cs-g4);
-    }
-    html.cs-override .oled-spinner-left-btn,
-    html.cs-override .os-sheet-close-btn,
-    html.cs-override .os-row.is-selected {
-      background-color: var(--cs-g5);
-    }
-    html.cs-override .os-row.is-selected::after {
-      background: linear-gradient(
-        135deg,
-        rgba(var(--cs-hi-rgb), 0.22) 0%,
-        rgba(var(--cs-hi-rgb), 0.105) 34%,
-        rgba(var(--cs-hi-rgb), 0.065) 68%,
-        rgba(var(--cs-hi-rgb), 0.175) 100%
-      );
-    }
-    html.cs-override .os-row:not(.is-selected) .os-row-select:active {
-      background-color: rgba(var(--cs-hi-rgb), 0.08);
-    }
-    html.cs-override .oled-spinner-left-btn:active:not(:disabled),
-    html.cs-override .os-sheet-close-btn:active,
-    html.cs-override .os-row.is-hold-priming,
-    html.cs-override .os-row.is-selected .os-row-avatar,
-    html.cs-override .os-row.is-selected .os-row-link-btn {
-      background-color: var(--cs-g6);
-    }
-    html.cs-override .os-row.ctx-active {
-      background-color: var(--cs-g5);
-    }
-    html.cs-override .os-row-link-btn:active,
-    html.cs-override .os-row-link-btn.is-open {
-      background-color: var(--cs-g7);
-    }
-    html.cs-override .os-tooltip-card {
-      background-color: var(--cs-g4);
-    }
+    /* Surfaces inherit live --panel-plaque-bg & --panel-popover-bg formulas under html.cs-override */
   `;
 
   let backdropEl = null;

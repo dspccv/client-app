@@ -4363,7 +4363,7 @@
           }
         }
       }
-      html += `<button type="button" class="info-download-btn" id="infoDownloadAudioBtn" style="margin-top:6px;width:100%;height:34px;padding:0 12px;border-radius:10px;background-color:var(--surface-composer);color:var(--menu-active-text);font-size:13px;font-weight:500;display:flex;align-items:center;justify-content:center;gap:6px;transition:opacity 0.14s ease, background-color 0.14s ease;">Download audio</button>`;
+      html += `<button type="button" class="info-download-btn" id="infoDownloadAudioBtn" style="margin-top:6px;width:100%;height:34px;padding:0 12px;border-radius:10px;background-color:var(--panel-btn-bg);color:var(--menu-active-text);font-size:13px;font-weight:500;display:flex;align-items:center;justify-content:center;gap:6px;transition:opacity 0.14s ease, background-color 0.14s ease;">Download audio</button>`;
       html += '</div>';
 
       popoverMenu.innerHTML = html;
@@ -4482,7 +4482,7 @@
         }
         .confirm-modal-card {
           width: min(100%, 284px);
-          background-color: var(--menu-bg, #1e1f24);
+          background-color: var(--panel-popover-bg);
           border-radius: 20px;
           padding: 18px 16px 14px;
           box-shadow: 0 20px 48px rgba(0, 0, 0, 0.86);
@@ -4533,15 +4533,15 @@
           transform: scale(0.97);
         }
         .confirm-modal-btn.is-cancel {
-          background-color: var(--surface-composer, #2e3038);
+          background-color: var(--panel-btn-bg);
           color: var(--menu-text, #c4c7ce);
         }
         .confirm-modal-btn.is-cancel:active {
-          background-color: var(--composer-btn, #3e414c);
+          background-color: var(--panel-btn-active-bg);
         }
         .confirm-modal-btn.is-confirm {
-          background-color: var(--save-bg, #cfd2da);
-          color: var(--save-fg, #121316);
+          background-color: var(--panel-on-bg);
+          color: var(--panel-on-fg);
         }
         .confirm-modal-btn.is-confirm:active {
           opacity: 0.86;
@@ -4824,7 +4824,7 @@
         width: 22px;
         height: 22px;
         border-radius: 50%;
-        background-color: var(--menu-bg);
+        background-color: var(--panel-btn-bg);
         color: var(--menu-active-text);
         font-size: 14px;
         line-height: 1;
@@ -4834,7 +4834,7 @@
         flex-shrink: 0;
       }
       #audioPanel .audio-sample-rm:active {
-        background-color: var(--composer-btn);
+        background-color: var(--panel-btn-active-bg);
       }
       #audioPanel .audio-script-row {
         display: flex;
@@ -4856,7 +4856,7 @@
         width: 36px;
         height: 36px;
         border-radius: 10px;
-        background-color: var(--surface-composer, #2e3038);
+        background-color: var(--panel-btn-bg);
         color: var(--menu-active-text, #e3e3e3);
         display: inline-flex;
         align-items: center;
@@ -4874,7 +4874,7 @@
         stroke-linejoin: round;
       }
       #audioPanel .audio-script-icon-btn:active:not(:disabled) {
-        background-color: var(--composer-btn, #3e414c);
+        background-color: var(--panel-btn-active-bg);
         transform: scale(0.95);
       }
       #audioPanel .audio-script-icon-btn:disabled {
@@ -4919,7 +4919,7 @@
         width: 224px;
         padding: 6px;
         border-radius: 23px;
-        background-color: #1c1c21;
+        background-color: var(--panel-popover-bg);
         background-image: none;
         backdrop-filter: none;
         -webkit-backdrop-filter: none;
@@ -4961,7 +4961,7 @@
         transition: background-color 0.12s ease, color 0.12s ease, opacity 0.12s ease;
       }
       .ctx-menu.ios-ctx-menu.voice-preset-ctx-menu .vp-ctx-item:active:not(:disabled) {
-        background-color: rgba(255, 255, 255, 0.085);
+        background-color: var(--panel-plaque-active-bg);
         color: #ffffff;
       }
       .ctx-menu.ios-ctx-menu.voice-preset-ctx-menu .vp-ctx-item.is-danger {
@@ -5003,10 +5003,10 @@
         margin: 4px 14px;
         background: linear-gradient(
           90deg,
-          rgba(255, 255, 255, 0) 0%,
-          rgba(255, 255, 255, 0.09) 14%,
-          rgba(255, 255, 255, 0.09) 86%,
-          rgba(255, 255, 255, 0) 100%
+          color-mix(in srgb, var(--panel-divider-color) 0%, transparent) 0%,
+          var(--panel-divider-color) 14%,
+          var(--panel-divider-color) 86%,
+          color-mix(in srgb, var(--panel-divider-color) 0%, transparent) 100%
         );
       }
     `;

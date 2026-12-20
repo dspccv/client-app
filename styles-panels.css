@@ -1682,7 +1682,7 @@
   z-index: 90;
   width: 198px;
   padding: 5px;
-  background-color: var(--bg-ctx-menu);
+  background-color: var(--panel-popover-bg);
   border-radius: 16px;
   box-shadow: 0 16px 40px rgba(0, 0, 0, 0.82);
   display: flex;
@@ -1719,7 +1719,7 @@
   transition: background-color 0.12s ease;
 }
 
-.ctx-item:active { background-color: var(--bg-surface-hover); }
+.ctx-item:active { background-color: var(--panel-plaque-active-bg); }
 
 .ctx-item-left {
   display: inline-flex;
@@ -1742,7 +1742,7 @@
   width: 224px;
   padding: 5px;
   border-radius: 16px;
-  background-color: rgba(34, 36, 40, 0.94);
+  background-color: var(--panel-modal-surface-bg);
   backdrop-filter: blur(22px);
   -webkit-backdrop-filter: blur(22px);
   box-shadow: 0 18px 46px rgba(0, 0, 0, 0.86);
@@ -1760,7 +1760,7 @@
 .ctx-sep {
   height: 1px;
   margin: 2px 10px;
-  background-color: rgba(255, 255, 255, 0.08);
+  background-color: color-mix(in srgb, var(--panel-divider-color) 65%, transparent);
   flex-shrink: 0;
   pointer-events: none;
 }
@@ -2293,7 +2293,7 @@
   width: 100%;
   padding: 16px 14px 14px;
   border-radius: 16px;
-  background-color: var(--menu-dark);
+  background-color: var(--panel-popover-bg);
   box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
   display: flex;
   flex-direction: column;
@@ -2325,7 +2325,7 @@
   border-radius: 12px;
   font-size: 15px;
   font-weight: 500;
-  background-color: var(--surface-composer);
+  background-color: var(--panel-btn-bg);
   color: var(--menu-active-text);
   display: inline-flex;
   align-items: center;
@@ -2335,7 +2335,7 @@
 
 .ios-confirm-btn:active {
   transform: scale(0.96);
-  background-color: var(--composer-btn);
+  background-color: var(--panel-btn-active-bg);
 }
 
 .ios-confirm-btn.is-danger {
@@ -2349,8 +2349,8 @@
 }
 
 .ios-confirm-btn.is-primary {
-  background-color: var(--save-bg);
-  color: var(--save-fg);
+  background-color: var(--panel-on-bg);
+  color: var(--panel-on-fg);
   font-weight: 600;
 }
 
@@ -3280,12 +3280,12 @@
   color: var(--text-level);
   padding: 2px 6px;
   border-radius: 6px;
-  background-color: var(--menu-dark);
+  background-color: var(--panel-popover-recessed-bg);
   transition: background-color 0.12s ease, color 0.12s ease;
 }
 
 .mdd-refresh-btn:active {
-  background-color: var(--surface-composer);
+  background-color: var(--panel-plaque-active-bg);
   color: var(--menu-active-text);
 }
 
@@ -5520,6 +5520,9 @@ html.pin-locked .pin-lock-cancel-btn {
   background-color: var(--panel-input-bg);
   background-image: none;
   box-shadow: none;
+  -webkit-mask-image: none;
+  mask-image: none;
+  color-scheme: dark;
 }
 
 #audioPanel.slide-panel .audio-card .audio-input:not(.is-bare):focus,
@@ -7313,9 +7316,7 @@ html.cs-override #drawer .media-mgr-tabs,
 html.cs-override #drawer .media-mgr-tool-btn,
 html.cs-override #drawer .cs-reset-btn,
 html.cs-override .history-glass-btn,
-html.cs-override .history-header-bar.is-searching .history-search-pill,
-html.cs-override .ctx-menu.ios-ctx-menu,
-html.cs-override .ctx-menu.ios-ctx-menu.voice-preset-ctx-menu {
+html.cs-override .history-header-bar.is-searching .history-search-pill {
   background-color: var(--cs-g4);
 }
 
@@ -7756,7 +7757,7 @@ html.cs-override #drawer .audio-slider-card input[type="range"].mono-range::-moz
   min-height: 38px;
   padding: 6px 10px 6px 12px;
   border-radius: 17px;
-  background-color: rgba(255, 255, 255, 0.045);
+  background-color: var(--panel-plaque-bg);
   color: var(--menu-active-text, #f1f3f6);
   display: flex;
   align-items: center;
@@ -7770,11 +7771,11 @@ html.cs-override #drawer .audio-slider-card input[type="range"].mono-range::-moz
 }
 
 .popover-menu.gemini-model-menu .mdd-ep-trigger:active {
-  background-color: rgba(255, 255, 255, 0.1);
+  background-color: var(--panel-plaque-elevated-bg);
 }
 
 .popover-menu.gemini-model-menu .mdd-ep-trigger.is-active-ep {
-  background-color: rgba(255, 255, 255, 0.085);
+  background-color: var(--panel-plaque-active-bg);
 }
 
 .popover-menu.gemini-model-menu .mdd-ep-title-wrap {
@@ -7830,7 +7831,7 @@ html.cs-override #drawer .audio-slider-card input[type="range"].mono-range::-moz
   min-width: 32px;
   flex-shrink: 0;
   border-radius: 50%;
-  background-color: rgba(255, 255, 255, 0.045);
+  background-color: var(--panel-plaque-bg);
   color: var(--text-level, #9a9eae);
   display: inline-flex;
   align-items: center;
@@ -7840,7 +7841,7 @@ html.cs-override #drawer .audio-slider-card input[type="range"].mono-range::-moz
 }
 
 .popover-menu.gemini-model-menu .mdd-ep-refresh:active:not(:disabled) {
-  background-color: rgba(255, 255, 255, 0.12);
+  background-color: var(--panel-plaque-elevated-bg);
   color: #ffffff;
 }
 
@@ -7859,14 +7860,7 @@ html.cs-override #drawer .drawer-key-refresh-btn:not(:active) {
   background-color: var(--cs-g3);
 }
 
-html.cs-override .popover-menu.gemini-model-menu .mdd-ep-trigger,
-html.cs-override .popover-menu.gemini-model-menu .mdd-ep-refresh {
-  background-color: rgba(var(--cs-hi-rgb), 0.08);
-}
-
-html.cs-override .popover-menu.gemini-model-menu .mdd-ep-trigger.is-active-ep {
-  background-color: rgba(var(--cs-hi-rgb), 0.14);
-}
+/* Multi-endpoint triggers inherit live --panel-plaque-* formulas */
 
 /* Google AI Studio quota & usage card inside Billing & Balance */
 #drawer .stats-gstudio-card {
