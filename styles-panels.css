@@ -1854,7 +1854,7 @@
   isolation: isolate;
   width: 100%;
   border-radius: 23px;
-  background-color: rgba(29, 29, 35, 0.96);
+  background-color: var(--panel-modal-surface-bg);
   background-image: none;
   backdrop-filter: blur(20px);
   -webkit-backdrop-filter: blur(20px);
@@ -1906,13 +1906,13 @@
   padding: 0 20px;
   font-size: 16px !important;
   line-height: 1.3;
-  color: var(--menu-active-text);
-  caret-color: var(--menu-active-text);
+  color: var(--panel-param-color);
+  caret-color: var(--panel-title-color);
   display: block;
 }
 
 .ios-text-modal-input::placeholder {
-  color: var(--text-placeholder);
+  color: var(--panel-placeholder-color);
 }
 
 .ios-text-modal-textarea {
@@ -1922,8 +1922,8 @@
   padding: 13px 18px;
   font-size: 16px !important;
   line-height: 1.42;
-  color: var(--menu-active-text);
-  caret-color: var(--menu-active-text);
+  color: var(--panel-param-color);
+  caret-color: var(--panel-title-color);
   resize: none;
   overflow-y: auto;
   -webkit-overflow-scrolling: touch;
@@ -1931,7 +1931,7 @@
 }
 
 .ios-text-modal-textarea::placeholder {
-  color: var(--text-placeholder);
+  color: var(--panel-placeholder-color);
 }
 
 .ios-text-modal-tools {
@@ -1951,8 +1951,8 @@
   min-width: 40px;
   min-height: 40px;
   border-radius: 50%;
-  background-color: #2b2b33;
-  color: rgba(214, 218, 228, 0.88);
+  background-color: var(--panel-plaque-bg);
+  color: var(--panel-param-color);
   box-shadow:
     0 4px 14px rgba(0, 0, 0, 0.48),
     inset 0 0.5px 0 rgba(232, 234, 246, 0.08);
@@ -1968,8 +1968,8 @@
 }
 
 .ios-text-modal-tool-btn:active:not(:disabled) {
-  background-color: #35353f;
-  color: #ffffff;
+  background-color: var(--panel-plaque-active-bg);
+  color: var(--panel-title-color);
   transform: scale(0.9);
 }
 
@@ -2048,7 +2048,7 @@
   width: 100%;
   padding: 10px;
   border-radius: 16px;
-  background-color: var(--menu-dark);
+  background-color: var(--panel-plaque-deep-bg);
   box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
   pointer-events: none;
 }
@@ -2163,8 +2163,8 @@
   width: 100%;
   aspect-ratio: 1 / 1;
   border-radius: 5px;
-  background-color: #262830;
-  color: rgba(241, 243, 246, 0.9);
+  background-color: var(--panel-input-bg);
+  color: var(--panel-param-color);
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -2174,12 +2174,12 @@
 
 .ios-color-custom-action:active:not(:disabled) {
   transform: scale(0.86);
-  background-color: var(--surface-composer);
+  background-color: var(--panel-plaque-active-bg);
 }
 
 .ios-color-custom-action.is-apply:not(:disabled) {
-  background-color: var(--save-bg);
-  color: var(--save-fg);
+  background-color: var(--panel-on-bg);
+  color: var(--panel-on-fg);
 }
 
 .ios-color-custom-action.is-apply:active:not(:disabled) {
@@ -2216,8 +2216,8 @@
   width: 100%;
   aspect-ratio: 1 / 1;
   border-radius: 5px;
-  background-color: var(--menu-dark);
-  color: var(--menu-active-text);
+  background-color: var(--panel-plaque-deep-bg);
+  color: var(--panel-param-color);
   box-shadow: 0 6px 18px rgba(0, 0, 0, 0.45);
   display: inline-flex;
   align-items: center;
@@ -2242,12 +2242,13 @@
 
 .ios-color-tool-btn:active {
   transform: scale(0.86);
-  background-color: var(--surface-composer);
+  background-color: var(--panel-plaque-active-bg);
+  color: var(--panel-title-color);
 }
 
 .ios-color-tool-btn.is-active {
-  background-color: var(--surface-composer);
-  color: var(--text-bright);
+  background-color: var(--panel-plaque-active-bg);
+  color: var(--panel-title-color);
 }
 
 .ios-color-tool-btn svg {
@@ -4896,12 +4897,26 @@ html.pin-locked .pin-lock-cancel-btn {
 
 /* ==========================================================================
    UNIFIED SETTINGS REDESIGN (#audioPanel, #personaPanel, #drawer) & MAIN CHAT PILL RADII
-   Canvas #0c0c10, flat matte plaques #1c1c21 with pill geometry (9999px / 23px),
-   tapered dividers, collapsed dock Liquid Glass buttons, +1px text (+2px accordions),
-   50px slider hit-box; close FABs untouched.
+   #audioPanel & #personaPanel use master --panel-* tokens from styles-core.css;
+   #drawer retains its dedicated #0c0c10 / #1c1c21 palette until restyled.
    ========================================================================== */
 #audioPanel.slide-panel,
-#personaPanel.slide-panel,
+#personaPanel.slide-panel {
+  --voice-layer-base: var(--panel-bg);
+  --voice-layer-panel: var(--panel-plaque-bg);
+  --voice-layer-deep: var(--panel-plaque-bg);
+  --voice-layer-input: var(--panel-input-bg);
+  --voice-dropdown-bg: var(--panel-plaque-bg);
+  --voice-dropdown-active-bg: var(--panel-plaque-active-bg);
+  --voice-slider-card-bg: var(--panel-plaque-bg);
+  --voice-param-label-size: 16px;
+  --voice-param-label-weight: 470;
+  --voice-param-label-color: var(--panel-param-color);
+  --voice-value-color: var(--panel-value-color);
+  background-color: var(--panel-bg);
+  background-image: none;
+}
+
 #drawer {
   --voice-layer-base: #0c0c10;
   --voice-layer-panel: #1c1c21;
@@ -4919,7 +4934,11 @@ html.pin-locked .pin-lock-cancel-btn {
 }
 
 #audioPanel.slide-panel .audio-panel-header,
-#personaPanel.slide-panel .audio-panel-header,
+#personaPanel.slide-panel .audio-panel-header {
+  position: relative;
+  background-color: var(--panel-bg);
+}
+
 #drawer .audio-panel-header {
   position: relative;
   background-color: #0c0c10;
@@ -4936,20 +4955,20 @@ html.pin-locked .pin-lock-cancel-btn {
   pointer-events: none;
   background: linear-gradient(
     90deg,
-    rgba(255, 255, 255, 0) 0%,
-    rgba(255, 255, 255, 0.07) 14%,
-    rgba(255, 255, 255, 0.07) 86%,
-    rgba(255, 255, 255, 0) 100%
+    color-mix(in srgb, var(--panel-header-divider-color) 0%, transparent) 0%,
+    var(--panel-header-divider-color) 14%,
+    var(--panel-header-divider-color) 86%,
+    color-mix(in srgb, var(--panel-header-divider-color) 0%, transparent) 100%
   );
 }
 
 #audioPanel.slide-panel .audio-panel-title,
 #personaPanel.slide-panel .audio-panel-title {
   font-family: var(--font-sans);
-  font-size: 19px;
-  font-weight: 560;
-  letter-spacing: -0.015em;
-  color: rgba(242, 244, 250, 0.95);
+  font-size: 28px;
+  font-weight: 400;
+  letter-spacing: -0.012em;
+  color: var(--panel-title-color);
 }
 
 #audioPanel.slide-panel .audio-panel-scroll,
@@ -5091,9 +5110,17 @@ html.pin-locked .pin-lock-cancel-btn {
   padding: 6px 0 12px;
 }
 
-/* Typography (+1px everywhere, +2px on accordions) */
+/* Typography (+1px everywhere, +2px on accordions; #audioPanel/#personaPanel use --panel-* text tokens) */
 #audioPanel.slide-panel .section-label,
-#personaPanel.slide-panel .section-label,
+#personaPanel.slide-panel .section-label {
+  background-color: transparent;
+  font-family: var(--font-sans);
+  font-size: 13.5px;
+  font-weight: 500;
+  letter-spacing: 0.005em;
+  color: var(--panel-section-label-color);
+}
+
 #drawer .section-label {
   background-color: transparent;
   font-family: var(--font-sans);
@@ -5106,7 +5133,11 @@ html.pin-locked .pin-lock-cancel-btn {
 #audioPanel.slide-panel .section-label strong,
 #audioPanel.slide-panel .section-label-val,
 #personaPanel.slide-panel .section-label strong,
-#personaPanel.slide-panel .section-label-val,
+#personaPanel.slide-panel .section-label-val {
+  font-weight: 580;
+  color: var(--panel-param-color);
+}
+
 #drawer .section-label strong,
 #drawer .section-label-val {
   font-weight: 580;
@@ -5114,7 +5145,15 @@ html.pin-locked .pin-lock-cancel-btn {
 }
 
 #audioPanel.slide-panel .audio-accordion-trigger,
-#personaPanel.slide-panel .audio-accordion-trigger,
+#personaPanel.slide-panel .audio-accordion-trigger {
+  font-family: var(--font-sans);
+  font-size: 17.5px;
+  font-weight: 560;
+  letter-spacing: -0.015em;
+  color: var(--panel-accordion-color);
+  border-radius: var(--radius-pill);
+}
+
 #drawer .audio-accordion-trigger {
   font-family: var(--font-sans);
   font-size: 17.5px;
@@ -5125,7 +5164,13 @@ html.pin-locked .pin-lock-cancel-btn {
 }
 
 #audioPanel.slide-panel .audio-accordion.is-sub > .audio-accordion-trigger,
-#personaPanel.slide-panel .audio-accordion.is-sub > .audio-accordion-trigger,
+#personaPanel.slide-panel .audio-accordion.is-sub > .audio-accordion-trigger {
+  font-size: 17px;
+  font-weight: 520;
+  letter-spacing: -0.014em;
+  color: var(--panel-sub-accordion-color);
+}
+
 #drawer .audio-accordion.is-sub > .audio-accordion-trigger {
   font-size: 17px;
   font-weight: 520;
@@ -5134,18 +5179,28 @@ html.pin-locked .pin-lock-cancel-btn {
 }
 
 #audioPanel.slide-panel .audio-accordion-trigger:active,
-#personaPanel.slide-panel .audio-accordion-trigger:active,
+#personaPanel.slide-panel .audio-accordion-trigger:active {
+  background-color: var(--panel-accordion-active-bg);
+}
+
 #drawer .audio-accordion-trigger:active {
   background-color: rgba(255, 255, 255, 0.045);
 }
 
 #audioPanel.slide-panel .audio-field-label,
 #personaPanel.slide-panel .audio-field-label,
-#drawer .audio-field-label,
 #audioPanel.slide-panel .audio-accordion-stack .audio-nested-trigger,
 #personaPanel.slide-panel .audio-accordion-stack .audio-nested-trigger,
 #audioPanel.slide-panel .audio-accordion-stack .audio-nested-trigger.open,
 #personaPanel.slide-panel .audio-accordion-stack .audio-nested-trigger.open {
+  font-family: var(--font-sans);
+  font-size: 16px;
+  font-weight: 470;
+  letter-spacing: -0.012em;
+  color: var(--panel-param-color);
+}
+
+#drawer .audio-field-label {
   font-family: var(--font-sans);
   font-size: 16px;
   font-weight: 470;
@@ -5156,7 +5211,14 @@ html.pin-locked .pin-lock-cancel-btn {
 #audioPanel.slide-panel .audio-select-btn,
 #audioPanel.slide-panel .audio-switch-val,
 #personaPanel.slide-panel .audio-select-btn,
-#personaPanel.slide-panel .audio-switch-val,
+#personaPanel.slide-panel .audio-switch-val {
+  font-family: var(--font-sans);
+  font-size: 15.5px;
+  font-weight: 460;
+  letter-spacing: -0.008em;
+  color: var(--panel-value-color);
+}
+
 #drawer .audio-select-btn,
 #drawer .audio-switch-val {
   font-family: var(--font-sans);
@@ -5166,7 +5228,13 @@ html.pin-locked .pin-lock-cancel-btn {
   color: rgba(178, 182, 198, 0.9);
 }
 
-#personaPanel.slide-panel .accordion-balance-val,
+#personaPanel.slide-panel .accordion-balance-val {
+  font-family: var(--font-sans);
+  font-size: 15px;
+  font-weight: 480;
+  color: var(--panel-value-color);
+}
+
 #drawer .accordion-balance-val {
   font-family: var(--font-sans);
   font-size: 15px;
@@ -5175,7 +5243,10 @@ html.pin-locked .pin-lock-cancel-btn {
 }
 
 #audioPanel.slide-panel .audio-select-btn.is-placeholder > span,
-#personaPanel.slide-panel .audio-select-btn.is-placeholder > span,
+#personaPanel.slide-panel .audio-select-btn.is-placeholder > span {
+  color: var(--panel-placeholder-color);
+}
+
 #drawer .audio-select-btn.is-placeholder > span {
   color: rgba(142, 146, 162, 0.58);
 }
@@ -5183,7 +5254,10 @@ html.pin-locked .pin-lock-cancel-btn {
 #audioPanel.slide-panel .audio-select-btn .chev,
 #audioPanel.slide-panel .audio-preset-btn .chev,
 #personaPanel.slide-panel .audio-select-btn .chev,
-#personaPanel.slide-panel .audio-preset-btn .chev,
+#personaPanel.slide-panel .audio-preset-btn .chev {
+  stroke: var(--panel-chevron-color);
+}
+
 #drawer .audio-select-btn .chev,
 #drawer .media-mgr-tool-btn .chev {
   stroke: rgba(176, 180, 196, 0.8);
@@ -5194,13 +5268,20 @@ html.pin-locked .pin-lock-cancel-btn {
   width: var(--voice-select-chev-w, 14px);
   height: var(--voice-select-chev-w, 14px);
   margin-right: 0;
-  stroke: rgba(176, 180, 196, 0.8);
+  stroke: var(--panel-chevron-color);
   stroke-width: 2.1;
 }
 
-/* Frameless accordion chevrons — bold & prominent, slightly tuned down */
+/* Frameless accordion chevrons — bold & prominent */
 #audioPanel.slide-panel .audio-accordion-trigger .chev,
-#personaPanel.slide-panel .audio-accordion-trigger .chev,
+#personaPanel.slide-panel .audio-accordion-trigger .chev {
+  width: 19px;
+  height: 19px;
+  margin-right: -1px;
+  stroke: var(--panel-accordion-color);
+  stroke-width: 2.55;
+}
+
 #drawer .audio-accordion-trigger .chev {
   width: 19px;
   height: 19px;
@@ -5216,11 +5297,18 @@ html.pin-locked .pin-lock-cancel-btn {
   font-family: var(--font-sans);
   font-size: 13px;
   font-weight: 450;
-  color: rgba(154, 158, 174, 0.68);
+  color: var(--panel-muted-color);
 }
 
 #personaPanel.slide-panel .persona-selfhost-hint,
-#audioPanel.slide-panel .persona-selfhost-hint,
+#audioPanel.slide-panel .persona-selfhost-hint {
+  font-family: var(--font-sans);
+  font-size: 12.5px;
+  line-height: 1.45;
+  padding: 2px 10px 4px;
+  color: var(--panel-muted-color);
+}
+
 #drawer .persona-selfhost-hint {
   font-family: var(--font-sans);
   font-size: 12.5px;
@@ -5230,14 +5318,19 @@ html.pin-locked .pin-lock-cancel-btn {
 }
 
 #personaPanel.slide-panel .persona-selfhost-hint code,
-#audioPanel.slide-panel .persona-selfhost-hint code,
+#audioPanel.slide-panel .persona-selfhost-hint code {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  color: #c2c2c6;
+}
+
 #drawer .persona-selfhost-hint code {
   font-family: var(--font-mono);
   font-size: 12px;
   color: rgba(206, 210, 224, 0.86);
 }
 
-/* Flat matte gray plaques matching #historyDrawer toolbar buttons (.history-glass-btn) with pill geometry */
+/* Flat matte gray plaques with pill geometry (level-0 inputs share base plaque color) */
 #audioPanel.slide-panel .audio-card,
 #audioPanel.slide-panel .audio-row-card,
 #audioPanel.slide-panel .audio-slider-card,
@@ -5251,7 +5344,16 @@ html.pin-locked .pin-lock-cancel-btn {
 #personaPanel.slide-panel .audio-nested-accordion,
 #personaPanel.slide-panel .audio-accordion-body,
 #personaPanel.slide-panel .audio-preset-btn,
-#personaPanel.slide-panel .audio-tagpack-wrap,
+#personaPanel.slide-panel .audio-tagpack-wrap {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  background-color: var(--panel-plaque-bg);
+  background-image: none;
+  box-shadow: none;
+  border-radius: 23px;
+}
+
 #drawer .audio-card,
 #drawer .audio-row-card,
 #drawer .drawer-section-card,
@@ -5283,32 +5385,36 @@ html.pin-locked .pin-lock-cancel-btn {
   font-size: 17px;
   font-weight: 520;
   letter-spacing: -0.014em;
-  color: rgba(242, 244, 250, 0.96);
+  color: var(--panel-param-color);
 }
 
 #audioPanel.slide-panel .audio-preset-btn:active,
 #audioPanel.slide-panel .audio-preset-btn.open,
 #audioPanel.slide-panel .audio-preset-btn.ctx-active,
 #audioPanel.slide-panel .audio-preset-btn.context-highlight,
-#personaPanel.slide-panel .audio-preset-btn:active,
-#personaPanel.slide-panel .audio-preset-btn.open,
-#personaPanel.slide-panel .audio-preset-btn.ctx-active,
-#personaPanel.slide-panel .audio-preset-btn.context-highlight,
 #audioPanel.slide-panel .audio-tagpack-wrap:active:not(.is-disabled),
-#personaPanel.slide-panel .audio-tagpack-wrap:active:not(.is-disabled) {
-  background-color: #28282f;
-}
-
 #audioPanel.slide-panel .audio-card .audio-select-btn:active,
 #audioPanel.slide-panel .audio-card .audio-select-btn.open,
 #audioPanel.slide-panel .audio-row-card .audio-switch-btn:active,
 #audioPanel.slide-panel .audio-card .audio-switch-btn:active,
 #audioPanel.slide-panel .audio-tagpack-stage-field-wrap:active:not(.is-disabled),
+#audioPanel.slide-panel .audio-nested-trigger:active,
+#audioPanel.slide-panel .audio-input.is-bare:focus,
+#personaPanel.slide-panel .audio-preset-btn:active,
+#personaPanel.slide-panel .audio-preset-btn.open,
+#personaPanel.slide-panel .audio-preset-btn.ctx-active,
+#personaPanel.slide-panel .audio-preset-btn.context-highlight,
+#personaPanel.slide-panel .audio-tagpack-wrap:active:not(.is-disabled),
 #personaPanel.slide-panel .audio-card .audio-select-btn:active,
 #personaPanel.slide-panel .audio-card .audio-select-btn.open,
 #personaPanel.slide-panel .audio-row-card .audio-switch-btn:active,
 #personaPanel.slide-panel .audio-card .audio-switch-btn:active,
 #personaPanel.slide-panel .audio-tagpack-stage-field-wrap:active:not(.is-disabled),
+#personaPanel.slide-panel .audio-nested-trigger:active,
+#personaPanel.slide-panel .audio-input.is-bare:focus {
+  background-color: var(--panel-plaque-active-bg);
+}
+
 #drawer .audio-card .audio-select-btn:active,
 #drawer .audio-card .audio-select-btn.open,
 #drawer .audio-row-card .audio-select-btn:active,
@@ -5318,11 +5424,24 @@ html.pin-locked .pin-lock-cancel-btn {
   background-color: rgba(255, 255, 255, 0.055);
 }
 
-/* Tapered horizontal dividers from Voice Picker (.os-sheet-header::after) */
+/* Tapered horizontal dividers bound to --panel-divider-color on Voice/Persona panels */
 #audioPanel.slide-panel .audio-card.is-grouped > .audio-field-row:not(.tts-hidden) ~ .audio-field-row:not(.tts-hidden)::before,
 #audioPanel.slide-panel .audio-card.is-grouped > .audio-field-row:not(.tts-hidden) ~ .audio-tagpack-stage-field-wrap:not(.tts-hidden)::before,
 #personaPanel.slide-panel .audio-card.is-grouped > .audio-field-row:not(.tts-hidden) ~ .audio-field-row:not(.tts-hidden)::before,
-#personaPanel.slide-panel .audio-card.is-grouped > .audio-field-row:not(.tts-hidden) ~ .audio-tagpack-stage-field-wrap:not(.tts-hidden)::before,
+#personaPanel.slide-panel .audio-card.is-grouped > .audio-field-row:not(.tts-hidden) ~ .audio-tagpack-stage-field-wrap:not(.tts-hidden)::before {
+  left: 18px;
+  right: 18px;
+  height: 1px;
+  background-color: transparent;
+  background-image: linear-gradient(
+    90deg,
+    color-mix(in srgb, var(--panel-divider-color) 0%, transparent) 0%,
+    var(--panel-divider-color) 14%,
+    var(--panel-divider-color) 86%,
+    color-mix(in srgb, var(--panel-divider-color) 0%, transparent) 100%
+  );
+}
+
 #drawer .audio-card.is-grouped > .audio-field-row:not(.tts-hidden) ~ .audio-field-row:not(.tts-hidden)::before {
   left: 18px;
   right: 18px;
@@ -5353,18 +5472,73 @@ html.pin-locked .pin-lock-cancel-btn {
   pointer-events: none;
   background: linear-gradient(
     90deg,
-    rgba(255, 255, 255, 0) 0%,
-    rgba(255, 255, 255, 0.08) 14%,
-    rgba(255, 255, 255, 0.08) 86%,
-    rgba(255, 255, 255, 0) 100%
+    color-mix(in srgb, var(--panel-divider-color) 0%, transparent) 0%,
+    var(--panel-divider-color) 14%,
+    var(--panel-divider-color) 86%,
+    color-mix(in srgb, var(--panel-divider-color) 0%, transparent) 100%
   );
 }
 
-/* Recessed inputs, sample rows, lore nodes & switches inside plaques */
+/* Level-0 text fields share --panel-plaque-bg; nested inputs inside plaques step down to flat --panel-input-bg */
 #audioPanel.slide-panel .audio-input:not(.is-bare),
 #audioPanel.slide-panel .audio-textarea,
 #personaPanel.slide-panel .audio-input:not(.is-bare),
-#personaPanel.slide-panel .audio-textarea,
+#personaPanel.slide-panel .audio-textarea {
+  background-color: var(--panel-plaque-bg);
+  background-image: none;
+  box-shadow: none;
+  color: var(--panel-param-color);
+}
+
+#audioPanel.slide-panel .audio-input:not(.is-bare):focus,
+#audioPanel.slide-panel .audio-textarea:focus,
+#personaPanel.slide-panel .audio-input:not(.is-bare):focus,
+#personaPanel.slide-panel .audio-textarea:focus {
+  background-color: var(--panel-plaque-active-bg);
+}
+
+#audioPanel.slide-panel .audio-card .audio-input:not(.is-bare),
+#audioPanel.slide-panel .audio-row-card .audio-input:not(.is-bare),
+#audioPanel.slide-panel .audio-accordion-body .audio-input:not(.is-bare),
+#audioPanel.slide-panel .audio-nested-accordion .audio-input:not(.is-bare),
+#audioPanel.slide-panel .audio-card .audio-textarea,
+#audioPanel.slide-panel .audio-accordion-body .audio-textarea,
+#audioPanel.slide-panel .audio-nested-accordion .audio-textarea,
+#audioPanel.slide-panel .audio-card .audio-tagpack-wrap,
+#audioPanel.slide-panel .audio-accordion-body .audio-tagpack-wrap,
+#audioPanel.slide-panel .audio-nested-accordion .audio-tagpack-wrap,
+#personaPanel.slide-panel .audio-card .audio-input:not(.is-bare),
+#personaPanel.slide-panel .audio-row-card .audio-input:not(.is-bare),
+#personaPanel.slide-panel .audio-accordion-body .audio-input:not(.is-bare),
+#personaPanel.slide-panel .audio-nested-accordion .audio-input:not(.is-bare),
+#personaPanel.slide-panel .audio-card .audio-textarea,
+#personaPanel.slide-panel .audio-accordion-body .audio-textarea,
+#personaPanel.slide-panel .audio-nested-accordion .audio-textarea,
+#personaPanel.slide-panel .audio-card .audio-tagpack-wrap,
+#personaPanel.slide-panel .audio-accordion-body .audio-tagpack-wrap,
+#personaPanel.slide-panel .audio-nested-accordion .audio-tagpack-wrap {
+  background-color: var(--panel-input-bg);
+  background-image: none;
+  box-shadow: none;
+}
+
+#audioPanel.slide-panel .audio-card .audio-input:not(.is-bare):focus,
+#audioPanel.slide-panel .audio-row-card .audio-input:not(.is-bare):focus,
+#audioPanel.slide-panel .audio-accordion-body .audio-input:not(.is-bare):focus,
+#audioPanel.slide-panel .audio-nested-accordion .audio-input:not(.is-bare):focus,
+#audioPanel.slide-panel .audio-card .audio-textarea:focus,
+#audioPanel.slide-panel .audio-accordion-body .audio-textarea:focus,
+#audioPanel.slide-panel .audio-nested-accordion .audio-textarea:focus,
+#personaPanel.slide-panel .audio-card .audio-input:not(.is-bare):focus,
+#personaPanel.slide-panel .audio-row-card .audio-input:not(.is-bare):focus,
+#personaPanel.slide-panel .audio-accordion-body .audio-input:not(.is-bare):focus,
+#personaPanel.slide-panel .audio-nested-accordion .audio-input:not(.is-bare):focus,
+#personaPanel.slide-panel .audio-card .audio-textarea:focus,
+#personaPanel.slide-panel .audio-accordion-body .audio-textarea:focus,
+#personaPanel.slide-panel .audio-nested-accordion .audio-textarea:focus {
+  background-color: var(--panel-input-focus-bg);
+}
+
 #drawer .audio-input:not(.is-bare) {
   background-color: #141419;
   box-shadow: none;
@@ -5383,79 +5557,96 @@ html.pin-locked .pin-lock-cancel-btn {
   border-radius: 16px;
 }
 
-#audioPanel.slide-panel .audio-input:not(.is-bare):focus,
-#audioPanel.slide-panel .audio-textarea:focus,
-#personaPanel.slide-panel .audio-input:not(.is-bare):focus,
-#personaPanel.slide-panel .audio-textarea:focus,
 #drawer .audio-input:not(.is-bare):focus {
   background-color: #101015;
 }
 
 #audioPanel.slide-panel .audio-input.is-bare,
-#personaPanel.slide-panel .audio-input.is-bare,
+#personaPanel.slide-panel .audio-input.is-bare {
+  color: var(--panel-value-color);
+}
+
 #drawer .audio-input.is-bare {
   color: rgba(178, 182, 198, 0.92);
 }
 
 #audioPanel.slide-panel .audio-tagpack-textarea,
 #personaPanel.slide-panel .audio-tagpack-textarea {
-  color: rgba(236, 239, 246, 0.92);
+  color: var(--panel-param-color);
 }
 
 #audioPanel.slide-panel .audio-tagpack-textarea::placeholder,
 #personaPanel.slide-panel .audio-tagpack-textarea::placeholder,
 #audioPanel.slide-panel .audio-input::placeholder,
-#personaPanel.slide-panel .audio-input::placeholder,
+#personaPanel.slide-panel .audio-input::placeholder {
+  color: var(--panel-placeholder-color);
+}
+
 #drawer .audio-input::placeholder {
   color: rgba(142, 146, 162, 0.58);
 }
 
 #audioPanel.slide-panel .audio-sample-row {
-  background-color: #141419;
+  background-color: var(--panel-input-bg);
   box-shadow: none;
   border-radius: 16px;
   padding: 8px 12px;
   font-size: 14.5px;
-  color: rgba(236, 239, 246, 0.92);
+  color: var(--panel-param-color);
 }
 
 #personaPanel.slide-panel .lore-node-empty {
-  background-color: #141419;
+  background-color: var(--panel-input-bg);
   border-radius: 16px;
   font-size: 14px;
-  color: rgba(154, 158, 174, 0.72);
+  color: var(--panel-muted-color);
 }
 
 #personaPanel.slide-panel .lore-node-item,
 #personaPanel.slide-panel .audio-nested-accordion .lore-node-item {
-  background-color: #141419;
+  background-color: var(--panel-input-bg);
   border-radius: 16px;
 }
 
 #personaPanel.slide-panel .lore-node-title {
   font-size: 15px;
   font-weight: 500;
-  color: rgba(236, 239, 246, 0.94);
+  color: var(--panel-param-color);
 }
 
 #personaPanel.slide-panel .lore-node-summary {
   font-size: 13.5px;
-  color: rgba(178, 182, 198, 0.84);
+  color: var(--panel-value-color);
 }
 
 #personaPanel.slide-panel .lore-node-keys {
   font-size: 12.5px;
-  color: rgba(154, 158, 174, 0.68);
+  color: var(--panel-muted-color);
 }
 
 #personaPanel.slide-panel .lore-badge {
   border-radius: var(--radius-pill);
-  background-color: rgba(255, 255, 255, 0.08);
+  background-color: var(--panel-chip-bg);
+  color: var(--panel-value-color);
+}
+
+#personaPanel.slide-panel .lore-badge.is-const {
+  background-color: color-mix(in srgb, var(--panel-plaque-bg) 74%, #ffffff);
+  color: var(--panel-title-color);
 }
 
 #personaPanel.slide-panel .lore-node-ico-btn,
 #personaPanel.slide-panel .persona-api-refresh-btn,
-#audioPanel.slide-panel .persona-api-refresh-btn,
+#audioPanel.slide-panel .persona-api-refresh-btn {
+  border-radius: 50%;
+  color: var(--panel-value-color);
+}
+
+#personaPanel.slide-panel .lore-node-ico-btn:active {
+  background-color: var(--panel-chip-active-bg);
+  color: var(--panel-title-color);
+}
+
 #drawer .persona-api-refresh-btn {
   border-radius: 50%;
   color: rgba(178, 182, 198, 0.85);
@@ -6120,14 +6311,21 @@ html.pin-locked .pin-lock-cancel-btn {
 }
 
 #audioPanel.slide-panel .audio-toggle-btn,
-#personaPanel.slide-panel .audio-toggle-btn,
+#personaPanel.slide-panel .audio-toggle-btn {
+  background-color: var(--panel-toggle-off-bg);
+  box-shadow: none;
+}
+
 #drawer .audio-toggle-btn {
   background-color: rgba(255, 255, 255, 0.12);
   box-shadow: none;
 }
 
 #audioPanel.slide-panel .audio-toggle-btn::after,
-#personaPanel.slide-panel .audio-toggle-btn::after,
+#personaPanel.slide-panel .audio-toggle-btn::after {
+  background-color: #d8d8dc;
+}
+
 #drawer .audio-toggle-btn::after {
   background-color: #d6d9e2;
 }
@@ -6137,7 +6335,10 @@ html.pin-locked .pin-lock-cancel-btn {
 #audioPanel.slide-panel .audio-switch-btn[aria-checked="true"] .audio-toggle-btn,
 #personaPanel.slide-panel .audio-toggle-btn.is-on,
 #personaPanel.slide-panel .audio-toggle-btn[aria-pressed="true"],
-#personaPanel.slide-panel .audio-switch-btn[aria-checked="true"] .audio-toggle-btn,
+#personaPanel.slide-panel .audio-switch-btn[aria-checked="true"] .audio-toggle-btn {
+  background-color: var(--panel-on-bg);
+}
+
 #drawer .audio-toggle-btn.is-on,
 #drawer .audio-toggle-btn[aria-pressed="true"],
 #drawer .audio-switch-btn[aria-checked="true"] .audio-toggle-btn {
@@ -6149,7 +6350,10 @@ html.pin-locked .pin-lock-cancel-btn {
 #audioPanel.slide-panel .audio-switch-btn[aria-checked="true"] .audio-toggle-btn::after,
 #personaPanel.slide-panel .audio-toggle-btn.is-on::after,
 #personaPanel.slide-panel .audio-toggle-btn[aria-pressed="true"]::after,
-#personaPanel.slide-panel .audio-switch-btn[aria-checked="true"] .audio-toggle-btn::after,
+#personaPanel.slide-panel .audio-switch-btn[aria-checked="true"] .audio-toggle-btn::after {
+  background-color: var(--panel-on-fg);
+}
+
 #drawer .audio-toggle-btn.is-on::after,
 #drawer .audio-toggle-btn[aria-pressed="true"]::after,
 #drawer .audio-switch-btn[aria-checked="true"] .audio-toggle-btn::after {
@@ -6181,8 +6385,8 @@ html.pin-locked .pin-lock-cancel-btn {
   flex: 0 0 var(--voice-ctrl-h, 46px);
   padding: 0;
   border-radius: 50%;
-  background-color: #1c1c21;
-  color: rgba(236, 239, 246, 0.92);
+  background-color: var(--panel-plaque-bg);
+  color: var(--panel-param-color);
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -6193,8 +6397,8 @@ html.pin-locked .pin-lock-cancel-btn {
 #personaPanel.slide-panel .audio-preset-more-btn:active:not(:disabled),
 #audioPanel.slide-panel .audio-preset-more-btn.ctx-active,
 #personaPanel.slide-panel .audio-preset-more-btn.ctx-active {
-  background-color: #28282f;
-  color: #ffffff;
+  background-color: var(--panel-plaque-active-bg);
+  color: var(--panel-title-color);
   transform: scale(0.94);
 }
 
@@ -6212,19 +6416,25 @@ html.pin-locked .pin-lock-cancel-btn {
   pointer-events: none;
 }
 
-/* Buttons adopt collapsed dock Persona/Voice Liquid Glass material (#1b1b23 + 135deg rim) */
+/* Buttons adopt Liquid Glass rim derived strictly from base plaque hue */
 #audioPanel.slide-panel .dsp-preset-btn,
 #audioPanel.slide-panel .audio-file-btn,
 #audioPanel.slide-panel .audio-script-icon-btn,
 #audioPanel.slide-panel .audio-sample-rm,
-#personaPanel.slide-panel .persona-action-btn,
+#personaPanel.slide-panel .persona-action-btn {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  background-color: var(--panel-btn-bg);
+  color: var(--panel-param-color);
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.45);
+  transition: background-color 0.14s ease, color 0.14s ease, box-shadow 0.14s ease, transform 0.1s ease, opacity 0.14s ease;
+}
+
 #drawer .backup-create-btn {
   position: relative;
   isolation: isolate;
   overflow: hidden;
-  background-color: #1b1b23;
-  color: #d4d6de;
-  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.45);
   transition: background-color 0.14s ease, color 0.14s ease, box-shadow 0.14s ease, transform 0.1s ease, opacity 0.14s ease;
 }
 
@@ -6313,15 +6523,15 @@ html.pin-locked .pin-lock-cancel-btn {
 #audioPanel.slide-panel .audio-script-icon-btn:active:not(:disabled),
 #audioPanel.slide-panel .audio-sample-rm:active,
 #personaPanel.slide-panel .persona-action-btn:active:not(:disabled) {
-  background-color: #252530;
-  color: #ffffff;
+  background-color: var(--panel-btn-active-bg);
+  color: var(--panel-title-color);
   transform: scale(0.95);
 }
 
 #audioPanel.slide-panel .dsp-preset-btn.is-active,
 #personaPanel.slide-panel .persona-action-btn.is-primary {
-  background-color: var(--save-bg);
-  color: var(--save-fg);
+  background-color: var(--panel-on-bg);
+  color: var(--panel-on-fg);
   font-weight: 600;
   box-shadow: 0 2px 10px rgba(0, 0, 0, 0.48);
 }
@@ -6333,10 +6543,16 @@ html.pin-locked .pin-lock-cancel-btn {
 
 #audioPanel.slide-panel .dsp-preset-btn.is-active:active:not(:disabled),
 #personaPanel.slide-panel .persona-action-btn.is-primary:active:not(:disabled) {
-  background-color: var(--save-bg);
-  color: var(--save-fg);
+  background-color: var(--panel-on-bg);
+  color: var(--panel-on-fg);
   opacity: 0.88;
   transform: scale(0.96);
+}
+
+#audioPanel.slide-panel .fab-cluster.is-expanded .fab-sat:disabled,
+#personaPanel.slide-panel .fab-cluster.is-expanded .fab-sat:disabled {
+  background-color: color-mix(in srgb, var(--panel-plaque-bg) 56%, #000000);
+  color: color-mix(in srgb, var(--panel-plaque-bg) 58%, #ffffff);
 }
 
 /* Enlarged touch hit-box for sliders (full 50px vertical hit area + 24px thumb) */
@@ -6354,7 +6570,7 @@ html.pin-locked .pin-lock-cancel-btn {
   font-size: 12.5px;
   font-weight: 500;
   letter-spacing: -0.01em;
-  color: rgba(154, 158, 174, 0.68);
+  color: var(--panel-muted-color);
 }
 
 #audioPanel.slide-panel .audio-slider-card input[type="range"].mono-range,
@@ -6371,7 +6587,7 @@ html.pin-locked .pin-lock-cancel-btn {
 #personaPanel.slide-panel .audio-slider-card input[type="range"].mono-range::-webkit-slider-runnable-track {
   height: 4px;
   border-radius: var(--radius-pill);
-  background: rgba(255, 255, 255, 0.14);
+  background: var(--panel-slider-track);
 }
 
 #audioPanel.slide-panel .audio-slider-card input[type="range"].mono-range::-webkit-slider-thumb,
@@ -6382,7 +6598,7 @@ html.pin-locked .pin-lock-cancel-btn {
   height: 24px;
   margin-top: -10px;
   border-radius: 50%;
-  background: #eef0f6;
+  background: #f2f2f4;
   box-shadow:
     0 2px 8px rgba(0, 0, 0, 0.68),
     0 0 0 1px rgba(255, 255, 255, 0.2);
@@ -6400,7 +6616,7 @@ html.pin-locked .pin-lock-cancel-btn {
 #personaPanel.slide-panel .audio-slider-card input[type="range"].mono-range::-moz-range-track {
   height: 4px;
   border-radius: var(--radius-pill);
-  background: rgba(255, 255, 255, 0.14);
+  background: var(--panel-slider-track);
 }
 
 #audioPanel.slide-panel .audio-slider-card input[type="range"].mono-range::-moz-range-thumb,
@@ -6409,7 +6625,7 @@ html.pin-locked .pin-lock-cancel-btn {
   height: 24px;
   border: none;
   border-radius: 50%;
-  background: #eef0f6;
+  background: #f2f2f4;
   box-shadow:
     0 2px 8px rgba(0, 0, 0, 0.68),
     0 0 0 1px rgba(255, 255, 255, 0.2);
@@ -6462,6 +6678,11 @@ html.pin-locked .pin-lock-cancel-btn {
 }
 
 @media (max-width: 395px) {
+  #audioPanel.slide-panel .audio-panel-title,
+  #personaPanel.slide-panel .audio-panel-title,
+  .spectrum-color-modal .spectrum-color-title {
+    font-size: 26px;
+  }
   #audioPanel.slide-panel .audio-preset-btn,
   #personaPanel.slide-panel .audio-preset-btn {
     font-size: 16.5px;
@@ -6540,7 +6761,7 @@ html.pin-locked .pin-lock-cancel-btn {
   position: absolute;
   inset: 0;
   z-index: 97;
-  background-color: #0c0c10;
+  background-color: var(--panel-bg);
   display: flex;
   flex-direction: column;
   overflow: hidden;
@@ -6570,7 +6791,7 @@ html.pin-locked .pin-lock-cancel-btn {
   flex-shrink: 0;
   width: 100%;
   padding: max(10px, var(--safe-top)) 16px 10px;
-  background-color: #0c0c10;
+  background-color: var(--panel-bg);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -6586,10 +6807,10 @@ html.pin-locked .pin-lock-cancel-btn {
   pointer-events: none;
   background: linear-gradient(
     90deg,
-    rgba(255, 255, 255, 0) 0%,
-    rgba(255, 255, 255, 0.07) 14%,
-    rgba(255, 255, 255, 0.07) 86%,
-    rgba(255, 255, 255, 0) 100%
+    color-mix(in srgb, var(--panel-header-divider-color) 0%, transparent) 0%,
+    var(--panel-header-divider-color) 14%,
+    var(--panel-header-divider-color) 86%,
+    color-mix(in srgb, var(--panel-header-divider-color) 0%, transparent) 100%
   );
 }
 
@@ -6599,10 +6820,10 @@ html.pin-locked .pin-lock-cancel-btn {
   align-items: center;
   justify-content: center;
   font-family: var(--font-sans);
-  font-size: 19px;
-  font-weight: 560;
-  letter-spacing: -0.015em;
-  color: rgba(242, 244, 250, 0.95);
+  font-size: 28px;
+  font-weight: 400;
+  letter-spacing: -0.012em;
+  color: var(--panel-title-color);
 }
 
 .spectrum-color-body {
@@ -6622,7 +6843,7 @@ html.pin-locked .pin-lock-cancel-btn {
   width: 100%;
   padding: 14px 16px;
   border-radius: 23px;
-  background-color: #1c1c21;
+  background-color: var(--panel-plaque-bg);
   display: flex;
   align-items: center;
   gap: 16px;
@@ -6683,7 +6904,7 @@ html.pin-locked .pin-lock-cancel-btn {
   font-family: var(--font-sans);
   font-size: 12.5px;
   font-weight: 500;
-  color: rgba(154, 158, 174, 0.8);
+  color: var(--panel-section-label-color);
   padding-left: 4px;
 }
 
@@ -6695,14 +6916,18 @@ html.pin-locked .pin-lock-cancel-btn {
 }
 
 .spectrum-hex-input {
+  -webkit-appearance: none;
+  appearance: none;
   flex: 1 1 auto;
   min-width: 0;
   height: 40px;
   padding: 0 14px;
   border-radius: var(--radius-pill);
-  background-color: #141419;
-  color: rgba(242, 244, 250, 0.96);
-  caret-color: #ffffff;
+  background-color: var(--panel-input-bg);
+  background-image: none;
+  box-shadow: none;
+  color: var(--panel-param-color);
+  caret-color: var(--panel-title-color);
   font-family: var(--font-mono);
   font-size: 16px !important;
   font-weight: 500;
@@ -6712,7 +6937,7 @@ html.pin-locked .pin-lock-cancel-btn {
 }
 
 .spectrum-hex-input:focus {
-  background-color: #101015;
+  background-color: var(--panel-input-focus-bg);
 }
 
 .spectrum-reset-btn {
@@ -6720,8 +6945,8 @@ html.pin-locked .pin-lock-cancel-btn {
   height: 40px;
   padding: 0 14px;
   border-radius: var(--radius-pill);
-  background-color: #282832;
-  color: rgba(232, 236, 246, 0.92);
+  background-color: var(--panel-chip-bg);
+  color: var(--panel-param-color);
   font-family: var(--font-sans);
   font-size: 14px;
   font-weight: 500;
@@ -6729,8 +6954,8 @@ html.pin-locked .pin-lock-cancel-btn {
 }
 
 .spectrum-reset-btn:active:not(:disabled) {
-  background-color: #343442;
-  color: #ffffff;
+  background-color: var(--panel-chip-active-bg);
+  color: var(--panel-title-color);
   transform: scale(0.95);
 }
 
@@ -6836,7 +7061,7 @@ html.pin-locked .pin-lock-cancel-btn {
   width: 100%;
   padding: 10px 12px;
   border-radius: 20px;
-  background-color: #1c1c21;
+  background-color: var(--panel-plaque-bg);
 }
 
 .spectrum-quick-swatch {
@@ -6862,7 +7087,7 @@ html.pin-locked .pin-lock-cancel-btn {
   flex-shrink: 0;
   width: 100%;
   padding: 10px 16px max(24px, calc(var(--safe-bottom) + 14px));
-  background-color: #0c0c10;
+  background-color: var(--panel-bg);
   display: grid;
   grid-template-columns: 1fr 1fr;
   gap: 10px;
@@ -6887,17 +7112,18 @@ html.pin-locked .pin-lock-cancel-btn {
 }
 
 .spectrum-act-btn.is-cancel {
-  background-color: #1c1c21;
-  color: rgba(232, 236, 246, 0.92);
+  background-color: var(--panel-plaque-bg);
+  color: var(--panel-param-color);
 }
 
 .spectrum-act-btn.is-cancel:active {
-  background-color: #282832;
+  background-color: var(--panel-plaque-active-bg);
+  color: var(--panel-title-color);
 }
 
 .spectrum-act-btn.is-done {
-  background-color: var(--save-bg);
-  color: var(--save-fg);
+  background-color: var(--panel-on-bg);
+  color: var(--panel-on-fg);
   font-weight: 600;
 }
 
@@ -7045,12 +7271,10 @@ html.pin-locked .pin-lock-cancel-btn {
 }
 
 /* ==========================================================================
-   COLOR SCHEME OVERRIDE (html.cs-override) — MENUS, PLAQUES, MODALS & LISTS
-   Menu canvas = --cs-menu-bg; all neutral/tinted greys = --cs-g0..--cs-g9
-   Text colors untouched; accents & custom chat/folder colors preserved.
+   COLOR SCHEME OVERRIDE (html.cs-override) — DRAWER, HISTORY & LISTS
+   #audioPanel, #personaPanel & text/color/spectrum modals inherit --panel-bg
+   and --panel-plaque-bg directly from html.cs-override in styles-core.css.
    ========================================================================== */
-html.cs-override #audioPanel.slide-panel,
-html.cs-override #personaPanel.slide-panel,
 html.cs-override #drawer {
   --voice-layer-base: var(--cs-menu-bg);
   --voice-layer-panel: var(--cs-g4);
@@ -7062,13 +7286,8 @@ html.cs-override #drawer {
   background-color: var(--cs-menu-bg);
 }
 
-html.cs-override #audioPanel.slide-panel .audio-panel-header,
-html.cs-override #personaPanel.slide-panel .audio-panel-header,
 html.cs-override #drawer .audio-panel-header,
-html.cs-override #historyDrawer,
-html.cs-override .spectrum-color-modal,
-html.cs-override .spectrum-color-header,
-html.cs-override .spectrum-color-footer {
+html.cs-override #historyDrawer {
   background-color: var(--cs-menu-bg);
 }
 
@@ -7080,25 +7299,6 @@ html.cs-override .dnd-drag-ghost.is-folder-ghost .chat-item.selected:not(.is-hid
 }
 
 /* Primary matte plaques, cards, sliders, buttons & dropdowns (--cs-g4) */
-html.cs-override #audioPanel.slide-panel .audio-card,
-html.cs-override #audioPanel.slide-panel .audio-row-card,
-html.cs-override #audioPanel.slide-panel .audio-slider-card,
-html.cs-override #audioPanel.slide-panel .audio-nested-accordion,
-html.cs-override #audioPanel.slide-panel .audio-accordion-body,
-html.cs-override #audioPanel.slide-panel .audio-preset-btn,
-html.cs-override #audioPanel.slide-panel .audio-tagpack-wrap,
-html.cs-override #audioPanel.slide-panel .audio-preset-more-btn,
-html.cs-override #audioPanel.slide-panel .dsp-preset-btn:not(.is-active),
-html.cs-override #audioPanel.slide-panel .audio-file-btn,
-html.cs-override #personaPanel.slide-panel .audio-card,
-html.cs-override #personaPanel.slide-panel .audio-row-card,
-html.cs-override #personaPanel.slide-panel .audio-slider-card,
-html.cs-override #personaPanel.slide-panel .audio-nested-accordion,
-html.cs-override #personaPanel.slide-panel .audio-accordion-body,
-html.cs-override #personaPanel.slide-panel .audio-preset-btn,
-html.cs-override #personaPanel.slide-panel .audio-tagpack-wrap,
-html.cs-override #personaPanel.slide-panel .audio-preset-more-btn,
-html.cs-override #personaPanel.slide-panel .persona-action-btn:not(.is-primary),
 html.cs-override #drawer .audio-card,
 html.cs-override #drawer .audio-row-card,
 html.cs-override #drawer .audio-slider-card,
@@ -7114,30 +7314,12 @@ html.cs-override #drawer .media-mgr-tool-btn,
 html.cs-override #drawer .cs-reset-btn,
 html.cs-override .history-glass-btn,
 html.cs-override .history-header-bar.is-searching .history-search-pill,
-html.cs-override .spectrum-preview-card,
-html.cs-override .spectrum-swatches-row,
-html.cs-override .spectrum-act-btn.is-cancel,
 html.cs-override .ctx-menu.ios-ctx-menu,
 html.cs-override .ctx-menu.ios-ctx-menu.voice-preset-ctx-menu {
   background-color: var(--cs-g4);
 }
 
 /* Pressed / elevated interactive surfaces (--cs-g5) */
-html.cs-override #audioPanel.slide-panel .audio-preset-btn:active,
-html.cs-override #audioPanel.slide-panel .audio-preset-btn.open,
-html.cs-override #audioPanel.slide-panel .audio-preset-btn.ctx-active,
-html.cs-override #audioPanel.slide-panel .audio-preset-btn.context-highlight,
-html.cs-override #audioPanel.slide-panel .audio-preset-more-btn:active:not(:disabled),
-html.cs-override #audioPanel.slide-panel .audio-tagpack-wrap:active:not(.is-disabled),
-html.cs-override #audioPanel.slide-panel .dsp-preset-btn:not(.is-active):active:not(:disabled),
-html.cs-override #audioPanel.slide-panel .audio-file-btn:active,
-html.cs-override #personaPanel.slide-panel .audio-preset-btn:active,
-html.cs-override #personaPanel.slide-panel .audio-preset-btn.open,
-html.cs-override #personaPanel.slide-panel .audio-preset-btn.ctx-active,
-html.cs-override #personaPanel.slide-panel .audio-preset-btn.context-highlight,
-html.cs-override #personaPanel.slide-panel .audio-preset-more-btn:active:not(:disabled),
-html.cs-override #personaPanel.slide-panel .audio-tagpack-wrap:active:not(.is-disabled),
-html.cs-override #personaPanel.slide-panel .persona-action-btn:not(.is-primary):active:not(:disabled),
 html.cs-override #drawer .drawer-or-key-wrap:focus-within,
 html.cs-override #drawer .drawer-add-key-btn:active,
 html.cs-override #drawer .media-mgr-tool-btn:active,
@@ -7145,34 +7327,17 @@ html.cs-override #drawer .media-mgr-tool-btn.open,
 html.cs-override #drawer .media-mgr-sel-bar,
 html.cs-override #drawer .media-mgr-file-btn:active,
 html.cs-override #drawer .cs-reset-btn:active:not(:disabled),
-html.cs-override .history-search-close-btn:active,
-html.cs-override .spectrum-reset-btn,
-html.cs-override .spectrum-act-btn.is-cancel:active,
-html.cs-override .ios-color-custom-action:not(.is-apply) {
+html.cs-override .history-search-close-btn:active {
   background-color: var(--cs-g5);
 }
 
-/* Active tabs, modal buttons, toast & elevated press states (--cs-g6 / --cs-g7) */
+/* Active tabs & toast (--cs-g6) */
 html.cs-override #drawer .media-mgr-tab.is-active,
-html.cs-override .ios-text-modal-tool-btn,
 html.cs-override .toast {
   background-color: var(--cs-g6);
 }
 
-html.cs-override .ios-text-modal-tool-btn:active:not(:disabled),
-html.cs-override .spectrum-reset-btn:active:not(:disabled) {
-  background-color: var(--cs-g7);
-}
-
-/* Recessed inputs, tables, sort menus, sample rows & lore nodes (--cs-g3 / --cs-g1) */
-html.cs-override #audioPanel.slide-panel .audio-input:not(.is-bare),
-html.cs-override #audioPanel.slide-panel .audio-textarea,
-html.cs-override #audioPanel.slide-panel .audio-sample-row,
-html.cs-override #personaPanel.slide-panel .audio-input:not(.is-bare),
-html.cs-override #personaPanel.slide-panel .audio-textarea,
-html.cs-override #personaPanel.slide-panel .lore-node-empty,
-html.cs-override #personaPanel.slide-panel .lore-node-item,
-html.cs-override #personaPanel.slide-panel .audio-nested-accordion .lore-node-item,
+/* Recessed inputs, tables & sort menus (--cs-g3 / --cs-g1) */
 html.cs-override #drawer .audio-input:not(.is-bare),
 html.cs-override #drawer .drawer-section-card .input-wrap,
 html.cs-override #drawer .balance-accordion-body .stats-quota-box,
@@ -7183,17 +7348,11 @@ html.cs-override #drawer .backup-stats-table,
 html.cs-override #drawer .media-mgr-sel-clear,
 html.cs-override #drawer .media-mgr-file-btn,
 html.cs-override .history-sort-menu,
-html.cs-override .spectrum-hex-input,
 html.cs-override .code-block-head {
   background-color: var(--cs-g3);
 }
 
-html.cs-override #audioPanel.slide-panel .audio-input:not(.is-bare):focus,
-html.cs-override #audioPanel.slide-panel .audio-textarea:focus,
-html.cs-override #personaPanel.slide-panel .audio-input:not(.is-bare):focus,
-html.cs-override #personaPanel.slide-panel .audio-textarea:focus,
 html.cs-override #drawer .audio-input:not(.is-bare):focus,
-html.cs-override .spectrum-hex-input:focus,
 html.cs-override .msg-att-img-box.is-missing,
 html.cs-override .ai-img-box.is-missing,
 html.cs-override .msg-att-chip.is-missing,
@@ -7202,10 +7361,6 @@ html.cs-override .chat-preview-feed .msg-att-img-box.is-missing,
 html.cs-override .chat-preview-feed .ai-img-box.is-missing,
 html.cs-override #drawerFabCluster .fab-sat {
   background-color: var(--cs-g1);
-}
-
-html.cs-override .ios-text-modal-field-wrap {
-  background-color: rgba(var(--cs-g4-rgb), 0.96);
 }
 
 html.cs-override .layout-inspector-bar {
@@ -7264,15 +7419,11 @@ html.cs-override .media-mgr-card::before {
   background-color: var(--cs-g5);
 }
 
-/* Thin slider track lines tinted with grey ladder (--cs-g7); thumbs untouched */
-html.cs-override #audioPanel.slide-panel .audio-slider-card input[type="range"].mono-range::-webkit-slider-runnable-track,
-html.cs-override #personaPanel.slide-panel .audio-slider-card input[type="range"].mono-range::-webkit-slider-runnable-track,
+/* Thin slider track lines tinted with grey ladder (--cs-g7) in #drawer */
 html.cs-override #drawer .audio-slider-card input[type="range"].mono-range::-webkit-slider-runnable-track {
   background: var(--cs-g7);
 }
 
-html.cs-override #audioPanel.slide-panel .audio-slider-card input[type="range"].mono-range::-moz-range-track,
-html.cs-override #personaPanel.slide-panel .audio-slider-card input[type="range"].mono-range::-moz-range-track,
 html.cs-override #drawer .audio-slider-card input[type="range"].mono-range::-moz-range-track {
   background: var(--cs-g7);
 }
@@ -7280,11 +7431,71 @@ html.cs-override #drawer .audio-slider-card input[type="range"].mono-range::-moz
    UNIFIED ENDPOINT URL COMBOBOX, GLOBAL SELF-HOST, VOICE/STT ENDPOINTS
    AND MULTI-ENDPOINT MODEL DROPDOWN ACCORDIONS
    ========================================================================= */
-#audioPanel.slide-panel .persona-api-subrow.is-disabled,
-#personaPanel.slide-panel .persona-api-subrow.is-disabled,
 #drawer .persona-api-subrow.is-disabled {
   opacity: 0.42;
   pointer-events: none;
+}
+
+/* Disabled individual row inside an active multi-row plaque: keep ::before dividers untouched */
+#audioPanel.slide-panel .persona-api-subrow.is-disabled,
+#personaPanel.slide-panel .persona-api-subrow.is-disabled,
+#audioPanel.slide-panel .tagpack-direction-row.is-disabled,
+#personaPanel.slide-panel .tagpack-direction-row.is-disabled {
+  opacity: 1;
+  pointer-events: none;
+}
+
+#audioPanel.slide-panel .persona-api-subrow.is-disabled > *,
+#personaPanel.slide-panel .persona-api-subrow.is-disabled > *,
+#audioPanel.slide-panel .tagpack-direction-row.is-disabled > *,
+#personaPanel.slide-panel .tagpack-direction-row.is-disabled > * {
+  opacity: 0.42;
+}
+
+/* Prevent double-dimming & slate-blue text fallback on disabled controls inside Voice/Persona */
+#audioPanel.slide-panel .audio-input:disabled,
+#audioPanel.slide-panel .audio-select-btn:disabled,
+#audioPanel.slide-panel .audio-select-btn.is-disabled,
+#personaPanel.slide-panel .audio-input:disabled,
+#personaPanel.slide-panel .audio-select-btn:disabled,
+#personaPanel.slide-panel .audio-select-btn.is-disabled {
+  color: var(--panel-value-color);
+}
+
+#audioPanel.slide-panel .persona-api-subrow.is-disabled > * :disabled,
+#audioPanel.slide-panel .persona-api-subrow.is-disabled > * .is-disabled,
+#personaPanel.slide-panel .persona-api-subrow.is-disabled > * :disabled,
+#personaPanel.slide-panel .persona-api-subrow.is-disabled > * .is-disabled,
+#audioPanel.slide-panel .tagpack-direction-row.is-disabled > * :disabled,
+#personaPanel.slide-panel .tagpack-direction-row.is-disabled > * :disabled,
+#audioPanel.slide-panel .tagpack-controls-wrap.is-disabled .persona-api-subrow.is-disabled > *,
+#personaPanel.slide-panel .tagpack-controls-wrap.is-disabled .persona-api-subrow.is-disabled > *,
+#audioPanel.slide-panel .tagpack-controls-wrap.is-disabled .tagpack-direction-row.is-disabled > *,
+#personaPanel.slide-panel .tagpack-controls-wrap.is-disabled .tagpack-direction-row.is-disabled > *,
+#audioPanel.slide-panel .tagpack-controls-wrap.is-disabled .tagpack-stage-only-row.is-disabled .audio-field-label,
+#audioPanel.slide-panel .tagpack-controls-wrap.is-disabled :disabled,
+#personaPanel.slide-panel .tagpack-controls-wrap.is-disabled :disabled,
+#audioPanel.slide-panel .audio-card.is-muted-override :disabled,
+#audioPanel.slide-panel .dsp-presets-section.is-disabled :disabled,
+#audioPanel.slide-panel .audio-slider-block.is-disabled .audio-slider-card.is-disabled,
+#audioPanel.slide-panel .tagpack-gemini-section.is-disabled .tagpack-direction-row.is-disabled > *,
+#audioPanel.slide-panel .tagpack-gemini-section.is-disabled :disabled,
+#audioPanel.slide-panel .tagpack-stage-section.is-muted .tagpack-stage-only-row.is-disabled .audio-field-label,
+#audioPanel.slide-panel .tagpack-stage-section.is-muted :disabled {
+  opacity: 1;
+}
+
+/* Whole-plaque / whole-group locked states: uniform tinted tone strictly in base plaque hue */
+#audioPanel.slide-panel .tagpack-controls-wrap.is-disabled,
+#personaPanel.slide-panel .tagpack-controls-wrap.is-disabled,
+#audioPanel.slide-panel .dsp-presets-section.is-disabled,
+#audioPanel.slide-panel .tagpack-gemini-section.is-disabled,
+#audioPanel.slide-panel .tagpack-stage-section.is-muted,
+#audioPanel.slide-panel .audio-slider-block.is-disabled,
+#audioPanel.slide-panel .audio-slider-card.is-disabled,
+#audioPanel.slide-panel .audio-tagpack-wrap.is-disabled,
+#personaPanel.slide-panel .audio-tagpack-wrap.is-disabled {
+  opacity: 0.42;
 }
 
 #audioPanel.slide-panel .persona-api-input-group,
@@ -7306,6 +7517,7 @@ html.cs-override #drawer .audio-slider-card input[type="range"].mono-range::-moz
 }
 
 #audioPanel.slide-panel .persona-api-refresh-btn,
+#personaPanel.slide-panel .persona-api-refresh-btn,
 #drawer .persona-api-refresh-btn {
   width: 32px;
   height: 32px;
@@ -7319,7 +7531,19 @@ html.cs-override #drawer .audio-slider-card input[type="range"].mono-range::-moz
   transition: background-color 0.14s ease, color 0.14s ease, transform 0.1s ease, opacity 0.14s ease;
 }
 
+#audioPanel.slide-panel .persona-api-refresh-btn,
+#personaPanel.slide-panel .persona-api-refresh-btn {
+  background-color: var(--panel-chip-bg);
+  color: var(--panel-value-color);
+}
+
 #audioPanel.slide-panel .persona-api-refresh-btn:active:not(:disabled),
+#personaPanel.slide-panel .persona-api-refresh-btn:active:not(:disabled) {
+  background-color: var(--panel-chip-active-bg);
+  color: var(--panel-title-color);
+  transform: scale(0.92);
+}
+
 #drawer .persona-api-refresh-btn:active:not(:disabled) {
   background-color: rgba(255, 255, 255, 0.14);
   color: #ffffff;
@@ -7327,6 +7551,7 @@ html.cs-override #drawer .audio-slider-card input[type="range"].mono-range::-moz
 }
 
 #audioPanel.slide-panel .persona-api-refresh-btn svg,
+#personaPanel.slide-panel .persona-api-refresh-btn svg,
 #drawer .persona-api-refresh-btn svg {
   width: 15px;
   height: 15px;
@@ -7371,6 +7596,20 @@ html.cs-override #drawer .audio-slider-card input[type="range"].mono-range::-moz
 .url-combo-btn.open {
   background-color: rgba(255, 255, 255, 0.14);
   color: #ffffff;
+}
+
+#audioPanel.slide-panel .url-combo-btn,
+#personaPanel.slide-panel .url-combo-btn {
+  background-color: var(--panel-chip-bg);
+  color: var(--panel-value-color);
+}
+
+#audioPanel.slide-panel .url-combo-btn:active:not(:disabled),
+#audioPanel.slide-panel .url-combo-btn.open,
+#personaPanel.slide-panel .url-combo-btn:active:not(:disabled),
+#personaPanel.slide-panel .url-combo-btn.open {
+  background-color: var(--panel-chip-active-bg);
+  color: var(--panel-title-color);
 }
 
 .url-combo-btn .chev {
@@ -7800,734 +8039,4 @@ html.cs-override .popover-menu.gemini-model-menu .mdd-ep-trigger.is-active-ep {
   line-height: 1.38;
   color: rgba(154, 158, 174, 0.68);
   padding: 0 2px;
-}
-
-/* ==========================================================================
-   VOICE & PERSONA SETTINGS + MODALS RESTYLE
-   Pure black canvas (#000000), single base plaque token (--panel-plaque-bg)
-   with formula-derived nested inputs, active/disabled states, slider track,
-   tapered dividers, and matching text/color/spectrum modal surfaces.
-   ========================================================================== */
-#audioPanel.slide-panel,
-#personaPanel.slide-panel,
-.ios-text-modal,
-.ios-color-modal,
-.spectrum-color-modal {
-  --panel-bg: #000000;
-  --panel-plaque-base: var(--panel-plaque-bg, #2d2d2f);
-  --panel-plaque-deep-bg: color-mix(in srgb, var(--panel-plaque-base) 52%, #000000);
-  --panel-input-bg: color-mix(in srgb, var(--panel-plaque-base) 82%, #000000);
-  --panel-input-focus-bg: color-mix(in srgb, var(--panel-plaque-base) 74%, #000000);
-  --panel-plaque-active-bg: color-mix(in srgb, var(--panel-plaque-base) 94%, #ffffff);
-  --panel-btn-bg: color-mix(in srgb, var(--panel-plaque-base) 94%, #000000);
-  --panel-btn-active-bg: color-mix(in srgb, var(--panel-plaque-base) 93%, #ffffff);
-  --panel-chip-bg: color-mix(in srgb, var(--panel-plaque-base) 92%, #ffffff);
-  --panel-chip-active-bg: color-mix(in srgb, var(--panel-plaque-base) 84%, #ffffff);
-  --panel-toggle-off-bg: color-mix(in srgb, var(--panel-plaque-base) 85%, #ffffff);
-  --panel-on-bg: color-mix(in srgb, var(--panel-plaque-base) 16%, #ffffff);
-  --panel-on-fg: color-mix(in srgb, var(--panel-plaque-base) 42%, #000000);
-  --panel-slider-track: color-mix(in srgb, var(--panel-plaque-base) 82%, #ffffff);
-  --panel-divider-color: color-mix(in srgb, var(--panel-plaque-base) 90%, #ffffff);
-  --panel-header-divider-color: color-mix(in srgb, var(--panel-plaque-base) 58%, transparent);
-  --panel-accordion-active-bg: color-mix(in srgb, var(--panel-plaque-base) 42%, transparent);
-  --panel-modal-surface-bg: color-mix(in srgb, var(--panel-plaque-base) 96%, transparent);
-
-  --panel-title-color: #ffffff;
-  --panel-section-label-color: #8e8e90;
-  --panel-accordion-color: #f2f2f4;
-  --panel-sub-accordion-color: #ececef;
-  --panel-param-color: #e2e2e5;
-  --panel-value-color: #a0a0a4;
-  --panel-muted-color: #848488;
-  --panel-placeholder-color: #7c7c80;
-  --panel-chevron-color: #9f9fa3;
-}
-
-#audioPanel.slide-panel,
-#personaPanel.slide-panel {
-  --voice-layer-base: var(--panel-bg);
-  --voice-layer-panel: var(--panel-plaque-base);
-  --voice-layer-deep: var(--panel-plaque-base);
-  --voice-layer-input: var(--panel-input-bg);
-  --voice-dropdown-bg: var(--panel-plaque-base);
-  --voice-dropdown-active-bg: var(--panel-plaque-active-bg);
-  --voice-slider-card-bg: var(--panel-plaque-base);
-  --voice-param-label-color: var(--panel-param-color);
-  --voice-value-color: var(--panel-value-color);
-
-  background-color: var(--panel-bg);
-  background-image: none;
-}
-
-#audioPanel.slide-panel .audio-panel-header,
-#personaPanel.slide-panel .audio-panel-header {
-  background-color: var(--panel-bg);
-}
-
-#audioPanel.slide-panel .audio-panel-header::after,
-#personaPanel.slide-panel .audio-panel-header::after {
-  background: linear-gradient(
-    90deg,
-    color-mix(in srgb, var(--panel-header-divider-color) 0%, transparent) 0%,
-    var(--panel-header-divider-color) 14%,
-    var(--panel-header-divider-color) 86%,
-    color-mix(in srgb, var(--panel-header-divider-color) 0%, transparent) 100%
-  );
-}
-
-#audioPanel.slide-panel .audio-panel-title,
-#personaPanel.slide-panel .audio-panel-title {
-  font-size: 28px;
-  font-weight: 400;
-  letter-spacing: -0.012em;
-  color: var(--panel-title-color);
-}
-
-/* Section labels (slider & dropdown headers) */
-#audioPanel.slide-panel .section-label,
-#personaPanel.slide-panel .section-label {
-  color: var(--panel-section-label-color);
-}
-
-#audioPanel.slide-panel .section-label strong,
-#audioPanel.slide-panel .section-label-val,
-#personaPanel.slide-panel .section-label strong,
-#personaPanel.slide-panel .section-label-val {
-  color: var(--panel-param-color);
-}
-
-/* Accordion headers: minimally dimmed from pure white, brighter than parameter labels */
-#audioPanel.slide-panel .audio-accordion-trigger,
-#personaPanel.slide-panel .audio-accordion-trigger {
-  color: var(--panel-accordion-color);
-}
-
-#audioPanel.slide-panel .audio-accordion.is-sub > .audio-accordion-trigger,
-#personaPanel.slide-panel .audio-accordion.is-sub > .audio-accordion-trigger {
-  color: var(--panel-sub-accordion-color);
-}
-
-#audioPanel.slide-panel .audio-accordion-trigger:active,
-#personaPanel.slide-panel .audio-accordion-trigger:active {
-  background-color: var(--panel-accordion-active-bg);
-}
-
-#audioPanel.slide-panel .audio-accordion-trigger .chev,
-#personaPanel.slide-panel .audio-accordion-trigger .chev {
-  stroke: var(--panel-accordion-color);
-}
-
-/* Parameter labels on plaques */
-#audioPanel.slide-panel .audio-field-label,
-#personaPanel.slide-panel .audio-field-label,
-#audioPanel.slide-panel .audio-accordion-stack .audio-nested-trigger,
-#personaPanel.slide-panel .audio-accordion-stack .audio-nested-trigger,
-#audioPanel.slide-panel .audio-accordion-stack .audio-nested-trigger.open,
-#personaPanel.slide-panel .audio-accordion-stack .audio-nested-trigger.open,
-#audioPanel.slide-panel .audio-preset-btn,
-#personaPanel.slide-panel .audio-preset-btn,
-#audioPanel.slide-panel .audio-preset-more-btn,
-#personaPanel.slide-panel .audio-preset-more-btn,
-#personaPanel.slide-panel .lore-node-title {
-  color: var(--panel-param-color);
-}
-
-/* Values, bare inputs, chevrons & muted hints */
-#audioPanel.slide-panel .audio-select-btn,
-#audioPanel.slide-panel .audio-switch-val,
-#audioPanel.slide-panel .audio-input.is-bare,
-#personaPanel.slide-panel .audio-select-btn,
-#personaPanel.slide-panel .audio-switch-val,
-#personaPanel.slide-panel .audio-input.is-bare,
-#personaPanel.slide-panel .accordion-balance-val,
-#personaPanel.slide-panel .lore-node-summary {
-  color: var(--panel-value-color);
-}
-
-#audioPanel.slide-panel .audio-select-btn .chev,
-#audioPanel.slide-panel .audio-preset-btn .chev,
-#audioPanel.slide-panel .audio-nested-trigger .chev,
-#personaPanel.slide-panel .audio-select-btn .chev,
-#personaPanel.slide-panel .audio-preset-btn .chev,
-#personaPanel.slide-panel .audio-nested-trigger .chev {
-  stroke: var(--panel-chevron-color);
-}
-
-#audioPanel.slide-panel .audio-select-btn.is-placeholder > span,
-#personaPanel.slide-panel .audio-select-btn.is-placeholder > span,
-#audioPanel.slide-panel .audio-tagpack-textarea::placeholder,
-#personaPanel.slide-panel .audio-tagpack-textarea::placeholder,
-#audioPanel.slide-panel .audio-input::placeholder,
-#personaPanel.slide-panel .audio-input::placeholder {
-  color: var(--panel-placeholder-color);
-}
-
-#audioPanel.slide-panel .slider-bound,
-#personaPanel.slide-panel .slider-bound,
-#audioPanel.slide-panel .audio-override-note,
-#audioPanel.slide-panel .audio-nested-hint,
-#personaPanel.slide-panel .audio-override-note,
-#personaPanel.slide-panel .audio-nested-hint,
-#audioPanel.slide-panel .persona-selfhost-hint,
-#personaPanel.slide-panel .persona-selfhost-hint,
-#personaPanel.slide-panel .lore-node-empty,
-#personaPanel.slide-panel .lore-node-keys {
-  color: var(--panel-muted-color);
-}
-
-#audioPanel.slide-panel .persona-selfhost-hint code,
-#personaPanel.slide-panel .persona-selfhost-hint code {
-  color: #c2c2c6;
-}
-
-/* Unified base plaque surface (including level-0 text fields directly on canvas) */
-#audioPanel.slide-panel .audio-card,
-#audioPanel.slide-panel .audio-row-card,
-#audioPanel.slide-panel .audio-slider-card,
-#audioPanel.slide-panel .audio-nested-accordion,
-#audioPanel.slide-panel .audio-accordion-body,
-#audioPanel.slide-panel .audio-preset-btn,
-#audioPanel.slide-panel .audio-preset-more-btn,
-#audioPanel.slide-panel .audio-tagpack-wrap,
-#audioPanel.slide-panel .audio-input:not(.is-bare),
-#audioPanel.slide-panel .audio-textarea,
-#personaPanel.slide-panel .audio-card,
-#personaPanel.slide-panel .audio-row-card,
-#personaPanel.slide-panel .audio-slider-card,
-#personaPanel.slide-panel .audio-nested-accordion,
-#personaPanel.slide-panel .audio-accordion-body,
-#personaPanel.slide-panel .audio-preset-btn,
-#personaPanel.slide-panel .audio-preset-more-btn,
-#personaPanel.slide-panel .audio-tagpack-wrap,
-#personaPanel.slide-panel .audio-input:not(.is-bare),
-#personaPanel.slide-panel .audio-textarea {
-  background-color: var(--panel-plaque-base);
-}
-
-/* Strip any native iOS Safari or inline gradient / mask / rim effect from text fields & Voice ID */
-#audioPanel.slide-panel .audio-input,
-#audioPanel.slide-panel .audio-textarea,
-#audioPanel.slide-panel .audio-tagpack-textarea,
-#audioPanel.slide-panel .audio-card input:not([type="range"]),
-#audioPanel.slide-panel .audio-card textarea,
-#personaPanel.slide-panel .audio-input,
-#personaPanel.slide-panel .audio-textarea,
-#personaPanel.slide-panel .audio-tagpack-textarea,
-#personaPanel.slide-panel .audio-card input:not([type="range"]),
-#personaPanel.slide-panel .audio-card textarea {
-  -webkit-appearance: none;
-  appearance: none;
-  background-image: none !important;
-  box-shadow: none !important;
-  -webkit-mask-image: none !important;
-  mask-image: none !important;
-}
-
-#audioPanel.slide-panel .audio-input::before,
-#audioPanel.slide-panel .audio-input::after,
-#personaPanel.slide-panel .audio-input::before,
-#personaPanel.slide-panel .audio-input::after {
-  display: none !important;
-  background: none !important;
-}
-
-/* Pressed / active states derived from base plaque */
-#audioPanel.slide-panel .audio-preset-btn:active,
-#audioPanel.slide-panel .audio-preset-btn.open,
-#audioPanel.slide-panel .audio-preset-btn.ctx-active,
-#audioPanel.slide-panel .audio-preset-btn.context-highlight,
-#audioPanel.slide-panel .audio-preset-more-btn:active:not(:disabled),
-#audioPanel.slide-panel .audio-preset-more-btn.ctx-active,
-#audioPanel.slide-panel .audio-tagpack-wrap:active:not(.is-disabled),
-#audioPanel.slide-panel .audio-card .audio-select-btn:active,
-#audioPanel.slide-panel .audio-card .audio-select-btn.open,
-#audioPanel.slide-panel .audio-row-card .audio-switch-btn:active,
-#audioPanel.slide-panel .audio-card .audio-switch-btn:active,
-#audioPanel.slide-panel .audio-tagpack-stage-field-wrap:active:not(.is-disabled),
-#audioPanel.slide-panel .audio-nested-trigger:active,
-#audioPanel.slide-panel .audio-input.is-bare:focus,
-#audioPanel.slide-panel .audio-input:not(.is-bare):focus,
-#audioPanel.slide-panel .audio-textarea:focus,
-#personaPanel.slide-panel .audio-preset-btn:active,
-#personaPanel.slide-panel .audio-preset-btn.open,
-#personaPanel.slide-panel .audio-preset-btn.ctx-active,
-#personaPanel.slide-panel .audio-preset-btn.context-highlight,
-#personaPanel.slide-panel .audio-preset-more-btn:active:not(:disabled),
-#personaPanel.slide-panel .audio-preset-more-btn.ctx-active,
-#personaPanel.slide-panel .audio-tagpack-wrap:active:not(.is-disabled),
-#personaPanel.slide-panel .audio-card .audio-select-btn:active,
-#personaPanel.slide-panel .audio-card .audio-select-btn.open,
-#personaPanel.slide-panel .audio-row-card .audio-switch-btn:active,
-#personaPanel.slide-panel .audio-card .audio-switch-btn:active,
-#personaPanel.slide-panel .audio-tagpack-stage-field-wrap:active:not(.is-disabled),
-#personaPanel.slide-panel .audio-nested-trigger:active,
-#personaPanel.slide-panel .audio-input.is-bare:focus,
-#personaPanel.slide-panel .audio-input:not(.is-bare):focus,
-#personaPanel.slide-panel .audio-textarea:focus {
-  background-color: var(--panel-plaque-active-bg);
-}
-
-#audioPanel.slide-panel .audio-preset-more-btn:active:not(:disabled),
-#audioPanel.slide-panel .audio-preset-more-btn.ctx-active,
-#personaPanel.slide-panel .audio-preset-more-btn:active:not(:disabled),
-#personaPanel.slide-panel .audio-preset-more-btn.ctx-active {
-  color: var(--panel-title-color);
-}
-
-/* Text inputs & recessed items sitting ON a base gray plaque (solid flat slightly lighter recessed shade, zero gradient) */
-#audioPanel.slide-panel .audio-card .audio-input:not(.is-bare),
-#audioPanel.slide-panel .audio-row-card .audio-input:not(.is-bare),
-#audioPanel.slide-panel .audio-accordion-body .audio-input:not(.is-bare),
-#audioPanel.slide-panel .audio-nested-accordion .audio-input:not(.is-bare),
-#audioPanel.slide-panel .audio-card .audio-textarea,
-#audioPanel.slide-panel .audio-accordion-body .audio-textarea,
-#audioPanel.slide-panel .audio-nested-accordion .audio-textarea,
-#audioPanel.slide-panel .audio-card .audio-tagpack-wrap,
-#audioPanel.slide-panel .audio-accordion-body .audio-tagpack-wrap,
-#audioPanel.slide-panel .audio-nested-accordion .audio-tagpack-wrap,
-#audioPanel.slide-panel .audio-sample-row,
-#personaPanel.slide-panel .audio-card .audio-input:not(.is-bare),
-#personaPanel.slide-panel .audio-row-card .audio-input:not(.is-bare),
-#personaPanel.slide-panel .audio-accordion-body .audio-input:not(.is-bare),
-#personaPanel.slide-panel .audio-nested-accordion .audio-input:not(.is-bare),
-#personaPanel.slide-panel .audio-card .audio-textarea,
-#personaPanel.slide-panel .audio-accordion-body .audio-textarea,
-#personaPanel.slide-panel .audio-nested-accordion .audio-textarea,
-#personaPanel.slide-panel .audio-card .audio-tagpack-wrap,
-#personaPanel.slide-panel .audio-accordion-body .audio-tagpack-wrap,
-#personaPanel.slide-panel .audio-nested-accordion .audio-tagpack-wrap,
-#personaPanel.slide-panel .lore-node-empty,
-#personaPanel.slide-panel .lore-node-item,
-#personaPanel.slide-panel .audio-nested-accordion .lore-node-item {
-  background-color: var(--panel-input-bg) !important;
-  background-image: none !important;
-}
-
-#audioPanel.slide-panel .audio-card .audio-input:not(.is-bare):focus,
-#audioPanel.slide-panel .audio-row-card .audio-input:not(.is-bare):focus,
-#audioPanel.slide-panel .audio-accordion-body .audio-input:not(.is-bare):focus,
-#audioPanel.slide-panel .audio-nested-accordion .audio-input:not(.is-bare):focus,
-#audioPanel.slide-panel .audio-card .audio-textarea:focus,
-#audioPanel.slide-panel .audio-accordion-body .audio-textarea:focus,
-#audioPanel.slide-panel .audio-nested-accordion .audio-textarea:focus,
-#personaPanel.slide-panel .audio-card .audio-input:not(.is-bare):focus,
-#personaPanel.slide-panel .audio-row-card .audio-input:not(.is-bare):focus,
-#personaPanel.slide-panel .audio-accordion-body .audio-input:not(.is-bare):focus,
-#personaPanel.slide-panel .audio-nested-accordion .audio-input:not(.is-bare):focus,
-#personaPanel.slide-panel .audio-card .audio-textarea:focus,
-#personaPanel.slide-panel .audio-accordion-body .audio-textarea:focus,
-#personaPanel.slide-panel .audio-nested-accordion .audio-textarea:focus {
-  background-color: var(--panel-input-focus-bg) !important;
-  background-image: none !important;
-}
-
-#audioPanel.slide-panel .audio-input:not(.is-bare),
-#audioPanel.slide-panel .audio-textarea,
-#audioPanel.slide-panel .audio-tagpack-textarea,
-#audioPanel.slide-panel .audio-sample-row,
-#personaPanel.slide-panel .audio-input:not(.is-bare),
-#personaPanel.slide-panel .audio-textarea,
-#personaPanel.slide-panel .audio-tagpack-textarea {
-  color: var(--panel-param-color);
-}
-
-/* Tapered dividers bound to base plaque color */
-#audioPanel.slide-panel .audio-card.is-grouped > .audio-field-row:not(.tts-hidden) ~ .audio-field-row:not(.tts-hidden)::before,
-#audioPanel.slide-panel .audio-card.is-grouped > .audio-field-row:not(.tts-hidden) ~ .audio-tagpack-stage-field-wrap:not(.tts-hidden)::before,
-#personaPanel.slide-panel .audio-card.is-grouped > .audio-field-row:not(.tts-hidden) ~ .audio-field-row:not(.tts-hidden)::before,
-#personaPanel.slide-panel .audio-card.is-grouped > .audio-field-row:not(.tts-hidden) ~ .audio-tagpack-stage-field-wrap:not(.tts-hidden)::before {
-  background-color: transparent;
-  background-image: linear-gradient(
-    90deg,
-    color-mix(in srgb, var(--panel-divider-color) 0%, transparent) 0%,
-    var(--panel-divider-color) 14%,
-    var(--panel-divider-color) 86%,
-    color-mix(in srgb, var(--panel-divider-color) 0%, transparent) 100%
-  );
-}
-
-#audioPanel.slide-panel .audio-nested-trigger.open::after,
-#personaPanel.slide-panel .audio-nested-trigger.open::after {
-  background: linear-gradient(
-    90deg,
-    color-mix(in srgb, var(--panel-divider-color) 0%, transparent) 0%,
-    var(--panel-divider-color) 14%,
-    var(--panel-divider-color) 86%,
-    color-mix(in srgb, var(--panel-divider-color) 0%, transparent) 100%
-  );
-}
-
-/* Disabled individual row inside an active multi-row plaque: keep ::before dividers untouched */
-#audioPanel.slide-panel .persona-api-subrow.is-disabled,
-#personaPanel.slide-panel .persona-api-subrow.is-disabled,
-#audioPanel.slide-panel .tagpack-direction-row.is-disabled,
-#personaPanel.slide-panel .tagpack-direction-row.is-disabled {
-  opacity: 1;
-  pointer-events: none;
-}
-
-#audioPanel.slide-panel .persona-api-subrow.is-disabled > *,
-#personaPanel.slide-panel .persona-api-subrow.is-disabled > *,
-#audioPanel.slide-panel .tagpack-direction-row.is-disabled > *,
-#personaPanel.slide-panel .tagpack-direction-row.is-disabled > * {
-  opacity: 0.42;
-}
-
-/* Prevent double-dimming & foreign slate-blue text color on disabled controls */
-#audioPanel.slide-panel .audio-input:disabled,
-#audioPanel.slide-panel .audio-select-btn:disabled,
-#audioPanel.slide-panel .audio-select-btn.is-disabled,
-#personaPanel.slide-panel .audio-input:disabled,
-#personaPanel.slide-panel .audio-select-btn:disabled,
-#personaPanel.slide-panel .audio-select-btn.is-disabled {
-  color: var(--panel-value-color);
-}
-
-#audioPanel.slide-panel .persona-api-subrow.is-disabled > * :disabled,
-#audioPanel.slide-panel .persona-api-subrow.is-disabled > * .is-disabled,
-#personaPanel.slide-panel .persona-api-subrow.is-disabled > * :disabled,
-#personaPanel.slide-panel .persona-api-subrow.is-disabled > * .is-disabled,
-#audioPanel.slide-panel .tagpack-direction-row.is-disabled > * :disabled,
-#personaPanel.slide-panel .tagpack-direction-row.is-disabled > * :disabled,
-#audioPanel.slide-panel .tagpack-controls-wrap.is-disabled .persona-api-subrow.is-disabled > *,
-#personaPanel.slide-panel .tagpack-controls-wrap.is-disabled .persona-api-subrow.is-disabled > *,
-#audioPanel.slide-panel .tagpack-controls-wrap.is-disabled .tagpack-direction-row.is-disabled > *,
-#personaPanel.slide-panel .tagpack-controls-wrap.is-disabled .tagpack-direction-row.is-disabled > *,
-#audioPanel.slide-panel .tagpack-controls-wrap.is-disabled .tagpack-stage-only-row.is-disabled .audio-field-label,
-#audioPanel.slide-panel .tagpack-controls-wrap.is-disabled :disabled,
-#personaPanel.slide-panel .tagpack-controls-wrap.is-disabled :disabled,
-#audioPanel.slide-panel .audio-card.is-muted-override :disabled,
-#audioPanel.slide-panel .dsp-presets-section.is-disabled :disabled,
-#audioPanel.slide-panel .audio-slider-block.is-disabled .audio-slider-card.is-disabled,
-#audioPanel.slide-panel .tagpack-gemini-section.is-disabled .tagpack-direction-row.is-disabled > *,
-#audioPanel.slide-panel .tagpack-gemini-section.is-disabled :disabled,
-#audioPanel.slide-panel .tagpack-stage-section.is-muted .tagpack-stage-only-row.is-disabled .audio-field-label,
-#audioPanel.slide-panel .tagpack-stage-section.is-muted :disabled {
-  opacity: 1;
-}
-
-/* Whole-plaque / whole-group locked states: uniform tinted tone strictly matching base plaque hue */
-#audioPanel.slide-panel .audio-card.is-muted-override,
-#audioPanel.slide-panel .tagpack-controls-wrap.is-disabled,
-#personaPanel.slide-panel .tagpack-controls-wrap.is-disabled,
-#audioPanel.slide-panel .dsp-presets-section.is-disabled,
-#audioPanel.slide-panel .tagpack-gemini-section.is-disabled,
-#audioPanel.slide-panel .tagpack-stage-section.is-muted,
-#audioPanel.slide-panel .audio-slider-block.is-disabled,
-#audioPanel.slide-panel .audio-slider-card.is-disabled,
-#audioPanel.slide-panel .audio-tagpack-wrap.is-disabled,
-#personaPanel.slide-panel .audio-tagpack-wrap.is-disabled {
-  opacity: 0.42;
-}
-
-/* Secondary buttons, primary actions, chips & switches strictly in base plaque hue */
-#audioPanel.slide-panel .dsp-preset-btn:not(.is-active),
-#audioPanel.slide-panel .audio-file-btn,
-#audioPanel.slide-panel .audio-script-icon-btn,
-#audioPanel.slide-panel .audio-sample-rm,
-#personaPanel.slide-panel .persona-action-btn:not(.is-primary) {
-  background-color: var(--panel-btn-bg);
-  color: var(--panel-param-color);
-}
-
-#audioPanel.slide-panel .dsp-preset-btn:not(.is-active):active:not(:disabled),
-#audioPanel.slide-panel .audio-file-btn:active:not(:disabled),
-#audioPanel.slide-panel .audio-script-icon-btn:active:not(:disabled),
-#audioPanel.slide-panel .audio-sample-rm:active,
-#personaPanel.slide-panel .persona-action-btn:not(.is-primary):active:not(:disabled) {
-  background-color: var(--panel-btn-active-bg);
-  color: var(--panel-title-color);
-}
-
-#audioPanel.slide-panel .dsp-preset-btn.is-active,
-#audioPanel.slide-panel .dsp-preset-btn.is-active:active:not(:disabled),
-#personaPanel.slide-panel .persona-action-btn.is-primary,
-#personaPanel.slide-panel .persona-action-btn.is-primary:active:not(:disabled) {
-  background-color: var(--panel-on-bg);
-  color: var(--panel-on-fg);
-}
-
-#audioPanel.slide-panel .persona-api-refresh-btn,
-#personaPanel.slide-panel .persona-api-refresh-btn,
-#audioPanel.slide-panel .url-combo-btn,
-#personaPanel.slide-panel .url-combo-btn,
-#personaPanel.slide-panel .lore-badge:not(.is-const):not(.is-hidden) {
-  background-color: var(--panel-chip-bg);
-  color: var(--panel-value-color);
-}
-
-#personaPanel.slide-panel .lore-badge.is-const {
-  background-color: color-mix(in srgb, var(--panel-plaque-base) 74%, #ffffff);
-  color: var(--panel-title-color);
-}
-
-#audioPanel.slide-panel .persona-api-refresh-btn:active:not(:disabled),
-#personaPanel.slide-panel .persona-api-refresh-btn:active:not(:disabled),
-#audioPanel.slide-panel .url-combo-btn:active:not(:disabled),
-#audioPanel.slide-panel .url-combo-btn.open,
-#personaPanel.slide-panel .url-combo-btn:active:not(:disabled),
-#personaPanel.slide-panel .url-combo-btn.open,
-#personaPanel.slide-panel .lore-node-ico-btn:active {
-  background-color: var(--panel-chip-active-bg);
-  color: var(--panel-title-color);
-}
-
-#personaPanel.slide-panel .lore-node-ico-btn {
-  color: var(--panel-value-color);
-}
-
-#audioPanel.slide-panel .audio-toggle-btn,
-#personaPanel.slide-panel .audio-toggle-btn {
-  background-color: var(--panel-toggle-off-bg);
-}
-
-#audioPanel.slide-panel .audio-toggle-btn::after,
-#personaPanel.slide-panel .audio-toggle-btn::after {
-  background-color: #d8d8dc;
-}
-
-#audioPanel.slide-panel .audio-toggle-btn.is-on,
-#audioPanel.slide-panel .audio-toggle-btn[aria-pressed="true"],
-#audioPanel.slide-panel .audio-switch-btn[aria-checked="true"] .audio-toggle-btn,
-#personaPanel.slide-panel .audio-toggle-btn.is-on,
-#personaPanel.slide-panel .audio-toggle-btn[aria-pressed="true"],
-#personaPanel.slide-panel .audio-switch-btn[aria-checked="true"] .audio-toggle-btn {
-  background-color: var(--panel-on-bg);
-}
-
-#audioPanel.slide-panel .audio-toggle-btn.is-on::after,
-#audioPanel.slide-panel .audio-toggle-btn[aria-pressed="true"]::after,
-#audioPanel.slide-panel .audio-switch-btn[aria-checked="true"] .audio-toggle-btn::after,
-#personaPanel.slide-panel .audio-toggle-btn.is-on::after,
-#personaPanel.slide-panel .audio-toggle-btn[aria-pressed="true"]::after,
-#personaPanel.slide-panel .audio-switch-btn[aria-checked="true"] .audio-toggle-btn::after {
-  background-color: var(--panel-on-fg);
-}
-
-#audioPanel.slide-panel .fab-cluster.is-expanded .fab-sat:disabled,
-#personaPanel.slide-panel .fab-cluster.is-expanded .fab-sat:disabled {
-  background-color: color-mix(in srgb, var(--panel-plaque-base) 56%, #000000);
-  color: color-mix(in srgb, var(--panel-plaque-base) 58%, #ffffff);
-}
-
-/* Slider center track derived lighter from base plaque */
-#audioPanel.slide-panel .audio-slider-card input[type="range"].mono-range::-webkit-slider-runnable-track,
-#personaPanel.slide-panel .audio-slider-card input[type="range"].mono-range::-webkit-slider-runnable-track {
-  background: var(--panel-slider-track);
-}
-
-#audioPanel.slide-panel .audio-slider-card input[type="range"].mono-range::-moz-range-track,
-#personaPanel.slide-panel .audio-slider-card input[type="range"].mono-range::-moz-range-track {
-  background: var(--panel-slider-track);
-}
-
-#audioPanel.slide-panel .audio-slider-card input[type="range"].mono-range::-webkit-slider-thumb,
-#personaPanel.slide-panel .audio-slider-card input[type="range"].mono-range::-webkit-slider-thumb,
-#audioPanel.slide-panel .audio-slider-card input[type="range"].mono-range::-moz-range-thumb,
-#personaPanel.slide-panel .audio-slider-card input[type="range"].mono-range::-moz-range-thumb {
-  background: #f2f2f4;
-}
-
-/* Text Editor Modal (.ios-text-modal): updated plaque & icon button colors, glass/rim/shadow effects preserved */
-.ios-text-modal .ios-text-modal-field-wrap {
-  background-color: var(--panel-modal-surface-bg);
-}
-
-.ios-text-modal .ios-text-modal-input,
-.ios-text-modal .ios-text-modal-textarea {
-  color: var(--panel-param-color);
-  caret-color: var(--panel-title-color);
-}
-
-.ios-text-modal .ios-text-modal-input::placeholder,
-.ios-text-modal .ios-text-modal-textarea::placeholder {
-  color: var(--panel-placeholder-color);
-}
-
-.ios-text-modal .ios-text-modal-tool-btn {
-  background-color: var(--panel-plaque-base);
-  color: var(--panel-param-color);
-}
-
-.ios-text-modal .ios-text-modal-tool-btn:active:not(:disabled) {
-  background-color: var(--panel-plaque-active-bg);
-  color: var(--panel-title-color);
-}
-
-/* Color Picker Modal (.ios-color-modal): darkened like before, strictly in new base plaque hue */
-.ios-color-modal .ios-color-modal-card {
-  background-color: var(--panel-plaque-deep-bg);
-}
-
-.ios-color-modal .ios-color-tool-btn {
-  background-color: var(--panel-plaque-deep-bg);
-  color: var(--panel-param-color);
-}
-
-.ios-color-modal .ios-color-tool-btn:active,
-.ios-color-modal .ios-color-tool-btn.is-active {
-  background-color: var(--panel-plaque-active-bg);
-  color: var(--panel-title-color);
-}
-
-.ios-color-modal .ios-color-custom-action:not(.is-apply) {
-  background-color: var(--panel-input-bg);
-  color: var(--panel-param-color);
-}
-
-.ios-color-modal .ios-color-custom-action:not(.is-apply):active:not(:disabled) {
-  background-color: var(--panel-plaque-active-bg);
-}
-
-.ios-color-modal .ios-color-custom-action.is-apply:not(:disabled) {
-  background-color: var(--panel-on-bg);
-  color: var(--panel-on-fg);
-}
-
-/* Spectrum Color Picker Modal (.spectrum-color-modal): pure black canvas + base plaque surfaces */
-.spectrum-color-modal,
-.spectrum-color-modal .spectrum-color-header,
-.spectrum-color-modal .spectrum-color-footer {
-  background-color: var(--panel-bg);
-}
-
-.spectrum-color-modal .spectrum-color-header::after {
-  background: linear-gradient(
-    90deg,
-    color-mix(in srgb, var(--panel-header-divider-color) 0%, transparent) 0%,
-    var(--panel-header-divider-color) 14%,
-    var(--panel-header-divider-color) 86%,
-    color-mix(in srgb, var(--panel-header-divider-color) 0%, transparent) 100%
-  );
-}
-
-.spectrum-color-modal .spectrum-color-title {
-  font-size: 28px;
-  font-weight: 400;
-  letter-spacing: -0.012em;
-  color: var(--panel-title-color);
-}
-
-.spectrum-color-modal .spectrum-preview-card,
-.spectrum-color-modal .spectrum-swatches-row,
-.spectrum-color-modal .spectrum-act-btn.is-cancel {
-  background-color: var(--panel-plaque-base);
-}
-
-.spectrum-color-modal .spectrum-preview-k {
-  color: var(--panel-section-label-color);
-}
-
-.spectrum-color-modal .spectrum-hex-input {
-  -webkit-appearance: none;
-  appearance: none;
-  background-image: none;
-  box-shadow: none;
-  background-color: var(--panel-input-bg);
-  color: var(--panel-param-color);
-  caret-color: var(--panel-title-color);
-}
-
-.spectrum-color-modal .spectrum-hex-input:focus {
-  background-color: var(--panel-input-focus-bg);
-}
-
-.spectrum-color-modal .spectrum-reset-btn {
-  background-color: var(--panel-chip-bg);
-  color: var(--panel-param-color);
-}
-
-.spectrum-color-modal .spectrum-reset-btn:active:not(:disabled) {
-  background-color: var(--panel-chip-active-bg);
-  color: var(--panel-title-color);
-}
-
-.spectrum-color-modal .spectrum-act-btn.is-cancel {
-  color: var(--panel-param-color);
-}
-
-.spectrum-color-modal .spectrum-act-btn.is-cancel:active {
-  background-color: var(--panel-plaque-active-bg);
-  color: var(--panel-title-color);
-}
-
-.spectrum-color-modal .spectrum-act-btn.is-done {
-  background-color: var(--panel-on-bg);
-  color: var(--panel-on-fg);
-}
-
-@media (max-width: 395px) {
-  #audioPanel.slide-panel .audio-panel-title,
-  #personaPanel.slide-panel .audio-panel-title,
-  .spectrum-color-modal .spectrum-color-title {
-    font-size: 26px;
-  }
-}
-
-/* Color Scheme override bridge: feed --cs-menu-bg & --cs-g4 into panel & modal formulas */
-html.cs-override #audioPanel.slide-panel,
-html.cs-override #personaPanel.slide-panel,
-html.cs-override .ios-text-modal,
-html.cs-override .ios-color-modal,
-html.cs-override .spectrum-color-modal {
-  --panel-bg: var(--cs-menu-bg);
-  --panel-plaque-base: var(--cs-g4);
-}
-
-html.cs-override #audioPanel.slide-panel,
-html.cs-override #personaPanel.slide-panel,
-html.cs-override .spectrum-color-modal,
-html.cs-override .spectrum-color-modal .spectrum-color-header,
-html.cs-override .spectrum-color-modal .spectrum-color-footer {
-  background-color: var(--panel-bg);
-}
-
-html.cs-override #audioPanel.slide-panel .audio-tagpack-wrap,
-html.cs-override #personaPanel.slide-panel .audio-tagpack-wrap,
-html.cs-override .ios-text-modal .ios-text-modal-tool-btn,
-html.cs-override .spectrum-color-modal .spectrum-preview-card,
-html.cs-override .spectrum-color-modal .spectrum-swatches-row,
-html.cs-override .spectrum-color-modal .spectrum-act-btn.is-cancel {
-  background-color: var(--panel-plaque-base);
-}
-
-html.cs-override .ios-color-modal .ios-color-modal-card,
-html.cs-override .ios-color-modal .ios-color-tool-btn {
-  background-color: var(--panel-plaque-deep-bg);
-}
-
-html.cs-override .ios-text-modal .ios-text-modal-field-wrap {
-  background-color: var(--panel-modal-surface-bg);
-}
-
-html.cs-override #audioPanel.slide-panel .audio-tagpack-wrap:active:not(.is-disabled),
-html.cs-override #personaPanel.slide-panel .audio-tagpack-wrap:active:not(.is-disabled),
-html.cs-override .ios-text-modal .ios-text-modal-tool-btn:active:not(:disabled),
-html.cs-override .ios-color-modal .ios-color-tool-btn:active,
-html.cs-override .ios-color-modal .ios-color-tool-btn.is-active,
-html.cs-override .spectrum-color-modal .spectrum-act-btn.is-cancel:active {
-  background-color: var(--panel-plaque-active-bg);
-}
-
-html.cs-override #audioPanel.slide-panel .audio-card .audio-input:not(.is-bare),
-html.cs-override #personaPanel.slide-panel .audio-card .audio-input:not(.is-bare),
-html.cs-override #audioPanel.slide-panel .audio-card .audio-textarea,
-html.cs-override #personaPanel.slide-panel .audio-card .audio-textarea,
-html.cs-override .ios-color-modal .ios-color-custom-action:not(.is-apply),
-html.cs-override .spectrum-color-modal .spectrum-hex-input {
-  background-color: var(--panel-input-bg);
-}
-
-html.cs-override #audioPanel.slide-panel .audio-card .audio-input:not(.is-bare):focus,
-html.cs-override #personaPanel.slide-panel .audio-card .audio-input:not(.is-bare):focus,
-html.cs-override .spectrum-color-modal .spectrum-hex-input:focus {
-  background-color: var(--panel-input-focus-bg);
-}
-
-html.cs-override .spectrum-color-modal .spectrum-reset-btn {
-  background-color: var(--panel-chip-bg);
-}
-
-html.cs-override .spectrum-color-modal .spectrum-reset-btn:active:not(:disabled) {
-  background-color: var(--panel-chip-active-bg);
 }

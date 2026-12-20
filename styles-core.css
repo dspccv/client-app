@@ -71,6 +71,39 @@
 
   --font-sans: 'Google Sans', 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
   --font-mono: 'Google Sans Code', ui-monospace, SFMono-Regular, Menlo, monospace;
+
+  /* Unified Settings & Dock Plaque Tokens (edit --panel-plaque-bg to shift all derived surfaces) */
+  --panel-bg: #000000;
+  --panel-plaque-bg: #2d2d2f;
+  --panel-plaque-deep-bg: color-mix(in srgb, var(--panel-plaque-bg) 52%, #000000);
+  --panel-input-bg: color-mix(in srgb, var(--panel-plaque-bg) 82%, #000000);
+  --panel-input-focus-bg: color-mix(in srgb, var(--panel-plaque-bg) 74%, #000000);
+  --panel-plaque-active-bg: color-mix(in srgb, var(--panel-plaque-bg) 94%, #ffffff);
+  --panel-btn-bg: color-mix(in srgb, var(--panel-plaque-bg) 94%, #000000);
+  --panel-btn-active-bg: color-mix(in srgb, var(--panel-plaque-bg) 93%, #ffffff);
+  --panel-chip-bg: color-mix(in srgb, var(--panel-plaque-bg) 92%, #ffffff);
+  --panel-chip-active-bg: color-mix(in srgb, var(--panel-plaque-bg) 84%, #ffffff);
+  --panel-toggle-off-bg: color-mix(in srgb, var(--panel-plaque-bg) 85%, #ffffff);
+  --panel-on-bg: color-mix(in srgb, var(--panel-plaque-bg) 16%, #ffffff);
+  --panel-on-fg: color-mix(in srgb, var(--panel-plaque-bg) 42%, #000000);
+  --panel-slider-track: color-mix(in srgb, var(--panel-plaque-bg) 82%, #ffffff);
+  --panel-divider-color: color-mix(in srgb, var(--panel-plaque-bg) 90%, #ffffff);
+  --panel-header-divider-color: color-mix(in srgb, var(--panel-plaque-bg) 58%, transparent);
+  --panel-accordion-active-bg: color-mix(in srgb, var(--panel-plaque-bg) 42%, transparent);
+  --panel-modal-surface-bg: color-mix(in srgb, var(--panel-plaque-bg) 96%, transparent);
+  --dock-capsule-bg: color-mix(in srgb, var(--panel-plaque-bg) 92%, transparent);
+  --dock-capsule-armed-bg: color-mix(in srgb, var(--panel-plaque-active-bg) 95%, transparent);
+
+  /* Separate text tokens (independent of --panel-plaque-bg) */
+  --panel-title-color: #ffffff;
+  --panel-section-label-color: #8e8e90;
+  --panel-accordion-color: #f2f2f4;
+  --panel-sub-accordion-color: #ececef;
+  --panel-param-color: #e2e2e5;
+  --panel-value-color: #a0a0a4;
+  --panel-muted-color: #848488;
+  --panel-placeholder-color: #7c7c80;
+  --panel-chevron-color: #9f9fa3;
 }
 
 /* ==========================================================================
@@ -2499,7 +2532,7 @@ html.t2-collapsed .t2-pill-wave,
   min-height: 0;
   padding: 0;
   border-radius: 50%;
-  background-color: #1b1b23;
+  background-color: var(--panel-plaque-bg);
   color: #d4d6de;
   box-shadow: 0 2px 10px rgba(0, 0, 0, 0.45);
   overflow: hidden;
@@ -2540,13 +2573,13 @@ html.t2-collapsed .t2-pill-wave,
 }
 
 .t2-persona:active {
-  background-color: #252530;
+  background-color: var(--panel-plaque-active-bg);
   transform: scale(0.94);
 }
 
 .t2-persona.is-active {
-  background-color: var(--save-bg);
-  color: var(--save-fg);
+  background-color: var(--panel-on-bg);
+  color: var(--panel-on-fg);
   box-shadow: 0 2px 10px rgba(0, 0, 0, 0.48);
 }
 
@@ -2669,7 +2702,7 @@ html.t2-collapsed .t2-audio,
 .tier2-row.is-collapsed .t2-audio {
   width: var(--menu-item-h);
   height: var(--menu-item-h);
-  background-color: #1b1b23;
+  background-color: var(--panel-plaque-bg);
   color: #d4d6de;
   box-shadow: 0 2px 10px rgba(0, 0, 0, 0.45);
   transition:
@@ -2689,14 +2722,14 @@ html.t2-collapsed .t2-audio::before,
 
 html.t2-collapsed .t2-audio:active,
 .tier2-row.is-collapsed .t2-audio:active {
-  background-color: #252530;
+  background-color: var(--panel-plaque-active-bg);
   transform: scale(0.94);
 }
 
 html.t2-collapsed .t2-audio.is-active,
 .tier2-row.is-collapsed .t2-audio.is-active {
-  background-color: var(--save-bg);
-  color: var(--save-fg);
+  background-color: var(--panel-on-bg);
+  color: var(--panel-on-fg);
   box-shadow: 0 2px 10px rgba(0, 0, 0, 0.48);
 }
 
@@ -4397,6 +4430,8 @@ input[type="range"].mono-range::-webkit-slider-thumb {
 }
 
 .audio-input {
+  -webkit-appearance: none;
+  appearance: none;
   flex: 1;
   min-width: 0;
   width: 100%;
@@ -4405,6 +4440,8 @@ input[type="range"].mono-range::-webkit-slider-thumb {
   padding: 0 var(--voice-right-rail) 0 12px;
   border-radius: 12px;
   background-color: var(--voice-layer-input);
+  background-image: none;
+  box-shadow: none;
   color: var(--voice-value-color);
   caret-color: var(--menu-active-text);
   font-size: 16px !important;
@@ -4513,12 +4550,16 @@ input[type="range"].mono-range::-webkit-slider-thumb {
 }
 
 .audio-textarea {
+  -webkit-appearance: none;
+  appearance: none;
   width: 100%;
   min-height: 76px;
   max-height: 150px;
   padding: 10px 12px;
   border-radius: 11px;
   background-color: var(--surface-composer);
+  background-image: none;
+  box-shadow: none;
   color: var(--menu-active-text);
   caret-color: var(--menu-active-text);
   font-size: 16px !important;
@@ -5059,7 +5100,7 @@ input[type="range"].mono-range::-webkit-slider-thumb {
   margin: 0 16px 0;
   min-height: 60px;
   border-radius: 30px;
-  background-color: rgba(27, 27, 35, 0.92);
+  background-color: var(--dock-capsule-bg);
   backdrop-filter: blur(18px);
   -webkit-backdrop-filter: blur(18px);
   box-shadow: 0 6px 20px rgba(0, 0, 0, 0.52);
@@ -5093,7 +5134,7 @@ input[type="range"].mono-range::-webkit-slider-thumb {
 }
 
 .composer-capsule.is-mic-armed {
-  background-color: rgba(37, 37, 48, 0.95);
+  background-color: var(--dock-capsule-armed-bg);
   box-shadow: 0 8px 26px rgba(0, 0, 0, 0.62);
 }
 
@@ -6021,6 +6062,11 @@ mark.chat-search-mark.is-active {
    Neutral OKLab grey ladder (--cs-g0..--cs-g9) + Main Chat BG (--cs-chat-bg)
    Text colors untouched; accents & custom user colors preserved.
    ========================================================================== */
+html.cs-override {
+  --panel-bg: var(--cs-menu-bg);
+  --panel-plaque-bg: var(--cs-g4);
+}
+
 html.cs-override,
 html.cs-override body,
 html.cs-override .app-shell,
@@ -6195,16 +6241,10 @@ html.cs-override .tier2-row.has-custom-bg:not(.is-light-bg) .t2-pill-bg {
   background-color: var(--cs-g2);
 }
 
-html.cs-override .t2-persona:not(.is-active),
-html.cs-override.t2-collapsed .t2-audio:not(.is-active),
-html.cs-override .tier2-row.is-collapsed .t2-audio:not(.is-active),
 html.cs-override .chat-search-nav-btn {
   background-color: var(--cs-g4);
 }
 
-html.cs-override .t2-persona:not(.is-active):active,
-html.cs-override.t2-collapsed .t2-audio:not(.is-active):active,
-html.cs-override .tier2-row.is-collapsed .t2-audio:not(.is-active):active,
 html.cs-override .chat-search-nav-btn:active:not(:disabled) {
   background-color: var(--cs-g5);
 }
@@ -6241,15 +6281,7 @@ html.cs-override .tier2-row.is-collapsed .t2-mode-pill.is-active:active {
   background-color: rgba(var(--cs-g5-rgb), 0.95);
 }
 
-/* Composer Capsule, Search Pill & Recording Deck */
-html.cs-override .composer-capsule {
-  background-color: rgba(var(--cs-g4-rgb), 0.92);
-}
-
-html.cs-override .composer-capsule.is-mic-armed {
-  background-color: rgba(var(--cs-g5-rgb), 0.95);
-}
-
+/* Search Pill & Recording Deck (composer capsule inherits live --dock-capsule-bg) */
 html.cs-override body.mic-recording:not(.hands-free-active) .composer-capsule,
 html.cs-override body.mic-transcribing:not(.hands-free-active) .composer-capsule {
   background-color: rgba(var(--cs-g4-rgb), 0.96);
