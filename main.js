@@ -423,6 +423,10 @@
     if (mRlRec && mRlRec.value && typeof mRlRec.value === 'object') {
       state.modelRateLimits = mRlRec.value;
     }
+    const gqRec = await idbGet('kv', 'geminiQuotas');
+    if (gqRec && gqRec.value && typeof gqRec.value === 'object') {
+      state.geminiQuotas = gqRec.value;
+    }
     const credRec = await idbGet('kv', 'creditsInfo');
     if (credRec && credRec.value) {
       state.creditsInfo = Object.assign(state.creditsInfo, credRec.value);

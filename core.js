@@ -3430,6 +3430,7 @@
     usageLog: [],
     rateLimitInfo: null,
     modelRateLimits: {},
+    geminiQuotas: {},
 
     creditsInfo: {
       totalCredits: null,
@@ -4635,8 +4636,204 @@
   }
 
   function pruneUsageLog24h() {
-    const cutoff = Date.now() - 24 * 60 * 60 * 1000;
+    const cutoff = Date.now() - 25 * 60 * 60 * 1000;
     state.usageLog = (state.usageLog || []).filter((e) => e && typeof e.ts === 'number' && e.ts >= cutoff);
+  }
+
+  function hasGeminiAiStudioKey() {
+    const entries = normalizeCustomProviderEntries(state.customProviderKeys);
+    for (let i = 0; i < entries.length; i++) {
+      const e = entries[i];
+      if (!e || !e.apiKey) continue;
+      if (detectCustomApiProvider(e.apiKey, 'auto', e.url) === 'gemini') return true;
+    }
+    const personas = Array.isArray(state.personas) ? state.personas : [];
+    for (let i = 0; i < personas.length; i++) {
+      const p = personas[i];
+      if (!p || !p.customModelEnabled || !p.customApiEnabled) continue;
+      const key = String(p.customApiKey || '').trim();
+      const url = normalizeEndpointUrl(p.customApiUrl || '');
+      if (key && detectCustomApiProvider(key, p.customApiProvider || 'auto', url) === 'gemini') return true;
+    }
+    return false;
+  }
+
+  function getPacificMidnightResetInfo(nowMs = Date.now()) {
+    const now = Number.isFinite(nowMs) ? nowMs : Date.now();
+    try {
+      const dtf = new Intl.DateTimeFormat('en-US', {
+        timeZone: 'America/Los_Angeles',
+        year: 'numeric',
+        month: '2-digit',
+        day: '2-digit',
+        hour: '2-digit',
+        minute: '2-digit',
+        second: '2-digit',
+        hourCycle: 'h23'
+      });
+      const getParts = (ms) => {
+        const out = {};
+        dtf.formatToParts(new Date(ms)).forEach((p) => {
+          if (p.type !== 'literal') out[p.type] = Number(p.value);
+        });
+        return out;
+      };
+      const cur = getParts(now);
+      const elapsedSec = (cur.hour % 24) * 3600 + cur.minute * 60 + cur.second;
+      let dayStartMs = now - elapsedSec * 1000;
+      dayStartMs -= (dayStartMs % 1000);
+      // Re-align across DST transition hours if needed
+      const checkStart = getParts(dayStartMs);
+      if (checkStart.hour === 1) dayStartMs -= 3600 * 1000;
+      else if (checkStart.hour === 23) dayStartMs += 3600 * 1000;
+
+      // Find next PT midnight (23h, 24h, or 25h away on DST days)
+      let nextResetMs = dayStartMs + 24 * 3600 * 1000;
+      const checkNext = getParts(nextResetMs);
+      if (checkNext.hour === 1) nextResetMs -= 3600 * 1000;
+      else if (checkNext.hour === 23) nextResetMs += 3600 * 1000;
+
+      const diffMs = Math.max(0, nextResetMs - now);
+      const totalMinutes = Math.ceil(diffMs / 60000);
+      const hours = Math.floor(totalMinutes / 60);
+      const mins = totalMinutes % 60;
+      return {
+        dayStartMs,
+        nextResetMs,
+        countdownHHMM: `${String(hours).padStart(2, '0')}:${String(mins).padStart(2, '0')}`
+      };
+    } catch (_) {
+      const offsetMs = 8 * 3600 * 1000;
+      const shifted = now - offsetMs;
+      const dayStartMs = shifted - (shifted % (24 * 3600 * 1000)) + offsetMs;
+      const nextResetMs = dayStartMs + 24 * 3600 * 1000;
+      const totalMinutes = Math.ceil(Math.max(0, nextResetMs - now) / 60000);
+      return {
+        dayStartMs,
+        nextResetMs,
+        countdownHHMM: `${String(Math.floor(totalMinutes / 60)).padStart(2, '0')}:${String(totalMinutes % 60).padStart(2, '0')}`
+      };
+    }
+  }
+
+  function recordGeminiQuotaLimit(modelId, patch) {
+    const cleanId = String(modelId || '').trim().replace(/^models\//i, '');
+    if (!cleanId || !patch || typeof patch !== 'object') return null;
+    if (!state.geminiQuotas || typeof state.geminiQuotas !== 'object') {
+      state.geminiQuotas = {};
+    }
+    const prev = state.geminiQuotas[cleanId] || {};
+    const next = Object.assign({}, prev, { updatedAt: Date.now() });
+    if (typeof patch.rpmLimit === 'number' && Number.isFinite(patch.rpmLimit) && patch.rpmLimit >= 0) {
+      next.rpmLimit = Math.round(patch.rpmLimit);
+    }
+    if (typeof patch.tpmLimit === 'number' && Number.isFinite(patch.tpmLimit) && patch.tpmLimit >= 0) {
+      next.tpmLimit = Math.round(patch.tpmLimit);
+    }
+    if (typeof patch.rpdLimit === 'number' && Number.isFinite(patch.rpdLimit) && patch.rpdLimit >= 0) {
+      next.rpdLimit = Math.round(patch.rpdLimit);
+    }
+    if (typeof patch.retryAfterMs === 'number' && Number.isFinite(patch.retryAfterMs) && patch.retryAfterMs > Date.now()) {
+      next.retryAfterMs = Math.round(patch.retryAfterMs);
+    }
+    state.geminiQuotas[cleanId] = next;
+    idbPut('kv', { key: 'geminiQuotas', value: state.geminiQuotas });
+    return next;
+  }
+
+  function parseGeminiQuotaError(rawDetail, fallbackModelId = '') {
+    const text = String(rawDetail || '').trim();
+    if (!text) return null;
+
+    let detectedModel = String(fallbackModelId || '').trim().replace(/^models\//i, '');
+    let rpmLimit = null;
+    let tpmLimit = null;
+    let rpdLimit = null;
+    let retryAfterSec = null;
+
+    const classifyViolation = (quotaId, quotaMetric, rawVal) => {
+      const n = Number(rawVal);
+      if (!Number.isFinite(n) || n < 0) return;
+      const sig = `${String(quotaId || '')} ${String(quotaMetric || '')}`.toLowerCase();
+      if (sig.includes('perday') || sig.includes('per_day') || sig.includes('daily')) {
+        rpdLimit = n;
+      } else if (sig.includes('token') || sig.includes('tpm')) {
+        tpmLimit = n;
+      } else if (sig.includes('request') || sig.includes('perminute') || sig.includes('per_minute') || sig.includes('rpm')) {
+        rpmLimit = n;
+      }
+    };
+
+    // 1. Try structured JSON details (QuotaFailure / RetryInfo) if raw JSON was preserved
+    if (text.startsWith('{') || text.startsWith('[')) {
+      try {
+        const parsed = JSON.parse(text);
+        const errObj = Array.isArray(parsed) ? (parsed[0] && parsed[0].error) : (parsed && parsed.error) || parsed;
+        const details = errObj && Array.isArray(errObj.details) ? errObj.details : [];
+        details.forEach((d) => {
+          if (!d || typeof d !== 'object') return;
+          if (Array.isArray(d.violations)) {
+            d.violations.forEach((v) => {
+              if (!v || typeof v !== 'object') return;
+              if (v.quotaDimensions && v.quotaDimensions.model && !detectedModel) {
+                detectedModel = String(v.quotaDimensions.model).trim().replace(/^models\//i, '');
+              }
+              classifyViolation(v.quotaId, v.quotaMetric, v.quotaValue);
+            });
+          }
+          if (typeof d.retryDelay === 'string') {
+            const rm = d.retryDelay.match(/(\d+(?:\.\d+)?)/);
+            if (rm) retryAfterSec = parseFloat(rm[1]);
+          }
+        });
+      } catch (_) {}
+    }
+
+    // 2. Plain-text regex extraction (Google's standard human-readable 429 message format)
+    const modelM = text.match(/model:\s*([A-Za-z0-9._:/-]+)/i);
+    if (modelM && modelM[1]) {
+      detectedModel = modelM[1].trim().replace(/^models\//i, '').replace(/[.,;)]+$/, '');
+    }
+    const retryM = text.match(/(?:retry\s+in|retryDelay["']?\s*[:=]\s*["']?)\s*(\d+(?:\.\d+)?)\s*s/i);
+    if (retryM && retryM[1]) {
+      const sec = parseFloat(retryM[1]);
+      if (Number.isFinite(sec) && sec > 0) retryAfterSec = sec;
+    }
+
+    const lineMatches = text.match(/Quota exceeded for metric:[^
+]+/gi) || [];
+    lineMatches.forEach((line) => {
+      const limM = line.match(/limit:\s*([\d,]+)/i);
+      if (!limM) return;
+      const val = Number(limM[1].replace(/,/g, ''));
+      const lowerLine = line.toLowerCase();
+      if (lowerLine.includes('per_day') || lowerLine.includes('perday') || lowerLine.includes('daily')) {
+        rpdLimit = val;
+      } else if (lowerLine.includes('token')) {
+        tpmLimit = val;
+      } else if (lowerLine.includes('request')) {
+        rpmLimit = val;
+      }
+    });
+
+    if (rpmLimit === null && tpmLimit === null && rpdLimit === null) {
+      const genericLimM = text.match(/limit:\s*([\d,]+)/i);
+      if (genericLimM) {
+        classifyViolation('', text, genericLimM[1].replace(/,/g, ''));
+      }
+    }
+
+    if (!detectedModel || (rpmLimit === null && tpmLimit === null && rpdLimit === null && retryAfterSec === null)) {
+      return null;
+    }
+
+    const patch = {};
+    if (rpmLimit !== null) patch.rpmLimit = rpmLimit;
+    if (tpmLimit !== null) patch.tpmLimit = tpmLimit;
+    if (rpdLimit !== null) patch.rpdLimit = rpdLimit;
+    if (retryAfterSec !== null) patch.retryAfterMs = Date.now() + Math.round(retryAfterSec * 1000);
+    recordGeminiQuotaLimit(detectedModel, patch);
+    return Object.assign({ modelId: detectedModel, retryAfterSec }, patch);
   }
 
   function recordUsageEntry(entry) {
@@ -7359,6 +7556,7 @@
     openDB, idbGet, idbGetStrict, idbGetAll, idbGetAllStrict, idbGetAllKeys, idbPut, idbDeleteMany, idbClear,
     buildSettingsSnapshot, persistSettings, readNavState, saveNavState, recordChatScrollPosition, flushPendingPersistence, sanitizeMessageForDB, sanitizeChatForDB, persistChat, sanitizeFolderForDB, persistFolders, waitForChatPersistence, syncChatArchiveFields, getChatArchiveMeta, getChatLoadedStartChunk, hasLoadedArchiveInRam, getChatUnloadedArchiveMeta, getChatUnloadedCount, getChatTotalMessageCount, getChatArchivedTextBytes, buildChatArchiveRecordsFromMessages, loadChatArchiveChunk, loadPreviousArchiveChunk, loadArchiveDownToChunk, loadFullChatMessages, loadChatMessagesSlice, trimChatToTail, trimAllChatsToTail, deleteChatArchive, migrateLongChatsToArchive, findChatIdsMatchingArchiveQuery, findMatchingArchiveChunkIndices,
     pruneUsageLog24h, recordUsageEntry, normalizeResetTimestampMs, captureRateLimitHeaders,
+    hasGeminiAiStudioKey, getPacificMidnightResetInfo, recordGeminiQuotaLimit, parseGeminiQuotaError,
     getTtsProfile, inferPresetTtsId, isElevenTtsTagsSupported, getTtsTagMode, ttsModelSupportsTagPack, ttsModelSupportsPrompt,
     createDefaultTagPack, normalizeTagPack, parseStageTagsInput, getTagPackSignature,
     getDefaultTagPackForTts, isBuiltinDefaultTagPack, parseTagPack, formatTagPackForLlm,

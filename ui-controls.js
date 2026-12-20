@@ -4337,7 +4337,11 @@
             }
             html += `<div class="info-pop-model">Prompt text: <strong>${formatCompactInt(payload.usage.sentChars)}</strong> chars${bdHtml}</div>`;
           }
-          if (typeof payload.usage.cost === 'number' && payload.usage.cost > 0) {
+          if (payload.usage.isOpenRouter === false) {
+            if (payload.usage.providerLabel) {
+              html += `<div class="info-pop-model">Provider: <strong>${escapeHtml(payload.usage.providerLabel)}</strong></div>`;
+            }
+          } else if (typeof payload.usage.cost === 'number' && payload.usage.cost > 0) {
             const costStr = payload.usage.cost < 0.001
               ? payload.usage.cost.toFixed(4)
               : formatUsd3(payload.usage.cost);

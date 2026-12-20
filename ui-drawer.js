@@ -17,6 +17,7 @@
     normalizeEndpointUrl, normalizeSelfHostUrl, detectCustomApiProvider, getProviderDisplayLabel,
     normalizeCustomProviderEntries, normalizeGlobalSelfHost, normalizeCustomStt,
     getGlobalLlmEndpoints, findGlobalKeyForProvider, getActivePersona,
+    hasGeminiAiStudioKey, getLlmVendorIcon,
     clampHandsFreePauseSec, normalizeHandsFreeButton, getHandsFreeButtonLabel,
     formatUsd3, formatCompactInt, formatTimestampLabel, showToast, escapeHtml, clearWindowSelection
   } = core;
@@ -1069,13 +1070,105 @@
   function startStatsTickTimer() {
     stopStatsTickTimer();
     if (!state.balanceAccordionOpen) return;
+    const tickMs = (typeof hasGeminiAiStudioKey === 'function' && hasGeminiAiStudioKey()) ? 15000 : 30000;
     state.statsTickTimer = setInterval(() => {
       if (isBalanceAccordionVisible()) {
         renderStatsPanelContent();
       } else {
         stopStatsTickTimer();
       }
-    }, 30000);
+    }, tickMs);
+  }
+
+  function buildGeminiAiStudioStatsHtml() {
+    const hasKey = typeof hasGeminiAiStudioKey === 'function' && hasGeminiAiStudioKey();
+    const gAgg = (APP.chat && typeof APP.chat.aggregateGeminiUsage === 'function')
+      ? APP.chat.aggregateGeminiUsage()
+      : null;
+    if (!hasKey && (!gAgg || !Array.isArray(gAgg.models) || gAgg.models.length === 0)) {
+      return '';
+    }
+
+    const models = (gAgg && Array.isArray(gAgg.models)) ? gAgg.models : [];
+    const resetIn = (gAgg && gAgg.resetIn) ? gAgg.resetIn : '00:00';
+    const totalReqDay = (gAgg && gAgg.totalReqDay) || 0;
+    const totalTokDay = (gAgg && gAgg.totalTokDay) || 0;
+    const hasLearned = Boolean(gAgg && gAgg.hasLearnedLimits);
+    const geminiIco = typeof getLlmVendorIcon === 'function' ? getLlmVendorIcon('google/gemini-2.5-flash') : '';
+
+    const buildMetricPill = (kLabel, used, limit, fallbackUnit, isCompact) => {
+      const usedStr = isCompact ? formatCompactInt(used) : String(used);
+      let valStr = `${usedStr} ${fallbackUnit}`;
+      let barHtml = '';
+      if (typeof limit === 'number' && limit > 0) {
+        const limStr = isCompact ? formatCompactInt(limit) : String(limit);
+        valStr = `${usedStr} / ${limStr}`;
+        const pct = Math.min(100, Math.max(used > 0 ? 4 : 0, Math.round((used / limit) * 100)));
+        const cls = pct >= 95 ? ' is-over' : (pct >= 75 ? ' is-warn' : '');
+        barHtml = `<div class="stats-gstudio-bar-track"><div class="stats-gstudio-bar-fill${cls}" style="width:${pct}%;"></div></div>`;
+      } else if (limit === 0) {
+        valStr = `${usedStr} / 0`;
+        barHtml = '<div class="stats-gstudio-bar-track"><div class="stats-gstudio-bar-fill is-over" style="width:100%;"></div></div>';
+      }
+      return `
+        <div class="stats-gstudio-pill">
+          <span class="stats-gstudio-pill-k">${escapeHtml(kLabel)}</span>
+          <span class="stats-gstudio-pill-v">${escapeHtml(valStr)}</span>
+          ${barHtml}
+        </div>`;
+    };
+
+    let rowsHtml = '';
+    if (models.length === 0) {
+      rowsHtml = '<div class="stats-quota-empty">No AI Studio requests today (PT day). Usage &amp; 429 limits appear automatically.</div>';
+    } else {
+      models.forEach((m) => {
+        const lim = m.limits || {};
+        const retryRemain = lim.retryAfterMs && lim.retryAfterMs > Date.now()
+          ? Math.ceil((lim.retryAfterMs - Date.now()) / 1000)
+          : 0;
+        const rightMeta = retryRemain > 0
+          ? `Retry ${retryRemain}s`
+          : (m.totalTokensDay > 0 ? `${formatCompactInt(m.totalTokensDay)} tok` : '0 tok');
+        rowsHtml += `
+          <div class="stats-gstudio-row">
+            <div class="stats-gstudio-row-head">
+              <div class="stats-row-name">${escapeHtml(m.label)}</div>
+              <div class="stats-row-sub">${escapeHtml(rightMeta)}</div>
+            </div>
+            <div class="stats-gstudio-metrics">
+              ${buildMetricPill('RPM', m.rpm60s, lim.rpmLimit, '/ min', false)}
+              ${buildMetricPill('TPM', m.tpm60s, lim.tpmLimit, '/ min', true)}
+              ${buildMetricPill('RPD', m.rpdDay, lim.rpdLimit, 'today', false)}
+            </div>
+          </div>`;
+      });
+    }
+
+    const summarySub = totalReqDay > 0
+      ? `Resets in ${resetIn} PT · ${totalReqDay} req · ${formatCompactInt(totalTokDay)} tok`
+      : `Resets in ${resetIn} PT (00:00 Pacific)`;
+    const hintText = hasLearned
+      ? 'Limits calibrated from Google 429 · Local device counter (cached input counts toward TPM).'
+      : 'Limits auto-calibrate on first 429 · Local device counter (Google shares quota per GCP project).';
+
+    return `
+      <div class="stats-card stats-gstudio-card">
+        <div class="stats-gstudio-head">
+          <div style="min-width:0;">
+            <div class="stats-gstudio-title-wrap">
+              ${geminiIco ? `<span class="stats-gstudio-ico" aria-hidden="true">${geminiIco}</span>` : ''}
+              <span class="stats-gstudio-title">Google AI Studio</span>
+            </div>
+            <div class="stats-gstudio-sub">${escapeHtml(summarySub)}</div>
+          </div>
+          <a class="stats-gstudio-link" href="https://aistudio.google.com/usage?tab=rate-limit" target="_blank" rel="noopener noreferrer">Usage ↗</a>
+        </div>
+        <div class="stats-table">
+          ${rowsHtml}
+        </div>
+        <div class="stats-gstudio-hint">${escapeHtml(hintText)}</div>
+      </div>`;
   }
 
   function renderStatsPanelContent() {
@@ -1340,7 +1433,8 @@
         <div class="stats-table stats-table-scroll">
           ${tableHtml}
         </div>
-      </div>`;
+      </div>
+      ${buildGeminiAiStudioStatsHtml()}`;
 
     const refreshBtn = document.getElementById('statsRefreshBtn');
     if (refreshBtn) {

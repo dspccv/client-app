@@ -16,6 +16,7 @@
     resolvePortableModelId, getPersonaLockedModelId, normalizeLockReasoning,
     getEffectiveUserProfile, normalizeTtsSpeechMode, getActiveSpeechMode,
     pruneUsageLog24h, recordUsageEntry, captureRateLimitHeaders,
+    getPacificMidnightResetInfo, parseGeminiQuotaError,
     getTtsProfile, inferPresetTtsId, getTtsTagMode, isVoiceTagPackActive, normalizeTagPack, parseTagPack, formatTagPackForLlm,
     clampTtsTemperature, clampTtsTopP, clampTtsTopK, normalizeTtsSeed,
     clampDspMacroPercent, matchDspPresetId, normalizeVoicePreset, findVoicePresetEntry, resolveVoicePresetKey,
@@ -192,12 +193,14 @@
 
   function aggregateUsage24h() {
     pruneUsageLog24h();
+    const cutoff24h = Date.now() - 24 * 60 * 60 * 1000;
     const byKey = Object.create(null);
     let totalCost24h = 0;
     let totalFreeReqs24h = 0;
 
     (state.usageLog || []).forEach((e) => {
-      if (!e || !e.modelId) return;
+      if (!e || !e.modelId || (Number(e.ts) || 0) < cutoff24h) return;
+      if (e.isOpenRouter === false) return;
       const type = e.type || 'chat';
       const k = `${type}:${e.modelId}`;
       if (!byKey[k]) {
@@ -228,6 +231,93 @@
     });
 
     return { byKey, totalCost24h, totalFreeReqs24h };
+  }
+
+  function aggregateGeminiUsage() {
+    pruneUsageLog24h();
+    const now = Date.now();
+    const minCutoff = now - 60 * 1000;
+    const ptInfo = typeof getPacificMidnightResetInfo === 'function'
+      ? getPacificMidnightResetInfo(now)
+      : { dayStartMs: now - 24 * 3600 * 1000, nextResetMs: now + 3600 * 1000, countdownHHMM: '00:00' };
+    const byModel = Object.create(null);
+    let totalReqDay = 0;
+    let totalTokDay = 0;
+
+    const ensureBucket = (rawId, labelHint = '') => {
+      const id = String(rawId || '').trim().replace(/^models\//i, '');
+      if (!id) return null;
+      if (!byModel[id]) {
+        const cleanLbl = String(labelHint || '')
+          .replace(/\s*\(summary\)\s*$/i, '')
+          .trim();
+        byModel[id] = {
+          modelId: id,
+          label: cleanLbl || formatShortModelLabel({ id }, 'gemini'),
+          rpm60s: 0,
+          tpm60s: 0,
+          rpdDay: 0,
+          totalTokensDay: 0,
+          cachedTokensDay: 0,
+          lastTs: 0,
+          limits: null
+        };
+      }
+      return byModel[id];
+    };
+
+    (state.usageLog || []).forEach((e) => {
+      if (!e || !e.modelId) return;
+      if (e.provider !== 'gemini') return;
+      const ts = Number(e.ts) || 0;
+      if (ts < ptInfo.dayStartMs) return;
+      const b = ensureBucket(e.modelId, e.modelLabel);
+      if (!b) return;
+      const pTok = Number(e.promptTokens) || 0;
+      const totTok = Number(e.tokens) || pTok;
+      const cTok = Number(e.cachedTokens) || 0;
+      b.rpdDay += 1;
+      b.totalTokensDay += totTok;
+      b.cachedTokensDay += cTok;
+      if (ts > b.lastTs) b.lastTs = ts;
+      if (ts >= minCutoff) {
+        b.rpm60s += 1;
+        // Google AI Studio counts prompt tokens (including cached tokens 1:1) against input TPM
+        b.tpm60s += (pTok > 0 ? pTok : totTok);
+      }
+      totalReqDay += 1;
+      totalTokDay += totTok;
+    });
+
+    const learned = (state.geminiQuotas && typeof state.geminiQuotas === 'object') ? state.geminiQuotas : {};
+    Object.keys(learned).forEach((mId) => {
+      const q = learned[mId];
+      if (!q || typeof q !== 'object') return;
+      const b = ensureBucket(mId);
+      if (!b) return;
+      b.limits = {
+        rpmLimit: typeof q.rpmLimit === 'number' ? q.rpmLimit : null,
+        tpmLimit: typeof q.tpmLimit === 'number' ? q.tpmLimit : null,
+        rpdLimit: typeof q.rpdLimit === 'number' ? q.rpdLimit : null,
+        retryAfterMs: typeof q.retryAfterMs === 'number' && q.retryAfterMs > now ? q.retryAfterMs : 0
+      };
+      if ((Number(q.updatedAt) || 0) > b.lastTs) b.lastTs = Number(q.updatedAt) || 0;
+    });
+
+    const models = Object.values(byModel).sort((a, b) => {
+      if (b.rpm60s !== a.rpm60s) return b.rpm60s - a.rpm60s;
+      if (b.rpdDay !== a.rpdDay) return b.rpdDay - a.rpdDay;
+      if (b.lastTs !== a.lastTs) return b.lastTs - a.lastTs;
+      return a.label.localeCompare(b.label);
+    });
+
+    return {
+      resetIn: ptInfo.countdownHHMM,
+      totalReqDay,
+      totalTokDay,
+      hasLearnedLimits: models.some((m) => m.limits && (m.limits.rpmLimit !== null || m.limits.tpmLimit !== null || m.limits.rpdLimit !== null)),
+      models
+    };
   }
 
   /* =========================================================================
@@ -2065,13 +2155,18 @@
         const totTok = Number(usage.total_tokens) || (pTok + cTok);
         const { cachedTokens, cacheWriteTokens } = extractCachedTokensFromUsage(usage);
         let compCost = 0;
-        if (typeof usage.cost === 'number') {
-          compCost = usage.cost;
-        } else if (usedCompressor.pricing) {
-          compCost = pTok * (usedCompressor.pricing.prompt || 0) + cTok * (usedCompressor.pricing.completion || 0);
+        if (endpoint.isOpenRouter) {
+          if (typeof usage.cost === 'number') {
+            compCost = usage.cost;
+          } else if (usedCompressor.pricing) {
+            compCost = pTok * (usedCompressor.pricing.prompt || 0) + cTok * (usedCompressor.pricing.completion || 0);
+          }
         }
         recordUsageEntry({
           type: 'chat',
+          provider: endpoint.provider || (endpoint.isOpenRouter ? 'openrouter' : 'custom'),
+          providerLabel: endpoint.providerLabel || '',
+          isOpenRouter: Boolean(endpoint.isOpenRouter),
           modelId: usedCompressor.id,
           modelLabel: `${usedCompressor.label || usedCompressor.id} (summary)`,
           tokens: totTok,
@@ -2080,7 +2175,7 @@
           cachedTokens,
           cacheWriteTokens,
           cost: compCost,
-          isFree: Boolean(usedCompressor.isFree)
+          isFree: !endpoint.isOpenRouter || Boolean(usedCompressor.isFree)
         });
       }
 
@@ -5969,6 +6064,10 @@
           }
 
           if (!resp.ok) {
+            if (resp.status === 429 && endpoint.provider === 'gemini' && typeof parseGeminiQuotaError === 'function') {
+              parseGeminiQuotaError(detail, apiModelId);
+              bus.emit('balance:updated');
+            }
             const learnedMsg = (resp.status === 400 || resp.status === 422)
               ? learnFromReasoningApiError(curModel, capturedThinking, detail)
               : null;
@@ -5991,6 +6090,10 @@
           if (state.generatingMsgId !== aiId) return;
           if (data && data.error) {
             const msg = data.error.message || JSON.stringify(data.error);
+            if (Number(data.error.code) === 429 && endpoint.provider === 'gemini' && typeof parseGeminiQuotaError === 'function') {
+              parseGeminiQuotaError(JSON.stringify(data), apiModelId);
+              bus.emit('balance:updated');
+            }
             failCompletion(formatApiErrorForChat(data.error.code || 0, msg, usingFlex, capturedModelLabel));
             return;
           }
@@ -6355,6 +6458,10 @@
         clearResolvedAttachments(resolvedAttMap, requestBody);
 
         if (streamError) {
+          if (Number(streamError.code) === 429 && endpoint.provider === 'gemini' && typeof parseGeminiQuotaError === 'function') {
+            parseGeminiQuotaError(streamError.message, apiModelId);
+            bus.emit('balance:updated');
+          }
           const partialRaw = stripLeakedSpeakerPrefix(
             stripControlDirectives(stripAttControlTags(rawAssistantText, false), false),
             capturedPersonaName,
@@ -6418,22 +6525,24 @@
         const uncachedPromptTok = Math.max(0, promptTok - cachedTokens);
 
         let costUsd = 0;
-        if (finalUsage && typeof finalUsage.cost === 'number') {
-          costUsd = finalUsage.cost;
-        } else if (curModel.pricing) {
-          const pPrice = curModel.pricing.prompt || 0;
-          const cPrice = curModel.pricing.completion || 0;
-          const readPrice = typeof curModel.pricing.cacheRead === 'number' && curModel.pricing.cacheRead >= 0
-            ? curModel.pricing.cacheRead
-            : pPrice * 0.1;
-          const writePrice = typeof curModel.pricing.cacheWrite === 'number' && curModel.pricing.cacheWrite > 0
-            ? curModel.pricing.cacheWrite
-            : 0;
-          costUsd =
-            uncachedPromptTok * pPrice +
-            cachedTokens * readPrice +
-            cacheWriteTokens * writePrice +
-            compTok * cPrice;
+        if (endpoint.isOpenRouter) {
+          if (finalUsage && typeof finalUsage.cost === 'number') {
+            costUsd = finalUsage.cost;
+          } else if (curModel.pricing) {
+            const pPrice = curModel.pricing.prompt || 0;
+            const cPrice = curModel.pricing.completion || 0;
+            const readPrice = typeof curModel.pricing.cacheRead === 'number' && curModel.pricing.cacheRead >= 0
+              ? curModel.pricing.cacheRead
+              : pPrice * 0.1;
+            const writePrice = typeof curModel.pricing.cacheWrite === 'number' && curModel.pricing.cacheWrite > 0
+              ? curModel.pricing.cacheWrite
+              : 0;
+            costUsd =
+              uncachedPromptTok * pPrice +
+              cachedTokens * readPrice +
+              cacheWriteTokens * writePrice +
+              compTok * cPrice;
+          }
         }
 
         if (promptTok > 0 || compTok > 0) {
@@ -6452,24 +6561,34 @@
               msgs: payloadMetrics.msgs
             },
             summaryActive: Boolean(activeSummary),
-            cost: costUsd
+            provider: endpoint.provider || (endpoint.isOpenRouter ? 'openrouter' : 'custom'),
+            providerLabel: endpoint.providerLabel || '',
+            isOpenRouter: Boolean(endpoint.isOpenRouter),
+            cost: endpoint.isOpenRouter ? costUsd : 0
           };
           persistChat(chat);
         }
 
         recordUsageEntry({
           type: 'chat',
-          modelId: capturedModelId,
+          provider: endpoint.provider || (endpoint.isOpenRouter ? 'openrouter' : 'custom'),
+          providerLabel: endpoint.providerLabel || '',
+          isOpenRouter: Boolean(endpoint.isOpenRouter),
+          modelId: apiModelId || capturedModelId,
           modelLabel: capturedModelLabel,
           tokens: totalTok,
           promptTokens: promptTok,
           completionTokens: compTok,
           cachedTokens,
           cacheWriteTokens,
-          cost: costUsd,
-          isFree: Boolean(curModel.isFree)
+          cost: endpoint.isOpenRouter ? costUsd : 0,
+          isFree: !endpoint.isOpenRouter || Boolean(curModel.isFree)
         });
-        scheduleBalanceRefreshAfterRequest();
+        if (endpoint.isOpenRouter) {
+          scheduleBalanceRefreshAfterRequest();
+        } else {
+          bus.emit('balance:updated');
+        }
       }
     } catch (err) {
       if (state.generatingMsgId !== aiId || (err && err.name === 'AbortError')) {
@@ -6592,6 +6711,7 @@
     getDisplayBalance: getAccountDisplayBalance,
     getDailyFreeQuotaLimit,
     getResetCountdownHHMM,
-    aggregateUsage24h
+    aggregateUsage24h,
+    aggregateGeminiUsage
   };
 })(window.APP = window.APP || {});
