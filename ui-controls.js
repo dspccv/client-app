@@ -4316,16 +4316,34 @@
       if (payload.role === 'assistant') {
         const modelName = payload.model || state.modelLabel;
         html += `<div class="info-pop-model">Model: <strong>${escapeHtml(modelName)}</strong></div>`;
-        if (payload.usage && (payload.usage.promptTokens > 0 || payload.usage.completionTokens > 0)) {
-          const pTok = Number(payload.usage.promptTokens) || 0;
-          const cTok = Math.min(pTok, Number(payload.usage.cachedTokens) || 0);
-          const outTok = Number(payload.usage.completionTokens) || 0;
-          const rTok = Number(payload.usage.reasoningTokens) || 0;
+        const u = payload.usage && typeof payload.usage === 'object' ? payload.usage : null;
+        const explicitIsOr = (u && typeof u.isOpenRouter === 'boolean')
+          ? u.isOpenRouter
+          : (typeof payload.isOpenRouter === 'boolean' ? payload.isOpenRouter : null);
+        const rawProviderId = (u && typeof u.provider === 'string' && u.provider.trim())
+          ? u.provider.trim().toLowerCase()
+          : '';
+        const isOpenRouterReply = explicitIsOr !== null
+          ? explicitIsOr
+          : (!rawProviderId || rawProviderId === 'openrouter');
+        const endpointLabel = (u && typeof u.providerLabel === 'string' && u.providerLabel.trim())
+          ? u.providerLabel.trim()
+          : ((typeof payload.endpointLabel === 'string' && payload.endpointLabel.trim())
+            ? payload.endpointLabel.trim()
+            : (isOpenRouterReply ? 'OpenRouter' : (rawProviderId || '')));
+        if (endpointLabel) {
+          html += `<div class="info-pop-model">Endpoint: <strong>${escapeHtml(endpointLabel)}</strong></div>`;
+        }
+        if (u && (u.promptTokens > 0 || u.completionTokens > 0)) {
+          const pTok = Number(u.promptTokens) || 0;
+          const cTok = Math.min(pTok, Number(u.cachedTokens) || 0);
+          const outTok = Number(u.completionTokens) || 0;
+          const rTok = Number(u.reasoningTokens) || 0;
           const pct = pTok > 0 ? Math.min(100, Math.round((cTok / pTok) * 100)) : 0;
           html += `<div class="info-pop-model">Input: <strong>${formatCompactInt(pTok)}</strong><span class="info-pop-sub">cache ${formatCompactInt(cTok)} · ${pct}%</span></div>`;
           html += `<div class="info-pop-model">Output: <strong>${formatCompactInt(outTok)}</strong>${rTok > 0 ? `<span class="info-pop-sub">think ${formatCompactInt(rTok)}</span>` : ''}</div>`;
-          if (payload.usage.sentChars > 0) {
-            const sb = payload.usage.sentBreakdown;
+          if (u.sentChars > 0) {
+            const sb = u.sentBreakdown;
             let bdHtml = '';
             if (sb && typeof sb === 'object') {
               const parts = [];
@@ -4335,16 +4353,12 @@
               if (sb.tools > 0) parts.push(`tools ${formatCompactInt(sb.tools)}`);
               if (parts.length > 0) bdHtml = `<span class="info-pop-sub">${escapeHtml(parts.join(' · '))}</span>`;
             }
-            html += `<div class="info-pop-model">Prompt text: <strong>${formatCompactInt(payload.usage.sentChars)}</strong> chars${bdHtml}</div>`;
+            html += `<div class="info-pop-model">Prompt text: <strong>${formatCompactInt(u.sentChars)}</strong> chars${bdHtml}</div>`;
           }
-          if (payload.usage.isOpenRouter === false) {
-            if (payload.usage.providerLabel) {
-              html += `<div class="info-pop-model">Provider: <strong>${escapeHtml(payload.usage.providerLabel)}</strong></div>`;
-            }
-          } else if (typeof payload.usage.cost === 'number' && payload.usage.cost > 0) {
-            const costStr = payload.usage.cost < 0.001
-              ? payload.usage.cost.toFixed(4)
-              : formatUsd3(payload.usage.cost);
+          if (isOpenRouterReply && typeof u.cost === 'number' && u.cost > 0) {
+            const costStr = u.cost < 0.001
+              ? u.cost.toFixed(4)
+              : formatUsd3(u.cost);
             html += `<div class="info-pop-model">Cost: <strong>$${costStr}</strong></div>`;
           }
         }

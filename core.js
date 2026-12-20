@@ -3800,6 +3800,8 @@
       role: m.role,
       kind: m.kind === 'note' ? 'note' : undefined,
       model: m.model || undefined,
+      endpointLabel: typeof m.endpointLabel === 'string' && m.endpointLabel.trim() ? m.endpointLabel.trim().slice(0, 96) : undefined,
+      isOpenRouter: typeof m.isOpenRouter === 'boolean' ? m.isOpenRouter : undefined,
       personaName: typeof m.personaName === 'string' && m.personaName.trim() ? m.personaName.trim().slice(0, 64) : undefined,
       timestamp: m.timestamp,
       createdAt: typeof m.createdAt === 'number' && Number.isFinite(m.createdAt) && m.createdAt > 0 ? m.createdAt : undefined,

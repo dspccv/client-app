@@ -5113,7 +5113,7 @@
     const attachments = state.pendingAttachments.slice();
     if (!text && attachments.length === 0) return;
 
-    const preflightEndpoint = buildChatApiEndpoint(state.personaDraft || getActivePersona());
+    const preflightEndpoint = buildChatApiEndpoint(null);
     if (preflightEndpoint.error) {
       showToast(formatErrorToastText(preflightEndpoint.error));
       return;
@@ -5221,8 +5221,9 @@
       ? handoffOpts.toPersonaName
       : getCurrentActivePersonaName();
     const effectivePersona = getEffectivePersonaForTurn(isHandoffEntrance, handoffOpts);
-    const endpoint = buildChatApiEndpoint(effectivePersona);
-    const curModel = getCurrentModelObj(effectivePersona, { useLockedModel: isHandoffEntrance });
+    const endpointPersonaOverride = isHandoffEntrance ? effectivePersona : null;
+    const endpoint = buildChatApiEndpoint(endpointPersonaOverride);
+    const curModel = getCurrentModelObj(endpointPersonaOverride, { useLockedModel: isHandoffEntrance });
     const capturedModelId = curModel ? curModel.id : state.modelId;
     const capturedModelLabel = curModel ? curModel.label : state.modelLabel;
     const activeSpeechMode = effectivePersona && typeof normalizeTtsSpeechMode === 'function'
@@ -5232,7 +5233,7 @@
       ? handoffOpts.targetVoiceSnapshot
       : (typeof buildVoiceSnapshot === 'function' ? buildVoiceSnapshot() : null);
     const availableLevels = getAvailableThinkingLevels(curModel);
-    const epCfgForTurn = getActiveEndpointConfig(effectivePersona);
+    const epCfgForTurn = getActiveEndpointConfig(endpointPersonaOverride);
     const capturedThinking = (isHandoffEntrance && epCfgForTurn && epCfgForTurn.lockedReasoning)
       ? epCfgForTurn.lockedReasoning
       : state.thinking;
@@ -5243,6 +5244,8 @@
       id: aiId,
       role: 'assistant',
       model: capturedModelLabel,
+      endpointLabel: (endpoint && endpoint.providerLabel) ? endpoint.providerLabel : undefined,
+      isOpenRouter: endpoint && !endpoint.error ? Boolean(endpoint.isOpenRouter) : undefined,
       personaName: capturedPersonaName || undefined,
       timestamp: formatCompactTimestamp(new Date()),
       collapsed: false,
