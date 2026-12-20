@@ -6,6 +6,8 @@
     openDB, idbGet, idbGetAll, idbGetAllKeys, idbPut, idbDeleteMany, idbClear,
     buildSettingsSnapshot, persistSettings, readNavState, flushPendingPersistence,
     sanitizeChatForDB, sanitizeFolderForDB,
+    waitForChatPersistence, getChatUnloadedArchiveMeta, getChatUnloadedCount,
+    getChatArchivedTextBytes, loadFullChatMessages, buildChatArchiveRecordsFromMessages,
     clampAutoBackupIntervalMin, clampAutoBackupMaxFiles,
     syncPinLockCacheFlag, getPersonaLoreKey,
     ensureVoicePresetsNormalized, findVoicePresetEntry, resolveVoicePresetKey,
@@ -408,6 +410,56 @@
         (chat.summary ? estimateJsonBytes(chat.summary) : 0) +
         (chat.meta ? estimateJsonBytes(chat.meta) : 0);
 
+      // Account for unloaded archived messages & their media references without blocking IDB reads
+      const unloadedCount = typeof getChatUnloadedCount === 'function' ? getChatUnloadedCount(chat) : 0;
+      if (unloadedCount > 0) {
+        messageCount += unloadedCount;
+        textBytes += typeof getChatArchivedTextBytes === 'function' ? getChatArchivedTextBytes(chat) : 0;
+        const unloadedMeta = typeof getChatUnloadedArchiveMeta === 'function' ? getChatUnloadedArchiveMeta(chat) : [];
+        for (let ui = 0; ui < unloadedMeta.length; ui++) {
+          const refs = unloadedMeta[ui] && unloadedMeta[ui].mediaRefs;
+          if (!Array.isArray(refs)) continue;
+          for (let ri = 0; ri < refs.length; ri++) {
+            const ref = refs[ri];
+            if (!ref || !ref.id || !isMediaIdAlive(ref.id) || seenMediaIds.has(ref.id)) continue;
+            const isMedia = MEDIA_KINDS.has(ref.kind);
+            const isTextDoc = ref.kind === 'text';
+            const rawSize = Math.max(0, Number(ref.size) || 0);
+            const encodedBytes = isTextDoc
+              ? (rawSize + 96)
+              : (Math.ceil((rawSize * 4) / 3) + 96);
+            const category = isMedia ? 'media' : 'docs';
+            seenMediaIds.set(ref.id, {
+              category,
+              isTextDoc,
+              bytes: encodedBytes,
+              mimeType: ref.mimeType || ''
+            });
+            if (isMedia) {
+              mediaBytes += encodedBytes;
+              if (incMedia) {
+                trimCandidates.push({
+                  tier: 1,
+                  kind: 'media',
+                  bytes: encodedBytes,
+                  refKey: `media:${ref.id}`
+                });
+              }
+            } else {
+              docsBytes += encodedBytes;
+              if (incDocs) {
+                trimCandidates.push({
+                  tier: 2,
+                  kind: 'doc',
+                  bytes: encodedBytes,
+                  refKey: `media:${ref.id}`
+                });
+              }
+            }
+          }
+        }
+      }
+
       const msgs = Array.isArray(chat.messages) ? chat.messages : [];
       for (let mi = 0; mi < msgs.length; mi++) {
         const m = msgs[mi];
@@ -637,6 +689,9 @@
      ========================================================================= */
   async function buildBackupPayload(includeApiKeys) {
     const incKeys = includeApiKeys !== undefined ? Boolean(includeApiKeys) : (state.backupIncludeApiKeys !== false);
+    if (typeof waitForChatPersistence === 'function') {
+      await waitForChatPersistence();
+    }
     await refreshLoreStorageEstimate();
     const scan = scanCurrentStorage(incKeys);
     const { incDocs, incMedia, incSamples } = scan.includedFlags;
@@ -674,7 +729,14 @@
     for (let ci = 0; ci < chats.length; ci++) {
       const chat = chats[ci];
       if (!chat || !chat.id) continue;
-      const base = sanitizeChatForDB(chat);
+      const fullMsgs = (typeof loadFullChatMessages === 'function' && typeof getChatUnloadedCount === 'function' && getChatUnloadedCount(chat) > 0)
+        ? await loadFullChatMessages(chat)
+        : (Array.isArray(chat.messages) ? chat.messages : []);
+      const base = sanitizeChatForDB(chat, fullMsgs);
+      delete base.archivedCount;
+      delete base.archiveChunkCount;
+      delete base.archivedTextBytes;
+      delete base.archiveMeta;
       const outMsgs = [];
       const srcMsgs = Array.isArray(base.messages) ? base.messages : [];
 
@@ -690,6 +752,14 @@
             const catIncluded = isMedia ? incMedia : incDocs;
 
             if (att.mediaId) {
+              if (isMediaIdAlive(att.mediaId) && !scan.seenMediaIds.has(att.mediaId)) {
+                scan.seenMediaIds.set(att.mediaId, {
+                  category: isMedia ? 'media' : 'docs',
+                  isTextDoc: att.kind === 'text',
+                  bytes: Math.max(0, Number(att.size) || 0),
+                  mimeType: att.mimeType || ''
+                });
+              }
               const kept = catIncluded && !trimSet.has(`media:${att.mediaId}`) && isMediaIdAlive(att.mediaId);
               const copy = Object.assign({}, att);
               if (!kept) {
@@ -723,6 +793,14 @@
             const img = m.images[ii];
             if (!img) continue;
             if (img.mediaId) {
+              if (isMediaIdAlive(img.mediaId) && !scan.seenMediaIds.has(img.mediaId)) {
+                scan.seenMediaIds.set(img.mediaId, {
+                  category: 'media',
+                  isTextDoc: false,
+                  bytes: Math.max(0, Number(img.size) || 0),
+                  mimeType: img.mimeType || 'image/png'
+                });
+              }
               keptImgs.push(Object.assign({}, img));
             } else if (typeof img.url === 'string' && /^data:/i.test(img.url)) {
               const key = `img:${chat.id}:${m.id}:${ii}`;
@@ -1060,12 +1138,32 @@
 
   async function writeRestoredChatsBulk(chats) {
     const db = await openDB();
+    const hasArchiveStore = db.objectStoreNames.contains('chatArchive');
+    const storeNames = hasArchiveStore ? ['chats', 'chatArchive'] : ['chats'];
     return new Promise((resolve, reject) => {
-      const tx = db.transaction('chats', 'readwrite');
-      const store = tx.objectStore('chats');
-      store.clear();
+      const tx = db.transaction(storeNames, 'readwrite');
+      const chatStore = tx.objectStore('chats');
+      const archStore = hasArchiveStore ? tx.objectStore('chatArchive') : null;
+      chatStore.clear();
+      if (archStore) archStore.clear();
+
       chats.forEach((c) => {
-        if (c && c.id) store.put(sanitizeChatForDB(c));
+        if (!c || !c.id) return;
+        if (archStore && typeof buildChatArchiveRecordsFromMessages === 'function') {
+          const packed = buildChatArchiveRecordsFromMessages(c.id, c.messages || [], c);
+          const chatShell = Object.assign({}, c, {
+            archiveMeta: packed.archiveMeta,
+            archivedCount: packed.archivedCount,
+            archiveChunkCount: packed.archiveChunkCount,
+            archivedTextBytes: packed.archivedTextBytes
+          });
+          chatStore.put(sanitizeChatForDB(chatShell, packed.tailMessages));
+          for (let i = 0; i < packed.archiveRecords.length; i++) {
+            archStore.put(packed.archiveRecords[i]);
+          }
+        } else {
+          chatStore.put(sanitizeChatForDB(c));
+        }
       });
       tx.oncomplete = () => resolve(true);
       tx.onerror = () => reject(tx.error || new Error('Failed to write chats'));

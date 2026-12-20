@@ -6,7 +6,10 @@
   const { ICONS } = cfg;
   const {
     persistChat, recordChatScrollPosition, showToast, getActiveChat, copyToClipboard, escapeHtml,
-    formatCompactTimestamp, getActiveSpeechMode, extractDialogueOnlySpeech, stripWhitelistedTtsTags, stripTtsTagsOutsideCode
+    formatCompactTimestamp, getActiveSpeechMode, extractDialogueOnlySpeech, stripWhitelistedTtsTags, stripTtsTagsOutsideCode,
+    getChatUnloadedCount, getChatLoadedStartChunk, hasLoadedArchiveInRam,
+    loadPreviousArchiveChunk, loadArchiveDownToChunk, trimChatToTail, trimAllChatsToTail,
+    findMatchingArchiveChunkIndices
   } = core;
 
   const THINKING_SPINNER_HTML =
@@ -508,6 +511,32 @@
       #personaPanel {
         overflow-y: auto;
         -webkit-overflow-scrolling: touch;
+      }
+
+      .archive-load-banner {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        width: 100%;
+        padding: 10px 14px 12px;
+        margin: 0 0 6px;
+        border-radius: 12px;
+        background: rgba(255, 255, 255, 0.035);
+        color: var(--text-meta, #8e919a);
+        font-family: var(--font-sans);
+        font-size: 13px;
+        font-weight: 500;
+        cursor: pointer;
+        user-select: none;
+        -webkit-user-select: none;
+      }
+      .archive-load-banner:active {
+        background: rgba(255, 255, 255, 0.07);
+        color: var(--menu-active-text, #f1f3f5);
+      }
+      .archive-load-banner.is-loading {
+        opacity: 0.72;
+        pointer-events: none;
       }
     `;
     document.head.appendChild(style);
@@ -1125,8 +1154,25 @@
     if (imgLightboxEl && imgLightboxEl.classList.contains('open') && lightboxActiveMediaId) {
       closeImageLightbox();
     }
+    clearTimeout(mainTailTrimTimer);
+    mainTailTrimTimer = null;
     unloadMediaInContainer(chatFeed, false);
     if (chatPreviewFeed) unloadMediaInContainer(chatPreviewFeed, true);
+
+    if (typeof trimAllChatsToTail === 'function') {
+      const activeChat = getActiveChat();
+      const activeHadArchive = Boolean(activeChat && typeof hasLoadedArchiveInRam === 'function' && hasLoadedArchiveInRam(activeChat));
+      const trimmedTotal = trimAllChatsToTail();
+      if (trimmedTotal > 0 && activeHadArchive && activeChat && !hasLoadedArchiveInRam(activeChat)) {
+        if (!state.editingMsgId && !(mainFeedSearch && mainFeedSearch.open)) {
+          renderFeed(true);
+        }
+      }
+      if (isPreviewOpen() && previewChatId) {
+        const pChat = findChatForPreview(previewChatId);
+        if (pChat) renderPreviewMessages(pChat, { preserveScroll: false });
+      }
+    }
   }
 
   function rehydrateVisibleMedia() {
@@ -3010,12 +3056,171 @@
     }
   }
 
+  /* =========================================================================
+     ARCHIVE CHUNK WINDOWING (25-MSG TAIL IN RAM/DOM + LAZY UPWARD LOAD)
+     ========================================================================= */
+  let mainArchiveLoading = false;
+  let mainArchiveCooldownUntil = 0;
+  let mainTailTrimTimer = null;
+  let previewArchiveLoading = false;
+  let previewArchiveCooldownUntil = 0;
+
+  function captureFirstVisibleAnchor(containerEl, attrName) {
+    if (!containerEl) return null;
+    const feedRect = containerEl.getBoundingClientRect();
+    const blocks = containerEl.querySelectorAll(`.msg-block[${attrName}]`);
+    for (let i = 0; i < blocks.length; i++) {
+      const el = blocks[i];
+      const r = el.getBoundingClientRect();
+      if (r.bottom > feedRect.top + 4) {
+        return {
+          msgId: el.getAttribute(attrName),
+          offset: r.top - feedRect.top
+        };
+      }
+    }
+    if (blocks.length > 0) {
+      const el = blocks[0];
+      return {
+        msgId: el.getAttribute(attrName),
+        offset: el.getBoundingClientRect().top - feedRect.top
+      };
+    }
+    return null;
+  }
+
+  function restoreAnchorScroll(containerEl, attrName, anchor) {
+    if (!containerEl || !anchor || !anchor.msgId) return false;
+    const blocks = containerEl.querySelectorAll(`.msg-block[${attrName}]`);
+    let targetEl = null;
+    for (let i = 0; i < blocks.length; i++) {
+      if (blocks[i].getAttribute(attrName) === anchor.msgId) {
+        targetEl = blocks[i];
+        break;
+      }
+    }
+    if (!targetEl) return false;
+    const feedRect = containerEl.getBoundingClientRect();
+    const curOffset = targetEl.getBoundingClientRect().top - feedRect.top;
+    const delta = curOffset - anchor.offset;
+    if (Math.abs(delta) >= 0.5) {
+      const maxS = Math.max(0, containerEl.scrollHeight - containerEl.clientHeight);
+      containerEl.scrollTop = Math.max(0, Math.min(maxS, containerEl.scrollTop + delta));
+    }
+    return true;
+  }
+
+  async function loadMoreArchiveForMainFeed() {
+    if (mainArchiveLoading || isRenderingFeed || hasActiveCollapseAnim(chatFeed)) return false;
+    const chat = getActiveChat();
+    if (!chat || typeof getChatUnloadedCount !== 'function' || getChatUnloadedCount(chat) <= 0) return false;
+    if (typeof loadPreviousArchiveChunk !== 'function') return false;
+
+    const targetChatId = chat.id;
+    mainArchiveLoading = true;
+    clearTimeout(mainTailTrimTimer);
+    mainTailTrimTimer = null;
+
+    const bannerEl = chatFeed.querySelector('.archive-load-banner');
+    if (bannerEl) {
+      bannerEl.classList.add('is-loading');
+      bannerEl.textContent = 'Loading earlier messages…';
+    }
+
+    try {
+      const anchor = captureFirstVisibleAnchor(chatFeed, 'data-msg-id');
+      const res = await loadPreviousArchiveChunk(chat);
+      if (state.activeChatId !== targetChatId) return false;
+      if (res && res.loadedCount > 0) {
+        mainArchiveCooldownUntil = Date.now() + 260;
+        renderFeed(false, { keepAnchor: anchor });
+        return true;
+      }
+      if (bannerEl && bannerEl.isConnected) {
+        const rem = getChatUnloadedCount(chat);
+        if (rem <= 0) bannerEl.remove();
+        else {
+          bannerEl.classList.remove('is-loading');
+          bannerEl.textContent = `Load earlier messages (${rem})`;
+        }
+      }
+      return false;
+    } catch (_) {
+      return false;
+    } finally {
+      mainArchiveLoading = false;
+    }
+  }
+
+  function scheduleMainTailTrimIfAtBottom(delayMs = 650) {
+    clearTimeout(mainTailTrimTimer);
+    mainTailTrimTimer = null;
+    const chat = getActiveChat();
+    if (!chat || typeof hasLoadedArchiveInRam !== 'function' || !hasLoadedArchiveInRam(chat)) return;
+    if (state.editingMsgId || state.generatingMsgId || (mainFeedSearch && mainFeedSearch.open)) return;
+
+    mainTailTrimTimer = setTimeout(() => {
+      mainTailTrimTimer = null;
+      if (
+        isUserTouchingFeed ||
+        isRenderingFeed ||
+        mainArchiveLoading ||
+        hasActiveCollapseAnim(chatFeed) ||
+        state.editingMsgId ||
+        state.generatingMsgId ||
+        (mainFeedSearch && mainFeedSearch.open)
+      ) {
+        return;
+      }
+      const curChat = getActiveChat();
+      if (!curChat || !hasLoadedArchiveInRam(curChat)) return;
+      const { rawDist } = getFeedScrollMetrics();
+      if (rawDist > 64) return;
+      if (typeof trimChatToTail === 'function' && trimChatToTail(curChat) > 0) {
+        renderFeed(true);
+      }
+    }, delayMs);
+  }
+
+  async function loadMoreArchiveForPreview() {
+    if (previewArchiveLoading || !isPreviewOpen() || !previewChatId || !chatPreviewFeed) return false;
+    if (hasActiveCollapseAnim(chatPreviewFeed)) return false;
+    const chat = findChatForPreview(previewChatId);
+    if (!chat || typeof getChatUnloadedCount !== 'function' || getChatUnloadedCount(chat) <= 0) return false;
+    if (typeof loadPreviousArchiveChunk !== 'function') return false;
+
+    const targetChatId = chat.id;
+    previewArchiveLoading = true;
+    const bannerEl = chatPreviewFeed.querySelector('.archive-load-banner');
+    if (bannerEl) {
+      bannerEl.classList.add('is-loading');
+      bannerEl.textContent = 'Loading earlier messages…';
+    }
+
+    try {
+      const anchor = captureFirstVisibleAnchor(chatPreviewFeed, 'data-preview-msg-id');
+      const res = await loadPreviousArchiveChunk(chat);
+      if (!isPreviewOpen() || previewChatId !== targetChatId) return false;
+      if (res && res.loadedCount > 0) {
+        previewArchiveCooldownUntil = Date.now() + 260;
+        renderPreviewMessages(chat, { preserveScroll: true, keepAnchor: anchor });
+        return true;
+      }
+      return false;
+    } catch (_) {
+      return false;
+    } finally {
+      previewArchiveLoading = false;
+    }
+  }
+
   function scrollToBottomSmooth() {
     cancelPendingScrollRestore();
     syncMainFeedBottomSnap({ force: true });
     setAutoScroll(true, { programmaticMs: 700 });
     const maxScroll = Math.max(0, chatFeed.scrollHeight - chatFeed.clientHeight);
     chatFeed.scrollTo({ top: maxScroll, behavior: 'smooth' });
+    scheduleMainTailTrimIfAtBottom(800);
   }
 
   function cancelPendingScrollRestore() {
@@ -3102,6 +3307,9 @@
       }
       if (rawDist <= 3 && !hasActiveCollapseAnim(chatFeed) && !isRenderingFeed) {
         syncMainFeedBottomSnap({ force: true, keepAtBottom: true });
+      }
+      if (rawDist <= 64 && !hasActiveCollapseAnim(chatFeed) && !isRenderingFeed) {
+        scheduleMainTailTrimIfAtBottom(650);
       }
       if (
         autoScrollEnabled &&
@@ -3208,6 +3416,25 @@
 
     if (!isUserTouchingFeed && rawDist >= -0.5 && rawDist <= 2.5) {
       scheduleMainBottomSnapVerify(120);
+    }
+
+    // Auto-load previous 25-msg archive chunk when scrolling near the top of the feed
+    if (
+      !inProgrammaticScroll &&
+      curTop <= 140 &&
+      !mainArchiveLoading &&
+      now >= mainArchiveCooldownUntil &&
+      (deltaTop < 0 || feedTouchUpIntent || curTop <= 24)
+    ) {
+      const activeChat = getActiveChat();
+      if (activeChat && typeof getChatUnloadedCount === 'function' && getChatUnloadedCount(activeChat) > 0) {
+        loadMoreArchiveForMainFeed();
+      }
+    } else if (rawDist <= 64 && !isUserTouchingFeed) {
+      scheduleMainTailTrimIfAtBottom(650);
+    } else if (rawDist > 120 && mainTailTrimTimer) {
+      clearTimeout(mainTailTrimTimer);
+      mainTailTrimTimer = null;
     }
 
     if (state.activeChatId) {
@@ -3343,8 +3570,15 @@
       APP.chat.ensureStarterGreeting(chat);
     }
     const restoreScroll = Boolean(opts && opts.restoreScroll);
+    const keepAnchor = opts && opts.keepAnchor ? opts.keepAnchor : null;
     const sameChat = Boolean(chat && lastRenderedChatId && lastRenderedChatId === chat.id);
     if (!sameChat && lastRenderedChatId) {
+      clearTimeout(mainTailTrimTimer);
+      mainTailTrimTimer = null;
+      if (typeof trimChatToTail === 'function' && Array.isArray(state.chats)) {
+        const prevChatObj = state.chats.find((c) => c && c.id === lastRenderedChatId);
+        if (prevChatObj) trimChatToTail(prevChatObj);
+      }
       if (mainFeedSearch && mainFeedSearch.open) {
         mainFeedSearch.close({ silent: true });
       }
@@ -3372,7 +3606,8 @@
     }
     isRenderingFeed = true;
 
-    if (!chat || chat.messages.length === 0) {
+    const unloadedCount = chat && typeof getChatUnloadedCount === 'function' ? getChatUnloadedCount(chat) : 0;
+    if (!chat || (chat.messages.length === 0 && unloadedCount === 0)) {
       resetMainFeedTopSnap();
       chatFeed.textContent = '';
       lastRenderedChatId = chat ? chat.id : null;
@@ -3391,10 +3626,24 @@
     }
 
     const frag = document.createDocumentFragment();
+    if (unloadedCount > 0) {
+      const archBanner = document.createElement('button');
+      archBanner.type = 'button';
+      archBanner.className = `archive-load-banner${mainArchiveLoading ? ' is-loading' : ''}`;
+      archBanner.textContent = mainArchiveLoading
+        ? 'Loading earlier messages…'
+        : `Load earlier messages (${unloadedCount})`;
+      archBanner.addEventListener('click', (e) => {
+        e.stopPropagation();
+        if (state.micState !== 'idle') return;
+        loadMoreArchiveForMainFeed();
+      });
+      frag.appendChild(archBanner);
+    }
     let pendingEditTa = null;
     let pendingEditAutoGrow = null;
-    let hasSeenUserMsg = false;
-    const hasAnyUserMsg = chat.messages.some((m) => m && m.role === 'user');
+    let hasSeenUserMsg = unloadedCount > 0;
+    const hasAnyUserMsg = unloadedCount > 0 || chat.messages.some((m) => m && m.role === 'user');
 
     chat.messages.forEach((msg, msgIdx) => {
       const block = document.createElement('article');
@@ -3982,6 +4231,7 @@
     const applyTargetScroll = () => {
       syncMainFeedBottomSnap({ force: true });
       const isOpeningGreetingOnly =
+        unloadedCount === 0 &&
         chat.messages.length === 1 &&
         chat.messages[0] &&
         chat.messages[0].role === 'assistant' &&
@@ -3989,7 +4239,11 @@
         !chat.messages[0].streaming &&
         !chat.messages[0].liveThinking;
 
-      if (scrollToBottom) {
+      if (keepAnchor && restoreAnchorScroll(chatFeed, 'data-msg-id', keepAnchor)) {
+        syncAutoScrollMetrics();
+        const { rawDist } = getFeedScrollMetrics();
+        autoScrollEnabled = rawDist <= getAutoScrollThresholdPx();
+      } else if (scrollToBottom) {
         const y = setFeedScrollInstant(isOpeningGreetingOnly ? 0 : chatFeed.scrollHeight);
         const maxS = Math.max(0, chatFeed.scrollHeight - chatFeed.clientHeight);
         autoScrollEnabled = isOpeningGreetingOnly ? (maxS <= getAutoScrollThresholdPx()) : true;
@@ -4001,6 +4255,7 @@
           autoScrollEnabled = (maxS - y) <= getAutoScrollThresholdPx();
         } else {
           const isOpeningAssistantPost =
+            unloadedCount === 0 &&
             chat.messages.length === 1 &&
             chat.messages[0] &&
             chat.messages[0].role === 'assistant' &&
@@ -4901,6 +5156,7 @@
     if (!chatPreviewFeed || !chat) return;
     const preserveScroll = typeof opts === 'boolean' ? opts : Boolean(opts && opts.preserveScroll);
     const forceScrollBottom = Boolean(opts && typeof opts === 'object' && opts.scrollToBottom);
+    const keepAnchor = opts && typeof opts === 'object' && opts.keepAnchor ? opts.keepAnchor : null;
 
     cancelPreviewSnap();
     cancelAllCollapseAnims(chatPreviewFeed);
@@ -4912,12 +5168,13 @@
 
     const prevScrollTop = preserveScroll ? chatPreviewFeed.scrollTop : 0;
     const msgs = Array.isArray(chat.messages) ? chat.messages : [];
+    const unloadedPreviewCount = typeof getChatUnloadedCount === 'function' ? getChatUnloadedCount(chat) : 0;
 
     if (!preserveScroll) {
       resetPreviewBottomPad();
     }
 
-    if (msgs.length === 0) {
+    if (msgs.length === 0 && unloadedPreviewCount === 0) {
       resetPreviewBottomPad();
       chatPreviewFeed.textContent = '';
       const empty = document.createElement('div');
@@ -4929,6 +5186,20 @@
     }
 
     const frag = document.createDocumentFragment();
+    if (unloadedPreviewCount > 0) {
+      const pBanner = document.createElement('button');
+      pBanner.type = 'button';
+      pBanner.className = `archive-load-banner${previewArchiveLoading ? ' is-loading' : ''}`;
+      pBanner.textContent = previewArchiveLoading
+        ? 'Loading earlier messages…'
+        : `Load earlier messages (${unloadedPreviewCount})`;
+      pBanner.addEventListener('click', (e) => {
+        e.stopPropagation();
+        if (state.micState !== 'idle') return;
+        loadMoreArchiveForPreview();
+      });
+      frag.appendChild(pBanner);
+    }
     let pendingPreviewEditTa = null;
     let pendingPreviewEditAutoGrow = null;
     let pendingPreviewEditCard = null;
@@ -5316,12 +5587,15 @@
     }
 
     const maxScroll = Math.max(0, chatPreviewFeed.scrollHeight - chatPreviewFeed.clientHeight);
-    if (forceScrollBottom) {
+    if (keepAnchor && restoreAnchorScroll(chatPreviewFeed, 'data-preview-msg-id', keepAnchor)) {
+      previewSnapSettleGuardUntil = Date.now() + 180;
+    } else if (forceScrollBottom) {
       chatPreviewFeed.scrollTop = maxScroll;
     } else if (preserveScroll) {
       chatPreviewFeed.scrollTop = Math.max(0, Math.min(prevScrollTop, maxScroll));
     } else {
       const isOpeningAssistantPost =
+        unloadedPreviewCount === 0 &&
         msgs.length === 1 &&
         msgs[0] &&
         msgs[0].role === 'assistant' &&
@@ -5354,13 +5628,18 @@
   }
 
   function closePreview() {
-    const wasOpen = Boolean(previewChatId || (chatPreviewPanel && chatPreviewPanel.classList.contains('open')));
+    const prevId = previewChatId;
+    const wasOpen = Boolean(prevId || (chatPreviewPanel && chatPreviewPanel.classList.contains('open')));
     if (previewFeedSearch && previewFeedSearch.open) {
       previewFeedSearch.close({ silent: true });
     }
     clearPreviewNoteEditState();
     blurPreviewInput();
     previewChatId = null;
+    if (prevId && prevId !== state.activeChatId && typeof trimChatToTail === 'function') {
+      const prevChat = findChatForPreview(prevId);
+      if (prevChat) trimChatToTail(prevChat);
+    }
     previewTouching = false;
     cancelPreviewSnap();
     cancelAllCollapseAnims(chatPreviewFeed);
@@ -5726,6 +6005,19 @@
 
     chatPreviewFeed.addEventListener('scroll', () => {
       if (previewSnapAnimating || hasActiveCollapseAnim(chatPreviewFeed) || Date.now() < previewSnapSettleGuardUntil) return;
+      if (
+        chatPreviewFeed.scrollTop <= 120 &&
+        !previewArchiveLoading &&
+        Date.now() >= previewArchiveCooldownUntil &&
+        isPreviewOpen() &&
+        previewChatId
+      ) {
+        const pChat = findChatForPreview(previewChatId);
+        if (pChat && typeof getChatUnloadedCount === 'function' && getChatUnloadedCount(pChat) > 0) {
+          loadMoreArchiveForPreview();
+          return;
+        }
+      }
       if (!previewTouching) {
         schedulePreviewSnap(140);
       }
@@ -6140,10 +6432,51 @@
       focusMatch(base + delta, { instant: false });
     };
 
+    let archiveSearchSeq = 0;
+    let archiveSearchTimer = null;
+
+    const loadArchiveMatchesForQuery = async (queryStr, focusFirst = false) => {
+      const cleanQ = String(queryStr || '').trim();
+      if (!cleanQ || typeof findMatchingArchiveChunkIndices !== 'function' || typeof loadArchiveDownToChunk !== 'function') return;
+      const targetChat = isPreview ? findChatForPreview(previewChatId) : getActiveChat();
+      if (!targetChat || typeof getChatUnloadedCount !== 'function' || getChatUnloadedCount(targetChat) <= 0) return;
+
+      const mySeq = ++archiveSearchSeq;
+      const targetChatId = targetChat.id;
+      const hitChunks = await findMatchingArchiveChunkIndices(targetChatId, cleanQ);
+      if (mySeq !== archiveSearchSeq || !ctrl.open || ctrl.query !== cleanQ) return;
+      if (!Array.isArray(hitChunks) || hitChunks.length === 0) return;
+
+      const curStart = typeof getChatLoadedStartChunk === 'function' ? getChatLoadedStartChunk(targetChat) : 0;
+      if (hitChunks[0] >= curStart) return;
+
+      const loaded = await loadArchiveDownToChunk(targetChat, hitChunks[0]);
+      if (mySeq !== archiveSearchSeq || !ctrl.open || ctrl.query !== cleanQ) return;
+      const curChatNow = isPreview ? findChatForPreview(previewChatId) : getActiveChat();
+      if (!curChatNow || curChatNow.id !== targetChatId || loaded <= 0) return;
+
+      if (isPreview) {
+        renderPreviewMessages(curChatNow, { preserveScroll: true });
+      } else {
+        renderFeed(false);
+      }
+      ctrl.marks = highlightSearchMatchesIn(feedEl, cleanQ);
+      if (ctrl.marks.length > 0) {
+        const idxToFocus = focusFirst || ctrl.activeIndex < 0 ? 0 : Math.min(ctrl.activeIndex, ctrl.marks.length - 1);
+        ctrl.activeIndex = -1;
+        focusMatch(idxToFocus, { instant: true });
+      } else {
+        ctrl.activeIndex = -1;
+        syncControls();
+      }
+    };
+
     ctrl.openWithQuery = (rawQuery) => {
       const nextQ = String(rawQuery || '').trim();
       if (!nextQ) return false;
       clearSettleTimers();
+      clearTimeout(archiveSearchTimer);
+      archiveSearchTimer = null;
       if (!isPreview && APP.ui) {
         APP.ui.closePopover();
         APP.ui.setBottomPanel(null);
@@ -6151,6 +6484,7 @@
       setBarVisible(true);
       if (feedEl) void feedEl.offsetHeight;
       ctrl.applyQuery(nextQ, { openBar: true, index: 0, instant: true });
+      loadArchiveMatchesForQuery(nextQ, true);
       requestAnimationFrame(() => {
         ctrl.resyncActiveScroll();
       });
@@ -6197,6 +6531,9 @@
 
     ctrl.close = (opts = null) => {
       clearSettleTimers();
+      clearTimeout(archiveSearchTimer);
+      archiveSearchTimer = null;
+      archiveSearchSeq += 1;
       const wasOpen = ctrl.open || Boolean(ctrl.query) || ctrl.marks.length > 0;
       ctrl.query = '';
       ctrl.marks = [];
@@ -6209,8 +6546,9 @@
         inputEl.value = '';
       }
       setBarVisible(false);
-      if (wasOpen && !(opts && opts.silent) && !isPreview && APP.ui) {
-        APP.ui.updateScrollBottomBtn();
+      if (wasOpen && !(opts && opts.silent) && !isPreview) {
+        if (APP.ui) APP.ui.updateScrollBottomBtn();
+        scheduleMainTailTrimIfAtBottom(500);
       }
     };
 
@@ -6226,6 +6564,9 @@
         const val = inputEl.value || '';
         const trimmed = val.trim();
         ctrl.query = trimmed;
+        clearTimeout(archiveSearchTimer);
+        archiveSearchTimer = null;
+        archiveSearchSeq += 1;
         ctrl.marks = trimmed ? highlightSearchMatchesIn(feedEl, trimmed) : (clearSearchHighlightsIn(feedEl), []);
         if (ctrl.marks.length > 0) {
           ctrl.activeIndex = -1;
@@ -6233,6 +6574,12 @@
         } else {
           ctrl.activeIndex = -1;
           syncControls();
+        }
+        if (trimmed) {
+          archiveSearchTimer = setTimeout(() => {
+            archiveSearchTimer = null;
+            loadArchiveMatchesForQuery(trimmed, ctrl.marks.length === 0);
+          }, 220);
         }
       });
 

@@ -7,6 +7,7 @@
   const {
     idbGet, idbGetStrict, idbGetAll, idbGetAllStrict, persistSettings, readNavState, saveNavState,
     recordChatScrollPosition, flushPendingPersistence, persistChat,
+    syncChatArchiveFields, migrateLongChatsToArchive, trimAllChatsToTail,
     pruneUsageLog24h, normalizeResetTimestampMs,
     normalizeAiHistoryAccess, clampAutoBackupIntervalMin, clampAutoBackupMaxFiles,
     normalizePinMode, getPinDigitLength, normalizePinHash, isPinLockActive, syncPinLockCacheFlag,
@@ -311,6 +312,9 @@
     const fullHydrationOk = settingsReadOk && foldersReadOk && chatsReadOk;
 
     if (savedChats.length > 0) {
+      if (typeof syncChatArchiveFields === 'function') {
+        savedChats.forEach((c) => syncChatArchiveFields(c));
+      }
       state.chats = savedChats;
       if (foldersReadOk && typeof core.normalizeFoldersTree === 'function') {
         core.normalizeFoldersTree();
@@ -356,6 +360,9 @@
     }
     if (state.hydrated && APP.media && typeof APP.media.migrateLegacyChats === 'function') {
       await APP.media.migrateLegacyChats();
+    }
+    if (state.hydrated && typeof migrateLongChatsToArchive === 'function') {
+      await migrateLongChatsToArchive();
     }
 
     // 3c. Lazy-load active persona's lore tree from IndexedDB kv
@@ -472,6 +479,8 @@
       }
       if (APP.feed && typeof APP.feed.unloadMediaForBackground === 'function') {
         APP.feed.unloadMediaForBackground();
+      } else if (typeof trimAllChatsToTail === 'function') {
+        trimAllChatsToTail();
       }
       if (APP.media && typeof APP.media.releaseAllUrls === 'function') {
         APP.media.releaseAllUrls();

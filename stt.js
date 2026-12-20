@@ -276,7 +276,7 @@
   const REC_CHIME_GUARD_MS = 210;
   const REC_CAL_NORMAL_MS = 140;
   const REC_WAVE_FLOOR_MIN_DB = -78;
-  const REC_WAVE_FLOOR_MAX_DB = -22;
+  const REC_WAVE_FLOOR_MAX_DB = -16;
   const REC_SPEECH_MIN_DB = -66.0;
   const REC_CONTINUE_MIN_DB = -68.0;
   const REC_VOICE_RATIO_MIN = 0.16;
@@ -287,6 +287,13 @@
   const REC_SFM_STRONG_MAX = 0.34;
   const REC_IMPULSE_CREST_DB = 13.5;
   const REC_SPEECH_CONFIRM_MS = 120;
+  const REC_SHORT_STAT_FRAMES = 18; // ~0.72 s short window for step-change noise (engine/AC)
+  const REC_MIN_STAT_FRAMES = 55; // ~2.2 s sliding Minimum-Statistics window at 40 ms
+  const REC_UNVOICED_FRAMES = 28; // ~1.1 s fresh non-speech background tracker
+  const REC_UNVOICED_MAX_AGE_MS = 2200;
+  const REC_DRONE_ABSORB_MS = 520; // fast absorb for steady AC/road/engine noise
+  const REC_TONAL_DRONE_ABSORB_MS = 1350; // guard held vowels while still absorbing tonal motors/fans
+  const REC_SPEC_BAND_EDGES = [320, 500, 800, 1250, 1900, 2600, 3400];
 
   let waveCtx = null;
   let waveSource = null;
@@ -310,11 +317,28 @@
   let waveWarmupMs = REC_CHIME_GUARD_MS + REC_CAL_NORMAL_MS;
   let waveWarmupDbs = [];
   let waveFloorSeeded = false;
-  let waveFloorDb = -62;
-  let waveSteadyMeanDb = -62;
-  let waveSteadyAboveMs = 0;
-  let waveCeilingDb = -36;
-  let waveVisDb = -74;
+  let waveFloorDb = -64;
+  let waveSteadyMeanDb = -64;
+  let waveSteadyModMs = 0;
+  let wavePrevBandDb = null;
+  const waveCurBandDb = new Float32Array(REC_SPEC_BAND_EDGES.length - 1);
+  let waveShortDbs = [];
+  let waveRecentDbs = [];
+  let waveUnvoicedDbs = [];
+  let waveUnvoicedTs = [];
+  const waveSortScratch = new Float32Array(REC_MIN_STAT_FRAMES);
+
+  function computeWaveArrayPercentile(arr, frac) {
+    const n = Math.min(arr.length, waveSortScratch.length);
+    if (n <= 0) return -64;
+    for (let i = 0; i < n; i++) waveSortScratch[i] = arr[i];
+    const slice = waveSortScratch.subarray(0, n);
+    slice.sort();
+    return slice[Math.min(n - 1, Math.max(0, Math.floor(n * frac)))];
+  }
+
+  let waveCeilingDb = -38;
+  let waveVisDb = -78;
   let waveZeroTicks = 0;
   let waveRebuiltOnce = false;
   let waveFilterCoeffs = null;
@@ -325,7 +349,6 @@
   let waveVoicedHarmonicMs = 0;
   let waveSustainedUnvoicedMs = 0;
   let waveMidFluxAccumMs = 0;
-  let wavePrevSpecDb = null;
 
   const waveHistory = new Array(REC_WAVE_BAR_COUNT);
   function resetRecWaveHistory() {
@@ -334,9 +357,14 @@
     }
     waveFloorDb = -64;
     waveSteadyMeanDb = -64;
-    waveSteadyAboveMs = 0;
+    waveSteadyModMs = 0;
     waveFloorSeeded = false;
     waveWarmupDbs = [];
+    waveShortDbs = [];
+    waveRecentDbs = [];
+    waveUnvoicedDbs = [];
+    waveUnvoicedTs = [];
+    wavePrevBandDb = null;
     waveVisDb = -78;
     waveCeilingDb = -38;
     waveValidTicks = 0;
@@ -345,7 +373,6 @@
     waveVoicedHarmonicMs = 0;
     waveSustainedUnvoicedMs = 0;
     waveMidFluxAccumMs = 0;
-    wavePrevSpecDb = null;
   }
   resetRecWaveHistory();
 
@@ -507,26 +534,18 @@
 
   function computeRecWaveSpectralFeatures(analyser, freqBuf, sampleRate, fftSize) {
     if (!analyser || !freqBuf || typeof analyser.getFloatFrequencyData !== 'function') {
-      return { sfm: 0.35, midFlux: 0, lowRumbleDominant: false };
+      return { sfm: 0.35, midFlux: 0, shapeFlux: 0, lowRumbleDominant: false };
     }
     analyser.getFloatFrequencyData(freqBuf);
     const binCount = freqBuf.length;
-    if (binCount < 16) return { sfm: 0.35, midFlux: 0, lowRumbleDominant: false };
+    if (binCount < 16) return { sfm: 0.35, midFlux: 0, shapeFlux: 0, lowRumbleDominant: false };
     const sr = Math.max(8000, Number(sampleRate) || 48000);
     const df = sr / Math.max(256, Number(fftSize) || 1024);
     const bLow0 = Math.max(1, Math.floor(80 / df));
     const bLow1 = Math.min(binCount - 1, Math.ceil(300 / df));
     const b0 = Math.max(1, Math.floor(320 / df));
     const b1 = Math.min(binCount - 1, Math.ceil(3400 / df));
-    if (b1 <= b0) return { sfm: 0.35, midFlux: 0, lowRumbleDominant: false };
-
-    if (!wavePrevSpecDb || wavePrevSpecDb.length !== binCount) {
-      wavePrevSpecDb = new Float32Array(binCount);
-      for (let i = 0; i < binCount; i++) {
-        const v = freqBuf[i];
-        wavePrevSpecDb[i] = Number.isFinite(v) ? Math.max(-120, Math.min(0, v)) : -120;
-      }
-    }
+    if (b1 <= b0) return { sfm: 0.35, midFlux: 0, shapeFlux: 0, lowRumbleDominant: false };
 
     let lowPow = 0;
     for (let i = bLow0; i <= bLow1; i++) {
@@ -537,7 +556,6 @@
     let sumDb = 0;
     let sumPow = 0;
     let maxDb = -120;
-    let fluxSum = 0;
     const n = b1 - b0 + 1;
     for (let i = b0; i <= b1; i++) {
       let dbVal = freqBuf[i];
@@ -546,19 +564,55 @@
       if (dbVal > maxDb) maxDb = dbVal;
       sumDb += dbVal;
       sumPow += Math.pow(10, dbVal * 0.1);
-      const diff = dbVal - wavePrevSpecDb[i];
-      if (diff > 1.8) fluxSum += diff;
-      wavePrevSpecDb[i] = wavePrevSpecDb[i] * 0.45 + dbVal * 0.55;
     }
     if (maxDb <= -119 || sumPow <= 1e-18) {
-      return { sfm: 0.35, midFlux: 0, lowRumbleDominant: false };
+      return { sfm: 0.35, midFlux: 0, shapeFlux: 0, lowRumbleDominant: false };
     }
     const meanDb = sumDb / n;
     const meanPow = sumPow / n;
     const sfm = Math.max(0, Math.min(1, Math.pow(10, meanDb * 0.1) / Math.max(meanPow, 1e-18)));
-    const midFlux = fluxSum / n;
-    const lowRumbleDominant = lowPow > sumPow * 12.0 && midFlux < 1.2;
-    return { sfm, midFlux, lowRumbleDominant };
+
+    // Coarse 6-band sub-band flux cuts single-bin Rayleigh variance on stationary AC/engine noise
+    const bandCount = waveCurBandDb.length;
+    let curBandMean = 0;
+    for (let b = 0; b < bandCount; b++) {
+      const k0 = Math.max(1, Math.floor(REC_SPEC_BAND_EDGES[b] / df));
+      const k1 = Math.min(binCount - 1, Math.max(k0, Math.ceil(REC_SPEC_BAND_EDGES[b + 1] / df)));
+      let bandPow = 0;
+      for (let k = k0; k <= k1; k++) {
+        const v = Number.isFinite(freqBuf[k]) ? Math.max(-120, Math.min(0, freqBuf[k])) : -120;
+        bandPow += Math.pow(10, v * 0.1);
+      }
+      const bDb = 10 * Math.log10(Math.max(bandPow / (k1 - k0 + 1), 1e-12));
+      waveCurBandDb[b] = bDb;
+      curBandMean += bDb;
+    }
+    curBandMean /= bandCount;
+
+    if (!wavePrevBandDb || wavePrevBandDb.length !== bandCount) {
+      wavePrevBandDb = new Float32Array(bandCount);
+      for (let b = 0; b < bandCount; b++) wavePrevBandDb[b] = waveCurBandDb[b];
+      const lowRumbleDominant = lowPow > sumPow * 10.0;
+      return { sfm, midFlux: 0, shapeFlux: 0, lowRumbleDominant };
+    }
+
+    let prevBandMean = 0;
+    for (let b = 0; b < bandCount; b++) prevBandMean += wavePrevBandDb[b];
+    prevBandMean /= bandCount;
+
+    let posFluxSum = 0;
+    let shapeFluxSum = 0;
+    for (let b = 0; b < bandCount; b++) {
+      const diff = waveCurBandDb[b] - wavePrevBandDb[b];
+      if (diff > 0.8) posFluxSum += (diff - 0.8);
+      shapeFluxSum += Math.abs((waveCurBandDb[b] - curBandMean) - (wavePrevBandDb[b] - prevBandMean));
+      wavePrevBandDb[b] = wavePrevBandDb[b] * 0.65 + waveCurBandDb[b] * 0.35;
+    }
+
+    const midFlux = posFluxSum / bandCount;
+    const shapeFlux = shapeFluxSum / bandCount;
+    const lowRumbleDominant = lowPow > sumPow * 10.0 && midFlux < 1.5 && shapeFlux < 2.2;
+    return { sfm, midFlux, shapeFlux, lowRumbleDominant };
   }
 
   function disconnectRecWaveNodes() {
@@ -749,7 +803,7 @@
     waveFreqFloatBuf = null;
     waveDecBuf = null;
     waveDecCumSq = null;
-    wavePrevSpecDb = null;
+    wavePrevBandDb = null;
     waveFilterCoeffs = null;
     resetRecWaveHistory();
     if (waveCanvasCtx && recWaveCanvas) {
@@ -835,7 +889,8 @@
       waveZeroTicks = 0;
 
       const db = 20 * Math.log10(Math.max(rms, 1e-6));
-      const sinceStart = Date.now() - waveStartedAt;
+      const now = Date.now();
+      const sinceStart = now - waveStartedAt;
 
       // Phase 1: Chime + CoreAudio route-switch guard (ignore open-chime acoustic tail)
       if (sinceStart < waveChimeGuardMs) {
@@ -854,9 +909,12 @@
       if (sinceStart < waveWarmupMs) {
         if (db > -82) {
           waveWarmupDbs.push(db);
+          waveShortDbs.push(db);
+          if (waveShortDbs.length > REC_SHORT_STAT_FRAMES) waveShortDbs.shift();
+          waveRecentDbs.push(db);
+          if (waveRecentDbs.length > REC_MIN_STAT_FRAMES) waveRecentDbs.shift();
           if (waveWarmupDbs.length >= 2) {
-            const sorted = waveWarmupDbs.slice().sort((a, b) => a - b);
-            const p25 = sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * 0.25))];
+            const p25 = computeWaveArrayPercentile(waveWarmupDbs, 0.25);
             waveFloorDb = Math.max(REC_WAVE_FLOOR_MIN_DB, Math.min(REC_WAVE_FLOOR_MAX_DB, p25));
           }
         }
@@ -866,8 +924,7 @@
 
       if (!waveFloorSeeded) {
         if (waveWarmupDbs.length > 0) {
-          const sorted = waveWarmupDbs.slice().sort((a, b) => a - b);
-          const p25 = sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * 0.25))];
+          const p25 = computeWaveArrayPercentile(waveWarmupDbs, 0.25);
           waveFloorDb = Math.max(REC_WAVE_FLOOR_MIN_DB, Math.min(REC_WAVE_FLOOR_MAX_DB, p25));
         } else {
           waveFloorDb = Math.max(REC_WAVE_FLOOR_MIN_DB, Math.min(REC_WAVE_FLOOR_MAX_DB, db));
@@ -875,22 +932,22 @@
         waveSteadyMeanDb = waveFloorDb;
         waveCeilingDb = Math.max(waveCeilingDb, waveFloorDb + 26);
         waveFloorSeeded = true;
-      } else if (db > -82 && db < waveFloorDb) {
-        waveFloorDb = Math.max(REC_WAVE_FLOOR_MIN_DB, waveFloorDb * 0.96 + db * 0.04);
       }
 
       waveValidTicks += 1;
 
-      const snrDb = db - waveFloorDb;
+      // Coarse 6-band spectral features cut single-bin noise variance on AC/engine hum
+      const specFeat = computeRecWaveSpectralFeatures(waveAnalyser, waveFreqFloatBuf, waveSampleRate, waveAnalyser.fftSize);
+      const hasSpeechFlux =
+        !specFeat.lowRumbleDominant &&
+        ((specFeat.midFlux >= 1.45 && specFeat.shapeFlux >= 1.9) || specFeat.midFlux >= 2.2);
+
       const isVoicedSpectral = voiceRatio >= REC_VOICE_RATIO_MIN;
       const isContSpectral = voiceRatio >= REC_CONT_RATIO_MIN;
-      const cutoffDb = getRecWaveCutoffDb();
-      const isSpeechStartFrame = db >= cutoffDb && isVoicedSpectral;
-      const isContinueFrame = db >= cutoffDb && isContSpectral;
+      const preCutoffDb = getRecWaveCutoffDb();
+      const preSnrDb = db - waveFloorDb;
 
-      const specFeat = computeRecWaveSpectralFeatures(waveAnalyser, waveFreqFloatBuf, waveSampleRate, waveAnalyser.fftSize);
-      const spectralFlatness = (db >= cutoffDb - 4 && isContSpectral) ? specFeat.sfm : 1.0;
-      const hasSpeechFlux = specFeat.midFlux >= 1.35 && !specFeat.lowRumbleDominant;
+      const spectralFlatness = (db >= preCutoffDb - 4 && isContSpectral) ? specFeat.sfm : 1.0;
       const isStrongHarmonic =
         harmonicity >= REC_HARMONIC_STRONG &&
         spectralFlatness <= REC_SFM_STRONG_MAX &&
@@ -899,45 +956,137 @@
         !specFeat.lowRumbleDominant && (
           (harmonicity >= REC_HARMONIC_MIN && spectralFlatness <= REC_SFM_MAX) ||
           (harmonicity >= 0.58 && spectralFlatness <= 0.50) ||
-          (hasSpeechFlux && snrDb >= 6.5 && spectralFlatness <= 0.56)
+          (hasSpeechFlux && preSnrDb >= 6.0 && spectralFlatness <= 0.58)
         );
       const isImpulseBurst = crestDb >= REC_IMPULSE_CREST_DB && !isStrongHarmonic;
       const isCleanVoicedFrame = isVoicedHarmonic && !isImpulseBurst;
 
-      const frameCrossedCutoff = waveHasDetectedSpeech
-        ? (isContinueFrame && !specFeat.lowRumbleDominant)
-        : (isSpeechStartFrame && isCleanVoicedFrame);
-      pushRecWaveSample(waveVisDb, frameCrossedCutoff);
+      // Continuous multi-window noise floor tracking throughout the entire recording
+      if (db > -82) {
+        waveShortDbs.push(db);
+        if (waveShortDbs.length > REC_SHORT_STAT_FRAMES) waveShortDbs.shift();
+        waveRecentDbs.push(db);
+        if (waveRecentDbs.length > REC_MIN_STAT_FRAMES) waveRecentDbs.shift();
+      }
 
-      // Adaptive ambient noise floor tracking (room AC / car engine ramp anti-trap)
-      if (!isContinueFrame && db > waveFloorDb && db < waveFloorDb + 6.5) {
-        waveFloorDb = Math.min(REC_WAVE_FLOOR_MAX_DB, waveFloorDb * 0.985 + db * 0.015);
+      let shortP40 = db;
+      let shortSpread = 99;
+      if (waveShortDbs.length >= 10) {
+        const shortP15 = computeWaveArrayPercentile(waveShortDbs, 0.15);
+        shortP40 = computeWaveArrayPercentile(waveShortDbs, 0.40);
+        const shortP90 = computeWaveArrayPercentile(waveShortDbs, 0.90);
+        shortSpread = shortP90 - shortP15;
       }
-      if (!waveHasDetectedSpeech && db > waveFloorDb && Math.abs(db - waveSteadyMeanDb) < 2.5 && !hasSpeechFlux) {
-        waveSteadyAboveMs += REC_WAVE_POLL_MS;
-        if (waveSteadyAboveMs >= 640) {
-          waveFloorDb = Math.min(REC_WAVE_FLOOR_MAX_DB, waveFloorDb * 0.88 + db * 0.12);
-        }
+
+      // Track flat unmodulated engine/AC/road drone even after speech has started
+      const isFlatFrame = !hasSpeechFlux && Math.abs(db - waveSteadyMeanDb) < 2.8;
+      const isTonalNonRumble = isStrongHarmonic && !specFeat.lowRumbleDominant;
+      if (db > waveFloorDb + 1.5 && isFlatFrame && (!isTonalNonRumble || shortSpread <= 5.5)) {
+        waveSteadyModMs = Math.min(3000, waveSteadyModMs + REC_WAVE_POLL_MS);
       } else {
-        waveSteadyAboveMs = 0;
+        waveSteadyModMs = Math.max(0, waveSteadyModMs - REC_WAVE_POLL_MS * 1.5);
       }
+      const droneThreshMs = isTonalNonRumble ? REC_TONAL_DRONE_ABSORB_MS : REC_DRONE_ABSORB_MS;
+      const isSteadyDrone = waveSteadyModMs >= droneThreshMs;
+
+      // Maintain fresh non-speech background buffer (prunes stale quiet frames after 2.2 s)
+      while (waveUnvoicedTs.length > 0 && (now - waveUnvoicedTs[0]) > REC_UNVOICED_MAX_AGE_MS) {
+        waveUnvoicedTs.shift();
+        waveUnvoicedDbs.shift();
+      }
+      if (db > -82 && ((!isCleanVoicedFrame && !hasSpeechFlux && !isImpulseBurst) || isSteadyDrone)) {
+        waveUnvoicedDbs.push(db);
+        waveUnvoicedTs.push(now);
+        if (waveUnvoicedDbs.length > REC_UNVOICED_FRAMES) {
+          waveUnvoicedDbs.shift();
+          waveUnvoicedTs.shift();
+        }
+      }
+
+      // Downward floor release (tracks AC/engine turn-off or quieter rooms within ~1 s)
+      if (db > -82 && db < waveFloorDb) {
+        const downAlpha = (waveFloorDb - db) >= 3.0 ? 0.12 : 0.05;
+        waveFloorDb = Math.max(REC_WAVE_FLOOR_MIN_DB, waveFloorDb * (1 - downAlpha) + db * downAlpha);
+      }
+
+      // Layer 1: Fast step-change absorber for steady engine/AC/fan startup
+      if (isSteadyDrone && waveShortDbs.length >= 10 && shortSpread <= 7.2) {
+        const steadyTarget = Math.max(REC_WAVE_FLOOR_MIN_DB, Math.min(REC_WAVE_FLOOR_MAX_DB, shortP40));
+        if (steadyTarget > waveFloorDb) {
+          waveFloorDb = Math.min(REC_WAVE_FLOOR_MAX_DB, waveFloorDb * 0.76 + steadyTarget * 0.24);
+        }
+      }
+
+      // Layer 2: Fresh unvoiced background follower (handles bumpy road / fluctuating blower noise)
+      if (waveUnvoicedDbs.length >= 8) {
+        const uvTarget = Math.max(
+          REC_WAVE_FLOOR_MIN_DB,
+          Math.min(REC_WAVE_FLOOR_MAX_DB, computeWaveArrayPercentile(waveUnvoicedDbs, 0.35))
+        );
+        if (uvTarget > waveFloorDb + 0.4) {
+          const uvAlpha = (uvTarget - waveFloorDb) > 5.0 ? 0.14 : 0.06;
+          waveFloorDb = Math.min(REC_WAVE_FLOOR_MAX_DB, waveFloorDb * (1 - uvAlpha) + uvTarget * uvAlpha);
+        } else if (uvTarget < waveFloorDb - 1.5) {
+          waveFloorDb = Math.max(REC_WAVE_FLOOR_MIN_DB, waveFloorDb * 0.92 + uvTarget * 0.08);
+        }
+      }
+
+      // Layer 3: 2.2 s Minimum-Statistics safety net (tracks baseline shifts even through periodic engine harmonics)
+      if (waveRecentDbs.length >= 20) {
+        const msTarget = Math.max(
+          REC_WAVE_FLOOR_MIN_DB,
+          Math.min(REC_WAVE_FLOOR_MAX_DB, computeWaveArrayPercentile(waveRecentDbs, 0.15) + 1.0)
+        );
+        if (msTarget > waveFloorDb + 0.5) {
+          const activeModulatedSpeech = isCleanVoicedFrame && shortSpread > 8.5;
+          const msAlpha = activeModulatedSpeech ? 0.025 : ((msTarget - waveFloorDb) > 6.0 ? 0.10 : 0.05);
+          waveFloorDb = Math.min(REC_WAVE_FLOOR_MAX_DB, waveFloorDb * (1 - msAlpha) + msTarget * msAlpha);
+        } else if (msTarget < waveFloorDb - 1.5) {
+          waveFloorDb = Math.max(REC_WAVE_FLOOR_MIN_DB, waveFloorDb * 0.94 + msTarget * 0.06);
+        }
+      }
+
       waveSteadyMeanDb = waveSteadyMeanDb * 0.8 + db * 0.2;
 
+      // Recompute active cutoff and SNR after floor update so visuals & gating stay tightly synced
+      const cutoffDb = getRecWaveCutoffDb();
+      const snrDb = db - waveFloorDb;
+      const isSpeechStartFrame = db >= cutoffDb && isVoicedSpectral && !specFeat.lowRumbleDominant;
+      const isContinueFrame = db >= cutoffDb && isContSpectral && !specFeat.lowRumbleDominant;
+      const isModulatedOnset = !isImpulseBurst && hasSpeechFlux;
+
+      // Clear accidental speech latch triggered solely by a sudden noise step-up before real voice arrived
+      if (
+        waveHasDetectedSpeech &&
+        isSteadyDrone &&
+        waveVoicedHarmonicMs < 80 &&
+        waveMidFluxAccumMs < 160 &&
+        waveSustainedUnvoicedMs < 260
+      ) {
+        waveHasDetectedSpeech = false;
+        waveVoiceAccumMs = 0;
+      }
+
+      const frameCrossedCutoff = waveHasDetectedSpeech
+        ? (isContinueFrame && !isSteadyDrone)
+        : (isSpeechStartFrame && !isSteadyDrone && (isCleanVoicedFrame || isModulatedOnset));
+      pushRecWaveSample(waveVisDb, frameCrossedCutoff);
+
       const strongBoost = (snrDb >= 12.0 && (isStrongHarmonic || hasSpeechFlux) && !isImpulseBurst) ? 1.35 : 1.0;
-      if (isSpeechStartFrame) {
+      if (isSpeechStartFrame && !isSteadyDrone) {
         if (isCleanVoicedFrame) {
           waveVoicedHarmonicMs = Math.min(5000, waveVoicedHarmonicMs + (isStrongHarmonic ? REC_WAVE_POLL_MS : Math.round(REC_WAVE_POLL_MS * 0.8)));
-        } else if (!isImpulseBurst && !specFeat.lowRumbleDominant) {
-          // Track sustained non-impulsive voice-band energy so whispered/far-field speech passes
+        } else if (!isImpulseBurst && (hasSpeechFlux || shortSpread > 4.5)) {
+          // Track sustained modulated non-impulsive voice-band energy so whispered/far-field speech passes
           waveSustainedUnvoicedMs = Math.min(5000, waveSustainedUnvoicedMs + REC_WAVE_POLL_MS);
         }
-        if (hasSpeechFlux && !isImpulseBurst) {
+        if (isModulatedOnset) {
           waveMidFluxAccumMs = Math.min(5000, waveMidFluxAccumMs + REC_WAVE_POLL_MS);
         }
         if (!waveHasDetectedSpeech) {
-          const frameWeight = isCleanVoicedFrame ? strongBoost : (isImpulseBurst || specFeat.lowRumbleDominant ? 0.15 : 0.40);
+          const frameWeight = isCleanVoicedFrame ? strongBoost : (isModulatedOnset ? 0.55 : (isImpulseBurst ? 0.10 : 0.12));
           waveVoiceAccumMs += REC_WAVE_POLL_MS * frameWeight;
-          if (waveVoiceAccumMs >= REC_SPEECH_CONFIRM_MS) {
+          if (waveVoiceAccumMs >= REC_SPEECH_CONFIRM_MS && (waveVoicedHarmonicMs >= 40 || waveMidFluxAccumMs >= 80 || waveSustainedUnvoicedMs >= 200)) {
             waveHasDetectedSpeech = true;
           }
         }

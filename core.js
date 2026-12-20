@@ -29,7 +29,9 @@
      CONSTANTS & CATALOGS
      ========================================================================= */
   const DB_NAME = 'OpenRouterPWA_DB';
-  const DB_VERSION = 4;
+  const DB_VERSION = 5;
+  const CHAT_TAIL_LIMIT = 25;
+  const CHAT_ARCHIVE_CHUNK_SIZE = 25;
   const OPENROUTER_API_BASE = 'https://openrouter.ai/api/v1';
 
   const ALL_THINKING_LEVELS = [
@@ -2529,6 +2531,10 @@
         if (!db.objectStoreNames.contains('media')) {
           db.createObjectStore('media', { keyPath: 'id' });
         }
+        if (!db.objectStoreNames.contains('chatArchive')) {
+          const archStore = db.createObjectStore('chatArchive', { keyPath: 'key' });
+          archStore.createIndex('byChatId', 'chatId', { unique: false });
+        }
       };
       req.onsuccess = () => {
         const db = req.result;
@@ -2654,6 +2660,29 @@
     if (storeName === 'chats') invalidateHistoryCatalog();
     try {
       const db = await openDB();
+      if (storeName === 'chats' && db.objectStoreNames.contains('chatArchive')) {
+        return await new Promise((resolve, reject) => {
+          const tx = db.transaction(['chats', 'chatArchive'], 'readwrite');
+          const chatStore = tx.objectStore('chats');
+          const archStore = tx.objectStore('chatArchive');
+          const byChatIdx = archStore.indexNames.contains('byChatId') ? archStore.index('byChatId') : null;
+          keys.forEach((k) => {
+            chatStore.delete(k);
+            if (byChatIdx && typeof IDBKeyRange !== 'undefined') {
+              const curReq = byChatIdx.openKeyCursor(IDBKeyRange.only(k));
+              curReq.onsuccess = (ev) => {
+                const cur = ev.target && ev.target.result;
+                if (cur) {
+                  archStore.delete(cur.primaryKey);
+                  cur.continue();
+                }
+              };
+            }
+          });
+          tx.oncomplete = () => resolve(true);
+          tx.onerror = () => reject(tx.error);
+        });
+      }
       return await new Promise((resolve, reject) => {
         const tx = db.transaction(storeName, 'readwrite');
         const store = tx.objectStore(storeName);
@@ -2670,6 +2699,15 @@
     if (storeName === 'chats' || storeName === 'kv') invalidateHistoryCatalog();
     try {
       const db = await openDB();
+      if (storeName === 'chats' && db.objectStoreNames.contains('chatArchive')) {
+        return await new Promise((resolve, reject) => {
+          const tx = db.transaction(['chats', 'chatArchive'], 'readwrite');
+          tx.objectStore('chats').clear();
+          tx.objectStore('chatArchive').clear();
+          tx.oncomplete = () => resolve(true);
+          tx.onerror = () => reject(tx.error);
+        });
+      }
       return await new Promise((resolve, reject) => {
         const tx = db.transaction(storeName, 'readwrite');
         tx.objectStore(storeName).clear();
@@ -3080,7 +3118,268 @@
     return out;
   }
 
-  function sanitizeChatForDB(chat) {
+  /* =========================================================================
+     CHAT ARCHIVE CHUNKING (LAST 25 MESSAGES IN RAM/TAIL, OLDER CHUNKS IN IDB)
+     ========================================================================= */
+  const chatDbQueues = new Map();
+
+  function enqueueChatDbOp(chatId, taskFn) {
+    const key = String(chatId || '');
+    const prev = chatDbQueues.get(key) || Promise.resolve();
+    const next = prev.catch(() => {}).then(() => taskFn());
+    chatDbQueues.set(key, next);
+    next.finally(() => {
+      if (chatDbQueues.get(key) === next) chatDbQueues.delete(key);
+    });
+    return next;
+  }
+
+  function waitForChatPersistence(chatId = null) {
+    if (!chatId) {
+      return Promise.all(Array.from(chatDbQueues.values()).map((p) => p.catch(() => {})));
+    }
+    return (chatDbQueues.get(String(chatId)) || Promise.resolve()).catch(() => {});
+  }
+
+  function makeArchiveChunkKey(chatId, chunkIndex) {
+    const idx = Math.max(0, Math.floor(Number(chunkIndex) || 0));
+    return `${chatId}:${String(idx).padStart(6, '0')}`;
+  }
+
+  function sanitizeMessageForDB(m) {
+    if (!m || typeof m !== 'object') return null;
+    const cleanAtts = Array.isArray(m.attachments) && m.attachments.length > 0
+      ? m.attachments.map(sanitizeAttachmentForDB).filter(Boolean)
+      : undefined;
+    const cleanImgs = Array.isArray(m.images) && m.images.length > 0
+      ? m.images.map(sanitizeImageForDB).filter(Boolean)
+      : undefined;
+    return {
+      id: m.id,
+      role: m.role,
+      kind: m.kind === 'note' ? 'note' : undefined,
+      model: m.model || undefined,
+      personaName: typeof m.personaName === 'string' && m.personaName.trim() ? m.personaName.trim().slice(0, 64) : undefined,
+      timestamp: m.timestamp,
+      createdAt: typeof m.createdAt === 'number' && Number.isFinite(m.createdAt) && m.createdAt > 0 ? m.createdAt : undefined,
+      collapsed: Boolean(m.collapsed),
+      isError: m.isError ? true : undefined,
+      text: m.text !== undefined ? m.text : undefined,
+      html: m.html !== undefined ? m.html : undefined,
+      plainText: m.plainText !== undefined ? m.plainText : undefined,
+      isGreeting: m.isGreeting ? true : undefined,
+      greetings: Array.isArray(m.greetings) && m.greetings.length > 0
+        ? m.greetings.filter((g) => typeof g === 'string' && g.trim()).slice(0, 20)
+        : undefined,
+      greetingIndex: typeof m.greetingIndex === 'number' && Number.isFinite(m.greetingIndex) && m.greetingIndex >= 0
+        ? Math.floor(m.greetingIndex)
+        : undefined,
+      attachments: cleanAtts && cleanAtts.length > 0 ? cleanAtts : undefined,
+      images: cleanImgs && cleanImgs.length > 0 ? cleanImgs : undefined,
+      citations: Array.isArray(m.citations) && m.citations.length > 0 ? m.citations : undefined,
+      usage: m.usage || undefined
+    };
+  }
+
+  function estimateArchiveMessageBytes(m) {
+    if (!m || typeof m !== 'object') return 0;
+    let bytes = 140;
+    if (typeof m.id === 'string') bytes += m.id.length;
+    if (typeof m.text === 'string') bytes += m.text.length * 1.4;
+    if (typeof m.plainText === 'string') bytes += m.plainText.length * 1.4;
+    if (typeof m.html === 'string') bytes += m.html.length * 1.2;
+    if (Array.isArray(m.attachments)) bytes += m.attachments.length * 140;
+    if (Array.isArray(m.images)) bytes += m.images.length * 110;
+    if (Array.isArray(m.citations)) bytes += m.citations.length * 120;
+    return Math.round(bytes);
+  }
+
+  function extractMediaRefsFromMessages(msgs, chat = null) {
+    const byId = new Map();
+    const list = Array.isArray(msgs) ? msgs : [];
+    for (let i = 0; i < list.length; i++) {
+      const m = list[i];
+      if (!m || typeof m !== 'object') continue;
+      const msgTs = getMessageTimestampMs(m, chat);
+      if (Array.isArray(m.attachments)) {
+        for (let ai = 0; ai < m.attachments.length; ai++) {
+          const att = m.attachments[ai];
+          if (!att || typeof att.mediaId !== 'string' || !att.mediaId.trim()) continue;
+          const id = att.mediaId.trim();
+          if (!byId.has(id)) {
+            byId.set(id, {
+              id,
+              kind: String(att.kind || 'text'),
+              name: String(att.name || 'File').slice(0, 80),
+              mimeType: String(att.mimeType || '').slice(0, 64),
+              size: Math.max(0, Math.round(Number(att.size) || 0)),
+              w: Number(att.w) > 0 ? Math.round(Number(att.w)) : 0,
+              h: Number(att.h) > 0 ? Math.round(Number(att.h)) : 0,
+              createdAt: msgTs,
+              msgId: m.id || ''
+            });
+          }
+        }
+      }
+      if (Array.isArray(m.images)) {
+        for (let ii = 0; ii < m.images.length; ii++) {
+          const img = m.images[ii];
+          if (!img || typeof img.mediaId !== 'string' || !img.mediaId.trim()) continue;
+          const id = img.mediaId.trim();
+          if (!byId.has(id)) {
+            byId.set(id, {
+              id,
+              kind: 'image',
+              name: (img.alt && img.alt.trim() && img.alt.trim() !== 'Image') ? img.alt.trim().slice(0, 80) : 'AI Image',
+              mimeType: String(img.mimeType || 'image/png').slice(0, 64),
+              size: Math.max(0, Math.round(Number(img.size) || 0)),
+              w: Number(img.w) > 0 ? Math.round(Number(img.w)) : 0,
+              h: Number(img.h) > 0 ? Math.round(Number(img.h)) : 0,
+              createdAt: msgTs,
+              msgId: m.id || ''
+            });
+          }
+        }
+      }
+    }
+    return Array.from(byId.values());
+  }
+
+  function mergeMediaRefsLists(listA, listB) {
+    const byId = new Map();
+    const pushAll = (arr) => {
+      if (!Array.isArray(arr)) return;
+      for (let i = 0; i < arr.length; i++) {
+        const r = arr[i];
+        if (!r || typeof r.id !== 'string' || !r.id) continue;
+        if (!byId.has(r.id)) byId.set(r.id, r);
+      }
+    };
+    pushAll(listA);
+    pushAll(listB);
+    return Array.from(byId.values());
+  }
+
+  function buildArchiveMetaEntry(msgs, chat = null) {
+    const list = Array.isArray(msgs) ? msgs : [];
+    let bytes = 0;
+    for (let i = 0; i < list.length; i++) bytes += estimateArchiveMessageBytes(list[i]);
+    return {
+      count: list.length,
+      bytes,
+      mediaRefs: extractMediaRefsFromMessages(list, chat)
+    };
+  }
+
+  function normalizeArchiveMeta(rawMeta) {
+    if (!Array.isArray(rawMeta) || rawMeta.length === 0) return [];
+    const out = [];
+    for (let i = 0; i < rawMeta.length; i++) {
+      const e = rawMeta[i];
+      if (!e || typeof e !== 'object') continue;
+      const count = Math.max(0, Math.floor(Number(e.count) || 0));
+      const bytes = Math.max(0, Math.round(Number(e.bytes) || 0));
+      const mediaRefs = Array.isArray(e.mediaRefs)
+        ? e.mediaRefs
+            .filter((r) => r && typeof r.id === 'string' && r.id.trim())
+            .map((r) => ({
+              id: r.id.trim(),
+              kind: String(r.kind || 'text'),
+              name: String(r.name || 'File').slice(0, 80),
+              mimeType: String(r.mimeType || '').slice(0, 64),
+              size: Math.max(0, Math.round(Number(r.size) || 0)),
+              w: Number(r.w) > 0 ? Math.round(Number(r.w)) : 0,
+              h: Number(r.h) > 0 ? Math.round(Number(r.h)) : 0,
+              createdAt: Number(r.createdAt) > 0 ? Math.floor(Number(r.createdAt)) : 0,
+              msgId: typeof r.msgId === 'string' ? r.msgId : ''
+            }))
+        : [];
+      out.push({ count, bytes, mediaRefs });
+    }
+    return out;
+  }
+
+  function getChatArchiveMeta(chat) {
+    if (!chat || typeof chat !== 'object') return [];
+    if (!Array.isArray(chat.archiveMeta)) return [];
+    return chat.archiveMeta;
+  }
+
+  function syncChatArchiveFields(chat) {
+    if (!chat || typeof chat !== 'object') return;
+    const meta = normalizeArchiveMeta(chat.archiveMeta);
+    chat.archiveMeta = meta;
+    let totalCount = 0;
+    let totalBytes = 0;
+    for (let i = 0; i < meta.length; i++) {
+      totalCount += meta[i].count;
+      totalBytes += meta[i].bytes;
+    }
+    chat.archivedCount = totalCount;
+    chat.archiveChunkCount = meta.length;
+    chat.archivedTextBytes = totalBytes;
+    if (
+      typeof chat._loadedArchiveStartChunk !== 'number' ||
+      chat._loadedArchiveStartChunk < 0 ||
+      chat._loadedArchiveStartChunk > meta.length
+    ) {
+      chat._loadedArchiveStartChunk = meta.length;
+    }
+  }
+
+  function getChatLoadedStartChunk(chat) {
+    if (!chat || typeof chat !== 'object') return 0;
+    const metaLen = Array.isArray(chat.archiveMeta) ? chat.archiveMeta.length : 0;
+    if (
+      typeof chat._loadedArchiveStartChunk === 'number' &&
+      chat._loadedArchiveStartChunk >= 0 &&
+      chat._loadedArchiveStartChunk <= metaLen
+    ) {
+      return chat._loadedArchiveStartChunk;
+    }
+    return metaLen;
+  }
+
+  function hasLoadedArchiveInRam(chat) {
+    if (!chat || typeof chat !== 'object') return false;
+    const metaLen = Array.isArray(chat.archiveMeta) ? chat.archiveMeta.length : 0;
+    return metaLen > 0 && getChatLoadedStartChunk(chat) < metaLen;
+  }
+
+  function getChatUnloadedArchiveMeta(chat) {
+    const meta = getChatArchiveMeta(chat);
+    const startChunk = getChatLoadedStartChunk(chat);
+    return startChunk > 0 ? meta.slice(0, startChunk) : [];
+  }
+
+  function getChatUnloadedCount(chat) {
+    if (!chat || typeof chat !== 'object') return 0;
+    const meta = getChatArchiveMeta(chat);
+    if (meta.length === 0) return Math.max(0, Number(chat.archivedCount) || 0);
+    const startChunk = getChatLoadedStartChunk(chat);
+    let total = 0;
+    for (let i = 0; i < startChunk; i++) {
+      total += Number(meta[i] && meta[i].count) || 0;
+    }
+    return total;
+  }
+
+  function getChatTotalMessageCount(chat) {
+    if (!chat || typeof chat !== 'object') return 0;
+    const loadedLen = Array.isArray(chat.messages) ? chat.messages.length : 0;
+    return getChatUnloadedCount(chat) + loadedLen;
+  }
+
+  function getChatArchivedTextBytes(chat) {
+    const unloaded = getChatUnloadedArchiveMeta(chat);
+    let bytes = 0;
+    for (let i = 0; i < unloaded.length; i++) {
+      bytes += Number(unloaded[i] && unloaded[i].bytes) || 0;
+    }
+    return bytes;
+  }
+
+  function sanitizeChatForDB(chat, messagesOverride = null) {
     const cleanSummary =
       chat.summary &&
       typeof chat.summary === 'object' &&
@@ -3096,6 +3395,16 @@
           }
         : undefined;
 
+    const cleanArchiveMeta = normalizeArchiveMeta(chat.archiveMeta);
+    let archivedCount = 0;
+    let archivedTextBytes = 0;
+    for (let i = 0; i < cleanArchiveMeta.length; i++) {
+      archivedCount += cleanArchiveMeta[i].count;
+      archivedTextBytes += cleanArchiveMeta[i].bytes;
+    }
+
+    const srcMsgs = Array.isArray(messagesOverride) ? messagesOverride : (chat.messages || []);
+
     return {
       id: chat.id,
       title: chat.title,
@@ -3109,46 +3418,548 @@
       lastApiAt: typeof chat.lastApiAt === 'number' && Number.isFinite(chat.lastApiAt) && chat.lastApiAt > 0 ? chat.lastApiAt : undefined,
       summary: cleanSummary,
       order: typeof chat.order === 'number' ? chat.order : 0,
-      messages: (chat.messages || []).map((m) => {
-        const cleanAtts = Array.isArray(m.attachments) && m.attachments.length > 0
-          ? m.attachments.map(sanitizeAttachmentForDB).filter(Boolean)
-          : undefined;
-        const cleanImgs = Array.isArray(m.images) && m.images.length > 0
-          ? m.images.map(sanitizeImageForDB).filter(Boolean)
-          : undefined;
-        return {
-          id: m.id,
-          role: m.role,
-          kind: m.kind === 'note' ? 'note' : undefined,
-          model: m.model || undefined,
-          personaName: typeof m.personaName === 'string' && m.personaName.trim() ? m.personaName.trim().slice(0, 64) : undefined,
-          timestamp: m.timestamp,
-          createdAt: typeof m.createdAt === 'number' && Number.isFinite(m.createdAt) && m.createdAt > 0 ? m.createdAt : undefined,
-          collapsed: Boolean(m.collapsed),
-          isError: m.isError ? true : undefined,
-          text: m.text !== undefined ? m.text : undefined,
-          html: m.html !== undefined ? m.html : undefined,
-          plainText: m.plainText !== undefined ? m.plainText : undefined,
-          isGreeting: m.isGreeting ? true : undefined,
-          greetings: Array.isArray(m.greetings) && m.greetings.length > 0
-            ? m.greetings.filter((g) => typeof g === 'string' && g.trim()).slice(0, 20)
-            : undefined,
-          greetingIndex: typeof m.greetingIndex === 'number' && Number.isFinite(m.greetingIndex) && m.greetingIndex >= 0
-            ? Math.floor(m.greetingIndex)
-            : undefined,
-          attachments: cleanAtts && cleanAtts.length > 0 ? cleanAtts : undefined,
-          images: cleanImgs && cleanImgs.length > 0 ? cleanImgs : undefined,
-          citations: Array.isArray(m.citations) && m.citations.length > 0 ? m.citations : undefined,
-          usage: m.usage || undefined
-        };
-      })
+      archivedCount: archivedCount > 0 ? archivedCount : undefined,
+      archiveChunkCount: cleanArchiveMeta.length > 0 ? cleanArchiveMeta.length : undefined,
+      archivedTextBytes: archivedTextBytes > 0 ? archivedTextBytes : undefined,
+      archiveMeta: cleanArchiveMeta.length > 0 ? cleanArchiveMeta : undefined,
+      messages: srcMsgs.map(sanitizeMessageForDB).filter(Boolean)
     };
   }
 
+  function hasActiveStreamingMsgInChat(chat) {
+    if (!chat || !Array.isArray(chat.messages)) return false;
+    for (let i = chat.messages.length - 1; i >= 0; i--) {
+      const m = chat.messages[i];
+      if (m && (m.streaming || m.liveThinking)) return true;
+    }
+    return false;
+  }
+
   function persistChat(chat) {
-    if (!chat || !chat.id) return;
+    if (!chat || !chat.id) return Promise.resolve(false);
     invalidateHistoryCatalog();
-    idbPut('chats', sanitizeChatForDB(chat));
+    const chatId = chat.id;
+    const prevMeta = normalizeArchiveMeta(chat.archiveMeta);
+    const oldChunkCount = prevMeta.length;
+    const startChunk = getChatLoadedStartChunk(chat);
+    const rawMsgs = Array.isArray(chat.messages) ? chat.messages : [];
+
+    // Case 1: Archive chunks [startChunk .. oldChunkCount-1] are currently loaded in RAM inside chat.messages
+    if (startChunk < oldChunkCount) {
+      const allClean = rawMsgs.map(sanitizeMessageForDB).filter(Boolean);
+      const tailClean = allClean.length > CHAT_TAIL_LIMIT
+        ? allClean.slice(allClean.length - CHAT_TAIL_LIMIT)
+        : allClean;
+      const toArchive = allClean.length > CHAT_TAIL_LIMIT
+        ? allClean.slice(0, allClean.length - CHAT_TAIL_LIMIT)
+        : [];
+
+      const nextMeta = prevMeta.slice(0, startChunk);
+      const putChunks = [];
+      for (let off = 0; off < toArchive.length; off += CHAT_ARCHIVE_CHUNK_SIZE) {
+        const slice = toArchive.slice(off, off + CHAT_ARCHIVE_CHUNK_SIZE);
+        const chunkIdx = nextMeta.length;
+        nextMeta.push(buildArchiveMetaEntry(slice, chat));
+        putChunks.push({
+          key: makeArchiveChunkKey(chatId, chunkIdx),
+          chatId,
+          chunkIndex: chunkIdx,
+          messages: slice
+        });
+      }
+
+      const deleteKeys = [];
+      for (let k = nextMeta.length; k < oldChunkCount; k++) {
+        deleteKeys.push(makeArchiveChunkKey(chatId, k));
+      }
+
+      chat.archiveMeta = nextMeta;
+      syncChatArchiveFields(chat);
+      chat._loadedArchiveStartChunk = Math.min(startChunk, nextMeta.length);
+
+      const chatRecord = sanitizeChatForDB(chat, tailClean);
+      return enqueueChatDbOp(chatId, async () => {
+        try {
+          const db = await openDB();
+          return await new Promise((resolve, reject) => {
+            const tx = db.transaction(['chats', 'chatArchive'], 'readwrite');
+            const archStore = tx.objectStore('chatArchive');
+            const chatStore = tx.objectStore('chats');
+            for (let i = 0; i < putChunks.length; i++) archStore.put(putChunks[i]);
+            for (let i = 0; i < deleteKeys.length; i++) archStore.delete(deleteKeys[i]);
+            chatStore.put(chatRecord);
+            tx.oncomplete = () => resolve(true);
+            tx.onerror = () => reject(tx.error);
+          });
+        } catch (_) {
+          return false;
+        }
+      });
+    }
+
+    // Case 2: At-rest tail overflow (> 25 msgs) -> atomically append overflow to chatArchive and trim RAM tail to 25
+    const editingInChat = Boolean(state.editingMsgId && rawMsgs.some((m) => m && m.id === state.editingMsgId));
+    if (rawMsgs.length > CHAT_TAIL_LIMIT && !hasActiveStreamingMsgInChat(chat) && !editingInChat) {
+      const cut = rawMsgs.length - CHAT_TAIL_LIMIT;
+      const overflowClean = rawMsgs.slice(0, cut).map(sanitizeMessageForDB).filter(Boolean);
+      const tailLive = rawMsgs.slice(cut);
+      const nextMeta = prevMeta.slice();
+
+      let appendChunkIdx = -1;
+      let appendMsgs = [];
+      let rest = overflowClean;
+
+      if (nextMeta.length > 0 && nextMeta[nextMeta.length - 1].count < CHAT_ARCHIVE_CHUNK_SIZE) {
+        const lastIdx = nextMeta.length - 1;
+        const room = CHAT_ARCHIVE_CHUNK_SIZE - nextMeta[lastIdx].count;
+        appendMsgs = overflowClean.slice(0, room);
+        rest = overflowClean.slice(room);
+        appendChunkIdx = lastIdx;
+        const addEntry = buildArchiveMetaEntry(appendMsgs, chat);
+        nextMeta[lastIdx] = {
+          count: nextMeta[lastIdx].count + addEntry.count,
+          bytes: nextMeta[lastIdx].bytes + addEntry.bytes,
+          mediaRefs: mergeMediaRefsLists(nextMeta[lastIdx].mediaRefs, addEntry.mediaRefs)
+        };
+      }
+
+      const freshChunks = [];
+      for (let off = 0; off < rest.length; off += CHAT_ARCHIVE_CHUNK_SIZE) {
+        const slice = rest.slice(off, off + CHAT_ARCHIVE_CHUNK_SIZE);
+        const chunkIdx = nextMeta.length;
+        nextMeta.push(buildArchiveMetaEntry(slice, chat));
+        freshChunks.push({
+          key: makeArchiveChunkKey(chatId, chunkIdx),
+          chatId,
+          chunkIndex: chunkIdx,
+          messages: slice
+        });
+      }
+
+      chat.messages = tailLive;
+      chat.archiveMeta = nextMeta;
+      syncChatArchiveFields(chat);
+      chat._loadedArchiveStartChunk = nextMeta.length;
+
+      const chatRecord = sanitizeChatForDB(chat, tailLive);
+      return enqueueChatDbOp(chatId, async () => {
+        try {
+          const db = await openDB();
+          return await new Promise((resolve, reject) => {
+            const tx = db.transaction(['chats', 'chatArchive'], 'readwrite');
+            const archStore = tx.objectStore('chatArchive');
+            const chatStore = tx.objectStore('chats');
+
+            const writeFreshAndChat = () => {
+              for (let i = 0; i < freshChunks.length; i++) archStore.put(freshChunks[i]);
+              chatStore.put(chatRecord);
+            };
+
+            if (appendChunkIdx >= 0 && appendMsgs.length > 0) {
+              const targetKey = makeArchiveChunkKey(chatId, appendChunkIdx);
+              const getReq = archStore.get(targetKey);
+              getReq.onsuccess = () => {
+                const existing = getReq.result;
+                const mergedMsgs = (existing && Array.isArray(existing.messages) ? existing.messages : []).concat(appendMsgs);
+                archStore.put({
+                  key: targetKey,
+                  chatId,
+                  chunkIndex: appendChunkIdx,
+                  messages: mergedMsgs
+                });
+                writeFreshAndChat();
+              };
+              getReq.onerror = () => reject(getReq.error);
+            } else {
+              writeFreshAndChat();
+            }
+
+            tx.oncomplete = () => resolve(true);
+            tx.onerror = () => reject(tx.error);
+          });
+        } catch (_) {
+          return false;
+        }
+      });
+    }
+
+    // Case 3: Standard tail save (<= 25 messages or mid-stream)
+    chat.archiveMeta = prevMeta;
+    syncChatArchiveFields(chat);
+    const chatRecord = sanitizeChatForDB(chat);
+    return enqueueChatDbOp(chatId, () => idbPut('chats', chatRecord));
+  }
+
+  function buildChatArchiveRecordsFromMessages(chatId, fullMessages, chatMetaHint = null) {
+    const cleanAll = (Array.isArray(fullMessages) ? fullMessages : [])
+      .map(sanitizeMessageForDB)
+      .filter(Boolean);
+    const tailMessages = cleanAll.length > CHAT_TAIL_LIMIT
+      ? cleanAll.slice(cleanAll.length - CHAT_TAIL_LIMIT)
+      : cleanAll;
+    const toArchive = cleanAll.length > CHAT_TAIL_LIMIT
+      ? cleanAll.slice(0, cleanAll.length - CHAT_TAIL_LIMIT)
+      : [];
+
+    const archiveMeta = [];
+    const archiveRecords = [];
+    let archivedCount = 0;
+    let archivedTextBytes = 0;
+
+    for (let off = 0; off < toArchive.length; off += CHAT_ARCHIVE_CHUNK_SIZE) {
+      const slice = toArchive.slice(off, off + CHAT_ARCHIVE_CHUNK_SIZE);
+      const chunkIdx = archiveMeta.length;
+      const metaEntry = buildArchiveMetaEntry(slice, chatMetaHint);
+      archiveMeta.push(metaEntry);
+      archivedCount += metaEntry.count;
+      archivedTextBytes += metaEntry.bytes;
+      archiveRecords.push({
+        key: makeArchiveChunkKey(chatId, chunkIdx),
+        chatId,
+        chunkIndex: chunkIdx,
+        messages: slice
+      });
+    }
+
+    return {
+      tailMessages,
+      archiveMeta,
+      archiveRecords,
+      archivedCount,
+      archiveChunkCount: archiveMeta.length,
+      archivedTextBytes
+    };
+  }
+
+  async function loadChatArchiveChunk(chatId, chunkIndex) {
+    if (!chatId || chunkIndex < 0) return [];
+    await waitForChatPersistence(chatId);
+    const rec = await idbGet('chatArchive', makeArchiveChunkKey(chatId, chunkIndex));
+    return rec && Array.isArray(rec.messages) ? rec.messages : [];
+  }
+
+  async function loadPreviousArchiveChunk(chat) {
+    if (!chat || !chat.id) return { loadedCount: 0, messages: [], remainingCount: 0, chunkIndex: -1 };
+    await waitForChatPersistence(chat.id);
+    const meta = getChatArchiveMeta(chat);
+    const startChunk = getChatLoadedStartChunk(chat);
+    if (startChunk <= 0 || meta.length === 0) {
+      return { loadedCount: 0, messages: [], remainingCount: 0, chunkIndex: -1 };
+    }
+    const targetChunk = startChunk - 1;
+    const rec = await idbGet('chatArchive', makeArchiveChunkKey(chat.id, targetChunk));
+    const chunkMsgs = rec && Array.isArray(rec.messages) ? rec.messages : [];
+
+    if (getChatLoadedStartChunk(chat) !== startChunk) {
+      return { loadedCount: 0, messages: [], remainingCount: getChatUnloadedCount(chat), chunkIndex: targetChunk };
+    }
+
+    const existingIds = new Set((chat.messages || []).map((m) => m && m.id).filter(Boolean));
+    const fresh = chunkMsgs.filter((m) => m && (!m.id || !existingIds.has(m.id)));
+    chat.messages = fresh.concat(chat.messages || []);
+    chat._loadedArchiveStartChunk = targetChunk;
+
+    return {
+      loadedCount: fresh.length,
+      messages: fresh,
+      remainingCount: getChatUnloadedCount(chat),
+      chunkIndex: targetChunk
+    };
+  }
+
+  async function loadArchiveDownToChunk(chat, targetChunkIdx) {
+    if (!chat || !chat.id) return 0;
+    const want = Math.max(0, Math.floor(Number(targetChunkIdx) || 0));
+    let totalLoaded = 0;
+    while (getChatLoadedStartChunk(chat) > want) {
+      const res = await loadPreviousArchiveChunk(chat);
+      if (!res || res.chunkIndex < 0) break;
+      totalLoaded += res.loadedCount;
+    }
+    return totalLoaded;
+  }
+
+  async function readArchiveChunkRange(chatId, fromChunk, toChunk) {
+    if (!chatId || toChunk < fromChunk) return [];
+    await waitForChatPersistence(chatId);
+    try {
+      const db = await openDB();
+      if (!db.objectStoreNames.contains('chatArchive')) return [];
+      return await new Promise((resolve, reject) => {
+        const tx = db.transaction('chatArchive', 'readonly');
+        const store = tx.objectStore('chatArchive');
+        const range = typeof IDBKeyRange !== 'undefined'
+          ? IDBKeyRange.bound(makeArchiveChunkKey(chatId, fromChunk), makeArchiveChunkKey(chatId, toChunk))
+          : null;
+        const out = [];
+        const req = range ? store.openCursor(range) : store.openCursor();
+        req.onsuccess = (ev) => {
+          const cur = ev.target && ev.target.result;
+          if (cur) {
+            const val = cur.value;
+            if (val && val.chatId === chatId && val.chunkIndex >= fromChunk && val.chunkIndex <= toChunk && Array.isArray(val.messages)) {
+              for (let i = 0; i < val.messages.length; i++) out.push(val.messages[i]);
+            }
+            cur.continue();
+          } else {
+            resolve(out);
+          }
+        };
+        req.onerror = () => reject(req.error);
+      });
+    } catch (_) {
+      return [];
+    }
+  }
+
+  async function loadFullChatMessages(chat) {
+    if (!chat || !chat.id) return [];
+    await waitForChatPersistence(chat.id);
+    const startChunk = getChatLoadedStartChunk(chat);
+    const tailMsgs = Array.isArray(chat.messages) ? chat.messages.slice() : [];
+    if (startChunk <= 0) return tailMsgs;
+    const unloadedMsgs = await readArchiveChunkRange(chat.id, 0, startChunk - 1);
+    return unloadedMsgs.concat(tailMsgs);
+  }
+
+  async function loadChatMessagesSlice(chat, opts = null) {
+    if (!chat || !chat.id) return { total: 0, startIdx: 0, endIdx: 0, messages: [] };
+    await waitForChatPersistence(chat.id);
+    const o = opts && typeof opts === 'object' ? opts : {};
+    const limit = Math.max(1, Math.min(80, Math.round(Number(o.limit) || 24)));
+    const offset = Math.max(0, Math.round(Number(o.offset) || 0));
+    const fromEnd = o.fromEnd !== false;
+
+    const meta = getChatArchiveMeta(chat);
+    const startChunk = getChatLoadedStartChunk(chat);
+    const loadedMsgs = Array.isArray(chat.messages) ? chat.messages : [];
+    const unloadedCount = getChatUnloadedCount(chat);
+    const total = unloadedCount + loadedMsgs.length;
+    if (total === 0) return { total: 0, startIdx: 0, endIdx: 0, messages: [] };
+
+    let startIdx = 0;
+    let endIdx = 0;
+    if (fromEnd) {
+      endIdx = Math.max(0, total - offset);
+      startIdx = Math.max(0, endIdx - limit);
+    } else {
+      startIdx = Math.min(total, offset);
+      endIdx = Math.min(total, startIdx + limit);
+    }
+
+    if (endIdx <= startIdx) return { total, startIdx, endIdx, messages: [] };
+
+    if (startIdx >= unloadedCount) {
+      return {
+        total,
+        startIdx,
+        endIdx,
+        messages: loadedMsgs.slice(startIdx - unloadedCount, endIdx - unloadedCount)
+      };
+    }
+
+    const archEnd = Math.min(endIdx, unloadedCount);
+    let cursor = 0;
+    let firstChunk = -1;
+    let lastChunk = -1;
+    let firstChunkOffset = 0;
+    for (let i = 0; i < startChunk; i++) {
+      const cnt = Number(meta[i] && meta[i].count) || 0;
+      const chunkEnd = cursor + cnt;
+      if (chunkEnd > startIdx && cursor < archEnd) {
+        if (firstChunk === -1) {
+          firstChunk = i;
+          firstChunkOffset = cursor;
+        }
+        lastChunk = i;
+      }
+      cursor = chunkEnd;
+    }
+
+    const combined = [];
+    if (firstChunk !== -1 && lastChunk >= firstChunk) {
+      const archMsgs = await readArchiveChunkRange(chat.id, firstChunk, lastChunk);
+      const localStart = Math.max(0, startIdx - firstChunkOffset);
+      const localEnd = Math.min(archMsgs.length, archEnd - firstChunkOffset);
+      for (let i = localStart; i < localEnd; i++) combined.push(archMsgs[i]);
+    }
+    if (endIdx > unloadedCount) {
+      const tailSlice = loadedMsgs.slice(0, endIdx - unloadedCount);
+      for (let i = 0; i < tailSlice.length; i++) combined.push(tailSlice[i]);
+    }
+
+    return { total, startIdx, endIdx, messages: combined };
+  }
+
+  function trimChatToTail(chat) {
+    if (!chat || !Array.isArray(chat.messages)) return 0;
+    if (chat.id === state.generatingChatId && state.generatingMsgId) return 0;
+    if (state.editingMsgId && chat.messages.some((m) => m && m.id === state.editingMsgId)) return 0;
+
+    const meta = getChatArchiveMeta(chat);
+    const startChunk = getChatLoadedStartChunk(chat);
+    if (startChunk >= meta.length) return 0;
+
+    let loadedArchiveCount = 0;
+    for (let i = startChunk; i < meta.length; i++) {
+      loadedArchiveCount += Number(meta[i] && meta[i].count) || 0;
+    }
+
+    let trimmed = 0;
+    if (loadedArchiveCount > 0 && chat.messages.length >= loadedArchiveCount) {
+      chat.messages = chat.messages.slice(loadedArchiveCount);
+      trimmed = loadedArchiveCount;
+    } else if (chat.messages.length > CHAT_TAIL_LIMIT) {
+      trimmed = chat.messages.length - CHAT_TAIL_LIMIT;
+      chat.messages = chat.messages.slice(-CHAT_TAIL_LIMIT);
+    }
+    chat._loadedArchiveStartChunk = meta.length;
+    return trimmed;
+  }
+
+  function trimAllChatsToTail(excludeChatId = null) {
+    let totalTrimmed = 0;
+    const chats = Array.isArray(state.chats) ? state.chats : [];
+    for (let i = 0; i < chats.length; i++) {
+      const c = chats[i];
+      if (!c || (excludeChatId && c.id === excludeChatId)) continue;
+      totalTrimmed += trimChatToTail(c);
+    }
+    return totalTrimmed;
+  }
+
+  async function deleteChatArchive(chatId) {
+    if (!chatId) return true;
+    await waitForChatPersistence(chatId);
+    try {
+      const db = await openDB();
+      if (!db.objectStoreNames.contains('chatArchive')) return true;
+      return await new Promise((resolve, reject) => {
+        const tx = db.transaction('chatArchive', 'readwrite');
+        const store = tx.objectStore('chatArchive');
+        const idx = store.indexNames.contains('byChatId') ? store.index('byChatId') : null;
+        if (idx && typeof IDBKeyRange !== 'undefined') {
+          const req = idx.openKeyCursor(IDBKeyRange.only(chatId));
+          req.onsuccess = (ev) => {
+            const cur = ev.target && ev.target.result;
+            if (cur) {
+              store.delete(cur.primaryKey);
+              cur.continue();
+            }
+          };
+        }
+        tx.oncomplete = () => resolve(true);
+        tx.onerror = () => reject(tx.error);
+      });
+    } catch (_) {
+      return false;
+    }
+  }
+
+  async function migrateLongChatsToArchive() {
+    if (!state.hydrated) return { migratedChats: 0, archivedMessages: 0 };
+    const chats = Array.isArray(state.chats) ? state.chats : [];
+    let migratedChats = 0;
+    let archivedMessages = 0;
+    for (let i = 0; i < chats.length; i++) {
+      const chat = chats[i];
+      if (!chat || !chat.id || !Array.isArray(chat.messages)) continue;
+      syncChatArchiveFields(chat);
+      if (chat.messages.length > CHAT_TAIL_LIMIT && !hasLoadedArchiveInRam(chat)) {
+        const overflow = chat.messages.length - CHAT_TAIL_LIMIT;
+        await persistChat(chat);
+        migratedChats += 1;
+        archivedMessages += overflow;
+      }
+    }
+    return { migratedChats, archivedMessages };
+  }
+
+  function messageMatchesArchiveQuery(m, needleLower) {
+    if (!m || typeof m !== 'object') return false;
+    let raw = '';
+    if (typeof m.plainText === 'string' && m.plainText) raw = m.plainText;
+    else if (typeof m.text === 'string' && m.text) raw = m.text;
+    if (!raw) return false;
+    if (m.role === 'assistant' && m.kind !== 'note') {
+      raw = stripTtsTagsOutsideCode(raw, false);
+    }
+    return raw.toLowerCase().includes(needleLower);
+  }
+
+  async function findChatIdsMatchingArchiveQuery(query) {
+    const needle = String(query || '').trim().toLowerCase();
+    const matched = new Set();
+    if (!needle) return matched;
+    await waitForChatPersistence();
+    try {
+      const db = await openDB();
+      if (!db.objectStoreNames.contains('chatArchive')) return matched;
+      return await new Promise((resolve) => {
+        const tx = db.transaction('chatArchive', 'readonly');
+        const req = tx.objectStore('chatArchive').openCursor();
+        req.onsuccess = (ev) => {
+          const cur = ev.target && ev.target.result;
+          if (cur) {
+            const val = cur.value;
+            if (val && val.chatId && !matched.has(val.chatId) && Array.isArray(val.messages)) {
+              for (let i = 0; i < val.messages.length; i++) {
+                if (messageMatchesArchiveQuery(val.messages[i], needle)) {
+                  matched.add(val.chatId);
+                  break;
+                }
+              }
+            }
+            cur.continue();
+          } else {
+            resolve(matched);
+          }
+        };
+        req.onerror = () => resolve(matched);
+      });
+    } catch (_) {
+      return matched;
+    }
+  }
+
+  async function findMatchingArchiveChunkIndices(chatId, query) {
+    const needle = String(query || '').trim().toLowerCase();
+    const hits = [];
+    if (!chatId || !needle) return hits;
+    await waitForChatPersistence(chatId);
+    try {
+      const db = await openDB();
+      if (!db.objectStoreNames.contains('chatArchive')) return hits;
+      return await new Promise((resolve) => {
+        const tx = db.transaction('chatArchive', 'readonly');
+        const store = tx.objectStore('chatArchive');
+        const idx = store.indexNames.contains('byChatId') ? store.index('byChatId') : null;
+        const req = (idx && typeof IDBKeyRange !== 'undefined')
+          ? idx.openCursor(IDBKeyRange.only(chatId))
+          : store.openCursor();
+        req.onsuccess = (ev) => {
+          const cur = ev.target && ev.target.result;
+          if (cur) {
+            const val = cur.value;
+            if (val && val.chatId === chatId && Array.isArray(val.messages)) {
+              for (let i = 0; i < val.messages.length; i++) {
+                if (messageMatchesArchiveQuery(val.messages[i], needle)) {
+                  hits.push(Number(val.chunkIndex) || 0);
+                  break;
+                }
+              }
+            }
+            cur.continue();
+          } else {
+            hits.sort((a, b) => a - b);
+            resolve(hits);
+          }
+        };
+        req.onerror = () => resolve(hits);
+      });
+    } catch (_) {
+      return hits;
+    }
   }
 
   function sanitizeFolderForDB(folder) {
@@ -3979,7 +4790,7 @@
     if (isActive) flags.push('ACTIVE');
     if (chat.pinned) flags.push('pin');
     if (chat.color) flags.push(`color:${chat.color}`);
-    const msgCount = Array.isArray(chat.messages) ? chat.messages.length : 0;
+    const msgCount = getChatTotalMessageCount(chat);
     flags.push(`${msgCount}m`);
     return ` (${flags.join(', ')})`;
   }
@@ -4306,12 +5117,18 @@
     const title = sanitizeCatalogLabel(chat.title, 'New Chat');
     const pathStr = getFolderPathLabels(chat.folderId);
     const folderHandle = chat.folderId ? (historyCatalogCache.idToHandle.get(`folder:${chat.folderId}`) || '') : 'root';
-    const msgs = Array.isArray(chat.messages) ? chat.messages : [];
-    const total = msgs.length;
+    const hasSliceOverride = Array.isArray(o.messagesSlice);
+    const msgs = hasSliceOverride ? o.messagesSlice : (Array.isArray(chat.messages) ? chat.messages : []);
+    const total = hasSliceOverride ? Math.max(msgs.length, Number(o.totalMessages) || msgs.length) : getChatTotalMessageCount(chat);
 
     let startIdx = 0;
     let endIdx = 0;
-    if (total > 0) {
+    let localBase = 0;
+    if (hasSliceOverride) {
+      startIdx = Math.max(0, Number(o.startIdx) || 0);
+      endIdx = Math.max(startIdx, Number(o.endIdx) || (startIdx + msgs.length));
+      localBase = startIdx;
+    } else if (total > 0) {
       if (fromEnd) {
         endIdx = Math.max(0, total - offset);
         startIdx = Math.max(0, endIdx - limit);
@@ -4344,7 +5161,7 @@
     let truncated = false;
 
     for (let i = startIdx; i < endIdx; i++) {
-      const m = msgs[i];
+      const m = msgs[i - localBase];
       if (!m) continue;
       const isNote = m.kind === 'note';
       const roleTag = isNote ? 'NOTE' : (m.role === 'assistant' ? 'ASSISTANT' : 'USER');
@@ -5431,7 +6248,19 @@
     const chats = Array.isArray(chatsList) ? chatsList : (Array.isArray(state.chats) ? state.chats : []);
     for (let ci = 0; ci < chats.length; ci++) {
       const chat = chats[ci];
-      if (!chat || !Array.isArray(chat.messages)) continue;
+      if (!chat) continue;
+      if (Array.isArray(chat.archiveMeta)) {
+        for (let ai = 0; ai < chat.archiveMeta.length; ai++) {
+          const refs = chat.archiveMeta[ai] && chat.archiveMeta[ai].mediaRefs;
+          if (!Array.isArray(refs)) continue;
+          for (let ri = 0; ri < refs.length; ri++) {
+            if (refs[ri] && typeof refs[ri].id === 'string' && refs[ri].id) {
+              used.add(refs[ri].id);
+            }
+          }
+        }
+      }
+      if (!Array.isArray(chat.messages)) continue;
       const msgs = chat.messages;
       for (let mi = 0; mi < msgs.length; mi++) {
         const m = msgs[mi];
@@ -5652,6 +6481,35 @@
       if (!chat || !chat.id || !Array.isArray(chat.messages)) continue;
       const chatTitle = (chat.title && chat.title.trim()) ? chat.title.trim() : 'New Chat';
       const chatHidden = Boolean(chat.hidden);
+
+      const unloadedMeta = getChatUnloadedArchiveMeta(chat);
+      for (let ui = 0; ui < unloadedMeta.length; ui++) {
+        const refs = unloadedMeta[ui] && unloadedMeta[ui].mediaRefs;
+        if (!Array.isArray(refs)) continue;
+        for (let ri = 0; ri < refs.length; ri++) {
+          const ref = refs[ri];
+          if (!ref || !ref.id || !mediaLiveKeys.has(ref.id)) continue;
+          const isMedia = MEDIA_CATEGORY_KINDS.has(ref.kind);
+          registerRef({
+            mediaId: ref.id,
+            category: isMedia ? 'media' : 'docs',
+            kind: ref.kind || (isMedia ? 'image' : 'text'),
+            name: String(ref.name || 'File'),
+            mimeType: String(ref.mimeType || ''),
+            size: Math.max(0, Number(ref.size) || 0),
+            w: Number(ref.w) || 0,
+            h: Number(ref.h) || 0,
+            createdAt: Number(ref.createdAt) || 0,
+            chatId: chat.id,
+            chatTitle,
+            chatHidden,
+            msgId: ref.msgId || '',
+            contextText: '',
+            contextIsReply: false
+          });
+        }
+      }
+
       const msgs = chat.messages;
 
       for (let mi = 0; mi < msgs.length; mi++) {
@@ -5833,7 +6691,7 @@
   };
 
   const cfg = {
-    DB_NAME, DB_VERSION, OPENROUTER_API_BASE,
+    DB_NAME, DB_VERSION, CHAT_TAIL_LIMIT, CHAT_ARCHIVE_CHUNK_SIZE, OPENROUTER_API_BASE,
     BACKUP_MIN_INTERVAL_MIN, BACKUP_MAX_INTERVAL_MIN, BACKUP_DEFAULT_INTERVAL_MIN,
     BACKUP_MIN_MAX_FILES, BACKUP_MAX_MAX_FILES, BACKUP_DEFAULT_MAX_FILES,
     PIN_LOCK_STORAGE_KEY, PIN_LOCK_MODES, COLOR_SCHEME_STORAGE_KEY, COLOR_SCHEME_DEFAULTS,
@@ -5859,7 +6717,7 @@
   APP.media = media;
   APP.core = {
     openDB, idbGet, idbGetStrict, idbGetAll, idbGetAllStrict, idbGetAllKeys, idbPut, idbDeleteMany, idbClear,
-    buildSettingsSnapshot, persistSettings, readNavState, saveNavState, recordChatScrollPosition, flushPendingPersistence, sanitizeChatForDB, persistChat, sanitizeFolderForDB, persistFolders,
+    buildSettingsSnapshot, persistSettings, readNavState, saveNavState, recordChatScrollPosition, flushPendingPersistence, sanitizeMessageForDB, sanitizeChatForDB, persistChat, sanitizeFolderForDB, persistFolders, waitForChatPersistence, syncChatArchiveFields, getChatArchiveMeta, getChatLoadedStartChunk, hasLoadedArchiveInRam, getChatUnloadedArchiveMeta, getChatUnloadedCount, getChatTotalMessageCount, getChatArchivedTextBytes, buildChatArchiveRecordsFromMessages, loadChatArchiveChunk, loadPreviousArchiveChunk, loadArchiveDownToChunk, loadFullChatMessages, loadChatMessagesSlice, trimChatToTail, trimAllChatsToTail, deleteChatArchive, migrateLongChatsToArchive, findChatIdsMatchingArchiveQuery, findMatchingArchiveChunkIndices,
     pruneUsageLog24h, recordUsageEntry, normalizeResetTimestampMs, captureRateLimitHeaders,
     getTtsProfile, inferPresetTtsId, isElevenTtsTagsSupported, getTtsTagMode, ttsModelSupportsTagPack, ttsModelSupportsPrompt,
     createDefaultTagPack, normalizeTagPack, parseStageTagsInput, getTagPackSignature,

@@ -13,7 +13,9 @@
     isDescendantFolder, getFolderDescendantIds, normalizeFoldersTree,
     escapeHtml, pluralChats, pluralFolders,
     sortChatsPinnedFirst, sortFoldersPinnedFirst, clearWindowSelection,
-    stripTtsTagsOutsideCode, copyToClipboard
+    stripTtsTagsOutsideCode, copyToClipboard,
+    getChatTotalMessageCount, getChatUnloadedCount, loadFullChatMessages,
+    deleteChatArchive, findChatIdsMatchingArchiveQuery
   } = core;
 
   const historyDrawer = document.getElementById('historyDrawer');
@@ -176,6 +178,8 @@
   let searchQuery = '';
   let searchTitlesOnly = false;
   const searchCollapsedFolderIds = new Set();
+  let searchArchiveMatchedChatIds = new Set();
+  let searchArchiveReqSeq = 0;
   let activeLocatePulseTimer = null;
 
   function isSearchActive() {
@@ -206,11 +210,28 @@
     const hadQuery = isSearchActive();
     searchQuery = '';
     searchCollapsedFolderIds.clear();
+    searchArchiveMatchedChatIds = new Set();
+    searchArchiveReqSeq += 1;
     syncSearchUI();
     if (!opts.skipRender && hadQuery) {
       renderChatList();
       if (historyPanelScroll) historyPanelScroll.scrollTop = 0;
     }
+  }
+
+  function runArchiveSearchForActiveQuery() {
+    searchArchiveReqSeq += 1;
+    searchArchiveMatchedChatIds = new Set();
+    const q = searchQuery.trim();
+    if (!q || searchTitlesOnly || typeof findChatIdsMatchingArchiveQuery !== 'function') return;
+    const reqId = searchArchiveReqSeq;
+    findChatIdsMatchingArchiveQuery(q).then((matchedSet) => {
+      if (reqId !== searchArchiveReqSeq || searchTitlesOnly || searchQuery.trim() !== q) return;
+      if (matchedSet && matchedSet.size > 0) {
+        searchArchiveMatchedChatIds = matchedSet;
+        renderChatList();
+      }
+    }).catch(() => {});
   }
 
   function getMessageSearchableText(msg) {
@@ -230,6 +251,7 @@
     if (!chat || chat.hidden) return false;
     if (String(chat.title || '').toLowerCase().includes(needleLower)) return true;
     if (searchTitlesOnly) return false;
+    if (searchArchiveMatchedChatIds.has(chat.id)) return true;
     const msgs = Array.isArray(chat.messages) ? chat.messages : [];
     for (let i = 0; i < msgs.length; i++) {
       if (getMessageSearchableText(msgs[i]).includes(needleLower)) {
@@ -1170,7 +1192,7 @@
       if (state.activeChatId && chatFeed) {
         recordChatScrollPosition(state.activeChatId, chatFeed.scrollTop, true);
       }
-      const existingEmpty = state.chats.find((c) => c.messages.length === 0 && !c.folderId);
+      const existingEmpty = state.chats.find((c) => (typeof getChatTotalMessageCount === 'function' ? getChatTotalMessageCount(c) : c.messages.length) === 0 && !c.folderId);
       if (existingEmpty) {
         state.activeChatId = existingEmpty.id;
       } else {
@@ -1556,6 +1578,7 @@
       }
       searchQuery = nextQuery;
       searchCollapsedFolderIds.clear();
+      runArchiveSearchForActiveQuery();
       syncSearchUI();
       renderChatList();
       if (historyPanelScroll) historyPanelScroll.scrollTop = 0;
@@ -1569,6 +1592,7 @@
       clearPendingChatTap();
       searchTitlesOnly = !searchTitlesOnly;
       searchCollapsedFolderIds.clear();
+      runArchiveSearchForActiveQuery();
       syncSearchUI();
       if (isSearchActive()) {
         renderChatList();
@@ -2355,7 +2379,9 @@
 
   function formatSingleChatText(chat, opts = {}) {
     const title = (chat && typeof chat.title === 'string' && chat.title.trim()) ? chat.title.trim() : 'Untitled Chat';
-    const msgs = Array.isArray(chat && chat.messages) ? chat.messages : [];
+    const msgs = Array.isArray(opts && opts.messagesOverride)
+      ? opts.messagesOverride
+      : (Array.isArray(chat && chat.messages) ? chat.messages : []);
     const blocks = [];
 
     for (let i = 0; i < msgs.length; i++) {
@@ -2383,19 +2409,33 @@
     return `${title}\n\n${bodyText}`;
   }
 
-  function buildCombinedChatsExport(chats) {
+  async function resolveChatMessagesForFullExport(chat) {
+    if (!chat) return [];
+    if (typeof loadFullChatMessages === 'function' && typeof getChatUnloadedCount === 'function' && getChatUnloadedCount(chat) > 0) {
+      return await loadFullChatMessages(chat);
+    }
+    return Array.isArray(chat.messages) ? chat.messages : [];
+  }
+
+  async function buildCombinedChatsExport(chats) {
     if (!Array.isArray(chats) || chats.length === 0) return { title: '', text: '' };
     const firstTitle = (chats[0] && typeof chats[0].title === 'string' && chats[0].title.trim())
       ? chats[0].title.trim()
       : 'Untitled Chat';
     if (chats.length === 1) {
+      const fullMsgs = await resolveChatMessagesForFullExport(chats[0]);
       return {
         title: firstTitle,
-        text: formatSingleChatText(chats[0], { bannerHeader: false })
+        text: formatSingleChatText(chats[0], { bannerHeader: false, messagesOverride: fullMsgs })
       };
     }
     const divider = '\n\n----------------------------------------\n\n';
-    const text = chats.map((c) => formatSingleChatText(c, { bannerHeader: true })).join(divider);
+    const parts = [];
+    for (let i = 0; i < chats.length; i++) {
+      const fullMsgs = await resolveChatMessagesForFullExport(chats[i]);
+      parts.push(formatSingleChatText(chats[i], { bannerHeader: true, messagesOverride: fullMsgs }));
+    }
+    const text = parts.join(divider);
     return {
       title: `${firstTitle} (+${chats.length - 1})`,
       text
@@ -2452,7 +2492,7 @@
     const chats = getSelectedChatsForShare();
     if (chats.length === 0) return;
 
-    const { title, text } = buildCombinedChatsExport(chats);
+    const { title, text } = await buildCombinedChatsExport(chats);
     if (typeof navigator.share === 'function') {
       try {
         await navigator.share({ title, text });
@@ -2472,13 +2512,16 @@
     if (chats.length === 0) return;
 
     const usedNames = new Set();
-    const items = chats.map((chat) => {
+    const items = [];
+    for (let i = 0; i < chats.length; i++) {
+      const chat = chats[i];
       const title = (chat && typeof chat.title === 'string' && chat.title.trim()) ? chat.title.trim() : 'Untitled Chat';
       const filename = sanitizeShareFilename(title, usedNames);
-      const content = formatSingleChatText(chat, { bannerHeader: false });
+      const fullMsgs = await resolveChatMessagesForFullExport(chat);
+      const content = formatSingleChatText(chat, { bannerHeader: false, messagesOverride: fullMsgs });
       const blob = new Blob([content], { type: 'text/plain;charset=utf-8' });
-      return { filename, blob };
-    });
+      items.push({ filename, blob });
+    }
 
     const ua = navigator.userAgent || '';
     const isMobileTouch = /iPad|iPhone|iPod|Android/i.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
@@ -2510,7 +2553,7 @@
     const chats = getSelectedChatsForShare();
     if (chats.length === 0) return;
 
-    const { text } = buildCombinedChatsExport(chats);
+    const { text } = await buildCombinedChatsExport(chats);
     const ok = await writeShareClipboard(text);
     if (ok) {
       showToast(chats.length === 1 ? 'Chat copied' : `Copied ${pluralChats(chats.length)}`);
@@ -2644,6 +2687,11 @@
           if (state.chatScrollPositions) delete state.chatScrollPositions[delId];
         });
         idbDeleteMany('chats', idsArr);
+        if (typeof deleteChatArchive === 'function') {
+          idsArr.forEach((delId) => {
+            deleteChatArchive(delId).catch(() => {});
+          });
+        }
         if (APP.media && typeof APP.media.gcUnused === 'function') {
           APP.media.gcUnused().then((removed) => {
             if (!removed && bus && typeof bus.emit === 'function') {
@@ -2979,15 +3027,18 @@
     return candidate;
   }
 
-  function cloneChatForDuplicate(chat, usedTitles, seqIdx, overrides = null) {
+  async function cloneChatForDuplicate(chat, usedTitles, seqIdx, overrides = null) {
     const ov = overrides && typeof overrides === 'object' ? overrides : {};
-    const clonedMessages = Array.isArray(chat.messages)
-      ? chat.messages.map((m, idx) => {
-          const copy = JSON.parse(JSON.stringify(m));
-          copy.id = `${m.role === 'user' ? 'u' : 'a'}-${Date.now()}-${seqIdx}-${idx}-${Math.floor(Math.random() * 1000)}`;
-          return copy;
-        })
-      : [];
+    const sourceMsgs = await resolveChatMessagesForFullExport(chat);
+    const idMap = new Map();
+    const baseNow = Date.now();
+    const clonedMessages = sourceMsgs.map((m, idx) => {
+      const copy = JSON.parse(JSON.stringify(m));
+      const nextId = `${m.role === 'user' ? 'u' : 'a'}-${baseNow}-${seqIdx}-${idx}-${Math.floor(Math.random() * 1000)}`;
+      if (m && m.id) idMap.set(m.id, nextId);
+      copy.id = nextId;
+      return copy;
+    });
     const copy = createNewChatObject({
       title: ov.title !== undefined ? ov.title : buildUniqueCopyTitle(chat.title, usedTitles, 'New Chat'),
       date: chat.date,
@@ -3000,16 +3051,20 @@
       meta: chat.meta ? JSON.parse(JSON.stringify(chat.meta)) : undefined
     });
     if (chat.summary && typeof chat.summary === 'object') {
-      copy.summary = JSON.parse(JSON.stringify(chat.summary));
+      const sumCopy = JSON.parse(JSON.stringify(chat.summary));
+      if (sumCopy.uptoMsgId && idMap.has(sumCopy.uptoMsgId)) {
+        sumCopy.uptoMsgId = idMap.get(sumCopy.uptoMsgId);
+      }
+      copy.summary = sumCopy;
     }
     return copy;
   }
 
-  function cloneFolderSubtree(sourceFolder, usedFolderNames, seqCounter) {
+  async function cloneFolderSubtree(sourceFolder, usedFolderNames, seqCounter) {
     const clonedFolders = [];
     const clonedChats = [];
 
-    function cloneNode(folder, newParentId, isRoot) {
+    async function cloneNode(folder, newParentId, isRoot) {
       const name = isRoot
         ? buildUniqueCopyTitle(folder.name, usedFolderNames, 'New Folder').slice(0, 64)
         : folder.name;
@@ -3026,12 +3081,13 @@
       clonedFolders.push(folderCopy);
 
       const children = getContainerChildren(folder.id);
-      children.forEach((child) => {
+      for (let i = 0; i < children.length; i++) {
+        const child = children[i];
         if (child.type === 'folder') {
-          cloneNode(child.item, folderCopy.id, false);
+          await cloneNode(child.item, folderCopy.id, false);
         } else {
           seqCounter.n += 1;
-          const chatCopy = cloneChatForDuplicate(child.item, usedFolderNames, seqCounter.n, {
+          const chatCopy = await cloneChatForDuplicate(child.item, usedFolderNames, seqCounter.n, {
             title: child.item.title,
             folderId: folderCopy.id,
             pinned: Boolean(child.item.pinned),
@@ -3039,18 +3095,19 @@
           });
           clonedChats.push(chatCopy);
         }
-      });
+      }
 
       return folderCopy;
     }
 
-    const rootCopy = cloneNode(sourceFolder, sourceFolder.parentId || null, true);
+    const rootCopy = await cloneNode(sourceFolder, sourceFolder.parentId || null, true);
     return { rootCopy, clonedFolders, clonedChats };
   }
 
+  let duplicatingSelection = false;
   if (historyFabDuplicateBtn) {
-    historyFabDuplicateBtn.addEventListener('click', () => {
-      if (state.micState !== 'idle') return;
+    historyFabDuplicateBtn.addEventListener('click', async () => {
+      if (state.micState !== 'idle' || duplicatingSelection) return;
       clearPendingChatTap();
       if (isChatPreviewOpen()) {
         closeChatPreviewIfOpen();
@@ -3059,8 +3116,10 @@
       const selected = filterTopLevelEntries(getSelectedEntriesInOrder());
       if (selected.length === 0) return;
 
+      duplicatingSelection = true;
+      try {
       const selectedKeySet = new Set(selected.map((e) => getItemKey(e.type, e.id)));
-      const affectedParents = new Set(selected.map((e) => e.parentId || null));
+      const affectedParents = Array.from(new Set(selected.map((e) => e.parentId || null)));
       const usedChatTitles = new Set((state.chats || []).map((c) => String(c.title || '').trim().toLowerCase()));
       const usedFolderNames = new Set((state.folders || []).map((f) => String(f.name || '').trim().toLowerCase()));
 
@@ -3069,7 +3128,8 @@
       const seqCounter = { n: 0 };
       let anyFoldersCreated = false;
 
-      affectedParents.forEach((pid) => {
+      for (let pi = 0; pi < affectedParents.length; pi++) {
+        const pid = affectedParents[pi];
         const siblings = getContainerChildren(pid);
         const pinnedSelected = [];
         const unpinnedSelected = [];
@@ -3080,9 +3140,9 @@
           else unpinnedSelected.push(entry);
         });
 
-        const cloneSelectedEntry = (entry) => {
+        const cloneSelectedEntry = async (entry) => {
           if (entry.type === 'folder') {
-            const { rootCopy, clonedFolders, clonedChats } = cloneFolderSubtree(entry.item, usedFolderNames, seqCounter);
+            const { rootCopy, clonedFolders, clonedChats } = await cloneFolderSubtree(entry.item, usedFolderNames, seqCounter);
             const filteringNow = isSearchActive();
             clonedFolders.forEach((f) => {
               state.folders.push(f);
@@ -3098,15 +3158,21 @@
             return { type: 'folder', id: rootCopy.id, item: rootCopy };
           }
           seqCounter.n += 1;
-          const copy = cloneChatForDuplicate(entry.item, usedChatTitles, seqCounter.n);
+          const copy = await cloneChatForDuplicate(entry.item, usedChatTitles, seqCounter.n);
           state.chats.push(copy);
           persistChat(copy);
           newTopChats.push(copy);
           return { type: 'chat', id: copy.id, item: copy };
         };
 
-        const pinnedClones = pinnedSelected.map(cloneSelectedEntry);
-        const unpinnedClones = unpinnedSelected.map(cloneSelectedEntry);
+        const pinnedClones = [];
+        for (let i = 0; i < pinnedSelected.length; i++) {
+          pinnedClones.push(await cloneSelectedEntry(pinnedSelected[i]));
+        }
+        const unpinnedClones = [];
+        for (let i = 0; i < unpinnedSelected.length; i++) {
+          unpinnedClones.push(await cloneSelectedEntry(unpinnedSelected[i]));
+        }
         const firstPinnedKey = pinnedSelected.length > 0 ? getItemKey(pinnedSelected[0].type, pinnedSelected[0].id) : null;
         const firstUnpinnedKey = unpinnedSelected.length > 0 ? getItemKey(unpinnedSelected[0].type, unpinnedSelected[0].id) : null;
 
@@ -3130,7 +3196,7 @@
             anyFoldersCreated = true;
           }
         }
-      });
+      }
 
       if (anyFoldersCreated) persistFolders();
 
@@ -3151,6 +3217,9 @@
         showToast(`Duplicated: ${label}`);
       } else {
         showToast(`Duplicated: ${formatDeleteSummary(newTopFolders.length, newTopChats.length)}`);
+      }
+      } finally {
+        duplicatingSelection = false;
       }
     });
   }
@@ -5818,7 +5887,7 @@
         `;
       } else {
         const dateLabel = formatChatDateLabel(item);
-        const msgCount = item.messages.length;
+        const msgCount = typeof getChatTotalMessageCount === 'function' ? getChatTotalMessageCount(item) : item.messages.length;
         mainArea.innerHTML = `
           <div class="chat-title">${escapeHtml(item.title)}</div>
           <div class="chat-item-meta">${escapeHtml(dateLabel)} · ${msgCount} ${msgCount === 1 ? 'msg' : 'msgs'}</div>

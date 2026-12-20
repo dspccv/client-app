@@ -9,6 +9,8 @@
   } = cfg;
   const {
     idbPut, persistSettings, saveNavState, persistChat, normalizeAiHistoryAccess, normalizeAiPersonaAccess,
+    getChatTotalMessageCount, getChatUnloadedCount, hasLoadedArchiveInRam, trimChatToTail,
+    loadFullChatMessages, loadChatMessagesSlice, findChatIdsMatchingArchiveQuery,
     getActivePersona, getEffectiveAiHistoryAccess, getPersonaAiPersonaAccess,
     getPersonaEndpointConfig, getPersonaLockedModelId, normalizeLockReasoning,
     getEffectiveUserProfile, normalizeTtsSpeechMode, getActiveSpeechMode,
@@ -1556,8 +1558,9 @@
 
   /* =========================================================================
      ROLLING SUMMARY ON CACHE EXPIRY (>5 MIN)
-     Strict allowlist: paid Argon, Neon, Hydrogen, Carbon, Pro only.
-     All other models (Flash, Lite, :free, etc.) run without history stripping.
+     Multi-provider: works on any active endpoint/model, auto-selecting a
+     mid-cheap compressor model from the active endpoint's own catalog
+     (with Self-Host & fallback pinned to the active model).
      ========================================================================= */
   const SUMMARY_CACHE_TTL_MS = 5 * 60 * 1000;
   const SUMMARY_KEEP_TAIL_MSGS = 6;
@@ -1567,36 +1570,144 @@
   const SUMMARY_MIN_DELTA_CHARS = 6000;
   const SUMMARY_MAX_CHARS = 6000;
   const SUMMARY_TIMEOUT_MS = 18000;
-  const SUMMARY_FALLBACK_MODEL_ID = 'google/gemini-2.5-flash-lite';
 
   function isRollingSummaryAllowedModel(modelObj, modelId) {
-    const id = String(modelId || (modelObj && modelObj.id) || '').toLowerCase();
-    const label = String((modelObj && (modelObj.label || modelObj.fullName)) || '').toLowerCase();
-    if (!id || id.endsWith(':free')) return false;
-    if (id.includes('flash') || id.includes('lite')) return false;
-    const targetRe = /(?:^|[\s\-/_:])(argon|neon|hydrogen|carbon|pro)(?:$|[\s\-/_:])/;
-    return targetRe.test(id) || targetRe.test(label);
+    const id = String(modelId || (modelObj && modelObj.id) || '').trim();
+    return Boolean(id);
   }
 
-  function resolveSummaryCompressorModel() {
-    const list = Array.isArray(state.chatModels) ? state.chatModels : [];
-    const paid = list.filter((m) => m && m.id && !m.isFree && !String(m.id).endsWith(':free'));
-    const exact25Lite = paid.find((m) => String(m.id).toLowerCase() === 'google/gemini-2.5-flash-lite');
-    if (exact25Lite) return exact25Lite;
-    const anyLite = paid.find((m) => String(m.id).toLowerCase().includes('flash-lite'));
-    if (anyLite) return anyLite;
-    const exact25Flash = paid.find((m) => String(m.id).toLowerCase() === 'google/gemini-2.5-flash');
-    if (exact25Flash) return exact25Flash;
-    const anyFlash = paid.find((m) => String(m.id).toLowerCase().includes('flash'));
-    if (anyFlash) return anyFlash;
-    return {
-      id: SUMMARY_FALLBACK_MODEL_ID,
-      label: '2.5 Flash-Lite',
-      isFree: false,
-      supportsReasoning: true,
-      thinkingLevels: ['none', 'low', 'medium', 'high'],
-      pricing: { prompt: 0, completion: 0 }
+  function isCheaperOrSamePromptCost(curModel, candidate) {
+    const curPrice = Number(curModel && curModel.pricing && curModel.pricing.prompt);
+    const candPrice = Number(candidate && candidate.pricing && candidate.pricing.prompt);
+    if (curPrice > 0 && candPrice > 0) {
+      return curPrice <= candPrice;
+    }
+    return false;
+  }
+
+  function pickFirstMatchingModel(list, matchers) {
+    for (let mi = 0; mi < matchers.length; mi++) {
+      const fn = matchers[mi];
+      const hit = list.find(fn);
+      if (hit) return hit;
+    }
+    return null;
+  }
+
+  function resolveSummaryCompressorModel(endpoint, curModel, capturedModelId) {
+    const fallbackModel = (curModel && curModel.id)
+      ? curModel
+      : {
+          id: String(capturedModelId || state.modelId || '').trim(),
+          label: String((curModel && curModel.label) || state.modelLabel || capturedModelId || '').trim(),
+          isFree: false,
+          supportsReasoning: false,
+          thinkingLevels: ['none'],
+          pricing: { prompt: 0, completion: 0 }
+        };
+
+    if (!endpoint || endpoint.mode === 'self_host') {
+      return fallbackModel;
+    }
+
+    const rawList = getModelsForEndpoint(endpoint);
+    const list = Array.isArray(rawList)
+      ? rawList.filter((m) => m && typeof m.id === 'string' && m.id.trim())
+      : [];
+    if (list.length === 0) {
+      return fallbackModel;
+    }
+
+    const idLow = (m) => String(m.id || '').toLowerCase();
+    const isNotReasoningOnly = (m) => {
+      const id = idLow(m);
+      return !/(?:thinking|reasoner|-r1\b|\/o1\b|\/o3\b|\/o4\b|^o1\b|^o3\b|^o4\b)/.test(id);
     };
+
+    let chosen = null;
+
+    if (endpoint.isOpenRouter) {
+      const paid = list.filter((m) => !m.isFree && !idLow(m).endsWith(':free'));
+      const pool = paid.length > 0 ? paid : list;
+      chosen = pickFirstMatchingModel(pool, [
+        (m) => idLow(m) === 'google/gemini-2.5-flash-lite',
+        (m) => idLow(m).includes('flash-lite') && isNotReasoningOnly(m),
+        (m) => idLow(m) === 'google/gemini-2.5-flash',
+        (m) => idLow(m).includes('gemini-') && idLow(m).includes('flash') && isNotReasoningOnly(m),
+        (m) => idLow(m) === 'openai/gpt-4.1-mini',
+        (m) => idLow(m) === 'openai/gpt-4o-mini',
+        (m) => idLow(m).includes('gpt-') && idLow(m).includes('mini') && isNotReasoningOnly(m),
+        (m) => idLow(m).includes('claude-') && idLow(m).includes('haiku') && isNotReasoningOnly(m),
+        (m) => idLow(m).includes('deepseek-chat')
+      ]);
+
+      if (!chosen) {
+        const priced = pool
+          .filter((m) => {
+            const p = Number(m.pricing && m.pricing.prompt) || 0;
+            const ctx = Number(m.contextLength) || 0;
+            return p > 0 && isNotReasoningOnly(m) && (ctx === 0 || ctx >= 64000);
+          })
+          .sort((a, b) => (Number(a.pricing.prompt) || 0) - (Number(b.pricing.prompt) || 0));
+        if (priced.length > 0) {
+          chosen = priced[0];
+        }
+      }
+    } else if (endpoint.provider === 'openai') {
+      chosen = pickFirstMatchingModel(list, [
+        (m) => idLow(m) === 'gpt-4.1-mini',
+        (m) => idLow(m) === 'gpt-4o-mini',
+        (m) => idLow(m) === 'gpt-5-mini',
+        (m) => idLow(m).includes('mini') && isNotReasoningOnly(m),
+        (m) => idLow(m).includes('nano') && isNotReasoningOnly(m)
+      ]);
+    } else if (endpoint.provider === 'gemini') {
+      chosen = pickFirstMatchingModel(list, [
+        (m) => idLow(m).includes('gemini-2.5-flash-lite'),
+        (m) => idLow(m).includes('flash-lite') && isNotReasoningOnly(m),
+        (m) => idLow(m).includes('gemini-2.5-flash') && !idLow(m).includes('lite'),
+        (m) => idLow(m).includes('flash') && isNotReasoningOnly(m)
+      ]);
+    } else if (endpoint.provider === 'anthropic') {
+      chosen = pickFirstMatchingModel(list, [
+        (m) => idLow(m).includes('claude-haiku-4'),
+        (m) => idLow(m).includes('claude-3-5-haiku') || idLow(m).includes('claude-3.5-haiku'),
+        (m) => idLow(m).includes('haiku')
+      ]);
+    } else if (endpoint.provider === 'xai') {
+      chosen = pickFirstMatchingModel(list, [
+        (m) => idLow(m).includes('grok-4') && idLow(m).includes('fast') && !idLow(m).includes('reasoning'),
+        (m) => idLow(m).includes('grok-3-mini'),
+        (m) => (idLow(m).includes('fast') || idLow(m).includes('mini')) && isNotReasoningOnly(m)
+      ]);
+    } else if (endpoint.provider === 'deepseek') {
+      chosen = pickFirstMatchingModel(list, [
+        (m) => idLow(m) === 'deepseek-chat',
+        (m) => idLow(m).includes('chat') && isNotReasoningOnly(m)
+      ]);
+    } else if (endpoint.provider === 'groq') {
+      chosen = pickFirstMatchingModel(list, [
+        (m) => idLow(m).includes('llama-3.1-8b-instant'),
+        (m) => idLow(m).includes('instant') && isNotReasoningOnly(m),
+        (m) => idLow(m).includes('8b') && isNotReasoningOnly(m),
+        (m) => idLow(m).includes('llama-3.3-70b')
+      ]);
+    } else {
+      chosen = pickFirstMatchingModel(list, [
+        (m) => idLow(m).includes('flash-lite') && isNotReasoningOnly(m),
+        (m) => idLow(m).includes('flash') && isNotReasoningOnly(m),
+        (m) => idLow(m).includes('mini') && isNotReasoningOnly(m),
+        (m) => idLow(m).includes('haiku') && isNotReasoningOnly(m),
+        (m) => idLow(m).includes('fast') && isNotReasoningOnly(m),
+        (m) => idLow(m).includes('8b') && isNotReasoningOnly(m)
+      ]);
+    }
+
+    if (!chosen) return fallbackModel;
+    if (fallbackModel.id && isCheaperOrSamePromptCost(fallbackModel, chosen)) {
+      return fallbackModel;
+    }
+    return chosen;
   }
 
   function getLastCacheActivityMs(chat, excludeMsgId) {
@@ -1619,7 +1730,14 @@
     if (!chat || !chat.summary || !chat.summary.uptoMsgId) return;
     const msgs = Array.isArray(chat.messages) ? chat.messages : [];
     const uptoIdx = msgs.findIndex((m) => m && m.id === chat.summary.uptoMsgId);
-    if (uptoIdx === -1 || uptoIdx >= keepCount || (modifiedIdx >= 0 && modifiedIdx <= uptoIdx)) {
+    if (uptoIdx === -1) {
+      // If unloaded archive exists and edit/retry is inside loaded tail, summary lies strictly before it
+      const unloaded = typeof getChatUnloadedCount === 'function' ? getChatUnloadedCount(chat) : 0;
+      if (unloaded > 0 && keepCount > 0 && modifiedIdx >= 0) return;
+      chat.summary = null;
+      return;
+    }
+    if (uptoIdx >= keepCount || (modifiedIdx >= 0 && modifiedIdx <= uptoIdx)) {
       chat.summary = null;
     }
   }
@@ -1669,11 +1787,12 @@
     return lines.join('\n\n---\n\n');
   }
 
-  async function maybeUpdateRollingSummary(chat, excludeMsgId, endpoint, curModel, capturedModelId, aiMsg, mainController) {
-    if (!chat || !endpoint || !endpoint.isOpenRouter) return null;
+  async function maybeUpdateRollingSummary(chat, excludeMsgId, endpoint, curModel, capturedModelId, aiMsg, mainController, fullMessages = null) {
+    if (!chat || !endpoint || endpoint.error || !endpoint.url) return null;
     if (!isRollingSummaryAllowedModel(curModel, capturedModelId)) return null;
 
-    const eligible = (chat.messages || []).filter((m) => m && m.id !== excludeMsgId && !m.isError);
+    const sourceMsgs = Array.isArray(fullMessages) ? fullMessages : (chat.messages || []);
+    const eligible = sourceMsgs.filter((m) => m && m.id !== excludeMsgId && !m.isError);
     let prevSummary =
       chat.summary &&
       typeof chat.summary === 'object' &&
@@ -1738,45 +1857,114 @@
     const targetWords = Math.max(60, Math.round(((minChars + maxChars) / 2) / 6.2));
 
     const sysPrompt = [
-      'You are a high-density conversation state compressor for an AI workspace.',
+      'You are a high-density conversation history compressor.',
       'Produce a rolling summary preserving full continuity for future turns.',
       `Target length budget: strictly ${minChars}-${maxChars} characters (~${targetWords} words).`,
-      'Priority order:',
-      '1. Exact numbers, prices, limits, formulas, file names, function/variable/state keys, API endpoints, code snippets/decisions, and architectural constraints.',
-      '2. Explicit user goals, confirmed decisions, preferences, open tasks, and unresolved questions.',
-      '3. Fill remaining budget up to the target length with secondary facts, examples, and context.',
-      'Rules: write in the primary language of the conversation (Russian if conversation is in Russian), use compact bullet points, no intro/outro/meta-text, never invent facts.'
+      'Strict priority order:',
+      '1. HIGHEST PRIORITY — Active user rules, constraints, preferences, and ongoing instructions to the assistant (style, format, tone, prohibitions, workflow rules, standing requests). Overwrite rule: if a newer user message modifies, narrows, or cancels an earlier rule or request, DELETE or replace the old conflicting rule with the latest one. Move already-completed one-off requests to Priority 2 as historical facts rather than keeping them as active rules.',
+      '2. Facts, events, and concrete state: exact numbers, prices, limits, formulas, file/function/variable/API names, confirmed decisions, chronological events, outcomes of prior actions, open tasks, and unresolved questions.',
+      '3. Everything else: secondary context, background details, and examples up to the remaining character budget.',
+      'Output rules: write in the primary language of the conversation (Russian if conversation is in Russian), use compact structured bullets grouped by priority (Active User Rules / Key Facts & Events / Other Context), no intro/outro/meta-commentary, never invent facts.'
     ].join('\n');
 
     const userPrompt = prevSummary
       ? `[EXISTING SUMMARY TO MERGE AND UPDATE]\n${prevSummary.text}\n\n[NEW MESSAGES TO ABSORB]\n${deltaTranscript}`
       : `[CONVERSATION SEGMENT TO COMPRESS]\n${deltaTranscript}`;
 
-    const compressor = resolveSummaryCompressorModel();
-    const compBody = {
-      model: compressor.id,
-      messages: [
-        { role: 'system', content: sysPrompt },
-        { role: 'user', content: userPrompt }
-      ],
-      stream: false,
-      temperature: 0.2,
-      max_tokens: Math.max(512, Math.min(2600, Math.ceil(maxChars / 2.0))),
-      usage: { include: true }
-    };
-    if (compressor.supportsReasoning && Array.isArray(compressor.thinkingLevels) && compressor.thinkingLevels.includes('none')) {
-      compBody.reasoning = { enabled: false };
-    }
+    const primaryCompressor = resolveSummaryCompressorModel(endpoint, curModel, capturedModelId);
+    if (!primaryCompressor || !primaryCompressor.id) return prevSummary;
+
+    const compMaxTokens = Math.max(512, Math.min(2600, Math.ceil(maxChars / 2.0)));
+    const isAnthropic = endpoint.protocol === 'anthropic';
 
     const compHeaders = {
       'Content-Type': 'application/json',
-      Accept: 'application/json',
-      'HTTP-Referer': window.location.origin || 'https://localhost',
-      'X-Title': 'Bossbucket'
+      Accept: 'application/json'
     };
-    if (endpoint.apiKey) {
+    if (isAnthropic) {
+      compHeaders['x-api-key'] = endpoint.apiKey;
+      compHeaders['anthropic-version'] = '2023-06-01';
+      compHeaders['anthropic-dangerous-direct-browser-access'] = 'true';
+    } else if (endpoint.apiKey) {
       compHeaders.Authorization = `Bearer ${endpoint.apiKey}`;
     }
+    if (endpoint.isOpenRouter) {
+      compHeaders['HTTP-Referer'] = window.location.origin || 'https://localhost';
+      compHeaders['X-Title'] = 'Bossbucket';
+    }
+
+    const buildCompressorRequestBody = (targetModel) => {
+      if (isAnthropic) {
+        return {
+          model: targetModel.id,
+          max_tokens: compMaxTokens,
+          temperature: 0.2,
+          system: sysPrompt,
+          messages: [{ role: 'user', content: userPrompt }],
+          stream: false
+        };
+      }
+      const isOpenAiReasoningId =
+        endpoint.provider === 'openai' &&
+        /(?:^|\/)(?:o1|o3|o4|gpt-5)(?:$|[.-])/i.test(String(targetModel.id || ''));
+      const body = {
+        model: targetModel.id,
+        messages: [
+          { role: 'system', content: sysPrompt },
+          { role: 'user', content: userPrompt }
+        ],
+        stream: false
+      };
+      if (isOpenAiReasoningId) {
+        body.max_completion_tokens = compMaxTokens;
+      } else {
+        body.temperature = 0.2;
+        body.max_tokens = compMaxTokens;
+      }
+      if (endpoint.isOpenRouter) {
+        body.usage = { include: true };
+        if (targetModel.supportsReasoning && Array.isArray(targetModel.thinkingLevels) && targetModel.thinkingLevels.includes('none')) {
+          body.reasoning = { enabled: false };
+        }
+      }
+      return body;
+    };
+
+    const extractSummaryFromData = (data) => {
+      if (!data || typeof data !== 'object') return { text: '', usage: null };
+      if (isAnthropic) {
+        const rawText = Array.isArray(data.content)
+          ? data.content
+              .filter((blk) => blk && blk.type === 'text' && typeof blk.text === 'string')
+              .map((blk) => blk.text)
+              .join('\n')
+          : '';
+        const u = data.usage || null;
+        const normUsage = u
+          ? {
+              prompt_tokens: Number(u.input_tokens) || 0,
+              completion_tokens: Number(u.output_tokens) || 0,
+              total_tokens: (Number(u.input_tokens) || 0) + (Number(u.output_tokens) || 0),
+              cache_read_input_tokens: Number(u.cache_read_input_tokens) || 0,
+              cache_creation_input_tokens: Number(u.cache_creation_input_tokens) || 0
+            }
+          : null;
+        return { text: rawText, usage: normUsage };
+      }
+
+      const choice = data.choices && data.choices[0];
+      const msgObj = choice && choice.message;
+      let rawText = '';
+      if (msgObj && typeof msgObj.content === 'string') {
+        rawText = msgObj.content;
+      } else if (msgObj && Array.isArray(msgObj.content)) {
+        rawText = msgObj.content
+          .filter((p) => p && p.type === 'text' && typeof p.text === 'string')
+          .map((p) => p.text)
+          .join('\n');
+      }
+      return { text: rawText, usage: data.usage || null };
+    };
 
     if (aiMsg) {
       aiMsg.liveThinking = 'Compressing context…';
@@ -1800,31 +1988,42 @@
     }, SUMMARY_TIMEOUT_MS);
 
     try {
-      const resp = await fetch(endpoint.url, {
+      let usedCompressor = primaryCompressor;
+      let resp = await fetch(endpoint.url, {
         method: 'POST',
         headers: compHeaders,
-        body: JSON.stringify(compBody),
+        body: JSON.stringify(buildCompressorRequestBody(usedCompressor)),
         signal: compCtrl.signal
       });
+
+      // Fallback once to the active header model if the selected mid-cheap model is unavailable on this key/tier
+      if (!resp.ok && capturedModelId && usedCompressor.id !== capturedModelId && !compCtrl.signal.aborted) {
+        usedCompressor = (curModel && curModel.id)
+          ? curModel
+          : {
+              id: capturedModelId,
+              label: state.modelLabel || capturedModelId,
+              isFree: false,
+              supportsReasoning: false,
+              thinkingLevels: ['none'],
+              pricing: { prompt: 0, completion: 0 }
+            };
+        resp = await fetch(endpoint.url, {
+          method: 'POST',
+          headers: compHeaders,
+          body: JSON.stringify(buildCompressorRequestBody(usedCompressor)),
+          signal: compCtrl.signal
+        });
+      }
+
       if (!resp.ok) return prevSummary;
       const data = await resp.json();
-      const choice = data && data.choices && data.choices[0];
-      const msgObj = choice && choice.message;
-      let rawText = '';
-      if (msgObj && typeof msgObj.content === 'string') {
-        rawText = msgObj.content;
-      } else if (msgObj && Array.isArray(msgObj.content)) {
-        rawText = msgObj.content
-          .filter((p) => p && p.type === 'text' && typeof p.text === 'string')
-          .map((p) => p.text)
-          .join('\n');
-      }
+      const { text: rawText, usage } = extractSummaryFromData(data);
       const cleanSummaryText = sanitizeTextForLlmHistory(stripAttControlTags(rawText, false));
       if (!cleanSummaryText || cleanSummaryText.length < 40) {
         return prevSummary;
       }
 
-      const usage = data && data.usage ? data.usage : null;
       if (usage) {
         const pTok = Number(usage.prompt_tokens) || 0;
         const cTok = Number(usage.completion_tokens) || 0;
@@ -1833,20 +2032,20 @@
         let compCost = 0;
         if (typeof usage.cost === 'number') {
           compCost = usage.cost;
-        } else if (compressor.pricing) {
-          compCost = pTok * (compressor.pricing.prompt || 0) + cTok * (compressor.pricing.completion || 0);
+        } else if (usedCompressor.pricing) {
+          compCost = pTok * (usedCompressor.pricing.prompt || 0) + cTok * (usedCompressor.pricing.completion || 0);
         }
         recordUsageEntry({
           type: 'chat',
-          modelId: compressor.id,
-          modelLabel: `${compressor.label || compressor.id} (summary)`,
+          modelId: usedCompressor.id,
+          modelLabel: `${usedCompressor.label || usedCompressor.id} (summary)`,
           tokens: totTok,
           promptTokens: pTok,
           completionTokens: cTok,
           cachedTokens,
           cacheWriteTokens,
           cost: compCost,
-          isFree: Boolean(compressor.isFree)
+          isFree: Boolean(usedCompressor.isFree)
         });
       }
 
@@ -2323,14 +2522,17 @@
     });
   }
 
-  function prepareAttachmentsForTurn(chat, excludeMsgId, nowMs) {
+  function prepareAttachmentsForTurn(chat, excludeMsgId, nowMs, fullMessages = null) {
     const now = Number.isFinite(nowMs) ? nowMs : Date.now();
     const activeAtts = [];
     const newlySentAtts = [];
     const awaitingAtts = [];
     const expiredAtts = [];
 
-    const msgs = Array.isArray(chat.messages) ? chat.messages : [];
+    const liveMsgs = Array.isArray(chat.messages) ? chat.messages : [];
+    const msgs = Array.isArray(fullMessages) ? fullMessages : liveMsgs;
+    const liveMsgSet = fullMessages ? new Set(liveMsgs) : null;
+    let expiredLiveAny = false;
     let lastNonExcludedIdx = -1;
     for (let i = msgs.length - 1; i >= 0; i--) {
       if (msgs[i] && msgs[i].id !== excludeMsgId && !msgs[i].isError) {
@@ -2361,6 +2563,7 @@
             att.turnsUntilAsk = 0;
             delete att.explicitRetry;
             expiredAtts.push(att);
+            if (!liveMsgSet || liveMsgSet.has(m)) expiredLiveAny = true;
           } else {
             newlySentAtts.push(att);
             activeAtts.push(att);
@@ -2371,6 +2574,7 @@
           att.turnsUntilAsk = 0;
           delete att.explicitRetry;
           expiredAtts.push(att);
+          if (!liveMsgSet || liveMsgSet.has(m)) expiredLiveAny = true;
         } else {
           activeAtts.push(att);
           if (att.awaitingConfirm) awaitingAtts.push(att);
@@ -2378,7 +2582,7 @@
       });
     });
 
-    if (expiredAtts.length > 0) {
+    if (expiredLiveAny) {
       persistChat(chat);
     }
 
@@ -2809,6 +3013,7 @@
 
   function ensureStarterGreeting(chat, personaOverride = null) {
     if (!chat || !Array.isArray(chat.messages) || chat.messages.length > 0) return null;
+    if (typeof getChatUnloadedCount === 'function' && getChatUnloadedCount(chat) > 0) return null;
     if (chat.meta && chat.meta.greetingCleared) return null;
     if (!APP.lore || typeof APP.lore.buildStarterMessage !== 'function') return null;
 
@@ -2972,9 +3177,13 @@
     };
   }
 
-  function cloneMessagesFromSourceChat(sourceChat, sourceExcludeMsgId, baseTs) {
-    if (!sourceChat || !Array.isArray(sourceChat.messages) || sourceChat.messages.length === 0) return [];
-    const eligible = sourceChat.messages.filter((m) => m && m.id !== sourceExcludeMsgId && !m.isError);
+  async function cloneMessagesFromSourceChat(sourceChat, sourceExcludeMsgId, baseTs) {
+    if (!sourceChat) return [];
+    const allSourceMsgs = (typeof loadFullChatMessages === 'function' && typeof getChatUnloadedCount === 'function' && getChatUnloadedCount(sourceChat) > 0)
+      ? await loadFullChatMessages(sourceChat)
+      : (Array.isArray(sourceChat.messages) ? sourceChat.messages : []);
+    if (allSourceMsgs.length === 0) return [];
+    const eligible = allSourceMsgs.filter((m) => m && m.id !== sourceExcludeMsgId && !m.isError);
     if (eligible.length === 0) return [];
 
     // Exclude the trailing user message that just asked to save the chat when prior history exists
@@ -3064,7 +3273,7 @@
     return resolvedByIdx;
   }
 
-  function executeHistoryReadToolCall(tc, preResolved = null, effHistoryAccess = null) {
+  async function executeHistoryReadToolCall(tc, preResolved = null, effHistoryAccess = null) {
     const fnName = tc && tc.name ? String(tc.name).trim() : '';
     const access = effHistoryAccess || getAiHistoryAccessLevel();
     if (state.globalHistoryAccess === false || (access !== 'read' && access !== 'read_write')) {
@@ -3109,11 +3318,21 @@
       if (!resolved || resolved.kind !== 'chat' || !resolved.item) {
         return { ok: false, error: `Chat not found: ${rawChatRef || '(empty)'}. Call get_history_catalog to refresh handles.` };
       }
-      const formatted = formatChatForLlmRead(resolved.item, {
+      let readOpts = {
         limit: args.limit,
         offset: args.offset,
         fromEnd: args.from_end !== false
-      });
+      };
+      if (typeof loadChatMessagesSlice === 'function' && typeof getChatUnloadedCount === 'function' && getChatUnloadedCount(resolved.item) > 0) {
+        const slice = await loadChatMessagesSlice(resolved.item, readOpts);
+        readOpts = Object.assign({}, readOpts, {
+          messagesSlice: slice.messages,
+          totalMessages: slice.total,
+          startIdx: slice.startIdx,
+          endIdx: slice.endIdx
+        });
+      }
+      const formatted = formatChatForLlmRead(resolved.item, readOpts);
       return {
         ok: true,
         handle: resolved.handle,
@@ -3124,24 +3343,50 @@
 
     if (fnName === 'search_history') {
       const q = typeof args.query === 'string' ? args.query.trim() : '';
+      const includeMessages = args.include_messages !== false;
       const res = searchHistoryCatalog(q, {
-        includeMessages: args.include_messages !== false,
+        includeMessages,
         maxResults: args.max_results
       });
       if (!res || !res.ok) {
         return { ok: false, error: (res && res.error) || 'Search failed.' };
       }
+      let outText = res.text;
+      if (includeMessages && q && typeof findChatIdsMatchingArchiveQuery === 'function') {
+        const archivedMatches = await findChatIdsMatchingArchiveQuery(q);
+        if (archivedMatches && archivedMatches.size > 0) {
+          const extraLines = [];
+          const maxExtra = Math.max(1, Math.min(50, Math.round(Number(args.max_results) || 20)));
+          archivedMatches.forEach((cid) => {
+            if (extraLines.length >= maxExtra) return;
+            const c = (state.chats || []).find((item) => item && item.id === cid);
+            if (!c) return;
+            const h = getHistoryHandleById(cid, 'chat') || cid;
+            if (outText.includes(`[${h}]`)) return;
+            const totalMsgs = typeof getChatTotalMessageCount === 'function' ? getChatTotalMessageCount(c) : (c.messages ? c.messages.length : 0);
+            const pathStr = getFolderPathLabels(c.folderId);
+            extraLines.push(`[${h}] ${c.title || 'New Chat'} (${pathStr}) (${totalMsgs}m) — [match in earlier archived messages]`);
+          });
+          if (extraLines.length > 0) {
+            if (outText.endsWith('(no matches)')) {
+              outText = outText.slice(0, -'(no matches)'.length) + 'Chats:\n' + extraLines.join('\n');
+            } else {
+              outText += '\n' + extraLines.join('\n');
+            }
+          }
+        }
+      }
       return {
         ok: true,
         version: res.version,
-        results: res.text
+        results: outText
       };
     }
 
     return { ok: false, error: `Unknown history read tool: ${fnName}` };
   }
 
-  function executeWorkspaceToolCall(tc, sourceChat = null, sourceExcludeMsgId = null, capturedModelLabel = '', opts = null) {
+  async function executeWorkspaceToolCall(tc, sourceChat = null, sourceExcludeMsgId = null, capturedModelLabel = '', opts = null) {
     const fnName = tc && tc.name ? String(tc.name).trim() : '';
     const o = opts && typeof opts === 'object' ? opts : {};
     const access = o.effHistoryAccess || getAiHistoryAccessLevel();
@@ -3224,7 +3469,7 @@
         handle: newHandle,
         title: targetChat.title || 'New Chat',
         folder: folderPathStr,
-        messageCount: targetChat.messages.length,
+        messageCount: typeof getChatTotalMessageCount === 'function' ? getChatTotalMessageCount(targetChat) : targetChat.messages.length,
         catalogVersion: catInfo.version,
         reply: `Added note to "${targetChat.title || 'New Chat'}" (${folderPathStr}).`
       };
@@ -3243,7 +3488,7 @@
     let builtMessages = [];
 
     if (args.copy_current_chat === true && sourceChat) {
-      builtMessages = cloneMessagesFromSourceChat(sourceChat, sourceExcludeMsgId, baseTs);
+      builtMessages = await cloneMessagesFromSourceChat(sourceChat, sourceExcludeMsgId, baseTs);
     }
 
     if (builtMessages.length === 0 && Array.isArray(args.messages) && args.messages.length > 0) {
@@ -3913,7 +4158,8 @@
     voiceSnapshot = null,
     resolvedAttMap = null,
     loreEval = null,
-    hasLoreTool = false
+    hasLoreTool = false,
+    fullMessages = null
   ) {
     const out = [];
     const isHandoffEntrance = Boolean(handoffOpts && typeof handoffOpts === 'object');
@@ -3980,11 +4226,11 @@
     }
 
     /* ---- ZONE 2: CHRONOLOGICAL STREAM (Cache Breakpoint #2 on last assistant reply) ---- */
-    const allMsgs = Array.isArray(chat.messages) ? chat.messages : [];
+    const allMsgs = Array.isArray(fullMessages) ? fullMessages : (Array.isArray(chat.messages) ? chat.messages : []);
     let startIdx = 0;
     let summaryApplied = false;
 
-    // Apply rolling summary only when passed for allowlisted models (Argon, Neon, Hydrogen, Carbon, Pro)
+    // Apply rolling summary when available
     if (activeSummary && typeof activeSummary.text === 'string' && activeSummary.text.trim() && activeSummary.uptoMsgId) {
       const uptoIdx = allMsgs.findIndex((m) => m && m.id === activeSummary.uptoMsgId);
       if (uptoIdx !== -1) {
@@ -4607,12 +4853,13 @@
 
     invalidateChatSummaryFromIndex(chat, idx + 1, idx);
 
-    if (idx === 0) {
+    const unloadedCnt = typeof getChatUnloadedCount === 'function' ? getChatUnloadedCount(chat) : 0;
+    if (idx === 0 && unloadedCnt === 0) {
       chat.title = newText.slice(0, 32) + (newText.length > 32 ? '…' : '');
     }
     chat.date = formatAbsoluteChatDate(now);
     chat.messages = chat.messages.slice(0, idx + 1);
-    if (chat.messages.length <= 2 && APP.lore && typeof APP.lore.resetChatLoreState === 'function') {
+    if ((unloadedCnt + chat.messages.length) <= 2 && APP.lore && typeof APP.lore.resetChatLoreState === 'function') {
       APP.lore.resetChatLoreState(chat.id);
     }
 
@@ -4646,7 +4893,8 @@
     invalidateChatSummaryFromIndex(chat, idx + 1, idx);
     chat.date = formatAbsoluteChatDate(now);
     chat.messages = chat.messages.slice(0, idx + 1);
-    if (chat.messages.length <= 2 && APP.lore && typeof APP.lore.resetChatLoreState === 'function') {
+    const unloadedCnt = typeof getChatUnloadedCount === 'function' ? getChatUnloadedCount(chat) : 0;
+    if ((unloadedCnt + chat.messages.length) <= 2 && APP.lore && typeof APP.lore.resetChatLoreState === 'function') {
       APP.lore.resetChatLoreState(chat.id);
     }
     persistChat(chat);
@@ -4661,7 +4909,7 @@
     const idx = chat.messages.findIndex((m) => m.id === msgId && m.role === 'assistant');
     if (idx === -1) return;
 
-    const hasUserBefore = chat.messages.slice(0, idx).some(
+    const hasUserBefore = (typeof getChatUnloadedCount === 'function' && getChatUnloadedCount(chat) > 0) || chat.messages.slice(0, idx).some(
       (m) => m && m.role === 'user' && ((m.text || '').trim() || (Array.isArray(m.attachments) && m.attachments.length > 0))
     );
     if (!hasUserBefore) {
@@ -4755,7 +5003,11 @@
       ensureStarterGreeting(chat);
     }
 
-    const wasEmptyChat = chat.messages.length === 0 || (chat.messages.length === 1 && chat.messages[0] && chat.messages[0].isGreeting);
+    if (typeof hasLoadedArchiveInRam === 'function' && hasLoadedArchiveInRam(chat) && typeof trimChatToTail === 'function') {
+      trimChatToTail(chat);
+    }
+    const unloadedOnSend = typeof getChatUnloadedCount === 'function' ? getChatUnloadedCount(chat) : 0;
+    const wasEmptyChat = unloadedOnSend === 0 && (chat.messages.length === 0 || (chat.messages.length === 1 && chat.messages[0] && chat.messages[0].isGreeting));
     const prevTitle = chat.title;
     const prevDate = chat.date;
     const now = new Date();
@@ -5076,8 +5328,27 @@
     const historyToolDefs = modelSupportsTools ? getHistoryToolsForAccess(effHistoryAccessForTurn) : [];
     const personaToolDefs = modelSupportsTools ? getPersonaToolsForAccess(effPersonaAccessForTurn) : [];
 
+    // Load archived messages ephemerally from IDB only when context needs messages older than the 25-msg RAM tail
+    let ephemeralContextMsgs = null;
+    const unloadedForTurn = typeof getChatUnloadedCount === 'function' ? getChatUnloadedCount(chat) : 0;
+    if (unloadedForTurn > 0 && typeof loadFullChatMessages === 'function') {
+      const summaryCoversArchive = Boolean(
+        endpoint && !endpoint.error &&
+        isRollingSummaryAllowedModel(curModel, capturedModelId) &&
+        chat.summary &&
+        typeof chat.summary.text === 'string' &&
+        chat.summary.text.trim() &&
+        typeof chat.summary.uptoMsgId === 'string' &&
+        chat.messages.some((m) => m && m.id === chat.summary.uptoMsgId)
+      );
+      if (!summaryCoversArchive) {
+        ephemeralContextMsgs = await loadFullChatMessages(chat);
+        if (state.generatingMsgId !== aiId) return;
+      }
+    }
+
     // Enforce client-side 5-min attachment TTL BEFORE summary & outgoing request assembly
-    const turnPlan = prepareAttachmentsForTurn(chat, aiId, Date.now());
+    const turnPlan = prepareAttachmentsForTurn(chat, aiId, Date.now(), ephemeralContextMsgs);
 
     // Lazily load persona lore tree and evaluate Circuit 1 (0ms) + Sticky Decay + 1-hop links + Shadow Prefetch once per turn
     let activeLoreTree = null;
@@ -5125,7 +5396,8 @@
         curModel,
         capturedModelId,
         aiMsg,
-        controller
+        controller,
+        ephemeralContextMsgs
       );
       if (state.generatingMsgId !== aiId) return;
     } catch (err) {
@@ -5152,7 +5424,8 @@
       activeVoiceSnapshot,
       resolvedAttMap,
       loreEval,
-      useLoreTool
+      useLoreTool,
+      ephemeralContextMsgs
     );
 
     const requestBody = {
@@ -5450,7 +5723,7 @@
 
     let anyWriteToolExecuted = false;
 
-    const finalizeResponseWithTools = (callsList) => {
+    const finalizeResponseWithTools = async (callsList) => {
       applyVoiceDirectiveIfPresent(rawAssistantText);
       const tagsActiveForTurn = Boolean(activeVoiceSnapshot ? activeVoiceSnapshot.tagPackActive : isVoiceTagPackActive(state.ttsId, state.voiceDraft));
       let rawClean = stripLeakedSpeakerPrefix(
@@ -5473,8 +5746,9 @@
 
       const batchResolved = preResolveBatchHandles(trailingWriteCalls);
       const toolReplies = [];
-      trailingWriteCalls.forEach((tc, idx) => {
-        const res = executeWorkspaceToolCall(tc, chat, aiId, capturedModelLabel, {
+      for (let idx = 0; idx < trailingWriteCalls.length; idx++) {
+        const tc = trailingWriteCalls[idx];
+        const res = await executeWorkspaceToolCall(tc, chat, aiId, capturedModelLabel, {
           effHistoryAccess: effHistoryAccessForTurn,
           preResolved: batchResolved.get(idx) || null
         });
@@ -5484,7 +5758,7 @@
         } else if (res && res.message) {
           toolReplies.push(res.message);
         }
-      });
+      }
 
       const merged = [cleanVisible, toolReplies.join('\n')].filter(Boolean).join('\n\n').trim();
       const mergedForTts = [rawClean, toolReplies.join('\n')].filter(Boolean).join('\n\n').trim();
@@ -5545,7 +5819,8 @@
               activeVoiceSnapshot,
               resolvedAttMap,
               loreEval,
-              useLoreTool
+              useLoreTool,
+              ephemeralContextMsgs
             );
             resp = await fetch(endpoint.url, {
               method: 'POST',
@@ -5617,7 +5892,8 @@
           }
         }
 
-        // Release temporary base64 attachment buffers from RAM right after response headers arrive when no tool round-trip is possible
+        // Release temporary base64 attachment & archived context buffers from RAM right after response headers arrive
+        ephemeralContextMsgs = null;
         if (!useAnyTools || toolRound >= MAX_TOOL_ROUNDS) {
           clearResolvedAttachments(resolvedAttMap, requestBody);
         }
@@ -5903,11 +6179,11 @@
                 });
               } else {
                 executedReadToolSigs.add(sig);
-                const readRes = executeHistoryReadToolCall(tc, batchResolved.get(ci) || null, effHistoryAccessForTurn);
+                const readRes = await executeHistoryReadToolCall(tc, batchResolved.get(ci) || null, effHistoryAccessForTurn);
                 resultStr = JSON.stringify(readRes || { ok: false, error: 'Read failed' });
               }
             } else if (isHistoryWriteToolName(callName)) {
-              const wsRes = executeWorkspaceToolCall(tc, chat, aiId, capturedModelLabel, {
+              const wsRes = await executeWorkspaceToolCall(tc, chat, aiId, capturedModelLabel, {
                 effHistoryAccess: effHistoryAccessForTurn,
                 preResolved: batchResolved.get(ci) || null
               });
@@ -6014,7 +6290,7 @@
             failCompletion(formatApiErrorForChat(streamError.code, streamError.message, usingFlex, capturedModelLabel));
           }
         } else {
-          const { text: finalText, rawTextForTts, usedToolCalls } = finalizeResponseWithTools(allRoundCalls);
+          const { text: finalText, rawTextForTts, usedToolCalls } = await finalizeResponseWithTools(allRoundCalls);
           const handoffInfo = detectPendingHandoff(rawAssistantText);
           aiMsg.liveThinking = null;
           aiMsg.streaming = false;
@@ -6129,6 +6405,7 @@
       if (activeGenerationTtsBridge === generationTtsBridge) {
         activeGenerationTtsBridge = null;
       }
+      ephemeralContextMsgs = null;
       clearResolvedAttachments(resolvedAttMap, requestBody);
       if (ttsStreamingStarted && !ttsStreamFinalized) {
         if (state.generatingMsgId !== aiId || restoredToComposer || aiMsg.isError || !aiMsg.plainText) {
