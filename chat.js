@@ -12,7 +12,8 @@
     getChatTotalMessageCount, getChatUnloadedCount, hasLoadedArchiveInRam, trimChatToTail,
     loadFullChatMessages, loadChatMessagesSlice, findChatIdsMatchingArchiveQuery,
     getActivePersona, getEffectiveAiHistoryAccess, getPersonaAiPersonaAccess,
-    getPersonaEndpointConfig, getPersonaLockedModelId, normalizeLockReasoning,
+    getPersonaEndpointConfig, getActiveSessionLlmEndpoint, getAvailableLlmEndpoints, resolveLlmEndpointByKey,
+    resolvePortableModelId, getPersonaLockedModelId, normalizeLockReasoning,
     getEffectiveUserProfile, normalizeTtsSpeechMode, getActiveSpeechMode,
     pruneUsageLog24h, recordUsageEntry, captureRateLimitHeaders,
     getTtsProfile, inferPresetTtsId, getTtsTagMode, isVoiceTagPackActive, normalizeTagPack, parseTagPack, formatTagPackForLlm,
@@ -278,6 +279,12 @@
       if (id.includes('search-preview') && id.includes('audio')) return false;
     }
 
+    // Google AI Studio non-chat models (aqa, bison, gecko, robotics, computer-use, etc.)
+    if (providerHint === 'gemini') {
+      const bare = id.replace(/^models\//i, '');
+      if (/^(?:aqa|text-bison|chat-bison|embedding-|gemini-embedding|imagen-|veo-|lyria-|learnlm)/.test(bare)) return false;
+    }
+
     const arch = raw.architecture || {};
     if (Array.isArray(arch.output_modalities) && arch.output_modalities.length > 0) {
       if (!arch.output_modalities.includes('text')) return false;
@@ -478,7 +485,7 @@
 
   function findModelInAllCaches(modelId) {
     if (!modelId) return null;
-    const ep = getPersonaEndpointConfig();
+    const ep = getActiveEndpointConfig();
     const activeList = getModelsForEndpoint(ep);
     const hitActive = activeList.find((m) => m && m.id === modelId);
     if (hitActive) return hitActive;
@@ -528,7 +535,7 @@
   }
 
   async function fetchModelEndpointsCapabilities(modelId, epOverride = null) {
-    const ep = epOverride || getPersonaEndpointConfig();
+    const ep = epOverride || getActiveEndpointConfig();
     if (!modelId || !ep || !ep.isOpenRouter) return;
     const cleanId = String(modelId).split(':')[0];
     const parts = cleanId.split('/');
@@ -657,6 +664,9 @@
         ? { id: raw }
         : (raw && typeof raw === 'object' ? Object.assign({}, raw, { id: raw.id || raw.name || '' }) : null);
       if (!normalizedRaw || !normalizedRaw.id) return;
+      if (providerHint === 'gemini' && /^models\//i.test(String(normalizedRaw.id).trim())) {
+        normalizedRaw.id = String(normalizedRaw.id).trim().replace(/^models\//i, '');
+      }
       if (!isTextLlmModel(normalizedRaw, providerHint)) return;
       const cleanId = String(normalizedRaw.id).trim();
       if (!cleanId || seen.has(cleanId)) return;
@@ -697,6 +707,9 @@
   }
 
   function getActiveEndpointConfig(personaOverride = null) {
+    if (typeof getActiveSessionLlmEndpoint === 'function') {
+      return getActiveSessionLlmEndpoint(personaOverride);
+    }
     return getPersonaEndpointConfig(personaOverride);
   }
 
@@ -772,16 +785,21 @@
     }
   }
 
-  function applySelectedModel(modelObj, shouldPersist = true) {
+  function applySelectedModel(modelObj, shouldPersist = true, endpointOverride = null) {
     const target = modelObj || getCurrentModelObj();
     if (!target) return;
+    if (endpointOverride && typeof endpointOverride === 'object' && endpointOverride.cacheKey) {
+      state.activeLlmEndpointKey = endpointOverride.cacheKey;
+    } else if (typeof endpointOverride === 'string' && endpointOverride.trim()) {
+      state.activeLlmEndpointKey = endpointOverride.trim();
+    }
     applyModelCapsOverride(target);
     state.modelId = target.id;
     state.modelLabel = target.label;
     coerceThinkingForModel(target);
     if (APP.ui) APP.ui.syncHeader();
     if (shouldPersist) persistSettings();
-    fetchModelEndpointsCapabilities(target.id);
+    fetchModelEndpointsCapabilities(target.id, (endpointOverride && typeof endpointOverride === 'object') ? endpointOverride : null);
   }
 
   function buildModelsListUrlAndHeaders(epCfg) {
@@ -910,9 +928,19 @@
             if (o.reapplyLockReasoning && activeEpNow.lockedReasoning && existing.id === activeEpNow.lockedModel) {
               state.thinking = activeEpNow.lockedReasoning;
             }
-            applySelectedModel(existing, false);
-          } else if (!activeEpNow.lockedModel) {
-            applySelectedModel(normalizedModels[0], false);
+            applySelectedModel(existing, false, activeEpNow);
+          } else {
+            const portable = desiredId && typeof resolvePortableModelId === 'function'
+              ? resolvePortableModelId(desiredId, normalizedModels)
+              : null;
+            if (portable && portable.matchedModel) {
+              if (o.reapplyLockReasoning && activeEpNow.lockedReasoning) {
+                state.thinking = activeEpNow.lockedReasoning;
+              }
+              applySelectedModel(portable.matchedModel, false, activeEpNow);
+            } else if (!activeEpNow.lockedModel) {
+              applySelectedModel(normalizedModels[0], false, activeEpNow);
+            }
           }
         }
       }
@@ -954,40 +982,67 @@
   }
 
   async function fetchGeminiModelsFromOpenRouter(showFeedback = false) {
-    const ep = getActiveEndpointConfig();
-    if (ep.cacheKey === 'app:openrouter') {
-      return await fetchModelsForEndpoint(ep, { showFeedback, force: true });
+    const activeEp = getActiveEndpointConfig();
+    const allEps = typeof getAvailableLlmEndpoints === 'function'
+      ? getAvailableLlmEndpoints()
+      : [activeEp];
+
+    // Warm up other configured endpoints in background (non-blocking)
+    allEps.forEach((otherEp) => {
+      if (!otherEp || !otherEp.cacheKey || otherEp.cacheKey === activeEp.cacheKey) return;
+      const canFetchOther = otherEp.isOpenRouter ||
+        (otherEp.mode === 'custom_api' && Boolean(otherEp.apiKey)) ||
+        (otherEp.mode === 'self_host' && Boolean(otherEp.baseUrl));
+      if (canFetchOther) {
+        fetchModelsForEndpoint(otherEp, { showFeedback: false, force: false }).catch(() => {});
+      }
+    });
+
+    if (activeEp.cacheKey === 'app:openrouter') {
+      return await fetchModelsForEndpoint(activeEp, { showFeedback, force: true });
     }
-    // Always keep global OpenRouter catalog warm as well
-    await fetchModelsForEndpoint({
-      mode: 'app',
-      protocol: 'openai',
-      provider: 'openrouter',
-      providerLabel: 'OpenRouter',
-      isOpenRouter: true,
-      baseUrl: OPENROUTER_API_BASE,
-      apiKey: String((state.apiKeys && state.apiKeys.openrouter) || '').trim(),
-      cacheKey: 'app:openrouter'
-    }, { showFeedback: false, force: true });
-    return await fetchModelsForEndpoint(ep, { showFeedback, force: true });
+    // Keep global OpenRouter catalog warm when OpenRouter key is configured
+    if ((state.apiKeys && state.apiKeys.openrouter || '').trim()) {
+      fetchModelsForEndpoint({
+        mode: 'app',
+        protocol: 'openai',
+        provider: 'openrouter',
+        providerLabel: 'OpenRouter',
+        isOpenRouter: true,
+        baseUrl: OPENROUTER_API_BASE,
+        apiKey: String((state.apiKeys && state.apiKeys.openrouter) || '').trim(),
+        cacheKey: 'app:openrouter'
+      }, { showFeedback: false, force: false }).catch(() => {});
+    }
+    return await fetchModelsForEndpoint(activeEp, { showFeedback, force: true });
   }
 
   function applyPersonaEndpoint(persona, opts = null) {
     const o = opts && typeof opts === 'object' ? opts : {};
-    const ep = getActiveEndpointConfig(persona);
+    const ep = getPersonaEndpointConfig(persona);
+    // Invariant 9: switching or saving persona always restores that persona's canonical endpoint
+    state.activeLlmEndpointKey = (ep && ep.cacheKey) || '';
     const list = getModelsForEndpoint(ep);
 
-    // 1. Model selection: lockedModel takes precedence; otherwise keep current if available in endpoint list, else pick first available
+    // 1. Model selection: lockedModel takes precedence (with cross-endpoint portable resolution); else keep current if matched, else first available
     if (ep.lockedModel) {
-      const found = list.find((m) => m && m.id === ep.lockedModel);
+      let found = list.find((m) => m && m.id === ep.lockedModel) || null;
+      if (!found && list.length > 0 && typeof resolvePortableModelId === 'function') {
+        const res = resolvePortableModelId(ep.lockedModel, list);
+        if (res && res.matchedModel) found = res.matchedModel;
+      }
       const targetModel = found || deriveModelMeta({ id: ep.lockedModel }, ep);
-      applySelectedModel(targetModel, false);
+      applySelectedModel(targetModel, false, ep);
     } else if (list.length > 0) {
-      const existing = list.find((m) => m && m.id === state.modelId);
+      let existing = list.find((m) => m && m.id === state.modelId) || null;
+      if (!existing && state.modelId && typeof resolvePortableModelId === 'function') {
+        const res = resolvePortableModelId(state.modelId, list);
+        if (res && res.matchedModel) existing = res.matchedModel;
+      }
       if (existing) {
-        applySelectedModel(existing, false);
+        applySelectedModel(existing, false, ep);
       } else {
-        applySelectedModel(list[0], false);
+        applySelectedModel(list[0], false, ep);
       }
     } else {
       if (APP.ui) APP.ui.syncHeader();
@@ -1239,11 +1294,11 @@
   }
 
   function buildChatApiEndpoint(personaOverride = null) {
-    const ep = getPersonaEndpointConfig(personaOverride);
+    const ep = getActiveEndpointConfig(personaOverride);
 
     if (ep.mode === 'self_host') {
       if (!ep.baseUrl) {
-        return { error: 'Self-Host Base URL is empty. Set it in Persona Settings → Model, API Key and Self-Host.' };
+        return { error: 'Self-Host Base URL is empty. Set it in Settings → AI Providers / API Keys or Persona Settings.' };
       }
       if (/^http:\/\//i.test(ep.baseUrl) && window.location && window.location.protocol === 'https:') {
         return { error: 'Self-Host URL uses http:// from an HTTPS page (blocked by Mixed Content). Use an https:// proxy/tunnel.' };
@@ -1256,7 +1311,7 @@
         isOpenRouter: false,
         protocol: 'openai',
         provider: 'self_host',
-        providerLabel: 'Self-Host',
+        providerLabel: ep.providerLabel || 'Self-Host',
         mode: 'self_host',
         baseUrl: cleanBase,
         cacheKey: ep.cacheKey
@@ -1264,11 +1319,11 @@
     }
 
     if (ep.mode === 'custom_api') {
-      if (!ep.apiKey) {
+      if (!ep.apiKey && ep.provider !== 'custom') {
         return {
           error: ep.usesGlobalKey && ep.isOpenRouter
             ? 'OpenRouter Key is not set. Enter a key in Settings or Persona Settings → Model, API Key and Self-Host.'
-            : `${ep.providerLabel} API Key is not set. Enter it in Persona Settings → Model, API Key and Self-Host.`
+            : `${ep.providerLabel} API Key is not set. Enter it in Settings → AI Providers / API Keys or Persona Settings.`
         };
       }
       const cleanBase = ep.baseUrl.replace(/\/+$/, '');
@@ -1288,7 +1343,7 @@
       const url = /\/chat\/completions$/i.test(cleanBase) ? cleanBase : `${cleanBase}/chat/completions`;
       return {
         url,
-        apiKey: ep.apiKey,
+        apiKey: ep.apiKey || '',
         isOpenRouter: Boolean(ep.isOpenRouter),
         protocol: 'openai',
         provider: ep.provider,
@@ -1299,29 +1354,9 @@
       };
     }
 
-    // Default App Settings mode
-    if (state.provider === 'direct') {
-      const base = (state.apiKeys.customUrl || '').trim().replace(/\/+$/, '');
-      if (!base) {
-        return { error: 'Custom Endpoint URL is not set. Open Settings → AI Providers / API Keys.' };
-      }
-      const url = /\/chat\/completions$/i.test(base) ? base : `${base}/chat/completions`;
-      return {
-        url,
-        apiKey: (state.apiKeys.openrouter || '').trim(),
-        isOpenRouter: false,
-        protocol: 'openai',
-        provider: 'direct',
-        providerLabel: 'Custom URL',
-        mode: 'app',
-        baseUrl: base,
-        cacheKey: ep.cacheKey
-      };
-    }
-
     const key = (state.apiKeys.openrouter || '').trim();
     if (!key) {
-      return { error: 'OpenRouter Key is not set. Open Settings → AI Providers / API Keys and enter your key.' };
+      return { error: 'No API Key is set. Enter an OpenRouter Key, add a provider in AI Providers / API Keys, or enable Self-Host.' };
     }
     return {
       url: `${OPENROUTER_API_BASE}/chat/completions`,
@@ -2192,7 +2227,9 @@
         description: 'List all personas with their exact names, active flag, and a short 1-line preview of instructions. In write_and_read mode also lists voice presets and TTS engines.',
         parameters: {
           type: 'object',
-          properties: {}
+          properties: {
+            include_preview: { type: 'boolean', description: 'Include short 1-line instruction previews (default true).' }
+          }
         }
       }
     },
@@ -2263,7 +2300,7 @@
             temperature: { type: 'number', description: 'TTS sampling temperature (clamped to active engine range).' },
             top_p: { type: 'number', description: 'TTS sampling Top-P (0.01 to 1.00).' },
             top_k: { type: 'integer', description: 'TTS sampling Top-K (1 to 100).' },
-            seed: { type: ['integer', 'null'], description: 'Deterministic TTS seed (0..2147483647), or null to clear.' },
+            seed: { type: 'integer', description: 'Deterministic TTS seed (0..2147483647), or -1 to reset to random.' },
             dynamic_tts_enabled: { type: 'boolean', description: 'Enable or disable Dynamic TTS Tagging.' },
             auto_tagging: { type: 'boolean', description: 'For non-prompted engines (Fish, Eleven v3+, Grok, Mistral): true = Auto tagging, false = use custom Tagging Instructions.' },
             tagging_instructions: { type: 'string', description: 'Custom Tagging Instructions text for non-prompted engines.' },
@@ -4016,7 +4053,7 @@
       }
 
       if (args.seed !== undefined) {
-        working.seed = normalizeTtsSeed(args.seed);
+        working.seed = (args.seed === null || Number(args.seed) < 0) ? null : normalizeTtsSeed(args.seed);
         changed.push(`seed=${working.seed === null ? 'random' : working.seed}`);
       }
 
@@ -4137,15 +4174,23 @@
     return { ok: false, error: `Unknown persona write tool: ${fnName}` };
   }
 
-  function isToolsRejectionError(status, detail) {
+  function isToolsRejectionError(status, detail, isSelfHost = false) {
     if (status !== 400 && status !== 422) return false;
     const lower = String(detail || '').toLowerCase();
-    return (
+    if (
       lower.includes('tool_choice') ||
       lower.includes('tool use') ||
       lower.includes('function calling') ||
-      (lower.includes('tools') && (lower.includes('not supported') || lower.includes('unsupported') || lower.includes('invalid') || lower.includes('unrecognized')))
-    );
+      lower.includes('function_declarations') ||
+      (lower.includes('tools') && (lower.includes('not supported') || lower.includes('unsupported') || lower.includes('invalid') || lower.includes('unrecognized') || lower.includes('unknown')))
+    ) {
+      return true;
+    }
+    // Many local OpenAI-compatible servers (KoboldCPP, llama-server without --jinja) return generic 400/422 when tools are passed
+    if (isSelfHost && !lower.includes('context') && !lower.includes('model') && !lower.includes('token')) {
+      return true;
+    }
+    return false;
   }
 
   function buildChatRequestMessages(
@@ -5428,8 +5473,11 @@
       ephemeralContextMsgs
     );
 
+    const apiModelId = (endpoint.provider === 'gemini' && /^models\//i.test(String(capturedModelId || '')))
+      ? String(capturedModelId).replace(/^models\//i, '')
+      : capturedModelId;
     const requestBody = {
-      model: capturedModelId,
+      model: apiModelId,
       messages: outgoingMessages,
       stream: true
     };
@@ -5552,8 +5600,16 @@
         } else if (capturedThinking !== 'none') {
           requestBody.reasoning = { effort: capturedThinking };
         }
-      } else if (endpoint.protocol !== 'anthropic' && capturedThinking !== 'none' && (endpoint.provider === 'openai' || endpoint.provider === 'gemini' || endpoint.provider === 'xai' || endpoint.provider === 'groq')) {
-        requestBody.reasoning_effort = capturedThinking;
+      } else if (endpoint.protocol !== 'anthropic' && endpoint.mode !== 'self_host' && capturedThinking !== 'none') {
+        if (endpoint.provider === 'gemini') {
+          // Google AI Studio OpenAI compatibility layer supports low / medium / high
+          const gemEffort = capturedThinking === 'xhigh'
+            ? 'high'
+            : (capturedThinking === 'minimal' ? 'low' : capturedThinking);
+          requestBody.reasoning_effort = gemEffort;
+        } else if (endpoint.provider === 'openai' || endpoint.provider === 'xai' || endpoint.provider === 'groq') {
+          requestBody.reasoning_effort = capturedThinking;
+        }
       }
     }
 
@@ -5835,9 +5891,38 @@
             }
           }
 
+          // Safe auto-fallback if a direct/custom endpoint rejects stream_options or reasoning_effort
+          if (!resp.ok && (resp.status === 400 || resp.status === 422) && endpoint.protocol !== 'anthropic') {
+            const lowDet = String(detail || '').toLowerCase();
+            let strippedCompatField = false;
+            if (requestBody.stream_options && (lowDet.includes('stream_options') || lowDet.includes('include_usage'))) {
+              delete requestBody.stream_options;
+              strippedCompatField = true;
+            }
+            if (requestBody.reasoning_effort && (lowDet.includes('reasoning_effort') || lowDet.includes('reasoning') || lowDet.includes('thinking'))) {
+              delete requestBody.reasoning_effort;
+              strippedCompatField = true;
+            }
+            if (strippedCompatField) {
+              resp = await fetch(endpoint.url, {
+                method: 'POST',
+                headers,
+                body: serializeRequestBodyForFetch(),
+                signal: controller.signal
+              });
+              captureRateLimitHeaders(resp.headers, capturedModelId);
+              if (!resp.ok) {
+                detail = await parseResponseErrorText(resp);
+                if (state.generatingMsgId !== aiId) return;
+              }
+            }
+          }
+
           // Safe auto-fallback if a specific model/endpoint rejects function tools
-          if (!resp.ok && requestBody.tools && isToolsRejectionError(resp.status, detail)) {
-            saveModelCapsOverride(capturedModelId, { supportsTools: false });
+          if (!resp.ok && requestBody.tools && isToolsRejectionError(resp.status, detail, endpoint.mode === 'self_host')) {
+            if (endpoint.mode !== 'self_host') {
+              saveModelCapsOverride(capturedModelId, { supportsTools: false });
+            }
             delete requestBody.tools;
             delete requestBody.tool_choice;
             resp = await fetch(endpoint.url, {

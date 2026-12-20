@@ -9,6 +9,7 @@
   const { OPENROUTER_API_BASE, STT_MODELS, ICONS } = cfg;
   const {
     recordUsageEntry, captureRateLimitHeaders,
+    getSttEndpointConfig,
     showToast, formatMMSS,
     setAudioSessionType, closeDecodeAudioContext,
     sanitizeTextForLlmHistory, parseResponseErrorText
@@ -2130,23 +2131,20 @@
   }
 
   function buildSttEndpoint() {
-    if (state.provider === 'direct') {
-      const base = (state.apiKeys.customUrl || '').trim().replace(/\/+$/, '');
-      if (!base) {
-        return { error: 'Custom Endpoint URL is not set. Open Settings → AI Providers / API Keys.' };
-      }
-      const url = /\/audio\/transcriptions$/i.test(base) ? base : `${base}/audio/transcriptions`;
-      return { url, apiKey: (state.apiKeys.openrouter || '').trim(), isOpenRouter: false };
+    if (typeof getSttEndpointConfig === 'function') {
+      return getSttEndpointConfig();
     }
-
     const key = (state.apiKeys.openrouter || '').trim();
     if (!key) {
-      return { error: 'OpenRouter Key is not set. Open Settings → AI Providers / API Keys.' };
+      return { error: 'OpenRouter Key is not set. Open Settings and enter your OpenRouter Key.' };
     }
     return {
+      mode: 'app',
       url: `${OPENROUTER_API_BASE}/audio/transcriptions`,
       apiKey: key,
-      isOpenRouter: true
+      model: state.sttId,
+      isOpenRouter: true,
+      providerLabel: 'OpenRouter'
     };
   }
 
@@ -2182,7 +2180,12 @@
 
       const fd = new FormData();
       fd.append('file', audioBlob, `voice${ext}`);
-      fd.append('model', sttId);
+      const isWhisperCppInference = /\/inference$/i.test(String(endpoint.url || ''));
+      if (isWhisperCppInference) {
+        fd.append('response_format', 'json');
+      } else if (sttId) {
+        fd.append('model', sttId);
+      }
 
       const headers = {};
       if (endpoint.apiKey) headers.Authorization = `Bearer ${endpoint.apiKey}`;
@@ -2510,8 +2513,10 @@
         return;
       }
 
-      const sttId = state.sttId;
-      const sttMeta = STT_MODELS.find((s) => s.id === sttId) || STT_MODELS[0];
+      const sttId = (endpoint && typeof endpoint.model === 'string' && endpoint.model.trim())
+        ? endpoint.model.trim()
+        : state.sttId;
+      const sttMeta = STT_MODELS.find((s) => s.id === sttId) || null;
       let uploadBlob = audioBlob;
       let uploadExt = getFileExtForAudioMime(mimeType);
 
@@ -2546,7 +2551,7 @@
       let transcript = '';
       if (ct.includes('application/json')) {
         const json = await resp.json();
-        transcript = String((json && (json.text || (json.data && json.data.text))) || '').trim();
+        transcript = String((json && (json.text || json.transcription || (json.data && json.data.text))) || '').trim();
       } else if (ct.startsWith('text/plain') || !ct) {
         const rawTxt = String(await resp.text()).trim();
         if (!/^<(?:!doctype|html|head|body)\b/i.test(rawTxt)) {
@@ -2562,16 +2567,16 @@
 
       transcript = filterSttHallucinations(sanitizeTextForLlmHistory(transcript));
 
-      const estCost = sttMeta && sttMeta.usdPerMin
+      const estCost = (endpoint.isOpenRouter && sttMeta && sttMeta.usdPerMin)
         ? (elapsedSec / 60) * sttMeta.usdPerMin
         : 0;
       recordUsageEntry({
         type: 'stt',
         modelId: sttId,
-        modelLabel: sttMeta ? sttMeta.name : sttId,
+        modelLabel: sttMeta ? sttMeta.name : (endpoint.providerLabel ? `${endpoint.providerLabel}: ${sttId}` : sttId),
         seconds: elapsedSec,
         cost: estCost,
-        isFree: false
+        isFree: !endpoint.isOpenRouter || !(sttMeta && sttMeta.usdPerMin)
       });
       bus.emit('usage:added');
 

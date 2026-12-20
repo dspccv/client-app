@@ -14,6 +14,9 @@
     idbGet, idbPut, persistSettings, clampAutoBackupIntervalMin, clampAutoBackupMaxFiles,
     normalizePinMode, getPinDigitLength, normalizePinHash, hashPinCode, isPinLockActive, syncPinLockCacheFlag,
     clampColorSchemeAxis, normalizeColorScheme, applyColorScheme, normalizeHexColor,
+    normalizeEndpointUrl, normalizeSelfHostUrl, detectCustomApiProvider, getProviderDisplayLabel,
+    normalizeCustomProviderEntries, normalizeGlobalSelfHost, normalizeCustomStt,
+    getGlobalLlmEndpoints, findGlobalKeyForProvider, getActivePersona,
     clampHandsFreePauseSec, normalizeHandsFreeButton, getHandsFreeButtonLabel,
     formatUsd3, formatCompactInt, formatTimestampLabel, showToast, escapeHtml, clearWindowSelection
   } = core;
@@ -533,15 +536,30 @@
   }
   const TRASH_ICON_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><polyline points="3 6 5 6 21 6"></polyline><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"></path><path d="M10 11v6"></path><path d="M14 11v6"></path><path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"></path></svg>';
 
-  let customProviderEntries = [{ id: 'cpk-0', value: '', visible: false }];
+  const REFRESH_ICON_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><polyline points="23 4 23 10 17 10"></polyline><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"></path></svg>';
+  const CHEV_ICON_SVG = '<svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><polyline points="6 9 12 15 18 9"></polyline></svg>';
+
+  let customProviderEntries = [{ id: 'cpk-0', apiKey: '', url: '', visible: false }];
   let customKeysLoaded = false;
   let customKeysLoading = false;
   let customKeysSaveTimer = null;
   let customKeySeq = 1;
 
+  function computeCustomEntryBadge(entry) {
+    const key = String((entry && entry.apiKey) || '').trim();
+    const url = normalizeEndpointUrl((entry && entry.url) || '');
+    if (!key && !url) return 'Auto';
+    const prov = detectCustomApiProvider(key, 'auto', url);
+    return getProviderDisplayLabel(prov, url);
+  }
+
   function syncLegacyElevenKeyFromCustomEntries() {
-    const matched = customProviderEntries.find((e) => e && /^sk_[A-Za-z0-9]{16,}$/.test(String(e.value || '').trim()));
-    const nextEleven = matched ? String(matched.value).trim() : '';
+    const match = typeof findGlobalKeyForProvider === 'function' ? findGlobalKeyForProvider('elevenlabs') : null;
+    const matchedEntry = customProviderEntries.find((e) => {
+      if (!e || !String(e.apiKey || '').trim()) return false;
+      return detectCustomApiProvider(e.apiKey, 'auto', e.url) === 'elevenlabs';
+    });
+    const nextEleven = matchedEntry ? String(matchedEntry.apiKey).trim() : (match ? match.apiKey : '');
     if (nextEleven !== (state.apiKeys.elevenlabs || '')) {
       state.apiKeys.elevenlabs = nextEleven;
       if (elevenKeyInput) elevenKeyInput.value = nextEleven;
@@ -552,48 +570,115 @@
     }
   }
 
-  function persistCustomProviderKeys(immediate = false) {
-    const cleanValues = customProviderEntries.map((e) => String((e && e.value) || '').trim());
-    state.customProviderKeys = cleanValues;
+  function fetchModelsForCustomKeyEntry(entry, showFeedback = false) {
+    if (!entry) return;
+    const key = String(entry.apiKey || '').trim();
+    const url = normalizeEndpointUrl(entry.url || '');
+    if (!key && !url) {
+      if (showFeedback) showToast('Enter an API key or Endpoint URL first');
+      return;
+    }
+    const prov = detectCustomApiProvider(key, 'auto', url);
+    if (prov === 'elevenlabs') {
+      syncLegacyElevenKeyFromCustomEntries();
+      if (APP.tts && typeof APP.tts.fetchElevenVoices === 'function') {
+        APP.tts.fetchElevenVoices();
+        if (showFeedback) showToast('Refreshing ElevenLabs voices…');
+      }
+      return;
+    }
+    if (prov === 'fish') {
+      if (showFeedback) showToast('Fish Audio key saved (use in Persona Voice)');
+      return;
+    }
+    const globals = typeof getGlobalLlmEndpoints === 'function' ? getGlobalLlmEndpoints() : [];
+    const targetEp = globals.find((ep) => ep && ep.apiKey === key && (!url || ep.explicitUrl === url || ep.baseUrl === url));
+    if (targetEp && APP.chat && typeof APP.chat.fetchModelsForEndpoint === 'function') {
+      APP.chat.fetchModelsForEndpoint(targetEp, { showFeedback, force: true });
+    } else if (APP.chat && typeof APP.chat.fetchModels === 'function') {
+      APP.chat.fetchModels(showFeedback);
+    }
+  }
+
+  function persistCustomProviderKeys(immediate = false, triggerFetchEntry = null) {
+    const normalized = normalizeCustomProviderEntries(
+      customProviderEntries.map((e) => ({
+        id: e.id,
+        apiKey: String((e && e.apiKey) || '').trim(),
+        url: normalizeEndpointUrl((e && e.url) || '')
+      }))
+    );
+    state.customProviderKeys = normalized;
+
     const saveNow = () => {
       if (typeof idbPut === 'function') {
-        idbPut('kv', { key: CUSTOM_KEYS_KV_ID, value: cleanValues });
+        idbPut('kv', { key: CUSTOM_KEYS_KV_ID, value: normalized });
+      }
+      persistSettings(immediate);
+      syncLegacyElevenKeyFromCustomEntries();
+      if (triggerFetchEntry) {
+        fetchModelsForCustomKeyEntry(triggerFetchEntry, false);
       }
     };
+
     if (immediate) {
       clearTimeout(customKeysSaveTimer);
       customKeysSaveTimer = null;
       saveNow();
-      syncLegacyElevenKeyFromCustomEntries();
       return;
     }
     clearTimeout(customKeysSaveTimer);
     customKeysSaveTimer = setTimeout(() => {
       customKeysSaveTimer = null;
       saveNow();
-      syncLegacyElevenKeyFromCustomEntries();
-    }, 220);
+    }, 260);
+  }
+
+  function syncCustomProviderEntriesFromState() {
+    const src = normalizeCustomProviderEntries(state.customProviderKeys);
+    const prevVis = new Map(customProviderEntries.map((e) => [e.id, Boolean(e.visible)]));
+    customProviderEntries = src.map((e) => ({
+      id: e.id || `cpk-${customKeySeq++}`,
+      apiKey: e.apiKey || '',
+      url: e.url || '',
+      visible: prevVis.get(e.id) || false
+    }));
+    const activeEl = document.activeElement;
+    if (!customProviderKeysList || !activeEl || !customProviderKeysList.contains(activeEl)) {
+      renderCustomProviderKeys();
+    }
   }
 
   function renderCustomProviderKeys(focusIdx = -1) {
     if (!customProviderKeysList) return;
     if (!Array.isArray(customProviderEntries) || customProviderEntries.length === 0) {
-      customProviderEntries = [{ id: `cpk-${customKeySeq++}`, value: '', visible: false }];
+      customProviderEntries = [{ id: `cpk-${customKeySeq++}`, apiKey: '', url: '', visible: false }];
     }
 
     const frag = document.createDocumentFragment();
     let inputToFocus = null;
 
     customProviderEntries.forEach((entry, idx) => {
-      const inputId = `customProviderKeyInput_${entry.id}`;
+      const keyInputId = `customProviderKeyInput_${entry.id}`;
+      const urlInputId = `customProviderUrlInput_${entry.id}`;
       const item = document.createElement('div');
       item.className = 'field-group drawer-custom-key-item';
       item.dataset.customKeyIdx = String(idx);
 
+      const head = document.createElement('div');
+      head.className = 'drawer-custom-key-head';
+
       const label = document.createElement('label');
       label.className = 'field-label';
-      label.setAttribute('for', inputId);
-      label.textContent = 'Custom AI Provider';
+      label.setAttribute('for', keyInputId);
+      label.textContent = customProviderEntries.length > 1 ? `AI Provider #${idx + 1}` : 'Custom AI Provider';
+
+      const badge = document.createElement('span');
+      badge.className = 'drawer-custom-key-badge';
+      badge.textContent = computeCustomEntryBadge(entry);
+
+      head.appendChild(label);
+      head.appendChild(badge);
 
       const row = document.createElement('div');
       row.className = 'drawer-custom-key-row';
@@ -603,24 +688,31 @@
 
       const inp = document.createElement('input');
       inp.type = entry.visible ? 'text' : 'password';
-      inp.id = inputId;
+      inp.id = keyInputId;
       inp.className = 'drawer-custom-key-input';
       inp.placeholder = 'API key...';
       inp.autocomplete = 'off';
       inp.spellcheck = false;
-      inp.value = entry.value || '';
+      inp.value = entry.apiKey || '';
+
+      const updateBadge = () => {
+        badge.textContent = computeCustomEntryBadge(entry);
+      };
 
       inp.addEventListener('input', () => {
-        entry.value = (inp.value || '').trim();
+        entry.apiKey = (inp.value || '').trim();
+        updateBadge();
         persistCustomProviderKeys(false);
       });
       inp.addEventListener('change', () => {
-        entry.value = (inp.value || '').trim();
-        persistCustomProviderKeys(true);
+        entry.apiKey = (inp.value || '').trim();
+        updateBadge();
+        persistCustomProviderKeys(true, entry);
       });
       inp.addEventListener('blur', () => {
-        entry.value = (inp.value || '').trim();
-        persistCustomProviderKeys(true);
+        entry.apiKey = (inp.value || '').trim();
+        updateBadge();
+        persistCustomProviderKeys(true, entry.apiKey ? entry : null);
       });
 
       const pasteBtn = document.createElement('button');
@@ -633,9 +725,10 @@
         if (state.micState !== 'idle') return;
         const pasted = await readClipboardKeyText();
         if (!pasted) return;
-        entry.value = pasted;
+        entry.apiKey = pasted;
         inp.value = pasted;
-        persistCustomProviderKeys(true);
+        updateBadge();
+        persistCustomProviderKeys(true, entry);
         showToast('API key pasted');
       });
 
@@ -666,16 +759,93 @@
           persistCustomProviderKeys(true);
           renderCustomProviderKeys();
         } else {
-          entry.value = '';
+          entry.apiKey = '';
+          entry.url = '';
           inp.value = '';
+          urlInp.value = '';
+          updateBadge();
           persistCustomProviderKeys(true);
         }
       });
 
       row.appendChild(wrap);
       row.appendChild(delBtn);
-      item.appendChild(label);
+
+      // Editable Endpoint URL combobox row (Auto + presets popover + refresh models)
+      const urlRow = document.createElement('div');
+      urlRow.className = 'drawer-custom-url-row';
+
+      const urlWrap = document.createElement('div');
+      urlWrap.className = 'input-wrap';
+
+      const urlInp = document.createElement('input');
+      urlInp.type = 'url';
+      urlInp.id = urlInputId;
+      urlInp.className = 'url-combo-input';
+      urlInp.placeholder = 'Auto (detect by key)';
+      urlInp.autocomplete = 'off';
+      urlInp.spellcheck = false;
+      urlInp.value = entry.url || '';
+
+      urlInp.addEventListener('input', () => {
+        entry.url = normalizeEndpointUrl(urlInp.value || '');
+        updateBadge();
+        persistCustomProviderKeys(false);
+      });
+      urlInp.addEventListener('change', () => {
+        const clean = normalizeEndpointUrl(urlInp.value || '');
+        entry.url = clean;
+        if (urlInp.value !== clean) urlInp.value = clean;
+        updateBadge();
+        persistCustomProviderKeys(true, entry.apiKey ? entry : null);
+      });
+      urlInp.addEventListener('blur', () => {
+        const clean = normalizeEndpointUrl(urlInp.value || '');
+        entry.url = clean;
+        if (urlInp.value !== clean) urlInp.value = clean;
+        updateBadge();
+        persistCustomProviderKeys(true);
+      });
+
+      const urlPresetBtn = document.createElement('button');
+      urlPresetBtn.type = 'button';
+      urlPresetBtn.className = 'url-combo-btn';
+      urlPresetBtn.dataset.urlTarget = urlInputId;
+      urlPresetBtn.dataset.urlKind = 'all';
+      urlPresetBtn.setAttribute('aria-label', 'Choose provider URL');
+      urlPresetBtn.innerHTML = CHEV_ICON_SVG;
+      urlPresetBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        if (state.micState !== 'idle') return;
+        if (APP.ui && typeof APP.ui.openPopover === 'function') {
+          APP.ui.openPopover('urlPreset', urlPresetBtn);
+        }
+      });
+
+      urlWrap.appendChild(urlInp);
+      urlWrap.appendChild(urlPresetBtn);
+
+      const refreshBtn = document.createElement('button');
+      refreshBtn.type = 'button';
+      refreshBtn.className = 'drawer-key-refresh-btn';
+      refreshBtn.setAttribute('aria-label', 'Fetch models for this key');
+      refreshBtn.title = 'Fetch models';
+      refreshBtn.innerHTML = REFRESH_ICON_SVG;
+      refreshBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        if (state.micState !== 'idle') return;
+        entry.apiKey = (inp.value || '').trim();
+        entry.url = normalizeEndpointUrl(urlInp.value || '');
+        persistCustomProviderKeys(true);
+        fetchModelsForCustomKeyEntry(entry, true);
+      });
+
+      urlRow.appendChild(urlWrap);
+      urlRow.appendChild(refreshBtn);
+
+      item.appendChild(head);
       item.appendChild(row);
+      item.appendChild(urlRow);
       frag.appendChild(item);
 
       if (idx === focusIdx) {
@@ -694,24 +864,41 @@
   }
 
   async function loadCustomProviderKeys() {
-    if (customKeysLoaded || customKeysLoading) return;
+    if (customKeysLoaded) {
+      syncCustomProviderEntriesFromState();
+      return;
+    }
+    if (customKeysLoading) return;
     customKeysLoading = true;
     try {
-      const rec = typeof idbGet === 'function' ? await idbGet('kv', CUSTOM_KEYS_KV_ID) : null;
-      const savedList = rec && Array.isArray(rec.value) ? rec.value : null;
-      if (savedList && savedList.length > 0) {
-        customProviderEntries = savedList.map((val) => ({
-          id: `cpk-${customKeySeq++}`,
-          value: typeof val === 'string' ? val : '',
+      const fromState = normalizeCustomProviderEntries(state.customProviderKeys);
+      const hasStateData = fromState.some((e) => e && (e.apiKey || e.url));
+      if (hasStateData) {
+        customProviderEntries = fromState.map((e) => ({
+          id: e.id || `cpk-${customKeySeq++}`,
+          apiKey: e.apiKey || '',
+          url: e.url || '',
           visible: false
         }));
       } else {
-        const legacyEleven = String((state.apiKeys && state.apiKeys.elevenlabs) || '').trim();
-        if (legacyEleven && customProviderEntries.length === 1 && !customProviderEntries[0].value) {
-          customProviderEntries[0].value = legacyEleven;
+        const rec = typeof idbGet === 'function' ? await idbGet('kv', CUSTOM_KEYS_KV_ID) : null;
+        const savedList = rec && Array.isArray(rec.value) ? rec.value : null;
+        if (savedList && savedList.length > 0) {
+          const migrated = normalizeCustomProviderEntries(savedList);
+          customProviderEntries = migrated.map((e) => ({
+            id: e.id || `cpk-${customKeySeq++}`,
+            apiKey: e.apiKey || '',
+            url: e.url || '',
+            visible: false
+          }));
+        } else {
+          const legacyEleven = String((state.apiKeys && state.apiKeys.elevenlabs) || '').trim();
+          if (legacyEleven && customProviderEntries.length === 1 && !customProviderEntries[0].apiKey) {
+            customProviderEntries[0].apiKey = legacyEleven;
+          }
         }
       }
-      state.customProviderKeys = customProviderEntries.map((e) => e.value);
+      state.customProviderKeys = normalizeCustomProviderEntries(customProviderEntries);
       customKeysLoaded = true;
       renderCustomProviderKeys();
     } catch (_) {
@@ -726,7 +913,8 @@
       if (state.micState !== 'idle') return;
       customProviderEntries.push({
         id: `cpk-${customKeySeq++}`,
-        value: '',
+        apiKey: '',
+        url: '',
         visible: false
       });
       persistCustomProviderKeys(true);
@@ -736,6 +924,119 @@
 
   renderCustomProviderKeys();
   loadCustomProviderKeys();
+
+  /* =========================================================================
+     GLOBAL SELF-HOST (SETTINGS -> AI PROVIDERS / API KEYS)
+     ========================================================================= */
+  const drawerSelfHostToggle = document.getElementById('drawerSelfHostToggle');
+  const drawerSelfHostVal = document.getElementById('drawerSelfHostVal');
+  const drawerSelfHostUrlRow = document.getElementById('drawerSelfHostUrlRow');
+  const drawerSelfHostUrlInput = document.getElementById('drawerSelfHostUrlInput');
+  const drawerSelfHostRefreshBtn = document.getElementById('drawerSelfHostRefreshBtn');
+  const drawerSelfHostKeyRow = document.getElementById('drawerSelfHostKeyRow');
+  const drawerSelfHostKeyInput = document.getElementById('drawerSelfHostKeyInput');
+  const drawerSelfHostManualModelRow = document.getElementById('drawerSelfHostManualModelRow');
+  const drawerSelfHostManualModelInput = document.getElementById('drawerSelfHostManualModelInput');
+
+  function syncGlobalSelfHostUI() {
+    const gsh = normalizeGlobalSelfHost(state.globalSelfHost);
+    state.globalSelfHost = gsh;
+    const isMicLocked = state.micState !== 'idle';
+    const on = Boolean(gsh.enabled);
+
+    if (drawerSelfHostToggle) {
+      drawerSelfHostToggle.setAttribute('aria-checked', String(on));
+      const pill = drawerSelfHostToggle.querySelector('.audio-toggle-btn');
+      if (pill) pill.classList.toggle('is-on', on);
+      drawerSelfHostToggle.disabled = isMicLocked;
+    }
+    if (drawerSelfHostVal) drawerSelfHostVal.textContent = on ? 'On' : 'Off';
+
+    const subDis = !on || isMicLocked;
+    [drawerSelfHostUrlRow, drawerSelfHostKeyRow, drawerSelfHostManualModelRow].forEach((r) => {
+      if (r) r.classList.toggle('is-disabled', subDis);
+    });
+    [drawerSelfHostUrlInput, drawerSelfHostRefreshBtn, drawerSelfHostKeyInput, drawerSelfHostManualModelInput].forEach((el) => {
+      if (!el) return;
+      el.disabled = subDis;
+      if (subDis) el.setAttribute('aria-disabled', 'true');
+      else el.removeAttribute('aria-disabled');
+    });
+
+    if (drawerSelfHostUrlInput && drawerSelfHostUrlInput !== document.activeElement) {
+      drawerSelfHostUrlInput.value = gsh.url || '';
+    }
+    if (drawerSelfHostKeyInput && drawerSelfHostKeyInput !== document.activeElement) {
+      drawerSelfHostKeyInput.value = gsh.apiKey || '';
+    }
+    if (drawerSelfHostManualModelInput && drawerSelfHostManualModelInput !== document.activeElement) {
+      drawerSelfHostManualModelInput.value = gsh.manualModel || '';
+    }
+  }
+
+  function applyGlobalSelfHostUpdate(opts = null) {
+    const o = opts && typeof opts === 'object' ? opts : {};
+    syncGlobalSelfHostUI();
+    persistSettings(Boolean(o.immediate));
+    const activePer = typeof getActivePersona === 'function' ? getActivePersona() : null;
+    if (APP.chat && typeof APP.chat.applyPersonaEndpoint === 'function' && !(activePer && activePer.customModelEnabled)) {
+      APP.chat.applyPersonaEndpoint(activePer, { persist: false, skipFetch: !o.fetch });
+    }
+    if (o.fetch && state.globalSelfHost && state.globalSelfHost.enabled && state.globalSelfHost.url) {
+      const globals = typeof getGlobalLlmEndpoints === 'function' ? getGlobalLlmEndpoints() : [];
+      const shEp = globals.find((ep) => ep && ep.scope === 'global_self_host');
+      if (shEp && APP.chat && typeof APP.chat.fetchModelsForEndpoint === 'function') {
+        APP.chat.fetchModelsForEndpoint(shEp, { showFeedback: Boolean(o.showFeedback), force: Boolean(o.force) });
+      }
+    }
+  }
+
+  if (drawerSelfHostToggle) {
+    drawerSelfHostToggle.addEventListener('click', () => {
+      if (state.micState !== 'idle') return;
+      const gsh = normalizeGlobalSelfHost(state.globalSelfHost);
+      gsh.enabled = !gsh.enabled;
+      state.globalSelfHost = gsh;
+      applyGlobalSelfHostUpdate({ immediate: true, fetch: gsh.enabled && Boolean(gsh.url), force: false });
+    });
+  }
+  if (drawerSelfHostUrlInput) {
+    drawerSelfHostUrlInput.addEventListener('input', () => {
+      state.globalSelfHost = normalizeGlobalSelfHost(Object.assign({}, state.globalSelfHost, { url: drawerSelfHostUrlInput.value }));
+      persistSettings(false);
+    });
+    drawerSelfHostUrlInput.addEventListener('blur', () => {
+      const clean = normalizeSelfHostUrl(drawerSelfHostUrlInput.value);
+      state.globalSelfHost = normalizeGlobalSelfHost(Object.assign({}, state.globalSelfHost, { url: clean }));
+      if (drawerSelfHostUrlInput.value !== clean) drawerSelfHostUrlInput.value = clean;
+      applyGlobalSelfHostUpdate({ immediate: true, fetch: Boolean(clean), force: false });
+    });
+  }
+  if (drawerSelfHostKeyInput) {
+    drawerSelfHostKeyInput.addEventListener('input', () => {
+      state.globalSelfHost = normalizeGlobalSelfHost(Object.assign({}, state.globalSelfHost, { apiKey: drawerSelfHostKeyInput.value }));
+      persistSettings(false);
+    });
+    drawerSelfHostKeyInput.addEventListener('blur', () => {
+      applyGlobalSelfHostUpdate({ immediate: true, fetch: Boolean(state.globalSelfHost.url), force: false });
+    });
+  }
+  if (drawerSelfHostManualModelInput) {
+    drawerSelfHostManualModelInput.addEventListener('input', () => {
+      state.globalSelfHost = normalizeGlobalSelfHost(Object.assign({}, state.globalSelfHost, { manualModel: drawerSelfHostManualModelInput.value }));
+      persistSettings(false);
+    });
+    drawerSelfHostManualModelInput.addEventListener('blur', () => {
+      applyGlobalSelfHostUpdate({ immediate: true, fetch: false });
+    });
+  }
+  if (drawerSelfHostRefreshBtn) {
+    drawerSelfHostRefreshBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      if (state.micState !== 'idle' || drawerSelfHostRefreshBtn.disabled) return;
+      applyGlobalSelfHostUpdate({ immediate: true, fetch: true, showFeedback: true, force: true });
+    });
+  }
 
   /* =========================================================================
      BALANCE & STATS ACCORDION
@@ -1330,6 +1631,29 @@
   let hfDetectKeyHandler = null;
   let hfDetectTimeout = null;
 
+  const micSttModelRow = document.getElementById('micSttModelRow');
+  const micSttBtn = document.getElementById('micSttBtn');
+  const micCustomSttToggle = document.getElementById('micCustomSttToggle');
+  const micCustomSttVal = document.getElementById('micCustomSttVal');
+  const micCustomSttWrap = document.getElementById('micCustomSttWrap');
+  const micCustomSttApiToggle = document.getElementById('micCustomSttApiToggle');
+  const micCustomSttApiVal = document.getElementById('micCustomSttApiVal');
+  const micCustomSttUrlRow = document.getElementById('micCustomSttUrlRow');
+  const micCustomSttUrlInput = document.getElementById('micCustomSttUrlInput');
+  const micCustomSttUrlPresetBtn = document.getElementById('micCustomSttUrlPresetBtn');
+  const micCustomSttKeyRow = document.getElementById('micCustomSttKeyRow');
+  const micCustomSttKeyInput = document.getElementById('micCustomSttKeyInput');
+  const micCustomSttModelRow = document.getElementById('micCustomSttModelRow');
+  const micCustomSttModelInput = document.getElementById('micCustomSttModelInput');
+  const micSelfHostSttToggle = document.getElementById('micSelfHostSttToggle');
+  const micSelfHostSttVal = document.getElementById('micSelfHostSttVal');
+  const micSelfHostSttUrlRow = document.getElementById('micSelfHostSttUrlRow');
+  const micSelfHostSttUrlInput = document.getElementById('micSelfHostSttUrlInput');
+  const micSelfHostSttKeyRow = document.getElementById('micSelfHostSttKeyRow');
+  const micSelfHostSttKeyInput = document.getElementById('micSelfHostSttKeyInput');
+  const micSelfHostSttModelRow = document.getElementById('micSelfHostSttModelRow');
+  const micSelfHostSttModelInput = document.getElementById('micSelfHostSttModelInput');
+
   function syncMicSttUI() {
     const models = Array.isArray(STT_MODELS) ? STT_MODELS : [];
     const sttObj = models.find((s) => s && s.id === state.sttId) || models[0];
@@ -1350,7 +1674,126 @@
     if (micHandsFreeBtnLabel) {
       micHandsFreeBtnLabel.textContent = getHandsFreeButtonLabel(btnNorm);
     }
+
+    const cs = normalizeCustomStt(state.customStt);
+    state.customStt = cs;
+    const isMicLocked = state.micState !== 'idle';
+    const customOn = Boolean(cs.enabled);
+    const apiOn = customOn && cs.mode !== 'self_host';
+    const shOn = customOn && cs.mode === 'self_host';
+
+    if (micSttModelRow) micSttModelRow.classList.toggle('is-disabled', customOn);
+    if (micSttBtn) {
+      const disDefault = customOn || isMicLocked;
+      micSttBtn.disabled = disDefault;
+      if (disDefault) micSttBtn.setAttribute('aria-disabled', 'true');
+      else micSttBtn.removeAttribute('aria-disabled');
+    }
+
+    const setSw = (btn, valEl, on, dis) => {
+      if (btn) {
+        btn.setAttribute('aria-checked', String(Boolean(on)));
+        const pill = btn.querySelector('.audio-toggle-btn');
+        if (pill) pill.classList.toggle('is-on', Boolean(on));
+        btn.disabled = Boolean(dis);
+        if (dis) btn.setAttribute('aria-disabled', 'true');
+        else btn.removeAttribute('aria-disabled');
+      }
+      if (valEl) valEl.textContent = on ? 'On' : 'Off';
+    };
+
+    setSw(micCustomSttToggle, micCustomSttVal, customOn, isMicLocked);
+    if (micCustomSttWrap) micCustomSttWrap.classList.toggle('is-disabled', !customOn || isMicLocked);
+    setSw(micCustomSttApiToggle, micCustomSttApiVal, cs.mode !== 'self_host', !customOn || isMicLocked);
+    setSw(micSelfHostSttToggle, micSelfHostSttVal, cs.mode === 'self_host', !customOn || isMicLocked);
+
+    const apiSubDis = !apiOn || isMicLocked;
+    [micCustomSttUrlRow, micCustomSttKeyRow, micCustomSttModelRow].forEach((r) => {
+      if (r) r.classList.toggle('is-disabled', apiSubDis);
+    });
+    [micCustomSttUrlInput, micCustomSttUrlPresetBtn, micCustomSttKeyInput, micCustomSttModelInput].forEach((el) => {
+      if (!el) return;
+      el.disabled = apiSubDis;
+      if (apiSubDis) el.setAttribute('aria-disabled', 'true');
+      else el.removeAttribute('aria-disabled');
+    });
+
+    const shSubDis = !shOn || isMicLocked;
+    [micSelfHostSttUrlRow, micSelfHostSttKeyRow, micSelfHostSttModelRow].forEach((r) => {
+      if (r) r.classList.toggle('is-disabled', shSubDis);
+    });
+    [micSelfHostSttUrlInput, micSelfHostSttKeyInput, micSelfHostSttModelInput].forEach((el) => {
+      if (!el) return;
+      el.disabled = shSubDis;
+      if (shSubDis) el.setAttribute('aria-disabled', 'true');
+      else el.removeAttribute('aria-disabled');
+    });
+
+    if (micCustomSttUrlInput && micCustomSttUrlInput !== document.activeElement) micCustomSttUrlInput.value = cs.apiUrl || '';
+    if (micCustomSttKeyInput && micCustomSttKeyInput !== document.activeElement) micCustomSttKeyInput.value = cs.apiKey || '';
+    if (micCustomSttModelInput && micCustomSttModelInput !== document.activeElement) micCustomSttModelInput.value = cs.apiModel || '';
+    if (micSelfHostSttUrlInput && micSelfHostSttUrlInput !== document.activeElement) micSelfHostSttUrlInput.value = cs.selfHostUrl || '';
+    if (micSelfHostSttKeyInput && micSelfHostSttKeyInput !== document.activeElement) micSelfHostSttKeyInput.value = cs.selfHostApiKey || '';
+    if (micSelfHostSttModelInput && micSelfHostSttModelInput !== document.activeElement) micSelfHostSttModelInput.value = cs.selfHostModel || '';
   }
+
+  if (micCustomSttToggle) {
+    micCustomSttToggle.addEventListener('click', () => {
+      if (state.micState !== 'idle') return;
+      const cs = normalizeCustomStt(state.customStt);
+      cs.enabled = !cs.enabled;
+      state.customStt = cs;
+      syncMicSttUI();
+      persistSettings(true);
+    });
+  }
+  if (micCustomSttApiToggle) {
+    micCustomSttApiToggle.addEventListener('click', () => {
+      if (state.micState !== 'idle' || !state.customStt || !state.customStt.enabled) return;
+      state.customStt = normalizeCustomStt(Object.assign({}, state.customStt, { mode: 'api' }));
+      syncMicSttUI();
+      persistSettings(true);
+    });
+  }
+  if (micSelfHostSttToggle) {
+    micSelfHostSttToggle.addEventListener('click', () => {
+      if (state.micState !== 'idle' || !state.customStt || !state.customStt.enabled) return;
+      state.customStt = normalizeCustomStt(Object.assign({}, state.customStt, { mode: 'self_host' }));
+      syncMicSttUI();
+      persistSettings(true);
+    });
+  }
+  const bindSttInput = (el, key, normFn) => {
+    if (!el) return;
+    el.addEventListener('input', () => {
+      const next = Object.assign({}, state.customStt);
+      next[key] = normFn ? normFn(el.value) : el.value;
+      state.customStt = normalizeCustomStt(next);
+      persistSettings(false);
+    });
+    el.addEventListener('change', () => {
+      const next = Object.assign({}, state.customStt);
+      const val = normFn ? normFn(el.value) : String(el.value || '').trim();
+      next[key] = val;
+      state.customStt = normalizeCustomStt(next);
+      if (el.value !== val) el.value = val;
+      persistSettings(true);
+    });
+    el.addEventListener('blur', () => {
+      const next = Object.assign({}, state.customStt);
+      const val = normFn ? normFn(el.value) : String(el.value || '').trim();
+      next[key] = val;
+      state.customStt = normalizeCustomStt(next);
+      if (el.value !== val) el.value = val;
+      persistSettings(true);
+    });
+  };
+  bindSttInput(micCustomSttUrlInput, 'apiUrl', (v) => normalizeEndpointUrl(v));
+  bindSttInput(micCustomSttKeyInput, 'apiKey', null);
+  bindSttInput(micCustomSttModelInput, 'apiModel', null);
+  bindSttInput(micSelfHostSttUrlInput, 'selfHostUrl', (v) => normalizeSelfHostUrl(v));
+  bindSttInput(micSelfHostSttKeyInput, 'selfHostApiKey', null);
+  bindSttInput(micSelfHostSttModelInput, 'selfHostModel', null);
 
   function ensureHandsFreeDetectModal() {
     if (hfDetectBackdropEl && hfDetectModalEl) return;
@@ -1721,6 +2164,7 @@
       elevenKeyInput.value = state.apiKeys.elevenlabs || '';
     }
     loadCustomProviderKeys();
+    syncGlobalSelfHostUI();
     syncMicSttUI();
     syncPrivacyUI();
     syncMediaHeaderUI();

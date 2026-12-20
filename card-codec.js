@@ -569,9 +569,18 @@
       ? core.inferPresetTtsId(norm, norm.ttsId || '')
       : cleanString(norm.ttsId || '');
 
+    let effVoice = cleanString(norm.voice || 'Puck');
+    if (norm.customModelEnabled) {
+      if (norm.selfHostEnabled && cleanString(norm.selfHostVoice).trim()) {
+        effVoice = cleanString(norm.selfHostVoice).trim();
+      } else if (norm.customApiEnabled && cleanString(norm.customApiVoice).trim()) {
+        effVoice = cleanString(norm.customApiVoice).trim();
+      }
+    }
+
     const settings = {
       ttsId: effTts,
-      voice: cleanString(norm.voice || 'Puck'),
+      voice: effVoice,
       speed: typeof norm.speed === 'number' ? norm.speed : 1.0,
       pitch: typeof norm.pitch === 'number' ? norm.pitch : 1.0
     };
@@ -1899,31 +1908,54 @@
 
   /* ============================ LLM & TTS MATCHERS ============================ */
   function normalizeModelSlug(modelId) {
+    if (APP.core && typeof APP.core.normalizePortableModelSlug === 'function') {
+      return APP.core.normalizePortableModelSlug(modelId);
+    }
     let s = cleanString(modelId).trim().toLowerCase();
     if (!s) return '';
+    s = s.replace(/^models\//i, '');
     const slash = s.lastIndexOf('/');
     if (slash >= 0) s = s.slice(slash + 1);
     const colon = s.indexOf(':');
     if (colon >= 0) s = s.slice(0, colon);
-    s = s.replace(/-(20\d{2}[-]?\d{2}[-]?\d{2}|latest|preview|exp|0\d{2})$/g, '');
+    s = s
+      .replace(/-(?:gguf|awq|gptq|fp8|fp16|bf16|int4|int8|exl2|mlx|q\d(?:_[a-z0-9]+)*)$/gi, '')
+      .replace(/-(?:20\d{2}[-]?\d{2}[-]?\d{2}|latest|preview|exp|0\d{2})$/gi, '')
+      .replace(/\.gguf$/i, '');
     return s;
   }
 
   function extractModelFamily(slug) {
-    const s = cleanString(slug);
+    if (APP.core && typeof APP.core.extractPortableModelFamily === 'function') {
+      return APP.core.extractPortableModelFamily(slug);
+    }
+    const s = cleanString(slug).trim().toLowerCase();
     if (!s) return '';
     const mClaude = s.match(/^(claude)-(opus|sonnet|haiku)/);
     if (mClaude) return `${mClaude[1]}-${mClaude[2]}`;
-    const mGemini = s.match(/^(gemini)-[0-9.]+-(pro|flash-lite|flash)/);
+    const mGemini = s.match(/^(gemini)-[0-9.]+-(pro|flash-lite|flash|ultra)/);
     if (mGemini) return `${mGemini[1]}-${mGemini[2]}`;
-    const mDeepseek = s.match(/^(deepseek)-(r1|chat|reasoner)/);
+    const mGpt = s.match(/^(gpt-[0-9.]+)(?:-(mini|nano|turbo))?/);
+    if (mGpt) return mGpt[2] ? `${mGpt[1]}-${mGpt[2]}` : mGpt[1];
+    const mO = s.match(/^(o[1-4])(?:-(mini|pro))?/);
+    if (mO) return mO[2] ? `${mO[1]}-${mO[2]}` : mO[1];
+    const mDeepseek = s.match(/^(deepseek)-(r1|chat|reasoner|v[0-9.]+)/);
     if (mDeepseek) return `${mDeepseek[1]}-${mDeepseek[2]}`;
-    const mGrok = s.match(/^(grok)-[0-9.]+-(mini)?/);
-    if (mGrok) return mGrok[2] ? 'grok-mini' : 'grok';
+    const mGrok = s.match(/^(grok)-[0-9.]+(?:-(mini|fast))?/);
+    if (mGrok) return mGrok[2] ? `grok-${mGrok[2]}` : 'grok';
+    const mMistral = s.match(/^(mistral|voxtral)-(large|medium|small|mini|nemo)/);
+    if (mMistral) return `${mMistral[1]}-${mMistral[2]}`;
+    const mQwen = s.match(/^(qwen[0-9.]*|qwq)/);
+    if (mQwen) return mQwen[1];
+    const mLlama = s.match(/^(llama-[0-9.]+)/);
+    if (mLlama) return mLlama[1];
     return s;
   }
 
   function matchLlmModel(lockedModelName, availableModels) {
+    if (APP.core && typeof APP.core.resolvePortableModelId === 'function') {
+      return APP.core.resolvePortableModelId(lockedModelName, availableModels);
+    }
     const target = cleanString(lockedModelName).trim();
     if (!target || !Array.isArray(availableModels) || availableModels.length === 0) {
       return { status: 'miss', matchedId: null, matchedModel: null };
@@ -1964,28 +1996,44 @@
 
   function matchTtsModel(recommendedTtsId) {
     const target = cleanString(recommendedTtsId).trim();
-    if (!target) return { available: true, reason: '' };
+    if (!target) return { available: true, reason: '', matchedId: '' };
     const cfg = APP.cfg || {};
     const state = APP.state || {};
     const apiKeys = (state && state.apiKeys) || {};
     const models = Array.isArray(cfg.TTS_MODELS) ? cfg.TTS_MODELS : [];
-    const found = models.find((m) => m && m.id === target) || null;
+
+    let found = models.find((m) => m && m.id.toLowerCase() === target.toLowerCase()) || null;
     if (!found) {
-      return { available: false, reason: 'TTS model not found in catalog', modelName: target };
+      const targetSlug = normalizeModelSlug(target);
+      if (targetSlug) {
+        found = models.find((m) => m && normalizeModelSlug(m.id) === targetSlug) || null;
+      }
     }
-    if (target === 'elevenlabs-byok') {
-      const hasKey = Boolean(apiKeys.elevenlabs && apiKeys.elevenlabs.trim());
+
+    if (!found) {
+      return {
+        available: false,
+        reason: 'Custom/local TTS model — configure custom API or Self-Host in Persona Voice settings',
+        modelName: target,
+        matchedId: target
+      };
+    }
+    if (found.id === 'elevenlabs-byok') {
+      const hasGlobalEl = Boolean(APP.core && typeof APP.core.findGlobalKeyForProvider === 'function' && APP.core.findGlobalKeyForProvider('elevenlabs'));
+      const hasKey = Boolean((apiKeys.elevenlabs && apiKeys.elevenlabs.trim()) || hasGlobalEl);
       return {
         available: hasKey,
         reason: hasKey ? '' : 'Requires ElevenLabs BYOK API key',
-        modelName: found.name || target
+        modelName: found.name || found.id,
+        matchedId: found.id
       };
     }
     const hasOrKey = Boolean(apiKeys.openrouter && apiKeys.openrouter.trim());
     return {
       available: hasOrKey,
-      reason: hasOrKey ? '' : 'Requires OpenRouter API key',
-      modelName: found.name || target
+      reason: hasOrKey ? '' : 'Requires OpenRouter API key (or custom Voice endpoint)',
+      modelName: found.name || found.id,
+      matchedId: found.id
     };
   }
 

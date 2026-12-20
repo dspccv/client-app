@@ -47,21 +47,69 @@
     { id: 'auto', label: 'Auto' },
     { id: 'openrouter', label: 'OpenRouter' },
     { id: 'openai', label: 'OpenAI' },
-    { id: 'gemini', label: 'Gemini Direct' },
+    { id: 'gemini', label: 'Google AI Studio' },
     { id: 'anthropic', label: 'Anthropic' },
     { id: 'xai', label: 'xAI (Grok)' },
     { id: 'deepseek', label: 'DeepSeek' },
-    { id: 'groq', label: 'Groq' }
+    { id: 'groq', label: 'Groq' },
+    { id: 'mistral', label: 'Mistral' },
+    { id: 'custom', label: 'Custom URL' }
   ];
 
   const CUSTOM_API_PROVIDER_META = {
     openrouter: { id: 'openrouter', label: 'OpenRouter', baseUrl: OPENROUTER_API_BASE, protocol: 'openai', isOpenRouter: true },
     openai: { id: 'openai', label: 'OpenAI', baseUrl: 'https://api.openai.com/v1', protocol: 'openai', isOpenRouter: false },
-    gemini: { id: 'gemini', label: 'Gemini Direct', baseUrl: 'https://generativelanguage.googleapis.com/v1beta/openai', protocol: 'openai', isOpenRouter: false },
+    gemini: { id: 'gemini', label: 'Google AI Studio', baseUrl: 'https://generativelanguage.googleapis.com/v1beta/openai', protocol: 'openai', isOpenRouter: false },
     anthropic: { id: 'anthropic', label: 'Anthropic', baseUrl: 'https://api.anthropic.com/v1', protocol: 'anthropic', isOpenRouter: false },
     xai: { id: 'xai', label: 'xAI (Grok)', baseUrl: 'https://api.x.ai/v1', protocol: 'openai', isOpenRouter: false },
     deepseek: { id: 'deepseek', label: 'DeepSeek', baseUrl: 'https://api.deepseek.com/v1', protocol: 'openai', isOpenRouter: false },
-    groq: { id: 'groq', label: 'Groq', baseUrl: 'https://api.groq.com/openai/v1', protocol: 'openai', isOpenRouter: false }
+    groq: { id: 'groq', label: 'Groq', baseUrl: 'https://api.groq.com/openai/v1', protocol: 'openai', isOpenRouter: false },
+    mistral: { id: 'mistral', label: 'Mistral', baseUrl: 'https://api.mistral.ai/v1', protocol: 'openai', isOpenRouter: false },
+    elevenlabs: { id: 'elevenlabs', label: 'ElevenLabs', baseUrl: 'https://api.elevenlabs.io/v1', protocol: 'elevenlabs', isOpenRouter: false },
+    fish: { id: 'fish', label: 'Fish Audio', baseUrl: 'https://api.fish.audio/v1', protocol: 'fish', isOpenRouter: false },
+    custom: { id: 'custom', label: 'Custom API', baseUrl: '', protocol: 'openai', isOpenRouter: false }
+  };
+
+  const PROVIDER_URL_PRESETS = {
+    llm: [
+      { id: 'auto', label: 'Auto (detect by key)', url: '' },
+      { id: 'openrouter', label: 'OpenRouter', url: OPENROUTER_API_BASE },
+      { id: 'openai', label: 'OpenAI', url: 'https://api.openai.com/v1' },
+      { id: 'gemini', label: 'Google AI Studio (Gemini)', url: 'https://generativelanguage.googleapis.com/v1beta/openai' },
+      { id: 'anthropic', label: 'Anthropic', url: 'https://api.anthropic.com/v1' },
+      { id: 'xai', label: 'xAI (Grok)', url: 'https://api.x.ai/v1' },
+      { id: 'deepseek', label: 'DeepSeek', url: 'https://api.deepseek.com/v1' },
+      { id: 'groq', label: 'Groq', url: 'https://api.groq.com/openai/v1' },
+      { id: 'mistral', label: 'Mistral', url: 'https://api.mistral.ai/v1' }
+    ],
+    all: [
+      { id: 'auto', label: 'Auto (detect by key)', url: '' },
+      { id: 'openrouter', label: 'OpenRouter', url: OPENROUTER_API_BASE },
+      { id: 'openai', label: 'OpenAI', url: 'https://api.openai.com/v1' },
+      { id: 'gemini', label: 'Google AI Studio (Gemini)', url: 'https://generativelanguage.googleapis.com/v1beta/openai' },
+      { id: 'anthropic', label: 'Anthropic', url: 'https://api.anthropic.com/v1' },
+      { id: 'xai', label: 'xAI (Grok)', url: 'https://api.x.ai/v1' },
+      { id: 'deepseek', label: 'DeepSeek', url: 'https://api.deepseek.com/v1' },
+      { id: 'groq', label: 'Groq', url: 'https://api.groq.com/openai/v1' },
+      { id: 'mistral', label: 'Mistral', url: 'https://api.mistral.ai/v1' },
+      { id: 'elevenlabs', label: 'ElevenLabs (TTS)', url: 'https://api.elevenlabs.io/v1' },
+      { id: 'fish', label: 'Fish Audio (TTS)', url: 'https://api.fish.audio/v1' }
+    ],
+    tts: [
+      { id: 'auto', label: 'Auto (detect by key)', url: '' },
+      { id: 'openrouter', label: 'OpenRouter', url: OPENROUTER_API_BASE },
+      { id: 'openai', label: 'OpenAI TTS', url: 'https://api.openai.com/v1' },
+      { id: 'elevenlabs', label: 'ElevenLabs', url: 'https://api.elevenlabs.io/v1' },
+      { id: 'fish', label: 'Fish Audio', url: 'https://api.fish.audio/v1' },
+      { id: 'mistral', label: 'Mistral', url: 'https://api.mistral.ai/v1' }
+    ],
+    stt: [
+      { id: 'auto', label: 'Auto (detect by key)', url: '' },
+      { id: 'openrouter', label: 'OpenRouter', url: OPENROUTER_API_BASE },
+      { id: 'openai', label: 'OpenAI Whisper', url: 'https://api.openai.com/v1' },
+      { id: 'groq', label: 'Groq Whisper', url: 'https://api.groq.com/openai/v1' },
+      { id: 'mistral', label: 'Mistral Voxtral', url: 'https://api.mistral.ai/v1' }
+    ]
   };
 
   // Fallback Gemini list used only before first successful GET /api/v1/models
@@ -199,17 +247,32 @@
       caps: { voice: true, voiceId: false, samples: true, sampleTranscript: false, serverSpeed: false, temperature: false, topP: false, topK: false, seed: false },
       ranges: { serverSpeedMin: 0.70, serverSpeedMax: 1.30, tempMin: 0.0, tempMax: 2.0, topPMin: 0.01, topPMax: 1.0, topKMin: 1, topKMax: 100 },
       defaults: { serverSpeed: 1.00, temperature: 1.00, topP: 0.95, topK: 40 }
+    },
+    openai_custom: {
+      provider: 'openai_custom',
+      supportsTtsPrompt: false,
+      optionSlug: 'openai',
+      tagMode: 'none',
+      format: 'wav',
+      pcmRate: 24000,
+      sendServerSpeed: false,
+      chunk: { firstMax: 520, firstMin: 260, max: 780 },
+      caps: { voice: true, voiceId: false, samples: false, sampleTranscript: false, serverSpeed: false, temperature: false, topP: false, topK: false, seed: false },
+      ranges: { serverSpeedMin: 0.70, serverSpeedMax: 1.30, tempMin: 0.0, tempMax: 2.0, topPMin: 0.01, topPMax: 1.0, topKMin: 1, topKMax: 100 },
+      defaults: { serverSpeed: 1.00, temperature: 1.00, topP: 0.95, topK: 40 }
     }
   };
 
   function getTtsProfile(ttsId) {
-    const id = String(ttsId || '').toLowerCase();
-    if (id.startsWith('fish-audio/') || id.includes('fish')) return TTS_PROFILES.fish;
+    const id = String(ttsId || '').toLowerCase().trim();
+    if (!id) return TTS_PROFILES.gemini;
+    if (id.startsWith('fish-audio/') || id.includes('fish') || id.startsWith('s2') || id === 's1' || id.includes('drama-3')) return TTS_PROFILES.fish;
     if (id.startsWith('heygen/') || id.includes('heygen')) return TTS_PROFILES.heygen;
     if (id.startsWith('mistralai/') || id.includes('voxtral')) return TTS_PROFILES.mistral;
     if (id.includes('grok') || id.startsWith('x-ai/')) return TTS_PROFILES.grok;
-    if (id === 'elevenlabs-byok' || id.startsWith('elevenlabs/')) return TTS_PROFILES.eleven;
-    return TTS_PROFILES.gemini;
+    if (id === 'elevenlabs-byok' || id.startsWith('elevenlabs/') || id.startsWith('eleven_')) return TTS_PROFILES.eleven;
+    if (id.startsWith('google/') || id.includes('gemini')) return TTS_PROFILES.gemini;
+    return TTS_PROFILES.openai_custom;
   }
 
   function isElevenTtsTagsSupported(ttsId) {
@@ -1438,12 +1501,59 @@
     };
   }
 
+  function normalizeEndpointUrl(v, opts = null) {
+    if (typeof v !== 'string') return '';
+    let s = v.trim().slice(0, 320);
+    if (!s || /^auto$/i.test(s)) return '';
+    s = s.replace(/\/+$/, '');
+    const keepEndpointSuffix = Boolean(opts && opts.keepEndpointSuffix);
+    if (!keepEndpointSuffix) {
+      s = s
+        .replace(/\/chat\/completions$/i, '')
+        .replace(/\/audio\/speech$/i, '')
+        .replace(/\/audio\/transcriptions$/i, '')
+        .replace(/\/models$/i, '')
+        .replace(/\/messages$/i, '')
+        .replace(/\/+$/, '');
+    }
+    if (opts && opts.ensureV1 && /^https?:\/\/[^\/]+$/i.test(s)) {
+      s += '/v1';
+    }
+    return s;
+  }
+
+  function normalizeSelfHostUrl(v) {
+    return normalizeEndpointUrl(v, { keepEndpointSuffix: true });
+  }
+
+  function detectProviderFromUrl(rawUrl) {
+    const s = String(rawUrl || '').trim().toLowerCase();
+    if (!s) return '';
+    if (s.includes('openrouter.ai')) return 'openrouter';
+    if (s.includes('generativelanguage.googleapis.com')) return 'gemini';
+    if (s.includes('api.anthropic.com')) return 'anthropic';
+    if (s.includes('api.openai.com')) return 'openai';
+    if (s.includes('api.x.ai')) return 'xai';
+    if (s.includes('api.deepseek.com')) return 'deepseek';
+    if (s.includes('api.groq.com')) return 'groq';
+    if (s.includes('api.mistral.ai')) return 'mistral';
+    if (s.includes('api.elevenlabs.io')) return 'elevenlabs';
+    if (s.includes('api.fish.audio')) return 'fish';
+    return '';
+  }
+
   function normalizeCustomApiProvider(v) {
     const s = String(v || '').trim().toLowerCase();
     return CUSTOM_API_PROVIDERS.some((p) => p.id === s) ? s : 'auto';
   }
 
-  function detectCustomApiProvider(apiKey, explicitProvider = 'auto') {
+  function detectCustomApiProvider(apiKey, explicitProvider = 'auto', explicitUrl = '') {
+    const cleanUrl = normalizeEndpointUrl(explicitUrl);
+    if (cleanUrl) {
+      const fromUrl = detectProviderFromUrl(cleanUrl);
+      if (fromUrl) return fromUrl;
+      return 'custom';
+    }
     const exp = normalizeCustomApiProvider(explicitProvider);
     if (exp !== 'auto') return exp;
     const k = String(apiKey || '').trim();
@@ -1453,8 +1563,22 @@
     if (/^sk-ant-/i.test(k)) return 'anthropic';
     if (/^xai-/i.test(k)) return 'xai';
     if (/^gsk_/i.test(k)) return 'groq';
+    if (/^sk_[A-Za-z0-9]{16,}$/.test(k)) return 'elevenlabs';
     if (/^sk-/i.test(k)) return 'openai';
     return 'openrouter';
+  }
+
+  function getProviderDisplayLabel(providerId, rawUrl = '') {
+    const meta = CUSTOM_API_PROVIDER_META[providerId];
+    if (meta && providerId !== 'custom') return meta.label;
+    const cleanUrl = normalizeEndpointUrl(rawUrl);
+    if (cleanUrl) {
+      try {
+        const u = new URL(cleanUrl);
+        if (u.hostname) return u.hostname;
+      } catch (_) {}
+    }
+    return (meta && meta.label) || 'Custom API';
   }
 
   function normalizeLockReasoning(v) {
@@ -1465,9 +1589,142 @@
     return '';
   }
 
-  function normalizeSelfHostUrl(v) {
-    if (typeof v !== 'string') return '';
-    return v.trim().replace(/\/+$/, '').slice(0, 320);
+  function normalizePortableModelSlug(modelId) {
+    let s = String(modelId || '').trim().toLowerCase();
+    if (!s) return '';
+    s = s.replace(/^models\//i, '');
+    const slash = s.lastIndexOf('/');
+    if (slash >= 0) s = s.slice(slash + 1);
+    const colon = s.indexOf(':');
+    if (colon >= 0) s = s.slice(0, colon);
+    s = s
+      .replace(/-(?:gguf|awq|gptq|fp8|fp16|bf16|int4|int8|exl2|mlx|q\d(?:_[a-z0-9]+)*)$/gi, '')
+      .replace(/-(?:20\d{2}[-]?\d{2}[-]?\d{2}|latest|preview|exp|0\d{2})$/gi, '')
+      .replace(/\.gguf$/i, '');
+    return s;
+  }
+
+  function extractPortableModelFamily(slug) {
+    const s = String(slug || '').trim().toLowerCase();
+    if (!s) return '';
+    const mClaude = s.match(/^(claude)-(opus|sonnet|haiku)/);
+    if (mClaude) return `${mClaude[1]}-${mClaude[2]}`;
+    const mGemini = s.match(/^(gemini)-[0-9.]+-(pro|flash-lite|flash|ultra)/);
+    if (mGemini) return `${mGemini[1]}-${mGemini[2]}`;
+    const mGpt = s.match(/^(gpt-[0-9.]+)(?:-(mini|nano|turbo))?/);
+    if (mGpt) return mGpt[2] ? `${mGpt[1]}-${mGpt[2]}` : mGpt[1];
+    const mO = s.match(/^(o[1-4])(?:-(mini|pro))?/);
+    if (mO) return mO[2] ? `${mO[1]}-${mO[2]}` : mO[1];
+    const mDeepseek = s.match(/^(deepseek)-(r1|chat|reasoner|v[0-9.]+)/);
+    if (mDeepseek) return `${mDeepseek[1]}-${mDeepseek[2]}`;
+    const mGrok = s.match(/^(grok)-[0-9.]+(?:-(mini|fast))?/);
+    if (mGrok) return mGrok[2] ? `grok-${mGrok[2]}` : 'grok';
+    const mMistral = s.match(/^(mistral|voxtral)-(large|medium|small|mini|nemo)/);
+    if (mMistral) return `${mMistral[1]}-${mMistral[2]}`;
+    const mQwen = s.match(/^(qwen[0-9.]*|qwq)/);
+    if (mQwen) return mQwen[1];
+    const mLlama = s.match(/^(llama-[0-9.]+)/);
+    if (mLlama) return mLlama[1];
+    return s;
+  }
+
+  function resolvePortableModelId(targetModelId, catalogModels) {
+    const target = String(targetModelId || '').trim();
+    if (!target || !Array.isArray(catalogModels) || catalogModels.length === 0) {
+      return { status: 'miss', matchedId: null, matchedModel: null };
+    }
+    const getId = (m) => (typeof m === 'string' ? m.trim() : String((m && m.id) || '').trim());
+    const targetLower = target.toLowerCase();
+
+    for (let i = 0; i < catalogModels.length; i++) {
+      const id = getId(catalogModels[i]);
+      if (id && id.toLowerCase() === targetLower) {
+        return { status: 'exact', matchedId: id, matchedModel: catalogModels[i] };
+      }
+    }
+
+    const targetSlug = normalizePortableModelSlug(target);
+    if (targetSlug) {
+      for (let i = 0; i < catalogModels.length; i++) {
+        const id = getId(catalogModels[i]);
+        if (id && normalizePortableModelSlug(id) === targetSlug) {
+          return { status: 'slug', matchedId: id, matchedModel: catalogModels[i] };
+        }
+      }
+    }
+
+    const targetFamily = extractPortableModelFamily(targetSlug);
+    if (targetFamily && targetFamily !== targetSlug) {
+      for (let i = 0; i < catalogModels.length; i++) {
+        const id = getId(catalogModels[i]);
+        if (id && extractPortableModelFamily(normalizePortableModelSlug(id)) === targetFamily) {
+          return { status: 'family', matchedId: id, matchedModel: catalogModels[i] };
+        }
+      }
+    }
+
+    return { status: 'miss', matchedId: null, matchedModel: null };
+  }
+
+  function normalizeCustomProviderEntry(raw, idx = 0) {
+    if (typeof raw === 'string') {
+      return {
+        id: `cpk-${idx}`,
+        apiKey: raw.trim().slice(0, 256),
+        url: ''
+      };
+    }
+    const src = raw && typeof raw === 'object' ? raw : {};
+    const id = typeof src.id === 'string' && src.id.trim()
+      ? src.id.trim().slice(0, 48)
+      : `cpk-${idx}`;
+    const apiKey = typeof src.apiKey === 'string'
+      ? src.apiKey.trim().slice(0, 256)
+      : (typeof src.value === 'string' ? src.value.trim().slice(0, 256) : '');
+    const url = normalizeEndpointUrl(src.url || '');
+    return { id, apiKey, url };
+  }
+
+  function normalizeCustomProviderEntries(list) {
+    if (!Array.isArray(list) || list.length === 0) {
+      return [{ id: 'cpk-0', apiKey: '', url: '' }];
+    }
+    const seen = new Set();
+    const out = [];
+    for (let i = 0; i < list.length && out.length < 24; i++) {
+      const entry = normalizeCustomProviderEntry(list[i], i);
+      if (seen.has(entry.id)) {
+        entry.id = `cpk-${i}-${Math.random().toString(36).slice(2, 6)}`;
+      }
+      seen.add(entry.id);
+      out.push(entry);
+    }
+    return out.length > 0 ? out : [{ id: 'cpk-0', apiKey: '', url: '' }];
+  }
+
+  function normalizeGlobalSelfHost(raw) {
+    const src = raw && typeof raw === 'object' ? raw : {};
+    return {
+      enabled: Boolean(src.enabled),
+      url: normalizeSelfHostUrl(src.url || ''),
+      apiKey: typeof src.apiKey === 'string' ? src.apiKey.trim().slice(0, 256) : '',
+      manualModel: typeof src.manualModel === 'string' ? src.manualModel.trim().slice(0, 160) : ''
+    };
+  }
+
+  function normalizeCustomStt(raw) {
+    const src = raw && typeof raw === 'object' ? raw : {};
+    const mode = src.mode === 'self_host' ? 'self_host' : 'api';
+    return {
+      enabled: Boolean(src.enabled),
+      mode,
+      apiUrl: normalizeEndpointUrl(src.apiUrl || ''),
+      apiKey: typeof src.apiKey === 'string' ? src.apiKey.trim().slice(0, 256) : '',
+      apiModel: typeof src.apiModel === 'string' ? src.apiModel.trim().slice(0, 160) : '',
+      selfHostUrl: normalizeSelfHostUrl(src.selfHostUrl || ''),
+      selfHostApiKey: typeof src.selfHostApiKey === 'string' ? src.selfHostApiKey.trim().slice(0, 256) : '',
+      selfHostModel: typeof src.selfHostModel === 'string' ? src.selfHostModel.trim().slice(0, 160) : ''
+    };
   }
 
   function normalizePersona(raw, fallbackAccess = 'read_write', fallbackPersonaAccess = 'read') {
@@ -1493,6 +1750,10 @@
     }
 
     const customApiProvider = normalizeCustomApiProvider(src.customApiProvider);
+    let customApiUrl = normalizeEndpointUrl(src.customApiUrl || '');
+    if (!customApiUrl && src.customApiUrl === undefined && customApiProvider !== 'auto' && CUSTOM_API_PROVIDER_META[customApiProvider]) {
+      customApiUrl = CUSTOM_API_PROVIDER_META[customApiProvider].baseUrl || '';
+    }
     const customApiKey = typeof src.customApiKey === 'string' ? src.customApiKey.trim().slice(0, 256) : '';
     const customApiModel = typeof src.customApiModel === 'string' ? src.customApiModel.trim().slice(0, 160) : '';
     const customApiReasoning = normalizeLockReasoning(src.customApiReasoning);
@@ -1531,6 +1792,7 @@
       customModelEnabled,
       customApiEnabled,
       customApiProvider,
+      customApiUrl,
       customApiKey,
       customApiModel,
       customApiReasoning,
@@ -1577,6 +1839,140 @@
     return typeof persona.linkedModel === 'string' ? persona.linkedModel.trim() : '';
   }
 
+  function buildCustomApiEndpointObject(opts) {
+    const o = opts && typeof opts === 'object' ? opts : {};
+    const ownKey = typeof o.apiKey === 'string' ? o.apiKey.trim() : '';
+    const explicitUrl = normalizeEndpointUrl(o.url || '');
+    const explicitProvider = normalizeCustomApiProvider(o.explicitProvider);
+    const provider = detectCustomApiProvider(ownKey, explicitProvider, explicitUrl);
+    const meta = CUSTOM_API_PROVIDER_META[provider] || CUSTOM_API_PROVIDER_META.custom;
+    const baseUrl = explicitUrl || meta.baseUrl || OPENROUTER_API_BASE;
+    const isOpenRouter = Boolean(provider === 'openrouter' || baseUrl.toLowerCase().includes('openrouter.ai'));
+    const protocol = provider === 'anthropic' ? 'anthropic' : 'openai';
+    const usesGlobalKey = !ownKey && isOpenRouter && !explicitUrl;
+    const apiKey = ownKey || (usesGlobalKey ? String((state.apiKeys && state.apiKeys.openrouter) || '').trim() : '');
+    const keySig = ownKey ? `${ownKey.slice(0, 8)}:${ownKey.length}:${ownKey.slice(-4)}` : 'global';
+    const baseLabel = getProviderDisplayLabel(provider, explicitUrl || baseUrl);
+    const cacheKey = usesGlobalKey && isOpenRouter
+      ? 'app:openrouter'
+      : `api:${provider}:${baseUrl}:${keySig}`;
+    return {
+      mode: o.mode || 'custom_api',
+      scope: o.scope || 'custom_api',
+      protocol,
+      provider,
+      explicitProvider,
+      explicitUrl,
+      providerLabel: o.labelPrefix ? `${o.labelPrefix} · ${baseLabel}` : baseLabel,
+      shortLabel: baseLabel,
+      isOpenRouter,
+      baseUrl,
+      apiKey,
+      usesGlobalKey,
+      lockedModel: typeof o.lockedModel === 'string' ? o.lockedModel.trim() : '',
+      lockedReasoning: normalizeLockReasoning(o.lockedReasoning),
+      cacheKey
+    };
+  }
+
+  function buildSelfHostEndpointObject(opts) {
+    const o = opts && typeof opts === 'object' ? opts : {};
+    const rawUrl = normalizeSelfHostUrl(o.url || '');
+    const baseUrl = normalizeEndpointUrl(rawUrl, { ensureV1: true });
+    const apiKey = typeof o.apiKey === 'string' ? o.apiKey.trim() : '';
+    const keySig = apiKey ? `${apiKey.slice(0, 6)}:${apiKey.length}` : 'nokey';
+    let hostLabel = 'Self-Host';
+    if (baseUrl) {
+      try {
+        const u = new URL(baseUrl);
+        if (u.host) hostLabel = `Self-Host (${u.host})`;
+      } catch (_) {}
+    }
+    return {
+      mode: 'self_host',
+      scope: o.scope || 'self_host',
+      protocol: 'openai',
+      provider: 'self_host',
+      explicitProvider: 'self_host',
+      explicitUrl: rawUrl,
+      providerLabel: o.labelPrefix ? `${o.labelPrefix} · Self-Host` : hostLabel,
+      shortLabel: 'Self-Host',
+      isOpenRouter: false,
+      baseUrl,
+      apiKey,
+      usesGlobalKey: false,
+      lockedModel: typeof o.lockedModel === 'string' ? o.lockedModel.trim() : '',
+      lockedReasoning: normalizeLockReasoning(o.lockedReasoning),
+      cacheKey: `sh:${baseUrl || 'empty'}:${keySig}`
+    };
+  }
+
+  function buildGlobalOpenRouterEndpoint(lockedModel = '', lockedReasoning = '') {
+    return {
+      mode: 'app',
+      scope: 'app',
+      protocol: 'openai',
+      provider: 'openrouter',
+      explicitProvider: 'openrouter',
+      explicitUrl: '',
+      providerLabel: 'OpenRouter',
+      shortLabel: 'OpenRouter',
+      isOpenRouter: true,
+      baseUrl: OPENROUTER_API_BASE,
+      apiKey: String((state.apiKeys && state.apiKeys.openrouter) || '').trim(),
+      usesGlobalKey: true,
+      lockedModel: typeof lockedModel === 'string' ? lockedModel.trim() : '',
+      lockedReasoning: lockedModel ? normalizeLockReasoning(lockedReasoning) : '',
+      cacheKey: 'app:openrouter'
+    };
+  }
+
+  function getGlobalLlmEndpoints() {
+    const out = [];
+    const seen = new Set();
+    const pushUnique = (ep) => {
+      if (!ep || !ep.cacheKey || seen.has(ep.cacheKey)) return;
+      seen.add(ep.cacheKey);
+      out.push(ep);
+    };
+
+    const gsh = normalizeGlobalSelfHost(state.globalSelfHost);
+    if (gsh.enabled && gsh.url) {
+      pushUnique(buildSelfHostEndpointObject({
+        url: gsh.url,
+        apiKey: gsh.apiKey,
+        lockedModel: gsh.manualModel || '',
+        scope: 'global_self_host'
+      }));
+    }
+
+    const orKey = String((state.apiKeys && state.apiKeys.openrouter) || '').trim();
+    if (orKey) {
+      pushUnique(buildGlobalOpenRouterEndpoint('', ''));
+    }
+
+    const customEntries = Array.isArray(state.customProviderKeys) ? state.customProviderKeys : [];
+    for (let i = 0; i < customEntries.length; i++) {
+      const entry = normalizeCustomProviderEntry(customEntries[i], i);
+      if (!entry.apiKey && !entry.url) continue;
+      const prov = detectCustomApiProvider(entry.apiKey, 'auto', entry.url);
+      if (prov === 'elevenlabs' || prov === 'fish') continue;
+      if (!entry.apiKey && prov !== 'openrouter') continue;
+      pushUnique(buildCustomApiEndpointObject({
+        apiKey: entry.apiKey,
+        url: entry.url,
+        explicitProvider: 'auto',
+        mode: 'custom_api',
+        scope: 'global_api'
+      }));
+    }
+
+    if (out.length === 0) {
+      pushUnique(buildGlobalOpenRouterEndpoint('', ''));
+    }
+    return out;
+  }
+
   function getPersonaEndpointConfig(personaOverride = null) {
     const p = (personaOverride && typeof personaOverride === 'object')
       ? personaOverride
@@ -1584,74 +1980,182 @@
 
     if (p && p.customModelEnabled) {
       if (p.customApiEnabled) {
-        const explicitProvider = normalizeCustomApiProvider(p.customApiProvider);
-        const ownKey = typeof p.customApiKey === 'string' ? p.customApiKey.trim() : '';
-        const usesGlobalKey = !ownKey;
-        const provider = detectCustomApiProvider(ownKey, explicitProvider);
-        const meta = CUSTOM_API_PROVIDER_META[provider] || CUSTOM_API_PROVIDER_META.openrouter;
-        const apiKey = ownKey || (provider === 'openrouter' ? String((state.apiKeys && state.apiKeys.openrouter) || '').trim() : '');
-        const keySig = ownKey
-          ? `${ownKey.slice(0, 8)}:${ownKey.length}:${ownKey.slice(-4)}`
-          : 'global';
-        const cacheKey = usesGlobalKey && provider === 'openrouter'
-          ? 'app:openrouter'
-          : `api:${provider}:${keySig}`;
-        return {
+        return buildCustomApiEndpointObject({
+          apiKey: p.customApiKey,
+          url: p.customApiUrl,
+          explicitProvider: p.customApiProvider,
+          lockedModel: p.customApiModel,
+          lockedReasoning: p.customApiReasoning,
           mode: 'custom_api',
-          protocol: meta.protocol,
-          provider,
-          explicitProvider,
-          providerLabel: meta.label,
-          isOpenRouter: Boolean(meta.isOpenRouter),
-          baseUrl: meta.baseUrl,
-          apiKey,
-          usesGlobalKey,
-          lockedModel: typeof p.customApiModel === 'string' ? p.customApiModel.trim() : '',
-          lockedReasoning: normalizeLockReasoning(p.customApiReasoning),
-          cacheKey
-        };
+          scope: 'persona',
+          labelPrefix: 'Persona'
+        });
       }
       if (p.selfHostEnabled) {
-        const baseUrl = normalizeSelfHostUrl(p.selfHostUrl);
-        const apiKey = typeof p.selfHostApiKey === 'string' ? p.selfHostApiKey.trim() : '';
         const manualModel = typeof p.selfHostManualModel === 'string' ? p.selfHostManualModel.trim() : '';
         const pickedModel = typeof p.selfHostModel === 'string' ? p.selfHostModel.trim() : '';
-        const keySig = apiKey ? `${apiKey.slice(0, 6)}:${apiKey.length}` : 'nokey';
-        return {
-          mode: 'self_host',
-          protocol: 'openai',
-          provider: 'self_host',
-          explicitProvider: 'self_host',
-          providerLabel: 'Self-Host',
-          isOpenRouter: false,
-          baseUrl,
-          apiKey,
-          usesGlobalKey: false,
+        return buildSelfHostEndpointObject({
+          url: p.selfHostUrl,
+          apiKey: p.selfHostApiKey,
           lockedModel: manualModel || pickedModel,
-          lockedReasoning: normalizeLockReasoning(p.selfHostReasoning),
-          cacheKey: `sh:${baseUrl || 'empty'}:${keySig}`
-        };
+          lockedReasoning: p.selfHostReasoning,
+          scope: 'persona',
+          labelPrefix: 'Persona'
+        });
       }
     }
 
     const globalLockedModel = (p && typeof p.linkedModel === 'string') ? p.linkedModel.trim() : '';
     const globalLockedReasoning = globalLockedModel ? normalizeLockReasoning(p && p.linkedReasoning) : '';
 
-    if (state.provider === 'direct') {
-      const baseUrl = normalizeSelfHostUrl((state.apiKeys && state.apiKeys.customUrl) || '');
+    const gsh = normalizeGlobalSelfHost(state.globalSelfHost);
+    if (gsh.enabled && gsh.url) {
+      return buildSelfHostEndpointObject({
+        url: gsh.url,
+        apiKey: gsh.apiKey,
+        lockedModel: globalLockedModel || gsh.manualModel || '',
+        lockedReasoning: globalLockedReasoning,
+        scope: 'global_self_host'
+      });
+    }
+
+    const orKey = String((state.apiKeys && state.apiKeys.openrouter) || '').trim();
+    if (orKey) {
+      return buildGlobalOpenRouterEndpoint(globalLockedModel, globalLockedReasoning);
+    }
+
+    const globals = getGlobalLlmEndpoints();
+    if (globals.length > 0) {
+      const first = Object.assign({}, globals[0]);
+      if (globalLockedModel) {
+        first.lockedModel = globalLockedModel;
+        first.lockedReasoning = globalLockedReasoning;
+      }
+      return first;
+    }
+
+    return buildGlobalOpenRouterEndpoint(globalLockedModel, globalLockedReasoning);
+  }
+
+  function getAvailableLlmEndpoints(personaOverride = null) {
+    const p = (personaOverride && typeof personaOverride === 'object')
+      ? personaOverride
+      : (state.personaDraft && typeof state.personaDraft === 'object' ? state.personaDraft : getActivePersona());
+    const out = [];
+    const seen = new Set();
+    const pushUnique = (ep) => {
+      if (!ep || !ep.cacheKey || seen.has(ep.cacheKey)) return;
+      seen.add(ep.cacheKey);
+      out.push(ep);
+    };
+
+    if (p && p.customModelEnabled && (p.customApiEnabled || p.selfHostEnabled)) {
+      pushUnique(getPersonaEndpointConfig(p));
+    }
+
+    const globals = getGlobalLlmEndpoints();
+    for (let i = 0; i < globals.length; i++) {
+      pushUnique(globals[i]);
+    }
+    return out;
+  }
+
+  function resolveLlmEndpointByKey(cacheKey, personaOverride = null) {
+    const key = typeof cacheKey === 'string' ? cacheKey.trim() : '';
+    if (!key) return null;
+    const all = getAvailableLlmEndpoints(personaOverride);
+    return all.find((ep) => ep && ep.cacheKey === key) || null;
+  }
+
+  function getActiveSessionLlmEndpoint(personaOverride = null) {
+    if (personaOverride && typeof personaOverride === 'object') {
+      return getPersonaEndpointConfig(personaOverride);
+    }
+    if (state.activeLlmEndpointKey) {
+      const hit = resolveLlmEndpointByKey(state.activeLlmEndpointKey, null);
+      if (hit) return hit;
+    }
+    return getPersonaEndpointConfig(null);
+  }
+
+  function findGlobalKeyForProvider(providerId) {
+    const want = String(providerId || '').toLowerCase();
+    if (!want) return null;
+    if (want === 'elevenlabs' && state.apiKeys && String(state.apiKeys.elevenlabs || '').trim()) {
+      return { apiKey: String(state.apiKeys.elevenlabs).trim(), url: CUSTOM_API_PROVIDER_META.elevenlabs.baseUrl };
+    }
+    const entries = Array.isArray(state.customProviderKeys) ? state.customProviderKeys : [];
+    for (let i = 0; i < entries.length; i++) {
+      const e = normalizeCustomProviderEntry(entries[i], i);
+      if (!e.apiKey) continue;
+      if (detectCustomApiProvider(e.apiKey, 'auto', e.url) === want) {
+        return {
+          apiKey: e.apiKey,
+          url: e.url || (CUSTOM_API_PROVIDER_META[want] && CUSTOM_API_PROVIDER_META[want].baseUrl) || ''
+        };
+      }
+    }
+    return null;
+  }
+
+  function getVoiceEndpointConfig(voicePresetOverride = null) {
+    const vp = (voicePresetOverride && typeof voicePresetOverride === 'object')
+      ? voicePresetOverride
+      : (state.voiceDraft && typeof state.voiceDraft === 'object' ? state.voiceDraft : null);
+
+    if (vp && vp.customModelEnabled) {
+      if (vp.selfHostEnabled) {
+        const rawUrl = normalizeSelfHostUrl(vp.selfHostUrl || '');
+        const baseUrl = normalizeEndpointUrl(rawUrl, { ensureV1: true });
+        return {
+          mode: 'self_host',
+          protocol: 'openai',
+          provider: 'self_host',
+          providerLabel: 'Self-Host',
+          isOpenRouter: false,
+          baseUrl,
+          apiKey: typeof vp.selfHostApiKey === 'string' ? vp.selfHostApiKey.trim() : '',
+          model: typeof vp.selfHostModel === 'string' ? vp.selfHostModel.trim() : '',
+          voice: typeof vp.selfHostVoice === 'string' ? vp.selfHostVoice.trim() : ''
+        };
+      }
+      if (vp.customApiEnabled) {
+        const ownKey = typeof vp.customApiKey === 'string' ? vp.customApiKey.trim() : '';
+        const explicitUrl = normalizeEndpointUrl(vp.customApiUrl || '');
+        const provider = detectCustomApiProvider(ownKey, 'auto', explicitUrl);
+        const meta = CUSTOM_API_PROVIDER_META[provider] || CUSTOM_API_PROVIDER_META.custom;
+        const baseUrl = explicitUrl || meta.baseUrl || OPENROUTER_API_BASE;
+        const isOpenRouter = Boolean(provider === 'openrouter' || baseUrl.toLowerCase().includes('openrouter.ai'));
+        const apiKey = ownKey || (isOpenRouter ? String((state.apiKeys && state.apiKeys.openrouter) || '').trim() : '');
+        return {
+          mode: 'custom_api',
+          protocol: provider === 'elevenlabs' ? 'elevenlabs' : (provider === 'fish' ? 'fish' : 'openai'),
+          provider,
+          providerLabel: getProviderDisplayLabel(provider, explicitUrl || baseUrl),
+          isOpenRouter,
+          baseUrl,
+          apiKey,
+          model: typeof vp.customApiModel === 'string' ? vp.customApiModel.trim() : '',
+          voice: typeof vp.customApiVoice === 'string' ? vp.customApiVoice.trim() : ''
+        };
+      }
+    }
+
+    const effTtsId = vp && typeof vp.ttsId === 'string' && vp.ttsId.trim()
+      ? vp.ttsId.trim()
+      : (state.ttsId || TTS_MODELS[0].id);
+    if (effTtsId === 'elevenlabs-byok') {
+      const el = findGlobalKeyForProvider('elevenlabs');
       return {
         mode: 'app',
-        protocol: 'openai',
-        provider: 'direct',
-        explicitProvider: 'direct',
-        providerLabel: 'Custom URL',
+        protocol: 'elevenlabs',
+        provider: 'elevenlabs',
+        providerLabel: 'ElevenLabs BYOK',
         isOpenRouter: false,
-        baseUrl,
-        apiKey: String((state.apiKeys && state.apiKeys.openrouter) || '').trim(),
-        usesGlobalKey: true,
-        lockedModel: globalLockedModel,
-        lockedReasoning: globalLockedReasoning,
-        cacheKey: `app:direct:${baseUrl || 'empty'}`
+        baseUrl: (el && el.url) || 'https://api.elevenlabs.io/v1',
+        apiKey: (el && el.apiKey) || String((state.apiKeys && state.apiKeys.elevenlabs) || '').trim(),
+        model: ELEVEN_BYOK_MODEL_ID,
+        voice: (vp && vp.voice) || ''
       };
     }
 
@@ -1659,15 +2163,77 @@
       mode: 'app',
       protocol: 'openai',
       provider: 'openrouter',
-      explicitProvider: 'openrouter',
       providerLabel: 'OpenRouter',
       isOpenRouter: true,
       baseUrl: OPENROUTER_API_BASE,
       apiKey: String((state.apiKeys && state.apiKeys.openrouter) || '').trim(),
-      usesGlobalKey: true,
-      lockedModel: globalLockedModel,
-      lockedReasoning: globalLockedReasoning,
-      cacheKey: 'app:openrouter'
+      model: effTtsId,
+      voice: (vp && vp.voice) || ''
+    };
+  }
+
+  function getSttEndpointConfig() {
+    const cs = normalizeCustomStt(state.customStt);
+    if (cs.enabled) {
+      if (cs.mode === 'self_host') {
+        const rawUrl = normalizeSelfHostUrl(cs.selfHostUrl);
+        if (!rawUrl) {
+          return { error: 'Self-Host STT URL is not set. Open Settings → Microphone / STT.' };
+        }
+        let url;
+        if (/\/(?:audio\/transcriptions|inference)$/i.test(rawUrl)) {
+          url = rawUrl;
+        } else {
+          const base = normalizeEndpointUrl(rawUrl, { ensureV1: true });
+          url = `${base}/audio/transcriptions`;
+        }
+        return {
+          mode: 'self_host',
+          url,
+          apiKey: cs.selfHostApiKey,
+          model: cs.selfHostModel || 'whisper-1',
+          isOpenRouter: false,
+          providerLabel: 'Self-Host'
+        };
+      }
+
+      const ownKey = cs.apiKey;
+      const explicitUrl = cs.apiUrl;
+      let provider = detectCustomApiProvider(ownKey, 'auto', explicitUrl);
+      if (!explicitUrl && !ownKey) provider = 'openai';
+      const meta = CUSTOM_API_PROVIDER_META[provider] || CUSTOM_API_PROVIDER_META.openai;
+      const baseUrl = explicitUrl || meta.baseUrl || 'https://api.openai.com/v1';
+      const isOpenRouter = Boolean(provider === 'openrouter' || baseUrl.toLowerCase().includes('openrouter.ai'));
+      const apiKey = ownKey || (isOpenRouter ? String((state.apiKeys && state.apiKeys.openrouter) || '').trim() : '');
+      if (!apiKey) {
+        return { error: `${getProviderDisplayLabel(provider, baseUrl)} STT API key is not set. Open Settings → Microphone / STT.` };
+      }
+      const cleanBase = baseUrl.replace(/\/+$/, '');
+      const url = /\/audio\/transcriptions$/i.test(cleanBase) ? cleanBase : `${cleanBase}/audio/transcriptions`;
+      const defaultModel = provider === 'groq'
+        ? 'whisper-large-v3-turbo'
+        : (provider === 'openai' ? 'whisper-1' : (provider === 'mistral' ? 'voxtral-mini-latest' : state.sttId));
+      return {
+        mode: 'custom_api',
+        url,
+        apiKey,
+        model: cs.apiModel || defaultModel,
+        isOpenRouter,
+        providerLabel: getProviderDisplayLabel(provider, baseUrl)
+      };
+    }
+
+    const key = String((state.apiKeys && state.apiKeys.openrouter) || '').trim();
+    if (!key) {
+      return { error: 'OpenRouter Key is not set. Open Settings and enter your OpenRouter Key (or enable Custom STT Provider).' };
+    }
+    return {
+      mode: 'app',
+      url: `${OPENROUTER_API_BASE}/audio/transcriptions`,
+      apiKey: key,
+      model: state.sttId,
+      isOpenRouter: true,
+      providerLabel: 'OpenRouter'
     };
   }
 
@@ -1711,6 +2277,7 @@
     if (Boolean(draft.customModelEnabled) !== Boolean(saved.customModelEnabled)) return true;
     if (Boolean(draft.customApiEnabled) !== Boolean(saved.customApiEnabled)) return true;
     if (normalizeCustomApiProvider(draft.customApiProvider) !== normalizeCustomApiProvider(saved.customApiProvider)) return true;
+    if (normalizeEndpointUrl(draft.customApiUrl || '') !== normalizeEndpointUrl(saved.customApiUrl || '')) return true;
     if (normLine(draft.customApiKey, 256) !== normLine(saved.customApiKey, 256)) return true;
     if (normLine(draft.customApiModel, 160) !== normLine(saved.customApiModel, 160)) return true;
     if (normalizeLockReasoning(draft.customApiReasoning) !== normalizeLockReasoning(saved.customApiReasoning)) return true;
@@ -1949,7 +2516,7 @@
     const id = typeof src.id === 'string' && src.id.trim()
       ? src.id.trim().slice(0, 64)
       : (fb && typeof fb.id === 'string' && fb.id.trim() ? fb.id.trim().slice(0, 64) : generateVoiceId());
-    const targetTtsId = src.ttsId && TTS_MODELS.some((t) => t.id === src.ttsId) ? src.ttsId : '';
+    const targetTtsId = typeof src.ttsId === 'string' && src.ttsId.trim() ? src.ttsId.trim().slice(0, 160) : '';
     const sp = Number(src.speed);
     const pi = Number(src.pitch);
     const tagPack = normalizeTagPack(
@@ -1958,6 +2525,25 @@
     let tagPackEnabled = src.tagPackEnabled !== undefined
       ? Boolean(src.tagPackEnabled)
       : (fb && fb.tagPackEnabled !== undefined ? Boolean(fb.tagPackEnabled) : true);
+
+    const hasEpFields =
+      src.customModelEnabled !== undefined ||
+      src.customApiEnabled !== undefined ||
+      src.selfHostEnabled !== undefined;
+    let customModelEnabled = hasEpFields ? Boolean(src.customModelEnabled) : false;
+    let customApiEnabled = hasEpFields ? Boolean(src.customApiEnabled) : false;
+    let selfHostEnabled = hasEpFields ? Boolean(src.selfHostEnabled) : false;
+    if (customApiEnabled && selfHostEnabled) selfHostEnabled = false;
+
+    const customApiUrl = normalizeEndpointUrl(src.customApiUrl || '');
+    const customApiKey = typeof src.customApiKey === 'string' ? src.customApiKey.trim().slice(0, 256) : '';
+    const customApiModel = typeof src.customApiModel === 'string' ? src.customApiModel.trim().slice(0, 160) : '';
+    const customApiVoice = typeof src.customApiVoice === 'string' ? src.customApiVoice.trim().slice(0, 128) : '';
+
+    const selfHostUrl = normalizeSelfHostUrl(src.selfHostUrl || '');
+    const selfHostApiKey = typeof src.selfHostApiKey === 'string' ? src.selfHostApiKey.trim().slice(0, 256) : '';
+    const selfHostModel = typeof src.selfHostModel === 'string' ? src.selfHostModel.trim().slice(0, 160) : '';
+    const selfHostVoice = typeof src.selfHostVoice === 'string' ? src.selfHostVoice.trim().slice(0, 128) : '';
 
     return {
       id,
@@ -1990,7 +2576,18 @@
         return matchDspPresetId(w, pr, sp, cm);
       })(),
       tagPackEnabled,
-      tagPack
+      tagPack,
+      customModelEnabled,
+      customApiEnabled,
+      customApiUrl,
+      customApiKey,
+      customApiModel,
+      customApiVoice,
+      selfHostEnabled,
+      selfHostUrl,
+      selfHostApiKey,
+      selfHostModel,
+      selfHostVoice
     };
   }
 
@@ -2257,8 +2854,8 @@
   function isVoiceDraftDirty(draft, saved, activeTtsId) {
     if (!draft || !saved) return false;
 
-    const dTts = draft.ttsId && TTS_MODELS.some((t) => t.id === draft.ttsId) ? draft.ttsId : '';
-    const sTts = saved.ttsId && TTS_MODELS.some((t) => t.id === saved.ttsId) ? saved.ttsId : '';
+    const dTts = typeof draft.ttsId === 'string' && draft.ttsId.trim() ? draft.ttsId.trim() : '';
+    const sTts = typeof saved.ttsId === 'string' && saved.ttsId.trim() ? saved.ttsId.trim() : '';
     const effDraftTts = (typeof activeTtsId === 'string' && activeTtsId.trim())
       ? activeTtsId.trim()
       : dTts;
@@ -2323,6 +2920,18 @@
     if (Boolean(draft.tagPackEnabled !== false) !== Boolean(saved.tagPackEnabled !== false)) return true;
     if (getTagPackSignature(draft.tagPack) !== getTagPackSignature(saved.tagPack)) return true;
 
+    if (Boolean(draft.customModelEnabled) !== Boolean(saved.customModelEnabled)) return true;
+    if (Boolean(draft.customApiEnabled) !== Boolean(saved.customApiEnabled)) return true;
+    if (normalizeEndpointUrl(draft.customApiUrl || '') !== normalizeEndpointUrl(saved.customApiUrl || '')) return true;
+    if (String(draft.customApiKey || '').trim() !== String(saved.customApiKey || '').trim()) return true;
+    if (String(draft.customApiModel || '').trim() !== String(saved.customApiModel || '').trim()) return true;
+    if (String(draft.customApiVoice || '').trim() !== String(saved.customApiVoice || '').trim()) return true;
+    if (Boolean(draft.selfHostEnabled) !== Boolean(saved.selfHostEnabled)) return true;
+    if (normalizeSelfHostUrl(draft.selfHostUrl || '') !== normalizeSelfHostUrl(saved.selfHostUrl || '')) return true;
+    if (String(draft.selfHostApiKey || '').trim() !== String(saved.selfHostApiKey || '').trim()) return true;
+    if (String(draft.selfHostModel || '').trim() !== String(saved.selfHostModel || '').trim()) return true;
+    if (String(draft.selfHostVoice || '').trim() !== String(saved.selfHostVoice || '').trim()) return true;
+
     return false;
   }
 
@@ -2375,11 +2984,12 @@
     const candidateTtsId = typeof o.ttsId === 'string' && o.ttsId.trim()
       ? o.ttsId.trim()
       : inferPresetTtsId(rawDraft, fallbackTts);
-    const ttsId = (candidateTtsId && TTS_MODELS.some((t) => t.id === candidateTtsId))
-      ? candidateTtsId
+    const ttsId = (typeof candidateTtsId === 'string' && candidateTtsId.trim())
+      ? candidateTtsId.trim()
       : state.ttsId;
 
     const norm = normalizeVoicePreset(Object.assign({}, rawDraft, { ttsId }), rawDraft);
+    const voiceEndpoint = Object.freeze(getVoiceEndpointConfig(norm));
     const samples = Array.isArray(norm.samples)
       ? Object.freeze(norm.samples.map((s) => Object.freeze(Object.assign({}, s))))
       : Object.freeze([]);
@@ -2426,7 +3036,8 @@
       tagPackEnabled: norm.tagPackEnabled !== false,
       tagPack: frozenTagPack,
       tagMode,
-      tagPackActive
+      tagPackActive,
+      endpoint: voiceEndpoint
     });
   }
 
@@ -2477,8 +3088,16 @@
 
   function inferPresetTtsId(preset, fallbackTtsId) {
     const p = preset && typeof preset === 'object' ? preset : null;
-    if (p && typeof p.ttsId === 'string' && TTS_MODELS.some((t) => t.id === p.ttsId)) {
-      return p.ttsId;
+    if (p && p.customModelEnabled) {
+      if (p.selfHostEnabled && typeof p.selfHostModel === 'string' && p.selfHostModel.trim()) {
+        return p.selfHostModel.trim();
+      }
+      if (p.customApiEnabled && typeof p.customApiModel === 'string' && p.customApiModel.trim()) {
+        return p.customApiModel.trim();
+      }
+    }
+    if (p && typeof p.ttsId === 'string' && p.ttsId.trim()) {
+      return p.ttsId.trim();
     }
     if (p && typeof p.voiceId === 'string' && p.voiceId.trim()) {
       return 'fish-audio/s2.1-pro';
@@ -2493,8 +3112,8 @@
       if (ELEVENLABS_BYOK_FALLBACK_VOICES.some((ev) => ev.id === v)) return 'elevenlabs-byok';
       if (ELEVENLABS_OPENROUTER_FALLBACK_VOICES.includes(v)) return 'elevenlabs/eleven-v4-turbo';
     }
-    if (typeof fallbackTtsId === 'string' && TTS_MODELS.some((t) => t.id === fallbackTtsId)) {
-      return fallbackTtsId;
+    if (typeof fallbackTtsId === 'string' && fallbackTtsId.trim()) {
+      return fallbackTtsId.trim();
     }
     return TTS_MODELS[0].id;
   }
@@ -2741,6 +3360,24 @@
       customUrl: '',
       elevenlabs: ''
     },
+    customProviderKeys: [{ id: 'cpk-0', apiKey: '', url: '' }],
+    globalSelfHost: {
+      enabled: false,
+      url: '',
+      apiKey: '',
+      manualModel: ''
+    },
+    customStt: {
+      enabled: false,
+      mode: 'api',
+      apiUrl: '',
+      apiKey: '',
+      apiModel: '',
+      selfHostUrl: '',
+      selfHostApiKey: '',
+      selfHostModel: ''
+    },
+    activeLlmEndpointKey: '',
 
     chatModels: JSON.parse(JSON.stringify(FALLBACK_GEMINI_MODELS)),
     endpointModelsCache: {},
@@ -2917,6 +3554,9 @@
         customUrl: state.apiKeys.customUrl || '',
         elevenlabs: state.apiKeys.elevenlabs || ''
       },
+      customProviderKeys: normalizeCustomProviderEntries(state.customProviderKeys),
+      globalSelfHost: normalizeGlobalSelfHost(state.globalSelfHost),
+      customStt: normalizeCustomStt(state.customStt),
       activeChatId: state.activeChatId,
       nextOrder: state.nextOrder,
       modelId: state.modelId,
@@ -6697,7 +7337,7 @@
     PIN_LOCK_STORAGE_KEY, PIN_LOCK_MODES, COLOR_SCHEME_STORAGE_KEY, COLOR_SCHEME_DEFAULTS,
     HANDS_FREE_PAUSE_MIN_SEC, HANDS_FREE_PAUSE_MAX_SEC, HANDS_FREE_PAUSE_DEFAULT_SEC, HANDS_FREE_DEFAULT_RING_COLOR, HANDS_FREE_BUTTON_OPTIONS,
     PERSONA_MODES, TTS_SPEECH_MODES, LORE_DEFAULTS, LORE_KV_PREFIX,
-    ALL_THINKING_LEVELS, CUSTOM_API_PROVIDERS, CUSTOM_API_PROVIDER_META, FALLBACK_GEMINI_MODELS, AI_HISTORY_ACCESS_OPTIONS, AI_PERSONA_ACCESS_OPTIONS,
+    ALL_THINKING_LEVELS, CUSTOM_API_PROVIDERS, CUSTOM_API_PROVIDER_META, PROVIDER_URL_PRESETS, FALLBACK_GEMINI_MODELS, AI_HISTORY_ACCESS_OPTIONS, AI_PERSONA_ACCESS_OPTIONS,
     TTS_MODELS, TTS_PROFILES, ELEVEN_BYOK_MODEL_ID, TTS_SAMPLING_DEFAULTS, DSP_PRESETS,
     STT_MODELS, MORPH_MODES,
     GEMINI_VOICES, GROK_FALLBACK_VOICES, MISTRAL_VOXTRAL3_FALLBACK_VOICES, MISTRAL_MINI_FALLBACK_VOICES, HEYGEN_FALLBACK_VOICES,
@@ -6729,7 +7369,7 @@
     clampHandsFreePauseSec, normalizeHandsFreeButton, getHandsFreeButtonLabel,
     generatePersonaId, normalizePersonaMode, normalizeTtsSpeechMode, getActiveSpeechMode, clampLoreTokenBudget, clampLoreStickyTurns,
     normalizeUserProfile, getEffectiveUserProfile, normalizeAlternateGreetings, normalizeCardMeta, getPersonaLoreKey,
-    normalizeCustomApiProvider, detectCustomApiProvider, normalizeLockReasoning, normalizeSelfHostUrl, getPersonaLockedModelId, getPersonaEndpointConfig, normalizeHexColor, normalizePersonaVisual, normalizePersona, isPersonaDraftDirty,
+    normalizeEndpointUrl, detectProviderFromUrl, normalizeCustomApiProvider, detectCustomApiProvider, getProviderDisplayLabel, normalizeLockReasoning, normalizeSelfHostUrl, normalizePortableModelSlug, extractPortableModelFamily, resolvePortableModelId, normalizeCustomProviderEntry, normalizeCustomProviderEntries, normalizeGlobalSelfHost, normalizeCustomStt, getGlobalLlmEndpoints, getAvailableLlmEndpoints, resolveLlmEndpointByKey, getActiveSessionLlmEndpoint, findGlobalKeyForProvider, getVoiceEndpointConfig, getSttEndpointConfig, getPersonaLockedModelId, getPersonaEndpointConfig, normalizeHexColor, normalizePersonaVisual, normalizePersona, isPersonaDraftDirty,
     getLlmVendorKey, getTtsVendorKey, getLlmVendorIcon, getTtsVendorIcon, getActivePersona, getPersonaAiHistoryAccess, getEffectiveAiHistoryAccess, getPersonaAiPersonaAccess, getPersonaResolvedDisplayName, isPersonaNameTaken, makeUniquePersonaName, ensureUniquePersonaNames, clampDspMacroPercent, normalizeDspPreset, matchDspPresetId, clampDspBipolar20, clampDspCompressorPercent, normalizeVoiceSamples, generateVoiceId, normalizeVoicePreset, findVoicePresetEntry, resolveVoicePresetKey, getVoicePresetDisplayName, getPersonasLinkedToVoice, ensureVoicePresetsNormalized, computeVoiceSampleRefs, findExistingVoiceSampleBySha256, getVoicePresetFingerprint, resolveImportedVoicePreset, isVoiceDraftDirty,
     ttsModelSupportsSamplingParams, getActiveTtsSamplingParams, formatTtsSamplingKey, buildVoiceSnapshot,
     formatUsd3, formatCompactInt,

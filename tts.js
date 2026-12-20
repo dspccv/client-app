@@ -15,6 +15,7 @@
     openDB, idbGet, idbGetAll, idbGetAllKeys, idbPut, idbDeleteMany,
     recordUsageEntry, captureRateLimitHeaders,
     getTtsProfile, getTtsTagMode, parseTagPack, getTagPackSignature,
+    getVoiceEndpointConfig, findGlobalKeyForProvider, normalizeEndpointUrl,
     clampDspMacroPercent, getActiveTtsSamplingParams, formatTtsSamplingKey, buildVoiceSnapshot,
     showToast, getActiveChat, normalizeTtsSpeechMode, getActiveSpeechMode,
     setAudioSessionType, setPreservesPitch,
@@ -639,7 +640,7 @@
     }
 
     const prof = getTtsProfile(ttsId);
-    if (prof.provider === 'fish') return [];
+    if (prof.provider === 'fish' || prof.provider === 'openai_custom') return [];
     if (prof.provider === 'heygen') {
       return HEYGEN_FALLBACK_VOICES.map((v) => ({ id: v, name: v }));
     }
@@ -656,7 +657,11 @@
 
   function resolveVoiceDisplayName(ttsId, voiceIdOrName) {
     const list = getVoicesForTtsModel(ttsId);
-    if (!list.length) return getTtsProfile(ttsId).provider === 'fish' ? 'Default / Custom' : (voiceIdOrName || 'Puck');
+    if (!list.length) {
+      const prov = getTtsProfile(ttsId).provider;
+      if (prov === 'fish') return 'Default / Custom';
+      return String(voiceIdOrName || '').trim() || 'Default';
+    }
     const found = list.find((v) => v.id === voiceIdOrName || v.name === voiceIdOrName);
     if (found) return found.name;
     return voiceIdOrName || list[0].name;
@@ -664,7 +669,10 @@
 
   function resolveVoiceApiId(ttsId, voiceIdOrName) {
     const list = getVoicesForTtsModel(ttsId);
-    if (!list.length) return '';
+    if (!list.length) {
+      const prov = getTtsProfile(ttsId).provider;
+      return prov === 'fish' ? '' : String(voiceIdOrName || '').trim();
+    }
     const found = list.find((v) => v.id === voiceIdOrName || v.name === voiceIdOrName);
     if (found) return found.id;
     return list[0].id;
@@ -844,13 +852,15 @@
   }
 
   async function fetchElevenLabsByokVoices() {
-    const elKey = (state.apiKeys.elevenlabs || '').trim();
+    const globalEl = typeof findGlobalKeyForProvider === 'function' ? findGlobalKeyForProvider('elevenlabs') : null;
+    const elKey = (state.apiKeys.elevenlabs || '').trim() || (globalEl && globalEl.apiKey) || '';
+    const elBase = ((globalEl && globalEl.url) || 'https://api.elevenlabs.io/v1').replace(/\/+$/, '');
     if (!elKey) {
       state.elevenByokVoices = ELEVENLABS_BYOK_FALLBACK_VOICES.slice();
       return;
     }
     try {
-      const resp = await fetch('https://api.elevenlabs.io/v1/voices', {
+      const resp = await fetch(`${elBase}/voices`, {
         method: 'GET',
         headers: {
           Accept: 'application/json',
@@ -869,6 +879,52 @@
         }
       }
     } catch (_) {}
+  }
+
+  const selfHostTtsVoicesCache = new Map();
+
+  function getSelfHostVoicesCacheKey(rawUrl) {
+    return normalizeEndpointUrl(String(rawUrl || ''), { ensureV1: true }).toLowerCase();
+  }
+
+  function getSelfHostTtsVoices(rawUrl) {
+    const key = getSelfHostVoicesCacheKey(rawUrl);
+    if (!key) return [];
+    return selfHostTtsVoicesCache.get(key) || [];
+  }
+
+  async function fetchSelfHostTtsVoices(rawUrl, apiKey = '', opts = null) {
+    const showFeedback = Boolean(opts && opts.showFeedback);
+    const base = normalizeEndpointUrl(String(rawUrl || ''), { ensureV1: true });
+    if (!base || !/^https?:\/\//i.test(base)) {
+      if (showFeedback) showToast('Enter a valid Base URL first');
+      return [];
+    }
+    const headers = { Accept: 'application/json' };
+    const cleanKey = String(apiKey || '').trim();
+    if (cleanKey) headers.Authorization = `Bearer ${cleanKey}`;
+
+    const candidates = [`${base}/audio/voices`, `${base}/voices`];
+    for (let i = 0; i < candidates.length; i++) {
+      try {
+        const resp = await fetch(candidates[i], { method: 'GET', headers });
+        if (!resp.ok) continue;
+        const json = await resp.json();
+        const rawList = Array.isArray(json)
+          ? json
+          : (Array.isArray(json && json.voices)
+            ? json.voices
+            : (Array.isArray(json && json.data) ? json.data : []));
+        const voices = normalizeVoiceList(rawList);
+        if (voices.length > 0) {
+          selfHostTtsVoicesCache.set(base.toLowerCase(), voices);
+          if (showFeedback) showToast(`Loaded ${voices.length} voices`);
+          return voices;
+        }
+      } catch (_) {}
+    }
+    if (showFeedback) showToast('No voice list returned — enter Voice ID manually');
+    return [];
   }
 
   /* =========================================================================
@@ -3621,8 +3677,13 @@
   /* ---- Unified Provider Fetcher (ALWAYS generates clean speed=1.0 -> Canonical WAV) ---- */
   async function fetchTtsChunkCanonicalWav(chunkText, reqCfg, signal) {
     const { ttsId, voiceApiId, voiceId, samples, sampleTranscript, samplingParams, signature, messageLang, geminiTtsSysPrompt, geminiUseRawSysPrompt, geminiSysPromptKey } = reqCfg;
+    const ep = (reqCfg.endpoint && typeof reqCfg.endpoint === 'object')
+      ? reqCfg.endpoint
+      : getVoiceEndpointConfig(reqCfg.snapshot);
     const prof = getTtsProfile(ttsId);
-    const isGemini = prof.provider === 'gemini';
+    const isSelfHost = ep.mode === 'self_host';
+    const isOpenRouterEp = Boolean(ep.isOpenRouter);
+    const isGemini = prof.provider === 'gemini' && isOpenRouterEp;
     const chunkLang = isGemini ? detectTtsLanguage(chunkText, messageLang || null) : null;
     const cacheKey = buildTtsChunkCacheKey(signature, chunkText, chunkLang, isGemini, geminiSysPromptKey || '');
     const cached = await getTtsCachePersistent(cacheKey);
@@ -3637,7 +3698,7 @@
       throw abortErr;
     }
 
-    const ttsModelMeta = TTS_MODELS.find((t) => t.id === ttsId) || TTS_MODELS[0];
+    const ttsModelMeta = TTS_MODELS.find((t) => t.id === ttsId) || null;
     const hasBracketTags = isGemini && /\[[A-Za-z][A-Za-z0-9 ,./:;!?()'_-]{0,139}\]/.test(chunkText);
     const ttsInstructions = isGemini
       ? (geminiUseRawSysPrompt
@@ -3648,17 +3709,22 @@
     let fallbackPcmRate = prof.pcmRate || 24000;
     let usedFmt = prof.format || 'mp3';
 
-    if (ttsId === 'elevenlabs-byok') {
-      const elKey = (state.apiKeys.elevenlabs || '').trim();
+    if (ep.protocol === 'elevenlabs' || (ep.mode === 'app' && ttsId === 'elevenlabs-byok')) {
+      const elKey = (ep.apiKey || '').trim() || (state.apiKeys.elevenlabs || '').trim();
       if (!elKey) {
-        throw new Error('ElevenLabs Key is not set. Open Settings → AI Providers / API Keys.');
+        throw new Error('ElevenLabs Key is not set. Open Settings → AI Providers / API Keys or Persona Voice → Model, API Key and Self-Host.');
       }
-      const url = `https://api.elevenlabs.io/v1/text-to-speech/${encodeURIComponent(voiceApiId)}?output_format=pcm_24000`;
+      const elBase = (ep.baseUrl || 'https://api.elevenlabs.io/v1').replace(/\/+$/, '');
+      const elVoiceId = String((ep.mode !== 'app' ? ep.voice : '') || voiceApiId || voiceId || '21m00Tcm4TlvDq8ikWAM').trim();
+      const elModelId = ep.mode === 'app'
+        ? ELEVEN_BYOK_MODEL_ID
+        : (String(ep.model || '').trim() || ELEVEN_BYOK_MODEL_ID);
+      const url = `${elBase}/text-to-speech/${encodeURIComponent(elVoiceId)}?output_format=pcm_24000`;
       fallbackPcmRate = 24000;
       usedFmt = 'pcm';
       const bodyObj = {
         text: chunkText,
-        model_id: ELEVEN_BYOK_MODEL_ID
+        model_id: elModelId
       };
       if (samplingParams && typeof samplingParams.seed === 'number') {
         bodyObj.seed = samplingParams.seed;
@@ -3673,20 +3739,58 @@
         body: JSON.stringify(bodyObj),
         signal
       });
+    } else if (ep.protocol === 'fish' && ep.mode === 'custom_api' && !isOpenRouterEp) {
+      const fishKey = (ep.apiKey || '').trim();
+      if (!fishKey) {
+        throw new Error('Fish Audio API Key is not set in Persona Voice → Model, API Key and Self-Host.');
+      }
+      const fishBase = (ep.baseUrl || 'https://api.fish.audio/v1').replace(/\/+$/, '');
+      const url = /\/tts$/i.test(fishBase) ? fishBase : `${fishBase}/tts`;
+      usedFmt = 'mp3';
+      fallbackPcmRate = 0;
+      const bodyObj = {
+        text: chunkText,
+        format: 'mp3'
+      };
+      const refId = String(ep.voice || voiceId || '').trim();
+      if (refId) bodyObj.reference_id = refId;
+      if (samplingParams && typeof samplingParams.temperature === 'number') bodyObj.temperature = samplingParams.temperature;
+      if (samplingParams && typeof samplingParams.topP === 'number') bodyObj.top_p = samplingParams.topP;
+      const fishModelHdr = String(ep.model || '').trim().replace(/^fish-audio\//i, '');
+      const fishHeaders = {
+        'Content-Type': 'application/json',
+        Accept: 'audio/mpeg, audio/wav, */*',
+        Authorization: `Bearer ${fishKey}`
+      };
+      if (fishModelHdr) fishHeaders.model = fishModelHdr;
+      resp = await fetch(url, {
+        method: 'POST',
+        headers: fishHeaders,
+        body: JSON.stringify(bodyObj),
+        signal
+      });
     } else {
       let url = `${OPENROUTER_API_BASE}/audio/speech`;
-      let apiKey = (state.apiKeys.openrouter || '').trim();
-      let isOpenRouter = true;
+      let apiKey = (ep.apiKey || '').trim();
+      const isOpenRouter = isOpenRouterEp;
 
-      if (state.provider === 'direct') {
-        const base = (state.apiKeys.customUrl || '').trim().replace(/\/+$/, '');
+      if (isSelfHost) {
+        const base = (ep.baseUrl || '').trim().replace(/\/+$/, '');
         if (!base) {
-          throw new Error('Custom Endpoint URL is not set. Open Settings → AI Providers / API Keys.');
+          throw new Error('Self-Host TTS Base URL is not set. Open Persona Voice → Preset Settings → Model, API Key and Self-Host.');
         }
         url = /\/audio\/speech$/i.test(base) ? base : `${base}/audio/speech`;
-        isOpenRouter = false;
-      } else if (!apiKey) {
-        throw new Error('OpenRouter Key is not set. Open Settings → AI Providers / API Keys.');
+      } else if (ep.mode === 'custom_api') {
+        const base = (ep.baseUrl || OPENROUTER_API_BASE).trim().replace(/\/+$/, '');
+        url = /\/audio\/speech$/i.test(base) ? base : `${base}/audio/speech`;
+        if (!apiKey && ep.provider !== 'custom') {
+          throw new Error(`${ep.providerLabel || 'Voice API'} key is not set. Open Persona Voice → Preset Settings → Model, API Key and Self-Host.`);
+        }
+      } else {
+        apiKey = (state.apiKeys.openrouter || '').trim();
+        if (!apiKey) {
+          throw new Error('OpenRouter Key is not set. Open Settings and enter your OpenRouter Key.');
+        }
       }
 
       const headers = {
@@ -3699,9 +3803,9 @@
         headers['X-Title'] = 'Bossbucket';
       }
 
-      // Prepare stateless voice cloning reference (Fish Audio & HeyGen Voice) once before format loop
+      // Prepare stateless voice cloning reference (OpenRouter Fish Audio & HeyGen Voice) once before format loop
       let inputReferences = null;
-      if (prof.caps && prof.caps.samples && Array.isArray(samples) && samples.length > 0) {
+      if (isOpenRouter && prof.caps && prof.caps.samples && Array.isArray(samples) && samples.length > 0) {
         const refDataUrl = await buildSingleReferenceAudioDataUrl(samples, prof.maxSampleSec || 30);
         if (refDataUrl) {
           inputReferences = [{ type: 'input_audio', input_audio: { data: refDataUrl } }];
@@ -3715,14 +3819,18 @@
       }
 
       const attemptOrder = [];
-      const primaryFmt = resolvePreferredTtsFormat(ttsId);
-      attemptOrder.push(primaryFmt);
-      const fallbackFmts = prof.provider === 'gemini'
-        ? ['wav', 'pcm', '']
-        : (prof.provider === 'heygen' ? ['pcm', ''] : ['mp3', 'pcm', '']);
-      fallbackFmts.forEach((cand) => {
-        if (!attemptOrder.includes(cand)) attemptOrder.push(cand);
-      });
+      if (isSelfHost || (!isOpenRouter && prof.provider === 'openai_custom')) {
+        ['wav', 'mp3', ''].forEach((cand) => attemptOrder.push(cand));
+      } else {
+        const primaryFmt = resolvePreferredTtsFormat(ttsId);
+        attemptOrder.push(primaryFmt);
+        const fallbackFmts = prof.provider === 'gemini'
+          ? ['wav', 'pcm', '']
+          : (prof.provider === 'heygen' ? ['pcm', ''] : ['mp3', 'pcm', '']);
+        fallbackFmts.forEach((cand) => {
+          if (!attemptOrder.includes(cand)) attemptOrder.push(cand);
+        });
+      }
 
       let lastErrDetail = '';
       let lastErrStatus = 0;
@@ -3766,12 +3874,12 @@
         usedFmt = chosenFmt || 'auto';
         fallbackPcmRate = (chosenFmt === 'pcm' || prof.format === 'pcm') ? (prof.pcmRate || 24000) : 0;
 
-        // Server always produces 1.0x audio (Fish Audio never receives payload.speed)
+        // Server always produces 1.0x audio (Fish Audio & Self-Host never receive unnecessary params)
         const payload = {
-          model: ttsId,
+          model: ttsId || 'tts-1',
           input: chunkText
         };
-        if (prof.sendServerSpeed && prof.provider !== 'fish') {
+        if (isOpenRouter && prof.sendServerSpeed && prof.provider !== 'fish') {
           payload.speed = 1.0;
         }
         if (chosenFmt) {
@@ -3781,6 +3889,9 @@
         if (inputReferences) {
           // OpenRouter spec: voice and input_references are mutually exclusive for cloning models
           payload.input_references = inputReferences;
+        } else if (isSelfHost || ep.mode === 'custom_api') {
+          const customVoiceVal = String(ep.voice || voiceApiId || voiceId || '').trim();
+          if (customVoiceVal) payload.voice = customVoiceVal;
         } else if (prof.caps && prof.caps.voiceId && voiceId) {
           payload.voice = voiceId;
         } else if (voiceApiId) {
@@ -3798,7 +3909,7 @@
         }
 
         // Send active sampling/seed params at top-level payload (with graceful auto-drop if rejected)
-        if (samplingParams && !droppedOptions.has('__all_sampling__')) {
+        if (!isSelfHost && samplingParams && !droppedOptions.has('__all_sampling__')) {
           if (typeof samplingParams.temperature === 'number' && !droppedOptions.has('temperature')) {
             payload.temperature = samplingParams.temperature;
           }
@@ -4002,7 +4113,7 @@
     canonical.sourceFmt = usedFmt || (canonical.isPatchableWav ? 'wav' : 'mp3');
     putTtsCache(cacheKey, canonical);
 
-    const estCost = ttsModelMeta && ttsModelMeta.usdPer1MChars
+    const estCost = (isOpenRouterEp && ttsModelMeta && ttsModelMeta.usdPer1MChars)
       ? (chunkText.length / 1000000) * ttsModelMeta.usdPer1MChars
       : 0;
     recordUsageEntry({
@@ -4011,7 +4122,7 @@
       modelLabel: ttsModelMeta ? ttsModelMeta.name : ttsId,
       chars: chunkText.length,
       cost: estCost,
-      isFree: ttsModelMeta ? ttsModelMeta.usdPer1MChars === 0 : false
+      isFree: !isOpenRouterEp || (ttsModelMeta ? ttsModelMeta.usdPer1MChars === 0 : true)
     });
     bus.emit('usage:added');
 
@@ -4215,14 +4326,26 @@
 
   function buildRequestConfigFromSnapshot(snapshot) {
     const snap = (snapshot && typeof snapshot === 'object') ? snapshot : buildVoiceSnapshot();
-    const ttsId = snap.ttsId || state.ttsId;
-    const voiceApiId = resolveVoiceApiId(ttsId, snap.voice);
-    const voiceId = String(snap.voiceId || '').trim();
+    const endpoint = (snap.endpoint && typeof snap.endpoint === 'object')
+      ? snap.endpoint
+      : getVoiceEndpointConfig(snap);
+    const isCustomEp = endpoint.mode === 'custom_api' || endpoint.mode === 'self_host';
+    const ttsId = isCustomEp
+      ? (String(endpoint.model || '').trim() || (endpoint.mode === 'self_host' ? 'tts-1' : (snap.ttsId || state.ttsId)))
+      : (snap.ttsId || state.ttsId);
+    const customVoice = isCustomEp ? String(endpoint.voice || '').trim() : '';
+    const voiceApiId = customVoice || resolveVoiceApiId(ttsId, snap.voice);
+    const voiceId = (isCustomEp && endpoint.protocol === 'fish' && customVoice)
+      ? customVoice
+      : String(snap.voiceId || '').trim();
     const samples = Array.isArray(snap.samples) ? snap.samples.slice() : [];
     const sampleTranscript = String(snap.sampleTranscript || '').trim();
     const samplingParams = snap.samplingParams || getActiveTtsSamplingParams(ttsId, snap);
     const samplingKey = snap.samplingKey !== undefined ? snap.samplingKey : formatTtsSamplingKey(samplingParams);
-    const signature = buildVoiceCacheTag(ttsId, voiceApiId, voiceId, samples, sampleTranscript, samplingKey);
+    const epSig = isCustomEp
+      ? `::ep=${endpoint.mode}:${hashShortString(endpoint.baseUrl || '')}:${hashShortString(customVoice)}`
+      : '';
+    const signature = buildVoiceCacheTag(ttsId, voiceApiId, voiceId, samples, sampleTranscript, samplingKey) + epSig;
     const tagMode = getTtsTagMode(ttsId);
     const tpActive = isVoiceTagPackActive(ttsId, snap);
     const parsedTp = parseTagPack(snap.tagPack);
@@ -4252,6 +4375,7 @@
       geminiTtsSysPrompt,
       geminiUseRawSysPrompt,
       geminiSysPromptKey,
+      endpoint,
       snapshot: snap,
       messageLang: null
     };
@@ -6772,7 +6896,9 @@
     filterSpeechText: applySpeechModeFilter,
     preloadMp3Encoder,
     fetchModels: fetchOpenRouterTtsModels,
-    fetchElevenVoices: fetchElevenLabsByokVoices
+    fetchElevenVoices: fetchElevenLabsByokVoices,
+    getSelfHostVoices: getSelfHostTtsVoices,
+    fetchSelfHostVoices: fetchSelfHostTtsVoices
   };
 })(window.APP = window.APP || {});
 /* tts */

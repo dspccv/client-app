@@ -25,7 +25,7 @@
     popoverBackdrop, popoverMenu, drawer, measureCtx
   } = dom;
   const {
-    ALL_THINKING_LEVELS, CUSTOM_API_PROVIDERS, CUSTOM_API_PROVIDER_META,
+    ALL_THINKING_LEVELS, CUSTOM_API_PROVIDERS, CUSTOM_API_PROVIDER_META, PROVIDER_URL_PRESETS,
     TTS_MODELS, STT_MODELS, HANDS_FREE_DEFAULT_RING_COLOR, HANDS_FREE_BUTTON_OPTIONS, PILL_BG_ANIM_MODES, PILL_BG_TUNE_DEFAULTS, AI_HISTORY_ACCESS_OPTIONS, AI_PERSONA_ACCESS_OPTIONS, PIN_LOCK_MODES, ICONS,
     PERSONA_MODES, TTS_SPEECH_MODES, LORE_DEFAULTS,
     TAG_PACK_REACTIVITY_OPTIONS, TAG_PACK_TRANSITION_OPTIONS,
@@ -42,7 +42,9 @@
     normalizeTtsSeed, normalizeAiHistoryAccess, normalizeAiPersonaAccess, normalizePinMode,
     normalizeHandsFreeButton, getHandsFreeButtonLabel,
     clampPillBgTone, clampPillBgBlur, normalizePillBgAnimMode, normalizePillBgTune,
-    normalizeCustomApiProvider, detectCustomApiProvider, normalizeLockReasoning, normalizeSelfHostUrl, getPersonaLockedModelId, getPersonaEndpointConfig,
+    normalizeEndpointUrl, normalizeCustomApiProvider, detectCustomApiProvider, getProviderDisplayLabel,
+    getAvailableLlmEndpoints, getVoiceEndpointConfig,
+    normalizeLockReasoning, normalizeSelfHostUrl, getPersonaLockedModelId, getPersonaEndpointConfig,
     normalizeHexColor, normalizePersonaVisual, normalizePersona, normalizeCardMeta, isPersonaDraftDirty,
     generatePersonaId, normalizePersonaMode, normalizeTtsSpeechMode, clampLoreTokenBudget, clampLoreStickyTurns,
     normalizeUserProfile, getEffectiveUserProfile,
@@ -1643,8 +1645,23 @@
       : Object.assign({}, saved, { ttsId: inferPresetTtsId(saved, state.ttsId) });
     const presetData = normalizeVoicePreset(sourceObj, saved);
     presetData.ttsId = inferPresetTtsId(presetData, state.ttsId);
+    if (presetData.customModelEnabled) {
+      if (presetData.selfHostEnabled && presetData.selfHostVoice) presetData.voice = presetData.selfHostVoice;
+      else if (presetData.customApiEnabled && presetData.customApiVoice) presetData.voice = presetData.customApiVoice;
+    }
     presetData.name = getPresetDisplayName(key);
     delete presetData.id;
+    delete presetData.customModelEnabled;
+    delete presetData.customApiEnabled;
+    delete presetData.customApiUrl;
+    delete presetData.customApiKey;
+    delete presetData.customApiModel;
+    delete presetData.customApiVoice;
+    delete presetData.selfHostEnabled;
+    delete presetData.selfHostUrl;
+    delete presetData.selfHostApiKey;
+    delete presetData.selfHostModel;
+    delete presetData.selfHostVoice;
 
     const payload = {
       type: VOICE_CLIPBOARD_MARKER,
@@ -2426,16 +2443,22 @@
     return 12;
   }
 
+  let openPopoverAnchorEl = null;
+  let activeModelPopoverAnchorEl = null;
+  const expandedModelEndpointKeys = new Set();
+
   function closePopover() {
     state.openPopover = null;
     state.openInfoMsgId = null;
+    openPopoverAnchorEl = null;
+    activeModelPopoverAnchorEl = null;
     activePersonaModelPopoverState = null;
     popoverMenu.style.maxHeight = '';
     popoverMenu.style.zIndex = '';
     popoverBackdrop.style.zIndex = '';
     popoverMenu.classList.remove('open', 'drop-up', 'gemini-model-menu', 'selector-menu', 'info-popover');
     popoverBackdrop.classList.remove('visible');
-    document.querySelectorAll('.gemini-model-trigger.open, .panel-select-btn.open, .audio-preset-btn.open, .audio-select-btn.open, .media-mgr-tool-btn.open').forEach((el) => {
+    document.querySelectorAll('.gemini-model-trigger.open, .panel-select-btn.open, .audio-preset-btn.open, .audio-select-btn.open, .media-mgr-tool-btn.open, .url-combo-btn.open').forEach((el) => {
       el.classList.remove('open');
     });
     document.querySelectorAll('.msg-icon-btn.info-open').forEach((el) => {
@@ -2527,22 +2550,213 @@
     });
   }
 
+  const MDD_PLUS_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><line x1="12" y1="5" x2="12" y2="19"></line><line x1="5" y1="12" x2="19" y2="12"></line></svg>';
+
   function renderModelDropdownContent(preserveSearch = false) {
-    const ep = APP.chat && typeof APP.chat.getActiveEndpointConfig === 'function'
+    const activeEp = APP.chat && typeof APP.chat.getActiveEndpointConfig === 'function'
       ? APP.chat.getActiveEndpointConfig()
       : { providerLabel: 'OpenRouter', cacheKey: 'app:openrouter', mode: 'app' };
-    const models = APP.chat && typeof APP.chat.getActiveModels === 'function'
-      ? APP.chat.getActiveModels()
+    const availableEps = typeof getAvailableLlmEndpoints === 'function'
+      ? getAvailableLlmEndpoints()
+      : [activeEp];
+
+    if (!preserveSearch) {
+      modelSearchQuery = '';
+    }
+
+    // Multi-endpoint accordion UI when >1 endpoints exist (e.g. Global + Persona, or multiple global providers)
+    if (availableEps.length > 1) {
+      const renderMultiBody = (containerEl, q) => {
+        const queryTrim = String(q || '').trim();
+        let html = '';
+
+        availableEps.forEach((ep, epIdx) => {
+          const epKey = ep.cacheKey || `ep-${epIdx}`;
+          const models = APP.chat && typeof APP.chat.getModelsForEndpoint === 'function'
+            ? APP.chat.getModelsForEndpoint(ep)
+            : [];
+          const cacheEntry = APP.chat && typeof APP.chat.getEndpointCacheEntry === 'function'
+            ? APP.chat.getEndpointCacheEntry(ep)
+            : null;
+          const isLoading = Boolean(cacheEntry && cacheEntry.loading);
+          const errText = (cacheEntry && cacheEntry.error) || '';
+          const isActiveEp = epKey === activeEp.cacheKey;
+          const filtered = filterModelsListByQuery(models, queryTrim);
+
+          if (queryTrim && filtered.length === 0) {
+            return;
+          }
+
+          const isOpen = queryTrim ? true : expandedModelEndpointKeys.has(epKey);
+          const countLabel = isLoading
+            ? '…'
+            : (queryTrim ? `${filtered.length}` : `${models.length}`);
+
+          let modelsHtml = '';
+          if (isOpen) {
+            if (isActiveEp && state.modelId && !models.some((m) => m && m.id === state.modelId) && !queryTrim) {
+              const curObj = APP.chat.getCurrentModel();
+              modelsHtml += `
+                <button class="model-opt selected" data-select-model="${escapeHtml(state.modelId)}" data-ep-idx="${epIdx}" title="${escapeHtml(state.modelId)}">
+                  <span class="mdd-opt-lead">
+                    <span class="mdd-vendor-ico" aria-hidden="true">${getLlmVendorIcon(state.modelId)}</span>
+                    <span class="mdd-opt-label">${escapeHtml((curObj && curObj.label) || state.modelLabel || state.modelId)}</span>
+                  </span>
+                  ${ICONS.mddCheck}
+                </button>`;
+            }
+            if (filtered.length === 0) {
+              const emptyText = isLoading
+                ? `Loading ${ep.providerLabel}…`
+                : (errText || 'No models loaded — tap ↻');
+              modelsHtml += `<div class="mdd-status-row"><span>${escapeHtml(emptyText)}</span></div>`;
+            } else {
+              filtered.forEach((m) => {
+                const sel = (isActiveEp && state.modelId === m.id) ? 'selected' : '';
+                modelsHtml += `
+                  <button class="model-opt ${sel}" data-select-model="${escapeHtml(m.id)}" data-ep-idx="${epIdx}" title="${escapeHtml(m.id)}">
+                    <span class="mdd-opt-lead">
+                      <span class="mdd-vendor-ico" aria-hidden="true">${getLlmVendorIcon(m.id)}</span>
+                      <span class="mdd-opt-label">${escapeHtml(m.label)}</span>
+                    </span>
+                    ${ICONS.mddCheck}
+                  </button>`;
+              });
+            }
+          }
+
+          html += `
+            <div class="mdd-ep-group" data-ep-key="${escapeHtml(epKey)}">
+              <div class="mdd-ep-row">
+                <button type="button" class="mdd-ep-trigger${isActiveEp ? ' is-active-ep' : ''}${isOpen ? ' is-open' : ''}" data-toggle-ep-idx="${epIdx}" aria-expanded="${isOpen}">
+                  <span class="mdd-ep-title-wrap">
+                    <span class="mdd-ep-name">${escapeHtml(ep.providerLabel || ep.shortLabel || 'Endpoint')}</span>
+                    <span class="mdd-ep-count">${escapeHtml(countLabel)}</span>
+                  </span>
+                  <span class="mdd-ep-plus" aria-hidden="true">${MDD_PLUS_SVG}</span>
+                </button>
+                <button type="button" class="mdd-ep-refresh" data-refresh-ep-idx="${epIdx}" aria-label="Refresh ${escapeHtml(ep.providerLabel || 'endpoint')}"${isLoading ? ' disabled' : ''}>↻</button>
+              </div>
+              <div class="mdd-ep-models" data-ep-models-idx="${epIdx}"${isOpen ? '' : ' hidden'}>
+                ${modelsHtml}
+              </div>
+            </div>`;
+        });
+
+        if (!html && queryTrim) {
+          html = '<div class="mdd-status-row"><span>No matching models</span></div>';
+        }
+        containerEl.innerHTML = html;
+
+        containerEl.querySelectorAll('[data-toggle-ep-idx]').forEach((btn) => {
+          btn.addEventListener('click', (e) => {
+            e.stopPropagation();
+            const epIdx = Number(btn.dataset.toggleEpIdx);
+            const targetEp = availableEps[epIdx];
+            if (!targetEp || !targetEp.cacheKey) return;
+            const willOpen = !expandedModelEndpointKeys.has(targetEp.cacheKey);
+            if (willOpen) expandedModelEndpointKeys.add(targetEp.cacheKey);
+            else expandedModelEndpointKeys.delete(targetEp.cacheKey);
+
+            if (willOpen && APP.chat && typeof APP.chat.fetchModelsForEndpoint === 'function') {
+              const curList = APP.chat.getModelsForEndpoint(targetEp);
+              const cEntry = APP.chat.getEndpointCacheEntry(targetEp);
+              if ((!Array.isArray(curList) || curList.length === 0) && !(cEntry && cEntry.loading)) {
+                APP.chat.fetchModelsForEndpoint(targetEp, { showFeedback: false, force: false });
+              }
+            }
+
+            renderMultiBody(containerEl, modelSearchQuery);
+            if (activeModelPopoverAnchorEl) {
+              positionPopover(activeModelPopoverAnchorEl, { align: 'center', fixedWidth: 268 });
+            }
+            if (willOpen && targetEp.cacheKey === activeEp.cacheKey) {
+              requestAnimationFrame(() => {
+                if (state.openPopover !== 'model') return;
+                const listEl = containerEl.querySelector(`[data-ep-models-idx="${epIdx}"]`);
+                const selEl = listEl ? listEl.querySelector('.model-opt.selected') : null;
+                if (selEl && popoverMenu.scrollHeight > popoverMenu.clientHeight) {
+                  const targetTop = selEl.offsetTop - Math.floor((popoverMenu.clientHeight - selEl.offsetHeight) / 2);
+                  popoverMenu.scrollTop = Math.max(0, targetTop);
+                }
+              });
+            }
+          });
+        });
+
+        containerEl.querySelectorAll('[data-refresh-ep-idx]').forEach((btn) => {
+          btn.addEventListener('click', (e) => {
+            e.stopPropagation();
+            const epIdx = Number(btn.dataset.refreshEpIdx);
+            const targetEp = availableEps[epIdx];
+            if (targetEp && APP.chat && typeof APP.chat.fetchModelsForEndpoint === 'function') {
+              APP.chat.fetchModelsForEndpoint(targetEp, { showFeedback: true, force: true });
+            }
+          });
+        });
+
+        containerEl.querySelectorAll('[data-select-model]').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            const targetId = btn.dataset.selectModel;
+            const epIdx = Number(btn.dataset.epIdx);
+            const targetEp = availableEps[epIdx] || activeEp;
+            const list = APP.chat && typeof APP.chat.getModelsForEndpoint === 'function'
+              ? APP.chat.getModelsForEndpoint(targetEp)
+              : [];
+            const found = list.find((m) => m && m.id === targetId) ||
+              (APP.chat && typeof APP.chat.deriveModelMeta === 'function' ? APP.chat.deriveModelMeta({ id: targetId }, targetEp) : null);
+            if (!found) return;
+            APP.chat.applySelectedModel(found, true, targetEp);
+            closePopover();
+          });
+        });
+      };
+
+      const existingMultiWrap = preserveSearch ? popoverMenu.querySelector('#mddMultiEpWrap') : null;
+      const existingSearch = preserveSearch ? popoverMenu.querySelector('#mddModelSearchInput') : null;
+      if (existingMultiWrap && existingSearch) {
+        renderMultiBody(existingMultiWrap, modelSearchQuery);
+        if (activeModelPopoverAnchorEl) {
+          positionPopover(activeModelPopoverAnchorEl, { align: 'center', fixedWidth: 268 });
+        }
+        return;
+      }
+
+      popoverMenu.innerHTML = `
+        <div class="mdd-list">
+          <div class="mdd-search-wrap">
+            <input type="search" class="mdd-search-input" id="mddModelSearchInput" placeholder="Search models…" autocomplete="off" spellcheck="false" value="${escapeHtml(modelSearchQuery)}" />
+          </div>
+          <div class="mdd-list" id="mddMultiEpWrap"></div>
+        </div>`;
+
+      const multiWrap = popoverMenu.querySelector('#mddMultiEpWrap');
+      if (multiWrap) renderMultiBody(multiWrap, modelSearchQuery);
+
+      const searchEl = popoverMenu.querySelector('#mddModelSearchInput');
+      if (searchEl) {
+        searchEl.addEventListener('click', (e) => e.stopPropagation());
+        searchEl.addEventListener('input', () => {
+          modelSearchQuery = searchEl.value || '';
+          if (multiWrap) renderMultiBody(multiWrap, modelSearchQuery);
+          if (activeModelPopoverAnchorEl) {
+            positionPopover(activeModelPopoverAnchorEl, { align: 'center', fixedWidth: 268 });
+          }
+        });
+      }
+      return;
+    }
+
+    // Single-endpoint flat list (clean, zero extra click)
+    const ep = availableEps[0] || activeEp;
+    const models = APP.chat && typeof APP.chat.getModelsForEndpoint === 'function'
+      ? APP.chat.getModelsForEndpoint(ep)
       : (Array.isArray(state.chatModels) ? state.chatModels : []);
     const cacheEntry = APP.chat && typeof APP.chat.getEndpointCacheEntry === 'function'
       ? APP.chat.getEndpointCacheEntry(ep)
       : null;
     const isLoading = Boolean((cacheEntry && cacheEntry.loading) || state.modelsLoading);
     const errText = (cacheEntry && cacheEntry.error) || state.modelsError || '';
-
-    if (!preserveSearch) {
-      modelSearchQuery = '';
-    }
 
     let statusText = '';
     if (isLoading) {
@@ -2590,7 +2804,7 @@
           const found = models.find((m) => m && m.id === targetId) ||
             (APP.chat && typeof APP.chat.deriveModelMeta === 'function' ? APP.chat.deriveModelMeta({ id: targetId }, ep) : null);
           if (!found) return;
-          APP.chat.applySelectedModel(found, true);
+          APP.chat.applySelectedModel(found, true, ep);
           closePopover();
         });
       });
@@ -2932,7 +3146,11 @@
       closePopover();
       return;
     }
-    if (type !== 'info' && state.openPopover === type) {
+    if (type === 'urlPreset' && state.openPopover === 'urlPreset' && openPopoverAnchorEl === anchorEl) {
+      closePopover();
+      return;
+    }
+    if (type !== 'info' && type !== 'urlPreset' && state.openPopover === type) {
       closePopover();
       return;
     }
@@ -2943,6 +3161,7 @@
 
     closePopover();
     state.openPopover = type;
+    openPopoverAnchorEl = anchorEl || null;
 
     if (anchorEl && anchorEl.closest && anchorEl.closest('.drawer')) {
       popoverBackdrop.style.zIndex = '84';
@@ -2952,8 +3171,114 @@
     if (type === 'model') {
       anchorEl.classList.add('open');
       popoverMenu.classList.add('gemini-model-menu');
+      activeModelPopoverAnchorEl = anchorEl;
+      expandedModelEndpointKeys.clear();
       renderModelDropdownContent();
       positionPopover(anchorEl, { align: 'center', fixedWidth: 268 });
+    }
+
+    if (type === 'urlPreset') {
+      anchorEl.classList.add('open');
+      popoverMenu.classList.add('selector-menu');
+      const targetId = anchorEl.dataset.urlTarget || '';
+      const kind = anchorEl.dataset.urlKind || 'llm';
+      const targetInput = targetId ? document.getElementById(targetId) : null;
+      const curUrl = normalizeEndpointUrl((targetInput && targetInput.value) || '');
+      const list = (PROVIDER_URL_PRESETS && PROVIDER_URL_PRESETS[kind])
+        || (PROVIDER_URL_PRESETS && PROVIDER_URL_PRESETS.llm)
+        || [];
+
+      let html = '<div class="mdd-list">';
+      list.forEach((p) => {
+        const pUrl = normalizeEndpointUrl(p.url || '');
+        const sel = curUrl.toLowerCase() === pUrl.toLowerCase() ? 'selected' : '';
+        const sub = p.url ? p.url.replace(/^https?:\/\//i, '') : 'Detect automatically from key';
+        html += `
+          <button class="model-opt has-sub ${sel}" type="button" data-pick-url-preset="${escapeHtml(p.url || '')}">
+            <span class="model-opt-text">
+              <span class="model-opt-main">${escapeHtml(p.label)}</span>
+              <span class="model-opt-sub">${escapeHtml(sub)}</span>
+            </span>
+            ${ICONS.mddCheck}
+          </button>`;
+      });
+      html += '</div>';
+      popoverMenu.innerHTML = html;
+      positionPopover(anchorEl, { align: 'right', dropUp: false, autoFlip: true, fixedWidth: 272 });
+
+      popoverMenu.querySelectorAll('[data-pick-url-preset]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const pickedUrl = btn.dataset.pickUrlPreset || '';
+          if (targetInput) {
+            targetInput.value = pickedUrl;
+            targetInput.dispatchEvent(new Event('input', { bubbles: true }));
+            targetInput.dispatchEvent(new Event('change', { bubbles: true }));
+          }
+          closePopover();
+        });
+      });
+    }
+
+    if (type === 'voiceSelfHostVoice') {
+      anchorEl.classList.add('open');
+      popoverMenu.classList.add('selector-menu');
+      const renderShVoiceList = () => {
+        const shUrl = (state.voiceDraft && state.voiceDraft.selfHostUrl) || '';
+        const curVoice = (state.voiceDraft && state.voiceDraft.selfHostVoice) || '';
+        const voices = (APP.tts && typeof APP.tts.getSelfHostVoices === 'function')
+          ? APP.tts.getSelfHostVoices(shUrl)
+          : [];
+        let html = '<div class="mdd-list">';
+        html += `
+          <div class="mdd-status-row">
+            <span>Self-Host voices · ${voices.length}</span>
+            <button type="button" class="mdd-refresh-btn" id="mddShVoicesRefreshBtn">↻</button>
+          </div>`;
+        if (voices.length === 0) {
+          html += '<div class="mdd-status-row"><span>No fetched voices — enter ID manually or tap ↻</span></div>';
+        } else {
+          voices.forEach((v) => {
+            const sel = (curVoice === v.id || curVoice === v.name) ? 'selected' : '';
+            html += `
+              <button class="model-opt ${sel}" type="button" data-pick-sh-voice="${escapeHtml(v.id)}">
+                <span>${escapeHtml(v.name)}</span>
+                ${ICONS.mddCheck}
+              </button>`;
+          });
+        }
+        html += '</div>';
+        popoverMenu.innerHTML = html;
+        positionPopover(anchorEl, { align: 'right', dropUp: false, autoFlip: true, fixedWidth: 256 });
+
+        const refBtn = popoverMenu.querySelector('#mddShVoicesRefreshBtn');
+        if (refBtn) {
+          refBtn.addEventListener('click', async (e) => {
+            e.stopPropagation();
+            if (APP.tts && typeof APP.tts.fetchSelfHostVoices === 'function') {
+              refBtn.disabled = true;
+              await APP.tts.fetchSelfHostVoices(
+                state.voiceDraft && state.voiceDraft.selfHostUrl,
+                state.voiceDraft && state.voiceDraft.selfHostApiKey,
+                { showFeedback: true }
+              );
+              if (state.openPopover === 'voiceSelfHostVoice') renderShVoiceList();
+            }
+          });
+        }
+        popoverMenu.querySelectorAll('[data-pick-sh-voice]').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            const nextV = btn.dataset.pickShVoice || '';
+            if (nextV !== state.voiceDraft.selfHostVoice) {
+              stopTtsOnManualVoiceChange('manual_voice_change');
+            }
+            state.voiceDraft.selfHostVoice = nextV;
+            syncAudioPanelUI();
+            persistSettings();
+            closePopover();
+          });
+        });
+      };
+      renderShVoiceList();
     }
 
     if (type === 'thinking') {
@@ -4711,7 +5036,18 @@
         dspComms: Boolean(state.voiceDraft && state.voiceDraft.dspComms),
         dspPreset: normalizeDspPreset(state.voiceDraft && state.voiceDraft.dspPreset),
         tagPackEnabled: state.voiceDraft.tagPackEnabled !== false,
-        tagPack: normalizeTagPack(state.voiceDraft.tagPack)
+        tagPack: normalizeTagPack(state.voiceDraft.tagPack),
+        customModelEnabled: Boolean(state.voiceDraft && state.voiceDraft.customModelEnabled),
+        customApiEnabled: Boolean(state.voiceDraft && state.voiceDraft.customApiEnabled),
+        customApiUrl: normalizeEndpointUrl((state.voiceDraft && state.voiceDraft.customApiUrl) || ''),
+        customApiKey: String((state.voiceDraft && state.voiceDraft.customApiKey) || '').trim(),
+        customApiModel: String((state.voiceDraft && state.voiceDraft.customApiModel) || '').trim(),
+        customApiVoice: String((state.voiceDraft && state.voiceDraft.customApiVoice) || '').trim(),
+        selfHostEnabled: Boolean(state.voiceDraft && state.voiceDraft.selfHostEnabled),
+        selfHostUrl: normalizeSelfHostUrl((state.voiceDraft && state.voiceDraft.selfHostUrl) || ''),
+        selfHostApiKey: String((state.voiceDraft && state.voiceDraft.selfHostApiKey) || '').trim(),
+        selfHostModel: String((state.voiceDraft && state.voiceDraft.selfHostModel) || '').trim(),
+        selfHostVoice: String((state.voiceDraft && state.voiceDraft.selfHostVoice) || '').trim()
       }),
       state.voiceDraft
     );
@@ -4762,6 +5098,15 @@
     if (normalizeTtsSeed(aDraft.seed) !== normalizeTtsSeed(bDraft.seed)) return true;
     if (Boolean(aDraft.tagPackEnabled !== false) !== Boolean(bDraft.tagPackEnabled !== false)) return true;
     if (core.getTagPackSignature && core.getTagPackSignature(aDraft.tagPack) !== core.getTagPackSignature(bDraft.tagPack)) return true;
+    if (Boolean(aDraft.customModelEnabled) !== Boolean(bDraft.customModelEnabled)) return true;
+    if (Boolean(aDraft.customApiEnabled) !== Boolean(bDraft.customApiEnabled)) return true;
+    if (normalizeEndpointUrl(aDraft.customApiUrl || '') !== normalizeEndpointUrl(bDraft.customApiUrl || '')) return true;
+    if (String(aDraft.customApiModel || '').trim() !== String(bDraft.customApiModel || '').trim()) return true;
+    if (String(aDraft.customApiVoice || '').trim() !== String(bDraft.customApiVoice || '').trim()) return true;
+    if (Boolean(aDraft.selfHostEnabled) !== Boolean(bDraft.selfHostEnabled)) return true;
+    if (normalizeSelfHostUrl(aDraft.selfHostUrl || '') !== normalizeSelfHostUrl(bDraft.selfHostUrl || '')) return true;
+    if (String(aDraft.selfHostModel || '').trim() !== String(bDraft.selfHostModel || '').trim()) return true;
+    if (String(aDraft.selfHostVoice || '').trim() !== String(bDraft.selfHostVoice || '').trim()) return true;
     return false;
   }
 
@@ -6636,6 +6981,187 @@
       dspAccordionBody.appendChild(dspSpaceBlock);
     }
 
+    // Per-Voice Model, API Key and Self-Host sub-accordion bindings
+    const voiceModelApiBtn = document.getElementById('voiceModelApiAccordionBtn');
+    const voiceModelApiCol = document.getElementById('voiceModelApiCollapse');
+    if (voiceModelApiBtn && voiceModelApiCol) {
+      voiceModelApiBtn.addEventListener('click', () => {
+        if (state.micState !== 'idle') return;
+        toggleAccordion(voiceModelApiBtn, voiceModelApiCol);
+      });
+    }
+
+    const vCustomModelToggle = document.getElementById('voiceCustomModelToggle');
+    const vCustomApiToggle = document.getElementById('voiceCustomApiToggle');
+    const vCustomApiUrlInput = document.getElementById('voiceCustomApiUrlInput');
+    const vCustomApiKeyInput = document.getElementById('voiceCustomApiKeyInput');
+    const vCustomApiModelInput = document.getElementById('voiceCustomApiModelInput');
+    const vCustomApiVoiceInput = document.getElementById('voiceCustomApiVoiceInput');
+    const vSelfHostToggle = document.getElementById('voiceSelfHostToggle');
+    const vSelfHostUrlInput = document.getElementById('voiceSelfHostUrlInput');
+    const vSelfHostRefreshBtn = document.getElementById('voiceSelfHostRefreshBtn');
+    const vSelfHostKeyInput = document.getElementById('voiceSelfHostKeyInput');
+    const vSelfHostModelInput = document.getElementById('voiceSelfHostModelInput');
+    const vSelfHostVoiceInput = document.getElementById('voiceSelfHostVoiceInput');
+
+    if (vCustomModelToggle) {
+      vCustomModelToggle.addEventListener('click', () => {
+        if (state.micState !== 'idle') return;
+        stopTtsOnManualVoiceChange('manual_voice_change');
+        state.voiceDraft.customModelEnabled = !Boolean(state.voiceDraft.customModelEnabled);
+        if (state.voiceDraft.customModelEnabled && !state.voiceDraft.customApiEnabled && !state.voiceDraft.selfHostEnabled) {
+          state.voiceDraft.customApiEnabled = true;
+        }
+        syncAudioPanelUI();
+        persistSettings();
+      });
+    }
+    if (vCustomApiToggle) {
+      vCustomApiToggle.addEventListener('click', () => {
+        if (state.micState !== 'idle' || !state.voiceDraft.customModelEnabled) return;
+        stopTtsOnManualVoiceChange('manual_voice_change');
+        const nextOn = !Boolean(state.voiceDraft.customApiEnabled);
+        state.voiceDraft.customApiEnabled = nextOn;
+        if (nextOn) state.voiceDraft.selfHostEnabled = false;
+        syncAudioPanelUI();
+        persistSettings();
+      });
+    }
+    if (vSelfHostToggle) {
+      vSelfHostToggle.addEventListener('click', () => {
+        if (state.micState !== 'idle' || !state.voiceDraft.customModelEnabled) return;
+        stopTtsOnManualVoiceChange('manual_voice_change');
+        const nextOn = !Boolean(state.voiceDraft.selfHostEnabled);
+        state.voiceDraft.selfHostEnabled = nextOn;
+        if (nextOn) state.voiceDraft.customApiEnabled = false;
+        syncAudioPanelUI();
+        persistSettings();
+        if (nextOn && state.voiceDraft.selfHostUrl && APP.tts && typeof APP.tts.fetchSelfHostVoices === 'function') {
+          APP.tts.fetchSelfHostVoices(state.voiceDraft.selfHostUrl, state.voiceDraft.selfHostApiKey, { showFeedback: false });
+        }
+      });
+    }
+
+    const bindVoiceApiInput = (el, key, normFn, maxLen = 256) => {
+      if (!el) return;
+      el.addEventListener('input', () => {
+        const val = normFn ? normFn(el.value) : String(el.value || '').trim().slice(0, maxLen);
+        if (val !== state.voiceDraft[key]) {
+          stopTtsOnManualVoiceChange('manual_voice_change');
+        }
+        state.voiceDraft[key] = val;
+        syncAudioDirtyBar();
+        persistSettings();
+      });
+      el.addEventListener('change', () => {
+        const val = normFn ? normFn(el.value) : String(el.value || '').trim().slice(0, maxLen);
+        state.voiceDraft[key] = val;
+        if (el.value !== val) el.value = val;
+        syncAudioPanelUI();
+        persistSettings();
+      });
+      el.addEventListener('blur', () => {
+        const val = normFn ? normFn(el.value) : String(el.value || '').trim().slice(0, maxLen);
+        state.voiceDraft[key] = val;
+        if (el.value !== val) el.value = val;
+        syncAudioPanelUI();
+        persistSettings();
+      });
+    };
+
+    bindVoiceApiInput(vCustomApiUrlInput, 'customApiUrl', (v) => normalizeEndpointUrl(v), 320);
+    bindVoiceApiInput(vCustomApiKeyInput, 'customApiKey', null, 256);
+    bindVoiceApiInput(vCustomApiModelInput, 'customApiModel', null, 160);
+    bindVoiceApiInput(vCustomApiVoiceInput, 'customApiVoice', null, 128);
+    bindVoiceApiInput(vSelfHostUrlInput, 'selfHostUrl', (v) => normalizeSelfHostUrl(v), 320);
+    bindVoiceApiInput(vSelfHostKeyInput, 'selfHostApiKey', null, 256);
+    bindVoiceApiInput(vSelfHostModelInput, 'selfHostModel', null, 160);
+    bindVoiceApiInput(vSelfHostVoiceInput, 'selfHostVoice', null, 128);
+
+    if (vSelfHostRefreshBtn) {
+      vSelfHostRefreshBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        if (state.micState !== 'idle' || vSelfHostRefreshBtn.disabled) return;
+        if (APP.tts && typeof APP.tts.fetchSelfHostVoices === 'function') {
+          APP.tts.fetchSelfHostVoices(
+            state.voiceDraft && state.voiceDraft.selfHostUrl,
+            state.voiceDraft && state.voiceDraft.selfHostApiKey,
+            { showFeedback: true }
+          );
+        }
+      });
+    }
+
+  }
+
+  function syncVoiceModelApiUI() {
+    const d = state.voiceDraft || {};
+    const isMicLocked = state.micState !== 'idle';
+    const masterOn = Boolean(d.customModelEnabled);
+    const apiOn = masterOn && Boolean(d.customApiEnabled);
+    const shOn = masterOn && Boolean(d.selfHostEnabled) && !apiOn;
+    const overrideActive = apiOn || shOn;
+
+    if (audioBaseCardEl) {
+      audioBaseCardEl.classList.toggle('is-muted-override', overrideActive);
+    }
+
+    const setSw = (btnId, valId, isOn, disabled) => {
+      const btn = document.getElementById(btnId);
+      const valEl = document.getElementById(valId);
+      if (btn) {
+        btn.setAttribute('aria-checked', String(Boolean(isOn)));
+        btn.disabled = Boolean(disabled);
+        const pill = btn.querySelector('.audio-toggle-btn');
+        if (pill) pill.classList.toggle('is-on', Boolean(isOn));
+      }
+      if (valEl) valEl.textContent = isOn ? 'On' : 'Off';
+    };
+
+    const setSubRow = (rowId, ctrlIds, enabled) => {
+      const row = document.getElementById(rowId);
+      const active = Boolean(enabled && !isMicLocked);
+      if (row) row.classList.toggle('is-disabled', !active);
+      ctrlIds.forEach((cid) => {
+        const el = document.getElementById(cid);
+        if (!el) return;
+        el.disabled = !active;
+        if (!active) el.setAttribute('aria-disabled', 'true');
+        else el.removeAttribute('aria-disabled');
+      });
+    };
+
+    setSw('voiceCustomModelToggle', 'voiceCustomModelVal', masterOn, isMicLocked);
+    const wrapEl = document.getElementById('voiceModelApiWrap');
+    if (wrapEl) wrapEl.classList.toggle('is-disabled', !masterOn || isMicLocked);
+
+    setSw('voiceCustomApiToggle', 'voiceCustomApiVal', Boolean(d.customApiEnabled), !masterOn || isMicLocked);
+    setSubRow('voiceCustomApiUrlRow', ['voiceCustomApiUrlInput', 'voiceCustomApiUrlPresetBtn'], apiOn);
+    setSubRow('voiceCustomApiKeyRow', ['voiceCustomApiKeyInput'], apiOn);
+    setSubRow('voiceCustomApiModelRow', ['voiceCustomApiModelInput'], apiOn);
+    setSubRow('voiceCustomApiVoiceRow', ['voiceCustomApiVoiceInput'], apiOn);
+
+    setSw('voiceSelfHostToggle', 'voiceSelfHostVal', Boolean(d.selfHostEnabled), !masterOn || isMicLocked);
+    setSubRow('voiceSelfHostUrlRow', ['voiceSelfHostUrlInput', 'voiceSelfHostRefreshBtn'], shOn);
+    setSubRow('voiceSelfHostKeyRow', ['voiceSelfHostKeyInput'], shOn);
+    setSubRow('voiceSelfHostModelRow', ['voiceSelfHostModelInput'], shOn);
+    setSubRow('voiceSelfHostVoiceRow', ['voiceSelfHostVoiceInput', 'voiceSelfHostVoicePickerBtn'], shOn);
+
+    const setVal = (id, v) => {
+      const el = document.getElementById(id);
+      if (el && el !== document.activeElement) {
+        const s = typeof v === 'string' ? v : '';
+        if (el.value !== s) el.value = s;
+      }
+    };
+    setVal('voiceCustomApiUrlInput', d.customApiUrl);
+    setVal('voiceCustomApiKeyInput', d.customApiKey);
+    setVal('voiceCustomApiModelInput', d.customApiModel);
+    setVal('voiceCustomApiVoiceInput', d.customApiVoice);
+    setVal('voiceSelfHostUrlInput', d.selfHostUrl);
+    setVal('voiceSelfHostKeyInput', d.selfHostApiKey);
+    setVal('voiceSelfHostModelInput', d.selfHostModel);
+    setVal('voiceSelfHostVoiceInput', d.selfHostVoice);
   }
 
   function syncTtsSamplingSlidersDisabledState() {
@@ -6766,6 +7292,8 @@
       if (dspDis) s.setAttribute('aria-disabled', 'true');
       else s.removeAttribute('aria-disabled');
     });
+
+    syncVoiceModelApiUI();
   }
 
   function syncAudioPanelUI() {
@@ -6773,13 +7301,13 @@
 
     const d = state.voiceDraft;
     const prof = getTtsProfile(state.ttsId);
-    const ttsObj = TTS_MODELS.find((t) => t.id === state.ttsId) || TTS_MODELS[0];
+    const ttsObj = TTS_MODELS.find((t) => t.id === state.ttsId) || null;
 
     if (voicePresetSelectLabel) {
       voicePresetSelectLabel.textContent = getPresetDisplayName(state.activeVoicePreset);
     }
 
-    ttsSelectLabel.textContent = ttsObj.name;
+    ttsSelectLabel.textContent = ttsObj ? ttsObj.name : (state.ttsId || TTS_MODELS[0].name);
     const baseVoiceLabel = APP.tts.resolveVoiceName(state.ttsId, d.voice);
     const hasSampleOverride = Boolean(prof.caps.voice && prof.caps.samples && Array.isArray(d.samples) && d.samples.length > 0);
     voiceSelectLabel.textContent = hasSampleOverride ? `${baseVoiceLabel} · Sample` : baseVoiceLabel;
@@ -9308,6 +9836,7 @@
     let customApiKeyFetchTimer = null;
     const customModelToggle = document.getElementById('personaCustomModelToggle');
     const customApiToggle = document.getElementById('personaCustomApiToggle');
+    const customApiUrlInput = document.getElementById('personaCustomApiUrlInput');
     const customApiKeyInput = document.getElementById('personaCustomApiKeyInput');
     const customApiRefreshBtn = document.getElementById('personaCustomApiRefreshBtn');
     const selfHostToggle = document.getElementById('personaSelfHostToggle');
@@ -9360,6 +9889,34 @@
             APP.chat.fetchModelsForEndpoint(ep, { showFeedback: false, force: false });
           }
         }
+      });
+    }
+
+    if (customApiUrlInput) {
+      customApiUrlInput.addEventListener('input', () => {
+        state.personaDraft.customApiUrl = normalizeEndpointUrl(customApiUrlInput.value);
+        state.personaDraft.customApiProvider = 'auto';
+        syncPersonaUI();
+        persistSettings();
+      });
+      customApiUrlInput.addEventListener('change', () => {
+        const clean = normalizeEndpointUrl(customApiUrlInput.value);
+        state.personaDraft.customApiUrl = clean;
+        state.personaDraft.customApiProvider = 'auto';
+        if (customApiUrlInput.value !== clean) customApiUrlInput.value = clean;
+        syncPersonaUI();
+        persistSettings();
+        const ep = getDraftEndpointConfigForBlock('custom_api');
+        if (APP.chat && typeof APP.chat.fetchModelsForEndpoint === 'function' && (ep.isOpenRouter || ep.apiKey)) {
+          APP.chat.fetchModelsForEndpoint(ep, { showFeedback: false, force: false });
+        }
+      });
+      customApiUrlInput.addEventListener('blur', () => {
+        const clean = normalizeEndpointUrl(customApiUrlInput.value);
+        state.personaDraft.customApiUrl = clean;
+        if (customApiUrlInput.value !== clean) customApiUrlInput.value = clean;
+        syncPersonaUI();
+        persistSettings();
       });
     }
 
@@ -10040,15 +10597,13 @@
       ? APP.chat.getEndpointCacheEntry(apiEp)
       : null;
 
-    const provExp = normalizeCustomApiProvider(d.customApiProvider);
-    const provLabelEl = document.getElementById('personaCustomApiProviderLabel');
-    if (provLabelEl) {
-      if (provExp === 'auto') {
-        const detectedMeta = CUSTOM_API_PROVIDER_META[detectCustomApiProvider(d.customApiKey, 'auto')] || CUSTOM_API_PROVIDER_META.openrouter;
-        provLabelEl.textContent = `Auto (${detectedMeta.label})`;
-      } else {
-        const foundProv = (CUSTOM_API_PROVIDERS || []).find((p) => p.id === provExp);
-        provLabelEl.textContent = foundProv ? foundProv.label : provExp;
+    const apiUrlInput = document.getElementById('personaCustomApiUrlInput');
+    if (apiUrlInput) {
+      const detectedProv = detectCustomApiProvider(d.customApiKey, 'auto', d.customApiUrl);
+      apiUrlInput.placeholder = `Auto (${getProviderDisplayLabel(detectedProv, d.customApiUrl)})`;
+      if (apiUrlInput !== document.activeElement) {
+        const nextUrl = typeof d.customApiUrl === 'string' ? d.customApiUrl : '';
+        if (apiUrlInput.value !== nextUrl) apiUrlInput.value = nextUrl;
       }
     }
 
@@ -10075,7 +10630,7 @@
       apiReasonLbl.textContent = apiReasonInfo.available ? getLockReasoningLabel(d.customApiReasoning) : 'None';
     }
 
-    setSubRow('personaCustomApiProviderRow', ['personaCustomApiProviderBtn'], apiOn);
+    setSubRow('personaCustomApiUrlRow', ['personaCustomApiUrlInput', 'personaCustomApiUrlPresetBtn'], apiOn);
     setSubRow('personaCustomApiKeyRow', ['personaCustomApiKeyInput', 'personaCustomApiRefreshBtn'], apiOn);
     setSubRow('personaCustomApiModelRow', ['personaCustomApiModelBtn'], apiOn);
     setSubRow('personaCustomApiReasoningRow', ['personaCustomApiReasoningBtn'], apiOn && apiReasonInfo.available);

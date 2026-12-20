@@ -12,6 +12,8 @@
     normalizeAiHistoryAccess, clampAutoBackupIntervalMin, clampAutoBackupMaxFiles,
     normalizePinMode, getPinDigitLength, normalizePinHash, isPinLockActive, syncPinLockCacheFlag,
     normalizeColorScheme, applyColorScheme,
+    normalizeCustomProviderEntries, normalizeGlobalSelfHost, normalizeCustomStt,
+    getPersonaEndpointConfig, findGlobalKeyForProvider,
     clampHandsFreePauseSec, normalizeHandsFreeButton,
     normalizeUserProfile, normalizePersona, getPersonaAiHistoryAccess, ensureUniquePersonaNames, clampDspBipolar20, clampDspCompressorPercent, normalizeVoicePreset,
     ensureVoicePresetsNormalized, findVoicePresetEntry, resolveVoicePresetKey,
@@ -97,6 +99,15 @@
         state.apiKeys.customUrl = s.apiKeys.customUrl || '';
         state.apiKeys.elevenlabs = s.apiKeys.elevenlabs || '';
       }
+      if (Array.isArray(s.customProviderKeys) && s.customProviderKeys.length > 0) {
+        state.customProviderKeys = normalizeCustomProviderEntries(s.customProviderKeys);
+      }
+      if (s.globalSelfHost && typeof s.globalSelfHost === 'object') {
+        state.globalSelfHost = normalizeGlobalSelfHost(s.globalSelfHost);
+      }
+      if (s.customStt && typeof s.customStt === 'object') {
+        state.customStt = normalizeCustomStt(s.customStt);
+      }
       if (typeof s.nextOrder === 'number') state.nextOrder = s.nextOrder;
       if (typeof s.flexEnabled === 'boolean') state.flexEnabled = s.flexEnabled;
       if (typeof s.thinking === 'string') state.thinking = s.thinking;
@@ -126,7 +137,7 @@
       state.globalHistoryAccess = s.globalHistoryAccess !== false;
       state.colorScheme = normalizeColorScheme(s.colorScheme);
 
-      if (s.ttsId && TTS_MODELS.some((t) => t.id === s.ttsId)) state.ttsId = s.ttsId;
+      if (typeof s.ttsId === 'string' && s.ttsId.trim()) state.ttsId = s.ttsId.trim();
       if (s.sttId && STT_MODELS.some((st) => st.id === s.sttId)) state.sttId = s.sttId;
       if (s.handsFreePauseSec !== undefined) state.handsFreePauseSec = clampHandsFreePauseSec(s.handsFreePauseSec);
       if (s.handsFreeButton !== undefined) state.handsFreeButton = normalizeHandsFreeButton(s.handsFreeButton);
@@ -167,8 +178,8 @@
         if (activeVp && typeof activeVp.speed === 'number') {
           state.voiceDraft.speed = activeVp.speed;
         }
-        if (state.voiceDraft.ttsId && TTS_MODELS.some((t) => t.id === state.voiceDraft.ttsId)) {
-          state.ttsId = state.voiceDraft.ttsId;
+        if (typeof state.voiceDraft.ttsId === 'string' && state.voiceDraft.ttsId.trim()) {
+          state.ttsId = state.voiceDraft.ttsId.trim();
         }
         if (state.voiceDraft.morphId && MORPH_MODES.some((m) => m.id === state.voiceDraft.morphId)) {
           state.morphId = state.voiceDraft.morphId;
@@ -269,13 +280,35 @@
         APP.chat.applySelectedModel(state.chatModels[0], false);
       }
 
-      // Restore active persona's locked endpoint / model / reasoning on cold start
+      // Migrate legacy kv/customProviderKeys when not yet saved inside settings
+      const hasSettingsCustomKeys = Boolean(
+        Array.isArray(s.customProviderKeys) &&
+        s.customProviderKeys.some((e) => e && (typeof e === 'string' ? e.trim() : (String(e.apiKey || e.value || '').trim() || String(e.url || '').trim())))
+      );
+      if (!hasSettingsCustomKeys) {
+        const legacyCustomRec = await idbGet('kv', 'customProviderKeys');
+        if (legacyCustomRec && Array.isArray(legacyCustomRec.value) && legacyCustomRec.value.length > 0) {
+          state.customProviderKeys = normalizeCustomProviderEntries(legacyCustomRec.value);
+          personasNeedsIdPersist = true;
+        } else if ((state.apiKeys.elevenlabs || '').trim()) {
+          state.customProviderKeys = normalizeCustomProviderEntries([{ id: 'cpk-0', apiKey: state.apiKeys.elevenlabs, url: '' }]);
+        }
+      }
+      if (!state.apiKeys.elevenlabs && typeof findGlobalKeyForProvider === 'function') {
+        const elMatch = findGlobalKeyForProvider('elevenlabs');
+        if (elMatch && elMatch.apiKey) state.apiKeys.elevenlabs = elMatch.apiKey;
+      }
+
+      // Restore active persona's or global Self-Host endpoint / model / reasoning on cold start
+      const coldEp = typeof getPersonaEndpointConfig === 'function' ? getPersonaEndpointConfig(activePer) : null;
+      state.activeLlmEndpointKey = (coldEp && coldEp.cacheKey) || '';
       if (
-        activePer &&
-        activePer.customModelEnabled &&
-        (activePer.customApiEnabled || activePer.selfHostEnabled) &&
         APP.chat &&
-        typeof APP.chat.applyPersonaEndpoint === 'function'
+        typeof APP.chat.applyPersonaEndpoint === 'function' &&
+        (
+          (activePer && activePer.customModelEnabled && (activePer.customApiEnabled || activePer.selfHostEnabled)) ||
+          (state.globalSelfHost && state.globalSelfHost.enabled && state.globalSelfHost.url)
+        )
       ) {
         APP.chat.applyPersonaEndpoint(activePer, { persist: false, skipFetch: true });
       }
@@ -451,7 +484,11 @@
     APP.chat.fetchModels(false);
     APP.chat.fetchBalance(false);
     APP.tts.fetchModels();
-    if ((state.apiKeys.elevenlabs || '').trim()) {
+    const hasElKey = Boolean(
+      (state.apiKeys.elevenlabs || '').trim() ||
+      (typeof findGlobalKeyForProvider === 'function' && findGlobalKeyForProvider('elevenlabs'))
+    );
+    if (hasElKey) {
       APP.tts.fetchElevenVoices();
     }
 

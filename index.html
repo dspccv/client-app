@@ -743,6 +743,108 @@
                         </div>
                       </div>
                     </div>
+
+                    <!-- Nested Black-Canvas Sub-Accordion: Model, API Key and Self-Host (Per-Voice Endpoint) -->
+                    <div class="audio-accordion is-sub" id="voiceModelApiAccordion">
+                      <button class="audio-accordion-trigger" id="voiceModelApiAccordionBtn" type="button" aria-expanded="false" aria-controls="voiceModelApiCollapse">
+                        <span>Model, API Key and Self-Host</span>
+                        <svg class="chev" viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9"></polyline></svg>
+                      </button>
+                      <div class="audio-accordion-collapse" id="voiceModelApiCollapse">
+                        <div class="audio-accordion-inner">
+                          <div class="audio-accordion-stack" id="voiceModelApiBody">
+                            <div class="audio-field-row audio-row-card" id="voiceCustomModelToggleRow">
+                              <span class="audio-field-label">Custom Model &amp; Endpoint</span>
+                              <button class="audio-switch-btn" id="voiceCustomModelToggle" type="button" role="switch" aria-checked="false" aria-label="Custom Voice Model and Endpoint">
+                                <span class="audio-switch-val" id="voiceCustomModelVal">Off</span>
+                                <span class="audio-toggle-btn" aria-hidden="true"></span>
+                              </button>
+                            </div>
+
+                            <div class="tagpack-controls-wrap is-disabled" id="voiceModelApiWrap">
+                              <div class="audio-card is-grouped" id="voiceCustomApiCard">
+                                <div class="audio-field-row" id="voiceCustomApiToggleRow">
+                                  <span class="audio-field-label">Use Custom API Key</span>
+                                  <button class="audio-switch-btn" id="voiceCustomApiToggle" type="button" role="switch" aria-checked="false" aria-label="Use Custom Voice API Key">
+                                    <span class="audio-switch-val" id="voiceCustomApiVal">Off</span>
+                                    <span class="audio-toggle-btn" aria-hidden="true"></span>
+                                  </button>
+                                </div>
+
+                                <div class="audio-field-row persona-api-subrow is-disabled" id="voiceCustomApiUrlRow">
+                                  <label class="audio-field-label" for="voiceCustomApiUrlInput">Endpoint URL</label>
+                                  <div class="url-combo-group">
+                                    <input class="audio-input is-bare url-combo-input" id="voiceCustomApiUrlInput" type="url" placeholder="Auto" autocomplete="off" spellcheck="false" disabled />
+                                    <button class="url-combo-btn" id="voiceCustomApiUrlPresetBtn" type="button" data-popover="urlPreset" data-url-target="voiceCustomApiUrlInput" data-url-kind="tts" aria-label="Choose TTS provider URL" disabled>
+                                      <svg class="chev" viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9"></polyline></svg>
+                                    </button>
+                                  </div>
+                                </div>
+
+                                <div class="audio-field-row persona-api-subrow is-disabled" id="voiceCustomApiKeyRow">
+                                  <label class="audio-field-label" for="voiceCustomApiKeyInput">API Key</label>
+                                  <input class="audio-input is-bare" id="voiceCustomApiKeyInput" type="password" placeholder="API key..." autocomplete="off" spellcheck="false" disabled />
+                                </div>
+
+                                <div class="audio-field-row persona-api-subrow is-disabled" id="voiceCustomApiModelRow">
+                                  <label class="audio-field-label" for="voiceCustomApiModelInput">Model ID</label>
+                                  <input class="audio-input is-bare" id="voiceCustomApiModelInput" type="text" placeholder="e.g. tts-1, s2.1-pro" autocomplete="off" spellcheck="false" disabled />
+                                </div>
+
+                                <div class="audio-field-row persona-api-subrow is-disabled" id="voiceCustomApiVoiceRow">
+                                  <label class="audio-field-label" for="voiceCustomApiVoiceInput">Voice ID / Name</label>
+                                  <input class="audio-input is-bare" id="voiceCustomApiVoiceInput" type="text" placeholder="Optional override" autocomplete="off" spellcheck="false" disabled />
+                                </div>
+                              </div>
+
+                              <div class="audio-card is-grouped" id="voiceSelfHostCard">
+                                <div class="audio-field-row" id="voiceSelfHostToggleRow">
+                                  <span class="audio-field-label">Use Self-Host</span>
+                                  <button class="audio-switch-btn" id="voiceSelfHostToggle" type="button" role="switch" aria-checked="false" aria-label="Use Self-Host TTS">
+                                    <span class="audio-switch-val" id="voiceSelfHostVal">Off</span>
+                                    <span class="audio-toggle-btn" aria-hidden="true"></span>
+                                  </button>
+                                </div>
+
+                                <div class="audio-field-row persona-api-subrow is-disabled" id="voiceSelfHostUrlRow">
+                                  <label class="audio-field-label" for="voiceSelfHostUrlInput">Base URL</label>
+                                  <div class="persona-api-input-group">
+                                    <input class="audio-input is-bare" id="voiceSelfHostUrlInput" type="url" placeholder="https://host/v1" autocomplete="off" spellcheck="false" disabled />
+                                    <button class="persona-api-refresh-btn" id="voiceSelfHostRefreshBtn" type="button" aria-label="Fetch self-host voices" title="Fetch voices" disabled>
+                                      <svg viewBox="0 0 24 24"><polyline points="23 4 23 10 17 10"></polyline><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"></path></svg>
+                                    </button>
+                                  </div>
+                                </div>
+
+                                <div class="audio-field-row persona-api-subrow is-disabled" id="voiceSelfHostKeyRow">
+                                  <label class="audio-field-label" for="voiceSelfHostKeyInput">API Key</label>
+                                  <input class="audio-input is-bare" id="voiceSelfHostKeyInput" type="password" placeholder="Optional Bearer" autocomplete="off" spellcheck="false" disabled />
+                                </div>
+
+                                <div class="audio-field-row persona-api-subrow is-disabled" id="voiceSelfHostModelRow">
+                                  <label class="audio-field-label" for="voiceSelfHostModelInput">Model ID</label>
+                                  <input class="audio-input is-bare" id="voiceSelfHostModelInput" type="text" placeholder="e.g. kokoro, tts-1" autocomplete="off" spellcheck="false" disabled />
+                                </div>
+
+                                <div class="audio-field-row persona-api-subrow is-disabled" id="voiceSelfHostVoiceRow">
+                                  <label class="audio-field-label" for="voiceSelfHostVoiceInput">Voice ID / Name</label>
+                                  <div class="url-combo-group">
+                                    <input class="audio-input is-bare url-combo-input" id="voiceSelfHostVoiceInput" type="text" placeholder="e.g. af_bella" autocomplete="off" spellcheck="false" disabled />
+                                    <button class="url-combo-btn" id="voiceSelfHostVoicePickerBtn" type="button" data-popover="voiceSelfHostVoice" aria-label="Pick fetched voice" disabled>
+                                      <svg class="chev" viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9"></polyline></svg>
+                                    </button>
+                                  </div>
+                                </div>
+                              </div>
+
+                              <div class="persona-selfhost-hint" id="voiceSelfHostHint">
+                                OpenAI-compatible <code>/v1/audio/speech</code> endpoint (Kokoro-FastAPI, OpenedAI-Speech, Speaches, Orpheus-FastAPI). From HTTPS/iOS PWA, use an <code>https://</code> proxy or tunnel (Tailscale, Cloudflare) with CORS enabled. Leave API Key blank if auth is off.
+                              </div>
+                            </div>
+                          </div>
+                        </div>
+                      </div>
+                    </div>
                   </div>
                 </div>
               </div>
@@ -1216,12 +1318,14 @@
                                   </button>
                                 </div>
 
-                                <div class="audio-field-row persona-api-subrow is-disabled" id="personaCustomApiProviderRow">
-                                  <span class="audio-field-label">Provider</span>
-                                  <button class="audio-select-btn" id="personaCustomApiProviderBtn" type="button" data-popover="personaCustomApiProvider" aria-haspopup="listbox" disabled>
-                                    <span id="personaCustomApiProviderLabel">Auto</span>
-                                    <svg class="chev" viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9"></polyline></svg>
-                                  </button>
+                                <div class="audio-field-row persona-api-subrow is-disabled" id="personaCustomApiUrlRow">
+                                  <label class="audio-field-label" for="personaCustomApiUrlInput">Endpoint URL</label>
+                                  <div class="url-combo-group">
+                                    <input class="audio-input is-bare url-combo-input" id="personaCustomApiUrlInput" type="url" placeholder="Auto" autocomplete="off" spellcheck="false" disabled />
+                                    <button class="url-combo-btn" id="personaCustomApiUrlPresetBtn" type="button" data-popover="urlPreset" data-url-target="personaCustomApiUrlInput" data-url-kind="llm" aria-label="Choose provider URL" disabled>
+                                      <svg class="chev" viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9"></polyline></svg>
+                                    </button>
+                                  </div>
                                 </div>
 
                                 <div class="audio-field-row persona-api-subrow is-disabled" id="personaCustomApiKeyRow">
@@ -1299,7 +1403,7 @@
                               </div>
 
                               <div class="persona-selfhost-hint" id="personaSelfHostHint">
-                                OpenAI-compatible <code>/v1</code> base URL (Ollama, vLLM, llama.cpp, LM Studio, LiteLLM). From HTTPS/iOS PWA, use an <code>https://</code> reverse proxy or tunnel (plain LAN <code>http://</code> is blocked by Mixed Content) and allow CORS (<code>Access-Control-Allow-Origin</code>, headers <code>Authorization, Content-Type</code>). Leave API Key blank if auth is off.
+                                OpenAI-compatible <code>/v1</code> base URL (Ollama, KoboldCPP, LM Studio, llama.cpp, Oobabooga, TabbyAPI, vLLM, LiteLLM). From HTTPS/iOS PWA, use an <code>https://</code> tunnel (Tailscale Serve/Funnel, Cloudflare Tunnel, reverse proxy) and allow CORS (<code>Access-Control-Allow-Origin</code>, headers <code>Authorization, Content-Type</code>). Leave API Key blank if auth is off.
                               </div>
                             </div>
                           </div>
@@ -1459,6 +1563,41 @@
                                   </div>
                                 </div>
                               </div>
+
+                              <!-- Global Self-Host (OpenAI-Compatible Local / Personal PC Server) -->
+                              <div class="audio-card is-grouped" id="drawerSelfHostCard">
+                                <div class="audio-field-row" id="drawerSelfHostToggleRow">
+                                  <span class="audio-field-label">Use Global Self-Host</span>
+                                  <button class="audio-switch-btn" id="drawerSelfHostToggle" type="button" role="switch" aria-checked="false" aria-label="Use Global Self-Host">
+                                    <span class="audio-switch-val" id="drawerSelfHostVal">Off</span>
+                                    <span class="audio-toggle-btn" aria-hidden="true"></span>
+                                  </button>
+                                </div>
+
+                                <div class="audio-field-row persona-api-subrow is-disabled" id="drawerSelfHostUrlRow">
+                                  <label class="audio-field-label" for="drawerSelfHostUrlInput">Base URL</label>
+                                  <div class="persona-api-input-group">
+                                    <input class="audio-input is-bare" id="drawerSelfHostUrlInput" type="url" placeholder="https://host/v1" autocomplete="off" spellcheck="false" disabled />
+                                    <button class="persona-api-refresh-btn" id="drawerSelfHostRefreshBtn" type="button" aria-label="Fetch global self-host models" title="Fetch models" disabled>
+                                      <svg viewBox="0 0 24 24"><polyline points="23 4 23 10 17 10"></polyline><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"></path></svg>
+                                    </button>
+                                  </div>
+                                </div>
+
+                                <div class="audio-field-row persona-api-subrow is-disabled" id="drawerSelfHostKeyRow">
+                                  <label class="audio-field-label" for="drawerSelfHostKeyInput">API Key</label>
+                                  <input class="audio-input is-bare" id="drawerSelfHostKeyInput" type="password" placeholder="Optional Bearer" autocomplete="off" spellcheck="false" disabled />
+                                </div>
+
+                                <div class="audio-field-row persona-api-subrow is-disabled" id="drawerSelfHostManualModelRow">
+                                  <label class="audio-field-label" for="drawerSelfHostManualModelInput">Manual Model ID</label>
+                                  <input class="audio-input is-bare" id="drawerSelfHostManualModelInput" type="text" placeholder="Optional fallback" autocomplete="off" spellcheck="false" disabled />
+                                </div>
+                              </div>
+
+                              <div class="persona-selfhost-hint" id="drawerSelfHostHint">
+                                OpenAI-compatible <code>/v1</code> base URL (Ollama, KoboldCPP, LM Studio, llama.cpp, Oobabooga, TabbyAPI, vLLM, LiteLLM). Applies globally to personas without a custom endpoint. Use an <code>https://</code> tunnel (Tailscale, Cloudflare) with CORS enabled.
+                              </div>
                             </div>
                           </div>
                         </div>
@@ -1497,6 +1636,76 @@
                                     <span id="micHandsFreeBtnLabel">Single tap</span>
                                     <svg class="chev" viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9"></polyline></svg>
                                   </button>
+                                </div>
+                              </div>
+
+                              <!-- Custom STT Provider Override (Custom API Key or Self-Host) -->
+                              <div class="audio-field-row audio-row-card" id="micCustomSttToggleRow">
+                                <span class="audio-field-label">Custom STT Provider</span>
+                                <button class="audio-switch-btn" id="micCustomSttToggle" type="button" role="switch" aria-checked="false" aria-label="Custom STT Provider">
+                                  <span class="audio-switch-val" id="micCustomSttVal">Off</span>
+                                  <span class="audio-toggle-btn" aria-hidden="true"></span>
+                                </button>
+                              </div>
+
+                              <div class="tagpack-controls-wrap is-disabled" id="micCustomSttWrap">
+                                <div class="audio-card is-grouped" id="micCustomSttApiCard">
+                                  <div class="audio-field-row" id="micCustomSttApiToggleRow">
+                                    <span class="audio-field-label">Use Custom API Key</span>
+                                    <button class="audio-switch-btn" id="micCustomSttApiToggle" type="button" role="switch" aria-checked="true" aria-label="Use Custom STT API Key" disabled>
+                                      <span class="audio-switch-val" id="micCustomSttApiVal">On</span>
+                                      <span class="audio-toggle-btn is-on" aria-hidden="true"></span>
+                                    </button>
+                                  </div>
+
+                                  <div class="audio-field-row persona-api-subrow is-disabled" id="micCustomSttUrlRow">
+                                    <label class="audio-field-label" for="micCustomSttUrlInput">Endpoint URL</label>
+                                    <div class="url-combo-group">
+                                      <input class="audio-input is-bare url-combo-input" id="micCustomSttUrlInput" type="url" placeholder="Auto" autocomplete="off" spellcheck="false" disabled />
+                                      <button class="url-combo-btn" id="micCustomSttUrlPresetBtn" type="button" data-popover="urlPreset" data-url-target="micCustomSttUrlInput" data-url-kind="stt" aria-label="Choose STT provider URL" disabled>
+                                        <svg class="chev" viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9"></polyline></svg>
+                                      </button>
+                                    </div>
+                                  </div>
+
+                                  <div class="audio-field-row persona-api-subrow is-disabled" id="micCustomSttKeyRow">
+                                    <label class="audio-field-label" for="micCustomSttKeyInput">API Key</label>
+                                    <input class="audio-input is-bare" id="micCustomSttKeyInput" type="password" placeholder="API key..." autocomplete="off" spellcheck="false" disabled />
+                                  </div>
+
+                                  <div class="audio-field-row persona-api-subrow is-disabled" id="micCustomSttModelRow">
+                                    <label class="audio-field-label" for="micCustomSttModelInput">Model ID</label>
+                                    <input class="audio-input is-bare" id="micCustomSttModelInput" type="text" placeholder="Auto (e.g. whisper-1)" autocomplete="off" spellcheck="false" disabled />
+                                  </div>
+                                </div>
+
+                                <div class="audio-card is-grouped" id="micSelfHostSttCard">
+                                  <div class="audio-field-row" id="micSelfHostSttToggleRow">
+                                    <span class="audio-field-label">Use Self-Host</span>
+                                    <button class="audio-switch-btn" id="micSelfHostSttToggle" type="button" role="switch" aria-checked="false" aria-label="Use Self-Host STT" disabled>
+                                      <span class="audio-switch-val" id="micSelfHostSttVal">Off</span>
+                                      <span class="audio-toggle-btn" aria-hidden="true"></span>
+                                    </button>
+                                  </div>
+
+                                  <div class="audio-field-row persona-api-subrow is-disabled" id="micSelfHostSttUrlRow">
+                                    <label class="audio-field-label" for="micSelfHostSttUrlInput">Base URL</label>
+                                    <input class="audio-input is-bare" id="micSelfHostSttUrlInput" type="url" placeholder="https://host/v1" autocomplete="off" spellcheck="false" disabled />
+                                  </div>
+
+                                  <div class="audio-field-row persona-api-subrow is-disabled" id="micSelfHostSttKeyRow">
+                                    <label class="audio-field-label" for="micSelfHostSttKeyInput">API Key</label>
+                                    <input class="audio-input is-bare" id="micSelfHostSttKeyInput" type="password" placeholder="Optional Bearer" autocomplete="off" spellcheck="false" disabled />
+                                  </div>
+
+                                  <div class="audio-field-row persona-api-subrow is-disabled" id="micSelfHostSttModelRow">
+                                    <label class="audio-field-label" for="micSelfHostSttModelInput">Model ID</label>
+                                    <input class="audio-input is-bare" id="micSelfHostSttModelInput" type="text" placeholder="Optional (e.g. whisper-1)" autocomplete="off" spellcheck="false" disabled />
+                                  </div>
+                                </div>
+
+                                <div class="persona-selfhost-hint" id="micSelfHostSttHint">
+                                  OpenAI-compatible <code>/v1/audio/transcriptions</code> (or <code>/inference</code> for whisper.cpp) URL (Speaches, Faster-Whisper-Server, whisper.cpp). When Off, dictation uses the main OpenRouter key above.
                                 </div>
                               </div>
                             </div>
