@@ -7803,12 +7803,16 @@ html.cs-override .popover-menu.gemini-model-menu .mdd-ep-trigger.is-active-ep {
 }
 
 /* ==========================================================================
-   VOICE & PERSONA SETTINGS RESTYLE (#audioPanel, #personaPanel)
+   VOICE & PERSONA SETTINGS + MODALS RESTYLE
    Pure black canvas (#000000), single base plaque token (--panel-plaque-bg)
-   with formula-derived inputs, active states, slider track & tapered dividers.
+   with formula-derived nested inputs, active/disabled states, slider track,
+   tapered dividers, and matching text/color/spectrum modal surfaces.
    ========================================================================== */
 #audioPanel.slide-panel,
-#personaPanel.slide-panel {
+#personaPanel.slide-panel,
+.ios-text-modal,
+.ios-color-modal,
+.spectrum-color-modal {
   --panel-bg: #000000;
   --panel-plaque-bg: #2d2d2f;
   --panel-input-bg: color-mix(in srgb, var(--panel-plaque-bg) 75%, #000000);
@@ -7819,10 +7823,13 @@ html.cs-override .popover-menu.gemini-model-menu .mdd-ep-trigger.is-active-ep {
   --panel-chip-bg: color-mix(in srgb, var(--panel-plaque-bg) 92%, #ffffff);
   --panel-chip-active-bg: color-mix(in srgb, var(--panel-plaque-bg) 84%, #ffffff);
   --panel-toggle-off-bg: color-mix(in srgb, var(--panel-plaque-bg) 85%, #ffffff);
+  --panel-on-bg: color-mix(in srgb, var(--panel-plaque-bg) 16%, #ffffff);
+  --panel-on-fg: color-mix(in srgb, var(--panel-plaque-bg) 42%, #000000);
   --panel-slider-track: color-mix(in srgb, var(--panel-plaque-bg) 82%, #ffffff);
   --panel-divider-color: color-mix(in srgb, var(--panel-plaque-bg) 90%, #ffffff);
   --panel-header-divider-color: color-mix(in srgb, var(--panel-plaque-bg) 58%, transparent);
   --panel-accordion-active-bg: color-mix(in srgb, var(--panel-plaque-bg) 42%, transparent);
+  --panel-modal-surface-bg: color-mix(in srgb, var(--panel-plaque-bg) 96%, transparent);
 
   --panel-title-color: #ffffff;
   --panel-section-label-color: #8e8e90;
@@ -7833,7 +7840,10 @@ html.cs-override .popover-menu.gemini-model-menu .mdd-ep-trigger.is-active-ep {
   --panel-muted-color: #848488;
   --panel-placeholder-color: #7c7c80;
   --panel-chevron-color: #9f9fa3;
+}
 
+#audioPanel.slide-panel,
+#personaPanel.slide-panel {
   --voice-layer-base: var(--panel-bg);
   --voice-layer-panel: var(--panel-plaque-bg);
   --voice-layer-deep: var(--panel-plaque-bg);
@@ -7969,7 +7979,7 @@ html.cs-override .popover-menu.gemini-model-menu .mdd-ep-trigger.is-active-ep {
   color: #c2c2c6;
 }
 
-/* Unified base plaque surface */
+/* Unified base plaque surface (including level-0 text fields directly on canvas) */
 #audioPanel.slide-panel .audio-card,
 #audioPanel.slide-panel .audio-row-card,
 #audioPanel.slide-panel .audio-slider-card,
@@ -7977,14 +7987,35 @@ html.cs-override .popover-menu.gemini-model-menu .mdd-ep-trigger.is-active-ep {
 #audioPanel.slide-panel .audio-accordion-body,
 #audioPanel.slide-panel .audio-preset-btn,
 #audioPanel.slide-panel .audio-preset-more-btn,
+#audioPanel.slide-panel .audio-tagpack-wrap,
+#audioPanel.slide-panel .audio-input:not(.is-bare),
+#audioPanel.slide-panel .audio-textarea,
 #personaPanel.slide-panel .audio-card,
 #personaPanel.slide-panel .audio-row-card,
 #personaPanel.slide-panel .audio-slider-card,
 #personaPanel.slide-panel .audio-nested-accordion,
 #personaPanel.slide-panel .audio-accordion-body,
 #personaPanel.slide-panel .audio-preset-btn,
-#personaPanel.slide-panel .audio-preset-more-btn {
+#personaPanel.slide-panel .audio-preset-more-btn,
+#personaPanel.slide-panel .audio-tagpack-wrap,
+#personaPanel.slide-panel .audio-input:not(.is-bare),
+#personaPanel.slide-panel .audio-textarea {
   background-color: var(--panel-plaque-bg);
+}
+
+/* Strip any native iOS Safari or inline gradient / mask effect from text fields */
+#audioPanel.slide-panel .audio-input,
+#audioPanel.slide-panel .audio-textarea,
+#audioPanel.slide-panel .audio-tagpack-textarea,
+#personaPanel.slide-panel .audio-input,
+#personaPanel.slide-panel .audio-textarea,
+#personaPanel.slide-panel .audio-tagpack-textarea {
+  -webkit-appearance: none;
+  appearance: none;
+  background-image: none !important;
+  box-shadow: none !important;
+  -webkit-mask-image: none !important;
+  mask-image: none !important;
 }
 
 /* Pressed / active states derived from base plaque */
@@ -7994,24 +8025,32 @@ html.cs-override .popover-menu.gemini-model-menu .mdd-ep-trigger.is-active-ep {
 #audioPanel.slide-panel .audio-preset-btn.context-highlight,
 #audioPanel.slide-panel .audio-preset-more-btn:active:not(:disabled),
 #audioPanel.slide-panel .audio-preset-more-btn.ctx-active,
+#audioPanel.slide-panel .audio-tagpack-wrap:active:not(.is-disabled),
 #audioPanel.slide-panel .audio-card .audio-select-btn:active,
 #audioPanel.slide-panel .audio-card .audio-select-btn.open,
 #audioPanel.slide-panel .audio-row-card .audio-switch-btn:active,
 #audioPanel.slide-panel .audio-card .audio-switch-btn:active,
 #audioPanel.slide-panel .audio-tagpack-stage-field-wrap:active:not(.is-disabled),
 #audioPanel.slide-panel .audio-nested-trigger:active,
+#audioPanel.slide-panel .audio-input.is-bare:focus,
+#audioPanel.slide-panel .audio-input:not(.is-bare):focus,
+#audioPanel.slide-panel .audio-textarea:focus,
 #personaPanel.slide-panel .audio-preset-btn:active,
 #personaPanel.slide-panel .audio-preset-btn.open,
 #personaPanel.slide-panel .audio-preset-btn.ctx-active,
 #personaPanel.slide-panel .audio-preset-btn.context-highlight,
 #personaPanel.slide-panel .audio-preset-more-btn:active:not(:disabled),
 #personaPanel.slide-panel .audio-preset-more-btn.ctx-active,
+#personaPanel.slide-panel .audio-tagpack-wrap:active:not(.is-disabled),
 #personaPanel.slide-panel .audio-card .audio-select-btn:active,
 #personaPanel.slide-panel .audio-card .audio-select-btn.open,
 #personaPanel.slide-panel .audio-row-card .audio-switch-btn:active,
 #personaPanel.slide-panel .audio-card .audio-switch-btn:active,
 #personaPanel.slide-panel .audio-tagpack-stage-field-wrap:active:not(.is-disabled),
-#personaPanel.slide-panel .audio-nested-trigger:active {
+#personaPanel.slide-panel .audio-nested-trigger:active,
+#personaPanel.slide-panel .audio-input.is-bare:focus,
+#personaPanel.slide-panel .audio-input:not(.is-bare):focus,
+#personaPanel.slide-panel .audio-textarea:focus {
   background-color: var(--panel-plaque-active-bg);
 }
 
@@ -8022,18 +8061,49 @@ html.cs-override .popover-menu.gemini-model-menu .mdd-ep-trigger.is-active-ep {
   color: var(--panel-title-color);
 }
 
-/* Text input fields & recessed containers derived slightly darker from base plaque */
-#audioPanel.slide-panel .audio-tagpack-wrap,
-#personaPanel.slide-panel .audio-tagpack-wrap,
-#audioPanel.slide-panel .audio-input:not(.is-bare),
-#audioPanel.slide-panel .audio-textarea,
-#personaPanel.slide-panel .audio-input:not(.is-bare),
-#personaPanel.slide-panel .audio-textarea,
+/* Text inputs & recessed items sitting ON a base gray plaque (solid flat darker shade, zero gradient) */
+#audioPanel.slide-panel .audio-card .audio-input:not(.is-bare),
+#audioPanel.slide-panel .audio-row-card .audio-input:not(.is-bare),
+#audioPanel.slide-panel .audio-accordion-body .audio-input:not(.is-bare),
+#audioPanel.slide-panel .audio-nested-accordion .audio-input:not(.is-bare),
+#audioPanel.slide-panel .audio-card .audio-textarea,
+#audioPanel.slide-panel .audio-accordion-body .audio-textarea,
+#audioPanel.slide-panel .audio-nested-accordion .audio-textarea,
+#audioPanel.slide-panel .audio-card .audio-tagpack-wrap,
+#audioPanel.slide-panel .audio-accordion-body .audio-tagpack-wrap,
+#audioPanel.slide-panel .audio-nested-accordion .audio-tagpack-wrap,
 #audioPanel.slide-panel .audio-sample-row,
+#personaPanel.slide-panel .audio-card .audio-input:not(.is-bare),
+#personaPanel.slide-panel .audio-row-card .audio-input:not(.is-bare),
+#personaPanel.slide-panel .audio-accordion-body .audio-input:not(.is-bare),
+#personaPanel.slide-panel .audio-nested-accordion .audio-input:not(.is-bare),
+#personaPanel.slide-panel .audio-card .audio-textarea,
+#personaPanel.slide-panel .audio-accordion-body .audio-textarea,
+#personaPanel.slide-panel .audio-nested-accordion .audio-textarea,
+#personaPanel.slide-panel .audio-card .audio-tagpack-wrap,
+#personaPanel.slide-panel .audio-accordion-body .audio-tagpack-wrap,
+#personaPanel.slide-panel .audio-nested-accordion .audio-tagpack-wrap,
 #personaPanel.slide-panel .lore-node-empty,
 #personaPanel.slide-panel .lore-node-item,
 #personaPanel.slide-panel .audio-nested-accordion .lore-node-item {
   background-color: var(--panel-input-bg);
+}
+
+#audioPanel.slide-panel .audio-card .audio-input:not(.is-bare):focus,
+#audioPanel.slide-panel .audio-row-card .audio-input:not(.is-bare):focus,
+#audioPanel.slide-panel .audio-accordion-body .audio-input:not(.is-bare):focus,
+#audioPanel.slide-panel .audio-nested-accordion .audio-input:not(.is-bare):focus,
+#audioPanel.slide-panel .audio-card .audio-textarea:focus,
+#audioPanel.slide-panel .audio-accordion-body .audio-textarea:focus,
+#audioPanel.slide-panel .audio-nested-accordion .audio-textarea:focus,
+#personaPanel.slide-panel .audio-card .audio-input:not(.is-bare):focus,
+#personaPanel.slide-panel .audio-row-card .audio-input:not(.is-bare):focus,
+#personaPanel.slide-panel .audio-accordion-body .audio-input:not(.is-bare):focus,
+#personaPanel.slide-panel .audio-nested-accordion .audio-input:not(.is-bare):focus,
+#personaPanel.slide-panel .audio-card .audio-textarea:focus,
+#personaPanel.slide-panel .audio-accordion-body .audio-textarea:focus,
+#personaPanel.slide-panel .audio-nested-accordion .audio-textarea:focus {
+  background-color: var(--panel-input-focus-bg);
 }
 
 #audioPanel.slide-panel .audio-input:not(.is-bare),
@@ -8044,18 +8114,6 @@ html.cs-override .popover-menu.gemini-model-menu .mdd-ep-trigger.is-active-ep {
 #personaPanel.slide-panel .audio-textarea,
 #personaPanel.slide-panel .audio-tagpack-textarea {
   color: var(--panel-param-color);
-}
-
-#audioPanel.slide-panel .audio-tagpack-wrap:active:not(.is-disabled),
-#personaPanel.slide-panel .audio-tagpack-wrap:active:not(.is-disabled) {
-  background-color: var(--panel-plaque-bg);
-}
-
-#audioPanel.slide-panel .audio-input:not(.is-bare):focus,
-#audioPanel.slide-panel .audio-textarea:focus,
-#personaPanel.slide-panel .audio-input:not(.is-bare):focus,
-#personaPanel.slide-panel .audio-textarea:focus {
-  background-color: var(--panel-input-focus-bg);
 }
 
 /* Tapered dividers bound to base plaque color */
@@ -8084,7 +8142,70 @@ html.cs-override .popover-menu.gemini-model-menu .mdd-ep-trigger.is-active-ep {
   );
 }
 
-/* Secondary buttons, chips & switches derived from base plaque */
+/* Disabled individual row inside an active multi-row plaque: keep ::before dividers untouched */
+#audioPanel.slide-panel .persona-api-subrow.is-disabled,
+#personaPanel.slide-panel .persona-api-subrow.is-disabled,
+#audioPanel.slide-panel .tagpack-direction-row.is-disabled,
+#personaPanel.slide-panel .tagpack-direction-row.is-disabled {
+  opacity: 1;
+  pointer-events: none;
+}
+
+#audioPanel.slide-panel .persona-api-subrow.is-disabled > *,
+#personaPanel.slide-panel .persona-api-subrow.is-disabled > *,
+#audioPanel.slide-panel .tagpack-direction-row.is-disabled > *,
+#personaPanel.slide-panel .tagpack-direction-row.is-disabled > * {
+  opacity: 0.42;
+}
+
+/* Prevent double-dimming & foreign slate-blue text color on disabled controls */
+#audioPanel.slide-panel .audio-input:disabled,
+#audioPanel.slide-panel .audio-select-btn:disabled,
+#audioPanel.slide-panel .audio-select-btn.is-disabled,
+#personaPanel.slide-panel .audio-input:disabled,
+#personaPanel.slide-panel .audio-select-btn:disabled,
+#personaPanel.slide-panel .audio-select-btn.is-disabled {
+  color: var(--panel-value-color);
+}
+
+#audioPanel.slide-panel .persona-api-subrow.is-disabled > * :disabled,
+#audioPanel.slide-panel .persona-api-subrow.is-disabled > * .is-disabled,
+#personaPanel.slide-panel .persona-api-subrow.is-disabled > * :disabled,
+#personaPanel.slide-panel .persona-api-subrow.is-disabled > * .is-disabled,
+#audioPanel.slide-panel .tagpack-direction-row.is-disabled > * :disabled,
+#personaPanel.slide-panel .tagpack-direction-row.is-disabled > * :disabled,
+#audioPanel.slide-panel .tagpack-controls-wrap.is-disabled .persona-api-subrow.is-disabled > *,
+#personaPanel.slide-panel .tagpack-controls-wrap.is-disabled .persona-api-subrow.is-disabled > *,
+#audioPanel.slide-panel .tagpack-controls-wrap.is-disabled .tagpack-direction-row.is-disabled > *,
+#personaPanel.slide-panel .tagpack-controls-wrap.is-disabled .tagpack-direction-row.is-disabled > *,
+#audioPanel.slide-panel .tagpack-controls-wrap.is-disabled .tagpack-stage-only-row.is-disabled .audio-field-label,
+#audioPanel.slide-panel .tagpack-controls-wrap.is-disabled :disabled,
+#personaPanel.slide-panel .tagpack-controls-wrap.is-disabled :disabled,
+#audioPanel.slide-panel .audio-card.is-muted-override :disabled,
+#audioPanel.slide-panel .dsp-presets-section.is-disabled :disabled,
+#audioPanel.slide-panel .audio-slider-block.is-disabled .audio-slider-card.is-disabled,
+#audioPanel.slide-panel .tagpack-gemini-section.is-disabled .tagpack-direction-row.is-disabled > *,
+#audioPanel.slide-panel .tagpack-gemini-section.is-disabled :disabled,
+#audioPanel.slide-panel .tagpack-stage-section.is-muted .tagpack-stage-only-row.is-disabled .audio-field-label,
+#audioPanel.slide-panel .tagpack-stage-section.is-muted :disabled {
+  opacity: 1;
+}
+
+/* Whole-plaque / whole-group locked states: uniform tinted tone strictly matching base plaque hue */
+#audioPanel.slide-panel .audio-card.is-muted-override,
+#audioPanel.slide-panel .tagpack-controls-wrap.is-disabled,
+#personaPanel.slide-panel .tagpack-controls-wrap.is-disabled,
+#audioPanel.slide-panel .dsp-presets-section.is-disabled,
+#audioPanel.slide-panel .tagpack-gemini-section.is-disabled,
+#audioPanel.slide-panel .tagpack-stage-section.is-muted,
+#audioPanel.slide-panel .audio-slider-block.is-disabled,
+#audioPanel.slide-panel .audio-slider-card.is-disabled,
+#audioPanel.slide-panel .audio-tagpack-wrap.is-disabled,
+#personaPanel.slide-panel .audio-tagpack-wrap.is-disabled {
+  opacity: 0.42;
+}
+
+/* Secondary buttons, primary actions, chips & switches strictly in base plaque hue */
 #audioPanel.slide-panel .dsp-preset-btn:not(.is-active),
 #audioPanel.slide-panel .audio-file-btn,
 #audioPanel.slide-panel .audio-script-icon-btn,
@@ -8103,6 +8224,14 @@ html.cs-override .popover-menu.gemini-model-menu .mdd-ep-trigger.is-active-ep {
   color: var(--panel-title-color);
 }
 
+#audioPanel.slide-panel .dsp-preset-btn.is-active,
+#audioPanel.slide-panel .dsp-preset-btn.is-active:active:not(:disabled),
+#personaPanel.slide-panel .persona-action-btn.is-primary,
+#personaPanel.slide-panel .persona-action-btn.is-primary:active:not(:disabled) {
+  background-color: var(--panel-on-bg);
+  color: var(--panel-on-fg);
+}
+
 #audioPanel.slide-panel .persona-api-refresh-btn,
 #personaPanel.slide-panel .persona-api-refresh-btn,
 #audioPanel.slide-panel .url-combo-btn,
@@ -8110,6 +8239,11 @@ html.cs-override .popover-menu.gemini-model-menu .mdd-ep-trigger.is-active-ep {
 #personaPanel.slide-panel .lore-badge:not(.is-const):not(.is-hidden) {
   background-color: var(--panel-chip-bg);
   color: var(--panel-value-color);
+}
+
+#personaPanel.slide-panel .lore-badge.is-const {
+  background-color: color-mix(in srgb, var(--panel-plaque-bg) 74%, #ffffff);
+  color: var(--panel-title-color);
 }
 
 #audioPanel.slide-panel .persona-api-refresh-btn:active:not(:disabled),
@@ -8137,6 +8271,30 @@ html.cs-override .popover-menu.gemini-model-menu .mdd-ep-trigger.is-active-ep {
   background-color: #d8d8dc;
 }
 
+#audioPanel.slide-panel .audio-toggle-btn.is-on,
+#audioPanel.slide-panel .audio-toggle-btn[aria-pressed="true"],
+#audioPanel.slide-panel .audio-switch-btn[aria-checked="true"] .audio-toggle-btn,
+#personaPanel.slide-panel .audio-toggle-btn.is-on,
+#personaPanel.slide-panel .audio-toggle-btn[aria-pressed="true"],
+#personaPanel.slide-panel .audio-switch-btn[aria-checked="true"] .audio-toggle-btn {
+  background-color: var(--panel-on-bg);
+}
+
+#audioPanel.slide-panel .audio-toggle-btn.is-on::after,
+#audioPanel.slide-panel .audio-toggle-btn[aria-pressed="true"]::after,
+#audioPanel.slide-panel .audio-switch-btn[aria-checked="true"] .audio-toggle-btn::after,
+#personaPanel.slide-panel .audio-toggle-btn.is-on::after,
+#personaPanel.slide-panel .audio-toggle-btn[aria-pressed="true"]::after,
+#personaPanel.slide-panel .audio-switch-btn[aria-checked="true"] .audio-toggle-btn::after {
+  background-color: var(--panel-on-fg);
+}
+
+#audioPanel.slide-panel .fab-cluster.is-expanded .fab-sat:disabled,
+#personaPanel.slide-panel .fab-cluster.is-expanded .fab-sat:disabled {
+  background-color: color-mix(in srgb, var(--panel-plaque-bg) 56%, #000000);
+  color: color-mix(in srgb, var(--panel-plaque-bg) 58%, #ffffff);
+}
+
 /* Slider center track derived lighter from base plaque */
 #audioPanel.slide-panel .audio-slider-card input[type="range"].mono-range::-webkit-slider-runnable-track,
 #personaPanel.slide-panel .audio-slider-card input[type="range"].mono-range::-webkit-slider-runnable-track {
@@ -8155,27 +8313,203 @@ html.cs-override .popover-menu.gemini-model-menu .mdd-ep-trigger.is-active-ep {
   background: #f2f2f4;
 }
 
+/* Text Editor Modal (.ios-text-modal): updated plaque & icon button colors, glass/rim/shadow effects preserved */
+.ios-text-modal .ios-text-modal-field-wrap {
+  background-color: var(--panel-modal-surface-bg);
+}
+
+.ios-text-modal .ios-text-modal-input,
+.ios-text-modal .ios-text-modal-textarea {
+  color: var(--panel-param-color);
+  caret-color: var(--panel-title-color);
+}
+
+.ios-text-modal .ios-text-modal-input::placeholder,
+.ios-text-modal .ios-text-modal-textarea::placeholder {
+  color: var(--panel-placeholder-color);
+}
+
+.ios-text-modal .ios-text-modal-tool-btn {
+  background-color: var(--panel-plaque-bg);
+  color: var(--panel-param-color);
+}
+
+.ios-text-modal .ios-text-modal-tool-btn:active:not(:disabled) {
+  background-color: var(--panel-plaque-active-bg);
+  color: var(--panel-title-color);
+}
+
+/* Color Picker Modal (.ios-color-modal): plaques & tool buttons matched to base plaque */
+.ios-color-modal .ios-color-modal-card {
+  background-color: var(--panel-plaque-bg);
+}
+
+.ios-color-modal .ios-color-tool-btn {
+  background-color: var(--panel-plaque-bg);
+  color: var(--panel-param-color);
+}
+
+.ios-color-modal .ios-color-tool-btn:active,
+.ios-color-modal .ios-color-tool-btn.is-active {
+  background-color: var(--panel-plaque-active-bg);
+  color: var(--panel-title-color);
+}
+
+.ios-color-modal .ios-color-custom-action:not(.is-apply) {
+  background-color: var(--panel-input-bg);
+  color: var(--panel-param-color);
+}
+
+.ios-color-modal .ios-color-custom-action:not(.is-apply):active:not(:disabled) {
+  background-color: var(--panel-plaque-active-bg);
+}
+
+.ios-color-modal .ios-color-custom-action.is-apply:not(:disabled) {
+  background-color: var(--panel-on-bg);
+  color: var(--panel-on-fg);
+}
+
+/* Spectrum Color Picker Modal (.spectrum-color-modal): pure black canvas + base plaque surfaces */
+.spectrum-color-modal,
+.spectrum-color-modal .spectrum-color-header,
+.spectrum-color-modal .spectrum-color-footer {
+  background-color: var(--panel-bg);
+}
+
+.spectrum-color-modal .spectrum-color-header::after {
+  background: linear-gradient(
+    90deg,
+    color-mix(in srgb, var(--panel-header-divider-color) 0%, transparent) 0%,
+    var(--panel-header-divider-color) 14%,
+    var(--panel-header-divider-color) 86%,
+    color-mix(in srgb, var(--panel-header-divider-color) 0%, transparent) 100%
+  );
+}
+
+.spectrum-color-modal .spectrum-color-title {
+  font-size: 28px;
+  font-weight: 400;
+  letter-spacing: -0.012em;
+  color: var(--panel-title-color);
+}
+
+.spectrum-color-modal .spectrum-preview-card,
+.spectrum-color-modal .spectrum-swatches-row,
+.spectrum-color-modal .spectrum-act-btn.is-cancel {
+  background-color: var(--panel-plaque-bg);
+}
+
+.spectrum-color-modal .spectrum-preview-k {
+  color: var(--panel-section-label-color);
+}
+
+.spectrum-color-modal .spectrum-hex-input {
+  -webkit-appearance: none;
+  appearance: none;
+  background-image: none;
+  box-shadow: none;
+  background-color: var(--panel-input-bg);
+  color: var(--panel-param-color);
+  caret-color: var(--panel-title-color);
+}
+
+.spectrum-color-modal .spectrum-hex-input:focus {
+  background-color: var(--panel-input-focus-bg);
+}
+
+.spectrum-color-modal .spectrum-reset-btn {
+  background-color: var(--panel-chip-bg);
+  color: var(--panel-param-color);
+}
+
+.spectrum-color-modal .spectrum-reset-btn:active:not(:disabled) {
+  background-color: var(--panel-chip-active-bg);
+  color: var(--panel-title-color);
+}
+
+.spectrum-color-modal .spectrum-act-btn.is-cancel {
+  color: var(--panel-param-color);
+}
+
+.spectrum-color-modal .spectrum-act-btn.is-cancel:active {
+  background-color: var(--panel-plaque-active-bg);
+  color: var(--panel-title-color);
+}
+
+.spectrum-color-modal .spectrum-act-btn.is-done {
+  background-color: var(--panel-on-bg);
+  color: var(--panel-on-fg);
+}
+
 @media (max-width: 395px) {
   #audioPanel.slide-panel .audio-panel-title,
-  #personaPanel.slide-panel .audio-panel-title {
+  #personaPanel.slide-panel .audio-panel-title,
+  .spectrum-color-modal .spectrum-color-title {
     font-size: 26px;
   }
 }
 
-/* Color Scheme override bridge: feed --cs-menu-bg & --cs-g4 into the same panel formulas */
+/* Color Scheme override bridge: feed --cs-menu-bg & --cs-g4 into panel & modal formulas */
 html.cs-override #audioPanel.slide-panel,
-html.cs-override #personaPanel.slide-panel {
+html.cs-override #personaPanel.slide-panel,
+html.cs-override .ios-text-modal,
+html.cs-override .ios-color-modal,
+html.cs-override .spectrum-color-modal {
   --panel-bg: var(--cs-menu-bg);
   --panel-plaque-bg: var(--cs-g4);
-  background-color: var(--cs-menu-bg);
+}
+
+html.cs-override #audioPanel.slide-panel,
+html.cs-override #personaPanel.slide-panel,
+html.cs-override .spectrum-color-modal,
+html.cs-override .spectrum-color-modal .spectrum-color-header,
+html.cs-override .spectrum-color-modal .spectrum-color-footer {
+  background-color: var(--panel-bg);
 }
 
 html.cs-override #audioPanel.slide-panel .audio-tagpack-wrap,
-html.cs-override #personaPanel.slide-panel .audio-tagpack-wrap {
-  background-color: var(--panel-input-bg);
+html.cs-override #personaPanel.slide-panel .audio-tagpack-wrap,
+html.cs-override .ios-text-modal .ios-text-modal-tool-btn,
+html.cs-override .ios-color-modal .ios-color-modal-card,
+html.cs-override .ios-color-modal .ios-color-tool-btn,
+html.cs-override .spectrum-color-modal .spectrum-preview-card,
+html.cs-override .spectrum-color-modal .spectrum-swatches-row,
+html.cs-override .spectrum-color-modal .spectrum-act-btn.is-cancel {
+  background-color: var(--panel-plaque-bg);
+}
+
+html.cs-override .ios-text-modal .ios-text-modal-field-wrap {
+  background-color: var(--panel-modal-surface-bg);
 }
 
 html.cs-override #audioPanel.slide-panel .audio-tagpack-wrap:active:not(.is-disabled),
-html.cs-override #personaPanel.slide-panel .audio-tagpack-wrap:active:not(.is-disabled) {
-  background-color: var(--panel-plaque-bg);
+html.cs-override #personaPanel.slide-panel .audio-tagpack-wrap:active:not(.is-disabled),
+html.cs-override .ios-text-modal .ios-text-modal-tool-btn:active:not(:disabled),
+html.cs-override .ios-color-modal .ios-color-tool-btn:active,
+html.cs-override .ios-color-modal .ios-color-tool-btn.is-active,
+html.cs-override .spectrum-color-modal .spectrum-act-btn.is-cancel:active {
+  background-color: var(--panel-plaque-active-bg);
+}
+
+html.cs-override #audioPanel.slide-panel .audio-card .audio-input:not(.is-bare),
+html.cs-override #personaPanel.slide-panel .audio-card .audio-input:not(.is-bare),
+html.cs-override #audioPanel.slide-panel .audio-card .audio-textarea,
+html.cs-override #personaPanel.slide-panel .audio-card .audio-textarea,
+html.cs-override .ios-color-modal .ios-color-custom-action:not(.is-apply),
+html.cs-override .spectrum-color-modal .spectrum-hex-input {
+  background-color: var(--panel-input-bg);
+}
+
+html.cs-override #audioPanel.slide-panel .audio-card .audio-input:not(.is-bare):focus,
+html.cs-override #personaPanel.slide-panel .audio-card .audio-input:not(.is-bare):focus,
+html.cs-override .spectrum-color-modal .spectrum-hex-input:focus {
+  background-color: var(--panel-input-focus-bg);
+}
+
+html.cs-override .spectrum-color-modal .spectrum-reset-btn {
+  background-color: var(--panel-chip-bg);
+}
+
+html.cs-override .spectrum-color-modal .spectrum-reset-btn:active:not(:disabled) {
+  background-color: var(--panel-chip-active-bg);
 }
