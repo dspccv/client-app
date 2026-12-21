@@ -1887,6 +1887,15 @@
                                 </div>
                               </div>
 
+                              <div class="cs-preset-row" id="csPresetRow">
+                                <button class="audio-preset-btn cs-preset-btn" id="csPresetBtn" type="button" aria-haspopup="menu" aria-expanded="false" aria-controls="csPresetMenu" aria-label="Color scheme preset">
+                                  <span id="csPresetLabel">Default</span>
+                                  <svg class="chev" viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9"></polyline></svg>
+                                </button>
+                                <button class="cs-preset-save-btn" id="csPresetSaveBtn" type="button" aria-label="Save color scheme preset">Save</button>
+                              </div>
+                              <input type="file" id="csPresetFileInput" accept=".json,application/json" hidden>
+
                               <div class="tagpack-controls-wrap is-disabled" id="colorSchemeControlsWrap">
                                 <div class="audio-section" id="colorSchemeGreySection">
                                   <div class="section-label">Grey Color Hue</div>
@@ -1935,6 +1944,17 @@
                                       <span class="persona-ring-color-val">
                                         <span class="persona-ring-color-dot cs-bg-swatch-dot" id="csMenuBgSwatch" aria-hidden="true"></span>
                                         <span class="persona-ring-color-hex" id="csMenuBgLabel">#000000</span>
+                                      </span>
+                                      <svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><polyline points="9 6 15 12 9 18"></polyline></svg>
+                                    </button>
+                                  </div>
+
+                                  <div class="audio-field-row tagpack-direction-row" id="csPanelBgRow">
+                                    <span class="audio-field-label">Base panel color</span>
+                                    <button class="audio-select-btn tagpack-direction-btn persona-ring-color-btn" id="csPanelBgBtn" type="button" aria-label="Base panel color" disabled>
+                                      <span class="persona-ring-color-val">
+                                        <span class="persona-ring-color-dot cs-bg-swatch-dot" id="csPanelBgSwatch" style="background-color:#2D2D2D;" aria-hidden="true"></span>
+                                        <span class="persona-ring-color-hex" id="csPanelBgLabel">#2D2D2D</span>
                                       </span>
                                       <svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><polyline points="9 6 15 12 9 18"></polyline></svg>
                                     </button>
@@ -2046,6 +2066,18 @@
                                         <span class="slider-bound slider-bound-max">Bright</span>
                                       </div>
                                     </div>
+
+                                    <div class="audio-slider-block" id="csHeaderIconBrightBlock">
+                                      <div class="section-label" title="Double-tap to reset">
+                                        <span>Headers &amp; icons:</span>
+                                        <strong class="section-label-val" id="csHeaderIconBrightVal">0</strong>
+                                      </div>
+                                      <div class="audio-slider-card">
+                                        <span class="slider-bound slider-bound-min">Dim</span>
+                                        <input type="range" class="mono-range" id="csHeaderIconBrightSlider" min="-100" max="100" step="1" value="0" aria-label="Headers and icons brightness" disabled>
+                                        <span class="slider-bound slider-bound-max">Bright</span>
+                                      </div>
+                                    </div>
                                   </div>
                                 </div>
 
@@ -2063,6 +2095,9 @@
         </div>
 
       </div>
+
+      <div class="history-sort-backdrop" id="csPresetBackdrop" aria-hidden="true"></div>
+      <div class="history-sort-menu cs-preset-menu" id="csPresetMenu" role="menu" aria-label="Color Scheme Presets" aria-hidden="true"></div>
 
       <!-- Floating Close Cross + Media Selection Satellites -->
       <div class="fab-cluster" id="drawerFabCluster" data-fab-dir="fan-left">

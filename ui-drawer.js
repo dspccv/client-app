@@ -14,6 +14,7 @@
     idbGet, idbPut, persistSettings, clampAutoBackupIntervalMin, clampAutoBackupMaxFiles,
     normalizePinMode, getPinDigitLength, normalizePinHash, hashPinCode, isPinLockActive, syncPinLockCacheFlag,
     clampColorSchemeAxis, clampColorSchemeRimWidth, normalizeColorScheme, applyColorScheme, normalizeHexColor,
+    normalizeColorSchemePreset, normalizeColorSchemePresets, buildColorSchemePresetExportPayload, parseColorSchemePresetFile,
     normalizeEndpointUrl, normalizeSelfHostUrl, detectCustomApiProvider, getProviderDisplayLabel,
     normalizeCustomProviderEntries, normalizeGlobalSelfHost, normalizeCustomStt,
     getGlobalLlmEndpoints, findGlobalKeyForProvider, getActivePersona,
@@ -90,6 +91,10 @@
   const csMenuBgBtn = document.getElementById('csMenuBgBtn');
   const csMenuBgSwatch = document.getElementById('csMenuBgSwatch');
   const csMenuBgLabel = document.getElementById('csMenuBgLabel');
+  const csPanelBgRow = document.getElementById('csPanelBgRow');
+  const csPanelBgBtn = document.getElementById('csPanelBgBtn');
+  const csPanelBgSwatch = document.getElementById('csPanelBgSwatch');
+  const csPanelBgLabel = document.getElementById('csPanelBgLabel');
   const csPillBgRow = document.getElementById('csPillBgRow');
   const csPillBgBtn = document.getElementById('csPillBgBtn');
   const csPillBgSwatch = document.getElementById('csPillBgSwatch');
@@ -114,9 +119,18 @@
   const csChatTextBrightBlock = document.getElementById('csChatTextBrightBlock');
   const csChatTextBrightSlider = document.getElementById('csChatTextBrightSlider');
   const csChatTextBrightVal = document.getElementById('csChatTextBrightVal');
+  const csPresetBtn = document.getElementById('csPresetBtn');
+  const csPresetLabel = document.getElementById('csPresetLabel');
+  const csPresetSaveBtn = document.getElementById('csPresetSaveBtn');
+  const csPresetFileInput = document.getElementById('csPresetFileInput');
+  const csPresetBackdrop = document.getElementById('csPresetBackdrop');
+  const csPresetMenu = document.getElementById('csPresetMenu');
   const csHistoryTitleBrightBlock = document.getElementById('csHistoryTitleBrightBlock');
   const csHistoryTitleBrightSlider = document.getElementById('csHistoryTitleBrightSlider');
   const csHistoryTitleBrightVal = document.getElementById('csHistoryTitleBrightVal');
+  const csHeaderIconBrightBlock = document.getElementById('csHeaderIconBrightBlock');
+  const csHeaderIconBrightSlider = document.getElementById('csHeaderIconBrightSlider');
+  const csHeaderIconBrightVal = document.getElementById('csHeaderIconBrightVal');
   const csResetBtn = document.getElementById('csResetBtn');
 
   let keyReloadTimer = null;
@@ -2099,6 +2113,10 @@
     '#000000', '#0C0C10', '#0B0B0B', '#111113',
     '#141312', '#0D1116', '#101412', '#151016'
   ]);
+  const CS_PANEL_BG_QUICK_SWATCHES = Object.freeze([
+    '#2D2D2D', '#1E1E24', '#242428', '#333338',
+    '#2C2A28', '#222D33', '#28302A', '#302833'
+  ]);
   const CS_PILL_BG_QUICK_SWATCHES = Object.freeze([
     '#181818', '#2D2D2D', '#1E1E24', '#2C2A28',
     '#222D33', '#28302A', '#D6D8DE', '#EAE4D8'
@@ -2164,12 +2182,38 @@
     return () => Date.now() < ignoreNextInputUntil;
   }
 
+  function getActiveColorSchemePresetEntry() {
+    const list = normalizeColorSchemePresets(state.colorSchemePresets);
+    state.colorSchemePresets = list;
+    const activeId = typeof state.activeColorSchemePreset === 'string' ? state.activeColorSchemePreset.trim() : 'default';
+    if (!activeId || activeId === 'default') return null;
+    return list.find((p) => p && p.id === activeId) || null;
+  }
+
   function syncColorSchemeUI() {
     const scheme = normalizeColorScheme(state.colorScheme);
     state.colorScheme = scheme;
     const on = Boolean(scheme.override);
     const isMicLocked = state.micState !== 'idle';
     const interactive = on && !isMicLocked;
+    const activePreset = getActiveColorSchemePresetEntry();
+    if (!activePreset && state.activeColorSchemePreset !== 'default') {
+      state.activeColorSchemePreset = 'default';
+    }
+
+    if (csPresetLabel) {
+      csPresetLabel.textContent = (on && activePreset) ? activePreset.name : 'Default';
+    }
+    if (csPresetBtn) {
+      csPresetBtn.disabled = isMicLocked;
+      if (isMicLocked) csPresetBtn.setAttribute('aria-disabled', 'true');
+      else csPresetBtn.removeAttribute('aria-disabled');
+    }
+    if (csPresetSaveBtn) {
+      csPresetSaveBtn.disabled = !interactive;
+      if (!interactive) csPresetSaveBtn.setAttribute('aria-disabled', 'true');
+      else csPresetSaveBtn.removeAttribute('aria-disabled');
+    }
 
     if (colorSchemeBtnVal) {
       colorSchemeBtnVal.textContent = on ? 'Custom' : 'Default';
@@ -2232,6 +2276,18 @@
       csMenuBgBtn.disabled = !interactive;
       if (!interactive) csMenuBgBtn.setAttribute('aria-disabled', 'true');
       else csMenuBgBtn.removeAttribute('aria-disabled');
+    }
+
+    if (csPanelBgSwatch) {
+      csPanelBgSwatch.style.backgroundColor = scheme.panelBg;
+    }
+    if (csPanelBgLabel) {
+      csPanelBgLabel.textContent = scheme.panelBg;
+    }
+    if (csPanelBgBtn) {
+      csPanelBgBtn.disabled = !interactive;
+      if (!interactive) csPanelBgBtn.setAttribute('aria-disabled', 'true');
+      else csPanelBgBtn.removeAttribute('aria-disabled');
     }
 
     if (csPillBgSwatch) {
@@ -2344,6 +2400,18 @@
       csHistoryTitleBrightVal.textContent = formatColorSchemeSignedAxis(scheme.historyTitleBright);
     }
 
+    if (csHeaderIconBrightSlider) {
+      if (Number(csHeaderIconBrightSlider.value) !== scheme.headerIconBright) {
+        csHeaderIconBrightSlider.value = String(scheme.headerIconBright);
+      }
+      csHeaderIconBrightSlider.disabled = !interactive;
+      if (!interactive) csHeaderIconBrightSlider.setAttribute('aria-disabled', 'true');
+      else csHeaderIconBrightSlider.removeAttribute('aria-disabled');
+    }
+    if (csHeaderIconBrightVal) {
+      csHeaderIconBrightVal.textContent = formatColorSchemeSignedAxis(scheme.headerIconBright);
+    }
+
     if (csResetBtn) {
       csResetBtn.disabled = !interactive;
       if (!interactive) csResetBtn.setAttribute('aria-disabled', 'true');
@@ -2358,26 +2426,33 @@
     if (!APP.modal || typeof APP.modal.openSpectrumColorPicker !== 'function') return;
 
     const isChat = kind === 'chat';
+    const isPanel = kind === 'panel';
     const isPill = kind === 'pill';
     const isComposer = kind === 'composer';
     const defHex = isChat
       ? COLOR_SCHEME_DEFAULTS.chatBg
-      : (isPill
-        ? COLOR_SCHEME_DEFAULTS.pillBg
-        : (isComposer ? COLOR_SCHEME_DEFAULTS.composerBg : COLOR_SCHEME_DEFAULTS.menuBg));
+      : (isPanel
+        ? COLOR_SCHEME_DEFAULTS.panelBg
+        : (isPill
+          ? COLOR_SCHEME_DEFAULTS.pillBg
+          : (isComposer ? COLOR_SCHEME_DEFAULTS.composerBg : COLOR_SCHEME_DEFAULTS.menuBg)));
     const curHex = isChat
       ? scheme.chatBg
-      : (isPill ? scheme.pillBg : (isComposer ? scheme.composerBg : scheme.menuBg));
+      : (isPanel ? scheme.panelBg : (isPill ? scheme.pillBg : (isComposer ? scheme.composerBg : scheme.menuBg)));
     const title = isChat
       ? 'Main chat background'
-      : (isPill
-        ? 'Pill & avatar color'
-        : (isComposer ? 'Chat input background' : 'Menu background'));
+      : (isPanel
+        ? 'Base panel color'
+        : (isPill
+          ? 'Pill & avatar color'
+          : (isComposer ? 'Chat input background' : 'Menu background')));
     const quickSwatches = isChat
       ? CS_CHAT_BG_QUICK_SWATCHES
-      : (isPill
-        ? CS_PILL_BG_QUICK_SWATCHES
-        : (isComposer ? CS_COMPOSER_BG_QUICK_SWATCHES : CS_MENU_BG_QUICK_SWATCHES));
+      : (isPanel
+        ? CS_PANEL_BG_QUICK_SWATCHES
+        : (isPill
+          ? CS_PILL_BG_QUICK_SWATCHES
+          : (isComposer ? CS_COMPOSER_BG_QUICK_SWATCHES : CS_MENU_BG_QUICK_SWATCHES)));
     const picked = await APP.modal.openSpectrumColorPicker({
       title,
       value: curHex,
@@ -2389,12 +2464,345 @@
     const norm = normalizeHexColor(picked) || defHex;
     const next = normalizeColorScheme(state.colorScheme);
     if (isChat) next.chatBg = norm;
+    else if (isPanel) next.panelBg = norm;
     else if (isPill) next.pillBg = norm;
     else if (isComposer) next.composerBg = norm;
     else next.menuBg = norm;
     applyColorScheme(next);
     syncColorSchemeUI();
     persistSettings(true);
+  }
+
+  function isCsPresetMenuOpen() {
+    return Boolean(csPresetMenu && csPresetMenu.classList.contains('open'));
+  }
+
+  function closeCsPresetMenu() {
+    if (csPresetMenu) {
+      csPresetMenu.classList.remove('open');
+      csPresetMenu.setAttribute('aria-hidden', 'true');
+    }
+    if (csPresetBackdrop) {
+      csPresetBackdrop.classList.remove('visible');
+      csPresetBackdrop.setAttribute('aria-hidden', 'true');
+    }
+    if (csPresetBtn) {
+      csPresetBtn.classList.remove('open');
+      csPresetBtn.setAttribute('aria-expanded', 'false');
+    }
+  }
+
+  function slugifyColorSchemeName(name) {
+    const base = String(name || 'color-scheme')
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-+|-+$/g, '')
+      .slice(0, 36);
+    return base || 'color-scheme';
+  }
+
+  function exportColorSchemePresetFile(name, scheme) {
+    const payload = buildColorSchemePresetExportPayload(name, scheme);
+    const jsonText = JSON.stringify(payload, null, 2);
+    const filename = `${slugifyColorSchemeName(payload.name)}-scheme.json`;
+    const blob = new Blob([jsonText], { type: 'application/json' });
+
+    const ua = navigator.userAgent || '';
+    const isMobileTouch = /iPad|iPhone|iPod|Android/i.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+    if (isMobileTouch && typeof navigator.share === 'function' && typeof File !== 'undefined') {
+      try {
+        const fileObj = new File([blob], filename, { type: 'application/json' });
+        if (typeof navigator.canShare !== 'function' || navigator.canShare({ files: [fileObj] })) {
+          navigator.share({ files: [fileObj], title: filename }).catch(() => {});
+          return;
+        }
+      } catch (_) {}
+    }
+
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = filename;
+    a.style.display = 'none';
+    document.body.appendChild(a);
+    a.click();
+    setTimeout(() => {
+      try { document.body.removeChild(a); } catch (_) {}
+      try { URL.revokeObjectURL(url); } catch (_) {}
+    }, 4000);
+  }
+
+  function applyColorSchemePresetById(presetId) {
+    if (presetId === 'default') {
+      const defScheme = normalizeColorScheme(COLOR_SCHEME_DEFAULTS);
+      state.activeColorSchemePreset = 'default';
+      applyColorScheme(defScheme);
+      syncColorSchemeUI();
+      persistSettings(true);
+      showToast('Default color scheme');
+      return;
+    }
+    const list = normalizeColorSchemePresets(state.colorSchemePresets);
+    state.colorSchemePresets = list;
+    const hit = list.find((p) => p && p.id === presetId);
+    if (!hit) return;
+    const next = normalizeColorScheme(Object.assign({}, hit.scheme, { override: true }));
+    state.activeColorSchemePreset = hit.id;
+    applyColorScheme(next);
+    syncColorSchemeUI();
+    persistSettings(true);
+    showToast(`Loaded: ${hit.name}`);
+  }
+
+  async function deleteColorSchemePresetById(presetId) {
+    const list = normalizeColorSchemePresets(state.colorSchemePresets);
+    const target = list.find((p) => p && p.id === presetId);
+    if (!target) return;
+    if (APP.modal && typeof APP.modal.openConfirm === 'function') {
+      const ok = await APP.modal.openConfirm({
+        title: `Delete "${target.name}"?`,
+        message: 'This saved color scheme preset will be removed.',
+        confirmLabel: 'Delete',
+        cancelLabel: 'Cancel',
+        danger: true
+      });
+      if (!ok) return;
+    }
+    state.colorSchemePresets = list.filter((p) => p && p.id !== presetId);
+    if (state.activeColorSchemePreset === presetId) {
+      state.activeColorSchemePreset = 'default';
+    }
+    syncColorSchemeUI();
+    persistSettings(true);
+    showToast(`Deleted: ${target.name}`);
+  }
+
+  async function saveCurrentColorSchemePreset() {
+    if (state.micState !== 'idle') return;
+    const curScheme = normalizeColorScheme(state.colorScheme);
+    if (!curScheme.override) return;
+    closeCsPresetMenu();
+
+    const list = normalizeColorSchemePresets(state.colorSchemePresets);
+    const activePreset = getActiveColorSchemePresetEntry();
+    const defaultName = activePreset ? activePreset.name : `Scheme ${list.length + 1}`;
+    let chosenName = defaultName;
+
+    if (APP.modal && typeof APP.modal.openTextEditor === 'function') {
+      const entered = await APP.modal.openTextEditor({
+        title: 'Save Color Scheme',
+        value: defaultName,
+        placeholder: 'Preset name',
+        maxLength: 40,
+        allowEmpty: false
+      });
+      if (entered === null) return;
+      const trimmed = String(entered).trim().slice(0, 40);
+      if (!trimmed) return;
+      chosenName = trimmed;
+    }
+
+    const cleanScheme = normalizeColorScheme(Object.assign({}, curScheme, { override: true }));
+    const lowerName = chosenName.toLowerCase();
+    const existingIdx = list.findIndex((p) => p && p.name.toLowerCase() === lowerName);
+    let savedEntry;
+    if (existingIdx !== -1) {
+      savedEntry = Object.assign({}, list[existingIdx], { name: chosenName, scheme: cleanScheme });
+      list[existingIdx] = savedEntry;
+    } else {
+      savedEntry = normalizeColorSchemePreset({ name: chosenName, scheme: cleanScheme }, list.length);
+      list.unshift(savedEntry);
+      if (list.length > 30) list.length = 30;
+    }
+
+    state.colorSchemePresets = list;
+    state.activeColorSchemePreset = savedEntry.id;
+    syncColorSchemeUI();
+    persistSettings(true);
+    exportColorSchemePresetFile(savedEntry.name, savedEntry.scheme);
+    showToast(`Saved: ${savedEntry.name}`);
+  }
+
+  async function handleCsPresetFilePicked(file) {
+    if (!file) return;
+    let rawText = '';
+    try {
+      if (typeof file.text === 'function') {
+        rawText = await file.text();
+      } else {
+        rawText = await new Promise((resolve, reject) => {
+          const reader = new FileReader();
+          reader.onload = () => resolve(String(reader.result || ''));
+          reader.onerror = () => reject(new Error('Read error'));
+          reader.readAsText(file, 'utf-8');
+        });
+      }
+    } catch (_) {
+      showToast('Failed to read file');
+      return;
+    }
+
+    const parsed = parseColorSchemePresetFile(rawText);
+    if (!parsed) {
+      showToast('Invalid color scheme file');
+      return;
+    }
+
+    const list = normalizeColorSchemePresets(state.colorSchemePresets);
+    const fallbackName = String(file.name || '').replace(/\.(?:json|txt)$/i, '').replace(/[-_]+/g, ' ').trim().slice(0, 40);
+    const finalName = (parsed.name && parsed.name !== 'Imported Scheme') ? parsed.name : (fallbackName || 'Imported Scheme');
+    const lowerName = finalName.toLowerCase();
+    const existingIdx = list.findIndex((p) => p && p.name.toLowerCase() === lowerName);
+    let savedEntry;
+    if (existingIdx !== -1) {
+      savedEntry = Object.assign({}, list[existingIdx], { name: finalName, scheme: parsed.scheme });
+      list[existingIdx] = savedEntry;
+    } else {
+      savedEntry = normalizeColorSchemePreset({ name: finalName, scheme: parsed.scheme }, list.length);
+      list.unshift(savedEntry);
+      if (list.length > 30) list.length = 30;
+    }
+
+    state.colorSchemePresets = list;
+    state.activeColorSchemePreset = savedEntry.id;
+    applyColorScheme(parsed.scheme);
+    syncColorSchemeUI();
+    persistSettings(true);
+    showToast(`Loaded: ${savedEntry.name}`);
+  }
+
+  function renderCsPresetMenu() {
+    if (!csPresetMenu) return;
+    const list = normalizeColorSchemePresets(state.colorSchemePresets);
+    state.colorSchemePresets = list;
+    const isOverride = Boolean(state.colorScheme && state.colorScheme.override);
+    const activeId = isOverride ? (state.activeColorSchemePreset || 'default') : 'default';
+    const checkSvg = '<svg class="cs-preset-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"></polyline></svg>';
+    const shareSvg = (ICONS && ICONS.share) || '';
+    const importSvg = (ICONS && ICONS.import) || '';
+
+    let html = '<div class="history-sort-header">Color Scheme:</div>';
+    html += `
+      <button class="history-sort-item cs-preset-opt${activeId === 'default' ? ' is-selected' : ''}" type="button" role="menuitem" data-cs-preset-pick="default">
+        <span class="cs-preset-opt-name">Default</span>
+        ${checkSvg}
+      </button>`;
+
+    if (list.length > 0) {
+      html += '<div class="cs-preset-sep" role="separator"></div>';
+      html += '<div class="cs-preset-list">';
+      list.forEach((p) => {
+        const isSel = activeId === p.id;
+        html += `
+          <div class="cs-preset-item-row">
+            <button class="history-sort-item cs-preset-opt${isSel ? ' is-selected' : ''}" type="button" role="menuitem" data-cs-preset-pick="${escapeHtml(p.id)}">
+              <span class="cs-preset-opt-name">${escapeHtml(p.name)}</span>
+              ${checkSvg}
+            </button>
+            <button class="cs-preset-row-ico" type="button" data-cs-preset-export="${escapeHtml(p.id)}" aria-label="Export ${escapeHtml(p.name)}" title="Export file">${shareSvg}</button>
+            <button class="cs-preset-row-ico is-danger" type="button" data-cs-preset-del="${escapeHtml(p.id)}" aria-label="Delete ${escapeHtml(p.name)}" title="Delete">${TRASH_ICON_SVG}</button>
+          </div>`;
+      });
+      html += '</div>';
+    }
+
+    html += '<div class="cs-preset-sep" role="separator"></div>';
+    html += `
+      <button class="history-sort-item cs-preset-load-opt" type="button" role="menuitem" id="csPresetLoadFileBtn">
+        <span class="cs-preset-opt-name">Load from file…</span>
+        <span class="cs-preset-load-ico" aria-hidden="true">${importSvg}</span>
+      </button>`;
+
+    csPresetMenu.innerHTML = html;
+
+    csPresetMenu.querySelectorAll('[data-cs-preset-pick]').forEach((btn) => {
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const pid = btn.dataset.csPresetPick;
+        closeCsPresetMenu();
+        if (pid) applyColorSchemePresetById(pid);
+      });
+    });
+
+    csPresetMenu.querySelectorAll('[data-cs-preset-export]').forEach((btn) => {
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const pid = btn.dataset.csPresetExport;
+        const hit = list.find((p) => p && p.id === pid);
+        closeCsPresetMenu();
+        if (hit) {
+          exportColorSchemePresetFile(hit.name, hit.scheme);
+          showToast(`Exported: ${hit.name}`);
+        }
+      });
+    });
+
+    csPresetMenu.querySelectorAll('[data-cs-preset-del]').forEach((btn) => {
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const pid = btn.dataset.csPresetDel;
+        closeCsPresetMenu();
+        if (pid) deleteColorSchemePresetById(pid);
+      });
+    });
+
+    const loadBtn = csPresetMenu.querySelector('#csPresetLoadFileBtn');
+    if (loadBtn) {
+      loadBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        closeCsPresetMenu();
+        if (csPresetFileInput) {
+          csPresetFileInput.value = '';
+          csPresetFileInput.click();
+        }
+      });
+    }
+  }
+
+  function openCsPresetMenu() {
+    if (state.micState !== 'idle' || !csPresetBtn || !csPresetMenu || !drawer) return;
+    if (isCsPresetMenuOpen()) {
+      closeCsPresetMenu();
+      return;
+    }
+    if (APP.ui && typeof APP.ui.closePopover === 'function') {
+      APP.ui.closePopover();
+    }
+    renderCsPresetMenu();
+
+    const drawerRect = drawer.getBoundingClientRect();
+    const btnRect = csPresetBtn.getBoundingClientRect();
+    const gap = 8;
+    const menuW = Math.max(220, Math.min(Math.round(btnRect.width), Math.round(drawerRect.width - 32)));
+    const leftPx = Math.max(16, Math.min(Math.round(btnRect.left - drawerRect.left), Math.round(drawerRect.width - menuW - 16)));
+    const spaceBelow = Math.max(110, Math.floor(drawerRect.bottom - btnRect.bottom - 20));
+    const spaceAbove = Math.max(110, Math.floor(btnRect.top - drawerRect.top - 20));
+    const natH = Math.min(340, csPresetMenu.scrollHeight || 200);
+    const openAbove = spaceBelow < natH && spaceAbove > spaceBelow;
+
+    csPresetMenu.style.width = `${menuW}px`;
+    csPresetMenu.style.left = `${leftPx}px`;
+    csPresetMenu.style.right = 'auto';
+    if (openAbove) {
+      csPresetMenu.style.top = 'auto';
+      csPresetMenu.style.bottom = `${Math.round(drawerRect.bottom - btnRect.top + gap)}px`;
+      csPresetMenu.style.maxHeight = `${Math.min(340, spaceAbove - gap)}px`;
+      csPresetMenu.style.transformOrigin = 'left bottom';
+    } else {
+      csPresetMenu.style.bottom = 'auto';
+      csPresetMenu.style.top = `${Math.round(btnRect.bottom - drawerRect.top + gap)}px`;
+      csPresetMenu.style.maxHeight = `${Math.min(340, spaceBelow - gap)}px`;
+      csPresetMenu.style.transformOrigin = 'left top';
+    }
+
+    csPresetBtn.classList.add('open');
+    csPresetBtn.setAttribute('aria-expanded', 'true');
+    if (csPresetBackdrop) {
+      csPresetBackdrop.classList.add('visible');
+      csPresetBackdrop.setAttribute('aria-hidden', 'false');
+    }
+    csPresetMenu.classList.add('open');
+    csPresetMenu.setAttribute('aria-hidden', 'false');
   }
 
   function syncDrawerSettingsUI() {
@@ -2511,6 +2919,7 @@
   }
 
   function closeDrawer() {
+    closeCsPresetMenu();
     stopHandsFreeButtonDetect(true);
     stopStatsTickTimer();
     clearMediaSelection({ silent: true });
@@ -2872,6 +3281,38 @@
   bindColorSchemeAxisSlider(csRimBrightnessSlider, csRimBrightnessBlock, 'rimBrightness');
   bindColorSchemeAxisSlider(csChatTextBrightSlider, csChatTextBrightBlock, 'chatTextBright');
   bindColorSchemeAxisSlider(csHistoryTitleBrightSlider, csHistoryTitleBrightBlock, 'historyTitleBright');
+  bindColorSchemeAxisSlider(csHeaderIconBrightSlider, csHeaderIconBrightBlock, 'headerIconBright');
+
+  if (csPresetBtn) {
+    csPresetBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      if (state.micState !== 'idle' || csPresetBtn.disabled) return;
+      openCsPresetMenu();
+    });
+  }
+
+  if (csPresetBackdrop) {
+    csPresetBackdrop.addEventListener('click', (e) => {
+      e.stopPropagation();
+      closeCsPresetMenu();
+    });
+  }
+
+  if (csPresetSaveBtn) {
+    csPresetSaveBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      if (state.micState !== 'idle' || csPresetSaveBtn.disabled) return;
+      saveCurrentColorSchemePreset();
+    });
+  }
+
+  if (csPresetFileInput) {
+    csPresetFileInput.addEventListener('change', () => {
+      const f = csPresetFileInput.files && csPresetFileInput.files[0];
+      csPresetFileInput.value = '';
+      if (f) handleCsPresetFilePicked(f);
+    });
+  }
 
   if (csMainChatBgRow) {
     csMainChatBgRow.addEventListener('click', (e) => {
@@ -2906,6 +3347,24 @@
       e.preventDefault();
       e.stopPropagation();
       openColorSchemeBgPicker('menu');
+    });
+  }
+
+  if (csPanelBgRow) {
+    csPanelBgRow.addEventListener('click', (e) => {
+      if (e.target && e.target.closest && e.target.closest('#csPanelBgBtn')) return;
+      if (csPanelBgBtn && csPanelBgBtn.disabled) return;
+      e.preventDefault();
+      e.stopPropagation();
+      openColorSchemeBgPicker('panel');
+    });
+  }
+  if (csPanelBgBtn) {
+    csPanelBgBtn.addEventListener('click', (e) => {
+      if (csPanelBgBtn.disabled) return;
+      e.preventDefault();
+      e.stopPropagation();
+      openColorSchemeBgPicker('panel');
     });
   }
 
@@ -2973,6 +3432,7 @@
     csResetBtn.addEventListener('click', () => {
       if (state.micState !== 'idle' || csResetBtn.disabled) return;
       const resetScheme = normalizeColorScheme(COLOR_SCHEME_DEFAULTS);
+      state.activeColorSchemePreset = 'default';
       applyColorScheme(resetScheme);
       syncColorSchemeUI();
       persistSettings(true);
@@ -3007,7 +3467,10 @@
     });
   });
 
-  bus.on('mic:starting', () => stopHandsFreeButtonDetect(true));
+  bus.on('mic:starting', () => {
+    closeCsPresetMenu();
+    stopHandsFreeButtonDetect(true);
+  });
 
   bus.on('balance:updated', () => {
     syncBalanceButtonUI();

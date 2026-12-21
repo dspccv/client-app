@@ -1282,12 +1282,14 @@
      COLOR SCHEME OVERRIDE (NEUTRAL OKLAB GREY LADDER + WARMTH/TINT + BGS)
      ========================================================================= */
   const COLOR_SCHEME_STORAGE_KEY = 'OpenRouterPWA_ColorScheme_v1';
+  const COLOR_SCHEME_PRESET_TYPE = 'bossbucket_color_scheme_v1';
   const COLOR_SCHEME_DEFAULTS = Object.freeze({
     override: false,
     warmth: 0,
     tint: 0,
     chatBg: '#000000',
     menuBg: '#000000',
+    panelBg: '#2D2D2D',
     pillBg: '#181818',
     composerBg: '#2D2D2D',
     composerRim: true,
@@ -1296,7 +1298,8 @@
     rimBrightness: 0,
     chatGradient: true,
     chatTextBright: 0,
-    historyTitleBright: 0
+    historyTitleBright: 0,
+    headerIconBright: 0
   });
 
   function clampColorSchemeAxis(raw, fallback = 0) {
@@ -1313,9 +1316,12 @@
     return Math.round(Math.max(0, Math.min(3.0, n)) * 10) / 10;
   }
 
-  function buildDockRimGradient(rimGamma, rimBrightness) {
+  function buildDockRimGradient(rimGamma, rimBrightness, spanScale = 1.0) {
     const gAxis = clampColorSchemeAxis(rimGamma, 0);
     const bAxis = clampColorSchemeAxis(rimBrightness, 0);
+    const scale = (typeof spanScale === 'number' && Number.isFinite(spanScale) && spanScale > 0 && spanScale <= 1)
+      ? spanScale
+      : 1.0;
     const gammaExp = Math.pow(2.4, -gAxis / 100);
     const brightScale = bAxis >= 0
       ? 1 + (bAxis / 100) * 1.8
@@ -1331,7 +1337,9 @@
     const parts = baseStops.map(([baseA, pct]) => {
       const curved = peak * Math.pow(baseA / peak, gammaExp);
       const alpha = Math.max(0, Math.min(1, curved * brightScale));
-      return `rgba(255, 255, 255, ${alpha.toFixed(3)}) ${pct}%`;
+      const mappedPct = Math.max(0, Math.min(100, 50 + (pct - 50) * scale));
+      const pctStr = scale === 1 ? `${pct}%` : `${mappedPct.toFixed(1)}%`;
+      return `rgba(255, 255, 255, ${alpha.toFixed(3)}) ${pctStr}`;
     });
     return `linear-gradient(135deg, ${parts.join(', ')})`;
   }
@@ -1362,6 +1370,7 @@
       tint: clampColorSchemeAxis(src.tint, COLOR_SCHEME_DEFAULTS.tint),
       chatBg: normalizeHexColor(src.chatBg) || COLOR_SCHEME_DEFAULTS.chatBg,
       menuBg: normalizeHexColor(src.menuBg) || COLOR_SCHEME_DEFAULTS.menuBg,
+      panelBg: normalizeHexColor(src.panelBg) || COLOR_SCHEME_DEFAULTS.panelBg,
       pillBg: normalizeHexColor(src.pillBg) || COLOR_SCHEME_DEFAULTS.pillBg,
       composerBg: normalizeHexColor(src.composerBg) || COLOR_SCHEME_DEFAULTS.composerBg,
       composerRim: src.composerRim !== undefined ? Boolean(src.composerRim) : COLOR_SCHEME_DEFAULTS.composerRim,
@@ -1370,7 +1379,8 @@
       rimBrightness: clampColorSchemeAxis(src.rimBrightness, COLOR_SCHEME_DEFAULTS.rimBrightness),
       chatGradient: src.chatGradient !== undefined ? Boolean(src.chatGradient) : COLOR_SCHEME_DEFAULTS.chatGradient,
       chatTextBright: clampColorSchemeAxis(src.chatTextBright, COLOR_SCHEME_DEFAULTS.chatTextBright),
-      historyTitleBright: clampColorSchemeAxis(src.historyTitleBright, COLOR_SCHEME_DEFAULTS.historyTitleBright)
+      historyTitleBright: clampColorSchemeAxis(src.historyTitleBright, COLOR_SCHEME_DEFAULTS.historyTitleBright),
+      headerIconBright: clampColorSchemeAxis(src.headerIconBright, COLOR_SCHEME_DEFAULTS.headerIconBright)
     };
   }
 
@@ -1455,12 +1465,81 @@
     return [toSrgb(rLin), toSrgb(gLin), toSrgb(bLin)];
   }
 
+  function rgbTupleToOklab(rgb) {
+    const toLin = (c) => {
+      const v = Math.max(0, Math.min(1, c / 255));
+      return v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4);
+    };
+    const rl = toLin(rgb[0]);
+    const gl = toLin(rgb[1]);
+    const bl = toLin(rgb[2]);
+    const l = Math.cbrt(0.4122214708 * rl + 0.5363325363 * gl + 0.0514459929 * bl);
+    const m = Math.cbrt(0.2119034982 * rl + 0.6806995451 * gl + 0.1073969566 * bl);
+    const s = Math.cbrt(0.0883024619 * rl + 0.2817188376 * gl + 0.6299787005 * bl);
+    return [
+      0.2104542553 * l + 0.7936177850 * m - 0.0040720468 * s,
+      1.9779984951 * l - 2.4285922050 * m + 0.4505937099 * s,
+      0.0259040371 * l + 0.7827717662 * m - 0.8086757660 * s
+    ];
+  }
+
+  function computePanelAnchoredGreyTuple(v255, panelRgb, warmth, tint) {
+    const isDefaultPanel = panelRgb[0] === 45 && panelRgb[1] === 45 && panelRgb[2] === 45;
+    if (isDefaultPanel) {
+      return computeTintedGreyTuple(v255, warmth, tint);
+    }
+    const base = Math.max(0, Math.min(255, Math.round(v255)));
+    if (base === 45 && warmth === 0 && tint === 0) {
+      return [panelRgb[0], panelRgb[1], panelRgb[2]];
+    }
+    const toLin = (c) => {
+      const v = Math.max(0, Math.min(1, c / 255));
+      return v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4);
+    };
+    const [Lp, ap, bp] = rgbTupleToOklab(panelRgb);
+    const LRef = Math.cbrt(toLin(45));
+    const LBase = Math.cbrt(toLin(base));
+    let L;
+    if (base <= 45) {
+      L = LRef > 0 ? Lp * (LBase / LRef) : LBase;
+    } else {
+      const frac = (LBase - LRef) / (1 - LRef);
+      L = Lp + (1 - Lp) * frac;
+    }
+    const chromaScale = Lp > 0.02 ? Math.min(1.35, L / Lp) : 0;
+    const w = Math.max(-100, Math.min(100, warmth)) / 100;
+    const t = Math.max(-100, Math.min(100, tint)) / 100;
+    const scale = 0.036 * Math.min(1, Math.pow(Math.max(0.001, L) / 0.28, 0.9));
+    const bVal = bp * chromaScale + (w * 1.00 - t * 0.20) * scale;
+    const aVal = ap * chromaScale + (t * 0.96 + w * 0.14) * scale;
+
+    const l_ = L + 0.3963377774 * aVal + 0.2158037573 * bVal;
+    const m_ = L - 0.1055613458 * aVal - 0.0638541728 * bVal;
+    const s_ = L - 0.0894841775 * aVal - 1.2914855480 * bVal;
+
+    const l = l_ * l_ * l_;
+    const m = m_ * m_ * m_;
+    const s = s_ * s_ * s_;
+
+    const rLin = +4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s;
+    const gLin = -1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s;
+    const bLin = -0.0041960863 * l - 0.7034186147 * m + 1.7076147010 * s;
+
+    const toSrgb = (x) => {
+      const c = Math.max(0, Math.min(1, x));
+      const out = c <= 0.0031308 ? 12.92 * c : 1.055 * Math.pow(c, 1 / 2.4) - 0.055;
+      return Math.max(0, Math.min(255, Math.round(out * 255)));
+    };
+    return [toSrgb(rLin), toSrgb(gLin), toSrgb(bLin)];
+  }
+
   const COLOR_SCHEME_ROOT_VAR_KEYS = [
     '--cs-chat-bg', '--cs-chat-bg-rgb', '--cs-menu-bg', '--cs-menu-bg-rgb',
     '--cs-plaque', '--cs-pill-bg', '--cs-pill-bg-rgb',
     '--cs-composer-bg', '--cs-composer-bg-rgb',
-    '--cs-rim-width', '--cs-rim-gradient',
-    '--cs-chat-text', '--cs-chat-strong', '--cs-history-title', '--cs-history-title-sel',
+    '--cs-rim-width', '--cs-rim-gradient', '--cs-rim-gradient-pill', '--cs-rim-gradient-circle',
+    '--cs-chat-text', '--cs-chat-strong', '--cs-note-text', '--cs-note-card-text', '--cs-note-strong', '--cs-note-code',
+    '--cs-history-title', '--cs-history-title-sel', '--cs-header-icon',
     '--cs-g0', '--cs-g0-rgb', '--cs-g1', '--cs-g1-rgb', '--cs-g2', '--cs-g2-rgb',
     '--cs-g3', '--cs-g3-rgb', '--cs-g4', '--cs-g4-rgb', '--cs-g5', '--cs-g5-rgb',
     '--cs-g6', '--cs-g6-rgb', '--cs-g7', '--cs-g7-rgb', '--cs-g8', '--cs-g8-rgb',
@@ -1477,15 +1556,16 @@
     const s = normalizeColorScheme(scheme);
     const chatRgb = parseHexToRgbTuple(s.chatBg, [0, 0, 0]);
     const menuRgb = parseHexToRgbTuple(s.menuBg, [0, 0, 0]);
+    const panelRgb = parseHexToRgbTuple(s.panelBg, [45, 45, 45]);
     const pillRgb = parseHexToRgbTuple(s.pillBg, [24, 24, 24]);
     const composerRgb = parseHexToRgbTuple(s.composerBg, [45, 45, 45]);
     const stops = [10, 14, 18, 21, 28, 36, 45, 56, 68, 84];
-    const gTuples = stops.map((v) => computeTintedGreyTuple(v, s.warmth, s.tint));
+    const gTuples = stops.map((v) => computePanelAnchoredGreyTuple(v, panelRgb, s.warmth, s.tint));
     const gHex = gTuples.map((t) => rgbTupleToHex(t[0], t[1], t[2]));
     const gRgbStr = gTuples.map((t) => `${t[0]}, ${t[1]}, ${t[2]}`);
     const hiTuple = computeTintedGreyTuple(158, s.warmth, s.tint);
     const selTuple = computeTintedGreyTuple(228, s.warmth, s.tint);
-    const dockBase = computeTintedGreyTuple(30, s.warmth, s.tint);
+    const dockBase = computePanelAnchoredGreyTuple(30, panelRgb, s.warmth, s.tint);
 
     const dockCurve = [
       [1.00, 0], [0.90, 8], [0.80, 16], [0.70, 24], [0.60, 32],
@@ -1510,11 +1590,18 @@
       '--cs-composer-bg': s.composerBg,
       '--cs-composer-bg-rgb': `${composerRgb[0]}, ${composerRgb[1]}, ${composerRgb[2]}`,
       '--cs-rim-width': `${s.rimWidth.toFixed(1)}px`,
-      '--cs-rim-gradient': buildDockRimGradient(s.rimGamma, s.rimBrightness),
+      '--cs-rim-gradient': s.rimWidth > 0.001 ? buildDockRimGradient(s.rimGamma, s.rimBrightness, 1.0) : 'none',
+      '--cs-rim-gradient-pill': s.rimWidth > 0.001 ? buildDockRimGradient(s.rimGamma, s.rimBrightness, 0.9727) : 'none',
+      '--cs-rim-gradient-circle': s.rimWidth > 0.001 ? buildDockRimGradient(s.rimGamma, s.rimBrightness, 0.7721) : 'none',
       '--cs-chat-text': adjustColorBrightnessHex([211, 213, 217], s.chatTextBright, 0.42),
       '--cs-chat-strong': adjustColorBrightnessHex([227, 227, 227], s.chatTextBright, 0.44),
+      '--cs-note-text': adjustColorBrightnessHex([194, 195, 199], s.chatTextBright, 0.42),
+      '--cs-note-card-text': adjustColorBrightnessHex([164, 166, 171], s.chatTextBright, 0.42),
+      '--cs-note-strong': adjustColorBrightnessHex([216, 217, 221], s.chatTextBright, 0.44),
+      '--cs-note-code': adjustColorBrightnessHex([184, 185, 190], s.chatTextBright, 0.42),
       '--cs-history-title': adjustColorBrightnessHex([228, 229, 234], s.historyTitleBright, 0.40),
       '--cs-history-title-sel': adjustColorBrightnessHex([255, 255, 255], s.historyTitleBright, 0.46),
+      '--cs-header-icon': adjustColorBrightnessHex([209, 209, 209], s.headerIconBright, 0.35),
       '--cs-hi-rgb': `${hiTuple[0]}, ${hiTuple[1]}, ${hiTuple[2]}`,
       '--cs-sel-rgb': `${selTuple[0]}, ${selTuple[1]}, ${selTuple[2]}`,
       '--cs-dock-grad': s.chatGradient ? `linear-gradient(to top, ${dockStops.join(', ')})` : s.chatBg,
@@ -1611,6 +1698,79 @@
     return scheme;
   }
 
+  function normalizeColorSchemePreset(raw, idx = 0) {
+    if (!raw || typeof raw !== 'object') return null;
+    const rawScheme = (raw.scheme && typeof raw.scheme === 'object') ? raw.scheme : raw;
+    const scheme = normalizeColorScheme(Object.assign({}, rawScheme, { override: true }));
+    const rawId = typeof raw.id === 'string' ? raw.id.trim().slice(0, 64) : '';
+    const id = rawId && rawId.toLowerCase() !== 'default'
+      ? rawId
+      : `cs-${Date.now().toString(36)}-${idx}-${Math.random().toString(36).slice(2, 6)}`;
+    const rawName = typeof raw.name === 'string' ? raw.name.trim().slice(0, 40) : '';
+    const name = rawName || `Preset ${idx + 1}`;
+    return { id, name, scheme };
+  }
+
+  function normalizeColorSchemePresets(list) {
+    if (!Array.isArray(list) || list.length === 0) return [];
+    const seen = new Set();
+    const out = [];
+    for (let i = 0; i < list.length && out.length < 30; i++) {
+      const item = normalizeColorSchemePreset(list[i], i);
+      if (!item) continue;
+      if (seen.has(item.id)) {
+        item.id = `cs-${Date.now().toString(36)}-${i}-${Math.random().toString(36).slice(2, 6)}`;
+      }
+      seen.add(item.id);
+      out.push(item);
+    }
+    return out;
+  }
+
+  function buildColorSchemePresetExportPayload(name, scheme) {
+    const cleanName = typeof name === 'string' && name.trim() ? name.trim().slice(0, 40) : 'Custom Scheme';
+    const normScheme = normalizeColorScheme(Object.assign({}, scheme || state.colorScheme, { override: true }));
+    return {
+      type: COLOR_SCHEME_PRESET_TYPE,
+      version: 1,
+      name: cleanName,
+      scheme: normScheme
+    };
+  }
+
+  function parseColorSchemePresetFile(rawText) {
+    if (typeof rawText !== 'string' || !rawText.trim()) return null;
+    let parsed = null;
+    try {
+      parsed = JSON.parse(rawText.trim());
+    } catch (_) {
+      return null;
+    }
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return null;
+
+    const knownKeys = [
+      'warmth', 'tint', 'chatBg', 'menuBg', 'panelBg', 'pillBg', 'composerBg',
+      'composerRim', 'rimWidth', 'rimGamma', 'rimBrightness',
+      'chatGradient', 'chatTextBright', 'historyTitleBright', 'headerIconBright'
+    ];
+    let candidate = null;
+    let name = '';
+
+    if (parsed.type === COLOR_SCHEME_PRESET_TYPE && parsed.scheme && typeof parsed.scheme === 'object' && !Array.isArray(parsed.scheme)) {
+      candidate = parsed.scheme;
+      name = typeof parsed.name === 'string' ? parsed.name.trim().slice(0, 40) : '';
+    } else if (parsed.scheme && typeof parsed.scheme === 'object' && !Array.isArray(parsed.scheme) && knownKeys.some((k) => k in parsed.scheme)) {
+      candidate = parsed.scheme;
+      name = typeof parsed.name === 'string' ? parsed.name.trim().slice(0, 40) : '';
+    } else if (knownKeys.some((k) => k in parsed)) {
+      candidate = parsed;
+      name = typeof parsed.name === 'string' ? parsed.name.trim().slice(0, 40) : '';
+    }
+
+    if (!candidate) return null;
+    const scheme = normalizeColorScheme(Object.assign({}, candidate, { override: true }));
+    return { name: name || 'Imported Scheme', scheme };
+  }
 
   function normalizePersonaVisual(raw) {
     if (!raw || typeof raw !== 'object') return null;
@@ -3595,6 +3755,7 @@
       tint: 0,
       chatBg: '#000000',
       menuBg: '#000000',
+      panelBg: '#2D2D2D',
       pillBg: '#181818',
       composerBg: '#2D2D2D',
       composerRim: true,
@@ -3603,8 +3764,11 @@
       rimBrightness: 0,
       chatGradient: true,
       chatTextBright: 0,
-      historyTitleBright: 0
+      historyTitleBright: 0,
+      headerIconBright: 0
     },
+    colorSchemePresets: [],
+    activeColorSchemePreset: 'default',
     colorSchemeAccordionOpen: false,
 
     ttsVoicesByModel: {},
@@ -3727,7 +3891,11 @@
       pinMode: normalizePinMode(state.pinMode),
       pinHash: normalizePinHash(state.pinHash),
       globalHistoryAccess: state.globalHistoryAccess !== false,
-      colorScheme: normalizeColorScheme(state.colorScheme)
+      colorScheme: normalizeColorScheme(state.colorScheme),
+      colorSchemePresets: normalizeColorSchemePresets(state.colorSchemePresets),
+      activeColorSchemePreset: typeof state.activeColorSchemePreset === 'string' && state.activeColorSchemePreset.trim()
+        ? state.activeColorSchemePreset.trim().slice(0, 64)
+        : 'default'
     };
   }
 
@@ -7666,7 +7834,7 @@
     DB_NAME, DB_VERSION, CHAT_TAIL_LIMIT, CHAT_ARCHIVE_CHUNK_SIZE, OPENROUTER_API_BASE,
     BACKUP_MIN_INTERVAL_MIN, BACKUP_MAX_INTERVAL_MIN, BACKUP_DEFAULT_INTERVAL_MIN,
     BACKUP_MIN_MAX_FILES, BACKUP_MAX_MAX_FILES, BACKUP_DEFAULT_MAX_FILES,
-    PIN_LOCK_STORAGE_KEY, PIN_LOCK_MODES, COLOR_SCHEME_STORAGE_KEY, COLOR_SCHEME_DEFAULTS,
+    PIN_LOCK_STORAGE_KEY, PIN_LOCK_MODES, COLOR_SCHEME_STORAGE_KEY, COLOR_SCHEME_PRESET_TYPE, COLOR_SCHEME_DEFAULTS,
     HANDS_FREE_PAUSE_MIN_SEC, HANDS_FREE_PAUSE_MAX_SEC, HANDS_FREE_PAUSE_DEFAULT_SEC, HANDS_FREE_DEFAULT_RING_COLOR, HANDS_FREE_BUTTON_OPTIONS,
     PERSONA_MODES, TTS_SPEECH_MODES, LORE_DEFAULTS, LORE_KV_PREFIX,
     ALL_THINKING_LEVELS, CUSTOM_API_PROVIDERS, CUSTOM_API_PROVIDER_META, PROVIDER_URL_PRESETS, FALLBACK_GEMINI_MODELS, AI_HISTORY_ACCESS_OPTIONS, AI_PERSONA_ACCESS_OPTIONS,
@@ -7699,6 +7867,7 @@
     normalizeTtsSeed, normalizeAiHistoryAccess, normalizeAiPersonaAccess, clampAutoBackupIntervalMin, clampAutoBackupMaxFiles,
     normalizePinMode, getPinDigitLength, normalizePinHash, hashPinCode, sha256BytesHex, isPinLockActive, syncPinLockCacheFlag,
     clampColorSchemeAxis, clampColorSchemeRimWidth, normalizeColorScheme, buildColorSchemeCssVars, applyColorScheme,
+    normalizeColorSchemePreset, normalizeColorSchemePresets, buildColorSchemePresetExportPayload, parseColorSchemePresetFile,
     clampHandsFreePauseSec, normalizeHandsFreeButton, getHandsFreeButtonLabel,
     generatePersonaId, normalizePersonaMode, normalizeTtsSpeechMode, getActiveSpeechMode, clampLoreTokenBudget, clampLoreStickyTurns,
     normalizeUserProfile, getEffectiveUserProfile, normalizeAlternateGreetings, normalizeCardMeta, getPersonaLoreKey,

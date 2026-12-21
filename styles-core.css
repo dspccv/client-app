@@ -88,8 +88,9 @@
   --panel-on-bg: color-mix(in srgb, var(--panel-plaque-bg) 16%, #ffffff);
   --panel-on-fg: color-mix(in srgb, var(--panel-plaque-bg) 42%, #000000);
   --panel-slider-track: color-mix(in srgb, var(--panel-plaque-bg) 82%, #ffffff);
-  --panel-divider-color: color-mix(in srgb, var(--panel-plaque-bg) 90%, #ffffff);
-  --panel-header-divider-color: color-mix(in srgb, var(--panel-plaque-bg) 58%, transparent);
+  --panel-divider-h: 1.5px;
+  --panel-divider-color: color-mix(in srgb, var(--panel-plaque-bg) 88%, #ffffff);
+  --panel-header-divider-color: color-mix(in srgb, var(--panel-divider-color) 65%, transparent);
   --panel-accordion-active-bg: color-mix(in srgb, var(--panel-plaque-bg) 42%, transparent);
   --panel-modal-surface-bg: color-mix(in srgb, var(--panel-plaque-bg) 96%, transparent);
   --panel-popover-bg: color-mix(in srgb, var(--panel-plaque-bg) 90%, #000000);
@@ -105,6 +106,22 @@
     rgba(255, 255, 255, 0.035) 48%,
     rgba(255, 255, 255, 0.10) 74%,
     rgba(255, 255, 255, 0.25) 100%
+  );
+  --dock-rim-gradient-pill: linear-gradient(
+    135deg,
+    rgba(255, 255, 255, 0.28) 1.4%,
+    rgba(255, 255, 255, 0.11) 22.8%,
+    rgba(255, 255, 255, 0.035) 48.1%,
+    rgba(255, 255, 255, 0.10) 73.3%,
+    rgba(255, 255, 255, 0.25) 98.6%
+  );
+  --dock-rim-gradient-circle: linear-gradient(
+    135deg,
+    rgba(255, 255, 255, 0.28) 11.4%,
+    rgba(255, 255, 255, 0.11) 28.4%,
+    rgba(255, 255, 255, 0.035) 48.5%,
+    rgba(255, 255, 255, 0.10) 68.5%,
+    rgba(255, 255, 255, 0.25) 88.6%
   );
 
   /* Separate Main Chat Pill & Avatar Tokens (independent of --panel-plaque-bg; neutral #181818 default) */
@@ -123,9 +140,9 @@
   --chat-user-bubble-bg: color-mix(in srgb, var(--panel-plaque-bg) 68%, #000000);
   --chat-icon-bright: color-mix(in srgb, var(--panel-plaque-bg) 20%, #ffffff);
   --chat-icon-mid: color-mix(in srgb, var(--panel-plaque-bg) 30%, #ffffff);
-  --chat-header-icon: color-mix(in srgb, var(--panel-plaque-bg) 33%, #ffffff);
+  --chat-header-icon: #d1d1d1;
   --chat-icon-dim: color-mix(in srgb, var(--panel-plaque-bg) 80%, #ffffff);
-  --panel-sep-subtle: color-mix(in srgb, var(--panel-divider-color) 36%, transparent);
+  --panel-sep-subtle: color-mix(in srgb, var(--panel-divider-color) 46%, transparent);
   --panel-sep-popover: color-mix(in srgb, var(--panel-divider-color) 80%, transparent);
   --panel-checkbox-off-bg: var(--panel-plaque-bg);
   --note-mode-bg: color-mix(in srgb, var(--panel-plaque-bg) 46%, #000000);
@@ -499,7 +516,7 @@ html.ios-standalone:not(.kb-open) .app-shell {
   flex-shrink: 0;
   height: 18px;
   line-height: 0;
-  color: var(--text-header);
+  color: var(--chat-header-icon);
   overflow: visible;
 }
 
@@ -544,7 +561,7 @@ html.ios-standalone:not(.kb-open) .app-shell {
 .gmt-model {
   font-size: 18px;
   font-weight: 500;
-  color: var(--text-header);
+  color: var(--chat-header-icon);
   letter-spacing: -0.012em;
   white-space: nowrap;
   overflow: hidden;
@@ -1104,7 +1121,7 @@ html.ios-standalone:not(.kb-open) .app-shell {
   left: 0;
   right: 0;
   bottom: 0;
-  height: 1px;
+  height: var(--panel-divider-h, 1.5px);
   background: linear-gradient(
     90deg,
     var(--panel-sep-popover) 0%,
@@ -1722,7 +1739,7 @@ html.ios-standalone:not(.kb-open) .app-shell {
   font-weight: 500;
   line-height: 1.2;
   letter-spacing: -0.012em;
-  color: var(--text-header);
+  color: var(--chat-header-icon);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -2027,7 +2044,7 @@ html.ios-standalone:not(.kb-open) .app-shell {
   padding: 0 18px;
   border-radius: var(--radius-pill);
   background-color: var(--note-mode-btn-bg);
-  color: #dcdce0;
+  color: var(--panel-param-color);
   font-family: var(--font-sans);
   font-size: 15px;
   font-weight: 500;
@@ -2346,7 +2363,7 @@ body.hands-free-active .scroll-bottom-btn {
   border-radius: 41px;
   z-index: -1;
   pointer-events: none;
-  overflow: hidden;
+  overflow: visible;
   isolation: isolate;
   box-shadow: 0 6px 20px rgba(0, 0, 0, 0.62);
   opacity: 1;
@@ -2408,7 +2425,7 @@ body.hands-free-active .scroll-bottom-btn {
   padding: var(--dock-rim-width, 1px);
   pointer-events: none;
   z-index: 2;
-  background: var(--dock-rim-gradient);
+  background: var(--dock-rim-gradient-pill, var(--dock-rim-gradient));
   -webkit-mask:
     linear-gradient(#fff 0 0) content-box,
     linear-gradient(#fff 0 0);
@@ -2417,6 +2434,11 @@ body.hands-free-active .scroll-bottom-btn {
     linear-gradient(#fff 0 0) content-box,
     linear-gradient(#fff 0 0);
   mask-composite: exclude;
+  transition: opacity 0.16s ease;
+}
+
+.tier2-row.has-custom-bg .t2-pill-shell::after {
+  opacity: 0;
 }
 
 .tier2-row.is-swiping {
@@ -2564,7 +2586,7 @@ html.t2-collapsed .t2-pill-wave,
   background-color: var(--dock-pill-base);
   color: var(--dock-pill-icon-bright);
   box-shadow: none;
-  overflow: hidden;
+  overflow: visible;
   touch-action: none;
   transition:
     width 0.30s cubic-bezier(0.22, 1, 0.36, 1),
@@ -2584,7 +2606,7 @@ html.t2-collapsed .t2-pill-wave,
   padding: var(--dock-rim-width, 1px);
   pointer-events: none;
   z-index: 2;
-  background: var(--dock-rim-gradient);
+  background: var(--dock-rim-gradient-circle, var(--dock-rim-gradient));
   -webkit-mask:
     linear-gradient(#fff 0 0) content-box,
     linear-gradient(#fff 0 0);
@@ -2679,6 +2701,58 @@ html.t2-collapsed .t2-persona svg,
   opacity: 0;
 }
 
+/* Open pill with custom avatar photo: remove rim effect and opaque backing */
+html:not(.t2-collapsed) .tier2-row:not(.is-collapsed) .t2-persona.has-avatar,
+html:not(.t2-collapsed) .tier2-row:not(.is-collapsed) .t2-persona.has-avatar.is-active {
+  background-color: transparent;
+  box-shadow: none;
+}
+
+html:not(.t2-collapsed) .tier2-row:not(.is-collapsed) .t2-persona.has-avatar::before,
+html:not(.t2-collapsed) .tier2-row:not(.is-collapsed) .t2-persona.has-avatar.is-active::before {
+  opacity: 0;
+}
+
+/* Open pill with custom background image and NO avatar: transparent circle with outline ring matching icon contrast */
+html:not(.t2-collapsed) .tier2-row.has-custom-bg:not(.is-collapsed) .t2-persona:not(.has-avatar),
+html:not(.t2-collapsed) .tier2-row.has-custom-bg:not(.is-collapsed) .t2-persona:not(.has-avatar).is-active {
+  background-color: transparent;
+  color: var(--dock-pill-icon-bright);
+  box-shadow: inset 0 0 0 1.5px color-mix(in srgb, currentColor 82%, transparent);
+}
+
+html:not(.t2-collapsed) .tier2-row.has-custom-bg:not(.is-collapsed) .t2-persona:not(.has-avatar)::before,
+html:not(.t2-collapsed) .tier2-row.has-custom-bg:not(.is-collapsed) .t2-persona:not(.has-avatar).is-active::before {
+  opacity: 0;
+}
+
+html:not(.t2-collapsed) .tier2-row.has-custom-bg:not(.is-light-bg):not(.is-collapsed) .t2-persona:not(.has-avatar):active {
+  background-color: rgba(255, 255, 255, 0.12);
+  color: #ffffff;
+}
+
+html:not(.t2-collapsed) .tier2-row.has-custom-bg:not(.is-light-bg):not(.is-collapsed) .t2-persona:not(.has-avatar).is-active {
+  background-color: rgba(255, 255, 255, 0.16);
+  color: #ffffff;
+}
+
+html:not(.t2-collapsed) .tier2-row.has-custom-bg.is-light-bg:not(.is-collapsed) .t2-persona:not(.has-avatar),
+html:not(.t2-collapsed) .tier2-row.has-custom-bg.is-light-bg:not(.is-collapsed) .t2-persona:not(.has-avatar).is-active {
+  background-color: transparent;
+  color: #1c1e24;
+  box-shadow: inset 0 0 0 1.5px color-mix(in srgb, currentColor 82%, transparent);
+}
+
+html:not(.t2-collapsed) .tier2-row.has-custom-bg.is-light-bg:not(.is-collapsed) .t2-persona:not(.has-avatar):active {
+  background-color: rgba(0, 0, 0, 0.09);
+  color: #0a0b0e;
+}
+
+html:not(.t2-collapsed) .tier2-row.has-custom-bg.is-light-bg:not(.is-collapsed) .t2-persona:not(.has-avatar).is-active {
+  background-color: rgba(0, 0, 0, 0.14);
+  color: #0a0b0e;
+}
+
 html.t2-collapsed .t2-persona.has-avatar .t2-persona-avatar-img,
 .tier2-row.is-collapsed .t2-persona.has-avatar .t2-persona-avatar-img {
   opacity: 0;
@@ -2702,7 +2776,7 @@ html.t2-collapsed .t2-persona.has-avatar svg,
   background-color: transparent;
   color: var(--dock-pill-icon-bright);
   box-shadow: none;
-  overflow: hidden;
+  overflow: visible;
   transition:
     width 0.30s cubic-bezier(0.22, 1, 0.36, 1),
     height 0.30s cubic-bezier(0.22, 1, 0.36, 1),
@@ -3073,13 +3147,17 @@ html.cs-pill-light:not(.t2-collapsed) .tier2-row:not(.has-custom-bg):not(.is-col
 
 html:not(.t2-collapsed) .tier2-row.has-custom-bg.is-light-bg:not(.is-collapsed) .t2-audio,
 html.cs-pill-light:not(.t2-collapsed) .tier2-row:not(.has-custom-bg):not(.is-collapsed) .t2-audio,
-html.cs-pill-light .t2-persona:not(.is-active),
+html.cs-pill-light:not(.t2-collapsed) .tier2-row:not(.has-custom-bg):not(.is-collapsed) .t2-persona:not(.is-active):not(.has-avatar),
+html.cs-pill-light.t2-collapsed .t2-persona:not(.is-active),
+html.cs-pill-light .tier2-row.is-collapsed .t2-persona:not(.is-active),
 html.cs-pill-light.t2-collapsed .t2-audio:not(.is-active),
 html.cs-pill-light .tier2-row.is-collapsed .t2-audio:not(.is-active) {
   color: #181a20;
 }
 
-html.cs-pill-light .t2-persona.is-active,
+html.cs-pill-light:not(.t2-collapsed) .tier2-row:not(.has-custom-bg):not(.is-collapsed) .t2-persona.is-active:not(.has-avatar),
+html.cs-pill-light.t2-collapsed .t2-persona.is-active,
+html.cs-pill-light .tier2-row.is-collapsed .t2-persona.is-active,
 html.cs-pill-light.t2-collapsed .t2-audio.is-active,
 html.cs-pill-light .tier2-row.is-collapsed .t2-audio.is-active {
   background-color: var(--dock-pill-dark-tint);
@@ -3622,7 +3700,7 @@ input[type="range"].mono-range::-webkit-slider-thumb {
 
   /* iOS inset hairline divider material (rows merged on a single gray card) */
   --voice-divider-color: var(--panel-divider-color);
-  --voice-divider-h: 1px;
+  --voice-divider-h: var(--panel-divider-h, 1.5px);
   --voice-divider-opacity: 1;
 
   /* Context-aware child surface defaults on base black (#000000) */
@@ -3765,7 +3843,7 @@ input[type="range"].mono-range::-webkit-slider-thumb {
   font-weight: 500;
   line-height: 1.2;
   letter-spacing: -0.012em;
-  color: var(--text-header);
+  color: var(--chat-header-icon);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -6182,6 +6260,7 @@ html.cs-override {
   --panel-plaque-bg: var(--cs-plaque, var(--cs-g4));
   --dock-pill-base: var(--cs-pill-bg, #181818);
   --dock-capsule-base: var(--cs-composer-bg, var(--panel-plaque-bg));
+  --chat-header-icon: var(--cs-header-icon, #d1d1d1);
   --dock-rim-width: var(--cs-rim-width, 1px);
   --dock-rim-gradient: var(--cs-rim-gradient, linear-gradient(
     135deg,
@@ -6191,6 +6270,8 @@ html.cs-override {
     rgba(255, 255, 255, 0.10) 74%,
     rgba(255, 255, 255, 0.25) 100%
   ));
+  --dock-rim-gradient-pill: var(--cs-rim-gradient-pill, var(--cs-rim-gradient));
+  --dock-rim-gradient-circle: var(--cs-rim-gradient-circle, var(--cs-rim-gradient));
 }
 
 html.cs-override #chatFeed .msg-body {
@@ -6199,6 +6280,22 @@ html.cs-override #chatFeed .msg-body {
 
 html.cs-override #chatFeed .ai-content strong {
   color: var(--cs-chat-strong, var(--text-header));
+}
+
+html.cs-override #chatPreviewFeed .msg-body {
+  color: var(--cs-note-text, #c2c3c7);
+}
+
+html.cs-override #chatPreviewFeed .msg-note-card .msg-body {
+  color: var(--cs-note-card-text, #a4a6ab);
+}
+
+html.cs-override #chatPreviewFeed .ai-content strong {
+  color: var(--cs-note-strong, #d8d9dd);
+}
+
+html.cs-override #chatPreviewFeed .msg-body code {
+  color: var(--cs-note-code, #b8b9be);
 }
 
 html.cs-override,

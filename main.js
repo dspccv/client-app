@@ -11,7 +11,7 @@
     pruneUsageLog24h, normalizeResetTimestampMs,
     normalizeAiHistoryAccess, clampAutoBackupIntervalMin, clampAutoBackupMaxFiles,
     normalizePinMode, getPinDigitLength, normalizePinHash, isPinLockActive, syncPinLockCacheFlag,
-    normalizeColorScheme, applyColorScheme,
+    normalizeColorScheme, applyColorScheme, normalizeColorSchemePresets,
     normalizeCustomProviderEntries, normalizeGlobalSelfHost, normalizeCustomStt,
     getPersonaEndpointConfig, findGlobalKeyForProvider,
     clampHandsFreePauseSec, normalizeHandsFreeButton,
@@ -136,6 +136,11 @@
       }
       state.globalHistoryAccess = s.globalHistoryAccess !== false;
       state.colorScheme = normalizeColorScheme(s.colorScheme);
+      state.colorSchemePresets = normalizeColorSchemePresets(s.colorSchemePresets);
+      const savedCsPresetId = typeof s.activeColorSchemePreset === 'string' ? s.activeColorSchemePreset.trim() : '';
+      state.activeColorSchemePreset = (savedCsPresetId && state.colorSchemePresets.some((p) => p && p.id === savedCsPresetId))
+        ? savedCsPresetId
+        : 'default';
 
       if (typeof s.ttsId === 'string' && s.ttsId.trim()) state.ttsId = s.ttsId.trim();
       if (s.sttId && STT_MODELS.some((st) => st.id === s.sttId)) state.sttId = s.sttId;
