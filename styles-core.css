@@ -98,6 +98,18 @@
   --dock-capsule-armed-bg: color-mix(in srgb, var(--panel-plaque-active-bg) 95%, transparent);
   --dock-pill-bg: color-mix(in srgb, var(--panel-plaque-bg) 92%, transparent);
   --dock-pill-solid-bg: var(--panel-plaque-bg);
+  --chat-user-bubble-bg: color-mix(in srgb, var(--panel-plaque-bg) 68%, #000000);
+  --chat-icon-bright: color-mix(in srgb, var(--panel-plaque-bg) 20%, #ffffff);
+  --chat-icon-mid: color-mix(in srgb, var(--panel-plaque-bg) 30%, #ffffff);
+  --chat-icon-dim: color-mix(in srgb, var(--panel-plaque-bg) 80%, #ffffff);
+  --panel-sep-subtle: color-mix(in srgb, var(--panel-divider-color) 36%, transparent);
+  --panel-sep-popover: color-mix(in srgb, var(--panel-divider-color) 80%, transparent);
+  --panel-checkbox-off-bg: var(--panel-plaque-bg);
+  --note-mode-bg: color-mix(in srgb, var(--panel-plaque-bg) 46%, #000000);
+  --note-mode-input-bg: color-mix(in srgb, var(--panel-input-bg) 96%, transparent);
+  --note-mode-btn-bg: color-mix(in srgb, var(--panel-plaque-bg) 74%, #000000);
+  --note-mode-deep-bg: color-mix(in srgb, var(--panel-plaque-bg) 32%, #000000);
+  --note-mode-code-head-bg: color-mix(in srgb, var(--panel-plaque-bg) 20%, #000000);
 
   /* Separate text tokens (independent of --panel-plaque-bg) */
   --panel-title-color: #ffffff;
@@ -393,7 +405,7 @@ html.ios-standalone:not(.kb-open) .app-shell {
   flex: 0 0 38px;
   border-radius: 12px;
   background: transparent;
-  color: #d2d5df;
+  color: var(--chat-icon-bright);
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -401,13 +413,13 @@ html.ios-standalone:not(.kb-open) .app-shell {
 }
 
 .hdr-ico-btn:active {
-  background-color: rgba(255, 255, 255, 0.08);
+  background-color: var(--panel-accordion-active-bg);
   color: #ffffff;
   transform: scale(0.9);
 }
 
 .hdr-ico-btn.is-active {
-  background-color: rgba(255, 255, 255, 0.09);
+  background-color: var(--panel-accordion-active-bg);
   color: #ffffff;
 }
 
@@ -1072,9 +1084,9 @@ html.ios-standalone:not(.kb-open) .app-shell {
   height: 1px;
   background: linear-gradient(
     90deg,
-    rgba(255, 255, 255, 0.08) 0%,
-    rgba(255, 255, 255, 0.04) 70%,
-    rgba(255, 255, 255, 0) 100%
+    var(--panel-sep-popover) 0%,
+    color-mix(in srgb, var(--panel-divider-color) 42%, transparent) 70%,
+    color-mix(in srgb, var(--panel-divider-color) 0%, transparent) 100%
   );
   pointer-events: none;
 }
@@ -1114,7 +1126,7 @@ html.ios-standalone:not(.kb-open) .app-shell {
   height: 31px !important;
   padding: 0 10px !important;
   border-radius: 9px !important;
-  background-color: rgba(255, 255, 255, 0.065) !important;
+  background-color: var(--panel-plaque-bg) !important;
   color: rgba(242, 244, 250, 0.92) !important;
   font-family: var(--font-sans) !important;
   font-size: 12.5px !important;
@@ -1124,7 +1136,7 @@ html.ios-standalone:not(.kb-open) .app-shell {
 }
 
 .popover-menu.info-popover .info-download-btn:active {
-  background-color: rgba(255, 255, 255, 0.14) !important;
+  background-color: var(--panel-plaque-active-bg) !important;
   color: #ffffff !important;
   transform: scale(0.97);
 }
@@ -1169,11 +1181,11 @@ html.ios-standalone:not(.kb-open) .app-shell {
   width: 100%;
 }
 
-/* FIX #3: User message card matches previous Tier-2 surface (#1e1f24) */
+/* User message bubble — same brightness as legacy #1e1f24, derived from --panel-plaque-bg */
 .msg-user-card {
   align-self: flex-end;
   max-width: 88%;
-  background-color: var(--menu-bg);
+  background-color: var(--chat-user-bubble-bg);
   border-radius: var(--radius-card);
   padding: 13px 16px;
   transition: background-color 0.14s ease;
@@ -1183,12 +1195,12 @@ html.ios-standalone:not(.kb-open) .app-shell {
   cursor: pointer;
 }
 
-/* Full-width Note Card (kind: 'note') — mid-tone between #000000 feed and #1e1f24 user bubble */
+/* Full-width Note Card (kind: 'note') — exact same panel-derived shade as user bubble, slightly darker standalone note text */
 .msg-note-card {
   position: relative;
   align-self: stretch;
   width: 100%;
-  background-color: #111216;
+  background-color: var(--chat-user-bubble-bg);
   border-radius: 16px;
   padding: 11px 15px 13px 17px;
   overflow: hidden;
@@ -1202,7 +1214,7 @@ html.ios-standalone:not(.kb-open) .app-shell {
   top: 0;
   bottom: 0;
   width: 3px;
-  background-color: rgba(196, 199, 206, 0.22);
+  background-color: var(--panel-divider-color);
   pointer-events: none;
 }
 
@@ -1217,7 +1229,7 @@ html.ios-standalone:not(.kb-open) .app-shell {
   line-height: 1.1;
   letter-spacing: 0.085em;
   text-transform: uppercase;
-  color: rgba(142, 145, 150, 0.46);
+  color: rgba(154, 156, 162, 0.56);
   margin-bottom: 5px;
   pointer-events: none;
 }
@@ -1239,13 +1251,17 @@ html.ios-standalone:not(.kb-open) .app-shell {
   white-space: pre-wrap;
 }
 
+.msg-note-card .msg-body {
+  color: #adb0b5;
+}
+
 .msg-note-edit-ta {
   width: 100%;
   min-height: 72px;
   max-height: 220px;
   padding: 8px 10px;
   border-radius: 11px;
-  background-color: #0b0c0f;
+  background-color: var(--note-mode-deep-bg);
   color: var(--text-input);
   caret-color: var(--text-input);
   font-family: var(--font-sans);
@@ -1258,7 +1274,7 @@ html.ios-standalone:not(.kb-open) .app-shell {
 }
 
 .chat-preview-feed .msg-note-edit-ta {
-  background-color: #111117;
+  background-color: var(--note-mode-deep-bg);
 }
 
 .msg-note-edit-actions {
@@ -1286,18 +1302,18 @@ html.ios-standalone:not(.kb-open) .app-shell {
 
 .msg-note-edit-btn.is-cancel {
   padding: 0 13px;
-  background-color: var(--surface-composer);
+  background-color: var(--panel-btn-bg);
   color: var(--menu-text);
 }
 
 .msg-note-edit-btn.is-cancel:active {
-  background-color: var(--composer-btn);
+  background-color: var(--panel-btn-active-bg);
 }
 
 .msg-note-edit-btn.is-save {
   padding: 0 14px;
-  background-color: var(--save-bg);
-  color: var(--save-fg);
+  background-color: var(--panel-on-bg);
+  color: var(--panel-on-fg);
 }
 
 .msg-note-edit-btn.is-save:active {
@@ -1377,31 +1393,19 @@ html.ios-standalone:not(.kb-open) .app-shell {
   opacity: 1;
 }
 
-/* Smooth bottom fade into #1e1f24 for collapsed user cards (0% visibility lands strictly in inter-line gap) */
+/* Smooth bottom fade into --chat-user-bubble-bg for collapsed user & note cards */
 .msg-user-card .msg-collapsible::after,
-.msg-user-card .clamped::after {
-  background: linear-gradient(
-    180deg,
-    rgba(30, 31, 36, 0) 0%,
-    rgba(30, 31, 36, 0.08) 28%,
-    rgba(30, 31, 36, 0.28) 56%,
-    rgba(30, 31, 36, 0.54) 80%,
-    rgba(30, 31, 36, 0.76) 92%,
-    #1e1f24 100%
-  );
-}
-
-/* Smooth bottom fade into #111216 for collapsed note cards */
+.msg-user-card .clamped::after,
 .msg-note-card .msg-collapsible::after,
 .msg-note-card .clamped::after {
   background: linear-gradient(
     180deg,
-    rgba(17, 18, 22, 0) 0%,
-    rgba(17, 18, 22, 0.08) 28%,
-    rgba(17, 18, 22, 0.28) 56%,
-    rgba(17, 18, 22, 0.54) 80%,
-    rgba(17, 18, 22, 0.76) 92%,
-    #111216 100%
+    color-mix(in srgb, var(--chat-user-bubble-bg) 0%, transparent) 0%,
+    color-mix(in srgb, var(--chat-user-bubble-bg) 8%, transparent) 28%,
+    color-mix(in srgb, var(--chat-user-bubble-bg) 28%, transparent) 56%,
+    color-mix(in srgb, var(--chat-user-bubble-bg) 54%, transparent) 80%,
+    color-mix(in srgb, var(--chat-user-bubble-bg) 76%, transparent) 92%,
+    var(--chat-user-bubble-bg) 100%
   );
 }
 
@@ -1557,7 +1561,7 @@ html.ios-standalone:not(.kb-open) .app-shell {
   width: 30px;
   height: 30px;
   border-radius: 8px;
-  color: var(--text-dim);
+  color: var(--chat-icon-dim);
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -1565,13 +1569,13 @@ html.ios-standalone:not(.kb-open) .app-shell {
 }
 
 .msg-icon-btn:active {
-  background-color: #1c1e22;
-  color: var(--text-header);
+  background-color: var(--chat-user-bubble-bg);
+  color: var(--chat-icon-bright);
   transform: scale(0.92);
 }
 
 .msg-icon-btn.active {
-  color: var(--text-header);
+  color: var(--chat-icon-bright);
 }
 
 .msg-icon-btn.speaking {
@@ -1636,7 +1640,7 @@ html.ios-standalone:not(.kb-open) .app-shell {
   right: 0;
   bottom: calc(var(--voice-close-bottom) + var(--voice-close-size) * 2.15);
   z-index: 6;
-  background-color: #14141a;
+  background-color: var(--note-mode-bg);
   border-radius: 0 0 24px 24px;
   box-shadow: 0 20px 52px rgba(0, 0, 0, 0.86);
   display: flex;
@@ -1681,7 +1685,7 @@ html.ios-standalone:not(.kb-open) .app-shell {
   align-items: center;
   justify-content: flex-start;
   text-align: center;
-  background-color: #14141a;
+  background-color: var(--note-mode-bg);
 }
 
 .chat-preview-mode-title {
@@ -1726,7 +1730,7 @@ html.ios-standalone:not(.kb-open) .app-shell {
   min-height: 38px;
   border-radius: 12px;
   background-color: transparent;
-  color: rgba(214, 218, 228, 0.82);
+  color: var(--chat-icon-bright);
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -1734,13 +1738,13 @@ html.ios-standalone:not(.kb-open) .app-shell {
 }
 
 .chat-preview-search-btn:active {
-  background-color: rgba(255, 255, 255, 0.08);
+  background-color: var(--panel-accordion-active-bg);
   color: #ffffff;
   transform: scale(0.9);
 }
 
 .chat-preview-search-btn.is-active {
-  background-color: rgba(255, 255, 255, 0.09);
+  background-color: var(--panel-accordion-active-bg);
   color: #ffffff;
 }
 
@@ -1786,7 +1790,7 @@ html.ios-standalone:not(.kb-open) .app-shell {
   width: 30px;
   height: 28px;
   border-radius: 8px;
-  color: var(--text-dim);
+  color: var(--chat-icon-dim);
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -1794,13 +1798,13 @@ html.ios-standalone:not(.kb-open) .app-shell {
 }
 
 .preview-msg-icon-btn:active {
-  background-color: rgba(255, 255, 255, 0.06);
-  color: var(--text-header);
+  background-color: var(--panel-accordion-active-bg);
+  color: var(--chat-icon-bright);
   transform: scale(0.9);
 }
 
 .preview-msg-icon-btn.active {
-  color: var(--text-header);
+  color: var(--chat-icon-bright);
 }
 
 .preview-msg-icon-btn svg {
@@ -1821,7 +1825,7 @@ html.ios-standalone:not(.kb-open) .app-shell {
 .chat-preview-composer {
   position: relative;
   flex-shrink: 0;
-  background-color: #14141a;
+  background-color: var(--note-mode-bg);
   padding: 6px 16px 14px;
   display: flex;
   flex-direction: column;
@@ -1837,7 +1841,7 @@ html.ios-standalone:not(.kb-open) .app-shell {
   min-height: var(--menu-item-h, 44px);
   padding: 6px 16px;
   border-radius: var(--radius-pill);
-  background-color: rgba(36, 36, 46, 0.96);
+  background-color: var(--note-mode-input-bg);
   background-image: none;
   backdrop-filter: blur(20px);
   -webkit-backdrop-filter: blur(20px);
@@ -1932,8 +1936,8 @@ html.ios-standalone:not(.kb-open) .app-shell {
   min-height: 40px;
   flex-shrink: 0;
   border-radius: 50%;
-  background-color: #2a2a35;
-  color: rgba(214, 218, 228, 0.88);
+  background-color: var(--panel-plaque-bg);
+  color: var(--chat-icon-bright);
   box-shadow: inset 0 0.5px 0 rgba(232, 234, 246, 0.08);
   display: inline-flex;
   align-items: center;
@@ -1947,12 +1951,12 @@ html.ios-standalone:not(.kb-open) .app-shell {
 
 .chat-preview-send-btn.ready {
   opacity: 1;
-  color: var(--menu-active-text);
+  color: var(--panel-title-color);
 }
 
 .chat-preview-tool-btn:active:not(:disabled),
 .chat-preview-send-btn.ready:active:not(:disabled) {
-  background-color: #343442;
+  background-color: var(--panel-plaque-active-bg);
   color: #ffffff;
   transform: scale(0.9);
 }
@@ -1999,8 +2003,8 @@ html.ios-standalone:not(.kb-open) .app-shell {
   min-height: var(--menu-item-h, 44px);
   padding: 0 18px;
   border-radius: var(--radius-pill);
-  background-color: #1e1e26;
-  color: #d6d8e2;
+  background-color: var(--note-mode-btn-bg);
+  color: #dcdce0;
   font-family: var(--font-sans);
   font-size: 15px;
   font-weight: 500;
@@ -2041,7 +2045,7 @@ html.ios-standalone:not(.kb-open) .app-shell {
 }
 
 .chat-preview-mode-btn:active {
-  background-color: #282832;
+  background-color: var(--panel-plaque-bg);
   color: #ffffff;
   transform: scale(0.985);
 }
@@ -2056,14 +2060,14 @@ html.ios-standalone:not(.kb-open) .app-shell {
 
 .chat-preview-feed .msg-user-card {
   max-width: 90%;
-  background-color: #1d1d25;
+  background-color: var(--chat-user-bubble-bg);
   border-radius: 16px;
   padding: 10px 13px;
 }
 
-/* Mid-brightness Note card in Note Mode, shade-matched with user bubble */
+/* Note card in Note Mode — exact same panel-derived shade as user bubble, slightly darker standalone note text */
 .chat-preview-feed .msg-note-card {
-  background-color: #1d1d25;
+  background-color: var(--chat-user-bubble-bg);
   padding: 10px 14px 12px 16px;
 }
 
@@ -2078,12 +2082,12 @@ html.ios-standalone:not(.kb-open) .app-shell {
 .chat-preview-feed .msg-note-card .clamped::after {
   background: linear-gradient(
     180deg,
-    rgba(29, 29, 37, 0) 0%,
-    rgba(29, 29, 37, 0.08) 28%,
-    rgba(29, 29, 37, 0.28) 56%,
-    rgba(29, 29, 37, 0.54) 80%,
-    rgba(29, 29, 37, 0.76) 92%,
-    #1d1d25 100%
+    color-mix(in srgb, var(--chat-user-bubble-bg) 0%, transparent) 0%,
+    color-mix(in srgb, var(--chat-user-bubble-bg) 8%, transparent) 28%,
+    color-mix(in srgb, var(--chat-user-bubble-bg) 28%, transparent) 56%,
+    color-mix(in srgb, var(--chat-user-bubble-bg) 54%, transparent) 80%,
+    color-mix(in srgb, var(--chat-user-bubble-bg) 76%, transparent) 92%,
+    var(--chat-user-bubble-bg) 100%
   );
 }
 
@@ -2091,12 +2095,12 @@ html.ios-standalone:not(.kb-open) .app-shell {
 .chat-preview-feed .ai-content.clamped::after {
   background: linear-gradient(
     180deg,
-    rgba(20, 20, 26, 0) 0%,
-    rgba(20, 20, 26, 0.08) 28%,
-    rgba(20, 20, 26, 0.28) 56%,
-    rgba(20, 20, 26, 0.54) 80%,
-    rgba(20, 20, 26, 0.76) 92%,
-    #14141a 100%
+    color-mix(in srgb, var(--note-mode-bg) 0%, transparent) 0%,
+    color-mix(in srgb, var(--note-mode-bg) 8%, transparent) 28%,
+    color-mix(in srgb, var(--note-mode-bg) 28%, transparent) 56%,
+    color-mix(in srgb, var(--note-mode-bg) 54%, transparent) 80%,
+    color-mix(in srgb, var(--note-mode-bg) 76%, transparent) 92%,
+    var(--note-mode-bg) 100%
   );
 }
 
@@ -2104,25 +2108,29 @@ html.ios-standalone:not(.kb-open) .app-shell {
   font-size: 17px;
   line-height: 1.5;
   font-variation-settings: "opsz" 17;
-  color: #c1c3ca;
+  color: #c2c3c7;
+}
+
+.chat-preview-feed .msg-note-card .msg-body {
+  color: #a4a6ab;
 }
 
 .chat-preview-feed .ai-content strong {
-  color: #d4d6de;
+  color: #d8d9dd;
 }
 
 .chat-preview-feed .msg-body code {
   font-size: 15px;
-  background-color: #0e0e13;
-  color: #b7b9c2;
+  background-color: var(--note-mode-deep-bg);
+  color: #b8b9be;
 }
 
 .chat-preview-feed .code-block-wrap {
-  background-color: #0e0e13;
+  background-color: var(--note-mode-deep-bg);
 }
 
 .chat-preview-feed .code-block-head {
-  background-color: #09090d;
+  background-color: var(--note-mode-code-head-bg);
 }
 
 /* ==========================================================================
@@ -2234,9 +2242,9 @@ html.ios-standalone:not(.kb-open) .app-shell {
   width: 38px;
   height: 38px;
   border-radius: 50%;
-  background-color: var(--bg-scroll-btn);
+  background-color: var(--panel-plaque-bg);
   box-shadow: 0 3px 10px rgba(0, 0, 0, 0.55);
-  color: #e6e8ec;
+  color: var(--chat-icon-bright);
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -2263,7 +2271,7 @@ body.hands-free-active .scroll-bottom-btn {
 }
 
 .scroll-bottom-btn:active {
-  background-color: var(--bg-scroll-btn-active);
+  background-color: var(--panel-plaque-active-bg);
   transform: translate(-50%, 0) scale(0.93);
 }
 
@@ -2500,7 +2508,7 @@ html.t2-collapsed .t2-pill-wave,
   padding: 0;
   border-radius: 50%;
   background-color: transparent;
-  color: #c2c5ce;
+  color: var(--chat-icon-mid);
   font-family: var(--font-sans);
   font-size: var(--menu-font-size);
   font-weight: 400;
@@ -2538,7 +2546,7 @@ html.t2-collapsed .t2-pill-wave,
   padding: 0;
   border-radius: 50%;
   background-color: var(--panel-plaque-bg);
-  color: #d4d6de;
+  color: var(--chat-icon-bright);
   box-shadow: 0 2px 10px rgba(0, 0, 0, 0.45);
   overflow: hidden;
   touch-action: none;
@@ -2675,7 +2683,7 @@ html.t2-collapsed .t2-persona.has-avatar svg,
   padding: 0;
   border-radius: 50%;
   background-color: transparent;
-  color: #d4d6de;
+  color: var(--chat-icon-bright);
   box-shadow: none;
   overflow: hidden;
   transition:
@@ -2708,7 +2716,7 @@ html.t2-collapsed .t2-audio,
   width: var(--menu-item-h);
   height: var(--menu-item-h);
   background-color: var(--panel-plaque-bg);
-  color: #d4d6de;
+  color: var(--chat-icon-bright);
   box-shadow: 0 2px 10px rgba(0, 0, 0, 0.45);
   transition:
     width 0.28s cubic-bezier(0.32, 0.72, 0, 1),
@@ -2861,7 +2869,7 @@ html.t2-collapsed .t2-audio.is-active::before,
   pointer-events: none;
 }
 
-/* Layer 1: Loaded chunks buffer clipped cleanly to .t2-scrub-track pill bounds (slate-indigo matched to #1b1b23) */
+/* Layer 1: Loaded chunks buffer clipped cleanly to .t2-scrub-track pill bounds (panel formula) */
 .t2-scrub-buffered {
   position: absolute;
   top: 0;
@@ -2870,12 +2878,12 @@ html.t2-collapsed .t2-audio.is-active::before,
   z-index: 0;
   width: var(--scrub-buffered);
   border-radius: 0;
-  background-color: rgba(150, 152, 202, 0.095);
+  background-color: color-mix(in srgb, var(--panel-plaque-elevated-bg) 42%, transparent);
   pointer-events: none;
   transition: width 0.24s ease-out;
 }
 
-/* Layer 2: Active playback progress clipped cleanly to .t2-scrub-track pill bounds (tone-matched to #1b1b23, lifted alpha/tone) */
+/* Layer 2: Active playback progress clipped cleanly to .t2-scrub-track pill bounds (panel formula) */
 .t2-scrub-fill {
   position: absolute;
   top: 0;
@@ -2884,18 +2892,9 @@ html.t2-collapsed .t2-audio.is-active::before,
   z-index: 1;
   width: var(--scrub-progress);
   border-radius: 0;
-  background-color: rgba(148, 146, 176, 0.085);
+  background-color: color-mix(in srgb, var(--panel-on-bg) 14%, transparent);
   pointer-events: none;
   transition: width 0.18s linear;
-}
-
-/* Expanded pill scrub layers on dark bg: translucent slate-indigo matching collapsed scrub bar & .t2-mode-pill.is-active composite */
-html:not(.t2-collapsed) .tier2-row:not(.is-collapsed) .t2-scrub-buffered {
-  background-color: rgba(150, 152, 202, 0.095);
-}
-
-html:not(.t2-collapsed) .tier2-row:not(.is-collapsed) .t2-scrub-fill {
-  background-color: rgba(148, 146, 176, 0.085);
 }
 
 .t2-scrub-bar.is-scrubbing .t2-scrub-fill {
@@ -2924,7 +2923,7 @@ html:not(.t2-collapsed) .tier2-row:not(.is-collapsed) .t2-scrub-fill {
   width: 31px;
   height: 38px;
   border-radius: 9999px;
-  color: #d4d6de;
+  color: var(--chat-icon-bright);
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -2952,7 +2951,7 @@ html:not(.t2-collapsed) .tier2-row:not(.is-collapsed) .t2-scrub-fill {
 }
 
 .t2-scrub-btn:active::before {
-  background-color: rgba(180, 184, 232, 0.11);
+  background-color: var(--panel-accordion-active-bg);
 }
 
 .t2-scrub-btn svg {
@@ -2966,7 +2965,7 @@ html:not(.t2-collapsed) .tier2-row:not(.is-collapsed) .t2-scrub-fill {
 
 .t2-scrub-play {
   width: 36px;
-  color: #d4d6de;
+  color: var(--chat-icon-bright);
 }
 
 .t2-scrub-play svg {
@@ -2990,30 +2989,30 @@ html:not(.t2-collapsed) .tier2-row:not(.is-collapsed) .t2-scrub-fill {
   transition: background-color 0.14s ease, color 0.14s ease, box-shadow 0.14s ease, transform 0.1s ease;
 }
 
-/* Open pill active state on dark bg: translucent slate-indigo plaque matching collapsed visual tone & scrub composite */
+/* Open pill active state on dark bg: panel-formula elevated pill */
 .t2-mode-pill.is-active {
-  background-color: rgba(149, 149, 190, 0.172);
-  color: #eef0f4;
+  background-color: color-mix(in srgb, var(--panel-plaque-elevated-bg) 78%, transparent);
+  color: var(--panel-title-color);
   box-shadow: none;
 }
 
 .t2-mode-pill.is-active:active {
-  background-color: rgba(154, 156, 198, 0.24);
+  background-color: var(--panel-chip-active-bg);
   color: #ffffff;
   transform: scale(0.9);
 }
 
-/* Collapsed pill active state: composer-capsule text input color (#1b1b23) plaque with fully opaque icon */
+/* Collapsed pill active state: panel-derived plaque matching dock capsule */
 html.t2-collapsed .t2-mode-pill.is-active,
 .tier2-row.is-collapsed .t2-mode-pill.is-active {
-  background-color: rgba(27, 27, 35, 0.92);
-  color: #eef0f4;
+  background-color: var(--dock-capsule-bg);
+  color: var(--panel-title-color);
   box-shadow: none;
 }
 
 html.t2-collapsed .t2-mode-pill.is-active:active,
 .tier2-row.is-collapsed .t2-mode-pill.is-active:active {
-  background-color: rgba(37, 37, 48, 0.95);
+  background-color: var(--dock-capsule-armed-bg);
   color: #ffffff;
   transform: scale(0.9);
 }
@@ -3558,7 +3557,7 @@ input[type="range"].mono-range::-webkit-slider-thumb {
   --voice-value-color: #bfc2c8;                   /* Mid-brightness between #8e9196 (Speed) and #f1f3f6 */
 
   /* iOS inset hairline divider material (rows merged on a single gray card) */
-  --voice-divider-color: var(--voice-layer-input); /* #2e3038 */
+  --voice-divider-color: var(--panel-divider-color);
   --voice-divider-h: 1px;
   --voice-divider-opacity: 1;
 
@@ -5219,7 +5218,7 @@ input[type="range"].mono-range::-webkit-slider-thumb {
   flex-shrink: 0;
   border-radius: 50%;
   background-color: transparent;
-  color: #c0c3cc;
+  color: var(--chat-icon-mid);
   box-shadow: none;
   display: inline-flex;
   align-items: center;
@@ -5267,17 +5266,17 @@ input[type="range"].mono-range::-webkit-slider-thumb {
 }
 
 .cap-btn.send-btn {
-  color: #6d717b;
+  color: color-mix(in srgb, var(--panel-plaque-bg) 72%, #ffffff);
 }
 
 .cap-btn.send-btn.ready {
   background-color: transparent;
-  color: #c0c3cc;
+  color: var(--chat-icon-mid);
 }
 
 .cap-btn.send-btn.streaming {
   background-color: transparent;
-  color: #c0c3cc;
+  color: var(--chat-icon-mid);
 }
 
 .cap-btn.send-btn.streaming svg {
@@ -5920,7 +5919,7 @@ body.hands-free-active.hf-input-locked .t2-scrub-bar {
   height: 40px;
   padding: 0 12px 0 15px;
   border-radius: var(--radius-pill);
-  background-color: rgba(27, 27, 35, 0.94);
+  background-color: var(--dock-capsule-bg);
   box-shadow: inset 0 0.5px 0 rgba(232, 234, 246, 0.06);
   display: flex;
   align-items: center;
@@ -6001,8 +6000,8 @@ body.hands-free-active.hf-input-locked .t2-scrub-bar {
   min-width: 36px;
   min-height: 36px;
   border-radius: 50%;
-  background-color: #1b1b23;
-  color: rgba(226, 230, 240, 0.9);
+  background-color: var(--panel-plaque-bg);
+  color: var(--chat-icon-bright);
   box-shadow: inset 0 0.5px 0 rgba(232, 234, 246, 0.08);
   display: inline-flex;
   align-items: center;
@@ -6011,7 +6010,7 @@ body.hands-free-active.hf-input-locked .t2-scrub-bar {
 }
 
 .chat-search-nav-btn:active:not(:disabled) {
-  background-color: #282834;
+  background-color: var(--panel-plaque-active-bg);
   color: #ffffff;
   transform: scale(0.9);
 }
@@ -6037,22 +6036,22 @@ body.hands-free-active.hf-input-locked .t2-scrub-bar {
   height: 15px;
 }
 
-/* Note Mode variant seamlessly matched to #14141a / .chat-preview-input-row */
+/* Note Mode variant seamlessly matched to --note-mode-bg / .chat-preview-input-row */
 .chat-search-bar.is-preview-search {
-  background-color: #14141a;
+  background-color: var(--note-mode-bg);
   padding: 0 16px 10px;
 }
 
 .chat-search-bar.is-preview-search .chat-search-pill {
-  background-color: rgba(36, 36, 46, 0.96);
+  background-color: var(--note-mode-input-bg);
 }
 
 .chat-search-bar.is-preview-search .chat-search-nav-btn {
-  background-color: #2a2a35;
+  background-color: var(--panel-plaque-bg);
 }
 
 .chat-search-bar.is-preview-search .chat-search-nav-btn:active:not(:disabled) {
-  background-color: #343442;
+  background-color: var(--panel-plaque-active-bg);
 }
 
 /* Inline search match highlights (main feed + Note Mode) */
@@ -6092,44 +6091,7 @@ html.cs-override .chat-search-bar {
   background-color: var(--cs-chat-bg);
 }
 
-html.cs-override .msg-note-card {
-  background-color: var(--cs-g2);
-}
-
-html.cs-override .msg-note-edit-ta {
-  background-color: var(--cs-g0);
-}
-
-html.cs-override .chat-preview-feed .msg-note-edit-ta {
-  background-color: var(--cs-g1);
-}
-
-html.cs-override .msg-user-card .msg-collapsible::after,
-html.cs-override .msg-user-card .clamped::after {
-  background: linear-gradient(
-    180deg,
-    rgba(var(--cs-g4-rgb), 0) 0%,
-    rgba(var(--cs-g4-rgb), 0.08) 28%,
-    rgba(var(--cs-g4-rgb), 0.28) 56%,
-    rgba(var(--cs-g4-rgb), 0.54) 80%,
-    rgba(var(--cs-g4-rgb), 0.76) 92%,
-    var(--cs-g4) 100%
-  );
-}
-
-html.cs-override .msg-note-card .msg-collapsible::after,
-html.cs-override .msg-note-card .clamped::after {
-  background: linear-gradient(
-    180deg,
-    rgba(var(--cs-g2-rgb), 0) 0%,
-    rgba(var(--cs-g2-rgb), 0.08) 28%,
-    rgba(var(--cs-g2-rgb), 0.28) 56%,
-    rgba(var(--cs-g2-rgb), 0.54) 80%,
-    rgba(var(--cs-g2-rgb), 0.76) 92%,
-    var(--cs-g2) 100%
-  );
-}
-
+/* User/Note bubbles, Note Mode overlay & icon buttons inherit live --panel-plaque-bg formulas */
 html.cs-override .ai-collapsible::after,
 html.cs-override .ai-content.clamped::after {
   background: linear-gradient(
@@ -6141,82 +6103,6 @@ html.cs-override .ai-content.clamped::after {
     rgba(var(--cs-chat-bg-rgb), 0.76) 92%,
     var(--cs-chat-bg) 100%
   );
-}
-
-html.cs-override .msg-icon-btn:active {
-  background-color: var(--cs-g4);
-}
-
-/* Note Mode overlay */
-html.cs-override .chat-preview-panel,
-html.cs-override .chat-preview-header,
-html.cs-override .chat-preview-composer,
-html.cs-override .chat-search-bar.is-preview-search {
-  background-color: var(--cs-g3);
-}
-
-html.cs-override .chat-preview-input-row,
-html.cs-override .chat-search-bar.is-preview-search .chat-search-pill {
-  background-color: rgba(var(--cs-g5-rgb), 0.96);
-}
-
-html.cs-override .chat-preview-tool-btn,
-html.cs-override .chat-preview-send-btn,
-html.cs-override .chat-search-bar.is-preview-search .chat-search-nav-btn {
-  background-color: var(--cs-g6);
-}
-
-html.cs-override .chat-preview-tool-btn:active:not(:disabled),
-html.cs-override .chat-preview-send-btn.ready:active:not(:disabled),
-html.cs-override .chat-search-bar.is-preview-search .chat-search-nav-btn:active:not(:disabled) {
-  background-color: var(--cs-g7);
-}
-
-html.cs-override .chat-preview-mode-btn,
-html.cs-override .chat-preview-feed .msg-user-card,
-html.cs-override .chat-preview-feed .msg-note-card {
-  background-color: var(--cs-g4);
-}
-
-html.cs-override .chat-preview-mode-btn:active {
-  background-color: var(--cs-g5);
-}
-
-html.cs-override .chat-preview-feed .msg-user-card .msg-collapsible::after,
-html.cs-override .chat-preview-feed .msg-user-card .clamped::after,
-html.cs-override .chat-preview-feed .msg-note-card .msg-collapsible::after,
-html.cs-override .chat-preview-feed .msg-note-card .clamped::after {
-  background: linear-gradient(
-    180deg,
-    rgba(var(--cs-g4-rgb), 0) 0%,
-    rgba(var(--cs-g4-rgb), 0.08) 28%,
-    rgba(var(--cs-g4-rgb), 0.28) 56%,
-    rgba(var(--cs-g4-rgb), 0.54) 80%,
-    rgba(var(--cs-g4-rgb), 0.76) 92%,
-    var(--cs-g4) 100%
-  );
-}
-
-html.cs-override .chat-preview-feed .ai-collapsible::after,
-html.cs-override .chat-preview-feed .ai-content.clamped::after {
-  background: linear-gradient(
-    180deg,
-    rgba(var(--cs-g3-rgb), 0) 0%,
-    rgba(var(--cs-g3-rgb), 0.08) 28%,
-    rgba(var(--cs-g3-rgb), 0.28) 56%,
-    rgba(var(--cs-g3-rgb), 0.54) 80%,
-    rgba(var(--cs-g3-rgb), 0.76) 92%,
-    var(--cs-g3) 100%
-  );
-}
-
-html.cs-override .chat-preview-feed .msg-body code,
-html.cs-override .chat-preview-feed .code-block-wrap {
-  background-color: var(--cs-g1);
-}
-
-html.cs-override .chat-preview-feed .code-block-head {
-  background-color: var(--cs-g0);
 }
 
 /* Bottom dock gradient & text fade matched to tinted grey + Main Chat BG */
@@ -6244,46 +6130,7 @@ html.cs-override .bottom-dock::after {
   );
 }
 
-/* Dock Scrub Bar, Search & Mode Pills (open pill inherits live --dock-pill-bg) */
-html.cs-override .chat-search-nav-btn {
-  background-color: var(--cs-g4);
-}
-
-html.cs-override .chat-search-nav-btn:active:not(:disabled) {
-  background-color: var(--cs-g5);
-}
-
-html.cs-override .t2-scrub-buffered,
-html.cs-override:not(.t2-collapsed) .tier2-row:not(.is-collapsed) .t2-scrub-buffered {
-  background-color: rgba(var(--cs-hi-rgb), 0.105);
-}
-
-html.cs-override .t2-scrub-fill,
-html.cs-override:not(.t2-collapsed) .tier2-row:not(.is-collapsed) .t2-scrub-fill {
-  background-color: rgba(var(--cs-hi-rgb), 0.095);
-}
-
-html.cs-override .t2-scrub-btn:active::before {
-  background-color: rgba(var(--cs-hi-rgb), 0.12);
-}
-
-html.cs-override .t2-mode-pill.is-active {
-  background-color: rgba(var(--cs-hi-rgb), 0.175);
-}
-
-html.cs-override .t2-mode-pill.is-active:active {
-  background-color: rgba(var(--cs-hi-rgb), 0.245);
-}
-
-html.cs-override.t2-collapsed .t2-mode-pill.is-active,
-html.cs-override .tier2-row.is-collapsed .t2-mode-pill.is-active {
-  background-color: rgba(var(--cs-g4-rgb), 0.92);
-}
-
-html.cs-override.t2-collapsed .t2-mode-pill.is-active:active,
-html.cs-override .tier2-row.is-collapsed .t2-mode-pill.is-active:active {
-  background-color: rgba(var(--cs-g5-rgb), 0.95);
-}
+/* Dock Scrub Bar, Search & Mode Pills inherit live --panel-plaque-bg formulas */
 
 /* Search Pill & Recording Deck (composer capsule inherits live --dock-capsule-bg) */
 html.cs-override body.mic-recording:not(.hands-free-active) .composer-capsule,
@@ -6302,10 +6149,6 @@ html.cs-override .rec-btn-cap {
 
 html.cs-override .rec-half-btn:active .rec-btn-cap {
   background-color: var(--cs-g6);
-}
-
-html.cs-override .chat-search-pill {
-  background-color: rgba(var(--cs-g4-rgb), 0.94);
 }
 
 html.cs-override .audio-tagpack-wrap:active:not(.is-disabled) {

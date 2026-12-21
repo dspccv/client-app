@@ -256,7 +256,7 @@
   min-height: 40px;
   border-radius: 12px;
   background-color: transparent;
-  color: #d2d5df;
+  color: var(--chat-icon-bright);
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -264,7 +264,7 @@
 }
 
 .history-ico-btn:active:not(:disabled) {
-  background-color: rgba(255, 255, 255, 0.08);
+  background-color: var(--panel-accordion-active-bg);
   color: #ffffff;
   transform: scale(0.9);
 }
@@ -288,7 +288,7 @@
   transform: translateY(-1px);
 }
 
-/* Cool OLED #14141a Sort Dropdown Panel (matches #voicePresetCtxMenu / .info-popover) */
+/* History Sort / Color Filter / Share Context Menus (matched 1:1 to .popover-menu.info-popover) */
 .history-sort-backdrop {
   position: absolute;
   inset: 0;
@@ -315,16 +315,16 @@
   min-width: 174px;
   max-width: calc(100% - 32px);
   padding: 6px;
-  border-radius: 17px;
-  background-color: #14141a;
+  border-radius: 23px;
+  background-color: var(--panel-popover-bg);
   background-image: linear-gradient(
     180deg,
-    rgba(255, 255, 255, 0.036) 0%,
+    rgba(255, 255, 255, 0.032) 0%,
     rgba(255, 255, 255, 0.008) 45%,
-    rgba(0, 0, 0, 0.08) 100%
+    rgba(0, 0, 0, 0.06) 100%
   );
   box-shadow:
-    0 18px 44px rgba(0, 0, 0, 0.9),
+    0 16px 40px rgba(0, 0, 0, 0.92),
     0 4px 14px rgba(0, 0, 0, 0.65),
     inset 0 0.5px 0 rgba(255, 255, 255, 0.06);
   isolation: isolate;
@@ -400,10 +400,10 @@
   height: 1px;
   background: linear-gradient(
     90deg,
-    rgba(255, 255, 255, 0) 0%,
-    rgba(255, 255, 255, 0.08) 16%,
-    rgba(255, 255, 255, 0.08) 84%,
-    rgba(255, 255, 255, 0) 100%
+    color-mix(in srgb, var(--panel-divider-color) 0%, transparent) 0%,
+    var(--panel-sep-popover) 16%,
+    var(--panel-sep-popover) 84%,
+    color-mix(in srgb, var(--panel-divider-color) 0%, transparent) 100%
   );
   pointer-events: none;
 }
@@ -411,7 +411,7 @@
 .history-sort-item {
   width: 100%;
   padding: 10px 11px;
-  border-radius: 11px;
+  border-radius: 17px;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -426,7 +426,7 @@
 }
 
 .history-sort-item:active {
-  background-color: rgba(255, 255, 255, 0.09);
+  background-color: var(--panel-plaque-active-bg);
   color: #ffffff;
   transform: scale(0.98);
 }
@@ -434,7 +434,7 @@
 .history-sort-btn.open,
 .history-color-filter-btn.open,
 .history-share-btn.open {
-  background-color: rgba(255, 255, 255, 0.08);
+  background-color: var(--panel-accordion-active-bg);
   color: #ffffff;
 }
 
@@ -545,10 +545,10 @@
   height: 1px;
   background: linear-gradient(
     90deg,
-    rgba(255, 255, 255, 0) 0%,
-    rgba(255, 255, 255, 0.08) 16%,
-    rgba(255, 255, 255, 0.08) 84%,
-    rgba(255, 255, 255, 0) 100%
+    color-mix(in srgb, var(--panel-divider-color) 0%, transparent) 0%,
+    var(--panel-sep-popover) 16%,
+    var(--panel-sep-popover) 84%,
+    color-mix(in srgb, var(--panel-divider-color) 0%, transparent) 100%
   );
   pointer-events: none;
 }
@@ -575,14 +575,14 @@
   position: relative;
   isolation: isolate;
   overflow: hidden;
-  background-color: #1c1c21;
+  background-color: var(--panel-plaque-bg);
   color: rgba(216, 218, 228, 0.86);
   box-shadow: none;
   transition: background-color 0.14s ease, color 0.14s ease, transform 0.1s ease;
 }
 
 .history-search-close-btn:active {
-  background-color: #28282f;
+  background-color: var(--panel-plaque-active-bg);
   color: #ffffff;
   transform: scale(0.95);
 }
@@ -622,7 +622,7 @@
   height: var(--menu-item-h, 44px);
   min-height: var(--menu-item-h, 44px);
   border-radius: var(--radius-pill);
-  background-color: #1c1c21;
+  background-color: var(--panel-plaque-bg);
   overflow: hidden;
 }
 
@@ -702,12 +702,12 @@
 }
 
 .history-search-titles-btn[aria-checked="true"] .history-mini-toggle {
-  background-color: var(--save-bg);
+  background-color: var(--panel-on-bg);
 }
 
 .history-search-titles-btn[aria-checked="true"] .history-mini-toggle::after {
   transform: translateX(14px);
-  background-color: var(--save-fg);
+  background-color: var(--panel-on-fg);
 }
 
 .history-search-close-btn {
@@ -843,10 +843,10 @@
   pointer-events: none;
   background: linear-gradient(
     90deg,
-    rgba(255, 255, 255, 0) 0%,
-    rgba(255, 255, 255, 0.07) 14%,
-    rgba(255, 255, 255, 0.07) 86%,
-    rgba(255, 255, 255, 0) 100%
+    color-mix(in srgb, var(--panel-divider-color) 0%, transparent) 0%,
+    var(--panel-sep-subtle) 14%,
+    var(--panel-sep-subtle) 86%,
+    color-mix(in srgb, var(--panel-divider-color) 0%, transparent) 100%
   );
   transition: opacity 0.14s ease;
 }
@@ -889,7 +889,7 @@
   border-radius: inherit;
   pointer-events: none;
   opacity: 0;
-  background-color: rgba(228, 228, 236, 0.08);
+  background-color: color-mix(in srgb, var(--panel-plaque-bg) 56%, transparent);
   transition: opacity 0.14s ease;
 }
 
@@ -1012,11 +1012,11 @@
 }
 
 .chat-item.has-color.is-dark-color.selected .ios-checkbox {
-  background-color: var(--text-chat);
+  background-color: var(--panel-on-bg);
 }
 
 .chat-item.has-color.is-dark-color.selected .ios-checkbox svg {
-  stroke: var(--pill-light-text);
+  stroke: var(--panel-on-fg);
 }
 
 /* Frameless folder rows: transparent base row; selected folders use the shared selection plaque */
@@ -1049,15 +1049,15 @@
 }
 
 .chat-item.is-folder.has-color .ios-checkbox {
-  background-color: var(--bg-checkbox-off);
+  background-color: var(--panel-checkbox-off-bg);
 }
 
 .chat-item.is-folder.has-color.selected .ios-checkbox {
-  background-color: var(--pill-light-bg);
+  background-color: var(--panel-on-bg);
 }
 
 .chat-item.is-folder.has-color.selected .ios-checkbox svg {
-  stroke: var(--pill-light-text);
+  stroke: var(--panel-on-fg);
 }
 
 .chat-item.is-hidden,
@@ -1090,19 +1090,19 @@
 .chat-item.is-hidden .ios-checkbox,
 .chat-item.is-hidden.has-color .ios-checkbox,
 .chat-item.is-hidden.has-color.is-dark-color .ios-checkbox {
-  background-color: var(--bg-checkbox-off);
+  background-color: var(--panel-checkbox-off-bg);
 }
 
 .chat-item.is-hidden.selected .ios-checkbox,
 .chat-item.is-hidden.has-color.selected .ios-checkbox,
 .chat-item.is-hidden.has-color.is-dark-color.selected .ios-checkbox {
-  background-color: var(--pill-light-bg);
+  background-color: var(--panel-on-bg);
 }
 
 .chat-item.is-hidden.selected .ios-checkbox svg,
 .chat-item.is-hidden.has-color.selected .ios-checkbox svg,
 .chat-item.is-hidden.has-color.is-dark-color.selected .ios-checkbox svg {
-  stroke: var(--pill-light-text);
+  stroke: var(--panel-on-fg);
 }
 
 #historyDrawer.is-eyedropper-mode,
@@ -1484,7 +1484,7 @@
   position: absolute;
   inset: 0;
   border-radius: inherit;
-  background-color: var(--menu-bg);
+  background-color: var(--panel-popover-bg);
   box-shadow: 0 6px 14px -1px rgba(0, 0, 0, 0.62);
   pointer-events: none;
 }
@@ -1617,7 +1617,7 @@
   width: 18px;
   height: 18px;
   border-radius: 50%;
-  background-color: var(--bg-checkbox-off);
+  background-color: var(--panel-checkbox-off-bg);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -1630,7 +1630,7 @@
 .ios-checkbox svg {
   width: 10px;
   height: 10px;
-  stroke: var(--pill-light-text);
+  stroke: var(--panel-on-fg);
   fill: none;
   stroke-width: 2.8;
   stroke-linecap: round;
@@ -1643,7 +1643,7 @@
 }
 
 .chat-item.selected .ios-checkbox {
-  background-color: var(--pill-light-bg);
+  background-color: var(--panel-on-bg);
   transform: scale(1.06);
 }
 
@@ -2728,7 +2728,7 @@
 }
 
 .media-mgr-card.selected .ios-checkbox {
-  background-color: var(--pill-light-bg);
+  background-color: var(--panel-on-bg);
   transform: scale(1.06);
 }
 
@@ -4193,7 +4193,7 @@ html.pin-locked .pin-lock-cancel-btn {
   margin-right: auto;
   padding: 2px 4px;
   border-radius: 9999px;
-  background-color: var(--menu-dark);
+  background-color: var(--chat-user-bubble-bg);
 }
 
 .greeting-nav-btn {
@@ -4208,7 +4208,7 @@ html.pin-locked .pin-lock-cancel-btn {
 }
 
 .greeting-nav-btn:active {
-  background-color: var(--surface-composer);
+  background-color: var(--panel-plaque-active-bg);
   color: var(--text-bright);
   transform: scale(0.9);
 }
@@ -5449,10 +5449,10 @@ html.pin-locked .pin-lock-cancel-btn {
   background-color: transparent;
   background-image: linear-gradient(
     90deg,
-    rgba(255, 255, 255, 0) 0%,
-    rgba(255, 255, 255, 0.08) 14%,
-    rgba(255, 255, 255, 0.08) 86%,
-    rgba(255, 255, 255, 0) 100%
+    color-mix(in srgb, var(--panel-divider-color) 0%, transparent) 0%,
+    var(--panel-divider-color) 14%,
+    var(--panel-divider-color) 86%,
+    color-mix(in srgb, var(--panel-divider-color) 0%, transparent) 100%
   );
 }
 
@@ -5908,10 +5908,10 @@ html.pin-locked .pin-lock-cancel-btn {
   pointer-events: none;
   background: linear-gradient(
     90deg,
-    rgba(255, 255, 255, 0) 0%,
-    rgba(255, 255, 255, 0.065) 14%,
-    rgba(255, 255, 255, 0.065) 86%,
-    rgba(255, 255, 255, 0) 100%
+    color-mix(in srgb, var(--panel-divider-color) 0%, transparent) 0%,
+    var(--panel-sep-popover) 14%,
+    var(--panel-sep-popover) 86%,
+    color-mix(in srgb, var(--panel-divider-color) 0%, transparent) 100%
   );
 }
 
@@ -6002,10 +6002,10 @@ html.pin-locked .pin-lock-cancel-btn {
   pointer-events: none;
   background: linear-gradient(
     90deg,
-    rgba(255, 255, 255, 0) 0%,
-    rgba(255, 255, 255, 0.07) 14%,
-    rgba(255, 255, 255, 0.07) 86%,
-    rgba(255, 255, 255, 0) 100%
+    color-mix(in srgb, var(--panel-divider-color) 0%, transparent) 0%,
+    var(--panel-sep-popover) 14%,
+    var(--panel-sep-popover) 86%,
+    color-mix(in srgb, var(--panel-divider-color) 0%, transparent) 100%
   );
 }
 
@@ -7314,9 +7314,7 @@ html.cs-override #drawer .media-mgr-card,
 html.cs-override #drawer .media-mgr-empty,
 html.cs-override #drawer .media-mgr-tabs,
 html.cs-override #drawer .media-mgr-tool-btn,
-html.cs-override #drawer .cs-reset-btn,
-html.cs-override .history-glass-btn,
-html.cs-override .history-header-bar.is-searching .history-search-pill {
+html.cs-override #drawer .cs-reset-btn {
   background-color: var(--cs-g4);
 }
 
@@ -7327,8 +7325,7 @@ html.cs-override #drawer .media-mgr-tool-btn:active,
 html.cs-override #drawer .media-mgr-tool-btn.open,
 html.cs-override #drawer .media-mgr-sel-bar,
 html.cs-override #drawer .media-mgr-file-btn:active,
-html.cs-override #drawer .cs-reset-btn:active:not(:disabled),
-html.cs-override .history-search-close-btn:active {
+html.cs-override #drawer .cs-reset-btn:active:not(:disabled) {
   background-color: var(--cs-g5);
 }
 
@@ -7348,7 +7345,6 @@ html.cs-override #drawer .drawer-key-del-btn:not(:active),
 html.cs-override #drawer .backup-stats-table,
 html.cs-override #drawer .media-mgr-sel-clear,
 html.cs-override #drawer .media-mgr-file-btn,
-html.cs-override .history-sort-menu,
 html.cs-override .code-block-head {
   background-color: var(--cs-g3);
 }
@@ -7958,10 +7954,10 @@ html.cs-override #drawer .drawer-key-refresh-btn:not(:active) {
   pointer-events: none;
   background: linear-gradient(
     90deg,
-    rgba(255, 255, 255, 0) 0%,
-    rgba(255, 255, 255, 0.065) 14%,
-    rgba(255, 255, 255, 0.065) 86%,
-    rgba(255, 255, 255, 0) 100%
+    color-mix(in srgb, var(--panel-divider-color) 0%, transparent) 0%,
+    var(--panel-sep-popover) 14%,
+    var(--panel-sep-popover) 86%,
+    color-mix(in srgb, var(--panel-divider-color) 0%, transparent) 100%
   );
 }
 

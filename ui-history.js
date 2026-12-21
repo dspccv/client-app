@@ -940,7 +940,7 @@
         align-items: center;
         justify-content: center;
         gap: 2px;
-        color: #727786;
+        color: color-mix(in srgb, var(--panel-plaque-bg) 64%, #ffffff);
         will-change: transform, opacity;
         transition: color 0.14s ease;
       }
@@ -953,7 +953,7 @@
         left: auto;
       }
       .note-swipe-underlay-badge.is-armed {
-        color: #9399ab;
+        color: color-mix(in srgb, var(--panel-plaque-bg) 48%, #ffffff);
       }
       .note-swipe-underlay-badge svg {
         width: 24px;
