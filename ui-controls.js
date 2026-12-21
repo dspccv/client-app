@@ -2067,10 +2067,138 @@
     painted: false
   };
 
+  let t2MorphTimer = null;
+  let t2PillG2LastW = 0;
+  let t2PillG2LastH = 0;
+  const t2PillShellEl = document.getElementById('t2PillShell');
+  const t2PillRimSvgEl = document.getElementById('t2PillRimSvg');
+  const t2PillRimGradEl = document.getElementById('t2PillRimGrad');
+  const t2PillRimClipPathEl = document.getElementById('t2PillRimClipPath');
+  const t2PillRimStrokeEl = document.getElementById('t2PillRimStroke');
+
+  function buildT2PillG2Path(w, h) {
+    const H = Math.max(10, Number(h) || 94);
+    const W = Math.max(H, Number(w) || 358);
+    const R = H / 2;
+    const rc = R * (45 / 47);
+    const phi = 36 * Math.PI / 180;
+    const sinP = Math.sin(phi);
+    const cosP = Math.cos(phi);
+    const x3 = rc * (1 - sinP);
+    const y3 = R - rc * cosP;
+    const c = y3 / sinP;
+    const p2x = x3 + c * cosP;
+    const b = 1.5 * c * c / (rc * sinP);
+    const a = 0.72 * b;
+    const L = p2x + b + a;
+    if (W < 2 * L + 2) {
+      const r = Math.min(R, W / 2);
+      return `M ${r.toFixed(2)} 0 L ${(W - r).toFixed(2)} 0 A ${r.toFixed(2)} ${r.toFixed(2)} 0 0 1 ${(W - r).toFixed(2)} ${H.toFixed(2)} L ${r.toFixed(2)} ${H.toFixed(2)} A ${r.toFixed(2)} ${r.toFixed(2)} 0 0 1 ${r.toFixed(2)} 0 Z`;
+    }
+    const f = (v) => v.toFixed(2);
+    return [
+      `M ${f(L)} 0`,
+      `L ${f(W - L)} 0`,
+      `C ${f(W - (L - a))} 0 ${f(W - p2x)} 0 ${f(W - x3)} ${f(y3)}`,
+      `A ${f(rc)} ${f(rc)} 0 0 1 ${f(W - x3)} ${f(H - y3)}`,
+      `C ${f(W - p2x)} ${f(H)} ${f(W - (L - a))} ${f(H)} ${f(W - L)} ${f(H)}`,
+      `L ${f(L)} ${f(H)}`,
+      `C ${f(L - a)} ${f(H)} ${f(p2x)} ${f(H)} ${f(x3)} ${f(H - y3)}`,
+      `A ${f(rc)} ${f(rc)} 0 0 1 ${f(x3)} ${f(y3)}`,
+      `C ${f(p2x)} 0 ${f(L - a)} 0 ${f(L)} 0`,
+      'Z'
+    ].join(' ');
+  }
+
+  function syncT2PillRimStyle(wOverride, hOverride) {
+    if (!t2PillRimGradEl || !t2PillRimStrokeEl) return;
+    const W = wOverride || t2PillG2LastW || 358;
+    const H = hOverride || t2PillG2LastH || 94;
+    t2PillRimGradEl.setAttribute('x1', ((W - H) / 4).toFixed(2));
+    t2PillRimGradEl.setAttribute('y1', ((H - W) / 4).toFixed(2));
+    t2PillRimGradEl.setAttribute('x2', ((3 * W + H) / 4).toFixed(2));
+    t2PillRimGradEl.setAttribute('y2', ((3 * H + W) / 4).toFixed(2));
+
+    const rootCs = window.getComputedStyle(document.documentElement);
+    const rawW = parseFloat(rootCs.getPropertyValue('--dock-rim-width'));
+    const rimW = Number.isFinite(rawW) ? Math.max(0, rawW) : 1;
+    const rawGrad = (
+      rootCs.getPropertyValue('--dock-rim-gradient-pill') ||
+      rootCs.getPropertyValue('--dock-rim-gradient') ||
+      ''
+    ).trim();
+
+    if (rimW <= 0.001 || rawGrad === 'none') {
+      t2PillRimStrokeEl.setAttribute('stroke', 'none');
+      t2PillRimStrokeEl.setAttribute('stroke-width', '0');
+      return;
+    }
+
+    t2PillRimStrokeEl.setAttribute('stroke', 'url(#t2PillRimGrad)');
+    t2PillRimStrokeEl.setAttribute('stroke-width', (rimW * 2).toFixed(2));
+
+    const parsedStops = [];
+    const rx = /rgba?\(\s*\d+\s*,\s*\d+\s*,\s*\d+\s*(?:,\s*([0-9.]+))?\s*\)\s+([0-9.]+)%/gi;
+    let m;
+    while ((m = rx.exec(rawGrad)) !== null) {
+      const a = m[1] !== undefined ? Math.max(0, Math.min(1, parseFloat(m[1]))) : 1;
+      const pct = Math.max(0, Math.min(100, parseFloat(m[2])));
+      if (Number.isFinite(a) && Number.isFinite(pct)) {
+        parsedStops.push([pct, a]);
+      }
+    }
+    const stopsData = parsedStops.length >= 2
+      ? parsedStops
+      : [[1.4, 0.28], [22.8, 0.11], [48.1, 0.035], [73.3, 0.10], [98.6, 0.25]];
+
+    const stopEls = t2PillRimGradEl.querySelectorAll('stop');
+    if (stopEls.length === stopsData.length) {
+      for (let i = 0; i < stopsData.length; i++) {
+        stopEls[i].setAttribute('offset', `${stopsData[i][0]}%`);
+        stopEls[i].setAttribute('stop-opacity', stopsData[i][1].toFixed(3));
+      }
+    } else {
+      const svgNs = 'http://www.w3.org/2000/svg';
+      t2PillRimGradEl.innerHTML = '';
+      for (let i = 0; i < stopsData.length; i++) {
+        const s = document.createElementNS(svgNs, 'stop');
+        s.setAttribute('offset', `${stopsData[i][0]}%`);
+        s.setAttribute('stop-color', '#ffffff');
+        s.setAttribute('stop-opacity', stopsData[i][1].toFixed(3));
+        t2PillRimGradEl.appendChild(s);
+      }
+    }
+  }
+
+  function syncT2PillG2Contour(force = false) {
+    if (!tier2Row || !t2PillShellEl) return;
+    const rowW = Math.round((tier2Row.getBoundingClientRect().width || tier2Row.clientWidth || 0) * 100) / 100;
+    if (rowW < 140) return;
+    const H = 94;
+    if (force || Math.abs(rowW - t2PillG2LastW) >= 0.25 || H !== t2PillG2LastH) {
+      t2PillG2LastW = rowW;
+      t2PillG2LastH = H;
+      const d = buildT2PillG2Path(rowW, H);
+      t2PillShellEl.style.setProperty('--t2-g2-clip', `path("${d}")`);
+      if (t2PillRimSvgEl) t2PillRimSvgEl.setAttribute('viewBox', `0 0 ${rowW.toFixed(2)} ${H}`);
+      if (t2PillRimClipPathEl) t2PillRimClipPathEl.setAttribute('d', d);
+      if (t2PillRimStrokeEl) t2PillRimStrokeEl.setAttribute('d', d);
+      t2PillShellEl.classList.add('has-g2-contour');
+      syncT2PillRimStyle(rowW, H);
+    }
+  }
+
   function applyTier2CollapsedState(collapsed) {
     document.documentElement.classList.toggle('t2-collapsed', collapsed);
     if (tier2Row) {
       tier2Row.classList.toggle('is-collapsed', collapsed);
+      if (collapsed) {
+        if (t2MorphTimer) {
+          clearTimeout(t2MorphTimer);
+          t2MorphTimer = null;
+        }
+        tier2Row.classList.remove('is-t2-morphing');
+      }
     }
     if (typeof syncT2SpeechGlowForCollapse === 'function') {
       syncT2SpeechGlowForCollapse(collapsed);
@@ -2091,7 +2219,20 @@
       } catch (_) {}
     }
 
+    if (changed && !next && tier2Row && !opts.silent) {
+      if (t2MorphTimer) clearTimeout(t2MorphTimer);
+      tier2Row.classList.add('is-t2-morphing');
+      t2MorphTimer = setTimeout(() => {
+        t2MorphTimer = null;
+        if (tier2Row) tier2Row.classList.remove('is-t2-morphing');
+        syncT2PillG2Contour(true);
+      }, 330);
+    }
+
     applyTier2CollapsedState(next);
+    if (!next && (!changed || opts.silent)) {
+      syncT2PillG2Contour();
+    }
 
     if (changed && !opts.silent) {
       try {
@@ -2105,6 +2246,21 @@
   }
 
   applyTier2CollapsedState(tier2Collapsed);
+  syncT2PillG2Contour(true);
+  requestAnimationFrame(() => syncT2PillG2Contour(true));
+  if (tier2Row && typeof ResizeObserver === 'function') {
+    try {
+      const t2PillRo = new ResizeObserver(() => syncT2PillG2Contour(false));
+      t2PillRo.observe(tier2Row);
+    } catch (_) {}
+  }
+  window.addEventListener('resize', () => syncT2PillG2Contour(false), { passive: true });
+  if (typeof MutationObserver === 'function' && document.documentElement) {
+    try {
+      const t2RimMo = new MutationObserver(() => syncT2PillRimStyle());
+      t2RimMo.observe(document.documentElement, { attributes: true, attributeFilter: ['style', 'class'] });
+    } catch (_) {}
+  }
 
   function isAnyOverlayBlockingMicSwipe() {
     if (document.documentElement.classList.contains('pin-locked')) return true;

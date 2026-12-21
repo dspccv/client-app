@@ -1197,7 +1197,7 @@ html.ios-standalone:not(.kb-open) .app-shell {
 .chat-feed {
   flex: 1;
   min-height: 0;
-  margin-bottom: var(--feed-bottom, calc(max(49px, calc(var(--safe-bottom) + 23px)) + 177px));
+  margin-bottom: var(--feed-bottom, calc(max(49px, calc(var(--safe-bottom) + 23px)) + 171.25px));
   overflow-y: auto;
   overflow-anchor: none;
   touch-action: pan-y;
@@ -2257,8 +2257,8 @@ html.t2-collapsed .chat-feed {
   position: absolute;
   left: 14px;
   right: 14px;
-  top: -48.5px;
-  height: 69px;
+  top: -42.75px;
+  height: 63.25px;
   z-index: -1;
   pointer-events: none;
   transition:
@@ -2518,6 +2518,33 @@ html.t2-collapsed .t2-pill-bg,
   pointer-events: none;
   clip-path: inset(0 round 9999px);
   -webkit-clip-path: inset(0 round 9999px);
+}
+
+/* Synced G2-continuous SVG Liquid Glass rim (replaces ::after when open pill uses G2 contour) */
+.t2-pill-rim-svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  z-index: 2;
+  display: block;
+  overflow: visible;
+  opacity: 0;
+  transition: opacity 0.16s ease;
+}
+
+html:not(.t2-collapsed) .tier2-row:not(.is-collapsed):not(.is-t2-morphing) .t2-pill-shell.has-g2-contour .t2-pill-clip {
+  clip-path: var(--t2-g2-clip);
+  -webkit-clip-path: var(--t2-g2-clip);
+}
+
+html:not(.t2-collapsed) .tier2-row:not(.is-collapsed):not(.is-t2-morphing) .t2-pill-shell.has-g2-contour::after {
+  opacity: 0;
+}
+
+html:not(.t2-collapsed) .tier2-row:not(.is-collapsed):not(.is-t2-morphing):not(.has-custom-bg) .t2-pill-shell.has-g2-contour .t2-pill-rim-svg {
+  opacity: 1;
 }
 
 /* Multi-layered voice-reactive wave along the bottom of the open pill (from avatar right edge to pill end) */

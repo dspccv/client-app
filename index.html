@@ -29,17 +29,17 @@
     html.pin-locked .pin-lock-overlay { opacity: 1; visibility: visible; pointer-events: auto; transition: none; }
     html.pin-locked .pin-lock-cancel-btn { visibility: hidden; pointer-events: none; }
   </style>
-  <link id="cssCore" rel="stylesheet" href="./styles-core.css?v=1.10.7">
-  <link id="cssPanels" rel="stylesheet" href="./styles-panels.css?v=1.10.7">
+  <link id="cssCore" rel="stylesheet" href="./styles-core.css?v=1.10.8">
+  <link id="cssPanels" rel="stylesheet" href="./styles-panels.css?v=1.10.8">
   <script data-cfasync="false">
     (function () {
       /* Single source of truth for release version: read ?v= from #cssCore so CSS, JS & UI badges never drift */
       try {
         var cssCoreEl = document.getElementById('cssCore');
         var vMatch = cssCoreEl && (cssCoreEl.getAttribute('href') || '').match(/[?&]v=([^&]+)/);
-        window.APP_VERSION = vMatch ? decodeURIComponent(vMatch[1]) : '1.10.7';
+        window.APP_VERSION = vMatch ? decodeURIComponent(vMatch[1]) : '1.10.8';
       } catch (_) {
-        window.APP_VERSION = '1.10.7';
+        window.APP_VERSION = '1.10.8';
       }
       /* Synchronous pre-body iOS Standalone PWA lock: runs before first paint, zero dependency on safe-area or visualViewport */
       try {
@@ -249,11 +249,26 @@
 
       <!-- 4A. TIER-2 GRAPHITE PILL: [Persona 70px/44px + Speaker 44px] | [Audio Scrub Bar] | [Hands Free + Auto TTS] -->
       <div class="tier2-row" id="tier2Row">
-        <div class="t2-pill-shell" aria-hidden="true">
-          <div class="t2-pill-clip">
+        <div class="t2-pill-shell" id="t2PillShell" aria-hidden="true">
+          <div class="t2-pill-clip" id="t2PillClip">
             <div class="t2-pill-bg" id="t2PillBg"></div>
             <canvas class="t2-pill-wave" id="t2PillWave" aria-hidden="true"></canvas>
           </div>
+          <svg class="t2-pill-rim-svg" id="t2PillRimSvg" viewBox="0 0 358 94" preserveAspectRatio="none" aria-hidden="true" focusable="false">
+            <defs>
+              <linearGradient id="t2PillRimGrad" gradientUnits="userSpaceOnUse" x1="66" y1="-66" x2="292" y2="160">
+                <stop offset="1.4%" stop-color="#ffffff" stop-opacity="0.28"></stop>
+                <stop offset="22.8%" stop-color="#ffffff" stop-opacity="0.11"></stop>
+                <stop offset="48.1%" stop-color="#ffffff" stop-opacity="0.035"></stop>
+                <stop offset="73.3%" stop-color="#ffffff" stop-opacity="0.10"></stop>
+                <stop offset="98.6%" stop-color="#ffffff" stop-opacity="0.25"></stop>
+              </linearGradient>
+              <clipPath id="t2PillRimClip">
+                <path id="t2PillRimClipPath" d=""></path>
+              </clipPath>
+            </defs>
+            <path id="t2PillRimStroke" fill="none" stroke="url(#t2PillRimGrad)" stroke-width="2" clip-path="url(#t2PillRimClip)" d=""></path>
+          </svg>
         </div>
         <div class="t2-agent-pair">
           <button class="tier2-btn t2-persona" id="personaDockBtn" aria-label="AI Persona">
@@ -2632,7 +2647,7 @@
 
   <script data-cfasync="false">
     (function () {
-      var v = window.APP_VERSION || '1.10.7';
+      var v = window.APP_VERSION || '1.10.8';
       var versionEls = document.querySelectorAll('[data-app-version]');
       for (var i = 0; i < versionEls.length; i++) {
         versionEls[i].textContent = 'v ' + v;
