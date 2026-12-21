@@ -1648,7 +1648,14 @@
 
     if (!scheme.override) {
       if (root) {
-        root.classList.remove('cs-override', 'cs-pill-light', 'cs-composer-light', 'cs-no-composer-rim');
+        root.classList.remove(
+          'cs-override',
+          'cs-pill-light',
+          'cs-composer-light',
+          'cs-no-composer-rim',
+          'cs-collapsed-btn-light',
+          'cs-collapsed-mode-light'
+        );
         for (let i = 0; i < COLOR_SCHEME_ROOT_VAR_KEYS.length; i++) {
           root.style.removeProperty(COLOR_SCHEME_ROOT_VAR_KEYS[i]);
         }
@@ -1668,6 +1675,17 @@
     const pillLight = isHexColorLight(scheme.pillBg);
     const composerLight = isHexColorLight(scheme.composerBg);
     const noComposerRim = !scheme.composerRim;
+    const plaqueRgb = parseHexToRgbTuple(vars['--cs-plaque'], [45, 45, 45]);
+    const collapsedBtnLight = isHexColorLight(rgbTupleToHex(
+      plaqueRgb[0] * 0.533,
+      plaqueRgb[1] * 0.533,
+      plaqueRgb[2] * 0.533
+    ));
+    const collapsedModeLight = isHexColorLight(rgbTupleToHex(
+      plaqueRgb[0] * 0.90 + 255 * 0.10,
+      plaqueRgb[1] * 0.90 + 255 * 0.10,
+      plaqueRgb[2] * 0.90 + 255 * 0.10
+    ));
     if (root) {
       const keys = Object.keys(vars);
       for (let i = 0; i < keys.length; i++) {
@@ -1677,6 +1695,8 @@
       root.classList.toggle('cs-pill-light', pillLight);
       root.classList.toggle('cs-composer-light', composerLight);
       root.classList.toggle('cs-no-composer-rim', noComposerRim);
+      root.classList.toggle('cs-collapsed-btn-light', collapsedBtnLight);
+      root.classList.toggle('cs-collapsed-mode-light', collapsedModeLight);
     }
     if (themeMeta) {
       themeMeta.setAttribute('content', scheme.chatBg);
@@ -1690,6 +1710,8 @@
             pillLight,
             composerLight,
             noComposerRim,
+            collapsedBtnLight,
+            collapsedModeLight,
             vars
           }));
         }

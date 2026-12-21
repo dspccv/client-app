@@ -119,12 +119,16 @@
   const csChatTextBrightBlock = document.getElementById('csChatTextBrightBlock');
   const csChatTextBrightSlider = document.getElementById('csChatTextBrightSlider');
   const csChatTextBrightVal = document.getElementById('csChatTextBrightVal');
+  const csPresetRow = document.getElementById('csPresetRow');
   const csPresetBtn = document.getElementById('csPresetBtn');
   const csPresetLabel = document.getElementById('csPresetLabel');
+  const csPresetMoreBtn = document.getElementById('csPresetMoreBtn');
   const csPresetSaveBtn = document.getElementById('csPresetSaveBtn');
   const csPresetFileInput = document.getElementById('csPresetFileInput');
   const csPresetBackdrop = document.getElementById('csPresetBackdrop');
   const csPresetMenu = document.getElementById('csPresetMenu');
+  const csPresetCtxBackdrop = document.getElementById('csPresetCtxBackdrop');
+  const csPresetCtxMenu = document.getElementById('csPresetCtxMenu');
   const csHistoryTitleBrightBlock = document.getElementById('csHistoryTitleBrightBlock');
   const csHistoryTitleBrightSlider = document.getElementById('csHistoryTitleBrightSlider');
   const csHistoryTitleBrightVal = document.getElementById('csHistoryTitleBrightVal');
@@ -2209,6 +2213,11 @@
       if (isMicLocked) csPresetBtn.setAttribute('aria-disabled', 'true');
       else csPresetBtn.removeAttribute('aria-disabled');
     }
+    if (csPresetMoreBtn) {
+      csPresetMoreBtn.disabled = isMicLocked;
+      if (isMicLocked) csPresetMoreBtn.setAttribute('aria-disabled', 'true');
+      else csPresetMoreBtn.removeAttribute('aria-disabled');
+    }
     if (csPresetSaveBtn) {
       csPresetSaveBtn.disabled = !interactive;
       if (!interactive) csPresetSaveBtn.setAttribute('aria-disabled', 'true');
@@ -2473,13 +2482,40 @@
     persistSettings(true);
   }
 
+  let csPresetCtxAnchorEl = null;
+  let csPresetLongPressPointerDown = false;
+  let csPresetCtxIgnoreBackdropUntil = 0;
+  let csPresetSuppressClickUntil = 0;
+
   function isCsPresetMenuOpen() {
     return Boolean(csPresetMenu && csPresetMenu.classList.contains('open'));
   }
 
+  function isCsPresetCtxMenuOpen() {
+    return Boolean(csPresetCtxMenu && csPresetCtxMenu.classList.contains('open'));
+  }
+
+  function closeCsPresetCtxMenu() {
+    if (csPresetCtxMenu) {
+      csPresetCtxMenu.classList.remove('open');
+      csPresetCtxMenu.setAttribute('aria-hidden', 'true');
+    }
+    if (csPresetCtxBackdrop) {
+      csPresetCtxBackdrop.classList.remove('visible');
+      csPresetCtxBackdrop.setAttribute('aria-hidden', 'true');
+    }
+    if (csPresetCtxAnchorEl) {
+      csPresetCtxAnchorEl.classList.remove('ctx-active');
+      csPresetCtxAnchorEl = null;
+    }
+    if (csPresetBtn) csPresetBtn.classList.remove('ctx-active');
+    if (csPresetMoreBtn) csPresetMoreBtn.classList.remove('ctx-active');
+  }
+
   function closeCsPresetMenu() {
+    closeCsPresetCtxMenu();
     if (csPresetMenu) {
-      csPresetMenu.classList.remove('open');
+      csPresetMenu.classList.remove('open', 'drop-up');
       csPresetMenu.setAttribute('aria-hidden', 'true');
     }
     if (csPresetBackdrop) {
@@ -2534,7 +2570,8 @@
 
   function applyColorSchemePresetById(presetId) {
     if (presetId === 'default') {
-      const defScheme = normalizeColorScheme(COLOR_SCHEME_DEFAULTS);
+      const keepOverride = Boolean(state.colorScheme && state.colorScheme.override);
+      const defScheme = normalizeColorScheme(Object.assign({}, COLOR_SCHEME_DEFAULTS, { override: keepOverride }));
       state.activeColorSchemePreset = 'default';
       applyColorScheme(defScheme);
       syncColorSchemeUI();
@@ -2552,6 +2589,33 @@
     syncColorSchemeUI();
     persistSettings(true);
     showToast(`Loaded: ${hit.name}`);
+  }
+
+  async function renameActiveColorSchemePreset() {
+    if (state.micState !== 'idle') return;
+    const activePreset = getActiveColorSchemePresetEntry();
+    if (!activePreset) return;
+    if (!APP.modal || typeof APP.modal.openTextEditor !== 'function') return;
+
+    const entered = await APP.modal.openTextEditor({
+      title: 'Rename Color Scheme',
+      value: activePreset.name,
+      placeholder: 'Preset name',
+      maxLength: 40,
+      allowEmpty: false
+    });
+    if (entered === null) return;
+    const trimmed = String(entered).trim().slice(0, 40);
+    if (!trimmed) return;
+
+    const list = normalizeColorSchemePresets(state.colorSchemePresets);
+    const idx = list.findIndex((p) => p && p.id === activePreset.id);
+    if (idx === -1) return;
+    list[idx] = Object.assign({}, list[idx], { name: trimmed });
+    state.colorSchemePresets = list;
+    syncColorSchemeUI();
+    persistSettings(true);
+    showToast(`Renamed: ${trimmed}`);
   }
 
   async function deleteColorSchemePresetById(presetId) {
@@ -2677,41 +2741,24 @@
     state.colorSchemePresets = list;
     const isOverride = Boolean(state.colorScheme && state.colorScheme.override);
     const activeId = isOverride ? (state.activeColorSchemePreset || 'default') : 'default';
-    const checkSvg = '<svg class="cs-preset-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"></polyline></svg>';
-    const shareSvg = (ICONS && ICONS.share) || '';
-    const importSvg = (ICONS && ICONS.import) || '';
+    const checkHtml = (ICONS && ICONS.mddCheck) || '';
 
-    let html = '<div class="history-sort-header">Color Scheme:</div>';
+    let html = '<div class="mdd-list">';
     html += `
-      <button class="history-sort-item cs-preset-opt${activeId === 'default' ? ' is-selected' : ''}" type="button" role="menuitem" data-cs-preset-pick="default">
-        <span class="cs-preset-opt-name">Default</span>
-        ${checkSvg}
+      <button class="model-opt${activeId === 'default' ? ' selected' : ''}" type="button" role="option" aria-selected="${activeId === 'default'}" data-cs-preset-pick="default">
+        <span>Default</span>
+        ${checkHtml}
       </button>`;
 
-    if (list.length > 0) {
-      html += '<div class="cs-preset-sep" role="separator"></div>';
-      html += '<div class="cs-preset-list">';
-      list.forEach((p) => {
-        const isSel = activeId === p.id;
-        html += `
-          <div class="cs-preset-item-row">
-            <button class="history-sort-item cs-preset-opt${isSel ? ' is-selected' : ''}" type="button" role="menuitem" data-cs-preset-pick="${escapeHtml(p.id)}">
-              <span class="cs-preset-opt-name">${escapeHtml(p.name)}</span>
-              ${checkSvg}
-            </button>
-            <button class="cs-preset-row-ico" type="button" data-cs-preset-export="${escapeHtml(p.id)}" aria-label="Export ${escapeHtml(p.name)}" title="Export file">${shareSvg}</button>
-            <button class="cs-preset-row-ico is-danger" type="button" data-cs-preset-del="${escapeHtml(p.id)}" aria-label="Delete ${escapeHtml(p.name)}" title="Delete">${TRASH_ICON_SVG}</button>
-          </div>`;
-      });
-      html += '</div>';
-    }
-
-    html += '<div class="cs-preset-sep" role="separator"></div>';
-    html += `
-      <button class="history-sort-item cs-preset-load-opt" type="button" role="menuitem" id="csPresetLoadFileBtn">
-        <span class="cs-preset-opt-name">Load from file…</span>
-        <span class="cs-preset-load-ico" aria-hidden="true">${importSvg}</span>
-      </button>`;
+    list.forEach((p) => {
+      const isSel = activeId === p.id;
+      html += `
+        <button class="model-opt${isSel ? ' selected' : ''}" type="button" role="option" aria-selected="${isSel}" data-cs-preset-pick="${escapeHtml(p.id)}">
+          <span>${escapeHtml(p.name)}</span>
+          ${checkHtml}
+        </button>`;
+    });
+    html += '</div>';
 
     csPresetMenu.innerHTML = html;
 
@@ -2723,40 +2770,6 @@
         if (pid) applyColorSchemePresetById(pid);
       });
     });
-
-    csPresetMenu.querySelectorAll('[data-cs-preset-export]').forEach((btn) => {
-      btn.addEventListener('click', (e) => {
-        e.stopPropagation();
-        const pid = btn.dataset.csPresetExport;
-        const hit = list.find((p) => p && p.id === pid);
-        closeCsPresetMenu();
-        if (hit) {
-          exportColorSchemePresetFile(hit.name, hit.scheme);
-          showToast(`Exported: ${hit.name}`);
-        }
-      });
-    });
-
-    csPresetMenu.querySelectorAll('[data-cs-preset-del]').forEach((btn) => {
-      btn.addEventListener('click', (e) => {
-        e.stopPropagation();
-        const pid = btn.dataset.csPresetDel;
-        closeCsPresetMenu();
-        if (pid) deleteColorSchemePresetById(pid);
-      });
-    });
-
-    const loadBtn = csPresetMenu.querySelector('#csPresetLoadFileBtn');
-    if (loadBtn) {
-      loadBtn.addEventListener('click', (e) => {
-        e.stopPropagation();
-        closeCsPresetMenu();
-        if (csPresetFileInput) {
-          csPresetFileInput.value = '';
-          csPresetFileInput.click();
-        }
-      });
-    }
   }
 
   function openCsPresetMenu() {
@@ -2765,34 +2778,36 @@
       closeCsPresetMenu();
       return;
     }
+    closeCsPresetCtxMenu();
     if (APP.ui && typeof APP.ui.closePopover === 'function') {
       APP.ui.closePopover();
     }
     renderCsPresetMenu();
 
     const drawerRect = drawer.getBoundingClientRect();
+    const rowRect = (csPresetRow || csPresetBtn).getBoundingClientRect();
     const btnRect = csPresetBtn.getBoundingClientRect();
     const gap = 8;
-    const menuW = Math.max(220, Math.min(Math.round(btnRect.width), Math.round(drawerRect.width - 32)));
-    const leftPx = Math.max(16, Math.min(Math.round(btnRect.left - drawerRect.left), Math.round(drawerRect.width - menuW - 16)));
-    const spaceBelow = Math.max(110, Math.floor(drawerRect.bottom - btnRect.bottom - 20));
-    const spaceAbove = Math.max(110, Math.floor(btnRect.top - drawerRect.top - 20));
-    const natH = Math.min(340, csPresetMenu.scrollHeight || 200);
-    const openAbove = spaceBelow < natH && spaceAbove > spaceBelow;
+    const menuW = Math.max(210, Math.min(Math.round(rowRect.width), Math.round(drawerRect.width - 20)));
+    const leftPx = Math.max(10, Math.min(Math.round(rowRect.left - drawerRect.left), Math.round(drawerRect.width - menuW - 10)));
+    const spaceBelow = Math.max(96, Math.floor(drawerRect.bottom - btnRect.bottom - 16 - gap));
+    const spaceAbove = Math.max(96, Math.floor(btnRect.top - drawerRect.top - 24 - gap));
+    const natH = csPresetMenu.scrollHeight || 160;
+    const openAbove = spaceBelow < natH + 10 && spaceAbove > spaceBelow;
 
     csPresetMenu.style.width = `${menuW}px`;
     csPresetMenu.style.left = `${leftPx}px`;
     csPresetMenu.style.right = 'auto';
     if (openAbove) {
+      csPresetMenu.classList.add('drop-up');
       csPresetMenu.style.top = 'auto';
       csPresetMenu.style.bottom = `${Math.round(drawerRect.bottom - btnRect.top + gap)}px`;
-      csPresetMenu.style.maxHeight = `${Math.min(340, spaceAbove - gap)}px`;
-      csPresetMenu.style.transformOrigin = 'left bottom';
+      csPresetMenu.style.maxHeight = `${Math.min(340, spaceAbove)}px`;
     } else {
+      csPresetMenu.classList.remove('drop-up');
       csPresetMenu.style.bottom = 'auto';
       csPresetMenu.style.top = `${Math.round(btnRect.bottom - drawerRect.top + gap)}px`;
-      csPresetMenu.style.maxHeight = `${Math.min(340, spaceBelow - gap)}px`;
-      csPresetMenu.style.transformOrigin = 'left top';
+      csPresetMenu.style.maxHeight = `${Math.min(340, spaceBelow)}px`;
     }
 
     csPresetBtn.classList.add('open');
@@ -2803,6 +2818,107 @@
     }
     csPresetMenu.classList.add('open');
     csPresetMenu.setAttribute('aria-hidden', 'false');
+
+    csPresetMenu.scrollTop = 0;
+    const selEl = csPresetMenu.querySelector('.selected');
+    if (selEl && csPresetMenu.scrollHeight > csPresetMenu.clientHeight) {
+      const targetTop = selEl.offsetTop - Math.floor((csPresetMenu.clientHeight - selEl.offsetHeight) / 2);
+      csPresetMenu.scrollTop = Math.max(0, targetTop);
+    }
+  }
+
+  function openCsPresetCtxMenu(anchorEl, opts = null) {
+    if (state.micState !== 'idle' || !anchorEl || !csPresetCtxMenu || !csPresetCtxBackdrop || !drawer) return;
+    closeCsPresetMenu();
+    if (APP.ui && typeof APP.ui.closePopover === 'function') {
+      APP.ui.closePopover();
+    }
+
+    const cfgOpts = opts && typeof opts === 'object' ? opts : {};
+    if (cfgOpts.fromHold) {
+      csPresetLongPressPointerDown = true;
+      csPresetCtxIgnoreBackdropUntil = Date.now() + 360;
+    }
+
+    const isOverride = Boolean(state.colorScheme && state.colorScheme.override);
+    const activePreset = isOverride ? getActiveColorSchemePresetEntry() : null;
+    const canModify = Boolean(activePreset);
+    const editIcon = (ICONS && ICONS.editPencil) || '';
+    const trashIcon = (ICONS && ICONS.trash) || TRASH_ICON_SVG;
+    const importIcon = (ICONS && ICONS.import) || '';
+
+    csPresetCtxMenu.innerHTML = `
+      <button type="button" class="vp-ctx-item${canModify ? '' : ' is-disabled'}" role="menuitem" data-cs-ctx-action="rename"${canModify ? '' : ' disabled aria-disabled="true"'}>
+        <span>Rename</span>
+        <span class="vp-ctx-icon" aria-hidden="true">${editIcon}</span>
+      </button>
+      <button type="button" class="vp-ctx-item is-danger${canModify ? '' : ' is-disabled'}" role="menuitem" data-cs-ctx-action="delete"${canModify ? '' : ' disabled aria-disabled="true"'}>
+        <span>Delete</span>
+        <span class="vp-ctx-icon" aria-hidden="true">${trashIcon}</span>
+      </button>
+      <div class="ctx-divider" role="separator"></div>
+      <button type="button" class="vp-ctx-item" role="menuitem" data-cs-ctx-action="load">
+        <span>Load from file</span>
+        <span class="vp-ctx-icon" aria-hidden="true">${importIcon}</span>
+      </button>
+    `;
+
+    csPresetCtxMenu.querySelectorAll('[data-cs-ctx-action]').forEach((itemBtn) => {
+      itemBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        if (itemBtn.disabled) return;
+        const action = itemBtn.dataset.csCtxAction;
+        closeCsPresetCtxMenu();
+        if (action === 'rename') {
+          renameActiveColorSchemePreset();
+        } else if (action === 'delete') {
+          if (activePreset) deleteColorSchemePresetById(activePreset.id);
+        } else if (action === 'load') {
+          if (csPresetFileInput) {
+            csPresetFileInput.value = '';
+            csPresetFileInput.click();
+          }
+        }
+      });
+    });
+
+    const drawerRect = drawer.getBoundingClientRect();
+    const rect = anchorEl.getBoundingClientRect();
+    const menuW = csPresetCtxMenu.offsetWidth || 224;
+    const menuH = csPresetCtxMenu.scrollHeight || csPresetCtxMenu.offsetHeight || 152;
+    const gap = 8;
+    const topSafe = 16;
+    const bottomSafe = 16;
+
+    const spaceBelow = drawerRect.bottom - rect.bottom - bottomSafe - gap;
+    const spaceAbove = rect.top - drawerRect.top - topSafe - gap;
+    const openAbove = spaceBelow < menuH && spaceAbove > spaceBelow;
+
+    let topPx;
+    if (openAbove) {
+      topPx = Math.max(topSafe, Math.round(rect.top - drawerRect.top - menuH - gap));
+      csPresetCtxMenu.style.transformOrigin = 'bottom center';
+    } else {
+      const maxTop = Math.max(topSafe, Math.round(drawerRect.height - menuH - bottomSafe));
+      topPx = Math.min(maxTop, Math.max(topSafe, Math.round(rect.bottom - drawerRect.top + gap)));
+      csPresetCtxMenu.style.transformOrigin = 'top center';
+    }
+
+    const anchorCenterX = (rect.left - drawerRect.left) + (rect.width / 2);
+    const rawLeft = rect.width <= 64
+      ? ((rect.right - drawerRect.left) - menuW)
+      : (anchorCenterX - menuW / 2);
+    const leftPx = Math.max(12, Math.min(Math.round(rawLeft), Math.round(drawerRect.width - menuW - 12)));
+
+    csPresetCtxMenu.style.top = `${topPx}px`;
+    csPresetCtxMenu.style.left = `${leftPx}px`;
+
+    csPresetCtxAnchorEl = anchorEl;
+    anchorEl.classList.add('ctx-active');
+    csPresetCtxBackdrop.classList.add('visible');
+    csPresetCtxBackdrop.setAttribute('aria-hidden', 'false');
+    csPresetCtxMenu.classList.add('open');
+    csPresetCtxMenu.setAttribute('aria-hidden', 'false');
   }
 
   function syncDrawerSettingsUI() {
@@ -3284,10 +3400,118 @@
   bindColorSchemeAxisSlider(csHeaderIconBrightSlider, csHeaderIconBrightBlock, 'headerIconBright');
 
   if (csPresetBtn) {
+    let csHoldTimer = null;
+    let csActivePtrId = null;
+    let csStartX = 0;
+    let csStartY = 0;
+    let csLongPressFired = false;
+
+    const clearCsHold = () => {
+      if (csHoldTimer) {
+        clearTimeout(csHoldTimer);
+        csHoldTimer = null;
+      }
+    };
+
+    const endCsPtr = () => {
+      clearCsHold();
+      csActivePtrId = null;
+      if (csPresetLongPressPointerDown) {
+        csPresetLongPressPointerDown = false;
+        csPresetCtxIgnoreBackdropUntil = Date.now() + 260;
+      }
+      if (csLongPressFired) {
+        csPresetSuppressClickUntil = Date.now() + 450;
+      }
+    };
+
+    csPresetBtn.addEventListener('pointerdown', (e) => {
+      if (state.micState !== 'idle' || csPresetBtn.disabled) return;
+      if (e.pointerType === 'mouse' && e.button !== 0) return;
+      clearCsHold();
+      csActivePtrId = e.pointerId;
+      csStartX = e.clientX;
+      csStartY = e.clientY;
+      csLongPressFired = false;
+      csPresetLongPressPointerDown = false;
+      csPresetSuppressClickUntil = 0;
+      csHoldTimer = setTimeout(() => {
+        csHoldTimer = null;
+        if (csActivePtrId === null || state.micState !== 'idle') return;
+        csLongPressFired = true;
+        csPresetSuppressClickUntil = Date.now() + 1200;
+        clearWindowSelection();
+        try { if (navigator.vibrate) navigator.vibrate(10); } catch (_) {}
+        openCsPresetCtxMenu(csPresetBtn, { fromHold: true });
+      }, 450);
+    }, { passive: true });
+
+    csPresetBtn.addEventListener('pointermove', (e) => {
+      if (csActivePtrId === null || e.pointerId !== csActivePtrId || !csHoldTimer) return;
+      if (Math.hypot(e.clientX - csStartX, e.clientY - csStartY) > 10) {
+        clearCsHold();
+        csActivePtrId = null;
+      }
+    }, { passive: true });
+
+    csPresetBtn.addEventListener('pointerup', (e) => {
+      if (csActivePtrId !== null && e.pointerId !== csActivePtrId) return;
+      endCsPtr();
+    }, { passive: true });
+
+    csPresetBtn.addEventListener('pointercancel', (e) => {
+      if (csActivePtrId !== null && e.pointerId !== csActivePtrId) return;
+      endCsPtr();
+    }, { passive: true });
+
+    csPresetBtn.addEventListener('pointerleave', (e) => {
+      if (e.pointerType === 'mouse' && csHoldTimer) {
+        clearCsHold();
+        csActivePtrId = null;
+      }
+    }, { passive: true });
+
+    window.addEventListener('pointerup', () => {
+      if (csActivePtrId !== null || csPresetLongPressPointerDown) endCsPtr();
+    }, { passive: true });
+
+    window.addEventListener('pointercancel', () => {
+      if (csActivePtrId !== null || csPresetLongPressPointerDown) endCsPtr();
+    }, { passive: true });
+
+    if (drawerPanelScroll) {
+      drawerPanelScroll.addEventListener('scroll', () => {
+        if (csHoldTimer) {
+          clearCsHold();
+          csActivePtrId = null;
+        }
+      }, { passive: true });
+    }
+
+    csPresetBtn.addEventListener('contextmenu', (e) => e.preventDefault());
+
     csPresetBtn.addEventListener('click', (e) => {
       e.stopPropagation();
+      if (csLongPressFired || Date.now() < csPresetSuppressClickUntil) {
+        csLongPressFired = false;
+        csPresetSuppressClickUntil = 0;
+        e.preventDefault();
+        return;
+      }
       if (state.micState !== 'idle' || csPresetBtn.disabled) return;
       openCsPresetMenu();
+    });
+  }
+
+  if (csPresetMoreBtn) {
+    csPresetMoreBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      if (state.micState !== 'idle' || csPresetMoreBtn.disabled) return;
+      if (isCsPresetCtxMenuOpen() && csPresetCtxAnchorEl === csPresetMoreBtn) {
+        closeCsPresetCtxMenu();
+        return;
+      }
+      openCsPresetCtxMenu(csPresetMoreBtn);
     });
   }
 
@@ -3296,6 +3520,19 @@
       e.stopPropagation();
       closeCsPresetMenu();
     });
+  }
+
+  if (csPresetCtxBackdrop) {
+    csPresetCtxBackdrop.addEventListener('click', (e) => {
+      e.stopPropagation();
+      if (csPresetLongPressPointerDown || Date.now() < csPresetCtxIgnoreBackdropUntil) return;
+      closeCsPresetCtxMenu();
+    });
+    csPresetCtxBackdrop.addEventListener('contextmenu', (e) => e.preventDefault());
+  }
+
+  if (csPresetCtxMenu) {
+    csPresetCtxMenu.addEventListener('contextmenu', (e) => e.preventDefault());
   }
 
   if (csPresetSaveBtn) {
@@ -3431,7 +3668,7 @@
   if (csResetBtn) {
     csResetBtn.addEventListener('click', () => {
       if (state.micState !== 'idle' || csResetBtn.disabled) return;
-      const resetScheme = normalizeColorScheme(COLOR_SCHEME_DEFAULTS);
+      const resetScheme = normalizeColorScheme(Object.assign({}, COLOR_SCHEME_DEFAULTS, { override: true }));
       state.activeColorSchemePreset = 'default';
       applyColorScheme(resetScheme);
       syncColorSchemeUI();

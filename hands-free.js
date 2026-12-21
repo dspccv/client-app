@@ -5,7 +5,7 @@
   const { appShell, chatInput, sendBtn, micBtn, autoTtsBtn } = dom;
   const {
     clampHandsFreePauseSec, normalizeHandsFreeButton,
-    isEditableTarget
+    isEditableTarget, setAudioSessionType
   } = core;
 
   const overlayEl = document.getElementById('handsFreeOverlay');
@@ -114,10 +114,11 @@
   let fgResumeTimer = null;
   let startingSinceTs = 0;
 
-  // Passive voice-band SNR VAD state (strictly 2 nodes: MediaStreamSource -> AnalyserNode; HPF runs in pure JS)
+  // Passive voice-band SNR VAD state (MediaStreamSource -> AnalyserNode -> zero-gain sink; HPF runs in pure JS)
   let vadCtx = null;
   let vadSource = null;
   let vadAnalyser = null;
+  let vadSinkGain = null;
   let vadFloatBuf = null;
   let vadByteBuf = null;
   let vadFreqFloatBuf = null;
@@ -1442,6 +1443,10 @@
       try { vadAnalyser.disconnect(); } catch (_) {}
       vadAnalyser = null;
     }
+    if (vadSinkGain) {
+      try { vadSinkGain.disconnect(); } catch (_) {}
+      vadSinkGain = null;
+    }
   }
 
   function closeVadCtx() {
@@ -1462,7 +1467,7 @@
       if (!vadCtx || vadCtx.state === 'closed') {
         vadCtx = new AC();
       }
-      if (vadCtx.state === 'suspended' && typeof vadCtx.resume === 'function') {
+      if (vadCtx.state !== 'running' && typeof vadCtx.resume === 'function') {
         vadCtx.resume().catch(() => {});
       }
     } catch (_) {}
@@ -1766,7 +1771,11 @@
       vadAnalyser = vadCtx.createAnalyser();
       vadAnalyser.fftSize = 1024;
       vadAnalyser.smoothingTimeConstant = 0.14;
+      vadSinkGain = vadCtx.createGain();
+      vadSinkGain.gain.value = 0;
       vadSource.connect(vadAnalyser);
+      vadAnalyser.connect(vadSinkGain);
+      vadSinkGain.connect(vadCtx.destination);
       vadSampleRate = Math.max(8000, Number(vadCtx.sampleRate) || 48000);
       vadDecFactor = vadSampleRate >= 36000 ? 4 : (vadSampleRate >= 12000 ? 2 : 1);
       vadFloatBuf = new Float32Array(vadAnalyser.fftSize);
@@ -1860,7 +1869,7 @@
         if (vadZeroTicks >= 15 && !vadRebuiltOnce) {
           vadRebuiltOnce = true;
           vadZeroTicks = 0;
-          const nextCoeffs = wirePassiveVadGraph(stream, true);
+          const nextCoeffs = wirePassiveVadGraph(stream, vadCtx.state === 'closed');
           if (nextCoeffs) filterCoeffs = nextCoeffs;
         }
         return;
@@ -1892,7 +1901,7 @@
         if (vadZeroTicks >= 15 && !vadRebuiltOnce) {
           vadRebuiltOnce = true;
           vadZeroTicks = 0;
-          const nextCoeffs = wirePassiveVadGraph(stream, true);
+          const nextCoeffs = wirePassiveVadGraph(stream, false);
           if (nextCoeffs) filterCoeffs = nextCoeffs;
         }
         return;
@@ -2272,11 +2281,15 @@
     pendingResumeMicOnForeground = false;
 
     const skipUnlock = Boolean(opts && opts.skipUnlock);
+    if (state.ttsPlayingMsgId && APP.tts && typeof APP.tts.stop === 'function') {
+      APP.tts.stop('hf_interrupt');
+    }
     if (fromUserGesture) {
+      setAudioSessionType('auto');
       primeVadCtxSync();
       primeChimeAudioSync();
       if (!skipUnlock && APP.tts && typeof APP.tts.unlockSync === 'function') {
-        APP.tts.unlockSync(true);
+        APP.tts.unlockSync(true, { skipSessionChange: true });
       }
     }
     startingSinceTs = Date.now();
@@ -2284,10 +2297,6 @@
       ringAnim.whiteSpan = 1;
     }
     setPhase('starting');
-
-    if (state.ttsPlayingMsgId && APP.tts && typeof APP.tts.stop === 'function') {
-      APP.tts.stop('hf_interrupt');
-    }
 
     if (!APP.stt || typeof APP.stt.start !== 'function') {
       setPhase('idle');
@@ -2317,7 +2326,6 @@
     if (!state.handsFree) return;
 
     if (fromUserGesture) {
-      primeVadCtxSync();
       primeChimeAudioSync();
     }
 
@@ -2418,10 +2426,17 @@
       try { document.activeElement.blur(); } catch (_) {}
     }
 
+    const willStartMicNow = Boolean(
+      !(state.ttsPlayingMsgId && !state.ttsPaused && APP.tts && typeof APP.tts.isSpeakingRealAudio === 'function' && APP.tts.isSpeakingRealAudio()) &&
+      !state.generatingMsgId
+    );
+    if (willStartMicNow) {
+      setAudioSessionType('auto');
+    }
     primeVadCtxSync();
     primeChimeAudioSync();
     if (APP.tts && typeof APP.tts.unlockSync === 'function') {
-      APP.tts.unlockSync(true);
+      APP.tts.unlockSync(true, { skipSessionChange: willStartMicNow });
     }
 
     savedAutoTts = Boolean(state.autoTts);

@@ -29,17 +29,17 @@
     html.pin-locked .pin-lock-overlay { opacity: 1; visibility: visible; pointer-events: auto; transition: none; }
     html.pin-locked .pin-lock-cancel-btn { visibility: hidden; pointer-events: none; }
   </style>
-  <link id="cssCore" rel="stylesheet" href="./styles-core.css?v=1.10.2">
-  <link id="cssPanels" rel="stylesheet" href="./styles-panels.css?v=1.10.2">
+  <link id="cssCore" rel="stylesheet" href="./styles-core.css?v=1.10.7">
+  <link id="cssPanels" rel="stylesheet" href="./styles-panels.css?v=1.10.7">
   <script data-cfasync="false">
     (function () {
       /* Single source of truth for release version: read ?v= from #cssCore so CSS, JS & UI badges never drift */
       try {
         var cssCoreEl = document.getElementById('cssCore');
         var vMatch = cssCoreEl && (cssCoreEl.getAttribute('href') || '').match(/[?&]v=([^&]+)/);
-        window.APP_VERSION = vMatch ? decodeURIComponent(vMatch[1]) : '1.10.2';
+        window.APP_VERSION = vMatch ? decodeURIComponent(vMatch[1]) : '1.10.7';
       } catch (_) {
-        window.APP_VERSION = '1.10.2';
+        window.APP_VERSION = '1.10.7';
       }
       /* Synchronous pre-body iOS Standalone PWA lock: runs before first paint, zero dependency on safe-area or visualViewport */
       try {
@@ -67,6 +67,8 @@
             if (csData.pillLight) csRoot.classList.add('cs-pill-light');
             if (csData.composerLight) csRoot.classList.add('cs-composer-light');
             if (csData.noComposerRim) csRoot.classList.add('cs-no-composer-rim');
+            if (csData.collapsedBtnLight) csRoot.classList.add('cs-collapsed-btn-light');
+            if (csData.collapsedModeLight) csRoot.classList.add('cs-collapsed-mode-light');
             if (csData.chatBg) {
               var tcMeta = document.querySelector('meta[name="theme-color"]');
               if (tcMeta) tcMeta.setAttribute('content', csData.chatBg);
@@ -1888,11 +1890,13 @@
                               </div>
 
                               <div class="cs-preset-row" id="csPresetRow">
-                                <button class="audio-preset-btn cs-preset-btn" id="csPresetBtn" type="button" aria-haspopup="menu" aria-expanded="false" aria-controls="csPresetMenu" aria-label="Color scheme preset">
+                                <button class="audio-preset-btn cs-preset-btn" id="csPresetBtn" type="button" aria-haspopup="listbox" aria-expanded="false" aria-controls="csPresetMenu" aria-label="Color scheme preset">
                                   <span id="csPresetLabel">Default</span>
                                   <svg class="chev" viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9"></polyline></svg>
                                 </button>
-                                <button class="cs-preset-save-btn" id="csPresetSaveBtn" type="button" aria-label="Save color scheme preset">Save</button>
+                                <button class="audio-preset-more-btn cs-preset-more-btn" id="csPresetMoreBtn" type="button" aria-haspopup="menu" aria-label="Color scheme actions" title="Preset actions">
+                                  <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="1.75" fill="currentColor"></circle><circle cx="12" cy="12" r="1.75" fill="currentColor"></circle><circle cx="19" cy="12" r="1.75" fill="currentColor"></circle></svg>
+                                </button>
                               </div>
                               <input type="file" id="csPresetFileInput" accept=".json,application/json" hidden>
 
@@ -2081,7 +2085,10 @@
                                   </div>
                                 </div>
 
-                                <button class="cs-reset-btn" id="csResetBtn" type="button" disabled>Reset</button>
+                                <div class="cs-bottom-actions">
+                                  <button class="cs-reset-btn" id="csResetBtn" type="button" disabled>Reset</button>
+                                  <button class="cs-preset-save-btn" id="csPresetSaveBtn" type="button" aria-label="Save color scheme preset" disabled>Save</button>
+                                </div>
                               </div>
                             </div>
                           </div>
@@ -2096,8 +2103,10 @@
 
       </div>
 
-      <div class="history-sort-backdrop" id="csPresetBackdrop" aria-hidden="true"></div>
-      <div class="history-sort-menu cs-preset-menu" id="csPresetMenu" role="menu" aria-label="Color Scheme Presets" aria-hidden="true"></div>
+      <div class="popover-backdrop cs-preset-backdrop" id="csPresetBackdrop" aria-hidden="true"></div>
+      <div class="popover-menu selector-menu cs-preset-menu" id="csPresetMenu" role="listbox" aria-label="Color Scheme Presets" aria-hidden="true"></div>
+      <div class="cs-preset-ctx-backdrop" id="csPresetCtxBackdrop" aria-hidden="true"></div>
+      <div class="cs-preset-ctx-menu" id="csPresetCtxMenu" role="menu" aria-label="Color scheme actions" aria-hidden="true"></div>
 
       <!-- Floating Close Cross + Media Selection Satellites -->
       <div class="fab-cluster" id="drawerFabCluster" data-fab-dir="fan-left">
@@ -2623,7 +2632,7 @@
 
   <script data-cfasync="false">
     (function () {
-      var v = window.APP_VERSION || '1.10.2';
+      var v = window.APP_VERSION || '1.10.7';
       var versionEls = document.querySelectorAll('[data-app-version]');
       for (var i = 0; i < versionEls.length; i++) {
         versionEls[i].textContent = 'v ' + v;

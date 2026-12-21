@@ -448,13 +448,13 @@
     revokeActiveTtsBlobUrl(0, true);
   }
 
-  function releaseAudioSessionToIdle() {
+  function releaseAudioSessionToIdle(skipSessionChange = false) {
     cancelPendingAudioSessionTimer();
     closeDecodeAudioContext();
     if (!state.ttsPlayingMsgId) {
       syncMediaSession('none');
     }
-    if (state.micState === 'idle' && !state.micStarting) {
+    if (!skipSessionChange && state.micState === 'idle' && !state.micStarting) {
       setAudioSessionType('ambient');
     }
   }
@@ -567,13 +567,15 @@
   }
 
   // Must be called synchronously inside a user tap handler on iOS Safari
-  function unlockAudioSyncInUserGesture(forceSilentPrime = false) {
+  function unlockAudioSyncInUserGesture(forceSilentPrime = false, opts = null) {
     clearSilentPrimeSafetyTimer();
+    const skipSessionChange = Boolean(opts && opts.skipSessionChange);
     if (state.micState === 'idle' && !state.micStarting && ((APP.stt && APP.stt.hasActiveStreams()) || state.mediaStream)) {
       if (APP.stt) APP.stt.releaseStreams(false);
     }
 
     const micStillLive = Boolean(
+      skipSessionChange ||
       state.micState !== 'idle' ||
       state.micStarting ||
       state.mediaStream ||
@@ -4303,16 +4305,27 @@
       try { resolvePrev(); } catch (_) {}
     }
 
+    const isMicTransition = reason === 'mic_start' || reason === 'hf_interrupt';
+    const hasRealTtsAudio = Boolean(
+      prevMsgId ||
+      (ttsAudio.src && !isSilentAudioSrc(ttsAudio.src))
+    );
     activeChunkOnEnded = null;
     activeChunkOnError = null;
     if (!keepAudioWarm) {
-      detachAndUnloadTtsAudio();
-      clearActivePlaybackStateFields();
-      releaseAudioSessionToIdle();
+      if (isMicTransition && !hasRealTtsAudio) {
+        stopBgKeepalive();
+        clearActivePlaybackStateFields();
+        releaseAudioSessionToIdle(true);
+      } else {
+        detachAndUnloadTtsAudio();
+        clearActivePlaybackStateFields();
+        releaseAudioSessionToIdle(isMicTransition);
+      }
     } else {
       clearActivePlaybackStateFields();
     }
-    if (reason === 'mic_start' || reason === 'hf_interrupt') {
+    if (isMicTransition) {
       trimIdleTtsMemory({ preserveCurrent: false, aggressive: true });
     } else {
       enforceRamBudget({ preserveCurrent: false });

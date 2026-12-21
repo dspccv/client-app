@@ -299,6 +299,7 @@
   let waveCtx = null;
   let waveSource = null;
   let waveAnalyser = null;
+  let waveSinkGain = null;
   let waveFloatBuf = null;
   let waveByteBuf = null;
   let waveFreqFloatBuf = null;
@@ -625,6 +626,10 @@
       try { waveAnalyser.disconnect(); } catch (_) {}
       waveAnalyser = null;
     }
+    if (waveSinkGain) {
+      try { waveSinkGain.disconnect(); } catch (_) {}
+      waveSinkGain = null;
+    }
   }
 
   function closeRecWaveCtx() {
@@ -646,7 +651,7 @@
       if (!waveCtx || waveCtx.state === 'closed') {
         waveCtx = new AC();
       }
-      if (waveCtx.state === 'suspended' && typeof waveCtx.resume === 'function') {
+      if (waveCtx.state !== 'running' && typeof waveCtx.resume === 'function') {
         waveCtx.resume().catch(() => {});
       }
     } catch (_) {}
@@ -666,7 +671,11 @@
       waveAnalyser = waveCtx.createAnalyser();
       waveAnalyser.fftSize = 1024;
       waveAnalyser.smoothingTimeConstant = 0.14;
+      waveSinkGain = waveCtx.createGain();
+      waveSinkGain.gain.value = 0;
       waveSource.connect(waveAnalyser);
+      waveAnalyser.connect(waveSinkGain);
+      waveSinkGain.connect(waveCtx.destination);
       waveSampleRate = Math.max(8000, Number(waveCtx.sampleRate) || 48000);
       waveDecFactor = waveSampleRate >= 36000 ? 4 : (waveSampleRate >= 12000 ? 2 : 1);
       waveFloatBuf = new Float32Array(waveAnalyser.fftSize);
@@ -853,7 +862,7 @@
         if (waveZeroTicks >= 15 && !waveRebuiltOnce) {
           waveRebuiltOnce = true;
           waveZeroTicks = 0;
-          const next = wirePassiveRecWaveGraph(stream, true);
+          const next = wirePassiveRecWaveGraph(stream, waveCtx.state === 'closed');
           if (next) waveFilterCoeffs = next;
         }
         return;
@@ -882,7 +891,7 @@
         if (waveZeroTicks >= 15 && !waveRebuiltOnce) {
           waveRebuiltOnce = true;
           waveZeroTicks = 0;
-          const next = wirePassiveRecWaveGraph(stream, true);
+          const next = wirePassiveRecWaveGraph(stream, false);
           if (next) waveFilterCoeffs = next;
         }
         return;
@@ -2269,11 +2278,6 @@
     if (APP.history && typeof APP.history.close === 'function') {
       APP.history.close();
     }
-    bus.emit('mic:starting');
-    if (document.activeElement && document.activeElement.blur) {
-      document.activeElement.blur();
-    }
-
     const endpoint = buildSttEndpoint();
     if (endpoint.error) {
       showToast(endpoint.error);
@@ -2293,15 +2297,19 @@
     state.micCancelPending = false;
     micBtn.disabled = true;
 
-    // Clean any leftover stream & close WebAudio context before requesting hardware mic
+    bus.emit('mic:starting');
+    if (document.activeElement && document.activeElement.blur) {
+      document.activeElement.blur();
+    }
+
+    // Clean any leftover stream & switch audioSession to 'auto' BEFORE creating/resuming WebAudio
     releaseMicStreamAndRestoreAudio(false);
+    state.micSessionDirty = true;
+    setAudioSessionType('auto');
     if (!state.handsFree) {
       primeRecWaveCtxSync();
       primeRecChimeSync();
     }
-    state.micSessionDirty = true;
-    // Keep audioSession in 'auto' so iOS ties mic hardware lifetime strictly to MediaStreamTrack
-    setAudioSessionType('auto');
 
     let stream = null;
     try {

@@ -10129,7 +10129,7 @@
     const farPx = (t.blurFeather / 35) * 13.0;
     const insetY = 8 - t.blurRadius * 0.20;
     const insetX = 12 - t.blurRadius * 0.24;
-    const auraRadius = Math.max(0, 41 - insetY);
+    const auraRadius = Math.max(0, 47 - insetY);
     const opMult = t.blurOpacity / 100;
 
     tier2Row.style.setProperty('--t2-aura-blur-near', `${nearPx.toFixed(2)}px`);
@@ -10395,7 +10395,7 @@
           const nw = img.naturalWidth || img.width || 1;
           const nh = img.naturalHeight || img.height || 1;
           const pillW = (tier2Row && tier2Row.clientWidth > 120) ? tier2Row.clientWidth : 358;
-          const pillAspect = pillW / 82;
+          const pillAspect = pillW / 94;
           const imgAspect = nw / nh;
 
           let sx = 0;
