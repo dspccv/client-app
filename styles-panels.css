@@ -4949,6 +4949,16 @@ html.pin-locked .pin-lock-cancel-btn {
   );
 }
 
+#historyDrawer .history-header-bar::after {
+  background: linear-gradient(
+    90deg,
+    color-mix(in srgb, var(--panel-divider-color) 0%, transparent) 0%,
+    var(--panel-sep-subtle) 14%,
+    var(--panel-sep-subtle) 86%,
+    color-mix(in srgb, var(--panel-divider-color) 0%, transparent) 100%
+  );
+}
+
 #audioPanel.slide-panel .audio-panel-title,
 #personaPanel.slide-panel .audio-panel-title,
 #historyDrawer .audio-panel-title {
