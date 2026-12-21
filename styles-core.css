@@ -88,9 +88,9 @@
   --panel-on-bg: color-mix(in srgb, var(--panel-plaque-bg) 16%, #ffffff);
   --panel-on-fg: color-mix(in srgb, var(--panel-plaque-bg) 42%, #000000);
   --panel-slider-track: color-mix(in srgb, var(--panel-plaque-bg) 82%, #ffffff);
-  --panel-divider-h: 1.5px;
-  --panel-divider-color: color-mix(in srgb, var(--panel-plaque-bg) 88%, #ffffff);
-  --panel-header-divider-color: color-mix(in srgb, var(--panel-divider-color) 65%, transparent);
+  --panel-divider-h: 1.25px;
+  --panel-divider-color: color-mix(in srgb, var(--panel-plaque-bg) 89%, #ffffff);
+  --panel-header-divider-color: color-mix(in srgb, var(--panel-divider-color) 52%, transparent);
   --panel-accordion-active-bg: color-mix(in srgb, var(--panel-plaque-bg) 42%, transparent);
   --panel-modal-surface-bg: color-mix(in srgb, var(--panel-plaque-bg) 96%, transparent);
   --panel-popover-bg: color-mix(in srgb, var(--panel-plaque-bg) 90%, #000000);
@@ -142,7 +142,7 @@
   --chat-icon-mid: color-mix(in srgb, var(--panel-plaque-bg) 30%, #ffffff);
   --chat-header-icon: #d1d1d1;
   --chat-icon-dim: color-mix(in srgb, var(--panel-plaque-bg) 80%, #ffffff);
-  --panel-sep-subtle: color-mix(in srgb, var(--panel-divider-color) 46%, transparent);
+  --panel-sep-subtle: color-mix(in srgb, var(--panel-divider-color) 41%, transparent);
   --panel-sep-popover: color-mix(in srgb, var(--panel-divider-color) 80%, transparent);
   --panel-checkbox-off-bg: var(--panel-plaque-bg);
   --note-mode-bg: color-mix(in srgb, var(--panel-plaque-bg) 46%, #000000);
@@ -1121,7 +1121,7 @@ html.ios-standalone:not(.kb-open) .app-shell {
   left: 0;
   right: 0;
   bottom: 0;
-  height: var(--panel-divider-h, 1.5px);
+  height: var(--panel-divider-h, 1.25px);
   background: linear-gradient(
     90deg,
     var(--panel-sep-popover) 0%,
@@ -2713,12 +2713,12 @@ html:not(.t2-collapsed) .tier2-row:not(.is-collapsed) .t2-persona.has-avatar.is-
   opacity: 0;
 }
 
-/* Open pill with custom background image and NO avatar: transparent circle with outline ring matching icon contrast */
+/* Open pill with custom background image and NO avatar: transparent circle with inner outline matching avatar icon stroke (1.85 * 32/24 = 2.47px) and exact color */
 html:not(.t2-collapsed) .tier2-row.has-custom-bg:not(.is-collapsed) .t2-persona:not(.has-avatar),
 html:not(.t2-collapsed) .tier2-row.has-custom-bg:not(.is-collapsed) .t2-persona:not(.has-avatar).is-active {
   background-color: transparent;
   color: var(--dock-pill-icon-bright);
-  box-shadow: inset 0 0 0 1.5px color-mix(in srgb, currentColor 82%, transparent);
+  box-shadow: inset 0 0 0 2.47px currentColor;
 }
 
 html:not(.t2-collapsed) .tier2-row.has-custom-bg:not(.is-collapsed) .t2-persona:not(.has-avatar)::before,
@@ -2740,7 +2740,7 @@ html:not(.t2-collapsed) .tier2-row.has-custom-bg.is-light-bg:not(.is-collapsed) 
 html:not(.t2-collapsed) .tier2-row.has-custom-bg.is-light-bg:not(.is-collapsed) .t2-persona:not(.has-avatar).is-active {
   background-color: transparent;
   color: #1c1e24;
-  box-shadow: inset 0 0 0 1.5px color-mix(in srgb, currentColor 82%, transparent);
+  box-shadow: inset 0 0 0 2.47px currentColor;
 }
 
 html:not(.t2-collapsed) .tier2-row.has-custom-bg.is-light-bg:not(.is-collapsed) .t2-persona:not(.has-avatar):active {
@@ -3700,7 +3700,7 @@ input[type="range"].mono-range::-webkit-slider-thumb {
 
   /* iOS inset hairline divider material (rows merged on a single gray card) */
   --voice-divider-color: var(--panel-divider-color);
-  --voice-divider-h: var(--panel-divider-h, 1.5px);
+  --voice-divider-h: var(--panel-divider-h, 1.25px);
   --voice-divider-opacity: 1;
 
   /* Context-aware child surface defaults on base black (#000000) */

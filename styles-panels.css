@@ -207,7 +207,7 @@
 .history-panel-title-row {
   position: relative;
   background-color: transparent;
-  padding-bottom: 10px;
+  padding-bottom: 2px;
 }
 
 .history-header-bar {
@@ -217,9 +217,9 @@
   justify-content: space-between;
   gap: 8px;
   width: 100%;
-  height: 61px;
-  min-height: 61px;
-  padding: 0 var(--voice-scroll-pad-x, 16px);
+  height: 52px;
+  min-height: 52px;
+  padding: 0 var(--voice-scroll-pad-x, 16px) 2px;
 }
 
 .history-header-bar.is-searching .chat-create-actions,
@@ -401,7 +401,7 @@
   left: 10px;
   right: 10px;
   bottom: 0;
-  height: var(--panel-divider-h, 1.5px);
+  height: var(--panel-divider-h, 1.25px);
   background: linear-gradient(
     90deg,
     color-mix(in srgb, var(--panel-divider-color) 0%, transparent) 0%,
@@ -546,7 +546,7 @@
   left: 10px;
   right: 10px;
   top: -2px;
-  height: var(--panel-divider-h, 1.5px);
+  height: var(--panel-divider-h, 1.25px);
   background: linear-gradient(
     90deg,
     color-mix(in srgb, var(--panel-divider-color) 0%, transparent) 0%,
@@ -842,7 +842,7 @@
   left: 10px;
   right: 10px;
   top: -3px;
-  height: var(--panel-divider-h, 1.5px);
+  height: var(--panel-divider-h, 1.25px);
   z-index: 0;
   pointer-events: none;
   background: linear-gradient(
@@ -1767,7 +1767,7 @@
 }
 
 .ctx-sep {
-  height: var(--panel-divider-h, 1.5px);
+  height: var(--panel-divider-h, 1.25px);
   margin: 2px 10px;
   background-color: color-mix(in srgb, var(--panel-divider-color) 65%, transparent);
   flex-shrink: 0;
@@ -4955,14 +4955,13 @@ html.pin-locked .pin-lock-cancel-btn {
 
 #audioPanel.slide-panel .audio-panel-header::after,
 #personaPanel.slide-panel .audio-panel-header::after,
-#historyDrawer .history-panel-title-row::after,
 #historyDrawer .history-header-bar::after {
   content: "";
   position: absolute;
   left: 16px;
   right: 16px;
   bottom: 0;
-  height: var(--panel-divider-h, 1.5px);
+  height: var(--panel-divider-h, 1.25px);
   pointer-events: none;
   background: linear-gradient(
     90deg,
@@ -5147,7 +5146,7 @@ html.pin-locked .pin-lock-cancel-btn {
   left: 18px;
   right: 18px;
   bottom: 12px;
-  height: var(--panel-divider-h, 1.5px);
+  height: var(--panel-divider-h, 1.25px);
   pointer-events: none;
   background: linear-gradient(
     90deg,
@@ -5479,7 +5478,7 @@ html.pin-locked .pin-lock-cancel-btn {
 #personaPanel.slide-panel .audio-card.is-grouped > .audio-field-row:not(.tts-hidden) ~ .audio-tagpack-stage-field-wrap:not(.tts-hidden)::before {
   left: 18px;
   right: 18px;
-  height: var(--panel-divider-h, 1.5px);
+  height: var(--panel-divider-h, 1.25px);
   background-color: transparent;
   background-image: linear-gradient(
     90deg,
@@ -5493,7 +5492,7 @@ html.pin-locked .pin-lock-cancel-btn {
 #drawer .audio-card.is-grouped > .audio-field-row:not(.tts-hidden) ~ .audio-field-row:not(.tts-hidden)::before {
   left: 18px;
   right: 18px;
-  height: var(--panel-divider-h, 1.5px);
+  height: var(--panel-divider-h, 1.25px);
   background-color: transparent;
   background-image: linear-gradient(
     90deg,
@@ -5516,7 +5515,7 @@ html.pin-locked .pin-lock-cancel-btn {
   left: 18px;
   right: 18px;
   bottom: 0;
-  height: var(--panel-divider-h, 1.5px);
+  height: var(--panel-divider-h, 1.25px);
   pointer-events: none;
   background: linear-gradient(
     90deg,
@@ -5952,7 +5951,7 @@ html.pin-locked .pin-lock-cancel-btn {
   left: 0;
   right: 0;
   top: 0;
-  height: var(--panel-divider-h, 1.5px);
+  height: var(--panel-divider-h, 1.25px);
   pointer-events: none;
   background: linear-gradient(
     90deg,
@@ -6046,7 +6045,7 @@ html.pin-locked .pin-lock-cancel-btn {
   left: 14px;
   right: 14px;
   bottom: 0;
-  height: var(--panel-divider-h, 1.5px);
+  height: var(--panel-divider-h, 1.25px);
   pointer-events: none;
   background: linear-gradient(
     90deg,
@@ -6855,7 +6854,7 @@ html.pin-locked .pin-lock-cancel-btn {
   left: 16px;
   right: 16px;
   bottom: 0;
-  height: var(--panel-divider-h, 1.5px);
+  height: var(--panel-divider-h, 1.25px);
   pointer-events: none;
   background: linear-gradient(
     90deg,
@@ -7490,7 +7489,7 @@ html.pin-locked .pin-lock-cancel-btn {
 }
 
 .cs-preset-sep {
-  height: var(--panel-divider-h, 1.5px);
+  height: var(--panel-divider-h, 1.25px);
   margin: 3px 10px;
   background: linear-gradient(
     90deg,
@@ -8192,7 +8191,7 @@ html.cs-override #drawer .drawer-key-refresh-btn:not(:active) {
   left: 0;
   right: 0;
   top: 0;
-  height: var(--panel-divider-h, 1.5px);
+  height: var(--panel-divider-h, 1.25px);
   pointer-events: none;
   background: linear-gradient(
     90deg,
@@ -8272,3 +8271,5 @@ html.cs-override #drawer .drawer-key-refresh-btn:not(:active) {
   color: rgba(154, 158, 174, 0.68);
   padding: 0 2px;
 }
+
+/* styles-panels */
