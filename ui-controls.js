@@ -2080,21 +2080,21 @@
     const H = Math.max(10, Number(h) || 94);
     const W = Math.max(H, Number(w) || 358);
     const s = H / 2;
-    const pRaw = 1.618235 * s;
+    const pRaw = 1.468284 * s;
     const sx = Math.min(1, (W / 2) / pRaw);
-    const R = 0.945045 * s;
+    const R = 0.964334 * s;
     const Rx = R * sx;
     const p = pRaw * sx;
-    const x1 = 1.298595 * s * sx;
-    const x2 = 1.056759 * s * sx;
-    const xM = 0.838159 * s * sx;
-    const yM = 0.045229 * s;
-    const q1x = 0.672355 * s * sx;
-    const q1y = 0.079534 * s;
-    const q2x = 0.463134 * s * sx;
-    const q2y = 0.151609 * s;
-    const xJ = 0.288562 * s * sx;
-    const yJ = 0.320192 * s;
+    const x1 = 1.343117 * s * sx;
+    const x2 = 1.242101 * s * sx;
+    const xM = 1.146936 * s * sx;
+    const yM = 0.003802 * s;
+    const q1x = 0.898367 * s * sx;
+    const q1y = 0.013731 * s;
+    const q2x = 0.637390 * s * sx;
+    const q2y = 0.051694 * s;
+    const xJ = 0.411215 * s * sx;
+    const yJ = 0.210064 * s;
     const f = (v) => v.toFixed(2);
     return [
       `M ${f(W - p)} 0`,
