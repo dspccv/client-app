@@ -1197,7 +1197,7 @@ html.ios-standalone:not(.kb-open) .app-shell {
 .chat-feed {
   flex: 1;
   min-height: 0;
-  margin-bottom: var(--feed-bottom, calc(max(49px, calc(var(--safe-bottom) + 23px)) + 171.25px));
+  margin-bottom: var(--feed-bottom, calc(max(49px, calc(var(--safe-bottom) + 23px)) + 156.5px));
   overflow-y: auto;
   overflow-anchor: none;
   touch-action: pan-y;
@@ -2257,8 +2257,8 @@ html.t2-collapsed .chat-feed {
   position: absolute;
   left: 14px;
   right: 14px;
-  top: -42.75px;
-  height: 63.25px;
+  top: -28px;
+  height: 48.5px;
   z-index: -1;
   pointer-events: none;
   transition:
@@ -2385,7 +2385,7 @@ body.hands-free-active .scroll-bottom-btn {
   top: 0;
   width: 100%;
   height: 94px;
-  border-radius: 47px;
+  border-radius: 24px;
   z-index: -1;
   pointer-events: none;
   overflow: visible;
@@ -2516,6 +2516,12 @@ html.t2-collapsed .t2-pill-bg,
   overflow: hidden;
   isolation: isolate;
   pointer-events: none;
+  clip-path: inset(0 round 24px);
+  -webkit-clip-path: inset(0 round 24px);
+}
+
+html.t2-collapsed .t2-pill-clip,
+.tier2-row.is-collapsed .t2-pill-clip {
   clip-path: inset(0 round 9999px);
   -webkit-clip-path: inset(0 round 9999px);
 }
@@ -2636,7 +2642,7 @@ html.t2-collapsed .t2-modes-pair,
   color: #ffffff;
 }
 
-/* Circular Liquid Glass Plaque Button: Persona (80px -> 44px; zero drop shadow) */
+/* Concentric iOS Squircle Plaque Button: Persona (80px r=17 squircle -> 44px circle when collapsed; zero drop shadow) */
 .t2-persona {
   position: relative;
   width: 80px;
@@ -2644,7 +2650,7 @@ html.t2-collapsed .t2-modes-pair,
   min-width: 0;
   min-height: 0;
   padding: 0;
-  border-radius: 50%;
+  border-radius: 17px;
   background-color: var(--dock-pill-base);
   color: var(--dock-pill-icon-bright);
   box-shadow: none;
@@ -2653,9 +2659,15 @@ html.t2-collapsed .t2-modes-pair,
   transition:
     width 0.30s cubic-bezier(0.22, 1, 0.36, 1),
     height 0.30s cubic-bezier(0.22, 1, 0.36, 1),
+    border-radius 0.30s cubic-bezier(0.22, 1, 0.36, 1),
     background-color 0.14s ease,
     color 0.14s ease,
     transform 0.1s ease;
+}
+
+html:not(.t2-collapsed) .tier2-row:not(.is-collapsed) .t2-persona-avatar-img {
+  clip-path: path("M 52.80 0 C 62.32 0 67.08 0 70.72 1.85 A 17.00 17.00 0 0 1 78.15 9.28 C 80.00 12.92 80.00 17.68 80.00 27.20 L 80.00 52.80 C 80.00 62.32 80.00 67.08 78.15 70.72 A 17.00 17.00 0 0 1 70.72 78.15 C 67.08 80.00 62.32 80.00 52.80 80.00 L 27.20 80.00 C 17.68 80.00 12.92 80.00 9.28 78.15 A 17.00 17.00 0 0 1 1.85 70.72 C 0 67.08 0 62.32 0 52.80 L 0 27.20 C 0 17.68 0 12.92 1.85 9.28 A 17.00 17.00 0 0 1 9.28 1.85 C 12.92 0 17.68 0 27.20 0 Z");
+  -webkit-clip-path: path("M 52.80 0 C 62.32 0 67.08 0 70.72 1.85 A 17.00 17.00 0 0 1 78.15 9.28 C 80.00 12.92 80.00 17.68 80.00 27.20 L 80.00 52.80 C 80.00 62.32 80.00 67.08 78.15 70.72 A 17.00 17.00 0 0 1 70.72 78.15 C 67.08 80.00 62.32 80.00 52.80 80.00 L 27.20 80.00 C 17.68 80.00 12.92 80.00 9.28 78.15 A 17.00 17.00 0 0 1 1.85 70.72 C 0 67.08 0 62.32 0 52.80 L 0 27.20 C 0 17.68 0 12.92 1.85 9.28 A 17.00 17.00 0 0 1 9.28 1.85 C 12.92 0 17.68 0 27.20 0 Z");
 }
 
 .t2-persona::before,
@@ -2697,12 +2709,14 @@ html.t2-collapsed .t2-persona,
 .tier2-row.is-collapsed .t2-persona {
   width: var(--menu-item-h);
   height: var(--menu-item-h);
+  border-radius: 50%;
   background-color: var(--dock-collapsed-btn-bg);
   color: var(--dock-collapsed-btn-icon);
   box-shadow: none;
   transition:
     width 0.28s cubic-bezier(0.32, 0.72, 0, 1),
     height 0.28s cubic-bezier(0.32, 0.72, 0, 1),
+    border-radius 0.28s cubic-bezier(0.32, 0.72, 0, 1),
     background-color 0.18s ease,
     color 0.18s ease,
     transform 0.1s ease;

@@ -2079,7 +2079,7 @@
   function buildT2PillG2Path(w, h) {
     const H = Math.max(10, Number(h) || 94);
     const W = Math.max(H, Number(w) || 358);
-    const r = Math.min(28, W / 2, H / 2);
+    const r = Math.min(24, W / 2, H / 2);
     const maxP = Math.min(W / 2, H / 2);
     const p = Math.min(maxP, 1.6 * r);
     const sEff = r > 0 ? (p / r - 1) : 0;
