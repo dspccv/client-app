@@ -2411,8 +2411,6 @@ body.hands-free-active .scroll-bottom-btn {
   height: 94px;
   pointer-events: none;
   background-color: var(--dock-pill-bg);
-  backdrop-filter: blur(18px);
-  -webkit-backdrop-filter: blur(18px);
   transition: left 0.32s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
@@ -2463,7 +2461,7 @@ body.hands-free-active .scroll-bottom-btn {
 }
 
 .tier2-row.has-custom-bg .t2-pill-shell::after {
-  opacity: 0;
+  display: none;
 }
 
 .tier2-row.is-swiping {
@@ -2527,7 +2525,7 @@ html.t2-collapsed .t2-pill-clip,
   -webkit-clip-path: inset(0 round 9999px);
 }
 
-/* Synced G3-continuous SVG Liquid Glass rim (replaces ::after when open pill uses G3 contour) */
+/* Synced G2-continuous SVG Liquid Glass rim (replaces ::after when open pill uses G2 contour) */
 .t2-pill-rim-svg {
   position: absolute;
   inset: 0;
@@ -2535,10 +2533,8 @@ html.t2-collapsed .t2-pill-clip,
   height: 100%;
   pointer-events: none;
   z-index: 2;
-  display: block;
+  display: none;
   overflow: visible;
-  opacity: 0;
-  transition: opacity 0.16s ease;
 }
 
 html:not(.t2-collapsed) .tier2-row:not(.is-collapsed):not(.is-t2-morphing) .t2-pill-shell.has-g2-contour .t2-pill-clip {
@@ -2547,50 +2543,12 @@ html:not(.t2-collapsed) .tier2-row:not(.is-collapsed):not(.is-t2-morphing) .t2-p
   -webkit-clip-path: var(--t2-g2-clip);
 }
 
-/* Disable WebKit backdrop-filter on open G3 pill so solid/translucent plaque without image never escapes clip-path */
-html:not(.t2-collapsed) .tier2-row:not(.is-collapsed):not(.is-t2-morphing) .t2-pill-shell.has-g2-contour .t2-pill-bg {
-  backdrop-filter: none;
-  -webkit-backdrop-filter: none;
-  clip-path: var(--t2-g2-clip);
-  -webkit-clip-path: var(--t2-g2-clip);
-}
-
 html:not(.t2-collapsed) .tier2-row:not(.is-collapsed):not(.is-t2-morphing) .t2-pill-shell.has-g2-contour::after {
-  opacity: 0;
+  display: none;
 }
 
 html:not(.t2-collapsed) .tier2-row:not(.is-collapsed):not(.is-t2-morphing):not(.has-custom-bg) .t2-pill-shell.has-g2-contour .t2-pill-rim-svg {
-  opacity: 1;
-  clip-path: var(--t2-g2-clip);
-  -webkit-clip-path: var(--t2-g2-clip);
-}
-
-/* Multi-layered voice-reactive wave along the bottom of the open pill (from avatar right edge to pill end) */
-.t2-pill-wave {
-  position: absolute;
-  left: 78px;
-  right: 0;
-  bottom: 0;
-  width: calc(100% - 78px);
-  height: 51px;
-  z-index: 1;
   display: block;
-  pointer-events: none;
-  opacity: 0;
-  transition: opacity 420ms ease-out;
-  will-change: opacity;
-}
-
-.tier2-row.is-tts-speaking .t2-pill-wave {
-  opacity: 1;
-  transition: opacity 220ms ease-out;
-}
-
-html.t2-collapsed .t2-pill-wave,
-.tier2-row.is-collapsed .t2-pill-wave {
-  opacity: 0 !important;
-  visibility: hidden !important;
-  transition: none !important;
 }
 
 .t2-agent-pair {
@@ -2801,7 +2759,7 @@ html:not(.t2-collapsed) .tier2-row:not(.is-collapsed) .t2-persona.has-avatar.is-
 
 html:not(.t2-collapsed) .tier2-row:not(.is-collapsed) .t2-persona.has-avatar::before,
 html:not(.t2-collapsed) .tier2-row:not(.is-collapsed) .t2-persona.has-avatar.is-active::before {
-  opacity: 0;
+  display: none;
 }
 
 /* Open pill with custom background image and NO avatar: bare icon only (no ring/outline) */
@@ -2814,7 +2772,7 @@ html:not(.t2-collapsed) .tier2-row.has-custom-bg:not(.is-collapsed) .t2-persona:
 
 html:not(.t2-collapsed) .tier2-row.has-custom-bg:not(.is-collapsed) .t2-persona:not(.has-avatar)::before,
 html:not(.t2-collapsed) .tier2-row.has-custom-bg:not(.is-collapsed) .t2-persona:not(.has-avatar).is-active::before {
-  opacity: 0;
+  display: none;
 }
 
 html:not(.t2-collapsed) .tier2-row.has-custom-bg:not(.is-light-bg):not(.is-collapsed) .t2-persona:not(.has-avatar):active {
@@ -2877,6 +2835,7 @@ html.t2-collapsed .t2-persona.has-avatar svg,
 }
 
 .t2-audio::before {
+  display: none;
   opacity: 0;
   transition: opacity 0.22s ease;
 }
@@ -2909,6 +2868,7 @@ html.t2-collapsed .t2-audio,
 
 html.t2-collapsed .t2-audio::before,
 .tier2-row.is-collapsed .t2-audio::before {
+  display: block;
   opacity: 1;
   transition: opacity 0.24s ease;
 }
@@ -4116,7 +4076,6 @@ input[type="range"].mono-range::-webkit-slider-thumb {
   background-color: var(--save-bg);
   color: var(--save-fg);
   pointer-events: auto;
-  will-change: transform;
   transform: translate3d(0, 0, 0) scale(1);
   transition:
     transform 0.42s cubic-bezier(0.34, 1.46, 0.64, 1),
@@ -4179,7 +4138,6 @@ input[type="range"].mono-range::-webkit-slider-thumb {
   white-space: nowrap;
   opacity: 0;
   pointer-events: none;
-  will-change: transform, opacity;
   transform: translate3d(0, 0, 0) scale(0.32);
   transition:
     transform 0.24s cubic-bezier(0.55, 0.06, 0.68, 0.19),
@@ -6032,8 +5990,6 @@ body.mic-transcribing:not(.hands-free-active) .rec-half-btn {
   inset: 0;
   z-index: 45;
   background: rgba(5, 5, 9, 0.72);
-  backdrop-filter: blur(8px);
-  -webkit-backdrop-filter: blur(8px);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -6242,6 +6198,20 @@ body.hands-free-active #btn-mic {
 body.hands-free-active #handsFreeBtn {
   pointer-events: auto !important;
   opacity: 1 !important;
+}
+
+body.hands-free-active .composer-capsule {
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+
+body.hands-free-active .t2-audio-bar {
+  will-change: auto !important;
+}
+
+body.hands-free-active .t2-scrub-buffered,
+body.hands-free-active .t2-scrub-fill {
+  transition: none !important;
 }
 
 body.hands-free-active.mic-recording .composer-input-wrap,

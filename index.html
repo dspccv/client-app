@@ -29,17 +29,17 @@
     html.pin-locked .pin-lock-overlay { opacity: 1; visibility: visible; pointer-events: auto; transition: none; }
     html.pin-locked .pin-lock-cancel-btn { visibility: hidden; pointer-events: none; }
   </style>
-  <link id="cssCore" rel="stylesheet" href="./styles-core.css?v=1.10.10">
-  <link id="cssPanels" rel="stylesheet" href="./styles-panels.css?v=1.10.10">
+  <link id="cssCore" rel="stylesheet" href="./styles-core.css?v=1.10.11">
+  <link id="cssPanels" rel="stylesheet" href="./styles-panels.css?v=1.10.11">
   <script data-cfasync="false">
     (function () {
       /* Single source of truth for release version: read ?v= from #cssCore so CSS, JS & UI badges never drift */
       try {
         var cssCoreEl = document.getElementById('cssCore');
         var vMatch = cssCoreEl && (cssCoreEl.getAttribute('href') || '').match(/[?&]v=([^&]+)/);
-        window.APP_VERSION = vMatch ? decodeURIComponent(vMatch[1]) : '1.10.10';
+        window.APP_VERSION = vMatch ? decodeURIComponent(vMatch[1]) : '1.10.11';
       } catch (_) {
-        window.APP_VERSION = '1.10.10';
+        window.APP_VERSION = '1.10.11';
       }
       /* Synchronous pre-body iOS Standalone PWA lock: runs before first paint, zero dependency on safe-area or visualViewport */
       try {
@@ -252,7 +252,6 @@
         <div class="t2-pill-shell" id="t2PillShell" aria-hidden="true">
           <div class="t2-pill-clip" id="t2PillClip">
             <div class="t2-pill-bg" id="t2PillBg"></div>
-            <canvas class="t2-pill-wave" id="t2PillWave" aria-hidden="true"></canvas>
           </div>
           <svg class="t2-pill-rim-svg" id="t2PillRimSvg" viewBox="0 0 358 94" preserveAspectRatio="none" aria-hidden="true" focusable="false">
             <defs>
@@ -2659,7 +2658,7 @@
 
   <script data-cfasync="false">
     (function () {
-      var v = window.APP_VERSION || '1.10.10';
+      var v = window.APP_VERSION || '1.10.11';
       var versionEls = document.querySelectorAll('[data-app-version]');
       for (var i = 0; i < versionEls.length; i++) {
         versionEls[i].textContent = 'v ' + v;
@@ -2677,6 +2676,9 @@
         './ui-feed.js',
         './ui-spinner.js',
         './ui-controls.js',
+        './ui-popovers.js',
+        './ui-voice.js',
+        './ui-persona.js',
         './hands-free.js',
         './ui-inspector.js',
         './ui-drawer.js',

@@ -204,6 +204,10 @@
   let hudLastCssSize = 0;
   let hudLastDpr = 0;
   let hudLastFrameMs = 0;
+  let hudLastPaintMs = 0;
+  let hudIdleSettled = false;
+  let domControlsLocked = false;
+  const HUD_MIN_FRAME_MS = 18;
   let hudResizeObserver = null;
   let hudFontsPrimed = false;
 
@@ -779,6 +783,7 @@
       hudLastDpr = dpr;
       hudCanvas.width = Math.round(cssSize * dpr);
       hudCanvas.height = Math.round(cssSize * dpr);
+      hudIdleSettled = false;
     }
   }
 
@@ -1272,12 +1277,37 @@
   function startHudLoop() {
     if (hudRafId !== null) return;
     ensureHudCanvas();
+    hudLastPaintMs = 0;
+    hudIdleSettled = false;
     const loop = (now) => {
       if (!state.handsFree) {
         hudRafId = null;
         return;
       }
-      renderHudCanvasFrame(now);
+      if (document.visibilityState === 'visible') {
+        const isStaticIdle =
+          phase === 'idle' &&
+          hudIdleSettled &&
+          ringAnim.whiteAlpha <= 0.005 &&
+          ringAnim.runnerAlpha <= 0.005 &&
+          ringAnim.aiAlpha <= 0.005 &&
+          ringAnim.aiWaveAlpha <= 0.005 &&
+          ringAnim.vadLevel <= 0.005;
+        if (!isStaticIdle && (hudLastPaintMs === 0 || (now - hudLastPaintMs) >= HUD_MIN_FRAME_MS)) {
+          hudLastPaintMs = now;
+          renderHudCanvasFrame(now);
+          if (
+            phase === 'idle' &&
+            ringAnim.whiteAlpha <= 0.005 &&
+            ringAnim.runnerAlpha <= 0.005 &&
+            ringAnim.aiAlpha <= 0.005 &&
+            ringAnim.aiWaveAlpha <= 0.005 &&
+            ringAnim.vadLevel <= 0.005
+          ) {
+            hudIdleSettled = true;
+          }
+        }
+      }
       hudRafId = requestAnimationFrame(loop);
     };
     hudRafId = requestAnimationFrame(loop);
@@ -1289,6 +1319,8 @@
       hudRafId = null;
     }
     hudLastFrameMs = 0;
+    hudLastPaintMs = 0;
+    hudIdleSettled = false;
     if (hudCtx && hudCanvas) {
       hudCtx.setTransform(1, 0, 0, 1, 0, 0);
       hudCtx.clearRect(0, 0, hudCanvas.width, hudCanvas.height);
@@ -1312,6 +1344,7 @@
     overlayEl.style.setProperty('--hf-ai-color', activeAiPalette.color);
     overlayEl.style.setProperty('--hf-ai-glow-1', activeAiPalette.glow1);
     overlayEl.style.setProperty('--hf-ai-glow-2', activeAiPalette.glow2);
+    hudIdleSettled = false;
   }
 
   /* =========================================================================
@@ -1347,6 +1380,7 @@
 
   function syncComposerLockForPhase() {
     if (!state.handsFree) {
+      domControlsLocked = false;
       document.body.classList.remove('hf-input-locked', 'hf-send-allowed', 'hf-mic-locked');
       return;
     }
@@ -1362,17 +1396,29 @@
       try { ae.blur(); } catch (_) {}
     }
 
-    // Lock EVERY interactive control inside #appShell for the entire Hands-Free session except ring & #handsFreeBtn
-    const root = appShell || document;
-    root.querySelectorAll('button, input, textarea').forEach((el) => {
-      if (el === ringBtnEl || el === handsFreeBtnEl) {
-        el.disabled = false;
-        el.removeAttribute('aria-disabled');
-        return;
+    // Lock interactive controls once on entry to avoid repeated full-DOM sweeps on every phase transition
+    if (!domControlsLocked) {
+      domControlsLocked = true;
+      const root = appShell || document;
+      root.querySelectorAll('button, input, textarea').forEach((el) => {
+        if (el === ringBtnEl || el === handsFreeBtnEl) {
+          el.disabled = false;
+          el.removeAttribute('aria-disabled');
+          return;
+        }
+        el.disabled = true;
+        el.setAttribute('aria-disabled', 'true');
+      });
+    } else {
+      if (ringBtnEl) {
+        ringBtnEl.disabled = false;
+        ringBtnEl.removeAttribute('aria-disabled');
       }
-      el.disabled = true;
-      el.setAttribute('aria-disabled', 'true');
-    });
+      if (handsFreeBtnEl) {
+        handsFreeBtnEl.disabled = false;
+        handsFreeBtnEl.removeAttribute('aria-disabled');
+      }
+    }
 
     if (sendBtn) {
       sendBtn.classList.remove('ready', 'streaming');
@@ -1393,6 +1439,7 @@
   function setPhase(nextPhase) {
     const prevPhase = phase;
     phase = nextPhase;
+    hudIdleSettled = false;
     if (nextPhase === 'speaking' && prevPhase !== 'speaking') {
       resetAiWaveHistory();
     } else if (prevPhase === 'speaking' && nextPhase !== 'speaking') {
@@ -1496,8 +1543,12 @@
     vadPrevBandDb = null;
     vadShortDbs = [];
     vadRecentDbs = [];
+    vadWarmupDbs = [];
     vadUnvoicedDbs = [];
     vadUnvoicedTs = [];
+    if (!keepRunning) {
+      lastOpenChimedStream = null;
+    }
     resetWaveHistory();
   }
 
@@ -2446,7 +2497,11 @@
     pendingAutoSendTransition = false;
     resetRingAnimForEnter();
 
+    domControlsLocked = false;
     document.body.classList.add('hands-free-active');
+    if (bus && typeof bus.emit === 'function') {
+      bus.emit('handsfree:changed', { active: true });
+    }
     if (overlayEl) {
       overlayEl.classList.add('open');
       overlayEl.setAttribute('aria-hidden', 'false');
@@ -2508,9 +2563,13 @@
     const wasMicRecording = state.micState === 'recording';
     const wasMicBusy = wasMicRecording || state.micState === 'transcribing' || state.micStarting;
 
+    domControlsLocked = false;
     state.handsFree = false;
     state.autoTts = savedAutoTts;
     phase = 'idle';
+    if (bus && typeof bus.emit === 'function') {
+      bus.emit('handsfree:changed', { active: false });
+    }
 
     if (autoTtsBtn) {
       autoTtsBtn.classList.toggle('is-active', Boolean(state.autoTts));
@@ -2654,6 +2713,7 @@
   });
 
   bus.on('stt:stopping', (ev) => {
+    lastOpenChimedStream = null;
     stopVad(false);
     stopCountdownVisuals();
     clearIdleTimer();
@@ -2728,6 +2788,7 @@
   bus.on('stt:canceled', () => {
     clearTimeout(emptySttRestartTimer);
     emptySttRestartTimer = null;
+    lastOpenChimedStream = null;
     stopVad(false);
     stopCountdownVisuals();
     clearIdleTimer();
