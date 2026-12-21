@@ -2079,33 +2079,36 @@
   function buildT2PillG2Path(w, h) {
     const H = Math.max(10, Number(h) || 94);
     const W = Math.max(H, Number(w) || 358);
-    const R = H / 2;
-    const rc = R * (45 / 47);
-    const phi = 36 * Math.PI / 180;
-    const sinP = Math.sin(phi);
-    const cosP = Math.cos(phi);
-    const x3 = rc * (1 - sinP);
-    const y3 = R - rc * cosP;
-    const c = y3 / sinP;
-    const p2x = x3 + c * cosP;
-    const b = 1.5 * c * c / (rc * sinP);
-    const a = 0.72 * b;
-    const L = p2x + b + a;
-    if (W < 2 * L + 2) {
-      const r = Math.min(R, W / 2);
-      return `M ${r.toFixed(2)} 0 L ${(W - r).toFixed(2)} 0 A ${r.toFixed(2)} ${r.toFixed(2)} 0 0 1 ${(W - r).toFixed(2)} ${H.toFixed(2)} L ${r.toFixed(2)} ${H.toFixed(2)} A ${r.toFixed(2)} ${r.toFixed(2)} 0 0 1 ${r.toFixed(2)} 0 Z`;
-    }
+    const r = Math.min(28, W / 2, H / 2);
+    const maxP = Math.min(W / 2, H / 2);
+    const p = Math.min(maxP, 1.6 * r);
+    const sEff = r > 0 ? (p / r - 1) : 0;
+    const theta = (45 * sEff) * Math.PI / 180;
+    const beta = (90 * (1 - sEff)) * Math.PI / 180;
+    const tanHalf = Math.tan(theta / 2);
+    const c = r * tanHalf * Math.cos(theta);
+    const d = r * tanHalf * Math.sin(theta);
+    const arcLen = Math.sin(beta / 2) * r * Math.SQRT2;
+    const b = (p - arcLen - c - d) / 3;
+    const a = 2 * b;
     const f = (v) => v.toFixed(2);
     return [
-      `M ${f(L)} 0`,
-      `L ${f(W - L)} 0`,
-      `C ${f(W - (L - a))} 0 ${f(W - p2x)} 0 ${f(W - x3)} ${f(y3)}`,
-      `A ${f(rc)} ${f(rc)} 0 0 1 ${f(W - x3)} ${f(H - y3)}`,
-      `C ${f(W - p2x)} ${f(H)} ${f(W - (L - a))} ${f(H)} ${f(W - L)} ${f(H)}`,
-      `L ${f(L)} ${f(H)}`,
-      `C ${f(L - a)} ${f(H)} ${f(p2x)} ${f(H)} ${f(x3)} ${f(H - y3)}`,
-      `A ${f(rc)} ${f(rc)} 0 0 1 ${f(x3)} ${f(y3)}`,
-      `C ${f(p2x)} 0 ${f(L - a)} 0 ${f(L)} 0`,
+      `M ${f(W - p)} 0`,
+      `C ${f(W - p + a)} 0 ${f(W - p + a + b)} 0 ${f(W - p + a + b + c)} ${f(d)}`,
+      `A ${f(r)} ${f(r)} 0 0 1 ${f(W - d)} ${f(p - a - b - c)}`,
+      `C ${f(W)} ${f(p - a - b)} ${f(W)} ${f(p - a)} ${f(W)} ${f(p)}`,
+      `L ${f(W)} ${f(H - p)}`,
+      `C ${f(W)} ${f(H - p + a)} ${f(W)} ${f(H - p + a + b)} ${f(W - d)} ${f(H - p + a + b + c)}`,
+      `A ${f(r)} ${f(r)} 0 0 1 ${f(W - p + a + b + c)} ${f(H - d)}`,
+      `C ${f(W - p + a + b)} ${f(H)} ${f(W - p + a)} ${f(H)} ${f(W - p)} ${f(H)}`,
+      `L ${f(p)} ${f(H)}`,
+      `C ${f(p - a)} ${f(H)} ${f(p - a - b)} ${f(H)} ${f(p - a - b - c)} ${f(H - d)}`,
+      `A ${f(r)} ${f(r)} 0 0 1 ${f(d)} ${f(H - p + a + b + c)}`,
+      `C 0 ${f(H - p + a + b)} 0 ${f(H - p + a)} 0 ${f(H - p)}`,
+      `L 0 ${f(p)}`,
+      `C 0 ${f(p - a)} 0 ${f(p - a - b)} ${f(d)} ${f(p - a - b - c)}`,
+      `A ${f(r)} ${f(r)} 0 0 1 ${f(p - a - b - c)} ${f(d)}`,
+      `C ${f(p - a - b)} 0 ${f(p - a)} 0 ${f(p)} 0`,
       'Z'
     ].join(' ');
   }
