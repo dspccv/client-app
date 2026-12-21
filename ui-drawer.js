@@ -13,7 +13,7 @@
   const {
     idbGet, idbPut, persistSettings, clampAutoBackupIntervalMin, clampAutoBackupMaxFiles,
     normalizePinMode, getPinDigitLength, normalizePinHash, hashPinCode, isPinLockActive, syncPinLockCacheFlag,
-    clampColorSchemeAxis, normalizeColorScheme, applyColorScheme, normalizeHexColor,
+    clampColorSchemeAxis, clampColorSchemeRimWidth, normalizeColorScheme, applyColorScheme, normalizeHexColor,
     normalizeEndpointUrl, normalizeSelfHostUrl, detectCustomApiProvider, getProviderDisplayLabel,
     normalizeCustomProviderEntries, normalizeGlobalSelfHost, normalizeCustomStt,
     getGlobalLlmEndpoints, findGlobalKeyForProvider, getActivePersona,
@@ -102,6 +102,15 @@
   const csComposerRimVal = document.getElementById('csComposerRimVal');
   const csChatGradientToggle = document.getElementById('csChatGradientToggle');
   const csChatGradientVal = document.getElementById('csChatGradientVal');
+  const csRimWidthBlock = document.getElementById('csRimWidthBlock');
+  const csRimWidthSlider = document.getElementById('csRimWidthSlider');
+  const csRimWidthVal = document.getElementById('csRimWidthVal');
+  const csRimGammaBlock = document.getElementById('csRimGammaBlock');
+  const csRimGammaSlider = document.getElementById('csRimGammaSlider');
+  const csRimGammaVal = document.getElementById('csRimGammaVal');
+  const csRimBrightnessBlock = document.getElementById('csRimBrightnessBlock');
+  const csRimBrightnessSlider = document.getElementById('csRimBrightnessSlider');
+  const csRimBrightnessVal = document.getElementById('csRimBrightnessVal');
   const csChatTextBrightBlock = document.getElementById('csChatTextBrightBlock');
   const csChatTextBrightSlider = document.getElementById('csChatTextBrightSlider');
   const csChatTextBrightVal = document.getElementById('csChatTextBrightVal');
@@ -2275,6 +2284,42 @@
       csChatGradientVal.textContent = scheme.chatGradient !== false ? 'On' : 'Off';
     }
 
+    if (csRimWidthSlider) {
+      if (Math.abs(Number(csRimWidthSlider.value) - scheme.rimWidth) > 0.01) {
+        csRimWidthSlider.value = scheme.rimWidth.toFixed(1);
+      }
+      csRimWidthSlider.disabled = !interactive;
+      if (!interactive) csRimWidthSlider.setAttribute('aria-disabled', 'true');
+      else csRimWidthSlider.removeAttribute('aria-disabled');
+    }
+    if (csRimWidthVal) {
+      csRimWidthVal.textContent = `${scheme.rimWidth.toFixed(1)}px`;
+    }
+
+    if (csRimGammaSlider) {
+      if (Number(csRimGammaSlider.value) !== scheme.rimGamma) {
+        csRimGammaSlider.value = String(scheme.rimGamma);
+      }
+      csRimGammaSlider.disabled = !interactive;
+      if (!interactive) csRimGammaSlider.setAttribute('aria-disabled', 'true');
+      else csRimGammaSlider.removeAttribute('aria-disabled');
+    }
+    if (csRimGammaVal) {
+      csRimGammaVal.textContent = formatColorSchemeSignedAxis(scheme.rimGamma);
+    }
+
+    if (csRimBrightnessSlider) {
+      if (Number(csRimBrightnessSlider.value) !== scheme.rimBrightness) {
+        csRimBrightnessSlider.value = String(scheme.rimBrightness);
+      }
+      csRimBrightnessSlider.disabled = !interactive;
+      if (!interactive) csRimBrightnessSlider.setAttribute('aria-disabled', 'true');
+      else csRimBrightnessSlider.removeAttribute('aria-disabled');
+    }
+    if (csRimBrightnessVal) {
+      csRimBrightnessVal.textContent = formatColorSchemeSignedAxis(scheme.rimBrightness);
+    }
+
     if (csChatTextBrightSlider) {
       if (Number(csChatTextBrightSlider.value) !== scheme.chatTextBright) {
         csChatTextBrightSlider.value = String(scheme.chatTextBright);
@@ -2796,13 +2841,13 @@
     });
   }
 
-  const bindColorSchemeAxisSlider = (sliderEl, blockEl, axisKey) => {
+  const bindColorSchemeAxisSlider = (sliderEl, blockEl, axisKey, clampFn = clampColorSchemeAxis) => {
     if (!sliderEl) return;
     const headEl = blockEl ? blockEl.querySelector('.section-label') : null;
     const applyAxis = (rawVal, immediate) => {
       const next = normalizeColorScheme(state.colorScheme);
       if (!next.override) return;
-      next[axisKey] = clampColorSchemeAxis(rawVal);
+      next[axisKey] = clampFn(rawVal);
       applyColorScheme(next);
       syncColorSchemeUI();
       persistSettings(Boolean(immediate));
@@ -2822,6 +2867,9 @@
 
   bindColorSchemeAxisSlider(csWarmthSlider, csWarmthBlock, 'warmth');
   bindColorSchemeAxisSlider(csTintSlider, csTintBlock, 'tint');
+  bindColorSchemeAxisSlider(csRimWidthSlider, csRimWidthBlock, 'rimWidth', clampColorSchemeRimWidth);
+  bindColorSchemeAxisSlider(csRimGammaSlider, csRimGammaBlock, 'rimGamma');
+  bindColorSchemeAxisSlider(csRimBrightnessSlider, csRimBrightnessBlock, 'rimBrightness');
   bindColorSchemeAxisSlider(csChatTextBrightSlider, csChatTextBrightBlock, 'chatTextBright');
   bindColorSchemeAxisSlider(csHistoryTitleBrightSlider, csHistoryTitleBrightBlock, 'historyTitleBright');
 

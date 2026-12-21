@@ -1291,6 +1291,9 @@
     pillBg: '#181818',
     composerBg: '#2D2D2D',
     composerRim: true,
+    rimWidth: 1.0,
+    rimGamma: 0,
+    rimBrightness: 0,
     chatGradient: true,
     chatTextBright: 0,
     historyTitleBright: 0
@@ -1301,6 +1304,36 @@
     const n = Number(raw);
     if (!Number.isFinite(n)) return fallback;
     return Math.max(-100, Math.min(100, Math.round(n)));
+  }
+
+  function clampColorSchemeRimWidth(raw, fallback = 1.0) {
+    if (raw === undefined || raw === null || raw === '') return fallback;
+    const n = Number(raw);
+    if (!Number.isFinite(n)) return fallback;
+    return Math.round(Math.max(0, Math.min(3.0, n)) * 10) / 10;
+  }
+
+  function buildDockRimGradient(rimGamma, rimBrightness) {
+    const gAxis = clampColorSchemeAxis(rimGamma, 0);
+    const bAxis = clampColorSchemeAxis(rimBrightness, 0);
+    const gammaExp = Math.pow(2.4, -gAxis / 100);
+    const brightScale = bAxis >= 0
+      ? 1 + (bAxis / 100) * 1.8
+      : 1 + (bAxis / 100) * 0.88;
+    const baseStops = [
+      [0.28, 0],
+      [0.11, 22],
+      [0.035, 48],
+      [0.10, 74],
+      [0.25, 100]
+    ];
+    const peak = 0.28;
+    const parts = baseStops.map(([baseA, pct]) => {
+      const curved = peak * Math.pow(baseA / peak, gammaExp);
+      const alpha = Math.max(0, Math.min(1, curved * brightScale));
+      return `rgba(255, 255, 255, ${alpha.toFixed(3)}) ${pct}%`;
+    });
+    return `linear-gradient(135deg, ${parts.join(', ')})`;
   }
 
   function normalizeColorScheme(raw) {
@@ -1332,6 +1365,9 @@
       pillBg: normalizeHexColor(src.pillBg) || COLOR_SCHEME_DEFAULTS.pillBg,
       composerBg: normalizeHexColor(src.composerBg) || COLOR_SCHEME_DEFAULTS.composerBg,
       composerRim: src.composerRim !== undefined ? Boolean(src.composerRim) : COLOR_SCHEME_DEFAULTS.composerRim,
+      rimWidth: clampColorSchemeRimWidth(src.rimWidth, COLOR_SCHEME_DEFAULTS.rimWidth),
+      rimGamma: clampColorSchemeAxis(src.rimGamma, COLOR_SCHEME_DEFAULTS.rimGamma),
+      rimBrightness: clampColorSchemeAxis(src.rimBrightness, COLOR_SCHEME_DEFAULTS.rimBrightness),
       chatGradient: src.chatGradient !== undefined ? Boolean(src.chatGradient) : COLOR_SCHEME_DEFAULTS.chatGradient,
       chatTextBright: clampColorSchemeAxis(src.chatTextBright, COLOR_SCHEME_DEFAULTS.chatTextBright),
       historyTitleBright: clampColorSchemeAxis(src.historyTitleBright, COLOR_SCHEME_DEFAULTS.historyTitleBright)
@@ -1423,6 +1459,7 @@
     '--cs-chat-bg', '--cs-chat-bg-rgb', '--cs-menu-bg', '--cs-menu-bg-rgb',
     '--cs-plaque', '--cs-pill-bg', '--cs-pill-bg-rgb',
     '--cs-composer-bg', '--cs-composer-bg-rgb',
+    '--cs-rim-width', '--cs-rim-gradient',
     '--cs-chat-text', '--cs-chat-strong', '--cs-history-title', '--cs-history-title-sel',
     '--cs-g0', '--cs-g0-rgb', '--cs-g1', '--cs-g1-rgb', '--cs-g2', '--cs-g2-rgb',
     '--cs-g3', '--cs-g3-rgb', '--cs-g4', '--cs-g4-rgb', '--cs-g5', '--cs-g5-rgb',
@@ -1472,6 +1509,8 @@
       '--cs-pill-bg-rgb': `${pillRgb[0]}, ${pillRgb[1]}, ${pillRgb[2]}`,
       '--cs-composer-bg': s.composerBg,
       '--cs-composer-bg-rgb': `${composerRgb[0]}, ${composerRgb[1]}, ${composerRgb[2]}`,
+      '--cs-rim-width': `${s.rimWidth.toFixed(1)}px`,
+      '--cs-rim-gradient': buildDockRimGradient(s.rimGamma, s.rimBrightness),
       '--cs-chat-text': adjustColorBrightnessHex([211, 213, 217], s.chatTextBright, 0.42),
       '--cs-chat-strong': adjustColorBrightnessHex([227, 227, 227], s.chatTextBright, 0.44),
       '--cs-history-title': adjustColorBrightnessHex([228, 229, 234], s.historyTitleBright, 0.40),
@@ -3559,6 +3598,9 @@
       pillBg: '#181818',
       composerBg: '#2D2D2D',
       composerRim: true,
+      rimWidth: 1.0,
+      rimGamma: 0,
+      rimBrightness: 0,
       chatGradient: true,
       chatTextBright: 0,
       historyTitleBright: 0
@@ -7656,7 +7698,7 @@
     clampTtsServerSpeed, clampTtsTemperature, clampTtsTopP, clampTtsTopK,
     normalizeTtsSeed, normalizeAiHistoryAccess, normalizeAiPersonaAccess, clampAutoBackupIntervalMin, clampAutoBackupMaxFiles,
     normalizePinMode, getPinDigitLength, normalizePinHash, hashPinCode, sha256BytesHex, isPinLockActive, syncPinLockCacheFlag,
-    clampColorSchemeAxis, normalizeColorScheme, buildColorSchemeCssVars, applyColorScheme,
+    clampColorSchemeAxis, clampColorSchemeRimWidth, normalizeColorScheme, buildColorSchemeCssVars, applyColorScheme,
     clampHandsFreePauseSec, normalizeHandsFreeButton, getHandsFreeButtonLabel,
     generatePersonaId, normalizePersonaMode, normalizeTtsSpeechMode, getActiveSpeechMode, clampLoreTokenBudget, clampLoreStickyTurns,
     normalizeUserProfile, getEffectiveUserProfile, normalizeAlternateGreetings, normalizeCardMeta, getPersonaLoreKey,

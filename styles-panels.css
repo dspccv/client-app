@@ -205,8 +205,9 @@
 }
 
 .history-panel-title-row {
+  position: relative;
   background-color: transparent;
-  padding-bottom: 6px;
+  padding-bottom: 10px;
 }
 
 .history-header-bar {
@@ -215,7 +216,7 @@
   justify-content: space-between;
   gap: 8px;
   width: 100%;
-  padding: 4px var(--voice-scroll-pad-x, 16px) 10px var(--voice-scroll-pad-x, 16px);
+  padding: 10px var(--voice-scroll-pad-x, 16px) 10px var(--voice-scroll-pad-x, 16px);
 }
 
 .history-header-bar.is-searching .chat-create-actions,
@@ -248,7 +249,7 @@
   gap: 0;
 }
 
-/* Frameless History header icon buttons (no gray backing plaques) */
+/* Frameless History header icon buttons (no gray backing plaques; softened to match open pill headphones) */
 .history-ico-btn {
   width: 40px;
   height: 40px;
@@ -256,7 +257,7 @@
   min-height: 40px;
   border-radius: 12px;
   background-color: transparent;
-  color: var(--chat-icon-bright);
+  color: var(--chat-header-icon);
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -4950,7 +4951,8 @@ html.pin-locked .pin-lock-cancel-btn {
 }
 
 #audioPanel.slide-panel .audio-panel-header::after,
-#personaPanel.slide-panel .audio-panel-header::after {
+#personaPanel.slide-panel .audio-panel-header::after,
+#historyDrawer .history-panel-title-row::after {
   content: "";
   position: absolute;
   left: 16px;
@@ -4968,7 +4970,8 @@ html.pin-locked .pin-lock-cancel-btn {
 }
 
 #audioPanel.slide-panel .audio-panel-title,
-#personaPanel.slide-panel .audio-panel-title {
+#personaPanel.slide-panel .audio-panel-title,
+#historyDrawer .audio-panel-title {
   font-family: var(--font-sans);
   font-size: 28px;
   font-weight: 400;
@@ -4998,7 +5001,7 @@ html.pin-locked .pin-lock-cancel-btn {
 #drawer .drawer-brand-name {
   font-size: 30px;
   letter-spacing: 0.028em;
-  color: #f4f6fb;
+  color: var(--panel-title-color);
 }
 
 #drawer .drawer-version-badge {
@@ -5122,18 +5125,41 @@ html.pin-locked .pin-lock-cancel-btn {
   padding: 6px 0 12px;
 }
 
-/* Open accordion bottom clearance = 2x normal closed accordion title-to-title distance */
+/* Open accordion bottom clearance = 2x previous open spacing with centered tapered divider */
 #drawer .drawer-accordions-group > .audio-accordion:not(:last-child) .drawer-accordion-plaque {
-  padding-bottom: 44px;
+  position: relative;
+  padding-bottom: 30px;
 }
 
 #drawer .drawer-advanced-stack > .audio-accordion.is-sub:not(:last-child) .drawer-accordion-plaque {
-  padding-bottom: 42px;
+  position: relative;
+  padding-bottom: 28px;
 }
 
-#audioPanel.slide-panel .audio-accordion.is-sub:not(:last-child) .audio-accordion-stack,
-#personaPanel.slide-panel .audio-accordion.is-sub:not(:last-child) .audio-accordion-stack {
-  padding-bottom: 44px;
+#audioPanel.slide-panel .audio-accordion.is-sub:not(:last-child) .audio-accordion-stack:not(:empty),
+#personaPanel.slide-panel .audio-accordion.is-sub:not(:last-child) .audio-accordion-stack:not(:empty) {
+  position: relative;
+  padding-bottom: 30px;
+}
+
+#drawer .drawer-accordions-group > .audio-accordion:not(:last-child) .drawer-accordion-plaque::after,
+#drawer .drawer-advanced-stack > .audio-accordion.is-sub:not(:last-child) .drawer-accordion-plaque::after,
+#audioPanel.slide-panel .audio-accordion.is-sub:not(:last-child) .audio-accordion-stack:not(:empty)::after,
+#personaPanel.slide-panel .audio-accordion.is-sub:not(:last-child) .audio-accordion-stack:not(:empty)::after {
+  content: "";
+  position: absolute;
+  left: 18px;
+  right: 18px;
+  bottom: 12px;
+  height: 1px;
+  pointer-events: none;
+  background: linear-gradient(
+    90deg,
+    color-mix(in srgb, var(--panel-header-divider-color) 0%, transparent) 0%,
+    var(--panel-header-divider-color) 14%,
+    var(--panel-header-divider-color) 86%,
+    color-mix(in srgb, var(--panel-header-divider-color) 0%, transparent) 100%
+  );
 }
 
 /* Typography (+1px everywhere, +2px on accordions; #audioPanel/#personaPanel use --panel-* text tokens) */
@@ -5185,7 +5211,7 @@ html.pin-locked .pin-lock-cancel-btn {
   font-size: 17.5px;
   font-weight: 560;
   letter-spacing: -0.015em;
-  color: #ffffff;
+  color: var(--panel-accordion-color);
   border-radius: var(--radius-pill);
 }
 
@@ -5201,7 +5227,7 @@ html.pin-locked .pin-lock-cancel-btn {
   font-size: 17px;
   font-weight: 520;
   letter-spacing: -0.014em;
-  color: #f6f8fc;
+  color: var(--panel-sub-accordion-color);
 }
 
 #audioPanel.slide-panel .audio-accordion-trigger:active,
@@ -5312,7 +5338,7 @@ html.pin-locked .pin-lock-cancel-btn {
   width: 19px;
   height: 19px;
   margin-right: -1px;
-  stroke: #ffffff;
+  stroke: var(--panel-accordion-color);
   stroke-width: 2.55;
 }
 
@@ -6709,6 +6735,7 @@ html.pin-locked .pin-lock-cancel-btn {
 @media (max-width: 395px) {
   #audioPanel.slide-panel .audio-panel-title,
   #personaPanel.slide-panel .audio-panel-title,
+  #historyDrawer .audio-panel-title,
   .spectrum-color-modal .spectrum-color-title {
     font-size: 26px;
   }
@@ -7256,11 +7283,15 @@ html.pin-locked .pin-lock-cancel-btn {
   cursor: pointer;
 }
 
-#drawer #colorSchemeGreySection {
+#drawer #colorSchemeGreySection,
+#drawer #colorSchemeRimSection,
+#drawer #colorSchemeTextSection {
   gap: 10px;
 }
 
-#drawer #colorSchemeGreySection .audio-sliders-stack {
+#drawer #colorSchemeGreySection .audio-sliders-stack,
+#drawer #colorSchemeRimSection .audio-sliders-stack,
+#drawer #colorSchemeTextSection .audio-sliders-stack {
   gap: 12px;
 }
 

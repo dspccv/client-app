@@ -97,13 +97,14 @@
   --dock-capsule-base: var(--panel-plaque-bg);
   --dock-capsule-bg: color-mix(in srgb, var(--dock-capsule-base) 92%, transparent);
   --dock-capsule-armed-bg: color-mix(in srgb, var(--dock-capsule-base) 94%, #ffffff);
+  --dock-rim-width: 1px;
   --dock-rim-gradient: linear-gradient(
     135deg,
-    rgba(255, 255, 255, 0.24) 0%,
-    rgba(255, 255, 255, 0.10) 22%,
-    rgba(255, 255, 255, 0.03) 48%,
-    rgba(255, 255, 255, 0.09) 74%,
-    rgba(255, 255, 255, 0.22) 100%
+    rgba(255, 255, 255, 0.28) 0%,
+    rgba(255, 255, 255, 0.11) 22%,
+    rgba(255, 255, 255, 0.035) 48%,
+    rgba(255, 255, 255, 0.10) 74%,
+    rgba(255, 255, 255, 0.25) 100%
   );
 
   /* Separate Main Chat Pill & Avatar Tokens (independent of --panel-plaque-bg; neutral #181818 default) */
@@ -122,6 +123,7 @@
   --chat-user-bubble-bg: color-mix(in srgb, var(--panel-plaque-bg) 68%, #000000);
   --chat-icon-bright: color-mix(in srgb, var(--panel-plaque-bg) 20%, #ffffff);
   --chat-icon-mid: color-mix(in srgb, var(--panel-plaque-bg) 30%, #ffffff);
+  --chat-header-icon: color-mix(in srgb, var(--panel-plaque-bg) 33%, #ffffff);
   --chat-icon-dim: color-mix(in srgb, var(--panel-plaque-bg) 80%, #ffffff);
   --panel-sep-subtle: color-mix(in srgb, var(--panel-divider-color) 36%, transparent);
   --panel-sep-popover: color-mix(in srgb, var(--panel-divider-color) 80%, transparent);
@@ -132,10 +134,10 @@
   --note-mode-deep-bg: color-mix(in srgb, var(--panel-plaque-bg) 32%, #000000);
   --note-mode-code-head-bg: color-mix(in srgb, var(--panel-plaque-bg) 20%, #000000);
 
-  /* Separate text tokens (independent of --panel-plaque-bg) */
-  --panel-title-color: #ffffff;
+  /* Separate text tokens (independent of --panel-plaque-bg; titles & accordions matched to Voice Advanced #ececef) */
+  --panel-title-color: #ececef;
   --panel-section-label-color: #8e8e90;
-  --panel-accordion-color: #f2f2f4;
+  --panel-accordion-color: #ececef;
   --panel-sub-accordion-color: #ececef;
   --panel-param-color: #e2e2e5;
   --panel-value-color: #a0a0a4;
@@ -426,7 +428,7 @@ html.ios-standalone:not(.kb-open) .app-shell {
   flex: 0 0 38px;
   border-radius: 12px;
   background: transparent;
-  color: var(--chat-icon-bright);
+  color: var(--chat-header-icon);
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -2336,7 +2338,6 @@ body.hands-free-active .scroll-bottom-btn {
 
 /* Dynamic Island-style Pill Shell: smoothly retracts into the left Persona circle & expands back out without squashing image/corners */
 .t2-pill-shell {
-  --t2-rim-r: 42px;
   position: absolute;
   left: 0;
   top: 0;
@@ -2345,7 +2346,7 @@ body.hands-free-active .scroll-bottom-btn {
   border-radius: 41px;
   z-index: -1;
   pointer-events: none;
-  overflow: visible;
+  overflow: hidden;
   isolation: isolate;
   box-shadow: 0 6px 20px rgba(0, 0, 0, 0.62);
   opacity: 1;
@@ -2398,13 +2399,13 @@ body.hands-free-active .scroll-bottom-btn {
     var(--t2-bg-img);
 }
 
-/* Strictly OUTER 1px specular rim outside pill edge (matches .composer-capsule::before; zero bleed onto dark custom bg) */
+/* Unified Liquid Glass rim on pill shell (matches .composer-capsule::before & .t2-persona::before; driven by Rim Effect sliders) */
 .t2-pill-shell::after {
   content: "";
   position: absolute;
-  inset: -1px;
-  border-radius: var(--t2-rim-r, 42px);
-  padding: 1px;
+  inset: 0;
+  border-radius: inherit;
+  padding: var(--dock-rim-width, 1px);
   pointer-events: none;
   z-index: 2;
   background: var(--dock-rim-gradient);
@@ -2437,7 +2438,6 @@ html.t2-collapsed .tier2-row.is-swiping,
 
 html.t2-collapsed .t2-pill-shell,
 .tier2-row.is-collapsed .t2-pill-shell {
-  --t2-rim-r: 23px;
   left: 6px;
   top: 6px;
   width: 44px;
@@ -2581,17 +2581,10 @@ html.t2-collapsed .t2-pill-wave,
   position: absolute;
   inset: 0;
   border-radius: inherit;
-  padding: 1px;
+  padding: var(--dock-rim-width, 1px);
   pointer-events: none;
   z-index: 2;
-  background: linear-gradient(
-    135deg,
-    rgba(255, 255, 255, 0.25) 0%,
-    rgba(255, 255, 255, 0.09) 24%,
-    rgba(255, 255, 255, 0.02) 50%,
-    rgba(255, 255, 255, 0.09) 76%,
-    rgba(255, 255, 255, 0.23) 100%
-  );
+  background: var(--dock-rim-gradient);
   -webkit-mask:
     linear-gradient(#fff 0 0) content-box,
     linear-gradient(#fff 0 0);
@@ -4340,7 +4333,7 @@ input[type="range"].mono-range::-webkit-slider-thumb {
 
 #audioPanel .audio-accordion.is-sub .audio-accordion-stack,
 #personaPanel .audio-accordion.is-sub .audio-accordion-stack {
-  padding-bottom: 40px;
+  padding-bottom: 12px;
 }
 
 #audioPanel .audio-accordion.is-sub:last-child .audio-accordion-stack,
@@ -5227,13 +5220,13 @@ input[type="range"].mono-range::-webkit-slider-thumb {
   box-shadow: none;
 }
 
-/* Strictly OUTER 1px specular rim outside composer capsule (identical stroke & gradient to .t2-pill-shell::after) */
+/* Unified Liquid Glass rim on composer capsule (original style, driven by Rim Effect sliders) */
 .composer-capsule::before {
   content: "";
   position: absolute;
-  inset: -1px;
-  border-radius: 31px;
-  padding: 1px;
+  inset: 0;
+  border-radius: inherit;
+  padding: var(--dock-rim-width, 1px);
   pointer-events: none;
   z-index: 3;
   background: var(--dock-rim-gradient);
@@ -5245,15 +5238,6 @@ input[type="range"].mono-range::-webkit-slider-thumb {
     linear-gradient(#fff 0 0) content-box,
     linear-gradient(#fff 0 0);
   mask-composite: exclude;
-}
-
-.composer-capsule.is-expanded::before {
-  border-radius: 25px;
-}
-
-body.mic-recording:not(.hands-free-active) .composer-capsule::before,
-body.mic-transcribing:not(.hands-free-active) .composer-capsule::before {
-  border-radius: 29px;
 }
 
 html.cs-no-composer-rim .composer-capsule::before {
@@ -6198,6 +6182,15 @@ html.cs-override {
   --panel-plaque-bg: var(--cs-plaque, var(--cs-g4));
   --dock-pill-base: var(--cs-pill-bg, #181818);
   --dock-capsule-base: var(--cs-composer-bg, var(--panel-plaque-bg));
+  --dock-rim-width: var(--cs-rim-width, 1px);
+  --dock-rim-gradient: var(--cs-rim-gradient, linear-gradient(
+    135deg,
+    rgba(255, 255, 255, 0.28) 0%,
+    rgba(255, 255, 255, 0.11) 22%,
+    rgba(255, 255, 255, 0.035) 48%,
+    rgba(255, 255, 255, 0.10) 74%,
+    rgba(255, 255, 255, 0.25) 100%
+  ));
 }
 
 html.cs-override #chatFeed .msg-body {
