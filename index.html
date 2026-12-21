@@ -65,6 +65,8 @@
             }
             csRoot.classList.add('cs-override');
             if (csData.pillLight) csRoot.classList.add('cs-pill-light');
+            if (csData.composerLight) csRoot.classList.add('cs-composer-light');
+            if (csData.noComposerRim) csRoot.classList.add('cs-no-composer-rim');
             if (csData.chatBg) {
               var tcMeta = document.querySelector('meta[name="theme-color"]');
               if (tcMeta) tcMeta.setAttribute('content', csData.chatBg);
@@ -1942,10 +1944,29 @@
                                     <span class="audio-field-label">Pill &amp; avatar color</span>
                                     <button class="audio-select-btn tagpack-direction-btn persona-ring-color-btn" id="csPillBgBtn" type="button" aria-label="Pill and avatar color" disabled>
                                       <span class="persona-ring-color-val">
-                                        <span class="persona-ring-color-dot cs-bg-swatch-dot" id="csPillBgSwatch" style="background-color:#2D2D2D;" aria-hidden="true"></span>
-                                        <span class="persona-ring-color-hex" id="csPillBgLabel">#2D2D2D</span>
+                                        <span class="persona-ring-color-dot cs-bg-swatch-dot" id="csPillBgSwatch" style="background-color:#181818;" aria-hidden="true"></span>
+                                        <span class="persona-ring-color-hex" id="csPillBgLabel">#181818</span>
                                       </span>
                                       <svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><polyline points="9 6 15 12 9 18"></polyline></svg>
+                                    </button>
+                                  </div>
+
+                                  <div class="audio-field-row tagpack-direction-row" id="csComposerBgRow">
+                                    <span class="audio-field-label">Chat input background</span>
+                                    <button class="audio-select-btn tagpack-direction-btn persona-ring-color-btn" id="csComposerBgBtn" type="button" aria-label="Chat input background color" disabled>
+                                      <span class="persona-ring-color-val">
+                                        <span class="persona-ring-color-dot cs-bg-swatch-dot" id="csComposerBgSwatch" style="background-color:#2D2D2D;" aria-hidden="true"></span>
+                                        <span class="persona-ring-color-hex" id="csComposerBgLabel">#2D2D2D</span>
+                                      </span>
+                                      <svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><polyline points="9 6 15 12 9 18"></polyline></svg>
+                                    </button>
+                                  </div>
+
+                                  <div class="audio-field-row" id="csComposerRimRow">
+                                    <span class="audio-field-label">Chat input rim effect</span>
+                                    <button class="audio-switch-btn" id="csComposerRimToggle" type="button" role="switch" aria-checked="true" aria-label="Chat input rim effect" disabled>
+                                      <span class="audio-switch-val" id="csComposerRimVal">On</span>
+                                      <span class="audio-toggle-btn is-on" aria-hidden="true"></span>
                                     </button>
                                   </div>
 
@@ -1955,6 +1976,35 @@
                                       <span class="audio-switch-val" id="csChatGradientVal">On</span>
                                       <span class="audio-toggle-btn is-on" aria-hidden="true"></span>
                                     </button>
+                                  </div>
+                                </div>
+
+                                <div class="audio-section" id="colorSchemeTextSection">
+                                  <div class="section-label">Text Brightness</div>
+                                  <div class="audio-sliders-stack">
+                                    <div class="audio-slider-block" id="csChatTextBrightBlock">
+                                      <div class="section-label" title="Double-tap to reset">
+                                        <span>Main chat text:</span>
+                                        <strong class="section-label-val" id="csChatTextBrightVal">0</strong>
+                                      </div>
+                                      <div class="audio-slider-card">
+                                        <span class="slider-bound slider-bound-min">Dim</span>
+                                        <input type="range" class="mono-range" id="csChatTextBrightSlider" min="-100" max="100" step="1" value="0" aria-label="Main chat text brightness" disabled>
+                                        <span class="slider-bound slider-bound-max">Bright</span>
+                                      </div>
+                                    </div>
+
+                                    <div class="audio-slider-block" id="csHistoryTitleBrightBlock">
+                                      <div class="section-label" title="Double-tap to reset">
+                                        <span>History titles:</span>
+                                        <strong class="section-label-val" id="csHistoryTitleBrightVal">0</strong>
+                                      </div>
+                                      <div class="audio-slider-card">
+                                        <span class="slider-bound slider-bound-min">Dim</span>
+                                        <input type="range" class="mono-range" id="csHistoryTitleBrightSlider" min="-100" max="100" step="1" value="0" aria-label="History titles brightness" disabled>
+                                        <span class="slider-bound slider-bound-max">Bright</span>
+                                      </div>
+                                    </div>
                                   </div>
                                 </div>
 

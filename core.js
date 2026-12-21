@@ -1288,8 +1288,12 @@
     tint: 0,
     chatBg: '#000000',
     menuBg: '#000000',
-    pillBg: '#2D2D2D',
-    chatGradient: true
+    pillBg: '#181818',
+    composerBg: '#2D2D2D',
+    composerRim: true,
+    chatGradient: true,
+    chatTextBright: 0,
+    historyTitleBright: 0
   });
 
   function clampColorSchemeAxis(raw, fallback = 0) {
@@ -1303,11 +1307,19 @@
     const src = raw && typeof raw === 'object' ? raw : {};
     const isUntouchedLegacy =
       !src.override &&
-      !src.pillBg &&
-      Number(src.warmth) === -42 &&
-      Number(src.tint) === 18 &&
-      (!src.chatBg || String(src.chatBg).toUpperCase() === '#000000') &&
-      (!src.menuBg || String(src.menuBg).toUpperCase() === '#0C0C10');
+      !src.composerBg &&
+      (
+        (!src.pillBg &&
+          Number(src.warmth) === -42 &&
+          Number(src.tint) === 18 &&
+          (!src.chatBg || String(src.chatBg).toUpperCase() === '#000000') &&
+          (!src.menuBg || String(src.menuBg).toUpperCase() === '#0C0C10')) ||
+        (String(src.pillBg || '').toUpperCase() === '#2D2D2D' &&
+          Number(src.warmth) === 0 &&
+          Number(src.tint) === 0 &&
+          (!src.chatBg || String(src.chatBg).toUpperCase() === '#000000') &&
+          (!src.menuBg || String(src.menuBg).toUpperCase() === '#000000'))
+      );
     if (isUntouchedLegacy) {
       return Object.assign({}, COLOR_SCHEME_DEFAULTS);
     }
@@ -1318,8 +1330,28 @@
       chatBg: normalizeHexColor(src.chatBg) || COLOR_SCHEME_DEFAULTS.chatBg,
       menuBg: normalizeHexColor(src.menuBg) || COLOR_SCHEME_DEFAULTS.menuBg,
       pillBg: normalizeHexColor(src.pillBg) || COLOR_SCHEME_DEFAULTS.pillBg,
-      chatGradient: src.chatGradient !== undefined ? Boolean(src.chatGradient) : COLOR_SCHEME_DEFAULTS.chatGradient
+      composerBg: normalizeHexColor(src.composerBg) || COLOR_SCHEME_DEFAULTS.composerBg,
+      composerRim: src.composerRim !== undefined ? Boolean(src.composerRim) : COLOR_SCHEME_DEFAULTS.composerRim,
+      chatGradient: src.chatGradient !== undefined ? Boolean(src.chatGradient) : COLOR_SCHEME_DEFAULTS.chatGradient,
+      chatTextBright: clampColorSchemeAxis(src.chatTextBright, COLOR_SCHEME_DEFAULTS.chatTextBright),
+      historyTitleBright: clampColorSchemeAxis(src.historyTitleBright, COLOR_SCHEME_DEFAULTS.historyTitleBright)
     };
+  }
+
+  function adjustColorBrightnessHex(baseRgb, axis, minFactor = 0.42) {
+    const v = clampColorSchemeAxis(axis, 0);
+    if (v === 0) return rgbTupleToHex(baseRgb[0], baseRgb[1], baseRgb[2]);
+    if (v > 0) {
+      const t = v / 100;
+      return rgbTupleToHex(
+        baseRgb[0] + (255 - baseRgb[0]) * t,
+        baseRgb[1] + (255 - baseRgb[1]) * t,
+        baseRgb[2] + (255 - baseRgb[2]) * t
+      );
+    }
+    const t = -v / 100;
+    const f = 1 - (1 - minFactor) * t;
+    return rgbTupleToHex(baseRgb[0] * f, baseRgb[1] * f, baseRgb[2] * f);
   }
 
   function isHexColorLight(hex) {
@@ -1390,6 +1422,8 @@
   const COLOR_SCHEME_ROOT_VAR_KEYS = [
     '--cs-chat-bg', '--cs-chat-bg-rgb', '--cs-menu-bg', '--cs-menu-bg-rgb',
     '--cs-plaque', '--cs-pill-bg', '--cs-pill-bg-rgb',
+    '--cs-composer-bg', '--cs-composer-bg-rgb',
+    '--cs-chat-text', '--cs-chat-strong', '--cs-history-title', '--cs-history-title-sel',
     '--cs-g0', '--cs-g0-rgb', '--cs-g1', '--cs-g1-rgb', '--cs-g2', '--cs-g2-rgb',
     '--cs-g3', '--cs-g3-rgb', '--cs-g4', '--cs-g4-rgb', '--cs-g5', '--cs-g5-rgb',
     '--cs-g6', '--cs-g6-rgb', '--cs-g7', '--cs-g7-rgb', '--cs-g8', '--cs-g8-rgb',
@@ -1406,7 +1440,8 @@
     const s = normalizeColorScheme(scheme);
     const chatRgb = parseHexToRgbTuple(s.chatBg, [0, 0, 0]);
     const menuRgb = parseHexToRgbTuple(s.menuBg, [0, 0, 0]);
-    const pillRgb = parseHexToRgbTuple(s.pillBg, [45, 45, 45]);
+    const pillRgb = parseHexToRgbTuple(s.pillBg, [24, 24, 24]);
+    const composerRgb = parseHexToRgbTuple(s.composerBg, [45, 45, 45]);
     const stops = [10, 14, 18, 21, 28, 36, 45, 56, 68, 84];
     const gTuples = stops.map((v) => computeTintedGreyTuple(v, s.warmth, s.tint));
     const gHex = gTuples.map((t) => rgbTupleToHex(t[0], t[1], t[2]));
@@ -1435,6 +1470,12 @@
       '--cs-plaque': gHex[6],
       '--cs-pill-bg': s.pillBg,
       '--cs-pill-bg-rgb': `${pillRgb[0]}, ${pillRgb[1]}, ${pillRgb[2]}`,
+      '--cs-composer-bg': s.composerBg,
+      '--cs-composer-bg-rgb': `${composerRgb[0]}, ${composerRgb[1]}, ${composerRgb[2]}`,
+      '--cs-chat-text': adjustColorBrightnessHex([211, 213, 217], s.chatTextBright, 0.42),
+      '--cs-chat-strong': adjustColorBrightnessHex([227, 227, 227], s.chatTextBright, 0.44),
+      '--cs-history-title': adjustColorBrightnessHex([228, 229, 234], s.historyTitleBright, 0.40),
+      '--cs-history-title-sel': adjustColorBrightnessHex([255, 255, 255], s.historyTitleBright, 0.46),
       '--cs-hi-rgb': `${hiTuple[0]}, ${hiTuple[1]}, ${hiTuple[2]}`,
       '--cs-sel-rgb': `${selTuple[0]}, ${selTuple[1]}, ${selTuple[2]}`,
       '--cs-dock-grad': s.chatGradient ? `linear-gradient(to top, ${dockStops.join(', ')})` : s.chatBg,
@@ -1481,7 +1522,7 @@
 
     if (!scheme.override) {
       if (root) {
-        root.classList.remove('cs-override', 'cs-pill-light');
+        root.classList.remove('cs-override', 'cs-pill-light', 'cs-composer-light', 'cs-no-composer-rim');
         for (let i = 0; i < COLOR_SCHEME_ROOT_VAR_KEYS.length; i++) {
           root.style.removeProperty(COLOR_SCHEME_ROOT_VAR_KEYS[i]);
         }
@@ -1499,6 +1540,8 @@
 
     const vars = buildColorSchemeCssVars(scheme);
     const pillLight = isHexColorLight(scheme.pillBg);
+    const composerLight = isHexColorLight(scheme.composerBg);
+    const noComposerRim = !scheme.composerRim;
     if (root) {
       const keys = Object.keys(vars);
       for (let i = 0; i < keys.length; i++) {
@@ -1506,6 +1549,8 @@
       }
       root.classList.add('cs-override');
       root.classList.toggle('cs-pill-light', pillLight);
+      root.classList.toggle('cs-composer-light', composerLight);
+      root.classList.toggle('cs-no-composer-rim', noComposerRim);
     }
     if (themeMeta) {
       themeMeta.setAttribute('content', scheme.chatBg);
@@ -1517,6 +1562,8 @@
             override: true,
             chatBg: scheme.chatBg,
             pillLight,
+            composerLight,
+            noComposerRim,
             vars
           }));
         }
@@ -3509,8 +3556,12 @@
       tint: 0,
       chatBg: '#000000',
       menuBg: '#000000',
-      pillBg: '#2D2D2D',
-      chatGradient: true
+      pillBg: '#181818',
+      composerBg: '#2D2D2D',
+      composerRim: true,
+      chatGradient: true,
+      chatTextBright: 0,
+      historyTitleBright: 0
     },
     colorSchemeAccordionOpen: false,
 

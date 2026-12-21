@@ -943,7 +943,7 @@
 }
 
 .chat-item.selected:not(.is-folder):not(.has-color) .chat-item-meta {
-  color: rgba(190, 194, 208, 0.7);
+  color: rgba(194, 194, 194, 0.7);
 }
 
 .chat-item.has-color:not(.is-folder),
@@ -966,7 +966,7 @@
 
 .chat-item.has-color:not(.is-folder) .chat-item-meta,
 .chat-item.has-color:not(.is-folder).selected .chat-item-meta {
-  color: rgba(24, 26, 31, 0.54);
+  color: rgba(26, 26, 26, 0.54);
 }
 
 .chat-item.has-color:not(.is-folder) .chat-pin-indicator {
@@ -1000,7 +1000,7 @@
 
 .chat-item.has-color:not(.is-folder).is-dark-color .chat-item-meta,
 .chat-item.has-color:not(.is-folder).is-dark-color.selected .chat-item-meta {
-  color: rgba(211, 213, 217, 0.52);
+  color: rgba(213, 213, 213, 0.52);
 }
 
 .chat-item.has-color:not(.is-folder).is-dark-color .chat-pin-indicator {
@@ -1552,7 +1552,7 @@
   font-size: 12.5px;
   line-height: 1.28;
   font-weight: 450;
-  color: rgba(154, 158, 174, 0.62);
+  color: rgba(158, 158, 158, 0.62);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -5122,6 +5122,20 @@ html.pin-locked .pin-lock-cancel-btn {
   padding: 6px 0 12px;
 }
 
+/* Open accordion bottom clearance = 2x normal closed accordion title-to-title distance */
+#drawer .drawer-accordions-group > .audio-accordion:not(:last-child) .drawer-accordion-plaque {
+  padding-bottom: 44px;
+}
+
+#drawer .drawer-advanced-stack > .audio-accordion.is-sub:not(:last-child) .drawer-accordion-plaque {
+  padding-bottom: 42px;
+}
+
+#audioPanel.slide-panel .audio-accordion.is-sub:not(:last-child) .audio-accordion-stack,
+#personaPanel.slide-panel .audio-accordion.is-sub:not(:last-child) .audio-accordion-stack {
+  padding-bottom: 44px;
+}
+
 /* Typography (+1px everywhere, +2px on accordions; #audioPanel/#personaPanel use --panel-* text tokens) */
 #audioPanel.slide-panel .section-label,
 #personaPanel.slide-panel .section-label {
@@ -7410,6 +7424,19 @@ html.cs-override .ios-wheel-stage::after {
 }
 
 /* Selection plaques in Chat History inherit live --panel-plaque-bg formula uniformly (incl. colored folders) */
+
+html.cs-override #historyDrawer .chat-item:not(.has-color) .chat-title,
+html.cs-override #historyDrawer .chat-item.is-folder .chat-title,
+html.cs-override #historyDrawer .chat-item.has-color:not(.is-folder).is-dark-color .chat-title {
+  color: var(--cs-history-title, rgba(240, 241, 246, 0.95));
+}
+
+html.cs-override #historyDrawer .chat-item.selected:not(.is-folder):not(.has-color) .chat-title,
+html.cs-override #historyDrawer .chat-item.has-color.is-dark-color.selected:not(.is-folder) .chat-title,
+html.cs-override #historyDrawer .chat-item.is-folder.selected:not(.is-hidden) .chat-title,
+html.cs-override #historyDrawer .chat-item.is-folder.has-color.selected:not(.is-hidden) .chat-title {
+  color: var(--cs-history-title-sel, #ffffff);
+}
 
 html.cs-override .chat-item.selected:not(.is-hidden):not(.is-drop-into)::after {
   background: linear-gradient(

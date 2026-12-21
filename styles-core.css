@@ -94,11 +94,20 @@
   --panel-modal-surface-bg: color-mix(in srgb, var(--panel-plaque-bg) 96%, transparent);
   --panel-popover-bg: color-mix(in srgb, var(--panel-plaque-bg) 90%, #000000);
   --panel-popover-recessed-bg: color-mix(in srgb, var(--panel-plaque-bg) 72%, #000000);
-  --dock-capsule-bg: color-mix(in srgb, var(--panel-plaque-bg) 92%, transparent);
-  --dock-capsule-armed-bg: color-mix(in srgb, var(--panel-plaque-active-bg) 95%, transparent);
+  --dock-capsule-base: var(--panel-plaque-bg);
+  --dock-capsule-bg: color-mix(in srgb, var(--dock-capsule-base) 92%, transparent);
+  --dock-capsule-armed-bg: color-mix(in srgb, var(--dock-capsule-base) 94%, #ffffff);
+  --dock-rim-gradient: linear-gradient(
+    135deg,
+    rgba(255, 255, 255, 0.24) 0%,
+    rgba(255, 255, 255, 0.10) 22%,
+    rgba(255, 255, 255, 0.03) 48%,
+    rgba(255, 255, 255, 0.09) 74%,
+    rgba(255, 255, 255, 0.22) 100%
+  );
 
-  /* Separate Main Chat Pill & Avatar Tokens (independent of --panel-plaque-bg) */
-  --dock-pill-base: #2d2d2d;
+  /* Separate Main Chat Pill & Avatar Tokens (independent of --panel-plaque-bg; neutral #181818 default) */
+  --dock-pill-base: #181818;
   --dock-pill-bg: color-mix(in srgb, var(--dock-pill-base) 92%, transparent);
   --dock-pill-solid-bg: var(--dock-pill-base);
   --dock-pill-active-bg: color-mix(in srgb, var(--dock-pill-base) 94%, #ffffff);
@@ -2327,6 +2336,7 @@ body.hands-free-active .scroll-bottom-btn {
 
 /* Dynamic Island-style Pill Shell: smoothly retracts into the left Persona circle & expands back out without squashing image/corners */
 .t2-pill-shell {
+  --t2-rim-r: 42px;
   position: absolute;
   left: 0;
   top: 0;
@@ -2335,7 +2345,7 @@ body.hands-free-active .scroll-bottom-btn {
   border-radius: 41px;
   z-index: -1;
   pointer-events: none;
-  overflow: hidden;
+  overflow: visible;
   isolation: isolate;
   box-shadow: 0 6px 20px rgba(0, 0, 0, 0.62);
   opacity: 1;
@@ -2388,23 +2398,16 @@ body.hands-free-active .scroll-bottom-btn {
     var(--t2-bg-img);
 }
 
-/* Native iOS Liquid Glass diagonal specular 1px rim riding the pill shell edge (matches .composer-capsule::before) */
+/* Strictly OUTER 1px specular rim outside pill edge (matches .composer-capsule::before; zero bleed onto dark custom bg) */
 .t2-pill-shell::after {
   content: "";
   position: absolute;
-  inset: 0;
-  border-radius: inherit;
+  inset: -1px;
+  border-radius: var(--t2-rim-r, 42px);
   padding: 1px;
   pointer-events: none;
   z-index: 2;
-  background: linear-gradient(
-    135deg,
-    rgba(255, 255, 255, 0.28) 0%,
-    rgba(255, 255, 255, 0.11) 22%,
-    rgba(255, 255, 255, 0.035) 48%,
-    rgba(255, 255, 255, 0.10) 74%,
-    rgba(255, 255, 255, 0.25) 100%
-  );
+  background: var(--dock-rim-gradient);
   -webkit-mask:
     linear-gradient(#fff 0 0) content-box,
     linear-gradient(#fff 0 0);
@@ -2434,6 +2437,7 @@ html.t2-collapsed .tier2-row.is-swiping,
 
 html.t2-collapsed .t2-pill-shell,
 .tier2-row.is-collapsed .t2-pill-shell {
+  --t2-rim-r: 23px;
   left: 6px;
   top: 6px;
   width: 44px;
@@ -2898,7 +2902,7 @@ html.t2-collapsed .t2-audio.is-active::before,
   z-index: 0;
   width: var(--scrub-buffered);
   border-radius: 0;
-  background-color: color-mix(in srgb, var(--dock-pill-elevated-bg) 42%, transparent);
+  background-color: color-mix(in srgb, var(--dock-pill-elevated-bg) 56%, transparent);
   pointer-events: none;
   transition: width 0.24s ease-out;
 }
@@ -3009,17 +3013,37 @@ html.t2-collapsed .t2-audio.is-active::before,
   transition: background-color 0.14s ease, color 0.14s ease, box-shadow 0.14s ease, transform 0.1s ease;
 }
 
-/* Open pill active state on dark bg: derived strictly from --dock-pill-base */
+/* Open pill active state on dark pill: crisp subtle translucent highlight */
 .t2-mode-pill.is-active {
-  background-color: color-mix(in srgb, var(--dock-pill-elevated-bg) 78%, transparent);
+  background-color: rgba(255, 255, 255, 0.14);
   color: #eef0f4;
   box-shadow: none;
 }
 
 .t2-mode-pill.is-active:active {
-  background-color: var(--dock-pill-chip-active-bg);
+  background-color: rgba(255, 255, 255, 0.24);
   color: #ffffff;
   transform: scale(0.9);
+}
+
+/* Open pill with dark custom background image: symmetrical frosted glass matching light-bg clarity */
+html:not(.t2-collapsed) .tier2-row.has-custom-bg:not(.is-light-bg):not(.is-collapsed) .tier2-btn.t2-mode-pill.is-active {
+  background-color: rgba(255, 255, 255, 0.22);
+  color: #ffffff;
+  box-shadow: none;
+}
+
+html:not(.t2-collapsed) .tier2-row.has-custom-bg:not(.is-light-bg):not(.is-collapsed) .tier2-btn.t2-mode-pill.is-active:active {
+  background-color: rgba(255, 255, 255, 0.32);
+  color: #ffffff;
+}
+
+html:not(.t2-collapsed) .tier2-row.has-custom-bg:not(.is-light-bg):not(.is-collapsed) .t2-scrub-buffered {
+  background-color: rgba(255, 255, 255, 0.16);
+}
+
+html:not(.t2-collapsed) .tier2-row.has-custom-bg:not(.is-light-bg):not(.is-collapsed) .t2-scrub-fill {
+  background-color: rgba(255, 255, 255, 0.18);
 }
 
 /* Collapsed pill active state: derived strictly from --dock-pill-base */
@@ -4316,7 +4340,7 @@ input[type="range"].mono-range::-webkit-slider-thumb {
 
 #audioPanel .audio-accordion.is-sub .audio-accordion-stack,
 #personaPanel .audio-accordion.is-sub .audio-accordion-stack {
-  padding-bottom: 12px;
+  padding-bottom: 40px;
 }
 
 #audioPanel .audio-accordion.is-sub:last-child .audio-accordion-stack,
@@ -5203,23 +5227,16 @@ input[type="range"].mono-range::-webkit-slider-thumb {
   box-shadow: none;
 }
 
-/* Native iOS Liquid Glass diagonal specular 1px rim (lighter tone matching input field) */
+/* Strictly OUTER 1px specular rim outside composer capsule (identical stroke & gradient to .t2-pill-shell::after) */
 .composer-capsule::before {
   content: "";
   position: absolute;
-  inset: 0;
-  border-radius: inherit;
+  inset: -1px;
+  border-radius: 31px;
   padding: 1px;
   pointer-events: none;
   z-index: 3;
-  background: linear-gradient(
-    135deg,
-    rgba(255, 255, 255, 0.28) 0%,
-    rgba(255, 255, 255, 0.11) 22%,
-    rgba(255, 255, 255, 0.035) 48%,
-    rgba(255, 255, 255, 0.10) 74%,
-    rgba(255, 255, 255, 0.25) 100%
-  );
+  background: var(--dock-rim-gradient);
   -webkit-mask:
     linear-gradient(#fff 0 0) content-box,
     linear-gradient(#fff 0 0);
@@ -5228,6 +5245,55 @@ input[type="range"].mono-range::-webkit-slider-thumb {
     linear-gradient(#fff 0 0) content-box,
     linear-gradient(#fff 0 0);
   mask-composite: exclude;
+}
+
+.composer-capsule.is-expanded::before {
+  border-radius: 25px;
+}
+
+body.mic-recording:not(.hands-free-active) .composer-capsule::before,
+body.mic-transcribing:not(.hands-free-active) .composer-capsule::before {
+  border-radius: 29px;
+}
+
+html.cs-no-composer-rim .composer-capsule::before {
+  display: none;
+}
+
+/* Adaptive dark text & icons when user picks a light Chat input background */
+html.cs-composer-light .composer-capsule .chat-textarea {
+  color: #141519;
+  caret-color: #141519;
+}
+
+html.cs-composer-light .composer-capsule .chat-textarea::placeholder {
+  color: rgba(20, 21, 25, 0.48);
+}
+
+html.cs-composer-light .composer-capsule .cap-btn {
+  color: #24262c;
+}
+
+html.cs-composer-light .composer-capsule .cap-btn:active {
+  background-color: rgba(0, 0, 0, 0.09);
+  color: #0a0b0e;
+}
+
+html.cs-composer-light .composer-capsule .cap-btn.send-btn {
+  color: rgba(20, 21, 25, 0.36);
+}
+
+html.cs-composer-light .composer-capsule .cap-btn.send-btn.ready,
+html.cs-composer-light .composer-capsule .cap-btn.send-btn.streaming {
+  color: #141519;
+}
+
+html.cs-composer-light .composer-capsule .clear-input-btn {
+  color: rgba(20, 21, 25, 0.52);
+}
+
+html.cs-composer-light .composer-capsule .clear-input-btn:active {
+  color: #0a0b0e;
 }
 
 .composer-capsule.is-expanded {
@@ -6130,7 +6196,16 @@ mark.chat-search-mark.is-active {
 html.cs-override {
   --panel-bg: var(--cs-menu-bg);
   --panel-plaque-bg: var(--cs-plaque, var(--cs-g4));
-  --dock-pill-base: var(--cs-pill-bg, #2d2d2d);
+  --dock-pill-base: var(--cs-pill-bg, #181818);
+  --dock-capsule-base: var(--cs-composer-bg, var(--panel-plaque-bg));
+}
+
+html.cs-override #chatFeed .msg-body {
+  color: var(--cs-chat-text, var(--text-chat));
+}
+
+html.cs-override #chatFeed .ai-content strong {
+  color: var(--cs-chat-strong, var(--text-header));
 }
 
 html.cs-override,
