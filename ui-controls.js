@@ -2079,36 +2079,36 @@
   function buildT2PillG2Path(w, h) {
     const H = Math.max(10, Number(h) || 94);
     const W = Math.max(H, Number(w) || 358);
-    const r = Math.min(24, W / 2, H / 2);
-    const maxP = Math.min(W / 2, H / 2);
-    const p = Math.min(maxP, 1.6 * r);
-    const sEff = r > 0 ? (p / r - 1) : 0;
-    const theta = (45 * sEff) * Math.PI / 180;
-    const beta = (90 * (1 - sEff)) * Math.PI / 180;
-    const tanHalf = Math.tan(theta / 2);
-    const c = r * tanHalf * Math.cos(theta);
-    const d = r * tanHalf * Math.sin(theta);
-    const arcLen = Math.sin(beta / 2) * r * Math.SQRT2;
-    const b = (p - arcLen - c - d) / 3;
-    const a = 2 * b;
+    const s = H / 2;
+    const pRaw = 1.618235 * s;
+    const sx = Math.min(1, (W / 2) / pRaw);
+    const R = 0.945045 * s;
+    const Rx = R * sx;
+    const p = pRaw * sx;
+    const x1 = 1.298595 * s * sx;
+    const x2 = 1.056759 * s * sx;
+    const xM = 0.838159 * s * sx;
+    const yM = 0.045229 * s;
+    const q1x = 0.672355 * s * sx;
+    const q1y = 0.079534 * s;
+    const q2x = 0.463134 * s * sx;
+    const q2y = 0.151609 * s;
+    const xJ = 0.288562 * s * sx;
+    const yJ = 0.320192 * s;
     const f = (v) => v.toFixed(2);
     return [
       `M ${f(W - p)} 0`,
-      `C ${f(W - p + a)} 0 ${f(W - p + a + b)} 0 ${f(W - p + a + b + c)} ${f(d)}`,
-      `A ${f(r)} ${f(r)} 0 0 1 ${f(W - d)} ${f(p - a - b - c)}`,
-      `C ${f(W)} ${f(p - a - b)} ${f(W)} ${f(p - a)} ${f(W)} ${f(p)}`,
-      `L ${f(W)} ${f(H - p)}`,
-      `C ${f(W)} ${f(H - p + a)} ${f(W)} ${f(H - p + a + b)} ${f(W - d)} ${f(H - p + a + b + c)}`,
-      `A ${f(r)} ${f(r)} 0 0 1 ${f(W - p + a + b + c)} ${f(H - d)}`,
-      `C ${f(W - p + a + b)} ${f(H)} ${f(W - p + a)} ${f(H)} ${f(W - p)} ${f(H)}`,
+      `C ${f(W - x1)} 0 ${f(W - x2)} 0 ${f(W - xM)} ${f(yM)}`,
+      `C ${f(W - q1x)} ${f(q1y)} ${f(W - q2x)} ${f(q2y)} ${f(W - xJ)} ${f(yJ)}`,
+      `A ${f(Rx)} ${f(R)} 0 0 1 ${f(W - xJ)} ${f(H - yJ)}`,
+      `C ${f(W - q2x)} ${f(H - q2y)} ${f(W - q1x)} ${f(H - q1y)} ${f(W - xM)} ${f(H - yM)}`,
+      `C ${f(W - x2)} ${f(H)} ${f(W - x1)} ${f(H)} ${f(W - p)} ${f(H)}`,
       `L ${f(p)} ${f(H)}`,
-      `C ${f(p - a)} ${f(H)} ${f(p - a - b)} ${f(H)} ${f(p - a - b - c)} ${f(H - d)}`,
-      `A ${f(r)} ${f(r)} 0 0 1 ${f(d)} ${f(H - p + a + b + c)}`,
-      `C 0 ${f(H - p + a + b)} 0 ${f(H - p + a)} 0 ${f(H - p)}`,
-      `L 0 ${f(p)}`,
-      `C 0 ${f(p - a)} 0 ${f(p - a - b)} ${f(d)} ${f(p - a - b - c)}`,
-      `A ${f(r)} ${f(r)} 0 0 1 ${f(p - a - b - c)} ${f(d)}`,
-      `C ${f(p - a - b)} 0 ${f(p - a)} 0 ${f(p)} 0`,
+      `C ${f(x1)} ${f(H)} ${f(x2)} ${f(H)} ${f(xM)} ${f(H - yM)}`,
+      `C ${f(q1x)} ${f(H - q1y)} ${f(q2x)} ${f(H - q2y)} ${f(xJ)} ${f(H - yJ)}`,
+      `A ${f(Rx)} ${f(R)} 0 0 1 ${f(xJ)} ${f(yJ)}`,
+      `C ${f(q2x)} ${f(q2y)} ${f(q1x)} ${f(q1y)} ${f(xM)} ${f(yM)}`,
+      `C ${f(x2)} 0 ${f(x1)} 0 ${f(p)} 0`,
       'Z'
     ].join(' ');
   }
@@ -2136,9 +2136,6 @@
       t2PillRimStrokeEl.setAttribute('stroke-width', '0');
       return;
     }
-
-    t2PillRimStrokeEl.setAttribute('stroke', 'url(#t2PillRimGrad)');
-    t2PillRimStrokeEl.setAttribute('stroke-width', (rimW * 2).toFixed(2));
 
     const parsedStops = [];
     const rx = /rgba?\(\s*\d+\s*,\s*\d+\s*,\s*\d+\s*(?:,\s*([0-9.]+))?\s*\)\s+([0-9.]+)%/gi;
@@ -2171,6 +2168,9 @@
         t2PillRimGradEl.appendChild(s);
       }
     }
+
+    t2PillRimStrokeEl.setAttribute('stroke', 'url(#t2PillRimGrad)');
+    t2PillRimStrokeEl.setAttribute('stroke-width', (rimW * 2).toFixed(2));
   }
 
   function syncT2PillG2Contour(force = false) {
@@ -2185,7 +2185,16 @@
       t2PillShellEl.style.setProperty('--t2-g2-clip', `path("${d}")`);
       if (t2PillRimSvgEl) t2PillRimSvgEl.setAttribute('viewBox', `0 0 ${rowW.toFixed(2)} ${H}`);
       if (t2PillRimClipPathEl) t2PillRimClipPathEl.setAttribute('d', d);
-      if (t2PillRimStrokeEl) t2PillRimStrokeEl.setAttribute('d', d);
+      if (t2PillRimStrokeEl) {
+        t2PillRimStrokeEl.setAttribute('d', d);
+        const existingClip = t2PillRimStrokeEl.getAttribute('clip-path');
+        const clipParentId = t2PillRimClipPathEl && t2PillRimClipPathEl.parentElement && t2PillRimClipPathEl.parentElement.id;
+        const clipRef = existingClip || (clipParentId ? `url(#${clipParentId})` : '');
+        if (clipRef) {
+          t2PillRimStrokeEl.removeAttribute('clip-path');
+          t2PillRimStrokeEl.setAttribute('clip-path', clipRef);
+        }
+      }
       t2PillShellEl.classList.add('has-g2-contour');
       syncT2PillRimStyle(rowW, H);
     }
@@ -10954,6 +10963,7 @@
     }
 
     if (tier2Row) {
+      const hadCustomBg = tier2Row.classList.contains('has-custom-bg');
       if (curBg && curBg.dataUrl) {
         const safeBgUrl = `url("${curBg.dataUrl.replace(/"/g, '\\"')}")`;
         if (tier2Row.style.getPropertyValue('--t2-bg-img') !== safeBgUrl) {
@@ -10965,6 +10975,11 @@
         tier2Row.classList.remove('has-custom-bg', 'is-light-bg');
         tier2Row.style.removeProperty('--t2-bg-img');
         applyTier2BgContrast('');
+        if (hadCustomBg || !t2PillG2LastW) {
+          syncT2PillG2Contour(true);
+        } else {
+          syncT2PillRimStyle();
+        }
       }
     }
 
