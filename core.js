@@ -1284,10 +1284,11 @@
   const COLOR_SCHEME_STORAGE_KEY = 'OpenRouterPWA_ColorScheme_v1';
   const COLOR_SCHEME_DEFAULTS = Object.freeze({
     override: false,
-    warmth: -42,
-    tint: 18,
+    warmth: 0,
+    tint: 0,
     chatBg: '#000000',
-    menuBg: '#0C0C10',
+    menuBg: '#000000',
+    pillBg: '#2D2D2D',
     chatGradient: true
   });
 
@@ -1300,14 +1301,41 @@
 
   function normalizeColorScheme(raw) {
     const src = raw && typeof raw === 'object' ? raw : {};
+    const isUntouchedLegacy =
+      !src.override &&
+      !src.pillBg &&
+      Number(src.warmth) === -42 &&
+      Number(src.tint) === 18 &&
+      (!src.chatBg || String(src.chatBg).toUpperCase() === '#000000') &&
+      (!src.menuBg || String(src.menuBg).toUpperCase() === '#0C0C10');
+    if (isUntouchedLegacy) {
+      return Object.assign({}, COLOR_SCHEME_DEFAULTS);
+    }
     return {
       override: Boolean(src.override),
       warmth: clampColorSchemeAxis(src.warmth, COLOR_SCHEME_DEFAULTS.warmth),
       tint: clampColorSchemeAxis(src.tint, COLOR_SCHEME_DEFAULTS.tint),
       chatBg: normalizeHexColor(src.chatBg) || COLOR_SCHEME_DEFAULTS.chatBg,
       menuBg: normalizeHexColor(src.menuBg) || COLOR_SCHEME_DEFAULTS.menuBg,
+      pillBg: normalizeHexColor(src.pillBg) || COLOR_SCHEME_DEFAULTS.pillBg,
       chatGradient: src.chatGradient !== undefined ? Boolean(src.chatGradient) : COLOR_SCHEME_DEFAULTS.chatGradient
     };
+  }
+
+  function isHexColorLight(hex) {
+    const rgb = parseHexToRgbTuple(hex, [45, 45, 45]);
+    const toLin = (c) => {
+      const v = c / 255;
+      return v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4);
+    };
+    const rl = toLin(rgb[0]);
+    const gl = toLin(rgb[1]);
+    const bl = toLin(rgb[2]);
+    const l = Math.cbrt(0.4122214708 * rl + 0.5363325363 * gl + 0.0514459929 * bl);
+    const m = Math.cbrt(0.2119034982 * rl + 0.6806995451 * gl + 0.1073969566 * bl);
+    const s = Math.cbrt(0.0883024619 * rl + 0.2817188376 * gl + 0.6299787005 * bl);
+    const okL = 0.2104542553 * l + 0.7936177850 * m - 0.0040720468 * s;
+    return okL > 0.54;
   }
 
   function parseHexToRgbTuple(hex, fallbackRgb) {
@@ -1361,6 +1389,7 @@
 
   const COLOR_SCHEME_ROOT_VAR_KEYS = [
     '--cs-chat-bg', '--cs-chat-bg-rgb', '--cs-menu-bg', '--cs-menu-bg-rgb',
+    '--cs-plaque', '--cs-pill-bg', '--cs-pill-bg-rgb',
     '--cs-g0', '--cs-g0-rgb', '--cs-g1', '--cs-g1-rgb', '--cs-g2', '--cs-g2-rgb',
     '--cs-g3', '--cs-g3-rgb', '--cs-g4', '--cs-g4-rgb', '--cs-g5', '--cs-g5-rgb',
     '--cs-g6', '--cs-g6-rgb', '--cs-g7', '--cs-g7-rgb', '--cs-g8', '--cs-g8-rgb',
@@ -1376,7 +1405,8 @@
   function buildColorSchemeCssVars(scheme) {
     const s = normalizeColorScheme(scheme);
     const chatRgb = parseHexToRgbTuple(s.chatBg, [0, 0, 0]);
-    const menuRgb = parseHexToRgbTuple(s.menuBg, [12, 12, 16]);
+    const menuRgb = parseHexToRgbTuple(s.menuBg, [0, 0, 0]);
+    const pillRgb = parseHexToRgbTuple(s.pillBg, [45, 45, 45]);
     const stops = [10, 14, 18, 21, 28, 36, 45, 56, 68, 84];
     const gTuples = stops.map((v) => computeTintedGreyTuple(v, s.warmth, s.tint));
     const gHex = gTuples.map((t) => rgbTupleToHex(t[0], t[1], t[2]));
@@ -1402,6 +1432,9 @@
       '--cs-chat-bg-rgb': `${chatRgb[0]}, ${chatRgb[1]}, ${chatRgb[2]}`,
       '--cs-menu-bg': s.menuBg,
       '--cs-menu-bg-rgb': `${menuRgb[0]}, ${menuRgb[1]}, ${menuRgb[2]}`,
+      '--cs-plaque': gHex[6],
+      '--cs-pill-bg': s.pillBg,
+      '--cs-pill-bg-rgb': `${pillRgb[0]}, ${pillRgb[1]}, ${pillRgb[2]}`,
       '--cs-hi-rgb': `${hiTuple[0]}, ${hiTuple[1]}, ${hiTuple[2]}`,
       '--cs-sel-rgb': `${selTuple[0]}, ${selTuple[1]}, ${selTuple[2]}`,
       '--cs-dock-grad': s.chatGradient ? `linear-gradient(to top, ${dockStops.join(', ')})` : s.chatBg,
@@ -1448,7 +1481,7 @@
 
     if (!scheme.override) {
       if (root) {
-        root.classList.remove('cs-override');
+        root.classList.remove('cs-override', 'cs-pill-light');
         for (let i = 0; i < COLOR_SCHEME_ROOT_VAR_KEYS.length; i++) {
           root.style.removeProperty(COLOR_SCHEME_ROOT_VAR_KEYS[i]);
         }
@@ -1465,12 +1498,14 @@
     }
 
     const vars = buildColorSchemeCssVars(scheme);
+    const pillLight = isHexColorLight(scheme.pillBg);
     if (root) {
       const keys = Object.keys(vars);
       for (let i = 0; i < keys.length; i++) {
         root.style.setProperty(keys[i], vars[keys[i]]);
       }
       root.classList.add('cs-override');
+      root.classList.toggle('cs-pill-light', pillLight);
     }
     if (themeMeta) {
       themeMeta.setAttribute('content', scheme.chatBg);
@@ -1481,6 +1516,7 @@
           window.localStorage.setItem(COLOR_SCHEME_STORAGE_KEY, JSON.stringify({
             override: true,
             chatBg: scheme.chatBg,
+            pillLight,
             vars
           }));
         }
@@ -3469,10 +3505,11 @@
 
     colorScheme: {
       override: false,
-      warmth: -42,
-      tint: 18,
+      warmth: 0,
+      tint: 0,
       chatBg: '#000000',
-      menuBg: '#0C0C10',
+      menuBg: '#000000',
+      pillBg: '#2D2D2D',
       chatGradient: true
     },
     colorSchemeAccordionOpen: false,

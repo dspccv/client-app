@@ -897,6 +897,11 @@
   background-color: rgba(255, 255, 255, 0.12);
 }
 
+.chat-item.is-folder::before,
+.chat-item.is-folder.has-color::before {
+  background-color: color-mix(in srgb, var(--panel-plaque-bg) 56%, transparent);
+}
+
 .chat-item.selected:not(.is-hidden) {
   box-shadow:
     0 2px 10px rgba(0, 0, 0, 0.44),
@@ -941,17 +946,17 @@
   color: rgba(190, 194, 208, 0.7);
 }
 
-.chat-item.has-color,
-.chat-item.has-color.active,
-.chat-item.has-color.selected {
+.chat-item.has-color:not(.is-folder),
+.chat-item.has-color:not(.is-folder).active,
+.chat-item.has-color:not(.is-folder).selected {
   background-color: var(--chat-color);
 }
 
-.chat-item.has-color:not(.selected) {
+.chat-item.has-color:not(.is-folder):not(.selected) {
   box-shadow: none;
 }
 
-.chat-item.has-color .chat-title {
+.chat-item.has-color:not(.is-folder) .chat-title {
   color: #181a1f;
 }
 
@@ -959,33 +964,33 @@
   font-weight: 400;
 }
 
-.chat-item.has-color .chat-item-meta,
-.chat-item.has-color.selected .chat-item-meta {
+.chat-item.has-color:not(.is-folder) .chat-item-meta,
+.chat-item.has-color:not(.is-folder).selected .chat-item-meta {
   color: rgba(24, 26, 31, 0.54);
 }
 
-.chat-item.has-color .chat-pin-indicator {
+.chat-item.has-color:not(.is-folder) .chat-pin-indicator {
   color: rgba(24, 26, 31, 0.72);
 }
 
-.chat-item.has-color .chat-active-badge {
+.chat-item.has-color:not(.is-folder) .chat-active-badge {
   background-color: rgba(24, 26, 31, 0.14);
   color: #181a1f;
 }
 
-.chat-item.has-color .ios-checkbox {
+.chat-item.has-color:not(.is-folder) .ios-checkbox {
   background-color: rgba(18, 19, 22, 0.22);
 }
 
-.chat-item.has-color.selected .ios-checkbox {
+.chat-item.has-color:not(.is-folder).selected .ios-checkbox {
   background-color: #181a1f;
 }
 
-.chat-item.has-color.selected .ios-checkbox svg {
+.chat-item.has-color:not(.is-folder).selected .ios-checkbox svg {
   stroke: #e8eaef;
 }
 
-.chat-item.has-color.is-dark-color .chat-title {
+.chat-item.has-color:not(.is-folder).is-dark-color .chat-title {
   color: rgba(240, 241, 246, 0.95);
 }
 
@@ -993,29 +998,29 @@
   color: #ffffff;
 }
 
-.chat-item.has-color.is-dark-color .chat-item-meta,
-.chat-item.has-color.is-dark-color.selected .chat-item-meta {
+.chat-item.has-color:not(.is-folder).is-dark-color .chat-item-meta,
+.chat-item.has-color:not(.is-folder).is-dark-color.selected .chat-item-meta {
   color: rgba(211, 213, 217, 0.52);
 }
 
-.chat-item.has-color.is-dark-color .chat-pin-indicator {
+.chat-item.has-color:not(.is-folder).is-dark-color .chat-pin-indicator {
   color: rgba(211, 213, 217, 0.72);
 }
 
-.chat-item.has-color.is-dark-color .chat-active-badge {
+.chat-item.has-color:not(.is-folder).is-dark-color .chat-active-badge {
   background-color: rgba(255, 255, 255, 0.16);
   color: var(--text-chat);
 }
 
-.chat-item.has-color.is-dark-color .ios-checkbox {
+.chat-item.has-color:not(.is-folder).is-dark-color .ios-checkbox {
   background-color: rgba(226, 230, 238, 0.22);
 }
 
-.chat-item.has-color.is-dark-color.selected .ios-checkbox {
+.chat-item.has-color:not(.is-folder).is-dark-color.selected .ios-checkbox {
   background-color: var(--panel-on-bg);
 }
 
-.chat-item.has-color.is-dark-color.selected .ios-checkbox svg {
+.chat-item.has-color:not(.is-folder).is-dark-color.selected .ios-checkbox svg {
   stroke: var(--panel-on-fg);
 }
 
@@ -4974,7 +4979,14 @@ html.pin-locked .pin-lock-cancel-btn {
 #audioPanel.slide-panel .audio-panel-scroll,
 #personaPanel.slide-panel .audio-panel-scroll {
   background: transparent;
-  padding-top: 18px;
+  padding-top: 31px;
+}
+
+#audioPanel.slide-panel .audio-accordion-stack,
+#personaPanel.slide-panel .audio-accordion-stack,
+#audioPanel.slide-panel .audio-accordion-body,
+#personaPanel.slide-panel .audio-accordion-body {
+  margin-top: 17px;
 }
 
 /* Settings Drawer (#drawer) Brand Header, Quick Start Accordion & OpenRouter Key Field */
@@ -7397,10 +7409,7 @@ html.cs-override .ios-wheel-stage::after {
   );
 }
 
-/* Selection plaques in Chat History & Media Manager */
-html.cs-override .chat-item:not(.has-color)::before {
-  background-color: var(--cs-g5);
-}
+/* Selection plaques in Chat History inherit live --panel-plaque-bg formula uniformly (incl. colored folders) */
 
 html.cs-override .chat-item.selected:not(.is-hidden):not(.is-drop-into)::after {
   background: linear-gradient(

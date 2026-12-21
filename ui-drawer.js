@@ -90,6 +90,10 @@
   const csMenuBgBtn = document.getElementById('csMenuBgBtn');
   const csMenuBgSwatch = document.getElementById('csMenuBgSwatch');
   const csMenuBgLabel = document.getElementById('csMenuBgLabel');
+  const csPillBgRow = document.getElementById('csPillBgRow');
+  const csPillBgBtn = document.getElementById('csPillBgBtn');
+  const csPillBgSwatch = document.getElementById('csPillBgSwatch');
+  const csPillBgLabel = document.getElementById('csPillBgLabel');
   const csChatGradientToggle = document.getElementById('csChatGradientToggle');
   const csChatGradientVal = document.getElementById('csChatGradientVal');
   const csResetBtn = document.getElementById('csResetBtn');
@@ -2071,8 +2075,12 @@
     '#101014', '#141312', '#0B1114', '#120D14'
   ]);
   const CS_MENU_BG_QUICK_SWATCHES = Object.freeze([
-    '#0C0C10', '#000000', '#0B0B0B', '#111113',
+    '#000000', '#0C0C10', '#0B0B0B', '#111113',
     '#141312', '#0D1116', '#101412', '#151016'
+  ]);
+  const CS_PILL_BG_QUICK_SWATCHES = Object.freeze([
+    '#2D2D2D', '#1E1E24', '#2C2A28', '#222D33',
+    '#28302A', '#322633', '#D6D8DE', '#EAE4D8'
   ]);
 
   function formatColorSchemeSignedAxis(v) {
@@ -2201,6 +2209,18 @@
       else csMenuBgBtn.removeAttribute('aria-disabled');
     }
 
+    if (csPillBgSwatch) {
+      csPillBgSwatch.style.backgroundColor = scheme.pillBg;
+    }
+    if (csPillBgLabel) {
+      csPillBgLabel.textContent = scheme.pillBg;
+    }
+    if (csPillBgBtn) {
+      csPillBgBtn.disabled = !interactive;
+      if (!interactive) csPillBgBtn.setAttribute('aria-disabled', 'true');
+      else csPillBgBtn.removeAttribute('aria-disabled');
+    }
+
     if (csChatGradientToggle) {
       const gradOn = scheme.chatGradient !== false;
       csChatGradientToggle.setAttribute('aria-checked', String(gradOn));
@@ -2228,19 +2248,29 @@
     if (!APP.modal || typeof APP.modal.openSpectrumColorPicker !== 'function') return;
 
     const isChat = kind === 'chat';
-    const defHex = isChat ? COLOR_SCHEME_DEFAULTS.chatBg : COLOR_SCHEME_DEFAULTS.menuBg;
-    const curHex = isChat ? scheme.chatBg : scheme.menuBg;
+    const isPill = kind === 'pill';
+    const defHex = isChat
+      ? COLOR_SCHEME_DEFAULTS.chatBg
+      : (isPill ? COLOR_SCHEME_DEFAULTS.pillBg : COLOR_SCHEME_DEFAULTS.menuBg);
+    const curHex = isChat ? scheme.chatBg : (isPill ? scheme.pillBg : scheme.menuBg);
+    const title = isChat
+      ? 'Main chat background'
+      : (isPill ? 'Pill & avatar color' : 'Menu background');
+    const quickSwatches = isChat
+      ? CS_CHAT_BG_QUICK_SWATCHES
+      : (isPill ? CS_PILL_BG_QUICK_SWATCHES : CS_MENU_BG_QUICK_SWATCHES);
     const picked = await APP.modal.openSpectrumColorPicker({
-      title: isChat ? 'Main chat background' : 'Menu background',
+      title,
       value: curHex,
       defaultValue: defHex,
       previewMode: 'swatch',
-      quickSwatches: isChat ? CS_CHAT_BG_QUICK_SWATCHES : CS_MENU_BG_QUICK_SWATCHES
+      quickSwatches
     });
     if (picked === null) return;
     const norm = normalizeHexColor(picked) || defHex;
     const next = normalizeColorScheme(state.colorScheme);
     if (isChat) next.chatBg = norm;
+    else if (isPill) next.pillBg = norm;
     else next.menuBg = norm;
     applyColorScheme(next);
     syncColorSchemeUI();
@@ -2751,6 +2781,24 @@
       e.preventDefault();
       e.stopPropagation();
       openColorSchemeBgPicker('menu');
+    });
+  }
+
+  if (csPillBgRow) {
+    csPillBgRow.addEventListener('click', (e) => {
+      if (e.target && e.target.closest && e.target.closest('#csPillBgBtn')) return;
+      if (csPillBgBtn && csPillBgBtn.disabled) return;
+      e.preventDefault();
+      e.stopPropagation();
+      openColorSchemeBgPicker('pill');
+    });
+  }
+  if (csPillBgBtn) {
+    csPillBgBtn.addEventListener('click', (e) => {
+      if (csPillBgBtn.disabled) return;
+      e.preventDefault();
+      e.stopPropagation();
+      openColorSchemeBgPicker('pill');
     });
   }
 

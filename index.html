@@ -64,6 +64,7 @@
               csRoot.style.setProperty(csKeys[ci], csData.vars[csKeys[ci]]);
             }
             csRoot.classList.add('cs-override');
+            if (csData.pillLight) csRoot.classList.add('cs-pill-light');
             if (csData.chatBg) {
               var tcMeta = document.querySelector('meta[name="theme-color"]');
               if (tcMeta) tcMeta.setAttribute('content', csData.chatBg);
@@ -1891,11 +1892,11 @@
                                     <div class="audio-slider-block" id="csWarmthBlock">
                                       <div class="section-label" title="Double-tap to reset">
                                         <span>Warmth:</span>
-                                        <strong class="section-label-val" id="csWarmthVal">-42</strong>
+                                        <strong class="section-label-val" id="csWarmthVal">0</strong>
                                       </div>
                                       <div class="audio-slider-card">
                                         <span class="slider-bound slider-bound-min">Cool</span>
-                                        <input type="range" class="mono-range" id="csWarmthSlider" min="-100" max="100" step="1" value="-42" aria-label="Grey warmth" disabled>
+                                        <input type="range" class="mono-range" id="csWarmthSlider" min="-100" max="100" step="1" value="0" aria-label="Grey warmth" disabled>
                                         <span class="slider-bound slider-bound-max">Warm</span>
                                       </div>
                                     </div>
@@ -1903,11 +1904,11 @@
                                     <div class="audio-slider-block" id="csTintBlock">
                                       <div class="section-label" title="Double-tap to reset">
                                         <span>Tint:</span>
-                                        <strong class="section-label-val" id="csTintVal">+18</strong>
+                                        <strong class="section-label-val" id="csTintVal">0</strong>
                                       </div>
                                       <div class="audio-slider-card">
                                         <span class="slider-bound slider-bound-min">Green</span>
-                                        <input type="range" class="mono-range" id="csTintSlider" min="-100" max="100" step="1" value="18" aria-label="Grey tint" disabled>
+                                        <input type="range" class="mono-range" id="csTintSlider" min="-100" max="100" step="1" value="0" aria-label="Grey tint" disabled>
                                         <span class="slider-bound slider-bound-max">Magenta</span>
                                       </div>
                                     </div>
@@ -1931,7 +1932,18 @@
                                     <button class="audio-select-btn tagpack-direction-btn persona-ring-color-btn" id="csMenuBgBtn" type="button" aria-label="Menu background color" disabled>
                                       <span class="persona-ring-color-val">
                                         <span class="persona-ring-color-dot cs-bg-swatch-dot" id="csMenuBgSwatch" aria-hidden="true"></span>
-                                        <span class="persona-ring-color-hex" id="csMenuBgLabel">#0C0C10</span>
+                                        <span class="persona-ring-color-hex" id="csMenuBgLabel">#000000</span>
+                                      </span>
+                                      <svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><polyline points="9 6 15 12 9 18"></polyline></svg>
+                                    </button>
+                                  </div>
+
+                                  <div class="audio-field-row tagpack-direction-row" id="csPillBgRow">
+                                    <span class="audio-field-label">Pill &amp; avatar color</span>
+                                    <button class="audio-select-btn tagpack-direction-btn persona-ring-color-btn" id="csPillBgBtn" type="button" aria-label="Pill and avatar color" disabled>
+                                      <span class="persona-ring-color-val">
+                                        <span class="persona-ring-color-dot cs-bg-swatch-dot" id="csPillBgSwatch" style="background-color:#2D2D2D;" aria-hidden="true"></span>
+                                        <span class="persona-ring-color-hex" id="csPillBgLabel">#2D2D2D</span>
                                       </span>
                                       <svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><polyline points="9 6 15 12 9 18"></polyline></svg>
                                     </button>
