@@ -2137,9 +2137,6 @@
       return;
     }
 
-    t2PillRimStrokeEl.setAttribute('stroke', 'url(#t2PillRimGrad)');
-    t2PillRimStrokeEl.setAttribute('stroke-width', (rimW * 2).toFixed(2));
-
     const parsedStops = [];
     const rx = /rgba?\(\s*\d+\s*,\s*\d+\s*,\s*\d+\s*(?:,\s*([0-9.]+))?\s*\)\s+([0-9.]+)%/gi;
     let m;
@@ -2171,6 +2168,9 @@
         t2PillRimGradEl.appendChild(s);
       }
     }
+
+    t2PillRimStrokeEl.setAttribute('stroke', 'url(#t2PillRimGrad)');
+    t2PillRimStrokeEl.setAttribute('stroke-width', (rimW * 2).toFixed(2));
   }
 
   function syncT2PillG2Contour(force = false) {
@@ -2185,7 +2185,16 @@
       t2PillShellEl.style.setProperty('--t2-g2-clip', `path("${d}")`);
       if (t2PillRimSvgEl) t2PillRimSvgEl.setAttribute('viewBox', `0 0 ${rowW.toFixed(2)} ${H}`);
       if (t2PillRimClipPathEl) t2PillRimClipPathEl.setAttribute('d', d);
-      if (t2PillRimStrokeEl) t2PillRimStrokeEl.setAttribute('d', d);
+      if (t2PillRimStrokeEl) {
+        t2PillRimStrokeEl.setAttribute('d', d);
+        const existingClip = t2PillRimStrokeEl.getAttribute('clip-path');
+        const clipParentId = t2PillRimClipPathEl && t2PillRimClipPathEl.parentElement && t2PillRimClipPathEl.parentElement.id;
+        const clipRef = existingClip || (clipParentId ? `url(#${clipParentId})` : '');
+        if (clipRef) {
+          t2PillRimStrokeEl.removeAttribute('clip-path');
+          t2PillRimStrokeEl.setAttribute('clip-path', clipRef);
+        }
+      }
       t2PillShellEl.classList.add('has-g2-contour');
       syncT2PillRimStyle(rowW, H);
     }
@@ -10954,6 +10963,7 @@
     }
 
     if (tier2Row) {
+      const hadCustomBg = tier2Row.classList.contains('has-custom-bg');
       if (curBg && curBg.dataUrl) {
         const safeBgUrl = `url("${curBg.dataUrl.replace(/"/g, '\\"')}")`;
         if (tier2Row.style.getPropertyValue('--t2-bg-img') !== safeBgUrl) {
@@ -10965,6 +10975,11 @@
         tier2Row.classList.remove('has-custom-bg', 'is-light-bg');
         tier2Row.style.removeProperty('--t2-bg-img');
         applyTier2BgContrast('');
+        if (hadCustomBg || !t2PillG2LastW) {
+          syncT2PillG2Contour(true);
+        } else {
+          syncT2PillRimStyle();
+        }
       }
     }
 

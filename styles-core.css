@@ -2527,7 +2527,7 @@ html.t2-collapsed .t2-pill-clip,
   -webkit-clip-path: inset(0 round 9999px);
 }
 
-/* Synced G2-continuous SVG Liquid Glass rim (replaces ::after when open pill uses G2 contour) */
+/* Synced G3-continuous SVG Liquid Glass rim (replaces ::after when open pill uses G3 contour) */
 .t2-pill-rim-svg {
   position: absolute;
   inset: 0;
@@ -2542,6 +2542,15 @@ html.t2-collapsed .t2-pill-clip,
 }
 
 html:not(.t2-collapsed) .tier2-row:not(.is-collapsed):not(.is-t2-morphing) .t2-pill-shell.has-g2-contour .t2-pill-clip {
+  border-radius: 0;
+  clip-path: var(--t2-g2-clip);
+  -webkit-clip-path: var(--t2-g2-clip);
+}
+
+/* Disable WebKit backdrop-filter on open G3 pill so solid/translucent plaque without image never escapes clip-path */
+html:not(.t2-collapsed) .tier2-row:not(.is-collapsed):not(.is-t2-morphing) .t2-pill-shell.has-g2-contour .t2-pill-bg {
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
   clip-path: var(--t2-g2-clip);
   -webkit-clip-path: var(--t2-g2-clip);
 }
@@ -2552,6 +2561,8 @@ html:not(.t2-collapsed) .tier2-row:not(.is-collapsed):not(.is-t2-morphing) .t2-p
 
 html:not(.t2-collapsed) .tier2-row:not(.is-collapsed):not(.is-t2-morphing):not(.has-custom-bg) .t2-pill-shell.has-g2-contour .t2-pill-rim-svg {
   opacity: 1;
+  clip-path: var(--t2-g2-clip);
+  -webkit-clip-path: var(--t2-g2-clip);
 }
 
 /* Multi-layered voice-reactive wave along the bottom of the open pill (from avatar right edge to pill end) */
