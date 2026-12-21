@@ -2079,36 +2079,31 @@
   function buildT2PillG2Path(w, h) {
     const H = Math.max(10, Number(h) || 94);
     const W = Math.max(H, Number(w) || 358);
-    const s = H / 2;
-    const pRaw = 1.468284 * s;
-    const sx = Math.min(1, (W / 2) / pRaw);
-    const R = 0.964334 * s;
-    const Rx = R * sx;
-    const p = pRaw * sx;
-    const x1 = 1.343117 * s * sx;
-    const x2 = 1.242101 * s * sx;
-    const xM = 1.146936 * s * sx;
-    const yM = 0.003802 * s;
-    const q1x = 0.898367 * s * sx;
-    const q1y = 0.013731 * s;
-    const q2x = 0.637390 * s * sx;
-    const q2y = 0.051694 * s;
-    const xJ = 0.411215 * s * sx;
-    const yJ = 0.210064 * s;
+    const halfH = H / 2;
+    const R = halfH * (46 / 47);
+    const theta = 26 * Math.PI / 180;
+    const sinT = Math.sin(theta);
+    const cosT = Math.cos(theta);
+    const tanT = Math.tan(theta);
+    const xJ = R * (1 - sinT);
+    const yJ = halfH - R * cosT;
+    const c = yJ / sinT;
+    const xP2 = xJ + yJ / tanT;
+    const b = (1.5 * c * c) / (R * sinT);
+    const p = Math.min(W / 2, xP2 + 2 * b);
+    const xP2c = Math.min(xP2, p);
+    const a = Math.max(0, p - xP2c - b);
+    const xP1 = Math.max(xP2c, p - a);
     const f = (v) => v.toFixed(2);
     return [
       `M ${f(W - p)} 0`,
-      `C ${f(W - x1)} 0 ${f(W - x2)} 0 ${f(W - xM)} ${f(yM)}`,
-      `C ${f(W - q1x)} ${f(q1y)} ${f(W - q2x)} ${f(q2y)} ${f(W - xJ)} ${f(yJ)}`,
-      `A ${f(Rx)} ${f(R)} 0 0 1 ${f(W - xJ)} ${f(H - yJ)}`,
-      `C ${f(W - q2x)} ${f(H - q2y)} ${f(W - q1x)} ${f(H - q1y)} ${f(W - xM)} ${f(H - yM)}`,
-      `C ${f(W - x2)} ${f(H)} ${f(W - x1)} ${f(H)} ${f(W - p)} ${f(H)}`,
+      `C ${f(W - xP1)} 0 ${f(W - xP2c)} 0 ${f(W - xJ)} ${f(yJ)}`,
+      `A ${f(R)} ${f(R)} 0 0 1 ${f(W - xJ)} ${f(H - yJ)}`,
+      `C ${f(W - xP2c)} ${f(H)} ${f(W - xP1)} ${f(H)} ${f(W - p)} ${f(H)}`,
       `L ${f(p)} ${f(H)}`,
-      `C ${f(x1)} ${f(H)} ${f(x2)} ${f(H)} ${f(xM)} ${f(H - yM)}`,
-      `C ${f(q1x)} ${f(H - q1y)} ${f(q2x)} ${f(H - q2y)} ${f(xJ)} ${f(H - yJ)}`,
-      `A ${f(Rx)} ${f(R)} 0 0 1 ${f(xJ)} ${f(yJ)}`,
-      `C ${f(q2x)} ${f(q2y)} ${f(q1x)} ${f(q1y)} ${f(xM)} ${f(yM)}`,
-      `C ${f(x2)} 0 ${f(x1)} 0 ${f(p)} 0`,
+      `C ${f(xP1)} ${f(H)} ${f(xP2c)} ${f(H)} ${f(xJ)} ${f(H - yJ)}`,
+      `A ${f(R)} ${f(R)} 0 0 1 ${f(xJ)} ${f(yJ)}`,
+      `C ${f(xP2c)} 0 ${f(xP1)} 0 ${f(p)} 0`,
       'Z'
     ].join(' ');
   }

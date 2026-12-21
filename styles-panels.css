@@ -7747,6 +7747,10 @@ html.cs-override #historyDrawer .chat-item.is-folder.has-color.selected:not(.is-
   color: var(--cs-history-title-sel, #ffffff);
 }
 
+html.cs-override .chat-folder-icon svg {
+  filter: var(--cs-folder-icon-filter, none);
+}
+
 html.cs-override .chat-item.selected:not(.is-hidden):not(.is-drop-into)::after {
   background: linear-gradient(
     135deg,

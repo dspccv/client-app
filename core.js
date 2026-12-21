@@ -1299,7 +1299,8 @@
     chatGradient: true,
     chatTextBright: 0,
     historyTitleBright: 0,
-    headerIconBright: 0
+    headerIconBright: 0,
+    folderIconBright: 0
   });
 
   function clampColorSchemeAxis(raw, fallback = 0) {
@@ -1380,7 +1381,8 @@
       chatGradient: src.chatGradient !== undefined ? Boolean(src.chatGradient) : COLOR_SCHEME_DEFAULTS.chatGradient,
       chatTextBright: clampColorSchemeAxis(src.chatTextBright, COLOR_SCHEME_DEFAULTS.chatTextBright),
       historyTitleBright: clampColorSchemeAxis(src.historyTitleBright, COLOR_SCHEME_DEFAULTS.historyTitleBright),
-      headerIconBright: clampColorSchemeAxis(src.headerIconBright, COLOR_SCHEME_DEFAULTS.headerIconBright)
+      headerIconBright: clampColorSchemeAxis(src.headerIconBright, COLOR_SCHEME_DEFAULTS.headerIconBright),
+      folderIconBright: clampColorSchemeAxis(src.folderIconBright, COLOR_SCHEME_DEFAULTS.folderIconBright)
     };
   }
 
@@ -1398,6 +1400,15 @@
     const t = -v / 100;
     const f = 1 - (1 - minFactor) * t;
     return rgbTupleToHex(baseRgb[0] * f, baseRgb[1] * f, baseRgb[2] * f);
+  }
+
+  function buildFolderIconBrightnessFilter(axis) {
+    const v = clampColorSchemeAxis(axis, 0);
+    if (v === 0) return 'none';
+    const mult = v > 0
+      ? 1 + (v / 100) * 0.60
+      : 1 + (v / 100) * 0.65;
+    return `brightness(${Math.max(0.35, Math.min(1.60, mult)).toFixed(3)})`;
   }
 
   function isHexColorLight(hex) {
@@ -1539,7 +1550,7 @@
     '--cs-composer-bg', '--cs-composer-bg-rgb',
     '--cs-rim-width', '--cs-rim-gradient', '--cs-rim-gradient-pill', '--cs-rim-gradient-circle',
     '--cs-chat-text', '--cs-chat-strong', '--cs-note-text', '--cs-note-card-text', '--cs-note-strong', '--cs-note-code',
-    '--cs-history-title', '--cs-history-title-sel', '--cs-header-icon',
+    '--cs-history-title', '--cs-history-title-sel', '--cs-header-icon', '--cs-folder-icon-filter',
     '--cs-g0', '--cs-g0-rgb', '--cs-g1', '--cs-g1-rgb', '--cs-g2', '--cs-g2-rgb',
     '--cs-g3', '--cs-g3-rgb', '--cs-g4', '--cs-g4-rgb', '--cs-g5', '--cs-g5-rgb',
     '--cs-g6', '--cs-g6-rgb', '--cs-g7', '--cs-g7-rgb', '--cs-g8', '--cs-g8-rgb',
@@ -1602,6 +1613,7 @@
       '--cs-history-title': adjustColorBrightnessHex([228, 229, 234], s.historyTitleBright, 0.40),
       '--cs-history-title-sel': adjustColorBrightnessHex([255, 255, 255], s.historyTitleBright, 0.46),
       '--cs-header-icon': adjustColorBrightnessHex([209, 209, 209], s.headerIconBright, 0.35),
+      '--cs-folder-icon-filter': buildFolderIconBrightnessFilter(s.folderIconBright),
       '--cs-hi-rgb': `${hiTuple[0]}, ${hiTuple[1]}, ${hiTuple[2]}`,
       '--cs-sel-rgb': `${selTuple[0]}, ${selTuple[1]}, ${selTuple[2]}`,
       '--cs-dock-grad': s.chatGradient ? `linear-gradient(to top, ${dockStops.join(', ')})` : s.chatBg,
@@ -1773,7 +1785,7 @@
     const knownKeys = [
       'warmth', 'tint', 'chatBg', 'menuBg', 'panelBg', 'pillBg', 'composerBg',
       'composerRim', 'rimWidth', 'rimGamma', 'rimBrightness',
-      'chatGradient', 'chatTextBright', 'historyTitleBright', 'headerIconBright'
+      'chatGradient', 'chatTextBright', 'historyTitleBright', 'headerIconBright', 'folderIconBright'
     ];
     let candidate = null;
     let name = '';
@@ -3787,7 +3799,8 @@
       chatGradient: true,
       chatTextBright: 0,
       historyTitleBright: 0,
-      headerIconBright: 0
+      headerIconBright: 0,
+      folderIconBright: 0
     },
     colorSchemePresets: [],
     activeColorSchemePreset: 'default',

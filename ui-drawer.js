@@ -135,6 +135,9 @@
   const csHeaderIconBrightBlock = document.getElementById('csHeaderIconBrightBlock');
   const csHeaderIconBrightSlider = document.getElementById('csHeaderIconBrightSlider');
   const csHeaderIconBrightVal = document.getElementById('csHeaderIconBrightVal');
+  const csFolderIconBrightBlock = document.getElementById('csFolderIconBrightBlock');
+  const csFolderIconBrightSlider = document.getElementById('csFolderIconBrightSlider');
+  const csFolderIconBrightVal = document.getElementById('csFolderIconBrightVal');
   const csResetBtn = document.getElementById('csResetBtn');
 
   let keyReloadTimer = null;
@@ -2421,6 +2424,18 @@
       csHeaderIconBrightVal.textContent = formatColorSchemeSignedAxis(scheme.headerIconBright);
     }
 
+    if (csFolderIconBrightSlider) {
+      if (Number(csFolderIconBrightSlider.value) !== scheme.folderIconBright) {
+        csFolderIconBrightSlider.value = String(scheme.folderIconBright);
+      }
+      csFolderIconBrightSlider.disabled = !interactive;
+      if (!interactive) csFolderIconBrightSlider.setAttribute('aria-disabled', 'true');
+      else csFolderIconBrightSlider.removeAttribute('aria-disabled');
+    }
+    if (csFolderIconBrightVal) {
+      csFolderIconBrightVal.textContent = formatColorSchemeSignedAxis(scheme.folderIconBright);
+    }
+
     if (csResetBtn) {
       csResetBtn.disabled = !interactive;
       if (!interactive) csResetBtn.setAttribute('aria-disabled', 'true');
@@ -3398,6 +3413,7 @@
   bindColorSchemeAxisSlider(csChatTextBrightSlider, csChatTextBrightBlock, 'chatTextBright');
   bindColorSchemeAxisSlider(csHistoryTitleBrightSlider, csHistoryTitleBrightBlock, 'historyTitleBright');
   bindColorSchemeAxisSlider(csHeaderIconBrightSlider, csHeaderIconBrightBlock, 'headerIconBright');
+  bindColorSchemeAxisSlider(csFolderIconBrightSlider, csFolderIconBrightBlock, 'folderIconBright');
 
   if (csPresetBtn) {
     let csHoldTimer = null;
