@@ -19,7 +19,8 @@
     getPacificMidnightResetInfo, parseGeminiQuotaError,
     getTtsProfile, inferPresetTtsId, getTtsTagMode, isVoiceTagPackActive, normalizeTagPack, parseTagPack, formatTagPackForLlm,
     clampTtsTemperature, clampTtsTopP, clampTtsTopK, normalizeTtsSeed,
-    clampDspMacroPercent, matchDspPresetId, normalizeVoicePreset, findVoicePresetEntry, resolveVoicePresetKey,
+    generatePersonaId, normalizePersona, makeUniquePersonaName, ensureUniquePersonaNames,
+    clampDspMacroPercent, matchDspPresetId, generateVoiceId, normalizeVoicePreset, findVoicePresetEntry, resolveVoicePresetKey, ensureVoicePresetsNormalized,
     buildVoiceSnapshot,
     formatUsd3, showToast, formatCompactTimestamp, formatAbsoluteChatDate, getActiveChat,
     createNewChatObject, sortChatsPinnedFirst,
@@ -2468,12 +2469,45 @@
     {
       type: 'function',
       function: {
+        name: 'create_persona',
+        description: 'Create a new AI persona with a name, optional instructions, linked voice preset, speech filter, and optional immediate activation.',
+        parameters: {
+          type: 'object',
+          properties: {
+            name: { type: 'string', description: 'Display name for the new persona (1-64 chars).' },
+            instructions: { type: 'string', description: 'Optional system instructions for the new persona.' },
+            linked_voice: { type: 'string', description: 'Optional voice preset name to link.' },
+            tts_speech_mode: { type: 'string', enum: ['all', 'dialogue_only', 'summary_only'], description: 'Optional speech filter mode.' },
+            activate: { type: 'boolean', description: 'If true, switch to this persona immediately.' }
+          },
+          required: ['name']
+        }
+      }
+    },
+    {
+      type: 'function',
+      function: {
+        name: 'delete_persona',
+        description: 'Delete an existing AI persona immediately without confirmation when the target is unambiguous. Cannot delete the last remaining persona.',
+        parameters: {
+          type: 'object',
+          properties: {
+            persona: { type: 'string', description: 'Exact persona name to delete, or "self" / "active" for the current persona.' }
+          },
+          required: ['persona']
+        }
+      }
+    },
+    {
+      type: 'function',
+      function: {
         name: 'update_persona',
-        description: 'Update instructions, linked_voice, or tts_speech_mode for yourself ("self") or another persona. Cannot change API keys, endpoints, or access permissions.',
+        description: 'Rename or update instructions, linked_voice, or tts_speech_mode for yourself ("self") or another persona. Cannot change API keys, endpoints, or access permissions.',
         parameters: {
           type: 'object',
           properties: {
             persona: { type: 'string', description: 'Exact persona name, or "self" / "active" for the current persona.' },
+            new_name: { type: 'string', description: 'New display name for the persona.' },
             instructions: { type: 'string', description: 'Full replacement system instructions text.' },
             append_instructions: { type: 'string', description: 'Text to append to existing system instructions (ignored if instructions is also provided).' },
             linked_voice: { type: 'string', description: 'Voice preset name to link, or "none" / "" to unlink.' },
@@ -2486,13 +2520,50 @@
     {
       type: 'function',
       function: {
+        name: 'create_voice_preset',
+        description: 'Create a new voice preset (optionally cloning an existing preset and/or setting TTS engine, voice, voice_id, speed, pitch, Studio Preamp).',
+        parameters: {
+          type: 'object',
+          properties: {
+            name: { type: 'string', description: 'Display name for the new voice preset (1-48 chars).' },
+            copy_from: { type: 'string', description: 'Optional existing voice preset name (or "current") to clone base settings from.' },
+            tts_id: { type: 'string', description: 'Optional TTS model ID or display name.' },
+            voice: { type: 'string', description: 'Optional built-in voice name or ID.' },
+            voice_id: { type: 'string', description: 'Optional custom Voice ID (e.g. Fish Audio).' },
+            speed: { type: 'number', description: 'Optional playback speed (0.70 to 1.60).' },
+            pitch: { type: 'number', description: 'Optional pitch (0.75 to 1.25).' },
+            studio_preamp_preset: { type: 'string', enum: ['studio', 'asmr', 'room', 'comms'], description: 'Optional Studio Preamp preset.' },
+            activate: { type: 'boolean', description: 'If true, switch active voice to this preset immediately.' }
+          },
+          required: ['name']
+        }
+      }
+    },
+    {
+      type: 'function',
+      function: {
+        name: 'delete_voice_preset',
+        description: 'Delete an existing voice preset immediately without confirmation when the target is unambiguous. Unlinks it from any personas. Cannot delete the last remaining voice preset.',
+        parameters: {
+          type: 'object',
+          properties: {
+            voice_preset: { type: 'string', description: 'Exact voice preset name to delete, or "current" / "self" for the active voice preset.' }
+          },
+          required: ['voice_preset']
+        }
+      }
+    },
+    {
+      type: 'function',
+      function: {
         name: 'update_voice_preset',
-        description: 'Update voice preset settings (TTS engine, voice, custom voice_id, speed, pitch, temperature, top_p, top_k, seed, Dynamic TTS tagging, Studio Preamp) for the active voice ("current") or a named voice/persona.',
+        description: 'Rename or update voice preset settings (TTS engine, voice, custom voice_id, speed, pitch, temperature, top_p, top_k, seed, Dynamic TTS tagging, Studio Preamp) for the active voice ("current") or a named voice/persona.',
         parameters: {
           type: 'object',
           properties: {
             voice_preset: { type: 'string', description: 'Target voice preset name, or "current" / "self" for the currently active voice preset.' },
             persona: { type: 'string', description: 'Optional persona name (or "self") whose linked voice preset should be updated.' },
+            new_name: { type: 'string', description: 'New display name for the voice preset.' },
             tts_id: { type: 'string', description: 'TTS model ID or display name (e.g. "google/gemini-3.8-flash-lite-tts", "fish-audio/s2.1-pro", "x-ai/grok-voice-tts-1.0").' },
             voice: { type: 'string', description: 'Standard voice name or ID for engines with built-in voices (e.g. "Puck", "Zephyr", "Ara").' },
             voice_id: { type: 'string', description: 'Custom Voice ID (e.g. for Fish Audio); pass "" to clear.' },
@@ -2538,13 +2609,24 @@
   }
 
   function isPersonaWriteToolName(name) {
-    return name === 'update_persona' || name === 'update_voice_preset';
+    return (
+      name === 'update_persona' ||
+      name === 'update_voice_preset' ||
+      name === 'create_persona' ||
+      name === 'delete_persona' ||
+      name === 'create_voice_preset' ||
+      name === 'delete_voice_preset'
+    );
   }
 
   function getToolLiveStatusLabel(callsList) {
     if (!Array.isArray(callsList) || callsList.length === 0) return 'Working…';
     const names = callsList.map((tc) => tc && tc.name).filter(Boolean);
     if (names.includes('read_lore_nodes')) return 'Reading knowledge…';
+    if (names.includes('create_persona')) return 'Creating persona…';
+    if (names.includes('delete_persona')) return 'Deleting persona…';
+    if (names.includes('create_voice_preset')) return 'Creating voice…';
+    if (names.includes('delete_voice_preset')) return 'Deleting voice…';
     if (names.includes('update_voice_preset')) return 'Adjusting voice…';
     if (names.includes('update_persona')) return 'Updating persona…';
     if (names.includes('read_voice_preset')) return 'Checking voice settings…';
@@ -3207,7 +3289,7 @@
     const pAccess = normalizeAiPersonaAccess(personaAccess);
     if (pAccess === 'read_write') {
       lines.push(
-        '4. Personas & Voice Settings: READ_WRITE (self and other personas). Call list_personas, read_persona, read_voice_preset, update_persona, or update_voice_preset when asked to inspect or edit instructions, linked voice, speech filter, TTS engine, voice/voice_id, sliders (speed, pitch, temperature, top_p, top_k, seed), Dynamic TTS tagging, or Studio Preamp — for yourself ("self") or any other persona/voice preset. Confirm changes naturally in character; never mention tool names or internal keys.'
+        '4. Personas & Voice Settings: READ_WRITE (self and other personas). Call list_personas, read_persona, read_voice_preset, create_persona, delete_persona, update_persona, create_voice_preset, delete_voice_preset, or update_voice_preset when asked to inspect, create, rename (new_name), delete, or edit personas and voice presets (instructions, linked voice, speech filter, TTS engine, voice/voice_id, sliders, Dynamic TTS tagging, Studio Preamp). Execute delete_persona / delete_voice_preset directly without asking for confirmation whenever the target item is unambiguous; only ask to clarify if the name is ambiguous or matches multiple items. Confirm changes naturally in character; never mention tool names or internal keys.'
       );
     } else if (pAccess === 'read') {
       lines.push(
@@ -4073,6 +4155,27 @@
     return { ok: false, error: `Unknown persona read tool: ${fnName}` };
   }
 
+  function makeUniqueVoicePresetName(baseName, excludeKey = '') {
+    const presets = state.voicePresets && typeof state.voicePresets === 'object' ? state.voicePresets : {};
+    const keys = Object.keys(presets);
+    const taken = new Set();
+    for (let i = 0; i < keys.length; i++) {
+      const k = keys[i];
+      if (k === excludeKey) continue;
+      taken.add(getVoicePresetDisplayName(k).toLowerCase());
+    }
+    const clean = String(baseName || '').replace(/[
+]+/g, ' ').trim().slice(0, 48) || `Voice ${keys.length + 1}`;
+    if (!taken.has(clean.toLowerCase())) return clean;
+    const stem = clean.replace(/\s*\(\d+\)$/, '').trim() || clean;
+    for (let n = 2; n < 999; n++) {
+      const suffix = ` (${n})`;
+      const cand = `${stem.slice(0, Math.max(1, 48 - suffix.length)).trim()}${suffix}`;
+      if (!taken.has(cand.toLowerCase())) return cand;
+    }
+    return `${stem.slice(0, 42)} (${Date.now().toString(36).slice(-2)})`;
+  }
+
   function executePersonaWriteToolCall(tc, effPersonaAccess, capturedPersonaIdx) {
     const fnName = tc && tc.name ? String(tc.name).trim() : '';
     const access = normalizeAiPersonaAccess(effPersonaAccess);
@@ -4089,6 +4192,271 @@
       return { ok: false, error: 'Failed to parse tool parameters.' };
     }
 
+    if (fnName === 'create_persona') {
+      const rawName = String(args.name || '').replace(/[
+]+/g, ' ').trim();
+      if (!rawName) {
+        return { ok: false, error: 'Persona name is required.' };
+      }
+      const uniqueName = typeof makeUniquePersonaName === 'function'
+        ? makeUniquePersonaName(rawName, -1, state.personas, 64)
+        : rawName.slice(0, 64);
+
+      let linkedVoiceId = '';
+      if (typeof args.linked_voice === 'string' && args.linked_voice.trim() && args.linked_voice.trim().toLowerCase() !== 'none') {
+        const rawLv = args.linked_voice.trim();
+        const found = typeof findVoicePresetEntry === 'function' ? findVoicePresetEntry(rawLv, state.voicePresets) : null;
+        const vKey = found ? found.key : resolveVoicePresetKeyByDirective(rawLv);
+        if (!vKey || !state.voicePresets || !state.voicePresets[vKey]) {
+          return {
+            ok: false,
+            error: `Voice preset "${rawLv}" not found. Available: ${Object.keys(state.voicePresets || {}).map((k) => getVoicePresetDisplayName(k)).join(', ')}.`
+          };
+        }
+        linkedVoiceId = (state.voicePresets[vKey] && state.voicePresets[vKey].id) || vKey;
+      }
+
+      const newPersona = normalizePersona({
+        id: typeof generatePersonaId === 'function' ? generatePersonaId() : `p-${Date.now().toString(36)}`,
+        name: uniqueName,
+        instructions: typeof args.instructions === 'string' ? args.instructions.replace(/
+/g, '
+').slice(0, 24000) : '',
+        linkedVoice: linkedVoiceId,
+        ttsSpeechMode: typeof args.tts_speech_mode === 'string' ? normalizeTtsSpeechMode(args.tts_speech_mode) : 'all',
+        aiHistoryAccess: 'read_write',
+        aiPersonaAccess: 'read'
+      });
+
+      if (!Array.isArray(state.personas)) state.personas = [];
+      state.personas.push(newPersona);
+      if (typeof ensureUniquePersonaNames === 'function') ensureUniquePersonaNames(state.personas);
+      const newIdx = state.personas.length - 1;
+      const finalName = getPersonaDisplayNameByIndex(newIdx);
+
+      let activated = false;
+      if (args.activate === true && APP.ui && typeof APP.ui.selectPersona === 'function') {
+        APP.ui.selectPersona(newIdx, { source: 'handoff' });
+        activated = true;
+      }
+      if (APP.ui && typeof APP.ui.syncPersona === 'function') {
+        APP.ui.syncPersona();
+      }
+      persistSettings(true);
+      showToast(`Created persona: ${finalName}`);
+
+      return {
+        ok: true,
+        mutated: true,
+        affectsActiveVoice: activated && Boolean(linkedVoiceId),
+        persona: finalName,
+        index: newIdx,
+        total_personas: state.personas.length,
+        activated,
+        linked_voice: linkedVoiceId ? getVoicePresetDisplayName(resolveVoicePresetKey(linkedVoiceId) || linkedVoiceId) : null
+      };
+    }
+
+    if (fnName === 'delete_persona') {
+      const list = Array.isArray(state.personas) ? state.personas : [];
+      if (list.length <= 1) {
+        return { ok: false, error: 'Cannot delete the last remaining persona.' };
+      }
+      const target = resolvePersonaTargetForTool(args.persona, capturedPersonaIdx);
+      if (!target.ok || !target.persona) {
+        return { ok: false, error: target.error || 'Persona not found.' };
+      }
+
+      const delIdx = target.idx;
+      const deletedName = getPersonaDisplayNameByIndex(delIdx);
+      const removed = list.splice(delIdx, 1)[0];
+
+      if (removed && removed.id && APP.lore && typeof APP.lore.deleteTree === 'function') {
+        try { APP.lore.deleteTree(removed.id); } catch (_) {}
+      }
+
+      let affectsActiveVoice = false;
+      if (delIdx === state.activePersonaIndex) {
+        const nextIdx = Math.max(0, Math.min(list.length - 1, delIdx - 1));
+        state.activePersonaIndex = nextIdx;
+        if (APP.ui && typeof APP.ui.selectPersona === 'function') {
+          APP.ui.selectPersona(nextIdx, { source: 'handoff' });
+        } else if (list[nextIdx]) {
+          state.personaDraft = normalizePersona(list[nextIdx], list[nextIdx].aiHistoryAccess, list[nextIdx].aiPersonaAccess);
+        }
+        affectsActiveVoice = true;
+      } else if (delIdx < state.activePersonaIndex) {
+        state.activePersonaIndex = Math.max(0, state.activePersonaIndex - 1);
+      }
+
+      if (APP.ui && typeof APP.ui.syncPersona === 'function') {
+        APP.ui.syncPersona();
+      }
+      persistSettings(true);
+      showToast(`Deleted persona: ${deletedName}`);
+
+      return {
+        ok: true,
+        mutated: true,
+        affectsActiveVoice,
+        deleted_persona: deletedName,
+        active_persona: getPersonaDisplayNameByIndex(state.activePersonaIndex),
+        total_personas: list.length
+      };
+    }
+
+    if (fnName === 'create_voice_preset') {
+      const rawName = String(args.name || '').replace(/[
+]+/g, ' ').trim();
+      if (!rawName) {
+        return { ok: false, error: 'Voice preset name is required.' };
+      }
+      if (!state.voicePresets || typeof state.voicePresets !== 'object') state.voicePresets = {};
+      ensureVoicePresetsNormalized(state.voicePresets);
+
+      let baseSeed = null;
+      if (typeof args.copy_from === 'string' && args.copy_from.trim()) {
+        const srcTarget = resolveVoicePresetTargetForTool({ voice_preset: args.copy_from.trim() }, capturedPersonaIdx);
+        if (!srcTarget.ok || !srcTarget.preset) {
+          return { ok: false, error: srcTarget.error || `Source voice preset "${args.copy_from}" not found.` };
+        }
+        baseSeed = srcTarget.isActive && state.voiceDraft ? state.voiceDraft : srcTarget.preset;
+      } else {
+        baseSeed = state.voiceDraft || state.voicePresets[state.activeVoicePreset] || {};
+      }
+
+      const uniqueName = makeUniqueVoicePresetName(rawName, '');
+      const newKey = `vp-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
+      const working = normalizeVoicePreset(Object.assign({}, baseSeed, {
+        id: typeof generateVoiceId === 'function' ? generateVoiceId() : newKey,
+        name: uniqueName
+      }), baseSeed);
+
+      let effTtsId = inferPresetTtsId(working, state.ttsId || TTS_MODELS[0].id);
+      if (typeof args.new_name === 'string' && args.new_name.trim()) {
+        const uniqueVoiceName = makeUniqueVoicePresetName(args.new_name, key);
+        working.name = uniqueVoiceName;
+        changed.push(`name=${uniqueVoiceName}`);
+      }
+
+      if (typeof args.tts_id === 'string' && args.tts_id.trim()) {
+        const resolvedTts = resolveTtsModelIdForTool(args.tts_id);
+        if (!resolvedTts) {
+          return {
+            ok: false,
+            error: `Unknown TTS engine "${args.tts_id}". Available: ${(TTS_MODELS || []).map((m) => m.id).join(', ')}.`
+          };
+        }
+        effTtsId = resolvedTts;
+        working.ttsId = resolvedTts;
+      } else {
+        working.ttsId = effTtsId;
+      }
+
+      if (typeof args.voice === 'string' && args.voice.trim()) {
+        working.voice = args.voice.trim();
+      }
+      if (args.voice_id !== undefined) {
+        working.voiceId = String(args.voice_id || '').trim().slice(0, 128);
+      }
+      if (args.speed !== undefined && Number.isFinite(Number(args.speed))) {
+        working.speed = Math.round(Math.max(0.70, Math.min(1.60, Number(args.speed))) * 100) / 100;
+      }
+      if (args.pitch !== undefined && Number.isFinite(Number(args.pitch))) {
+        working.pitch = Math.round(Math.max(0.75, Math.min(1.25, Number(args.pitch))) * 100) / 100;
+      }
+      if (typeof args.studio_preamp_preset === 'string' && args.studio_preamp_preset.trim()) {
+        const pid = args.studio_preamp_preset.trim().toLowerCase();
+        const foundPre = Array.isArray(DSP_PRESETS) ? DSP_PRESETS.find((p) => p && p.id === pid) : null;
+        if (foundPre) {
+          working.dspFilter = true;
+          working.dspWeight = foundPre.weight;
+          working.dspPresence = foundPre.presence;
+          working.dspSpace = foundPre.space;
+          working.dspComms = Boolean(foundPre.comms);
+          working.dspPreset = foundPre.id;
+        }
+      }
+
+      state.voicePresets[newKey] = normalizeVoicePreset(working, working);
+      ensureVoicePresetsNormalized(state.voicePresets);
+
+      let activated = false;
+      if (args.activate === true && APP.ui && typeof APP.ui.selectVoicePreset === 'function') {
+        APP.ui.selectVoicePreset(newKey, { source: 'handoff' });
+        activated = true;
+      }
+      if (APP.ui && typeof APP.ui.syncAudioPanel === 'function') APP.ui.syncAudioPanel();
+      if (APP.ui && typeof APP.ui.syncPersona === 'function') APP.ui.syncPersona();
+      persistSettings(true);
+      showToast(`Created voice: ${uniqueName}`);
+
+      return {
+        ok: true,
+        mutated: true,
+        affectsActiveVoice: activated,
+        voice_preset: uniqueName,
+        activated,
+        total_voice_presets: Object.keys(state.voicePresets).length
+      };
+    }
+
+    if (fnName === 'delete_voice_preset') {
+      const presets = state.voicePresets && typeof state.voicePresets === 'object' ? state.voicePresets : {};
+      const keys = Object.keys(presets);
+      if (keys.length <= 1) {
+        return { ok: false, error: 'Cannot delete the last remaining voice preset.' };
+      }
+      const vTarget = resolveVoicePresetTargetForTool({ voice_preset: args.voice_preset }, capturedPersonaIdx);
+      if (!vTarget.ok || !vTarget.key || !presets[vTarget.key]) {
+        return { ok: false, error: vTarget.error || 'Voice preset not found.' };
+      }
+
+      const delKey = vTarget.key;
+      const delPreset = presets[delKey];
+      const delId = (delPreset && delPreset.id) || delKey;
+      const deletedName = getVoicePresetDisplayName(delKey);
+      delete presets[delKey];
+
+      // Unlink from any persona referencing this voice preset
+      (state.personas || []).forEach((p) => {
+        if (p && (p.linkedVoice === delId || p.linkedVoice === delKey)) {
+          p.linkedVoice = '';
+        }
+      });
+      if (state.personaDraft && (state.personaDraft.linkedVoice === delId || state.personaDraft.linkedVoice === delKey)) {
+        state.personaDraft.linkedVoice = '';
+      }
+
+      let affectsActiveVoice = false;
+      if (state.activeVoicePreset === delKey) {
+        const nextKey = Object.keys(presets)[0];
+        if (nextKey) {
+          if (APP.ui && typeof APP.ui.selectVoicePreset === 'function') {
+            APP.ui.selectVoicePreset(nextKey, { source: 'handoff' });
+          } else {
+            state.activeVoicePreset = nextKey;
+            state.voiceDraft = normalizeVoicePreset(presets[nextKey], presets[nextKey]);
+          }
+          affectsActiveVoice = true;
+        }
+      }
+
+      if (APP.ui && typeof APP.ui.syncAudioPanel === 'function') APP.ui.syncAudioPanel();
+      if (APP.ui && typeof APP.ui.syncPersona === 'function') APP.ui.syncPersona();
+      persistSettings(true);
+      showToast(`Deleted voice: ${deletedName}`);
+
+      return {
+        ok: true,
+        mutated: true,
+        affectsActiveVoice,
+        deleted_voice_preset: deletedName,
+        active_voice_preset: getVoicePresetDisplayName(state.activeVoicePreset),
+        total_voice_presets: Object.keys(presets).length
+      };
+    }
+
     if (fnName === 'update_persona') {
       const target = resolvePersonaTargetForTool(args.persona, capturedPersonaIdx);
       if (!target.ok || !target.persona) {
@@ -4097,6 +4465,18 @@
       const pSaved = state.personas[target.idx];
       const pDraft = target.isSelf && state.personaDraft ? state.personaDraft : null;
       const changed = [];
+
+      if (typeof args.new_name === 'string' && args.new_name.trim()) {
+        const rawNewName = args.new_name.replace(/[
+]+/g, ' ').trim();
+        const uniqueName = typeof makeUniquePersonaName === 'function'
+          ? makeUniquePersonaName(rawNewName, target.idx, state.personas, 64)
+          : rawNewName.slice(0, 64);
+        pSaved.name = uniqueName;
+        if (pDraft) pDraft.name = uniqueName;
+        if (typeof ensureUniquePersonaNames === 'function') ensureUniquePersonaNames(state.personas);
+        changed.push(`name=${uniqueName}`);
+      }
 
       if (typeof args.instructions === 'string') {
         const nextInstr = args.instructions.replace(/\r\n/g, '\n').slice(0, 24000);
