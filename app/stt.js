@@ -28,6 +28,7 @@
   const recDeckTimer = document.getElementById('recDeckTimer');
 
   let sttSessionToken = 0;
+  let micStartToken = 0;
   let sttAbortController = null;
   let sttRetryTimer = null;
 
@@ -1421,6 +1422,7 @@
     const isHandsFree = Boolean(state.handsFree);
 
     const showNormalMicUi = isLocked && !isHandsFree;
+    document.body.classList.remove('mic-starting');
     document.body.classList.toggle('mic-recording', isRecording && !isHandsFree);
     document.body.classList.toggle('mic-transcribing', isTranscribing && !isHandsFree);
 
@@ -1681,7 +1683,24 @@
     const silent = Boolean(opts && opts.silent);
 
     if (state.micStarting) {
-      state.micCancelPending = true;
+      micStartToken += 1;
+      state.micStarting = false;
+      state.micCancelPending = false;
+      document.body.classList.remove('mic-starting');
+      recMicWasOpenForChime = false;
+      clearPendingRecCloseChime();
+      releaseMicStreamAndRestoreAudio(true);
+      applyAppMicLock('idle');
+      if (APP.tts) {
+        if (typeof APP.tts.clearBgPrime === 'function') APP.tts.clearBgPrime();
+        if (typeof APP.tts.releaseIdleAudio === 'function') APP.tts.releaseIdleAudio();
+      }
+      bus.emit('stt:canceled', { silent });
+      if (APP.ui) {
+        APP.ui.updateComposerLayout();
+        APP.ui.syncSendButton();
+        APP.ui.updateScrollBottomBtn();
+      }
       return;
     }
 
@@ -1733,7 +1752,25 @@
     recMicWasOpenForChime = false;
     clearPendingRecCloseChime();
     if (state.micStarting) {
-      state.micCancelPending = true;
+      micStartToken += 1;
+      state.micStarting = false;
+      state.micCancelPending = false;
+      document.body.classList.remove('mic-starting');
+      bus.emit('stt:stopping', { autoSend: false, background: true });
+      releaseMicStreamAndRestoreAudio(false);
+      if (APP.tts && typeof APP.tts.clearBgPrime === 'function') {
+        APP.tts.clearBgPrime();
+      }
+      if (!state.ttsPlayingMsgId || state.ttsPaused) {
+        setAudioSessionType('ambient');
+      }
+      applyAppMicLock('idle');
+      if (APP.ui) {
+        APP.ui.updateComposerLayout();
+        APP.ui.syncSendButton();
+        APP.ui.updateScrollBottomBtn();
+      }
+      return;
     }
     if (state.micState === 'recording') {
       sttSessionToken += 1;
@@ -2526,8 +2563,11 @@
       return false;
     }
 
+    const myStartToken = ++micStartToken;
+    const startedInHandsFree = Boolean(state.handsFree);
     state.micStarting = true;
     state.micCancelPending = false;
+    document.body.classList.toggle('mic-starting', !startedInHandsFree);
     micBtn.disabled = true;
 
     bus.emit('mic:starting');
@@ -2565,7 +2605,11 @@
         }
       }
     } catch (err) {
+      if (myStartToken !== micStartToken) {
+        return false;
+      }
       state.micStarting = false;
+      document.body.classList.remove('mic-starting');
       micBtn.disabled = Boolean(state.handsFree);
       releaseMicStreamAndRestoreAudio(true);
       if (!silentOnFailure) {
@@ -2579,16 +2623,25 @@
       return false;
     }
 
-    // Immediately register every acquired MediaStream so it can never be orphaned
-    activeMicStreams.add(stream);
-
-    if (state.micCancelPending || document.visibilityState === 'hidden') {
-      state.micStarting = false;
-      state.micCancelPending = false;
-      micBtn.disabled = Boolean(state.handsFree);
-      releaseMicStreamAndRestoreAudio(true);
+    if (
+      myStartToken !== micStartToken ||
+      state.micCancelPending ||
+      document.visibilityState === 'hidden' ||
+      Boolean(state.handsFree) !== startedInHandsFree
+    ) {
+      hardStopSingleStream(stream);
+      if (myStartToken === micStartToken) {
+        state.micStarting = false;
+        state.micCancelPending = false;
+        document.body.classList.remove('mic-starting');
+        micBtn.disabled = Boolean(state.handsFree);
+        releaseMicStreamAndRestoreAudio(true);
+      }
       return false;
     }
+
+    // Immediately register every acquired MediaStream so it can never be orphaned
+    activeMicStreams.add(stream);
 
     const mimeType = pickSupportedRecorderMimeType();
     let recorder;
@@ -2598,10 +2651,15 @@
       try {
         recorder = new MediaRecorder(stream);
       } catch (err2) {
-        state.micStarting = false;
-        micBtn.disabled = Boolean(state.handsFree);
-        releaseMicStreamAndRestoreAudio(true);
-        if (!silentOnFailure) showToast('Failed to initialize recording');
+        activeMicStreams.delete(stream);
+        hardStopSingleStream(stream);
+        if (myStartToken === micStartToken) {
+          state.micStarting = false;
+          document.body.classList.remove('mic-starting');
+          micBtn.disabled = Boolean(state.handsFree);
+          releaseMicStreamAndRestoreAudio(true);
+          if (!silentOnFailure) showToast('Failed to initialize recording');
+        }
         return false;
       }
     }
@@ -2627,6 +2685,7 @@
     });
 
     state.micStarting = false;
+    document.body.classList.remove('mic-starting');
     state.recSeconds = 0;
     state.recStartedAt = Date.now();
     setRecTimersFromSeconds(0);

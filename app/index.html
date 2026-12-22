@@ -70,6 +70,7 @@
             if (csData.collapsedBtnLight) csRoot.classList.add('cs-collapsed-btn-light');
             if (csData.collapsedModeLight) csRoot.classList.add('cs-collapsed-mode-light');
             if (csData.bubbleLight) csRoot.classList.add('cs-bubble-light');
+            if (csData.chatLight) csRoot.classList.add('cs-chat-light');
             if (csData.chatBg) {
               var tcMeta = document.querySelector('meta[name="theme-color"]');
               if (tcMeta) tcMeta.setAttribute('content', csData.chatBg);
@@ -2269,6 +2270,30 @@
                                       <div class="audio-slider-card">
                                         <span class="slider-bound slider-bound-min">Dim</span>
                                         <input type="range" class="mono-range" id="csFolderIconBrightSlider" min="-100" max="100" step="1" value="0" aria-label="Folder icons brightness" disabled>
+                                        <span class="slider-bound slider-bound-max">Bright</span>
+                                      </div>
+                                    </div>
+
+                                    <div class="audio-slider-block" id="csBrandLogoBrightBlock">
+                                      <div class="section-label" title="Double-tap to reset">
+                                        <span>Menu logo:</span>
+                                        <strong class="section-label-val" id="csBrandLogoBrightVal">0</strong>
+                                      </div>
+                                      <div class="audio-slider-card">
+                                        <span class="slider-bound slider-bound-min">Dim</span>
+                                        <input type="range" class="mono-range" id="csBrandLogoBrightSlider" min="-100" max="100" step="1" value="0" aria-label="Menu logo brightness" disabled>
+                                        <span class="slider-bound slider-bound-max">Bright</span>
+                                      </div>
+                                    </div>
+
+                                    <div class="audio-slider-block" id="csAccordionBrightBlock">
+                                      <div class="section-label" title="Double-tap to reset">
+                                        <span>Menu accordions:</span>
+                                        <strong class="section-label-val" id="csAccordionBrightVal">0</strong>
+                                      </div>
+                                      <div class="audio-slider-card">
+                                        <span class="slider-bound slider-bound-min">Dim</span>
+                                        <input type="range" class="mono-range" id="csAccordionBrightSlider" min="-100" max="100" step="1" value="0" aria-label="Menu accordions brightness" disabled>
                                         <span class="slider-bound slider-bound-max">Bright</span>
                                       </div>
                                     </div>

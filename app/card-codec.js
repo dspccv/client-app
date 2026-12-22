@@ -551,8 +551,12 @@
     const vd = cleanString(rawTagPack.voiceDirection).trim();
     if (vd !== defVd) out.voiceDirection = vd;
 
-    if (rawTagPack.fishOverrideEnabled) out.fishOverrideEnabled = true;
     const fo = cleanString(rawTagPack.fishOverride).trim();
+    if (rawTagPack.fishOverrideEnabled) {
+      out.fishOverrideEnabled = true;
+    } else if (fo === '') {
+      out.fishOverrideEnabled = false;
+    }
     if (fo !== defFo) out.fishOverride = fo;
 
     return Object.keys(out).length > 0 ? out : undefined;
@@ -672,7 +676,12 @@
     if (locked) personaExport.lockedModel = locked;
 
     if (p.aiHistoryAccess && p.aiHistoryAccess !== 'read_write') personaExport.aiHistoryAccess = cleanString(p.aiHistoryAccess);
+    if (p.aiPersonaAccess && p.aiPersonaAccess !== 'read') personaExport.aiPersonaAccess = cleanString(p.aiPersonaAccess);
     if (p.ttsSpeechMode && p.ttsSpeechMode !== 'all') personaExport.ttsSpeechMode = cleanString(p.ttsSpeechMode);
+    const normRingHex = (core && typeof core.normalizeHexColor === 'function')
+      ? core.normalizeHexColor(p.hfRingColor)
+      : cleanString(p.hfRingColor).trim();
+    if (normRingHex) personaExport.hfRingColor = normRingHex;
     if (p.loreToolEnabled) personaExport.loreToolEnabled = true;
     if (p.loreShadowPrefetch) personaExport.loreShadowPrefetch = true;
     if (cleanString(p.userNameOverride).trim()) personaExport.userNameOverride = cleanString(p.userNameOverride).trim();
@@ -1598,7 +1607,12 @@
     tctx.imageSmoothingEnabled = true;
     tctx.imageSmoothingQuality = 'high';
     tctx.drawImage(sourceCanvas, x, y, w, h, 0, 0, tmp.width, tmp.height);
-    return canvasToBlob(tmp, mime || 'image/png', quality);
+    try {
+      return await canvasToBlob(tmp, mime || 'image/png', quality);
+    } finally {
+      tmp.width = 0;
+      tmp.height = 0;
+    }
   }
 
   function sanitizeSlotRect(rect, maxW, maxH) {
@@ -1655,7 +1669,7 @@
         Math.max(16, Math.round(ar[2] * sx)), Math.max(16, Math.round(ar[3] * sy)),
         'image/png'
       );
-    } else {
+    } else if (!isV3) {
       avatarBlob = coverBlob;
     }
 
@@ -1869,41 +1883,48 @@
       if (!bbckPayload) return null;
     }
 
-    if (bbckPayload) {
-      const visuals = canvas
-        ? await extractVisualBlobs(canvas, bbckPayload.visuals || {}, false)
-        : { coverBlob: null, avatarBlob: null, pillBlob: null };
+    try {
+      if (bbckPayload) {
+        const visuals = canvas
+          ? await extractVisualBlobs(canvas, bbckPayload.visuals || {}, false)
+          : { coverBlob: null, avatarBlob: null, pillBlob: null };
 
-      const hasSample = Boolean(
-        bbckPayload.voice &&
-        ((Array.isArray(bbckPayload.voice.sampleRefs) && bbckPayload.voice.sampleRefs.length > 0) ||
-          (bbckPayload.voice.sampleRef && bbckPayload.voice.sampleRef.sha256))
-      );
+        const hasSample = Boolean(
+          bbckPayload.voice &&
+          ((Array.isArray(bbckPayload.voice.sampleRefs) && bbckPayload.voice.sampleRefs.length > 0) ||
+            (bbckPayload.voice.sampleRef && bbckPayload.voice.sampleRef.sha256))
+        );
+
+        return {
+          source: 'bbck',
+          payload: bbckPayload,
+          visuals,
+          stats: {
+            correctedBytes: 0,
+            loreTruncated: false,
+            hasSampleRef: hasSample
+          }
+        };
+      }
+
+      if (!canvas) return null;
+      const opt = await decodeOpticalFromCanvas(canvas);
+      if (!opt) return null;
+
+      const visuals = await extractVisualBlobs(canvas, opt.payload.visuals || {}, opt.isV3Dock);
 
       return {
-        source: 'bbck',
-        payload: bbckPayload,
+        source: 'optical',
+        payload: opt.payload,
         visuals,
-        stats: {
-          correctedBytes: 0,
-          loreTruncated: false,
-          hasSampleRef: hasSample
-        }
+        stats: opt.stats
       };
+    } finally {
+      if (canvas) {
+        canvas.width = 0;
+        canvas.height = 0;
+      }
     }
-
-    if (!canvas) return null;
-    const opt = await decodeOpticalFromCanvas(canvas);
-    if (!opt) return null;
-
-    const visuals = await extractVisualBlobs(canvas, opt.payload.visuals || {}, opt.isV3Dock);
-
-    return {
-      source: 'optical',
-      payload: opt.payload,
-      visuals,
-      stats: opt.stats
-    };
   }
 
   /* ============================ LLM & TTS MATCHERS ============================ */

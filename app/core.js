@@ -1323,7 +1323,9 @@
     chatTextBright: 0,
     historyTitleBright: 0,
     headerIconBright: 0,
-    folderIconBright: 0
+    folderIconBright: 0,
+    brandLogoBright: 0,
+    accordionBright: 0
   });
 
   function clampColorSchemeAxis(raw, fallback = 0) {
@@ -1408,7 +1410,9 @@
       chatTextBright: clampColorSchemeAxis(src.chatTextBright, COLOR_SCHEME_DEFAULTS.chatTextBright),
       historyTitleBright: clampColorSchemeAxis(src.historyTitleBright, COLOR_SCHEME_DEFAULTS.historyTitleBright),
       headerIconBright: clampColorSchemeAxis(src.headerIconBright, COLOR_SCHEME_DEFAULTS.headerIconBright),
-      folderIconBright: clampColorSchemeAxis(src.folderIconBright, COLOR_SCHEME_DEFAULTS.folderIconBright)
+      folderIconBright: clampColorSchemeAxis(src.folderIconBright, COLOR_SCHEME_DEFAULTS.folderIconBright),
+      brandLogoBright: clampColorSchemeAxis(src.brandLogoBright, COLOR_SCHEME_DEFAULTS.brandLogoBright),
+      accordionBright: clampColorSchemeAxis(src.accordionBright, COLOR_SCHEME_DEFAULTS.accordionBright)
     };
   }
 
@@ -1577,6 +1581,7 @@
     '--cs-rim-width', '--cs-rim-gradient', '--cs-rim-gradient-pill', '--cs-rim-gradient-circle',
     '--cs-chat-text', '--cs-chat-strong', '--cs-note-text', '--cs-note-card-text', '--cs-note-strong', '--cs-note-code',
     '--cs-history-title', '--cs-history-title-sel', '--cs-header-icon', '--cs-folder-icon-filter',
+    '--cs-brand-logo', '--cs-accordion-bright',
     '--cs-g0', '--cs-g0-rgb', '--cs-g1', '--cs-g1-rgb', '--cs-g2', '--cs-g2-rgb',
     '--cs-g3', '--cs-g3-rgb', '--cs-g4', '--cs-g4-rgb', '--cs-g5', '--cs-g5-rgb',
     '--cs-g6', '--cs-g6-rgb', '--cs-g7', '--cs-g7-rgb', '--cs-g8', '--cs-g8-rgb',
@@ -1642,6 +1647,8 @@
       '--cs-history-title-sel': adjustColorBrightnessHex([255, 255, 255], s.historyTitleBright, 0.46),
       '--cs-header-icon': adjustColorBrightnessHex([209, 209, 209], s.headerIconBright, 0.35),
       '--cs-folder-icon-filter': buildFolderIconBrightnessFilter(s.folderIconBright),
+      '--cs-brand-logo': adjustColorBrightnessHex([209, 209, 209], s.brandLogoBright, 0.12),
+      '--cs-accordion-bright': adjustColorBrightnessHex([236, 236, 239], s.accordionBright, 0.12),
       '--cs-hi-rgb': `${hiTuple[0]}, ${hiTuple[1]}, ${hiTuple[2]}`,
       '--cs-sel-rgb': `${selTuple[0]}, ${selTuple[1]}, ${selTuple[2]}`,
       '--cs-dock-grad': s.chatGradient ? `linear-gradient(to top, ${dockStops.join(', ')})` : s.chatBg,
@@ -1695,7 +1702,8 @@
           'cs-no-composer-rim',
           'cs-collapsed-btn-light',
           'cs-collapsed-mode-light',
-          'cs-bubble-light'
+          'cs-bubble-light',
+          'cs-chat-light'
         );
         for (let i = 0; i < COLOR_SCHEME_ROOT_VAR_KEYS.length; i++) {
           root.style.removeProperty(COLOR_SCHEME_ROOT_VAR_KEYS[i]);
@@ -1724,6 +1732,7 @@
       plaqueRgb[2] * 0.90 + 255 * 0.10
     ));
     const bubbleLight = isHexColorLight(scheme.chatBubbleBg);
+    const chatLight = isHexColorLight(scheme.chatBg);
     if (root) {
       const keys = Object.keys(vars);
       for (let i = 0; i < keys.length; i++) {
@@ -1736,6 +1745,7 @@
       root.classList.toggle('cs-collapsed-btn-light', collapsedBtnLight);
       root.classList.toggle('cs-collapsed-mode-light', collapsedModeLight);
       root.classList.toggle('cs-bubble-light', bubbleLight);
+      root.classList.toggle('cs-chat-light', chatLight);
     }
     if (themeMeta) {
       themeMeta.setAttribute('content', scheme.chatBg);
@@ -1752,6 +1762,7 @@
             collapsedBtnLight,
             collapsedModeLight,
             bubbleLight,
+            chatLight,
             vars
           }));
         }
@@ -1813,7 +1824,8 @@
     const knownKeys = [
       'warmth', 'tint', 'chatBg', 'menuBg', 'panelBg', 'pillBg', 'collapsedBtnBg', 'composerBg', 'chatBubbleBg',
       'composerRim', 'rimWidth', 'rimGamma', 'rimBrightness',
-      'chatGradient', 'chatGradientColor', 'chatTextBright', 'historyTitleBright', 'headerIconBright', 'folderIconBright'
+      'chatGradient', 'chatGradientColor', 'chatTextBright', 'historyTitleBright', 'headerIconBright', 'folderIconBright',
+      'brandLogoBright', 'accordionBright'
     ];
     let candidate = null;
     let name = '';
@@ -4017,7 +4029,9 @@
       chatTextBright: 0,
       historyTitleBright: 0,
       headerIconBright: 0,
-      folderIconBright: 0
+      folderIconBright: 0,
+      brandLogoBright: 0,
+      accordionBright: 0
     },
     colorSchemePresets: [],
     activeColorSchemePreset: 'default',

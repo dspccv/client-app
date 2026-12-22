@@ -1028,7 +1028,7 @@
   }
 
   function setBottomPanel(nextPanel) {
-    if (state.micState !== 'idle' && nextPanel !== null) return;
+    if ((state.micState !== 'idle' || state.micStarting) && nextPanel !== null) return;
 
     if (ui.isVoicePresetContextMenuOpen && ui.isVoicePresetContextMenuOpen()) {
       ui.closeVoicePresetContextMenu();
@@ -1093,7 +1093,7 @@
   }
 
   function toggleBottomPanel(panelName) {
-    if (state.micState !== 'idle') return;
+    if (state.micState !== 'idle' || state.micStarting) return;
     const wasOpen = state.activeBottomPanel === panelName;
     setBottomPanel(wasOpen ? null : panelName);
   }
@@ -1399,6 +1399,7 @@
     if (APP.feed && typeof APP.feed.isLightboxOpen === 'function' && APP.feed.isLightboxOpen()) return true;
     if (APP.inspector && typeof APP.inspector.isOpen === 'function' && APP.inspector.isOpen()) return true;
     if (isConfirmOpen() || (ui.isVoicePresetContextMenuOpen && ui.isVoicePresetContextMenuOpen())) return true;
+    if ((ui.isCardExportModalOpen && ui.isCardExportModalOpen()) || (ui.isCardImportReportOpen && ui.isCardImportReportOpen())) return true;
     return false;
   }
 
@@ -1461,7 +1462,7 @@
     };
 
     tier2Row.addEventListener('pointerdown', (e) => {
-      if (state.micState !== 'idle') return;
+      if (state.micState !== 'idle' || state.micStarting) return;
       if (e.pointerType === 'mouse' && e.button !== 0) return;
       if (e.target && e.target.closest && e.target.closest('#ttsScrubBar')) return;
       t2SwipePointerId = e.pointerId;
@@ -1898,7 +1899,7 @@
       APP.handsFree.exit();
       return;
     }
-    if (state.micState !== 'idle') {
+    if (state.micState !== 'idle' || state.micStarting) {
       if (e.key === 'Escape' && APP.stt && typeof APP.stt.cancel === 'function') {
         APP.stt.cancel();
       }
@@ -2144,6 +2145,7 @@
 
     const hasPayload =
       state.micState === 'idle' &&
+      !state.micStarting &&
       (chatInput.value.trim().length > 0 || (state.pendingAttachments && state.pendingAttachments.length > 0));
     sendBtn.classList.toggle('ready', hasPayload);
     sendBtn.setAttribute('aria-label', 'Send');

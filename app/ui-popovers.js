@@ -894,7 +894,7 @@
   }
 
   function openPopover(type, anchorEl, payload = null) {
-    if (state.micState !== 'idle') return;
+    if (state.micState !== 'idle' || state.micStarting) return;
 
     if (ui.isVoicePresetContextMenuOpen && ui.isVoicePresetContextMenuOpen()) {
       ui.closeVoicePresetContextMenu();
@@ -904,7 +904,7 @@
       closeVoicePicker();
     }
 
-    if (type === 'info' && state.openPopover === 'info' && state.openInfoMsgId === payload.id) {
+    if (type === 'info' && state.openPopover === 'info' && payload && state.openInfoMsgId === payload.id) {
       closePopover();
       return;
     }
@@ -2174,7 +2174,7 @@
 
         dlBtn.addEventListener('click', async (e) => {
           e.stopPropagation();
-          if (state.micState !== 'idle' || dlBtn.dataset.busy === '1') return;
+          if (state.micState !== 'idle' || state.micStarting || dlBtn.dataset.busy === '1') return;
           if (!APP.tts || !APP.tts.downloadAudio) return;
           const prevLabel = dlBtn.textContent;
           dlBtn.dataset.busy = '1';
@@ -2210,7 +2210,7 @@
 
   document.querySelectorAll('[data-popover]').forEach((btn) => {
     btn.addEventListener('click', (e) => {
-      if (state.micState !== 'idle') return;
+      if (state.micState !== 'idle' || state.micStarting) return;
       if (btn.id === 'voicePresetSelectBtn' && Date.now() < ui.suppressClickUntil.voicePreset) {
         e.preventDefault();
         e.stopPropagation();

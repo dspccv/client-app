@@ -363,7 +363,7 @@
     state.activePersonaIndex = clamped;
     const saved = normalizePersona(list[clamped], list[clamped] && list[clamped].aiHistoryAccess);
     list[clamped] = saved;
-    state.personaDraft = normalizePersona(saved, saved.aiHistoryAccess);
+    state.personaDraft = normalizePersona(saved, saved.aiHistoryAccess, saved.aiPersonaAccess);
     state.aiHistoryAccess = getPersonaAiHistoryAccess();
 
     // Auto-apply persona endpoint, locked model, and locked reasoning
@@ -832,6 +832,11 @@
       modal.classList.remove('open');
       modal.setAttribute('aria-hidden', 'true');
     }
+    const canvas = document.getElementById('cardExportCanvas');
+    if (canvas) {
+      canvas.width = 0;
+      canvas.height = 0;
+    }
     cardExportState = null;
   }
 
@@ -880,8 +885,7 @@
     if (!canvas) return;
 
     const st = cardExportState;
-    const hasCustomCover = Boolean(st.customCoverImg);
-    const hasAvatarSlot = Boolean(st.avatarImg && hasCustomCover);
+    const hasAvatarSlot = Boolean(st.avatarImg);
     const hasPillSlot = Boolean(st.pillImg);
 
     const payload = await APP.cardCodec.buildCardPayload(st.persona, {
@@ -945,8 +949,7 @@
 
     try {
       const canvas = document.getElementById('cardExportCanvas');
-      const hasCustomCover = Boolean(st.customCoverImg);
-      const hasAvatarSlot = Boolean(st.avatarImg && hasCustomCover);
+      const hasAvatarSlot = Boolean(st.avatarImg);
       const hasPillSlot = Boolean(st.pillImg);
 
       const encoded = await APP.cardCodec.encodePassportPng(st.payload, {
@@ -1078,7 +1081,7 @@
     const rawPersona = useIndexed ? list[targetIdx] : (state.personaDraft || getActivePersona());
     if (!rawPersona) return;
 
-    const persona = normalizePersona(rawPersona, rawPersona.aiHistoryAccess);
+    const persona = normalizePersona(rawPersona, rawPersona.aiHistoryAccess, rawPersona.aiPersonaAccess);
     const pid = persona.id || getActivePersonaId();
     const loreTree = (pid && APP.lore && typeof APP.lore.loadTree === 'function')
       ? await APP.lore.loadTree(pid)
@@ -1465,7 +1468,7 @@
     }
 
     state.activePersonaIndex = targetIdx;
-    state.personaDraft = normalizePersona(normalized, normalized.aiHistoryAccess);
+    state.personaDraft = normalizePersona(normalized, normalized.aiHistoryAccess, normalized.aiPersonaAccess);
     state.aiHistoryAccess = getPersonaAiHistoryAccess();
 
     // 4. Save Lore Tree (and reset stale chatLoreStates on update)
@@ -1572,7 +1575,7 @@
 
         const normalized = normalizePersona(mergedRaw, mergedRaw.aiHistoryAccess, mergedRaw.aiPersonaAccess);
         state.personas[idx] = normalized;
-        state.personaDraft = normalizePersona(normalized, normalized.aiHistoryAccess);
+        state.personaDraft = normalizePersona(normalized, normalized.aiHistoryAccess, normalized.aiPersonaAccess);
         state.aiHistoryAccess = getPersonaAiHistoryAccess();
 
         const nodes = Array.isArray(res.nodes) ? res.nodes : [];
@@ -2145,7 +2148,7 @@
     ui.closeVoicePresetContextMenu();
     const saved = getActivePersona();
     if (!saved) return;
-    state.personaDraft = normalizePersona(saved, saved.aiHistoryAccess);
+    state.personaDraft = normalizePersona(saved, saved.aiHistoryAccess, saved.aiPersonaAccess);
     state.aiHistoryAccess = getPersonaAiHistoryAccess();
     if (APP.chat && typeof APP.chat.applyPersonaEndpoint === 'function') {
       APP.chat.applyPersonaEndpoint(saved, { persist: false });
@@ -2163,9 +2166,9 @@
     const prevSaved = state.personas && state.personas[idx] ? state.personas[idx] : null;
     const prevEp = getPersonaEndpointConfig(prevSaved);
     const prevLinked = prevSaved && typeof prevSaved.linkedVoice === 'string' ? prevSaved.linkedVoice : '';
-    const normalized = normalizePersona(state.personaDraft, getPersonaAiHistoryAccess());
+    const normalized = normalizePersona(state.personaDraft, getPersonaAiHistoryAccess(), getPersonaAiPersonaAccess());
     state.personas[idx] = normalized;
-    state.personaDraft = normalizePersona(normalized, normalized.aiHistoryAccess);
+    state.personaDraft = normalizePersona(normalized, normalized.aiHistoryAccess, normalized.aiPersonaAccess);
     state.aiHistoryAccess = getPersonaAiHistoryAccess();
 
     const nextEp = getPersonaEndpointConfig(normalized);

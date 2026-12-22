@@ -103,6 +103,8 @@
     delete presetData.selfHostApiKey;
     delete presetData.selfHostModel;
     delete presetData.selfHostVoice;
+    const hadSamples = Array.isArray(presetData.samples) && presetData.samples.length > 0;
+    delete presetData.samples;
 
     const payload = {
       type: VOICE_CLIPBOARD_MARKER,
@@ -111,22 +113,14 @@
     };
     const ok = await writeTextToClipboard(JSON.stringify(payload, null, 2));
     if (ok) {
-      showToast(`Copied: ${getPresetDisplayName(key)}`);
+      showToast(hadSamples ? `Copied: ${getPresetDisplayName(key)} (without audio samples)` : `Copied: ${getPresetDisplayName(key)}`);
     } else {
       showToast('Clipboard copy failed');
     }
   }
 
-  async function pasteVoicePresetSettingsFromClipboard(targetKey) {
+  async function pasteVoicePresetSettingsFromClipboard() {
     if (state.micState !== 'idle') return;
-    const key = (targetKey && state.voicePresets && state.voicePresets[targetKey])
-      ? targetKey
-      : state.activeVoicePreset;
-    const existing = key && state.voicePresets ? state.voicePresets[key] : null;
-    if (!existing) {
-      showToast('Voice preset not found');
-      return;
-    }
 
     if (!navigator.clipboard || typeof navigator.clipboard.readText !== 'function') {
       showToast('Clipboard access unavailable');
@@ -173,13 +167,26 @@
       return;
     }
 
-    const pastedName = (typeof incoming.name === 'string' && incoming.name.trim())
-      ? incoming.name.trim().slice(0, 32)
+    const safeIncoming = Object.assign({}, incoming);
+    delete safeIncoming.customModelEnabled;
+    delete safeIncoming.customApiEnabled;
+    delete safeIncoming.customApiUrl;
+    delete safeIncoming.customApiKey;
+    delete safeIncoming.customApiModel;
+    delete safeIncoming.customApiVoice;
+    delete safeIncoming.selfHostEnabled;
+    delete safeIncoming.selfHostUrl;
+    delete safeIncoming.selfHostApiKey;
+    delete safeIncoming.selfHostModel;
+    delete safeIncoming.selfHostVoice;
+
+    const pastedName = (typeof safeIncoming.name === 'string' && safeIncoming.name.trim())
+      ? safeIncoming.name.trim().slice(0, 32)
       : 'Voice';
     const newVoiceId = generateVoiceId();
-    const resolvedTtsId = inferPresetTtsId(incoming, state.ttsId);
+    const resolvedTtsId = inferPresetTtsId(safeIncoming, state.ttsId);
     const normalized = normalizeVoicePreset(
-      Object.assign({}, incoming, { id: newVoiceId, name: pastedName, ttsId: resolvedTtsId })
+      Object.assign({}, safeIncoming, { id: newVoiceId, name: pastedName, ttsId: resolvedTtsId })
     );
     normalized.ttsId = resolvedTtsId;
 

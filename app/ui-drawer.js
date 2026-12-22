@@ -161,6 +161,12 @@
   const csFolderIconBrightBlock = document.getElementById('csFolderIconBrightBlock');
   const csFolderIconBrightSlider = document.getElementById('csFolderIconBrightSlider');
   const csFolderIconBrightVal = document.getElementById('csFolderIconBrightVal');
+  const csBrandLogoBrightBlock = document.getElementById('csBrandLogoBrightBlock');
+  const csBrandLogoBrightSlider = document.getElementById('csBrandLogoBrightSlider');
+  const csBrandLogoBrightVal = document.getElementById('csBrandLogoBrightVal');
+  const csAccordionBrightBlock = document.getElementById('csAccordionBrightBlock');
+  const csAccordionBrightSlider = document.getElementById('csAccordionBrightSlider');
+  const csAccordionBrightVal = document.getElementById('csAccordionBrightVal');
   const csResetBtn = document.getElementById('csResetBtn');
 
   let keyReloadTimer = null;
@@ -2654,6 +2660,30 @@
       csFolderIconBrightVal.textContent = formatColorSchemeSignedAxis(scheme.folderIconBright);
     }
 
+    if (csBrandLogoBrightSlider) {
+      if (Number(csBrandLogoBrightSlider.value) !== scheme.brandLogoBright) {
+        csBrandLogoBrightSlider.value = String(scheme.brandLogoBright);
+      }
+      csBrandLogoBrightSlider.disabled = !interactive;
+      if (!interactive) csBrandLogoBrightSlider.setAttribute('aria-disabled', 'true');
+      else csBrandLogoBrightSlider.removeAttribute('aria-disabled');
+    }
+    if (csBrandLogoBrightVal) {
+      csBrandLogoBrightVal.textContent = formatColorSchemeSignedAxis(scheme.brandLogoBright);
+    }
+
+    if (csAccordionBrightSlider) {
+      if (Number(csAccordionBrightSlider.value) !== scheme.accordionBright) {
+        csAccordionBrightSlider.value = String(scheme.accordionBright);
+      }
+      csAccordionBrightSlider.disabled = !interactive;
+      if (!interactive) csAccordionBrightSlider.setAttribute('aria-disabled', 'true');
+      else csAccordionBrightSlider.removeAttribute('aria-disabled');
+    }
+    if (csAccordionBrightVal) {
+      csAccordionBrightVal.textContent = formatColorSchemeSignedAxis(scheme.accordionBright);
+    }
+
     if (csResetBtn) {
       csResetBtn.disabled = !interactive;
       if (!interactive) csResetBtn.setAttribute('aria-disabled', 'true');
@@ -3670,6 +3700,8 @@
   bindColorSchemeAxisSlider(csHistoryTitleBrightSlider, csHistoryTitleBrightBlock, 'historyTitleBright');
   bindColorSchemeAxisSlider(csHeaderIconBrightSlider, csHeaderIconBrightBlock, 'headerIconBright');
   bindColorSchemeAxisSlider(csFolderIconBrightSlider, csFolderIconBrightBlock, 'folderIconBright');
+  bindColorSchemeAxisSlider(csBrandLogoBrightSlider, csBrandLogoBrightBlock, 'brandLogoBright');
+  bindColorSchemeAxisSlider(csAccordionBrightSlider, csAccordionBrightBlock, 'accordionBright');
 
   if (csPresetBtn) {
     let csHoldTimer = null;

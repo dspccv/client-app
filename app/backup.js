@@ -308,6 +308,48 @@
     return true;
   }
 
+  function stripSensitiveKeysFromSettings(settingsObj) {
+    if (!settingsObj || typeof settingsObj !== 'object') return;
+    settingsObj.apiKeys = { openrouter: '', customUrl: '', elevenlabs: '' };
+    if (Array.isArray(settingsObj.customProviderKeys)) {
+      settingsObj.customProviderKeys = settingsObj.customProviderKeys.map((e) => (
+        e && typeof e === 'object' ? Object.assign({}, e, { apiKey: '' }) : e
+      ));
+    }
+    if (settingsObj.globalSelfHost && typeof settingsObj.globalSelfHost === 'object') {
+      settingsObj.globalSelfHost = Object.assign({}, settingsObj.globalSelfHost, { apiKey: '' });
+    }
+    if (settingsObj.customStt && typeof settingsObj.customStt === 'object') {
+      settingsObj.customStt = Object.assign({}, settingsObj.customStt, { apiKey: '', selfHostApiKey: '' });
+    }
+    if (settingsObj.webSearch && typeof settingsObj.webSearch === 'object') {
+      settingsObj.webSearch = Object.assign({}, settingsObj.webSearch, { apiKey: '' });
+    }
+    if (Array.isArray(settingsObj.personas)) {
+      settingsObj.personas = settingsObj.personas.map((p) => (
+        p && typeof p === 'object'
+          ? Object.assign({}, p, { customApiKey: '', selfHostApiKey: '' })
+          : p
+      ));
+    }
+    if (settingsObj.personaDraft && typeof settingsObj.personaDraft === 'object') {
+      settingsObj.personaDraft = Object.assign({}, settingsObj.personaDraft, { customApiKey: '', selfHostApiKey: '' });
+    }
+    if (settingsObj.voicePresets && typeof settingsObj.voicePresets === 'object') {
+      const nextVp = {};
+      Object.keys(settingsObj.voicePresets).forEach((k) => {
+        const vp = settingsObj.voicePresets[k];
+        nextVp[k] = (vp && typeof vp === 'object')
+          ? Object.assign({}, vp, { customApiKey: '', selfHostApiKey: '' })
+          : vp;
+      });
+      settingsObj.voicePresets = nextVp;
+    }
+    if (settingsObj.voiceDraft && typeof settingsObj.voiceDraft === 'object') {
+      settingsObj.voiceDraft = Object.assign({}, settingsObj.voiceDraft, { customApiKey: '', selfHostApiKey: '' });
+    }
+  }
+
   function scanCurrentStorage(includeApiKeys) {
     const incKeys = includeApiKeys !== undefined ? Boolean(includeApiKeys) : (state.backupIncludeApiKeys !== false);
     const incDocs = state.backupIncludeDocs !== false;
@@ -315,8 +357,8 @@
     const incSamples = state.backupIncludeVoiceSamples !== false;
 
     const settingsSnap = buildSettingsSnapshot();
-    if (!incKeys && settingsSnap.apiKeys) {
-      settingsSnap.apiKeys = { openrouter: '', customUrl: '', elevenlabs: '' };
+    if (!incKeys) {
+      stripSensitiveKeysFromSettings(settingsSnap);
     }
 
     let voiceSamplesBytes = 0;
@@ -700,7 +742,7 @@
     const settingsSnap = buildSettingsSnapshot();
     const clonedSettings = JSON.parse(JSON.stringify(settingsSnap));
     if (!incKeys) {
-      clonedSettings.apiKeys = { openrouter: '', customUrl: '', elevenlabs: '' };
+      stripSensitiveKeysFromSettings(clonedSettings);
     }
 
     // Apply category exclusion or Tier 3 voice sample trims
@@ -1246,12 +1288,39 @@
     const includesKeys = payload.includesApiKeys !== false;
 
     if (!includesKeys) {
-      // Preserve current device's API keys when restoring a keyless backup
+      // Preserve current device's API keys across all provider slots when restoring a keyless backup
       restoredSettings.apiKeys = {
         openrouter: (state.apiKeys && state.apiKeys.openrouter) || '',
         customUrl: (state.apiKeys && state.apiKeys.customUrl) || '',
         elevenlabs: (state.apiKeys && state.apiKeys.elevenlabs) || ''
       };
+      if (Array.isArray(state.customProviderKeys) && state.customProviderKeys.some((e) => e && e.apiKey)) {
+        restoredSettings.customProviderKeys = JSON.parse(JSON.stringify(state.customProviderKeys));
+      }
+      if (state.globalSelfHost && state.globalSelfHost.apiKey) {
+        restoredSettings.globalSelfHost = Object.assign(
+          {},
+          restoredSettings.globalSelfHost && typeof restoredSettings.globalSelfHost === 'object' ? restoredSettings.globalSelfHost : {},
+          { apiKey: state.globalSelfHost.apiKey }
+        );
+      }
+      if (state.customStt && (state.customStt.apiKey || state.customStt.selfHostApiKey)) {
+        restoredSettings.customStt = Object.assign(
+          {},
+          restoredSettings.customStt && typeof restoredSettings.customStt === 'object' ? restoredSettings.customStt : {},
+          {
+            apiKey: state.customStt.apiKey || '',
+            selfHostApiKey: state.customStt.selfHostApiKey || ''
+          }
+        );
+      }
+      if (state.webSearch && state.webSearch.apiKey) {
+        restoredSettings.webSearch = Object.assign(
+          {},
+          restoredSettings.webSearch && typeof restoredSettings.webSearch === 'object' ? restoredSettings.webSearch : {},
+          { apiKey: state.webSearch.apiKey }
+        );
+      }
     } else if (!restoredSettings.apiKeys || typeof restoredSettings.apiKeys !== 'object') {
       restoredSettings.apiKeys = { openrouter: '', customUrl: '', elevenlabs: '' };
     }
@@ -1297,8 +1366,9 @@
     const restoredUsageLog = (Array.isArray(payload.usageLog) ? payload.usageLog : [])
       .filter((e) => e && typeof e.ts === 'number' && e.ts >= cutoff24h);
 
-    // Clear ephemeral TTS cache, restore media store (v2) or clear for v1 migration on reload, overwrite chats atomically
+    // Clear ephemeral TTS cache + stale disk index, restore media store (v2) or clear for v1 migration on reload, overwrite chats atomically
     await idbClear('ttsCache');
+    await idbDeleteMany('kv', ['ttsCacheIndex_v1']);
     await writeRestoredMediaBulk(payload.media && typeof payload.media === 'object' ? payload.media : null);
     await writeRestoredChatsBulk(restoredChats);
 
@@ -1308,11 +1378,15 @@
 
     // Write KV stores
     await idbPut('kv', { key: 'settings', value: restoredSettings });
+    await idbPut('kv', { key: 'customProviderKeys', value: Array.isArray(restoredSettings.customProviderKeys) ? restoredSettings.customProviderKeys : [] });
     await idbPut('kv', { key: 'folders', value: restoredFolders });
     await idbPut('kv', { key: 'usageLog', value: restoredUsageLog });
 
     if (typeof syncPinLockCacheFlag === 'function') {
       syncPinLockCacheFlag(restoredSettings.pinMode, restoredSettings.pinHash);
+    }
+    if (typeof core.applyColorScheme === 'function') {
+      core.applyColorScheme(restoredSettings.colorScheme, { cache: true });
     }
 
     if (payload.rateLimitInfo && typeof payload.rateLimitInfo === 'object') {

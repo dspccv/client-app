@@ -154,6 +154,7 @@
   --chat-icon-bright: color-mix(in srgb, var(--panel-plaque-bg) 20%, #ffffff);
   --chat-icon-mid: color-mix(in srgb, var(--panel-plaque-bg) 30%, #ffffff);
   --chat-header-icon: #d1d1d1;
+  --brand-logo-color: #d1d1d1;
   --chat-icon-dim: color-mix(in srgb, var(--panel-plaque-bg) 80%, #ffffff);
   --panel-sep-subtle: color-mix(in srgb, var(--panel-divider-color) 41%, transparent);
   --panel-sep-popover: color-mix(in srgb, var(--panel-divider-color) 80%, transparent);
@@ -230,9 +231,29 @@ body.drawer-open .ios-text-modal textarea {
 }
 
 /* ==========================================================================
-   FULL-APP UI LOCK DURING MIC RECORDING & TRANSCRIPTION
+   FULL-APP UI LOCK DURING MIC STARTUP, RECORDING & TRANSCRIPTION
    (Chat feed stays freely scrollable; inner message actions & other chrome locked)
    ========================================================================== */
+body.mic-starting:not(.hands-free-active) .top-header,
+body.mic-starting:not(.hands-free-active) .chat-search-bar,
+body.mic-starting:not(.hands-free-active) .tier2-row,
+body.mic-starting:not(.hands-free-active) .floating-panels-layer,
+body.mic-starting:not(.hands-free-active) .dock-scrim,
+body.mic-starting:not(.hands-free-active) .plus-btn,
+body.mic-starting:not(.hands-free-active) .composer-input-wrap,
+body.mic-starting:not(.hands-free-active) .send-btn,
+body.mic-starting:not(.hands-free-active) .drawer,
+body.mic-starting:not(.hands-free-active) .drawer-backdrop,
+body.mic-starting:not(.hands-free-active) .popover-menu,
+body.mic-starting:not(.hands-free-active) .popover-backdrop,
+body.mic-starting:not(.hands-free-active) .chat-feed button,
+body.mic-starting:not(.hands-free-active) .chat-feed a,
+body.mic-starting:not(.hands-free-active) .chat-feed input,
+body.mic-starting:not(.hands-free-active) .chat-feed textarea,
+body.mic-starting:not(.hands-free-active) .chat-feed .msg-user-card,
+body.mic-starting:not(.hands-free-active) .chat-feed .msg-note-card,
+body.mic-starting:not(.hands-free-active) .chat-feed .msg-collapsible,
+body.mic-starting:not(.hands-free-active) .chat-feed .msg-footer,
 body.mic-recording:not(.hands-free-active) .top-header,
 body.mic-recording:not(.hands-free-active) .chat-search-bar,
 body.mic-recording:not(.hands-free-active) .tier2-row,
@@ -2624,9 +2645,10 @@ html.t2-collapsed .t2-modes-pair,
   background-color: var(--dock-pill-base);
   color: var(--dock-pill-icon-bright);
   box-shadow:
-    0 3px 8px rgba(0, 0, 0, 0.46),
-    0 1px 2px rgba(0, 0, 0, 0.34);
-  overflow: visible;
+    0 0 0 0.5px rgba(0, 0, 0, 0.24),
+    0 0 5px rgba(0, 0, 0, 0.24),
+    0 1px 2.5px rgba(0, 0, 0, 0.18);
+  overflow: hidden;
   touch-action: none;
   transition:
     width 0.30s cubic-bezier(0.22, 1, 0.36, 1),
@@ -2667,8 +2689,9 @@ html.t2-collapsed .t2-modes-pair,
   background-color: var(--dock-pill-on-bg);
   color: var(--dock-pill-on-fg);
   box-shadow:
-    0 3px 8px rgba(0, 0, 0, 0.46),
-    0 1px 2px rgba(0, 0, 0, 0.34);
+    0 0 0 0.5px rgba(0, 0, 0, 0.24),
+    0 0 5px rgba(0, 0, 0, 0.24),
+    0 1px 2.5px rgba(0, 0, 0, 0.18);
 }
 
 .t2-persona.is-active::before {
@@ -2741,7 +2764,9 @@ html.t2-collapsed .t2-persona svg,
   height: 100%;
   object-fit: cover;
   object-position: center;
-  border-radius: inherit;
+  border-radius: 50%;
+  clip-path: circle(50% at 50% 50%);
+  -webkit-clip-path: circle(50% at 50% 50%);
   pointer-events: none;
   opacity: 0;
   transition: opacity 0.24s ease;
@@ -2755,13 +2780,26 @@ html.t2-collapsed .t2-persona svg,
   opacity: 0;
 }
 
-/* Open pill with custom avatar photo: remove rim effect and opaque backing, keep tight shadow */
+/* Open pill with custom avatar photo: remove rim effect and opaque backing, keep even concentric shadow */
 html:not(.t2-collapsed) .tier2-row:not(.is-collapsed) .t2-persona.has-avatar,
 html:not(.t2-collapsed) .tier2-row:not(.is-collapsed) .t2-persona.has-avatar.is-active {
   background-color: transparent;
   box-shadow:
-    0 3px 8px rgba(0, 0, 0, 0.46),
-    0 1px 2px rgba(0, 0, 0, 0.34);
+    0 0 0 0.5px rgba(0, 0, 0, 0.24),
+    0 0 5px rgba(0, 0, 0, 0.24),
+    0 1px 2.5px rgba(0, 0, 0, 0.18);
+}
+
+/* Softer, evenly distributed concentric shadow on light pill surfaces or light custom backgrounds */
+html:not(.t2-collapsed) .tier2-row.has-custom-bg.is-light-bg:not(.is-collapsed) .t2-persona.has-avatar,
+html:not(.t2-collapsed) .tier2-row.has-custom-bg.is-light-bg:not(.is-collapsed) .t2-persona.has-avatar.is-active,
+html.cs-pill-light:not(.t2-collapsed) .tier2-row:not(.has-custom-bg):not(.is-collapsed) .t2-persona.has-avatar,
+html.cs-pill-light:not(.t2-collapsed) .tier2-row:not(.has-custom-bg):not(.is-collapsed) .t2-persona.has-avatar.is-active,
+html.cs-pill-light:not(.t2-collapsed) .tier2-row:not(.has-custom-bg):not(.is-collapsed) .t2-persona:not(.has-avatar) {
+  box-shadow:
+    0 0 0 0.5px rgba(0, 0, 0, 0.14),
+    0 0 4.5px rgba(0, 0, 0, 0.14),
+    0 1px 2px rgba(0, 0, 0, 0.08);
 }
 
 html:not(.t2-collapsed) .tier2-row:not(.is-collapsed) .t2-persona.has-avatar::before,
@@ -6447,6 +6485,9 @@ html.cs-override {
   --dock-capsule-base: var(--cs-composer-bg, var(--panel-plaque-bg));
   --chat-user-bubble-bg: var(--cs-bubble-bg, color-mix(in srgb, var(--panel-plaque-bg) 68%, #000000));
   --chat-header-icon: var(--cs-header-icon, #d1d1d1);
+  --brand-logo-color: var(--cs-brand-logo, #d1d1d1);
+  --panel-accordion-color: var(--cs-accordion-bright, #ececef);
+  --panel-sub-accordion-color: var(--cs-accordion-bright, #ececef);
   --dock-rim-width: var(--cs-rim-width, 1px);
   --dock-rim-gradient: var(--cs-rim-gradient, linear-gradient(
     135deg,

@@ -690,12 +690,17 @@
             const canvas = document.createElement('canvas');
             canvas.width = w;
             canvas.height = h;
-            const ctx = canvas.getContext('2d');
-            ctx.drawImage(img, 0, 0, w, h);
             let dataUrl = '';
-            try { dataUrl = canvas.toDataURL('image/webp', quality); } catch (_) {}
-            if (!dataUrl || !dataUrl.startsWith('data:image/webp')) {
-              dataUrl = canvas.toDataURL('image/jpeg', quality);
+            try {
+              const ctx = canvas.getContext('2d');
+              ctx.drawImage(img, 0, 0, w, h);
+              try { dataUrl = canvas.toDataURL('image/webp', quality); } catch (_) {}
+              if (!dataUrl || !dataUrl.startsWith('data:image/webp')) {
+                dataUrl = canvas.toDataURL('image/jpeg', quality);
+              }
+            } finally {
+              canvas.width = 0;
+              canvas.height = 0;
             }
             const visual = core.normalizePersonaVisual({ name: fileName, dataUrl });
             finish(visual);
@@ -1784,7 +1789,9 @@
       customApiEnabled: false,
       selfHostEnabled: false,
       aiHistoryAccess: p.aiHistoryAccess !== undefined ? core.normalizeAiHistoryAccess(p.aiHistoryAccess) : 'read_write',
+      aiPersonaAccess: p.aiPersonaAccess !== undefined ? core.normalizeAiPersonaAccess(p.aiPersonaAccess) : 'read',
       ttsSpeechMode: core.normalizeTtsSpeechMode(p.ttsSpeechMode || p.speechFilter),
+      hfRingColor: core.normalizeHexColor(p.hfRingColor),
       loreEnabled: loreObj && loreObj.enabled !== undefined ? Boolean(loreObj.enabled) : true,
       loreTokenBudget: core.clampLoreTokenBudget(
         (loreObj && loreObj.tokenBudget !== null && loreObj.tokenBudget !== undefined)

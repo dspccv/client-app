@@ -3507,7 +3507,13 @@
       sourceFmt: canonical.sourceFmt || (canonical.isPatchableWav ? 'wav' : 'mp3'),
       lastUsedAt: now
     };
-    idbPut('ttsCache', record).then(() => pruneTtsCacheIdb());
+    idbPut('ttsCache', record).then((saved) => {
+      if (!saved) {
+        if (ttsIdbMeta.delete(key)) scheduleTtsIdbIndexPersist(false);
+        return;
+      }
+      pruneTtsCacheIdb();
+    });
   }
 
   function getTtsCacheStats() {
@@ -5204,7 +5210,17 @@
       const dspOpts = getCurrentTtsDspOptions(state.voiceDraft && state.voiceDraft.pitch);
       if (canonical._dspCache && canonical._dspCache.has(dspOpts.key)) return;
       const anchor = { value: state.ttsMessageGainAnchor };
-      renderDspProcessedWav(canonical, dspOpts, anchor).catch(() => {});
+      renderDspProcessedWav(canonical, dspOpts, anchor).then(() => {
+        if (
+          state.ttsSessionId === sessionId &&
+          state.ttsMessageGainAnchor === null &&
+          typeof anchor.value === 'number' &&
+          Number.isFinite(anchor.value) &&
+          anchor.value > 0
+        ) {
+          state.ttsMessageGainAnchor = anchor.value;
+        }
+      }).catch(() => {});
     } catch (_) {}
   }
 
@@ -5927,6 +5943,13 @@
     state.ttsChunkActualSec = session.canonicals.map((c) => (c ? getCanonicalWavDurationSec(c) : null));
     state.ttsChunkLoaded = session.canonicals.map((c) => Boolean(c));
     state.ttsCanonicalChunks = session.canonicals.slice();
+    if (session.canonicals.length > 0) {
+      for (let k = 0; k < session.canonicals.length; k++) {
+        if (session.canonicals[k]) {
+          recordBufferedMessageChunk(msgId, session.chunks.length, k, session.canonicals[k], true);
+        }
+      }
+    }
     updateTtsIcons();
 
     if (session.chunks.length > 0 && !session.chunkPromises[0]) {
@@ -6812,7 +6835,7 @@
       chunkChannelParts.forEach((chs, idx) => {
         totalLen += chs[0].length + (idx > 0 ? gapFrames : 0);
       });
-      const stitchedChannels = [];
+      let stitchedChannels = [];
       for (let c = 0; c < exportChannelCount; c++) {
         const buf = new Float32Array(totalLen);
         let cursor = 0;
@@ -6824,12 +6847,17 @@
         }
         stitchedChannels.push(buf);
       }
+      chunkChannelParts.length = 0;
 
       // Apply exact Speed compensation (matches <audio> playbackRate = speed / appliedPitch with preservesPitch=true)
       const tempoRatio = safeSpeed / (appliedPitch || 1.0);
-      const finalChannels = Math.abs(tempoRatio - 1.0) >= 0.01
-        ? stitchedChannels.map((ch) => wsolaTimeStretchMono(ch, exportRate, tempoRatio))
-        : stitchedChannels;
+      let finalChannels;
+      if (Math.abs(tempoRatio - 1.0) >= 0.01) {
+        finalChannels = stitchedChannels.map((ch) => wsolaTimeStretchMono(ch, exportRate, tempoRatio));
+        stitchedChannels = null;
+      } else {
+        finalChannels = stitchedChannels;
+      }
 
       const now = new Date();
       const stamp = `${now.getFullYear()}${String(now.getMonth() + 1).padStart(2, '0')}${String(now.getDate()).padStart(2, '0')}-${String(now.getHours()).padStart(2, '0')}${String(now.getMinutes()).padStart(2, '0')}${String(now.getSeconds()).padStart(2, '0')}`;

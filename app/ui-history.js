@@ -1290,7 +1290,7 @@
   }
 
   function openHistory() {
-    if (state.micState !== 'idle') return;
+    if (state.micState !== 'idle' || state.micStarting) return;
     APP.ui.closePopover();
     APP.ui.setBottomPanel(null);
     if (APP.drawer && typeof APP.drawer.isOpen === 'function' && APP.drawer.isOpen()) {
@@ -2526,11 +2526,12 @@
     const ua = navigator.userAgent || '';
     const isMobileTouch = /iPad|iPhone|iPod|Android/i.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 
-    if (isMobileTouch && items.length > 1 && typeof navigator.share === 'function' && typeof File !== 'undefined') {
+    if (isMobileTouch && items.length >= 1 && typeof navigator.share === 'function' && typeof File !== 'undefined') {
       const files = items.map((it) => new File([it.blob], it.filename, { type: 'text/plain' }));
+      const shareTitle = items.length === 1 ? items[0].filename : `${items.length} chats`;
       try {
         if (typeof navigator.canShare !== 'function' || navigator.canShare({ files })) {
-          await navigator.share({ files, title: `${items.length} chats` });
+          await navigator.share({ files, title: shareTitle });
           return;
         }
       } catch (err) {
@@ -2685,6 +2686,11 @@
         state.chats = (state.chats || []).filter((c) => !chatIdsToDelete.has(c.id));
         idsArr.forEach((delId) => {
           if (state.chatScrollPositions) delete state.chatScrollPositions[delId];
+          if (APP.lore && typeof APP.lore.resetChatLoreState === 'function') {
+            APP.lore.resetChatLoreState(delId);
+          } else if (state.chatLoreStates) {
+            delete state.chatLoreStates[delId];
+          }
         });
         idbDeleteMany('chats', idsArr);
         if (typeof deleteChatArchive === 'function') {

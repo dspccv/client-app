@@ -84,7 +84,7 @@
   font-weight: 700;
   line-height: 1.05;
   letter-spacing: 0.025em;
-  color: var(--chat-header-icon);
+  color: var(--brand-logo-color);
 }
 
 .drawer-version-badge {
@@ -4991,7 +4991,7 @@ html.pin-locked .pin-lock-cancel-btn {
 #drawer .drawer-brand-name {
   font-size: 30px;
   letter-spacing: 0.028em;
-  color: var(--chat-header-icon);
+  color: var(--brand-logo-color);
 }
 
 #drawer .drawer-version-badge {
