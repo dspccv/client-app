@@ -12,7 +12,7 @@
     getChatTotalMessageCount, getChatUnloadedCount, hasLoadedArchiveInRam, trimChatToTail,
     loadFullChatMessages, loadChatMessagesSlice, findChatIdsMatchingArchiveQuery,
     getActivePersona, getEffectiveAiHistoryAccess, getPersonaAiPersonaAccess,
-    getPersonaEndpointConfig, getActiveSessionLlmEndpoint, getAvailableLlmEndpoints, resolveLlmEndpointByKey,
+    getPersonaEndpointConfig, getActiveSessionLlmEndpoint, getAvailableLlmEndpoints, resolveLlmEndpointByKey, resolveWebSearchBackend,
     resolvePortableModelId, getPersonaLockedModelId, normalizeLockReasoning,
     getEffectiveUserProfile, normalizeTtsSpeechMode, getActiveSpeechMode,
     pruneUsageLog24h, recordUsageEntry, captureRateLimitHeaders,
@@ -2608,6 +2608,27 @@
     return name === 'list_personas' || name === 'read_persona' || name === 'read_voice_preset';
   }
 
+  const AI_WEB_SEARCH_TOOL = {
+    type: 'function',
+    function: {
+      name: 'web_search',
+      description: 'Search the live internet for up-to-date facts, news, prices, documentation, release notes, or anything beyond your knowledge cutoff. Returns concise findings and source URLs.',
+      parameters: {
+        type: 'object',
+        properties: {
+          query: { type: 'string', description: 'Focused search query in the best language for the topic.' },
+          max_results: { type: 'integer', description: 'Number of search results to return (default 5, max 8).' },
+          topic: { type: 'string', enum: ['general', 'news'], description: 'Use "news" for recent/breaking events, otherwise "general".' }
+        },
+        required: ['query']
+      }
+    }
+  };
+
+  function isWebSearchToolName(name) {
+    return name === 'web_search';
+  }
+
   function isPersonaWriteToolName(name) {
     return (
       name === 'update_persona' ||
@@ -2622,6 +2643,7 @@
   function getToolLiveStatusLabel(callsList) {
     if (!Array.isArray(callsList) || callsList.length === 0) return 'Working…';
     const names = callsList.map((tc) => tc && tc.name).filter(Boolean);
+    if (names.includes('web_search')) return 'Searching web…';
     if (names.includes('read_lore_nodes')) return 'Reading knowledge…';
     if (names.includes('create_persona')) return 'Creating persona…';
     if (names.includes('delete_persona')) return 'Deleting persona…';
@@ -3255,7 +3277,7 @@
     return `[client_note: ${parts.join('; ')}]`;
   }
 
-  function buildClientSystemProtocol(historyAccess, personaObj = null, hasLoreTool = false, personaAccess = 'read') {
+  function buildClientSystemProtocol(historyAccess, personaObj = null, hasLoreTool = false, personaAccess = 'read', hasWebSearchTool = false) {
     const lines = [
       '[Client Protocol]',
       '1. Attachments (persona tone):',
@@ -3305,6 +3327,14 @@
       lines.push(
         '5. Knowledge Index Tool:',
         '- Call read_lore_nodes(node_ids) ONLY using exact IDs from the Knowledge/Lore Index when exact specifications, numbers, or deep details are needed. Never invent node IDs or mention tool internals.'
+      );
+    }
+
+    if (hasWebSearchTool) {
+      const todayIso = new Date().toISOString().slice(0, 10);
+      lines.push(
+        'Web Search:',
+        `- Current date: ${todayIso}. Call web_search(query, max_results?, topic?) whenever the user asks about live/recent events, prices, releases, weather, or facts you need to verify. Formulate crisp queries, make multiple targeted calls if needed, synthesize findings naturally in character, and cite relevant sources without mentioning tool names.`
       );
     }
 
@@ -4750,6 +4780,518 @@
     return { ok: false, error: `Unknown persona write tool: ${fnName}` };
   }
 
+  /* =========================================================================
+     MULTI-BACKEND WEB SEARCH TOOL EXECUTOR
+     Priority: Custom URL (SearXNG/Worker) -> Tavily/Serper BYOK -> Active/Fallback LLM Key (OpenRouter / Gemini / OpenAI)
+     ========================================================================= */
+  const WEB_SEARCH_TIMEOUT_MS = 25000;
+
+  function resolveWebSearchOpenRouterModel() {
+    const orEp = {
+      isOpenRouter: true,
+      provider: 'openrouter',
+      cacheKey: 'app:openrouter'
+    };
+    const list = getModelsForEndpoint(orEp);
+    const pool = Array.isArray(list) ? list.filter((m) => m && typeof m.id === 'string' && m.id.trim()) : [];
+    const idLow = (m) => String(m.id || '').toLowerCase();
+    const paid = pool.filter((m) => !m.isFree && !idLow(m).endsWith(':free'));
+    const candPool = paid.length > 0 ? paid : pool;
+    const picked = pickFirstMatchingModel(candPool, [
+      (m) => idLow(m) === 'google/gemini-2.5-flash-lite',
+      (m) => idLow(m).includes('flash-lite') && !idLow(m).includes('thinking'),
+      (m) => idLow(m) === 'google/gemini-2.5-flash',
+      (m) => idLow(m) === 'openai/gpt-4.1-mini',
+      (m) => idLow(m) === 'openai/gpt-4o-mini'
+    ]);
+    if (picked) return picked;
+    return {
+      id: 'google/gemini-2.5-flash-lite',
+      label: '2.5 Flash-Lite',
+      isFree: false,
+      supportsReasoning: true,
+      thinkingLevels: ['none', 'low', 'medium', 'high'],
+      pricing: { prompt: 0, completion: 0 }
+    };
+  }
+
+  function normalizeWebSearchSourceList(rawItems, maxResults) {
+    const out = [];
+    const seen = new Set();
+    const limit = Math.max(1, Math.min(8, Number(maxResults) || 5));
+    const list = Array.isArray(rawItems) ? rawItems : [];
+    for (let i = 0; i < list.length && out.length < limit; i++) {
+      const it = list[i];
+      if (!it || typeof it !== 'object') continue;
+      const url = String(it.url || it.link || it.href || it.uri || '').trim();
+      const title = String(it.title || it.name || '').replace(/\s+/g, ' ').trim().slice(0, 180);
+      const rawSnippet = it.snippet || it.content || it.description || it.body || it.text || '';
+      const snippet = sanitizeTextForLlmHistory(String(rawSnippet)).replace(/\s+/g, ' ').trim().slice(0, 650);
+      const date = String(it.date || it.published_date || it.publishedDate || '').trim().slice(0, 48);
+      if (!url && !snippet && !title) continue;
+      const dedupeKey = url ? url.toLowerCase() : `${title.toLowerCase()}:${snippet.slice(0, 60).toLowerCase()}`;
+      if (seen.has(dedupeKey)) continue;
+      seen.add(dedupeKey);
+      const entry = {};
+      if (title) entry.title = title;
+      if (/^https?:\/\//i.test(url)) entry.url = url;
+      if (date) entry.date = date;
+      if (snippet) entry.snippet = snippet;
+      out.push(entry);
+    }
+    return out;
+  }
+
+  async function executeWebSearchToolCall(tc, opts = null) {
+    const o = opts && typeof opts === 'object' ? opts : {};
+    const backend = (o.backend && typeof o.backend === 'object')
+      ? o.backend
+      : (typeof resolveWebSearchBackend === 'function' ? resolveWebSearchBackend(o.endpoint || null) : null);
+
+    if (!backend || !backend.available) {
+      return {
+        ok: false,
+        error: backend && backend.id === 'off'
+          ? 'Web Search is turned off in Settings -> Advanced Settings -> Web Search.'
+          : 'No search backend is configured. Add an OpenRouter, Google AI Studio, OpenAI, Tavily, or Serper key in Settings.'
+      };
+    }
+
+    const args = parseToolArgumentsSafe(tc && tc.arguments) || {};
+    const query = String(args.query || args.q || '').replace(/[\r\n]+/g, ' ').trim().slice(0, 400);
+    if (!query) {
+      return { ok: false, error: 'Empty search query.' };
+    }
+    const maxResults = Math.max(1, Math.min(8, Math.round(Number(args.max_results) || 5)));
+    const topic = String(args.topic || '').toLowerCase() === 'news' ? 'news' : 'general';
+
+    const mainController = o.mainController || null;
+    const wsCtrl = new AbortController();
+    const onMainAbort = () => {
+      try { wsCtrl.abort(); } catch (_) {}
+    };
+    if (mainController && mainController.signal) {
+      if (mainController.signal.aborted) {
+        const abortErr = new Error('Aborted');
+        abortErr.name = 'AbortError';
+        throw abortErr;
+      }
+      mainController.signal.addEventListener('abort', onMainAbort, { once: true });
+    }
+    const timeoutId = setTimeout(() => {
+      try { wsCtrl.abort(); } catch (_) {}
+    }, WEB_SEARCH_TIMEOUT_MS);
+
+    try {
+      // 1. Custom URL (SearXNG JSON or custom Cloudflare Worker)
+      if (backend.id === 'custom_url') {
+        const rawUrl = String(backend.url || '').trim();
+        if (!/^https?:\/\//i.test(rawUrl)) {
+          return { ok: false, engine: backend.label, error: 'Custom search URL must start with http:// or https://.' };
+        }
+        if (/^http:\/\//i.test(rawUrl) && window.location && window.location.protocol === 'https:') {
+          return { ok: false, engine: backend.label, error: 'Custom search URL uses http:// from an HTTPS page (blocked by Mixed Content). Use https://.' };
+        }
+        const reqHeaders = { Accept: 'application/json' };
+        if (backend.apiKey) reqHeaders.Authorization = `Bearer ${backend.apiKey}`;
+
+        let resp;
+        if (/\{query\}/i.test(rawUrl)) {
+          const targetUrl = rawUrl.replace(/\{query\}/gi, encodeURIComponent(query));
+          resp = await fetch(targetUrl, { method: 'GET', headers: reqHeaders, signal: wsCtrl.signal });
+        } else {
+          let getUrl;
+          if (rawUrl.includes('?')) {
+            getUrl = `${rawUrl}&q=${encodeURIComponent(query)}&format=json`;
+          } else {
+            const base = rawUrl.replace(/\/+$/, '');
+            const searchPath = /\/search$/i.test(base) ? base : `${base}/search`;
+            getUrl = `${searchPath}?q=${encodeURIComponent(query)}&format=json`;
+          }
+          resp = await fetch(getUrl, { method: 'GET', headers: reqHeaders, signal: wsCtrl.signal });
+          if (resp.status === 405 || resp.status === 404) {
+            const postHeaders = Object.assign({ 'Content-Type': 'application/json' }, reqHeaders);
+            resp = await fetch(rawUrl, {
+              method: 'POST',
+              headers: postHeaders,
+              body: JSON.stringify({ query, q: query, max_results: maxResults, topic }),
+              signal: wsCtrl.signal
+            });
+          }
+        }
+
+        if (!resp.ok) {
+          const detail = await parseResponseErrorText(resp);
+          return { ok: false, engine: backend.label, error: `Custom search HTTP ${resp.status}${detail ? ': ' + detail : ''}` };
+        }
+        const data = await resp.json();
+        const rawItems = Array.isArray(data && data.results)
+          ? data.results
+          : (Array.isArray(data && data.organic)
+            ? data.organic
+            : (Array.isArray(data && data.items) ? data.items : (Array.isArray(data) ? data : [])));
+        const results = normalizeWebSearchSourceList(rawItems, maxResults);
+        const answer = sanitizeTextForLlmHistory(String((data && (data.answer || data.summary || data.text)) || '')).slice(0, 4000);
+        return {
+          ok: true,
+          engine: backend.label,
+          query,
+          answer: answer || undefined,
+          results
+        };
+      }
+
+      // 2. Tavily Direct BYOK (browser CORS-enabled)
+      if (backend.id === 'tavily') {
+        if (!/^tvly-/i.test(backend.apiKey) || backend.apiKey.length < 12) {
+          return { ok: false, engine: 'Tavily', error: 'Invalid Tavily API key format (must start with tvly-).' };
+        }
+        const resp = await fetch('https://api.tavily.com/search', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+          body: JSON.stringify({
+            api_key: backend.apiKey,
+            query,
+            search_depth: 'basic',
+            topic,
+            max_results: maxResults,
+            include_answer: true
+          }),
+          signal: wsCtrl.signal
+        });
+        if (!resp.ok) {
+          const detail = await parseResponseErrorText(resp);
+          return { ok: false, engine: 'Tavily', error: `Tavily HTTP ${resp.status}${detail ? ': ' + detail : ''}` };
+        }
+        const data = await resp.json();
+        const results = normalizeWebSearchSourceList(data && data.results, maxResults);
+        const answer = sanitizeTextForLlmHistory(String((data && data.answer) || '')).slice(0, 4000);
+        return {
+          ok: true,
+          engine: 'Tavily',
+          query,
+          answer: answer || undefined,
+          results
+        };
+      }
+
+      // 3. Serper Direct BYOK (browser CORS-enabled)
+      if (backend.id === 'serper') {
+        const serperUrl = topic === 'news' ? 'https://google.serper.dev/news' : 'https://google.serper.dev/search';
+        const resp = await fetch(serperUrl, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Accept: 'application/json',
+            'X-API-KEY': backend.apiKey
+          },
+          body: JSON.stringify({ q: query, num: maxResults }),
+          signal: wsCtrl.signal
+        });
+        if (!resp.ok) {
+          const detail = await parseResponseErrorText(resp);
+          return { ok: false, engine: 'Serper', error: `Serper HTTP ${resp.status}${detail ? ': ' + detail : ''}` };
+        }
+        const data = await resp.json();
+        const rawList = topic === 'news' ? (data && data.news) : (data && data.organic);
+        const results = normalizeWebSearchSourceList(rawList, maxResults);
+        const ansParts = [];
+        if (data && data.answerBox) {
+          const ab = data.answerBox;
+          const abTxt = ab.answer || ab.snippet || (Array.isArray(ab.snippetHighlighted) ? ab.snippetHighlighted.join(' ') : '');
+          if (abTxt) ansParts.push(String(abTxt));
+        }
+        if (data && data.knowledgeGraph && data.knowledgeGraph.description) {
+          ansParts.push(String(data.knowledgeGraph.description));
+        }
+        const answer = sanitizeTextForLlmHistory(ansParts.join('\n')).slice(0, 4000);
+        return {
+          ok: true,
+          engine: 'Serper',
+          query,
+          answer: answer || undefined,
+          results
+        };
+      }
+
+      // 4. OpenRouter default fallback (fast cheap sub-model + web plugin, zero extra keys)
+      if (backend.id === 'openrouter') {
+        const searchModel = resolveWebSearchOpenRouterModel();
+        const orHeaders = {
+          'Content-Type': 'application/json',
+          Accept: 'application/json',
+          Authorization: `Bearer ${backend.apiKey}`,
+          'HTTP-Referer': window.location.origin || 'https://localhost',
+          'X-Title': 'Bossbucket'
+        };
+        const orBody = {
+          model: searchModel.id,
+          messages: [
+            {
+              role: 'system',
+              content: 'You are a raw web-search extractor. Using the attached web search results, output concise, factual, unfiltered findings for the query: exact numbers, dates, specs, quotes, and source URLs. No intro, no filler, no speculation.'
+            },
+            { role: 'user', content: query }
+          ],
+          plugins: [{ id: 'web', max_results: maxResults }],
+          temperature: 0.1,
+          max_tokens: 1400,
+          stream: false,
+          usage: { include: true }
+        };
+        if (searchModel.supportsReasoning && Array.isArray(searchModel.thinkingLevels) && searchModel.thinkingLevels.includes('none')) {
+          orBody.reasoning = { enabled: false };
+        }
+
+        const resp = await fetch(`${OPENROUTER_API_BASE}/chat/completions`, {
+          method: 'POST',
+          headers: orHeaders,
+          body: JSON.stringify(orBody),
+          signal: wsCtrl.signal
+        });
+        captureRateLimitHeaders(resp.headers, searchModel.id);
+        if (!resp.ok) {
+          const detail = await parseResponseErrorText(resp);
+          return { ok: false, engine: 'OpenRouter Web', error: `OpenRouter Web HTTP ${resp.status}${detail ? ': ' + detail : ''}` };
+        }
+        const data = await resp.json();
+        const choice = data && data.choices && data.choices[0];
+        const msgObj = choice && choice.message;
+        let rawAnswer = '';
+        if (msgObj && typeof msgObj.content === 'string') {
+          rawAnswer = msgObj.content;
+        } else if (msgObj && Array.isArray(msgObj.content)) {
+          rawAnswer = msgObj.content
+            .filter((p) => p && p.type === 'text' && typeof p.text === 'string')
+            .map((p) => p.text)
+            .join('\n');
+        }
+
+        const rawSources = [];
+        if (msgObj && Array.isArray(msgObj.annotations)) {
+          msgObj.annotations.forEach((ann) => {
+            if (!ann) return;
+            if (ann.type === 'url_citation' && ann.url_citation && ann.url_citation.url) {
+              rawSources.push({
+                url: ann.url_citation.url,
+                title: ann.url_citation.title || '',
+                snippet: ann.url_citation.content || ''
+              });
+            } else if (ann.url) {
+              rawSources.push({ url: ann.url, title: ann.title || '', snippet: ann.content || '' });
+            }
+          });
+        }
+        if (Array.isArray(data && data.citations)) {
+          data.citations.forEach((c) => {
+            if (typeof c === 'string') rawSources.push({ url: c });
+            else if (c && c.url) rawSources.push({ url: c.url, title: c.title || '', snippet: c.snippet || '' });
+          });
+        }
+        const results = normalizeWebSearchSourceList(rawSources, maxResults);
+
+        if (data && data.usage) {
+          const u = data.usage;
+          const pTok = Number(u.prompt_tokens) || 0;
+          const cTok = Number(u.completion_tokens) || 0;
+          const totTok = Number(u.total_tokens) || (pTok + cTok);
+          const { cachedTokens, cacheWriteTokens } = extractCachedTokensFromUsage(u);
+          let wsCost = 0;
+          if (typeof u.cost === 'number') {
+            wsCost = u.cost;
+          } else if (searchModel.pricing) {
+            wsCost = pTok * (searchModel.pricing.prompt || 0) + cTok * (searchModel.pricing.completion || 0);
+          }
+          recordUsageEntry({
+            type: 'chat',
+            provider: 'openrouter',
+            providerLabel: 'OpenRouter',
+            isOpenRouter: true,
+            modelId: searchModel.id,
+            modelLabel: `${searchModel.label || searchModel.id} (web search)`,
+            tokens: totTok,
+            promptTokens: pTok,
+            completionTokens: cTok,
+            cachedTokens,
+            cacheWriteTokens,
+            cost: wsCost,
+            isFree: Boolean(searchModel.isFree)
+          });
+          scheduleBalanceRefreshAfterRequest();
+        }
+
+        const cleanAnswer = sanitizeTextForLlmHistory(rawAnswer).slice(0, 6000);
+        return {
+          ok: true,
+          engine: 'OpenRouter Web',
+          query,
+          answer: cleanAnswer || undefined,
+          results
+        };
+      }
+
+      // 5. Google AI Studio native Gemini Google Search grounding (CORS-enabled)
+      if (backend.id === 'gemini') {
+        const gemModels = ['gemini-2.5-flash-lite', 'gemini-2.5-flash'];
+        let resp = null;
+        let usedGemModel = gemModels[0];
+        let lastErrDetail = '';
+
+        for (let gi = 0; gi < gemModels.length; gi++) {
+          usedGemModel = gemModels[gi];
+          const gemUrl = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(usedGemModel)}:generateContent?key=${encodeURIComponent(backend.apiKey)}`;
+          resp = await fetch(gemUrl, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+            body: JSON.stringify({
+              systemInstruction: {
+                parts: [{
+                  text: 'You are a raw web-search extractor. Search Google and return concise, objective factual findings for the query: exact numbers, dates, names, specs, and details. No intro or conversational filler.'
+                }]
+              },
+              contents: [{ role: 'user', parts: [{ text: query }] }],
+              tools: [{ google_search: {} }],
+              generationConfig: { temperature: 0.1, maxOutputTokens: 1400 }
+            }),
+            signal: wsCtrl.signal
+          });
+          if (resp.ok) break;
+          lastErrDetail = await parseResponseErrorText(resp);
+          if (resp.status === 429 && typeof parseGeminiQuotaError === 'function') {
+            parseGeminiQuotaError(lastErrDetail, usedGemModel);
+            bus.emit('balance:updated');
+          }
+          if (resp.status !== 404 && resp.status !== 400) break;
+        }
+
+        if (!resp || !resp.ok) {
+          return {
+            ok: false,
+            engine: 'Google Search (Gemini)',
+            error: `Gemini Search HTTP ${resp ? resp.status : 0}${lastErrDetail ? ': ' + lastErrDetail : ''}`
+          };
+        }
+
+        const data = await resp.json();
+        const cand = data && Array.isArray(data.candidates) ? data.candidates[0] : null;
+        const parts = cand && cand.content && Array.isArray(cand.content.parts) ? cand.content.parts : [];
+        const rawAnswer = parts
+          .filter((p) => p && typeof p.text === 'string')
+          .map((p) => p.text)
+          .join('\n');
+
+        const rawSources = [];
+        const gMeta = cand && cand.groundingMetadata;
+        if (gMeta && Array.isArray(gMeta.groundingChunks)) {
+          gMeta.groundingChunks.forEach((ch) => {
+            if (ch && ch.web && ch.web.uri) {
+              rawSources.push({ url: ch.web.uri, title: ch.web.title || '' });
+            }
+          });
+        }
+        const results = normalizeWebSearchSourceList(rawSources, maxResults);
+
+        const um = data && data.usageMetadata;
+        if (um) {
+          const pTok = Number(um.promptTokenCount) || 0;
+          const cTok = Number(um.candidatesTokenCount) || 0;
+          const totTok = Number(um.totalTokenCount) || (pTok + cTok);
+          const cachedTokens = Number(um.cachedContentTokenCount) || 0;
+          recordUsageEntry({
+            type: 'chat',
+            provider: 'gemini',
+            providerLabel: 'Google AI Studio',
+            isOpenRouter: false,
+            modelId: usedGemModel,
+            modelLabel: `${formatShortModelLabel({ id: usedGemModel }, 'gemini')} (web search)`,
+            tokens: totTok,
+            promptTokens: pTok,
+            completionTokens: cTok,
+            cachedTokens,
+            cacheWriteTokens: 0,
+            cost: 0,
+            isFree: true
+          });
+          bus.emit('balance:updated');
+        }
+
+        return {
+          ok: true,
+          engine: 'Google Search (Gemini)',
+          query,
+          answer: sanitizeTextForLlmHistory(rawAnswer).slice(0, 6000) || undefined,
+          results
+        };
+      }
+
+      // 6. OpenAI Direct Responses API web_search fallback
+      if (backend.id === 'openai') {
+        const oaiBase = String(backend.url || 'https://api.openai.com/v1').replace(/\/+$/, '');
+        const oaiHeaders = {
+          'Content-Type': 'application/json',
+          Accept: 'application/json',
+          Authorization: `Bearer ${backend.apiKey}`
+        };
+        const resp = await fetch(`${oaiBase}/responses`, {
+          method: 'POST',
+          headers: oaiHeaders,
+          body: JSON.stringify({
+            model: 'gpt-4o-mini',
+            instructions: 'Search the web and return concise raw factual findings for the query: key facts, numbers, dates, specs, and URLs. No filler.',
+            input: query,
+            tools: [{ type: 'web_search_preview' }],
+            max_output_tokens: 1400
+          }),
+          signal: wsCtrl.signal
+        });
+        if (!resp.ok) {
+          const detail = await parseResponseErrorText(resp);
+          return { ok: false, engine: 'OpenAI Web', error: `OpenAI Web HTTP ${resp.status}${detail ? ': ' + detail : ''}` };
+        }
+        const data = await resp.json();
+        let rawAnswer = typeof (data && data.output_text) === 'string' ? data.output_text : '';
+        const rawSources = [];
+        if (Array.isArray(data && data.output)) {
+          data.output.forEach((item) => {
+            if (!item || !Array.isArray(item.content)) return;
+            item.content.forEach((blk) => {
+              if (!blk) return;
+              if (!rawAnswer && typeof blk.text === 'string') rawAnswer += (rawAnswer ? '\n' : '') + blk.text;
+              if (Array.isArray(blk.annotations)) {
+                blk.annotations.forEach((ann) => {
+                  if (ann && ann.url) rawSources.push({ url: ann.url, title: ann.title || '' });
+                });
+              }
+            });
+          });
+        }
+        const results = normalizeWebSearchSourceList(rawSources, maxResults);
+        return {
+          ok: true,
+          engine: 'OpenAI Web',
+          query,
+          answer: sanitizeTextForLlmHistory(rawAnswer).slice(0, 6000) || undefined,
+          results
+        };
+      }
+
+      return { ok: false, error: `Unsupported web search backend: ${backend.id}` };
+    } catch (err) {
+      if (mainController && mainController.signal && mainController.signal.aborted) {
+        throw err;
+      }
+      if (err && err.name === 'AbortError') {
+        return { ok: false, engine: backend.label, error: 'Web search timed out.' };
+      }
+      return { ok: false, engine: backend.label, error: `Web search failed (${(err && err.message) || 'network/CORS'})` };
+    } finally {
+      clearTimeout(timeoutId);
+      if (mainController && mainController.signal) {
+        mainController.signal.removeEventListener('abort', onMainAbort);
+      }
+    }
+  }
+
   function isToolsRejectionError(status, detail, isSelfHost = false) {
     if (status !== 400 && status !== 422) return false;
     const lower = String(detail || '').toLowerCase();
@@ -4780,7 +5322,8 @@
     resolvedAttMap = null,
     loreEval = null,
     hasLoreTool = false,
-    fullMessages = null
+    fullMessages = null,
+    hasWebSearchTool = false
   ) {
     const out = [];
     const isHandoffEntrance = Boolean(handoffOpts && typeof handoffOpts === 'object');
@@ -4839,7 +5382,7 @@
       ? getEffectiveHistoryAccessForPersona(activePersona)
       : getAiHistoryAccessLevel();
     const effPersonaAccess = getEffectivePersonaAccessForPersona(activePersona);
-    sysParts.push(buildClientSystemProtocol(effHistoryAccess, activePersona, hasLoreTool, effPersonaAccess));
+    sysParts.push(buildClientSystemProtocol(effHistoryAccess, activePersona, hasLoreTool, effPersonaAccess, hasWebSearchTool));
     const sysInstructions = sysParts.join('\n\n');
 
     if (sysInstructions) {
@@ -6004,8 +6547,13 @@
       }
     }
 
+    const webSearchBackend = typeof resolveWebSearchBackend === 'function'
+      ? resolveWebSearchBackend(endpoint)
+      : null;
+    const useWebSearchTool = Boolean(modelSupportsTools && webSearchBackend && webSearchBackend.available);
     const useLoreTool = Boolean(loreToolDef);
     const combinedTools = [];
+    if (useWebSearchTool) combinedTools.push(AI_WEB_SEARCH_TOOL);
     if (historyToolDefs.length > 0) combinedTools.push(...historyToolDefs);
     if (personaToolDefs.length > 0) combinedTools.push(...personaToolDefs);
     if (useLoreTool) combinedTools.push(loreToolDef);
@@ -6049,7 +6597,8 @@
       resolvedAttMap,
       loreEval,
       useLoreTool,
-      ephemeralContextMsgs
+      ephemeralContextMsgs,
+      useWebSearchTool
     );
 
     const apiModelId = (endpoint.provider === 'gemini' && /^models\//i.test(String(capturedModelId || '')))
@@ -6455,7 +7004,8 @@
               resolvedAttMap,
               loreEval,
               useLoreTool,
-              ephemeralContextMsgs
+              ephemeralContextMsgs,
+              useWebSearchTool
             );
             resp = await fetch(endpoint.url, {
               method: 'POST',
@@ -6838,7 +7388,39 @@
             const callName = tc.name;
             let resultStr = '';
 
-            if (callName === 'read_lore_nodes' && APP.lore && typeof APP.lore.executeReadLoreTool === 'function') {
+            if (isWebSearchToolName(callName)) {
+              const normArgs = parseToolArgumentsSafe(tc.arguments) || {};
+              const sig = `web_search:${JSON.stringify({
+                q: String(normArgs.query || normArgs.q || '').trim().toLowerCase(),
+                t: String(normArgs.topic || 'general').toLowerCase(),
+                n: Math.max(1, Math.min(8, Math.round(Number(normArgs.max_results) || 5)))
+              })}`;
+              if (executedReadToolSigs.has(sig)) {
+                resultStr = JSON.stringify({
+                  ok: true,
+                  duplicate: true,
+                  note: 'Already searched this exact query in this turn; use the previous results above.'
+                });
+              } else {
+                executedReadToolSigs.add(sig);
+                aiMsg.plainText = '';
+                aiMsg.streaming = false;
+                aiMsg.liveThinking = 'Searching web…';
+                APP.feed.scheduleStreamUpdate(aiMsg);
+                const wsRes = await executeWebSearchToolCall(tc, {
+                  backend: webSearchBackend,
+                  endpoint,
+                  mainController: controller
+                });
+                if (state.generatingMsgId !== aiId || controller.signal.aborted) return;
+                if (wsRes && wsRes.ok && Array.isArray(wsRes.results)) {
+                  wsRes.results.forEach((item) => {
+                    if (item && item.url) appendUniqueCitation(item.url, item.title || '');
+                  });
+                }
+                resultStr = JSON.stringify(wsRes || { ok: false, error: 'Web search failed' });
+              }
+            } else if (callName === 'read_lore_nodes' && APP.lore && typeof APP.lore.executeReadLoreTool === 'function') {
               resultStr = APP.lore.executeReadLoreTool(tc.arguments, effectivePersona, activeLoreTree, chat.id);
             } else if (isHistoryReadToolName(callName)) {
               const normArgs = parseToolArgumentsSafe(tc.arguments) || {};

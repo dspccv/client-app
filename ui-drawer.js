@@ -17,6 +17,7 @@
     normalizeColorSchemePreset, normalizeColorSchemePresets, buildColorSchemePresetExportPayload, parseColorSchemePresetFile,
     normalizeEndpointUrl, normalizeSelfHostUrl, detectCustomApiProvider, getProviderDisplayLabel,
     normalizeCustomProviderEntries, normalizeGlobalSelfHost, normalizeCustomStt,
+    normalizeWebSearchUrl, normalizeWebSearch, resolveWebSearchBackend,
     getGlobalLlmEndpoints, findGlobalKeyForProvider, getActivePersona,
     hasGeminiAiStudioKey, getLlmVendorIcon,
     clampHandsFreePauseSec, normalizeHandsFreeButton, normalizeHandsFreeSecondaryButton, getHandsFreeButtonLabel,
@@ -34,6 +35,15 @@
   const drawerAdvancedAccordionCollapse = document.getElementById('drawerAdvancedAccordionCollapse');
   const apiAccordionBtn = document.getElementById('apiAccordionBtn');
   const apiAccordionCollapse = document.getElementById('apiAccordionCollapse');
+  const webSearchAccordionBtn = document.getElementById('webSearchAccordionBtn');
+  const webSearchAccordionCollapse = document.getElementById('webSearchAccordionCollapse');
+  const webSearchBtnVal = document.getElementById('webSearchBtnVal');
+  const webSearchEnabledToggle = document.getElementById('webSearchEnabledToggle');
+  const webSearchEnabledVal = document.getElementById('webSearchEnabledVal');
+  const webSearchEngineVal = document.getElementById('webSearchEngineVal');
+  const webSearchControlsWrap = document.getElementById('webSearchControlsWrap');
+  const webSearchApiKeyInput = document.getElementById('webSearchApiKeyInput');
+  const webSearchCustomUrlInput = document.getElementById('webSearchCustomUrlInput');
   const micAccordionBtn = document.getElementById('micAccordionBtn');
   const micAccordionCollapse = document.getElementById('micAccordionCollapse');
   const micSttLabel = document.getElementById('micSttLabel');
@@ -669,6 +679,7 @@
       }))
     );
     state.customProviderKeys = normalized;
+    syncWebSearchUI();
 
     const saveNow = () => {
       if (typeof idbPut === 'function') {
@@ -1096,6 +1107,113 @@
       if (state.micState !== 'idle' || drawerSelfHostRefreshBtn.disabled) return;
       applyGlobalSelfHostUpdate({ immediate: true, fetch: true, showFeedback: true, force: true });
     });
+  }
+
+  /* =========================================================================
+     WEB SEARCH ACCORDION (GLOBAL TOGGLE + AUTO FALLBACK + OPTIONAL BYOK/URL)
+     ========================================================================= */
+  function syncWebSearchUI() {
+    const ws = normalizeWebSearch(state.webSearch);
+    state.webSearch = ws;
+    const isMicLocked = state.micState !== 'idle';
+    const on = Boolean(ws.enabled);
+    const backend = typeof resolveWebSearchBackend === 'function'
+      ? resolveWebSearchBackend()
+      : { available: false, label: on ? 'Auto' : 'Off' };
+
+    if (webSearchBtnVal) {
+      webSearchBtnVal.textContent = on ? (backend.label || 'Auto') : 'Off';
+    }
+    if (webSearchEnabledToggle) {
+      webSearchEnabledToggle.setAttribute('aria-checked', String(on));
+      const pill = webSearchEnabledToggle.querySelector('.audio-toggle-btn');
+      if (pill) pill.classList.toggle('is-on', on);
+      webSearchEnabledToggle.disabled = isMicLocked;
+      if (isMicLocked) webSearchEnabledToggle.setAttribute('aria-disabled', 'true');
+      else webSearchEnabledToggle.removeAttribute('aria-disabled');
+    }
+    if (webSearchEnabledVal) {
+      webSearchEnabledVal.textContent = on ? 'On' : 'Off';
+    }
+    if (webSearchEngineVal) {
+      webSearchEngineVal.textContent = on ? (backend.label || 'Auto') : 'Off';
+    }
+
+    const subDis = !on || isMicLocked;
+    if (webSearchControlsWrap) {
+      webSearchControlsWrap.classList.toggle('is-disabled', subDis);
+    }
+    [webSearchApiKeyInput, webSearchCustomUrlInput].forEach((el) => {
+      if (!el) return;
+      el.disabled = subDis;
+      if (subDis) el.setAttribute('aria-disabled', 'true');
+      else el.removeAttribute('aria-disabled');
+    });
+
+    if (webSearchApiKeyInput && webSearchApiKeyInput !== document.activeElement) {
+      webSearchApiKeyInput.value = ws.apiKey || '';
+    }
+    if (webSearchCustomUrlInput && webSearchCustomUrlInput !== document.activeElement) {
+      webSearchCustomUrlInput.value = ws.customUrl || '';
+    }
+  }
+
+  if (webSearchAccordionBtn && webSearchAccordionCollapse) {
+    webSearchAccordionBtn.addEventListener('click', () => {
+      if (state.micState !== 'idle') return;
+      const isOpen = webSearchAccordionBtn.classList.toggle('open');
+      webSearchAccordionCollapse.classList.toggle('open', isOpen);
+      webSearchAccordionBtn.setAttribute('aria-expanded', String(isOpen));
+      state.webSearchAccordionOpen = isOpen;
+      if (isOpen) {
+        syncWebSearchUI();
+      }
+    });
+  }
+
+  if (webSearchEnabledToggle) {
+    webSearchEnabledToggle.addEventListener('click', () => {
+      if (state.micState !== 'idle') return;
+      const ws = normalizeWebSearch(state.webSearch);
+      ws.enabled = !ws.enabled;
+      state.webSearch = ws;
+      syncWebSearchUI();
+      persistSettings(true);
+    });
+  }
+
+  if (webSearchApiKeyInput) {
+    webSearchApiKeyInput.addEventListener('input', () => {
+      state.webSearch = normalizeWebSearch(Object.assign({}, state.webSearch, { apiKey: webSearchApiKeyInput.value }));
+      syncWebSearchUI();
+      persistSettings(false);
+    });
+    const commitWsKey = () => {
+      const clean = String(webSearchApiKeyInput.value || '').trim().slice(0, 256);
+      state.webSearch = normalizeWebSearch(Object.assign({}, state.webSearch, { apiKey: clean }));
+      if (webSearchApiKeyInput.value !== clean) webSearchApiKeyInput.value = clean;
+      syncWebSearchUI();
+      persistSettings(true);
+    };
+    webSearchApiKeyInput.addEventListener('change', commitWsKey);
+    webSearchApiKeyInput.addEventListener('blur', commitWsKey);
+  }
+
+  if (webSearchCustomUrlInput) {
+    webSearchCustomUrlInput.addEventListener('input', () => {
+      state.webSearch = normalizeWebSearch(Object.assign({}, state.webSearch, { customUrl: normalizeWebSearchUrl(webSearchCustomUrlInput.value) }));
+      syncWebSearchUI();
+      persistSettings(false);
+    });
+    const commitWsUrl = () => {
+      const clean = normalizeWebSearchUrl(webSearchCustomUrlInput.value);
+      state.webSearch = normalizeWebSearch(Object.assign({}, state.webSearch, { customUrl: clean }));
+      if (webSearchCustomUrlInput.value !== clean) webSearchCustomUrlInput.value = clean;
+      syncWebSearchUI();
+      persistSettings(true);
+    };
+    webSearchCustomUrlInput.addEventListener('change', commitWsUrl);
+    webSearchCustomUrlInput.addEventListener('blur', commitWsUrl);
   }
 
   /* =========================================================================
@@ -3084,6 +3202,7 @@
     }
     loadCustomProviderKeys();
     syncGlobalSelfHostUI();
+    syncWebSearchUI();
     syncMicSttUI();
     syncPrivacyUI();
     syncMediaHeaderUI();
@@ -3094,6 +3213,7 @@
   function handleOrKeyChange(immediateFetch = false) {
     const val = (orKeyInput.value || '').trim();
     state.apiKeys.openrouter = val;
+    syncWebSearchUI();
     persistSettings(immediateFetch);
 
     clearTimeout(keyReloadTimer);
@@ -3816,6 +3936,7 @@
   });
 
   bus.on('models:updated', () => {
+    syncWebSearchUI();
     if (state.balanceAccordionOpen) renderStatsPanelContent();
   });
 
@@ -3836,6 +3957,7 @@
     isOpen: () => Boolean(drawer && drawer.classList.contains('open')),
     syncSettings: syncDrawerSettingsUI,
     syncBalanceBtn: syncBalanceButtonUI,
+    syncWebSearch: syncWebSearchUI,
     syncMicStt: syncMicSttUI,
     startHandsFreeButtonDetect,
     syncPrivacy: syncPrivacyUI,

@@ -12,7 +12,7 @@
     normalizeAiHistoryAccess, clampAutoBackupIntervalMin, clampAutoBackupMaxFiles,
     normalizePinMode, getPinDigitLength, normalizePinHash, isPinLockActive, syncPinLockCacheFlag,
     normalizeColorScheme, applyColorScheme, normalizeColorSchemePresets,
-    normalizeCustomProviderEntries, normalizeGlobalSelfHost, normalizeCustomStt,
+    normalizeCustomProviderEntries, normalizeGlobalSelfHost, normalizeCustomStt, normalizeWebSearch,
     getPersonaEndpointConfig, findGlobalKeyForProvider,
     clampHandsFreePauseSec, normalizeHandsFreeButton, normalizeHandsFreeSecondaryButton,
     normalizeUserProfile, normalizePersona, getPersonaAiHistoryAccess, ensureUniquePersonaNames, clampDspBipolar20, clampDspCompressorPercent, normalizeVoicePreset,
@@ -107,6 +107,9 @@
       }
       if (s.customStt && typeof s.customStt === 'object') {
         state.customStt = normalizeCustomStt(s.customStt);
+      }
+      if (typeof normalizeWebSearch === 'function') {
+        state.webSearch = normalizeWebSearch(s.webSearch);
       }
       if (typeof s.nextOrder === 'number') state.nextOrder = s.nextOrder;
       if (typeof s.flexEnabled === 'boolean') state.flexEnabled = s.flexEnabled;

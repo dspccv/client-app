@@ -2071,6 +2071,31 @@
     };
   }
 
+  const WEB_SEARCH_DEFAULTS = Object.freeze({
+    enabled: true,
+    apiKey: '',
+    customUrl: ''
+  });
+
+  function normalizeWebSearchUrl(v) {
+    if (typeof v !== 'string') return '';
+    let s = v.trim().slice(0, 360);
+    if (!s) return '';
+    if (!s.includes('?')) {
+      s = s.replace(/\/+$/, '');
+    }
+    return s;
+  }
+
+  function normalizeWebSearch(raw) {
+    const src = raw && typeof raw === 'object' ? raw : {};
+    return {
+      enabled: src.enabled !== undefined ? Boolean(src.enabled) : WEB_SEARCH_DEFAULTS.enabled,
+      apiKey: typeof src.apiKey === 'string' ? src.apiKey.trim().slice(0, 256) : '',
+      customUrl: normalizeWebSearchUrl(src.customUrl || '')
+    };
+  }
+
   function normalizePersona(raw, fallbackAccess = 'read_write', fallbackPersonaAccess = 'read') {
     const src = raw && typeof raw === 'object' ? raw : {};
     const fbAccess = normalizeAiHistoryAccess(fallbackAccess);
@@ -2578,6 +2603,160 @@
       model: state.sttId,
       isOpenRouter: true,
       providerLabel: 'OpenRouter'
+    };
+  }
+
+  function resolveWebSearchBackend(activeEndpointOverride = null) {
+    const ws = normalizeWebSearch(state.webSearch);
+    if (!ws.enabled) {
+      return {
+        available: false,
+        id: 'off',
+        label: 'Off',
+        source: 'off',
+        apiKey: '',
+        url: '',
+        isOpenRouter: false,
+        provider: 'off'
+      };
+    }
+
+    if (ws.customUrl) {
+      let hostLabel = 'Custom URL';
+      try {
+        const u = new URL(ws.customUrl.replace(/\{query\}/gi, 'test'));
+        if (u.hostname) hostLabel = u.hostname;
+      } catch (_) {}
+      return {
+        available: true,
+        id: 'custom_url',
+        label: hostLabel,
+        source: 'custom',
+        apiKey: ws.apiKey,
+        url: ws.customUrl,
+        isOpenRouter: false,
+        provider: 'custom_url'
+      };
+    }
+
+    if (ws.apiKey) {
+      if (/^tvly-/i.test(ws.apiKey)) {
+        return {
+          available: true,
+          id: 'tavily',
+          label: 'Tavily',
+          source: 'byok',
+          apiKey: ws.apiKey,
+          url: 'https://api.tavily.com/search',
+          isOpenRouter: false,
+          provider: 'tavily'
+        };
+      }
+      return {
+        available: true,
+        id: 'serper',
+        label: 'Serper',
+        source: 'byok',
+        apiKey: ws.apiKey,
+        url: 'https://google.serper.dev/search',
+        isOpenRouter: false,
+        provider: 'serper'
+      };
+    }
+
+    const activeEp = (activeEndpointOverride && typeof activeEndpointOverride === 'object')
+      ? activeEndpointOverride
+      : getActiveSessionLlmEndpoint();
+
+    if (activeEp && activeEp.isOpenRouter && activeEp.apiKey) {
+      return {
+        available: true,
+        id: 'openrouter',
+        label: 'OpenRouter',
+        source: 'active',
+        apiKey: activeEp.apiKey,
+        url: OPENROUTER_API_BASE,
+        isOpenRouter: true,
+        provider: 'openrouter'
+      };
+    }
+    if (activeEp && activeEp.provider === 'gemini' && activeEp.apiKey) {
+      return {
+        available: true,
+        id: 'gemini',
+        label: 'Google AI Studio',
+        source: 'active',
+        apiKey: activeEp.apiKey,
+        url: 'https://generativelanguage.googleapis.com/v1beta',
+        isOpenRouter: false,
+        provider: 'gemini'
+      };
+    }
+    if (activeEp && activeEp.provider === 'openai' && activeEp.apiKey) {
+      return {
+        available: true,
+        id: 'openai',
+        label: 'OpenAI',
+        source: 'active',
+        apiKey: activeEp.apiKey,
+        url: activeEp.baseUrl || 'https://api.openai.com/v1',
+        isOpenRouter: false,
+        provider: 'openai'
+      };
+    }
+
+    const globalOrKey = String((state.apiKeys && state.apiKeys.openrouter) || '').trim() ||
+      ((findGlobalKeyForProvider('openrouter') || {}).apiKey || '');
+    if (globalOrKey) {
+      return {
+        available: true,
+        id: 'openrouter',
+        label: 'OpenRouter',
+        source: 'fallback',
+        apiKey: globalOrKey,
+        url: OPENROUTER_API_BASE,
+        isOpenRouter: true,
+        provider: 'openrouter'
+      };
+    }
+
+    const globalGem = findGlobalKeyForProvider('gemini');
+    if (globalGem && globalGem.apiKey) {
+      return {
+        available: true,
+        id: 'gemini',
+        label: 'Google AI Studio',
+        source: 'fallback',
+        apiKey: globalGem.apiKey,
+        url: 'https://generativelanguage.googleapis.com/v1beta',
+        isOpenRouter: false,
+        provider: 'gemini'
+      };
+    }
+
+    const globalOai = findGlobalKeyForProvider('openai');
+    if (globalOai && globalOai.apiKey) {
+      return {
+        available: true,
+        id: 'openai',
+        label: 'OpenAI',
+        source: 'fallback',
+        apiKey: globalOai.apiKey,
+        url: globalOai.url || 'https://api.openai.com/v1',
+        isOpenRouter: false,
+        provider: 'openai'
+      };
+    }
+
+    return {
+      available: false,
+      id: 'none',
+      label: 'No API key',
+      source: 'none',
+      apiKey: '',
+      url: '',
+      isOpenRouter: false,
+      provider: 'none'
     };
   }
 
@@ -3721,6 +3900,12 @@
       selfHostApiKey: '',
       selfHostModel: ''
     },
+    webSearch: {
+      enabled: true,
+      apiKey: '',
+      customUrl: ''
+    },
+    webSearchAccordionOpen: false,
     activeLlmEndpointKey: '',
 
     chatModels: JSON.parse(JSON.stringify(FALLBACK_GEMINI_MODELS)),
@@ -3919,6 +4104,7 @@
       customProviderKeys: normalizeCustomProviderEntries(state.customProviderKeys),
       globalSelfHost: normalizeGlobalSelfHost(state.globalSelfHost),
       customStt: normalizeCustomStt(state.customStt),
+      webSearch: normalizeWebSearch(state.webSearch),
       activeChatId: state.activeChatId,
       nextOrder: state.nextOrder,
       modelId: state.modelId,
@@ -7905,7 +8091,7 @@
     DB_NAME, DB_VERSION, CHAT_TAIL_LIMIT, CHAT_ARCHIVE_CHUNK_SIZE, OPENROUTER_API_BASE,
     BACKUP_MIN_INTERVAL_MIN, BACKUP_MAX_INTERVAL_MIN, BACKUP_DEFAULT_INTERVAL_MIN,
     BACKUP_MIN_MAX_FILES, BACKUP_MAX_MAX_FILES, BACKUP_DEFAULT_MAX_FILES,
-    PIN_LOCK_STORAGE_KEY, PIN_LOCK_MODES, COLOR_SCHEME_STORAGE_KEY, COLOR_SCHEME_PRESET_TYPE, COLOR_SCHEME_DEFAULTS,
+    PIN_LOCK_STORAGE_KEY, PIN_LOCK_MODES, COLOR_SCHEME_STORAGE_KEY, COLOR_SCHEME_PRESET_TYPE, COLOR_SCHEME_DEFAULTS, WEB_SEARCH_DEFAULTS,
     HANDS_FREE_PAUSE_MIN_SEC, HANDS_FREE_PAUSE_MAX_SEC, HANDS_FREE_PAUSE_DEFAULT_SEC, HANDS_FREE_DEFAULT_RING_COLOR, HANDS_FREE_BUTTON_OPTIONS,
     PERSONA_MODES, TTS_SPEECH_MODES, LORE_DEFAULTS, LORE_KV_PREFIX,
     ALL_THINKING_LEVELS, CUSTOM_API_PROVIDERS, CUSTOM_API_PROVIDER_META, PROVIDER_URL_PRESETS, FALLBACK_GEMINI_MODELS, AI_HISTORY_ACCESS_OPTIONS, AI_PERSONA_ACCESS_OPTIONS,
@@ -7942,7 +8128,7 @@
     clampHandsFreePauseSec, normalizeHandsFreeButton, normalizeHandsFreeSecondaryButton, getHandsFreeButtonLabel,
     generatePersonaId, normalizePersonaMode, normalizeTtsSpeechMode, getActiveSpeechMode, clampLoreTokenBudget, clampLoreStickyTurns,
     normalizeUserProfile, getEffectiveUserProfile, normalizeAlternateGreetings, normalizeCardMeta, getPersonaLoreKey,
-    normalizeEndpointUrl, detectProviderFromUrl, normalizeCustomApiProvider, detectCustomApiProvider, getProviderDisplayLabel, normalizeLockReasoning, normalizeSelfHostUrl, normalizePortableModelSlug, extractPortableModelFamily, resolvePortableModelId, normalizeCustomProviderEntry, normalizeCustomProviderEntries, normalizeGlobalSelfHost, normalizeCustomStt, getGlobalLlmEndpoints, getAvailableLlmEndpoints, resolveLlmEndpointByKey, getActiveSessionLlmEndpoint, findGlobalKeyForProvider, getVoiceEndpointConfig, getSttEndpointConfig, getPersonaLockedModelId, getPersonaEndpointConfig, normalizeHexColor, normalizePersonaVisual, normalizePersona, isPersonaDraftDirty,
+    normalizeEndpointUrl, detectProviderFromUrl, normalizeCustomApiProvider, detectCustomApiProvider, getProviderDisplayLabel, normalizeLockReasoning, normalizeSelfHostUrl, normalizePortableModelSlug, extractPortableModelFamily, resolvePortableModelId, normalizeCustomProviderEntry, normalizeCustomProviderEntries, normalizeGlobalSelfHost, normalizeCustomStt, normalizeWebSearchUrl, normalizeWebSearch, resolveWebSearchBackend, getGlobalLlmEndpoints, getAvailableLlmEndpoints, resolveLlmEndpointByKey, getActiveSessionLlmEndpoint, findGlobalKeyForProvider, getVoiceEndpointConfig, getSttEndpointConfig, getPersonaLockedModelId, getPersonaEndpointConfig, normalizeHexColor, normalizePersonaVisual, normalizePersona, isPersonaDraftDirty,
     getLlmVendorKey, getTtsVendorKey, getLlmVendorIcon, getTtsVendorIcon, getActivePersona, getPersonaAiHistoryAccess, getEffectiveAiHistoryAccess, getPersonaAiPersonaAccess, getPersonaResolvedDisplayName, isPersonaNameTaken, makeUniquePersonaName, ensureUniquePersonaNames, clampDspMacroPercent, normalizeDspPreset, matchDspPresetId, clampDspBipolar20, clampDspCompressorPercent, normalizeVoiceSamples, generateVoiceId, normalizeVoicePreset, findVoicePresetEntry, resolveVoicePresetKey, getVoicePresetDisplayName, getPersonasLinkedToVoice, ensureVoicePresetsNormalized, computeVoiceSampleRefs, findExistingVoiceSampleBySha256, getVoicePresetFingerprint, resolveImportedVoicePreset, isVoiceDraftDirty,
     ttsModelSupportsSamplingParams, getActiveTtsSamplingParams, formatTtsSamplingKey, buildVoiceSnapshot,
     formatUsd3, formatCompactInt,

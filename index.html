@@ -29,17 +29,17 @@
     html.pin-locked .pin-lock-overlay { opacity: 1; visibility: visible; pointer-events: auto; transition: none; }
     html.pin-locked .pin-lock-cancel-btn { visibility: hidden; pointer-events: none; }
   </style>
-  <link id="cssCore" rel="stylesheet" href="./styles-core.css?v=1.10.11">
-  <link id="cssPanels" rel="stylesheet" href="./styles-panels.css?v=1.10.11">
+  <link id="cssCore" rel="stylesheet" href="./styles-core.css?v=1.10.12">
+  <link id="cssPanels" rel="stylesheet" href="./styles-panels.css?v=1.10.12">
   <script data-cfasync="false">
     (function () {
       /* Single source of truth for release version: read ?v= from #cssCore so CSS, JS & UI badges never drift */
       try {
         var cssCoreEl = document.getElementById('cssCore');
         var vMatch = cssCoreEl && (cssCoreEl.getAttribute('href') || '').match(/[?&]v=([^&]+)/);
-        window.APP_VERSION = vMatch ? decodeURIComponent(vMatch[1]) : '1.10.11';
+        window.APP_VERSION = vMatch ? decodeURIComponent(vMatch[1]) : '1.10.12';
       } catch (_) {
-        window.APP_VERSION = '1.10.11';
+        window.APP_VERSION = '1.10.12';
       }
       /* Synchronous pre-body iOS Standalone PWA lock: runs before first paint, zero dependency on safe-area or visualViewport */
       try {
@@ -1624,6 +1624,56 @@
                       </div>
                     </div>
 
+                  <div class="audio-accordion is-sub" id="webSearchAccordion">
+                      <button class="audio-accordion-trigger" id="webSearchAccordionBtn" type="button" aria-expanded="false" aria-controls="webSearchAccordionCollapse">
+                        <span>Web Search</span>
+                        <span class="accordion-trigger-right">
+                          <span class="accordion-balance-val" id="webSearchBtnVal">Auto</span>
+                          <svg class="chev" viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9"></polyline></svg>
+                        </span>
+                      </button>
+                      <div class="audio-accordion-collapse" id="webSearchAccordionCollapse">
+                        <div class="audio-accordion-inner">
+                          <div class="drawer-accordion-plaque">
+                            <div class="backup-accordion-stack" id="webSearchAccordionBody">
+                              <div class="audio-card is-grouped" id="webSearchSettingsCard">
+                                <div class="audio-field-row" id="webSearchEnabledRow">
+                                  <span class="audio-field-label">Web Search</span>
+                                  <button class="audio-switch-btn" id="webSearchEnabledToggle" type="button" role="switch" aria-checked="true" aria-label="Enable Web Search">
+                                    <span class="audio-switch-val" id="webSearchEnabledVal">On</span>
+                                    <span class="audio-toggle-btn is-on" aria-hidden="true"></span>
+                                  </button>
+                                </div>
+
+                                <div class="audio-field-row" id="webSearchEngineRow">
+                                  <span class="audio-field-label">Active Engine</span>
+                                  <span class="accordion-balance-val" id="webSearchEngineVal">Auto</span>
+                                </div>
+                              </div>
+
+                              <div class="tagpack-controls-wrap" id="webSearchControlsWrap">
+                                <div class="audio-card is-grouped" id="webSearchCustomCard">
+                                  <div class="audio-field-row persona-api-subrow" id="webSearchApiKeyRow">
+                                    <label class="audio-field-label" for="webSearchApiKeyInput">Search API Key</label>
+                                    <input class="audio-input is-bare" id="webSearchApiKeyInput" type="password" placeholder="Optional (Tavily / Serper)" autocomplete="off" spellcheck="false" />
+                                  </div>
+
+                                  <div class="audio-field-row persona-api-subrow" id="webSearchCustomUrlRow">
+                                    <label class="audio-field-label" for="webSearchCustomUrlInput">Custom URL</label>
+                                    <input class="audio-input is-bare" id="webSearchCustomUrlInput" type="url" placeholder="Optional (SearXNG / Worker)" autocomplete="off" spellcheck="false" />
+                                  </div>
+                                </div>
+
+                                <div class="persona-selfhost-hint" id="webSearchHint">
+                                  Auto-uses your active or saved OpenRouter, Google AI Studio, or OpenAI key. Optionally enter a Tavily (<code>tvly-...</code>) or Serper key for direct browser search, or a CORS-enabled SearXNG / Cloudflare Worker URL (supports <code>{query}</code> placeholder).
+                                </div>
+                              </div>
+                            </div>
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+
                   <div class="audio-accordion is-sub" id="micSttAccordion">
                       <button class="audio-accordion-trigger" id="micAccordionBtn" type="button" aria-expanded="false" aria-controls="micAccordionCollapse">
                         <span>Microphone / STT</span>
@@ -2772,7 +2822,7 @@
 
   <script data-cfasync="false">
     (function () {
-      var v = window.APP_VERSION || '1.10.11';
+      var v = window.APP_VERSION || '1.10.12';
       var versionEls = document.querySelectorAll('[data-app-version]');
       for (var i = 0; i < versionEls.length; i++) {
         versionEls[i].textContent = 'v ' + v;
