@@ -18,7 +18,7 @@
     persistSettings, inferPresetTtsId, getTtsTagMode, ttsModelSupportsTagPack, normalizeTagPack,
     clampTtsTemperature, clampTtsTopP, clampTtsTopK,
     normalizeAiHistoryAccess, normalizeAiPersonaAccess, normalizePinMode,
-    normalizeHandsFreeButton, getHandsFreeButtonLabel,
+    normalizeHandsFreeButton, normalizeHandsFreeSecondaryButton, getHandsFreeButtonLabel,
     normalizePillBgAnimMode, normalizePillBgTune,
     normalizeEndpointUrl, normalizeCustomApiProvider, getAvailableLlmEndpoints,
     normalizeLockReasoning, getPersonaLockedModelId, getPersonaEndpointConfig,
@@ -1938,19 +1938,25 @@
       });
     }
 
-    if (type === 'handsFreeButton') {
+    if (type === 'handsFreeButton' || type === 'handsFreeSecondaryButton') {
+      const isSecondary = type === 'handsFreeSecondaryButton';
       anchorEl.classList.add('open');
       popoverMenu.classList.add('selector-menu');
-      const curBtn = normalizeHandsFreeButton(state.handsFreeButton);
+      const curPrim = normalizeHandsFreeButton(state.handsFreeButton);
+      const curSec = normalizeHandsFreeSecondaryButton(state.handsFreeSecondaryButton, curPrim);
+      const curBtn = isSecondary ? curSec : curPrim;
       const opts = Array.isArray(HANDS_FREE_BUTTON_OPTIONS) ? HANDS_FREE_BUTTON_OPTIONS : [];
       let html = '<div class="mdd-list">';
       opts.forEach((opt) => {
         const sel = curBtn === opt.id ? 'selected' : '';
+        const subText = (isSecondary && opt.id === 'off')
+          ? 'Swipe down on screen only'
+          : (opt.sub || '');
         html += `
           <button class="model-opt has-sub ${sel}" type="button" data-select-hf-btn="${escapeHtml(opt.id)}">
             <span class="model-opt-text">
               <span class="model-opt-main">${escapeHtml(opt.label)}</span>
-              <span class="model-opt-sub">${escapeHtml(opt.sub || '')}</span>
+              <span class="model-opt-sub">${escapeHtml(subText)}</span>
             </span>
             ${ICONS.mddCheck}
           </button>`;
@@ -1976,9 +1982,32 @@
 
       popoverMenu.querySelectorAll('[data-select-hf-btn]').forEach((btn) => {
         btn.addEventListener('click', () => {
-          state.handsFreeButton = normalizeHandsFreeButton(btn.dataset.selectHfBtn);
+          const picked = btn.dataset.selectHfBtn;
+          if (isSecondary) {
+            const nextSec = normalizeHandsFreeSecondaryButton(picked);
+            if (nextSec !== 'off' && nextSec === curPrim) {
+              state.handsFreeButton = (curSec !== 'off' && curSec !== nextSec)
+                ? curSec
+                : (nextSec !== 'single_tap' ? 'single_tap' : 'double_tap');
+            }
+            state.handsFreeSecondaryButton = normalizeHandsFreeSecondaryButton(nextSec, state.handsFreeButton);
+          } else {
+            const nextPrim = normalizeHandsFreeButton(picked);
+            state.handsFreeButton = nextPrim;
+            if (nextPrim !== 'off' && curSec === nextPrim) {
+              state.handsFreeSecondaryButton = normalizeHandsFreeSecondaryButton(
+                (curPrim !== 'off' && curPrim !== nextPrim)
+                  ? curPrim
+                  : (nextPrim !== 'double_tap' ? 'double_tap' : 'triple_tap'),
+                nextPrim
+              );
+            }
+          }
           if (APP.drawer && typeof APP.drawer.syncMicStt === 'function') {
             APP.drawer.syncMicStt();
+          }
+          if (APP.handsFree && typeof APP.handsFree.syncExternalState === 'function') {
+            APP.handsFree.syncExternalState();
           }
           persistSettings(true);
           closePopover();
@@ -1991,7 +2020,7 @@
           e.stopPropagation();
           closePopover();
           if (APP.drawer && typeof APP.drawer.startHandsFreeButtonDetect === 'function') {
-            APP.drawer.startHandsFreeButtonDetect();
+            APP.drawer.startHandsFreeButtonDetect(isSecondary ? 'secondary' : 'primary');
           }
         });
       }

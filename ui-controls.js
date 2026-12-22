@@ -1192,7 +1192,7 @@
   const t2PillRimStrokeEl = document.getElementById('t2PillRimStroke');
 
   function buildT2PillG2Path(w, h) {
-    const H = Math.max(10, Number(h) || 94);
+    const H = Math.max(10, Number(h) || 88);
     const W = Math.max(H, Number(w) || 358);
     const halfH = H / 2;
     const R = halfH * (46 / 47);
@@ -1227,7 +1227,7 @@
     if (!t2PillRimGradEl || !t2PillRimStrokeEl) return;
     if (tier2Collapsed || (tier2Row && tier2Row.classList.contains('has-custom-bg'))) return;
     const W = wOverride || t2PillG2LastW || 358;
-    const H = hOverride || t2PillG2LastH || 94;
+    const H = hOverride || t2PillG2LastH || 88;
 
     const rootCs = window.getComputedStyle(document.documentElement);
     const rawW = parseFloat(rootCs.getPropertyValue('--dock-rim-width'));
@@ -1293,7 +1293,7 @@
     if (!tier2Row || !t2PillShellEl) return;
     const rowW = Math.round((tier2Row.getBoundingClientRect().width || tier2Row.clientWidth || 0) * 100) / 100;
     if (rowW < 140) return;
-    const H = 94;
+    const H = 88;
     if (force || Math.abs(rowW - t2PillG2LastW) >= 0.25 || H !== t2PillG2LastH) {
       t2PillG2LastW = rowW;
       t2PillG2LastH = H;

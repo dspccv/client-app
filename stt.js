@@ -3,11 +3,12 @@
 
   const { state, dom, cfg, core, bus } = APP;
   const {
-    appShell, chatFeed, scrollBottomBtn, chatInput, sendBtn, micBtn, micIconSvg,
+    appShell, chatFeed, scrollBottomBtn, composerCapsule, chatInput, sendBtn, micBtn, micIconSvg,
     micStatusBar, recDot, micStatusTimer, micStatusHint
   } = dom;
   const { OPENROUTER_API_BASE, STT_MODELS, ICONS } = cfg;
   const {
+    idbGet, idbPut, getActiveChat,
     recordUsageEntry, captureRateLimitHeaders,
     getSttEndpointConfig,
     showToast, formatMMSS,
@@ -29,6 +30,188 @@
   let sttSessionToken = 0;
   let sttAbortController = null;
   let sttRetryTimer = null;
+
+  const COMPOSER_DRAFT_KEY = 'OpenRouterPWA_ComposerDraft_v1';
+  const PENDING_STT_KV_KEY = 'pendingSttAudio';
+  const PENDING_STT_MAX_AGE_MS = 24 * 60 * 60 * 1000;
+  let pendingSttJob = null; // { blob, ext, elapsedSec, createdAt }
+  let pendingSttBarEl = null;
+  let pendingSttRetryBtnEl = null;
+  let pendingSttLabelEl = null;
+  let pendingSttRetrying = false;
+
+  function persistComposerDraftImmediate(text) {
+    try {
+      if (!window.localStorage) return;
+      const str = typeof text === 'string' ? text.slice(0, 65536) : '';
+      if (str) window.localStorage.setItem(COMPOSER_DRAFT_KEY, str);
+      else window.localStorage.removeItem(COMPOSER_DRAFT_KEY);
+    } catch (_) {}
+  }
+
+  function ensurePendingSttBar() {
+    if (pendingSttBarEl && pendingSttBarEl.isConnected) return pendingSttBarEl;
+    if (!document.getElementById('sttPendingRetryStyles')) {
+      const st = document.createElement('style');
+      st.id = 'sttPendingRetryStyles';
+      st.textContent = `
+        .stt-retry-bar {
+          display: none;
+          align-items: center;
+          gap: 6px;
+          margin: 0 16px 8px;
+          padding: 4px 6px 4px 12px;
+          min-height: 38px;
+          border-radius: 9999px;
+          background-color: var(--panel-plaque-bg, #2d2d2d);
+          color: var(--panel-param-color, #e2e2e5);
+          pointer-events: auto;
+          z-index: 3;
+        }
+        .stt-retry-bar.visible { display: flex; }
+        body.mic-recording .stt-retry-bar,
+        body.mic-transcribing .stt-retry-bar,
+        body.hands-free-active .stt-retry-bar { display: none !important; }
+        .stt-retry-main {
+          flex: 1;
+          min-width: 0;
+          height: 30px;
+          display: inline-flex;
+          align-items: center;
+          gap: 8px;
+          text-align: left;
+          font-size: 13px;
+          font-weight: 500;
+          color: inherit;
+        }
+        .stt-retry-main:active { opacity: 0.72; }
+        .stt-retry-dot {
+          width: 7px;
+          height: 7px;
+          border-radius: 50%;
+          flex-shrink: 0;
+          background-color: var(--rec-red, #f05d62);
+        }
+        .stt-retry-label {
+          min-width: 0;
+          overflow: hidden;
+          text-overflow: ellipsis;
+          white-space: nowrap;
+        }
+        .stt-retry-dismiss {
+          width: 28px;
+          height: 28px;
+          flex-shrink: 0;
+          border-radius: 50%;
+          display: inline-flex;
+          align-items: center;
+          justify-content: center;
+          color: var(--panel-value-color, #a0a0a4);
+          font-size: 16px;
+          line-height: 1;
+        }
+        .stt-retry-dismiss:active {
+          background-color: rgba(255, 255, 255, 0.08);
+          color: #ffffff;
+        }
+      `;
+      document.head.appendChild(st);
+    }
+
+    pendingSttBarEl = document.createElement('div');
+    pendingSttBarEl.id = 'sttPendingRetryBar';
+    pendingSttBarEl.className = 'stt-retry-bar';
+    pendingSttBarEl.innerHTML =
+      '<button type="button" class="stt-retry-main" id="sttRetryMainBtn" aria-label="Retry voice transcription">' +
+        '<span class="stt-retry-dot" aria-hidden="true"></span>' +
+        '<span class="stt-retry-label" id="sttRetryLabel">Voice saved · Tap to retry</span>' +
+      '</button>' +
+      '<button type="button" class="stt-retry-dismiss" id="sttRetryDismissBtn" aria-label="Discard saved voice">&times;</button>';
+
+    if (composerCapsule && composerCapsule.parentNode) {
+      composerCapsule.parentNode.insertBefore(pendingSttBarEl, composerCapsule);
+    } else if (appShell) {
+      appShell.appendChild(pendingSttBarEl);
+    }
+
+    pendingSttRetryBtnEl = pendingSttBarEl.querySelector('#sttRetryMainBtn');
+    pendingSttLabelEl = pendingSttBarEl.querySelector('#sttRetryLabel');
+    const dismissBtn = pendingSttBarEl.querySelector('#sttRetryDismissBtn');
+
+    if (pendingSttRetryBtnEl) {
+      pendingSttRetryBtnEl.addEventListener('click', (e) => {
+        e.stopPropagation();
+        if (state.micState !== 'idle' || state.micStarting || pendingSttRetrying) return;
+        retryPendingSttJob({ silentOffline: false });
+      });
+    }
+    if (dismissBtn) {
+      dismissBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        clearPendingSttJob();
+      });
+    }
+    return pendingSttBarEl;
+  }
+
+  function syncPendingSttBar() {
+    const hasJob = Boolean(pendingSttJob && pendingSttJob.blob && pendingSttJob.blob.size >= 256);
+    if (!hasJob && !pendingSttBarEl) return;
+    const bar = ensurePendingSttBar();
+    if (!bar) return;
+    bar.classList.toggle('visible', hasJob);
+    if (pendingSttLabelEl && hasJob) {
+      if (pendingSttRetrying) {
+        pendingSttLabelEl.textContent = 'Retrying saved voice…';
+      } else if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+        pendingSttLabelEl.textContent = 'Offline · Voice saved (will retry online)';
+      } else {
+        pendingSttLabelEl.textContent = 'Voice saved · Tap to retry transcription';
+      }
+    }
+    if (APP.ui && typeof APP.ui.syncFloatingPanelsPosition === 'function') {
+      APP.ui.syncFloatingPanelsPosition();
+    }
+  }
+
+  function savePendingSttJob(blob, ext, elapsedSec) {
+    if (!blob || blob.size < 256) return;
+    pendingSttJob = {
+      blob,
+      ext: ext || '.wav',
+      elapsedSec: Math.max(1, Math.round(Number(elapsedSec) || 1)),
+      createdAt: Date.now()
+    };
+    if (typeof idbPut === 'function') {
+      idbPut('kv', { key: PENDING_STT_KV_KEY, value: pendingSttJob });
+    }
+    syncPendingSttBar();
+  }
+
+  function clearPendingSttJob() {
+    pendingSttJob = null;
+    if (typeof idbPut === 'function') {
+      idbPut('kv', { key: PENDING_STT_KV_KEY, value: null });
+    }
+    syncPendingSttBar();
+  }
+
+  async function restorePendingSttJobOnBoot() {
+    if (typeof idbGet !== 'function') return;
+    try {
+      const rec = await idbGet('kv', PENDING_STT_KV_KEY);
+      const val = rec && rec.value && typeof rec.value === 'object' ? rec.value : null;
+      if (!val || !val.blob || val.blob.size < 256) return;
+      if (val.createdAt && (Date.now() - val.createdAt) > PENDING_STT_MAX_AGE_MS) {
+        clearPendingSttJob();
+        return;
+      }
+      pendingSttJob = val;
+      syncPendingSttBar();
+    } catch (_) {}
+  }
+
+  setTimeout(restorePendingSttJobOnBoot, 600);
 
   function formatRecScreenTimer(totalSec) {
     const s = Math.max(0, Math.floor(Number(totalSec) || 0));
@@ -278,15 +461,15 @@
   const REC_CAL_NORMAL_MS = 140;
   const REC_WAVE_FLOOR_MIN_DB = -78;
   const REC_WAVE_FLOOR_MAX_DB = -16;
-  const REC_SPEECH_MIN_DB = -66.0;
-  const REC_CONTINUE_MIN_DB = -68.0;
-  const REC_VOICE_RATIO_MIN = 0.16;
-  const REC_CONT_RATIO_MIN = 0.11;
-  const REC_HARMONIC_MIN = 0.42;
-  const REC_HARMONIC_STRONG = 0.54;
-  const REC_SFM_MAX = 0.44;
-  const REC_SFM_STRONG_MAX = 0.34;
-  const REC_IMPULSE_CREST_DB = 13.5;
+  const REC_SPEECH_MIN_DB = -64.0;
+  const REC_CONTINUE_MIN_DB = -66.0;
+  const REC_VOICE_RATIO_MIN = 0.18;
+  const REC_CONT_RATIO_MIN = 0.125;
+  const REC_HARMONIC_MIN = 0.45;
+  const REC_HARMONIC_STRONG = 0.57;
+  const REC_SFM_MAX = 0.41;
+  const REC_SFM_STRONG_MAX = 0.32;
+  const REC_IMPULSE_CREST_DB = 12.5;
   const REC_SPEECH_CONFIRM_MS = 120;
   const REC_SHORT_STAT_FRAMES = 18; // ~0.72 s short window for step-change noise (engine/AC)
   const REC_MIN_STAT_FRAMES = 55; // ~2.2 s sliding Minimum-Statistics window at 40 ms
@@ -380,9 +563,9 @@
 
   function getRecWaveCutoffDb() {
     if (waveHasDetectedSpeech) {
-      return Math.max(REC_CONTINUE_MIN_DB, waveFloorDb + 4.8);
+      return Math.max(REC_CONTINUE_MIN_DB, waveFloorDb + 5.3);
     }
-    return Math.max(REC_SPEECH_MIN_DB, waveFloorDb + 7.5);
+    return Math.max(REC_SPEECH_MIN_DB, waveFloorDb + 8.3);
   }
 
   function getRecWaveSpeechSnapshot() {
@@ -688,7 +871,7 @@
         waveCtx.resume().catch(() => {});
       }
       return {
-        hp: makeWaveHpCoeffs(180, waveSampleRate),
+        hp: makeWaveHpCoeffs(200, waveSampleRate),
         lp: makeWaveLpCoeffs(3400, waveSampleRate)
       };
     };
@@ -950,7 +1133,7 @@
       const specFeat = computeRecWaveSpectralFeatures(waveAnalyser, waveFreqFloatBuf, waveSampleRate, waveAnalyser.fftSize);
       const hasSpeechFlux =
         !specFeat.lowRumbleDominant &&
-        ((specFeat.midFlux >= 1.45 && specFeat.shapeFlux >= 1.9) || specFeat.midFlux >= 2.2);
+        ((specFeat.midFlux >= 1.65 && specFeat.shapeFlux >= 2.15) || specFeat.midFlux >= 2.5);
 
       const isVoicedSpectral = voiceRatio >= REC_VOICE_RATIO_MIN;
       const isContSpectral = voiceRatio >= REC_CONT_RATIO_MIN;
@@ -965,8 +1148,8 @@
       const isVoicedHarmonic =
         !specFeat.lowRumbleDominant && (
           (harmonicity >= REC_HARMONIC_MIN && spectralFlatness <= REC_SFM_MAX) ||
-          (harmonicity >= 0.58 && spectralFlatness <= 0.50) ||
-          (hasSpeechFlux && preSnrDb >= 6.0 && spectralFlatness <= 0.58)
+          (harmonicity >= 0.60 && spectralFlatness <= 0.48) ||
+          (hasSpeechFlux && preSnrDb >= 6.8 && spectralFlatness <= 0.54)
         );
       const isImpulseBurst = crestDb >= REC_IMPULSE_CREST_DB && !isStrongHarmonic;
       const isCleanVoicedFrame = isVoicedHarmonic && !isImpulseBurst;
@@ -1215,6 +1398,7 @@
       chatInput.value = `${raw.replace(/[ \t]+$/, '')} ${clean}`;
     }
     chatInput.dataset.jumpCaretEnd = '1';
+    persistComposerDraftImmediate(chatInput.value);
     return true;
   }
 
@@ -2172,8 +2356,15 @@
   }
 
   async function fetchSttWithRetry(endpoint, audioBlob, ext, sttId, token) {
-    const maxAttempts = 2;
+    const maxAttempts = 3;
+    const retryDelaysMs = [0, 900, 1800];
     let lastError = null;
+
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+      const offlineErr = new Error('Offline — voice recording saved');
+      offlineErr.isTransientNetwork = true;
+      throw offlineErr;
+    }
 
     for (let attempt = 1; attempt <= maxAttempts; attempt++) {
       if (token !== sttSessionToken) {
@@ -2182,8 +2373,13 @@
 
       if (attempt > 1) {
         setRecStatusText('Retrying…');
-        const stillValid = await waitCancellable(850, token);
+        const stillValid = await waitCancellable(retryDelaysMs[attempt - 1] || 1200, token);
         if (!stillValid) return { canceled: true };
+        if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+          const offlineErr = new Error('Offline — voice recording saved');
+          offlineErr.isTransientNetwork = true;
+          throw offlineErr;
+        }
         setRecStatusText(state.autoSendAfterTranscribe ? 'Transcribing & sending…' : 'Transcribing…');
       }
 
@@ -2218,10 +2414,10 @@
           body: fd,
           signal: controller ? controller.signal : undefined
         });
-        if (timeoutId) clearTimeout(timeoutId);
-        if (sttAbortController === controller) sttAbortController = null;
 
         if (token !== sttSessionToken) {
+          if (timeoutId) clearTimeout(timeoutId);
+          if (sttAbortController === controller) sttAbortController = null;
           return { canceled: true };
         }
 
@@ -2229,15 +2425,42 @@
 
         if (!resp.ok) {
           const detail = await parseResponseErrorText(resp);
+          if (timeoutId) clearTimeout(timeoutId);
+          if (sttAbortController === controller) sttAbortController = null;
           const err = new Error(`STT error (${resp.status}): ${detail || 'transcription failed'}`);
-          if (attempt < maxAttempts && isRetryableSttStatus(resp.status)) {
+          err.httpStatus = resp.status;
+          err.isTransientNetwork = isRetryableSttStatus(resp.status);
+          if (attempt < maxAttempts && err.isTransientNetwork) {
             lastError = err;
             continue;
           }
           throw err;
         }
 
-        return { canceled: false, resp };
+        const ct = (resp.headers.get('content-type') || '').toLowerCase();
+        let rawTranscript = '';
+        if (ct.includes('application/json')) {
+          const json = await resp.json();
+          rawTranscript = String((json && (json.text || json.transcription || (json.data && json.data.text))) || '').trim();
+        } else if (ct.startsWith('text/plain') || !ct) {
+          const rawTxt = String(await resp.text()).trim();
+          if (!/^<(?:!doctype|html|head|body)\b/i.test(rawTxt)) {
+            rawTranscript = rawTxt;
+          }
+        } else {
+          const badCtErr = new Error(`STT returned a non-text response (${ct.split(';')[0]})`);
+          badCtErr.isTransientNetwork = false;
+          throw badCtErr;
+        }
+
+        if (timeoutId) clearTimeout(timeoutId);
+        if (sttAbortController === controller) sttAbortController = null;
+
+        if (token !== sttSessionToken) {
+          return { canceled: true };
+        }
+
+        return { canceled: false, rawTranscript };
       } catch (err) {
         if (timeoutId) clearTimeout(timeoutId);
         if (sttAbortController === controller) sttAbortController = null;
@@ -2251,9 +2474,19 @@
           return { canceled: true };
         }
 
-        const isNetworkOrTimeout = timedOut || !err || err.name === 'TypeError';
-        lastError = timedOut ? new Error('STT timed out — check connection') : err;
-        if (attempt < maxAttempts && isNetworkOrTimeout) {
+        const isBodyOrNetworkDrop = Boolean(
+          timedOut ||
+          !err ||
+          err.name === 'TypeError' ||
+          err.name === 'SyntaxError' ||
+          err.isTransientNetwork ||
+          (typeof navigator !== 'undefined' && navigator.onLine === false)
+        );
+        lastError = timedOut ? new Error('STT timed out — voice saved') : err;
+        if (lastError && typeof lastError === 'object') {
+          lastError.isTransientNetwork = isBodyOrNetworkDrop;
+        }
+        if (attempt < maxAttempts && isBodyOrNetworkDrop) {
           continue;
         }
         throw lastError;
@@ -2467,6 +2700,8 @@
     let hadError = false;
     let wasCanceled = false;
     let snapshotBeforeSend = '';
+    let activeUploadBlob = null;
+    let activeUploadExt = '.wav';
 
     try {
       if (recorder && recorder.state !== 'inactive') {
@@ -2527,6 +2762,8 @@
       const sttMeta = STT_MODELS.find((s) => s.id === sttId) || null;
       let uploadBlob = audioBlob;
       let uploadExt = getFileExtForAudioMime(mimeType);
+      activeUploadBlob = uploadBlob;
+      activeUploadExt = uploadExt;
 
       bus.emit('memory:pressure', { preserveCurrent: false, aggressive: true });
 
@@ -2544,6 +2781,8 @@
         if (enhanced && enhanced.blob && enhanced.blob.size >= 256) {
           uploadBlob = enhanced.blob;
           uploadExt = enhanced.ext || '.wav';
+          activeUploadBlob = uploadBlob;
+          activeUploadExt = uploadExt;
           audioBlob = null;
         }
       } catch (_) {}
@@ -2554,26 +2793,7 @@
         return;
       }
 
-      const resp = fetchResult.resp;
-      const ct = (resp.headers.get('content-type') || '').toLowerCase();
-      let transcript = '';
-      if (ct.includes('application/json')) {
-        const json = await resp.json();
-        transcript = String((json && (json.text || json.transcription || (json.data && json.data.text))) || '').trim();
-      } else if (ct.startsWith('text/plain') || !ct) {
-        const rawTxt = String(await resp.text()).trim();
-        if (!/^<(?:!doctype|html|head|body)\b/i.test(rawTxt)) {
-          transcript = rawTxt;
-        }
-      } else {
-        throw new Error(`STT returned a non-text response (${ct.split(';')[0]})`);
-      }
-
-      if (myToken !== sttSessionToken) {
-        return;
-      }
-
-      transcript = filterSttHallucinations(sanitizeTextForLlmHistory(transcript));
+      let transcript = filterSttHallucinations(sanitizeTextForLlmHistory(fetchResult.rawTranscript || ''));
 
       const estCost = (endpoint.isOpenRouter && sttMeta && sttMeta.usdPerMin)
         ? (elapsedSec / 60) * sttMeta.usdPerMin
@@ -2596,6 +2816,10 @@
 
       // Strictly append transcript to the very end of the input field
       appendedToInput = appendTranscriptToInput(transcript);
+      activeUploadBlob = null;
+      if (appendedToInput && pendingSttJob) {
+        clearPendingSttJob();
+      }
       if (appendedToInput && shouldAutoSend) {
         snapshotBeforeSend = chatInput.value;
         readyForAutoSend = true;
@@ -2604,7 +2828,19 @@
       hadError = true;
       if (hasDirtyMicResources()) releaseMicStreamAndRestoreAudio(true);
       if (myToken === sttSessionToken) {
-        showToast(err && err.message ? err.message : 'Transcription error');
+        const canSaveBlob = Boolean(activeUploadBlob && activeUploadBlob.size >= 256);
+        const isRecoverable = Boolean(
+          canSaveBlob && (
+            (err && err.isTransientNetwork) ||
+            (typeof navigator !== 'undefined' && navigator.onLine === false)
+          )
+        );
+        if (isRecoverable) {
+          savePendingSttJob(activeUploadBlob, activeUploadExt, elapsedSec);
+          showToast('Network error — voice saved for retry');
+        } else {
+          showToast(err && err.message ? err.message : 'Transcription error');
+        }
       }
     } finally {
       if (myToken === sttSessionToken) {
@@ -2635,19 +2871,61 @@
     }
 
     if (myToken === sttSessionToken && readyForAutoSend && state.micState === 'idle' && APP.chat) {
-      try {
-        await APP.chat.sendOrStop();
-      } catch (_) {
-        if (snapshotBeforeSend && !chatInput.value.trim()) {
+      if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+        if (snapshotBeforeSend && chatInput.value !== snapshotBeforeSend) {
           chatInput.value = snapshotBeforeSend;
           chatInput.dataset.jumpCaretEnd = '1';
+          persistComposerDraftImmediate(chatInput.value);
+        }
+        if (APP.ui) {
+          APP.ui.updateComposerLayout();
+          APP.ui.syncSendButton();
+        }
+        scrollComposerToEnd();
+        showToast('Offline — message kept in input');
+        bus.emit('stt:autosend_end', { started: false });
+        if (shouldPrimeAutoTts && APP.tts) {
+          if (typeof APP.tts.clearBgPrime === 'function') APP.tts.clearBgPrime();
+          if (typeof APP.tts.releaseIdleAudio === 'function') APP.tts.releaseIdleAudio();
+        }
+        return;
+      }
+
+      const beforeChat = typeof getActiveChat === 'function' ? getActiveChat() : null;
+      const beforeChatId = beforeChat ? beforeChat.id : state.activeChatId;
+      const beforeMsgs = beforeChat && Array.isArray(beforeChat.messages) ? beforeChat.messages : [];
+      const beforeCount = beforeMsgs.length;
+      const beforeLastId = beforeCount > 0 && beforeMsgs[beforeCount - 1] ? beforeMsgs[beforeCount - 1].id : '';
+      const expectedTrim = snapshotBeforeSend.trim();
+
+      const restoreInputIfNotInChat = () => {
+        if (!expectedTrim) return;
+        const afterChat =
+          (Array.isArray(state.chats) ? state.chats.find((c) => c && c.id === beforeChatId) : null) ||
+          (typeof getActiveChat === 'function' ? getActiveChat() : null);
+        const afterMsgs = afterChat && Array.isArray(afterChat.messages) ? afterChat.messages : [];
+        const appearedInChat = Boolean(
+          afterMsgs.length > beforeCount ||
+          afterMsgs.some((m) => m && m.role === 'user' && m.id !== beforeLastId && String(m.text || '').trim() === expectedTrim)
+        );
+        if (!appearedInChat && chatInput.value.trim() !== expectedTrim) {
+          chatInput.value = snapshotBeforeSend;
+          chatInput.dataset.jumpCaretEnd = '1';
+          persistComposerDraftImmediate(chatInput.value);
           if (APP.ui) {
             APP.ui.updateComposerLayout();
             APP.ui.syncSendButton();
           }
           scrollComposerToEnd();
         }
+      };
+
+      try {
+        await APP.chat.sendOrStop();
+      } catch (_) {
+        restoreInputIfNotInChat();
       } finally {
+        restoreInputIfNotInChat();
         bus.emit('stt:autosend_end', { started: Boolean(state.generatingMsgId || state.ttsPlayingMsgId) });
         if (shouldPrimeAutoTts && !state.generatingMsgId && !state.ttsPlayingMsgId && APP.tts) {
           if (typeof APP.tts.clearBgPrime === 'function') APP.tts.clearBgPrime();
@@ -2656,6 +2934,98 @@
       }
     }
   }
+
+  async function retryPendingSttJob(opts = null) {
+    const silentOffline = Boolean(opts && opts.silentOffline);
+    if (pendingSttRetrying || !pendingSttJob || !pendingSttJob.blob || pendingSttJob.blob.size < 256) return false;
+    if (state.micState !== 'idle' || state.micStarting) return false;
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+      if (!silentOffline) showToast('Still offline — voice recording stays saved');
+      syncPendingSttBar();
+      return false;
+    }
+
+    const endpoint = buildSttEndpoint();
+    if (endpoint.error) {
+      if (!silentOffline) showToast(endpoint.error);
+      return false;
+    }
+
+    const job = pendingSttJob;
+    const myToken = ++sttSessionToken;
+    pendingSttRetrying = true;
+    state.autoSendAfterTranscribe = false;
+    syncPendingSttBar();
+    applyAppMicLock('transcribing');
+
+    let ok = false;
+    try {
+      const sttId = (endpoint && typeof endpoint.model === 'string' && endpoint.model.trim())
+        ? endpoint.model.trim()
+        : state.sttId;
+      const sttMeta = STT_MODELS.find((s) => s.id === sttId) || null;
+      const fetchResult = await fetchSttWithRetry(endpoint, job.blob, job.ext || '.wav', sttId, myToken);
+      if (!fetchResult || fetchResult.canceled || myToken !== sttSessionToken) {
+        return false;
+      }
+
+      const transcript = filterSttHallucinations(sanitizeTextForLlmHistory(fetchResult.rawTranscript || ''));
+      const estCost = (endpoint.isOpenRouter && sttMeta && sttMeta.usdPerMin)
+        ? ((job.elapsedSec || 1) / 60) * sttMeta.usdPerMin
+        : 0;
+      recordUsageEntry({
+        type: 'stt',
+        modelId: sttId,
+        modelLabel: sttMeta ? sttMeta.name : (endpoint.providerLabel ? `${endpoint.providerLabel}: ${sttId}` : sttId),
+        seconds: job.elapsedSec || 1,
+        cost: estCost,
+        isFree: !endpoint.isOpenRouter || !(sttMeta && sttMeta.usdPerMin)
+      });
+      bus.emit('usage:added');
+
+      clearPendingSttJob();
+      if (!transcript) {
+        showToast('No speech recognized');
+        return false;
+      }
+
+      appendTranscriptToInput(transcript);
+      ok = true;
+      showToast('Voice transcribed');
+      return true;
+    } catch (err) {
+      if (myToken === sttSessionToken) {
+        if (!silentOffline) {
+          showToast(err && err.message ? err.message : 'Retry failed — voice stays saved');
+        }
+      }
+      return false;
+    } finally {
+      pendingSttRetrying = false;
+      if (myToken === sttSessionToken) {
+        state.autoSendAfterTranscribe = false;
+        applyAppMicLock('idle');
+        if (APP.ui) {
+          APP.ui.updateComposerLayout();
+          APP.ui.syncSendButton();
+          APP.ui.updateScrollBottomBtn();
+        }
+        if (ok) scrollComposerToEnd();
+      }
+      syncPendingSttBar();
+    }
+  }
+
+  window.addEventListener('online', () => {
+    syncPendingSttBar();
+    if (pendingSttJob && !pendingSttRetrying && state.micState === 'idle' && !state.micStarting && !state.handsFree) {
+      retryPendingSttJob({ silentOffline: true });
+    }
+  });
+
+  window.addEventListener('offline', () => {
+    syncPendingSttBar();
+  });
 
   micBtn.addEventListener('click', () => {
     if (state.handsFree || state.micStarting || state.micState === 'transcribing') return;
@@ -2746,6 +3116,8 @@
     start: startMicRecording,
     stop: stopMicAndTranscribe,
     cancel: cancelMicRecording,
+    retryPending: retryPendingSttJob,
+    hasPendingAudio: () => Boolean(pendingSttJob && pendingSttJob.blob),
     abortOnBackground: abortMicOnBackground,
     releaseStreams: releaseMicStreamAndRestoreAudio,
     hasActiveStreams: () => activeMicStreams.size > 0,

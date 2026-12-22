@@ -19,8 +19,8 @@
     normalizeCustomProviderEntries, normalizeGlobalSelfHost, normalizeCustomStt,
     getGlobalLlmEndpoints, findGlobalKeyForProvider, getActivePersona,
     hasGeminiAiStudioKey, getLlmVendorIcon,
-    clampHandsFreePauseSec, normalizeHandsFreeButton, getHandsFreeButtonLabel,
-    formatUsd3, formatCompactInt, formatTimestampLabel, showToast, escapeHtml, clearWindowSelection
+    clampHandsFreePauseSec, normalizeHandsFreeButton, normalizeHandsFreeSecondaryButton, getHandsFreeButtonLabel,
+    formatUsd3, formatCompactInt, formatTimestampLabel, showToast, copyToClipboard, escapeHtml, clearWindowSelection
   } = core;
 
   const drawerPanelScroll = document.getElementById('drawerPanelScroll');
@@ -39,6 +39,7 @@
   const micSttLabel = document.getElementById('micSttLabel');
   const micAutoSendPauseInput = document.getElementById('micAutoSendPauseInput');
   const micHandsFreeBtnLabel = document.getElementById('micHandsFreeBtnLabel');
+  const micHandsFreeSecBtnLabel = document.getElementById('micHandsFreeSecBtnLabel');
   const addCustomProviderKeyBtn = document.getElementById('addCustomProviderKeyBtn');
   const customProviderKeysList = document.getElementById('customProviderKeysList');
   const menuBtn = document.getElementById('btn-menu');
@@ -99,14 +100,26 @@
   const csPillBgBtn = document.getElementById('csPillBgBtn');
   const csPillBgSwatch = document.getElementById('csPillBgSwatch');
   const csPillBgLabel = document.getElementById('csPillBgLabel');
+  const csCollapsedBtnBgRow = document.getElementById('csCollapsedBtnBgRow');
+  const csCollapsedBtnBgBtn = document.getElementById('csCollapsedBtnBgBtn');
+  const csCollapsedBtnBgSwatch = document.getElementById('csCollapsedBtnBgSwatch');
+  const csCollapsedBtnBgLabel = document.getElementById('csCollapsedBtnBgLabel');
   const csComposerBgRow = document.getElementById('csComposerBgRow');
   const csComposerBgBtn = document.getElementById('csComposerBgBtn');
   const csComposerBgSwatch = document.getElementById('csComposerBgSwatch');
   const csComposerBgLabel = document.getElementById('csComposerBgLabel');
+  const csChatBubbleBgRow = document.getElementById('csChatBubbleBgRow');
+  const csChatBubbleBgBtn = document.getElementById('csChatBubbleBgBtn');
+  const csChatBubbleBgSwatch = document.getElementById('csChatBubbleBgSwatch');
+  const csChatBubbleBgLabel = document.getElementById('csChatBubbleBgLabel');
   const csComposerRimToggle = document.getElementById('csComposerRimToggle');
   const csComposerRimVal = document.getElementById('csComposerRimVal');
   const csChatGradientToggle = document.getElementById('csChatGradientToggle');
   const csChatGradientVal = document.getElementById('csChatGradientVal');
+  const csChatGradientColorRow = document.getElementById('csChatGradientColorRow');
+  const csChatGradientColorBtn = document.getElementById('csChatGradientColorBtn');
+  const csChatGradientColorSwatch = document.getElementById('csChatGradientColorSwatch');
+  const csChatGradientColorLabel = document.getElementById('csChatGradientColorLabel');
   const csRimWidthBlock = document.getElementById('csRimWidthBlock');
   const csRimWidthSlider = document.getElementById('csRimWidthSlider');
   const csRimWidthVal = document.getElementById('csRimWidthVal');
@@ -1815,6 +1828,12 @@
       micHandsFreeBtnLabel.textContent = getHandsFreeButtonLabel(btnNorm);
     }
 
+    const secNorm = normalizeHandsFreeSecondaryButton(state.handsFreeSecondaryButton, btnNorm);
+    state.handsFreeSecondaryButton = secNorm;
+    if (micHandsFreeSecBtnLabel) {
+      micHandsFreeSecBtnLabel.textContent = getHandsFreeButtonLabel(secNorm, 'Double tap');
+    }
+
     const cs = normalizeCustomStt(state.customStt);
     state.customStt = cs;
     const isMicLocked = state.micState !== 'idle';
@@ -2022,19 +2041,53 @@
     }
   }
 
+  let hfDetectTargetSlot = 'primary';
+
   function commitDetectedHandsFreeButton(bindingId) {
     if (!hfDetectActive) return;
-    const norm = normalizeHandsFreeButton(bindingId);
+    const targetSlot = hfDetectTargetSlot;
     stopHandsFreeButtonDetect(true);
-    state.handsFreeButton = norm;
+
+    let assignedLabel = '';
+    if (targetSlot === 'secondary') {
+      const prevSec = normalizeHandsFreeSecondaryButton(state.handsFreeSecondaryButton, state.handsFreeButton);
+      const curPrim = normalizeHandsFreeButton(state.handsFreeButton);
+      const norm = normalizeHandsFreeSecondaryButton(bindingId);
+      if (norm !== 'off' && norm === curPrim) {
+        state.handsFreeButton = (prevSec !== 'off' && prevSec !== norm)
+          ? prevSec
+          : (norm !== 'single_tap' ? 'single_tap' : 'double_tap');
+      }
+      state.handsFreeSecondaryButton = normalizeHandsFreeSecondaryButton(norm, state.handsFreeButton);
+      assignedLabel = getHandsFreeButtonLabel(state.handsFreeSecondaryButton, 'Double tap');
+    } else {
+      const prevPrim = normalizeHandsFreeButton(state.handsFreeButton);
+      const curSec = normalizeHandsFreeSecondaryButton(state.handsFreeSecondaryButton, prevPrim);
+      const norm = normalizeHandsFreeButton(bindingId);
+      state.handsFreeButton = norm;
+      if (norm !== 'off' && curSec === norm) {
+        state.handsFreeSecondaryButton = normalizeHandsFreeSecondaryButton(
+          (prevPrim !== 'off' && prevPrim !== norm)
+            ? prevPrim
+            : (norm !== 'double_tap' ? 'double_tap' : 'triple_tap'),
+          norm
+        );
+      }
+      assignedLabel = getHandsFreeButtonLabel(norm);
+    }
+
     syncMicSttUI();
+    if (APP.handsFree && typeof APP.handsFree.syncExternalState === 'function') {
+      APP.handsFree.syncExternalState();
+    }
     persistSettings(true);
     try { if (navigator.vibrate) navigator.vibrate(12); } catch (_) {}
-    showToast(`Assigned: ${getHandsFreeButtonLabel(norm)}`);
+    showToast(`Assigned: ${assignedLabel}`);
   }
 
-  function startHandsFreeButtonDetect() {
+  function startHandsFreeButtonDetect(slot = 'primary') {
     if (state.micState !== 'idle') return;
+    hfDetectTargetSlot = slot === 'secondary' ? 'secondary' : 'primary';
     ensureHandsFreeDetectModal();
     stopHandsFreeButtonDetect(false);
 
@@ -2132,6 +2185,90 @@
     '#2D2D2D', '#181818', '#1E1E24', '#2C2A28',
     '#222D33', '#28302A', '#D6D8DE', '#EAE4D8'
   ]);
+  const CS_BUBBLE_BG_QUICK_SWATCHES = Object.freeze([
+    '#1F1F1F', '#1E1F24', '#262830', '#2C2A28',
+    '#1D272E', '#222C24', '#D8DCE4', '#ECE6DA'
+  ]);
+  const CS_GRADIENT_COLOR_QUICK_SWATCHES = Object.freeze([
+    '#1E1E1E', '#1E1F23', '#15161B', '#22201E',
+    '#182026', '#1B221D', '#261C26', '#000000'
+  ]);
+
+  const CS_COLOR_FIELDS = {
+    chat: {
+      schemeKey: 'chatBg',
+      title: 'Main chat background',
+      row: csMainChatBgRow,
+      btn: csMainChatBgBtn,
+      swatch: csMainChatBgSwatch,
+      label: csMainChatBgLabel,
+      quickSwatches: CS_CHAT_BG_QUICK_SWATCHES
+    },
+    menu: {
+      schemeKey: 'menuBg',
+      title: 'Menu background',
+      row: csMenuBgRow,
+      btn: csMenuBgBtn,
+      swatch: csMenuBgSwatch,
+      label: csMenuBgLabel,
+      quickSwatches: CS_MENU_BG_QUICK_SWATCHES
+    },
+    panel: {
+      schemeKey: 'panelBg',
+      title: 'Base panel color',
+      row: csPanelBgRow,
+      btn: csPanelBgBtn,
+      swatch: csPanelBgSwatch,
+      label: csPanelBgLabel,
+      quickSwatches: CS_PANEL_BG_QUICK_SWATCHES
+    },
+    pill: {
+      schemeKey: 'pillBg',
+      title: 'Pill & avatar color',
+      row: csPillBgRow,
+      btn: csPillBgBtn,
+      swatch: csPillBgSwatch,
+      label: csPillBgLabel,
+      quickSwatches: CS_PILL_BG_QUICK_SWATCHES
+    },
+    collapsedBtn: {
+      schemeKey: 'collapsedBtnBg',
+      title: 'Collapsed persona & voice',
+      row: csCollapsedBtnBgRow,
+      btn: csCollapsedBtnBgBtn,
+      swatch: csCollapsedBtnBgSwatch,
+      label: csCollapsedBtnBgLabel,
+      quickSwatches: CS_PILL_BG_QUICK_SWATCHES
+    },
+    composer: {
+      schemeKey: 'composerBg',
+      title: 'Chat input background',
+      row: csComposerBgRow,
+      btn: csComposerBgBtn,
+      swatch: csComposerBgSwatch,
+      label: csComposerBgLabel,
+      quickSwatches: CS_COMPOSER_BG_QUICK_SWATCHES
+    },
+    bubble: {
+      schemeKey: 'chatBubbleBg',
+      title: 'Chat bubbles & notes',
+      row: csChatBubbleBgRow,
+      btn: csChatBubbleBgBtn,
+      swatch: csChatBubbleBgSwatch,
+      label: csChatBubbleBgLabel,
+      quickSwatches: CS_BUBBLE_BG_QUICK_SWATCHES
+    },
+    chatGradientColor: {
+      schemeKey: 'chatGradientColor',
+      title: 'Chat gradient color',
+      row: csChatGradientColorRow,
+      btn: csChatGradientColorBtn,
+      swatch: csChatGradientColorSwatch,
+      label: csChatGradientColorLabel,
+      quickSwatches: CS_GRADIENT_COLOR_QUICK_SWATCHES,
+      requiresGradient: true
+    }
+  };
 
   function formatColorSchemeSignedAxis(v) {
     const n = clampColorSchemeAxis(v);
@@ -2266,65 +2403,29 @@
       csTintVal.textContent = formatColorSchemeSignedAxis(scheme.tint);
     }
 
-    if (csMainChatBgSwatch) {
-      csMainChatBgSwatch.style.backgroundColor = scheme.chatBg;
-    }
-    if (csMainChatBgLabel) {
-      csMainChatBgLabel.textContent = scheme.chatBg;
-    }
-    if (csMainChatBgBtn) {
-      csMainChatBgBtn.disabled = !interactive;
-      if (!interactive) csMainChatBgBtn.setAttribute('aria-disabled', 'true');
-      else csMainChatBgBtn.removeAttribute('aria-disabled');
-    }
-
-    if (csMenuBgSwatch) {
-      csMenuBgSwatch.style.backgroundColor = scheme.menuBg;
-    }
-    if (csMenuBgLabel) {
-      csMenuBgLabel.textContent = scheme.menuBg;
-    }
-    if (csMenuBgBtn) {
-      csMenuBgBtn.disabled = !interactive;
-      if (!interactive) csMenuBgBtn.setAttribute('aria-disabled', 'true');
-      else csMenuBgBtn.removeAttribute('aria-disabled');
-    }
-
-    if (csPanelBgSwatch) {
-      csPanelBgSwatch.style.backgroundColor = scheme.panelBg;
-    }
-    if (csPanelBgLabel) {
-      csPanelBgLabel.textContent = scheme.panelBg;
-    }
-    if (csPanelBgBtn) {
-      csPanelBgBtn.disabled = !interactive;
-      if (!interactive) csPanelBgBtn.setAttribute('aria-disabled', 'true');
-      else csPanelBgBtn.removeAttribute('aria-disabled');
-    }
-
-    if (csPillBgSwatch) {
-      csPillBgSwatch.style.backgroundColor = scheme.pillBg;
-    }
-    if (csPillBgLabel) {
-      csPillBgLabel.textContent = scheme.pillBg;
-    }
-    if (csPillBgBtn) {
-      csPillBgBtn.disabled = !interactive;
-      if (!interactive) csPillBgBtn.setAttribute('aria-disabled', 'true');
-      else csPillBgBtn.removeAttribute('aria-disabled');
-    }
-
-    if (csComposerBgSwatch) {
-      csComposerBgSwatch.style.backgroundColor = scheme.composerBg;
-    }
-    if (csComposerBgLabel) {
-      csComposerBgLabel.textContent = scheme.composerBg;
-    }
-    if (csComposerBgBtn) {
-      csComposerBgBtn.disabled = !interactive;
-      if (!interactive) csComposerBgBtn.setAttribute('aria-disabled', 'true');
-      else csComposerBgBtn.removeAttribute('aria-disabled');
-    }
+    const gradOn = scheme.chatGradient !== false;
+    Object.keys(CS_COLOR_FIELDS).forEach((kind) => {
+      const f = CS_COLOR_FIELDS[kind];
+      const hex = scheme[f.schemeKey] || COLOR_SCHEME_DEFAULTS[f.schemeKey];
+      const fieldInteractive = interactive && (!f.requiresGradient || gradOn);
+      if (f.swatch) f.swatch.style.backgroundColor = hex;
+      if (f.label) f.label.textContent = hex;
+      if (f.row && f.requiresGradient) {
+        f.row.classList.toggle('is-disabled', !fieldInteractive);
+      }
+      if (f.btn) {
+        f.btn.disabled = !fieldInteractive;
+        if (!fieldInteractive) f.btn.setAttribute('aria-disabled', 'true');
+        else f.btn.removeAttribute('aria-disabled');
+      }
+      if (f.row) {
+        f.row.querySelectorAll('.cs-color-clip-btn').forEach((clipBtn) => {
+          clipBtn.disabled = !fieldInteractive;
+          if (!fieldInteractive) clipBtn.setAttribute('aria-disabled', 'true');
+          else clipBtn.removeAttribute('aria-disabled');
+        });
+      }
+    });
 
     if (csComposerRimToggle) {
       const rimOn = scheme.composerRim !== false;
@@ -2340,7 +2441,6 @@
     }
 
     if (csChatGradientToggle) {
-      const gradOn = scheme.chatGradient !== false;
       csChatGradientToggle.setAttribute('aria-checked', String(gradOn));
       const gradPill = csChatGradientToggle.querySelector('.audio-toggle-btn');
       if (gradPill) gradPill.classList.toggle('is-on', gradOn);
@@ -2349,7 +2449,7 @@
       else csChatGradientToggle.removeAttribute('aria-disabled');
     }
     if (csChatGradientVal) {
-      csChatGradientVal.textContent = scheme.chatGradient !== false ? 'On' : 'Off';
+      csChatGradientVal.textContent = gradOn ? 'On' : 'Off';
     }
 
     if (csRimWidthSlider) {
@@ -2443,55 +2543,91 @@
     }
   }
 
+  function parseHexFromClipboard(rawText) {
+    const clean = String(rawText || '').trim();
+    if (!clean) return '';
+    const direct = normalizeHexColor(clean);
+    if (direct) return direct;
+    const m6 = clean.match(/#?([0-9a-f]{6})(?![0-9a-f])/i);
+    if (m6) return normalizeHexColor(m6[1]);
+    const m3 = clean.match(/#?([0-9a-f]{3})(?![0-9a-f])/i);
+    if (m3) return normalizeHexColor(m3[1]);
+    return '';
+  }
+
+  async function copyColorSchemeFieldHex(kind, btnEl) {
+    if (state.micState !== 'idle') return;
+    const field = CS_COLOR_FIELDS[kind];
+    if (!field) return;
+    const scheme = normalizeColorScheme(state.colorScheme);
+    if (!scheme.override || (field.requiresGradient && scheme.chatGradient === false)) return;
+    const hex = scheme[field.schemeKey] || COLOR_SCHEME_DEFAULTS[field.schemeKey];
+    let copied = false;
+    try {
+      if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+        await navigator.clipboard.writeText(hex);
+        copied = true;
+      }
+    } catch (_) {}
+    if (!copied && typeof copyToClipboard === 'function') {
+      copyToClipboard(hex);
+    }
+    if (btnEl) {
+      const origHtml = btnEl.dataset.origSvg || btnEl.innerHTML;
+      btnEl.dataset.origSvg = origHtml;
+      if (ICONS && ICONS.check) btnEl.innerHTML = ICONS.check;
+      btnEl.classList.add('is-done');
+      clearTimeout(btnEl._copyResetTimer);
+      btnEl._copyResetTimer = setTimeout(() => {
+        btnEl.innerHTML = origHtml;
+        btnEl.classList.remove('is-done');
+      }, 950);
+    }
+    showToast(`Copied ${hex}`);
+  }
+
+  async function pasteColorSchemeFieldHex(kind) {
+    if (state.micState !== 'idle') return;
+    const field = CS_COLOR_FIELDS[kind];
+    if (!field) return;
+    const scheme = normalizeColorScheme(state.colorScheme);
+    if (!scheme.override || (field.requiresGradient && scheme.chatGradient === false)) return;
+    const pasted = await readClipboardKeyText();
+    if (!pasted) return;
+    const norm = parseHexFromClipboard(pasted);
+    if (!norm) {
+      showToast('Invalid hex color in clipboard');
+      return;
+    }
+    const next = normalizeColorScheme(state.colorScheme);
+    next[field.schemeKey] = norm;
+    applyColorScheme(next);
+    syncColorSchemeUI();
+    persistSettings(true);
+    showToast(`Pasted ${norm}`);
+  }
+
   async function openColorSchemeBgPicker(kind) {
     if (state.micState !== 'idle') return;
+    const field = CS_COLOR_FIELDS[kind];
+    if (!field) return;
     const scheme = normalizeColorScheme(state.colorScheme);
-    if (!scheme.override) return;
+    if (!scheme.override || (field.requiresGradient && scheme.chatGradient === false)) return;
     if (!APP.modal || typeof APP.modal.openSpectrumColorPicker !== 'function') return;
 
-    const isChat = kind === 'chat';
-    const isPanel = kind === 'panel';
-    const isPill = kind === 'pill';
-    const isComposer = kind === 'composer';
-    const defHex = isChat
-      ? COLOR_SCHEME_DEFAULTS.chatBg
-      : (isPanel
-        ? COLOR_SCHEME_DEFAULTS.panelBg
-        : (isPill
-          ? COLOR_SCHEME_DEFAULTS.pillBg
-          : (isComposer ? COLOR_SCHEME_DEFAULTS.composerBg : COLOR_SCHEME_DEFAULTS.menuBg)));
-    const curHex = isChat
-      ? scheme.chatBg
-      : (isPanel ? scheme.panelBg : (isPill ? scheme.pillBg : (isComposer ? scheme.composerBg : scheme.menuBg)));
-    const title = isChat
-      ? 'Main chat background'
-      : (isPanel
-        ? 'Base panel color'
-        : (isPill
-          ? 'Pill & avatar color'
-          : (isComposer ? 'Chat input background' : 'Menu background')));
-    const quickSwatches = isChat
-      ? CS_CHAT_BG_QUICK_SWATCHES
-      : (isPanel
-        ? CS_PANEL_BG_QUICK_SWATCHES
-        : (isPill
-          ? CS_PILL_BG_QUICK_SWATCHES
-          : (isComposer ? CS_COMPOSER_BG_QUICK_SWATCHES : CS_MENU_BG_QUICK_SWATCHES)));
+    const defHex = COLOR_SCHEME_DEFAULTS[field.schemeKey];
+    const curHex = scheme[field.schemeKey] || defHex;
     const picked = await APP.modal.openSpectrumColorPicker({
-      title,
+      title: field.title,
       value: curHex,
       defaultValue: defHex,
       previewMode: 'swatch',
-      quickSwatches
+      quickSwatches: field.quickSwatches
     });
     if (picked === null) return;
     const norm = normalizeHexColor(picked) || defHex;
     const next = normalizeColorScheme(state.colorScheme);
-    if (isChat) next.chatBg = norm;
-    else if (isPanel) next.panelBg = norm;
-    else if (isPill) next.pillBg = norm;
-    else if (isComposer) next.composerBg = norm;
-    else next.menuBg = norm;
+    next[field.schemeKey] = norm;
     applyColorScheme(next);
     syncColorSchemeUI();
     persistSettings(true);
@@ -3567,95 +3703,44 @@
     });
   }
 
-  if (csMainChatBgRow) {
-    csMainChatBgRow.addEventListener('click', (e) => {
-      if (e.target && e.target.closest && e.target.closest('#csMainChatBgBtn')) return;
-      if (csMainChatBgBtn && csMainChatBgBtn.disabled) return;
-      e.preventDefault();
-      e.stopPropagation();
-      openColorSchemeBgPicker('chat');
-    });
-  }
-  if (csMainChatBgBtn) {
-    csMainChatBgBtn.addEventListener('click', (e) => {
-      if (csMainChatBgBtn.disabled) return;
-      e.preventDefault();
-      e.stopPropagation();
-      openColorSchemeBgPicker('chat');
-    });
-  }
+  Object.keys(CS_COLOR_FIELDS).forEach((kind) => {
+    const f = CS_COLOR_FIELDS[kind];
+    if (f.row) {
+      f.row.addEventListener('click', (e) => {
+        if (e.target && e.target.closest && e.target.closest('.cs-color-clip-actions, .cs-color-pick-btn')) return;
+        if (f.btn && f.btn.disabled) return;
+        e.preventDefault();
+        e.stopPropagation();
+        openColorSchemeBgPicker(kind);
+      });
+    }
+    if (f.btn) {
+      f.btn.addEventListener('click', (e) => {
+        if (f.btn.disabled) return;
+        e.preventDefault();
+        e.stopPropagation();
+        openColorSchemeBgPicker(kind);
+      });
+    }
+  });
 
-  if (csMenuBgRow) {
-    csMenuBgRow.addEventListener('click', (e) => {
-      if (e.target && e.target.closest && e.target.closest('#csMenuBgBtn')) return;
-      if (csMenuBgBtn && csMenuBgBtn.disabled) return;
+  document.querySelectorAll('[data-cs-paste]').forEach((btn) => {
+    btn.addEventListener('click', (e) => {
       e.preventDefault();
       e.stopPropagation();
-      openColorSchemeBgPicker('menu');
+      if (btn.disabled) return;
+      pasteColorSchemeFieldHex(btn.dataset.csPaste);
     });
-  }
-  if (csMenuBgBtn) {
-    csMenuBgBtn.addEventListener('click', (e) => {
-      if (csMenuBgBtn.disabled) return;
-      e.preventDefault();
-      e.stopPropagation();
-      openColorSchemeBgPicker('menu');
-    });
-  }
+  });
 
-  if (csPanelBgRow) {
-    csPanelBgRow.addEventListener('click', (e) => {
-      if (e.target && e.target.closest && e.target.closest('#csPanelBgBtn')) return;
-      if (csPanelBgBtn && csPanelBgBtn.disabled) return;
+  document.querySelectorAll('[data-cs-copy]').forEach((btn) => {
+    btn.addEventListener('click', (e) => {
       e.preventDefault();
       e.stopPropagation();
-      openColorSchemeBgPicker('panel');
+      if (btn.disabled) return;
+      copyColorSchemeFieldHex(btn.dataset.csCopy, btn);
     });
-  }
-  if (csPanelBgBtn) {
-    csPanelBgBtn.addEventListener('click', (e) => {
-      if (csPanelBgBtn.disabled) return;
-      e.preventDefault();
-      e.stopPropagation();
-      openColorSchemeBgPicker('panel');
-    });
-  }
-
-  if (csPillBgRow) {
-    csPillBgRow.addEventListener('click', (e) => {
-      if (e.target && e.target.closest && e.target.closest('#csPillBgBtn')) return;
-      if (csPillBgBtn && csPillBgBtn.disabled) return;
-      e.preventDefault();
-      e.stopPropagation();
-      openColorSchemeBgPicker('pill');
-    });
-  }
-  if (csPillBgBtn) {
-    csPillBgBtn.addEventListener('click', (e) => {
-      if (csPillBgBtn.disabled) return;
-      e.preventDefault();
-      e.stopPropagation();
-      openColorSchemeBgPicker('pill');
-    });
-  }
-
-  if (csComposerBgRow) {
-    csComposerBgRow.addEventListener('click', (e) => {
-      if (e.target && e.target.closest && e.target.closest('#csComposerBgBtn')) return;
-      if (csComposerBgBtn && csComposerBgBtn.disabled) return;
-      e.preventDefault();
-      e.stopPropagation();
-      openColorSchemeBgPicker('composer');
-    });
-  }
-  if (csComposerBgBtn) {
-    csComposerBgBtn.addEventListener('click', (e) => {
-      if (csComposerBgBtn.disabled) return;
-      e.preventDefault();
-      e.stopPropagation();
-      openColorSchemeBgPicker('composer');
-    });
-  }
+  });
 
   if (csComposerRimToggle) {
     csComposerRimToggle.addEventListener('click', () => {

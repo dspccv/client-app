@@ -69,6 +69,7 @@
             if (csData.noComposerRim) csRoot.classList.add('cs-no-composer-rim');
             if (csData.collapsedBtnLight) csRoot.classList.add('cs-collapsed-btn-light');
             if (csData.collapsedModeLight) csRoot.classList.add('cs-collapsed-mode-light');
+            if (csData.bubbleLight) csRoot.classList.add('cs-bubble-light');
             if (csData.chatBg) {
               var tcMeta = document.querySelector('meta[name="theme-color"]');
               if (tcMeta) tcMeta.setAttribute('content', csData.chatBg);
@@ -253,9 +254,9 @@
           <div class="t2-pill-clip" id="t2PillClip">
             <div class="t2-pill-bg" id="t2PillBg"></div>
           </div>
-          <svg class="t2-pill-rim-svg" id="t2PillRimSvg" viewBox="0 0 358 94" preserveAspectRatio="none" aria-hidden="true" focusable="false">
+          <svg class="t2-pill-rim-svg" id="t2PillRimSvg" viewBox="0 0 358 88" preserveAspectRatio="none" aria-hidden="true" focusable="false">
             <defs>
-              <linearGradient id="t2PillRimGrad" gradientUnits="userSpaceOnUse" x1="66" y1="-66" x2="292" y2="160">
+              <linearGradient id="t2PillRimGrad" gradientUnits="userSpaceOnUse" x1="67.5" y1="-67.5" x2="290.5" y2="155.5">
                 <stop offset="1.4%" stop-color="#ffffff" stop-opacity="0.28"></stop>
                 <stop offset="22.8%" stop-color="#ffffff" stop-opacity="0.11"></stop>
                 <stop offset="48.1%" stop-color="#ffffff" stop-opacity="0.035"></stop>
@@ -1656,6 +1657,14 @@
                                     <svg class="chev" viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9"></polyline></svg>
                                   </button>
                                 </div>
+
+                                <div class="audio-field-row" id="micHandsFreeSecBtnRow">
+                                  <span class="audio-field-label">Cancel / interrupt button</span>
+                                  <button class="audio-select-btn" id="micHandsFreeSecBtn" type="button" data-popover="handsFreeSecondaryButton" aria-haspopup="listbox" aria-label="Hands-free cancel and interrupt button">
+                                    <span id="micHandsFreeSecBtnLabel">Double tap</span>
+                                    <svg class="chev" viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9"></polyline></svg>
+                                  </button>
+                                </div>
                               </div>
 
                               <!-- Custom STT Provider Override (Custom API Key or Self-Host) -->
@@ -1945,59 +1954,144 @@
                                 </div>
 
                                 <div class="audio-card is-grouped" id="colorSchemeBgCard">
-                                  <div class="audio-field-row tagpack-direction-row" id="csMainChatBgRow">
+                                  <div class="audio-field-row tagpack-direction-row cs-color-row" id="csMainChatBgRow">
                                     <span class="audio-field-label">Main chat background</span>
-                                    <button class="audio-select-btn tagpack-direction-btn persona-ring-color-btn" id="csMainChatBgBtn" type="button" aria-label="Main chat background color" disabled>
-                                      <span class="persona-ring-color-val">
-                                        <span class="persona-ring-color-dot cs-bg-swatch-dot" id="csMainChatBgSwatch" aria-hidden="true"></span>
-                                        <span class="persona-ring-color-hex" id="csMainChatBgLabel">#000000</span>
-                                      </span>
-                                      <svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><polyline points="9 6 15 12 9 18"></polyline></svg>
-                                    </button>
+                                    <div class="cs-color-row-right">
+                                      <button class="audio-select-btn tagpack-direction-btn persona-ring-color-btn cs-color-pick-btn" id="csMainChatBgBtn" type="button" aria-label="Main chat background color" disabled>
+                                        <span class="persona-ring-color-val">
+                                          <span class="persona-ring-color-dot cs-bg-swatch-dot" id="csMainChatBgSwatch" aria-hidden="true"></span>
+                                          <span class="persona-ring-color-hex" id="csMainChatBgLabel">#000000</span>
+                                        </span>
+                                      </button>
+                                      <div class="cs-color-clip-actions">
+                                        <button class="paste-key-btn cs-color-clip-btn" type="button" data-cs-paste="chat" aria-label="Paste Main chat background color" title="Paste" disabled>
+                                          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"></path><rect x="8" y="2" width="8" height="4" rx="1" ry="1"></rect></svg>
+                                        </button>
+                                        <button class="paste-key-btn cs-color-clip-btn" type="button" data-cs-copy="chat" aria-label="Copy Main chat background color" title="Copy" disabled>
+                                          <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2.5"></rect><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path></svg>
+                                        </button>
+                                      </div>
+                                    </div>
                                   </div>
 
-                                  <div class="audio-field-row tagpack-direction-row" id="csMenuBgRow">
+                                  <div class="audio-field-row tagpack-direction-row cs-color-row" id="csMenuBgRow">
                                     <span class="audio-field-label">Menu background</span>
-                                    <button class="audio-select-btn tagpack-direction-btn persona-ring-color-btn" id="csMenuBgBtn" type="button" aria-label="Menu background color" disabled>
-                                      <span class="persona-ring-color-val">
-                                        <span class="persona-ring-color-dot cs-bg-swatch-dot" id="csMenuBgSwatch" aria-hidden="true"></span>
-                                        <span class="persona-ring-color-hex" id="csMenuBgLabel">#000000</span>
-                                      </span>
-                                      <svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><polyline points="9 6 15 12 9 18"></polyline></svg>
-                                    </button>
+                                    <div class="cs-color-row-right">
+                                      <button class="audio-select-btn tagpack-direction-btn persona-ring-color-btn cs-color-pick-btn" id="csMenuBgBtn" type="button" aria-label="Menu background color" disabled>
+                                        <span class="persona-ring-color-val">
+                                          <span class="persona-ring-color-dot cs-bg-swatch-dot" id="csMenuBgSwatch" aria-hidden="true"></span>
+                                          <span class="persona-ring-color-hex" id="csMenuBgLabel">#000000</span>
+                                        </span>
+                                      </button>
+                                      <div class="cs-color-clip-actions">
+                                        <button class="paste-key-btn cs-color-clip-btn" type="button" data-cs-paste="menu" aria-label="Paste Menu background color" title="Paste" disabled>
+                                          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"></path><rect x="8" y="2" width="8" height="4" rx="1" ry="1"></rect></svg>
+                                        </button>
+                                        <button class="paste-key-btn cs-color-clip-btn" type="button" data-cs-copy="menu" aria-label="Copy Menu background color" title="Copy" disabled>
+                                          <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2.5"></rect><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path></svg>
+                                        </button>
+                                      </div>
+                                    </div>
                                   </div>
 
-                                  <div class="audio-field-row tagpack-direction-row" id="csPanelBgRow">
+                                  <div class="audio-field-row tagpack-direction-row cs-color-row" id="csPanelBgRow">
                                     <span class="audio-field-label">Base panel color</span>
-                                    <button class="audio-select-btn tagpack-direction-btn persona-ring-color-btn" id="csPanelBgBtn" type="button" aria-label="Base panel color" disabled>
-                                      <span class="persona-ring-color-val">
-                                        <span class="persona-ring-color-dot cs-bg-swatch-dot" id="csPanelBgSwatch" style="background-color:#2D2D2D;" aria-hidden="true"></span>
-                                        <span class="persona-ring-color-hex" id="csPanelBgLabel">#2D2D2D</span>
-                                      </span>
-                                      <svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><polyline points="9 6 15 12 9 18"></polyline></svg>
-                                    </button>
+                                    <div class="cs-color-row-right">
+                                      <button class="audio-select-btn tagpack-direction-btn persona-ring-color-btn cs-color-pick-btn" id="csPanelBgBtn" type="button" aria-label="Base panel color" disabled>
+                                        <span class="persona-ring-color-val">
+                                          <span class="persona-ring-color-dot cs-bg-swatch-dot" id="csPanelBgSwatch" style="background-color:#2D2D2D;" aria-hidden="true"></span>
+                                          <span class="persona-ring-color-hex" id="csPanelBgLabel">#2D2D2D</span>
+                                        </span>
+                                      </button>
+                                      <div class="cs-color-clip-actions">
+                                        <button class="paste-key-btn cs-color-clip-btn" type="button" data-cs-paste="panel" aria-label="Paste Base panel color" title="Paste" disabled>
+                                          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"></path><rect x="8" y="2" width="8" height="4" rx="1" ry="1"></rect></svg>
+                                        </button>
+                                        <button class="paste-key-btn cs-color-clip-btn" type="button" data-cs-copy="panel" aria-label="Copy Base panel color" title="Copy" disabled>
+                                          <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2.5"></rect><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path></svg>
+                                        </button>
+                                      </div>
+                                    </div>
                                   </div>
 
-                                  <div class="audio-field-row tagpack-direction-row" id="csPillBgRow">
+                                  <div class="audio-field-row tagpack-direction-row cs-color-row" id="csPillBgRow">
                                     <span class="audio-field-label">Pill &amp; avatar color</span>
-                                    <button class="audio-select-btn tagpack-direction-btn persona-ring-color-btn" id="csPillBgBtn" type="button" aria-label="Pill and avatar color" disabled>
-                                      <span class="persona-ring-color-val">
-                                        <span class="persona-ring-color-dot cs-bg-swatch-dot" id="csPillBgSwatch" style="background-color:#181818;" aria-hidden="true"></span>
-                                        <span class="persona-ring-color-hex" id="csPillBgLabel">#181818</span>
-                                      </span>
-                                      <svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><polyline points="9 6 15 12 9 18"></polyline></svg>
-                                    </button>
+                                    <div class="cs-color-row-right">
+                                      <button class="audio-select-btn tagpack-direction-btn persona-ring-color-btn cs-color-pick-btn" id="csPillBgBtn" type="button" aria-label="Pill and avatar color" disabled>
+                                        <span class="persona-ring-color-val">
+                                          <span class="persona-ring-color-dot cs-bg-swatch-dot" id="csPillBgSwatch" style="background-color:#181818;" aria-hidden="true"></span>
+                                          <span class="persona-ring-color-hex" id="csPillBgLabel">#181818</span>
+                                        </span>
+                                      </button>
+                                      <div class="cs-color-clip-actions">
+                                        <button class="paste-key-btn cs-color-clip-btn" type="button" data-cs-paste="pill" aria-label="Paste Pill and avatar color" title="Paste" disabled>
+                                          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"></path><rect x="8" y="2" width="8" height="4" rx="1" ry="1"></rect></svg>
+                                        </button>
+                                        <button class="paste-key-btn cs-color-clip-btn" type="button" data-cs-copy="pill" aria-label="Copy Pill and avatar color" title="Copy" disabled>
+                                          <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2.5"></rect><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path></svg>
+                                        </button>
+                                      </div>
+                                    </div>
                                   </div>
 
-                                  <div class="audio-field-row tagpack-direction-row" id="csComposerBgRow">
+                                  <div class="audio-field-row tagpack-direction-row cs-color-row" id="csCollapsedBtnBgRow">
+                                    <span class="audio-field-label">Collapsed persona &amp; voice</span>
+                                    <div class="cs-color-row-right">
+                                      <button class="audio-select-btn tagpack-direction-btn persona-ring-color-btn cs-color-pick-btn" id="csCollapsedBtnBgBtn" type="button" aria-label="Collapsed persona and voice buttons color" disabled>
+                                        <span class="persona-ring-color-val">
+                                          <span class="persona-ring-color-dot cs-bg-swatch-dot" id="csCollapsedBtnBgSwatch" style="background-color:#181818;" aria-hidden="true"></span>
+                                          <span class="persona-ring-color-hex" id="csCollapsedBtnBgLabel">#181818</span>
+                                        </span>
+                                      </button>
+                                      <div class="cs-color-clip-actions">
+                                        <button class="paste-key-btn cs-color-clip-btn" type="button" data-cs-paste="collapsedBtn" aria-label="Paste Collapsed persona and voice buttons color" title="Paste" disabled>
+                                          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"></path><rect x="8" y="2" width="8" height="4" rx="1" ry="1"></rect></svg>
+                                        </button>
+                                        <button class="paste-key-btn cs-color-clip-btn" type="button" data-cs-copy="collapsedBtn" aria-label="Copy Collapsed persona and voice buttons color" title="Copy" disabled>
+                                          <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2.5"></rect><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path></svg>
+                                        </button>
+                                      </div>
+                                    </div>
+                                  </div>
+
+                                  <div class="audio-field-row tagpack-direction-row cs-color-row" id="csComposerBgRow">
                                     <span class="audio-field-label">Chat input background</span>
-                                    <button class="audio-select-btn tagpack-direction-btn persona-ring-color-btn" id="csComposerBgBtn" type="button" aria-label="Chat input background color" disabled>
-                                      <span class="persona-ring-color-val">
-                                        <span class="persona-ring-color-dot cs-bg-swatch-dot" id="csComposerBgSwatch" style="background-color:#2D2D2D;" aria-hidden="true"></span>
-                                        <span class="persona-ring-color-hex" id="csComposerBgLabel">#2D2D2D</span>
-                                      </span>
-                                      <svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><polyline points="9 6 15 12 9 18"></polyline></svg>
-                                    </button>
+                                    <div class="cs-color-row-right">
+                                      <button class="audio-select-btn tagpack-direction-btn persona-ring-color-btn cs-color-pick-btn" id="csComposerBgBtn" type="button" aria-label="Chat input background color" disabled>
+                                        <span class="persona-ring-color-val">
+                                          <span class="persona-ring-color-dot cs-bg-swatch-dot" id="csComposerBgSwatch" style="background-color:#2D2D2D;" aria-hidden="true"></span>
+                                          <span class="persona-ring-color-hex" id="csComposerBgLabel">#2D2D2D</span>
+                                        </span>
+                                      </button>
+                                      <div class="cs-color-clip-actions">
+                                        <button class="paste-key-btn cs-color-clip-btn" type="button" data-cs-paste="composer" aria-label="Paste Chat input background color" title="Paste" disabled>
+                                          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"></path><rect x="8" y="2" width="8" height="4" rx="1" ry="1"></rect></svg>
+                                        </button>
+                                        <button class="paste-key-btn cs-color-clip-btn" type="button" data-cs-copy="composer" aria-label="Copy Chat input background color" title="Copy" disabled>
+                                          <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2.5"></rect><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path></svg>
+                                        </button>
+                                      </div>
+                                    </div>
+                                  </div>
+
+                                  <div class="audio-field-row tagpack-direction-row cs-color-row" id="csChatBubbleBgRow">
+                                    <span class="audio-field-label">Chat bubbles &amp; notes</span>
+                                    <div class="cs-color-row-right">
+                                      <button class="audio-select-btn tagpack-direction-btn persona-ring-color-btn cs-color-pick-btn" id="csChatBubbleBgBtn" type="button" aria-label="Chat bubbles and notes color" disabled>
+                                        <span class="persona-ring-color-val">
+                                          <span class="persona-ring-color-dot cs-bg-swatch-dot" id="csChatBubbleBgSwatch" style="background-color:#1F1F1F;" aria-hidden="true"></span>
+                                          <span class="persona-ring-color-hex" id="csChatBubbleBgLabel">#1F1F1F</span>
+                                        </span>
+                                      </button>
+                                      <div class="cs-color-clip-actions">
+                                        <button class="paste-key-btn cs-color-clip-btn" type="button" data-cs-paste="bubble" aria-label="Paste Chat bubbles and notes color" title="Paste" disabled>
+                                          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"></path><rect x="8" y="2" width="8" height="4" rx="1" ry="1"></rect></svg>
+                                        </button>
+                                        <button class="paste-key-btn cs-color-clip-btn" type="button" data-cs-copy="bubble" aria-label="Copy Chat bubbles and notes color" title="Copy" disabled>
+                                          <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2.5"></rect><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path></svg>
+                                        </button>
+                                      </div>
+                                    </div>
                                   </div>
 
                                   <div class="audio-field-row" id="csComposerRimRow">
@@ -2014,6 +2108,26 @@
                                       <span class="audio-switch-val" id="csChatGradientVal">On</span>
                                       <span class="audio-toggle-btn is-on" aria-hidden="true"></span>
                                     </button>
+                                  </div>
+
+                                  <div class="audio-field-row tagpack-direction-row cs-color-row" id="csChatGradientColorRow">
+                                    <span class="audio-field-label">Chat gradient color</span>
+                                    <div class="cs-color-row-right">
+                                      <button class="audio-select-btn tagpack-direction-btn persona-ring-color-btn cs-color-pick-btn" id="csChatGradientColorBtn" type="button" aria-label="Main chat bottom gradient color" disabled>
+                                        <span class="persona-ring-color-val">
+                                          <span class="persona-ring-color-dot cs-bg-swatch-dot" id="csChatGradientColorSwatch" style="background-color:#1E1E1E;" aria-hidden="true"></span>
+                                          <span class="persona-ring-color-hex" id="csChatGradientColorLabel">#1E1E1E</span>
+                                        </span>
+                                      </button>
+                                      <div class="cs-color-clip-actions">
+                                        <button class="paste-key-btn cs-color-clip-btn" type="button" data-cs-paste="chatGradientColor" aria-label="Paste Main chat bottom gradient color" title="Paste" disabled>
+                                          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"></path><rect x="8" y="2" width="8" height="4" rx="1" ry="1"></rect></svg>
+                                        </button>
+                                        <button class="paste-key-btn cs-color-clip-btn" type="button" data-cs-copy="chatGradientColor" aria-label="Copy Main chat bottom gradient color" title="Copy" disabled>
+                                          <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2.5"></rect><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path></svg>
+                                        </button>
+                                      </div>
+                                    </div>
                                   </div>
                                 </div>
 

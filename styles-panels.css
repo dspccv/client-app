@@ -7272,6 +7272,90 @@ html.pin-locked .pin-lock-cancel-btn {
     0 1px 4px rgba(0, 0, 0, 0.55);
 }
 
+#drawer .cs-color-row {
+  gap: 6px;
+}
+
+#drawer .cs-color-row > .audio-field-label {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+#drawer .cs-color-row.is-disabled {
+  opacity: 0.42;
+  pointer-events: none;
+}
+
+#drawer .tagpack-controls-wrap.is-disabled .cs-color-row.is-disabled {
+  opacity: 1;
+}
+
+#drawer .cs-color-row-right {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 4px;
+  flex: 0 0 auto;
+  padding-right: 10px;
+}
+
+#drawer .cs-color-pick-btn {
+  flex: 0 0 auto;
+  width: auto;
+  padding: 0 4px 0 6px;
+  border-radius: 10px;
+}
+
+#drawer .cs-color-clip-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  flex-shrink: 0;
+}
+
+#drawer .cs-color-clip-btn {
+  width: 30px;
+  height: 30px;
+  min-width: 30px;
+  min-height: 30px;
+}
+
+#drawer .cs-color-clip-btn svg {
+  width: 15px;
+  height: 15px;
+}
+
+#drawer .cs-color-clip-btn:disabled {
+  opacity: 0.36;
+  pointer-events: none;
+}
+
+#drawer .cs-color-clip-btn.is-done {
+  color: #ffffff;
+}
+
+@media (max-width: 395px) {
+  #drawer .cs-color-row-right {
+    gap: 2px;
+    padding-right: 8px;
+  }
+  #drawer .cs-color-clip-btn {
+    width: 28px;
+    height: 28px;
+    min-width: 28px;
+    min-height: 28px;
+  }
+  #drawer .cs-color-clip-btn svg {
+    width: 14px;
+    height: 14px;
+  }
+  #drawer .cs-color-pick-btn .persona-ring-color-hex {
+    font-size: 13px;
+  }
+}
+
 #drawer .cs-bottom-actions {
   display: grid;
   grid-template-columns: 1fr 1fr;

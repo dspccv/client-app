@@ -1197,7 +1197,7 @@ html.ios-standalone:not(.kb-open) .app-shell {
 .chat-feed {
   flex: 1;
   min-height: 0;
-  margin-bottom: var(--feed-bottom, calc(max(49px, calc(var(--safe-bottom) + 23px)) + 156.5px));
+  margin-bottom: var(--feed-bottom, calc(max(49px, calc(var(--safe-bottom) + 23px)) + 150.5px));
   overflow-y: auto;
   overflow-anchor: none;
   touch-action: pan-y;
@@ -1608,7 +1608,7 @@ html.t2-collapsed .chat-feed {
 .msg-actions {
   display: flex;
   align-items: center;
-  gap: 3px;
+  gap: 8px;
 }
 
 .msg-icon-btn {
@@ -2250,16 +2250,16 @@ html.t2-collapsed .chat-feed {
 }
 
 /* Silky 13-stop eased black text fade above the bottom dock:
-   - Open pill: top: -36px, height: 56.5px (41px fade ramp + solid seal meeting ::before at top: 20px)
-   - Collapsed pill: top: -28px, height: 48.5px
+   - Open pill (88px): top: -30px, height: 50.5px (41px fade ramp + solid seal meeting ::before at top: 20px)
+   - Collapsed pill (56px): top: -28px, height: 48.5px
    - left/right: 14px hugs the 16px chat text column without touching the native scrollbar */
 .bottom-dock::after {
   content: "";
   position: absolute;
   left: 14px;
   right: 14px;
-  top: -36px;
-  height: 56.5px;
+  top: -30px;
+  height: 50.5px;
   z-index: -1;
   pointer-events: none;
   transition:
@@ -2364,9 +2364,9 @@ body.hands-free-active .scroll-bottom-btn {
   align-items: center;
   gap: var(--t2-gap);
   margin: 0 16px 11.5px;
-  padding: 7px 16px 7px 7px;
+  padding: 6px 18px 6px 6px;
   width: auto;
-  height: 94px;
+  height: 88px;
   border-radius: 9999px;
   background-color: transparent;
   pointer-events: auto;
@@ -2385,8 +2385,8 @@ body.hands-free-active .scroll-bottom-btn {
   left: 0;
   top: 0;
   width: 100%;
-  height: 94px;
-  border-radius: 47px;
+  height: 88px;
+  border-radius: 44px;
   z-index: -1;
   pointer-events: none;
   overflow: visible;
@@ -2406,9 +2406,9 @@ body.hands-free-active .scroll-bottom-btn {
   position: absolute;
   left: 0;
   top: 50%;
-  margin-top: -47px;
+  margin-top: -44px;
   width: calc(100vw - 32px);
-  height: 94px;
+  height: 88px;
   pointer-events: none;
   background-color: var(--dock-pill-bg);
   transition: left 0.32s cubic-bezier(0.22, 1, 0.36, 1);
@@ -2515,8 +2515,8 @@ html.t2-collapsed .t2-pill-bg,
   overflow: hidden;
   isolation: isolate;
   pointer-events: none;
-  clip-path: inset(0 round 47px);
-  -webkit-clip-path: inset(0 round 47px);
+  clip-path: inset(0 round 44px);
+  -webkit-clip-path: inset(0 round 44px);
 }
 
 html.t2-collapsed .t2-pill-clip,
@@ -2554,7 +2554,7 @@ html:not(.t2-collapsed) .tier2-row:not(.is-collapsed):not(.is-t2-morphing):not(.
 .t2-agent-pair {
   display: inline-flex;
   align-items: center;
-  gap: 9px;
+  gap: 12px;
   flex-shrink: 0;
   pointer-events: none;
 }
@@ -2612,18 +2612,20 @@ html.t2-collapsed .t2-modes-pair,
   color: #ffffff;
 }
 
-/* Concentric Circular Plaque Button: Persona (80px circle -> 44px circle when collapsed; zero drop shadow) */
+/* Concentric Circular Plaque Button: Persona (76px circle w/ tight shadow -> 44px flat circle when collapsed) */
 .t2-persona {
   position: relative;
-  width: 80px;
-  height: 80px;
+  width: 76px;
+  height: 76px;
   min-width: 0;
   min-height: 0;
   padding: 0;
   border-radius: 50%;
   background-color: var(--dock-pill-base);
   color: var(--dock-pill-icon-bright);
-  box-shadow: none;
+  box-shadow:
+    0 3px 8px rgba(0, 0, 0, 0.46),
+    0 1px 2px rgba(0, 0, 0, 0.34);
   overflow: visible;
   touch-action: none;
   transition:
@@ -2631,6 +2633,7 @@ html.t2-collapsed .t2-modes-pair,
     height 0.30s cubic-bezier(0.22, 1, 0.36, 1),
     border-radius 0.30s cubic-bezier(0.22, 1, 0.36, 1),
     background-color 0.14s ease,
+    box-shadow 0.22s ease,
     color 0.14s ease,
     transform 0.1s ease;
 }
@@ -2663,7 +2666,9 @@ html.t2-collapsed .t2-modes-pair,
 .t2-persona.is-active {
   background-color: var(--dock-pill-on-bg);
   color: var(--dock-pill-on-fg);
-  box-shadow: none;
+  box-shadow:
+    0 3px 8px rgba(0, 0, 0, 0.46),
+    0 1px 2px rgba(0, 0, 0, 0.34);
 }
 
 .t2-persona.is-active::before {
@@ -2703,8 +2708,8 @@ html.t2-collapsed .t2-persona.is-active,
 .t2-persona svg {
   position: relative;
   z-index: 1;
-  width: 37px;
-  height: 37px;
+  width: 35px;
+  height: 35px;
   flex-shrink: 0;
   stroke: currentColor;
   fill: none;
@@ -2750,11 +2755,13 @@ html.t2-collapsed .t2-persona svg,
   opacity: 0;
 }
 
-/* Open pill with custom avatar photo: remove rim effect and opaque backing */
+/* Open pill with custom avatar photo: remove rim effect and opaque backing, keep tight shadow */
 html:not(.t2-collapsed) .tier2-row:not(.is-collapsed) .t2-persona.has-avatar,
 html:not(.t2-collapsed) .tier2-row:not(.is-collapsed) .t2-persona.has-avatar.is-active {
   background-color: transparent;
-  box-shadow: none;
+  box-shadow:
+    0 3px 8px rgba(0, 0, 0, 0.46),
+    0 1px 2px rgba(0, 0, 0, 0.34);
 }
 
 html:not(.t2-collapsed) .tier2-row:not(.is-collapsed) .t2-persona.has-avatar::before,
@@ -3355,10 +3362,10 @@ html.cs-pill-light:not(.t2-collapsed) .tier2-row:not(.has-custom-bg):not(.is-col
 @media (max-width: 395px) {
   .tier2-row {
     --t2-gap: 7px;
-    padding: 7px 13px 7px 7px;
+    padding: 6px 15px 6px 6px;
   }
   .t2-agent-pair {
-    gap: 7px;
+    gap: 10px;
   }
   .t2-modes-pair {
     gap: 11px;
@@ -5985,7 +5992,7 @@ body.mic-transcribing:not(.hands-free-active) .rec-half-btn {
   --hf-ai-color: #5cc8ff;
   --hf-ai-glow-1: rgba(92, 200, 255, 0.85);
   --hf-ai-glow-2: rgba(92, 200, 255, 0.42);
-  --hf-dock-clearance: 200px;
+  --hf-dock-clearance: 194px;
   position: absolute;
   inset: 0;
   z-index: 45;
@@ -6186,6 +6193,11 @@ html.t2-collapsed .hands-free-overlay {
 
 .hands-free-overlay[data-hf-phase="speaking"] .hf-ring-svg {
   animation: hfNeonPulseAi 1.85s ease-in-out infinite;
+}
+
+.hands-free-overlay[data-hf-phase="audio_paused"] .hf-ring-base {
+  stroke: var(--hf-ai-color);
+  opacity: 0.56;
 }
 
 /* Hands-Free dock & input locks */
@@ -6434,7 +6446,9 @@ html.cs-override {
   --panel-bg: var(--cs-menu-bg);
   --panel-plaque-bg: var(--cs-plaque, var(--cs-g4));
   --dock-pill-base: var(--cs-pill-bg, #181818);
+  --dock-collapsed-btn-bg: var(--cs-collapsed-btn-bg, color-mix(in srgb, var(--panel-plaque-bg) 53.3%, #000000));
   --dock-capsule-base: var(--cs-composer-bg, var(--panel-plaque-bg));
+  --chat-user-bubble-bg: var(--cs-bubble-bg, color-mix(in srgb, var(--panel-plaque-bg) 68%, #000000));
   --chat-header-icon: var(--cs-header-icon, #d1d1d1);
   --dock-rim-width: var(--cs-rim-width, 1px);
   --dock-rim-gradient: var(--cs-rim-gradient, linear-gradient(
@@ -6471,6 +6485,24 @@ html.cs-override #chatPreviewFeed .ai-content strong {
 
 html.cs-override #chatPreviewFeed .msg-body code {
   color: var(--cs-note-code, #b8b9be);
+}
+
+html.cs-override.cs-bubble-light #chatFeed .msg-user-card .msg-body,
+html.cs-override.cs-bubble-light #chatPreviewFeed .msg-user-card .msg-body {
+  color: #16181d;
+}
+
+html.cs-override.cs-bubble-light #chatFeed .msg-note-card .msg-body,
+html.cs-override.cs-bubble-light #chatPreviewFeed .msg-note-card .msg-body {
+  color: #2b2e35;
+}
+
+html.cs-override.cs-bubble-light .msg-note-label {
+  color: rgba(22, 24, 29, 0.56);
+}
+
+html.cs-override.cs-bubble-light .msg-note-card::before {
+  background-color: rgba(22, 24, 29, 0.28);
 }
 
 html.cs-override,

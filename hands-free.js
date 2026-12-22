@@ -4,7 +4,7 @@
   const { state, dom, core, bus } = APP;
   const { appShell, chatInput, sendBtn, micBtn, autoTtsBtn } = dom;
   const {
-    clampHandsFreePauseSec, normalizeHandsFreeButton,
+    clampHandsFreePauseSec, normalizeHandsFreeButton, normalizeHandsFreeSecondaryButton,
     isEditableTarget, setAudioSessionType
   } = core;
 
@@ -24,23 +24,23 @@
   const POST_TTS_RESTART_DELAY_MS = 380;
   const EMPTY_STT_RESTART_DELAY_MS = 260;
   const VAD_SPEECH_CONFIRM_MS = 120;
-  const VAD_RESUME_SPEECH_MS = 80;
+  const VAD_RESUME_SPEECH_MS = 120;
   const COUNTDOWN_COMMIT_GRACE_MS = 220;
   const COUNTDOWN_HOLD_EXTEND_MS = 420;
   const COUNTDOWN_MAX_HOLD_MS = 900;
   const VAD_SILENCE_BEFORE_COUNTDOWN_MS = 750;
   const VAD_FLOOR_MIN_DB = -78;
   const VAD_FLOOR_MAX_DB = -16;
-  const VAD_SPEECH_MIN_DB = -66.0;
-  const VAD_CONTINUE_MIN_DB = -68.0;
-  const VAD_RESUME_MIN_DB = -65.5;
-  const VAD_VOICE_RATIO_MIN = 0.16;
-  const VAD_CONT_RATIO_MIN = 0.11;
-  const VAD_HARMONIC_MIN = 0.42;
-  const VAD_HARMONIC_STRONG = 0.54;
-  const VAD_SFM_MAX = 0.44;
-  const VAD_SFM_STRONG_MAX = 0.34;
-  const VAD_IMPULSE_CREST_DB = 13.5;
+  const VAD_SPEECH_MIN_DB = -64.0;
+  const VAD_CONTINUE_MIN_DB = -66.0;
+  const VAD_RESUME_MIN_DB = -64.0;
+  const VAD_VOICE_RATIO_MIN = 0.18;
+  const VAD_CONT_RATIO_MIN = 0.125;
+  const VAD_HARMONIC_MIN = 0.45;
+  const VAD_HARMONIC_STRONG = 0.57;
+  const VAD_SFM_MAX = 0.41;
+  const VAD_SFM_STRONG_MAX = 0.32;
+  const VAD_IMPULSE_CREST_DB = 12.5;
   const VAD_MIN_VOICED_FOR_COUNTDOWN_MS = 120;
   const VAD_SHORT_STAT_FRAMES = 18; // ~0.72 s short window for step-change noise (engine/AC)
   const VAD_MIN_STAT_FRAMES = 55; // ~2.2 s sliding Minimum-Statistics window at 40 ms
@@ -113,6 +113,34 @@
   let lastMediaActionTs = 0;
   let fgResumeTimer = null;
   let startingSinceTs = 0;
+  let audioHoldPending = false;
+  let topActionPillEl = null;
+  let bottomActionPillEl = null;
+  let lastTopPillSig = '';
+  let lastBottomPillSig = '';
+  let suppressRingClickUntil = 0;
+
+  const HF_SWIPE_LOCK_PX = 10;
+  const HF_SWIPE_TRIGGER_PX = 52;
+  const HF_SWIPE_MAX_VISUAL_PX = 42;
+  const HF_UP_ARROW_SVG = '<svg class="hf-pill-ico" viewBox="0 0 24 24" aria-hidden="true"><polyline points="6 14 12 8 18 14"></polyline></svg>';
+  const HF_DOWN_ARROW_SVG = '<svg class="hf-pill-ico" viewBox="0 0 24 24" aria-hidden="true"><polyline points="6 10 12 16 18 10"></polyline></svg>';
+  const HF_HEADSET_MINI_SVG = '<svg class="hf-pill-headset" viewBox="0 0 24 24" aria-hidden="true"><path d="M4.5 13v-1.8a7.5 7.5 0 0 1 15 0V13"></path><rect x="3" y="12" width="3.4" height="5.4" rx="1.6"></rect><rect x="17.6" y="12" width="3.4" height="5.4" rx="1.6"></rect><path d="M19.3 17.4v.6a2.8 2.8 0 0 1-2.8 2.8h-2.8"></path><circle cx="12.5" cy="20.8" r="1.05" fill="currentColor" stroke="none"></circle></svg>';
+
+  function canSwipeDownForPhase(p = phase) {
+    return p === 'thinking' || p === 'generating' || p === 'speaking' || p === 'audio_paused';
+  }
+
+  function formatSecondaryHeadsetHint() {
+    const prim = normalizeHandsFreeButton(state.handsFreeButton);
+    const sec = normalizeHandsFreeSecondaryButton(state.handsFreeSecondaryButton, prim);
+    if (!sec || sec === 'off') return '';
+    if (sec === 'single_tap') return '1×';
+    if (sec === 'double_tap') return '2×';
+    if (sec === 'triple_tap') return '3×';
+    if (sec.startsWith('key:')) return sec.slice(4);
+    return '';
+  }
 
   // Passive voice-band SNR VAD state (MediaStreamSource -> AnalyserNode -> zero-gain sink; HPF runs in pure JS)
   let vadCtx = null;
@@ -488,7 +516,7 @@
         display: none !important;
         content: none !important;
       }
-      #handsFreeOverlay > :not(#handsFreeRingBtn),
+      #handsFreeOverlay > :not(#handsFreeRingBtn):not(.hf-action-pill),
       #handsFreeOverlay #handsFreeRingBtn > :not(#hfRingCanvas) {
         display: none !important;
         visibility: hidden !important;
@@ -496,7 +524,9 @@
         pointer-events: none !important;
       }
       #handsFreeOverlay #handsFreeRingBtn {
-        --hf-ring-size: min(calc(100vw - 44px), 316px, calc(100dvh - var(--hf-dock-clearance, 188px) - max(20px, var(--safe-top, 0px)) - 36px));
+        --hf-ring-size: min(calc(100vw - 44px), 316px, calc(100dvh - var(--hf-dock-clearance, 194px) - max(56px, calc(var(--safe-top, 0px) + 44px)) - 92px));
+        --hf-swipe-y: 0px;
+        --hf-swipe-scale: 1;
         position: relative !important;
         z-index: 2 !important;
         width: var(--hf-ring-size) !important;
@@ -513,13 +543,92 @@
         -webkit-backdrop-filter: none !important;
         opacity: 1 !important;
         pointer-events: auto !important;
-        transform: translate3d(0, 0, 0) scale(1) !important;
-        -webkit-transform: translate3d(0, 0, 0) scale(1) !important;
-        transition: transform 0.14s ease !important;
+        touch-action: none !important;
+        transform: translate3d(0, var(--hf-swipe-y, 0px), 0) scale(var(--hf-swipe-scale, 1)) !important;
+        -webkit-transform: translate3d(0, var(--hf-swipe-y, 0px), 0) scale(var(--hf-swipe-scale, 1)) !important;
+        transition: transform 0.36s cubic-bezier(0.22, 1.28, 0.36, 1) !important;
       }
-      #handsFreeOverlay #handsFreeRingBtn:active {
+      #handsFreeOverlay #handsFreeRingBtn.is-hf-swiping {
+        transition: none !important;
+      }
+      #handsFreeOverlay #handsFreeRingBtn:active:not(.is-hf-swiping) {
         transform: translate3d(0, 0, 0) scale(0.965) !important;
         -webkit-transform: translate3d(0, 0, 0) scale(0.965) !important;
+        transition: transform 0.12s ease !important;
+      }
+      #handsFreeOverlay .hf-action-pill {
+        position: absolute !important;
+        left: 50% !important;
+        z-index: 3 !important;
+        display: inline-flex !important;
+        align-items: center !important;
+        justify-content: center !important;
+        gap: 6px !important;
+        max-width: calc(100% - 36px) !important;
+        min-height: 32px !important;
+        padding: 6px 14px !important;
+        border-radius: 9999px !important;
+        background: rgba(7, 8, 13, 0.74) !important;
+        box-shadow: none !important;
+        backdrop-filter: none !important;
+        -webkit-backdrop-filter: none !important;
+        font-family: var(--font-sans) !important;
+        font-size: 13.5px !important;
+        font-weight: 500 !important;
+        line-height: 1.2 !important;
+        letter-spacing: -0.008em !important;
+        color: rgba(204, 212, 232, 0.74) !important;
+        white-space: nowrap !important;
+        pointer-events: auto !important;
+        touch-action: manipulation !important;
+        opacity: 1 !important;
+        transform: translate3d(-50%, -50%, 0) scale(1) !important;
+        -webkit-transform: translate3d(-50%, -50%, 0) scale(1) !important;
+        transition: opacity 0.18s ease, transform 0.22s cubic-bezier(0.22, 1.24, 0.36, 1), background-color 0.16s ease, color 0.16s ease !important;
+      }
+      #handsFreeOverlay .hf-action-pill.is-hidden {
+        opacity: 0 !important;
+        pointer-events: none !important;
+        transform: translate3d(-50%, -50%, 0) scale(0.94) !important;
+        -webkit-transform: translate3d(-50%, -50%, 0) scale(0.94) !important;
+      }
+      #handsFreeOverlay .hf-action-pill.is-armed,
+      #handsFreeOverlay .hf-action-pill:active:not(.is-hidden) {
+        background: rgba(18, 20, 30, 0.90) !important;
+        color: rgba(246, 248, 255, 0.98) !important;
+        transform: translate3d(-50%, -50%, 0) scale(1.045) !important;
+        -webkit-transform: translate3d(-50%, -50%, 0) scale(1.045) !important;
+      }
+      #handsFreeOverlay .hf-action-pill .hf-pill-ico {
+        width: 14px !important;
+        height: 14px !important;
+        flex-shrink: 0 !important;
+        stroke: currentColor !important;
+        fill: none !important;
+        stroke-width: 2.1 !important;
+        stroke-linecap: round !important;
+        stroke-linejoin: round !important;
+        opacity: 0.84 !important;
+      }
+      #handsFreeOverlay .hf-action-pill .hf-pill-headset {
+        width: 14px !important;
+        height: 14px !important;
+        flex-shrink: 0 !important;
+        stroke: currentColor !important;
+        fill: none !important;
+        stroke-width: 1.85 !important;
+        stroke-linecap: round !important;
+        stroke-linejoin: round !important;
+        vertical-align: -2px !important;
+        margin: 0 1px !important;
+        opacity: 0.9 !important;
+      }
+      #handsFreeOverlay .hf-action-pill .hf-pill-text {
+        display: inline-flex !important;
+        align-items: center !important;
+        gap: 4px !important;
+        overflow: hidden !important;
+        text-overflow: ellipsis !important;
       }
       #handsFreeOverlay #hfRingCanvas {
         position: absolute;
@@ -668,31 +777,117 @@
 
   let suppressGhostClickUntil = 0;
 
-  function isUpperOutsideRingTap(clientX, clientY) {
-    if (!Number.isFinite(clientX) || !Number.isFinite(clientY)) return false;
-    const shell = appShell || document.documentElement;
-    const shellRect = shell.getBoundingClientRect();
-    if (!shellRect || shellRect.height <= 0) return false;
-
-    // Upper half of the screen: from top edge down to the vertical center
-    const midY = shellRect.top + shellRect.height * 0.5;
-    if (clientY < shellRect.top || clientY > midY) return false;
-
-    // Must be strictly outside BOTH the solid ring AND its semi-transparent outer glow contour
-    if (ringBtnEl) {
-      const rRect = ringBtnEl.getBoundingClientRect();
-      if (rRect && rRect.width > 0 && rRect.height > 0) {
-        const cx = rRect.left + rRect.width * 0.5;
-        const cy = rRect.top + rRect.height * 0.5;
-        const solidRadius = Math.max(rRect.width, rRect.height) * 0.5;
-        // Semi-transparent halo extends up to ~23px past solidRadius; 26px covers both contours cleanly
-        const outerHaloRadius = solidRadius + 26;
-        if (Math.hypot(clientX - cx, clientY - cy) <= outerHaloRadius) {
-          return false;
-        }
+  function ensureActionPills() {
+    if (!overlayEl) return;
+    if (!topActionPillEl || !topActionPillEl.isConnected) {
+      topActionPillEl = document.getElementById('hfTopPill');
+      if (!topActionPillEl) {
+        topActionPillEl = document.createElement('button');
+        topActionPillEl.id = 'hfTopPill';
+        topActionPillEl.type = 'button';
+        topActionPillEl.className = 'hf-action-pill hf-action-pill-top';
+        topActionPillEl.setAttribute('aria-label', 'Exit Hands Free');
+        topActionPillEl.addEventListener('click', (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          if (!state.handsFree) return;
+          suppressGhostClickUntil = Date.now() + 420;
+          exitHandsFree();
+        });
+        overlayEl.appendChild(topActionPillEl);
       }
     }
-    return true;
+    if (!bottomActionPillEl || !bottomActionPillEl.isConnected) {
+      bottomActionPillEl = document.getElementById('hfBottomPill');
+      if (!bottomActionPillEl) {
+        bottomActionPillEl = document.createElement('button');
+        bottomActionPillEl.id = 'hfBottomPill';
+        bottomActionPillEl.type = 'button';
+        bottomActionPillEl.className = 'hf-action-pill hf-action-pill-bottom is-hidden';
+        bottomActionPillEl.setAttribute('aria-label', 'Cancel or interrupt');
+        bottomActionPillEl.addEventListener('click', (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          if (!state.handsFree || !canSwipeDownForPhase()) return;
+          handleSecondaryAction(true);
+        });
+        overlayEl.appendChild(bottomActionPillEl);
+      }
+    }
+    syncActionPillsUI();
+  }
+
+  function positionActionPills() {
+    if (!overlayEl || !ringBtnEl || !topActionPillEl || !bottomActionPillEl) return;
+    const ovRect = overlayEl.getBoundingClientRect();
+    const rRect = ringBtnEl.getBoundingClientRect();
+    if (!ovRect || ovRect.height <= 0 || !rRect || rRect.height <= 0) return;
+
+    const hdr = document.getElementById('topHeader');
+    const hdrBottom = hdr ? hdr.getBoundingClientRect().bottom : (ovRect.top + 56);
+    const t2 = document.getElementById('tier2Row');
+    const dockTop = t2 ? t2.getBoundingClientRect().top : (ovRect.bottom - 188);
+
+    const ringTopLocal = rRect.top - ovRect.top;
+    const ringBotLocal = rRect.bottom - ovRect.top;
+    const chatTopLocal = Math.max(12, hdrBottom - ovRect.top);
+    const dockTopLocal = Math.min(ovRect.height - 12, dockTop - ovRect.top);
+
+    const availAbove = Math.max(0, ringTopLocal - chatTopLocal);
+    const availBelow = Math.max(0, dockTopLocal - ringBotLocal);
+
+    // Midpoint between top of chat feed and top of ring; mirrored symmetrically below ring
+    const idealDist = availAbove * 0.5;
+    const minDist = 30;
+    const maxDistTop = Math.max(minDist, availAbove - 18);
+    const maxDistBot = Math.max(minDist, availBelow - 20);
+    const dist = Math.max(minDist, Math.min(idealDist, maxDistTop, maxDistBot));
+
+    const topY = Math.round(ringTopLocal - dist);
+    const botY = Math.round(ringBotLocal + dist);
+
+    topActionPillEl.style.top = `${topY}px`;
+    bottomActionPillEl.style.top = `${botY}px`;
+  }
+
+  function syncActionPillsUI() {
+    if (!topActionPillEl || !bottomActionPillEl) return;
+
+    const topSig = state.handsFree ? 'exit' : 'off';
+    if (topSig !== lastTopPillSig) {
+      lastTopPillSig = topSig;
+      topActionPillEl.innerHTML = `${HF_UP_ARROW_SVG}<span class="hf-pill-text">Swipe up to exit</span>`;
+    }
+    topActionPillEl.classList.toggle('is-hidden', !state.handsFree);
+    topActionPillEl.setAttribute('aria-hidden', String(!state.handsFree));
+
+    const showBottom = Boolean(state.handsFree && canSwipeDownForPhase(phase));
+    const actionWord = (phase === 'thinking' || phase === 'generating') ? 'cancel' : 'interrupt';
+    const hsHint = formatSecondaryHeadsetHint();
+    const botSig = showBottom ? `${actionWord}|${hsHint}` : 'hidden';
+
+    if (botSig !== lastBottomPillSig) {
+      lastBottomPillSig = botSig;
+      if (showBottom) {
+        const textHtml = hsHint
+          ? `Swipe down or ${HF_HEADSET_MINI_SVG}<span>${hsHint}</span> to ${actionWord}`
+          : `Swipe down to ${actionWord}`;
+        bottomActionPillEl.innerHTML = `${HF_DOWN_ARROW_SVG}<span class="hf-pill-text">${textHtml}</span>`;
+        bottomActionPillEl.setAttribute('aria-label', actionWord === 'cancel' ? 'Cancel request' : 'Interrupt audio');
+      }
+    }
+    bottomActionPillEl.classList.toggle('is-hidden', !showBottom);
+    bottomActionPillEl.setAttribute('aria-hidden', String(!showBottom));
+  }
+
+  function resetRingSwipeVisuals() {
+    if (ringBtnEl) {
+      ringBtnEl.classList.remove('is-hf-swiping');
+      ringBtnEl.style.setProperty('--hf-swipe-y', '0px');
+      ringBtnEl.style.setProperty('--hf-swipe-scale', '1');
+    }
+    if (topActionPillEl) topActionPillEl.classList.remove('is-armed');
+    if (bottomActionPillEl) bottomActionPillEl.classList.remove('is-armed');
   }
 
   function ensureMicScrim() {
@@ -705,56 +900,14 @@
       micScrimEl.id = 'hfMicScrim';
       micScrimEl.setAttribute('aria-hidden', 'true');
 
-      let scrimPtrId = null;
-      let scrimStartX = 0;
-      let scrimStartY = 0;
-      let scrimMoved = false;
-
-      micScrimEl.addEventListener('pointerdown', (e) => {
-        if (!state.handsFree) return;
-        if (e.pointerType === 'mouse' && e.button !== 0) return;
-        e.stopPropagation();
-        scrimPtrId = e.pointerId;
-        scrimStartX = e.clientX;
-        scrimStartY = e.clientY;
-        scrimMoved = false;
-      });
-
-      micScrimEl.addEventListener('pointermove', (e) => {
-        if (!state.handsFree) return;
-        e.stopPropagation();
-        if (scrimPtrId !== null && e.pointerId === scrimPtrId && !scrimMoved) {
-          if (Math.hypot(e.clientX - scrimStartX, e.clientY - scrimStartY) > 12) {
-            scrimMoved = true;
-          }
-        }
-      });
-
-      micScrimEl.addEventListener('pointerup', (e) => {
-        if (!state.handsFree) return;
-        e.preventDefault();
-        e.stopPropagation();
-        const isCleanTap = scrimPtrId !== null && e.pointerId === scrimPtrId && !scrimMoved;
-        scrimPtrId = null;
-        scrimMoved = false;
-        if (isCleanTap && isUpperOutsideRingTap(e.clientX, e.clientY)) {
-          suppressGhostClickUntil = Date.now() + 450;
-          exitHandsFree();
-        }
-      });
-
-      micScrimEl.addEventListener('pointercancel', (e) => {
-        if (scrimPtrId !== null && e.pointerId === scrimPtrId) {
-          scrimPtrId = null;
-          scrimMoved = false;
-        }
-      });
-
       const swallowEvent = (e) => {
         if (!state.handsFree) return;
         e.preventDefault();
         e.stopPropagation();
       };
+      micScrimEl.addEventListener('pointerdown', swallowEvent);
+      micScrimEl.addEventListener('pointermove', swallowEvent);
+      micScrimEl.addEventListener('pointerup', swallowEvent);
       micScrimEl.addEventListener('mousedown', swallowEvent);
       micScrimEl.addEventListener('click', swallowEvent);
       micScrimEl.addEventListener('touchmove', swallowEvent, { passive: false });
@@ -785,12 +938,14 @@
       hudCanvas.height = Math.round(cssSize * dpr);
       hudIdleSettled = false;
     }
+    positionActionPills();
   }
 
   function ensureHudCanvas() {
     if (!ringBtnEl) return null;
     injectDynamicHudStyles();
     ensureMicScrim();
+    ensureActionPills();
     if (!hudCanvas) {
       hudCanvas = document.getElementById('hfRingCanvas');
       if (!hudCanvas) {
@@ -834,13 +989,13 @@
 
   function getActiveCutoffDb() {
     if (phase === 'countdown') {
-      return Math.max(VAD_RESUME_MIN_DB, vadNoiseFloorDb + 5.8);
+      return Math.max(VAD_RESUME_MIN_DB, vadNoiseFloorDb + 8.3);
     }
     if (vadHasDetectedSpeech) {
-      return Math.max(VAD_CONTINUE_MIN_DB, vadNoiseFloorDb + 4.8);
+      return Math.max(VAD_CONTINUE_MIN_DB, vadNoiseFloorDb + 5.3);
     }
     const postTtsExtra = (vadIsPostTts && (Date.now() - vadStartedAt) < vadWarmupMs + 800) ? 2.0 : 0;
-    return Math.max(VAD_SPEECH_MIN_DB, vadNoiseFloorDb + 7.5 + postTtsExtra);
+    return Math.max(VAD_SPEECH_MIN_DB, vadNoiseFloorDb + 8.3 + postTtsExtra);
   }
 
   function drawRoundedRectPath(ctx, x, y, w, h, r) {
@@ -948,6 +1103,7 @@
     // ---------------------------------------------------------------------
     const wantsSpinner = isSpinnerPhase(phase);
     const wantsAi = phase === 'speaking';
+    const wantsAiPaused = phase === 'audio_paused';
 
     if (phase === 'starting') {
       ringAnim.whiteSpan = approach(ringAnim.whiteSpan, 1, dt * 3.8);
@@ -989,6 +1145,11 @@
       if (ringAnim.whiteAlpha <= 0.01) ringAnim.whiteSpan = 1;
       ringAnim.runnerAlpha = approach(ringAnim.runnerAlpha, 0, dt * 4.2);
       ringAnim.aiAlpha = approach(ringAnim.aiAlpha, 1, dt * 3.2);
+    } else if (wantsAiPaused) {
+      ringAnim.whiteAlpha = approach(ringAnim.whiteAlpha, 0, dt * 4.0);
+      if (ringAnim.whiteAlpha <= 0.01) ringAnim.whiteSpan = 1;
+      ringAnim.runnerAlpha = approach(ringAnim.runnerAlpha, 0, dt * 4.2);
+      ringAnim.aiAlpha = approach(ringAnim.aiAlpha, 0.56, dt * 3.6);
     } else {
       ringAnim.whiteAlpha = approach(ringAnim.whiteAlpha, 0, dt * 2.8);
       if (ringAnim.whiteAlpha <= 0.01) ringAnim.whiteSpan = 1;
@@ -1100,11 +1261,11 @@
       ctx.stroke();
     }
 
-    // Layer D: Speaking AI 2-layer ring in active persona color (default #B8ECFF), lifted exposure, zero inner seam
+    // Layer D: Speaking / Paused AI 2-layer ring in active persona color (default #B8ECFF), lifted exposure, zero inner seam
     if (ringAnim.aiAlpha > 0.005) {
       const aa = easeInOutCubic(ringAnim.aiAlpha);
-      const idleBreath = 0.06 * (0.5 + 0.5 * Math.sin(tSec * 2.8));
-      const ap = Math.min(1, ringAnim.aiPulse + idleBreath);
+      const idleBreath = wantsAi ? (0.06 * (0.5 + 0.5 * Math.sin(tSec * 2.8))) : 0;
+      const ap = wantsAi ? Math.min(1, ringAnim.aiPulse + idleBreath) : ringAnim.aiPulse;
       const dynR = R + ap * 2.8;
       const lit = boostRingExposure(activeAiPalette.r, activeAiPalette.g, activeAiPalette.b, ap);
 
@@ -1162,8 +1323,16 @@
         ctx.fill();
       }
 
-      const interruptHintY = plotBottom + Math.max(20, innerR * 0.21);
-      drawFittedCenterText(ctx, 'Tap to interrupt', cx, interruptHintY, innerR * 1.54, hintSize, '500', hintColor);
+      const pauseHintY = plotBottom + Math.max(20, innerR * 0.21);
+      drawFittedCenterText(ctx, 'Tap to pause', cx, pauseHintY, innerR * 1.54, hintSize, '500', hintColor);
+      return;
+    }
+
+    if (phase === 'audio_paused') {
+      const labelY = cy - Math.max(11, innerR * 0.115);
+      const hintY = cy + Math.max(14, innerR * 0.145);
+      drawFittedCenterText(ctx, 'Audio paused', cx, labelY, maxTextW, statusSize, '500', 'rgba(238, 242, 252, 0.94)');
+      drawFittedCenterText(ctx, 'Tap to resume', cx, hintY, maxTextW, hintSize, '500', hintColor);
       return;
     }
 
@@ -1184,7 +1353,13 @@
       const labelY = cy - Math.max(11, innerR * 0.115);
       const hintY = cy + Math.max(14, innerR * 0.145);
       drawFittedCenterText(ctx, getStatusLabelForPhase(phase), cx, labelY, maxTextW, statusSize, '500', 'rgba(240, 243, 252, 0.95)');
-      drawFittedCenterText(ctx, 'Tap to cancel', cx, hintY, maxTextW, hintSize, '500', hintColor);
+      const spinnerHint = phase === 'transcribing'
+        ? 'Tap to cancel'
+        : (audioHoldPending ? 'Audio paused · Tap to unpause' : 'Tap to pause audio');
+      const spinnerHintColor = (phase !== 'transcribing' && audioHoldPending)
+        ? `rgba(${activeAiPalette.r}, ${activeAiPalette.g}, ${activeAiPalette.b}, 0.90)`
+        : hintColor;
+      drawFittedCenterText(ctx, spinnerHint, cx, hintY, innerR * 1.62, hintSize, '500', spinnerHintColor);
       return;
     }
 
@@ -1285,24 +1460,37 @@
         return;
       }
       if (document.visibilityState === 'visible') {
-        const isStaticIdle =
+        const isIdleQuiet =
           phase === 'idle' &&
-          hudIdleSettled &&
           ringAnim.whiteAlpha <= 0.005 &&
           ringAnim.runnerAlpha <= 0.005 &&
           ringAnim.aiAlpha <= 0.005 &&
-          ringAnim.aiWaveAlpha <= 0.005 &&
-          ringAnim.vadLevel <= 0.005;
-        if (!isStaticIdle && (hudLastPaintMs === 0 || (now - hudLastPaintMs) >= HUD_MIN_FRAME_MS)) {
+          ringAnim.aiPulse <= 0.005 &&
+          ringAnim.userPulse <= 0.005;
+        const isPausedQuiet =
+          phase === 'audio_paused' &&
+          ringAnim.whiteAlpha <= 0.005 &&
+          ringAnim.runnerAlpha <= 0.005 &&
+          Math.abs(ringAnim.aiAlpha - 0.56) <= 0.005 &&
+          ringAnim.aiPulse <= 0.005 &&
+          ringAnim.userPulse <= 0.005;
+        const isStaticSettled = hudIdleSettled && (isIdleQuiet || isPausedQuiet);
+        if (!isStaticSettled && (hudLastPaintMs === 0 || (now - hudLastPaintMs) >= HUD_MIN_FRAME_MS)) {
           hudLastPaintMs = now;
           renderHudCanvasFrame(now);
           if (
-            phase === 'idle' &&
-            ringAnim.whiteAlpha <= 0.005 &&
-            ringAnim.runnerAlpha <= 0.005 &&
-            ringAnim.aiAlpha <= 0.005 &&
-            ringAnim.aiWaveAlpha <= 0.005 &&
-            ringAnim.vadLevel <= 0.005
+            (phase === 'idle' &&
+              ringAnim.whiteAlpha <= 0.005 &&
+              ringAnim.runnerAlpha <= 0.005 &&
+              ringAnim.aiAlpha <= 0.005 &&
+              ringAnim.aiPulse <= 0.005 &&
+              ringAnim.userPulse <= 0.005) ||
+            (phase === 'audio_paused' &&
+              ringAnim.whiteAlpha <= 0.005 &&
+              ringAnim.runnerAlpha <= 0.005 &&
+              Math.abs(ringAnim.aiAlpha - 0.56) <= 0.005 &&
+              ringAnim.aiPulse <= 0.005 &&
+              ringAnim.userPulse <= 0.005)
           ) {
             hudIdleSettled = true;
           }
@@ -1433,6 +1621,7 @@
     if (p === 'thinking') return 'Thinking';
     if (p === 'generating') return 'Generating audio';
     if (p === 'speaking') return '';
+    if (p === 'audio_paused') return 'Audio paused';
     return 'Tap to start';
   }
 
@@ -1452,7 +1641,7 @@
     if (subTextEl) subTextEl.textContent = '';
     if (ringBtnEl) {
       const label = getStatusLabelForPhase(nextPhase);
-      ringBtnEl.setAttribute('aria-label', label || 'Tap to interrupt');
+      ringBtnEl.setAttribute('aria-label', label || 'Tap to pause');
     }
     if (nextPhase !== 'countdown') {
       stopCountdownVisuals();
@@ -1463,16 +1652,19 @@
       clearIdleTimer();
     }
     syncComposerLockForPhase();
+    syncActionPillsUI();
 
     if (
       state.handsFree &&
-      nextPhase === 'idle' &&
+      (nextPhase === 'idle' || nextPhase === 'audio_paused') &&
       document.visibilityState === 'visible' &&
       APP.tts &&
       typeof APP.tts.ensureKeepalive === 'function'
     ) {
       const btnBinding = normalizeHandsFreeButton(state.handsFreeButton);
-      if (btnBinding !== 'off' && !btnBinding.startsWith('key:')) {
+      const secBinding = normalizeHandsFreeSecondaryButton(state.handsFreeSecondaryButton, btnBinding);
+      const hasMsBind = (v) => Boolean(v && v !== 'off' && !v.startsWith('key:'));
+      if (hasMsBind(btnBinding) || hasMsBind(secBinding)) {
         APP.tts.ensureKeepalive();
       }
     }
@@ -1802,7 +1994,7 @@
 
   function makeVoiceBandCoeffs(sampleRate) {
     return {
-      hp: makeButterworthHpCoeffs(180, sampleRate),
+      hp: makeButterworthHpCoeffs(200, sampleRate),
       lp: makeButterworthLpCoeffs(3400, sampleRate)
     };
   }
@@ -2010,7 +2202,7 @@
       const specFeat = computeSpectralFeatures(vadAnalyser, vadFreqFloatBuf, vadSampleRate, vadAnalyser.fftSize);
       const hasSpeechFlux =
         !specFeat.lowRumbleDominant &&
-        ((specFeat.midFlux >= 1.45 && specFeat.shapeFlux >= 1.9) || specFeat.midFlux >= 2.2);
+        ((specFeat.midFlux >= 1.65 && specFeat.shapeFlux >= 2.15) || specFeat.midFlux >= 2.5);
 
       // Soft HF-hiss rejector: cloth rustle & airy sighs sit at voiceRatio ~0.01-0.06; real speech sits at 0.40-0.97
       const isVoicedSpectral = voiceRatio >= VAD_VOICE_RATIO_MIN;
@@ -2028,8 +2220,8 @@
       const isVoicedHarmonic =
         !specFeat.lowRumbleDominant && (
           (harmonicity >= VAD_HARMONIC_MIN && spectralFlatness <= VAD_SFM_MAX) ||
-          (harmonicity >= 0.58 && spectralFlatness <= 0.50) ||
-          (hasSpeechFlux && preSnrDb >= 6.0 && spectralFlatness <= 0.58)
+          (harmonicity >= 0.60 && spectralFlatness <= 0.48) ||
+          (hasSpeechFlux && preSnrDb >= 6.8 && spectralFlatness <= 0.54)
         );
       const isImpulseBurst = crestDb >= VAD_IMPULSE_CREST_DB && !isStrongHarmonic;
       const isCleanVoicedFrame = isVoicedHarmonic && !isImpulseBurst;
@@ -2146,8 +2338,11 @@
         vadSilenceAccumMs = 0;
       }
 
+      const isCountdownVoiceFrame =
+        isResumeFrame && !isImpulseBurst && !isSteadyDrone &&
+        (isCleanVoicedFrame || (hasSpeechFlux && snrDb >= 8.3));
       const frameCrossedCutoff = phase === 'countdown'
-        ? (isResumeFrame && !isImpulseBurst && !isSteadyDrone && (isCleanVoicedFrame || hasSpeechFlux))
+        ? isCountdownVoiceFrame
         : (vadHasDetectedSpeech
           ? (isContinueFrame && !isSteadyDrone)
           : (isSpeechStartFrame && !isSteadyDrone && (isCleanVoicedFrame || isModulatedOnset)));
@@ -2235,7 +2430,7 @@
         }
       } else if (phase === 'countdown') {
         const maxHoldDeadline = countdownStartTs + countdownDurationMs + COUNTDOWN_MAX_HOLD_MS;
-        if (isResumeFrame && !isImpulseBurst && !isSteadyDrone && (isCleanVoicedFrame || hasSpeechFlux)) {
+        if (isCountdownVoiceFrame) {
           // Hold commit briefly whenever last-second speech onset (consonant or vowel) is detected
           countdownHoldUntilTs = Math.min(maxHoldDeadline, Math.max(countdownHoldUntilTs, now + COUNTDOWN_HOLD_EXTEND_MS));
           const resumeWeight = isCleanVoicedFrame ? strongBoost : 0.65;
@@ -2314,6 +2509,10 @@
 
   async function startHandsFreeMic(opts = null) {
     if (!state.handsFree) return false;
+    audioHoldPending = false;
+    if (APP.tts && typeof APP.tts.setHoldBeforePlay === 'function') {
+      APP.tts.setHoldBeforePlay(false);
+    }
     if (state.micState === 'recording') {
       syncActiveRecordingState();
       return true;
@@ -2434,27 +2633,103 @@
       return;
     }
 
-    if (phase === 'thinking' || phase === 'generating' || phase === 'speaking') {
-      pendingAutoSendTransition = false;
-      if (APP.chat && typeof APP.chat.abort === 'function') {
-        APP.chat.abort(false, true, 'hf_interrupt');
+    if (phase === 'thinking' || phase === 'generating') {
+      // If chunk 0 already landed in paused state, resume it
+      if (APP.tts && typeof APP.tts.isPaused === 'function' && APP.tts.isPaused()) {
+        audioHoldPending = false;
+        if (typeof APP.tts.setHoldBeforePlay === 'function') APP.tts.setHoldBeforePlay(false);
+        if (typeof APP.tts.resume === 'function' && APP.tts.resume()) {
+          setPhase('speaking');
+          return;
+        }
       }
-      if (APP.tts && typeof APP.tts.stop === 'function') {
-        APP.tts.stop('hf_interrupt');
+      audioHoldPending = !audioHoldPending;
+      if (APP.tts && typeof APP.tts.setHoldBeforePlay === 'function') {
+        APP.tts.setHoldBeforePlay(audioHoldPending);
       }
+      hudIdleSettled = false;
+      syncActionPillsUI();
+      return;
+    }
+
+    if (phase === 'speaking') {
+      audioHoldPending = false;
+      if (APP.tts && typeof APP.tts.setHoldBeforePlay === 'function') {
+        APP.tts.setHoldBeforePlay(false);
+      }
+      if (APP.tts && typeof APP.tts.pause === 'function') {
+        APP.tts.pause();
+      }
+      setPhase('audio_paused');
+      return;
+    }
+
+    if (phase === 'audio_paused') {
+      audioHoldPending = false;
+      if (APP.tts && typeof APP.tts.setHoldBeforePlay === 'function') {
+        APP.tts.setHoldBeforePlay(false);
+      }
+      if (APP.tts && typeof APP.tts.resume === 'function' && APP.tts.resume()) {
+        setPhase('speaking');
+        return;
+      }
+      setPhase('idle');
       startHandsFreeMic({ fromUserGesture, silentOnFailure: false });
       return;
     }
   }
 
+  function handleSecondaryAction(fromUserGesture = true) {
+    if (!state.handsFree) return;
+    if (!canSwipeDownForPhase(phase)) return;
+
+    if (fromUserGesture) {
+      primeChimeAudioSync();
+    }
+
+    pendingAutoSendTransition = false;
+    audioHoldPending = false;
+    if (APP.tts && typeof APP.tts.setHoldBeforePlay === 'function') {
+      APP.tts.setHoldBeforePlay(false);
+    }
+
+    // Capture exact heard playback progress BEFORE aborting stream / stopping audio
+    const wasAudioPhase = phase === 'speaking' || phase === 'audio_paused';
+    const prog = (wasAudioPhase && APP.tts && typeof APP.tts.getHeardProgress === 'function')
+      ? APP.tts.getHeardProgress()
+      : null;
+    const interruptedMsgId = (prog && prog.msgId) || state.ttsPlayingMsgId || state.generatingMsgId || null;
+    const heardChars = prog ? prog.heardChars : 0;
+
+    if (APP.chat && typeof APP.chat.abort === 'function') {
+      APP.chat.abort(false, true, 'hf_interrupt');
+    }
+    if (interruptedMsgId && APP.chat && typeof APP.chat.markInterruptedAudio === 'function') {
+      APP.chat.markInterruptedAudio(interruptedMsgId, heardChars);
+    }
+    if (APP.tts && typeof APP.tts.stop === 'function') {
+      APP.tts.stop('hf_interrupt');
+    }
+    startHandsFreeMic({ fromUserGesture, silentOnFailure: false });
+  }
+
   function handleMediaAction(actionId) {
     if (!state.handsFree) return false;
-    const binding = normalizeHandsFreeButton(state.handsFreeButton);
-    if (binding === 'off' || binding !== actionId) return false;
+    const primary = normalizeHandsFreeButton(state.handsFreeButton);
+    const secondary = normalizeHandsFreeSecondaryButton(state.handsFreeSecondaryButton, primary);
+    const matchesPrimary = primary !== 'off' && primary === actionId;
+    const matchesSecondary = secondary !== 'off' && secondary === actionId;
+    if (!matchesPrimary && !matchesSecondary) return false;
+
     const now = Date.now();
     if (now - lastMediaActionTs < 340) return true;
     lastMediaActionTs = now;
-    handlePrimaryAction(false);
+
+    if (matchesPrimary) {
+      handlePrimaryAction(false);
+    } else if (matchesSecondary && canSwipeDownForPhase(phase)) {
+      handleSecondaryAction(false);
+    }
     return true;
   }
 
@@ -2477,7 +2752,9 @@
       try { document.activeElement.blur(); } catch (_) {}
     }
 
+    const isAlreadyAudioPaused = Boolean(state.ttsPlayingMsgId && state.ttsPaused);
     const willStartMicNow = Boolean(
+      !isAlreadyAudioPaused &&
       !(state.ttsPlayingMsgId && !state.ttsPaused && APP.tts && typeof APP.tts.isSpeakingRealAudio === 'function' && APP.tts.isSpeakingRealAudio()) &&
       !state.generatingMsgId
     );
@@ -2495,7 +2772,17 @@
     state.handsFree = true;
     pendingResumeMicOnForeground = false;
     pendingAutoSendTransition = false;
+    audioHoldPending = false;
+    if (APP.tts && typeof APP.tts.setHoldBeforePlay === 'function') {
+      APP.tts.setHoldBeforePlay(false);
+    }
+    resetRingSwipeVisuals();
+    audioHoldPending = false;
+    if (APP.tts && typeof APP.tts.setHoldBeforePlay === 'function') {
+      APP.tts.setHoldBeforePlay(false);
+    }
     resetRingAnimForEnter();
+    resetRingSwipeVisuals();
 
     domControlsLocked = false;
     document.body.classList.add('hands-free-active');
@@ -2528,7 +2815,9 @@
       APP.ui.updateScrollBottomBtn();
     }
 
-    if (state.ttsPlayingMsgId && !state.ttsPaused && APP.tts && typeof APP.tts.isSpeakingRealAudio === 'function' && APP.tts.isSpeakingRealAudio()) {
+    if (isAlreadyAudioPaused) {
+      setPhase('audio_paused');
+    } else if (state.ttsPlayingMsgId && !state.ttsPaused && APP.tts && typeof APP.tts.isSpeakingRealAudio === 'function' && APP.tts.isSpeakingRealAudio()) {
       setPhase('speaking');
     } else if (state.generatingMsgId) {
       if (APP.chat && typeof APP.chat.syncAutoTtsForActiveGeneration === 'function') {
@@ -2589,6 +2878,7 @@
       handsFreeBtnEl.classList.remove('is-active');
       handsFreeBtnEl.setAttribute('aria-pressed', 'false');
     }
+    syncActionPillsUI();
 
     if (APP.tts && typeof APP.tts.syncMediaSessionHandsFree === 'function') {
       APP.tts.syncMediaSessionHandsFree(false);
@@ -2659,9 +2949,21 @@
     if (state.micState === 'transcribing') return;
     if (pendingAutoSendTransition && !state.generatingMsgId) return;
 
+    if (state.ttsPlayingMsgId && state.ttsPaused) {
+      audioHoldPending = false;
+      if (phase !== 'audio_paused') {
+        setPhase('audio_paused');
+      } else {
+        syncComposerLockForPhase();
+        syncActionPillsUI();
+      }
+      return;
+    }
+
     if (state.ttsPlayingMsgId && !state.ttsPaused) {
       if (phase === 'speaking') {
         syncComposerLockForPhase();
+        syncActionPillsUI();
         return;
       }
       if (APP.tts && typeof APP.tts.isSpeakingRealAudio === 'function' && APP.tts.isSpeakingRealAudio()) {
@@ -2670,11 +2972,15 @@
       }
       if (state.generatingMsgId) {
         if (phase !== 'thinking') setPhase('thinking');
-        else syncComposerLockForPhase();
+        else {
+          syncComposerLockForPhase();
+          syncActionPillsUI();
+        }
       } else if (phase !== 'generating') {
         setPhase('generating');
       } else {
         syncComposerLockForPhase();
+        syncActionPillsUI();
       }
       return;
     }
@@ -2684,14 +2990,16 @@
         setPhase('thinking');
       } else {
         syncComposerLockForPhase();
+        syncActionPillsUI();
       }
       return;
     }
 
-    if (phase === 'thinking' || phase === 'generating' || phase === 'speaking') {
+    if (phase === 'thinking' || phase === 'generating' || phase === 'speaking' || phase === 'audio_paused') {
       setPhase('idle');
     } else {
       syncComposerLockForPhase();
+      syncActionPillsUI();
     }
   }
 
@@ -2810,6 +3118,7 @@
     clearPendingCloseChime();
     if (!state.handsFree) return;
     pendingAutoSendTransition = false;
+    audioHoldPending = false;
     clearTimeout(postTtsRestartTimer);
     postTtsRestartTimer = null;
     clearTimeout(emptySttRestartTimer);
@@ -2819,8 +3128,22 @@
     }
   });
 
+  bus.on('tts:held', () => {
+    if (!state.handsFree) return;
+    pendingAutoSendTransition = false;
+    audioHoldPending = false;
+    if (state.ttsPlayingMsgId && state.ttsPaused) {
+      setPhase('audio_paused');
+    }
+  });
+
   bus.on('tts:paused', () => {
     if (!state.handsFree) return;
+    audioHoldPending = false;
+    if (state.ttsPlayingMsgId && state.ttsPaused) {
+      setPhase('audio_paused');
+      return;
+    }
     if (!state.micStarting && state.micState === 'idle' && !state.generatingMsgId) {
       setPhase('idle');
     }
@@ -2890,6 +3213,8 @@
       target &&
       (
         (ringBtnEl && (target === ringBtnEl || ringBtnEl.contains(target))) ||
+        (topActionPillEl && (target === topActionPillEl || topActionPillEl.contains(target))) ||
+        (bottomActionPillEl && (target === bottomActionPillEl || bottomActionPillEl.contains(target))) ||
         (handsFreeBtnEl && (target === handsFreeBtnEl || handsFreeBtnEl.contains(target))) ||
         (micScrimEl && target === micScrimEl)
       )
@@ -2919,9 +3244,114 @@
   }
 
   if (ringBtnEl) {
+    let swipePtrId = null;
+    let swipeStartX = 0;
+    let swipeStartY = 0;
+    let swipeActive = false;
+    let swipeArmedDir = null; // 'up' | 'down' | null
+
+    const finishRingSwipe = (commit) => {
+      const wasSwiping = swipeActive;
+      const dir = swipeArmedDir;
+      swipePtrId = null;
+      swipeActive = false;
+      swipeArmedDir = null;
+      resetRingSwipeVisuals();
+
+      if (wasSwiping) {
+        suppressRingClickUntil = Date.now() + 420;
+      }
+      if (!commit || !state.handsFree) return;
+      if (dir === 'up') {
+        suppressGhostClickUntil = Date.now() + 420;
+        exitHandsFree();
+      } else if (dir === 'down' && canSwipeDownForPhase(phase)) {
+        handleSecondaryAction(true);
+      }
+    };
+
+    ringBtnEl.addEventListener('pointerdown', (e) => {
+      if (!state.handsFree) return;
+      if (e.pointerType === 'mouse' && e.button !== 0) return;
+      swipePtrId = e.pointerId;
+      swipeStartX = e.clientX;
+      swipeStartY = e.clientY;
+      swipeActive = false;
+      swipeArmedDir = null;
+    }, { passive: true });
+
+    window.addEventListener('pointermove', (e) => {
+      if (swipePtrId === null || e.pointerId !== swipePtrId) return;
+      if (!state.handsFree) {
+        finishRingSwipe(false);
+        return;
+      }
+      const dx = e.clientX - swipeStartX;
+      const dy = e.clientY - swipeStartY;
+      const absX = Math.abs(dx);
+      const absY = Math.abs(dy);
+
+      if (!swipeActive) {
+        if (absX > 14 && absX > absY) {
+          swipePtrId = null;
+          return;
+        }
+        if (absY < HF_SWIPE_LOCK_PX || absY <= absX * 1.1) return;
+        swipeActive = true;
+        ringBtnEl.classList.add('is-hf-swiping');
+      }
+
+      const downAllowed = canSwipeDownForPhase(phase);
+      let visY = 0;
+      let nextArmed = null;
+
+      if (dy < 0) {
+        const dist = -dy;
+        visY = -HF_SWIPE_MAX_VISUAL_PX * (1 - Math.exp(-dist / 68));
+        if (dist >= HF_SWIPE_TRIGGER_PX) nextArmed = 'up';
+      } else if (dy > 0) {
+        const dist = dy;
+        if (downAllowed) {
+          visY = HF_SWIPE_MAX_VISUAL_PX * (1 - Math.exp(-dist / 68));
+          if (dist >= HF_SWIPE_TRIGGER_PX) nextArmed = 'down';
+        } else {
+          // Stiff micro-resistance when swipe down is unavailable in this phase
+          visY = 9 * (1 - Math.exp(-dist / 36));
+        }
+      }
+
+      const progress = Math.min(1, Math.abs(visY) / HF_SWIPE_MAX_VISUAL_PX);
+      const scale = 1 - progress * 0.036;
+      ringBtnEl.style.setProperty('--hf-swipe-y', `${visY.toFixed(1)}px`);
+      ringBtnEl.style.setProperty('--hf-swipe-scale', scale.toFixed(4));
+
+      if (nextArmed !== swipeArmedDir) {
+        swipeArmedDir = nextArmed;
+        if (topActionPillEl) topActionPillEl.classList.toggle('is-armed', nextArmed === 'up');
+        if (bottomActionPillEl) bottomActionPillEl.classList.toggle('is-armed', nextArmed === 'down');
+        if (nextArmed) {
+          try { if (navigator.vibrate) navigator.vibrate(10); } catch (_) {}
+        }
+      }
+    }, { passive: true });
+
+    window.addEventListener('pointerup', (e) => {
+      if (swipePtrId === null || e.pointerId !== swipePtrId) return;
+      finishRingSwipe(true);
+    }, { passive: true });
+
+    window.addEventListener('pointercancel', (e) => {
+      if (swipePtrId === null || e.pointerId !== swipePtrId) return;
+      finishRingSwipe(false);
+    }, { passive: true });
+
     ringBtnEl.addEventListener('click', (e) => {
       e.stopPropagation();
       if (!state.handsFree) return;
+      if (Date.now() < suppressRingClickUntil) {
+        e.preventDefault();
+        return;
+      }
       handlePrimaryAction(true);
     });
   }
@@ -2935,14 +3365,25 @@
 
   window.addEventListener('keydown', (e) => {
     if (!state.handsFree) return;
-    const binding = normalizeHandsFreeButton(state.handsFreeButton);
-    if (!binding.startsWith('key:')) return;
     if (isEditableTarget(document.activeElement)) return;
-    const targetKey = binding.slice(4);
-    if (e.code === targetKey || e.key === targetKey) {
-      e.preventDefault();
-      e.stopPropagation();
-      handlePrimaryAction(true);
+    const prim = normalizeHandsFreeButton(state.handsFreeButton);
+    const sec = normalizeHandsFreeSecondaryButton(state.handsFreeSecondaryButton, prim);
+    if (prim.startsWith('key:')) {
+      const targetKey = prim.slice(4);
+      if (e.code === targetKey || e.key === targetKey) {
+        e.preventDefault();
+        e.stopPropagation();
+        handlePrimaryAction(true);
+        return;
+      }
+    }
+    if (sec.startsWith('key:')) {
+      const targetSec = sec.slice(4);
+      if (e.code === targetSec || e.key === targetSec) {
+        e.preventDefault();
+        e.stopPropagation();
+        if (canSwipeDownForPhase(phase)) handleSecondaryAction(true);
+      }
     }
   }, true);
 

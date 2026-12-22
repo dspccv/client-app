@@ -1867,6 +1867,111 @@
     }
   }
 
+  function mapSpeakableCharsToOffset(cleanText, heardChars) {
+    const s = String(cleanText || '');
+    if (!s) return -1;
+    const target = Math.max(0, Math.round(Number(heardChars) || 0));
+    if (target <= 0) return 0;
+
+    // Mask fenced code blocks and URLs so speakable char counts align with TTS chunks
+    const skipRanges = [];
+    const maskRe = /```[\s\S]*?```|https?:\/\/\S+/g;
+    let mm;
+    while ((mm = maskRe.exec(s)) !== null) {
+      skipRanges.push([mm.index, mm.index + mm[0].length]);
+    }
+
+    let rangeIdx = 0;
+    let counted = 0;
+    let prevSpace = false;
+    let cutPos = -1;
+
+    for (let i = 0; i < s.length; i++) {
+      while (rangeIdx < skipRanges.length && i >= skipRanges[rangeIdx][1]) rangeIdx += 1;
+      if (rangeIdx < skipRanges.length && i >= skipRanges[rangeIdx][0]) {
+        i = skipRanges[rangeIdx][1] - 1;
+        prevSpace = true;
+        continue;
+      }
+      const c = s[i];
+      if (c === '*' || c === '_' || c === '`' || c === '#' || c === '~' || c === '>') {
+        continue;
+      }
+      if (/\s/.test(c)) {
+        if (!prevSpace && counted > 0) {
+          counted += 1;
+          prevSpace = true;
+        }
+      } else {
+        counted += 1;
+        prevSpace = false;
+      }
+      if (counted >= target) {
+        cutPos = i + 1;
+        break;
+      }
+    }
+
+    if (cutPos === -1) return -1;
+    // Snap cleanly to end of current word so marker never splits a word mid-syllable
+    let snap = cutPos;
+    const maxSnap = Math.min(s.length, cutPos + 24);
+    while (snap < maxSnap && /[A-Za-z0-9\u00C0-\u024F\u0400-\u04FF'-]/.test(s[snap])) {
+      snap += 1;
+    }
+    if (snap >= s.length - 12) return -1;
+    return snap;
+  }
+
+  function applyHeardOffsetMarker(txt, heardOffset) {
+    if (!txt || typeof heardOffset !== 'number' || !Number.isFinite(heardOffset) || heardOffset < 0) {
+      return txt;
+    }
+    const off = Math.min(txt.length, Math.floor(heardOffset));
+    if (off === 0) {
+      return `[user interrupted audio before hearing this reply]\n${txt}`;
+    }
+    if (off >= txt.length - 8) {
+      return txt;
+    }
+    return `${txt.slice(0, off).trimEnd()} [user interrupted audio here — rest of reply was not heard]\n${txt.slice(off).trimStart()}`;
+  }
+
+  function markInterruptedAudio(msgId, heardChars) {
+    if (!msgId) return false;
+    let targetChat = getActiveChat();
+    let msg = targetChat && Array.isArray(targetChat.messages)
+      ? targetChat.messages.find((m) => m && m.id === msgId)
+      : null;
+    if (!msg) {
+      for (let i = 0; i < state.chats.length; i++) {
+        const c = state.chats[i];
+        const hit = c && Array.isArray(c.messages) ? c.messages.find((m) => m && m.id === msgId) : null;
+        if (hit) {
+          targetChat = c;
+          msg = hit;
+          break;
+        }
+      }
+    }
+    if (!msg || msg.role !== 'assistant' || msg.isError) return false;
+    const spk = typeof msg.personaName === 'string' ? msg.personaName.trim() : '';
+    const cleanVisible = stripTtsTagsOutsideCode(
+      stripLeakedSpeakerPrefix(
+        stripControlDirectives(stripAttControlTags(extractStrictPlainText(msg.plainText), false), false),
+        spk,
+        false
+      ),
+      false
+    );
+    if (!cleanVisible) return false;
+    const offset = mapSpeakableCharsToOffset(cleanVisible, heardChars);
+    if (offset < 0) return false;
+    msg.heardOffset = offset;
+    persistChat(targetChat);
+    return true;
+  }
+
   async function serializeMessagesForSummary(msgs) {
     const lines = [];
     for (let i = 0; i < msgs.length; i++) {
@@ -1905,7 +2010,8 @@
         const body = chunks.join('\n').trim();
         if (body) lines.push(`USER:\n${body}`);
       } else if (m.role === 'assistant') {
-        const txt = stripTtsTagsOutsideCode(stripAttControlTags(extractStrictPlainText(m.plainText), false), false);
+        const rawTxt = stripTtsTagsOutsideCode(stripAttControlTags(extractStrictPlainText(m.plainText), false), false);
+        const txt = applyHeardOffsetMarker(rawTxt, m.heardOffset);
         if (txt) lines.push(`ASSISTANT:\n${txt}`);
       }
     }
@@ -4516,7 +4622,7 @@
           const onlySpeechHist = extractDialogueOnlySpeech(rawHist, { streaming: false });
           if (onlySpeechHist) rawHist = onlySpeechHist;
         }
-        const txt = stripTtsTagsOutsideCode(rawHist, false);
+        const txt = applyHeardOffsetMarker(stripTtsTagsOutsideCode(rawHist, false), m.heardOffset);
         if (txt) {
           const spkLower = spk.toLowerCase();
           const isOtherSpeaker = Boolean(
@@ -6684,6 +6790,7 @@
   APP.chat = {
     sendOrStop: handleSendOrStop,
     abort: abortGeneration,
+    markInterruptedAudio,
     syncAutoTtsForActiveGeneration,
     ensureStarterGreeting,
     cancelStreamHandle: cancelActiveStreamHandle,

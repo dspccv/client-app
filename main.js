@@ -14,7 +14,7 @@
     normalizeColorScheme, applyColorScheme, normalizeColorSchemePresets,
     normalizeCustomProviderEntries, normalizeGlobalSelfHost, normalizeCustomStt,
     getPersonaEndpointConfig, findGlobalKeyForProvider,
-    clampHandsFreePauseSec, normalizeHandsFreeButton,
+    clampHandsFreePauseSec, normalizeHandsFreeButton, normalizeHandsFreeSecondaryButton,
     normalizeUserProfile, normalizePersona, getPersonaAiHistoryAccess, ensureUniquePersonaNames, clampDspBipolar20, clampDspCompressorPercent, normalizeVoicePreset,
     ensureVoicePresetsNormalized, findVoicePresetEntry, resolveVoicePresetKey,
     createNewChatObject, sortChatsPinnedFirst, setAudioSessionType, showToast
@@ -146,6 +146,8 @@
       if (s.sttId && STT_MODELS.some((st) => st.id === s.sttId)) state.sttId = s.sttId;
       if (s.handsFreePauseSec !== undefined) state.handsFreePauseSec = clampHandsFreePauseSec(s.handsFreePauseSec);
       if (s.handsFreeButton !== undefined) state.handsFreeButton = normalizeHandsFreeButton(s.handsFreeButton);
+      if (s.handsFreeSecondaryButton !== undefined) state.handsFreeSecondaryButton = normalizeHandsFreeSecondaryButton(s.handsFreeSecondaryButton, state.handsFreeButton);
+      else state.handsFreeSecondaryButton = normalizeHandsFreeSecondaryButton('double_tap', state.handsFreeButton);
       state.morphId = (s.morphId && MORPH_MODES.some((m) => m.id === s.morphId)) ? s.morphId : 'off';
 
       if (s.voicePresets && typeof s.voicePresets === 'object') {

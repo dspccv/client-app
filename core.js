@@ -1116,12 +1116,32 @@
     return 'single_tap';
   }
 
-  function getHandsFreeButtonLabel(v) {
-    const norm = normalizeHandsFreeButton(v);
-    const found = HANDS_FREE_BUTTON_OPTIONS.find((o) => o.id === norm);
+  function normalizeHandsFreeSecondaryButton(v, primaryBtn = null) {
+    const s = String(v || '').trim();
+    let res = '';
+    if (!s) {
+      res = 'double_tap';
+    } else if (HANDS_FREE_BUTTON_OPTIONS.some((o) => o.id === s) || /^key:[A-Za-z0-9_.\-+]{1,40}$/.test(s)) {
+      res = s;
+    } else {
+      res = 'double_tap';
+    }
+    if (primaryBtn !== null && primaryBtn !== undefined) {
+      const prim = normalizeHandsFreeButton(primaryBtn);
+      if (res !== 'off' && res === prim) {
+        if (prim !== 'double_tap') res = 'double_tap';
+        else res = 'triple_tap';
+      }
+    }
+    return res;
+  }
+
+  function getHandsFreeButtonLabel(v, fallback = 'Single tap') {
+    const s = String(v || '').trim();
+    const found = HANDS_FREE_BUTTON_OPTIONS.find((o) => o.id === s);
     if (found) return found.label;
-    if (norm.startsWith('key:')) return `Key: ${norm.slice(4)}`;
-    return 'Single tap';
+    if (/^key:[A-Za-z0-9_.\-+]{1,40}$/.test(s)) return `Key: ${s.slice(4)}`;
+    return fallback;
   }
 
   const PERSONA_MODES = [
@@ -1291,12 +1311,15 @@
     menuBg: '#000000',
     panelBg: '#2D2D2D',
     pillBg: '#181818',
+    collapsedBtnBg: '#181818',
     composerBg: '#2D2D2D',
+    chatBubbleBg: '#1F1F1F',
     composerRim: true,
     rimWidth: 1.0,
     rimGamma: 0,
     rimBrightness: 0,
     chatGradient: true,
+    chatGradientColor: '#1E1E1E',
     chatTextBright: 0,
     historyTitleBright: 0,
     headerIconBright: 0,
@@ -1373,12 +1396,15 @@
       menuBg: normalizeHexColor(src.menuBg) || COLOR_SCHEME_DEFAULTS.menuBg,
       panelBg: normalizeHexColor(src.panelBg) || COLOR_SCHEME_DEFAULTS.panelBg,
       pillBg: normalizeHexColor(src.pillBg) || COLOR_SCHEME_DEFAULTS.pillBg,
+      collapsedBtnBg: normalizeHexColor(src.collapsedBtnBg) || COLOR_SCHEME_DEFAULTS.collapsedBtnBg,
       composerBg: normalizeHexColor(src.composerBg) || COLOR_SCHEME_DEFAULTS.composerBg,
+      chatBubbleBg: normalizeHexColor(src.chatBubbleBg) || COLOR_SCHEME_DEFAULTS.chatBubbleBg,
       composerRim: src.composerRim !== undefined ? Boolean(src.composerRim) : COLOR_SCHEME_DEFAULTS.composerRim,
       rimWidth: clampColorSchemeRimWidth(src.rimWidth, COLOR_SCHEME_DEFAULTS.rimWidth),
       rimGamma: clampColorSchemeAxis(src.rimGamma, COLOR_SCHEME_DEFAULTS.rimGamma),
       rimBrightness: clampColorSchemeAxis(src.rimBrightness, COLOR_SCHEME_DEFAULTS.rimBrightness),
       chatGradient: src.chatGradient !== undefined ? Boolean(src.chatGradient) : COLOR_SCHEME_DEFAULTS.chatGradient,
+      chatGradientColor: normalizeHexColor(src.chatGradientColor) || COLOR_SCHEME_DEFAULTS.chatGradientColor,
       chatTextBright: clampColorSchemeAxis(src.chatTextBright, COLOR_SCHEME_DEFAULTS.chatTextBright),
       historyTitleBright: clampColorSchemeAxis(src.historyTitleBright, COLOR_SCHEME_DEFAULTS.historyTitleBright),
       headerIconBright: clampColorSchemeAxis(src.headerIconBright, COLOR_SCHEME_DEFAULTS.headerIconBright),
@@ -1547,7 +1573,7 @@
   const COLOR_SCHEME_ROOT_VAR_KEYS = [
     '--cs-chat-bg', '--cs-chat-bg-rgb', '--cs-menu-bg', '--cs-menu-bg-rgb',
     '--cs-plaque', '--cs-pill-bg', '--cs-pill-bg-rgb',
-    '--cs-composer-bg', '--cs-composer-bg-rgb',
+    '--cs-collapsed-btn-bg', '--cs-composer-bg', '--cs-composer-bg-rgb', '--cs-bubble-bg',
     '--cs-rim-width', '--cs-rim-gradient', '--cs-rim-gradient-pill', '--cs-rim-gradient-circle',
     '--cs-chat-text', '--cs-chat-strong', '--cs-note-text', '--cs-note-card-text', '--cs-note-strong', '--cs-note-code',
     '--cs-history-title', '--cs-history-title-sel', '--cs-header-icon', '--cs-folder-icon-filter',
@@ -1576,7 +1602,7 @@
     const gRgbStr = gTuples.map((t) => `${t[0]}, ${t[1]}, ${t[2]}`);
     const hiTuple = computeTintedGreyTuple(158, s.warmth, s.tint);
     const selTuple = computeTintedGreyTuple(228, s.warmth, s.tint);
-    const dockBase = computePanelAnchoredGreyTuple(30, panelRgb, s.warmth, s.tint);
+    const dockBase = parseHexToRgbTuple(s.chatGradientColor, [30, 30, 30]);
 
     const dockCurve = [
       [1.00, 0], [0.90, 8], [0.80, 16], [0.70, 24], [0.60, 32],
@@ -1598,8 +1624,10 @@
       '--cs-plaque': gHex[6],
       '--cs-pill-bg': s.pillBg,
       '--cs-pill-bg-rgb': `${pillRgb[0]}, ${pillRgb[1]}, ${pillRgb[2]}`,
+      '--cs-collapsed-btn-bg': s.collapsedBtnBg,
       '--cs-composer-bg': s.composerBg,
       '--cs-composer-bg-rgb': `${composerRgb[0]}, ${composerRgb[1]}, ${composerRgb[2]}`,
+      '--cs-bubble-bg': s.chatBubbleBg,
       '--cs-rim-width': `${s.rimWidth.toFixed(1)}px`,
       '--cs-rim-gradient': s.rimWidth > 0.001 ? buildDockRimGradient(s.rimGamma, s.rimBrightness, 1.0) : 'none',
       '--cs-rim-gradient-pill': s.rimWidth > 0.001 ? buildDockRimGradient(s.rimGamma, s.rimBrightness, 0.9727) : 'none',
@@ -1666,7 +1694,8 @@
           'cs-composer-light',
           'cs-no-composer-rim',
           'cs-collapsed-btn-light',
-          'cs-collapsed-mode-light'
+          'cs-collapsed-mode-light',
+          'cs-bubble-light'
         );
         for (let i = 0; i < COLOR_SCHEME_ROOT_VAR_KEYS.length; i++) {
           root.style.removeProperty(COLOR_SCHEME_ROOT_VAR_KEYS[i]);
@@ -1688,16 +1717,13 @@
     const composerLight = isHexColorLight(scheme.composerBg);
     const noComposerRim = !scheme.composerRim;
     const plaqueRgb = parseHexToRgbTuple(vars['--cs-plaque'], [45, 45, 45]);
-    const collapsedBtnLight = isHexColorLight(rgbTupleToHex(
-      plaqueRgb[0] * 0.533,
-      plaqueRgb[1] * 0.533,
-      plaqueRgb[2] * 0.533
-    ));
+    const collapsedBtnLight = isHexColorLight(scheme.collapsedBtnBg);
     const collapsedModeLight = isHexColorLight(rgbTupleToHex(
       plaqueRgb[0] * 0.90 + 255 * 0.10,
       plaqueRgb[1] * 0.90 + 255 * 0.10,
       plaqueRgb[2] * 0.90 + 255 * 0.10
     ));
+    const bubbleLight = isHexColorLight(scheme.chatBubbleBg);
     if (root) {
       const keys = Object.keys(vars);
       for (let i = 0; i < keys.length; i++) {
@@ -1709,6 +1735,7 @@
       root.classList.toggle('cs-no-composer-rim', noComposerRim);
       root.classList.toggle('cs-collapsed-btn-light', collapsedBtnLight);
       root.classList.toggle('cs-collapsed-mode-light', collapsedModeLight);
+      root.classList.toggle('cs-bubble-light', bubbleLight);
     }
     if (themeMeta) {
       themeMeta.setAttribute('content', scheme.chatBg);
@@ -1724,6 +1751,7 @@
             noComposerRim,
             collapsedBtnLight,
             collapsedModeLight,
+            bubbleLight,
             vars
           }));
         }
@@ -1783,9 +1811,9 @@
     if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return null;
 
     const knownKeys = [
-      'warmth', 'tint', 'chatBg', 'menuBg', 'panelBg', 'pillBg', 'composerBg',
+      'warmth', 'tint', 'chatBg', 'menuBg', 'panelBg', 'pillBg', 'collapsedBtnBg', 'composerBg', 'chatBubbleBg',
       'composerRim', 'rimWidth', 'rimGamma', 'rimBrightness',
-      'chatGradient', 'chatTextBright', 'historyTitleBright', 'headerIconBright', 'folderIconBright'
+      'chatGradient', 'chatGradientColor', 'chatTextBright', 'historyTitleBright', 'headerIconBright', 'folderIconBright'
     ];
     let candidate = null;
     let name = '';
@@ -3713,6 +3741,7 @@
     sttId: 'google/gemini-3.5-transcribe',
     handsFreePauseSec: HANDS_FREE_PAUSE_DEFAULT_SEC,
     handsFreeButton: 'single_tap',
+    handsFreeSecondaryButton: 'double_tap',
     micAccordionOpen: false,
     morphId: 'off',
 
@@ -3791,12 +3820,15 @@
       menuBg: '#000000',
       panelBg: '#2D2D2D',
       pillBg: '#181818',
+      collapsedBtnBg: '#181818',
       composerBg: '#2D2D2D',
+      chatBubbleBg: '#1F1F1F',
       composerRim: true,
       rimWidth: 1.0,
       rimGamma: 0,
       rimBrightness: 0,
       chatGradient: true,
+      chatGradientColor: '#1E1E1E',
       chatTextBright: 0,
       historyTitleBright: 0,
       headerIconBright: 0,
@@ -3897,6 +3929,7 @@
       sttId: state.sttId,
       handsFreePauseSec: clampHandsFreePauseSec(state.handsFreePauseSec),
       handsFreeButton: normalizeHandsFreeButton(state.handsFreeButton),
+      handsFreeSecondaryButton: normalizeHandsFreeSecondaryButton(state.handsFreeSecondaryButton, state.handsFreeButton),
       morphId: (state.morphId === 'wraith' || state.morphId === 'wraith_heavy') ? state.morphId : 'off',
       dspFilter: Boolean(state.voiceDraft && state.voiceDraft.dspFilter),
       dspWeight: clampDspMacroPercent(state.voiceDraft && state.voiceDraft.dspWeight, 56),
@@ -4143,6 +4176,9 @@
       text: m.text !== undefined ? m.text : undefined,
       html: m.html !== undefined ? m.html : undefined,
       plainText: m.plainText !== undefined ? m.plainText : undefined,
+      heardOffset: typeof m.heardOffset === 'number' && Number.isFinite(m.heardOffset) && m.heardOffset >= 0
+        ? Math.floor(m.heardOffset)
+        : undefined,
       isGreeting: m.isGreeting ? true : undefined,
       greetings: Array.isArray(m.greetings) && m.greetings.length > 0
         ? m.greetings.filter((g) => typeof g === 'string' && g.trim()).slice(0, 20)
@@ -7903,7 +7939,7 @@
     normalizePinMode, getPinDigitLength, normalizePinHash, hashPinCode, sha256BytesHex, isPinLockActive, syncPinLockCacheFlag,
     clampColorSchemeAxis, clampColorSchemeRimWidth, normalizeColorScheme, buildColorSchemeCssVars, applyColorScheme,
     normalizeColorSchemePreset, normalizeColorSchemePresets, buildColorSchemePresetExportPayload, parseColorSchemePresetFile,
-    clampHandsFreePauseSec, normalizeHandsFreeButton, getHandsFreeButtonLabel,
+    clampHandsFreePauseSec, normalizeHandsFreeButton, normalizeHandsFreeSecondaryButton, getHandsFreeButtonLabel,
     generatePersonaId, normalizePersonaMode, normalizeTtsSpeechMode, getActiveSpeechMode, clampLoreTokenBudget, clampLoreStickyTurns,
     normalizeUserProfile, getEffectiveUserProfile, normalizeAlternateGreetings, normalizeCardMeta, getPersonaLoreKey,
     normalizeEndpointUrl, detectProviderFromUrl, normalizeCustomApiProvider, detectCustomApiProvider, getProviderDisplayLabel, normalizeLockReasoning, normalizeSelfHostUrl, normalizePortableModelSlug, extractPortableModelFamily, resolvePortableModelId, normalizeCustomProviderEntry, normalizeCustomProviderEntries, normalizeGlobalSelfHost, normalizeCustomStt, getGlobalLlmEndpoints, getAvailableLlmEndpoints, resolveLlmEndpointByKey, getActiveSessionLlmEndpoint, findGlobalKeyForProvider, getVoiceEndpointConfig, getSttEndpointConfig, getPersonaLockedModelId, getPersonaEndpointConfig, normalizeHexColor, normalizePersonaVisual, normalizePersona, isPersonaDraftDirty,
