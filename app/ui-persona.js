@@ -1,0 +1,3345 @@
+(function (APP) {
+  'use strict';
+
+  const { state, dom, cfg, core } = APP;
+  const ui = (APP._ui = APP._ui || {});
+  const {
+    tier2Row, personaDockBtn,
+    personaPanel, personaSelectBtn, personaSelectLabel,
+    personaInstructionsFieldWrap, personaInstructionsPreviewInput,
+    personaLinkVoiceLabel,
+    personaLockModelLabel, personaLockReasoningLabel,
+    personaOtherAccessLabel, personaHistoryAccessLabel,
+    personaAvatarLabel, personaAvatarFileInput,
+    personaBgLabel, personaBgFileInput,
+    personaRingColorBtn, personaRingColorLabel, personaRingColorSwatch,
+    personaDockAvatarImg,
+    personaPanelCloseBtn, personaFabCancelBtn, personaFabDoneBtn
+  } = dom;
+  const {
+    HANDS_FREE_DEFAULT_RING_COLOR,
+    AI_HISTORY_ACCESS_OPTIONS, AI_PERSONA_ACCESS_OPTIONS, ICONS,
+    PERSONA_MODES, TTS_SPEECH_MODES
+  } = cfg;
+  const {
+    persistSettings, getTtsProfile, inferPresetTtsId,
+    normalizeAiHistoryAccess, normalizeAiPersonaAccess,
+    normalizeEndpointUrl, detectCustomApiProvider, getProviderDisplayLabel,
+    normalizeLockReasoning, normalizeSelfHostUrl, getPersonaLockedModelId, getPersonaEndpointConfig,
+    normalizeHexColor, normalizePersonaVisual, normalizePersona, normalizeCardMeta, isPersonaDraftDirty,
+    generatePersonaId, normalizePersonaMode, normalizeTtsSpeechMode,
+    normalizeUserProfile,
+    getActivePersona, getPersonaAiHistoryAccess, getPersonaAiPersonaAccess, isPersonaNameTaken, makeUniquePersonaName,
+    getLlmVendorIcon, getTtsVendorIcon,
+    findVoicePresetEntry, resolveVoicePresetKey,
+    ensureVoicePresetsNormalized, computeVoiceSampleRefs, resolveImportedVoicePreset,
+    showToast, escapeHtml, isEditableTarget, clearWindowSelection
+  } = core;
+  const {
+    PERSONA_HOLD_MS, personaPanelScrollEl, personaPanelFabCluster,
+    setFabClusterExpanded, triggerFabMainRecoil,
+    syncFloatingPanelsPosition, updateScrollBottomBtn, setBottomPanel,
+    isPersonaPickerOpen, closePersonaPicker, getTtsEngineShortName,
+    syncT2PillG2Contour, syncT2PillRimStyle,
+    openConfirmDialog, toggleAccordion,
+    openPopover, closePopover,
+    getDraftEndpointConfigForBlock, getLockReasoningLabel, getReasoningOptionsForLockedModel
+  } = ui;
+
+  function buildPersonaPickerMetaHtml(p) {
+    const explicitModelId = getPersonaLockedModelId(p);
+    const linkedEntry = (p && typeof p.linkedVoice === 'string' && p.linkedVoice.trim())
+      ? findVoicePresetEntry(p.linkedVoice.trim())
+      : null;
+
+    let html = '';
+    if (explicitModelId) {
+      html += `<span class="os-ico os-ico-vendor" aria-hidden="true">${getLlmVendorIcon(explicitModelId)}</span>`;
+    }
+    if (linkedEntry && linkedEntry.preset) {
+      const vp = linkedEntry.preset;
+      const effectiveTtsId = inferPresetTtsId(vp, state.ttsId);
+      const ttsSvg = getTtsVendorIcon(effectiveTtsId);
+      if (ttsSvg) {
+        html += `<span class="os-ico os-ico-vendor" aria-hidden="true">${ttsSvg}</span>`;
+      }
+    }
+    return html;
+  }
+
+
+  function buildPersonaPickerSubHtml(p) {
+    if (!p || typeof p !== 'object') return '';
+    const parts = [];
+    const explicitModelId = getPersonaLockedModelId(p);
+    if (explicitModelId) {
+      const epCfg = getPersonaEndpointConfig(p);
+      const modelLbl = getModelDisplayLabel(explicitModelId, epCfg);
+      if (modelLbl && modelLbl !== 'None') parts.push(modelLbl);
+    }
+    const linkedEntry = (typeof p.linkedVoice === 'string' && p.linkedVoice.trim())
+      ? findVoicePresetEntry(p.linkedVoice.trim())
+      : null;
+    if (linkedEntry && linkedEntry.preset) {
+      const vp = linkedEntry.preset;
+      const effectiveTtsId = inferPresetTtsId(vp, state.ttsId);
+      const prof = getTtsProfile(effectiveTtsId);
+      const engineName = getTtsEngineShortName(effectiveTtsId);
+      if (prof && prof.provider === 'fish') {
+        const hasSamples = Array.isArray(vp.samples) && vp.samples.length > 0;
+        const hasVoiceId = Boolean(typeof vp.voiceId === 'string' && vp.voiceId.trim());
+        if (hasSamples) {
+          parts.push(`${engineName} · Sample`);
+        } else if (hasVoiceId) {
+          parts.push(`${engineName} · ID`);
+        } else {
+          parts.push(engineName);
+        }
+      } else {
+        parts.push(engineName);
+      }
+    }
+    if (parts.length === 0) return '';
+    return `<span class="os-row-sub-text">${escapeHtml(parts.join(' · '))}</span>`;
+  }
+
+  const PERSONA_CARD_IMPORT_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg>';
+  const PERSONA_CARD_EXPORT_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8"></path><polyline points="16 6 12 2 8 6"></polyline><line x1="12" y1="2" x2="12" y2="15"></line></svg>';
+
+  function buildPersonaSpinnerConfig() {
+    const list = Array.isArray(state.personas) ? state.personas : [];
+    const activeIdx = Math.max(0, Math.min(Math.max(0, list.length - 1), Number(state.activePersonaIndex) || 0));
+    const items = list.map((p, idx) => {
+      const avatarUrl = (p && p.avatar && typeof p.avatar.dataUrl === 'string') ? p.avatar.dataUrl : '';
+      return {
+        id: (p && p.id) || String(idx),
+        label: getPersonaDisplayName(idx),
+        isSelected: idx === activeIdx,
+        showAvatar: true,
+        avatarUrl,
+        subHtml: buildPersonaPickerSubHtml(p),
+        metaHtml: buildPersonaPickerMetaHtml(p)
+      };
+    });
+
+    return {
+      id: 'persona',
+      title: 'Personas',
+      ariaLabel: 'Select Persona',
+      listAriaLabel: 'Personas',
+      menuAriaLabel: 'Persona Settings',
+      items,
+      activeIndex: activeIdx,
+      leftActions: [
+        {
+          id: 'import',
+          ariaLabel: 'Import (PNG, JSON)',
+          title: 'Import (PNG, JSON)',
+          iconHtml: PERSONA_CARD_IMPORT_SVG,
+          disabled: Boolean(personaCardBusy),
+          onClick: (idx) => {
+            openPersonaCardImportPicker(idx);
+          }
+        },
+        {
+          id: 'export',
+          ariaLabel: 'Share (PNG)',
+          title: 'Share (PNG)',
+          iconHtml: PERSONA_CARD_EXPORT_SVG,
+          onClick: (idx) => {
+            openCardExportModal(idx);
+          }
+        }
+      ],
+      onSelect: (idx) => {
+        if (idx !== state.activePersonaIndex) {
+          selectPersonaByIndex(idx, { source: 'manual' });
+        }
+      },
+      onMenu: (idx) => {
+        if (Number.isInteger(idx) && idx !== state.activePersonaIndex) {
+          selectPersonaByIndex(idx, { source: 'manual' });
+        }
+        setBottomPanel('persona');
+      },
+      onHoldItem: (idx, item, rowEl) => {
+        if (!Number.isInteger(idx) || !rowEl) return;
+        ui.openVoicePresetContextMenu(rowEl, 'persona', { targetIdx: idx, fromHold: true });
+      },
+      onHoldActive: () => {
+        setBottomPanel('persona');
+      },
+      onClose: () => {
+        if (ui.isVoicePresetContextMenuOpen()) {
+          ui.closeVoicePresetContextMenu();
+        }
+        if (personaDockBtn) {
+          personaDockBtn.classList.toggle('is-active', state.activeBottomPanel === 'persona');
+        }
+        updateScrollBottomBtn();
+      }
+    };
+  }
+
+  function refreshPersonaPickerIfOpen() {
+    if (!APP.spinner || typeof APP.spinner.isOpen !== 'function') return;
+    if (!APP.spinner.isOpen('persona') || APP.spinner.isDragging()) return;
+    APP.spinner.refresh(buildPersonaSpinnerConfig());
+  }
+
+  function openPersonaPicker() {
+    if (state.micState !== 'idle' || !APP.spinner || typeof APP.spinner.open !== 'function') return;
+    if (ui.isVoicePresetContextMenuOpen()) ui.closeVoicePresetContextMenu();
+    if (state.openPopover) closePopover();
+    if (state.activeBottomPanel) setBottomPanel(null);
+    if (APP.drawer && APP.drawer.isOpen && APP.drawer.isOpen()) APP.drawer.close();
+    if (APP.history && APP.history.isOpen && APP.history.isOpen()) APP.history.close();
+    if (isEditableTarget(document.activeElement) && typeof document.activeElement.blur === 'function') {
+      document.activeElement.blur();
+    }
+
+    syncFloatingPanelsPosition();
+    const opened = APP.spinner.open(buildPersonaSpinnerConfig());
+    if (opened && personaDockBtn) {
+      personaDockBtn.classList.add('is-active');
+    }
+    updateScrollBottomBtn();
+  }
+
+  function togglePersonaPicker() {
+    if (state.micState !== 'idle') return;
+    if (isPersonaPickerOpen()) closePersonaPicker();
+    else openPersonaPicker();
+  }
+
+  function attachPersonaDockGestures() {
+    if (!personaDockBtn || personaDockBtn._personaDockGesturesBound) return;
+    personaDockBtn._personaDockGesturesBound = true;
+
+    let holdTimer = null;
+    let activePtrId = null;
+    let startX = 0;
+    let startY = 0;
+    let suppressClickUntil = 0;
+
+    const clearHold = () => {
+      if (holdTimer) {
+        clearTimeout(holdTimer);
+        holdTimer = null;
+      }
+      activePtrId = null;
+    };
+
+    personaDockBtn.addEventListener('pointerdown', (e) => {
+      if (state.micState !== 'idle') return;
+      if (e.pointerType === 'mouse' && e.button !== 0) return;
+      clearHold();
+      activePtrId = e.pointerId;
+      startX = e.clientX;
+      startY = e.clientY;
+      holdTimer = setTimeout(() => {
+        holdTimer = null;
+        if (activePtrId === null || state.micState !== 'idle') return;
+        suppressClickUntil = Date.now() + 900;
+        clearHold();
+        clearWindowSelection();
+        try { if (navigator.vibrate) navigator.vibrate(10); } catch (_) {}
+        closePersonaPicker();
+        setBottomPanel('persona');
+      }, PERSONA_HOLD_MS);
+    }, { passive: true });
+
+    personaDockBtn.addEventListener('pointermove', (e) => {
+      if (activePtrId === null || e.pointerId !== activePtrId || !holdTimer) return;
+      if (Math.hypot(e.clientX - startX, e.clientY - startY) > 8) {
+        clearHold();
+      }
+    }, { passive: true });
+
+    personaDockBtn.addEventListener('pointerup', (e) => {
+      if (activePtrId !== null && e.pointerId !== activePtrId) return;
+      clearHold();
+    }, { passive: true });
+
+    personaDockBtn.addEventListener('pointercancel', (e) => {
+      if (activePtrId !== null && e.pointerId !== activePtrId) return;
+      clearHold();
+    }, { passive: true });
+
+    personaDockBtn.addEventListener('pointerleave', (e) => {
+      if (e.pointerType === 'mouse') clearHold();
+    }, { passive: true });
+
+    personaDockBtn.addEventListener('contextmenu', (e) => e.preventDefault());
+
+    personaDockBtn.addEventListener('click', (e) => {
+      if (state.micState !== 'idle') return;
+      if (Date.now() < suppressClickUntil) {
+        e.preventDefault();
+        e.stopPropagation();
+        return;
+      }
+      if (state.activeBottomPanel === 'persona') {
+        setBottomPanel(null);
+      } else {
+        togglePersonaPicker();
+      }
+    });
+  }
+
+  attachPersonaDockGestures();
+
+  /* =========================================================================
+     4C. FULL-SCREEN PERSONA SETTINGS PANEL LOGIC
+     ========================================================================= */
+  let personaPanelBound = false;
+  let personaMoreBtn = null;
+  let wasPersonaDraftDirty = false;
+  let lastAppliedSpeechMode = null;
+
+  function getPersonaDisplayName(idx) {
+    const list = Array.isArray(state.personas) ? state.personas : [];
+    const p = list[idx];
+    return (p && p.name && p.name.trim()) ? p.name.trim() : `Persona ${idx + 1}`;
+  }
+
+  function getHistoryAccessLabel(val) {
+    const norm = normalizeAiHistoryAccess(val);
+    const opts = Array.isArray(AI_HISTORY_ACCESS_OPTIONS) ? AI_HISTORY_ACCESS_OPTIONS : [];
+    const found = opts.find((o) => o.id === norm);
+    if (found) return found.label;
+    if (norm === 'off') return 'Never';
+    if (norm === 'read') return 'Read only';
+    return 'Write and read';
+  }
+
+  function getPersonaAccessLabel(val) {
+    const norm = normalizeAiPersonaAccess(val);
+    const opts = Array.isArray(AI_PERSONA_ACCESS_OPTIONS) ? AI_PERSONA_ACCESS_OPTIONS : [];
+    const found = opts.find((o) => o.id === norm);
+    if (found) return found.label;
+    if (norm === 'off') return 'None';
+    if (norm === 'read_write') return 'Write and read';
+    return 'Read only';
+  }
+
+  function syncPersonaDirtyBar() {
+    const saved = getActivePersona();
+    const dirty = isPersonaDraftDirty(state.personaDraft, saved);
+    setFabClusterExpanded(personaPanelFabCluster, dirty);
+
+    if (dirty && !wasPersonaDraftDirty) {
+      triggerFabMainRecoil(personaPanelCloseBtn, personaPanel);
+    }
+    wasPersonaDraftDirty = dirty;
+  }
+
+  function getModelDisplayLabel(modelId, epCfg = null) {
+    const id = typeof modelId === 'string' ? modelId.trim() : '';
+    if (!id) return 'None';
+    if (epCfg && APP.chat && typeof APP.chat.getModelsForEndpoint === 'function') {
+      const epList = APP.chat.getModelsForEndpoint(epCfg);
+      const hitEp = epList.find((m) => m && m.id === id);
+      if (hitEp && hitEp.label) return hitEp.label;
+    }
+    const list = Array.isArray(state.chatModels) ? state.chatModels : [];
+    const found = list.find((m) => m && m.id === id);
+    if (found && found.label) return found.label;
+    if (APP.chat && typeof APP.chat.formatShortModelLabel === 'function') {
+      return APP.chat.formatShortModelLabel({ id });
+    }
+    const tail = id.includes('/') ? id.split('/').pop() : id;
+    return tail || id;
+  }
+
+  function selectPersonaByIndex(idx, opts = null) {
+    const list = Array.isArray(state.personas) ? state.personas : [];
+    if (list.length === 0) return;
+    const source = (opts && opts.source) ? String(opts.source) : 'manual';
+    const clamped = Math.max(0, Math.min(list.length - 1, Number(idx) || 0));
+    if (source === 'manual') {
+      ui.stopTtsOnManualVoiceChange('manual_persona_change');
+    }
+    state.activePersonaIndex = clamped;
+    const saved = normalizePersona(list[clamped], list[clamped] && list[clamped].aiHistoryAccess);
+    list[clamped] = saved;
+    state.personaDraft = normalizePersona(saved, saved.aiHistoryAccess);
+    state.aiHistoryAccess = getPersonaAiHistoryAccess();
+
+    // Auto-apply persona endpoint, locked model, and locked reasoning
+    if (APP.chat && typeof APP.chat.applyPersonaEndpoint === 'function') {
+      APP.chat.applyPersonaEndpoint(saved, { persist: false });
+    }
+
+    // Auto-apply linked voice preset (always restores saved persona binding & resets voiceDraft)
+    const linkedVoiceKey = saved.linkedVoice ? resolveVoicePresetKey(saved.linkedVoice) : '';
+    if (linkedVoiceKey && state.voicePresets && state.voicePresets[linkedVoiceKey]) {
+      ui.selectVoicePresetByKey(linkedVoiceKey, { source });
+    }
+
+    if (APP.lore && typeof APP.lore.syncActivePersonaLore === 'function') {
+      const targetId = saved.id;
+      APP.lore.syncActivePersonaLore().then(() => {
+        const cur = getActivePersona();
+        if (cur && cur.id === targetId) {
+          renderPersonaLoreList();
+        }
+      }).catch(() => {});
+    }
+
+    syncPersonaUI();
+    persistSettings(true);
+  }
+
+  async function renameActivePersona(explicitIdx = null) {
+    if (state.micState !== 'idle') return;
+    const list = Array.isArray(state.personas) ? state.personas : [];
+    const idx = (Number.isInteger(explicitIdx) && explicitIdx >= 0 && explicitIdx < list.length)
+      ? explicitIdx
+      : state.activePersonaIndex;
+    if (!list[idx]) return;
+    if (!APP.modal || typeof APP.modal.openTextEditor !== 'function') return;
+
+    const currentName = getPersonaDisplayName(idx);
+    const nextName = await APP.modal.openTextEditor({
+      title: 'Rename Persona',
+      value: currentName,
+      placeholder: 'Persona name',
+      maxLength: 32,
+      allowEmpty: false
+    });
+
+    if (nextName === null) return;
+    if (!state.personas[idx]) return;
+
+    const trimmed = String(nextName).trim().slice(0, 32);
+    if (!trimmed) return;
+
+    if (typeof isPersonaNameTaken === 'function' && isPersonaNameTaken(trimmed, idx)) {
+      showToast(`Persona "${trimmed}" already exists`);
+      return;
+    }
+
+    state.personas[idx].name = trimmed;
+    if (state.activePersonaIndex === idx && state.personaDraft) {
+      state.personaDraft.name = trimmed;
+    }
+
+    syncPersonaUI();
+    persistSettings(true);
+    showToast(`Renamed: ${trimmed}`);
+  }
+
+  function generateDuplicatePersonaName(baseName) {
+    const list = Array.isArray(state.personas) ? state.personas : [];
+    const existingNames = new Set(list.map((_, i) => getPersonaDisplayName(i).toLowerCase()));
+    const cleanBase = String(baseName || 'Persona')
+      .trim()
+      .replace(/\s+copy(?:\s+\d+)?$/i, '')
+      .trim() || 'Persona';
+
+    let suffix = ' Copy';
+    let candidate = `${cleanBase.slice(0, Math.max(1, 32 - suffix.length)).trim()}${suffix}`;
+    let n = 2;
+    while (existingNames.has(candidate.toLowerCase())) {
+      suffix = ` Copy ${n}`;
+      candidate = `${cleanBase.slice(0, Math.max(1, 32 - suffix.length)).trim()}${suffix}`;
+      n += 1;
+    }
+    return candidate;
+  }
+
+  function pickDefaultAvailableLlmModelId() {
+    const activeModels = (APP.chat && typeof APP.chat.getActiveModels === 'function')
+      ? APP.chat.getActiveModels()
+      : [];
+    const globalModels = Array.isArray(state.chatModels) ? state.chatModels : [];
+    const pool = (Array.isArray(activeModels) && activeModels.length > 0) ? activeModels : globalModels;
+
+    if (Array.isArray(pool) && pool.length > 0) {
+      const isArgon = (m) => {
+        if (!m || !m.id) return false;
+        const hay = `${m.id} ${m.label || ''} ${m.fullName || ''}`.toLowerCase();
+        return hay.includes('argon');
+      };
+      const isGemini = (m) => {
+        if (!m || !m.id) return false;
+        const idL = String(m.id).toLowerCase();
+        return idL.startsWith('google/gemini') || idL.includes('gemini');
+      };
+      const paidArgon = pool.find((m) => isArgon(m) && !m.isFree && !String(m.id).endsWith(':free'));
+      if (paidArgon) return paidArgon.id;
+      const anyArgon = pool.find(isArgon);
+      if (anyArgon) return anyArgon.id;
+      const paidGemini = pool.find((m) => isGemini(m) && !m.isFree && !String(m.id).endsWith(':free'));
+      if (paidGemini) return paidGemini.id;
+      const anyGemini = pool.find(isGemini);
+      if (anyGemini) return anyGemini.id;
+      if (pool[0] && pool[0].id) return pool[0].id;
+    }
+
+    return (typeof state.modelId === 'string' && state.modelId.trim()) ? state.modelId.trim() : '';
+  }
+
+  function createNewDefaultPersona() {
+    if (state.micState !== 'idle') return;
+    if (!Array.isArray(state.personas)) state.personas = [];
+    const existingNames = new Set(state.personas.map((_, i) => getPersonaDisplayName(i).toLowerCase()));
+
+    let num = state.personas.length + 1;
+    let newName = `Persona ${num}`;
+    while (existingNames.has(newName.toLowerCase())) {
+      num += 1;
+      newName = `Persona ${num}`;
+    }
+
+    const defaultModelId = pickDefaultAvailableLlmModelId();
+    const freshPersona = normalizePersona({
+      id: typeof generatePersonaId === 'function' ? generatePersonaId() : ('p-' + Date.now().toString(36)),
+      name: newName,
+      instructions: '',
+      linkedModel: defaultModelId,
+      linkedReasoning: '',
+      linkedVoice: '',
+      aiHistoryAccess: 'read_write',
+      aiPersonaAccess: 'read',
+      ttsSpeechMode: 'all',
+      loreEnabled: true
+    }, 'read_write');
+
+    state.personas.push(freshPersona);
+    selectPersonaByIndex(state.personas.length - 1, { source: 'manual' });
+    showToast(`Created: ${newName}`);
+  }
+
+  function duplicateActivePersona(explicitIdx = null) {
+    if (state.micState !== 'idle') return;
+    const list = Array.isArray(state.personas) ? state.personas : [];
+    const idx = (Number.isInteger(explicitIdx) && explicitIdx >= 0 && explicitIdx < list.length)
+      ? explicitIdx
+      : state.activePersonaIndex;
+    if (!list[idx]) return;
+    const isAct = idx === state.activePersonaIndex;
+    const sourceObj = isAct ? (state.personaDraft || list[idx]) : list[idx];
+    const sourceId = (sourceObj && sourceObj.id) || (list[idx] && list[idx].id) || '';
+    const baseName = getPersonaDisplayName(idx);
+    const newName = generateDuplicatePersonaName(baseName);
+    const newId = typeof generatePersonaId === 'function' ? generatePersonaId() : ('p-' + Date.now().toString(36));
+    const cloned = normalizePersona(
+      Object.assign({}, sourceObj, { id: newId, name: newName }),
+      (sourceObj && sourceObj.aiHistoryAccess) || getPersonaAiHistoryAccess()
+    );
+    state.personas.splice(idx, 0, cloned);
+    state.activePersonaIndex = idx;
+    state.personaDraft = normalizePersona(cloned, cloned.aiHistoryAccess);
+    state.aiHistoryAccess = getPersonaAiHistoryAccess();
+    if (!isAct && APP.chat && typeof APP.chat.applyPersonaEndpoint === 'function') {
+      APP.chat.applyPersonaEndpoint(cloned, { persist: false });
+    }
+    if (!isAct && cloned.linkedVoice) {
+      const linkedVoiceKey = resolveVoicePresetKey(cloned.linkedVoice);
+      if (linkedVoiceKey && state.voicePresets && state.voicePresets[linkedVoiceKey]) {
+        ui.selectVoicePresetByKey(linkedVoiceKey, { source: 'manual' });
+      }
+    }
+
+    if (sourceId && APP.lore && typeof APP.lore.loadTree === 'function' && typeof APP.lore.saveTree === 'function') {
+      APP.lore.loadTree(sourceId).then((srcTree) => {
+        const hasNodes = Boolean(srcTree && Array.isArray(srcTree.nodes) && srcTree.nodes.length > 0);
+        const hasSrc = Boolean(srcTree && typeof srcTree.rawSource === 'string' && srcTree.rawSource.trim());
+        if (hasNodes || hasSrc) {
+          return APP.lore.saveTree(cloned.id, {
+            nodes: hasNodes ? JSON.parse(JSON.stringify(srcTree.nodes)) : [],
+            rawSource: hasSrc ? srcTree.rawSource : '',
+            bookMeta: srcTree.bookMeta ? Object.assign({}, srcTree.bookMeta) : undefined
+          });
+        }
+        return APP.lore.syncActivePersonaLore();
+      }).then(() => {
+        renderPersonaLoreList();
+      }).catch(() => {});
+    }
+
+    syncPersonaUI();
+    persistSettings(true);
+    showToast(`Duplicated: ${newName}`);
+  }
+
+  function requestDeleteActivePersona(explicitIdx = null) {
+    if (state.micState !== 'idle') return;
+    const list = Array.isArray(state.personas) ? state.personas : [];
+    if (list.length <= 1) return;
+
+    const targetIdx = (Number.isInteger(explicitIdx) && explicitIdx >= 0 && explicitIdx < list.length)
+      ? explicitIdx
+      : state.activePersonaIndex;
+    if (!list[targetIdx]) return;
+    const removedId = list[targetIdx].id || '';
+    const displayName = getPersonaDisplayName(targetIdx);
+
+    openConfirmDialog({
+      title: `Delete "${displayName}"?`,
+      subtitle: 'This persona and its lore graph will be permanently removed.',
+      cancelLabel: 'Cancel',
+      confirmLabel: 'Delete',
+      danger: true,
+      onConfirm: () => {
+        if (!Array.isArray(state.personas) || state.personas.length <= 1 || !state.personas[targetIdx]) return;
+        const wasActive = targetIdx === state.activePersonaIndex;
+        state.personas.splice(targetIdx, 1);
+        if (removedId && APP.lore && typeof APP.lore.deleteTree === 'function') {
+          APP.lore.deleteTree(removedId);
+        }
+        if (wasActive) {
+          const nextIdx = Math.min(Math.max(0, targetIdx), state.personas.length - 1);
+          selectPersonaByIndex(nextIdx);
+        } else {
+          if (targetIdx < state.activePersonaIndex) {
+            state.activePersonaIndex = Math.max(0, state.activePersonaIndex - 1);
+          }
+          syncPersonaUI();
+          persistSettings(true);
+        }
+        showToast(`Deleted: ${displayName}`);
+      }
+    });
+  }
+
+  const PERSONA_MODE_SKINS = {
+    roleplay: {
+      instructionsLabel: 'System instructions',
+      instructionsPlaceholder: 'System instructions...',
+      instructionsModalTitle: 'System Instructions',
+      knowledgeTrigger: 'Knowledge / Lore',
+      staticLoreLabel: 'Static Core Lore (always in context)',
+      staticLorePlaceholder: 'Optional always-on lore...',
+      nodesLabel: 'Indexed Nodes',
+      samplesTrigger: 'Speech Samples / Behaviour Matrix',
+      scenarioLabel: 'Scenario',
+      scenarioPlaceholder: 'Setting or session context...',
+      firstMesLabel: 'First Message / Greeting',
+      firstMesPlaceholder: 'Opening message on new chat...',
+      mesExampleLabel: 'Dialogue Examples',
+      mesExamplePlaceholder: 'Few-shot speech / output examples...',
+      postHistoryLabel: 'Post-History Instructions',
+      postHistoryPlaceholder: 'Ephemeral tail reminder before Tag Pack...'
+    },
+    workspace: {
+      instructionsLabel: 'Core Mandate',
+      instructionsPlaceholder: 'Role, decision criteria, scope & constraints...',
+      instructionsModalTitle: 'Core Mandate',
+      knowledgeTrigger: 'Knowledge Graph',
+      staticLoreLabel: 'Core Reference (always in context)',
+      staticLorePlaceholder: 'Always-on core invariants & specs...',
+      nodesLabel: 'Graph Nodes',
+      samplesTrigger: 'Protocols & Output Calibration',
+      scenarioLabel: 'Operating Context',
+      scenarioPlaceholder: 'Project context or environment...',
+      firstMesLabel: 'Session Starters',
+      firstMesPlaceholder: 'Opening prompt on new session...',
+      mesExampleLabel: 'Reference Output Formats',
+      mesExamplePlaceholder: 'Few-shot output examples (tickets, reviews, pitches)...',
+      postHistoryLabel: 'Output Linter',
+      postHistoryPlaceholder: 'Pre-reply compliance & formatting check...'
+    }
+  };
+
+  function getActivePersonaSkin() {
+    const mode = normalizePersonaMode(state.personaDraft && state.personaDraft.mode);
+    return PERSONA_MODE_SKINS[mode] || PERSONA_MODE_SKINS.roleplay;
+  }
+
+  function getModeLabel(val) {
+    const norm = normalizePersonaMode(val);
+    const opts = Array.isArray(PERSONA_MODES) ? PERSONA_MODES : [];
+    const found = opts.find((o) => o.id === norm);
+    return found ? found.label : (norm === 'workspace' ? 'Workspace' : 'Roleplay');
+  }
+
+  function getTtsSpeechModeLabel(val) {
+    const norm = normalizeTtsSpeechMode(val);
+    const opts = Array.isArray(TTS_SPEECH_MODES) ? TTS_SPEECH_MODES : [];
+    const found = opts.find((o) => o.id === norm);
+    if (found) return found.label;
+    if (norm === 'dialogue_only') return 'Dialogue only';
+    if (norm === 'summary_only') return 'Summary only';
+    return 'All text';
+  }
+
+  function getActivePersonaId() {
+    if (state.personaDraft && typeof state.personaDraft.id === 'string' && state.personaDraft.id.trim()) {
+      return state.personaDraft.id.trim();
+    }
+    const active = getActivePersona();
+    return active && typeof active.id === 'string' ? active.id.trim() : '';
+  }
+
+  function getActiveLoreTreeSync() {
+    const pid = getActivePersonaId();
+    if (!pid) return { version: 1, personaId: '', updatedAt: 0, nodes: [] };
+    if (APP.lore && typeof APP.lore.getCachedTree === 'function') {
+      const cached = APP.lore.getCachedTree(pid);
+      if (cached) return cached;
+    }
+    if (state.activeLoreTree && state.activeLoreTree.personaId === pid) {
+      return state.activeLoreTree;
+    }
+    return { version: 1, personaId: pid, updatedAt: 0, nodes: [] };
+  }
+
+  function findLoreNodeInActiveTree(nodeId) {
+    const tree = getActiveLoreTreeSync();
+    if (!tree || !Array.isArray(tree.nodes)) return null;
+    return tree.nodes.find((n) => n && n.id === nodeId) || null;
+  }
+
+  async function openPersonaInstructionsEditor() {
+    if (state.micState !== 'idle') return;
+    if (!APP.modal || typeof APP.modal.openTextEditor !== 'function') return;
+
+    const skin = getActivePersonaSkin();
+    const currentVal = (state.personaDraft && typeof state.personaDraft.instructions === 'string')
+      ? state.personaDraft.instructions
+      : '';
+
+    const nextVal = await APP.modal.openTextEditor({
+      title: skin.instructionsModalTitle,
+      fieldType: 'instructions',
+      multiline: true,
+      value: currentVal,
+      placeholder: skin.instructionsPlaceholder,
+      trim: false,
+      allowEmpty: true
+    });
+
+    if (nextVal === null) return;
+    state.personaDraft.instructions = String(nextVal);
+    syncPersonaUI();
+    persistSettings();
+  }
+
+  async function openPersonaFieldEditor(fieldKey, getTitle, getPlaceholder, opts = null) {
+    if (state.micState !== 'idle') return;
+    if (!APP.modal || typeof APP.modal.openTextEditor !== 'function') return;
+
+    const o = opts && typeof opts === 'object' ? opts : {};
+    const isUserBio = fieldKey === '__userBio__';
+    const currentVal = isUserBio
+      ? ((state.userProfile && typeof state.userProfile.bio === 'string') ? state.userProfile.bio : '')
+      : ((state.personaDraft && typeof state.personaDraft[fieldKey] === 'string') ? state.personaDraft[fieldKey] : '');
+
+    const nextVal = await APP.modal.openTextEditor({
+      title: typeof getTitle === 'function' ? getTitle() : String(getTitle || 'Edit'),
+      fieldType: 'instructions',
+      multiline: true,
+      value: currentVal,
+      placeholder: typeof getPlaceholder === 'function' ? getPlaceholder() : String(getPlaceholder || ''),
+      maxLength: o.maxLength || undefined,
+      trim: Boolean(o.trim),
+      allowEmpty: true
+    });
+
+    if (nextVal === null) return;
+    if (isUserBio) {
+      state.userProfile = normalizeUserProfile({
+        name: (state.userProfile && state.userProfile.name) || '',
+        bio: String(nextVal)
+      });
+      syncPersonaUI();
+      persistSettings(true);
+      return;
+    }
+
+    state.personaDraft[fieldKey] = String(nextVal);
+    syncPersonaUI();
+    persistSettings();
+  }
+
+  function bindPreviewModalField(wrapEl, taEl, onActivate) {
+    if (wrapEl) {
+      wrapEl.addEventListener('click', (e) => {
+        if (e.target === taEl) return;
+        e.preventDefault();
+        e.stopPropagation();
+        onActivate();
+      });
+    }
+    if (taEl) {
+      let downX = 0;
+      let downY = 0;
+      let downScroll = 0;
+      let moved = false;
+      taEl.addEventListener('pointerdown', (e) => {
+        downX = e.clientX;
+        downY = e.clientY;
+        downScroll = taEl.scrollTop;
+        moved = false;
+      }, { passive: true });
+      taEl.addEventListener('pointermove', (e) => {
+        if (Math.hypot(e.clientX - downX, e.clientY - downY) > 8 || Math.abs(taEl.scrollTop - downScroll) > 2) {
+          moved = true;
+        }
+      }, { passive: true });
+      taEl.addEventListener('focus', () => {
+        try { taEl.blur(); } catch (_) {}
+      });
+      taEl.addEventListener('click', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        if (moved) {
+          moved = false;
+          return;
+        }
+        onActivate();
+      });
+    }
+  }
+
+  let personaCardBusy = false;
+  let pendingPersonaImportIdx = null;
+
+  function openPersonaCardImportPicker(targetIdx = null) {
+    if (state.micState !== 'idle' || personaCardBusy) return;
+    ensurePersonaPanelBindings();
+    const cardFileInput = document.getElementById('personaCardFileInput');
+    if (!cardFileInput) return;
+    pendingPersonaImportIdx = Number.isInteger(targetIdx) ? targetIdx : null;
+    cardFileInput.value = '';
+    cardFileInput.click();
+  }
+
+  /* =========================================================================
+     BOSSBUCKET OPTICAL PASSPORT EXPORT PREVIEW & UNIFIED IMPORT REPORT MODALS
+     ========================================================================= */
+  let cardExportState = null;
+  let cardExportModalBound = false;
+  let cardImportReportState = null;
+  let cardImportReportBound = false;
+
+  function isCardExportModalOpen() {
+    const modal = document.getElementById('cardExportModal');
+    return Boolean(modal && modal.classList.contains('open'));
+  }
+
+  function closeCardExportModal() {
+    const backdrop = document.getElementById('cardExportBackdrop');
+    const modal = document.getElementById('cardExportModal');
+    if (backdrop) {
+      backdrop.classList.remove('visible');
+      backdrop.setAttribute('aria-hidden', 'true');
+    }
+    if (modal) {
+      modal.classList.remove('open');
+      modal.setAttribute('aria-hidden', 'true');
+    }
+    cardExportState = null;
+  }
+
+  function isCardImportReportOpen() {
+    const modal = document.getElementById('cardImportReportModal');
+    return Boolean(modal && modal.classList.contains('open'));
+  }
+
+  function closeCardImportReportModal() {
+    const backdrop = document.getElementById('cardImportReportBackdrop');
+    const modal = document.getElementById('cardImportReportModal');
+    if (backdrop) {
+      backdrop.classList.remove('visible');
+      backdrop.setAttribute('aria-hidden', 'true');
+    }
+    if (modal) {
+      modal.classList.remove('open');
+      modal.setAttribute('aria-hidden', 'true');
+    }
+    cardImportReportState = null;
+  }
+
+  function triggerBlobDownload(blob, filename) {
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = filename;
+    a.style.display = 'none';
+    document.body.appendChild(a);
+    a.click();
+    setTimeout(() => {
+      try { document.body.removeChild(a); } catch (_) {}
+      try { URL.revokeObjectURL(url); } catch (_) {}
+    }, 4500);
+  }
+
+  async function renderCardExportPreview() {
+    if (!cardExportState || !APP.cardCodec) return;
+    const canvas = document.getElementById('cardExportCanvas');
+    const pngStatusEl = document.getElementById('cardExportPngStatus');
+    const barStatusEl = document.getElementById('cardExportBarStatus');
+    const sampleRowEl = document.getElementById('cardExportSampleRow');
+    const sampleStatusEl = document.getElementById('cardExportSampleStatus');
+    const bundleBtn = document.getElementById('cardExportBundleBtn');
+    const pngBtn = document.getElementById('cardExportPngBtn');
+    if (!canvas) return;
+
+    const st = cardExportState;
+    const hasCustomCover = Boolean(st.customCoverImg);
+    const hasAvatarSlot = Boolean(st.avatarImg && hasCustomCover);
+    const hasPillSlot = Boolean(st.pillImg);
+
+    const payload = await APP.cardCodec.buildCardPayload(st.persona, {
+      loreTree: st.loreTree,
+      voicePreset: st.voicePreset,
+      sampleRefs: st.sampleRefs,
+      hasAvatarSlot,
+      hasPillSlot
+    });
+    st.payload = payload;
+
+    const { budget } = await APP.cardCodec.renderPassportToCanvas(canvas, payload, {
+      coverImg: st.customCoverImg || st.avatarImg || null,
+      avatarImg: st.avatarImg || null,
+      pillImg: st.pillImg || null,
+      hasAvatarSlot,
+      hasPillSlot
+    });
+    st.budget = budget;
+
+    if (pngStatusEl) {
+      const nodeCount = st.loreTree && Array.isArray(st.loreTree.nodes) ? st.loreTree.nodes.length : 0;
+      pngStatusEl.textContent = nodeCount > 0 ? `100% · ${nodeCount} lore nodes` : '100% · Full card';
+    }
+    if (barStatusEl) {
+      barStatusEl.classList.toggle('is-warn', Boolean(budget.loreTruncated || budget.opticalOverflow));
+      if (budget.opticalOverflow) {
+        barStatusEl.textContent = `Overflow (${budget.fillPercent}%) · Send as File`;
+      } else if (budget.loreTruncated) {
+        barStatusEl.textContent = `${budget.fillPercent}% · ${budget.keptLoreBlocks}/${budget.totalLoreBlocks} blocks`;
+      } else {
+        barStatusEl.textContent = `${budget.fillPercent}% · TG / Photos OK`;
+      }
+    }
+
+    const sampleCount = Array.isArray(st.voiceSamples) ? st.voiceSamples.length : 0;
+    if (sampleRowEl) sampleRowEl.hidden = sampleCount === 0;
+    if (sampleStatusEl && sampleCount > 0) {
+      sampleStatusEl.textContent = sampleCount === 1
+        ? (st.voiceSamples[0].name || '1 MP3 file')
+        : `${sampleCount} audio files`;
+    }
+    if (bundleBtn) {
+      bundleBtn.hidden = sampleCount === 0;
+      bundleBtn.textContent = sampleCount > 1 ? `Export PNG + ${sampleCount} MP3` : 'Export PNG + MP3';
+    }
+    if (pngBtn) {
+      pngBtn.classList.toggle('is-primary', sampleCount === 0);
+      pngBtn.textContent = sampleCount > 0 ? 'PNG Only' : 'Export PNG';
+    }
+  }
+
+  async function executeCardPassportExport(includeSamples) {
+    if (!cardExportState || !APP.cardCodec || cardExportState.exporting) return;
+    const st = cardExportState;
+    st.exporting = true;
+    const pngBtn = document.getElementById('cardExportPngBtn');
+    const bundleBtn = document.getElementById('cardExportBundleBtn');
+    if (pngBtn) pngBtn.disabled = true;
+    if (bundleBtn) bundleBtn.disabled = true;
+
+    try {
+      const canvas = document.getElementById('cardExportCanvas');
+      const hasCustomCover = Boolean(st.customCoverImg);
+      const hasAvatarSlot = Boolean(st.avatarImg && hasCustomCover);
+      const hasPillSlot = Boolean(st.pillImg);
+
+      const encoded = await APP.cardCodec.encodePassportPng(st.payload, {
+        canvas,
+        coverImg: st.customCoverImg || st.avatarImg || null,
+        avatarImg: st.avatarImg || null,
+        pillImg: st.pillImg || null,
+        hasAvatarSlot,
+        hasPillSlot,
+        sourcePersona: st.persona,
+        loreTree: st.loreTree,
+        includeCcv3: true
+      });
+
+      const slug = (APP.lore && typeof APP.lore.slugifyId === 'function')
+        ? APP.lore.slugifyId(st.persona && st.persona.name, 'persona')
+        : 'persona';
+      const pngName = `${slug}-card.png`;
+
+      const filesToShare = [];
+      const downloadItems = [{ blob: encoded.blob, name: pngName }];
+
+      if (typeof File !== 'undefined') {
+        filesToShare.push(new File([encoded.blob], pngName, { type: 'image/png' }));
+      }
+
+      if (includeSamples && Array.isArray(st.voiceSamples) && st.voiceSamples.length > 0 && APP.media && typeof APP.media.dataUrlToBlob === 'function') {
+        for (let i = 0; i < st.voiceSamples.length; i++) {
+          const smp = st.voiceSamples[i];
+          if (!smp || !smp.dataUrl) continue;
+          const parsed = APP.media.dataUrlToBlob(smp.dataUrl, 'audio/mpeg');
+          if (!parsed || !parsed.blob) continue;
+          const ext = parsed.mimeType.includes('wav') ? 'wav' : 'mp3';
+          const rawSmpName = (smp.name && smp.name.trim()) ? smp.name.trim() : `${slug}-voice-${i + 1}.${ext}`;
+          downloadItems.push({ blob: parsed.blob, name: rawSmpName });
+          if (typeof File !== 'undefined') {
+            filesToShare.push(new File([parsed.blob], rawSmpName, { type: parsed.mimeType || 'audio/mpeg' }));
+          }
+        }
+      }
+
+      const ua = navigator.userAgent || '';
+      const isMobileTouch = /iPad|iPhone|iPod|Android/i.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+      let shared = false;
+
+      if (isMobileTouch && typeof navigator.share === 'function' && filesToShare.length > 0) {
+        try {
+          if (typeof navigator.canShare !== 'function' || navigator.canShare({ files: filesToShare })) {
+            await navigator.share({ files: filesToShare, title: pngName });
+            shared = true;
+          }
+        } catch (err) {
+          if (err && err.name === 'AbortError') {
+            return;
+          }
+        }
+      }
+
+      if (!shared) {
+        for (let i = 0; i < downloadItems.length; i++) {
+          const item = downloadItems[i];
+          setTimeout(() => triggerBlobDownload(item.blob, item.name), i * 260);
+        }
+      }
+
+      closeCardExportModal();
+      showToast(downloadItems.length > 1 ? `Exported PNG + ${downloadItems.length - 1} MP3` : `Exported ${pngName}`);
+    } catch (err) {
+      showToast(err && err.message ? err.message : 'Export failed');
+    } finally {
+      if (cardExportState) cardExportState.exporting = false;
+      if (pngBtn) pngBtn.disabled = false;
+      if (bundleBtn) bundleBtn.disabled = false;
+    }
+  }
+
+  function ensureCardExportModalBindings() {
+    if (cardExportModalBound) return;
+    cardExportModalBound = true;
+
+    const backdrop = document.getElementById('cardExportBackdrop');
+    const cancelBtn = document.getElementById('cardExportCancelBtn');
+    const pngBtn = document.getElementById('cardExportPngBtn');
+    const bundleBtn = document.getElementById('cardExportBundleBtn');
+    const coverBtn = document.getElementById('cardExportCoverBtn');
+    const coverInput = document.getElementById('cardExportCoverInput');
+
+    if (backdrop) backdrop.addEventListener('click', closeCardExportModal);
+    if (cancelBtn) cancelBtn.addEventListener('click', closeCardExportModal);
+    if (pngBtn) pngBtn.addEventListener('click', () => executeCardPassportExport(false));
+    if (bundleBtn) bundleBtn.addEventListener('click', () => executeCardPassportExport(true));
+
+    if (coverBtn && coverInput) {
+      coverBtn.addEventListener('click', () => {
+        if (!cardExportState || cardExportState.exporting) return;
+        coverInput.value = '';
+        coverInput.click();
+      });
+      coverInput.addEventListener('change', async () => {
+        const file = coverInput.files && coverInput.files[0];
+        coverInput.value = '';
+        if (!file || !cardExportState || !APP.cardCodec) return;
+        try {
+          const img = await APP.cardCodec.loadImageFromBlob(file);
+          cardExportState.customCoverImg = img;
+          await renderCardExportPreview();
+          showToast('Cover updated');
+        } catch (_) {
+          showToast('Failed to load cover image');
+        }
+      });
+    }
+  }
+
+  async function openCardExportModal(targetIdx = null) {
+    if (state.micState !== 'idle') return;
+    if (!APP.cardCodec || typeof APP.cardCodec.encodePassportPng !== 'function') {
+      exportActivePersonaV2Json(targetIdx);
+      return;
+    }
+
+    ensureCardExportModalBindings();
+    closePopover();
+    ui.closeVoicePresetContextMenu();
+    closePersonaPicker();
+
+    const list = Array.isArray(state.personas) ? state.personas : [];
+    const useIndexed = Number.isInteger(targetIdx) && targetIdx >= 0 && targetIdx < list.length && targetIdx !== state.activePersonaIndex;
+    const rawPersona = useIndexed ? list[targetIdx] : (state.personaDraft || getActivePersona());
+    if (!rawPersona) return;
+
+    const persona = normalizePersona(rawPersona, rawPersona.aiHistoryAccess);
+    const pid = persona.id || getActivePersonaId();
+    const loreTree = (pid && APP.lore && typeof APP.lore.loadTree === 'function')
+      ? await APP.lore.loadTree(pid)
+      : (useIndexed ? null : getActiveLoreTreeSync());
+
+    ensureVoicePresetsNormalized(state.voicePresets);
+    let voicePreset = null;
+    let voiceSamples = [];
+    if (persona.linkedVoice) {
+      const entry = findVoicePresetEntry(persona.linkedVoice);
+      if (entry && entry.preset) {
+        voicePreset = Object.assign({}, entry.preset, {
+          name: ui.getPresetDisplayName(entry.key)
+        });
+        voiceSamples = Array.isArray(entry.preset.samples) ? entry.preset.samples.slice() : [];
+      }
+    }
+    const sampleRefs = voiceSamples.length > 0 ? await computeVoiceSampleRefs(voiceSamples) : [];
+
+    const avatarImg = (persona.avatar && persona.avatar.dataUrl)
+      ? await APP.cardCodec.loadImageFromDataUrl(persona.avatar.dataUrl)
+      : null;
+    const pillImg = (persona.pillBg && persona.pillBg.dataUrl)
+      ? await APP.cardCodec.loadImageFromDataUrl(persona.pillBg.dataUrl)
+      : null;
+
+    cardExportState = {
+      persona,
+      loreTree,
+      voicePreset,
+      voiceSamples,
+      sampleRefs,
+      avatarImg,
+      pillImg,
+      customCoverImg: null,
+      payload: null,
+      budget: null,
+      exporting: false
+    };
+
+    const titleEl = document.getElementById('cardExportTitle');
+    if (titleEl) {
+      titleEl.textContent = `Export · ${persona.name || 'Character'}`;
+    }
+
+    const backdrop = document.getElementById('cardExportBackdrop');
+    const modal = document.getElementById('cardExportModal');
+    if (backdrop) {
+      backdrop.classList.add('visible');
+      backdrop.setAttribute('aria-hidden', 'false');
+    }
+    if (modal) {
+      modal.classList.add('open');
+      modal.setAttribute('aria-hidden', 'false');
+    }
+
+    try {
+      await renderCardExportPreview();
+    } catch (err) {
+      showToast(err && err.message ? err.message : 'Preview render failed');
+    }
+  }
+
+  function renderCardImportReportList() {
+    const listEl = document.getElementById('cardImportReportList');
+    const attachBtn = document.getElementById('cardImportAttachMp3Btn');
+    if (!listEl || !cardImportReportState) return;
+
+    const items = cardImportReportState.items || [];
+    listEl.innerHTML = '';
+    items.forEach((it) => {
+      const row = document.createElement('div');
+      row.className = `card-import-report-row${it.kind === 'warn' ? ' is-warn' : (it.kind === 'ok' ? ' is-ok' : '')}`;
+      row.innerHTML = `
+        <span class="card-import-report-k">${escapeHtml(it.label || '')}</span>
+        <span class="card-import-report-v">${escapeHtml(it.value || '')}</span>
+        ${it.sub ? `<span class="card-import-report-sub">${escapeHtml(it.sub)}</span>` : ''}
+      `;
+      listEl.appendChild(row);
+    });
+
+    const hasMissing = Boolean(cardImportReportState.voiceKey && Array.isArray(cardImportReportState.missingSamples) && cardImportReportState.missingSamples.length > 0);
+    if (attachBtn) {
+      attachBtn.hidden = !hasMissing;
+      if (hasMissing) {
+        const cnt = cardImportReportState.missingSamples.length;
+        attachBtn.textContent = cnt > 1 ? `Attach MP3 Samples (${cnt})` : 'Attach MP3 Sample';
+      }
+    }
+  }
+
+  function ensureCardImportReportBindings() {
+    if (cardImportReportBound) return;
+    cardImportReportBound = true;
+
+    const backdrop = document.getElementById('cardImportReportBackdrop');
+    const doneBtn = document.getElementById('cardImportReportDoneBtn');
+    const attachBtn = document.getElementById('cardImportAttachMp3Btn');
+    const sampleInput = document.getElementById('cardImportSampleInput');
+
+    if (backdrop) backdrop.addEventListener('click', closeCardImportReportModal);
+    if (doneBtn) doneBtn.addEventListener('click', closeCardImportReportModal);
+
+    if (attachBtn && sampleInput) {
+      attachBtn.addEventListener('click', () => {
+        if (!cardImportReportState || !cardImportReportState.voiceKey) return;
+        sampleInput.value = '';
+        // Synchronous click inside live tap gesture (iOS Safari compliant)
+        sampleInput.click();
+      });
+
+      sampleInput.addEventListener('change', async () => {
+        const files = sampleInput.files ? Array.from(sampleInput.files) : [];
+        sampleInput.value = '';
+        if (!files.length || !cardImportReportState || !cardImportReportState.voiceKey) return;
+
+        const vKey = cardImportReportState.voiceKey;
+        const vp = state.voicePresets && state.voicePresets[vKey];
+        if (!vp) return;
+
+        if (!Array.isArray(vp.samples)) vp.samples = [];
+        let attachedCount = 0;
+
+        for (let i = 0; i < files.length && vp.samples.length < ui.MAX_VOICE_SAMPLES; i++) {
+          const f = files[i];
+          if (!f || f.size > ui.MAX_VOICE_SAMPLE_BYTES) continue;
+          const mime = (f.type || '').toLowerCase();
+          if (!mime.startsWith('audio/') && !/\.(?:mp3|wav|m4a|ogg|aac)$/i.test(f.name || '')) continue;
+          try {
+            const dataUrl = await ui.readAudioFileAsDataUrl(f);
+            if (!/^data:audio\//i.test(dataUrl)) continue;
+            vp.samples.push({
+              id: 'smp-' + Date.now() + '-' + Math.floor(Math.random() * 10000),
+              name: f.name || `sample-${vp.samples.length + 1}.mp3`,
+              size: f.size || 0,
+              dataUrl
+            });
+            attachedCount += 1;
+          } catch (_) {}
+        }
+
+        if (attachedCount > 0) {
+          if (state.activeVoicePreset === vKey && state.voiceDraft) {
+            state.voiceDraft.samples = vp.samples.map((s) => Object.assign({}, s));
+          }
+          cardImportReportState.missingSamples = [];
+          cardImportReportState.items = cardImportReportState.items.map((it) => {
+            if (it.id === 'sample') {
+              return {
+                id: 'sample',
+                kind: 'ok',
+                label: 'Voice Sample',
+                value: `Attached ${attachedCount} audio ${attachedCount === 1 ? 'file' : 'files'}`,
+                sub: 'Saved to linked voice preset.'
+              };
+            }
+            return it;
+          });
+          ui.syncAudioPanelUI();
+          persistSettings(true);
+          renderCardImportReportList();
+          showToast(`Attached ${attachedCount} audio ${attachedCount === 1 ? 'sample' : 'samples'}`);
+        } else {
+          showToast('Select a valid MP3/WAV file (max 6 MB)');
+        }
+      });
+    }
+  }
+
+  function openCardImportReportModal(opts) {
+    ensureCardImportReportBindings();
+    cardImportReportState = {
+      title: (opts && opts.title) || 'Import Report',
+      items: (opts && Array.isArray(opts.items)) ? opts.items.slice() : [],
+      voiceKey: (opts && opts.voiceKey) || '',
+      missingSamples: (opts && Array.isArray(opts.missingSamples)) ? opts.missingSamples.slice() : []
+    };
+
+    const titleEl = document.getElementById('cardImportReportTitle');
+    if (titleEl) titleEl.textContent = cardImportReportState.title;
+    renderCardImportReportList();
+
+    const backdrop = document.getElementById('cardImportReportBackdrop');
+    const modal = document.getElementById('cardImportReportModal');
+    if (backdrop) {
+      backdrop.classList.add('visible');
+      backdrop.setAttribute('aria-hidden', 'false');
+    }
+    if (modal) {
+      modal.classList.add('open');
+      modal.setAttribute('aria-hidden', 'false');
+    }
+  }
+
+  async function applyBbckPassportImport(res) {
+    const list = Array.isArray(state.personas) ? state.personas : [];
+    const incomingId = typeof res.personaId === 'string' ? res.personaId.trim() : '';
+    const existingIdx = incomingId ? list.findIndex((p) => p && p.id === incomingId) : -1;
+
+    let targetIdx = -1;
+    let mode = 'new'; // 'update' | 'new' | 'reuse_empty'
+    let preservedTransport = null;
+
+    if (existingIdx !== -1) {
+      const existingName = getPersonaDisplayName(existingIdx);
+      let shouldUpdate = false;
+      if (APP.modal && typeof APP.modal.openConfirm === 'function') {
+        shouldUpdate = await APP.modal.openConfirm({
+          title: 'Persona Already Exists',
+          message: `"${existingName}" matches this card ID. Update it in place (keeps local API/Self-Host settings) or import as a separate copy?`,
+          confirmLabel: 'Update',
+          cancelLabel: 'Import as Copy',
+          danger: false
+        });
+      }
+      if (shouldUpdate) {
+        mode = 'update';
+        targetIdx = existingIdx;
+        const ex = list[existingIdx];
+        preservedTransport = {
+          linkedModel: ex.linkedModel || '',
+          linkedReasoning: ex.linkedReasoning || '',
+          customModelEnabled: Boolean(ex.customModelEnabled),
+          customApiEnabled: Boolean(ex.customApiEnabled),
+          customApiProvider: ex.customApiProvider || 'auto',
+          customApiKey: ex.customApiKey || '',
+          customApiModel: ex.customApiModel || '',
+          customApiReasoning: ex.customApiReasoning || '',
+          selfHostEnabled: Boolean(ex.selfHostEnabled),
+          selfHostUrl: ex.selfHostUrl || '',
+          selfHostApiKey: ex.selfHostApiKey || '',
+          selfHostModel: ex.selfHostModel || '',
+          selfHostManualModel: ex.selfHostManualModel || '',
+          selfHostReasoning: ex.selfHostReasoning || '',
+          aiHistoryAccess: ex.aiHistoryAccess,
+          aiPersonaAccess: ex.aiPersonaAccess
+        };
+      } else {
+        mode = 'new';
+      }
+    } else {
+      // Reuse active slot only if it is completely untouched/empty
+      const curActive = list[state.activePersonaIndex];
+      const isBlankSlot = Boolean(
+        curActive &&
+        !String(curActive.name || '').trim() &&
+        !String(curActive.instructions || '').trim() &&
+        !String(curActive.firstMes || '').trim() &&
+        !curActive.avatar &&
+        !curActive.pillBg
+      );
+      if (isBlankSlot) {
+        mode = 'reuse_empty';
+        targetIdx = state.activePersonaIndex;
+      }
+    }
+
+    const reportItems = [];
+    let resolvedLinkedModel = preservedTransport ? preservedTransport.linkedModel : '';
+    let resolvedLinkedReasoning = preservedTransport ? preservedTransport.linkedReasoning : '';
+
+    // 1. Match locked LLM model against receiver's current active API key catalog (strictly name-only, zero endpoints/keys)
+    if (res.lockedModel && res.lockedModel.name) {
+      const activeModels = (APP.chat && typeof APP.chat.getActiveModels === 'function')
+        ? APP.chat.getActiveModels()
+        : (Array.isArray(state.chatModels) ? state.chatModels : []);
+      const match = (APP.cardCodec && typeof APP.cardCodec.matchLlmModel === 'function')
+        ? APP.cardCodec.matchLlmModel(res.lockedModel.name, activeModels)
+        : { status: 'miss', matchedId: null, matchedModel: null };
+
+      if (match.matchedId) {
+        resolvedLinkedModel = match.matchedId;
+        const rawReason = normalizeLockReasoning(res.lockedModel.reasoning);
+        if (rawReason && match.matchedModel && APP.chat && typeof APP.chat.coerceThinking === 'function') {
+          resolvedLinkedReasoning = APP.chat.coerceThinking(match.matchedModel, rawReason);
+        } else {
+          resolvedLinkedReasoning = rawReason;
+        }
+        if (match.status === 'family') {
+          reportItems.push({
+            id: 'llm',
+            kind: 'info',
+            label: 'LLM Substituted',
+            value: `${res.lockedModel.name} → ${match.matchedId}`,
+            sub: 'Exact model unavailable on current API key; matched closest model in same family.'
+          });
+        }
+      } else {
+        if (!preservedTransport) {
+          resolvedLinkedModel = '';
+          resolvedLinkedReasoning = '';
+        }
+        reportItems.push({
+          id: 'llm',
+          kind: 'warn',
+          label: 'Recommended LLM',
+          value: res.lockedModel.name,
+          sub: 'Not found on your current API key. Using your active chat model instead.'
+        });
+      }
+    }
+
+    // 2. Import / link voice preset by voice.id + check TTS availability & missing MP3 samples
+    let resolvedLinkedVoiceId = '';
+    let importedVoiceKey = '';
+    let missingSamples = [];
+
+    if (res.voiceData && typeof res.voiceData === 'object') {
+      const voiceRes = await resolveImportedVoicePreset(res.voiceData);
+      if (voiceRes) {
+        resolvedLinkedVoiceId = voiceRes.id;
+        importedVoiceKey = voiceRes.key;
+        missingSamples = Array.isArray(voiceRes.missingSamples) ? voiceRes.missingSamples : [];
+
+        if (voiceRes.ttsRecommended && APP.cardCodec && typeof APP.cardCodec.matchTtsModel === 'function') {
+          const ttsCheck = APP.cardCodec.matchTtsModel(voiceRes.ttsRecommended);
+          if (!ttsCheck.available) {
+            reportItems.push({
+              id: 'tts',
+              kind: 'warn',
+              label: 'Recommended TTS',
+              value: ttsCheck.modelName || voiceRes.ttsRecommended,
+              sub: ttsCheck.reason || 'Voice preset saved & linked, but this TTS engine requires an API key.'
+            });
+          }
+        }
+
+        if (missingSamples.length > 0) {
+          const names = missingSamples.map((s) => s.name).join(', ');
+          reportItems.push({
+            id: 'sample',
+            kind: 'warn',
+            label: 'Voice Sample Needed',
+            value: names,
+            sub: 'Tap below to attach the exported MP3 file for this voice.'
+          });
+        }
+      }
+    }
+
+    if (res.stats && res.stats.loreTruncated) {
+      reportItems.push({
+        id: 'optical',
+        kind: 'warn',
+        label: 'Optical Photo Transfer',
+        value: 'Lore was trimmed to fit compressed photo bar',
+        sub: 'Send the PNG as a File (uncompressed) for 100% full lore transfer.'
+      });
+    }
+
+    // 3. Assemble & save persona
+    const finalId = mode === 'update'
+      ? incomingId
+      : (mode === 'reuse_empty' ? (incomingId || list[targetIdx].id || generatePersonaId()) : ((incomingId && existingIdx === -1) ? incomingId : generatePersonaId()));
+
+    const mergedRaw = Object.assign(
+      {},
+      res.personaPatch,
+      preservedTransport || {},
+      {
+        id: finalId,
+        linkedModel: resolvedLinkedModel,
+        linkedReasoning: resolvedLinkedReasoning,
+        linkedVoice: resolvedLinkedVoiceId
+      }
+    );
+
+    const excludeForName = mode === 'new' ? -1 : targetIdx;
+    if (typeof makeUniquePersonaName === 'function') {
+      mergedRaw.name = makeUniquePersonaName(
+        mergedRaw.name || (res.personaPatch && res.personaPatch.name) || 'Persona',
+        excludeForName,
+        state.personas,
+        64
+      );
+    }
+
+    const normalized = normalizePersona(mergedRaw, mergedRaw.aiHistoryAccess, mergedRaw.aiPersonaAccess);
+    if (mode === 'new') {
+      state.personas.push(normalized);
+      targetIdx = state.personas.length - 1;
+    } else {
+      state.personas[targetIdx] = normalized;
+    }
+
+    state.activePersonaIndex = targetIdx;
+    state.personaDraft = normalizePersona(normalized, normalized.aiHistoryAccess);
+    state.aiHistoryAccess = getPersonaAiHistoryAccess();
+
+    // 4. Save Lore Tree (and reset stale chatLoreStates on update)
+    const nodes = Array.isArray(res.nodes) ? res.nodes : [];
+    const rawSource = typeof res.rawSource === 'string' ? res.rawSource : '';
+    if (nodes.length > 0 || rawSource.trim()) {
+      await APP.lore.saveTree(normalized.id, {
+        nodes,
+        rawSource,
+        bookMeta: res.bookMeta || undefined
+      });
+    } else {
+      await APP.lore.deleteTree(normalized.id);
+    }
+    if (mode === 'update') {
+      state.chatLoreStates = {};
+    }
+
+    // 5. Apply endpoint & linked voice immediately
+    if (APP.chat && typeof APP.chat.applyPersonaEndpoint === 'function') {
+      APP.chat.applyPersonaEndpoint(normalized, { persist: false });
+    }
+    if (importedVoiceKey && state.voicePresets && state.voicePresets[importedVoiceKey]) {
+      ui.selectVoicePresetByKey(importedVoiceKey, { source: 'manual' });
+    }
+
+    syncPersonaUI();
+    ui.syncAudioPanelUI();
+    persistSettings(true);
+
+    // If active chat is empty, render starter greeting right away
+    const activeChat = core.getActiveChat ? core.getActiveChat() : null;
+    if (activeChat && Array.isArray(activeChat.messages) && activeChat.messages.length === 0 && APP.feed && typeof APP.feed.render === 'function') {
+      if (activeChat.meta && activeChat.meta.greetingCleared) {
+        delete activeChat.meta.greetingCleared;
+      }
+      APP.feed.render(false);
+    }
+
+    if (reportItems.length > 0) {
+      openCardImportReportModal({
+        title: `Imported · ${normalized.name || 'Character'}`,
+        items: reportItems,
+        voiceKey: importedVoiceKey,
+        missingSamples
+      });
+    } else {
+      const parts = [mode === 'update' ? `Updated ${normalized.name}` : `Imported ${normalized.name}`];
+      if (res.source === 'optical') parts.push('optical');
+      if (nodes.length > 0) parts.push(`${nodes.length} lore`);
+      if (importedVoiceKey) parts.push(`voice: ${ui.getPresetDisplayName(importedVoiceKey)}`);
+      showToast(parts.join(' · '));
+    }
+  }
+
+  async function handlePersonaCardFilePicked(file, targetIdx = null) {
+    if (!file || state.micState !== 'idle' || personaCardBusy) return;
+    if (!APP.lore || typeof APP.lore.parseImportFile !== 'function') {
+      showToast('Card importer unavailable');
+      return;
+    }
+
+    const list = Array.isArray(state.personas) ? state.personas : [];
+    if (Number.isInteger(targetIdx) && targetIdx >= 0 && targetIdx < list.length && targetIdx !== state.activePersonaIndex) {
+      selectPersonaByIndex(targetIdx, { source: 'manual' });
+    }
+
+    personaCardBusy = true;
+    const spinnerImportBtn = document.getElementById('oledSpinnerLeftBtn-import');
+    if (spinnerImportBtn) {
+      spinnerImportBtn.disabled = true;
+      spinnerImportBtn.setAttribute('aria-disabled', 'true');
+    }
+
+    try {
+      const pid = getActivePersonaId();
+      const curMode = normalizePersonaMode(state.personaDraft && state.personaDraft.mode);
+      const res = await APP.lore.parseImportFile(file, {
+        charName: (state.personaDraft && (state.personaDraft.nickname || state.personaDraft.name)) || '',
+        mode: curMode
+      });
+
+      if (res.kind === 'bbck' && res.personaPatch) {
+        await applyBbckPassportImport(res);
+      } else if (res.kind === 'card' && res.personaPatch) {
+        const idx = state.activePersonaIndex;
+        const base = state.personaDraft || getActivePersona() || normalizePersona(null);
+        const mergedRaw = Object.assign({}, base, res.personaPatch, {
+          id: pid || base.id,
+          linkedVoice: base.linkedVoice || '',
+          aiHistoryAccess: getPersonaAiHistoryAccess(),
+          aiPersonaAccess: getPersonaAiPersonaAccess()
+        });
+        if (!res.personaPatch.avatar && base.avatar) mergedRaw.avatar = base.avatar;
+        if (!res.personaPatch.pillBg && base.pillBg) mergedRaw.pillBg = base.pillBg;
+        if (typeof makeUniquePersonaName === 'function') {
+          mergedRaw.name = makeUniquePersonaName(
+            mergedRaw.name || getPersonaDisplayName(idx),
+            idx,
+            state.personas,
+            64
+          );
+        }
+
+        const normalized = normalizePersona(mergedRaw, mergedRaw.aiHistoryAccess, mergedRaw.aiPersonaAccess);
+        state.personas[idx] = normalized;
+        state.personaDraft = normalizePersona(normalized, normalized.aiHistoryAccess);
+        state.aiHistoryAccess = getPersonaAiHistoryAccess();
+
+        const nodes = Array.isArray(res.nodes) ? res.nodes : [];
+        const rawSource = typeof res.rawSource === 'string'
+          ? res.rawSource
+          : (nodes.length > 0 && typeof APP.lore.serializeNodesToSource === 'function'
+            ? APP.lore.serializeNodesToSource(nodes)
+            : '');
+        if (nodes.length > 0 || rawSource.trim()) {
+          await APP.lore.saveTree(normalized.id, {
+            nodes,
+            rawSource,
+            bookMeta: res.bookMeta || undefined
+          });
+        } else {
+          await APP.lore.deleteTree(normalized.id);
+        }
+
+        syncPersonaUI();
+        persistSettings(true);
+
+        const activeChat = core.getActiveChat ? core.getActiveChat() : null;
+        if (activeChat && Array.isArray(activeChat.messages) && activeChat.messages.length === 0 && APP.feed && typeof APP.feed.render === 'function') {
+          if (activeChat.meta && activeChat.meta.greetingCleared) {
+            delete activeChat.meta.greetingCleared;
+          }
+          APP.feed.render(false);
+        }
+
+        const parts = [`Imported ${normalized.name || 'Card'}`];
+        if (nodes.length > 0) parts.push(`${nodes.length} nodes`);
+        if (res.stats && res.stats.splitApplied) parts.push('auto-split');
+        if (res.stats && res.stats.greetingCount > 1) parts.push(`${res.stats.greetingCount} greetings`);
+        showToast(parts.join(' · '));
+      } else {
+        const newNodes = Array.isArray(res.nodes) ? res.nodes : [];
+        const incomingSource = typeof res.rawSource === 'string' && res.rawSource.trim()
+          ? res.rawSource.trim()
+          : (typeof APP.lore.serializeNodesToSource === 'function' ? APP.lore.serializeNodesToSource(newNodes) : '');
+        if (newNodes.length === 0 && !incomingSource) {
+          showToast('No lore entries found in file');
+          return;
+        }
+        const existingTree = await APP.lore.loadTree(pid);
+        const existingNodes = existingTree && Array.isArray(existingTree.nodes) ? existingTree.nodes : [];
+        const existingSource = existingTree && typeof existingTree.rawSource === 'string' && existingTree.rawSource.trim()
+          ? existingTree.rawSource.trim()
+          : (existingNodes.length > 0 && typeof APP.lore.serializeNodesToSource === 'function'
+            ? APP.lore.serializeNodesToSource(existingNodes)
+            : '');
+        const combinedNodes = existingNodes.concat(newNodes);
+        const combinedSource = [existingSource, incomingSource].filter(Boolean).join('\n\n');
+        await APP.lore.saveTree(pid, {
+          nodes: combinedNodes,
+          rawSource: combinedSource,
+          bookMeta: res.bookMeta || (existingTree && existingTree.bookMeta) || undefined
+        });
+        renderPersonaLoreList();
+        showToast(`Added ${newNodes.length} ${newNodes.length === 1 ? 'node' : 'nodes'}`);
+      }
+    } catch (err) {
+      showToast(err && err.message ? err.message : 'Import failed');
+    } finally {
+      personaCardBusy = false;
+      if (spinnerImportBtn) {
+        spinnerImportBtn.disabled = false;
+        spinnerImportBtn.removeAttribute('aria-disabled');
+      }
+    }
+  }
+
+  async function exportActivePersonaV2Json(targetIdx = null) {
+    if (state.micState !== 'idle') return;
+    if (!APP.lore || typeof APP.lore.exportPersonaAsV2Json !== 'function') return;
+
+    const list = Array.isArray(state.personas) ? state.personas : [];
+    const useIndexed = Number.isInteger(targetIdx) && targetIdx >= 0 && targetIdx < list.length && targetIdx !== state.activePersonaIndex;
+    const targetPersona = useIndexed ? list[targetIdx] : state.personaDraft;
+    const pid = useIndexed
+      ? ((targetPersona && typeof targetPersona.id === 'string') ? targetPersona.id.trim() : '')
+      : getActivePersonaId();
+    const tree = (pid && typeof APP.lore.loadTree === 'function')
+      ? await APP.lore.loadTree(pid)
+      : (useIndexed ? { version: 1, personaId: pid, updatedAt: 0, nodes: [] } : getActiveLoreTreeSync());
+    const v2 = APP.lore.exportPersonaAsV2Json(targetPersona, tree);
+    if (!v2) return;
+
+    const jsonStr = JSON.stringify(v2, null, 2);
+    const slug = (typeof APP.lore.slugifyId === 'function'
+      ? APP.lore.slugifyId(targetPersona && targetPersona.name, 'persona')
+      : 'persona');
+    const filename = `${slug}-card-v2.json`;
+    const blob = new Blob([jsonStr], { type: 'application/json' });
+
+    const ua = navigator.userAgent || '';
+    const isMobileTouch = /iPad|iPhone|iPod|Android/i.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+    if (isMobileTouch && typeof navigator.share === 'function' && typeof File !== 'undefined') {
+      try {
+        const fileObj = new File([blob], filename, { type: 'application/json' });
+        if (typeof navigator.canShare !== 'function' || navigator.canShare({ files: [fileObj] })) {
+          await navigator.share({ files: [fileObj], title: filename });
+          return;
+        }
+      } catch (err) {
+        if (err && err.name === 'AbortError') return;
+      }
+    }
+
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = filename;
+    a.style.display = 'none';
+    document.body.appendChild(a);
+    a.click();
+    setTimeout(() => {
+      try { document.body.removeChild(a); } catch (_) {}
+      try { URL.revokeObjectURL(url); } catch (_) {}
+    }, 4000);
+    showToast(`Exported ${filename}`);
+  }
+
+  function getEffectiveLoreSourceText(tree) {
+    if (!tree || typeof tree !== 'object') return '';
+    if (typeof tree.rawSource === 'string' && tree.rawSource.trim()) {
+      return tree.rawSource;
+    }
+    if (Array.isArray(tree.nodes) && tree.nodes.length > 0 && APP.lore && typeof APP.lore.serializeNodesToSource === 'function') {
+      return APP.lore.serializeNodesToSource(tree.nodes);
+    }
+    return '';
+  }
+
+  async function openPersonaLoreSourceEditor() {
+    if (state.micState !== 'idle' || !APP.lore || !APP.modal || typeof APP.modal.openTextEditor !== 'function') return;
+    const pid = getActivePersonaId();
+    if (!pid) return;
+
+    const tree = await APP.lore.loadTree(pid);
+    const currentSource = getEffectiveLoreSourceText(tree);
+
+    const nextVal = await APP.modal.openTextEditor({
+      title: 'Lore Source',
+      fieldType: 'instructions',
+      multiline: true,
+      value: currentSource,
+      placeholder: 'Paste raw lore or ::: Title | key1, key2 ::: blocks...\nNever sent raw to LLM — tap "Turn to Dynamic Lore" to build nodes.',
+      trim: false,
+      allowEmpty: true
+    });
+
+    if (nextVal === null) return;
+    const cleaned = String(nextVal).replace(/\r\n/g, '\n');
+    const nodes = tree && Array.isArray(tree.nodes) ? tree.nodes : [];
+    await APP.lore.saveTree(pid, {
+      nodes,
+      rawSource: cleaned,
+      bookMeta: tree && tree.bookMeta ? tree.bookMeta : undefined
+    });
+    renderPersonaLoreList();
+    showToast(cleaned.trim() ? 'Lore source saved' : 'Lore source cleared');
+  }
+
+  async function handleBuildDynamicLoreFromSource() {
+    if (state.micState !== 'idle' || personaCardBusy || !APP.lore) return;
+    if (typeof APP.lore.compileSourceToNodes !== 'function') return;
+    const pid = getActivePersonaId();
+    if (!pid) return;
+
+    const tree = await APP.lore.loadTree(pid);
+    const rawSource = getEffectiveLoreSourceText(tree).trim();
+    if (!rawSource) {
+      showToast('Lore source is empty');
+      return;
+    }
+
+    const charName = (state.personaDraft && (state.personaDraft.nickname || state.personaDraft.name)) || '';
+    const compiled = APP.lore.compileSourceToNodes(rawSource, { charName });
+    if (!Array.isArray(compiled) || compiled.length === 0) {
+      showToast('No lore blocks found');
+      return;
+    }
+
+    const canonicalSource = typeof APP.lore.serializeNodesToSource === 'function'
+      ? APP.lore.serializeNodesToSource(compiled)
+      : rawSource;
+
+    await APP.lore.saveTree(pid, {
+      nodes: compiled,
+      rawSource: canonicalSource,
+      bookMeta: tree && tree.bookMeta ? tree.bookMeta : undefined
+    });
+    if (state.personaDraft && state.personaDraft.loreEnabled === false) {
+      state.personaDraft.loreEnabled = true;
+      syncPersonaUI();
+      persistSettings();
+    } else {
+      renderPersonaLoreList();
+    }
+    showToast(`Built ${compiled.length} dynamic ${compiled.length === 1 ? 'node' : 'nodes'}`);
+  }
+
+  function handleClearLoreTree() {
+    if (state.micState !== 'idle' || !APP.lore) return;
+    const pid = getActivePersonaId();
+    const tree = getActiveLoreTreeSync();
+    const nodeCount = tree && Array.isArray(tree.nodes) ? tree.nodes.length : 0;
+    const hasSource = Boolean(getEffectiveLoreSourceText(tree).trim());
+    if (!pid || (nodeCount === 0 && !hasSource)) {
+      showToast('Lore is already empty');
+      return;
+    }
+    openConfirmDialog({
+      title: nodeCount > 0 ? `Clear ${nodeCount} ${nodeCount === 1 ? 'node' : 'nodes'}?` : 'Clear Lore Source?',
+      subtitle: 'Lore source and all dynamic nodes for this persona will be deleted.',
+      cancelLabel: 'Cancel',
+      confirmLabel: 'Clear',
+      danger: true,
+      onConfirm: async () => {
+        await APP.lore.deleteTree(pid);
+        renderPersonaLoreList();
+        showToast('Lore cleared');
+      }
+    });
+  }
+
+  async function handleLoreNodeMenuAction(nodeId, action) {
+    if (state.micState !== 'idle' || !APP.lore || !nodeId) return;
+    const pid = getActivePersonaId();
+    if (!pid) return;
+    const tree = await APP.lore.loadTree(pid);
+    if (!tree || !Array.isArray(tree.nodes)) return;
+    const idx = tree.nodes.findIndex((n) => n && n.id === nodeId);
+    if (idx === -1) return;
+    const node = tree.nodes[idx];
+
+    if (action === 'toggle-enabled') {
+      node.enabled = node.enabled === false;
+      if (typeof APP.lore.serializeNodesToSource === 'function') tree.rawSource = APP.lore.serializeNodesToSource(tree.nodes);
+      await APP.lore.saveTree(pid, tree);
+      renderPersonaLoreList();
+      return;
+    }
+    if (action === 'toggle-constant') {
+      node.constant = !node.constant;
+      if (typeof APP.lore.serializeNodesToSource === 'function') tree.rawSource = APP.lore.serializeNodesToSource(tree.nodes);
+      await APP.lore.saveTree(pid, tree);
+      renderPersonaLoreList();
+      return;
+    }
+    if (action === 'toggle-hidden') {
+      node.hidden = !node.hidden;
+      if (typeof APP.lore.serializeNodesToSource === 'function') tree.rawSource = APP.lore.serializeNodesToSource(tree.nodes);
+      await APP.lore.saveTree(pid, tree);
+      renderPersonaLoreList();
+      return;
+    }
+    if (action === 'toggle-selective') {
+      if (!node.selective && (!Array.isArray(node.secondaryKeys) || node.secondaryKeys.length === 0)) {
+        if (APP.modal && typeof APP.modal.openTextEditor === 'function') {
+          const secVal = await APP.modal.openTextEditor({
+            title: 'Secondary Keys (for Selective)',
+            value: '',
+            placeholder: 'secondary1, secondary2',
+            maxLength: 300,
+            allowEmpty: false
+          });
+          if (secVal === null || !String(secVal).trim()) return;
+          node.secondaryKeys = String(secVal).split(/[,;\n]+/).map((s) => s.trim()).filter(Boolean);
+          node.selective = node.secondaryKeys.length > 0;
+        }
+      } else {
+        node.selective = !node.selective;
+      }
+      if (typeof APP.lore.serializeNodesToSource === 'function') tree.rawSource = APP.lore.serializeNodesToSource(tree.nodes);
+      await APP.lore.saveTree(pid, tree);
+      renderPersonaLoreList();
+      return;
+    }
+    if (action === 'cycle-logic') {
+      const order = ['and_any', 'and_all', 'not_any', 'not_all'];
+      const curI = order.indexOf(node.selectiveLogic);
+      node.selectiveLogic = order[(curI + 1) % order.length];
+      if (typeof APP.lore.serializeNodesToSource === 'function') tree.rawSource = APP.lore.serializeNodesToSource(tree.nodes);
+      await APP.lore.saveTree(pid, tree);
+      renderPersonaLoreList();
+      showToast(`Selective logic: ${node.selectiveLogic.toUpperCase().replace('_', ' ')}`);
+      return;
+    }
+    if (action === 'toggle-regex') {
+      node.useRegex = !node.useRegex;
+      if (typeof APP.lore.serializeNodesToSource === 'function') tree.rawSource = APP.lore.serializeNodesToSource(tree.nodes);
+      await APP.lore.saveTree(pid, tree);
+      renderPersonaLoreList();
+      return;
+    }
+
+    if (!APP.modal || typeof APP.modal.openTextEditor !== 'function') return;
+
+    if (action === 'edit-content') {
+      const next = await APP.modal.openTextEditor({
+        title: node.title || 'Node Content',
+        fieldType: 'instructions',
+        multiline: true,
+        value: node.content || '',
+        placeholder: 'Node content...',
+        trim: true,
+        allowEmpty: false
+      });
+      if (next === null) return;
+      node.content = String(next).trim();
+      if (typeof APP.lore.serializeNodesToSource === 'function') tree.rawSource = APP.lore.serializeNodesToSource(tree.nodes);
+      await APP.lore.saveTree(pid, tree);
+      renderPersonaLoreList();
+      return;
+    }
+
+    if (action === 'edit-title') {
+      const next = await APP.modal.openTextEditor({
+        title: 'Node Title',
+        value: node.title || '',
+        placeholder: 'Title...',
+        maxLength: 100,
+        allowEmpty: false
+      });
+      if (next === null || !String(next).trim()) return;
+      node.title = String(next).trim();
+      if (typeof APP.lore.serializeNodesToSource === 'function') tree.rawSource = APP.lore.serializeNodesToSource(tree.nodes);
+      await APP.lore.saveTree(pid, tree);
+      renderPersonaLoreList();
+      return;
+    }
+
+    if (action === 'edit-keys') {
+      const next = await APP.modal.openTextEditor({
+        title: 'Trigger Keys',
+        value: (node.keys || []).join(', '),
+        placeholder: 'key1, key2, key3',
+        maxLength: 400,
+        allowEmpty: true
+      });
+      if (next === null) return;
+      node.keys = String(next).split(/[,;\n]+/).map((s) => s.trim()).filter(Boolean);
+      if (typeof APP.lore.serializeNodesToSource === 'function') tree.rawSource = APP.lore.serializeNodesToSource(tree.nodes);
+      await APP.lore.saveTree(pid, tree);
+      renderPersonaLoreList();
+      return;
+    }
+
+    if (action === 'edit-sec-keys') {
+      const next = await APP.modal.openTextEditor({
+        title: 'Secondary Keys',
+        value: (node.secondaryKeys || []).join(', '),
+        placeholder: 'secondary1, secondary2',
+        maxLength: 400,
+        allowEmpty: true
+      });
+      if (next === null) return;
+      node.secondaryKeys = String(next).split(/[,;\n]+/).map((s) => s.trim()).filter(Boolean);
+      node.selective = node.secondaryKeys.length > 0 ? Boolean(node.selective || true) : false;
+      if (typeof APP.lore.serializeNodesToSource === 'function') tree.rawSource = APP.lore.serializeNodesToSource(tree.nodes);
+      await APP.lore.saveTree(pid, tree);
+      renderPersonaLoreList();
+      return;
+    }
+
+    if (action === 'edit-links') {
+      const otherIds = tree.nodes.filter((n) => n && n.id !== node.id).map((n) => n.id).slice(0, 12).join(', ');
+      const next = await APP.modal.openTextEditor({
+        title: 'Linked Node IDs (1-hop)',
+        value: (node.links || []).join(', '),
+        placeholder: otherIds ? `e.g. ${otherIds}` : 'node_id_1, node_id_2',
+        maxLength: 400,
+        allowEmpty: true
+      });
+      if (next === null) return;
+      node.links = String(next).split(/[,;\n]+/).map((s) => s.trim()).filter(Boolean);
+      if (typeof APP.lore.serializeNodesToSource === 'function') tree.rawSource = APP.lore.serializeNodesToSource(tree.nodes);
+      await APP.lore.saveTree(pid, tree);
+      renderPersonaLoreList();
+      return;
+    }
+
+    if (action === 'edit-summary') {
+      const next = await APP.modal.openTextEditor({
+        title: 'Node Summary (1 line)',
+        value: node.summary || '',
+        placeholder: 'Brief 1-line summary for index...',
+        maxLength: 180,
+        allowEmpty: true
+      });
+      if (next === null) return;
+      node.summary = String(next).trim();
+      if (typeof APP.lore.serializeNodesToSource === 'function') tree.rawSource = APP.lore.serializeNodesToSource(tree.nodes);
+      await APP.lore.saveTree(pid, tree);
+      renderPersonaLoreList();
+    }
+  }
+
+  function requestDeleteLoreNode(nodeId) {
+    if (state.micState !== 'idle' || !APP.lore || !nodeId) return;
+    const pid = getActivePersonaId();
+    const node = findLoreNodeInActiveTree(nodeId);
+    if (!pid || !node) return;
+    openConfirmDialog({
+      title: `Delete "${node.title}"?`,
+      subtitle: 'This lore node will be removed from the graph.',
+      cancelLabel: 'Cancel',
+      confirmLabel: 'Delete',
+      danger: true,
+      onConfirm: async () => {
+        const tree = await APP.lore.loadTree(pid);
+        if (!tree || !Array.isArray(tree.nodes)) return;
+        const nextNodes = tree.nodes.filter((n) => n && n.id !== nodeId);
+        const nextSource = typeof APP.lore.serializeNodesToSource === 'function'
+          ? APP.lore.serializeNodesToSource(nextNodes)
+          : (tree.rawSource || '');
+        await APP.lore.saveTree(pid, { nodes: nextNodes, rawSource: nextSource, bookMeta: tree.bookMeta });
+        renderPersonaLoreList();
+        showToast(`Deleted: ${node.title}`);
+      }
+    });
+  }
+
+  function renderPersonaLoreList() {
+    const listEl = document.getElementById('personaLoreNodesList');
+    const nodesCountEl = document.getElementById('personaLoreNodesCount');
+    const clearBtn = document.getElementById('personaLoreClearBtn');
+    const buildBtn = document.getElementById('personaLoreBuildBtn');
+    const sourceBtn = document.getElementById('personaLoreSourceBtn');
+    const sourcePreviewEl = document.getElementById('personaLoreSourcePreview');
+    const tree = getActiveLoreTreeSync();
+    const nodes = tree && Array.isArray(tree.nodes) ? tree.nodes : [];
+    const rawSource = getEffectiveLoreSourceText(tree);
+    const hasSource = Boolean(rawSource && rawSource.trim());
+
+    if (nodesCountEl) {
+      nodesCountEl.textContent = String(nodes.length);
+    }
+    if (sourcePreviewEl) {
+      const oneLine = hasSource ? rawSource.replace(/\s*\n+\s*/g, ' ').trim().slice(0, 120) : '';
+      sourcePreviewEl.textContent = oneLine || 'None';
+      if (sourceBtn) {
+        sourceBtn.classList.toggle('is-placeholder', !oneLine);
+      }
+    }
+    if (buildBtn) {
+      buildBtn.disabled = !hasSource;
+    }
+    if (clearBtn) {
+      clearBtn.disabled = nodes.length === 0 && !hasSource;
+    }
+    if (!listEl) return;
+
+    listEl.innerHTML = '';
+    if (nodes.length === 0) {
+      const empty = document.createElement('div');
+      empty.className = 'lore-node-empty';
+      empty.textContent = 'No active nodes yet. Import a card or edit Lore Source and tap Turn to Dynamic Lore.';
+      listEl.appendChild(empty);
+      return;
+    }
+
+    const byId = new Map(nodes.map((n) => [n.id, n]));
+    const frag = document.createDocumentFragment();
+
+    nodes.forEach((node) => {
+      const item = document.createElement('div');
+      item.className = `lore-node-item${node.enabled === false ? ' is-disabled' : ''}`;
+
+      const mainBtn = document.createElement('button');
+      mainBtn.type = 'button';
+      mainBtn.className = 'lore-node-main';
+
+      const head = document.createElement('div');
+      head.className = 'lore-node-head';
+
+      const titleEl = document.createElement('span');
+      titleEl.className = 'lore-node-title';
+      const parent = node.parentId ? byId.get(node.parentId) : null;
+      titleEl.textContent = parent ? `${parent.title} › ${node.title}` : node.title;
+      head.appendChild(titleEl);
+
+      const badges = document.createElement('span');
+      badges.className = 'lore-node-badges';
+      if (node.constant) {
+        badges.innerHTML += '<span class="lore-badge is-const">Const</span>';
+      }
+      if (node.hidden) {
+        badges.innerHTML += '<span class="lore-badge is-hidden">Hidden</span>';
+      }
+      if (node.selective) {
+        badges.innerHTML += '<span class="lore-badge">Sel</span>';
+      }
+      if (node.useRegex) {
+        badges.innerHTML += '<span class="lore-badge">Rx</span>';
+      }
+      if (node.enabled === false) {
+        badges.innerHTML += '<span class="lore-badge">Off</span>';
+      }
+      if (badges.childElementCount > 0) {
+        head.appendChild(badges);
+      }
+      mainBtn.appendChild(head);
+
+      if (node.summary) {
+        const sumEl = document.createElement('div');
+        sumEl.className = 'lore-node-summary';
+        sumEl.textContent = node.summary;
+        mainBtn.appendChild(sumEl);
+      }
+
+      const metaParts = [];
+      if (Array.isArray(node.keys) && node.keys.length > 0) {
+        metaParts.push(`Keys: ${node.keys.slice(0, 5).join(', ')}${node.keys.length > 5 ? '…' : ''}`);
+      } else if (node.constant) {
+        metaParts.push('Always active in Zone 1');
+      }
+      if (Array.isArray(node.links) && node.links.length > 0) {
+        metaParts.push(`Links: ${node.links.length}`);
+      }
+      if (metaParts.length > 0) {
+        const keysEl = document.createElement('div');
+        keysEl.className = 'lore-node-keys';
+        keysEl.textContent = metaParts.join(' · ');
+        mainBtn.appendChild(keysEl);
+      }
+
+      mainBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        handleLoreNodeMenuAction(node.id, 'edit-content');
+      });
+
+      const actionsEl = document.createElement('div');
+      actionsEl.className = 'lore-node-actions';
+
+      const moreBtn = document.createElement('button');
+      moreBtn.type = 'button';
+      moreBtn.className = 'lore-node-ico-btn';
+      moreBtn.setAttribute('aria-label', 'Node options');
+      moreBtn.innerHTML = ICONS.moreDots;
+      moreBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        openPopover('loreNodeMenu', moreBtn, { nodeId: node.id });
+      });
+
+      const delBtn = document.createElement('button');
+      delBtn.type = 'button';
+      delBtn.className = 'lore-node-ico-btn is-danger';
+      delBtn.setAttribute('aria-label', 'Delete node');
+      delBtn.innerHTML = ICONS.trash;
+      delBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        requestDeleteLoreNode(node.id);
+      });
+
+      actionsEl.appendChild(moreBtn);
+      actionsEl.appendChild(delBtn);
+      item.appendChild(mainBtn);
+      item.appendChild(actionsEl);
+      frag.appendChild(item);
+    });
+
+    listEl.appendChild(frag);
+  }
+
+  function cancelPersonaDraftChanges() {
+    if (state.micState !== 'idle') return;
+    closePopover();
+    ui.closeVoicePresetContextMenu();
+    const saved = getActivePersona();
+    if (!saved) return;
+    state.personaDraft = normalizePersona(saved, saved.aiHistoryAccess);
+    state.aiHistoryAccess = getPersonaAiHistoryAccess();
+    if (APP.chat && typeof APP.chat.applyPersonaEndpoint === 'function') {
+      APP.chat.applyPersonaEndpoint(saved, { persist: false });
+    }
+    syncPersonaUI();
+    persistSettings(true);
+    showToast('Changes canceled');
+  }
+
+  function savePersonaDraftChanges() {
+    if (state.micState !== 'idle') return;
+    closePopover();
+    ui.closeVoicePresetContextMenu();
+    const idx = state.activePersonaIndex;
+    const prevSaved = state.personas && state.personas[idx] ? state.personas[idx] : null;
+    const prevEp = getPersonaEndpointConfig(prevSaved);
+    const prevLinked = prevSaved && typeof prevSaved.linkedVoice === 'string' ? prevSaved.linkedVoice : '';
+    const normalized = normalizePersona(state.personaDraft, getPersonaAiHistoryAccess());
+    state.personas[idx] = normalized;
+    state.personaDraft = normalizePersona(normalized, normalized.aiHistoryAccess);
+    state.aiHistoryAccess = getPersonaAiHistoryAccess();
+
+    const nextEp = getPersonaEndpointConfig(normalized);
+    const endpointChanged =
+      prevEp.cacheKey !== nextEp.cacheKey ||
+      prevEp.lockedModel !== nextEp.lockedModel ||
+      prevEp.lockedReasoning !== nextEp.lockedReasoning ||
+      (nextEp.lockedModel && state.modelId !== nextEp.lockedModel) ||
+      (nextEp.lockedReasoning && state.thinking !== nextEp.lockedReasoning);
+    if (endpointChanged && APP.chat && typeof APP.chat.applyPersonaEndpoint === 'function') {
+      APP.chat.applyPersonaEndpoint(normalized, { persist: false });
+    }
+
+    const nextLinkedKey = normalized.linkedVoice ? resolveVoicePresetKey(normalized.linkedVoice) : '';
+    const prevLinkedKey = prevLinked ? resolveVoicePresetKey(prevLinked) : '';
+    if (nextLinkedKey && state.voicePresets && state.voicePresets[nextLinkedKey]) {
+      const linkChanged = prevLinkedKey !== nextLinkedKey || state.activeVoicePreset !== nextLinkedKey;
+      if (linkChanged) {
+        ui.selectVoicePresetByKey(nextLinkedKey, { source: 'manual' });
+      }
+    }
+
+    syncPersonaUI();
+    persistSettings(true);
+    showToast(`Saved: ${getPersonaDisplayName(idx)}`);
+  }
+
+  function attachPersonaPresetLongPress(btnEl) {
+    if (!btnEl || btnEl._personaPresetLongPressBound) return;
+    btnEl._personaPresetLongPressBound = true;
+
+    let holdTimer = null;
+    let activePointerId = null;
+    let startX = 0;
+    let startY = 0;
+    let longPressFired = false;
+
+    const clearHoldTimer = () => {
+      if (holdTimer) {
+        clearTimeout(holdTimer);
+        holdTimer = null;
+      }
+    };
+
+    const endPointerTracking = () => {
+      clearHoldTimer();
+      activePointerId = null;
+      if (ui.ctxHoldState.pointerDown) {
+        ui.ctxHoldState.pointerDown = false;
+        ui.ctxHoldState.ignoreBackdropUntil = Date.now() + 260;
+      }
+      if (longPressFired) {
+        ui.suppressClickUntil.personaPreset = Date.now() + 450;
+      }
+    };
+
+    btnEl.addEventListener('pointerdown', (e) => {
+      if (state.micState !== 'idle') return;
+      if (e.pointerType === 'mouse' && e.button !== 0) return;
+
+      clearHoldTimer();
+      activePointerId = e.pointerId;
+      startX = e.clientX;
+      startY = e.clientY;
+      longPressFired = false;
+      ui.ctxHoldState.pointerDown = false;
+      ui.suppressClickUntil.personaPreset = 0;
+
+      holdTimer = setTimeout(() => {
+        holdTimer = null;
+        if (activePointerId === null || state.micState !== 'idle') return;
+        longPressFired = true;
+        ui.ctxHoldState.pointerDown = true;
+        ui.suppressClickUntil.personaPreset = Date.now() + 1200;
+        clearWindowSelection();
+        try {
+          if (navigator.vibrate) navigator.vibrate(10);
+        } catch (_) {}
+        ui.openVoicePresetContextMenu(btnEl, 'persona');
+      }, ui.VOICE_PRESET_HOLD_MS);
+    }, { passive: true });
+
+    btnEl.addEventListener('pointermove', (e) => {
+      if (activePointerId === null || e.pointerId !== activePointerId || !holdTimer) return;
+      if (Math.hypot(e.clientX - startX, e.clientY - startY) > ui.VOICE_PRESET_MOVE_CANCEL_PX) {
+        clearHoldTimer();
+        activePointerId = null;
+      }
+    }, { passive: true });
+
+    btnEl.addEventListener('pointerup', (e) => {
+      if (activePointerId !== null && e.pointerId !== activePointerId) return;
+      endPointerTracking();
+    }, { passive: true });
+
+    btnEl.addEventListener('pointercancel', (e) => {
+      if (activePointerId !== null && e.pointerId !== activePointerId) return;
+      endPointerTracking();
+    }, { passive: true });
+
+    btnEl.addEventListener('pointerleave', (e) => {
+      if (e.pointerType === 'mouse' && holdTimer) {
+        clearHoldTimer();
+        activePointerId = null;
+      }
+    }, { passive: true });
+
+    if (personaPanelScrollEl) {
+      personaPanelScrollEl.addEventListener('scroll', () => {
+        if (holdTimer) {
+          clearHoldTimer();
+          activePointerId = null;
+        }
+      }, { passive: true });
+    }
+
+    btnEl.addEventListener('contextmenu', (e) => {
+      e.preventDefault();
+    });
+
+    btnEl.addEventListener('click', (e) => {
+      if (longPressFired || Date.now() < ui.suppressClickUntil.personaPreset) {
+        longPressFired = false;
+        ui.suppressClickUntil.personaPreset = 0;
+        e.preventDefault();
+        e.stopPropagation();
+        e.stopImmediatePropagation();
+      }
+    }, true);
+  }
+
+  function ensurePersonaPanelBindings() {
+    if (personaPanelBound || !personaPanel) return;
+    personaPanelBound = true;
+
+    attachPersonaPresetLongPress(personaSelectBtn);
+
+    personaMoreBtn = document.getElementById('personaMoreBtn');
+    if (personaMoreBtn) {
+      personaMoreBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        if (state.micState !== 'idle') return;
+        if (ui.isVoicePresetContextMenuOpen() && ui.getVoicePresetCtxAnchorEl() === personaMoreBtn) {
+          ui.closeVoicePresetContextMenu();
+          return;
+        }
+        ui.openVoicePresetContextMenu(personaMoreBtn, 'persona');
+      });
+    }
+
+    [
+      ['personaSettingsAccordionBtn', 'personaSettingsCollapse'],
+      ['personaKnowledgeAccordionBtn', 'personaKnowledgeCollapse'],
+      ['personaLoreNodesAccordionBtn', 'personaLoreNodesCollapse'],
+      ['personaSpeechSamplesAccordionBtn', 'personaSpeechSamplesCollapse'],
+      ['personaVisualsAccordionBtn', 'personaVisualsCollapse'],
+      ['personaModelApiAccordionBtn', 'personaModelApiCollapse']
+    ].forEach(([btnId, colId]) => {
+      const btnEl = document.getElementById(btnId);
+      const colEl = document.getElementById(colId);
+      if (btnEl && colEl) {
+        btnEl.addEventListener('click', () => {
+          if (state.micState !== 'idle') return;
+          toggleAccordion(btnEl, colEl);
+        });
+      }
+    });
+
+    if (personaInstructionsFieldWrap) {
+      personaInstructionsFieldWrap.addEventListener('click', (e) => {
+        if (e.target === personaInstructionsPreviewInput) return;
+        e.preventDefault();
+        e.stopPropagation();
+        openPersonaInstructionsEditor();
+      });
+    }
+
+    if (personaInstructionsPreviewInput) {
+      let piDownX = 0;
+      let piDownY = 0;
+      let piScrollTop = 0;
+      let piMoved = false;
+
+      personaInstructionsPreviewInput.addEventListener('pointerdown', (e) => {
+        piDownX = e.clientX;
+        piDownY = e.clientY;
+        piScrollTop = personaInstructionsPreviewInput.scrollTop;
+        piMoved = false;
+      }, { passive: true });
+
+      personaInstructionsPreviewInput.addEventListener('pointermove', (e) => {
+        if (
+          Math.hypot(e.clientX - piDownX, e.clientY - piDownY) > 8 ||
+          Math.abs(personaInstructionsPreviewInput.scrollTop - piScrollTop) > 2
+        ) {
+          piMoved = true;
+        }
+      }, { passive: true });
+
+      personaInstructionsPreviewInput.addEventListener('focus', () => {
+        try { personaInstructionsPreviewInput.blur(); } catch (_) {}
+      });
+
+      personaInstructionsPreviewInput.addEventListener('click', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        if (piMoved) {
+          piMoved = false;
+          return;
+        }
+        openPersonaInstructionsEditor();
+      });
+    }
+
+    if (personaPanelCloseBtn) {
+      personaPanelCloseBtn.addEventListener('click', () => {
+        if (state.micState !== 'idle') return;
+        setBottomPanel(null);
+      });
+    }
+
+    if (personaFabCancelBtn) {
+      personaFabCancelBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        cancelPersonaDraftChanges();
+      });
+    }
+
+    if (personaFabDoneBtn) {
+      personaFabDoneBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        savePersonaDraftChanges();
+      });
+    }
+
+    const bindVisualInput = (inputEl, kind) => {
+      if (!inputEl) return;
+      inputEl.addEventListener('change', () => {
+        const file = inputEl.files && inputEl.files[0];
+        inputEl.value = '';
+        if (file) {
+          handlePersonaVisualFilePicked(file, kind);
+        }
+      });
+    };
+    bindVisualInput(personaAvatarFileInput, 'avatar');
+    bindVisualInput(personaBgFileInput, 'pillBg');
+
+
+
+    const openPersonaRingColorPicker = async () => {
+      if (state.micState !== 'idle') return;
+      if (!APP.modal || typeof APP.modal.openSpectrumColorPicker !== 'function') return;
+      const defHex = HANDS_FREE_DEFAULT_RING_COLOR || '#B8ECFF';
+      const curHex = normalizeHexColor(state.personaDraft && state.personaDraft.hfRingColor) || defHex;
+      const picked = await APP.modal.openSpectrumColorPicker({
+        title: 'Hands-Free Ring',
+        value: curHex,
+        defaultValue: defHex
+      });
+      if (picked === null) return;
+      const norm = normalizeHexColor(picked);
+      state.personaDraft.hfRingColor = (!norm || norm === defHex) ? '' : norm;
+      syncPersonaUI();
+      persistSettings();
+    };
+
+    const ringColorRow = document.getElementById('personaRingColorRow');
+    const ringColorBtn = personaRingColorBtn || document.getElementById('personaRingColorBtn');
+    if (ringColorRow) {
+      ringColorRow.addEventListener('click', (e) => {
+        if (e.target && e.target.closest && e.target.closest('#personaRingColorBtn')) return;
+        e.preventDefault();
+        e.stopPropagation();
+        openPersonaRingColorPicker();
+      });
+    }
+    if (ringColorBtn) {
+      ringColorBtn.addEventListener('click', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        openPersonaRingColorPicker();
+      });
+    }
+
+    // Card / Document Import file input (triggered from context menu & OLED Persona Picker)
+    const cardFileInput = document.getElementById('personaCardFileInput');
+    if (cardFileInput) {
+      cardFileInput.addEventListener('change', () => {
+        const f = cardFileInput.files && cardFileInput.files[0];
+        const targetIdx = pendingPersonaImportIdx;
+        pendingPersonaImportIdx = null;
+        cardFileInput.value = '';
+        if (f) handlePersonaCardFilePicked(f, targetIdx);
+      });
+    }
+
+    // Card Bridge: Canonical Character Name ({{char}}) decoupled from UI label persona.name
+    const charNameInput = document.getElementById('personaCharNameInput');
+    if (charNameInput) {
+      charNameInput.addEventListener('input', () => {
+        const cleanVal = charNameInput.value.slice(0, 64);
+        const curMeta = (state.personaDraft && state.personaDraft.cardMeta && typeof state.personaDraft.cardMeta === 'object')
+          ? Object.assign({}, state.personaDraft.cardMeta)
+          : {};
+        curMeta.charName = cleanVal;
+        state.personaDraft.cardMeta = normalizeCardMeta(curMeta);
+        syncPersonaDirtyBar();
+        persistSettings();
+      });
+      charNameInput.addEventListener('blur', () => {
+        const cleanVal = charNameInput.value.trim().slice(0, 64);
+        if (charNameInput.value !== cleanVal) charNameInput.value = cleanVal;
+        const curMeta = (state.personaDraft && state.personaDraft.cardMeta && typeof state.personaDraft.cardMeta === 'object')
+          ? Object.assign({}, state.personaDraft.cardMeta)
+          : {};
+        curMeta.charName = cleanVal;
+        state.personaDraft.cardMeta = normalizeCardMeta(curMeta);
+        syncPersonaDirtyBar();
+        persistSettings();
+      });
+    }
+
+    // Card Bridge: Dynamic Lore toggle, Lore Source modal row, Turn to Dynamic Lore & Clear buttons
+    const loreEnabledToggle = document.getElementById('personaLoreEnabledToggle');
+    if (loreEnabledToggle) {
+      loreEnabledToggle.addEventListener('click', () => {
+        if (state.micState !== 'idle') return;
+        state.personaDraft.loreEnabled = state.personaDraft.loreEnabled === false;
+        syncPersonaUI();
+        persistSettings();
+      });
+    }
+
+    const loreSourceRow = document.getElementById('personaLoreSourceRow');
+    const loreSourceBtn = document.getElementById('personaLoreSourceBtn');
+    if (loreSourceRow) {
+      loreSourceRow.addEventListener('click', (e) => {
+        if (e.target && e.target.closest && e.target.closest('#personaLoreSourceBtn')) return;
+        e.preventDefault();
+        e.stopPropagation();
+        openPersonaLoreSourceEditor();
+      });
+    }
+    if (loreSourceBtn) {
+      loreSourceBtn.addEventListener('click', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        openPersonaLoreSourceEditor();
+      });
+    }
+
+    const loreBuildBtn = document.getElementById('personaLoreBuildBtn');
+    if (loreBuildBtn) loreBuildBtn.addEventListener('click', handleBuildDynamicLoreFromSource);
+
+    const clearTreeBtn = document.getElementById('personaLoreClearBtn');
+    if (clearTreeBtn) clearTreeBtn.addEventListener('click', handleClearLoreTree);
+
+    // Modal preview fields (Scenario, First Message, Dialogue Examples, Post-History, User Bio)
+    bindPreviewModalField(
+      document.getElementById('personaScenarioWrap'),
+      document.getElementById('personaScenarioPreview'),
+      () => openPersonaFieldEditor('scenario', 'Scenario', 'Setting or scene context...')
+    );
+    bindPreviewModalField(
+      document.getElementById('personaFirstMesWrap'),
+      document.getElementById('personaFirstMesPreview'),
+      () => openPersonaFieldEditor('firstMes', 'First Message / Greeting', 'Opening message on new chat...')
+    );
+    bindPreviewModalField(
+      document.getElementById('personaMesExampleWrap'),
+      document.getElementById('personaMesExamplePreview'),
+      () => openPersonaFieldEditor('mesExample', 'Dialogue Examples', 'Few-shot speech examples...')
+    );
+    bindPreviewModalField(
+      document.getElementById('personaPostHistoryWrap'),
+      document.getElementById('personaPostHistoryPreview'),
+      () => openPersonaFieldEditor('postHistoryInstructions', 'Post-History Instructions', 'Ephemeral tail reminder before Tag Pack...')
+    );
+    bindPreviewModalField(
+      document.getElementById('personaUserBioWrap'),
+      document.getElementById('personaUserBioPreview'),
+      () => openPersonaFieldEditor('__userBio__', 'User Bio ({{user}})', 'Short user bio (optional)...', { maxLength: 2000, trim: true })
+    );
+
+    const userNameInput = document.getElementById('personaUserNameInput');
+    if (userNameInput) {
+      userNameInput.addEventListener('input', () => {
+        const cleanName = userNameInput.value.slice(0, 48);
+        state.userProfile = normalizeUserProfile({
+          name: cleanName,
+          bio: (state.userProfile && state.userProfile.bio) || ''
+        });
+        persistSettings();
+      });
+      userNameInput.addEventListener('blur', () => {
+        const norm = normalizeUserProfile(state.userProfile);
+        state.userProfile = norm;
+        if (userNameInput.value !== norm.name) userNameInput.value = norm.name;
+        persistSettings(true);
+      });
+    }
+
+    // Model, API Key and Self-Host bindings
+    let customApiKeyFetchTimer = null;
+    const customModelToggle = document.getElementById('personaCustomModelToggle');
+    const customApiToggle = document.getElementById('personaCustomApiToggle');
+    const customApiUrlInput = document.getElementById('personaCustomApiUrlInput');
+    const customApiKeyInput = document.getElementById('personaCustomApiKeyInput');
+    const customApiRefreshBtn = document.getElementById('personaCustomApiRefreshBtn');
+    const selfHostToggle = document.getElementById('personaSelfHostToggle');
+    const selfHostUrlInput = document.getElementById('personaSelfHostUrlInput');
+    const selfHostKeyInput = document.getElementById('personaSelfHostKeyInput');
+    const selfHostRefreshBtn = document.getElementById('personaSelfHostRefreshBtn');
+    const selfHostManualModelInput = document.getElementById('personaSelfHostManualModelInput');
+
+    if (customModelToggle) {
+      customModelToggle.addEventListener('click', () => {
+        if (state.micState !== 'idle') return;
+        state.personaDraft.customModelEnabled = !Boolean(state.personaDraft.customModelEnabled);
+        syncPersonaUI();
+        persistSettings();
+      });
+    }
+
+    if (customApiToggle) {
+      customApiToggle.addEventListener('click', () => {
+        if (state.micState !== 'idle' || !state.personaDraft.customModelEnabled) return;
+        const nextOn = !Boolean(state.personaDraft.customApiEnabled);
+        state.personaDraft.customApiEnabled = nextOn;
+        if (nextOn) {
+          state.personaDraft.selfHostEnabled = false;
+        }
+        syncPersonaUI();
+        persistSettings();
+        if (nextOn && APP.chat && typeof APP.chat.fetchModelsForEndpoint === 'function') {
+          const ep = getDraftEndpointConfigForBlock('custom_api');
+          if (ep.isOpenRouter || ep.apiKey) {
+            APP.chat.fetchModelsForEndpoint(ep, { showFeedback: false, force: false });
+          }
+        }
+      });
+    }
+
+    if (selfHostToggle) {
+      selfHostToggle.addEventListener('click', () => {
+        if (state.micState !== 'idle' || !state.personaDraft.customModelEnabled) return;
+        const nextOn = !Boolean(state.personaDraft.selfHostEnabled);
+        state.personaDraft.selfHostEnabled = nextOn;
+        if (nextOn) {
+          state.personaDraft.customApiEnabled = false;
+        }
+        syncPersonaUI();
+        persistSettings();
+        if (nextOn && APP.chat && typeof APP.chat.fetchModelsForEndpoint === 'function') {
+          const ep = getDraftEndpointConfigForBlock('self_host');
+          if (ep.baseUrl) {
+            APP.chat.fetchModelsForEndpoint(ep, { showFeedback: false, force: false });
+          }
+        }
+      });
+    }
+
+    if (customApiUrlInput) {
+      customApiUrlInput.addEventListener('input', () => {
+        state.personaDraft.customApiUrl = normalizeEndpointUrl(customApiUrlInput.value);
+        state.personaDraft.customApiProvider = 'auto';
+        syncPersonaUI();
+        persistSettings();
+      });
+      customApiUrlInput.addEventListener('change', () => {
+        const clean = normalizeEndpointUrl(customApiUrlInput.value);
+        state.personaDraft.customApiUrl = clean;
+        state.personaDraft.customApiProvider = 'auto';
+        if (customApiUrlInput.value !== clean) customApiUrlInput.value = clean;
+        syncPersonaUI();
+        persistSettings();
+        const ep = getDraftEndpointConfigForBlock('custom_api');
+        if (APP.chat && typeof APP.chat.fetchModelsForEndpoint === 'function' && (ep.isOpenRouter || ep.apiKey)) {
+          APP.chat.fetchModelsForEndpoint(ep, { showFeedback: false, force: false });
+        }
+      });
+      customApiUrlInput.addEventListener('blur', () => {
+        const clean = normalizeEndpointUrl(customApiUrlInput.value);
+        state.personaDraft.customApiUrl = clean;
+        if (customApiUrlInput.value !== clean) customApiUrlInput.value = clean;
+        syncPersonaUI();
+        persistSettings();
+      });
+    }
+
+    if (customApiKeyInput) {
+      customApiKeyInput.addEventListener('input', () => {
+        state.personaDraft.customApiKey = customApiKeyInput.value.trim().slice(0, 256);
+        syncPersonaUI();
+        persistSettings();
+        clearTimeout(customApiKeyFetchTimer);
+        if (state.personaDraft.customApiKey.length >= 12) {
+          customApiKeyFetchTimer = setTimeout(() => {
+            customApiKeyFetchTimer = null;
+            if (APP.chat && typeof APP.chat.fetchModelsForEndpoint === 'function') {
+              APP.chat.fetchModelsForEndpoint(getDraftEndpointConfigForBlock('custom_api'), { showFeedback: false, force: false });
+            }
+          }, 700);
+        }
+      });
+      customApiKeyInput.addEventListener('blur', () => {
+        clearTimeout(customApiKeyFetchTimer);
+        customApiKeyFetchTimer = null;
+        const ep = getDraftEndpointConfigForBlock('custom_api');
+        if (APP.chat && typeof APP.chat.fetchModelsForEndpoint === 'function' && (ep.isOpenRouter || ep.apiKey)) {
+          APP.chat.fetchModelsForEndpoint(ep, { showFeedback: false, force: false });
+        }
+      });
+    }
+
+    if (customApiRefreshBtn) {
+      customApiRefreshBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        if (state.micState !== 'idle' || customApiRefreshBtn.disabled) return;
+        if (APP.chat && typeof APP.chat.fetchModelsForEndpoint === 'function') {
+          APP.chat.fetchModelsForEndpoint(getDraftEndpointConfigForBlock('custom_api'), { showFeedback: true, force: true });
+        }
+      });
+    }
+
+    if (selfHostUrlInput) {
+      selfHostUrlInput.addEventListener('input', () => {
+        state.personaDraft.selfHostUrl = normalizeSelfHostUrl(selfHostUrlInput.value);
+        syncPersonaDirtyBar();
+        persistSettings();
+      });
+      selfHostUrlInput.addEventListener('blur', () => {
+        const clean = normalizeSelfHostUrl(selfHostUrlInput.value);
+        state.personaDraft.selfHostUrl = clean;
+        if (selfHostUrlInput.value !== clean) selfHostUrlInput.value = clean;
+        syncPersonaUI();
+        persistSettings();
+        if (/^https?:\/\//i.test(clean) && APP.chat && typeof APP.chat.fetchModelsForEndpoint === 'function') {
+          APP.chat.fetchModelsForEndpoint(getDraftEndpointConfigForBlock('self_host'), { showFeedback: false, force: false });
+        }
+      });
+    }
+
+    if (selfHostKeyInput) {
+      selfHostKeyInput.addEventListener('input', () => {
+        state.personaDraft.selfHostApiKey = selfHostKeyInput.value.trim().slice(0, 256);
+        syncPersonaDirtyBar();
+        persistSettings();
+      });
+      selfHostKeyInput.addEventListener('blur', () => {
+        const ep = getDraftEndpointConfigForBlock('self_host');
+        if (/^https?:\/\//i.test(ep.baseUrl) && APP.chat && typeof APP.chat.fetchModelsForEndpoint === 'function') {
+          APP.chat.fetchModelsForEndpoint(ep, { showFeedback: false, force: false });
+        }
+      });
+    }
+
+    if (selfHostRefreshBtn) {
+      selfHostRefreshBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        if (state.micState !== 'idle' || selfHostRefreshBtn.disabled) return;
+        if (APP.chat && typeof APP.chat.fetchModelsForEndpoint === 'function') {
+          APP.chat.fetchModelsForEndpoint(getDraftEndpointConfigForBlock('self_host'), { showFeedback: true, force: true });
+        }
+      });
+    }
+
+    if (selfHostManualModelInput) {
+      selfHostManualModelInput.addEventListener('input', () => {
+        state.personaDraft.selfHostManualModel = selfHostManualModelInput.value.trim().slice(0, 160);
+        syncPersonaModelApiUI();
+        syncPersonaDirtyBar();
+        persistSettings();
+      });
+    }
+  }
+
+  const MAX_PERSONA_VISUAL_BYTES = 12 * 1024 * 1024;
+  const MAX_PERSONA_GIF_BYTES = 4 * 1024 * 1024;
+
+  function readFileAsDataUrl(file) {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(String(reader.result || ''));
+      reader.onerror = () => reject(new Error('Failed to read image'));
+      reader.readAsDataURL(file);
+    });
+  }
+
+  function optimizePersonaVisualImage(file, kind) {
+    const mime = (file.type || '').toLowerCase();
+    if (mime === 'image/gif' && file.size <= MAX_PERSONA_GIF_BYTES) {
+      return readFileAsDataUrl(file);
+    }
+
+    return new Promise((resolve, reject) => {
+      const objUrl = URL.createObjectURL(file);
+      const img = new Image();
+      img.onload = () => {
+        try {
+          const nw = img.naturalWidth || img.width || 1;
+          const nh = img.naturalHeight || img.height || 1;
+          const maxW = kind === 'avatar' ? 320 : 1080;
+          const maxH = kind === 'avatar' ? 320 : 480;
+          const scale = Math.min(1, maxW / nw, maxH / nh);
+          const tw = Math.max(1, Math.round(nw * scale));
+          const th = Math.max(1, Math.round(nh * scale));
+
+          const canvas = document.createElement('canvas');
+          canvas.width = tw;
+          canvas.height = th;
+          const ctx = canvas.getContext('2d');
+          ctx.drawImage(img, 0, 0, tw, th);
+
+          const hasAlphaCandidate = mime === 'image/png' || mime === 'image/webp' || mime === 'image/avif';
+          let dataUrl = '';
+          try {
+            const webpUrl = canvas.toDataURL('image/webp', 0.86);
+            if (webpUrl && webpUrl.startsWith('data:image/webp;base64,')) {
+              dataUrl = webpUrl;
+            }
+          } catch (_) {}
+
+          if (!dataUrl) {
+            if (hasAlphaCandidate) {
+              dataUrl = canvas.toDataURL('image/png');
+              if (kind === 'pillBg' && dataUrl.length > 620000) {
+                dataUrl = canvas.toDataURL('image/jpeg', 0.86);
+              }
+            } else {
+              dataUrl = canvas.toDataURL('image/jpeg', 0.88);
+            }
+          }
+
+          canvas.width = 0;
+          canvas.height = 0;
+          URL.revokeObjectURL(objUrl);
+          resolve(dataUrl);
+        } catch (err) {
+          URL.revokeObjectURL(objUrl);
+          reject(err);
+        }
+      };
+      img.onerror = () => {
+        URL.revokeObjectURL(objUrl);
+        readFileAsDataUrl(file).then(resolve, reject);
+      };
+      img.src = objUrl;
+    });
+  }
+
+
+  const MAX_PILL_BG_LIGHT_CACHE = 16;
+  const pillBgLightCache = new Map();
+  let pillBgLightnessReqId = 0;
+
+  function trimPillBgCachesForBackground() {
+    if (pillBgLightCache.size > 4) {
+      pillBgLightCache.clear();
+    }
+  }
+
+  function rgbToOkLabL(r, g, b) {
+    const toLin = (c) => {
+      const v = c / 255;
+      return v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4);
+    };
+    const rl = toLin(r);
+    const gl = toLin(g);
+    const bl = toLin(b);
+    const l = Math.cbrt(0.4122214708 * rl + 0.5363325363 * gl + 0.0514459929 * bl);
+    const m = Math.cbrt(0.2119034982 * rl + 0.6806995451 * gl + 0.1073969566 * bl);
+    const s = Math.cbrt(0.0883024619 * rl + 0.2817188376 * gl + 0.6299787005 * bl);
+    return 0.2104542553 * l + 0.7936177850 * m - 0.0040720468 * s;
+  }
+
+  function detectPillBgIsLight(dataUrl) {
+    if (!dataUrl) return Promise.resolve(false);
+    if (pillBgLightCache.has(dataUrl)) {
+      return Promise.resolve(Boolean(pillBgLightCache.get(dataUrl)));
+    }
+    return new Promise((resolve) => {
+      const img = new Image();
+      img.onload = () => {
+        try {
+          const nw = img.naturalWidth || img.width || 1;
+          const nh = img.naturalHeight || img.height || 1;
+          const pillW = (tier2Row && tier2Row.clientWidth > 120) ? tier2Row.clientWidth : 358;
+          const pillAspect = pillW / 94;
+          const imgAspect = nw / nh;
+
+          let sx = 0;
+          let sy = 0;
+          let sw = nw;
+          let sh = nh;
+          if (imgAspect > pillAspect) {
+            sw = nh * pillAspect;
+            sx = (nw - sw) / 2;
+          } else {
+            sh = nw / pillAspect;
+            sy = (nh - sh) / 2;
+          }
+
+          const cw = 64;
+          const ch = 16;
+          const canvas = document.createElement('canvas');
+          canvas.width = cw;
+          canvas.height = ch;
+          const ctx = canvas.getContext('2d', { willReadFrequently: true });
+          ctx.fillStyle = '#141414';
+          ctx.fillRect(0, 0, cw, ch);
+          ctx.drawImage(img, sx, sy, sw, sh, 0, 0, cw, ch);
+
+          const data = ctx.getImageData(0, 0, cw, ch).data;
+          canvas.width = 0;
+          canvas.height = 0;
+          const xStart = 12;
+          const xEnd = cw - 2;
+          const yStart = 2;
+          const yEnd = ch - 2;
+          let sumL = 0;
+          let count = 0;
+          for (let y = yStart; y < yEnd; y++) {
+            for (let x = xStart; x < xEnd; x++) {
+              const idx = (y * cw + x) * 4;
+              sumL += rgbToOkLabL(data[idx], data[idx + 1], data[idx + 2]);
+              count += 1;
+            }
+          }
+          const isLight = (count > 0 ? (sumL / count) : 0) > 0.54;
+          while (pillBgLightCache.size >= MAX_PILL_BG_LIGHT_CACHE) {
+            const firstKey = pillBgLightCache.keys().next().value;
+            if (firstKey === undefined) break;
+            pillBgLightCache.delete(firstKey);
+          }
+          pillBgLightCache.set(dataUrl, isLight);
+          resolve(isLight);
+        } catch (_) {
+          resolve(false);
+        }
+      };
+      img.onerror = () => resolve(false);
+      img.src = dataUrl;
+    });
+  }
+
+  function applyTier2BgContrast(dataUrl) {
+    if (!tier2Row) return;
+    pillBgLightnessReqId += 1;
+    const reqId = pillBgLightnessReqId;
+    if (!dataUrl) {
+      tier2Row.classList.remove('is-light-bg');
+      return;
+    }
+    if (pillBgLightCache.has(dataUrl)) {
+      tier2Row.classList.toggle('is-light-bg', Boolean(pillBgLightCache.get(dataUrl)));
+      return;
+    }
+    detectPillBgIsLight(dataUrl).then((isLight) => {
+      if (reqId !== pillBgLightnessReqId || !tier2Row) return;
+      tier2Row.classList.toggle('is-light-bg', Boolean(isLight));
+    });
+  }
+
+  async function handlePersonaVisualFilePicked(file, kind) {
+    if (!file || state.micState !== 'idle') return;
+    const isAvatar = kind === 'avatar';
+    const mime = (file.type || '').toLowerCase();
+    const okImg = mime.startsWith('image/') || /\.(?:png|jpe?g|webp|gif|avif)$/i.test(file.name || '');
+    if (!okImg) {
+      showToast('Select an image file');
+      return;
+    }
+    if (file.size > MAX_PERSONA_VISUAL_BYTES) {
+      showToast('Image exceeds 12 MB limit');
+      return;
+    }
+
+    try {
+      const dataUrl = await optimizePersonaVisualImage(file, kind);
+      const normalized = normalizePersonaVisual({
+        name: (file.name || (isAvatar ? 'Avatar' : 'Background')).trim().slice(0, 80),
+        dataUrl
+      });
+      if (!normalized) {
+        showToast('Unsupported image format');
+        return;
+      }
+      state.personaDraft[isAvatar ? 'avatar' : 'pillBg'] = normalized;
+      syncPersonaUI();
+      persistSettings();
+      showToast(isAvatar ? 'Avatar loaded' : 'Background image loaded');
+    } catch (_) {
+      showToast('Failed to load image');
+    }
+  }
+
+  function syncPersonaModelApiUI() {
+    const d = state.personaDraft || getActivePersona() || {};
+    const isMicLocked = state.micState !== 'idle';
+    if (personaMoreBtn) {
+      personaMoreBtn.disabled = isMicLocked;
+      if (isMicLocked) personaMoreBtn.setAttribute('aria-disabled', 'true');
+      else personaMoreBtn.removeAttribute('aria-disabled');
+    }
+    const animBgBtn = document.getElementById('personaAnimatedBgToggle');
+    if (animBgBtn) {
+      animBgBtn.disabled = isMicLocked;
+      if (isMicLocked) animBgBtn.setAttribute('aria-disabled', 'true');
+      else animBgBtn.removeAttribute('aria-disabled');
+    }
+    const masterOn = Boolean(d.customModelEnabled);
+    const apiOn = masterOn && Boolean(d.customApiEnabled);
+    const shOn = masterOn && Boolean(d.selfHostEnabled) && !apiOn;
+
+    const setSw = (btnId, valId, isOn, disabled) => {
+      const btn = document.getElementById(btnId);
+      const valEl = document.getElementById(valId);
+      if (btn) {
+        btn.setAttribute('aria-checked', String(Boolean(isOn)));
+        btn.disabled = Boolean(disabled);
+        const pill = btn.querySelector('.audio-toggle-btn');
+        if (pill) pill.classList.toggle('is-on', Boolean(isOn));
+      }
+      if (valEl) valEl.textContent = isOn ? 'On' : 'Off';
+    };
+
+    const setSubRow = (rowId, ctrlIds, enabled) => {
+      const row = document.getElementById(rowId);
+      const active = Boolean(enabled && !isMicLocked);
+      if (row) row.classList.toggle('is-disabled', !active);
+      ctrlIds.forEach((cid) => {
+        const el = document.getElementById(cid);
+        if (!el) return;
+        el.disabled = !active;
+        if (!active) el.setAttribute('aria-disabled', 'true');
+        else el.removeAttribute('aria-disabled');
+      });
+    };
+
+    // Global App Key Lock Model & Lock Reasoning (under Link Voice)
+    const globalEp = getDraftEndpointConfigForBlock('global');
+    const globalModelId = typeof d.linkedModel === 'string' ? d.linkedModel.trim() : '';
+    const globalModelLbl = personaLockModelLabel || document.getElementById('personaLockModelLabel');
+    if (globalModelLbl) {
+      globalModelLbl.textContent = globalModelId ? getModelDisplayLabel(globalModelId, globalEp) : 'None';
+    }
+    const globalReasonInfo = globalModelId
+      ? getReasoningOptionsForLockedModel(globalModelId, globalEp)
+      : { available: false, levels: [] };
+    const globalReasonLbl = personaLockReasoningLabel || document.getElementById('personaLockReasoningLabel');
+    if (globalReasonLbl) {
+      globalReasonLbl.textContent = (globalModelId && globalReasonInfo.available)
+        ? getLockReasoningLabel(d.linkedReasoning)
+        : 'None';
+    }
+    setSubRow('personaLockModelRow', ['personaLockModelBtn'], true);
+    setSubRow('personaLockReasoningRow', ['personaLockReasoningBtn'], Boolean(globalModelId) && globalReasonInfo.available);
+
+    setSw('personaCustomModelToggle', 'personaCustomModelVal', masterOn, isMicLocked);
+    const wrapEl = document.getElementById('personaModelApiWrap');
+    if (wrapEl) wrapEl.classList.toggle('is-disabled', !masterOn || isMicLocked);
+
+    // Block 1: Custom API Key
+    setSw('personaCustomApiToggle', 'personaCustomApiVal', Boolean(d.customApiEnabled), !masterOn || isMicLocked);
+    const apiEp = getDraftEndpointConfigForBlock('custom_api');
+    const apiCache = APP.chat && typeof APP.chat.getEndpointCacheEntry === 'function'
+      ? APP.chat.getEndpointCacheEntry(apiEp)
+      : null;
+
+    const apiUrlInput = document.getElementById('personaCustomApiUrlInput');
+    if (apiUrlInput) {
+      const detectedProv = detectCustomApiProvider(d.customApiKey, 'auto', d.customApiUrl);
+      apiUrlInput.placeholder = `Auto (${getProviderDisplayLabel(detectedProv, d.customApiUrl)})`;
+      if (apiUrlInput !== document.activeElement) {
+        const nextUrl = typeof d.customApiUrl === 'string' ? d.customApiUrl : '';
+        if (apiUrlInput.value !== nextUrl) apiUrlInput.value = nextUrl;
+      }
+    }
+
+    const apiKeyInput = document.getElementById('personaCustomApiKeyInput');
+    if (apiKeyInput && apiKeyInput !== document.activeElement) {
+      const nextVal = typeof d.customApiKey === 'string' ? d.customApiKey : '';
+      if (apiKeyInput.value !== nextVal) apiKeyInput.value = nextVal;
+    }
+
+    const apiRefreshBtn = document.getElementById('personaCustomApiRefreshBtn');
+    if (apiRefreshBtn) {
+      apiRefreshBtn.classList.toggle('is-loading', Boolean(apiCache && apiCache.loading));
+    }
+
+    const apiModelId = typeof d.customApiModel === 'string' ? d.customApiModel.trim() : '';
+    const apiModelLbl = document.getElementById('personaCustomApiModelLabel');
+    if (apiModelLbl) {
+      apiModelLbl.textContent = apiModelId ? getModelDisplayLabel(apiModelId, apiEp) : 'None';
+    }
+
+    const apiReasonInfo = getReasoningOptionsForLockedModel(apiModelId, apiEp);
+    const apiReasonLbl = document.getElementById('personaCustomApiReasoningLabel');
+    if (apiReasonLbl) {
+      apiReasonLbl.textContent = apiReasonInfo.available ? getLockReasoningLabel(d.customApiReasoning) : 'None';
+    }
+
+    setSubRow('personaCustomApiUrlRow', ['personaCustomApiUrlInput', 'personaCustomApiUrlPresetBtn'], apiOn);
+    setSubRow('personaCustomApiKeyRow', ['personaCustomApiKeyInput', 'personaCustomApiRefreshBtn'], apiOn);
+    setSubRow('personaCustomApiModelRow', ['personaCustomApiModelBtn'], apiOn);
+    setSubRow('personaCustomApiReasoningRow', ['personaCustomApiReasoningBtn'], apiOn && apiReasonInfo.available);
+
+    // Block 2: Self-Host
+    setSw('personaSelfHostToggle', 'personaSelfHostVal', Boolean(d.selfHostEnabled), !masterOn || isMicLocked);
+    const shEp = getDraftEndpointConfigForBlock('self_host');
+    const shCache = APP.chat && typeof APP.chat.getEndpointCacheEntry === 'function'
+      ? APP.chat.getEndpointCacheEntry(shEp)
+      : null;
+
+    const shUrlInput = document.getElementById('personaSelfHostUrlInput');
+    if (shUrlInput && shUrlInput !== document.activeElement) {
+      const nextUrl = typeof d.selfHostUrl === 'string' ? d.selfHostUrl : '';
+      if (shUrlInput.value !== nextUrl) shUrlInput.value = nextUrl;
+    }
+
+    const shKeyInput = document.getElementById('personaSelfHostKeyInput');
+    if (shKeyInput && shKeyInput !== document.activeElement) {
+      const nextK = typeof d.selfHostApiKey === 'string' ? d.selfHostApiKey : '';
+      if (shKeyInput.value !== nextK) shKeyInput.value = nextK;
+    }
+
+    const shRefreshBtn = document.getElementById('personaSelfHostRefreshBtn');
+    if (shRefreshBtn) {
+      shRefreshBtn.classList.toggle('is-loading', Boolean(shCache && shCache.loading));
+    }
+
+    const shModelId = typeof d.selfHostModel === 'string' ? d.selfHostModel.trim() : '';
+    const shManualId = typeof d.selfHostManualModel === 'string' ? d.selfHostManualModel.trim() : '';
+    const shModelLbl = document.getElementById('personaSelfHostModelLabel');
+    if (shModelLbl) {
+      shModelLbl.textContent = shModelId ? getModelDisplayLabel(shModelId, shEp) : 'None';
+    }
+
+    const shManualInput = document.getElementById('personaSelfHostManualModelInput');
+    if (shManualInput && shManualInput !== document.activeElement) {
+      if (shManualInput.value !== shManualId) shManualInput.value = shManualId;
+    }
+
+    const shEffectiveModelId = shManualId || shModelId;
+    const shReasonInfo = getReasoningOptionsForLockedModel(shEffectiveModelId, shEp);
+    const shReasonLbl = document.getElementById('personaSelfHostReasoningLabel');
+    if (shReasonLbl) {
+      shReasonLbl.textContent = shReasonInfo.available ? getLockReasoningLabel(d.selfHostReasoning) : 'None';
+    }
+
+    setSubRow('personaSelfHostUrlRow', ['personaSelfHostUrlInput', 'personaSelfHostRefreshBtn'], shOn);
+    setSubRow('personaSelfHostKeyRow', ['personaSelfHostKeyInput'], shOn);
+    setSubRow('personaSelfHostModelRow', ['personaSelfHostModelBtn'], shOn);
+    setSubRow('personaSelfHostManualModelRow', ['personaSelfHostManualModelInput'], shOn);
+    setSubRow('personaSelfHostReasoningRow', ['personaSelfHostReasoningBtn'], shOn && shReasonInfo.available);
+  }
+
+  function syncPersonaUI() {
+    ensurePersonaPanelBindings();
+    const idx = state.activePersonaIndex;
+    const activeSaved = getActivePersona() || normalizePersona(null);
+    if (!state.personaDraft || typeof state.personaDraft !== 'object') {
+      state.personaDraft = normalizePersona(activeSaved, activeSaved.aiHistoryAccess);
+    }
+
+    const displayName = getPersonaDisplayName(idx);
+    if (personaSelectLabel) {
+      personaSelectLabel.textContent = displayName;
+    }
+
+    if (personaDockBtn) {
+      const dockLabel = activeSaved.name && activeSaved.name.trim() ? activeSaved.name.trim() : 'AI Persona';
+      personaDockBtn.setAttribute('aria-label', dockLabel);
+      personaDockBtn.title = dockLabel;
+    }
+
+    if (personaInstructionsPreviewInput) {
+      const nextInstr = typeof state.personaDraft.instructions === 'string' ? state.personaDraft.instructions : '';
+      if (personaInstructionsPreviewInput.value !== nextInstr) {
+        personaInstructionsPreviewInput.value = nextInstr;
+      }
+    }
+
+    const linkedEntry = state.personaDraft.linkedVoice ? findVoicePresetEntry(state.personaDraft.linkedVoice) : null;
+    if (state.personaDraft.linkedVoice && !linkedEntry) {
+      state.personaDraft.linkedVoice = '';
+    } else if (linkedEntry && state.personaDraft.linkedVoice !== linkedEntry.id) {
+      state.personaDraft.linkedVoice = linkedEntry.id;
+    }
+    if (personaLinkVoiceLabel) {
+      personaLinkVoiceLabel.textContent = linkedEntry ? ui.getPresetDisplayName(linkedEntry.key) : 'None';
+    }
+
+    const otherPersonaAccess = getPersonaAiPersonaAccess();
+    if (personaOtherAccessLabel) {
+      personaOtherAccessLabel.textContent = getPersonaAccessLabel(otherPersonaAccess);
+    }
+
+    const personaAccess = getPersonaAiHistoryAccess();
+    state.aiHistoryAccess = personaAccess;
+    if (personaHistoryAccessLabel) {
+      personaHistoryAccessLabel.textContent = getHistoryAccessLabel(personaAccess);
+    }
+
+    const curAvatar = normalizePersonaVisual(state.personaDraft.avatar);
+    const curBg = normalizePersonaVisual(state.personaDraft.pillBg);
+    if (personaAvatarLabel) {
+      personaAvatarLabel.textContent = curAvatar ? curAvatar.name : 'None';
+    }
+    if (personaBgLabel) {
+      personaBgLabel.textContent = curBg ? curBg.name : 'None';
+    }
+
+    const defRingHex = HANDS_FREE_DEFAULT_RING_COLOR || '#B8ECFF';
+    const curRingHex = normalizeHexColor(state.personaDraft && state.personaDraft.hfRingColor) || defRingHex;
+    const ringColorLbl = personaRingColorLabel || document.getElementById('personaRingColorLabel');
+    if (ringColorLbl) {
+      ringColorLbl.textContent = curRingHex;
+    }
+    const rr = parseInt(curRingHex.slice(1, 3), 16);
+    const rg = parseInt(curRingHex.slice(3, 5), 16);
+    const rb = parseInt(curRingHex.slice(5, 7), 16);
+    const ringRgbStr = (Number.isFinite(rr) && Number.isFinite(rg) && Number.isFinite(rb))
+      ? `${rr}, ${rg}, ${rb}`
+      : '184, 236, 255';
+    const ringColorDot = personaRingColorSwatch || document.getElementById('personaRingColorSwatch');
+    if (ringColorDot) {
+      ringColorDot.style.backgroundColor = curRingHex;
+      ringColorDot.style.boxShadow = `0 0 8px rgba(${ringRgbStr}, 0.55), inset 0 0 0 1px rgba(255, 255, 255, 0.28)`;
+    }
+
+
+    if (personaDockBtn && personaDockAvatarImg) {
+      if (curAvatar && curAvatar.dataUrl) {
+        if (personaDockAvatarImg.getAttribute('src') !== curAvatar.dataUrl) {
+          personaDockAvatarImg.src = curAvatar.dataUrl;
+        }
+        personaDockAvatarImg.hidden = false;
+        personaDockBtn.classList.add('has-avatar');
+      } else {
+        personaDockBtn.classList.remove('has-avatar');
+        personaDockAvatarImg.hidden = true;
+        personaDockAvatarImg.removeAttribute('src');
+      }
+    }
+
+    if (tier2Row) {
+      const hadCustomBg = tier2Row.classList.contains('has-custom-bg');
+      if (curBg && curBg.dataUrl) {
+        const safeBgUrl = `url("${curBg.dataUrl.replace(/"/g, '\\"')}")`;
+        if (tier2Row.style.getPropertyValue('--t2-bg-img') !== safeBgUrl) {
+          tier2Row.style.setProperty('--t2-bg-img', safeBgUrl);
+        }
+        tier2Row.classList.add('has-custom-bg');
+        applyTier2BgContrast(curBg.dataUrl);
+      } else {
+        tier2Row.classList.remove('has-custom-bg', 'is-light-bg');
+        tier2Row.style.removeProperty('--t2-bg-img');
+        applyTier2BgContrast('');
+        if (hadCustomBg || !ui.getT2PillG2LastW()) {
+          syncT2PillG2Contour(true);
+        } else {
+          syncT2PillRimStyle();
+        }
+      }
+    }
+
+    const setText = (id, val) => {
+      const el = document.getElementById(id);
+      if (el && el.textContent !== val) el.textContent = val;
+    };
+    const setField = (id, val, ph) => {
+      const el = document.getElementById(id);
+      if (!el) return;
+      const str = typeof val === 'string' ? val : '';
+      if (el.value !== str) el.value = str;
+      if (ph !== undefined && el.placeholder !== ph) el.placeholder = ph;
+    };
+    const setSwitch = (btnId, valId, isOn) => {
+      const btn = document.getElementById(btnId);
+      const valEl = document.getElementById(valId);
+      if (btn) {
+        btn.setAttribute('aria-checked', String(Boolean(isOn)));
+        const pill = btn.querySelector('.audio-toggle-btn');
+        if (pill) pill.classList.toggle('is-on', Boolean(isOn));
+      }
+      if (valEl) valEl.textContent = isOn ? 'On' : 'Off';
+    };
+
+    setText('personaTtsSpeechLabel', getTtsSpeechModeLabel(state.personaDraft.ttsSpeechMode));
+    setSwitch('personaLoreEnabledToggle', 'personaLoreEnabledVal', state.personaDraft.loreEnabled !== false);
+
+
+    const charNameEl = document.getElementById('personaCharNameInput');
+    if (charNameEl && charNameEl !== document.activeElement) {
+      const nextCharName = (state.personaDraft.cardMeta && typeof state.personaDraft.cardMeta.charName === 'string')
+        ? state.personaDraft.cardMeta.charName
+        : '';
+      if (charNameEl.value !== nextCharName) charNameEl.value = nextCharName;
+    }
+
+    setField('personaScenarioPreview', state.personaDraft.scenario, 'Setting or scene context...');
+    setField('personaFirstMesPreview', state.personaDraft.firstMes, 'Opening message on new chat...');
+    setField('personaMesExamplePreview', state.personaDraft.mesExample, 'Few-shot speech examples...');
+    setField('personaPostHistoryPreview', state.personaDraft.postHistoryInstructions, 'Ephemeral tail reminder before Tag Pack...');
+
+    const up = normalizeUserProfile(state.userProfile);
+    const userNameEl = document.getElementById('personaUserNameInput');
+    if (userNameEl && userNameEl !== document.activeElement && userNameEl.value !== up.name) {
+      userNameEl.value = up.name;
+    }
+    const userBioEl = document.getElementById('personaUserBioPreview');
+    if (userBioEl) {
+      const bioOneLine = up.bio ? up.bio.replace(/\s*\n+\s*/g, ' ') : '';
+      if (userBioEl.value !== bioOneLine) userBioEl.value = bioOneLine;
+    }
+
+    syncPersonaModelApiUI();
+    renderPersonaLoreList();
+    syncPersonaDirtyBar();
+    refreshPersonaPickerIfOpen();
+    if (ui.refreshVoicePickerIfOpen) ui.refreshVoicePickerIfOpen();
+    if (APP.handsFree && typeof APP.handsFree.syncPersonaTheme === 'function') {
+      APP.handsFree.syncPersonaTheme();
+    }
+
+    const nextSpeechMode = normalizeTtsSpeechMode(state.personaDraft && state.personaDraft.ttsSpeechMode);
+    if (lastAppliedSpeechMode !== null && lastAppliedSpeechMode !== nextSpeechMode) {
+      const toggledDialogueDisplay = (lastAppliedSpeechMode === 'dialogue_only') !== (nextSpeechMode === 'dialogue_only');
+      lastAppliedSpeechMode = nextSpeechMode;
+      if (toggledDialogueDisplay) {
+        if (APP.feed && typeof APP.feed.render === 'function') {
+          APP.feed.render(false);
+        }
+        if (APP.feed && typeof APP.feed.isPreviewOpen === 'function' && APP.feed.isPreviewOpen() && typeof APP.feed.refreshPreview === 'function') {
+          APP.feed.refreshPreview();
+        }
+      }
+    } else if (lastAppliedSpeechMode === null) {
+      lastAppliedSpeechMode = nextSpeechMode;
+    }
+  }
+
+  Object.assign(ui, {
+    getPersonaDisplayName,
+    getModelDisplayLabel,
+    selectPersonaByIndex,
+    renameActivePersona,
+    createNewDefaultPersona,
+    duplicateActivePersona,
+    requestDeleteActivePersona,
+    findLoreNodeInActiveTree,
+    handleLoreNodeMenuAction,
+    renderPersonaLoreList,
+    openPersonaCardImportPicker,
+    openCardExportModal,
+    isCardExportModalOpen,
+    closeCardExportModal,
+    isCardImportReportOpen,
+    closeCardImportReportModal,
+    isPersonaCardBusy: () => personaCardBusy,
+    syncPersonaModelApiUI,
+    syncPersonaUI,
+    refreshPersonaPickerIfOpen,
+    trimPillBgCachesForBackground,
+    wasPersonaDraftDirty: () => wasPersonaDraftDirty
+  });
+
+  APP.ui = Object.assign(APP.ui || {}, {
+    syncPersona: syncPersonaUI,
+    selectPersona: selectPersonaByIndex,
+    openPersonaPicker
+  });
+})(window.APP = window.APP || {});
+/* ui-persona */
