@@ -5992,7 +5992,8 @@ body.mic-transcribing:not(.hands-free-active) .rec-half-btn {
   --hf-ai-color: #5cc8ff;
   --hf-ai-glow-1: rgba(92, 200, 255, 0.85);
   --hf-ai-glow-2: rgba(92, 200, 255, 0.42);
-  --hf-dock-clearance: 194px;
+  --hf-top-clearance: max(64px, calc(var(--safe-top, 0px) + 54px));
+  --hf-dock-clearance: calc(max(49px, calc(var(--safe-bottom, 0px) + 23px)) + 160px);
   position: absolute;
   inset: 0;
   z-index: 45;
@@ -6000,7 +6001,7 @@ body.mic-transcribing:not(.hands-free-active) .rec-half-btn {
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: max(20px, var(--safe-top)) 20px var(--hf-dock-clearance);
+  padding: var(--hf-top-clearance) 20px var(--hf-dock-clearance);
   opacity: 0;
   visibility: hidden;
   pointer-events: none;
@@ -6008,10 +6009,6 @@ body.mic-transcribing:not(.hands-free-active) .rec-half-btn {
   transition:
     opacity 0.22s ease,
     visibility 0s linear 0.22s;
-}
-
-html.t2-collapsed .hands-free-overlay {
-  --hf-dock-clearance: 162px;
 }
 
 .hands-free-overlay.open {
@@ -6024,7 +6021,7 @@ html.t2-collapsed .hands-free-overlay {
 }
 
 .hf-ring-btn {
-  --hf-ring-size: min(82%, 316px, calc(100dvh - var(--hf-dock-clearance) - max(20px, var(--safe-top)) - 36px));
+  --hf-ring-size: min(82%, 316px, calc(100dvh - var(--hf-dock-clearance) - var(--hf-top-clearance) - 176px));
   --hf-vad-scale: 1;
   position: relative;
   width: var(--hf-ring-size);

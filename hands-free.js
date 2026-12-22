@@ -5,7 +5,7 @@
   const { appShell, chatInput, sendBtn, micBtn, autoTtsBtn } = dom;
   const {
     clampHandsFreePauseSec, normalizeHandsFreeButton, normalizeHandsFreeSecondaryButton,
-    isEditableTarget, setAudioSessionType
+    getHandsFreeButtonLabel, escapeHtml, isEditableTarget, setAudioSessionType
   } = core;
 
   const overlayEl = document.getElementById('handsFreeOverlay');
@@ -120,11 +120,10 @@
   let lastBottomPillSig = '';
   let suppressRingClickUntil = 0;
 
-  const HF_SWIPE_LOCK_PX = 10;
-  const HF_SWIPE_TRIGGER_PX = 52;
-  const HF_SWIPE_MAX_VISUAL_PX = 42;
-  const HF_UP_ARROW_SVG = '<svg class="hf-pill-ico" viewBox="0 0 24 24" aria-hidden="true"><polyline points="6 14 12 8 18 14"></polyline></svg>';
-  const HF_DOWN_ARROW_SVG = '<svg class="hf-pill-ico" viewBox="0 0 24 24" aria-hidden="true"><polyline points="6 10 12 16 18 10"></polyline></svg>';
+  const HF_SWIPE_LOCK_PX = 18;
+  const HF_SWIPE_TRIGGER_PX = 112;
+  const HF_SWIPE_MIN_DURATION_MS = 85;
+  const HF_SWIPE_MAX_VISUAL_PX = 58;
   const HF_HEADSET_MINI_SVG = '<svg class="hf-pill-headset" viewBox="0 0 24 24" aria-hidden="true"><path d="M4.5 13v-1.8a7.5 7.5 0 0 1 15 0V13"></path><rect x="3" y="12" width="3.4" height="5.4" rx="1.6"></rect><rect x="17.6" y="12" width="3.4" height="5.4" rx="1.6"></rect><path d="M19.3 17.4v.6a2.8 2.8 0 0 1-2.8 2.8h-2.8"></path><circle cx="12.5" cy="20.8" r="1.05" fill="currentColor" stroke="none"></circle></svg>';
 
   function canSwipeDownForPhase(p = phase) {
@@ -135,11 +134,14 @@
     const prim = normalizeHandsFreeButton(state.handsFreeButton);
     const sec = normalizeHandsFreeSecondaryButton(state.handsFreeSecondaryButton, prim);
     if (!sec || sec === 'off') return '';
-    if (sec === 'single_tap') return '1×';
-    if (sec === 'double_tap') return '2×';
-    if (sec === 'triple_tap') return '3×';
-    if (sec.startsWith('key:')) return sec.slice(4);
-    return '';
+    if (typeof getHandsFreeButtonLabel === 'function') {
+      return getHandsFreeButtonLabel(sec, 'Double tap');
+    }
+    if (sec === 'single_tap') return 'Single tap';
+    if (sec === 'double_tap') return 'Double tap';
+    if (sec === 'triple_tap') return 'Triple tap';
+    if (sec.startsWith('key:')) return `Key: ${sec.slice(4)}`;
+    return 'Double tap';
   }
 
   // Passive voice-band SNR VAD state (MediaStreamSource -> AnalyserNode -> zero-gain sink; HPF runs in pure JS)
@@ -524,7 +526,7 @@
         pointer-events: none !important;
       }
       #handsFreeOverlay #handsFreeRingBtn {
-        --hf-ring-size: min(calc(100vw - 44px), 316px, calc(100dvh - var(--hf-dock-clearance, 194px) - max(56px, calc(var(--safe-top, 0px) + 44px)) - 92px));
+        --hf-ring-size: min(calc(100vw - 44px), 316px, calc(100dvh - var(--hf-dock-clearance, 217px) - var(--hf-top-clearance, 108px) - 176px));
         --hf-swipe-y: 0px;
         --hf-swipe-scale: 1;
         position: relative !important;
@@ -561,30 +563,26 @@
         left: 50% !important;
         z-index: 3 !important;
         display: inline-flex !important;
+        flex-direction: column !important;
         align-items: center !important;
         justify-content: center !important;
-        gap: 6px !important;
-        max-width: calc(100% - 36px) !important;
-        min-height: 32px !important;
-        padding: 6px 14px !important;
+        gap: 3px !important;
+        min-width: 156px !important;
+        max-width: calc(100% - 28px) !important;
+        padding: 11px 28px 12px !important;
         border-radius: 9999px !important;
         background: rgba(7, 8, 13, 0.74) !important;
         box-shadow: none !important;
         backdrop-filter: none !important;
         -webkit-backdrop-filter: none !important;
-        font-family: var(--font-sans) !important;
-        font-size: 13.5px !important;
-        font-weight: 500 !important;
-        line-height: 1.2 !important;
-        letter-spacing: -0.008em !important;
-        color: rgba(204, 212, 232, 0.74) !important;
+        text-align: center !important;
         white-space: nowrap !important;
         pointer-events: auto !important;
         touch-action: manipulation !important;
         opacity: 1 !important;
         transform: translate3d(-50%, -50%, 0) scale(1) !important;
         -webkit-transform: translate3d(-50%, -50%, 0) scale(1) !important;
-        transition: opacity 0.18s ease, transform 0.22s cubic-bezier(0.22, 1.24, 0.36, 1), background-color 0.16s ease, color 0.16s ease !important;
+        transition: opacity 0.18s ease, transform 0.22s cubic-bezier(0.22, 1.24, 0.36, 1), background-color 0.16s ease !important;
       }
       #handsFreeOverlay .hf-action-pill.is-hidden {
         opacity: 0 !important;
@@ -595,40 +593,51 @@
       #handsFreeOverlay .hf-action-pill.is-armed,
       #handsFreeOverlay .hf-action-pill:active:not(.is-hidden) {
         background: rgba(18, 20, 30, 0.90) !important;
-        color: rgba(246, 248, 255, 0.98) !important;
-        transform: translate3d(-50%, -50%, 0) scale(1.045) !important;
-        -webkit-transform: translate3d(-50%, -50%, 0) scale(1.045) !important;
+        transform: translate3d(-50%, -50%, 0) scale(1.04) !important;
+        -webkit-transform: translate3d(-50%, -50%, 0) scale(1.04) !important;
       }
-      #handsFreeOverlay .hf-action-pill .hf-pill-ico {
-        width: 14px !important;
-        height: 14px !important;
-        flex-shrink: 0 !important;
-        stroke: currentColor !important;
-        fill: none !important;
-        stroke-width: 2.1 !important;
-        stroke-linecap: round !important;
-        stroke-linejoin: round !important;
-        opacity: 0.84 !important;
+      #handsFreeOverlay .hf-action-pill .hf-pill-title {
+        display: block !important;
+        font-family: var(--font-sans) !important;
+        font-size: 21px !important;
+        font-weight: 500 !important;
+        line-height: 1.16 !important;
+        letter-spacing: -0.015em !important;
+        color: rgba(248, 250, 255, 0.96) !important;
+        transition: color 0.22s ease !important;
+      }
+      #handsFreeOverlay .hf-action-pill.is-ai-speaking .hf-pill-title {
+        color: var(--hf-ai-pill-color, var(--hf-ai-color, #B8ECFF)) !important;
+      }
+      #handsFreeOverlay .hf-action-pill .hf-pill-sub {
+        display: inline-flex !important;
+        align-items: center !important;
+        justify-content: center !important;
+        gap: 5px !important;
+        max-width: 100% !important;
+        font-family: var(--font-sans) !important;
+        font-size: 14.5px !important;
+        font-weight: 500 !important;
+        line-height: 1.24 !important;
+        letter-spacing: -0.008em !important;
+        color: rgba(204, 212, 232, 0.68) !important;
+        overflow: hidden !important;
+        text-overflow: ellipsis !important;
+      }
+      #handsFreeOverlay .hf-action-pill.is-armed .hf-pill-sub,
+      #handsFreeOverlay .hf-action-pill:active:not(.is-hidden) .hf-pill-sub {
+        color: rgba(224, 230, 246, 0.86) !important;
       }
       #handsFreeOverlay .hf-action-pill .hf-pill-headset {
-        width: 14px !important;
-        height: 14px !important;
+        width: 15px !important;
+        height: 15px !important;
         flex-shrink: 0 !important;
         stroke: currentColor !important;
         fill: none !important;
         stroke-width: 1.85 !important;
         stroke-linecap: round !important;
         stroke-linejoin: round !important;
-        vertical-align: -2px !important;
-        margin: 0 1px !important;
         opacity: 0.9 !important;
-      }
-      #handsFreeOverlay .hf-action-pill .hf-pill-text {
-        display: inline-flex !important;
-        align-items: center !important;
-        gap: 4px !important;
-        overflow: hidden !important;
-        text-overflow: ellipsis !important;
       }
       #handsFreeOverlay #hfRingCanvas {
         position: absolute;
@@ -820,27 +829,31 @@
   function positionActionPills() {
     if (!overlayEl || !ringBtnEl || !topActionPillEl || !bottomActionPillEl) return;
     const ovRect = overlayEl.getBoundingClientRect();
-    const rRect = ringBtnEl.getBoundingClientRect();
-    if (!ovRect || ovRect.height <= 0 || !rRect || rRect.height <= 0) return;
+    if (!ovRect || ovRect.height <= 0) return;
 
-    const hdr = document.getElementById('topHeader');
-    const hdrBottom = hdr ? hdr.getBoundingClientRect().bottom : (ovRect.top + 56);
-    const t2 = document.getElementById('tier2Row');
-    const dockTop = t2 ? t2.getBoundingClientRect().top : (ovRect.bottom - 188);
+    const cs = window.getComputedStyle(overlayEl);
+    const padTop = parseFloat(cs.paddingTop) || 64;
+    const padBot = parseFloat(cs.paddingBottom) || 209;
+    const ringH = ringBtnEl.offsetHeight || hudBtnSize || 280;
+    if (ringH < 40) return;
 
-    const ringTopLocal = rRect.top - ovRect.top;
-    const ringBotLocal = rRect.bottom - ovRect.top;
-    const chatTopLocal = Math.max(12, hdrBottom - ovRect.top);
-    const dockTopLocal = Math.min(ovRect.height - 12, dockTop - ovRect.top);
+    // Exact fixed bounds between top and bottom borders of chat (ignoring Tier-2 pill collapsed state)
+    const chatTopLocal = padTop;
+    const chatBotLocal = Math.max(chatTopLocal + ringH, ovRect.height - padBot);
+    const chatCenterY = (chatTopLocal + chatBotLocal) * 0.5;
+    const ringTopLocal = chatCenterY - ringH * 0.5;
+    const ringBotLocal = chatCenterY + ringH * 0.5;
 
     const availAbove = Math.max(0, ringTopLocal - chatTopLocal);
-    const availBelow = Math.max(0, dockTopLocal - ringBotLocal);
+    const availBelow = Math.max(0, chatBotLocal - ringBotLocal);
 
-    // Midpoint between top of chat feed and top of ring; mirrored symmetrically below ring
-    const idealDist = availAbove * 0.5;
-    const minDist = 30;
-    const maxDistTop = Math.max(minDist, availAbove - 18);
-    const maxDistBot = Math.max(minDist, availBelow - 20);
+    const topPillH = topActionPillEl.offsetHeight || 66;
+    const botPillH = bottomActionPillEl.offsetHeight || 66;
+    const halfPill = Math.max(topPillH, botPillH) * 0.5;
+    const minDist = halfPill + 10;
+    const idealDist = Math.min(availAbove, availBelow) * 0.5;
+    const maxDistTop = Math.max(minDist, availAbove - halfPill - 4);
+    const maxDistBot = Math.max(minDist, availBelow - halfPill - 4);
     const dist = Math.max(minDist, Math.min(idealDist, maxDistTop, maxDistBot));
 
     const topY = Math.round(ringTopLocal - dist);
@@ -856,28 +869,37 @@
     const topSig = state.handsFree ? 'exit' : 'off';
     if (topSig !== lastTopPillSig) {
       lastTopPillSig = topSig;
-      topActionPillEl.innerHTML = `${HF_UP_ARROW_SVG}<span class="hf-pill-text">Swipe up to exit</span>`;
+      topActionPillEl.innerHTML = '<span class="hf-pill-title">Exit</span><span class="hf-pill-sub">Swipe up</span>';
     }
     topActionPillEl.classList.toggle('is-hidden', !state.handsFree);
     topActionPillEl.setAttribute('aria-hidden', String(!state.handsFree));
+    topActionPillEl.tabIndex = state.handsFree ? 0 : -1;
 
     const showBottom = Boolean(state.handsFree && canSwipeDownForPhase(phase));
-    const actionWord = (phase === 'thinking' || phase === 'generating') ? 'cancel' : 'interrupt';
+    const isAiAudioActive = phase === 'speaking' || phase === 'audio_paused';
     const hsHint = formatSecondaryHeadsetHint();
-    const botSig = showBottom ? `${actionWord}|${hsHint}` : 'hidden';
+    const botSig = showBottom ? `interrupt|${hsHint}` : 'hidden';
 
     if (botSig !== lastBottomPillSig) {
       lastBottomPillSig = botSig;
       if (showBottom) {
-        const textHtml = hsHint
-          ? `Swipe down or ${HF_HEADSET_MINI_SVG}<span>${hsHint}</span> to ${actionWord}`
-          : `Swipe down to ${actionWord}`;
-        bottomActionPillEl.innerHTML = `${HF_DOWN_ARROW_SVG}<span class="hf-pill-text">${textHtml}</span>`;
-        bottomActionPillEl.setAttribute('aria-label', actionWord === 'cancel' ? 'Cancel request' : 'Interrupt audio');
+        const safeHint = hsHint
+          ? (typeof escapeHtml === 'function' ? escapeHtml(hsHint) : hsHint)
+          : '';
+        const subHtml = safeHint
+          ? `<span>Swipe down / ${safeHint}</span>${HF_HEADSET_MINI_SVG}`
+          : '<span>Swipe down</span>';
+        bottomActionPillEl.innerHTML = `<span class="hf-pill-title">Interrupt</span><span class="hf-pill-sub">${subHtml}</span>`;
+        bottomActionPillEl.setAttribute('aria-label', 'Interrupt');
       }
     }
+    bottomActionPillEl.classList.toggle('is-ai-speaking', Boolean(showBottom && isAiAudioActive));
     bottomActionPillEl.classList.toggle('is-hidden', !showBottom);
     bottomActionPillEl.setAttribute('aria-hidden', String(!showBottom));
+    bottomActionPillEl.tabIndex = showBottom ? 0 : -1;
+    if (state.handsFree) {
+      positionActionPills();
+    }
   }
 
   function resetRingSwipeVisuals() {
@@ -1529,7 +1551,9 @@
     const rawHex = srcPersona && typeof srcPersona.hfRingColor === 'string' ? srcPersona.hfRingColor : '';
     activeAiPalette = buildAiRingPalette(rawHex);
     if (!overlayEl) return;
+    const litPill = boostRingExposure(activeAiPalette.r, activeAiPalette.g, activeAiPalette.b, 0.22);
     overlayEl.style.setProperty('--hf-ai-color', activeAiPalette.color);
+    overlayEl.style.setProperty('--hf-ai-pill-color', `rgb(${litPill.r}, ${litPill.g}, ${litPill.b})`);
     overlayEl.style.setProperty('--hf-ai-glow-1', activeAiPalette.glow1);
     overlayEl.style.setProperty('--hf-ai-glow-2', activeAiPalette.glow2);
     hudIdleSettled = false;
@@ -1579,8 +1603,16 @@
     if (micCancelPillEl) micCancelPillEl.hidden = true;
     if (recDeckEl) recDeckEl.hidden = true;
 
+    const isAllowedControl = (el) => Boolean(
+      el && (
+        el === ringBtnEl ||
+        el === handsFreeBtnEl ||
+        el === topActionPillEl ||
+        el === bottomActionPillEl
+      )
+    );
     const ae = document.activeElement;
-    if (ae && ae !== ringBtnEl && ae !== handsFreeBtnEl && typeof ae.blur === 'function') {
+    if (ae && !isAllowedControl(ae) && typeof ae.blur === 'function') {
       try { ae.blur(); } catch (_) {}
     }
 
@@ -1589,7 +1621,7 @@
       domControlsLocked = true;
       const root = appShell || document;
       root.querySelectorAll('button, input, textarea').forEach((el) => {
-        if (el === ringBtnEl || el === handsFreeBtnEl) {
+        if (isAllowedControl(el)) {
           el.disabled = false;
           el.removeAttribute('aria-disabled');
           return;
@@ -1598,14 +1630,11 @@
         el.setAttribute('aria-disabled', 'true');
       });
     } else {
-      if (ringBtnEl) {
-        ringBtnEl.disabled = false;
-        ringBtnEl.removeAttribute('aria-disabled');
-      }
-      if (handsFreeBtnEl) {
-        handsFreeBtnEl.disabled = false;
-        handsFreeBtnEl.removeAttribute('aria-disabled');
-      }
+      [ringBtnEl, handsFreeBtnEl, topActionPillEl, bottomActionPillEl].forEach((el) => {
+        if (!el) return;
+        el.disabled = false;
+        el.removeAttribute('aria-disabled');
+      });
     }
 
     if (sendBtn) {
@@ -2776,10 +2805,8 @@
     if (APP.tts && typeof APP.tts.setHoldBeforePlay === 'function') {
       APP.tts.setHoldBeforePlay(false);
     }
-    resetRingSwipeVisuals();
-    audioHoldPending = false;
-    if (APP.tts && typeof APP.tts.setHoldBeforePlay === 'function') {
-      APP.tts.setHoldBeforePlay(false);
+    if (overlayEl) {
+      overlayEl.style.removeProperty('--hf-dock-clearance');
     }
     resetRingAnimForEnter();
     resetRingSwipeVisuals();
@@ -3247,13 +3274,16 @@
     let swipePtrId = null;
     let swipeStartX = 0;
     let swipeStartY = 0;
+    let swipeStartTs = 0;
     let swipeActive = false;
     let swipeArmedDir = null; // 'up' | 'down' | null
 
     const finishRingSwipe = (commit) => {
       const wasSwiping = swipeActive;
       const dir = swipeArmedDir;
+      const elapsedMs = swipeStartTs > 0 ? (Date.now() - swipeStartTs) : 0;
       swipePtrId = null;
+      swipeStartTs = 0;
       swipeActive = false;
       swipeArmedDir = null;
       resetRingSwipeVisuals();
@@ -3261,7 +3291,7 @@
       if (wasSwiping) {
         suppressRingClickUntil = Date.now() + 420;
       }
-      if (!commit || !state.handsFree) return;
+      if (!commit || !state.handsFree || elapsedMs < HF_SWIPE_MIN_DURATION_MS) return;
       if (dir === 'up') {
         suppressGhostClickUntil = Date.now() + 420;
         exitHandsFree();
@@ -3276,6 +3306,7 @@
       swipePtrId = e.pointerId;
       swipeStartX = e.clientX;
       swipeStartY = e.clientY;
+      swipeStartTs = Date.now();
       swipeActive = false;
       swipeArmedDir = null;
     }, { passive: true });
@@ -3292,31 +3323,32 @@
       const absY = Math.abs(dy);
 
       if (!swipeActive) {
-        if (absX > 14 && absX > absY) {
+        if (absX > 16 && absX > absY) {
           swipePtrId = null;
           return;
         }
-        if (absY < HF_SWIPE_LOCK_PX || absY <= absX * 1.1) return;
+        if (absY < HF_SWIPE_LOCK_PX || absY <= absX * 1.25) return;
         swipeActive = true;
         ringBtnEl.classList.add('is-hf-swiping');
       }
 
       const downAllowed = canSwipeDownForPhase(phase);
+      const mostlyVertical = absY >= absX * 1.15;
       let visY = 0;
       let nextArmed = null;
 
       if (dy < 0) {
         const dist = -dy;
-        visY = -HF_SWIPE_MAX_VISUAL_PX * (1 - Math.exp(-dist / 68));
-        if (dist >= HF_SWIPE_TRIGGER_PX) nextArmed = 'up';
+        visY = -HF_SWIPE_MAX_VISUAL_PX * (1 - Math.exp(-dist / 120));
+        if (mostlyVertical && dist >= HF_SWIPE_TRIGGER_PX) nextArmed = 'up';
       } else if (dy > 0) {
         const dist = dy;
         if (downAllowed) {
-          visY = HF_SWIPE_MAX_VISUAL_PX * (1 - Math.exp(-dist / 68));
-          if (dist >= HF_SWIPE_TRIGGER_PX) nextArmed = 'down';
+          visY = HF_SWIPE_MAX_VISUAL_PX * (1 - Math.exp(-dist / 120));
+          if (mostlyVertical && dist >= HF_SWIPE_TRIGGER_PX) nextArmed = 'down';
         } else {
           // Stiff micro-resistance when swipe down is unavailable in this phase
-          visY = 9 * (1 - Math.exp(-dist / 36));
+          visY = 9 * (1 - Math.exp(-dist / 42));
         }
       }
 

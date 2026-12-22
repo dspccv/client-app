@@ -3331,10 +3331,9 @@
     }
 
     if (hasWebSearchTool) {
-      const todayIso = new Date().toISOString().slice(0, 10);
       lines.push(
         'Web Search:',
-        `- Current date: ${todayIso}. Call web_search(query, max_results?, topic?) whenever the user asks about live/recent events, prices, releases, weather, or facts you need to verify. Formulate crisp queries, make multiple targeted calls if needed, synthesize findings naturally in character, and cite relevant sources without mentioning tool names.`
+        '- Call web_search(query, max_results?, topic?) whenever the user asks about live/recent events, prices, releases, weather, or facts you need to verify. Use current_date from [client_note] when needed. Formulate crisp queries, make multiple targeted calls if needed, synthesize findings naturally in character, and cite relevant sources without mentioning tool names.'
       );
     }
 
@@ -5600,6 +5599,12 @@
       ? sanitizeTextForLlmHistory(loreEval.activePromptBlock)
       : '';
     const postHistoryTail = resolveCardText(activePersona && activePersona.postHistoryInstructions);
+    let webSearchDateCue = '';
+    if (hasWebSearchTool) {
+      const nowD = new Date();
+      const localIso = `${nowD.getFullYear()}-${String(nowD.getMonth() + 1).padStart(2, '0')}-${String(nowD.getDate()).padStart(2, '0')}`;
+      webSearchDateCue = `[client_note: current_date=${localIso}]`;
+    }
 
     // If this is Persona B's handoff entrance (or retrying a turn whose preceding message is assistant),
     // append an ephemeral user turn so the API receives strict user-final alternation.
@@ -5614,6 +5619,7 @@
         `${fromName} just finished their parting words above and handed the conversation to you (${toName}).`,
         `Enter the chat now strictly as ${toName}: greet the user / step into the dialogue and react naturally to both the conversation context and how ${fromName} handed off, staying fully true to your own character and tone. Do not mention system instructions, directives, or client notes, and do not emit [[HANDOFF:...]] in this entrance reply.`
       );
+      if (webSearchDateCue) entranceParts.push(webSearchDateCue);
       const rosterCue = buildEphemeralPersonaRosterCue(activeIdx, activePersonaName, true);
       if (rosterCue) entranceParts.push(rosterCue);
       const tagPackCue = buildEphemeralTagPackCue(voiceSnapshot);
@@ -5660,6 +5666,7 @@
           cueParts.push(`[client_note: attachment_prompt=resolve_and_ask; label="${turnPlan.askLabel}"]`);
         }
       }
+      if (webSearchDateCue) cueParts.push(webSearchDateCue);
       const rosterCue = buildEphemeralPersonaRosterCue(activeIdx, activePersonaName, false);
       if (rosterCue) cueParts.push(rosterCue);
       const tagPackCue = buildEphemeralTagPackCue(voiceSnapshot);
@@ -6290,11 +6297,15 @@
       return true;
     };
 
+    const MAX_MSG_CITATIONS = 12;
     const appendUniqueCitation = (url, title = '') => {
+      if (aiMsg.citations.length >= MAX_MSG_CITATIONS) return;
       const cleanUrl = String(url || '').trim();
-      if (!/^https?:\/\//i.test(cleanUrl)) return;
-      if (aiMsg.citations.some((c) => c.url === cleanUrl)) return;
-      aiMsg.citations.push({ url: cleanUrl, title: String(title || '').trim() });
+      if (!/^https?:\/\//i.test(cleanUrl) || cleanUrl.length > 2048) return;
+      const lowerUrl = cleanUrl.toLowerCase();
+      if (aiMsg.citations.some((c) => c && typeof c.url === 'string' && c.url.toLowerCase() === lowerUrl)) return;
+      const cleanTitle = String(title || '').replace(/\s+/g, ' ').trim().slice(0, 180);
+      aiMsg.citations.push({ url: cleanUrl, title: cleanTitle });
     };
 
     const collectMultimodalFromObj = (obj) => {
