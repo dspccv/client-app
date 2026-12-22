@@ -4164,8 +4164,7 @@
       if (k === excludeKey) continue;
       taken.add(getVoicePresetDisplayName(k).toLowerCase());
     }
-    const clean = String(baseName || '').replace(/[
-]+/g, ' ').trim().slice(0, 48) || `Voice ${keys.length + 1}`;
+    const clean = String(baseName || '').replace(/[\r\n]+/g, ' ').trim().slice(0, 48) || `Voice ${keys.length + 1}`;
     if (!taken.has(clean.toLowerCase())) return clean;
     const stem = clean.replace(/\s*\(\d+\)$/, '').trim() || clean;
     for (let n = 2; n < 999; n++) {
@@ -4193,8 +4192,7 @@
     }
 
     if (fnName === 'create_persona') {
-      const rawName = String(args.name || '').replace(/[
-]+/g, ' ').trim();
+      const rawName = String(args.name || '').replace(/[\r\n]+/g, ' ').trim();
       if (!rawName) {
         return { ok: false, error: 'Persona name is required.' };
       }
@@ -4219,9 +4217,7 @@
       const newPersona = normalizePersona({
         id: typeof generatePersonaId === 'function' ? generatePersonaId() : `p-${Date.now().toString(36)}`,
         name: uniqueName,
-        instructions: typeof args.instructions === 'string' ? args.instructions.replace(/
-/g, '
-').slice(0, 24000) : '',
+        instructions: typeof args.instructions === 'string' ? args.instructions.replace(/\r\n/g, '\n').slice(0, 24000) : '',
         linkedVoice: linkedVoiceId,
         ttsSpeechMode: typeof args.tts_speech_mode === 'string' ? normalizeTtsSpeechMode(args.tts_speech_mode) : 'all',
         aiHistoryAccess: 'read_write',
@@ -4306,8 +4302,7 @@
     }
 
     if (fnName === 'create_voice_preset') {
-      const rawName = String(args.name || '').replace(/[
-]+/g, ' ').trim();
+      const rawName = String(args.name || '').replace(/[\r\n]+/g, ' ').trim();
       if (!rawName) {
         return { ok: false, error: 'Voice preset name is required.' };
       }
@@ -4333,11 +4328,6 @@
       }), baseSeed);
 
       let effTtsId = inferPresetTtsId(working, state.ttsId || TTS_MODELS[0].id);
-      if (typeof args.new_name === 'string' && args.new_name.trim()) {
-        const uniqueVoiceName = makeUniqueVoicePresetName(args.new_name, key);
-        working.name = uniqueVoiceName;
-        changed.push(`name=${uniqueVoiceName}`);
-      }
 
       if (typeof args.tts_id === 'string' && args.tts_id.trim()) {
         const resolvedTts = resolveTtsModelIdForTool(args.tts_id);
@@ -4467,8 +4457,7 @@
       const changed = [];
 
       if (typeof args.new_name === 'string' && args.new_name.trim()) {
-        const rawNewName = args.new_name.replace(/[
-]+/g, ' ').trim();
+        const rawNewName = args.new_name.replace(/[\r\n]+/g, ' ').trim();
         const uniqueName = typeof makeUniquePersonaName === 'function'
           ? makeUniquePersonaName(rawNewName, target.idx, state.personas, 64)
           : rawNewName.slice(0, 64);
@@ -4566,6 +4555,12 @@
       const working = normalizeVoicePreset(Object.assign({}, baseRaw), baseRaw);
       let effTtsId = inferPresetTtsId(working, isActive ? state.ttsId : TTS_MODELS[0].id);
       const changed = [];
+
+      if (typeof args.new_name === 'string' && args.new_name.trim()) {
+        const uniqueVoiceName = makeUniqueVoicePresetName(args.new_name, key);
+        working.name = uniqueVoiceName;
+        changed.push(`name=${uniqueVoiceName}`);
+      }
 
       if (typeof args.tts_id === 'string' && args.tts_id.trim()) {
         const resolvedTts = resolveTtsModelIdForTool(args.tts_id);
