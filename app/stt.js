@@ -35,16 +35,21 @@
   const COMPOSER_DRAFT_KEY = 'OpenRouterPWA_ComposerDraft_v1';
   const PENDING_STT_KV_KEY = 'pendingSttAudio';
   const PENDING_STT_MAX_AGE_MS = 24 * 60 * 60 * 1000;
-  let pendingSttJob = null; // { blob, ext, elapsedSec, createdAt }
+  let pendingSttJob = null; // { blob, ext, elapsedSec, createdAt, reason, needsPreprocess }
+  let inflightSttBackup = null; // { blob, ext, elapsedSec, needsPreprocess }
   let pendingSttBarEl = null;
   let pendingSttRetryBtnEl = null;
   let pendingSttLabelEl = null;
   let pendingSttRetrying = false;
 
   function persistComposerDraftImmediate(text) {
+    const str = typeof text === 'string' ? text.slice(0, 65536) : '';
+    if (APP.ui && typeof APP.ui.saveComposerDraft === 'function') {
+      APP.ui.saveComposerDraft(str);
+      return;
+    }
     try {
       if (!window.localStorage) return;
-      const str = typeof text === 'string' ? text.slice(0, 65536) : '';
       if (str) window.localStorage.setItem(COMPOSER_DRAFT_KEY, str);
       else window.localStorage.removeItem(COMPOSER_DRAFT_KEY);
     } catch (_) {}
@@ -162,12 +167,18 @@
     if (!bar) return;
     bar.classList.toggle('visible', hasJob);
     if (pendingSttLabelEl && hasJob) {
+      const durTag = pendingSttJob.elapsedSec ? ` (${formatMMSS(pendingSttJob.elapsedSec)})` : '';
+      const fromBg = pendingSttJob.reason === 'background';
       if (pendingSttRetrying) {
-        pendingSttLabelEl.textContent = 'Retrying saved voice…';
+        pendingSttLabelEl.textContent = fromBg ? 'Transcribing saved voice…' : 'Retrying saved voice…';
       } else if (typeof navigator !== 'undefined' && navigator.onLine === false) {
-        pendingSttLabelEl.textContent = 'Offline · Voice saved (will retry online)';
+        pendingSttLabelEl.textContent = fromBg
+          ? `Offline · Recording saved${durTag}`
+          : `Offline · Voice saved${durTag} (will retry online)`;
+      } else if (fromBg) {
+        pendingSttLabelEl.textContent = `Recording saved${durTag} · Tap to transcribe`;
       } else {
-        pendingSttLabelEl.textContent = 'Voice saved · Tap to retry transcription';
+        pendingSttLabelEl.textContent = `Voice saved${durTag} · Tap to retry transcription`;
       }
     }
     if (APP.ui && typeof APP.ui.syncFloatingPanelsPosition === 'function') {
@@ -175,13 +186,15 @@
     }
   }
 
-  function savePendingSttJob(blob, ext, elapsedSec) {
+  function savePendingSttJob(blob, ext, elapsedSec, opts = null) {
     if (!blob || blob.size < 256) return;
     pendingSttJob = {
       blob,
       ext: ext || '.wav',
       elapsedSec: Math.max(1, Math.round(Number(elapsedSec) || 1)),
-      createdAt: Date.now()
+      createdAt: Date.now(),
+      reason: (opts && opts.reason) || 'error',
+      needsPreprocess: Boolean(opts && opts.needsPreprocess)
     };
     if (typeof idbPut === 'function') {
       idbPut('kv', { key: PENDING_STT_KV_KEY, value: pendingSttJob });
@@ -1721,6 +1734,7 @@
 
     state.autoSendAfterTranscribe = false;
     state.recordedChunks = [];
+    inflightSttBackup = null;
     if (!silent) {
       playRecCloseChimeOnce();
     } else {
@@ -1776,10 +1790,53 @@
       sttSessionToken += 1;
       clearInterval(state.recInterval);
       state.recInterval = null;
+      const wasHandsFree = Boolean(state.handsFree);
+      const elapsedSec = Math.max(1, Math.round((Date.now() - (state.recStartedAt || Date.now())) / 1000));
+      const recRef = state.mediaRecorder;
+      const hfPhase = (wasHandsFree && APP.handsFree && typeof APP.handsFree.getPhase === 'function')
+        ? APP.handsFree.getPhase()
+        : '';
+      const shouldPreserveAudio = !wasHandsFree || hfPhase === 'countdown';
+
+      let preserveRecorderForFinalFlush = false;
+      if (shouldPreserveAudio) {
+        try {
+          if (recRef && recRef.state === 'recording' && typeof recRef.requestData === 'function') {
+            recRef.requestData();
+          }
+        } catch (_) {}
+        const mimeType = state.recordedMimeType || (state.recordedChunks[0] && state.recordedChunks[0].type) || 'audio/mp4';
+        const ext = getFileExtForAudioMime(mimeType);
+        const savedChunks = Array.isArray(state.recordedChunks) ? state.recordedChunks.slice() : [];
+        const immediateBlob = savedChunks.length > 0 ? new Blob(savedChunks, { type: mimeType }) : null;
+        if (immediateBlob && immediateBlob.size >= 256) {
+          savePendingSttJob(immediateBlob, ext, elapsedSec, { reason: 'background', needsPreprocess: true });
+        }
+        if (recRef && recRef.state && recRef.state !== 'inactive') {
+          preserveRecorderForFinalFlush = true;
+          const cleanupBgRec = () => {
+            try { recRef.ondataavailable = null; } catch (_) {}
+            try { recRef.onstop = null; } catch (_) {}
+            try { recRef.onerror = null; } catch (_) {}
+          };
+          recRef.ondataavailable = (ev) => {
+            if (ev && ev.data && ev.data.size > 0) {
+              savedChunks.push(ev.data);
+              const fullBlob = new Blob(savedChunks, { type: mimeType });
+              if (fullBlob.size >= 256) {
+                savePendingSttJob(fullBlob, ext, elapsedSec, { reason: 'background', needsPreprocess: true });
+              }
+            }
+          };
+          recRef.onstop = cleanupBgRec;
+          recRef.onerror = cleanupBgRec;
+        }
+      }
+
       state.autoSendAfterTranscribe = false;
       state.recordedChunks = [];
       bus.emit('stt:stopping', { autoSend: false, background: true });
-      releaseMicStreamAndRestoreAudio(false);
+      releaseMicStreamAndRestoreAudio(false, { preserveRecorderCallbacks: preserveRecorderForFinalFlush });
       if (APP.tts && typeof APP.tts.clearBgPrime === 'function') {
         APP.tts.clearBgPrime();
       }
@@ -1791,6 +1848,27 @@
         APP.ui.updateComposerLayout();
         APP.ui.syncSendButton();
         APP.ui.updateScrollBottomBtn();
+      }
+    } else if (state.micState === 'transcribing') {
+      if (inflightSttBackup && inflightSttBackup.blob && inflightSttBackup.blob.size >= 256) {
+        savePendingSttJob(
+          inflightSttBackup.blob,
+          inflightSttBackup.ext || '.wav',
+          inflightSttBackup.elapsedSec || 1,
+          { reason: 'background', needsPreprocess: Boolean(inflightSttBackup.needsPreprocess) }
+        );
+      }
+      if (hasDirtyMicResources()) {
+        const keepWarm = shouldKeepAudioWarmForAutoTts();
+        releaseMicStreamAndRestoreAudio(false, { preserveRecorderCallbacks: true });
+        if (!state.ttsPlayingMsgId || state.ttsPaused) {
+          setAudioSessionType(keepWarm ? 'playback' : 'ambient');
+          if (keepWarm && APP.tts && typeof APP.tts.ensureKeepalive === 'function') {
+            APP.tts.ensureKeepalive();
+          }
+        }
+      } else if (shouldKeepAudioWarmForAutoTts() && APP.tts && typeof APP.tts.ensureKeepalive === 'function') {
+        APP.tts.ensureKeepalive();
       }
     } else if (hasDirtyMicResources()) {
       const keepWarm = shouldKeepAudioWarmForAutoTts();
@@ -2675,11 +2753,15 @@
       }
     };
 
-    // If iOS forcibly interrupts the mic (incoming call / Siri), clean up immediately
+    // If iOS forcibly interrupts the mic (screen lock / incoming call / Siri), preserve audio cleanly
     stream.getAudioTracks().forEach((track) => {
       track.onended = () => {
         if (state.micState === 'recording' && state.mediaStream === stream) {
-          stopMicAndTranscribe(false);
+          if (typeof document !== 'undefined' && document.visibilityState === 'hidden') {
+            abortMicOnBackground();
+          } else {
+            stopMicAndTranscribe(false);
+          }
         }
       };
     });
@@ -2823,6 +2905,7 @@
       let uploadExt = getFileExtForAudioMime(mimeType);
       activeUploadBlob = uploadBlob;
       activeUploadExt = uploadExt;
+      inflightSttBackup = { blob: uploadBlob, ext: uploadExt, elapsedSec, needsPreprocess: true };
 
       bus.emit('memory:pressure', { preserveCurrent: false, aggressive: true });
 
@@ -2833,6 +2916,7 @@
           return;
         }
         if (enhanced && enhanced.noiseOnly) {
+          inflightSttBackup = null;
           emptyTranscript = true;
           showToast('No speech recognized');
           return;
@@ -2842,6 +2926,7 @@
           uploadExt = enhanced.ext || '.wav';
           activeUploadBlob = uploadBlob;
           activeUploadExt = uploadExt;
+          inflightSttBackup = { blob: uploadBlob, ext: uploadExt, elapsedSec, needsPreprocess: false };
           audioBlob = null;
         }
       } catch (_) {}
@@ -2876,6 +2961,7 @@
       // Strictly append transcript to the very end of the input field
       appendedToInput = appendTranscriptToInput(transcript);
       activeUploadBlob = null;
+      inflightSttBackup = null;
       if (appendedToInput && pendingSttJob) {
         clearPendingSttJob();
       }
@@ -2888,21 +2974,28 @@
       if (hasDirtyMicResources()) releaseMicStreamAndRestoreAudio(true);
       if (myToken === sttSessionToken) {
         const canSaveBlob = Boolean(activeUploadBlob && activeUploadBlob.size >= 256);
+        const wasHidden = typeof document !== 'undefined' && document.visibilityState === 'hidden';
         const isRecoverable = Boolean(
           canSaveBlob && (
-            (err && err.isTransientNetwork) ||
+            wasHidden ||
+            (err && (err.isTransientNetwork || err.name === 'AbortError' || err.name === 'NetworkError')) ||
             (typeof navigator !== 'undefined' && navigator.onLine === false)
           )
         );
         if (isRecoverable) {
-          savePendingSttJob(activeUploadBlob, activeUploadExt, elapsedSec);
-          showToast('Network error — voice saved for retry');
+          const needsDsp = Boolean(inflightSttBackup && inflightSttBackup.needsPreprocess);
+          savePendingSttJob(activeUploadBlob, activeUploadExt, elapsedSec, {
+            reason: wasHidden ? 'background' : 'error',
+            needsPreprocess: needsDsp
+          });
+          showToast(wasHidden ? 'Recording saved — tap to transcribe' : 'Network error — voice saved for retry');
         } else {
           showToast(err && err.message ? err.message : 'Transcription error');
         }
       }
     } finally {
       if (myToken === sttSessionToken) {
+        inflightSttBackup = null;
         state.autoSendAfterTranscribe = false;
         if (hasDirtyMicResources()) releaseMicStreamAndRestoreAudio(true);
         applyAppMicLock('idle');
@@ -2950,6 +3043,7 @@
         return;
       }
 
+      const beforeSendSeq = Number(state.userSendSeq) || 0;
       const beforeChat = typeof getActiveChat === 'function' ? getActiveChat() : null;
       const beforeChatId = beforeChat ? beforeChat.id : state.activeChatId;
       const beforeMsgs = beforeChat && Array.isArray(beforeChat.messages) ? beforeChat.messages : [];
@@ -2959,6 +3053,8 @@
 
       const restoreInputIfNotInChat = () => {
         if (!expectedTrim) return;
+        // If handleSendOrStop() committed the message to chat, chat.js owns recovery; never resurrect sent text
+        if ((Number(state.userSendSeq) || 0) > beforeSendSeq) return;
         const afterChat =
           (Array.isArray(state.chats) ? state.chats.find((c) => c && c.id === beforeChatId) : null) ||
           (typeof getActiveChat === 'function' ? getActiveChat() : null);
@@ -2967,7 +3063,7 @@
           afterMsgs.length > beforeCount ||
           afterMsgs.some((m) => m && m.role === 'user' && m.id !== beforeLastId && String(m.text || '').trim() === expectedTrim)
         );
-        if (!appearedInChat && chatInput.value.trim() !== expectedTrim) {
+        if (!appearedInChat && !chatInput.value.trim()) {
           chatInput.value = snapshotBeforeSend;
           chatInput.dataset.jumpCaretEnd = '1';
           persistComposerDraftImmediate(chatInput.value);
@@ -3023,7 +3119,28 @@
         ? endpoint.model.trim()
         : state.sttId;
       const sttMeta = STT_MODELS.find((s) => s.id === sttId) || null;
-      const fetchResult = await fetchSttWithRetry(endpoint, job.blob, job.ext || '.wav', sttId, myToken);
+      let uploadBlob = job.blob;
+      let uploadExt = job.ext || '.wav';
+      if (job.needsPreprocess) {
+        try {
+          const enhanced = await preprocessSttAudioBlob(job.blob, job.elapsedSec || 1);
+          if (myToken !== sttSessionToken) return false;
+          if (enhanced && enhanced.noiseOnly) {
+            clearPendingSttJob();
+            showToast('No speech recognized');
+            return false;
+          }
+          if (enhanced && enhanced.blob && enhanced.blob.size >= 256) {
+            uploadBlob = enhanced.blob;
+            uploadExt = enhanced.ext || '.wav';
+            savePendingSttJob(uploadBlob, uploadExt, job.elapsedSec || 1, {
+              reason: job.reason || 'background',
+              needsPreprocess: false
+            });
+          }
+        } catch (_) {}
+      }
+      const fetchResult = await fetchSttWithRetry(endpoint, uploadBlob, uploadExt, sttId, myToken);
       if (!fetchResult || fetchResult.canceled || myToken !== sttSessionToken) {
         return false;
       }
@@ -3077,13 +3194,26 @@
 
   window.addEventListener('online', () => {
     syncPendingSttBar();
-    if (pendingSttJob && !pendingSttRetrying && state.micState === 'idle' && !state.micStarting && !state.handsFree) {
+    if (
+      pendingSttJob &&
+      pendingSttJob.reason !== 'background' &&
+      !pendingSttRetrying &&
+      state.micState === 'idle' &&
+      !state.micStarting &&
+      !state.handsFree
+    ) {
       retryPendingSttJob({ silentOffline: true });
     }
   });
 
   window.addEventListener('offline', () => {
     syncPendingSttBar();
+  });
+
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible') {
+      syncPendingSttBar();
+    }
   });
 
   micBtn.addEventListener('click', () => {

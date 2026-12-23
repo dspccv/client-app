@@ -844,7 +844,8 @@
       composerDraftSaveTimer = null;
     }
     const text = typeof rawVal === 'string' ? rawVal.slice(0, COMPOSER_DRAFT_MAX_CHARS) : '';
-    if (lastSavedComposerDraft === text) return;
+    // Never short-circuit clearing an empty draft: external writers or pre-debounce sends must always purge localStorage
+    if (text && lastSavedComposerDraft === text) return;
     lastSavedComposerDraft = text;
     try {
       if (!window.localStorage) return;
@@ -854,6 +855,10 @@
         window.localStorage.removeItem(COMPOSER_DRAFT_STORAGE_KEY);
       }
     } catch (_) {}
+  }
+
+  function clearComposerDraft() {
+    writeComposerDraftNow('');
   }
 
   function scheduleComposerDraftSave(immediate = false) {
@@ -2503,6 +2508,8 @@
     syncHeader: syncHeaderUI,
     syncSendButton,
     updateComposerLayout,
+    saveComposerDraft: writeComposerDraftNow,
+    clearComposerDraft,
     syncViewport,
     syncFloatingPanelsPosition,
     updateScrollBottomBtn,

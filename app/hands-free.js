@@ -126,8 +126,8 @@
   const HF_SWIPE_MIN_DURATION_MS = 85;
   const HF_SWIPE_MAX_VISUAL_PX = 58;
   const HF_HEADSET_MINI_SVG = '<svg class="hf-pill-headset" viewBox="0 0 24 24" aria-hidden="true"><path d="M4.5 13v-1.8a7.5 7.5 0 0 1 15 0V13"></path><rect x="3" y="12" width="3.4" height="5.4" rx="1.6"></rect><rect x="17.6" y="12" width="3.4" height="5.4" rx="1.6"></rect><path d="M19.3 17.4v.6a2.8 2.8 0 0 1-2.8 2.8h-2.8"></path><circle cx="12.5" cy="20.8" r="1.05" fill="currentColor" stroke="none"></circle></svg>';
-  const HF_SWIPE_ARROW_UP_SVG = '<svg class="hf-pill-arrow is-up" viewBox="0 0 14 11" aria-hidden="true"><polyline points="1.4 9.6 7 1.8 12.6 9.6"></polyline></svg>';
-  const HF_SWIPE_ARROW_DOWN_SVG = '<svg class="hf-pill-arrow is-down" viewBox="0 0 14 11" aria-hidden="true"><polyline points="1.4 1.4 7 9.2 12.6 1.4"></polyline></svg>';
+  const HF_SWIPE_ARROW_UP_SVG = '<svg class="hf-pill-arrow is-up" viewBox="0 0 14 14" aria-hidden="true"><path d="M6.35 1.18Q7.00 0.35 7.65 1.18L13.00 8.02Q13.65 8.85 12.60 8.85L10.10 8.85Q9.55 8.85 9.55 9.40L9.55 12.55Q9.55 13.65 8.45 13.65L5.55 13.65Q4.45 13.65 4.45 12.55L4.45 9.40Q4.45 8.85 3.90 8.85L1.40 8.85Q0.35 8.85 1.00 8.02Z"></path></svg>';
+  const HF_SWIPE_ARROW_DOWN_SVG = '<svg class="hf-pill-arrow is-down" viewBox="0 0 14 14" aria-hidden="true"><path d="M6.35 12.82Q7.00 13.65 7.65 12.82L13.00 5.98Q13.65 5.15 12.60 5.15L10.10 5.15Q9.55 5.15 9.55 4.60L9.55 1.45Q9.55 0.35 8.45 0.35L5.55 0.35Q4.45 0.35 4.45 1.45L4.45 4.60Q4.45 5.15 3.90 5.15L1.40 5.15Q0.35 5.15 1.00 5.98Z"></path></svg>';
 
   function canSwipeDownForPhase(p = phase) {
     return p === 'thinking' || p === 'generating' || p === 'speaking' || p === 'audio_paused';
@@ -580,8 +580,9 @@
         -webkit-backdrop-filter: none !important;
         text-align: center !important;
         white-space: nowrap !important;
-        pointer-events: auto !important;
-        touch-action: manipulation !important;
+        pointer-events: none !important;
+        user-select: none !important;
+        -webkit-user-select: none !important;
         opacity: 1 !important;
         transform: translate3d(-50%, -50%, 0) scale(1) !important;
         -webkit-transform: translate3d(-50%, -50%, 0) scale(1) !important;
@@ -593,14 +594,12 @@
         transform: translate3d(-50%, -50%, 0) scale(0.94) !important;
         -webkit-transform: translate3d(-50%, -50%, 0) scale(0.94) !important;
       }
-      #handsFreeOverlay .hf-action-pill.is-armed,
-      #handsFreeOverlay .hf-action-pill:active:not(.is-hidden) {
+      #handsFreeOverlay .hf-action-pill.is-armed {
         background: color-mix(in srgb, var(--cs-chat-bg, var(--bg, #000000)) 88%, #ffffff) !important;
         transform: translate3d(-50%, -50%, 0) scale(1.04) !important;
         -webkit-transform: translate3d(-50%, -50%, 0) scale(1.04) !important;
       }
-      html.cs-chat-light #handsFreeOverlay .hf-action-pill.is-armed,
-      html.cs-chat-light #handsFreeOverlay .hf-action-pill:active:not(.is-hidden) {
+      html.cs-chat-light #handsFreeOverlay .hf-action-pill.is-armed {
         background: color-mix(in srgb, var(--cs-chat-bg, var(--bg, #000000)) 92%, #000000) !important;
       }
       #handsFreeOverlay .hf-action-pill .hf-pill-title {
@@ -636,12 +635,10 @@
       html.cs-chat-light #handsFreeOverlay .hf-action-pill .hf-pill-sub {
         color: rgba(20, 21, 25, 0.68) !important;
       }
-      #handsFreeOverlay .hf-action-pill.is-armed .hf-pill-sub,
-      #handsFreeOverlay .hf-action-pill:active:not(.is-hidden) .hf-pill-sub {
+      #handsFreeOverlay .hf-action-pill.is-armed .hf-pill-sub {
         color: rgba(224, 230, 246, 0.86) !important;
       }
-      html.cs-chat-light #handsFreeOverlay .hf-action-pill.is-armed .hf-pill-sub,
-      html.cs-chat-light #handsFreeOverlay .hf-action-pill:active:not(.is-hidden) .hf-pill-sub {
+      html.cs-chat-light #handsFreeOverlay .hf-action-pill.is-armed .hf-pill-sub {
         color: rgba(20, 21, 25, 0.88) !important;
       }
       #handsFreeOverlay .hf-action-pill .hf-pill-sub-text {
@@ -654,13 +651,10 @@
       }
       #handsFreeOverlay .hf-action-pill .hf-pill-arrow {
         width: 14px !important;
-        height: 10.5px !important;
+        height: 13.5px !important;
         flex-shrink: 0 !important;
-        stroke: currentColor !important;
-        fill: none !important;
-        stroke-width: 1.75 !important;
-        stroke-linecap: round !important;
-        stroke-linejoin: round !important;
+        fill: currentColor !important;
+        stroke: none !important;
         display: block !important;
       }
       #handsFreeOverlay .hf-action-pill .hf-pill-headset {
@@ -752,35 +746,20 @@
     if (!topActionPillEl || !topActionPillEl.isConnected) {
       topActionPillEl = document.getElementById('hfTopPill');
       if (!topActionPillEl) {
-        topActionPillEl = document.createElement('button');
+        topActionPillEl = document.createElement('div');
         topActionPillEl.id = 'hfTopPill';
-        topActionPillEl.type = 'button';
         topActionPillEl.className = 'hf-action-pill hf-action-pill-top';
-        topActionPillEl.setAttribute('aria-label', 'Exit Hands Free');
-        topActionPillEl.addEventListener('click', (e) => {
-          e.preventDefault();
-          e.stopPropagation();
-          if (!state.handsFree) return;
-          suppressGhostClickUntil = Date.now() + 420;
-          exitHandsFree();
-        });
+        topActionPillEl.setAttribute('aria-hidden', 'true');
         overlayEl.appendChild(topActionPillEl);
       }
     }
     if (!bottomActionPillEl || !bottomActionPillEl.isConnected) {
       bottomActionPillEl = document.getElementById('hfBottomPill');
       if (!bottomActionPillEl) {
-        bottomActionPillEl = document.createElement('button');
+        bottomActionPillEl = document.createElement('div');
         bottomActionPillEl.id = 'hfBottomPill';
-        bottomActionPillEl.type = 'button';
         bottomActionPillEl.className = 'hf-action-pill hf-action-pill-bottom is-hidden';
-        bottomActionPillEl.setAttribute('aria-label', 'Cancel or interrupt');
-        bottomActionPillEl.addEventListener('click', (e) => {
-          e.preventDefault();
-          e.stopPropagation();
-          if (!state.handsFree || !canSwipeDownForPhase()) return;
-          handleSecondaryAction(true);
-        });
+        bottomActionPillEl.setAttribute('aria-hidden', 'true');
         overlayEl.appendChild(bottomActionPillEl);
       }
     }
@@ -833,8 +812,7 @@
       topActionPillEl.innerHTML = `<span class="hf-pill-title">Exit</span><span class="hf-pill-sub">${HF_SWIPE_ARROW_UP_SVG}<span class="hf-pill-sub-text">Swipe up</span>${HF_SWIPE_ARROW_UP_SVG}</span>`;
     }
     topActionPillEl.classList.toggle('is-hidden', !state.handsFree);
-    topActionPillEl.setAttribute('aria-hidden', String(!state.handsFree));
-    topActionPillEl.tabIndex = state.handsFree ? 0 : -1;
+    topActionPillEl.setAttribute('aria-hidden', 'true');
 
     const showBottom = Boolean(state.handsFree && canSwipeDownForPhase(phase));
     const isAiAudioActive = phase === 'speaking' || phase === 'audio_paused';
@@ -851,13 +829,11 @@
           ? `<span class="hf-pill-sub-text"><span>Swipe down / ${safeHint}</span>${HF_HEADSET_MINI_SVG}</span>`
           : '<span class="hf-pill-sub-text"><span>Swipe down</span></span>';
         bottomActionPillEl.innerHTML = `<span class="hf-pill-title">Interrupt</span><span class="hf-pill-sub">${HF_SWIPE_ARROW_DOWN_SVG}${subContent}${HF_SWIPE_ARROW_DOWN_SVG}</span>`;
-        bottomActionPillEl.setAttribute('aria-label', 'Interrupt');
       }
     }
     bottomActionPillEl.classList.toggle('is-ai-speaking', Boolean(showBottom && isAiAudioActive));
     bottomActionPillEl.classList.toggle('is-hidden', !showBottom);
-    bottomActionPillEl.setAttribute('aria-hidden', String(!showBottom));
-    bottomActionPillEl.tabIndex = showBottom ? 0 : -1;
+    bottomActionPillEl.setAttribute('aria-hidden', 'true');
     if (state.handsFree) {
       positionActionPills();
     }
@@ -1594,9 +1570,7 @@
     const isAllowedControl = (el) => Boolean(
       el && (
         el === ringBtnEl ||
-        el === handsFreeBtnEl ||
-        el === topActionPillEl ||
-        el === bottomActionPillEl
+        el === handsFreeBtnEl
       )
     );
     const ae = document.activeElement;
@@ -1618,7 +1592,7 @@
         el.setAttribute('aria-disabled', 'true');
       });
     } else {
-      [ringBtnEl, handsFreeBtnEl, topActionPillEl, bottomActionPillEl].forEach((el) => {
+      [ringBtnEl, handsFreeBtnEl].forEach((el) => {
         if (!el) return;
         el.disabled = false;
         el.removeAttribute('aria-disabled');
@@ -3236,8 +3210,6 @@
       target &&
       (
         (ringBtnEl && (target === ringBtnEl || ringBtnEl.contains(target))) ||
-        (topActionPillEl && (target === topActionPillEl || topActionPillEl.contains(target))) ||
-        (bottomActionPillEl && (target === bottomActionPillEl || bottomActionPillEl.contains(target))) ||
         (handsFreeBtnEl && (target === handsFreeBtnEl || handsFreeBtnEl.contains(target))) ||
         (micScrimEl && target === micScrimEl)
       )

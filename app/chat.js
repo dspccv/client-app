@@ -6218,10 +6218,18 @@
       text,
       attachments: attachments.length > 0 ? attachments : undefined
     });
+    state.userSendSeq = (Number(state.userSendSeq) || 0) + 1;
     persistChat(chat);
 
     chatInput.value = '';
     delete chatInput.dataset.jumpCaretEnd;
+    if (APP.ui && typeof APP.ui.clearComposerDraft === 'function') {
+      APP.ui.clearComposerDraft();
+    } else {
+      try {
+        if (window.localStorage) window.localStorage.removeItem('OpenRouterPWA_ComposerDraft_v1');
+      } catch (_) {}
+    }
     state.pendingAttachments = [];
     if (APP.feed) APP.feed.renderAttachTray();
     if (APP.ui) APP.ui.updateComposerLayout();
