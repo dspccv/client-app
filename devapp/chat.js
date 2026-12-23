@@ -2811,18 +2811,23 @@
 
   async function resolveActiveAttachmentsForTurn(turnPlan, chat = null) {
     const resolved = new Map();
-    const refImgs = (chat && chat.reference && Array.isArray(chat.reference.images)) ? chat.reference.images : [];
+    const normRef = normalizeChatReference(chat && chat.reference);
+    const refImgs = (normRef && Array.isArray(normRef.images)) ? normRef.images : [];
     for (let ri = 0; ri < refImgs.length; ri++) {
       const rim = refImgs[ri];
-      if (!rim || !rim.mediaId || resolved.has(rim)) continue;
-      if (APP.media) {
+      if (!rim) continue;
+      const mapKey = rim.mediaId ? `ref:${rim.mediaId}` : rim;
+      if (resolved.has(mapKey)) continue;
+      if (rim.mediaId && APP.media) {
         if (APP.media.isReady && APP.media.isReady() && !APP.media.has(rim.mediaId)) {
-          resolved.set(rim, { missing: true });
+          resolved.set(mapKey, { missing: true });
           continue;
         }
         const dataUrl = await APP.media.getDataUrl(rim.mediaId, rim.mimeType || 'image/jpeg');
-        if (!dataUrl) resolved.set(rim, { missing: true });
-        else resolved.set(rim, { kind: 'image', dataUrl });
+        if (!dataUrl) resolved.set(mapKey, { missing: true });
+        else resolved.set(mapKey, { kind: 'image', dataUrl });
+      } else if (typeof rim.dataUrl === 'string' && /^data:image\//i.test(rim.dataUrl)) {
+        resolved.set(mapKey, { kind: 'image', dataUrl: rim.dataUrl });
       }
     }
     if (!turnPlan || !Array.isArray(turnPlan.activeAtts) || turnPlan.activeAtts.length === 0) {
@@ -6595,7 +6600,11 @@
     if (chatRef && Array.isArray(chatRef.images) && chatRef.images.length > 0) {
       for (let ri = 0; ri < chatRef.images.length; ri++) {
         const rim = chatRef.images[ri];
-        const res = resolvedAttMap && resolvedAttMap.has(rim) ? resolvedAttMap.get(rim) : null;
+        if (!rim) continue;
+        const mapKey = rim.mediaId ? `ref:${rim.mediaId}` : rim;
+        const res = resolvedAttMap
+          ? (resolvedAttMap.get(mapKey) || resolvedAttMap.get(rim) || null)
+          : null;
         if (res && res.dataUrl && /^data:image\//i.test(res.dataUrl)) {
           refImageParts.push({ type: 'image_url', image_url: { url: res.dataUrl } });
         }
