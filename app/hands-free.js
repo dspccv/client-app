@@ -126,6 +126,8 @@
   const HF_SWIPE_MIN_DURATION_MS = 85;
   const HF_SWIPE_MAX_VISUAL_PX = 58;
   const HF_HEADSET_MINI_SVG = '<svg class="hf-pill-headset" viewBox="0 0 24 24" aria-hidden="true"><path d="M4.5 13v-1.8a7.5 7.5 0 0 1 15 0V13"></path><rect x="3" y="12" width="3.4" height="5.4" rx="1.6"></rect><rect x="17.6" y="12" width="3.4" height="5.4" rx="1.6"></rect><path d="M19.3 17.4v.6a2.8 2.8 0 0 1-2.8 2.8h-2.8"></path><circle cx="12.5" cy="20.8" r="1.05" fill="currentColor" stroke="none"></circle></svg>';
+  const HF_SWIPE_ARROW_UP_SVG = '<svg class="hf-pill-arrow is-up" viewBox="0 0 14 11" aria-hidden="true"><polyline points="1.4 9.6 7 1.8 12.6 9.6"></polyline></svg>';
+  const HF_SWIPE_ARROW_DOWN_SVG = '<svg class="hf-pill-arrow is-down" viewBox="0 0 14 11" aria-hidden="true"><polyline points="1.4 1.4 7 9.2 12.6 1.4"></polyline></svg>';
 
   function canSwipeDownForPhase(p = phase) {
     return p === 'thinking' || p === 'generating' || p === 'speaking' || p === 'audio_paused';
@@ -570,9 +572,9 @@
         gap: 3px !important;
         min-width: 156px !important;
         max-width: calc(100% - 28px) !important;
-        padding: 11px 28px 12px !important;
+        padding: 11px 24px 12px !important;
         border-radius: 9999px !important;
-        background: rgba(7, 8, 13, 0.74) !important;
+        background: var(--cs-chat-bg, var(--bg, #000000)) !important;
         box-shadow: none !important;
         backdrop-filter: none !important;
         -webkit-backdrop-filter: none !important;
@@ -593,9 +595,13 @@
       }
       #handsFreeOverlay .hf-action-pill.is-armed,
       #handsFreeOverlay .hf-action-pill:active:not(.is-hidden) {
-        background: rgba(18, 20, 30, 0.90) !important;
+        background: color-mix(in srgb, var(--cs-chat-bg, var(--bg, #000000)) 88%, #ffffff) !important;
         transform: translate3d(-50%, -50%, 0) scale(1.04) !important;
         -webkit-transform: translate3d(-50%, -50%, 0) scale(1.04) !important;
+      }
+      html.cs-chat-light #handsFreeOverlay .hf-action-pill.is-armed,
+      html.cs-chat-light #handsFreeOverlay .hf-action-pill:active:not(.is-hidden) {
+        background: color-mix(in srgb, var(--cs-chat-bg, var(--bg, #000000)) 92%, #000000) !important;
       }
       #handsFreeOverlay .hf-action-pill .hf-pill-title {
         display: block !important;
@@ -607,6 +613,9 @@
         color: rgba(248, 250, 255, 0.96) !important;
         transition: color 0.22s ease !important;
       }
+      html.cs-chat-light #handsFreeOverlay .hf-action-pill:not(.is-ai-speaking) .hf-pill-title {
+        color: rgba(20, 21, 25, 0.94) !important;
+      }
       #handsFreeOverlay .hf-action-pill.is-ai-speaking .hf-pill-title {
         color: var(--hf-ai-pill-color, var(--hf-ai-color, #B8ECFF)) !important;
       }
@@ -614,7 +623,7 @@
         display: inline-flex !important;
         align-items: center !important;
         justify-content: center !important;
-        gap: 5px !important;
+        gap: 6px !important;
         max-width: 100% !important;
         font-family: var(--font-sans) !important;
         font-size: 14.5px !important;
@@ -622,12 +631,37 @@
         line-height: 1.24 !important;
         letter-spacing: -0.008em !important;
         color: rgba(204, 212, 232, 0.68) !important;
-        overflow: hidden !important;
-        text-overflow: ellipsis !important;
+        overflow: visible !important;
+      }
+      html.cs-chat-light #handsFreeOverlay .hf-action-pill .hf-pill-sub {
+        color: rgba(20, 21, 25, 0.68) !important;
       }
       #handsFreeOverlay .hf-action-pill.is-armed .hf-pill-sub,
       #handsFreeOverlay .hf-action-pill:active:not(.is-hidden) .hf-pill-sub {
         color: rgba(224, 230, 246, 0.86) !important;
+      }
+      html.cs-chat-light #handsFreeOverlay .hf-action-pill.is-armed .hf-pill-sub,
+      html.cs-chat-light #handsFreeOverlay .hf-action-pill:active:not(.is-hidden) .hf-pill-sub {
+        color: rgba(20, 21, 25, 0.88) !important;
+      }
+      #handsFreeOverlay .hf-action-pill .hf-pill-sub-text {
+        display: inline-flex !important;
+        align-items: center !important;
+        gap: 5px !important;
+        min-width: 0 !important;
+        overflow: hidden !important;
+        text-overflow: ellipsis !important;
+      }
+      #handsFreeOverlay .hf-action-pill .hf-pill-arrow {
+        width: 14px !important;
+        height: 10.5px !important;
+        flex-shrink: 0 !important;
+        stroke: currentColor !important;
+        fill: none !important;
+        stroke-width: 1.75 !important;
+        stroke-linecap: round !important;
+        stroke-linejoin: round !important;
+        display: block !important;
       }
       #handsFreeOverlay .hf-action-pill .hf-pill-headset {
         width: 15px !important;
@@ -660,7 +694,7 @@
         pointer-events: none !important;
       }
 
-      /* Fullscreen semi-transparent dark lock scrim for the ENTIRE Hands-Free session (zero blur, sits strictly UNDER ring & expanded pill / Hands-Free btn) */
+      /* Fullscreen semi-transparent dark lock scrim covering the ENTIRE screen (incl. #bottomDock & #handsFreeBtn), strictly under #handsFreeOverlay */
       #hfMicScrim {
         position: absolute;
         inset: 0;
@@ -677,7 +711,7 @@
           visibility 0s linear 0.18s;
       }
       body.hands-free-active #hfMicScrim {
-        z-index: 47 !important;
+        z-index: 52 !important;
         opacity: 1;
         visibility: visible;
         pointer-events: auto !important;
@@ -689,100 +723,23 @@
         background: rgba(4, 5, 10, 0.62);
       }
 
-      /* Lift ring strictly above #hfMicScrim (47) while letting empty space around ring hit the lock scrim */
+      /* Lift ring and swipe pills strictly above #hfMicScrim (52) while letting empty space hit the fullscreen scrim */
       body.hands-free-active #handsFreeOverlay {
-        z-index: 49 !important;
+        z-index: 53 !important;
         pointer-events: none !important;
       }
       body.hands-free-active #handsFreeRingBtn {
         pointer-events: auto !important;
       }
 
-      /* Break #bottomDock stacking context for the entire Hands-Free session so composer sits under scrim (44 < 47)
-         while expanded persona pill (or collapsed #handsFreeBtn alone) stays uncovered above scrim (51 > 47) */
-      body.hands-free-active #bottomDock {
-        z-index: auto !important;
-      }
-      body.hands-free-active #bottomDock::before,
-      body.hands-free-active #bottomDock::after {
-        z-index: 42 !important;
-      }
-      body.hands-free-active #composerCapsule {
-        z-index: 44 !important;
-        pointer-events: none !important;
-      }
-      body.hands-free-active #composerCapsule *,
+      /* Entire dock, header and feed sit beneath #hfMicScrim (50 < 52) for uniform fullscreen tinting */
+      body.hands-free-active #bottomDock,
+      body.hands-free-active #bottomDock *,
       body.hands-free-active #topHeader,
       body.hands-free-active #topHeader *,
       body.hands-free-active #chatFeed,
       body.hands-free-active #chatFeed * {
         pointer-events: none !important;
-      }
-      body.hands-free-active #btn-send {
-        pointer-events: none !important;
-        opacity: 0.32 !important;
-        background-color: transparent !important;
-        color: var(--text-muted) !important;
-        box-shadow: none !important;
-      }
-
-      /* Case A: Expanded persona pill stays completely uncovered above scrim (51 > 47); all controls on it disabled except #handsFreeBtn */
-      html:not(.t2-collapsed) body.hands-free-active #tier2Row:not(.is-collapsed) {
-        z-index: 51 !important;
-        pointer-events: none !important;
-      }
-      html:not(.t2-collapsed) body.hands-free-active #tier2Row:not(.is-collapsed) #personaDockBtn {
-        opacity: 1 !important;
-        pointer-events: none !important;
-      }
-      html:not(.t2-collapsed) body.hands-free-active #tier2Row:not(.is-collapsed) #audioDockBtn,
-      html:not(.t2-collapsed) body.hands-free-active #tier2Row:not(.is-collapsed) #ttsScrubBar,
-      html:not(.t2-collapsed) body.hands-free-active #tier2Row:not(.is-collapsed) #autoTtsBtn {
-        opacity: 0.36 !important;
-        pointer-events: none !important;
-      }
-      html:not(.t2-collapsed) body.hands-free-active #tier2Row:not(.is-collapsed) #handsFreeBtn {
-        opacity: 1 !important;
-        pointer-events: auto !important;
-      }
-
-      /* Case B: Collapsed tier-2 row sits under scrim EXCEPT #handsFreeBtn alone (51 > 47) */
-      html.t2-collapsed body.hands-free-active #tier2Row,
-      body.hands-free-active #tier2Row.is-collapsed {
-        z-index: auto !important;
-        isolation: auto !important;
-        transform: none !important;
-        -webkit-backface-visibility: visible !important;
-        backface-visibility: visible !important;
-        pointer-events: none !important;
-      }
-      html.t2-collapsed body.hands-free-active #tier2Row .t2-pill-shell,
-      body.hands-free-active #tier2Row.is-collapsed .t2-pill-shell,
-      html.t2-collapsed body.hands-free-active #tier2Row .t2-pill-aura,
-      body.hands-free-active #tier2Row.is-collapsed .t2-pill-aura {
-        z-index: 43 !important;
-      }
-      html.t2-collapsed body.hands-free-active #tier2Row .t2-agent-pair,
-      body.hands-free-active #tier2Row.is-collapsed .t2-agent-pair,
-      html.t2-collapsed body.hands-free-active #tier2Row #ttsScrubBar,
-      body.hands-free-active #tier2Row.is-collapsed #ttsScrubBar,
-      html.t2-collapsed body.hands-free-active #tier2Row #autoTtsBtn,
-      body.hands-free-active #tier2Row.is-collapsed #autoTtsBtn {
-        position: relative !important;
-        z-index: 44 !important;
-        pointer-events: none !important;
-      }
-      html.t2-collapsed body.hands-free-active #tier2Row .t2-modes-pair,
-      body.hands-free-active #tier2Row.is-collapsed .t2-modes-pair {
-        z-index: auto !important;
-        pointer-events: none !important;
-      }
-      html.t2-collapsed body.hands-free-active #tier2Row #handsFreeBtn,
-      body.hands-free-active #tier2Row.is-collapsed #handsFreeBtn {
-        position: relative !important;
-        z-index: 51 !important;
-        opacity: 1 !important;
-        pointer-events: auto !important;
       }
     `;
     hudStylesInjected = true;
@@ -873,7 +830,7 @@
     const topSig = state.handsFree ? 'exit' : 'off';
     if (topSig !== lastTopPillSig) {
       lastTopPillSig = topSig;
-      topActionPillEl.innerHTML = '<span class="hf-pill-title">Exit</span><span class="hf-pill-sub">Swipe up</span>';
+      topActionPillEl.innerHTML = `<span class="hf-pill-title">Exit</span><span class="hf-pill-sub">${HF_SWIPE_ARROW_UP_SVG}<span class="hf-pill-sub-text">Swipe up</span>${HF_SWIPE_ARROW_UP_SVG}</span>`;
     }
     topActionPillEl.classList.toggle('is-hidden', !state.handsFree);
     topActionPillEl.setAttribute('aria-hidden', String(!state.handsFree));
@@ -890,10 +847,10 @@
         const safeHint = hsHint
           ? (typeof escapeHtml === 'function' ? escapeHtml(hsHint) : hsHint)
           : '';
-        const subHtml = safeHint
-          ? `<span>Swipe down / ${safeHint}</span>${HF_HEADSET_MINI_SVG}`
-          : '<span>Swipe down</span>';
-        bottomActionPillEl.innerHTML = `<span class="hf-pill-title">Interrupt</span><span class="hf-pill-sub">${subHtml}</span>`;
+        const subContent = safeHint
+          ? `<span class="hf-pill-sub-text"><span>Swipe down / ${safeHint}</span>${HF_HEADSET_MINI_SVG}</span>`
+          : '<span class="hf-pill-sub-text"><span>Swipe down</span></span>';
+        bottomActionPillEl.innerHTML = `<span class="hf-pill-title">Interrupt</span><span class="hf-pill-sub">${HF_SWIPE_ARROW_DOWN_SVG}${subContent}${HF_SWIPE_ARROW_DOWN_SVG}</span>`;
         bottomActionPillEl.setAttribute('aria-label', 'Interrupt');
       }
     }
@@ -926,14 +883,38 @@
       micScrimEl.id = 'hfMicScrim';
       micScrimEl.setAttribute('aria-hidden', 'true');
 
+      let scrimDownOnHfBtn = false;
+      const isPointInHandsFreeBtn = (x, y) => {
+        if (!handsFreeBtnEl) return false;
+        const r = handsFreeBtnEl.getBoundingClientRect();
+        return r.width > 0 && r.height > 0 && x >= r.left && x <= r.right && y >= r.top && y <= r.bottom;
+      };
       const swallowEvent = (e) => {
         if (!state.handsFree) return;
         e.preventDefault();
         e.stopPropagation();
       };
-      micScrimEl.addEventListener('pointerdown', swallowEvent);
+      micScrimEl.addEventListener('pointerdown', (e) => {
+        if (!state.handsFree) return;
+        scrimDownOnHfBtn = isPointInHandsFreeBtn(e.clientX, e.clientY);
+        e.preventDefault();
+        e.stopPropagation();
+      });
       micScrimEl.addEventListener('pointermove', swallowEvent);
-      micScrimEl.addEventListener('pointerup', swallowEvent);
+      micScrimEl.addEventListener('pointerup', (e) => {
+        if (!state.handsFree) return;
+        const shouldExit = scrimDownOnHfBtn && isPointInHandsFreeBtn(e.clientX, e.clientY);
+        scrimDownOnHfBtn = false;
+        e.preventDefault();
+        e.stopPropagation();
+        if (shouldExit) {
+          suppressGhostClickUntil = Date.now() + 420;
+          exitHandsFree();
+        }
+      });
+      micScrimEl.addEventListener('pointercancel', () => {
+        scrimDownOnHfBtn = false;
+      });
       micScrimEl.addEventListener('mousedown', swallowEvent);
       micScrimEl.addEventListener('click', swallowEvent);
       micScrimEl.addEventListener('touchmove', swallowEvent, { passive: false });
@@ -1107,8 +1088,10 @@
 
     const cx = cssSize * 0.5;
     const cy = cssSize * 0.5;
-    const ringThickness = Math.max(22, Math.round(hudBtnSize * 0.118));
-    const R = (hudBtnSize * 0.5) - (ringThickness * 0.52);
+    const baseThickness = Math.max(22, Math.round(hudBtnSize * 0.118));
+    const outerR = (hudBtnSize * 0.5) - (baseThickness * 0.02);
+    const ringThickness = Math.max(20, Math.round(baseThickness * 0.9));
+    const R = outerR - (ringThickness * 0.5);
     const innerR = Math.max(36, R - ringThickness * 0.5);
     const tSec = nowMs * 0.001;
 
@@ -1246,8 +1229,8 @@
       ctx.beginPath();
       if (isFull) ctx.arc(cx, cy, dynR, 0, Math.PI * 2);
       else ctx.arc(cx, cy, R, startA, endA, false);
-      ctx.strokeStyle = `rgba(255, 255, 255, ${(wa * (0.24 + breath * 0.09 + vp * 0.24)).toFixed(3)})`;
-      ctx.lineWidth = ringThickness + 12 + vp * 18;
+      ctx.strokeStyle = `rgba(255, 255, 255, ${(wa * (0.24 + breath * 0.09)).toFixed(3)})`;
+      ctx.lineWidth = ringThickness + 12 + vp * 12.8;
       ctx.lineCap = isFull ? 'butt' : 'round';
       ctx.stroke();
 
@@ -1293,12 +1276,13 @@
       const idleBreath = wantsAi ? (0.06 * (0.5 + 0.5 * Math.sin(tSec * 2.8))) : 0;
       const ap = wantsAi ? Math.min(1, ringAnim.aiPulse + idleBreath) : ringAnim.aiPulse;
       const dynR = R + ap * 2.8;
+      const litBase = boostRingExposure(activeAiPalette.r, activeAiPalette.g, activeAiPalette.b, 0);
       const lit = boostRingExposure(activeAiPalette.r, activeAiPalette.g, activeAiPalette.b, ap);
 
       ctx.beginPath();
       ctx.arc(cx, cy, dynR, 0, Math.PI * 2);
-      ctx.strokeStyle = `rgba(${lit.r}, ${lit.g}, ${lit.b}, ${(aa * (0.22 + ap * 0.32)).toFixed(3)})`;
-      ctx.lineWidth = ringThickness + 12 + ap * 27;
+      ctx.strokeStyle = `rgba(${litBase.r}, ${litBase.g}, ${litBase.b}, ${(aa * 0.22).toFixed(3)})`;
+      ctx.lineWidth = ringThickness + 12 + ap * 20.3;
       ctx.lineCap = 'butt';
       ctx.stroke();
 

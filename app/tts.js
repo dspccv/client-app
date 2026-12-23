@@ -55,8 +55,8 @@
 
   const SILENT_WAV_URL = createSilentWavDataUrl(0.05, 8000);
 
-  // 8s sub-audible (-90.3 dBFS, 10 Hz +/-1 LSB) WAV Blob keeps iOS Safari background audio session & JS alive
-  // across chunk boundaries, STT transcription, and LLM streaming without ever dropping activeAudioCount to 0.
+  // 8s continuous sub-audible (-84.3 dBFS, 24 Hz exact-cycle sine) WAV Blob keeps iOS Safari background audio session
+  // alive across chunk boundaries, STT transcription, and LLM streaming without triggering CoreAudio silence suspension.
   function createKeepaliveWavBlobUrl(durationSec = 8.0, sampleRate = 8000) {
     const numSamples = Math.max(8000, Math.round(sampleRate * durationSec));
     const dataSize = numSamples * 2;
@@ -78,10 +78,10 @@
     v.setUint16(34, 16, true);
     writeStr(36, 'data');
     v.setUint32(40, dataSize, true);
-    const halfPeriod = Math.max(1, Math.round(sampleRate / 20));
+    const cycles = Math.max(1, Math.round(24 * (numSamples / sampleRate)));
+    const twoPiCyclesOverN = (2 * Math.PI * cycles) / numSamples;
     for (let i = 0; i < numSamples; i++) {
-      const phase = i % (halfPeriod * 2);
-      const sample = phase === 0 ? 1 : (phase === halfPeriod ? -1 : 0);
+      const sample = Math.round(Math.sin(i * twoPiCyclesOverN) * 2);
       v.setInt16(44 + i * 2, sample, true);
     }
     try {
@@ -347,8 +347,29 @@
     ignoreBgPauseUntil = Math.max(ignoreBgPauseUntil, now + ms);
   }
 
+  let bgKeepaliveSelfHealCount = 0;
+  let lastBgWatchdogTs = 0;
+
+  function isAudioSessionExternallyInterrupted() {
+    try {
+      return Boolean(navigator.audioSession && navigator.audioSession.state === 'interrupted');
+    } catch (_) {
+      return false;
+    }
+  }
+
+  function shouldHoldBgKeepaliveChannel() {
+    if (state.micState === 'recording' || state.micStarting) return false;
+    return Boolean(
+      (state.ttsPlayingMsgId && (!state.ttsPaused || state.handsFree)) ||
+      isAwaitingBackgroundAutoTts() ||
+      isHandsFreeForegroundHeadsetArmed()
+    );
+  }
+
   function startBgKeepalive(skipSessionChange = false) {
     bgKeepaliveActive = true;
+    bgKeepaliveSelfHealCount = 0;
     if (!skipSessionChange) {
       setAudioSessionType(TTS_ACTIVE_AUDIO_SESSION);
       syncMediaSession('playing', state.ttsPlayingMsgId);
@@ -369,6 +390,7 @@
   function stopBgKeepalive() {
     bgKeepaliveActive = false;
     bgAutoPrimeActive = false;
+    bgKeepaliveSelfHealCount = 0;
     silentKeepaliveSessionId = 0;
     clearSilentPrimeSafetyTimer();
     markBgInternalPause(420);
@@ -383,19 +405,67 @@
     const now = typeof performance !== 'undefined' && performance.now ? performance.now() : Date.now();
     if (now < ignoreBgPauseUntil || !bgKeepaliveActive) return;
     if (state.micState !== 'idle' || state.micStarting) return;
+    const externallyInterrupted = isAudioSessionExternallyInterrupted();
+
     if (state.ttsPlayingMsgId && !state.ttsPaused) {
       // If real speech is actively playing on ttsAudio, let ttsAudio's own pause handler govern external interruptions
       if (realAudioHasStartedPlaying && !ttsAudio.paused && ttsAudio.src && !isSilentAudioSrc(ttsAudio.src)) {
+        if (!externallyInterrupted && bgKeepaliveSelfHealCount < 2) {
+          bgKeepaliveSelfHealCount += 1;
+          try {
+            const p = bgKeepaliveAudio.play();
+            if (p && typeof p.catch === 'function') p.catch(() => {});
+          } catch (_) {}
+        }
         return;
       }
-      // Otherwise iOS externally interrupted our background session while waiting between chunks / for chunk 0
+      // Do not tear down active TTS if keepalive hiccuped mid-chunk-swap without an external audio interruption
+      if (!externallyInterrupted && (isWithinInternalPauseGuard() || state.ttsRepatching || !state.ttsCurrentChunk)) {
+        if (bgKeepaliveSelfHealCount < 2) {
+          bgKeepaliveSelfHealCount += 1;
+          try {
+            const p = bgKeepaliveAudio.play();
+            if (p && typeof p.catch === 'function') p.catch(() => {});
+          } catch (_) {}
+          return;
+        }
+      }
+      // Genuine external interruption (call, Siri, Spotify/YouTube, Lock Screen pause): release cleanly
       if (state.ttsCurrentChunk) {
         pauseActivePlayback();
       } else {
         stopBgKeepalive();
+        releaseAudioSessionToIdle();
       }
     } else if (bgAutoPrimeActive) {
       stopBgKeepalive();
+      releaseAudioSessionToIdle();
+    }
+  });
+
+  // Active-audio heartbeat: (1) auto-closes stale keepalive if state became idle, (2) catches missed chunk EOF on iOS lockscreen
+  bgKeepaliveAudio.addEventListener('timeupdate', () => {
+    if (!bgKeepaliveActive) return;
+    if (
+      state.ttsPlayingMsgId &&
+      !state.ttsPaused &&
+      !state.ttsRepatching &&
+      state.ttsCurrentChunk &&
+      realAudioHasStartedPlaying &&
+      ttsAudio.src &&
+      !isSilentAudioSrc(ttsAudio.src) &&
+      isTtsAudioAtEnd() &&
+      typeof activeChunkOnEnded === 'function'
+    ) {
+      activeChunkOnEnded();
+      return;
+    }
+    const now = Date.now();
+    if (now - lastBgWatchdogTs < 3500) return;
+    lastBgWatchdogTs = now;
+    if (!shouldHoldBgKeepaliveChannel()) {
+      stopBgKeepalive();
+      releaseAudioSessionToIdle();
     }
   });
 
@@ -1214,7 +1284,7 @@
         const decCtx = new OAC(1, 128, targetRate);
         const decoded = await raceWithTimeout(
           decCtx.decodeAudioData(rawArrayBuf.slice(0)),
-          isHidden ? 2200 : 8000
+          isHidden ? 9000 : 8000
         );
         if (decoded && decoded.length > 0) return decoded;
       } catch (_) {}
@@ -1987,7 +2057,7 @@
 
         src.start(0);
         const isHiddenRender = typeof document !== 'undefined' && document.visibilityState === 'hidden';
-        rendered = await raceWithTimeout(ctx.startRendering(), isHiddenRender ? 2500 : 12000);
+        rendered = await raceWithTimeout(ctx.startRendering(), isHiddenRender ? 10000 : 12000);
         if (rendered && rendered.length > 0) {
           if (useStereo && rendered.numberOfChannels >= 2) {
             renderedChannels = [
@@ -2214,7 +2284,17 @@
       };
     }
 
-    // Fallback only if OfflineAudioContext & WAV extraction both failed
+    // Fallback only if OfflineAudioContext & WAV extraction both failed (avoid duplicate hidden decode stall)
+    const isHiddenBg = typeof document !== 'undefined' && document.visibilityState === 'hidden';
+    if (isHiddenBg && !canonical.isPatchableWav && !canonical.decodedWav) {
+      return {
+        blob: new Blob([canonical.originalWav], { type: canonical.mimeType || 'audio/mpeg' }),
+        appliedPitch: 1.0,
+        appliedDspKey: dspOpts.key,
+        playbackRate: safeSpeed,
+        envelope: null
+      };
+    }
     const patchable = await ensurePatchableWav(canonical);
     if (!patchable) {
       return {
@@ -4351,6 +4431,7 @@
     if (!keepAudioWarm) {
       if (isMicTransition && !hasRealTtsAudio) {
         stopBgKeepalive();
+        if (!ttsAudio.paused) pauseTtsAudioInternally();
         clearActivePlaybackStateFields();
         releaseAudioSessionToIdle(true);
       } else {

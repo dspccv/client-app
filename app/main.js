@@ -1,7 +1,7 @@
 (function (APP) {
   'use strict';
 
-  const { state, dom, cfg, core } = APP;
+  const { state, dom, cfg, core, bus } = APP;
   const { chatFeed } = dom;
   const { TTS_MODELS, STT_MODELS, MORPH_MODES } = cfg;
   const {
@@ -519,7 +519,69 @@
       }, 2500);
     }
 
+    // Screen Wake Lock prevents idle screen-timeout interruptions while actively recording, playing TTS, or in Hands-Free
+    let screenWakeLock = null;
+    let wakeLockPending = false;
+
+    const shouldHoldWakeLock = () => Boolean(
+      typeof document !== 'undefined' &&
+      document.visibilityState === 'visible' &&
+      (
+        state.micStarting ||
+        state.micState === 'recording' ||
+        state.micState === 'transcribing' ||
+        (state.ttsPlayingMsgId && !state.ttsPaused) ||
+        state.handsFree
+      )
+    );
+
+    const releaseScreenWakeLock = () => {
+      const sentinel = screenWakeLock;
+      screenWakeLock = null;
+      if (sentinel && !sentinel.released && typeof sentinel.release === 'function') {
+        try { sentinel.release().catch(() => {}); } catch (_) {}
+      }
+    };
+
+    const syncScreenWakeLock = () => {
+      if (typeof navigator === 'undefined' || !navigator.wakeLock || typeof navigator.wakeLock.request !== 'function') {
+        return;
+      }
+      if (!shouldHoldWakeLock()) {
+        releaseScreenWakeLock();
+        return;
+      }
+      if ((screenWakeLock && !screenWakeLock.released) || wakeLockPending) return;
+      wakeLockPending = true;
+      navigator.wakeLock.request('screen')
+        .then((sentinel) => {
+          wakeLockPending = false;
+          if (!shouldHoldWakeLock()) {
+            try { sentinel.release().catch(() => {}); } catch (_) {}
+            return;
+          }
+          screenWakeLock = sentinel;
+          try {
+            sentinel.addEventListener('release', () => {
+              if (screenWakeLock === sentinel) screenWakeLock = null;
+            });
+          } catch (_) {}
+        })
+        .catch(() => {
+          wakeLockPending = false;
+        });
+    };
+
+    if (bus && typeof bus.on === 'function') {
+      [
+        'mic:starting', 'stt:state', 'stt:started', 'stt:stopping', 'stt:done', 'stt:canceled',
+        'tts:fetching', 'tts:playing', 'tts:paused', 'tts:stopped', 'tts:ended',
+        'handsfree:changed'
+      ].forEach((evName) => bus.on(evName, syncScreenWakeLock));
+    }
+
     const handleBackgroundLifecycle = () => {
+      releaseScreenWakeLock();
       if (state.hydrated && state.activeChatId && chatFeed) {
         recordChatScrollPosition(state.activeChatId, chatFeed.scrollTop, true);
       }
@@ -550,6 +612,7 @@
       if (APP.tts && APP.tts.releaseIdleAudio) {
         APP.tts.releaseIdleAudio({ background: false });
       }
+      syncScreenWakeLock();
       if (APP.feed && typeof APP.feed.rehydrateVisibleMedia === 'function') {
         APP.feed.rehydrateVisibleMedia();
       }
