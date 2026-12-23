@@ -1,0 +1,103 @@
+# AI PROTOCOL (MANDATORY)
+1. **Triage:** If asked to identify files for a task, do NOT write code. Return only the minimal list of files from the map below and briefly state what to change in each.
+2. **Batched edits:** For cross-cutting tasks touching 3+ files, lock the spec first (function names, `state` keys, `bus` events) and work bottom-up: `core.js`/`vendor-icons.js`/`lore.js`/`card-codec.js`/`main.js`/`index.html`/`styles-*.css` → engines (`tts.js`/`stt.js`/`chat.js`/`backup.js`) → UI (`ui-*.js`).
+3. **Keep map current:** After any code change, check whether files, `APP.*` exports, `state`/IndexedDB keys, DOM IDs, `bus` events, or invariants changed.
+4. **Mandatory footer:** End every response with either `CONTRACT.md: no changes` or the complete updated `CONTRACT.md` (strictly in this concise format, limit ≤ 150 lines).
+
+# PROJECT
+All-in-one BYOK AI client (OpenRouter + Direct Cloud APIs [OpenAI, Google AI Studio, Anthropic Direct, xAI, DeepSeek, Groq, Custom URL] + Global & per-persona Self-Host + ElevenLabs/Fish Direct/Self-Host TTS + Custom/Self-Host STT): streaming AI chat across all text LLM models with lazy Blob-backed attachments (`Media & Docs` storage manager with on-demand viewing, multi-select deletion, and aspect-preserving missing-file placeholders), multi-endpoint header LLM picker (collapsible `+` accordions when >1 endpoint is configured, cross-endpoint search & active-model auto-scroll), TTS voice playback (Gemini, Grok, ElevenLabs, Fish Audio, HeyGen, Mistral, plus per-voice `Model, API Key and Self-Host` overrides w/ Self-Host voice auto-fetch) via a unified canonical WAV pipeline with Studio Preamp DSP (4 vibe presets, 3 macro sliders 0–100% step 2%, stereo Haas/room render & linked BS.1770 mono/stereo leveling, stereo WAV/MP3 export), per-persona Speech Filter (`all`/`dialogue_only` via `[[say]]...[[/say]]`/`summary_only`), Dynamic TTS Tagging, blind-operation STT + `Microphone / STT` settings (`STT Model`, `Custom STT Provider` [Cloud API / Self-Host incl. `whisper.cpp` `/inference`], `Auto-send pause`, `Hands-free button` w/ headset tap detector), full Hands-Free voice loop (`hands-free.js`), voice presets & AI personas both with OLED minimalist popup list pickers (`ui-spinner.js` / `APP.spinner`) and shared context menu `#voicePresetCtxMenu`, global `AI Providers / API Keys` (`{ id, apiKey, url }` pairs w/ editable URL preset comboboxes + `Global Self-Host`), per-persona `Lock Model`/`Lock Reasoning` + `Model, API Key and Self-Host` (URL combobox + Self-Host) & `Link Voice`, BOSSBUCKET Optical Passport v1 (`1280×1280` Dual-Carrier PNG, zero keys/endpoints exported, cross-endpoint portable model resolver) + V1/V2/V3 Character Card import/export via `Character Card Bridge` (`lore.js`), per-persona `Access to other personas` & `Access to chat history`, `Visuals` + `Color Scheme` override, `Billing & Balance` (OpenRouter balance/24h spend + conditional `Google AI Studio` RPM/TPM/RPD card calibrated from 429 on `America/Los_Angeles` PT day), minimalist OLED `•••` message stats popover (omits OpenRouter `Cost` and displays `Provider` for non-OpenRouter replies), chunked 25-msg tail chat history (`chatArchive` in IDB v5) + multi-provider Rolling Summary compressor, tree-structured chat & folder history in IndexedDB, Note Mode, and local auto-backups + gzip v2 export/import.
+**Stack:** zero-build PWA (vanilla HTML/CSS/JS, 100% English UI, US date format) targeting iOS Safari Standalone and GitHub Pages / Cloudflare. Styles split into static `styles-core.css` + `styles-panels.css`; JS modules load via `<script async=false>` with `?v=1.10.1` and communicate via `window.APP` + `APP.bus`.
+
+# LOAD ORDER (index.html)
+CSS: inline critical pre-paint lock → `styles-core.css` → `styles-panels.css`
+JS: `core.js` → `vendor-icons.js` → `lore.js` → `card-codec.js` → `ui-modal.js` → `tts.js` → `stt.js` → `chat.js` → `backup.js` → `ui-feed.js` → `ui-spinner.js` → `ui-controls.js` → `hands-free.js` → `ui-inspector.js` → `ui-drawer.js` → `ui-history.js` → `main.js`
+
+# FILE MAP & CONTRACTS
+
+## index.html
+Role: static markup (`lang="en"`), critical pre-paint lock, `#topHeader`, `#chatSearchBar`, `#chatFeed`, `#handsFreeOverlay`/`#handsFreeRingBtn`, `#bottomDock`, `#floatingPanelsLayer` (`#audioPanel` w/ `#voiceModelApiAccordion`, `#personaPanel` w/ `#personaCustomApiUrlInput`/`#personaCustomApiUrlPresetBtn`), `#drawer` (`#customProviderKeysList`, `#drawerSelfHost*`, `#micCustomStt*`, `#micSelfHostStt*`), `#historyDrawer`, `#pinLockOverlay`, popovers & iOS modals.
+
+## styles-core.css
+Role: borderless CSS tokens, iOS PWA geometry, `.top-header`, popovers (incl. `.info-popover`), `.chat-feed`, `.msg-note-card`, Note Mode, `#tier2Row`, `#composerCapsule`, `#recDeck`, `#handsFreeOverlay`, `.fab-cluster`, base full-screen panel layout, `html.cs-override` surface bindings.
+
+## styles-panels.css
+Role: `#drawer` & `#historyDrawer`, context menus, iOS modals, `#pinLockOverlay`, Media & Docs manager, Data Backup stats, Layout Mode inspector, lore nodes, Studio Preamp presets, cool OLED settings redesign, `.url-combo-input`/`.url-combo-btn`, `.mdd-ep-*` multi-endpoint header accordions, `.audio-base-card.is-muted-override`, `.stats-gstudio-*` Google AI Studio billing card, and `html.cs-override` overrides.
+
+## core.js
+Role: catalogs (`CUSTOM_API_PROVIDERS`, `CUSTOM_API_PROVIDER_META`, `PROVIDER_URL_PRESETS`, `TTS_MODELS`, `TTS_PROFILES` w/ custom OpenAI-compatible fallback, `STT_MODELS`, `DSP_PRESETS`, `TAG_PACK_*`, `ICONS`, etc.), `APP.state`, `APP.dom`, `APP.bus`, `APP.media`, IndexedDB (`OpenRouterPWA_DB` v5: `kv`, `chats`, `chatArchive`, `ttsCache`, `backups`, `media`), 25-msg tail persistence, SHA-256 hashing, DFS LLM history catalog, unified endpoint/key resolvers (`normalizeEndpointUrl`, `detectCustomApiProvider`, `getProviderDisplayLabel`, `normalizeCustomProviderEntries`, `normalizeGlobalSelfHost`, `normalizeCustomStt`, `getGlobalLlmEndpoints`, `findGlobalKeyForProvider`, `getPersonaEndpointConfig`, `getAvailableLlmEndpoints`, `resolveLlmEndpointByKey`, `getActiveSessionLlmEndpoint`, `resolvePortableModelId`, `getVoiceEndpointConfig`, `getSttEndpointConfig`), Google AI Studio quota helpers (`hasGeminiAiStudioKey`, `getPacificMidnightResetInfo`, `recordGeminiQuotaLimit`, `parseGeminiQuotaError`), persona/voice normalization (incl. `customApiUrl` & per-voice `customModelEnabled`/`customApi*`/`selfHost*`), Dynamic Tag Pack, Color Scheme OKLab engine, audio session helpers, tag/dialogue strippers.
+Exports (`APP.core`): IDB CRUD, hydration-locked persistence, archive helpers, `pruneUsageLog24h` (25h window), `recordUsageEntry`, `normalizeResetTimestampMs`, `captureRateLimitHeaders`, `hasGeminiAiStudioKey`, `getPacificMidnightResetInfo`, `recordGeminiQuotaLimit`, `parseGeminiQuotaError`, endpoint/provider/portable-model resolvers, TTS/Tag Pack/DSP/voice/persona/color/history/formatting helpers.
+State keys: `hydrated`, `provider`, `apiKeys`, `customProviderKeys` (`[{ id, apiKey, url }]`), `globalSelfHost`, `customStt`, `activeLlmEndpointKey`, `geminiQuotas`, `usageLog`, `rateLimitInfo`, `modelRateLimits`, `chatModels`, `endpointModelsCache`, `modelId`, `modelLabel`, `flexEnabled`, `thinking`, `ttsId`, `sttId`, `voicePresets`, `voiceDraft`, `personas`, `personaDraft`, `activeLoreTree`, `chatLoreStates`, `pinMode`, `pinHash`, `globalHistoryAccess`, `colorScheme`, backup/chat/folder keys.
+
+## vendor-icons.js
+Role: local inline vendor SVG registry with per-instance `<defs>` ID stamping.
+Exports (`APP.vendorIcons`): `ICONS`, `stampVendorSvgIds`, `getVendorIconByKey`, `getLlmVendorKey`, `getTtsVendorKey`, `getLlmVendorIcon`, `getTtsVendorIcon`.
+
+## lore.js
+Role: Character Card (BOSSBUCKET Passport v1 / V1 / V2 / V3) & Dynamic Lore engine (`kv/lore:<personaId>`), macro resolution, V3 `@@` decorators, `::: ... :::` block compiler, Circuit 1 0ms matcher, `mes_example` parser, V2 JSON export.
+Exports (`APP.lore`): tree CRUD, `parseImportFile`, `evaluateTurnLore`, `getLoreToolDefinition`, `executeReadLoreTool`, `runShadowPrefetch`, `exportPersonaAsV2Json`, etc. Bus out: `'lore:changed'`.
+
+## card-codec.js
+Role: BOSSBUCKET Optical Passport v1 (`1280×1280` Dual-Carrier PNG) encoder/decoder (`bbCk` + `ccv3` + left optical spine), strict zero-key/zero-endpoint export allowlist (incl. stripping per-voice `customApi*`/`selfHost*`), 3-tier LLM matcher (`exact`/`slug`/`family`), TTS matcher.
+Exports (`APP.cardCodec`): `FORMAT_VERSION`, `LAYOUT`, `buildCardPayload`, `encodePassportPng`, `decodePassportFile`, `matchLlmModel`, `matchTtsModel`, etc.
+
+## ui-modal.js
+Role: frameless iOS modals (`openTextEditor`, `openColorPicker`, `openSpectrumColorPicker`, `openConfirm`, `openDurationPicker`, `openPinSetup`, `openPinUnlock`, `close`, `isOpen`). Bus in: `'mic:starting'`.
+
+## tts.js
+Role: 5-layer TTS engine routed via `getVoiceEndpointConfig` (OpenRouter, ElevenLabs Direct/BYOK w/ global key lookup, Fish Audio Direct `/v1/tts`, OpenAI-compatible Custom API & Self-Host `/v1/audio/speech` w/ `wav→mp3` fallback & endpoint-isolated cache signatures), Self-Host voice discovery (`fetchSelfHostVoices`/`getSelfHostVoices`), canonical WAV + `44100 Hz` Studio Preamp DSP + BS.1770 leveling, byte-budgeted RAM/IDB cache, single `<audio>` + `bgKeepaliveAudio`, WAV/MP3 export.
+Exports (`APP.tts`): playback/stream controls, `getVoices`, `resolveVoiceName`, `resolveVoiceApiId`, `ensureValidVoice`, `downloadAudio`, `fetchModels`, `fetchElevenVoices`, `getSelfHostVoices`, `fetchSelfHostVoices`, etc. Bus out: `'usage:added'`, `'tts:*'`.
+
+## stt.js
+Role: `MediaRecorder` + live passive waveform/VAD + 16 kHz offline speech DSP + `POST` transcription routed via `getSttEndpointConfig` (OpenRouter default, Cloud API, or Self-Host incl. `whisper.cpp` `/inference` w/ `response_format=json`), JSON `text`/`transcription` parsing, OpenRouter-only cost logging, Cyrillic+Latin hallucination filter.
+Exports (`APP.stt`): `start`, `stop`, `cancel`, `abortOnBackground`, `releaseStreams`, `hasActiveStreams`, `getActiveStream`, `applyMicLock`. Bus out: `'mic:starting'`, `'memory:pressure'`, `'stt:*'`, `'usage:added'`.
+
+## chat.js
+Role: multi-provider text LLM discovery & per-endpoint caching (`getActiveSessionLlmEndpoint`, `models/` strip for Gemini Direct, `resolvePortableModelId`), `applyPersonaEndpoint`, `applySelectedModel(..., endpointOverride)`, Google AI Studio schema-clean tool definitions (`list_personas`, `update_voice_preset.seed`) & `reasoning_effort` mapping, auto-fallback stripping `stream_options`/`reasoning_effort`/`tools` on 400/422 for Direct/Self-Host, OpenRouter-only cost calculation (`cost = 0` & `isOpenRouter: false` for non-OpenRouter), 429 Gemini `parseGeminiQuotaError` capture, `aggregateUsage24h` (OpenRouter-only) & `aggregateGeminiUsage` (PT day + rolling 60s RPM/TPM), 3-zone KV-cache context, Rolling Summary, 5-round tool loop, SSE → Streaming TTS.
+Exports (`APP.chat`): `sendOrStop`, `abort`, `syncAutoTtsForActiveGeneration`, `getCurrentModel`, `getActiveEndpointConfig`, `getModelsForEndpoint`, `getActiveModels`, `getEndpointCacheEntry`, `applySelectedModel`, `applyPersonaEndpoint`, `fetchModels`, `fetchModelsForEndpoint`, `fetchBalance`, `aggregateUsage24h`, `aggregateGeminiUsage`, etc. Bus out: `'balance:updated'`, `'models:updated'`, `'ai:done'`.
+
+## backup.js
+Role: storage breakdown, 40 MB safe cap, async v2 gzip `.bbk.gz` backup/restore (incl. `customProviderKeys`, `globalSelfHost`, `customStt`, `loreTrees`, `media`, `chatArchive`).
+Exports (`APP.backup`): `analyzeStorage`, `createManualBackupFile`, `runAutoBackup`, `restoreFromSnapshot`, `restoreFromFile`, `startScheduler`, etc. Bus out: `'backups:updated'`.
+
+## ui-feed.js
+Role: Blob-backed attachment intake, lazy image loader, Markdown renderer, 25-msg archive chunk windowing, Note Mode overlay, in-chat/Note Mode text search.
+Exports (`APP.feed`): `render`, `patchStreaming`, `scheduleStreamUpdate`, `renderMarkdown`, `openMediaViewer`, `openPreview`, `openSearch`, etc. Bus out: `'preview:changed'`.
+
+## ui-spinner.js
+Role: reusable OLED minimalist popup list picker for Personas & Voices.
+Exports (`APP.spinner`): `open`, `close`, `refresh`, `syncLayout`, `setBottomOffset`, `isOpen`, `isDragging`, `getActiveId`, `getCenteredIndex`.
+
+## ui-controls.js
+Role: header multi-endpoint model accordion popover (`+` expand, cross-endpoint search, active-model auto-scroll), unified `urlPreset` combobox popover, `voiceSelfHostVoice` popover, iOS overlay keyboard, `#tier2Row` swipe collapse, blind mic swipe-up, Persona & Voice picker adapters, per-voice `Model, API Key and Self-Host` UI & key-stripped clipboard copy, persona URL combobox UI, Dynamic TTS Tagging, Studio Preamp, `Character Card Bridge`, `Visuals`, minimalist OLED `•••` message info popover (shows `Provider` and hides `Cost` when `usage.isOpenRouter === false`).
+Exports (`APP.ui`): `syncHeader`, `syncAudioPanel`, `syncTtsSamplingDisabled`, `syncPersona`, `selectVoicePreset`, `selectPersona`, `openPopover`, `closePopover`, `renderModelDropdown`, etc.
+
+## hands-free.js
+Role: full Hands-Free voice loop (`#handsFreeOverlay`/`#handsFreeRingBtn`, `#hfMicScrim`, PCM16 chimes, passive adaptive VAD, audio-reactive canvas HUD, headset MediaSession/key routing, 10m timeout).
+Exports (`APP.handsFree`): `enter`, `exit`, `toggle`, `isActive`, `getPhase`, `handleMediaAction`, `syncExternalState`, `syncPersonaTheme`.
+
+## ui-inspector.js
+Role: dev `Layout Mode` utility over `#audioPanel`.
+Exports (`APP.inspector`): `open`, `close`, `isOpen`, `resetAll`, `applyPreset`, `buildExportReport`.
+
+## ui-drawer.js
+Role: full-screen settings drawer `#drawer`: OpenRouter Key, `Billing & Balance` (OpenRouter spend + conditional `Google AI Studio` RPM/TPM/RPD quota card w/ PT reset & 15s tick), `AI Providers / API Keys` (dynamic `{ apiKey, url }` cards w/ URL preset combobox & per-key refresh + `Global Self-Host`), `Microphone / STT` (default STT + `Custom STT Provider` API/Self-Host + Hands-free settings), `Privacy`, `Media & Docs`, `Data Backup`, `Color Scheme`.
+Exports (`APP.drawer`): `open`, `close`, `isOpen`, `syncSettings`, `syncBalanceBtn`, `syncMicStt`, `startHandsFreeButtonDetect`, `syncPrivacy`, `syncBackup`, `syncColorScheme`, `renderStats`, `renderMediaManager`, etc.
+
+## ui-history.js
+Role: full-screen chat & folder history `#historyDrawer` w/ persistent archive-aware search, sort, share, swipe-to-Note-Mode, drag-and-drop.
+Exports (`APP.history`): `open`, `close`, `isOpen`, `renderChatList`, `activateChat`, `locateActiveChat`.
+
+## main.js
+Role: retried strict IDB hydration (`settings` [incl. `customProviderKeys`, `globalSelfHost`, `customStt`], `folders`, `chats`, `usageLog`, `modelRateLimits`, `geminiQuotas`, `creditsInfo`, `keyInfo`), migrations, `applyPersonaEndpoint`, startup PIN gate, background fetches, lifecycle memory reclamation.
+
+# INVARIANTS (DO NOT BREAK)
+1. **iOS Safari Audio Unlock:** `APP.tts.unlockSync(true)` and chime priming MUST run synchronously inside the tap handler before the first `await`.
+2. **No-downsample TTS pipeline:** Server generates 1.0x audio; Studio Preamp DSP + BS.1770 leveling run at `44100 Hz` (stereo when `Space / Air > 0`); pitch baked before filters.
+3. **Clean UI vs raw DB:** `msg.plainText` stores raw `{{tag}}`; feed/copy strip TTS tags outside code blocks.
+4. **Persisting new settings:** Update 3 places: `APP.state` + `buildSettingsSnapshot` (`core.js`) and `hydrateFromIndexedDB` (`main.js`).
+5. **iOS UI constraints & overlay keyboard:** Zero `border`/`outline`; inputs `>= 16px`; `#appShell` never shrinks for keyboard.
+6. **Clean LLM history, 3-zone KV-cache & AI access:** No binaries/audio; Zone 1 frozen; Zone 2 history; Zone 3 ephemeral lore/directives/Tag Pack; tool access strictly gated; zero API keys/endpoints exported in cards or voice clipboard.
+7. **Rolling Summary:** Active after >5 min idle on any endpoint/model; warm cache (<5 min) never mutates history/summary; raw messages never deleted.
+8. **Lazy Blob Media, Lore & 25-Msg Chat Archive:** Blobs in IDB `media`; lore in `kv/lore:<personaId>`; older 25-msg chunks in `chatArchive`.
+9. **Saved Persona Endpoint & Voice Bindings:** Switching/saving personas via `selectPersonaByIndex` / `applyPersonaEndpoint` ALWAYS restores that persona's canonical endpoint (`state.activeLlmEndpointKey`) and `linkedVoice`; manual header endpoint switches are session-only.
+10. **Hydration Persistence Lock:** `persistSettings()` / `flushPendingPersistence()` are no-ops while `!state.hydrated`; background `fetchModelsForEndpoint()` never writes `kv/settings`.
