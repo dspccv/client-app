@@ -2732,8 +2732,8 @@ html.t2-collapsed .t2-persona.is-active,
 .t2-persona svg {
   position: relative;
   z-index: 1;
-  width: 35px;
-  height: 35px;
+  width: 30px;
+  height: 30px;
   flex-shrink: 0;
   stroke: currentColor;
   fill: none;
@@ -3417,9 +3417,15 @@ html.t2-collapsed .t2-mode-pill.is-active:active,
 }
 
 .t2-handsfree svg {
-  width: 35px;
-  height: 35px;
+  width: 30px;
+  height: 30px;
   stroke-width: 1.85;
+}
+
+/* Slightly smaller headphones icon when expanded pill displays a custom background image */
+html:not(.t2-collapsed) .tier2-row.has-custom-bg:not(.is-collapsed) .t2-handsfree svg {
+  width: 26px;
+  height: 26px;
 }
 
 html.t2-collapsed .t2-mode-pill svg,
