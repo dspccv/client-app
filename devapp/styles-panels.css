@@ -8456,6 +8456,7 @@ html.cs-override .media-mgr-card::before {
 
 /* ==========================================================================
    CHAT PROPERTIES PANEL (3.5-BLOCK MEMORY MANAGER) & MASTER MODE VISUALS
+   Unified with #audioPanel, #personaPanel & #drawer minimalist OLED tokens
    ========================================================================== */
 .chat-props-backdrop {
   position: absolute;
@@ -8465,17 +8466,25 @@ html.cs-override .media-mgr-card::before {
   opacity: 0;
   visibility: hidden;
   pointer-events: none;
-  transition: opacity 0.2s ease, visibility 0s linear 0.2s;
+  transition: opacity 0.18s ease, visibility 0s linear 0.18s;
 }
 
 .chat-props-backdrop.open {
   opacity: 1;
   visibility: visible;
   pointer-events: auto;
-  transition: opacity 0.2s ease, visibility 0s linear 0s;
+  transition: opacity 0.18s ease, visibility 0s linear 0s;
 }
 
 #chatPropsPanel.chat-props-panel {
+  --voice-layer-base: var(--panel-bg);
+  --voice-layer-panel: var(--panel-plaque-bg);
+  --voice-layer-deep: var(--panel-plaque-bg);
+  --voice-layer-input: var(--panel-btn-bg);
+  --voice-ctrl-h: 46px;
+  --voice-scroll-pad-x: 16px;
+  --voice-label-rail: 18px;
+  --voice-right-rail: 18px;
   --voice-close-size: 50px;
   --voice-close-right: 55px;
   --voice-close-bottom: calc(max(49px, calc(var(--safe-bottom) + 23px)) + 76px);
@@ -8490,17 +8499,18 @@ html.cs-override .media-mgr-card::before {
   border-radius: 0;
   box-shadow: none;
   background-color: var(--panel-bg);
+  background-image: none;
   display: flex;
   flex-direction: column;
   overflow: hidden;
-  transform: translate3d(0, 100%, 0);
+  transform: translate3d(0, 16px, 0);
   opacity: 0;
   visibility: hidden;
   pointer-events: none;
   transition:
-    transform 0.26s cubic-bezier(0.22, 1, 0.36, 1),
-    opacity 0.18s ease,
-    visibility 0s linear 0.26s;
+    opacity 0.16s ease,
+    transform 0.2s cubic-bezier(0.22, 1, 0.36, 1),
+    visibility 0s linear 0.2s;
 }
 
 #chatPropsPanel.chat-props-panel.open {
@@ -8509,8 +8519,8 @@ html.cs-override .media-mgr-card::before {
   visibility: visible;
   pointer-events: auto;
   transition:
-    transform 0.26s cubic-bezier(0.22, 1, 0.36, 1),
-    opacity 0.18s ease,
+    opacity 0.16s ease,
+    transform 0.2s cubic-bezier(0.22, 1, 0.36, 1),
     visibility 0s linear 0s;
 }
 
@@ -8522,15 +8532,16 @@ html.cs-override .media-mgr-card::before {
 }
 
 #chatPropsPanel .audio-panel-header {
+  position: relative;
+  flex-shrink: 0;
+  width: 100%;
+  padding: max(10px, var(--safe-top)) 16px 12px;
+  background-color: var(--panel-bg);
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
   text-align: center;
-  padding: calc(14px + var(--safe-top)) 20px 12px;
-  background-color: var(--panel-bg);
-  flex-shrink: 0;
-  position: relative;
 }
 
 #chatPropsPanel .audio-panel-header::after {
@@ -8560,14 +8571,22 @@ html.cs-override .media-mgr-card::before {
 }
 
 #chatPropsPanel .audio-panel-title {
-  font-size: 18px;
-  font-weight: 600;
-  color: var(--panel-title-color);
-  letter-spacing: -0.01em;
+  min-height: 40px;
+  font-family: var(--font-sans);
+  font-size: 28px;
+  font-weight: 400;
+  line-height: 1.15;
+  letter-spacing: -0.012em;
+  color: var(--chat-header-icon);
 }
 
 .chat-props-subtitle {
-  font-size: 12.5px;
+  max-width: 100%;
+  padding: 0 12px;
+  font-family: var(--font-sans);
+  font-size: 13.5px;
+  font-weight: 450;
+  line-height: 1.28;
   color: var(--panel-muted-color);
   white-space: nowrap;
   overflow: hidden;
@@ -8577,88 +8596,138 @@ html.cs-override .media-mgr-card::before {
 #chatPropsPanel .audio-panel-scroll {
   flex: 1 1 auto;
   min-height: 0;
-  overflow-y: auto;
+  width: 100%;
+  overflow-y: scroll;
+  overflow-x: hidden;
   -webkit-overflow-scrolling: touch;
-  padding: 14px 16px calc(max(49px, calc(var(--safe-bottom) + 23px)) + 152px);
+  overscroll-behavior-y: contain;
+  touch-action: pan-y;
+  background: transparent;
+  padding: 24px var(--voice-scroll-pad-x, 16px) 0;
   display: flex;
   flex-direction: column;
-  gap: 16px;
+  gap: 22px;
 }
 
 #chatPropsPanel .audio-panel-scroll::after {
-  display: none;
+  content: "";
+  display: block;
+  flex: 0 0 calc(var(--voice-close-bottom) + var(--voice-close-size) * 2.2);
+  width: 100%;
+  pointer-events: none;
 }
 
 #chatPropsPanel .audio-section {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 9px;
+  width: 100%;
+  flex-shrink: 0;
 }
 
-#chatPropsPanel .section-label {
+.chat-props-slot-header {
   display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  font-size: 12px;
-  font-weight: 600;
-  letter-spacing: 0.02em;
-  color: var(--panel-section-label-color);
-  padding: 0 4px;
+  flex-direction: column;
+  gap: 2px;
+  padding: 0 var(--voice-right-rail, 18px) 0 var(--voice-label-rail, 18px);
 }
 
-#chatPropsPanel .section-label-val {
-  font-size: 11.5px;
-  font-weight: 500;
+.chat-props-slot-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  min-width: 0;
+}
+
+.chat-props-slot-name {
+  font-family: var(--font-sans);
+  font-size: 15.5px;
+  font-weight: 520;
+  line-height: 1.24;
+  letter-spacing: -0.012em;
+  color: var(--panel-param-color);
+  white-space: nowrap;
+}
+
+.chat-props-slot-meta {
+  font-family: var(--font-sans);
+  font-size: 12.5px;
+  font-weight: 480;
+  line-height: 1.24;
   color: var(--panel-value-color);
   font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 
-.chat-props-badge {
-  display: inline-block;
-  margin-left: 6px;
-  padding: 1.5px 6px;
-  border-radius: 999px;
-  font-size: 10px;
-  font-weight: 600;
-  letter-spacing: 0.03em;
-  text-transform: uppercase;
-  color: var(--panel-param-color);
-  background: rgba(255, 255, 255, 0.08);
-  vertical-align: middle;
+.chat-props-slot-desc {
+  font-family: var(--font-sans);
+  font-size: 12.5px;
+  font-weight: 440;
+  line-height: 1.28;
+  color: var(--panel-muted-color);
 }
 
-#chatPropsPanel .audio-tagpack-wrap {
+/* Compact 2-line modal-backed preview plaque (matches #personaPanel & #audioPanel 23px plaques) */
+#chatPropsPanel .chat-props-preview-plaque {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  width: 100%;
+  padding: 11px 14px 11px var(--voice-label-rail, 18px);
+  border-radius: 23px;
   background-color: var(--panel-plaque-bg);
-  border-radius: 16px;
-  padding: 10px 13px;
+  background-image: none;
+  box-shadow: none;
+  display: flex;
+  align-items: center;
+  gap: 10px;
   cursor: pointer;
+  transition: background-color 0.14s ease;
 }
 
-#chatPropsPanel .audio-tagpack-wrap:active {
+#chatPropsPanel .chat-props-preview-plaque:active {
   background-color: var(--panel-plaque-active-bg);
 }
 
-#chatPropsPanel .audio-tagpack-textarea {
+#chatPropsPanel .chat-props-preview-ta {
+  flex: 1 1 auto;
+  min-width: 0;
   width: 100%;
+  height: 44px;
+  min-height: 44px;
+  max-height: 44px;
+  padding: 0;
   background: transparent;
   resize: none;
+  font-family: var(--font-sans);
+  font-size: 16px !important;
+  line-height: 22px;
   color: var(--panel-param-color);
-  font-family: inherit;
-  font-size: 13.5px;
-  line-height: 1.42;
-  min-height: 54px;
-  max-height: 110px;
   overflow: hidden;
   pointer-events: none;
 }
 
-#chatPropsPanel .audio-tagpack-textarea::placeholder {
+#chatPropsPanel .chat-props-preview-ta::placeholder {
   color: var(--panel-placeholder-color);
 }
 
+.chat-props-chev {
+  width: 15px;
+  height: 15px;
+  flex-shrink: 0;
+  stroke: var(--panel-chevron-color);
+  fill: none;
+  stroke-width: 2.1;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  pointer-events: none;
+}
+
+/* Pill action buttons with unified Liquid Glass inner rim (1:1 with #personaPanel) */
 .chat-props-actions-row {
-  margin-top: 2px;
+  margin-top: 1px;
 }
 
 #chatPropsPanel .chat-props-actions-row:has(> :only-child) {
@@ -8667,52 +8736,95 @@ html.cs-override .media-mgr-card::before {
 
 #chatPropsPanel .persona-action-btn {
   position: relative;
-  border-radius: 13px;
+  isolation: isolate;
+  overflow: hidden;
+  height: 42px;
+  min-height: 42px;
+  padding: 0 14px;
+  border-radius: var(--radius-pill);
   background-color: var(--panel-btn-bg);
   color: var(--panel-param-color);
-  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.08);
-  font-size: 13px;
-  font-weight: 540;
-  padding: 9px 12px;
-  cursor: pointer;
-  flex: 1 1 0;
-  min-width: 0;
-  transition: background-color 0.14s ease, opacity 0.14s ease;
+  box-shadow: none;
+  font-family: var(--font-sans);
+  font-size: 14.5px;
+  font-weight: 520;
+  letter-spacing: -0.01em;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: background-color 0.14s ease, color 0.14s ease, transform 0.1s ease, opacity 0.14s ease;
+}
+
+#chatPropsPanel .persona-action-btn::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  padding: 1px;
+  pointer-events: none;
+  z-index: 2;
+  background: linear-gradient(
+    135deg,
+    rgba(255, 255, 255, 0.25) 0%,
+    rgba(255, 255, 255, 0.09) 24%,
+    rgba(255, 255, 255, 0.02) 50%,
+    rgba(255, 255, 255, 0.09) 76%,
+    rgba(255, 255, 255, 0.23) 100%
+  );
+  -webkit-mask:
+    linear-gradient(#fff 0 0) content-box,
+    linear-gradient(#fff 0 0);
+  -webkit-mask-composite: xor;
+  mask:
+    linear-gradient(#fff 0 0) content-box,
+    linear-gradient(#fff 0 0);
+  mask-composite: exclude;
 }
 
 #chatPropsPanel .persona-action-btn:active:not(:disabled) {
   background-color: var(--panel-btn-active-bg);
+  color: var(--panel-title-color);
+  transform: scale(0.96);
 }
 
 #chatPropsPanel .persona-action-btn:disabled {
-  opacity: 0.42;
-  cursor: default;
+  opacity: 0.38;
+  pointer-events: none;
 }
 
 #chatPropsPanel .persona-action-btn.is-primary {
   background-color: var(--panel-on-bg);
   color: var(--panel-on-fg);
-  box-shadow: none;
   font-weight: 600;
 }
 
-#chatPropsPanel .persona-action-btn.is-primary:active:not(:disabled) {
-  opacity: 0.86;
+#chatPropsPanel .persona-action-btn.is-primary::before {
+  opacity: 0.25;
 }
 
+#chatPropsPanel .persona-action-btn.is-primary:active:not(:disabled) {
+  background-color: var(--panel-on-bg);
+  color: var(--panel-on-fg);
+  opacity: 0.88;
+  transform: scale(0.96);
+}
+
+/* Directives & Summary Episode matte cards (borderless 23px plaques) */
 .chat-props-dir-list,
 .chat-props-ep-list {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 8px;
 }
 
 .chat-props-empty {
-  font-size: 12.5px;
-  color: var(--panel-muted-color);
-  padding: 10px 12px;
-  border-radius: 14px;
+  padding: 14px var(--voice-label-rail, 18px);
+  border-radius: 23px;
   background-color: var(--panel-plaque-bg);
+  font-family: var(--font-sans);
+  font-size: 14px;
+  line-height: 1.38;
+  color: var(--panel-muted-color);
   text-align: center;
 }
 
@@ -8722,10 +8834,15 @@ html.cs-override .media-mgr-card::before {
   align-items: flex-start;
   justify-content: space-between;
   gap: 10px;
-  padding: 10px 12px;
-  border-radius: 14px;
+  padding: 12px 12px 12px var(--voice-label-rail, 18px);
+  border-radius: 23px;
   background-color: var(--panel-plaque-bg);
-  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.05);
+  transition: background-color 0.14s ease;
+}
+
+.chat-props-dir-item:active,
+.chat-props-ep-item:active {
+  background-color: var(--panel-plaque-active-bg);
 }
 
 .chat-props-dir-main,
@@ -8739,33 +8856,43 @@ html.cs-override .media-mgr-card::before {
 .chat-props-ep-head {
   display: flex;
   align-items: center;
-  gap: 6px;
-  margin-bottom: 3px;
+  gap: 8px;
+  margin-bottom: 4px;
 }
 
 .chat-props-dir-kind {
-  font-size: 10px;
+  font-family: var(--font-sans);
+  font-size: 10.5px;
   font-weight: 600;
-  letter-spacing: 0.04em;
+  letter-spacing: 0.03em;
   text-transform: uppercase;
-  padding: 1px 6px;
-  border-radius: 999px;
-  background: rgba(255, 255, 255, 0.09);
-  color: var(--panel-param-color);
+  padding: 2px 8px;
+  border-radius: var(--radius-pill);
+  background-color: var(--panel-chip-bg);
+  color: var(--panel-value-color);
 }
 
 .chat-props-dir-kind.is-example {
-  background: rgba(164, 198, 255, 0.16);
+  background-color: rgba(164, 198, 255, 0.16);
   color: #bfd8ff;
+}
+
+.chat-props-item-stat {
+  font-family: var(--font-sans);
+  font-size: 12px;
+  font-weight: 460;
+  color: var(--panel-muted-color);
+  font-variant-numeric: tabular-nums;
 }
 
 .chat-props-dir-text,
 .chat-props-ep-text {
-  font-size: 13px;
-  line-height: 1.38;
+  font-family: var(--font-sans);
+  font-size: 14.5px;
+  line-height: 1.4;
   color: var(--panel-param-color);
   display: -webkit-box;
-  -webkit-line-clamp: 3;
+  -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
   overflow: hidden;
   word-break: break-word;
@@ -8773,21 +8900,23 @@ html.cs-override .media-mgr-card::before {
 
 .chat-props-item-rm {
   flex-shrink: 0;
-  width: 28px;
-  height: 28px;
-  border-radius: 999px;
-  background: rgba(255, 255, 255, 0.07);
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  background-color: var(--panel-btn-bg);
   color: var(--panel-value-color);
-  display: flex;
+  display: inline-flex;
   align-items: center;
   justify-content: center;
   cursor: pointer;
   padding: 0;
+  transition: background-color 0.12s ease, color 0.12s ease, transform 0.1s ease;
 }
 
 .chat-props-item-rm:active {
-  background: rgba(240, 93, 98, 0.22);
+  background-color: rgba(240, 93, 98, 0.22);
   color: #ff8f94;
+  transform: scale(0.9);
 }
 
 .chat-props-item-rm svg {
@@ -8800,6 +8929,7 @@ html.cs-override .media-mgr-card::before {
   stroke-linejoin: round;
 }
 
+/* Reference image grid */
 .chat-props-ref-images-wrap {
   display: flex;
   flex-direction: column;
@@ -8819,10 +8949,9 @@ html.cs-override .media-mgr-card::before {
 .chat-props-ref-thumb {
   position: relative;
   aspect-ratio: 1 / 1;
-  border-radius: 12px;
+  border-radius: 16px;
   overflow: hidden;
-  background: var(--panel-plaque-bg);
-  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.08);
+  background-color: var(--panel-plaque-bg);
 }
 
 .chat-props-ref-thumb img {
@@ -8834,45 +8963,100 @@ html.cs-override .media-mgr-card::before {
 
 .chat-props-ref-thumb-rm {
   position: absolute;
-  top: 4px;
-  right: 4px;
-  width: 22px;
-  height: 22px;
-  border-radius: 999px;
+  top: 5px;
+  right: 5px;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
   background: rgba(0, 0, 0, 0.72);
   color: #ffffff;
-  font-size: 13px;
+  font-size: 14px;
   line-height: 1;
-  display: flex;
+  display: inline-flex;
   align-items: center;
   justify-content: center;
   cursor: pointer;
   padding: 0;
 }
 
+/* Frameless Summary Episodes accordion (matches #audioPanel, #personaPanel & #drawer) */
 #chatPropsPanel .audio-accordion-trigger {
   width: 100%;
-  padding: 12px 14px;
-  border-radius: 16px;
-  background-color: var(--panel-plaque-bg);
-  color: var(--panel-accordion-color);
-  font-size: 13.5px;
+  min-height: var(--voice-ctrl-h, 46px);
+  padding: 8px var(--voice-right-rail, 18px) 8px var(--voice-label-rail, 18px);
+  border-radius: var(--radius-pill);
+  background: transparent;
+  font-family: var(--font-sans);
+  font-size: 17px;
   font-weight: 560;
+  letter-spacing: -0.014em;
+  color: var(--panel-accordion-color);
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: 10px;
+  text-align: left;
   cursor: pointer;
+  transition: background-color 0.14s ease;
 }
 
 #chatPropsPanel .audio-accordion-trigger:active {
-  background-color: var(--panel-plaque-active-bg);
+  background-color: var(--panel-accordion-active-bg);
+}
+
+.chat-props-acc-title-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.chat-props-acc-sub {
+  font-family: var(--font-sans);
+  font-size: 12.5px;
+  font-weight: 440;
+  line-height: 1.24;
+  letter-spacing: 0;
+  color: var(--panel-muted-color);
+}
+
+#chatPropsPanel .accordion-balance-val {
+  font-family: var(--font-sans);
+  font-size: 13px;
+  font-weight: 480;
+  color: var(--panel-value-color);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+#chatPropsPanel .audio-accordion-trigger .chev {
+  width: 19px;
+  height: 19px;
+  margin-right: -1px;
+  stroke: var(--panel-accordion-color);
+  stroke-width: 2.55;
 }
 
 #chatPropsPanel .audio-accordion-stack {
+  margin-top: 10px;
   display: flex;
   flex-direction: column;
-  gap: 8px;
-  padding-top: 8px;
+  gap: 10px;
+}
+
+@media (max-width: 395px) {
+  #chatPropsPanel .audio-panel-title {
+    font-size: 26px;
+  }
+  .chat-props-slot-name {
+    font-size: 15px;
+  }
+  .chat-props-slot-meta {
+    font-size: 12px;
+  }
+  #chatPropsPanel .audio-accordion-trigger {
+    font-size: 16.5px;
+  }
 }
 
 /* Master Mode message isolation badge in chat feed */
