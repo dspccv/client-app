@@ -3428,6 +3428,51 @@ html:not(.t2-collapsed) .tier2-row.has-custom-bg:not(.is-collapsed) .t2-handsfre
   height: 26px;
 }
 
+/* Expanded pill WITHOUT custom background image: unify all 5 icons to speaker's exact color, outline style & optical size */
+html:not(.t2-collapsed) .tier2-row:not(.is-collapsed):not(.has-custom-bg) .t2-persona svg,
+html:not(.t2-collapsed) .tier2-row:not(.is-collapsed):not(.has-custom-bg) .t2-handsfree svg {
+  width: 25px;
+  height: 25px;
+  stroke-width: 1.85;
+}
+
+html:not(.t2-collapsed) .tier2-row:not(.is-collapsed):not(.has-custom-bg) .t2-autotts:not(.is-active):not(:active) {
+  color: var(--dock-pill-icon-bright);
+}
+
+html:not(.t2-collapsed) .tier2-row:not(.is-collapsed):not(.has-custom-bg) .t2-autotts svg {
+  width: 24px;
+  height: 24px;
+  stroke-width: 1.93;
+}
+
+html:not(.t2-collapsed) .tier2-row:not(.is-collapsed):not(.has-custom-bg) .t2-autotts svg polygon {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.65;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+html:not(.t2-collapsed) .tier2-row:not(.is-collapsed):not(.has-custom-bg) .t2-scrub-play svg {
+  width: 23px;
+  height: 23px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2.01;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+html:not(.t2-collapsed) .tier2-row:not(.is-collapsed):not(.has-custom-bg) .t2-scrub-play svg polygon,
+html:not(.t2-collapsed) .tier2-row:not(.is-collapsed):not(.has-custom-bg) .t2-scrub-play svg rect {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2.01;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
 html.t2-collapsed .t2-mode-pill svg,
 .tier2-row.is-collapsed .t2-mode-pill svg {
   width: 21px;
@@ -3522,9 +3567,12 @@ html.cs-pill-light:not(.t2-collapsed) .tier2-row:not(.has-custom-bg):not(.is-col
   color: #1c1e24;
 }
 
-html:not(.t2-collapsed) .tier2-row.has-custom-bg.is-light-bg:not(.is-collapsed) .t2-scrub-play,
-html.cs-pill-light:not(.t2-collapsed) .tier2-row:not(.has-custom-bg):not(.is-collapsed) .t2-scrub-play {
+html:not(.t2-collapsed) .tier2-row.has-custom-bg.is-light-bg:not(.is-collapsed) .t2-scrub-play {
   color: #1c1e24;
+}
+
+html.cs-pill-light:not(.t2-collapsed) .tier2-row:not(.has-custom-bg):not(.is-collapsed) .t2-scrub-play {
+  color: #181a20;
 }
 
 html:not(.t2-collapsed) .tier2-row.has-custom-bg.is-light-bg:not(.is-collapsed) .t2-scrub-btn:active,
