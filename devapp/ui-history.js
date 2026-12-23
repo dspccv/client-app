@@ -6095,6 +6095,34 @@
     return Boolean(chatPropsPanel && chatPropsPanel.classList.contains('open'));
   }
 
+  function estimateApproxTokens(text) {
+    const s = typeof text === 'string' ? text : '';
+    if (!s.length) return 0;
+    let nonAscii = 0;
+    for (let i = 0; i < s.length; i++) {
+      if (s.charCodeAt(i) > 127) nonAscii += 1;
+    }
+    const ascii = s.length - nonAscii;
+    return Math.max(1, Math.round(ascii / 4 + nonAscii / 2.6));
+  }
+
+  function formatCompactCount(n) {
+    const num = Math.max(0, Math.round(Number(n) || 0));
+    if (num < 1000) return String(num);
+    const k = num / 1000;
+    const rounded = Math.round(k * 10) / 10;
+    return `${Number.isInteger(rounded) ? rounded.toFixed(0) : rounded.toFixed(1)}k`;
+  }
+
+  function formatPropsSlotCounter(textOrChars, maxChars, explicitTokens = null) {
+    const isStr = typeof textOrChars === 'string';
+    const chars = isStr ? textOrChars.length : Math.max(0, Math.round(Number(textOrChars) || 0));
+    const tok = explicitTokens !== null
+      ? Math.max(0, Math.round(Number(explicitTokens) || 0))
+      : (isStr ? estimateApproxTokens(textOrChars) : (chars > 0 ? Math.max(1, Math.round(chars / 3.5)) : 0));
+    return `${formatCompactCount(chars)} / ${formatCompactCount(maxChars)} ch · ~${formatCompactCount(tok)} tok`;
+  }
+
   function renderChatProps() {
     const chat = getChatForProps();
     if (!chat) return;
@@ -6112,12 +6140,12 @@
     // 1. Anchor
     const anchor = normalizeChatAnchor(chat.anchor);
     if (chatPropsAnchorPreview) chatPropsAnchorPreview.value = anchor;
-    if (chatPropsAnchorCount) chatPropsAnchorCount.textContent = `${anchor.length} / ${limits.anchorMax}`;
+    if (chatPropsAnchorCount) chatPropsAnchorCount.textContent = formatPropsSlotCounter(anchor, limits.anchorMax);
 
     // 2. Working Doc
     const wd = normalizeChatWorkingDoc(chat.workingDoc) || { text: '', undo: [], updatedAt: 0 };
     if (chatPropsWdPreview) chatPropsWdPreview.value = wd.text;
-    if (chatPropsWdCount) chatPropsWdCount.textContent = `${wd.text.length} / ${limits.workingDocMax}`;
+    if (chatPropsWdCount) chatPropsWdCount.textContent = formatPropsSlotCounter(wd.text, limits.workingDocMax);
     if (chatPropsWdUndoBtn) chatPropsWdUndoBtn.disabled = wd.undo.length === 0;
     if (chatPropsWdUndoLabel) chatPropsWdUndoLabel.textContent = wd.undo.length > 0 ? `Undo (${wd.undo.length})` : 'Undo';
     if (chatPropsWdFreezeBtn) chatPropsWdFreezeBtn.disabled = !wd.text;
@@ -6125,10 +6153,11 @@
     // 3. Directives
     const dirs = normalizeChatDirectives(chat.directives);
     const dirChars = getChatDirectivesCharCount(dirs);
-    if (chatPropsDirCount) chatPropsDirCount.textContent = `${dirChars} / ${limits.directivesMaxChars}`;
+    const dirTokens = dirs.reduce((acc, d) => acc + estimateApproxTokens(d && d.text ? d.text : ''), 0);
+    if (chatPropsDirCount) chatPropsDirCount.textContent = formatPropsSlotCounter(dirChars, limits.directivesMaxChars, dirTokens);
     if (chatPropsDirectivesList) {
       if (dirs.length === 0) {
-        chatPropsDirectivesList.innerHTML = '<div class="chat-props-empty">No pinned directives or style examples yet</div>';
+        chatPropsDirectivesList.innerHTML = '<div class="chat-props-empty">No pinned directives or examples yet</div>';
       } else {
         const frag = document.createDocumentFragment();
         dirs.forEach((d) => {
@@ -6136,10 +6165,11 @@
           item.className = 'chat-props-dir-item';
           const main = document.createElement('div');
           main.className = 'chat-props-dir-main';
+          const dTok = estimateApproxTokens(d.text);
           main.innerHTML = `
             <div class="chat-props-dir-head">
               <span class="chat-props-dir-kind${d.kind === 'example' ? ' is-example' : ''}">${d.kind === 'example' ? 'Example' : 'Rule'}</span>
-              <span class="section-label-val">${d.text.length} ch</span>
+              <span class="chat-props-item-stat">${formatCompactCount(d.text.length)} ch · ~${formatCompactCount(dTok)} tok</span>
             </div>
             <div class="chat-props-dir-text">${escapeHtml(d.text)}</div>
           `;
@@ -6193,7 +6223,7 @@
     // 4. Reference (text + images)
     const ref = normalizeChatReference(chat.reference) || { text: '', images: [] };
     if (chatPropsRefPreview) chatPropsRefPreview.value = ref.text;
-    if (chatPropsRefCount) chatPropsRefCount.textContent = `${ref.text.length} / ${limits.referenceTextMax}`;
+    if (chatPropsRefCount) chatPropsRefCount.textContent = formatPropsSlotCounter(ref.text, limits.referenceTextMax);
     if (chatPropsAddRefImgLabel) chatPropsAddRefImgLabel.textContent = `+ Reference Image (${ref.images.length}/${limits.referenceImagesMax})`;
     if (chatPropsAddRefImgBtn) chatPropsAddRefImgBtn.disabled = ref.images.length >= limits.referenceImagesMax;
 
@@ -6234,11 +6264,12 @@
     // 5. Summary Episodes
     const sum = normalizeChatSummary(chat.summary);
     const eps = sum && Array.isArray(sum.episodes) ? sum.episodes : [];
-    if (chatPropsSummaryCount) chatPropsSummaryCount.textContent = `${eps.length} ep`;
+    const sumTokens = eps.reduce((acc, ep) => acc + estimateApproxTokens(ep && ep.text ? ep.text : ''), 0);
+    if (chatPropsSummaryCount) chatPropsSummaryCount.textContent = `${eps.length} ep · ~${formatCompactCount(sumTokens)} tok`;
     if (chatPropsSummaryResetBtn) chatPropsSummaryResetBtn.disabled = eps.length === 0;
     if (chatPropsSummaryList) {
       if (eps.length === 0) {
-        chatPropsSummaryList.innerHTML = '<div class="chat-props-empty">No compressed episodes yet (auto-creates after >16 msgs &amp; 5m cache expiry)</div>';
+        chatPropsSummaryList.innerHTML = '<div class="chat-props-empty">No compressed episodes yet (auto-created after 16+ msgs)</div>';
       } else {
         const frag = document.createDocumentFragment();
         eps.forEach((ep, idx) => {
@@ -6246,10 +6277,11 @@
           item.className = 'chat-props-ep-item';
           const main = document.createElement('div');
           main.className = 'chat-props-ep-main';
+          const epTok = estimateApproxTokens(ep.text);
           main.innerHTML = `
             <div class="chat-props-ep-head">
               <span class="chat-props-dir-kind">Episode ${idx + 1}</span>
-              <span class="section-label-val">${ep.text.length} ch</span>
+              <span class="chat-props-item-stat">${formatCompactCount(ep.text.length)} ch · ~${formatCompactCount(epTok)} tok</span>
             </div>
             <div class="chat-props-ep-text">${escapeHtml(ep.text)}</div>
           `;
@@ -6326,7 +6358,7 @@
         fieldType: 'instructions',
         multiline: true,
         value: normalizeChatAnchor(chat.anchor),
-        placeholder: 'Project context, goals, roles, or scene premise...',
+        placeholder: 'Project premise, goals, or key facts...',
         maxLength: (CHAT_MEMORY_LIMITS && CHAT_MEMORY_LIMITS.anchorMax) || 2500,
         allowEmpty: true
       });
@@ -6366,7 +6398,7 @@
         fieldType: 'instructions',
         multiline: true,
         value: curWd.text,
-        placeholder: 'Active draft, code, or plan edited turn-by-turn...',
+        placeholder: 'Live draft, code, or active plan...',
         maxLength: (CHAT_MEMORY_LIMITS && CHAT_MEMORY_LIMITS.workingDocMax) || 40000,
         allowEmpty: true
       });
@@ -6440,7 +6472,7 @@
         fieldType: 'instructions',
         multiline: true,
         value: '',
-        placeholder: 'Priority rule or focus instruction for this chat...',
+        placeholder: 'Priority rule or focus instruction...',
         maxLength: rem,
         allowEmpty: false
       });
@@ -6508,7 +6540,7 @@
         fieldType: 'instructions',
         multiline: true,
         value: curRef.text,
-        placeholder: 'Read-only spec, lore, or reference text...',
+        placeholder: 'Specs, docs, or files (read-only)...',
         maxLength: (CHAT_MEMORY_LIMITS && CHAT_MEMORY_LIMITS.referenceTextMax) || 60000,
         allowEmpty: true
       });

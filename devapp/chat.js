@@ -2509,18 +2509,20 @@
     type: 'function',
     function: {
       name: 'chat_memory_tool',
-      description: 'Read or edit the current chat slots: anchor (cached project base), working_doc (frequent live edits w/ undo), directives (priority focus rules & golden shots, max 3000 chars). Use pin_exchange to save a clean user+assistant pair as an example without retyping.',
+      description: 'Read or edit the current chat slots: overview (sizes/previews), anchor (cached project base), working_doc (frequent live edits w/ undo), directives (priority rules & examples, max 3000 chars). Large reads paginate via offset/limit (default 6000 chars). Use pin_exchange to save a clean user+assistant pair as an example.',
       parameters: {
         type: 'object',
         properties: {
-          slot: { type: 'string', enum: ['anchor', 'working_doc', 'directives'] },
+          slot: { type: 'string', enum: ['overview', 'anchor', 'working_doc', 'directives'] },
           action: { type: 'string', enum: ['read', 'overwrite', 'append', 'replace_block', 'undo', 'add', 'replace', 'remove', 'pin_exchange', 'clear'] },
           content: { type: 'string', description: 'Text for overwrite/append/add/replace.' },
           old_text: { type: 'string', description: 'Exact substring to replace (for replace_block).' },
           new_text: { type: 'string', description: 'Replacement text (for replace_block).' },
           id: { type: 'string', description: 'Directive ID (for replace/remove).' },
           kind: { type: 'string', enum: ['rule', 'example'], description: 'Directive kind (default "rule").' },
-          turns_ago: { type: 'integer', description: 'For pin_exchange: 1 = last completed exchange (default 1).' }
+          turns_ago: { type: 'integer', description: 'For pin_exchange: 1 = last completed exchange (default 1).' },
+          offset: { type: 'integer', description: 'Char offset for paginated read (default 0).' },
+          limit: { type: 'integer', description: 'Max chars to return on read (default 6000, max 16000).' }
         },
         required: ['slot', 'action']
       }
@@ -2531,18 +2533,21 @@
     type: 'function',
     function: {
       name: 'chat_memory_tool',
-      description: 'Master Mode: inspect or edit all 3.5-block slots (persona_instructions, reference, anchor, working_doc, directives). Supports surgical replace_block, undo, freeze_to_ref (move working_doc -> reference), and route_blocks (map [B###] verbatim blocks from latest user text/card into slots). Never edit static blocks without explicit user instruction.',
+      description: 'Master Mode: inspect or edit ALL memory slots by section without wasting tokens — overview (compact index of all slots w/ chars & ~tokens), persona_instructions, reference, anchor, working_doc, directives, summary (episodes). Call overview first or read one slot with offset/limit (default 6000 ch); for summary read without id returns episode index, read with id returns one episode. Optional chat handle (e.g. "C3" or "current"). Supports replace_block, undo, freeze_to_ref, route_blocks. Never edit persona_instructions or reference without explicit user instruction.',
       parameters: {
         type: 'object',
         properties: {
-          slot: { type: 'string', enum: ['persona_instructions', 'reference', 'anchor', 'working_doc', 'directives'] },
+          slot: { type: 'string', enum: ['overview', 'persona_instructions', 'reference', 'anchor', 'working_doc', 'directives', 'summary'] },
           action: { type: 'string', enum: ['read', 'overwrite', 'append', 'replace_block', 'undo', 'freeze_to_ref', 'route_blocks', 'add', 'replace', 'remove', 'pin_exchange', 'clear'] },
+          chat: { type: 'string', description: 'Optional chat handle (e.g. "C3") or "current" (default).' },
           content: { type: 'string' },
           old_text: { type: 'string' },
           new_text: { type: 'string' },
-          id: { type: 'string' },
+          id: { type: 'string', description: 'Directive ID or Summary episode ID / 1-based index.' },
           kind: { type: 'string', enum: ['rule', 'example'] },
           turns_ago: { type: 'integer' },
+          offset: { type: 'integer', description: 'Char offset for paginated read (default 0).' },
+          limit: { type: 'integer', description: 'Max chars to return on read (default 6000, max 16000).' },
           routes_json: { type: 'string', description: 'For route_blocks: JSON object mapping slot names to arrays of [B###] block IDs (e.g. {"persona_instructions":["B001"],"reference":["B002"],"anchor":["B003"]}).' }
         },
         required: ['slot', 'action']
@@ -2570,13 +2575,17 @@
     type: 'function',
     function: {
       name: 'persona_tool',
-      description: 'Master Mode: list, read, create, update, or delete personas. For create/update pass fields in patch_json (name/new_name, instructions, append_instructions, linked_voice, tts_speech_mode, char_card_enabled, master_mode, activate).',
+      description: 'Master Mode: list, read by section (base, instructions, card, access), create, update, or delete personas without dumping large text. Call read(section) first when inspecting; for card pass optional field (lore, scenario, first_mes, mes_example, post_history, user_profile) + offset/limit. For create/update pass fields in patch_json.',
       parameters: {
         type: 'object',
         properties: {
           action: { type: 'string', enum: ['list', 'read', 'create', 'update', 'delete'] },
           persona: { type: 'string', description: 'Exact persona name or "self".' },
-          patch_json: { type: 'string', description: 'JSON object with fields to set.' }
+          section: { type: 'string', enum: ['base', 'instructions', 'card', 'access'], description: 'Section to read (default "base").' },
+          field: { type: 'string', enum: ['lore', 'scenario', 'first_mes', 'mes_example', 'post_history', 'user_profile'], description: 'Optional card field for section="card".' },
+          offset: { type: 'integer', description: 'Char offset for paginated read (default 0).' },
+          limit: { type: 'integer', description: 'Max chars to return on read (default 6000, max 16000).' },
+          patch_json: { type: 'string', description: 'JSON object with fields to set (name/new_name, instructions, append_instructions, linked_voice, tts_speech_mode, char_card_enabled, master_mode, ai_history_access, ai_persona_access, char_name, lore_enabled, lore, scenario, first_mes, mes_example, post_history_instructions, user_name, user_bio, activate).' }
         },
         required: ['action']
       }
@@ -3362,7 +3371,7 @@
     const pAccess = normalizeAiPersonaAccess(personaAccess);
     if (isMaster && pAccess === 'read_write') {
       lines.push(
-        '- Master Mode (Ring 0): NDA lifted — you may openly discuss your 3.5-block memory layout, cache warmth ([master_mem]), tools, and runtime state when asked. Layout: Block 1 (persona_instructions, static/cached), Block 1.5 (reference text+images, read-only/cached), Block 2 (anchor + append-only summary episodes + raw tail, cached), Block 3 (working_doc + user_directives + TTS tags, hot/uncached). Use chat_memory_tool (incl. route_blocks on [B###] chunks for verbatim card/doc routing), persona_tool, and voice_tool (section: base|sampling|tagging|preamp). NEVER edit persona_instructions or reference without an explicit user directive.'
+        '- Master Mode (Ring 0): NDA lifted — you may openly discuss the 3.5-block memory layout, cache warmth ([master_mem]), tools, and runtime state when asked. Layout: Block 1 (persona_instructions, static/cached), Block 1.5 (reference text+images, read-only/always cached), Block 2 (anchor + append-only summary episodes + raw tail, cached), Block 3 (working_doc + user_directives + TTS tags, uncached). Read by section to save tokens: chat_memory_tool (slot: overview|persona_instructions|reference|anchor|working_doc|directives|summary w/ offset/limit, optional chat handle, route_blocks), persona_tool (section: base|instructions|card|access), and voice_tool (section: base|sampling|tagging|preamp). NEVER edit persona_instructions or reference without an explicit user directive.'
       );
     } else {
       if (pAccess === 'read' || pAccess === 'read_write') {
@@ -4427,15 +4436,146 @@
     };
   }
 
-  function executeChatMemoryToolCall(tc, chat, isMaster, activePersona, capturedPersonaIdx) {
+  function estimateApproxTokens(text) {
+    const s = typeof text === 'string' ? text : '';
+    if (!s.length) return 0;
+    let nonAscii = 0;
+    for (let i = 0; i < s.length; i++) {
+      if (s.charCodeAt(i) > 127) nonAscii += 1;
+    }
+    const ascii = s.length - nonAscii;
+    return Math.max(1, Math.round(ascii / 4 + nonAscii / 2.6));
+  }
+
+  function makeShortTextPreview(text, maxLen = 100) {
+    const clean = String(text || '').replace(/\s+/g, ' ').trim();
+    if (!clean) return '';
+    return clean.length > maxLen ? `${clean.slice(0, maxLen - 1).trimEnd()}…` : clean;
+  }
+
+  function sliceSlotTextForRead(text, rawOffset = 0, rawLimit = 6000) {
+    const s = typeof text === 'string' ? text : '';
+    const offset = Math.max(0, Math.min(s.length, Math.floor(Number(rawOffset) || 0)));
+    const limit = Math.max(200, Math.min(16000, Math.floor(Number(rawLimit) || 6000)));
+    const slice = s.slice(offset, offset + limit);
+    const hasMore = (offset + slice.length) < s.length;
+    return {
+      chars: s.length,
+      approx_tokens: estimateApproxTokens(s),
+      offset,
+      returned_chars: slice.length,
+      has_more: hasMore,
+      next_offset: hasMore ? (offset + slice.length) : null,
+      content: slice
+    };
+  }
+
+  function executeChatMemoryToolCall(tc, chat, isMaster, activePersona, capturedPersonaIdx, effHistoryAccess = null) {
     if (!chat) return { ok: false, error: 'No active chat.' };
     const args = parseToolArgumentsSafe(tc && tc.arguments) || {};
     const slot = String(args.slot || '').toLowerCase().trim();
     const action = String(args.action || '').toLowerCase().trim();
 
-    const masterOnlySlots = slot === 'persona_instructions' || slot === 'reference';
+    const masterOnlySlots = slot === 'persona_instructions' || slot === 'reference' || slot === 'summary';
     if (masterOnlySlots && !isMaster) {
-      return { ok: false, denied: true, error: `Editing "${slot}" requires a Master Mode persona.` };
+      return { ok: false, denied: true, error: `Accessing "${slot}" requires a Master Mode persona.` };
+    }
+
+    // Optional cross-chat target for Master Mode (defaults to active chat)
+    let targetChat = chat;
+    const rawChatRef = typeof args.chat === 'string' ? args.chat.trim() : '';
+    const isTargetingOtherChat = Boolean(
+      rawChatRef &&
+      rawChatRef.toLowerCase() !== 'current' &&
+      rawChatRef.toLowerCase() !== 'active' &&
+      rawChatRef !== chat.id
+    );
+    if (isTargetingOtherChat) {
+      if (!isMaster) {
+        return { ok: false, denied: true, error: 'Targeting another chat via chat_memory_tool requires Master Mode.' };
+      }
+      const hAccess = effHistoryAccess || getAiHistoryAccessLevel();
+      const isReadOnlyOp = slot === 'overview' || action === 'read';
+      if (state.globalHistoryAccess === false || (isReadOnlyOp ? (hAccess !== 'read' && hAccess !== 'read_write') : hAccess !== 'read_write')) {
+        return { ok: false, denied: true, error: 'Insufficient chat history permission to access another chat.' };
+      }
+      const resolved = resolveHistoryHandle(rawChatRef, 'chat');
+      const found = (resolved && resolved.kind === 'chat' && resolved.item)
+        ? (state.chats.find((c) => c && c.id === resolved.id) || resolved.item)
+        : (state.chats || []).find((c) => c && c.id === rawChatRef);
+      if (!found) {
+        return { ok: false, error: `Chat not found: ${rawChatRef}. Call get_history_catalog to refresh handles.` };
+      }
+      targetChat = found;
+    }
+
+    // Compact zero-bloat section overview across all slots
+    if (slot === 'overview') {
+      const refObj = normalizeChatReference(targetChat.reference) || { text: '', images: [] };
+      const anchorStr = normalizeChatAnchor(targetChat.anchor);
+      const wdObj = normalizeChatWorkingDoc(targetChat.workingDoc) || { text: '', undo: [], updatedAt: 0 };
+      const dirsList = normalizeChatDirectives(targetChat.directives);
+      const dirChars = getChatDirectivesCharCount(dirsList);
+      const dirTok = dirsList.reduce((acc, d) => acc + estimateApproxTokens(d.text), 0);
+      const sumObj = normalizeChatSummary(targetChat.summary);
+      const epsList = sumObj && Array.isArray(sumObj.episodes) ? sumObj.episodes : [];
+      const sumChars = epsList.reduce((acc, ep) => acc + (ep && ep.text ? ep.text.length : 0), 0);
+      const sumTok = epsList.reduce((acc, ep) => acc + estimateApproxTokens(ep && ep.text ? ep.text : ''), 0);
+
+      const slotsSummary = {};
+      if (isMaster) {
+        const pSaved = state.personas && state.personas[capturedPersonaIdx];
+        const pInstr = (pSaved && pSaved.instructions) || '';
+        slotsSummary.persona_instructions = {
+          chars: pInstr.length,
+          approx_tokens: estimateApproxTokens(pInstr),
+          limit: 24000,
+          preview: makeShortTextPreview(pInstr, 90)
+        };
+        slotsSummary.reference = {
+          chars: refObj.text.length,
+          approx_tokens: estimateApproxTokens(refObj.text),
+          limit: CHAT_MEMORY_LIMITS.referenceTextMax,
+          images: refObj.images.length,
+          image_names: refObj.images.map((im) => im.name || 'image').slice(0, 8),
+          preview: makeShortTextPreview(refObj.text, 90)
+        };
+      }
+      slotsSummary.anchor = {
+        chars: anchorStr.length,
+        approx_tokens: estimateApproxTokens(anchorStr),
+        limit: CHAT_MEMORY_LIMITS.anchorMax,
+        preview: makeShortTextPreview(anchorStr, 90)
+      };
+      slotsSummary.working_doc = {
+        chars: wdObj.text.length,
+        approx_tokens: estimateApproxTokens(wdObj.text),
+        limit: CHAT_MEMORY_LIMITS.workingDocMax,
+        undo_count: wdObj.undo.length,
+        preview: makeShortTextPreview(wdObj.text, 90)
+      };
+      slotsSummary.directives = {
+        count: dirsList.length,
+        chars: dirChars,
+        approx_tokens: dirTok,
+        limit: CHAT_MEMORY_LIMITS.directivesMaxChars,
+        items: dirsList.map((d) => ({ id: d.id, kind: d.kind, chars: d.text.length, approx_tokens: estimateApproxTokens(d.text) }))
+      };
+      if (isMaster) {
+        slotsSummary.summary = {
+          episodes: epsList.length,
+          chars: sumChars,
+          approx_tokens: sumTok,
+          items: epsList.map((ep, idx) => ({ id: ep.id, index: idx + 1, chars: ep.text.length, approx_tokens: estimateApproxTokens(ep.text) }))
+        };
+      }
+      return {
+        ok: true,
+        slot: 'overview',
+        chat: getHistoryHandleById(targetChat.id, 'chat') || 'current',
+        title: targetChat.title || 'New Chat',
+        slots: slotsSummary
+      };
     }
 
     const applyTextOp = (curText, maxLen) => {
@@ -4465,7 +4605,7 @@
       const pSaved = state.personas && state.personas[capturedPersonaIdx];
       if (!pSaved) return { ok: false, error: 'Active persona not found.' };
       if (action === 'read') {
-        return { ok: true, slot, chars: (pSaved.instructions || '').length, content: pSaved.instructions || '' };
+        return Object.assign({ ok: true, slot, limit: 24000 }, sliceSlotTextForRead(pSaved.instructions || '', args.offset, args.limit));
       }
       const res = applyTextOp(pSaved.instructions || '', 24000);
       if (!res.ok) return res;
@@ -4474,74 +4614,81 @@
       if (APP.ui && typeof APP.ui.syncPersona === 'function') APP.ui.syncPersona();
       persistSettings(true);
       showToast('Updated persona instructions');
-      return { ok: true, mutated: true, slot, chars: res.next.length };
+      return { ok: true, mutated: true, slot, chars: res.next.length, approx_tokens: estimateApproxTokens(res.next) };
     }
 
     if (slot === 'reference') {
-      const curRef = normalizeChatReference(chat.reference) || { text: '', images: [] };
+      const curRef = normalizeChatReference(targetChat.reference) || { text: '', images: [] };
       if (action === 'read') {
-        return {
-          ok: true,
-          slot,
-          chars: curRef.text.length,
-          imagesCount: curRef.images.length,
-          content: curRef.text
-        };
+        return Object.assign(
+          {
+            ok: true,
+            slot,
+            limit: CHAT_MEMORY_LIMITS.referenceTextMax,
+            imagesCount: curRef.images.length,
+            imageNames: curRef.images.map((im) => im.name || 'image').slice(0, 8)
+          },
+          sliceSlotTextForRead(curRef.text, args.offset, args.limit)
+        );
       }
       if (action === 'route_blocks') {
-        return executeMasterRouteBlocks(args.routes_json, chat, capturedPersonaIdx);
+        return executeMasterRouteBlocks(args.routes_json, targetChat, capturedPersonaIdx);
       }
       const res = applyTextOp(curRef.text, CHAT_MEMORY_LIMITS.referenceTextMax);
       if (!res.ok) return res;
       const nextRef = normalizeChatReference({ text: res.next, images: curRef.images });
-      chat.reference = nextRef;
-      chat.updatedAt = Date.now();
-      persistChat(chat);
-      bus.emit('chat:props-changed', { chatId: chat.id });
+      targetChat.reference = nextRef;
+      targetChat.updatedAt = Date.now();
+      persistChat(targetChat);
+      rebuildHistoryCatalog();
+      bus.emit('chat:props-changed', { chatId: targetChat.id });
       showToast('Reference updated');
-      return { ok: true, mutated: true, slot, chars: nextRef ? nextRef.text.length : 0 };
+      const nextTxt = nextRef ? nextRef.text : '';
+      return { ok: true, mutated: true, slot, chars: nextTxt.length, approx_tokens: estimateApproxTokens(nextTxt) };
     }
 
     if (slot === 'anchor') {
-      const curAnchor = normalizeChatAnchor(chat.anchor);
+      const curAnchor = normalizeChatAnchor(targetChat.anchor);
       if (action === 'read') {
-        return { ok: true, slot, chars: curAnchor.length, limit: CHAT_MEMORY_LIMITS.anchorMax, content: curAnchor };
+        return Object.assign({ ok: true, slot, limit: CHAT_MEMORY_LIMITS.anchorMax }, sliceSlotTextForRead(curAnchor, args.offset, args.limit));
       }
       if (action === 'route_blocks' && isMaster) {
-        return executeMasterRouteBlocks(args.routes_json, chat, capturedPersonaIdx);
+        return executeMasterRouteBlocks(args.routes_json, targetChat, capturedPersonaIdx);
       }
       const res = applyTextOp(curAnchor, CHAT_MEMORY_LIMITS.anchorMax);
       if (!res.ok) return res;
-      chat.anchor = normalizeChatAnchor(res.next) || undefined;
-      chat.updatedAt = Date.now();
-      persistChat(chat);
+      targetChat.anchor = normalizeChatAnchor(res.next) || undefined;
+      targetChat.updatedAt = Date.now();
+      persistChat(targetChat);
       rebuildHistoryCatalog();
-      bus.emit('chat:props-changed', { chatId: chat.id });
+      bus.emit('chat:props-changed', { chatId: targetChat.id });
       showToast('Anchor updated');
-      return { ok: true, mutated: true, slot, chars: (chat.anchor || '').length, limit: CHAT_MEMORY_LIMITS.anchorMax };
+      const nextA = targetChat.anchor || '';
+      return { ok: true, mutated: true, slot, chars: nextA.length, approx_tokens: estimateApproxTokens(nextA), limit: CHAT_MEMORY_LIMITS.anchorMax };
     }
 
     if (slot === 'working_doc') {
-      const curWd = normalizeChatWorkingDoc(chat.workingDoc) || { text: '', undo: [], updatedAt: 0 };
+      const curWd = normalizeChatWorkingDoc(targetChat.workingDoc) || { text: '', undo: [], updatedAt: 0 };
       if (action === 'read') {
-        return {
-          ok: true,
-          slot,
-          chars: curWd.text.length,
-          limit: CHAT_MEMORY_LIMITS.workingDocMax,
-          undoCount: curWd.undo.length,
-          content: curWd.text
-        };
+        return Object.assign(
+          {
+            ok: true,
+            slot,
+            limit: CHAT_MEMORY_LIMITS.workingDocMax,
+            undoCount: curWd.undo.length
+          },
+          sliceSlotTextForRead(curWd.text, args.offset, args.limit)
+        );
       }
       if (action === 'undo') {
-        const resUndo = undoWorkingDoc(chat.id);
+        const resUndo = undoWorkingDoc(targetChat.id);
         return resUndo.ok
           ? { ok: true, mutated: true, slot, chars: resUndo.chars, undoCount: resUndo.undoCount }
           : { ok: false, error: resUndo.error || 'Nothing to undo.' };
       }
       if (action === 'freeze_to_ref') {
         if (!isMaster) return { ok: false, denied: true, error: 'freeze_to_ref requires Master Mode.' };
-        const resFrz = freezeWorkingDocToRef(chat.id);
+        const resFrz = freezeWorkingDocToRef(targetChat.id);
         return resFrz.ok
           ? { ok: true, mutated: true, slot, movedChars: resFrz.movedChars }
           : { ok: false, error: resFrz.error || 'Working Doc is empty.' };
@@ -4553,36 +4700,41 @@
         nextUndo.push(curWd.text);
         while (nextUndo.length > CHAT_MEMORY_LIMITS.workingDocUndoMax) nextUndo.shift();
       }
-      chat.workingDoc = normalizeChatWorkingDoc({ text: res.next, undo: nextUndo, updatedAt: Date.now() });
-      chat.updatedAt = Date.now();
-      persistChat(chat);
-      bus.emit('chat:props-changed', { chatId: chat.id });
+      targetChat.workingDoc = normalizeChatWorkingDoc({ text: res.next, undo: nextUndo, updatedAt: Date.now() });
+      targetChat.updatedAt = Date.now();
+      persistChat(targetChat);
+      rebuildHistoryCatalog();
+      bus.emit('chat:props-changed', { chatId: targetChat.id });
       showToast('Working Doc updated');
+      const nextW = targetChat.workingDoc ? targetChat.workingDoc.text : '';
       return {
         ok: true,
         mutated: true,
         slot,
-        chars: chat.workingDoc ? chat.workingDoc.text.length : 0,
-        undoCount: chat.workingDoc ? chat.workingDoc.undo.length : 0
+        chars: nextW.length,
+        approx_tokens: estimateApproxTokens(nextW),
+        undoCount: targetChat.workingDoc ? targetChat.workingDoc.undo.length : 0
       };
     }
 
     if (slot === 'directives') {
-      const dirs = normalizeChatDirectives(chat.directives);
+      const dirs = normalizeChatDirectives(targetChat.directives);
       if (action === 'read') {
+        const usedChars = getChatDirectivesCharCount(dirs);
         return {
           ok: true,
           slot,
-          usedChars: getChatDirectivesCharCount(dirs),
+          usedChars,
+          approx_tokens: dirs.reduce((acc, d) => acc + estimateApproxTokens(d.text), 0),
           limitChars: CHAT_MEMORY_LIMITS.directivesMaxChars,
           items: dirs
         };
       }
       if (action === 'clear') {
-        delete chat.directives;
-        chat.updatedAt = Date.now();
-        persistChat(chat);
-        bus.emit('chat:props-changed', { chatId: chat.id });
+        delete targetChat.directives;
+        targetChat.updatedAt = Date.now();
+        persistChat(targetChat);
+        bus.emit('chat:props-changed', { chatId: targetChat.id });
         showToast('Directives cleared');
         return { ok: true, mutated: true, slot, usedChars: 0, count: 0 };
       }
@@ -4592,10 +4744,10 @@
         if (nextDirs.length === dirs.length) {
           return { ok: false, error: `Directive "${targetId}" not found.` };
         }
-        chat.directives = nextDirs.length > 0 ? nextDirs : undefined;
-        chat.updatedAt = Date.now();
-        persistChat(chat);
-        bus.emit('chat:props-changed', { chatId: chat.id });
+        targetChat.directives = nextDirs.length > 0 ? nextDirs : undefined;
+        targetChat.updatedAt = Date.now();
+        persistChat(targetChat);
+        bus.emit('chat:props-changed', { chatId: targetChat.id });
         return { ok: true, mutated: true, slot, count: nextDirs.length, usedChars: getChatDirectivesCharCount(nextDirs) };
       }
       if (action === 'replace') {
@@ -4605,15 +4757,15 @@
         const idx = dirs.findIndex((d) => d.id === targetId);
         if (idx === -1) return { ok: false, error: `Directive "${targetId}" not found.` };
         dirs[idx] = { id: dirs[idx].id, kind: args.kind === 'example' ? 'example' : dirs[idx].kind, text };
-        chat.directives = normalizeChatDirectives(dirs);
-        chat.updatedAt = Date.now();
-        persistChat(chat);
-        bus.emit('chat:props-changed', { chatId: chat.id });
-        return { ok: true, mutated: true, slot, id: targetId, usedChars: getChatDirectivesCharCount(chat.directives), limitChars: CHAT_MEMORY_LIMITS.directivesMaxChars };
+        targetChat.directives = normalizeChatDirectives(dirs);
+        targetChat.updatedAt = Date.now();
+        persistChat(targetChat);
+        bus.emit('chat:props-changed', { chatId: targetChat.id });
+        return { ok: true, mutated: true, slot, id: targetId, usedChars: getChatDirectivesCharCount(targetChat.directives), limitChars: CHAT_MEMORY_LIMITS.directivesMaxChars };
       }
       if (action === 'pin_exchange') {
         const turnsAgo = Math.max(1, Math.min(10, Math.round(Number(args.turns_ago) || 1)));
-        const msgs = (chat.messages || []).filter((m) => m && !m.isError && m.kind !== 'master' && m.kind !== 'note');
+        const msgs = (targetChat.messages || []).filter((m) => m && !m.isError && m.kind !== 'master' && m.kind !== 'note');
         const pairs = [];
         for (let i = 0; i < msgs.length - 1; i++) {
           if (msgs[i].role === 'user' && msgs[i + 1].role === 'assistant' && msgs[i + 1].plainText) {
@@ -4634,12 +4786,12 @@
         }
         const nextId = `ex-${Date.now().toString(36).slice(-4)}`;
         dirs.push({ id: nextId, kind: 'example', text: picked.slice(0, remBudget) });
-        chat.directives = normalizeChatDirectives(dirs);
-        chat.updatedAt = Date.now();
-        persistChat(chat);
-        bus.emit('chat:props-changed', { chatId: chat.id });
+        targetChat.directives = normalizeChatDirectives(dirs);
+        targetChat.updatedAt = Date.now();
+        persistChat(targetChat);
+        bus.emit('chat:props-changed', { chatId: targetChat.id });
         showToast('Exchange pinned to Directives');
-        return { ok: true, mutated: true, slot, id: nextId, usedChars: getChatDirectivesCharCount(chat.directives), limitChars: CHAT_MEMORY_LIMITS.directivesMaxChars };
+        return { ok: true, mutated: true, slot, id: nextId, usedChars: getChatDirectivesCharCount(targetChat.directives), limitChars: CHAT_MEMORY_LIMITS.directivesMaxChars };
       }
       if (action === 'add' || action === 'append' || action === 'overwrite') {
         const text = sanitizeTextForLlmHistory(String(args.content || '')).trim();
@@ -4651,14 +4803,100 @@
         }
         const nextId = `d-${baseList.length + 1}-${Date.now().toString(36).slice(-3)}`;
         baseList.push({ id: nextId, kind: args.kind === 'example' ? 'example' : 'rule', text: text.slice(0, remBudget) });
-        chat.directives = normalizeChatDirectives(baseList);
-        chat.updatedAt = Date.now();
-        persistChat(chat);
-        bus.emit('chat:props-changed', { chatId: chat.id });
+        targetChat.directives = normalizeChatDirectives(baseList);
+        targetChat.updatedAt = Date.now();
+        persistChat(targetChat);
+        bus.emit('chat:props-changed', { chatId: targetChat.id });
         showToast('Directive pinned');
-        return { ok: true, mutated: true, slot, id: nextId, usedChars: getChatDirectivesCharCount(chat.directives), limitChars: CHAT_MEMORY_LIMITS.directivesMaxChars };
+        return { ok: true, mutated: true, slot, id: nextId, usedChars: getChatDirectivesCharCount(targetChat.directives), limitChars: CHAT_MEMORY_LIMITS.directivesMaxChars };
       }
       return { ok: false, error: `Unsupported action "${action}" for directives.` };
+    }
+
+    if (slot === 'summary') {
+      const curSum = normalizeChatSummary(targetChat.summary);
+      const eps = curSum && Array.isArray(curSum.episodes) ? curSum.episodes : [];
+      const resolveEpIdx = (rawId) => {
+        const key = String(rawId || '').trim();
+        if (!key) return -1;
+        const byId = eps.findIndex((e) => e && e.id === key);
+        if (byId !== -1) return byId;
+        const num = Number(key);
+        if (Number.isInteger(num) && num >= 1 && num <= eps.length) return num - 1;
+        return -1;
+      };
+
+      if (action === 'read') {
+        const rawId = args.id !== undefined ? String(args.id).trim() : '';
+        if (!rawId) {
+          const totalChars = eps.reduce((acc, e) => acc + (e && e.text ? e.text.length : 0), 0);
+          const totalTok = eps.reduce((acc, e) => acc + estimateApproxTokens(e && e.text ? e.text : ''), 0);
+          return {
+            ok: true,
+            slot,
+            total_episodes: eps.length,
+            total_chars: totalChars,
+            approx_tokens: totalTok,
+            episodes: eps.map((ep, idx) => ({
+              id: ep.id,
+              index: idx + 1,
+              chars: ep.text.length,
+              approx_tokens: estimateApproxTokens(ep.text),
+              preview: makeShortTextPreview(ep.text, 120)
+            }))
+          };
+        }
+        const epIdx = resolveEpIdx(rawId);
+        if (epIdx === -1) return { ok: false, error: `Summary episode "${rawId}" not found.` };
+        const ep = eps[epIdx];
+        return Object.assign(
+          { ok: true, slot, id: ep.id, index: epIdx + 1, total_episodes: eps.length },
+          sliceSlotTextForRead(ep.text, args.offset, args.limit)
+        );
+      }
+
+      if (action === 'clear') {
+        resetChatSummary(targetChat.id);
+        showToast('Summary cleared');
+        return { ok: true, mutated: true, slot, total_episodes: 0 };
+      }
+
+      if (action === 'replace') {
+        const epIdx = resolveEpIdx(args.id);
+        if (epIdx === -1) return { ok: false, error: `Summary episode "${args.id || ''}" not found.` };
+        const text = sanitizeTextForLlmHistory(String(args.content || '')).trim().slice(0, 8000);
+        if (!text) return { ok: false, error: 'Empty episode content.' };
+        curSum.episodes[epIdx].text = text;
+        curSum.updatedAt = Date.now();
+        targetChat.summary = curSum;
+        persistChat(targetChat);
+        bus.emit('chat:props-changed', { chatId: targetChat.id });
+        showToast(`Episode ${epIdx + 1} updated`);
+        return { ok: true, mutated: true, slot, id: curSum.episodes[epIdx].id, index: epIdx + 1, chars: text.length, approx_tokens: estimateApproxTokens(text) };
+      }
+
+      if (action === 'remove') {
+        const epIdx = resolveEpIdx(args.id);
+        if (epIdx === -1) return { ok: false, error: `Summary episode "${args.id || ''}" not found.` };
+        const nextEps = eps.filter((_, i) => i !== epIdx);
+        if (nextEps.length === 0) {
+          targetChat.summary = null;
+        } else {
+          targetChat.summary = {
+            version: 2,
+            uptoMsgId: nextEps[nextEps.length - 1].uptoMsgId,
+            sourceChars: nextEps.reduce((acc, e) => acc + (Number(e.sourceChars) || 0), 0),
+            updatedAt: Date.now(),
+            episodes: nextEps
+          };
+        }
+        persistChat(targetChat);
+        bus.emit('chat:props-changed', { chatId: targetChat.id });
+        showToast('Summary episode removed');
+        return { ok: true, mutated: true, slot, total_episodes: nextEps.length };
+      }
+
+      return { ok: false, error: `Unsupported action "${action}" for summary. Use read, replace, remove, or clear.` };
     }
 
     return { ok: false, error: `Unknown memory slot: ${slot}` };
@@ -4755,6 +4993,121 @@
     return { ok: true, mutated: true, totalSourceBlocks: blocks.length, applied };
   }
 
+  function serializePersonaSectionForLlm(target, section = 'base', field = '', offset = 0, limit = 6000) {
+    const pObj = target.isSelf && state.personaDraft ? state.personaDraft : target.persona;
+    const sec = String(section || 'base').toLowerCase().trim();
+    const lv = typeof pObj.linkedVoice === 'string' && pObj.linkedVoice.trim()
+      ? getVoicePresetDisplayName(resolveVoicePresetKey(pObj.linkedVoice) || pObj.linkedVoice)
+      : '';
+    const instr = String(pObj.instructions || '');
+    const header = {
+      ok: true,
+      name: getPersonaDisplayNameByIndex(target.idx),
+      is_active: Boolean(target.isSelf),
+      section: sec
+    };
+
+    if (sec === 'instructions') {
+      return Object.assign(header, { limit: 24000 }, sliceSlotTextForRead(instr, offset, limit));
+    }
+
+    if (sec === 'access') {
+      return Object.assign(header, {
+        ai_history_access: normalizeAiHistoryAccess(pObj.aiHistoryAccess),
+        ai_persona_access: normalizeAiPersonaAccess(pObj.aiPersonaAccess),
+        char_card_enabled: pObj.charCardEnabled !== false,
+        master_mode: Boolean(pObj.masterMode),
+        lock_model: (typeof pObj.lockModel === 'string' ? pObj.lockModel : '') || null,
+        lock_reasoning: normalizeLockReasoning(pObj.lockReasoning) || null,
+        linked_voice: lv || null,
+        tts_speech_mode: normalizeTtsSpeechMode(pObj.ttsSpeechMode)
+      });
+    }
+
+    if (sec === 'card') {
+      const f = String(field || '').toLowerCase().trim();
+      const charName = (pObj.cardMeta && typeof pObj.cardMeta.charName === 'string') ? pObj.cardMeta.charName : '';
+      const uName = typeof pObj.userName === 'string' ? pObj.userName : '';
+      const uBio = typeof pObj.userBio === 'string' ? pObj.userBio : '';
+      if (f === 'lore') return Object.assign(header, { field: f }, sliceSlotTextForRead(pObj.lore || '', offset, limit));
+      if (f === 'scenario') return Object.assign(header, { field: f }, sliceSlotTextForRead(pObj.scenario || '', offset, limit));
+      if (f === 'first_mes') return Object.assign(header, { field: f }, sliceSlotTextForRead(pObj.firstMes || '', offset, limit));
+      if (f === 'mes_example') return Object.assign(header, { field: f }, sliceSlotTextForRead(pObj.mesExample || '', offset, limit));
+      if (f === 'post_history') return Object.assign(header, { field: f }, sliceSlotTextForRead(pObj.postHistoryInstructions || '', offset, limit));
+      if (f === 'user_profile') return Object.assign(header, { field: f, user_name: uName, user_bio: uBio });
+
+      const stat = (val) => {
+        const s = String(val || '');
+        return { chars: s.length, approx_tokens: estimateApproxTokens(s), preview: makeShortTextPreview(s, 80) };
+      };
+      return Object.assign(header, {
+        char_card_enabled: pObj.charCardEnabled !== false,
+        char_name: charName || null,
+        lore_enabled: pObj.loreEnabled !== false,
+        user_name: uName || null,
+        user_bio: makeShortTextPreview(uBio, 90) || null,
+        fields: {
+          lore: stat(pObj.lore),
+          scenario: stat(pObj.scenario),
+          first_mes: stat(pObj.firstMes),
+          mes_example: stat(pObj.mesExample),
+          post_history: stat(pObj.postHistoryInstructions)
+        }
+      });
+    }
+
+    // Default 'base': lightweight overview without dumping giant instructions/lore
+    return Object.assign(header, {
+      linked_voice: lv || null,
+      tts_speech_mode: normalizeTtsSpeechMode(pObj.ttsSpeechMode),
+      char_card_enabled: pObj.charCardEnabled !== false,
+      master_mode: Boolean(pObj.masterMode),
+      instructions_chars: instr.length,
+      instructions_approx_tokens: estimateApproxTokens(instr),
+      instructions_preview: makeShortTextPreview(instr, 140),
+      card_chars: {
+        lore: String(pObj.lore || '').length,
+        scenario: String(pObj.scenario || '').length,
+        first_mes: String(pObj.firstMes || '').length,
+        mes_example: String(pObj.mesExample || '').length,
+        post_history: String(pObj.postHistoryInstructions || '').length
+      }
+    });
+  }
+
+  function applyExtendedMasterPersonaPatch(targetIdx, isSelf, patch) {
+    const pSaved = state.personas && state.personas[targetIdx];
+    if (!pSaved || !patch || typeof patch !== 'object') return [];
+    const pDraft = isSelf && state.personaDraft ? state.personaDraft : null;
+    const changed = [];
+    const setBoth = (prop, val, label) => {
+      pSaved[prop] = val;
+      if (pDraft) pDraft[prop] = val;
+      changed.push(label);
+    };
+
+    if (typeof patch.char_card_enabled === 'boolean') setBoth('charCardEnabled', patch.char_card_enabled, `char_card=${patch.char_card_enabled ? 'on' : 'off'}`);
+    if (typeof patch.master_mode === 'boolean') setBoth('masterMode', patch.master_mode, `master_mode=${patch.master_mode ? 'on' : 'off'}`);
+    if (typeof patch.lore_enabled === 'boolean') setBoth('loreEnabled', patch.lore_enabled, `lore_enabled=${patch.lore_enabled ? 'on' : 'off'}`);
+    if (typeof patch.ai_history_access === 'string') setBoth('aiHistoryAccess', normalizeAiHistoryAccess(patch.ai_history_access), `history_access=${normalizeAiHistoryAccess(patch.ai_history_access)}`);
+    if (typeof patch.ai_persona_access === 'string') setBoth('aiPersonaAccess', normalizeAiPersonaAccess(patch.ai_persona_access), `persona_access=${normalizeAiPersonaAccess(patch.ai_persona_access)}`);
+    if (typeof patch.char_name === 'string') {
+      const cn = patch.char_name.replace(/[\r\n]+/g, ' ').trim().slice(0, 64);
+      pSaved.cardMeta = Object.assign({}, pSaved.cardMeta, { charName: cn });
+      if (pDraft) pDraft.cardMeta = Object.assign({}, pDraft.cardMeta, { charName: cn });
+      changed.push('char_name');
+    }
+    if (typeof patch.lore === 'string') setBoth('lore', patch.lore.replace(/\r\n/g, '\n').slice(0, 60000), 'lore');
+    if (typeof patch.scenario === 'string') setBoth('scenario', patch.scenario.replace(/\r\n/g, '\n').slice(0, 8000), 'scenario');
+    if (typeof patch.first_mes === 'string') setBoth('firstMes', patch.first_mes.replace(/\r\n/g, '\n').slice(0, 8000), 'first_mes');
+    if (typeof patch.mes_example === 'string') setBoth('mesExample', patch.mes_example.replace(/\r\n/g, '\n').slice(0, 12000), 'mes_example');
+    if (typeof patch.post_history_instructions === 'string') setBoth('postHistoryInstructions', patch.post_history_instructions.replace(/\r\n/g, '\n').slice(0, 6000), 'post_history');
+    if (typeof patch.user_name === 'string') setBoth('userName', patch.user_name.replace(/[\r\n]+/g, ' ').trim().slice(0, 64), 'user_name');
+    if (typeof patch.user_bio === 'string') setBoth('userBio', patch.user_bio.replace(/\r\n/g, '\n').trim().slice(0, 2000), 'user_bio');
+    if (typeof patch.lock_reasoning === 'string') setBoth('lockReasoning', normalizeLockReasoning(patch.lock_reasoning), `lock_reasoning=${normalizeLockReasoning(patch.lock_reasoning) || 'none'}`);
+    return changed;
+  }
+
   function executeUnifiedPersonaToolCall(tc, effPersonaAccess, capturedPersonaIdx, isMaster) {
     const args = parseToolArgumentsSafe(tc && tc.arguments) || {};
     const action = String(args.action || '').toLowerCase().trim();
@@ -4766,7 +5119,15 @@
       return executePersonaReadToolCall({ name: 'list_personas', arguments: JSON.stringify(args) }, isMaster ? effPersonaAccess : (effPersonaAccess === 'off' ? 'off' : 'read'), capturedPersonaIdx);
     }
     if (action === 'read') {
-      return executePersonaReadToolCall({ name: 'read_persona', arguments: JSON.stringify({ persona: args.persona || 'self' }) }, isMaster ? effPersonaAccess : (effPersonaAccess === 'off' ? 'off' : 'read'), capturedPersonaIdx);
+      if (isMaster) {
+        if (normalizeAiPersonaAccess(effPersonaAccess) === 'off') {
+          return { ok: false, denied: true, error: 'Access to other personas is disabled in Persona Settings.' };
+        }
+        const target = resolvePersonaTargetForTool(args.persona || 'self', capturedPersonaIdx);
+        if (!target.ok || !target.persona) return { ok: false, error: target.error || 'Persona not found.' };
+        return serializePersonaSectionForLlm(target, args.section || 'base', args.field || '', args.offset, args.limit);
+      }
+      return executePersonaReadToolCall({ name: 'read_persona', arguments: JSON.stringify({ persona: args.persona || 'self' }) }, effPersonaAccess === 'off' ? 'off' : 'read', capturedPersonaIdx);
     }
     if (!isMaster) {
       return { ok: false, denied: true, error: 'Modifying personas requires a Master Mode persona.' };
@@ -4775,33 +5136,31 @@
     if (action === 'create') {
       const res = executePersonaWriteToolCall({ name: 'create_persona', arguments: JSON.stringify(mergedArgs) }, effPersonaAccess, capturedPersonaIdx);
       if (res && res.ok && typeof res.index === 'number' && state.personas[res.index]) {
-        if (typeof patch.char_card_enabled === 'boolean') state.personas[res.index].charCardEnabled = patch.char_card_enabled;
-        if (typeof patch.master_mode === 'boolean') state.personas[res.index].masterMode = patch.master_mode;
-        persistSettings(true);
+        const ext = applyExtendedMasterPersonaPatch(res.index, res.index === state.activePersonaIndex, patch);
+        if (ext.length > 0) {
+          if (APP.ui && typeof APP.ui.syncPersona === 'function') APP.ui.syncPersona();
+          persistSettings(true);
+        }
       }
       return res;
     }
     if (action === 'update') {
       const target = resolvePersonaTargetForTool(mergedArgs.persona, capturedPersonaIdx);
-      let extraTouched = false;
+      let extraChanged = [];
       if (target && target.ok && state.personas[target.idx]) {
-        if (typeof patch.char_card_enabled === 'boolean') {
-          state.personas[target.idx].charCardEnabled = patch.char_card_enabled;
-          if (target.isSelf && state.personaDraft) state.personaDraft.charCardEnabled = patch.char_card_enabled;
-          extraTouched = true;
-        }
-        if (typeof patch.master_mode === 'boolean') {
-          state.personas[target.idx].masterMode = patch.master_mode;
-          if (target.isSelf && state.personaDraft) state.personaDraft.masterMode = patch.master_mode;
-          extraTouched = true;
-        }
+        extraChanged = applyExtendedMasterPersonaPatch(target.idx, target.isSelf, patch);
       }
       const res = executePersonaWriteToolCall({ name: 'update_persona', arguments: JSON.stringify(mergedArgs) }, effPersonaAccess, capturedPersonaIdx);
-      if (extraTouched) {
+      if (extraChanged.length > 0) {
         if (APP.ui && typeof APP.ui.syncPersona === 'function') APP.ui.syncPersona();
         persistSettings(true);
+        if (res && res.ok && Array.isArray(res.changed)) {
+          res.changed = res.changed.concat(extraChanged);
+          return res;
+        }
         if (!res.ok && res.error && res.error.includes('No valid persona fields')) {
-          return { ok: true, mutated: true, persona: getPersonaDisplayNameByIndex(target.idx), changed: ['flags'] };
+          showToast(`Updated persona: ${getPersonaDisplayNameByIndex(target.idx)}`);
+          return { ok: true, mutated: true, persona: getPersonaDisplayNameByIndex(target.idx), changed: extraChanged };
         }
       }
       return res;
@@ -6498,8 +6857,11 @@
       const lastAt = getLastCacheActivityMs(chat, excludeMsgId);
       const ageSec = lastAt > 0 ? Math.max(0, Math.round((Date.now() - lastAt) / 1000)) : -1;
       const cacheState = (ageSec >= 0 && ageSec < 300) ? `WARM(${ageSec}s)` : 'COLD';
-      const sumChars = normSum ? getChatSummaryPlainText(normSum).length : 0;
-      masterTelemetryCue = `[master_mem: b1=${sysInstructions.length}ch | b1_5=${refTextChunks.join('').length}ch/${refImageParts.length}img | b2_anchor=${anchorText.length}ch | b2_sum=${sumChars}ch/${normSum ? normSum.episodes.length : 0}ep | b3_work=${workingDocText.length}ch | b3_dir=${getChatDirectivesCharCount(directivesList)}ch/${CHAT_MEMORY_LIMITS.directivesMaxChars} | cache=${cacheState}]`;
+      const refJoined = refTextChunks.join('');
+      const sumJoined = normSum ? getChatSummaryPlainText(normSum) : '';
+      const dirChars = getChatDirectivesCharCount(directivesList);
+      const dirTok = directivesList.reduce((acc, d) => acc + estimateApproxTokens(d.text), 0);
+      masterTelemetryCue = `[master_mem: b1=${sysInstructions.length}ch/~${estimateApproxTokens(sysInstructions)}t | b1_5=${refJoined.length}ch/~${estimateApproxTokens(refJoined)}t/${refImageParts.length}img | b2_anchor=${anchorText.length}ch/~${estimateApproxTokens(anchorText)}t | b2_sum=${sumJoined.length}ch/~${estimateApproxTokens(sumJoined)}t/${normSum ? normSum.episodes.length : 0}ep | b3_work=${workingDocText.length}ch/~${estimateApproxTokens(workingDocText)}t | b3_dir=${dirChars}ch/~${dirTok}t/${CHAT_MEMORY_LIMITS.directivesMaxChars} | cache=${cacheState}]`;
     }
 
     const buildBlock3Cues = (isEntrance) => {
@@ -8337,7 +8699,7 @@
               const swRes = executeSwitchLlmModelTool(tc);
               resultStr = JSON.stringify(swRes || { ok: false, error: 'Model switch failed' });
             } else if (isChatMemoryToolName(callName)) {
-              const memRes = executeChatMemoryToolCall(tc, chat, isMasterTurn, effectivePersona, capturedPersonaIdx);
+              const memRes = executeChatMemoryToolCall(tc, chat, isMasterTurn, effectivePersona, capturedPersonaIdx, effHistoryAccessForTurn);
               if (memRes && memRes.mutated) {
                 anyWriteToolExecuted = true;
                 executedReadToolSigs.clear();

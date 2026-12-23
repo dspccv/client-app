@@ -29,17 +29,17 @@
     html.pin-locked .pin-lock-overlay { opacity: 1; visibility: visible; pointer-events: auto; transition: none; }
     html.pin-locked .pin-lock-cancel-btn { visibility: hidden; pointer-events: none; }
   </style>
-  <link id="cssCore" rel="stylesheet" href="./styles-core.css?v=1.10.13">
-  <link id="cssPanels" rel="stylesheet" href="./styles-panels.css?v=1.10.13">
+  <link id="cssCore" rel="stylesheet" href="./styles-core.css?v=1.10.14">
+  <link id="cssPanels" rel="stylesheet" href="./styles-panels.css?v=1.10.14">
   <script data-cfasync="false">
     (function () {
       /* Single source of truth for release version: read ?v= from #cssCore so CSS, JS & UI badges never drift */
       try {
         var cssCoreEl = document.getElementById('cssCore');
         var vMatch = cssCoreEl && (cssCoreEl.getAttribute('href') || '').match(/[?&]v=([^&]+)/);
-        window.APP_VERSION = vMatch ? decodeURIComponent(vMatch[1]) : '1.10.13';
+        window.APP_VERSION = vMatch ? decodeURIComponent(vMatch[1]) : '1.10.14';
       } catch (_) {
-        window.APP_VERSION = '1.10.13';
+        window.APP_VERSION = '1.10.14';
       }
       /* Synchronous pre-body iOS Standalone PWA lock: runs before first paint, zero dependency on safe-area or visualViewport */
       try {
@@ -2775,7 +2775,7 @@
     </div>
 
     <!-- =====================================================================
-         CHAT PROPERTIES OVERLAY (3.5-BLOCK MEMORY MANAGER: ANCHOR / WORK / DIRECTIVES / REF / SUMMARY)
+         CHAT PROPERTIES OVERLAY (3.5-BLOCK MEMORY MANAGER: REF / ANCHOR / WORK / DIRECTIVES / SUMMARY)
          ===================================================================== -->
     <div class="chat-props-backdrop" id="chatPropsBackdrop" aria-hidden="true"></div>
     <section class="slide-panel chat-props-panel" id="chatPropsPanel" role="dialog" aria-modal="true" aria-label="Chat Properties" aria-hidden="true">
@@ -2787,66 +2787,18 @@
       </div>
 
       <div class="audio-panel-scroll" id="chatPropsScroll">
-        <!-- Slot 1: Anchor (Block 2 · Cached Project Base) -->
-        <section class="audio-section" id="chatPropsAnchorSection">
-          <div class="section-label">
-            <span>Anchor <span class="chat-props-badge">Cached</span></span>
-            <span class="section-label-val" id="chatPropsAnchorCount">0 / 2500</span>
-          </div>
-          <div class="audio-tagpack-wrap persona-mini-preview-wrap" id="chatPropsAnchorWrap">
-            <textarea class="audio-tagpack-textarea persona-mini-preview-ta" id="chatPropsAnchorPreview" readonly tabindex="-1" placeholder="Project context, goals, roles, or scene premise (never overwritten by summary)..." aria-label="Chat Anchor"></textarea>
-          </div>
-          <div class="persona-card-actions chat-props-actions-row">
-            <button class="persona-action-btn" id="chatPropsForkBtn" type="button">
-              <span>Fork from Anchor</span>
-            </button>
-          </div>
-        </section>
-
-        <!-- Slot 2: Working Doc (Block 3 · Live Scratchpad / Draft w/ Undo) -->
-        <section class="audio-section" id="chatPropsWorkingDocSection">
-          <div class="section-label">
-            <span>Working Doc <span class="chat-props-badge">Live</span></span>
-            <span class="section-label-val" id="chatPropsWdCount">0 / 40000</span>
-          </div>
-          <div class="audio-tagpack-wrap persona-mini-preview-wrap" id="chatPropsWdWrap">
-            <textarea class="audio-tagpack-textarea persona-mini-preview-ta" id="chatPropsWdPreview" readonly tabindex="-1" placeholder="Active draft, code, or plan edited turn-by-turn without busting cache..." aria-label="Working Doc"></textarea>
-          </div>
-          <div class="persona-card-actions chat-props-actions-row">
-            <button class="persona-action-btn" id="chatPropsWdUndoBtn" type="button" disabled>
-              <span id="chatPropsWdUndoLabel">Undo</span>
-            </button>
-            <button class="persona-action-btn" id="chatPropsWdFreezeBtn" type="button" disabled>
-              <span>Freeze → Reference</span>
-            </button>
-          </div>
-        </section>
-
-        <!-- Slot 3: Directives & Golden Shots (Block 3 · High Priority Tail) -->
-        <section class="audio-section" id="chatPropsDirectivesSection">
-          <div class="section-label">
-            <span>Directives &amp; Examples <span class="chat-props-badge">Priority</span></span>
-            <span class="section-label-val" id="chatPropsDirCount">0 / 3000</span>
-          </div>
-          <div class="chat-props-dir-list" id="chatPropsDirectivesList"></div>
-          <div class="persona-card-actions chat-props-actions-row">
-            <button class="persona-action-btn is-primary" id="chatPropsAddRuleBtn" type="button">
-              <span>+ Add Rule</span>
-            </button>
-            <button class="persona-action-btn" id="chatPropsPinTurnBtn" type="button">
-              <span>+ Pin Last Turn</span>
-            </button>
-          </div>
-        </section>
-
-        <!-- Slot 4: Reference (Block 1.5 · Frozen Read-Only Text + Images) -->
+        <!-- Slot 1: Reference (Block 1.5 · Read-only, always cached) -->
         <section class="audio-section" id="chatPropsRefSection">
-          <div class="section-label">
-            <span>Reference <span class="chat-props-badge">Frozen</span></span>
-            <span class="section-label-val" id="chatPropsRefCount">0 / 60000</span>
+          <div class="chat-props-slot-header">
+            <div class="chat-props-slot-head">
+              <span class="chat-props-slot-name">Reference</span>
+              <span class="chat-props-slot-meta" id="chatPropsRefCount">0 / 60k ch · ~0 tok</span>
+            </div>
+            <div class="chat-props-slot-desc">Read-only · Always cached</div>
           </div>
-          <div class="audio-tagpack-wrap persona-mini-preview-wrap" id="chatPropsRefWrap">
-            <textarea class="audio-tagpack-textarea persona-mini-preview-ta" id="chatPropsRefPreview" readonly tabindex="-1" placeholder="Large read-only specification, lore, or reference text (cached across turns)..." aria-label="Chat Reference"></textarea>
+          <div class="audio-tagpack-wrap chat-props-preview-plaque" id="chatPropsRefWrap">
+            <textarea class="audio-tagpack-textarea chat-props-preview-ta" id="chatPropsRefPreview" readonly tabindex="-1" placeholder="Specs, docs, or files (read-only)..." aria-label="Chat Reference"></textarea>
+            <svg class="chat-props-chev" viewBox="0 0 24 24" aria-hidden="true"><polyline points="9 6 15 12 9 18"></polyline></svg>
           </div>
           <div class="chat-props-ref-images-wrap" id="chatPropsRefImagesWrap">
             <div class="chat-props-ref-images-grid" id="chatPropsRefImagesGrid"></div>
@@ -2859,13 +2811,79 @@
           </div>
         </section>
 
-        <!-- Slot 5: Summary Episodes (Block 2 · Append-Only History) -->
+        <!-- Slot 2: Anchor (Block 2 · Occasional edits, cached) -->
+        <section class="audio-section" id="chatPropsAnchorSection">
+          <div class="chat-props-slot-header">
+            <div class="chat-props-slot-head">
+              <span class="chat-props-slot-name">Anchor</span>
+              <span class="chat-props-slot-meta" id="chatPropsAnchorCount">0 / 2.5k ch · ~0 tok</span>
+            </div>
+            <div class="chat-props-slot-desc">Occasional edits · Cached</div>
+          </div>
+          <div class="audio-tagpack-wrap chat-props-preview-plaque" id="chatPropsAnchorWrap">
+            <textarea class="audio-tagpack-textarea chat-props-preview-ta" id="chatPropsAnchorPreview" readonly tabindex="-1" placeholder="Project premise, goals, or key facts..." aria-label="Chat Anchor"></textarea>
+            <svg class="chat-props-chev" viewBox="0 0 24 24" aria-hidden="true"><polyline points="9 6 15 12 9 18"></polyline></svg>
+          </div>
+          <div class="persona-card-actions chat-props-actions-row">
+            <button class="persona-action-btn" id="chatPropsForkBtn" type="button">
+              <span>Fork from Anchor</span>
+            </button>
+          </div>
+        </section>
+
+        <!-- Slot 3: Working Doc (Block 3 · Frequent edits, uncached) -->
+        <section class="audio-section" id="chatPropsWorkingDocSection">
+          <div class="chat-props-slot-header">
+            <div class="chat-props-slot-head">
+              <span class="chat-props-slot-name">Working Doc</span>
+              <span class="chat-props-slot-meta" id="chatPropsWdCount">0 / 40k ch · ~0 tok</span>
+            </div>
+            <div class="chat-props-slot-desc">Frequent edits · Uncached</div>
+          </div>
+          <div class="audio-tagpack-wrap chat-props-preview-plaque" id="chatPropsWdWrap">
+            <textarea class="audio-tagpack-textarea chat-props-preview-ta" id="chatPropsWdPreview" readonly tabindex="-1" placeholder="Live draft, code, or active plan..." aria-label="Working Doc"></textarea>
+            <svg class="chat-props-chev" viewBox="0 0 24 24" aria-hidden="true"><polyline points="9 6 15 12 9 18"></polyline></svg>
+          </div>
+          <div class="persona-card-actions chat-props-actions-row">
+            <button class="persona-action-btn" id="chatPropsWdUndoBtn" type="button" disabled>
+              <span id="chatPropsWdUndoLabel">Undo</span>
+            </button>
+            <button class="persona-action-btn" id="chatPropsWdFreezeBtn" type="button" disabled>
+              <span>Freeze → Reference</span>
+            </button>
+          </div>
+        </section>
+
+        <!-- Slot 4: Directives & Examples (Block 3 · Priority rules, uncached) -->
+        <section class="audio-section" id="chatPropsDirectivesSection">
+          <div class="chat-props-slot-header">
+            <div class="chat-props-slot-head">
+              <span class="chat-props-slot-name">Directives &amp; Examples</span>
+              <span class="chat-props-slot-meta" id="chatPropsDirCount">0 / 3k ch · ~0 tok</span>
+            </div>
+            <div class="chat-props-slot-desc">Priority rules · Uncached</div>
+          </div>
+          <div class="chat-props-dir-list" id="chatPropsDirectivesList"></div>
+          <div class="persona-card-actions chat-props-actions-row">
+            <button class="persona-action-btn is-primary" id="chatPropsAddRuleBtn" type="button">
+              <span>+ Add Rule</span>
+            </button>
+            <button class="persona-action-btn" id="chatPropsPinTurnBtn" type="button">
+              <span>+ Pin Last Turn</span>
+            </button>
+          </div>
+        </section>
+
+        <!-- Slot 5: Summary Episodes (Block 2 · Auto-compressed, cached) -->
         <section class="audio-section" id="chatPropsSummarySection">
           <div class="audio-accordion" id="chatPropsSummaryAccordion">
             <button class="audio-accordion-trigger" id="chatPropsSummaryAccordionBtn" type="button" aria-expanded="false" aria-controls="chatPropsSummaryCollapse">
-              <span>Summary Episodes</span>
+              <span class="chat-props-acc-title-wrap">
+                <span>Summary Episodes</span>
+                <span class="chat-props-acc-sub">Auto-compressed · Cached</span>
+              </span>
               <span class="accordion-trigger-right">
-                <span class="accordion-balance-val" id="chatPropsSummaryCount">0 ep</span>
+                <span class="accordion-balance-val" id="chatPropsSummaryCount">0 ep · ~0 tok</span>
                 <svg class="chev" viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9"></polyline></svg>
               </span>
             </button>
@@ -2887,9 +2905,9 @@
 
       <div class="fab-cluster" id="chatPropsFabCluster" data-fab-dir="vertical">
         <button class="fab-main" id="chatPropsCloseBtn" type="button" aria-label="Close Chat Properties">
-          <svg viewBox="0 0 24 24" aria-hidden="true">
-            <line x1="18" y1="6" x2="6" y2="18"></line>
-            <line x1="6" y1="6" x2="18" y2="18"></line>
+          <svg viewBox="0 0 32 32" aria-hidden="true">
+            <line x1="27" y1="5" x2="5" y2="27"></line>
+            <line x1="5" y1="5" x2="27" y2="27"></line>
           </svg>
         </button>
       </div>
@@ -2992,7 +3010,7 @@
 
   <script data-cfasync="false">
     (function () {
-      var v = window.APP_VERSION || '1.10.13';
+      var v = window.APP_VERSION || '1.10.14';
       var versionEls = document.querySelectorAll('[data-app-version]');
       for (var i = 0; i < versionEls.length; i++) {
         versionEls[i].textContent = 'v ' + v;
