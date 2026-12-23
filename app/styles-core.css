@@ -2732,8 +2732,8 @@ html.t2-collapsed .t2-persona.is-active,
 .t2-persona svg {
   position: relative;
   z-index: 1;
-  width: 30px;
-  height: 30px;
+  width: 25px;
+  height: 25px;
   flex-shrink: 0;
   stroke: currentColor;
   fill: none;
@@ -3417,36 +3417,27 @@ html.t2-collapsed .t2-mode-pill.is-active:active,
 }
 
 .t2-handsfree svg {
-  width: 30px;
-  height: 30px;
-  stroke-width: 1.85;
-}
-
-/* Slightly smaller headphones icon when expanded pill displays a custom background image */
-html:not(.t2-collapsed) .tier2-row.has-custom-bg:not(.is-collapsed) .t2-handsfree svg {
-  width: 26px;
-  height: 26px;
-}
-
-/* Expanded pill WITHOUT custom background image: unify all 5 icons to speaker's exact color, outline style & optical size */
-html:not(.t2-collapsed) .tier2-row:not(.is-collapsed):not(.has-custom-bg) .t2-persona svg,
-html:not(.t2-collapsed) .tier2-row:not(.is-collapsed):not(.has-custom-bg) .t2-handsfree svg {
   width: 25px;
   height: 25px;
   stroke-width: 1.85;
 }
 
-html:not(.t2-collapsed) .tier2-row:not(.is-collapsed):not(.has-custom-bg) .t2-autotts:not(.is-active):not(:active) {
-  color: var(--dock-pill-icon-bright);
+/* Unified expanded pill icon geometry across all variants (no-bg, custom-bg with avatar, custom-bg without avatar);
+   Play/Pause stay filled, and custom-bg keeps its original colors and interaction behavior */
+html:not(.t2-collapsed) .tier2-row:not(.is-collapsed) .t2-persona svg,
+html:not(.t2-collapsed) .tier2-row:not(.is-collapsed) .t2-handsfree svg {
+  width: 25px;
+  height: 25px;
+  stroke-width: 1.85;
 }
 
-html:not(.t2-collapsed) .tier2-row:not(.is-collapsed):not(.has-custom-bg) .t2-autotts svg {
+html:not(.t2-collapsed) .tier2-row:not(.is-collapsed) .t2-autotts svg {
   width: 24px;
   height: 24px;
   stroke-width: 1.93;
 }
 
-html:not(.t2-collapsed) .tier2-row:not(.is-collapsed):not(.has-custom-bg) .t2-autotts svg polygon {
+html:not(.t2-collapsed) .tier2-row:not(.is-collapsed) .t2-autotts svg polygon {
   fill: none;
   stroke: currentColor;
   stroke-width: 1.65;
@@ -3454,23 +3445,8 @@ html:not(.t2-collapsed) .tier2-row:not(.is-collapsed):not(.has-custom-bg) .t2-au
   stroke-linejoin: round;
 }
 
-html:not(.t2-collapsed) .tier2-row:not(.is-collapsed):not(.has-custom-bg) .t2-scrub-play svg {
-  width: 23px;
-  height: 23px;
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 2.01;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-}
-
-html:not(.t2-collapsed) .tier2-row:not(.is-collapsed):not(.has-custom-bg) .t2-scrub-play svg polygon,
-html:not(.t2-collapsed) .tier2-row:not(.is-collapsed):not(.has-custom-bg) .t2-scrub-play svg rect {
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 2.01;
-  stroke-linecap: round;
-  stroke-linejoin: round;
+html:not(.t2-collapsed) .tier2-row:not(.is-collapsed):not(.has-custom-bg) .t2-autotts:not(.is-active):not(:active) {
+  color: var(--dock-pill-icon-bright);
 }
 
 html.t2-collapsed .t2-mode-pill svg,
