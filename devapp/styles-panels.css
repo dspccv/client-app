@@ -223,6 +223,7 @@
 }
 
 .history-header-bar.is-searching .chat-create-actions,
+.history-header-bar.is-searching .history-props-btn,
 .history-header-bar.is-searching .history-share-btn,
 .history-header-bar.is-searching .history-find-active-btn,
 .history-header-bar.is-searching .history-color-filter-btn,
@@ -434,7 +435,8 @@
 
 .history-sort-btn.open,
 .history-color-filter-btn.open,
-.history-share-btn.open {
+.history-share-btn.open,
+.history-props-btn.open {
   background-color: var(--panel-accordion-active-bg);
   color: #ffffff;
 }
@@ -724,21 +726,21 @@
   line-height: 1.05;
 }
 
-@media (max-width: 395px) {
+@media (max-width: 414px), (min-width: 520px) {
   .history-header-bar {
-    gap: 6px;
+    gap: 4px;
   }
 
   .chat-create-actions,
   .history-right-actions {
-    gap: 6px;
+    gap: 4px;
   }
 
   .history-ico-btn {
-    width: 38px;
-    height: 38px;
-    min-width: 38px;
-    min-height: 38px;
+    width: 36px;
+    height: 36px;
+    min-width: 36px;
+    min-height: 36px;
   }
 
   .history-ico-btn svg,
@@ -974,7 +976,8 @@
   color: rgba(24, 26, 31, 0.72);
 }
 
-.chat-item.has-color:not(.is-folder) .chat-active-badge {
+.chat-item.has-color:not(.is-folder) .chat-active-badge,
+.chat-item.has-color:not(.is-folder) .chat-slot-tag {
   background-color: rgba(24, 26, 31, 0.14);
   color: #181a1f;
 }
@@ -1008,7 +1011,8 @@
   color: rgba(211, 213, 217, 0.72);
 }
 
-.chat-item.has-color:not(.is-folder).is-dark-color .chat-active-badge {
+.chat-item.has-color:not(.is-folder).is-dark-color .chat-active-badge,
+.chat-item.has-color:not(.is-folder).is-dark-color .chat-slot-tag {
   background-color: rgba(255, 255, 255, 0.16);
   color: var(--text-chat);
 }
@@ -8453,53 +8457,76 @@ html.cs-override .media-mgr-card::before {
 /* ==========================================================================
    CHAT PROPERTIES PANEL (3.5-BLOCK MEMORY MANAGER) & MASTER MODE VISUALS
    ========================================================================== */
-.chat-preview-header-actions {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  flex-shrink: 0;
-}
-
 .chat-props-backdrop {
   position: absolute;
   inset: 0;
   z-index: 86;
   background: rgba(0, 0, 0, 0.56);
   opacity: 0;
+  visibility: hidden;
   pointer-events: none;
-  transition: opacity 0.2s ease;
+  transition: opacity 0.2s ease, visibility 0s linear 0.2s;
 }
 
 .chat-props-backdrop.open {
   opacity: 1;
+  visibility: visible;
   pointer-events: auto;
+  transition: opacity 0.2s ease, visibility 0s linear 0s;
 }
 
 #chatPropsPanel.chat-props-panel {
+  --voice-close-size: 50px;
+  --voice-close-right: 55px;
+  --voice-close-bottom: calc(max(49px, calc(var(--safe-bottom) + 23px)) + 76px);
   position: absolute;
   inset: 0;
   z-index: 87;
   width: 100%;
   height: 100%;
   max-height: 100%;
+  padding: 0;
+  gap: 0;
   border-radius: 0;
+  box-shadow: none;
   background-color: var(--panel-bg);
   display: flex;
   flex-direction: column;
   overflow: hidden;
   transform: translate3d(0, 100%, 0);
   opacity: 0;
+  visibility: hidden;
   pointer-events: none;
-  transition: transform 0.26s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.18s ease;
+  transition:
+    transform 0.26s cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 0.18s ease,
+    visibility 0s linear 0.26s;
 }
 
 #chatPropsPanel.chat-props-panel.open {
   transform: translate3d(0, 0, 0);
   opacity: 1;
+  visibility: visible;
   pointer-events: auto;
+  transition:
+    transform 0.26s cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 0.18s ease,
+    visibility 0s linear 0s;
+}
+
+#chatPropsPanel .fab-cluster {
+  right: var(--voice-close-right);
+  bottom: var(--voice-close-bottom);
+  --fab-size: var(--voice-close-size);
+  z-index: 6;
 }
 
 #chatPropsPanel .audio-panel-header {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
   padding: calc(14px + var(--safe-top)) 20px 12px;
   background-color: var(--panel-bg);
   flex-shrink: 0;
@@ -8526,7 +8553,9 @@ html.cs-override .media-mgr-card::before {
 .chat-props-header-meta {
   display: flex;
   flex-direction: column;
+  align-items: center;
   gap: 2px;
+  max-width: 100%;
   min-width: 0;
 }
 
@@ -8550,10 +8579,14 @@ html.cs-override .media-mgr-card::before {
   min-height: 0;
   overflow-y: auto;
   -webkit-overflow-scrolling: touch;
-  padding: 14px 16px calc(92px + var(--safe-bottom));
+  padding: 14px 16px calc(max(49px, calc(var(--safe-bottom) + 23px)) + 152px);
   display: flex;
   flex-direction: column;
   gap: 16px;
+}
+
+#chatPropsPanel .audio-panel-scroll::after {
+  display: none;
 }
 
 #chatPropsPanel .audio-section {
@@ -8626,6 +8659,10 @@ html.cs-override .media-mgr-card::before {
 
 .chat-props-actions-row {
   margin-top: 2px;
+}
+
+#chatPropsPanel .chat-props-actions-row:has(> :only-child) {
+  grid-template-columns: 1fr;
 }
 
 #chatPropsPanel .persona-action-btn {
@@ -8856,10 +8893,13 @@ html.cs-override .media-mgr-card::before {
   vertical-align: middle;
 }
 
-.msg-row.is-master-msg .msg-user-card,
+.msg-row.is-master-msg .msg-user-card {
+  box-shadow: inset 0 0 0 1px rgba(184, 214, 255, 0.28);
+}
+
 .msg-row.is-master-msg .ai-content-wrap {
   box-shadow: inset 2px 0 0 rgba(184, 214, 255, 0.34);
-  padding-left: 10px;
+  padding-left: 12px;
 }
 
 /* History row slot indicators (anchor / ref / doc) */

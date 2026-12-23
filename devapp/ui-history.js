@@ -34,6 +34,7 @@
   const historyHeaderBar = document.getElementById('historyHeaderBar');
   const historyNewFolderBtn = document.getElementById('historyNewFolderBtn');
   const historyNewChatBtn = document.getElementById('historyNewChatBtn');
+  const historyPropsBtn = document.getElementById('historyPropsBtn');
   const historyShareBtn = document.getElementById('historyShareBtn');
   const historyShareBackdrop = document.getElementById('historyShareBackdrop');
   const historyShareMenu = document.getElementById('historyShareMenu');
@@ -1068,6 +1069,7 @@
       historyFabRenameBtn.setAttribute('aria-disabled', String(!canRename));
     }
     syncHistoryShareBtn();
+    syncHistoryPropsBtn();
   }
 
   function syncHistoryFabPreviewMode(opts = {}) {
@@ -1348,6 +1350,7 @@
     closeSortMenu();
     closeColorMenu();
     closeShareMenu();
+    closeChatProps();
     exitEyedropperMode();
     flushFolderAnim(true);
     cancelNoteSwipe();
@@ -2602,7 +2605,41 @@
     });
   }
 
+  function canOpenSelectedChatProps() {
+    const folderCount = state.selectedFolderIds ? state.selectedFolderIds.size : 0;
+    const chatCount = state.selectedChatIds ? state.selectedChatIds.size : 0;
+    return chatCount === 1 && folderCount === 0;
+  }
+
+  function syncHistoryPropsBtn() {
+    if (!historyPropsBtn) return;
+    const eligible = canOpenSelectedChatProps();
+    const propsEl = document.getElementById('chatPropsPanel');
+    const opened = Boolean(propsEl && propsEl.classList.contains('open'));
+    historyPropsBtn.disabled = !eligible;
+    historyPropsBtn.setAttribute('aria-disabled', String(!eligible));
+    historyPropsBtn.classList.toggle('open', opened);
+    historyPropsBtn.setAttribute('aria-expanded', String(opened));
+  }
+
+  if (historyPropsBtn) {
+    historyPropsBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      if (historyPropsBtn.disabled || state.micState !== 'idle' || dnd.active || dnd.settling || isSearchActive()) return;
+      if (!canOpenSelectedChatProps()) return;
+      closeSortMenu();
+      closeColorMenu();
+      closeShareMenu();
+      clearPendingChatTap();
+      exitEyedropperMode();
+      if (isChatPreviewOpen()) closeChatPreviewIfOpen();
+      const targetId = Array.from(state.selectedChatIds)[0];
+      if (targetId) openChatProps(targetId);
+    });
+  }
+
   syncHistoryShareBtn();
+  syncHistoryPropsBtn();
 
 
   /* =========================================================================
@@ -6261,6 +6298,7 @@
     }
     chatPropsPanel.classList.add('open');
     chatPropsPanel.setAttribute('aria-hidden', 'false');
+    syncHistoryPropsBtn();
     return true;
   }
 
@@ -6273,6 +6311,7 @@
       chatPropsBackdrop.setAttribute('aria-hidden', 'true');
     }
     chatPropsChatId = null;
+    syncHistoryPropsBtn();
   }
 
   if (chatPropsCloseBtn) chatPropsCloseBtn.addEventListener('click', closeChatProps);

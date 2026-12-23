@@ -29,17 +29,17 @@
     html.pin-locked .pin-lock-overlay { opacity: 1; visibility: visible; pointer-events: auto; transition: none; }
     html.pin-locked .pin-lock-cancel-btn { visibility: hidden; pointer-events: none; }
   </style>
-  <link id="cssCore" rel="stylesheet" href="./styles-core.css?v=1.10.12">
-  <link id="cssPanels" rel="stylesheet" href="./styles-panels.css?v=1.10.12">
+  <link id="cssCore" rel="stylesheet" href="./styles-core.css?v=1.10.13">
+  <link id="cssPanels" rel="stylesheet" href="./styles-panels.css?v=1.10.13">
   <script data-cfasync="false">
     (function () {
       /* Single source of truth for release version: read ?v= from #cssCore so CSS, JS & UI badges never drift */
       try {
         var cssCoreEl = document.getElementById('cssCore');
         var vMatch = cssCoreEl && (cssCoreEl.getAttribute('href') || '').match(/[?&]v=([^&]+)/);
-        window.APP_VERSION = vMatch ? decodeURIComponent(vMatch[1]) : '1.10.12';
+        window.APP_VERSION = vMatch ? decodeURIComponent(vMatch[1]) : '1.10.13';
       } catch (_) {
-        window.APP_VERSION = '1.10.12';
+        window.APP_VERSION = '1.10.13';
       }
       /* Synchronous pre-body iOS Standalone PWA lock: runs before first paint, zero dependency on safe-area or visualViewport */
       try {
@@ -2391,6 +2391,14 @@
           </div>
 
           <div class="history-right-actions">
+            <button class="history-ico-btn history-props-btn" id="historyPropsBtn" type="button" title="Chat properties" aria-label="Chat properties" aria-haspopup="dialog" aria-controls="chatPropsPanel">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <circle cx="12" cy="12" r="8.6"></circle>
+                <line x1="12" y1="11.2" x2="12" y2="16.2"></line>
+                <circle cx="12" cy="7.9" r="0.95" fill="currentColor" stroke="none"></circle>
+              </svg>
+            </button>
+
             <button class="history-ico-btn history-share-btn" id="historyShareBtn" type="button" title="Share selected chats" aria-label="Share selected chats" aria-haspopup="menu" aria-expanded="false" aria-controls="historyShareMenu" disabled>
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.35" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                 <path d="M5 12.5v5.3A2.2 2.2 0 0 0 7.2 20h9.6a2.2 2.2 0 0 0 2.2-2.2v-5.3"></path>
@@ -2494,24 +2502,12 @@
         <div class="chat-preview-header" id="chatPreviewHeader">
           <div class="chat-preview-mode-title">Note Mode</div>
           <div class="chat-preview-title" id="chatPreviewTitle"></div>
-          <div class="chat-preview-header-actions">
-            <button class="chat-preview-search-btn" id="chatPreviewPropsBtn" type="button" title="Chat Properties" aria-label="Chat Properties">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <line x1="4" y1="7" x2="20" y2="7"></line>
-                <line x1="4" y1="12" x2="20" y2="12"></line>
-                <line x1="4" y1="17" x2="20" y2="17"></line>
-                <circle cx="9" cy="7" r="1.8" fill="currentColor"></circle>
-                <circle cx="15" cy="12" r="1.8" fill="currentColor"></circle>
-                <circle cx="11" cy="17" r="1.8" fill="currentColor"></circle>
-              </svg>
-            </button>
-            <button class="chat-preview-search-btn" id="chatPreviewSearchBtn" type="button" title="Find in chat" aria-label="Find in chat" aria-expanded="false" aria-controls="chatPreviewSearchBar">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.25" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <circle cx="10.7" cy="10.7" r="6.1"></circle>
-                <line x1="15.3" y1="15.3" x2="19.8" y2="19.8"></line>
-              </svg>
-            </button>
-          </div>
+          <button class="chat-preview-search-btn" id="chatPreviewSearchBtn" type="button" title="Find in chat" aria-label="Find in chat" aria-expanded="false" aria-controls="chatPreviewSearchBar">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.25" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <circle cx="10.7" cy="10.7" r="6.1"></circle>
+              <line x1="15.3" y1="15.3" x2="19.8" y2="19.8"></line>
+            </svg>
+          </button>
         </div>
         <div class="chat-search-bar is-preview-search" id="chatPreviewSearchBar" role="search" hidden aria-hidden="true">
           <div class="chat-search-pill">
@@ -2996,7 +2992,7 @@
 
   <script data-cfasync="false">
     (function () {
-      var v = window.APP_VERSION || '1.10.12';
+      var v = window.APP_VERSION || '1.10.13';
       var versionEls = document.querySelectorAll('[data-app-version]');
       for (var i = 0; i < versionEls.length; i++) {
         versionEls[i].textContent = 'v ' + v;

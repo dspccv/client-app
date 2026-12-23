@@ -6686,16 +6686,6 @@
     isPreview: false
   });
 
-  const chatPreviewPropsBtn = document.getElementById('chatPreviewPropsBtn');
-  if (chatPreviewPropsBtn) {
-    chatPreviewPropsBtn.addEventListener('click', (e) => {
-      e.stopPropagation();
-      if (previewChatId && APP.history && typeof APP.history.openChatProps === 'function') {
-        APP.history.openChatProps(previewChatId);
-      }
-    });
-  }
-
   previewFeedSearch = createFeedSearchController({
     triggerBtn: document.getElementById('chatPreviewSearchBtn'),
     barEl: document.getElementById('chatPreviewSearchBar'),
