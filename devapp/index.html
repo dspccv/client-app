@@ -71,6 +71,8 @@
             if (csData.collapsedModeLight) csRoot.classList.add('cs-collapsed-mode-light');
             if (csData.bubbleLight) csRoot.classList.add('cs-bubble-light');
             if (csData.chatLight) csRoot.classList.add('cs-chat-light');
+            if (csData.personaPickerLight) csRoot.classList.add('cs-persona-picker-light');
+            if (csData.voicePickerLight) csRoot.classList.add('cs-voice-picker-light');
             if (csData.chatBg) {
               var tcMeta = document.querySelector('meta[name="theme-color"]');
               if (tcMeta) tcMeta.setAttribute('content', csData.chatBg);
@@ -2155,6 +2157,66 @@
                                           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"></path><rect x="8" y="2" width="8" height="4" rx="1" ry="1"></rect></svg>
                                         </button>
                                         <button class="paste-key-btn cs-color-clip-btn" type="button" data-cs-copy="bubble" aria-label="Copy Chat bubbles and notes color" title="Copy" disabled>
+                                          <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2.5"></rect><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path></svg>
+                                        </button>
+                                      </div>
+                                    </div>
+                                  </div>
+
+                                  <div class="audio-field-row tagpack-direction-row cs-color-row" id="csChatBubbleBorderRow">
+                                    <span class="audio-field-label">Chat bubble border</span>
+                                    <div class="cs-color-row-right">
+                                      <button class="audio-select-btn tagpack-direction-btn persona-ring-color-btn cs-color-pick-btn" id="csChatBubbleBorderBtn" type="button" aria-label="Chat bubble border color" disabled>
+                                        <span class="persona-ring-color-val">
+                                          <span class="persona-ring-color-dot cs-bg-swatch-dot" id="csChatBubbleBorderSwatch" style="background-color:#2D2D2D;" aria-hidden="true"></span>
+                                          <span class="persona-ring-color-hex" id="csChatBubbleBorderLabel">#2D2D2D</span>
+                                        </span>
+                                      </button>
+                                      <div class="cs-color-clip-actions">
+                                        <button class="paste-key-btn cs-color-clip-btn" type="button" data-cs-paste="bubbleBorder" aria-label="Paste Chat bubble border color" title="Paste" disabled>
+                                          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"></path><rect x="8" y="2" width="8" height="4" rx="1" ry="1"></rect></svg>
+                                        </button>
+                                        <button class="paste-key-btn cs-color-clip-btn" type="button" data-cs-copy="bubbleBorder" aria-label="Copy Chat bubble border color" title="Copy" disabled>
+                                          <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2.5"></rect><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path></svg>
+                                        </button>
+                                      </div>
+                                    </div>
+                                  </div>
+
+                                  <div class="audio-field-row tagpack-direction-row cs-color-row" id="csPersonaPickerBgRow">
+                                    <span class="audio-field-label">Persona picker</span>
+                                    <div class="cs-color-row-right">
+                                      <button class="audio-select-btn tagpack-direction-btn persona-ring-color-btn cs-color-pick-btn" id="csPersonaPickerBgBtn" type="button" aria-label="Persona picker background color" disabled>
+                                        <span class="persona-ring-color-val">
+                                          <span class="persona-ring-color-dot cs-bg-swatch-dot" id="csPersonaPickerBgSwatch" style="background-color:#292929;" aria-hidden="true"></span>
+                                          <span class="persona-ring-color-hex" id="csPersonaPickerBgLabel">#292929</span>
+                                        </span>
+                                      </button>
+                                      <div class="cs-color-clip-actions">
+                                        <button class="paste-key-btn cs-color-clip-btn" type="button" data-cs-paste="personaPicker" aria-label="Paste Persona picker background color" title="Paste" disabled>
+                                          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"></path><rect x="8" y="2" width="8" height="4" rx="1" ry="1"></rect></svg>
+                                        </button>
+                                        <button class="paste-key-btn cs-color-clip-btn" type="button" data-cs-copy="personaPicker" aria-label="Copy Persona picker background color" title="Copy" disabled>
+                                          <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2.5"></rect><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path></svg>
+                                        </button>
+                                      </div>
+                                    </div>
+                                  </div>
+
+                                  <div class="audio-field-row tagpack-direction-row cs-color-row" id="csVoicePickerBgRow">
+                                    <span class="audio-field-label">Voice picker</span>
+                                    <div class="cs-color-row-right">
+                                      <button class="audio-select-btn tagpack-direction-btn persona-ring-color-btn cs-color-pick-btn" id="csVoicePickerBgBtn" type="button" aria-label="Voice picker background color" disabled>
+                                        <span class="persona-ring-color-val">
+                                          <span class="persona-ring-color-dot cs-bg-swatch-dot" id="csVoicePickerBgSwatch" style="background-color:#292929;" aria-hidden="true"></span>
+                                          <span class="persona-ring-color-hex" id="csVoicePickerBgLabel">#292929</span>
+                                        </span>
+                                      </button>
+                                      <div class="cs-color-clip-actions">
+                                        <button class="paste-key-btn cs-color-clip-btn" type="button" data-cs-paste="voicePicker" aria-label="Paste Voice picker background color" title="Paste" disabled>
+                                          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"></path><rect x="8" y="2" width="8" height="4" rx="1" ry="1"></rect></svg>
+                                        </button>
+                                        <button class="paste-key-btn cs-color-clip-btn" type="button" data-cs-copy="voicePicker" aria-label="Copy Voice picker background color" title="Copy" disabled>
                                           <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2.5"></rect><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path></svg>
                                         </button>
                                       </div>

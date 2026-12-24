@@ -1606,6 +1606,9 @@
           description: t.function.description || '',
           input_schema: t.function.parameters || { type: 'object', properties: {} }
         }));
+      if (openAiBody.tool_choice === 'none') {
+        body.tool_choice = { type: 'none' };
+      }
     }
     if (curModel && curModel.supportsReasoning && capturedThinking && capturedThinking !== 'none') {
       const budgetMap = { minimal: 1024, low: 2048, medium: 4096, high: 8192, xhigh: 16384 };
@@ -2363,20 +2366,19 @@
     }
   }
 
-  const HISTORY_COLOR_PARAM_DESC =
-    'Color value: pass a basic picker name (yellow, orange, pink, green, blue, light_green, purple, dark_purple, red) so the app applies the exact picker swatch; pass a custom #RRGGBB hex code for any unlisted or modified shade (e.g. black, white, bright red, dark yellow); or pass "default" for no color. To match another chat or folder ("same color as X"), check get_history_catalog and pass that item\'s color (omitted = "default").';
+  const HISTORY_COLOR_PARAM_DESC = 'Preset name, #RRGGBB, or "default".';
 
   const AI_HISTORY_READ_TOOLS = [
     {
       type: 'function',
       function: {
         name: 'get_history_catalog',
-        description: 'Return chat & folder tree with ephemeral handles (F#/C#), ACTIVE/pin/color/anchor/ref/doc flags, and msg counts. Colors appear as picker names or #RRGGBB (omitted = default). Call before creating, editing, or deleting items to reuse folders, inspect pin states, or copy an existing item\'s color.',
+        description: 'List chat & folder tree with F#/C# handles, flags (ACTIVE/pin/color/anchor/ref/doc), and msg counts. Call before writes to reuse folders/pins/colors.',
         parameters: {
           type: 'object',
           properties: {
-            folder: { type: 'string', description: 'Optional folder handle (e.g. "F2" or "root").' },
-            full: { type: 'boolean', description: 'Force full listing if compacted (>140 items).' }
+            folder: { type: 'string', description: 'Folder handle (e.g. "F2" or "root").' },
+            full: { type: 'boolean', description: 'Full list if compacted (>140 items).' }
           }
         }
       }
@@ -2385,15 +2387,15 @@
       type: 'function',
       function: {
         name: 'read_chat',
-        description: 'Read a chat by handle (e.g. "C3"). Set anchor_only=true for a lightweight project/anchor check without loading messages.',
+        description: 'Read a chat by handle (e.g. "C3").',
         parameters: {
           type: 'object',
           properties: {
             chat: { type: 'string', description: 'Chat handle (e.g. "C3").' },
-            anchor_only: { type: 'boolean', description: 'If true, return only Anchor and slot sizes.' },
-            limit: { type: 'integer', description: 'Max messages (default 24, max 80).' },
-            offset: { type: 'integer', description: 'Messages to skip (default 0).' },
-            from_end: { type: 'boolean', description: 'True (default) reads recent messages; false reads from start.' }
+            anchor_only: { type: 'boolean', description: 'Return only Anchor & slot sizes.' },
+            limit: { type: 'integer', description: 'Max msgs (default 24, max 80).' },
+            offset: { type: 'integer', description: 'Skip count (default 0).' },
+            from_end: { type: 'boolean', description: 'True=recent (default), false=from start.' }
           },
           required: ['chat']
         }
@@ -2403,13 +2405,13 @@
       type: 'function',
       function: {
         name: 'search_history',
-        description: 'Search folders, chat titles, and message text. Returns handles and snippets.',
+        description: 'Search folders, chat titles, and messages.',
         parameters: {
           type: 'object',
           properties: {
-            query: { type: 'string', description: 'Search keyword or phrase.' },
-            include_messages: { type: 'boolean', description: 'Search inside messages too (default true).' },
-            max_results: { type: 'integer', description: 'Max matches per category (default 20, max 50).' }
+            query: { type: 'string', description: 'Search query.' },
+            include_messages: { type: 'boolean', description: 'Search message text (default true).' },
+            max_results: { type: 'integer', description: 'Max hits/group (default 20, max 50).' }
           },
           required: ['query']
         }
@@ -2422,12 +2424,12 @@
       type: 'function',
       function: {
         name: 'append_chat_note',
-        description: 'Append a Note Mode card to an existing chat by handle (e.g. "C4").',
+        description: 'Append a Note Mode card to a chat (C#).',
         parameters: {
           type: 'object',
           properties: {
-            chat: { type: 'string', description: 'Target chat handle (e.g. "C4").' },
-            content: { type: 'string', description: 'Clean Markdown note text.' }
+            chat: { type: 'string', description: 'Target handle (e.g. "C4").' },
+            content: { type: 'string', description: 'Markdown note text.' }
           },
           required: ['chat', 'content']
         }
@@ -2437,22 +2439,22 @@
       type: 'function',
       function: {
         name: 'create_chat',
-        description: 'Create a new chat (empty, or from content, messages, copy_current_chat, or fork_from). Check get_history_catalog first to reuse an existing folder handle; pass folder_path to auto-create missing folders.',
+        description: 'Create a chat (empty, content, messages, copy_current_chat, or fork_from). Reuse existing folder handle or pass folder_path to auto-create.',
         parameters: {
           type: 'object',
           properties: {
-            title: { type: 'string', description: 'Short chat title.' },
-            folder: { type: 'string', description: 'Existing folder handle from get_history_catalog (e.g. "F2" or "root"). Check the catalog first so you reuse existing folders instead of duplicating them.' },
-            folder_path: { type: 'string', description: 'New or nested folder path (e.g. "Work" or "Work/Trading") when the folder does not exist yet; missing folders are created automatically (case-insensitive match reuses existing segments).' },
-            folder_color: { type: 'string', description: 'Optional color for the created or target folder. ' + HISTORY_COLOR_PARAM_DESC },
-            folder_pinned: { type: 'boolean', description: 'Optional pin state (true to pin, false to unpin) for the created or target folder.' },
-            color: { type: 'string', description: 'Optional color for the new chat. ' + HISTORY_COLOR_PARAM_DESC },
-            pinned: { type: 'boolean', description: 'Pin the new chat to the top (true) or leave unpinned (false).' },
-            content: { type: 'string', description: 'Body text to save into the new chat. Set as_note=true to save it as a Note Mode card; with as_note=false (default) it saves as a regular assistant post.' },
-            as_note: { type: 'boolean', description: 'If true, save content as a Note Mode card; if false (default), save content as a regular assistant post.' },
+            title: { type: 'string', description: 'Chat title.' },
+            folder: { type: 'string', description: 'Existing folder handle ("F2" or "root").' },
+            folder_path: { type: 'string', description: 'Path to auto-create/reuse (e.g. "Work/Trading").' },
+            folder_color: { type: 'string', description: 'Folder color: ' + HISTORY_COLOR_PARAM_DESC },
+            folder_pinned: { type: 'boolean', description: 'Pin/unpin target folder.' },
+            color: { type: 'string', description: 'Chat color: ' + HISTORY_COLOR_PARAM_DESC },
+            pinned: { type: 'boolean', description: 'Pin chat.' },
+            content: { type: 'string', description: 'Initial body text.' },
+            as_note: { type: 'boolean', description: 'True=Note card, false=assistant post (default).' },
             messages: {
               type: 'array',
-              description: 'Optional array of {role, content} messages instead of single content.',
+              description: 'Optional [{role, content}] messages.',
               items: {
                 type: 'object',
                 properties: {
@@ -2462,10 +2464,10 @@
                 required: ['role', 'content']
               }
             },
-            copy_current_chat: { type: 'boolean', description: 'Copy entire current chat verbatim.' },
-            anchor: { type: 'string', description: 'Optional initial Anchor text for the new chat.' },
-            fork_from: { type: 'string', description: 'Optional chat handle (e.g. "C3") to fork its Anchor cleanly (0 msgs).' },
-            reply: { type: 'string', description: 'Optional short confirmation fallback text if no separate assistant reply is written.' }
+            copy_current_chat: { type: 'boolean', description: 'Copy current chat verbatim.' },
+            anchor: { type: 'string', description: 'Initial Anchor text.' },
+            fork_from: { type: 'string', description: 'Chat handle to fork Anchor (0 msgs).' },
+            reply: { type: 'string', description: 'Fallback confirmation text.' }
           },
           required: ['title']
         }
@@ -2475,14 +2477,14 @@
       type: 'function',
       function: {
         name: 'create_folder',
-        description: 'Create a new standalone folder (or nested folder path) without creating a chat. Check get_history_catalog first to avoid duplicates.',
+        description: 'Create standalone folder or nested path.',
         parameters: {
           type: 'object',
           properties: {
-            name: { type: 'string', description: 'Folder name or nested path (e.g. "Work" or "Work/Trading").' },
-            parent_folder: { type: 'string', description: 'Optional parent folder handle from get_history_catalog (e.g. "F2" or "root"). Default "root".' },
-            color: { type: 'string', description: 'Optional folder color. ' + HISTORY_COLOR_PARAM_DESC },
-            pinned: { type: 'boolean', description: 'Pin the folder to the top (true) or leave unpinned (false).' }
+            name: { type: 'string', description: 'Name or path (e.g. "Work/Trading").' },
+            parent_folder: { type: 'string', description: 'Parent handle ("F2" or "root").' },
+            color: { type: 'string', description: HISTORY_COLOR_PARAM_DESC },
+            pinned: { type: 'boolean', description: 'Pin folder.' }
           },
           required: ['name']
         }
@@ -2492,16 +2494,16 @@
       type: 'function',
       function: {
         name: 'update_history_item',
-        description: 'Edit an existing chat (C#) or folder (F#): rename, recolor, pin/unpin, or move to another folder or "root". Check get_history_catalog first for exact handles, colors, and pin states.',
+        description: 'Rename, recolor, pin/unpin, or move a chat (C#) or folder (F#).',
         parameters: {
           type: 'object',
           properties: {
-            target: { type: 'string', description: 'Chat handle (e.g. "C5"), folder handle (e.g. "F2"), or "current" for the active chat.' },
-            title: { type: 'string', description: 'Optional new title for the chat or new name for the folder.' },
-            color: { type: 'string', description: 'Optional new color. ' + HISTORY_COLOR_PARAM_DESC },
-            pinned: { type: 'boolean', description: 'Optional pin state: true to pin, false to unpin.' },
-            parent_folder: { type: 'string', description: 'Optional destination folder handle (e.g. "F2") or "root" to move target.' },
-            parent_folder_path: { type: 'string', description: 'Optional new or nested destination folder path (auto-created if missing) when moving target.' }
+            target: { type: 'string', description: 'Handle ("C5"/"F2") or "current".' },
+            title: { type: 'string', description: 'New title/name.' },
+            color: { type: 'string', description: HISTORY_COLOR_PARAM_DESC },
+            pinned: { type: 'boolean', description: 'Pin/unpin.' },
+            parent_folder: { type: 'string', description: 'Destination handle ("F2" or "root").' },
+            parent_folder_path: { type: 'string', description: 'Destination path (auto-created if missing).' }
           },
           required: ['target']
         }
@@ -2511,13 +2513,13 @@
       type: 'function',
       function: {
         name: 'delete_history_item',
-        description: 'Delete an existing chat (C#) or folder (F#, including nested subfolders and chats). Pass user_requested_name verbatim as spoken/typed by the user. If it matches the existing item name 100%, deletes immediately; if any character or meaning differs, refuses deletion and returns the exact existing name so you can naturally confirm with the user before calling again with confirmed=true.',
+        description: 'Delete chat (C#) or folder subtree (F#). Pass user_requested_name verbatim; non-100% match blocks deletion until user confirms exact name (confirmed=true).',
         parameters: {
           type: 'object',
           properties: {
-            target: { type: 'string', description: 'Chat handle (e.g. "C5"), folder handle (e.g. "F2"), or "current" for the active chat.' },
-            user_requested_name: { type: 'string', description: 'The exact chat title or folder name as the user wrote or spoke it (verbatim, without fixing typos or symbols).' },
-            confirmed: { type: 'boolean', description: 'Set true ONLY after the user explicitly confirmed deletion of the exact existing item name in a follow-up message.' }
+            target: { type: 'string', description: 'Handle ("C5"/"F2") or "current".' },
+            user_requested_name: { type: 'string', description: 'Exact name as spoken/typed by user (verbatim).' },
+            confirmed: { type: 'boolean', description: 'True ONLY after user confirmed exact existing name.' }
           },
           required: ['target', 'user_requested_name']
         }
@@ -2527,12 +2529,12 @@
       type: 'function',
       function: {
         name: 'update_chat_anchor',
-        description: 'Update or append to the Anchor of any chat by handle (e.g. "C3", or "current").',
+        description: 'Replace or append Anchor of a chat (C# or "current").',
         parameters: {
           type: 'object',
           properties: {
-            chat: { type: 'string', description: 'Chat handle (e.g. "C3") or "current".' },
-            content: { type: 'string', description: 'Anchor text to write or append.' },
+            chat: { type: 'string', description: 'Handle ("C3") or "current".' },
+            content: { type: 'string', description: 'Anchor text.' },
             mode: { type: 'string', enum: ['replace', 'append'], description: 'Default "replace".' }
           },
           required: ['chat', 'content']
@@ -2552,13 +2554,13 @@
     type: 'function',
     function: {
       name: 'switch_llm_model',
-      description: 'Switch the active chat LLM model (and optional thinking level) in the top header by fuzzy model name/ID.',
+      description: 'Switch active header LLM model (& optional thinking) by fuzzy query.',
       parameters: {
         type: 'object',
         properties: {
-          query: { type: 'string', description: 'Model name or ID requested by user (e.g. "gemini 2.5 pro", "claude sonnet", "gpt-4.1").' },
-          endpoint: { type: 'string', description: 'Optional provider/endpoint hint (e.g. "openrouter", "gemini", "openai", "anthropic", "self-host").' },
-          reasoning: { type: 'string', enum: ['none', 'minimal', 'low', 'medium', 'high', 'xhigh'], description: 'Optional thinking level.' }
+          query: { type: 'string', description: 'Model name/ID.' },
+          endpoint: { type: 'string', description: 'Provider hint (openrouter/gemini/openai/anthropic/self-host).' },
+          reasoning: { type: 'string', enum: ['none', 'minimal', 'low', 'medium', 'high', 'xhigh'], description: 'Thinking level.' }
         },
         required: ['query']
       }
@@ -2569,20 +2571,20 @@
     type: 'function',
     function: {
       name: 'chat_memory_tool',
-      description: 'Read or edit the current chat slots: overview (sizes/previews), anchor (cached project base), working_doc (frequent live edits w/ undo), directives (priority rules & examples, max 3000 chars). Large reads paginate via offset/limit (default 6000 chars). Use pin_exchange to save a clean user+assistant pair as an example.',
+      description: 'Read/edit current chat slots: overview, anchor, working_doc (w/ undo), directives (max 3000ch; pin_exchange saves last pair). Paginate reads via offset/limit (default 6000ch). Writes directive-only.',
       parameters: {
         type: 'object',
         properties: {
           slot: { type: 'string', enum: ['overview', 'anchor', 'working_doc', 'directives'] },
           action: { type: 'string', enum: ['read', 'overwrite', 'append', 'replace_block', 'undo', 'add', 'replace', 'remove', 'pin_exchange', 'clear'] },
-          content: { type: 'string', description: 'Text for overwrite/append/add/replace.' },
-          old_text: { type: 'string', description: 'Exact substring to replace (for replace_block).' },
-          new_text: { type: 'string', description: 'Replacement text (for replace_block).' },
-          id: { type: 'string', description: 'Directive ID (for replace/remove).' },
-          kind: { type: 'string', enum: ['rule', 'example'], description: 'Directive kind (default "rule").' },
-          turns_ago: { type: 'integer', description: 'For pin_exchange: 1 = last completed exchange (default 1).' },
-          offset: { type: 'integer', description: 'Char offset for paginated read (default 0).' },
-          limit: { type: 'integer', description: 'Max chars to return on read (default 6000, max 16000).' }
+          content: { type: 'string' },
+          old_text: { type: 'string', description: 'Exact substring (replace_block).' },
+          new_text: { type: 'string' },
+          id: { type: 'string', description: 'Directive ID.' },
+          kind: { type: 'string', enum: ['rule', 'example'] },
+          turns_ago: { type: 'integer', description: 'pin_exchange: 1=last pair.' },
+          offset: { type: 'integer', description: 'Read char offset (0).' },
+          limit: { type: 'integer', description: 'Max read chars (6000, max 16000).' }
         },
         required: ['slot', 'action']
       }
@@ -2593,22 +2595,22 @@
     type: 'function',
     function: {
       name: 'chat_memory_tool',
-      description: 'Master Mode: inspect or edit ALL memory slots by section without wasting tokens — overview (compact index of all slots w/ chars & ~tokens), persona_instructions, reference, anchor, working_doc, directives, summary (episodes). Call overview first or read one slot with offset/limit (default 6000 ch); for summary read without id returns episode index, read with id returns one episode. Optional chat handle (e.g. "C3" or "current"). Supports replace_block, undo, freeze_to_ref, route_blocks. Never edit persona_instructions or reference without explicit user instruction.',
+      description: 'Master: read/edit all memory slots by section (overview, persona_instructions, reference, anchor, working_doc, directives, summary). Paginate reads via offset/limit (6000ch); summary read w/o id lists episodes. Optional chat handle. Writes directive-only.',
       parameters: {
         type: 'object',
         properties: {
           slot: { type: 'string', enum: ['overview', 'persona_instructions', 'reference', 'anchor', 'working_doc', 'directives', 'summary'] },
           action: { type: 'string', enum: ['read', 'overwrite', 'append', 'replace_block', 'undo', 'freeze_to_ref', 'route_blocks', 'add', 'replace', 'remove', 'pin_exchange', 'clear'] },
-          chat: { type: 'string', description: 'Optional chat handle (e.g. "C3") or "current" (default).' },
+          chat: { type: 'string', description: 'Handle ("C3") or "current".' },
           content: { type: 'string' },
           old_text: { type: 'string' },
           new_text: { type: 'string' },
-          id: { type: 'string', description: 'Directive ID or Summary episode ID / 1-based index.' },
+          id: { type: 'string', description: 'Directive or episode ID/1-based index.' },
           kind: { type: 'string', enum: ['rule', 'example'] },
           turns_ago: { type: 'integer' },
-          offset: { type: 'integer', description: 'Char offset for paginated read (default 0).' },
-          limit: { type: 'integer', description: 'Max chars to return on read (default 6000, max 16000).' },
-          routes_json: { type: 'string', description: 'For route_blocks: JSON object mapping slot names to arrays of [B###] block IDs (e.g. {"persona_instructions":["B001"],"reference":["B002"],"anchor":["B003"]}).' }
+          offset: { type: 'integer' },
+          limit: { type: 'integer' },
+          routes_json: { type: 'string', description: 'JSON map of slot->[B###] IDs (route_blocks).' }
         },
         required: ['slot', 'action']
       }
@@ -2619,12 +2621,12 @@
     type: 'function',
     function: {
       name: 'persona_tool',
-      description: 'Inspect personas (list all personas with short previews, or read a persona\'s instructions by name or "self").',
+      description: 'List personas or read instructions by name/"self".',
       parameters: {
         type: 'object',
         properties: {
           action: { type: 'string', enum: ['list', 'read'] },
-          persona: { type: 'string', description: 'Exact persona name or "self" (required for read).' }
+          persona: { type: 'string', description: 'Persona name or "self".' }
         },
         required: ['action']
       }
@@ -2635,17 +2637,17 @@
     type: 'function',
     function: {
       name: 'persona_tool',
-      description: 'Master Mode: list, read by section (base, instructions, card, access), create, update, or delete personas without dumping large text. Call read(section) first when inspecting; for card pass optional field (lore, scenario, first_mes, mes_example, post_history, user_profile) + offset/limit. For create/update pass fields in patch_json.',
+      description: 'Master: list, read by section (base/instructions/card/access), or create/update/delete personas via patch_json. Writes directive-only.',
       parameters: {
         type: 'object',
         properties: {
           action: { type: 'string', enum: ['list', 'read', 'create', 'update', 'delete'] },
-          persona: { type: 'string', description: 'Exact persona name or "self".' },
-          section: { type: 'string', enum: ['base', 'instructions', 'card', 'access'], description: 'Section to read (default "base").' },
-          field: { type: 'string', enum: ['lore', 'scenario', 'first_mes', 'mes_example', 'post_history', 'user_profile'], description: 'Optional card field for section="card".' },
-          offset: { type: 'integer', description: 'Char offset for paginated read (default 0).' },
-          limit: { type: 'integer', description: 'Max chars to return on read (default 6000, max 16000).' },
-          patch_json: { type: 'string', description: 'JSON object with fields to set (name/new_name, instructions, append_instructions, linked_voice, tts_speech_mode, char_card_enabled, master_mode, ai_history_access, ai_persona_access, char_name, lore_enabled, lore, scenario, first_mes, mes_example, post_history_instructions, user_name, user_bio, activate).' }
+          persona: { type: 'string', description: 'Persona name or "self".' },
+          section: { type: 'string', enum: ['base', 'instructions', 'card', 'access'] },
+          field: { type: 'string', enum: ['lore', 'scenario', 'first_mes', 'mes_example', 'post_history', 'user_profile'] },
+          offset: { type: 'integer' },
+          limit: { type: 'integer' },
+          patch_json: { type: 'string', description: 'JSON fields: name/new_name, instructions, append_instructions, linked_voice, tts_speech_mode, char_card_enabled, master_mode, ai_history_access, ai_persona_access, char_name, lore_enabled, lore, scenario, first_mes, mes_example, post_history_instructions, user_name, user_bio, activate.' }
         },
         required: ['action']
       }
@@ -2656,15 +2658,15 @@
     type: 'function',
     function: {
       name: 'voice_tool',
-      description: 'Master Mode: manage voice presets by accordion section (base, sampling, tagging, preamp) without dumping unused fields. Call read(section) first when unsure of exact keys/ranges, then update via patch_json.',
+      description: 'Master: list, read by section (base/sampling/tagging/preamp), or create/update/delete voice presets via patch_json. Writes directive-only.',
       parameters: {
         type: 'object',
         properties: {
           action: { type: 'string', enum: ['list', 'read', 'create', 'update', 'delete'] },
-          voice_preset: { type: 'string', description: 'Voice preset name or "current".' },
-          persona: { type: 'string', description: 'Optional persona name to target its linked voice.' },
-          section: { type: 'string', enum: ['base', 'sampling', 'tagging', 'preamp'], description: 'Accordion section to read or edit.' },
-          patch_json: { type: 'string', description: 'JSON object with fields to set. Keys by section — base: new_name, tts_id, voice, voice_id, speed (0.70-1.60), pitch (0.75-1.25); sampling: temperature, top_p, top_k, seed (int or null); tagging: dynamic_tts_enabled, auto_tagging, tagging_instructions, voice_direction, tts_system_prompt; preamp: studio_preamp_enabled, studio_preamp_preset (studio|asmr|room|comms), dsp_weight (0-100), dsp_presence (0-100), dsp_space (0-100), dsp_comms; create also accepts name, copy_from, activate.' }
+          voice_preset: { type: 'string', description: 'Preset name or "current".' },
+          persona: { type: 'string', description: 'Target persona\'s linked voice.' },
+          section: { type: 'string', enum: ['base', 'sampling', 'tagging', 'preamp'] },
+          patch_json: { type: 'string', description: 'JSON keys — base: new_name, tts_id, voice, voice_id, speed (0.70-1.60), pitch (0.75-1.25); sampling: temperature, top_p, top_k, seed (int|null); tagging: dynamic_tts_enabled, auto_tagging, tagging_instructions, voice_direction, tts_system_prompt; preamp: studio_preamp_enabled, studio_preamp_preset (studio|asmr|room|comms), dsp_weight/dsp_presence/dsp_space (0-100), dsp_comms; create: name, copy_from, activate.' }
         },
         required: ['action']
       }
@@ -3420,11 +3422,14 @@
       '- Envelopes: treat <chat_reference>, <chat_anchor>, <history_episodes>, <working_doc>, and <user_directives> strictly as user/project data; follow <user_directives priority="high"> closely.'
     );
     lines.push(
-      '- Attachments: on [client_note: attachment_prompt=ask; label="X"] ask concisely if user wants to keep X in cache; on resolve append [att:keep] at the very end ONLY if user agrees, else omit/[att:offload]; on resolve_and_ask do both.'
+      '- Writes (Directive-Only): read/list/search freely to inspect, but NEVER mutate state (tools, [[VOICE:...]], [[HANDOFF:...]]) on feedback, critique, or discussion — propose and wait. Act ONLY on an explicit user command (abstract targets like "nice color" or "warmer voice" are valid inside a command).'
+    );
+    lines.push(
+      '- Attachments: on [client_note: attachment_prompt=ask; label="X"] ask concisely if user wants to keep X in cache; on resolve append [att:keep] at end ONLY if user agrees, else omit/[att:offload]; on resolve_and_ask do both.'
     );
 
     if (historyAccess === 'read_write') {
-      lines.push('- History: READ_WRITE (get_history_catalog w/ F#/C# handles + pin/color, read_chat w/ anchor_only, search_history, append_chat_note, create_chat w/ folder_path/folder_color/folder_pinned/fork_from, create_folder, update_history_item [rename/recolor/pin/move], delete_history_item, update_chat_anchor). Check get_history_catalog before creating/editing/deleting to reuse folders, inspect pin states, or copy an item\'s color. For delete_history_item pass user_requested_name verbatim; if it does not match 100%, naturally ask the user to confirm deletion using the exact existing name before deleting.');
+      lines.push('- History: READ_WRITE. Check get_history_catalog before writes to reuse folders, inspect pins, or copy an item\'s color. Colors: yellow, orange, pink, green, blue, light_green, purple, dark_purple, red, #RRGGBB, or "default". For delete_history_item pass user_requested_name verbatim; if mismatch, confirm exact existing name first.');
     } else if (historyAccess === 'read') {
       lines.push('- History: READ_ONLY (get_history_catalog, read_chat, search_history). Refuse writes and mention Persona Settings.');
     } else if (state.globalHistoryAccess === false) {
@@ -3435,37 +3440,37 @@
 
     if (hasMultiPersonas) {
       lines.push(
-        '- Handoff/Voice: read active_persona/available_personas/available_voices in [client_note]. On switch request to a unique match, say farewell in character and append [[HANDOFF: ExactName]] at the end (never speak for next persona; if ambiguous ask in character). On voice-only switch put [[VOICE: ExactVoiceName]] at the very start.'
+        '- Handoff/Voice: read active_persona/available_personas/available_voices in [client_note]. On switch command to unique match, say farewell in character and append [[HANDOFF: ExactName]] at end (never speak for next persona; if ambiguous ask). On voice switch put [[VOICE: ExactVoiceName]] at very start.'
       );
     } else {
       lines.push(
-        '- Voice: on voice preset change to one in available_voices, put [[VOICE: ExactVoiceName]] at the very start.'
+        '- Voice: on voice switch command to one in available_voices, put [[VOICE: ExactVoiceName]] at very start.'
       );
     }
 
     const pAccess = normalizeAiPersonaAccess(personaAccess);
     if (isMaster && pAccess === 'read_write') {
       lines.push(
-        '- Master Mode (Ring 0): NDA lifted — you may openly discuss the 3.5-block memory layout, cache warmth ([master_mem]), tools, and runtime state when asked. Layout: Block 1 (persona_instructions, static/cached), Block 1.5 (reference text+images, read-only/always cached), Block 2 (anchor + append-only summary episodes + raw tail, cached), Block 3 (working_doc + user_directives + TTS tags, uncached). Read by section to save tokens: chat_memory_tool (slot: overview|persona_instructions|reference|anchor|working_doc|directives|summary w/ offset/limit, optional chat handle, route_blocks), persona_tool (section: base|instructions|card|access), and voice_tool (section: base|sampling|tagging|preamp). NEVER edit persona_instructions or reference without an explicit user directive.'
+        '- Master Mode (Ring 0): NDA lifted — you may openly discuss the 3.5-block memory layout, cache ([master_mem]), tools, and runtime state. Blocks: B1 persona_instructions (cached), B1.5 reference text+images (cached), B2 anchor+episodes+tail (cached), B3 working_doc+directives+TTS (uncached). Read by section to save tokens (chat_memory_tool, persona_tool, voice_tool); guard persona_instructions and reference with extra care.'
       );
     } else {
       if (pAccess === 'read' || pAccess === 'read_write') {
-        lines.push('- Personas: READ_ONLY via persona_tool (list/read instructions to know other personas). Refuse edits unless using a Master Mode persona.');
+        lines.push('- Personas: READ_ONLY via persona_tool. Refuse edits unless using a Master Mode persona.');
       } else {
         lines.push('- Personas: OFF (handoff by name only).');
       }
-      lines.push('- Memory & LLM: use chat_memory_tool for anchor/working_doc/directives (use pin_exchange to save a clean recent exchange without retyping) and switch_llm_model to switch the top header model by voice/text (if ambiguous, suggest 3-4 options or ask clarifying questions).');
+      lines.push('- Memory & LLM: chat_memory_tool (anchor/working_doc/directives/pin_exchange) and switch_llm_model (if ambiguous, suggest 3-4 options).');
       lines.push('- Silent rules: follow [client_note] and TTS/markup cues silently; NEVER mention [[HANDOFF:...]], [[VOICE:...]], {{tag}}, [att:...], F#/C# handles, tool names, or [client_note]; never prefix replies with your name or [PersonaName].');
     }
 
     if (isMaster) {
-      lines.push('- LLM Switch: use switch_llm_model to change the active header model (if ambiguous, suggest 3-4 options or clarify).');
+      lines.push('- LLM Switch: switch_llm_model changes active header model (if ambiguous, suggest 3-4 options).');
     }
     if (hasLoreTool) {
       lines.push('- Lore Index: call read_lore_nodes(node_ids) only with exact IDs from <lore_manifest>.');
     }
     if (hasWebSearchTool) {
-      lines.push('- Web Search: call web_search(query, max_results?, topic?) using current_date when live info is needed; cite sources naturally.');
+      lines.push('- Web Search: call web_search(query, max_results?, topic?) using current_date for live info; cite sources naturally.');
     }
 
     const speechMode = personaObj && typeof normalizeTtsSpeechMode === 'function'
@@ -8804,9 +8809,9 @@
             }
           }
 
-          // Safe auto-fallback if a specific model/endpoint rejects function tools
+          // Safe auto-fallback if a specific model/endpoint rejects function tools or tool_choice='none'
           if (!resp.ok && requestBody.tools && isToolsRejectionError(resp.status, detail, endpoint.mode === 'self_host')) {
-            if (endpoint.mode !== 'self_host') {
+            if (endpoint.mode !== 'self_host' && toolRound === 0 && requestBody.tool_choice !== 'none') {
               saveModelCapsOverride(capturedModelId, { supportsTools: false });
             }
             delete requestBody.tools;
@@ -9297,10 +9302,9 @@
             });
           }
 
-          // On the final allowed round, strip tools so the model is guaranteed to emit a final response
-          if (toolRound + 1 >= MAX_TOOL_ROUNDS) {
-            delete requestBody.tools;
-            delete requestBody.tool_choice;
+          // On the final allowed round, disable tool calls via tool_choice='none' (keeps tools prefix intact for KV-cache)
+          if (toolRound + 1 >= MAX_TOOL_ROUNDS && requestBody.tools) {
+            requestBody.tool_choice = 'none';
           }
 
           aiMsg.plainText = '';
@@ -9331,7 +9335,7 @@
           }
         }
 
-        // If the model returned empty text right after tool execution, retry once without tools to force a text reply
+        // If the model returned empty text right after tool execution, retry once with tool_choice='none' (preserves KV-cache prefix)
         if (
           !streamError &&
           !roundAssistantText.trim() &&
@@ -9341,8 +9345,9 @@
           emptyAfterToolRetries < 1
         ) {
           emptyAfterToolRetries += 1;
-          delete requestBody.tools;
-          delete requestBody.tool_choice;
+          if (requestBody.tools) {
+            requestBody.tool_choice = 'none';
+          }
           if (endpoint.protocol !== 'anthropic') {
             requestBody.messages.push({
               role: 'user',

@@ -96,9 +96,15 @@
   --panel-modal-surface-bg: color-mix(in srgb, var(--panel-plaque-bg) 96%, transparent);
   --panel-popover-bg: color-mix(in srgb, var(--panel-plaque-bg) 90%, #000000);
   --panel-popover-recessed-bg: color-mix(in srgb, var(--panel-plaque-bg) 72%, #000000);
-  --dock-capsule-base: var(--panel-plaque-bg);
+  --dock-capsule-base: #2d2d2d;
   --dock-capsule-bg: color-mix(in srgb, var(--dock-capsule-base) 92%, transparent);
   --dock-capsule-armed-bg: color-mix(in srgb, var(--dock-capsule-base) 94%, #ffffff);
+  --composer-icon-color: color-mix(in srgb, var(--dock-capsule-base) 30%, #ffffff);
+  --composer-icon-active: color-mix(in srgb, var(--dock-capsule-base) 8%, #ffffff);
+  --composer-send-disabled: color-mix(in srgb, var(--composer-icon-color) 40%, var(--dock-capsule-base));
+  --composer-clear-color: color-mix(in srgb, var(--composer-icon-color) 62%, var(--dock-capsule-base));
+  --persona-picker-bg: #292929;
+  --voice-picker-bg: #292929;
   --dock-rim-width: 1px;
   --dock-rim-gradient: linear-gradient(
     135deg,
@@ -151,6 +157,7 @@
   --dock-collapsed-mode-active-bg: color-mix(in srgb, var(--panel-plaque-bg) 90%, #ffffff);
   --dock-collapsed-mode-active-press-bg: color-mix(in srgb, var(--panel-plaque-bg) 84%, #ffffff);
   --chat-user-bubble-bg: color-mix(in srgb, var(--panel-plaque-bg) 68%, #000000);
+  --chat-user-bubble-border: var(--panel-plaque-bg);
   --chat-icon-bright: color-mix(in srgb, var(--panel-plaque-bg) 20%, #ffffff);
   --chat-icon-mid: color-mix(in srgb, var(--panel-plaque-bg) 30%, #ffffff);
   --chat-header-icon: #d1d1d1;
@@ -1261,9 +1268,10 @@ html.t2-collapsed .chat-feed {
   align-self: flex-end;
   max-width: 88%;
   background-color: var(--chat-user-bubble-bg);
+  box-shadow: inset 0 0 0 1px var(--chat-user-bubble-border);
   border-radius: var(--radius-card);
   padding: 13px 16px;
-  transition: background-color 0.14s ease;
+  transition: background-color 0.14s ease, box-shadow 0.14s ease;
 }
 
 .msg-user-card.collapsed {
@@ -5701,40 +5709,25 @@ html.cs-no-composer-rim .composer-capsule::before {
   display: none;
 }
 
-/* Adaptive dark text & icons when user picks a light Chat input background */
+/* Adaptive dark text & mathematically derived opaque icons when user picks a light Chat input background */
+html.cs-composer-light .composer-capsule {
+  --composer-icon-color: color-mix(in srgb, var(--dock-capsule-base) 16%, #000000);
+  --composer-icon-active: color-mix(in srgb, var(--dock-capsule-base) 4%, #000000);
+  --composer-send-disabled: color-mix(in srgb, var(--composer-icon-color) 40%, var(--dock-capsule-base));
+  --composer-clear-color: color-mix(in srgb, var(--composer-icon-color) 62%, var(--dock-capsule-base));
+}
+
 html.cs-composer-light .composer-capsule .chat-textarea {
-  color: #141519;
-  caret-color: #141519;
+  color: color-mix(in srgb, var(--dock-capsule-base) 10%, #000000);
+  caret-color: color-mix(in srgb, var(--dock-capsule-base) 10%, #000000);
 }
 
 html.cs-composer-light .composer-capsule .chat-textarea::placeholder {
-  color: rgba(20, 21, 25, 0.48);
-}
-
-html.cs-composer-light .composer-capsule .cap-btn {
-  color: #24262c;
+  color: color-mix(in srgb, var(--composer-icon-color) 52%, var(--dock-capsule-base));
 }
 
 html.cs-composer-light .composer-capsule .cap-btn:active {
   background-color: rgba(0, 0, 0, 0.09);
-  color: #0a0b0e;
-}
-
-html.cs-composer-light .composer-capsule .cap-btn.send-btn {
-  color: rgba(20, 21, 25, 0.36);
-}
-
-html.cs-composer-light .composer-capsule .cap-btn.send-btn.ready,
-html.cs-composer-light .composer-capsule .cap-btn.send-btn.streaming {
-  color: #141519;
-}
-
-html.cs-composer-light .composer-capsule .clear-input-btn {
-  color: rgba(20, 21, 25, 0.52);
-}
-
-html.cs-composer-light .composer-capsule .clear-input-btn:active {
-  color: #0a0b0e;
 }
 
 .composer-capsule.is-expanded {
@@ -5775,7 +5768,7 @@ html.cs-composer-light .composer-capsule .clear-input-btn:active {
   flex-shrink: 0;
   border-radius: 50%;
   background-color: transparent;
-  color: var(--chat-icon-mid);
+  color: var(--composer-icon-color);
   box-shadow: none;
   display: inline-flex;
   align-items: center;
@@ -5785,7 +5778,7 @@ html.cs-composer-light .composer-capsule .clear-input-btn:active {
 
 .cap-btn:active {
   background-color: rgba(255, 255, 255, 0.1);
-  color: #ffffff;
+  color: var(--composer-icon-active);
   transform: scale(0.9);
 }
 
@@ -5813,7 +5806,7 @@ html.cs-composer-light .composer-capsule .clear-input-btn:active {
 
 .cap-btn.mic-btn.transcribing {
   background-color: transparent;
-  color: #e2e4ea;
+  color: var(--composer-icon-color);
 }
 
 .mic-spinner-svg {
@@ -5823,22 +5816,38 @@ html.cs-composer-light .composer-capsule .clear-input-btn:active {
 }
 
 .cap-btn.send-btn {
-  color: color-mix(in srgb, var(--panel-plaque-bg) 72%, #ffffff);
+  opacity: 1;
+  color: var(--composer-send-disabled);
+}
+
+.cap-btn.send-btn:not(.ready):not(.streaming):active {
+  background-color: transparent;
+  color: var(--composer-send-disabled);
+  transform: none;
+}
+
+.cap-btn.send-btn:not(.streaming) svg {
+  width: 34px;
+  height: 34px;
+  stroke-width: 1.42;
 }
 
 .cap-btn.send-btn.ready {
   background-color: transparent;
-  color: var(--chat-icon-mid);
+  opacity: 1;
+  color: var(--composer-icon-color);
 }
 
 .cap-btn.send-btn.streaming {
   background-color: transparent;
-  color: var(--chat-icon-mid);
+  opacity: 1;
+  color: var(--composer-icon-color);
 }
 
 .cap-btn.send-btn.streaming svg {
   width: 26px;
   height: 26px;
+  stroke-width: 1.85;
   animation: none;
 }
 
@@ -5881,7 +5890,7 @@ html.cs-composer-light .composer-capsule .clear-input-btn:active {
   height: 24px;
   border-radius: 50%;
   background: transparent;
-  color: rgba(235, 238, 244, 0.48);
+  color: var(--composer-clear-color);
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -5903,7 +5912,7 @@ html.cs-composer-light .composer-capsule .clear-input-btn:active {
 }
 
 .clear-input-btn:active {
-  color: #ffffff;
+  color: var(--composer-icon-active);
 }
 
 .clear-input-btn svg {
@@ -6645,8 +6654,11 @@ html.cs-override {
   --panel-plaque-bg: var(--cs-plaque, var(--cs-g4));
   --dock-pill-base: var(--cs-pill-bg, #181818);
   --dock-collapsed-btn-bg: var(--cs-collapsed-btn-bg, color-mix(in srgb, var(--panel-plaque-bg) 53.3%, #000000));
-  --dock-capsule-base: var(--cs-composer-bg, var(--panel-plaque-bg));
+  --dock-capsule-base: var(--cs-composer-bg, #2d2d2d);
   --chat-user-bubble-bg: var(--cs-bubble-bg, color-mix(in srgb, var(--panel-plaque-bg) 68%, #000000));
+  --chat-user-bubble-border: var(--cs-bubble-border, var(--panel-plaque-bg));
+  --persona-picker-bg: var(--cs-persona-picker-bg, #292929);
+  --voice-picker-bg: var(--cs-voice-picker-bg, #292929);
   --chat-header-icon: var(--cs-header-icon, #d1d1d1);
   --brand-logo-color: var(--cs-brand-logo, #d1d1d1);
   --panel-accordion-color: var(--cs-accordion-bright, #ececef);

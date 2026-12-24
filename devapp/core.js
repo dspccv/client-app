@@ -1324,6 +1324,9 @@
     collapsedBtnBg: '#181818',
     composerBg: '#2D2D2D',
     chatBubbleBg: '#1F1F1F',
+    chatBubbleBorder: '#2D2D2D',
+    personaPickerBg: '#292929',
+    voicePickerBg: '#292929',
     composerRim: true,
     rimWidth: 1.0,
     rimGamma: 0,
@@ -1411,6 +1414,9 @@
       collapsedBtnBg: normalizeHexColor(src.collapsedBtnBg) || COLOR_SCHEME_DEFAULTS.collapsedBtnBg,
       composerBg: normalizeHexColor(src.composerBg) || COLOR_SCHEME_DEFAULTS.composerBg,
       chatBubbleBg: normalizeHexColor(src.chatBubbleBg) || COLOR_SCHEME_DEFAULTS.chatBubbleBg,
+      chatBubbleBorder: normalizeHexColor(src.chatBubbleBorder) || COLOR_SCHEME_DEFAULTS.chatBubbleBorder,
+      personaPickerBg: normalizeHexColor(src.personaPickerBg) || COLOR_SCHEME_DEFAULTS.personaPickerBg,
+      voicePickerBg: normalizeHexColor(src.voicePickerBg) || COLOR_SCHEME_DEFAULTS.voicePickerBg,
       composerRim: src.composerRim !== undefined ? Boolean(src.composerRim) : COLOR_SCHEME_DEFAULTS.composerRim,
       rimWidth: clampColorSchemeRimWidth(src.rimWidth, COLOR_SCHEME_DEFAULTS.rimWidth),
       rimGamma: clampColorSchemeAxis(src.rimGamma, COLOR_SCHEME_DEFAULTS.rimGamma),
@@ -1587,7 +1593,8 @@
   const COLOR_SCHEME_ROOT_VAR_KEYS = [
     '--cs-chat-bg', '--cs-chat-bg-rgb', '--cs-menu-bg', '--cs-menu-bg-rgb',
     '--cs-plaque', '--cs-pill-bg', '--cs-pill-bg-rgb',
-    '--cs-collapsed-btn-bg', '--cs-composer-bg', '--cs-composer-bg-rgb', '--cs-bubble-bg',
+    '--cs-collapsed-btn-bg', '--cs-composer-bg', '--cs-composer-bg-rgb', '--cs-bubble-bg', '--cs-bubble-border',
+    '--cs-persona-picker-bg', '--cs-voice-picker-bg',
     '--cs-rim-width', '--cs-rim-gradient', '--cs-rim-gradient-pill', '--cs-rim-gradient-circle',
     '--cs-chat-text', '--cs-chat-strong', '--cs-note-text', '--cs-note-card-text', '--cs-note-strong', '--cs-note-code',
     '--cs-history-title', '--cs-history-title-sel', '--cs-header-icon', '--cs-folder-icon-filter',
@@ -1643,6 +1650,9 @@
       '--cs-composer-bg': s.composerBg,
       '--cs-composer-bg-rgb': `${composerRgb[0]}, ${composerRgb[1]}, ${composerRgb[2]}`,
       '--cs-bubble-bg': s.chatBubbleBg,
+      '--cs-bubble-border': s.chatBubbleBorder,
+      '--cs-persona-picker-bg': s.personaPickerBg,
+      '--cs-voice-picker-bg': s.voicePickerBg,
       '--cs-rim-width': `${s.rimWidth.toFixed(1)}px`,
       '--cs-rim-gradient': s.rimWidth > 0.001 ? buildDockRimGradient(s.rimGamma, s.rimBrightness, 1.0) : 'none',
       '--cs-rim-gradient-pill': s.rimWidth > 0.001 ? buildDockRimGradient(s.rimGamma, s.rimBrightness, 0.9727) : 'none',
@@ -1713,7 +1723,9 @@
           'cs-collapsed-btn-light',
           'cs-collapsed-mode-light',
           'cs-bubble-light',
-          'cs-chat-light'
+          'cs-chat-light',
+          'cs-persona-picker-light',
+          'cs-voice-picker-light'
         );
         for (let i = 0; i < COLOR_SCHEME_ROOT_VAR_KEYS.length; i++) {
           root.style.removeProperty(COLOR_SCHEME_ROOT_VAR_KEYS[i]);
@@ -1743,6 +1755,8 @@
     ));
     const bubbleLight = isHexColorLight(scheme.chatBubbleBg);
     const chatLight = isHexColorLight(scheme.chatBg);
+    const personaPickerLight = isHexColorLight(scheme.personaPickerBg);
+    const voicePickerLight = isHexColorLight(scheme.voicePickerBg);
     if (root) {
       const keys = Object.keys(vars);
       for (let i = 0; i < keys.length; i++) {
@@ -1756,6 +1770,8 @@
       root.classList.toggle('cs-collapsed-mode-light', collapsedModeLight);
       root.classList.toggle('cs-bubble-light', bubbleLight);
       root.classList.toggle('cs-chat-light', chatLight);
+      root.classList.toggle('cs-persona-picker-light', personaPickerLight);
+      root.classList.toggle('cs-voice-picker-light', voicePickerLight);
     }
     if (themeMeta) {
       themeMeta.setAttribute('content', scheme.chatBg);
@@ -1773,6 +1789,8 @@
             collapsedModeLight,
             bubbleLight,
             chatLight,
+            personaPickerLight,
+            voicePickerLight,
             vars
           }));
         }
@@ -1833,6 +1851,7 @@
 
     const knownKeys = [
       'warmth', 'tint', 'chatBg', 'menuBg', 'panelBg', 'pillBg', 'collapsedBtnBg', 'composerBg', 'chatBubbleBg',
+      'chatBubbleBorder', 'personaPickerBg', 'voicePickerBg',
       'composerRim', 'rimWidth', 'rimGamma', 'rimBrightness',
       'chatGradient', 'chatGradientColor', 'chatTextBright', 'historyTitleBright', 'headerIconBright', 'folderIconBright',
       'brandLogoBright', 'accordionBright'

@@ -122,6 +122,18 @@
   const csChatBubbleBgBtn = document.getElementById('csChatBubbleBgBtn');
   const csChatBubbleBgSwatch = document.getElementById('csChatBubbleBgSwatch');
   const csChatBubbleBgLabel = document.getElementById('csChatBubbleBgLabel');
+  const csChatBubbleBorderRow = document.getElementById('csChatBubbleBorderRow');
+  const csChatBubbleBorderBtn = document.getElementById('csChatBubbleBorderBtn');
+  const csChatBubbleBorderSwatch = document.getElementById('csChatBubbleBorderSwatch');
+  const csChatBubbleBorderLabel = document.getElementById('csChatBubbleBorderLabel');
+  const csPersonaPickerBgRow = document.getElementById('csPersonaPickerBgRow');
+  const csPersonaPickerBgBtn = document.getElementById('csPersonaPickerBgBtn');
+  const csPersonaPickerBgSwatch = document.getElementById('csPersonaPickerBgSwatch');
+  const csPersonaPickerBgLabel = document.getElementById('csPersonaPickerBgLabel');
+  const csVoicePickerBgRow = document.getElementById('csVoicePickerBgRow');
+  const csVoicePickerBgBtn = document.getElementById('csVoicePickerBgBtn');
+  const csVoicePickerBgSwatch = document.getElementById('csVoicePickerBgSwatch');
+  const csVoicePickerBgLabel = document.getElementById('csVoicePickerBgLabel');
   const csComposerRimToggle = document.getElementById('csComposerRimToggle');
   const csComposerRimVal = document.getElementById('csComposerRimVal');
   const csChatGradientToggle = document.getElementById('csChatGradientToggle');
@@ -2313,6 +2325,14 @@
     '#1F1F1F', '#1E1F24', '#262830', '#2C2A28',
     '#1D272E', '#222C24', '#D8DCE4', '#ECE6DA'
   ]);
+  const CS_BUBBLE_BORDER_QUICK_SWATCHES = Object.freeze([
+    '#2D2D2D', '#1F1F1F', '#3A3A3F', '#4A4D56',
+    '#3B3834', '#2E3D47', '#354238', '#C6CAD2'
+  ]);
+  const CS_PICKER_BG_QUICK_SWATCHES = Object.freeze([
+    '#292929', '#181818', '#1E1E24', '#2C2A28',
+    '#222D33', '#28302A', '#D6D8DE', '#EAE4D8'
+  ]);
   const CS_GRADIENT_COLOR_QUICK_SWATCHES = Object.freeze([
     '#1E1E1E', '#1E1F23', '#15161B', '#22201E',
     '#182026', '#1B221D', '#261C26', '#000000'
@@ -2381,6 +2401,33 @@
       swatch: csChatBubbleBgSwatch,
       label: csChatBubbleBgLabel,
       quickSwatches: CS_BUBBLE_BG_QUICK_SWATCHES
+    },
+    bubbleBorder: {
+      schemeKey: 'chatBubbleBorder',
+      title: 'Chat bubble border',
+      row: csChatBubbleBorderRow,
+      btn: csChatBubbleBorderBtn,
+      swatch: csChatBubbleBorderSwatch,
+      label: csChatBubbleBorderLabel,
+      quickSwatches: CS_BUBBLE_BORDER_QUICK_SWATCHES
+    },
+    personaPicker: {
+      schemeKey: 'personaPickerBg',
+      title: 'Persona picker',
+      row: csPersonaPickerBgRow,
+      btn: csPersonaPickerBgBtn,
+      swatch: csPersonaPickerBgSwatch,
+      label: csPersonaPickerBgLabel,
+      quickSwatches: CS_PICKER_BG_QUICK_SWATCHES
+    },
+    voicePicker: {
+      schemeKey: 'voicePickerBg',
+      title: 'Voice picker',
+      row: csVoicePickerBgRow,
+      btn: csVoicePickerBgBtn,
+      swatch: csVoicePickerBgSwatch,
+      label: csVoicePickerBgLabel,
+      quickSwatches: CS_PICKER_BG_QUICK_SWATCHES
     },
     chatGradientColor: {
       schemeKey: 'chatGradientColor',

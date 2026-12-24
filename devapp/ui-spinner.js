@@ -61,6 +61,47 @@
 
     .oled-spinner-panel {
       --panels-bottom: 166px;
+      --picker-bg: var(--panel-popover-bg);
+      --picker-divider: color-mix(in srgb, var(--picker-bg) 86%, #ffffff);
+      --picker-chip-bg: color-mix(in srgb, var(--picker-bg) 88%, #ffffff);
+      --picker-chip-active-bg: color-mix(in srgb, var(--picker-bg) 80%, #ffffff);
+      --picker-row-selected-bg: color-mix(in srgb, var(--picker-bg) 90%, #ffffff);
+      --picker-row-elevated-bg: color-mix(in srgb, var(--picker-bg) 84%, #ffffff);
+      --picker-row-press-bg: color-mix(in srgb, var(--picker-bg) 93%, #ffffff);
+      --picker-avatar-bg: color-mix(in srgb, var(--picker-bg) 92%, #ffffff);
+      --picker-avatar-selected-bg: color-mix(in srgb, var(--picker-bg) 84%, #ffffff);
+      --picker-rim-1: rgba(255, 255, 255, 0.215);
+      --picker-rim-2: rgba(255, 255, 255, 0.098);
+      --picker-rim-3: rgba(255, 255, 255, 0.042);
+      --picker-rim-4: rgba(255, 255, 255, 0.095);
+      --picker-rim-5: rgba(255, 255, 255, 0.195);
+      --picker-row-rim-1: rgba(236, 238, 250, 0.142);
+      --picker-row-rim-2: rgba(236, 238, 250, 0.068);
+      --picker-row-rim-3: rgba(236, 238, 250, 0.042);
+      --picker-row-rim-4: rgba(236, 238, 250, 0.115);
+      --picker-title: rgba(238, 240, 246, 0.92);
+      --picker-count: rgba(154, 158, 172, 0.66);
+      --picker-btn-fg: rgba(214, 218, 228, 0.86);
+      --picker-btn-active-fg: #ffffff;
+      --picker-avatar-fg: rgba(206, 210, 222, 0.82);
+      --picker-avatar-ring: rgba(255, 255, 255, 0.09);
+      --picker-avatar-selected-ring: rgba(255, 255, 255, 0.2);
+      --picker-row-title: rgba(224, 228, 238, 0.9);
+      --picker-row-title-sel: #ffffff;
+      --picker-row-sub: rgba(154, 158, 174, 0.8);
+      --picker-row-sub-sel: rgba(190, 194, 208, 0.88);
+      --picker-row-sub-more: rgba(176, 180, 196, 0.86);
+      --picker-link-fg: rgba(196, 200, 214, 0.86);
+      --picker-link-sel-fg: rgba(236, 239, 246, 0.94);
+      --picker-link-ring: rgba(255, 255, 255, 0.14);
+      --picker-link-sel-ring: rgba(255, 255, 255, 0.22);
+      --picker-link-active-ring: rgba(255, 255, 255, 0.34);
+      --picker-meta-fg: rgba(226, 230, 240, 0.88);
+      --picker-meta-sel-fg: #ffffff;
+      --picker-menu-fg: rgba(166, 170, 184, 0.66);
+      --picker-menu-sel-fg: rgba(214, 218, 228, 0.88);
+      --picker-menu-active-bg: rgba(255, 255, 255, 0.1);
+      --picker-empty-fg: rgba(156, 160, 174, 0.72);
       position: absolute;
       left: 14px;
       right: 14px;
@@ -74,7 +115,7 @@
       display: flex;
       flex-direction: column;
       border-radius: 23px;
-      background-color: var(--panel-popover-bg);
+      background-color: var(--picker-bg);
       background-image: none;
       box-shadow:
         0 24px 60px rgba(0, 0, 0, 0.9),
@@ -105,11 +146,11 @@
       z-index: 4;
       background: linear-gradient(
         135deg,
-        rgba(255, 255, 255, 0.215) 0%,
-        rgba(255, 255, 255, 0.098) 24%,
-        rgba(255, 255, 255, 0.042) 50%,
-        rgba(255, 255, 255, 0.095) 76%,
-        rgba(255, 255, 255, 0.195) 100%
+        var(--picker-rim-1) 0%,
+        var(--picker-rim-2) 24%,
+        var(--picker-rim-3) 50%,
+        var(--picker-rim-4) 76%,
+        var(--picker-rim-5) 100%
       );
       -webkit-mask:
         linear-gradient(#fff 0 0) content-box,
@@ -159,10 +200,10 @@
       pointer-events: none;
       background: linear-gradient(
         90deg,
-        color-mix(in srgb, var(--panel-divider-color) 0%, transparent) 0%,
-        var(--panel-divider-color) 14%,
-        var(--panel-divider-color) 86%,
-        color-mix(in srgb, var(--panel-divider-color) 0%, transparent) 100%
+        color-mix(in srgb, var(--picker-divider) 0%, transparent) 0%,
+        var(--picker-divider) 14%,
+        var(--picker-divider) 86%,
+        color-mix(in srgb, var(--picker-divider) 0%, transparent) 100%
       );
     }
 
@@ -178,7 +219,7 @@
       font-size: 14.5px;
       font-weight: 600;
       letter-spacing: -0.01em;
-      color: rgba(238, 240, 246, 0.92);
+      color: var(--picker-title);
       white-space: nowrap;
       overflow: hidden;
       text-overflow: ellipsis;
@@ -188,7 +229,7 @@
       font-family: var(--font-sans);
       font-size: 12.5px;
       font-weight: 500;
-      color: rgba(154, 158, 172, 0.66);
+      color: var(--picker-count);
       font-variant-numeric: tabular-nums;
     }
 
@@ -217,8 +258,8 @@
       min-width: 33px;
       min-height: 33px;
       border-radius: 50%;
-      background-color: var(--panel-chip-bg);
-      color: rgba(214, 218, 228, 0.86);
+      background-color: var(--picker-chip-bg);
+      color: var(--picker-btn-fg);
       display: inline-flex;
       align-items: center;
       justify-content: center;
@@ -242,8 +283,8 @@
 
     .oled-spinner-left-btn:active:not(:disabled),
     .os-sheet-close-btn:active {
-      background-color: var(--panel-chip-active-bg);
-      color: #ffffff;
+      background-color: var(--picker-chip-active-bg);
+      color: var(--picker-btn-active-fg);
       transform: scale(0.9);
     }
 
@@ -286,7 +327,7 @@
     }
 
     .os-row.is-selected {
-      background-color: var(--panel-plaque-active-bg);
+      background-color: var(--picker-row-selected-bg);
       box-shadow: none;
     }
 
@@ -299,10 +340,10 @@
       pointer-events: none;
       background: linear-gradient(
         135deg,
-        rgba(236, 238, 250, 0.142) 0%,
-        rgba(236, 238, 250, 0.068) 34%,
-        rgba(236, 238, 250, 0.042) 68%,
-        rgba(236, 238, 250, 0.115) 100%
+        var(--picker-row-rim-1) 0%,
+        var(--picker-row-rim-2) 34%,
+        var(--picker-row-rim-3) 68%,
+        var(--picker-row-rim-4) 100%
       );
       -webkit-mask:
         linear-gradient(#fff 0 0) content-box,
@@ -316,11 +357,11 @@
 
     .os-row.is-hold-priming {
       transform: scale(0.975);
-      background-color: var(--panel-plaque-elevated-bg);
+      background-color: var(--picker-row-elevated-bg);
     }
 
     .os-row.ctx-active {
-      background-color: var(--panel-plaque-active-bg);
+      background-color: var(--picker-row-selected-bg);
     }
 
     .os-row-select {
@@ -341,7 +382,7 @@
     }
 
     .os-row:not(.is-selected) .os-row-select:active {
-      background-color: var(--panel-accordion-active-bg);
+      background-color: var(--picker-row-press-bg);
     }
 
     .os-row-select.no-menu-pad {
@@ -355,8 +396,8 @@
       min-width: 40px;
       border-radius: 50%;
       overflow: hidden;
-      background-color: var(--panel-plaque-bg);
-      color: rgba(206, 210, 222, 0.82);
+      background-color: var(--picker-avatar-bg);
+      color: var(--picker-avatar-fg);
       display: inline-flex;
       align-items: center;
       justify-content: center;
@@ -365,13 +406,13 @@
       font-size: 15px;
       font-weight: 600;
       letter-spacing: -0.01em;
-      box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.09);
+      box-shadow: inset 0 0 0 1px var(--picker-avatar-ring);
     }
 
     .os-row.is-selected .os-row-avatar {
-      background-color: var(--panel-plaque-elevated-bg);
-      color: #ffffff;
-      box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.2);
+      background-color: var(--picker-avatar-selected-bg);
+      color: var(--picker-row-title-sel);
+      box-shadow: inset 0 0 0 1px var(--picker-avatar-selected-ring);
     }
 
     .os-row-avatar img {
@@ -407,7 +448,7 @@
       font-weight: 480;
       line-height: 1.24;
       letter-spacing: -0.015em;
-      color: rgba(224, 228, 238, 0.9);
+      color: var(--picker-row-title);
       white-space: nowrap;
       overflow: hidden;
       text-overflow: ellipsis;
@@ -415,7 +456,7 @@
 
     .os-row.is-selected .os-row-title {
       font-weight: 590;
-      color: #ffffff;
+      color: var(--picker-row-title-sel);
     }
 
     .os-row-sub {
@@ -427,7 +468,7 @@
       font-size: 12.5px;
       font-weight: 450;
       line-height: 1.28;
-      color: rgba(154, 158, 174, 0.8);
+      color: var(--picker-row-sub);
     }
 
     .os-row-sub:empty {
@@ -435,7 +476,7 @@
     }
 
     .os-row.is-selected .os-row-sub {
-      color: rgba(190, 194, 208, 0.88);
+      color: var(--picker-row-sub-sel);
     }
 
     .os-row-sub-ico {
@@ -465,7 +506,7 @@
     .os-row-sub-more {
       flex: 0 0 auto;
       white-space: nowrap;
-      color: rgba(176, 180, 196, 0.86);
+      color: var(--picker-row-sub-more);
     }
 
     /* Circular link button placed directly beside the vendor logo */
@@ -478,9 +519,9 @@
       border-radius: 50%;
       padding: 0;
       margin-right: 2px;
-      background-color: var(--panel-chip-bg);
-      box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.14);
-      color: rgba(196, 200, 214, 0.86);
+      background-color: var(--picker-chip-bg);
+      box-shadow: inset 0 0 0 1px var(--picker-link-ring);
+      color: var(--picker-link-fg);
       display: inline-flex;
       align-items: center;
       justify-content: center;
@@ -498,16 +539,16 @@
     }
 
     .os-row.is-selected .os-row-link-btn {
-      background-color: var(--panel-plaque-elevated-bg);
-      box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.22);
-      color: rgba(236, 239, 246, 0.94);
+      background-color: var(--picker-row-elevated-bg);
+      box-shadow: inset 0 0 0 1px var(--picker-link-sel-ring);
+      color: var(--picker-link-sel-fg);
     }
 
     .os-row-link-btn:active,
     .os-row-link-btn.is-open {
-      background-color: var(--panel-chip-active-bg);
-      box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.34);
-      color: #ffffff;
+      background-color: var(--picker-chip-active-bg);
+      box-shadow: inset 0 0 0 1px var(--picker-link-active-ring);
+      color: var(--picker-btn-active-fg);
     }
 
     .os-row-link-btn:active {
@@ -521,7 +562,7 @@
       justify-content: flex-end;
       gap: 9px;
       line-height: 0;
-      color: rgba(226, 230, 240, 0.88);
+      color: var(--picker-meta-fg);
       padding: 4px 2px;
       cursor: pointer;
       touch-action: manipulation;
@@ -541,7 +582,7 @@
     }
 
     .os-row.is-selected .os-row-meta {
-      color: #ffffff;
+      color: var(--picker-meta-sel-fg);
     }
 
     /* Shared vendor icon helpers */
@@ -623,7 +664,7 @@
       border-radius: 12px;
       padding: 0;
       background: transparent;
-      color: rgba(166, 170, 184, 0.66);
+      color: var(--picker-menu-fg);
       display: inline-flex;
       align-items: center;
       justify-content: center;
@@ -634,7 +675,7 @@
     }
 
     .os-row.is-selected .os-row-menu-btn {
-      color: rgba(214, 218, 228, 0.88);
+      color: var(--picker-menu-sel-fg);
     }
 
     .os-row-menu-btn svg {
@@ -647,8 +688,8 @@
     }
 
     .os-row-menu-btn:active {
-      background-color: rgba(255, 255, 255, 0.1);
-      color: #ffffff;
+      background-color: var(--picker-menu-active-bg);
+      color: var(--picker-btn-active-fg);
       transform: scale(0.9);
     }
 
@@ -657,7 +698,7 @@
       text-align: center;
       font-family: var(--font-sans);
       font-size: 14px;
-      color: rgba(156, 160, 174, 0.72);
+      color: var(--picker-empty-fg);
     }
 
     /* Micro tooltip popover for linked personas */
@@ -670,13 +711,20 @@
     }
 
     .os-tooltip-card {
+      --picker-bg: var(--panel-popover-bg);
+      --picker-tip-head: rgba(162, 166, 182, 0.84);
+      --picker-tip-item: rgba(242, 244, 250, 0.96);
+      --picker-tip-rim-1: rgba(255, 255, 255, 0.195);
+      --picker-tip-rim-2: rgba(255, 255, 255, 0.088);
+      --picker-tip-rim-3: rgba(255, 255, 255, 0.048);
+      --picker-tip-rim-4: rgba(255, 255, 255, 0.15);
       position: absolute;
       z-index: 56;
       min-width: 148px;
       max-width: 236px;
       padding: 10px 13px 11px;
       border-radius: 17px;
-      background-color: var(--panel-popover-bg);
+      background-color: var(--picker-bg);
       background-image: none;
       box-shadow:
         0 16px 40px rgba(0, 0, 0, 0.92),
@@ -706,10 +754,10 @@
       pointer-events: none;
       background: linear-gradient(
         135deg,
-        rgba(255, 255, 255, 0.195) 0%,
-        rgba(255, 255, 255, 0.088) 32%,
-        rgba(255, 255, 255, 0.048) 66%,
-        rgba(255, 255, 255, 0.15) 100%
+        var(--picker-tip-rim-1) 0%,
+        var(--picker-tip-rim-2) 32%,
+        var(--picker-tip-rim-3) 66%,
+        var(--picker-tip-rim-4) 100%
       );
       -webkit-mask:
         linear-gradient(#fff 0 0) content-box,
@@ -741,7 +789,7 @@
       font-size: 11.5px;
       font-weight: 600;
       letter-spacing: 0.01em;
-      color: rgba(162, 166, 182, 0.84);
+      color: var(--picker-tip-head);
     }
 
     .os-tip-ico {
@@ -778,7 +826,7 @@
       font-size: 13.5px;
       font-weight: 480;
       line-height: 1.3;
-      color: rgba(242, 244, 250, 0.96);
+      color: var(--picker-tip-item);
       white-space: nowrap;
       overflow: hidden;
       text-overflow: ellipsis;
@@ -872,7 +920,76 @@
       }
     }
 
-    /* Surfaces inherit live --panel-plaque-bg & --panel-popover-bg formulas under html.cs-override */
+    /* Independent Persona & Voice picker backgrounds (decoupled from --panel-plaque-bg) */
+    .oled-spinner-panel[data-picker-id="persona"],
+    .os-tooltip-card[data-picker-id="persona"] {
+      --picker-bg: var(--persona-picker-bg, var(--panel-popover-bg));
+    }
+
+    .oled-spinner-panel[data-picker-id="voice"],
+    .os-tooltip-card[data-picker-id="voice"] {
+      --picker-bg: var(--voice-picker-bg, var(--panel-popover-bg));
+    }
+
+    /* Adaptive dark ink & shading when user picks a light Persona or Voice picker background */
+    html.cs-persona-picker-light .oled-spinner-panel[data-picker-id="persona"],
+    html.cs-voice-picker-light .oled-spinner-panel[data-picker-id="voice"] {
+      --picker-divider: color-mix(in srgb, var(--picker-bg) 82%, #000000);
+      --picker-chip-bg: color-mix(in srgb, var(--picker-bg) 90%, #000000);
+      --picker-chip-active-bg: color-mix(in srgb, var(--picker-bg) 82%, #000000);
+      --picker-row-selected-bg: color-mix(in srgb, var(--picker-bg) 88%, #000000);
+      --picker-row-elevated-bg: color-mix(in srgb, var(--picker-bg) 84%, #000000);
+      --picker-row-press-bg: color-mix(in srgb, var(--picker-bg) 93%, #000000);
+      --picker-avatar-bg: color-mix(in srgb, var(--picker-bg) 88%, #000000);
+      --picker-avatar-selected-bg: color-mix(in srgb, var(--picker-bg) 80%, #000000);
+      --picker-rim-1: rgba(0, 0, 0, 0.18);
+      --picker-rim-2: rgba(0, 0, 0, 0.08);
+      --picker-rim-3: rgba(0, 0, 0, 0.04);
+      --picker-rim-4: rgba(0, 0, 0, 0.08);
+      --picker-rim-5: rgba(0, 0, 0, 0.16);
+      --picker-row-rim-1: rgba(0, 0, 0, 0.12);
+      --picker-row-rim-2: rgba(0, 0, 0, 0.06);
+      --picker-row-rim-3: rgba(0, 0, 0, 0.04);
+      --picker-row-rim-4: rgba(0, 0, 0, 0.10);
+      --picker-title: #14161a;
+      --picker-count: rgba(20, 22, 26, 0.56);
+      --picker-btn-fg: #1d2026;
+      --picker-btn-active-fg: #0a0b0e;
+      --picker-avatar-fg: #1d2026;
+      --picker-avatar-ring: rgba(0, 0, 0, 0.12);
+      --picker-avatar-selected-ring: rgba(0, 0, 0, 0.22);
+      --picker-row-title: #1a1c22;
+      --picker-row-title-sel: #0a0b0e;
+      --picker-row-sub: rgba(24, 26, 32, 0.64);
+      --picker-row-sub-sel: rgba(16, 18, 22, 0.8);
+      --picker-row-sub-more: rgba(24, 26, 32, 0.72);
+      --picker-link-fg: #242730;
+      --picker-link-sel-fg: #101216;
+      --picker-link-ring: rgba(0, 0, 0, 0.14);
+      --picker-link-sel-ring: rgba(0, 0, 0, 0.22);
+      --picker-link-active-ring: rgba(0, 0, 0, 0.34);
+      --picker-meta-fg: #1e2128;
+      --picker-meta-sel-fg: #0a0b0e;
+      --picker-menu-fg: rgba(24, 26, 32, 0.58);
+      --picker-menu-sel-fg: rgba(16, 18, 22, 0.84);
+      --picker-menu-active-bg: rgba(0, 0, 0, 0.09);
+      --picker-empty-fg: rgba(24, 26, 32, 0.62);
+    }
+
+    html.cs-persona-picker-light .oled-spinner-panel[data-picker-id="persona"] .os-row-meta .os-ico-vendor svg.pp-vendor-fish,
+    html.cs-voice-picker-light .oled-spinner-panel[data-picker-id="voice"] .os-row-meta .os-ico-vendor svg.pp-vendor-fish {
+      filter: none;
+    }
+
+    html.cs-persona-picker-light .os-tooltip-card[data-picker-id="persona"],
+    html.cs-voice-picker-light .os-tooltip-card[data-picker-id="voice"] {
+      --picker-tip-head: rgba(24, 26, 32, 0.64);
+      --picker-tip-item: #14161a;
+      --picker-tip-rim-1: rgba(0, 0, 0, 0.16);
+      --picker-tip-rim-2: rgba(0, 0, 0, 0.08);
+      --picker-tip-rim-3: rgba(0, 0, 0, 0.04);
+      --picker-tip-rim-4: rgba(0, 0, 0, 0.14);
+    }
   `;
 
   let backdropEl = null;
@@ -1654,6 +1771,7 @@
     activeConfig = config;
     activeId = typeof config.id === 'string' && config.id ? config.id : 'default';
     panelEl.dataset.pickerId = activeId;
+    if (tooltipEl) tooltipEl.dataset.pickerId = activeId;
 
     if (typeof config.bottomOffsetPx === 'number' && Number.isFinite(config.bottomOffsetPx)) {
       setBottomOffset(config.bottomOffsetPx);
