@@ -1240,7 +1240,7 @@
   let freeQuotaAccordionOpen = false;
   const STATS_TYPE_ICONS = {
     chat: '<svg viewBox="0 0 24 24"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"></path></svg>',
-    tts: '<svg viewBox="0 0 24 24"><line x1="5" y1="10.2" x2="5" y2="13.8"></line><line x1="7.8" y1="6.8" x2="7.8" y2="17.2"></line><line x1="10.6" y1="3.6" x2="10.6" y2="20.4"></line><line x1="13.4" y1="8" x2="13.4" y2="16"></line><line x1="16.2" y1="5.4" x2="16.2" y2="18.6"></line><line x1="19" y1="9.6" x2="19" y2="14.4"></line></svg>',
+    tts: '<svg viewBox="0 0 24 24"><path d="M11.2 5.4L6.6 9.1H3.6a1.1 1.1 0 0 0-1.1 1.1v3.6a1.1 1.1 0 0 0 1.1 1.1h3l4.6 3.7V5.4z"></path><path d="M15.3 8.8a4.6 4.6 0 0 1 0 6.4"></path><path d="M18.4 5.7a8.9 8.9 0 0 1 0 12.6"></path></svg>',
     stt: '<svg viewBox="0 0 24 24"><rect x="9" y="2" width="6" height="12" rx="3"></rect><path d="M5 10a7 7 0 0 0 14 0"></path><line x1="12" y1="19" x2="12" y2="22"></line></svg>'
   };
   function syncBalanceButtonUI() {

@@ -9059,31 +9059,22 @@ html.cs-override .media-mgr-card::before {
   }
 }
 
-/* Master Mode message isolation badge in chat feed */
+/* Master Mode assistant badge in chat feed (neutral grey ACTIVE style derived from --panel-plaque-bg) */
 .msg-master-badge {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
-  font-size: 10px;
+  padding: 2px 6px;
+  border-radius: 6px;
+  background-color: color-mix(in srgb, var(--panel-plaque-bg) 70%, #000000);
+  color: color-mix(in srgb, var(--panel-plaque-bg) 22%, #ffffff);
+  font-size: 9.5px;
   font-weight: 600;
-  letter-spacing: 0.05em;
+  line-height: 1.2;
+  letter-spacing: 0.04em;
   text-transform: uppercase;
-  padding: 1.5px 6px;
-  border-radius: 999px;
-  background: rgba(184, 214, 255, 0.14);
-  color: rgba(196, 224, 255, 0.92);
-  margin-right: 6px;
-  margin-bottom: 4px;
-  vertical-align: middle;
-}
-
-.msg-row.is-master-msg .msg-user-card {
-  box-shadow: inset 0 0 0 1px rgba(184, 214, 255, 0.28);
-}
-
-.msg-row.is-master-msg .ai-content-wrap {
-  box-shadow: inset 2px 0 0 rgba(184, 214, 255, 0.34);
-  padding-left: 12px;
+  white-space: nowrap;
+  pointer-events: none;
+  margin-bottom: 6px;
 }
 
 /* History row slot indicators (anchor / ref / doc) */

@@ -17,9 +17,9 @@
 
   const MENU_DOTS_SVG =
     '<svg viewBox="0 0 24 24" aria-hidden="true">' +
-      '<circle cx="12" cy="5.5" r="1.75"></circle>' +
-      '<circle cx="12" cy="12" r="1.75"></circle>' +
-      '<circle cx="12" cy="18.5" r="1.75"></circle>' +
+      '<line x1="4.5" y1="7" x2="19.5" y2="7"></line>' +
+      '<line x1="4.5" y1="12" x2="19.5" y2="12"></line>' +
+      '<line x1="4.5" y1="17" x2="19.5" y2="17"></line>' +
     '</svg>';
 
   const CLOSE_X_SVG =
@@ -63,45 +63,50 @@
       --panels-bottom: 166px;
       --picker-bg: var(--panel-popover-bg);
       --picker-divider: color-mix(in srgb, var(--picker-bg) 86%, #ffffff);
-      --picker-chip-bg: color-mix(in srgb, var(--picker-bg) 88%, #ffffff);
-      --picker-chip-active-bg: color-mix(in srgb, var(--picker-bg) 80%, #ffffff);
-      --picker-row-selected-bg: color-mix(in srgb, var(--picker-bg) 90%, #ffffff);
-      --picker-row-elevated-bg: color-mix(in srgb, var(--picker-bg) 84%, #ffffff);
+      --picker-chip-bg: color-mix(in srgb, var(--picker-bg) 86%, #ffffff);
+      --picker-chip-active-bg: color-mix(in srgb, var(--picker-bg) 76%, #ffffff);
+      --picker-row-selected-bg: color-mix(in srgb, var(--picker-bg) 89%, #ffffff);
+      --picker-row-elevated-bg: color-mix(in srgb, var(--picker-bg) 82%, #ffffff);
       --picker-row-press-bg: color-mix(in srgb, var(--picker-bg) 93%, #ffffff);
-      --picker-avatar-bg: color-mix(in srgb, var(--picker-bg) 92%, #ffffff);
-      --picker-avatar-selected-bg: color-mix(in srgb, var(--picker-bg) 84%, #ffffff);
-      --picker-rim-1: rgba(255, 255, 255, 0.215);
-      --picker-rim-2: rgba(255, 255, 255, 0.098);
-      --picker-rim-3: rgba(255, 255, 255, 0.042);
-      --picker-rim-4: rgba(255, 255, 255, 0.095);
-      --picker-rim-5: rgba(255, 255, 255, 0.195);
-      --picker-row-rim-1: rgba(236, 238, 250, 0.142);
-      --picker-row-rim-2: rgba(236, 238, 250, 0.068);
-      --picker-row-rim-3: rgba(236, 238, 250, 0.042);
-      --picker-row-rim-4: rgba(236, 238, 250, 0.115);
-      --picker-title: rgba(238, 240, 246, 0.92);
-      --picker-count: rgba(154, 158, 172, 0.66);
-      --picker-btn-fg: rgba(214, 218, 228, 0.86);
-      --picker-btn-active-fg: #ffffff;
-      --picker-avatar-fg: rgba(206, 210, 222, 0.82);
-      --picker-avatar-ring: rgba(255, 255, 255, 0.09);
-      --picker-avatar-selected-ring: rgba(255, 255, 255, 0.2);
-      --picker-row-title: rgba(224, 228, 238, 0.9);
-      --picker-row-title-sel: #ffffff;
-      --picker-row-sub: rgba(154, 158, 174, 0.8);
-      --picker-row-sub-sel: rgba(190, 194, 208, 0.88);
-      --picker-row-sub-more: rgba(176, 180, 196, 0.86);
-      --picker-link-fg: rgba(196, 200, 214, 0.86);
-      --picker-link-sel-fg: rgba(236, 239, 246, 0.94);
-      --picker-link-ring: rgba(255, 255, 255, 0.14);
-      --picker-link-sel-ring: rgba(255, 255, 255, 0.22);
-      --picker-link-active-ring: rgba(255, 255, 255, 0.34);
-      --picker-meta-fg: rgba(226, 230, 240, 0.88);
-      --picker-meta-sel-fg: #ffffff;
-      --picker-menu-fg: rgba(166, 170, 184, 0.66);
-      --picker-menu-sel-fg: rgba(214, 218, 228, 0.88);
-      --picker-menu-active-bg: rgba(255, 255, 255, 0.1);
-      --picker-empty-fg: rgba(156, 160, 174, 0.72);
+      --picker-avatar-bg: color-mix(in srgb, var(--picker-bg) 88%, #ffffff);
+      --picker-avatar-selected-bg: color-mix(in srgb, var(--picker-bg) 80%, #ffffff);
+      --picker-rim-tint: color-mix(in srgb, var(--picker-bg) 18%, #ffffff);
+      --picker-rim-1: color-mix(in srgb, var(--picker-rim-tint) 22%, transparent);
+      --picker-rim-2: color-mix(in srgb, var(--picker-rim-tint) 10%, transparent);
+      --picker-rim-3: color-mix(in srgb, var(--picker-rim-tint) 4%, transparent);
+      --picker-rim-4: color-mix(in srgb, var(--picker-rim-tint) 10%, transparent);
+      --picker-rim-5: color-mix(in srgb, var(--picker-rim-tint) 20%, transparent);
+      --picker-row-rim-1: color-mix(in srgb, var(--picker-rim-tint) 15%, transparent);
+      --picker-row-rim-2: color-mix(in srgb, var(--picker-rim-tint) 7%, transparent);
+      --picker-row-rim-3: color-mix(in srgb, var(--picker-rim-tint) 4%, transparent);
+      --picker-row-rim-4: color-mix(in srgb, var(--picker-rim-tint) 12%, transparent);
+      --picker-title: color-mix(in srgb, var(--picker-bg) 12%, #ffffff);
+      --picker-count: color-mix(in srgb, var(--picker-bg) 48%, #ffffff);
+      --picker-btn-fg: color-mix(in srgb, var(--picker-bg) 20%, #ffffff);
+      --picker-btn-active-fg: color-mix(in srgb, var(--picker-bg) 4%, #ffffff);
+      --picker-avatar-fg: color-mix(in srgb, var(--picker-bg) 22%, #ffffff);
+      --picker-avatar-ring: color-mix(in srgb, var(--picker-rim-tint) 11%, transparent);
+      --picker-avatar-selected-ring: color-mix(in srgb, var(--picker-rim-tint) 22%, transparent);
+      --picker-row-title: color-mix(in srgb, var(--picker-bg) 16%, #ffffff);
+      --picker-row-title-sel: color-mix(in srgb, var(--picker-bg) 4%, #ffffff);
+      --picker-row-sub: color-mix(in srgb, var(--picker-bg) 44%, #ffffff);
+      --picker-row-sub-sel: color-mix(in srgb, var(--picker-bg) 32%, #ffffff);
+      --picker-row-sub-more: color-mix(in srgb, var(--picker-bg) 36%, #ffffff);
+      --picker-link-fg: color-mix(in srgb, var(--picker-bg) 24%, #ffffff);
+      --picker-link-sel-fg: color-mix(in srgb, var(--picker-bg) 10%, #ffffff);
+      --picker-link-ring: color-mix(in srgb, var(--picker-rim-tint) 16%, transparent);
+      --picker-link-sel-ring: color-mix(in srgb, var(--picker-rim-tint) 24%, transparent);
+      --picker-link-active-ring: color-mix(in srgb, var(--picker-rim-tint) 36%, transparent);
+      --picker-meta-fg: color-mix(in srgb, var(--picker-bg) 16%, #ffffff);
+      --picker-meta-sel-fg: color-mix(in srgb, var(--picker-bg) 4%, #ffffff);
+      --picker-menu-fg: color-mix(in srgb, var(--picker-bg) 42%, #ffffff);
+      --picker-menu-sel-fg: color-mix(in srgb, var(--picker-bg) 20%, #ffffff);
+      --picker-menu-active-bg: color-mix(in srgb, var(--picker-bg) 84%, #ffffff);
+      --picker-empty-fg: color-mix(in srgb, var(--picker-bg) 46%, #ffffff);
+      --picker-master-bg: color-mix(in srgb, var(--picker-bg) 82%, #ffffff);
+      --picker-master-sel-bg: color-mix(in srgb, var(--picker-bg) 74%, #ffffff);
+      --picker-master-fg: color-mix(in srgb, var(--picker-bg) 18%, #ffffff);
+      --picker-master-sel-fg: color-mix(in srgb, var(--picker-bg) 6%, #ffffff);
       position: absolute;
       left: 14px;
       right: 14px;
@@ -479,6 +484,23 @@
       color: var(--picker-row-sub-sel);
     }
 
+    .os-row-sub-part {
+      display: inline-flex;
+      align-items: center;
+      gap: 3.5px;
+      min-width: 0;
+      flex: 0 1 auto;
+    }
+
+    .os-row-sub-part.is-model {
+      flex: 0 10 auto;
+    }
+
+    .os-row-sub-sep {
+      flex: 0 0 auto;
+      opacity: 0.58;
+    }
+
     .os-row-sub-ico {
       width: 12.5px;
       height: 12.5px;
@@ -486,13 +508,18 @@
       align-items: center;
       justify-content: center;
       flex-shrink: 0;
-      opacity: 0.86;
+      opacity: 0.88;
     }
 
     .os-row-sub-ico svg {
       width: 12.5px;
       height: 12.5px;
       display: block;
+      fill: none;
+      stroke: currentColor;
+      stroke-width: 1.9;
+      stroke-linecap: round;
+      stroke-linejoin: round;
     }
 
     .os-row-sub-text {
@@ -678,12 +705,38 @@
       color: var(--picker-menu-sel-fg);
     }
 
+    .os-master-badge {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      padding: 2.5px 6.5px;
+      border-radius: 6px;
+      background-color: var(--picker-master-bg);
+      color: var(--picker-master-fg);
+      font-family: var(--font-sans);
+      font-size: 9.5px;
+      font-weight: 600;
+      line-height: 1.2;
+      letter-spacing: 0.04em;
+      text-transform: uppercase;
+      white-space: nowrap;
+      pointer-events: none;
+      flex-shrink: 0;
+    }
+
+    .os-row.is-selected .os-master-badge {
+      background-color: var(--picker-master-sel-bg);
+      color: var(--picker-master-sel-fg);
+    }
+
     .os-row-menu-btn svg {
       width: 18px;
       height: 18px;
       display: block;
-      fill: currentColor;
-      stroke: none;
+      fill: none;
+      stroke: currentColor;
+      stroke-width: 1.9;
+      stroke-linecap: round;
       pointer-events: none;
     }
 
@@ -712,12 +765,13 @@
 
     .os-tooltip-card {
       --picker-bg: var(--panel-popover-bg);
-      --picker-tip-head: rgba(162, 166, 182, 0.84);
-      --picker-tip-item: rgba(242, 244, 250, 0.96);
-      --picker-tip-rim-1: rgba(255, 255, 255, 0.195);
-      --picker-tip-rim-2: rgba(255, 255, 255, 0.088);
-      --picker-tip-rim-3: rgba(255, 255, 255, 0.048);
-      --picker-tip-rim-4: rgba(255, 255, 255, 0.15);
+      --picker-tip-rim-tint: color-mix(in srgb, var(--picker-bg) 18%, #ffffff);
+      --picker-tip-head: color-mix(in srgb, var(--picker-bg) 40%, #ffffff);
+      --picker-tip-item: color-mix(in srgb, var(--picker-bg) 10%, #ffffff);
+      --picker-tip-rim-1: color-mix(in srgb, var(--picker-tip-rim-tint) 20%, transparent);
+      --picker-tip-rim-2: color-mix(in srgb, var(--picker-tip-rim-tint) 9%, transparent);
+      --picker-tip-rim-3: color-mix(in srgb, var(--picker-tip-rim-tint) 5%, transparent);
+      --picker-tip-rim-4: color-mix(in srgb, var(--picker-tip-rim-tint) 15%, transparent);
       position: absolute;
       z-index: 56;
       min-width: 148px;
@@ -728,8 +782,7 @@
       background-image: none;
       box-shadow:
         0 16px 40px rgba(0, 0, 0, 0.92),
-        0 4px 14px rgba(0, 0, 0, 0.65),
-        inset 0 0.5px 0 rgba(255, 255, 255, 0.06);
+        0 4px 14px rgba(0, 0, 0, 0.65);
       isolation: isolate;
       opacity: 0;
       visibility: hidden;
@@ -935,45 +988,50 @@
     html.cs-persona-picker-light .oled-spinner-panel[data-picker-id="persona"],
     html.cs-voice-picker-light .oled-spinner-panel[data-picker-id="voice"] {
       --picker-divider: color-mix(in srgb, var(--picker-bg) 82%, #000000);
-      --picker-chip-bg: color-mix(in srgb, var(--picker-bg) 90%, #000000);
-      --picker-chip-active-bg: color-mix(in srgb, var(--picker-bg) 82%, #000000);
+      --picker-chip-bg: color-mix(in srgb, var(--picker-bg) 89%, #000000);
+      --picker-chip-active-bg: color-mix(in srgb, var(--picker-bg) 80%, #000000);
       --picker-row-selected-bg: color-mix(in srgb, var(--picker-bg) 88%, #000000);
-      --picker-row-elevated-bg: color-mix(in srgb, var(--picker-bg) 84%, #000000);
+      --picker-row-elevated-bg: color-mix(in srgb, var(--picker-bg) 82%, #000000);
       --picker-row-press-bg: color-mix(in srgb, var(--picker-bg) 93%, #000000);
-      --picker-avatar-bg: color-mix(in srgb, var(--picker-bg) 88%, #000000);
-      --picker-avatar-selected-bg: color-mix(in srgb, var(--picker-bg) 80%, #000000);
-      --picker-rim-1: rgba(0, 0, 0, 0.18);
-      --picker-rim-2: rgba(0, 0, 0, 0.08);
-      --picker-rim-3: rgba(0, 0, 0, 0.04);
-      --picker-rim-4: rgba(0, 0, 0, 0.08);
-      --picker-rim-5: rgba(0, 0, 0, 0.16);
-      --picker-row-rim-1: rgba(0, 0, 0, 0.12);
-      --picker-row-rim-2: rgba(0, 0, 0, 0.06);
-      --picker-row-rim-3: rgba(0, 0, 0, 0.04);
-      --picker-row-rim-4: rgba(0, 0, 0, 0.10);
-      --picker-title: #14161a;
-      --picker-count: rgba(20, 22, 26, 0.56);
-      --picker-btn-fg: #1d2026;
-      --picker-btn-active-fg: #0a0b0e;
-      --picker-avatar-fg: #1d2026;
-      --picker-avatar-ring: rgba(0, 0, 0, 0.12);
-      --picker-avatar-selected-ring: rgba(0, 0, 0, 0.22);
-      --picker-row-title: #1a1c22;
-      --picker-row-title-sel: #0a0b0e;
-      --picker-row-sub: rgba(24, 26, 32, 0.64);
-      --picker-row-sub-sel: rgba(16, 18, 22, 0.8);
-      --picker-row-sub-more: rgba(24, 26, 32, 0.72);
-      --picker-link-fg: #242730;
-      --picker-link-sel-fg: #101216;
-      --picker-link-ring: rgba(0, 0, 0, 0.14);
-      --picker-link-sel-ring: rgba(0, 0, 0, 0.22);
-      --picker-link-active-ring: rgba(0, 0, 0, 0.34);
-      --picker-meta-fg: #1e2128;
-      --picker-meta-sel-fg: #0a0b0e;
-      --picker-menu-fg: rgba(24, 26, 32, 0.58);
-      --picker-menu-sel-fg: rgba(16, 18, 22, 0.84);
-      --picker-menu-active-bg: rgba(0, 0, 0, 0.09);
-      --picker-empty-fg: rgba(24, 26, 32, 0.62);
+      --picker-avatar-bg: color-mix(in srgb, var(--picker-bg) 86%, #000000);
+      --picker-avatar-selected-bg: color-mix(in srgb, var(--picker-bg) 78%, #000000);
+      --picker-rim-tint: color-mix(in srgb, var(--picker-bg) 18%, #000000);
+      --picker-rim-1: color-mix(in srgb, var(--picker-rim-tint) 18%, transparent);
+      --picker-rim-2: color-mix(in srgb, var(--picker-rim-tint) 8%, transparent);
+      --picker-rim-3: color-mix(in srgb, var(--picker-rim-tint) 4%, transparent);
+      --picker-rim-4: color-mix(in srgb, var(--picker-rim-tint) 8%, transparent);
+      --picker-rim-5: color-mix(in srgb, var(--picker-rim-tint) 16%, transparent);
+      --picker-row-rim-1: color-mix(in srgb, var(--picker-rim-tint) 13%, transparent);
+      --picker-row-rim-2: color-mix(in srgb, var(--picker-rim-tint) 6%, transparent);
+      --picker-row-rim-3: color-mix(in srgb, var(--picker-rim-tint) 4%, transparent);
+      --picker-row-rim-4: color-mix(in srgb, var(--picker-rim-tint) 10%, transparent);
+      --picker-title: color-mix(in srgb, var(--picker-bg) 12%, #000000);
+      --picker-count: color-mix(in srgb, var(--picker-bg) 46%, #000000);
+      --picker-btn-fg: color-mix(in srgb, var(--picker-bg) 16%, #000000);
+      --picker-btn-active-fg: color-mix(in srgb, var(--picker-bg) 4%, #000000);
+      --picker-avatar-fg: color-mix(in srgb, var(--picker-bg) 18%, #000000);
+      --picker-avatar-ring: color-mix(in srgb, var(--picker-rim-tint) 12%, transparent);
+      --picker-avatar-selected-ring: color-mix(in srgb, var(--picker-rim-tint) 22%, transparent);
+      --picker-row-title: color-mix(in srgb, var(--picker-bg) 14%, #000000);
+      --picker-row-title-sel: color-mix(in srgb, var(--picker-bg) 4%, #000000);
+      --picker-row-sub: color-mix(in srgb, var(--picker-bg) 42%, #000000);
+      --picker-row-sub-sel: color-mix(in srgb, var(--picker-bg) 28%, #000000);
+      --picker-row-sub-more: color-mix(in srgb, var(--picker-bg) 34%, #000000);
+      --picker-link-fg: color-mix(in srgb, var(--picker-bg) 20%, #000000);
+      --picker-link-sel-fg: color-mix(in srgb, var(--picker-bg) 8%, #000000);
+      --picker-link-ring: color-mix(in srgb, var(--picker-rim-tint) 14%, transparent);
+      --picker-link-sel-ring: color-mix(in srgb, var(--picker-rim-tint) 22%, transparent);
+      --picker-link-active-ring: color-mix(in srgb, var(--picker-rim-tint) 34%, transparent);
+      --picker-meta-fg: color-mix(in srgb, var(--picker-bg) 16%, #000000);
+      --picker-meta-sel-fg: color-mix(in srgb, var(--picker-bg) 4%, #000000);
+      --picker-menu-fg: color-mix(in srgb, var(--picker-bg) 40%, #000000);
+      --picker-menu-sel-fg: color-mix(in srgb, var(--picker-bg) 18%, #000000);
+      --picker-menu-active-bg: color-mix(in srgb, var(--picker-bg) 86%, #000000);
+      --picker-empty-fg: color-mix(in srgb, var(--picker-bg) 44%, #000000);
+      --picker-master-bg: color-mix(in srgb, var(--picker-bg) 84%, #000000);
+      --picker-master-sel-bg: color-mix(in srgb, var(--picker-bg) 76%, #000000);
+      --picker-master-fg: color-mix(in srgb, var(--picker-bg) 16%, #000000);
+      --picker-master-sel-fg: color-mix(in srgb, var(--picker-bg) 6%, #000000);
     }
 
     html.cs-persona-picker-light .oled-spinner-panel[data-picker-id="persona"] .os-row-meta .os-ico-vendor svg.pp-vendor-fish,
@@ -983,12 +1041,13 @@
 
     html.cs-persona-picker-light .os-tooltip-card[data-picker-id="persona"],
     html.cs-voice-picker-light .os-tooltip-card[data-picker-id="voice"] {
-      --picker-tip-head: rgba(24, 26, 32, 0.64);
-      --picker-tip-item: #14161a;
-      --picker-tip-rim-1: rgba(0, 0, 0, 0.16);
-      --picker-tip-rim-2: rgba(0, 0, 0, 0.08);
-      --picker-tip-rim-3: rgba(0, 0, 0, 0.04);
-      --picker-tip-rim-4: rgba(0, 0, 0, 0.14);
+      --picker-tip-rim-tint: color-mix(in srgb, var(--picker-bg) 18%, #000000);
+      --picker-tip-head: color-mix(in srgb, var(--picker-bg) 40%, #000000);
+      --picker-tip-item: color-mix(in srgb, var(--picker-bg) 10%, #000000);
+      --picker-tip-rim-1: color-mix(in srgb, var(--picker-tip-rim-tint) 16%, transparent);
+      --picker-tip-rim-2: color-mix(in srgb, var(--picker-tip-rim-tint) 8%, transparent);
+      --picker-tip-rim-3: color-mix(in srgb, var(--picker-tip-rim-tint) 4%, transparent);
+      --picker-tip-rim-4: color-mix(in srgb, var(--picker-tip-rim-tint) 14%, transparent);
     }
   `;
 

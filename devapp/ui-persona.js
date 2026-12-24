@@ -30,7 +30,6 @@
     generatePersonaId, normalizePersonaMode, normalizeTtsSpeechMode,
     normalizeUserProfile,
     getActivePersona, getPersonaAiHistoryAccess, getPersonaAiPersonaAccess, isPersonaNameTaken, makeUniquePersonaName,
-    getLlmVendorIcon, getTtsVendorIcon,
     findVoicePresetEntry, resolveVoicePresetKey,
     ensureVoicePresetsNormalized, computeVoiceSampleRefs, resolveImportedVoicePreset,
     showToast, escapeHtml, isEditableTarget, clearWindowSelection
@@ -46,36 +45,29 @@
     getDraftEndpointConfigForBlock, getLockReasoningLabel, getReasoningOptionsForLockedModel
   } = ui;
 
+  const PERSONA_SUB_CHAT_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"></path></svg>';
+  const PERSONA_SUB_SPEAKER_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M11.2 5.4L6.6 9.1H3.6a1.1 1.1 0 0 0-1.1 1.1v3.6a1.1 1.1 0 0 0 1.1 1.1h3l4.6 3.7V5.4z"></path><path d="M15.3 8.8a4.6 4.6 0 0 1 0 6.4"></path><path d="M18.4 5.7a8.9 8.9 0 0 1 0 12.6"></path></svg>';
+
   function buildPersonaPickerMetaHtml(p) {
-    const explicitModelId = getPersonaLockedModelId(p);
-    const linkedEntry = (p && typeof p.linkedVoice === 'string' && p.linkedVoice.trim())
-      ? findVoicePresetEntry(p.linkedVoice.trim())
-      : null;
-
-    let html = '';
-    if (explicitModelId) {
-      html += `<span class="os-ico os-ico-vendor" aria-hidden="true">${getLlmVendorIcon(explicitModelId)}</span>`;
-    }
-    if (linkedEntry && linkedEntry.preset) {
-      const vp = linkedEntry.preset;
-      const effectiveTtsId = inferPresetTtsId(vp, state.ttsId);
-      const ttsSvg = getTtsVendorIcon(effectiveTtsId);
-      if (ttsSvg) {
-        html += `<span class="os-ico os-ico-vendor" aria-hidden="true">${ttsSvg}</span>`;
-      }
-    }
-    return html;
+    if (!p || !p.masterMode) return '';
+    return '<span class="os-master-badge">Master</span>';
   }
-
 
   function buildPersonaPickerSubHtml(p) {
     if (!p || typeof p !== 'object') return '';
-    const parts = [];
+    const segments = [];
     const explicitModelId = getPersonaLockedModelId(p);
     if (explicitModelId) {
       const epCfg = getPersonaEndpointConfig(p);
       const modelLbl = getModelDisplayLabel(explicitModelId, epCfg);
-      if (modelLbl && modelLbl !== 'None') parts.push(modelLbl);
+      if (modelLbl && modelLbl !== 'None') {
+        segments.push(
+          '<span class="os-row-sub-part is-model">' +
+            `<span class="os-row-sub-ico" aria-hidden="true">${PERSONA_SUB_CHAT_SVG}</span>` +
+            `<span class="os-row-sub-text">${escapeHtml(modelLbl)}</span>` +
+          '</span>'
+        );
+      }
     }
     const linkedEntry = (typeof p.linkedVoice === 'string' && p.linkedVoice.trim())
       ? findVoicePresetEntry(p.linkedVoice.trim())
@@ -85,22 +77,27 @@
       const effectiveTtsId = inferPresetTtsId(vp, state.ttsId);
       const prof = getTtsProfile(effectiveTtsId);
       const engineName = getTtsEngineShortName(effectiveTtsId);
+      let voiceLabel = engineName;
       if (prof && prof.provider === 'fish') {
         const hasSamples = Array.isArray(vp.samples) && vp.samples.length > 0;
         const hasVoiceId = Boolean(typeof vp.voiceId === 'string' && vp.voiceId.trim());
         if (hasSamples) {
-          parts.push(`${engineName} · Sample`);
+          voiceLabel = `${engineName} · Sample`;
         } else if (hasVoiceId) {
-          parts.push(`${engineName} · ID`);
-        } else {
-          parts.push(engineName);
+          voiceLabel = `${engineName} · ID`;
         }
-      } else {
-        parts.push(engineName);
+      }
+      if (voiceLabel) {
+        segments.push(
+          '<span class="os-row-sub-part is-voice">' +
+            `<span class="os-row-sub-ico" aria-hidden="true">${PERSONA_SUB_SPEAKER_SVG}</span>` +
+            `<span class="os-row-sub-text">${escapeHtml(voiceLabel)}</span>` +
+          '</span>'
+        );
       }
     }
-    if (parts.length === 0) return '';
-    return `<span class="os-row-sub-text">${escapeHtml(parts.join(' · '))}</span>`;
+    if (segments.length === 0) return '';
+    return segments.join('<span class="os-row-sub-sep" aria-hidden="true">·</span>');
   }
 
   const PERSONA_CARD_IMPORT_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg>';

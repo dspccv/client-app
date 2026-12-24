@@ -2606,13 +2606,10 @@
       if (liveRow) liveRow.remove();
 
       const isMasterStream = Boolean(msg && msg.kind === 'master');
-      if (isMasterStream) {
-        block.classList.add('msg-row', 'is-master-msg');
-      }
       let aiCollapsible = block.querySelector('.ai-collapsible');
       if (!aiCollapsible) {
         aiCollapsible = document.createElement('div');
-        aiCollapsible.className = `msg-collapsible ai-collapsible${msg.collapsed ? ' is-collapsed' : ''}${isMasterStream ? ' ai-content-wrap' : ''}`;
+        aiCollapsible.className = `msg-collapsible ai-collapsible${msg.collapsed ? ' is-collapsed' : ''}`;
         if (isMasterStream) {
           const masterAiBadge = document.createElement('span');
           masterAiBadge.className = 'msg-master-badge';
@@ -3663,9 +3660,6 @@
 
       const isNote = isNoteMessage(msg);
       const isMasterMsg = Boolean(msg && msg.kind === 'master');
-      if (isMasterMsg) {
-        block.classList.add('msg-row', 'is-master-msg');
-      }
 
       if (msg.role === 'user') {
         const isEditingThis = state.editingMsgId === msg.id;
@@ -3677,13 +3671,6 @@
           if (!isNote) {
             card.style.width = '100%';
             card.style.maxWidth = '100%';
-            if (isMasterMsg) {
-              const masterLbl = document.createElement('span');
-              masterLbl.className = 'msg-master-badge';
-              masterLbl.setAttribute('aria-hidden', 'true');
-              masterLbl.textContent = 'Master';
-              card.appendChild(masterLbl);
-            }
           } else {
             const noteLbl = document.createElement('span');
             noteLbl.className = 'msg-note-label';
@@ -3830,12 +3817,6 @@
             noteLbl.setAttribute('aria-hidden', 'true');
             noteLbl.textContent = 'Note';
             card.appendChild(noteLbl);
-          } else if (isMasterMsg) {
-            const masterLbl = document.createElement('span');
-            masterLbl.className = 'msg-master-badge';
-            masterLbl.setAttribute('aria-hidden', 'true');
-            masterLbl.textContent = 'Master';
-            card.appendChild(masterLbl);
           }
 
           const hasAtts = Array.isArray(msg.attachments) && msg.attachments.length > 0;
@@ -3949,7 +3930,7 @@
           block.appendChild(liveRow);
         } else {
           const aiCollapsible = document.createElement('div');
-          aiCollapsible.className = `msg-collapsible ai-collapsible${msg.collapsed ? ' is-collapsed' : ''}${isMasterMsg ? ' ai-content-wrap' : ''}`;
+          aiCollapsible.className = `msg-collapsible ai-collapsible${msg.collapsed ? ' is-collapsed' : ''}`;
           if (isMasterMsg) {
             const masterAiBadge = document.createElement('span');
             masterAiBadge.className = 'msg-master-badge';
@@ -5247,9 +5228,6 @@
 
       const isNote = isNoteMessage(msg);
       const isMasterMsg = Boolean(msg && msg.kind === 'master');
-      if (isMasterMsg) {
-        block.classList.add('msg-row', 'is-master-msg');
-      }
       const isEditingPreviewNote = Boolean(isNote && previewEditingMsgId && previewEditingMsgId === msg.id);
 
       if (msg.role === 'user') {
@@ -5363,12 +5341,6 @@
             noteLbl.setAttribute('aria-hidden', 'true');
             noteLbl.textContent = 'Note';
             card.appendChild(noteLbl);
-          } else if (isMasterMsg && (hasAtts || hasText)) {
-            const masterLbl = document.createElement('span');
-            masterLbl.className = 'msg-master-badge';
-            masterLbl.setAttribute('aria-hidden', 'true');
-            masterLbl.textContent = 'Master';
-            card.appendChild(masterLbl);
           }
 
           if (hasAtts) {
@@ -5481,7 +5453,7 @@
           block.appendChild(liveRow);
         } else {
           const aiCollapsible = document.createElement('div');
-          aiCollapsible.className = `msg-collapsible ai-collapsible${msg.collapsed ? ' is-collapsed' : ''}${isMasterMsg ? ' ai-content-wrap' : ''}`;
+          aiCollapsible.className = `msg-collapsible ai-collapsible${msg.collapsed ? ' is-collapsed' : ''}`;
           if (isMasterMsg) {
             const masterAiBadge = document.createElement('span');
             masterAiBadge.className = 'msg-master-badge';
