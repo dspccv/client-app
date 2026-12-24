@@ -6411,10 +6411,190 @@
     return parts.length > 0 ? parts.join(' / ') : 'Root';
   }
 
+  const HISTORY_COLOR_PRESETS = Object.freeze({
+    yellow: '#E8BA4C',
+    orange: '#EC8B57',
+    pink: '#E580A4',
+    green: '#3EA054',
+    blue: '#318EDC',
+    light_green: '#75CA8E',
+    purple: '#9D70D0',
+    dark_purple: '#542F7A',
+    red: '#810E28'
+  });
+
+  const HISTORY_COLOR_HEX_TO_PRESET = Object.freeze(
+    Object.keys(HISTORY_COLOR_PRESETS).reduce((acc, key) => {
+      acc[HISTORY_COLOR_PRESETS[key].toUpperCase()] = key;
+      return acc;
+    }, Object.create(null))
+  );
+
+  function resolveHistoryColor(raw) {
+    if (raw === undefined) {
+      return { provided: false, valid: true, value: null, kind: 'omitted', preset: null };
+    }
+    if (raw === null) {
+      return { provided: true, valid: true, value: null, kind: 'default', preset: null };
+    }
+    if (typeof raw !== 'string') {
+      return { provided: true, valid: false, value: null, kind: 'invalid', preset: null };
+    }
+    const trimmed = raw.trim();
+    if (!trimmed) {
+      return { provided: true, valid: true, value: null, kind: 'default', preset: null };
+    }
+    const normKey = trimmed.toLowerCase().replace(/[\s-]+/g, '_');
+    if (normKey === 'default' || normKey === 'none' || normKey === 'reset' || normKey === 'clear') {
+      return { provided: true, valid: true, value: null, kind: 'default', preset: null };
+    }
+    if (Object.prototype.hasOwnProperty.call(HISTORY_COLOR_PRESETS, normKey)) {
+      return {
+        provided: true,
+        valid: true,
+        value: HISTORY_COLOR_PRESETS[normKey],
+        kind: 'preset',
+        preset: normKey
+      };
+    }
+    const hex = normalizeHexColor(trimmed);
+    if (hex) {
+      const matchedPreset = HISTORY_COLOR_HEX_TO_PRESET[hex] || null;
+      return {
+        provided: true,
+        valid: true,
+        value: hex,
+        kind: matchedPreset ? 'preset' : 'hex',
+        preset: matchedPreset
+      };
+    }
+    return { provided: true, valid: false, value: null, kind: 'invalid', preset: null };
+  }
+
+  function formatHistoryColorForCatalog(rawColor) {
+    if (typeof rawColor !== 'string') return '';
+    const trimmed = rawColor.trim();
+    if (!trimmed) return '';
+    const hex = normalizeHexColor(trimmed);
+    if (!hex) return trimmed;
+    return HISTORY_COLOR_HEX_TO_PRESET[hex] || hex;
+  }
+
+  function ensureHistoryFolderPath(rawPath, opts = null) {
+    const o = opts && typeof opts === 'object' ? opts : {};
+    const colorRes = resolveHistoryColor(o.color);
+    if (!colorRes.valid) {
+      return {
+        ok: false,
+        error: `Invalid folder color "${String(o.color)}". Use one of (${Object.keys(HISTORY_COLOR_PRESETS).join(', ')}), a #RRGGBB hex code, or "default".`
+      };
+    }
+    const hasPinned = typeof o.pinned === 'boolean';
+    const applyStyleToExisting = o.applyStyleToExisting !== false;
+
+    let parts = String(rawPath || '')
+      .split(/[\/\\]+/)
+      .map((s) => sanitizeCatalogLabel(s, ''))
+      .filter(Boolean);
+
+    if (parts.length > 1 && parts[0].toLowerCase() === 'root') {
+      parts = parts.slice(1);
+    }
+    if (parts.length === 0 || (parts.length === 1 && parts[0].toLowerCase() === 'root')) {
+      return {
+        ok: true,
+        isRoot: true,
+        folder: null,
+        id: null,
+        handle: 'root',
+        path: 'Root',
+        createdCount: 0,
+        createdHandles: [],
+        changed: false
+      };
+    }
+
+    if (!Array.isArray(state.folders)) state.folders = [];
+    let curParentId = typeof o.parentId === 'string' && o.parentId.trim() ? o.parentId.trim() : null;
+    if (curParentId && !state.folders.some((f) => f && f.id === curParentId)) {
+      curParentId = null;
+    }
+
+    const createdFolders = [];
+    let curFolder = null;
+    let changed = false;
+
+    for (let i = 0; i < parts.length; i++) {
+      const seg = parts[i].slice(0, 64);
+      const segLower = seg.toLowerCase();
+      const isLast = i === parts.length - 1;
+
+      let existing = null;
+      for (let j = 0; j < state.folders.length; j++) {
+        const f = state.folders[j];
+        if (!f || !f.id) continue;
+        if ((f.parentId || null) !== curParentId) continue;
+        if (sanitizeCatalogLabel(f.name, '').toLowerCase() === segLower) {
+          existing = f;
+          break;
+        }
+      }
+
+      if (existing) {
+        curFolder = existing;
+        if (isLast && applyStyleToExisting) {
+          if (colorRes.provided && (curFolder.color || null) !== colorRes.value) {
+            curFolder.color = colorRes.value;
+            curFolder.updatedAt = Date.now();
+            changed = true;
+          }
+          if (hasPinned && Boolean(curFolder.pinned) !== o.pinned) {
+            curFolder.pinned = o.pinned;
+            curFolder.updatedAt = Date.now();
+            changed = true;
+          }
+        }
+      } else {
+        curFolder = createNewFolderObject({
+          name: seg,
+          parentId: curParentId,
+          color: isLast && colorRes.provided ? colorRes.value : null,
+          pinned: isLast && hasPinned ? o.pinned : false
+        });
+        state.folders.push(curFolder);
+        createdFolders.push(curFolder);
+        changed = true;
+      }
+      curParentId = curFolder.id;
+    }
+
+    if (changed) {
+      sortFoldersPinnedFirst();
+      persistFolders();
+      persistSettings();
+      ensureHistoryCatalogIndex(true);
+    } else {
+      ensureHistoryCatalogIndex(false);
+    }
+
+    return {
+      ok: true,
+      isRoot: false,
+      folder: curFolder,
+      id: curFolder.id,
+      handle: getHistoryHandleById(curFolder.id, 'folder'),
+      path: getFolderPathLabels(curFolder.id),
+      createdCount: createdFolders.length,
+      createdHandles: createdFolders.map((f) => getHistoryHandleById(f.id, 'folder')).filter(Boolean),
+      changed
+    };
+  }
+
   function formatCatalogFolderFlags(folder, extraCountText) {
     const flags = [];
     if (folder.pinned) flags.push('pin');
-    if (folder.color) flags.push(`color:${folder.color}`);
+    const colorLabel = formatHistoryColorForCatalog(folder.color);
+    if (colorLabel) flags.push(`color:${colorLabel}`);
     if (extraCountText) flags.push(extraCountText);
     return flags.length > 0 ? ` (${flags.join(', ')})` : '';
   }
@@ -6423,7 +6603,8 @@
     const flags = [];
     if (isActive) flags.push('ACTIVE');
     if (chat.pinned) flags.push('pin');
-    if (chat.color) flags.push(`color:${chat.color}`);
+    const colorLabel = formatHistoryColorForCatalog(chat.color);
+    if (colorLabel) flags.push(`color:${colorLabel}`);
     if (typeof chat.anchor === 'string' && chat.anchor.trim()) flags.push('anchor');
     if (chat.reference && ((typeof chat.reference.text === 'string' && chat.reference.text.trim()) || (Array.isArray(chat.reference.images) && chat.reference.images.length > 0))) flags.push('ref');
     if (chat.workingDoc && typeof chat.workingDoc.text === 'string' && chat.workingDoc.text.trim()) flags.push('doc');
@@ -6816,7 +6997,7 @@
       `[${handle}] ${title}`,
       `folder: ${folderHandle && folderHandle !== 'root' ? `[${folderHandle}/] ` : ''}${pathStr}`,
       `pin: ${chat.pinned ? 'yes' : 'no'}`,
-      `color: ${chat.color || 'none'}`,
+      `color: ${formatHistoryColorForCatalog(chat.color) || 'default'}`,
       chat.id === state.activeChatId ? 'ACTIVE' : null,
       `messages: ${total}`
     ].filter(Boolean);
@@ -6844,9 +7025,14 @@
       if (o.excludeMaster && m.kind === 'master') continue;
       const isNote = m.kind === 'note';
       const roleTag = isNote ? 'NOTE' : (m.kind === 'master' ? (m.role === 'assistant' ? 'MASTER' : 'MASTER_USER') : (m.role === 'assistant' ? 'ASSISTANT' : 'USER'));
-      let body = typeof m.text === 'string' ? m.text : '';
+      let body = (m.role === 'assistant' && !isNote)
+        ? (typeof m.plainText === 'string' ? m.plainText : (typeof m.text === 'string' ? m.text : ''))
+        : (typeof m.text === 'string' ? m.text : (typeof m.plainText === 'string' ? m.plainText : ''));
       if (m.role === 'assistant' && !isNote) {
         body = sanitizeTextForLlmHistory(body);
+        if (!o.keepRawTags) {
+          body = stripTtsTagsOutsideCode(body, false);
+        }
       }
       body = body.trim();
 
@@ -6920,8 +7106,12 @@
       if (!matched && includeMessages && Array.isArray(c.messages)) {
         for (let i = c.messages.length - 1; i >= 0; i--) {
           const m = c.messages[i];
-          if (!m || typeof m.text !== 'string') continue;
-          const clean = (m.role === 'assistant' && m.kind !== 'note') ? sanitizeTextForLlmHistory(m.text) : m.text;
+          if (!m) continue;
+          const rawMsgText = (m.role === 'assistant' && m.kind !== 'note')
+            ? (typeof m.plainText === 'string' ? m.plainText : (typeof m.text === 'string' ? m.text : ''))
+            : (typeof m.text === 'string' ? m.text : (typeof m.plainText === 'string' ? m.plainText : ''));
+          if (!rawMsgText) continue;
+          const clean = (m.role === 'assistant' && m.kind !== 'note') ? sanitizeTextForLlmHistory(rawMsgText) : rawMsgText;
           const idx = clean.toLowerCase().indexOf(q);
           if (idx !== -1) {
             matched = true;
@@ -8412,7 +8602,7 @@
     BACKUP_MIN_MAX_FILES, BACKUP_MAX_MAX_FILES, BACKUP_DEFAULT_MAX_FILES,
     PIN_LOCK_STORAGE_KEY, PIN_LOCK_MODES, COLOR_SCHEME_STORAGE_KEY, COLOR_SCHEME_PRESET_TYPE, COLOR_SCHEME_DEFAULTS, WEB_SEARCH_DEFAULTS,
     HANDS_FREE_PAUSE_MIN_SEC, HANDS_FREE_PAUSE_MAX_SEC, HANDS_FREE_PAUSE_DEFAULT_SEC, HANDS_FREE_DEFAULT_RING_COLOR, HANDS_FREE_BUTTON_OPTIONS,
-    PERSONA_MODES, TTS_SPEECH_MODES, LORE_DEFAULTS, LORE_KV_PREFIX, CHAT_MEMORY_LIMITS,
+    PERSONA_MODES, TTS_SPEECH_MODES, LORE_DEFAULTS, LORE_KV_PREFIX, CHAT_MEMORY_LIMITS, HISTORY_COLOR_PRESETS,
     ALL_THINKING_LEVELS, CUSTOM_API_PROVIDERS, CUSTOM_API_PROVIDER_META, PROVIDER_URL_PRESETS, FALLBACK_GEMINI_MODELS, AI_HISTORY_ACCESS_OPTIONS, AI_PERSONA_ACCESS_OPTIONS,
     TTS_MODELS, TTS_PROFILES, ELEVEN_BYOK_MODEL_ID, TTS_SAMPLING_DEFAULTS, DSP_PRESETS,
     STT_MODELS, MORPH_MODES,
@@ -8454,7 +8644,7 @@
     clearWindowSelection, isEditableTarget,
     showToast, formatCompactTimestamp, formatAbsoluteChatDate, parseCompactTimestampMs, parseEntityIdTimestampMs, getMessageTimestampMs, getChatLastPostMs, formatTimestampLabel, formatChatDateLabel, formatMMSS, getActiveChat, createNewChatObject, createNewFolderObject,
     isDescendantFolder, getFolderDescendantIds, getFolderSubtreeStats, normalizeFoldersTree,
-    invalidateHistoryCatalog, rebuildHistoryCatalog, getHistoryCatalog, resolveHistoryHandle, getHistoryHandleById, getFolderPathLabels, formatChatForLlmRead, searchHistoryCatalog,
+    resolveHistoryColor, formatHistoryColorForCatalog, ensureHistoryFolderPath, invalidateHistoryCatalog, rebuildHistoryCatalog, getHistoryCatalog, resolveHistoryHandle, getHistoryHandleById, getFolderPathLabels, formatChatForLlmRead, searchHistoryCatalog,
     copyToClipboard, escapeHtml, pluralChats, pluralFolders, sortChatsPinnedFirst, sortFoldersPinnedFirst,
     setAudioSessionType, setPreservesPitch, getDecodeAudioContext, closeDecodeAudioContext,
     getSharedDecodeAudioCtx: () => sharedDecodeAudioCtx,

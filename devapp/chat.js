@@ -5,10 +5,10 @@
   const { chatFeed, chatInput, sendBtn } = dom;
   const {
     OPENROUTER_API_BASE, ALL_THINKING_LEVELS, CUSTOM_API_PROVIDER_META, FALLBACK_GEMINI_MODELS,
-    TTS_MODELS, DSP_PRESETS, CHAT_MEMORY_LIMITS
+    TTS_MODELS, DSP_PRESETS, CHAT_MEMORY_LIMITS, HISTORY_COLOR_PRESETS
   } = cfg;
   const {
-    idbPut, persistSettings, saveNavState, persistChat, normalizeAiHistoryAccess, normalizeAiPersonaAccess,
+    idbPut, idbDeleteMany, persistSettings, saveNavState, persistChat, persistFolders, normalizeAiHistoryAccess, normalizeAiPersonaAccess,
     normalizeChatReference, normalizeChatAnchor, normalizeChatWorkingDoc, normalizeChatDirectives,
     getChatDirectivesCharCount, normalizeChatSummary, getChatSummaryPlainText, normalizeChatMemoryFields,
     formatChatAnchorForRead,
@@ -26,7 +26,9 @@
     clampDspMacroPercent, matchDspPresetId, generateVoiceId, normalizeVoicePreset, findVoicePresetEntry, resolveVoicePresetKey, ensureVoicePresetsNormalized,
     buildVoiceSnapshot,
     formatUsd3, showToast, formatCompactTimestamp, formatAbsoluteChatDate, getActiveChat,
-    createNewChatObject, sortChatsPinnedFirst,
+    createNewChatObject, createNewFolderObject, sortChatsPinnedFirst, sortFoldersPinnedFirst,
+    isDescendantFolder, getFolderDescendantIds,
+    resolveHistoryColor, formatHistoryColorForCatalog, ensureHistoryFolderPath,
     rebuildHistoryCatalog, getHistoryCatalog, resolveHistoryHandle, getHistoryHandleById, getFolderPathLabels, formatChatForLlmRead, searchHistoryCatalog,
     stripControlDirectives, extractDialogueOnlySpeech, stripTtsTagsOutsideCode, sanitizeTextForLlmHistory, parseResponseErrorText,
     escapeHtml
@@ -2361,12 +2363,15 @@
     }
   }
 
+  const HISTORY_COLOR_PARAM_DESC =
+    'Color value: pass a basic picker name (yellow, orange, pink, green, blue, light_green, purple, dark_purple, red) so the app applies the exact picker swatch; pass a custom #RRGGBB hex code for any unlisted or modified shade (e.g. black, white, bright red, dark yellow); or pass "default" for no color. To match another chat or folder ("same color as X"), check get_history_catalog and pass that item\'s color (omitted = "default").';
+
   const AI_HISTORY_READ_TOOLS = [
     {
       type: 'function',
       function: {
         name: 'get_history_catalog',
-        description: 'Return chat & folder tree with ephemeral handles (F#/C#), ACTIVE/pin/color/anchor/ref/doc flags, and msg counts.',
+        description: 'Return chat & folder tree with ephemeral handles (F#/C#), ACTIVE/pin/color/anchor/ref/doc flags, and msg counts. Colors appear as picker names or #RRGGBB (omitted = default). Call before creating, editing, or deleting items to reuse folders, inspect pin states, or copy an existing item\'s color.',
         parameters: {
           type: 'object',
           properties: {
@@ -2432,16 +2437,22 @@
       type: 'function',
       function: {
         name: 'create_chat',
-        description: 'Create a new chat (from content, messages, copy_current_chat, or a clean fork_from handle/anchor).',
+        description: 'Create a new chat (empty, or from content, messages, copy_current_chat, or fork_from). Check get_history_catalog first to reuse an existing folder handle; pass folder_path to auto-create missing folders.',
         parameters: {
           type: 'object',
           properties: {
             title: { type: 'string', description: 'Short chat title.' },
-            folder: { type: 'string', description: 'Optional target folder handle (e.g. "F2" or "root").' },
-            content: { type: 'string', description: 'Single post/note/summary text.' },
-            as_note: { type: 'boolean', description: 'Save content as Note Mode card.' },
+            folder: { type: 'string', description: 'Existing folder handle from get_history_catalog (e.g. "F2" or "root"). Check the catalog first so you reuse existing folders instead of duplicating them.' },
+            folder_path: { type: 'string', description: 'New or nested folder path (e.g. "Work" or "Work/Trading") when the folder does not exist yet; missing folders are created automatically (case-insensitive match reuses existing segments).' },
+            folder_color: { type: 'string', description: 'Optional color for the created or target folder. ' + HISTORY_COLOR_PARAM_DESC },
+            folder_pinned: { type: 'boolean', description: 'Optional pin state (true to pin, false to unpin) for the created or target folder.' },
+            color: { type: 'string', description: 'Optional color for the new chat. ' + HISTORY_COLOR_PARAM_DESC },
+            pinned: { type: 'boolean', description: 'Pin the new chat to the top (true) or leave unpinned (false).' },
+            content: { type: 'string', description: 'Body text to save into the new chat. Set as_note=true to save it as a Note Mode card; with as_note=false (default) it saves as a regular assistant post.' },
+            as_note: { type: 'boolean', description: 'If true, save content as a Note Mode card; if false (default), save content as a regular assistant post.' },
             messages: {
               type: 'array',
+              description: 'Optional array of {role, content} messages instead of single content.',
               items: {
                 type: 'object',
                 properties: {
@@ -2454,12 +2465,61 @@
             copy_current_chat: { type: 'boolean', description: 'Copy entire current chat verbatim.' },
             anchor: { type: 'string', description: 'Optional initial Anchor text for the new chat.' },
             fork_from: { type: 'string', description: 'Optional chat handle (e.g. "C3") to fork its Anchor cleanly (0 msgs).' },
-            pinned: { type: 'boolean' },
-            color: { type: 'string' },
-            folder_path: { type: 'string' },
-            reply: { type: 'string' }
+            reply: { type: 'string', description: 'Optional short confirmation fallback text if no separate assistant reply is written.' }
           },
           required: ['title']
+        }
+      }
+    },
+    {
+      type: 'function',
+      function: {
+        name: 'create_folder',
+        description: 'Create a new standalone folder (or nested folder path) without creating a chat. Check get_history_catalog first to avoid duplicates.',
+        parameters: {
+          type: 'object',
+          properties: {
+            name: { type: 'string', description: 'Folder name or nested path (e.g. "Work" or "Work/Trading").' },
+            parent_folder: { type: 'string', description: 'Optional parent folder handle from get_history_catalog (e.g. "F2" or "root"). Default "root".' },
+            color: { type: 'string', description: 'Optional folder color. ' + HISTORY_COLOR_PARAM_DESC },
+            pinned: { type: 'boolean', description: 'Pin the folder to the top (true) or leave unpinned (false).' }
+          },
+          required: ['name']
+        }
+      }
+    },
+    {
+      type: 'function',
+      function: {
+        name: 'update_history_item',
+        description: 'Edit an existing chat (C#) or folder (F#): rename, recolor, pin/unpin, or move to another folder or "root". Check get_history_catalog first for exact handles, colors, and pin states.',
+        parameters: {
+          type: 'object',
+          properties: {
+            target: { type: 'string', description: 'Chat handle (e.g. "C5"), folder handle (e.g. "F2"), or "current" for the active chat.' },
+            title: { type: 'string', description: 'Optional new title for the chat or new name for the folder.' },
+            color: { type: 'string', description: 'Optional new color. ' + HISTORY_COLOR_PARAM_DESC },
+            pinned: { type: 'boolean', description: 'Optional pin state: true to pin, false to unpin.' },
+            parent_folder: { type: 'string', description: 'Optional destination folder handle (e.g. "F2") or "root" to move target.' },
+            parent_folder_path: { type: 'string', description: 'Optional new or nested destination folder path (auto-created if missing) when moving target.' }
+          },
+          required: ['target']
+        }
+      }
+    },
+    {
+      type: 'function',
+      function: {
+        name: 'delete_history_item',
+        description: 'Delete an existing chat (C#) or folder (F#, including nested subfolders and chats). Pass user_requested_name verbatim as spoken/typed by the user. If it matches the existing item name 100%, deletes immediately; if any character or meaning differs, refuses deletion and returns the exact existing name so you can naturally confirm with the user before calling again with confirmed=true.',
+        parameters: {
+          type: 'object',
+          properties: {
+            target: { type: 'string', description: 'Chat handle (e.g. "C5"), folder handle (e.g. "F2"), or "current" for the active chat.' },
+            user_requested_name: { type: 'string', description: 'The exact chat title or folder name as the user wrote or spoke it (verbatim, without fixing typos or symbols).' },
+            confirmed: { type: 'boolean', description: 'Set true ONLY after the user explicitly confirmed deletion of the exact existing item name in a follow-up message.' }
+          },
+          required: ['target', 'user_requested_name']
         }
       }
     },
@@ -2604,7 +2664,7 @@
           voice_preset: { type: 'string', description: 'Voice preset name or "current".' },
           persona: { type: 'string', description: 'Optional persona name to target its linked voice.' },
           section: { type: 'string', enum: ['base', 'sampling', 'tagging', 'preamp'], description: 'Accordion section to read or edit.' },
-          patch_json: { type: 'string', description: 'JSON object with fields for the section (e.g. {"temperature":0.8} or {"speed":1.15,"voice":"Puck"}).' }
+          patch_json: { type: 'string', description: 'JSON object with fields to set. Keys by section — base: new_name, tts_id, voice, voice_id, speed (0.70-1.60), pitch (0.75-1.25); sampling: temperature, top_p, top_k, seed (int or null); tagging: dynamic_tts_enabled, auto_tagging, tagging_instructions, voice_direction, tts_system_prompt; preamp: studio_preamp_enabled, studio_preamp_preset (studio|asmr|room|comms), dsp_weight (0-100), dsp_presence (0-100), dsp_space (0-100), dsp_comms; create also accepts name, copy_from, activate.' }
         },
         required: ['action']
       }
@@ -2626,7 +2686,14 @@
   }
 
   function isHistoryWriteToolName(name) {
-    return name === 'create_chat' || name === 'append_chat_note' || name === 'update_chat_anchor';
+    return (
+      name === 'create_chat' ||
+      name === 'create_folder' ||
+      name === 'update_history_item' ||
+      name === 'delete_history_item' ||
+      name === 'append_chat_note' ||
+      name === 'update_chat_anchor'
+    );
   }
 
   function isSwitchLlmToolName(name) {
@@ -2704,6 +2771,9 @@
     if (names.includes('read_chat')) return 'Reading chat…';
     if (names.includes('update_chat_anchor')) return 'Updating anchor…';
     if (names.includes('append_chat_note')) return 'Saving note…';
+    if (names.includes('delete_history_item')) return 'Deleting item…';
+    if (names.includes('update_history_item')) return 'Updating history…';
+    if (names.includes('create_folder')) return 'Creating folder…';
     if (names.includes('create_chat')) return 'Creating chat…';
     return 'Working…';
   }
@@ -3354,7 +3424,7 @@
     );
 
     if (historyAccess === 'read_write') {
-      lines.push('- History: READ_WRITE (catalog handles F#/C#, read_chat w/ anchor_only, search_history, append_chat_note, create_chat w/ fork_from, update_chat_anchor). Fuzzy-match names naturally.');
+      lines.push('- History: READ_WRITE (get_history_catalog w/ F#/C# handles + pin/color, read_chat w/ anchor_only, search_history, append_chat_note, create_chat w/ folder_path/folder_color/folder_pinned/fork_from, create_folder, update_history_item [rename/recolor/pin/move], delete_history_item, update_chat_anchor). Check get_history_catalog before creating/editing/deleting to reuse folders, inspect pin states, or copy an item\'s color. For delete_history_item pass user_requested_name verbatim; if it does not match 100%, naturally ask the user to confirm deletion using the exact existing name before deleting.');
     } else if (historyAccess === 'read') {
       lines.push('- History: READ_ONLY (get_history_catalog, read_chat, search_history). Refuse writes and mention Persona Settings.');
     } else if (state.globalHistoryAccess === false) {
@@ -3569,11 +3639,25 @@
     }
     const chatRef = extractJsonStrField('chat');
     const folderRef = extractJsonStrField('folder');
+    const folderPathStr = extractJsonStrField('folder_path');
+    const targetRef = extractJsonStrField('target');
+    const parentFolderRef = extractJsonStrField('parent_folder');
+    const nameStr = extractJsonStrField('name');
+    const colorStr = extractJsonStrField('color');
+    const folderColorStr = extractJsonStrField('folder_color');
+    const userReqNameStr = extractJsonStrField('user_requested_name');
     const queryStr = extractJsonStrField('query');
-    if (title || content || copyCurrentChat || messages.length > 0 || chatRef || folderRef || queryStr) {
+    if (title || content || copyCurrentChat || messages.length > 0 || chatRef || folderRef || folderPathStr || targetRef || nameStr || queryStr) {
       const out = { title, content, reply };
       if (chatRef) out.chat = chatRef;
       if (folderRef) out.folder = folderRef;
+      if (folderPathStr) out.folder_path = folderPathStr;
+      if (targetRef) out.target = targetRef;
+      if (parentFolderRef) out.parent_folder = parentFolderRef;
+      if (nameStr) out.name = nameStr;
+      if (colorStr) out.color = colorStr;
+      if (folderColorStr) out.folder_color = folderColorStr;
+      if (userReqNameStr) out.user_requested_name = userReqNameStr;
       if (queryStr) out.query = queryStr;
       if (copyCurrentChat) out.copy_current_chat = true;
       if (messages.length > 0) out.messages = messages;
@@ -3675,17 +3759,6 @@
     return cloned;
   }
 
-  function resolveFolderByFallbackPath(rawPath) {
-    const clean = String(rawPath || '').trim().toLowerCase();
-    if (!clean || clean === 'root' || clean === '/') return null;
-    const folders = Array.isArray(state.folders) ? state.folders : [];
-    const exactPath = folders.find((f) => f && f.id && getFolderPathLabels(f.id).toLowerCase() === clean);
-    if (exactPath) return exactPath.id;
-    const exactName = folders.find((f) => f && f.id && String(f.name || '').trim().toLowerCase() === clean);
-    if (exactName) return exactName.id;
-    return null;
-  }
-
   function preResolveBatchHandles(callsList) {
     const resolvedByIdx = new Map();
     if (!Array.isArray(callsList) || callsList.length === 0) return resolvedByIdx;
@@ -3703,6 +3776,26 @@
       if (typeof args.folder === 'string' && args.folder.trim()) {
         const resFolder = resolveHistoryHandle(args.folder, 'folder');
         entry.folderResolved = resFolder || null;
+      }
+      if (typeof args.target === 'string' && args.target.trim()) {
+        const tLow = args.target.trim().toLowerCase();
+        if (tLow !== 'current' && tLow !== 'active' && tLow !== 'root') {
+          const resTarget = resolveHistoryHandle(args.target);
+          if (resTarget && (resTarget.kind === 'chat' || resTarget.kind === 'folder')) {
+            entry.targetResolved = resTarget;
+          }
+        }
+      }
+      if (typeof args.parent_folder === 'string' && args.parent_folder.trim()) {
+        const resParent = resolveHistoryHandle(args.parent_folder, 'folder');
+        entry.parentFolderResolved = resParent || null;
+      }
+      if (typeof args.fork_from === 'string' && args.fork_from.trim()) {
+        const fLow = args.fork_from.trim().toLowerCase();
+        if (fLow !== 'current' && fLow !== 'active') {
+          const resFork = resolveHistoryHandle(args.fork_from, 'chat');
+          entry.forkFromResolved = resFork || null;
+        }
       }
       resolvedByIdx.set(i, entry);
     }
@@ -3768,7 +3861,8 @@
         limit: args.limit,
         offset: args.offset,
         fromEnd: args.from_end !== false,
-        excludeMaster: Boolean(o && o.excludeMaster)
+        excludeMaster: Boolean(o && o.excludeMaster),
+        keepRawTags: Boolean(o && o.keepRawTags)
       };
       if (typeof loadChatMessagesSlice === 'function' && typeof getChatUnloadedCount === 'function' && getChatUnloadedCount(resolved.item) > 0) {
         const slice = await loadChatMessagesSlice(resolved.item, readOpts);
@@ -3963,12 +4057,354 @@
       };
     }
 
+    const resolveTargetHistoryItem = (rawTarget) => {
+      const ref = typeof rawTarget === 'string' ? rawTarget.trim() : '';
+      if (!ref) return null;
+      const lower = ref.toLowerCase();
+      if (lower === 'current' || lower === 'active') {
+        const cur = sourceChat || getActiveChat();
+        if (!cur) return null;
+        return {
+          kind: 'chat',
+          id: cur.id,
+          handle: getHistoryHandleById(cur.id, 'chat') || 'current',
+          item: cur
+        };
+      }
+      if (preResolved && preResolved.targetResolved && preResolved.targetResolved.item) {
+        const pr = preResolved.targetResolved;
+        const liveItem = pr.kind === 'folder'
+          ? (state.folders || []).find((f) => f && f.id === pr.id)
+          : (state.chats || []).find((c) => c && c.id === pr.id);
+        if (liveItem) {
+          return { kind: pr.kind, id: pr.id, handle: pr.handle, item: liveItem };
+        }
+      }
+      const res = resolveHistoryHandle(ref);
+      if (!res || (res.kind !== 'chat' && res.kind !== 'folder') || !res.item) return null;
+      const liveItem = res.kind === 'folder'
+        ? (state.folders || []).find((f) => f && f.id === res.id)
+        : (state.chats || []).find((c) => c && c.id === res.id);
+      if (!liveItem) return null;
+      return { kind: res.kind, id: res.id, handle: res.handle, item: liveItem };
+    };
+
+    const ensureActiveChatAfterDeletion = (deletedChatIdSet) => {
+      if (!deletedChatIdSet || !deletedChatIdSet.has(state.activeChatId)) return false;
+      let nextActive = (state.chats || []).find((c) => c && c.id && !deletedChatIdSet.has(c.id)) || null;
+      if (!nextActive) {
+        nextActive = createNewChatObject();
+        state.chats.unshift(nextActive);
+        persistChat(nextActive);
+      }
+      state.activeChatId = nextActive.id;
+      saveNavState();
+      persistSettings(true);
+      if (APP.feed && typeof APP.feed.render === 'function') {
+        APP.feed.render(true);
+      }
+      return true;
+    };
+
+    if (fnName === 'create_folder') {
+      const rawName = String(args.name || args.title || args.folder_path || '').trim();
+      if (!rawName) {
+        return { ok: false, message: 'Folder name is required.' };
+      }
+
+      let parentId = null;
+      if (preResolved && preResolved.parentFolderResolved) {
+        parentId = preResolved.parentFolderResolved.kind === 'folder' ? preResolved.parentFolderResolved.id : null;
+      } else if (typeof args.parent_folder === 'string' && args.parent_folder.trim()) {
+        const resParent = resolveHistoryHandle(args.parent_folder, 'folder');
+        if (!resParent) {
+          return { ok: false, message: `Parent folder not found: ${args.parent_folder.trim()}. Call get_history_catalog to get valid folder handles.` };
+        }
+        parentId = resParent.kind === 'folder' ? resParent.id : null;
+      }
+
+      const ensured = ensureHistoryFolderPath(rawName, {
+        parentId,
+        color: args.color,
+        pinned: typeof args.pinned === 'boolean' ? args.pinned : undefined,
+        applyStyleToExisting: true
+      });
+      if (!ensured || !ensured.ok) {
+        return { ok: false, message: (ensured && ensured.error) || 'Failed to create folder.' };
+      }
+      if (ensured.isRoot || !ensured.folder) {
+        return { ok: false, message: 'Folder name cannot be empty or "root".' };
+      }
+
+      const catInfo = rebuildHistoryCatalog();
+      const finalHandle = getHistoryHandleById(ensured.id, 'folder') || ensured.handle;
+      if (APP.history && typeof APP.history.renderChatList === 'function') {
+        APP.history.renderChatList();
+      }
+      showToast(ensured.createdCount > 0 ? `Folder created: ${ensured.folder.name}` : `Folder updated: ${ensured.folder.name}`);
+
+      return {
+        ok: true,
+        mutated: Boolean(ensured.changed),
+        folderId: ensured.id,
+        handle: finalHandle,
+        name: ensured.folder.name,
+        path: ensured.path,
+        color: formatHistoryColorForCatalog(ensured.folder.color) || 'default',
+        pinned: Boolean(ensured.folder.pinned),
+        createdCount: ensured.createdCount,
+        catalogVersion: catInfo.version,
+        reindexed: Boolean(ensured.changed),
+        reply: ensured.createdCount > 0
+          ? `Created folder "${ensured.path}".`
+          : `Updated existing folder "${ensured.path}".`
+      };
+    }
+
+    if (fnName === 'update_history_item') {
+      const target = resolveTargetHistoryItem(args.target);
+      if (!target) {
+        return {
+          ok: false,
+          message: `Item not found: ${String(args.target || '(empty)')}. Call get_history_catalog to get current F#/C# handles.`
+        };
+      }
+
+      const colorRes = resolveHistoryColor(args.color);
+      if (!colorRes.valid) {
+        const presetNames = HISTORY_COLOR_PRESETS ? Object.keys(HISTORY_COLOR_PRESETS).join(', ') : 'yellow, orange, pink, green, blue, light_green, purple, dark_purple, red';
+        return {
+          ok: false,
+          message: `Invalid color "${String(args.color)}". Use one of (${presetNames}), a #RRGGBB hex code, or "default".`
+        };
+      }
+
+      const hasParentMove =
+        (typeof args.parent_folder === 'string' && args.parent_folder.trim() !== '') ||
+        (typeof args.parent_folder_path === 'string' && args.parent_folder_path.trim() !== '');
+      let destFolderId = null;
+
+      if (hasParentMove) {
+        if (typeof args.parent_folder === 'string' && args.parent_folder.trim() !== '') {
+          const resParent = (preResolved && preResolved.parentFolderResolved)
+            ? preResolved.parentFolderResolved
+            : resolveHistoryHandle(args.parent_folder, 'folder');
+          if (!resParent) {
+            return { ok: false, message: `Destination folder not found: ${args.parent_folder.trim()}. Call get_history_catalog to get valid folder handles.` };
+          }
+          destFolderId = resParent.kind === 'folder' ? resParent.id : null;
+        }
+        if (typeof args.parent_folder_path === 'string' && args.parent_folder_path.trim() !== '') {
+          const ensuredDest = ensureHistoryFolderPath(args.parent_folder_path, {
+            parentId: destFolderId,
+            applyStyleToExisting: false
+          });
+          if (!ensuredDest || !ensuredDest.ok) {
+            return { ok: false, message: (ensuredDest && ensuredDest.error) || 'Failed to resolve destination folder path.' };
+          }
+          destFolderId = ensuredDest.isRoot ? null : ensuredDest.id;
+        }
+        if (target.kind === 'folder' && destFolderId && isDescendantFolder(destFolderId, target.id)) {
+          return { ok: false, message: 'Cannot move a folder into itself or one of its subfolders.' };
+        }
+      }
+
+      const changed = [];
+      const item = target.item;
+      const nowMs = Date.now();
+
+      if (typeof args.title === 'string' && args.title.trim()) {
+        const cleanName = args.title.replace(/[\r\n]+/g, ' ').replace(/\s+/g, ' ').trim().replace(/^["«“']+|["»”']+$/g, '').trim();
+        if (cleanName) {
+          if (target.kind === 'folder') {
+            item.name = cleanName.slice(0, 64);
+          } else {
+            item.title = cleanName.slice(0, 80);
+          }
+          changed.push('title');
+        }
+      }
+
+      if (colorRes.provided) {
+        item.color = colorRes.value;
+        changed.push(`color=${formatHistoryColorForCatalog(colorRes.value) || 'default'}`);
+      }
+
+      if (typeof args.pinned === 'boolean') {
+        item.pinned = args.pinned;
+        changed.push(args.pinned ? 'pinned=true' : 'pinned=false');
+      }
+
+      if (hasParentMove) {
+        if (target.kind === 'folder') {
+          item.parentId = destFolderId;
+        } else {
+          item.folderId = destFolderId;
+        }
+        changed.push(`folder=${getFolderPathLabels(destFolderId)}`);
+      }
+
+      if (changed.length === 0) {
+        return { ok: false, message: 'No valid update fields provided (specify title, color, pinned, or parent_folder).' };
+      }
+
+      item.updatedAt = nowMs;
+      if (target.kind === 'folder') {
+        sortFoldersPinnedFirst();
+        persistFolders();
+      } else {
+        sortChatsPinnedFirst();
+        persistChat(item);
+        bus.emit('chat:props-changed', { chatId: item.id });
+      }
+      persistSettings(true);
+
+      const catInfo = rebuildHistoryCatalog();
+      const newHandle = getHistoryHandleById(item.id, target.kind) || target.handle;
+      const displayTitle = target.kind === 'folder' ? (item.name || 'Folder') : (item.title || 'New Chat');
+      const locationStr = target.kind === 'folder'
+        ? getFolderPathLabels(item.id)
+        : getFolderPathLabels(item.folderId);
+
+      if (APP.history && typeof APP.history.renderChatList === 'function') {
+        APP.history.renderChatList();
+      }
+      showToast(`Updated ${target.kind}: ${displayTitle}`);
+
+      return {
+        ok: true,
+        mutated: true,
+        kind: target.kind,
+        handle: newHandle,
+        title: displayTitle,
+        color: formatHistoryColorForCatalog(item.color) || 'default',
+        pinned: Boolean(item.pinned),
+        folder: locationStr,
+        changed,
+        catalogVersion: catInfo.version,
+        reindexed: true,
+        reply: `Updated ${target.kind} "${displayTitle}".`
+      };
+    }
+
+    if (fnName === 'delete_history_item') {
+      const target = resolveTargetHistoryItem(args.target);
+      if (!target) {
+        return {
+          ok: false,
+          message: `Item not found: ${String(args.target || '(empty)')}. Call get_history_catalog to get current F#/C# handles.`
+        };
+      }
+
+      const item = target.item;
+      const actualName = target.kind === 'folder'
+        ? String(item.name || 'New Folder').trim()
+        : String(item.title || 'New Chat').trim();
+      const reqName = String(args.user_requested_name || '').trim();
+      const exactMatch = Boolean(reqName && actualName && reqName.toLowerCase() === actualName.toLowerCase());
+
+      if (!exactMatch && args.confirmed !== true) {
+        const pathInfo = target.kind === 'folder'
+          ? getFolderPathLabels(item.id)
+          : getFolderPathLabels(item.folderId);
+        return {
+          ok: false,
+          needs_confirmation: true,
+          kind: target.kind,
+          handle: target.handle,
+          actual_name: actualName,
+          user_requested_name: reqName,
+          path: pathInfo,
+          instruction: `The requested name "${reqName}" does not 100% match the existing ${target.kind} "${actualName}". Do NOT delete yet. Naturally confirm deletion with the user while stating the exact existing ${target.kind} name (e.g. "Delete ${target.kind} \"${actualName}\", right?"), and call delete_history_item again with confirmed=true only after the user confirms.`
+        };
+      }
+
+      let deletedChatsCount = 0;
+      let deletedFoldersCount = 0;
+
+      if (target.kind === 'folder') {
+        const descIds = getFolderDescendantIds(item.id);
+        const chatsToDelete = (state.chats || []).filter((c) => c && c.folderId && descIds.has(c.folderId));
+        const deletedChatIds = chatsToDelete.map((c) => c.id);
+        const deletedChatIdSet = new Set(deletedChatIds);
+
+        chatsToDelete.forEach((c) => {
+          c._deleted = true;
+          if (state.selectedChatIds) state.selectedChatIds.delete(c.id);
+        });
+        if (deletedChatIds.length > 0) {
+          state.chats = (state.chats || []).filter((c) => !c || !deletedChatIdSet.has(c.id));
+          await idbDeleteMany('chats', deletedChatIds);
+          deletedChatsCount = deletedChatIds.length;
+        }
+
+        state.folders = (state.folders || []).filter((f) => !f || !descIds.has(f.id));
+        descIds.forEach((fid) => {
+          if (state.selectedFolderIds) state.selectedFolderIds.delete(fid);
+          if (state.expandedFolderIds) state.expandedFolderIds.delete(fid);
+        });
+        deletedFoldersCount = descIds.size;
+        persistFolders();
+        ensureActiveChatAfterDeletion(deletedChatIdSet);
+      } else {
+        item._deleted = true;
+        const deletedChatIdSet = new Set([item.id]);
+        if (state.selectedChatIds) state.selectedChatIds.delete(item.id);
+        state.chats = (state.chats || []).filter((c) => !c || c.id !== item.id);
+        await idbDeleteMany('chats', [item.id]);
+        deletedChatsCount = 1;
+        ensureActiveChatAfterDeletion(deletedChatIdSet);
+      }
+
+      if (deletedChatsCount > 0 && APP.media && typeof APP.media.gcUnused === 'function') {
+        APP.media.gcUnused().catch(() => {});
+      }
+
+      persistSettings(true);
+      const catInfo = rebuildHistoryCatalog();
+      if (APP.history && typeof APP.history.renderChatList === 'function') {
+        APP.history.renderChatList();
+      }
+      showToast(`Deleted ${target.kind}: ${actualName}`);
+
+      return {
+        ok: true,
+        mutated: true,
+        deleted: true,
+        kind: target.kind,
+        handle: target.handle,
+        title: actualName,
+        deletedChatsCount,
+        deletedFoldersCount,
+        catalogVersion: catInfo.version,
+        reindexed: true,
+        reply: `Deleted ${target.kind} "${actualName}".`
+      };
+    }
+
     if (fnName !== 'create_chat') {
       return { ok: false, message: `Unknown command: ${fnName || 'tool'}` };
     }
 
     const rawTitle = String(args.title || '').replace(/[\r\n]+/g, ' ').replace(/\s+/g, ' ').trim();
     const cleanTitle = rawTitle.replace(/^["«“']+|["»”']+$/g, '').trim().slice(0, 80) || 'New Chat';
+
+    const chatColorRes = resolveHistoryColor(args.color);
+    if (!chatColorRes.valid) {
+      const presetNames = HISTORY_COLOR_PRESETS ? Object.keys(HISTORY_COLOR_PRESETS).join(', ') : 'yellow, orange, pink, green, blue, light_green, purple, dark_purple, red';
+      return {
+        ok: false,
+        message: `Invalid chat color "${String(args.color)}". Use one of (${presetNames}), a #RRGGBB hex code, or "default".`
+      };
+    }
+    const folderColorRes = resolveHistoryColor(args.folder_color);
+    if (!folderColorRes.valid) {
+      const presetNames = HISTORY_COLOR_PRESETS ? Object.keys(HISTORY_COLOR_PRESETS).join(', ') : 'yellow, orange, pink, green, blue, light_green, purple, dark_purple, red';
+      return {
+        ok: false,
+        message: `Invalid folder_color "${String(args.folder_color)}". Use one of (${presetNames}), a #RRGGBB hex code, or "default".`
+      };
+    }
 
     const now = new Date();
     const baseTs = now.getTime();
@@ -4017,7 +4453,7 @@
       const fRef = args.fork_from.trim();
       const fChat = (fRef.toLowerCase() === 'current' || fRef.toLowerCase() === 'active')
         ? (sourceChat || getActiveChat())
-        : ((resolveHistoryHandle(fRef, 'chat') || {}).item || null);
+        : ((preResolved && preResolved.forkFromResolved && preResolved.forkFromResolved.item) || (resolveHistoryHandle(fRef, 'chat') || {}).item || null);
       if (fChat) {
         forkedFromId = fChat.id;
         if (!initialAnchor && typeof fChat.anchor === 'string') {
@@ -4026,36 +4462,63 @@
       }
     }
 
-    if (builtMessages.length === 0 && !initialAnchor && !forkedFromId) {
-      return { ok: false, message: 'Empty content — chat was not created.' };
-    }
-
     let targetFolderId = null;
+    let folderCreatedCount = 0;
+    let existingFolderObj = null;
+
     if (preResolved && preResolved.folderResolved) {
       targetFolderId = preResolved.folderResolved.kind === 'folder' ? preResolved.folderResolved.id : null;
+      existingFolderObj = preResolved.folderResolved.kind === 'folder' ? preResolved.folderResolved.item : null;
     } else if (typeof args.folder === 'string' && args.folder.trim()) {
       const resFolder = resolveHistoryHandle(args.folder, 'folder');
       if (!resFolder) {
-        return { ok: false, message: `Folder not found: ${args.folder.trim()}. Call get_history_catalog to get valid folder handles.` };
+        return { ok: false, message: `Folder not found: ${args.folder.trim()}. Call get_history_catalog to get valid folder handles, or pass folder_path to create a new folder.` };
       }
       targetFolderId = resFolder.kind === 'folder' ? resFolder.id : null;
-    } else if (typeof args.folder_path === 'string' && args.folder_path.trim()) {
-      targetFolderId = resolveFolderByFallbackPath(args.folder_path);
+      existingFolderObj = resFolder.kind === 'folder' ? resFolder.item : null;
+    }
+
+    const folderPath = typeof args.folder_path === 'string' && args.folder_path.trim() ? args.folder_path.trim().slice(0, 120) : '';
+    if (folderPath) {
+      const ensured = ensureHistoryFolderPath(folderPath, {
+        parentId: targetFolderId,
+        color: args.folder_color,
+        pinned: typeof args.folder_pinned === 'boolean' ? args.folder_pinned : undefined,
+        applyStyleToExisting: true
+      });
+      if (!ensured || !ensured.ok) {
+        return { ok: false, message: (ensured && ensured.error) || 'Failed to create folder path.' };
+      }
+      targetFolderId = ensured.isRoot ? null : ensured.id;
+      folderCreatedCount = ensured.createdCount || 0;
+    } else if (existingFolderObj && (folderColorRes.provided || typeof args.folder_pinned === 'boolean')) {
+      const liveFolder = (state.folders || []).find((f) => f && f.id === existingFolderObj.id) || existingFolderObj;
+      let folderDirty = false;
+      if (folderColorRes.provided && (liveFolder.color || null) !== folderColorRes.value) {
+        liveFolder.color = folderColorRes.value;
+        folderDirty = true;
+      }
+      if (typeof args.folder_pinned === 'boolean' && Boolean(liveFolder.pinned) !== args.folder_pinned) {
+        liveFolder.pinned = args.folder_pinned;
+        folderDirty = true;
+      }
+      if (folderDirty) {
+        liveFolder.updatedAt = Date.now();
+        sortFoldersPinnedFirst();
+        persistFolders();
+      }
     }
 
     const dateLabel = formatAbsoluteChatDate(now);
-    const cleanColor = typeof args.color === 'string' && args.color.trim() ? args.color.trim().slice(0, 32) : null;
-    const folderPath = typeof args.folder_path === 'string' && args.folder_path.trim() ? args.folder_path.trim().slice(0, 120) : '';
 
     const newChat = createNewChatObject({
       title: cleanTitle,
       date: dateLabel,
       pinned: Boolean(args.pinned),
-      color: cleanColor,
+      color: chatColorRes.provided ? chatColorRes.value : null,
       folderId: targetFolderId,
       anchor: initialAnchor || undefined,
       forkedFrom: forkedFromId || undefined,
-      meta: (!targetFolderId && folderPath) ? { requestedFolderPath: folderPath } : undefined,
       messages: builtMessages
     });
 
@@ -4066,6 +4529,7 @@
 
     const catInfo = rebuildHistoryCatalog();
     const newHandle = getHistoryHandleById(newChat.id, 'chat') || newChat.id;
+    const folderHandle = targetFolderId ? (getHistoryHandleById(targetFolderId, 'folder') || null) : 'root';
     const folderLabel = getFolderPathLabels(targetFolderId);
 
     if (APP.history && typeof APP.history.renderChatList === 'function') {
@@ -4080,6 +4544,10 @@
       chatId: newChat.id,
       handle: newHandle,
       folder: folderLabel,
+      folderHandle,
+      folderCreatedCount,
+      color: formatHistoryColorForCatalog(newChat.color) || 'default',
+      pinned: Boolean(newChat.pinned),
       catalogVersion: catInfo.version,
       reindexed: true,
       title: cleanTitle,
@@ -8165,10 +8633,13 @@
         if (!tc || typeof tc !== 'object') return;
         const idx = typeof tc.index === 'number' ? tc.index : fallbackIdx;
         if (!toolCallsByIdx[idx]) {
-          toolCallsByIdx[idx] = { id: '', name: '', arguments: '' };
+          toolCallsByIdx[idx] = { id: '', name: '', arguments: '', extra_content: null };
         }
         const slot = toolCallsByIdx[idx];
         if (typeof tc.id === 'string' && tc.id) slot.id = tc.id;
+        if (tc.extra_content && typeof tc.extra_content === 'object') {
+          slot.extra_content = Object.assign({}, slot.extra_content || {}, tc.extra_content);
+        }
         if (tc.function && typeof tc.function === 'object') {
           if (typeof tc.function.name === 'string' && tc.function.name) {
             slot.name += tc.function.name;
@@ -8248,9 +8719,10 @@
       }
     };
 
-    const MAX_TOOL_ROUNDS = 5;
+    const MAX_TOOL_ROUNDS = 8;
     const executedReadToolSigs = new Set();
     let sseBudgetRetries = 0;
+    let emptyAfterToolRetries = 0;
 
     try {
       for (let toolRound = 0; toolRound <= MAX_TOOL_ROUNDS; toolRound++) {
@@ -8258,6 +8730,7 @@
         reasoningBuffer = '';
         let roundUsage = null;
         let roundAssistantText = '';
+        let roundReasoningDetails = [];
         currentRoundRawText = '';
         currentRoundPushedTts = false;
 
@@ -8445,6 +8918,9 @@
             const msgObj = choice && choice.message;
             const extracted = collectMultimodalFromObj(msgObj);
             roundAssistantText = extracted.textOut || '';
+            if (msgObj && Array.isArray(msgObj.reasoning_details) && msgObj.reasoning_details.length > 0) {
+              roundReasoningDetails.push(...msgObj.reasoning_details);
+            }
             if (msgObj && Array.isArray(msgObj.tool_calls)) {
               mergeIncomingToolCalls(msgObj.tool_calls);
             }
@@ -8549,6 +9025,12 @@
             if (!choice) return;
             const delta = choice.delta || choice.message || {};
 
+            if (Array.isArray(delta.reasoning_details) && delta.reasoning_details.length > 0) {
+              for (let ri = 0; ri < delta.reasoning_details.length; ri++) {
+                const rd = delta.reasoning_details[ri];
+                if (rd && typeof rd === 'object') roundReasoningDetails.push(rd);
+              }
+            }
             if (Array.isArray(delta.tool_calls) && delta.tool_calls.length > 0) {
               mergeIncomingToolCalls(delta.tool_calls);
               const callsSoFar = collectSortedToolCalls();
@@ -8651,20 +9133,30 @@
           }
 
           const batchResolved = preResolveBatchHandles(allRoundCalls);
-          const assistantToolCallsPayload = allRoundCalls.map((tc, idx) => ({
-            id: tc.id || `call_tool_${toolRound}_${idx}`,
-            type: 'function',
-            function: {
-              name: tc.name,
-              arguments: tc.arguments || '{}'
+          const assistantToolCallsPayload = allRoundCalls.map((tc, idx) => {
+            const payload = {
+              id: tc.id || `call_tool_${toolRound}_${idx}`,
+              type: 'function',
+              function: {
+                name: tc.name,
+                arguments: tc.arguments || '{}'
+              }
+            };
+            if (tc.extra_content && typeof tc.extra_content === 'object') {
+              payload.extra_content = tc.extra_content;
             }
-          }));
+            return payload;
+          });
 
-          requestBody.messages.push({
+          const assistantTurnMsg = {
             role: 'assistant',
             content: roundAssistantText || null,
             tool_calls: assistantToolCallsPayload
-          });
+          };
+          if (roundReasoningDetails.length > 0 && endpoint.protocol !== 'anthropic') {
+            assistantTurnMsg.reasoning_details = roundReasoningDetails;
+          }
+          requestBody.messages.push(assistantTurnMsg);
 
           for (let ci = 0; ci < allRoundCalls.length; ci++) {
             const tc = allRoundCalls[ci];
@@ -8753,7 +9245,7 @@
                 });
               } else {
                 executedReadToolSigs.add(sig);
-                const readRes = await executeHistoryReadToolCall(tc, batchResolved.get(ci) || null, effHistoryAccessForTurn, { excludeMaster: !isMasterTurn });
+                const readRes = await executeHistoryReadToolCall(tc, batchResolved.get(ci) || null, effHistoryAccessForTurn, { excludeMaster: !isMasterTurn, keepRawTags: isMasterTurn });
                 resultStr = JSON.stringify(readRes || { ok: false, error: 'Read failed' });
               }
             } else if (isHistoryWriteToolName(callName)) {
@@ -8839,6 +9331,30 @@
           }
         }
 
+        // If the model returned empty text right after tool execution, retry once without tools to force a text reply
+        if (
+          !streamError &&
+          !roundAssistantText.trim() &&
+          aiMsg.images.length === 0 &&
+          allRoundCalls.length === 0 &&
+          toolRound > 0 &&
+          emptyAfterToolRetries < 1
+        ) {
+          emptyAfterToolRetries += 1;
+          delete requestBody.tools;
+          delete requestBody.tool_choice;
+          if (endpoint.protocol !== 'anthropic') {
+            requestBody.messages.push({
+              role: 'user',
+              content: '[client_note: tool_results_ready] Now answer the user directly based on the tool results above.'
+            });
+          }
+          aiMsg.liveThinking = 'Finalizing response…';
+          APP.feed.scheduleStreamUpdate(aiMsg);
+          toolRound -= 1;
+          continue;
+        }
+
         // Terminal round: finalize response
         rawAssistantText = roundAssistantText;
         clearResolvedAttachments(resolvedAttMap, requestBody);
@@ -8863,7 +9379,7 @@
             aiMsg.streaming = false;
             aiMsg.html = APP.feed.renderMarkdown(aiMsg.plainText, false);
             await persistInlineAiImagesToMedia(aiMsg);
-            persistChat(chat);
+            if (!chat._deleted) persistChat(chat);
           } else {
             failCompletion(formatApiErrorForChat(streamError.code, streamError.message, usingFlex, capturedModelLabel));
           }
@@ -8876,7 +9392,7 @@
             if (handoffInfo) {
               const emptyIdx = chat.messages.findIndex((m) => m && m.id === aiId);
               if (emptyIdx !== -1) chat.messages.splice(emptyIdx, 1);
-              persistChat(chat);
+              if (!chat._deleted) persistChat(chat);
               finalizeTtsStreamAbort('handoff_empty');
               pendingNextHandoff = Object.assign({ prevMsgId: null }, handoffInfo);
             } else {
@@ -8890,8 +9406,10 @@
             aiMsg.html = APP.feed.renderMarkdown(finalText, false);
             chat.lastApiAt = Date.now();
             await persistInlineAiImagesToMedia(aiMsg);
-            persistChat(chat);
-            commitAttachmentsAfterTurn(chat, turnPlan, rawAssistantText, usedToolCalls);
+            if (!chat._deleted) {
+              persistChat(chat);
+              commitAttachmentsAfterTurn(chat, turnPlan, rawAssistantText, usedToolCalls);
+            }
             finalizeTtsStreamEnd(rawTextForTts);
             triggerShadowPrefetch();
             if (handoffInfo) {
@@ -8952,7 +9470,7 @@
             isOpenRouter: Boolean(endpoint.isOpenRouter),
             cost: endpoint.isOpenRouter ? costUsd : 0
           };
-          persistChat(chat);
+          if (!chat._deleted) persistChat(chat);
         }
 
         recordUsageEntry({
@@ -8987,7 +9505,7 @@
         aiMsg.streaming = false;
         aiMsg.plainText += `\n\n[Connection interrupted: ${errMsg}]`;
         aiMsg.html = APP.feed.renderMarkdown(aiMsg.plainText, false);
-        persistChat(chat);
+        if (!chat._deleted) persistChat(chat);
       } else {
         failCompletion(`Connection error: ${errMsg}`);
       }
