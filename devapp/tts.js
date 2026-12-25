@@ -1466,7 +1466,7 @@
   }
 
   // Pre-compressor dynamic split-band De-Esser (ratio-triggered unity-peak BPF subtraction)
-  // + adaptive Breath Downward Expander (soft voiced-body detector) to tame sibilants & inhales before compression/room
+  // + offline two-pass lookahead pitch-periodicity Breath Suppressor (chunk-boundary & whisper safe)
   function applyPreCompVoiceClean(monoSamples, sampleRate, safePitch, deEssAmt, breathAmt) {
     if (!monoSamples || monoSamples.length < 64) return monoSamples;
     const deOn = deEssAmt > 0.005;
@@ -1477,142 +1477,433 @@
     const fs = Math.max(8000, Number(sampleRate) || NATIVE_MP3_DECODE_RATE);
     const pitch = Math.max(0.75, Math.min(1.25, Number(safePitch) || 1.0));
 
-    // Estimate active speech RMS (72nd percentile of 20 ms frames above -50 dBFS) for provider-independent thresholds
-    const hop = Math.max(128, Math.round(fs * 0.02));
-    const frameRms = [];
-    for (let i = 0; i < n; i += hop) {
-      const end = Math.min(n, i + hop);
-      let sumSq = 0;
-      for (let j = i; j < end; j++) {
-        const s = monoSamples[j];
-        sumSq += s * s;
+    // PASS 1: Ratio-triggered split-band De-Esser
+    if (deOn) {
+      const hop20 = Math.max(128, Math.round(fs * 0.02));
+      const frm = [];
+      for (let i = 0; i < n; i += hop20) {
+        const end = Math.min(n, i + hop20);
+        let sumSq = 0;
+        for (let j = i; j < end; j++) {
+          const s = monoSamples[j];
+          sumSq += s * s;
+        }
+        const r = Math.sqrt(sumSq / (end - i));
+        if (r > 0.00316) frm.push(r);
       }
-      const r = Math.sqrt(sumSq / (end - i));
-      if (r > 0.00316) frameRms.push(r);
+      if (frm.length > 0) {
+        frm.sort((a, b) => a - b);
+        const spRmsDe = frm[Math.min(frm.length - 1, Math.floor(frm.length * 0.72))];
+        if (Number.isFinite(spRmsDe) && spRmsDe >= 1e-4) {
+          const nyqLim = fs * 0.42;
+          const fc = Math.max(1800, Math.min(nyqLim, 6600 / pitch));
+          const w0 = (2 * Math.PI * fc) / fs;
+          const c = Math.cos(w0);
+          const s = Math.sin(w0);
+          const alpha = s / (2 * 1.05);
+          const a0 = 1 + alpha;
+          const b0 = alpha / a0;
+          const b2 = -alpha / a0;
+          const a1 = (-2 * c) / a0;
+          const a2 = (1 - alpha) / a0;
+
+          const envCoeff = (tauSec) => 1 - Math.exp(-1 / (fs * Math.max(0.0004, tauSec * pitch)));
+          const sibAtt = envCoeff(0.0010);
+          const sibRel = envCoeff(0.026);
+          const bbAtt = envCoeff(0.0022);
+          const bbRel = envCoeff(0.030);
+          const deAtt = envCoeff(0.0012);
+          const deRel = envCoeff(0.032);
+
+          const ratioThresh = 0.30 - deEssAmt * 0.14;
+          const ratioDenom = Math.max(0.18, 0.62 - ratioThresh);
+          const sibFloor = spRmsDe * 0.05;
+          const sibLvlSpan = spRmsDe * 0.10 + 1e-6;
+          const maxDeAlpha = Math.min(0.84, 0.14 + deEssAmt * 0.70);
+
+          let zS1 = 0;
+          let zS2 = 0;
+          let sibEnv = 0;
+          let bbEnv = 0;
+          let deAlpha = 0;
+
+          for (let i = 0; i < n; i++) {
+            const x = monoSamples[i];
+            const ax = Math.abs(x);
+            bbEnv += (ax > bbEnv ? bbAtt : bbRel) * (ax - bbEnv);
+
+            const sib = b0 * x + zS1;
+            zS1 = -a1 * sib + zS2;
+            zS2 = b2 * x - a2 * sib;
+            const asib = Math.abs(sib);
+            sibEnv += (asib > sibEnv ? sibAtt : sibRel) * (asib - sibEnv);
+
+            const ratio = sibEnv / (bbEnv + 1e-6);
+            let targetAlpha = 0;
+            if (sibEnv > sibFloor && ratio > ratioThresh) {
+              const over = Math.min(1.0, (ratio - ratioThresh) / ratioDenom);
+              const lvlW = Math.min(1.0, (sibEnv - sibFloor) / sibLvlSpan);
+              targetAlpha = Math.min(maxDeAlpha, over * lvlW * maxDeAlpha * 1.15);
+            }
+            deAlpha += (targetAlpha > deAlpha ? deAtt : deRel) * (targetAlpha - deAlpha);
+            monoSamples[i] = x - deAlpha * sib;
+          }
+        }
+      }
     }
-    if (frameRms.length === 0) return monoSamples;
-    frameRms.sort((a, b) => a - b);
-    const speechRms = frameRms[Math.min(frameRms.length - 1, Math.floor(frameRms.length * 0.72))];
-    if (!Number.isFinite(speechRms) || speechRms < 1e-4) return monoSamples;
 
-    const makeUnityPeakBpf = (fc, q) => {
-      const w0 = (2 * Math.PI * fc) / fs;
-      const c = Math.cos(w0);
-      const s = Math.sin(w0);
-      const alpha = s / (2 * q);
-      const a0 = 1 + alpha;
-      return {
-        b0: alpha / a0,
-        b2: -alpha / a0,
-        a1: (-2 * c) / a0,
-        a2: (1 - alpha) / a0
-      };
-    };
+    if (!brOn) return monoSamples;
 
-    const nyqLim = fs * 0.42;
-    const sibF = makeUnityPeakBpf(Math.max(1800, Math.min(nyqLim, 6600 / pitch)), 1.05);
-    const bodyF = makeUnityPeakBpf(Math.max(90, Math.min(nyqLim * 0.5, 360 / pitch)), 1.10);
-    const airF = makeUnityPeakBpf(Math.max(1200, Math.min(nyqLim, 3600 / pitch)), 0.70);
+    // PASS 2: Offline Two-Pass Lookahead + Pitch-Periodicity Breath Suppressor
+    // Separates periodic vowels (incl. 52 Hz deep vocal fry) from aperiodic inhales (both bright HF and guttural low-mid),
+    // protects word-initial/final consonants & short/whispered chunks, and interpolates gain smoothly across 10 ms frames.
+    const hop = Math.max(80, Math.round(fs * 0.010));
+    const numFrames = Math.ceil(n / hop);
+    if (numFrames < 12) return monoSamples;
 
-    const envCoeff = (tauSec) => {
-      const t = Math.max(0.0004, tauSec * pitch);
-      return 1 - Math.exp(-1 / (fs * t));
-    };
+    // Decimate to ~3200 Hz after 55 Hz HPF + 900 Hz 2-pole LPF for alias-free O(1)-variance NACF
+    const dec = Math.max(1, Math.round(fs / 3200));
+    const decFs = fs / dec;
+    const decLen = Math.ceil(n / dec);
+    const minLag = Math.max(4, Math.floor(decFs / 390));
+    const maxLag = Math.max(minLag + 4, Math.ceil(decFs / 52));
+    const corrWin = Math.max(48, Math.round(decFs * 0.026));
+    if (decLen < corrWin + minLag + 2) return monoSamples;
 
-    const sibAtt = envCoeff(0.0010);
-    const sibRel = envCoeff(0.026);
-    const bbAtt = envCoeff(0.0022);
-    const bbRel = envCoeff(0.030);
-    const deAtt = envCoeff(0.0012);
-    const deRel = envCoeff(0.032);
+    const decSig = new Float32Array(decLen);
+    const prefSum = new Float64Array(decLen + 1);
+    const prefSq = new Float64Array(decLen + 1);
 
-    const bodyAtt = envCoeff(0.0040);
-    const bodyRel = envCoeff(0.045);
-    const airAtt = envCoeff(0.0060);
-    const airRel = envCoeff(0.040);
-    const brAttDown = envCoeff(0.032);
-    const brRelUp = envCoeff(0.0035);
-    const holdSamples = Math.max(1, Math.round(fs * 0.050 * pitch));
-
-    const ratioThresh = 0.30 - deEssAmt * 0.14;
-    const ratioDenom = Math.max(0.18, 0.62 - ratioThresh);
-    const sibFloor = speechRms * 0.05;
-    const sibLvlSpan = speechRms * 0.10 + 1e-6;
-    const maxDeAlpha = deOn ? Math.min(0.84, 0.14 + deEssAmt * 0.70) : 0;
-
-    const bodyThresh = speechRms * (0.14 + breathAmt * 0.10);
-    const lvlCeil = speechRms * 0.85;
-    const minBreathGain = Math.pow(10, -(breathAmt * 16.0) / 20);
-    const tiltFloor = 0.015 * speechRms + 1e-6;
-
-    let zS1 = 0, zS2 = 0;
-    let zB1 = 0, zB2 = 0;
-    let zA1 = 0, zA2 = 0;
-    let sibEnv = 0;
-    let bbEnv = 0;
-    let bodyEnv = 0;
-    let airEnv = 0;
-    let deAlpha = 0;
-    let brGain = 1.0;
-    let holdCnt = 0;
+    const hpA = Math.exp((-2 * Math.PI * 55) / fs);
+    const lpB = 1 - Math.exp((-2 * Math.PI * 900) / fs);
+    let hpY = 0;
+    let hpXPrev = 0;
+    let lp1 = 0;
+    let lp2 = 0;
+    let acc = 0;
+    let accCnt = 0;
+    let dIdx = 0;
+    const invDec = 1 / dec;
 
     for (let i = 0; i < n; i++) {
-      let x = monoSamples[i];
-      const ax = Math.abs(x);
-      bbEnv += (ax > bbEnv ? bbAtt : bbRel) * (ax - bbEnv);
+      const x = monoSamples[i];
+      hpY = hpA * (hpY + x - hpXPrev);
+      hpXPrev = x;
+      lp1 += lpB * (hpY - lp1);
+      lp2 += lpB * (lp1 - lp2);
+      acc += lp2;
+      accCnt += 1;
+      if (accCnt === dec) {
+        const v = acc * invDec;
+        decSig[dIdx] = v;
+        prefSum[dIdx + 1] = prefSum[dIdx] + v;
+        prefSq[dIdx + 1] = prefSq[dIdx] + v * v;
+        dIdx += 1;
+        acc = 0;
+        accCnt = 0;
+      }
+    }
+    if (accCnt > 0 && dIdx < decLen) {
+      const v = acc / accCnt;
+      decSig[dIdx] = v;
+      prefSum[dIdx + 1] = prefSum[dIdx] + v;
+      prefSq[dIdx + 1] = prefSq[dIdx] + v * v;
+      dIdx += 1;
+    }
+    while (dIdx < decLen) {
+      prefSum[dIdx + 1] = prefSum[dIdx];
+      prefSq[dIdx + 1] = prefSq[dIdx];
+      dIdx += 1;
+    }
 
-      if (deOn) {
-        const sib = sibF.b0 * x + zS1;
-        zS1 = -sibF.a1 * sib + zS2;
-        zS2 = sibF.b2 * x - sibF.a2 * sib;
-        const asib = Math.abs(sib);
-        sibEnv += (asib > sibEnv ? sibAtt : sibRel) * (asib - sibEnv);
-        const ratio = sibEnv / (bbEnv + 1e-6);
-        let targetAlpha = 0;
-        if (sibEnv > sibFloor && ratio > ratioThresh) {
-          const over = Math.min(1.0, (ratio - ratioThresh) / ratioDenom);
-          const lvlW = Math.min(1.0, (sibEnv - sibFloor) / sibLvlSpan);
-          targetAlpha = Math.min(maxDeAlpha, over * lvlW * maxDeAlpha * 1.15);
+    const frameRms = new Float32Array(numFrames);
+    const frameZcr = new Float32Array(numFrames);
+    const frameNacf = new Float32Array(numFrames);
+    const frameLowRatio = new Float32Array(numFrames);
+    const activeRmsList = [];
+
+    for (let f = 0; f < numFrames; f++) {
+      const s0 = f * hop;
+      const s1 = Math.min(n, s0 + hop);
+      const ln = s1 - s0;
+      if (ln <= 0) continue;
+      let sumSq = 0;
+      let zc = 0;
+      let prevPos = monoSamples[s0] >= 0;
+      for (let j = s0; j < s1; j++) {
+        const v = monoSamples[j];
+        sumSq += v * v;
+        if (j > s0) {
+          const curPos = v >= 0;
+          if (curPos !== prevPos) {
+            zc += 1;
+            prevPos = curPos;
+          }
         }
-        deAlpha += (targetAlpha > deAlpha ? deAtt : deRel) * (targetAlpha - deAlpha);
-        x -= deAlpha * sib;
+      }
+      const r = Math.sqrt(sumSq / ln);
+      frameRms[f] = r;
+      if (r > 0.002) {
+        activeRmsList.push(r);
+        frameZcr[f] = (zc * 0.5 * fs) / ln;
+        const ds0 = Math.floor(s0 / dec);
+        const ds1 = Math.min(decLen, Math.max(ds0 + 1, Math.floor(s1 / dec)));
+        const lowSq = Math.max(0, prefSq[ds1] - prefSq[ds0]);
+        const lowRms = Math.sqrt(lowSq / Math.max(1, ds1 - ds0));
+        frameLowRatio[f] = lowRms / (r + 1e-9);
+      }
+    }
+
+    if (activeRmsList.length < 8) return monoSamples;
+    activeRmsList.sort((a, b) => a - b);
+    const roughRms = activeRmsList[Math.min(activeRmsList.length - 1, Math.floor(activeRmsList.length * 0.72))];
+    if (!Number.isFinite(roughRms) || roughRms < 1e-4) return monoSamples;
+
+    const nacfFloor = Math.max(0.002, roughRms * 0.025);
+    const halfCw = corrWin >> 1;
+    const invCw = 1 / corrWin;
+
+    const evalLag = (centerD, lag) => {
+      const hl = lag >> 1;
+      let sA = centerD - halfCw - hl;
+      let sB = sA + lag;
+      if (sA < 0) {
+        sA = 0;
+        sB = lag;
+      }
+      if (sB + corrWin > decLen) {
+        sB = decLen - corrWin;
+        sA = sB - lag;
+        if (sA < 0) return 0;
+      }
+      const sumA = prefSum[sA + corrWin] - prefSum[sA];
+      const sqA = prefSq[sA + corrWin] - prefSq[sA];
+      const varA = sqA - (sumA * sumA) * invCw;
+      const sumB = prefSum[sB + corrWin] - prefSum[sB];
+      const sqB = prefSq[sB + corrWin] - prefSq[sB];
+      const varB = sqB - (sumB * sumB) * invCw;
+      if (varA <= 1e-11 || varB <= 1e-11) return 0;
+      let dot = 0;
+      for (let j = 0; j < corrWin; j++) {
+        dot += decSig[sA + j] * decSig[sB + j];
+      }
+      const cov = dot - (sumA * sumB) * invCw;
+      return cov / Math.sqrt(varA * varB);
+    };
+
+    for (let f = 0; f < numFrames; f++) {
+      if (frameRms[f] < nacfFloor) continue;
+      const centerD = Math.round(((f + 0.5) * hop) / dec);
+      let bestR = 0;
+      let bestLag = minLag;
+      for (let lag = minLag; lag <= maxLag; lag += 2) {
+        const corr = evalLag(centerD, lag);
+        if (corr > bestR) {
+          bestR = corr;
+          bestLag = lag;
+        }
+      }
+      if (bestLag - 1 >= minLag) {
+        const cL = evalLag(centerD, bestLag - 1);
+        if (cL > bestR) bestR = cL;
+      }
+      if (bestLag + 1 <= maxLag) {
+        const cR = evalLag(centerD, bestLag + 1);
+        if (cR > bestR) bestR = cR;
+      }
+      frameNacf[f] = bestR;
+    }
+
+    const voiced = new Uint8Array(numFrames);
+    const voicedRmsList = [];
+    for (let f = 0; f < numFrames; f++) {
+      const r = frameRms[f];
+      if (r < nacfFloor) continue;
+      const nacf = frameNacf[f];
+      const zcr = frameZcr[f];
+      const lr = frameLowRatio[f];
+      const isV = (
+        (nacf >= 0.54 && zcr < 2400) ||
+        (nacf >= 0.64 && zcr < 3600) ||
+        (nacf >= 0.48 && lr >= 0.62 && zcr < 1400 && r >= roughRms * 0.20)
+      );
+      if (isV) {
+        voiced[f] = 1;
+        voicedRmsList.push(r);
+      }
+    }
+
+    // Whispered-speech / pure-unvoiced chunk guard: bypass breath suppression if < 16% of active frames are voiced
+    if (voicedRmsList.length < 3 || (voicedRmsList.length / Math.max(1, activeRmsList.length)) < 0.16) {
+      return monoSamples;
+    }
+
+    voicedRmsList.sort((a, b) => a - b);
+    const speechRms = voicedRmsList[Math.min(voicedRmsList.length - 1, Math.floor(voicedRmsList.length * 0.65))];
+    if (!Number.isFinite(speechRms) || speechRms < 1e-4) return monoSamples;
+
+    // Morphological cleanup: bridge 1-frame voiced dips & drop stray 1-2 frame noise spikes inside breaths
+    const vClean = new Uint8Array(voiced);
+    for (let f = 1; f < numFrames - 1; f++) {
+      if (!voiced[f] && voiced[f - 1] && voiced[f + 1]) {
+        vClean[f] = 1;
+      }
+    }
+    let scanF = 0;
+    while (scanF < numFrames) {
+      if (!vClean[scanF]) {
+        scanF += 1;
+        continue;
+      }
+      const i0 = scanF;
+      while (scanF < numFrames && vClean[scanF]) scanF += 1;
+      const i1 = scanF;
+      if (i1 - i0 <= 2) {
+        let maxN = 0;
+        for (let k = i0; k < i1; k++) {
+          if (frameNacf[k] > maxN) maxN = frameNacf[k];
+        }
+        if (maxN < 0.72) {
+          for (let k = i0; k < i1; k++) vClean[k] = 0;
+        }
+      }
+    }
+
+    const breathMask = new Float32Array(numFrames);
+    const dipThresh = speechRms * 0.045;
+    const loudCeil = speechRms * 0.85;
+    const loudRampStart = speechRms * 0.62;
+    const zcrScratch = [];
+
+    let f = 0;
+    while (f < numFrames) {
+      if (vClean[f]) {
+        f += 1;
+        continue;
+      }
+      const u0 = f;
+      while (f < numFrames && !vClean[f]) f += 1;
+      const u1 = f;
+      const span = u1 - u0;
+
+      const hasLeftVoiced = u0 > 0;
+      const hasRightVoiced = u1 < numFrames;
+
+      // Short unvoiced gap (<= 110 ms) between voiced islands is an intra/inter-word consonant -> keep 100%
+      if (hasLeftVoiced && hasRightVoiced && span <= 11) {
+        continue;
       }
 
-      if (brOn) {
-        const body = bodyF.b0 * x + zB1;
-        zB1 = -bodyF.a1 * body + zB2;
-        zB2 = bodyF.b2 * x - bodyF.a2 * body;
-        const ab = Math.abs(body);
-        bodyEnv += (ab > bodyEnv ? bodyAtt : bodyRel) * (ab - bodyEnv);
-
-        const air = airF.b0 * x + zA1;
-        zA1 = -airF.a1 * air + zA2;
-        zA2 = airF.b2 * x - airF.a2 * air;
-        const aa = Math.abs(air);
-        airEnv += (aa > airEnv ? airAtt : airRel) * (aa - airEnv);
-
-        let targetGain = 1.0;
-        if (bodyEnv >= bodyThresh || bbEnv >= lvlCeil) {
-          holdCnt = holdSamples;
-        } else if (holdCnt > 0) {
-          holdCnt -= 1;
-        } else {
-          const bodyFrac = bodyEnv / (bodyThresh + 1e-6);
-          const tilt = airEnv / (bodyEnv + tiltFloor);
-          const conf = Math.min(1.0, Math.max(0.0, (1.0 - bodyFrac) * Math.min(1.0, 0.40 + 0.60 * tilt)));
-          targetGain = 1.0 - conf * (1.0 - minBreathGain);
+      // Left-edge guard: protect trailing consonant (s/t/k/f) up to first dip;
+      // if no dip occurs within 80 ms on a long >= 180 ms span, detect glued breath after vowel
+      let b0 = u0;
+      if (hasLeftVoiced) {
+        const maxPost = Math.min(u1, u0 + 8);
+        let k = u0;
+        let prevR = frameRms[u0];
+        let sawFall = false;
+        while (k < maxPost) {
+          const rk = frameRms[k];
+          if (rk < dipThresh) break;
+          if (k > u0 + 1 && sawFall && rk > prevR * 1.25) break;
+          if (rk < prevR * 0.85) sawFall = true;
+          prevR = rk;
+          k += 1;
         }
+        if (k === maxPost && span >= 18) {
+          const rEarly = frameRms[u0];
+          const rMid = frameRms[Math.min(u1 - 1, u0 + 4)];
+          zcrScratch.length = 0;
+          const zEnd = Math.min(u1, u0 + 6);
+          for (let zk = u0; zk < zEnd; zk++) zcrScratch.push(frameZcr[zk]);
+          zcrScratch.sort((a, b) => a - b);
+          const medZcrLeft = zcrScratch.length > 0 ? zcrScratch[zcrScratch.length >> 1] : 0;
+          if (medZcrLeft < 3600 || (rEarly < speechRms * 0.25 && rMid > rEarly * 1.4)) {
+            k = Math.min(u1, u0 + 2);
+          }
+        }
+        b0 = k;
+      }
 
-        brGain += (targetGain < brGain ? brAttDown : brRelUp) * (targetGain - brGain);
-        if (brGain < 0.99) {
-          const hfTrim = (1.0 - brGain) * 0.34;
-          x = (x - hfTrim * air) * brGain;
-        } else {
-          x *= brGain;
+      // Right-edge guard: protect word-initial consonant (s/sh/f/t/k/ch) before vowel onset
+      let b1 = u1;
+      if (hasRightVoiced) {
+        const minPre = Math.max(b0, u1 - 9);
+        let k = u1 - 1;
+        let prevR = frameRms[k];
+        let sawFall = false;
+        while (k >= minPre) {
+          const rk = frameRms[k];
+          if (rk < dipThresh) break;
+          if (k < u1 - 2 && sawFall && rk > prevR * 1.25) break;
+          if (rk < prevR * 0.85) sawFall = true;
+          prevR = rk;
+          k -= 1;
+        }
+        b1 = k + 1;
+        if (b1 === minPre && span >= 18) {
+          let ck = u1 - 1;
+          while (ck >= minPre && frameZcr[ck] >= 3600 && frameRms[ck] >= dipThresh) {
+            ck -= 1;
+          }
+          b1 = Math.min(u1 - 2, ck + 1);
+        }
+        if (b1 > u1 - 1 && frameRms[u1 - 1] >= dipThresh) {
+          b1 = u1 - 1;
         }
       }
 
-      monoSamples[i] = x;
+      if (b1 - b0 < 3) continue;
+
+      for (let k = b0; k < b1; k++) {
+        const rk = frameRms[k];
+        if (rk >= loudCeil) {
+          breathMask[k] = 0;
+        } else if (rk > loudRampStart) {
+          breathMask[k] = Math.max(0, (loudCeil - rk) / Math.max(1e-6, loudCeil - loudRampStart));
+        } else {
+          breathMask[k] = 1;
+        }
+      }
+    }
+
+    const maxAttenDb = Math.pow(breathAmt, 0.85) * 30.0;
+    const minGain = Math.pow(10, -maxAttenDb / 20);
+    const frameGain = new Float32Array(numFrames);
+    for (let i = 0; i < numFrames; i++) {
+      frameGain[i] = 1 - breathMask[i] * (1 - minGain);
+    }
+
+    const smoothGain = new Float32Array(numFrames);
+    for (let i = 0; i < numFrames; i++) {
+      const gL = i > 0 ? frameGain[i - 1] : frameGain[i];
+      const gC = frameGain[i];
+      const gR = i + 1 < numFrames ? frameGain[i + 1] : frameGain[i];
+      smoothGain[i] = 0.25 * gL + 0.50 * gC + 0.25 * gR;
+    }
+
+    const lpBrB = 1 - Math.exp((-2 * Math.PI * 1800) / fs);
+    const invGainSpan = 1 / Math.max(0.05, 1 - minGain);
+    let lpBrY = 0;
+
+    for (let i = 0; i < numFrames; i++) {
+      const s0 = i * hop;
+      const s1 = Math.min(n, s0 + hop);
+      const ln = s1 - s0;
+      const g0 = smoothGain[i];
+      const g1 = i + 1 < numFrames ? smoothGain[i + 1] : smoothGain[i];
+      const invLn = 1 / Math.max(1, ln);
+      for (let j = 0; j < ln; j++) {
+        const idx = s0 + j;
+        const x = monoSamples[idx];
+        lpBrY += lpBrB * (x - lpBrY);
+        const g = g0 + (g1 - g0) * (j * invLn);
+        if (g < 0.995) {
+          const attenFrac = Math.min(1, (1 - g) * invGainSpan);
+          const warmX = x * (1 - 0.55 * attenFrac) + lpBrY * (0.55 * attenFrac);
+          monoSamples[idx] = warmX * g;
+        }
+      }
     }
 
     return monoSamples;
