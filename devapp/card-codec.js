@@ -598,13 +598,16 @@
     if (norm.seed !== null && norm.seed !== undefined) settings.seed = norm.seed;
     if (norm.morphId && norm.morphId !== 'off') settings.morphId = norm.morphId;
     if (norm.dspFilter) settings.dspFilter = true;
+    if (norm.dspPreset && norm.dspPreset !== 'studio') settings.dspPreset = norm.dspPreset;
     if (norm.dspWeight !== undefined && norm.dspWeight !== 56) settings.dspWeight = norm.dspWeight;
     if (norm.dspPresence !== undefined && norm.dspPresence !== 54) settings.dspPresence = norm.dspPresence;
     if (norm.dspSpace !== undefined && norm.dspSpace !== 0) settings.dspSpace = norm.dspSpace;
     if (norm.dspDeEss !== undefined && norm.dspDeEss !== 36) settings.dspDeEss = norm.dspDeEss;
-    if (norm.dspBreath !== undefined && norm.dspBreath !== 44) settings.dspBreath = norm.dspBreath;
-    if (norm.dspComms) settings.dspComms = true;
-    if (norm.dspPreset && norm.dspPreset !== 'studio') settings.dspPreset = norm.dspPreset;
+    if (norm.dspBreath !== undefined && norm.dspBreath !== 0) settings.dspBreath = norm.dspBreath;
+    if (norm.dspEqBody !== undefined && Math.abs(Number(norm.dspEqBody) || 0) >= 0.05) settings.dspEqBody = norm.dspEqBody;
+    if (norm.dspEqMud !== undefined && Math.abs(Number(norm.dspEqMud) || 0) >= 0.05) settings.dspEqMud = norm.dspEqMud;
+    if (norm.dspEqFocus !== undefined && Math.abs(Number(norm.dspEqFocus) || 0) >= 0.05) settings.dspEqFocus = norm.dspEqFocus;
+    if (norm.dspEqAir !== undefined && Math.abs(Number(norm.dspEqAir) || 0) >= 0.05) settings.dspEqAir = norm.dspEqAir;
     if (norm.tagPackEnabled === false) settings.tagPackEnabled = false;
 
     const compactTp = compactTagPackForExport(norm.tagPack);

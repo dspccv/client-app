@@ -26,26 +26,26 @@
   const PRE_MIC_CHIME_SETTLE_MS = 165;
   const TTS_INTERRUPT_SETTLE_MS = 480;
   const VAD_ZERO_REBUILD_TICKS = 45; // ~1.8 s grace window for BT HFP eSCO ramp-in
-  const VAD_SPEECH_CONFIRM_MS = 180;
-  const VAD_RESUME_SPEECH_MS = 240;
-  const VAD_RESUME_VOICED_MIN_MS = 120;
+  const VAD_SPEECH_CONFIRM_MS = 120;
+  const VAD_RESUME_SPEECH_MS = 120;
+  const VAD_RESUME_VOICED_MIN_MS = 40;
   const COUNTDOWN_COMMIT_GRACE_MS = 220;
-  const COUNTDOWN_HOLD_EXTEND_MS = 320;
-  const COUNTDOWN_MAX_HOLD_MS = 700;
+  const COUNTDOWN_HOLD_EXTEND_MS = 420;
+  const COUNTDOWN_MAX_HOLD_MS = 900;
   const VAD_SILENCE_BEFORE_COUNTDOWN_MS = 750;
   const VAD_FLOOR_MIN_DB = -78;
   const VAD_FLOOR_MAX_DB = -16;
-  const VAD_SPEECH_MIN_DB = -50.0;
-  const VAD_CONTINUE_MIN_DB = -53.0;
-  const VAD_RESUME_MIN_DB = -48.0;
-  const VAD_VOICE_RATIO_MIN = 0.22;
-  const VAD_CONT_RATIO_MIN = 0.16;
-  const VAD_HARMONIC_MIN = 0.50;
-  const VAD_HARMONIC_STRONG = 0.60;
-  const VAD_SFM_MAX = 0.36;
-  const VAD_SFM_STRONG_MAX = 0.28;
-  const VAD_IMPULSE_CREST_DB = 11.0;
-  const VAD_MIN_VOICED_FOR_COUNTDOWN_MS = 120;
+  const VAD_SPEECH_MIN_DB = -62.0;
+  const VAD_CONTINUE_MIN_DB = -64.0;
+  const VAD_RESUME_MIN_DB = -60.0;
+  const VAD_VOICE_RATIO_MIN = 0.17;
+  const VAD_CONT_RATIO_MIN = 0.125;
+  const VAD_HARMONIC_MIN = 0.42;
+  const VAD_HARMONIC_STRONG = 0.55;
+  const VAD_SFM_MAX = 0.46;
+  const VAD_SFM_STRONG_MAX = 0.35;
+  const VAD_IMPULSE_CREST_DB = 14.5;
+  const VAD_MIN_VOICED_FOR_COUNTDOWN_MS = 100;
   const VAD_SHORT_STAT_FRAMES = 18; // ~0.72 s short window for step-change noise (engine/AC)
   const VAD_MIN_STAT_FRAMES = 55; // ~2.2 s sliding Minimum-Statistics window at 40 ms
   const VAD_UNVOICED_FRAMES = 28; // ~1.1 s fresh non-speech background tracker
@@ -203,6 +203,7 @@
   let vadSilenceAccumMs = 0;
   let vadResumeAccumMs = 0;
   let vadResumeVoicedMs = 0;
+  let vadResumeFluxMs = 0;
   let vadZeroTicks = 0;
   let vadRebuiltOnce = false;
   let vadRunning = false;
@@ -979,13 +980,13 @@
 
   function getActiveCutoffDb() {
     if (phase === 'countdown') {
-      return Math.max(VAD_RESUME_MIN_DB, vadNoiseFloorDb + 13.5);
+      return Math.max(VAD_RESUME_MIN_DB, vadNoiseFloorDb + 9.0);
     }
     if (vadHasDetectedSpeech) {
-      return Math.max(VAD_CONTINUE_MIN_DB, vadNoiseFloorDb + 8.5);
+      return Math.max(VAD_CONTINUE_MIN_DB, vadNoiseFloorDb + 5.5);
     }
     const postTtsExtra = (vadIsPostTts && (Date.now() - vadStartedAt) < vadWarmupMs + 800) ? 2.0 : 0;
-    return Math.max(VAD_SPEECH_MIN_DB, vadNoiseFloorDb + 11.5 + postTtsExtra);
+    return Math.max(VAD_SPEECH_MIN_DB, vadNoiseFloorDb + 8.5 + postTtsExtra);
   }
 
   function drawRoundedRectPath(ctx, x, y, w, h, r) {
@@ -1394,7 +1395,7 @@
     const plotBottom = plotY + plotH;
 
     const dispMinDb = Math.max(-82, vadNoiseFloorDb - 3);
-    const baseCeilDb = Math.min(-6, Math.max(vadNoiseFloorDb + 28, -26));
+    const baseCeilDb = Math.min(-6, Math.max(vadNoiseFloorDb + 26, -34));
     vadDisplayCeilingDb = Math.max(baseCeilDb, vadDisplayCeilingDb - dt * 6.0);
     const dispMaxDb = Math.max(dispMinDb + 24, vadDisplayCeilingDb);
     const dbToPlotNorm = (db) => {
@@ -1751,6 +1752,7 @@
     countdownHoldUntilTs = 0;
     vadResumeAccumMs = 0;
     vadResumeVoicedMs = 0;
+    vadResumeFluxMs = 0;
     setPhase('countdown');
   }
 
@@ -1877,18 +1879,18 @@
 
   function computeSpectralFeatures(analyser, freqBuf, sampleRate, fftSize) {
     if (!analyser || !freqBuf || typeof analyser.getFloatFrequencyData !== 'function') {
-      return { sfm: 0.35, midFlux: 0, shapeFlux: 0, lowRumbleDominant: false };
+      return { sfm: 0.35, midFlux: 0, shapeFlux: 0, bandContrastDb: 0, lowRumbleDominant: false };
     }
     analyser.getFloatFrequencyData(freqBuf);
     const binCount = freqBuf.length;
-    if (binCount < 16) return { sfm: 0.35, midFlux: 0, shapeFlux: 0, lowRumbleDominant: false };
+    if (binCount < 16) return { sfm: 0.35, midFlux: 0, shapeFlux: 0, bandContrastDb: 0, lowRumbleDominant: false };
     const sr = Math.max(8000, Number(sampleRate) || 48000);
     const df = sr / Math.max(256, Number(fftSize) || 1024);
     const bLow0 = Math.max(1, Math.floor(80 / df));
     const bLow1 = Math.min(binCount - 1, Math.ceil(300 / df));
     const b0 = Math.max(1, Math.floor(320 / df));
     const b1 = Math.min(binCount - 1, Math.ceil(3400 / df));
-    if (b1 <= b0) return { sfm: 0.35, midFlux: 0, shapeFlux: 0, lowRumbleDominant: false };
+    if (b1 <= b0) return { sfm: 0.35, midFlux: 0, shapeFlux: 0, bandContrastDb: 0, lowRumbleDominant: false };
 
     let lowPow = 0;
     for (let i = bLow0; i <= bLow1; i++) {
@@ -1909,15 +1911,17 @@
       sumPow += Math.pow(10, dbVal * 0.1);
     }
     if (maxDb <= -119 || sumPow <= 1e-18) {
-      return { sfm: 0.35, midFlux: 0, shapeFlux: 0, lowRumbleDominant: false };
+      return { sfm: 0.35, midFlux: 0, shapeFlux: 0, bandContrastDb: 0, lowRumbleDominant: false };
     }
     const meanDb = sumDb / n;
     const meanPow = sumPow / n;
     const sfm = Math.max(0, Math.min(1, Math.pow(10, meanDb * 0.1) / Math.max(meanPow, 1e-18)));
 
-    // Coarse 6-band sub-band flux cuts single-bin Rayleigh variance on stationary AC/engine noise
+    // Coarse 6-band sub-band flux & formant peakiness (separates vowels/laughs/throat-clears from flat noise/knocks)
     const bandCount = vadCurBandDb.length;
     let curBandMean = 0;
+    let maxBandDb = -120;
+    let minBandDb = 0;
     for (let b = 0; b < bandCount; b++) {
       const k0 = Math.max(1, Math.floor(VAD_SPEC_BAND_EDGES[b] / df));
       const k1 = Math.min(binCount - 1, Math.max(k0, Math.ceil(VAD_SPEC_BAND_EDGES[b + 1] / df)));
@@ -1929,14 +1933,17 @@
       const bDb = 10 * Math.log10(Math.max(bandPow / (k1 - k0 + 1), 1e-12));
       vadCurBandDb[b] = bDb;
       curBandMean += bDb;
+      if (bDb > maxBandDb) maxBandDb = bDb;
+      if (bDb < minBandDb) minBandDb = bDb;
     }
     curBandMean /= bandCount;
+    const bandContrastDb = Math.max(0, maxBandDb - minBandDb);
 
     if (!vadPrevBandDb || vadPrevBandDb.length !== bandCount) {
       vadPrevBandDb = new Float32Array(bandCount);
       for (let b = 0; b < bandCount; b++) vadPrevBandDb[b] = vadCurBandDb[b];
       const lowRumbleDominant = lowPow > sumPow * 10.0;
-      return { sfm, midFlux: 0, shapeFlux: 0, lowRumbleDominant };
+      return { sfm, midFlux: 0, shapeFlux: 0, bandContrastDb, lowRumbleDominant };
     }
 
     let prevBandMean = 0;
@@ -1955,7 +1962,7 @@
     const midFlux = posFluxSum / bandCount;
     const shapeFlux = shapeFluxSum / bandCount;
     const lowRumbleDominant = lowPow > sumPow * 10.0 && midFlux < 1.5 && shapeFlux < 2.2;
-    return { sfm, midFlux, shapeFlux, lowRumbleDominant };
+    return { sfm, midFlux, shapeFlux, bandContrastDb, lowRumbleDominant };
   }
 
   function makeButterworthHpCoeffs(cutoffHz, sampleRate) {
@@ -1993,7 +2000,7 @@
 
   function makeVoiceBandCoeffs(sampleRate) {
     return {
-      hp: makeButterworthHpCoeffs(200, sampleRate),
+      hp: makeButterworthHpCoeffs(125, sampleRate),
       lp: makeButterworthLpCoeffs(3400, sampleRate)
     };
   }
@@ -2081,6 +2088,7 @@
     vadSilenceAccumMs = 0;
     vadResumeAccumMs = 0;
     vadResumeVoicedMs = 0;
+    vadResumeFluxMs = 0;
     vadZeroTicks = 0;
     vadRebuiltOnce = false;
     resetWaveHistory();
@@ -2213,6 +2221,7 @@
 
       // Amplitude-independent voicing + coarse formant-flux gate: separates speech from engine rev, AC fan & coughs
       const spectralFlatness = (db >= preCutoffDb - 4 && isContSpectral) ? specFeat.sfm : 1.0;
+      const bandContrastDb = specFeat.bandContrastDb || 0;
       const isStrongHarmonic =
         harmonicity >= VAD_HARMONIC_STRONG &&
         spectralFlatness <= VAD_SFM_STRONG_MAX &&
@@ -2220,9 +2229,11 @@
       const isVoicedHarmonic =
         !specFeat.lowRumbleDominant && (
           (harmonicity >= VAD_HARMONIC_MIN && spectralFlatness <= VAD_SFM_MAX) ||
-          (harmonicity >= 0.62 && spectralFlatness <= 0.44)
+          (harmonicity >= 0.54 && spectralFlatness <= 0.56) ||
+          (bandContrastDb >= 10.5 && harmonicity >= 0.35 && spectralFlatness <= 0.50)
         );
-      const isImpulseBurst = crestDb >= VAD_IMPULSE_CREST_DB && !isStrongHarmonic;
+      // Shouts/sharp vocal attacks keep voiced periodicity/formants; only non-voiced percussive transients count as impulse bursts
+      const isImpulseBurst = crestDb >= VAD_IMPULSE_CREST_DB && !isVoicedHarmonic;
       const isCleanVoicedFrame = isVoicedHarmonic && !isImpulseBurst;
 
       // Continuous multi-window noise floor tracking across BOTH listening and countdown
@@ -2258,7 +2269,8 @@
         vadUnvoicedTs.shift();
         vadUnvoicedDbs.shift();
       }
-      if (db > -82 && ((!isCleanVoicedFrame && !hasSpeechFlux && !isImpulseBurst) || isSteadyDrone)) {
+      const isSpeechLikeEnergy = db >= preCutoffDb - 2.0 && (isCleanVoicedFrame || hasSpeechFlux || (bandContrastDb >= 10.0 && isVoicedSpectral));
+      if (db > -82 && ((!isCleanVoicedFrame && !hasSpeechFlux && !isImpulseBurst && !isSpeechLikeEnergy) || isSteadyDrone)) {
         vadUnvoicedDbs.push(db);
         vadUnvoicedTs.push(now);
         if (vadUnvoicedDbs.length > VAD_UNVOICED_FRAMES) {
@@ -2337,29 +2349,31 @@
         vadSilenceAccumMs = 0;
       }
 
-      // Countdown resume strictly requires periodic voiced speech (rejects single coughs, throat clears & knocks)
+      // Far-field speech / vowel / vocal-cue gate: catches words, vowels, shouts, "ahaha", "khm" while ignoring hum & dry knocks
+      const isArticulatedVocalCue =
+        !isImpulseBurst && hasSpeechFlux && bandContrastDb >= 9.0 && spectralFlatness <= 0.50 && snrDb >= 9.5;
       const isCountdownVoiceFrame =
-        isResumeFrame && !isImpulseBurst && !isSteadyDrone && isCleanVoicedFrame;
+        isResumeFrame && !isImpulseBurst && !isSteadyDrone && (isCleanVoicedFrame || isArticulatedVocalCue);
       const isContinueVoiceActive =
         isContinueFrame && !isSteadyDrone && !isImpulseBurst &&
-        (isCleanVoicedFrame || (hasSpeechFlux && snrDb >= 11.5 && spectralFlatness <= 0.44));
+        (isCleanVoicedFrame || isModulatedOnset || (bandContrastDb >= 9.5 && spectralFlatness <= 0.50));
       const frameCrossedCutoff = phase === 'countdown'
         ? isCountdownVoiceFrame
         : (vadHasDetectedSpeech
           ? isContinueVoiceActive
-          : (isSpeechStartFrame && !isSteadyDrone && isCleanVoicedFrame));
+          : (isSpeechStartFrame && !isSteadyDrone && (isCleanVoicedFrame || isArticulatedVocalCue)));
       vadLiveVoiceActive = frameCrossedCutoff;
       pushWaveSample(vadVisDb, frameCrossedCutoff);
 
       if (isContinueVoiceActive) {
         vadAnyEnergyAccumMs += VAD_POLL_MS;
-        if (vadAnyEnergyAccumMs >= 100) vadHasAnyAudioEnergy = true;
+        if (vadAnyEnergyAccumMs >= 80) vadHasAnyAudioEnergy = true;
       } else {
         vadAnyEnergyAccumMs = Math.max(0, vadAnyEnergyAccumMs - VAD_POLL_MS * 0.5);
       }
 
-      // Only boost confirmation speed for genuine strong harmonic vowels, never for aperiodic cough/knock bursts
-      const strongBoost = (snrDb >= 14.0 && isStrongHarmonic && !isImpulseBurst) ? 1.30 : 1.0;
+      // Boost confirmation speed for genuine vowels/formant-rich speech or shouts, never for dry broadband knocks
+      const strongBoost = (snrDb >= 12.0 && (isStrongHarmonic || (isCleanVoicedFrame && bandContrastDb >= 10.5)) && !isImpulseBurst) ? 1.45 : 1.0;
 
       if (phase === 'listening') {
         if (!vadHasDetectedSpeech) {
@@ -2374,20 +2388,20 @@
           const retroSpeechDrop =
             !vadIsPostTts &&
             !isContinueVoiceActive &&
-            vadPreSpeechHighMs >= 140 &&
+            vadPreSpeechHighMs >= 120 &&
             vadPreSpeechPeakDb >= VAD_SPEECH_MIN_DB &&
-            (vadPreSpeechPeakDb - vadNoiseFloorDb) >= 12.0;
+            (vadPreSpeechPeakDb - vadNoiseFloorDb) >= 9.0;
 
           if (isSpeechStartFrame && !isSteadyDrone) {
-            const frameWeight = isCleanVoicedFrame ? strongBoost : (isModulatedOnset ? 0.25 : 0.05);
+            const frameWeight = isCleanVoicedFrame ? strongBoost : (isArticulatedVocalCue ? 0.70 : (isModulatedOnset ? 0.45 : 0.08));
             vadVoiceAccumMs += VAD_POLL_MS * frameWeight;
             if (isCleanVoicedFrame) {
-              vadVoicedHarmonicMs += isStrongHarmonic ? VAD_POLL_MS : Math.round(VAD_POLL_MS * 0.8);
+              vadVoicedHarmonicMs += isStrongHarmonic ? VAD_POLL_MS : Math.round(VAD_POLL_MS * 0.85);
             }
-            if (isModulatedOnset && isCleanVoicedFrame) {
+            if (isArticulatedVocalCue || (isModulatedOnset && isCleanVoicedFrame)) {
               vadSpeechFluxMs = Math.min(2000, vadSpeechFluxMs + VAD_POLL_MS);
             }
-            if (vadVoiceAccumMs >= VAD_SPEECH_CONFIRM_MS && vadVoicedHarmonicMs >= 80) {
+            if (vadVoiceAccumMs >= VAD_SPEECH_CONFIRM_MS && (vadVoicedHarmonicMs >= 40 || vadSpeechFluxMs >= 80)) {
               vadHasDetectedSpeech = true;
               vadSilenceAccumMs = 0;
               resetIdleTimer();
@@ -2398,27 +2412,27 @@
             vadSilenceAccumMs = VAD_POLL_MS;
             resetIdleTimer();
           } else {
-            vadVoiceAccumMs = Math.max(0, vadVoiceAccumMs - VAD_POLL_MS * 0.65);
-            vadVoicedHarmonicMs = Math.max(0, vadVoicedHarmonicMs - VAD_POLL_MS * 0.55);
-            vadSpeechFluxMs = Math.max(0, vadSpeechFluxMs - VAD_POLL_MS * 0.65);
+            vadVoiceAccumMs = Math.max(0, vadVoiceAccumMs - VAD_POLL_MS * 0.45);
+            vadVoicedHarmonicMs = Math.max(0, vadVoicedHarmonicMs - VAD_POLL_MS * 0.40);
+            vadSpeechFluxMs = Math.max(0, vadSpeechFluxMs - VAD_POLL_MS * 0.45);
           }
         } else {
           if (isContinueVoiceActive) {
             vadSilenceAccumMs = 0;
             if (isCleanVoicedFrame) {
-              vadVoicedHarmonicMs = Math.min(2000, vadVoicedHarmonicMs + (isStrongHarmonic ? VAD_POLL_MS : Math.round(VAD_POLL_MS * 0.8)));
+              vadVoicedHarmonicMs = Math.min(2000, vadVoicedHarmonicMs + (isStrongHarmonic ? VAD_POLL_MS : Math.round(VAD_POLL_MS * 0.85)));
             }
-            if (isModulatedOnset && isCleanVoicedFrame) {
+            if (isArticulatedVocalCue || isModulatedOnset) {
               vadSpeechFluxMs = Math.min(2000, vadSpeechFluxMs + VAD_POLL_MS);
             }
             resetIdleTimer();
           } else {
             vadSilenceAccumMs += VAD_POLL_MS;
             if (vadSilenceAccumMs >= VAD_SILENCE_BEFORE_COUNTDOWN_MS) {
-              if (vadVoicedHarmonicMs >= VAD_MIN_VOICED_FOR_COUNTDOWN_MS) {
+              if (vadVoicedHarmonicMs >= VAD_MIN_VOICED_FOR_COUNTDOWN_MS || vadSpeechFluxMs >= 120) {
                 startAutoSendCountdown();
               } else {
-                // Reject aperiodic cough / impulse / engine burst without leaving Listening
+                // Reject isolated non-speech impulse / engine burst without leaving Listening
                 vadHasDetectedSpeech = false;
                 vadVoiceAccumMs = 0;
                 vadVoicedHarmonicMs = 0;
@@ -2433,26 +2447,37 @@
       } else if (phase === 'countdown') {
         const maxHoldDeadline = countdownStartTs + countdownDurationMs + COUNTDOWN_MAX_HOLD_MS;
         if (isCountdownVoiceFrame) {
-          // Hold commit briefly only when real periodic speech onset is detected
+          // Hold commit briefly whenever speech / vowel / laugh / vocal cue arrives
           countdownHoldUntilTs = Math.min(maxHoldDeadline, Math.max(countdownHoldUntilTs, now + COUNTDOWN_HOLD_EXTEND_MS));
-          vadResumeAccumMs += VAD_POLL_MS * strongBoost;
-          vadResumeVoicedMs += isStrongHarmonic ? VAD_POLL_MS : Math.round(VAD_POLL_MS * 0.85);
-          if (vadResumeAccumMs >= VAD_RESUME_SPEECH_MS && vadResumeVoicedMs >= VAD_RESUME_VOICED_MIN_MS) {
+          const resumeWeight = isCleanVoicedFrame ? strongBoost : 0.75;
+          vadResumeAccumMs += VAD_POLL_MS * resumeWeight;
+          if (isCleanVoicedFrame) {
+            vadResumeVoicedMs += VAD_POLL_MS;
+          }
+          if (isArticulatedVocalCue) {
+            vadResumeFluxMs += VAD_POLL_MS;
+          }
+          if (
+            vadResumeAccumMs >= VAD_RESUME_SPEECH_MS &&
+            (vadResumeVoicedMs >= VAD_RESUME_VOICED_MIN_MS || vadResumeFluxMs >= 80)
+          ) {
             vadHasDetectedSpeech = true;
             vadVoicedHarmonicMs = Math.max(vadVoicedHarmonicMs, VAD_MIN_VOICED_FOR_COUNTDOWN_MS);
             vadSilenceAccumMs = 0;
             vadResumeAccumMs = 0;
             vadResumeVoicedMs = 0;
+            vadResumeFluxMs = 0;
             vadSteadyModMs = 0;
             stopCountdownVisuals();
             setPhase('listening');
           }
         } else {
-          // Rapid decay clears aperiodic cough blips immediately without stalling countdown commit
-          vadResumeAccumMs = Math.max(0, vadResumeAccumMs - VAD_POLL_MS * 0.75);
-          vadResumeVoicedMs = Math.max(0, vadResumeVoicedMs - VAD_POLL_MS * 0.75);
-          if (vadResumeVoicedMs >= 80) {
-            countdownHoldUntilTs = Math.min(maxHoldDeadline, Math.max(countdownHoldUntilTs, now + 120));
+          // Gentle decay bridges brief gaps inside words/laughs ("a-ha-ha", "k-hm") while still committing promptly after silence
+          vadResumeAccumMs = Math.max(0, vadResumeAccumMs - VAD_POLL_MS * 0.30);
+          vadResumeVoicedMs = Math.max(0, vadResumeVoicedMs - VAD_POLL_MS * 0.25);
+          vadResumeFluxMs = Math.max(0, vadResumeFluxMs - VAD_POLL_MS * 0.35);
+          if (vadResumeAccumMs >= 40) {
+            countdownHoldUntilTs = Math.min(maxHoldDeadline, Math.max(countdownHoldUntilTs, now + 140));
           } else if (isCountdownCommitReady(now)) {
             commitAutoSendFromCountdown();
             return;

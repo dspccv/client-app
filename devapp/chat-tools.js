@@ -16,7 +16,7 @@
     getTtsProfile, inferPresetTtsId, normalizeTagPack,
     clampTtsTemperature, clampTtsTopP, clampTtsTopK, normalizeTtsSeed,
     generatePersonaId, normalizePersona, makeUniquePersonaName, ensureUniquePersonaNames,
-    clampDspMacroPercent, matchDspPresetId, generateVoiceId, normalizeVoicePreset, findVoicePresetEntry, resolveVoicePresetKey, ensureVoicePresetsNormalized,
+    clampDspMacroPercent, clampDspEqDb, normalizeDspPreset, generateVoiceId, normalizeVoicePreset, findVoicePresetEntry, resolveVoicePresetKey, ensureVoicePresetsNormalized,
     showToast, formatCompactTimestamp, formatAbsoluteChatDate, getActiveChat,
     createNewChatObject, sortChatsPinnedFirst, sortFoldersPinnedFirst,
     isDescendantFolder, getFolderDescendantIds,
@@ -344,7 +344,7 @@
           voice_preset: { type: 'string', description: 'Preset name or "current".' },
           persona: { type: 'string', description: 'Target persona\'s linked voice.' },
           section: { type: 'string', enum: ['base', 'sampling', 'tagging', 'preamp'] },
-          patch_json: { type: 'string', description: 'JSON keys — base: new_name, tts_id, voice, voice_id, speed (0.70-1.60), pitch (0.75-1.25); sampling: temperature, top_p, top_k, seed (int|null); tagging: dynamic_tts_enabled, auto_tagging, tagging_instructions, voice_direction, tts_system_prompt; preamp: studio_preamp_enabled, studio_preamp_preset (studio|asmr|room|comms), dsp_weight/dsp_presence/dsp_space/dsp_deess/dsp_breath (0-100), dsp_comms; create: name, copy_from, activate.' }
+          patch_json: { type: 'string', description: 'JSON keys — base: new_name, tts_id, voice, voice_id, speed (0.70-1.60), pitch (0.75-1.25); sampling: temperature, top_p, top_k, seed (int|null); tagging: dynamic_tts_enabled, auto_tagging, tagging_instructions, voice_direction, tts_system_prompt; preamp: studio_preamp_enabled, studio_preamp_preset (studio|asmr|room|lofi), dsp_weight/dsp_presence/dsp_space/dsp_deess/dsp_breath (0-100), dsp_eq_body/dsp_eq_mud/dsp_eq_focus/dsp_eq_air (-6..6 dB); create: name, copy_from, activate.' }
         },
         required: ['action']
       }
@@ -1546,13 +1546,16 @@
       tts_system_prompt: tp.ttsSystemPrompt || '',
       studio_preamp: {
         enabled: Boolean(norm.dspFilter),
-        preset: norm.dspPreset || '',
+        preset: norm.dspPreset || 'studio',
         weight: norm.dspWeight,
         presence: norm.dspPresence,
         space: norm.dspSpace,
         deess: norm.dspDeEss,
         breath: norm.dspBreath,
-        comms: Boolean(norm.dspComms)
+        eq_body: norm.dspEqBody,
+        eq_mud: norm.dspEqMud,
+        eq_focus: norm.dspEqFocus,
+        eq_air: norm.dspEqAir
       },
       available_tts_models: (TTS_MODELS || []).map((m) => ({ id: m.id, name: m.name }))
     };
@@ -1597,14 +1600,17 @@
     if (sec === 'preamp') {
       return Object.assign(baseHeader, {
         studio_preamp_enabled: Boolean(norm.dspFilter),
-        studio_preamp_preset: norm.dspPreset || '',
-        available_presets: ['studio', 'asmr', 'room', 'comms'],
+        studio_preamp_preset: norm.dspPreset || 'studio',
+        available_presets: ['studio', 'asmr', 'room', 'lofi'],
         dsp_weight: norm.dspWeight,
         dsp_presence: norm.dspPresence,
         dsp_space: norm.dspSpace,
         dsp_deess: norm.dspDeEss,
         dsp_breath: norm.dspBreath,
-        dsp_comms: Boolean(norm.dspComms)
+        dsp_eq_body: norm.dspEqBody,
+        dsp_eq_mud: norm.dspEqMud,
+        dsp_eq_focus: norm.dspEqFocus,
+        dsp_eq_air: norm.dspEqAir
       });
     }
     const availVoices = (APP.tts && typeof APP.tts.getVoicesForModel === 'function')
@@ -2894,18 +2900,30 @@
         working.pitch = Math.round(Math.max(0.75, Math.min(1.25, Number(args.pitch))) * 100) / 100;
       }
       if (typeof args.studio_preamp_preset === 'string' && args.studio_preamp_preset.trim()) {
-        const pid = args.studio_preamp_preset.trim().toLowerCase();
-        const foundPre = Array.isArray(DSP_PRESETS) ? DSP_PRESETS.find((p) => p && p.id === pid) : null;
+        const pid = normalizeDspPreset(args.studio_preamp_preset, '');
+        const foundPre = pid && Array.isArray(DSP_PRESETS) ? DSP_PRESETS.find((p) => p && p.id === pid) : null;
         if (foundPre) {
           working.dspFilter = true;
+          working.dspPreset = foundPre.id;
           working.dspWeight = foundPre.weight;
           working.dspPresence = foundPre.presence;
           working.dspSpace = foundPre.space;
           working.dspDeEss = foundPre.deEss;
           working.dspBreath = foundPre.breath;
-          working.dspComms = Boolean(foundPre.comms);
-          working.dspPreset = foundPre.id;
+          if ('dspComms' in working) delete working.dspComms;
         }
+      }
+      if (args.dsp_eq_body !== undefined && Number.isFinite(Number(args.dsp_eq_body))) {
+        working.dspEqBody = clampDspEqDb(args.dsp_eq_body, 0);
+      }
+      if (args.dsp_eq_mud !== undefined && Number.isFinite(Number(args.dsp_eq_mud))) {
+        working.dspEqMud = clampDspEqDb(args.dsp_eq_mud, 0);
+      }
+      if (args.dsp_eq_focus !== undefined && Number.isFinite(Number(args.dsp_eq_focus))) {
+        working.dspEqFocus = clampDspEqDb(args.dsp_eq_focus, 0);
+      }
+      if (args.dsp_eq_air !== undefined && Number.isFinite(Number(args.dsp_eq_air))) {
+        working.dspEqAir = clampDspEqDb(args.dsp_eq_air, 0);
       }
 
       state.voicePresets[newKey] = normalizeVoicePreset(working, working);
@@ -3210,63 +3228,69 @@
       }
 
       if (typeof args.studio_preamp_preset === 'string' && args.studio_preamp_preset.trim()) {
-        const pid = args.studio_preamp_preset.trim().toLowerCase();
-        const foundPre = Array.isArray(DSP_PRESETS) ? DSP_PRESETS.find((p) => p && p.id === pid) : null;
+        const pid = normalizeDspPreset(args.studio_preamp_preset, '');
+        const foundPre = pid && Array.isArray(DSP_PRESETS) ? DSP_PRESETS.find((p) => p && p.id === pid) : null;
         if (foundPre) {
           working.dspFilter = true;
+          working.dspPreset = foundPre.id;
           working.dspWeight = foundPre.weight;
           working.dspPresence = foundPre.presence;
           working.dspSpace = foundPre.space;
           working.dspDeEss = foundPre.deEss;
           working.dspBreath = foundPre.breath;
-          working.dspComms = Boolean(foundPre.comms);
-          working.dspPreset = foundPre.id;
+          if ('dspComms' in working) delete working.dspComms;
           changed.push(`studio_preamp_preset=${foundPre.id}`);
         }
       }
 
-      let dspSlidersTouched = false;
       if (args.dsp_weight !== undefined && Number.isFinite(Number(args.dsp_weight))) {
         working.dspWeight = clampDspMacroPercent(args.dsp_weight, working.dspWeight);
-        dspSlidersTouched = true;
         changed.push(`dsp_weight=${working.dspWeight}`);
       }
       if (args.dsp_presence !== undefined && Number.isFinite(Number(args.dsp_presence))) {
         working.dspPresence = clampDspMacroPercent(args.dsp_presence, working.dspPresence);
-        dspSlidersTouched = true;
         changed.push(`dsp_presence=${working.dspPresence}`);
       }
       if (args.dsp_space !== undefined && Number.isFinite(Number(args.dsp_space))) {
         working.dspSpace = clampDspMacroPercent(args.dsp_space, working.dspSpace);
-        dspSlidersTouched = true;
         changed.push(`dsp_space=${working.dspSpace}`);
       }
       const rawDeEss = args.dsp_deess !== undefined ? args.dsp_deess : args.dsp_de_ess;
       if (rawDeEss !== undefined && Number.isFinite(Number(rawDeEss))) {
         working.dspDeEss = clampDspMacroPercent(rawDeEss, working.dspDeEss);
-        dspSlidersTouched = true;
         changed.push(`dsp_deess=${working.dspDeEss}`);
       }
       if (args.dsp_breath !== undefined && Number.isFinite(Number(args.dsp_breath))) {
         working.dspBreath = clampDspMacroPercent(args.dsp_breath, working.dspBreath);
-        dspSlidersTouched = true;
         changed.push(`dsp_breath=${working.dspBreath}`);
       }
       if (typeof args.dsp_comms === 'boolean') {
-        working.dspComms = args.dsp_comms;
-        dspSlidersTouched = true;
-        changed.push(`dsp_comms=${working.dspComms ? 'on' : 'off'}`);
+        if (args.dsp_comms) {
+          working.dspPreset = 'lofi';
+          changed.push('studio_preamp_preset=lofi');
+        } else if (working.dspPreset === 'lofi') {
+          working.dspPreset = 'studio';
+          changed.push('studio_preamp_preset=studio');
+        }
+        if ('dspComms' in working) delete working.dspComms;
       }
-      if (dspSlidersTouched) {
-        working.dspPreset = matchDspPresetId(
-          working.dspWeight,
-          working.dspPresence,
-          working.dspSpace,
-          working.dspComms,
-          working.dspDeEss,
-          working.dspBreath
-        );
+      if (args.dsp_eq_body !== undefined && Number.isFinite(Number(args.dsp_eq_body))) {
+        working.dspEqBody = clampDspEqDb(args.dsp_eq_body, working.dspEqBody);
+        changed.push(`dsp_eq_body=${working.dspEqBody}`);
       }
+      if (args.dsp_eq_mud !== undefined && Number.isFinite(Number(args.dsp_eq_mud))) {
+        working.dspEqMud = clampDspEqDb(args.dsp_eq_mud, working.dspEqMud);
+        changed.push(`dsp_eq_mud=${working.dspEqMud}`);
+      }
+      if (args.dsp_eq_focus !== undefined && Number.isFinite(Number(args.dsp_eq_focus))) {
+        working.dspEqFocus = clampDspEqDb(args.dsp_eq_focus, working.dspEqFocus);
+        changed.push(`dsp_eq_focus=${working.dspEqFocus}`);
+      }
+      if (args.dsp_eq_air !== undefined && Number.isFinite(Number(args.dsp_eq_air))) {
+        working.dspEqAir = clampDspEqDb(args.dsp_eq_air, working.dspEqAir);
+        changed.push(`dsp_eq_air=${working.dspEqAir}`);
+      }
+      working.dspPreset = normalizeDspPreset(working.dspPreset, 'studio');
 
       if (changed.length === 0) {
         return { ok: false, error: 'No valid voice parameters provided to update.' };

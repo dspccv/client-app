@@ -478,16 +478,16 @@
   const REC_CAL_NORMAL_MS = 140;
   const REC_WAVE_FLOOR_MIN_DB = -78;
   const REC_WAVE_FLOOR_MAX_DB = -16;
-  const REC_SPEECH_MIN_DB = -50.0;
-  const REC_CONTINUE_MIN_DB = -53.0;
-  const REC_VOICE_RATIO_MIN = 0.22;
-  const REC_CONT_RATIO_MIN = 0.16;
-  const REC_HARMONIC_MIN = 0.50;
-  const REC_HARMONIC_STRONG = 0.60;
-  const REC_SFM_MAX = 0.36;
-  const REC_SFM_STRONG_MAX = 0.28;
-  const REC_IMPULSE_CREST_DB = 11.0;
-  const REC_SPEECH_CONFIRM_MS = 180;
+  const REC_SPEECH_MIN_DB = -62.0;
+  const REC_CONTINUE_MIN_DB = -64.0;
+  const REC_VOICE_RATIO_MIN = 0.17;
+  const REC_CONT_RATIO_MIN = 0.125;
+  const REC_HARMONIC_MIN = 0.42;
+  const REC_HARMONIC_STRONG = 0.55;
+  const REC_SFM_MAX = 0.46;
+  const REC_SFM_STRONG_MAX = 0.35;
+  const REC_IMPULSE_CREST_DB = 14.5;
+  const REC_SPEECH_CONFIRM_MS = 120;
   const REC_SHORT_STAT_FRAMES = 18; // ~0.72 s short window for step-change noise (engine/AC)
   const REC_MIN_STAT_FRAMES = 55; // ~2.2 s sliding Minimum-Statistics window at 40 ms
   const REC_UNVOICED_FRAMES = 28; // ~1.1 s fresh non-speech background tracker
@@ -580,9 +580,9 @@
 
   function getRecWaveCutoffDb() {
     if (waveHasDetectedSpeech) {
-      return Math.max(REC_CONTINUE_MIN_DB, waveFloorDb + 8.5);
+      return Math.max(REC_CONTINUE_MIN_DB, waveFloorDb + 5.5);
     }
-    return Math.max(REC_SPEECH_MIN_DB, waveFloorDb + 11.5);
+    return Math.max(REC_SPEECH_MIN_DB, waveFloorDb + 8.5);
   }
 
   function getRecWaveSpeechSnapshot() {
@@ -736,18 +736,18 @@
 
   function computeRecWaveSpectralFeatures(analyser, freqBuf, sampleRate, fftSize) {
     if (!analyser || !freqBuf || typeof analyser.getFloatFrequencyData !== 'function') {
-      return { sfm: 0.35, midFlux: 0, shapeFlux: 0, lowRumbleDominant: false };
+      return { sfm: 0.35, midFlux: 0, shapeFlux: 0, bandContrastDb: 0, lowRumbleDominant: false };
     }
     analyser.getFloatFrequencyData(freqBuf);
     const binCount = freqBuf.length;
-    if (binCount < 16) return { sfm: 0.35, midFlux: 0, shapeFlux: 0, lowRumbleDominant: false };
+    if (binCount < 16) return { sfm: 0.35, midFlux: 0, shapeFlux: 0, bandContrastDb: 0, lowRumbleDominant: false };
     const sr = Math.max(8000, Number(sampleRate) || 48000);
     const df = sr / Math.max(256, Number(fftSize) || 1024);
     const bLow0 = Math.max(1, Math.floor(80 / df));
     const bLow1 = Math.min(binCount - 1, Math.ceil(300 / df));
     const b0 = Math.max(1, Math.floor(320 / df));
     const b1 = Math.min(binCount - 1, Math.ceil(3400 / df));
-    if (b1 <= b0) return { sfm: 0.35, midFlux: 0, shapeFlux: 0, lowRumbleDominant: false };
+    if (b1 <= b0) return { sfm: 0.35, midFlux: 0, shapeFlux: 0, bandContrastDb: 0, lowRumbleDominant: false };
 
     let lowPow = 0;
     for (let i = bLow0; i <= bLow1; i++) {
@@ -768,15 +768,17 @@
       sumPow += Math.pow(10, dbVal * 0.1);
     }
     if (maxDb <= -119 || sumPow <= 1e-18) {
-      return { sfm: 0.35, midFlux: 0, shapeFlux: 0, lowRumbleDominant: false };
+      return { sfm: 0.35, midFlux: 0, shapeFlux: 0, bandContrastDb: 0, lowRumbleDominant: false };
     }
     const meanDb = sumDb / n;
     const meanPow = sumPow / n;
     const sfm = Math.max(0, Math.min(1, Math.pow(10, meanDb * 0.1) / Math.max(meanPow, 1e-18)));
 
-    // Coarse 6-band sub-band flux cuts single-bin Rayleigh variance on stationary AC/engine noise
+    // Coarse 6-band sub-band flux & formant peakiness
     const bandCount = waveCurBandDb.length;
     let curBandMean = 0;
+    let maxBandDb = -120;
+    let minBandDb = 0;
     for (let b = 0; b < bandCount; b++) {
       const k0 = Math.max(1, Math.floor(REC_SPEC_BAND_EDGES[b] / df));
       const k1 = Math.min(binCount - 1, Math.max(k0, Math.ceil(REC_SPEC_BAND_EDGES[b + 1] / df)));
@@ -788,14 +790,17 @@
       const bDb = 10 * Math.log10(Math.max(bandPow / (k1 - k0 + 1), 1e-12));
       waveCurBandDb[b] = bDb;
       curBandMean += bDb;
+      if (bDb > maxBandDb) maxBandDb = bDb;
+      if (bDb < minBandDb) minBandDb = bDb;
     }
     curBandMean /= bandCount;
+    const bandContrastDb = Math.max(0, maxBandDb - minBandDb);
 
     if (!wavePrevBandDb || wavePrevBandDb.length !== bandCount) {
       wavePrevBandDb = new Float32Array(bandCount);
       for (let b = 0; b < bandCount; b++) wavePrevBandDb[b] = waveCurBandDb[b];
       const lowRumbleDominant = lowPow > sumPow * 10.0;
-      return { sfm, midFlux: 0, shapeFlux: 0, lowRumbleDominant };
+      return { sfm, midFlux: 0, shapeFlux: 0, bandContrastDb, lowRumbleDominant };
     }
 
     let prevBandMean = 0;
@@ -814,7 +819,7 @@
     const midFlux = posFluxSum / bandCount;
     const shapeFlux = shapeFluxSum / bandCount;
     const lowRumbleDominant = lowPow > sumPow * 10.0 && midFlux < 1.5 && shapeFlux < 2.2;
-    return { sfm, midFlux, shapeFlux, lowRumbleDominant };
+    return { sfm, midFlux, shapeFlux, bandContrastDb, lowRumbleDominant };
   }
 
   function disconnectRecWaveNodes() {
@@ -888,7 +893,7 @@
         waveCtx.resume().catch(() => {});
       }
       return {
-        hp: makeWaveHpCoeffs(200, waveSampleRate),
+        hp: makeWaveHpCoeffs(125, waveSampleRate),
         lp: makeWaveLpCoeffs(3400, waveSampleRate)
       };
     };
@@ -952,7 +957,7 @@
     const plotBottom = plotTop + plotH;
 
     const dispMinDb = Math.max(-82, waveFloorDb - 3);
-    const baseCeilDb = Math.min(-6, Math.max(waveFloorDb + 28, -26));
+    const baseCeilDb = Math.min(-6, Math.max(waveFloorDb + 26, -34));
     waveCeilingDb = Math.max(baseCeilDb, waveCeilingDb - dt * 6.0);
     const dispMaxDb = Math.max(dispMinDb + 24, waveCeilingDb);
     const dbToNorm = (db) => Math.max(0, Math.min(1, (db - dispMinDb) / (dispMaxDb - dispMinDb)));
@@ -1158,6 +1163,7 @@
       const preSnrDb = db - waveFloorDb;
 
       const spectralFlatness = (db >= preCutoffDb - 4 && isContSpectral) ? specFeat.sfm : 1.0;
+      const bandContrastDb = specFeat.bandContrastDb || 0;
       const isStrongHarmonic =
         harmonicity >= REC_HARMONIC_STRONG &&
         spectralFlatness <= REC_SFM_STRONG_MAX &&
@@ -1165,9 +1171,10 @@
       const isVoicedHarmonic =
         !specFeat.lowRumbleDominant && (
           (harmonicity >= REC_HARMONIC_MIN && spectralFlatness <= REC_SFM_MAX) ||
-          (harmonicity >= 0.62 && spectralFlatness <= 0.44)
+          (harmonicity >= 0.54 && spectralFlatness <= 0.56) ||
+          (bandContrastDb >= 10.5 && harmonicity >= 0.35 && spectralFlatness <= 0.50)
         );
-      const isImpulseBurst = crestDb >= REC_IMPULSE_CREST_DB && !isStrongHarmonic;
+      const isImpulseBurst = crestDb >= REC_IMPULSE_CREST_DB && !isVoicedHarmonic;
       const isCleanVoicedFrame = isVoicedHarmonic && !isImpulseBurst;
 
       // Continuous multi-window noise floor tracking throughout the entire recording
@@ -1203,7 +1210,8 @@
         waveUnvoicedTs.shift();
         waveUnvoicedDbs.shift();
       }
-      if (db > -82 && ((!isCleanVoicedFrame && !hasSpeechFlux && !isImpulseBurst) || isSteadyDrone)) {
+      const isSpeechLikeEnergy = db >= preCutoffDb - 2.0 && (isCleanVoicedFrame || hasSpeechFlux || (bandContrastDb >= 10.0 && isVoicedSpectral));
+      if (db > -82 && ((!isCleanVoicedFrame && !hasSpeechFlux && !isImpulseBurst && !isSpeechLikeEnergy) || isSteadyDrone)) {
         waveUnvoicedDbs.push(db);
         waveUnvoicedTs.push(now);
         if (waveUnvoicedDbs.length > REC_UNVOICED_FRAMES) {

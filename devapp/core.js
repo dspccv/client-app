@@ -3012,10 +3012,17 @@
   }
 
   const DSP_PRESETS = [
-    { id: 'studio', label: 'Studio Broadcast', weight: 56, presence: 54, space: 0, deEss: 36, breath: 44, comms: false },
-    { id: 'asmr', label: 'Close Mic / ASMR', weight: 34, presence: 88, space: 18, deEss: 48, breath: 16, comms: false },
-    { id: 'room', label: 'Live Room', weight: 46, presence: 38, space: 64, deEss: 30, breath: 36, comms: false },
-    { id: 'comms', label: 'Lo-Fi / Comms', weight: 0, presence: 72, space: 12, deEss: 20, breath: 50, comms: true }
+    { id: 'studio', label: 'Podcast', weight: 56, presence: 54, space: 0, deEss: 36, breath: 0 },
+    { id: 'asmr', label: 'ASMR', weight: 60, presence: 74, space: 36, deEss: 44, breath: 0 },
+    { id: 'room', label: 'Live Room', weight: 42, presence: 34, space: 64, deEss: 28, breath: 0 },
+    { id: 'lofi', label: 'Lo-Fi', weight: 54, presence: 48, space: 34, deEss: 20, breath: 0 }
+  ];
+
+  const DSP_EQ_BANDS = [
+    { id: 'body', key: 'dspEqBody', label: 'Body', freq: '120 Hz', hz: 120, type: 'lowshelf', q: 0.71 },
+    { id: 'mud', key: 'dspEqMud', label: 'Mud', freq: '320 Hz', hz: 320, type: 'peaking', q: 1.15 },
+    { id: 'focus', key: 'dspEqFocus', label: 'Focus', freq: '2.2 kHz', hz: 2200, type: 'peaking', q: 1.10 },
+    { id: 'air', key: 'dspEqAir', label: 'Air', freq: '9 kHz', hz: 9000, type: 'highshelf', q: 0.71 }
   ];
 
   function clampDspMacroPercent(v, fallback = 0) {
@@ -3026,24 +3033,39 @@
     return Math.round(clamped / 2) * 2;
   }
 
-  function normalizeDspPreset(v) {
-    const s = String(v || '').trim().toLowerCase();
-    return DSP_PRESETS.some((p) => p.id === s) ? s : '';
+  function clampDspEqDb(v, fallback = 0) {
+    if (v === undefined || v === null || v === '') return fallback;
+    const n = Number(v);
+    if (!Number.isFinite(n)) return fallback;
+    const clamped = Math.max(-6, Math.min(6, n));
+    return Math.round(clamped * 2) / 2;
   }
 
-  function matchDspPresetId(weight, presence, space, comms, deEss, breath) {
-    if (comms) return 'comms';
+  function normalizeDspPreset(v, fallback = 'studio') {
+    const s = String(v || '').trim().toLowerCase();
+    if (s === 'comms' || s === 'radio' || s === 'lofi' || s === 'lo-fi') return 'lofi';
+    if (s === 'podcast' || s === 'broadcast' || s === 'studio') return 'studio';
+    if (s === 'live' || s === 'room') return 'room';
+    if (s === 'asmr' || s === 'close') return 'asmr';
+    return fallback;
+  }
+
+  function matchDspPresetId(weight, presence, space, modeOrComms, deEss, breath) {
+    if (typeof modeOrComms === 'string') {
+      const explicit = normalizeDspPreset(modeOrComms, '');
+      if (explicit) return explicit;
+    }
+    if (modeOrComms === true) return 'lofi';
     const w = clampDspMacroPercent(weight, 0);
     const pr = clampDspMacroPercent(presence, 0);
     const sp = clampDspMacroPercent(space, 0);
     const hasDe = deEss !== undefined;
     const hasBr = breath !== undefined;
     const de = hasDe ? clampDspMacroPercent(deEss, 36) : null;
-    const br = hasBr ? clampDspMacroPercent(breath, 44) : null;
+    const br = hasBr ? clampDspMacroPercent(breath, 0) : null;
     for (let i = 0; i < DSP_PRESETS.length; i++) {
       const p = DSP_PRESETS[i];
       if (
-        !p.comms &&
         p.weight === w &&
         p.presence === pr &&
         p.space === sp &&
@@ -3053,7 +3075,7 @@
         return p.id;
       }
     }
-    return '';
+    return 'studio';
   }
 
   function clampDspBipolar20(v) {
@@ -3144,24 +3166,38 @@
       morphId: (src.morphId === 'wraith' || src.morphId === 'wraith_heavy') ? src.morphId : 'off',
       dspFilter: Boolean(src.dspFilter !== undefined ? src.dspFilter : (fb && fb.dspFilter)),
       ...(() => {
+        const legacyComms = Boolean(src.dspComms !== undefined ? src.dspComms : (fb && fb.dspComms));
+        let presetId = normalizeDspPreset(src.dspPreset, '');
+        if (!presetId && legacyComms) presetId = 'lofi';
+        if (!presetId && fb && fb.dspPreset) presetId = normalizeDspPreset(fb.dspPreset, '');
         const w = clampDspMacroPercent(src.dspWeight !== undefined ? src.dspWeight : (fb && fb.dspWeight !== undefined ? fb.dspWeight : 56), 56);
         const pr = clampDspMacroPercent(src.dspPresence !== undefined ? src.dspPresence : (fb && fb.dspPresence !== undefined ? fb.dspPresence : 54), 54);
         const sp = clampDspMacroPercent(src.dspSpace !== undefined ? src.dspSpace : (fb && fb.dspSpace !== undefined ? fb.dspSpace : 0), 0);
-        const cm = Boolean(src.dspComms !== undefined ? src.dspComms : (fb && fb.dspComms));
-        const inferredId = normalizeDspPreset(src.dspPreset) || matchDspPresetId(w, pr, sp, cm);
-        const inferredPre = inferredId ? DSP_PRESETS.find((p) => p.id === inferredId) : null;
-        const fbDe = (fb && fb.dspDeEss !== undefined) ? fb.dspDeEss : (inferredPre ? inferredPre.deEss : 36);
-        const fbBr = (fb && fb.dspBreath !== undefined) ? fb.dspBreath : (inferredPre ? inferredPre.breath : 44);
+        if (!presetId) {
+          if (sp >= 46) presetId = 'room';
+          else if (pr >= 80 && sp > 0) presetId = 'asmr';
+          else presetId = 'studio';
+        }
+        const preObj = DSP_PRESETS.find((p) => p.id === presetId) || DSP_PRESETS[0];
+        const fbDe = (fb && fb.dspDeEss !== undefined) ? fb.dspDeEss : (preObj ? preObj.deEss : 36);
+        const fbBr = (fb && fb.dspBreath !== undefined) ? fb.dspBreath : 0;
         const de = clampDspMacroPercent(src.dspDeEss !== undefined ? src.dspDeEss : fbDe, 36);
-        const br = clampDspMacroPercent(src.dspBreath !== undefined ? src.dspBreath : fbBr, 44);
+        const br = clampDspMacroPercent(src.dspBreath !== undefined ? src.dspBreath : fbBr, 0);
+        const eqBody = clampDspEqDb(src.dspEqBody !== undefined ? src.dspEqBody : (fb && fb.dspEqBody !== undefined ? fb.dspEqBody : 0), 0);
+        const eqMud = clampDspEqDb(src.dspEqMud !== undefined ? src.dspEqMud : (fb && fb.dspEqMud !== undefined ? fb.dspEqMud : 0), 0);
+        const eqFocus = clampDspEqDb(src.dspEqFocus !== undefined ? src.dspEqFocus : (fb && fb.dspEqFocus !== undefined ? fb.dspEqFocus : 0), 0);
+        const eqAir = clampDspEqDb(src.dspEqAir !== undefined ? src.dspEqAir : (fb && fb.dspEqAir !== undefined ? fb.dspEqAir : 0), 0);
         return {
+          dspPreset: presetId,
           dspWeight: w,
           dspPresence: pr,
           dspSpace: sp,
           dspDeEss: de,
           dspBreath: br,
-          dspComms: cm,
-          dspPreset: matchDspPresetId(w, pr, sp, cm, de, br)
+          dspEqBody: eqBody,
+          dspEqMud: eqMud,
+          dspEqFocus: eqFocus,
+          dspEqAir: eqAir
         };
       })(),
       tagPackEnabled,
@@ -3312,12 +3348,16 @@
       seed: norm.seed,
       morphId: norm.morphId,
       dspFilter: norm.dspFilter,
+      dspPreset: norm.dspPreset,
       dspWeight: norm.dspWeight,
       dspPresence: norm.dspPresence,
       dspSpace: norm.dspSpace,
       dspDeEss: norm.dspDeEss,
       dspBreath: norm.dspBreath,
-      dspComms: norm.dspComms,
+      dspEqBody: norm.dspEqBody,
+      dspEqMud: norm.dspEqMud,
+      dspEqFocus: norm.dspEqFocus,
+      dspEqAir: norm.dspEqAir,
       tagPackEnabled: norm.tagPackEnabled,
       tagPackSig: getTagPackSignature(norm.tagPack),
       sampleShas: shas
@@ -3503,12 +3543,16 @@
     if (normalizeTtsSeed(draft.seed) !== normalizeTtsSeed(saved.seed)) return true;
 
     if (Boolean(draft.dspFilter) !== Boolean(saved.dspFilter)) return true;
+    if (normalizeDspPreset(draft.dspPreset, 'studio') !== normalizeDspPreset(saved.dspPreset, 'studio')) return true;
     if (clampDspMacroPercent(draft.dspWeight, 56) !== clampDspMacroPercent(saved.dspWeight, 56)) return true;
     if (clampDspMacroPercent(draft.dspPresence, 54) !== clampDspMacroPercent(saved.dspPresence, 54)) return true;
     if (clampDspMacroPercent(draft.dspSpace, 0) !== clampDspMacroPercent(saved.dspSpace, 0)) return true;
     if (clampDspMacroPercent(draft.dspDeEss, 36) !== clampDspMacroPercent(saved.dspDeEss, 36)) return true;
-    if (clampDspMacroPercent(draft.dspBreath, 44) !== clampDspMacroPercent(saved.dspBreath, 44)) return true;
-    if (Boolean(draft.dspComms) !== Boolean(saved.dspComms)) return true;
+    if (clampDspMacroPercent(draft.dspBreath, 0) !== clampDspMacroPercent(saved.dspBreath, 0)) return true;
+    if (clampDspEqDb(draft.dspEqBody, 0) !== clampDspEqDb(saved.dspEqBody, 0)) return true;
+    if (clampDspEqDb(draft.dspEqMud, 0) !== clampDspEqDb(saved.dspEqMud, 0)) return true;
+    if (clampDspEqDb(draft.dspEqFocus, 0) !== clampDspEqDb(saved.dspEqFocus, 0)) return true;
+    if (clampDspEqDb(draft.dspEqAir, 0) !== clampDspEqDb(saved.dspEqAir, 0)) return true;
 
     if (Boolean(draft.tagPackEnabled !== false) !== Boolean(saved.tagPackEnabled !== false)) return true;
     if (getTagPackSignature(draft.tagPack) !== getTagPackSignature(saved.tagPack)) return true;
@@ -3621,13 +3665,16 @@
       samplingParams: samplingParams ? Object.freeze(Object.assign({}, samplingParams)) : null,
       samplingKey,
       dspFilter: Boolean(norm.dspFilter),
+      dspPreset: norm.dspPreset,
       dspWeight: norm.dspWeight,
       dspPresence: norm.dspPresence,
       dspSpace: norm.dspSpace,
       dspDeEss: norm.dspDeEss,
       dspBreath: norm.dspBreath,
-      dspComms: Boolean(norm.dspComms),
-      dspPreset: norm.dspPreset,
+      dspEqBody: norm.dspEqBody,
+      dspEqMud: norm.dspEqMud,
+      dspEqFocus: norm.dspEqFocus,
+      dspEqAir: norm.dspEqAir,
       tagPackEnabled: norm.tagPackEnabled !== false,
       tagPack: frozenTagPack,
       tagMode,
@@ -4197,13 +4244,16 @@
       handsFreeSecondaryButton: normalizeHandsFreeSecondaryButton(state.handsFreeSecondaryButton, state.handsFreeButton),
       morphId: (state.morphId === 'wraith' || state.morphId === 'wraith_heavy') ? state.morphId : 'off',
       dspFilter: Boolean(state.voiceDraft && state.voiceDraft.dspFilter),
+      dspPreset: normalizeDspPreset(state.voiceDraft && state.voiceDraft.dspPreset, 'studio'),
       dspWeight: clampDspMacroPercent(state.voiceDraft && state.voiceDraft.dspWeight, 56),
       dspPresence: clampDspMacroPercent(state.voiceDraft && state.voiceDraft.dspPresence, 54),
       dspSpace: clampDspMacroPercent(state.voiceDraft && state.voiceDraft.dspSpace, 0),
       dspDeEss: clampDspMacroPercent(state.voiceDraft && state.voiceDraft.dspDeEss, 36),
-      dspBreath: clampDspMacroPercent(state.voiceDraft && state.voiceDraft.dspBreath, 44),
-      dspComms: Boolean(state.voiceDraft && state.voiceDraft.dspComms),
-      dspPreset: normalizeDspPreset(state.voiceDraft && state.voiceDraft.dspPreset),
+      dspBreath: clampDspMacroPercent(state.voiceDraft && state.voiceDraft.dspBreath, 0),
+      dspEqBody: clampDspEqDb(state.voiceDraft && state.voiceDraft.dspEqBody, 0),
+      dspEqMud: clampDspEqDb(state.voiceDraft && state.voiceDraft.dspEqMud, 0),
+      dspEqFocus: clampDspEqDb(state.voiceDraft && state.voiceDraft.dspEqFocus, 0),
+      dspEqAir: clampDspEqDb(state.voiceDraft && state.voiceDraft.dspEqAir, 0),
       autoTts: Boolean(state.autoTts),
       aiHistoryAccess: getPersonaAiHistoryAccess(),
       activeVoicePreset: state.activeVoicePreset,
@@ -9031,7 +9081,7 @@
     HANDS_FREE_PAUSE_MIN_SEC, HANDS_FREE_PAUSE_MAX_SEC, HANDS_FREE_PAUSE_DEFAULT_SEC, HANDS_FREE_DEFAULT_RING_COLOR, HANDS_FREE_BUTTON_OPTIONS,
     PERSONA_MODES, TTS_SPEECH_MODES, LORE_DEFAULTS, LORE_KV_PREFIX, CHAT_MEMORY_LIMITS, HISTORY_COLOR_PRESETS,
     ALL_THINKING_LEVELS, CUSTOM_API_PROVIDERS, CUSTOM_API_PROVIDER_META, PROVIDER_URL_PRESETS, FALLBACK_GEMINI_MODELS, AI_HISTORY_ACCESS_OPTIONS, AI_PERSONA_ACCESS_OPTIONS,
-    TTS_MODELS, TTS_PROFILES, ELEVEN_BYOK_MODEL_ID, TTS_SAMPLING_DEFAULTS, DSP_PRESETS,
+    TTS_MODELS, TTS_PROFILES, ELEVEN_BYOK_MODEL_ID, TTS_SAMPLING_DEFAULTS, DSP_PRESETS, DSP_EQ_BANDS,
     STT_MODELS, MORPH_MODES,
     GEMINI_VOICES, GROK_FALLBACK_VOICES, MISTRAL_VOXTRAL3_FALLBACK_VOICES, MISTRAL_MINI_FALLBACK_VOICES, HEYGEN_FALLBACK_VOICES,
     ELEVENLABS_OPENROUTER_FALLBACK_VOICES, ELEVENLABS_BYOK_FALLBACK_VOICES,
@@ -9065,7 +9115,7 @@
     generatePersonaId, normalizePersonaMode, normalizeTtsSpeechMode, getActiveSpeechMode, clampLoreTokenBudget, clampLoreStickyTurns,
     normalizeUserProfile, getEffectiveUserProfile, normalizeAlternateGreetings, normalizeCardMeta, getPersonaLoreKey,
     normalizeEndpointUrl, detectProviderFromUrl, normalizeCustomApiProvider, detectCustomApiProvider, getProviderDisplayLabel, normalizeLockReasoning, normalizeSelfHostUrl, normalizePortableModelSlug, extractPortableModelFamily, resolvePortableModelId, normalizeCustomProviderEntry, normalizeCustomProviderEntries, normalizeGlobalSelfHost, normalizeCustomStt, normalizeWebSearchUrl, normalizeWebSearch, resolveWebSearchBackend, getGlobalLlmEndpoints, getAvailableLlmEndpoints, resolveLlmEndpointByKey, getActiveSessionLlmEndpoint, findGlobalKeyForProvider, getVoiceEndpointConfig, getSttEndpointConfig, getPersonaLockedModelId, getPersonaEndpointConfig, normalizeHexColor, normalizePersonaVisual, normalizePersona, isPersonaDraftDirty,
-    getLlmVendorKey, getTtsVendorKey, getLlmVendorIcon, getTtsVendorIcon, getActivePersona, getPersonaAiHistoryAccess, getEffectiveAiHistoryAccess, getPersonaAiPersonaAccess, getPersonaResolvedDisplayName, isPersonaNameTaken, makeUniquePersonaName, ensureUniquePersonaNames, clampDspMacroPercent, normalizeDspPreset, matchDspPresetId, clampDspBipolar20, clampDspCompressorPercent, normalizeVoiceSamples, generateVoiceId, normalizeVoicePreset, findVoicePresetEntry, resolveVoicePresetKey, getVoicePresetDisplayName, getPersonasLinkedToVoice, ensureVoicePresetsNormalized, computeVoiceSampleRefs, findExistingVoiceSampleBySha256, getVoicePresetFingerprint, resolveImportedVoicePreset, isVoiceDraftDirty,
+    getLlmVendorKey, getTtsVendorKey, getLlmVendorIcon, getTtsVendorIcon, getActivePersona, getPersonaAiHistoryAccess, getEffectiveAiHistoryAccess, getPersonaAiPersonaAccess, getPersonaResolvedDisplayName, isPersonaNameTaken, makeUniquePersonaName, ensureUniquePersonaNames, clampDspMacroPercent, clampDspEqDb, normalizeDspPreset, matchDspPresetId, clampDspBipolar20, clampDspCompressorPercent, normalizeVoiceSamples, generateVoiceId, normalizeVoicePreset, findVoicePresetEntry, resolveVoicePresetKey, getVoicePresetDisplayName, getPersonasLinkedToVoice, ensureVoicePresetsNormalized, computeVoiceSampleRefs, findExistingVoiceSampleBySha256, getVoicePresetFingerprint, resolveImportedVoicePreset, isVoiceDraftDirty,
     ttsModelSupportsSamplingParams, getActiveTtsSamplingParams, formatTtsSamplingKey, buildVoiceSnapshot,
     formatUsd3, formatCompactInt,
     clearWindowSelection, isEditableTarget,

@@ -12,7 +12,7 @@
   const {
     TTS_MODELS, ICONS,
     TAG_PACK_REACTIVITY_OPTIONS, TAG_PACK_TRANSITION_OPTIONS,
-    TAG_PACK_FX_RATE_OPTIONS, TAG_PACK_STAGES, DSP_PRESETS
+    TAG_PACK_FX_RATE_OPTIONS, TAG_PACK_STAGES, DSP_PRESETS, DSP_EQ_BANDS
   } = cfg;
   const {
     persistSettings,
@@ -21,7 +21,7 @@
     clampTtsTemperature, clampTtsTopP, clampTtsTopK,
     normalizeTtsSeed, normalizeEndpointUrl, normalizeSelfHostUrl,
     getTtsVendorIcon,
-    clampDspMacroPercent, normalizeDspPreset, matchDspPresetId, generateVoiceId, normalizeVoicePreset,
+    clampDspMacroPercent, clampDspEqDb, normalizeDspPreset, generateVoiceId, normalizeVoicePreset,
     resolveVoicePresetKey, getPersonasLinkedToVoice, ensureVoicePresetsNormalized, isVoiceDraftDirty,
     showToast, escapeHtml, isEditableTarget, clearWindowSelection
   } = core;
@@ -156,7 +156,7 @@
       } else if (
         'ttsId' in parsed || 'voice' in parsed || 'voiceId' in parsed ||
         'speed' in parsed || 'pitch' in parsed || 'dspFilter' in parsed ||
-        'tagPack' in parsed || 'dspWeight' in parsed || 'dspDeEss' in parsed || 'dspBreath' in parsed
+        'tagPack' in parsed || 'dspPreset' in parsed || 'dspWeight' in parsed || 'dspDeEss' in parsed || 'dspBreath' in parsed || 'dspEqBody' in parsed
       ) {
         incoming = parsed;
       }
@@ -555,6 +555,9 @@
   let dspFilterStateTextEl = null;
   let dspPresetsSectionEl = null;
   let dspPresetBtns = Object.create(null);
+  let dspEqSectionEl = null;
+  let dspEqResetBtn = null;
+  let dspEqBandsUi = Object.create(null);
   let dspWeightBlock = null;
   let dspWeightSlider = null;
   let dspWeightVal = null;
@@ -585,6 +588,148 @@
     st.textContent = `
       #audioPanel .tts-hidden {
         display: none !important;
+      }
+      #audioPanel .dsp-eq-section {
+        display: flex;
+        flex-direction: column;
+        gap: 10px;
+        padding: 13px 14px 12px;
+        border-radius: 20px;
+        background-color: var(--panel-plaque-bg, #2d2d2d);
+        transition: opacity 0.16s ease;
+      }
+      #audioPanel .dsp-eq-section.is-disabled {
+        opacity: 0.42;
+        pointer-events: none;
+      }
+      #audioPanel .dsp-eq-head {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+      }
+      #audioPanel .dsp-eq-title {
+        font-size: 13px;
+        font-weight: 500;
+        color: var(--panel-param-color, #e2e2e5);
+        letter-spacing: -0.01em;
+      }
+      #audioPanel .dsp-eq-reset-btn {
+        height: 24px;
+        padding: 0 10px;
+        border-radius: 999px;
+        background-color: var(--panel-btn-bg, rgba(255, 255, 255, 0.08));
+        color: var(--panel-value-color, #a0a0a4);
+        font-size: 11.5px;
+        font-weight: 500;
+        line-height: 1;
+        transition: background-color 0.14s ease, color 0.14s ease, opacity 0.14s ease;
+      }
+      #audioPanel .dsp-eq-reset-btn.is-dirty {
+        color: var(--panel-title-color, #ececef);
+      }
+      #audioPanel .dsp-eq-reset-btn:active:not(:disabled) {
+        background-color: var(--panel-btn-active-bg, rgba(255, 255, 255, 0.14));
+      }
+      #audioPanel .dsp-eq-reset-btn:disabled {
+        opacity: 0.36;
+        pointer-events: none;
+      }
+      #audioPanel .dsp-eq-grid {
+        display: grid;
+        grid-template-columns: repeat(4, minmax(0, 1fr));
+        gap: 6px;
+        align-items: stretch;
+      }
+      #audioPanel .dsp-eq-col {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 6px;
+        min-width: 0;
+        user-select: none;
+        -webkit-user-select: none;
+      }
+      #audioPanel .dsp-eq-val {
+        font-size: 11.5px;
+        font-weight: 600;
+        font-variant-numeric: tabular-nums;
+        color: var(--panel-value-color, #a0a0a4);
+        line-height: 1.1;
+        cursor: pointer;
+        transition: color 0.14s ease;
+      }
+      #audioPanel .dsp-eq-col.is-active .dsp-eq-val {
+        color: var(--panel-title-color, #ececef);
+      }
+      #audioPanel .dsp-eq-track-hit {
+        position: relative;
+        width: 44px;
+        height: 108px;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        touch-action: none;
+        cursor: pointer;
+        -webkit-tap-highlight-color: transparent;
+      }
+      #audioPanel .dsp-eq-track {
+        position: relative;
+        width: 6px;
+        height: 92px;
+        border-radius: 999px;
+        background-color: rgba(255, 255, 255, 0.11);
+      }
+      #audioPanel .dsp-eq-zero {
+        position: absolute;
+        left: -4px;
+        right: -4px;
+        top: 50%;
+        height: 1.5px;
+        margin-top: -0.75px;
+        border-radius: 1px;
+        background-color: rgba(255, 255, 255, 0.24);
+        pointer-events: none;
+      }
+      #audioPanel .dsp-eq-fill {
+        position: absolute;
+        left: 0;
+        right: 0;
+        border-radius: 999px;
+        background-color: rgba(255, 255, 255, 0.78);
+        pointer-events: none;
+      }
+      #audioPanel .dsp-eq-thumb {
+        position: absolute;
+        left: 50%;
+        width: 18px;
+        height: 18px;
+        border-radius: 50%;
+        background-color: #f2f2f5;
+        transform: translate(-50%, -50%);
+        pointer-events: none;
+        transition: transform 0.1s ease;
+      }
+      #audioPanel .dsp-eq-track-hit.is-dragging .dsp-eq-thumb {
+        transform: translate(-50%, -50%) scale(1.16);
+      }
+      #audioPanel .dsp-eq-meta {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 1px;
+        cursor: pointer;
+      }
+      #audioPanel .dsp-eq-lbl {
+        font-size: 12px;
+        font-weight: 500;
+        color: var(--panel-param-color, #e2e2e5);
+        line-height: 1.15;
+      }
+      #audioPanel .dsp-eq-freq {
+        font-size: 10.5px;
+        color: var(--panel-value-color, #a0a0a4);
+        line-height: 1.1;
       }
       #tagPackDynamicsSection {
         transition: opacity 0.16s ease;
@@ -836,13 +981,16 @@
         sampleTranscript: ttsSampleTranscriptInput ? ttsSampleTranscriptInput.value : state.voiceDraft.sampleTranscript,
         seed: ttsSeedInput ? ttsSeedInput.value : state.voiceDraft.seed,
         dspFilter: Boolean(state.voiceDraft && state.voiceDraft.dspFilter),
+        dspPreset: normalizeDspPreset(state.voiceDraft && state.voiceDraft.dspPreset, 'studio'),
         dspWeight: clampDspMacroPercent(state.voiceDraft && state.voiceDraft.dspWeight, 56),
         dspPresence: clampDspMacroPercent(state.voiceDraft && state.voiceDraft.dspPresence, 54),
         dspSpace: clampDspMacroPercent(state.voiceDraft && state.voiceDraft.dspSpace, 0),
         dspDeEss: clampDspMacroPercent(state.voiceDraft && state.voiceDraft.dspDeEss, 36),
-        dspBreath: clampDspMacroPercent(state.voiceDraft && state.voiceDraft.dspBreath, 44),
-        dspComms: Boolean(state.voiceDraft && state.voiceDraft.dspComms),
-        dspPreset: normalizeDspPreset(state.voiceDraft && state.voiceDraft.dspPreset),
+        dspBreath: clampDspMacroPercent(state.voiceDraft && state.voiceDraft.dspBreath, 0),
+        dspEqBody: clampDspEqDb(state.voiceDraft && state.voiceDraft.dspEqBody, 0),
+        dspEqMud: clampDspEqDb(state.voiceDraft && state.voiceDraft.dspEqMud, 0),
+        dspEqFocus: clampDspEqDb(state.voiceDraft && state.voiceDraft.dspEqFocus, 0),
+        dspEqAir: clampDspEqDb(state.voiceDraft && state.voiceDraft.dspEqAir, 0),
         tagPackEnabled: state.voiceDraft.tagPackEnabled !== false,
         tagPack: normalizeTagPack(state.voiceDraft.tagPack),
         customModelEnabled: Boolean(state.voiceDraft && state.voiceDraft.customModelEnabled),
@@ -2535,15 +2683,9 @@
 
       dspEnabledRowEl.appendChild(dspFilterToggleBtn);
 
-      const syncDraftDspPresetMatch = () => {
-        state.voiceDraft.dspPreset = matchDspPresetId(
-          state.voiceDraft.dspWeight,
-          state.voiceDraft.dspPresence,
-          state.voiceDraft.dspSpace,
-          Boolean(state.voiceDraft.dspComms),
-          state.voiceDraft.dspDeEss,
-          state.voiceDraft.dspBreath
-        );
+      const ensureDraftDspMode = () => {
+        state.voiceDraft.dspPreset = normalizeDspPreset(state.voiceDraft.dspPreset, 'studio');
+        if ('dspComms' in state.voiceDraft) delete state.voiceDraft.dspComms;
       };
 
       dspPresetsSectionEl = document.createElement('div');
@@ -2551,7 +2693,7 @@
       dspPresetsSectionEl.id = 'dspPresetsSection';
       const presetsHead = document.createElement('div');
       presetsHead.className = 'section-label';
-      presetsHead.textContent = 'Vibe Presets';
+      presetsHead.textContent = 'Preamp Mode';
       const presetsGrid = document.createElement('div');
       presetsGrid.className = 'dsp-presets-grid';
       presetsGrid.id = 'dspPresetsGrid';
@@ -2567,13 +2709,13 @@
         btn.textContent = preset.label;
         btn.addEventListener('click', () => {
           if (state.micState !== 'idle' || btn.disabled) return;
+          state.voiceDraft.dspPreset = preset.id;
           state.voiceDraft.dspWeight = preset.weight;
           state.voiceDraft.dspPresence = preset.presence;
           state.voiceDraft.dspSpace = preset.space;
           state.voiceDraft.dspDeEss = preset.deEss;
           state.voiceDraft.dspBreath = preset.breath;
-          state.voiceDraft.dspComms = Boolean(preset.comms);
-          state.voiceDraft.dspPreset = preset.id;
+          if ('dspComms' in state.voiceDraft) delete state.voiceDraft.dspComms;
           syncAudioPanelUI();
           persistSettings();
           scheduleLiveDspRepatch(true);
@@ -2584,13 +2726,199 @@
       dspPresetsSectionEl.appendChild(presetsHead);
       dspPresetsSectionEl.appendChild(presetsGrid);
 
+      // 4-Band Pre-Preamp Vocal EQ (compact vertical bar faders for voice/reference correction)
+      const eqBandList = (Array.isArray(DSP_EQ_BANDS) && DSP_EQ_BANDS.length === 4)
+        ? DSP_EQ_BANDS
+        : [
+            { id: 'body', key: 'dspEqBody', label: 'Body', freq: '120 Hz' },
+            { id: 'mud', key: 'dspEqMud', label: 'Mud', freq: '320 Hz' },
+            { id: 'focus', key: 'dspEqFocus', label: 'Focus', freq: '2.2 kHz' },
+            { id: 'air', key: 'dspEqAir', label: 'Air', freq: '9 kHz' }
+          ];
+      dspEqSectionEl = document.createElement('div');
+      dspEqSectionEl.className = 'dsp-eq-section';
+      dspEqSectionEl.id = 'dspEqSection';
+
+      const eqHead = document.createElement('div');
+      eqHead.className = 'dsp-eq-head';
+      const eqTitle = document.createElement('span');
+      eqTitle.className = 'dsp-eq-title';
+      eqTitle.textContent = 'Vocal EQ';
+      dspEqResetBtn = document.createElement('button');
+      dspEqResetBtn.type = 'button';
+      dspEqResetBtn.id = 'dspEqResetBtn';
+      dspEqResetBtn.className = 'dsp-eq-reset-btn';
+      dspEqResetBtn.textContent = 'Flat';
+      dspEqResetBtn.addEventListener('click', () => {
+        if (state.micState !== 'idle' || dspEqResetBtn.disabled) return;
+        let changed = false;
+        eqBandList.forEach((b) => {
+          if (clampDspEqDb(state.voiceDraft[b.key], 0) !== 0) {
+            state.voiceDraft[b.key] = 0;
+            changed = true;
+          }
+        });
+        if (!changed) return;
+        syncAudioPanelUI();
+        persistSettings();
+        scheduleLiveDspRepatch(true);
+      });
+      eqHead.appendChild(eqTitle);
+      eqHead.appendChild(dspEqResetBtn);
+
+      const eqGrid = document.createElement('div');
+      eqGrid.className = 'dsp-eq-grid';
+      eqGrid.id = 'dspEqGrid';
+      dspEqBandsUi = Object.create(null);
+
+      eqBandList.forEach((band) => {
+        const col = document.createElement('div');
+        col.className = 'dsp-eq-col';
+        col.id = `dspEqCol-${band.id}`;
+
+        const valEl = document.createElement('span');
+        valEl.className = 'dsp-eq-val';
+        valEl.id = `dspEqVal-${band.id}`;
+        valEl.textContent = '0.0';
+
+        const hitEl = document.createElement('div');
+        hitEl.className = 'dsp-eq-track-hit';
+        hitEl.id = `dspEqSlider-${band.id}`;
+        hitEl.tabIndex = 0;
+        hitEl.setAttribute('role', 'slider');
+        hitEl.setAttribute('aria-label', `${band.label} EQ (${band.freq})`);
+        hitEl.setAttribute('aria-orientation', 'vertical');
+        hitEl.setAttribute('aria-valuemin', '-6');
+        hitEl.setAttribute('aria-valuemax', '6');
+        hitEl.setAttribute('aria-valuenow', '0');
+
+        const trackEl = document.createElement('div');
+        trackEl.className = 'dsp-eq-track';
+        const zeroEl = document.createElement('div');
+        zeroEl.className = 'dsp-eq-zero';
+        const fillEl = document.createElement('div');
+        fillEl.className = 'dsp-eq-fill';
+        const thumbEl = document.createElement('div');
+        thumbEl.className = 'dsp-eq-thumb';
+        trackEl.appendChild(zeroEl);
+        trackEl.appendChild(fillEl);
+        trackEl.appendChild(thumbEl);
+        hitEl.appendChild(trackEl);
+
+        const metaEl = document.createElement('div');
+        metaEl.className = 'dsp-eq-meta';
+        metaEl.innerHTML = `<span class="dsp-eq-lbl">${band.label}</span><span class="dsp-eq-freq">${band.freq}</span>`;
+
+        const resetBand = () => {
+          if (state.micState !== 'idle' || !state.voiceDraft || !state.voiceDraft.dspFilter) return;
+          if (clampDspEqDb(state.voiceDraft[band.key], 0) === 0) return;
+          state.voiceDraft[band.key] = 0;
+          syncAudioPanelUI();
+          persistSettings();
+          scheduleLiveDspRepatch(true);
+        };
+
+        const setBandFromClientY = (clientY) => {
+          const rect = trackEl.getBoundingClientRect();
+          if (!rect || rect.height <= 0) return false;
+          const frac = Math.max(0, Math.min(1, (rect.bottom - clientY) / rect.height));
+          const db = clampDspEqDb(-6 + frac * 12, 0);
+          const prev = clampDspEqDb(state.voiceDraft[band.key], 0);
+          if (db === prev) return false;
+          state.voiceDraft[band.key] = db;
+          syncAudioPanelUI();
+          persistSettings();
+          return true;
+        };
+
+        let activePtrId = null;
+        let ptrMoved = false;
+        let startY = 0;
+        let lastTapTs = 0;
+
+        hitEl.addEventListener('pointerdown', (e) => {
+          if (state.micState !== 'idle' || !state.voiceDraft || !state.voiceDraft.dspFilter) return;
+          if (e.pointerType === 'mouse' && e.button !== 0) return;
+          e.preventDefault();
+          const now = Date.now();
+          if (now - lastTapTs < 310) {
+            lastTapTs = 0;
+            activePtrId = null;
+            resetBand();
+            return;
+          }
+          lastTapTs = now;
+          activePtrId = e.pointerId;
+          ptrMoved = false;
+          startY = e.clientY;
+          hitEl.classList.add('is-dragging');
+          try { hitEl.setPointerCapture(e.pointerId); } catch (_) {}
+          setBandFromClientY(e.clientY);
+        });
+
+        hitEl.addEventListener('pointermove', (e) => {
+          if (activePtrId === null || e.pointerId !== activePtrId) return;
+          if (Math.abs(e.clientY - startY) > 3) ptrMoved = true;
+          setBandFromClientY(e.clientY);
+        });
+
+        const endEqDrag = (e) => {
+          if (activePtrId === null || (e && e.pointerId !== activePtrId)) return;
+          const pid = activePtrId;
+          activePtrId = null;
+          hitEl.classList.remove('is-dragging');
+          try {
+            if (hitEl.hasPointerCapture && hitEl.hasPointerCapture(pid)) {
+              hitEl.releasePointerCapture(pid);
+            }
+          } catch (_) {}
+          if (ptrMoved) lastTapTs = 0;
+          persistSettings();
+          scheduleLiveDspRepatch(true);
+        };
+        hitEl.addEventListener('pointerup', endEqDrag);
+        hitEl.addEventListener('pointercancel', endEqDrag);
+
+        hitEl.addEventListener('keydown', (e) => {
+          if (state.micState !== 'idle' || !state.voiceDraft || !state.voiceDraft.dspFilter) return;
+          const cur = clampDspEqDb(state.voiceDraft[band.key], 0);
+          let next = cur;
+          if (e.key === 'ArrowUp' || e.key === 'ArrowRight') next = clampDspEqDb(cur + 0.5, 0);
+          else if (e.key === 'ArrowDown' || e.key === 'ArrowLeft') next = clampDspEqDb(cur - 0.5, 0);
+          else if (e.key === 'PageUp') next = clampDspEqDb(cur + 1.5, 0);
+          else if (e.key === 'PageDown') next = clampDspEqDb(cur - 1.5, 0);
+          else if (e.key === 'Home') next = 0;
+          else return;
+          e.preventDefault();
+          if (next === cur) return;
+          state.voiceDraft[band.key] = next;
+          syncAudioPanelUI();
+          persistSettings();
+          scheduleLiveDspRepatch(true);
+        });
+
+        if (typeof attachDoubleTapReset === 'function') {
+          attachDoubleTapReset(valEl, resetBand);
+          attachDoubleTapReset(metaEl, resetBand);
+        }
+
+        col.appendChild(valEl);
+        col.appendChild(hitEl);
+        col.appendChild(metaEl);
+        eqGrid.appendChild(col);
+        dspEqBandsUi[band.id] = { band, col, valEl, hitEl, fillEl, thumbEl };
+      });
+
+      dspEqSectionEl.appendChild(eqHead);
+      dspEqSectionEl.appendChild(eqGrid);
+
       const weightCtrl = createAudioSliderBlock({
         idPrefix: 'dspWeight', labelText: 'Weight / Sub',
         min: 0, max: 100, step: 2, valText: '56%', minLabel: '0%', maxLabel: '100%',
         onInput: (val) => {
           if (state.micState !== 'idle') return;
           state.voiceDraft.dspWeight = clampDspMacroPercent(val, 56);
-          syncDraftDspPresetMatch();
+          ensureDraftDspMode();
           syncAudioPanelUI();
           persistSettings();
         },
@@ -2600,7 +2928,7 @@
         },
         onReset: () => {
           state.voiceDraft.dspWeight = 0;
-          syncDraftDspPresetMatch();
+          ensureDraftDspMode();
           syncAudioPanelUI();
           persistSettings();
           scheduleLiveDspRepatch(true);
@@ -2616,7 +2944,7 @@
         onInput: (val) => {
           if (state.micState !== 'idle') return;
           state.voiceDraft.dspPresence = clampDspMacroPercent(val, 54);
-          syncDraftDspPresetMatch();
+          ensureDraftDspMode();
           syncAudioPanelUI();
           persistSettings();
         },
@@ -2626,7 +2954,7 @@
         },
         onReset: () => {
           state.voiceDraft.dspPresence = 0;
-          syncDraftDspPresetMatch();
+          ensureDraftDspMode();
           syncAudioPanelUI();
           persistSettings();
           scheduleLiveDspRepatch(true);
@@ -2642,7 +2970,7 @@
         onInput: (val) => {
           if (state.micState !== 'idle') return;
           state.voiceDraft.dspSpace = clampDspMacroPercent(val, 0);
-          syncDraftDspPresetMatch();
+          ensureDraftDspMode();
           syncAudioPanelUI();
           persistSettings();
         },
@@ -2652,7 +2980,7 @@
         },
         onReset: () => {
           state.voiceDraft.dspSpace = 0;
-          syncDraftDspPresetMatch();
+          ensureDraftDspMode();
           syncAudioPanelUI();
           persistSettings();
           scheduleLiveDspRepatch(true);
@@ -2668,7 +2996,7 @@
         onInput: (val) => {
           if (state.micState !== 'idle') return;
           state.voiceDraft.dspDeEss = clampDspMacroPercent(val, 36);
-          syncDraftDspPresetMatch();
+          ensureDraftDspMode();
           syncAudioPanelUI();
           persistSettings();
         },
@@ -2678,7 +3006,7 @@
         },
         onReset: () => {
           state.voiceDraft.dspDeEss = 0;
-          syncDraftDspPresetMatch();
+          ensureDraftDspMode();
           syncAudioPanelUI();
           persistSettings();
           scheduleLiveDspRepatch(true);
@@ -2690,11 +3018,11 @@
 
       const breathCtrl = createAudioSliderBlock({
         idPrefix: 'dspBreath', labelText: 'Breath Control',
-        min: 0, max: 100, step: 2, valText: '44%', minLabel: '0%', maxLabel: '100%',
+        min: 0, max: 100, step: 2, valText: '0%', minLabel: '0%', maxLabel: '100%',
         onInput: (val) => {
           if (state.micState !== 'idle') return;
-          state.voiceDraft.dspBreath = clampDspMacroPercent(val, 44);
-          syncDraftDspPresetMatch();
+          state.voiceDraft.dspBreath = clampDspMacroPercent(val, 0);
+          ensureDraftDspMode();
           syncAudioPanelUI();
           persistSettings();
         },
@@ -2704,7 +3032,7 @@
         },
         onReset: () => {
           state.voiceDraft.dspBreath = 0;
-          syncDraftDspPresetMatch();
+          ensureDraftDspMode();
           syncAudioPanelUI();
           persistSettings();
           scheduleLiveDspRepatch(true);
@@ -2717,6 +3045,7 @@
       dspAccordionBody.innerHTML = '';
       dspAccordionBody.appendChild(dspEnabledRowEl);
       dspAccordionBody.appendChild(dspPresetsSectionEl);
+      dspAccordionBody.appendChild(dspEqSectionEl);
       dspAccordionBody.appendChild(dspWeightBlock);
       dspAccordionBody.appendChild(dspPresenceBlock);
       dspAccordionBody.appendChild(dspSpaceBlock);
@@ -3006,9 +3335,7 @@
     }
 
     const dspOn = Boolean(state.voiceDraft && state.voiceDraft.dspFilter);
-    const dspCommsOn = Boolean(state.voiceDraft && state.voiceDraft.dspComms);
     const dspDis = !dspOn || isMicLocked;
-    const weightDis = dspDis || dspCommsOn;
     if (dspPresetsSectionEl) {
       dspPresetsSectionEl.classList.toggle('is-disabled', dspDis);
     }
@@ -3019,16 +3346,20 @@
       if (dspDis) btn.setAttribute('aria-disabled', 'true');
       else btn.removeAttribute('aria-disabled');
     });
-    if (dspWeightBlock) dspWeightBlock.classList.toggle('is-disabled', weightDis);
-    if (dspWeightSlider) {
-      dspWeightSlider.disabled = weightDis;
-      if (weightDis) dspWeightSlider.setAttribute('aria-disabled', 'true');
-      else dspWeightSlider.removeAttribute('aria-disabled');
+    if (dspEqSectionEl) {
+      dspEqSectionEl.classList.toggle('is-disabled', dspDis);
     }
-    [dspPresenceBlock, dspSpaceBlock, dspDeEssBlock, dspBreathBlock].forEach((b) => {
+    Object.keys(dspEqBandsUi).forEach((bid) => {
+      const uiBand = dspEqBandsUi[bid];
+      if (!uiBand || !uiBand.hitEl) return;
+      uiBand.hitEl.tabIndex = dspDis ? -1 : 0;
+      if (dspDis) uiBand.hitEl.setAttribute('aria-disabled', 'true');
+      else uiBand.hitEl.removeAttribute('aria-disabled');
+    });
+    [dspWeightBlock, dspPresenceBlock, dspSpaceBlock, dspDeEssBlock, dspBreathBlock].forEach((b) => {
       if (b) b.classList.toggle('is-disabled', dspDis);
     });
-    [dspPresenceSlider, dspSpaceSlider, dspDeEssSlider, dspBreathSlider].forEach((s) => {
+    [dspWeightSlider, dspPresenceSlider, dspSpaceSlider, dspDeEssSlider, dspBreathSlider].forEach((s) => {
       if (!s) return;
       s.disabled = dspDis;
       if (dspDis) s.setAttribute('aria-disabled', 'true');
@@ -3171,11 +3502,10 @@
     const dspPresencePct = clampDspMacroPercent(d.dspPresence, 54);
     const dspSpacePct = clampDspMacroPercent(d.dspSpace, 0);
     const dspDeEssPct = clampDspMacroPercent(d.dspDeEss, 36);
-    const dspBreathPct = clampDspMacroPercent(d.dspBreath, 44);
-    const dspCommsOn = Boolean(d.dspComms);
-    const activeDspPresetId = matchDspPresetId(dspWeightPct, dspPresencePct, dspSpacePct, dspCommsOn, dspDeEssPct, dspBreathPct);
+    const dspBreathPct = clampDspMacroPercent(d.dspBreath, 0);
+    const activeDspPresetId = normalizeDspPreset(d.dspPreset, d.dspComms ? 'lofi' : 'studio');
     if (dspWeightSlider) dspWeightSlider.value = String(dspWeightPct);
-    if (dspWeightVal) dspWeightVal.textContent = dspCommsOn ? 'Comms' : `${dspWeightPct}%`;
+    if (dspWeightVal) dspWeightVal.textContent = `${dspWeightPct}%`;
     if (dspPresenceSlider) dspPresenceSlider.value = String(dspPresencePct);
     if (dspPresenceVal) dspPresenceVal.textContent = `${dspPresencePct}%`;
     if (dspSpaceSlider) dspSpaceSlider.value = String(dspSpacePct);
@@ -3191,6 +3521,45 @@
       btn.classList.toggle('is-active', isAct);
       btn.setAttribute('aria-pressed', String(isAct));
     });
+
+    let anyEqNonZero = false;
+    Object.keys(dspEqBandsUi).forEach((bid) => {
+      const uiBand = dspEqBandsUi[bid];
+      if (!uiBand) return;
+      const db = clampDspEqDb(d[uiBand.band.key], 0);
+      if (Math.abs(db) >= 0.05) anyEqNonZero = true;
+      const norm = (db + 6) / 12; // 0 = -6 dB (bottom), 0.5 = 0 dB (mid), 1 = +6 dB (top)
+      const topPct = (1 - norm) * 100;
+      if (uiBand.valEl) {
+        uiBand.valEl.textContent = db > 0 ? `+${db.toFixed(1)}` : (db < 0 ? db.toFixed(1) : '0.0');
+      }
+      if (uiBand.col) {
+        uiBand.col.classList.toggle('is-active', Math.abs(db) >= 0.05);
+      }
+      if (uiBand.hitEl) {
+        uiBand.hitEl.setAttribute('aria-valuenow', db.toFixed(1));
+      }
+      if (uiBand.thumbEl) {
+        uiBand.thumbEl.style.top = `${topPct.toFixed(2)}%`;
+      }
+      if (uiBand.fillEl) {
+        if (db > 0) {
+          uiBand.fillEl.style.top = `${topPct.toFixed(2)}%`;
+          uiBand.fillEl.style.height = `${(50 - topPct).toFixed(2)}%`;
+        } else if (db < 0) {
+          uiBand.fillEl.style.top = '50%';
+          uiBand.fillEl.style.height = `${(topPct - 50).toFixed(2)}%`;
+        } else {
+          uiBand.fillEl.style.top = '50%';
+          uiBand.fillEl.style.height = '0%';
+        }
+      }
+    });
+    if (dspEqResetBtn) {
+      const dspDisNow = !Boolean(d.dspFilter) || state.micState !== 'idle';
+      dspEqResetBtn.disabled = dspDisNow || !anyEqNonZero;
+      dspEqResetBtn.classList.toggle('is-dirty', anyEqNonZero);
+    }
 
     if (dspFilterToggleBtn) {
       const on = Boolean(d.dspFilter);

@@ -16,7 +16,7 @@
     recordUsageEntry, captureRateLimitHeaders,
     getTtsProfile, getTtsTagMode, parseTagPack, getTagPackSignature,
     getVoiceEndpointConfig, findGlobalKeyForProvider, normalizeEndpointUrl,
-    clampDspMacroPercent, getActiveTtsSamplingParams, formatTtsSamplingKey, buildVoiceSnapshot,
+    clampDspMacroPercent, clampDspEqDb, normalizeDspPreset, getActiveTtsSamplingParams, formatTtsSamplingKey, buildVoiceSnapshot,
     showToast, getActiveChat, normalizeTtsSpeechMode, getActiveSpeechMode,
     setAudioSessionType, setPreservesPitch,
     getDecodeAudioContext, closeDecodeAudioContext, getSharedDecodeAudioCtx,
@@ -1427,7 +1427,7 @@
      LAYER 3: OFFLINE 44.1 kHz STUDIO PREAMP DSP & WAV PITCH PATCH
      ========================================================================= */
   const dspRoomIrCache = new Map();
-  let cachedCommsDriveCurve = null;
+  const dspShaperCurveCache = new Map();
   let dspRenderQueueTail = Promise.resolve();
 
   function runSerializedDspTask(taskFn) {
@@ -1436,32 +1436,59 @@
     return next;
   }
 
+  function safeClampEqDb(v) {
+    if (typeof clampDspEqDb === 'function') return clampDspEqDb(v, 0);
+    const n = Number(v);
+    if (!Number.isFinite(n)) return 0;
+    return Math.round(Math.max(-6, Math.min(6, n)) * 2) / 2;
+  }
+
+  function safeNormPreset(raw, legacyComms) {
+    if (typeof normalizeDspPreset === 'function') {
+      const p = normalizeDspPreset(raw, '');
+      if (p) return p;
+      return legacyComms ? 'lofi' : 'studio';
+    }
+    const s = String(raw || '').trim().toLowerCase();
+    if (s === 'asmr' || s === 'room' || s === 'lofi' || s === 'studio') return s;
+    if (s === 'comms' || legacyComms) return 'lofi';
+    return 'studio';
+  }
+
   function getCurrentTtsDspOptions(pitchOverride, draftOverride = null) {
     const d = (draftOverride && typeof draftOverride === 'object') ? draftOverride : (state.voiceDraft || {});
     const dspFilter = Boolean(d.dspFilter);
+    const preset = dspFilter ? safeNormPreset(d.dspPreset, Boolean(d.dspComms)) : 'studio';
     const weightPct = dspFilter ? clampDspMacroPercent(d.dspWeight, 56) : 0;
     const presencePct = dspFilter ? clampDspMacroPercent(d.dspPresence, 54) : 0;
     const spacePct = dspFilter ? clampDspMacroPercent(d.dspSpace, 0) : 0;
     const deEssPct = dspFilter ? clampDspMacroPercent(d.dspDeEss, 36) : 0;
-    const breathPct = dspFilter ? clampDspMacroPercent(d.dspBreath, 44) : 0;
-    const comms = dspFilter ? Boolean(d.dspComms) : false;
+    const breathPct = dspFilter ? clampDspMacroPercent(d.dspBreath, 0) : 0;
+    const eqBody = dspFilter ? safeClampEqDb(d.dspEqBody) : 0;
+    const eqMud = dspFilter ? safeClampEqDb(d.dspEqMud) : 0;
+    const eqFocus = dspFilter ? safeClampEqDb(d.dspEqFocus) : 0;
+    const eqAir = dspFilter ? safeClampEqDb(d.dspEqAir) : 0;
     const rawPitch = pitchOverride !== undefined ? pitchOverride : d.pitch;
     const safePitch = Math.round(Math.max(0.75, Math.min(1.25, Number(rawPitch) || 1.0)) * 100) / 100;
     return {
       dspFilter,
+      preset,
       weightPct,
       presencePct,
       spacePct,
       deEssPct,
       breathPct,
-      comms,
+      eqBody,
+      eqMud,
+      eqFocus,
+      eqAir,
       weight: weightPct / 100,
       presence: presencePct / 100,
       space: spacePct / 100,
       deEss: deEssPct / 100,
       breath: breathPct / 100,
       pitch: safePitch,
-      key: `dsp=${dspFilter ? 1 : 0}|w=${weightPct}|pr=${presencePct}|sp=${spacePct}|de=${deEssPct}|br=${breathPct}|cm=${comms ? 1 : 0}|p=${safePitch.toFixed(2)}`
+      key: `dsp=${dspFilter ? 1 : 0}|m=${preset}|w=${weightPct}|pr=${presencePct}|sp=${spacePct}|de=${deEssPct}|br=${breathPct}|eq=${eqBody},${eqMud},${eqFocus},${eqAir}|p=${safePitch.toFixed(2)}`
     };
   }
 
@@ -1860,7 +1887,7 @@
                   }
                 }
 
-                const maxAttenDb = Math.pow(breathAmt, 0.90) * 28.0;
+                const maxAttenDb = Math.pow(breathAmt, 0.95) * 7.5;
                 const minGain = Math.pow(10, -maxAttenDb / 20);
                 const frameGain = new Float32Array(numFrames);
                 for (let i = 0; i < numFrames; i++) {
@@ -1882,7 +1909,7 @@
                   smoothTmp = swap;
                 }
 
-                const lpBrB = 1 - Math.exp((-2 * Math.PI * 1600) / fs);
+                const lpBrB = 1 - Math.exp((-2 * Math.PI * 2200) / fs);
                 const invGainSpan = 1 / Math.max(0.05, 1 - minGain);
                 let lpBrY = 0;
 
@@ -1990,20 +2017,48 @@
     return monoSamples;
   }
 
-  // Warm soft-clip transfer curve for Lo-Fi / Comms (subtle radio/helmet saturation without harsh digital clipping)
-  function getCommsWaveShaperCurve() {
-    if (cachedCommsDriveCurve) return cachedCommsDriveCurve;
-    const n = 2048;
+  // Cached DC-centered analog saturation transfer curves for Podcast transformer, ASMR air exciter & Lo-Fi tape/radio
+  function getPreampWaveShaperCurve(kind, driveVal = 1.3) {
+    const qDrive = Math.round(Math.max(0.8, Math.min(4.0, Number(driveVal) || 1.3)) * 10) / 10;
+    const key = `${kind}:${qDrive}`;
+    let cached = dspShaperCurveCache.get(key);
+    if (cached) return cached;
+
+    const n = 2049; // odd length guarantees exact zero crossing at midpoint
     const curve = new Float32Array(n);
-    const drive = 2.6;
-    const norm = Math.tanh(drive);
-    for (let i = 0; i < n; i++) {
-      const x = (i * 2) / (n - 1) - 1;
-      // Mild asymmetric warmth (tiny 2nd-harmonic radio grit)
-      const biased = x + 0.06 * x * x;
-      curve[i] = Math.tanh(drive * biased) / norm;
+    if (kind === 'transformer') {
+      // Subtle Neve-style asymmetric iron warmth (low 2nd/3rd harmonics, transparent near 0)
+      const norm = Math.tanh(qDrive);
+      const dcOff = Math.tanh(0);
+      for (let i = 0; i < n; i++) {
+        const x = (i * 2) / (n - 1) - 1;
+        const asym = x + 0.032 * x * x * (1 - Math.abs(x) * 0.35);
+        curve[i] = (Math.tanh(qDrive * asym) - dcOff) / norm;
+      }
+    } else if (kind === 'exciter') {
+      // Gentle upper-harmonic air sheen for ASMR >8.5 kHz side-branch
+      const norm = Math.tanh(qDrive);
+      for (let i = 0; i < n; i++) {
+        const x = (i * 2) / (n - 1) - 1;
+        const h = x + 0.08 * x * x;
+        curve[i] = Math.tanh(qDrive * h) / norm;
+      }
+    } else {
+      // Analog magnetic tape saturation (scales cleanly into vintage radio grit at higher drive)
+      const bias = 0.045 + Math.max(0, qDrive - 1.4) * 0.02;
+      const norm = Math.tanh(qDrive);
+      for (let i = 0; i < n; i++) {
+        const x = (i * 2) / (n - 1) - 1;
+        const biased = x + bias * x * x;
+        curve[i] = Math.tanh(qDrive * biased) / norm;
+      }
     }
-    cachedCommsDriveCurve = curve;
+    curve[(n - 1) >> 1] = 0;
+
+    if (dspShaperCurveCache.size >= 12) {
+      dspShaperCurveCache.delete(dspShaperCurveCache.keys().next().value);
+    }
+    dspShaperCurveCache.set(key, curve);
     return curve;
   }
 
@@ -2063,48 +2118,144 @@
     return { channels: [chL, chR], sampleRate: meta.origSampleRate || NATIVE_MP3_DECODE_RATE };
   }
 
-  // Deterministic decorrelated 2-channel live studio room IR stored as plain JS Float32Arrays (zero AudioBuffer pinning)
-  function getDeterministicStereoRoomIR(ctx, sampleRate, durationSec, preDelaySec, decayPower, lpHz) {
-    const key = `st:${sampleRate}:${durationSec}:${preDelaySec}:${decayPower}:${lpHz}`;
+  // Deterministic 3D geometric image-source early reflections + 3-band frequency-dependent velvet-noise room IR
+  // Stored as plain Float32Arrays (zero AudioBuffer pinning), energy-normalized for ConvolverNode(normalize = false)
+  function getGeometricStereoRoomIR(ctx, sampleRate, variant, durationSec, spaceAmt) {
+    const qSpace = Math.round(Math.max(0, Math.min(1, Number(spaceAmt) || 0.5)) * 20) / 20;
+    const qDur = Math.round(Math.max(0.10, Math.min(0.45, Number(durationSec) || 0.28)) * 100) / 100;
+    const key = `geo:${variant}:${sampleRate}:${qDur}:${qSpace}`;
     let cached = dspRoomIrCache.get(key);
-    if (!cached) {
-      const length = Math.max(256, Math.round(sampleRate * durationSec));
-      const preFrames = Math.max(0, Math.round(sampleRate * preDelaySec));
-      const rc = 1 / (2 * Math.PI * lpHz);
-      const dt = 1 / sampleRate;
-      const alpha = dt / (rc + dt);
 
-      const channelSeeds = [0x524F4F4D, 0x3A91C75B];
-      const earlyTapsByChannel = [
-        [[0.007, 0.30], [0.014, -0.22], [0.023, 0.16], [0.036, -0.11]],
-        [[0.009, -0.28], [0.018, 0.21], [0.029, -0.15], [0.041, 0.10]]
-      ];
-      const chArrays = [new Float32Array(length), new Float32Array(length)];
+    if (!cached) {
+      const sr = Math.max(8000, Number(sampleRate) || 44100);
+      const length = Math.max(512, Math.round(sr * qDur));
+      const chL = new Float32Array(length);
+      const chR = new Float32Array(length);
+
+      // Asymmetric acoustic room dimensions (meters) prevent periodic flutter / metallic comb ringing
+      const dims = variant === 'booth'
+        ? { Lx: 2.25, Ly: 2.85, Lz: 2.35, sx: 0.92, sy: 1.05, sz: 1.38, mx: 1.32, my: 1.52, mz: 1.36, refl: 0.56, earlyScale: 0.34, tailScale: 0.36, targetE: 0.44 }
+        : (variant === 'lofi'
+          ? { Lx: 3.10, Ly: 3.90, Lz: 2.55, sx: 1.15, sy: 1.35, sz: 1.40, mx: 1.85, my: 2.05, mz: 1.36, refl: 0.68, earlyScale: 0.38, tailScale: 0.48, targetE: 0.50 }
+          : { Lx: 3.70, Ly: 4.90, Lz: 2.85, sx: 1.25, sy: 1.55, sz: 1.45, mx: 2.15, my: 2.30, mz: 1.38, refl: 0.74, earlyScale: 0.44, tailScale: 0.54, targetE: 0.60 });
+
+      const cSound = 343.0;
+      const micL = [dims.mx - 0.14, dims.my + 0.03, dims.mz];
+      const micR = [dims.mx + 0.14, dims.my - 0.03, dims.mz];
+      const directDist = Math.hypot(dims.mx - dims.sx, dims.my - dims.sy, dims.mz - dims.sz);
+      const tDirect = directDist / cSound;
+
+      // 1st & 2nd order 3D image-source reflections with wall HF absorption kernel
+      for (let nx = -2; nx <= 2; nx++) {
+        for (let ny = -2; ny <= 2; ny++) {
+          for (let nz = -2; nz <= 2; nz++) {
+            const order = Math.abs(nx) + Math.abs(ny) + Math.abs(nz);
+            if (order === 0 || order > 2) continue;
+            const ix = nx * dims.Lx + ((nx & 1) === 0 ? dims.sx : (dims.Lx - dims.sx));
+            const iy = ny * dims.Ly + ((ny & 1) === 0 ? dims.sy : (dims.Ly - dims.sy));
+            const iz = nz * dims.Lz + ((nz & 1) === 0 ? dims.sz : (dims.Lz - dims.sz));
+            const dL = Math.hypot(micL[0] - ix, micL[1] - iy, micL[2] - iz);
+            const dR = Math.hypot(micR[0] - ix, micR[1] - iy, micR[2] - iz);
+            const tL = dL / cSound - tDirect;
+            const tR = dR / cSound - tDirect;
+            if (tL <= 0.0022 || tR <= 0.0022 || tL >= 0.046 || tR >= 0.046) continue;
+
+            const polarity = ((nx + ny + nz) & 1) === 0 ? 1 : -1;
+            const coeff = Math.pow(dims.refl, order) * polarity * dims.earlyScale;
+            const ampL = coeff * (directDist / Math.max(0.45, dL));
+            const ampR = coeff * (directDist / Math.max(0.45, dR));
+            const pL = Math.round(tL * sr);
+            const pR = Math.round(tR * sr);
+            const wSide = order === 1 ? 0.22 : 0.29;
+            const wCenter = 1 - 2 * wSide;
+
+            if (pL >= 1 && pL < length - 1) {
+              chL[pL - 1] += ampL * wSide;
+              chL[pL] += ampL * wCenter;
+              chL[pL + 1] += ampL * wSide;
+            }
+            if (pR >= 1 && pR < length - 1) {
+              chR[pR - 1] += ampR * wSide;
+              chR[pR] += ampR * wCenter;
+              chR[pR + 1] += ampR * wSide;
+            }
+          }
+        }
+      }
+
+      // 3-band frequency-dependent velvet-noise diffuse tail (curtains/furniture damp highs 3-4x faster than low-mids)
+      const preTail = Math.min(length - 64, Math.max(128, Math.round(0.015 * sr)));
+      const tauScale = variant === 'booth' ? 0.55 : (variant === 'lofi' ? 0.72 : 1.0);
+      const tauLow = (0.088 + qSpace * 0.092) * tauScale;
+      const tauMid = (0.054 + qSpace * 0.056) * tauScale;
+      const tauHi = (0.022 + qSpace * 0.020) * tauScale;
+
+      const aLp900 = 1 - Math.exp((-2 * Math.PI * 900) / sr);
+      const aLp3600 = 1 - Math.exp((-2 * Math.PI * (variant === 'lofi' ? 2800 : 3600)) / sr);
+      const aHp185 = Math.exp((-2 * Math.PI * 185) / sr);
+      const hpG = 0.5 * (1 + aHp185);
+      const grid = Math.max(12, Math.round(sr / 2200));
+      const seeds = [0x524F4F4D, 0x3A91C75B];
+      const channels = [chL, chR];
+      const fadeInSamples = Math.max(1, Math.round(0.018 * sr));
+      const fadeOutSamples = Math.max(1, Math.round(0.024 * sr));
 
       for (let chIdx = 0; chIdx < 2; chIdx++) {
-        const ch = chArrays[chIdx];
-        let seed = channelSeeds[chIdx];
-        let lpState = 0;
-        for (let i = preFrames; i < length; i++) {
+        const out = channels[chIdx];
+        const velvet = new Float32Array(length);
+        let seed = seeds[chIdx];
+        for (let pos = preTail; pos + grid < length; pos += grid) {
           seed ^= (seed << 13);
           seed ^= (seed >>> 17);
           seed ^= (seed << 5);
-          const white = ((seed >>> 0) / 4294967295) * 2 - 1;
-          const t = (i - preFrames) / Math.max(1, length - preFrames);
-          const env = Math.pow(1 - t, decayPower);
-          lpState += alpha * (white - lpState);
-          ch[i] = lpState * env;
+          const off = (seed >>> 0) % grid;
+          const sgn = ((seed >>> 16) & 1) ? 1 : -1;
+          velvet[pos + off] = sgn;
         }
-        earlyTapsByChannel[chIdx].forEach(([sec, amp]) => {
-          const pos = Math.round(sec * sampleRate);
-          if (pos >= 0 && pos < length) ch[pos] += amp;
-        });
+        let lp900 = 0;
+        let lp3600 = 0;
+        let hpX1 = 0;
+        let hpY1 = 0;
+        for (let i = preTail; i < length; i++) {
+          const x = velvet[i];
+          lp900 += aLp900 * (x - lp900);
+          lp3600 += aLp3600 * (x - lp3600);
+          const bLow = lp900;
+          const bMid = lp3600 - lp900;
+          const bHi = x - lp3600;
+          const rel = i - preTail;
+          const t = rel / sr;
+          const fIn = rel < fadeInSamples ? (rel / fadeInSamples) : 1;
+          const rem = length - 1 - i;
+          const fOut = rem < fadeOutSamples ? (rem / fadeOutSamples) : 1;
+          const y = fIn * fOut * (
+            bLow * Math.exp(-t / tauLow) * 1.15 +
+            bMid * Math.exp(-t / tauMid) * 0.95 +
+            bHi * Math.exp(-t / tauHi) * (variant === 'lofi' ? 0.25 : 0.52)
+          );
+          const hpY = hpG * (y - hpX1) + aHp185 * hpY1;
+          hpX1 = y;
+          hpY1 = hpY;
+          out[i] += hpY * dims.tailScale;
+        }
       }
 
-      if (dspRoomIrCache.size >= 2) {
+      // Deterministic calibrated RMS energy normalization
+      let sumSq = 0;
+      for (let i = 0; i < length; i++) {
+        sumSq += chL[i] * chL[i] + chR[i] * chR[i];
+      }
+      const rmsE = Math.sqrt(Math.max(1e-10, sumSq * 0.5));
+      const scale = dims.targetE / rmsE;
+      for (let i = 0; i < length; i++) {
+        chL[i] *= scale;
+        chR[i] *= scale;
+      }
+
+      if (dspRoomIrCache.size >= 4) {
         dspRoomIrCache.delete(dspRoomIrCache.keys().next().value);
       }
-      cached = { left: chArrays[0], right: chArrays[1], length };
+      cached = { left: chL, right: chR, length };
       dspRoomIrCache.set(key, cached);
     }
 
@@ -2112,6 +2263,76 @@
     buf.getChannelData(0).set(cached.left);
     buf.getChannelData(1).set(cached.right);
     return buf;
+  }
+
+  // Subtle speech-enveloped warm analog tape/vinyl texture for Lo-Fi (strictly fades to zero in pauses & chunk edges)
+  function applyLofiAnalogTexture(channels, sampleRate, spaceAmt, presenceAmt, radioMorph) {
+    if (!Array.isArray(channels) || channels.length === 0 || !channels[0] || channels[0].length < 256) return;
+    const texAmt = Math.max(spaceAmt * 0.85, radioMorph * 0.75);
+    if (texAmt <= 0.04) return;
+
+    const fs = Math.max(8000, Number(sampleRate) || 44100);
+    const chCount = channels.length >= 2 ? 2 : 1;
+    const n = channels[0].length;
+    const chL = channels[0];
+    const chR = chCount === 2 ? channels[1] : null;
+
+    // Gentle -46 to -40 dBFS analog bed, gated smoothly by speech envelope so silence stays clean
+    const baseLevel = (0.0042 + texAmt * 0.0052) * (1 + radioMorph * 0.55);
+    const attA = Math.exp(-1 / (0.018 * fs));
+    const relA = Math.exp(-1 / (0.140 * fs));
+    const lpCut = radioMorph > 0.35 ? 3200 : 4800;
+    const lpB = 1 - Math.exp((-2 * Math.PI * lpCut) / fs);
+    const hpA = Math.exp((-2 * Math.PI * 380) / fs);
+    const hpG = 0.5 * (1 + hpA);
+
+    let env = 0;
+    let seed = 0x4C4F4649 ^ (n & 0xFFFF);
+    let lpL = 0, hpX1L = 0, hpY1L = 0;
+    let lpR = 0, hpX1R = 0, hpY1R = 0;
+    let crackleHold = 0;
+
+    for (let i = 0; i < n; i++) {
+      const sL = chL[i];
+      const mag = chR ? 0.5 * (Math.abs(sL) + Math.abs(chR[i])) : Math.abs(sL);
+      env = (mag > env ? attA : relA) * env + (1 - (mag > env ? attA : relA)) * mag;
+      // Smooth speech-presence gate (0 in dead silence, 1 during speech)
+      const gate = Math.max(0, Math.min(1, (env - 0.0045) / 0.024));
+      if (gate <= 0.001) continue;
+
+      seed ^= (seed << 13);
+      seed ^= (seed >>> 17);
+      seed ^= (seed << 5);
+      const wL = ((seed >>> 0) / 4294967295) * 2 - 1;
+      lpL += lpB * (wL - lpL);
+      const nL = hpG * (lpL - hpX1L) + hpA * hpY1L;
+      hpX1L = lpL;
+      hpY1L = nL;
+
+      // Occasional micro vinyl dust tick (soft & subtle, disabled in full radio morph)
+      let tick = 0;
+      if (crackleHold > 0) {
+        crackleHold -= 1;
+      } else if (radioMorph < 0.4 && spaceAmt > 0.12 && ((seed >>> 0) % 16500) === 0) {
+        tick = ((seed & 1) ? 1 : -1) * (0.012 + spaceAmt * 0.010);
+        crackleHold = Math.round(fs * 0.09);
+      }
+
+      const g = gate * baseLevel;
+      chL[i] = sL + nL * g + tick * gate;
+
+      if (chR) {
+        seed ^= (seed << 13);
+        seed ^= (seed >>> 17);
+        seed ^= (seed << 5);
+        const wR = ((seed >>> 0) / 4294967295) * 2 - 1;
+        lpR += lpB * (wR - lpR);
+        const nR = hpG * (lpR - hpX1R) + hpA * hpY1R;
+        hpX1R = lpR;
+        hpY1R = nR;
+        chR[i] = chR[i] + nR * g + tick * gate * 0.65;
+      }
+    }
   }
 
   // ITU-R BS.1770 K-weighted dual-gate (100 ms blocks, -50 dBFS abs / -10 dB rel) linked mono/stereo loudness leveling + soft limiter
@@ -2353,12 +2574,19 @@
 
     const safePitch = Math.max(0.75, Math.min(1.25, Number(dspOpts.pitch) || 1.0));
     const dspOn = Boolean(dspOpts.dspFilter);
+    const preset = dspOn ? safeNormPreset(dspOpts.preset, false) : 'studio';
     const weightAmt = dspOn ? Math.max(0, Math.min(1, Number(dspOpts.weight) || 0)) : 0;
     const presenceAmt = dspOn ? Math.max(0, Math.min(1, Number(dspOpts.presence) || 0)) : 0;
     const spaceAmt = dspOn ? Math.max(0, Math.min(1, Number(dspOpts.space) || 0)) : 0;
     const deEssAmt = dspOn ? Math.max(0, Math.min(1, Number(dspOpts.deEss) || 0)) : 0;
     const breathAmt = dspOn ? Math.max(0, Math.min(1, Number(dspOpts.breath) || 0)) : 0;
-    const commsOn = Boolean(dspOn && dspOpts.comms);
+    const eqBody = dspOn ? safeClampEqDb(dspOpts.eqBody) : 0;
+    const eqMud = dspOn ? safeClampEqDb(dspOpts.eqMud) : 0;
+    const eqFocus = dspOn ? safeClampEqDb(dspOpts.eqFocus) : 0;
+    const eqAir = dspOn ? safeClampEqDb(dspOpts.eqAir) : 0;
+    const radioMorph = preset === 'lofi'
+      ? Math.max(0, Math.min(1, (presenceAmt - 0.62) / 0.38)) * Math.max(0.25, 1.0 - weightAmt * 0.85)
+      : 0;
     const needsPitch = Math.abs(safePitch - 1.0) >= 0.001;
     const needsGraph = dspOn || needsPitch;
 
@@ -2429,8 +2657,16 @@
       ? (directPcm.channels[0].length / Math.max(8000, directPcm.sampleRate || renderRate))
       : decoded.duration;
 
-    // Compact room tail (<= 0.28s) keeps studio space natural without inserting audible gaps between chunks
-    const tailSec = useStereo ? Math.min(0.28, 0.06 + spaceAmt * 0.20) : 0.015;
+    // Topology-aware tail keeps room decay natural without audible gaps between chunks
+    let tailSec = 0.015;
+    if (useStereo) {
+      if (preset === 'room') tailSec = Math.min(0.36, 0.14 + spaceAmt * 0.22);
+      else if (preset === 'asmr') tailSec = 0.025;
+      else if (preset === 'lofi') tailSec = Math.min(0.24, 0.08 + spaceAmt * 0.16);
+      else tailSec = Math.min(0.22, 0.07 + spaceAmt * 0.14);
+    } else if (dspOn && preset === 'lofi') {
+      tailSec = 0.030;
+    }
     const pitchedDur = srcDurationSec / safePitch;
     const totalFrames = Math.max(128, Math.ceil((pitchedDur + tailSec) * renderRate));
 
@@ -2496,170 +2732,338 @@
         src.connect(inBus);
         let head = inBus;
 
+        const addFilter = (type, freq, q, gainDb = 0) => {
+          const f = ctx.createBiquadFilter();
+          f.type = type;
+          f.frequency.value = freq;
+          if (q !== null && q !== undefined) f.Q.value = q;
+          if (gainDb !== 0) f.gain.value = gainDb;
+          head.connect(f);
+          head = f;
+          return f;
+        };
+
         if (dspOn) {
-          // 1. Weight / Sub: 70 Hz sub-rumble HPF + velvety 125 Hz low-shelf (0..+5.5 dB) + subtle 280 Hz mud trim (0..-2.0 dB)
-          if (!commsOn) {
-            const subHpf = ctx.createBiquadFilter();
-            subHpf.type = 'highpass';
-            subHpf.frequency.value = 70;
-            subHpf.Q.value = 0.71;
-            head.connect(subHpf);
-            head = subHpf;
+          // 0. 4-Band Pre-Preamp Vocal EQ (fixes reference-mic boxiness/nasality on cloned voices before saturation & comp)
+          if (Math.abs(eqBody) >= 0.05) addFilter('lowshelf', 120, 0.71, eqBody);
+          if (Math.abs(eqMud) >= 0.05) addFilter('peaking', 320, 1.15, eqMud);
+          if (Math.abs(eqFocus) >= 0.05) addFilter('peaking', 2200, 1.10, eqFocus);
+          if (Math.abs(eqAir) >= 0.05) addFilter('highshelf', 9000, 0.71, eqAir);
 
-            if (weightAmt > 0.005) {
-              const weightShelf = ctx.createBiquadFilter();
-              weightShelf.type = 'lowshelf';
-              weightShelf.frequency.value = 125;
-              weightShelf.gain.value = weightAmt * 5.5;
-              head.connect(weightShelf);
-              head = weightShelf;
+          if (preset === 'asmr') {
+            // TOPOLOGY B: ASMR — Near-field proximity pillow + midrange scoop + parallel upward micro-detail + >8.5 kHz air exciter
+            addFilter('highpass', 45, 0.71, 0);
+            addFilter('lowshelf', 102, 0.71, 1.6 + weightAmt * 4.4);
+            addFilter('peaking', 1150, 0.65, -(1.6 + (weightAmt * 0.35 + presenceAmt * 0.65) * 2.4));
+            addFilter('peaking', 6700, 2.5, deEssAmt > 0.005 ? -(0.6 + presenceAmt * 1.0) : -(1.0 + presenceAmt * 1.8));
+            addFilter('highshelf', 11800, 0.71, 1.2 + presenceAmt * 3.4);
 
-              const boxTrim = ctx.createBiquadFilter();
-              boxTrim.type = 'peaking';
-              boxTrim.frequency.value = 280;
-              boxTrim.Q.value = 1.25;
-              boxTrim.gain.value = -weightAmt * 2.0;
-              head.connect(boxTrim);
-              head = boxTrim;
+            // Parallel Upward Micro-Detail: soft peak-controlled main path + heavily leveled whisper-detail path
+            const asmrSum = ctx.createGain();
+            asmrSum.gain.value = 1.0;
+
+            const mainComp = ctx.createDynamicsCompressor();
+            mainComp.threshold.value = -15;
+            mainComp.knee.value = 24;
+            mainComp.ratio.value = 2.1;
+            mainComp.attack.value = 0.012;
+            mainComp.release.value = 0.14;
+            const mainGain = ctx.createGain();
+            mainGain.gain.value = 0.78;
+            head.connect(mainComp);
+            mainComp.connect(mainGain);
+            mainGain.connect(asmrSum);
+
+            const detailComp = ctx.createDynamicsCompressor();
+            detailComp.threshold.value = -34 - presenceAmt * 8;
+            detailComp.knee.value = 28;
+            detailComp.ratio.value = 6.5;
+            detailComp.attack.value = 0.006;
+            detailComp.release.value = 0.11;
+            const detailHp = ctx.createBiquadFilter();
+            detailHp.type = 'highpass';
+            detailHp.frequency.value = 180;
+            detailHp.Q.value = 0.71;
+            const detailGain = ctx.createGain();
+            detailGain.gain.value = 0.24 + presenceAmt * 0.34;
+            head.connect(detailComp);
+            detailComp.connect(detailHp);
+            detailHp.connect(detailGain);
+            detailGain.connect(asmrSum);
+
+            // Silky >8.5 kHz Air Exciter side-branch (crystalline whisper sheen without harsh 3.5 kHz mids)
+            if (presenceAmt > 0.05) {
+              const exHp1 = ctx.createBiquadFilter();
+              exHp1.type = 'highpass';
+              exHp1.frequency.value = 8500;
+              exHp1.Q.value = 0.71;
+              const exDrive = ctx.createGain();
+              exDrive.gain.value = 1.35 + presenceAmt * 0.65;
+              const exShaper = ctx.createWaveShaper();
+              exShaper.curve = getPreampWaveShaperCurve('exciter', 2.2);
+              exShaper.oversample = '2x';
+              const exHp2 = ctx.createBiquadFilter();
+              exHp2.type = 'highpass';
+              exHp2.frequency.value = 9200;
+              exHp2.Q.value = 0.71;
+              const exMix = ctx.createGain();
+              exMix.gain.value = presenceAmt * 0.14;
+              head.connect(exHp1);
+              exHp1.connect(exDrive);
+              exDrive.connect(exShaper);
+              exShaper.connect(exHp2);
+              exHp2.connect(exMix);
+              exMix.connect(asmrSum);
             }
-          }
+            head = asmrSum;
+          } else if (preset === 'room') {
+            // TOPOLOGY C: LIVE ROOM — Open-mic distance cue (proximity roll-off + direct HF air damping + natural transients)
+            addFilter('highpass', 85, 0.71, 0);
+            const distLowDb = -(1.2 + spaceAmt * 2.1) + weightAmt * 2.8;
+            if (Math.abs(distLowDb) >= 0.1) addFilter('lowshelf', 145, 0.71, distLowDb);
+            addFilter('peaking', 340, 1.15, -1.2);
+            const roomPresDb = (presenceAmt - 0.35) * 2.8;
+            if (Math.abs(roomPresDb) >= 0.1) addFilter('peaking', 3200, 1.0, roomPresDb);
+            const distAirDb = -(spaceAmt * 2.3) + presenceAmt * 1.4;
+            if (Math.abs(distAirDb) >= 0.1) addFilter('highshelf', 9200, 0.71, distAirDb);
 
-          // 2. Presence / Upfront: 3.5 kHz presence + 6.8 kHz gentle de-ess + 10.5 kHz neural hiss roll-off + broadcast compressor
-          if (presenceAmt > 0.005) {
-            const presPeak = ctx.createBiquadFilter();
-            presPeak.type = 'peaking';
-            presPeak.frequency.value = 3500;
-            presPeak.Q.value = 1.0;
-            presPeak.gain.value = commsOn ? (presenceAmt * 2.4) : (presenceAmt * 3.8);
-            head.connect(presPeak);
-            head = presPeak;
+            const roomComp = ctx.createDynamicsCompressor();
+            roomComp.threshold.value = -13 - presenceAmt * 7;
+            roomComp.knee.value = 22;
+            roomComp.ratio.value = 1.5 + presenceAmt * 0.9;
+            roomComp.attack.value = 0.018;
+            roomComp.release.value = 0.16;
+            head.connect(roomComp);
+            head = roomComp;
+          } else if (preset === 'lofi') {
+            // TOPOLOGY D: ANALOG LO-FI — Warm cassette/vinyl by default; smoothly morphs into tactical radio when Weight low & Presence cranked
+            const hpHz = 68 + radioMorph * 242; // 68 Hz warm tape -> 310 Hz radio
+            const lpHz = 6200 - radioMorph * 3050; // 6.2 kHz velvety tape -> 3.15 kHz radio
+            addFilter('highpass', hpHz, 0.78 + radioMorph * 0.18, 0);
 
-            if (!commsOn) {
-              const deEss = ctx.createBiquadFilter();
-              deEss.type = 'peaking';
-              deEss.frequency.value = 6800;
-              deEss.Q.value = 2.2;
-              deEss.gain.value = deEssAmt > 0.005 ? (-presenceAmt * 0.8) : (-presenceAmt * 1.8);
-              head.connect(deEss);
-              head = deEss;
+            const warmBumpDb = (1.3 + weightAmt * 3.4) * (1 - radioMorph * 0.85);
+            if (warmBumpDb > 0.1) addFilter('peaking', 165, 0.85, warmBumpDb);
 
-              const sandTrim = ctx.createBiquadFilter();
-              sandTrim.type = 'highshelf';
-              sandTrim.frequency.value = 10500;
-              sandTrim.gain.value = -presenceAmt * 4.2;
-              head.connect(sandTrim);
-              head = sandTrim;
+            if (radioMorph > 0.04) {
+              addFilter('peaking', 1550, 1.15, radioMorph * 4.2);
             }
+            const fatigueDipDb = -1.8 * (1 - radioMorph);
+            if (fatigueDipDb < -0.1) addFilter('peaking', 2350, 0.90, fatigueDipDb);
 
-            const comp = ctx.createDynamicsCompressor();
-            comp.threshold.value = -10 - presenceAmt * 14;
-            comp.knee.value = Math.min(24, (16 - presenceAmt * 8) + breathAmt * 6);
-            comp.ratio.value = 1.4 + presenceAmt * 2.8;
-            comp.attack.value = 0.014 - presenceAmt * 0.008;
-            comp.release.value = Math.min(0.45, (0.16 - presenceAmt * 0.05) + breathAmt * 0.28);
-            head.connect(comp);
-            head = comp;
-          }
+            addFilter('lowpass', lpHz, 0.68 + radioMorph * 0.24, 0);
 
-          // 3. Lo-Fi / Comms: Radio/phone/helmet bandpass (320 Hz - 3.3 kHz) + nasal focus + warm WaveShaper drive
-          if (commsOn) {
-            const commsHp = ctx.createBiquadFilter();
-            commsHp.type = 'highpass';
-            commsHp.frequency.value = 320;
-            commsHp.Q.value = 0.9;
-            head.connect(commsHp);
-
-            const commsLp = ctx.createBiquadFilter();
-            commsLp.type = 'lowpass';
-            commsLp.frequency.value = 3300;
-            commsLp.Q.value = 0.9;
-            commsHp.connect(commsLp);
-
-            const commsMid = ctx.createBiquadFilter();
-            commsMid.type = 'peaking';
-            commsMid.frequency.value = 1550;
-            commsMid.Q.value = 1.1;
-            commsMid.gain.value = 3.5;
-            commsLp.connect(commsMid);
-
+            // Analog Tape Saturation (smooth even harmonics -> crunchy radio grit at high radioMorph)
+            const tapeDrive = 1.18 + presenceAmt * 0.52 + radioMorph * 0.95;
             const preDrive = ctx.createGain();
-            preDrive.gain.value = 1.35;
-            commsMid.connect(preDrive);
-
-            const shaper = ctx.createWaveShaper();
-            shaper.curve = getCommsWaveShaperCurve();
-            shaper.oversample = '2x';
-            preDrive.connect(shaper);
-
+            preDrive.gain.value = 1.0 + presenceAmt * 0.28 + radioMorph * 0.38;
+            const tapeShaper = ctx.createWaveShaper();
+            tapeShaper.curve = getPreampWaveShaperCurve('tape', tapeDrive);
+            tapeShaper.oversample = '2x';
             const postLp = ctx.createBiquadFilter();
             postLp.type = 'lowpass';
-            postLp.frequency.value = 3600;
-            postLp.Q.value = 0.75;
-            shaper.connect(postLp);
-
+            postLp.frequency.value = Math.min(8200, lpHz * 1.25);
+            postLp.Q.value = 0.71;
             const postTrim = ctx.createGain();
-            postTrim.gain.value = 0.82;
+            postTrim.gain.value = 1 / Math.max(1.0, preDrive.gain.value * 0.86);
+            head.connect(preDrive);
+            preDrive.connect(tapeShaper);
+            tapeShaper.connect(postLp);
             postLp.connect(postTrim);
             head = postTrim;
+
+            // Subtle Analog Tape Wow (0.55 Hz) & Flutter (3.7 Hz) modulated delay (organic pitch drift ~0.18%)
+            const wowIntensity = (0.35 + spaceAmt * 0.65) * (1 - radioMorph * 0.65);
+            if (wowIntensity > 0.08) {
+              const tapeDelay = ctx.createDelay(0.04);
+              tapeDelay.delayTime.value = 0.006;
+
+              const wowOsc = ctx.createOscillator();
+              wowOsc.type = 'sine';
+              wowOsc.frequency.value = 0.55;
+              const wowGain = ctx.createGain();
+              wowGain.gain.value = 0.00048 * wowIntensity;
+              wowOsc.connect(wowGain);
+              wowGain.connect(tapeDelay.delayTime);
+              wowOsc.start(0);
+
+              const flutOsc = ctx.createOscillator();
+              flutOsc.type = 'sine';
+              flutOsc.frequency.value = 3.7;
+              const flutGain = ctx.createGain();
+              flutGain.gain.value = 0.000075 * wowIntensity;
+              flutOsc.connect(flutGain);
+              flutGain.connect(tapeDelay.delayTime);
+              flutOsc.start(0);
+
+              head.connect(tapeDelay);
+              head = tapeDelay;
+            }
+
+            const lofiComp = ctx.createDynamicsCompressor();
+            lofiComp.threshold.value = -15 - presenceAmt * 9;
+            lofiComp.knee.value = 18 - radioMorph * 8;
+            lofiComp.ratio.value = 2.4 + presenceAmt * 1.6 + radioMorph * 2.2;
+            lofiComp.attack.value = 0.014 - radioMorph * 0.008;
+            lofiComp.release.value = 0.16;
+            head.connect(lofiComp);
+            head = lofiComp;
+          } else {
+            // TOPOLOGY A: PODCAST — SM7B/RE20 broadcast curve + Neve iron transformer + serial 1176 peak catcher -> LA-2A opto glue
+            addFilter('highpass', 75, 0.71, 0);
+            if (weightAmt > 0.005) {
+              addFilter('lowshelf', 115, 0.71, weightAmt * 5.2);
+            }
+            // Surgical cardboard/boxiness dip at 275 Hz
+            addFilter('peaking', 275, 1.25, -(1.1 + weightAmt * 2.3));
+
+            if (presenceAmt > 0.005) {
+              // Silky 4.8 kHz broadcast clarity (replaces harsh 3.5 kHz) + polished 11 kHz sheen
+              addFilter('peaking', 4800, 0.95, presenceAmt * 3.6);
+              addFilter('peaking', 6800, 2.4, deEssAmt > 0.005 ? (-presenceAmt * 0.6) : (-presenceAmt * 1.4));
+              addFilter('highshelf', 11000, 0.71, presenceAmt * 1.6);
+            }
+
+            // Pre-Comp Neve Transformer Micro-Saturation (analog weight & subtle harmonics)
+            const ironAmt = Math.max(weightAmt * 0.7, presenceAmt * 0.4);
+            if (ironAmt > 0.04) {
+              const txIn = ctx.createGain();
+              txIn.gain.value = 1.0 + ironAmt * 0.32;
+              const txShaper = ctx.createWaveShaper();
+              txShaper.curve = getPreampWaveShaperCurve('transformer', 1.25 + ironAmt * 0.25);
+              txShaper.oversample = '2x';
+              const txOut = ctx.createGain();
+              txOut.gain.value = 1 / Math.max(1.0, txIn.gain.value * 0.92);
+              head.connect(txIn);
+              txIn.connect(txShaper);
+              txShaper.connect(txOut);
+              head = txOut;
+            }
+
+            // Serial Stage 1: Fast Peak Catcher (1176-style, catches consonant spikes without pumping breaths)
+            if (presenceAmt > 0.005 || weightAmt > 0.005) {
+              const peakComp = ctx.createDynamicsCompressor();
+              peakComp.threshold.value = -13 - presenceAmt * 10;
+              peakComp.knee.value = 8;
+              peakComp.ratio.value = 3.0 + presenceAmt * 2.2;
+              peakComp.attack.value = 0.003;
+              peakComp.release.value = 0.055;
+              head.connect(peakComp);
+              head = peakComp;
+
+              // Serial Stage 2: Smooth Opto Leveler (LA-2A-style, glues phrases into velvet broadcast ribbon)
+              const optoComp = ctx.createDynamicsCompressor();
+              optoComp.threshold.value = -17 - (weightAmt * 0.4 + presenceAmt * 0.6) * 8;
+              optoComp.knee.value = Math.min(26, 18 + breathAmt * 5);
+              optoComp.ratio.value = 1.7 + presenceAmt * 0.9;
+              optoComp.attack.value = 0.025;
+              optoComp.release.value = Math.min(0.42, 0.21 + breathAmt * 0.14);
+              head.connect(optoComp);
+              head = optoComp;
+            }
           }
         }
 
-        // 4. Space / Air: Center dry voice + bass-free stereo Haas micro-delay (15-21 ms L / 22-28 ms R) + short stereo room IR
+        // 4. Spatial Stage (topology-specific: NO comb-filtering Haas delays!)
         if (useStereo) {
-          const merger = ctx.createChannelMerger(2);
+          if (preset === 'asmr') {
+            // Near-field binaural wrap: mono-locked lows (<650 Hz) + complementary all-pass phase spread & sub-echo micro-ITD (>650 Hz)
+            const merger = ctx.createChannelMerger(2);
+            const lowLp = ctx.createBiquadFilter();
+            lowLp.type = 'lowpass';
+            lowLp.frequency.value = 650;
+            lowLp.Q.value = 0.71;
+            head.connect(lowLp);
+            lowLp.connect(merger, 0, 0);
+            lowLp.connect(merger, 0, 1);
 
-          // Center dry voice keeps sub/weight 100% locked in the center
-          const dryGain = ctx.createGain();
-          dryGain.gain.value = 1.0 - spaceAmt * 0.10;
-          head.connect(dryGain);
-          dryGain.connect(merger, 0, 0);
-          dryGain.connect(merger, 0, 1);
+            const highHp = ctx.createBiquadFilter();
+            highHp.type = 'highpass';
+            highHp.frequency.value = 650;
+            highHp.Q.value = 0.71;
+            head.connect(highHp);
 
-          // Bass-cut & air-damped wet send
-          const wetHp = ctx.createBiquadFilter();
-          wetHp.type = 'highpass';
-          wetHp.frequency.value = 260;
-          wetHp.Q.value = 0.72;
-          head.connect(wetHp);
+            // Dry center high-band + decorrelated all-pass L/R high-band blended by spaceAmt
+            const hiDry = ctx.createGain();
+            hiDry.gain.value = 1.0 - spaceAmt * 0.45;
+            highHp.connect(hiDry);
+            hiDry.connect(merger, 0, 0);
+            hiDry.connect(merger, 0, 1);
 
-          const wetLp = ctx.createBiquadFilter();
-          wetLp.type = 'lowpass';
-          wetLp.frequency.value = 5800;
-          wetLp.Q.value = 0.72;
-          wetHp.connect(wetLp);
+            const apL1 = ctx.createBiquadFilter();
+            apL1.type = 'allpass';
+            apL1.frequency.value = 1150;
+            apL1.Q.value = 0.85;
+            const apL2 = ctx.createBiquadFilter();
+            apL2.type = 'allpass';
+            apL2.frequency.value = 3400;
+            apL2.Q.value = 0.75;
+            const itdL = ctx.createDelay(0.01);
+            itdL.delayTime.value = 0.00025;
+            const spGainL = ctx.createGain();
+            spGainL.gain.value = spaceAmt * 0.58;
+            highHp.connect(apL1);
+            apL1.connect(apL2);
+            apL2.connect(itdL);
+            itdL.connect(spGainL);
+            spGainL.connect(merger, 0, 0);
 
-          // Stereo Haas micro-delay (asymmetric L/R taps, gentle wet level so mono phone speakers stay clean)
-          const haasL = ctx.createDelay(0.1);
-          haasL.delayTime.value = 0.015 + spaceAmt * 0.006;
-          const haasR = ctx.createDelay(0.1);
-          haasR.delayTime.value = 0.022 + spaceAmt * 0.006;
+            const apR1 = ctx.createBiquadFilter();
+            apR1.type = 'allpass';
+            apR1.frequency.value = 1850;
+            apR1.Q.value = 0.85;
+            const apR2 = ctx.createBiquadFilter();
+            apR2.type = 'allpass';
+            apR2.frequency.value = 5200;
+            apR2.Q.value = 0.75;
+            const itdR = ctx.createDelay(0.01);
+            itdR.delayTime.value = 0.00025 + spaceAmt * 0.00050; // 0.25-0.75 ms natural head-width ITD
+            const spGainR = ctx.createGain();
+            spGainR.gain.value = spaceAmt * 0.58;
+            highHp.connect(apR1);
+            apR1.connect(apR2);
+            apR2.connect(itdR);
+            itdR.connect(spGainR);
+            spGainR.connect(merger, 0, 1);
 
-          const haasGainL = ctx.createGain();
-          haasGainL.gain.value = spaceAmt * 0.18;
-          const haasGainR = ctx.createGain();
-          haasGainR.gain.value = spaceAmt * 0.18;
+            merger.connect(ctx.destination);
+          } else {
+            // Geometric 3D room / treated booth / vintage space via calibrated ConvolverNode (normalize = false)
+            const merger = ctx.createChannelMerger(2);
+            const dryGain = ctx.createGain();
+            if (preset === 'room') {
+              // Authentic open-mic distance: direct signal recedes smoothly as room reflections grow
+              dryGain.gain.value = 0.96 - spaceAmt * 0.34;
+            } else if (preset === 'lofi') {
+              dryGain.gain.value = 0.96 - spaceAmt * 0.16;
+            } else {
+              dryGain.gain.value = 0.98 - spaceAmt * 0.10;
+            }
+            head.connect(dryGain);
+            dryGain.connect(merger, 0, 0);
+            dryGain.connect(merger, 0, 1);
+            merger.connect(ctx.destination);
 
-          wetLp.connect(haasL);
-          haasL.connect(haasGainL);
-          haasGainL.connect(merger, 0, 0);
+            const irVariant = preset === 'room' ? 'room' : (preset === 'lofi' ? 'lofi' : 'booth');
+            const irDur = preset === 'room'
+              ? (0.20 + spaceAmt * 0.18)
+              : (preset === 'lofi' ? (0.14 + spaceAmt * 0.12) : (0.12 + spaceAmt * 0.10));
 
-          wetLp.connect(haasR);
-          haasR.connect(haasGainR);
-          haasGainR.connect(merger, 0, 1);
+            const roomConv = ctx.createConvolver();
+            roomConv.normalize = false;
+            roomConv.buffer = getGeometricStereoRoomIR(ctx, renderRate, irVariant, irDur, spaceAmt);
+            head.connect(roomConv);
 
-          merger.connect(ctx.destination);
-
-          // Short decorrelated stereo room reflections summed straight to 2-channel destination
-          const roomConv = ctx.createConvolver();
-          roomConv.normalize = true;
-          const roomDur = Math.round((0.18 + spaceAmt * 0.24) * 100) / 100;
-          roomConv.buffer = getDeterministicStereoRoomIR(ctx, renderRate, roomDur, 0.012, 2.6, 4200);
-          wetLp.connect(roomConv);
-
-          const roomWet = ctx.createGain();
-          roomWet.gain.value = spaceAmt * 0.24;
-          roomConv.connect(roomWet);
-          roomWet.connect(ctx.destination);
+            const roomWet = ctx.createGain();
+            if (preset === 'room') {
+              roomWet.gain.value = 0.22 + spaceAmt * 0.68;
+            } else if (preset === 'lofi') {
+              roomWet.gain.value = spaceAmt * 0.36;
+            } else {
+              roomWet.gain.value = spaceAmt * 0.28;
+            }
+            roomConv.connect(roomWet);
+            roomWet.connect(ctx.destination);
+          }
         } else {
           head.connect(ctx.destination);
         }
@@ -2697,6 +3101,11 @@
     } else {
       decoded = null;
       directPcm = null;
+    }
+
+    // Subtle speech-enveloped analog tape/vinyl texture for Lo-Fi (strictly zero in silence & chunk boundaries)
+    if (dspOn && preset === 'lofi' && renderedChannels) {
+      applyLofiAnalogTexture(renderedChannels, outSampleRate, spaceAmt, presenceAmt, radioMorph);
     }
 
     // Smooth end fade-out on room tail so chunk boundaries never click
