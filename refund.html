@@ -1,92 +1,71 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
-  <meta name="theme-color" content="#000000">
-  <meta name="description" content="Bossbucket Refund Policy — 14-day full refund guarantee on Pro Lifetime licenses.">
-  <title>Refund Policy — Bossbucket</title>
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@700&family=Google+Sans:wght@400;500;600;700&family=Google+Sans+Code:wght@400;500&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <title>Refund Policy — bossbucket</title>
+  <meta name="description" content="Bossbucket Refund Policy — 14-day refund policy for unactivated keys and unresolved technical issues." />
+  <meta name="theme-color" content="#000000" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&family=Quantico:wght@700&family=Space+Grotesk:wght@600;700&display=swap" rel="stylesheet" />
+
   <style>
     :root {
       --bg: #000000;
-      --surface: #181818;
-      --text-bright: #f4f5f8;
-      --text-title: #ececef;
-      --text-body: #c4c7ce;
-      --text-muted: #8e9096;
-      --text-dim: #686a72;
-      --save-bg: #cfd2da;
-      --save-fg: #121316;
-      --accent: #b8ecff;
-      --divider: rgba(255, 255, 255, 0.09);
-      --rim: linear-gradient(
-        135deg,
-        rgba(255, 255, 255, 0.24) 0%,
-        rgba(255, 255, 255, 0.09) 24%,
-        rgba(255, 255, 255, 0.025) 50%,
-        rgba(255, 255, 255, 0.08) 76%,
-        rgba(255, 255, 255, 0.20) 100%
-      );
-      --font-sans: 'Google Sans', 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
-      --font-mono: 'Google Sans Code', ui-monospace, SFMono-Regular, Menlo, monospace;
-      --font-brand: 'Chakra Petch', var(--font-sans);
+      --surface: #101012;
+      --plaque: #18181b;
+      --plaque-hover: #222226;
+      --rim: rgba(255, 255, 255, 0.09);
+      --rim-strong: rgba(255, 255, 255, 0.16);
+      --rim-top: rgba(255, 255, 255, 0.14);
+      --text-primary: #ececef;
+      --text-secondary: #98989f;
+      --text-muted: #636369;
+      --white: #ffffff;
+      --radius-pill: 9999px;
+      --radius-card: 22px;
+      --max-w: 1080px;
+      --doc-w: 780px;
     }
 
     *, *::before, *::after {
       box-sizing: border-box;
       margin: 0;
       padding: 0;
-      border: none;
-      outline: none;
     }
 
-    html, body {
+    html {
       background-color: var(--bg);
-      color: var(--text-body);
-      font-family: var(--font-sans);
-      font-size: 16px;
-      line-height: 1.62;
+      color: var(--text-primary);
+      font-family: "Inter", -apple-system, BlinkMacSystemFont, "SF Pro Text", sans-serif;
       -webkit-font-smoothing: antialiased;
+      -moz-osx-font-smoothing: grayscale;
+      scroll-behavior: smooth;
+    }
+
+    body {
+      background-color: var(--bg);
       min-height: 100vh;
+      line-height: 1.65;
+      overflow-x: hidden;
+      display: flex;
+      flex-direction: column;
     }
 
     a {
-      color: var(--text-title);
-      text-decoration: underline;
-      text-underline-offset: 3px;
-    }
-
-    a.no-ul {
+      color: inherit;
       text-decoration: none;
     }
 
-    .glass-rim {
-      position: relative;
-      isolation: isolate;
+    .container {
+      width: 100%;
+      max-width: var(--max-w);
+      margin: 0 auto;
+      padding: 0 24px;
     }
 
-    .glass-rim::before {
-      content: "";
-      position: absolute;
-      inset: 0;
-      border-radius: inherit;
-      padding: 1px;
-      pointer-events: none;
-      z-index: 2;
-      background: var(--rim);
-      -webkit-mask:
-        linear-gradient(#fff 0 0) content-box,
-        linear-gradient(#fff 0 0);
-      -webkit-mask-composite: xor;
-      mask:
-        linear-gradient(#fff 0 0) content-box,
-        linear-gradient(#fff 0 0);
-      mask-composite: exclude;
-    }
-
+    /* ── TOP NAV ──────────────────────────────────────────── */
     .site-nav {
       position: sticky;
       top: 0;
@@ -94,214 +73,323 @@
       background: rgba(0, 0, 0, 0.84);
       backdrop-filter: blur(18px);
       -webkit-backdrop-filter: blur(18px);
-    }
-
-    .site-nav::after {
-      content: "";
-      display: block;
-      height: 1px;
-      background: var(--divider);
+      border-bottom: 1px solid rgba(255, 255, 255, 0.08);
     }
 
     .nav-inner {
-      max-width: 760px;
+      width: 100%;
+      max-width: var(--max-w);
       margin: 0 auto;
-      padding: 0 20px;
-      height: 62px;
+      padding: 0 24px;
+      height: 68px;
       display: flex;
       align-items: center;
       justify-content: space-between;
       gap: 16px;
     }
 
-    .brand-wordmark {
-      font-family: var(--font-brand);
-      font-size: 20px;
+    .nav-logo {
+      font-family: "Quantico", sans-serif;
+      font-size: 24px;
       font-weight: 700;
-      letter-spacing: -0.02em;
-      color: var(--text-title);
+      letter-spacing: 0;
+      line-height: 1;
+      color: var(--white);
+      user-select: none;
+    }
+
+    .nav-actions {
+      display: flex;
+      align-items: center;
+      gap: 12px;
     }
 
     .btn-sm {
       display: inline-flex;
       align-items: center;
       justify-content: center;
-      min-height: 36px;
-      padding: 0 16px;
-      border-radius: 9999px;
-      background: var(--save-bg);
-      color: var(--save-fg);
+      height: 38px;
+      padding: 0 18px;
+      border-radius: var(--radius-pill);
       font-size: 13.5px;
-      font-weight: 500;
-      text-decoration: none;
+      font-weight: 600;
+      letter-spacing: -0.01em;
+      transition: transform 0.16s ease, background-color 0.16s ease, box-shadow 0.16s ease;
+      cursor: pointer;
+    }
+
+    .btn-sm:active {
+      transform: scale(0.98);
+    }
+
+    .btn-sm-primary {
+      background: var(--white);
+      color: #000000;
+      box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.1);
+    }
+
+    .btn-sm-primary:hover {
+      background: #e4e4e8;
+    }
+
+    .btn-sm-ghost {
+      background: var(--plaque);
+      color: var(--text-primary);
+      box-shadow: inset 0 0 0 1px var(--rim), inset 0 1px 0 var(--rim-top);
+    }
+
+    .btn-sm-ghost:hover {
+      background: var(--plaque-hover);
+      box-shadow: inset 0 0 0 1px var(--rim-strong), inset 0 1px 0 rgba(255, 255, 255, 0.18);
+    }
+
+    /* ── DOCUMENT BODY ────────────────────────────────────── */
+    main {
+      flex: 1;
     }
 
     .doc-wrap {
-      max-width: 760px;
+      width: 100%;
+      max-width: var(--doc-w);
       margin: 0 auto;
-      padding: 44px 20px 64px;
+      padding: clamp(48px, 8vh, 84px) 24px clamp(72px, 10vh, 116px);
     }
 
-    .doc-kicker {
-      font-family: var(--font-mono);
+    .doc-eyebrow {
+      font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
       font-size: 12px;
-      text-transform: uppercase;
+      font-weight: 500;
       letter-spacing: 0.08em;
+      text-transform: uppercase;
       color: var(--text-muted);
-      margin-bottom: 10px;
+      margin-bottom: 14px;
     }
 
-    h1 {
-      font-size: clamp(28px, 5vw, 38px);
-      font-weight: 600;
-      letter-spacing: -0.025em;
-      color: var(--text-bright);
-      line-height: 1.15;
-      margin-bottom: 8px;
+    .doc-wrap h1 {
+      font-family: "Space Grotesk", "Inter", sans-serif;
+      font-size: clamp(2rem, 4.8vw, 3.1rem);
+      font-weight: 700;
+      letter-spacing: -0.035em;
+      line-height: 1.08;
+      color: var(--white);
+      margin-bottom: 12px;
     }
 
-    .doc-date {
-      font-size: 13.5px;
-      color: var(--text-dim);
-      margin-bottom: 26px;
+    .doc-meta {
+      font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+      font-size: 12px;
+      letter-spacing: 0.03em;
+      color: var(--text-muted);
+      margin-bottom: 32px;
     }
 
     .summary-card {
       background: var(--surface);
-      border-radius: 20px;
-      padding: 20px 22px;
-      margin-bottom: 32px;
-      font-size: 14.5px;
-      color: var(--text-body);
+      border-radius: var(--radius-card);
+      padding: clamp(20px, 3vw, 28px);
+      box-shadow: inset 0 0 0 1px var(--rim-strong), inset 0 1px 0 var(--rim-top);
+      margin-bottom: 40px;
+      font-size: 15px;
+      line-height: 1.65;
+      color: var(--text-secondary);
     }
 
     .summary-card strong {
-      color: var(--text-bright);
-      font-weight: 500;
+      color: var(--white);
+      font-weight: 600;
     }
 
-    h2 {
-      font-size: 19px;
-      font-weight: 500;
-      color: var(--text-bright);
-      letter-spacing: -0.015em;
-      margin: 28px 0 10px;
+    .summary-card a {
+      color: var(--white);
+      text-decoration: underline;
+      text-underline-offset: 3px;
+      text-decoration-color: rgba(255, 255, 255, 0.35);
     }
 
-    p {
-      margin-bottom: 12px;
-      color: var(--text-body);
+    .doc-wrap h2 {
+      font-family: "Space Grotesk", "Inter", sans-serif;
+      font-size: clamp(1.2rem, 2.2vw, 1.45rem);
+      font-weight: 700;
+      letter-spacing: -0.02em;
+      line-height: 1.25;
+      color: var(--white);
+      margin: 36px 0 12px;
     }
 
-    ul {
+    .doc-wrap p {
+      font-size: 15.5px;
+      line-height: 1.72;
+      color: var(--text-secondary);
+      margin-bottom: 14px;
+    }
+
+    .doc-wrap p strong,
+    .doc-wrap li strong {
+      color: var(--text-primary);
+      font-weight: 600;
+    }
+
+    .doc-wrap a {
+      color: var(--text-primary);
+      text-decoration: underline;
+      text-underline-offset: 3px;
+      text-decoration-color: rgba(255, 255, 255, 0.28);
+      transition: color 0.15s ease, text-decoration-color 0.15s ease;
+    }
+
+    .doc-wrap a:hover {
+      color: var(--white);
+      text-decoration-color: rgba(255, 255, 255, 0.7);
+    }
+
+    .doc-wrap ul {
       padding-left: 20px;
-      margin: 8px 0 14px;
+      margin: 10px 0 18px;
       display: flex;
       flex-direction: column;
-      gap: 8px;
+      gap: 10px;
     }
 
-    li {
-      color: var(--text-body);
+    .doc-wrap li {
+      font-size: 15.5px;
+      line-height: 1.68;
+      color: var(--text-secondary);
+    }
+
+    .doc-wrap li::marker {
+      color: var(--text-muted);
     }
 
     code {
-      font-family: var(--font-mono);
-      font-size: 13.5px;
-      background: var(--surface);
-      color: var(--text-title);
-      padding: 2px 6px;
-      border-radius: 6px;
+      font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+      font-size: 13px;
+      background: var(--plaque);
+      color: var(--text-primary);
+      padding: 2px 7px;
+      border-radius: 7px;
+      box-shadow: inset 0 0 0 1px var(--rim);
     }
 
+    /* ── FOOTER (matches index.html) ──────────────────────── */
     .site-footer {
-      border-top: 1px solid var(--divider);
-      padding: 28px 20px 44px;
+      padding: 48px 0 64px;
+      border-top: 1px solid rgba(255, 255, 255, 0.08);
     }
 
-    .footer-inner {
-      max-width: 760px;
-      margin: 0 auto;
-      display: flex;
-      flex-wrap: wrap;
-      align-items: center;
-      justify-content: space-between;
-      gap: 12px 20px;
-      font-size: 13.5px;
+    .footer-logo {
+      font-family: "Quantico", sans-serif;
+      font-size: 26px;
+      font-weight: 700;
+      letter-spacing: -0.01em;
+      color: var(--white);
+      margin-bottom: 10px;
+      display: inline-block;
+    }
+
+    .footer-copy {
+      font-size: 15px;
       color: var(--text-muted);
+      margin-bottom: 32px;
     }
 
     .footer-links {
       display: flex;
       flex-wrap: wrap;
-      gap: 12px 18px;
+      gap: 18px 28px;
+      list-style: none;
     }
 
     .footer-links a {
-      color: var(--text-muted);
-      text-decoration: none;
+      font-size: 15px;
+      color: var(--text-secondary);
+      transition: color 0.15s ease;
     }
 
-    .footer-links a:hover {
-      color: var(--text-bright);
+    .footer-links a:hover,
+    .footer-links a.is-active {
+      color: var(--white);
+    }
+
+    @media (max-width: 520px) {
+      .container,
+      .nav-inner,
+      .doc-wrap {
+        padding-left: 20px;
+        padding-right: 20px;
+      }
+
+      .nav-actions .btn-sm-ghost {
+        display: none;
+      }
     }
   </style>
 </head>
 <body>
+
   <header class="site-nav">
     <div class="nav-inner">
-      <a class="brand-wordmark no-ul" href="/">bossbucket</a>
-      <a class="btn-sm no-ul" href="/app/">Launch App</a>
+      <a class="nav-logo" href="/">bossbucket</a>
+      <div class="nav-actions">
+        <a class="btn-sm btn-sm-ghost" href="/">Home</a>
+        <a class="btn-sm btn-sm-primary" href="/app">Launch Web App</a>
+      </div>
     </div>
   </header>
 
-  <main class="doc-wrap">
-    <div class="doc-kicker">Legal</div>
-    <h1>Refund Policy</h1>
-    <p class="doc-date">Effective Date: December 21, 2026 &middot; bossbucket.app</p>
+  <main>
+    <article class="doc-wrap">
+      <div class="doc-eyebrow">LEGAL // REFUND POLICY</div>
+      <h1>Refund Policy</h1>
+      <p class="doc-meta">Effective Date: December 24, 2026 &middot; bossbucket.app</p>
 
-    <div class="summary-card glass-rim">
-      <strong>Short version:</strong> Every Bossbucket Pro Lifetime license ($20 USD) includes a straightforward <strong>14-day full refund guarantee</strong>. If Bossbucket doesn't fit your workflow, email <a href="mailto:support@bossbucket.app">support@bossbucket.app</a> within 14 days of purchase and we will refund you in full.
-    </div>
+      <div class="summary-card">
+        <strong>Short version:</strong> Bossbucket Lifetime Licenses ($20 USD) are eligible for a full refund within <strong>14 calendar days</strong> of purchase if your license key has not been activated, or if you encounter an unresolved critical technical issue on a supported browser. We provide a built-in 25-message full-feature Free trial so you can thoroughly test Bossbucket on your device before buying.
+      </div>
 
-    <h2>1. 14-Day Refund Window</h2>
-    <p>You may request a full refund of your Bossbucket Pro Lifetime license purchase within <strong>14 calendar days</strong> of the original transaction date, no complicated forms required. We also encourage trying the built-in 25-message full-feature Free trial before buying to verify compatibility with your device and API providers.</p>
+      <h2>1. 14-Day Refund Eligibility</h2>
+      <p>You may request a full refund of your Bossbucket Lifetime License within <strong>14 calendar days</strong> of the original purchase date under the following conditions:</p>
+      <ul>
+        <li><strong>Unactivated License Keys:</strong> Your license key has not been activated or bound to any browser/device slot.</li>
+        <li><strong>Unresolved Technical Issues:</strong> A critical bug or defect in Bossbucket prevents core functionality from working on a supported browser (such as current iOS Safari, Chrome, or Firefox) and cannot be resolved by our support team within a reasonable timeframe.</li>
+      </ul>
+      <p>Because Bossbucket includes a built-in <strong>25-message full-feature Free trial</strong> prior to purchase so you can verify compatibility with your device, audio setup, and API providers, activated license keys are generally non-refundable unless an unresolved technical defect applies. <strong>Nothing in this policy limits any non-waivable consumer rights or statutory refund remedies under applicable law.</strong></p>
 
-    <h2>2. How to Request a Refund</h2>
-    <p>Send an email to <a href="mailto:support@bossbucket.app">support@bossbucket.app</a> with:</p>
-    <ul>
-      <li>The email address used at checkout (or your order / receipt ID from Polar.sh or Lemon Squeezy).</li>
-      <li>Optional: a brief note on what didn't work for you (not required for approval).</li>
-    </ul>
-    <p>We review and process refund requests within 2 business days.</p>
+      <h2>2. How to Request a Refund</h2>
+      <p>To request a refund, email <a href="mailto:support@bossbucket.app">support@bossbucket.app</a> with:</p>
+      <ul>
+        <li>The email address used at checkout or your Polar order / receipt ID.</li>
+        <li>If reporting a technical issue, a brief description of the bug and your browser/device so we can troubleshoot or verify it immediately.</li>
+      </ul>
+      <p>We review and respond to all refund requests within <strong>2 business days</strong>.</p>
 
-    <h2>3. Refund Processing &amp; Payment Methods</h2>
-    <ul>
-      <li><strong>Card, Apple Pay &amp; Merchant of Record orders (Polar.sh / Lemon Squeezy):</strong> Refunds are issued directly back to your original payment method. Depending on your bank or card issuer, funds typically appear within 5&ndash;10 business days.</li>
-      <li><strong>Cryptocurrency orders:</strong> Because blockchain transfers cannot be reversed automatically, eligible refunds within the 14-day window are sent manually to a wallet address you provide (in USD-pegged stablecoin equivalent) after verifying your transaction hash.</li>
-    </ul>
+      <h2>3. Payment Processing &amp; Timeline</h2>
+      <p>All payments and refunds are processed through our Merchant of Record, <strong>Polar</strong> (<code>polar.sh</code>). Approved refunds are issued directly back to your original payment method (credit/debit card, Apple Pay, etc.). Depending on your bank or card issuer, refunded funds typically appear on your statement within <strong>5&ndash;10 business days</strong>. Refunds are also evaluated in accordance with <a href="https://polar.sh/legal/checkout-buyer-terms" target="_blank" rel="noopener noreferrer">Polar's Buyer Terms and Conditions</a> and applicable consumer protection laws.</p>
 
-    <h2>4. What Happens After a Refund</h2>
-    <p>Once a refund is issued, the corresponding Pro license key is permanently deactivated. Your browser automatically returns to the Free tier, while all local chats and files already saved on your device remain untouched in your browser storage.</p>
+      <h2>4. What Happens After a Refund</h2>
+      <p>Once a refund is issued, the associated Lifetime License key is permanently deactivated. Your browser automatically returns to the Free tier, while all local chats, personas, and files stored in your browser's IndexedDB remain completely untouched on your device.</p>
 
-    <h2>5. Third-Party API Charges</h2>
-    <p>Bossbucket is a Bring-Your-Own-Key (BYOK) software client. We cannot refund inference tokens, voice synthesis usage, or prepaid credit balances paid directly to third-party providers such as OpenRouter, OpenAI, Google AI Studio, Anthropic, ElevenLabs, or Fish Audio.</p>
+      <h2>5. Third-Party API Provider Charges</h2>
+      <p>Bossbucket is a Bring-Your-Own-Key (BYOK) software client. We cannot refund inference tokens, voice synthesis credits, or prepaid balances purchased directly from third-party providers such as OpenRouter, OpenAI, Google AI Studio, Anthropic, ElevenLabs, or Fish Audio. Any billing disputes for API usage must be handled directly with your chosen provider.</p>
 
-    <h2>6. Exceptions &amp; Disputes</h2>
-    <p>Refunds may be declined if a request is submitted after the 14-day window, if there is repeated refund abuse across multiple orders, or if a license key was revoked for public sharing or unauthorized distribution. Before opening a bank chargeback, please email <a href="mailto:support@bossbucket.app">support@bossbucket.app</a> — we resolve legitimate issues much faster directly.</p>
+      <h2>6. Exceptions &amp; Disputes</h2>
+      <p>Refunds may be declined if a request is submitted after the 14-day window (except where required by applicable law), if there is repeated refund abuse across multiple orders, or if a license key was revoked due to unauthorized public sharing or reselling. Please contact <a href="mailto:support@bossbucket.app">support@bossbucket.app</a> before initiating a bank chargeback — we resolve valid issues directly and much faster.</p>
+    </article>
   </main>
 
   <footer class="site-footer">
-    <div class="footer-inner">
-      <span>&copy; 2026 Bossbucket</span>
-      <div class="footer-links">
-        <a href="/">Home</a>
-        <a href="/app/">App</a>
-        <a href="/privacy">Privacy Policy</a>
-        <a href="/terms">Terms of Service</a>
-        <a href="mailto:support@bossbucket.app">support@bossbucket.app</a>
-      </div>
+    <div class="container">
+      <a class="footer-logo" href="/">bossbucket</a>
+      <p class="footer-copy">&copy; 2026 Bossbucket. Local-first BYOK AI workspace.</p>
+      <ul class="footer-links">
+        <li><a href="/">Home</a></li>
+        <li><a href="/app">Launch App</a></li>
+        <li><a href="/privacy.html">Privacy Policy</a></li>
+        <li><a href="/terms.html">Terms of Service</a></li>
+        <li><a href="/refund.html" class="is-active" aria-current="page">Refund Policy</a></li>
+        <li><a href="mailto:support@bossbucket.app">support@bossbucket.app</a></li>
+      </ul>
     </div>
   </footer>
+
 </body>
 </html>
