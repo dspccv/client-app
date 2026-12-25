@@ -1554,18 +1554,17 @@
 
     if (!brOn) return monoSamples;
 
-    // PASS 2: Offline Two-Pass Lookahead + Pitch-Periodicity Breath Suppressor
-    // Separates periodic vowels (incl. 52 Hz deep vocal fry) from aperiodic inhales (both bright HF and guttural low-mid),
-    // protects word-initial/final consonants & short/whispered chunks, and interpolates gain smoothly across 10 ms frames.
+    // PASS 2: Positive Island-Based Breath Suppressor (default = UNTOUCHED)
+    // Only attenuates contiguous unvoiced energy islands >= 140 ms that positively pass breath checks
+    // (protects stop closures + bursts p/t/k/ch, st-/sp-/sk- clusters, s/sh/f/th consonants, vocal fry & whisper chunks).
     const hop = Math.max(80, Math.round(fs * 0.010));
     const numFrames = Math.ceil(n / hop);
-    if (numFrames < 12) return monoSamples;
+    if (numFrames < 16) return monoSamples;
 
-    // Decimate to ~3200 Hz after 55 Hz HPF + 900 Hz 2-pole LPF for alias-free O(1)-variance NACF
     const dec = Math.max(1, Math.round(fs / 3200));
     const decFs = fs / dec;
     const decLen = Math.ceil(n / dec);
-    const minLag = Math.max(4, Math.floor(decFs / 390));
+    const minLag = Math.max(4, Math.floor(decFs / 360));
     const maxLag = Math.max(minLag + 4, Math.ceil(decFs / 52));
     const corrWin = Math.max(48, Math.round(decFs * 0.026));
     if (decLen < corrWin + minLag + 2) return monoSamples;
@@ -1574,24 +1573,64 @@
     const prefSum = new Float64Array(decLen + 1);
     const prefSq = new Float64Array(decLen + 1);
 
-    const hpA = Math.exp((-2 * Math.PI * 55) / fs);
-    const lpB = 1 - Math.exp((-2 * Math.PI * 900) / fs);
-    let hpY = 0;
-    let hpXPrev = 0;
-    let lp1 = 0;
-    let lp2 = 0;
+    const frameRms = new Float32Array(numFrames);
+    const frameLow = new Float32Array(numFrames);
+    const frameMid = new Float32Array(numFrames);
+    const frameSib = new Float32Array(numFrames);
+    const frameZcr = new Float32Array(numFrames);
+    const frameNacf = new Float32Array(numFrames);
+
+    // Unity-gain 1-pole band splitters (exact 0 dB passband at both 24 kHz and 44.1 kHz, zero phase-subtraction overshoot)
+    const hp55A = Math.exp((-2 * Math.PI * 55) / fs);
+    const hp55G = 0.5 * (1 + hp55A);
+    const lp750B = 1 - Math.exp((-2 * Math.PI * 750) / fs);
+    const hp750A = Math.exp((-2 * Math.PI * 750) / fs);
+    const hp750G = 0.5 * (1 + hp750A);
+    const lp3600B = 1 - Math.exp((-2 * Math.PI * 3600) / fs);
+    const hp4400A = Math.exp((-2 * Math.PI * 4400) / fs);
+    const hp4400G = 0.5 * (1 + hp4400A);
+
+    let hp55Y = 0;
+    let hp55X = 0;
+    let l1 = 0;
+    let l2 = 0;
+    let hp750Y = 0;
+    let hp750X = 0;
+    let midY = 0;
+    let sibY = 0;
+    let sibX = 0;
+
     let acc = 0;
     let accCnt = 0;
     let dIdx = 0;
     const invDec = 1 / dec;
 
+    let fIdx = 0;
+    let fEnd = Math.min(n, hop);
+    let fSq = 0;
+    let fLsq = 0;
+    let fMsq = 0;
+    let fSsq = 0;
+    let fZc = 0;
+    let fCnt = 0;
+    let prevPos = monoSamples[0] >= 0;
+
     for (let i = 0; i < n; i++) {
       const x = monoSamples[i];
-      hpY = hpA * (hpY + x - hpXPrev);
-      hpXPrev = x;
-      lp1 += lpB * (hpY - lp1);
-      lp2 += lpB * (lp1 - lp2);
-      acc += lp2;
+      hp55Y = hp55A * hp55Y + hp55G * (x - hp55X);
+      hp55X = x;
+
+      l1 += lp750B * (hp55Y - l1);
+      l2 += lp750B * (l1 - l2);
+
+      hp750Y = hp750A * hp750Y + hp750G * (hp55Y - hp750X);
+      hp750X = hp55Y;
+      midY += lp3600B * (hp750Y - midY);
+
+      sibY = hp4400A * sibY + hp4400G * (x - sibX);
+      sibX = x;
+
+      acc += l2;
       accCnt += 1;
       if (accCnt === dec) {
         const v = acc * invDec;
@@ -1601,6 +1640,38 @@
         dIdx += 1;
         acc = 0;
         accCnt = 0;
+      }
+
+      fSq += x * x;
+      fLsq += l2 * l2;
+      fMsq += midY * midY;
+      fSsq += sibY * sibY;
+      if (fCnt > 0) {
+        const curPos = x >= 0;
+        if (curPos !== prevPos) {
+          fZc += 1;
+          prevPos = curPos;
+        }
+      } else {
+        prevPos = x >= 0;
+      }
+      fCnt += 1;
+
+      if (i + 1 === fEnd) {
+        const invC = 1 / Math.max(1, fCnt);
+        frameRms[fIdx] = Math.sqrt(fSq * invC);
+        frameLow[fIdx] = Math.sqrt(fLsq * invC);
+        frameMid[fIdx] = Math.sqrt(fMsq * invC);
+        frameSib[fIdx] = Math.sqrt(fSsq * invC);
+        frameZcr[fIdx] = (fZc * 0.5 * fs) * invC;
+        fIdx += 1;
+        fEnd = Math.min(n, (fIdx + 1) * hop);
+        fSq = 0;
+        fLsq = 0;
+        fMsq = 0;
+        fSsq = 0;
+        fZc = 0;
+        fCnt = 0;
       }
     }
     if (accCnt > 0 && dIdx < decLen) {
@@ -1616,45 +1687,11 @@
       dIdx += 1;
     }
 
-    const frameRms = new Float32Array(numFrames);
-    const frameZcr = new Float32Array(numFrames);
-    const frameNacf = new Float32Array(numFrames);
-    const frameLowRatio = new Float32Array(numFrames);
     const activeRmsList = [];
-
     for (let f = 0; f < numFrames; f++) {
-      const s0 = f * hop;
-      const s1 = Math.min(n, s0 + hop);
-      const ln = s1 - s0;
-      if (ln <= 0) continue;
-      let sumSq = 0;
-      let zc = 0;
-      let prevPos = monoSamples[s0] >= 0;
-      for (let j = s0; j < s1; j++) {
-        const v = monoSamples[j];
-        sumSq += v * v;
-        if (j > s0) {
-          const curPos = v >= 0;
-          if (curPos !== prevPos) {
-            zc += 1;
-            prevPos = curPos;
-          }
-        }
-      }
-      const r = Math.sqrt(sumSq / ln);
-      frameRms[f] = r;
-      if (r > 0.002) {
-        activeRmsList.push(r);
-        frameZcr[f] = (zc * 0.5 * fs) / ln;
-        const ds0 = Math.floor(s0 / dec);
-        const ds1 = Math.min(decLen, Math.max(ds0 + 1, Math.floor(s1 / dec)));
-        const lowSq = Math.max(0, prefSq[ds1] - prefSq[ds0]);
-        const lowRms = Math.sqrt(lowSq / Math.max(1, ds1 - ds0));
-        frameLowRatio[f] = lowRms / (r + 1e-9);
-      }
+      if (frameRms[f] > 0.002) activeRmsList.push(frameRms[f]);
     }
-
-    if (activeRmsList.length < 8) return monoSamples;
+    if (activeRmsList.length < 10) return monoSamples;
     activeRmsList.sort((a, b) => a - b);
     const roughRms = activeRmsList[Math.min(activeRmsList.length - 1, Math.floor(activeRmsList.length * 0.72))];
     if (!Number.isFinite(roughRms) || roughRms < 1e-4) return monoSamples;
@@ -1691,8 +1728,18 @@
       return cov / Math.sqrt(varA * varB);
     };
 
+    const voiced = new Uint8Array(numFrames);
+    const voicedRmsList = [];
     for (let f = 0; f < numFrames; f++) {
-      if (frameRms[f] < nacfFloor) continue;
+      const r = frameRms[f];
+      if (r < nacfFloor) continue;
+      const invR = 1 / (r + 1e-9);
+      const lr = frameLow[f] * invR;
+      const sr = frameSib[f] * invR;
+      const zcr = frameZcr[f];
+      // Strict vowel gate: rejects both bright HF inhales and resonant guttural throat inhales
+      if (lr < 0.30 || zcr > 1550 || sr > 0.28) continue;
+
       const centerD = Math.round(((f + 0.5) * hop) / dec);
       let bestR = 0;
       let bestLag = minLag;
@@ -1712,20 +1759,10 @@
         if (cR > bestR) bestR = cR;
       }
       frameNacf[f] = bestR;
-    }
 
-    const voiced = new Uint8Array(numFrames);
-    const voicedRmsList = [];
-    for (let f = 0; f < numFrames; f++) {
-      const r = frameRms[f];
-      if (r < nacfFloor) continue;
-      const nacf = frameNacf[f];
-      const zcr = frameZcr[f];
-      const lr = frameLowRatio[f];
       const isV = (
-        (nacf >= 0.54 && zcr < 2400) ||
-        (nacf >= 0.64 && zcr < 3600) ||
-        (nacf >= 0.48 && lr >= 0.62 && zcr < 1400 && r >= roughRms * 0.20)
+        (bestR >= 0.52 && zcr < 1400 && sr < 0.25) ||
+        (bestR >= 0.44 && lr >= 0.72 && sr < 0.16 && zcr < 950 && r >= roughRms * 0.18)
       );
       if (isV) {
         voiced[f] = 1;
@@ -1733,7 +1770,7 @@
       }
     }
 
-    // Whispered-speech / pure-unvoiced chunk guard: bypass breath suppression if < 16% of active frames are voiced
+    // Whispered-speech / pure-unvoiced chunk guard
     if (voicedRmsList.length < 3 || (voicedRmsList.length / Math.max(1, activeRmsList.length)) < 0.16) {
       return monoSamples;
     }
@@ -1742,7 +1779,6 @@
     const speechRms = voicedRmsList[Math.min(voicedRmsList.length - 1, Math.floor(voicedRmsList.length * 0.65))];
     if (!Number.isFinite(speechRms) || speechRms < 1e-4) return monoSamples;
 
-    // Morphological cleanup: bridge 1-frame voiced dips & drop stray 1-2 frame noise spikes inside breaths
     const vClean = new Uint8Array(voiced);
     for (let f = 1; f < numFrames - 1; f++) {
       if (!voiced[f] && voiced[f - 1] && voiced[f + 1]) {
@@ -1757,113 +1793,125 @@
       }
       const i0 = scanF;
       while (scanF < numFrames && vClean[scanF]) scanF += 1;
-      const i1 = scanF;
-      if (i1 - i0 <= 2) {
+      if (scanF - i0 <= 2) {
         let maxN = 0;
-        for (let k = i0; k < i1; k++) {
+        for (let k = i0; k < scanF; k++) {
           if (frameNacf[k] > maxN) maxN = frameNacf[k];
         }
-        if (maxN < 0.72) {
-          for (let k = i0; k < i1; k++) vClean[k] = 0;
+        if (maxN < 0.75) {
+          for (let k = i0; k < scanF; k++) vClean[k] = 0;
         }
       }
     }
 
+    // Positive island-based detection: only continuous active non-voiced islands >= 140 ms can be breaths
+    const silThresh = Math.max(0.0022, speechRms * 0.032);
     const breathMask = new Float32Array(numFrames);
-    const dipThresh = speechRms * 0.045;
-    const loudCeil = speechRms * 0.85;
-    const loudRampStart = speechRms * 0.62;
-    const zcrScratch = [];
+    const scratchR = [];
+    const scratchSib = [];
+    const scratchMid = [];
+    const scratchLow = [];
+
+    const isPureSibilantFrame = (k) => {
+      const invR = 1 / (frameRms[k] + 1e-9);
+      const sr = frameSib[k] * invR;
+      const mr = frameMid[k] * invR;
+      const lr = frameLow[k] * invR;
+      return (lr < 0.12 && (sr / (mr + 1e-9)) > 1.38) || (frameZcr[k] > 5500 && lr < 0.12);
+    };
 
     let f = 0;
     while (f < numFrames) {
-      if (vClean[f]) {
+      if (vClean[f] || frameRms[f] < silThresh) {
         f += 1;
         continue;
       }
-      const u0 = f;
-      while (f < numFrames && !vClean[f]) f += 1;
-      const u1 = f;
-      const span = u1 - u0;
+      const a0 = f;
+      while (f < numFrames && !vClean[f] && frameRms[f] >= silThresh) f += 1;
+      const a1 = f;
 
-      const hasLeftVoiced = u0 > 0;
-      const hasRightVoiced = u1 < numFrames;
+      // Hard consonant shield: any isolated burst/fricative < 140 ms (t/k/p/ch/s/sh/f/th/st-s/-ts) stays untouched
+      if (a1 - a0 < 14) continue;
 
-      // Short unvoiced gap (<= 110 ms) between voiced islands is an intra/inter-word consonant -> keep 100%
-      if (hasLeftVoiced && hasRightVoiced && span <= 11) {
-        continue;
-      }
+      let b0 = a0;
+      let b1 = a1;
 
-      // Left-edge guard: protect trailing consonant (s/t/k/f) up to first dip;
-      // if no dip occurs within 80 ms on a long >= 180 ms span, detect glued breath after vowel
-      let b0 = u0;
-      if (hasLeftVoiced) {
-        const maxPost = Math.min(u1, u0 + 8);
-        let k = u0;
-        let prevR = frameRms[u0];
-        let sawFall = false;
-        while (k < maxPost) {
-          const rk = frameRms[k];
-          if (rk < dipThresh) break;
-          if (k > u0 + 1 && sawFall && rk > prevR * 1.25) break;
-          if (rk < prevR * 0.85) sawFall = true;
-          prevR = rk;
+      // Left edge: if touching a vowel directly, protect 40 ms release + any trailing sibilant up to 120 ms
+      if (a0 > 0 && vClean[a0 - 1]) {
+        let k = a0;
+        const maxL = Math.min(a1, a0 + 12);
+        while (k < maxL && (isPureSibilantFrame(k) || k < a0 + 4)) {
           k += 1;
-        }
-        if (k === maxPost && span >= 18) {
-          const rEarly = frameRms[u0];
-          const rMid = frameRms[Math.min(u1 - 1, u0 + 4)];
-          zcrScratch.length = 0;
-          const zEnd = Math.min(u1, u0 + 6);
-          for (let zk = u0; zk < zEnd; zk++) zcrScratch.push(frameZcr[zk]);
-          zcrScratch.sort((a, b) => a - b);
-          const medZcrLeft = zcrScratch.length > 0 ? zcrScratch[zcrScratch.length >> 1] : 0;
-          if (medZcrLeft < 3600 || (rEarly < speechRms * 0.25 && rMid > rEarly * 1.4)) {
-            k = Math.min(u1, u0 + 2);
-          }
         }
         b0 = k;
       }
 
-      // Right-edge guard: protect word-initial consonant (s/sh/f/t/k/ch) before vowel onset
-      let b1 = u1;
-      if (hasRightVoiced) {
-        const minPre = Math.max(b0, u1 - 9);
-        let k = u1 - 1;
-        let prevR = frameRms[k];
-        let sawFall = false;
-        while (k >= minPre) {
-          const rk = frameRms[k];
-          if (rk < dipThresh) break;
-          if (k < u1 - 2 && sawFall && rk > prevR * 1.25) break;
-          if (rk < prevR * 0.85) sawFall = true;
-          prevR = rk;
-          k -= 1;
-        }
-        b1 = k + 1;
-        if (b1 === minPre && span >= 18) {
-          let ck = u1 - 1;
-          while (ck >= minPre && frameZcr[ck] >= 3600 && frameRms[ck] >= dipThresh) {
-            ck -= 1;
+      // Right edge: protect glued initial consonant before a vowel OR before a stop closure (st-/sp-/sk-)
+      const touchesRightVowel = a1 < numFrames && Boolean(vClean[a1]);
+      let followedByStopCluster = false;
+      if (!touchesRightVowel && a1 < numFrames) {
+        let gapK = a1;
+        const gapMax = Math.min(numFrames, a1 + 10);
+        while (gapK < gapMax && !vClean[gapK] && frameRms[gapK] < silThresh) gapK += 1;
+        if (gapK < gapMax) {
+          const vScanEnd = Math.min(numFrames, gapK + 7);
+          for (let vk = gapK; vk < vScanEnd; vk++) {
+            if (vClean[vk]) {
+              followedByStopCluster = true;
+              break;
+            }
           }
-          b1 = Math.min(u1 - 2, ck + 1);
-        }
-        if (b1 > u1 - 1 && frameRms[u1 - 1] >= dipThresh) {
-          b1 = u1 - 1;
         }
       }
 
-      if (b1 - b0 < 3) continue;
+      if (touchesRightVowel || followedByStopCluster) {
+        let k = a1 - 1;
+        const minR = Math.max(b0, a1 - 13);
+        // Allow 1 boundary transition frame before checking sibilant tail (e.g. "[INHALE]s" glued to vowel)
+        if (k > minR && !isPureSibilantFrame(k) && isPureSibilantFrame(k - 1)) {
+          k -= 1;
+        }
+        while (k >= minR && isPureSibilantFrame(k)) {
+          k -= 1;
+        }
+        if (touchesRightVowel) {
+          k = Math.min(k, a1 - 6);
+        }
+        b1 = Math.max(b0, k + 1);
+      }
 
+      if (b1 - b0 < 13) continue;
+
+      scratchR.length = 0;
+      scratchSib.length = 0;
+      scratchMid.length = 0;
+      scratchLow.length = 0;
+      let peakRms = 0;
       for (let k = b0; k < b1; k++) {
         const rk = frameRms[k];
-        if (rk >= loudCeil) {
-          breathMask[k] = 0;
-        } else if (rk > loudRampStart) {
-          breathMask[k] = Math.max(0, (loudCeil - rk) / Math.max(1e-6, loudCeil - loudRampStart));
-        } else {
-          breathMask[k] = 1;
-        }
+        if (rk > peakRms) peakRms = rk;
+        const invR = 1 / (rk + 1e-9);
+        scratchR.push(rk);
+        scratchSib.push(frameSib[k] * invR);
+        scratchMid.push(frameMid[k] * invR);
+        scratchLow.push(frameLow[k] * invR);
+      }
+      scratchR.sort((a, b) => a - b);
+      scratchSib.sort((a, b) => a - b);
+      scratchMid.sort((a, b) => a - b);
+      scratchLow.sort((a, b) => a - b);
+      const midIdx = scratchR.length >> 1;
+      const medRms = scratchR[midIdx];
+      if (medRms > speechRms * 0.72 || peakRms > speechRms * 1.05) continue;
+
+      const medSibR = scratchSib[midIdx];
+      const medMidR = scratchMid[midIdx];
+      const medLowR = scratchLow[midIdx];
+      // Reject pure sibilant hiss (long emphasized 'ssss')
+      if (medLowR < 0.12 && (medSibR / (medMidR + 1e-9)) > 1.38) continue;
+
+      for (let k = b0; k < b1; k++) {
+        breathMask[k] = 1;
       }
     }
 
@@ -1874,12 +1922,19 @@
       frameGain[i] = 1 - breathMask[i] * (1 - minGain);
     }
 
-    const smoothGain = new Float32Array(numFrames);
-    for (let i = 0; i < numFrames; i++) {
-      const gL = i > 0 ? frameGain[i - 1] : frameGain[i];
-      const gC = frameGain[i];
-      const gR = i + 1 < numFrames ? frameGain[i + 1] : frameGain[i];
-      smoothGain[i] = 0.25 * gL + 0.50 * gC + 0.25 * gR;
+    // 2-pass triangular smoothing (~20 ms gentle crossfade into/out of detected breath islands)
+    let smoothGain = new Float32Array(frameGain);
+    let smoothTmp = new Float32Array(numFrames);
+    for (let pass = 0; pass < 2; pass++) {
+      for (let i = 0; i < numFrames; i++) {
+        const gL = i > 0 ? smoothGain[i - 1] : smoothGain[i];
+        const gC = smoothGain[i];
+        const gR = i + 1 < numFrames ? smoothGain[i + 1] : smoothGain[i];
+        smoothTmp[i] = 0.25 * gL + 0.50 * gC + 0.25 * gR;
+      }
+      const swap = smoothGain;
+      smoothGain = smoothTmp;
+      smoothTmp = swap;
     }
 
     const lpBrB = 1 - Math.exp((-2 * Math.PI * 1800) / fs);
@@ -1900,7 +1955,7 @@
         const g = g0 + (g1 - g0) * (j * invLn);
         if (g < 0.995) {
           const attenFrac = Math.min(1, (1 - g) * invGainSpan);
-          const warmX = x * (1 - 0.55 * attenFrac) + lpBrY * (0.55 * attenFrac);
+          const warmX = x * (1 - 0.50 * attenFrac) + lpBrY * (0.50 * attenFrac);
           monoSamples[idx] = warmX * g;
         }
       }
