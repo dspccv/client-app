@@ -118,7 +118,6 @@
   let realAudioHasStartedPlaying = false;
   let activePlaybackEnvelope = null;
   let ttsAudioUnlockedByGesture = false;
-  let bgKeepaliveUnlockedByGesture = false;
   let bgKeepaliveActive = false;
   let bgAutoPrimeActive = false;
   let holdBeforePlay = false;
@@ -383,43 +382,7 @@
       bgKeepaliveAudio.muted = false;
       if (bgKeepaliveAudio.paused) {
         const p = bgKeepaliveAudio.play();
-        if (p && typeof p.then === 'function') {
-          p.then(() => { bgKeepaliveUnlockedByGesture = true; }).catch(() => {});
-        } else {
-          bgKeepaliveUnlockedByGesture = true;
-        }
-      } else {
-        bgKeepaliveUnlockedByGesture = true;
-      }
-    } catch (_) {}
-  }
-
-  function primeBgKeepaliveSyncForMic() {
-    if (bgKeepaliveUnlockedByGesture || bgKeepaliveActive) return;
-    try {
-      if (bgKeepaliveAudio.src !== SILENT_BRIDGE_WAV_URL) {
-        bgKeepaliveAudio.src = SILENT_BRIDGE_WAV_URL;
-      }
-      bgKeepaliveAudio.loop = false;
-      bgKeepaliveAudio.muted = false;
-      if (!bgKeepaliveAudio.paused) {
-        bgKeepaliveUnlockedByGesture = true;
-        return;
-      }
-      const p = bgKeepaliveAudio.play();
-      const pauseAfterPrime = () => {
-        bgKeepaliveUnlockedByGesture = true;
-        if (!bgKeepaliveActive) {
-          markBgInternalPause(420);
-          try {
-            if (!bgKeepaliveAudio.paused) bgKeepaliveAudio.pause();
-          } catch (_) {}
-        }
-      };
-      if (p && typeof p.then === 'function') {
-        p.then(pauseAfterPrime).catch(() => {});
-      } else {
-        pauseAfterPrime();
+        if (p && typeof p.catch === 'function') p.catch(() => {});
       }
     } catch (_) {}
   }
@@ -725,12 +688,9 @@
         bgAutoPrimeActive = true;
       }
 
-      // Bless dedicated keepalive once inside user gesture without looping A2DP audio over a live/opening mic
-      if (micStillLive) {
-        primeBgKeepaliveSyncForMic();
-      } else {
-        startBgKeepalive(false);
-      }
+      // Bless & start dedicated background keepalive audio synchronously inside user gesture
+      // (skip switching audioSession to 'playback' while hardware mic tracks are still tearing down)
+      startBgKeepalive(micStillLive);
 
       // Also bless primary ttsAudio once inside user gesture without disrupting active real speech
       const isHidden = typeof document !== 'undefined' && document.visibilityState === 'hidden';
