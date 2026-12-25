@@ -8,7 +8,7 @@
   <meta name="theme-color" content="#000000" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&family=Space+Grotesk:wght@600;700&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&family=Quantico:wght@700&family=Space+Grotesk:wght@600;700&display=swap" rel="stylesheet" />
 
   <style>
     :root {
@@ -25,6 +25,7 @@
       --white: #ffffff;
       --radius-pill: 9999px;
       --radius-card: 22px;
+      --phone-bezel: 9px;
       --phone-outer-r: 48px;
       --phone-inner-r: 39px;
       --max-w: 1080px;
@@ -82,10 +83,10 @@
     }
 
     .brand-logo {
-      font-family: "Space Grotesk", "Inter", sans-serif;
+      font-family: "Quantico", sans-serif;
       font-size: clamp(2.75rem, 6.5vw, 4.5rem);
       font-weight: 700;
-      letter-spacing: -0.045em;
+      letter-spacing: 0;
       line-height: 1;
       color: var(--white);
       user-select: none;
@@ -234,12 +235,11 @@
       max-width: 540px;
     }
 
-    /* ── IPHONE 15 PRO MAX SLOT (1290 × 2796 / ~9:19.5) ───── */
+    /* ── IPHONE 15 PRO MAX SLOT (1290 x 2796 screen) ──────── */
     .phone-slot {
       width: 100%;
       max-width: 316px;
-      aspect-ratio: 1290 / 2796;
-      padding: 9px;
+      padding: var(--phone-bezel);
       border-radius: var(--phone-outer-r);
       background: linear-gradient(180deg, #1b1b1f 0%, #0d0d0f 100%);
       box-shadow:
@@ -247,22 +247,23 @@
         inset 0 1px 0 rgba(255, 255, 255, 0.22),
         0 28px 70px rgba(0, 0, 0, 0.85);
       justify-self: end;
+      overflow: hidden;
     }
 
     .phone-screen {
       width: 100%;
-      height: 100%;
+      aspect-ratio: 1290 / 2796;
       border-radius: var(--phone-inner-r);
       background: #08080a;
       box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.06);
       overflow: hidden;
       position: relative;
-      display: flex;
-      align-items: center;
-      justify-content: center;
+      display: block;
     }
 
     .phone-screen img {
+      position: absolute;
+      inset: 0;
       width: 100%;
       height: 100%;
       object-fit: cover;
@@ -270,6 +271,11 @@
     }
 
     .slot-placeholder {
+      position: absolute;
+      inset: 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
       font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
       font-size: 11px;
       letter-spacing: 0.06em;
@@ -309,17 +315,17 @@
       box-shadow: inset 0 0 0 1px var(--rim-strong), inset 0 1px 0 rgba(255, 255, 255, 0.18);
     }
 
-    /* ── FOOTER (matches app screenshot layout) ───────────── */
+    /* ── FOOTER ───────────────────────────────────────────── */
     .site-footer {
       padding: 48px 0 64px;
       border-top: 1px solid rgba(255, 255, 255, 0.08);
     }
 
     .footer-logo {
-      font-family: "Space Grotesk", "Inter", sans-serif;
+      font-family: "Quantico", sans-serif;
       font-size: 26px;
       font-weight: 700;
-      letter-spacing: -0.04em;
+      letter-spacing: -0.01em;
       color: var(--white);
       margin-bottom: 10px;
       display: inline-block;
@@ -445,7 +451,7 @@
         <article class="feature-row">
           <div class="feature-copy">
             <h2 class="feature-eyebrow">02 // SIGNATURE HANDS-FREE &amp; STUDIO AUDIO</h2>
-            <!-- <h3>Заголовок h3 для симметрии с блоком 01</h3> -->
+            <!-- <h3>Optional headline for visual balance</h3> -->
             <p>
               Forget stiff corporate assistants that cut you off mid-sentence or sound like a GPS navigator. Bossbucket pairs high-end synthesis engines with proprietary emotional TTS tagging, studio DSP filtering, and a custom tactile Hands-Free overlay built for real human flow.
             </p>
@@ -462,7 +468,7 @@
         <article class="feature-row">
           <div class="feature-copy">
             <h2 class="feature-eyebrow">03 // VOICE-COMMANDED AGENTIC WORKSPACE</h2>
-            <!-- <h3>Заголовок h3 для симметрии с блоком 01</h3> -->
+            <!-- <h3>Optional headline for visual balance</h3> -->
             <p>
               Ditch the endless, cramped sidebar. Bossbucket gives you a full-screen visual Kanban where your personas don't just chat — they actively manage your workspace. Tell your agent to organize folders, move threads, or switch to another specialist without lifting a finger.
             </p>
