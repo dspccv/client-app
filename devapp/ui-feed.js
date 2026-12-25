@@ -5,11 +5,11 @@
   const { appShell, chatFeed, composerCapsule } = dom;
   const { ICONS } = cfg;
   const {
-    persistChat, recordChatScrollPosition, showToast, getActiveChat, copyToClipboard, escapeHtml,
+    persistChat, getChatScrollRecord, recordChatScrollPosition, showToast, getActiveChat, copyToClipboard, escapeHtml,
     formatCompactTimestamp, getActiveSpeechMode, extractDialogueOnlySpeech, stripWhitelistedTtsTags, stripTtsTagsOutsideCode,
     getChatUnloadedCount, getChatLoadedStartChunk, hasLoadedArchiveInRam,
     loadPreviousArchiveChunk, loadArchiveDownToChunk, trimChatToTail, trimAllChatsToTail,
-    findMatchingArchiveChunkIndices
+    findMatchingArchiveChunkIndices, findArchiveChunkIndexForMessageId
   } = core;
 
   const THINKING_SPINNER_HTML =
@@ -1150,12 +1150,15 @@
     });
   }
 
+  let pendingBackgroundScrollRestore = false;
+
   function unloadMediaForBackground() {
     if (imgLightboxEl && imgLightboxEl.classList.contains('open') && lightboxActiveMediaId) {
       closeImageLightbox();
     }
     clearTimeout(mainTailTrimTimer);
     mainTailTrimTimer = null;
+    saveCurrentScrollPosition(true);
     unloadMediaInContainer(chatFeed, false);
     if (chatPreviewFeed) unloadMediaInContainer(chatPreviewFeed, true);
 
@@ -1165,7 +1168,8 @@
       const trimmedTotal = trimAllChatsToTail();
       if (trimmedTotal > 0 && activeHadArchive && activeChat && !hasLoadedArchiveInRam(activeChat)) {
         if (!state.editingMsgId && !(mainFeedSearch && mainFeedSearch.open)) {
-          renderFeed(true);
+          pendingBackgroundScrollRestore = true;
+          renderFeed(false, { preserveScrollRecord: true });
         }
       }
       if (isPreviewOpen() && previewChatId) {
@@ -1176,6 +1180,10 @@
   }
 
   function rehydrateVisibleMedia() {
+    if (pendingBackgroundScrollRestore) {
+      pendingBackgroundScrollRestore = false;
+      renderFeed(false, { restoreScroll: true });
+    }
     if (chatFeed) observeLazyImagesInContainer(chatFeed, false);
     if (isPreviewOpen() && chatPreviewFeed) {
       observeLazyImagesInContainer(chatPreviewFeed, true);
@@ -1875,9 +1883,7 @@
     } else {
       syncMainFeedBottomSnap({ force: true, keepAtBottom: autoScrollEnabled });
       syncAutoScrollMetrics();
-      if (state.activeChatId) {
-        recordChatScrollPosition(state.activeChatId, chatFeed.scrollTop, false);
-      }
+      saveCurrentScrollPosition(false);
       if (APP.ui) APP.ui.updateScrollBottomBtn();
     }
   }
@@ -2493,7 +2499,7 @@
       autoScrollEnabled = rawDist <= getAutoScrollThresholdPx();
 
       if (state.activeChatId === chat.id) {
-        recordChatScrollPosition(chat.id, chatFeed.scrollTop, true);
+        saveCurrentScrollPosition(true);
       }
       if (APP.ui) APP.ui.updateScrollBottomBtn();
     };
@@ -3000,9 +3006,7 @@
       isRenderingFeed = true;
       setFeedScrollInstant(chatFeed.scrollHeight);
       isRenderingFeed = prevRenderFlag;
-      if (state.activeChatId) {
-        recordChatScrollPosition(state.activeChatId, chatFeed.scrollTop, false);
-      }
+      saveCurrentScrollPosition(false);
       if (APP.ui) APP.ui.updateScrollBottomBtn();
     }
     return changed;
@@ -3116,6 +3120,134 @@
       containerEl.scrollTop = Math.max(0, Math.min(maxS, containerEl.scrollTop + delta));
     }
     return true;
+  }
+
+  let feedInteractionSeq = 0;
+  let restoreArchiveReqSeq = 0;
+  let wakeCompositorRaf1 = null;
+  let wakeCompositorRaf2 = null;
+  let wakeCompositorDelayTimer = null;
+
+  function captureCurrentFeedScrollRecord() {
+    if (!chatFeed || chatFeed.clientHeight <= 0) return null;
+    const maxScroll = Math.max(0, chatFeed.scrollHeight - chatFeed.clientHeight);
+    const scrollTop = Math.max(0, Math.min(Math.round(chatFeed.scrollTop), maxScroll));
+    const atBottom = maxScroll <= 0 || (maxScroll - scrollTop) <= getAutoScrollThresholdPx();
+    const anchor = captureFirstVisibleAnchor(chatFeed, 'data-msg-id');
+    return {
+      scrollTop,
+      msgId: anchor && anchor.msgId ? anchor.msgId : '',
+      offset: anchor && Number.isFinite(anchor.offset) ? Math.round(anchor.offset) : 0,
+      atBottom
+    };
+  }
+
+  function saveCurrentScrollPosition(immediate = false) {
+    if (!state.activeChatId || !chatFeed) return;
+    if (chatFeed.clientHeight <= 0) return;
+    const activeChat = getActiveChat();
+    const hasDomMsgs = Boolean(chatFeed.querySelector('.msg-block[data-msg-id]'));
+    if (!hasDomMsgs && activeChat && ((activeChat.messages && activeChat.messages.length > 0) || (typeof getChatUnloadedCount === 'function' && getChatUnloadedCount(activeChat) > 0))) {
+      return;
+    }
+    const rec = captureCurrentFeedScrollRecord();
+    if (!rec) return;
+    recordChatScrollPosition(state.activeChatId, rec, Boolean(immediate));
+  }
+
+  function cancelWakeCompositor() {
+    if (wakeCompositorRaf1) {
+      cancelAnimationFrame(wakeCompositorRaf1);
+      wakeCompositorRaf1 = null;
+    }
+    if (wakeCompositorRaf2) {
+      cancelAnimationFrame(wakeCompositorRaf2);
+      wakeCompositorRaf2 = null;
+    }
+    if (wakeCompositorDelayTimer) {
+      clearTimeout(wakeCompositorDelayTimer);
+      wakeCompositorDelayTimer = null;
+    }
+    if (chatFeed && chatFeed.style.transform) {
+      chatFeed.style.transform = '';
+    }
+  }
+
+  function runSingleCompositorWakePass(seqAtStart) {
+    if (
+      !chatFeed ||
+      document.visibilityState !== 'visible' ||
+      isRenderingFeed ||
+      hasActiveCollapseAnim(chatFeed) ||
+      isUserTouchingFeed ||
+      seqAtStart !== feedInteractionSeq ||
+      (APP.ui && APP.ui.isEditScrollAnimating && APP.ui.isEditScrollAnimating())
+    ) {
+      return;
+    }
+
+    wakeCompositorRaf1 = requestAnimationFrame(() => {
+      wakeCompositorRaf1 = null;
+      if (
+        !chatFeed ||
+        document.visibilityState !== 'visible' ||
+        isRenderingFeed ||
+        hasActiveCollapseAnim(chatFeed) ||
+        isUserTouchingFeed ||
+        seqAtStart !== feedInteractionSeq
+      ) {
+        return;
+      }
+
+      const maxScroll = Math.max(0, chatFeed.scrollHeight - chatFeed.clientHeight);
+      const cur = Math.max(0, Math.min(Math.round(chatFeed.scrollTop), maxScroll));
+      const canNudge = maxScroll >= 1;
+      const nudged = canNudge ? (cur > 0 ? cur - 1 : 1) : cur;
+
+      // Two-frame non-destructive WebKit compositor kick: forces iOS Safari PWA to rasterize evicted scroll tiles
+      isRenderingFeed = true;
+      chatFeed.style.transform = 'translate3d(0, 0, 0.01px)';
+      if (canNudge) {
+        programmaticScrollUntil = Math.max(programmaticScrollUntil, Date.now() + 120);
+        chatFeed.scrollTop = nudged;
+      }
+      isRenderingFeed = false;
+
+      wakeCompositorRaf2 = requestAnimationFrame(() => {
+        wakeCompositorRaf2 = null;
+        if (!chatFeed) return;
+        chatFeed.style.transform = '';
+        if (
+          document.visibilityState === 'visible' &&
+          !isRenderingFeed &&
+          !isUserTouchingFeed &&
+          seqAtStart === feedInteractionSeq &&
+          canNudge
+        ) {
+          isRenderingFeed = true;
+          programmaticScrollUntil = Math.max(programmaticScrollUntil, Date.now() + 120);
+          chatFeed.scrollTop = cur;
+          isRenderingFeed = false;
+        }
+        if (APP.ui) APP.ui.updateScrollBottomBtn();
+      });
+    });
+  }
+
+  function wakeFeedCompositor(opts = null) {
+    const o = opts && typeof opts === 'object' ? opts : {};
+    cancelWakeCompositor();
+    const seqAtStart = feedInteractionSeq;
+    runSingleCompositorWakePass(seqAtStart);
+    // Secondary pass after overlay close transitions (180ms) finish exposing #chatFeed
+    if (o.withTransitionPass !== false) {
+      wakeCompositorDelayTimer = setTimeout(() => {
+        wakeCompositorDelayTimer = null;
+        if (seqAtStart === feedInteractionSeq) {
+          runSingleCompositorWakePass(seqAtStart);
+        }
+      }, 210);
+    }
   }
 
   async function loadMoreArchiveForMainFeed() {
@@ -3446,8 +3578,18 @@
     }
 
     if (state.activeChatId) {
-      recordChatScrollPosition(state.activeChatId, Math.max(0, Math.min(curTop, maxScroll)), false);
+      saveCurrentScrollPosition(false);
     }
+  }, { passive: true });
+
+  chatFeed.addEventListener('touchstart', () => {
+    feedInteractionSeq += 1;
+    cancelWakeCompositor();
+  }, { passive: true });
+
+  chatFeed.addEventListener('wheel', () => {
+    feedInteractionSeq += 1;
+    cancelWakeCompositor();
   }, { passive: true });
 
   /* Cancel message editing on any tap outside the edit card once keyboard is hidden */
@@ -3511,23 +3653,8 @@
 
   // Wake evicted WebKit GPU tiles when returning to standalone PWA from background
   document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState !== 'visible' || isRenderingFeed || hasActiveCollapseAnim(chatFeed) || isUserTouchingFeed) return;
-    requestAnimationFrame(() => {
-      if (isRenderingFeed || isUserTouchingFeed) return;
-      const maxScroll = Math.max(0, chatFeed.scrollHeight - chatFeed.clientHeight);
-      const cur = Math.max(0, Math.min(Math.round(chatFeed.scrollTop), maxScroll));
-      if (cur > 0) {
-        isRenderingFeed = true;
-        chatFeed.scrollTop = Math.max(0, cur - 1);
-        chatFeed.scrollTop = cur;
-        isRenderingFeed = false;
-      } else if (chatFeed.scrollTop !== 0) {
-        isRenderingFeed = true;
-        chatFeed.scrollTop = 0;
-        isRenderingFeed = false;
-      }
-      if (APP.ui) APP.ui.updateScrollBottomBtn();
-    });
+    if (document.visibilityState !== 'visible') return;
+    wakeFeedCompositor();
   });
 
   function switchStarterGreeting(chat, msg, delta) {
@@ -3558,7 +3685,7 @@
     renderFeed(false);
     if (chatFeed.scrollTop > 0) {
       setFeedScrollInstant(0);
-      recordChatScrollPosition(chat.id, 0, false);
+      saveCurrentScrollPosition(false);
     }
     if (isPreviewOpen() && previewChatId === chat.id) {
       refreshPreview();
@@ -3578,9 +3705,12 @@
       APP.chat.ensureStarterGreeting(chat);
     }
     const restoreScroll = Boolean(opts && opts.restoreScroll);
+    const preserveScrollRecord = Boolean(opts && opts.preserveScrollRecord);
+    const archiveAlreadyRestored = Boolean(opts && opts._archiveRestored);
     const keepAnchor = opts && opts.keepAnchor ? opts.keepAnchor : null;
     const sameChat = Boolean(chat && lastRenderedChatId && lastRenderedChatId === chat.id);
     if (!sameChat && lastRenderedChatId) {
+      restoreArchiveReqSeq += 1;
       clearTimeout(mainTailTrimTimer);
       mainTailTrimTimer = null;
       if (typeof trimChatToTail === 'function' && Array.isArray(state.chats)) {
@@ -3597,15 +3727,14 @@
       }
     }
     const prevScrollTop = sameChat ? chatFeed.scrollTop : 0;
+    const sameChatAnchor = (sameChat && !keepAnchor && !scrollToBottom && !restoreScroll && !preserveScrollRecord)
+      ? captureFirstVisibleAnchor(chatFeed, 'data-msg-id')
+      : null;
 
-    // Snapshot saved scroll BEFORE mutating DOM so intermediate events cannot corrupt it
-    const savedMap = state.chatScrollPositions || {};
-    const frozenSavedScrollTop =
-      chat &&
-      Object.prototype.hasOwnProperty.call(savedMap, chat.id) &&
-      Number.isFinite(Number(savedMap[chat.id]))
-        ? Number(savedMap[chat.id])
-        : null;
+    // Snapshot saved scroll record BEFORE mutating DOM so intermediate events cannot corrupt it
+    const frozenSavedRecord = (chat && typeof getChatScrollRecord === 'function')
+      ? getChatScrollRecord(chat.id)
+      : null;
 
     cancelPendingScrollRestore();
     cancelAllCollapseAnims(chatFeed);
@@ -4244,6 +4373,8 @@
 
     lastRenderedChatId = chat.id;
 
+    let needsArchiveRestoreForMsgId = '';
+
     const applyTargetScroll = () => {
       syncMainFeedBottomSnap({ force: true });
       const isOpeningGreetingOnly =
@@ -4260,15 +4391,27 @@
         const { rawDist } = getFeedScrollMetrics();
         autoScrollEnabled = rawDist <= getAutoScrollThresholdPx();
       } else if (scrollToBottom) {
-        const y = setFeedScrollInstant(isOpeningGreetingOnly ? 0 : chatFeed.scrollHeight);
+        setFeedScrollInstant(isOpeningGreetingOnly ? 0 : chatFeed.scrollHeight);
         const maxS = Math.max(0, chatFeed.scrollHeight - chatFeed.clientHeight);
         autoScrollEnabled = isOpeningGreetingOnly ? (maxS <= getAutoScrollThresholdPx()) : true;
-        recordChatScrollPosition(chat.id, y, false);
+        if (!preserveScrollRecord) saveCurrentScrollPosition(false);
       } else if (restoreScroll) {
-        if (frozenSavedScrollTop !== null) {
-          const y = setFeedScrollInstant(frozenSavedScrollTop);
-          const maxS = Math.max(0, chatFeed.scrollHeight - chatFeed.clientHeight);
-          autoScrollEnabled = (maxS - y) <= getAutoScrollThresholdPx();
+        if (frozenSavedRecord) {
+          if (frozenSavedRecord.atBottom) {
+            setFeedScrollInstant(chatFeed.scrollHeight);
+            autoScrollEnabled = true;
+          } else if (frozenSavedRecord.msgId && restoreAnchorScroll(chatFeed, 'data-msg-id', frozenSavedRecord)) {
+            syncAutoScrollMetrics();
+            const { rawDist } = getFeedScrollMetrics();
+            autoScrollEnabled = rawDist <= getAutoScrollThresholdPx();
+          } else {
+            if (frozenSavedRecord.msgId && unloadedCount > 0 && !archiveAlreadyRestored) {
+              needsArchiveRestoreForMsgId = frozenSavedRecord.msgId;
+            }
+            const y = setFeedScrollInstant(frozenSavedRecord.scrollTop);
+            const maxS = Math.max(0, chatFeed.scrollHeight - chatFeed.clientHeight);
+            autoScrollEnabled = (maxS - y) <= getAutoScrollThresholdPx();
+          }
         } else {
           const isOpeningAssistantPost =
             unloadedCount === 0 &&
@@ -4277,13 +4420,17 @@
             chat.messages[0].role === 'assistant' &&
             !chat.messages[0].streaming &&
             !chat.messages[0].liveThinking;
-          const y = setFeedScrollInstant(isOpeningAssistantPost ? 0 : chatFeed.scrollHeight);
+          setFeedScrollInstant(isOpeningAssistantPost ? 0 : chatFeed.scrollHeight);
           const maxS = Math.max(0, chatFeed.scrollHeight - chatFeed.clientHeight);
           autoScrollEnabled = isOpeningAssistantPost ? (maxS <= getAutoScrollThresholdPx()) : true;
-          recordChatScrollPosition(chat.id, y, false);
+          if (!preserveScrollRecord) saveCurrentScrollPosition(false);
         }
       } else if (sameChat) {
-        setFeedScrollInstant(prevScrollTop);
+        if (sameChatAnchor && restoreAnchorScroll(chatFeed, 'data-msg-id', sameChatAnchor)) {
+          syncAutoScrollMetrics();
+        } else {
+          setFeedScrollInstant(prevScrollTop);
+        }
       }
     };
 
@@ -4333,9 +4480,26 @@
       }
       isRenderingFeed = false;
       if (APP.ui) APP.ui.updateScrollBottomBtn();
+      if (!preserveScrollRecord) {
+        wakeFeedCompositor({ withTransitionPass: false });
+      }
     });
 
-    if (restoreScroll) {
+    if (restoreScroll && needsArchiveRestoreForMsgId && typeof findArchiveChunkIndexForMessageId === 'function' && typeof loadArchiveDownToChunk === 'function') {
+      const targetChatId = chat.id;
+      const targetMsgId = needsArchiveRestoreForMsgId;
+      const reqId = ++restoreArchiveReqSeq;
+      const startSeq = feedInteractionSeq;
+      findArchiveChunkIndexForMessageId(targetChatId, targetMsgId).then(async (chunkIdx) => {
+        if (reqId !== restoreArchiveReqSeq || state.activeChatId !== targetChatId || startSeq !== feedInteractionSeq || isUserTouchingFeed) return;
+        if (chunkIdx < 0) return;
+        const loaded = await loadArchiveDownToChunk(chat, chunkIdx);
+        if (reqId !== restoreArchiveReqSeq || state.activeChatId !== targetChatId || startSeq !== feedInteractionSeq || isUserTouchingFeed) return;
+        if (loaded > 0) {
+          renderFeed(false, { restoreScroll: true, _archiveRestored: true });
+        }
+      }).catch(() => {});
+    } else if (restoreScroll) {
       restoreScrollTimer = setTimeout(() => {
         restoreScrollTimer = null;
         const searchHoldingScroll = Boolean(mainFeedSearch && mainFeedSearch.open && mainFeedSearch.marks.length > 0);
@@ -6378,7 +6542,7 @@
           }
         }
         if (state.activeChatId) {
-          recordChatScrollPosition(state.activeChatId, targetTop, false);
+          saveCurrentScrollPosition(false);
         }
         if (APP.ui) APP.ui.updateScrollBottomBtn();
       }
@@ -6709,6 +6873,8 @@
     openMediaViewer,
     closeLightbox: closeImageLightbox,
     isLightboxOpen: () => Boolean(imgLightboxEl && imgLightboxEl.classList.contains('open')),
+    saveCurrentScrollPosition,
+    wakeCompositor: wakeFeedCompositor,
     unloadMediaForBackground,
     rehydrateVisibleMedia,
     openFilePicker: () => {

@@ -199,7 +199,9 @@
       }
       const finalMax = Math.max(0, chatFeed.scrollHeight - chatFeed.clientHeight);
       chatFeed.scrollTop = Math.max(0, Math.min(clampedTarget, finalMax));
-      if (state.activeChatId && core.recordChatScrollPosition) {
+      if (APP.feed && typeof APP.feed.saveCurrentScrollPosition === 'function') {
+        APP.feed.saveCurrentScrollPosition(false);
+      } else if (state.activeChatId && core.recordChatScrollPosition) {
         core.recordChatScrollPosition(state.activeChatId, chatFeed.scrollTop, false);
       }
       updateScrollBottomBtn();
@@ -775,6 +777,9 @@
     kbPanelLift = 0;
     previewNormalBottomPx = null;
     scheduleViewportSync();
+    if (APP.feed && typeof APP.feed.wakeCompositor === 'function') {
+      APP.feed.wakeCompositor();
+    }
   });
 
   /* =========================================================================
@@ -1034,6 +1039,7 @@
 
   function setBottomPanel(nextPanel) {
     if ((state.micState !== 'idle' || state.micStarting) && nextPanel !== null) return;
+    const prevPanel = state.activeBottomPanel;
 
     if (ui.isVoicePresetContextMenuOpen && ui.isVoicePresetContextMenuOpen()) {
       ui.closeVoicePresetContextMenu();
@@ -1092,6 +1098,10 @@
       triggerFabMainRecoil(personaPanelCloseBtn, personaPanel);
     } else if (!isPersona) {
       cancelFabMainRecoil(personaPanelCloseBtn);
+    }
+
+    if (prevPanel !== null && nextPanel === null && APP.feed && typeof APP.feed.wakeCompositor === 'function') {
+      APP.feed.wakeCompositor();
     }
 
     updateScrollBottomBtn();

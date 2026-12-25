@@ -144,6 +144,7 @@
       state.activeColorSchemePreset = (savedCsPresetId && state.colorSchemePresets.some((p) => p && p.id === savedCsPresetId))
         ? savedCsPresetId
         : 'default';
+      state.devShowChatPropsBtn = Boolean(s.devShowChatPropsBtn);
 
       if (typeof s.ttsId === 'string' && s.ttsId.trim()) state.ttsId = s.ttsId.trim();
       if (s.sttId && STT_MODELS.some((st) => st.id === s.sttId)) state.sttId = s.sttId;
@@ -487,6 +488,9 @@
     APP.ui.syncViewport();
     APP.ui.syncFloatingPanelsPosition();
     APP.feed.render(false, { restoreScroll: true });
+    if (APP.history && typeof APP.history.syncPropsVisibility === 'function') {
+      APP.history.syncPropsVisibility();
+    }
     if (APP.history && typeof APP.history.renderChatList === 'function') {
       APP.history.renderChatList();
     }
@@ -583,7 +587,11 @@
     const handleBackgroundLifecycle = () => {
       releaseScreenWakeLock();
       if (state.hydrated && state.activeChatId && chatFeed) {
-        recordChatScrollPosition(state.activeChatId, chatFeed.scrollTop, true);
+        if (APP.feed && typeof APP.feed.saveCurrentScrollPosition === 'function') {
+          APP.feed.saveCurrentScrollPosition(true);
+        } else {
+          recordChatScrollPosition(state.activeChatId, chatFeed.scrollTop, true);
+        }
       }
       flushPendingPersistence();
       APP.stt.abortOnBackground();
@@ -615,6 +623,9 @@
       syncScreenWakeLock();
       if (APP.feed && typeof APP.feed.rehydrateVisibleMedia === 'function') {
         APP.feed.rehydrateVisibleMedia();
+      }
+      if (APP.feed && typeof APP.feed.wakeCompositor === 'function') {
+        APP.feed.wakeCompositor();
       }
       const age = Date.now() - (state.creditsInfo.updatedAt || 0);
       if (age > 15000 && (state.apiKeys.openrouter || '').trim()) {

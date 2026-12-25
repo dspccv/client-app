@@ -2380,7 +2380,30 @@
 
                                 <div class="cs-bottom-actions">
                                   <button class="cs-reset-btn" id="csResetBtn" type="button" disabled>Reset</button>
-                                  <button class="cs-preset-save-btn" id="csPresetSaveBtn" type="button" aria-label="Save color scheme preset" disabled>Save</button>
+                                </div>
+                              </div>
+                            </div>
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+
+                  <div class="audio-accordion is-sub" id="devToolsAccordion">
+                      <button class="audio-accordion-trigger" id="devToolsAccordionBtn" type="button" aria-expanded="false" aria-controls="devToolsAccordionCollapse">
+                        <span>Dev Tools</span>
+                        <svg class="chev" viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9"></polyline></svg>
+                      </button>
+                      <div class="audio-accordion-collapse" id="devToolsAccordionCollapse">
+                        <div class="audio-accordion-inner">
+                          <div class="drawer-accordion-plaque">
+                            <div class="backup-accordion-stack" id="devToolsAccordionBody">
+                              <div class="audio-row-card" id="devShowChatPropsCard">
+                                <div class="audio-field-row" id="devShowChatPropsRow">
+                                  <span class="audio-field-label">Chat Properties button</span>
+                                  <button class="audio-switch-btn" id="devShowChatPropsToggle" type="button" role="switch" aria-checked="false" aria-label="Show Chat Properties button in Chat History">
+                                    <span class="audio-switch-val" id="devShowChatPropsVal">Off</span>
+                                    <span class="audio-toggle-btn" aria-hidden="true"></span>
+                                  </button>
                                 </div>
                               </div>
                             </div>
@@ -2453,7 +2476,7 @@
           </div>
 
           <div class="history-right-actions">
-            <button class="history-ico-btn history-props-btn" id="historyPropsBtn" type="button" title="Chat properties" aria-label="Chat properties" aria-haspopup="dialog" aria-controls="chatPropsPanel">
+            <button class="history-ico-btn history-props-btn" id="historyPropsBtn" type="button" title="Chat properties" aria-label="Chat properties" aria-haspopup="dialog" aria-controls="chatPropsPanel" hidden>
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                 <circle cx="12" cy="12" r="8.6"></circle>
                 <line x1="12" y1="11.2" x2="12" y2="16.2"></line>
@@ -3086,6 +3109,7 @@
         './tts.js',
         './stt.js',
         './chat.js',
+        './chat-tools.js',
         './backup.js',
         './ui-feed.js',
         './ui-spinner.js',

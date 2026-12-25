@@ -4072,6 +4072,8 @@
     colorSchemePresets: [],
     activeColorSchemePreset: 'default',
     colorSchemeAccordionOpen: false,
+    devShowChatPropsBtn: false,
+    devToolsAccordionOpen: false,
 
     ttsVoicesByModel: {},
     ttsFormatsByModel: {},
@@ -4199,12 +4201,36 @@
       colorSchemePresets: normalizeColorSchemePresets(state.colorSchemePresets),
       activeColorSchemePreset: typeof state.activeColorSchemePreset === 'string' && state.activeColorSchemePreset.trim()
         ? state.activeColorSchemePreset.trim().slice(0, 64)
-        : 'default'
+        : 'default',
+      devShowChatPropsBtn: Boolean(state.devShowChatPropsBtn)
     };
   }
 
   const NAV_STORAGE_KEY = 'OpenRouterPWA_NavState_v1';
   let navScrollSaveTimer = null;
+
+  function normalizeChatScrollRecord(raw) {
+    if (typeof raw === 'number') {
+      if (!Number.isFinite(raw) || raw < 0) return null;
+      return { scrollTop: Math.round(raw), msgId: '', offset: 0, atBottom: false };
+    }
+    if (raw && typeof raw === 'object') {
+      const topNum = Number(raw.scrollTop);
+      const scrollTop = Number.isFinite(topNum) && topNum >= 0 ? Math.round(topNum) : 0;
+      const msgId = typeof raw.msgId === 'string' ? raw.msgId.trim().slice(0, 80) : '';
+      const offNum = Number(raw.offset);
+      const offset = Number.isFinite(offNum) ? Math.round(offNum) : 0;
+      const atBottom = Boolean(raw.atBottom);
+      return { scrollTop, msgId, offset, atBottom };
+    }
+    return null;
+  }
+
+  function getChatScrollRecord(chatId) {
+    if (!chatId || !state.chatScrollPositions || typeof state.chatScrollPositions !== 'object') return null;
+    if (!Object.prototype.hasOwnProperty.call(state.chatScrollPositions, chatId)) return null;
+    return normalizeChatScrollRecord(state.chatScrollPositions[chatId]);
+  }
 
   function readNavState() {
     try {
@@ -4215,8 +4241,9 @@
       const scrollByChatId = {};
       if (parsed && parsed.scrollByChatId && typeof parsed.scrollByChatId === 'object') {
         Object.keys(parsed.scrollByChatId).forEach((k) => {
-          const v = Number(parsed.scrollByChatId[k]);
-          if (k && Number.isFinite(v) && v >= 0) scrollByChatId[k] = Math.round(v);
+          if (!k) return;
+          const rec = normalizeChatScrollRecord(parsed.scrollByChatId[k]);
+          if (rec) scrollByChatId[k] = rec;
         });
       }
       const expandedFolderIds = Array.isArray(parsed && parsed.expandedFolderIds)
@@ -4242,8 +4269,8 @@
       for (let i = 0; i < keys.length; i++) {
         const k = keys[i];
         if (validIds && !validIds.has(k)) continue;
-        const v = Number(map[k]);
-        if (Number.isFinite(v) && v >= 0) cleanMap[k] = Math.round(v);
+        const rec = normalizeChatScrollRecord(map[k]);
+        if (rec) cleanMap[k] = rec;
       }
       state.chatScrollPositions = cleanMap;
 
@@ -4267,11 +4294,28 @@
     } catch (_) {}
   }
 
-  function recordChatScrollPosition(chatId, scrollTop, immediate = false) {
+  function recordChatScrollPosition(chatId, scrollTopOrRecord, immediate = false) {
     if (!chatId) return;
-    const val = Math.max(0, Math.round(Number(scrollTop) || 0));
-    const changed = state.chatScrollPositions[chatId] !== val;
-    state.chatScrollPositions[chatId] = val;
+    const prev = getChatScrollRecord(chatId);
+    let next;
+    if (scrollTopOrRecord && typeof scrollTopOrRecord === 'object') {
+      next = normalizeChatScrollRecord(scrollTopOrRecord);
+    } else {
+      const val = Math.max(0, Math.round(Number(scrollTopOrRecord) || 0));
+      next = {
+        scrollTop: val,
+        msgId: prev ? prev.msgId : '',
+        offset: prev ? prev.offset : 0,
+        atBottom: prev ? prev.atBottom : false
+      };
+    }
+    if (!next) return;
+    const changed = !prev ||
+      prev.scrollTop !== next.scrollTop ||
+      prev.msgId !== next.msgId ||
+      prev.offset !== next.offset ||
+      prev.atBottom !== next.atBottom;
+    state.chatScrollPositions[chatId] = next;
     if (immediate) {
       saveNavState();
       return;
@@ -5169,7 +5213,9 @@
     if (!chat || !chat.id) return { total: 0, startIdx: 0, endIdx: 0, messages: [] };
     await waitForChatPersistence(chat.id);
     const o = opts && typeof opts === 'object' ? opts : {};
-    const limit = Math.max(1, Math.min(80, Math.round(Number(o.limit) || 24)));
+    const hasAround = Number.isFinite(Number(o.aroundMsg)) && Number(o.aroundMsg) >= 1;
+    const defaultLimit = hasAround ? 7 : 24;
+    const limit = Math.max(1, Math.min(80, Math.round(Number(o.limit) || defaultLimit)));
     const offset = Math.max(0, Math.round(Number(o.offset) || 0));
     const fromEnd = o.fromEnd !== false;
 
@@ -5182,7 +5228,12 @@
 
     let startIdx = 0;
     let endIdx = 0;
-    if (fromEnd) {
+    if (hasAround) {
+      const targetIdx = Math.max(0, Math.min(total - 1, Math.round(Number(o.aroundMsg)) - 1));
+      const halfBefore = Math.floor((limit - 1) / 2);
+      startIdx = Math.max(0, Math.min(Math.max(0, total - limit), targetIdx - halfBefore));
+      endIdx = Math.min(total, startIdx + limit);
+    } else if (fromEnd) {
       endIdx = Math.max(0, total - offset);
       startIdx = Math.max(0, endIdx - limit);
     } else {
@@ -5402,6 +5453,45 @@
       });
     } catch (_) {
       return hits;
+    }
+  }
+
+  async function findArchiveChunkIndexForMessageId(chatId, msgId) {
+    if (!chatId || !msgId) return -1;
+    await waitForChatPersistence(chatId);
+    try {
+      const db = await openDB();
+      if (!db.objectStoreNames.contains('chatArchive')) return -1;
+      return await new Promise((resolve) => {
+        let foundChunk = -1;
+        const tx = db.transaction('chatArchive', 'readonly');
+        const store = tx.objectStore('chatArchive');
+        const idx = store.indexNames.contains('byChatId') ? store.index('byChatId') : null;
+        const req = (idx && typeof IDBKeyRange !== 'undefined')
+          ? idx.openCursor(IDBKeyRange.only(chatId))
+          : store.openCursor();
+        req.onsuccess = (ev) => {
+          const cur = ev.target && ev.target.result;
+          if (cur) {
+            const val = cur.value;
+            if (val && val.chatId === chatId && Array.isArray(val.messages)) {
+              for (let i = 0; i < val.messages.length; i++) {
+                if (val.messages[i] && val.messages[i].id === msgId) {
+                  foundChunk = Number(val.chunkIndex) || 0;
+                  resolve(foundChunk);
+                  return;
+                }
+              }
+            }
+            cur.continue();
+          } else {
+            resolve(foundChunk);
+          }
+        };
+        req.onerror = () => resolve(-1);
+      });
+    } catch (_) {
+      return -1;
     }
   }
 
@@ -6984,11 +7074,15 @@
     if (o.anchorOnly) {
       return formatChatAnchorForRead(chat);
     }
-    const limit = Math.max(1, Math.min(80, Math.round(Number(o.limit) || 24)));
+    const hasAround = Number.isFinite(Number(o.aroundMsg)) && Number(o.aroundMsg) >= 1;
+    const defaultLimit = hasAround ? 7 : 24;
+    const limit = Math.max(1, Math.min(80, Math.round(Number(o.limit) || defaultLimit)));
     const offset = Math.max(0, Math.round(Number(o.offset) || 0));
     const fromEnd = o.fromEnd !== false;
-    const maxChars = Math.max(1000, Math.min(28000, Math.round(Number(o.maxChars) || 12000)));
-    const perMsgMax = 2400;
+    const isTargeted = hasAround || limit <= 5;
+    const defaultMaxChars = isTargeted ? 22000 : 14000;
+    const maxChars = Math.max(1000, Math.min(28000, Math.round(Number(o.maxChars) || defaultMaxChars)));
+    const perMsgMax = isTargeted ? 14000 : 3200;
 
     const handle = historyCatalogCache.idToHandle.get(`chat:${chat.id}`) || chat.id;
     const title = sanitizeCatalogLabel(chat.title, 'New Chat');
@@ -7006,7 +7100,12 @@
       endIdx = Math.max(startIdx, Number(o.endIdx) || (startIdx + msgs.length));
       localBase = startIdx;
     } else if (total > 0) {
-      if (fromEnd) {
+      if (hasAround) {
+        const targetIdx = Math.max(0, Math.min(total - 1, Math.round(Number(o.aroundMsg)) - 1));
+        const halfBefore = Math.floor((limit - 1) / 2);
+        startIdx = Math.max(0, Math.min(Math.max(0, total - limit), targetIdx - halfBefore));
+        endIdx = Math.min(total, startIdx + limit);
+      } else if (fromEnd) {
         endIdx = Math.max(0, total - offset);
         startIdx = Math.max(0, endIdx - limit);
       } else {
@@ -7089,10 +7188,74 @@
     }
 
     if (truncated || startIdx > 0 || endIdx < total) {
-      out.push(`(Range ${startIdx + 1}..${endIdx} of ${total}. Use offset/limit/from_end to read more.)`);
+      out.push(`(Range ${startIdx + 1}..${endIdx} of ${total}. Use around_msg=N or offset/limit/from_end to read more.)`);
     }
 
     return out.join('\n');
+  }
+
+  function getCleanSearchableMessageText(m) {
+    if (!m || typeof m !== 'object') return '';
+    const isNote = m.kind === 'note';
+    let raw = (m.role === 'assistant' && !isNote)
+      ? (typeof m.plainText === 'string' ? m.plainText : (typeof m.text === 'string' ? m.text : ''))
+      : (typeof m.text === 'string' ? m.text : (typeof m.plainText === 'string' ? m.plainText : ''));
+    if (!raw) return '';
+    if (m.role === 'assistant' && !isNote) {
+      raw = stripTtsTagsOutsideCode(sanitizeTextForLlmHistory(raw), false);
+    }
+    return raw;
+  }
+
+  function buildSearchSnippetAround(cleanText, matchIdx, matchLen) {
+    const s = Math.max(0, matchIdx - 56);
+    const e = Math.min(cleanText.length, matchIdx + Math.max(1, matchLen) + 104);
+    let snippet = cleanText.slice(s, e).replace(/\s+/g, ' ').trim();
+    if (s > 0) snippet = '…' + snippet;
+    if (e < cleanText.length) snippet += '…';
+    return snippet;
+  }
+
+  function formatSearchRoleTag(m) {
+    if (!m) return 'MSG';
+    if (m.kind === 'note') return 'NOTE';
+    if (m.kind === 'master') return m.role === 'assistant' ? 'MASTER' : 'MASTER_USER';
+    return m.role === 'assistant' ? 'ASSISTANT' : 'USER';
+  }
+
+  function tokenizeSearchQuery(qLower) {
+    const parts = String(qLower || '').split(/[\s,.;:!?()\[\]{}"'«»—–\-\/\\]+/).filter((t) => t.length >= 2);
+    const seen = new Set();
+    const out = [];
+    for (let i = 0; i < parts.length && out.length < 8; i++) {
+      if (!seen.has(parts[i])) {
+        seen.add(parts[i]);
+        out.push(parts[i]);
+      }
+    }
+    return out;
+  }
+
+  function matchMessageByQuery(cleanText, qLower, tokens, tokenMode) {
+    if (!cleanText) return null;
+    const lower = cleanText.toLowerCase();
+    if (!tokenMode) {
+      const idx = lower.indexOf(qLower);
+      if (idx === -1) return null;
+      return { idx, len: qLower.length };
+    }
+    if (!tokens || tokens.length < 2) return null;
+    let firstIdx = -1;
+    let firstLen = 0;
+    for (let i = 0; i < tokens.length; i++) {
+      const pos = lower.indexOf(tokens[i]);
+      if (pos === -1) return null;
+      if (firstIdx === -1 || pos < firstIdx) {
+        firstIdx = pos;
+        firstLen = tokens[i].length;
+      }
+    }
+    return firstIdx !== -1 ? { idx: firstIdx, len: firstLen } : null;
   }
 
   function searchHistoryCatalog(query, opts = null) {
@@ -7100,7 +7263,9 @@
     const q = String(query || '').trim().toLowerCase();
     const o = opts && typeof opts === 'object' ? opts : {};
     const includeMessages = o.includeMessages !== false;
+    const excludeMaster = Boolean(o.excludeMaster);
     const maxResults = Math.max(1, Math.min(50, Math.round(Number(o.maxResults) || 20)));
+    const maxSnippetsPerChat = Math.max(1, Math.min(5, Math.round(Number(o.maxSnippetsPerChat) || 3)));
 
     if (!q) {
       return { ok: false, error: 'Empty search query', version: historyCatalogCache.version, text: '' };
@@ -7122,35 +7287,37 @@
       const title = sanitizeCatalogLabel(c.title, 'New Chat');
       const h = historyCatalogCache.idToHandle.get(`chat:${cid}`) || cid;
       const pathStr = getFolderPathLabels(c.folderId);
-      let snippet = '';
-      let matched = title.toLowerCase().includes(q);
+      const titleMatched = title.toLowerCase().includes(q);
+      const msgMatches = [];
 
-      if (!matched && includeMessages && Array.isArray(c.messages)) {
+      if (includeMessages && Array.isArray(c.messages)) {
+        const unloadedOffset = getChatUnloadedCount(c);
         for (let i = c.messages.length - 1; i >= 0; i--) {
           const m = c.messages[i];
-          if (!m) continue;
-          const rawMsgText = (m.role === 'assistant' && m.kind !== 'note')
-            ? (typeof m.plainText === 'string' ? m.plainText : (typeof m.text === 'string' ? m.text : ''))
-            : (typeof m.text === 'string' ? m.text : (typeof m.plainText === 'string' ? m.plainText : ''));
-          if (!rawMsgText) continue;
-          const clean = (m.role === 'assistant' && m.kind !== 'note') ? sanitizeTextForLlmHistory(rawMsgText) : rawMsgText;
+          if (!m || (excludeMaster && m.kind === 'master')) continue;
+          const clean = getCleanSearchableMessageText(m);
+          if (!clean) continue;
           const idx = clean.toLowerCase().indexOf(q);
           if (idx !== -1) {
-            matched = true;
-            const s = Math.max(0, idx - 36);
-            const e = Math.min(clean.length, idx + q.length + 64);
-            snippet = clean.slice(s, e).replace(/\s+/g, ' ').trim();
-            if (s > 0) snippet = '…' + snippet;
-            if (e < clean.length) snippet += '…';
-            break;
+            msgMatches.push({
+              msgNum: unloadedOffset + i + 1,
+              role: formatSearchRoleTag(m),
+              snippet: buildSearchSnippetAround(clean, idx, q.length)
+            });
+            if (msgMatches.length >= maxSnippetsPerChat) break;
           }
         }
       }
 
-      if (matched) {
+      if (titleMatched || msgMatches.length > 0) {
         const isActive = cid === state.activeChatId;
-        const line = `[${h}] ${title} (${pathStr})${formatCatalogChatFlags(c, isActive)}${snippet ? ` — "${snippet}"` : ''}`;
-        chatHits.push(line);
+        const headLine = `[${h}] ${title} (${pathStr})${formatCatalogChatFlags(c, isActive)}`;
+        if (msgMatches.length > 0) {
+          const detailLines = msgMatches.map((hm) => `  #${hm.msgNum} [${hm.role}]: "${hm.snippet}"`);
+          chatHits.push(`${headLine}\n${detailLines.join('\n')}`);
+        } else {
+          chatHits.push(headLine);
+        }
       }
     });
 
@@ -7170,6 +7337,215 @@
       version: historyCatalogCache.version,
       folderHitsCount: folderHits.length,
       chatHitsCount: chatHits.length,
+      text: parts.join('\n')
+    };
+  }
+
+  async function searchHistoryMessagesFull(query, opts = null) {
+    ensureHistoryCatalogIndex(false);
+    const rawQ = String(query || '').trim();
+    const qLower = rawQ.toLowerCase();
+    const o = opts && typeof opts === 'object' ? opts : {};
+    const includeMessages = o.includeMessages !== false;
+    const excludeMaster = Boolean(o.excludeMaster);
+    const maxResults = Math.max(1, Math.min(50, Math.round(Number(o.maxResults) || 20)));
+    const maxHitsPerChat = Math.max(1, Math.min(5, Math.round(Number(o.maxHitsPerChat) || 3)));
+
+    if (!qLower) {
+      return { ok: false, error: 'Empty search query', version: historyCatalogCache.version, text: '' };
+    }
+
+    const folderHits = [];
+    historyCatalogCache.folderMap.forEach((f, fid) => {
+      const name = sanitizeCatalogLabel(f.name, 'Untitled Folder');
+      if (name.toLowerCase().includes(qLower)) {
+        const h = historyCatalogCache.idToHandle.get(`folder:${fid}`) || fid;
+        folderHits.push(`[${h}/] ${getFolderPathLabels(fid)}${formatCatalogFolderFlags(f, '')}`);
+      }
+    });
+
+    // Precompute unloaded chunk base offsets per chat so archived message indices map 1:1 to global #msgNum
+    const chatChunkOffsets = new Map();
+    const chatLoadedStart = new Map();
+    historyCatalogCache.chatMap.forEach((c, cid) => {
+      const meta = getChatArchiveMeta(c);
+      const startChunk = getChatLoadedStartChunk(c);
+      chatLoadedStart.set(cid, startChunk);
+      const offsets = [];
+      let cursor = 0;
+      for (let i = 0; i < meta.length; i++) {
+        offsets.push(cursor);
+        cursor += Number(meta[i] && meta[i].count) || 0;
+      }
+      chatChunkOffsets.set(cid, offsets);
+    });
+
+    // Single pass scan of unloaded chatArchive chunks in IndexedDB when includeMessages is enabled
+    const archiveChunks = [];
+    if (includeMessages) {
+      await waitForChatPersistence();
+      try {
+        const db = await openDB();
+        if (db.objectStoreNames.contains('chatArchive')) {
+          await new Promise((resolve) => {
+            const tx = db.transaction('chatArchive', 'readonly');
+            const req = tx.objectStore('chatArchive').openCursor();
+            req.onsuccess = (ev) => {
+              const cur = ev.target && ev.target.result;
+              if (cur) {
+                const val = cur.value;
+                if (val && val.chatId && historyCatalogCache.chatMap.has(val.chatId) && Array.isArray(val.messages)) {
+                  const loadedStart = chatLoadedStart.get(val.chatId) || 0;
+                  const chunkIdx = Number(val.chunkIndex) || 0;
+                  if (chunkIdx < loadedStart) {
+                    archiveChunks.push({ chatId: val.chatId, chunkIndex: chunkIdx, messages: val.messages });
+                  }
+                }
+                cur.continue();
+              } else {
+                resolve();
+              }
+            };
+            req.onerror = () => resolve();
+          });
+        }
+      } catch (_) {}
+    }
+
+    const tokens = tokenizeSearchQuery(qLower);
+
+    const runMessageScan = (tokenMode) => {
+      const perChat = new Map();
+      const ensureRec = (cid) => {
+        if (!perChat.has(cid)) {
+          perChat.set(cid, { titleMatched: false, totalMsgHits: 0, hits: [] });
+        }
+        return perChat.get(cid);
+      };
+
+      historyCatalogCache.chatMap.forEach((c, cid) => {
+        const title = sanitizeCatalogLabel(c.title, 'New Chat');
+        const tMatch = !tokenMode
+          ? title.toLowerCase().includes(qLower)
+          : (tokens.length >= 2 && tokens.every((tk) => title.toLowerCase().includes(tk)));
+        if (tMatch) {
+          ensureRec(cid).titleMatched = true;
+        }
+        if (!includeMessages || !Array.isArray(c.messages)) return;
+        const unloadedOffset = getChatUnloadedCount(c);
+        for (let i = c.messages.length - 1; i >= 0; i--) {
+          const m = c.messages[i];
+          if (!m || (excludeMaster && m.kind === 'master')) continue;
+          const clean = getCleanSearchableMessageText(m);
+          const hit = matchMessageByQuery(clean, qLower, tokens, tokenMode);
+          if (!hit) continue;
+          const rec = ensureRec(cid);
+          rec.totalMsgHits += 1;
+          if (rec.hits.length < maxHitsPerChat) {
+            rec.hits.push({
+              msgNum: unloadedOffset + i + 1,
+              role: formatSearchRoleTag(m),
+              snippet: buildSearchSnippetAround(clean, hit.idx, hit.len)
+            });
+          }
+        }
+      });
+
+      if (includeMessages && archiveChunks.length > 0) {
+        // Scan newest archive chunks first so recent matches appear first
+        archiveChunks.sort((a, b) => b.chunkIndex - a.chunkIndex);
+        for (let ci = 0; ci < archiveChunks.length; ci++) {
+          const ch = archiveChunks[ci];
+          const offsets = chatChunkOffsets.get(ch.chatId) || [];
+          const baseOffset = offsets[ch.chunkIndex] !== undefined ? offsets[ch.chunkIndex] : (ch.chunkIndex * CHAT_ARCHIVE_CHUNK_SIZE);
+          const msgs = ch.messages;
+          for (let i = msgs.length - 1; i >= 0; i--) {
+            const m = msgs[i];
+            if (!m || (excludeMaster && m.kind === 'master')) continue;
+            const clean = getCleanSearchableMessageText(m);
+            const hit = matchMessageByQuery(clean, qLower, tokens, tokenMode);
+            if (!hit) continue;
+            const rec = ensureRec(ch.chatId);
+            rec.totalMsgHits += 1;
+            if (rec.hits.length < maxHitsPerChat) {
+              rec.hits.push({
+                msgNum: baseOffset + i + 1,
+                role: formatSearchRoleTag(m),
+                snippet: buildSearchSnippetAround(clean, hit.idx, hit.len)
+              });
+            }
+          }
+        }
+      }
+
+      return perChat;
+    };
+
+    let matchMode = 'exact';
+    let perChatMatches = runMessageScan(false);
+    let totalMessageHits = 0;
+    perChatMatches.forEach((rec) => { totalMessageHits += rec.totalMsgHits; });
+
+    if (includeMessages && totalMessageHits === 0 && perChatMatches.size === 0 && tokens.length >= 2) {
+      const tokenMatches = runMessageScan(true);
+      let tokenMsgHits = 0;
+      tokenMatches.forEach((rec) => { tokenMsgHits += rec.totalMsgHits; });
+      if (tokenMsgHits > 0 || tokenMatches.size > 0) {
+        matchMode = 'all_words';
+        perChatMatches = tokenMatches;
+        totalMessageHits = tokenMsgHits;
+      }
+    }
+
+    const chatHits = [];
+    let totalMatchedChats = 0;
+    historyCatalogCache.chatMap.forEach((c, cid) => {
+      const rec = perChatMatches.get(cid);
+      if (!rec || (!rec.titleMatched && rec.totalMsgHits === 0)) return;
+      totalMatchedChats += 1;
+      if (chatHits.length >= maxResults) return;
+      const title = sanitizeCatalogLabel(c.title, 'New Chat');
+      const h = historyCatalogCache.idToHandle.get(`chat:${cid}`) || cid;
+      const pathStr = getFolderPathLabels(c.folderId);
+      const isActive = cid === state.activeChatId;
+      const headLine = `[${h}] ${title} (${pathStr})${formatCatalogChatFlags(c, isActive)}${rec.totalMsgHits > 0 ? ` [${rec.totalMsgHits} ${rec.totalMsgHits === 1 ? 'hit' : 'hits'}]` : ''}`;
+      if (rec.hits.length > 0) {
+        rec.hits.sort((a, b) => b.msgNum - a.msgNum);
+        const detailLines = rec.hits.map((hm) => `  #${hm.msgNum} [${hm.role}]: "${hm.snippet}"`);
+        if (rec.totalMsgHits > rec.hits.length) {
+          detailLines.push(`  (+${rec.totalMsgHits - rec.hits.length} more matching messages in this chat)`);
+        }
+        chatHits.push(`${headLine}\n${detailLines.join('\n')}`);
+      } else {
+        chatHits.push(headLine);
+      }
+    });
+
+    const modeNote = matchMode === 'all_words' ? ' [all-words fallback]' : '';
+    const parts = [`Search "${rawQ}"${modeNote} (Catalog v${historyCatalogCache.version}, client-scanned full history + archive):`];
+    if (folderHits.length > 0) {
+      parts.push('Folders:\n' + folderHits.slice(0, maxResults).join('\n'));
+    }
+    if (chatHits.length > 0) {
+      parts.push('Chats:\n' + chatHits.join('\n'));
+      if (totalMatchedChats > chatHits.length) {
+        parts.push(`(Showing ${chatHits.length} of ${totalMatchedChats} matching chats; increase max_results or refine query.)`);
+      }
+      if (totalMessageHits > 0) {
+        parts.push('(To read any matched post in full, call read_chat with chat="C#" and around_msg=N.)');
+      }
+    }
+    if (folderHits.length === 0 && chatHits.length === 0) {
+      parts.push('(no matches)');
+    }
+
+    return {
+      ok: true,
+      version: historyCatalogCache.version,
+      matchMode,
+      folderHitsCount: folderHits.length,
+      chatHitsCount: totalMatchedChats,
+      totalMessageHits,
       text: parts.join('\n')
     };
   }
@@ -8645,7 +9021,7 @@
   APP.media = media;
   APP.core = {
     openDB, idbGet, idbGetStrict, idbGetAll, idbGetAllStrict, idbGetAllKeys, idbPut, idbDeleteMany, idbClear,
-    buildSettingsSnapshot, persistSettings, readNavState, saveNavState, recordChatScrollPosition, flushPendingPersistence, normalizeChatReference, normalizeChatAnchor, normalizeChatWorkingDoc, normalizeChatDirectives, getChatDirectivesCharCount, normalizeChatSummary, getChatSummaryPlainText, normalizeChatMemoryFields, formatChatAnchorForRead, sanitizeMessageForDB, sanitizeChatForDB, persistChat, sanitizeFolderForDB, persistFolders, waitForChatPersistence, syncChatArchiveFields, getChatArchiveMeta, getChatLoadedStartChunk, hasLoadedArchiveInRam, getChatUnloadedArchiveMeta, getChatUnloadedCount, getChatTotalMessageCount, getChatArchivedTextBytes, buildChatArchiveRecordsFromMessages, loadChatArchiveChunk, loadPreviousArchiveChunk, loadArchiveDownToChunk, loadFullChatMessages, loadChatMessagesSlice, trimChatToTail, trimAllChatsToTail, deleteChatArchive, migrateLongChatsToArchive, findChatIdsMatchingArchiveQuery, findMatchingArchiveChunkIndices,
+    buildSettingsSnapshot, persistSettings, normalizeChatScrollRecord, getChatScrollRecord, readNavState, saveNavState, recordChatScrollPosition, flushPendingPersistence, normalizeChatReference, normalizeChatAnchor, normalizeChatWorkingDoc, normalizeChatDirectives, getChatDirectivesCharCount, normalizeChatSummary, getChatSummaryPlainText, normalizeChatMemoryFields, formatChatAnchorForRead, sanitizeMessageForDB, sanitizeChatForDB, persistChat, sanitizeFolderForDB, persistFolders, waitForChatPersistence, syncChatArchiveFields, getChatArchiveMeta, getChatLoadedStartChunk, hasLoadedArchiveInRam, getChatUnloadedArchiveMeta, getChatUnloadedCount, getChatTotalMessageCount, getChatArchivedTextBytes, buildChatArchiveRecordsFromMessages, loadChatArchiveChunk, loadPreviousArchiveChunk, loadArchiveDownToChunk, loadFullChatMessages, loadChatMessagesSlice, trimChatToTail, trimAllChatsToTail, deleteChatArchive, migrateLongChatsToArchive, findChatIdsMatchingArchiveQuery, findMatchingArchiveChunkIndices, findArchiveChunkIndexForMessageId,
     pruneUsageLog24h, recordUsageEntry, normalizeResetTimestampMs, captureRateLimitHeaders,
     hasGeminiAiStudioKey, getPacificMidnightResetInfo, recordGeminiQuotaLimit, parseGeminiQuotaError,
     getTtsProfile, inferPresetTtsId, isElevenTtsTagsSupported, getTtsTagMode, ttsModelSupportsTagPack, ttsModelSupportsPrompt,
@@ -8666,7 +9042,7 @@
     clearWindowSelection, isEditableTarget,
     showToast, formatCompactTimestamp, formatAbsoluteChatDate, parseCompactTimestampMs, parseEntityIdTimestampMs, getMessageTimestampMs, getChatLastPostMs, formatTimestampLabel, formatChatDateLabel, formatMMSS, getActiveChat, createNewChatObject, createNewFolderObject,
     isDescendantFolder, getFolderDescendantIds, getFolderSubtreeStats, normalizeFoldersTree,
-    resolveHistoryColor, formatHistoryColorForCatalog, ensureHistoryFolderPath, invalidateHistoryCatalog, rebuildHistoryCatalog, getHistoryCatalog, resolveHistoryHandle, getHistoryHandleById, getFolderPathLabels, formatChatForLlmRead, searchHistoryCatalog,
+    resolveHistoryColor, formatHistoryColorForCatalog, ensureHistoryFolderPath, invalidateHistoryCatalog, rebuildHistoryCatalog, getHistoryCatalog, resolveHistoryHandle, getHistoryHandleById, getFolderPathLabels, formatChatForLlmRead, searchHistoryCatalog, searchHistoryMessagesFull,
     copyToClipboard, escapeHtml, pluralChats, pluralFolders, sortChatsPinnedFirst, sortFoldersPinnedFirst,
     setAudioSessionType, setPreservesPitch, getDecodeAudioContext, closeDecodeAudioContext,
     getSharedDecodeAudioCtx: () => sharedDecodeAudioCtx,

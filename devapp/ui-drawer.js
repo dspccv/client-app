@@ -181,6 +181,11 @@
   const csAccordionBrightVal = document.getElementById('csAccordionBrightVal');
   const csResetBtn = document.getElementById('csResetBtn');
 
+  const devToolsAccordionBtn = document.getElementById('devToolsAccordionBtn');
+  const devToolsAccordionCollapse = document.getElementById('devToolsAccordionCollapse');
+  const devShowChatPropsToggle = document.getElementById('devShowChatPropsToggle');
+  const devShowChatPropsVal = document.getElementById('devShowChatPropsVal');
+
   let keyReloadTimer = null;
   let lastFetchedOrKey = '';
 
@@ -2987,21 +2992,51 @@
     showToast(`Deleted: ${target.name}`);
   }
 
-  async function saveCurrentColorSchemePreset() {
+  function areColorSchemesEqual(a, b) {
+    const sa = normalizeColorScheme(Object.assign({}, a || {}, { override: true }));
+    const sb = normalizeColorScheme(Object.assign({}, b || {}, { override: true }));
+    const keys = Object.keys(COLOR_SCHEME_DEFAULTS);
+    for (let i = 0; i < keys.length; i++) {
+      const k = keys[i];
+      if (k === 'override') continue;
+      if (sa[k] !== sb[k]) return false;
+    }
+    return true;
+  }
+
+  function updateActiveColorSchemePreset() {
     if (state.micState !== 'idle') return;
     const curScheme = normalizeColorScheme(state.colorScheme);
     if (!curScheme.override) return;
+    const activePreset = getActiveColorSchemePresetEntry();
+    if (!activePreset) return;
+
+    const list = normalizeColorSchemePresets(state.colorSchemePresets);
+    const idx = list.findIndex((p) => p && p.id === activePreset.id);
+    if (idx === -1) return;
+
+    const cleanScheme = normalizeColorScheme(Object.assign({}, curScheme, { override: true }));
+    list[idx] = Object.assign({}, list[idx], { scheme: cleanScheme });
+    state.colorSchemePresets = list;
+    syncColorSchemeUI();
+    persistSettings(true);
+    showToast(`Saved: ${list[idx].name}`);
+  }
+
+  async function duplicateCurrentColorSchemePreset() {
+    if (state.micState !== 'idle') return;
+    const curScheme = normalizeColorScheme(state.colorScheme);
     closeCsPresetMenu();
 
     const list = normalizeColorSchemePresets(state.colorSchemePresets);
     const activePreset = getActiveColorSchemePresetEntry();
-    const defaultName = activePreset ? activePreset.name : `Scheme ${list.length + 1}`;
-    let chosenName = defaultName;
+    const baseName = activePreset ? `${activePreset.name} (copy)`.slice(0, 40) : `Scheme ${list.length + 1}`;
+    let chosenName = baseName;
 
     if (APP.modal && typeof APP.modal.openTextEditor === 'function') {
       const entered = await APP.modal.openTextEditor({
-        title: 'Save Color Scheme',
-        value: defaultName,
+        title: activePreset ? 'Duplicate Color Scheme' : 'New Color Scheme',
+        value: baseName,
         placeholder: 'Preset name',
         maxLength: 40,
         allowEmpty: false
@@ -3027,10 +3062,20 @@
 
     state.colorSchemePresets = list;
     state.activeColorSchemePreset = savedEntry.id;
+    applyColorScheme(cleanScheme);
     syncColorSchemeUI();
     persistSettings(true);
-    exportColorSchemePresetFile(savedEntry.name, savedEntry.scheme);
     showToast(`Saved: ${savedEntry.name}`);
+  }
+
+  function exportActiveColorSchemePreset() {
+    if (state.micState !== 'idle') return;
+    const curScheme = normalizeColorScheme(state.colorScheme);
+    const activePreset = curScheme.override ? getActiveColorSchemePresetEntry() : null;
+    const exportName = activePreset ? activePreset.name : 'Default';
+    const exportScheme = normalizeColorScheme(Object.assign({}, curScheme, { override: true }));
+    exportColorSchemePresetFile(exportName, exportScheme);
+    showToast(`Exported: ${exportName}`);
   }
 
   async function handleCsPresetFilePicked(file) {
@@ -3189,11 +3234,23 @@
     const isOverride = Boolean(state.colorScheme && state.colorScheme.override);
     const activePreset = isOverride ? getActiveColorSchemePresetEntry() : null;
     const canModify = Boolean(activePreset);
+    const canSave = Boolean(isOverride && activePreset);
+    const saveIcon = (ICONS && ICONS.check) || '';
+    const dupIcon = (ICONS && ICONS.copy) || '';
     const editIcon = (ICONS && ICONS.editPencil) || '';
     const trashIcon = (ICONS && ICONS.trash) || TRASH_ICON_SVG;
+    const exportIcon = (ICONS && ICONS.share) || '';
     const importIcon = (ICONS && ICONS.import) || '';
 
     csPresetCtxMenu.innerHTML = `
+      <button type="button" class="vp-ctx-item${canSave ? '' : ' is-disabled'}" role="menuitem" data-cs-ctx-action="save"${canSave ? '' : ' disabled aria-disabled="true"'}>
+        <span>Save</span>
+        <span class="vp-ctx-icon" aria-hidden="true">${saveIcon}</span>
+      </button>
+      <button type="button" class="vp-ctx-item" role="menuitem" data-cs-ctx-action="duplicate">
+        <span>Duplicate</span>
+        <span class="vp-ctx-icon" aria-hidden="true">${dupIcon}</span>
+      </button>
       <button type="button" class="vp-ctx-item${canModify ? '' : ' is-disabled'}" role="menuitem" data-cs-ctx-action="rename"${canModify ? '' : ' disabled aria-disabled="true"'}>
         <span>Rename</span>
         <span class="vp-ctx-icon" aria-hidden="true">${editIcon}</span>
@@ -3203,6 +3260,10 @@
         <span class="vp-ctx-icon" aria-hidden="true">${trashIcon}</span>
       </button>
       <div class="ctx-divider" role="separator"></div>
+      <button type="button" class="vp-ctx-item" role="menuitem" data-cs-ctx-action="export">
+        <span>Export</span>
+        <span class="vp-ctx-icon" aria-hidden="true">${exportIcon}</span>
+      </button>
       <button type="button" class="vp-ctx-item" role="menuitem" data-cs-ctx-action="load">
         <span>Load from file</span>
         <span class="vp-ctx-icon" aria-hidden="true">${importIcon}</span>
@@ -3215,10 +3276,16 @@
         if (itemBtn.disabled) return;
         const action = itemBtn.dataset.csCtxAction;
         closeCsPresetCtxMenu();
-        if (action === 'rename') {
+        if (action === 'save') {
+          updateActiveColorSchemePreset();
+        } else if (action === 'duplicate') {
+          duplicateCurrentColorSchemePreset();
+        } else if (action === 'rename') {
           renameActiveColorSchemePreset();
         } else if (action === 'delete') {
           if (activePreset) deleteColorSchemePresetById(activePreset.id);
+        } else if (action === 'export') {
+          exportActiveColorSchemePreset();
         } else if (action === 'load') {
           if (csPresetFileInput) {
             csPresetFileInput.value = '';
@@ -3285,6 +3352,19 @@
     syncMediaHeaderUI();
     syncBackupUI();
     syncColorSchemeUI();
+    syncDevToolsUI();
+  }
+
+  function syncDevToolsUI() {
+    const on = Boolean(state.devShowChatPropsBtn);
+    if (devShowChatPropsToggle) {
+      devShowChatPropsToggle.setAttribute('aria-checked', String(on));
+      const pill = devShowChatPropsToggle.querySelector('.audio-toggle-btn');
+      if (pill) pill.classList.toggle('is-on', on);
+    }
+    if (devShowChatPropsVal) {
+      devShowChatPropsVal.textContent = on ? 'On' : 'Off';
+    }
   }
 
   function handleOrKeyChange(immediateFetch = false) {
@@ -3397,6 +3477,9 @@
     const historyStillOpen = Boolean(APP.history && typeof APP.history.isOpen === 'function' && APP.history.isOpen());
     if (!historyStillOpen) {
       document.body.classList.remove('drawer-open');
+      if (APP.feed && typeof APP.feed.wakeCompositor === 'function') {
+        APP.feed.wakeCompositor();
+      }
     }
   }
 
@@ -3890,7 +3973,7 @@
     csPresetSaveBtn.addEventListener('click', (e) => {
       e.stopPropagation();
       if (state.micState !== 'idle' || csPresetSaveBtn.disabled) return;
-      saveCurrentColorSchemePreset();
+      updateActiveColorSchemePreset();
     });
   }
 
@@ -3968,12 +4051,54 @@
   if (csResetBtn) {
     csResetBtn.addEventListener('click', () => {
       if (state.micState !== 'idle' || csResetBtn.disabled) return;
+      const activePreset = getActiveColorSchemePresetEntry();
+      if (activePreset) {
+        if (!areColorSchemesEqual(state.colorScheme, activePreset.scheme)) {
+          const reverted = normalizeColorScheme(Object.assign({}, activePreset.scheme, { override: true }));
+          applyColorScheme(reverted);
+          syncColorSchemeUI();
+          persistSettings(true);
+          showToast(`Reset: ${activePreset.name}`);
+          return;
+        }
+        const resetToDef = normalizeColorScheme(Object.assign({}, COLOR_SCHEME_DEFAULTS, { override: true }));
+        applyColorScheme(resetToDef);
+        syncColorSchemeUI();
+        persistSettings(true);
+        showToast('Reset to default values');
+        return;
+      }
       const resetScheme = normalizeColorScheme(Object.assign({}, COLOR_SCHEME_DEFAULTS, { override: true }));
       state.activeColorSchemePreset = 'default';
       applyColorScheme(resetScheme);
       syncColorSchemeUI();
       persistSettings(true);
       showToast('Color scheme reset');
+    });
+  }
+
+  if (devToolsAccordionBtn && devToolsAccordionCollapse) {
+    devToolsAccordionBtn.addEventListener('click', () => {
+      if (state.micState !== 'idle') return;
+      const isOpen = devToolsAccordionBtn.classList.toggle('open');
+      devToolsAccordionCollapse.classList.toggle('open', isOpen);
+      devToolsAccordionBtn.setAttribute('aria-expanded', String(isOpen));
+      state.devToolsAccordionOpen = isOpen;
+      if (isOpen) {
+        syncDevToolsUI();
+      }
+    });
+  }
+
+  if (devShowChatPropsToggle) {
+    devShowChatPropsToggle.addEventListener('click', () => {
+      if (state.micState !== 'idle') return;
+      state.devShowChatPropsBtn = !Boolean(state.devShowChatPropsBtn);
+      persistSettings(true);
+      syncDevToolsUI();
+      if (APP.history && typeof APP.history.syncPropsVisibility === 'function') {
+        APP.history.syncPropsVisibility();
+      }
     });
   }
 
@@ -4043,6 +4168,7 @@
     handlePinModeSelect,
     syncBackup: syncBackupUI,
     syncColorScheme: syncColorSchemeUI,
+    syncDevTools: syncDevToolsUI,
     renderStats: renderStatsPanelContent,
     renderBackupStats: renderBackupStatsPanel,
     renderMediaManager: renderMediaManagerList,

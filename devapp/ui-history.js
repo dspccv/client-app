@@ -1174,7 +1174,11 @@
     APP.tts.stop();
     APP.chat.abort(false, true);
     if (state.activeChatId && chatFeed) {
-      recordChatScrollPosition(state.activeChatId, chatFeed.scrollTop, true);
+      if (APP.feed && typeof APP.feed.saveCurrentScrollPosition === 'function') {
+        APP.feed.saveCurrentScrollPosition(true);
+      } else {
+        recordChatScrollPosition(state.activeChatId, chatFeed.scrollTop, true);
+      }
     }
     state.activeChatId = target.id;
     saveNavState();
@@ -1194,7 +1198,11 @@
       APP.tts.stop();
       APP.chat.abort(false, true);
       if (state.activeChatId && chatFeed) {
-        recordChatScrollPosition(state.activeChatId, chatFeed.scrollTop, true);
+        if (APP.feed && typeof APP.feed.saveCurrentScrollPosition === 'function') {
+          APP.feed.saveCurrentScrollPosition(true);
+        } else {
+          recordChatScrollPosition(state.activeChatId, chatFeed.scrollTop, true);
+        }
       }
       const existingEmpty = state.chats.find((c) => (typeof getChatTotalMessageCount === 'function' ? getChatTotalMessageCount(c) : c.messages.length) === 0 && !c.folderId);
       if (existingEmpty) {
@@ -1323,6 +1331,7 @@
       syncColorFilterUI();
     }
     syncSearchUI();
+    syncHistoryPropsBtn();
     state.renamingChatId = null;
 
     document.body.classList.add('drawer-open');
@@ -1371,6 +1380,9 @@
     const settingsStillOpen = Boolean(APP.drawer && typeof APP.drawer.isOpen === 'function' && APP.drawer.isOpen());
     if (!settingsStillOpen) {
       document.body.classList.remove('drawer-open');
+      if (APP.feed && typeof APP.feed.wakeCompositor === 'function') {
+        APP.feed.wakeCompositor();
+      }
     }
   }
 
@@ -2613,6 +2625,16 @@
 
   function syncHistoryPropsBtn() {
     if (!historyPropsBtn) return;
+    const visible = Boolean(state.devShowChatPropsBtn);
+    historyPropsBtn.hidden = !visible;
+    if (!visible) {
+      if (isChatPropsOpen()) closeChatProps();
+      historyPropsBtn.disabled = true;
+      historyPropsBtn.setAttribute('aria-disabled', 'true');
+      historyPropsBtn.classList.remove('open');
+      historyPropsBtn.setAttribute('aria-expanded', 'false');
+      return;
+    }
     const eligible = canOpenSelectedChatProps();
     const propsEl = document.getElementById('chatPropsPanel');
     const opened = Boolean(propsEl && propsEl.classList.contains('open'));
@@ -6651,6 +6673,7 @@
     openChatProps,
     closeChatProps,
     isChatPropsOpen,
+    syncPropsVisibility: syncHistoryPropsBtn,
     renderChatList,
     activateChat,
     locateActiveChat
