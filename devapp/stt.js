@@ -31,6 +31,8 @@
   let micStartToken = 0;
   let sttAbortController = null;
   let sttRetryTimer = null;
+  let lastMicReleasedAt = 0;
+  const MIC_REOPEN_COOLDOWN_MS = 350;
 
   const COMPOSER_DRAFT_KEY = 'OpenRouterPWA_ComposerDraft_v1';
   const PENDING_STT_KV_KEY = 'pendingSttAudio';
@@ -1643,6 +1645,9 @@
     activeMicStreams.forEach((s) => hardStopSingleStream(s));
     activeMicStreams.clear();
     state.micSessionDirty = false;
+    if (hadStreams || hadRecorder) {
+      lastMicReleasedAt = Date.now();
+    }
 
     // Close WebAudio decode context so CoreAudio never keeps PlayAndRecord alive
     if (hadAny) {
@@ -2660,6 +2665,27 @@
     if (!state.handsFree) {
       primeRecWaveCtxSync();
       primeRecChimeSync();
+    }
+
+    // Cooldown only on rapid stop->start (<350ms) so BT HFP eSCO finishes teardown cleanly
+    const sinceRelease = lastMicReleasedAt > 0 ? (Date.now() - lastMicReleasedAt) : MIC_REOPEN_COOLDOWN_MS;
+    if (sinceRelease < MIC_REOPEN_COOLDOWN_MS) {
+      await new Promise((r) => setTimeout(r, MIC_REOPEN_COOLDOWN_MS - sinceRelease));
+      if (
+        myStartToken !== micStartToken ||
+        state.micCancelPending ||
+        document.visibilityState === 'hidden' ||
+        Boolean(state.handsFree) !== startedInHandsFree
+      ) {
+        if (myStartToken === micStartToken) {
+          state.micStarting = false;
+          state.micCancelPending = false;
+          document.body.classList.remove('mic-starting');
+          micBtn.disabled = Boolean(state.handsFree);
+          releaseMicStreamAndRestoreAudio(true);
+        }
+        return false;
+      }
     }
 
     let stream = null;
