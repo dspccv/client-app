@@ -478,16 +478,16 @@
   const REC_CAL_NORMAL_MS = 140;
   const REC_WAVE_FLOOR_MIN_DB = -78;
   const REC_WAVE_FLOOR_MAX_DB = -16;
-  const REC_SPEECH_MIN_DB = -64.0;
-  const REC_CONTINUE_MIN_DB = -66.0;
-  const REC_VOICE_RATIO_MIN = 0.18;
-  const REC_CONT_RATIO_MIN = 0.125;
-  const REC_HARMONIC_MIN = 0.45;
-  const REC_HARMONIC_STRONG = 0.57;
-  const REC_SFM_MAX = 0.41;
-  const REC_SFM_STRONG_MAX = 0.32;
-  const REC_IMPULSE_CREST_DB = 12.5;
-  const REC_SPEECH_CONFIRM_MS = 120;
+  const REC_SPEECH_MIN_DB = -50.0;
+  const REC_CONTINUE_MIN_DB = -53.0;
+  const REC_VOICE_RATIO_MIN = 0.22;
+  const REC_CONT_RATIO_MIN = 0.16;
+  const REC_HARMONIC_MIN = 0.50;
+  const REC_HARMONIC_STRONG = 0.60;
+  const REC_SFM_MAX = 0.36;
+  const REC_SFM_STRONG_MAX = 0.28;
+  const REC_IMPULSE_CREST_DB = 11.0;
+  const REC_SPEECH_CONFIRM_MS = 180;
   const REC_SHORT_STAT_FRAMES = 18; // ~0.72 s short window for step-change noise (engine/AC)
   const REC_MIN_STAT_FRAMES = 55; // ~2.2 s sliding Minimum-Statistics window at 40 ms
   const REC_UNVOICED_FRAMES = 28; // ~1.1 s fresh non-speech background tracker
@@ -580,9 +580,9 @@
 
   function getRecWaveCutoffDb() {
     if (waveHasDetectedSpeech) {
-      return Math.max(REC_CONTINUE_MIN_DB, waveFloorDb + 5.3);
+      return Math.max(REC_CONTINUE_MIN_DB, waveFloorDb + 8.5);
     }
-    return Math.max(REC_SPEECH_MIN_DB, waveFloorDb + 8.3);
+    return Math.max(REC_SPEECH_MIN_DB, waveFloorDb + 11.5);
   }
 
   function getRecWaveSpeechSnapshot() {
@@ -952,7 +952,7 @@
     const plotBottom = plotTop + plotH;
 
     const dispMinDb = Math.max(-82, waveFloorDb - 3);
-    const baseCeilDb = Math.min(-6, waveFloorDb + 26);
+    const baseCeilDb = Math.min(-6, Math.max(waveFloorDb + 28, -26));
     waveCeilingDb = Math.max(baseCeilDb, waveCeilingDb - dt * 6.0);
     const dispMaxDb = Math.max(dispMinDb + 24, waveCeilingDb);
     const dbToNorm = (db) => Math.max(0, Math.min(1, (db - dispMinDb) / (dispMaxDb - dispMinDb)));
@@ -1165,8 +1165,7 @@
       const isVoicedHarmonic =
         !specFeat.lowRumbleDominant && (
           (harmonicity >= REC_HARMONIC_MIN && spectralFlatness <= REC_SFM_MAX) ||
-          (harmonicity >= 0.60 && spectralFlatness <= 0.48) ||
-          (hasSpeechFlux && preSnrDb >= 6.8 && spectralFlatness <= 0.54)
+          (harmonicity >= 0.62 && spectralFlatness <= 0.44)
         );
       const isImpulseBurst = crestDb >= REC_IMPULSE_CREST_DB && !isStrongHarmonic;
       const isCleanVoicedFrame = isVoicedHarmonic && !isImpulseBurst;

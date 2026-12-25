@@ -1554,12 +1554,12 @@
 
     if (!brOn) return monoSamples;
 
-    // PASS 2: Positive Island-Based Breath Suppressor (default = UNTOUCHED)
-    // Only attenuates contiguous unvoiced energy islands >= 140 ms that positively pass breath checks
-    // (protects stop closures + bursts p/t/k/ch, st-/sp-/sk- clusters, s/sh/f/th consonants, vocal fry & whisper chunks).
+    // PASS 2: Pause-Bounded Positive Breath Suppressor (default = UNTOUCHED)
+    // Never touches unvoiced speech continuing out of a vowel (trailing consonants / inter-word clusters) or vocal fry;
+    // only attenuates pause-preceded unvoiced islands >= 170 ms with generous right-edge consonant protection.
     const hop = Math.max(80, Math.round(fs * 0.010));
     const numFrames = Math.ceil(n / hop);
-    if (numFrames < 16) return monoSamples;
+    if (numFrames < 18) return monoSamples;
 
     const dec = Math.max(1, Math.round(fs / 3200));
     const decFs = fs / dec;
@@ -1735,10 +1735,18 @@
       if (r < nacfFloor) continue;
       const invR = 1 / (r + 1e-9);
       const lr = frameLow[f] * invR;
+      const mr = frameMid[f] * invR;
       const sr = frameSib[f] * invR;
       const zcr = frameZcr[f];
-      // Strict vowel gate: rejects both bright HF inhales and resonant guttural throat inhales
-      if (lr < 0.30 || zcr > 1550 || sr > 0.28) continue;
+
+      // Protect deep gravelly vocal fry word endings immediately (low-band dominant, low ZCR, minimal hiss)
+      if (lr >= 0.68 && sr < 0.15 && zcr < 750 && r >= roughRms * 0.12) {
+        voiced[f] = 1;
+        voicedRmsList.push(r);
+        continue;
+      }
+
+      if (lr < 0.30 || zcr > 1550 || sr > 0.26) continue;
 
       const centerD = Math.round(((f + 0.5) * hop) / dec);
       let bestR = 0;
@@ -1760,9 +1768,10 @@
       }
       frameNacf[f] = bestR;
 
+      // Real vowels dominate low band over mid+hiss; rejects resonant guttural throat inhales
       const isV = (
-        (bestR >= 0.52 && zcr < 1400 && sr < 0.25) ||
-        (bestR >= 0.44 && lr >= 0.72 && sr < 0.16 && zcr < 950 && r >= roughRms * 0.18)
+        (bestR >= 0.52 && zcr < 1150 && sr < 0.20 && lr >= mr * 0.90) ||
+        (bestR >= 0.68 && zcr < 1550 && lr >= 0.45 && sr < 0.22)
       );
       if (isV) {
         voiced[f] = 1;
@@ -1795,16 +1804,19 @@
       while (scanF < numFrames && vClean[scanF]) scanF += 1;
       if (scanF - i0 <= 2) {
         let maxN = 0;
+        let maxLr = 0;
         for (let k = i0; k < scanF; k++) {
           if (frameNacf[k] > maxN) maxN = frameNacf[k];
+          const lr = frameLow[k] / (frameRms[k] + 1e-9);
+          if (lr > maxLr) maxLr = lr;
         }
-        if (maxN < 0.75) {
+        if (maxN < 0.78 && maxLr < 0.72) {
           for (let k = i0; k < scanF; k++) vClean[k] = 0;
         }
       }
     }
 
-    // Positive island-based detection: only continuous active non-voiced islands >= 140 ms can be breaths
+    // Pause-bounded positive detection: never touches trailing consonants or inter-word consonant clusters
     const silThresh = Math.max(0.0022, speechRms * 0.032);
     const breathMask = new Float32Array(numFrames);
     const scratchR = [];
@@ -1830,23 +1842,16 @@
       while (f < numFrames && !vClean[f] && frameRms[f] >= silThresh) f += 1;
       const a1 = f;
 
-      // Hard consonant shield: any isolated burst/fricative < 140 ms (t/k/p/ch/s/sh/f/th/st-s/-ts) stays untouched
-      if (a1 - a0 < 14) continue;
+      // Invariant A: must be preceded by silence/pause or chunk start (protects 100% of trailing consonants & clusters)
+      if (a0 > 0 && vClean[a0 - 1]) continue;
 
-      let b0 = a0;
+      // Invariant B: hard consonant shield (< 170 ms stays untouched)
+      if (a1 - a0 < 17) continue;
+
+      const b0 = a0;
       let b1 = a1;
 
-      // Left edge: if touching a vowel directly, protect 40 ms release + any trailing sibilant up to 120 ms
-      if (a0 > 0 && vClean[a0 - 1]) {
-        let k = a0;
-        const maxL = Math.min(a1, a0 + 12);
-        while (k < maxL && (isPureSibilantFrame(k) || k < a0 + 4)) {
-          k += 1;
-        }
-        b0 = k;
-      }
-
-      // Right edge: protect glued initial consonant before a vowel OR before a stop closure (st-/sp-/sk-)
+      // Invariant C: generous right-edge consonant protection when breath touches a word onset directly
       const touchesRightVowel = a1 < numFrames && Boolean(vClean[a1]);
       let followedByStopCluster = false;
       if (!touchesRightVowel && a1 < numFrames) {
@@ -1866,8 +1871,7 @@
 
       if (touchesRightVowel || followedByStopCluster) {
         let k = a1 - 1;
-        const minR = Math.max(b0, a1 - 13);
-        // Allow 1 boundary transition frame before checking sibilant tail (e.g. "[INHALE]s" glued to vowel)
+        const minR = Math.max(b0, a1 - 14);
         if (k > minR && !isPureSibilantFrame(k) && isPureSibilantFrame(k - 1)) {
           k -= 1;
         }
@@ -1875,12 +1879,15 @@
           k -= 1;
         }
         if (touchesRightVowel) {
-          k = Math.min(k, a1 - 6);
+          // Protect up to 100 ms of glued initial non-sibilant consonant (f/th/sh/h/k/t) + smoothing margin
+          k = Math.min(k, a1 - 11);
+        } else {
+          k = Math.min(k, a1 - 2);
         }
         b1 = Math.max(b0, k + 1);
       }
 
-      if (b1 - b0 < 13) continue;
+      if (b1 - b0 < 15) continue;
 
       scratchR.length = 0;
       scratchSib.length = 0;
@@ -1907,7 +1914,6 @@
       const medSibR = scratchSib[midIdx];
       const medMidR = scratchMid[midIdx];
       const medLowR = scratchLow[midIdx];
-      // Reject pure sibilant hiss (long emphasized 'ssss')
       if (medLowR < 0.12 && (medSibR / (medMidR + 1e-9)) > 1.38) continue;
 
       for (let k = b0; k < b1; k++) {
@@ -1915,14 +1921,14 @@
       }
     }
 
-    const maxAttenDb = Math.pow(breathAmt, 0.85) * 30.0;
+    const maxAttenDb = Math.pow(breathAmt, 0.80) * 34.0;
     const minGain = Math.pow(10, -maxAttenDb / 20);
     const frameGain = new Float32Array(numFrames);
     for (let i = 0; i < numFrames; i++) {
       frameGain[i] = 1 - breathMask[i] * (1 - minGain);
     }
 
-    // 2-pass triangular smoothing (~20 ms gentle crossfade into/out of detected breath islands)
+    // 2-pass triangular smoothing (~20 ms gentle crossfade into/out of confirmed pause-breath islands)
     let smoothGain = new Float32Array(frameGain);
     let smoothTmp = new Float32Array(numFrames);
     for (let pass = 0; pass < 2; pass++) {
@@ -1937,7 +1943,7 @@
       smoothTmp = swap;
     }
 
-    const lpBrB = 1 - Math.exp((-2 * Math.PI * 1800) / fs);
+    const lpBrB = 1 - Math.exp((-2 * Math.PI * 1500) / fs);
     const invGainSpan = 1 / Math.max(0.05, 1 - minGain);
     let lpBrY = 0;
 
@@ -1955,7 +1961,7 @@
         const g = g0 + (g1 - g0) * (j * invLn);
         if (g < 0.995) {
           const attenFrac = Math.min(1, (1 - g) * invGainSpan);
-          const warmX = x * (1 - 0.50 * attenFrac) + lpBrY * (0.50 * attenFrac);
+          const warmX = x * (1 - 0.58 * attenFrac) + lpBrY * (0.58 * attenFrac);
           monoSamples[idx] = warmX * g;
         }
       }
