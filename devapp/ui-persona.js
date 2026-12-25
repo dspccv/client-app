@@ -995,7 +995,7 @@
       if (isMobileTouch && typeof navigator.share === 'function' && filesToShare.length > 0) {
         try {
           if (typeof navigator.canShare !== 'function' || navigator.canShare({ files: filesToShare })) {
-            await navigator.share({ files: filesToShare, title: pngName });
+            await navigator.share({ files: filesToShare });
             shared = true;
           }
         } catch (err) {
@@ -1673,7 +1673,7 @@
       try {
         const fileObj = new File([blob], filename, { type: 'application/json' });
         if (typeof navigator.canShare !== 'function' || navigator.canShare({ files: [fileObj] })) {
-          await navigator.share({ files: [fileObj], title: filename });
+          await navigator.share({ files: [fileObj] });
           return;
         }
       } catch (err) {

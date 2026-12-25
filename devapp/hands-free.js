@@ -4,7 +4,7 @@
   const { state, dom, core, bus } = APP;
   const { appShell, chatInput, sendBtn, micBtn, autoTtsBtn } = dom;
   const {
-    clampHandsFreePauseSec, normalizeHandsFreeButton, normalizeHandsFreeSecondaryButton,
+    clampHandsFreePauseSec, clampMicSensitivity, normalizeHandsFreeButton, normalizeHandsFreeSecondaryButton,
     getHandsFreeButtonLabel, escapeHtml, isEditableTarget, setAudioSessionType
   } = core;
 
@@ -978,15 +978,42 @@
     return target;
   }
 
+  function getMicSensitivityProfile() {
+    const sens = typeof clampMicSensitivity === 'function'
+      ? clampMicSensitivity(state.micSensitivity)
+      : 50;
+    const u = (sens - 50) / 50; // -1 (Headset) .. 0 (Normal) .. +1 (Table/Room)
+    return {
+      speechMinDb: VAD_SPEECH_MIN_DB - u * 10.0,
+      continueMinDb: VAD_CONTINUE_MIN_DB - u * 10.0,
+      resumeMinDb: VAD_RESUME_MIN_DB - u * 10.0,
+      startSnrDb: 8.5 - u * 4.0,
+      contSnrDb: 5.5 - u * 2.5,
+      resumeSnrDb: 9.0 - u * 4.0,
+      voiceRatioMin: VAD_VOICE_RATIO_MIN - u * 0.05,
+      contRatioMin: VAD_CONT_RATIO_MIN - u * 0.035,
+      harmonicMin: VAD_HARMONIC_MIN - u * 0.08,
+      sfmMax: VAD_SFM_MAX + u * 0.08,
+      bandContrastMin: 10.5 - u * 2.0,
+      cueContrastMin: 9.0 - u * 1.5,
+      cueSnrMin: 9.5 - u * 3.5,
+      fluxMidMin: 1.65 - u * 0.35,
+      fluxShapeMin: 2.15 - u * 0.40,
+      fluxStrongMin: 2.50 - u * 0.45,
+      retroSnrMin: 9.0 - u * 3.5
+    };
+  }
+
   function getActiveCutoffDb() {
+    const sp = getMicSensitivityProfile();
     if (phase === 'countdown') {
-      return Math.max(VAD_RESUME_MIN_DB, vadNoiseFloorDb + 9.0);
+      return Math.max(sp.resumeMinDb, vadNoiseFloorDb + sp.resumeSnrDb);
     }
     if (vadHasDetectedSpeech) {
-      return Math.max(VAD_CONTINUE_MIN_DB, vadNoiseFloorDb + 5.5);
+      return Math.max(sp.continueMinDb, vadNoiseFloorDb + sp.contSnrDb);
     }
     const postTtsExtra = (vadIsPostTts && (Date.now() - vadStartedAt) < vadWarmupMs + 800) ? 2.0 : 0;
-    return Math.max(VAD_SPEECH_MIN_DB, vadNoiseFloorDb + 8.5 + postTtsExtra);
+    return Math.max(sp.speechMinDb, vadNoiseFloorDb + sp.startSnrDb + postTtsExtra);
   }
 
   function drawRoundedRectPath(ctx, x, y, w, h, r) {
@@ -2207,14 +2234,15 @@
       }
 
       // Always update coarse 6-band spectral features so formant flux & engine rumble ratio stay fresh
+      const sensProf = getMicSensitivityProfile();
       const specFeat = computeSpectralFeatures(vadAnalyser, vadFreqFloatBuf, vadSampleRate, vadAnalyser.fftSize);
       const hasSpeechFlux =
         !specFeat.lowRumbleDominant &&
-        ((specFeat.midFlux >= 1.65 && specFeat.shapeFlux >= 2.15) || specFeat.midFlux >= 2.5);
+        ((specFeat.midFlux >= sensProf.fluxMidMin && specFeat.shapeFlux >= sensProf.fluxShapeMin) || specFeat.midFlux >= sensProf.fluxStrongMin);
 
       // Soft HF-hiss rejector: cloth rustle & airy sighs sit at voiceRatio ~0.01-0.06; real speech sits at 0.40-0.97
-      const isVoicedSpectral = voiceRatio >= VAD_VOICE_RATIO_MIN;
-      const isContSpectral = voiceRatio >= VAD_CONT_RATIO_MIN;
+      const isVoicedSpectral = voiceRatio >= sensProf.voiceRatioMin;
+      const isContSpectral = voiceRatio >= sensProf.contRatioMin;
 
       const preCutoffDb = getActiveCutoffDb();
       const preSnrDb = db - vadNoiseFloorDb;
@@ -2228,9 +2256,9 @@
         !specFeat.lowRumbleDominant;
       const isVoicedHarmonic =
         !specFeat.lowRumbleDominant && (
-          (harmonicity >= VAD_HARMONIC_MIN && spectralFlatness <= VAD_SFM_MAX) ||
-          (harmonicity >= 0.54 && spectralFlatness <= 0.56) ||
-          (bandContrastDb >= 10.5 && harmonicity >= 0.35 && spectralFlatness <= 0.50)
+          (harmonicity >= sensProf.harmonicMin && spectralFlatness <= sensProf.sfmMax) ||
+          (harmonicity >= 0.54 && spectralFlatness <= Math.max(0.56, sensProf.sfmMax + 0.06)) ||
+          (bandContrastDb >= sensProf.bandContrastMin && harmonicity >= Math.max(0.28, sensProf.harmonicMin - 0.07) && spectralFlatness <= Math.max(0.50, sensProf.sfmMax + 0.04))
         );
       // Shouts/sharp vocal attacks keep voiced periodicity/formants; only non-voiced percussive transients count as impulse bursts
       const isImpulseBurst = crestDb >= VAD_IMPULSE_CREST_DB && !isVoicedHarmonic;
@@ -2269,7 +2297,7 @@
         vadUnvoicedTs.shift();
         vadUnvoicedDbs.shift();
       }
-      const isSpeechLikeEnergy = db >= preCutoffDb - 2.0 && (isCleanVoicedFrame || hasSpeechFlux || (bandContrastDb >= 10.0 && isVoicedSpectral));
+      const isSpeechLikeEnergy = db >= preCutoffDb - 2.0 && (isCleanVoicedFrame || hasSpeechFlux || (bandContrastDb >= (sensProf.bandContrastMin - 0.5) && isVoicedSpectral));
       if (db > -82 && ((!isCleanVoicedFrame && !hasSpeechFlux && !isImpulseBurst && !isSpeechLikeEnergy) || isSteadyDrone)) {
         vadUnvoicedDbs.push(db);
         vadUnvoicedTs.push(now);
@@ -2350,13 +2378,14 @@
       }
 
       // Far-field speech / vowel / vocal-cue gate: catches words, vowels, shouts, "ahaha", "khm" while ignoring hum & dry knocks
+      const cueSfmMax = Math.max(0.50, sensProf.sfmMax + 0.04);
       const isArticulatedVocalCue =
-        !isImpulseBurst && hasSpeechFlux && bandContrastDb >= 9.0 && spectralFlatness <= 0.50 && snrDb >= 9.5;
+        !isImpulseBurst && hasSpeechFlux && bandContrastDb >= sensProf.cueContrastMin && spectralFlatness <= cueSfmMax && snrDb >= sensProf.cueSnrMin;
       const isCountdownVoiceFrame =
         isResumeFrame && !isImpulseBurst && !isSteadyDrone && (isCleanVoicedFrame || isArticulatedVocalCue);
       const isContinueVoiceActive =
         isContinueFrame && !isSteadyDrone && !isImpulseBurst &&
-        (isCleanVoicedFrame || isModulatedOnset || (bandContrastDb >= 9.5 && spectralFlatness <= 0.50));
+        (isCleanVoicedFrame || isModulatedOnset || (bandContrastDb >= (sensProf.cueContrastMin + 0.5) && spectralFlatness <= cueSfmMax));
       const frameCrossedCutoff = phase === 'countdown'
         ? isCountdownVoiceFrame
         : (vadHasDetectedSpeech
@@ -2377,7 +2406,7 @@
 
       if (phase === 'listening') {
         if (!vadHasDetectedSpeech) {
-          if (!vadIsPostTts && isVoicedSpectral && isCleanVoicedFrame && !isSteadyDrone && db >= VAD_SPEECH_MIN_DB) {
+          if (!vadIsPostTts && isVoicedSpectral && isCleanVoicedFrame && !isSteadyDrone && db >= sensProf.speechMinDb) {
             if (db > vadPreSpeechPeakDb) vadPreSpeechPeakDb = db;
             vadPreSpeechHighMs += VAD_POLL_MS;
           } else {
@@ -2389,8 +2418,8 @@
             !vadIsPostTts &&
             !isContinueVoiceActive &&
             vadPreSpeechHighMs >= 120 &&
-            vadPreSpeechPeakDb >= VAD_SPEECH_MIN_DB &&
-            (vadPreSpeechPeakDb - vadNoiseFloorDb) >= 9.0;
+            vadPreSpeechPeakDb >= sensProf.speechMinDb &&
+            (vadPreSpeechPeakDb - vadNoiseFloorDb) >= sensProf.retroSnrMin;
 
           if (isSpeechStartFrame && !isSteadyDrone) {
             const frameWeight = isCleanVoicedFrame ? strongBoost : (isArticulatedVocalCue ? 0.70 : (isModulatedOnset ? 0.45 : 0.08));

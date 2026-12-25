@@ -9,7 +9,7 @@
     statsPanel, orKeyInput, customUrlInput, elevenKeyInput,
     drawer
   } = dom;
-  const { TTS_MODELS, STT_MODELS, PIN_LOCK_MODES, COLOR_SCHEME_DEFAULTS, ICONS } = cfg;
+  const { TTS_MODELS, STT_MODELS, PIN_LOCK_MODES, COLOR_SCHEME_DEFAULTS, MIC_SENSITIVITY_DEFAULT, ICONS } = cfg;
   const {
     idbGet, idbPut, persistSettings, clampAutoBackupIntervalMin, clampAutoBackupMaxFiles,
     normalizePinMode, getPinDigitLength, normalizePinHash, hashPinCode, isPinLockActive, syncPinLockCacheFlag,
@@ -20,7 +20,7 @@
     normalizeWebSearchUrl, normalizeWebSearch, resolveWebSearchBackend,
     getGlobalLlmEndpoints, findGlobalKeyForProvider, getActivePersona,
     hasGeminiAiStudioKey, getLlmVendorIcon,
-    clampHandsFreePauseSec, normalizeHandsFreeButton, normalizeHandsFreeSecondaryButton, getHandsFreeButtonLabel,
+    clampHandsFreePauseSec, clampMicSensitivity, getMicSensitivityLabel, normalizeHandsFreeButton, normalizeHandsFreeSecondaryButton, getHandsFreeButtonLabel,
     formatUsd3, formatCompactInt, formatTimestampLabel, showToast, copyToClipboard, escapeHtml, clearWindowSelection
   } = core;
 
@@ -50,6 +50,9 @@
   const micAutoSendPauseInput = document.getElementById('micAutoSendPauseInput');
   const micHandsFreeBtnLabel = document.getElementById('micHandsFreeBtnLabel');
   const micHandsFreeSecBtnLabel = document.getElementById('micHandsFreeSecBtnLabel');
+  const micSensitivityBlock = document.getElementById('micSensitivityBlock');
+  const micSensitivitySlider = document.getElementById('micSensitivitySlider');
+  const micSensitivityVal = document.getElementById('micSensitivityVal');
   const addCustomProviderKeyBtn = document.getElementById('addCustomProviderKeyBtn');
   const customProviderKeysList = document.getElementById('customProviderKeysList');
   const menuBtn = document.getElementById('btn-menu');
@@ -134,6 +137,26 @@
   const csVoicePickerBgBtn = document.getElementById('csVoicePickerBgBtn');
   const csVoicePickerBgSwatch = document.getElementById('csVoicePickerBgSwatch');
   const csVoicePickerBgLabel = document.getElementById('csVoicePickerBgLabel');
+  const csNoteBgRow = document.getElementById('csNoteBgRow');
+  const csNoteBgBtn = document.getElementById('csNoteBgBtn');
+  const csNoteBgSwatch = document.getElementById('csNoteBgSwatch');
+  const csNoteBgLabel = document.getElementById('csNoteBgLabel');
+  const csNoteBubbleBgRow = document.getElementById('csNoteBubbleBgRow');
+  const csNoteBubbleBgBtn = document.getElementById('csNoteBubbleBgBtn');
+  const csNoteBubbleBgSwatch = document.getElementById('csNoteBubbleBgSwatch');
+  const csNoteBubbleBgLabel = document.getElementById('csNoteBubbleBgLabel');
+  const csNoteBubbleBorderRow = document.getElementById('csNoteBubbleBorderRow');
+  const csNoteBubbleBorderBtn = document.getElementById('csNoteBubbleBorderBtn');
+  const csNoteBubbleBorderSwatch = document.getElementById('csNoteBubbleBorderSwatch');
+  const csNoteBubbleBorderLabel = document.getElementById('csNoteBubbleBorderLabel');
+  const csNoteInputBgRow = document.getElementById('csNoteInputBgRow');
+  const csNoteInputBgBtn = document.getElementById('csNoteInputBgBtn');
+  const csNoteInputBgSwatch = document.getElementById('csNoteInputBgSwatch');
+  const csNoteInputBgLabel = document.getElementById('csNoteInputBgLabel');
+  const csNoteBtnBgRow = document.getElementById('csNoteBtnBgRow');
+  const csNoteBtnBgBtn = document.getElementById('csNoteBtnBgBtn');
+  const csNoteBtnBgSwatch = document.getElementById('csNoteBtnBgSwatch');
+  const csNoteBtnBgLabel = document.getElementById('csNoteBtnBgLabel');
   const csComposerRimToggle = document.getElementById('csComposerRimToggle');
   const csComposerRimVal = document.getElementById('csComposerRimVal');
   const csChatGradientToggle = document.getElementById('csChatGradientToggle');
@@ -1978,6 +2001,27 @@
     const cs = normalizeCustomStt(state.customStt);
     state.customStt = cs;
     const isMicLocked = state.micState !== 'idle';
+
+    const micSens = typeof clampMicSensitivity === 'function'
+      ? clampMicSensitivity(state.micSensitivity)
+      : 50;
+    state.micSensitivity = micSens;
+    if (micSensitivityVal) {
+      micSensitivityVal.textContent = typeof getMicSensitivityLabel === 'function'
+        ? getMicSensitivityLabel(micSens)
+        : `${micSens}%`;
+    }
+    if (micSensitivitySlider) {
+      if (Number(micSensitivitySlider.value) !== micSens) {
+        micSensitivitySlider.value = String(micSens);
+      }
+      micSensitivitySlider.disabled = isMicLocked;
+      if (isMicLocked) micSensitivitySlider.setAttribute('aria-disabled', 'true');
+      else micSensitivitySlider.removeAttribute('aria-disabled');
+    }
+    if (micSensitivityBlock) {
+      micSensitivityBlock.classList.toggle('is-disabled', isMicLocked);
+    }
     const customOn = Boolean(cs.enabled);
     const apiOn = customOn && cs.mode !== 'self_host';
     const shOn = customOn && cs.mode === 'self_host';
@@ -2342,6 +2386,18 @@
     '#1E1E1E', '#1E1F23', '#15161B', '#22201E',
     '#182026', '#1B221D', '#261C26', '#000000'
   ]);
+  const CS_NOTE_BG_QUICK_SWATCHES = Object.freeze([
+    '#151515', '#000000', '#121318', '#1A1816',
+    '#12191E', '#141B16', '#ECEEF2', '#F4EFE4'
+  ]);
+  const CS_NOTE_INPUT_QUICK_SWATCHES = Object.freeze([
+    '#252525', '#1C1C1C', '#20222A', '#2B2825',
+    '#1E2930', '#212B24', '#DCE0E8', '#E9E2D3'
+  ]);
+  const CS_NOTE_BTN_QUICK_SWATCHES = Object.freeze([
+    '#212121', '#181818', '#252730', '#2A2724',
+    '#1D272E', '#202923', '#D6DAE3', '#E4DDD0'
+  ]);
 
   const CS_COLOR_FIELDS = {
     chat: {
@@ -2443,6 +2499,51 @@
       label: csChatGradientColorLabel,
       quickSwatches: CS_GRADIENT_COLOR_QUICK_SWATCHES,
       requiresGradient: true
+    },
+    noteBg: {
+      schemeKey: 'noteBg',
+      title: 'Note Mode background',
+      row: csNoteBgRow,
+      btn: csNoteBgBtn,
+      swatch: csNoteBgSwatch,
+      label: csNoteBgLabel,
+      quickSwatches: CS_NOTE_BG_QUICK_SWATCHES
+    },
+    noteBubbleBg: {
+      schemeKey: 'noteBubbleBg',
+      title: 'Note Mode bubbles',
+      row: csNoteBubbleBgRow,
+      btn: csNoteBubbleBgBtn,
+      swatch: csNoteBubbleBgSwatch,
+      label: csNoteBubbleBgLabel,
+      quickSwatches: CS_BUBBLE_BG_QUICK_SWATCHES
+    },
+    noteBubbleBorder: {
+      schemeKey: 'noteBubbleBorder',
+      title: 'Note Mode bubble border',
+      row: csNoteBubbleBorderRow,
+      btn: csNoteBubbleBorderBtn,
+      swatch: csNoteBubbleBorderSwatch,
+      label: csNoteBubbleBorderLabel,
+      quickSwatches: CS_BUBBLE_BORDER_QUICK_SWATCHES
+    },
+    noteInputBg: {
+      schemeKey: 'noteInputBg',
+      title: 'Note Mode input & icons',
+      row: csNoteInputBgRow,
+      btn: csNoteInputBgBtn,
+      swatch: csNoteInputBgSwatch,
+      label: csNoteInputBgLabel,
+      quickSwatches: CS_NOTE_INPUT_QUICK_SWATCHES
+    },
+    noteBtnBg: {
+      schemeKey: 'noteBtnBg',
+      title: 'Note Mode buttons',
+      row: csNoteBtnBgRow,
+      btn: csNoteBtnBgBtn,
+      swatch: csNoteBtnBgSwatch,
+      label: csNoteBtnBgLabel,
+      quickSwatches: CS_NOTE_BTN_QUICK_SWATCHES
     }
   };
 
@@ -2900,7 +3001,7 @@
       try {
         const fileObj = new File([blob], filename, { type: 'application/json' });
         if (typeof navigator.canShare !== 'function' || navigator.canShare({ files: [fileObj] })) {
-          navigator.share({ files: [fileObj], title: filename }).catch(() => {});
+          navigator.share({ files: [fileObj] }).catch(() => {});
           return;
         }
       } catch (_) {}
@@ -3637,6 +3738,36 @@
 
     micAutoSendPauseInput.addEventListener('change', commitAutoSendPause);
     micAutoSendPauseInput.addEventListener('blur', commitAutoSendPause);
+  }
+
+  if (micSensitivitySlider) {
+    const applyMicSensitivity = (rawVal, immediatePersist) => {
+      const nextVal = typeof clampMicSensitivity === 'function'
+        ? clampMicSensitivity(rawVal)
+        : 50;
+      state.micSensitivity = nextVal;
+      if (Number(micSensitivitySlider.value) !== nextVal) {
+        micSensitivitySlider.value = String(nextVal);
+      }
+      if (micSensitivityVal) {
+        micSensitivityVal.textContent = typeof getMicSensitivityLabel === 'function'
+          ? getMicSensitivityLabel(nextVal)
+          : `${nextVal}%`;
+      }
+      persistSettings(Boolean(immediatePersist));
+    };
+    const sensHead = micSensitivityBlock ? micSensitivityBlock.querySelector('.section-label') : null;
+    const isSensResetLocked = attachDrawerDoubleTapReset(micSensitivitySlider, sensHead, () => {
+      applyMicSensitivity(MIC_SENSITIVITY_DEFAULT !== undefined ? MIC_SENSITIVITY_DEFAULT : 50, true);
+    });
+    micSensitivitySlider.addEventListener('input', () => {
+      if (state.micState !== 'idle' || isSensResetLocked()) return;
+      applyMicSensitivity(micSensitivitySlider.value, false);
+    });
+    micSensitivitySlider.addEventListener('change', () => {
+      if (state.micState !== 'idle' || isSensResetLocked()) return;
+      applyMicSensitivity(micSensitivitySlider.value, true);
+    });
   }
 
   if (privacyAccordionBtn && privacyAccordionCollapse) {

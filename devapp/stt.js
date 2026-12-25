@@ -10,7 +10,7 @@
   const {
     idbGet, idbPut, getActiveChat,
     recordUsageEntry, captureRateLimitHeaders,
-    getSttEndpointConfig,
+    getSttEndpointConfig, clampMicSensitivity,
     showToast, formatMMSS,
     setAudioSessionType, closeDecodeAudioContext,
     sanitizeTextForLlmHistory, parseResponseErrorText
@@ -37,8 +37,8 @@
   const COMPOSER_DRAFT_KEY = 'OpenRouterPWA_ComposerDraft_v1';
   const PENDING_STT_KV_KEY = 'pendingSttAudio';
   const PENDING_STT_MAX_AGE_MS = 24 * 60 * 60 * 1000;
-  let pendingSttJob = null; // { blob, ext, elapsedSec, createdAt, reason, needsPreprocess }
-  let inflightSttBackup = null; // { blob, ext, elapsedSec, needsPreprocess }
+  let pendingSttJob = null; // { blob, ext, elapsedSec, createdAt, reason }
+  let inflightSttBackup = null; // { blob, ext, elapsedSec }
   let pendingSttBarEl = null;
   let pendingSttRetryBtnEl = null;
   let pendingSttLabelEl = null;
@@ -195,8 +195,7 @@
       ext: ext || '.wav',
       elapsedSec: Math.max(1, Math.round(Number(elapsedSec) || 1)),
       createdAt: Date.now(),
-      reason: (opts && opts.reason) || 'error',
-      needsPreprocess: Boolean(opts && opts.needsPreprocess)
+      reason: (opts && opts.reason) || 'error'
     };
     if (typeof idbPut === 'function') {
       idbPut('kv', { key: PENDING_STT_KV_KEY, value: pendingSttJob });
@@ -578,11 +577,33 @@
   }
   resetRecWaveHistory();
 
+  function getRecMicSensitivityProfile() {
+    const sens = typeof clampMicSensitivity === 'function'
+      ? clampMicSensitivity(state.micSensitivity)
+      : 50;
+    const u = (sens - 50) / 50; // -1 (Headset) .. 0 (Normal) .. +1 (Table/Room)
+    return {
+      speechMinDb: REC_SPEECH_MIN_DB - u * 10.0,
+      continueMinDb: REC_CONTINUE_MIN_DB - u * 10.0,
+      startSnrDb: 8.5 - u * 4.0,
+      contSnrDb: 5.5 - u * 2.5,
+      voiceRatioMin: REC_VOICE_RATIO_MIN - u * 0.05,
+      contRatioMin: REC_CONT_RATIO_MIN - u * 0.035,
+      harmonicMin: REC_HARMONIC_MIN - u * 0.08,
+      sfmMax: REC_SFM_MAX + u * 0.08,
+      bandContrastMin: 10.5 - u * 2.0,
+      fluxMidMin: 1.65 - u * 0.35,
+      fluxShapeMin: 2.15 - u * 0.40,
+      fluxStrongMin: 2.50 - u * 0.45
+    };
+  }
+
   function getRecWaveCutoffDb() {
+    const sp = getRecMicSensitivityProfile();
     if (waveHasDetectedSpeech) {
-      return Math.max(REC_CONTINUE_MIN_DB, waveFloorDb + 5.5);
+      return Math.max(sp.continueMinDb, waveFloorDb + sp.contSnrDb);
     }
-    return Math.max(REC_SPEECH_MIN_DB, waveFloorDb + 8.5);
+    return Math.max(sp.speechMinDb, waveFloorDb + sp.startSnrDb);
   }
 
   function getRecWaveSpeechSnapshot() {
@@ -1152,13 +1173,14 @@
       waveValidTicks += 1;
 
       // Coarse 6-band spectral features cut single-bin noise variance on AC/engine hum
+      const sensProf = getRecMicSensitivityProfile();
       const specFeat = computeRecWaveSpectralFeatures(waveAnalyser, waveFreqFloatBuf, waveSampleRate, waveAnalyser.fftSize);
       const hasSpeechFlux =
         !specFeat.lowRumbleDominant &&
-        ((specFeat.midFlux >= 1.65 && specFeat.shapeFlux >= 2.15) || specFeat.midFlux >= 2.5);
+        ((specFeat.midFlux >= sensProf.fluxMidMin && specFeat.shapeFlux >= sensProf.fluxShapeMin) || specFeat.midFlux >= sensProf.fluxStrongMin);
 
-      const isVoicedSpectral = voiceRatio >= REC_VOICE_RATIO_MIN;
-      const isContSpectral = voiceRatio >= REC_CONT_RATIO_MIN;
+      const isVoicedSpectral = voiceRatio >= sensProf.voiceRatioMin;
+      const isContSpectral = voiceRatio >= sensProf.contRatioMin;
       const preCutoffDb = getRecWaveCutoffDb();
       const preSnrDb = db - waveFloorDb;
 
@@ -1170,9 +1192,9 @@
         !specFeat.lowRumbleDominant;
       const isVoicedHarmonic =
         !specFeat.lowRumbleDominant && (
-          (harmonicity >= REC_HARMONIC_MIN && spectralFlatness <= REC_SFM_MAX) ||
-          (harmonicity >= 0.54 && spectralFlatness <= 0.56) ||
-          (bandContrastDb >= 10.5 && harmonicity >= 0.35 && spectralFlatness <= 0.50)
+          (harmonicity >= sensProf.harmonicMin && spectralFlatness <= sensProf.sfmMax) ||
+          (harmonicity >= 0.54 && spectralFlatness <= Math.max(0.56, sensProf.sfmMax + 0.06)) ||
+          (bandContrastDb >= sensProf.bandContrastMin && harmonicity >= Math.max(0.28, sensProf.harmonicMin - 0.07) && spectralFlatness <= Math.max(0.50, sensProf.sfmMax + 0.04))
         );
       const isImpulseBurst = crestDb >= REC_IMPULSE_CREST_DB && !isVoicedHarmonic;
       const isCleanVoicedFrame = isVoicedHarmonic && !isImpulseBurst;
@@ -1210,7 +1232,7 @@
         waveUnvoicedTs.shift();
         waveUnvoicedDbs.shift();
       }
-      const isSpeechLikeEnergy = db >= preCutoffDb - 2.0 && (isCleanVoicedFrame || hasSpeechFlux || (bandContrastDb >= 10.0 && isVoicedSpectral));
+      const isSpeechLikeEnergy = db >= preCutoffDb - 2.0 && (isCleanVoicedFrame || hasSpeechFlux || (bandContrastDb >= (sensProf.bandContrastMin - 0.5) && isVoicedSpectral));
       if (db > -82 && ((!isCleanVoicedFrame && !hasSpeechFlux && !isImpulseBurst && !isSpeechLikeEnergy) || isSteadyDrone)) {
         waveUnvoicedDbs.push(db);
         waveUnvoicedTs.push(now);
@@ -1823,7 +1845,7 @@
         const savedChunks = Array.isArray(state.recordedChunks) ? state.recordedChunks.slice() : [];
         const immediateBlob = savedChunks.length > 0 ? new Blob(savedChunks, { type: mimeType }) : null;
         if (immediateBlob && immediateBlob.size >= 256) {
-          savePendingSttJob(immediateBlob, ext, elapsedSec, { reason: 'background', needsPreprocess: true });
+          savePendingSttJob(immediateBlob, ext, elapsedSec, { reason: 'background' });
         }
         if (recRef && recRef.state && recRef.state !== 'inactive') {
           preserveRecorderForFinalFlush = true;
@@ -1837,7 +1859,7 @@
               savedChunks.push(ev.data);
               const fullBlob = new Blob(savedChunks, { type: mimeType });
               if (fullBlob.size >= 256) {
-                savePendingSttJob(fullBlob, ext, elapsedSec, { reason: 'background', needsPreprocess: true });
+                savePendingSttJob(fullBlob, ext, elapsedSec, { reason: 'background' });
               }
             }
           };
@@ -1868,7 +1890,7 @@
           inflightSttBackup.blob,
           inflightSttBackup.ext || '.wav',
           inflightSttBackup.elapsedSec || 1,
-          { reason: 'background', needsPreprocess: Boolean(inflightSttBackup.needsPreprocess) }
+          { reason: 'background' }
         );
       }
       if (hasDirtyMicResources()) {
@@ -1935,520 +1957,6 @@
     if (m.includes('ogg')) return '.ogg';
     if (m.includes('wav')) return '.wav';
     return '.m4a';
-  }
-
-  /* =========================================================================
-     OFFLINE SPEECH POST-PROCESSING PIPELINE (FAR-FIELD ALEXA + NOISY CAR)
-     Runs strictly after MediaRecorder stops (zero live CoreAudio/BT impact):
-     - Decode via OfflineAudioContext & anti-aliased resample to 16 kHz mono
-     - DC removal + steep 4th-order Butterworth HPF (125 Hz, cuts engine/AC)
-     - STFT Minimum-Statistics Wiener denoiser (N=512, H=256, sqrt-Hann COLA,
-       sliding 1.15s quantile noise tracker + decision-directed gain + presence)
-     - Speech-aware leading/trailing silence & car-noise trimming (320/384ms pad)
-     - Far-field adaptive AGC (up to +34 dB in quiet rooms, noise-safe in cars)
-       + feed-forward RMS leveler + smooth tanh limiter -> 16 kHz PCM16 WAV
-     ========================================================================= */
-  const STT_DSP_TARGET_SR = 16000;
-  const STT_DSP_MAX_SEC = 180;
-  const STT_DSP_MAX_BLOB_BYTES = 18 * 1024 * 1024;
-  const STT_DSP_FFT_SIZE = 512;
-  const STT_DSP_HOP_SIZE = 256;
-
-  let sttFftTables = null;
-  function getSttFftTables() {
-    if (sttFftTables) return sttFftTables;
-    const N = STT_DSP_FFT_SIZE;
-    const bits = Math.round(Math.log2(N));
-    const bitRev = new Uint16Array(N);
-    for (let i = 0; i < N; i++) {
-      let x = i;
-      let r = 0;
-      for (let b = 0; b < bits; b++) {
-        r = (r << 1) | (x & 1);
-        x >>= 1;
-      }
-      bitRev[i] = r;
-    }
-    const cosT = new Float32Array(N >> 1);
-    const sinT = new Float32Array(N >> 1);
-    for (let i = 0; i < (N >> 1); i++) {
-      const ang = (-2 * Math.PI * i) / N;
-      cosT[i] = Math.cos(ang);
-      sinT[i] = Math.sin(ang);
-    }
-    // sqrt-Hann window satisfies exact COLA (w^2[n] + w^2[n+H] === 1.0) at 50% overlap
-    const win = new Float32Array(N);
-    for (let i = 0; i < N; i++) {
-      win[i] = Math.sqrt(0.5 * (1 - Math.cos((2 * Math.PI * i) / N)));
-    }
-    sttFftTables = { N, bitRev, cosT, sinT, win };
-    return sttFftTables;
-  }
-
-  function sttFftInPlace(re, im, inverse) {
-    const { N, bitRev, cosT, sinT } = getSttFftTables();
-    for (let i = 0; i < N; i++) {
-      const j = bitRev[i];
-      if (j > i) {
-        const tr = re[i]; re[i] = re[j]; re[j] = tr;
-        const ti = im[i]; im[i] = im[j]; im[j] = ti;
-      }
-    }
-    const sign = inverse ? -1 : 1;
-    for (let size = 2; size <= N; size <<= 1) {
-      const half = size >> 1;
-      const step = N / size;
-      for (let i = 0; i < N; i += size) {
-        let k = 0;
-        for (let j = 0; j < half; j++) {
-          const wr = cosT[k];
-          const wi = sign * sinT[k];
-          const idx1 = i + j;
-          const idx2 = idx1 + half;
-          const tr = re[idx2] * wr - im[idx2] * wi;
-          const ti = re[idx2] * wi + im[idx2] * wr;
-          re[idx2] = re[idx1] - tr;
-          im[idx2] = im[idx1] - ti;
-          re[idx1] += tr;
-          im[idx1] += ti;
-          k += step;
-        }
-      }
-    }
-    if (inverse) {
-      const invN = 1 / N;
-      for (let i = 0; i < N; i++) {
-        re[i] *= invN;
-        im[i] *= invN;
-      }
-    }
-  }
-
-  function decodeAudioDataCompat(ctx, arrayBuf) {
-    return new Promise((resolve, reject) => {
-      try {
-        const maybePromise = ctx.decodeAudioData(
-          arrayBuf,
-          (decoded) => resolve(decoded),
-          (err) => reject(err || new Error('decodeAudioData failed'))
-        );
-        if (maybePromise && typeof maybePromise.then === 'function') {
-          maybePromise.then(resolve, reject);
-        }
-      } catch (err) {
-        reject(err);
-      }
-    });
-  }
-
-  async function decodeSttBlobOffline(audioBlob) {
-    const rawBuf = await audioBlob.arrayBuffer();
-    if (!rawBuf || rawBuf.byteLength < 64) return null;
-
-    const OAC = window.OfflineAudioContext || window.webkitOfflineAudioContext;
-    if (OAC) {
-      try {
-        const oac = new OAC(1, 1, STT_DSP_TARGET_SR);
-        return await decodeAudioDataCompat(oac, rawBuf.slice(0));
-      } catch (_) {}
-    }
-
-    const AC = window.AudioContext || window.webkitAudioContext;
-    if (!AC) return null;
-    let tmpCtx = null;
-    try {
-      tmpCtx = new AC();
-      return await decodeAudioDataCompat(tmpCtx, rawBuf.slice(0));
-    } finally {
-      if (tmpCtx) {
-        try {
-          if (tmpCtx.state !== 'closed' && typeof tmpCtx.close === 'function') {
-            tmpCtx.close().catch(() => {});
-          }
-        } catch (_) {}
-      }
-    }
-  }
-
-  function makeBiquadHpQ(cutoffHz, sampleRate, Q) {
-    const w0 = (2 * Math.PI * cutoffHz) / sampleRate;
-    const cosW = Math.cos(w0);
-    const sinW = Math.sin(w0);
-    const alpha = sinW / (2 * Q);
-    const a0 = 1 + alpha;
-    return {
-      b0: ((1 + cosW) * 0.5) / a0,
-      b1: -(1 + cosW) / a0,
-      b2: ((1 + cosW) * 0.5) / a0,
-      a1: (-2 * cosW) / a0,
-      a2: (1 - alpha) / a0
-    };
-  }
-
-  function applyBiquadInPlace(samples, c) {
-    let x1 = 0, x2 = 0, y1 = 0, y2 = 0;
-    const { b0, b1, b2, a1, a2 } = c;
-    for (let i = 0; i < samples.length; i++) {
-      const x0 = samples[i];
-      const y0 = b0 * x0 + b1 * x1 + b2 * x2 - a1 * y1 - a2 * y2;
-      x2 = x1; x1 = x0;
-      y2 = y1; y1 = y0;
-      samples[i] = y0;
-    }
-  }
-
-  function mixAndResampleTo16k(audioBuffer) {
-    const srcSr = Math.max(8000, Number(audioBuffer.sampleRate) || 48000);
-    const srcLen = audioBuffer.length || 0;
-    if (srcLen < 256) return null;
-
-    const chCount = Math.max(1, audioBuffer.numberOfChannels || 1);
-    const mono = new Float32Array(srcLen);
-    const chScale = 1 / chCount;
-    for (let ch = 0; ch < chCount; ch++) {
-      const data = audioBuffer.getChannelData(ch);
-      for (let i = 0; i < srcLen; i++) mono[i] += data[i] * chScale;
-    }
-
-    let mean = 0;
-    for (let i = 0; i < srcLen; i++) mean += mono[i];
-    mean /= srcLen;
-    for (let i = 0; i < srcLen; i++) mono[i] -= mean;
-
-    if (Math.abs(srcSr - STT_DSP_TARGET_SR) <= 50) {
-      return mono;
-    }
-
-    if (srcSr > STT_DSP_TARGET_SR) {
-      applyBiquadInPlace(mono, makeWaveLpCoeffs(7200, srcSr));
-    }
-
-    const ratio = srcSr / STT_DSP_TARGET_SR;
-    const dstLen = Math.max(1, Math.round(srcLen / ratio));
-    const out = new Float32Array(dstLen);
-    const maxSrc = srcLen - 1;
-    for (let i = 0; i < dstLen; i++) {
-      const pos = i * ratio;
-      const idx = Math.floor(pos);
-      const frac = pos - idx;
-      const s0 = mono[idx <= maxSrc ? idx : maxSrc];
-      const s1 = mono[idx + 1 <= maxSrc ? idx + 1 : maxSrc];
-      out[i] = s0 + (s1 - s0) * frac;
-    }
-    return out;
-  }
-
-  function encodeMono16kWavBlob(samples, sampleRate) {
-    const numFrames = samples.length;
-    const dataSize = numFrames * 2;
-    const buf = new ArrayBuffer(44 + dataSize);
-    const v = new DataView(buf);
-    const writeStr = (off, s) => {
-      for (let i = 0; i < s.length; i++) v.setUint8(off + i, s.charCodeAt(i));
-    };
-    writeStr(0, 'RIFF');
-    v.setUint32(4, 36 + dataSize, true);
-    writeStr(8, 'WAVE');
-    writeStr(12, 'fmt ');
-    v.setUint32(16, 16, true);
-    v.setUint16(20, 1, true);
-    v.setUint16(22, 1, true);
-    v.setUint32(24, sampleRate, true);
-    v.setUint32(28, sampleRate * 2, true);
-    v.setUint16(32, 2, true);
-    v.setUint16(34, 16, true);
-    writeStr(36, 'data');
-    v.setUint32(40, dataSize, true);
-    for (let i = 0; i < numFrames; i++) {
-      const c = Math.max(-1, Math.min(1, samples[i] || 0));
-      v.setInt16(44 + i * 2, c < 0 ? Math.round(c * 0x8000) : Math.round(c * 0x7fff), true);
-    }
-    return new Blob([buf], { type: 'audio/wav' });
-  }
-
-  async function preprocessSttAudioBlob(audioBlob, elapsedSec) {
-    if (!audioBlob || audioBlob.size < 256 || audioBlob.size > STT_DSP_MAX_BLOB_BYTES) return null;
-    if (Number(elapsedSec) > STT_DSP_MAX_SEC) return null;
-
-    let decoded = null;
-    try {
-      decoded = await decodeSttBlobOffline(audioBlob);
-    } catch (_) {
-      return null;
-    }
-    if (!decoded || !decoded.length) return null;
-
-    let pcm = mixAndResampleTo16k(decoded);
-    decoded = null;
-    if (!pcm || pcm.length < 2400) return null;
-
-    const pcmLen = pcm.length;
-    const sr = STT_DSP_TARGET_SR;
-    // Stage 1: Steep 4th-order Butterworth HPF at 125 Hz (-24 dB/oct cuts car engine/road/AC rumble cleanly)
-    applyBiquadInPlace(pcm, makeBiquadHpQ(125, sr, 0.5411961));
-    applyBiquadInPlace(pcm, makeBiquadHpQ(125, sr, 1.3065630));
-
-    // Stage 2: Two-pass low-RAM STFT Minimum-Statistics Wiener Noise Reduction (N=512, H=256, 50% sqrt-Hann overlap)
-    // Uses a single ~74 KB chunk window instead of retaining full-recording STFT matrices in RAM.
-    const { N, win } = getSttFftTables();
-    const H = STT_DSP_HOP_SIZE;
-    const halfBins = (N >> 1) + 1;
-    const numFrames = Math.max(1, Math.floor((pcmLen - N) / H) + 1);
-    const outLen = (numFrames - 1) * H + N;
-
-    const chunkFrames = Math.min(numFrames, 72);
-    const numChunks = Math.max(1, Math.ceil(numFrames / chunkFrames));
-    const chunkNoisePsd = new Float32Array(numChunks * halfBins);
-    let chunkMagSq = new Float32Array(chunkFrames * halfBins);
-    const scratchSort = new Float32Array(chunkFrames);
-    const re = new Float32Array(N);
-    const im = new Float32Array(N);
-
-    // Pass 1: sliding-window 16th-percentile per-bin noise PSD (~1.15s chunks track shifting car RPM & AC blower)
-    for (let c = 0; c < numChunks; c++) {
-      const f0 = c * chunkFrames;
-      const f1 = Math.min(numFrames, f0 + chunkFrames);
-      const count = f1 - f0;
-      const qIdx = Math.min(count - 1, Math.max(0, Math.floor(count * 0.16)));
-      const cBase = c * halfBins;
-
-      for (let i = 0; i < count; i++) {
-        const off = (f0 + i) * H;
-        for (let s = 0; s < N; s++) {
-          re[s] = (off + s < pcmLen ? pcm[off + s] : 0) * win[s];
-          im[s] = 0;
-        }
-        sttFftInPlace(re, im, false);
-        const mBase = i * halfBins;
-        for (let k = 0; k < halfBins; k++) {
-          const r = re[k];
-          const j = im[k];
-          chunkMagSq[mBase + k] = r * r + j * j;
-        }
-      }
-
-      for (let k = 0; k < halfBins; k++) {
-        for (let i = 0; i < count; i++) {
-          scratchSort[i] = chunkMagSq[i * halfBins + k];
-        }
-        const slice = scratchSort.subarray(0, count);
-        slice.sort();
-        chunkNoisePsd[cBase + k] = slice[qIdx] * 1.24;
-      }
-    }
-    chunkMagSq = null;
-
-    const binFloorGain = new Float32Array(halfBins);
-    const binPresence = new Float32Array(halfBins);
-    const hzPerBin = sr / N;
-    for (let k = 0; k < halfBins; k++) {
-      const hz = k * hzPerBin;
-      if (hz < 180) binFloorGain[k] = 0.06;
-      else if (hz > 5200) binFloorGain[k] = 0.08;
-      else binFloorGain[k] = 0.16;
-
-      if (hz >= 1350 && hz <= 3900) {
-        const u = (hz - 1350) / (3900 - 1350);
-        binPresence[k] = 1.0 + 0.28 * Math.sin(Math.PI * u);
-      } else {
-        binPresence[k] = 1.0;
-      }
-    }
-
-    const denoised = new Float32Array(outLen);
-    const prevGain = new Float32Array(halfBins);
-    const prevGamma = new Float32Array(halfBins);
-    const curGain = new Float32Array(halfBins);
-    const smoothGain = new Float32Array(halfBins);
-    const postSpeechDb = new Float32Array(numFrames);
-    prevGain.fill(1.0);
-    prevGamma.fill(1.0);
-
-    const alphaDD = 0.92;
-    const spBin0 = 9;
-    const spBin1 = 115;
-    const spBinCount = spBin1 - spBin0 + 1;
-
-    // Pass 2: streaming frame-by-frame Wiener suppression + overlap-add synthesis
-    for (let f = 0; f < numFrames; f++) {
-      const off = f * H;
-      for (let i = 0; i < N; i++) {
-        re[i] = (off + i < pcmLen ? pcm[off + i] : 0) * win[i];
-        im[i] = 0;
-      }
-      sttFftInPlace(re, im, false);
-
-      const cPos = (f / chunkFrames) - 0.5;
-      const c0 = Math.max(0, Math.min(numChunks - 1, Math.floor(cPos)));
-      const c1 = Math.max(0, Math.min(numChunks - 1, c0 + 1));
-      const cFrac = Math.max(0, Math.min(1, cPos - c0));
-      const c0Base = c0 * halfBins;
-      const c1Base = c1 * halfBins;
-
-      for (let k = 0; k < halfBins; k++) {
-        const nPsd = Math.max(1e-12, chunkNoisePsd[c0Base + k] * (1 - cFrac) + chunkNoisePsd[c1Base + k] * cFrac);
-        const r = re[k];
-        const j = im[k];
-        const pwr = r * r + j * j;
-        const gamma = Math.min(200, pwr / nPsd);
-        const xi = alphaDD * (prevGain[k] * prevGain[k] * prevGamma[k]) + (1 - alphaDD) * Math.max(gamma - 1, 0);
-        const gRaw = xi / (1 + xi);
-        const g = Math.max(binFloorGain[k], Math.min(1.0, gRaw));
-        curGain[k] = g;
-        prevGain[k] = g;
-        prevGamma[k] = gamma;
-      }
-
-      smoothGain[0] = curGain[0];
-      smoothGain[halfBins - 1] = curGain[halfBins - 1];
-      for (let k = 1; k < halfBins - 1; k++) {
-        smoothGain[k] = 0.2 * curGain[k - 1] + 0.6 * curGain[k] + 0.2 * curGain[k + 1];
-      }
-
-      let spEnergy = 0;
-      for (let k = 0; k < halfBins; k++) {
-        const totalG = smoothGain[k] * binPresence[k];
-        const outR = re[k] * totalG;
-        const outI = im[k] * totalG;
-        re[k] = outR;
-        im[k] = outI;
-        if (k > 0 && k < halfBins - 1) {
-          re[N - k] = outR;
-          im[N - k] = -outI;
-        }
-        if (k >= spBin0 && k <= spBin1) {
-          spEnergy += outR * outR + outI * outI;
-        }
-      }
-      const frameRms = Math.sqrt(Math.max(1e-16, (spEnergy * 2) / (N * N * (spBinCount / halfBins))));
-      postSpeechDb[f] = 20 * Math.log10(Math.max(frameRms, 1e-6));
-
-      sttFftInPlace(re, im, true);
-      for (let i = 0; i < N; i++) {
-        denoised[off + i] += re[i] * win[i];
-      }
-    }
-    pcm = null;
-
-    // Stage 3: Speech-aware leading/trailing silence & car-noise trimming
-    const sortedPostDb = new Float32Array(postSpeechDb);
-    sortedPostDb.sort();
-    const denoisedFloorDb = Math.max(-86, Math.min(-28, sortedPostDb[Math.floor(sortedPostDb.length * 0.15)] || -75));
-    const peakPostDb = sortedPostDb[sortedPostDb.length - 1] || -86;
-    const peakSnrDb = peakPostDb - denoisedFloorDb;
-    const speechThreshDb = Math.max(-74, denoisedFloorDb + 6.5);
-
-    let firstSpeechF = -1;
-    let lastSpeechF = -1;
-    let activeFrameCount = 0;
-    for (let f = 0; f < numFrames; f++) {
-      if (postSpeechDb[f] >= speechThreshDb) {
-        if (firstSpeechF < 0) firstSpeechF = f;
-        lastSpeechF = f;
-        activeFrameCount += 1;
-      }
-    }
-
-    // Conservative noise-only gate: drops pure AC/engine revving with zero voice, never drops quiet couch words
-    if ((activeFrameCount === 0 && peakSnrDb < 4.5) || (activeFrameCount < 4 && peakSnrDb < 5.0 && peakPostDb < -44)) {
-      return { noiseOnly: true, blob: null, ext: '.wav' };
-    }
-
-    let trimStart = 0;
-    let trimEnd = Math.min(pcmLen, denoised.length);
-    if (firstSpeechF >= 0 && lastSpeechF >= firstSpeechF) {
-      const padLeadFrames = 20;
-      const padTrailFrames = 24;
-      const fStart = Math.max(0, firstSpeechF - padLeadFrames);
-      const fEnd = Math.min(numFrames - 1, lastSpeechF + padTrailFrames);
-      trimStart = fStart * H;
-      trimEnd = Math.min(denoised.length, Math.min(pcmLen, fEnd * H + N));
-      if (trimEnd - trimStart < 3200) {
-        trimStart = 0;
-        trimEnd = Math.min(pcmLen, denoised.length);
-      }
-    }
-
-    const outSamples = denoised.subarray(trimStart, trimEnd);
-
-    // Stage 4: Far-field Adaptive AGC + Soft-Knee Dynamic Leveler + Smooth Limiter (in-place)
-    const envFrameLen = H;
-    const envCount = Math.max(1, Math.floor(outSamples.length / envFrameLen));
-    const frameRmsArr = new Float32Array(envCount);
-    for (let e = 0; e < envCount; e++) {
-      const s0 = e * envFrameLen;
-      let sumSq = 0;
-      for (let i = 0; i < envFrameLen; i++) {
-        const v = outSamples[s0 + i];
-        sumSq += v * v;
-      }
-      frameRmsArr[e] = Math.sqrt(sumSq / envFrameLen);
-    }
-
-    const sortedRms = new Float32Array(frameRmsArr);
-    sortedRms.sort();
-    const floorRms = Math.max(1e-5, sortedRms[Math.floor(sortedRms.length * 0.15)] || 1e-5);
-    const speechGateRms = Math.max(1e-4, floorRms * 2.1);
-
-    let spSumSq = 0;
-    let spCnt = 0;
-    for (let e = 0; e < envCount; e++) {
-      if (frameRmsArr[e] >= speechGateRms) {
-        spSumSq += frameRmsArr[e] * frameRmsArr[e];
-        spCnt += 1;
-      }
-    }
-    let speechRms = spCnt > 0 ? Math.sqrt(spSumSq / spCnt) : (sortedRms[Math.floor(sortedRms.length * 0.85)] || 0.01);
-    speechRms = Math.max(1e-5, speechRms);
-
-    const targetRms = 0.126;
-    const rawGain = targetRms / speechRms;
-    const noiseSafeMaxGain = Math.max(1.6, 0.0158 / floorRms);
-    const baseGain = Math.max(0.45, Math.min(rawGain, noiseSafeMaxGain, 50.0));
-
-    let envState = speechRms * baseGain;
-    const attCoeff = Math.exp(-1 / (0.025 * sr));
-    const relCoeff = Math.exp(-1 / (0.180 * sr));
-    const levelFloor = Math.max(0.008, floorRms * baseGain * 2.2);
-    const compThresh = 0.178;
-    const limKnee = 0.68;
-    const limCeil = 0.90;
-    const limRange = limCeil - limKnee;
-
-    for (let i = 0; i < outSamples.length; i++) {
-      const x = outSamples[i] * baseGain;
-      const ax = Math.abs(x);
-      const coeff = ax > envState ? attCoeff : relCoeff;
-      envState = coeff * envState + (1 - coeff) * ax;
-
-      let dynGain = 1.0;
-      if (envState > compThresh) {
-        dynGain = Math.pow(compThresh / envState, 0.58);
-      } else if (envState > levelFloor && envState < 0.085) {
-        dynGain = Math.min(1.88, Math.pow(0.085 / envState, 0.35));
-      }
-
-      let y = x * dynGain;
-      const ay = Math.abs(y);
-      if (ay > limKnee) {
-        const excess = (ay - limKnee) / limRange;
-        y = (y >= 0 ? 1 : -1) * (limKnee + limRange * Math.tanh(excess));
-      }
-      outSamples[i] = y;
-    }
-
-    const fadeLen = Math.min(Math.round(0.008 * sr), outSamples.length >> 2);
-    for (let i = 0; i < fadeLen; i++) {
-      const f = 0.5 * (1 - Math.cos((Math.PI * i) / fadeLen));
-      outSamples[i] *= f;
-      outSamples[outSamples.length - 1 - i] *= f;
-    }
-
-    return {
-      noiseOnly: false,
-      blob: encodeMono16kWavBlob(outSamples, sr),
-      ext: '.wav'
-    };
   }
 
   function buildSttEndpoint() {
@@ -2814,7 +2322,16 @@
     }, 1000);
 
     try {
-      recorder.start(250);
+      const isMp4Rec = /mp4|m4a|aac/i.test(state.recordedMimeType || mimeType || '');
+      if (isMp4Rec) {
+        try {
+          recorder.start();
+        } catch (_mp4Err) {
+          recorder.start(250);
+        }
+      } else {
+        recorder.start(250);
+      }
     } catch (_) {
       clearInterval(state.recInterval);
       state.recInterval = null;
@@ -2935,35 +2452,13 @@
         ? endpoint.model.trim()
         : state.sttId;
       const sttMeta = STT_MODELS.find((s) => s.id === sttId) || null;
-      let uploadBlob = audioBlob;
-      let uploadExt = getFileExtForAudioMime(mimeType);
+      const uploadBlob = audioBlob;
+      const uploadExt = getFileExtForAudioMime(mimeType);
       activeUploadBlob = uploadBlob;
       activeUploadExt = uploadExt;
-      inflightSttBackup = { blob: uploadBlob, ext: uploadExt, elapsedSec, needsPreprocess: true };
+      inflightSttBackup = { blob: uploadBlob, ext: uploadExt, elapsedSec };
 
       bus.emit('memory:pressure', { preserveCurrent: false, aggressive: true });
-
-      try {
-        const enhanced = await preprocessSttAudioBlob(audioBlob, elapsedSec);
-        if (myToken !== sttSessionToken) {
-          wasCanceled = true;
-          return;
-        }
-        if (enhanced && enhanced.noiseOnly) {
-          inflightSttBackup = null;
-          emptyTranscript = true;
-          showToast('No speech recognized');
-          return;
-        }
-        if (enhanced && enhanced.blob && enhanced.blob.size >= 256) {
-          uploadBlob = enhanced.blob;
-          uploadExt = enhanced.ext || '.wav';
-          activeUploadBlob = uploadBlob;
-          activeUploadExt = uploadExt;
-          inflightSttBackup = { blob: uploadBlob, ext: uploadExt, elapsedSec, needsPreprocess: false };
-          audioBlob = null;
-        }
-      } catch (_) {}
 
       const fetchResult = await fetchSttWithRetry(endpoint, uploadBlob, uploadExt, sttId, myToken);
       if (!fetchResult || fetchResult.canceled || myToken !== sttSessionToken) {
@@ -3017,10 +2512,8 @@
           )
         );
         if (isRecoverable) {
-          const needsDsp = Boolean(inflightSttBackup && inflightSttBackup.needsPreprocess);
           savePendingSttJob(activeUploadBlob, activeUploadExt, elapsedSec, {
-            reason: wasHidden ? 'background' : 'error',
-            needsPreprocess: needsDsp
+            reason: wasHidden ? 'background' : 'error'
           });
           showToast(wasHidden ? 'Recording saved — tap to transcribe' : 'Network error — voice saved for retry');
         } else {
@@ -3153,27 +2646,8 @@
         ? endpoint.model.trim()
         : state.sttId;
       const sttMeta = STT_MODELS.find((s) => s.id === sttId) || null;
-      let uploadBlob = job.blob;
-      let uploadExt = job.ext || '.wav';
-      if (job.needsPreprocess) {
-        try {
-          const enhanced = await preprocessSttAudioBlob(job.blob, job.elapsedSec || 1);
-          if (myToken !== sttSessionToken) return false;
-          if (enhanced && enhanced.noiseOnly) {
-            clearPendingSttJob();
-            showToast('No speech recognized');
-            return false;
-          }
-          if (enhanced && enhanced.blob && enhanced.blob.size >= 256) {
-            uploadBlob = enhanced.blob;
-            uploadExt = enhanced.ext || '.wav';
-            savePendingSttJob(uploadBlob, uploadExt, job.elapsedSec || 1, {
-              reason: job.reason || 'background',
-              needsPreprocess: false
-            });
-          }
-        } catch (_) {}
-      }
+      const uploadBlob = job.blob;
+      const uploadExt = job.ext || '.m4a';
       const fetchResult = await fetchSttWithRetry(endpoint, uploadBlob, uploadExt, sttId, myToken);
       if (!fetchResult || fetchResult.canceled || myToken !== sttSessionToken) {
         return false;

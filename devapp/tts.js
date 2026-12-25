@@ -7998,7 +7998,7 @@
         try {
           const shareFile = new File([outBlob], filename, { type: mimeType });
           if (!navigator.canShare || navigator.canShare({ files: [shareFile] })) {
-            await navigator.share({ files: [shareFile], title: filename });
+            await navigator.share({ files: [shareFile] });
             shared = true;
           }
         } catch (err) {

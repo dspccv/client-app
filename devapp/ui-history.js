@@ -2578,10 +2578,9 @@
 
     if (isMobileTouch && items.length >= 1 && typeof navigator.share === 'function' && typeof File !== 'undefined') {
       const files = items.map((it) => new File([it.blob], it.filename, { type: 'text/plain' }));
-      const shareTitle = items.length === 1 ? items[0].filename : `${items.length} chats`;
       try {
         if (typeof navigator.canShare !== 'function' || navigator.canShare({ files })) {
-          await navigator.share({ files, title: shareTitle });
+          await navigator.share({ files });
           return;
         }
       } catch (err) {

@@ -2804,8 +2804,20 @@
 }
 
 .chat-preview-feed .msg-att-img-box.is-missing,
-.chat-preview-feed .ai-img-box.is-missing {
-  background-color: #101015;
+.chat-preview-feed .ai-img-box.is-missing,
+.chat-preview-feed .msg-att-chip.is-missing,
+.chat-preview-feed .msg-att-media-card.is-missing {
+  background-color: var(--note-mode-deep-bg);
+}
+
+.chat-preview-feed .media-missing-inner,
+.chat-preview-feed .media-missing-ico,
+.chat-preview-feed .media-missing-meta {
+  color: var(--note-mode-muted);
+}
+
+.chat-preview-feed .media-missing-name {
+  color: var(--note-mode-text);
 }
 
 .media-missing-inner {
@@ -2892,6 +2904,16 @@
 .msg-att-lazy-btn:active {
   background-color: var(--composer-btn);
   transform: scale(0.96);
+}
+
+.chat-preview-feed .msg-att-lazy-btn {
+  background-color: var(--note-mode-btn-bg);
+  color: var(--note-mode-btn-text);
+}
+
+.chat-preview-feed .msg-att-lazy-btn:active {
+  background-color: var(--note-mode-btn-active-bg);
+  color: var(--note-mode-btn-text);
 }
 
 /* ==========================================================================
@@ -7258,6 +7280,7 @@ html.pin-locked .pin-lock-cancel-btn {
 }
 
 #drawer #colorSchemeGreySection,
+#drawer #colorSchemeNoteModeSection,
 #drawer #colorSchemeRimSection,
 #drawer #colorSchemeTextSection {
   gap: 10px;
@@ -7774,13 +7797,22 @@ html.cs-override .code-block-head {
   background-color: var(--cs-g3);
 }
 
+html.cs-override .chat-preview-feed .code-block-head {
+  background-color: var(--note-mode-code-head-bg);
+}
+
 html.cs-override .msg-att-img-box.is-missing,
 html.cs-override .ai-img-box.is-missing,
 html.cs-override .msg-att-chip.is-missing,
-html.cs-override .msg-att-media-card.is-missing,
-html.cs-override .chat-preview-feed .msg-att-img-box.is-missing,
-html.cs-override .chat-preview-feed .ai-img-box.is-missing {
+html.cs-override .msg-att-media-card.is-missing {
   background-color: var(--cs-g1);
+}
+
+html.cs-override .chat-preview-feed .msg-att-img-box.is-missing,
+html.cs-override .chat-preview-feed .ai-img-box.is-missing,
+html.cs-override .chat-preview-feed .msg-att-chip.is-missing,
+html.cs-override .chat-preview-feed .msg-att-media-card.is-missing {
+  background-color: var(--note-mode-deep-bg);
 }
 
 html.cs-override .layout-inspector-bar {
@@ -9075,6 +9107,11 @@ html.cs-override .media-mgr-card::before {
   white-space: nowrap;
   pointer-events: none;
   margin-bottom: 6px;
+}
+
+.chat-preview-feed .msg-master-badge {
+  background-color: var(--note-mode-deep-bg);
+  color: var(--note-mode-muted);
 }
 
 /* History row slot indicators (anchor / ref / doc) */

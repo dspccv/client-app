@@ -1165,10 +1165,7 @@
           const fileObj = new File([blob], filename, { type: mime });
           const canShare = typeof navigator.canShare !== 'function' || navigator.canShare({ files: [fileObj] });
           if (canShare) {
-            await navigator.share({
-              files: [fileObj],
-              title: filename
-            });
+            await navigator.share({ files: [fileObj] });
             shared = true;
           }
         } catch (shareErr) {

@@ -1108,6 +1108,24 @@
     return Math.max(HANDS_FREE_PAUSE_MIN_SEC, Math.min(HANDS_FREE_PAUSE_MAX_SEC, Math.round(n)));
   }
 
+  const MIC_SENSITIVITY_MIN = 0;
+  const MIC_SENSITIVITY_MAX = 100;
+  const MIC_SENSITIVITY_DEFAULT = 50;
+
+  function clampMicSensitivity(v) {
+    if (v === undefined || v === null || v === '') return MIC_SENSITIVITY_DEFAULT;
+    const n = Number(v);
+    if (!Number.isFinite(n)) return MIC_SENSITIVITY_DEFAULT;
+    return Math.max(MIC_SENSITIVITY_MIN, Math.min(MIC_SENSITIVITY_MAX, Math.round(n / 5) * 5));
+  }
+
+  function getMicSensitivityLabel(v) {
+    const val = clampMicSensitivity(v);
+    if (val <= 30) return `Headset · ${val}%`;
+    if (val >= 70) return `Table / Room · ${val}%`;
+    return `Normal · ${val}%`;
+  }
+
   function normalizeHandsFreeButton(v) {
     const s = String(v || '').trim();
     if (!s) return 'single_tap';
@@ -1327,6 +1345,11 @@
     chatBubbleBorder: '#2D2D2D',
     personaPickerBg: '#292929',
     voicePickerBg: '#292929',
+    noteBg: '#151515',
+    noteBubbleBg: '#1F1F1F',
+    noteBubbleBorder: '#2D2D2D',
+    noteInputBg: '#252525',
+    noteBtnBg: '#212121',
     composerRim: true,
     rimWidth: 1.0,
     rimGamma: 0,
@@ -1417,6 +1440,11 @@
       chatBubbleBorder: normalizeHexColor(src.chatBubbleBorder) || COLOR_SCHEME_DEFAULTS.chatBubbleBorder,
       personaPickerBg: normalizeHexColor(src.personaPickerBg) || COLOR_SCHEME_DEFAULTS.personaPickerBg,
       voicePickerBg: normalizeHexColor(src.voicePickerBg) || COLOR_SCHEME_DEFAULTS.voicePickerBg,
+      noteBg: normalizeHexColor(src.noteBg) || COLOR_SCHEME_DEFAULTS.noteBg,
+      noteBubbleBg: normalizeHexColor(src.noteBubbleBg) || COLOR_SCHEME_DEFAULTS.noteBubbleBg,
+      noteBubbleBorder: normalizeHexColor(src.noteBubbleBorder) || COLOR_SCHEME_DEFAULTS.noteBubbleBorder,
+      noteInputBg: normalizeHexColor(src.noteInputBg) || COLOR_SCHEME_DEFAULTS.noteInputBg,
+      noteBtnBg: normalizeHexColor(src.noteBtnBg) || COLOR_SCHEME_DEFAULTS.noteBtnBg,
       composerRim: src.composerRim !== undefined ? Boolean(src.composerRim) : COLOR_SCHEME_DEFAULTS.composerRim,
       rimWidth: clampColorSchemeRimWidth(src.rimWidth, COLOR_SCHEME_DEFAULTS.rimWidth),
       rimGamma: clampColorSchemeAxis(src.rimGamma, COLOR_SCHEME_DEFAULTS.rimGamma),
@@ -1595,6 +1623,7 @@
     '--cs-plaque', '--cs-pill-bg', '--cs-pill-bg-rgb',
     '--cs-collapsed-btn-bg', '--cs-composer-bg', '--cs-composer-bg-rgb', '--cs-bubble-bg', '--cs-bubble-border',
     '--cs-persona-picker-bg', '--cs-voice-picker-bg',
+    '--cs-note-bg', '--cs-note-bubble-bg', '--cs-note-bubble-border', '--cs-note-input-bg', '--cs-note-btn-bg',
     '--cs-rim-width', '--cs-rim-gradient', '--cs-rim-gradient-pill', '--cs-rim-gradient-circle',
     '--cs-chat-text', '--cs-chat-strong', '--cs-note-text', '--cs-note-card-text', '--cs-note-strong', '--cs-note-code',
     '--cs-history-title', '--cs-history-title-sel', '--cs-header-icon', '--cs-folder-icon-filter',
@@ -1653,6 +1682,11 @@
       '--cs-bubble-border': s.chatBubbleBorder,
       '--cs-persona-picker-bg': s.personaPickerBg,
       '--cs-voice-picker-bg': s.voicePickerBg,
+      '--cs-note-bg': s.noteBg,
+      '--cs-note-bubble-bg': s.noteBubbleBg,
+      '--cs-note-bubble-border': s.noteBubbleBorder,
+      '--cs-note-input-bg': s.noteInputBg,
+      '--cs-note-btn-bg': s.noteBtnBg,
       '--cs-rim-width': `${s.rimWidth.toFixed(1)}px`,
       '--cs-rim-gradient': s.rimWidth > 0.001 ? buildDockRimGradient(s.rimGamma, s.rimBrightness, 1.0) : 'none',
       '--cs-rim-gradient-pill': s.rimWidth > 0.001 ? buildDockRimGradient(s.rimGamma, s.rimBrightness, 0.9727) : 'none',
@@ -1725,7 +1759,11 @@
           'cs-bubble-light',
           'cs-chat-light',
           'cs-persona-picker-light',
-          'cs-voice-picker-light'
+          'cs-voice-picker-light',
+          'cs-note-light',
+          'cs-note-bubble-light',
+          'cs-note-input-light',
+          'cs-note-btn-light'
         );
         for (let i = 0; i < COLOR_SCHEME_ROOT_VAR_KEYS.length; i++) {
           root.style.removeProperty(COLOR_SCHEME_ROOT_VAR_KEYS[i]);
@@ -1757,6 +1795,10 @@
     const chatLight = isHexColorLight(scheme.chatBg);
     const personaPickerLight = isHexColorLight(scheme.personaPickerBg);
     const voicePickerLight = isHexColorLight(scheme.voicePickerBg);
+    const noteLight = isHexColorLight(scheme.noteBg);
+    const noteBubbleLight = isHexColorLight(scheme.noteBubbleBg);
+    const noteInputLight = isHexColorLight(scheme.noteInputBg);
+    const noteBtnLight = isHexColorLight(scheme.noteBtnBg);
     if (root) {
       const keys = Object.keys(vars);
       for (let i = 0; i < keys.length; i++) {
@@ -1772,6 +1814,10 @@
       root.classList.toggle('cs-chat-light', chatLight);
       root.classList.toggle('cs-persona-picker-light', personaPickerLight);
       root.classList.toggle('cs-voice-picker-light', voicePickerLight);
+      root.classList.toggle('cs-note-light', noteLight);
+      root.classList.toggle('cs-note-bubble-light', noteBubbleLight);
+      root.classList.toggle('cs-note-input-light', noteInputLight);
+      root.classList.toggle('cs-note-btn-light', noteBtnLight);
     }
     if (themeMeta) {
       themeMeta.setAttribute('content', scheme.chatBg);
@@ -1791,6 +1837,10 @@
             chatLight,
             personaPickerLight,
             voicePickerLight,
+            noteLight,
+            noteBubbleLight,
+            noteInputLight,
+            noteBtnLight,
             vars
           }));
         }
@@ -1852,6 +1902,7 @@
     const knownKeys = [
       'warmth', 'tint', 'chatBg', 'menuBg', 'panelBg', 'pillBg', 'collapsedBtnBg', 'composerBg', 'chatBubbleBg',
       'chatBubbleBorder', 'personaPickerBg', 'voicePickerBg',
+      'noteBg', 'noteBubbleBg', 'noteBubbleBorder', 'noteInputBg', 'noteBtnBg',
       'composerRim', 'rimWidth', 'rimGamma', 'rimBrightness',
       'chatGradient', 'chatGradientColor', 'chatTextBright', 'historyTitleBright', 'headerIconBright', 'folderIconBright',
       'brandLogoBright', 'accordionBright'
@@ -4044,6 +4095,7 @@
     ttsId: 'google/gemini-3.8-flash-lite-tts',
     sttId: 'google/gemini-3.5-transcribe',
     handsFreePauseSec: HANDS_FREE_PAUSE_DEFAULT_SEC,
+    micSensitivity: MIC_SENSITIVITY_DEFAULT,
     handsFreeButton: 'single_tap',
     handsFreeSecondaryButton: 'double_tap',
     micAccordionOpen: false,
@@ -4130,6 +4182,11 @@
       chatBubbleBorder: '#2D2D2D',
       personaPickerBg: '#292929',
       voicePickerBg: '#292929',
+      noteBg: '#151515',
+      noteBubbleBg: '#1F1F1F',
+      noteBubbleBorder: '#2D2D2D',
+      noteInputBg: '#252525',
+      noteBtnBg: '#212121',
       composerRim: true,
       rimWidth: 1.0,
       rimGamma: 0,
@@ -4240,6 +4297,7 @@
       ttsId: state.ttsId,
       sttId: state.sttId,
       handsFreePauseSec: clampHandsFreePauseSec(state.handsFreePauseSec),
+      micSensitivity: clampMicSensitivity(state.micSensitivity),
       handsFreeButton: normalizeHandsFreeButton(state.handsFreeButton),
       handsFreeSecondaryButton: normalizeHandsFreeSecondaryButton(state.handsFreeSecondaryButton, state.handsFreeButton),
       morphId: (state.morphId === 'wraith' || state.morphId === 'wraith_heavy') ? state.morphId : 'off',
@@ -9079,6 +9137,7 @@
     BACKUP_MIN_MAX_FILES, BACKUP_MAX_MAX_FILES, BACKUP_DEFAULT_MAX_FILES,
     PIN_LOCK_STORAGE_KEY, PIN_LOCK_MODES, COLOR_SCHEME_STORAGE_KEY, COLOR_SCHEME_PRESET_TYPE, COLOR_SCHEME_DEFAULTS, WEB_SEARCH_DEFAULTS,
     HANDS_FREE_PAUSE_MIN_SEC, HANDS_FREE_PAUSE_MAX_SEC, HANDS_FREE_PAUSE_DEFAULT_SEC, HANDS_FREE_DEFAULT_RING_COLOR, HANDS_FREE_BUTTON_OPTIONS,
+    MIC_SENSITIVITY_MIN, MIC_SENSITIVITY_MAX, MIC_SENSITIVITY_DEFAULT,
     PERSONA_MODES, TTS_SPEECH_MODES, LORE_DEFAULTS, LORE_KV_PREFIX, CHAT_MEMORY_LIMITS, HISTORY_COLOR_PRESETS,
     ALL_THINKING_LEVELS, CUSTOM_API_PROVIDERS, CUSTOM_API_PROVIDER_META, PROVIDER_URL_PRESETS, FALLBACK_GEMINI_MODELS, AI_HISTORY_ACCESS_OPTIONS, AI_PERSONA_ACCESS_OPTIONS,
     TTS_MODELS, TTS_PROFILES, ELEVEN_BYOK_MODEL_ID, TTS_SAMPLING_DEFAULTS, DSP_PRESETS, DSP_EQ_BANDS,
@@ -9111,7 +9170,7 @@
     normalizePinMode, getPinDigitLength, normalizePinHash, hashPinCode, sha256BytesHex, isPinLockActive, syncPinLockCacheFlag,
     clampColorSchemeAxis, clampColorSchemeRimWidth, normalizeColorScheme, buildColorSchemeCssVars, applyColorScheme,
     normalizeColorSchemePreset, normalizeColorSchemePresets, buildColorSchemePresetExportPayload, parseColorSchemePresetFile,
-    clampHandsFreePauseSec, normalizeHandsFreeButton, normalizeHandsFreeSecondaryButton, getHandsFreeButtonLabel,
+    clampHandsFreePauseSec, clampMicSensitivity, getMicSensitivityLabel, normalizeHandsFreeButton, normalizeHandsFreeSecondaryButton, getHandsFreeButtonLabel,
     generatePersonaId, normalizePersonaMode, normalizeTtsSpeechMode, getActiveSpeechMode, clampLoreTokenBudget, clampLoreStickyTurns,
     normalizeUserProfile, getEffectiveUserProfile, normalizeAlternateGreetings, normalizeCardMeta, getPersonaLoreKey,
     normalizeEndpointUrl, detectProviderFromUrl, normalizeCustomApiProvider, detectCustomApiProvider, getProviderDisplayLabel, normalizeLockReasoning, normalizeSelfHostUrl, normalizePortableModelSlug, extractPortableModelFamily, resolvePortableModelId, normalizeCustomProviderEntry, normalizeCustomProviderEntries, normalizeGlobalSelfHost, normalizeCustomStt, normalizeWebSearchUrl, normalizeWebSearch, resolveWebSearchBackend, getGlobalLlmEndpoints, getAvailableLlmEndpoints, resolveLlmEndpointByKey, getActiveSessionLlmEndpoint, findGlobalKeyForProvider, getVoiceEndpointConfig, getSttEndpointConfig, getPersonaLockedModelId, getPersonaEndpointConfig, normalizeHexColor, normalizePersonaVisual, normalizePersona, isPersonaDraftDirty,
