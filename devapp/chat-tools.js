@@ -344,7 +344,7 @@
           voice_preset: { type: 'string', description: 'Preset name or "current".' },
           persona: { type: 'string', description: 'Target persona\'s linked voice.' },
           section: { type: 'string', enum: ['base', 'sampling', 'tagging', 'preamp'] },
-          patch_json: { type: 'string', description: 'JSON keys — base: new_name, tts_id, voice, voice_id, speed (0.70-1.60), pitch (0.75-1.25); sampling: temperature, top_p, top_k, seed (int|null); tagging: dynamic_tts_enabled, auto_tagging, tagging_instructions, voice_direction, tts_system_prompt; preamp: studio_preamp_enabled, studio_preamp_preset (studio|asmr|room|comms), dsp_weight/dsp_presence/dsp_space (0-100), dsp_comms; create: name, copy_from, activate.' }
+          patch_json: { type: 'string', description: 'JSON keys — base: new_name, tts_id, voice, voice_id, speed (0.70-1.60), pitch (0.75-1.25); sampling: temperature, top_p, top_k, seed (int|null); tagging: dynamic_tts_enabled, auto_tagging, tagging_instructions, voice_direction, tts_system_prompt; preamp: studio_preamp_enabled, studio_preamp_preset (studio|asmr|room|comms), dsp_weight/dsp_presence/dsp_space/dsp_deess/dsp_breath (0-100), dsp_comms; create: name, copy_from, activate.' }
         },
         required: ['action']
       }
@@ -1550,6 +1550,8 @@
         weight: norm.dspWeight,
         presence: norm.dspPresence,
         space: norm.dspSpace,
+        deess: norm.dspDeEss,
+        breath: norm.dspBreath,
         comms: Boolean(norm.dspComms)
       },
       available_tts_models: (TTS_MODELS || []).map((m) => ({ id: m.id, name: m.name }))
@@ -1600,6 +1602,8 @@
         dsp_weight: norm.dspWeight,
         dsp_presence: norm.dspPresence,
         dsp_space: norm.dspSpace,
+        dsp_deess: norm.dspDeEss,
+        dsp_breath: norm.dspBreath,
         dsp_comms: Boolean(norm.dspComms)
       });
     }
@@ -2897,6 +2901,8 @@
           working.dspWeight = foundPre.weight;
           working.dspPresence = foundPre.presence;
           working.dspSpace = foundPre.space;
+          working.dspDeEss = foundPre.deEss;
+          working.dspBreath = foundPre.breath;
           working.dspComms = Boolean(foundPre.comms);
           working.dspPreset = foundPre.id;
         }
@@ -3211,6 +3217,8 @@
           working.dspWeight = foundPre.weight;
           working.dspPresence = foundPre.presence;
           working.dspSpace = foundPre.space;
+          working.dspDeEss = foundPre.deEss;
+          working.dspBreath = foundPre.breath;
           working.dspComms = Boolean(foundPre.comms);
           working.dspPreset = foundPre.id;
           changed.push(`studio_preamp_preset=${foundPre.id}`);
@@ -3233,13 +3241,31 @@
         dspSlidersTouched = true;
         changed.push(`dsp_space=${working.dspSpace}`);
       }
+      const rawDeEss = args.dsp_deess !== undefined ? args.dsp_deess : args.dsp_de_ess;
+      if (rawDeEss !== undefined && Number.isFinite(Number(rawDeEss))) {
+        working.dspDeEss = clampDspMacroPercent(rawDeEss, working.dspDeEss);
+        dspSlidersTouched = true;
+        changed.push(`dsp_deess=${working.dspDeEss}`);
+      }
+      if (args.dsp_breath !== undefined && Number.isFinite(Number(args.dsp_breath))) {
+        working.dspBreath = clampDspMacroPercent(args.dsp_breath, working.dspBreath);
+        dspSlidersTouched = true;
+        changed.push(`dsp_breath=${working.dspBreath}`);
+      }
       if (typeof args.dsp_comms === 'boolean') {
         working.dspComms = args.dsp_comms;
         dspSlidersTouched = true;
         changed.push(`dsp_comms=${working.dspComms ? 'on' : 'off'}`);
       }
       if (dspSlidersTouched) {
-        working.dspPreset = matchDspPresetId(working.dspWeight, working.dspPresence, working.dspSpace, working.dspComms);
+        working.dspPreset = matchDspPresetId(
+          working.dspWeight,
+          working.dspPresence,
+          working.dspSpace,
+          working.dspComms,
+          working.dspDeEss,
+          working.dspBreath
+        );
       }
 
       if (changed.length === 0) {

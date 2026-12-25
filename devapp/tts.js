@@ -1397,6 +1397,8 @@
     const weightPct = dspFilter ? clampDspMacroPercent(d.dspWeight, 56) : 0;
     const presencePct = dspFilter ? clampDspMacroPercent(d.dspPresence, 54) : 0;
     const spacePct = dspFilter ? clampDspMacroPercent(d.dspSpace, 0) : 0;
+    const deEssPct = dspFilter ? clampDspMacroPercent(d.dspDeEss, 36) : 0;
+    const breathPct = dspFilter ? clampDspMacroPercent(d.dspBreath, 44) : 0;
     const comms = dspFilter ? Boolean(d.dspComms) : false;
     const rawPitch = pitchOverride !== undefined ? pitchOverride : d.pitch;
     const safePitch = Math.round(Math.max(0.75, Math.min(1.25, Number(rawPitch) || 1.0)) * 100) / 100;
@@ -1405,13 +1407,170 @@
       weightPct,
       presencePct,
       spacePct,
+      deEssPct,
+      breathPct,
       comms,
       weight: weightPct / 100,
       presence: presencePct / 100,
       space: spacePct / 100,
+      deEss: deEssPct / 100,
+      breath: breathPct / 100,
       pitch: safePitch,
-      key: `dsp=${dspFilter ? 1 : 0}|w=${weightPct}|pr=${presencePct}|sp=${spacePct}|cm=${comms ? 1 : 0}|p=${safePitch.toFixed(2)}`
+      key: `dsp=${dspFilter ? 1 : 0}|w=${weightPct}|pr=${presencePct}|sp=${spacePct}|de=${deEssPct}|br=${breathPct}|cm=${comms ? 1 : 0}|p=${safePitch.toFixed(2)}`
     };
+  }
+
+  // Pre-compressor dynamic split-band De-Esser (ratio-triggered unity-peak BPF subtraction)
+  // + adaptive Breath Downward Expander (soft voiced-body detector) to tame sibilants & inhales before compression/room
+  function applyPreCompVoiceClean(monoSamples, sampleRate, safePitch, deEssAmt, breathAmt) {
+    if (!monoSamples || monoSamples.length < 64) return monoSamples;
+    const deOn = deEssAmt > 0.005;
+    const brOn = breathAmt > 0.005;
+    if (!deOn && !brOn) return monoSamples;
+
+    const n = monoSamples.length;
+    const fs = Math.max(8000, Number(sampleRate) || NATIVE_MP3_DECODE_RATE);
+    const pitch = Math.max(0.75, Math.min(1.25, Number(safePitch) || 1.0));
+
+    // Estimate active speech RMS (72nd percentile of 20 ms frames above -50 dBFS) for provider-independent thresholds
+    const hop = Math.max(128, Math.round(fs * 0.02));
+    const frameRms = [];
+    for (let i = 0; i < n; i += hop) {
+      const end = Math.min(n, i + hop);
+      let sumSq = 0;
+      for (let j = i; j < end; j++) {
+        const s = monoSamples[j];
+        sumSq += s * s;
+      }
+      const r = Math.sqrt(sumSq / (end - i));
+      if (r > 0.00316) frameRms.push(r);
+    }
+    if (frameRms.length === 0) return monoSamples;
+    frameRms.sort((a, b) => a - b);
+    const speechRms = frameRms[Math.min(frameRms.length - 1, Math.floor(frameRms.length * 0.72))];
+    if (!Number.isFinite(speechRms) || speechRms < 1e-4) return monoSamples;
+
+    const makeUnityPeakBpf = (fc, q) => {
+      const w0 = (2 * Math.PI * fc) / fs;
+      const c = Math.cos(w0);
+      const s = Math.sin(w0);
+      const alpha = s / (2 * q);
+      const a0 = 1 + alpha;
+      return {
+        b0: alpha / a0,
+        b2: -alpha / a0,
+        a1: (-2 * c) / a0,
+        a2: (1 - alpha) / a0
+      };
+    };
+
+    const nyqLim = fs * 0.42;
+    const sibF = makeUnityPeakBpf(Math.max(1800, Math.min(nyqLim, 6600 / pitch)), 1.05);
+    const bodyF = makeUnityPeakBpf(Math.max(90, Math.min(nyqLim * 0.5, 360 / pitch)), 1.10);
+    const airF = makeUnityPeakBpf(Math.max(1200, Math.min(nyqLim, 3600 / pitch)), 0.70);
+
+    const envCoeff = (tauSec) => {
+      const t = Math.max(0.0004, tauSec * pitch);
+      return 1 - Math.exp(-1 / (fs * t));
+    };
+
+    const sibAtt = envCoeff(0.0010);
+    const sibRel = envCoeff(0.026);
+    const bbAtt = envCoeff(0.0022);
+    const bbRel = envCoeff(0.030);
+    const deAtt = envCoeff(0.0012);
+    const deRel = envCoeff(0.032);
+
+    const bodyAtt = envCoeff(0.0040);
+    const bodyRel = envCoeff(0.045);
+    const airAtt = envCoeff(0.0060);
+    const airRel = envCoeff(0.040);
+    const brAttDown = envCoeff(0.032);
+    const brRelUp = envCoeff(0.0035);
+    const holdSamples = Math.max(1, Math.round(fs * 0.050 * pitch));
+
+    const ratioThresh = 0.30 - deEssAmt * 0.14;
+    const ratioDenom = Math.max(0.18, 0.62 - ratioThresh);
+    const sibFloor = speechRms * 0.05;
+    const sibLvlSpan = speechRms * 0.10 + 1e-6;
+    const maxDeAlpha = deOn ? Math.min(0.84, 0.14 + deEssAmt * 0.70) : 0;
+
+    const bodyThresh = speechRms * (0.14 + breathAmt * 0.10);
+    const lvlCeil = speechRms * 0.85;
+    const minBreathGain = Math.pow(10, -(breathAmt * 16.0) / 20);
+    const tiltFloor = 0.015 * speechRms + 1e-6;
+
+    let zS1 = 0, zS2 = 0;
+    let zB1 = 0, zB2 = 0;
+    let zA1 = 0, zA2 = 0;
+    let sibEnv = 0;
+    let bbEnv = 0;
+    let bodyEnv = 0;
+    let airEnv = 0;
+    let deAlpha = 0;
+    let brGain = 1.0;
+    let holdCnt = 0;
+
+    for (let i = 0; i < n; i++) {
+      let x = monoSamples[i];
+      const ax = Math.abs(x);
+      bbEnv += (ax > bbEnv ? bbAtt : bbRel) * (ax - bbEnv);
+
+      if (deOn) {
+        const sib = sibF.b0 * x + zS1;
+        zS1 = -sibF.a1 * sib + zS2;
+        zS2 = sibF.b2 * x - sibF.a2 * sib;
+        const asib = Math.abs(sib);
+        sibEnv += (asib > sibEnv ? sibAtt : sibRel) * (asib - sibEnv);
+        const ratio = sibEnv / (bbEnv + 1e-6);
+        let targetAlpha = 0;
+        if (sibEnv > sibFloor && ratio > ratioThresh) {
+          const over = Math.min(1.0, (ratio - ratioThresh) / ratioDenom);
+          const lvlW = Math.min(1.0, (sibEnv - sibFloor) / sibLvlSpan);
+          targetAlpha = Math.min(maxDeAlpha, over * lvlW * maxDeAlpha * 1.15);
+        }
+        deAlpha += (targetAlpha > deAlpha ? deAtt : deRel) * (targetAlpha - deAlpha);
+        x -= deAlpha * sib;
+      }
+
+      if (brOn) {
+        const body = bodyF.b0 * x + zB1;
+        zB1 = -bodyF.a1 * body + zB2;
+        zB2 = bodyF.b2 * x - bodyF.a2 * body;
+        const ab = Math.abs(body);
+        bodyEnv += (ab > bodyEnv ? bodyAtt : bodyRel) * (ab - bodyEnv);
+
+        const air = airF.b0 * x + zA1;
+        zA1 = -airF.a1 * air + zA2;
+        zA2 = airF.b2 * x - airF.a2 * air;
+        const aa = Math.abs(air);
+        airEnv += (aa > airEnv ? airAtt : airRel) * (aa - airEnv);
+
+        let targetGain = 1.0;
+        if (bodyEnv >= bodyThresh || bbEnv >= lvlCeil) {
+          holdCnt = holdSamples;
+        } else if (holdCnt > 0) {
+          holdCnt -= 1;
+        } else {
+          const bodyFrac = bodyEnv / (bodyThresh + 1e-6);
+          const tilt = airEnv / (bodyEnv + tiltFloor);
+          const conf = Math.min(1.0, Math.max(0.0, (1.0 - bodyFrac) * Math.min(1.0, 0.40 + 0.60 * tilt)));
+          targetGain = 1.0 - conf * (1.0 - minBreathGain);
+        }
+
+        brGain += (targetGain < brGain ? brAttDown : brRelUp) * (targetGain - brGain);
+        if (brGain < 0.99) {
+          const hfTrim = (1.0 - brGain) * 0.34;
+          x = (x - hfTrim * air) * brGain;
+        } else {
+          x *= brGain;
+        }
+      }
+
+      monoSamples[i] = x;
+    }
+
+    return monoSamples;
   }
 
   // Warm soft-clip transfer curve for Lo-Fi / Comms (subtle radio/helmet saturation without harsh digital clipping)
@@ -1780,6 +1939,8 @@
     const weightAmt = dspOn ? Math.max(0, Math.min(1, Number(dspOpts.weight) || 0)) : 0;
     const presenceAmt = dspOn ? Math.max(0, Math.min(1, Number(dspOpts.presence) || 0)) : 0;
     const spaceAmt = dspOn ? Math.max(0, Math.min(1, Number(dspOpts.space) || 0)) : 0;
+    const deEssAmt = dspOn ? Math.max(0, Math.min(1, Number(dspOpts.deEss) || 0)) : 0;
+    const breathAmt = dspOn ? Math.max(0, Math.min(1, Number(dspOpts.breath) || 0)) : 0;
     const commsOn = Boolean(dspOn && dspOpts.comms);
     const needsPitch = Math.abs(safePitch - 1.0) >= 0.001;
     const needsGraph = dspOn || needsPitch;
@@ -1864,14 +2025,45 @@
       try {
         const ctx = new OAC(outChannelCount, totalFrames, renderRate);
         const src = ctx.createBufferSource();
+        const needsPreClean = Boolean(dspOn && (deEssAmt > 0.005 || breathAmt > 0.005));
         if (directPcm) {
           const srcChCount = directPcm.channels.length;
           const srcFrames = directPcm.channels[0].length;
           const srcRate = Math.max(8000, directPcm.sampleRate || renderRate);
-          const srcBuf = ctx.createBuffer(srcChCount, srcFrames, srcRate);
-          for (let c = 0; c < srcChCount; c++) {
-            srcBuf.getChannelData(c).set(directPcm.channels[c]);
+          if (needsPreClean) {
+            const monoIn = new Float32Array(srcFrames);
+            if (srcChCount >= 2) {
+              const c0 = directPcm.channels[0];
+              const c1 = directPcm.channels[1];
+              for (let i = 0; i < srcFrames; i++) monoIn[i] = (c0[i] + c1[i]) * 0.5;
+            } else {
+              monoIn.set(directPcm.channels[0]);
+            }
+            applyPreCompVoiceClean(monoIn, srcRate, safePitch, deEssAmt, breathAmt);
+            const srcBuf = ctx.createBuffer(1, srcFrames, srcRate);
+            srcBuf.getChannelData(0).set(monoIn);
+            src.buffer = srcBuf;
+          } else {
+            const srcBuf = ctx.createBuffer(srcChCount, srcFrames, srcRate);
+            for (let c = 0; c < srcChCount; c++) {
+              srcBuf.getChannelData(c).set(directPcm.channels[c]);
+            }
+            src.buffer = srcBuf;
           }
+        } else if (needsPreClean) {
+          const srcFrames = decoded.length;
+          const srcRate = Math.max(8000, decoded.sampleRate || renderRate);
+          const monoIn = new Float32Array(srcFrames);
+          if (decoded.numberOfChannels >= 2) {
+            const c0 = decoded.getChannelData(0);
+            const c1 = decoded.getChannelData(1);
+            for (let i = 0; i < srcFrames; i++) monoIn[i] = (c0[i] + c1[i]) * 0.5;
+          } else {
+            monoIn.set(decoded.getChannelData(0));
+          }
+          applyPreCompVoiceClean(monoIn, srcRate, safePitch, deEssAmt, breathAmt);
+          const srcBuf = ctx.createBuffer(1, srcFrames, srcRate);
+          srcBuf.getChannelData(0).set(monoIn);
           src.buffer = srcBuf;
         } else {
           src.buffer = decoded;
@@ -1930,24 +2122,24 @@
               deEss.type = 'peaking';
               deEss.frequency.value = 6800;
               deEss.Q.value = 2.2;
-              deEss.gain.value = -presenceAmt * 1.8;
+              deEss.gain.value = deEssAmt > 0.005 ? (-presenceAmt * 0.8) : (-presenceAmt * 1.8);
               head.connect(deEss);
               head = deEss;
 
               const sandTrim = ctx.createBiquadFilter();
               sandTrim.type = 'highshelf';
               sandTrim.frequency.value = 10500;
-              sandTrim.gain.value = -presenceAmt * 4.5;
+              sandTrim.gain.value = -presenceAmt * 4.2;
               head.connect(sandTrim);
               head = sandTrim;
             }
 
             const comp = ctx.createDynamicsCompressor();
             comp.threshold.value = -10 - presenceAmt * 14;
-            comp.knee.value = 16 - presenceAmt * 8;
+            comp.knee.value = Math.min(24, (16 - presenceAmt * 8) + breathAmt * 6);
             comp.ratio.value = 1.4 + presenceAmt * 2.8;
             comp.attack.value = 0.014 - presenceAmt * 0.008;
-            comp.release.value = 0.16 - presenceAmt * 0.05;
+            comp.release.value = Math.min(0.45, (0.16 - presenceAmt * 0.05) + breathAmt * 0.28);
             head.connect(comp);
             head = comp;
           }

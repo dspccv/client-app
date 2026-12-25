@@ -3012,10 +3012,10 @@
   }
 
   const DSP_PRESETS = [
-    { id: 'studio', label: 'Studio Broadcast', weight: 56, presence: 54, space: 0, comms: false },
-    { id: 'asmr', label: 'Close Mic / ASMR', weight: 34, presence: 88, space: 18, comms: false },
-    { id: 'room', label: 'Live Room', weight: 46, presence: 38, space: 64, comms: false },
-    { id: 'comms', label: 'Lo-Fi / Comms', weight: 0, presence: 72, space: 12, comms: true }
+    { id: 'studio', label: 'Studio Broadcast', weight: 56, presence: 54, space: 0, deEss: 36, breath: 44, comms: false },
+    { id: 'asmr', label: 'Close Mic / ASMR', weight: 34, presence: 88, space: 18, deEss: 48, breath: 16, comms: false },
+    { id: 'room', label: 'Live Room', weight: 46, presence: 38, space: 64, deEss: 30, breath: 36, comms: false },
+    { id: 'comms', label: 'Lo-Fi / Comms', weight: 0, presence: 72, space: 12, deEss: 20, breath: 50, comms: true }
   ];
 
   function clampDspMacroPercent(v, fallback = 0) {
@@ -3031,14 +3031,25 @@
     return DSP_PRESETS.some((p) => p.id === s) ? s : '';
   }
 
-  function matchDspPresetId(weight, presence, space, comms) {
+  function matchDspPresetId(weight, presence, space, comms, deEss, breath) {
     if (comms) return 'comms';
     const w = clampDspMacroPercent(weight, 0);
     const pr = clampDspMacroPercent(presence, 0);
     const sp = clampDspMacroPercent(space, 0);
+    const hasDe = deEss !== undefined;
+    const hasBr = breath !== undefined;
+    const de = hasDe ? clampDspMacroPercent(deEss, 36) : null;
+    const br = hasBr ? clampDspMacroPercent(breath, 44) : null;
     for (let i = 0; i < DSP_PRESETS.length; i++) {
       const p = DSP_PRESETS[i];
-      if (!p.comms && p.weight === w && p.presence === pr && p.space === sp) {
+      if (
+        !p.comms &&
+        p.weight === w &&
+        p.presence === pr &&
+        p.space === sp &&
+        (!hasDe || p.deEss === de) &&
+        (!hasBr || p.breath === br)
+      ) {
         return p.id;
       }
     }
@@ -3132,16 +3143,26 @@
       seed: normalizeTtsSeed(src.seed),
       morphId: (src.morphId === 'wraith' || src.morphId === 'wraith_heavy') ? src.morphId : 'off',
       dspFilter: Boolean(src.dspFilter !== undefined ? src.dspFilter : (fb && fb.dspFilter)),
-      dspWeight: clampDspMacroPercent(src.dspWeight !== undefined ? src.dspWeight : (fb && fb.dspWeight !== undefined ? fb.dspWeight : 56), 56),
-      dspPresence: clampDspMacroPercent(src.dspPresence !== undefined ? src.dspPresence : (fb && fb.dspPresence !== undefined ? fb.dspPresence : 54), 54),
-      dspSpace: clampDspMacroPercent(src.dspSpace !== undefined ? src.dspSpace : (fb && fb.dspSpace !== undefined ? fb.dspSpace : 0), 0),
-      dspComms: Boolean(src.dspComms !== undefined ? src.dspComms : (fb && fb.dspComms)),
-      dspPreset: (() => {
+      ...(() => {
         const w = clampDspMacroPercent(src.dspWeight !== undefined ? src.dspWeight : (fb && fb.dspWeight !== undefined ? fb.dspWeight : 56), 56);
         const pr = clampDspMacroPercent(src.dspPresence !== undefined ? src.dspPresence : (fb && fb.dspPresence !== undefined ? fb.dspPresence : 54), 54);
         const sp = clampDspMacroPercent(src.dspSpace !== undefined ? src.dspSpace : (fb && fb.dspSpace !== undefined ? fb.dspSpace : 0), 0);
         const cm = Boolean(src.dspComms !== undefined ? src.dspComms : (fb && fb.dspComms));
-        return matchDspPresetId(w, pr, sp, cm);
+        const inferredId = normalizeDspPreset(src.dspPreset) || matchDspPresetId(w, pr, sp, cm);
+        const inferredPre = inferredId ? DSP_PRESETS.find((p) => p.id === inferredId) : null;
+        const fbDe = (fb && fb.dspDeEss !== undefined) ? fb.dspDeEss : (inferredPre ? inferredPre.deEss : 36);
+        const fbBr = (fb && fb.dspBreath !== undefined) ? fb.dspBreath : (inferredPre ? inferredPre.breath : 44);
+        const de = clampDspMacroPercent(src.dspDeEss !== undefined ? src.dspDeEss : fbDe, 36);
+        const br = clampDspMacroPercent(src.dspBreath !== undefined ? src.dspBreath : fbBr, 44);
+        return {
+          dspWeight: w,
+          dspPresence: pr,
+          dspSpace: sp,
+          dspDeEss: de,
+          dspBreath: br,
+          dspComms: cm,
+          dspPreset: matchDspPresetId(w, pr, sp, cm, de, br)
+        };
       })(),
       tagPackEnabled,
       tagPack,
@@ -3294,6 +3315,8 @@
       dspWeight: norm.dspWeight,
       dspPresence: norm.dspPresence,
       dspSpace: norm.dspSpace,
+      dspDeEss: norm.dspDeEss,
+      dspBreath: norm.dspBreath,
       dspComms: norm.dspComms,
       tagPackEnabled: norm.tagPackEnabled,
       tagPackSig: getTagPackSignature(norm.tagPack),
@@ -3483,6 +3506,8 @@
     if (clampDspMacroPercent(draft.dspWeight, 56) !== clampDspMacroPercent(saved.dspWeight, 56)) return true;
     if (clampDspMacroPercent(draft.dspPresence, 54) !== clampDspMacroPercent(saved.dspPresence, 54)) return true;
     if (clampDspMacroPercent(draft.dspSpace, 0) !== clampDspMacroPercent(saved.dspSpace, 0)) return true;
+    if (clampDspMacroPercent(draft.dspDeEss, 36) !== clampDspMacroPercent(saved.dspDeEss, 36)) return true;
+    if (clampDspMacroPercent(draft.dspBreath, 44) !== clampDspMacroPercent(saved.dspBreath, 44)) return true;
     if (Boolean(draft.dspComms) !== Boolean(saved.dspComms)) return true;
 
     if (Boolean(draft.tagPackEnabled !== false) !== Boolean(saved.tagPackEnabled !== false)) return true;
@@ -3599,6 +3624,8 @@
       dspWeight: norm.dspWeight,
       dspPresence: norm.dspPresence,
       dspSpace: norm.dspSpace,
+      dspDeEss: norm.dspDeEss,
+      dspBreath: norm.dspBreath,
       dspComms: Boolean(norm.dspComms),
       dspPreset: norm.dspPreset,
       tagPackEnabled: norm.tagPackEnabled !== false,
@@ -4173,6 +4200,8 @@
       dspWeight: clampDspMacroPercent(state.voiceDraft && state.voiceDraft.dspWeight, 56),
       dspPresence: clampDspMacroPercent(state.voiceDraft && state.voiceDraft.dspPresence, 54),
       dspSpace: clampDspMacroPercent(state.voiceDraft && state.voiceDraft.dspSpace, 0),
+      dspDeEss: clampDspMacroPercent(state.voiceDraft && state.voiceDraft.dspDeEss, 36),
+      dspBreath: clampDspMacroPercent(state.voiceDraft && state.voiceDraft.dspBreath, 44),
       dspComms: Boolean(state.voiceDraft && state.voiceDraft.dspComms),
       dspPreset: normalizeDspPreset(state.voiceDraft && state.voiceDraft.dspPreset),
       autoTts: Boolean(state.autoTts),

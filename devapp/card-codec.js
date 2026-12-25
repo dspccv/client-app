@@ -601,6 +601,8 @@
     if (norm.dspWeight !== undefined && norm.dspWeight !== 56) settings.dspWeight = norm.dspWeight;
     if (norm.dspPresence !== undefined && norm.dspPresence !== 54) settings.dspPresence = norm.dspPresence;
     if (norm.dspSpace !== undefined && norm.dspSpace !== 0) settings.dspSpace = norm.dspSpace;
+    if (norm.dspDeEss !== undefined && norm.dspDeEss !== 36) settings.dspDeEss = norm.dspDeEss;
+    if (norm.dspBreath !== undefined && norm.dspBreath !== 44) settings.dspBreath = norm.dspBreath;
     if (norm.dspComms) settings.dspComms = true;
     if (norm.dspPreset && norm.dspPreset !== 'studio') settings.dspPreset = norm.dspPreset;
     if (norm.tagPackEnabled === false) settings.tagPackEnabled = false;

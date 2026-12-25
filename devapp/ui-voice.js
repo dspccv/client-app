@@ -156,7 +156,7 @@
       } else if (
         'ttsId' in parsed || 'voice' in parsed || 'voiceId' in parsed ||
         'speed' in parsed || 'pitch' in parsed || 'dspFilter' in parsed ||
-        'tagPack' in parsed || 'dspWeight' in parsed
+        'tagPack' in parsed || 'dspWeight' in parsed || 'dspDeEss' in parsed || 'dspBreath' in parsed
       ) {
         incoming = parsed;
       }
@@ -564,6 +564,12 @@
   let dspSpaceBlock = null;
   let dspSpaceSlider = null;
   let dspSpaceVal = null;
+  let dspDeEssBlock = null;
+  let dspDeEssSlider = null;
+  let dspDeEssVal = null;
+  let dspBreathBlock = null;
+  let dspBreathSlider = null;
+  let dspBreathVal = null;
 
   const MAX_VOICE_SAMPLES = 3;
   const MAX_VOICE_SAMPLE_BYTES = 6 * 1024 * 1024;
@@ -833,6 +839,8 @@
         dspWeight: clampDspMacroPercent(state.voiceDraft && state.voiceDraft.dspWeight, 56),
         dspPresence: clampDspMacroPercent(state.voiceDraft && state.voiceDraft.dspPresence, 54),
         dspSpace: clampDspMacroPercent(state.voiceDraft && state.voiceDraft.dspSpace, 0),
+        dspDeEss: clampDspMacroPercent(state.voiceDraft && state.voiceDraft.dspDeEss, 36),
+        dspBreath: clampDspMacroPercent(state.voiceDraft && state.voiceDraft.dspBreath, 44),
         dspComms: Boolean(state.voiceDraft && state.voiceDraft.dspComms),
         dspPreset: normalizeDspPreset(state.voiceDraft && state.voiceDraft.dspPreset),
         tagPackEnabled: state.voiceDraft.tagPackEnabled !== false,
@@ -2492,7 +2500,7 @@
       audioSlidersContainerEl.appendChild(ttsTopKBlock);
     }
 
-    // Studio Preamp sub-accordion (Enabled switch + 4 vibe presets + 3 macro sliders with 2% precision)
+    // Studio Preamp sub-accordion (Enabled switch + 4 vibe presets + 5 macro sliders with 2% precision)
     if (dspAccordionBtn && dspAccordionCollapse && dspAccordionBody) {
       dspAccordionBtn.addEventListener('click', () => {
         if (state.micState !== 'idle') return;
@@ -2532,7 +2540,9 @@
           state.voiceDraft.dspWeight,
           state.voiceDraft.dspPresence,
           state.voiceDraft.dspSpace,
-          Boolean(state.voiceDraft.dspComms)
+          Boolean(state.voiceDraft.dspComms),
+          state.voiceDraft.dspDeEss,
+          state.voiceDraft.dspBreath
         );
       };
 
@@ -2560,6 +2570,8 @@
           state.voiceDraft.dspWeight = preset.weight;
           state.voiceDraft.dspPresence = preset.presence;
           state.voiceDraft.dspSpace = preset.space;
+          state.voiceDraft.dspDeEss = preset.deEss;
+          state.voiceDraft.dspBreath = preset.breath;
           state.voiceDraft.dspComms = Boolean(preset.comms);
           state.voiceDraft.dspPreset = preset.id;
           syncAudioPanelUI();
@@ -2653,12 +2665,68 @@
       dspSpaceSlider = spaceCtrl.input;
       dspSpaceVal = spaceCtrl.strong;
 
+      const deEssCtrl = createAudioSliderBlock({
+        idPrefix: 'dspDeEss', labelText: 'De-Esser',
+        min: 0, max: 100, step: 2, valText: '36%', minLabel: '0%', maxLabel: '100%',
+        onInput: (val) => {
+          if (state.micState !== 'idle') return;
+          state.voiceDraft.dspDeEss = clampDspMacroPercent(val, 36);
+          syncDraftDspPresetMatch();
+          syncAudioPanelUI();
+          persistSettings();
+          scheduleLiveDspRepatch(false);
+        },
+        onChange: () => {
+          persistSettings();
+          scheduleLiveDspRepatch(true);
+        },
+        onReset: () => {
+          state.voiceDraft.dspDeEss = 0;
+          syncDraftDspPresetMatch();
+          syncAudioPanelUI();
+          persistSettings();
+          scheduleLiveDspRepatch(true);
+        }
+      });
+      dspDeEssBlock = deEssCtrl.block;
+      dspDeEssSlider = deEssCtrl.input;
+      dspDeEssVal = deEssCtrl.strong;
+
+      const breathCtrl = createAudioSliderBlock({
+        idPrefix: 'dspBreath', labelText: 'Breath Control',
+        min: 0, max: 100, step: 2, valText: '44%', minLabel: '0%', maxLabel: '100%',
+        onInput: (val) => {
+          if (state.micState !== 'idle') return;
+          state.voiceDraft.dspBreath = clampDspMacroPercent(val, 44);
+          syncDraftDspPresetMatch();
+          syncAudioPanelUI();
+          persistSettings();
+          scheduleLiveDspRepatch(false);
+        },
+        onChange: () => {
+          persistSettings();
+          scheduleLiveDspRepatch(true);
+        },
+        onReset: () => {
+          state.voiceDraft.dspBreath = 0;
+          syncDraftDspPresetMatch();
+          syncAudioPanelUI();
+          persistSettings();
+          scheduleLiveDspRepatch(true);
+        }
+      });
+      dspBreathBlock = breathCtrl.block;
+      dspBreathSlider = breathCtrl.input;
+      dspBreathVal = breathCtrl.strong;
+
       dspAccordionBody.innerHTML = '';
       dspAccordionBody.appendChild(dspEnabledRowEl);
       dspAccordionBody.appendChild(dspPresetsSectionEl);
       dspAccordionBody.appendChild(dspWeightBlock);
       dspAccordionBody.appendChild(dspPresenceBlock);
       dspAccordionBody.appendChild(dspSpaceBlock);
+      dspAccordionBody.appendChild(dspDeEssBlock);
+      dspAccordionBody.appendChild(dspBreathBlock);
     }
 
     // Per-Voice Model, API Key and Self-Host sub-accordion bindings
@@ -2962,10 +3030,10 @@
       if (weightDis) dspWeightSlider.setAttribute('aria-disabled', 'true');
       else dspWeightSlider.removeAttribute('aria-disabled');
     }
-    [dspPresenceBlock, dspSpaceBlock].forEach((b) => {
+    [dspPresenceBlock, dspSpaceBlock, dspDeEssBlock, dspBreathBlock].forEach((b) => {
       if (b) b.classList.toggle('is-disabled', dspDis);
     });
-    [dspPresenceSlider, dspSpaceSlider].forEach((s) => {
+    [dspPresenceSlider, dspSpaceSlider, dspDeEssSlider, dspBreathSlider].forEach((s) => {
       if (!s) return;
       s.disabled = dspDis;
       if (dspDis) s.setAttribute('aria-disabled', 'true');
@@ -3107,14 +3175,20 @@
     const dspWeightPct = clampDspMacroPercent(d.dspWeight, 56);
     const dspPresencePct = clampDspMacroPercent(d.dspPresence, 54);
     const dspSpacePct = clampDspMacroPercent(d.dspSpace, 0);
+    const dspDeEssPct = clampDspMacroPercent(d.dspDeEss, 36);
+    const dspBreathPct = clampDspMacroPercent(d.dspBreath, 44);
     const dspCommsOn = Boolean(d.dspComms);
-    const activeDspPresetId = matchDspPresetId(dspWeightPct, dspPresencePct, dspSpacePct, dspCommsOn);
+    const activeDspPresetId = matchDspPresetId(dspWeightPct, dspPresencePct, dspSpacePct, dspCommsOn, dspDeEssPct, dspBreathPct);
     if (dspWeightSlider) dspWeightSlider.value = String(dspWeightPct);
     if (dspWeightVal) dspWeightVal.textContent = dspCommsOn ? 'Comms' : `${dspWeightPct}%`;
     if (dspPresenceSlider) dspPresenceSlider.value = String(dspPresencePct);
     if (dspPresenceVal) dspPresenceVal.textContent = `${dspPresencePct}%`;
     if (dspSpaceSlider) dspSpaceSlider.value = String(dspSpacePct);
     if (dspSpaceVal) dspSpaceVal.textContent = `${dspSpacePct}%`;
+    if (dspDeEssSlider) dspDeEssSlider.value = String(dspDeEssPct);
+    if (dspDeEssVal) dspDeEssVal.textContent = `${dspDeEssPct}%`;
+    if (dspBreathSlider) dspBreathSlider.value = String(dspBreathPct);
+    if (dspBreathVal) dspBreathVal.textContent = `${dspBreathPct}%`;
     Object.keys(dspPresetBtns).forEach((pid) => {
       const btn = dspPresetBtns[pid];
       if (!btn) return;
