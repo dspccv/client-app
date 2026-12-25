@@ -873,7 +873,7 @@
     } else {
       state.ttsPitchRepatchTimer = setTimeout(() => {
         APP.tts.repatchPitch();
-      }, 140);
+      }, 360);
     }
   }
 
@@ -2593,7 +2593,6 @@
           syncDraftDspPresetMatch();
           syncAudioPanelUI();
           persistSettings();
-          scheduleLiveDspRepatch(false);
         },
         onChange: () => {
           persistSettings();
@@ -2620,7 +2619,6 @@
           syncDraftDspPresetMatch();
           syncAudioPanelUI();
           persistSettings();
-          scheduleLiveDspRepatch(false);
         },
         onChange: () => {
           persistSettings();
@@ -2647,7 +2645,6 @@
           syncDraftDspPresetMatch();
           syncAudioPanelUI();
           persistSettings();
-          scheduleLiveDspRepatch(false);
         },
         onChange: () => {
           persistSettings();
@@ -2674,7 +2671,6 @@
           syncDraftDspPresetMatch();
           syncAudioPanelUI();
           persistSettings();
-          scheduleLiveDspRepatch(false);
         },
         onChange: () => {
           persistSettings();
@@ -2701,7 +2697,6 @@
           syncDraftDspPresetMatch();
           syncAudioPanelUI();
           persistSettings();
-          scheduleLiveDspRepatch(false);
         },
         onChange: () => {
           persistSettings();
@@ -3245,7 +3240,6 @@
     state.voiceDraft.pitch = parseFloat(pitchSlider.value);
     syncAudioPanelUI();
     persistSettings();
-    scheduleLiveDspRepatch(false);
   });
 
   pitchSlider.addEventListener('change', () => {

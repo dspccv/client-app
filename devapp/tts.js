@@ -5175,6 +5175,8 @@
     if (p && typeof p.catch === 'function') p.catch(() => {});
   }
 
+  let activeRepatchSeq = 0;
+
   async function repatchPlayingChunkWithCurrentPitch(forcePlay = false) {
     if (!state.ttsPlayingMsgId || !state.ttsCurrentChunk) return;
     // Safety guard: never repatch with mismatched TTS model/voice signature
@@ -5188,15 +5190,23 @@
       return;
     }
 
+    const curDspKey = getCurrentTtsDspOptions().key;
+    if (!forcePlay && state.ttsAppliedDspKey === curDspKey && ttsAudio.src && !isSilentAudioSrc(ttsAudio.src)) {
+      return;
+    }
+
+    const myRepatchSeq = ++activeRepatchSeq;
     const sessionId = state.ttsSessionId;
     const targetChunk = state.ttsCurrentChunk;
-    const rawTime = Number.isFinite(ttsAudio.currentTime) && ttsAudio.currentTime > 0
-      ? ttsAudio.currentTime
-      : (state.ttsPausedTime || 0);
-    const rawDur = Number.isFinite(ttsAudio.duration) && ttsAudio.duration > 0
-      ? ttsAudio.duration
-      : (state.ttsPausedDuration || 0);
-    const progress = rawDur > 0 ? Math.max(0, Math.min(0.98, rawTime / rawDur)) : 0;
+    const getLiveProgress = () => {
+      const rawTime = Number.isFinite(ttsAudio.currentTime) && ttsAudio.currentTime > 0
+        ? ttsAudio.currentTime
+        : (state.ttsPausedTime || 0);
+      const rawDur = Number.isFinite(ttsAudio.duration) && ttsAudio.duration > 0
+        ? ttsAudio.duration
+        : (state.ttsPausedDuration || 0);
+      return rawDur > 0 ? Math.max(0, Math.min(0.98, rawTime / rawDur)) : 0;
+    };
 
     // Fast synchronous resume path from RAM DSP cache (zero await, stays inside iOS user gesture)
     const syncSource = tryBuildCachedPlaybackSourceSync(
@@ -5205,7 +5215,7 @@
       state.voiceDraft.pitch
     );
     if (syncSource) {
-      startPatchedBlobOnAudio(sessionId, syncSource, progress);
+      startPatchedBlobOnAudio(sessionId, syncSource, getLiveProgress());
       return;
     }
 
@@ -5214,8 +5224,15 @@
       state.voiceDraft.speed,
       state.voiceDraft.pitch
     );
-    if (state.ttsSessionId !== sessionId || state.ttsCurrentChunk !== targetChunk || state.ttsPaused) return;
-    startPatchedBlobOnAudio(sessionId, asyncSource, progress);
+    if (
+      myRepatchSeq !== activeRepatchSeq ||
+      state.ttsSessionId !== sessionId ||
+      state.ttsCurrentChunk !== targetChunk ||
+      state.ttsPaused
+    ) {
+      return;
+    }
+    startPatchedBlobOnAudio(sessionId, asyncSource, getLiveProgress());
   }
 
   function pauseActivePlayback() {
