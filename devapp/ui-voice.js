@@ -2897,10 +2897,28 @@
           scheduleLiveDspRepatch(true);
         });
 
-        if (typeof attachDoubleTapReset === 'function') {
-          attachDoubleTapReset(valEl, resetBand);
-          attachDoubleTapReset(metaEl, resetBand);
-        }
+        const bindEqDoubleTap = (el) => {
+          if (!el) return;
+          let elLastTapTs = 0;
+          el.addEventListener('pointerdown', (e) => {
+            if (state.micState !== 'idle' || !state.voiceDraft || !state.voiceDraft.dspFilter) return;
+            if (e.pointerType === 'mouse' && e.button !== 0) return;
+            const now = Date.now();
+            if (now - elLastTapTs < 320) {
+              elLastTapTs = 0;
+              e.preventDefault();
+              resetBand();
+            } else {
+              elLastTapTs = now;
+            }
+          });
+          el.addEventListener('dblclick', (e) => {
+            e.preventDefault();
+            resetBand();
+          });
+        };
+        bindEqDoubleTap(valEl);
+        bindEqDoubleTap(metaEl);
 
         col.appendChild(valEl);
         col.appendChild(hitEl);
