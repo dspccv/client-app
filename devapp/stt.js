@@ -31,6 +31,8 @@
   let micStartToken = 0;
   let sttAbortController = null;
   let sttRetryTimer = null;
+  let lastMicReleasedAt = 0;
+  const MIC_REOPEN_COOLDOWN_MS = 550;
 
   const COMPOSER_DRAFT_KEY = 'OpenRouterPWA_ComposerDraft_v1';
   const PENDING_STT_KV_KEY = 'pendingSttAudio';
@@ -451,12 +453,12 @@
     recCloseChimeFallbackTimer = setTimeout(() => {
       recCloseChimeFallbackTimer = null;
       flushPendingRecCloseChime(0);
-    }, 360);
+    }, 900);
   }
 
   bus.on('stt:audio_restored', () => {
     if (!recPendingCloseChime || state.handsFree) return;
-    flushPendingRecCloseChime(24);
+    flushPendingRecCloseChime(28);
   });
 
   bus.on('tts:playing', () => {
@@ -470,6 +472,7 @@
      HF-hiss voiceRatio gate + 75-380 Hz pitch harmonicity + SFM + impulse gate.
      ========================================================================= */
   const REC_WAVE_POLL_MS = 40;
+  const REC_WAVE_ZERO_REBUILD_TICKS = 45; // ~1.8 s grace window for BT HFP eSCO ramp-in
   const REC_WAVE_BAR_COUNT = 44;
   const REC_CHIME_GUARD_MS = 210;
   const REC_CAL_NORMAL_MS = 140;
@@ -1056,7 +1059,7 @@
         if (typeof waveCtx.resume === 'function') waveCtx.resume().catch(() => {});
         pushRecWaveSample(-80, false);
         waveZeroTicks += 1;
-        if (waveZeroTicks >= 15 && !waveRebuiltOnce) {
+        if (waveZeroTicks >= REC_WAVE_ZERO_REBUILD_TICKS && !waveRebuiltOnce) {
           waveRebuiltOnce = true;
           waveZeroTicks = 0;
           const next = wirePassiveRecWaveGraph(stream, waveCtx.state === 'closed');
@@ -1085,7 +1088,7 @@
         waveVisDb = waveVisDb * 0.72 + (-78) * 0.28;
         pushRecWaveSample(waveVisDb, false);
         waveZeroTicks += 1;
-        if (waveZeroTicks >= 15 && !waveRebuiltOnce) {
+        if (waveZeroTicks >= REC_WAVE_ZERO_REBUILD_TICKS && !waveRebuiltOnce) {
           waveRebuiltOnce = true;
           waveZeroTicks = 0;
           const next = wirePassiveRecWaveGraph(stream, false);
@@ -1643,6 +1646,9 @@
     activeMicStreams.forEach((s) => hardStopSingleStream(s));
     activeMicStreams.clear();
     state.micSessionDirty = false;
+    if (hadStreams || hadRecorder) {
+      lastMicReleasedAt = Date.now();
+    }
 
     // Close WebAudio decode context so CoreAudio never keeps PlayAndRecord alive
     if (hadAny) {
@@ -1688,7 +1694,7 @@
           }
           bus.emit('stt:audio_restored', { sessionType: targetSession });
         }
-      }, 200);
+      }, 450);
     }
   }
 
@@ -2660,6 +2666,27 @@
     if (!state.handsFree) {
       primeRecWaveCtxSync();
       primeRecChimeSync();
+    }
+
+    // Cooldown on rapid stop->start (<550ms) so BT HFP eSCO finishes teardown cleanly
+    const sinceRelease = lastMicReleasedAt > 0 ? (Date.now() - lastMicReleasedAt) : MIC_REOPEN_COOLDOWN_MS;
+    if (sinceRelease < MIC_REOPEN_COOLDOWN_MS) {
+      await new Promise((r) => setTimeout(r, MIC_REOPEN_COOLDOWN_MS - sinceRelease));
+      if (
+        myStartToken !== micStartToken ||
+        state.micCancelPending ||
+        document.visibilityState === 'hidden' ||
+        Boolean(state.handsFree) !== startedInHandsFree
+      ) {
+        if (myStartToken === micStartToken) {
+          state.micStarting = false;
+          state.micCancelPending = false;
+          document.body.classList.remove('mic-starting');
+          micBtn.disabled = Boolean(state.handsFree);
+          releaseMicStreamAndRestoreAudio(true);
+        }
+        return false;
+      }
     }
 
     let stream = null;

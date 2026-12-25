@@ -118,6 +118,7 @@
   let realAudioHasStartedPlaying = false;
   let activePlaybackEnvelope = null;
   let ttsAudioUnlockedByGesture = false;
+  let bgKeepaliveUnlockedByGesture = false;
   let bgKeepaliveActive = false;
   let bgAutoPrimeActive = false;
   let holdBeforePlay = false;
@@ -382,7 +383,43 @@
       bgKeepaliveAudio.muted = false;
       if (bgKeepaliveAudio.paused) {
         const p = bgKeepaliveAudio.play();
-        if (p && typeof p.catch === 'function') p.catch(() => {});
+        if (p && typeof p.then === 'function') {
+          p.then(() => { bgKeepaliveUnlockedByGesture = true; }).catch(() => {});
+        } else {
+          bgKeepaliveUnlockedByGesture = true;
+        }
+      } else {
+        bgKeepaliveUnlockedByGesture = true;
+      }
+    } catch (_) {}
+  }
+
+  function primeBgKeepaliveSyncForMic() {
+    if (bgKeepaliveUnlockedByGesture || bgKeepaliveActive) return;
+    try {
+      if (bgKeepaliveAudio.src !== SILENT_BRIDGE_WAV_URL) {
+        bgKeepaliveAudio.src = SILENT_BRIDGE_WAV_URL;
+      }
+      bgKeepaliveAudio.loop = false;
+      bgKeepaliveAudio.muted = false;
+      if (!bgKeepaliveAudio.paused) {
+        bgKeepaliveUnlockedByGesture = true;
+        return;
+      }
+      const p = bgKeepaliveAudio.play();
+      const pauseAfterPrime = () => {
+        bgKeepaliveUnlockedByGesture = true;
+        if (!bgKeepaliveActive) {
+          markBgInternalPause(420);
+          try {
+            if (!bgKeepaliveAudio.paused) bgKeepaliveAudio.pause();
+          } catch (_) {}
+        }
+      };
+      if (p && typeof p.then === 'function') {
+        p.then(pauseAfterPrime).catch(() => {});
+      } else {
+        pauseAfterPrime();
       }
     } catch (_) {}
   }
@@ -485,6 +522,7 @@
   }
 
   function ensureKeepaliveRunning() {
+    if (state.micState === 'recording' || state.micStarting || state.audioSessionRestoreTimer) return;
     if (state.ttsPaused && !state.handsFree) return;
     const shouldRun = Boolean(
       (state.ttsPlayingMsgId && (!state.ttsPaused || state.handsFree)) ||
@@ -647,6 +685,10 @@
       if (state.ttsPlayingMsgId || activeStreamSession) {
         return;
       }
+      if (state.micState === 'recording' || state.micStarting) {
+        scheduleSilentPrimeSafetyCheck(4000);
+        return;
+      }
       const awaitingSttAutoSend = Boolean(
         state.micState === 'transcribing' &&
         state.autoSendAfterTranscribe &&
@@ -688,14 +730,17 @@
         bgAutoPrimeActive = true;
       }
 
-      // Bless & start dedicated background keepalive audio synchronously inside user gesture
-      // (skip switching audioSession to 'playback' while hardware mic tracks are still tearing down)
-      startBgKeepalive(micStillLive);
+      // Bless dedicated keepalive once inside user gesture without looping A2DP audio over a live/opening mic
+      if (micStillLive) {
+        primeBgKeepaliveSyncForMic();
+      } else {
+        startBgKeepalive(false);
+      }
 
-      // Also bless primary ttsAudio once inside user gesture without disrupting active real speech
+      // Also bless primary ttsAudio once inside user gesture without disrupting active real speech or an opening mic
       const isHidden = typeof document !== 'undefined' && document.visibilityState === 'hidden';
       const ttsIsIdle = !state.ttsPlayingMsgId || state.ttsPaused || !ttsAudio.src || isSilentAudioSrc(ttsAudio.src);
-      if (ttsIsIdle && (!ttsAudioUnlockedByGesture || !isHidden)) {
+      if (ttsIsIdle && (!ttsAudioUnlockedByGesture || (!isHidden && !micStillLive))) {
         try {
           ttsAudio.onended = null;
           ttsAudio.onerror = null;
