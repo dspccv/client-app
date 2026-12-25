@@ -60,6 +60,39 @@
   const historySortAzBtn = document.getElementById('historySortAzBtn');
   const historySortDateBtn = document.getElementById('historySortDateBtn');
 
+  const chatPropsBackdrop = document.getElementById('chatPropsBackdrop');
+  const chatPropsPanel = document.getElementById('chatPropsPanel');
+  const chatPropsChatName = document.getElementById('chatPropsChatName');
+  const chatPropsCloseBtn = document.getElementById('chatPropsCloseBtn');
+  const chatPropsAnchorWrap = document.getElementById('chatPropsAnchorWrap');
+  const chatPropsAnchorPreview = document.getElementById('chatPropsAnchorPreview');
+  const chatPropsAnchorCount = document.getElementById('chatPropsAnchorCount');
+  const chatPropsForkBtn = document.getElementById('chatPropsForkBtn');
+  const chatPropsWdWrap = document.getElementById('chatPropsWdWrap');
+  const chatPropsWdPreview = document.getElementById('chatPropsWdPreview');
+  const chatPropsWdCount = document.getElementById('chatPropsWdCount');
+  const chatPropsWdUndoBtn = document.getElementById('chatPropsWdUndoBtn');
+  const chatPropsWdUndoLabel = document.getElementById('chatPropsWdUndoLabel');
+  const chatPropsWdFreezeBtn = document.getElementById('chatPropsWdFreezeBtn');
+  const chatPropsDirCount = document.getElementById('chatPropsDirCount');
+  const chatPropsDirectivesList = document.getElementById('chatPropsDirectivesList');
+  const chatPropsAddRuleBtn = document.getElementById('chatPropsAddRuleBtn');
+  const chatPropsPinTurnBtn = document.getElementById('chatPropsPinTurnBtn');
+  const chatPropsRefWrap = document.getElementById('chatPropsRefWrap');
+  const chatPropsRefPreview = document.getElementById('chatPropsRefPreview');
+  const chatPropsRefCount = document.getElementById('chatPropsRefCount');
+  const chatPropsRefImagesGrid = document.getElementById('chatPropsRefImagesGrid');
+  const chatPropsAddRefImgBtn = document.getElementById('chatPropsAddRefImgBtn');
+  const chatPropsAddRefImgLabel = document.getElementById('chatPropsAddRefImgLabel');
+  const chatPropsRefImgInput = document.getElementById('chatPropsRefImgInput');
+  const chatPropsSummaryAccordionBtn = document.getElementById('chatPropsSummaryAccordionBtn');
+  const chatPropsSummaryCollapse = document.getElementById('chatPropsSummaryCollapse');
+  const chatPropsSummaryCount = document.getElementById('chatPropsSummaryCount');
+  const chatPropsSummaryList = document.getElementById('chatPropsSummaryList');
+  const chatPropsSummaryResetBtn = document.getElementById('chatPropsSummaryResetBtn');
+
+  let chatPropsChatId = null;
+
   const DEFAULT_FOLDER_COLOR = String((APP.modal && APP.modal.DEFAULT_FOLDER_COLOR) || '#ebcb6b').toLowerCase();
   const DEFAULT_CHAT_COLOR = String((APP.modal && APP.modal.DEFAULT_CHAT_COLOR) || '#000000').toLowerCase();
   const newChatBtn = document.getElementById('btn-new-chat');
@@ -2661,7 +2694,6 @@
   }
 
   syncHistoryShareBtn();
-  syncHistoryPropsBtn();
 
 
   /* =========================================================================
@@ -6074,39 +6106,6 @@
   /* =========================================================================
      CHAT PROPERTIES OVERLAY (3.5-BLOCK MEMORY MANAGER UI)
      ========================================================================= */
-  const chatPropsBackdrop = document.getElementById('chatPropsBackdrop');
-  const chatPropsPanel = document.getElementById('chatPropsPanel');
-  const chatPropsChatName = document.getElementById('chatPropsChatName');
-  const chatPropsCloseBtn = document.getElementById('chatPropsCloseBtn');
-  const chatPropsAnchorWrap = document.getElementById('chatPropsAnchorWrap');
-  const chatPropsAnchorPreview = document.getElementById('chatPropsAnchorPreview');
-  const chatPropsAnchorCount = document.getElementById('chatPropsAnchorCount');
-  const chatPropsForkBtn = document.getElementById('chatPropsForkBtn');
-  const chatPropsWdWrap = document.getElementById('chatPropsWdWrap');
-  const chatPropsWdPreview = document.getElementById('chatPropsWdPreview');
-  const chatPropsWdCount = document.getElementById('chatPropsWdCount');
-  const chatPropsWdUndoBtn = document.getElementById('chatPropsWdUndoBtn');
-  const chatPropsWdUndoLabel = document.getElementById('chatPropsWdUndoLabel');
-  const chatPropsWdFreezeBtn = document.getElementById('chatPropsWdFreezeBtn');
-  const chatPropsDirCount = document.getElementById('chatPropsDirCount');
-  const chatPropsDirectivesList = document.getElementById('chatPropsDirectivesList');
-  const chatPropsAddRuleBtn = document.getElementById('chatPropsAddRuleBtn');
-  const chatPropsPinTurnBtn = document.getElementById('chatPropsPinTurnBtn');
-  const chatPropsRefWrap = document.getElementById('chatPropsRefWrap');
-  const chatPropsRefPreview = document.getElementById('chatPropsRefPreview');
-  const chatPropsRefCount = document.getElementById('chatPropsRefCount');
-  const chatPropsRefImagesGrid = document.getElementById('chatPropsRefImagesGrid');
-  const chatPropsAddRefImgBtn = document.getElementById('chatPropsAddRefImgBtn');
-  const chatPropsAddRefImgLabel = document.getElementById('chatPropsAddRefImgLabel');
-  const chatPropsRefImgInput = document.getElementById('chatPropsRefImgInput');
-  const chatPropsSummaryAccordionBtn = document.getElementById('chatPropsSummaryAccordionBtn');
-  const chatPropsSummaryCollapse = document.getElementById('chatPropsSummaryCollapse');
-  const chatPropsSummaryCount = document.getElementById('chatPropsSummaryCount');
-  const chatPropsSummaryList = document.getElementById('chatPropsSummaryList');
-  const chatPropsSummaryResetBtn = document.getElementById('chatPropsSummaryResetBtn');
-
-  let chatPropsChatId = null;
-
   function getChatForProps() {
     const id = chatPropsChatId || state.activeChatId;
     if (!id) return null;
@@ -6665,6 +6664,8 @@
     }
     renderChatList();
   });
+
+  syncHistoryPropsBtn();
 
   APP.history = {
     open: openHistory,
