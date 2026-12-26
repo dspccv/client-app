@@ -1760,7 +1760,18 @@
   /* =========================================================================
      PASSIVE ADAPTIVE VAD & AUTO-SEND COUNTDOWN
      ========================================================================= */
+  function pauseVadPolling() {
+    vadRunning = false;
+    if (vadIntervalId) {
+      clearInterval(vadIntervalId);
+      vadIntervalId = null;
+    }
+  }
+
   function disconnectVadNodes() {
+    if (APP.stt && typeof APP.stt.detachPcmTap === 'function') {
+      APP.stt.detachPcmTap();
+    }
     if (vadSource) {
       try { vadSource.disconnect(); } catch (_) {}
       vadSource = null;
@@ -1848,7 +1859,7 @@
     if (!state.handsFree || state.micState !== 'recording') return;
     ringAnim.whiteSpan = 0;
     ringAnim.whiteAlpha = 0;
-    stopVad(true);
+    pauseVadPolling();
     stopCountdownVisuals();
     clearIdleTimer();
     setPhase('transcribing');
@@ -1974,8 +1985,8 @@
     if (binCount < 16) return { sfm: 0.35, midFlux: 0, shapeFlux: 0, bandContrastDb: 0, lowRumbleDominant: false };
     const sr = Math.max(8000, Number(sampleRate) || 48000);
     const df = sr / Math.max(256, Number(fftSize) || 1024);
-    const bLow0 = Math.max(1, Math.floor(80 / df));
-    const bLow1 = Math.min(binCount - 1, Math.ceil(300 / df));
+    const bLow0 = Math.max(1, Math.floor(25 / df));
+    const bLow1 = Math.min(binCount - 1, Math.max(bLow0, Math.ceil(95 / df)));
     const b0 = Math.max(1, Math.floor(320 / df));
     const b1 = Math.min(binCount - 1, Math.ceil(3400 / df));
     if (b1 <= b0) return { sfm: 0.35, midFlux: 0, shapeFlux: 0, bandContrastDb: 0, lowRumbleDominant: false };
@@ -2030,7 +2041,7 @@
     if (!vadPrevBandDb || vadPrevBandDb.length !== bandCount) {
       vadPrevBandDb = new Float32Array(bandCount);
       for (let b = 0; b < bandCount; b++) vadPrevBandDb[b] = vadCurBandDb[b];
-      const lowRumbleDominant = lowPow > sumPow * 10.0;
+      const lowRumbleDominant = lowPow > sumPow * 14.0;
       return { sfm, midFlux: 0, shapeFlux: 0, bandContrastDb, lowRumbleDominant };
     }
 
@@ -2049,7 +2060,7 @@
 
     const midFlux = posFluxSum / bandCount;
     const shapeFlux = shapeFluxSum / bandCount;
-    const lowRumbleDominant = lowPow > sumPow * 10.0 && midFlux < 1.5 && shapeFlux < 2.2;
+    const lowRumbleDominant = lowPow > sumPow * 14.0 && midFlux < 1.5 && shapeFlux < 2.2;
     return { sfm, midFlux, shapeFlux, bandContrastDb, lowRumbleDominant };
   }
 
@@ -2113,6 +2124,9 @@
       vadSource.connect(vadAnalyser);
       vadAnalyser.connect(vadSinkGain);
       vadSinkGain.connect(vadCtx.destination);
+      if (APP.stt && typeof APP.stt.attachPcmTap === 'function') {
+        APP.stt.attachPcmTap(vadCtx, vadSource);
+      }
       vadSampleRate = Math.max(8000, Number(vadCtx.sampleRate) || 48000);
       vadDecFactor = vadSampleRate >= 36000 ? 4 : (vadSampleRate >= 12000 ? 2 : 1);
       vadFloatBuf = new Float32Array(vadAnalyser.fftSize);
@@ -2285,9 +2299,9 @@
       if (!vadFloorSeeded) {
         if (vadWarmupDbs.length > 0) {
           const p25 = computeArrayPercentile(vadWarmupDbs, 0.25);
-          vadNoiseFloorDb = Math.max(VAD_FLOOR_MIN_DB, Math.min(VAD_FLOOR_MAX_DB, p25));
+          vadNoiseFloorDb = Math.max(VAD_FLOOR_MIN_DB, Math.min(-34, p25));
         } else {
-          vadNoiseFloorDb = Math.max(VAD_FLOOR_MIN_DB, Math.min(VAD_FLOOR_MAX_DB, db));
+          vadNoiseFloorDb = Math.max(VAD_FLOOR_MIN_DB, Math.min(-34, db));
         }
         vadSteadyMeanDb = vadNoiseFloorDb;
         vadDisplayCeilingDb = Math.max(vadDisplayCeilingDb, vadNoiseFloorDb + 26);
@@ -2730,23 +2744,26 @@
 
     if (state.micState === 'recording' || phase === 'listening' || phase === 'countdown') {
       const hadSpeech = vadHasDetectedSpeech || vadHasAnyAudioEnergy || !vadRunning;
-      stopVad(true);
       stopCountdownVisuals();
       clearIdleTimer();
       if (state.micState === 'recording') {
         if (hadSpeech && APP.stt && typeof APP.stt.stop === 'function') {
+          pauseVadPolling();
           setPhase('transcribing');
           APP.stt.stop(false);
           playCloseChimeOnce();
         } else if (APP.stt && typeof APP.stt.cancel === 'function') {
+          stopVad(true);
           APP.stt.cancel({ silent: true });
           playCloseChimeOnce();
           setPhase('idle');
         } else {
+          stopVad(true);
           playCloseChimeOnce({ immediate: true });
           setPhase('idle');
         }
       } else {
+        stopVad(true);
         setPhase('idle');
       }
       return;
@@ -3180,7 +3197,11 @@
 
   bus.on('stt:stopping', (ev) => {
     lastOpenChimedStream = null;
-    stopVad(true);
+    if (ev && (ev.background || ev.canceled)) {
+      stopVad(true);
+    } else {
+      pauseVadPolling();
+    }
     stopCountdownVisuals();
     clearIdleTimer();
     if (!state.handsFree) return;
@@ -3198,6 +3219,10 @@
         setPhase('transcribing');
       }
     }
+  });
+
+  bus.on('stt:recorder_stopped', () => {
+    stopVad(true);
   });
 
   bus.on('stt:audio_restored', () => {

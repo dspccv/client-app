@@ -11,9 +11,9 @@
     idbGet, idbPut, getActiveChat,
     recordUsageEntry, captureRateLimitHeaders,
     getSttEndpointConfig, clampMicSensitivity,
-    showToast, formatMMSS,
+    showToast, formatMMSS, logError,
     lockAudioControls, isAudioControlLocked,
-    setAudioSessionType, closeDecodeAudioContext,
+    setAudioSessionType, getDecodeAudioContext, closeDecodeAudioContext,
     sanitizeTextForLlmHistory, parseResponseErrorText
   } = core;
 
@@ -471,10 +471,11 @@
      180-3400 Hz Butterworth bandpass + mid-band formant flux (380-3400 Hz) +
      HF-hiss voiceRatio gate + 75-380 Hz pitch harmonicity + SFM + impulse gate.
      ========================================================================= */
+  const REC_PRE_MIC_CHIME_SETTLE_MS = 155;
   const REC_WAVE_POLL_MS = 40;
   const REC_WAVE_ZERO_REBUILD_TICKS = 45; // ~1.8 s grace window for BT HFP eSCO ramp-in
   const REC_WAVE_BAR_COUNT = 44;
-  const REC_CHIME_GUARD_MS = 210;
+  const REC_CHIME_GUARD_MS = 120;
   const REC_CAL_NORMAL_MS = 140;
   const REC_WAVE_FLOOR_MIN_DB = -78;
   const REC_WAVE_FLOOR_MAX_DB = -16;
@@ -765,8 +766,8 @@
     if (binCount < 16) return { sfm: 0.35, midFlux: 0, shapeFlux: 0, bandContrastDb: 0, lowRumbleDominant: false };
     const sr = Math.max(8000, Number(sampleRate) || 48000);
     const df = sr / Math.max(256, Number(fftSize) || 1024);
-    const bLow0 = Math.max(1, Math.floor(80 / df));
-    const bLow1 = Math.min(binCount - 1, Math.ceil(300 / df));
+    const bLow0 = Math.max(1, Math.floor(25 / df));
+    const bLow1 = Math.min(binCount - 1, Math.max(bLow0, Math.ceil(95 / df)));
     const b0 = Math.max(1, Math.floor(320 / df));
     const b1 = Math.min(binCount - 1, Math.ceil(3400 / df));
     if (b1 <= b0) return { sfm: 0.35, midFlux: 0, shapeFlux: 0, bandContrastDb: 0, lowRumbleDominant: false };
@@ -821,7 +822,7 @@
     if (!wavePrevBandDb || wavePrevBandDb.length !== bandCount) {
       wavePrevBandDb = new Float32Array(bandCount);
       for (let b = 0; b < bandCount; b++) wavePrevBandDb[b] = waveCurBandDb[b];
-      const lowRumbleDominant = lowPow > sumPow * 10.0;
+      const lowRumbleDominant = lowPow > sumPow * 14.0;
       return { sfm, midFlux: 0, shapeFlux: 0, bandContrastDb, lowRumbleDominant };
     }
 
@@ -840,11 +841,303 @@
 
     const midFlux = posFluxSum / bandCount;
     const shapeFlux = shapeFluxSum / bandCount;
-    const lowRumbleDominant = lowPow > sumPow * 10.0 && midFlux < 1.5 && shapeFlux < 2.2;
+    const lowRumbleDominant = lowPow > sumPow * 14.0 && midFlux < 1.5 && shapeFlux < 2.2;
     return { sfm, midFlux, shapeFlux, bandContrastDb, lowRumbleDominant };
   }
 
+  /* =========================================================================
+     LOSSLESS LIVE PCM TAP & ZERO-ARTIFACT 16 kHz MONO PCM16 WAV CONDITIONER
+     Avoids iOS Safari MediaRecorder audio/mp4 (AAC) HFP sample-rate/codec
+     garbling and boosts raw un-AGC'd mic speech cleanly without STFT/Wiener.
+     ========================================================================= */
+  const STT_WAV_TARGET_SR = 16000;
+  const STT_PCM_MAX_DURATION_SEC = 300;
+  let pcmTapNode = null;
+  let pcmTapSink = null;
+  let pcmTapSource = null;
+  let pcmCaptureSegments = [];
+  let pcmCaptureDurationSec = 0;
+
+  function detachPcmTap() {
+    if (pcmTapNode) {
+      try { pcmTapNode.onaudioprocess = null; } catch (_) {}
+      try { pcmTapNode.disconnect(); } catch (_) {}
+      pcmTapNode = null;
+    }
+    if (pcmTapSink) {
+      try { pcmTapSink.disconnect(); } catch (_) {}
+      pcmTapSink = null;
+    }
+    if (pcmTapSource) {
+      pcmTapSource = null;
+    }
+  }
+
+  function resetPcmCapture() {
+    detachPcmTap();
+    pcmCaptureSegments = [];
+    pcmCaptureDurationSec = 0;
+  }
+
+  function attachPcmTap(ctx, sourceNode) {
+    detachPcmTap();
+    if (!ctx || !sourceNode || typeof ctx.createScriptProcessor !== 'function') return false;
+    try {
+      const proc = ctx.createScriptProcessor(4096, 1, 1);
+      const sink = ctx.createGain();
+      sink.gain.value = 0;
+      proc.onaudioprocess = (ev) => {
+        if (state.micState !== 'recording') return;
+        const inBuf = ev && ev.inputBuffer;
+        if (!inBuf || inBuf.numberOfChannels < 1) return;
+        const outBuf = ev && ev.outputBuffer;
+        if (outBuf && outBuf.numberOfChannels >= 1) {
+          outBuf.getChannelData(0).fill(0);
+        }
+        const sr = Math.max(8000, Number(inBuf.sampleRate || ctx.sampleRate) || 48000);
+        const ch0 = inBuf.getChannelData(0);
+        if (!ch0 || ch0.length === 0) return;
+        const dur = ch0.length / sr;
+        if (pcmCaptureDurationSec + dur > STT_PCM_MAX_DURATION_SEC) return;
+        const copy = new Float32Array(ch0.length);
+        copy.set(ch0);
+        pcmCaptureSegments.push({ data: copy, sr });
+        pcmCaptureDurationSec += dur;
+      };
+      sourceNode.connect(proc);
+      proc.connect(sink);
+      sink.connect(ctx.destination);
+      pcmTapNode = proc;
+      pcmTapSink = sink;
+      pcmTapSource = sourceNode;
+      return true;
+    } catch (_) {
+      detachPcmTap();
+      return false;
+    }
+  }
+
+  function applyBiquadInPlace(buf, c) {
+    let x1 = 0, x2 = 0, y1 = 0, y2 = 0;
+    const b0 = c.b0, b1 = c.b1, b2 = c.b2, a1 = c.a1, a2 = c.a2;
+    for (let i = 0; i < buf.length; i++) {
+      const x0 = buf[i];
+      const y0 = b0 * x0 + b1 * x1 + b2 * x2 - a1 * y1 - a2 * y2;
+      x2 = x1; x1 = x0;
+      y2 = y1; y1 = y0;
+      buf[i] = y0;
+    }
+  }
+
+  function resampleSegmentTo16k(samples, srcSr) {
+    const sr = Math.max(8000, Number(srcSr) || 48000);
+    const n = samples ? samples.length : 0;
+    if (n === 0) return new Float32Array(0);
+    if (Math.abs(sr - STT_WAV_TARGET_SR) <= 50) {
+      const out = new Float32Array(n);
+      out.set(samples);
+      return out;
+    }
+    const work = new Float32Array(n);
+    work.set(samples);
+    // 4th-order anti-aliasing LPF at 7000 Hz before downsampling prevents HF aliasing into speech band
+    if (sr > STT_WAV_TARGET_SR + 500) {
+      const lp = makeWaveLpCoeffs(7000, sr);
+      applyBiquadInPlace(work, lp);
+      applyBiquadInPlace(work, lp);
+    }
+    const ratio = sr / STT_WAV_TARGET_SR;
+    const outLen = Math.max(1, Math.round(n / ratio));
+    const out = new Float32Array(outLen);
+    for (let i = 0; i < outLen; i++) {
+      const pos = i * ratio;
+      const i0 = Math.floor(pos);
+      const frac = pos - i0;
+      const s0 = i0 < n ? work[i0] : 0;
+      const s1 = (i0 + 1) < n ? work[i0 + 1] : s0;
+      out[i] = s0 + (s1 - s0) * frac;
+    }
+    return out;
+  }
+
+  function encodeFloat32ToWavBlob(samples, sampleRate) {
+    const numFrames = samples.length;
+    const dataSize = numFrames * 2;
+    const buf = new ArrayBuffer(44 + dataSize);
+    const v = new DataView(buf);
+    const writeStr = (off, s) => {
+      for (let i = 0; i < s.length; i++) v.setUint8(off + i, s.charCodeAt(i));
+    };
+    writeStr(0, 'RIFF');
+    v.setUint32(4, 36 + dataSize, true);
+    writeStr(8, 'WAVE');
+    writeStr(12, 'fmt ');
+    v.setUint32(16, 16, true);
+    v.setUint16(20, 1, true);
+    v.setUint16(22, 1, true);
+    v.setUint32(24, sampleRate, true);
+    v.setUint32(28, sampleRate * 2, true);
+    v.setUint16(32, 2, true);
+    v.setUint16(34, 16, true);
+    writeStr(36, 'data');
+    v.setUint32(40, dataSize, true);
+    for (let i = 0; i < numFrames; i++) {
+      const clamped = Math.max(-1, Math.min(1, samples[i] || 0));
+      v.setInt16(44 + i * 2, clamped < 0 ? Math.round(clamped * 0x8000) : Math.round(clamped * 0x7fff), true);
+    }
+    return new Blob([buf], { type: 'audio/wav' });
+  }
+
+  function buildConditionedWavFromSegments(segments) {
+    if (!Array.isArray(segments) || segments.length === 0) return null;
+    const resampled = [];
+    let totalLen = 0;
+    for (let i = 0; i < segments.length; i++) {
+      const seg = segments[i];
+      if (!seg || !seg.data || seg.data.length === 0) continue;
+      const r = resampleSegmentTo16k(seg.data, seg.sr);
+      if (r.length > 0) {
+        resampled.push(r);
+        totalLen += r.length;
+      }
+    }
+    if (totalLen < Math.round(STT_WAV_TARGET_SR * 0.08)) return null;
+
+    const pcm = new Float32Array(totalLen);
+    let offset = 0;
+    for (let i = 0; i < resampled.length; i++) {
+      pcm.set(resampled[i], offset);
+      offset += resampled[i].length;
+    }
+
+    // 1. Strip leading/trailing pure digital-zero BT HFP ramp-in (keep 250 ms margin)
+    let firstActive = -1;
+    let lastActive = -1;
+    for (let i = 0; i < pcm.length; i++) {
+      if (Math.abs(pcm[i]) >= 1.5e-4) {
+        firstActive = i;
+        break;
+      }
+    }
+    if (firstActive === -1) {
+      return { blob: null, silent: true, durationSec: totalLen / STT_WAV_TARGET_SR, peakDb: -96 };
+    }
+    for (let i = pcm.length - 1; i >= firstActive; i--) {
+      if (Math.abs(pcm[i]) >= 1.5e-4) {
+        lastActive = i;
+        break;
+      }
+    }
+    const padSamples = Math.round(STT_WAV_TARGET_SR * 0.25);
+    const sliceStart = Math.max(0, firstActive - padSamples);
+    const sliceEnd = Math.min(pcm.length, lastActive + padSamples + 1);
+    const work = pcm.slice(sliceStart, sliceEnd);
+    const n = work.length;
+    if (n < Math.round(STT_WAV_TARGET_SR * 0.08)) {
+      return { blob: null, silent: true, durationSec: n / STT_WAV_TARGET_SR, peakDb: -96 };
+    }
+
+    // 2. DC offset removal + 85 Hz Butterworth HPF (removes rumble/thumps, keeps 100% of voice band)
+    let mean = 0;
+    for (let i = 0; i < n; i++) mean += work[i];
+    mean /= n;
+    for (let i = 0; i < n; i++) work[i] -= mean;
+    applyBiquadInPlace(work, makeWaveHpCoeffs(85, STT_WAV_TARGET_SR));
+
+    // 3. Measure 20 ms frame RMS distribution (90th pct = active speech, 15th pct = background floor)
+    const frameLen = Math.round(STT_WAV_TARGET_SR * 0.02);
+    const frameCount = Math.max(1, Math.floor(n / frameLen));
+    const frameRms = new Float32Array(frameCount);
+    let rawPeak = 0;
+    for (let f = 0; f < frameCount; f++) {
+      const s0 = f * frameLen;
+      let sumSq = 0;
+      for (let j = 0; j < frameLen; j++) {
+        const val = work[s0 + j];
+        const av = Math.abs(val);
+        if (av > rawPeak) rawPeak = av;
+        sumSq += val * val;
+      }
+      frameRms[f] = Math.sqrt(sumSq / frameLen);
+    }
+    const rawPeakDb = 20 * Math.log10(Math.max(rawPeak, 1e-6));
+    if (rawPeak < 4e-4) {
+      return { blob: null, silent: true, durationSec: n / STT_WAV_TARGET_SR, peakDb: rawPeakDb };
+    }
+
+    const sortedRms = frameRms.slice().sort();
+    const speechRms = sortedRms[Math.min(frameCount - 1, Math.floor(frameCount * 0.90))];
+    const noiseRms = sortedRms[Math.min(frameCount - 1, Math.floor(frameCount * 0.15))];
+
+    // 4. Linear speech-level normalization to -18 dBFS (0.126) + noise-floor safety cap + transparent soft limiter
+    let gain = speechRms > 1e-5 ? (0.126 / speechRms) : 1.0;
+    gain = Math.max(0.5, Math.min(22.0, gain));
+    if (noiseRms > 1e-5) {
+      const noiseSafeGain = Math.max(1.0, 0.045 / noiseRms);
+      gain = Math.min(gain, noiseSafeGain);
+    }
+
+    for (let i = 0; i < n; i++) {
+      const x = work[i] * gain;
+      const ax = Math.abs(x);
+      if (ax > 0.78) {
+        const shaped = 0.78 + 0.16 * Math.tanh((ax - 0.78) / 0.16);
+        work[i] = x < 0 ? -shaped : shaped;
+      } else {
+        work[i] = x;
+      }
+    }
+
+    const wavBlob = encodeFloat32ToWavBlob(work, STT_WAV_TARGET_SR);
+    return {
+      blob: wavBlob,
+      silent: false,
+      durationSec: n / STT_WAV_TARGET_SR,
+      peakDb: rawPeakDb,
+      appliedGain: gain
+    };
+  }
+
+  async function decodeAudioBlobToSegments(blob) {
+    if (!blob || blob.size < 256) return null;
+    try {
+      const ctx = typeof getDecodeAudioContext === 'function' ? getDecodeAudioContext() : null;
+      if (!ctx || typeof ctx.decodeAudioData !== 'function') return null;
+      const ab = await blob.arrayBuffer();
+      const decoded = await ctx.decodeAudioData(ab.slice(0));
+      if (!decoded || decoded.length < 128) return null;
+      const chCount = decoded.numberOfChannels || 1;
+      const len = decoded.length;
+      const mono = new Float32Array(len);
+      if (chCount === 1) {
+        mono.set(decoded.getChannelData(0));
+      } else {
+        const inv = 1 / chCount;
+        for (let c = 0; c < chCount; c++) {
+          const ch = decoded.getChannelData(c);
+          for (let i = 0; i < len; i++) mono[i] += ch[i] * inv;
+        }
+      }
+      return [{ data: mono, sr: decoded.sampleRate || 48000 }];
+    } catch (_) {
+      return null;
+    }
+  }
+
+  function pauseRecWavePolling() {
+    waveRunning = false;
+    if (wavePollId) {
+      clearInterval(wavePollId);
+      wavePollId = null;
+    }
+    if (waveRafId !== null) {
+      cancelAnimationFrame(waveRafId);
+      waveRafId = null;
+    }
+  }
+
   function disconnectRecWaveNodes() {
+    detachPcmTap();
     if (waveSource) {
       try { waveSource.disconnect(); } catch (_) {}
       waveSource = null;
@@ -903,6 +1196,7 @@
       waveSource.connect(waveAnalyser);
       waveAnalyser.connect(waveSinkGain);
       waveSinkGain.connect(waveCtx.destination);
+      attachPcmTap(waveCtx, waveSource);
       waveSampleRate = Math.max(8000, Number(waveCtx.sampleRate) || 48000);
       waveDecFactor = waveSampleRate >= 36000 ? 4 : (waveSampleRate >= 12000 ? 2 : 1);
       waveFloatBuf = new Float32Array(waveAnalyser.fftSize);
@@ -1162,9 +1456,9 @@
       if (!waveFloorSeeded) {
         if (waveWarmupDbs.length > 0) {
           const p25 = computeWaveArrayPercentile(waveWarmupDbs, 0.25);
-          waveFloorDb = Math.max(REC_WAVE_FLOOR_MIN_DB, Math.min(REC_WAVE_FLOOR_MAX_DB, p25));
+          waveFloorDb = Math.max(REC_WAVE_FLOOR_MIN_DB, Math.min(-34, p25));
         } else {
-          waveFloorDb = Math.max(REC_WAVE_FLOOR_MIN_DB, Math.min(REC_WAVE_FLOOR_MAX_DB, db));
+          waveFloorDb = Math.max(REC_WAVE_FLOOR_MIN_DB, Math.min(-34, db));
         }
         waveSteadyMeanDb = waveFloorDb;
         waveCeilingDb = Math.max(waveCeilingDb, waveFloorDb + 26);
@@ -1356,7 +1650,7 @@
      Drops ASR silence/rustle/sigh phantoms: Hindi/Devanagari, CJK, Korean,
      Arabic, Thai, non-speech tags ([music], (sigh)), subtitle credits & loops.
      ========================================================================= */
-  const STT_ALLOWED_LETTER_RE = /[A-Za-z\u00C0-\u024F\u0400-\u04FF]/g;
+  const STT_ALLOWED_LETTER_RE = /[A-Za-z0-9\u00C0-\u024F\u0400-\u04FF]/g;
   // Comprehensive non-Cyrillic/non-Latin scripts commonly hallucinated by ASR on sighs/rustles
   const STT_FOREIGN_SCRIPT_RE = /[\u0370-\u03FF\u0530-\u058F\u0590-\u077F\u0900-\u137F\u1780-\u17FF\u3040-\u30FF\u3400-\u4DBF\u4E00-\u9FFF\uAC00-\uD7AF\uF900-\uFAFF]/g;
   const STT_FOREIGN_TOKEN_RE = /[\u0370-\u03FF\u0530-\u058F\u0590-\u077F\u0900-\u137F\u1780-\u17FF\u3040-\u30FF\u3400-\u4DBF\u4E00-\u9FFF\uAC00-\uD7AF\uF900-\uFAFF]/;
@@ -1417,7 +1711,7 @@
     }
 
     // 4. Reject single-consonant hiss/click or degenerate repeated-letter breath loops ("ммммм", "а а а а а")
-    const lettersOnly = normPhrase.toLowerCase().replace(/[^a-z\u00e0-\u024f\u0400-\u04ff]/g, '');
+    const lettersOnly = normPhrase.toLowerCase().replace(/[^a-z0-9\u00e0-\u024f\u0400-\u04ff]/g, '');
     if (!lettersOnly) return '';
     if (lettersOnly.length === 1 && STT_SINGLE_NOISE_CHAR_RE.test(lettersOnly)) {
       return '';
@@ -1638,6 +1932,7 @@
   }
 
   function releaseMicStreamAndRestoreAudio(restorePlaybackSession = true, opts = null) {
+    detachPcmTap();
     stopRecWave(true);
     const preserveRecorderCallbacks = Boolean(opts && opts.preserveRecorderCallbacks);
     const hadRecorder = Boolean(state.mediaRecorder);
@@ -1774,6 +2069,7 @@
 
     state.autoSendAfterTranscribe = false;
     state.recordedChunks = [];
+    resetPcmCapture();
     inflightSttBackup = null;
     if (!silent) {
       playRecCloseChimeOnce();
@@ -2182,19 +2478,30 @@
       document.activeElement.blur();
     }
 
-    // Clean any leftover stream & switch audioSession to 'auto' BEFORE creating/resuming WebAudio
+    // Clean any leftover stream & switch audioSession to 'auto' BEFORE opening hardware mic
+    resetPcmCapture();
     releaseMicStreamAndRestoreAudio(false);
     state.micSessionDirty = true;
     setAudioSessionType('auto');
+
+    // Play open chime synchronously inside the tap gesture BEFORE getUserMedia (clean A2DP, zero chime bleed into STT)
+    let playedPreMicChime = false;
     if (!state.handsFree) {
-      primeRecWaveCtxSync();
-      primeRecChimeSync();
+      clearPendingRecCloseChime();
+      playedPreMicChime = playRecChime('open');
+      if (playedPreMicChime) recChimeUnlocked = true;
     }
 
-    // Cooldown on rapid stop->start (<550ms) so BT HFP eSCO finishes teardown cleanly
+    // Cooldown on rapid stop->start (<550ms) + pre-mic chime settle so BT HFP eSCO transitions cleanly
     const sinceRelease = lastMicReleasedAt > 0 ? (Date.now() - lastMicReleasedAt) : MIC_REOPEN_COOLDOWN_MS;
-    if (sinceRelease < MIC_REOPEN_COOLDOWN_MS) {
-      await new Promise((r) => setTimeout(r, MIC_REOPEN_COOLDOWN_MS - sinceRelease));
+    const reopenWaitMs = sinceRelease < MIC_REOPEN_COOLDOWN_MS ? (MIC_REOPEN_COOLDOWN_MS - sinceRelease) : 0;
+    const chimeWaitMs = playedPreMicChime ? REC_PRE_MIC_CHIME_SETTLE_MS : 0;
+    const preMicWaitMs = Math.max(reopenWaitMs, chimeWaitMs);
+    if (preMicWaitMs > 0) {
+      await new Promise((r) => setTimeout(r, preMicWaitMs));
+      if (recChimeAudio && !recChimeAudio.paused) {
+        try { recChimeAudio.pause(); } catch (_) {}
+      }
       if (
         myStartToken !== micStartToken ||
         state.micCancelPending ||
@@ -2352,9 +2659,8 @@
     if (!state.handsFree) {
       clearPendingRecCloseChime();
       recMicWasOpenForChime = true;
-      const playedOpenChime = playRecChime('open');
       startRecWave(stream, {
-        chimeGuardMs: playedOpenChime ? REC_CHIME_GUARD_MS : 0
+        chimeGuardMs: REC_CHIME_GUARD_MS
       });
     }
 
@@ -2378,8 +2684,8 @@
     const recorder = state.mediaRecorder;
     const elapsedSec = Math.max(1, Math.round((Date.now() - (state.recStartedAt || Date.now())) / 1000));
 
-    const recVadSnap = getRecWaveSpeechSnapshot();
-    stopRecWave(true);
+    // Pause UI polling immediately, but keep AudioContext alive until MediaRecorder finishes flushing
+    pauseRecWavePolling();
     playRecCloseChimeOnce();
     bus.emit('stt:stopping', { autoSend: shouldAutoSend, canceled: false });
     applyAppMicLock('transcribing');
@@ -2407,6 +2713,13 @@
     let activeUploadExt = '.wav';
 
     try {
+      // Snapshot lossless PCM tap right as recording ends (before AudioContext teardown)
+      const harvestedPcmSegments = pcmCaptureSegments.slice();
+      const harvestedPcmDurSec = pcmCaptureDurationSec;
+      detachPcmTap();
+      pcmCaptureSegments = [];
+      pcmCaptureDurationSec = 0;
+
       if (recorder && recorder.state !== 'inactive') {
         await new Promise((resolve) => {
           let done = false;
@@ -2428,7 +2741,8 @@
         });
       }
 
-      // Immediately release all hardware mic tracks, clear registry & reset iOS audioSession
+      // Now that recorder.stop() has flushed, close vadCtx/waveCtx and release hardware mic cleanly
+      bus.emit('stt:recorder_stopped');
       releaseMicStreamAndRestoreAudio(true);
 
       if (myToken !== sttSessionToken) {
@@ -2437,18 +2751,57 @@
       }
 
       const mimeType = state.recordedMimeType || (state.recordedChunks[0] && state.recordedChunks[0].type) || 'audio/mp4';
-      let audioBlob = new Blob(state.recordedChunks, { type: mimeType });
+      const rawRecorderBlob = new Blob(state.recordedChunks, { type: mimeType });
       state.recordedChunks = [];
 
-      if (!audioBlob || audioBlob.size < 256) {
-        emptyTranscript = true;
-        showToast('Recording is too short');
-        return;
+      const pcmCoversRecording = harvestedPcmSegments.length > 0 && (
+        elapsedSec < 1.5 || harvestedPcmDurSec >= elapsedSec * 0.50
+      );
+
+      let uploadBlob = null;
+      let uploadExt = '.wav';
+      let captureSource = 'raw';
+      let measuredPeakDb = -96;
+
+      if (pcmCoversRecording) {
+        const pcmRes = buildConditionedWavFromSegments(harvestedPcmSegments);
+        if (pcmRes && pcmRes.blob && !pcmRes.silent) {
+          uploadBlob = pcmRes.blob;
+          uploadExt = '.wav';
+          captureSource = 'pcm';
+          measuredPeakDb = pcmRes.peakDb;
+        } else if (pcmRes && pcmRes.silent && (!rawRecorderBlob || rawRecorderBlob.size < 256)) {
+          emptyTranscript = true;
+          showToast('No speech recognized');
+          return;
+        }
       }
 
-      if (!state.handsFree && recVadSnap.gated && !recVadSnap.hadSpeech) {
+      if (!uploadBlob && rawRecorderBlob && rawRecorderBlob.size >= 256) {
+        const decodedSegs = await decodeAudioBlobToSegments(rawRecorderBlob);
+        if (decodedSegs) {
+          const decRes = buildConditionedWavFromSegments(decodedSegs);
+          if (decRes && decRes.blob && !decRes.silent) {
+            uploadBlob = decRes.blob;
+            uploadExt = '.wav';
+            captureSource = 'decoded';
+            measuredPeakDb = decRes.peakDb;
+          } else if (decRes && decRes.silent) {
+            emptyTranscript = true;
+            showToast('No speech recognized');
+            return;
+          }
+        }
+        if (!uploadBlob) {
+          uploadBlob = rawRecorderBlob;
+          uploadExt = getFileExtForAudioMime(mimeType);
+          captureSource = 'raw';
+        }
+      }
+
+      if (!uploadBlob || uploadBlob.size < 256) {
         emptyTranscript = true;
-        showToast('No speech recognized');
+        showToast('Recording is too short');
         return;
       }
 
@@ -2463,8 +2816,6 @@
         ? endpoint.model.trim()
         : state.sttId;
       const sttMeta = STT_MODELS.find((s) => s.id === sttId) || null;
-      const uploadBlob = audioBlob;
-      const uploadExt = getFileExtForAudioMime(mimeType);
       activeUploadBlob = uploadBlob;
       activeUploadExt = uploadExt;
       inflightSttBackup = { blob: uploadBlob, ext: uploadExt, elapsedSec };
@@ -2477,7 +2828,8 @@
         return;
       }
 
-      let transcript = filterSttHallucinations(sanitizeTextForLlmHistory(fetchResult.rawTranscript || ''));
+      const rawTextFromApi = String(fetchResult.rawTranscript || '').trim();
+      let transcript = filterSttHallucinations(sanitizeTextForLlmHistory(rawTextFromApi));
 
       const estCost = (endpoint.isOpenRouter && sttMeta && sttMeta.usdPerMin)
         ? (elapsedSec / 60) * sttMeta.usdPerMin
@@ -2494,6 +2846,10 @@
 
       if (!transcript) {
         emptyTranscript = true;
+        if (typeof logError === 'function' && measuredPeakDb > -36) {
+          const reason = rawTextFromApi ? `filtered="${rawTextFromApi.slice(0, 80)}"` : 'empty API response';
+          logError('STT', `No speech recognized (${reason})`, `model=${sttId} src=${captureSource} dur=${elapsedSec}s size=${uploadBlob.size}B peak=${measuredPeakDb.toFixed(1)}dB`);
+        }
         showToast('No speech recognized');
         return;
       }
@@ -2834,6 +3190,8 @@
     releaseStreams: releaseMicStreamAndRestoreAudio,
     hasActiveStreams: () => activeMicStreams.size > 0,
     getActiveStream: () => state.mediaStream,
+    attachPcmTap,
+    detachPcmTap,
     applyMicLock: applyAppMicLock
   };
 })(window.APP = window.APP || {});
