@@ -43,6 +43,43 @@
      ========================================================================= */
   const VOICE_CLIPBOARD_MARKER = 'bossbucket_voice_preset_v1';
 
+  const VOICE_SORT_SVG =
+    '<svg viewBox="0 0 24 24" aria-hidden="true">' +
+      '<line x1="4" y1="7" x2="20" y2="7"></line>' +
+      '<line x1="4" y1="12" x2="15" y2="12"></line>' +
+      '<line x1="4" y1="17" x2="10" y2="17"></line>' +
+    '</svg>';
+
+  let voiceSortNextDesc = false;
+
+  function sortVoicePresetsAlphabetically() {
+    if (state.micState !== 'idle') return;
+    ensureVoicePresetsNormalized(state.voicePresets);
+    const presets = state.voicePresets || {};
+    const keys = Object.keys(presets);
+    if (keys.length <= 1) return;
+
+    const desc = voiceSortNextDesc;
+    voiceSortNextDesc = !voiceSortNextDesc;
+
+    const sortedKeys = keys.slice().sort((a, b) => {
+      const nameA = getPresetDisplayName(a);
+      const nameB = getPresetDisplayName(b);
+      const cmp = nameA.localeCompare(nameB, undefined, { numeric: true, sensitivity: 'base' });
+      if (cmp !== 0) return desc ? -cmp : cmp;
+      return desc ? b.localeCompare(a) : a.localeCompare(b);
+    });
+
+    const reordered = {};
+    for (let i = 0; i < sortedKeys.length; i++) {
+      reordered[sortedKeys[i]] = presets[sortedKeys[i]];
+    }
+    state.voicePresets = reordered;
+    refreshVoicePickerIfOpen();
+    persistSettings(true);
+    showToast(desc ? 'Sorted Z–A' : 'Sorted A–Z');
+  }
+
   async function writeTextToClipboard(text) {
     if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
       try {
@@ -303,6 +340,15 @@
       items,
       activeIndex: activeIdx,
       leftActions: [
+        {
+          id: 'sort',
+          ariaLabel: 'Sort Voices',
+          title: 'Sort A–Z / Z–A',
+          iconHtml: VOICE_SORT_SVG,
+          onClick: () => {
+            sortVoicePresetsAlphabetically();
+          }
+        },
         {
           id: 'copy',
           ariaLabel: 'Copy Voice Settings',
@@ -1211,11 +1257,11 @@
     const currentVal = typeof tp.ttsSystemPrompt === 'string' ? tp.ttsSystemPrompt : '';
 
     const nextVal = await APP.modal.openTextEditor({
-      title: 'Tagging instructions',
+      title: 'Voice Direction',
       fieldType: 'instructions',
       multiline: true,
       value: currentVal,
-      placeholder: 'System prompt sent directly to TTS engine (optional {{lang}} macro)...',
+      placeholder: 'Voice direction sent directly to TTS engine (optional {{lang}} macro)...',
       maxLength: 4000,
       trim: true,
       allowEmpty: true
@@ -1239,11 +1285,11 @@
     const currentVal = typeof tp.voiceDirection === 'string' ? tp.voiceDirection : '';
 
     const nextVal = await APP.modal.openTextEditor({
-      title: 'Voice Direction',
+      title: 'Tagging Instructions',
       fieldType: 'instructions',
       multiline: true,
       value: currentVal,
-      placeholder: 'Voice direction & tagging instructions sent to the chat LLM...',
+      placeholder: 'Tagging instructions sent to the chat LLM...',
       maxLength: 4000,
       trim: true,
       allowEmpty: true

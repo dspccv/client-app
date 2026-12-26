@@ -21,6 +21,7 @@
     getGlobalLlmEndpoints, findGlobalKeyForProvider, getActivePersona,
     hasGeminiAiStudioKey, getLlmVendorIcon,
     clampHandsFreePauseSec, clampMicSensitivity, getMicSensitivityLabel, normalizeHandsFreeButton, normalizeHandsFreeSecondaryButton, getHandsFreeButtonLabel,
+    ERROR_LOG_MAX_ENTRIES, loadErrorLog, clearErrorLog, formatErrorLogText,
     formatUsd3, formatCompactInt, formatTimestampLabel, showToast, copyToClipboard, escapeHtml, clearWindowSelection
   } = core;
 
@@ -203,6 +204,14 @@
   const csAccordionBrightSlider = document.getElementById('csAccordionBrightSlider');
   const csAccordionBrightVal = document.getElementById('csAccordionBrightVal');
   const csResetBtn = document.getElementById('csResetBtn');
+
+  const errorLogAccordionBtn = document.getElementById('errorLogAccordionBtn');
+  const errorLogAccordionCollapse = document.getElementById('errorLogAccordionCollapse');
+  const errorLogBtnVal = document.getElementById('errorLogBtnVal');
+  const errorLogMeta = document.getElementById('errorLogMeta');
+  const errorLogOutput = document.getElementById('errorLogOutput');
+  const errorLogSaveBtn = document.getElementById('errorLogSaveBtn');
+  const errorLogClearBtn = document.getElementById('errorLogClearBtn');
 
   const devToolsAccordionBtn = document.getElementById('devToolsAccordionBtn');
   const devToolsAccordionCollapse = document.getElementById('devToolsAccordionCollapse');
@@ -3453,7 +3462,85 @@
     syncMediaHeaderUI();
     syncBackupUI();
     syncColorSchemeUI();
+    syncErrorLogUI();
     syncDevToolsUI();
+  }
+
+  function formatErrorLogLine(entry) {
+    if (!entry || !entry.message) return '';
+    const d = new Date(Number(entry.ts) || Date.now());
+    const pad2 = (n) => String(n).padStart(2, '0');
+    const stamp = `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())} ${pad2(d.getHours())}:${pad2(d.getMinutes())}:${pad2(d.getSeconds())}`;
+    const src = entry.source || 'App';
+    const det = entry.detail ? ` | ${entry.detail}` : '';
+    return `[${stamp}] [${src}] ${entry.message}${det}`;
+  }
+
+  function syncErrorLogUI() {
+    const list = Array.isArray(state.errorLog) ? state.errorLog : [];
+    const maxEntries = Number(ERROR_LOG_MAX_ENTRIES) || 80;
+    const count = list.length;
+    const dis = count === 0 || state.micState !== 'idle';
+
+    if (errorLogBtnVal) {
+      errorLogBtnVal.textContent = String(count);
+    }
+    if (errorLogMeta) {
+      errorLogMeta.textContent = `${count} / ${maxEntries} ${count === 1 ? 'entry' : 'entries'}`;
+    }
+    if (errorLogOutput) {
+      const nextText = count > 0
+        ? list.slice().reverse().map(formatErrorLogLine).filter(Boolean).join('\n')
+        : '';
+      if (errorLogOutput.value !== nextText) {
+        errorLogOutput.value = nextText;
+      }
+    }
+    [errorLogSaveBtn, errorLogClearBtn].forEach((btn) => {
+      if (!btn) return;
+      btn.disabled = dis;
+      if (dis) btn.setAttribute('aria-disabled', 'true');
+      else btn.removeAttribute('aria-disabled');
+    });
+  }
+
+  function exportErrorLogTxtFile() {
+    if (state.micState !== 'idle') return;
+    const list = Array.isArray(state.errorLog) ? state.errorLog : [];
+    if (list.length === 0) return;
+
+    const text = typeof formatErrorLogText === 'function'
+      ? formatErrorLogText()
+      : list.map(formatErrorLogLine).filter(Boolean).join('\n') + '\n';
+    const now = new Date();
+    const pad2 = (n) => String(n).padStart(2, '0');
+    const filename = `bossbucket-errors-${now.getFullYear()}-${pad2(now.getMonth() + 1)}-${pad2(now.getDate())}-${pad2(now.getHours())}${pad2(now.getMinutes())}.txt`;
+    const blob = new Blob([text], { type: 'text/plain;charset=utf-8' });
+
+    const ua = navigator.userAgent || '';
+    const isMobileTouch = /iPad|iPhone|iPod|Android/i.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+    if (isMobileTouch && typeof navigator.share === 'function' && typeof File !== 'undefined') {
+      try {
+        const fileObj = new File([blob], filename, { type: 'text/plain' });
+        if (typeof navigator.canShare !== 'function' || navigator.canShare({ files: [fileObj] })) {
+          navigator.share({ files: [fileObj] }).catch(() => {});
+          return;
+        }
+      } catch (_) {}
+    }
+
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = filename;
+    a.style.display = 'none';
+    document.body.appendChild(a);
+    a.click();
+    setTimeout(() => {
+      try { document.body.removeChild(a); } catch (_) {}
+      try { URL.revokeObjectURL(url); } catch (_) {}
+    }, 4000);
+    showToast('Error log saved');
   }
 
   function syncDevToolsUI() {
@@ -3556,6 +3643,9 @@
     }
     if (state.backupAccordionOpen) {
       renderBackupStatsPanel();
+    }
+    if (typeof loadErrorLog === 'function') {
+      loadErrorLog().then(() => syncErrorLogUI()).catch(() => {});
     }
     syncDrawerFabCluster({ silent: true });
     if (drawerPanelScroll) {
@@ -4208,6 +4298,39 @@
     });
   }
 
+  if (errorLogAccordionBtn && errorLogAccordionCollapse) {
+    errorLogAccordionBtn.addEventListener('click', () => {
+      if (state.micState !== 'idle') return;
+      const isOpen = errorLogAccordionBtn.classList.toggle('open');
+      errorLogAccordionCollapse.classList.toggle('open', isOpen);
+      errorLogAccordionBtn.setAttribute('aria-expanded', String(isOpen));
+      state.errorLogAccordionOpen = isOpen;
+      if (isOpen) {
+        if (typeof loadErrorLog === 'function') {
+          loadErrorLog().then(() => syncErrorLogUI()).catch(() => syncErrorLogUI());
+        } else {
+          syncErrorLogUI();
+        }
+      }
+    });
+  }
+
+  if (errorLogSaveBtn) {
+    errorLogSaveBtn.addEventListener('click', () => {
+      if (state.micState !== 'idle' || errorLogSaveBtn.disabled) return;
+      exportErrorLogTxtFile();
+    });
+  }
+
+  if (errorLogClearBtn) {
+    errorLogClearBtn.addEventListener('click', () => {
+      if (state.micState !== 'idle' || errorLogClearBtn.disabled) return;
+      if (typeof clearErrorLog === 'function') clearErrorLog();
+      syncErrorLogUI();
+      showToast('Error log cleared');
+    });
+  }
+
   if (devToolsAccordionBtn && devToolsAccordionCollapse) {
     devToolsAccordionBtn.addEventListener('click', () => {
       if (state.micState !== 'idle') return;
@@ -4286,6 +4409,10 @@
     if (state.backupAccordionOpen) renderBackupStatsPanel();
   });
 
+  bus.on('errorlog:updated', () => {
+    syncErrorLogUI();
+  });
+
   APP.drawer = {
     open: openDrawer,
     close: closeDrawer,
@@ -4299,6 +4426,7 @@
     handlePinModeSelect,
     syncBackup: syncBackupUI,
     syncColorScheme: syncColorSchemeUI,
+    syncErrorLog: syncErrorLogUI,
     syncDevTools: syncDevToolsUI,
     renderStats: renderStatsPanelContent,
     renderBackupStats: renderBackupStatsPanel,

@@ -3292,6 +3292,25 @@
     }, POST_TTS_RESTART_DELAY_MS);
   });
 
+  bus.on('ai:error', (ev) => {
+    pendingAutoSendTransition = false;
+    audioHoldPending = false;
+    if (!state.handsFree) return;
+    clearTimeout(postTtsRestartTimer);
+    postTtsRestartTimer = null;
+    clearTimeout(emptySttRestartTimer);
+    emptySttRestartTimer = null;
+    const isSameGen = Boolean(ev && ev.msgId && state.generatingMsgId === ev.msgId);
+    if (
+      !state.micStarting &&
+      state.micState === 'idle' &&
+      !state.ttsPlayingMsgId &&
+      (!state.generatingMsgId || isSameGen)
+    ) {
+      setPhase('idle');
+    }
+  });
+
   /* =========================================================================
      DOM EVENTS: RESIZE, CIRCLE TAP, COMPOSER SEND INTERRUPT, OUTSIDE EXIT, KEYS, VISIBILITY
      ========================================================================= */

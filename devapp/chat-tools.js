@@ -499,8 +499,31 @@
     const folderColorStr = extractJsonStrField('folder_color');
     const userReqNameStr = extractJsonStrField('user_requested_name');
     const queryStr = extractJsonStrField('query');
-    if (title || content || copyCurrentChat || messages.length > 0 || chatRef || folderRef || folderPathStr || targetRef || nameStr || queryStr) {
-      const out = { title, content, reply };
+    const actionStr = extractJsonStrField('action');
+    const slotStr = extractJsonStrField('slot');
+    const sectionStr = extractJsonStrField('section');
+    const fieldStr = extractJsonStrField('field');
+    const personaStr = extractJsonStrField('persona');
+    const voicePresetStr = extractJsonStrField('voice_preset');
+    const newNameStr = extractJsonStrField('new_name');
+    const linkedVoiceStr = extractJsonStrField('linked_voice');
+    const oldTextStr = extractJsonStrField('old_text');
+    const newTextStr = extractJsonStrField('new_text');
+    const idStr = extractJsonStrField('id');
+    const kindStr = extractJsonStrField('kind');
+    const modeStr = extractJsonStrField('mode');
+    const endpointStr = extractJsonStrField('endpoint');
+    const reasoningStr = extractJsonStrField('reasoning');
+    const patchJsonStr = extractJsonStrField('patch_json');
+    if (
+      title || content || copyCurrentChat || messages.length > 0 ||
+      chatRef || folderRef || folderPathStr || targetRef || nameStr || queryStr ||
+      actionStr || slotStr || personaStr || voicePresetStr || patchJsonStr
+    ) {
+      const out = {};
+      if (title) out.title = title;
+      if (content) out.content = content;
+      if (reply) out.reply = reply;
       if (chatRef) out.chat = chatRef;
       if (folderRef) out.folder = folderRef;
       if (folderPathStr) out.folder_path = folderPathStr;
@@ -511,11 +534,50 @@
       if (folderColorStr) out.folder_color = folderColorStr;
       if (userReqNameStr) out.user_requested_name = userReqNameStr;
       if (queryStr) out.query = queryStr;
+      if (actionStr) out.action = actionStr;
+      if (slotStr) out.slot = slotStr;
+      if (sectionStr) out.section = sectionStr;
+      if (fieldStr) out.field = fieldStr;
+      if (personaStr) out.persona = personaStr;
+      if (voicePresetStr) out.voice_preset = voicePresetStr;
+      if (newNameStr) out.new_name = newNameStr;
+      if (linkedVoiceStr) out.linked_voice = linkedVoiceStr;
+      if (oldTextStr) out.old_text = oldTextStr;
+      if (newTextStr) out.new_text = newTextStr;
+      if (idStr) out.id = idStr;
+      if (kindStr) out.kind = kindStr;
+      if (modeStr) out.mode = modeStr;
+      if (endpointStr) out.endpoint = endpointStr;
+      if (reasoningStr) out.reasoning = reasoningStr;
+      if (patchJsonStr) out.patch_json = patchJsonStr;
       if (copyCurrentChat) out.copy_current_chat = true;
       if (messages.length > 0) out.messages = messages;
       return out;
     }
     return null;
+  }
+
+  function extractUnifiedPatch(args, reservedKeys) {
+    const out = {};
+    if (!args || typeof args !== 'object') return out;
+    const skip = new Set(reservedKeys || []);
+    Object.keys(args).forEach((k) => {
+      if (!skip.has(k) && args[k] !== undefined) {
+        out[k] = args[k];
+      }
+    });
+    if (args.patch && typeof args.patch === 'object' && !Array.isArray(args.patch)) {
+      Object.assign(out, args.patch);
+    }
+    if (typeof args.patch_json === 'string' && args.patch_json.trim()) {
+      const parsed = parseToolArgumentsSafe(args.patch_json);
+      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+        Object.assign(out, parsed);
+      }
+    } else if (args.patch_json && typeof args.patch_json === 'object' && !Array.isArray(args.patch_json)) {
+      Object.assign(out, args.patch_json);
+    }
+    return out;
   }
 
   function buildSavedChatMessage(role, rawText, modelLabel, now, idx, baseTs) {
@@ -784,7 +846,10 @@
 
     const args = parseToolArgumentsSafe(tc.arguments);
     if (!args) {
-      return { ok: false, message: 'Failed to parse tool parameters.' };
+      return {
+        ok: false,
+        message: `Empty or invalid parameters for ${fnName || 'tool'}. Explain briefly what could not be completed or ask the user to clarify.`
+      };
     }
 
     const preResolved = o.preResolved || null;
@@ -1786,6 +1851,9 @@
     const args = parseToolArgumentsSafe(tc && tc.arguments) || {};
     const slot = String(args.slot || '').toLowerCase().trim();
     const action = String(args.action || '').toLowerCase().trim();
+    if (!slot || (!action && slot !== 'overview')) {
+      return { ok: false, error: 'Missing required "slot" or "action" parameter for chat_memory_tool. Explain briefly or ask the user to clarify.' };
+    }
 
     const masterOnlySlots = slot === 'persona_instructions' || slot === 'reference' || slot === 'summary';
     if (masterOnlySlots && !isMaster) {
@@ -2435,9 +2503,10 @@
   function executeUnifiedPersonaToolCall(tc, effPersonaAccess, capturedPersonaIdx, isMaster) {
     const args = parseToolArgumentsSafe(tc && tc.arguments) || {};
     const action = String(args.action || '').toLowerCase().trim();
-    const patch = typeof args.patch_json === 'string' && args.patch_json.trim()
-      ? (parseToolArgumentsSafe(args.patch_json) || {})
-      : (args.patch && typeof args.patch === 'object' ? args.patch : {});
+    if (!action) {
+      return { ok: false, error: 'Missing required "action" parameter for persona_tool (use list, read, create, update, or delete). If unsure what to change, ask the user.' };
+    }
+    const patch = extractUnifiedPatch(args, ['action', 'persona', 'section', 'field', 'offset', 'limit', 'patch_json', 'patch']);
 
     if (action === 'list') {
       return executePersonaReadToolCall({ name: 'list_personas', arguments: JSON.stringify(args) }, isMaster ? effPersonaAccess : (effPersonaAccess === 'off' ? 'off' : 'read'), capturedPersonaIdx);
@@ -2504,10 +2573,11 @@
     }
     const args = parseToolArgumentsSafe(tc && tc.arguments) || {};
     const action = String(args.action || '').toLowerCase().trim();
+    if (!action) {
+      return { ok: false, error: 'Missing required "action" parameter for voice_tool (use list, read, create, update, or delete). If unsure what to adjust, ask the user.' };
+    }
     const section = String(args.section || 'base').toLowerCase().trim();
-    const patch = typeof args.patch_json === 'string' && args.patch_json.trim()
-      ? (parseToolArgumentsSafe(args.patch_json) || {})
-      : (args.patch && typeof args.patch === 'object' ? args.patch : {});
+    const patch = extractUnifiedPatch(args, ['action', 'voice_preset', 'persona', 'section', 'patch_json', 'patch']);
 
     if (action === 'list') {
       return {
@@ -2748,7 +2818,7 @@
 
     const args = parseToolArgumentsSafe(tc.arguments);
     if (!args || typeof args !== 'object') {
-      return { ok: false, error: 'Failed to parse tool parameters.' };
+      return { ok: false, error: `Empty or invalid parameters for ${fnName || 'tool'}. Explain briefly or ask the user to clarify.` };
     }
 
     if (fnName === 'create_persona') {

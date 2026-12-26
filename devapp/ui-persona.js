@@ -176,8 +176,47 @@
     return '<div class="persona-setup-meta-title">Built on:</div>' + rows.join('');
   }
 
+  const PERSONA_SORT_SVG =
+    '<svg viewBox="0 0 24 24" aria-hidden="true">' +
+      '<line x1="4" y1="7" x2="20" y2="7"></line>' +
+      '<line x1="4" y1="12" x2="15" y2="12"></line>' +
+      '<line x1="4" y1="17" x2="10" y2="17"></line>' +
+    '</svg>';
   const PERSONA_CARD_IMPORT_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg>';
   const PERSONA_CARD_EXPORT_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8"></path><polyline points="16 6 12 2 8 6"></polyline><line x1="12" y1="2" x2="12" y2="15"></line></svg>';
+
+  let personaSortNextDesc = false;
+
+  function sortPersonasAlphabetically() {
+    if (state.micState !== 'idle') return;
+    const list = Array.isArray(state.personas) ? state.personas : [];
+    if (list.length <= 1) return;
+
+    const desc = personaSortNextDesc;
+    personaSortNextDesc = !personaSortNextDesc;
+
+    const activeIdx = Math.max(0, Math.min(list.length - 1, Number(state.activePersonaIndex) || 0));
+    const activeRef = list[activeIdx];
+    const entries = list.map((persona, idx) => ({
+      persona,
+      label: getPersonaDisplayName(idx),
+      idx
+    }));
+
+    entries.sort((a, b) => {
+      const cmp = a.label.localeCompare(b.label, undefined, { numeric: true, sensitivity: 'base' });
+      if (cmp !== 0) return desc ? -cmp : cmp;
+      return a.idx - b.idx;
+    });
+
+    state.personas = entries.map((e) => e.persona);
+    const nextActiveIdx = state.personas.indexOf(activeRef);
+    state.activePersonaIndex = nextActiveIdx !== -1 ? nextActiveIdx : 0;
+
+    syncPersonaUI();
+    persistSettings(true);
+    showToast(desc ? 'Sorted Z–A' : 'Sorted A–Z');
+  }
 
   function buildPersonaSpinnerConfig() {
     const list = Array.isArray(state.personas) ? state.personas : [];
@@ -204,6 +243,15 @@
       items,
       activeIndex: activeIdx,
       leftActions: [
+        {
+          id: 'sort',
+          ariaLabel: 'Sort Personas',
+          title: 'Sort A–Z / Z–A',
+          iconHtml: PERSONA_SORT_SVG,
+          onClick: () => {
+            sortPersonasAlphabetically();
+          }
+        },
         {
           id: 'import',
           ariaLabel: 'Import (PNG, JSON)',

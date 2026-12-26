@@ -4211,6 +4211,8 @@
     colorSchemePresets: [],
     activeColorSchemePreset: 'default',
     colorSchemeAccordionOpen: false,
+    errorLog: [],
+    errorLogAccordionOpen: false,
     devShowChatPropsBtn: false,
     devToolsAccordionOpen: false,
 
@@ -6164,13 +6166,191 @@
   /* =========================================================================
      UTILITIES
      ========================================================================= */
+  const ERROR_LOG_KV_KEY = 'errorLog';
+  const ERROR_LOG_MAX_ENTRIES = 80;
+  const ERROR_LOG_MAX_MSG_CHARS = 500;
+  const ERROR_LOG_MAX_DETAIL_CHARS = 320;
+  const ERROR_TOAST_RE = /\b(?:error|failed|failure|invalid|empty|denied|blocked|timed out|timeout|unavailable|exceeded|insufficient|interrupted|cannot|not found|not set|missing|rejected|mixed content|network)\b/i;
+  const BENIGN_TOAST_RE = /^(?:clipboard is empty|lore is already empty|no colors|no items|no headset tap detected)$/i;
+  let errorLogLoaded = false;
+  let errorLogLoadPromise = null;
+
+  function normalizeErrorLogEntry(raw) {
+    if (!raw || typeof raw !== 'object') return null;
+    const msg = String(raw.message || '').replace(/\s+/g, ' ').trim().slice(0, ERROR_LOG_MAX_MSG_CHARS);
+    if (!msg) return null;
+    const ts = Number(raw.ts);
+    const src = String(raw.source || 'App').replace(/[^A-Za-z0-9_\- ]/g, '').trim().slice(0, 24) || 'App';
+    const detail = String(raw.detail || '').replace(/\s+/g, ' ').trim().slice(0, ERROR_LOG_MAX_DETAIL_CHARS);
+    return {
+      ts: Number.isFinite(ts) && ts > 0 ? Math.round(ts) : Date.now(),
+      source: src,
+      message: msg,
+      detail
+    };
+  }
+
+  function normalizeErrorLog(rawList) {
+    if (!Array.isArray(rawList)) return [];
+    const out = [];
+    for (let i = 0; i < rawList.length; i++) {
+      const entry = normalizeErrorLogEntry(rawList[i]);
+      if (entry) out.push(entry);
+    }
+    if (out.length > ERROR_LOG_MAX_ENTRIES) {
+      return out.slice(out.length - ERROR_LOG_MAX_ENTRIES);
+    }
+    return out;
+  }
+
+  function persistErrorLog() {
+    if (!Array.isArray(state.errorLog)) state.errorLog = [];
+    if (state.errorLog.length > ERROR_LOG_MAX_ENTRIES) {
+      state.errorLog = state.errorLog.slice(state.errorLog.length - ERROR_LOG_MAX_ENTRIES);
+    }
+    idbPut('kv', { key: ERROR_LOG_KV_KEY, value: state.errorLog });
+  }
+
+  async function loadErrorLog() {
+    if (errorLogLoaded) return state.errorLog || [];
+    if (errorLogLoadPromise) return errorLogLoadPromise;
+    errorLogLoadPromise = (async () => {
+      try {
+        const rec = await idbGet('kv', ERROR_LOG_KV_KEY);
+        const stored = normalizeErrorLog(rec && rec.value);
+        const current = normalizeErrorLog(state.errorLog);
+        if (stored.length > 0 || current.length > 0) {
+          const merged = stored.slice();
+          const seen = new Set(merged.map((e) => `${e.ts}|${e.source}|${e.message}`));
+          current.forEach((e) => {
+            const sig = `${e.ts}|${e.source}|${e.message}`;
+            if (!seen.has(sig)) {
+              seen.add(sig);
+              merged.push(e);
+            }
+          });
+          merged.sort((a, b) => a.ts - b.ts);
+          state.errorLog = merged.slice(-ERROR_LOG_MAX_ENTRIES);
+        } else {
+          state.errorLog = [];
+        }
+        errorLogLoaded = true;
+        bus.emit('errorlog:updated');
+        return state.errorLog;
+      } catch (_) {
+        errorLogLoaded = true;
+        return state.errorLog || [];
+      } finally {
+        errorLogLoadPromise = null;
+      }
+    })();
+    return errorLogLoadPromise;
+  }
+
+  function logError(source, message, detail = '') {
+    const cleanMsg = String(message || '').replace(/\s+/g, ' ').trim().slice(0, ERROR_LOG_MAX_MSG_CHARS);
+    if (!cleanMsg) return null;
+    const cleanSrc = String(source || 'App').replace(/[^A-Za-z0-9_\- ]/g, '').trim().slice(0, 24) || 'App';
+    const cleanDetail = String(detail || '').replace(/\s+/g, ' ').trim().slice(0, ERROR_LOG_MAX_DETAIL_CHARS);
+    if (!Array.isArray(state.errorLog)) state.errorLog = [];
+
+    const now = Date.now();
+    const last = state.errorLog.length > 0 ? state.errorLog[state.errorLog.length - 1] : null;
+    if (last && (now - last.ts) <= 2000) {
+      const lastLow = last.message.toLowerCase();
+      const curLow = cleanMsg.toLowerCase();
+      if (lastLow === curLow || lastLow.startsWith(curLow) || curLow.startsWith(lastLow)) {
+        return last;
+      }
+    }
+
+    const entry = {
+      ts: now,
+      source: cleanSrc,
+      message: cleanMsg,
+      detail: cleanDetail
+    };
+    state.errorLog.push(entry);
+    if (state.errorLog.length > ERROR_LOG_MAX_ENTRIES) {
+      state.errorLog = state.errorLog.slice(state.errorLog.length - ERROR_LOG_MAX_ENTRIES);
+    }
+    if (errorLogLoaded) {
+      persistErrorLog();
+    } else {
+      loadErrorLog().then(() => persistErrorLog()).catch(() => {});
+    }
+    bus.emit('errorlog:updated');
+    return entry;
+  }
+
+  function clearErrorLog() {
+    state.errorLog = [];
+    errorLogLoaded = true;
+    persistErrorLog();
+    bus.emit('errorlog:updated');
+  }
+
+  function formatErrorLogTimestamp(ts) {
+    const d = new Date(Number(ts) || Date.now());
+    const pad2 = (n) => String(n).padStart(2, '0');
+    return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())} ${pad2(d.getHours())}:${pad2(d.getMinutes())}:${pad2(d.getSeconds())}`;
+  }
+
+  function formatErrorLogText() {
+    const list = Array.isArray(state.errorLog) ? state.errorLog : [];
+    const ver = (typeof window !== 'undefined' && window.APP_VERSION) ? window.APP_VERSION : 'unknown';
+    const lines = [
+      `Bossbucket v${ver} — Error Log`,
+      `Exported: ${formatErrorLogTimestamp(Date.now())}`,
+      `Entries: ${list.length} / ${ERROR_LOG_MAX_ENTRIES}`,
+      ''
+    ];
+    if (list.length === 0) {
+      lines.push('(No errors recorded)');
+    } else {
+      for (let i = 0; i < list.length; i++) {
+        const e = list[i];
+        if (!e) continue;
+        const det = e.detail ? ` | ${e.detail}` : '';
+        lines.push(`[${formatErrorLogTimestamp(e.ts)}] [${e.source || 'App'}] ${e.message}${det}`);
+      }
+    }
+    return lines.join('\n') + '\n';
+  }
+
+  if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+    window.addEventListener('error', (ev) => {
+      if (!ev) return;
+      const msg = (ev.error && ev.error.message) || ev.message || 'Unhandled runtime error';
+      const loc = ev.filename ? `${String(ev.filename).split('/').pop()}:${ev.lineno || 0}` : '';
+      logError('Runtime', msg, loc);
+    });
+    window.addEventListener('unhandledrejection', (ev) => {
+      if (!ev) return;
+      const reason = ev.reason;
+      if (reason && reason.name === 'AbortError') return;
+      const msg = (reason && typeof reason === 'object' && reason.message)
+        ? reason.message
+        : String(reason || 'Unhandled promise rejection');
+      logError('Promise', msg);
+    });
+    setTimeout(() => {
+      loadErrorLog().catch(() => {});
+    }, 0);
+  }
+
   function showToast(msg) {
-    toastEl.textContent = msg;
+    const text = String(msg === undefined || msg === null ? '' : msg);
+    toastEl.textContent = text;
     toastEl.classList.add('show');
     clearTimeout(toastTimer);
     toastTimer = setTimeout(() => {
       toastEl.classList.remove('show');
     }, 2000);
+    const trimmed = text.trim();
+    if (trimmed && ERROR_TOAST_RE.test(trimmed) && !BENIGN_TOAST_RE.test(trimmed)) {
+      logError('App', trimmed);
+    }
   }
 
   const MONTHS_SHORT_EN = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -9193,6 +9373,7 @@
     setAudioSessionType, setPreservesPitch, getDecodeAudioContext, closeDecodeAudioContext,
     getSharedDecodeAudioCtx: () => sharedDecodeAudioCtx,
     isVoiceTagPackActive, isPersonaTtsTagsActive, stripControlDirectives, hasSayOpenTag, stripSayWrappers, unwrapOuterSpeechQuotes, stripInlineDashAttribution, extractSayBlocks, extractQuotedOrDashDialogue, extractDialogueOnlySpeech, stripWhitelistedTtsTags, stripTtsTagsOutsideCode,
+    ERROR_LOG_MAX_ENTRIES, logError, loadErrorLog, clearErrorLog, formatErrorLogText,
     sanitizeTextForLlmHistory, parseResponseErrorText
   };
 })(window.APP = window.APP || {});

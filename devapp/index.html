@@ -738,22 +738,22 @@
                                 </div>
                               </div>
 
-                              <!-- Prompted TTS (Tagging instructions + Voice Direction) -->
+                              <!-- Prompted TTS (Tagging Instructions + Voice Direction) -->
                               <div class="audio-section tagpack-gemini-section" id="tagPackGeminiSection">
                                 <div class="section-label" hidden aria-hidden="true">Prompted TTS</div>
                                 <div class="audio-card is-grouped" id="tagPackGeminiCard">
-                                  <div class="audio-field-row tagpack-direction-row" id="tagPackTtsSystemPromptRow">
-                                    <span class="audio-field-label">Tagging instructions</span>
-                                    <button class="audio-select-btn tagpack-direction-btn" id="tagPackTtsSystemPromptBtn" type="button" aria-label="Edit Tagging instructions">
-                                      <span id="tagPackTtsSystemPromptPreview"></span>
+                                  <div class="audio-field-row tagpack-direction-row" id="tagPackVoiceDirectionRow">
+                                    <span class="audio-field-label">Tagging Instructions</span>
+                                    <button class="audio-select-btn tagpack-direction-btn" id="tagPackVoiceDirectionBtn" type="button" aria-label="Edit Tagging Instructions">
+                                      <span id="tagPackVoiceDirectionPreview"></span>
                                       <svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><polyline points="9 6 15 12 9 18"></polyline></svg>
                                     </button>
                                   </div>
 
-                                  <div class="audio-field-row tagpack-direction-row" id="tagPackVoiceDirectionRow">
+                                  <div class="audio-field-row tagpack-direction-row" id="tagPackTtsSystemPromptRow">
                                     <span class="audio-field-label">Voice Direction</span>
-                                    <button class="audio-select-btn tagpack-direction-btn" id="tagPackVoiceDirectionBtn" type="button" aria-label="Edit Voice Direction">
-                                      <span id="tagPackVoiceDirectionPreview"></span>
+                                    <button class="audio-select-btn tagpack-direction-btn" id="tagPackTtsSystemPromptBtn" type="button" aria-label="Edit Voice Direction">
+                                      <span id="tagPackTtsSystemPromptPreview"></span>
                                       <svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><polyline points="9 6 15 12 9 18"></polyline></svg>
                                     </button>
                                   </div>
@@ -2553,6 +2553,34 @@
                                 <div class="cs-bottom-actions">
                                   <button class="cs-reset-btn" id="csResetBtn" type="button" disabled>Reset</button>
                                 </div>
+                              </div>
+                            </div>
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+
+                  <div class="audio-accordion is-sub" id="errorLogAccordion">
+                      <button class="audio-accordion-trigger" id="errorLogAccordionBtn" type="button" aria-expanded="false" aria-controls="errorLogAccordionCollapse">
+                        <span>Error Log</span>
+                        <span class="accordion-trigger-right">
+                          <span class="accordion-balance-val" id="errorLogBtnVal">0</span>
+                          <svg class="chev" viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9"></polyline></svg>
+                        </span>
+                      </button>
+                      <div class="audio-accordion-collapse" id="errorLogAccordionCollapse">
+                        <div class="audio-accordion-inner">
+                          <div class="drawer-accordion-plaque">
+                            <div class="backup-accordion-stack" id="errorLogAccordionBody">
+                              <div class="drawer-section-card error-log-card" id="errorLogCard">
+                                <div class="error-log-head">
+                                  <span class="error-log-meta" id="errorLogMeta">0 / 80 entries</span>
+                                </div>
+                                <textarea class="error-log-output" id="errorLogOutput" readonly spellcheck="false" placeholder="No errors recorded." aria-label="Error log"></textarea>
+                              </div>
+                              <div class="error-log-actions">
+                                <button class="error-log-btn is-primary" id="errorLogSaveBtn" type="button" disabled>Save .txt</button>
+                                <button class="error-log-btn" id="errorLogClearBtn" type="button" disabled>Clear</button>
                               </div>
                             </div>
                           </div>

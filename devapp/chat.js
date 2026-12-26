@@ -22,7 +22,7 @@
     formatUsd3, showToast, formatCompactTimestamp, formatAbsoluteChatDate, getActiveChat,
     createNewChatObject, sortChatsPinnedFirst,
     stripControlDirectives, extractDialogueOnlySpeech, stripTtsTagsOutsideCode, sanitizeTextForLlmHistory, parseResponseErrorText,
-    escapeHtml
+    logError, escapeHtml
   } = core;
 
   /* =========================================================================
@@ -3003,6 +3003,9 @@
       '- Writes (Directive-Only): read/list/search freely to inspect, but NEVER mutate state (tools, [[VOICE:...]], [[HANDOFF:...]]) on feedback, critique, or discussion — propose and wait. Act ONLY on an explicit user command (abstract targets like "nice color" or "warmer voice" are valid inside a command).'
     );
     lines.push(
+      '- Task & Tool Resilience: if a tool fails, parameters are missing or unclear, or you are unsure a requested action can succeed, NEVER stop with an empty reply; concisely explain why it cannot be done or ask one clear clarifying question so the task continues smoothly.'
+    );
+    lines.push(
       '- Attachments: on [client_note: attachment_prompt=ask; label="X"] ask concisely if user wants to keep X in cache; on resolve append [att:keep] at end ONLY if user agrees, else omit/[att:offload]; on resolve_and_ask do both.'
     );
 
@@ -4393,16 +4396,21 @@
     };
 
     const failCompletion = (errorText) => {
+      if (typeof logError === 'function') {
+        logError('Chat', errorText, capturedModelLabel || '');
+      }
       finalizeTtsStreamAbort('stream_error');
       if (sendRecovery && !sendRecovery.restored && !sendRecovery.aborted && state.activeChatId === chat.id) {
         restoredToComposer = restoreFailedSendToComposer(chat, aiId, sendRecovery);
         if (restoredToComposer) {
           if (activeSendRecovery === sendRecovery) activeSendRecovery = null;
           showToast(formatErrorToastText(errorText));
+          bus.emit('ai:error', { msgId: aiId, error: errorText });
           return;
         }
       }
       setAssistantError(chat, aiMsg, errorText);
+      bus.emit('ai:error', { msgId: aiId, error: errorText });
     };
 
     if (!capturedModelId) {
@@ -4978,6 +4986,7 @@
     const executedReadToolSigs = new Set();
     let sseBudgetRetries = 0;
     let emptyAfterToolRetries = 0;
+    let lastToolFailureMsg = '';
 
     try {
       for (let toolRound = 0; toolRound <= MAX_TOOL_ROUNDS; toolRound++) {
@@ -5419,6 +5428,7 @@
             const callName = tc.name;
             let resultStr = '';
 
+            try {
             if (isWebSearchToolName(callName)) {
               const normArgs = parseToolArgumentsSafe(tc.arguments) || {};
               const sig = `web_search:${JSON.stringify({
@@ -5543,6 +5553,30 @@
             } else {
               resultStr = JSON.stringify({ ok: false, error: `Unknown tool: ${callName}` });
             }
+            } catch (toolExecErr) {
+              if (state.generatingMsgId !== aiId || controller.signal.aborted || (toolExecErr && toolExecErr.name === 'AbortError')) {
+                throw toolExecErr;
+              }
+              const errMsg = (toolExecErr && toolExecErr.message) ? toolExecErr.message : 'Unexpected tool execution error.';
+              resultStr = JSON.stringify({ ok: false, error: errMsg });
+            }
+
+            if (resultStr && resultStr.includes('"ok":false')) {
+              try {
+                const parsedToolRes = JSON.parse(resultStr);
+                if (parsedToolRes && parsedToolRes.ok === false && !parsedToolRes.needs_confirmation && !parsedToolRes.ambiguous) {
+                  const errTxt = String(parsedToolRes.error || parsedToolRes.message || 'Tool call failed').trim();
+                  lastToolFailureMsg = errTxt;
+                  if (typeof logError === 'function') {
+                    logError('Tool', `${callName}: ${errTxt}`, capturedModelLabel || '');
+                  }
+                  if (!parsedToolRes.recovery_hint) {
+                    parsedToolRes.recovery_hint = 'Do not abort silently or return an empty reply. Briefly explain to the user why this step could not be completed, or ask one concise clarifying question.';
+                    resultStr = JSON.stringify(parsedToolRes);
+                  }
+                }
+              } catch (_) {}
+            }
 
             requestBody.messages.push({
               role: 'tool',
@@ -5585,25 +5619,24 @@
           }
         }
 
-        // If the model returned empty text right after tool execution, retry once with tool_choice='none' (preserves KV-cache prefix)
+        // If the model returned empty text (on initial round or after tool execution), retry once with tool_choice='none'
         if (
           !streamError &&
           !roundAssistantText.trim() &&
           aiMsg.images.length === 0 &&
           allRoundCalls.length === 0 &&
-          toolRound > 0 &&
           emptyAfterToolRetries < 1
         ) {
           emptyAfterToolRetries += 1;
           if (requestBody.tools) {
             requestBody.tool_choice = 'none';
           }
-          if (endpoint.protocol !== 'anthropic') {
-            requestBody.messages.push({
-              role: 'user',
-              content: '[client_note: tool_results_ready] Now answer the user directly based on the tool results above.'
-            });
-          }
+          requestBody.messages.push({
+            role: 'user',
+            content: toolRound > 0
+              ? '[client_note: tool_results_ready] Answer the user directly based on the tool results above. If a tool failed or parameters were unclear, briefly explain why or ask one concise clarifying question.'
+              : '[client_note: empty_response_retry] Your previous response was empty. Reply directly to the user; if you are unsure how to complete the request or need missing details, explain briefly or ask one concise clarifying question.'
+          });
           aiMsg.liveThinking = 'Finalizing response…';
           APP.feed.scheduleStreamUpdate(aiMsg);
           toolRound -= 1;
@@ -5619,6 +5652,7 @@
             parseGeminiQuotaError(streamError.message, apiModelId);
             bus.emit('balance:updated');
           }
+          const formattedStreamErr = formatApiErrorForChat(streamError.code, streamError.message, usingFlex, capturedModelLabel);
           const partialRaw = stripLeakedSpeakerPrefix(
             stripControlDirectives(stripAttControlTags(rawAssistantText, false), false),
             capturedPersonaName,
@@ -5628,15 +5662,18 @@
             ? extractDialogueOnlySpeech(partialRaw, { streaming: false })
             : partialRaw;
           if (partialClean) {
+            if (typeof logError === 'function') {
+              logError('Chat', formattedStreamErr, capturedModelLabel || '');
+            }
             finalizeTtsStreamEnd(partialRaw);
-            aiMsg.plainText = `${partialClean}\n\n[${formatApiErrorForChat(streamError.code, streamError.message, usingFlex, capturedModelLabel)}]`;
+            aiMsg.plainText = `${partialClean}\n\n[${formattedStreamErr}]`;
             aiMsg.liveThinking = null;
             aiMsg.streaming = false;
             aiMsg.html = APP.feed.renderMarkdown(aiMsg.plainText, false);
             await persistInlineAiImagesToMedia(aiMsg);
             if (!chat._deleted) persistChat(chat);
           } else {
-            failCompletion(formatApiErrorForChat(streamError.code, streamError.message, usingFlex, capturedModelLabel));
+            failCompletion(formattedStreamErr);
           }
         } else {
           const { text: finalText, rawTextForTts, usedToolCalls } = await finalizeResponseWithTools(allRoundCalls);
@@ -5650,6 +5687,18 @@
               if (!chat._deleted) persistChat(chat);
               finalizeTtsStreamAbort('handoff_empty');
               pendingNextHandoff = Object.assign({ prevMsgId: null }, handoffInfo);
+            } else if (!(activeSpeechMode === 'dialogue_only' && rawTextForTts) && (state.handsFree || lastToolFailureMsg)) {
+              if (typeof logError === 'function') {
+                logError('Chat', 'Model returned an empty response (recovered gracefully).', lastToolFailureMsg || capturedModelLabel || '');
+              }
+              const recoveryText = lastToolFailureMsg
+                ? `I couldn't complete that action (${lastToolFailureMsg}). Could you clarify what you'd like me to do?`
+                : 'I could not complete that request as stated. Could you repeat or clarify what you need?';
+              aiMsg.plainText = recoveryText;
+              aiMsg.html = APP.feed.renderMarkdown(recoveryText, false);
+              chat.lastApiAt = Date.now();
+              if (!chat._deleted) persistChat(chat);
+              finalizeTtsStreamEnd(recoveryText);
             } else {
               const emptyReason = activeSpeechMode === 'dialogue_only' && rawTextForTts
                 ? 'Response contained no character speech (Speech Filter: Dialogue only).'

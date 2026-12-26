@@ -5205,7 +5205,7 @@ html.pin-locked .pin-lock-cancel-btn {
   padding: 6px 0 12px;
 }
 
-/* Open accordion bottom clearance = 2x previous open spacing with centered tapered divider */
+/* Open accordion bottom clearance = 2x previous open spacing (no divider line) */
 #drawer .drawer-accordions-group > .audio-accordion:not(:last-child) .drawer-accordion-plaque {
   position: relative;
   padding-bottom: 30px;
@@ -5227,23 +5227,6 @@ html.pin-locked .pin-lock-cancel-btn {
   margin-bottom: 18px;
 }
 
-#drawer .drawer-accordions-group > .audio-accordion:not(:last-child) .drawer-accordion-plaque::after,
-#drawer .drawer-advanced-stack > .audio-accordion.is-sub:not(:last-child) .drawer-accordion-plaque::after {
-  content: "";
-  position: absolute;
-  left: 18px;
-  right: 18px;
-  bottom: 12px;
-  height: var(--panel-divider-h, 1.25px);
-  pointer-events: none;
-  background: linear-gradient(
-    90deg,
-    color-mix(in srgb, var(--panel-header-divider-color) 0%, transparent) 0%,
-    var(--panel-header-divider-color) 14%,
-    var(--panel-header-divider-color) 86%,
-    color-mix(in srgb, var(--panel-header-divider-color) 0%, transparent) 100%
-  );
-}
 
 /* Typography (+1px everywhere, +2px on accordions; #audioPanel/#personaPanel use --panel-* text tokens) */
 #audioPanel.slide-panel .section-label,
@@ -9322,6 +9305,96 @@ html.cs-override .media-mgr-card::before {
   border-radius: 5px;
   background: rgba(255, 255, 255, 0.09);
   color: rgba(210, 216, 232, 0.78);
+}
+
+/* Error Log Accordion inside Settings Drawer */
+#drawer .error-log-card {
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+#drawer .error-log-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+#drawer .error-log-meta {
+  font-family: var(--font-sans);
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--panel-muted-color, var(--text-meta));
+  font-variant-numeric: tabular-nums;
+}
+
+#drawer .error-log-output {
+  width: 100%;
+  min-height: 150px;
+  max-height: 280px;
+  padding: 10px 11px;
+  border: none;
+  border-radius: 12px;
+  background-color: var(--bg-drawer-input);
+  color: var(--panel-param-color, var(--text-header));
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  line-height: 1.48;
+  resize: vertical;
+  overflow-y: auto;
+  white-space: pre-wrap;
+  word-break: break-word;
+  -webkit-overflow-scrolling: touch;
+  user-select: text;
+  -webkit-user-select: text;
+}
+
+#drawer .error-log-output::placeholder {
+  color: var(--text-dim);
+  font-family: var(--font-sans);
+  font-size: 13px;
+}
+
+#drawer .error-log-actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  width: 100%;
+}
+
+#drawer .error-log-btn {
+  width: 100%;
+  height: 44px;
+  min-height: 44px;
+  border-radius: var(--radius-pill);
+  background-color: var(--panel-plaque-bg);
+  color: var(--panel-param-color);
+  font-family: var(--font-sans);
+  font-size: 14.5px;
+  font-weight: 540;
+  letter-spacing: -0.01em;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: background-color 0.14s ease, color 0.14s ease, transform 0.1s ease, opacity 0.14s ease;
+}
+
+#drawer .error-log-btn.is-primary {
+  background-color: var(--save-bg);
+  color: var(--save-fg);
+  font-weight: 600;
+}
+
+#drawer .error-log-btn:active:not(:disabled) {
+  opacity: 0.86;
+  transform: scale(0.985);
+}
+
+#drawer .error-log-btn:disabled {
+  opacity: 0.4;
+  pointer-events: none;
 }
 
 /* styles-panels */
