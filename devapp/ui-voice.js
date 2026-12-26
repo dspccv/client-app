@@ -119,8 +119,9 @@
     }
   }
 
-  async function pasteVoicePresetSettingsFromClipboard() {
+  async function pasteVoicePresetSettingsFromClipboard(opts = null) {
     if (state.micState !== 'idle') return;
+    const o = opts && typeof opts === 'object' ? opts : {};
 
     if (!navigator.clipboard || typeof navigator.clipboard.readText !== 'function') {
       showToast('Clipboard access unavailable');
@@ -192,6 +193,9 @@
 
     state.voicePresets[newVoiceId] = normalized;
     selectVoicePresetByKey(newVoiceId, { source: 'manual' });
+    if (o.linkToPersonaDraft && state.personaDraft && typeof state.personaDraft === 'object') {
+      state.personaDraft.linkedVoice = normalized.id;
+    }
     if (ui.syncPersonaUI) ui.syncPersonaUI();
     refreshVoicePickerIfOpen();
     persistSettings(true);
@@ -1296,8 +1300,9 @@
     return (models[0] && models[0].id) ? models[0].id : 'google/gemini-3.8-flash-lite-tts';
   }
 
-  function createNewDefaultVoicePreset() {
+  function createNewDefaultVoicePreset(opts = null) {
     if (state.micState !== 'idle') return;
+    const o = opts && typeof opts === 'object' ? opts : {};
     ensureVoicePresetsNormalized(state.voicePresets);
     const presets = state.voicePresets || {};
     const keys = Object.keys(presets);
@@ -1329,13 +1334,17 @@
 
     state.voicePresets[newKey] = freshPreset;
     selectVoicePresetByKey(newKey, { source: 'manual' });
+    if (o.linkToPersonaDraft && state.personaDraft && typeof state.personaDraft === 'object') {
+      state.personaDraft.linkedVoice = freshPreset.id;
+    }
     if (ui.syncPersonaUI) ui.syncPersonaUI();
     persistSettings(true);
     showToast(`Created: ${newKey}`);
   }
 
-  function duplicateActiveVoicePreset(explicitKey = null) {
+  function duplicateActiveVoicePreset(explicitKey = null, opts = null) {
     if (state.micState !== 'idle') return;
+    const o = opts && typeof opts === 'object' ? opts : {};
     const resolvedExplicit = explicitKey ? resolveVoicePresetKey(explicitKey) : '';
     const targetKey = (resolvedExplicit && state.voicePresets && state.voicePresets[resolvedExplicit])
       ? resolvedExplicit
@@ -1388,6 +1397,9 @@
       scheduleLiveDspRepatch(true);
     } else {
       selectVoicePresetByKey(newKey, { source: 'manual' });
+    }
+    if (o.linkToPersonaDraft && state.personaDraft && typeof state.personaDraft === 'object') {
+      state.personaDraft.linkedVoice = clonedSaved.id;
     }
     if (ui.syncPersonaUI) ui.syncPersonaUI();
     persistSettings(true);
@@ -1515,19 +1527,38 @@
     }
 
     const isPersonaCtx = kind === 'persona';
+    const isLinkedVoiceCtx = kind === 'linkedVoice';
     const targetPersonaIdx = isPersonaCtx
       ? (Number.isInteger(cfgOpts.targetIdx) ? cfgOpts.targetIdx : state.activePersonaIndex)
       : null;
-    const targetVoiceKey = !isPersonaCtx
-      ? ((cfgOpts.targetKey && state.voicePresets && state.voicePresets[cfgOpts.targetKey]) ? cfgOpts.targetKey : state.activeVoicePreset)
-      : null;
+    const targetVoiceKey = isLinkedVoiceCtx
+      ? ((cfgOpts.targetKey && state.voicePresets && state.voicePresets[cfgOpts.targetKey]) ? cfgOpts.targetKey : '')
+      : (!isPersonaCtx
+        ? ((cfgOpts.targetKey && state.voicePresets && state.voicePresets[cfgOpts.targetKey]) ? cfgOpts.targetKey : state.activeVoicePreset)
+        : null);
 
+    const lockNonNew = isLinkedVoiceCtx && !targetVoiceKey;
     const canDelete = isPersonaCtx
       ? (Array.isArray(state.personas) && state.personas.length > 1)
-      : (Object.keys(state.voicePresets || {}).length > 1);
+      : (!lockNonNew && Object.keys(state.voicePresets || {}).length > 1);
     const importDisabled = isPersonaCtx && Boolean(ui.isPersonaCardBusy && ui.isPersonaCardBusy());
 
-    voicePresetCtxMenuEl.setAttribute('aria-label', isPersonaCtx ? 'Persona actions' : 'Voice preset actions');
+    voicePresetCtxMenuEl.setAttribute(
+      'aria-label',
+      isPersonaCtx ? 'Persona actions' : (isLinkedVoiceCtx ? 'Linked voice actions' : 'Voice preset actions')
+    );
+
+    const lockCls = lockNonNew ? ' is-disabled' : '';
+    const lockAttr = lockNonNew ? ' disabled aria-disabled="true"' : '';
+    const editVoiceSvg = '<svg viewBox="0 0 24 24"><line x1="4" y1="7" x2="20" y2="7"></line><line x1="4" y1="17" x2="20" y2="17"></line><circle cx="9" cy="7" r="2.2"></circle><circle cx="15" cy="17" r="2.2"></circle></svg>';
+
+    const editActionHtml = isLinkedVoiceCtx
+      ? `
+      <button type="button" class="vp-ctx-item${lockCls}" role="menuitem" data-vp-action="edit"${lockAttr}>
+        <span>Edit</span>
+        <span class="vp-ctx-icon" aria-hidden="true">${editVoiceSvg}</span>
+      </button>`
+      : '';
 
     const extraActionsHtml = isPersonaCtx
       ? `
@@ -1541,11 +1572,11 @@
         </button>
       `
       : `
-        <button type="button" class="vp-ctx-item" role="menuitem" data-vp-action="copy-settings">
+        <button type="button" class="vp-ctx-item${lockCls}" role="menuitem" data-vp-action="copy-settings"${lockAttr}>
           <span>Copy Settings</span>
           <span class="vp-ctx-icon" aria-hidden="true">${ICONS.copy}</span>
         </button>
-        <button type="button" class="vp-ctx-item" role="menuitem" data-vp-action="paste-settings">
+        <button type="button" class="vp-ctx-item${lockCls}" role="menuitem" data-vp-action="paste-settings"${lockAttr}>
           <span>Paste Settings</span>
           <span class="vp-ctx-icon" aria-hidden="true">${ICONS.paste}</span>
         </button>
@@ -1555,12 +1586,12 @@
       <button type="button" class="vp-ctx-item" role="menuitem" data-vp-action="new">
         <span>New</span>
         <span class="vp-ctx-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><line x1="12" y1="5" x2="12" y2="19"></line><line x1="5" y1="12" x2="19" y2="12"></line></svg></span>
-      </button>
-      <button type="button" class="vp-ctx-item" role="menuitem" data-vp-action="rename">
+      </button>${editActionHtml}
+      <button type="button" class="vp-ctx-item${lockCls}" role="menuitem" data-vp-action="rename"${lockAttr}>
         <span>Rename</span>
         <span class="vp-ctx-icon" aria-hidden="true">${ICONS.editPencil}</span>
       </button>
-      <button type="button" class="vp-ctx-item" role="menuitem" data-vp-action="duplicate">
+      <button type="button" class="vp-ctx-item${lockCls}" role="menuitem" data-vp-action="duplicate"${lockAttr}>
         <span>Duplicate</span>
         <span class="vp-ctx-icon" aria-hidden="true">${ICONS.copy}</span>
       </button>
@@ -1580,13 +1611,20 @@
         closeVoicePresetContextMenu();
         if (action === 'new') {
           if (isPersonaCtx) { if (ui.createNewDefaultPersona) ui.createNewDefaultPersona(); }
-          else createNewDefaultVoicePreset();
+          else createNewDefaultVoicePreset({ linkToPersonaDraft: isLinkedVoiceCtx });
+        } else if (action === 'edit') {
+          if (targetVoiceKey && state.voicePresets && state.voicePresets[targetVoiceKey]) {
+            if (state.activeVoicePreset !== targetVoiceKey) {
+              selectVoicePresetByKey(targetVoiceKey, { source: 'manual' });
+            }
+            setBottomPanel('audio');
+          }
         } else if (action === 'rename') {
           if (isPersonaCtx) { if (ui.renameActivePersona) ui.renameActivePersona(targetPersonaIdx); }
           else renameActiveVoicePreset(targetVoiceKey);
         } else if (action === 'duplicate') {
           if (isPersonaCtx) { if (ui.duplicateActivePersona) ui.duplicateActivePersona(targetPersonaIdx); }
-          else duplicateActiveVoicePreset(targetVoiceKey);
+          else duplicateActiveVoicePreset(targetVoiceKey, { linkToPersonaDraft: isLinkedVoiceCtx });
         } else if (action === 'delete') {
           if (isPersonaCtx) { if (ui.requestDeleteActivePersona) ui.requestDeleteActivePersona(targetPersonaIdx); }
           else requestDeleteActiveVoicePreset(targetVoiceKey);
@@ -1597,7 +1635,7 @@
         } else if (action === 'copy-settings') {
           copyVoicePresetSettingsToClipboard(targetVoiceKey);
         } else if (action === 'paste-settings') {
-          pasteVoicePresetSettingsFromClipboard(targetVoiceKey);
+          pasteVoicePresetSettingsFromClipboard({ linkToPersonaDraft: isLinkedVoiceCtx });
         }
       });
     });

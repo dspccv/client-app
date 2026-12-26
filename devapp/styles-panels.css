@@ -726,6 +726,30 @@
   line-height: 1.05;
 }
 
+/* Expanded 7-button spacing when Dev Tools Chat Properties (i) button is hidden */
+.history-header-bar:not(.is-searching):has(.history-props-btn[hidden]) .chat-create-actions,
+.history-header-bar:not(.is-searching):has(.history-props-btn[hidden]) .history-right-actions {
+  gap: 12px;
+}
+
+.history-header-bar:not(.is-searching):has(.history-props-btn[hidden]) .history-ico-btn {
+  width: 42px;
+  height: 42px;
+  min-width: 42px;
+  min-height: 42px;
+}
+
+.history-header-bar:not(.is-searching):has(.history-props-btn[hidden]) .history-ico-btn svg,
+.history-header-bar:not(.is-searching):has(.history-props-btn[hidden]) .history-search-ico {
+  width: 24px;
+  height: 24px;
+}
+
+.history-header-bar:not(.is-searching):has(.history-props-btn[hidden]) .chat-create-actions .history-ico-btn svg {
+  width: 28px;
+  height: 28px;
+}
+
 @media (max-width: 414px), (min-width: 520px) {
   .history-header-bar {
     gap: 4px;
@@ -752,6 +776,30 @@
   .chat-create-actions .history-ico-btn svg {
     width: 25px;
     height: 25px;
+  }
+
+  /* 390px (iPhone 12 & desktop shell) with (i) hidden: 7 spacious icons (40px hit, 24/28px glyph, 9px gap, 33px center breathing room) */
+  .history-header-bar:not(.is-searching):has(.history-props-btn[hidden]) .chat-create-actions,
+  .history-header-bar:not(.is-searching):has(.history-props-btn[hidden]) .history-right-actions {
+    gap: 9px;
+  }
+
+  .history-header-bar:not(.is-searching):has(.history-props-btn[hidden]) .history-ico-btn {
+    width: 40px;
+    height: 40px;
+    min-width: 40px;
+    min-height: 40px;
+  }
+
+  .history-header-bar:not(.is-searching):has(.history-props-btn[hidden]) .history-ico-btn svg,
+  .history-header-bar:not(.is-searching):has(.history-props-btn[hidden]) .history-search-ico {
+    width: 24px;
+    height: 24px;
+  }
+
+  .history-header-bar:not(.is-searching):has(.history-props-btn[hidden]) .chat-create-actions .history-ico-btn svg {
+    width: 28px;
+    height: 28px;
   }
 
   .history-search-titles-lbl,
@@ -1857,6 +1905,22 @@
   padding: 0 4px 2px;
   text-shadow: 0 1px 12px rgba(0, 0, 0, 0.55);
   pointer-events: none;
+}
+
+.ios-text-modal-title-count {
+  margin-left: 6px;
+  font-size: 13.5px;
+  font-weight: 450;
+  font-variant-numeric: tabular-nums;
+  color: var(--panel-muted-color, #96979e);
+}
+
+.ios-text-modal-title-count.is-near-limit {
+  color: #e8ba4c;
+}
+
+.ios-text-modal-title-count.is-at-limit {
+  color: var(--rec-red, #f05d62);
 }
 
 .ios-text-modal-field-wrap {
@@ -6465,6 +6529,132 @@ html.pin-locked .pin-lock-cancel-btn {
   height: 19px;
   flex-shrink: 0;
   pointer-events: none;
+}
+
+/* Concentric leading icon circle inside Persona / Linked Voice / Voice preset pills (46px pill -> 32px circle, 7px uniform margin) */
+#audioPanel.slide-panel .audio-preset-btn.has-leading-ico,
+#personaPanel.slide-panel .audio-preset-btn.has-leading-ico {
+  padding-left: 7px;
+}
+
+#audioPanel.slide-panel .preset-leading-wrap,
+#personaPanel.slide-panel .preset-leading-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+}
+
+#audioPanel.slide-panel .preset-leading-ico,
+#personaPanel.slide-panel .preset-leading-ico {
+  width: 32px;
+  height: 32px;
+  flex: 0 0 32px;
+  border-radius: 50%;
+  background-color: var(--panel-btn-bg);
+  color: var(--panel-param-color);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+}
+
+#audioPanel.slide-panel .preset-leading-ico svg,
+#personaPanel.slide-panel .preset-leading-ico svg {
+  width: 17px;
+  height: 17px;
+  stroke: currentColor;
+  fill: none;
+  stroke-width: 1.9;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  display: block;
+  flex-shrink: 0;
+}
+
+#audioPanel.slide-panel .preset-leading-label,
+#personaPanel.slide-panel .preset-leading-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Persona "Built on:" metadata readout under Linked voice (matched to .persona-selfhost-hint) */
+#personaPanel.slide-panel .persona-setup-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 4px 10px 0 var(--voice-label-rail, 18px);
+  font-family: var(--font-sans);
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: var(--panel-muted-color);
+}
+
+#personaPanel.slide-panel .persona-setup-meta-title {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--panel-muted-color);
+  opacity: 0.88;
+}
+
+#personaPanel.slide-panel .persona-setup-meta-row {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+}
+
+#personaPanel.slide-panel .persona-setup-meta-ico {
+  width: 13px;
+  height: 13px;
+  flex: 0 0 13px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  opacity: 0.88;
+}
+
+#personaPanel.slide-panel .persona-setup-meta-ico svg {
+  width: 13px;
+  height: 13px;
+  stroke: currentColor;
+  fill: none;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  display: block;
+}
+
+#personaPanel.slide-panel .persona-setup-meta-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Hard Rules header with live character limit indicator */
+#personaPanel.slide-panel .persona-hardrules-head {
+  gap: 6px;
+}
+
+#personaPanel.slide-panel .persona-hardrules-limit {
+  font-size: 12.5px;
+  font-weight: 450;
+  font-variant-numeric: tabular-nums;
+  color: var(--panel-muted-color);
+  transition: color 0.14s ease;
+}
+
+#personaPanel.slide-panel .persona-hardrules-limit.is-near-limit {
+  color: #e8ba4c;
+}
+
+#personaPanel.slide-panel .persona-hardrules-limit.is-at-limit {
+  color: var(--rec-red, #f05d62);
 }
 
 /* Buttons adopt Liquid Glass rim derived strictly from base plaque hue (zero drop shadow) */

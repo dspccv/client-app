@@ -1190,7 +1190,8 @@
     workingDocMax: 40000,
     workingDocUndoMax: 5,
     directivesMaxChars: 3000,
-    directivesMaxItems: 30
+    directivesMaxItems: 30,
+    personaHardRulesMax: 1200
   });
 
   function generatePersonaId() {
@@ -2242,6 +2243,9 @@
       nickname: typeof src.nickname === 'string' ? src.nickname.trim().slice(0, 64) : '',
       mode,
       instructions: typeof src.instructions === 'string' ? src.instructions : '',
+      hardRules: typeof src.hardRules === 'string'
+        ? src.hardRules.replace(/\r\n/g, '\n').slice(0, CHAT_MEMORY_LIMITS.personaHardRulesMax)
+        : '',
       lore: typeof src.lore === 'string' ? src.lore : '',
       scenario: typeof src.scenario === 'string' ? src.scenario : '',
       mesExample: typeof src.mesExample === 'string' ? src.mesExample : '',
@@ -2871,6 +2875,10 @@
     if (dMode !== sMode) return true;
 
     if (normBody(draft.instructions) !== normBody(saved.instructions)) return true;
+    if (
+      normBody(draft.hardRules).slice(0, CHAT_MEMORY_LIMITS.personaHardRulesMax) !==
+      normBody(saved.hardRules).slice(0, CHAT_MEMORY_LIMITS.personaHardRulesMax)
+    ) return true;
     if (normBody(draft.lore) !== normBody(saved.lore)) return true;
     if (normBody(draft.scenario) !== normBody(saved.scenario)) return true;
     if (normBody(draft.mesExample) !== normBody(saved.mesExample)) return true;

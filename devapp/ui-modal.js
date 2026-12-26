@@ -471,12 +471,28 @@
     }
   }
 
+  function syncModalCharCounter(len) {
+    if (!titleEl || !activeSession || !activeSession.showCharCount || !activeSession.maxLength) return;
+    const maxLen = activeSession.maxLength;
+    let countEl = titleEl.querySelector('.ios-text-modal-title-count');
+    if (!countEl) {
+      titleEl.textContent = activeSession.title;
+      countEl = document.createElement('span');
+      countEl.className = 'ios-text-modal-title-count';
+      titleEl.appendChild(countEl);
+    }
+    countEl.textContent = `(${len.toLocaleString('en-US')} / ${maxLen.toLocaleString('en-US')})`;
+    countEl.classList.toggle('is-at-limit', len >= maxLen);
+    countEl.classList.toggle('is-near-limit', len < maxLen && len >= Math.round(maxLen * 0.9));
+  }
+
   function syncFieldUiState() {
     if (!activeSession) return;
     const field = getActiveField();
     const raw = field ? String(field.value || '') : '';
     const hasText = raw.length > 0;
     const isDirty = raw !== activeSession.initialValue;
+    syncModalCharCounter(raw.length);
 
     if (fieldWrapEl) {
       fieldWrapEl.classList.toggle('has-text', hasText);
@@ -1920,6 +1936,7 @@
     const maxLength = typeof o.maxLength === 'number' && Number.isFinite(o.maxLength) && o.maxLength > 0
       ? Math.floor(o.maxLength)
       : null;
+    const showCharCount = Boolean(o.showCharCount && maxLength);
     const trim = o.trim !== undefined ? Boolean(o.trim) : !multiline;
     const allowEmpty = o.allowEmpty !== undefined ? Boolean(o.allowEmpty) : multiline;
     const title = resolveTitle(o);
@@ -1971,6 +1988,7 @@
         confirmSave,
         confirmWhenValid,
         maxLength,
+        showCharCount,
         trim,
         allowEmpty,
         initialValue,

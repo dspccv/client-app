@@ -3537,12 +3537,19 @@
       ? sanitizeTextForLlmHistory(loreEval.activePromptBlock)
       : '';
     const postHistoryTail = charCardOn ? resolveCardText(activePersona && activePersona.postHistoryInstructions) : '';
+    const hardRulesCap = (CHAT_MEMORY_LIMITS && CHAT_MEMORY_LIMITS.personaHardRulesMax) || 1200;
+    const personaHardRules = !isMasterTurn
+      ? resolveCardText(activePersona && activePersona.hardRules).slice(0, hardRulesCap).trim()
+      : '';
     const directivesList = normalizeChatDirectives(chat && chat.directives);
 
     let directivesBlock = '';
-    if (directivesList.length > 0) {
+    if (personaHardRules || directivesList.length > 0) {
       const ruleLines = [];
       const exLines = [];
+      if (personaHardRules) {
+        ruleLines.push(`[persona_hard_rules]\n${personaHardRules}`);
+      }
       for (let di = 0; di < directivesList.length; di++) {
         const d = directivesList[di];
         if (d.kind === 'example') {

@@ -73,6 +73,10 @@
             if (csData.chatLight) csRoot.classList.add('cs-chat-light');
             if (csData.personaPickerLight) csRoot.classList.add('cs-persona-picker-light');
             if (csData.voicePickerLight) csRoot.classList.add('cs-voice-picker-light');
+            if (csData.noteLight) csRoot.classList.add('cs-note-light');
+            if (csData.noteBubbleLight) csRoot.classList.add('cs-note-bubble-light');
+            if (csData.noteInputLight) csRoot.classList.add('cs-note-input-light');
+            if (csData.noteBtnLight) csRoot.classList.add('cs-note-btn-light');
             if (csData.chatBg) {
               var tcMeta = document.querySelector('meta[name="theme-color"]');
               if (tcMeta) tcMeta.setAttribute('content', csData.chatBg);
@@ -444,8 +448,17 @@
           <section class="audio-section" id="audioUserPresetsSection">
             <div class="section-label">User Presets</div>
             <div class="audio-preset-row">
-              <button class="audio-preset-btn" id="voicePresetSelectBtn" type="button" data-popover="voicePreset" aria-haspopup="listbox">
-                <span id="voicePresetSelectLabel">Voice 1</span>
+              <button class="audio-preset-btn has-leading-ico" id="voicePresetSelectBtn" type="button" data-popover="voicePreset" aria-haspopup="listbox">
+                <span class="preset-leading-wrap">
+                  <span class="preset-leading-ico" aria-hidden="true">
+                    <svg viewBox="0 0 24 24">
+                      <path d="M11.2 5.4L6.6 9.1H3.6a1.1 1.1 0 0 0-1.1 1.1v3.6a1.1 1.1 0 0 0 1.1 1.1h3l4.6 3.7V5.4z"></path>
+                      <path d="M15.3 8.8a4.6 4.6 0 0 1 0 6.4"></path>
+                      <path d="M18.4 5.7a8.9 8.9 0 0 1 0 12.6"></path>
+                    </svg>
+                  </span>
+                  <span class="preset-leading-label" id="voicePresetSelectLabel">Voice 1</span>
+                </span>
                 <svg class="chev" viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9"></polyline></svg>
               </button>
               <button class="audio-preset-more-btn" id="voicePresetMoreBtn" type="button" aria-haspopup="menu" aria-label="Voice preset actions" title="Preset actions">
@@ -1057,8 +1070,16 @@
           <section class="audio-section" id="personaSelectorSection">
             <div class="section-label">Persona selector</div>
             <div class="audio-preset-row">
-              <button class="audio-preset-btn" id="personaSelectBtn" type="button" data-popover="personaPreset" aria-haspopup="listbox">
-                <span id="personaSelectLabel">Persona 1</span>
+              <button class="audio-preset-btn has-leading-ico" id="personaSelectBtn" type="button" data-popover="personaPreset" aria-haspopup="listbox">
+                <span class="preset-leading-wrap">
+                  <span class="preset-leading-ico" aria-hidden="true">
+                    <svg viewBox="0 0 24 24">
+                      <circle cx="12" cy="8.5" r="4"></circle>
+                      <path d="M4.5 20c1.2-3.6 4.1-5.5 7.5-5.5s6.3 1.9 7.5 5.5"></path>
+                    </svg>
+                  </span>
+                  <span class="preset-leading-label" id="personaSelectLabel">Persona 1</span>
+                </span>
                 <svg class="chev" viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9"></polyline></svg>
               </button>
               <button class="audio-preset-more-btn" id="personaMoreBtn" type="button" aria-haspopup="menu" aria-label="Persona actions" title="Persona actions">
@@ -1066,6 +1087,30 @@
               </button>
             </div>
             <input type="file" id="personaCardFileInput" accept=".png,.jpg,.jpeg,.webp,.heic,.heif,.json,.txt,.md,image/*,application/json,text/plain,text/markdown" hidden>
+          </section>
+
+          <!-- Linked voice + Built on summary -->
+          <section class="audio-section" id="personaLinkedVoiceSection">
+            <div class="section-label">Linked voice</div>
+            <div class="audio-preset-row">
+              <button class="audio-preset-btn has-leading-ico" id="personaLinkVoiceBtn" type="button" data-popover="personaLinkVoice" aria-haspopup="listbox">
+                <span class="preset-leading-wrap">
+                  <span class="preset-leading-ico" aria-hidden="true">
+                    <svg viewBox="0 0 24 24">
+                      <path d="M11.2 5.4L6.6 9.1H3.6a1.1 1.1 0 0 0-1.1 1.1v3.6a1.1 1.1 0 0 0 1.1 1.1h3l4.6 3.7V5.4z"></path>
+                      <path d="M15.3 8.8a4.6 4.6 0 0 1 0 6.4"></path>
+                      <path d="M18.4 5.7a8.9 8.9 0 0 1 0 12.6"></path>
+                    </svg>
+                  </span>
+                  <span class="preset-leading-label" id="personaLinkVoiceLabel">None</span>
+                </span>
+                <svg class="chev" viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9"></polyline></svg>
+              </button>
+              <button class="audio-preset-more-btn" id="personaLinkVoiceMoreBtn" type="button" aria-haspopup="menu" aria-label="Linked voice actions" title="Linked voice actions">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="1.75" fill="currentColor"></circle><circle cx="12" cy="12" r="1.75" fill="currentColor"></circle><circle cx="19" cy="12" r="1.75" fill="currentColor"></circle></svg>
+              </button>
+            </div>
+            <div class="persona-setup-meta" id="personaSetupMeta" hidden></div>
           </section>
 
           <!-- System instructions / Core Mandate -->
@@ -1083,6 +1128,24 @@
             </div>
           </section>
 
+          <!-- Hard Rules (Block 3 · Persistent high-priority persona directives) -->
+          <section class="audio-section" id="personaHardRulesSection">
+            <div class="section-label persona-hardrules-head">
+              <span id="personaHardRulesLabel">Hard Rules</span>
+              <span class="persona-hardrules-limit" id="personaHardRulesLimit">(0 / 1,200)</span>
+            </div>
+            <div class="audio-tagpack-wrap persona-mini-preview-wrap" id="personaHardRulesFieldWrap">
+              <textarea
+                class="audio-tagpack-textarea persona-mini-preview-ta"
+                id="personaHardRulesPreview"
+                readonly
+                tabindex="-1"
+                placeholder="Strict persistent rules (always enforced)..."
+                aria-label="Hard Rules"
+              ></textarea>
+            </div>
+          </section>
+
           <!-- Persona Settings Accordion (mirrors Preset Settings in #audioPanel) -->
           <section class="audio-section" id="personaSettingsSection">
             <div class="audio-accordion" id="personaSettingsAccordion">
@@ -1093,16 +1156,8 @@
               <div class="audio-accordion-collapse" id="personaSettingsCollapse">
                 <div class="audio-accordion-inner">
                   <div class="audio-accordion-stack" id="personaSettingsBody">
-                    <!-- Grouped Gray Card: Link Voice + Lock Model + Lock Reasoning + Access to other personas + Access to chat history -->
+                    <!-- Grouped Gray Card: Lock Model + Lock Reasoning + Access to other personas + Access to chat history + Master Mode -->
                     <div class="audio-card is-grouped" id="personaBaseCard">
-                      <div class="audio-field-row" id="personaLinkVoiceRow">
-                        <span class="audio-field-label">Link Voice</span>
-                        <button class="audio-select-btn" id="personaLinkVoiceBtn" type="button" data-popover="personaLinkVoice" aria-haspopup="listbox">
-                          <span id="personaLinkVoiceLabel">None</span>
-                          <svg class="chev" viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9"></polyline></svg>
-                        </button>
-                      </div>
-
                       <div class="audio-field-row persona-api-subrow" id="personaLockModelRow">
                         <span class="audio-field-label">Lock Model</span>
                         <button class="audio-select-btn" id="personaLockModelBtn" type="button" data-popover="personaLockModel" aria-haspopup="listbox">
@@ -1736,6 +1791,18 @@
                                 </div>
                               </div>
 
+                              <div class="audio-slider-block" id="micSensitivityBlock">
+                                <div class="section-label" title="Double-tap to reset">
+                                  <span>Mic Pickup Range:</span>
+                                  <strong class="section-label-val" id="micSensitivityVal">Normal · 50%</strong>
+                                </div>
+                                <div class="audio-slider-card">
+                                  <span class="slider-bound slider-bound-min">Headset</span>
+                                  <input type="range" class="mono-range" id="micSensitivitySlider" min="0" max="100" step="5" value="50" aria-label="Mic Pickup Range">
+                                  <span class="slider-bound slider-bound-max">Room</span>
+                                </div>
+                              </div>
+
                               <!-- Custom STT Provider Override (Custom API Key or Self-Host) -->
                               <div class="audio-field-row audio-row-card" id="micCustomSttToggleRow">
                                 <span class="audio-field-label">Custom STT Provider</span>
@@ -2255,6 +2322,111 @@
                                         <button class="paste-key-btn cs-color-clip-btn" type="button" data-cs-copy="chatGradientColor" aria-label="Copy Main chat bottom gradient color" title="Copy" disabled>
                                           <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2.5"></rect><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path></svg>
                                         </button>
+                                      </div>
+                                    </div>
+                                  </div>
+                                </div>
+
+                                <div class="audio-section" id="colorSchemeNoteModeSection">
+                                  <div class="section-label">Note Mode Colors</div>
+                                  <div class="audio-card is-grouped" id="colorSchemeNoteModeCard">
+                                    <div class="audio-field-row tagpack-direction-row cs-color-row" id="csNoteBgRow">
+                                      <span class="audio-field-label">Background</span>
+                                      <div class="cs-color-row-right">
+                                        <button class="audio-select-btn tagpack-direction-btn persona-ring-color-btn cs-color-pick-btn" id="csNoteBgBtn" type="button" aria-label="Background color" disabled>
+                                          <span class="persona-ring-color-val">
+                                            <span class="persona-ring-color-dot cs-bg-swatch-dot" id="csNoteBgSwatch" style="background-color:#151515;" aria-hidden="true"></span>
+                                            <span class="persona-ring-color-hex" id="csNoteBgLabel">#151515</span>
+                                          </span>
+                                        </button>
+                                        <div class="cs-color-clip-actions">
+                                          <button class="paste-key-btn cs-color-clip-btn" type="button" data-cs-paste="noteBg" aria-label="Paste Background color" title="Paste" disabled>
+                                            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"></path><rect x="8" y="2" width="8" height="4" rx="1" ry="1"></rect></svg>
+                                          </button>
+                                          <button class="paste-key-btn cs-color-clip-btn" type="button" data-cs-copy="noteBg" aria-label="Copy Background color" title="Copy" disabled>
+                                            <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2.5"></rect><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path></svg>
+                                          </button>
+                                        </div>
+                                      </div>
+                                    </div>
+
+                                    <div class="audio-field-row tagpack-direction-row cs-color-row" id="csNoteBubbleBgRow">
+                                      <span class="audio-field-label">User &amp; note bubbles</span>
+                                      <div class="cs-color-row-right">
+                                        <button class="audio-select-btn tagpack-direction-btn persona-ring-color-btn cs-color-pick-btn" id="csNoteBubbleBgBtn" type="button" aria-label="User &amp; note bubbles color" disabled>
+                                          <span class="persona-ring-color-val">
+                                            <span class="persona-ring-color-dot cs-bg-swatch-dot" id="csNoteBubbleBgSwatch" style="background-color:#1F1F1F;" aria-hidden="true"></span>
+                                            <span class="persona-ring-color-hex" id="csNoteBubbleBgLabel">#1F1F1F</span>
+                                          </span>
+                                        </button>
+                                        <div class="cs-color-clip-actions">
+                                          <button class="paste-key-btn cs-color-clip-btn" type="button" data-cs-paste="noteBubbleBg" aria-label="Paste User &amp; note bubbles color" title="Paste" disabled>
+                                            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"></path><rect x="8" y="2" width="8" height="4" rx="1" ry="1"></rect></svg>
+                                          </button>
+                                          <button class="paste-key-btn cs-color-clip-btn" type="button" data-cs-copy="noteBubbleBg" aria-label="Copy User &amp; note bubbles color" title="Copy" disabled>
+                                            <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2.5"></rect><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path></svg>
+                                          </button>
+                                        </div>
+                                      </div>
+                                    </div>
+
+                                    <div class="audio-field-row tagpack-direction-row cs-color-row" id="csNoteBubbleBorderRow">
+                                      <span class="audio-field-label">User bubble border</span>
+                                      <div class="cs-color-row-right">
+                                        <button class="audio-select-btn tagpack-direction-btn persona-ring-color-btn cs-color-pick-btn" id="csNoteBubbleBorderBtn" type="button" aria-label="User bubble border color" disabled>
+                                          <span class="persona-ring-color-val">
+                                            <span class="persona-ring-color-dot cs-bg-swatch-dot" id="csNoteBubbleBorderSwatch" style="background-color:#2D2D2D;" aria-hidden="true"></span>
+                                            <span class="persona-ring-color-hex" id="csNoteBubbleBorderLabel">#2D2D2D</span>
+                                          </span>
+                                        </button>
+                                        <div class="cs-color-clip-actions">
+                                          <button class="paste-key-btn cs-color-clip-btn" type="button" data-cs-paste="noteBubbleBorder" aria-label="Paste User bubble border color" title="Paste" disabled>
+                                            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"></path><rect x="8" y="2" width="8" height="4" rx="1" ry="1"></rect></svg>
+                                          </button>
+                                          <button class="paste-key-btn cs-color-clip-btn" type="button" data-cs-copy="noteBubbleBorder" aria-label="Copy User bubble border color" title="Copy" disabled>
+                                            <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2.5"></rect><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path></svg>
+                                          </button>
+                                        </div>
+                                      </div>
+                                    </div>
+
+                                    <div class="audio-field-row tagpack-direction-row cs-color-row" id="csNoteInputBgRow">
+                                      <span class="audio-field-label">Note input &amp; icons</span>
+                                      <div class="cs-color-row-right">
+                                        <button class="audio-select-btn tagpack-direction-btn persona-ring-color-btn cs-color-pick-btn" id="csNoteInputBgBtn" type="button" aria-label="Note input &amp; icons color" disabled>
+                                          <span class="persona-ring-color-val">
+                                            <span class="persona-ring-color-dot cs-bg-swatch-dot" id="csNoteInputBgSwatch" style="background-color:#252525;" aria-hidden="true"></span>
+                                            <span class="persona-ring-color-hex" id="csNoteInputBgLabel">#252525</span>
+                                          </span>
+                                        </button>
+                                        <div class="cs-color-clip-actions">
+                                          <button class="paste-key-btn cs-color-clip-btn" type="button" data-cs-paste="noteInputBg" aria-label="Paste Note input &amp; icons color" title="Paste" disabled>
+                                            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"></path><rect x="8" y="2" width="8" height="4" rx="1" ry="1"></rect></svg>
+                                          </button>
+                                          <button class="paste-key-btn cs-color-clip-btn" type="button" data-cs-copy="noteInputBg" aria-label="Copy Note input &amp; icons color" title="Copy" disabled>
+                                            <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2.5"></rect><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path></svg>
+                                          </button>
+                                        </div>
+                                      </div>
+                                    </div>
+
+                                    <div class="audio-field-row tagpack-direction-row cs-color-row" id="csNoteBtnBgRow">
+                                      <span class="audio-field-label">Buttons</span>
+                                      <div class="cs-color-row-right">
+                                        <button class="audio-select-btn tagpack-direction-btn persona-ring-color-btn cs-color-pick-btn" id="csNoteBtnBgBtn" type="button" aria-label="Buttons color" disabled>
+                                          <span class="persona-ring-color-val">
+                                            <span class="persona-ring-color-dot cs-bg-swatch-dot" id="csNoteBtnBgSwatch" style="background-color:#212121;" aria-hidden="true"></span>
+                                            <span class="persona-ring-color-hex" id="csNoteBtnBgLabel">#212121</span>
+                                          </span>
+                                        </button>
+                                        <div class="cs-color-clip-actions">
+                                          <button class="paste-key-btn cs-color-clip-btn" type="button" data-cs-paste="noteBtnBg" aria-label="Paste Buttons color" title="Paste" disabled>
+                                            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"></path><rect x="8" y="2" width="8" height="4" rx="1" ry="1"></rect></svg>
+                                          </button>
+                                          <button class="paste-key-btn cs-color-clip-btn" type="button" data-cs-copy="noteBtnBg" aria-label="Copy Buttons color" title="Copy" disabled>
+                                            <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2.5"></rect><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path></svg>
+                                          </button>
+                                        </div>
                                       </div>
                                     </div>
                                   </div>

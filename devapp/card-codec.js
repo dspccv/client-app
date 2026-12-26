@@ -668,6 +668,10 @@
     if (cleanString(p.nickname).trim()) personaExport.nickname = cleanString(p.nickname).trim();
     if (p.mode && p.mode !== 'roleplay') personaExport.mode = cleanString(p.mode);
     if (cleanString(p.instructions)) personaExport.instructions = cleanString(p.instructions);
+    if (cleanString(p.hardRules).trim()) {
+      const hrMax = (APP.cfg && APP.cfg.CHAT_MEMORY_LIMITS && APP.cfg.CHAT_MEMORY_LIMITS.personaHardRulesMax) || 1200;
+      personaExport.hardRules = cleanString(p.hardRules).replace(/\r\n/g, '\n').slice(0, hrMax);
+    }
     if (cleanString(p.lore)) personaExport.lore = cleanString(p.lore);
     if (cleanString(p.scenario)) personaExport.scenario = cleanString(p.scenario);
     if (cleanString(p.mesExample)) personaExport.mesExample = cleanString(p.mesExample);

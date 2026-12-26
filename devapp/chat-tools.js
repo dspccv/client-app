@@ -325,7 +325,7 @@
           field: { type: 'string', enum: ['lore', 'scenario', 'first_mes', 'mes_example', 'post_history', 'user_profile'] },
           offset: { type: 'integer' },
           limit: { type: 'integer' },
-          patch_json: { type: 'string', description: 'JSON fields: name/new_name, instructions, append_instructions, linked_voice, tts_speech_mode, char_card_enabled, master_mode, ai_history_access, ai_persona_access, char_name, lore_enabled, lore, scenario, first_mes, mes_example, post_history_instructions, user_name, user_bio, activate.' }
+          patch_json: { type: 'string', description: 'JSON fields: name/new_name, instructions, append_instructions, hard_rules, linked_voice, tts_speech_mode, char_card_enabled, master_mode, ai_history_access, ai_persona_access, char_name, lore_enabled, lore, scenario, first_mes, mes_example, post_history_instructions, user_name, user_bio, activate.' }
         },
         required: ['action']
       }
@@ -2311,6 +2311,8 @@
       ? getVoicePresetDisplayName(resolveVoicePresetKey(pObj.linkedVoice) || pObj.linkedVoice)
       : '';
     const instr = String(pObj.instructions || '');
+    const hardRules = String(pObj.hardRules || '');
+    const hardRulesCap = (CHAT_MEMORY_LIMITS && CHAT_MEMORY_LIMITS.personaHardRulesMax) || 1200;
     const header = {
       ok: true,
       name: getPersonaDisplayNameByIndex(target.idx),
@@ -2319,7 +2321,11 @@
     };
 
     if (sec === 'instructions') {
-      return Object.assign(header, { limit: 24000 }, sliceSlotTextForRead(instr, offset, limit));
+      return Object.assign(
+        header,
+        { limit: 24000, hard_rules: hardRules, hard_rules_limit: hardRulesCap },
+        sliceSlotTextForRead(instr, offset, limit)
+      );
     }
 
     if (sec === 'access') {
@@ -2376,6 +2382,9 @@
       instructions_chars: instr.length,
       instructions_approx_tokens: estimateApproxTokens(instr),
       instructions_preview: makeShortTextPreview(instr, 140),
+      hard_rules_chars: hardRules.length,
+      hard_rules_limit: hardRulesCap,
+      hard_rules_preview: makeShortTextPreview(hardRules, 100),
       card_chars: {
         lore: String(pObj.lore || '').length,
         scenario: String(pObj.scenario || '').length,
@@ -2407,6 +2416,10 @@
       pSaved.cardMeta = Object.assign({}, pSaved.cardMeta, { charName: cn });
       if (pDraft) pDraft.cardMeta = Object.assign({}, pDraft.cardMeta, { charName: cn });
       changed.push('char_name');
+    }
+    if (typeof patch.hard_rules === 'string') {
+      const hrCap = (CHAT_MEMORY_LIMITS && CHAT_MEMORY_LIMITS.personaHardRulesMax) || 1200;
+      setBoth('hardRules', patch.hard_rules.replace(/\r\n/g, '\n').slice(0, hrCap), 'hard_rules');
     }
     if (typeof patch.lore === 'string') setBoth('lore', patch.lore.replace(/\r\n/g, '\n').slice(0, 60000), 'lore');
     if (typeof patch.scenario === 'string') setBoth('scenario', patch.scenario.replace(/\r\n/g, '\n').slice(0, 8000), 'scenario');
@@ -2670,6 +2683,9 @@
         is_active: target.isSelf,
         instructions: String(pObj.instructions || '').slice(0, 12000)
       };
+      if (typeof pObj.hardRules === 'string' && pObj.hardRules.trim()) {
+        out.hard_rules = pObj.hardRules.trim();
+      }
       if (access === 'read_write') {
         const lv = typeof pObj.linkedVoice === 'string' && pObj.linkedVoice.trim()
           ? getVoicePresetDisplayName(resolveVoicePresetKey(pObj.linkedVoice) || pObj.linkedVoice)
@@ -2762,6 +2778,9 @@
         id: typeof generatePersonaId === 'function' ? generatePersonaId() : `p-${Date.now().toString(36)}`,
         name: uniqueName,
         instructions: typeof args.instructions === 'string' ? args.instructions.replace(/\r\n/g, '\n').slice(0, 24000) : '',
+        hardRules: typeof args.hard_rules === 'string'
+          ? args.hard_rules.replace(/\r\n/g, '\n').slice(0, (CHAT_MEMORY_LIMITS && CHAT_MEMORY_LIMITS.personaHardRulesMax) || 1200)
+          : '',
         linkedVoice: linkedVoiceId,
         ttsSpeechMode: typeof args.tts_speech_mode === 'string' ? normalizeTtsSpeechMode(args.tts_speech_mode) : 'all',
         aiHistoryAccess: 'read_write',

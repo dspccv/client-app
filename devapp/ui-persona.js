@@ -100,6 +100,82 @@
     return segments.join('<span class="os-row-sub-sep" aria-hidden="true">·</span>');
   }
 
+  function buildPersonaSetupMetaHtml(p, linkedEntry) {
+    if (!p || typeof p !== 'object') return '';
+    const rows = [];
+
+    const explicitModelId = getPersonaLockedModelId(p);
+    if (explicitModelId) {
+      const epCfg = getPersonaEndpointConfig(p);
+      const modelLbl = getModelDisplayLabel(explicitModelId, epCfg);
+      if (modelLbl && modelLbl !== 'None') {
+        const rawReason = p.customModelEnabled
+          ? (p.customApiEnabled ? p.customApiReasoning : (p.selfHostEnabled ? p.selfHostReasoning : ''))
+          : p.linkedReasoning;
+        const normReason = normalizeLockReasoning(rawReason);
+        const reasonLbl = normReason ? getLockReasoningLabel(normReason) : '';
+        const epLbl = (epCfg && epCfg.mode !== 'app' && epCfg.shortLabel) ? epCfg.shortLabel : '';
+        const parts = [modelLbl];
+        if (reasonLbl && reasonLbl !== 'None') parts.push(reasonLbl);
+        if (epLbl) parts.push(epLbl);
+        rows.push(
+          '<div class="persona-setup-meta-row">' +
+            `<span class="persona-setup-meta-ico" aria-hidden="true">${PERSONA_SUB_CHAT_SVG}</span>` +
+            `<span class="persona-setup-meta-text">${escapeHtml(parts.join(' · '))}</span>` +
+          '</div>'
+        );
+      }
+    }
+
+    if (linkedEntry && linkedEntry.preset) {
+      const vp = (linkedEntry.key === state.activeVoicePreset && state.voiceDraft)
+        ? state.voiceDraft
+        : linkedEntry.preset;
+      const effectiveTtsId = inferPresetTtsId(vp, state.ttsId);
+      const prof = getTtsProfile(effectiveTtsId);
+      const engineName = getTtsEngineShortName(effectiveTtsId);
+      let voiceLabel = engineName;
+
+      if (vp.customModelEnabled && (vp.selfHostEnabled || vp.customApiEnabled)) {
+        const customVoice = String(vp.selfHostEnabled ? (vp.selfHostVoice || '') : (vp.customApiVoice || '')).trim();
+        const epTag = vp.selfHostEnabled ? 'Self-Host' : 'Custom API';
+        const parts = [engineName || epTag];
+        if (customVoice) parts.push(customVoice);
+        voiceLabel = parts.join(' · ');
+      } else if (prof && prof.provider === 'fish') {
+        const samples = Array.isArray(vp.samples) ? vp.samples : [];
+        if (samples.length > 0) {
+          const firstName = (samples[0] && typeof samples[0].name === 'string' && samples[0].name.trim())
+            ? samples[0].name.trim()
+            : 'Sample';
+          const suffix = samples.length > 1 ? ` +${samples.length - 1}` : '';
+          voiceLabel = `${engineName} · ${firstName}${suffix}`;
+        } else if (typeof vp.voiceId === 'string' && vp.voiceId.trim()) {
+          voiceLabel = `${engineName} · ID`;
+        }
+      } else if (prof && prof.caps && prof.caps.voice && vp.voice) {
+        const friendlyVoice = (APP.tts && typeof APP.tts.resolveVoiceName === 'function')
+          ? APP.tts.resolveVoiceName(vp.voice, effectiveTtsId)
+          : String(vp.voice || '').trim();
+        if (friendlyVoice) {
+          voiceLabel = engineName ? `${engineName} · ${friendlyVoice}` : friendlyVoice;
+        }
+      }
+
+      if (voiceLabel) {
+        rows.push(
+          '<div class="persona-setup-meta-row">' +
+            `<span class="persona-setup-meta-ico" aria-hidden="true">${PERSONA_SUB_SPEAKER_SVG}</span>` +
+            `<span class="persona-setup-meta-text">${escapeHtml(voiceLabel)}</span>` +
+          '</div>'
+        );
+      }
+    }
+
+    if (rows.length === 0) return '';
+    return '<div class="persona-setup-meta-title">Built on:</div>' + rows.join('');
+  }
+
   const PERSONA_CARD_IMPORT_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg>';
   const PERSONA_CARD_EXPORT_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8"></path><polyline points="16 6 12 2 8 6"></polyline><line x1="12" y1="2" x2="12" y2="15"></line></svg>';
 
@@ -291,6 +367,7 @@
      ========================================================================= */
   let personaPanelBound = false;
   let personaMoreBtn = null;
+  let personaLinkVoiceMoreBtn = null;
   let wasPersonaDraftDirty = false;
   let lastAppliedSpeechMode = null;
 
@@ -732,6 +809,7 @@
       value: currentVal,
       placeholder: typeof getPlaceholder === 'function' ? getPlaceholder() : String(getPlaceholder || ''),
       maxLength: o.maxLength || undefined,
+      showCharCount: Boolean(o.showCharCount),
       trim: Boolean(o.trim),
       allowEmpty: true
     });
@@ -2316,6 +2394,25 @@
       });
     }
 
+    personaLinkVoiceMoreBtn = document.getElementById('personaLinkVoiceMoreBtn');
+    if (personaLinkVoiceMoreBtn) {
+      personaLinkVoiceMoreBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        if (state.micState !== 'idle') return;
+        if (ui.isVoicePresetContextMenuOpen() && ui.getVoicePresetCtxAnchorEl() === personaLinkVoiceMoreBtn) {
+          ui.closeVoicePresetContextMenu();
+          return;
+        }
+        const linkedRef = (state.personaDraft && typeof state.personaDraft.linkedVoice === 'string')
+          ? state.personaDraft.linkedVoice.trim()
+          : '';
+        const linkedEntry = linkedRef ? findVoicePresetEntry(linkedRef) : null;
+        ui.openVoicePresetContextMenu(personaLinkVoiceMoreBtn, 'linkedVoice', {
+          targetKey: linkedEntry ? linkedEntry.key : ''
+        });
+      });
+    }
+
     [
       ['personaSettingsAccordionBtn', 'personaSettingsCollapse'],
       ['personaKnowledgeAccordionBtn', 'personaKnowledgeCollapse'],
@@ -2548,6 +2645,21 @@
 
     const clearTreeBtn = document.getElementById('personaLoreClearBtn');
     if (clearTreeBtn) clearTreeBtn.addEventListener('click', handleClearLoreTree);
+
+    // Hard Rules (Block 3 persistent persona rules with live 1,200 char counter)
+    bindPreviewModalField(
+      document.getElementById('personaHardRulesFieldWrap'),
+      document.getElementById('personaHardRulesPreview'),
+      () => {
+        const hrMax = (cfg.CHAT_MEMORY_LIMITS && cfg.CHAT_MEMORY_LIMITS.personaHardRulesMax) || 1200;
+        return openPersonaFieldEditor(
+          'hardRules',
+          'Hard Rules',
+          'Strict persistent rules (always enforced)...',
+          { maxLength: hrMax, showCharCount: true }
+        );
+      }
+    );
 
     // Modal preview fields (Scenario, First Message, Dialogue Examples, Post-History, User Bio)
     bindPreviewModalField(
@@ -2997,6 +3109,11 @@
       if (isMicLocked) personaMoreBtn.setAttribute('aria-disabled', 'true');
       else personaMoreBtn.removeAttribute('aria-disabled');
     }
+    if (personaLinkVoiceMoreBtn) {
+      personaLinkVoiceMoreBtn.disabled = isMicLocked;
+      if (isMicLocked) personaLinkVoiceMoreBtn.setAttribute('aria-disabled', 'true');
+      else personaLinkVoiceMoreBtn.removeAttribute('aria-disabled');
+    }
     const animBgBtn = document.getElementById('personaAnimatedBgToggle');
     if (animBgBtn) {
       animBgBtn.disabled = isMicLocked;
@@ -3186,6 +3303,24 @@
       personaLinkVoiceLabel.textContent = linkedEntry ? ui.getPresetDisplayName(linkedEntry.key) : 'None';
     }
 
+    const setupMetaEl = document.getElementById('personaSetupMeta');
+    if (setupMetaEl) {
+      const nextMetaHtml = buildPersonaSetupMetaHtml(state.personaDraft, linkedEntry);
+      if (nextMetaHtml) {
+        if (setupMetaEl.dataset.lastHtml !== nextMetaHtml) {
+          setupMetaEl.innerHTML = nextMetaHtml;
+          setupMetaEl.dataset.lastHtml = nextMetaHtml;
+        }
+        setupMetaEl.hidden = false;
+      } else {
+        if (setupMetaEl.dataset.lastHtml) {
+          setupMetaEl.innerHTML = '';
+          setupMetaEl.dataset.lastHtml = '';
+        }
+        setupMetaEl.hidden = true;
+      }
+    }
+
     const otherPersonaAccess = getPersonaAiPersonaAccess();
     if (personaOtherAccessLabel) {
       personaOtherAccessLabel.textContent = getPersonaAccessLabel(otherPersonaAccess);
@@ -3297,6 +3432,18 @@
         ? state.personaDraft.cardMeta.charName
         : '';
       if (charNameEl.value !== nextCharName) charNameEl.value = nextCharName;
+    }
+
+    const hrMax = (cfg.CHAT_MEMORY_LIMITS && cfg.CHAT_MEMORY_LIMITS.personaHardRulesMax) || 1200;
+    const hrVal = typeof state.personaDraft.hardRules === 'string' ? state.personaDraft.hardRules : '';
+    setField('personaHardRulesPreview', hrVal, 'Strict persistent rules (always enforced)...');
+    const hrLimitEl = document.getElementById('personaHardRulesLimit');
+    if (hrLimitEl) {
+      const hrLen = hrVal.length;
+      const nextLimitTxt = `(${hrLen.toLocaleString('en-US')} / ${hrMax.toLocaleString('en-US')})`;
+      if (hrLimitEl.textContent !== nextLimitTxt) hrLimitEl.textContent = nextLimitTxt;
+      hrLimitEl.classList.toggle('is-at-limit', hrLen >= hrMax);
+      hrLimitEl.classList.toggle('is-near-limit', hrLen < hrMax && hrLen >= Math.round(hrMax * 0.9));
     }
 
     setField('personaScenarioPreview', state.personaDraft.scenario, 'Setting or scene context...');
