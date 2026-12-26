@@ -1,20 +1,25 @@
 /* ==========================================================================
-   card-codec.js — BOSSBUCKET Optical Passport v1.3 (Bottom-Dock Stealth PNG)
-   - Geometry: 1280x1280 (80x80 JPEG 16x16 MCU aligned)
-   - Top-Left Optical Spine (432x1056):
-       y=0..15    Top fiducials + 4-level neutral grayscale calibration strip
-       y=16..47   8x8 3x-redundant Control Header (magic 0xBB 0xC3)
-       y=48..1039 2x2 Pure Monochrome Stealth Binary Luma [16, 108] (zero chroma)
-                  RS(255,207) -> 52 blocks -> 10,764 B net compressed (~45 KB text)
-       y=1040..1055 Bottom fiducials + redundant calibration strip
-   - Top-Right Main Cover (848x1056, x=432..1280):
-       Smart portrait/square framing over pure #000000 OLED black
-   - Full-Width Bottom Dock (1280x224, y=1056..1280) on pure #000000 OLED black:
-       Left   (16..416,  1072..1264, 400x192): White print crop marks + centered bossbucket identity
-       Center (448..1056, 1072..1264, 608x192): Native Pill Background (zero-crop contain, #000000)
-       Right  (1072..1264, 1072..1264, 192x192): Native Avatar (zero-crop contain, #000000)
-   - Backward-compatible decoder: reads v1.3 (0xC3), v1.2 (0xC2), v1.0 (0xC1)
-     plus lossless `bbCk` PNG chunk + SillyTavern `ccv3` tEXt chunk.
+   card-codec.js — BOSSBUCKET Optical Passport v1.4 (Dual-Rail Spiral + OFDM)
+   - Geometry: 1280x1280 (100% aligned to 16x16 JPEG MCU & 8x8 DCT grid)
+   - Left Rail  (0..288,   0..1280): 3-turn 16px/8px rectangular spiral + 144x1136 core
+   - Right Rail (992..1280,0..1280): Mirrored 3-turn spiral + 144x1136 core
+   - Guard Gaps (288..304 & 976..992): 16px pure #000000 isolation from cover art
+   - Center Column (304..976, W=672):
+       y=16..128    Top Brand Plaque (672x112): themed crop marks + bossbucket identity
+       y=144..1056  Main Cover (672x912, portrait ~3:4) on pure #000000 OLED black
+       y=1072..1264 Bottom Visual Dock: Pill (464x192) + 16px gap + Avatar (192x192)
+   - Adaptive 4-Tier Optical Engine (auto-selected by compressed payload size):
+       Tier 0: 4x4 OLED Dot-Matrix (3x3 cell + 1px dark sep) -> ~3.8 KB comp (~14-20 KB text)
+       Tier 1: 4x2 Tangential Micro-Bar (3x2 + 1px dark sep) -> ~7.8 KB comp (~28-42 KB text)
+       Tier 2: 8x8 DCT-OFDM-20 (DC + 9 AC, u+v<=3, PAM-4)    -> ~19.8 KB comp (~68-90 KB text)
+       Tier 3: 8x8 DCT-OFDM-30 (DC + 14 AC, u+v<=4, PAM-4)   -> ~29.9 KB comp (~100-135 KB text)
+   - Pure OKLCh Cover Color Extraction -> gamut-safe proportional YCbCr tinting
+     (zero 4:2:0 blotches, zero RGB clipping, BT.601/BT.709 cross-matrix safe)
+   - RS(255,223) with Soft-Reliability Erasure Decoding (up to 32 erased bytes/block)
+     + 6x redundant 4x4 Control Header (magic 0xBB 0xC4) + 128 OFDM channel pilots
+     + lossless Cyrillic 1-byte UTF-8 folding & binary lore separation
+   - Backward-compatible decoder: reads v1.4 (0xC4), v1.3 (0xC3), v1.2 (0xC2),
+     v1.0 (0xC1) plus lossless `bbCk` PNG chunk + SillyTavern `ccv3` tEXt chunk.
    Zero external dependencies. Target: iOS Safari Standalone 16.4+ / PWA.
    ========================================================================== */
 (function (global) {
@@ -27,21 +32,73 @@
   const HEADER_MAGIC_0 = 0xBB;
   const HEADER_MAGIC_V1_PAM4 = 0xC1; // Legacy 4x4 PAM-4 (top visual band)
   const HEADER_MAGIC_V2_BIN2 = 0xC2; // Legacy 2x2 Stealth Binary (top visual band)
-  const HEADER_MAGIC_V3_DOCK = 0xC3; // Current v1.3 2x2 Stealth Binary + Full-Width Bottom Dock
+  const HEADER_MAGIC_V3_DOCK = 0xC3; // Legacy v1.3 2x2 Left Spine + Bottom Dock
+  const HEADER_MAGIC_V4_SPIRAL = 0xC4; // Current v1.4 Dual-Rail Spiral + Adaptive DCT-OFDM
 
   const FLAG_HAS_AVATAR = 1 << 0;
   const FLAG_HAS_PILL = 1 << 1;
   const FLAG_LORE_TRUNCATED = 1 << 2;
   const FLAG_HAS_SAMPLE_REF = 1 << 3;
+  const FLAG_PACKED_V4 = 1 << 4;
+
+  const TIER_DOT_4X4 = 0;
+  const TIER_BAR_4X2 = 1;
+  const TIER_OFDM_20 = 2;
+  const TIER_OFDM_30 = 3;
+
+  const TIER_LABELS = Object.freeze([
+    '4x4 Dot-Matrix',
+    '4x2 Micro-Bar',
+    'DCT-OFDM-20',
+    'DCT-OFDM-30'
+  ]);
 
   const LAYOUT = Object.freeze({
     WIDTH: 1280,
     HEIGHT: 1280,
+
+    // v1.4 Dual-Rail Spiral coordinates (every boundary multiple of 16px MCU)
+    V4_RAIL_W: 288,         // 36 * 8px
+    V4_LEFT_RAIL_X: 0,
+    V4_RIGHT_RAIL_X: 992,   // 1280 - 288 = 124 * 8px
+    V4_RAIL_BW: 36,         // 288 / 8
+    V4_RAIL_BH: 160,        // 1280 / 8
+    V4_RIGHT_RAIL_BX: 124,  // 992 / 8
+
+    V4_CENTER_X: 304,       // 288 + 16px guard gap
+    V4_CENTER_W: 672,       // 42 * 16px
+
+    V4_PLAQUE_X: 304,
+    V4_PLAQUE_Y: 16,
+    V4_PLAQUE_W: 672,
+    V4_PLAQUE_H: 112,
+
+    V4_COVER_X: 304,
+    V4_COVER_Y: 144,
+    V4_COVER_W: 672,
+    V4_COVER_H: 912,
+
+    V4_PILL_X: 304,
+    V4_PILL_Y: 1072,
+    V4_PILL_W: 464,
+    V4_PILL_H: 192,
+
+    V4_AVATAR_X: 784,       // 304 + 464 + 16px gap
+    V4_AVATAR_Y: 1072,
+    V4_AVATAR_W: 192,
+    V4_AVATAR_H: 192,
+
+    V4_HEADER_COPIES_PER_RAIL: 3,
+    V4_HEADER_BLOCKS_PER_COPY: 20, // 20 blocks * 4 bits = 80 bits = 10 bytes
+    V4_PILOT_COUNT: 128,
+    V4_RS_N: 255,
+    V4_RS_NSYM: 32,
+    V4_RS_K: 223,           // 255 - 32: up to 16 hard errors or 32 soft erasures/block
+
+    // Legacy v1.3 Bottom-Dock coordinates (kept for backward-compatible decoding)
     SPINE_W: 432,
     COVER_X: 432,
     COVER_W: 848,
-
-    // v1.3 Bottom-Dock coordinates (every boundary is an exact multiple of 16px MCU)
     FOOTER_Y: 1056,
     FOOTER_H: 224,
     COVER_H: 1056,
@@ -58,11 +115,10 @@
     HEADER_ROWS: 4,
 
     DATA_Y: 48,
-    DATA_H: 992, // 1040 - 48 = 62 * 16
+    DATA_H: 992,
     BOT_CALIB_Y: 1040,
     BOT_CALIB_H: 16,
 
-    // Bottom Dock slots (y=1072..1264, h=192)
     PLAQUE_X: 16,
     PLAQUE_Y: 1072,
     PLAQUE_W: 400,
@@ -78,7 +134,7 @@
     AVATAR_W: 192,
     AVATAR_H: 192,
 
-    // Legacy v1.0 / v1.2 coordinates (kept solely for backward-compatible decoding)
+    // Legacy v1.0 / v1.2 coordinates
     LEGACY_TOP_CALIB_Y: 42,
     LEGACY_TOP_CALIB_H: 16,
     LEGACY_HEADER_Y: 64,
@@ -91,11 +147,10 @@
     LEGACY_BOTTOM_Y: 1264,
     LEGACY_BOTTOM_H: 16,
 
-    // Stealth dark matte binary Luma levels (0 -> 16, 1 -> 108; zero blinding white noise)
     STEALTH_LEVELS: [16, 108],
     STEALTH_CALIB_4: [16, 46, 78, 108],
     DATA_CELL: 2,
-    DATA_COLS: 216, // 432 / 2
+    DATA_COLS: 216,
 
     LEGACY_CELL: 4,
     LEGACY_COLS: 108,
@@ -103,28 +158,192 @@
 
     RS_N: 255,
     RS_NSYM: 48,
-    RS_K: 207, // 255 - 48, corrects up to 24 arbitrary corrupted bytes/block
+    RS_K: 207,
 
-    INTERLEAVE_STRIDE: 7919, // Prime, coprime with 107136, 112320, 126144, 28080, 31536
+    INTERLEAVE_STRIDE: 7919, // Prime, coprime with 9164, 107136, 112320, 126144, 28080, 31536
     INTERLEAVE_OFFSET: 137
   });
 
+  /* ============================ V1.4 SPIRAL + CORE BLOCK MAP ============================ */
+  let _v4BlockMapCache = null;
+
+  function buildSingleRailBlocks(mirrored) {
+    const bw = LAYOUT.V4_RAIL_BW; // 36
+    const bh = LAYOUT.V4_RAIL_BH; // 160
+    const grid = new Uint8Array(bw * bh);
+    const spiral = [];
+
+    function addBlock(x, y, orient) {
+      const idx = y * bw + x;
+      if (grid[idx] !== 0) return;
+      grid[idx] = 1;
+      const bx = mirrored ? (bw - 1 - x) : x;
+      spiral.push({ bx, by: y, orient, rail: mirrored ? 1 : 0 });
+    }
+
+    // 3 full continuous rectangular spiral turns: 16px track (2 blocks) + 8px channel (1 block)
+    for (let k = 0; k < 3; k++) {
+      const L = 3 * k;
+      const R = bw - 1 - 3 * k;
+      const T = 3 * k;
+      const B = bh - 1 - 3 * k;
+      const startX = (k === 0) ? (R - 5) : (R + 1);
+      for (let x = startX; x >= L; x--) {
+        addBlock(x, B, 'H');
+        addBlock(x, B - 1, 'H');
+      }
+      for (let y = B - 2; y >= T; y--) {
+        addBlock(L, y, 'V');
+        addBlock(L + 1, y, 'V');
+      }
+      for (let x = L + 2; x <= R; x++) {
+        addBlock(x, T, 'H');
+        addBlock(x, T + 1, 'H');
+      }
+      for (let y = T + 2; y <= B - 3; y++) {
+        addBlock(R - 1, y, 'V');
+        addBlock(R, y, 'V');
+      }
+    }
+
+    // Bridge from Turn 2 right arm into solid inner core
+    addBlock(27, 150, 'H');
+    addBlock(27, 149, 'H');
+
+    const core = [];
+    for (let y = 9; y <= 150; y++) {
+      for (let x = 9; x <= 26; x++) {
+        grid[y * bw + x] = 2;
+        const bx = mirrored ? (bw - 1 - x) : x;
+        core.push({ bx, by: y, orient: 'C', rail: mirrored ? 1 : 0 });
+      }
+    }
+
+    return { spiral, core };
+  }
+
+  function getV4BlockMap() {
+    if (_v4BlockMapCache) return _v4BlockMapCache;
+
+    const left = buildSingleRailBlocks(false);
+    const right = buildSingleRailBlocks(true);
+    const rxOff = LAYOUT.V4_RIGHT_RAIL_BX; // 124
+
+    const hdrPerRail = LAYOUT.V4_HEADER_COPIES_PER_RAIL * LAYOUT.V4_HEADER_BLOCKS_PER_COPY; // 60
+    const headerLeft = left.spiral.slice(0, hdrPerRail).map((b) => ({
+      bx: b.bx, lbx: b.bx, by: b.by, orient: b.orient, rail: 0
+    }));
+    const headerRight = right.spiral.slice(0, hdrPerRail).map((b) => ({
+      bx: b.bx + rxOff, lbx: b.bx, by: b.by, orient: b.orient, rail: 1
+    }));
+
+    const allData = [];
+    for (let i = hdrPerRail; i < left.spiral.length; i++) {
+      const b = left.spiral[i];
+      allData.push({ bx: b.bx, lbx: b.bx, by: b.by, orient: b.orient, rail: 0 });
+    }
+    for (let i = 0; i < left.core.length; i++) {
+      const b = left.core[i];
+      allData.push({ bx: b.bx, lbx: b.bx, by: b.by, orient: b.orient, rail: 0 });
+    }
+    for (let i = hdrPerRail; i < right.spiral.length; i++) {
+      const b = right.spiral[i];
+      allData.push({ bx: b.bx + rxOff, lbx: b.bx, by: b.by, orient: b.orient, rail: 1 });
+    }
+    for (let i = 0; i < right.core.length; i++) {
+      const b = right.core[i];
+      allData.push({ bx: b.bx + rxOff, lbx: b.bx, by: b.by, orient: b.orient, rail: 1 });
+    }
+
+    const pilotCount = LAYOUT.V4_PILOT_COUNT;
+    const pilotMask = new Uint8Array(allData.length);
+    for (let i = 0; i < pilotCount; i++) {
+      const idx = Math.round((i * (allData.length - 1)) / (pilotCount - 1));
+      pilotMask[idx] = 1;
+    }
+
+    const pilotBlocks = [];
+    const payloadBlocks = [];
+    for (let i = 0; i < allData.length; i++) {
+      if (pilotMask[i]) pilotBlocks.push(allData[i]);
+      else payloadBlocks.push(allData[i]);
+    }
+
+    _v4BlockMapCache = {
+      headerLeft,
+      headerRight,
+      pilotBlocks,
+      payloadBlocks,
+      totalActiveBlocks: headerLeft.length + headerRight.length + allData.length
+    };
+    return _v4BlockMapCache;
+  }
+
+  function getV4TierSpec(tier) {
+    const map = getV4BlockMap();
+    const numBlocksAvail = map.payloadBlocks.length; // 9164
+    let bitsPerBlock = 30;
+    if (tier === TIER_DOT_4X4) bitsPerBlock = 4;
+    else if (tier === TIER_BAR_4X2) bitsPerBlock = 8;
+    else if (tier === TIER_OFDM_20) bitsPerBlock = 20;
+    else bitsPerBlock = 30;
+
+    const rawBytes = Math.floor((numBlocksAvail * bitsPerBlock) / 8);
+    const numRsBlocks = Math.floor(rawBytes / LAYOUT.V4_RS_N);
+    const netCapacity = numRsBlocks * LAYOUT.V4_RS_K;
+
+    return {
+      tier,
+      label: TIER_LABELS[tier] || TIER_LABELS[TIER_OFDM_30],
+      bitsPerBlock,
+      payloadBlocks: numBlocksAvail,
+      rawBytes,
+      numBlocks: numRsBlocks,
+      netCapacity,
+      rsN: LAYOUT.V4_RS_N,
+      rsK: LAYOUT.V4_RS_K,
+      rsNsym: LAYOUT.V4_RS_NSYM
+    };
+  }
+
+  function selectBestV4Tier(compressedLen) {
+    for (let t = TIER_DOT_4X4; t <= TIER_OFDM_30; t++) {
+      const spec = getV4TierSpec(t);
+      if (compressedLen <= spec.netCapacity) return spec;
+    }
+    return null;
+  }
+
   function getDataGeometry(modeOrHasVisual, legacyPam4Flag) {
-    // v1.3 Bottom-Dock geometry (default when called without legacy mode)
-    if (modeOrHasVisual === 'v3' || modeOrHasVisual === undefined) {
-      const dataY = LAYOUT.DATA_Y; // 48
-      const dataH = LAYOUT.DATA_H; // 992
-      const cell = LAYOUT.DATA_CELL; // 2
-      const cols = LAYOUT.DATA_COLS; // 216
-      const rows = Math.floor(dataH / cell); // 496
-      const numCells = cols * rows; // 107136
-      const rawBytes = Math.floor(numCells / 8); // 13392
-      const numBlocks = Math.floor(rawBytes / LAYOUT.RS_N); // 52
-      const netCapacity = numBlocks * LAYOUT.RS_K; // 10764 bytes compressed (~45 KB text)
+    if (modeOrHasVisual === 'v4' || modeOrHasVisual === undefined) {
+      const maxSpec = getV4TierSpec(TIER_OFDM_30);
+      return {
+        version: 'v4',
+        tier: maxSpec.tier,
+        bitsPerBlock: maxSpec.bitsPerBlock,
+        payloadBlocks: maxSpec.payloadBlocks,
+        rawBytes: maxSpec.rawBytes,
+        numBlocks: maxSpec.numBlocks,
+        netCapacity: maxSpec.netCapacity,
+        rsN: maxSpec.rsN,
+        rsK: maxSpec.rsK,
+        rsNsym: maxSpec.rsNsym
+      };
+    }
+
+    if (modeOrHasVisual === 'v3') {
+      const dataY = LAYOUT.DATA_Y;
+      const dataH = LAYOUT.DATA_H;
+      const cell = LAYOUT.DATA_CELL;
+      const cols = LAYOUT.DATA_COLS;
+      const rows = Math.floor(dataH / cell);
+      const numCells = cols * rows;
+      const rawBytes = Math.floor(numCells / 8);
+      const numBlocks = Math.floor(rawBytes / LAYOUT.RS_N);
+      const netCapacity = numBlocks * LAYOUT.RS_K;
       return { dataY, dataH, cell, rows, cols, numCells, rawBytes, numBlocks, netCapacity, bitsPerCell: 1 };
     }
 
-    // Legacy v1.0 / v1.2 geometry
     const hasVisualBand = Boolean(modeOrHasVisual);
     const dataY = hasVisualBand ? (LAYOUT.LEGACY_VISUAL_Y + LAYOUT.LEGACY_VISUAL_H) : LAYOUT.LEGACY_VISUAL_Y;
     const dataH = LAYOUT.LEGACY_BOTTOM_Y - dataY;
@@ -183,7 +402,7 @@
     return (c ^ 0xFFFFFFFF) >>> 0;
   }
 
-  /* ============================ GF(256) REED-SOLOMON ============================ */
+  /* ============================ GF(256) REED-SOLOMON + ERASURES ============================ */
   const GF_EXP = new Uint8Array(512);
   const GF_LOG = new Uint8Array(256);
   (function initGalois() {
@@ -242,23 +461,27 @@
     return y;
   }
 
-  const RS_GEN = (function buildRsGen(nsym) {
+  const RS_GEN_CACHE = {};
+  function getRsGen(nsym) {
+    if (RS_GEN_CACHE[nsym]) return RS_GEN_CACHE[nsym];
     let g = new Uint8Array([1]);
     for (let i = 0; i < nsym; i++) {
       g = gfPolyMulHigh(g, new Uint8Array([1, GF_EXP[i]]));
     }
+    RS_GEN_CACHE[nsym] = g;
     return g;
-  })(LAYOUT.RS_NSYM);
+  }
 
-  function rsEncodeBlock(data) {
-    const nsym = LAYOUT.RS_NSYM;
+  function rsEncodeBlock(data, nsymOpt) {
+    const nsym = nsymOpt || LAYOUT.RS_NSYM;
+    const gen = getRsGen(nsym);
     const out = new Uint8Array(data.length + nsym);
     out.set(data, 0);
     for (let i = 0; i < data.length; i++) {
       const coef = out[i];
       if (coef !== 0) {
-        for (let j = 1; j < RS_GEN.length; j++) {
-          out[i + j] ^= gfMul(RS_GEN[j], coef);
+        for (let j = 1; j < gen.length; j++) {
+          out[i + j] ^= gfMul(gen[j], coef);
         }
       }
     }
@@ -277,8 +500,8 @@
     return { synd, hasError: maxS !== 0 };
   }
 
-  function rsDecodeBlock(codeword) {
-    const nsym = LAYOUT.RS_NSYM;
+  function rsDecodeBlock(codeword, nsymOpt, erasePosOpt) {
+    const nsym = nsymOpt || LAYOUT.RS_NSYM;
     const msg = new Uint8Array(codeword);
     const n = msg.length;
     const { synd, hasError } = rsCalcSyndromes(msg, nsym);
@@ -286,12 +509,49 @@
       return { data: msg.subarray(0, n - nsym), corrected: 0 };
     }
 
+    const epos = [];
+    if (Array.isArray(erasePosOpt) && erasePosOpt.length > 0) {
+      const seen = new Uint8Array(n);
+      for (let i = 0; i < erasePosOpt.length; i++) {
+        const p = erasePosOpt[i] | 0;
+        if (p >= 0 && p < n && !seen[p]) {
+          seen[p] = 1;
+          epos.push(p);
+        }
+      }
+    }
+    if (epos.length > nsym) return null;
+
+    let gamma = [1];
+    for (let idx = 0; idx < epos.length; idx++) {
+      const power = n - 1 - epos[idx];
+      const Xi = GF_EXP[power % 255];
+      const nxt = new Array(gamma.length + 1).fill(0);
+      for (let i = 0; i < gamma.length; i++) {
+        nxt[i] ^= gamma[i];
+        nxt[i + 1] ^= gfMul(gamma[i], Xi);
+      }
+      gamma = nxt;
+    }
+
+    const fsynd = new Uint8Array(nsym);
+    for (let i = 0; i < nsym; i++) {
+      let s = 0;
+      const lim = Math.min(gamma.length, i + 1);
+      for (let j = 0; j < lim; j++) {
+        s ^= gfMul(gamma[j], synd[i - j]);
+      }
+      fsynd[i] = s;
+    }
+
     let errLoc = [1];
     let oldLoc = [1];
-    for (let i = 0; i < nsym; i++) {
-      let delta = synd[i];
+    const syndShift = epos.length;
+    for (let i = 0; i < nsym - syndShift; i++) {
+      const K = i + syndShift;
+      let delta = fsynd[K];
       for (let j = 1; j < errLoc.length; j++) {
-        delta ^= gfMul(errLoc[j], synd[i - j]);
+        delta ^= gfMul(errLoc[j], fsynd[K - j]);
       }
       oldLoc.unshift(0);
       if (delta !== 0) {
@@ -311,49 +571,89 @@
       errLoc.pop();
     }
     const errs = errLoc.length - 1;
-    if (errs === 0 || errs * 2 > nsym) return null;
+    if (errs * 2 + epos.length > nsym) return null;
 
-    const errPos = [];
+    const totalLoc = new Array(errLoc.length + gamma.length - 1).fill(0);
+    for (let i = 0; i < errLoc.length; i++) {
+      if (!errLoc[i]) continue;
+      for (let j = 0; j < gamma.length; j++) {
+        if (gamma[j]) totalLoc[i + j] ^= gfMul(errLoc[i], gamma[j]);
+      }
+    }
+
+    const allPos = [];
     const xList = [];
     for (let p = 0; p < n; p++) {
       const power = n - 1 - p;
       const xInv = GF_EXP[(255 - power) % 255];
-      if (gfPolyEvalLow(errLoc, xInv) === 0) {
-        errPos.push(p);
+      if (gfPolyEvalLow(totalLoc, xInv) === 0) {
+        allPos.push(p);
         xList.push(GF_EXP[power % 255]);
       }
     }
-    if (errPos.length !== errs) return null;
+    if (allPos.length !== errs + epos.length) return null;
 
     const omega = new Uint8Array(nsym);
     for (let i = 0; i < nsym; i++) {
       let s = 0;
-      const lim = Math.min(errLoc.length, i + 1);
+      const lim = Math.min(totalLoc.length, i + 1);
       for (let j = 0; j < lim; j++) {
-        s ^= gfMul(errLoc[j], synd[i - j]);
+        s ^= gfMul(totalLoc[j], synd[i - j]);
       }
       omega[i] = s;
     }
 
     const lamPrime = [];
-    for (let i = 1; i < errLoc.length; i++) {
-      lamPrime.push((i & 1) ? errLoc[i] : 0);
+    for (let i = 1; i < totalLoc.length; i++) {
+      lamPrime.push((i & 1) ? totalLoc[i] : 0);
     }
 
-    for (let idx = 0; idx < errs; idx++) {
+    for (let idx = 0; idx < allPos.length; idx++) {
       const Xi = xList[idx];
       const XiInv = gfInv(Xi);
       const num = gfMul(Xi, gfPolyEvalLow(omega, XiInv));
       const den = gfPolyEvalLow(lamPrime, XiInv);
       if (den === 0) return null;
-      msg[errPos[idx]] ^= gfDiv(num, den);
+      msg[allPos[idx]] ^= gfDiv(num, den);
     }
 
     if (rsCalcSyndromes(msg, nsym).hasError) return null;
-    return { data: msg.subarray(0, n - nsym), corrected: errs };
+    return { data: msg.subarray(0, n - nsym), corrected: allPos.length };
   }
 
-  /* ============================ COMPRESSION (iOS WEBKIT SAFE) ============================ */
+  function rsDecodeWithSoftErasures(codeword, reliability, nsym) {
+    const hard = rsDecodeBlock(codeword, nsym, null);
+    if (hard) return hard;
+    if (!reliability || reliability.length !== codeword.length) return null;
+
+    const order = new Array(codeword.length);
+    for (let i = 0; i < codeword.length; i++) order[i] = i;
+    order.sort((a, b) => reliability[a] - reliability[b]);
+
+    const trials = [8, 14, 20, 26, Math.min(nsym, 30)];
+    for (let ti = 0; ti < trials.length; ti++) {
+      const k = trials[ti];
+      if (k > nsym) continue;
+      const attempt = rsDecodeBlock(codeword, nsym, order.slice(0, k));
+      if (attempt) return attempt;
+    }
+    return null;
+  }
+
+  /* ============================ WHITENING MASK ============================ */
+  function makeWhiteningMask(length) {
+    const mask = new Uint8Array(length);
+    let s = 0x9E3779B9 >>> 0;
+    for (let i = 0; i < length; i++) {
+      s ^= (s << 13) >>> 0;
+      s ^= (s >>> 17) >>> 0;
+      s ^= (s << 5) >>> 0;
+      mask[i] = (s >>> 24) & 0xFF;
+    }
+    return mask;
+  }
+
+  /* ============================ COMPRESSION & V4 PRE-FILTER ============================ */
   const textEncoder = new TextEncoder();
   const textDecoder = new TextDecoder();
 
@@ -396,6 +696,110 @@
       throw new Error('DecompressionStream is not supported in this browser');
     }
     return runStream(u8, new DecompressionStream('deflate-raw'));
+  }
+
+  function foldCyrillicUtf8(u8) {
+    const out = [];
+    const n = u8.length;
+    for (let i = 0; i < n; ) {
+      const b = u8[i];
+      if (b === 0xD0 && i + 1 < n && u8[i + 1] >= 0x80 && u8[i + 1] <= 0xBF) {
+        out.push(u8[i + 1]);
+        i += 2;
+      } else if (b === 0xD1 && i + 1 < n && u8[i + 1] >= 0x80 && u8[i + 1] <= 0xBF) {
+        out.push(u8[i + 1] + 0x40);
+        i += 2;
+      } else if (b >= 0x7F) {
+        out.push(0x7F, b);
+        i += 1;
+      } else {
+        out.push(b);
+        i += 1;
+      }
+    }
+    return new Uint8Array(out);
+  }
+
+  function unfoldCyrillicUtf8(u8) {
+    const out = [];
+    const n = u8.length;
+    for (let i = 0; i < n; ) {
+      const b = u8[i];
+      if (b === 0x7F) {
+        if (i + 1 >= n) throw new Error('Truncated Cyrillic escape');
+        out.push(u8[i + 1]);
+        i += 2;
+      } else if (b >= 0x80 && b <= 0xBF) {
+        out.push(0xD0, b);
+        i += 1;
+      } else if (b >= 0xC0) {
+        out.push(0xD1, b - 0x40);
+        i += 1;
+      } else {
+        out.push(b);
+        i += 1;
+      }
+    }
+    return new Uint8Array(out);
+  }
+
+  function packPayloadBinaryV4(payload) {
+    const clone = clonePayloadShallow(payload);
+    let loreRaw = '';
+    if (clone.lore && typeof clone.lore.rawSource === 'string' && clone.lore.rawSource.length > 0) {
+      loreRaw = clone.lore.rawSource;
+      delete clone.lore.rawSource;
+    }
+    let instRaw = '';
+    if (clone.persona && typeof clone.persona.instructions === 'string' && clone.persona.instructions.length > 0) {
+      instRaw = clone.persona.instructions;
+      delete clone.persona.instructions;
+    }
+    const jsonBytes = foldCyrillicUtf8(textEncoder.encode(JSON.stringify(clone)));
+    const instBytes = instRaw ? foldCyrillicUtf8(textEncoder.encode(instRaw)) : new Uint8Array(0);
+    const loreBytes = loreRaw ? foldCyrillicUtf8(textEncoder.encode(loreRaw)) : new Uint8Array(0);
+
+    const total = 13 + jsonBytes.length + instBytes.length + loreBytes.length;
+    const out = new Uint8Array(total);
+    const dv = new DataView(out.buffer);
+    out[0] = 0x01;
+    dv.setUint32(1, jsonBytes.length, false);
+    dv.setUint32(5, instBytes.length, false);
+    dv.setUint32(9, loreBytes.length, false);
+    let off = 13;
+    out.set(jsonBytes, off); off += jsonBytes.length;
+    if (instBytes.length > 0) { out.set(instBytes, off); off += instBytes.length; }
+    if (loreBytes.length > 0) { out.set(loreBytes, off); }
+    return out;
+  }
+
+  function unpackPayloadBinaryV4(buf) {
+    if (!buf || buf.length < 13 || buf[0] !== 0x01) {
+      throw new Error('Invalid V4 packed container');
+    }
+    const dv = new DataView(buf.buffer, buf.byteOffset, buf.byteLength);
+    const jsonLen = dv.getUint32(1, false);
+    const instLen = dv.getUint32(5, false);
+    const loreLen = dv.getUint32(9, false);
+    if (13 + jsonLen + instLen + loreLen > buf.length) {
+      throw new Error('Truncated V4 packed container');
+    }
+    let off = 13;
+    const jsonU8 = unfoldCyrillicUtf8(buf.subarray(off, off + jsonLen));
+    off += jsonLen;
+    const payload = JSON.parse(textDecoder.decode(jsonU8));
+    if (instLen > 0) {
+      const instU8 = unfoldCyrillicUtf8(buf.subarray(off, off + instLen));
+      off += instLen;
+      if (!payload.persona) payload.persona = {};
+      payload.persona.instructions = textDecoder.decode(instU8);
+    }
+    if (loreLen > 0) {
+      const loreU8 = unfoldCyrillicUtf8(buf.subarray(off, off + loreLen));
+      if (!payload.lore) payload.lore = { enabled: true };
+      payload.lore.rawSource = textDecoder.decode(loreU8);
+    }
+    return payload;
   }
 
   /* ============================ PNG CHUNK ENGINE ============================ */
@@ -740,7 +1144,7 @@
       v: FORMAT_VERSION,
       persona: personaExport,
       visuals: {
-        layout: 'v3_bottom',
+        layout: 'v4_spiral',
         hasAvatarSlot: Boolean(o.hasAvatarSlot),
         hasPillSlot: Boolean(o.hasPillSlot)
       }
@@ -769,55 +1173,63 @@
       .filter((b) => b.full.length > 0);
   }
 
-  async function compressPayloadJson(payload) {
-    const jsonBytes = textEncoder.encode(JSON.stringify(payload));
-    const compressed = await deflateRaw(jsonBytes);
-    return { rawBytes: jsonBytes.length, compressed };
-  }
-
   function clonePayloadShallow(p) {
     return JSON.parse(JSON.stringify(p));
   }
 
+  async function compressPayloadOptimal(payload) {
+    const jsonBytes = textEncoder.encode(JSON.stringify(payload));
+    const plainComp = await deflateRaw(jsonBytes);
+    try {
+      const packedRaw = packPayloadBinaryV4(payload);
+      const packedComp = await deflateRaw(packedRaw);
+      if (packedComp.length < plainComp.length) {
+        return { rawBytes: jsonBytes.length, compressed: packedComp, isPackedV4: true };
+      }
+    } catch (_) {
+      // fallback to plain deflate
+    }
+    return { rawBytes: jsonBytes.length, compressed: plainComp, isPackedV4: false };
+  }
+
   async function fitPayloadToOptical(fullPayload) {
-    const geom = getDataGeometry('v3');
-    const fullComp = await compressPayloadJson(fullPayload);
+    const maxSpec = getV4TierSpec(TIER_OFDM_30);
+    const maxCap = maxSpec.netCapacity;
+    const fullComp = await compressPayloadOptimal(fullPayload);
     const totalBlocks = (fullPayload.lore && fullPayload.lore.rawSource)
       ? splitLoreBlocks(fullPayload.lore.rawSource).length
       : 0;
 
-    if (fullComp.compressed.length <= geom.netCapacity) {
+    function buildResult(optPayload, compObj, loreTruncated, keptLoreBlocks) {
+      const tierSpec = selectBestV4Tier(compObj.compressed.length) || maxSpec;
       return {
-        opticalPayload: fullPayload,
-        compressed: fullComp.compressed,
+        opticalPayload: optPayload,
+        compressed: compObj.compressed,
+        isPackedV4: Boolean(compObj.isPackedV4),
+        tier: tierSpec.tier,
+        tierLabel: tierSpec.label,
         rawBytes: fullComp.rawBytes,
-        compressedBytes: fullComp.compressed.length,
-        capacityBytes: geom.netCapacity,
-        fillPercent: Math.min(100, Math.round((fullComp.compressed.length / geom.netCapacity) * 100)),
-        loreTruncated: false,
+        compressedBytes: compObj.compressed.length,
+        capacityBytes: maxCap,
+        tierCapacityBytes: tierSpec.netCapacity,
+        fillPercent: Math.min(100, Math.round((compObj.compressed.length / maxCap) * 100)),
+        loreTruncated,
         opticalOverflow: false,
         totalLoreBlocks: totalBlocks,
-        keptLoreBlocks: totalBlocks
+        keptLoreBlocks
       };
+    }
+
+    if (fullComp.compressed.length <= maxCap) {
+      return buildResult(fullPayload, fullComp, false, totalBlocks);
     }
 
     let working = clonePayloadShallow(fullPayload);
     if (working.persona && working.persona.cardMeta && working.persona.cardMeta.creatorNotes) {
       delete working.persona.cardMeta.creatorNotes;
-      const c1 = await compressPayloadJson(working);
-      if (c1.compressed.length <= geom.netCapacity) {
-        return {
-          opticalPayload: working,
-          compressed: c1.compressed,
-          rawBytes: fullComp.rawBytes,
-          compressedBytes: c1.compressed.length,
-          capacityBytes: geom.netCapacity,
-          fillPercent: Math.min(100, Math.round((c1.compressed.length / geom.netCapacity) * 100)),
-          loreTruncated: true,
-          opticalOverflow: false,
-          totalLoreBlocks: totalBlocks,
-          keptLoreBlocks: totalBlocks
-        };
+      const c1 = await compressPayloadOptimal(working);
+      if (c1.compressed.length <= maxCap) {
+        return buildResult(working, c1, true, totalBlocks);
       }
     }
 
@@ -836,8 +1248,8 @@
       };
 
       const zeroCandidate = makeTrimmed(working, 0);
-      const zeroComp = await compressPayloadJson(zeroCandidate);
-      if (zeroComp.compressed.length <= geom.netCapacity) {
+      const zeroComp = await compressPayloadOptimal(zeroCandidate);
+      if (zeroComp.compressed.length <= maxCap) {
         let lo = 0;
         let hi = ordered.length - 1;
         let bestCount = 0;
@@ -847,8 +1259,8 @@
         while (lo <= hi) {
           const mid = (lo + hi) >> 1;
           const cand = makeTrimmed(working, mid);
-          const comp = await compressPayloadJson(cand);
-          if (comp.compressed.length <= geom.netCapacity) {
+          const comp = await compressPayloadOptimal(cand);
+          if (comp.compressed.length <= maxCap) {
             bestCount = mid;
             bestPayload = cand;
             bestComp = comp;
@@ -857,19 +1269,7 @@
             hi = mid - 1;
           }
         }
-
-        return {
-          opticalPayload: bestPayload,
-          compressed: bestComp.compressed,
-          rawBytes: fullComp.rawBytes,
-          compressedBytes: bestComp.compressed.length,
-          capacityBytes: geom.netCapacity,
-          fillPercent: Math.min(100, Math.round((bestComp.compressed.length / geom.netCapacity) * 100)),
-          loreTruncated: true,
-          opticalOverflow: false,
-          totalLoreBlocks: totalBlocks,
-          keptLoreBlocks: bestCount
-        };
+        return buildResult(bestPayload, bestComp, true, bestCount);
       }
       working = zeroCandidate;
     }
@@ -881,30 +1281,23 @@
     ];
     for (let i = 0; i < trimSteps.length; i++) {
       trimSteps[i](working);
-      const comp = await compressPayloadJson(working);
-      if (comp.compressed.length <= geom.netCapacity) {
-        return {
-          opticalPayload: working,
-          compressed: comp.compressed,
-          rawBytes: fullComp.rawBytes,
-          compressedBytes: comp.compressed.length,
-          capacityBytes: geom.netCapacity,
-          fillPercent: Math.min(100, Math.round((comp.compressed.length / geom.netCapacity) * 100)),
-          loreTruncated: true,
-          opticalOverflow: false,
-          totalLoreBlocks: totalBlocks,
-          keptLoreBlocks: 0
-        };
+      const comp = await compressPayloadOptimal(working);
+      if (comp.compressed.length <= maxCap) {
+        return buildResult(working, comp, true, 0);
       }
     }
 
     return {
       opticalPayload: null,
       compressed: null,
+      isPackedV4: false,
+      tier: TIER_OFDM_30,
+      tierLabel: TIER_LABELS[TIER_OFDM_30],
       rawBytes: fullComp.rawBytes,
       compressedBytes: fullComp.compressed.length,
-      capacityBytes: geom.netCapacity,
-      fillPercent: Math.round((fullComp.compressed.length / geom.netCapacity) * 100),
+      capacityBytes: maxCap,
+      tierCapacityBytes: maxCap,
+      fillPercent: Math.round((fullComp.compressed.length / maxCap) * 100),
       loreTruncated: true,
       opticalOverflow: true,
       totalLoreBlocks: totalBlocks,
@@ -918,6 +1311,8 @@
       rawBytes: res.rawBytes,
       compressedBytes: res.compressedBytes,
       capacityBytes: res.capacityBytes,
+      tier: res.tier,
+      tierLabel: res.tierLabel,
       fillPercent: res.fillPercent,
       loreTruncated: res.loreTruncated,
       opticalOverflow: res.opticalOverflow,
@@ -976,7 +1371,528 @@
     };
   }
 
-  /* ============================ IMAGE, AMBIENT CHROMA & CANVAS ============================ */
+  /* ============================ OKLCH PURE COVER TINT ENGINE ============================ */
+  function srgbToLinear(c) {
+    const v = c / 255;
+    return v <= 0.04045 ? (v / 12.92) : Math.pow((v + 0.055) / 1.055, 2.4);
+  }
+
+  function linearToSrgbByte(v) {
+    const c = Math.max(0, Math.min(1, v));
+    const s = c <= 0.0031308 ? (12.92 * c) : (1.055 * Math.pow(c, 1 / 2.4) - 0.055);
+    return Math.max(0, Math.min(255, Math.round(s * 255)));
+  }
+
+  function rgbToOklch(r8, g8, b8) {
+    const r = srgbToLinear(r8);
+    const g = srgbToLinear(g8);
+    const b = srgbToLinear(b8);
+    const l = Math.cbrt(0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b);
+    const m = Math.cbrt(0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b);
+    const s = Math.cbrt(0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b);
+    const L = 0.2104542553 * l + 0.7936177850 * m - 0.0040720468 * s;
+    const a = 1.9779984951 * l - 2.4285922050 * m + 0.4505937099 * s;
+    const bv = 0.0259040371 * l + 0.7827717662 * m - 0.8086757660 * s;
+    const C = Math.hypot(a, bv);
+    let h = Math.atan2(bv, a) * (180 / Math.PI);
+    if (h < 0) h += 360;
+    return { L, C, h };
+  }
+
+  function oklchToRgb(L, C, hDeg) {
+    const rad = hDeg * (Math.PI / 180);
+    const a = C * Math.cos(rad);
+    const b = C * Math.sin(rad);
+    const l_ = L + 0.3963377774 * a + 0.2158037573 * b;
+    const m_ = L - 0.1055613458 * a - 0.0638541728 * b;
+    const s_ = L - 0.0894841775 * a - 1.2914855480 * b;
+    const l = l_ * l_ * l_;
+    const m = m_ * m_ * m_;
+    const s = s_ * s_ * s_;
+    const r = +4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s;
+    const g = -1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s;
+    const bv = -0.0041960863 * l - 0.7034186147 * m + 1.7076147010 * s;
+    return [linearToSrgbByte(r), linearToSrgbByte(g), linearToSrgbByte(bv)];
+  }
+
+  function parseHexRgb(hex) {
+    const s = cleanString(hex).trim().replace(/^#/, '');
+    if (!/^[0-9a-fA-F]{6}$/.test(s)) return null;
+    return [
+      parseInt(s.slice(0, 2), 16),
+      parseInt(s.slice(2, 4), 16),
+      parseInt(s.slice(4, 6), 16)
+    ];
+  }
+
+  function rgbToHex(r, g, b) {
+    return '#' + [r, g, b].map((v) => Math.max(0, Math.min(255, v | 0)).toString(16).padStart(2, '0')).join('');
+  }
+
+  function extractCoverTheme(coverImg, fallbackHex) {
+    let bestHue = 205;
+    let foundChromatic = false;
+
+    if (coverImg) {
+      try {
+        const tmp = document.createElement('canvas');
+        tmp.width = 64;
+        tmp.height = 64;
+        const tctx = tmp.getContext('2d', { willReadFrequently: true });
+        tctx.drawImage(coverImg, 0, 0, 64, 64);
+        const px = tctx.getImageData(0, 0, 64, 64).data;
+        tmp.width = 0;
+        tmp.height = 0;
+
+        const bins = new Float64Array(36);
+        const hueSin = new Float64Array(36);
+        const hueCos = new Float64Array(36);
+        let totalWeight = 0;
+
+        for (let i = 0; i < px.length; i += 4) {
+          if (px[i + 3] < 128) continue;
+          const { L, C, h } = rgbToOklch(px[i], px[i + 1], px[i + 2]);
+          if (C < 0.055 || L < 0.16 || L > 0.90) continue;
+          const midWeight = 1 - Math.abs(2 * L - 1);
+          const w = C * C * (0.35 + 0.65 * midWeight);
+          const bi = Math.floor(h / 10) % 36;
+          bins[bi] += w;
+          const rad = h * (Math.PI / 180);
+          hueSin[bi] += Math.sin(rad) * w;
+          hueCos[bi] += Math.cos(rad) * w;
+          totalWeight += w;
+        }
+
+        if (totalWeight > 0.05) {
+          let maxScore = -1;
+          let bestBin = 0;
+          for (let b = 0; b < 36; b++) {
+            const score = 0.25 * bins[(b + 35) % 36] + 0.50 * bins[b] + 0.25 * bins[(b + 1) % 36];
+            if (score > maxScore) {
+              maxScore = score;
+              bestBin = b;
+            }
+          }
+          const bPrev = (bestBin + 35) % 36;
+          const bNext = (bestBin + 1) % 36;
+          const sSum = hueSin[bPrev] * 0.5 + hueSin[bestBin] + hueSin[bNext] * 0.5;
+          const cSum = hueCos[bPrev] * 0.5 + hueCos[bestBin] + hueCos[bNext] * 0.5;
+          let hPeak = Math.atan2(sSum, cSum) * (180 / Math.PI);
+          if (hPeak < 0) hPeak += 360;
+          bestHue = hPeak;
+          foundChromatic = true;
+        }
+      } catch (_) {
+        // fallback below
+      }
+    }
+
+    if (!foundChromatic && fallbackHex) {
+      const fb = parseHexRgb(fallbackHex);
+      if (fb) {
+        const ok = rgbToOklch(fb[0], fb[1], fb[2]);
+        if (ok.C >= 0.04) {
+          bestHue = ok.h;
+          foundChromatic = true;
+        }
+      }
+    }
+
+    if (bestHue >= 85 && bestHue <= 115) {
+      bestHue = bestHue - 12;
+    }
+
+    const accRgb = oklchToRgb(0.74, 0.145, bestHue);
+    const accentHex = rgbToHex(accRgb[0], accRgb[1], accRgb[2]);
+
+    const tintRgb = oklchToRgb(0.56, 0.125, bestHue);
+    let cb = -0.168736 * tintRgb[0] - 0.331264 * tintRgb[1] + 0.500000 * tintRgb[2];
+    let cr = +0.500000 * tintRgb[0] - 0.418688 * tintRgb[1] - 0.081312 * tintRgb[2];
+
+    const maxChroma = Math.max(Math.abs(cb), Math.abs(cr), 1e-6);
+    const limit = 20.5;
+    if (maxChroma > limit) {
+      const k = limit / maxChroma;
+      cb *= k;
+      cr *= k;
+    }
+
+    const testPoints = [
+      { y: 24, s: 0.18 },
+      { y: 50, s: 0.40 },
+      { y: 120, s: 1.04 },
+      { y: 224, s: 1.35 }
+    ];
+    let gamutScale = 1.0;
+    for (let i = 0; i < testPoints.length; i++) {
+      const { y, s } = testPoints[i];
+      const dr = 1.402 * cr * s;
+      const dg = (-0.344136 * cb - 0.714136 * cr) * s;
+      const db = 1.772 * cb * s;
+      const deltas = [dr, dg, db];
+      for (let j = 0; j < 3; j++) {
+        const d = deltas[j];
+        if (d < 0 && y + d < 4) {
+          gamutScale = Math.min(gamutScale, (y - 4) / (-d));
+        } else if (d > 0 && y + d > 251) {
+          gamutScale = Math.min(gamutScale, (251 - y) / d);
+        }
+      }
+    }
+    gamutScale = Math.max(0.2, Math.min(1.0, gamutScale));
+    cb *= gamutScale;
+    cr *= gamutScale;
+
+    return { cb, cr, accentHex, hueDeg: bestHue };
+  }
+
+  function yToTintedRgb(yVal, theme, outRgb, outOffset) {
+    const y = yVal < 0 ? 0 : (yVal > 255 ? 255 : yVal);
+    const rawScale = (y - 16) / 100;
+    const scale = rawScale < 0.15 ? 0.15 : (rawScale > 1.35 ? 1.35 : rawScale);
+    const cb = theme.cb * scale;
+    const cr = theme.cr * scale;
+    const r = Math.round(y + 1.402 * cr);
+    const g = Math.round(y - 0.344136 * cb - 0.714136 * cr);
+    const b = Math.round(y + 1.772 * cb);
+    outRgb[outOffset] = r < 0 ? 0 : (r > 255 ? 255 : r);
+    outRgb[outOffset + 1] = g < 0 ? 0 : (g > 255 ? 255 : g);
+    outRgb[outOffset + 2] = b < 0 ? 0 : (b > 255 ? 255 : b);
+    outRgb[outOffset + 3] = 255;
+  }
+
+  /* ============================ 8x8 DCT-OFDM ENGINE ============================ */
+  const DCT_C = new Float64Array(64);
+  const DCT_CT = new Float64Array(64);
+  (function initDctBasis() {
+    for (let u = 0; u < 8; u++) {
+      const alpha = u === 0 ? Math.sqrt(1 / 8) : Math.sqrt(2 / 8);
+      for (let x = 0; x < 8; x++) {
+        const val = alpha * Math.cos(((2 * x + 1) * u * Math.PI) / 16);
+        DCT_C[u * 8 + x] = val;
+        DCT_CT[x * 8 + u] = val;
+      }
+    }
+  })();
+
+  const _dctTmp = new Float64Array(64);
+  function dct2Block(src64, dst64) {
+    for (let i = 0; i < 8; i++) {
+      const rowOff = i * 8;
+      for (let j = 0; j < 8; j++) {
+        let sum = 0;
+        for (let k = 0; k < 8; k++) {
+          sum += DCT_C[rowOff + k] * src64[k * 8 + j];
+        }
+        _dctTmp[rowOff + j] = sum;
+      }
+    }
+    for (let i = 0; i < 8; i++) {
+      const rowOff = i * 8;
+      for (let j = 0; j < 8; j++) {
+        let sum = 0;
+        for (let k = 0; k < 8; k++) {
+          sum += _dctTmp[rowOff + k] * DCT_CT[k * 8 + j];
+        }
+        dst64[rowOff + j] = sum;
+      }
+    }
+  }
+
+  function idct2Block(coeff64, dst64) {
+    for (let i = 0; i < 8; i++) {
+      const rowOff = i * 8;
+      for (let j = 0; j < 8; j++) {
+        let sum = 0;
+        for (let k = 0; k < 8; k++) {
+          sum += DCT_CT[rowOff + k] * coeff64[k * 8 + j];
+        }
+        _dctTmp[rowOff + j] = sum;
+      }
+    }
+    for (let i = 0; i < 8; i++) {
+      const rowOff = i * 8;
+      for (let j = 0; j < 8; j++) {
+        let sum = 0;
+        for (let k = 0; k < 8; k++) {
+          sum += _dctTmp[rowOff + k] * DCT_C[k * 8 + j];
+        }
+        dst64[rowOff + j] = sum;
+      }
+    }
+  }
+
+  const OFDM_FREQS_20 = [0, 1, 8, 2, 9, 16, 3, 10, 17, 24];
+  const OFDM_FREQS_30 = [0, 1, 8, 2, 9, 16, 3, 10, 17, 24, 4, 11, 18, 25, 32];
+  const PAM4_ENCODE = [-3.0, -1.0, 3.0, 1.0];
+
+  function getOfdmParams(tier) {
+    if (tier === TIER_OFDM_20) {
+      return { freqs: OFDM_FREQS_20, stepAc: 20.0, stepDc: 42.0, yMid: 96.0 };
+    }
+    return { freqs: OFDM_FREQS_30, stepAc: 18.0, stepDc: 40.0, yMid: 104.0 };
+  }
+
+  /* ============================ V1.4 HEADER & RAIL RENDERERS ============================ */
+  function buildV4HeaderBytes(flags, tier, payloadLen, payloadCrc) {
+    const hdr = new Uint8Array(10);
+    hdr[0] = HEADER_MAGIC_0;
+    hdr[1] = HEADER_MAGIC_V4_SPIRAL;
+    hdr[2] = flags & 0xFF;
+    hdr[3] = tier & 0xFF;
+    hdr[4] = (payloadLen >>> 8) & 0xFF;
+    hdr[5] = payloadLen & 0xFF;
+    hdr[6] = (payloadCrc >>> 8) & 0xFF;
+    hdr[7] = payloadCrc & 0xFF;
+    const hCrc = crc16Ccitt(hdr, 0, 8);
+    hdr[8] = (hCrc >>> 8) & 0xFF;
+    hdr[9] = hCrc & 0xFF;
+    return hdr;
+  }
+
+  function renderDot4x4Block(buf, bufW, lbx, by, bits4, theme, yLo, yHi) {
+    const px0 = lbx * 8;
+    const py0 = by * 8;
+    for (let cy = 0; cy < 2; cy++) {
+      for (let cx = 0; cx < 2; cx++) {
+        const bit = (bits4 >>> (3 - (cy * 2 + cx))) & 1;
+        const yCell = bit ? yHi : yLo;
+        for (let dy = 0; dy < 4; dy++) {
+          const py = py0 + cy * 4 + dy;
+          for (let dx = 0; dx < 4; dx++) {
+            const px = px0 + cx * 4 + dx;
+            const isSep = (dx === 3 || dy === 3);
+            const off = (py * bufW + px) * 4;
+            if (isSep) {
+              buf[off] = 6; buf[off + 1] = 6; buf[off + 2] = 6; buf[off + 3] = 255;
+            } else {
+              yToTintedRgb(yCell, theme, buf, off);
+            }
+          }
+        }
+      }
+    }
+  }
+
+  function renderBar4x2Block(buf, bufW, lbx, by, byteVal, orient, theme) {
+    const px0 = lbx * 8;
+    const py0 = by * 8;
+    const yLo = 24;
+    const yHi = 148;
+    if (orient === 'V') {
+      for (let bi = 0; bi < 8; bi++) {
+        const bit = (byteVal >>> (7 - bi)) & 1;
+        const yCell = bit ? yHi : yLo;
+        const col = bi & 3;
+        const row = bi >>> 2;
+        for (let dy = 0; dy < 4; dy++) {
+          const py = py0 + row * 4 + dy;
+          const isSep = dy === 3;
+          for (let dx = 0; dx < 2; dx++) {
+            const px = px0 + col * 2 + dx;
+            const off = (py * bufW + px) * 4;
+            if (isSep) {
+              buf[off] = 6; buf[off + 1] = 6; buf[off + 2] = 6; buf[off + 3] = 255;
+            } else {
+              yToTintedRgb(yCell, theme, buf, off);
+            }
+          }
+        }
+      }
+    } else {
+      for (let bi = 0; bi < 8; bi++) {
+        const bit = (byteVal >>> (7 - bi)) & 1;
+        const yCell = bit ? yHi : yLo;
+        const row = bi >>> 1;
+        const col = bi & 1;
+        for (let dy = 0; dy < 2; dy++) {
+          const py = py0 + row * 2 + dy;
+          for (let dx = 0; dx < 4; dx++) {
+            const px = px0 + col * 4 + dx;
+            const isSep = dx === 3;
+            const off = (py * bufW + px) * 4;
+            if (isSep) {
+              buf[off] = 6; buf[off + 1] = 6; buf[off + 2] = 6; buf[off + 3] = 255;
+            } else {
+              yToTintedRgb(yCell, theme, buf, off);
+            }
+          }
+        }
+      }
+    }
+  }
+
+  function renderOfdmBlock(buf, bufW, lbx, by, symVec, ofdmParams, theme) {
+    const coeff = new Float64Array(64);
+    const blk = new Float64Array(64);
+    const { freqs, stepAc, stepDc, yMid } = ofdmParams;
+
+    coeff[0] = yMid * 8.0 + PAM4_ENCODE[symVec[0]] * stepDc;
+    for (let ci = 1; ci < freqs.length; ci++) {
+      coeff[freqs[ci]] = PAM4_ENCODE[symVec[ci]] * stepAc;
+    }
+    idct2Block(coeff, blk);
+
+    const px0 = lbx * 8;
+    const py0 = by * 8;
+    for (let dy = 0; dy < 8; dy++) {
+      const py = py0 + dy;
+      const rowOff = dy * 8;
+      for (let dx = 0; dx < 8; dx++) {
+        let yVal = blk[rowOff + dx];
+        if (yVal < 24) yVal = 24;
+        else if (yVal > 224) yVal = 224;
+        yToTintedRgb(yVal, theme, buf, (py * bufW + (px0 + dx)) * 4);
+      }
+    }
+  }
+
+  function createOpaqueBlackImageData(ctx, w, h) {
+    const imgData = ctx.createImageData(w, h);
+    const d = imgData.data;
+    for (let i = 3; i < d.length; i += 4) d[i] = 255;
+    return imgData;
+  }
+
+  function renderV4Rails(ctx, compressedBytes, headerBytes10, tier, theme) {
+    const map = getV4BlockMap();
+    const spec = getV4TierSpec(tier);
+    const rawBytes = new Uint8Array(spec.rawBytes);
+
+    // 1. RS(255, 223) encode payload blocks
+    if (compressedBytes && compressedBytes.length > 0) {
+      let srcOff = 0;
+      let dstOff = 0;
+      const totalBlocks = Math.ceil(compressedBytes.length / LAYOUT.V4_RS_K);
+      for (let b = 0; b < totalBlocks; b++) {
+        const blockData = new Uint8Array(LAYOUT.V4_RS_K);
+        const sliceLen = Math.min(LAYOUT.V4_RS_K, compressedBytes.length - srcOff);
+        blockData.set(compressedBytes.subarray(srcOff, srcOff + sliceLen), 0);
+        const encoded = rsEncodeBlock(blockData, LAYOUT.V4_RS_NSYM);
+        rawBytes.set(encoded, dstOff);
+        srcOff += sliceLen;
+        dstOff += LAYOUT.V4_RS_N;
+      }
+      let s = 0x517CC1B7 >>> 0;
+      for (let i = dstOff; i < rawBytes.length; i++) {
+        s = (Math.imul(s, 1664525) + 1013904223) >>> 0;
+        rawBytes[i] = (s >>> 24) & 0xFF;
+      }
+    } else {
+      let s = 0xA5A55A5A >>> 0;
+      for (let i = 0; i < rawBytes.length; i++) {
+        s = (Math.imul(s, 1664525) + 1013904223) >>> 0;
+        rawBytes[i] = (s >>> 24) & 0xFF;
+      }
+    }
+
+    // 2. 2D Whitening XOR
+    const mask = makeWhiteningMask(rawBytes.length);
+    for (let i = 0; i < rawBytes.length; i++) {
+      rawBytes[i] ^= mask[i];
+    }
+
+    // Allocate two dedicated opaque #000000 288x1280 rail buffers (zero getImageData readback!)
+    const railW = LAYOUT.V4_RAIL_W;
+    const leftImg = createOpaqueBlackImageData(ctx, railW, LAYOUT.HEIGHT);
+    const rightImg = createOpaqueBlackImageData(ctx, railW, LAYOUT.HEIGHT);
+    const railBufs = [leftImg.data, rightImg.data];
+
+    // 3. Draw 6x redundant Control Header (3 Left + 3 Right outer spiral)
+    function drawHeaderCopies(blocks) {
+      for (let copy = 0; copy < LAYOUT.V4_HEADER_COPIES_PER_RAIL; copy++) {
+        const base = copy * LAYOUT.V4_HEADER_BLOCKS_PER_COPY;
+        for (let bi = 0; bi < 10; bi++) {
+          const byteVal = headerBytes10[bi];
+          const hiNib = (byteVal >>> 4) & 0x0F;
+          const loNib = byteVal & 0x0F;
+          const b0 = blocks[base + bi * 2];
+          const b1 = blocks[base + bi * 2 + 1];
+          renderDot4x4Block(railBufs[b0.rail], railW, b0.lbx, b0.by, hiNib, theme, 26, 158);
+          renderDot4x4Block(railBufs[b1.rail], railW, b1.lbx, b1.by, loNib, theme, 26, 158);
+        }
+      }
+    }
+    drawHeaderCopies(map.headerLeft);
+    drawHeaderCopies(map.headerRight);
+
+    // 4. Draw 128 Channel Pilot Blocks
+    const isOfdm = (tier === TIER_OFDM_20 || tier === TIER_OFDM_30);
+    if (isOfdm) {
+      const ofdmParams = getOfdmParams(tier);
+      const nCoeffs = ofdmParams.freqs.length;
+      const symVec = new Uint8Array(nCoeffs);
+      for (let pi = 0; pi < map.pilotBlocks.length; pi++) {
+        for (let ci = 0; ci < nCoeffs; ci++) {
+          symVec[ci] = (pi + ci * 3) & 3;
+        }
+        const pb = map.pilotBlocks[pi];
+        renderOfdmBlock(railBufs[pb.rail], railW, pb.lbx, pb.by, symVec, ofdmParams, theme);
+      }
+    } else {
+      const pilotPatterns = [0x00, 0xFF, 0xAA, 0x55];
+      for (let pi = 0; pi < map.pilotBlocks.length; pi++) {
+        const pb = map.pilotBlocks[pi];
+        const pat = pilotPatterns[pi & 3];
+        if (tier === TIER_DOT_4X4) {
+          renderDot4x4Block(railBufs[pb.rail], railW, pb.lbx, pb.by, pat & 0x0F, theme, 24, 152);
+        } else {
+          renderBar4x2Block(railBufs[pb.rail], railW, pb.lbx, pb.by, pat, pb.orient, theme);
+        }
+      }
+    }
+
+    // 5. Prime-Stride Interleaved Payload Rendering across both rails
+    const numPayBlocks = map.payloadBlocks.length;
+    const stride = LAYOUT.INTERLEAVE_STRIDE;
+    const offset = LAYOUT.INTERLEAVE_OFFSET;
+    const totalAvailBits = rawBytes.length * 8;
+
+    let bitCursor = 0;
+    function readBits(k) {
+      let val = 0;
+      for (let i = 0; i < k; i++) {
+        let bit = 0;
+        if (bitCursor < totalAvailBits) {
+          bit = (rawBytes[bitCursor >>> 3] >>> (7 - (bitCursor & 7))) & 1;
+        }
+        val = (val << 1) | bit;
+        bitCursor++;
+      }
+      return val;
+    }
+
+    if (tier === TIER_DOT_4X4) {
+      for (let i = 0; i < numPayBlocks; i++) {
+        const bIdx = (i * stride + offset) % numPayBlocks;
+        const blk = map.payloadBlocks[bIdx];
+        renderDot4x4Block(railBufs[blk.rail], railW, blk.lbx, blk.by, readBits(4), theme, 24, 152);
+      }
+    } else if (tier === TIER_BAR_4X2) {
+      for (let i = 0; i < numPayBlocks; i++) {
+        const bIdx = (i * stride + offset) % numPayBlocks;
+        const blk = map.payloadBlocks[bIdx];
+        renderBar4x2Block(railBufs[blk.rail], railW, blk.lbx, blk.by, readBits(8), blk.orient, theme);
+      }
+    } else {
+      const ofdmParams = getOfdmParams(tier);
+      const nCoeffs = ofdmParams.freqs.length;
+      const symVec = new Uint8Array(nCoeffs);
+      for (let i = 0; i < numPayBlocks; i++) {
+        const bIdx = (i * stride + offset) % numPayBlocks;
+        const blk = map.payloadBlocks[bIdx];
+        for (let ci = 0; ci < nCoeffs; ci++) {
+          symVec[ci] = readBits(2);
+        }
+        renderOfdmBlock(railBufs[blk.rail], railW, blk.lbx, blk.by, symVec, ofdmParams, theme);
+      }
+    }
+
+    ctx.putImageData(leftImg, LAYOUT.V4_LEFT_RAIL_X, 0);
+    ctx.putImageData(rightImg, LAYOUT.V4_RIGHT_RAIL_X, 0);
+  }
+
+  /* ============================ IMAGE & CANVAS HELPERS ============================ */
   function loadImageFromBlob(blob) {
     return new Promise((resolve, reject) => {
       const url = URL.createObjectURL(blob);
@@ -1051,8 +1967,6 @@
 
   const APP_VERSION_BADGE = 'v 1.10';
 
-  // Pure OLED #000000 cover renderer for 848x1056 (~4:5):
-  // Portraits (<= 0.90) fill edge-to-edge; square/wide art fits cleanly (contain) on #000000.
   function drawCoverSmart(ctx, img, dx, dy, dw, dh) {
     const sw = img.naturalWidth || img.width;
     const sh = img.naturalHeight || img.height;
@@ -1060,7 +1974,7 @@
     ctx.fillStyle = '#000000';
     ctx.fillRect(dx, dy, dw, dh);
     const srcRatio = sw / sh;
-    if (srcRatio <= 0.90) {
+    if (srcRatio <= 0.85) {
       drawCoverFit(ctx, img, dx, dy, dw, dh);
       return;
     }
@@ -1068,153 +1982,25 @@
     ctx.drawImage(img, 0, 0, sw, sh, dx + rect[0], dy + rect[1], rect[2], rect[3]);
   }
 
-  function drawFiducial(ctx, x, y) {
-    const hi = LAYOUT.STEALTH_LEVELS[1];
-    const lo = LAYOUT.STEALTH_LEVELS[0];
-    const hiCss = `rgb(${hi},${hi},${hi})`;
-    const loCss = `rgb(${lo},${lo},${lo})`;
-    ctx.fillStyle = hiCss;
-    ctx.fillRect(x, y, 16, 16);
-    ctx.fillStyle = loCss;
-    ctx.fillRect(x + 2, y + 2, 12, 12);
-    ctx.fillStyle = hiCss;
-    ctx.fillRect(x + 5, y + 5, 6, 6);
-  }
-
-  function drawCalibrationStrip(ctx, y, h) {
+  function drawDefaultCover(ctx, charName, accentHex) {
+    const x = LAYOUT.V4_COVER_X;
+    const y = LAYOUT.V4_COVER_Y;
+    const w = LAYOUT.V4_COVER_W;
+    const h = LAYOUT.V4_COVER_H;
     ctx.fillStyle = '#000000';
-    ctx.fillRect(LAYOUT.CALIB_X0 - 8, y, LAYOUT.CALIB_PATCH_W * 4 + 16, h);
-    for (let i = 0; i < 4; i++) {
-      const lv = LAYOUT.STEALTH_CALIB_4[i];
-      ctx.fillStyle = `rgb(${lv},${lv},${lv})`;
-      ctx.fillRect(LAYOUT.CALIB_X0 + i * LAYOUT.CALIB_PATCH_W, y, LAYOUT.CALIB_PATCH_W, h);
-    }
-  }
-
-  function buildHeaderBytes(flags, payloadLen, payloadCrc) {
-    const raw = new Uint8Array(9);
-    raw[0] = HEADER_MAGIC_0;
-    raw[1] = HEADER_MAGIC_V3_DOCK;
-    raw[2] = flags & 0xFF;
-    raw[3] = (payloadLen >>> 8) & 0xFF;
-    raw[4] = payloadLen & 0xFF;
-    raw[5] = (payloadCrc >>> 8) & 0xFF;
-    raw[6] = payloadCrc & 0xFF;
-    const hCrc = crc16Ccitt(raw, 0, 7);
-    raw[7] = (hCrc >>> 8) & 0xFF;
-    raw[8] = hCrc & 0xFF;
-
-    const rep = new Uint8Array(27);
-    rep.set(raw, 0);
-    rep.set(raw, 9);
-    rep.set(raw, 18);
-    return rep;
-  }
-
-  function drawHeaderBand(ctx, headerRep27) {
-    const cell = LAYOUT.HEADER_CELL;
-    const cols = LAYOUT.HEADER_COLS;
-    const y0 = LAYOUT.HEADER_Y;
-    const hi = LAYOUT.STEALTH_LEVELS[1];
-    const lo = LAYOUT.STEALTH_LEVELS[0];
-    const hiCss = `rgb(${hi},${hi},${hi})`;
-    const loCss = `rgb(${lo},${lo},${lo})`;
-
-    for (let bitIdx = 0; bitIdx < 216; bitIdx++) {
-      const byteVal = headerRep27[bitIdx >> 3];
-      const bit = (byteVal >>> (7 - (bitIdx & 7))) & 1;
-      const r = Math.floor(bitIdx / cols);
-      const c = bitIdx % cols;
-      ctx.fillStyle = bit ? hiCss : loCss;
-      ctx.fillRect(c * cell, y0 + r * cell, cell, cell);
-    }
-  }
-
-  // Pure neutral monochrome 2x2 matrix (Cb = 0, Cr = 0 -> zero color blotches under JPEG 4:2:0)
-  function encodeRsBlocksToMatrix(ctx, compressedBytes) {
-    const geom = getDataGeometry('v3');
-    const totalRawBytes = new Uint8Array(geom.rawBytes);
-
-    if (compressedBytes && compressedBytes.length > 0) {
-      let srcOff = 0;
-      let dstOff = 0;
-      const totalBlocks = Math.ceil(compressedBytes.length / LAYOUT.RS_K);
-      for (let b = 0; b < totalBlocks; b++) {
-        const blockData = new Uint8Array(LAYOUT.RS_K);
-        const sliceLen = Math.min(LAYOUT.RS_K, compressedBytes.length - srcOff);
-        blockData.set(compressedBytes.subarray(srcOff, srcOff + sliceLen), 0);
-        const encoded = rsEncodeBlock(blockData);
-        totalRawBytes.set(encoded, dstOff);
-        srcOff += sliceLen;
-        dstOff += LAYOUT.RS_N;
-      }
-      for (let i = dstOff; i < totalRawBytes.length; i++) {
-        totalRawBytes[i] = ((i * 73 + 41) ^ (i >>> 3)) & 0xFF;
-      }
-    } else {
-      for (let i = 0; i < totalRawBytes.length; i++) {
-        totalRawBytes[i] = ((i * 37 + 19) ^ 0xA5) & 0xFF;
-      }
-    }
-
-    const imgData = ctx.createImageData(LAYOUT.SPINE_W, geom.dataH);
-    const buf = imgData.data;
-    const stride = LAYOUT.INTERLEAVE_STRIDE;
-    const offset = LAYOUT.INTERLEAVE_OFFSET;
-    const numCells = geom.numCells;
-    const cols = geom.cols;
-    const cell = geom.cell; // 2
-    const rowStridePx = LAYOUT.SPINE_W * 4;
-    const lv0 = LAYOUT.STEALTH_LEVELS[0];
-    const lv1 = LAYOUT.STEALTH_LEVELS[1];
-
-    let symIdx = 0;
-    for (let bi = 0; bi < totalRawBytes.length; bi++) {
-      const byteVal = totalRawBytes[bi];
-      for (let bitPos = 7; bitPos >= 0; bitPos--) {
-        const bit = (byteVal >>> bitPos) & 1;
-        const yLv = bit ? lv1 : lv0;
-        const cellIdx = (symIdx * stride + offset) % numCells;
-        const r = Math.floor(cellIdx / cols);
-        const c = cellIdx % cols;
-
-        const px0 = c * cell;
-        const py0 = r * cell;
-        for (let dy = 0; dy < cell; dy++) {
-          let p = (py0 + dy) * rowStridePx + px0 * 4;
-          for (let dx = 0; dx < cell; dx++) {
-            buf[p] = yLv;
-            buf[p + 1] = yLv;
-            buf[p + 2] = yLv;
-            buf[p + 3] = 255;
-            p += 4;
-          }
-        }
-        symIdx++;
-      }
-    }
-
-    ctx.putImageData(imgData, 0, geom.dataY);
-  }
-
-  function drawDefaultCover(ctx, charName) {
-    const x = LAYOUT.COVER_X;
-    const w = LAYOUT.COVER_W;
-    const h = LAYOUT.COVER_H;
-    ctx.fillStyle = '#000000';
-    ctx.fillRect(x, 0, w, h);
+    ctx.fillRect(x, y, w, h);
 
     ctx.save();
     ctx.fillStyle = 'rgba(255,255,255,0.06)';
-    ctx.font = '700 280px "Google Sans", "Inter", -apple-system, BlinkMacSystemFont, sans-serif';
+    ctx.font = '700 260px "Google Sans", "Inter", -apple-system, BlinkMacSystemFont, sans-serif';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     const initial = (charName || '?').trim().slice(0, 1).toUpperCase() || '?';
-    ctx.fillText(initial, x + w * 0.5, h * 0.46);
+    ctx.fillText(initial, x + w * 0.5, y + h * 0.46);
 
-    ctx.fillStyle = '#8e9196';
-    ctx.font = '500 34px "Google Sans", "Inter", -apple-system, BlinkMacSystemFont, sans-serif';
-    ctx.fillText((charName || 'Character').slice(0, 28), x + w * 0.5, h * 0.65);
+    ctx.fillStyle = accentHex || '#8e9196';
+    ctx.font = '500 30px "Google Sans", "Inter", -apple-system, BlinkMacSystemFont, sans-serif';
+    ctx.fillText((charName || 'Character').slice(0, 28), x + w * 0.5, y + h * 0.65);
     ctx.restore();
   }
 
@@ -1254,77 +2040,70 @@
     return cleanString(voiceObj.name).trim();
   }
 
-  function drawBottomBrandPlaque(ctx, payload) {
-    const x = LAYOUT.PLAQUE_X;
-    const y = LAYOUT.PLAQUE_Y;
-    const w = LAYOUT.PLAQUE_W;
-    const h = LAYOUT.PLAQUE_H;
+  function drawTopBrandPlaque(ctx, payload, theme) {
+    const x = LAYOUT.V4_PLAQUE_X;
+    const y = LAYOUT.V4_PLAQUE_Y;
+    const w = LAYOUT.V4_PLAQUE_W;
+    const h = LAYOUT.V4_PLAQUE_H;
     const cx = x + w * 0.5;
 
     ctx.save();
-
-    // Pure #000000 OLED background — zero panel fill, zero border
     ctx.fillStyle = '#000000';
     ctx.fillRect(x, y, w, h);
 
-    // Crisp white typographic print crop marks in the 4 corners
-    const arm = 16;
+    const arm = 14;
     const pad = 4;
-    ctx.strokeStyle = '#FFFFFF';
+    ctx.strokeStyle = (theme && theme.accentHex) ? theme.accentHex : '#FFFFFF';
     ctx.lineWidth = 2;
     ctx.lineCap = 'square';
     ctx.beginPath();
-    // Top-left
     ctx.moveTo(x + pad, y + pad + arm);
     ctx.lineTo(x + pad, y + pad);
     ctx.lineTo(x + pad + arm, y + pad);
-    // Top-right
+
     ctx.moveTo(x + w - pad - arm, y + pad);
     ctx.lineTo(x + w - pad, y + pad);
     ctx.lineTo(x + w - pad, y + pad + arm);
-    // Bottom-left
+
     ctx.moveTo(x + pad, y + h - pad - arm);
     ctx.lineTo(x + pad, y + h - pad);
     ctx.lineTo(x + pad + arm, y + h - pad);
-    // Bottom-right
+
     ctx.moveTo(x + w - pad - arm, y + h - pad);
     ctx.lineTo(x + w - pad, y + h - pad);
     ctx.lineTo(x + w - pad, y + h - pad - arm);
     ctx.stroke();
 
-    // Collect centered info rows:
-    // 1. bossbucket + version badge (exact app menu font & colors)
-    // 2. Persona name
-    // 3. Locked LLM model (only when locked)
-    // 4. Voice TTS model (only when voice is attached)
     const pMeta = (payload && payload.persona) || {};
     const dispName = cleanString(pMeta.name || pMeta.charName || 'Character').trim();
     const lockedLabel = (pMeta.lockedModel && pMeta.lockedModel.name)
       ? resolveLockedModelDisplayName(pMeta.lockedModel.name)
       : '';
     const voiceModelLabel = resolveVoiceModelDisplayName(payload && payload.voice);
+    const metaParts = [];
+    if (lockedLabel) metaParts.push(lockedLabel);
+    if (voiceModelLabel) metaParts.push(voiceModelLabel);
+    const metaLine = metaParts.join('  ·  ');
 
-    const rows = [{ kind: 'brand', h: 36 }];
-    if (dispName) rows.push({ kind: 'persona', text: dispName, h: 28 });
-    if (lockedLabel) rows.push({ kind: 'meta', text: lockedLabel, h: 22 });
-    if (voiceModelLabel) rows.push({ kind: 'meta', text: voiceModelLabel, h: 22 });
+    const rows = [{ kind: 'brand', h: 30 }];
+    if (dispName) rows.push({ kind: 'persona', text: dispName, h: 26 });
+    if (metaLine) rows.push({ kind: 'meta', text: metaLine, h: 18 });
 
-    const gap = 8;
+    const gap = 5;
     let totalH = 0;
     for (let i = 0; i < rows.length; i++) {
       totalH += rows[i].h + (i > 0 ? gap : 0);
     }
 
     let curY = y + Math.round((h - totalH) * 0.5);
-    const maxTextW = w - 48;
+    const maxTextW = w - 64;
 
     for (let i = 0; i < rows.length; i++) {
       const row = rows[i];
       const midY = curY + row.h * 0.5;
 
       if (row.kind === 'brand') {
-        // Exact app drawer wordmark: Chakra Petch 700, #e3e3e3, lowercase "bossbucket" + pill badge "v 1.10"
-        ctx.font = '700 32px "Chakra Petch", "Google Sans Code", ui-monospace, SFMono-Regular, Menlo, monospace';
+        ctx.font = '700 28px "Chakra Petch", "Google Sans Code", ui-monospace, SFMono-Regular, Menlo, monospace';
         const prevSpacing = typeof ctx.letterSpacing === 'string' ? ctx.letterSpacing : null;
         if (prevSpacing !== null) ctx.letterSpacing = '0.8px';
         const brandW = ctx.measureText('bossbucket').width;
@@ -1334,14 +2113,13 @@
         ctx.fillText('bossbucket', cx, midY + 1);
         if (prevSpacing !== null) ctx.letterSpacing = prevSpacing;
 
-        // Version pill right beside the wordmark (matches .drawer-version-badge)
-        ctx.font = '500 12px "Google Sans", "Inter", -apple-system, BlinkMacSystemFont, sans-serif';
+        ctx.font = '500 11px "Google Sans", "Inter", -apple-system, BlinkMacSystemFont, sans-serif';
         const badgeTextW = ctx.measureText(APP_VERSION_BADGE).width;
-        const pillW = Math.ceil(badgeTextW) + 14;
-        const pillH = 20;
-        const pillX = Math.round(cx + brandW * 0.5 + 7);
-        const pillY = Math.round(midY - 17);
-        if (pillX + pillW <= x + w - 12) {
+        const pillW = Math.ceil(badgeTextW) + 12;
+        const pillH = 18;
+        const pillX = Math.round(cx + brandW * 0.5 + 8);
+        const pillY = Math.round(midY - 12);
+        if (pillX + pillW <= x + w - 20) {
           drawRoundedRectPath(ctx, pillX, pillY, pillW, pillH, pillH * 0.5);
           ctx.fillStyle = '#1e1f24';
           ctx.fill();
@@ -1351,13 +2129,13 @@
           ctx.fillText(APP_VERSION_BADGE, pillX + pillW * 0.5, pillY + pillH * 0.5 + 0.5);
         }
       } else if (row.kind === 'persona') {
-        ctx.font = '500 21px "Google Sans", "Inter", -apple-system, BlinkMacSystemFont, sans-serif';
+        ctx.font = '600 21px "Google Sans", "Inter", -apple-system, BlinkMacSystemFont, sans-serif';
         ctx.fillStyle = '#f1f3f6';
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
         ctx.fillText(fitTextEllipsis(ctx, row.text, maxTextW), cx, midY);
       } else {
-        ctx.font = '400 15px "Google Sans", "Inter", -apple-system, BlinkMacSystemFont, sans-serif';
+        ctx.font = '400 14px "Google Sans", "Inter", -apple-system, BlinkMacSystemFont, sans-serif';
         ctx.fillStyle = '#8e9196';
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
@@ -1382,12 +2160,12 @@
     const coverImg = o.coverImg || o.avatarImg || null;
     const avatarInCover = Boolean(hasAvatarSlot && coverImg && coverImg === o.avatarImg);
 
-    const avatarRect = hasAvatarSlot ? computeContainRect(o.avatarImg, LAYOUT.AVATAR_W, LAYOUT.AVATAR_H) : null;
-    const pillRect = hasPillSlot ? computeContainRect(o.pillImg, LAYOUT.PILL_W, LAYOUT.PILL_H) : null;
-    const coverRect = avatarInCover ? computeContainRect(coverImg, LAYOUT.COVER_W, LAYOUT.COVER_H) : null;
+    const avatarRect = hasAvatarSlot ? computeContainRect(o.avatarImg, LAYOUT.V4_AVATAR_W, LAYOUT.V4_AVATAR_H) : null;
+    const pillRect = hasPillSlot ? computeContainRect(o.pillImg, LAYOUT.V4_PILL_W, LAYOUT.V4_PILL_H) : null;
+    const coverRect = avatarInCover ? computeContainRect(coverImg, LAYOUT.V4_COVER_W, LAYOUT.V4_COVER_H) : null;
 
     const visualsOut = {
-      layout: 'v3_bottom',
+      layout: 'v4_spiral',
       hasAvatarSlot,
       hasPillSlot
     };
@@ -1401,39 +2179,57 @@
     });
 
     const budget = await fitPayloadToOptical(payload);
+    const fallbackHex = payload.persona && payload.persona.hfRingColor;
+    const theme = extractCoverTheme(coverImg, fallbackHex);
 
     // 1. Pure #000000 OLED chassis background
     ctx.fillStyle = '#000000';
     ctx.fillRect(0, 0, LAYOUT.WIDTH, LAYOUT.HEIGHT);
 
-    // 2. Top-Right Main Cover (x=432..1280, y=0..1056) on pure #000000
-    // When cover IS the avatar, render uncropped (contain) so import extracts full-res 848px avatar with exact aspect
+    // 2. Top Centered Identity Plaque (x=304..976, y=16..128)
+    drawTopBrandPlaque(ctx, payload, theme);
+
+    // 3. Center Main Cover (x=304..976, y=144..1056) on pure #000000
     if (coverImg) {
       if (avatarInCover && coverRect) {
         const sw = coverImg.naturalWidth || coverImg.width;
         const sh = coverImg.naturalHeight || coverImg.height;
         ctx.fillStyle = '#000000';
-        ctx.fillRect(LAYOUT.COVER_X, 0, LAYOUT.COVER_W, LAYOUT.COVER_H);
+        ctx.fillRect(LAYOUT.V4_COVER_X, LAYOUT.V4_COVER_Y, LAYOUT.V4_COVER_W, LAYOUT.V4_COVER_H);
         ctx.drawImage(
           coverImg, 0, 0, sw, sh,
-          LAYOUT.COVER_X + coverRect[0], coverRect[1], coverRect[2], coverRect[3]
+          LAYOUT.V4_COVER_X + coverRect[0], LAYOUT.V4_COVER_Y + coverRect[1], coverRect[2], coverRect[3]
         );
       } else {
-        drawCoverSmart(ctx, coverImg, LAYOUT.COVER_X, 0, LAYOUT.COVER_W, LAYOUT.COVER_H);
+        drawCoverSmart(ctx, coverImg, LAYOUT.V4_COVER_X, LAYOUT.V4_COVER_Y, LAYOUT.V4_COVER_W, LAYOUT.V4_COVER_H);
       }
     } else {
-      drawDefaultCover(ctx, payload.persona && (payload.persona.charName || payload.persona.name));
+      drawDefaultCover(ctx, payload.persona && (payload.persona.charName || payload.persona.name), theme.accentHex);
     }
 
-    // 3. Top-Left Optical Spine (x=0..432, y=0..1056) — strictly neutral monochrome
-    // 3a. Top Fiducials + Top Calibration Strip (y=0..15)
-    ctx.fillStyle = '#000000';
-    ctx.fillRect(0, LAYOUT.TOP_CALIB_Y, LAYOUT.SPINE_W, LAYOUT.TOP_CALIB_H);
-    drawFiducial(ctx, 0, LAYOUT.TOP_CALIB_Y);
-    drawFiducial(ctx, LAYOUT.SPINE_W - 16, LAYOUT.TOP_CALIB_Y);
-    drawCalibrationStrip(ctx, LAYOUT.TOP_CALIB_Y, LAYOUT.TOP_CALIB_H);
+    // 4. Bottom Visual Dock under cover (y=1072..1264): Pill (left) + Avatar (right)
+    if (hasPillSlot && o.pillImg && pillRect) {
+      const sw = o.pillImg.naturalWidth || o.pillImg.width;
+      const sh = o.pillImg.naturalHeight || o.pillImg.height;
+      ctx.fillStyle = '#000000';
+      ctx.fillRect(LAYOUT.V4_PILL_X, LAYOUT.V4_PILL_Y, LAYOUT.V4_PILL_W, LAYOUT.V4_PILL_H);
+      ctx.drawImage(
+        o.pillImg, 0, 0, sw, sh,
+        LAYOUT.V4_PILL_X + pillRect[0], LAYOUT.V4_PILL_Y + pillRect[1], pillRect[2], pillRect[3]
+      );
+    }
+    if (hasAvatarSlot && o.avatarImg && avatarRect) {
+      const sw = o.avatarImg.naturalWidth || o.avatarImg.width;
+      const sh = o.avatarImg.naturalHeight || o.avatarImg.height;
+      ctx.fillStyle = '#000000';
+      ctx.fillRect(LAYOUT.V4_AVATAR_X, LAYOUT.V4_AVATAR_Y, LAYOUT.V4_AVATAR_W, LAYOUT.V4_AVATAR_H);
+      ctx.drawImage(
+        o.avatarImg, 0, 0, sw, sh,
+        LAYOUT.V4_AVATAR_X + avatarRect[0], LAYOUT.V4_AVATAR_Y + avatarRect[1], avatarRect[2], avatarRect[3]
+      );
+    }
 
-    // 3b. Control Header (y=16..47)
+    // 5. Left & Right Full-Height Spiral + Core Optical Rails
     let flags = 0;
     if (hasAvatarSlot) flags |= FLAG_HAS_AVATAR;
     if (hasPillSlot) flags |= FLAG_HAS_PILL;
@@ -1441,54 +2237,15 @@
     if (payload.voice && Array.isArray(payload.voice.sampleRefs) && payload.voice.sampleRefs.length > 0) {
       flags |= FLAG_HAS_SAMPLE_REF;
     }
+    if (budget.isPackedV4) flags |= FLAG_PACKED_V4;
 
     const optLen = budget.compressed ? budget.compressed.length : 0;
     const optCrc = budget.compressed ? crc16Ccitt(budget.compressed) : 0;
-    const headerRep27 = buildHeaderBytes(flags, optLen, optCrc);
-    drawHeaderBand(ctx, headerRep27);
+    const headerBytes10 = buildV4HeaderBytes(flags, budget.tier, optLen, optCrc);
 
-    // 3c. Optical 2x2 Pure Monochrome Stealth Binary Matrix (y=48..1039)
-    encodeRsBlocksToMatrix(ctx, budget.compressed);
+    renderV4Rails(ctx, budget.compressed, headerBytes10, budget.tier, theme);
 
-    // 3d. Bottom Optical Anchor + Redundant Calibration Strip (y=1040..1055)
-    ctx.fillStyle = '#000000';
-    ctx.fillRect(0, LAYOUT.BOT_CALIB_Y, LAYOUT.SPINE_W, LAYOUT.BOT_CALIB_H);
-    drawFiducial(ctx, 0, LAYOUT.BOT_CALIB_Y);
-    drawFiducial(ctx, LAYOUT.SPINE_W - 16, LAYOUT.BOT_CALIB_Y);
-    drawCalibrationStrip(ctx, LAYOUT.BOT_CALIB_Y, LAYOUT.BOT_CALIB_H);
-
-    // 4. Full-Width Bottom Dock (y=1056..1280, 1280x224) on pure #000000 OLED black
-    ctx.fillStyle = '#000000';
-    ctx.fillRect(0, LAYOUT.FOOTER_Y, LAYOUT.WIDTH, LAYOUT.FOOTER_H);
-
-    // 4a. Left Centered Info Block (400x192, pure #000000 + white print crop marks)
-    drawBottomBrandPlaque(ctx, payload);
-
-    // 4b. Center-Right Pill Background Slot (608x192, zero-crop contain on pure #000000)
-    if (hasPillSlot && o.pillImg && pillRect) {
-      const sw = o.pillImg.naturalWidth || o.pillImg.width;
-      const sh = o.pillImg.naturalHeight || o.pillImg.height;
-      ctx.fillStyle = '#000000';
-      ctx.fillRect(LAYOUT.PILL_X, LAYOUT.PILL_Y, LAYOUT.PILL_W, LAYOUT.PILL_H);
-      ctx.drawImage(
-        o.pillImg, 0, 0, sw, sh,
-        LAYOUT.PILL_X + pillRect[0], LAYOUT.PILL_Y + pillRect[1], pillRect[2], pillRect[3]
-      );
-    }
-
-    // 4c. Far-Right Native Avatar Slot (192x192, zero-crop contain on pure #000000)
-    if (hasAvatarSlot && o.avatarImg && avatarRect) {
-      const sw = o.avatarImg.naturalWidth || o.avatarImg.width;
-      const sh = o.avatarImg.naturalHeight || o.avatarImg.height;
-      ctx.fillStyle = '#000000';
-      ctx.fillRect(LAYOUT.AVATAR_X, LAYOUT.AVATAR_Y, LAYOUT.AVATAR_W, LAYOUT.AVATAR_H);
-      ctx.drawImage(
-        o.avatarImg, 0, 0, sw, sh,
-        LAYOUT.AVATAR_X + avatarRect[0], LAYOUT.AVATAR_Y + avatarRect[1], avatarRect[2], avatarRect[3]
-      );
-    }
-
-    return { payload, budget };
+    return { payload, budget, theme };
   }
 
   function canvasToBlob(canvas, type, quality) {
@@ -1508,11 +2265,9 @@
     const rawPngBlob = await canvasToBlob(canvas, 'image/png');
     const rawPngU8 = new Uint8Array(await rawPngBlob.arrayBuffer());
 
-    // 1) Lossless `bbCk` chunk (unlimited lore size, 100% untruncated settings)
     const fullCompressed = await deflateRaw(textEncoder.encode(JSON.stringify(payload)));
     const chunks = [{ type: 'bbCk', data: fullCompressed }];
 
-    // 2) SillyTavern V3 compatibility `tEXt` (`ccv3`) chunk
     if (o.includeCcv3 !== false) {
       const ccv3Obj = o.ccv3Json || buildCcv3Json(payload, o.sourcePersona || null, o.loreTree || null);
       const b64 = u8ToBase64(textEncoder.encode(JSON.stringify(ccv3Obj)));
@@ -1534,6 +2289,373 @@
     return 0.299 * data[p] + 0.587 * data[p + 1] + 0.114 * data[p + 2];
   }
 
+  function sampleLumaBilinear(data, w, h, xf, yf) {
+    const x0 = Math.max(0, Math.min(w - 1, Math.floor(xf)));
+    const y0 = Math.max(0, Math.min(h - 1, Math.floor(yf)));
+    const x1 = Math.min(w - 1, x0 + 1);
+    const y1 = Math.min(h - 1, y0 + 1);
+    const fx = Math.max(0, Math.min(1, xf - x0));
+    const fy = Math.max(0, Math.min(1, yf - y0));
+
+    const p00 = (y0 * w + x0) * 4;
+    const p10 = (y0 * w + x1) * 4;
+    const p01 = (y1 * w + x0) * 4;
+    const p11 = (y1 * w + x1) * 4;
+
+    const l00 = 0.299 * data[p00] + 0.587 * data[p00 + 1] + 0.114 * data[p00 + 2];
+    const l10 = 0.299 * data[p10] + 0.587 * data[p10 + 1] + 0.114 * data[p10 + 2];
+    const l01 = 0.299 * data[p01] + 0.587 * data[p01 + 1] + 0.114 * data[p01 + 2];
+    const l11 = 0.299 * data[p11] + 0.587 * data[p11 + 1] + 0.114 * data[p11 + 2];
+
+    const top = l00 + (l10 - l00) * fx;
+    const bot = l01 + (l11 - l01) * fx;
+    return top + (bot - top) * fy;
+  }
+
+  function computeOtsuThreshold(samples) {
+    if (!samples || samples.length === 0) return 90;
+    const hist = new Uint32Array(256);
+    for (let i = 0; i < samples.length; i++) {
+      const v = Math.max(0, Math.min(255, Math.round(samples[i])));
+      hist[v]++;
+    }
+    const total = samples.length;
+    let sum = 0;
+    for (let t = 0; t < 256; t++) sum += t * hist[t];
+    let sumB = 0;
+    let wB = 0;
+    let maxVar = -1;
+    let bestT = 90;
+    for (let t = 0; t < 256; t++) {
+      wB += hist[t];
+      if (wB === 0) continue;
+      const wF = total - wB;
+      if (wF === 0) break;
+      sumB += t * hist[t];
+      const mB = sumB / wB;
+      const mF = (sum - sumB) / wF;
+      const diff = mB - mF;
+      const between = wB * wF * diff * diff;
+      if (between > maxVar) {
+        maxVar = between;
+        bestT = t;
+      }
+    }
+    return bestT + 0.5;
+  }
+
+  function sampleDot4x4BlockLumas(data, w, h, sx, sy, bx, by, out4) {
+    const px0 = bx * 8;
+    const py0 = by * 8;
+    for (let cy = 0; cy < 2; cy++) {
+      for (let cx = 0; cx < 2; cx++) {
+        const cxBase = px0 + cx * 4;
+        const cyBase = py0 + cy * 4;
+        const v = (
+          sampleLumaBilinear(data, w, h, (cxBase + 0.9) * sx, (cyBase + 0.9) * sy) +
+          sampleLumaBilinear(data, w, h, (cxBase + 2.1) * sx, (cyBase + 0.9) * sy) +
+          sampleLumaBilinear(data, w, h, (cxBase + 0.9) * sx, (cyBase + 2.1) * sy) +
+          sampleLumaBilinear(data, w, h, (cxBase + 2.1) * sx, (cyBase + 2.1) * sy)
+        ) * 0.25;
+        out4[cy * 2 + cx] = v;
+      }
+    }
+  }
+
+  function sampleBar4x2BlockLumas(data, w, h, sx, sy, bx, by, orient, out8) {
+    const px0 = bx * 8;
+    const py0 = by * 8;
+    if (orient === 'V') {
+      for (let bi = 0; bi < 8; bi++) {
+        const col = bi & 3;
+        const row = bi >>> 2;
+        const bx0 = px0 + col * 2;
+        const by0 = py0 + row * 4;
+        out8[bi] = (
+          sampleLumaBilinear(data, w, h, (bx0 + 0.5) * sx, (by0 + 0.9) * sy) +
+          sampleLumaBilinear(data, w, h, (bx0 + 1.5) * sx, (by0 + 0.9) * sy) +
+          sampleLumaBilinear(data, w, h, (bx0 + 0.5) * sx, (by0 + 2.1) * sy) +
+          sampleLumaBilinear(data, w, h, (bx0 + 1.5) * sx, (by0 + 2.1) * sy)
+        ) * 0.25;
+      }
+    } else {
+      for (let bi = 0; bi < 8; bi++) {
+        const row = bi >>> 1;
+        const col = bi & 1;
+        const bx0 = px0 + col * 4;
+        const by0 = py0 + row * 2;
+        out8[bi] = (
+          sampleLumaBilinear(data, w, h, (bx0 + 0.9) * sx, (by0 + 0.5) * sy) +
+          sampleLumaBilinear(data, w, h, (bx0 + 2.1) * sx, (by0 + 0.5) * sy) +
+          sampleLumaBilinear(data, w, h, (bx0 + 0.9) * sx, (by0 + 1.5) * sy) +
+          sampleLumaBilinear(data, w, h, (bx0 + 2.1) * sx, (by0 + 1.5) * sy)
+        ) * 0.25;
+      }
+    }
+  }
+
+  function validateV4Header(hdr) {
+    if (!hdr || hdr.length < 10) return null;
+    if (hdr[0] !== HEADER_MAGIC_0 || hdr[1] !== HEADER_MAGIC_V4_SPIRAL) return null;
+    const tier = hdr[3];
+    if (tier > TIER_OFDM_30) return null;
+    const expectedCrc = (hdr[8] << 8) | hdr[9];
+    if (crc16Ccitt(hdr, 0, 8) !== expectedCrc) return null;
+    return {
+      flags: hdr[2],
+      tier,
+      payloadLen: (hdr[4] << 8) | hdr[5],
+      payloadCrc: (hdr[6] << 8) | hdr[7]
+    };
+  }
+
+  function decodeV4Header(data, w, h, sx, sy, map) {
+    const allHdrBlocks = map.headerLeft.concat(map.headerRight);
+    const lumas = new Float64Array(allHdrBlocks.length * 4);
+    const tmp4 = new Float64Array(4);
+    for (let i = 0; i < allHdrBlocks.length; i++) {
+      sampleDot4x4BlockLumas(data, w, h, sx, sy, allHdrBlocks[i].bx, allHdrBlocks[i].by, tmp4);
+      lumas[i * 4] = tmp4[0];
+      lumas[i * 4 + 1] = tmp4[1];
+      lumas[i * 4 + 2] = tmp4[2];
+      lumas[i * 4 + 3] = tmp4[3];
+    }
+
+    const threshL = computeOtsuThreshold(lumas.subarray(0, 240));
+    const threshR = computeOtsuThreshold(lumas.subarray(240, 480));
+
+    const copies = [];
+    for (let c = 0; c < 6; c++) {
+      const thresh = c < 3 ? threshL : threshR;
+      const bytes = new Uint8Array(10);
+      const base = c * 80;
+      for (let bitIdx = 0; bitIdx < 80; bitIdx++) {
+        if (lumas[base + bitIdx] >= thresh) {
+          bytes[bitIdx >>> 3] |= (1 << (7 - (bitIdx & 7)));
+        }
+      }
+      copies.push(bytes);
+    }
+
+    const maj6 = new Uint8Array(10);
+    for (let bi = 0; bi < 10; bi++) {
+      let outB = 0;
+      for (let bit = 7; bit >= 0; bit--) {
+        let ones = 0;
+        for (let c = 0; c < 6; c++) {
+          if ((copies[c][bi] >>> bit) & 1) ones++;
+        }
+        if (ones >= 3) outB |= (1 << bit);
+      }
+      maj6[bi] = outB;
+    }
+    const v6 = validateV4Header(maj6);
+    if (v6) return v6;
+
+    for (let side = 0; side < 2; side++) {
+      const off = side * 3;
+      const maj3 = new Uint8Array(10);
+      for (let bi = 0; bi < 10; bi++) {
+        const a = copies[off][bi], b = copies[off + 1][bi], c = copies[off + 2][bi];
+        maj3[bi] = (a & b) | (b & c) | (a & c);
+      }
+      const v3 = validateV4Header(maj3);
+      if (v3) return v3;
+    }
+
+    for (let c = 0; c < 6; c++) {
+      const vc = validateV4Header(copies[c]);
+      if (vc) return vc;
+    }
+    return null;
+  }
+
+  function extract8x8LumaBlock(data, w, h, sx, sy, bx, by, out64) {
+    const exact1to1 = (w === LAYOUT.WIDTH && h === LAYOUT.HEIGHT);
+    const px0 = bx * 8;
+    const py0 = by * 8;
+    if (exact1to1) {
+      for (let dy = 0; dy < 8; dy++) {
+        const rowOff = (py0 + dy) * w + px0;
+        const dstOff = dy * 8;
+        for (let dx = 0; dx < 8; dx++) {
+          const p = (rowOff + dx) * 4;
+          out64[dstOff + dx] = 0.299 * data[p] + 0.587 * data[p + 1] + 0.114 * data[p + 2];
+        }
+      }
+    } else {
+      for (let dy = 0; dy < 8; dy++) {
+        const yf = (py0 + dy + 0.5) * sy - 0.5;
+        const dstOff = dy * 8;
+        for (let dx = 0; dx < 8; dx++) {
+          const xf = (px0 + dx + 0.5) * sx - 0.5;
+          out64[dstOff + dx] = sampleLumaBilinear(data, w, h, xf, yf);
+        }
+      }
+    }
+  }
+
+  async function tryDecodeOpticalV4(data, w, h, sx, sy) {
+    const map = getV4BlockMap();
+    const header = decodeV4Header(data, w, h, sx, sy, map);
+    if (!header || header.payloadLen === 0) return null;
+
+    const spec = getV4TierSpec(header.tier);
+    if (header.payloadLen > spec.netCapacity) return null;
+
+    const numUsedBlocks = Math.ceil(header.payloadLen / LAYOUT.V4_RS_K);
+    const neededRawBytes = numUsedBlocks * LAYOUT.V4_RS_N;
+    const rawBytes = new Uint8Array(neededRawBytes);
+    const byteRel = new Float64Array(neededRawBytes);
+    byteRel.fill(1e9);
+
+    const numPayBlocks = map.payloadBlocks.length;
+    const stride = LAYOUT.INTERLEAVE_STRIDE;
+    const offset = LAYOUT.INTERLEAVE_OFFSET;
+    const neededBits = neededRawBytes * 8;
+    const neededPayBlocks = Math.ceil(neededBits / spec.bitsPerBlock);
+
+    let bitCursor = 0;
+    function pushBit(bit, margin) {
+      if (bitCursor >= neededBits) return;
+      const bi = bitCursor >>> 3;
+      if (bit) rawBytes[bi] |= (1 << (7 - (bitCursor & 7)));
+      if (margin < byteRel[bi]) byteRel[bi] = margin;
+      bitCursor++;
+    }
+
+    if (header.tier === TIER_DOT_4X4 || header.tier === TIER_BAR_4X2) {
+      const pilotSamples = [];
+      const tmp4 = new Float64Array(4);
+      const tmp8 = new Float64Array(8);
+      for (let pi = 0; pi < map.pilotBlocks.length; pi++) {
+        const pb = map.pilotBlocks[pi];
+        if (header.tier === TIER_DOT_4X4) {
+          sampleDot4x4BlockLumas(data, w, h, sx, sy, pb.bx, pb.by, tmp4);
+          for (let k = 0; k < 4; k++) pilotSamples.push(tmp4[k]);
+        } else {
+          sampleBar4x2BlockLumas(data, w, h, sx, sy, pb.bx, pb.by, pb.orient, tmp8);
+          for (let k = 0; k < 8; k++) pilotSamples.push(tmp8[k]);
+        }
+      }
+      const thresh = computeOtsuThreshold(pilotSamples);
+
+      for (let i = 0; i < neededPayBlocks; i++) {
+        const bIdx = (i * stride + offset) % numPayBlocks;
+        const blk = map.payloadBlocks[bIdx];
+        if (header.tier === TIER_DOT_4X4) {
+          sampleDot4x4BlockLumas(data, w, h, sx, sy, blk.bx, blk.by, tmp4);
+          for (let k = 0; k < 4; k++) {
+            const diff = tmp4[k] - thresh;
+            pushBit(diff >= 0 ? 1 : 0, Math.abs(diff));
+          }
+        } else {
+          sampleBar4x2BlockLumas(data, w, h, sx, sy, blk.bx, blk.by, blk.orient, tmp8);
+          for (let k = 0; k < 8; k++) {
+            const diff = tmp8[k] - thresh;
+            pushBit(diff >= 0 ? 1 : 0, Math.abs(diff));
+          }
+        }
+      }
+    } else {
+      const ofdmParams = getOfdmParams(header.tier);
+      const freqs = ofdmParams.freqs;
+      const nCoeffs = freqs.length;
+      const pilotN = map.pilotBlocks.length;
+
+      const blk64 = new Float64Array(64);
+      const dct64 = new Float64Array(64);
+
+      const sumX = new Float64Array(nCoeffs);
+      const sumY = new Float64Array(nCoeffs);
+      const sumXX = new Float64Array(nCoeffs);
+      const sumXY = new Float64Array(nCoeffs);
+
+      for (let pi = 0; pi < pilotN; pi++) {
+        const pb = map.pilotBlocks[pi];
+        extract8x8LumaBlock(data, w, h, sx, sy, pb.bx, pb.by, blk64);
+        dct2Block(blk64, dct64);
+        for (let ci = 0; ci < nCoeffs; ci++) {
+          const x = PAM4_ENCODE[(pi + ci * 3) & 3];
+          const y = dct64[freqs[ci]];
+          sumX[ci] += x;
+          sumY[ci] += y;
+          sumXX[ci] += x * x;
+          sumXY[ci] += x * y;
+        }
+      }
+
+      const gains = new Float64Array(nCoeffs);
+      const biases = new Float64Array(nCoeffs);
+      for (let ci = 0; ci < nCoeffs; ci++) {
+        const denom = pilotN * sumXX[ci] - sumX[ci] * sumX[ci];
+        if (Math.abs(denom) < 1e-6) return null;
+        const a = (pilotN * sumXY[ci] - sumX[ci] * sumY[ci]) / denom;
+        const b = (sumY[ci] - a * sumX[ci]) / pilotN;
+        if (Math.abs(a) < 2.0) return null;
+        gains[ci] = a;
+        biases[ci] = b;
+      }
+
+      for (let i = 0; i < neededPayBlocks; i++) {
+        const bIdx = (i * stride + offset) % numPayBlocks;
+        const blk = map.payloadBlocks[bIdx];
+        extract8x8LumaBlock(data, w, h, sx, sy, blk.bx, blk.by, blk64);
+        dct2Block(blk64, dct64);
+        for (let ci = 0; ci < nCoeffs; ci++) {
+          const norm = (dct64[freqs[ci]] - biases[ci]) / gains[ci];
+          const b1 = norm >= 0 ? 1 : 0;
+          const m1 = Math.abs(norm);
+          const b0 = m1 < 2.0 ? 1 : 0;
+          const m0 = Math.abs(m1 - 2.0);
+          pushBit(b1, m1);
+          pushBit(b0, m0);
+        }
+      }
+    }
+
+    const mask = makeWhiteningMask(neededRawBytes);
+    for (let i = 0; i < neededRawBytes; i++) {
+      rawBytes[i] ^= mask[i];
+    }
+
+    const compressed = new Uint8Array(header.payloadLen);
+    let totalCorrected = 0;
+    let dstOff = 0;
+    for (let b = 0; b < numUsedBlocks; b++) {
+      const cw = rawBytes.subarray(b * LAYOUT.V4_RS_N, (b + 1) * LAYOUT.V4_RS_N);
+      const rel = byteRel.subarray(b * LAYOUT.V4_RS_N, (b + 1) * LAYOUT.V4_RS_N);
+      const dec = rsDecodeWithSoftErasures(cw, rel, LAYOUT.V4_RS_NSYM);
+      if (!dec) return null;
+      totalCorrected += dec.corrected;
+      const take = Math.min(LAYOUT.V4_RS_K, header.payloadLen - dstOff);
+      compressed.set(dec.data.subarray(0, take), dstOff);
+      dstOff += take;
+    }
+
+    if (crc16Ccitt(compressed) !== header.payloadCrc) return null;
+    const inflated = await inflateRaw(compressed);
+    const payload = (header.flags & FLAG_PACKED_V4)
+      ? unpackPayloadBinaryV4(inflated)
+      : JSON.parse(textDecoder.decode(inflated));
+
+    if (!payload || payload.v !== FORMAT_VERSION || !payload.persona) return null;
+
+    return {
+      source: 'optical',
+      layoutMode: 'v4_spiral',
+      payload,
+      stats: {
+        correctedBytes: totalCorrected,
+        tier: header.tier,
+        tierLabel: TIER_LABELS[header.tier] || '',
+        loreTruncated: Boolean(header.flags & FLAG_LORE_TRUNCATED),
+        hasSampleRef: Boolean(header.flags & FLAG_HAS_SAMPLE_REF)
+      }
+    };
+  }
+
+  /* ============================ LEGACY V1.0-V1.3 DECODER ============================ */
   function sampleCalibrationCentroids(data, w, h, sx, sy, calibY, calibH) {
     const centroids = [0, 0, 0, 0];
     const y0 = Math.floor((calibY + calibH * 0.25) * sy);
@@ -1608,95 +2730,7 @@
     };
   }
 
-  async function cropRegionToBlob(sourceCanvas, x, y, w, h, outW, outH, mime, quality) {
-    const tmp = document.createElement('canvas');
-    tmp.width = Math.max(1, Math.round(outW));
-    tmp.height = Math.max(1, Math.round(outH));
-    const tctx = tmp.getContext('2d');
-    tctx.imageSmoothingEnabled = true;
-    tctx.imageSmoothingQuality = 'high';
-    tctx.drawImage(sourceCanvas, x, y, w, h, 0, 0, tmp.width, tmp.height);
-    try {
-      return await canvasToBlob(tmp, mime || 'image/png', quality);
-    } finally {
-      tmp.width = 0;
-      tmp.height = 0;
-    }
-  }
-
-  function sanitizeSlotRect(rect, maxW, maxH) {
-    if (!Array.isArray(rect) || rect.length !== 4) return [0, 0, maxW, maxH];
-    const rx = Math.max(0, Math.min(maxW - 1, Math.round(Number(rect[0]) || 0)));
-    const ry = Math.max(0, Math.min(maxH - 1, Math.round(Number(rect[1]) || 0)));
-    const rw = Math.max(8, Math.min(maxW - rx, Math.round(Number(rect[2]) || maxW)));
-    const rh = Math.max(8, Math.min(maxH - ry, Math.round(Number(rect[3]) || maxH)));
-    return [rx, ry, rw, rh];
-  }
-
-  async function extractVisualBlobs(canvas, visualsMeta, forceV3Dock) {
-    const sx = canvas.width / LAYOUT.WIDTH;
-    const sy = canvas.height / LAYOUT.HEIGHT;
-    const meta = (visualsMeta && typeof visualsMeta === 'object') ? visualsMeta : {};
-    const isV3 = Boolean(forceV3Dock || meta.layout === 'v3_bottom');
-    const hasAvatarSlot = Boolean(meta.hasAvatarSlot);
-    const hasPillSlot = Boolean(meta.hasPillSlot);
-
-    const coverH = isV3 ? LAYOUT.COVER_H : LAYOUT.HEIGHT;
-    const coverBlob = await cropRegionToBlob(
-      canvas,
-      LAYOUT.COVER_X * sx, 0, LAYOUT.COVER_W * sx, coverH * sy,
-      Math.round(LAYOUT.COVER_W * sx), Math.round(coverH * sy),
-      'image/png'
-    );
-
-    const avX = isV3 ? LAYOUT.AVATAR_X : LAYOUT.LEGACY_AVATAR_X;
-    const avY = isV3 ? LAYOUT.AVATAR_Y : LAYOUT.LEGACY_VISUAL_Y;
-    const avW = isV3 ? LAYOUT.AVATAR_W : LAYOUT.LEGACY_AVATAR_W;
-    const avH = isV3 ? LAYOUT.AVATAR_H : LAYOUT.LEGACY_VISUAL_H;
-
-    const plX = isV3 ? LAYOUT.PILL_X : LAYOUT.LEGACY_PILL_X;
-    const plY = isV3 ? LAYOUT.PILL_Y : LAYOUT.LEGACY_VISUAL_Y;
-    const plW = isV3 ? LAYOUT.PILL_W : LAYOUT.LEGACY_PILL_W;
-    const plH = isV3 ? LAYOUT.PILL_H : LAYOUT.LEGACY_VISUAL_H;
-
-    let avatarBlob = null;
-    if (isV3 && meta.avatarInCover && Array.isArray(meta.coverRect) && meta.coverRect.length === 4) {
-      // High-res native extraction directly from the 848x1056 cover (4.4x sharper than 192px slot, zero crop)
-      const cr = sanitizeSlotRect(meta.coverRect, LAYOUT.COVER_W, LAYOUT.COVER_H);
-      avatarBlob = await cropRegionToBlob(
-        canvas,
-        (LAYOUT.COVER_X + cr[0]) * sx, cr[1] * sy, cr[2] * sx, cr[3] * sy,
-        Math.max(16, Math.round(cr[2] * sx)), Math.max(16, Math.round(cr[3] * sy)),
-        'image/png'
-      );
-    } else if (hasAvatarSlot) {
-      // Native 1:1 crop without bilinear upscaling blur or double-JPEG
-      const ar = sanitizeSlotRect(meta.avatarRect, avW, avH);
-      avatarBlob = await cropRegionToBlob(
-        canvas,
-        (avX + ar[0]) * sx, (avY + ar[1]) * sy, ar[2] * sx, ar[3] * sy,
-        Math.max(16, Math.round(ar[2] * sx)), Math.max(16, Math.round(ar[3] * sy)),
-        'image/png'
-      );
-    } else if (!isV3) {
-      avatarBlob = coverBlob;
-    }
-
-    let pillBlob = null;
-    if (hasPillSlot) {
-      const pr = sanitizeSlotRect(meta.pillRect, plW, plH);
-      pillBlob = await cropRegionToBlob(
-        canvas,
-        (plX + pr[0]) * sx, (plY + pr[1]) * sy, pr[2] * sx, pr[3] * sy,
-        Math.max(16, Math.round(pr[2] * sx)), Math.max(16, Math.round(pr[3] * sy)),
-        'image/png'
-      );
-    }
-
-    return { coverBlob, avatarBlob, pillBlob };
-  }
-
-  async function tryDecodeOpticalLayout(data, w, h, sx, sy, spec) {
+  async function tryDecodeOpticalLegacy(data, w, h, sx, sy, spec) {
     const topC = sampleCalibrationCentroids(data, w, h, sx, sy, spec.topCalibY, spec.topCalibH);
     const botC = sampleCalibrationCentroids(data, w, h, sx, sy, spec.botCalibY, spec.botCalibH);
     const useTop = isValidMonotonicCentroids(topC);
@@ -1801,7 +2835,7 @@
     let dstOff = 0;
     for (let b = 0; b < numUsedBlocks; b++) {
       const cw = rawBytes.subarray(b * LAYOUT.RS_N, (b + 1) * LAYOUT.RS_N);
-      const dec = rsDecodeBlock(cw);
+      const dec = rsDecodeBlock(cw, LAYOUT.RS_NSYM, null);
       if (!dec) return null;
       totalCorrected += dec.corrected;
       const take = Math.min(LAYOUT.RS_K, header.payloadLen - dstOff);
@@ -1816,7 +2850,7 @@
 
     return {
       source: 'optical',
-      isV3Dock: header.isV3Dock,
+      layoutMode: header.isV3Dock ? 'v3_bottom' : 'legacy',
       payload,
       stats: {
         correctedBytes: totalCorrected,
@@ -1839,8 +2873,10 @@
     const sx = w / LAYOUT.WIDTH;
     const sy = h / LAYOUT.HEIGHT;
 
-    // 1. Try current v1.3 Bottom-Dock layout (0xC3)
-    const v3Res = await tryDecodeOpticalLayout(data, w, h, sx, sy, {
+    const v4Res = await tryDecodeOpticalV4(data, w, h, sx, sy);
+    if (v4Res) return v4Res;
+
+    const v3Res = await tryDecodeOpticalLegacy(data, w, h, sx, sy, {
       topCalibY: LAYOUT.TOP_CALIB_Y,
       topCalibH: LAYOUT.TOP_CALIB_H,
       botCalibY: LAYOUT.BOT_CALIB_Y,
@@ -1850,8 +2886,7 @@
     });
     if (v3Res) return v3Res;
 
-    // 2. Fallback to legacy v1.2 / v1.0 layouts (0xC2 / 0xC1)
-    return tryDecodeOpticalLayout(data, w, h, sx, sy, {
+    return tryDecodeOpticalLegacy(data, w, h, sx, sy, {
       topCalibY: LAYOUT.LEGACY_TOP_CALIB_Y,
       topCalibH: LAYOUT.LEGACY_TOP_CALIB_H,
       botCalibY: LAYOUT.LEGACY_BOTTOM_Y,
@@ -1859,6 +2894,99 @@
       headerY: LAYOUT.LEGACY_HEADER_Y,
       allowedMagics: [HEADER_MAGIC_V2_BIN2, HEADER_MAGIC_V1_PAM4]
     });
+  }
+
+  /* ============================ VISUAL SLOT EXTRACTION ============================ */
+  async function cropRegionToBlob(sourceCanvas, x, y, w, h, outW, outH, mime, quality) {
+    const tmp = document.createElement('canvas');
+    tmp.width = Math.max(1, Math.round(outW));
+    tmp.height = Math.max(1, Math.round(outH));
+    const tctx = tmp.getContext('2d');
+    tctx.imageSmoothingEnabled = true;
+    tctx.imageSmoothingQuality = 'high';
+    tctx.drawImage(sourceCanvas, x, y, w, h, 0, 0, tmp.width, tmp.height);
+    try {
+      return await canvasToBlob(tmp, mime || 'image/png', quality);
+    } finally {
+      tmp.width = 0;
+      tmp.height = 0;
+    }
+  }
+
+  function sanitizeSlotRect(rect, maxW, maxH) {
+    if (!Array.isArray(rect) || rect.length !== 4) return [0, 0, maxW, maxH];
+    const rx = Math.max(0, Math.min(maxW - 1, Math.round(Number(rect[0]) || 0)));
+    const ry = Math.max(0, Math.min(maxH - 1, Math.round(Number(rect[1]) || 0)));
+    const rw = Math.max(8, Math.min(maxW - rx, Math.round(Number(rect[2]) || maxW)));
+    const rh = Math.max(8, Math.min(maxH - ry, Math.round(Number(rect[3]) || maxH)));
+    return [rx, ry, rw, rh];
+  }
+
+  async function extractVisualBlobs(canvas, visualsMeta, forcedLayoutMode) {
+    const sx = canvas.width / LAYOUT.WIDTH;
+    const sy = canvas.height / LAYOUT.HEIGHT;
+    const meta = (visualsMeta && typeof visualsMeta === 'object') ? visualsMeta : {};
+    const mode = forcedLayoutMode || meta.layout || 'legacy';
+    const isV4 = (mode === 'v4_spiral');
+    const isV3 = (mode === 'v3_bottom');
+    const hasAvatarSlot = Boolean(meta.hasAvatarSlot);
+    const hasPillSlot = Boolean(meta.hasPillSlot);
+
+    const covX = isV4 ? LAYOUT.V4_COVER_X : LAYOUT.COVER_X;
+    const covY = isV4 ? LAYOUT.V4_COVER_Y : 0;
+    const covW = isV4 ? LAYOUT.V4_COVER_W : LAYOUT.COVER_W;
+    const covH = isV4 ? LAYOUT.V4_COVER_H : (isV3 ? LAYOUT.COVER_H : LAYOUT.HEIGHT);
+
+    const coverBlob = await cropRegionToBlob(
+      canvas,
+      covX * sx, covY * sy, covW * sx, covH * sy,
+      Math.round(covW * sx), Math.round(covH * sy),
+      'image/png'
+    );
+
+    const avX = isV4 ? LAYOUT.V4_AVATAR_X : (isV3 ? LAYOUT.AVATAR_X : LAYOUT.LEGACY_AVATAR_X);
+    const avY = isV4 ? LAYOUT.V4_AVATAR_Y : (isV3 ? LAYOUT.AVATAR_Y : LAYOUT.LEGACY_VISUAL_Y);
+    const avW = isV4 ? LAYOUT.V4_AVATAR_W : (isV3 ? LAYOUT.AVATAR_W : LAYOUT.LEGACY_AVATAR_W);
+    const avH = isV4 ? LAYOUT.V4_AVATAR_H : (isV3 ? LAYOUT.AVATAR_H : LAYOUT.LEGACY_VISUAL_H);
+
+    const plX = isV4 ? LAYOUT.V4_PILL_X : (isV3 ? LAYOUT.PILL_X : LAYOUT.LEGACY_PILL_X);
+    const plY = isV4 ? LAYOUT.V4_PILL_Y : (isV3 ? LAYOUT.PILL_Y : LAYOUT.LEGACY_VISUAL_Y);
+    const plW = isV4 ? LAYOUT.V4_PILL_W : (isV3 ? LAYOUT.PILL_W : LAYOUT.LEGACY_PILL_W);
+    const plH = isV4 ? LAYOUT.V4_PILL_H : (isV3 ? LAYOUT.PILL_H : LAYOUT.LEGACY_VISUAL_H);
+
+    let avatarBlob = null;
+    if ((isV4 || isV3) && meta.avatarInCover && Array.isArray(meta.coverRect) && meta.coverRect.length === 4) {
+      const cr = sanitizeSlotRect(meta.coverRect, covW, covH);
+      avatarBlob = await cropRegionToBlob(
+        canvas,
+        (covX + cr[0]) * sx, (covY + cr[1]) * sy, cr[2] * sx, cr[3] * sy,
+        Math.max(16, Math.round(cr[2] * sx)), Math.max(16, Math.round(cr[3] * sy)),
+        'image/png'
+      );
+    } else if (hasAvatarSlot) {
+      const ar = sanitizeSlotRect(meta.avatarRect, avW, avH);
+      avatarBlob = await cropRegionToBlob(
+        canvas,
+        (avX + ar[0]) * sx, (avY + ar[1]) * sy, ar[2] * sx, ar[3] * sy,
+        Math.max(16, Math.round(ar[2] * sx)), Math.max(16, Math.round(ar[3] * sy)),
+        'image/png'
+      );
+    } else if (!isV4 && !isV3) {
+      avatarBlob = coverBlob;
+    }
+
+    let pillBlob = null;
+    if (hasPillSlot) {
+      const pr = sanitizeSlotRect(meta.pillRect, plW, plH);
+      pillBlob = await cropRegionToBlob(
+        canvas,
+        (plX + pr[0]) * sx, (plY + pr[1]) * sy, pr[2] * sx, pr[3] * sy,
+        Math.max(16, Math.round(pr[2] * sx)), Math.max(16, Math.round(pr[3] * sy)),
+        'image/png'
+      );
+    }
+
+    return { coverBlob, avatarBlob, pillBlob };
   }
 
   async function extractBbckChunkPayload(fileOrBlob) {
@@ -1895,7 +3023,7 @@
     try {
       if (bbckPayload) {
         const visuals = canvas
-          ? await extractVisualBlobs(canvas, bbckPayload.visuals || {}, false)
+          ? await extractVisualBlobs(canvas, bbckPayload.visuals || {}, null)
           : { coverBlob: null, avatarBlob: null, pillBlob: null };
 
         const hasSample = Boolean(
@@ -1920,7 +3048,7 @@
       const opt = await decodeOpticalFromCanvas(canvas);
       if (!opt) return null;
 
-      const visuals = await extractVisualBlobs(canvas, opt.payload.visuals || {}, opt.isV3Dock);
+      const visuals = await extractVisualBlobs(canvas, opt.payload.visuals || {}, opt.layoutMode);
 
       return {
         source: 'optical',
@@ -2071,11 +3199,14 @@
   APP.cardCodec = {
     FORMAT_VERSION,
     LAYOUT,
+    TIER_LABELS,
     getDataGeometry,
+    getV4TierSpec,
     buildCardPayload,
     buildCcv3Json,
     measureOpticalBudget,
     fitPayloadToOptical,
+    extractCoverTheme,
     loadImageFromBlob,
     loadImageFromDataUrl,
     renderPassportToCanvas,
@@ -2090,8 +3221,12 @@
       crc32Bytes,
       rsEncodeBlock,
       rsDecodeBlock,
+      rsDecodeWithSoftErasures,
       injectPngChunks,
-      extractPngChunk
+      extractPngChunk,
+      foldCyrillicUtf8,
+      unfoldCyrillicUtf8,
+      getV4BlockMap
     }
   };
 })(window);

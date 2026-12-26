@@ -1035,12 +1035,15 @@
     }
     if (barStatusEl) {
       barStatusEl.classList.toggle('is-warn', Boolean(budget.loreTruncated || budget.opticalOverflow));
+      const tierTag = (typeof budget.tierLabel === 'string' && budget.tierLabel.trim()) ? budget.tierLabel.trim() : '';
       if (budget.opticalOverflow) {
         barStatusEl.textContent = `Overflow (${budget.fillPercent}%) · Send as File`;
       } else if (budget.loreTruncated) {
         barStatusEl.textContent = `${budget.fillPercent}% · ${budget.keptLoreBlocks}/${budget.totalLoreBlocks} blocks`;
       } else {
-        barStatusEl.textContent = `${budget.fillPercent}% · TG / Photos OK`;
+        barStatusEl.textContent = tierTag
+          ? `${budget.fillPercent}% · ${tierTag} · OK`
+          : `${budget.fillPercent}% · TG / Photos OK`;
       }
     }
 
@@ -1430,6 +1433,7 @@
           customModelEnabled: Boolean(ex.customModelEnabled),
           customApiEnabled: Boolean(ex.customApiEnabled),
           customApiProvider: ex.customApiProvider || 'auto',
+          customApiUrl: ex.customApiUrl || '',
           customApiKey: ex.customApiKey || '',
           customApiModel: ex.customApiModel || '',
           customApiReasoning: ex.customApiReasoning || '',
@@ -1640,7 +1644,10 @@
       });
     } else {
       const parts = [mode === 'update' ? `Updated ${normalized.name}` : `Imported ${normalized.name}`];
-      if (res.source === 'optical') parts.push('optical');
+      if (res.source === 'optical') {
+        const tLbl = res.stats && res.stats.tierLabel ? res.stats.tierLabel : '';
+        parts.push(tLbl ? `optical · ${tLbl}` : 'optical');
+      }
       if (nodes.length > 0) parts.push(`${nodes.length} lore`);
       if (importedVoiceKey) parts.push(`voice: ${ui.getPresetDisplayName(importedVoiceKey)}`);
       showToast(parts.join(' · '));

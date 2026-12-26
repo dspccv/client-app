@@ -1751,6 +1751,10 @@
     const instructions = typeof p.instructions === 'string'
       ? p.instructions
       : (typeof p.prompt === 'string' ? p.prompt : '');
+    const hrMax = (cfg.CHAT_MEMORY_LIMITS && cfg.CHAT_MEMORY_LIMITS.personaHardRulesMax) || 1200;
+    const hardRules = typeof p.hardRules === 'string'
+      ? p.hardRules.replace(/\r\n/g, '\n').slice(0, hrMax)
+      : '';
     const firstMes = typeof p.firstMes === 'string'
       ? p.firstMes
       : (typeof p.first_mes === 'string' ? p.first_mes : '');
@@ -1776,6 +1780,7 @@
       nickname: typeof p.nickname === 'string' ? p.nickname.trim().slice(0, 64) : '',
       mode: core.normalizePersonaMode(p.mode || p.personaMode),
       instructions,
+      hardRules,
       lore: typeof p.lore === 'string' ? p.lore : '',
       scenario: typeof p.scenario === 'string' ? p.scenario : '',
       mesExample,
@@ -1845,6 +1850,8 @@
         nodeCount: nodes.length,
         greetingCount: (firstMes ? 1 : 0) + alternateGreetings.length,
         correctedBytes: (decoded.stats && decoded.stats.correctedBytes) || 0,
+        tier: decoded.stats && decoded.stats.tier !== undefined ? decoded.stats.tier : null,
+        tierLabel: (decoded.stats && typeof decoded.stats.tierLabel === 'string') ? decoded.stats.tierLabel : '',
         loreTruncated: Boolean(decoded.stats && decoded.stats.loreTruncated),
         hasSampleRef: Boolean(decoded.stats && decoded.stats.hasSampleRef)
       }

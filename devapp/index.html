@@ -29,17 +29,17 @@
     html.pin-locked .pin-lock-overlay { opacity: 1; visibility: visible; pointer-events: auto; transition: none; }
     html.pin-locked .pin-lock-cancel-btn { visibility: hidden; pointer-events: none; }
   </style>
-  <link id="cssCore" rel="stylesheet" href="./styles-core.css?v=1.10.14">
-  <link id="cssPanels" rel="stylesheet" href="./styles-panels.css?v=1.10.14">
+  <link id="cssCore" rel="stylesheet" href="./styles-core.css?v=1.10.15">
+  <link id="cssPanels" rel="stylesheet" href="./styles-panels.css?v=1.10.15">
   <script data-cfasync="false">
     (function () {
       /* Single source of truth for release version: read ?v= from #cssCore so CSS, JS & UI badges never drift */
       try {
         var cssCoreEl = document.getElementById('cssCore');
         var vMatch = cssCoreEl && (cssCoreEl.getAttribute('href') || '').match(/[?&]v=([^&]+)/);
-        window.APP_VERSION = vMatch ? decodeURIComponent(vMatch[1]) : '1.10.14';
+        window.APP_VERSION = vMatch ? decodeURIComponent(vMatch[1]) : '1.10.15';
       } catch (_) {
-        window.APP_VERSION = '1.10.14';
+        window.APP_VERSION = '1.10.15';
       }
       /* Synchronous pre-body iOS Standalone PWA lock: runs before first paint, zero dependency on safe-area or visualViewport */
       try {
@@ -3295,7 +3295,7 @@
 
   <script data-cfasync="false">
     (function () {
-      var v = window.APP_VERSION || '1.10.14';
+      var v = window.APP_VERSION || '1.10.15';
       var versionEls = document.querySelectorAll('[data-app-version]');
       for (var i = 0; i < versionEls.length; i++) {
         versionEls[i].textContent = 'v ' + v;
