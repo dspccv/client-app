@@ -1576,11 +1576,11 @@
       bestHue = bestHue - 12;
     }
 
-    // Adaptive chroma plateau (26..48 in YCbCr units) scaled to cover's 90th-percentile OKLCh chroma
+    // Adaptive chroma plateau (18..31 in YCbCr units — midpoint between v1.4.3 muted & v1.4.4 vivid)
     const chromaNorm = Math.max(0, Math.min(1, (coverChromaP90 - 0.06) / 0.16));
-    const chromaTarget = foundChromatic ? (26.0 + 22.0 * chromaNorm) : 26.0;
+    const chromaTarget = foundChromatic ? (18.0 + 13.0 * chromaNorm) : 18.0;
 
-    const accRgb = oklchToRgb(0.75, 0.13 + 0.05 * chromaNorm, bestHue);
+    const accRgb = oklchToRgb(0.74, 0.13 + 0.025 * chromaNorm, bestHue);
     const accentHex = rgbToHex(accRgb[0], accRgb[1], accRgb[2]);
 
     // Extract unit YCbCr chromatic direction for bestHue (normalized by max(|cb|, |cr|))
