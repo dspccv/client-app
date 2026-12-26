@@ -1497,6 +1497,7 @@
   function extractCoverTheme(coverImg, fallbackHex) {
     let bestHue = 205;
     let foundChromatic = false;
+    let coverChromaP90 = 0.12;
 
     if (coverImg) {
       try {
@@ -1512,12 +1513,14 @@
         const bins = new Float64Array(36);
         const hueSin = new Float64Array(36);
         const hueCos = new Float64Array(36);
+        const chromas = [];
         let totalWeight = 0;
 
         for (let i = 0; i < px.length; i += 4) {
           if (px[i + 3] < 128) continue;
           const { L, C, h } = rgbToOklch(px[i], px[i + 1], px[i + 2]);
           if (C < 0.055 || L < 0.16 || L > 0.90) continue;
+          chromas.push(C);
           const midWeight = 1 - Math.abs(2 * L - 1);
           const w = C * C * (0.35 + 0.65 * midWeight);
           const bi = Math.floor(h / 10) % 36;
@@ -1526,6 +1529,11 @@
           hueSin[bi] += Math.sin(rad) * w;
           hueCos[bi] += Math.cos(rad) * w;
           totalWeight += w;
+        }
+
+        if (chromas.length >= 16) {
+          chromas.sort((a, b) => a - b);
+          coverChromaP90 = chromas[Math.min(chromas.length - 1, Math.floor(chromas.length * 0.9))];
         }
 
         if (totalWeight > 0.05) {
@@ -1558,6 +1566,7 @@
         const ok = rgbToOklch(fb[0], fb[1], fb[2]);
         if (ok.C >= 0.04) {
           bestHue = ok.h;
+          coverChromaP90 = Math.max(coverChromaP90, ok.C);
           foundChromatic = true;
         }
       }
@@ -1567,56 +1576,53 @@
       bestHue = bestHue - 12;
     }
 
-    const accRgb = oklchToRgb(0.74, 0.145, bestHue);
+    // Adaptive chroma plateau (26..48 in YCbCr units) scaled to cover's 90th-percentile OKLCh chroma
+    const chromaNorm = Math.max(0, Math.min(1, (coverChromaP90 - 0.06) / 0.16));
+    const chromaTarget = foundChromatic ? (26.0 + 22.0 * chromaNorm) : 26.0;
+
+    const accRgb = oklchToRgb(0.75, 0.13 + 0.05 * chromaNorm, bestHue);
     const accentHex = rgbToHex(accRgb[0], accRgb[1], accRgb[2]);
 
-    const tintRgb = oklchToRgb(0.56, 0.125, bestHue);
-    let cb = -0.168736 * tintRgb[0] - 0.331264 * tintRgb[1] + 0.500000 * tintRgb[2];
-    let cr = +0.500000 * tintRgb[0] - 0.418688 * tintRgb[1] - 0.081312 * tintRgb[2];
+    // Extract unit YCbCr chromatic direction for bestHue (normalized by max(|cb|, |cr|))
+    const tintRgb = oklchToRgb(0.56, 0.135, bestHue);
+    const rawCb = -0.168736 * tintRgb[0] - 0.331264 * tintRgb[1] + 0.500000 * tintRgb[2];
+    const rawCr = +0.500000 * tintRgb[0] - 0.418688 * tintRgb[1] - 0.081312 * tintRgb[2];
+    const maxRaw = Math.max(Math.abs(rawCb), Math.abs(rawCr), 1e-6);
+    const uCb = rawCb / maxRaw;
+    const uCr = rawCr / maxRaw;
 
-    const maxChroma = Math.max(Math.abs(cb), Math.abs(cr), 1e-6);
-    const limit = 20.5;
-    if (maxChroma > limit) {
-      const k = limit / maxChroma;
-      cb *= k;
-      cr *= k;
-    }
+    // Precompute exact sRGB bicone slopes so yToTintedRgb holds flat chroma across midtones
+    // (zero 4:2:0 gradient, zero RGB clipping, pure DC shift under BT.601/BT.709 mismatch)
+    const dR = 1.402 * uCr;
+    const dG = -0.344136 * uCb - 0.714136 * uCr;
+    const dB = 1.772 * uCb;
+    const maxPos = Math.max(1e-6, dR, dG, dB);
+    const maxNeg = Math.max(1e-6, -dR, -dG, -dB);
 
-    const testPoints = [
-      { y: 24, s: 0.18 },
-      { y: 50, s: 0.40 },
-      { y: 120, s: 1.04 },
-      { y: 224, s: 1.35 }
-    ];
-    let gamutScale = 1.0;
-    for (let i = 0; i < testPoints.length; i++) {
-      const { y, s } = testPoints[i];
-      const dr = 1.402 * cr * s;
-      const dg = (-0.344136 * cb - 0.714136 * cr) * s;
-      const db = 1.772 * cb * s;
-      const deltas = [dr, dg, db];
-      for (let j = 0; j < 3; j++) {
-        const d = deltas[j];
-        if (d < 0 && y + d < 4) {
-          gamutScale = Math.min(gamutScale, (y - 4) / (-d));
-        } else if (d > 0 && y + d > 251) {
-          gamutScale = Math.min(gamutScale, (251 - y) / d);
-        }
-      }
-    }
-    gamutScale = Math.max(0.2, Math.min(1.0, gamutScale));
-    cb *= gamutScale;
-    cr *= gamutScale;
-
-    return { cb, cr, accentHex, hueDeg: bestHue };
+    return {
+      cb: uCb * chromaTarget,
+      cr: uCr * chromaTarget,
+      uCb,
+      uCr,
+      chromaTarget,
+      maxPos,
+      maxNeg,
+      accentHex,
+      hueDeg: bestHue
+    };
   }
 
   function yToTintedRgb(yVal, theme, outRgb, outOffset) {
     const y = yVal < 0 ? 0 : (yVal > 255 ? 255 : yVal);
-    const rawScale = (y - 16) / 100;
-    const scale = rawScale < 0.15 ? 0.15 : (rawScale > 1.35 ? 1.35 : rawScale);
-    const cb = theme.cb * scale;
-    const cr = theme.cr * scale;
+    let c = theme.chromaTarget;
+    const cHi = (251 - y) / theme.maxPos;
+    const cLo = (y - 4) / theme.maxNeg;
+    if (cHi < c) c = cHi;
+    if (cLo < c) c = cLo;
+    if (c < 0) c = 0;
+
+    const cb = theme.uCb * c;
+    const cr = theme.uCr * c;
     const r = Math.round(y + 1.402 * cr);
     const g = Math.round(y - 0.344136 * cb - 0.714136 * cr);
     const b = Math.round(y + 1.772 * cb);
