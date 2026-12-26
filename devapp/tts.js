@@ -1887,7 +1887,7 @@
                   }
                 }
 
-                const maxAttenDb = Math.pow(breathAmt, 0.95) * 7.5;
+                const maxAttenDb = Math.pow(breathAmt, 1.05) * 4.5;
                 const minGain = Math.pow(10, -maxAttenDb / 20);
                 const frameGain = new Float32Array(numFrames);
                 for (let i = 0; i < numFrames; i++) {
@@ -1927,7 +1927,7 @@
                     const g = g0 + (g1 - g0) * (j * invLn);
                     if (g < 0.995) {
                       const attenFrac = Math.min(1, (1 - g) * invGainSpan);
-                      const warmX = x * (1 - 0.50 * attenFrac) + lpBrY * (0.50 * attenFrac);
+                      const warmX = x * (1 - 0.32 * attenFrac) + lpBrY * (0.32 * attenFrac);
                       monoSamples[idx] = warmX * g;
                     }
                   }
@@ -2017,7 +2017,139 @@
     return monoSamples;
   }
 
-  // Cached DC-centered analog saturation transfer curves for Podcast transformer, ASMR air exciter & Lo-Fi tape/radio
+
+  // Pure-JS transparent speech-referenced dynamics for Podcast / ASMR / Live Room
+  // Avoids WebKit DynamicsCompressorNode auto-makeup & 3-6 kHz pre-emphasis pumping.
+  // Band-limited sidechain (160 Hz - 4.2 kHz) keeps sub-bass and sibilants from pumping gain.
+  function applyTransparentPreampDynamics(monoSamples, sampleRate, safePitch, preset, weightAmt, presenceAmt) {
+    if (!monoSamples || monoSamples.length < 128) return monoSamples;
+    if (preset === 'lofi') return monoSamples;
+    const isStudio = preset === 'studio';
+    const isAsmr = preset === 'asmr';
+    const isRoom = preset === 'room';
+    if (!isStudio && !isAsmr && !isRoom) return monoSamples;
+    if (isStudio && weightAmt <= 0.005 && presenceAmt <= 0.005) return monoSamples;
+
+    const n = monoSamples.length;
+    const fs = Math.max(8000, Number(sampleRate) || NATIVE_MP3_DECODE_RATE);
+    const pitch = Math.max(0.75, Math.min(1.25, Number(safePitch) || 1.0));
+
+    // Band-limited sidechain coefficients (scaled by 1/pitch so playbackRate lands on exact Hz)
+    const scHpHz = Math.min(fs * 0.25, 160 / pitch);
+    const scLpHz = Math.min(fs * 0.42, 4200 / pitch);
+    const aHp = Math.exp((-2 * Math.PI * scHpHz) / fs);
+    const hpG = 0.5 * (1 + aHp);
+    const aLp = 1 - Math.exp((-2 * Math.PI * scLpHz) / fs);
+
+    // Measure reference active-speech RMS on the band-limited sidechain (72nd percentile of active 20 ms frames)
+    const hop = Math.max(128, Math.round(fs * 0.02));
+    const activeRms = [];
+    let mHpX1 = 0, mHpY1 = 0, mLpY = 0;
+    for (let i = 0; i < n; i += hop) {
+      const end = Math.min(n, i + hop);
+      let sumSq = 0;
+      for (let j = i; j < end; j++) {
+        const x = monoSamples[j];
+        const hp = hpG * (x - mHpX1) + aHp * mHpY1;
+        mHpX1 = x;
+        mHpY1 = hp;
+        mLpY += aLp * (hp - mLpY);
+        sumSq += mLpY * mLpY;
+      }
+      const r = Math.sqrt(sumSq / Math.max(1, end - i));
+      if (r > 0.00316) activeRms.push(r);
+    }
+    if (activeRms.length === 0) return monoSamples;
+    activeRms.sort((a, b) => a - b);
+    const spRms = activeRms[Math.min(activeRms.length - 1, Math.floor(activeRms.length * 0.72))];
+    if (!Number.isFinite(spRms) || spRms < 1e-4) return monoSamples;
+    const refDb = 20 * Math.log10(spRms);
+
+    const envCoeff = (tauSec) => 1 - Math.exp(-1 / (fs * Math.max(0.0005, tauSec * pitch)));
+    const rmsAtt = envCoeff(isStudio ? 0.022 : 0.018);
+    const rmsRel = envCoeff(isStudio ? 0.200 : (isAsmr ? 0.160 : 0.190));
+    const pkAtt = envCoeff(0.004);
+    const pkRel = envCoeff(0.070);
+    const gAtt = envCoeff(0.006);
+    const gRel = envCoeff(isAsmr ? 0.075 : 0.090);
+
+    const softKneeGr = (lvlDb, thDb, ratio, kneeDb) => {
+      const diff = lvlDb - thDb;
+      const halfK = kneeDb * 0.5;
+      if (diff <= -halfK) return 0;
+      const over = diff < halfK
+        ? ((diff + halfK) * (diff + halfK)) / (2 * kneeDb)
+        : diff;
+      return over * (1 - 1 / ratio);
+    };
+
+    const stPkTh = refDb + 5.5 - presenceAmt * 2.5;
+    const stPkRatio = 1.6 + presenceAmt * 0.9;
+    const stRmsTh = refDb + 1.5 - (weightAmt * 0.3 + presenceAmt * 0.7) * 2.5;
+    const stRmsRatio = 1.25 + presenceAmt * 0.45;
+    const stMaxGr = 2.0 + presenceAmt * 3.0;
+
+    const asmrMaxUp = 1.8 + presenceAmt * 3.2;
+    const asmrPkTh = refDb + 3.5;
+
+    const rmRmsTh = refDb + 1.0 - presenceAmt * 2.0;
+    const rmRmsRatio = 1.3 + presenceAmt * 0.4;
+
+    let hpX1 = 0, hpY1 = 0, lpY = 0;
+    let rmsSq = spRms * spRms * 0.25;
+    let pkEnv = spRms * 0.5;
+    let gainDb = 0;
+
+    for (let i = 0; i < n; i++) {
+      const x = monoSamples[i];
+      const hp = hpG * (x - hpX1) + aHp * hpY1;
+      hpX1 = x;
+      hpY1 = hp;
+      lpY += aLp * (hp - lpY);
+
+      const sq = lpY * lpY;
+      rmsSq += (sq > rmsSq ? rmsAtt : rmsRel) * (sq - rmsSq);
+      const aSc = Math.abs(lpY);
+      pkEnv += (aSc > pkEnv ? pkAtt : pkRel) * (aSc - pkEnv);
+
+      const rmsDb = 10 * Math.log10(Math.max(1e-10, rmsSq));
+      const pkDb = 20 * Math.log10(Math.max(1e-5, pkEnv));
+
+      let targetDb = 0;
+      if (isStudio) {
+        const gr = softKneeGr(rmsDb, stRmsTh, stRmsRatio, 8.0) + softKneeGr(pkDb, stPkTh, stPkRatio, 6.0);
+        targetDb = -Math.min(stMaxGr, gr);
+      } else if (isAsmr) {
+        const pkGr = Math.min(3.5, softKneeGr(pkDb, asmrPkTh, 2.0, 8.0));
+        const rel = rmsDb - refDb;
+        let upDb = 0;
+        if (rel > -34.0 && rel < 0.0) {
+          let w = 1.0;
+          if (rel < -20.0) {
+            const u = (rel + 34.0) / 14.0;
+            w = u * u * (3 - 2 * u);
+          } else if (rel > -12.0) {
+            const u = -rel / 12.0;
+            w = u * u * (3 - 2 * u);
+          }
+          upDb = asmrMaxUp * w;
+        }
+        targetDb = upDb - pkGr;
+      } else {
+        const gr = softKneeGr(rmsDb, rmRmsTh, rmRmsRatio, 8.0);
+        targetDb = -Math.min(3.2, gr);
+      }
+
+      gainDb += (targetDb < gainDb ? gAtt : gRel) * (targetDb - gainDb);
+      if (Math.abs(gainDb) > 0.01) {
+        monoSamples[i] = x * Math.pow(10, gainDb / 20);
+      }
+    }
+
+    return monoSamples;
+  }
+
+  // Cached DC-centered analog saturation transfer curves for Podcast low-band iron harmonics & Lo-Fi tape/radio
   function getPreampWaveShaperCurve(kind, driveVal = 1.3) {
     const qDrive = Math.round(Math.max(0.8, Math.min(4.0, Number(driveVal) || 1.3)) * 10) / 10;
     const key = `${kind}:${qDrive}`;
@@ -2026,7 +2158,14 @@
 
     const n = 2049; // odd length guarantees exact zero crossing at midpoint
     const curve = new Float32Array(n);
-    if (kind === 'transformer') {
+    if (kind === 'transformer_low') {
+      // Pure harmonic difference curve (f(0)=0, f'(0)=0): adds clean 2nd/3rd warmth on <1100 Hz side-branch with zero phase cancellation
+      for (let i = 0; i < n; i++) {
+        const x = (i * 2) / (n - 1) - 1;
+        const asym = x + 0.045 * x * x * (1 - Math.abs(x) * 0.30);
+        curve[i] = Math.tanh(qDrive * asym) / qDrive - x;
+      }
+    } else if (kind === 'transformer') {
       // Subtle Neve-style asymmetric iron warmth (low 2nd/3rd harmonics, transparent near 0)
       const norm = Math.tanh(qDrive);
       const dcOff = Math.tanh(0);
@@ -2133,17 +2272,22 @@
       const chR = new Float32Array(length);
 
       // Asymmetric acoustic room dimensions (meters) prevent periodic flutter / metallic comb ringing
+      const isFurnishedRoom = variant === 'room';
       const dims = variant === 'booth'
         ? { Lx: 2.25, Ly: 2.85, Lz: 2.35, sx: 0.92, sy: 1.05, sz: 1.38, mx: 1.32, my: 1.52, mz: 1.36, refl: 0.56, earlyScale: 0.34, tailScale: 0.36, targetE: 0.44 }
         : (variant === 'lofi'
           ? { Lx: 3.10, Ly: 3.90, Lz: 2.55, sx: 1.15, sy: 1.35, sz: 1.40, mx: 1.85, my: 2.05, mz: 1.36, refl: 0.68, earlyScale: 0.38, tailScale: 0.48, targetE: 0.50 }
-          : { Lx: 3.70, Ly: 4.90, Lz: 2.85, sx: 1.25, sy: 1.55, sz: 1.45, mx: 2.15, my: 2.30, mz: 1.38, refl: 0.74, earlyScale: 0.44, tailScale: 0.54, targetE: 0.60 });
+          : { Lx: 3.05, Ly: 3.85, Lz: 2.48, sx: 1.12, sy: 1.28, sz: 1.44, mx: 1.86, my: 2.04, mz: 1.32, refl: 0.54, earlyScale: 0.62, tailScale: 0.22, targetE: 0.44 });
 
       const cSound = 343.0;
-      const micL = [dims.mx - 0.14, dims.my + 0.03, dims.mz];
-      const micR = [dims.mx + 0.14, dims.my - 0.03, dims.mz];
+      const micHalfSpan = isFurnishedRoom ? 0.055 : 0.14;
+      const micYOff = isFurnishedRoom ? 0.015 : 0.03;
+      const micL = [dims.mx - micHalfSpan, dims.my + micYOff, dims.mz];
+      const micR = [dims.mx + micHalfSpan, dims.my - micYOff, dims.mz];
       const directDist = Math.hypot(dims.mx - dims.sx, dims.my - dims.sy, dims.mz - dims.sz);
       const tDirect = directDist / cSound;
+      const earlyMinT = isFurnishedRoom ? 0.0018 : 0.0022;
+      const earlyMaxT = isFurnishedRoom ? 0.032 : 0.046;
 
       // 1st & 2nd order 3D image-source reflections with wall HF absorption kernel
       for (let nx = -2; nx <= 2; nx++) {
@@ -2158,7 +2302,7 @@
             const dR = Math.hypot(micR[0] - ix, micR[1] - iy, micR[2] - iz);
             const tL = dL / cSound - tDirect;
             const tR = dR / cSound - tDirect;
-            if (tL <= 0.0022 || tR <= 0.0022 || tL >= 0.046 || tR >= 0.046) continue;
+            if (tL <= earlyMinT || tR <= earlyMinT || tL >= earlyMaxT || tR >= earlyMaxT) continue;
 
             const polarity = ((nx + ny + nz) & 1) === 0 ? 1 : -1;
             const coeff = Math.pow(dims.refl, order) * polarity * dims.earlyScale;
@@ -2166,7 +2310,7 @@
             const ampR = coeff * (directDist / Math.max(0.45, dR));
             const pL = Math.round(tL * sr);
             const pR = Math.round(tR * sr);
-            const wSide = order === 1 ? 0.22 : 0.29;
+            const wSide = order === 1 ? (isFurnishedRoom ? 0.24 : 0.22) : (isFurnishedRoom ? 0.30 : 0.29);
             const wCenter = 1 - 2 * wSide;
 
             if (pL >= 1 && pL < length - 1) {
@@ -2184,21 +2328,23 @@
       }
 
       // 3-band frequency-dependent velvet-noise diffuse tail (curtains/furniture damp highs 3-4x faster than low-mids)
-      const preTail = Math.min(length - 64, Math.max(128, Math.round(0.015 * sr)));
+      const preTail = Math.min(length - 64, Math.max(128, Math.round((isFurnishedRoom ? 0.010 : 0.015) * sr)));
       const tauScale = variant === 'booth' ? 0.55 : (variant === 'lofi' ? 0.72 : 1.0);
-      const tauLow = (0.088 + qSpace * 0.092) * tauScale;
-      const tauMid = (0.054 + qSpace * 0.056) * tauScale;
-      const tauHi = (0.022 + qSpace * 0.020) * tauScale;
+      const tauLow = isFurnishedRoom ? (0.034 + qSpace * 0.024) : ((0.088 + qSpace * 0.092) * tauScale);
+      const tauMid = isFurnishedRoom ? (0.022 + qSpace * 0.016) : ((0.054 + qSpace * 0.056) * tauScale);
+      const tauHi = isFurnishedRoom ? (0.009 + qSpace * 0.007) : ((0.022 + qSpace * 0.020) * tauScale);
 
-      const aLp900 = 1 - Math.exp((-2 * Math.PI * 900) / sr);
-      const aLp3600 = 1 - Math.exp((-2 * Math.PI * (variant === 'lofi' ? 2800 : 3600)) / sr);
-      const aHp185 = Math.exp((-2 * Math.PI * 185) / sr);
+      const aLp900 = 1 - Math.exp((-2 * Math.PI * (isFurnishedRoom ? 850 : 900)) / sr);
+      const aLp3600 = 1 - Math.exp((-2 * Math.PI * (isFurnishedRoom ? 2700 : (variant === 'lofi' ? 2800 : 3600))) / sr);
+      const aHp185 = Math.exp((-2 * Math.PI * (isFurnishedRoom ? 220 : 185)) / sr);
       const hpG = 0.5 * (1 + aHp185);
       const grid = Math.max(12, Math.round(sr / 2200));
       const seeds = [0x524F4F4D, 0x3A91C75B];
       const channels = [chL, chR];
-      const fadeInSamples = Math.max(1, Math.round(0.018 * sr));
-      const fadeOutSamples = Math.max(1, Math.round(0.024 * sr));
+      const fadeInSamples = Math.max(1, Math.round((isFurnishedRoom ? 0.010 : 0.018) * sr));
+      const fadeOutSamples = Math.max(1, Math.round((isFurnishedRoom ? 0.020 : 0.024) * sr));
+      const lowTailW = isFurnishedRoom ? 1.05 : 1.15;
+      const hiTailW = isFurnishedRoom ? 0.22 : (variant === 'lofi' ? 0.25 : 0.52);
 
       for (let chIdx = 0; chIdx < 2; chIdx++) {
         const out = channels[chIdx];
@@ -2229,9 +2375,9 @@
           const rem = length - 1 - i;
           const fOut = rem < fadeOutSamples ? (rem / fadeOutSamples) : 1;
           const y = fIn * fOut * (
-            bLow * Math.exp(-t / tauLow) * 1.15 +
+            bLow * Math.exp(-t / tauLow) * lowTailW +
             bMid * Math.exp(-t / tauMid) * 0.95 +
-            bHi * Math.exp(-t / tauHi) * (variant === 'lofi' ? 0.25 : 0.52)
+            bHi * Math.exp(-t / tauHi) * hiTailW
           );
           const hpY = hpG * (y - hpX1) + aHp185 * hpY1;
           hpX1 = y;
@@ -2660,7 +2806,7 @@
     // Topology-aware tail keeps room decay natural without audible gaps between chunks
     let tailSec = 0.015;
     if (useStereo) {
-      if (preset === 'room') tailSec = Math.min(0.36, 0.14 + spaceAmt * 0.22);
+      if (preset === 'room') tailSec = Math.min(0.22, 0.08 + spaceAmt * 0.14);
       else if (preset === 'asmr') tailSec = 0.025;
       else if (preset === 'lofi') tailSec = Math.min(0.24, 0.08 + spaceAmt * 0.16);
       else tailSec = Math.min(0.22, 0.07 + spaceAmt * 0.14);
@@ -2679,11 +2825,17 @@
         const ctx = new OAC(outChannelCount, totalFrames, renderRate);
         const src = ctx.createBufferSource();
         const needsPreClean = Boolean(dspOn && (deEssAmt > 0.005 || breathAmt > 0.005));
+        const needsJsDyn = Boolean(
+          dspOn &&
+          preset !== 'lofi' &&
+          (preset === 'asmr' || preset === 'room' || weightAmt > 0.005 || presenceAmt > 0.005)
+        );
+        const needsMonoPrePass = needsPreClean || needsJsDyn;
         if (directPcm) {
           const srcChCount = directPcm.channels.length;
           const srcFrames = directPcm.channels[0].length;
           const srcRate = Math.max(8000, directPcm.sampleRate || renderRate);
-          if (needsPreClean) {
+          if (needsMonoPrePass) {
             const monoIn = new Float32Array(srcFrames);
             if (srcChCount >= 2) {
               const c0 = directPcm.channels[0];
@@ -2692,7 +2844,12 @@
             } else {
               monoIn.set(directPcm.channels[0]);
             }
-            applyPreCompVoiceClean(monoIn, srcRate, safePitch, deEssAmt, breathAmt);
+            if (needsPreClean) {
+              applyPreCompVoiceClean(monoIn, srcRate, safePitch, deEssAmt, breathAmt);
+            }
+            if (needsJsDyn) {
+              applyTransparentPreampDynamics(monoIn, srcRate, safePitch, preset, weightAmt, presenceAmt);
+            }
             const srcBuf = ctx.createBuffer(1, srcFrames, srcRate);
             srcBuf.getChannelData(0).set(monoIn);
             src.buffer = srcBuf;
@@ -2703,7 +2860,7 @@
             }
             src.buffer = srcBuf;
           }
-        } else if (needsPreClean) {
+        } else if (needsMonoPrePass) {
           const srcFrames = decoded.length;
           const srcRate = Math.max(8000, decoded.sampleRate || renderRate);
           const monoIn = new Float32Array(srcFrames);
@@ -2714,7 +2871,12 @@
           } else {
             monoIn.set(decoded.getChannelData(0));
           }
-          applyPreCompVoiceClean(monoIn, srcRate, safePitch, deEssAmt, breathAmt);
+          if (needsPreClean) {
+            applyPreCompVoiceClean(monoIn, srcRate, safePitch, deEssAmt, breathAmt);
+          }
+          if (needsJsDyn) {
+            applyTransparentPreampDynamics(monoIn, srcRate, safePitch, preset, weightAmt, presenceAmt);
+          }
           const srcBuf = ctx.createBuffer(1, srcFrames, srcRate);
           srcBuf.getChannelData(0).set(monoIn);
           src.buffer = srcBuf;
@@ -2751,90 +2913,25 @@
           if (Math.abs(eqAir) >= 0.05) addFilter('highshelf', 9000, 0.71, eqAir);
 
           if (preset === 'asmr') {
-            // TOPOLOGY B: ASMR — Near-field proximity pillow + midrange scoop + parallel upward micro-detail + >8.5 kHz air exciter
-            addFilter('highpass', 45, 0.71, 0);
-            addFilter('lowshelf', 102, 0.71, 1.6 + weightAmt * 4.4);
-            addFilter('peaking', 1150, 0.65, -(1.6 + (weightAmt * 0.35 + presenceAmt * 0.65) * 2.4));
-            addFilter('peaking', 6700, 2.5, deEssAmt > 0.005 ? -(0.6 + presenceAmt * 1.0) : -(1.0 + presenceAmt * 1.8));
-            addFilter('highshelf', 11800, 0.71, 1.2 + presenceAmt * 3.4);
-
-            // Parallel Upward Micro-Detail: soft peak-controlled main path + heavily leveled whisper-detail path
-            const asmrSum = ctx.createGain();
-            asmrSum.gain.value = 1.0;
-
-            const mainComp = ctx.createDynamicsCompressor();
-            mainComp.threshold.value = -15;
-            mainComp.knee.value = 24;
-            mainComp.ratio.value = 2.1;
-            mainComp.attack.value = 0.012;
-            mainComp.release.value = 0.14;
-            const mainGain = ctx.createGain();
-            mainGain.gain.value = 0.78;
-            head.connect(mainComp);
-            mainComp.connect(mainGain);
-            mainGain.connect(asmrSum);
-
-            const detailComp = ctx.createDynamicsCompressor();
-            detailComp.threshold.value = -34 - presenceAmt * 8;
-            detailComp.knee.value = 28;
-            detailComp.ratio.value = 6.5;
-            detailComp.attack.value = 0.006;
-            detailComp.release.value = 0.11;
-            const detailHp = ctx.createBiquadFilter();
-            detailHp.type = 'highpass';
-            detailHp.frequency.value = 180;
-            detailHp.Q.value = 0.71;
-            const detailGain = ctx.createGain();
-            detailGain.gain.value = 0.24 + presenceAmt * 0.34;
-            head.connect(detailComp);
-            detailComp.connect(detailHp);
-            detailHp.connect(detailGain);
-            detailGain.connect(asmrSum);
-
-            // Silky >8.5 kHz Air Exciter side-branch (crystalline whisper sheen without harsh 3.5 kHz mids)
-            if (presenceAmt > 0.05) {
-              const exHp1 = ctx.createBiquadFilter();
-              exHp1.type = 'highpass';
-              exHp1.frequency.value = 8500;
-              exHp1.Q.value = 0.71;
-              const exDrive = ctx.createGain();
-              exDrive.gain.value = 1.35 + presenceAmt * 0.65;
-              const exShaper = ctx.createWaveShaper();
-              exShaper.curve = getPreampWaveShaperCurve('exciter', 2.2);
-              exShaper.oversample = '2x';
-              const exHp2 = ctx.createBiquadFilter();
-              exHp2.type = 'highpass';
-              exHp2.frequency.value = 9200;
-              exHp2.Q.value = 0.71;
-              const exMix = ctx.createGain();
-              exMix.gain.value = presenceAmt * 0.14;
-              head.connect(exHp1);
-              exHp1.connect(exDrive);
-              exDrive.connect(exShaper);
-              exShaper.connect(exHp2);
-              exHp2.connect(exMix);
-              exMix.connect(asmrSum);
-            }
-            head = asmrSum;
+            // TOPOLOGY B: ASMR — True near-field 2-4 cm capsule EQ (full chest depth + intimate mids + silky air; upward lift already applied in JS)
+            addFilter('highpass', 36, 0.71, 0);
+            addFilter('lowshelf', 130, 0.71, 1.4 + weightAmt * 4.5);
+            addFilter('peaking', 210, 0.90, 0.5 + weightAmt * 1.3);
+            addFilter('peaking', 2600, 0.85, 0.4 + presenceAmt * 1.1);
+            addFilter('peaking', 6800, 2.4, deEssAmt > 0.005 ? -(0.5 + presenceAmt * 0.7) : -(0.9 + presenceAmt * 1.4));
+            addFilter('highshelf', 9500, 0.71, 1.0 + presenceAmt * 3.1);
           } else if (preset === 'room') {
-            // TOPOLOGY C: LIVE ROOM — Open-mic distance cue (proximity roll-off + direct HF air damping + natural transients)
-            addFilter('highpass', 85, 0.71, 0);
-            const distLowDb = -(1.2 + spaceAmt * 2.1) + weightAmt * 2.8;
-            if (Math.abs(distLowDb) >= 0.1) addFilter('lowshelf', 145, 0.71, distLowDb);
-            addFilter('peaking', 340, 1.15, -1.2);
-            const roomPresDb = (presenceAmt - 0.35) * 2.8;
-            if (Math.abs(roomPresDb) >= 0.1) addFilter('peaking', 3200, 1.0, roomPresDb);
-            const distAirDb = -(spaceAmt * 2.3) + presenceAmt * 1.4;
-            if (Math.abs(distAirDb) >= 0.1) addFilter('highshelf', 9200, 0.71, distAirDb);
-
-            const roomComp = ctx.createDynamicsCompressor();
-            roomComp.threshold.value = -13 - presenceAmt * 7;
-            roomComp.knee.value = 22;
-            roomComp.ratio.value = 1.5 + presenceAmt * 0.9;
-            roomComp.attack.value = 0.018;
-            roomComp.release.value = 0.16;
-            head.connect(roomComp);
-            head = roomComp;
+            // TOPOLOGY C: LIVE ROOM — Phone / camera mic at ~1 m in a furnished room (natural proximity roll-off + room boxiness + MEMS midrange)
+            addFilter('highpass', 108, 0.71, 0);
+            const distLowDb = -(1.8 + spaceAmt * 1.4) + weightAmt * 2.2;
+            if (Math.abs(distLowDb) >= 0.1) addFilter('lowshelf', 175, 0.71, distLowDb);
+            const roomBoxDb = 0.4 + spaceAmt * 0.9;
+            if (roomBoxDb >= 0.1) addFilter('peaking', 520, 1.10, roomBoxDb);
+            const micMidDb = 0.5 + presenceAmt * 2.2;
+            if (Math.abs(micMidDb) >= 0.1) addFilter('peaking', 2150, 1.00, micMidDb);
+            const distAirDb = -(1.4 + spaceAmt * 1.4) + presenceAmt * 0.8;
+            if (Math.abs(distAirDb) >= 0.1) addFilter('highshelf', 7800, 0.71, distAirDb);
+            addFilter('lowpass', 13500, 0.65, 0);
           } else if (preset === 'lofi') {
             // TOPOLOGY D: ANALOG LO-FI — Warm cassette/vinyl by default; smoothly morphs into tactical radio when Weight low & Presence cranked
             const hpHz = 68 + radioMorph * 242; // 68 Hz warm tape -> 310 Hz radio
@@ -2908,57 +3005,51 @@
             head.connect(lofiComp);
             head = lofiComp;
           } else {
-            // TOPOLOGY A: PODCAST — SM7B/RE20 broadcast curve + Neve iron transformer + serial 1176 peak catcher -> LA-2A opto glue
+            // TOPOLOGY A: PODCAST — Transparent broadcast EQ + pure low-band (<1100 Hz) parallel iron harmonics (dynamics handled cleanly in JS)
             addFilter('highpass', 75, 0.71, 0);
             if (weightAmt > 0.005) {
-              addFilter('lowshelf', 115, 0.71, weightAmt * 5.2);
+              addFilter('lowshelf', 115, 0.71, weightAmt * 4.6);
             }
-            // Surgical cardboard/boxiness dip at 275 Hz
-            addFilter('peaking', 275, 1.25, -(1.1 + weightAmt * 2.3));
+            // Light boxiness cleanup at 285 Hz without hollowing natural chest mids
+            addFilter('peaking', 285, 1.20, -(0.4 + weightAmt * 0.75));
 
             if (presenceAmt > 0.005) {
-              // Silky 4.8 kHz broadcast clarity (replaces harsh 3.5 kHz) + polished 11 kHz sheen
-              addFilter('peaking', 4800, 0.95, presenceAmt * 3.6);
-              addFilter('peaking', 6800, 2.4, deEssAmt > 0.005 ? (-presenceAmt * 0.6) : (-presenceAmt * 1.4));
-              addFilter('highshelf', 11000, 0.71, presenceAmt * 1.6);
+              // Smooth broadcast clarity at 2.8 kHz + airy 10.5 kHz sheen above sibilance (zero harsh 4.8 kHz edge)
+              addFilter('peaking', 2800, 0.85, presenceAmt * 1.65);
+              addFilter('peaking', 6800, 2.4, deEssAmt > 0.005 ? (-presenceAmt * 0.5) : (-presenceAmt * 1.1));
+              addFilter('highshelf', 10500, 0.71, presenceAmt * 3.0);
             }
 
-            // Pre-Comp Neve Transformer Micro-Saturation (analog weight & subtle harmonics)
-            const ironAmt = Math.max(weightAmt * 0.7, presenceAmt * 0.4);
+            // Pure Low-Band Parallel Iron Harmonics (<1100 Hz): enriches chest/bass with 0% IM3 distortion on vowels & sibilants
+            const ironAmt = Math.max(weightAmt * 0.75, presenceAmt * 0.25);
             if (ironAmt > 0.04) {
-              const txIn = ctx.createGain();
-              txIn.gain.value = 1.0 + ironAmt * 0.32;
+              const studioSum = ctx.createGain();
+              studioSum.gain.value = 1.0;
+              head.connect(studioSum);
+
+              const txLp = ctx.createBiquadFilter();
+              txLp.type = 'lowpass';
+              txLp.frequency.value = 1100;
+              txLp.Q.value = 0.71;
+              const txDrive = ctx.createGain();
+              txDrive.gain.value = 1.25 + ironAmt * 0.45;
               const txShaper = ctx.createWaveShaper();
-              txShaper.curve = getPreampWaveShaperCurve('transformer', 1.25 + ironAmt * 0.25);
+              txShaper.curve = getPreampWaveShaperCurve('transformer_low', 1.35 + ironAmt * 0.35);
               txShaper.oversample = '2x';
-              const txOut = ctx.createGain();
-              txOut.gain.value = 1 / Math.max(1.0, txIn.gain.value * 0.92);
-              head.connect(txIn);
-              txIn.connect(txShaper);
-              txShaper.connect(txOut);
-              head = txOut;
-            }
+              const txCleanLp = ctx.createBiquadFilter();
+              txCleanLp.type = 'lowpass';
+              txCleanLp.frequency.value = 2400;
+              txCleanLp.Q.value = 0.71;
+              const txMix = ctx.createGain();
+              txMix.gain.value = ironAmt * 0.45;
 
-            // Serial Stage 1: Fast Peak Catcher (1176-style, catches consonant spikes without pumping breaths)
-            if (presenceAmt > 0.005 || weightAmt > 0.005) {
-              const peakComp = ctx.createDynamicsCompressor();
-              peakComp.threshold.value = -13 - presenceAmt * 10;
-              peakComp.knee.value = 8;
-              peakComp.ratio.value = 3.0 + presenceAmt * 2.2;
-              peakComp.attack.value = 0.003;
-              peakComp.release.value = 0.055;
-              head.connect(peakComp);
-              head = peakComp;
-
-              // Serial Stage 2: Smooth Opto Leveler (LA-2A-style, glues phrases into velvet broadcast ribbon)
-              const optoComp = ctx.createDynamicsCompressor();
-              optoComp.threshold.value = -17 - (weightAmt * 0.4 + presenceAmt * 0.6) * 8;
-              optoComp.knee.value = Math.min(26, 18 + breathAmt * 5);
-              optoComp.ratio.value = 1.7 + presenceAmt * 0.9;
-              optoComp.attack.value = 0.025;
-              optoComp.release.value = Math.min(0.42, 0.21 + breathAmt * 0.14);
-              head.connect(optoComp);
-              head = optoComp;
+              head.connect(txLp);
+              txLp.connect(txDrive);
+              txDrive.connect(txShaper);
+              txShaper.connect(txCleanLp);
+              txCleanLp.connect(txMix);
+              txMix.connect(studioSum);
+              head = studioSum;
             }
           }
         }
@@ -2966,64 +3057,44 @@
         // 4. Spatial Stage (topology-specific: NO comb-filtering Haas delays!)
         if (useStereo) {
           if (preset === 'asmr') {
-            // Near-field binaural wrap: mono-locked lows (<650 Hz) + complementary all-pass phase spread & sub-echo micro-ITD (>650 Hz)
+            // Phase-safe Mid/Side near-field wrap: 100% untouched deep center Mid + anti-phase decorrelated Side (>300 Hz)
+            // Guarantees zero comb filtering in mono (L + R = 2 * Mid) while wrapping intimate air around both ears in headphones
             const merger = ctx.createChannelMerger(2);
-            const lowLp = ctx.createBiquadFilter();
-            lowLp.type = 'lowpass';
-            lowLp.frequency.value = 650;
-            lowLp.Q.value = 0.71;
-            head.connect(lowLp);
-            lowLp.connect(merger, 0, 0);
-            lowLp.connect(merger, 0, 1);
+            head.connect(merger, 0, 0);
+            head.connect(merger, 0, 1);
 
-            const highHp = ctx.createBiquadFilter();
-            highHp.type = 'highpass';
-            highHp.frequency.value = 650;
-            highHp.Q.value = 0.71;
-            head.connect(highHp);
+            const sideHp = ctx.createBiquadFilter();
+            sideHp.type = 'highpass';
+            sideHp.frequency.value = 300;
+            sideHp.Q.value = 0.71;
+            const sideAir = ctx.createBiquadFilter();
+            sideAir.type = 'highshelf';
+            sideAir.frequency.value = 3800;
+            sideAir.Q.value = 0.71;
+            sideAir.gain.value = 2.0;
+            const sideAp1 = ctx.createBiquadFilter();
+            sideAp1.type = 'allpass';
+            sideAp1.frequency.value = 900;
+            sideAp1.Q.value = 0.80;
+            const sideAp2 = ctx.createBiquadFilter();
+            sideAp2.type = 'allpass';
+            sideAp2.frequency.value = 2800;
+            sideAp2.Q.value = 0.75;
 
-            // Dry center high-band + decorrelated all-pass L/R high-band blended by spaceAmt
-            const hiDry = ctx.createGain();
-            hiDry.gain.value = 1.0 - spaceAmt * 0.45;
-            highHp.connect(hiDry);
-            hiDry.connect(merger, 0, 0);
-            hiDry.connect(merger, 0, 1);
+            const sideAmt = spaceAmt * 0.36;
+            const sideGainL = ctx.createGain();
+            sideGainL.gain.value = sideAmt;
+            const sideGainR = ctx.createGain();
+            sideGainR.gain.value = -sideAmt;
 
-            const apL1 = ctx.createBiquadFilter();
-            apL1.type = 'allpass';
-            apL1.frequency.value = 1150;
-            apL1.Q.value = 0.85;
-            const apL2 = ctx.createBiquadFilter();
-            apL2.type = 'allpass';
-            apL2.frequency.value = 3400;
-            apL2.Q.value = 0.75;
-            const itdL = ctx.createDelay(0.01);
-            itdL.delayTime.value = 0.00025;
-            const spGainL = ctx.createGain();
-            spGainL.gain.value = spaceAmt * 0.58;
-            highHp.connect(apL1);
-            apL1.connect(apL2);
-            apL2.connect(itdL);
-            itdL.connect(spGainL);
-            spGainL.connect(merger, 0, 0);
-
-            const apR1 = ctx.createBiquadFilter();
-            apR1.type = 'allpass';
-            apR1.frequency.value = 1850;
-            apR1.Q.value = 0.85;
-            const apR2 = ctx.createBiquadFilter();
-            apR2.type = 'allpass';
-            apR2.frequency.value = 5200;
-            apR2.Q.value = 0.75;
-            const itdR = ctx.createDelay(0.01);
-            itdR.delayTime.value = 0.00025 + spaceAmt * 0.00050; // 0.25-0.75 ms natural head-width ITD
-            const spGainR = ctx.createGain();
-            spGainR.gain.value = spaceAmt * 0.58;
-            highHp.connect(apR1);
-            apR1.connect(apR2);
-            apR2.connect(itdR);
-            itdR.connect(spGainR);
-            spGainR.connect(merger, 0, 1);
+            head.connect(sideHp);
+            sideHp.connect(sideAir);
+            sideAir.connect(sideAp1);
+            sideAp1.connect(sideAp2);
+            sideAp2.connect(sideGainL);
+            sideAp2.connect(sideGainR);
+            sideGainL.connect(merger, 0, 0);
+            sideGainR.connect(merger, 0, 1);
 
             merger.connect(ctx.destination);
           } else {
@@ -3031,8 +3102,8 @@
             const merger = ctx.createChannelMerger(2);
             const dryGain = ctx.createGain();
             if (preset === 'room') {
-              // Authentic open-mic distance: direct signal recedes smoothly as room reflections grow
-              dryGain.gain.value = 0.96 - spaceAmt * 0.34;
+              // Authentic furnished room mic distance: natural direct presence with short dense wall reflections
+              dryGain.gain.value = 0.96 - spaceAmt * 0.20;
             } else if (preset === 'lofi') {
               dryGain.gain.value = 0.96 - spaceAmt * 0.16;
             } else {
@@ -3045,7 +3116,7 @@
 
             const irVariant = preset === 'room' ? 'room' : (preset === 'lofi' ? 'lofi' : 'booth');
             const irDur = preset === 'room'
-              ? (0.20 + spaceAmt * 0.18)
+              ? (0.11 + spaceAmt * 0.09)
               : (preset === 'lofi' ? (0.14 + spaceAmt * 0.12) : (0.12 + spaceAmt * 0.10));
 
             const roomConv = ctx.createConvolver();
@@ -3055,7 +3126,7 @@
 
             const roomWet = ctx.createGain();
             if (preset === 'room') {
-              roomWet.gain.value = 0.22 + spaceAmt * 0.68;
+              roomWet.gain.value = 0.14 + spaceAmt * 0.42;
             } else if (preset === 'lofi') {
               roomWet.gain.value = spaceAmt * 0.36;
             } else {

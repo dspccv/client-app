@@ -2688,6 +2688,12 @@
         if ('dspComms' in state.voiceDraft) delete state.voiceDraft.dspComms;
       };
 
+      const getActiveDspPresetObj = () => {
+        const pid = normalizeDspPreset(state.voiceDraft && state.voiceDraft.dspPreset, '');
+        if (!pid || !Array.isArray(DSP_PRESETS)) return null;
+        return DSP_PRESETS.find((p) => p && p.id === pid) || null;
+      };
+
       dspPresetsSectionEl = document.createElement('div');
       dspPresetsSectionEl.className = 'dsp-presets-section';
       dspPresetsSectionEl.id = 'dspPresetsSection';
@@ -3023,7 +3029,8 @@
           scheduleLiveDspRepatch(true);
         },
         onReset: () => {
-          state.voiceDraft.dspDeEss = 0;
+          const activePreset = getActiveDspPresetObj();
+          state.voiceDraft.dspDeEss = activePreset ? clampDspMacroPercent(activePreset.deEss, 36) : 36;
           ensureDraftDspMode();
           syncAudioPanelUI();
           persistSettings();
@@ -3049,7 +3056,8 @@
           scheduleLiveDspRepatch(true);
         },
         onReset: () => {
-          state.voiceDraft.dspBreath = 0;
+          const activePreset = getActiveDspPresetObj();
+          state.voiceDraft.dspBreath = activePreset ? clampDspMacroPercent(activePreset.breath, 0) : 0;
           ensureDraftDspMode();
           syncAudioPanelUI();
           persistSettings();

@@ -44,7 +44,7 @@ Exports (`APP.cardCodec`): `FORMAT_VERSION`, `LAYOUT`, `buildCardPayload`, `enco
 Role: frameless iOS modals (`openTextEditor`, `openColorPicker`, `openSpectrumColorPicker`, `openConfirm`, `openDurationPicker`, `openPinSetup`, `openPinUnlock`, `close`, `isOpen`). Bus in: `'mic:starting'`.
 
 ## tts.js
-Role: 5-layer TTS engine routed via `getVoiceEndpointConfig` (OpenRouter, ElevenLabs Direct/BYOK, Fish Audio Direct, OpenAI-compatible Custom API & Self-Host), Self-Host voice discovery, canonical WAV + `44100 Hz` Studio Preamp DSP (pre-comp De-Esser & soft 7.5 dB Breath Control + 4-band Vocal EQ + 4 independent topologies [Podcast transformer + serial 1176/LA-2A; ASMR proximity + parallel upward detail + >8.5 kHz exciter + all-pass binaural spread; Live Room distance roll-off + 3D image-source velvet-noise IR; analog Lo-Fi tape/wow/flutter/enveloped texture morphing to radio]) + BS.1770 leveling, byte-budgeted RAM/IDB cache, single `<audio>` + mic-safe `bgKeepaliveAudio` (`primeBgKeepaliveSyncForMic`, guarded `ensureKeepalive`), WAV/MP3 export.
+Role: 5-layer TTS engine routed via `getVoiceEndpointConfig` (OpenRouter, ElevenLabs Direct/BYOK, Fish Audio Direct, OpenAI-compatible Custom API & Self-Host), Self-Host voice discovery, canonical WAV + `44100 Hz` Studio Preamp DSP (pre-comp De-Esser & soft 4.5 dB Breath Control + pure-JS speech-referenced `applyTransparentPreampDynamics` w/ `160 Hz - 4.2 kHz` sidechain + 4-band Vocal EQ + 4 independent topologies [Podcast transparent EQ + `<1100 Hz` parallel `transformer_low` iron harmonics; ASMR 2-4 cm near-field EQ + full-spectrum upward lift + phase-safe Mid/Side wrap; Live Room furnished-room `3.05×3.85×2.48 m` MEMS/camera EQ + short `0.11-0.20 s` velvet-noise IR; analog Lo-Fi tape/wow/flutter/enveloped texture morphing to radio]) + BS.1770 leveling, byte-budgeted RAM/IDB cache, single `<audio>` + mic-safe `bgKeepaliveAudio` (`primeBgKeepaliveSyncForMic`, guarded `ensureKeepalive`), WAV/MP3 export.
 Exports (`APP.tts`): playback/stream controls, `getVoices`, `resolveVoiceName`, `resolveVoiceApiId`, `ensureValidVoice`, `downloadAudio`, `fetchModels`, `fetchElevenVoices`, `getSelfHostVoices`, `fetchSelfHostVoices`, etc. Bus out: `'usage:added'`, `'tts:*'`.
 
 ## stt.js
@@ -80,7 +80,7 @@ Role: all popovers (`openPopover`, `closePopover`, `positionPopover`): header mu
 Exports (`APP.ui`): `openPopover`, `closePopover`, `renderModelDropdown`.
 
 ## ui-voice.js
-Role: `#audioPanel` (presets, Speed/Pitch, sampling sliders, Custom Samples, Dynamic TTS Tagging, Studio Preamp w/ 4-mode `Preamp Mode`, 4-band vertical `Vocal EQ` (`Flat` + double-tap reset) & 5 macro sliders incl. De-Esser & Breath Control, per-voice `Model, API Key and Self-Host`), OLED Voice picker adapter (`APP.spinner`), key-stripped voice clipboard copy/paste, and shared flat shadowless `#voicePresetCtxMenu`.
+Role: `#audioPanel` (presets, Speed/Pitch, sampling sliders, Custom Samples, Dynamic TTS Tagging, Studio Preamp w/ 4-mode `Preamp Mode`, 4-band vertical `Vocal EQ` (`Flat` + double-tap reset) & 5 macro sliders incl. De-Esser & Breath Control w/ preset-aware double-tap reset, per-voice `Model, API Key and Self-Host`), OLED Voice picker adapter (`APP.spinner`), key-stripped voice clipboard copy/paste, and shared flat shadowless `#voicePresetCtxMenu`.
 Exports (`APP.ui`): `syncAudioPanel`, `syncTtsSamplingDisabled`, `selectVoicePreset`, `openVoicePicker`.
 
 ## ui-persona.js
@@ -108,7 +108,7 @@ Role: retried strict IDB hydration (`settings` [incl. `customProviderKeys`, `glo
 
 # INVARIANTS (DO NOT BREAK)
 1. **iOS Safari Audio Unlock & BT HFP/A2DP Safety:** `APP.tts.unlockSync(true)` and chime priming MUST run synchronously inside the tap handler before the first `await`; never loop `bgKeepaliveAudio` or play `<audio>` chimes concurrently with `getUserMedia` / HFP eSCO teardown, and always fully close `vadCtx` (`stopVad(true)`) between turns.
-2. **No-downsample TTS pipeline:** Server generates 1.0x audio; Studio Preamp DSP (pre-comp De-Esser & soft Breath Control + 4-band Vocal EQ + 4 mode topologies + all-pass/3D velvet-noise room IR) + BS.1770 leveling run at `44100 Hz` (stereo when `Space / Air > 0`); pitch baked before filters.
+2. **No-downsample TTS pipeline:** Server generates 1.0x audio; Studio Preamp DSP (pre-comp De-Esser & soft 4.5 dB Breath Control + pure-JS speech-referenced dynamics + 4-band Vocal EQ + 4 mode topologies + Mid/Side wrap / 3D velvet-noise room IR) + BS.1770 leveling run at `44100 Hz` (stereo when `Space / Air > 0`); pitch baked before filters.
 3. **Clean UI vs raw DB:** `msg.plainText` stores raw `{{tag}}`; feed/copy strip TTS tags outside code blocks.
 4. **Persisting new settings:** Update 3 places: `APP.state` + `buildSettingsSnapshot` (`core.js`) and `hydrateFromIndexedDB` (`main.js`).
 5. **iOS UI constraints & overlay keyboard:** Zero `border`/`outline`; inputs `>= 16px`; `#appShell` never shrinks for keyboard.

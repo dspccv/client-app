@@ -3063,9 +3063,9 @@
   }
 
   const DSP_PRESETS = [
-    { id: 'studio', label: 'Podcast', weight: 56, presence: 54, space: 0, deEss: 36, breath: 0 },
+    { id: 'studio', label: 'Podcast', weight: 56, presence: 54, space: 0, deEss: 36, breath: 20 },
     { id: 'asmr', label: 'ASMR', weight: 60, presence: 74, space: 36, deEss: 44, breath: 0 },
-    { id: 'room', label: 'Live Room', weight: 42, presence: 34, space: 64, deEss: 28, breath: 0 },
+    { id: 'room', label: 'Live Room', weight: 42, presence: 34, space: 64, deEss: 28, breath: 14 },
     { id: 'lofi', label: 'Lo-Fi', weight: 54, presence: 48, space: 34, deEss: 20, breath: 0 }
   ];
 
