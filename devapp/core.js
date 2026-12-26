@@ -7880,6 +7880,23 @@
      ========================================================================= */
   let sharedDecodeAudioCtx = null;
 
+  const AUDIO_CONTROL_GUARD_MS = 500;
+  let audioControlLockUntil = 0;
+
+  function lockAudioControls(ms = AUDIO_CONTROL_GUARD_MS) {
+    const dur = Math.max(0, Math.round(Number(ms) || AUDIO_CONTROL_GUARD_MS));
+    if (dur <= 0) return audioControlLockUntil;
+    const until = Date.now() + dur;
+    if (until > audioControlLockUntil) {
+      audioControlLockUntil = until;
+    }
+    return audioControlLockUntil;
+  }
+
+  function isAudioControlLocked() {
+    return Date.now() < audioControlLockUntil;
+  }
+
   function setAudioSessionType(type, force = false) {
     try {
       if (navigator.audioSession && typeof navigator.audioSession.type === 'string') {
@@ -9370,6 +9387,7 @@
     isDescendantFolder, getFolderDescendantIds, getFolderSubtreeStats, normalizeFoldersTree,
     resolveHistoryColor, formatHistoryColorForCatalog, ensureHistoryFolderPath, invalidateHistoryCatalog, rebuildHistoryCatalog, getHistoryCatalog, resolveHistoryHandle, getHistoryHandleById, getFolderPathLabels, formatChatForLlmRead, searchHistoryCatalog, searchHistoryMessagesFull,
     copyToClipboard, escapeHtml, pluralChats, pluralFolders, sortChatsPinnedFirst, sortFoldersPinnedFirst,
+    AUDIO_CONTROL_GUARD_MS, lockAudioControls, isAudioControlLocked,
     setAudioSessionType, setPreservesPitch, getDecodeAudioContext, closeDecodeAudioContext,
     getSharedDecodeAudioCtx: () => sharedDecodeAudioCtx,
     isVoiceTagPackActive, isPersonaTtsTagsActive, stripControlDirectives, hasSayOpenTag, stripSayWrappers, unwrapOuterSpeechQuotes, stripInlineDashAttribution, extractSayBlocks, extractQuotedOrDashDialogue, extractDialogueOnlySpeech, stripWhitelistedTtsTags, stripTtsTagsOutsideCode,

@@ -12,6 +12,7 @@
     recordUsageEntry, captureRateLimitHeaders,
     getSttEndpointConfig, clampMicSensitivity,
     showToast, formatMMSS,
+    lockAudioControls, isAudioControlLocked,
     setAudioSessionType, closeDecodeAudioContext,
     sanitizeTextForLlmHistory, parseResponseErrorText
   } = core;
@@ -1729,8 +1730,11 @@
 
   function cancelMicRecording(opts = {}) {
     const silent = Boolean(opts && opts.silent);
+    const fromUser = Boolean(opts && opts.fromUser);
+    if (fromUser && typeof isAudioControlLocked === 'function' && isAudioControlLocked()) return;
 
     if (state.micStarting) {
+      if (typeof lockAudioControls === 'function') lockAudioControls();
       micStartToken += 1;
       state.micStarting = false;
       state.micCancelPending = false;
@@ -1755,6 +1759,7 @@
     if (state.micState !== 'recording' && state.micState !== 'transcribing') {
       return;
     }
+    if (typeof lockAudioControls === 'function') lockAudioControls();
 
     sttSessionToken += 1;
     clearInterval(state.recInterval);
@@ -2134,8 +2139,10 @@
 
   async function startMicRecording(opts = null) {
     const silentOnFailure = Boolean(opts && opts.silentOnFailure);
-    // Re-entrancy guard: prevents double-tap from opening a second leaked getUserMedia stream
+    const bypassGuard = Boolean(opts && opts.bypassGuard);
+    // Re-entrancy + 500ms audio control guard: prevents double-tap / BT HFP race conditions
     if (state.micStarting || state.micState !== 'idle') return false;
+    if (!bypassGuard && typeof isAudioControlLocked === 'function' && isAudioControlLocked()) return false;
 
     if (APP.ui) {
       APP.ui.closePopover();
@@ -2162,6 +2169,7 @@
       return false;
     }
 
+    if (typeof lockAudioControls === 'function') lockAudioControls();
     const myStartToken = ++micStartToken;
     const startedInHandsFree = Boolean(state.handsFree);
     state.micStarting = true;
@@ -2354,8 +2362,11 @@
     return true;
   }
 
-  async function stopMicAndTranscribe(autoSend = false) {
+  async function stopMicAndTranscribe(autoSend = false, opts = null) {
     if (state.micState !== 'recording') return;
+    const fromUser = Boolean(opts && opts.fromUser);
+    if (fromUser && typeof isAudioControlLocked === 'function' && isAudioControlLocked()) return;
+    if (typeof lockAudioControls === 'function') lockAudioControls();
 
     const myToken = ++sttSessionToken;
     clearInterval(state.recInterval);
@@ -2726,8 +2737,9 @@
 
   micBtn.addEventListener('click', () => {
     if (state.handsFree || state.micStarting || state.micState === 'transcribing') return;
+    if (typeof isAudioControlLocked === 'function' && isAudioControlLocked()) return;
     if (state.micState === 'recording') {
-      stopMicAndTranscribe(false);
+      stopMicAndTranscribe(false, { fromUser: true });
     } else {
       startMicRecording();
     }
@@ -2737,8 +2749,9 @@
     recStopBtn.addEventListener('click', (e) => {
       e.stopPropagation();
       if (state.handsFree || state.micState !== 'recording') return;
+      if (typeof isAudioControlLocked === 'function' && isAudioControlLocked()) return;
       try { if (navigator.vibrate) navigator.vibrate(10); } catch (_) {}
-      stopMicAndTranscribe(false);
+      stopMicAndTranscribe(false, { fromUser: true });
     });
   }
 
@@ -2746,8 +2759,9 @@
     recSendBtn.addEventListener('click', (e) => {
       e.stopPropagation();
       if (state.handsFree || state.micState !== 'recording') return;
+      if (typeof isAudioControlLocked === 'function' && isAudioControlLocked()) return;
       try { if (navigator.vibrate) navigator.vibrate(10); } catch (_) {}
-      stopMicAndTranscribe(true);
+      stopMicAndTranscribe(true, { fromUser: true });
     });
   }
 
@@ -2805,7 +2819,8 @@
         e.preventDefault();
         return;
       }
-      cancelMicRecording();
+      if (typeof isAudioControlLocked === 'function' && isAudioControlLocked()) return;
+      cancelMicRecording({ fromUser: true });
     });
   }
 

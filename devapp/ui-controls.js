@@ -11,9 +11,9 @@
     audioPanel, personaPanel, personaPanelCloseBtn,
     popoverBackdrop, drawer, measureCtx
   } = dom;
-  const { TTS_MODELS } = cfg;
+  const { TTS_MODELS, ICONS } = cfg;
   const {
-    persistSettings, getTtsProfile, getLlmVendorIcon, isEditableTarget
+    persistSettings, getTtsProfile, getLlmVendorIcon, isEditableTarget, isAudioControlLocked
   } = core;
 
   ui.suppressClickUntil = { voicePreset: 0, personaPreset: 0 };
@@ -1407,6 +1407,7 @@
     if (document.documentElement.classList.contains('pin-locked')) return true;
     if (state.handsFree) return true;
     if (state.micState !== 'idle' || state.micStarting) return true;
+    if (typeof isAudioControlLocked === 'function' && isAudioControlLocked()) return true;
     if (state.activeBottomPanel || state.openPopover || isAnyPickerOpen()) return true;
     if (drawer && drawer.classList.contains('open')) return true;
     if (historyDrawerEl && historyDrawerEl.classList.contains('open')) return true;
@@ -1568,23 +1569,60 @@
   /* =========================================================================
      1C. BLIND-OPERATION MIC SWIPE-UP GESTURE
      Zone: composer bottom + 38% height up to composer top + 80% height, minus Persona avatar.
-     Starts recording synchronously inside touchend / pointerup for 100% iOS Safari gesture trust.
+     Pulling composer up under the circular mic plaque arms recording; starts synchronously inside touchend / pointerup.
      ========================================================================= */
+  let micSwipePlaqueEl = null;
+  let cancelActiveMicSwipe = null;
+
+  function ensureMicSwipePlaque() {
+    if (micSwipePlaqueEl && micSwipePlaqueEl.isConnected) return micSwipePlaqueEl;
+    if (!bottomDock) return null;
+    micSwipePlaqueEl = document.getElementById('micSwipePlaque');
+    if (!micSwipePlaqueEl) {
+      micSwipePlaqueEl = document.createElement('div');
+      micSwipePlaqueEl.id = 'micSwipePlaque';
+      micSwipePlaqueEl.className = 'mic-swipe-plaque';
+      micSwipePlaqueEl.setAttribute('aria-hidden', 'true');
+      const micPaths = (ICONS && ICONS.micIdle) || '<rect x="9" y="2" width="6" height="12" rx="3"></rect><path d="M5 10a7 7 0 0 0 14 0"></path><line x1="12" y1="19" x2="12" y2="22"></line>';
+      micSwipePlaqueEl.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true">${micPaths}</svg>`;
+      bottomDock.appendChild(micSwipePlaqueEl);
+    }
+    return micSwipePlaqueEl;
+  }
+
   if (appShell && composerCapsule) {
-    const MIC_SWIPE_LOCK_PX = 8;
-    const MIC_SWIPE_ARM_PX = 28;
-    const MIC_SWIPE_DISARM_PX = 14;
+    const MIC_SWIPE_LOCK_PX = 16;
+    const MIC_SWIPE_ARM_PX = 104;
+    const MIC_SWIPE_DISARM_PX = 82;
+    const MIC_SWIPE_MIN_DURATION_MS = 70;
+    const MIC_SWIPE_PLAQUE_GAP_PX = 44;
+    const MIC_SWIPE_ARM_NUDGE_PX = 62;
+    const MIC_SWIPE_EXTRA_NUDGE_PX = 14;
     let micSwipeTouchId = null;
     let micSwipeMouseActive = false;
     let micSwipeStartX = 0;
     let micSwipeStartY = 0;
+    let micSwipeStartTs = 0;
     let micSwipeLockedUp = false;
     let micSwipeArmed = false;
     let micSwipeSuppressClickUntil = 0;
 
+    const positionMicSwipePlaque = () => {
+      const plaque = ensureMicSwipePlaque();
+      if (!plaque || !bottomDock) return;
+      const dockRect = bottomDock.getBoundingClientRect();
+      const capRect = composerCapsule.getBoundingClientRect();
+      const capTopFromDockBottom = Math.max(60, dockRect.bottom - capRect.top);
+      plaque.style.bottom = `${Math.round(capTopFromDockBottom + MIC_SWIPE_PLAQUE_GAP_PX)}px`;
+    };
+
     const resetMicSwipeVisuals = () => {
+      document.body.classList.remove('is-mic-swiping');
       composerCapsule.classList.remove('is-mic-swiping', 'is-mic-armed');
       composerCapsule.style.setProperty('--mic-swipe-nudge', '0px');
+      if (micSwipePlaqueEl) {
+        micSwipePlaqueEl.classList.remove('is-visible', 'is-armed');
+      }
     };
 
     const cancelMicSwipe = (suppressClick = false) => {
@@ -1593,10 +1631,12 @@
       }
       micSwipeTouchId = null;
       micSwipeMouseActive = false;
+      micSwipeStartTs = 0;
       micSwipeLockedUp = false;
       micSwipeArmed = false;
       resetMicSwipeVisuals();
     };
+    cancelActiveMicSwipe = cancelMicSwipe;
 
     const handleMicSwipeMove = (clientX, clientY, ev) => {
       const dx = clientX - micSwipeStartX;
@@ -1605,13 +1645,18 @@
       const absY = Math.abs(dy);
 
       if (!micSwipeLockedUp) {
-        if (dy > 8 || (absX > 10 && absX >= absY)) {
+        if (dy > 10 || (absX > 12 && absX >= absY)) {
           cancelMicSwipe(false);
           return;
         }
-        if (dy > -MIC_SWIPE_LOCK_PX || absY <= absX * 1.2) return;
+        if (dy > -MIC_SWIPE_LOCK_PX || absY <= absX * 1.25) return;
         micSwipeLockedUp = true;
+        positionMicSwipePlaque();
+        document.body.classList.add('is-mic-swiping');
         composerCapsule.classList.add('is-mic-swiping');
+        if (micSwipePlaqueEl) {
+          micSwipePlaqueEl.classList.add('is-visible');
+        }
       }
 
       if (ev && ev.cancelable) {
@@ -1619,28 +1664,36 @@
       }
 
       const upDist = Math.max(0, -dy);
-      const nudge = -Math.min(11, upDist * 0.28);
+      const travel = Math.max(0, upDist - MIC_SWIPE_LOCK_PX);
+      const armTravel = MIC_SWIPE_ARM_PX - MIC_SWIPE_LOCK_PX;
+      const nudge = travel <= armTravel
+        ? -(travel / armTravel) * MIC_SWIPE_ARM_NUDGE_PX
+        : -(MIC_SWIPE_ARM_NUDGE_PX + MIC_SWIPE_EXTRA_NUDGE_PX * (1 - Math.exp(-(travel - armTravel) / 50)));
       composerCapsule.style.setProperty('--mic-swipe-nudge', `${nudge.toFixed(1)}px`);
 
       if (!micSwipeArmed && upDist >= MIC_SWIPE_ARM_PX) {
         micSwipeArmed = true;
         composerCapsule.classList.add('is-mic-armed');
+        if (micSwipePlaqueEl) micSwipePlaqueEl.classList.add('is-armed');
         try { if (navigator.vibrate) navigator.vibrate(10); } catch (_) {}
       } else if (micSwipeArmed && upDist < MIC_SWIPE_DISARM_PX) {
         micSwipeArmed = false;
         composerCapsule.classList.remove('is-mic-armed');
+        if (micSwipePlaqueEl) micSwipePlaqueEl.classList.remove('is-armed');
       }
     };
 
     const handleMicSwipeEnd = (ev) => {
       const wasLocked = micSwipeLockedUp;
       const wasArmed = micSwipeArmed;
+      const elapsedMs = micSwipeStartTs > 0 ? (Date.now() - micSwipeStartTs) : 0;
       cancelMicSwipe(wasLocked || wasArmed);
 
-      if (wasArmed) {
+      if (wasArmed && elapsedMs >= MIC_SWIPE_MIN_DURATION_MS) {
         if (ev && ev.cancelable) {
           ev.preventDefault();
         }
+        if (typeof isAudioControlLocked === 'function' && isAudioControlLocked()) return;
         if (APP.stt && typeof APP.stt.start === 'function') {
           APP.stt.start();
         }
@@ -1658,6 +1711,7 @@
       micSwipeMouseActive = false;
       micSwipeStartX = t.clientX;
       micSwipeStartY = t.clientY;
+      micSwipeStartTs = Date.now();
       micSwipeLockedUp = false;
       micSwipeArmed = false;
     }, { passive: true });
@@ -1701,6 +1755,7 @@
       micSwipeTouchId = null;
       micSwipeStartX = e.clientX;
       micSwipeStartY = e.clientY;
+      micSwipeStartTs = Date.now();
       micSwipeLockedUp = false;
       micSwipeArmed = false;
     }, { passive: true });
@@ -2086,6 +2141,7 @@
 
   autoTtsBtn.addEventListener('click', () => {
     if (state.micState !== 'idle' || state.handsFree) return;
+    if (typeof isAudioControlLocked === 'function' && isAudioControlLocked()) return;
     state.autoTts = !state.autoTts;
     autoTtsBtn.classList.toggle('is-active', state.autoTts);
     autoTtsBtn.setAttribute('aria-pressed', String(state.autoTts));
@@ -2284,6 +2340,7 @@
     if (ui.renderPersonaLoreList) ui.renderPersonaLoreList();
   });
   bus.on('mic:starting', () => {
+    if (typeof cancelActiveMicSwipe === 'function') cancelActiveMicSwipe(false);
     stopAudioDockEqLoop(false);
     if (ui.closeCardExportModal) ui.closeCardExportModal();
     if (ui.closeCardImportReportModal) ui.closeCardImportReportModal();
