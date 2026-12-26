@@ -294,12 +294,44 @@
     return 'data:audio/wav;base64,' + btoa(bin);
   }
 
-  function synthRecChimeDataUrl(notes, totalSec, masterPeak) {
+  function encodeRecChimeWavBlobUrl(samples, sampleRate) {
+    const numFrames = samples.length;
+    const dataSize = numFrames * 2;
+    const buf = new ArrayBuffer(44 + dataSize);
+    const v = new DataView(buf);
+    const writeStr = (off, s) => {
+      for (let i = 0; i < s.length; i++) v.setUint8(off + i, s.charCodeAt(i));
+    };
+    writeStr(0, 'RIFF');
+    v.setUint32(4, 36 + dataSize, true);
+    writeStr(8, 'WAVE');
+    writeStr(12, 'fmt ');
+    v.setUint32(16, 16, true);
+    v.setUint16(20, 1, true);
+    v.setUint16(22, 1, true);
+    v.setUint32(24, sampleRate, true);
+    v.setUint32(28, sampleRate * 2, true);
+    v.setUint16(32, 2, true);
+    v.setUint16(34, 16, true);
+    writeStr(36, 'data');
+    v.setUint32(40, dataSize, true);
+    for (let i = 0; i < numFrames; i++) {
+      const clamped = Math.max(-1, Math.min(1, samples[i] || 0));
+      v.setInt16(44 + i * 2, clamped < 0 ? Math.round(clamped * 0x8000) : Math.round(clamped * 0x7fff), true);
+    }
+    try {
+      return URL.createObjectURL(new Blob([buf], { type: 'audio/wav' }));
+    } catch (_) {
+      return encodeRecChimeWavDataUrl(samples, sampleRate);
+    }
+  }
+
+  function synthRecChimeBlobUrl(notes, totalSec, targetRms = 0.31, peakCap = 0.92) {
     const sr = 24000;
     const n = Math.max(240, Math.round(sr * totalSec));
     const buf = new Float32Array(n);
-    const attN = Math.max(1, Math.round(0.006 * sr));
-    const relN = Math.max(1, Math.round(0.014 * sr));
+    const attN = Math.max(1, Math.round(0.008 * sr));
+    const relN = Math.max(1, Math.round(0.022 * sr));
 
     for (let k = 0; k < notes.length; k++) {
       const { freq, start, dur, gain, h2, h3, tau } = notes[k];
@@ -312,8 +344,8 @@
         const rem = i1 - 1 - i;
         const rel = rem < relN ? 0.5 * (1 - Math.cos(Math.PI * (rem / relN))) : 1;
         const e1 = Math.exp(-t / tau);
-        const e2 = Math.exp(-t / (tau * 0.42));
-        const e3 = Math.exp(-t / (tau * 0.22));
+        const e2 = Math.exp(-t / (tau * 0.65));
+        const e3 = Math.exp(-t / (tau * 0.42));
         const s =
           Math.sin(2 * Math.PI * freq * t) * e1 +
           h2 * Math.sin(2 * Math.PI * freq * 2 * t) * e2 +
@@ -328,10 +360,36 @@
       if (a > peak) peak = a;
     }
     if (peak > 1e-6) {
-      const scale = masterPeak / peak;
-      for (let i = 0; i < n; i++) buf[i] *= scale;
+      let sumSq = 0;
+      let activeCnt = 0;
+      const thresh = peak * 0.05;
+      for (let i = 0; i < n; i++) {
+        const v = buf[i];
+        if (Math.abs(v) > thresh) {
+          sumSq += v * v;
+          activeCnt += 1;
+        }
+      }
+      const activeRms = activeCnt > 0 ? Math.sqrt(sumSq / activeCnt) : peak;
+      const scale = targetRms / Math.max(activeRms, 1e-6);
+      const knee = peakCap * 0.80;
+      const headroom = Math.max(0.05, peakCap - knee);
+      for (let i = 0; i < n; i++) {
+        let x = buf[i] * scale;
+        const ax = Math.abs(x);
+        if (ax > knee) {
+          const shaped = knee + headroom * Math.tanh((ax - knee) / headroom);
+          x = x < 0 ? -shaped : shaped;
+        }
+        buf[i] = x;
+      }
     }
-    return encodeRecChimeWavDataUrl(buf, sr);
+    const wakeN = Math.min(n, Math.round(0.045 * sr));
+    const wakeStep = (2 * Math.PI * 32) / sr;
+    for (let i = 0; i < wakeN; i++) {
+      buf[i] += Math.sin(i * wakeStep) * 0.0004;
+    }
+    return encodeRecChimeWavBlobUrl(buf, sr);
   }
 
   function ensureRecChimeAssets() {
@@ -339,18 +397,18 @@
       recChimeSilentUrl = encodeRecChimeWavDataUrl(new Float32Array(240), 8000);
     }
     if (!recChimeOpenUrl) {
-      // Soft ascending warm droplet (E5 -> A5, 105 ms): identical to Hands-Free open chime
-      recChimeOpenUrl = synthRecChimeDataUrl([
-        { freq: 659.25, start: 0.000, dur: 0.072, gain: 0.85, h2: 0.14, h3: 0.025, tau: 0.026 },
-        { freq: 880.00, start: 0.034, dur: 0.071, gain: 1.00, h2: 0.14, h3: 0.030, tau: 0.028 }
-      ], 0.105, 0.21);
+      // Crisp warm ascending chime (E5 -> A5, 270 ms w/ 45 ms BT A2DP lead-in): forcibly ~2.5 dB louder than TTS
+      recChimeOpenUrl = synthRecChimeBlobUrl([
+        { freq: 659.25, start: 0.045, dur: 0.125, gain: 0.92, h2: 0.25, h3: 0.075, tau: 0.092 },
+        { freq: 880.00, start: 0.110, dur: 0.155, gain: 1.00, h2: 0.25, h3: 0.075, tau: 0.112 }
+      ], 0.270, 0.31, 0.92);
     }
     if (!recChimeCloseUrl) {
-      // Soft descending tuck (G5 -> D5, 105 ms): identical to Hands-Free close chime
-      recChimeCloseUrl = synthRecChimeDataUrl([
-        { freq: 783.99, start: 0.000, dur: 0.068, gain: 0.92, h2: 0.14, h3: 0.025, tau: 0.026 },
-        { freq: 587.33, start: 0.032, dur: 0.073, gain: 1.00, h2: 0.15, h3: 0.030, tau: 0.028 }
-      ], 0.105, 0.22);
+      // Crisp warm descending tuck (G5 -> D5, 270 ms w/ 45 ms BT A2DP lead-in): matched to open chime
+      recChimeCloseUrl = synthRecChimeBlobUrl([
+        { freq: 783.99, start: 0.045, dur: 0.120, gain: 0.95, h2: 0.25, h3: 0.075, tau: 0.088 },
+        { freq: 587.33, start: 0.106, dur: 0.159, gain: 1.00, h2: 0.27, h3: 0.085, tau: 0.115 }
+      ], 0.270, 0.31, 0.92);
     }
     if (!recChimeAudio) {
       recChimeAudio = new Audio();
@@ -377,31 +435,71 @@
     } catch (_) {}
   }
 
-  function playRecChime(kind) {
-    if (state.handsFree) return false;
-    if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return false;
-    try {
-      ensureRecChimeAssets();
-      if (!recChimeAudio) return false;
-      const targetUrl = kind === 'open' ? recChimeOpenUrl : recChimeCloseUrl;
-      if (!targetUrl) return false;
-      try {
-        if (!recChimeAudio.paused) recChimeAudio.pause();
-      } catch (_) {}
-      recChimeAudio.loop = false;
-      recChimeAudio.volume = 1.0;
-      if (recChimeAudio.src !== targetUrl) {
-        recChimeAudio.src = targetUrl;
-      }
-      try { recChimeAudio.currentTime = 0; } catch (_) {}
-      const p = recChimeAudio.play();
-      if (p && typeof p.catch === 'function') {
-        p.catch(() => {});
-      }
-      return true;
-    } catch (_) {
-      return false;
+  function playRecChime(kind, opts = null) {
+    if (state.handsFree) return Promise.resolve(false);
+    if (typeof document !== 'undefined' && document.visibilityState === 'hidden') {
+      return Promise.resolve(false);
     }
+    ensureRecChimeAssets();
+    const targetUrl = kind === 'open' ? recChimeOpenUrl : recChimeCloseUrl;
+    if (!targetUrl) return Promise.resolve(false);
+
+    const o = opts && typeof opts === 'object' ? opts : {};
+    const timeoutMs = Math.max(240, Math.min(1000, Number(o.timeoutMs) || 560));
+    const tailMs = Math.max(0, Math.min(180, Number(o.tailMs) || 45));
+    const restoreSession = o.restoreSession !== false;
+
+    if (!state.ttsPlayingMsgId && APP.tts && typeof APP.tts.playUiChime === 'function') {
+      return APP.tts.playUiChime(targetUrl, { timeoutMs, tailMs, restoreSession });
+    }
+
+    return new Promise((resolve) => {
+      if (!recChimeAudio) {
+        resolve(false);
+        return;
+      }
+      let settled = false;
+      let timer = null;
+      const finish = (ok) => {
+        if (settled) return;
+        settled = true;
+        if (timer) {
+          clearTimeout(timer);
+          timer = null;
+        }
+        recChimeAudio.onended = null;
+        recChimeAudio.onerror = null;
+        resolve(Boolean(ok));
+      };
+      try {
+        setAudioSessionType('playback');
+        if (!recChimeAudio.paused) recChimeAudio.pause();
+        recChimeAudio.loop = false;
+        recChimeAudio.volume = 1.0;
+        recChimeAudio.onended = () => {
+          if (tailMs > 0) {
+            if (timer) clearTimeout(timer);
+            timer = setTimeout(() => finish(true), tailMs);
+          } else {
+            finish(true);
+          }
+        };
+        recChimeAudio.onerror = () => finish(false);
+        if (recChimeAudio.src !== targetUrl) {
+          recChimeAudio.src = targetUrl;
+        }
+        try { recChimeAudio.currentTime = 0; } catch (_) {}
+        timer = setTimeout(() => finish(true), timeoutMs);
+        const p = recChimeAudio.play();
+        if (p && typeof p.then === 'function') {
+          p.then(() => { recChimeUnlocked = true; }).catch(() => finish(false));
+        } else {
+          recChimeUnlocked = true;
+        }
+      } catch (_) {
+        finish(false);
+      }
+    });
   }
 
   function clearPendingRecCloseChime() {
@@ -429,7 +527,7 @@
       if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
       if (state.micState === 'recording' || state.micStarting) return;
       if (state.ttsPlayingMsgId && !state.ttsPaused) return;
-      playRecChime('close');
+      playRecChime('close', { timeoutMs: 560, tailMs: 30, restoreSession: true });
     };
     if (settleMs > 0) {
       if (recCloseChimeSettleTimer) clearTimeout(recCloseChimeSettleTimer);
@@ -453,12 +551,12 @@
     recCloseChimeFallbackTimer = setTimeout(() => {
       recCloseChimeFallbackTimer = null;
       flushPendingRecCloseChime(0);
-    }, 900);
+    }, 1500);
   }
 
   bus.on('stt:audio_restored', () => {
     if (!recPendingCloseChime || state.handsFree) return;
-    flushPendingRecCloseChime(28);
+    flushPendingRecCloseChime(200);
   });
 
   bus.on('tts:playing', () => {
@@ -471,21 +569,21 @@
      180-3400 Hz Butterworth bandpass + mid-band formant flux (380-3400 Hz) +
      HF-hiss voiceRatio gate + 75-380 Hz pitch harmonicity + SFM + impulse gate.
      ========================================================================= */
-  const REC_PRE_MIC_CHIME_SETTLE_MS = 155;
+  const REC_PRE_MIC_CHIME_SETTLE_MS = 265;
   const REC_WAVE_POLL_MS = 40;
   const REC_WAVE_ZERO_REBUILD_TICKS = 45; // ~1.8 s grace window for BT HFP eSCO ramp-in
   const REC_WAVE_BAR_COUNT = 44;
-  const REC_CHIME_GUARD_MS = 120;
-  const REC_CAL_NORMAL_MS = 140;
+  const REC_CHIME_GUARD_MS = 140;
+  const REC_CAL_NORMAL_MS = 150;
   const REC_WAVE_FLOOR_MIN_DB = -78;
   const REC_WAVE_FLOOR_MAX_DB = -16;
-  const REC_SPEECH_MIN_DB = -62.0;
-  const REC_CONTINUE_MIN_DB = -64.0;
-  const REC_VOICE_RATIO_MIN = 0.17;
-  const REC_CONT_RATIO_MIN = 0.125;
-  const REC_HARMONIC_MIN = 0.42;
-  const REC_HARMONIC_STRONG = 0.55;
-  const REC_SFM_MAX = 0.46;
+  const REC_SPEECH_MIN_DB = -66.0;
+  const REC_CONTINUE_MIN_DB = -68.0;
+  const REC_VOICE_RATIO_MIN = 0.15;
+  const REC_CONT_RATIO_MIN = 0.11;
+  const REC_HARMONIC_MIN = 0.38;
+  const REC_HARMONIC_STRONG = 0.52;
+  const REC_SFM_MAX = 0.50;
   const REC_SFM_STRONG_MAX = 0.35;
   const REC_IMPULSE_CREST_DB = 14.5;
   const REC_SPEECH_CONFIRM_MS = 120;
@@ -587,16 +685,16 @@
     return {
       speechMinDb: REC_SPEECH_MIN_DB - u * 10.0,
       continueMinDb: REC_CONTINUE_MIN_DB - u * 10.0,
-      startSnrDb: 8.5 - u * 4.0,
-      contSnrDb: 5.5 - u * 2.5,
-      voiceRatioMin: REC_VOICE_RATIO_MIN - u * 0.05,
-      contRatioMin: REC_CONT_RATIO_MIN - u * 0.035,
+      startSnrDb: 6.8 - u * 3.8,
+      contSnrDb: 4.4 - u * 2.2,
+      voiceRatioMin: REC_VOICE_RATIO_MIN - u * 0.045,
+      contRatioMin: REC_CONT_RATIO_MIN - u * 0.03,
       harmonicMin: REC_HARMONIC_MIN - u * 0.08,
       sfmMax: REC_SFM_MAX + u * 0.08,
-      bandContrastMin: 10.5 - u * 2.0,
-      fluxMidMin: 1.65 - u * 0.35,
-      fluxShapeMin: 2.15 - u * 0.40,
-      fluxStrongMin: 2.50 - u * 0.45
+      bandContrastMin: 9.2 - u * 2.0,
+      fluxMidMin: 1.45 - u * 0.30,
+      fluxShapeMin: 1.90 - u * 0.35,
+      fluxStrongMin: 2.20 - u * 0.40
     };
   }
 
@@ -1272,10 +1370,10 @@
     const plotH = Math.max(12, h - 6);
     const plotBottom = plotTop + plotH;
 
-    const dispMinDb = Math.max(-82, waveFloorDb - 3);
-    const baseCeilDb = Math.min(-6, Math.max(waveFloorDb + 26, -34));
-    waveCeilingDb = Math.max(baseCeilDb, waveCeilingDb - dt * 6.0);
-    const dispMaxDb = Math.max(dispMinDb + 24, waveCeilingDb);
+    const dispMinDb = Math.max(-84, waveFloorDb - 2.5);
+    const baseCeilDb = Math.min(-8, waveFloorDb + 21);
+    waveCeilingDb = Math.max(baseCeilDb, waveCeilingDb - dt * 8.0);
+    const dispMaxDb = Math.max(dispMinDb + 18, waveCeilingDb);
     const dbToNorm = (db) => Math.max(0, Math.min(1, (db - dispMinDb) / (dispMaxDb - dispMinDb)));
 
     const floorNorm = dbToNorm(waveFloorDb);
@@ -2496,46 +2594,51 @@
       document.activeElement.blur();
     }
 
-    // Clean any leftover stream & switch audioSession to 'auto' BEFORE opening hardware mic
+    // Clean any leftover stream before open chime / hardware mic acquisition
     resetPcmCapture();
     releaseMicStreamAndRestoreAudio(false);
     state.micSessionDirty = true;
-    setAudioSessionType('auto');
 
-    // Play open chime synchronously inside the tap gesture BEFORE getUserMedia (clean A2DP, zero chime bleed into STT)
-    let playedPreMicChime = false;
+    const chimeStartTs = Date.now();
+    const sinceRelease = lastMicReleasedAt > 0 ? (chimeStartTs - lastMicReleasedAt) : MIC_REOPEN_COOLDOWN_MS;
+    const reopenWaitMs = sinceRelease < MIC_REOPEN_COOLDOWN_MS ? (MIC_REOPEN_COOLDOWN_MS - sinceRelease) : 0;
+
+    // Play open chime synchronously inside tap gesture in forced 'playback' session BEFORE switching to 'auto' & getUserMedia
     if (!state.handsFree) {
       clearPendingRecCloseChime();
-      playedPreMicChime = playRecChime('open');
-      if (playedPreMicChime) recChimeUnlocked = true;
+      await playRecChime('open', { timeoutMs: 560, tailMs: 45, restoreSession: false });
+      recChimeUnlocked = true;
     }
 
-    // Cooldown on rapid stop->start (<550ms) + pre-mic chime settle so BT HFP eSCO transitions cleanly
-    const sinceRelease = lastMicReleasedAt > 0 ? (Date.now() - lastMicReleasedAt) : MIC_REOPEN_COOLDOWN_MS;
-    const reopenWaitMs = sinceRelease < MIC_REOPEN_COOLDOWN_MS ? (MIC_REOPEN_COOLDOWN_MS - sinceRelease) : 0;
-    const chimeWaitMs = playedPreMicChime ? REC_PRE_MIC_CHIME_SETTLE_MS : 0;
-    const preMicWaitMs = Math.max(reopenWaitMs, chimeWaitMs);
-    if (preMicWaitMs > 0) {
-      await new Promise((r) => setTimeout(r, preMicWaitMs));
-      if (recChimeAudio && !recChimeAudio.paused) {
-        try { recChimeAudio.pause(); } catch (_) {}
-      }
-      if (
-        myStartToken !== micStartToken ||
-        state.micCancelPending ||
-        document.visibilityState === 'hidden' ||
-        Boolean(state.handsFree) !== startedInHandsFree
-      ) {
-        if (myStartToken === micStartToken) {
-          state.micStarting = false;
-          state.micCancelPending = false;
-          document.body.classList.remove('mic-starting');
-          micBtn.disabled = Boolean(state.handsFree);
-          releaseMicStreamAndRestoreAudio(true);
-        }
-        return false;
-      }
+    const remainReopenWaitMs = Math.max(0, reopenWaitMs - (Date.now() - chimeStartTs));
+    if (remainReopenWaitMs > 0) {
+      await new Promise((r) => setTimeout(r, remainReopenWaitMs));
     }
+
+    if (APP.tts && typeof APP.tts.stopUiChime === 'function') {
+      APP.tts.stopUiChime(false);
+    }
+    if (recChimeAudio && !recChimeAudio.paused) {
+      try { recChimeAudio.pause(); } catch (_) {}
+    }
+
+    if (
+      myStartToken !== micStartToken ||
+      state.micCancelPending ||
+      document.visibilityState === 'hidden' ||
+      Boolean(state.handsFree) !== startedInHandsFree
+    ) {
+      if (myStartToken === micStartToken) {
+        state.micStarting = false;
+        state.micCancelPending = false;
+        document.body.classList.remove('mic-starting');
+        micBtn.disabled = Boolean(state.handsFree);
+        releaseMicStreamAndRestoreAudio(true);
+      }
+      return false;
+    }
+
+    setAudioSessionType('auto');
 
     let stream = null;
     try {

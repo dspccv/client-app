@@ -95,8 +95,14 @@
   // 'playback' keeps TTS alive when switching apps or locking screen on iOS Safari; idle/paused returns to 'ambient'
   const TTS_ACTIVE_AUDIO_SESSION = 'playback';
 
+  const uiChimeUrls = new Set();
+  let uiChimeActive = false;
+  let uiChimeToken = 0;
+  let uiChimeResolve = null;
+  let uiChimeTimer = null;
+
   function isSilentAudioSrc(src) {
-    return Boolean(src && (src === SILENT_WAV_URL || src === SILENT_BRIDGE_WAV_URL));
+    return Boolean(src && (src === SILENT_WAV_URL || src === SILENT_BRIDGE_WAV_URL || uiChimeUrls.has(src)));
   }
 
   const ttsAudio = new Audio();
@@ -544,7 +550,143 @@
     }
   }
 
+  function stopUiChime(restoreSession = false) {
+    const wasActive = uiChimeActive;
+    uiChimeToken += 1;
+    uiChimeActive = false;
+    if (uiChimeTimer) {
+      clearTimeout(uiChimeTimer);
+      uiChimeTimer = null;
+    }
+    const resolver = uiChimeResolve;
+    uiChimeResolve = null;
+    if (wasActive && !state.ttsPlayingMsgId) {
+      ttsAudio.onended = null;
+      ttsAudio.onerror = null;
+      ttsAudio.onloadedmetadata = null;
+      ttsAudio.onplaying = null;
+      if (!ttsAudio.paused) {
+        pauseTtsAudioInternally();
+      }
+      if (restoreSession && state.micState === 'idle' && !state.micStarting && !bgKeepaliveActive) {
+        setAudioSessionType('ambient');
+      }
+    }
+    if (resolver) {
+      try { resolver(false); } catch (_) {}
+    }
+  }
+
+  // Play short UI chime on the already gesture-unlocked primary ttsAudio with forced 'playback' audioSession
+  function playUiChime(url, opts = null) {
+    if (!url || (typeof document !== 'undefined' && document.visibilityState === 'hidden')) {
+      return Promise.resolve(false);
+    }
+    if (state.ttsPlayingMsgId) {
+      return Promise.resolve(false);
+    }
+    const o = opts && typeof opts === 'object' ? opts : {};
+    const timeoutMs = Math.max(220, Math.min(1200, Number(o.timeoutMs) || 560));
+    const tailMs = Math.max(0, Math.min(200, Number(o.tailMs) || 45));
+    const restoreSession = o.restoreSession !== false;
+
+    uiChimeUrls.add(url);
+    stopUiChime(false);
+    cancelPendingAudioSessionTimer();
+    setAudioSessionType(TTS_ACTIVE_AUDIO_SESSION);
+
+    const myToken = ++uiChimeToken;
+    uiChimeActive = true;
+
+    return new Promise((resolve) => {
+      let settled = false;
+      const finish = (ok) => {
+        if (settled) return;
+        settled = true;
+        if (uiChimeToken === myToken) {
+          uiChimeActive = false;
+          uiChimeResolve = null;
+          if (uiChimeTimer) {
+            clearTimeout(uiChimeTimer);
+            uiChimeTimer = null;
+          }
+          if (!state.ttsPlayingMsgId) {
+            ttsAudio.onended = null;
+            ttsAudio.onerror = null;
+            ttsAudio.onloadedmetadata = null;
+            ttsAudio.onplaying = null;
+            if (restoreSession && state.micState === 'idle' && !state.micStarting && !bgKeepaliveActive) {
+              setAudioSessionType('ambient');
+            }
+          }
+        }
+        resolve(Boolean(ok));
+      };
+      uiChimeResolve = finish;
+
+      try {
+        ttsAudio.loop = false;
+        try { ttsAudio.removeAttribute('loop'); } catch (_) {}
+        ttsAudio.volume = 1.0;
+        applyAudioRateSafely(ttsAudio, 1.0);
+        markInternalAudioTransition(340);
+        ttsAudio.onloadedmetadata = null;
+        ttsAudio.onplaying = null;
+        ttsAudio.onended = () => {
+          if (uiChimeToken !== myToken) return;
+          if (tailMs > 0) {
+            if (uiChimeTimer) clearTimeout(uiChimeTimer);
+            uiChimeTimer = setTimeout(() => finish(true), tailMs);
+          } else {
+            finish(true);
+          }
+        };
+        ttsAudio.onerror = () => {
+          if (uiChimeToken !== myToken) return;
+          finish(false);
+        };
+        if (ttsAudio.src !== url) {
+          ttsAudio.src = url;
+        }
+        try { ttsAudio.currentTime = 0; } catch (_) {}
+        uiChimeTimer = setTimeout(() => finish(true), timeoutMs);
+
+        let retried = false;
+        const attempt = () => {
+          if (settled || uiChimeToken !== myToken || state.ttsPlayingMsgId) {
+            finish(false);
+            return;
+          }
+          const p = ttsAudio.play();
+          if (p && typeof p.then === 'function') {
+            p.then(() => {
+              ttsAudioUnlockedByGesture = true;
+            }).catch(() => {
+              if (settled || uiChimeToken !== myToken || state.ttsPlayingMsgId) {
+                finish(false);
+                return;
+              }
+              if (!retried) {
+                retried = true;
+                setAudioSessionType(TTS_ACTIVE_AUDIO_SESSION, true);
+                setTimeout(attempt, 75);
+              } else {
+                finish(false);
+              }
+            });
+          } else {
+            ttsAudioUnlockedByGesture = true;
+          }
+        };
+        attempt();
+      } catch (_) {
+        finish(false);
+      }
+    });
+  }
+
   function detachAndUnloadTtsAudio(keepBgAlive = false) {
+    stopUiChime(false);
     activePlaybackEnvelope = null;
     if (!keepBgAlive) {
       stopBgKeepalive();
@@ -695,7 +837,7 @@
         state.autoTts
       );
       const awaitingLlmStream = Boolean(state.generatingMsgId && state.autoTts);
-      if (awaitingSttAutoSend || awaitingLlmStream || isHandsFreeForegroundHeadsetArmed()) {
+      if (awaitingSttAutoSend || awaitingLlmStream || isHandsFreeForegroundHeadsetArmed() || uiChimeActive) {
         scheduleSilentPrimeSafetyCheck(4000);
         return;
       }
@@ -739,7 +881,7 @@
 
       // Also bless primary ttsAudio once inside user gesture without disrupting active real speech or an opening mic
       const isHidden = typeof document !== 'undefined' && document.visibilityState === 'hidden';
-      const ttsIsIdle = !state.ttsPlayingMsgId || state.ttsPaused || !ttsAudio.src || isSilentAudioSrc(ttsAudio.src);
+      const ttsIsIdle = !uiChimeActive && (!state.ttsPlayingMsgId || state.ttsPaused || !ttsAudio.src || isSilentAudioSrc(ttsAudio.src));
       if (ttsIsIdle && (!ttsAudioUnlockedByGesture || (!isHidden && !micStillLive))) {
         try {
           ttsAudio.onended = null;
@@ -5527,6 +5669,7 @@
     const prevMsgId = state.ttsPlayingMsgId || state.ttsStreamingMsgId || (activeStreamSession && activeStreamSession.msgId) || null;
     const hadActive = Boolean(prevMsgId || state.ttsAbortController || activeStreamSession || ttsAudio.src);
 
+    stopUiChime(false);
     state.ttsSessionId += 1;
     if (reason !== 'stream_start') {
       holdBeforePlay = false;
@@ -5989,6 +6132,7 @@
         return;
       }
 
+      stopUiChime(false);
       cancelPendingAudioSessionTimer();
       startBgKeepalive(false);
 
@@ -8251,6 +8395,8 @@
     unlockSync: unlockAudioSyncInUserGesture,
     ensureKeepalive: ensureKeepaliveRunning,
     clearBgPrime,
+    playUiChime,
+    stopUiChime,
     syncMediaSessionHandsFree,
     isSpeakingRealAudio: () => Boolean(
       state.ttsPlayingMsgId &&

@@ -19,16 +19,16 @@
 
   const HF_IDLE_TIMEOUT_MS = 10 * 60 * 1000; // 10 minutes of silence -> Tap to start
   const VAD_POLL_MS = 40;
-  const VAD_HFP_RAMP_GUARD_MS = 120;
-  const VAD_CAL_NORMAL_MS = 140;
-  const VAD_CAL_POST_TTS_MS = 180;
+  const VAD_HFP_RAMP_GUARD_MS = 140;
+  const VAD_CAL_NORMAL_MS = 150;
+  const VAD_CAL_POST_TTS_MS = 190;
   const POST_TTS_RESTART_DELAY_MS = 650;
   const EMPTY_STT_RESTART_DELAY_MS = 650;
-  const PRE_MIC_CHIME_SETTLE_MS = 165;
+  const PRE_MIC_CHIME_SETTLE_MS = 265;
   const TTS_INTERRUPT_SETTLE_MS = 480;
   const VAD_ZERO_REBUILD_TICKS = 45; // ~1.8 s grace window for BT HFP eSCO ramp-in
   const VAD_SPEECH_CONFIRM_MS = 120;
-  const VAD_RESUME_SPEECH_MS = 120;
+  const VAD_RESUME_SPEECH_MS = 80;
   const VAD_RESUME_VOICED_MIN_MS = 40;
   const COUNTDOWN_COMMIT_GRACE_MS = 220;
   const COUNTDOWN_HOLD_EXTEND_MS = 420;
@@ -36,14 +36,14 @@
   const VAD_SILENCE_BEFORE_COUNTDOWN_MS = 750;
   const VAD_FLOOR_MIN_DB = -78;
   const VAD_FLOOR_MAX_DB = -16;
-  const VAD_SPEECH_MIN_DB = -62.0;
-  const VAD_CONTINUE_MIN_DB = -64.0;
-  const VAD_RESUME_MIN_DB = -60.0;
-  const VAD_VOICE_RATIO_MIN = 0.17;
-  const VAD_CONT_RATIO_MIN = 0.125;
-  const VAD_HARMONIC_MIN = 0.42;
-  const VAD_HARMONIC_STRONG = 0.55;
-  const VAD_SFM_MAX = 0.46;
+  const VAD_SPEECH_MIN_DB = -66.0;
+  const VAD_CONTINUE_MIN_DB = -68.0;
+  const VAD_RESUME_MIN_DB = -65.0;
+  const VAD_VOICE_RATIO_MIN = 0.15;
+  const VAD_CONT_RATIO_MIN = 0.11;
+  const VAD_HARMONIC_MIN = 0.38;
+  const VAD_HARMONIC_STRONG = 0.52;
+  const VAD_SFM_MAX = 0.50;
   const VAD_SFM_STRONG_MAX = 0.35;
   const VAD_IMPULSE_CREST_DB = 14.5;
   const VAD_MIN_VOICED_FOR_COUNTDOWN_MS = 100;
@@ -305,6 +305,12 @@
   let closeChimeFallbackTimer = null;
   let closeChimeSettleTimer = null;
 
+  // Dedicated subtle warm mic-open ambient bed (audible in a moving car on BT HFP so user knows mic is live)
+  let micAmbientAudio = null;
+  let micAmbientUrl = '';
+  let micAmbientUnlocked = false;
+  let micAmbientStartTimer = null;
+
   function encodeSamplesToWavDataUrl(samples, sampleRate) {
     const numFrames = samples.length;
     const dataSize = numFrames * 2;
@@ -339,12 +345,44 @@
     return 'data:audio/wav;base64,' + btoa(bin);
   }
 
-  function synthChimeDataUrl(notes, totalSec, masterPeak) {
+  function encodeSamplesToWavBlobUrl(samples, sampleRate) {
+    const numFrames = samples.length;
+    const dataSize = numFrames * 2;
+    const buf = new ArrayBuffer(44 + dataSize);
+    const v = new DataView(buf);
+    const writeStr = (off, s) => {
+      for (let i = 0; i < s.length; i++) v.setUint8(off + i, s.charCodeAt(i));
+    };
+    writeStr(0, 'RIFF');
+    v.setUint32(4, 36 + dataSize, true);
+    writeStr(8, 'WAVE');
+    writeStr(12, 'fmt ');
+    v.setUint32(16, 16, true);
+    v.setUint16(20, 1, true);
+    v.setUint16(22, 1, true);
+    v.setUint32(24, sampleRate, true);
+    v.setUint32(28, sampleRate * 2, true);
+    v.setUint16(32, 2, true);
+    v.setUint16(34, 16, true);
+    writeStr(36, 'data');
+    v.setUint32(40, dataSize, true);
+    for (let i = 0; i < numFrames; i++) {
+      const clamped = Math.max(-1, Math.min(1, samples[i] || 0));
+      v.setInt16(44 + i * 2, clamped < 0 ? Math.round(clamped * 0x8000) : Math.round(clamped * 0x7fff), true);
+    }
+    try {
+      return URL.createObjectURL(new Blob([buf], { type: 'audio/wav' }));
+    } catch (_) {
+      return encodeSamplesToWavDataUrl(samples, sampleRate);
+    }
+  }
+
+  function synthChimeBlobUrl(notes, totalSec, targetRms = 0.31, peakCap = 0.92) {
     const sr = 24000;
     const n = Math.max(240, Math.round(sr * totalSec));
     const buf = new Float32Array(n);
-    const attN = Math.max(1, Math.round(0.006 * sr));
-    const relN = Math.max(1, Math.round(0.014 * sr));
+    const attN = Math.max(1, Math.round(0.008 * sr));
+    const relN = Math.max(1, Math.round(0.022 * sr));
 
     for (let k = 0; k < notes.length; k++) {
       const { freq, start, dur, gain, h2, h3, tau } = notes[k];
@@ -357,8 +395,8 @@
         const rem = i1 - 1 - i;
         const rel = rem < relN ? 0.5 * (1 - Math.cos(Math.PI * (rem / relN))) : 1;
         const e1 = Math.exp(-t / tau);
-        const e2 = Math.exp(-t / (tau * 0.42));
-        const e3 = Math.exp(-t / (tau * 0.22));
+        const e2 = Math.exp(-t / (tau * 0.65));
+        const e3 = Math.exp(-t / (tau * 0.42));
         const s =
           Math.sin(2 * Math.PI * freq * t) * e1 +
           h2 * Math.sin(2 * Math.PI * freq * 2 * t) * e2 +
@@ -373,10 +411,119 @@
       if (a > peak) peak = a;
     }
     if (peak > 1e-6) {
-      const scale = masterPeak / peak;
-      for (let i = 0; i < n; i++) buf[i] *= scale;
+      let sumSq = 0;
+      let activeCnt = 0;
+      const thresh = peak * 0.05;
+      for (let i = 0; i < n; i++) {
+        const v = buf[i];
+        if (Math.abs(v) > thresh) {
+          sumSq += v * v;
+          activeCnt += 1;
+        }
+      }
+      const activeRms = activeCnt > 0 ? Math.sqrt(sumSq / activeCnt) : peak;
+      const scale = targetRms / Math.max(activeRms, 1e-6);
+      const knee = peakCap * 0.80;
+      const headroom = Math.max(0.05, peakCap - knee);
+      for (let i = 0; i < n; i++) {
+        let x = buf[i] * scale;
+        const ax = Math.abs(x);
+        if (ax > knee) {
+          const shaped = knee + headroom * Math.tanh((ax - knee) / headroom);
+          x = x < 0 ? -shaped : shaped;
+        }
+        buf[i] = x;
+      }
     }
-    return encodeSamplesToWavDataUrl(buf, sr);
+    // Add sub-audible -68 dBFS wake-up carrier across lead-in so BT A2DP DAC engages before note 1 attacks
+    const wakeN = Math.min(n, Math.round(0.045 * sr));
+    const wakeStep = (2 * Math.PI * 32) / sr;
+    for (let i = 0; i < wakeN; i++) {
+      buf[i] += Math.sin(i * wakeStep) * 0.0004;
+    }
+    return encodeSamplesToWavBlobUrl(buf, sr);
+  }
+
+  function createMicAmbientWavUrl() {
+    const sr = 8000;
+    const durSec = 3.0;
+    const n = Math.round(sr * durSec);
+    const raw = new Float32Array(n);
+    // Deterministic LCG white noise for warm filtered open-mic air
+    let seed = 0x51A7F3C9;
+    for (let i = 0; i < n; i++) {
+      seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+      raw[i] = (seed / 2147483648) - 1.0;
+    }
+    // 2-pass circular warm bandpass (135 Hz HPF + 2nd-order 560 Hz LPF) -> 100% seamless loop
+    const hpA = Math.exp((-2 * Math.PI * 135) / sr);
+    const hpG = 0.5 * (1 + hpA);
+    const lpB = 1 - Math.exp((-2 * Math.PI * 560) / sr);
+    let hpX = 0;
+    let hpY = 0;
+    let lp1 = 0;
+    let lp2 = 0;
+    const air = new Float32Array(n);
+    for (let pass = 0; pass < 2; pass++) {
+      for (let i = 0; i < n; i++) {
+        const x = raw[i];
+        hpY = hpA * hpY + hpG * (x - hpX);
+        hpX = x;
+        lp1 += lpB * (hpY - lp1);
+        lp2 += lpB * (lp1 - lp2);
+        if (pass === 1) air[i] = lp2;
+      }
+    }
+    let airSq = 0;
+    for (let i = 0; i < n; i++) airSq += air[i] * air[i];
+    const airRms = Math.sqrt(airSq / n) || 1e-6;
+
+    // Exact integer cycles over 3.0s: 156 Hz (468 cycles) + 234 Hz (702 cycles) warm soft hum
+    const twoPi = Math.PI * 2;
+    const f1Step = (twoPi * 468) / n;
+    const f2Step = (twoPi * 702) / n;
+    const out = new Float32Array(n);
+    let outSq = 0;
+    for (let i = 0; i < n; i++) {
+      const hum = (0.72 * Math.sin(i * f1Step) + 0.28 * Math.sin(i * f2Step)) * 1.32;
+      const v = 0.82 * (air[i] / airRms) + 0.18 * hum;
+      out[i] = v;
+      outSq += v * v;
+    }
+    const targetRms = 0.036; // ~-28.9 dBFS: clearly audible in a moving car on BT HFP, ~14 dB below TTS speech
+    const scale = targetRms / (Math.sqrt(outSq / n) || 1e-6);
+    for (let i = 0; i < n; i++) {
+      out[i] = Math.max(-0.22, Math.min(0.22, out[i] * scale));
+    }
+
+    const dataSize = n * 2;
+    const wavBuf = new ArrayBuffer(44 + dataSize);
+    const v = new DataView(wavBuf);
+    const writeStr = (off, s) => {
+      for (let i = 0; i < s.length; i++) v.setUint8(off + i, s.charCodeAt(i));
+    };
+    writeStr(0, 'RIFF');
+    v.setUint32(4, 36 + dataSize, true);
+    writeStr(8, 'WAVE');
+    writeStr(12, 'fmt ');
+    v.setUint32(16, 16, true);
+    v.setUint16(20, 1, true);
+    v.setUint16(22, 1, true);
+    v.setUint32(24, sr, true);
+    v.setUint32(28, sr * 2, true);
+    v.setUint16(32, 2, true);
+    v.setUint16(34, 16, true);
+    writeStr(36, 'data');
+    v.setUint32(40, dataSize, true);
+    for (let i = 0; i < n; i++) {
+      const s = out[i];
+      v.setInt16(44 + i * 2, s < 0 ? Math.round(s * 0x8000) : Math.round(s * 0x7fff), true);
+    }
+    try {
+      return URL.createObjectURL(new Blob([wavBuf], { type: 'audio/wav' }));
+    } catch (_) {
+      return encodeSamplesToWavDataUrl(out, sr);
+    }
   }
 
   function isIosPlayAndRecordDevice() {
@@ -390,18 +537,18 @@
       chimeSilentUrl = encodeSamplesToWavDataUrl(new Float32Array(240), 8000);
     }
     if (!chimeOpenUrl) {
-      // Soft ascending warm droplet (E5 -> A5, 105 ms): played cleanly before HFP getUserMedia
-      chimeOpenUrl = synthChimeDataUrl([
-        { freq: 659.25, start: 0.000, dur: 0.072, gain: 0.85, h2: 0.14, h3: 0.025, tau: 0.026 },
-        { freq: 880.00, start: 0.034, dur: 0.071, gain: 1.00, h2: 0.14, h3: 0.030, tau: 0.028 }
-      ], 0.105, 0.22);
+      // Crisp warm ascending chime (E5 -> A5, 270 ms w/ 45 ms BT A2DP lead-in): forcibly ~2.5 dB louder than TTS
+      chimeOpenUrl = synthChimeBlobUrl([
+        { freq: 659.25, start: 0.045, dur: 0.125, gain: 0.92, h2: 0.25, h3: 0.075, tau: 0.092 },
+        { freq: 880.00, start: 0.110, dur: 0.155, gain: 1.00, h2: 0.25, h3: 0.075, tau: 0.112 }
+      ], 0.270, 0.31, 0.92);
     }
     if (!chimeCloseUrl) {
-      // Soft descending tuck (G5 -> D5, 105 ms): matched A-weighted RMS and harmonics to open chime
-      chimeCloseUrl = synthChimeDataUrl([
-        { freq: 783.99, start: 0.000, dur: 0.068, gain: 0.92, h2: 0.14, h3: 0.025, tau: 0.026 },
-        { freq: 587.33, start: 0.032, dur: 0.073, gain: 1.00, h2: 0.15, h3: 0.030, tau: 0.028 }
-      ], 0.105, 0.22);
+      // Crisp warm descending tuck (G5 -> D5, 270 ms w/ 45 ms BT A2DP lead-in): matched to open chime
+      chimeCloseUrl = synthChimeBlobUrl([
+        { freq: 783.99, start: 0.045, dur: 0.120, gain: 0.95, h2: 0.25, h3: 0.075, tau: 0.088 },
+        { freq: 587.33, start: 0.106, dur: 0.159, gain: 1.00, h2: 0.27, h3: 0.085, tau: 0.115 }
+      ], 0.270, 0.31, 0.92);
     }
     if (!chimeAudio) {
       chimeAudio = new Audio();
@@ -409,10 +556,44 @@
       chimeAudio.setAttribute('playsinline', '');
       chimeAudio.preload = 'auto';
     }
+    if (!micAmbientUrl) {
+      micAmbientUrl = createMicAmbientWavUrl();
+    }
+    if (!micAmbientAudio) {
+      micAmbientAudio = new Audio();
+      micAmbientAudio.playsInline = true;
+      micAmbientAudio.setAttribute('playsinline', '');
+      micAmbientAudio.preload = 'auto';
+      micAmbientAudio.loop = true;
+    }
   }
 
-  // Bless dedicated chimeAudio synchronously inside user tap so post-TTS / post-countdown chimes always work on iOS
+  // Bless dedicated chimeAudio + micAmbientAudio synchronously inside user tap so post-TTS chimes & mic ambient always work on iOS
+  function primeMicAmbientAudioSync() {
+    if (micAmbientUnlocked && micAmbientAudio) return;
+    try {
+      ensureChimeAssets();
+      if (!micAmbientAudio) return;
+      micAmbientAudio.loop = false;
+      micAmbientAudio.volume = 1.0;
+      micAmbientAudio.src = chimeSilentUrl;
+      const p = micAmbientAudio.play();
+      const finishPrime = () => {
+        micAmbientUnlocked = true;
+        if (!state.handsFree || state.micState !== 'recording') {
+          try { if (!micAmbientAudio.paused) micAmbientAudio.pause(); } catch (_) {}
+        }
+      };
+      if (p && typeof p.then === 'function') {
+        p.then(finishPrime).catch(() => {});
+      } else {
+        finishPrime();
+      }
+    } catch (_) {}
+  }
+
   function primeChimeAudioSync() {
+    primeMicAmbientAudioSync();
     if (chimeUnlocked && chimeAudio) return;
     try {
       ensureChimeAssets();
@@ -429,32 +610,109 @@
     } catch (_) {}
   }
 
-  function playHandsFreeChime(kind) {
-    if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return false;
-    try {
-      ensureChimeAssets();
-      if (!chimeAudio) return false;
-      const targetUrl = kind === 'open' ? chimeOpenUrl : chimeCloseUrl;
-      if (!targetUrl) return false;
-      try {
-        if (!chimeAudio.paused) chimeAudio.pause();
-      } catch (_) {}
-      chimeAudio.loop = false;
-      chimeAudio.volume = 1.0;
-      if (chimeAudio.src !== targetUrl) {
-        chimeAudio.src = targetUrl;
-      }
-      try { chimeAudio.currentTime = 0; } catch (_) {}
-      const p = chimeAudio.play();
-      if (p && typeof p.then === 'function') {
-        p.then(() => { chimeUnlocked = true; }).catch(() => {});
-      } else {
-        chimeUnlocked = true;
-      }
-      return true;
-    } catch (_) {
-      return false;
+  function stopMicAmbient() {
+    if (micAmbientStartTimer) {
+      clearTimeout(micAmbientStartTimer);
+      micAmbientStartTimer = null;
     }
+    if (!micAmbientAudio) return;
+    try {
+      if (!micAmbientAudio.paused) micAmbientAudio.pause();
+    } catch (_) {}
+  }
+
+  function scheduleMicAmbientStart(delayMs = 90) {
+    stopMicAmbient();
+    if (!state.handsFree || state.micState !== 'recording') return;
+    if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+    micAmbientStartTimer = setTimeout(() => {
+      micAmbientStartTimer = null;
+      if (!state.handsFree || state.micState !== 'recording') return;
+      if (phase !== 'listening' && phase !== 'countdown') return;
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+      try {
+        ensureChimeAssets();
+        if (!micAmbientAudio || !micAmbientUrl) return;
+        micAmbientAudio.loop = true;
+        micAmbientAudio.volume = 1.0;
+        if (micAmbientAudio.src !== micAmbientUrl) {
+          micAmbientAudio.src = micAmbientUrl;
+        }
+        const p = micAmbientAudio.play();
+        if (p && typeof p.then === 'function') {
+          p.then(() => { micAmbientUnlocked = true; }).catch(() => {});
+        } else {
+          micAmbientUnlocked = true;
+        }
+      } catch (_) {}
+    }, delayMs);
+  }
+
+  function playHandsFreeChime(kind, opts = null) {
+    if (typeof document !== 'undefined' && document.visibilityState === 'hidden') {
+      return Promise.resolve(false);
+    }
+    ensureChimeAssets();
+    const targetUrl = kind === 'open' ? chimeOpenUrl : chimeCloseUrl;
+    if (!targetUrl) return Promise.resolve(false);
+
+    const o = opts && typeof opts === 'object' ? opts : {};
+    const timeoutMs = Math.max(240, Math.min(1000, Number(o.timeoutMs) || 560));
+    const tailMs = Math.max(0, Math.min(180, Number(o.tailMs) || 45));
+    const restoreSession = o.restoreSession !== false;
+
+    if (!state.ttsPlayingMsgId && APP.tts && typeof APP.tts.playUiChime === 'function') {
+      return APP.tts.playUiChime(targetUrl, { timeoutMs, tailMs, restoreSession });
+    }
+
+    // Fallback when ttsAudio holds a paused TTS chunk
+    return new Promise((resolve) => {
+      if (!chimeAudio) {
+        resolve(false);
+        return;
+      }
+      let settled = false;
+      let timer = null;
+      const finish = (ok) => {
+        if (settled) return;
+        settled = true;
+        if (timer) {
+          clearTimeout(timer);
+          timer = null;
+        }
+        chimeAudio.onended = null;
+        chimeAudio.onerror = null;
+        resolve(Boolean(ok));
+      };
+      try {
+        if (typeof setAudioSessionType === 'function') setAudioSessionType('playback');
+        if (!chimeAudio.paused) chimeAudio.pause();
+        chimeAudio.loop = false;
+        chimeAudio.volume = 1.0;
+        chimeAudio.onended = () => {
+          if (tailMs > 0) {
+            if (timer) clearTimeout(timer);
+            timer = setTimeout(() => finish(true), tailMs);
+          } else {
+            finish(true);
+          }
+        };
+        chimeAudio.onerror = () => finish(false);
+        if (chimeAudio.src !== targetUrl) {
+          chimeAudio.src = targetUrl;
+        }
+        try { chimeAudio.currentTime = 0; } catch (_) {}
+        timer = setTimeout(() => finish(true), timeoutMs);
+        const p = chimeAudio.play();
+        if (p && typeof p.then === 'function') {
+          p.then(() => { chimeUnlocked = true; }).catch(() => finish(false));
+        } else {
+          chimeUnlocked = true;
+        }
+      } catch (_) {
+        finish(false);
+      }
+    });
   }
 
   function clearPendingCloseChime() {
@@ -481,7 +739,7 @@
       if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
       if (state.micState === 'recording' || state.micStarting) return;
       if (state.ttsPlayingMsgId && !state.ttsPaused) return;
-      playHandsFreeChime('close');
+      playHandsFreeChime('close', { timeoutMs: 560, tailMs: 30, restoreSession: true });
     };
     if (settleMs > 0) {
       if (closeChimeSettleTimer) clearTimeout(closeChimeSettleTimer);
@@ -505,7 +763,7 @@
     closeChimeFallbackTimer = setTimeout(() => {
       closeChimeFallbackTimer = null;
       flushPendingCloseChime(0);
-    }, 900);
+    }, 1500);
   }
 
   /* =========================================================================
@@ -1016,20 +1274,20 @@
       speechMinDb: VAD_SPEECH_MIN_DB - u * 10.0,
       continueMinDb: VAD_CONTINUE_MIN_DB - u * 10.0,
       resumeMinDb: VAD_RESUME_MIN_DB - u * 10.0,
-      startSnrDb: 8.5 - u * 4.0,
-      contSnrDb: 5.5 - u * 2.5,
-      resumeSnrDb: 9.0 - u * 4.0,
-      voiceRatioMin: VAD_VOICE_RATIO_MIN - u * 0.05,
-      contRatioMin: VAD_CONT_RATIO_MIN - u * 0.035,
+      startSnrDb: 6.8 - u * 3.8,
+      contSnrDb: 4.4 - u * 2.2,
+      resumeSnrDb: 6.5 - u * 3.5,
+      voiceRatioMin: VAD_VOICE_RATIO_MIN - u * 0.045,
+      contRatioMin: VAD_CONT_RATIO_MIN - u * 0.03,
       harmonicMin: VAD_HARMONIC_MIN - u * 0.08,
       sfmMax: VAD_SFM_MAX + u * 0.08,
-      bandContrastMin: 10.5 - u * 2.0,
-      cueContrastMin: 9.0 - u * 1.5,
-      cueSnrMin: 9.5 - u * 3.5,
-      fluxMidMin: 1.65 - u * 0.35,
-      fluxShapeMin: 2.15 - u * 0.40,
-      fluxStrongMin: 2.50 - u * 0.45,
-      retroSnrMin: 9.0 - u * 3.5
+      bandContrastMin: 9.2 - u * 2.0,
+      cueContrastMin: 8.0 - u * 1.5,
+      cueSnrMin: 7.5 - u * 3.2,
+      fluxMidMin: 1.45 - u * 0.30,
+      fluxShapeMin: 1.90 - u * 0.35,
+      fluxStrongMin: 2.20 - u * 0.40,
+      retroSnrMin: 7.2 - u * 3.0
     };
   }
 
@@ -1041,7 +1299,7 @@
     if (vadHasDetectedSpeech) {
       return Math.max(sp.continueMinDb, vadNoiseFloorDb + sp.contSnrDb);
     }
-    const postTtsExtra = (vadIsPostTts && (Date.now() - vadStartedAt) < vadWarmupMs + 800) ? 2.0 : 0;
+    const postTtsExtra = (vadIsPostTts && (Date.now() - vadStartedAt) < vadWarmupMs + 800) ? 1.2 : 0;
     return Math.max(sp.speechMinDb, vadNoiseFloorDb + sp.startSnrDb + postTtsExtra);
   }
 
@@ -1141,7 +1399,8 @@
       const elapsed = Math.max(0, nowWall - countdownStartTs);
       countdownFrac = countdownDurationMs > 0 ? Math.min(1, elapsed / countdownDurationMs) : 1;
       remCountdownSec = Math.max(0, (countdownDurationMs - elapsed) / 1000);
-      if (countdownFrac >= 1 && !vadLiveVoiceActive && vadResumeAccumMs <= 0 && isCountdownCommitReady(nowWall)) {
+      const hardExpired = nowWall >= (countdownStartTs + countdownDurationMs + COUNTDOWN_MAX_HOLD_MS + 120);
+      if (countdownFrac >= 1 && !vadLiveVoiceActive && ((vadResumeAccumMs <= 0 && isCountdownCommitReady(nowWall)) || hardExpired)) {
         commitAutoSendFromCountdown();
         return;
       }
@@ -1450,10 +1709,10 @@
       : cy + Math.max(4, Math.round(innerR * 0.05));
     const plotBottom = plotY + plotH;
 
-    const dispMinDb = Math.max(-82, vadNoiseFloorDb - 3);
-    const baseCeilDb = Math.min(-6, Math.max(vadNoiseFloorDb + 26, -34));
-    vadDisplayCeilingDb = Math.max(baseCeilDb, vadDisplayCeilingDb - dt * 6.0);
-    const dispMaxDb = Math.max(dispMinDb + 24, vadDisplayCeilingDb);
+    const dispMinDb = Math.max(-84, vadNoiseFloorDb - 2.5);
+    const baseCeilDb = Math.min(-8, vadNoiseFloorDb + 21);
+    vadDisplayCeilingDb = Math.max(baseCeilDb, vadDisplayCeilingDb - dt * 8.0);
+    const dispMaxDb = Math.max(dispMinDb + 18, vadDisplayCeilingDb);
     const dbToPlotNorm = (db) => {
       const u = Math.max(0, Math.min(1, (db - dispMinDb) / (dispMaxDb - dispMinDb)));
       return u;
@@ -1636,6 +1895,7 @@
     idleTimeoutId = setTimeout(() => {
       idleTimeoutId = null;
       if (!state.handsFree || (phase !== 'listening' && phase !== 'countdown')) return;
+      stopMicAmbient();
       stopVad(true);
       stopCountdownVisuals();
       if (state.micState === 'recording' && APP.stt && typeof APP.stt.cancel === 'function') {
@@ -1853,6 +2113,7 @@
 
   function commitAutoSendFromCountdown() {
     if (!state.handsFree || state.micState !== 'recording') return;
+    stopMicAmbient();
     ringAnim.whiteSpan = 0;
     ringAnim.whiteAlpha = 0;
     pauseVadPolling();
@@ -2453,7 +2714,7 @@
       const isArticulatedVocalCue =
         !isImpulseBurst && hasSpeechFlux && bandContrastDb >= sensProf.cueContrastMin && spectralFlatness <= cueSfmMax && snrDb >= sensProf.cueSnrMin;
       const isCountdownVoiceFrame =
-        isResumeFrame && !isImpulseBurst && !isSteadyDrone && (isCleanVoicedFrame || isArticulatedVocalCue);
+        isResumeFrame && !isImpulseBurst && !isSteadyDrone && (isCleanVoicedFrame || isArticulatedVocalCue || (isModulatedOnset && snrDb >= sensProf.resumeSnrDb + 1.5));
       const isContinueVoiceActive =
         isContinueFrame && !isSteadyDrone && !isImpulseBurst &&
         (isCleanVoicedFrame || isModulatedOnset || (bandContrastDb >= (sensProf.cueContrastMin + 0.5) && spectralFlatness <= cueSfmMax));
@@ -2546,36 +2807,50 @@
         }
       } else if (phase === 'countdown') {
         const maxHoldDeadline = countdownStartTs + countdownDurationMs + COUNTDOWN_MAX_HOLD_MS;
+        const cancelCountdownToListening = () => {
+          vadHasDetectedSpeech = true;
+          vadVoicedHarmonicMs = Math.max(vadVoicedHarmonicMs, VAD_MIN_VOICED_FOR_COUNTDOWN_MS);
+          vadSilenceAccumMs = 0;
+          vadResumeAccumMs = 0;
+          vadResumeVoicedMs = 0;
+          vadResumeFluxMs = 0;
+          vadSteadyModMs = 0;
+          stopCountdownVisuals();
+          setPhase('listening');
+        };
         if (isCountdownVoiceFrame) {
           // Hold commit briefly whenever speech / vowel / laugh / vocal cue arrives
           countdownHoldUntilTs = Math.min(maxHoldDeadline, Math.max(countdownHoldUntilTs, now + COUNTDOWN_HOLD_EXTEND_MS));
-          const resumeWeight = isCleanVoicedFrame ? strongBoost : 0.75;
+          const resumeWeight = isCleanVoicedFrame ? strongBoost : 0.85;
           vadResumeAccumMs += VAD_POLL_MS * resumeWeight;
           if (isCleanVoicedFrame) {
             vadResumeVoicedMs += VAD_POLL_MS;
           }
-          if (isArticulatedVocalCue) {
+          if (isArticulatedVocalCue || isModulatedOnset) {
             vadResumeFluxMs += VAD_POLL_MS;
           }
           if (
             vadResumeAccumMs >= VAD_RESUME_SPEECH_MS &&
-            (vadResumeVoicedMs >= VAD_RESUME_VOICED_MIN_MS || vadResumeFluxMs >= 80)
+            (vadResumeVoicedMs >= VAD_RESUME_VOICED_MIN_MS || vadResumeFluxMs >= 60)
           ) {
-            vadHasDetectedSpeech = true;
-            vadVoicedHarmonicMs = Math.max(vadVoicedHarmonicMs, VAD_MIN_VOICED_FOR_COUNTDOWN_MS);
-            vadSilenceAccumMs = 0;
-            vadResumeAccumMs = 0;
-            vadResumeVoicedMs = 0;
-            vadResumeFluxMs = 0;
-            vadSteadyModMs = 0;
-            stopCountdownVisuals();
-            setPhase('listening');
+            cancelCountdownToListening();
+            return;
+          }
+          // Hard anti-stick guard: if user is still speaking at maxHoldDeadline, resume listening instead of freezing at 0.0s
+          if (now >= maxHoldDeadline) {
+            cancelCountdownToListening();
+            return;
           }
         } else {
           // Gentle decay bridges brief gaps inside words/laughs ("a-ha-ha", "k-hm") while still committing promptly after silence
-          vadResumeAccumMs = Math.max(0, vadResumeAccumMs - VAD_POLL_MS * 0.30);
-          vadResumeVoicedMs = Math.max(0, vadResumeVoicedMs - VAD_POLL_MS * 0.25);
+          vadResumeAccumMs = Math.max(0, vadResumeAccumMs - VAD_POLL_MS * 0.35);
+          vadResumeVoicedMs = Math.max(0, vadResumeVoicedMs - VAD_POLL_MS * 0.30);
           vadResumeFluxMs = Math.max(0, vadResumeFluxMs - VAD_POLL_MS * 0.35);
+          if (now >= maxHoldDeadline) {
+            // Never allow countdown to hang past maxHoldDeadline when voice stopped
+            commitAutoSendFromCountdown();
+            return;
+          }
           if (vadResumeAccumMs >= 40) {
             countdownHoldUntilTs = Math.min(maxHoldDeadline, Math.max(countdownHoldUntilTs, now + 140));
           } else if (isCountdownCommitReady(now)) {
@@ -2630,6 +2905,7 @@
         postTts: isPostTts,
         chimeGuardMs: VAD_HFP_RAMP_GUARD_MS
       });
+      scheduleMicAmbientStart(90);
     }
     return true;
   }
@@ -2658,7 +2934,8 @@
     fgResumeTimer = null;
     pendingResumeMicOnForeground = false;
 
-    // Ensure no stale VAD AudioContext lingers before switching BT route to HFP
+    // Ensure no stale VAD AudioContext or ambient loop lingers before switching BT route to HFP
+    stopMicAmbient();
     stopVad(true);
 
     const skipUnlock = Boolean(opts && opts.skipUnlock);
@@ -2681,28 +2958,32 @@
       return false;
     }
 
-    // Play open chime BEFORE getUserMedia while BT is still on clean A2DP/ambient (zero HFP eSCO collision)
-    const playedOpenChime = playHandsFreeChime('open');
-    const chimeWaitMs = playedOpenChime ? PRE_MIC_CHIME_SETTLE_MS : 0;
+    // Play open chime BEFORE getUserMedia in forced 'playback' session and wait for actual EOF + acoustic tail
+    const chimeStartedAt = Date.now();
     const ttsCooldownRem = lastTtsEndOrStopAt > 0
-      ? Math.max(0, TTS_INTERRUPT_SETTLE_MS - (Date.now() - lastTtsEndOrStopAt))
+      ? Math.max(0, TTS_INTERRUPT_SETTLE_MS - (chimeStartedAt - lastTtsEndOrStopAt))
       : 0;
-    const preMicWaitMs = Math.max(chimeWaitMs, ttsCooldownRem);
+    await playHandsFreeChime('open', { timeoutMs: 560, tailMs: 45, restoreSession: false });
 
-    if (preMicWaitMs > 0) {
-      await new Promise((r) => setTimeout(r, preMicWaitMs));
-      if (
-        !state.handsFree ||
-        myHfStartToken !== hfMicStartToken ||
-        document.visibilityState === 'hidden' ||
-        state.micState !== 'idle' ||
-        state.micStarting
-      ) {
-        return false;
-      }
-      if (chimeAudio && !chimeAudio.paused) {
-        try { chimeAudio.pause(); } catch (_) {}
-      }
+    const remainingCooldown = Math.max(0, ttsCooldownRem - (Date.now() - chimeStartedAt));
+    if (remainingCooldown > 0) {
+      await new Promise((r) => setTimeout(r, remainingCooldown));
+    }
+
+    if (
+      !state.handsFree ||
+      myHfStartToken !== hfMicStartToken ||
+      document.visibilityState === 'hidden' ||
+      state.micState !== 'idle' ||
+      state.micStarting
+    ) {
+      return false;
+    }
+    if (APP.tts && typeof APP.tts.stopUiChime === 'function') {
+      APP.tts.stopUiChime(false);
+    }
+    if (chimeAudio && !chimeAudio.paused) {
+      try { chimeAudio.pause(); } catch (_) {}
     }
 
     let ok = false;
@@ -2742,6 +3023,7 @@
       const hadSpeech = vadHasDetectedSpeech || vadHasAnyAudioEnergy || !vadRunning;
       stopCountdownVisuals();
       clearIdleTimer();
+      stopMicAmbient();
       if (state.micState === 'recording') {
         if (hadSpeech && APP.stt && typeof APP.stt.stop === 'function') {
           pauseVadPolling();
@@ -2930,6 +3212,8 @@
     );
     if (!willStartMicNow) {
       primeChimeAudioSync();
+    } else {
+      primeMicAmbientAudioSync();
     }
     if (APP.tts && typeof APP.tts.unlockSync === 'function') {
       APP.tts.unlockSync(true, { skipSessionChange: willStartMicNow });
@@ -3012,6 +3296,7 @@
     clearTimeout(fgResumeTimer);
     fgResumeTimer = null;
     clearIdleTimer();
+    stopMicAmbient();
     stopVad(true);
     stopCountdownVisuals();
     stopHudLoop(true);
@@ -3192,6 +3477,7 @@
   });
 
   bus.on('stt:stopping', (ev) => {
+    stopMicAmbient();
     lastOpenChimedStream = null;
     if (ev && (ev.background || ev.canceled)) {
       stopVad(true);
@@ -3223,7 +3509,7 @@
 
   bus.on('stt:audio_restored', () => {
     if (pendingCloseChime) {
-      flushPendingCloseChime(28);
+      flushPendingCloseChime(200);
     }
     if (
       state.handsFree &&
@@ -3288,6 +3574,7 @@
   });
 
   bus.on('stt:canceled', () => {
+    stopMicAmbient();
     clearTimeout(emptySttRestartTimer);
     emptySttRestartTimer = null;
     lastOpenChimedStream = null;
@@ -3611,6 +3898,7 @@
     if (document.visibilityState === 'hidden') {
       micWasOpenForChime = false;
       clearPendingCloseChime();
+      stopMicAmbient();
       stopVad(true);
       stopHudLoop(true);
       bus.emit('memory:pressure', {
