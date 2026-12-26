@@ -7,7 +7,9 @@
    - Center Column (304..976, W=672):
        y=16..128    Top Brand Plaque (672x112): themed crop marks + bossbucket identity
        y=144..1056  Main Cover (672x912, portrait ~3:4) on pure #000000 OLED black
-       y=1072..1264 Bottom Visual Dock: Pill (464x192) + 16px gap + Avatar (192x192)
+       y=144..1056  Main Cover (672x912) + bottom-right framed Avatar badge (up to 256x256, shadow clipped to cover)
+       y=1080..1256 Full-Width Bottom Pill Banner (672x176, 3.82:1, 16px side / 24px vertical black margins)
+   - Lossless PNG ancillary chunks: `bbCk` (full payload), `bbAv` (original avatar), `bbPl` (original pill)
    - Adaptive 4-Tier Optical Engine (auto-selected by compressed payload size):
        Tier 0: 4x4 OLED Dot-Matrix (3x3 cell + 1px dark sep) -> ~3.8 KB comp (~14-20 KB text)
        Tier 1: 4x2 Tangential Micro-Bar (3x2 + 1px dark sep) -> ~7.8 KB comp (~28-42 KB text)
@@ -78,6 +80,30 @@
     V4_COVER_W: 672,
     V4_COVER_H: 912,
 
+    // v1.4.3 Full-width bottom Pill banner (aligned with cover x=304..976, 24px top/bottom black margins)
+    V4_PILL_WIDE_X: 304,
+    V4_PILL_WIDE_Y: 1080,
+    V4_PILL_WIDE_W: 672,    // 42 * 16px MCU (3.82:1, matches 1200x314 Retina pill)
+    V4_PILL_WIDE_H: 176,    // 11 * 16px MCU
+
+    // v1.4.3 Corner Avatar photo badge on bottom-right of cover (MCU-aligned inner square + 8px paper frame)
+    V4_BADGE_MAX_SIZE: 256, // 16 * 16px MCU (>= 228px Retina 3x on iPhone 15 Pro Max)
+    V4_BADGE_FRAME: 8,      // crisp matte paper border strictly outside the extracted avatar rect
+    V4_BADGE_INSET: 8,      // visible cover strip between paper frame and cover edge
+    V4_BADGE_RIGHT: 960,    // 976 - 8 (inset) - 8 (frame) = 60 * 16px MCU
+    V4_BADGE_BOTTOM: 1040,  // 1056 - 8 (inset) - 8 (frame) = 65 * 16px MCU
+
+    // Legacy v1.4.2 equal-spaced dock coords (kept for backward-compatible decoding)
+    V4_DOCK_X: 288,
+    V4_DOCK_Y: 1056,
+    V4_DOCK_W: 704,
+    V4_DOCK_H: 224,
+    V4_DOCK_MAX_H: 176,
+    V4_DOCK_MIN_GAP: 32,
+    V4_DOCK_MAX_PILL_W: 400,
+    V4_DOCK_MAX_AVATAR_W: 200,
+
+    // Legacy v1.4.0/v1.4.1 fixed dock slots (kept for backward-compatible decoding)
     V4_PILL_X: 304,
     V4_PILL_Y: 1072,
     V4_PILL_W: 464,
@@ -891,6 +917,38 @@
     return btoa(bin);
   }
 
+  // Pack a data:image/...;base64,... string into a raw lossless PNG ancillary chunk ([mimeLen][mimeAscii][bytes])
+  function encodeVisualDataUrlChunk(dataUrl) {
+    if (typeof dataUrl !== 'string') return null;
+    const m = dataUrl.trim().match(/^data:(image\/[a-z0-9.+-]+);base64,([A-Za-z0-9+/=\s]+)$/i);
+    if (!m) return null;
+    const mime = m[1].toLowerCase().slice(0, 60);
+    try {
+      const bin = atob(m[2].replace(/\s+/g, ''));
+      if (!bin.length || bin.length > 1600000) return null;
+      const mimeBytes = textEncoder.encode(mime);
+      const out = new Uint8Array(1 + mimeBytes.length + bin.length);
+      out[0] = mimeBytes.length & 0xFF;
+      out.set(mimeBytes, 1);
+      const off = 1 + mimeBytes.length;
+      for (let i = 0; i < bin.length; i++) {
+        out[off + i] = bin.charCodeAt(i) & 0xFF;
+      }
+      return out;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  function decodeVisualChunkToBlob(chunkBytes) {
+    if (!chunkBytes || chunkBytes.length < 16) return null;
+    const mimeLen = chunkBytes[0];
+    if (!mimeLen || mimeLen > 64 || 1 + mimeLen >= chunkBytes.length) return null;
+    const mime = textDecoder.decode(chunkBytes.subarray(1, 1 + mimeLen));
+    if (!/^image\/[a-z0-9.+-]+$/i.test(mime)) return null;
+    return new Blob([chunkBytes.subarray(1 + mimeLen)], { type: mime });
+  }
+
   /* ============================ COMPACT PAYLOAD BUILDER ============================ */
   function cleanString(v) {
     return typeof v === 'string' ? v : '';
@@ -924,9 +982,10 @@
   function compactTagPackForExport(rawTagPack) {
     if (!rawTagPack || typeof rawTagPack !== 'object') return undefined;
     const cfg = APP.cfg || {};
-    const defTsp = cleanString(cfg.DEFAULT_GEMINI_TTS_SYSTEM_PROMPT).trim();
-    const defVd = cleanString(cfg.DEFAULT_GEMINI_VOICE_DIRECTION).trim();
-    const defFo = cleanString(cfg.DEFAULT_FISH_PROMPTED_TAGGING).trim();
+    const normText = (v) => cleanString(v).replace(/\r\n/g, '\n').trim();
+    const defTsp = normText(cfg.DEFAULT_GEMINI_TTS_SYSTEM_PROMPT);
+    const defVd = normText(cfg.DEFAULT_GEMINI_VOICE_DIRECTION);
+    const defFo = normText(cfg.DEFAULT_FISH_PROMPTED_TAGGING);
 
     const out = {};
     if (rawTagPack.reactivity && rawTagPack.reactivity !== 'natural') out.reactivity = rawTagPack.reactivity;
@@ -949,13 +1008,13 @@
       if (Object.keys(stagesOut).length > 0) out.stages = stagesOut;
     }
 
-    const tsp = cleanString(rawTagPack.ttsSystemPrompt).trim();
+    const tsp = normText(rawTagPack.ttsSystemPrompt);
     if (tsp !== defTsp) out.ttsSystemPrompt = tsp;
 
-    const vd = cleanString(rawTagPack.voiceDirection).trim();
+    const vd = normText(rawTagPack.voiceDirection);
     if (vd !== defVd) out.voiceDirection = vd;
 
-    const fo = cleanString(rawTagPack.fishOverride).trim();
+    const fo = normText(rawTagPack.fishOverride);
     if (rawTagPack.fishOverrideEnabled) {
       out.fishOverrideEnabled = true;
     } else if (fo === '') {
@@ -1001,12 +1060,18 @@
     if (norm.topK !== undefined && norm.topK !== 40) settings.topK = norm.topK;
     if (norm.seed !== null && norm.seed !== undefined) settings.seed = norm.seed;
     if (norm.morphId && norm.morphId !== 'off') settings.morphId = norm.morphId;
+    const dspPresets = (APP.cfg && Array.isArray(APP.cfg.DSP_PRESETS)) ? APP.cfg.DSP_PRESETS : [];
+    const activeDspPreset = norm.dspPreset || 'studio';
+    const preObj = dspPresets.find((p) => p && p.id === activeDspPreset) || null;
+    const presetDefDeEss = (preObj && typeof preObj.deEss === 'number') ? preObj.deEss : 36;
+
     if (norm.dspFilter) settings.dspFilter = true;
-    if (norm.dspPreset && norm.dspPreset !== 'studio') settings.dspPreset = norm.dspPreset;
+    // Always preserve explicit dspPreset when Preamp is enabled or non-studio so core.js legacy heuristics never hijack studio -> room/asmr
+    if (norm.dspFilter || activeDspPreset !== 'studio') settings.dspPreset = activeDspPreset;
     if (norm.dspWeight !== undefined && norm.dspWeight !== 56) settings.dspWeight = norm.dspWeight;
     if (norm.dspPresence !== undefined && norm.dspPresence !== 54) settings.dspPresence = norm.dspPresence;
     if (norm.dspSpace !== undefined && norm.dspSpace !== 0) settings.dspSpace = norm.dspSpace;
-    if (norm.dspDeEss !== undefined && norm.dspDeEss !== 36) settings.dspDeEss = norm.dspDeEss;
+    if (norm.dspDeEss !== undefined && norm.dspDeEss !== presetDefDeEss) settings.dspDeEss = norm.dspDeEss;
     if (norm.dspBreath !== undefined && norm.dspBreath !== 0) settings.dspBreath = norm.dspBreath;
     if (norm.dspEqBody !== undefined && Math.abs(Number(norm.dspEqBody) || 0) >= 0.05) settings.dspEqBody = norm.dspEqBody;
     if (norm.dspEqMud !== undefined && Math.abs(Number(norm.dspEqMud) || 0) >= 0.05) settings.dspEqMud = norm.dspEqMud;
@@ -1950,6 +2015,127 @@
     return [rx, ry, rw, rh];
   }
 
+  // Center Pill & Avatar vertically and horizontally across the full bottom black field (704x224)
+  // with strictly equal spacing: leftMargin == middleGap == rightMargin (or centered when solo).
+  function computeV4BottomDockLayout(pillImg, avatarImg, hasPillSlot, hasAvatarSlot) {
+    const dockW = LAYOUT.V4_DOCK_W;
+    const dockH = LAYOUT.V4_DOCK_H;
+    const maxH = LAYOUT.V4_DOCK_MAX_H;
+    const minGap = LAYOUT.V4_DOCK_MIN_GAP;
+
+    const fitSize = (img, maxW, maxHeight) => {
+      const sw = img ? (img.naturalWidth || img.width || 0) : 0;
+      const sh = img ? (img.naturalHeight || img.height || 0) : 0;
+      if (!sw || !sh) return [Math.min(maxW, maxHeight), maxHeight];
+      const scale = Math.min(maxW / sw, maxHeight / sh);
+      return [
+        Math.max(1, Math.min(maxW, Math.round(sw * scale))),
+        Math.max(1, Math.min(maxHeight, Math.round(sh * scale)))
+      ];
+    };
+
+    const hasP = Boolean(hasPillSlot && pillImg);
+    const hasA = Boolean(hasAvatarSlot && avatarImg);
+    if (!hasP && !hasA) return { pillRect: null, avatarRect: null };
+
+    if (hasP && !hasA) {
+      const [pw, ph] = fitSize(pillImg, dockW - 2 * minGap, maxH);
+      const px = Math.round((dockW - pw) * 0.5);
+      const py = Math.round((dockH - ph) * 0.5);
+      return { pillRect: [px, py, pw, ph], avatarRect: null };
+    }
+
+    if (hasA && !hasP) {
+      const [aw, ah] = fitSize(avatarImg, dockW - 2 * minGap, maxH);
+      const ax = Math.round((dockW - aw) * 0.5);
+      const ay = Math.round((dockH - ah) * 0.5);
+      return { pillRect: null, avatarRect: [ax, ay, aw, ah] };
+    }
+
+    const availW = dockW - 3 * minGap;
+    let [pw, ph] = fitSize(pillImg, LAYOUT.V4_DOCK_MAX_PILL_W, maxH);
+    let [aw, ah] = fitSize(avatarImg, LAYOUT.V4_DOCK_MAX_AVATAR_W, maxH);
+    if (pw + aw > availW) {
+      const k = availW / (pw + aw);
+      pw = Math.max(1, Math.round(pw * k));
+      ph = Math.max(1, Math.round(ph * k));
+      aw = Math.max(1, Math.round(aw * k));
+      ah = Math.max(1, Math.round(ah * k));
+    }
+
+    const gap = (dockW - pw - aw) / 3;
+    const px = Math.round(gap);
+    const ax = Math.round(px + pw + gap);
+    const py = Math.round((dockH - ph) * 0.5);
+    const ay = Math.round((dockH - ah) * 0.5);
+    return {
+      pillRect: [px, py, pw, ph],
+      avatarRect: [ax, ay, aw, ah]
+    };
+  }
+
+  // Compute bottom-right avatar badge rect relative to cover (V4_COVER_X, V4_COVER_Y),
+  // preserving exact aspect ratio (1:1 avatars fill the MCU-aligned 256x256 square).
+  function computeV4CornerAvatarRect(avatarImg) {
+    const maxS = LAYOUT.V4_BADGE_MAX_SIZE;
+    const sw = avatarImg ? (avatarImg.naturalWidth || avatarImg.width || 0) : 0;
+    const sh = avatarImg ? (avatarImg.naturalHeight || avatarImg.height || 0) : 0;
+    let aw = maxS;
+    let ah = maxS;
+    if (sw > 0 && sh > 0) {
+      const scale = Math.min(maxS / sw, maxS / sh);
+      aw = Math.max(16, Math.min(maxS, Math.round(sw * scale)));
+      ah = Math.max(16, Math.min(maxS, Math.round(sh * scale)));
+    }
+    const absX = LAYOUT.V4_BADGE_RIGHT - aw;
+    const absY = LAYOUT.V4_BADGE_BOTTOM - ah;
+    return [absX - LAYOUT.V4_COVER_X, absY - LAYOUT.V4_COVER_Y, aw, ah];
+  }
+
+  // Draw crisp sharp-cornered photo badge on bottom-right of cover with matte paper frame
+  // and drop shadow strictly clipped to the cover bounds (zero bleed onto rails or bottom dock).
+  function drawV4CornerAvatarBadge(ctx, avatarImg, relRect) {
+    if (!avatarImg || !Array.isArray(relRect) || relRect.length !== 4) return;
+    const sw = avatarImg.naturalWidth || avatarImg.width || 0;
+    const sh = avatarImg.naturalHeight || avatarImg.height || 0;
+    if (!sw || !sh) return;
+
+    const ax = LAYOUT.V4_COVER_X + relRect[0];
+    const ay = LAYOUT.V4_COVER_Y + relRect[1];
+    const aw = relRect[2];
+    const ah = relRect[3];
+    const fr = LAYOUT.V4_BADGE_FRAME;
+    const fx = ax - fr;
+    const fy = ay - fr;
+    const fw = aw + fr * 2;
+    const fh = ah + fr * 2;
+
+    ctx.save();
+    // Clip shadow strictly to cover rectangle so guard gaps & optical rails remain 100% #000000
+    ctx.beginPath();
+    ctx.rect(LAYOUT.V4_COVER_X, LAYOUT.V4_COVER_Y, LAYOUT.V4_COVER_W, LAYOUT.V4_COVER_H);
+    ctx.clip();
+
+    // Matte off-white paper backing casting soft shadow onto the cover art
+    ctx.shadowColor = 'rgba(0, 0, 0, 0.72)';
+    ctx.shadowBlur = 24;
+    ctx.shadowOffsetX = -4;
+    ctx.shadowOffsetY = 8;
+    ctx.fillStyle = '#F2F2F4';
+    ctx.fillRect(fx, fy, fw, fh);
+
+    // Clear shadow before drawing pure unrounded avatar pixels
+    ctx.shadowColor = 'transparent';
+    ctx.shadowBlur = 0;
+    ctx.shadowOffsetX = 0;
+    ctx.shadowOffsetY = 0;
+
+    ctx.fillStyle = '#000000';
+    ctx.fillRect(ax, ay, aw, ah);
+    ctx.drawImage(avatarImg, 0, 0, sw, sh, ax, ay, aw, ah);
+    ctx.restore();
+  }
+
   function drawRoundedRectPath(ctx, x, y, w, h, r) {
     const rad = Math.max(0, Math.min(r, Math.min(w, h) * 0.5));
     ctx.beginPath();
@@ -2160,12 +2346,14 @@
     const coverImg = o.coverImg || o.avatarImg || null;
     const avatarInCover = Boolean(hasAvatarSlot && coverImg && coverImg === o.avatarImg);
 
-    const avatarRect = hasAvatarSlot ? computeContainRect(o.avatarImg, LAYOUT.V4_AVATAR_W, LAYOUT.V4_AVATAR_H) : null;
-    const pillRect = hasPillSlot ? computeContainRect(o.pillImg, LAYOUT.V4_PILL_W, LAYOUT.V4_PILL_H) : null;
+    const showCornerBadge = Boolean(hasAvatarSlot && o.avatarImg && !avatarInCover);
+    const avatarRect = showCornerBadge ? computeV4CornerAvatarRect(o.avatarImg) : null;
+    const pillRect = hasPillSlot ? [0, 0, LAYOUT.V4_PILL_WIDE_W, LAYOUT.V4_PILL_WIDE_H] : null;
     const coverRect = avatarInCover ? computeContainRect(coverImg, LAYOUT.V4_COVER_W, LAYOUT.V4_COVER_H) : null;
 
     const visualsOut = {
       layout: 'v4_spiral',
+      badgeLayout: 'v4_corner',
       hasAvatarSlot,
       hasPillSlot
     };
@@ -2207,25 +2395,22 @@
       drawDefaultCover(ctx, payload.persona && (payload.persona.charName || payload.persona.name), theme.accentHex);
     }
 
-    // 4. Bottom Visual Dock under cover (y=1072..1264): Pill (left) + Avatar (right)
-    if (hasPillSlot && o.pillImg && pillRect) {
-      const sw = o.pillImg.naturalWidth || o.pillImg.width;
-      const sh = o.pillImg.naturalHeight || o.pillImg.height;
-      ctx.fillStyle = '#000000';
-      ctx.fillRect(LAYOUT.V4_PILL_X, LAYOUT.V4_PILL_Y, LAYOUT.V4_PILL_W, LAYOUT.V4_PILL_H);
-      ctx.drawImage(
-        o.pillImg, 0, 0, sw, sh,
-        LAYOUT.V4_PILL_X + pillRect[0], LAYOUT.V4_PILL_Y + pillRect[1], pillRect[2], pillRect[3]
-      );
+    // 3b. Bottom-right framed Avatar photo badge resting on cover (only when separate cover is used)
+    if (showCornerBadge && avatarRect) {
+      drawV4CornerAvatarBadge(ctx, o.avatarImg, avatarRect);
     }
-    if (hasAvatarSlot && o.avatarImg && avatarRect) {
-      const sw = o.avatarImg.naturalWidth || o.avatarImg.width;
-      const sh = o.avatarImg.naturalHeight || o.avatarImg.height;
-      ctx.fillStyle = '#000000';
-      ctx.fillRect(LAYOUT.V4_AVATAR_X, LAYOUT.V4_AVATAR_Y, LAYOUT.V4_AVATAR_W, LAYOUT.V4_AVATAR_H);
-      ctx.drawImage(
-        o.avatarImg, 0, 0, sw, sh,
-        LAYOUT.V4_AVATAR_X + avatarRect[0], LAYOUT.V4_AVATAR_Y + avatarRect[1], avatarRect[2], avatarRect[3]
+
+    // 4. Full-width Bottom Pill Banner (x=304..976, y=1080..1256, 672x176, 16px side / 24px vertical black margins)
+    ctx.fillStyle = '#000000';
+    ctx.fillRect(LAYOUT.V4_DOCK_X, LAYOUT.V4_DOCK_Y, LAYOUT.V4_DOCK_W, LAYOUT.V4_DOCK_H);
+    if (hasPillSlot && o.pillImg) {
+      drawCoverFit(
+        ctx,
+        o.pillImg,
+        LAYOUT.V4_PILL_WIDE_X,
+        LAYOUT.V4_PILL_WIDE_Y,
+        LAYOUT.V4_PILL_WIDE_W,
+        LAYOUT.V4_PILL_WIDE_H
       );
     }
 
@@ -2267,6 +2452,19 @@
 
     const fullCompressed = await deflateRaw(textEncoder.encode(JSON.stringify(payload)));
     const chunks = [{ type: 'bbCk', data: fullCompressed }];
+
+    // Lossless original avatar (`bbAv`) and pill (`bbPl`) binary chunks (survive AirDrop / Telegram File)
+    const srcPersona = o.sourcePersona || null;
+    const avDataUrl = cleanString(o.avatarDataUrl || (srcPersona && srcPersona.avatar && srcPersona.avatar.dataUrl));
+    const plDataUrl = cleanString(o.pillDataUrl || (srcPersona && srcPersona.pillBg && srcPersona.pillBg.dataUrl));
+    if (o.avatarImg && avDataUrl) {
+      const avChunk = encodeVisualDataUrlChunk(avDataUrl);
+      if (avChunk) chunks.push({ type: 'bbAv', data: avChunk });
+    }
+    if (o.pillImg && o.hasPillSlot !== false && plDataUrl) {
+      const plChunk = encodeVisualDataUrlChunk(plDataUrl);
+      if (plChunk) chunks.push({ type: 'bbPl', data: plChunk });
+    }
 
     if (o.includeCcv3 !== false) {
       const ccv3Obj = o.ccv3Json || buildCcv3Json(payload, o.sourcePersona || null, o.loreTree || null);
@@ -2944,15 +3142,18 @@
       'image/png'
     );
 
-    const avX = isV4 ? LAYOUT.V4_AVATAR_X : (isV3 ? LAYOUT.AVATAR_X : LAYOUT.LEGACY_AVATAR_X);
-    const avY = isV4 ? LAYOUT.V4_AVATAR_Y : (isV3 ? LAYOUT.AVATAR_Y : LAYOUT.LEGACY_VISUAL_Y);
-    const avW = isV4 ? LAYOUT.V4_AVATAR_W : (isV3 ? LAYOUT.AVATAR_W : LAYOUT.LEGACY_AVATAR_W);
-    const avH = isV4 ? LAYOUT.V4_AVATAR_H : (isV3 ? LAYOUT.AVATAR_H : LAYOUT.LEGACY_VISUAL_H);
+    const useV4Corner = Boolean(isV4 && meta.badgeLayout === 'v4_corner');
+    const useV4Dock = Boolean(isV4 && !useV4Corner && meta.dockCoords);
 
-    const plX = isV4 ? LAYOUT.V4_PILL_X : (isV3 ? LAYOUT.PILL_X : LAYOUT.LEGACY_PILL_X);
-    const plY = isV4 ? LAYOUT.V4_PILL_Y : (isV3 ? LAYOUT.PILL_Y : LAYOUT.LEGACY_VISUAL_Y);
-    const plW = isV4 ? LAYOUT.V4_PILL_W : (isV3 ? LAYOUT.PILL_W : LAYOUT.LEGACY_PILL_W);
-    const plH = isV4 ? LAYOUT.V4_PILL_H : (isV3 ? LAYOUT.PILL_H : LAYOUT.LEGACY_VISUAL_H);
+    const avX = useV4Corner ? LAYOUT.V4_COVER_X : (useV4Dock ? LAYOUT.V4_DOCK_X : (isV4 ? LAYOUT.V4_AVATAR_X : (isV3 ? LAYOUT.AVATAR_X : LAYOUT.LEGACY_AVATAR_X)));
+    const avY = useV4Corner ? LAYOUT.V4_COVER_Y : (useV4Dock ? LAYOUT.V4_DOCK_Y : (isV4 ? LAYOUT.V4_AVATAR_Y : (isV3 ? LAYOUT.AVATAR_Y : LAYOUT.LEGACY_VISUAL_Y)));
+    const avW = useV4Corner ? LAYOUT.V4_COVER_W : (useV4Dock ? LAYOUT.V4_DOCK_W : (isV4 ? LAYOUT.V4_AVATAR_W : (isV3 ? LAYOUT.AVATAR_W : LAYOUT.LEGACY_AVATAR_W)));
+    const avH = useV4Corner ? LAYOUT.V4_COVER_H : (useV4Dock ? LAYOUT.V4_DOCK_H : (isV4 ? LAYOUT.V4_AVATAR_H : (isV3 ? LAYOUT.AVATAR_H : LAYOUT.LEGACY_VISUAL_H)));
+
+    const plX = useV4Corner ? LAYOUT.V4_PILL_WIDE_X : (useV4Dock ? LAYOUT.V4_DOCK_X : (isV4 ? LAYOUT.V4_PILL_X : (isV3 ? LAYOUT.PILL_X : LAYOUT.LEGACY_PILL_X)));
+    const plY = useV4Corner ? LAYOUT.V4_PILL_WIDE_Y : (useV4Dock ? LAYOUT.V4_DOCK_Y : (isV4 ? LAYOUT.V4_PILL_Y : (isV3 ? LAYOUT.PILL_Y : LAYOUT.LEGACY_VISUAL_Y)));
+    const plW = useV4Corner ? LAYOUT.V4_PILL_WIDE_W : (useV4Dock ? LAYOUT.V4_DOCK_W : (isV4 ? LAYOUT.V4_PILL_W : (isV3 ? LAYOUT.PILL_W : LAYOUT.LEGACY_PILL_W)));
+    const plH = useV4Corner ? LAYOUT.V4_PILL_WIDE_H : (useV4Dock ? LAYOUT.V4_DOCK_H : (isV4 ? LAYOUT.V4_PILL_H : (isV3 ? LAYOUT.PILL_H : LAYOUT.LEGACY_PILL_H)));
 
     let avatarBlob = null;
     if ((isV4 || isV3) && meta.avatarInCover && Array.isArray(meta.coverRect) && meta.coverRect.length === 4) {
@@ -2989,7 +3190,7 @@
     return { coverBlob, avatarBlob, pillBlob };
   }
 
-  async function extractBbckChunkPayload(fileOrBlob) {
+  async function extractBbckChunkBundle(fileOrBlob) {
     try {
       const u8 = new Uint8Array(await fileOrBlob.arrayBuffer());
       const chunkData = extractPngChunk(u8, 'bbCk');
@@ -2997,16 +3198,28 @@
       const jsonU8 = await inflateRaw(chunkData);
       const payload = JSON.parse(textDecoder.decode(jsonU8));
       if (!payload || payload.v !== FORMAT_VERSION || !payload.persona) return null;
-      return payload;
+      const avChunk = extractPngChunk(u8, 'bbAv');
+      const plChunk = extractPngChunk(u8, 'bbPl');
+      return {
+        payload,
+        avatarBlob: avChunk ? decodeVisualChunkToBlob(avChunk) : null,
+        pillBlob: plChunk ? decodeVisualChunkToBlob(plChunk) : null
+      };
     } catch (_) {
       return null;
     }
   }
 
+  async function extractBbckChunkPayload(fileOrBlob) {
+    const bundle = await extractBbckChunkBundle(fileOrBlob);
+    return bundle ? bundle.payload : null;
+  }
+
   async function decodePassportFile(fileOrBlob) {
     if (!fileOrBlob) return null;
 
-    const bbckPayload = await extractBbckChunkPayload(fileOrBlob);
+    const bbckBundle = await extractBbckChunkBundle(fileOrBlob);
+    const bbckPayload = bbckBundle ? bbckBundle.payload : null;
 
     let canvas = null;
     try {
@@ -3025,6 +3238,15 @@
         const visuals = canvas
           ? await extractVisualBlobs(canvas, bbckPayload.visuals || {}, null)
           : { coverBlob: null, avatarBlob: null, pillBlob: null };
+
+        if (bbckBundle.avatarBlob) {
+          visuals.avatarBlob = bbckBundle.avatarBlob;
+          visuals.avatarLossless = true;
+        }
+        if (bbckBundle.pillBlob) {
+          visuals.pillBlob = bbckBundle.pillBlob;
+          visuals.pillLossless = true;
+        }
 
         const hasSample = Boolean(
           bbckPayload.voice &&

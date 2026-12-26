@@ -661,7 +661,29 @@
     return { chunkKey: preferredKey, cardJson: parsed };
   }
 
-  function downscaleImageBlobToVisual(blob, fileName = 'avatar.jpg', maxDim = 384, quality = 0.86) {
+  function readVisualBlobDirect(blob, fileName = 'visual.jpg') {
+    if (!blob || (blob.size || 0) > 1400000) return Promise.resolve(null);
+    const mime = String(blob.type || '').toLowerCase();
+    if (mime !== 'image/jpeg' && mime !== 'image/webp' && mime !== 'image/gif') {
+      return Promise.resolve(null);
+    }
+    return new Promise((resolve) => {
+      try {
+        const reader = new FileReader();
+        reader.onload = () => {
+          const dataUrl = typeof reader.result === 'string' ? reader.result : '';
+          const visual = dataUrl ? core.normalizePersonaVisual({ name: fileName, dataUrl }) : null;
+          resolve(visual);
+        };
+        reader.onerror = () => resolve(null);
+        reader.readAsDataURL(blob);
+      } catch (_) {
+        resolve(null);
+      }
+    });
+  }
+
+  function downscaleImageBlobToVisual(blob, fileName = 'avatar.jpg', maxDim = 512, quality = 0.93) {
     return new Promise((resolve) => {
       let settled = false;
       let tmpUrl = '';
@@ -1817,11 +1839,15 @@
 
     const visuals = decoded.visuals || {};
     if (visuals.avatarBlob) {
-      const av = await downscaleImageBlobToVisual(visuals.avatarBlob, fileName, 384, 0.88);
+      const av = visuals.avatarLossless
+        ? ((await readVisualBlobDirect(visuals.avatarBlob, fileName)) || (await downscaleImageBlobToVisual(visuals.avatarBlob, fileName, 512, 0.93)))
+        : (await downscaleImageBlobToVisual(visuals.avatarBlob, fileName, 512, 0.93));
       if (av) personaPatch.avatar = av;
     }
     if (visuals.pillBlob) {
-      const bg = await downscaleImageBlobToVisual(visuals.pillBlob, `${uiName}_pill.jpg`, 576, 0.86);
+      const bg = visuals.pillLossless
+        ? ((await readVisualBlobDirect(visuals.pillBlob, `${uiName}_pill.jpg`)) || (await downscaleImageBlobToVisual(visuals.pillBlob, `${uiName}_pill.jpg`, 1200, 0.93)))
+        : (await downscaleImageBlobToVisual(visuals.pillBlob, `${uiName}_pill.jpg`, 1200, 0.93));
       if (bg) personaPatch.pillBg = bg;
     }
 
@@ -1885,7 +1911,7 @@
         }
         const res = parseCardJson(extracted.cardJson, Object.assign({ source: 'png' }, opts));
         if (res.personaPatch && !res.personaPatch.avatar) {
-          const avatarVisual = await downscaleImageBlobToVisual(file, fileName, 384, 0.86);
+          const avatarVisual = await downscaleImageBlobToVisual(file, fileName, 512, 0.92);
           if (avatarVisual) res.personaPatch.avatar = avatarVisual;
         }
         res.stats.pngChunk = extracted.chunkKey;

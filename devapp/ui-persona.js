@@ -2961,22 +2961,50 @@
         try {
           const nw = img.naturalWidth || img.width || 1;
           const nh = img.naturalHeight || img.height || 1;
-          const maxW = kind === 'avatar' ? 320 : 1080;
-          const maxH = kind === 'avatar' ? 320 : 480;
-          const scale = Math.min(1, maxW / nw, maxH / nh);
-          const tw = Math.max(1, Math.round(nw * scale));
-          const th = Math.max(1, Math.round(nh * scale));
+          let sx = 0;
+          let sy = 0;
+          let sw = nw;
+          let sh = nh;
+          let tw = nw;
+          let th = nh;
+
+          if (kind === 'avatar') {
+            // Center-crop to 1:1 square matching dock circle & card badge, capped at 512x512
+            const side = Math.min(nw, nh);
+            sx = (nw - side) * 0.5;
+            sy = (nh - side) * 0.5;
+            sw = side;
+            sh = side;
+            const outSide = Math.max(1, Math.min(512, Math.round(side)));
+            tw = outSide;
+            th = outSide;
+          } else {
+            // Center-crop to 3.82:1 Retina pill ratio (1200x314 max, exact match for 672x176 card banner)
+            const targetRatio = 672 / 176;
+            if ((nw / nh) > targetRatio) {
+              sw = nh * targetRatio;
+              sx = (nw - sw) * 0.5;
+            } else {
+              sh = nw / targetRatio;
+              sy = (nh - sh) * 0.5;
+            }
+            const scale = Math.min(1, 1200 / sw, 314 / sh);
+            tw = Math.max(1, Math.round(sw * scale));
+            th = Math.max(1, Math.round(sh * scale));
+          }
 
           const canvas = document.createElement('canvas');
           canvas.width = tw;
           canvas.height = th;
           const ctx = canvas.getContext('2d');
-          ctx.drawImage(img, 0, 0, tw, th);
+          ctx.imageSmoothingEnabled = true;
+          ctx.imageSmoothingQuality = 'high';
+          ctx.drawImage(img, sx, sy, sw, sh, 0, 0, tw, th);
 
           const hasAlphaCandidate = mime === 'image/png' || mime === 'image/webp' || mime === 'image/avif';
           let dataUrl = '';
           try {
-            const webpUrl = canvas.toDataURL('image/webp', 0.86);
+            const webpUrl = canvas.toDataURL('image/webp', 0.92);
             if (webpUrl && webpUrl.startsWith('data:image/webp;base64,')) {
               dataUrl = webpUrl;
             }
@@ -2985,11 +3013,11 @@
           if (!dataUrl) {
             if (hasAlphaCandidate) {
               dataUrl = canvas.toDataURL('image/png');
-              if (kind === 'pillBg' && dataUrl.length > 620000) {
-                dataUrl = canvas.toDataURL('image/jpeg', 0.86);
+              if (dataUrl.length > 680000) {
+                dataUrl = canvas.toDataURL('image/jpeg', 0.92);
               }
             } else {
-              dataUrl = canvas.toDataURL('image/jpeg', 0.88);
+              dataUrl = canvas.toDataURL('image/jpeg', 0.92);
             }
           }
 
