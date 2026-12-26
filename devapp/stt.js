@@ -10,7 +10,7 @@
   const {
     idbGet, idbPut, getActiveChat,
     recordUsageEntry, captureRateLimitHeaders,
-    getSttEndpointConfig, clampMicSensitivity,
+    sanitizeApiKey, getSttEndpointConfig, clampMicSensitivity,
     showToast, formatMMSS, logError,
     lockAudioControls, isAudioControlLocked,
     setAudioSessionType, getDecodeAudioContext, closeDecodeAudioContext,
@@ -2264,7 +2264,9 @@
     if (typeof getSttEndpointConfig === 'function') {
       return getSttEndpointConfig();
     }
-    const key = (state.apiKeys.openrouter || '').trim();
+    const key = typeof sanitizeApiKey === 'function'
+      ? sanitizeApiKey(state.apiKeys.openrouter || '')
+      : (state.apiKeys.openrouter || '').trim();
     if (!key) {
       return { error: 'OpenRouter Key is not set. Open Settings and enter your OpenRouter Key.' };
     }
@@ -2274,7 +2276,8 @@
       apiKey: key,
       model: state.sttId,
       isOpenRouter: true,
-      providerLabel: 'OpenRouter'
+      providerLabel: 'OpenRouter',
+      keySource: 'Main OpenRouter Key'
     };
   }
 
@@ -2330,7 +2333,10 @@
       }
 
       const headers = {};
-      if (endpoint.apiKey) headers.Authorization = `Bearer ${endpoint.apiKey}`;
+      const cleanSttKey = typeof sanitizeApiKey === 'function'
+        ? sanitizeApiKey(endpoint.apiKey || '')
+        : String(endpoint.apiKey || '').trim();
+      if (cleanSttKey) headers.Authorization = `Bearer ${cleanSttKey}`;
       if (endpoint.isOpenRouter) {
         headers['HTTP-Referer'] = window.location.origin || 'https://localhost';
         headers['X-Title'] = 'Bossbucket';
@@ -2358,13 +2364,25 @@
           return { canceled: true };
         }
 
-        captureRateLimitHeaders(resp.headers, sttId);
+        if (endpoint.isOpenRouter) {
+          captureRateLimitHeaders(resp.headers, sttId);
+        }
 
         if (!resp.ok) {
           const detail = await parseResponseErrorText(resp);
           if (timeoutId) clearTimeout(timeoutId);
           if (sttAbortController === controller) sttAbortController = null;
-          const err = new Error(`STT error (${resp.status}): ${detail || 'transcription failed'}`);
+          const provLabel = endpoint.providerLabel || 'STT';
+          const srcPart = endpoint.keySource ? ` [${endpoint.keySource}]` : '';
+          let msg;
+          if (resp.status === 401 || resp.status === 403) {
+            msg = `STT unauthorized (${resp.status}) for ${provLabel}${srcPart}: ${detail || 'check API key'}`;
+          } else if (resp.status === 404) {
+            msg = `STT endpoint/model not found (404) on ${provLabel}: ${detail || 'check URL or Model ID'}`;
+          } else {
+            msg = `STT error (${resp.status}) [${provLabel}]: ${detail || 'transcription failed'}`;
+          }
+          const err = new Error(msg);
           err.httpStatus = resp.status;
           err.isTransientNetwork = isRetryableSttStatus(resp.status);
           if (attempt < maxAttempts && err.isTransientNetwork) {

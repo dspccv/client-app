@@ -12,6 +12,7 @@
     getChatDirectivesCharCount, normalizeChatSummary, getChatSummaryPlainText,
     getChatUnloadedCount, hasLoadedArchiveInRam, trimChatToTail, loadFullChatMessages,
     getActivePersona, getEffectiveAiHistoryAccess, getPersonaAiPersonaAccess,
+    sanitizeApiKey, findGlobalKeyForProvider,
     getPersonaEndpointConfig, getActiveSessionLlmEndpoint, getAvailableLlmEndpoints, resolveWebSearchBackend,
     resolvePortableModelId, getPersonaLockedModelId,
     getEffectiveUserProfile, normalizeTtsSpeechMode, getActiveSpeechMode,
@@ -87,7 +88,13 @@
   }
 
   async function fetchOpenRouterBalance(showFeedback = false) {
-    const key = (state.apiKeys.openrouter || '').trim();
+    const mainKey = typeof sanitizeApiKey === 'function'
+      ? sanitizeApiKey(state.apiKeys.openrouter || '')
+      : (state.apiKeys.openrouter || '').trim();
+    const orMatch = !mainKey && typeof findGlobalKeyForProvider === 'function'
+      ? findGlobalKeyForProvider('openrouter')
+      : null;
+    const key = mainKey || (orMatch && orMatch.apiKey ? orMatch.apiKey : '');
     if (!key) {
       state.creditsInfo = { totalCredits: null, totalUsage: null, remaining: null, updatedAt: 0 };
       state.keyInfo = { limit: null, limitRemaining: null, usageDaily: null, usageTotal: null, isFreeTier: null, updatedAt: 0 };
@@ -162,7 +169,9 @@
         const creditsStatus = creditsRes.status === 'fulfilled' && creditsRes.value ? creditsRes.value.status : 0;
         const keyStatus = keyRes.status === 'fulfilled' && keyRes.value ? keyRes.value.status : 0;
         const status = creditsStatus || keyStatus;
-        state.balanceError = status === 401 ? 'Invalid API key' : `Balance error${status ? ` (${status})` : ''}`;
+        state.balanceError = (status === 401 || status === 403)
+          ? `Invalid OpenRouter API key (${status})`
+          : `Balance error${status ? ` (${status})` : ''}`;
         if (showFeedback) showToast(state.balanceError);
       } else if (showFeedback) {
         const bal = getAccountDisplayBalance();
@@ -178,7 +187,11 @@
   }
 
   function scheduleBalanceRefreshAfterRequest() {
-    if (state.provider !== 'openrouter' || !(state.apiKeys.openrouter || '').trim()) return;
+    const mainKey = typeof sanitizeApiKey === 'function'
+      ? sanitizeApiKey(state.apiKeys.openrouter || '')
+      : (state.apiKeys.openrouter || '').trim();
+    const hasOrKey = Boolean(mainKey || (typeof findGlobalKeyForProvider === 'function' && findGlobalKeyForProvider('openrouter')));
+    if (!hasOrKey) return;
     fetchOpenRouterBalance(false);
     clearTimeout(balanceFollowupTimer);
     balanceFollowupTimer = setTimeout(() => {
@@ -634,7 +647,9 @@
 
     try {
       const headers = { Accept: 'application/json' };
-      const key = (ep.apiKey || state.apiKeys.openrouter || '').trim();
+      const key = typeof sanitizeApiKey === 'function'
+        ? sanitizeApiKey(ep.apiKey || state.apiKeys.openrouter || '')
+        : (ep.apiKey || state.apiKeys.openrouter || '').trim();
       if (key) headers.Authorization = `Bearer ${key}`;
 
       const url = `${OPENROUTER_API_BASE}/models/${encodeURIComponent(parts[0])}/${encodeURIComponent(parts[1])}/endpoints`;
@@ -893,13 +908,23 @@
     const ep = epCfg || getActiveEndpointConfig();
     if (!ep) return { error: 'Endpoint is not configured' };
 
+    const cleanKey = typeof sanitizeApiKey === 'function'
+      ? sanitizeApiKey(ep.apiKey || '')
+      : String(ep.apiKey || '').trim();
+    const isHttpsPage = typeof window !== 'undefined' && window.location && window.location.protocol === 'https:';
+
     if (ep.protocol === 'anthropic') {
-      if (!ep.apiKey) return { error: 'Enter Anthropic API key first' };
+      if (!cleanKey) return { error: 'Enter Anthropic API key first' };
+      const antBase = String(ep.baseUrl || '').trim().replace(/\/+$/, '').replace(/\/messages$/i, '');
+      if (!antBase) return { error: 'Anthropic Endpoint URL is not set' };
+      if (/^http:\/\//i.test(antBase) && isHttpsPage) {
+        return { error: 'Endpoint URL uses http:// from an HTTPS page (blocked by Mixed Content). Use https://.' };
+      }
       return {
-        url: `${ep.baseUrl.replace(/\/+$/, '')}/models?limit=100`,
+        url: `${antBase}/models?limit=100`,
         headers: {
           Accept: 'application/json',
-          'x-api-key': ep.apiKey,
+          'x-api-key': cleanKey,
           'anthropic-version': '2023-06-01',
           'anthropic-dangerous-direct-browser-access': 'true'
         }
@@ -908,18 +933,25 @@
 
     const base = String(ep.baseUrl || '').trim().replace(/\/+$/, '');
     if (!base) {
-      return { error: ep.mode === 'self_host' ? 'Enter Self-Host Base URL first' : 'Endpoint URL is not set' };
+      return {
+        error: ep.mode === 'self_host'
+          ? 'Enter Self-Host Base URL first'
+          : 'Endpoint URL is required for this API key. Pick a provider preset or enter a Base URL.'
+      };
+    }
+    if (/^http:\/\//i.test(base) && isHttpsPage) {
+      return { error: `${ep.providerLabel || 'Endpoint'} URL uses http:// from an HTTPS page (blocked by Mixed Content). Use an https:// proxy/tunnel.` };
     }
 
-    if (!ep.isOpenRouter && ep.mode === 'custom_api' && !ep.apiKey) {
+    if (!ep.isOpenRouter && ep.mode === 'custom_api' && ep.provider !== 'custom' && !cleanKey) {
       return { error: `Enter ${ep.providerLabel} API key first` };
     }
 
     const cleanBase = base.replace(/\/chat\/completions$/i, '').replace(/\/models$/i, '');
     const url = `${cleanBase}/models`;
     const headers = { Accept: 'application/json' };
-    if (ep.apiKey) {
-      headers.Authorization = `Bearer ${ep.apiKey}`;
+    if (cleanKey) {
+      headers.Authorization = `Bearer ${cleanKey}`;
     }
     return { url, headers };
   }
@@ -974,6 +1006,10 @@
       const resp = await fetch(reqInfo.url, { method: 'GET', headers: reqInfo.headers });
       if (!resp.ok) {
         const errDetail = await parseResponseErrorText(resp);
+        if (resp.status === 401 || resp.status === 403) {
+          const srcPart = ep.keySource ? ` [${ep.keySource}]` : '';
+          throw new Error(`Unauthorized (${resp.status}) for ${ep.providerLabel || 'endpoint'}${srcPart}${errDetail ? `: ${errDetail}` : ''}`);
+        }
         throw new Error(errDetail ? `HTTP ${resp.status}: ${errDetail}` : `HTTP ${resp.status}`);
       }
 
@@ -1042,10 +1078,13 @@
 
       return { ok: normalizedModels.length > 0, models: normalizedModels, error: normalizedModels.length > 0 ? '' : 'No text LLM models found' };
     } catch (err) {
-      const isHttpsSelfHostHint = ep.mode === 'self_host' && /^http:\/\//i.test(ep.baseUrl) && window.location && window.location.protocol === 'https:';
-      const errMsg = isHttpsSelfHostHint
-        ? 'Blocked by Mixed Content (use https:// for Self-Host)'
-        : `Failed to load models (${(err && err.message) || 'network/CORS'})`;
+      const isHttpsHttpHint = /^http:\/\//i.test(String(ep.baseUrl || '')) && window.location && window.location.protocol === 'https:';
+      const isAuthErr = err && /^Unauthorized \(40[13]\)/i.test(String(err.message || ''));
+      const errMsg = isHttpsHttpHint
+        ? `Blocked by Mixed Content (use https:// for ${ep.providerLabel || 'endpoint'})`
+        : (isAuthErr
+          ? err.message
+          : `Failed to load models for ${ep.providerLabel || 'endpoint'} (${(err && err.message) || 'network/CORS'})`);
 
       state.endpointModelsCache[cacheKey] = {
         models: prev.models || [],
@@ -1078,7 +1117,7 @@
     allEps.forEach((otherEp) => {
       if (!otherEp || !otherEp.cacheKey || otherEp.cacheKey === activeEp.cacheKey) return;
       const canFetchOther = otherEp.isOpenRouter ||
-        (otherEp.mode === 'custom_api' && Boolean(otherEp.apiKey)) ||
+        (otherEp.mode === 'custom_api' && Boolean(otherEp.apiKey || (otherEp.provider === 'custom' && otherEp.baseUrl))) ||
         (otherEp.mode === 'self_host' && Boolean(otherEp.baseUrl));
       if (canFetchOther) {
         fetchModelsForEndpoint(otherEp, { showFeedback: false, force: false }).catch(() => {});
@@ -1089,15 +1128,19 @@
       return await fetchModelsForEndpoint(activeEp, { showFeedback, force: true });
     }
     // Keep global OpenRouter catalog warm when OpenRouter key is configured
-    if ((state.apiKeys && state.apiKeys.openrouter || '').trim()) {
+    const warmOrKey = typeof sanitizeApiKey === 'function'
+      ? sanitizeApiKey((state.apiKeys && state.apiKeys.openrouter) || '')
+      : String((state.apiKeys && state.apiKeys.openrouter) || '').trim();
+    if (warmOrKey) {
       fetchModelsForEndpoint({
         mode: 'app',
         protocol: 'openai',
         provider: 'openrouter',
         providerLabel: 'OpenRouter',
+        keySource: 'Main OpenRouter Key',
         isOpenRouter: true,
         baseUrl: OPENROUTER_API_BASE,
-        apiKey: String((state.apiKeys && state.apiKeys.openrouter) || '').trim(),
+        apiKey: warmOrKey,
         cacheKey: 'app:openrouter'
       }, { showFeedback: false, force: false }).catch(() => {});
     }
@@ -1149,7 +1192,7 @@
     const entry = getEndpointCacheEntry(ep);
     const needsFetch = !entry || !Array.isArray(entry.models) || entry.models.length === 0;
     const canFetch = ep.isOpenRouter ||
-      (ep.mode === 'custom_api' && Boolean(ep.apiKey)) ||
+      (ep.mode === 'custom_api' && Boolean(ep.apiKey || (ep.provider === 'custom' && ep.baseUrl))) ||
       (ep.mode === 'self_host' && Boolean(ep.baseUrl));
     if (needsFetch && canFetch && !o.skipFetch) {
       fetchModelsForEndpoint(ep, {
@@ -1382,23 +1425,31 @@
 
   function buildChatApiEndpoint(personaOverride = null) {
     const ep = getActiveEndpointConfig(personaOverride);
+    const isHttpsPage = typeof window !== 'undefined' && window.location && window.location.protocol === 'https:';
+    const cleanEpKey = typeof sanitizeApiKey === 'function'
+      ? sanitizeApiKey(ep && ep.apiKey ? ep.apiKey : '')
+      : String((ep && ep.apiKey) || '').trim();
 
     if (ep.mode === 'self_host') {
-      if (!ep.baseUrl) {
+      const targetUrl = String(ep.chatUrl || ep.baseUrl || '').trim();
+      if (!targetUrl) {
         return { error: 'Self-Host Base URL is empty. Set it in Settings → AI Providers / API Keys or Persona Settings.' };
       }
-      if (/^http:\/\//i.test(ep.baseUrl) && window.location && window.location.protocol === 'https:') {
+      if (/^http:\/\//i.test(targetUrl) && isHttpsPage) {
         return { error: 'Self-Host URL uses http:// from an HTTPS page (blocked by Mixed Content). Use an https:// proxy/tunnel.' };
       }
-      const cleanBase = ep.baseUrl.replace(/\/+$/, '');
-      const url = /\/chat\/completions$/i.test(cleanBase) ? cleanBase : `${cleanBase}/chat/completions`;
+      const cleanBase = String(ep.baseUrl || targetUrl).replace(/\/+$/, '');
+      const url = ep.chatUrl
+        ? ep.chatUrl
+        : (/\/chat\/completions$/i.test(cleanBase) ? cleanBase : `${cleanBase}/chat/completions`);
       return {
         url,
-        apiKey: ep.apiKey || '',
+        apiKey: cleanEpKey,
         isOpenRouter: false,
         protocol: 'openai',
         provider: 'self_host',
         providerLabel: ep.providerLabel || 'Self-Host',
+        keySource: ep.keySource || 'Self-Host',
         mode: 'self_host',
         baseUrl: cleanBase,
         cacheKey: ep.cacheKey
@@ -1406,42 +1457,59 @@
     }
 
     if (ep.mode === 'custom_api') {
-      if (!ep.apiKey && ep.provider !== 'custom') {
+      if (!cleanEpKey && ep.provider !== 'custom') {
         return {
           error: ep.usesGlobalKey && ep.isOpenRouter
             ? 'OpenRouter Key is not set. Enter a key in Settings or Persona Settings → Model, API Key and Self-Host.'
             : `${ep.providerLabel} API Key is not set. Enter it in Settings → AI Providers / API Keys or Persona Settings.`
         };
       }
-      const cleanBase = ep.baseUrl.replace(/\/+$/, '');
+      const cleanBase = String(ep.baseUrl || '').trim().replace(/\/+$/, '');
+      if (!cleanBase && !ep.chatUrl) {
+        return { error: 'Endpoint URL is required for this API key. Pick a provider preset or enter a Base URL in Settings or Persona Settings.' };
+      }
+      if (/^http:\/\//i.test(ep.chatUrl || cleanBase) && isHttpsPage) {
+        return { error: `${ep.providerLabel || 'Custom API'} URL uses http:// from an HTTPS page (blocked by Mixed Content). Use https://.` };
+      }
       if (ep.protocol === 'anthropic') {
+        const antBase = cleanBase.replace(/\/messages$/i, '');
         return {
-          url: `${cleanBase}/messages`,
-          apiKey: ep.apiKey,
+          url: `${antBase}/messages`,
+          apiKey: cleanEpKey,
           isOpenRouter: false,
           protocol: 'anthropic',
           provider: 'anthropic',
           providerLabel: ep.providerLabel,
+          keySource: ep.keySource || 'Anthropic API Key',
           mode: 'custom_api',
-          baseUrl: cleanBase,
+          baseUrl: antBase,
           cacheKey: ep.cacheKey
         };
       }
-      const url = /\/chat\/completions$/i.test(cleanBase) ? cleanBase : `${cleanBase}/chat/completions`;
+      const url = ep.chatUrl
+        ? ep.chatUrl
+        : (/\/chat\/completions$/i.test(cleanBase) ? cleanBase : `${cleanBase}/chat/completions`);
       return {
         url,
-        apiKey: ep.apiKey || '',
+        apiKey: cleanEpKey,
         isOpenRouter: Boolean(ep.isOpenRouter),
         protocol: 'openai',
         provider: ep.provider,
         providerLabel: ep.providerLabel,
+        keySource: ep.keySource || 'Custom API Key',
         mode: 'custom_api',
         baseUrl: cleanBase,
         cacheKey: ep.cacheKey
       };
     }
 
-    const key = (state.apiKeys.openrouter || '').trim();
+    const mainKey = typeof sanitizeApiKey === 'function'
+      ? sanitizeApiKey((ep && ep.apiKey) || (state.apiKeys && state.apiKeys.openrouter) || '')
+      : String((ep && ep.apiKey) || (state.apiKeys && state.apiKeys.openrouter) || '').trim();
+    const orFallback = !mainKey && typeof findGlobalKeyForProvider === 'function'
+      ? findGlobalKeyForProvider('openrouter')
+      : null;
+    const key = mainKey || (orFallback && orFallback.apiKey ? orFallback.apiKey : '');
     if (!key) {
       return { error: 'No API Key is set. Enter an OpenRouter Key, add a provider in AI Providers / API Keys, or enable Self-Host.' };
     }
@@ -1452,6 +1520,7 @@
       protocol: 'openai',
       provider: 'openrouter',
       providerLabel: 'OpenRouter',
+      keySource: mainKey ? (ep.keySource || 'Main OpenRouter Key') : ((orFallback && orFallback.source) || 'AI Providers'),
       mode: 'app',
       baseUrl: OPENROUTER_API_BASE,
       cacheKey: ep.cacheKey
@@ -3882,9 +3951,11 @@
     return null;
   }
 
-  function formatApiErrorForChat(status, rawDetail, usingFlex, modelLabel) {
+  function formatApiErrorForChat(status, rawDetail, usingFlex, modelLabel, endpoint = null) {
     const detail = String(rawDetail || '').trim();
     const lower = detail.toLowerCase();
+    const epLabel = endpoint && endpoint.providerLabel ? endpoint.providerLabel : '';
+    const epSource = endpoint && endpoint.keySource ? endpoint.keySource : '';
 
     if (usingFlex) {
       const looksLikeFlexRejection =
@@ -3907,22 +3978,24 @@
     }
 
     if (status === 401 || status === 403) {
-      return `Invalid or unauthorized API key (${status}). Check your API key in Settings or Persona Settings.${detail ? '\n(' + detail + ')' : ''}`;
+      const targetPart = epLabel ? ` for ${epLabel}` : '';
+      const srcPart = epSource ? ` [${epSource}]` : '';
+      return `Unauthorized API key (${status})${targetPart}${srcPart}. Check that key in Settings or Persona Settings.${detail ? '\n(' + detail + ')' : ''}`;
     }
     if (status === 402) {
-      return `Insufficient API balance (402).${detail ? '\n(' + detail + ')' : ''}`;
+      return `Insufficient API balance (402)${epLabel ? ` (${epLabel})` : ''}.${detail ? '\n(' + detail + ')' : ''}`;
     }
     if (status === 404) {
-      return `Model "${modelLabel}" or endpoint was not found (404). Refresh models or check Lock Model / Base URL.${detail ? '\n(' + detail + ')' : ''}`;
+      return `Model "${modelLabel}" or endpoint was not found (404)${epLabel ? ` on ${epLabel}` : ''}. Refresh models or check Lock Model / Base URL.${detail ? '\n(' + detail + ')' : ''}`;
     }
     if (status === 413) {
       return 'Attachments are too large (413). Reduce file size and try again.';
     }
     if (status === 429) {
-      return `Rate limit exceeded (429).${detail ? ' ' + detail : ''}`;
+      return `Rate limit exceeded (429)${epLabel ? ` (${epLabel})` : ''}.${detail ? ' ' + detail : ''}`;
     }
 
-    return `API error${status ? ` (${status})` : ''}: ${detail || 'failed to get response.'}`;
+    return `API error${status ? ` (${status})` : ''}${epLabel ? ` [${epLabel}]` : ''}: ${detail || 'failed to get response.'}`;
   }
 
   function setAssistantError(chat, aiMsg, errorText) {
@@ -5126,7 +5199,7 @@
             const learnedMsg = (resp.status === 400 || resp.status === 422)
               ? learnFromReasoningApiError(curModel, capturedThinking, detail)
               : null;
-            failCompletion(learnedMsg || formatApiErrorForChat(resp.status, detail, usingFlex, capturedModelLabel));
+            failCompletion(learnedMsg || formatApiErrorForChat(resp.status, detail, usingFlex, capturedModelLabel, endpoint));
             return;
           }
         }
@@ -5149,7 +5222,7 @@
               parseGeminiQuotaError(JSON.stringify(data), apiModelId);
               bus.emit('balance:updated');
             }
-            failCompletion(formatApiErrorForChat(data.error.code || 0, msg, usingFlex, capturedModelLabel));
+            failCompletion(formatApiErrorForChat(data.error.code || 0, msg, usingFlex, capturedModelLabel, endpoint));
             return;
           }
           if (endpoint.protocol === 'anthropic' && Array.isArray(data && data.content)) {
@@ -5652,7 +5725,7 @@
             parseGeminiQuotaError(streamError.message, apiModelId);
             bus.emit('balance:updated');
           }
-          const formattedStreamErr = formatApiErrorForChat(streamError.code, streamError.message, usingFlex, capturedModelLabel);
+          const formattedStreamErr = formatApiErrorForChat(streamError.code, streamError.message, usingFlex, capturedModelLabel, endpoint);
           const partialRaw = stripLeakedSpeakerPrefix(
             stripControlDirectives(stripAttControlTags(rawAssistantText, false), false),
             capturedPersonaName,
@@ -5802,7 +5875,12 @@
       if (state.generatingMsgId !== aiId || (err && err.name === 'AbortError')) {
         return;
       }
-      const errMsg = err && err.message ? err.message : 'Network error';
+      const rawErrMsg = err && err.message ? err.message : 'Network error';
+      const isFetchNetErr = Boolean(err && err.name === 'TypeError');
+      const corsHint = isFetchNetErr && endpoint && (endpoint.mode === 'self_host' || endpoint.provider === 'custom')
+        ? ` — check Base URL, HTTPS, and CORS headers on ${endpoint.providerLabel || 'endpoint'}`
+        : '';
+      const errMsg = `${rawErrMsg}${corsHint}`;
       if (aiMsg.plainText.trim()) {
         finalizeTtsStreamEnd(aiMsg.plainText);
         aiMsg.liveThinking = null;
@@ -5811,7 +5889,7 @@
         aiMsg.html = APP.feed.renderMarkdown(aiMsg.plainText, false);
         if (!chat._deleted) persistChat(chat);
       } else {
-        failCompletion(`Connection error: ${errMsg}`);
+        failCompletion(`Connection error${endpoint && endpoint.providerLabel ? ` (${endpoint.providerLabel})` : ''}: ${errMsg}`);
       }
     } finally {
       if (activeGenerationTtsBridge === generationTtsBridge) {

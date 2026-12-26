@@ -11,7 +11,7 @@
     normalizeChatReference, normalizeChatAnchor, normalizeChatWorkingDoc, normalizeChatDirectives,
     getChatDirectivesCharCount, normalizeChatSummary, formatChatAnchorForRead,
     getChatTotalMessageCount, getChatUnloadedCount, loadFullChatMessages, loadChatMessagesSlice,
-    getAvailableLlmEndpoints, resolveWebSearchBackend, resolvePortableModelId, normalizeLockReasoning,
+    sanitizeApiKey, getAvailableLlmEndpoints, resolveWebSearchBackend, resolvePortableModelId, normalizeLockReasoning,
     normalizeTtsSpeechMode, recordUsageEntry, captureRateLimitHeaders, parseGeminiQuotaError,
     getTtsProfile, inferPresetTtsId, normalizeTagPack,
     clampTtsTemperature, clampTtsTopP, clampTtsTopK, normalizeTtsSeed,
@@ -3525,6 +3525,18 @@
       try { wsCtrl.abort(); } catch (_) {}
     }, WEB_SEARCH_TIMEOUT_MS);
 
+    const cleanWsKey = typeof sanitizeApiKey === 'function'
+      ? sanitizeApiKey(backend.apiKey || '')
+      : String(backend.apiKey || '').trim();
+    const formatWsHttpError = (engineName, status, detail) => {
+      const srcPart = backend.keySource ? ` [${backend.keySource}]` : '';
+      const suffix = detail ? `: ${detail}` : '';
+      if (status === 401 || status === 403) {
+        return `${engineName} unauthorized (${status})${srcPart}${suffix || ': check API key'}`;
+      }
+      return `${engineName} HTTP ${status}${suffix}`;
+    };
+
     try {
       // 1. Custom URL (SearXNG JSON or custom Cloudflare Worker)
       if (backend.id === 'custom_url') {
@@ -3536,7 +3548,7 @@
           return { ok: false, engine: backend.label, error: 'Custom search URL uses http:// from an HTTPS page (blocked by Mixed Content). Use https://.' };
         }
         const reqHeaders = { Accept: 'application/json' };
-        if (backend.apiKey) reqHeaders.Authorization = `Bearer ${backend.apiKey}`;
+        if (cleanWsKey) reqHeaders.Authorization = `Bearer ${cleanWsKey}`;
 
         let resp;
         if (/\{query\}/i.test(rawUrl)) {
@@ -3565,7 +3577,7 @@
 
         if (!resp.ok) {
           const detail = await parseResponseErrorText(resp);
-          return { ok: false, engine: backend.label, error: `Custom search HTTP ${resp.status}${detail ? ': ' + detail : ''}` };
+          return { ok: false, engine: backend.label, error: formatWsHttpError(backend.label || 'Custom search', resp.status, detail) };
         }
         const data = await resp.json();
         const rawItems = Array.isArray(data && data.results)
@@ -3586,14 +3598,14 @@
 
       // 2. Tavily Direct BYOK (browser CORS-enabled)
       if (backend.id === 'tavily') {
-        if (!/^tvly-/i.test(backend.apiKey) || backend.apiKey.length < 12) {
+        if (!/^tvly-/i.test(cleanWsKey) || cleanWsKey.length < 12) {
           return { ok: false, engine: 'Tavily', error: 'Invalid Tavily API key format (must start with tvly-).' };
         }
         const resp = await fetch('https://api.tavily.com/search', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
           body: JSON.stringify({
-            api_key: backend.apiKey,
+            api_key: cleanWsKey,
             query,
             search_depth: 'basic',
             topic,
@@ -3604,7 +3616,7 @@
         });
         if (!resp.ok) {
           const detail = await parseResponseErrorText(resp);
-          return { ok: false, engine: 'Tavily', error: `Tavily HTTP ${resp.status}${detail ? ': ' + detail : ''}` };
+          return { ok: false, engine: 'Tavily', error: formatWsHttpError('Tavily', resp.status, detail) };
         }
         const data = await resp.json();
         const results = normalizeWebSearchSourceList(data && data.results, maxResults);
@@ -3626,14 +3638,14 @@
           headers: {
             'Content-Type': 'application/json',
             Accept: 'application/json',
-            'X-API-KEY': backend.apiKey
+            'X-API-KEY': cleanWsKey
           },
           body: JSON.stringify({ q: query, num: maxResults }),
           signal: wsCtrl.signal
         });
         if (!resp.ok) {
           const detail = await parseResponseErrorText(resp);
-          return { ok: false, engine: 'Serper', error: `Serper HTTP ${resp.status}${detail ? ': ' + detail : ''}` };
+          return { ok: false, engine: 'Serper', error: formatWsHttpError('Serper', resp.status, detail) };
         }
         const data = await resp.json();
         const rawList = topic === 'news' ? (data && data.news) : (data && data.organic);
@@ -3663,7 +3675,7 @@
         const orHeaders = {
           'Content-Type': 'application/json',
           Accept: 'application/json',
-          Authorization: `Bearer ${backend.apiKey}`,
+          Authorization: `Bearer ${cleanWsKey}`,
           'HTTP-Referer': window.location.origin || 'https://localhost',
           'X-Title': 'Bossbucket'
         };
@@ -3695,7 +3707,7 @@
         captureRateLimitHeaders(resp.headers, searchModel.id);
         if (!resp.ok) {
           const detail = await parseResponseErrorText(resp);
-          return { ok: false, engine: 'OpenRouter Web', error: `OpenRouter Web HTTP ${resp.status}${detail ? ': ' + detail : ''}` };
+          return { ok: false, engine: 'OpenRouter Web', error: formatWsHttpError('OpenRouter Web', resp.status, detail) };
         }
         const data = await resp.json();
         const choice = data && data.choices && data.choices[0];
@@ -3782,7 +3794,7 @@
 
         for (let gi = 0; gi < gemModels.length; gi++) {
           usedGemModel = gemModels[gi];
-          const gemUrl = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(usedGemModel)}:generateContent?key=${encodeURIComponent(backend.apiKey)}`;
+          const gemUrl = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(usedGemModel)}:generateContent?key=${encodeURIComponent(cleanWsKey)}`;
           resp = await fetch(gemUrl, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
@@ -3811,7 +3823,7 @@
           return {
             ok: false,
             engine: 'Google Search (Gemini)',
-            error: `Gemini Search HTTP ${resp ? resp.status : 0}${lastErrDetail ? ': ' + lastErrDetail : ''}`
+            error: formatWsHttpError('Gemini Search', resp ? resp.status : 0, lastErrDetail)
           };
         }
 
@@ -3869,11 +3881,16 @@
 
       // 6. OpenAI Direct Responses API web_search fallback
       if (backend.id === 'openai') {
-        const oaiBase = String(backend.url || 'https://api.openai.com/v1').replace(/\/+$/, '');
+        const oaiBase = String(backend.url || 'https://api.openai.com/v1')
+          .replace(/\/+$/, '')
+          .replace(/\/chat\/completions$/i, '');
+        if (/^http:\/\//i.test(oaiBase) && window.location && window.location.protocol === 'https:') {
+          return { ok: false, engine: 'OpenAI Web', error: 'OpenAI Web URL uses http:// from an HTTPS page (blocked by Mixed Content). Use https://.' };
+        }
         const oaiHeaders = {
           'Content-Type': 'application/json',
           Accept: 'application/json',
-          Authorization: `Bearer ${backend.apiKey}`
+          Authorization: `Bearer ${cleanWsKey}`
         };
         const resp = await fetch(`${oaiBase}/responses`, {
           method: 'POST',
@@ -3889,7 +3906,7 @@
         });
         if (!resp.ok) {
           const detail = await parseResponseErrorText(resp);
-          return { ok: false, engine: 'OpenAI Web', error: `OpenAI Web HTTP ${resp.status}${detail ? ': ' + detail : ''}` };
+          return { ok: false, engine: 'OpenAI Web', error: formatWsHttpError('OpenAI Web', resp.status, detail) };
         }
         const data = await resp.json();
         let rawAnswer = typeof (data && data.output_text) === 'string' ? data.output_text : '';

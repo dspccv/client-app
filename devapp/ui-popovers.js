@@ -423,7 +423,10 @@
             if (willOpen && APP.chat && typeof APP.chat.fetchModelsForEndpoint === 'function') {
               const curList = APP.chat.getModelsForEndpoint(targetEp);
               const cEntry = APP.chat.getEndpointCacheEntry(targetEp);
-              if ((!Array.isArray(curList) || curList.length === 0) && !(cEntry && cEntry.loading)) {
+              const canFetchEp = targetEp.isOpenRouter ||
+                (targetEp.mode === 'custom_api' && Boolean(targetEp.apiKey || (targetEp.provider === 'custom' && targetEp.baseUrl))) ||
+                (targetEp.mode === 'self_host' && Boolean(targetEp.baseUrl));
+              if (canFetchEp && (!Array.isArray(curList) || curList.length === 0) && !(cEntry && cEntry.loading)) {
                 APP.chat.fetchModelsForEndpoint(targetEp, { showFeedback: false, force: false });
               }
             }
@@ -517,8 +520,9 @@
     const cacheEntry = APP.chat && typeof APP.chat.getEndpointCacheEntry === 'function'
       ? APP.chat.getEndpointCacheEntry(ep)
       : null;
-    const isLoading = Boolean((cacheEntry && cacheEntry.loading) || state.modelsLoading);
-    const errText = (cacheEntry && cacheEntry.error) || state.modelsError || '';
+    const isSameAsActive = Boolean(ep && activeEp && ep.cacheKey === activeEp.cacheKey);
+    const isLoading = Boolean((cacheEntry && cacheEntry.loading) || (isSameAsActive && state.modelsLoading));
+    const errText = (cacheEntry && cacheEntry.error) || (isSameAsActive ? state.modelsError : '') || '';
 
     let statusText = '';
     if (isLoading) {
@@ -937,6 +941,20 @@
       expandedModelEndpointKeys.clear();
       renderModelDropdownContent();
       positionPopover(anchorEl, { align: 'center', fixedWidth: 268 });
+
+      const avail = typeof getAvailableLlmEndpoints === 'function' ? getAvailableLlmEndpoints() : [];
+      if (avail.length === 1 && APP.chat && typeof APP.chat.fetchModelsForEndpoint === 'function') {
+        const onlyEp = avail[0];
+        const entry = APP.chat.getEndpointCacheEntry ? APP.chat.getEndpointCacheEntry(onlyEp) : null;
+        const canFetchOnly = onlyEp && (
+          onlyEp.isOpenRouter ||
+          (onlyEp.mode === 'custom_api' && Boolean(onlyEp.apiKey || (onlyEp.provider === 'custom' && onlyEp.baseUrl))) ||
+          (onlyEp.mode === 'self_host' && Boolean(onlyEp.baseUrl))
+        );
+        if (canFetchOnly && (!entry || (!entry.loading && (!Array.isArray(entry.models) || entry.models.length === 0) && !entry.error))) {
+          APP.chat.fetchModelsForEndpoint(onlyEp, { showFeedback: false, force: false });
+        }
+      }
     }
 
     if (type === 'urlPreset') {
@@ -945,14 +963,15 @@
       const targetId = anchorEl.dataset.urlTarget || '';
       const kind = anchorEl.dataset.urlKind || 'llm';
       const targetInput = targetId ? document.getElementById(targetId) : null;
-      const curUrl = normalizeEndpointUrl((targetInput && targetInput.value) || '');
+      const normOpts = (kind === 'llm' || kind === 'all') ? { forOpenAiCompat: true } : null;
+      const curUrl = normalizeEndpointUrl((targetInput && targetInput.value) || '', normOpts);
       const list = (PROVIDER_URL_PRESETS && PROVIDER_URL_PRESETS[kind])
         || (PROVIDER_URL_PRESETS && PROVIDER_URL_PRESETS.llm)
         || [];
 
       let html = '<div class="mdd-list">';
       list.forEach((p) => {
-        const pUrl = normalizeEndpointUrl(p.url || '');
+        const pUrl = normalizeEndpointUrl(p.url || '', normOpts);
         const sel = curUrl.toLowerCase() === pUrl.toLowerCase() ? 'selected' : '';
         const sub = p.url ? p.url.replace(/^https?:\/\//i, '') : 'Detect automatically from key';
         html += `
@@ -1292,7 +1311,7 @@
           persistSettings();
           closePopover();
           const ep = getDraftEndpointConfigForBlock('custom_api');
-          if (APP.chat && typeof APP.chat.fetchModelsForEndpoint === 'function' && (ep.isOpenRouter || ep.apiKey)) {
+          if (APP.chat && typeof APP.chat.fetchModelsForEndpoint === 'function' && (ep.isOpenRouter || ep.apiKey || (ep.provider === 'custom' && ep.baseUrl))) {
             APP.chat.fetchModelsForEndpoint(ep, { showFeedback: false, force: false });
           }
         });
@@ -1312,7 +1331,7 @@
       const cacheEntry = APP.chat && typeof APP.chat.getEndpointCacheEntry === 'function'
         ? APP.chat.getEndpointCacheEntry(ep)
         : null;
-      const canFetch = ep.isOpenRouter || (blockKind === 'custom_api' ? Boolean(ep.apiKey) : Boolean(ep.baseUrl));
+      const canFetch = ep.isOpenRouter || (ep.mode === 'custom_api' ? Boolean(ep.apiKey || (ep.provider === 'custom' && ep.baseUrl)) : Boolean(ep.baseUrl));
       if (canFetch && (!cacheEntry || (!cacheEntry.loading && (!Array.isArray(cacheEntry.models) || cacheEntry.models.length === 0) && !cacheEntry.error))) {
         if (APP.chat && typeof APP.chat.fetchModelsForEndpoint === 'function') {
           APP.chat.fetchModelsForEndpoint(ep, { showFeedback: false, force: false });

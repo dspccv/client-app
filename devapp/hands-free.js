@@ -132,8 +132,8 @@
   const HF_SWIPE_MIN_DURATION_MS = 85;
   const HF_SWIPE_MAX_VISUAL_PX = 58;
   const HF_HEADSET_MINI_SVG = '<svg class="hf-pill-headset" viewBox="0 0 24 24" aria-hidden="true"><path d="M4.5 13v-1.8a7.5 7.5 0 0 1 15 0V13"></path><rect x="3" y="12" width="3.4" height="5.4" rx="1.6"></rect><rect x="17.6" y="12" width="3.4" height="5.4" rx="1.6"></rect><path d="M19.3 17.4v.6a2.8 2.8 0 0 1-2.8 2.8h-2.8"></path><circle cx="12.5" cy="20.8" r="1.05" fill="currentColor" stroke="none"></circle></svg>';
-  const HF_SWIPE_ARROW_UP_SVG = '<svg class="hf-pill-arrow is-up" viewBox="0 0 14 14" aria-hidden="true"><path d="M6.35 1.18Q7.00 0.35 7.65 1.18L13.00 8.02Q13.65 8.85 12.60 8.85L10.10 8.85Q9.55 8.85 9.55 9.40L9.55 12.55Q9.55 13.65 8.45 13.65L5.55 13.65Q4.45 13.65 4.45 12.55L4.45 9.40Q4.45 8.85 3.90 8.85L1.40 8.85Q0.35 8.85 1.00 8.02Z"></path></svg>';
-  const HF_SWIPE_ARROW_DOWN_SVG = '<svg class="hf-pill-arrow is-down" viewBox="0 0 14 14" aria-hidden="true"><path d="M6.35 12.82Q7.00 13.65 7.65 12.82L13.00 5.98Q13.65 5.15 12.60 5.15L10.10 5.15Q9.55 5.15 9.55 4.60L9.55 1.45Q9.55 0.35 8.45 0.35L5.55 0.35Q4.45 0.35 4.45 1.45L4.45 4.60Q4.45 5.15 3.90 5.15L1.40 5.15Q0.35 5.15 1.00 5.98Z"></path></svg>';
+  const HF_SWIPE_CHEV_UP_SVG = '<svg class="hf-pill-chev is-up" viewBox="0 0 24 24" aria-hidden="true"><polyline points="5 15 12 8 19 15"></polyline></svg>';
+  const HF_SWIPE_CHEV_DOWN_SVG = '<svg class="hf-pill-chev is-down" viewBox="0 0 24 24" aria-hidden="true"><polyline points="5 9 12 16 19 9"></polyline></svg>';
 
   function canSwipeDownForPhase(p = phase) {
     return p === 'thinking' || p === 'generating' || p === 'speaking' || p === 'audio_paused';
@@ -575,13 +575,12 @@
         left: 50% !important;
         z-index: 3 !important;
         display: inline-flex !important;
-        flex-direction: column !important;
+        flex-direction: row !important;
         align-items: center !important;
         justify-content: center !important;
-        gap: 3px !important;
-        min-width: 156px !important;
-        max-width: calc(100% - 28px) !important;
-        padding: 11px 24px 12px !important;
+        min-width: 0 !important;
+        max-width: calc(100% - 20px) !important;
+        padding: 8px 16px !important;
         border-radius: 9999px !important;
         background: var(--cs-chat-bg, var(--bg, #000000)) !important;
         box-shadow: none !important;
@@ -611,22 +610,6 @@
       html.cs-chat-light #handsFreeOverlay .hf-action-pill.is-armed {
         background: color-mix(in srgb, var(--cs-chat-bg, var(--bg, #000000)) 92%, #000000) !important;
       }
-      #handsFreeOverlay .hf-action-pill .hf-pill-title {
-        display: block !important;
-        font-family: var(--font-sans) !important;
-        font-size: 21px !important;
-        font-weight: 500 !important;
-        line-height: 1.16 !important;
-        letter-spacing: -0.015em !important;
-        color: #ffffff !important;
-        transition: color 0.38s ease !important;
-      }
-      html.cs-chat-light #handsFreeOverlay .hf-action-pill:not(.is-ai-speaking) .hf-pill-title {
-        color: rgba(20, 21, 25, 0.96) !important;
-      }
-      #handsFreeOverlay .hf-action-pill.is-ai-speaking .hf-pill-title {
-        color: var(--hf-ai-pill-color, var(--hf-ai-color, #B8ECFF)) !important;
-      }
       #handsFreeOverlay .hf-action-pill .hf-pill-sub {
         display: inline-flex !important;
         align-items: center !important;
@@ -634,41 +617,57 @@
         gap: 6px !important;
         max-width: 100% !important;
         font-family: var(--font-sans) !important;
-        font-size: 14.5px !important;
+        font-size: 14px !important;
         font-weight: 500 !important;
         line-height: 1.24 !important;
         letter-spacing: -0.008em !important;
-        color: rgba(204, 212, 232, 0.68) !important;
+        color: rgba(204, 212, 232, 0.72) !important;
         overflow: visible !important;
       }
       html.cs-chat-light #handsFreeOverlay .hf-action-pill .hf-pill-sub {
-        color: rgba(20, 21, 25, 0.68) !important;
+        color: rgba(20, 21, 25, 0.72) !important;
       }
       #handsFreeOverlay .hf-action-pill.is-armed .hf-pill-sub {
-        color: rgba(224, 230, 246, 0.86) !important;
+        color: rgba(226, 232, 248, 0.90) !important;
       }
       html.cs-chat-light #handsFreeOverlay .hf-action-pill.is-armed .hf-pill-sub {
-        color: rgba(20, 21, 25, 0.88) !important;
+        color: rgba(20, 21, 25, 0.90) !important;
       }
       #handsFreeOverlay .hf-action-pill .hf-pill-sub-text {
         display: inline-flex !important;
         align-items: center !important;
-        gap: 5px !important;
+        gap: 4px !important;
         min-width: 0 !important;
         overflow: hidden !important;
         text-overflow: ellipsis !important;
       }
-      #handsFreeOverlay .hf-action-pill .hf-pill-arrow {
-        width: 14px !important;
-        height: 13.5px !important;
+      #handsFreeOverlay .hf-action-pill .hf-pill-hs-inline {
+        display: inline-flex !important;
+        align-items: center !important;
+        gap: 2.5px !important;
         flex-shrink: 0 !important;
-        fill: currentColor !important;
-        stroke: none !important;
+      }
+      #handsFreeOverlay .hf-action-pill .hf-pill-chev {
+        width: 18px !important;
+        height: 18px !important;
+        flex-shrink: 0 !important;
+        fill: none !important;
+        stroke: currentColor !important;
+        stroke-width: 2.55 !important;
+        stroke-linecap: round !important;
+        stroke-linejoin: round !important;
+        color: rgba(218, 224, 240, 0.86) !important;
         display: block !important;
       }
+      html.cs-chat-light #handsFreeOverlay .hf-action-pill .hf-pill-chev {
+        color: rgba(20, 21, 25, 0.84) !important;
+      }
+      #handsFreeOverlay .hf-action-pill.is-armed .hf-pill-chev {
+        color: rgba(238, 242, 255, 0.96) !important;
+      }
       #handsFreeOverlay .hf-action-pill .hf-pill-headset {
-        width: 15px !important;
-        height: 15px !important;
+        width: 14.5px !important;
+        height: 14.5px !important;
         flex-shrink: 0 !important;
         stroke: currentColor !important;
         fill: none !important;
@@ -702,7 +701,7 @@
         position: absolute;
         inset: 0;
         z-index: 44;
-        background: rgba(4, 5, 10, 0.78);
+        background: rgba(4, 5, 10, 0.88);
         opacity: 0;
         visibility: hidden;
         pointer-events: none;
@@ -723,7 +722,7 @@
           visibility 0s linear 0s;
       }
       html.cs-chat-light body.hands-free-active #hfMicScrim {
-        background: rgba(4, 5, 10, 0.85);
+        background: rgba(4, 5, 10, 0.95);
       }
 
       /* Lift ring and swipe pills strictly above #hfMicScrim (52) & lifted custom pill (53) */
@@ -820,8 +819,8 @@
     const availAbove = Math.max(0, ringTopLocal - chatTopLocal);
     const availBelow = Math.max(0, chatBotLocal - ringBotLocal);
 
-    const topPillH = topActionPillEl.offsetHeight || 66;
-    const botPillH = bottomActionPillEl.offsetHeight || 66;
+    const topPillH = topActionPillEl.offsetHeight || 36;
+    const botPillH = bottomActionPillEl.offsetHeight || 36;
     const halfPill = Math.max(topPillH, botPillH) * 0.5;
     const minDist = halfPill + 10;
     const idealDist = Math.min(availAbove, availBelow) * 0.5;
@@ -844,35 +843,32 @@
     const topSig = state.handsFree ? 'exit' : 'off';
     if (topSig !== lastTopPillSig) {
       lastTopPillSig = topSig;
-      topActionPillEl.innerHTML = `<span class="hf-pill-title">Exit</span><span class="hf-pill-sub">${HF_SWIPE_ARROW_UP_SVG}<span class="hf-pill-sub-text">Swipe up</span>${HF_SWIPE_ARROW_UP_SVG}</span>`;
+      topActionPillEl.innerHTML = `<span class="hf-pill-sub">${HF_SWIPE_CHEV_UP_SVG}<span class="hf-pill-sub-text">Swipe up to exit</span></span>`;
     }
-    topActionPillEl.classList.toggle('is-ai-speaking', Boolean(state.handsFree && isAiAudioActive));
+    topActionPillEl.classList.remove('is-ai-speaking');
     topActionPillEl.classList.toggle('is-hidden', !state.handsFree);
     topActionPillEl.setAttribute('aria-hidden', 'true');
 
     const showBottom = Boolean(state.handsFree && canSwipeDownForPhase(phase));
-    const botTitle = isAiAudioActive ? 'Interrupt' : 'Cancel request';
+    const actionVerb = isAiAudioActive ? 'interrupt' : 'cancel';
     const hsHint = formatSecondaryHeadsetHint();
-    const botSubSig = showBottom ? hsHint : 'hidden';
+    const botSig = showBottom ? `${actionVerb}|${hsHint}` : 'hidden';
 
     if (showBottom) {
-      let titleEl = bottomActionPillEl.querySelector('.hf-pill-title');
-      if (!titleEl || botSubSig !== lastBottomPillSig) {
-        lastBottomPillSig = botSubSig;
+      if (botSig !== lastBottomPillSig) {
+        lastBottomPillSig = botSig;
         const safeHint = hsHint
           ? (typeof escapeHtml === 'function' ? escapeHtml(hsHint) : hsHint)
           : '';
         const subContent = safeHint
-          ? `<span class="hf-pill-sub-text"><span>Swipe down / ${safeHint}</span>${HF_HEADSET_MINI_SVG}</span>`
-          : '<span class="hf-pill-sub-text"><span>Swipe down</span></span>';
-        bottomActionPillEl.innerHTML = `<span class="hf-pill-title">${botTitle}</span><span class="hf-pill-sub">${HF_SWIPE_ARROW_DOWN_SVG}${subContent}${HF_SWIPE_ARROW_DOWN_SVG}</span>`;
-      } else if (titleEl.textContent !== botTitle) {
-        titleEl.textContent = botTitle;
+          ? `<span class="hf-pill-sub-text"><span>Swipe down or</span><span class="hf-pill-hs-inline">${HF_HEADSET_MINI_SVG}<span>${safeHint}</span></span><span>to ${actionVerb}</span></span>`
+          : `<span class="hf-pill-sub-text"><span>Swipe down to ${actionVerb}</span></span>`;
+        bottomActionPillEl.innerHTML = `<span class="hf-pill-sub">${HF_SWIPE_CHEV_DOWN_SVG}${subContent}</span>`;
       }
     } else {
       lastBottomPillSig = 'hidden';
     }
-    bottomActionPillEl.classList.toggle('is-ai-speaking', Boolean(showBottom && isAiAudioActive));
+    bottomActionPillEl.classList.remove('is-ai-speaking');
     bottomActionPillEl.classList.toggle('is-hidden', !showBottom);
     bottomActionPillEl.setAttribute('aria-hidden', 'true');
     if (state.handsFree) {
@@ -1134,7 +1130,7 @@
     const cy = cssSize * 0.5;
     const baseThickness = Math.max(22, Math.round(hudBtnSize * 0.118));
     const outerR = (hudBtnSize * 0.5) - (baseThickness * 0.02);
-    const ringThickness = Math.max(20, Math.round(baseThickness * 0.9));
+    const ringThickness = baseThickness;
     const R = outerR - (ringThickness * 0.5);
     const innerR = Math.max(36, R - ringThickness * 0.5);
     const tSec = nowMs * 0.001;

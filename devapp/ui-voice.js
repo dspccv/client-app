@@ -19,7 +19,7 @@
     getTtsProfile, inferPresetTtsId, getTtsTagMode, ttsModelSupportsTagPack, ttsModelSupportsPrompt,
     normalizeTagPack, parseStageTagsInput,
     clampTtsTemperature, clampTtsTopP, clampTtsTopK,
-    normalizeTtsSeed, normalizeEndpointUrl, normalizeSelfHostUrl,
+    normalizeTtsSeed, sanitizeApiKey, normalizeEndpointUrl, normalizeSelfHostUrl, detectCustomApiProvider, getProviderDisplayLabel,
     getTtsVendorIcon,
     clampDspMacroPercent, clampDspEqDb, normalizeDspPreset, generateVoiceId, normalizeVoicePreset,
     resolveVoicePresetKey, getPersonasLinkedToVoice, ensureVoicePresetsNormalized, isVoiceDraftDirty,
@@ -1046,12 +1046,12 @@
         customModelEnabled: Boolean(state.voiceDraft && state.voiceDraft.customModelEnabled),
         customApiEnabled: Boolean(state.voiceDraft && state.voiceDraft.customApiEnabled),
         customApiUrl: normalizeEndpointUrl((state.voiceDraft && state.voiceDraft.customApiUrl) || ''),
-        customApiKey: String((state.voiceDraft && state.voiceDraft.customApiKey) || '').trim(),
+        customApiKey: sanitizeApiKey((state.voiceDraft && state.voiceDraft.customApiKey) || ''),
         customApiModel: String((state.voiceDraft && state.voiceDraft.customApiModel) || '').trim(),
         customApiVoice: String((state.voiceDraft && state.voiceDraft.customApiVoice) || '').trim(),
         selfHostEnabled: Boolean(state.voiceDraft && state.voiceDraft.selfHostEnabled),
         selfHostUrl: normalizeSelfHostUrl((state.voiceDraft && state.voiceDraft.selfHostUrl) || ''),
-        selfHostApiKey: String((state.voiceDraft && state.voiceDraft.selfHostApiKey) || '').trim(),
+        selfHostApiKey: sanitizeApiKey((state.voiceDraft && state.voiceDraft.selfHostApiKey) || ''),
         selfHostModel: String((state.voiceDraft && state.voiceDraft.selfHostModel) || '').trim(),
         selfHostVoice: String((state.voiceDraft && state.voiceDraft.selfHostVoice) || '').trim()
       }),
@@ -3232,31 +3232,32 @@
           stopTtsOnManualVoiceChange('manual_voice_change');
         }
         state.voiceDraft[key] = val;
+        if (key === 'customApiKey' || key === 'customApiUrl') {
+          syncVoiceModelApiUI();
+        }
         syncAudioDirtyBar();
         persistSettings();
       });
-      el.addEventListener('change', () => {
+      const commitVal = () => {
         const val = normFn ? normFn(el.value) : String(el.value || '').trim().slice(0, maxLen);
+        if (val !== state.voiceDraft[key]) {
+          stopTtsOnManualVoiceChange('manual_voice_change');
+        }
         state.voiceDraft[key] = val;
         if (el.value !== val) el.value = val;
         syncAudioPanelUI();
         persistSettings();
-      });
-      el.addEventListener('blur', () => {
-        const val = normFn ? normFn(el.value) : String(el.value || '').trim().slice(0, maxLen);
-        state.voiceDraft[key] = val;
-        if (el.value !== val) el.value = val;
-        syncAudioPanelUI();
-        persistSettings();
-      });
+      };
+      el.addEventListener('change', commitVal);
+      el.addEventListener('blur', commitVal);
     };
 
     bindVoiceApiInput(vCustomApiUrlInput, 'customApiUrl', (v) => normalizeEndpointUrl(v), 320);
-    bindVoiceApiInput(vCustomApiKeyInput, 'customApiKey', null, 256);
+    bindVoiceApiInput(vCustomApiKeyInput, 'customApiKey', (v) => sanitizeApiKey(v), 256);
     bindVoiceApiInput(vCustomApiModelInput, 'customApiModel', null, 160);
     bindVoiceApiInput(vCustomApiVoiceInput, 'customApiVoice', null, 128);
     bindVoiceApiInput(vSelfHostUrlInput, 'selfHostUrl', (v) => normalizeSelfHostUrl(v), 320);
-    bindVoiceApiInput(vSelfHostKeyInput, 'selfHostApiKey', null, 256);
+    bindVoiceApiInput(vSelfHostKeyInput, 'selfHostApiKey', (v) => sanitizeApiKey(v), 256);
     bindVoiceApiInput(vSelfHostModelInput, 'selfHostModel', null, 160);
     bindVoiceApiInput(vSelfHostVoiceInput, 'selfHostVoice', null, 128);
 
@@ -3264,12 +3265,20 @@
       vSelfHostRefreshBtn.addEventListener('click', (e) => {
         e.stopPropagation();
         if (state.micState !== 'idle' || vSelfHostRefreshBtn.disabled) return;
+        const cleanUrl = vSelfHostUrlInput
+          ? normalizeSelfHostUrl(vSelfHostUrlInput.value)
+          : normalizeSelfHostUrl((state.voiceDraft && state.voiceDraft.selfHostUrl) || '');
+        const cleanKey = vSelfHostKeyInput
+          ? sanitizeApiKey(vSelfHostKeyInput.value)
+          : sanitizeApiKey((state.voiceDraft && state.voiceDraft.selfHostApiKey) || '');
+        if (state.voiceDraft) {
+          state.voiceDraft.selfHostUrl = cleanUrl;
+          state.voiceDraft.selfHostApiKey = cleanKey;
+        }
+        if (vSelfHostUrlInput && vSelfHostUrlInput.value !== cleanUrl) vSelfHostUrlInput.value = cleanUrl;
+        if (vSelfHostKeyInput && vSelfHostKeyInput.value !== cleanKey) vSelfHostKeyInput.value = cleanKey;
         if (APP.tts && typeof APP.tts.fetchSelfHostVoices === 'function') {
-          APP.tts.fetchSelfHostVoices(
-            state.voiceDraft && state.voiceDraft.selfHostUrl,
-            state.voiceDraft && state.voiceDraft.selfHostApiKey,
-            { showFeedback: true }
-          );
+          APP.tts.fetchSelfHostVoices(cleanUrl, cleanKey, { showFeedback: true });
         }
       });
     }
@@ -3336,6 +3345,19 @@
         if (el.value !== s) el.value = s;
       }
     };
+    const vApiUrlEl = document.getElementById('voiceCustomApiUrlInput');
+    if (vApiUrlEl) {
+      const cleanVoiceKey = sanitizeApiKey(d.customApiKey || '');
+      const cleanVoiceUrl = normalizeEndpointUrl(d.customApiUrl || '');
+      if (!cleanVoiceKey && !cleanVoiceUrl) {
+        vApiUrlEl.placeholder = 'Auto (detect by key)';
+      } else {
+        const detProv = detectCustomApiProvider(cleanVoiceKey, 'auto', cleanVoiceUrl);
+        vApiUrlEl.placeholder = (detProv === 'custom' && !cleanVoiceUrl && cleanVoiceKey)
+          ? 'Enter Endpoint URL'
+          : `Auto (${getProviderDisplayLabel(detProv, cleanVoiceUrl)})`;
+      }
+    }
     setVal('voiceCustomApiUrlInput', d.customApiUrl);
     setVal('voiceCustomApiKeyInput', d.customApiKey);
     setVal('voiceCustomApiModelInput', d.customApiModel);

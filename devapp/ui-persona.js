@@ -24,7 +24,7 @@
   const {
     persistSettings, getTtsProfile, inferPresetTtsId,
     normalizeAiHistoryAccess, normalizeAiPersonaAccess,
-    normalizeEndpointUrl, detectCustomApiProvider, getProviderDisplayLabel,
+    sanitizeApiKey, normalizeEndpointUrl, detectCustomApiProvider, getProviderDisplayLabel,
     normalizeLockReasoning, normalizeSelfHostUrl, getPersonaLockedModelId, getPersonaEndpointConfig,
     normalizeHexColor, normalizePersonaVisual, normalizePersona, normalizeCardMeta, isPersonaDraftDirty,
     generatePersonaId, normalizePersonaMode, normalizeTtsSpeechMode,
@@ -2795,7 +2795,7 @@
         persistSettings();
         if (nextOn && APP.chat && typeof APP.chat.fetchModelsForEndpoint === 'function') {
           const ep = getDraftEndpointConfigForBlock('custom_api');
-          if (ep.isOpenRouter || ep.apiKey) {
+          if (ep.isOpenRouter || ep.apiKey || (ep.provider === 'custom' && ep.baseUrl)) {
             APP.chat.fetchModelsForEndpoint(ep, { showFeedback: false, force: false });
           }
         }
@@ -2823,25 +2823,25 @@
 
     if (customApiUrlInput) {
       customApiUrlInput.addEventListener('input', () => {
-        state.personaDraft.customApiUrl = normalizeEndpointUrl(customApiUrlInput.value);
+        state.personaDraft.customApiUrl = normalizeEndpointUrl(customApiUrlInput.value, { forOpenAiCompat: true });
         state.personaDraft.customApiProvider = 'auto';
         syncPersonaUI();
         persistSettings();
       });
       customApiUrlInput.addEventListener('change', () => {
-        const clean = normalizeEndpointUrl(customApiUrlInput.value);
+        const clean = normalizeEndpointUrl(customApiUrlInput.value, { forOpenAiCompat: true });
         state.personaDraft.customApiUrl = clean;
         state.personaDraft.customApiProvider = 'auto';
         if (customApiUrlInput.value !== clean) customApiUrlInput.value = clean;
         syncPersonaUI();
         persistSettings();
         const ep = getDraftEndpointConfigForBlock('custom_api');
-        if (APP.chat && typeof APP.chat.fetchModelsForEndpoint === 'function' && (ep.isOpenRouter || ep.apiKey)) {
+        if (APP.chat && typeof APP.chat.fetchModelsForEndpoint === 'function' && (ep.isOpenRouter || ep.apiKey || (ep.provider === 'custom' && ep.baseUrl))) {
           APP.chat.fetchModelsForEndpoint(ep, { showFeedback: false, force: false });
         }
       });
       customApiUrlInput.addEventListener('blur', () => {
-        const clean = normalizeEndpointUrl(customApiUrlInput.value);
+        const clean = normalizeEndpointUrl(customApiUrlInput.value, { forOpenAiCompat: true });
         state.personaDraft.customApiUrl = clean;
         if (customApiUrlInput.value !== clean) customApiUrlInput.value = clean;
         syncPersonaUI();
@@ -2851,27 +2851,35 @@
 
     if (customApiKeyInput) {
       customApiKeyInput.addEventListener('input', () => {
-        state.personaDraft.customApiKey = customApiKeyInput.value.trim().slice(0, 256);
+        state.personaDraft.customApiKey = sanitizeApiKey(customApiKeyInput.value);
         syncPersonaUI();
         persistSettings();
         clearTimeout(customApiKeyFetchTimer);
         if (state.personaDraft.customApiKey.length >= 12) {
           customApiKeyFetchTimer = setTimeout(() => {
             customApiKeyFetchTimer = null;
-            if (APP.chat && typeof APP.chat.fetchModelsForEndpoint === 'function') {
-              APP.chat.fetchModelsForEndpoint(getDraftEndpointConfigForBlock('custom_api'), { showFeedback: false, force: false });
+            const ep = getDraftEndpointConfigForBlock('custom_api');
+            if (APP.chat && typeof APP.chat.fetchModelsForEndpoint === 'function' && (ep.isOpenRouter || ep.baseUrl)) {
+              APP.chat.fetchModelsForEndpoint(ep, { showFeedback: false, force: false });
             }
           }, 700);
         }
       });
-      customApiKeyInput.addEventListener('blur', () => {
+      const commitPersonaApiKey = () => {
         clearTimeout(customApiKeyFetchTimer);
         customApiKeyFetchTimer = null;
+        const clean = sanitizeApiKey(customApiKeyInput.value);
+        state.personaDraft.customApiKey = clean;
+        if (customApiKeyInput.value !== clean) customApiKeyInput.value = clean;
+        syncPersonaUI();
+        persistSettings();
         const ep = getDraftEndpointConfigForBlock('custom_api');
-        if (APP.chat && typeof APP.chat.fetchModelsForEndpoint === 'function' && (ep.isOpenRouter || ep.apiKey)) {
+        if (APP.chat && typeof APP.chat.fetchModelsForEndpoint === 'function' && (ep.isOpenRouter || (ep.apiKey && ep.baseUrl) || (ep.provider === 'custom' && ep.baseUrl))) {
           APP.chat.fetchModelsForEndpoint(ep, { showFeedback: false, force: false });
         }
-      });
+      };
+      customApiKeyInput.addEventListener('change', commitPersonaApiKey);
+      customApiKeyInput.addEventListener('blur', commitPersonaApiKey);
     }
 
     if (customApiRefreshBtn) {
@@ -2904,16 +2912,23 @@
 
     if (selfHostKeyInput) {
       selfHostKeyInput.addEventListener('input', () => {
-        state.personaDraft.selfHostApiKey = selfHostKeyInput.value.trim().slice(0, 256);
+        state.personaDraft.selfHostApiKey = sanitizeApiKey(selfHostKeyInput.value);
         syncPersonaDirtyBar();
         persistSettings();
       });
-      selfHostKeyInput.addEventListener('blur', () => {
+      const commitPersonaShKey = () => {
+        const clean = sanitizeApiKey(selfHostKeyInput.value);
+        state.personaDraft.selfHostApiKey = clean;
+        if (selfHostKeyInput.value !== clean) selfHostKeyInput.value = clean;
+        syncPersonaDirtyBar();
+        persistSettings();
         const ep = getDraftEndpointConfigForBlock('self_host');
         if (/^https?:\/\//i.test(ep.baseUrl) && APP.chat && typeof APP.chat.fetchModelsForEndpoint === 'function') {
           APP.chat.fetchModelsForEndpoint(ep, { showFeedback: false, force: false });
         }
-      });
+      };
+      selfHostKeyInput.addEventListener('change', commitPersonaShKey);
+      selfHostKeyInput.addEventListener('blur', commitPersonaShKey);
     }
 
     if (selfHostRefreshBtn) {
@@ -3265,7 +3280,9 @@
     const apiUrlInput = document.getElementById('personaCustomApiUrlInput');
     if (apiUrlInput) {
       const detectedProv = detectCustomApiProvider(d.customApiKey, 'auto', d.customApiUrl);
-      apiUrlInput.placeholder = `Auto (${getProviderDisplayLabel(detectedProv, d.customApiUrl)})`;
+      apiUrlInput.placeholder = (detectedProv === 'custom' && !d.customApiUrl && d.customApiKey)
+        ? 'Enter Endpoint URL'
+        : `Auto (${getProviderDisplayLabel(detectedProv, d.customApiUrl)})`;
       if (apiUrlInput !== document.activeElement) {
         const nextUrl = typeof d.customApiUrl === 'string' ? d.customApiUrl : '';
         if (apiUrlInput.value !== nextUrl) apiUrlInput.value = nextUrl;

@@ -15,7 +15,7 @@
     normalizePinMode, getPinDigitLength, normalizePinHash, hashPinCode, isPinLockActive, syncPinLockCacheFlag,
     clampColorSchemeAxis, clampColorSchemeRimWidth, normalizeColorScheme, applyColorScheme, normalizeHexColor,
     normalizeColorSchemePreset, normalizeColorSchemePresets, buildColorSchemePresetExportPayload, parseColorSchemePresetFile,
-    normalizeEndpointUrl, normalizeSelfHostUrl, detectCustomApiProvider, getProviderDisplayLabel,
+    sanitizeApiKey, normalizeEndpointUrl, normalizeSelfHostUrl, detectCustomApiProvider, getProviderDisplayLabel,
     normalizeCustomProviderEntries, normalizeGlobalSelfHost, normalizeCustomStt,
     normalizeWebSearchUrl, normalizeWebSearch, resolveWebSearchBackend,
     getGlobalLlmEndpoints, findGlobalKeyForProvider, getActivePersona,
@@ -671,20 +671,21 @@
   let customKeySeq = 1;
 
   function computeCustomEntryBadge(entry) {
-    const key = String((entry && entry.apiKey) || '').trim();
+    const key = sanitizeApiKey((entry && entry.apiKey) || '');
     const url = normalizeEndpointUrl((entry && entry.url) || '');
     if (!key && !url) return 'Auto';
     const prov = detectCustomApiProvider(key, 'auto', url);
+    if (prov === 'custom' && !url) return 'Set URL';
     return getProviderDisplayLabel(prov, url);
   }
 
   function syncLegacyElevenKeyFromCustomEntries() {
-    const match = typeof findGlobalKeyForProvider === 'function' ? findGlobalKeyForProvider('elevenlabs') : null;
     const matchedEntry = customProviderEntries.find((e) => {
-      if (!e || !String(e.apiKey || '').trim()) return false;
-      return detectCustomApiProvider(e.apiKey, 'auto', e.url) === 'elevenlabs';
+      const k = sanitizeApiKey((e && e.apiKey) || '');
+      if (!k) return false;
+      return detectCustomApiProvider(k, 'auto', e.url) === 'elevenlabs';
     });
-    const nextEleven = matchedEntry ? String(matchedEntry.apiKey).trim() : (match ? match.apiKey : '');
+    const nextEleven = matchedEntry ? sanitizeApiKey(matchedEntry.apiKey) : '';
     if (nextEleven !== (state.apiKeys.elevenlabs || '')) {
       state.apiKeys.elevenlabs = nextEleven;
       if (elevenKeyInput) elevenKeyInput.value = nextEleven;
@@ -697,8 +698,8 @@
 
   function fetchModelsForCustomKeyEntry(entry, showFeedback = false) {
     if (!entry) return;
-    const key = String(entry.apiKey || '').trim();
-    const url = normalizeEndpointUrl(entry.url || '');
+    const key = sanitizeApiKey(entry.apiKey || '');
+    const url = normalizeEndpointUrl(entry.url || '', { forOpenAiCompat: true });
     if (!key && !url) {
       if (showFeedback) showToast('Enter an API key or Endpoint URL first');
       return;
@@ -716,6 +717,10 @@
       if (showFeedback) showToast('Fish Audio key saved (use in Persona Voice)');
       return;
     }
+    if (prov === 'custom' && !url) {
+      if (showFeedback) showToast('Select a provider preset or enter Endpoint URL for this key');
+      return;
+    }
     const globals = typeof getGlobalLlmEndpoints === 'function' ? getGlobalLlmEndpoints() : [];
     const targetEp = globals.find((ep) => ep && ep.apiKey === key && (!url || ep.explicitUrl === url || ep.baseUrl === url));
     if (targetEp && APP.chat && typeof APP.chat.fetchModelsForEndpoint === 'function') {
@@ -729,7 +734,7 @@
     const normalized = normalizeCustomProviderEntries(
       customProviderEntries.map((e) => ({
         id: e.id,
-        apiKey: String((e && e.apiKey) || '').trim(),
+        apiKey: sanitizeApiKey((e && e.apiKey) || ''),
         url: normalizeEndpointUrl((e && e.url) || '')
       }))
     );
@@ -817,7 +822,11 @@
       inp.id = keyInputId;
       inp.className = 'drawer-custom-key-input';
       inp.placeholder = 'API key...';
-      inp.autocomplete = 'off';
+      inp.autocomplete = 'new-password';
+      inp.setAttribute('autocorrect', 'off');
+      inp.setAttribute('autocapitalize', 'off');
+      inp.setAttribute('data-lpignore', 'true');
+      inp.setAttribute('data-1p-ignore', '');
       inp.spellcheck = false;
       inp.value = entry.apiKey || '';
 
@@ -826,19 +835,23 @@
       };
 
       inp.addEventListener('input', () => {
-        entry.apiKey = (inp.value || '').trim();
+        entry.apiKey = sanitizeApiKey(inp.value || '');
         updateBadge();
         persistCustomProviderKeys(false);
       });
       inp.addEventListener('change', () => {
-        entry.apiKey = (inp.value || '').trim();
+        const clean = sanitizeApiKey(inp.value || '');
+        entry.apiKey = clean;
+        if (inp.value !== clean) inp.value = clean;
         updateBadge();
-        persistCustomProviderKeys(true, entry);
+        persistCustomProviderKeys(true, clean ? entry : null);
       });
       inp.addEventListener('blur', () => {
-        entry.apiKey = (inp.value || '').trim();
+        const clean = sanitizeApiKey(inp.value || '');
+        entry.apiKey = clean;
+        if (inp.value !== clean) inp.value = clean;
         updateBadge();
-        persistCustomProviderKeys(true, entry.apiKey ? entry : null);
+        persistCustomProviderKeys(true, clean ? entry : null);
       });
 
       const pasteBtn = document.createElement('button');
@@ -851,8 +864,13 @@
         if (state.micState !== 'idle') return;
         const pasted = await readClipboardKeyText();
         if (!pasted) return;
-        entry.apiKey = pasted;
-        inp.value = pasted;
+        const clean = sanitizeApiKey(pasted);
+        if (!clean) {
+          showToast('Clipboard has no valid API key');
+          return;
+        }
+        entry.apiKey = clean;
+        inp.value = clean;
         updateBadge();
         persistCustomProviderKeys(true, entry);
         showToast('API key pasted');
@@ -910,6 +928,8 @@
       urlInp.className = 'url-combo-input';
       urlInp.placeholder = 'Auto (detect by key)';
       urlInp.autocomplete = 'off';
+      urlInp.setAttribute('autocorrect', 'off');
+      urlInp.setAttribute('autocapitalize', 'off');
       urlInp.spellcheck = false;
       urlInp.value = entry.url || '';
 
@@ -923,7 +943,8 @@
         entry.url = clean;
         if (urlInp.value !== clean) urlInp.value = clean;
         updateBadge();
-        persistCustomProviderKeys(true, entry.apiKey ? entry : null);
+        const shouldFetch = Boolean(entry.apiKey || (clean && detectCustomApiProvider(entry.apiKey, 'auto', clean) === 'custom'));
+        persistCustomProviderKeys(true, shouldFetch ? entry : null);
       });
       urlInp.addEventListener('blur', () => {
         const clean = normalizeEndpointUrl(urlInp.value || '');
@@ -960,8 +981,13 @@
       refreshBtn.addEventListener('click', (e) => {
         e.stopPropagation();
         if (state.micState !== 'idle') return;
-        entry.apiKey = (inp.value || '').trim();
-        entry.url = normalizeEndpointUrl(urlInp.value || '');
+        const cleanK = sanitizeApiKey(inp.value || '');
+        const cleanU = normalizeEndpointUrl(urlInp.value || '');
+        entry.apiKey = cleanK;
+        entry.url = cleanU;
+        if (inp.value !== cleanK) inp.value = cleanK;
+        if (urlInp.value !== cleanU) urlInp.value = cleanU;
+        updateBadge();
         persistCustomProviderKeys(true);
         fetchModelsForCustomKeyEntry(entry, true);
       });
@@ -1006,7 +1032,7 @@
           url: e.url || '',
           visible: false
         }));
-      } else {
+      } else if (!state.hydrated) {
         const rec = typeof idbGet === 'function' ? await idbGet('kv', CUSTOM_KEYS_KV_ID) : null;
         const savedList = rec && Array.isArray(rec.value) ? rec.value : null;
         if (savedList && savedList.length > 0) {
@@ -1140,12 +1166,17 @@
   }
   if (drawerSelfHostKeyInput) {
     drawerSelfHostKeyInput.addEventListener('input', () => {
-      state.globalSelfHost = normalizeGlobalSelfHost(Object.assign({}, state.globalSelfHost, { apiKey: drawerSelfHostKeyInput.value }));
+      state.globalSelfHost = normalizeGlobalSelfHost(Object.assign({}, state.globalSelfHost, { apiKey: sanitizeApiKey(drawerSelfHostKeyInput.value) }));
       persistSettings(false);
     });
-    drawerSelfHostKeyInput.addEventListener('blur', () => {
+    const commitDrawerShKey = () => {
+      const clean = sanitizeApiKey(drawerSelfHostKeyInput.value || '');
+      state.globalSelfHost = normalizeGlobalSelfHost(Object.assign({}, state.globalSelfHost, { apiKey: clean }));
+      if (drawerSelfHostKeyInput.value !== clean) drawerSelfHostKeyInput.value = clean;
       applyGlobalSelfHostUpdate({ immediate: true, fetch: Boolean(state.globalSelfHost.url), force: false });
-    });
+    };
+    drawerSelfHostKeyInput.addEventListener('change', commitDrawerShKey);
+    drawerSelfHostKeyInput.addEventListener('blur', commitDrawerShKey);
   }
   if (drawerSelfHostManualModelInput) {
     drawerSelfHostManualModelInput.addEventListener('input', () => {
@@ -1239,12 +1270,12 @@
 
   if (webSearchApiKeyInput) {
     webSearchApiKeyInput.addEventListener('input', () => {
-      state.webSearch = normalizeWebSearch(Object.assign({}, state.webSearch, { apiKey: webSearchApiKeyInput.value }));
+      state.webSearch = normalizeWebSearch(Object.assign({}, state.webSearch, { apiKey: sanitizeApiKey(webSearchApiKeyInput.value) }));
       syncWebSearchUI();
       persistSettings(false);
     });
     const commitWsKey = () => {
-      const clean = String(webSearchApiKeyInput.value || '').trim().slice(0, 256);
+      const clean = sanitizeApiKey(webSearchApiKeyInput.value || '');
       state.webSearch = normalizeWebSearch(Object.assign({}, state.webSearch, { apiKey: clean }));
       if (webSearchApiKeyInput.value !== clean) webSearchApiKeyInput.value = clean;
       syncWebSearchUI();
@@ -2142,10 +2173,10 @@
     });
   };
   bindSttInput(micCustomSttUrlInput, 'apiUrl', (v) => normalizeEndpointUrl(v));
-  bindSttInput(micCustomSttKeyInput, 'apiKey', null);
+  bindSttInput(micCustomSttKeyInput, 'apiKey', (v) => sanitizeApiKey(v));
   bindSttInput(micCustomSttModelInput, 'apiModel', null);
   bindSttInput(micSelfHostSttUrlInput, 'selfHostUrl', (v) => normalizeSelfHostUrl(v));
-  bindSttInput(micSelfHostSttKeyInput, 'selfHostApiKey', null);
+  bindSttInput(micSelfHostSttKeyInput, 'selfHostApiKey', (v) => sanitizeApiKey(v));
   bindSttInput(micSelfHostSttModelInput, 'selfHostModel', null);
 
   function ensureHandsFreeDetectModal() {
@@ -3445,7 +3476,7 @@
   }
 
   function syncDrawerSettingsUI() {
-    if (orKeyInput && orKeyInput.value !== state.apiKeys.openrouter) {
+    if (orKeyInput && orKeyInput !== document.activeElement && orKeyInput.value !== (state.apiKeys.openrouter || '')) {
       orKeyInput.value = state.apiKeys.openrouter || '';
     }
     if (customUrlInput && customUrlInput.value !== state.apiKeys.customUrl) {
@@ -3556,8 +3587,11 @@
   }
 
   function handleOrKeyChange(immediateFetch = false) {
-    const val = (orKeyInput.value || '').trim();
+    const val = sanitizeApiKey(orKeyInput.value || '');
     state.apiKeys.openrouter = val;
+    if (immediateFetch && orKeyInput.value !== val) {
+      orKeyInput.value = val;
+    }
     syncWebSearchUI();
     persistSettings(immediateFetch);
 
@@ -4372,7 +4406,12 @@
       if (!inp) return;
       const pasted = await readClipboardKeyText();
       if (!pasted) return;
-      inp.value = pasted;
+      const clean = sanitizeApiKey(pasted);
+      if (!clean) {
+        showToast('Clipboard has no valid API key');
+        return;
+      }
+      inp.value = clean;
       if (inp === orKeyInput) {
         handleOrKeyChange(true);
       } else {
