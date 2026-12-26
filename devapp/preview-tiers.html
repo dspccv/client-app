@@ -1,0 +1,426 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Bossbucket v1.4 — 4-Tier Optical Preview</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      background: #000000;
+      color: #ececef;
+      font-family: -apple-system, BlinkMacSystemFont, "Inter", "Google Sans", sans-serif;
+      padding: 16px;
+      line-height: 1.4;
+    }
+    .top-bar {
+      max-width: 1400px;
+      margin: 0 auto 18px;
+      background: #141416;
+      border-radius: 16px;
+      padding: 14px 16px;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      align-items: center;
+      justify-content: space-between;
+    }
+    .title { font-size: 16px; font-weight: 700; letter-spacing: 0.3px; }
+    .sub { font-size: 12px; color: #8e9196; margin-top: 2px; }
+    .controls {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      align-items: center;
+    }
+    button, .file-btn {
+      background: #26262a;
+      color: #f1f3f6;
+      border: none;
+      border-radius: 10px;
+      padding: 9px 13px;
+      font-size: 13px;
+      font-weight: 500;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+    button:hover, .file-btn:hover { background: #333339; }
+    button.primary { background: #f1f3f6; color: #000000; font-weight: 600; }
+    button:disabled { opacity: 0.45; cursor: default; }
+    input[type="text"] {
+      background: #1f1f23;
+      color: #f1f3f6;
+      border: none;
+      border-radius: 10px;
+      padding: 9px 12px;
+      font-size: 14px;
+      width: 150px;
+    }
+    input[type="file"] { display: none; }
+    .swatch-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      background: #1c1c20;
+      padding: 7px 11px;
+      border-radius: 10px;
+      font-size: 12px;
+      color: #b4b7be;
+    }
+    .swatch-dot {
+      width: 12px;
+      height: 12px;
+      border-radius: 50%;
+      background: #555;
+    }
+    .grid {
+      max-width: 1400px;
+      margin: 0 auto;
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+      gap: 16px;
+    }
+    .card {
+      background: #111113;
+      border-radius: 16px;
+      padding: 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .card-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: baseline;
+      gap: 8px;
+    }
+    .tier-name { font-size: 15px; font-weight: 700; }
+    .tier-meta { font-size: 12px; color: #8e9196; }
+    .preview-full {
+      width: 100%;
+      aspect-ratio: 1 / 1;
+      background: #000;
+      border-radius: 10px;
+      display: block;
+    }
+    .loupe-wrap {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+    .loupe-label {
+      font-size: 11px;
+      color: #8e9196;
+      display: flex;
+      justify-content: space-between;
+    }
+    .preview-loupe {
+      width: 100%;
+      height: 132px;
+      background: #000;
+      border-radius: 8px;
+      image-rendering: pixelated;
+      object-fit: cover;
+      display: block;
+    }
+    .card-actions {
+      display: flex;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+    .card-actions button { flex: 1; justify-content: center; font-size: 12px; padding: 8px 10px; }
+    .status {
+      font-size: 12px;
+      color: #8e9196;
+      background: #18181b;
+      border-radius: 8px;
+      padding: 8px 10px;
+      min-height: 34px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    }
+    .status.ok { color: #7ef2a9; }
+    .status.err { color: #ff7b7b; }
+    .banner-err {
+      max-width: 1400px;
+      margin: 0 auto 14px;
+      background: #2b1416;
+      color: #ff9a9a;
+      padding: 12px 14px;
+      border-radius: 12px;
+      font-size: 13px;
+      display: none;
+    }
+  </style>
+</head>
+<body>
+  <div class="banner-err" id="errBanner"></div>
+
+  <div class="top-bar">
+    <div>
+      <div class="title">Optical Passport v1.4 — 4-Tier Visual &amp; JPEG Bench</div>
+      <div class="sub">Drop next to card-codec.js · Pick cover art to inspect all 4 pixel/OFDM tiers + 1:1 spiral zoom</div>
+    </div>
+    <div class="controls">
+      <input type="text" id="nameInput" value="Rebecca" placeholder="Persona name">
+      <label class="file-btn">Cover<input type="file" id="coverInput" accept="image/*"></label>
+      <label class="file-btn">Pill BG<input type="file" id="pillInput" accept="image/*"></label>
+      <label class="file-btn">Avatar<input type="file" id="avatarInput" accept="image/*"></label>
+      <span class="swatch-pill" id="tintBadge"><span class="swatch-dot" id="tintDot"></span><span id="tintText">OKLCh tint: —</span></span>
+      <button id="renderAllBtn" class="primary" type="button">Render All 4</button>
+      <button id="testAllBtn" type="button">JPEG Q75 Test All</button>
+    </div>
+  </div>
+
+  <div class="grid" id="grid"></div>
+
+  <script src="./card-codec.js"></script>
+  <script>
+    (function () {
+      'use strict';
+
+      const TIERS = [
+        { id: 0, title: 'Tier 0 · 4x4 Dot-Matrix', noiseChars: 120, desc: 'Up to ~3.8 KB comp (~14-20 KB text)' },
+        { id: 1, title: 'Tier 1 · 4x2 Micro-Bar', noiseChars: 7200, desc: 'Up to ~7.8 KB comp (~28-42 KB text)' },
+        { id: 2, title: 'Tier 2 · DCT-OFDM-20', noiseChars: 17500, desc: 'Up to ~19.8 KB comp (~68-90 KB text)' },
+        { id: 3, title: 'Tier 3 · DCT-OFDM-30', noiseChars: 31500, desc: 'Up to ~29.9 KB comp (~100-135 KB text)' }
+      ];
+
+      const ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_';
+      const state = {
+        coverImg: null,
+        pillImg: null,
+        avatarImg: null,
+        slots: []
+      };
+
+      function showError(msg) {
+        const el = document.getElementById('errBanner');
+        el.textContent = msg;
+        el.style.display = 'block';
+      }
+
+      function makeIncompressibleText(len, seed) {
+        let s = (seed >>> 0) || 0x12345678;
+        let out = '';
+        for (let i = 0; i < len; i++) {
+          s = (Math.imul(s, 1664525) + 1013904223) >>> 0;
+          out += ALPHABET[(s >>> 26) & 63];
+        }
+        return out;
+      }
+
+      function buildSyntheticPayload(tierCfg, personaName) {
+        const marker = 'T' + tierCfg.id + '_' + tierCfg.noiseChars + '_';
+        const body = marker + makeIncompressibleText(tierCfg.noiseChars, 1337 + tierCfg.id * 97);
+        return {
+          v: 1,
+          persona: {
+            id: 'preview_tier_' + tierCfg.id,
+            name: personaName || 'Rebecca',
+            charName: personaName || 'Rebecca',
+            instructions: body,
+            lockedModel: { name: 'google/gemini-2.5-pro', reasoning: 'high' }
+          },
+          voice: {
+            id: 'v_preview',
+            name: 'Preview Voice',
+            ttsId: 'gemini-flash-lite-tts',
+            settings: { ttsId: 'gemini-flash-lite-tts', voice: 'Puck', speed: 1.0, pitch: 1.0 }
+          },
+          visuals: {
+            layout: 'v4_spiral',
+            hasAvatarSlot: Boolean(state.avatarImg),
+            hasPillSlot: Boolean(state.pillImg)
+          }
+        };
+      }
+
+      function buildGrid() {
+        const grid = document.getElementById('grid');
+        grid.innerHTML = '';
+        state.slots = TIERS.map((t) => {
+          const card = document.createElement('div');
+          card.className = 'card';
+          card.innerHTML =
+            '<div class="card-head">' +
+              '<span class="tier-name">' + t.title + '</span>' +
+              '<span class="tier-meta" data-role="meta">' + t.desc + '</span>' +
+            '</div>' +
+            '<canvas class="preview-full" width="1280" height="1280"></canvas>' +
+            '<div class="loupe-wrap">' +
+              '<div class="loupe-label"><span>2x Zoom · Left Rail (Spiral + 8px Gaps + Core)</span><span>x=0..288, y=0..132</span></div>' +
+              '<canvas class="preview-loupe" width="288" height="132"></canvas>' +
+            '</div>' +
+            '<div class="card-actions">' +
+              '<button type="button" data-act="test">Test JPEG Q75 (2x)</button>' +
+              '<button type="button" data-act="png">Save PNG</button>' +
+            '</div>' +
+            '<div class="status" data-role="status">Ready</div>';
+          grid.appendChild(card);
+
+          const fullCanvas = card.querySelector('.preview-full');
+          const loupeCanvas = card.querySelector('.preview-loupe');
+          const metaEl = card.querySelector('[data-role="meta"]');
+          const statusEl = card.querySelector('[data-role="status"]');
+          const testBtn = card.querySelector('[data-act="test"]');
+          const pngBtn = card.querySelector('[data-act="png"]');
+
+          const slot = { cfg: t, fullCanvas, loupeCanvas, metaEl, statusEl, testBtn, pngBtn, lastPayload: null };
+          testBtn.addEventListener('click', () => runJpegRoundTrip(slot));
+          pngBtn.addEventListener('click', () => downloadPng(slot));
+          return slot;
+        });
+      }
+
+      function drawLoupe(fullCanvas, loupeCanvas) {
+        const lctx = loupeCanvas.getContext('2d');
+        lctx.imageSmoothingEnabled = false;
+        lctx.fillStyle = '#000';
+        lctx.fillRect(0, 0, loupeCanvas.width, loupeCanvas.height);
+        lctx.drawImage(fullCanvas, 0, 0, 288, 132, 0, 0, 288, 132);
+      }
+
+      async function renderSlot(slot) {
+        const codec = window.APP && window.APP.cardCodec;
+        if (!codec) {
+          showError('APP.cardCodec not found. Place preview-tiers.html in the same folder as card-codec.js.');
+          return;
+        }
+        const name = (document.getElementById('nameInput').value || 'Rebecca').trim();
+        const payload = buildSyntheticPayload(slot.cfg, name);
+        const t0 = performance.now();
+        const res = await codec.renderPassportToCanvas(slot.fullCanvas, payload, {
+          coverImg: state.coverImg || state.avatarImg || null,
+          avatarImg: state.avatarImg || null,
+          pillImg: state.pillImg || null,
+          hasAvatarSlot: Boolean(state.avatarImg),
+          hasPillSlot: Boolean(state.pillImg)
+        });
+        const dt = Math.round(performance.now() - t0);
+        slot.lastPayload = res.payload;
+        drawLoupe(slot.fullCanvas, slot.loupeCanvas);
+
+        const b = res.budget;
+        slot.metaEl.textContent = b.tierLabel + ' · ' + b.compressedBytes + ' B (' + b.fillPercent + '%) · ' + dt + 'ms';
+        slot.statusEl.className = 'status';
+        slot.statusEl.textContent = 'Rendered Tier ' + b.tier + ' (' + b.tierLabel + ') · cap ' + b.tierCapacityBytes + ' B';
+
+        if (res.theme) {
+          document.getElementById('tintDot').style.background = res.theme.accentHex;
+          document.getElementById('tintText').textContent = 'OKLCh ' + Math.round(res.theme.hueDeg) + 'deg · ' + res.theme.accentHex;
+        }
+      }
+
+      async function renderAll() {
+        for (let i = 0; i < state.slots.length; i++) {
+          await renderSlot(state.slots[i]);
+        }
+      }
+
+      function canvasToJpegBlob(canvas, quality) {
+        return new Promise((resolve, reject) => {
+          canvas.toBlob((blob) => (blob ? resolve(blob) : reject(new Error('toBlob JPEG failed'))), 'image/jpeg', quality);
+        });
+      }
+
+      async function runJpegRoundTrip(slot) {
+        const codec = window.APP && window.APP.cardCodec;
+        if (!codec || !slot.lastPayload) return;
+        slot.testBtn.disabled = true;
+        slot.statusEl.className = 'status';
+        slot.statusEl.textContent = 'Running JPEG Q75 -> Q75 decode...';
+        try {
+          // Pass 1: JPEG Q75
+          const j1 = await canvasToJpegBlob(slot.fullCanvas, 0.75);
+          const img1 = await codec.loadImageFromBlob(j1);
+          const tmp = document.createElement('canvas');
+          tmp.width = img1.naturalWidth || 1280;
+          tmp.height = img1.naturalHeight || 1280;
+          tmp.getContext('2d').drawImage(img1, 0, 0);
+          // Pass 2: Second JPEG Q75 (simulates iPhone gallery + Telegram forward)
+          const j2 = await canvasToJpegBlob(tmp, 0.75);
+          tmp.width = 0; tmp.height = 0;
+
+          const t0 = performance.now();
+          const dec = await codec.decodePassportFile(j2);
+          const dt = Math.round(performance.now() - t0);
+          if (!dec || dec.source !== 'optical' || !dec.payload) {
+            slot.statusEl.className = 'status err';
+            slot.statusEl.textContent = 'FAIL: optical decode returned null after Double JPEG Q75';
+            return;
+          }
+          const origInst = slot.lastPayload.persona.instructions;
+          const decInst = dec.payload.persona.instructions;
+          if (origInst !== decInst) {
+            slot.statusEl.className = 'status err';
+            slot.statusEl.textContent = 'FAIL: payload mismatch (' + origInst.length + ' vs ' + decInst.length + ')';
+            return;
+          }
+          slot.statusEl.className = 'status ok';
+          slot.statusEl.textContent = 'PASS Double JPEG Q75 (' + Math.round(j2.size / 1024) + ' KB) · ' +
+            dec.stats.tierLabel + ' · RS fixed ' + dec.stats.correctedBytes + ' B · ' + dt + 'ms';
+        } catch (err) {
+          slot.statusEl.className = 'status err';
+          slot.statusEl.textContent = 'ERROR: ' + (err && err.message ? err.message : String(err));
+        } finally {
+          slot.testBtn.disabled = false;
+        }
+      }
+
+      async function downloadPng(slot) {
+        const codec = window.APP && window.APP.cardCodec;
+        if (!codec || !slot.lastPayload) return;
+        const enc = await codec.encodePassportPng(slot.lastPayload, {
+          canvas: slot.fullCanvas,
+          coverImg: state.coverImg || state.avatarImg || null,
+          avatarImg: state.avatarImg || null,
+          pillImg: state.pillImg || null,
+          hasAvatarSlot: Boolean(state.avatarImg),
+          hasPillSlot: Boolean(state.pillImg),
+          includeCcv3: true
+        });
+        const url = URL.createObjectURL(enc.blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = 'bossbucket-v14-tier' + slot.cfg.id + '.png';
+        document.body.appendChild(a);
+        a.click();
+        setTimeout(() => {
+          document.body.removeChild(a);
+          URL.revokeObjectURL(url);
+        }, 3000);
+      }
+
+      function bindFile(inputId, stateKey) {
+        const inp = document.getElementById(inputId);
+        inp.addEventListener('change', async () => {
+          const f = inp.files && inp.files[0];
+          inp.value = '';
+          if (!f || !window.APP || !window.APP.cardCodec) return;
+          state[stateKey] = await window.APP.cardCodec.loadImageFromBlob(f);
+          await renderAll();
+        });
+      }
+
+      buildGrid();
+      bindFile('coverInput', 'coverImg');
+      bindFile('pillInput', 'pillImg');
+      bindFile('avatarInput', 'avatarImg');
+      document.getElementById('renderAllBtn').addEventListener('click', renderAll);
+      document.getElementById('testAllBtn').addEventListener('click', async () => {
+        for (let i = 0; i < state.slots.length; i++) {
+          await runJpegRoundTrip(state.slots[i]);
+        }
+      });
+
+      if (!window.APP || !window.APP.cardCodec) {
+        showError('card-codec.js was not loaded. Place preview-tiers.html in the same folder as card-codec.js and open via local server or GitHub Pages.');
+      } else {
+        renderAll();
+      }
+    })();
+  </script>
+</body>
+</html>
