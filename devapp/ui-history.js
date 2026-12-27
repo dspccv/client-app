@@ -887,6 +887,33 @@
     return { parentId: null, beforeKey: null, atEnd: true };
   }
 
+  function getCreateTargetInsertionPoint(wasFiltered) {
+    const selFolderCount = state.selectedFolderIds ? state.selectedFolderIds.size : 0;
+    const selChatCount = state.selectedChatIds ? state.selectedChatIds.size : 0;
+    if (selFolderCount === 1 && selChatCount === 0) {
+      const selectedFolderId = Array.from(state.selectedFolderIds)[0];
+      if (selectedFolderId && findFolderById(selectedFolderId)) {
+        return { parentId: selectedFolderId, beforeKey: null, atEnd: false };
+      }
+    }
+    if (!wasFiltered) {
+      const vp = getViewportTopInsertionPoint();
+      if (vp && !vp.parentId) return vp;
+    }
+    return { parentId: null, beforeKey: null, atEnd: false };
+  }
+
+  function expandFolderAndAncestors(folderId) {
+    let cur = folderId || null;
+    const visited = new Set();
+    while (cur && !visited.has(cur)) {
+      visited.add(cur);
+      state.expandedFolderIds.add(cur);
+      const f = findFolderById(cur);
+      cur = f ? (f.parentId || null) : null;
+    }
+  }
+
   function insertEntryAtViewportTop(type, item, target) {
     const pt = target || getViewportTopInsertionPoint();
     const targetParentId = pt.parentId || null;
@@ -914,7 +941,9 @@
     reindexContainer(targetParentId, nextOrdered);
 
     if (targetParentId) {
-      state.expandedFolderIds.add(targetParentId);
+      expandFolderAndAncestors(targetParentId);
+      const parentFolder = findFolderById(targetParentId);
+      if (parentFolder) parentFolder.updatedAt = Date.now();
     }
     return targetParentId;
   }
@@ -1274,9 +1303,9 @@
       closeShareMenu();
       clearPendingChatTap();
       const wasFiltered = isSearchActive() || isColorFilterActive();
+      const target = getCreateTargetInsertionPoint(wasFiltered);
       if (isSearchActive()) clearSearchState({ skipRender: true });
       if (isColorFilterActive()) clearColorFilter({ skipRender: true });
-      const target = wasFiltered ? { parentId: null, beforeKey: null, atEnd: false } : getViewportTopInsertionPoint();
       const targetParentId = target.parentId || null;
       const folder = createNewFolderObject({
         name: buildUniqueFolderName(targetParentId, 'New Folder'),
@@ -1308,9 +1337,9 @@
       closeShareMenu();
       clearPendingChatTap();
       const wasFiltered = isSearchActive() || isColorFilterActive();
+      const target = getCreateTargetInsertionPoint(wasFiltered);
       if (isSearchActive()) clearSearchState({ skipRender: true });
       if (isColorFilterActive()) clearColorFilter({ skipRender: true });
-      const target = wasFiltered ? { parentId: null, beforeKey: null, atEnd: false } : getViewportTopInsertionPoint();
       const targetParentId = target.parentId || null;
 
       const fresh = createNewChatObject({
@@ -1320,6 +1349,7 @@
 
       insertEntryAtViewportTop('chat', fresh, target);
       persistChat(fresh);
+      if (targetParentId) persistFolders();
 
       clearAllSelections();
       lastSelectorTap = null;
@@ -3211,8 +3241,10 @@
         closeChatPreviewIfOpen();
         return;
       }
+      const isSingleSelection = getTotalSelectedCount() === 1;
       const selected = filterTopLevelEntries(getSelectedEntriesInOrder());
       if (selected.length === 0) return;
+      const placeBelowOriginal = isSingleSelection && selected.length === 1;
 
       duplicatingSelection = true;
       try {
@@ -3277,13 +3309,23 @@
         const nextList = [];
         siblings.forEach((entry) => {
           const key = getItemKey(entry.type, entry.id);
-          if (firstPinnedKey && key === firstPinnedKey) {
-            pinnedClones.forEach((cloneEntry) => nextList.push(cloneEntry));
+          if (placeBelowOriginal) {
+            nextList.push(entry);
+            if (firstPinnedKey && key === firstPinnedKey) {
+              pinnedClones.forEach((cloneEntry) => nextList.push(cloneEntry));
+            }
+            if (firstUnpinnedKey && key === firstUnpinnedKey) {
+              unpinnedClones.forEach((cloneEntry) => nextList.push(cloneEntry));
+            }
+          } else {
+            if (firstPinnedKey && key === firstPinnedKey) {
+              pinnedClones.forEach((cloneEntry) => nextList.push(cloneEntry));
+            }
+            if (firstUnpinnedKey && key === firstUnpinnedKey) {
+              unpinnedClones.forEach((cloneEntry) => nextList.push(cloneEntry));
+            }
+            nextList.push(entry);
           }
-          if (firstUnpinnedKey && key === firstUnpinnedKey) {
-            unpinnedClones.forEach((cloneEntry) => nextList.push(cloneEntry));
-          }
-          nextList.push(entry);
         });
 
         reindexContainer(pid, nextList);
