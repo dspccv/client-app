@@ -2,7 +2,7 @@
   'use strict';
 
   const { state, dom, core, bus } = APP;
-  const { appShell, chatInput, sendBtn, micBtn, autoTtsBtn, tier2Row, personaDockBtn } = dom;
+  const { appShell, chatInput, sendBtn, micBtn, autoTtsBtn, tier2Row, personaDockBtn, ttsScrubBar, scrubPlayBtn } = dom;
   const {
     clampHandsFreePauseSec, clampMicSensitivity, normalizeHandsFreeButton, normalizeHandsFreeSecondaryButton,
     getHandsFreeButtonLabel, escapeHtml, isEditableTarget, setAudioSessionType,
@@ -136,7 +136,14 @@
   const HF_SWIPE_CHEV_DOWN_SVG = '<svg class="hf-pill-chev is-down" viewBox="0 0 24 24" aria-hidden="true"><polyline points="5 9 12 16 19 9"></polyline></svg>';
 
   function canSwipeDownForPhase(p = phase) {
-    return p === 'thinking' || p === 'generating' || p === 'speaking' || p === 'audio_paused';
+    return (
+      p === 'listening' ||
+      p === 'countdown' ||
+      p === 'thinking' ||
+      p === 'generating' ||
+      p === 'speaking' ||
+      p === 'audio_paused'
+    );
   }
 
   function formatSecondaryHeadsetHint() {
@@ -221,7 +228,7 @@
     vadLiveVoiceActive = false;
     vadLiveSnrDb = 0;
     vadVisDb = -78;
-    vadDisplayCeilingDb = vadNoiseFloorDb + 26;
+    vadDisplayCeilingDb = vadNoiseFloorDb + 19;
   }
   resetWaveHistory();
 
@@ -444,56 +451,61 @@
     return encodeSamplesToWavBlobUrl(buf, sr);
   }
 
+  const EXPLICIT_HEADSET_MIC_RE = /\b(?:airpods|earpods|beats|buds|headset|headphone|earphone|earbud|hands[- ]?free|hfp|sco|bluetooth|carplay|bose|sony|jbl|sennheiser|jabra|shokz|marshall|soundcore|nothing\s+ear|freebuds|гарнитур\S*|наушник\S*)\b/i;
+  const BUILT_IN_MIC_RE = /\b(?:iphone|ipad|ipod|macbook|imac|built[- ]?in|internal|microphone\s+array|array\s+mic|speakerphone|handset|earpiece|realtek|default|communications|встроенн\S*|внутренн\S*|системн\S*)\b/i;
+  const GENERIC_MIC_LABEL_RE = /^(?:microphone|mic|audio\s*input|микрофон)(?:\s*\d+)?$/i;
+
+  // Strictly fail-closed: returns true ONLY when an active external / Bluetooth headset mic is confirmed (never on phone speaker)
+  function isHeadsetMicStream(stream) {
+    if (!stream || typeof stream.getAudioTracks !== 'function') return false;
+    const tracks = stream.getAudioTracks();
+    if (!tracks || tracks.length === 0) return false;
+    for (let i = 0; i < tracks.length; i++) {
+      const tr = tracks[i];
+      if (!tr || tr.readyState === 'ended') continue;
+      const label = String(tr.label || '').trim();
+      if (!label) continue;
+      if (EXPLICIT_HEADSET_MIC_RE.test(label)) return true;
+      if (BUILT_IN_MIC_RE.test(label) || GENERIC_MIC_LABEL_RE.test(label)) return false;
+      return true;
+    }
+    return false;
+  }
+
   function createMicAmbientWavUrl() {
-    const sr = 8000;
+    const sr = 16000;
     const durSec = 3.0;
     const n = Math.round(sr * durSec);
     const raw = new Float32Array(n);
-    // Deterministic LCG white noise for warm filtered open-mic air
+    // Deterministic LCG white noise -> smooth natural headset open-mic air (zero tonal hum)
     let seed = 0x51A7F3C9;
     for (let i = 0; i < n; i++) {
       seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
       raw[i] = (seed / 2147483648) - 1.0;
     }
-    // 2-pass circular warm bandpass (135 Hz HPF + 2nd-order 560 Hz LPF) -> 100% seamless loop
-    const hpA = Math.exp((-2 * Math.PI * 135) / sr);
+    // 2-pass circular wideband air shaping (220 Hz HPF + gentle 1-pole 2800 Hz LPF) -> seamless natural HFP open-mic air
+    const hpA = Math.exp((-2 * Math.PI * 220) / sr);
     const hpG = 0.5 * (1 + hpA);
-    const lpB = 1 - Math.exp((-2 * Math.PI * 560) / sr);
+    const lpB = 1 - Math.exp((-2 * Math.PI * 2800) / sr);
     let hpX = 0;
     let hpY = 0;
     let lp1 = 0;
-    let lp2 = 0;
-    const air = new Float32Array(n);
+    const out = new Float32Array(n);
     for (let pass = 0; pass < 2; pass++) {
       for (let i = 0; i < n; i++) {
         const x = raw[i];
         hpY = hpA * hpY + hpG * (x - hpX);
         hpX = x;
         lp1 += lpB * (hpY - lp1);
-        lp2 += lpB * (lp1 - lp2);
-        if (pass === 1) air[i] = lp2;
+        if (pass === 1) out[i] = lp1;
       }
     }
-    let airSq = 0;
-    for (let i = 0; i < n; i++) airSq += air[i] * air[i];
-    const airRms = Math.sqrt(airSq / n) || 1e-6;
-
-    // Exact integer cycles over 3.0s: 156 Hz (468 cycles) + 234 Hz (702 cycles) warm soft hum
-    const twoPi = Math.PI * 2;
-    const f1Step = (twoPi * 468) / n;
-    const f2Step = (twoPi * 702) / n;
-    const out = new Float32Array(n);
     let outSq = 0;
-    for (let i = 0; i < n; i++) {
-      const hum = (0.72 * Math.sin(i * f1Step) + 0.28 * Math.sin(i * f2Step)) * 1.32;
-      const v = 0.82 * (air[i] / airRms) + 0.18 * hum;
-      out[i] = v;
-      outSq += v * v;
-    }
-    const targetRms = 0.036; // ~-28.9 dBFS: clearly audible in a moving car on BT HFP, ~14 dB below TTS speech
+    for (let i = 0; i < n; i++) outSq += out[i] * out[i];
+    const targetRms = 0.048; // ~-26.4 dBFS: clearly audible over car road noise on BT HFP, ~11 dB below TTS speech
     const scale = targetRms / (Math.sqrt(outSq / n) || 1e-6);
     for (let i = 0; i < n; i++) {
-      out[i] = Math.max(-0.22, Math.min(0.22, out[i] * scale));
+      out[i] = Math.max(-0.24, Math.min(0.24, out[i] * scale));
     }
 
     const dataSize = n * 2;
@@ -526,12 +538,6 @@
     }
   }
 
-  function isIosPlayAndRecordDevice() {
-    if (typeof navigator === 'undefined') return false;
-    const ua = navigator.userAgent || '';
-    return /iP(?:hone|ad|od)/i.test(ua) || (navigator.platform === 'MacIntel' && Number(navigator.maxTouchPoints) > 1);
-  }
-
   function ensureChimeAssets() {
     if (!chimeSilentUrl) {
       chimeSilentUrl = encodeSamplesToWavDataUrl(new Float32Array(240), 8000);
@@ -555,9 +561,6 @@
       chimeAudio.playsInline = true;
       chimeAudio.setAttribute('playsinline', '');
       chimeAudio.preload = 'auto';
-    }
-    if (!micAmbientUrl) {
-      micAmbientUrl = createMicAmbientWavUrl();
     }
     if (!micAmbientAudio) {
       micAmbientAudio = new Audio();
@@ -621,17 +624,24 @@
     } catch (_) {}
   }
 
-  function scheduleMicAmbientStart(delayMs = 90) {
+  function scheduleMicAmbientStart(delayMs = 90, streamHint = null) {
     stopMicAmbient();
     if (!state.handsFree || state.micState !== 'recording') return;
     if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+    const initStream = streamHint || getLiveMicStream();
+    if (!isHeadsetMicStream(initStream)) return;
     micAmbientStartTimer = setTimeout(() => {
       micAmbientStartTimer = null;
       if (!state.handsFree || state.micState !== 'recording') return;
       if (phase !== 'listening' && phase !== 'countdown') return;
       if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+      const liveStream = streamHint || getLiveMicStream();
+      if (!isHeadsetMicStream(liveStream)) return;
       try {
         ensureChimeAssets();
+        if (!micAmbientUrl) {
+          micAmbientUrl = createMicAmbientWavUrl();
+        }
         if (!micAmbientAudio || !micAmbientUrl) return;
         micAmbientAudio.loop = true;
         micAmbientAudio.volume = 1.0;
@@ -1025,6 +1035,13 @@
         pointer-events: auto !important;
         cursor: pointer !important;
       }
+      body.hands-free-active.hf-lift-pill #ttsScrubBar {
+        pointer-events: auto !important;
+        touch-action: none !important;
+      }
+      body.hands-free-active.hf-lift-pill #scrubPlayBtn {
+        pointer-events: none !important;
+      }
     `;
     hudStylesInjected = true;
   }
@@ -1107,8 +1124,9 @@
     topActionPillEl.classList.toggle('is-hidden', !state.handsFree);
     topActionPillEl.setAttribute('aria-hidden', 'true');
 
+    const isRecordingPhase = phase === 'listening' || phase === 'countdown';
     const showBottom = Boolean(state.handsFree && canSwipeDownForPhase(phase));
-    const actionVerb = isAiAudioActive ? 'interrupt' : 'cancel';
+    const actionVerb = isRecordingPhase ? 'send' : (isAiAudioActive ? 'interrupt' : 'cancel');
     const hsHint = formatSecondaryHeadsetHint();
     const botSig = showBottom ? `${actionVerb}|${hsHint}` : 'hidden';
 
@@ -1155,9 +1173,15 @@
       micScrimEl.setAttribute('aria-hidden', 'true');
 
       let scrimDownOnHfBtn = false;
+      let scrimScrubPtrId = null;
       const isPointInHandsFreeBtn = (x, y) => {
         if (!handsFreeBtnEl) return false;
         const r = handsFreeBtnEl.getBoundingClientRect();
+        return r.width > 0 && r.height > 0 && x >= r.left && x <= r.right && y >= r.top && y <= r.bottom;
+      };
+      const isPointInScrubBar = (x, y) => {
+        if (!ttsScrubBar) return false;
+        const r = ttsScrubBar.getBoundingClientRect();
         return r.width > 0 && r.height > 0 && x >= r.left && x <= r.right && y >= r.top && y <= r.bottom;
       };
       const swallowEvent = (e) => {
@@ -1168,12 +1192,38 @@
       micScrimEl.addEventListener('pointerdown', (e) => {
         if (!state.handsFree) return;
         scrimDownOnHfBtn = isPointInHandsFreeBtn(e.clientX, e.clientY);
+        scrimScrubPtrId = null;
+        if (
+          !scrimDownOnHfBtn &&
+          isPointInScrubBar(e.clientX, e.clientY) &&
+          APP.tts &&
+          typeof APP.tts.beginExternalScrub === 'function' &&
+          APP.tts.beginExternalScrub(e.pointerId, e.clientX, micScrimEl)
+        ) {
+          scrimScrubPtrId = e.pointerId;
+        }
         e.preventDefault();
         e.stopPropagation();
       });
-      micScrimEl.addEventListener('pointermove', swallowEvent);
+      micScrimEl.addEventListener('pointermove', (e) => {
+        if (!state.handsFree) return;
+        if (scrimScrubPtrId !== null && e.pointerId === scrimScrubPtrId && APP.tts && typeof APP.tts.moveExternalScrub === 'function') {
+          APP.tts.moveExternalScrub(e.pointerId, e.clientX);
+        }
+        e.preventDefault();
+        e.stopPropagation();
+      });
       micScrimEl.addEventListener('pointerup', (e) => {
         if (!state.handsFree) return;
+        if (scrimScrubPtrId !== null && e.pointerId === scrimScrubPtrId) {
+          scrimScrubPtrId = null;
+          if (APP.tts && typeof APP.tts.endExternalScrub === 'function') {
+            APP.tts.endExternalScrub(e.pointerId, e.clientX, true);
+          }
+          e.preventDefault();
+          e.stopPropagation();
+          return;
+        }
         const shouldExit = scrimDownOnHfBtn && isPointInHandsFreeBtn(e.clientX, e.clientY);
         scrimDownOnHfBtn = false;
         e.preventDefault();
@@ -1183,8 +1233,15 @@
           exitHandsFree();
         }
       });
-      micScrimEl.addEventListener('pointercancel', () => {
+      micScrimEl.addEventListener('pointercancel', (e) => {
         scrimDownOnHfBtn = false;
+        if (scrimScrubPtrId !== null && (!e || e.pointerId === scrimScrubPtrId)) {
+          const pid = scrimScrubPtrId;
+          scrimScrubPtrId = null;
+          if (APP.tts && typeof APP.tts.endExternalScrub === 'function') {
+            APP.tts.endExternalScrub(pid, 0, false);
+          }
+        }
       });
       micScrimEl.addEventListener('mousedown', swallowEvent);
       micScrimEl.addEventListener('click', swallowEvent);
@@ -1709,13 +1766,13 @@
       : cy + Math.max(4, Math.round(innerR * 0.05));
     const plotBottom = plotY + plotH;
 
-    const dispMinDb = Math.max(-84, vadNoiseFloorDb - 2.5);
-    const baseCeilDb = Math.min(-8, vadNoiseFloorDb + 21);
-    vadDisplayCeilingDb = Math.max(baseCeilDb, vadDisplayCeilingDb - dt * 8.0);
-    const dispMaxDb = Math.max(dispMinDb + 18, vadDisplayCeilingDb);
+    const dispMinDb = Math.max(-84, vadNoiseFloorDb - 2.0);
+    const baseCeilDb = Math.min(-10, vadNoiseFloorDb + 17.5);
+    vadDisplayCeilingDb = Math.max(baseCeilDb, vadDisplayCeilingDb - dt * 11.0);
+    const dispMaxDb = Math.max(dispMinDb + 15, vadDisplayCeilingDb);
     const dbToPlotNorm = (db) => {
       const u = Math.max(0, Math.min(1, (db - dispMinDb) / (dispMaxDb - dispMinDb)));
-      return u;
+      return Math.pow(u, 0.88);
     };
 
     const floorNorm = dbToPlotNorm(vadNoiseFloorDb);
@@ -2533,7 +2590,7 @@
       const visAlpha = db > vadVisDb ? 0.76 : 0.42;
       vadVisDb = vadVisDb + (db - vadVisDb) * visAlpha;
       if (db > vadDisplayCeilingDb) {
-        vadDisplayCeilingDb = Math.min(-4, db + 3);
+        vadDisplayCeilingDb = Math.min(-4, db + 1.5);
       }
 
       // Phase 2: Short room / car cabin noise floor calibration after chime decay
@@ -2561,7 +2618,7 @@
           vadNoiseFloorDb = Math.max(VAD_FLOOR_MIN_DB, Math.min(-34, db));
         }
         vadSteadyMeanDb = vadNoiseFloorDb;
-        vadDisplayCeilingDb = Math.max(vadDisplayCeilingDb, vadNoiseFloorDb + 26);
+        vadDisplayCeilingDb = Math.max(vadDisplayCeilingDb, vadNoiseFloorDb + 19);
         vadFloorSeeded = true;
       }
 
@@ -2905,7 +2962,7 @@
         postTts: isPostTts,
         chimeGuardMs: VAD_HFP_RAMP_GUARD_MS
       });
-      scheduleMicAmbientStart(90);
+      scheduleMicAmbientStart(90, stream);
     }
     return true;
   }
@@ -3132,6 +3189,13 @@
 
     if (fromUserGesture) {
       primeChimeAudioSync();
+    }
+
+    if (phase === 'listening' || phase === 'countdown') {
+      if (state.micState === 'recording') {
+        commitAutoSendFromCountdown();
+      }
+      return;
     }
 
     pendingAutoSendTransition = false;
@@ -3700,6 +3764,19 @@
   };
   window.addEventListener('resize', onViewportGeometryChange, { passive: true });
   window.addEventListener('orientationchange', onViewportGeometryChange, { passive: true });
+  if (typeof navigator !== 'undefined' && navigator.mediaDevices && typeof navigator.mediaDevices.addEventListener === 'function') {
+    try {
+      navigator.mediaDevices.addEventListener('devicechange', () => {
+        if (!state.handsFree || state.micState !== 'recording') {
+          stopMicAmbient();
+          return;
+        }
+        if (!isHeadsetMicStream(getLiveMicStream())) {
+          stopMicAmbient();
+        }
+      });
+    } catch (_) {}
+  }
 
   // Airtight capture-phase gate for the ENTIRE Hands-Free session:
   // ONLY #handsFreeRingBtn, #handsFreeBtn, and #hfMicScrim (for upper-half outside-ring exit) can receive events.
@@ -3711,12 +3788,19 @@
     }
     if (!state.handsFree) return;
     const target = e.target;
+    const isScrubTarget = Boolean(
+      target &&
+      ttsScrubBar &&
+      (target === ttsScrubBar || ttsScrubBar.contains(target)) &&
+      !(scrubPlayBtn && (target === scrubPlayBtn || scrubPlayBtn.contains(target)))
+    );
     if (
       target &&
       (
         (ringBtnEl && (target === ringBtnEl || ringBtnEl.contains(target))) ||
         (handsFreeBtnEl && (target === handsFreeBtnEl || handsFreeBtnEl.contains(target))) ||
-        (micScrimEl && target === micScrimEl)
+        (micScrimEl && target === micScrimEl) ||
+        (e.type === 'pointerdown' && isScrubTarget)
       )
     ) {
       return;
