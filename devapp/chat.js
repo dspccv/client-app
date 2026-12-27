@@ -682,8 +682,14 @@
         paramSet.has('reasoning') ||
         paramSet.has('include_reasoning') ||
         paramSet.has('reasoning_effort');
+      const hasTools =
+        paramSet.has('tools') ||
+        paramSet.has('tool_choice');
 
       const patch = {};
+      if (paramSet.size > 0 && !hasTools) {
+        patch.supportsTools = false;
+      }
       if (paramSet.size > 0 && !hasReasoning) {
         patch.supportsReasoning = false;
         patch.thinkingLevels = ['none'];
@@ -724,6 +730,12 @@
     const isFree = id.endsWith(':free');
     const { supportsReasoning, thinkingLevels } = deriveThinkingLevels(obj, providerHint);
     const supportsFlex = deriveFlexSupport(obj, isOr);
+    const rawParams = Array.isArray(obj.supported_parameters)
+      ? obj.supported_parameters.map((p) => String(p).toLowerCase())
+      : [];
+    const supportsTools = rawParams.length > 0
+      ? (rawParams.includes('tools') || rawParams.includes('tool_choice'))
+      : true;
     const promptPrice = parseFloat(obj.pricing && obj.pricing.prompt) || 0;
     const completionPrice = parseFloat(obj.pricing && obj.pricing.completion) || 0;
     const cacheReadPrice = parseFloat(obj.pricing && obj.pricing.input_cache_read);
@@ -741,6 +753,7 @@
       fullName: (obj.display_name || obj.name || id),
       supportsFlex,
       supportsReasoning,
+      supportsTools,
       supportsPromptCaching: isOr,
       thinkingLevels,
       isFree,
@@ -3276,11 +3289,13 @@
 
 
   function isToolsRejectionError(status, detail, isSelfHost = false) {
-    if (status !== 400 && status !== 422) return false;
+    if (status !== 400 && status !== 404 && status !== 422) return false;
     const lower = String(detail || '').toLowerCase();
     if (
       lower.includes('tool_choice') ||
       lower.includes('tool use') ||
+      lower.includes('tool_use') ||
+      lower.includes('support tool') ||
       lower.includes('function calling') ||
       lower.includes('function_declarations') ||
       (lower.includes('tools') && (lower.includes('not supported') || lower.includes('unsupported') || lower.includes('invalid') || lower.includes('unrecognized') || lower.includes('unknown')))
@@ -3288,7 +3303,7 @@
       return true;
     }
     // Many local OpenAI-compatible servers (KoboldCPP, llama-server without --jinja) return generic 400/422 when tools are passed
-    if (isSelfHost && !lower.includes('context') && !lower.includes('model') && !lower.includes('token')) {
+    if (isSelfHost && status !== 404 && !lower.includes('context') && !lower.includes('model') && !lower.includes('token')) {
       return true;
     }
     return false;
