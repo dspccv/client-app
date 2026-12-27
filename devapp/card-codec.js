@@ -13,7 +13,7 @@
        Tier 3: Dense OFDM     (15-carrier PAM-4 DCT-OFDM, yMid=76)   -> ~42.6-54.2 KB comp (~146-185 KB text)
    - Invisible 4x redundant 1-of-4 argmax Control Header (magic 0xBB 0xC5) scattered
      across outer 32px top/bottom edges + 128 channel pilots + RS(255,223) soft-erasure
-     decoding + low-chroma Display P3 & Telegram non-HD JPEG Q55-Q75 safe OKLCh tint.
+     decoding + pure achromatic monochrome obsidian (Cb=Cr=0, Display P3 & BT.601/709 invariant).
    - Lossless PNG ancillary chunks: `bbCk` (full payload), `bbAv` (original avatar), `bbPl` (original pill)
    - Backward-compatible decoder: reads v1.5 (0xC5), v1.4 (0xC4), v1.3 (0xC3),
      v1.2 (0xC2), v1.0 (0xC1) plus lossless `bbCk` PNG chunk + SillyTavern `ccv3`.
@@ -1806,7 +1806,15 @@
 
   function yToTintedRgb(yVal, theme, outRgb, outOffset) {
     const y = yVal < 0 ? 0 : (yVal > 255 ? 255 : yVal);
-    let c = theme.chromaTarget;
+    let c = theme ? theme.chromaTarget : 0;
+    if (c <= 0) {
+      const v = Math.round(y);
+      outRgb[outOffset] = v;
+      outRgb[outOffset + 1] = v;
+      outRgb[outOffset + 2] = v;
+      outRgb[outOffset + 3] = 255;
+      return;
+    }
     const cHi = (251 - y) / theme.maxPos;
     const cLo = (y - 4) / theme.maxNeg;
     if (cHi < c) c = cHi;
@@ -1896,19 +1904,18 @@
     return { freqs: OFDM_FREQS_30, stepAc: 18.0, stepDc: 40.0, yMid: 104.0 };
   }
 
-  // Low-chroma dark field tint (<= 10.5 YCbCr units): Display P3 & 4:2:0 subsampling safe on obsidian luminance
-  function makeDarkFieldTheme(theme) {
-    const c = Math.min(theme.chromaTarget, 10.5);
+  // Pure achromatic monochrome obsidian theme (Cb=Cr=0): invariant under Display P3, BT.601/709 & 4:2:0 JPEG
+  function makeDarkFieldTheme() {
     return {
-      cb: theme.uCb * c,
-      cr: theme.uCr * c,
-      uCb: theme.uCb,
-      uCr: theme.uCr,
-      chromaTarget: c,
-      maxPos: theme.maxPos,
-      maxNeg: theme.maxNeg,
-      accentHex: theme.accentHex,
-      hueDeg: theme.hueDeg
+      cb: 0,
+      cr: 0,
+      uCb: 0,
+      uCr: 0,
+      chromaTarget: 0,
+      maxPos: 1,
+      maxNeg: 1,
+      accentHex: '#8e9196',
+      hueDeg: 0
     };
   }
 
@@ -2881,8 +2888,7 @@
     });
 
     const budget = await fitPayloadToOptical(payload, { preset: presetId });
-    const fallbackHex = payload.persona && payload.persona.hfRingColor;
-    const theme = extractCoverTheme(coverImg, fallbackHex);
+    const theme = makeDarkFieldTheme();
 
     // 1. Render seamless monolithic dark optical field across the entire 1280x1280 surround
     let flags = 0;
