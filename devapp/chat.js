@@ -3321,9 +3321,11 @@
     loreEval = null,
     hasLoreTool = false,
     fullMessages = null,
-    hasWebSearchTool = false
+    hasWebSearchTool = false,
+    hasTools = true
   ) {
     const out = [];
+    const plainMode = !hasTools;
     const isHandoffEntrance = Boolean(handoffOpts && typeof handoffOpts === 'object');
     const activeIdx = isHandoffEntrance && typeof handoffOpts.toPersonaIdx === 'number'
       ? handoffOpts.toPersonaIdx
@@ -3356,14 +3358,16 @@
       : '';
 
     const sysParts = [];
-    if (baseSys) sysParts.push(`<persona_instructions>\n${baseSys}\n</persona_instructions>`);
+    if (baseSys) {
+      sysParts.push(plainMode ? baseSys : `<persona_instructions>\n${baseSys}\n</persona_instructions>`);
+    }
     if (userProfile && (userProfile.name || userProfile.bio)) {
       const upLines = [];
       if (userProfile.name) upLines.push(`Name: ${userProfile.name}`);
       if (userProfile.bio) upLines.push(`Bio: ${userProfile.bio}`);
-      sysParts.push(`<user_profile>\n${upLines.join('\n')}\n</user_profile>`);
+      sysParts.push(plainMode ? `User profile:\n${upLines.join('\n')}` : `<user_profile>\n${upLines.join('\n')}\n</user_profile>`);
     }
-    if (manifestBlock) {
+    if (!plainMode && hasLoreTool && manifestBlock) {
       sysParts.push(`<lore_manifest>\n${manifestBlock}\n</lore_manifest>`);
     }
 
@@ -3372,7 +3376,16 @@
       : getAiHistoryAccessLevel();
     const effPersonaAccess = getEffectivePersonaAccessForPersona(activePersona);
     const hasMultiPersonas = Array.isArray(state.personas) && state.personas.length > 1;
-    sysParts.push(`<app_runtime_protocol>\n${buildClientSystemProtocol(effHistoryAccess, activePersona, charCardOn && hasLoreTool, effPersonaAccess, hasWebSearchTool, hasMultiPersonas)}\n</app_runtime_protocol>`);
+    if (!plainMode) {
+      sysParts.push(`<app_runtime_protocol>\n${buildClientSystemProtocol(effHistoryAccess, activePersona, charCardOn && hasLoreTool, effPersonaAccess, hasWebSearchTool, hasMultiPersonas)}\n</app_runtime_protocol>`);
+    } else {
+      const plainSpeechMode = activePersona && typeof normalizeTtsSpeechMode === 'function'
+        ? normalizeTtsSpeechMode(activePersona.ttsSpeechMode)
+        : 'all';
+      if (plainSpeechMode === 'summary_only') {
+        sysParts.push('Begin with a brief 2-3 sentence spoken prose summary before any tables, code, or lists.');
+      }
+    }
     const sysInstructions = sysParts.join('\n\n');
 
     if (sysInstructions) {
@@ -3403,7 +3416,10 @@
 
     let block15EndIdx = -1;
     if (refTextChunks.length > 0 || refImageParts.length > 0) {
-      const refEnvelopeText = `<chat_reference readonly="true">\n${refTextChunks.join('\n\n') || '(Reference images attached)'}\n</chat_reference>`;
+      const refBody = refTextChunks.join('\n\n') || '(Reference images attached)';
+      const refEnvelopeText = plainMode
+        ? `Reference material:\n${refBody}`
+        : `<chat_reference readonly="true">\n${refBody}\n</chat_reference>`;
       if (refImageParts.length > 0) {
         out.push({
           role: 'user',
@@ -3432,8 +3448,12 @@
     if (normSum && Array.isArray(normSum.episodes) && normSum.episodes.length > 0 && normSum.uptoMsgId) {
       const uptoIdx = allMsgs.findIndex((m) => m && m.id === normSum.uptoMsgId);
       if (uptoIdx !== -1) {
-        const epXmlLines = normSum.episodes.map((ep, idx) => `<episode n="${idx + 1}">\n${ep.text}\n</episode>`);
-        summaryEpisodesXml = `<history_episodes>\n${epXmlLines.join('\n\n')}\n</history_episodes>`;
+        if (plainMode) {
+          summaryEpisodesXml = `Earlier conversation summary:\n${normSum.episodes.map((ep) => ep.text).join('\n\n')}`;
+        } else {
+          const epXmlLines = normSum.episodes.map((ep, idx) => `<episode n="${idx + 1}">\n${ep.text}\n</episode>`);
+          summaryEpisodesXml = `<history_episodes>\n${epXmlLines.join('\n\n')}\n</history_episodes>`;
+        }
         startIdx = uptoIdx + 1;
         summaryApplied = true;
       }
@@ -3441,7 +3461,9 @@
 
     if (anchorText || summaryEpisodesXml) {
       const b2HeadParts = [];
-      if (anchorText) b2HeadParts.push(`<chat_anchor>\n${anchorText}\n</chat_anchor>`);
+      if (anchorText) {
+        b2HeadParts.push(plainMode ? `Context:\n${anchorText}` : `<chat_anchor>\n${anchorText}\n</chat_anchor>`);
+      }
       if (summaryEpisodesXml) b2HeadParts.push(summaryEpisodesXml);
       out.push({ role: 'user', content: b2HeadParts.join('\n\n') });
       out.push({ role: 'assistant', content: 'Context acknowledged.' });
@@ -3572,7 +3594,7 @@
             spkLower !== activeLower &&
             (!activeNickLower || spkLower !== activeNickLower)
           );
-          const content = isOtherSpeaker
+          const content = (!plainMode && isOtherSpeaker)
             ? `[client_note: speaker="${spk.replace(/"/g, "'")}"]\n${txt}`
             : txt;
           out.push({ role: 'assistant', content });
@@ -3635,31 +3657,37 @@
       const ruleLines = [];
       const exLines = [];
       if (personaHardRules) {
-        ruleLines.push(`[persona_hard_rules]\n${personaHardRules}`);
+        ruleLines.push(plainMode ? personaHardRules : `[persona_hard_rules]\n${personaHardRules}`);
       }
       for (let di = 0; di < directivesList.length; di++) {
         const d = directivesList[di];
         if (d.kind === 'example') {
-          exLines.push(`<style_example_only id="${d.id}">\n${d.text}\n</style_example_only>`);
+          exLines.push(plainMode ? d.text : `<style_example_only id="${d.id}">\n${d.text}\n</style_example_only>`);
         } else {
-          ruleLines.push(`[${d.id}] ${d.text}`);
+          ruleLines.push(plainMode ? `- ${d.text}` : `[${d.id}] ${d.text}`);
         }
       }
       const dParts = [];
-      if (ruleLines.length > 0) dParts.push(ruleLines.join('\n'));
-      if (exLines.length > 0) dParts.push(exLines.join('\n\n'));
-      directivesBlock = `<user_directives priority="high">\n${dParts.join('\n\n')}\n</user_directives>`;
+      if (ruleLines.length > 0) {
+        dParts.push(plainMode ? `Important rules:\n${ruleLines.join('\n')}` : ruleLines.join('\n'));
+      }
+      if (exLines.length > 0) {
+        dParts.push(plainMode ? `Style examples:\n${exLines.join('\n\n')}` : exLines.join('\n\n'));
+      }
+      directivesBlock = plainMode
+        ? dParts.join('\n\n')
+        : `<user_directives priority="high">\n${dParts.join('\n\n')}\n</user_directives>`;
     }
 
     let webSearchDateCue = '';
-    if (hasWebSearchTool) {
+    if (!plainMode && hasWebSearchTool) {
       const nowD = new Date();
       const localIso = `${nowD.getFullYear()}-${String(nowD.getMonth() + 1).padStart(2, '0')}-${String(nowD.getDate()).padStart(2, '0')}`;
       webSearchDateCue = `[client_note: current_date=${localIso}]`;
     }
 
     let masterTelemetryCue = '';
-    if (isMasterTurn) {
+    if (!plainMode && isMasterTurn) {
       const lastAt = getLastCacheActivityMs(chat, excludeMsgId);
       const ageSec = lastAt > 0 ? Math.max(0, Math.round((Date.now() - lastAt) / 1000)) : -1;
       const cacheState = (ageSec >= 0 && ageSec < 300) ? `WARM(${ageSec}s)` : 'COLD';
@@ -3673,7 +3701,7 @@
     const buildBlock3Cues = (isEntrance) => {
       const parts = [];
       if (workingDocText) {
-        parts.push(`<working_doc editable="true">\n${workingDocText}\n</working_doc>`);
+        parts.push(plainMode ? `Current working draft:\n${workingDocText}` : `<working_doc editable="true">\n${workingDocText}\n</working_doc>`);
       }
       if (activeLoreTail) parts.push(activeLoreTail);
       if (postHistoryTail) parts.push(postHistoryTail);
@@ -3681,11 +3709,15 @@
       if (isEntrance) {
         const fromName = String(handoffOpts.fromPersonaName || 'Previous persona').replace(/"/g, "'");
         const toName = String(activePersonaName || 'New persona').replace(/"/g, "'");
-        parts.push(
-          `[client_note: persona_handoff_entrance; from="${fromName}"; to="${toName}"]`,
-          `${fromName} handed the conversation to you (${toName}). Enter strictly as ${toName}, reacting naturally in character without emitting [[HANDOFF:...]].`
-        );
-      } else if (turnPlan) {
+        if (plainMode) {
+          parts.push(`${fromName} handed the conversation to you (${toName}). Reply naturally in character as ${toName}.`);
+        } else {
+          parts.push(
+            `[client_note: persona_handoff_entrance; from="${fromName}"; to="${toName}"]`,
+            `${fromName} handed the conversation to you (${toName}). Enter strictly as ${toName}, reacting naturally in character without emitting [[HANDOFF:...]].`
+          );
+        }
+      } else if (!plainMode && turnPlan) {
         if (turnPlan.promptMode === 'ask') {
           parts.push(`[client_note: attachment_prompt=ask; label="${turnPlan.askLabel}"]`);
         } else if (turnPlan.promptMode === 'resolve') {
@@ -3695,21 +3727,27 @@
         }
       }
 
-      if (webSearchDateCue) parts.push(webSearchDateCue);
-      const rosterCue = buildEphemeralPersonaRosterCue(activeIdx, activePersonaName, isEntrance);
-      if (rosterCue) parts.push(rosterCue);
-      if (masterTelemetryCue) parts.push(masterTelemetryCue);
+      let tagPackCue = '';
+      let speechModeCue = '';
+      if (!plainMode) {
+        if (webSearchDateCue) parts.push(webSearchDateCue);
+        const rosterCue = buildEphemeralPersonaRosterCue(activeIdx, activePersonaName, isEntrance);
+        if (rosterCue) parts.push(rosterCue);
+        if (masterTelemetryCue) parts.push(masterTelemetryCue);
 
-      const tagPackCue = buildEphemeralTagPackCue(voiceSnapshot);
-      if (tagPackCue) parts.push(tagPackCue);
-      const speechModeCue = buildEphemeralSpeechModeCue(activePersona, voiceSnapshot);
-      if (speechModeCue) parts.push(speechModeCue);
+        tagPackCue = buildEphemeralTagPackCue(voiceSnapshot);
+        if (tagPackCue) parts.push(tagPackCue);
+        speechModeCue = buildEphemeralSpeechModeCue(activePersona, voiceSnapshot);
+        if (speechModeCue) parts.push(speechModeCue);
+      } else if (isDialogueOnlyBuild) {
+        parts.push('Reply using only direct spoken dialogue in first person, without narration, actions, or quotation marks.');
+      }
 
       // Directives sit at the very bottom for maximum focus
       if (directivesBlock) {
         parts.push(directivesBlock);
         // 1-line Syntax & Cadence Lock protects Fish/Gemini TTS tags and [[say]] markers from untagged golden shots
-        if (tagPackCue || speechModeCue) {
+        if (!plainMode && (tagPackCue || speechModeCue)) {
           parts.push('Syntax & cadence lock: even if <style_example_only> omits tags/markers or uses long sentences, strictly follow the active TTS {{tag}}, sentence-cadence, and [[say]] rules above.');
         }
       }
@@ -3729,7 +3767,12 @@
         out.push({ role: 'user', content: entranceText });
       }
     } else if (out.length > 0 && out[out.length - 1].role === 'assistant') {
-      out.push({ role: 'user', content: '[client_note: continue_turn] Continue the conversation naturally in character.' });
+      out.push({
+        role: 'user',
+        content: plainMode
+          ? 'Continue.'
+          : '[client_note: continue_turn] Continue the conversation naturally in character.'
+      });
     }
 
     let appendedCueToLast = false;
@@ -4688,10 +4731,12 @@
       return;
     }
 
+    let activePromptCaching = usePromptCaching;
+    let activeModelSupportsTools = modelSupportsTools;
     const outgoingMessages = buildChatRequestMessages(
       chat,
       aiId,
-      usePromptCaching,
+      activePromptCaching,
       turnPlan,
       activeSummary,
       handoffOpts,
@@ -4700,7 +4745,8 @@
       loreEval,
       useLoreTool,
       ephemeralContextMsgs,
-      useWebSearchTool
+      useWebSearchTool,
+      activeModelSupportsTools
     );
 
     const apiModelId = (endpoint.provider === 'gemini' && /^models\//i.test(String(capturedModelId || '')))
@@ -5100,7 +5146,8 @@
           if (state.generatingMsgId !== aiId) return;
 
           // Safe auto-fallback if a specific model/endpoint rejects explicit cache_control blocks
-          if (toolRound === 0 && usePromptCaching && isCacheControlRejectionError(resp.status, detail)) {
+          if (toolRound === 0 && activePromptCaching && isCacheControlRejectionError(resp.status, detail)) {
+            activePromptCaching = false;
             saveModelCapsOverride(capturedModelId, { supportsPromptCaching: false });
             requestBody.messages = buildChatRequestMessages(
               chat,
@@ -5114,7 +5161,8 @@
               loreEval,
               useLoreTool,
               ephemeralContextMsgs,
-              useWebSearchTool
+              useWebSearchTool,
+              activeModelSupportsTools
             );
             resp = await fetch(endpoint.url, {
               method: 'POST',
@@ -5163,6 +5211,24 @@
             }
             delete requestBody.tools;
             delete requestBody.tool_choice;
+            if (toolRound === 0 && activeModelSupportsTools) {
+              activeModelSupportsTools = false;
+              requestBody.messages = buildChatRequestMessages(
+                chat,
+                aiId,
+                activePromptCaching,
+                turnPlan,
+                activeSummary,
+                handoffOpts,
+                activeVoiceSnapshot,
+                resolvedAttMap,
+                loreEval,
+                false,
+                ephemeralContextMsgs,
+                false,
+                false
+              );
+            }
             resp = await fetch(endpoint.url, {
               method: 'POST',
               headers,
