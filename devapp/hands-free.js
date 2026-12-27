@@ -1114,7 +1114,7 @@
       }
       body.hands-free-active:not(.hf-lift-pill) #scrubPlayBtn {
         pointer-events: none !important;
-        color: color-mix(in srgb, var(--dock-pill-icon-bright, #e6e6e6) 44%, #080808) !important;
+        color: color-mix(in srgb, var(--dock-pill-icon-bright, #e6e6e6) 56%, #080808) !important;
       }
       body.hands-free-active:not(.hf-lift-pill) #scrubPlayBtn svg {
         opacity: 1 !important;
@@ -1146,13 +1146,13 @@
       body.hands-free-active.hf-lift-pill #tier2Row:not(.has-custom-bg) #audioDockBtn,
       body.hands-free-active.hf-lift-pill #tier2Row:not(.has-custom-bg) #autoTtsBtn,
       body.hands-free-active.hf-lift-pill #tier2Row:not(.has-custom-bg) #scrubPlayBtn {
-        color: color-mix(in srgb, var(--dock-pill-icon-bright, #e6e6e6) 44%, var(--dock-pill-base, #181818)) !important;
+        color: color-mix(in srgb, var(--dock-pill-icon-bright, #e6e6e6) 56%, var(--dock-pill-base, #181818)) !important;
       }
       html.cs-pill-light body.hands-free-active.hf-lift-pill #tier2Row:not(.has-custom-bg) #personaDockBtn:not(.has-avatar),
       html.cs-pill-light body.hands-free-active.hf-lift-pill #tier2Row:not(.has-custom-bg) #audioDockBtn,
       html.cs-pill-light body.hands-free-active.hf-lift-pill #tier2Row:not(.has-custom-bg) #autoTtsBtn,
       html.cs-pill-light body.hands-free-active.hf-lift-pill #tier2Row:not(.has-custom-bg) #scrubPlayBtn {
-        color: color-mix(in srgb, #181a20 42%, var(--dock-pill-base, #e8e8e8)) !important;
+        color: color-mix(in srgb, #181a20 54%, var(--dock-pill-base, #e8e8e8)) !important;
       }
       body.hands-free-active.hf-lift-pill #tier2Row:not(.has-custom-bg) #autoTtsBtn.is-active {
         background-color: rgba(255, 255, 255, 0.06) !important;
@@ -1164,13 +1164,13 @@
       body.hands-free-active.hf-lift-pill #tier2Row.has-custom-bg:not(.is-light-bg) #audioDockBtn,
       body.hands-free-active.hf-lift-pill #tier2Row.has-custom-bg:not(.is-light-bg) #autoTtsBtn,
       body.hands-free-active.hf-lift-pill #tier2Row.has-custom-bg:not(.is-light-bg) #scrubPlayBtn {
-        color: color-mix(in srgb, var(--dock-pill-icon-bright, #e6e6e6) 58%, var(--dock-pill-solid-bg, #181818)) !important;
+        color: color-mix(in srgb, var(--dock-pill-icon-bright, #e6e6e6) 68%, var(--dock-pill-solid-bg, #181818)) !important;
       }
       body.hands-free-active.hf-lift-pill #tier2Row.has-custom-bg.is-light-bg #personaDockBtn:not(.has-avatar),
       body.hands-free-active.hf-lift-pill #tier2Row.has-custom-bg.is-light-bg #audioDockBtn,
       body.hands-free-active.hf-lift-pill #tier2Row.has-custom-bg.is-light-bg #autoTtsBtn,
       body.hands-free-active.hf-lift-pill #tier2Row.has-custom-bg.is-light-bg #scrubPlayBtn {
-        color: color-mix(in srgb, #181a20 48%, #e6e7eb) !important;
+        color: color-mix(in srgb, #181a20 58%, #e6e7eb) !important;
       }
       body.hands-free-active.hf-lift-pill #personaDockBtn:not(.has-avatar) svg,
       body.hands-free-active.hf-lift-pill #audioDockBtn .t2-audio-icon-stage,

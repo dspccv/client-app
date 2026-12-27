@@ -1368,6 +1368,10 @@
       syncT2PillG2Contour();
     }
 
+    if (changed && bus && typeof bus.emit === 'function') {
+      bus.emit('tier2:collapsed', { collapsed: next });
+    }
+
     if (changed && !opts.silent) {
       try {
         if (navigator.vibrate) navigator.vibrate(10);
@@ -1478,9 +1482,9 @@
     };
 
     tier2Row.addEventListener('pointerdown', (e) => {
-      if (state.micState !== 'idle' || state.micStarting) return;
+      if (state.handsFree || state.micState !== 'idle' || state.micStarting) return;
       if (e.pointerType === 'mouse' && e.button !== 0) return;
-      if (e.target && e.target.closest && e.target.closest('#ttsScrubBar')) return;
+      if (e.target && e.target.closest && (e.target.closest('#ttsScrubBar') || e.target.closest('#handsFreeBtn'))) return;
       t2SwipePointerId = e.pointerId;
       t2StartX = e.clientX;
       t2StartY = e.clientY;

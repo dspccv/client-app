@@ -42,7 +42,8 @@
 #historyDrawer {
   /* Raise history cross by half diameter (+25px) so bottom Color satellite clears safe area */
   --voice-close-bottom: calc(max(49px, calc(var(--safe-bottom) + 23px)) + 76px + (var(--voice-close-size) / 2));
-  background-color: #0c0c10;
+  --history-bg: #0c0c10;
+  background-color: var(--history-bg);
   background-image: none;
 }
 
@@ -1085,6 +1086,10 @@
 .chat-item.is-folder.has-color.active,
 .chat-item.is-folder.has-color.selected {
   background-color: transparent;
+  transition:
+    transform 0.22s cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 0.16s ease,
+    box-shadow 0.16s ease;
 }
 
 .chat-item.is-folder:not(.selected),
@@ -1216,7 +1221,6 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  transition: color 0.16s ease;
 }
 
 .chat-item.is-folder.is-expanded .chat-folder-icon,
@@ -1257,7 +1261,7 @@
 
 .chat-item.is-folder.is-folder-anim-anchor,
 .chat-item.is-folder.is-folder-shifting {
-  background-color: #0c0c10 !important;
+  background-color: var(--history-bg, #0c0c10) !important;
 }
 
 .chat-item.is-folder-entering {
@@ -1503,7 +1507,7 @@
 
 .dnd-drag-ghost.is-folder-ghost .chat-item:not(.is-hidden),
 .dnd-drag-ghost .chat-item:not(.has-color):not(.is-hidden) {
-  background-color: #0c0c10 !important;
+  background-color: var(--history-bg, #0c0c10) !important;
 }
 
 .dnd-drag-ghost .chat-item:not(.is-hidden) {
@@ -7950,11 +7954,14 @@ html.pin-locked .pin-lock-cancel-btn {
    --panel-bg and --panel-plaque-bg directly from html.cs-override in styles-core.css.
    ========================================================================== */
 html.cs-override #historyDrawer {
-  background-color: var(--cs-menu-bg);
+  --history-bg: var(--cs-menu-bg);
+  background-color: var(--history-bg);
 }
 
 html.cs-override .chat-item.is-folder.is-folder-anim-anchor,
 html.cs-override .chat-item.is-folder.is-folder-anim-anchor.selected,
+html.cs-override .chat-item.is-folder.is-folder-shifting,
+html.cs-override .chat-item.is-folder.is-folder-shifting.selected,
 html.cs-override .dnd-drag-ghost.is-folder-ghost .chat-item:not(.is-hidden),
 html.cs-override .dnd-drag-ghost.is-folder-ghost .chat-item.selected:not(.is-hidden) {
   background-color: var(--cs-menu-bg) !important;

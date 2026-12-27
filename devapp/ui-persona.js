@@ -1,7 +1,7 @@
 (function (APP) {
   'use strict';
 
-  const { state, dom, cfg, core } = APP;
+  const { state, dom, cfg, core, bus } = APP;
   const ui = (APP._ui = APP._ui || {});
   const {
     tier2Row, personaDockBtn,
@@ -2716,6 +2716,24 @@
       }
     );
 
+    // Show Avatar & Banner switch (2-way synced with bottom pill expanded/collapsed state)
+    const bannerBarToggle = document.getElementById('personaBannerBarToggle');
+    if (bannerBarToggle) {
+      bannerBarToggle.addEventListener('click', () => {
+        if (state.micState !== 'idle' || state.micStarting) return;
+        const isCollapsed = (APP.ui && typeof APP.ui.isTier2Collapsed === 'function')
+          ? APP.ui.isTier2Collapsed()
+          : document.documentElement.classList.contains('t2-collapsed');
+        if (APP.ui && typeof APP.ui.setTier2Collapsed === 'function') {
+          APP.ui.setTier2Collapsed(!isCollapsed);
+        }
+        syncPersonaBannerBarSwitch();
+      });
+    }
+    if (bus && typeof bus.on === 'function') {
+      bus.on('tier2:collapsed', () => syncPersonaBannerBarSwitch());
+    }
+
     // Modal preview fields (Scenario, First Message, Dialogue Examples, Post-History, User Bio)
     bindPreviewModalField(
       document.getElementById('personaScenarioWrap'),
@@ -3367,6 +3385,21 @@
     setSubRow('personaSelfHostReasoningRow', ['personaSelfHostReasoningBtn'], shOn && shReasonInfo.available);
   }
 
+  function syncPersonaBannerBarSwitch() {
+    const isCollapsed = (APP.ui && typeof APP.ui.isTier2Collapsed === 'function')
+      ? APP.ui.isTier2Collapsed()
+      : document.documentElement.classList.contains('t2-collapsed');
+    const isOn = !isCollapsed;
+    const btn = document.getElementById('personaBannerBarToggle');
+    const valEl = document.getElementById('personaBannerBarVal');
+    if (btn) {
+      btn.setAttribute('aria-checked', String(isOn));
+      const pill = btn.querySelector('.audio-toggle-btn');
+      if (pill) pill.classList.toggle('is-on', isOn);
+    }
+    if (valEl) valEl.textContent = isOn ? 'On' : 'Off';
+  }
+
   function syncPersonaUI() {
     ensurePersonaPanelBindings();
     const idx = state.activePersonaIndex;
@@ -3519,6 +3552,7 @@
 
     setText('personaTtsSpeechLabel', getTtsSpeechModeLabel(state.personaDraft.ttsSpeechMode));
     setSwitch('personaMasterModeToggle', 'personaMasterModeVal', Boolean(state.personaDraft.masterMode));
+    syncPersonaBannerBarSwitch();
     const charCardOn = state.personaDraft.charCardEnabled !== false;
     setSwitch('personaCharCardToggle', 'personaCharCardVal', charCardOn);
     const charCardWrap = document.getElementById('personaCharCardWrap');
