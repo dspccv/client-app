@@ -304,54 +304,11 @@
   }
 
   /* =========================================================================
-     HEADSET-ONLY OPEN-MIC AMBIENT AIR & SHARED LIVE CHIME PRIMING
+     SHARED LIVE CHIME PRIMING & HEADSET MIC DETECTION
      Open/close chimes are owned by APP.stt on a single unlocked <audio> element
      synchronized to real hardware capture readiness (zero audioSession thrash).
      ========================================================================= */
-  let chimeSilentUrl = '';
   let lastOpenChimedStream = null;
-
-  // Dedicated subtle warm mic-open ambient bed (audible in a moving car on BT HFP so user knows mic is live)
-  let micAmbientAudio = null;
-  let micAmbientUrl = '';
-  let micAmbientUnlocked = false;
-  let micAmbientStartTimer = null;
-
-  function encodeSamplesToWavDataUrl(samples, sampleRate) {
-    const numFrames = samples.length;
-    const dataSize = numFrames * 2;
-    const buf = new ArrayBuffer(44 + dataSize);
-    const v = new DataView(buf);
-    const writeStr = (off, s) => {
-      for (let i = 0; i < s.length; i++) v.setUint8(off + i, s.charCodeAt(i));
-    };
-    writeStr(0, 'RIFF');
-    v.setUint32(4, 36 + dataSize, true);
-    writeStr(8, 'WAVE');
-    writeStr(12, 'fmt ');
-    v.setUint32(16, 16, true);
-    v.setUint16(20, 1, true);
-    v.setUint16(22, 1, true);
-    v.setUint32(24, sampleRate, true);
-    v.setUint32(28, sampleRate * 2, true);
-    v.setUint16(32, 2, true);
-    v.setUint16(34, 16, true);
-    writeStr(36, 'data');
-    v.setUint32(40, dataSize, true);
-    for (let i = 0; i < numFrames; i++) {
-      const clamped = Math.max(-1, Math.min(1, samples[i] || 0));
-      v.setInt16(44 + i * 2, clamped < 0 ? Math.round(clamped * 0x8000) : Math.round(clamped * 0x7fff), true);
-    }
-    const bytes = new Uint8Array(buf);
-    let bin = '';
-    const chunk = 0x8000;
-    for (let i = 0; i < bytes.length; i += chunk) {
-      bin += String.fromCharCode.apply(null, bytes.subarray(i, i + chunk));
-    }
-    return 'data:audio/wav;base64,' + btoa(bin);
-  }
-
-
 
   const EXPLICIT_HEADSET_MIC_RE = /\b(?:airpods|earpods|beats|buds|headset|headphone|earphone|earbud|hands[- ]?free|hfp|sco|bluetooth|carplay|bose|sony|jbl|sennheiser|jabra|shokz|marshall|soundcore|nothing\s+ear|freebuds|гарнитур\S*|наушник\S*)\b/i;
   const BUILT_IN_MIC_RE = /\b(?:iphone|ipad|ipod|macbook|imac|built[- ]?in|internal|microphone\s+array|array\s+mic|speakerphone|handset|earpiece|realtek|default|communications|встроенн\S*|внутренн\S*|системн\S*)\b/i;
@@ -374,159 +331,10 @@
     return false;
   }
 
-  function createMicAmbientWavUrl() {
-    const sr = 16000;
-    const durSec = 3.0;
-    const n = Math.round(sr * durSec);
-    const raw = new Float32Array(n);
-    // Deterministic LCG white noise -> smooth natural headset open-mic air (zero tonal hum)
-    let seed = 0x51A7F3C9;
-    for (let i = 0; i < n; i++) {
-      seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
-      raw[i] = (seed / 2147483648) - 1.0;
-    }
-    // 2-pass circular wideband air shaping (220 Hz HPF + gentle 1-pole 2800 Hz LPF) -> seamless natural HFP open-mic air
-    const hpA = Math.exp((-2 * Math.PI * 220) / sr);
-    const hpG = 0.5 * (1 + hpA);
-    const lpB = 1 - Math.exp((-2 * Math.PI * 2800) / sr);
-    let hpX = 0;
-    let hpY = 0;
-    let lp1 = 0;
-    const out = new Float32Array(n);
-    for (let pass = 0; pass < 2; pass++) {
-      for (let i = 0; i < n; i++) {
-        const x = raw[i];
-        hpY = hpA * hpY + hpG * (x - hpX);
-        hpX = x;
-        lp1 += lpB * (hpY - lp1);
-        if (pass === 1) out[i] = lp1;
-      }
-    }
-    let outSq = 0;
-    for (let i = 0; i < n; i++) outSq += out[i] * out[i];
-    const targetRms = 0.048; // ~-26.4 dBFS: clearly audible over car road noise on BT HFP, ~11 dB below TTS speech
-    const scale = targetRms / (Math.sqrt(outSq / n) || 1e-6);
-    for (let i = 0; i < n; i++) {
-      out[i] = Math.max(-0.24, Math.min(0.24, out[i] * scale));
-    }
-
-    const dataSize = n * 2;
-    const wavBuf = new ArrayBuffer(44 + dataSize);
-    const v = new DataView(wavBuf);
-    const writeStr = (off, s) => {
-      for (let i = 0; i < s.length; i++) v.setUint8(off + i, s.charCodeAt(i));
-    };
-    writeStr(0, 'RIFF');
-    v.setUint32(4, 36 + dataSize, true);
-    writeStr(8, 'WAVE');
-    writeStr(12, 'fmt ');
-    v.setUint32(16, 16, true);
-    v.setUint16(20, 1, true);
-    v.setUint16(22, 1, true);
-    v.setUint32(24, sr, true);
-    v.setUint32(28, sr * 2, true);
-    v.setUint16(32, 2, true);
-    v.setUint16(34, 16, true);
-    writeStr(36, 'data');
-    v.setUint32(40, dataSize, true);
-    for (let i = 0; i < n; i++) {
-      const s = out[i];
-      v.setInt16(44 + i * 2, s < 0 ? Math.round(s * 0x8000) : Math.round(s * 0x7fff), true);
-    }
-    try {
-      return URL.createObjectURL(new Blob([wavBuf], { type: 'audio/wav' }));
-    } catch (_) {
-      return encodeSamplesToWavDataUrl(out, sr);
-    }
-  }
-
-  function ensureChimeAssets() {
-    if (!chimeSilentUrl) {
-      chimeSilentUrl = encodeSamplesToWavDataUrl(new Float32Array(240), 8000);
-    }
-    if (!micAmbientAudio) {
-      micAmbientAudio = new Audio();
-      micAmbientAudio.playsInline = true;
-      micAmbientAudio.setAttribute('playsinline', '');
-      micAmbientAudio.preload = 'auto';
-      micAmbientAudio.loop = true;
-    }
-  }
-
-  // Bless micAmbientAudio + shared APP.stt chime <audio> synchronously inside user tap so live open/close chimes & ambient always work on iOS
-  function primeMicAmbientAudioSync() {
-    if (micAmbientUnlocked && micAmbientAudio) return;
-    try {
-      ensureChimeAssets();
-      if (!micAmbientAudio) return;
-      micAmbientAudio.loop = false;
-      micAmbientAudio.volume = 1.0;
-      micAmbientAudio.src = chimeSilentUrl;
-      const p = micAmbientAudio.play();
-      const finishPrime = () => {
-        micAmbientUnlocked = true;
-        if (!state.handsFree || state.micState !== 'recording') {
-          try { if (!micAmbientAudio.paused) micAmbientAudio.pause(); } catch (_) {}
-        }
-      };
-      if (p && typeof p.then === 'function') {
-        p.then(finishPrime).catch(() => {});
-      } else {
-        finishPrime();
-      }
-    } catch (_) {}
-  }
-
   function primeChimeAudioSync() {
-    primeMicAmbientAudioSync();
     if (APP.stt && typeof APP.stt.primeChimeSync === 'function') {
       APP.stt.primeChimeSync();
     }
-  }
-
-  function stopMicAmbient() {
-    if (micAmbientStartTimer) {
-      clearTimeout(micAmbientStartTimer);
-      micAmbientStartTimer = null;
-    }
-    if (!micAmbientAudio) return;
-    try {
-      if (!micAmbientAudio.paused) micAmbientAudio.pause();
-    } catch (_) {}
-  }
-
-  function scheduleMicAmbientStart(delayMs = 240, streamHint = null) {
-    stopMicAmbient();
-    if (!state.handsFree || state.micState !== 'recording') return;
-    if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
-    const initStream = streamHint || getLiveMicStream();
-    if (!isHeadsetMicStream(initStream)) return;
-    micAmbientStartTimer = setTimeout(() => {
-      micAmbientStartTimer = null;
-      if (!state.handsFree || state.micState !== 'recording') return;
-      if (phase !== 'listening' && phase !== 'countdown') return;
-      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
-      const liveStream = streamHint || getLiveMicStream();
-      if (!isHeadsetMicStream(liveStream)) return;
-      try {
-        ensureChimeAssets();
-        if (!micAmbientUrl) {
-          micAmbientUrl = createMicAmbientWavUrl();
-        }
-        if (!micAmbientAudio || !micAmbientUrl) return;
-        micAmbientAudio.loop = true;
-        micAmbientAudio.volume = 1.0;
-        if (micAmbientAudio.src !== micAmbientUrl) {
-          micAmbientAudio.src = micAmbientUrl;
-        }
-        const p = micAmbientAudio.play();
-        if (p && typeof p.then === 'function') {
-          p.then(() => { micAmbientUnlocked = true; }).catch(() => {});
-        } else {
-          micAmbientUnlocked = true;
-        }
-      } catch (_) {}
-    }, delayMs);
   }
 
   /* =========================================================================
@@ -1766,7 +1574,6 @@
     idleTimeoutId = setTimeout(() => {
       idleTimeoutId = null;
       if (!state.handsFree || (phase !== 'listening' && phase !== 'countdown')) return;
-      stopMicAmbient();
       stopCountdownVisuals();
       if (state.micState === 'recording' && APP.stt && typeof APP.stt.cancel === 'function') {
         pauseVadPolling();
@@ -2003,7 +1810,6 @@
 
   function commitAutoSendFromCountdown() {
     if (!state.handsFree || state.micState !== 'recording') return;
-    stopMicAmbient();
     ringAnim.whiteSpan = 0;
     ringAnim.whiteAlpha = 0;
     pauseVadPolling();
@@ -2866,7 +2672,6 @@
           if (APP.stt && typeof APP.stt.playOpenChimeLive === 'function') {
             APP.stt.playOpenChimeLive(stream);
           }
-          scheduleMicAmbientStart(240, stream);
         }
       }
     });
@@ -2899,8 +2704,7 @@
     fgResumeTimer = null;
     pendingResumeMicOnForeground = false;
 
-    // Ensure no stale VAD AudioContext or ambient loop lingers before switching BT route to HFP
-    stopMicAmbient();
+    // Ensure no stale VAD AudioContext lingers before switching BT route to HFP
     stopVad(true);
 
     const skipUnlock = Boolean(opts && opts.skipUnlock);
@@ -2979,7 +2783,6 @@
       const hadSpeech = wasReadyListening && (vadHasDetectedSpeech || vadHasAnyAudioEnergy || !vadRunning);
       stopCountdownVisuals();
       clearIdleTimer();
-      stopMicAmbient();
       if (state.micState === 'recording') {
         if (hadSpeech && APP.stt && typeof APP.stt.stop === 'function') {
           pauseVadPolling();
@@ -3261,7 +3064,6 @@
     const wasMicRecording = state.micState === 'recording';
     const wasMicBusy = wasMicRecording || state.micState === 'transcribing' || state.micStarting;
 
-    stopMicAmbient();
     if (wasMicRecording) pauseVadPolling();
     else stopVad(true);
     stopCountdownVisuals();
@@ -3436,7 +3238,6 @@
   });
 
   bus.on('stt:stopping', (ev) => {
-    stopMicAmbient();
     lastOpenChimedStream = null;
     if (ev && ev.background) {
       stopVad(true);
@@ -3522,7 +3323,6 @@
   });
 
   bus.on('stt:canceled', () => {
-    stopMicAmbient();
     clearTimeout(emptySttRestartTimer);
     emptySttRestartTimer = null;
     lastOpenChimedStream = null;
@@ -3649,19 +3449,6 @@
   };
   window.addEventListener('resize', onViewportGeometryChange, { passive: true });
   window.addEventListener('orientationchange', onViewportGeometryChange, { passive: true });
-  if (typeof navigator !== 'undefined' && navigator.mediaDevices && typeof navigator.mediaDevices.addEventListener === 'function') {
-    try {
-      navigator.mediaDevices.addEventListener('devicechange', () => {
-        if (!state.handsFree || state.micState !== 'recording') {
-          stopMicAmbient();
-          return;
-        }
-        if (!isHeadsetMicStream(getLiveMicStream())) {
-          stopMicAmbient();
-        }
-      });
-    } catch (_) {}
-  }
 
   // Airtight capture-phase gate for the ENTIRE Hands-Free session:
   // ONLY #handsFreeRingBtn, #handsFreeBtn, and #hfMicScrim (for upper-half outside-ring exit) can receive events.
@@ -3865,7 +3652,6 @@
   document.addEventListener('visibilitychange', () => {
     if (!state.handsFree) return;
     if (document.visibilityState === 'hidden') {
-      stopMicAmbient();
       stopVad(true);
       stopHudLoop(true);
       bus.emit('memory:pressure', {
