@@ -355,61 +355,140 @@
     }
   }
 
-  function synthRecChimeBlobUrl(notes, totalSec, targetRms = 0.265, peakCap = 0.68) {
+  function measureChimeKWeightedRms(samples, sr) {
+    const wHp = (2 * Math.PI * 100) / sr;
+    const cHp = Math.cos(wHp);
+    const sHp = Math.sin(wHp);
+    const aHp = sHp / Math.SQRT2;
+    const a0Hp = 1 + aHp;
+    const hpB0 = ((1 + cHp) * 0.5) / a0Hp;
+    const hpB1 = -(1 + cHp) / a0Hp;
+    const hpB2 = hpB0;
+    const hpA1 = (-2 * cHp) / a0Hp;
+    const hpA2 = (1 - aHp) / a0Hp;
+
+    const A = Math.pow(10, 4 / 40);
+    const wHs = (2 * Math.PI * 1681.97) / sr;
+    const cHs = Math.cos(wHs);
+    const sHs = Math.sin(wHs);
+    const aHs = sHs / Math.SQRT2;
+    const tHs = 2 * Math.sqrt(A) * aHs;
+    const a0Hs = (A + 1) - (A - 1) * cHs + tHs;
+    const hsB0 = (A * ((A + 1) + (A - 1) * cHs + tHs)) / a0Hs;
+    const hsB1 = (-2 * A * ((A - 1) + (A + 1) * cHs)) / a0Hs;
+    const hsB2 = (A * ((A + 1) + (A - 1) * cHs - tHs)) / a0Hs;
+    const hsA1 = (2 * ((A - 1) - (A + 1) * cHs)) / a0Hs;
+    const hsA2 = ((A + 1) - (A - 1) * cHs - tHs) / a0Hs;
+
+    let peak = 0;
+    for (let i = 0; i < samples.length; i++) {
+      const a = Math.abs(samples[i]);
+      if (a > peak) peak = a;
+    }
+    const thresh = peak * 0.08;
+    let hpZ1 = 0, hpZ2 = 0, hsZ1 = 0, hsZ2 = 0;
+    let sumSq = 0;
+    let activeCnt = 0;
+    for (let i = 0; i < samples.length; i++) {
+      const x0 = samples[i];
+      const y1 = hpB0 * x0 + hpZ1;
+      hpZ1 = hpB1 * x0 - hpA1 * y1 + hpZ2;
+      hpZ2 = hpB2 * x0 - hpA2 * y1;
+      const y2 = hsB0 * y1 + hsZ1;
+      hsZ1 = hsB1 * y1 - hsA1 * y2 + hsZ2;
+      hsZ2 = hsB2 * y1 - hsA2 * y2;
+      if (Math.abs(x0) > thresh) {
+        sumSq += y2 * y2;
+        activeCnt += 1;
+      }
+    }
+    return activeCnt > 0 ? Math.sqrt(sumSq / activeCnt) : 0;
+  }
+
+  function synthRecChimeBlobUrl(notes, totalSec, targetKRms = 0.188, peakCap = 0.50) {
     const sr = 24000;
     const n = Math.max(240, Math.round(sr * totalSec));
-    const buf = new Float32Array(n);
-    const attN = Math.max(1, Math.round(0.018 * sr));
-    const relN = Math.max(1, Math.round(0.048 * sr));
+    const dry = new Float32Array(n);
+    let seed = 0x51A7F3C9;
 
     for (let k = 0; k < notes.length; k++) {
-      const { freq, start, dur, gain, h2, h3, tau } = notes[k];
-      const i0 = Math.max(0, Math.round(start * sr));
-      const i1 = Math.min(n, Math.round((start + dur) * sr));
+      const nt = notes[k];
+      const freq = nt.freq;
+      const i0 = Math.max(0, Math.round(nt.start * sr));
+      const i1 = Math.min(n, Math.round((nt.start + nt.dur) * sr));
+      const attN = Math.max(1, Math.round((nt.att || 0.008) * sr));
+      const relN = Math.max(1, Math.round((nt.rel || 0.065) * sr));
+      const detune = nt.detune !== undefined ? nt.detune : 0.0026;
+      const glide = nt.glide !== undefined ? nt.glide : 0.0045;
+      const tau = nt.tau || 0.095;
+      const h2 = nt.h2 !== undefined ? nt.h2 : 0.16;
+      const h3 = nt.h3 !== undefined ? nt.h3 : 0.055;
+      const h4 = nt.h4 !== undefined ? nt.h4 : 0.018;
+      const tap = nt.tap || 0;
+      let phase1 = 0;
+      let phase2 = 0.35;
+
       for (let i = i0; i < i1; i++) {
         const idx = i - i0;
         const t = idx / sr;
         const att = idx < attN ? 0.5 * (1 - Math.cos(Math.PI * (idx / attN))) : 1;
         const rem = i1 - 1 - i;
         const rel = rem < relN ? 0.5 * (1 - Math.cos(Math.PI * (rem / relN))) : 1;
+        // Organic felt-mallet pitch settle + slight acoustic unison chorus
+        const instFreq = freq * (1 + glide * Math.exp(-t / 0.011));
+        const w = (2 * Math.PI * instFreq) / sr;
+        phase1 += w * (1 - detune * 0.5);
+        phase2 += w * (1 + detune * 0.5);
         const e1 = Math.exp(-t / tau);
-        const e2 = Math.exp(-t / (tau * 0.34));
-        const e3 = Math.exp(-t / (tau * 0.18));
-        const s =
-          Math.sin(2 * Math.PI * freq * t) * e1 +
-          h2 * Math.sin(2 * Math.PI * freq * 2 * t) * e2 +
-          h3 * Math.sin(2 * Math.PI * freq * 3 * t) * e3;
-        buf[i] += gain * att * rel * s;
-      }
-    }
-
-    const lpB = 1 - Math.exp((-2 * Math.PI * 2400) / sr);
-    let lpY = 0;
-    for (let i = 0; i < n; i++) {
-      lpY += lpB * (buf[i] - lpY);
-      buf[i] = lpY;
-    }
-
-    let peak = 0;
-    for (let i = 0; i < n; i++) {
-      const a = Math.abs(buf[i]);
-      if (a > peak) peak = a;
-    }
-    if (peak > 1e-6) {
-      let sumSq = 0;
-      let activeCnt = 0;
-      const thresh = peak * 0.05;
-      for (let i = 0; i < n; i++) {
-        const v = buf[i];
-        if (Math.abs(v) > thresh) {
-          sumSq += v * v;
-          activeCnt += 1;
+        const e2 = Math.exp(-t / (tau * 0.42));
+        const e3 = Math.exp(-t / (tau * 0.22));
+        const e4 = Math.exp(-t / (tau * 0.11));
+        const body = 0.54 * Math.sin(phase1) + 0.46 * Math.sin(phase2);
+        const overtones =
+          h2 * Math.sin(phase1 * 2) * e2 +
+          h3 * Math.sin(phase1 * 2.996) * e3 +
+          h4 * Math.sin(phase1 * 3.98) * e4;
+        let strike = 0;
+        if (tap > 0 && t < 0.014) {
+          seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+          const wn = (seed / 2147483648) - 1;
+          strike = tap * wn * Math.exp(-t / 0.0032) * Math.sin(2 * Math.PI * 1050 * t);
         }
+        dry[i] += nt.gain * att * rel * (body * e1 + overtones + strike);
       }
-      const activeRms = activeCnt > 0 ? Math.sqrt(sumSq / activeCnt) : peak;
-      const scale = targetRms / Math.max(activeRms, 1e-6);
-      const knee = peakCap * 0.82;
-      const headroom = Math.max(0.05, peakCap - knee);
+    }
+
+    // 3-tap micro-room diffusion + warm 3.4 kHz LPF for organic studio-polished decay
+    const buf = new Float32Array(n);
+    const d1 = Math.round(0.013 * sr);
+    const d2 = Math.round(0.025 * sr);
+    const d3 = Math.round(0.039 * sr);
+    const wetLpB = 1 - Math.exp((-2 * Math.PI * 2100) / sr);
+    const mainLpB = 1 - Math.exp((-2 * Math.PI * 3400) / sr);
+    let wetLpY = 0;
+    let mainLpY = 0;
+    for (let i = 0; i < n; i++) {
+      let wSum = 0;
+      if (i >= d1) wSum += dry[i - d1] * 0.15;
+      if (i >= d2) wSum += dry[i - d2] * 0.09;
+      if (i >= d3) wSum += dry[i - d3] * 0.045;
+      wetLpY += wetLpB * (wSum - wetLpY);
+      const x = dry[i] + wetLpY;
+      mainLpY += mainLpB * (x - mainLpY);
+      buf[i] = mainLpY;
+    }
+
+    const fadeN = Math.min(n, Math.round(0.012 * sr));
+    for (let i = 0; i < fadeN; i++) {
+      buf[n - 1 - i] *= i / fadeN;
+    }
+
+    // Calibrate loudness via ITU-R BS.1770 K-weighting directly against TTS speech (0.175 K-RMS)
+    const curKRms = measureChimeKWeightedRms(buf, sr);
+    if (curKRms > 1e-6) {
+      const scale = targetKRms / curKRms;
+      const knee = peakCap * 0.84;
+      const headroom = Math.max(0.04, peakCap - knee);
       for (let i = 0; i < n; i++) {
         let x = buf[i] * scale;
         const ax = Math.abs(x);
@@ -420,11 +499,6 @@
         buf[i] = x;
       }
     }
-    const wakeN = Math.min(n, Math.round(0.045 * sr));
-    const wakeStep = (2 * Math.PI * 32) / sr;
-    for (let i = 0; i < wakeN; i++) {
-      buf[i] += Math.sin(i * wakeStep) * 0.0004;
-    }
     return encodeRecChimeWavBlobUrl(buf, sr);
   }
 
@@ -433,18 +507,23 @@
       recChimeSilentUrl = encodeRecChimeWavDataUrl(new Float32Array(240), 8000);
     }
     if (!recChimeOpenUrl) {
-      // Crisp glass-celesta ascending bloom (G5 -> C6, 215 ms, 8 ms lead-in on already-active mic route)
+      // Warm felt-marimba / Rhodes rising major-9th bloom (D4+A4 -> A4+E5+F#5, 245 ms, calibrated just above TTS)
       recChimeOpenUrl = synthRecChimeBlobUrl([
-        { freq: 783.99, start: 0.008, dur: 0.115, gain: 0.86, h2: 0.045, h3: 0.004, tau: 0.098 },
-        { freq: 1046.50, start: 0.072, dur: 0.138, gain: 1.00, h2: 0.040, h3: 0.004, tau: 0.112 }
-      ], 0.215, 0.265, 0.68);
+        { freq: 293.66, start: 0.006, dur: 0.165, gain: 0.62, tau: 0.095, h2: 0.18, h3: 0.06, h4: 0.02, tap: 0.14 },
+        { freq: 440.00, start: 0.008, dur: 0.145, gain: 0.34, tau: 0.085, h2: 0.12, h3: 0.04, h4: 0.01 },
+        { freq: 440.00, start: 0.066, dur: 0.174, gain: 0.68, tau: 0.115, h2: 0.16, h3: 0.05, h4: 0.018, tap: 0.12 },
+        { freq: 659.25, start: 0.070, dur: 0.170, gain: 0.44, tau: 0.105, h2: 0.10, h3: 0.025, h4: 0.008 },
+        { freq: 739.99, start: 0.076, dur: 0.160, gain: 0.22, tau: 0.082, h2: 0.06, h3: 0.01, h4: 0 }
+      ], 0.245, 0.188, 0.50);
     }
     if (!recChimeCloseUrl) {
-      // Crisp glass-celesta descending tuck (A5 -> E5, 215 ms, 8 ms lead-in on still-open mic route)
+      // Warm descending cadence (A4+E5 -> D4+A3, 225 ms, calibrated just above TTS)
       recChimeCloseUrl = synthRecChimeBlobUrl([
-        { freq: 880.00, start: 0.008, dur: 0.110, gain: 0.88, h2: 0.045, h3: 0.004, tau: 0.094 },
-        { freq: 659.25, start: 0.068, dur: 0.142, gain: 1.00, h2: 0.045, h3: 0.004, tau: 0.114 }
-      ], 0.215, 0.265, 0.68);
+        { freq: 440.00, start: 0.006, dur: 0.145, gain: 0.60, tau: 0.082, h2: 0.15, h3: 0.045, h4: 0.014, tap: 0.12 },
+        { freq: 659.25, start: 0.006, dur: 0.115, gain: 0.26, tau: 0.065, h2: 0.08, h3: 0.02, h4: 0 },
+        { freq: 293.66, start: 0.062, dur: 0.158, gain: 0.72, tau: 0.110, h2: 0.18, h3: 0.05, h4: 0.015, tap: 0.10 },
+        { freq: 220.00, start: 0.066, dur: 0.154, gain: 0.34, tau: 0.105, h2: 0.20, h3: 0.05, h4: 0.01 }
+      ], 0.225, 0.182, 0.50);
     }
     if (!recChimeAudio) {
       recChimeAudio = new Audio();
@@ -527,9 +606,6 @@
     const o = opts && typeof opts === 'object' ? opts : {};
     const timeoutMs = Math.max(220, Math.min(700, Number(o.timeoutMs) || 380));
     const tailMs = Math.max(0, Math.min(80, Number(o.tailMs) || 25));
-    const streamHint = o.stream || state.mediaStream || null;
-    const isHeadset = isHeadsetMicStream(streamHint);
-
     return new Promise((resolve) => {
       let settled = false;
       const finish = (ok) => {
@@ -556,7 +632,7 @@
       try {
         if (!recChimeAudio.paused) recChimeAudio.pause();
         recChimeAudio.loop = false;
-        recChimeAudio.volume = isHeadset ? 1.0 : 0.62;
+        recChimeAudio.volume = 1.0;
         recChimeAudio.onplaying = () => {
           if (settled || mySeq !== recChimeSeq) return;
           const durMs = (Number.isFinite(recChimeAudio.duration) && recChimeAudio.duration > 0)
@@ -669,7 +745,7 @@
   const REC_WAVE_POLL_MS = 40;
   const REC_WAVE_ZERO_REBUILD_TICKS = 45; // ~1.8 s grace window for BT HFP eSCO ramp-in
   const REC_WAVE_BAR_COUNT = 44;
-  const REC_CHIME_GUARD_MS = 250;
+  const REC_CHIME_GUARD_MS = 265;
   const REC_CAL_NORMAL_MS = 120;
   const REC_WAVE_FLOOR_MIN_DB = -78;
   const REC_WAVE_FLOOR_MAX_DB = -16;
