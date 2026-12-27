@@ -6,14 +6,15 @@
        Preset 0 (STD):     672x960  (Plaque 112 + Square 672 + Pill 176, or Tall 848 no-pill) -> 14,440 blocks
        Preset 1 (TALL):    672x1088 (Plaque 96 + Portrait 816 + Pill 176)                     -> 13,032 blocks
        Preset 2 (COMPACT): 672x768  (Plaque 96 + Square 672, no-pill)                         -> 16,552 blocks
-   - Seamless Monolithic Obsidian Field surrounding the entire center island:
-       Tier 0: Starry Sky     (1-of-4 argmax 2x2 stars, Y=[4,52])    -> ~3.1-3.6 KB comp (~11-13 KB text)
-       Tier 1: Dark Carbon    (4x2 staggered micro-weave, Y=[5,48])  -> ~11.4-14.3 KB comp (~39-49 KB text)
-       Tier 2: Obsidian OFDM  (15-carrier BPSK DCT-OFDM, yMid=40)    -> ~21.2-27.0 KB comp (~72-92 KB text)
-       Tier 3: Dense OFDM     (15-carrier PAM-4 DCT-OFDM, yMid=76)   -> ~42.6-54.2 KB comp (~146-185 KB text)
-   - Invisible 4x redundant 1-of-4 argmax Control Header (magic 0xBB 0xC5) scattered
-     across outer 32px top/bottom edges + 128 channel pilots + RS(255,223) soft-erasure
-     decoding + pure achromatic monochrome obsidian (Cb=Cr=0, Display P3 & BT.601/709 invariant).
+   - Unified 4-fold Symmetric 64x64 Macro-Truchet Obsidian Field across ALL tiers
+     (anti-aliased pixel-resolution Truchet ribbons + subtractive AC-only DCT-OFDM):
+       Tier 0: 4-carrier AC-BPSK  (Y=[12,44], rippleRMS=3.5)  -> ~5.4-7.0 KB comp (~19-25 KB text)
+       Tier 1: 8-carrier AC-BPSK  (Y=[18,50], rippleRMS=6.0)  -> ~10.9-13.9 KB comp (~37-48 KB text)
+       Tier 2: 14-carrier AC-BPSK (Y=[26,58], rippleRMS=8.9)  -> ~19.4-24.6 KB comp (~66-84 KB text)
+       Tier 3: 14-carrier AC-PAM4 (Y=[58,88], rippleRMS=17.3) -> ~38.8-49.2 KB comp (~132-168 KB text)
+   - Invisible 4x complementary-whitened AC-BPSK Control Header (magic 0xBB 0xC5) blended
+     into outer 32px top/bottom Truchet arcs + 128 joint-OLS channel pilots + RS(255,223)
+     soft-erasure decoding + pure achromatic monochrome obsidian (Cb=Cr=0, Display P3 safe).
    - Lossless PNG ancillary chunks: `bbCk` (full payload), `bbAv` (original avatar), `bbPl` (original pill)
    - Backward-compatible decoder: reads v1.5 (0xC5), v1.4 (0xC4), v1.3 (0xC3),
      v1.2 (0xC2), v1.0 (0xC1) plus lossless `bbCk` PNG chunk + SillyTavern `ccv3`.
@@ -45,11 +46,11 @@
   const TIER_OFDM_20 = 2;
   const TIER_OFDM_30 = 3;
 
-  // Current v1.5 monolithic dark tier IDs
-  const TIER_V5_STARRY = 0;
-  const TIER_V5_CARBON = 1;
-  const TIER_V5_BPSK15 = 2;
-  const TIER_V5_PAM4_30 = 3;
+  // Current v1.5 unified Truchet AC-OFDM tier IDs (internal only)
+  const TIER_V5_BPSK4 = 0;
+  const TIER_V5_BPSK8 = 1;
+  const TIER_V5_BPSK14 = 2;
+  const TIER_V5_PAM4_28 = 3;
 
   const V4_TIER_LABELS = Object.freeze([
     '4x4 Dot-Matrix',
@@ -59,10 +60,10 @@
   ]);
 
   const TIER_LABELS = Object.freeze([
-    'Starry Sky',
-    'Dark Carbon',
-    'Obsidian OFDM',
-    'Dense OFDM'
+    'Truchet-4',
+    'Truchet-8',
+    'Truchet-14',
+    'Truchet-28'
   ]);
 
   const V5_PRESET_STD = 0;
@@ -472,11 +473,11 @@
   function getV5TierSpec(tier, presetId) {
     const map = getV5BlockMap(presetId);
     const numBlocksAvail = map.payloadBlocks.length;
-    let bitsPerBlock = 30;
-    if (tier === TIER_V5_STARRY) bitsPerBlock = 2;
-    else if (tier === TIER_V5_CARBON) bitsPerBlock = 8;
-    else if (tier === TIER_V5_BPSK15) bitsPerBlock = 15;
-    else bitsPerBlock = 30;
+    let bitsPerBlock = 28;
+    if (tier === TIER_V5_BPSK4) bitsPerBlock = 4;
+    else if (tier === TIER_V5_BPSK8) bitsPerBlock = 8;
+    else if (tier === TIER_V5_BPSK14) bitsPerBlock = 14;
+    else bitsPerBlock = 28;
 
     const rawBytes = Math.floor((numBlocksAvail * bitsPerBlock) / 8);
     const numRsBlocks = Math.floor(rawBytes / LAYOUT.V4_RS_N);
@@ -485,7 +486,7 @@
     return {
       tier,
       preset: map.preset,
-      label: TIER_LABELS[tier] || TIER_LABELS[TIER_V5_PAM4_30],
+      label: TIER_LABELS[tier] || TIER_LABELS[TIER_V5_PAM4_28],
       bitsPerBlock,
       payloadBlocks: numBlocksAvail,
       rawBytes,
@@ -498,7 +499,7 @@
   }
 
   function selectBestV5Tier(compressedLen, presetId) {
-    for (let t = TIER_V5_STARRY; t <= TIER_V5_PAM4_30; t++) {
+    for (let t = TIER_V5_BPSK4; t <= TIER_V5_PAM4_28; t++) {
       const spec = getV5TierSpec(t, presetId);
       if (compressedLen <= spec.netCapacity) return spec;
     }
@@ -507,7 +508,7 @@
 
   function getDataGeometry(modeOrHasVisual, legacyPam4Flag) {
     if (modeOrHasVisual === 'v5' || modeOrHasVisual === undefined) {
-      const maxSpec = getV5TierSpec(TIER_V5_PAM4_30, V5_PRESET_STD);
+      const maxSpec = getV5TierSpec(TIER_V5_PAM4_28, V5_PRESET_STD);
       return {
         version: 'v5',
         preset: maxSpec.preset,
@@ -1473,7 +1474,7 @@
       : (vis && vis.preset !== undefined
         ? (Number(vis.preset) | 0)
         : (vis && vis.hasPillSlot === false ? V5_PRESET_COMPACT : V5_PRESET_STD));
-    const maxSpec = getV5TierSpec(TIER_V5_PAM4_30, presetId);
+    const maxSpec = getV5TierSpec(TIER_V5_PAM4_28, presetId);
     const maxCap = maxSpec.netCapacity;
     const fullComp = await compressPayloadOptimal(fullPayload);
     const totalBlocks = (fullPayload.lore && fullPayload.lore.rawSource)
@@ -1573,8 +1574,8 @@
       compressed: null,
       isPackedV4: false,
       preset: presetId,
-      tier: TIER_V5_PAM4_30,
-      tierLabel: TIER_LABELS[TIER_V5_PAM4_30],
+      tier: TIER_V5_PAM4_28,
+      tierLabel: TIER_LABELS[TIER_V5_PAM4_28],
       rawBytes: fullComp.rawBytes,
       compressedBytes: fullComp.compressed.length,
       capacityBytes: maxCap,
@@ -1944,11 +1945,114 @@
     };
   }
 
-  function getV5OfdmParams(tier) {
-    if (tier === TIER_V5_BPSK15) {
-      return { freqs: OFDM_FREQS_30, stepAc: 20.0, stepDc: 30.0, yMid: 40.0, yFloor: 4.0, yCeil: 240.0, isBpsk: true };
+  /* ---- Unified 64x64 4-fold Symmetric Macro-Truchet + Subtractive AC-OFDM (v1.5) ---- */
+  const V5_AC_FREQS_4  = [1, 8, 2, 9];
+  const V5_AC_FREQS_8  = [1, 8, 2, 9, 16, 3, 10, 17];
+  const V5_AC_FREQS_14 = [1, 8, 2, 9, 16, 3, 10, 17, 24, 4, 11, 18, 25, 32];
+  const V5_HDR_FREQS   = [2, 16]; // (0,2) and (2,0) — 2 bits/block, low Truchet energy, high Q55 survival
+  const V5_HDR_COPY_MASKS = [
+    [0xA5, 0x5A, 0x3C, 0xC3, 0x69, 0x96, 0x55, 0xAA, 0xF0, 0x0F],
+    [0x5A, 0xA5, 0xC3, 0x3C, 0x96, 0x69, 0xAA, 0x55, 0x0F, 0xF0], // bitwise complement of copy 0
+    [0x9C, 0x63, 0xE1, 0x1E, 0x4B, 0xB4, 0x72, 0x8D, 0x39, 0xC6],
+    [0x63, 0x9C, 0x1E, 0xE1, 0xB4, 0x4B, 0x8D, 0x72, 0xC6, 0x39]  // bitwise complement of copy 2
+  ];
+
+  let _v5TruchetLutCache = null;
+
+  function getV5TruchetLut() {
+    if (_v5TruchetLutCache) return _v5TruchetLutCache;
+    const TILE = 64;
+    const r = TILE * 0.5;
+    const hw = 3.0;     // 6.0px ribbon core width
+    const feather = 3.5; // smooth cosine edge (zero aliasing under JPEG & resize)
+    const masks = [new Float32Array(TILE * TILE), new Float32Array(TILE * TILE)];
+    const dcts = [new Float32Array(64 * 64), new Float32Array(64 * 64)];
+    const blk64 = new Float64Array(64);
+    const out64 = new Float64Array(64);
+
+    for (let o = 0; o < 2; o++) {
+      const m = masks[o];
+      for (let ly = 0; ly < TILE; ly++) {
+        const py = ly + 0.5;
+        const rowOff = ly * TILE;
+        for (let lx = 0; lx < TILE; lx++) {
+          const px = lx + 0.5;
+          let d;
+          if (o === 0) {
+            const dA = Math.abs(Math.hypot(px, py) - r);
+            const dB = Math.abs(Math.hypot(TILE - px, TILE - py) - r);
+            d = dA < dB ? dA : dB;
+          } else {
+            const dA = Math.abs(Math.hypot(TILE - px, py) - r);
+            const dB = Math.abs(Math.hypot(px, TILE - py) - r);
+            d = dA < dB ? dA : dB;
+          }
+          let t = (d - hw) / feather;
+          if (t < 0) t = 0;
+          else if (t > 1) t = 1;
+          m[rowOff + lx] = 0.5 * (1.0 + Math.cos(Math.PI * t));
+        }
+      }
+
+      const dArr = dcts[o];
+      for (let sy = 0; sy < 8; sy++) {
+        for (let sx = 0; sx < 8; sx++) {
+          for (let dy = 0; dy < 8; dy++) {
+            const mRow = (sy * 8 + dy) * TILE + sx * 8;
+            const bRow = dy * 8;
+            for (let dx = 0; dx < 8; dx++) {
+              blk64[bRow + dx] = m[mRow + dx];
+            }
+          }
+          dct2Block(blk64, out64);
+          const dstOff = (sy * 8 + sx) * 64;
+          for (let k = 0; k < 64; k++) dArr[dstOff + k] = out64[k];
+        }
+      }
     }
-    return { freqs: OFDM_FREQS_30, stepAc: 16.0, stepDc: 33.0, yMid: 76.0, yFloor: 6.0, yCeil: 240.0, isBpsk: false };
+
+    // 20x20 4-fold mirror-symmetric architectural orientation grid (seamless C1 arcs on every tile edge)
+    const orient = new Uint8Array(20 * 20);
+    let s = 0x42425452 >>> 0;
+    for (let ty = 0; ty < 20; ty++) {
+      for (let tx = 0; tx < 20; tx++) {
+        s = (Math.imul(s, 1664525) + 1013904223) >>> 0;
+        orient[ty * 20 + tx] = (s >>> 31) & 1;
+      }
+    }
+    for (let ty = 0; ty < 10; ty++) {
+      for (let tx = 0; tx < 10; tx++) {
+        const o = orient[ty * 20 + tx];
+        orient[ty * 20 + (19 - tx)] = 1 - o;
+        orient[(19 - ty) * 20 + tx] = 1 - o;
+        orient[(19 - ty) * 20 + (19 - tx)] = o;
+      }
+    }
+
+    _v5TruchetLutCache = { masks, dcts, orient };
+    return _v5TruchetLutCache;
+  }
+
+  function getV5TruchetVig(bx, by) {
+    const cx = (bx * 8 + 4.0 - 640.0) / 640.0;
+    const cy = (by * 8 + 4.0 - 640.0) / 640.0;
+    let r = Math.hypot(cx, cy) - 0.50;
+    if (r < 0) r = 0;
+    else if (r > 1) r = 1;
+    return 1.0 - 0.16 * r;
+  }
+
+  function getV5OfdmParams(tier) {
+    if (tier === TIER_V5_BPSK4) {
+      return { freqs: V5_AC_FREQS_4, stepAc: 14.0, hdrStep: 20.0, yBg: 12.0, yArc: 44.0, yFloor: 2.0, yCeil: 250.0, isBpsk: true };
+    }
+    if (tier === TIER_V5_BPSK8) {
+      return { freqs: V5_AC_FREQS_8, stepAc: 17.0, hdrStep: 20.0, yBg: 18.0, yArc: 50.0, yFloor: 2.0, yCeil: 250.0, isBpsk: true };
+    }
+    if (tier === TIER_V5_BPSK14) {
+      return { freqs: V5_AC_FREQS_14, stepAc: 19.0, hdrStep: 22.0, yBg: 26.0, yArc: 58.0, yFloor: 2.0, yCeil: 250.0, isBpsk: true };
+    }
+    return { freqs: V5_AC_FREQS_14, stepAc: 16.5, hdrStep: 24.0, yBg: 58.0, yArc: 88.0, yFloor: 2.0, yCeil: 250.0, isBpsk: false };
   }
 
   function buildV5HeaderBytes(flags, preset, tier, payloadLen, payloadCrc) {
@@ -1967,106 +2071,45 @@
     return hdr;
   }
 
-  function renderStarryBlock(buf, bufW, bx, by, sym2, theme, yLo, yHi) {
-    const px0 = bx * 8;
-    const py0 = by * 8;
-    const qy = (sym2 >>> 1) & 1;
-    const qx = sym2 & 1;
-    const sy0 = py0 + qy * 4 + 1;
-    const sx0 = px0 + qx * 4 + 1;
-    for (let dy = 0; dy < 8; dy++) {
-      const py = py0 + dy;
-      const rowOff = py * bufW;
-      for (let dx = 0; dx < 8; dx++) {
-        const px = px0 + dx;
-        const isLit = (py >= sy0 && py < sy0 + 2 && px >= sx0 && px < sx0 + 2);
-        yToTintedRgb(isLit ? yHi : yLo, theme, buf, (rowOff + px) * 4);
-      }
-    }
-  }
+  function renderTruchetAcBlock(buf, bufW, bx, by, coeff64, ofdmParams, lut) {
+    const delta = new Float64Array(64);
+    idct2Block(coeff64, delta);
 
-  function renderCarbonBlock(buf, bufW, bx, by, byteVal, theme) {
-    const px0 = bx * 8;
-    const py0 = by * 8;
-    const ySep = 3;
-    const yLo = 5;
-    const yHi = 48;
-    for (let dy = 0; dy < 8; dy++) {
-      const py = py0 + dy;
-      const rowOff = py * bufW;
-      const row = dy >>> 1;
-      const shift = row & 1;
-      for (let dx = 0; dx < 8; dx++) {
-        const localX = dx - shift;
-        let yCell = ySep;
-        if (localX >= 0) {
-          const col = localX >>> 2;
-          const inBar = (localX & 3) < 3;
-          if (col < 2 && inBar) {
-            const bi = (row << 1) | col;
-            const bit = (byteVal >>> (7 - bi)) & 1;
-            yCell = bit ? yHi : yLo;
-          }
-        }
-        yToTintedRgb(yCell, theme, buf, (rowOff + px0 + dx) * 4);
-      }
-    }
-  }
-
-  function renderOfdmBpskBlock(buf, bufW, bx, by, bits15, ofdmParams, theme) {
-    const coeff = new Float64Array(64);
-    const blk = new Float64Array(64);
-    const { freqs, stepAc, stepDc, yMid, yFloor, yCeil } = ofdmParams;
-
-    coeff[0] = yMid * 8.0 + (bits15[0] ? 1.0 : -1.0) * stepDc;
-    for (let ci = 1; ci < freqs.length; ci++) {
-      coeff[freqs[ci]] = (bits15[ci] ? 1.0 : -1.0) * stepAc;
-    }
-    idct2Block(coeff, blk);
+    const o = lut.orient[(by >>> 3) * 20 + (bx >>> 3)];
+    const mask = lut.masks[o];
+    const sx = (bx & 7) * 8;
+    const sy = (by & 7) * 8;
+    const vig = getV5TruchetVig(bx, by);
+    const yBg = ofdmParams.yBg;
+    const ySpan = (ofdmParams.yArc - yBg) * vig;
+    const yFloor = ofdmParams.yFloor;
+    const yCeil = ofdmParams.yCeil;
 
     const px0 = bx * 8;
     const py0 = by * 8;
     for (let dy = 0; dy < 8; dy++) {
-      const py = py0 + dy;
-      const rowOff = dy * 8;
+      const mRow = (sy + dy) * 64 + sx;
+      const dRow = dy * 8;
+      const dstRow = (py0 + dy) * bufW + px0;
       for (let dx = 0; dx < 8; dx++) {
-        let yVal = blk[rowOff + dx];
+        let yVal = yBg + ySpan * mask[mRow + dx] + delta[dRow + dx];
         if (yVal < yFloor) yVal = yFloor;
         else if (yVal > yCeil) yVal = yCeil;
-        yToTintedRgb(yVal, theme, buf, (py * bufW + (px0 + dx)) * 4);
+        const v = Math.round(yVal);
+        const off = (dstRow + dx) * 4;
+        buf[off] = v;
+        buf[off + 1] = v;
+        buf[off + 2] = v;
+        buf[off + 3] = 255;
       }
     }
   }
 
-  function renderOfdmPam4BlockV5(buf, bufW, bx, by, symVec, ofdmParams, theme) {
-    const coeff = new Float64Array(64);
-    const blk = new Float64Array(64);
-    const { freqs, stepAc, stepDc, yMid, yFloor, yCeil } = ofdmParams;
-
-    coeff[0] = yMid * 8.0 + PAM4_ENCODE[symVec[0]] * stepDc;
-    for (let ci = 1; ci < freqs.length; ci++) {
-      coeff[freqs[ci]] = PAM4_ENCODE[symVec[ci]] * stepAc;
-    }
-    idct2Block(coeff, blk);
-
-    const px0 = bx * 8;
-    const py0 = by * 8;
-    for (let dy = 0; dy < 8; dy++) {
-      const py = py0 + dy;
-      const rowOff = dy * 8;
-      for (let dx = 0; dx < 8; dx++) {
-        let yVal = blk[rowOff + dx];
-        if (yVal < yFloor) yVal = yFloor;
-        else if (yVal > yCeil) yVal = yCeil;
-        yToTintedRgb(yVal, theme, buf, (py * bufW + (px0 + dx)) * 4);
-      }
-    }
-  }
-
-  function renderV5MonolithicField(ctx, compressedBytes, headerBytes10, presetId, tier, theme) {
+  function renderV5MonolithicField(ctx, compressedBytes, headerBytes10, presetId, tier) {
     const map = getV5BlockMap(presetId);
     const spec = getV5TierSpec(tier, presetId);
-    const darkTheme = makeDarkFieldTheme(theme);
+    const ofdmParams = getV5OfdmParams(tier);
+    const lut = getV5TruchetLut();
     const rawBytes = new Uint8Array(spec.rawBytes);
 
     // 1. RS(255, 223) encode payload blocks
@@ -2105,58 +2148,45 @@
     const W = LAYOUT.WIDTH;
     const fullImg = createOpaqueBlackImageData(ctx, W, LAYOUT.HEIGHT);
     const buf = fullImg.data;
+    const coeff = new Float64Array(64);
 
-    // 3. Draw 4x redundant scattered 1-of-4 argmax Control Header (outer 32px top/bottom edges)
+    // 3. Draw 4x complementary-whitened AC-BPSK Control Header blended seamlessly into Truchet
     const hdrBlocks = map.headerBlocks;
+    const hdrStep = ofdmParams.hdrStep;
     for (let copy = 0; copy < LAYOUT.V5_HEADER_COPIES; copy++) {
       const base = copy * LAYOUT.V5_HEADER_BLOCKS_PER_COPY;
+      const cMask = V5_HDR_COPY_MASKS[copy];
       for (let bi = 0; bi < 10; bi++) {
-        const byteVal = headerBytes10[bi];
+        const byteVal = headerBytes10[bi] ^ cMask[bi];
         for (let s = 0; s < 4; s++) {
           const sym2 = (byteVal >>> (6 - s * 2)) & 3;
           const blk = hdrBlocks[base + bi * 4 + s];
-          renderStarryBlock(buf, W, blk.bx, blk.by, sym2, darkTheme, 4, 54);
+          coeff.fill(0);
+          coeff[V5_HDR_FREQS[0]] = ((sym2 >>> 1) & 1 ? 1.0 : -1.0) * hdrStep;
+          coeff[V5_HDR_FREQS[1]] = ((sym2 & 1) ? 1.0 : -1.0) * hdrStep;
+          renderTruchetAcBlock(buf, W, blk.bx, blk.by, coeff, ofdmParams, lut);
         }
       }
     }
 
-    // 4. Draw 128 Channel Pilot Blocks blended seamlessly in the same tier texture
-    if (tier === TIER_V5_STARRY) {
-      for (let pi = 0; pi < map.pilotBlocks.length; pi++) {
-        const pb = map.pilotBlocks[pi];
-        renderStarryBlock(buf, W, pb.bx, pb.by, pi & 3, darkTheme, 4, 52);
+    // 4. Draw 128 Channel Pilot Blocks on top of the same Truchet field
+    const freqs = ofdmParams.freqs;
+    const nCoeffs = freqs.length;
+    const stepAc = ofdmParams.stepAc;
+    const isBpsk = Boolean(ofdmParams.isBpsk);
+    for (let pi = 0; pi < map.pilotBlocks.length; pi++) {
+      const pb = map.pilotBlocks[pi];
+      coeff.fill(0);
+      for (let ci = 0; ci < nCoeffs; ci++) {
+        const sym = isBpsk
+          ? (((pi + ci * 3) & 1) ? 1.0 : -1.0)
+          : PAM4_ENCODE[(pi + ci * 3) & 3];
+        coeff[freqs[ci]] = sym * stepAc;
       }
-    } else if (tier === TIER_V5_CARBON) {
-      const pilotPatterns = [0x00, 0xFF, 0xAA, 0x55];
-      for (let pi = 0; pi < map.pilotBlocks.length; pi++) {
-        const pb = map.pilotBlocks[pi];
-        renderCarbonBlock(buf, W, pb.bx, pb.by, pilotPatterns[pi & 3], darkTheme);
-      }
-    } else if (tier === TIER_V5_BPSK15) {
-      const ofdmParams = getV5OfdmParams(tier);
-      const nCoeffs = ofdmParams.freqs.length;
-      const bits15 = new Uint8Array(nCoeffs);
-      for (let pi = 0; pi < map.pilotBlocks.length; pi++) {
-        for (let ci = 0; ci < nCoeffs; ci++) {
-          bits15[ci] = (pi + ci * 3) & 1;
-        }
-        const pb = map.pilotBlocks[pi];
-        renderOfdmBpskBlock(buf, W, pb.bx, pb.by, bits15, ofdmParams, darkTheme);
-      }
-    } else {
-      const ofdmParams = getV5OfdmParams(tier);
-      const nCoeffs = ofdmParams.freqs.length;
-      const symVec = new Uint8Array(nCoeffs);
-      for (let pi = 0; pi < map.pilotBlocks.length; pi++) {
-        for (let ci = 0; ci < nCoeffs; ci++) {
-          symVec[ci] = (pi + ci * 3) & 3;
-        }
-        const pb = map.pilotBlocks[pi];
-        renderOfdmPam4BlockV5(buf, W, pb.bx, pb.by, symVec, ofdmParams, darkTheme);
-      }
+      renderTruchetAcBlock(buf, W, pb.bx, pb.by, coeff, ofdmParams, lut);
     }
 
-    // 5. Prime-Stride Interleaved Payload Rendering across the entire monolithic surround
+    // 5. Prime-Stride Interleaved Payload Rendering across the entire Truchet surround
     const numPayBlocks = map.payloadBlocks.length;
     const stride = LAYOUT.INTERLEAVE_STRIDE;
     const offset = LAYOUT.INTERLEAVE_OFFSET;
@@ -2176,42 +2206,20 @@
       return val;
     }
 
-    if (tier === TIER_V5_STARRY) {
-      for (let i = 0; i < numPayBlocks; i++) {
-        const bIdx = (i * stride + offset) % numPayBlocks;
-        const blk = map.payloadBlocks[bIdx];
-        renderStarryBlock(buf, W, blk.bx, blk.by, readBits(2), darkTheme, 4, 52);
-      }
-    } else if (tier === TIER_V5_CARBON) {
-      for (let i = 0; i < numPayBlocks; i++) {
-        const bIdx = (i * stride + offset) % numPayBlocks;
-        const blk = map.payloadBlocks[bIdx];
-        renderCarbonBlock(buf, W, blk.bx, blk.by, readBits(8), darkTheme);
-      }
-    } else if (tier === TIER_V5_BPSK15) {
-      const ofdmParams = getV5OfdmParams(tier);
-      const nCoeffs = ofdmParams.freqs.length;
-      const bits15 = new Uint8Array(nCoeffs);
-      for (let i = 0; i < numPayBlocks; i++) {
-        const bIdx = (i * stride + offset) % numPayBlocks;
-        const blk = map.payloadBlocks[bIdx];
+    for (let i = 0; i < numPayBlocks; i++) {
+      const bIdx = (i * stride + offset) % numPayBlocks;
+      const blk = map.payloadBlocks[bIdx];
+      coeff.fill(0);
+      if (isBpsk) {
         for (let ci = 0; ci < nCoeffs; ci++) {
-          bits15[ci] = readBits(1);
+          coeff[freqs[ci]] = (readBits(1) ? 1.0 : -1.0) * stepAc;
         }
-        renderOfdmBpskBlock(buf, W, blk.bx, blk.by, bits15, ofdmParams, darkTheme);
-      }
-    } else {
-      const ofdmParams = getV5OfdmParams(tier);
-      const nCoeffs = ofdmParams.freqs.length;
-      const symVec = new Uint8Array(nCoeffs);
-      for (let i = 0; i < numPayBlocks; i++) {
-        const bIdx = (i * stride + offset) % numPayBlocks;
-        const blk = map.payloadBlocks[bIdx];
+      } else {
         for (let ci = 0; ci < nCoeffs; ci++) {
-          symVec[ci] = readBits(2);
+          coeff[freqs[ci]] = PAM4_ENCODE[readBits(2)] * stepAc;
         }
-        renderOfdmPam4BlockV5(buf, W, blk.bx, blk.by, symVec, ofdmParams, darkTheme);
       }
+      renderTruchetAcBlock(buf, W, blk.bx, blk.by, coeff, ofdmParams, lut);
     }
 
     ctx.putImageData(fullImg, 0, 0);
@@ -3233,66 +3241,38 @@
     }
   }
 
-  // Pixel-center-exact bilinear sampling of the 2x2 star core in each 4x4 quadrant (0% neighbor bleed)
-  function sampleStarryBlockQuadLumas(data, w, h, sx, sy, bx, by, out4) {
-    const px0 = bx * 8;
-    const py0 = by * 8;
-    for (let qy = 0; qy < 2; qy++) {
-      for (let qx = 0; qx < 2; qx++) {
-        const sx0 = px0 + qx * 4 + 1;
-        const sy0 = py0 + qy * 4 + 1;
-        const x0 = (sx0 + 0.5) * sx - 0.5;
-        const x1 = (sx0 + 1.5) * sx - 0.5;
-        const y0 = (sy0 + 0.5) * sy - 0.5;
-        const y1 = (sy0 + 1.5) * sy - 0.5;
-        out4[(qy << 1) | qx] = (
-          sampleLumaBilinear(data, w, h, x0, y0) +
-          sampleLumaBilinear(data, w, h, x1, y0) +
-          sampleLumaBilinear(data, w, h, x0, y1) +
-          sampleLumaBilinear(data, w, h, x1, y1)
-        ) * 0.25;
+  function solveLinear3x3(a00, a01, a02, a11, a12, a22, b0, b1, b2) {
+    const M = [
+      [a00, a01, a02, b0],
+      [a01, a11, a12, b1],
+      [a02, a12, a22, b2]
+    ];
+    for (let col = 0; col < 3; col++) {
+      let piv = col;
+      let maxV = Math.abs(M[col][col]);
+      for (let r = col + 1; r < 3; r++) {
+        const v = Math.abs(M[r][col]);
+        if (v > maxV) { maxV = v; piv = r; }
+      }
+      if (maxV < 1e-9) return null;
+      if (piv !== col) {
+        const tmp = M[col]; M[col] = M[piv]; M[piv] = tmp;
+      }
+      const div = M[col][col];
+      for (let j = col; j < 4; j++) M[col][j] /= div;
+      for (let r = 0; r < 3; r++) {
+        if (r === col) continue;
+        const f = M[r][col];
+        for (let j = col; j < 4; j++) M[r][j] -= f * M[col][j];
       }
     }
+    return [M[0][3], M[1][3], M[2][3]];
   }
 
-  function decodeStarrySymbol(quad4) {
-    let bestIdx = 0;
-    let best1 = -1e9;
-    let best2 = -1e9;
-    for (let s = 0; s < 4; s++) {
-      const v = quad4[s];
-      if (v > best1) {
-        best2 = best1;
-        best1 = v;
-        bestIdx = s;
-      } else if (v > best2) {
-        best2 = v;
-      }
-    }
-    return { sym: bestIdx, margin: best1 - best2 };
-  }
-
-  // Pixel-center-exact sampling strictly inside each 3x2 staggered carbon bar (0% separator/row bleed)
-  function sampleCarbonBlockLumas(data, w, h, sx, sy, bx, by, out8) {
-    const px0 = bx * 8;
-    const py0 = by * 8;
-    for (let bi = 0; bi < 8; bi++) {
-      const row = bi >>> 1;
-      const col = bi & 1;
-      const shift = row & 1;
-      const bx0 = px0 + col * 4 + shift;
-      const by0 = py0 + row * 2;
-      const xL = (bx0 + 0.9) * sx - 0.5;
-      const xR = (bx0 + 2.1) * sx - 0.5;
-      const yT = (by0 + 0.5) * sy - 0.5;
-      const yB = (by0 + 1.5) * sy - 0.5;
-      out8[bi] = (
-        sampleLumaBilinear(data, w, h, xL, yT) +
-        sampleLumaBilinear(data, w, h, xR, yT) +
-        sampleLumaBilinear(data, w, h, xL, yB) +
-        sampleLumaBilinear(data, w, h, xR, yB)
-      ) * 0.25;
-    }
+  function getV5TruchetBlockDctCoeff(lut, bx, by, freqIdx) {
+    const o = lut.orient[(by >>> 3) * 20 + (bx >>> 3)];
+    const subIdx = ((by & 7) * 8 + (bx & 7)) * 64 + freqIdx;
+    return getV5TruchetVig(bx, by) * lut.dcts[o][subIdx];
   }
 
   function validateV5Header(hdr) {
@@ -3300,7 +3280,7 @@
     if (hdr[0] !== HEADER_MAGIC_0 || hdr[1] !== HEADER_MAGIC_V5_MONO) return null;
     const preset = (hdr[3] >>> 2) & 0x07;
     const tier = hdr[3] & 0x03;
-    if (preset >= V5_PRESETS.length || tier > TIER_V5_PAM4_30) return null;
+    if (preset >= V5_PRESETS.length || tier > TIER_V5_PAM4_28) return null;
     const expectedCrc = (hdr[8] << 8) | hdr[9];
     if (crc16Ccitt(hdr, 0, 8) !== expectedCrc) return null;
     return {
@@ -3314,20 +3294,60 @@
 
   function decodeV5Header(data, w, h, sx, sy) {
     const hdrBlocks = getV5HeaderBlocks();
-    const tmp4 = new Float64Array(4);
-    const copies = [];
+    const nHdr = hdrBlocks.length; // 160
+    const lut = getV5TruchetLut();
+    const blk64 = new Float64Array(64);
+    const dct64 = new Float64Array(64);
 
+    const m0 = new Float64Array(nHdr);
+    const m1 = new Float64Array(nHdr);
+    const y0 = new Float64Array(nHdr);
+    const y1 = new Float64Array(nHdr);
+
+    let sm0 = 0, sy0 = 0, smm0 = 0, smy0 = 0;
+    let sm1 = 0, sy1 = 0, smm1 = 0, smy1 = 0;
+    const f0 = V5_HDR_FREQS[0];
+    const f1 = V5_HDR_FREQS[1];
+
+    for (let i = 0; i < nHdr; i++) {
+      const blk = hdrBlocks[i];
+      extract8x8LumaBlock(data, w, h, sx, sy, blk.bx, blk.by, blk64);
+      dct2Block(blk64, dct64);
+
+      const mv0 = getV5TruchetBlockDctCoeff(lut, blk.bx, blk.by, f0);
+      const mv1 = getV5TruchetBlockDctCoeff(lut, blk.bx, blk.by, f1);
+      const yv0 = dct64[f0];
+      const yv1 = dct64[f1];
+
+      m0[i] = mv0; y0[i] = yv0;
+      sm0 += mv0; sy0 += yv0; smm0 += mv0 * mv0; smy0 += mv0 * yv0;
+
+      m1[i] = mv1; y1[i] = yv1;
+      sm1 += mv1; sy1 += yv1; smm1 += mv1 * mv1; smy1 += mv1 * yv1;
+    }
+
+    const den0 = nHdr * smm0 - sm0 * sm0;
+    const g0 = Math.abs(den0) > 1e-6 ? ((nHdr * smy0 - sm0 * sy0) / den0) : 0;
+    const b0 = (sy0 - g0 * sm0) / nHdr;
+
+    const den1 = nHdr * smm1 - sm1 * sm1;
+    const g1 = Math.abs(den1) > 1e-6 ? ((nHdr * smy1 - sm1 * sy1) / den1) : 0;
+    const b1 = (sy1 - g1 * sm1) / nHdr;
+
+    const copies = [];
     for (let c = 0; c < LAYOUT.V5_HEADER_COPIES; c++) {
       const base = c * LAYOUT.V5_HEADER_BLOCKS_PER_COPY;
+      const cMask = V5_HDR_COPY_MASKS[c];
       const bytes = new Uint8Array(10);
       for (let bi = 0; bi < 10; bi++) {
         let bVal = 0;
         for (let s = 0; s < 4; s++) {
-          const blk = hdrBlocks[base + bi * 4 + s];
-          sampleStarryBlockQuadLumas(data, w, h, sx, sy, blk.bx, blk.by, tmp4);
-          bVal = (bVal << 2) | decodeStarrySymbol(tmp4).sym;
+          const idx = base + bi * 4 + s;
+          const bitHi = (y0[idx] - (g0 * m0[idx] + b0)) >= 0 ? 1 : 0;
+          const bitLo = (y1[idx] - (g1 * m1[idx] + b1)) >= 0 ? 1 : 0;
+          bVal = (bVal << 2) | (bitHi << 1) | bitLo;
         }
-        bytes[bi] = bVal;
+        bytes[bi] = bVal ^ cMask[bi];
       }
       copies.push(bytes);
     }
@@ -3379,6 +3399,13 @@
     const spec = getV5TierSpec(header.tier, header.preset);
     if (header.payloadLen > spec.netCapacity) return null;
 
+    const ofdmParams = getV5OfdmParams(header.tier);
+    const freqs = ofdmParams.freqs;
+    const nCoeffs = freqs.length;
+    const pilotN = map.pilotBlocks.length;
+    const isBpsk = Boolean(ofdmParams.isBpsk);
+    const lut = getV5TruchetLut();
+
     const numUsedBlocks = Math.ceil(header.payloadLen / LAYOUT.V4_RS_K);
     const neededRawBytes = numUsedBlocks * LAYOUT.V4_RS_N;
     const rawBytes = new Uint8Array(neededRawBytes);
@@ -3400,104 +3427,81 @@
       bitCursor++;
     }
 
-    if (header.tier === TIER_V5_STARRY) {
-      const tmp4 = new Float64Array(4);
-      for (let i = 0; i < neededPayBlocks; i++) {
-        const bIdx = (i * stride + offset) % numPayBlocks;
-        const blk = map.payloadBlocks[bIdx];
-        sampleStarryBlockQuadLumas(data, w, h, sx, sy, blk.bx, blk.by, tmp4);
-        const { sym, margin } = decodeStarrySymbol(tmp4);
-        pushBit((sym >>> 1) & 1, margin);
-        pushBit(sym & 1, margin);
-      }
-    } else if (header.tier === TIER_V5_CARBON) {
-      const pilotPatterns = [0x00, 0xFF, 0xAA, 0x55];
-      const tmp8 = new Float64Array(8);
-      let sum0 = 0, cnt0 = 0, sum1 = 0, cnt1 = 0;
-      for (let pi = 0; pi < map.pilotBlocks.length; pi++) {
-        const pb = map.pilotBlocks[pi];
-        const pat = pilotPatterns[pi & 3];
-        sampleCarbonBlockLumas(data, w, h, sx, sy, pb.bx, pb.by, tmp8);
-        for (let k = 0; k < 8; k++) {
-          const bit = (pat >>> (7 - k)) & 1;
-          if (bit) { sum1 += tmp8[k]; cnt1++; }
-          else { sum0 += tmp8[k]; cnt0++; }
-        }
-      }
-      if (cnt0 === 0 || cnt1 === 0) return null;
-      const mean0 = sum0 / cnt0;
-      const mean1 = sum1 / cnt1;
-      if (mean1 - mean0 < 5.0) return null;
-      const thresh = (mean0 + mean1) * 0.5;
+    // Joint 3-parameter OLS per carrier on 128 pilots: y_rx = a * x_sym + g * m_truchet + b
+    const blk64 = new Float64Array(64);
+    const dct64 = new Float64Array(64);
+    const sumX  = new Float64Array(nCoeffs);
+    const sumM  = new Float64Array(nCoeffs);
+    const sumY  = new Float64Array(nCoeffs);
+    const sumXX = new Float64Array(nCoeffs);
+    const sumXM = new Float64Array(nCoeffs);
+    const sumMM = new Float64Array(nCoeffs);
+    const sumXY = new Float64Array(nCoeffs);
+    const sumMY = new Float64Array(nCoeffs);
 
-      for (let i = 0; i < neededPayBlocks; i++) {
-        const bIdx = (i * stride + offset) % numPayBlocks;
-        const blk = map.payloadBlocks[bIdx];
-        sampleCarbonBlockLumas(data, w, h, sx, sy, blk.bx, blk.by, tmp8);
-        for (let k = 0; k < 8; k++) {
-          const diff = tmp8[k] - thresh;
-          pushBit(diff >= 0 ? 1 : 0, Math.abs(diff));
-        }
-      }
-    } else {
-      const ofdmParams = getV5OfdmParams(header.tier);
-      const freqs = ofdmParams.freqs;
-      const nCoeffs = freqs.length;
-      const pilotN = map.pilotBlocks.length;
-      const isBpsk = Boolean(ofdmParams.isBpsk);
-
-      const blk64 = new Float64Array(64);
-      const dct64 = new Float64Array(64);
-      const sumX = new Float64Array(nCoeffs);
-      const sumY = new Float64Array(nCoeffs);
-      const sumXX = new Float64Array(nCoeffs);
-      const sumXY = new Float64Array(nCoeffs);
-
-      for (let pi = 0; pi < pilotN; pi++) {
-        const pb = map.pilotBlocks[pi];
-        extract8x8LumaBlock(data, w, h, sx, sy, pb.bx, pb.by, blk64);
-        dct2Block(blk64, dct64);
-        for (let ci = 0; ci < nCoeffs; ci++) {
-          const x = isBpsk
-            ? (((pi + ci * 3) & 1) ? 1.0 : -1.0)
-            : PAM4_ENCODE[(pi + ci * 3) & 3];
-          const y = dct64[freqs[ci]];
-          sumX[ci] += x;
-          sumY[ci] += y;
-          sumXX[ci] += x * x;
-          sumXY[ci] += x * y;
-        }
-      }
-
-      const gains = new Float64Array(nCoeffs);
-      const biases = new Float64Array(nCoeffs);
+    for (let pi = 0; pi < pilotN; pi++) {
+      const pb = map.pilotBlocks[pi];
+      extract8x8LumaBlock(data, w, h, sx, sy, pb.bx, pb.by, blk64);
+      dct2Block(blk64, dct64);
       for (let ci = 0; ci < nCoeffs; ci++) {
-        const denom = pilotN * sumXX[ci] - sumX[ci] * sumX[ci];
-        if (Math.abs(denom) < 1e-6) return null;
-        const a = (pilotN * sumXY[ci] - sumX[ci] * sumY[ci]) / denom;
-        const b = (sumY[ci] - a * sumX[ci]) / pilotN;
-        if (Math.abs(a) < 2.0) return null;
-        gains[ci] = a;
-        biases[ci] = b;
+        const fIdx = freqs[ci];
+        const x = isBpsk
+          ? (((pi + ci * 3) & 1) ? 1.0 : -1.0)
+          : PAM4_ENCODE[(pi + ci * 3) & 3];
+        const m = getV5TruchetBlockDctCoeff(lut, pb.bx, pb.by, fIdx);
+        const y = dct64[fIdx];
+        sumX[ci]  += x;
+        sumM[ci]  += m;
+        sumY[ci]  += y;
+        sumXX[ci] += x * x;
+        sumXM[ci] += x * m;
+        sumMM[ci] += m * m;
+        sumXY[ci] += x * y;
+        sumMY[ci] += m * y;
       }
+    }
 
-      for (let i = 0; i < neededPayBlocks; i++) {
-        const bIdx = (i * stride + offset) % numPayBlocks;
-        const blk = map.payloadBlocks[bIdx];
-        extract8x8LumaBlock(data, w, h, sx, sy, blk.bx, blk.by, blk64);
-        dct2Block(blk64, dct64);
-        for (let ci = 0; ci < nCoeffs; ci++) {
-          const norm = (dct64[freqs[ci]] - biases[ci]) / gains[ci];
-          if (isBpsk) {
-            pushBit(norm >= 0 ? 1 : 0, Math.abs(norm));
-          } else {
-            const b1 = norm >= 0 ? 1 : 0;
-            const m1 = Math.abs(norm);
-            const b0 = m1 < 2.0 ? 1 : 0;
-            const m0 = Math.abs(m1 - 2.0);
-            pushBit(b1, m1);
-            pushBit(b0, m0);
-          }
+    const gains = new Float64Array(nCoeffs);
+    const trGains = new Float64Array(nCoeffs);
+    const biases = new Float64Array(nCoeffs);
+
+    for (let ci = 0; ci < nCoeffs; ci++) {
+      let sol = solveLinear3x3(
+        sumXX[ci], sumXM[ci], sumX[ci],
+        sumMM[ci], sumM[ci], pilotN,
+        sumXY[ci], sumMY[ci], sumY[ci]
+      );
+      if (!sol) {
+        const den = pilotN * sumXX[ci] - sumX[ci] * sumX[ci];
+        if (Math.abs(den) < 1e-6) return null;
+        const a2 = (pilotN * sumXY[ci] - sumX[ci] * sumY[ci]) / den;
+        const b2 = (sumY[ci] - a2 * sumX[ci]) / pilotN;
+        sol = [a2, 0.0, b2];
+      }
+      if (Math.abs(sol[0]) < 2.0) return null;
+      gains[ci] = sol[0];
+      trGains[ci] = sol[1];
+      biases[ci] = sol[2];
+    }
+
+    for (let i = 0; i < neededPayBlocks; i++) {
+      const bIdx = (i * stride + offset) % numPayBlocks;
+      const blk = map.payloadBlocks[bIdx];
+      extract8x8LumaBlock(data, w, h, sx, sy, blk.bx, blk.by, blk64);
+      dct2Block(blk64, dct64);
+      for (let ci = 0; ci < nCoeffs; ci++) {
+        const fIdx = freqs[ci];
+        const m = getV5TruchetBlockDctCoeff(lut, blk.bx, blk.by, fIdx);
+        const norm = (dct64[fIdx] - trGains[ci] * m - biases[ci]) / gains[ci];
+        if (isBpsk) {
+          pushBit(norm >= 0 ? 1 : 0, Math.abs(norm));
+        } else {
+          const b1 = norm >= 0 ? 1 : 0;
+          const m1 = Math.abs(norm);
+          const b0 = m1 < 2.0 ? 1 : 0;
+          const m0 = Math.abs(m1 - 2.0);
+          pushBit(b1, m1);
+          pushBit(b0, m0);
         }
       }
     }
