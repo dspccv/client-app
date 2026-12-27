@@ -384,12 +384,12 @@
     }
   }
 
-  function synthChimeBlobUrl(notes, totalSec, targetRms = 0.31, peakCap = 0.92) {
+  function synthChimeBlobUrl(notes, totalSec, targetRms = 0.275, peakCap = 0.72) {
     const sr = 24000;
     const n = Math.max(240, Math.round(sr * totalSec));
     const buf = new Float32Array(n);
-    const attN = Math.max(1, Math.round(0.008 * sr));
-    const relN = Math.max(1, Math.round(0.022 * sr));
+    const attN = Math.max(1, Math.round(0.022 * sr));
+    const relN = Math.max(1, Math.round(0.045 * sr));
 
     for (let k = 0; k < notes.length; k++) {
       const { freq, start, dur, gain, h2, h3, tau } = notes[k];
@@ -402,14 +402,22 @@
         const rem = i1 - 1 - i;
         const rel = rem < relN ? 0.5 * (1 - Math.cos(Math.PI * (rem / relN))) : 1;
         const e1 = Math.exp(-t / tau);
-        const e2 = Math.exp(-t / (tau * 0.65));
-        const e3 = Math.exp(-t / (tau * 0.42));
+        const e2 = Math.exp(-t / (tau * 0.38));
+        const e3 = Math.exp(-t / (tau * 0.22));
         const s =
           Math.sin(2 * Math.PI * freq * t) * e1 +
           h2 * Math.sin(2 * Math.PI * freq * 2 * t) * e2 +
           h3 * Math.sin(2 * Math.PI * freq * 3 * t) * e3;
         buf[i] += gain * att * rel * s;
       }
+    }
+
+    // Gentle 1800 Hz 1-pole LPF removes any metallic upper-mid harshness for a silky marimba-bloom timbre
+    const lpB = 1 - Math.exp((-2 * Math.PI * 1800) / sr);
+    let lpY = 0;
+    for (let i = 0; i < n; i++) {
+      lpY += lpB * (buf[i] - lpY);
+      buf[i] = lpY;
     }
 
     let peak = 0;
@@ -430,7 +438,7 @@
       }
       const activeRms = activeCnt > 0 ? Math.sqrt(sumSq / activeCnt) : peak;
       const scale = targetRms / Math.max(activeRms, 1e-6);
-      const knee = peakCap * 0.80;
+      const knee = peakCap * 0.82;
       const headroom = Math.max(0.05, peakCap - knee);
       for (let i = 0; i < n; i++) {
         let x = buf[i] * scale;
@@ -543,18 +551,18 @@
       chimeSilentUrl = encodeSamplesToWavDataUrl(new Float32Array(240), 8000);
     }
     if (!chimeOpenUrl) {
-      // Crisp warm ascending chime (E5 -> A5, 270 ms w/ 45 ms BT A2DP lead-in): forcibly ~2.5 dB louder than TTS
+      // Warm velvet ascending bloom (C5 -> F5, 295 ms w/ 45 ms BT A2DP lead-in): ~10% softer, zero harsh attack
       chimeOpenUrl = synthChimeBlobUrl([
-        { freq: 659.25, start: 0.045, dur: 0.125, gain: 0.92, h2: 0.25, h3: 0.075, tau: 0.092 },
-        { freq: 880.00, start: 0.110, dur: 0.155, gain: 1.00, h2: 0.25, h3: 0.075, tau: 0.112 }
-      ], 0.270, 0.31, 0.92);
+        { freq: 523.25, start: 0.045, dur: 0.145, gain: 0.88, h2: 0.075, h3: 0.008, tau: 0.115 },
+        { freq: 698.46, start: 0.122, dur: 0.168, gain: 1.00, h2: 0.075, h3: 0.008, tau: 0.125 }
+      ], 0.295, 0.275, 0.72);
     }
     if (!chimeCloseUrl) {
-      // Crisp warm descending tuck (G5 -> D5, 270 ms w/ 45 ms BT A2DP lead-in): matched to open chime
+      // Warm velvet descending tuck (E5 -> B4, 295 ms w/ 45 ms BT A2DP lead-in): loudness-matched to open chime
       chimeCloseUrl = synthChimeBlobUrl([
-        { freq: 783.99, start: 0.045, dur: 0.120, gain: 0.95, h2: 0.25, h3: 0.075, tau: 0.088 },
-        { freq: 587.33, start: 0.106, dur: 0.159, gain: 1.00, h2: 0.27, h3: 0.085, tau: 0.115 }
-      ], 0.270, 0.31, 0.92);
+        { freq: 659.25, start: 0.045, dur: 0.138, gain: 0.90, h2: 0.075, h3: 0.008, tau: 0.108 },
+        { freq: 493.88, start: 0.118, dur: 0.172, gain: 1.00, h2: 0.075, h3: 0.008, tau: 0.128 }
+      ], 0.295, 0.275, 0.72);
     }
     if (!chimeAudio) {
       chimeAudio = new Audio();
@@ -1002,7 +1010,7 @@
         pointer-events: auto !important;
       }
 
-      /* Default: entire dock, header and feed sit beneath #hfMicScrim (50 < 52) for uniform fullscreen tinting */
+      /* Default: lock all non-allowed controls; release #bottomDock stacking so open pill or collapsed scrub bar can lift above #hfMicScrim (52) */
       body.hands-free-active #bottomDock,
       body.hands-free-active #bottomDock *,
       body.hands-free-active #topHeader,
@@ -1011,19 +1019,48 @@
       body.hands-free-active #chatFeed * {
         pointer-events: none !important;
       }
-
-      /* When Tier-2 pill is open AND customized (avatar and/or background), lift ONLY #tier2Row above #hfMicScrim (53 > 52) */
-      body.hands-free-active.hf-lift-pill #bottomDock {
+      body.hands-free-active #bottomDock {
         z-index: auto !important;
       }
-      body.hands-free-active.hf-lift-pill #bottomDock::before,
-      body.hands-free-active.hf-lift-pill #bottomDock::after {
+      body.hands-free-active #bottomDock::before,
+      body.hands-free-active #bottomDock::after {
         z-index: 49 !important;
       }
-      body.hands-free-active.hf-lift-pill #bottomDock .scroll-bottom-btn,
-      body.hands-free-active.hf-lift-pill #bottomDock .composer-capsule {
+      body.hands-free-active #bottomDock .scroll-bottom-btn,
+      body.hands-free-active #bottomDock .composer-capsule {
         z-index: 50 !important;
       }
+
+      /* Collapsed pill in Hands-Free: side buttons remain tinted beneath #hfMicScrim (50 < 52), ONLY #ttsScrubBar lifts to 53 (Play stays locked) */
+      body.hands-free-active:not(.hf-lift-pill) #tier2Row {
+        z-index: auto !important;
+        isolation: auto !important;
+        transform: none !important;
+        -webkit-transform: none !important;
+        pointer-events: none !important;
+      }
+      body.hands-free-active:not(.hf-lift-pill) #tier2Row .t2-pill-shell {
+        z-index: 49 !important;
+      }
+      body.hands-free-active:not(.hf-lift-pill) #tier2Row .t2-agent-pair,
+      body.hands-free-active:not(.hf-lift-pill) #tier2Row .t2-modes-pair {
+        position: relative !important;
+        z-index: 50 !important;
+      }
+      body.hands-free-active:not(.hf-lift-pill) #ttsScrubBar {
+        position: relative !important;
+        z-index: 53 !important;
+        pointer-events: auto !important;
+        touch-action: none !important;
+      }
+      body.hands-free-active:not(.hf-lift-pill) #scrubPlayBtn {
+        pointer-events: none !important;
+      }
+      body.hands-free-active:not(.hf-lift-pill) #scrubPlayBtn svg {
+        opacity: 0.38 !important;
+      }
+
+      /* Open pill in Hands-Free (BOTH with and without custom background): lift #tier2Row above #hfMicScrim (53 > 52) */
       body.hands-free-active.hf-lift-pill #tier2Row {
         z-index: 53 !important;
         pointer-events: none !important;
@@ -1041,6 +1078,48 @@
       }
       body.hands-free-active.hf-lift-pill #scrubPlayBtn {
         pointer-events: none !important;
+      }
+
+      /* Open pill disabled icon outlines: clearly muted without blending into dark, light, or photo backgrounds */
+      body.hands-free-active.hf-lift-pill #personaDockBtn:not(.has-avatar) svg,
+      body.hands-free-active.hf-lift-pill #audioDockBtn .t2-audio-icon-stage,
+      body.hands-free-active.hf-lift-pill #autoTtsBtn svg {
+        opacity: 0.42 !important;
+      }
+      body.hands-free-active.hf-lift-pill #scrubPlayBtn svg {
+        opacity: 0.40 !important;
+      }
+      body.hands-free-active.hf-lift-pill #tier2Row:not(.has-custom-bg) #autoTtsBtn.is-active {
+        background-color: rgba(255, 255, 255, 0.06) !important;
+      }
+      html.cs-pill-light body.hands-free-active.hf-lift-pill #tier2Row:not(.has-custom-bg) #autoTtsBtn.is-active {
+        background-color: rgba(0, 0, 0, 0.06) !important;
+      }
+      body.hands-free-active.hf-lift-pill #tier2Row.has-custom-bg:not(.is-light-bg) #personaDockBtn:not(.has-avatar) svg,
+      body.hands-free-active.hf-lift-pill #tier2Row.has-custom-bg:not(.is-light-bg) #audioDockBtn .t2-audio-icon-stage,
+      body.hands-free-active.hf-lift-pill #tier2Row.has-custom-bg:not(.is-light-bg) #autoTtsBtn svg {
+        opacity: 0.48 !important;
+        filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.55));
+      }
+      body.hands-free-active.hf-lift-pill #tier2Row.has-custom-bg:not(.is-light-bg) #scrubPlayBtn svg {
+        opacity: 0.44 !important;
+        filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.55));
+      }
+      body.hands-free-active.hf-lift-pill #tier2Row.has-custom-bg:not(.is-light-bg) #autoTtsBtn.is-active {
+        background-color: rgba(255, 255, 255, 0.09) !important;
+      }
+      body.hands-free-active.hf-lift-pill #tier2Row.has-custom-bg.is-light-bg #personaDockBtn:not(.has-avatar) svg,
+      body.hands-free-active.hf-lift-pill #tier2Row.has-custom-bg.is-light-bg #audioDockBtn .t2-audio-icon-stage,
+      body.hands-free-active.hf-lift-pill #tier2Row.has-custom-bg.is-light-bg #autoTtsBtn svg {
+        opacity: 0.46 !important;
+        filter: drop-shadow(0 1px 2px rgba(255, 255, 255, 0.48));
+      }
+      body.hands-free-active.hf-lift-pill #tier2Row.has-custom-bg.is-light-bg #scrubPlayBtn svg {
+        opacity: 0.42 !important;
+        filter: drop-shadow(0 1px 2px rgba(255, 255, 255, 0.48));
+      }
+      body.hands-free-active.hf-lift-pill #tier2Row.has-custom-bg.is-light-bg #autoTtsBtn.is-active {
+        background-color: rgba(0, 0, 0, 0.08) !important;
       }
     `;
     hudStylesInjected = true;
@@ -1897,22 +1976,7 @@
       document.documentElement.classList.contains('t2-collapsed') ||
       (tier2Row && tier2Row.classList.contains('is-collapsed'))
     );
-    if (isCollapsed) {
-      document.body.classList.remove('hf-lift-pill');
-      return;
-    }
-    const srcPersona = (state.personaDraft && typeof state.personaDraft === 'object')
-      ? state.personaDraft
-      : (core && typeof core.getActivePersona === 'function' ? core.getActivePersona() : null);
-    const hasAvatar = Boolean(
-      (srcPersona && srcPersona.avatar && srcPersona.avatar.dataUrl) ||
-      (personaDockBtn && personaDockBtn.classList.contains('has-avatar'))
-    );
-    const hasBg = Boolean(
-      (srcPersona && srcPersona.pillBg && srcPersona.pillBg.dataUrl) ||
-      (tier2Row && tier2Row.classList.contains('has-custom-bg'))
-    );
-    document.body.classList.toggle('hf-lift-pill', hasAvatar || hasBg);
+    document.body.classList.toggle('hf-lift-pill', !isCollapsed);
   }
 
   function syncPersonaTheme() {

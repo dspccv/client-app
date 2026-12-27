@@ -326,12 +326,12 @@
     }
   }
 
-  function synthRecChimeBlobUrl(notes, totalSec, targetRms = 0.31, peakCap = 0.92) {
+  function synthRecChimeBlobUrl(notes, totalSec, targetRms = 0.275, peakCap = 0.72) {
     const sr = 24000;
     const n = Math.max(240, Math.round(sr * totalSec));
     const buf = new Float32Array(n);
-    const attN = Math.max(1, Math.round(0.008 * sr));
-    const relN = Math.max(1, Math.round(0.022 * sr));
+    const attN = Math.max(1, Math.round(0.022 * sr));
+    const relN = Math.max(1, Math.round(0.045 * sr));
 
     for (let k = 0; k < notes.length; k++) {
       const { freq, start, dur, gain, h2, h3, tau } = notes[k];
@@ -344,14 +344,21 @@
         const rem = i1 - 1 - i;
         const rel = rem < relN ? 0.5 * (1 - Math.cos(Math.PI * (rem / relN))) : 1;
         const e1 = Math.exp(-t / tau);
-        const e2 = Math.exp(-t / (tau * 0.65));
-        const e3 = Math.exp(-t / (tau * 0.42));
+        const e2 = Math.exp(-t / (tau * 0.38));
+        const e3 = Math.exp(-t / (tau * 0.22));
         const s =
           Math.sin(2 * Math.PI * freq * t) * e1 +
           h2 * Math.sin(2 * Math.PI * freq * 2 * t) * e2 +
           h3 * Math.sin(2 * Math.PI * freq * 3 * t) * e3;
         buf[i] += gain * att * rel * s;
       }
+    }
+
+    const lpB = 1 - Math.exp((-2 * Math.PI * 1800) / sr);
+    let lpY = 0;
+    for (let i = 0; i < n; i++) {
+      lpY += lpB * (buf[i] - lpY);
+      buf[i] = lpY;
     }
 
     let peak = 0;
@@ -372,7 +379,7 @@
       }
       const activeRms = activeCnt > 0 ? Math.sqrt(sumSq / activeCnt) : peak;
       const scale = targetRms / Math.max(activeRms, 1e-6);
-      const knee = peakCap * 0.80;
+      const knee = peakCap * 0.82;
       const headroom = Math.max(0.05, peakCap - knee);
       for (let i = 0; i < n; i++) {
         let x = buf[i] * scale;
@@ -397,18 +404,18 @@
       recChimeSilentUrl = encodeRecChimeWavDataUrl(new Float32Array(240), 8000);
     }
     if (!recChimeOpenUrl) {
-      // Crisp warm ascending chime (E5 -> A5, 270 ms w/ 45 ms BT A2DP lead-in): forcibly ~2.5 dB louder than TTS
+      // Warm velvet ascending bloom (C5 -> F5, 295 ms w/ 45 ms BT A2DP lead-in): ~10% softer, zero harsh attack
       recChimeOpenUrl = synthRecChimeBlobUrl([
-        { freq: 659.25, start: 0.045, dur: 0.125, gain: 0.92, h2: 0.25, h3: 0.075, tau: 0.092 },
-        { freq: 880.00, start: 0.110, dur: 0.155, gain: 1.00, h2: 0.25, h3: 0.075, tau: 0.112 }
-      ], 0.270, 0.31, 0.92);
+        { freq: 523.25, start: 0.045, dur: 0.145, gain: 0.88, h2: 0.075, h3: 0.008, tau: 0.115 },
+        { freq: 698.46, start: 0.122, dur: 0.168, gain: 1.00, h2: 0.075, h3: 0.008, tau: 0.125 }
+      ], 0.295, 0.275, 0.72);
     }
     if (!recChimeCloseUrl) {
-      // Crisp warm descending tuck (G5 -> D5, 270 ms w/ 45 ms BT A2DP lead-in): matched to open chime
+      // Warm velvet descending tuck (E5 -> B4, 295 ms w/ 45 ms BT A2DP lead-in): loudness-matched to open chime
       recChimeCloseUrl = synthRecChimeBlobUrl([
-        { freq: 783.99, start: 0.045, dur: 0.120, gain: 0.95, h2: 0.25, h3: 0.075, tau: 0.088 },
-        { freq: 587.33, start: 0.106, dur: 0.159, gain: 1.00, h2: 0.27, h3: 0.085, tau: 0.115 }
-      ], 0.270, 0.31, 0.92);
+        { freq: 659.25, start: 0.045, dur: 0.138, gain: 0.90, h2: 0.075, h3: 0.008, tau: 0.108 },
+        { freq: 493.88, start: 0.118, dur: 0.172, gain: 1.00, h2: 0.075, h3: 0.008, tau: 0.128 }
+      ], 0.295, 0.275, 0.72);
     }
     if (!recChimeAudio) {
       recChimeAudio = new Audio();
@@ -1370,11 +1377,14 @@
     const plotH = Math.max(12, h - 6);
     const plotBottom = plotTop + plotH;
 
-    const dispMinDb = Math.max(-84, waveFloorDb - 2.5);
-    const baseCeilDb = Math.min(-8, waveFloorDb + 21);
-    waveCeilingDb = Math.max(baseCeilDb, waveCeilingDb - dt * 8.0);
-    const dispMaxDb = Math.max(dispMinDb + 18, waveCeilingDb);
-    const dbToNorm = (db) => Math.max(0, Math.min(1, (db - dispMinDb) / (dispMaxDb - dispMinDb)));
+    const dispMinDb = Math.max(-84, waveFloorDb - 2.0);
+    const baseCeilDb = Math.min(-10, waveFloorDb + 17.5);
+    waveCeilingDb = Math.max(baseCeilDb, waveCeilingDb - dt * 11.0);
+    const dispMaxDb = Math.max(dispMinDb + 15, waveCeilingDb);
+    const dbToNorm = (db) => {
+      const u = Math.max(0, Math.min(1, (db - dispMinDb) / (dispMaxDb - dispMinDb)));
+      return Math.pow(u, 0.88);
+    };
 
     const floorNorm = dbToNorm(waveFloorDb);
     const cutoffNorm = dbToNorm(getRecWaveCutoffDb());
@@ -1531,7 +1541,7 @@
       const visAlpha = db > waveVisDb ? 0.76 : 0.42;
       waveVisDb = waveVisDb + (db - waveVisDb) * visAlpha;
       if (db > waveCeilingDb) {
-        waveCeilingDb = Math.min(-4, db + 3);
+        waveCeilingDb = Math.min(-4, db + 1.5);
       }
 
       // Phase 2: Short room / car noise floor calibration after chime decay
@@ -1559,7 +1569,7 @@
           waveFloorDb = Math.max(REC_WAVE_FLOOR_MIN_DB, Math.min(-34, db));
         }
         waveSteadyMeanDb = waveFloorDb;
-        waveCeilingDb = Math.max(waveCeilingDb, waveFloorDb + 26);
+        waveCeilingDb = Math.max(waveCeilingDb, waveFloorDb + 19);
         waveFloorSeeded = true;
       }
 
