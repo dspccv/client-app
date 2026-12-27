@@ -273,14 +273,21 @@
     return false;
   }
 
+  const REC_CHIME_SR = 24000;
   let recChimeAudio = null;
   let recChimeSilentUrl = '';
+  let recChimeOpenPcm = null;
+  let recChimeClosePcm = null;
   let recChimeOpenUrl = '';
   let recChimeCloseUrl = '';
   let recChimeUnlocked = false;
   let recChimePlayingLive = false;
   let recChimeResolveActive = null;
   let recChimeTimer = null;
+  let activeWebAudioChimeNode = null;
+  let activeMicAudioCtx = null;
+  let recPendingPostTeardownClose = false;
+  let recPostTeardownCloseTimer = null;
   let recMicWasOpenForChime = false;
   let recChimeSeq = 0;
   let lastRecChimeKind = '';
@@ -405,8 +412,8 @@
     return activeCnt > 0 ? Math.sqrt(sumSq / activeCnt) : 0;
   }
 
-  function synthRecChimeBlobUrl(notes, totalSec, targetKRms = 0.172, peakCap = 0.40) {
-    const sr = 24000;
+  function synthRecChimePcm(notes, totalSec, targetKRms = 0.128, peakCap = 0.30) {
+    const sr = REC_CHIME_SR;
     const n = Math.max(240, Math.round(sr * totalSec));
     const buf = new Float32Array(n);
 
@@ -451,7 +458,7 @@
       buf[n - 1 - i] *= i / fadeN;
     }
 
-    // Calibrate loudness via ITU-R BS.1770 K-weighting directly against TTS speech (0.175 K-RMS)
+    // Calibrate narrowband chime ~2.5 dB below broadband TTS K-RMS (0.175) so perceptual loudness sits right with speech
     const curKRms = measureChimeKWeightedRms(buf, sr);
     if (curKRms > 1e-6) {
       const scale = targetKRms / curKRms;
@@ -467,26 +474,28 @@
         buf[i] = x;
       }
     }
-    return encodeRecChimeWavBlobUrl(buf, sr);
+    return buf;
   }
 
   function ensureRecChimeAssets() {
     if (!recChimeSilentUrl) {
       recChimeSilentUrl = encodeRecChimeWavDataUrl(new Float32Array(240), 8000);
     }
-    if (!recChimeOpenUrl) {
+    if (!recChimeOpenPcm) {
       // Classic iOS dictation begin: crisp rising perfect fourth (F5 -> Bb5, 200 ms, HFP-clean)
-      recChimeOpenUrl = synthRecChimeBlobUrl([
+      recChimeOpenPcm = synthRecChimePcm([
         { freq: 698.46, start: 0.004, dur: 0.076, gain: 0.88, tau: 0.044, att: 0.0035, rel: 0.020, h2: 0.11, tau2: 0.014, h3: 0.016, tau3: 0.008 },
         { freq: 932.33, start: 0.068, dur: 0.128, gain: 1.00, tau: 0.068, att: 0.0035, rel: 0.030, h2: 0.10, tau2: 0.016, h3: 0.014, tau3: 0.008 }
-      ], 0.200, 0.172, 0.40);
+      ], 0.200, 0.128, 0.30);
+      recChimeOpenUrl = encodeRecChimeWavBlobUrl(recChimeOpenPcm, REC_CHIME_SR);
     }
-    if (!recChimeCloseUrl) {
+    if (!recChimeClosePcm) {
       // Classic iOS dictation end: crisp falling perfect fourth (Bb5 -> F5, 195 ms, HFP-clean)
-      recChimeCloseUrl = synthRecChimeBlobUrl([
+      recChimeClosePcm = synthRecChimePcm([
         { freq: 932.33, start: 0.004, dur: 0.070, gain: 0.86, tau: 0.038, att: 0.0035, rel: 0.018, h2: 0.10, tau2: 0.013, h3: 0.014, tau3: 0.007 },
         { freq: 698.46, start: 0.064, dur: 0.126, gain: 1.00, tau: 0.066, att: 0.0035, rel: 0.030, h2: 0.11, tau2: 0.015, h3: 0.015, tau3: 0.008 }
-      ], 0.195, 0.165, 0.40);
+      ], 0.195, 0.122, 0.29);
+      recChimeCloseUrl = encodeRecChimeWavBlobUrl(recChimeClosePcm, REC_CHIME_SR);
     }
     if (!recChimeAudio) {
       recChimeAudio = new Audio();
@@ -496,7 +505,29 @@
     }
   }
 
-  // Must run synchronously inside a user tap/swipe handler before the first await so post-getUserMedia chimes work on iOS
+  function unloadRecChimeAudioElement() {
+    if (!recChimeAudio) return;
+    recChimeAudio.onplaying = null;
+    recChimeAudio.onended = null;
+    recChimeAudio.onerror = null;
+    try {
+      if (!recChimeAudio.paused) recChimeAudio.pause();
+    } catch (_) {}
+    if (recChimeAudio.getAttribute('src') || recChimeAudio.src) {
+      try { recChimeAudio.removeAttribute('src'); } catch (_) {}
+      try { recChimeAudio.load(); } catch (_) {}
+    }
+  }
+
+  function clearPostTeardownCloseChime() {
+    recPendingPostTeardownClose = false;
+    if (recPostTeardownCloseTimer) {
+      clearTimeout(recPostTeardownCloseTimer);
+      recPostTeardownCloseTimer = null;
+    }
+  }
+
+  // Must run synchronously inside a user tap/swipe handler before the first await so fallback chimes work on iOS
   function primeRecChimeSync() {
     if (recChimeUnlocked && recChimeAudio) return;
     try {
@@ -508,9 +539,7 @@
       const p = recChimeAudio.play();
       const finishPrime = () => {
         recChimeUnlocked = true;
-        if (!recChimePlayingLive && recChimeAudio && !recChimeAudio.paused) {
-          try { recChimeAudio.pause(); } catch (_) {}
-        }
+        if (!recChimePlayingLive) unloadRecChimeAudioElement();
       };
       if (p && typeof p.then === 'function') {
         p.then(finishPrime).catch(() => {});
@@ -521,54 +550,42 @@
   }
 
   function stopRecChime(restoreSession = false) {
+    clearPostTeardownCloseChime();
     recChimeSeq += 1;
     recChimePlayingLive = false;
     if (recChimeTimer) {
       clearTimeout(recChimeTimer);
       recChimeTimer = null;
     }
+    if (activeWebAudioChimeNode) {
+      const node = activeWebAudioChimeNode;
+      activeWebAudioChimeNode = null;
+      try { node.onended = null; } catch (_) {}
+      try { node.stop(); } catch (_) {}
+      try { node.disconnect(); } catch (_) {}
+    }
     const resolver = recChimeResolveActive;
     recChimeResolveActive = null;
     if (APP.tts && typeof APP.tts.stopUiChime === 'function') {
       APP.tts.stopUiChime(Boolean(restoreSession));
     }
-    if (recChimeAudio) {
-      recChimeAudio.onplaying = null;
-      recChimeAudio.onended = null;
-      recChimeAudio.onerror = null;
-      try {
-        if (!recChimeAudio.paused) recChimeAudio.pause();
-      } catch (_) {}
-    }
+    unloadRecChimeAudioElement();
     if (resolver) {
       try { resolver(false); } catch (_) {}
     }
   }
 
-  // Plays open/close chime on the dedicated unlocked <audio> WITHOUT touching navigator.audioSession.type
-  function playLiveRecChime(kind, opts = null) {
-    if (typeof document !== 'undefined' && document.visibilityState === 'hidden') {
+  function getRunningMicAudioCtx() {
+    if (activeMicAudioCtx && activeMicAudioCtx.state === 'running') return activeMicAudioCtx;
+    if (waveCtx && waveCtx.state === 'running') return waveCtx;
+    return null;
+  }
+
+  // Plays chime directly on the ALREADY-RUNNING mic AudioContext (zero <audio>/AVPlayer contention with getUserMedia on iOS)
+  function playWebAudioChimeOnCtx(ctx, pcm, mySeq, tailMs, timeoutMs) {
+    if (!ctx || ctx.state !== 'running' || !pcm || pcm.length === 0) {
       return Promise.resolve(false);
     }
-    if (state.ttsPlayingMsgId && !state.ttsPaused) {
-      return Promise.resolve(false);
-    }
-    ensureRecChimeAssets();
-    const targetUrl = kind === 'open' ? recChimeOpenUrl : recChimeCloseUrl;
-    if (!targetUrl || !recChimeAudio) return Promise.resolve(false);
-
-    const nowMs = Date.now();
-    if (lastRecChimeKind === kind && (nowMs - lastRecChimeAt) < 350) {
-      return Promise.resolve(true);
-    }
-    lastRecChimeKind = kind;
-    lastRecChimeAt = nowMs;
-
-    stopRecChime(false);
-    const mySeq = ++recChimeSeq;
-    const o = opts && typeof opts === 'object' ? opts : {};
-    const timeoutMs = Math.max(220, Math.min(700, Number(o.timeoutMs) || 380));
-    const tailMs = Math.max(0, Math.min(80, Number(o.tailMs) || 25));
     return new Promise((resolve) => {
       let settled = false;
       const finish = (ok) => {
@@ -581,11 +598,60 @@
             clearTimeout(recChimeTimer);
             recChimeTimer = null;
           }
-          if (recChimeAudio) {
-            recChimeAudio.onplaying = null;
-            recChimeAudio.onended = null;
-            recChimeAudio.onerror = null;
+          if (activeWebAudioChimeNode) {
+            try { activeWebAudioChimeNode.onended = null; } catch (_) {}
+            try { activeWebAudioChimeNode.disconnect(); } catch (_) {}
+            activeWebAudioChimeNode = null;
           }
+        }
+        resolve(Boolean(ok));
+      };
+      recChimeResolveActive = finish;
+      recChimePlayingLive = true;
+
+      try {
+        const ab = ctx.createBuffer(1, pcm.length, REC_CHIME_SR);
+        ab.getChannelData(0).set(pcm);
+        const srcNode = ctx.createBufferSource();
+        srcNode.buffer = ab;
+        srcNode.connect(ctx.destination);
+        activeWebAudioChimeNode = srcNode;
+        srcNode.onended = () => {
+          if (mySeq !== recChimeSeq) {
+            finish(false);
+            return;
+          }
+          if (tailMs > 0) {
+            if (recChimeTimer) clearTimeout(recChimeTimer);
+            recChimeTimer = setTimeout(() => finish(true), tailMs);
+          } else {
+            finish(true);
+          }
+        };
+        recChimeTimer = setTimeout(() => finish(true), timeoutMs);
+        srcNode.start(0);
+      } catch (_) {
+        finish(false);
+      }
+    });
+  }
+
+  // Fallback <audio> player ONLY when no mic AudioContext is running (strictly after mic teardown, immediately unloads src)
+  function playHtmlAudioChimeFallback(targetUrl, mySeq, tailMs, timeoutMs) {
+    if (!targetUrl || !recChimeAudio) return Promise.resolve(false);
+    return new Promise((resolve) => {
+      let settled = false;
+      const finish = (ok) => {
+        if (settled) return;
+        settled = true;
+        if (mySeq === recChimeSeq) {
+          recChimePlayingLive = false;
+          recChimeResolveActive = null;
+          if (recChimeTimer) {
+            clearTimeout(recChimeTimer);
+            recChimeTimer = null;
+          }
+          unloadRecChimeAudioElement();
         }
         resolve(Boolean(ok));
       };
@@ -600,9 +666,9 @@
           if (settled || mySeq !== recChimeSeq) return;
           const durMs = (Number.isFinite(recChimeAudio.duration) && recChimeAudio.duration > 0)
             ? Math.round(recChimeAudio.duration * 1000)
-            : 220;
+            : 210;
           if (recChimeTimer) clearTimeout(recChimeTimer);
-          recChimeTimer = setTimeout(() => finish(true), Math.max(260, durMs + tailMs + 90));
+          recChimeTimer = setTimeout(() => finish(true), Math.max(240, durMs + tailMs + 80));
         };
         recChimeAudio.onended = () => {
           if (mySeq !== recChimeSeq) {
@@ -617,9 +683,7 @@
           }
         };
         recChimeAudio.onerror = () => finish(false);
-        if (recChimeAudio.src !== targetUrl) {
-          recChimeAudio.src = targetUrl;
-        }
+        recChimeAudio.src = targetUrl;
         try { recChimeAudio.currentTime = 0; } catch (_) {}
         recChimeTimer = setTimeout(() => finish(true), timeoutMs);
         const p = recChimeAudio.play();
@@ -634,10 +698,51 @@
     });
   }
 
+  function playLiveRecChime(kind, opts = null) {
+    if (typeof document !== 'undefined' && document.visibilityState === 'hidden') {
+      return Promise.resolve(false);
+    }
+    if (state.ttsPlayingMsgId && !state.ttsPaused) {
+      return Promise.resolve(false);
+    }
+    ensureRecChimeAssets();
+    const pcm = kind === 'open' ? recChimeOpenPcm : recChimeClosePcm;
+    const targetUrl = kind === 'open' ? recChimeOpenUrl : recChimeCloseUrl;
+    if (!pcm) return Promise.resolve(false);
+
+    const nowMs = Date.now();
+    if (lastRecChimeKind === kind && (nowMs - lastRecChimeAt) < 350) {
+      return Promise.resolve(true);
+    }
+    lastRecChimeKind = kind;
+    lastRecChimeAt = nowMs;
+
+    stopRecChime(false);
+    const mySeq = ++recChimeSeq;
+    const o = opts && typeof opts === 'object' ? opts : {};
+    const timeoutMs = Math.max(220, Math.min(700, Number(o.timeoutMs) || 340));
+    const tailMs = Math.max(0, Math.min(60, Number(o.tailMs) || 20));
+
+    const liveCtx = getRunningMicAudioCtx();
+    if (liveCtx) {
+      return playWebAudioChimeOnCtx(liveCtx, pcm, mySeq, tailMs, timeoutMs);
+    }
+    if (o.webAudioOnly) {
+      return Promise.resolve(false);
+    }
+    return playHtmlAudioChimeFallback(targetUrl, mySeq, tailMs, timeoutMs);
+  }
+
   function playOpenChimeLive(streamHint = null) {
     if (state.micState !== 'recording') return Promise.resolve(false);
     recMicWasOpenForChime = true;
-    return playLiveRecChime('open', { stream: streamHint || state.mediaStream, timeoutMs: 380, tailMs: 20 });
+    // Prefer running waveCtx/vadCtx so zero HTML <audio> overlaps getUserMedia on iOS
+    return playLiveRecChime('open', {
+      stream: streamHint || state.mediaStream,
+      timeoutMs: 320,
+      tailMs: 15,
+      webAudioOnly: Boolean(getRunningMicAudioCtx())
+    });
   }
 
   function cancelDeferredMicRelease() {
@@ -658,43 +763,65 @@
     );
 
     cancelDeferredMicRelease();
-    if (!shouldPlay) {
+    const finishRelease = (clearIdle) => {
       if (emitRecorderStopped) bus.emit('stt:recorder_stopped');
       releaseMicStreamAndRestoreAudio(restoreSession);
-      if (shouldReleaseIdleTts && APP.tts && !state.ttsPlayingMsgId && !state.generatingMsgId && state.micState === 'idle') {
+      if (clearIdle && APP.tts && !state.ttsPlayingMsgId && !state.generatingMsgId && state.micState === 'idle') {
         if (typeof APP.tts.clearBgPrime === 'function') APP.tts.clearBgPrime();
         if (typeof APP.tts.releaseIdleAudio === 'function') APP.tts.releaseIdleAudio();
       }
+    };
+
+    if (!shouldPlay) {
+      finishRelease(shouldReleaseIdleTts);
       return;
     }
 
-    const myRelToken = ++closeReleaseToken;
-    deferredMicReleaseActive = true;
-    deferredReleaseClearIdleTts = shouldReleaseIdleTts;
+    // If the mic AudioContext is running, play close chime cleanly on WebAudio (zero <audio> during getUserMedia), then tear down
+    const liveCtx = getRunningMicAudioCtx();
+    if (liveCtx) {
+      const myRelToken = ++closeReleaseToken;
+      deferredMicReleaseActive = true;
+      deferredReleaseClearIdleTts = shouldReleaseIdleTts;
 
-    playLiveRecChime('close', { stream: state.mediaStream, timeoutMs: 360, tailMs: 25 })
-      .catch(() => false)
-      .finally(() => {
-        if (myRelToken !== closeReleaseToken) return;
-        const clearIdle = deferredReleaseClearIdleTts;
-        deferredMicReleaseActive = false;
-        deferredReleaseClearIdleTts = false;
-        if (emitRecorderStopped) bus.emit('stt:recorder_stopped');
-        releaseMicStreamAndRestoreAudio(restoreSession);
-        if (clearIdle && APP.tts && !state.ttsPlayingMsgId && !state.generatingMsgId && state.micState === 'idle') {
-          if (typeof APP.tts.clearBgPrime === 'function') APP.tts.clearBgPrime();
-          if (typeof APP.tts.releaseIdleAudio === 'function') APP.tts.releaseIdleAudio();
-        }
-      });
+      playLiveRecChime('close', { webAudioOnly: true, timeoutMs: 280, tailMs: 20 })
+        .catch(() => false)
+        .finally(() => {
+          if (myRelToken !== closeReleaseToken) return;
+          const clearIdle = deferredReleaseClearIdleTts;
+          deferredMicReleaseActive = false;
+          deferredReleaseClearIdleTts = false;
+          finishRelease(clearIdle);
+        });
+      return;
+    }
+
+    // AudioContext already closed (e.g. Hands-Free cancel/exit): release mic immediately and play fallback <audio> chime strictly AFTER stt:audio_restored
+    recPendingPostTeardownClose = true;
+    finishRelease(shouldReleaseIdleTts);
   }
+
+  bus.on('stt:audio_restored', () => {
+    if (!recPendingPostTeardownClose) return;
+    clearPostTeardownCloseChime();
+    recPostTeardownCloseTimer = setTimeout(() => {
+      recPostTeardownCloseTimer = null;
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+      if (state.micState === 'recording' || state.micStarting) return;
+      if (state.ttsPlayingMsgId && !state.ttsPaused) return;
+      playLiveRecChime('close', { timeoutMs: 360, tailMs: 20 });
+    }, 80);
+  });
 
   bus.on('tts:playing', () => {
     const wasDeferred = deferredMicReleaseActive;
+    clearPostTeardownCloseChime();
     cancelDeferredMicRelease();
     stopRecChime(false);
     if (wasDeferred && hasDirtyMicResources()) {
       bus.emit('stt:recorder_stopped');
       releaseMicStreamAndRestoreAudio(false);
+      setAudioSessionType('playback', true);
     }
   });
 
@@ -1145,6 +1272,7 @@
       pcmTapNode = proc;
       pcmTapSink = sink;
       pcmTapSource = sourceNode;
+      activeMicAudioCtx = ctx;
       return true;
     } catch (_) {
       detachPcmTap();
@@ -1398,6 +1526,7 @@
   function closeRecWaveCtx() {
     if (!waveCtx) return;
     const c = waveCtx;
+    if (activeMicAudioCtx === c) activeMicAudioCtx = null;
     waveCtx = null;
     try {
       if (c.state !== 'closed' && typeof c.close === 'function') {
@@ -2233,8 +2362,10 @@
   }
 
   function releaseMicStreamAndRestoreAudio(restorePlaybackSession = true, opts = null) {
+    activeMicAudioCtx = null;
     detachPcmTap();
     stopRecWave(true);
+    unloadRecChimeAudioElement();
     const preserveRecorderCallbacks = Boolean(opts && opts.preserveRecorderCallbacks);
     const hadRecorder = Boolean(state.mediaRecorder);
     const hadStreams = Boolean(state.mediaStream || activeMicStreams.size > 0);
@@ -2294,6 +2425,12 @@
           }
         }
         bus.emit('stt:audio_restored', { sessionType: targetSession });
+        return;
+      }
+
+      if (isTtsActivelyPlaying) {
+        setAudioSessionType('playback', true);
+        bus.emit('stt:audio_restored', { sessionType: 'playback' });
         return;
       }
 
