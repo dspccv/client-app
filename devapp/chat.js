@@ -3778,7 +3778,7 @@
         }
       }
       if (plainMode) {
-        parts.push('(Text-only mode: no tools, web search, model switching, or app controls are available. Reply naturally in plain text and never pretend to run app actions.)');
+        parts.push('Text-only mode: you have NO tools and CANNOT change any app settings, voice, speech speed, hands-free options, personas, models, chats, or search the web. If the user asks you to change or run anything in the app, do not agree or say done — briefly say this model is text-only and cannot modify app settings.');
       }
       return parts;
     };
