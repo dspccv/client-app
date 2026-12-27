@@ -3706,8 +3706,11 @@
     refreshVoicePickerIfOpen();
 
     const hfOn = Boolean(state.handsFree);
-    autoTtsBtn.classList.toggle('is-active', Boolean(state.autoTts));
-    autoTtsBtn.setAttribute('aria-pressed', String(Boolean(state.autoTts)));
+    const displayAutoTts = (hfOn && APP.handsFree && typeof APP.handsFree.getDisplayAutoTts === 'function')
+      ? Boolean(APP.handsFree.getDisplayAutoTts())
+      : Boolean(state.autoTts);
+    autoTtsBtn.classList.toggle('is-active', displayAutoTts);
+    autoTtsBtn.setAttribute('aria-pressed', String(displayAutoTts));
     autoTtsBtn.disabled = hfOn || state.micState !== 'idle';
     if (hfOn) autoTtsBtn.setAttribute('aria-disabled', 'true');
     else if (state.micState === 'idle') autoTtsBtn.removeAttribute('aria-disabled');

@@ -311,6 +311,9 @@
   let pendingCloseChime = false;
   let closeChimeFallbackTimer = null;
   let closeChimeSettleTimer = null;
+  let hfChimeSeq = 0;
+  let lastHfChimeKind = '';
+  let lastHfChimeAt = 0;
 
   // Dedicated subtle warm mic-open ambient bed (audible in a moving car on BT HFP so user knows mic is live)
   let micAmbientAudio = null;
@@ -666,6 +669,34 @@
     }, delayMs);
   }
 
+  function clearPendingCloseChime() {
+    pendingCloseChime = false;
+    if (closeChimeFallbackTimer) {
+      clearTimeout(closeChimeFallbackTimer);
+      closeChimeFallbackTimer = null;
+    }
+    if (closeChimeSettleTimer) {
+      clearTimeout(closeChimeSettleTimer);
+      closeChimeSettleTimer = null;
+    }
+  }
+
+  function stopHandsFreeChime(restoreSession = false) {
+    clearPendingCloseChime();
+    hfChimeSeq += 1;
+    if (APP.tts && typeof APP.tts.stopUiChime === 'function') {
+      APP.tts.stopUiChime(Boolean(restoreSession));
+    }
+    if (chimeAudio) {
+      chimeAudio.onplaying = null;
+      chimeAudio.onended = null;
+      chimeAudio.onerror = null;
+      try {
+        if (!chimeAudio.paused) chimeAudio.pause();
+      } catch (_) {}
+    }
+  }
+
   function playHandsFreeChime(kind, opts = null) {
     if (typeof document !== 'undefined' && document.visibilityState === 'hidden') {
       return Promise.resolve(false);
@@ -674,13 +705,34 @@
     const targetUrl = kind === 'open' ? chimeOpenUrl : chimeCloseUrl;
     if (!targetUrl) return Promise.resolve(false);
 
+    const nowMs = Date.now();
+    if (lastHfChimeKind === kind && (nowMs - lastHfChimeAt) < 450) {
+      return Promise.resolve(true);
+    }
+    lastHfChimeKind = kind;
+    lastHfChimeAt = nowMs;
+
+    const mySeq = ++hfChimeSeq;
     const o = opts && typeof opts === 'object' ? opts : {};
     const timeoutMs = Math.max(320, Math.min(1500, Number(o.timeoutMs) || 1050));
     const tailMs = Math.max(0, Math.min(200, Number(o.tailMs) || 65));
     const restoreSession = o.restoreSession !== false;
 
+    const isStillValid = () => {
+      if (mySeq !== hfChimeSeq) return false;
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return false;
+      if (state.ttsPlayingMsgId && !state.ttsPaused) return false;
+      if (kind === 'open' && (!state.handsFree || state.micState !== 'idle' || state.micStarting)) return false;
+      if (kind === 'close' && (state.micState === 'recording' || state.micStarting)) return false;
+      return true;
+    };
+
+    if (chimeAudio && !chimeAudio.paused) {
+      try { chimeAudio.pause(); } catch (_) {}
+    }
+
     const playOnFallbackAudio = () => new Promise((resolve) => {
-      if (!chimeAudio) {
+      if (!chimeAudio || !isStillValid()) {
         resolve(false);
         return;
       }
@@ -704,7 +756,7 @@
         chimeAudio.loop = false;
         chimeAudio.volume = 1.0;
         chimeAudio.onplaying = () => {
-          if (settled) return;
+          if (settled || mySeq !== hfChimeSeq) return;
           const durMs = (Number.isFinite(chimeAudio.duration) && chimeAudio.duration > 0)
             ? Math.round(chimeAudio.duration * 1000)
             : 320;
@@ -712,6 +764,10 @@
           timer = setTimeout(() => finish(true), Math.max(480, durMs + tailMs + 220));
         };
         chimeAudio.onended = () => {
+          if (mySeq !== hfChimeSeq) {
+            finish(false);
+            return;
+          }
           if (tailMs > 0) {
             if (timer) clearTimeout(timer);
             timer = setTimeout(() => finish(true), tailMs);
@@ -739,25 +795,13 @@
     if (!state.ttsPlayingMsgId && APP.tts && typeof APP.tts.playUiChime === 'function') {
       return APP.tts.playUiChime(targetUrl, { timeoutMs, tailMs, restoreSession }).then((ok) => {
         if (ok) return true;
-        if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return false;
+        if (!isStillValid()) return false;
         return playOnFallbackAudio();
       });
     }
 
     // Fallback when ttsAudio holds a paused TTS chunk
     return playOnFallbackAudio();
-  }
-
-  function clearPendingCloseChime() {
-    pendingCloseChime = false;
-    if (closeChimeFallbackTimer) {
-      clearTimeout(closeChimeFallbackTimer);
-      closeChimeFallbackTimer = null;
-    }
-    if (closeChimeSettleTimer) {
-      clearTimeout(closeChimeSettleTimer);
-      closeChimeSettleTimer = null;
-    }
   }
 
   function flushPendingCloseChime(settleMs = 0) {
@@ -1070,10 +1114,11 @@
       }
       body.hands-free-active:not(.hf-lift-pill) #scrubPlayBtn {
         pointer-events: none !important;
-        color: #646874 !important;
+        color: #666666 !important;
       }
       body.hands-free-active:not(.hf-lift-pill) #scrubPlayBtn svg {
         opacity: 1 !important;
+        filter: none !important;
       }
 
       /* Open pill in Hands-Free (BOTH with and without custom background): lift #tier2Row above #hfMicScrim (53 > 52) */
@@ -1096,18 +1141,18 @@
         pointer-events: none !important;
       }
 
-      /* Open pill disabled icon outlines: 100% OPAQUE muted colors (zero alpha -> zero corner/stroke overlaps on Play/Pause/Auto-TTS/Voice/Persona) */
+      /* Open pill disabled icon outlines: 100% opaque neutral achromatic grays (zero hue tint, zero SVG alpha overlap, zero drop-shadow) */
       body.hands-free-active.hf-lift-pill #tier2Row:not(.has-custom-bg) #personaDockBtn:not(.has-avatar),
       body.hands-free-active.hf-lift-pill #tier2Row:not(.has-custom-bg) #audioDockBtn,
       body.hands-free-active.hf-lift-pill #tier2Row:not(.has-custom-bg) #autoTtsBtn,
       body.hands-free-active.hf-lift-pill #tier2Row:not(.has-custom-bg) #scrubPlayBtn {
-        color: color-mix(in srgb, var(--dock-pill-icon-bright, #e6e7ec) 44%, var(--dock-pill-base, #181818)) !important;
+        color: color-mix(in srgb, var(--dock-pill-icon-bright, #e6e6e6) 44%, var(--dock-pill-base, #181818)) !important;
       }
       html.cs-pill-light body.hands-free-active.hf-lift-pill #tier2Row:not(.has-custom-bg) #personaDockBtn:not(.has-avatar),
       html.cs-pill-light body.hands-free-active.hf-lift-pill #tier2Row:not(.has-custom-bg) #audioDockBtn,
       html.cs-pill-light body.hands-free-active.hf-lift-pill #tier2Row:not(.has-custom-bg) #autoTtsBtn,
       html.cs-pill-light body.hands-free-active.hf-lift-pill #tier2Row:not(.has-custom-bg) #scrubPlayBtn {
-        color: color-mix(in srgb, #181a20 40%, var(--dock-pill-base, #e8e9ed)) !important;
+        color: color-mix(in srgb, #181818 40%, var(--dock-pill-base, #e8e8e8)) !important;
       }
       body.hands-free-active.hf-lift-pill #tier2Row:not(.has-custom-bg) #autoTtsBtn.is-active {
         background-color: rgba(255, 255, 255, 0.06) !important;
@@ -1119,30 +1164,23 @@
       body.hands-free-active.hf-lift-pill #tier2Row.has-custom-bg:not(.is-light-bg) #audioDockBtn,
       body.hands-free-active.hf-lift-pill #tier2Row.has-custom-bg:not(.is-light-bg) #autoTtsBtn,
       body.hands-free-active.hf-lift-pill #tier2Row.has-custom-bg:not(.is-light-bg) #scrubPlayBtn {
-        color: #8b8f9a !important;
-      }
-      body.hands-free-active.hf-lift-pill #tier2Row.has-custom-bg:not(.is-light-bg) #personaDockBtn:not(.has-avatar) svg,
-      body.hands-free-active.hf-lift-pill #tier2Row.has-custom-bg:not(.is-light-bg) #audioDockBtn .t2-audio-icon-stage,
-      body.hands-free-active.hf-lift-pill #tier2Row.has-custom-bg:not(.is-light-bg) #autoTtsBtn svg,
-      body.hands-free-active.hf-lift-pill #tier2Row.has-custom-bg:not(.is-light-bg) #scrubPlayBtn svg {
-        opacity: 1 !important;
-        filter: drop-shadow(0 1px 1.5px rgba(0, 0, 0, 0.42));
-      }
-      body.hands-free-active.hf-lift-pill #tier2Row.has-custom-bg:not(.is-light-bg) #autoTtsBtn.is-active {
-        background-color: rgba(255, 255, 255, 0.09) !important;
+        color: #8f8f8f !important;
       }
       body.hands-free-active.hf-lift-pill #tier2Row.has-custom-bg.is-light-bg #personaDockBtn:not(.has-avatar),
       body.hands-free-active.hf-lift-pill #tier2Row.has-custom-bg.is-light-bg #audioDockBtn,
       body.hands-free-active.hf-lift-pill #tier2Row.has-custom-bg.is-light-bg #autoTtsBtn,
       body.hands-free-active.hf-lift-pill #tier2Row.has-custom-bg.is-light-bg #scrubPlayBtn {
-        color: #707480 !important;
+        color: #727272 !important;
       }
-      body.hands-free-active.hf-lift-pill #tier2Row.has-custom-bg.is-light-bg #personaDockBtn:not(.has-avatar) svg,
-      body.hands-free-active.hf-lift-pill #tier2Row.has-custom-bg.is-light-bg #audioDockBtn .t2-audio-icon-stage,
-      body.hands-free-active.hf-lift-pill #tier2Row.has-custom-bg.is-light-bg #autoTtsBtn svg,
-      body.hands-free-active.hf-lift-pill #tier2Row.has-custom-bg.is-light-bg #scrubPlayBtn svg {
+      body.hands-free-active.hf-lift-pill #personaDockBtn:not(.has-avatar) svg,
+      body.hands-free-active.hf-lift-pill #audioDockBtn .t2-audio-icon-stage,
+      body.hands-free-active.hf-lift-pill #autoTtsBtn svg,
+      body.hands-free-active.hf-lift-pill #scrubPlayBtn svg {
         opacity: 1 !important;
-        filter: drop-shadow(0 1px 1.5px rgba(255, 255, 255, 0.42));
+        filter: none !important;
+      }
+      body.hands-free-active.hf-lift-pill #tier2Row.has-custom-bg:not(.is-light-bg) #autoTtsBtn.is-active {
+        background-color: rgba(255, 255, 255, 0.09) !important;
       }
       body.hands-free-active.hf-lift-pill #tier2Row.has-custom-bg.is-light-bg #autoTtsBtn.is-active {
         background-color: rgba(0, 0, 0, 0.08) !important;
@@ -3072,7 +3110,7 @@
     const fromUserGesture = Boolean(opts && opts.fromUserGesture);
     pendingPostTtsVad = Boolean(opts && opts.fromPostTts);
 
-    clearPendingCloseChime();
+    stopHandsFreeChime(false);
     clearTimeout(postTtsRestartTimer);
     postTtsRestartTimer = null;
     clearTimeout(emptySttRestartTimer);
@@ -3225,6 +3263,7 @@
         return;
       }
       hfMicStartToken += 1;
+      stopHandsFreeChime(true);
       clearTimeout(emptySttRestartTimer);
       emptySttRestartTimer = null;
       if ((state.micStarting || state.micState === 'recording') && APP.stt && typeof APP.stt.cancel === 'function') {
@@ -3394,6 +3433,10 @@
     savedAutoTts = Boolean(state.autoTts);
     state.autoTts = true;
     state.handsFree = true;
+    if (autoTtsBtn) {
+      autoTtsBtn.classList.toggle('is-active', savedAutoTts);
+      autoTtsBtn.setAttribute('aria-pressed', String(savedAutoTts));
+    }
     pendingResumeMicOnForeground = false;
     pendingAutoSendTransition = false;
     audioHoldPending = false;
@@ -3511,13 +3554,14 @@
       APP.tts.syncMediaSessionHandsFree(false);
     }
 
-    if (wasMicBusy && APP.stt && typeof APP.stt.cancel === 'function') {
-      APP.stt.cancel({ silent: true });
-    }
     if (wasMicRecording) {
       playCloseChimeOnce();
     } else {
       micWasOpenForChime = false;
+      stopHandsFreeChime(false);
+    }
+    if (wasMicBusy && APP.stt && typeof APP.stt.cancel === 'function') {
+      APP.stt.cancel({ silent: true });
     }
     lastOpenChimedStream = null;
 
@@ -3768,7 +3812,7 @@
   });
 
   bus.on('tts:playing', () => {
-    clearPendingCloseChime();
+    stopHandsFreeChime(false);
     if (!state.handsFree) return;
     pendingAutoSendTransition = false;
     audioHoldPending = false;
@@ -4089,7 +4133,7 @@
     if (!state.handsFree) return;
     if (document.visibilityState === 'hidden') {
       micWasOpenForChime = false;
-      clearPendingCloseChime();
+      stopHandsFreeChime(false);
       stopMicAmbient();
       stopVad(true);
       stopHudLoop(true);
@@ -4137,6 +4181,7 @@
     exit: exitHandsFree,
     toggle: toggleHandsFree,
     isActive: () => Boolean(state.handsFree),
+    getDisplayAutoTts: () => (state.handsFree ? Boolean(savedAutoTts) : Boolean(state.autoTts)),
     getPhase: () => phase,
     handleMediaAction,
     syncExternalState,
