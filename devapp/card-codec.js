@@ -1,27 +1,22 @@
 /* ==========================================================================
-   card-codec.js — BOSSBUCKET Optical Passport v1.4 (Dual-Rail Spiral + OFDM)
+   card-codec.js — BOSSBUCKET Optical Passport v1.5 (Monolithic Dark Field)
    - Geometry: 1280x1280 (100% aligned to 16x16 JPEG MCU & 8x8 DCT grid)
-   - Left Rail  (0..288,   0..1280): 3-turn 16px/8px rectangular spiral + 144x1136 core
-   - Right Rail (992..1280,0..1280): Mirrored 3-turn spiral + 144x1136 core
-   - Guard Gaps (288..304 & 976..992): 16px pure #000000 isolation from cover art
-   - Center Column (304..976, W=672):
-       y=16..128    Top Brand Plaque (672x112): themed crop marks + bossbucket identity
-       y=144..1056  Main Cover (672x912, portrait ~3:4) on pure #000000 OLED black
-       y=144..1056  Main Cover (672x912) + bottom-right framed Avatar badge (up to 256x256, shadow clipped to cover)
-       y=1080..1256 Full-Width Bottom Pill Banner (672x176, 3.82:1, 16px side / 24px vertical black margins)
+   - Tight Center Island (0px gaps between Top Plaque + Portrait + Bottom Pill,
+     isolated by one uniform 16px #000000 MCU guard frame) with 3 adaptive presets:
+       Preset 0 (STD):     672x960  (Plaque 112 + Square 672 + Pill 176, or Tall 848 no-pill) -> 14,440 blocks
+       Preset 1 (TALL):    672x1088 (Plaque 96 + Portrait 816 + Pill 176)                     -> 13,032 blocks
+       Preset 2 (COMPACT): 672x768  (Plaque 96 + Square 672, no-pill)                         -> 16,552 blocks
+   - Seamless Monolithic Obsidian Field surrounding the entire center island:
+       Tier 0: Starry Sky     (1-of-4 argmax 2x2 stars, Y=[4,52])    -> ~3.1-3.6 KB comp (~11-13 KB text)
+       Tier 1: Dark Carbon    (4x2 staggered micro-weave, Y=[5,48])  -> ~11.4-14.3 KB comp (~39-49 KB text)
+       Tier 2: Obsidian OFDM  (15-carrier BPSK DCT-OFDM, yMid=40)    -> ~21.2-27.0 KB comp (~72-92 KB text)
+       Tier 3: Dense OFDM     (15-carrier PAM-4 DCT-OFDM, yMid=76)   -> ~42.6-54.2 KB comp (~146-185 KB text)
+   - Invisible 4x redundant 1-of-4 argmax Control Header (magic 0xBB 0xC5) scattered
+     across outer 32px top/bottom edges + 128 channel pilots + RS(255,223) soft-erasure
+     decoding + low-chroma Display P3 & Telegram non-HD JPEG Q55-Q75 safe OKLCh tint.
    - Lossless PNG ancillary chunks: `bbCk` (full payload), `bbAv` (original avatar), `bbPl` (original pill)
-   - Adaptive 4-Tier Optical Engine (auto-selected by compressed payload size):
-       Tier 0: 4x4 OLED Dot-Matrix (3x3 cell + 1px dark sep) -> ~3.8 KB comp (~14-20 KB text)
-       Tier 1: 4x2 Tangential Micro-Bar (3x2 + 1px dark sep) -> ~7.8 KB comp (~28-42 KB text)
-       Tier 2: 8x8 DCT-OFDM-20 (DC + 9 AC, u+v<=3, PAM-4)    -> ~19.8 KB comp (~68-90 KB text)
-       Tier 3: 8x8 DCT-OFDM-30 (DC + 14 AC, u+v<=4, PAM-4)   -> ~29.9 KB comp (~100-135 KB text)
-   - Pure OKLCh Cover Color Extraction -> gamut-safe proportional YCbCr tinting
-     (zero 4:2:0 blotches, zero RGB clipping, BT.601/BT.709 cross-matrix safe)
-   - RS(255,223) with Soft-Reliability Erasure Decoding (up to 32 erased bytes/block)
-     + 6x redundant 4x4 Control Header (magic 0xBB 0xC4) + 128 OFDM channel pilots
-     + lossless Cyrillic 1-byte UTF-8 folding & binary lore separation
-   - Backward-compatible decoder: reads v1.4 (0xC4), v1.3 (0xC3), v1.2 (0xC2),
-     v1.0 (0xC1) plus lossless `bbCk` PNG chunk + SillyTavern `ccv3` tEXt chunk.
+   - Backward-compatible decoder: reads v1.5 (0xC5), v1.4 (0xC4), v1.3 (0xC3),
+     v1.2 (0xC2), v1.0 (0xC1) plus lossless `bbCk` PNG chunk + SillyTavern `ccv3`.
    Zero external dependencies. Target: iOS Safari Standalone 16.4+ / PWA.
    ========================================================================== */
 (function (global) {
@@ -35,7 +30,8 @@
   const HEADER_MAGIC_V1_PAM4 = 0xC1; // Legacy 4x4 PAM-4 (top visual band)
   const HEADER_MAGIC_V2_BIN2 = 0xC2; // Legacy 2x2 Stealth Binary (top visual band)
   const HEADER_MAGIC_V3_DOCK = 0xC3; // Legacy v1.3 2x2 Left Spine + Bottom Dock
-  const HEADER_MAGIC_V4_SPIRAL = 0xC4; // Current v1.4 Dual-Rail Spiral + Adaptive DCT-OFDM
+  const HEADER_MAGIC_V4_SPIRAL = 0xC4; // Legacy v1.4 Dual-Rail Spiral + Adaptive DCT-OFDM
+  const HEADER_MAGIC_V5_MONO = 0xC5;   // Current v1.5 Monolithic Dark Field + Tight Center Island
 
   const FLAG_HAS_AVATAR = 1 << 0;
   const FLAG_HAS_PILL = 1 << 1;
@@ -43,16 +39,62 @@
   const FLAG_HAS_SAMPLE_REF = 1 << 3;
   const FLAG_PACKED_V4 = 1 << 4;
 
+  // Legacy v1.4 tier IDs
   const TIER_DOT_4X4 = 0;
   const TIER_BAR_4X2 = 1;
   const TIER_OFDM_20 = 2;
   const TIER_OFDM_30 = 3;
 
-  const TIER_LABELS = Object.freeze([
+  // Current v1.5 monolithic dark tier IDs
+  const TIER_V5_STARRY = 0;
+  const TIER_V5_CARBON = 1;
+  const TIER_V5_BPSK15 = 2;
+  const TIER_V5_PAM4_30 = 3;
+
+  const V4_TIER_LABELS = Object.freeze([
     '4x4 Dot-Matrix',
     '4x2 Micro-Bar',
     'DCT-OFDM-20',
     'DCT-OFDM-30'
+  ]);
+
+  const TIER_LABELS = Object.freeze([
+    'Starry Sky',
+    'Dark Carbon',
+    'Obsidian OFDM',
+    'Dense OFDM'
+  ]);
+
+  const V5_PRESET_STD = 0;
+  const V5_PRESET_TALL = 1;
+  const V5_PRESET_COMPACT = 2;
+
+  // All coordinates strictly divisible by 16px (JPEG 4:2:0 MCU boundary aligned)
+  const V5_PRESETS = Object.freeze([
+    Object.freeze({
+      id: 0,
+      guard: [288, 144, 992, 1136],
+      plaque: [304, 160, 672, 112],
+      coverWithPill: [304, 272, 672, 672],
+      pill: [304, 944, 672, 176],
+      coverNoPill: [304, 272, 672, 848]
+    }),
+    Object.freeze({
+      id: 1,
+      guard: [288, 80, 992, 1200],
+      plaque: [304, 96, 672, 96],
+      coverWithPill: [304, 192, 672, 816],
+      pill: [304, 1008, 672, 176],
+      coverNoPill: [304, 192, 672, 992]
+    }),
+    Object.freeze({
+      id: 2,
+      guard: [288, 240, 992, 1040],
+      plaque: [304, 256, 672, 96],
+      coverWithPill: [304, 352, 672, 672],
+      pill: null,
+      coverNoPill: [304, 352, 672, 672]
+    })
   ]);
 
   const LAYOUT = Object.freeze({
@@ -117,6 +159,14 @@
     V4_HEADER_COPIES_PER_RAIL: 3,
     V4_HEADER_BLOCKS_PER_COPY: 20, // 20 blocks * 4 bits = 80 bits = 10 bytes
     V4_PILOT_COUNT: 128,
+
+    // v1.5 Monolithic Dark Field header & badge geometry
+    V5_HEADER_COPIES: 4,
+    V5_HEADER_BLOCKS_PER_COPY: 40, // 40 blocks * 2 bits (1-of-4 argmax) = 80 bits = 10 bytes
+    V5_PILOT_COUNT: 128,
+    V5_BADGE_MAX_SIZE: 240,
+    V5_BADGE_FRAME: 8,
+    V5_BADGE_INSET: 8,
     V4_RS_N: 255,
     V4_RS_NSYM: 32,
     V4_RS_K: 223,           // 255 - 32: up to 16 hard errors or 32 soft erasures/block
@@ -320,7 +370,7 @@
 
     return {
       tier,
-      label: TIER_LABELS[tier] || TIER_LABELS[TIER_OFDM_30],
+      label: V4_TIER_LABELS[tier] || V4_TIER_LABELS[TIER_OFDM_30],
       bitsPerBlock,
       payloadBlocks: numBlocksAvail,
       rawBytes,
@@ -332,16 +382,148 @@
     };
   }
 
-  function selectBestV4Tier(compressedLen) {
-    for (let t = TIER_DOT_4X4; t <= TIER_OFDM_30; t++) {
-      const spec = getV4TierSpec(t);
+  /* ============================ V1.5 MONOLITHIC BLOCK MAP ============================ */
+  const _v5BlockMapCache = {};
+  let _v5HeaderBlocksCache = null;
+
+  function getV5HeaderBlocks() {
+    if (_v5HeaderBlocksCache) return _v5HeaderBlocksCache;
+    const pool = [];
+    for (let y = 0; y < 4; y++) {
+      for (let x = 0; x < 160; x++) pool.push({ bx: x, by: y });
+    }
+    for (let y = 156; y < 160; y++) {
+      for (let x = 0; x < 160; x++) pool.push({ bx: x, by: y });
+    }
+    const totalHdr = LAYOUT.V5_HEADER_COPIES * LAYOUT.V5_HEADER_BLOCKS_PER_COPY; // 160
+    const out = new Array(totalHdr);
+    for (let i = 0; i < totalHdr; i++) {
+      const idx = Math.round((i * (pool.length - 1)) / (totalHdr - 1));
+      out[i] = pool[idx];
+    }
+    _v5HeaderBlocksCache = out;
+    return out;
+  }
+
+  function getV5PresetSpec(presetId) {
+    const id = Number(presetId) | 0;
+    return V5_PRESETS[id] || V5_PRESETS[V5_PRESET_STD];
+  }
+
+  function selectV5Preset(coverImg, hasPillSlot) {
+    const sw = coverImg ? (coverImg.naturalWidth || coverImg.width || 0) : 0;
+    const sh = coverImg ? (coverImg.naturalHeight || coverImg.height || 0) : 0;
+    const isPortrait = sw > 0 && sh > 0 && (sw / sh) <= 0.88;
+    if (hasPillSlot) {
+      return isPortrait ? V5_PRESET_TALL : V5_PRESET_STD;
+    }
+    return isPortrait ? V5_PRESET_STD : V5_PRESET_COMPACT;
+  }
+
+  function getV5BlockMap(presetId) {
+    const spec = getV5PresetSpec(presetId);
+    if (_v5BlockMapCache[spec.id]) return _v5BlockMapCache[spec.id];
+
+    const headerBlocks = getV5HeaderBlocks();
+    const hdrMask = new Uint8Array(160 * 160);
+    for (let i = 0; i < headerBlocks.length; i++) {
+      hdrMask[headerBlocks[i].by * 160 + headerBlocks[i].bx] = 1;
+    }
+
+    const gx0 = spec.guard[0] >>> 3;
+    const gy0 = spec.guard[1] >>> 3;
+    const gx1 = spec.guard[2] >>> 3;
+    const gy1 = spec.guard[3] >>> 3;
+
+    const allData = [];
+    for (let y = 0; y < 160; y++) {
+      for (let x = 0; x < 160; x++) {
+        if (x >= gx0 && x < gx1 && y >= gy0 && y < gy1) continue;
+        if (hdrMask[y * 160 + x]) continue;
+        allData.push({ bx: x, by: y });
+      }
+    }
+
+    const pilotCount = LAYOUT.V5_PILOT_COUNT;
+    const pilotMask = new Uint8Array(allData.length);
+    for (let i = 0; i < pilotCount; i++) {
+      const idx = Math.round((i * (allData.length - 1)) / (pilotCount - 1));
+      pilotMask[idx] = 1;
+    }
+
+    const pilotBlocks = [];
+    const payloadBlocks = [];
+    for (let i = 0; i < allData.length; i++) {
+      if (pilotMask[i]) pilotBlocks.push(allData[i]);
+      else payloadBlocks.push(allData[i]);
+    }
+
+    const built = {
+      preset: spec.id,
+      headerBlocks,
+      pilotBlocks,
+      payloadBlocks,
+      totalActiveBlocks: headerBlocks.length + allData.length
+    };
+    _v5BlockMapCache[spec.id] = built;
+    return built;
+  }
+
+  function getV5TierSpec(tier, presetId) {
+    const map = getV5BlockMap(presetId);
+    const numBlocksAvail = map.payloadBlocks.length;
+    let bitsPerBlock = 30;
+    if (tier === TIER_V5_STARRY) bitsPerBlock = 2;
+    else if (tier === TIER_V5_CARBON) bitsPerBlock = 8;
+    else if (tier === TIER_V5_BPSK15) bitsPerBlock = 15;
+    else bitsPerBlock = 30;
+
+    const rawBytes = Math.floor((numBlocksAvail * bitsPerBlock) / 8);
+    const numRsBlocks = Math.floor(rawBytes / LAYOUT.V4_RS_N);
+    const netCapacity = numRsBlocks * LAYOUT.V4_RS_K;
+
+    return {
+      tier,
+      preset: map.preset,
+      label: TIER_LABELS[tier] || TIER_LABELS[TIER_V5_PAM4_30],
+      bitsPerBlock,
+      payloadBlocks: numBlocksAvail,
+      rawBytes,
+      numBlocks: numRsBlocks,
+      netCapacity,
+      rsN: LAYOUT.V4_RS_N,
+      rsK: LAYOUT.V4_RS_K,
+      rsNsym: LAYOUT.V4_RS_NSYM
+    };
+  }
+
+  function selectBestV5Tier(compressedLen, presetId) {
+    for (let t = TIER_V5_STARRY; t <= TIER_V5_PAM4_30; t++) {
+      const spec = getV5TierSpec(t, presetId);
       if (compressedLen <= spec.netCapacity) return spec;
     }
     return null;
   }
 
   function getDataGeometry(modeOrHasVisual, legacyPam4Flag) {
-    if (modeOrHasVisual === 'v4' || modeOrHasVisual === undefined) {
+    if (modeOrHasVisual === 'v5' || modeOrHasVisual === undefined) {
+      const maxSpec = getV5TierSpec(TIER_V5_PAM4_30, V5_PRESET_STD);
+      return {
+        version: 'v5',
+        preset: maxSpec.preset,
+        tier: maxSpec.tier,
+        bitsPerBlock: maxSpec.bitsPerBlock,
+        payloadBlocks: maxSpec.payloadBlocks,
+        rawBytes: maxSpec.rawBytes,
+        numBlocks: maxSpec.numBlocks,
+        netCapacity: maxSpec.netCapacity,
+        rsN: maxSpec.rsN,
+        rsK: maxSpec.rsK,
+        rsNsym: maxSpec.rsNsym
+      };
+    }
+
+    if (modeOrHasVisual === 'v4') {
       const maxSpec = getV4TierSpec(TIER_OFDM_30);
       return {
         version: 'v4',
@@ -1209,7 +1391,8 @@
       v: FORMAT_VERSION,
       persona: personaExport,
       visuals: {
-        layout: 'v4_spiral',
+        layout: 'v5_mono',
+        preset: o.preset !== undefined ? (Number(o.preset) | 0) : (o.hasPillSlot ? V5_PRESET_STD : V5_PRESET_COMPACT),
         hasAvatarSlot: Boolean(o.hasAvatarSlot),
         hasPillSlot: Boolean(o.hasPillSlot)
       }
@@ -1257,8 +1440,15 @@
     return { rawBytes: jsonBytes.length, compressed: plainComp, isPackedV4: false };
   }
 
-  async function fitPayloadToOptical(fullPayload) {
-    const maxSpec = getV4TierSpec(TIER_OFDM_30);
+  async function fitPayloadToOptical(fullPayload, opts) {
+    const o = opts || {};
+    const vis = fullPayload && fullPayload.visuals;
+    const presetId = o.preset !== undefined
+      ? (Number(o.preset) | 0)
+      : (vis && vis.preset !== undefined
+        ? (Number(vis.preset) | 0)
+        : (vis && vis.hasPillSlot === false ? V5_PRESET_COMPACT : V5_PRESET_STD));
+    const maxSpec = getV5TierSpec(TIER_V5_PAM4_30, presetId);
     const maxCap = maxSpec.netCapacity;
     const fullComp = await compressPayloadOptimal(fullPayload);
     const totalBlocks = (fullPayload.lore && fullPayload.lore.rawSource)
@@ -1266,11 +1456,12 @@
       : 0;
 
     function buildResult(optPayload, compObj, loreTruncated, keptLoreBlocks) {
-      const tierSpec = selectBestV4Tier(compObj.compressed.length) || maxSpec;
+      const tierSpec = selectBestV5Tier(compObj.compressed.length, presetId) || maxSpec;
       return {
         opticalPayload: optPayload,
         compressed: compObj.compressed,
         isPackedV4: Boolean(compObj.isPackedV4),
+        preset: presetId,
         tier: tierSpec.tier,
         tierLabel: tierSpec.label,
         rawBytes: fullComp.rawBytes,
@@ -1356,8 +1547,9 @@
       opticalPayload: null,
       compressed: null,
       isPackedV4: false,
-      tier: TIER_OFDM_30,
-      tierLabel: TIER_LABELS[TIER_OFDM_30],
+      preset: presetId,
+      tier: TIER_V5_PAM4_30,
+      tierLabel: TIER_LABELS[TIER_V5_PAM4_30],
       rawBytes: fullComp.rawBytes,
       compressedBytes: fullComp.compressed.length,
       capacityBytes: maxCap,
@@ -1370,8 +1562,8 @@
     };
   }
 
-  async function measureOpticalBudget(fullPayload) {
-    const res = await fitPayloadToOptical(fullPayload);
+  async function measureOpticalBudget(fullPayload, opts) {
+    const res = await fitPayloadToOptical(fullPayload, opts);
     return {
       rawBytes: res.rawBytes,
       compressedBytes: res.compressedBytes,
@@ -1702,6 +1894,295 @@
       return { freqs: OFDM_FREQS_20, stepAc: 20.0, stepDc: 42.0, yMid: 96.0 };
     }
     return { freqs: OFDM_FREQS_30, stepAc: 18.0, stepDc: 40.0, yMid: 104.0 };
+  }
+
+  // Low-chroma dark field tint (<= 10.5 YCbCr units): Display P3 & 4:2:0 subsampling safe on obsidian luminance
+  function makeDarkFieldTheme(theme) {
+    const c = Math.min(theme.chromaTarget, 10.5);
+    return {
+      cb: theme.uCb * c,
+      cr: theme.uCr * c,
+      uCb: theme.uCb,
+      uCr: theme.uCr,
+      chromaTarget: c,
+      maxPos: theme.maxPos,
+      maxNeg: theme.maxNeg,
+      accentHex: theme.accentHex,
+      hueDeg: theme.hueDeg
+    };
+  }
+
+  function getV5OfdmParams(tier) {
+    if (tier === TIER_V5_BPSK15) {
+      return { freqs: OFDM_FREQS_30, stepAc: 20.0, stepDc: 30.0, yMid: 40.0, yFloor: 4.0, yCeil: 240.0, isBpsk: true };
+    }
+    return { freqs: OFDM_FREQS_30, stepAc: 16.0, stepDc: 33.0, yMid: 76.0, yFloor: 6.0, yCeil: 240.0, isBpsk: false };
+  }
+
+  function buildV5HeaderBytes(flags, preset, tier, payloadLen, payloadCrc) {
+    const hdr = new Uint8Array(10);
+    hdr[0] = HEADER_MAGIC_0;
+    hdr[1] = HEADER_MAGIC_V5_MONO;
+    hdr[2] = flags & 0xFF;
+    hdr[3] = (((preset & 0x07) << 2) | (tier & 0x03)) & 0xFF;
+    hdr[4] = (payloadLen >>> 8) & 0xFF;
+    hdr[5] = payloadLen & 0xFF;
+    hdr[6] = (payloadCrc >>> 8) & 0xFF;
+    hdr[7] = payloadCrc & 0xFF;
+    const hCrc = crc16Ccitt(hdr, 0, 8);
+    hdr[8] = (hCrc >>> 8) & 0xFF;
+    hdr[9] = hCrc & 0xFF;
+    return hdr;
+  }
+
+  function renderStarryBlock(buf, bufW, bx, by, sym2, theme, yLo, yHi) {
+    const px0 = bx * 8;
+    const py0 = by * 8;
+    const qy = (sym2 >>> 1) & 1;
+    const qx = sym2 & 1;
+    const sy0 = py0 + qy * 4 + 1;
+    const sx0 = px0 + qx * 4 + 1;
+    for (let dy = 0; dy < 8; dy++) {
+      const py = py0 + dy;
+      const rowOff = py * bufW;
+      for (let dx = 0; dx < 8; dx++) {
+        const px = px0 + dx;
+        const isLit = (py >= sy0 && py < sy0 + 2 && px >= sx0 && px < sx0 + 2);
+        yToTintedRgb(isLit ? yHi : yLo, theme, buf, (rowOff + px) * 4);
+      }
+    }
+  }
+
+  function renderCarbonBlock(buf, bufW, bx, by, byteVal, theme) {
+    const px0 = bx * 8;
+    const py0 = by * 8;
+    const ySep = 3;
+    const yLo = 5;
+    const yHi = 48;
+    for (let dy = 0; dy < 8; dy++) {
+      const py = py0 + dy;
+      const rowOff = py * bufW;
+      const row = dy >>> 1;
+      const shift = row & 1;
+      for (let dx = 0; dx < 8; dx++) {
+        const localX = dx - shift;
+        let yCell = ySep;
+        if (localX >= 0) {
+          const col = localX >>> 2;
+          const inBar = (localX & 3) < 3;
+          if (col < 2 && inBar) {
+            const bi = (row << 1) | col;
+            const bit = (byteVal >>> (7 - bi)) & 1;
+            yCell = bit ? yHi : yLo;
+          }
+        }
+        yToTintedRgb(yCell, theme, buf, (rowOff + px0 + dx) * 4);
+      }
+    }
+  }
+
+  function renderOfdmBpskBlock(buf, bufW, bx, by, bits15, ofdmParams, theme) {
+    const coeff = new Float64Array(64);
+    const blk = new Float64Array(64);
+    const { freqs, stepAc, stepDc, yMid, yFloor, yCeil } = ofdmParams;
+
+    coeff[0] = yMid * 8.0 + (bits15[0] ? 1.0 : -1.0) * stepDc;
+    for (let ci = 1; ci < freqs.length; ci++) {
+      coeff[freqs[ci]] = (bits15[ci] ? 1.0 : -1.0) * stepAc;
+    }
+    idct2Block(coeff, blk);
+
+    const px0 = bx * 8;
+    const py0 = by * 8;
+    for (let dy = 0; dy < 8; dy++) {
+      const py = py0 + dy;
+      const rowOff = dy * 8;
+      for (let dx = 0; dx < 8; dx++) {
+        let yVal = blk[rowOff + dx];
+        if (yVal < yFloor) yVal = yFloor;
+        else if (yVal > yCeil) yVal = yCeil;
+        yToTintedRgb(yVal, theme, buf, (py * bufW + (px0 + dx)) * 4);
+      }
+    }
+  }
+
+  function renderOfdmPam4BlockV5(buf, bufW, bx, by, symVec, ofdmParams, theme) {
+    const coeff = new Float64Array(64);
+    const blk = new Float64Array(64);
+    const { freqs, stepAc, stepDc, yMid, yFloor, yCeil } = ofdmParams;
+
+    coeff[0] = yMid * 8.0 + PAM4_ENCODE[symVec[0]] * stepDc;
+    for (let ci = 1; ci < freqs.length; ci++) {
+      coeff[freqs[ci]] = PAM4_ENCODE[symVec[ci]] * stepAc;
+    }
+    idct2Block(coeff, blk);
+
+    const px0 = bx * 8;
+    const py0 = by * 8;
+    for (let dy = 0; dy < 8; dy++) {
+      const py = py0 + dy;
+      const rowOff = dy * 8;
+      for (let dx = 0; dx < 8; dx++) {
+        let yVal = blk[rowOff + dx];
+        if (yVal < yFloor) yVal = yFloor;
+        else if (yVal > yCeil) yVal = yCeil;
+        yToTintedRgb(yVal, theme, buf, (py * bufW + (px0 + dx)) * 4);
+      }
+    }
+  }
+
+  function renderV5MonolithicField(ctx, compressedBytes, headerBytes10, presetId, tier, theme) {
+    const map = getV5BlockMap(presetId);
+    const spec = getV5TierSpec(tier, presetId);
+    const darkTheme = makeDarkFieldTheme(theme);
+    const rawBytes = new Uint8Array(spec.rawBytes);
+
+    // 1. RS(255, 223) encode payload blocks
+    if (compressedBytes && compressedBytes.length > 0) {
+      let srcOff = 0;
+      let dstOff = 0;
+      const totalBlocks = Math.ceil(compressedBytes.length / LAYOUT.V4_RS_K);
+      for (let b = 0; b < totalBlocks; b++) {
+        const blockData = new Uint8Array(LAYOUT.V4_RS_K);
+        const sliceLen = Math.min(LAYOUT.V4_RS_K, compressedBytes.length - srcOff);
+        blockData.set(compressedBytes.subarray(srcOff, srcOff + sliceLen), 0);
+        const encoded = rsEncodeBlock(blockData, LAYOUT.V4_RS_NSYM);
+        rawBytes.set(encoded, dstOff);
+        srcOff += sliceLen;
+        dstOff += LAYOUT.V4_RS_N;
+      }
+      let s = 0x517CC1B7 >>> 0;
+      for (let i = dstOff; i < rawBytes.length; i++) {
+        s = (Math.imul(s, 1664525) + 1013904223) >>> 0;
+        rawBytes[i] = (s >>> 24) & 0xFF;
+      }
+    } else {
+      let s = 0xA5A55A5A >>> 0;
+      for (let i = 0; i < rawBytes.length; i++) {
+        s = (Math.imul(s, 1664525) + 1013904223) >>> 0;
+        rawBytes[i] = (s >>> 24) & 0xFF;
+      }
+    }
+
+    // 2. 2D Whitening XOR
+    const mask = makeWhiteningMask(rawBytes.length);
+    for (let i = 0; i < rawBytes.length; i++) {
+      rawBytes[i] ^= mask[i];
+    }
+
+    const W = LAYOUT.WIDTH;
+    const fullImg = createOpaqueBlackImageData(ctx, W, LAYOUT.HEIGHT);
+    const buf = fullImg.data;
+
+    // 3. Draw 4x redundant scattered 1-of-4 argmax Control Header (outer 32px top/bottom edges)
+    const hdrBlocks = map.headerBlocks;
+    for (let copy = 0; copy < LAYOUT.V5_HEADER_COPIES; copy++) {
+      const base = copy * LAYOUT.V5_HEADER_BLOCKS_PER_COPY;
+      for (let bi = 0; bi < 10; bi++) {
+        const byteVal = headerBytes10[bi];
+        for (let s = 0; s < 4; s++) {
+          const sym2 = (byteVal >>> (6 - s * 2)) & 3;
+          const blk = hdrBlocks[base + bi * 4 + s];
+          renderStarryBlock(buf, W, blk.bx, blk.by, sym2, darkTheme, 4, 54);
+        }
+      }
+    }
+
+    // 4. Draw 128 Channel Pilot Blocks blended seamlessly in the same tier texture
+    if (tier === TIER_V5_STARRY) {
+      for (let pi = 0; pi < map.pilotBlocks.length; pi++) {
+        const pb = map.pilotBlocks[pi];
+        renderStarryBlock(buf, W, pb.bx, pb.by, pi & 3, darkTheme, 4, 52);
+      }
+    } else if (tier === TIER_V5_CARBON) {
+      const pilotPatterns = [0x00, 0xFF, 0xAA, 0x55];
+      for (let pi = 0; pi < map.pilotBlocks.length; pi++) {
+        const pb = map.pilotBlocks[pi];
+        renderCarbonBlock(buf, W, pb.bx, pb.by, pilotPatterns[pi & 3], darkTheme);
+      }
+    } else if (tier === TIER_V5_BPSK15) {
+      const ofdmParams = getV5OfdmParams(tier);
+      const nCoeffs = ofdmParams.freqs.length;
+      const bits15 = new Uint8Array(nCoeffs);
+      for (let pi = 0; pi < map.pilotBlocks.length; pi++) {
+        for (let ci = 0; ci < nCoeffs; ci++) {
+          bits15[ci] = (pi + ci * 3) & 1;
+        }
+        const pb = map.pilotBlocks[pi];
+        renderOfdmBpskBlock(buf, W, pb.bx, pb.by, bits15, ofdmParams, darkTheme);
+      }
+    } else {
+      const ofdmParams = getV5OfdmParams(tier);
+      const nCoeffs = ofdmParams.freqs.length;
+      const symVec = new Uint8Array(nCoeffs);
+      for (let pi = 0; pi < map.pilotBlocks.length; pi++) {
+        for (let ci = 0; ci < nCoeffs; ci++) {
+          symVec[ci] = (pi + ci * 3) & 3;
+        }
+        const pb = map.pilotBlocks[pi];
+        renderOfdmPam4BlockV5(buf, W, pb.bx, pb.by, symVec, ofdmParams, darkTheme);
+      }
+    }
+
+    // 5. Prime-Stride Interleaved Payload Rendering across the entire monolithic surround
+    const numPayBlocks = map.payloadBlocks.length;
+    const stride = LAYOUT.INTERLEAVE_STRIDE;
+    const offset = LAYOUT.INTERLEAVE_OFFSET;
+    const totalAvailBits = rawBytes.length * 8;
+
+    let bitCursor = 0;
+    function readBits(k) {
+      let val = 0;
+      for (let i = 0; i < k; i++) {
+        let bit = 0;
+        if (bitCursor < totalAvailBits) {
+          bit = (rawBytes[bitCursor >>> 3] >>> (7 - (bitCursor & 7))) & 1;
+        }
+        val = (val << 1) | bit;
+        bitCursor++;
+      }
+      return val;
+    }
+
+    if (tier === TIER_V5_STARRY) {
+      for (let i = 0; i < numPayBlocks; i++) {
+        const bIdx = (i * stride + offset) % numPayBlocks;
+        const blk = map.payloadBlocks[bIdx];
+        renderStarryBlock(buf, W, blk.bx, blk.by, readBits(2), darkTheme, 4, 52);
+      }
+    } else if (tier === TIER_V5_CARBON) {
+      for (let i = 0; i < numPayBlocks; i++) {
+        const bIdx = (i * stride + offset) % numPayBlocks;
+        const blk = map.payloadBlocks[bIdx];
+        renderCarbonBlock(buf, W, blk.bx, blk.by, readBits(8), darkTheme);
+      }
+    } else if (tier === TIER_V5_BPSK15) {
+      const ofdmParams = getV5OfdmParams(tier);
+      const nCoeffs = ofdmParams.freqs.length;
+      const bits15 = new Uint8Array(nCoeffs);
+      for (let i = 0; i < numPayBlocks; i++) {
+        const bIdx = (i * stride + offset) % numPayBlocks;
+        const blk = map.payloadBlocks[bIdx];
+        for (let ci = 0; ci < nCoeffs; ci++) {
+          bits15[ci] = readBits(1);
+        }
+        renderOfdmBpskBlock(buf, W, blk.bx, blk.by, bits15, ofdmParams, darkTheme);
+      }
+    } else {
+      const ofdmParams = getV5OfdmParams(tier);
+      const nCoeffs = ofdmParams.freqs.length;
+      const symVec = new Uint8Array(nCoeffs);
+      for (let i = 0; i < numPayBlocks; i++) {
+        const bIdx = (i * stride + offset) % numPayBlocks;
+        const blk = map.payloadBlocks[bIdx];
+        for (let ci = 0; ci < nCoeffs; ci++) {
+          symVec[ci] = readBits(2);
+        }
+        renderOfdmPam4BlockV5(buf, W, blk.bx, blk.by, symVec, ofdmParams, darkTheme);
+      }
+    }
+
+    ctx.putImageData(fullImg, 0, 0);
   }
 
   /* ============================ V1.4 HEADER & RAIL RENDERERS ============================ */
@@ -2080,10 +2561,15 @@
     };
   }
 
-  // Compute bottom-right avatar badge rect relative to cover (V4_COVER_X, V4_COVER_Y),
-  // preserving exact aspect ratio (1:1 avatars fill the MCU-aligned 256x256 square).
-  function computeV4CornerAvatarRect(avatarImg) {
-    const maxS = LAYOUT.V4_BADGE_MAX_SIZE;
+  // Compute bottom-right avatar badge rect relative to coverRect [cx, cy, cw, ch]
+  function computeV4CornerAvatarRect(avatarImg, coverRectOpt) {
+    const cx = coverRectOpt ? coverRectOpt[0] : LAYOUT.V4_COVER_X;
+    const cy = coverRectOpt ? coverRectOpt[1] : LAYOUT.V4_COVER_Y;
+    const cw = coverRectOpt ? coverRectOpt[2] : LAYOUT.V4_COVER_W;
+    const ch = coverRectOpt ? coverRectOpt[3] : LAYOUT.V4_COVER_H;
+    const maxS = coverRectOpt ? Math.min(LAYOUT.V5_BADGE_MAX_SIZE, Math.floor(Math.min(cw, ch) * 0.38)) : LAYOUT.V4_BADGE_MAX_SIZE;
+    const fr = LAYOUT.V4_BADGE_FRAME;
+    const ins = LAYOUT.V4_BADGE_INSET;
     const sw = avatarImg ? (avatarImg.naturalWidth || avatarImg.width || 0) : 0;
     const sh = avatarImg ? (avatarImg.naturalHeight || avatarImg.height || 0) : 0;
     let aw = maxS;
@@ -2093,21 +2579,26 @@
       aw = Math.max(16, Math.min(maxS, Math.round(sw * scale)));
       ah = Math.max(16, Math.min(maxS, Math.round(sh * scale)));
     }
-    const absX = LAYOUT.V4_BADGE_RIGHT - aw;
-    const absY = LAYOUT.V4_BADGE_BOTTOM - ah;
-    return [absX - LAYOUT.V4_COVER_X, absY - LAYOUT.V4_COVER_Y, aw, ah];
+    const absX = (cx + cw - ins - fr) - aw;
+    const absY = (cy + ch - ins - fr) - ah;
+    return [absX - cx, absY - cy, aw, ah];
   }
 
   // Draw crisp sharp-cornered photo badge on bottom-right of cover with matte paper frame
-  // and drop shadow strictly clipped to the cover bounds (zero bleed onto rails or bottom dock).
-  function drawV4CornerAvatarBadge(ctx, avatarImg, relRect) {
+  // and drop shadow strictly clipped to the cover bounds (zero bleed onto optical field or pill).
+  function drawV4CornerAvatarBadge(ctx, avatarImg, relRect, coverRectOpt) {
     if (!avatarImg || !Array.isArray(relRect) || relRect.length !== 4) return;
     const sw = avatarImg.naturalWidth || avatarImg.width || 0;
     const sh = avatarImg.naturalHeight || avatarImg.height || 0;
     if (!sw || !sh) return;
 
-    const ax = LAYOUT.V4_COVER_X + relRect[0];
-    const ay = LAYOUT.V4_COVER_Y + relRect[1];
+    const cx = coverRectOpt ? coverRectOpt[0] : LAYOUT.V4_COVER_X;
+    const cy = coverRectOpt ? coverRectOpt[1] : LAYOUT.V4_COVER_Y;
+    const cw = coverRectOpt ? coverRectOpt[2] : LAYOUT.V4_COVER_W;
+    const ch = coverRectOpt ? coverRectOpt[3] : LAYOUT.V4_COVER_H;
+
+    const ax = cx + relRect[0];
+    const ay = cy + relRect[1];
     const aw = relRect[2];
     const ah = relRect[3];
     const fr = LAYOUT.V4_BADGE_FRAME;
@@ -2117,9 +2608,9 @@
     const fh = ah + fr * 2;
 
     ctx.save();
-    // Clip shadow strictly to cover rectangle so guard gaps & optical rails remain 100% #000000
+    // Clip shadow strictly to cover rectangle so guard gaps & optical field remain 100% pure
     ctx.beginPath();
-    ctx.rect(LAYOUT.V4_COVER_X, LAYOUT.V4_COVER_Y, LAYOUT.V4_COVER_W, LAYOUT.V4_COVER_H);
+    ctx.rect(cx, cy, cw, ch);
     ctx.clip();
 
     // Matte off-white paper backing casting soft shadow onto the cover art
@@ -2174,25 +2665,35 @@
     ctx.drawImage(img, 0, 0, sw, sh, dx + rect[0], dy + rect[1], rect[2], rect[3]);
   }
 
-  function drawDefaultCover(ctx, charName, accentHex) {
-    const x = LAYOUT.V4_COVER_X;
-    const y = LAYOUT.V4_COVER_Y;
-    const w = LAYOUT.V4_COVER_W;
-    const h = LAYOUT.V4_COVER_H;
-    ctx.fillStyle = '#000000';
+  function drawDefaultCover(ctx, charName, accentHex, rectOpt) {
+    const x = rectOpt ? rectOpt[0] : LAYOUT.V4_COVER_X;
+    const y = rectOpt ? rectOpt[1] : LAYOUT.V4_COVER_Y;
+    const w = rectOpt ? rectOpt[2] : LAYOUT.V4_COVER_W;
+    const h = rectOpt ? rectOpt[3] : LAYOUT.V4_COVER_H;
+    ctx.save();
+    ctx.fillStyle = '#0B0C10';
     ctx.fillRect(x, y, w, h);
 
-    ctx.save();
-    ctx.fillStyle = 'rgba(255,255,255,0.06)';
-    ctx.font = '700 260px "Google Sans", "Inter", -apple-system, BlinkMacSystemFont, sans-serif';
+    const cx = x + w * 0.5;
+    const cy = y + h * 0.47;
+    const rOuter = Math.round(Math.min(w, h) * 0.25);
+
+    ctx.strokeStyle = 'rgba(255,255,255,0.07)';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.arc(cx, cy, rOuter, 0, Math.PI * 2);
+    ctx.stroke();
+
+    ctx.fillStyle = 'rgba(255,255,255,0.08)';
+    ctx.font = '700 220px "Google Sans", "Inter", -apple-system, BlinkMacSystemFont, sans-serif';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     const initial = (charName || '?').trim().slice(0, 1).toUpperCase() || '?';
-    ctx.fillText(initial, x + w * 0.5, y + h * 0.46);
+    ctx.fillText(initial, cx, cy + 6);
 
     ctx.fillStyle = accentHex || '#8e9196';
-    ctx.font = '500 30px "Google Sans", "Inter", -apple-system, BlinkMacSystemFont, sans-serif';
-    ctx.fillText((charName || 'Character').slice(0, 28), x + w * 0.5, y + h * 0.65);
+    ctx.font = '500 26px "Google Sans", "Inter", -apple-system, BlinkMacSystemFont, sans-serif';
+    ctx.fillText((charName || 'Character').slice(0, 28), cx, y + h * 0.78);
     ctx.restore();
   }
 
@@ -2232,11 +2733,11 @@
     return cleanString(voiceObj.name).trim();
   }
 
-  function drawTopBrandPlaque(ctx, payload, theme) {
-    const x = LAYOUT.V4_PLAQUE_X;
-    const y = LAYOUT.V4_PLAQUE_Y;
-    const w = LAYOUT.V4_PLAQUE_W;
-    const h = LAYOUT.V4_PLAQUE_H;
+  function drawTopBrandPlaque(ctx, payload, theme, rectOpt) {
+    const x = rectOpt ? rectOpt[0] : LAYOUT.V4_PLAQUE_X;
+    const y = rectOpt ? rectOpt[1] : LAYOUT.V4_PLAQUE_Y;
+    const w = rectOpt ? rectOpt[2] : LAYOUT.V4_PLAQUE_W;
+    const h = rectOpt ? rectOpt[3] : LAYOUT.V4_PLAQUE_H;
     const cx = x + w * 0.5;
 
     ctx.save();
@@ -2281,7 +2782,7 @@
     if (dispName) rows.push({ kind: 'persona', text: dispName, h: 26 });
     if (metaLine) rows.push({ kind: 'meta', text: metaLine, h: 18 });
 
-    const gap = 5;
+    const gap = h <= 96 ? 3 : 5;
     let totalH = 0;
     for (let i = 0; i < rows.length; i++) {
       totalH += rows[i].h + (i > 0 ? gap : 0);
@@ -2352,16 +2853,23 @@
     const coverImg = o.coverImg || o.avatarImg || null;
     const avatarInCover = Boolean(hasAvatarSlot && coverImg && coverImg === o.avatarImg);
 
+    const presetId = selectV5Preset(coverImg, hasPillSlot);
+    const pSpec = getV5PresetSpec(presetId);
+    const plaqueSlot = pSpec.plaque;
+    const coverSlot = (hasPillSlot && pSpec.pill) ? pSpec.coverWithPill : pSpec.coverNoPill;
+    const pillSlot = (hasPillSlot && pSpec.pill) ? pSpec.pill : null;
+
     const showCornerBadge = Boolean(hasAvatarSlot && o.avatarImg && !avatarInCover);
-    const avatarRect = showCornerBadge ? computeV4CornerAvatarRect(o.avatarImg) : null;
-    const pillRect = hasPillSlot ? [0, 0, LAYOUT.V4_PILL_WIDE_W, LAYOUT.V4_PILL_WIDE_H] : null;
-    const coverRect = avatarInCover ? computeContainRect(coverImg, LAYOUT.V4_COVER_W, LAYOUT.V4_COVER_H) : null;
+    const avatarRect = showCornerBadge ? computeV4CornerAvatarRect(o.avatarImg, coverSlot) : null;
+    const pillRect = pillSlot ? [0, 0, pillSlot[2], pillSlot[3]] : null;
+    const coverRect = avatarInCover ? computeContainRect(coverImg, coverSlot[2], coverSlot[3]) : null;
 
     const visualsOut = {
-      layout: 'v4_spiral',
+      layout: 'v5_mono',
+      preset: presetId,
       badgeLayout: 'v4_corner',
       hasAvatarSlot,
-      hasPillSlot
+      hasPillSlot: Boolean(pillSlot)
     };
     if (avatarInCover) visualsOut.avatarInCover = true;
     if (coverRect) visualsOut.coverRect = coverRect;
@@ -2372,58 +2880,14 @@
       visuals: visualsOut
     });
 
-    const budget = await fitPayloadToOptical(payload);
+    const budget = await fitPayloadToOptical(payload, { preset: presetId });
     const fallbackHex = payload.persona && payload.persona.hfRingColor;
     const theme = extractCoverTheme(coverImg, fallbackHex);
 
-    // 1. Pure #000000 OLED chassis background
-    ctx.fillStyle = '#000000';
-    ctx.fillRect(0, 0, LAYOUT.WIDTH, LAYOUT.HEIGHT);
-
-    // 2. Top Centered Identity Plaque (x=304..976, y=16..128)
-    drawTopBrandPlaque(ctx, payload, theme);
-
-    // 3. Center Main Cover (x=304..976, y=144..1056) on pure #000000
-    if (coverImg) {
-      if (avatarInCover && coverRect) {
-        const sw = coverImg.naturalWidth || coverImg.width;
-        const sh = coverImg.naturalHeight || coverImg.height;
-        ctx.fillStyle = '#000000';
-        ctx.fillRect(LAYOUT.V4_COVER_X, LAYOUT.V4_COVER_Y, LAYOUT.V4_COVER_W, LAYOUT.V4_COVER_H);
-        ctx.drawImage(
-          coverImg, 0, 0, sw, sh,
-          LAYOUT.V4_COVER_X + coverRect[0], LAYOUT.V4_COVER_Y + coverRect[1], coverRect[2], coverRect[3]
-        );
-      } else {
-        drawCoverSmart(ctx, coverImg, LAYOUT.V4_COVER_X, LAYOUT.V4_COVER_Y, LAYOUT.V4_COVER_W, LAYOUT.V4_COVER_H);
-      }
-    } else {
-      drawDefaultCover(ctx, payload.persona && (payload.persona.charName || payload.persona.name), theme.accentHex);
-    }
-
-    // 3b. Bottom-right framed Avatar photo badge resting on cover (only when separate cover is used)
-    if (showCornerBadge && avatarRect) {
-      drawV4CornerAvatarBadge(ctx, o.avatarImg, avatarRect);
-    }
-
-    // 4. Full-width Bottom Pill Banner (x=304..976, y=1080..1256, 672x176, 16px side / 24px vertical black margins)
-    ctx.fillStyle = '#000000';
-    ctx.fillRect(LAYOUT.V4_DOCK_X, LAYOUT.V4_DOCK_Y, LAYOUT.V4_DOCK_W, LAYOUT.V4_DOCK_H);
-    if (hasPillSlot && o.pillImg) {
-      drawCoverFit(
-        ctx,
-        o.pillImg,
-        LAYOUT.V4_PILL_WIDE_X,
-        LAYOUT.V4_PILL_WIDE_Y,
-        LAYOUT.V4_PILL_WIDE_W,
-        LAYOUT.V4_PILL_WIDE_H
-      );
-    }
-
-    // 5. Left & Right Full-Height Spiral + Core Optical Rails
+    // 1. Render seamless monolithic dark optical field across the entire 1280x1280 surround
     let flags = 0;
     if (hasAvatarSlot) flags |= FLAG_HAS_AVATAR;
-    if (hasPillSlot) flags |= FLAG_HAS_PILL;
+    if (pillSlot) flags |= FLAG_HAS_PILL;
     if (budget.loreTruncated) flags |= FLAG_LORE_TRUNCATED;
     if (payload.voice && Array.isArray(payload.voice.sampleRefs) && payload.voice.sampleRefs.length > 0) {
       flags |= FLAG_HAS_SAMPLE_REF;
@@ -2432,9 +2896,50 @@
 
     const optLen = budget.compressed ? budget.compressed.length : 0;
     const optCrc = budget.compressed ? crc16Ccitt(budget.compressed) : 0;
-    const headerBytes10 = buildV4HeaderBytes(flags, budget.tier, optLen, optCrc);
+    const headerBytes10 = buildV5HeaderBytes(flags, presetId, budget.tier, optLen, optCrc);
 
-    renderV4Rails(ctx, budget.compressed, headerBytes10, budget.tier, theme);
+    renderV5MonolithicField(ctx, budget.compressed, headerBytes10, presetId, budget.tier, theme);
+
+    // 2. Pure #000000 16px MCU guard frame enclosing the tight central island
+    const g = pSpec.guard;
+    ctx.fillStyle = '#000000';
+    ctx.fillRect(g[0], g[1], g[2] - g[0], g[3] - g[1]);
+
+    // 3. Top Brand Plaque pressed tightly to the top of the portrait (0px vertical gap)
+    drawTopBrandPlaque(ctx, payload, theme, plaqueSlot);
+
+    // 4. Portrait / Main Cover (or branded monogram placeholder when no avatar/cover is set)
+    if (coverImg) {
+      if (avatarInCover && coverRect) {
+        const sw = coverImg.naturalWidth || coverImg.width;
+        const sh = coverImg.naturalHeight || coverImg.height;
+        ctx.fillStyle = '#000000';
+        ctx.fillRect(coverSlot[0], coverSlot[1], coverSlot[2], coverSlot[3]);
+        ctx.drawImage(
+          coverImg, 0, 0, sw, sh,
+          coverSlot[0] + coverRect[0], coverSlot[1] + coverRect[1], coverRect[2], coverRect[3]
+        );
+      } else {
+        drawCoverFit(ctx, coverImg, coverSlot[0], coverSlot[1], coverSlot[2], coverSlot[3]);
+      }
+    } else {
+      drawDefaultCover(
+        ctx,
+        payload.persona && (payload.persona.charName || payload.persona.name),
+        theme.accentHex,
+        coverSlot
+      );
+    }
+
+    // 4b. Bottom-right framed Avatar badge resting on cover (only when separate cover is used)
+    if (showCornerBadge && avatarRect) {
+      drawV4CornerAvatarBadge(ctx, o.avatarImg, avatarRect, coverSlot);
+    }
+
+    // 5. Full-width Pill Banner pressed tightly to the bottom of the portrait (0px vertical gap)
+    if (pillSlot && o.pillImg) {
+      drawCoverFit(ctx, o.pillImg, pillSlot[0], pillSlot[1], pillSlot[2], pillSlot[3]);
+    }
 
     return { payload, budget, theme };
   }
@@ -2699,6 +3204,317 @@
     }
   }
 
+  // Pixel-center-exact bilinear sampling of the 2x2 star core in each 4x4 quadrant (0% neighbor bleed)
+  function sampleStarryBlockQuadLumas(data, w, h, sx, sy, bx, by, out4) {
+    const px0 = bx * 8;
+    const py0 = by * 8;
+    for (let qy = 0; qy < 2; qy++) {
+      for (let qx = 0; qx < 2; qx++) {
+        const sx0 = px0 + qx * 4 + 1;
+        const sy0 = py0 + qy * 4 + 1;
+        const x0 = (sx0 + 0.5) * sx - 0.5;
+        const x1 = (sx0 + 1.5) * sx - 0.5;
+        const y0 = (sy0 + 0.5) * sy - 0.5;
+        const y1 = (sy0 + 1.5) * sy - 0.5;
+        out4[(qy << 1) | qx] = (
+          sampleLumaBilinear(data, w, h, x0, y0) +
+          sampleLumaBilinear(data, w, h, x1, y0) +
+          sampleLumaBilinear(data, w, h, x0, y1) +
+          sampleLumaBilinear(data, w, h, x1, y1)
+        ) * 0.25;
+      }
+    }
+  }
+
+  function decodeStarrySymbol(quad4) {
+    let bestIdx = 0;
+    let best1 = -1e9;
+    let best2 = -1e9;
+    for (let s = 0; s < 4; s++) {
+      const v = quad4[s];
+      if (v > best1) {
+        best2 = best1;
+        best1 = v;
+        bestIdx = s;
+      } else if (v > best2) {
+        best2 = v;
+      }
+    }
+    return { sym: bestIdx, margin: best1 - best2 };
+  }
+
+  // Pixel-center-exact sampling strictly inside each 3x2 staggered carbon bar (0% separator/row bleed)
+  function sampleCarbonBlockLumas(data, w, h, sx, sy, bx, by, out8) {
+    const px0 = bx * 8;
+    const py0 = by * 8;
+    for (let bi = 0; bi < 8; bi++) {
+      const row = bi >>> 1;
+      const col = bi & 1;
+      const shift = row & 1;
+      const bx0 = px0 + col * 4 + shift;
+      const by0 = py0 + row * 2;
+      const xL = (bx0 + 0.9) * sx - 0.5;
+      const xR = (bx0 + 2.1) * sx - 0.5;
+      const yT = (by0 + 0.5) * sy - 0.5;
+      const yB = (by0 + 1.5) * sy - 0.5;
+      out8[bi] = (
+        sampleLumaBilinear(data, w, h, xL, yT) +
+        sampleLumaBilinear(data, w, h, xR, yT) +
+        sampleLumaBilinear(data, w, h, xL, yB) +
+        sampleLumaBilinear(data, w, h, xR, yB)
+      ) * 0.25;
+    }
+  }
+
+  function validateV5Header(hdr) {
+    if (!hdr || hdr.length < 10) return null;
+    if (hdr[0] !== HEADER_MAGIC_0 || hdr[1] !== HEADER_MAGIC_V5_MONO) return null;
+    const preset = (hdr[3] >>> 2) & 0x07;
+    const tier = hdr[3] & 0x03;
+    if (preset >= V5_PRESETS.length || tier > TIER_V5_PAM4_30) return null;
+    const expectedCrc = (hdr[8] << 8) | hdr[9];
+    if (crc16Ccitt(hdr, 0, 8) !== expectedCrc) return null;
+    return {
+      flags: hdr[2],
+      preset,
+      tier,
+      payloadLen: (hdr[4] << 8) | hdr[5],
+      payloadCrc: (hdr[6] << 8) | hdr[7]
+    };
+  }
+
+  function decodeV5Header(data, w, h, sx, sy) {
+    const hdrBlocks = getV5HeaderBlocks();
+    const tmp4 = new Float64Array(4);
+    const copies = [];
+
+    for (let c = 0; c < LAYOUT.V5_HEADER_COPIES; c++) {
+      const base = c * LAYOUT.V5_HEADER_BLOCKS_PER_COPY;
+      const bytes = new Uint8Array(10);
+      for (let bi = 0; bi < 10; bi++) {
+        let bVal = 0;
+        for (let s = 0; s < 4; s++) {
+          const blk = hdrBlocks[base + bi * 4 + s];
+          sampleStarryBlockQuadLumas(data, w, h, sx, sy, blk.bx, blk.by, tmp4);
+          bVal = (bVal << 2) | decodeStarrySymbol(tmp4).sym;
+        }
+        bytes[bi] = bVal;
+      }
+      copies.push(bytes);
+    }
+
+    // 1. 4-copy majority vote (thresholds 3 and 2)
+    for (let th = 3; th >= 2; th--) {
+      const maj = new Uint8Array(10);
+      for (let bi = 0; bi < 10; bi++) {
+        let outB = 0;
+        for (let bit = 7; bit >= 0; bit--) {
+          let ones = 0;
+          for (let c = 0; c < 4; c++) {
+            if ((copies[c][bi] >>> bit) & 1) ones++;
+          }
+          if (ones >= th) outB |= (1 << bit);
+        }
+        maj[bi] = outB;
+      }
+      const vMaj = validateV5Header(maj);
+      if (vMaj) return vMaj;
+    }
+
+    // 2. All 4 leave-one-out 3-copy majorities (survives complete loss of 1 edge)
+    for (let skip = 0; skip < 4; skip++) {
+      const idx = [];
+      for (let c = 0; c < 4; c++) if (c !== skip) idx.push(c);
+      const maj3 = new Uint8Array(10);
+      for (let bi = 0; bi < 10; bi++) {
+        const a = copies[idx[0]][bi], b = copies[idx[1]][bi], c = copies[idx[2]][bi];
+        maj3[bi] = (a & b) | (b & c) | (a & c);
+      }
+      const v3 = validateV5Header(maj3);
+      if (v3) return v3;
+    }
+
+    // 3. Individual copies fallback
+    for (let c = 0; c < 4; c++) {
+      const vc = validateV5Header(copies[c]);
+      if (vc) return vc;
+    }
+    return null;
+  }
+
+  async function tryDecodeOpticalV5(data, w, h, sx, sy) {
+    const header = decodeV5Header(data, w, h, sx, sy);
+    if (!header || header.payloadLen === 0) return null;
+
+    const map = getV5BlockMap(header.preset);
+    const spec = getV5TierSpec(header.tier, header.preset);
+    if (header.payloadLen > spec.netCapacity) return null;
+
+    const numUsedBlocks = Math.ceil(header.payloadLen / LAYOUT.V4_RS_K);
+    const neededRawBytes = numUsedBlocks * LAYOUT.V4_RS_N;
+    const rawBytes = new Uint8Array(neededRawBytes);
+    const byteRel = new Float64Array(neededRawBytes);
+    byteRel.fill(1e9);
+
+    const numPayBlocks = map.payloadBlocks.length;
+    const stride = LAYOUT.INTERLEAVE_STRIDE;
+    const offset = LAYOUT.INTERLEAVE_OFFSET;
+    const neededBits = neededRawBytes * 8;
+    const neededPayBlocks = Math.ceil(neededBits / spec.bitsPerBlock);
+
+    let bitCursor = 0;
+    function pushBit(bit, margin) {
+      if (bitCursor >= neededBits) return;
+      const bi = bitCursor >>> 3;
+      if (bit) rawBytes[bi] |= (1 << (7 - (bitCursor & 7)));
+      if (margin < byteRel[bi]) byteRel[bi] = margin;
+      bitCursor++;
+    }
+
+    if (header.tier === TIER_V5_STARRY) {
+      const tmp4 = new Float64Array(4);
+      for (let i = 0; i < neededPayBlocks; i++) {
+        const bIdx = (i * stride + offset) % numPayBlocks;
+        const blk = map.payloadBlocks[bIdx];
+        sampleStarryBlockQuadLumas(data, w, h, sx, sy, blk.bx, blk.by, tmp4);
+        const { sym, margin } = decodeStarrySymbol(tmp4);
+        pushBit((sym >>> 1) & 1, margin);
+        pushBit(sym & 1, margin);
+      }
+    } else if (header.tier === TIER_V5_CARBON) {
+      const pilotPatterns = [0x00, 0xFF, 0xAA, 0x55];
+      const tmp8 = new Float64Array(8);
+      let sum0 = 0, cnt0 = 0, sum1 = 0, cnt1 = 0;
+      for (let pi = 0; pi < map.pilotBlocks.length; pi++) {
+        const pb = map.pilotBlocks[pi];
+        const pat = pilotPatterns[pi & 3];
+        sampleCarbonBlockLumas(data, w, h, sx, sy, pb.bx, pb.by, tmp8);
+        for (let k = 0; k < 8; k++) {
+          const bit = (pat >>> (7 - k)) & 1;
+          if (bit) { sum1 += tmp8[k]; cnt1++; }
+          else { sum0 += tmp8[k]; cnt0++; }
+        }
+      }
+      if (cnt0 === 0 || cnt1 === 0) return null;
+      const mean0 = sum0 / cnt0;
+      const mean1 = sum1 / cnt1;
+      if (mean1 - mean0 < 5.0) return null;
+      const thresh = (mean0 + mean1) * 0.5;
+
+      for (let i = 0; i < neededPayBlocks; i++) {
+        const bIdx = (i * stride + offset) % numPayBlocks;
+        const blk = map.payloadBlocks[bIdx];
+        sampleCarbonBlockLumas(data, w, h, sx, sy, blk.bx, blk.by, tmp8);
+        for (let k = 0; k < 8; k++) {
+          const diff = tmp8[k] - thresh;
+          pushBit(diff >= 0 ? 1 : 0, Math.abs(diff));
+        }
+      }
+    } else {
+      const ofdmParams = getV5OfdmParams(header.tier);
+      const freqs = ofdmParams.freqs;
+      const nCoeffs = freqs.length;
+      const pilotN = map.pilotBlocks.length;
+      const isBpsk = Boolean(ofdmParams.isBpsk);
+
+      const blk64 = new Float64Array(64);
+      const dct64 = new Float64Array(64);
+      const sumX = new Float64Array(nCoeffs);
+      const sumY = new Float64Array(nCoeffs);
+      const sumXX = new Float64Array(nCoeffs);
+      const sumXY = new Float64Array(nCoeffs);
+
+      for (let pi = 0; pi < pilotN; pi++) {
+        const pb = map.pilotBlocks[pi];
+        extract8x8LumaBlock(data, w, h, sx, sy, pb.bx, pb.by, blk64);
+        dct2Block(blk64, dct64);
+        for (let ci = 0; ci < nCoeffs; ci++) {
+          const x = isBpsk
+            ? (((pi + ci * 3) & 1) ? 1.0 : -1.0)
+            : PAM4_ENCODE[(pi + ci * 3) & 3];
+          const y = dct64[freqs[ci]];
+          sumX[ci] += x;
+          sumY[ci] += y;
+          sumXX[ci] += x * x;
+          sumXY[ci] += x * y;
+        }
+      }
+
+      const gains = new Float64Array(nCoeffs);
+      const biases = new Float64Array(nCoeffs);
+      for (let ci = 0; ci < nCoeffs; ci++) {
+        const denom = pilotN * sumXX[ci] - sumX[ci] * sumX[ci];
+        if (Math.abs(denom) < 1e-6) return null;
+        const a = (pilotN * sumXY[ci] - sumX[ci] * sumY[ci]) / denom;
+        const b = (sumY[ci] - a * sumX[ci]) / pilotN;
+        if (Math.abs(a) < 2.0) return null;
+        gains[ci] = a;
+        biases[ci] = b;
+      }
+
+      for (let i = 0; i < neededPayBlocks; i++) {
+        const bIdx = (i * stride + offset) % numPayBlocks;
+        const blk = map.payloadBlocks[bIdx];
+        extract8x8LumaBlock(data, w, h, sx, sy, blk.bx, blk.by, blk64);
+        dct2Block(blk64, dct64);
+        for (let ci = 0; ci < nCoeffs; ci++) {
+          const norm = (dct64[freqs[ci]] - biases[ci]) / gains[ci];
+          if (isBpsk) {
+            pushBit(norm >= 0 ? 1 : 0, Math.abs(norm));
+          } else {
+            const b1 = norm >= 0 ? 1 : 0;
+            const m1 = Math.abs(norm);
+            const b0 = m1 < 2.0 ? 1 : 0;
+            const m0 = Math.abs(m1 - 2.0);
+            pushBit(b1, m1);
+            pushBit(b0, m0);
+          }
+        }
+      }
+    }
+
+    const mask = makeWhiteningMask(neededRawBytes);
+    for (let i = 0; i < neededRawBytes; i++) {
+      rawBytes[i] ^= mask[i];
+    }
+
+    const compressed = new Uint8Array(header.payloadLen);
+    let totalCorrected = 0;
+    let dstOff = 0;
+    for (let b = 0; b < numUsedBlocks; b++) {
+      const cw = rawBytes.subarray(b * LAYOUT.V4_RS_N, (b + 1) * LAYOUT.V4_RS_N);
+      const rel = byteRel.subarray(b * LAYOUT.V4_RS_N, (b + 1) * LAYOUT.V4_RS_N);
+      const dec = rsDecodeWithSoftErasures(cw, rel, LAYOUT.V4_RS_NSYM);
+      if (!dec) return null;
+      totalCorrected += dec.corrected;
+      const take = Math.min(LAYOUT.V4_RS_K, header.payloadLen - dstOff);
+      compressed.set(dec.data.subarray(0, take), dstOff);
+      dstOff += take;
+    }
+
+    if (crc16Ccitt(compressed) !== header.payloadCrc) return null;
+    const inflated = await inflateRaw(compressed);
+    const payload = (header.flags & FLAG_PACKED_V4)
+      ? unpackPayloadBinaryV4(inflated)
+      : JSON.parse(textDecoder.decode(inflated));
+
+    if (!payload || payload.v !== FORMAT_VERSION || !payload.persona) return null;
+
+    return {
+      source: 'optical',
+      layoutMode: 'v5_mono',
+      payload,
+      stats: {
+        correctedBytes: totalCorrected,
+        preset: header.preset,
+        tier: header.tier,
+        tierLabel: TIER_LABELS[header.tier] || '',
+        loreTruncated: Boolean(header.flags & FLAG_LORE_TRUNCATED),
+        hasSampleRef: Boolean(header.flags & FLAG_HAS_SAMPLE_REF)
+      }
+    };
+  }
+
   async function tryDecodeOpticalV4(data, w, h, sx, sy) {
     const map = getV4BlockMap();
     const header = decodeV4Header(data, w, h, sx, sy, map);
@@ -2852,7 +3668,7 @@
       stats: {
         correctedBytes: totalCorrected,
         tier: header.tier,
-        tierLabel: TIER_LABELS[header.tier] || '',
+        tierLabel: V4_TIER_LABELS[header.tier] || '',
         loreTruncated: Boolean(header.flags & FLAG_LORE_TRUNCATED),
         hasSampleRef: Boolean(header.flags & FLAG_HAS_SAMPLE_REF)
       }
@@ -3077,6 +3893,9 @@
     const sx = w / LAYOUT.WIDTH;
     const sy = h / LAYOUT.HEIGHT;
 
+    const v5Res = await tryDecodeOpticalV5(data, w, h, sx, sy);
+    if (v5Res) return v5Res;
+
     const v4Res = await tryDecodeOpticalV4(data, w, h, sx, sy);
     if (v4Res) return v4Res;
 
@@ -3131,15 +3950,20 @@
     const sy = canvas.height / LAYOUT.HEIGHT;
     const meta = (visualsMeta && typeof visualsMeta === 'object') ? visualsMeta : {};
     const mode = forcedLayoutMode || meta.layout || 'legacy';
+    const isV5 = (mode === 'v5_mono');
     const isV4 = (mode === 'v4_spiral');
     const isV3 = (mode === 'v3_bottom');
     const hasAvatarSlot = Boolean(meta.hasAvatarSlot);
     const hasPillSlot = Boolean(meta.hasPillSlot);
 
-    const covX = isV4 ? LAYOUT.V4_COVER_X : LAYOUT.COVER_X;
-    const covY = isV4 ? LAYOUT.V4_COVER_Y : 0;
-    const covW = isV4 ? LAYOUT.V4_COVER_W : LAYOUT.COVER_W;
-    const covH = isV4 ? LAYOUT.V4_COVER_H : (isV3 ? LAYOUT.COVER_H : LAYOUT.HEIGHT);
+    const v5Spec = isV5 ? getV5PresetSpec(meta.preset) : null;
+    const v5Cover = isV5 ? ((hasPillSlot && v5Spec.pill) ? v5Spec.coverWithPill : v5Spec.coverNoPill) : null;
+    const v5Pill = (isV5 && hasPillSlot && v5Spec.pill) ? v5Spec.pill : null;
+
+    const covX = isV5 ? v5Cover[0] : (isV4 ? LAYOUT.V4_COVER_X : LAYOUT.COVER_X);
+    const covY = isV5 ? v5Cover[1] : (isV4 ? LAYOUT.V4_COVER_Y : 0);
+    const covW = isV5 ? v5Cover[2] : (isV4 ? LAYOUT.V4_COVER_W : LAYOUT.COVER_W);
+    const covH = isV5 ? v5Cover[3] : (isV4 ? LAYOUT.V4_COVER_H : (isV3 ? LAYOUT.COVER_H : LAYOUT.HEIGHT));
 
     const coverBlob = await cropRegionToBlob(
       canvas,
@@ -3148,21 +3972,21 @@
       'image/png'
     );
 
-    const useV4Corner = Boolean(isV4 && meta.badgeLayout === 'v4_corner');
+    const useV4Corner = Boolean((isV5 || isV4) && meta.badgeLayout === 'v4_corner');
     const useV4Dock = Boolean(isV4 && !useV4Corner && meta.dockCoords);
 
-    const avX = useV4Corner ? LAYOUT.V4_COVER_X : (useV4Dock ? LAYOUT.V4_DOCK_X : (isV4 ? LAYOUT.V4_AVATAR_X : (isV3 ? LAYOUT.AVATAR_X : LAYOUT.LEGACY_AVATAR_X)));
-    const avY = useV4Corner ? LAYOUT.V4_COVER_Y : (useV4Dock ? LAYOUT.V4_DOCK_Y : (isV4 ? LAYOUT.V4_AVATAR_Y : (isV3 ? LAYOUT.AVATAR_Y : LAYOUT.LEGACY_VISUAL_Y)));
-    const avW = useV4Corner ? LAYOUT.V4_COVER_W : (useV4Dock ? LAYOUT.V4_DOCK_W : (isV4 ? LAYOUT.V4_AVATAR_W : (isV3 ? LAYOUT.AVATAR_W : LAYOUT.LEGACY_AVATAR_W)));
-    const avH = useV4Corner ? LAYOUT.V4_COVER_H : (useV4Dock ? LAYOUT.V4_DOCK_H : (isV4 ? LAYOUT.V4_AVATAR_H : (isV3 ? LAYOUT.AVATAR_H : LAYOUT.LEGACY_VISUAL_H)));
+    const avX = useV4Corner ? covX : (useV4Dock ? LAYOUT.V4_DOCK_X : (isV4 ? LAYOUT.V4_AVATAR_X : (isV3 ? LAYOUT.AVATAR_X : LAYOUT.LEGACY_AVATAR_X)));
+    const avY = useV4Corner ? covY : (useV4Dock ? LAYOUT.V4_DOCK_Y : (isV4 ? LAYOUT.V4_AVATAR_Y : (isV3 ? LAYOUT.AVATAR_Y : LAYOUT.LEGACY_VISUAL_Y)));
+    const avW = useV4Corner ? covW : (useV4Dock ? LAYOUT.V4_DOCK_W : (isV4 ? LAYOUT.V4_AVATAR_W : (isV3 ? LAYOUT.AVATAR_W : LAYOUT.LEGACY_AVATAR_W)));
+    const avH = useV4Corner ? covH : (useV4Dock ? LAYOUT.V4_DOCK_H : (isV4 ? LAYOUT.V4_AVATAR_H : (isV3 ? LAYOUT.AVATAR_H : LAYOUT.LEGACY_VISUAL_H)));
 
-    const plX = useV4Corner ? LAYOUT.V4_PILL_WIDE_X : (useV4Dock ? LAYOUT.V4_DOCK_X : (isV4 ? LAYOUT.V4_PILL_X : (isV3 ? LAYOUT.PILL_X : LAYOUT.LEGACY_PILL_X)));
-    const plY = useV4Corner ? LAYOUT.V4_PILL_WIDE_Y : (useV4Dock ? LAYOUT.V4_DOCK_Y : (isV4 ? LAYOUT.V4_PILL_Y : (isV3 ? LAYOUT.PILL_Y : LAYOUT.LEGACY_VISUAL_Y)));
-    const plW = useV4Corner ? LAYOUT.V4_PILL_WIDE_W : (useV4Dock ? LAYOUT.V4_DOCK_W : (isV4 ? LAYOUT.V4_PILL_W : (isV3 ? LAYOUT.PILL_W : LAYOUT.LEGACY_PILL_W)));
-    const plH = useV4Corner ? LAYOUT.V4_PILL_WIDE_H : (useV4Dock ? LAYOUT.V4_DOCK_H : (isV4 ? LAYOUT.V4_PILL_H : (isV3 ? LAYOUT.PILL_H : LAYOUT.LEGACY_PILL_H)));
+    const plX = v5Pill ? v5Pill[0] : (useV4Corner ? LAYOUT.V4_PILL_WIDE_X : (useV4Dock ? LAYOUT.V4_DOCK_X : (isV4 ? LAYOUT.V4_PILL_X : (isV3 ? LAYOUT.PILL_X : LAYOUT.LEGACY_PILL_X))));
+    const plY = v5Pill ? v5Pill[1] : (useV4Corner ? LAYOUT.V4_PILL_WIDE_Y : (useV4Dock ? LAYOUT.V4_DOCK_Y : (isV4 ? LAYOUT.V4_PILL_Y : (isV3 ? LAYOUT.PILL_Y : LAYOUT.LEGACY_VISUAL_Y))));
+    const plW = v5Pill ? v5Pill[2] : (useV4Corner ? LAYOUT.V4_PILL_WIDE_W : (useV4Dock ? LAYOUT.V4_DOCK_W : (isV4 ? LAYOUT.V4_PILL_W : (isV3 ? LAYOUT.PILL_W : LAYOUT.LEGACY_PILL_W))));
+    const plH = v5Pill ? v5Pill[3] : (useV4Corner ? LAYOUT.V4_PILL_WIDE_H : (useV4Dock ? LAYOUT.V4_DOCK_H : (isV4 ? LAYOUT.V4_PILL_H : (isV3 ? LAYOUT.PILL_H : LAYOUT.LEGACY_PILL_H))));
 
     let avatarBlob = null;
-    if ((isV4 || isV3) && meta.avatarInCover && Array.isArray(meta.coverRect) && meta.coverRect.length === 4) {
+    if ((isV5 || isV4 || isV3) && meta.avatarInCover && Array.isArray(meta.coverRect) && meta.coverRect.length === 4) {
       const cr = sanitizeSlotRect(meta.coverRect, covW, covH);
       avatarBlob = await cropRegionToBlob(
         canvas,
@@ -3178,7 +4002,7 @@
         Math.max(16, Math.round(ar[2] * sx)), Math.max(16, Math.round(ar[3] * sy)),
         'image/png'
       );
-    } else if (!isV4 && !isV3) {
+    } else if (!isV5 && !isV4 && !isV3) {
       avatarBlob = coverBlob;
     }
 
@@ -3430,6 +4254,7 @@
     TIER_LABELS,
     getDataGeometry,
     getV4TierSpec,
+    getV5TierSpec,
     buildCardPayload,
     buildCcv3Json,
     measureOpticalBudget,
@@ -3454,7 +4279,8 @@
       extractPngChunk,
       foldCyrillicUtf8,
       unfoldCyrillicUtf8,
-      getV4BlockMap
+      getV4BlockMap,
+      getV5BlockMap
     }
   };
 })(window);

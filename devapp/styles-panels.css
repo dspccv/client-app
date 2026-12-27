@@ -5358,6 +5358,19 @@ html.pin-locked .pin-lock-cancel-btn {
   color: var(--panel-value-color);
 }
 
+#drawer .audio-field-row > .accordion-balance-val {
+  flex: 1 1 auto;
+  min-width: 0;
+  padding-right: var(--voice-right-rail, 18px);
+  font-size: 15.5px;
+  font-weight: 460;
+  letter-spacing: -0.008em;
+  text-align: right;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 #audioPanel.slide-panel .audio-select-btn.is-placeholder > span,
 #personaPanel.slide-panel .audio-select-btn.is-placeholder > span,
 #drawer .audio-select-btn.is-placeholder > span {
@@ -6938,7 +6951,8 @@ html.pin-locked .pin-lock-cancel-btn {
   #personaPanel.slide-panel .audio-select-btn,
   #personaPanel.slide-panel .audio-switch-val,
   #drawer .audio-select-btn,
-  #drawer .audio-switch-val {
+  #drawer .audio-switch-val,
+  #drawer .audio-field-row > .accordion-balance-val {
     font-size: 15px;
   }
   #audioPanel.slide-panel .audio-slider-card,
