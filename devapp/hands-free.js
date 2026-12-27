@@ -384,12 +384,12 @@
     }
   }
 
-  function synthChimeBlobUrl(notes, totalSec, targetRms = 0.275, peakCap = 0.72) {
+  function synthChimeBlobUrl(notes, totalSec, targetRms = 0.265, peakCap = 0.68) {
     const sr = 24000;
     const n = Math.max(240, Math.round(sr * totalSec));
     const buf = new Float32Array(n);
-    const attN = Math.max(1, Math.round(0.022 * sr));
-    const relN = Math.max(1, Math.round(0.045 * sr));
+    const attN = Math.max(1, Math.round(0.018 * sr));
+    const relN = Math.max(1, Math.round(0.048 * sr));
 
     for (let k = 0; k < notes.length; k++) {
       const { freq, start, dur, gain, h2, h3, tau } = notes[k];
@@ -402,8 +402,8 @@
         const rem = i1 - 1 - i;
         const rel = rem < relN ? 0.5 * (1 - Math.cos(Math.PI * (rem / relN))) : 1;
         const e1 = Math.exp(-t / tau);
-        const e2 = Math.exp(-t / (tau * 0.38));
-        const e3 = Math.exp(-t / (tau * 0.22));
+        const e2 = Math.exp(-t / (tau * 0.34));
+        const e3 = Math.exp(-t / (tau * 0.18));
         const s =
           Math.sin(2 * Math.PI * freq * t) * e1 +
           h2 * Math.sin(2 * Math.PI * freq * 2 * t) * e2 +
@@ -412,8 +412,8 @@
       }
     }
 
-    // Gentle 1800 Hz 1-pole LPF removes any metallic upper-mid harshness for a silky marimba-bloom timbre
-    const lpB = 1 - Math.exp((-2 * Math.PI * 1800) / sr);
+    // Silky 2400 Hz 1-pole LPF keeps higher glass-bell clarity without sharp eardrum bite
+    const lpB = 1 - Math.exp((-2 * Math.PI * 2400) / sr);
     let lpY = 0;
     for (let i = 0; i < n; i++) {
       lpY += lpB * (buf[i] - lpY);
@@ -551,18 +551,18 @@
       chimeSilentUrl = encodeSamplesToWavDataUrl(new Float32Array(240), 8000);
     }
     if (!chimeOpenUrl) {
-      // Warm velvet ascending bloom (C5 -> F5, 295 ms w/ 45 ms BT A2DP lead-in): ~10% softer, zero harsh attack
+      // Airy soft glass-celesta ascending bloom (G5 -> C6, 295 ms w/ 45 ms BT A2DP lead-in): brighter pitch, zero harsh attack
       chimeOpenUrl = synthChimeBlobUrl([
-        { freq: 523.25, start: 0.045, dur: 0.145, gain: 0.88, h2: 0.075, h3: 0.008, tau: 0.115 },
-        { freq: 698.46, start: 0.122, dur: 0.168, gain: 1.00, h2: 0.075, h3: 0.008, tau: 0.125 }
-      ], 0.295, 0.275, 0.72);
+        { freq: 783.99, start: 0.045, dur: 0.135, gain: 0.86, h2: 0.045, h3: 0.004, tau: 0.110 },
+        { freq: 1046.50, start: 0.116, dur: 0.174, gain: 1.00, h2: 0.040, h3: 0.004, tau: 0.128 }
+      ], 0.295, 0.265, 0.68);
     }
     if (!chimeCloseUrl) {
-      // Warm velvet descending tuck (E5 -> B4, 295 ms w/ 45 ms BT A2DP lead-in): loudness-matched to open chime
+      // Airy soft glass-celesta descending tuck (A5 -> E5, 295 ms w/ 45 ms BT A2DP lead-in): matched to open chime
       chimeCloseUrl = synthChimeBlobUrl([
-        { freq: 659.25, start: 0.045, dur: 0.138, gain: 0.90, h2: 0.075, h3: 0.008, tau: 0.108 },
-        { freq: 493.88, start: 0.118, dur: 0.172, gain: 1.00, h2: 0.075, h3: 0.008, tau: 0.128 }
-      ], 0.295, 0.275, 0.72);
+        { freq: 880.00, start: 0.045, dur: 0.130, gain: 0.88, h2: 0.045, h3: 0.004, tau: 0.102 },
+        { freq: 659.25, start: 0.112, dur: 0.178, gain: 1.00, h2: 0.045, h3: 0.004, tau: 0.130 }
+      ], 0.295, 0.265, 0.68);
     }
     if (!chimeAudio) {
       chimeAudio = new Audio();
@@ -675,16 +675,11 @@
     if (!targetUrl) return Promise.resolve(false);
 
     const o = opts && typeof opts === 'object' ? opts : {};
-    const timeoutMs = Math.max(240, Math.min(1000, Number(o.timeoutMs) || 560));
-    const tailMs = Math.max(0, Math.min(180, Number(o.tailMs) || 45));
+    const timeoutMs = Math.max(320, Math.min(1500, Number(o.timeoutMs) || 1050));
+    const tailMs = Math.max(0, Math.min(200, Number(o.tailMs) || 65));
     const restoreSession = o.restoreSession !== false;
 
-    if (!state.ttsPlayingMsgId && APP.tts && typeof APP.tts.playUiChime === 'function') {
-      return APP.tts.playUiChime(targetUrl, { timeoutMs, tailMs, restoreSession });
-    }
-
-    // Fallback when ttsAudio holds a paused TTS chunk
-    return new Promise((resolve) => {
+    const playOnFallbackAudio = () => new Promise((resolve) => {
       if (!chimeAudio) {
         resolve(false);
         return;
@@ -698,6 +693,7 @@
           clearTimeout(timer);
           timer = null;
         }
+        chimeAudio.onplaying = null;
         chimeAudio.onended = null;
         chimeAudio.onerror = null;
         resolve(Boolean(ok));
@@ -707,6 +703,14 @@
         if (!chimeAudio.paused) chimeAudio.pause();
         chimeAudio.loop = false;
         chimeAudio.volume = 1.0;
+        chimeAudio.onplaying = () => {
+          if (settled) return;
+          const durMs = (Number.isFinite(chimeAudio.duration) && chimeAudio.duration > 0)
+            ? Math.round(chimeAudio.duration * 1000)
+            : 320;
+          if (timer) clearTimeout(timer);
+          timer = setTimeout(() => finish(true), Math.max(480, durMs + tailMs + 220));
+        };
         chimeAudio.onended = () => {
           if (tailMs > 0) {
             if (timer) clearTimeout(timer);
@@ -731,6 +735,17 @@
         finish(false);
       }
     });
+
+    if (!state.ttsPlayingMsgId && APP.tts && typeof APP.tts.playUiChime === 'function') {
+      return APP.tts.playUiChime(targetUrl, { timeoutMs, tailMs, restoreSession }).then((ok) => {
+        if (ok) return true;
+        if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return false;
+        return playOnFallbackAudio();
+      });
+    }
+
+    // Fallback when ttsAudio holds a paused TTS chunk
+    return playOnFallbackAudio();
   }
 
   function clearPendingCloseChime() {
@@ -757,7 +772,7 @@
       if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
       if (state.micState === 'recording' || state.micStarting) return;
       if (state.ttsPlayingMsgId && !state.ttsPaused) return;
-      playHandsFreeChime('close', { timeoutMs: 560, tailMs: 30, restoreSession: true });
+      playHandsFreeChime('close', { timeoutMs: 1050, tailMs: 60, restoreSession: true });
     };
     if (settleMs > 0) {
       if (closeChimeSettleTimer) clearTimeout(closeChimeSettleTimer);
@@ -1055,9 +1070,10 @@
       }
       body.hands-free-active:not(.hf-lift-pill) #scrubPlayBtn {
         pointer-events: none !important;
+        color: #646874 !important;
       }
       body.hands-free-active:not(.hf-lift-pill) #scrubPlayBtn svg {
-        opacity: 0.38 !important;
+        opacity: 1 !important;
       }
 
       /* Open pill in Hands-Free (BOTH with and without custom background): lift #tier2Row above #hfMicScrim (53 > 52) */
@@ -1080,14 +1096,18 @@
         pointer-events: none !important;
       }
 
-      /* Open pill disabled icon outlines: clearly muted without blending into dark, light, or photo backgrounds */
-      body.hands-free-active.hf-lift-pill #personaDockBtn:not(.has-avatar) svg,
-      body.hands-free-active.hf-lift-pill #audioDockBtn .t2-audio-icon-stage,
-      body.hands-free-active.hf-lift-pill #autoTtsBtn svg {
-        opacity: 0.42 !important;
+      /* Open pill disabled icon outlines: 100% OPAQUE muted colors (zero alpha -> zero corner/stroke overlaps on Play/Pause/Auto-TTS/Voice/Persona) */
+      body.hands-free-active.hf-lift-pill #tier2Row:not(.has-custom-bg) #personaDockBtn:not(.has-avatar),
+      body.hands-free-active.hf-lift-pill #tier2Row:not(.has-custom-bg) #audioDockBtn,
+      body.hands-free-active.hf-lift-pill #tier2Row:not(.has-custom-bg) #autoTtsBtn,
+      body.hands-free-active.hf-lift-pill #tier2Row:not(.has-custom-bg) #scrubPlayBtn {
+        color: color-mix(in srgb, var(--dock-pill-icon-bright, #e6e7ec) 44%, var(--dock-pill-base, #181818)) !important;
       }
-      body.hands-free-active.hf-lift-pill #scrubPlayBtn svg {
-        opacity: 0.40 !important;
+      html.cs-pill-light body.hands-free-active.hf-lift-pill #tier2Row:not(.has-custom-bg) #personaDockBtn:not(.has-avatar),
+      html.cs-pill-light body.hands-free-active.hf-lift-pill #tier2Row:not(.has-custom-bg) #audioDockBtn,
+      html.cs-pill-light body.hands-free-active.hf-lift-pill #tier2Row:not(.has-custom-bg) #autoTtsBtn,
+      html.cs-pill-light body.hands-free-active.hf-lift-pill #tier2Row:not(.has-custom-bg) #scrubPlayBtn {
+        color: color-mix(in srgb, #181a20 40%, var(--dock-pill-base, #e8e9ed)) !important;
       }
       body.hands-free-active.hf-lift-pill #tier2Row:not(.has-custom-bg) #autoTtsBtn.is-active {
         background-color: rgba(255, 255, 255, 0.06) !important;
@@ -1095,28 +1115,34 @@
       html.cs-pill-light body.hands-free-active.hf-lift-pill #tier2Row:not(.has-custom-bg) #autoTtsBtn.is-active {
         background-color: rgba(0, 0, 0, 0.06) !important;
       }
+      body.hands-free-active.hf-lift-pill #tier2Row.has-custom-bg:not(.is-light-bg) #personaDockBtn:not(.has-avatar),
+      body.hands-free-active.hf-lift-pill #tier2Row.has-custom-bg:not(.is-light-bg) #audioDockBtn,
+      body.hands-free-active.hf-lift-pill #tier2Row.has-custom-bg:not(.is-light-bg) #autoTtsBtn,
+      body.hands-free-active.hf-lift-pill #tier2Row.has-custom-bg:not(.is-light-bg) #scrubPlayBtn {
+        color: #8b8f9a !important;
+      }
       body.hands-free-active.hf-lift-pill #tier2Row.has-custom-bg:not(.is-light-bg) #personaDockBtn:not(.has-avatar) svg,
       body.hands-free-active.hf-lift-pill #tier2Row.has-custom-bg:not(.is-light-bg) #audioDockBtn .t2-audio-icon-stage,
-      body.hands-free-active.hf-lift-pill #tier2Row.has-custom-bg:not(.is-light-bg) #autoTtsBtn svg {
-        opacity: 0.48 !important;
-        filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.55));
-      }
+      body.hands-free-active.hf-lift-pill #tier2Row.has-custom-bg:not(.is-light-bg) #autoTtsBtn svg,
       body.hands-free-active.hf-lift-pill #tier2Row.has-custom-bg:not(.is-light-bg) #scrubPlayBtn svg {
-        opacity: 0.44 !important;
-        filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.55));
+        opacity: 1 !important;
+        filter: drop-shadow(0 1px 1.5px rgba(0, 0, 0, 0.42));
       }
       body.hands-free-active.hf-lift-pill #tier2Row.has-custom-bg:not(.is-light-bg) #autoTtsBtn.is-active {
         background-color: rgba(255, 255, 255, 0.09) !important;
       }
+      body.hands-free-active.hf-lift-pill #tier2Row.has-custom-bg.is-light-bg #personaDockBtn:not(.has-avatar),
+      body.hands-free-active.hf-lift-pill #tier2Row.has-custom-bg.is-light-bg #audioDockBtn,
+      body.hands-free-active.hf-lift-pill #tier2Row.has-custom-bg.is-light-bg #autoTtsBtn,
+      body.hands-free-active.hf-lift-pill #tier2Row.has-custom-bg.is-light-bg #scrubPlayBtn {
+        color: #707480 !important;
+      }
       body.hands-free-active.hf-lift-pill #tier2Row.has-custom-bg.is-light-bg #personaDockBtn:not(.has-avatar) svg,
       body.hands-free-active.hf-lift-pill #tier2Row.has-custom-bg.is-light-bg #audioDockBtn .t2-audio-icon-stage,
-      body.hands-free-active.hf-lift-pill #tier2Row.has-custom-bg.is-light-bg #autoTtsBtn svg {
-        opacity: 0.46 !important;
-        filter: drop-shadow(0 1px 2px rgba(255, 255, 255, 0.48));
-      }
+      body.hands-free-active.hf-lift-pill #tier2Row.has-custom-bg.is-light-bg #autoTtsBtn svg,
       body.hands-free-active.hf-lift-pill #tier2Row.has-custom-bg.is-light-bg #scrubPlayBtn svg {
-        opacity: 0.42 !important;
-        filter: drop-shadow(0 1px 2px rgba(255, 255, 255, 0.48));
+        opacity: 1 !important;
+        filter: drop-shadow(0 1px 1.5px rgba(255, 255, 255, 0.42));
       }
       body.hands-free-active.hf-lift-pill #tier2Row.has-custom-bg.is-light-bg #autoTtsBtn.is-active {
         background-color: rgba(0, 0, 0, 0.08) !important;
@@ -3079,12 +3105,29 @@
       return false;
     }
 
+    // After interrupting AI TTS, let ttsAudio teardown/CoreAudio flush settle (~160 ms) BEFORE starting open chime so note 1 is never clipped
+    const preChimeSettleRem = lastTtsEndOrStopAt > 0
+      ? Math.max(0, 160 - (Date.now() - lastTtsEndOrStopAt))
+      : 0;
+    if (preChimeSettleRem > 0) {
+      await new Promise((r) => setTimeout(r, preChimeSettleRem));
+    }
+    if (
+      !state.handsFree ||
+      myHfStartToken !== hfMicStartToken ||
+      document.visibilityState === 'hidden' ||
+      state.micState !== 'idle' ||
+      state.micStarting
+    ) {
+      return false;
+    }
+
     // Play open chime BEFORE getUserMedia in forced 'playback' session and wait for actual EOF + acoustic tail
     const chimeStartedAt = Date.now();
     const ttsCooldownRem = lastTtsEndOrStopAt > 0
       ? Math.max(0, TTS_INTERRUPT_SETTLE_MS - (chimeStartedAt - lastTtsEndOrStopAt))
       : 0;
-    await playHandsFreeChime('open', { timeoutMs: 560, tailMs: 45, restoreSession: false });
+    await playHandsFreeChime('open', { timeoutMs: 1050, tailMs: 65, restoreSession: false });
 
     const remainingCooldown = Math.max(0, ttsCooldownRem - (Date.now() - chimeStartedAt));
     if (remainingCooldown > 0) {
@@ -3285,10 +3328,11 @@
     if (state.ttsPlayingMsgId) {
       lastTtsEndOrStopAt = Date.now();
     }
+    const hadLiveTtsForInterrupt = Boolean(wasAudioPhase || state.ttsPlayingMsgId);
     if (APP.tts && typeof APP.tts.stop === 'function') {
       APP.tts.stop('hf_interrupt');
     }
-    startHandsFreeMic({ fromUserGesture, silentOnFailure: false });
+    startHandsFreeMic({ fromUserGesture, skipUnlock: hadLiveTtsForInterrupt, silentOnFailure: false });
   }
 
   function handleMediaAction(actionId) {

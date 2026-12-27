@@ -122,6 +122,8 @@
   let ignoreInternalPauseUntil = 0;
   let ignoreBgPauseUntil = 0;
   let realAudioHasStartedPlaying = false;
+  let ttsAudioBoundChunkIndex = -1;
+  let ttsAudioBoundUrl = '';
   let activePlaybackEnvelope = null;
   let ttsAudioUnlockedByGesture = false;
   let bgKeepaliveUnlockedByGesture = false;
@@ -284,6 +286,7 @@
   ttsAudio.addEventListener('timeupdate', () => {
     if (!state.ttsPlayingMsgId || state.ttsPaused || state.ttsRepatching) return;
     if (!state.ttsCurrentChunk || !ttsAudio.src || isSilentAudioSrc(ttsAudio.src)) return;
+    if (ttsAudioBoundChunkIndex !== state.ttsActiveChunkIndex || !ttsAudioBoundUrl || ttsAudio.src !== ttsAudioBoundUrl) return;
     if (!realAudioHasStartedPlaying && !ttsAudio.paused && ttsAudio.currentTime > 0) {
       realAudioHasStartedPlaying = true;
       bus.emit('tts:playing', { msgId: state.ttsPlayingMsgId });
@@ -296,6 +299,7 @@
 
   ttsAudio.addEventListener('loadedmetadata', () => {
     if (!state.ttsPlayingMsgId || !state.ttsCurrentChunk || !ttsAudio.src || isSilentAudioSrc(ttsAudio.src)) return;
+    if (!ttsAudioBoundUrl || ttsAudio.src !== ttsAudioBoundUrl) return;
     const idx = state.ttsActiveChunkIndex;
     if (idx >= 0 && !state.ttsChunkActualSec[idx] && Number.isFinite(ttsAudio.duration) && ttsAudio.duration > 0) {
       state.ttsChunkActualSec[idx] = ttsAudio.duration * (state.ttsAppliedPitch || 1.0);
@@ -586,8 +590,8 @@
       return Promise.resolve(false);
     }
     const o = opts && typeof opts === 'object' ? opts : {};
-    const timeoutMs = Math.max(220, Math.min(1200, Number(o.timeoutMs) || 560));
-    const tailMs = Math.max(0, Math.min(200, Number(o.tailMs) || 45));
+    const timeoutMs = Math.max(320, Math.min(1500, Number(o.timeoutMs) || 1050));
+    const tailMs = Math.max(0, Math.min(200, Number(o.tailMs) || 65));
     const restoreSession = o.restoreSession !== false;
 
     uiChimeUrls.add(url);
@@ -625,13 +629,23 @@
       uiChimeResolve = finish;
 
       try {
+        if (!ttsAudio.paused) {
+          pauseTtsAudioInternally();
+        }
         ttsAudio.loop = false;
         try { ttsAudio.removeAttribute('loop'); } catch (_) {}
         ttsAudio.volume = 1.0;
         applyAudioRateSafely(ttsAudio, 1.0);
-        markInternalAudioTransition(340);
+        markInternalAudioTransition(420);
         ttsAudio.onloadedmetadata = null;
-        ttsAudio.onplaying = null;
+        ttsAudio.onplaying = () => {
+          if (settled || uiChimeToken !== myToken) return;
+          const durMs = (Number.isFinite(ttsAudio.duration) && ttsAudio.duration > 0)
+            ? Math.round(ttsAudio.duration * 1000)
+            : 320;
+          if (uiChimeTimer) clearTimeout(uiChimeTimer);
+          uiChimeTimer = setTimeout(() => finish(true), Math.max(480, durMs + tailMs + 220));
+        };
         ttsAudio.onended = () => {
           if (uiChimeToken !== myToken) return;
           if (tailMs > 0) {
@@ -687,6 +701,8 @@
 
   function detachAndUnloadTtsAudio(keepBgAlive = false) {
     stopUiChime(false);
+    ttsAudioBoundChunkIndex = -1;
+    ttsAudioBoundUrl = '';
     activePlaybackEnvelope = null;
     if (!keepBgAlive) {
       stopBgKeepalive();
@@ -5823,14 +5839,20 @@
 
     cancelPendingAudioSessionTimer();
     startBgKeepalive(false);
+    ttsAudioBoundChunkIndex = -1;
+    ttsAudioBoundUrl = '';
     state.ttsRepatching = true;
     ttsAudio.loop = false;
     try { ttsAudio.removeAttribute('loop'); } catch (_) {}
+    let repatchMetaLoaded = false;
     ttsAudio.onloadedmetadata = () => {
-      if (state.ttsSessionId !== sessionId) return;
+      if (state.ttsSessionId !== sessionId || ttsAudio.src !== nextUrl) return;
+      repatchMetaLoaded = true;
       if (progress > 0 && Number.isFinite(ttsAudio.duration) && ttsAudio.duration > 0) {
         try { ttsAudio.currentTime = Math.min(ttsAudio.duration - 0.05, progress * ttsAudio.duration); } catch (_) {}
       }
+      ttsAudioBoundChunkIndex = state.ttsActiveChunkIndex;
+      ttsAudioBoundUrl = nextUrl;
       state.ttsRepatching = false;
       applyAudioRateSafely(ttsAudio, playbackRate);
       updateScrubBarUI();
@@ -5838,7 +5860,11 @@
     ttsAudio.onended = oldOnEnded;
     ttsAudio.onerror = oldOnError;
     ttsAudio.onplaying = () => {
-      if (state.ttsSessionId === sessionId) {
+      if (state.ttsSessionId === sessionId && ttsAudio.src === nextUrl) {
+        if (repatchMetaLoaded) {
+          ttsAudioBoundChunkIndex = state.ttsActiveChunkIndex;
+          ttsAudioBoundUrl = nextUrl;
+        }
         realAudioHasStartedPlaying = true;
         applyAudioRateSafely(ttsAudio, playbackRate);
         bus.emit('tts:playing', { msgId: state.ttsPlayingMsgId });
@@ -6051,6 +6077,8 @@
         if (state.ttsResolveCurrentPlay === cancelHandle) state.ttsResolveCurrentPlay = null;
         if (state.ttsSeekInterrupt === seekHandle) state.ttsSeekInterrupt = null;
         if (state.ttsOnResumePrefetch) state.ttsOnResumePrefetch = null;
+        ttsAudioBoundChunkIndex = -1;
+        ttsAudioBoundUrl = '';
         if (state.ttsCurrentChunk === canonical) state.ttsCurrentChunk = null;
         state.ttsRepatching = false;
         activePlaybackEnvelope = null;
@@ -6072,6 +6100,7 @@
       state.ttsSeekInterrupt = seekHandle;
 
       let currentBlobUrl = '';
+      let metadataLoadedForCurrentUrl = false;
       let mediaErrorRetries = 0;
       const MAX_MEDIA_ERROR_RETRIES = 2;
       let loadAndPlayBlob = null;
@@ -6143,8 +6172,32 @@
         applyAudioRateSafely(ttsAudio, curRate);
       };
 
-      const applyStartOffsetIfReady = () => {
+      const bindActiveChunkIfCurrent = () => {
+        if (settled || state.ttsSessionId !== sessionId) return;
+        if (
+          metadataLoadedForCurrentUrl &&
+          currentBlobUrl &&
+          ttsAudio.src === currentBlobUrl &&
+          startOffsetApplied &&
+          ttsAudio.readyState >= 1 &&
+          Number.isFinite(ttsAudio.duration) &&
+          ttsAudio.duration > 0
+        ) {
+          ttsAudioBoundChunkIndex = state.ttsActiveChunkIndex;
+          ttsAudioBoundUrl = currentBlobUrl;
+        }
+      };
+
+      const applyStartOffsetIfReady = (fromMetadata = false) => {
         if (state.ttsSessionId !== sessionId) return;
+        if (!currentBlobUrl || ttsAudio.src !== currentBlobUrl) return;
+        if (fromMetadata) {
+          metadataLoadedForCurrentUrl = true;
+        }
+        if (!metadataLoadedForCurrentUrl) {
+          enforceRate();
+          return;
+        }
         if (!startOffsetApplied && Number.isFinite(ttsAudio.duration) && ttsAudio.duration > 0) {
           const targetTime = Math.max(0, Math.min(ttsAudio.duration - 0.05, safeStartFrac * ttsAudio.duration));
           try { ttsAudio.currentTime = targetTime; } catch (_) {}
@@ -6154,7 +6207,11 @@
             state.ttsPausedDuration = ttsAudio.duration;
           }
           state.ttsRepatching = false;
+        } else if (fromMetadata && safeStartFrac <= 0 && Number.isFinite(ttsAudio.currentTime) && ttsAudio.currentTime > 0.15) {
+          // Guard against iOS WebKit carrying over the previous chunk's EOF cursor onto the fresh blob
+          try { ttsAudio.currentTime = 0; } catch (_) {}
         }
+        bindActiveChunkIfCurrent();
         enforceRate();
         updateScrubBarUI();
       };
@@ -6164,12 +6221,16 @@
       ttsAudio.loop = false;
       try { ttsAudio.removeAttribute('loop'); } catch (_) {}
       ttsAudio.onerror = null;
-      ttsAudio.onloadedmetadata = applyStartOffsetIfReady;
+      ttsAudio.onloadedmetadata = () => applyStartOffsetIfReady(true);
       ttsAudio.onplaying = () => {
         if (state.ttsSessionId !== sessionId) return;
-        realAudioHasStartedPlaying = true;
-        enforceRate();
-        bus.emit('tts:playing', { msgId: state.ttsPlayingMsgId });
+        if (currentBlobUrl && ttsAudio.src === currentBlobUrl) {
+          realAudioHasStartedPlaying = true;
+          bindActiveChunkIfCurrent();
+          enforceRate();
+          updateScrubBarUI();
+          bus.emit('tts:playing', { msgId: state.ttsPlayingMsgId });
+        }
       };
       ttsAudio.onended = activeChunkOnEnded;
 
@@ -6275,6 +6336,9 @@
           finish(null, 'aborted');
           return;
         }
+        ttsAudioBoundChunkIndex = -1;
+        ttsAudioBoundUrl = '';
+        metadataLoadedForCurrentUrl = false;
         const nextUrl = URL.createObjectURL(blob);
         currentBlobUrl = nextUrl;
         retryIdx = 0;
@@ -6988,6 +7052,8 @@
           continue;
         }
 
+        ttsAudioBoundChunkIndex = -1;
+        ttsAudioBoundUrl = '';
         state.ttsActiveChunkIndex = i;
         state.ttsLastChunkFrac = startFrac;
         releaseWindowedSessionChunks(session, null, i);
@@ -7501,6 +7567,8 @@
           continue;
         }
 
+        ttsAudioBoundChunkIndex = -1;
+        ttsAudioBoundUrl = '';
         state.ttsActiveChunkIndex = i;
         state.ttsLastChunkFrac = startFrac;
         releaseWindowedSessionChunks(null, chunkBuffer, i);
@@ -7619,6 +7687,8 @@
   }
 
   function resetTtsScrubState() {
+    ttsAudioBoundChunkIndex = -1;
+    ttsAudioBoundUrl = '';
     state.ttsChunkWeights = [];
     state.ttsChunkActualSec = [];
     state.ttsChunkLoaded = [];
@@ -7697,9 +7767,23 @@
         if (state.ttsPausedDuration > 0) {
           frac = Math.max(0, Math.min(1, (state.ttsPausedTime || 0) / state.ttsPausedDuration));
         }
-      } else if (!state.ttsRepatching && ttsAudio.src && !isSilentAudioSrc(ttsAudio.src) && Number.isFinite(ttsAudio.duration) && ttsAudio.duration > 0) {
-        frac = Math.max(0, Math.min(1, (ttsAudio.currentTime || 0) / ttsAudio.duration));
-        state.ttsLastChunkFrac = frac;
+      } else if (
+        !state.ttsRepatching &&
+        state.ttsCurrentChunk &&
+        ttsAudioBoundChunkIndex === activeIdx &&
+        ttsAudioBoundUrl &&
+        ttsAudio.src === ttsAudioBoundUrl &&
+        !isSilentAudioSrc(ttsAudio.src) &&
+        Number.isFinite(ttsAudio.duration) &&
+        ttsAudio.duration > 0 &&
+        !(ttsAudio.ended && frac < 0.85)
+      ) {
+        const rawFrac = Math.max(0, Math.min(1, (ttsAudio.currentTime || 0) / ttsAudio.duration));
+        // Ignore single-frame stale EOF cursor carried over across chunk src swap before playback advances
+        if (!(frac < 0.15 && rawFrac > 0.92 && ttsAudio.readyState < 3)) {
+          frac = rawFrac;
+          state.ttsLastChunkFrac = frac;
+        }
       }
 
       const playedDur = completedDur + (model.durs[activeIdx] * frac);
@@ -7741,7 +7825,9 @@
     if (
       target.chunkIndex === state.ttsActiveChunkIndex &&
       state.ttsCurrentChunk &&
-      ttsAudio.src &&
+      ttsAudioBoundChunkIndex === target.chunkIndex &&
+      ttsAudioBoundUrl &&
+      ttsAudio.src === ttsAudioBoundUrl &&
       !isSilentAudioSrc(ttsAudio.src) &&
       Number.isFinite(ttsAudio.duration) &&
       ttsAudio.duration > 0
@@ -7800,6 +7886,7 @@
     pointerId: null,
     startX: 0,
     dragging: false,
+    captureEl: null,
     suppressClickUntil: 0
   };
 
@@ -7816,14 +7903,18 @@
     if (scrubDrag.pointerId === null) return;
     const wasDragging = scrubDrag.dragging;
     const pid = scrubDrag.pointerId;
+    const capEl = scrubDrag.captureEl || ttsScrubBar;
     scrubDrag.pointerId = null;
     scrubDrag.dragging = false;
+    scrubDrag.captureEl = null;
 
     if (ttsScrubBar) {
       ttsScrubBar.classList.remove('is-scrubbing');
+    }
+    if (capEl) {
       try {
-        if (ttsScrubBar.hasPointerCapture && ttsScrubBar.hasPointerCapture(pid)) {
-          ttsScrubBar.releasePointerCapture(pid);
+        if (capEl.hasPointerCapture && capEl.hasPointerCapture(pid)) {
+          capEl.releasePointerCapture(pid);
         }
       } catch (_) {}
     }
@@ -7839,47 +7930,75 @@
     }
   }
 
+  function beginExternalScrub(pointerId, clientX, captureEl = null) {
+    if (state.micState !== 'idle' || !state.ttsPlayingMsgId) return false;
+    if (computeTtsDurationModel().bufferedPct <= 0) return false;
+    scrubDrag.pointerId = pointerId;
+    scrubDrag.startX = clientX;
+    scrubDrag.dragging = false;
+    scrubDrag.captureEl = captureEl || ttsScrubBar;
+    return true;
+  }
+
+  function moveExternalScrub(pointerId, clientX) {
+    if (scrubDrag.pointerId === null || pointerId !== scrubDrag.pointerId) return false;
+    if (!state.ttsPlayingMsgId) {
+      finishScrubDrag(false);
+      return false;
+    }
+    if (!scrubDrag.dragging) {
+      if (Math.abs(clientX - scrubDrag.startX) < 6) return true;
+      scrubDrag.dragging = true;
+      state.ttsScrubDragging = true;
+      if (ttsScrubBar) ttsScrubBar.classList.add('is-scrubbing');
+      const capEl = scrubDrag.captureEl || ttsScrubBar;
+      if (capEl) {
+        try { capEl.setPointerCapture(pointerId); } catch (_) {}
+      }
+    }
+    state.ttsScrubDragPct = getScrubClampedPctForClientX(clientX);
+    updateScrubBarUI();
+    return true;
+  }
+
+  function endExternalScrub(pointerId, clientX, commitSeek = true) {
+    if (scrubDrag.pointerId === null || pointerId !== scrubDrag.pointerId) return false;
+    if (commitSeek && scrubDrag.dragging && typeof clientX === 'number') {
+      state.ttsScrubDragPct = getScrubClampedPctForClientX(clientX);
+    }
+    finishScrubDrag(Boolean(commitSeek));
+    return true;
+  }
+
   if (ttsScrubBar) {
     ttsScrubBar.addEventListener('pointerdown', (e) => {
       if (state.micState !== 'idle') return;
       if (e.pointerType === 'mouse' && e.button !== 0) return;
       if (!state.ttsPlayingMsgId) return;
       if (computeTtsDurationModel().bufferedPct <= 0) return;
-      scrubDrag.pointerId = e.pointerId;
-      scrubDrag.startX = e.clientX;
-      scrubDrag.dragging = false;
+      if (state.handsFree) {
+        e.stopPropagation();
+      }
+      beginExternalScrub(e.pointerId, e.clientX, ttsScrubBar);
     });
 
     window.addEventListener('pointermove', (e) => {
       if (scrubDrag.pointerId === null || e.pointerId !== scrubDrag.pointerId) return;
-      if (!state.ttsPlayingMsgId) {
-        finishScrubDrag(false);
-        return;
-      }
-      if (!scrubDrag.dragging) {
-        if (Math.abs(e.clientX - scrubDrag.startX) < 6) return;
-        scrubDrag.dragging = true;
-        state.ttsScrubDragging = true;
-        ttsScrubBar.classList.add('is-scrubbing');
-        try { ttsScrubBar.setPointerCapture(e.pointerId); } catch (_) {}
-      }
-      state.ttsScrubDragPct = getScrubClampedPctForClientX(e.clientX);
-      updateScrubBarUI();
+      moveExternalScrub(e.pointerId, e.clientX);
     });
 
     window.addEventListener('pointerup', (e) => {
       if (scrubDrag.pointerId === null || e.pointerId !== scrubDrag.pointerId) return;
-      if (scrubDrag.dragging) state.ttsScrubDragPct = getScrubClampedPctForClientX(e.clientX);
-      finishScrubDrag(true);
+      endExternalScrub(e.pointerId, e.clientX, true);
     });
 
     window.addEventListener('pointercancel', (e) => {
       if (scrubDrag.pointerId === null || e.pointerId !== scrubDrag.pointerId) return;
-      finishScrubDrag(false);
+      endExternalScrub(e.pointerId, e.clientX, false);
     });
 
     ttsScrubBar.addEventListener('click', (e) => {
-      if (Date.now() < scrubDrag.suppressClickUntil) {
+      if (state.handsFree || Date.now() < scrubDrag.suppressClickUntil) {
         e.preventDefault();
         e.stopPropagation();
       }
@@ -7888,7 +8007,7 @@
 
   if (scrubPlayBtn) {
     scrubPlayBtn.addEventListener('click', () => {
-      if (state.micState !== 'idle') return;
+      if (state.handsFree || state.micState !== 'idle') return;
       if (Date.now() < scrubDrag.suppressClickUntil) return;
       if (state.ttsPlayingMsgId) {
         togglePlayback(state.ttsPlayingMsgId, true);
@@ -8344,7 +8463,16 @@
         } else {
           frac = Math.max(0, Math.min(1, Number(state.ttsLastChunkFrac) || 0));
         }
-      } else if (!state.ttsRepatching && ttsAudio.src && !isSilentAudioSrc(ttsAudio.src) && Number.isFinite(ttsAudio.duration) && ttsAudio.duration > 0) {
+      } else if (
+        !state.ttsRepatching &&
+        state.ttsCurrentChunk &&
+        ttsAudioBoundChunkIndex === activeIdx &&
+        ttsAudioBoundUrl &&
+        ttsAudio.src === ttsAudioBoundUrl &&
+        !isSilentAudioSrc(ttsAudio.src) &&
+        Number.isFinite(ttsAudio.duration) &&
+        ttsAudio.duration > 0
+      ) {
         frac = Math.max(0, Math.min(1, (ttsAudio.currentTime || 0) / ttsAudio.duration));
       } else {
         frac = Math.max(0, Math.min(1, Number(state.ttsLastChunkFrac) || 0));
@@ -8428,6 +8556,9 @@
     applyLiveSpeed: applyLiveSpeedToPlayingAudio,
     repatchPitch: repatchPlayingChunkWithCurrentPitch,
     seekPercent: seekActiveTtsToPercent,
+    beginExternalScrub,
+    moveExternalScrub,
+    endExternalScrub,
     updateIcons: updateTtsIcons,
     applyBtnState: applyTtsButtonState,
     getVoices: getVoicesForTtsModel,

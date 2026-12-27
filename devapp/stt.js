@@ -326,12 +326,12 @@
     }
   }
 
-  function synthRecChimeBlobUrl(notes, totalSec, targetRms = 0.275, peakCap = 0.72) {
+  function synthRecChimeBlobUrl(notes, totalSec, targetRms = 0.265, peakCap = 0.68) {
     const sr = 24000;
     const n = Math.max(240, Math.round(sr * totalSec));
     const buf = new Float32Array(n);
-    const attN = Math.max(1, Math.round(0.022 * sr));
-    const relN = Math.max(1, Math.round(0.045 * sr));
+    const attN = Math.max(1, Math.round(0.018 * sr));
+    const relN = Math.max(1, Math.round(0.048 * sr));
 
     for (let k = 0; k < notes.length; k++) {
       const { freq, start, dur, gain, h2, h3, tau } = notes[k];
@@ -344,8 +344,8 @@
         const rem = i1 - 1 - i;
         const rel = rem < relN ? 0.5 * (1 - Math.cos(Math.PI * (rem / relN))) : 1;
         const e1 = Math.exp(-t / tau);
-        const e2 = Math.exp(-t / (tau * 0.38));
-        const e3 = Math.exp(-t / (tau * 0.22));
+        const e2 = Math.exp(-t / (tau * 0.34));
+        const e3 = Math.exp(-t / (tau * 0.18));
         const s =
           Math.sin(2 * Math.PI * freq * t) * e1 +
           h2 * Math.sin(2 * Math.PI * freq * 2 * t) * e2 +
@@ -354,7 +354,7 @@
       }
     }
 
-    const lpB = 1 - Math.exp((-2 * Math.PI * 1800) / sr);
+    const lpB = 1 - Math.exp((-2 * Math.PI * 2400) / sr);
     let lpY = 0;
     for (let i = 0; i < n; i++) {
       lpY += lpB * (buf[i] - lpY);
@@ -404,18 +404,18 @@
       recChimeSilentUrl = encodeRecChimeWavDataUrl(new Float32Array(240), 8000);
     }
     if (!recChimeOpenUrl) {
-      // Warm velvet ascending bloom (C5 -> F5, 295 ms w/ 45 ms BT A2DP lead-in): ~10% softer, zero harsh attack
+      // Airy soft glass-celesta ascending bloom (G5 -> C6, 295 ms w/ 45 ms BT A2DP lead-in): brighter pitch, zero harsh attack
       recChimeOpenUrl = synthRecChimeBlobUrl([
-        { freq: 523.25, start: 0.045, dur: 0.145, gain: 0.88, h2: 0.075, h3: 0.008, tau: 0.115 },
-        { freq: 698.46, start: 0.122, dur: 0.168, gain: 1.00, h2: 0.075, h3: 0.008, tau: 0.125 }
-      ], 0.295, 0.275, 0.72);
+        { freq: 783.99, start: 0.045, dur: 0.135, gain: 0.86, h2: 0.045, h3: 0.004, tau: 0.110 },
+        { freq: 1046.50, start: 0.116, dur: 0.174, gain: 1.00, h2: 0.040, h3: 0.004, tau: 0.128 }
+      ], 0.295, 0.265, 0.68);
     }
     if (!recChimeCloseUrl) {
-      // Warm velvet descending tuck (E5 -> B4, 295 ms w/ 45 ms BT A2DP lead-in): loudness-matched to open chime
+      // Airy soft glass-celesta descending tuck (A5 -> E5, 295 ms w/ 45 ms BT A2DP lead-in): matched to open chime
       recChimeCloseUrl = synthRecChimeBlobUrl([
-        { freq: 659.25, start: 0.045, dur: 0.138, gain: 0.90, h2: 0.075, h3: 0.008, tau: 0.108 },
-        { freq: 493.88, start: 0.118, dur: 0.172, gain: 1.00, h2: 0.075, h3: 0.008, tau: 0.128 }
-      ], 0.295, 0.275, 0.72);
+        { freq: 880.00, start: 0.045, dur: 0.130, gain: 0.88, h2: 0.045, h3: 0.004, tau: 0.102 },
+        { freq: 659.25, start: 0.112, dur: 0.178, gain: 1.00, h2: 0.045, h3: 0.004, tau: 0.130 }
+      ], 0.295, 0.265, 0.68);
     }
     if (!recChimeAudio) {
       recChimeAudio = new Audio();
@@ -452,15 +452,11 @@
     if (!targetUrl) return Promise.resolve(false);
 
     const o = opts && typeof opts === 'object' ? opts : {};
-    const timeoutMs = Math.max(240, Math.min(1000, Number(o.timeoutMs) || 560));
-    const tailMs = Math.max(0, Math.min(180, Number(o.tailMs) || 45));
+    const timeoutMs = Math.max(320, Math.min(1500, Number(o.timeoutMs) || 1050));
+    const tailMs = Math.max(0, Math.min(200, Number(o.tailMs) || 65));
     const restoreSession = o.restoreSession !== false;
 
-    if (!state.ttsPlayingMsgId && APP.tts && typeof APP.tts.playUiChime === 'function') {
-      return APP.tts.playUiChime(targetUrl, { timeoutMs, tailMs, restoreSession });
-    }
-
-    return new Promise((resolve) => {
+    const playOnFallbackAudio = () => new Promise((resolve) => {
       if (!recChimeAudio) {
         resolve(false);
         return;
@@ -474,6 +470,7 @@
           clearTimeout(timer);
           timer = null;
         }
+        recChimeAudio.onplaying = null;
         recChimeAudio.onended = null;
         recChimeAudio.onerror = null;
         resolve(Boolean(ok));
@@ -483,6 +480,14 @@
         if (!recChimeAudio.paused) recChimeAudio.pause();
         recChimeAudio.loop = false;
         recChimeAudio.volume = 1.0;
+        recChimeAudio.onplaying = () => {
+          if (settled) return;
+          const durMs = (Number.isFinite(recChimeAudio.duration) && recChimeAudio.duration > 0)
+            ? Math.round(recChimeAudio.duration * 1000)
+            : 320;
+          if (timer) clearTimeout(timer);
+          timer = setTimeout(() => finish(true), Math.max(480, durMs + tailMs + 220));
+        };
         recChimeAudio.onended = () => {
           if (tailMs > 0) {
             if (timer) clearTimeout(timer);
@@ -507,6 +512,16 @@
         finish(false);
       }
     });
+
+    if (!state.ttsPlayingMsgId && APP.tts && typeof APP.tts.playUiChime === 'function') {
+      return APP.tts.playUiChime(targetUrl, { timeoutMs, tailMs, restoreSession }).then((ok) => {
+        if (ok) return true;
+        if (state.handsFree || (typeof document !== 'undefined' && document.visibilityState === 'hidden')) return false;
+        return playOnFallbackAudio();
+      });
+    }
+
+    return playOnFallbackAudio();
   }
 
   function clearPendingRecCloseChime() {
@@ -534,7 +549,7 @@
       if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
       if (state.micState === 'recording' || state.micStarting) return;
       if (state.ttsPlayingMsgId && !state.ttsPaused) return;
-      playRecChime('close', { timeoutMs: 560, tailMs: 30, restoreSession: true });
+      playRecChime('close', { timeoutMs: 1050, tailMs: 60, restoreSession: true });
     };
     if (settleMs > 0) {
       if (recCloseChimeSettleTimer) clearTimeout(recCloseChimeSettleTimer);
@@ -2599,6 +2614,7 @@
     document.body.classList.toggle('mic-starting', !startedInHandsFree);
     micBtn.disabled = true;
 
+    const wasTtsActiveBeforeMic = Boolean(state.ttsPlayingMsgId);
     bus.emit('mic:starting');
     if (document.activeElement && document.activeElement.blur) {
       document.activeElement.blur();
@@ -2609,14 +2625,28 @@
     releaseMicStreamAndRestoreAudio(false);
     state.micSessionDirty = true;
 
+    if (!state.handsFree && wasTtsActiveBeforeMic) {
+      await new Promise((r) => setTimeout(r, 150));
+      if (myStartToken !== micStartToken || state.micCancelPending || document.visibilityState === 'hidden') {
+        if (myStartToken === micStartToken) {
+          state.micStarting = false;
+          state.micCancelPending = false;
+          document.body.classList.remove('mic-starting');
+          micBtn.disabled = Boolean(state.handsFree);
+          releaseMicStreamAndRestoreAudio(true);
+        }
+        return false;
+      }
+    }
+
     const chimeStartTs = Date.now();
     const sinceRelease = lastMicReleasedAt > 0 ? (chimeStartTs - lastMicReleasedAt) : MIC_REOPEN_COOLDOWN_MS;
     const reopenWaitMs = sinceRelease < MIC_REOPEN_COOLDOWN_MS ? (MIC_REOPEN_COOLDOWN_MS - sinceRelease) : 0;
 
-    // Play open chime synchronously inside tap gesture in forced 'playback' session BEFORE switching to 'auto' & getUserMedia
+    // Play open chime in forced 'playback' session and wait for actual EOF + tail BEFORE switching to 'auto' & getUserMedia
     if (!state.handsFree) {
       clearPendingRecCloseChime();
-      await playRecChime('open', { timeoutMs: 560, tailMs: 45, restoreSession: false });
+      await playRecChime('open', { timeoutMs: 1050, tailMs: 65, restoreSession: false });
       recChimeUnlocked = true;
     }
 
