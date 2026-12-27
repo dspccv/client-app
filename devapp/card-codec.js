@@ -1142,15 +1142,11 @@
     if (persona.customModelEnabled) {
       if (persona.selfHostEnabled) {
         const m = cleanString(persona.selfHostManualModel || persona.selfHostModel).trim();
-        if (m) {
-          return { name: m, reasoning: cleanString(persona.selfHostReasoning || '') };
-        }
+        return m ? { name: m, reasoning: cleanString(persona.selfHostReasoning || '') } : null;
       }
       if (persona.customApiEnabled) {
         const m = cleanString(persona.customApiModel).trim();
-        if (m) {
-          return { name: m, reasoning: cleanString(persona.customApiReasoning || '') };
-        }
+        return m ? { name: m, reasoning: cleanString(persona.customApiReasoning || '') } : null;
       }
     }
 
@@ -1214,16 +1210,28 @@
       ? core.normalizeVoicePreset(voicePreset, voicePreset)
       : voicePreset;
 
-    const effTts = core && typeof core.inferPresetTtsId === 'function'
-      ? core.inferPresetTtsId(norm, norm.ttsId || '')
-      : cleanString(norm.ttsId || '');
+    const shModel = cleanString(norm.selfHostModel).trim();
+    const shVoice = cleanString(norm.selfHostVoice).trim();
+    const caModel = cleanString(norm.customApiModel).trim();
+    const caVoice = cleanString(norm.customApiVoice).trim();
+
+    let effTts = '';
+    if (norm.customModelEnabled && norm.selfHostEnabled) {
+      effTts = shModel;
+    } else if (norm.customModelEnabled && norm.customApiEnabled) {
+      effTts = caModel;
+    } else if (cleanString(norm.ttsId).trim()) {
+      effTts = cleanString(norm.ttsId).trim();
+    } else if (cleanString(norm.voiceId).trim()) {
+      effTts = 'fish-audio/s2.1-pro';
+    }
 
     let effVoice = cleanString(norm.voice || 'Puck');
     if (norm.customModelEnabled) {
-      if (norm.selfHostEnabled && cleanString(norm.selfHostVoice).trim()) {
-        effVoice = cleanString(norm.selfHostVoice).trim();
-      } else if (norm.customApiEnabled && cleanString(norm.customApiVoice).trim()) {
-        effVoice = cleanString(norm.customApiVoice).trim();
+      if (norm.selfHostEnabled && shVoice) {
+        effVoice = shVoice;
+      } else if (norm.customApiEnabled && caVoice) {
+        effVoice = caVoice;
       }
     }
 
@@ -1233,6 +1241,10 @@
       speed: typeof norm.speed === 'number' ? norm.speed : 1.0,
       pitch: typeof norm.pitch === 'number' ? norm.pitch : 1.0
     };
+    if (shModel) settings.selfHostModel = shModel;
+    if (shVoice) settings.selfHostVoice = shVoice;
+    if (caModel) settings.customApiModel = caModel;
+    if (caVoice) settings.customApiVoice = caVoice;
 
     if (typeof norm.serverSpeed === 'number' && norm.serverSpeed !== 1.0) settings.serverSpeed = norm.serverSpeed;
     if (cleanString(norm.voiceId).trim()) settings.voiceId = cleanString(norm.voiceId).trim();
@@ -1334,6 +1346,19 @@
 
     const locked = resolveLockedModelExport(p);
     if (locked) personaExport.lockedModel = locked;
+
+    // Preserve Self-Host / Custom API model names (strictly zero URLs & zero API keys; switches remain Off on import)
+    const shModel = cleanString(p.selfHostModel).trim();
+    const shManualModel = cleanString(p.selfHostManualModel).trim();
+    const shReason = cleanString(p.selfHostReasoning).trim();
+    if (shModel) personaExport.selfHostModel = shModel;
+    if (shManualModel) personaExport.selfHostManualModel = shManualModel;
+    if ((shModel || shManualModel) && shReason) personaExport.selfHostReasoning = shReason;
+
+    const caModel = cleanString(p.customApiModel).trim();
+    const caReason = cleanString(p.customApiReasoning).trim();
+    if (caModel) personaExport.customApiModel = caModel;
+    if (caModel && caReason) personaExport.customApiReasoning = caReason;
 
     if (p.aiHistoryAccess && p.aiHistoryAccess !== 'read_write') personaExport.aiHistoryAccess = cleanString(p.aiHistoryAccess);
     if (p.aiPersonaAccess && p.aiPersonaAccess !== 'read') personaExport.aiPersonaAccess = cleanString(p.aiPersonaAccess);
@@ -2731,13 +2756,11 @@
   function resolveVoiceModelDisplayName(voiceObj) {
     if (!voiceObj || typeof voiceObj !== 'object') return '';
     const ttsId = cleanString(voiceObj.ttsId || (voiceObj.settings && voiceObj.settings.ttsId)).trim();
+    if (!ttsId) return '';
     const catalog = (APP.cfg && Array.isArray(APP.cfg.TTS_MODELS)) ? APP.cfg.TTS_MODELS : [];
-    if (ttsId) {
-      const found = catalog.find((m) => m && m.id === ttsId);
-      if (found && found.name) return found.name;
-      return ttsId.includes('/') ? ttsId.split('/').pop() : ttsId;
-    }
-    return cleanString(voiceObj.name).trim();
+    const found = catalog.find((m) => m && m.id === ttsId);
+    if (found && found.name) return found.name;
+    return ttsId.includes('/') ? ttsId.split('/').pop() : ttsId;
   }
 
   function drawTopBrandPlaque(ctx, payload, theme, rectOpt) {

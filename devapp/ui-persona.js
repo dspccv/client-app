@@ -1219,10 +1219,13 @@
     if (persona.linkedVoice) {
       const entry = findVoicePresetEntry(persona.linkedVoice);
       if (entry && entry.preset) {
-        voicePreset = Object.assign({}, entry.preset, {
+        const srcVoice = (!useIndexed && entry.key === state.activeVoicePreset && state.voiceDraft)
+          ? state.voiceDraft
+          : entry.preset;
+        voicePreset = Object.assign({}, srcVoice, {
           name: ui.getPresetDisplayName(entry.key)
         });
-        voiceSamples = Array.isArray(entry.preset.samples) ? entry.preset.samples.slice() : [];
+        voiceSamples = Array.isArray(srcVoice.samples) ? srcVoice.samples.slice() : [];
       }
     }
     const sampleRefs = voiceSamples.length > 0 ? await computeVoiceSampleRefs(voiceSamples) : [];

@@ -3543,12 +3543,20 @@
 
   function getVoicePresetFingerprint(preset, sampleShas = null) {
     const norm = normalizeVoicePreset(preset || {}, preset || {});
-    const effTts = inferPresetTtsId(norm, '');
+    const effTts = (norm.customModelEnabled && norm.selfHostEnabled)
+      ? norm.selfHostModel
+      : ((norm.customModelEnabled && norm.customApiEnabled)
+        ? norm.customApiModel
+        : (norm.ttsId || (norm.voiceId ? 'fish-audio/s2.1-pro' : '')));
     const shas = Array.isArray(sampleShas)
       ? sampleShas.map((x) => String(x || '').trim().toLowerCase()).filter(Boolean).sort()
       : [];
     return JSON.stringify({
       ttsId: effTts,
+      selfHostModel: norm.selfHostModel,
+      selfHostVoice: norm.selfHostVoice,
+      customApiModel: norm.customApiModel,
+      customApiVoice: norm.customApiVoice,
       voice: norm.voice,
       speed: norm.speed,
       pitch: norm.pitch,

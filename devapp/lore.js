@@ -1809,12 +1809,17 @@
       firstMes,
       alternateGreetings,
       postHistoryInstructions,
-      // Never import endpoint URLs or API keys; locked model resolves separately against receiver's key
+      // Never import endpoint URLs or API keys; keep switches Off while preserving exported model names
       linkedModel: '',
       linkedReasoning: '',
       customModelEnabled: false,
       customApiEnabled: false,
+      customApiModel: typeof p.customApiModel === 'string' ? p.customApiModel.trim().slice(0, 160) : '',
+      customApiReasoning: core.normalizeLockReasoning(p.customApiReasoning),
       selfHostEnabled: false,
+      selfHostModel: typeof p.selfHostModel === 'string' ? p.selfHostModel.trim().slice(0, 160) : '',
+      selfHostManualModel: typeof p.selfHostManualModel === 'string' ? p.selfHostManualModel.trim().slice(0, 160) : '',
+      selfHostReasoning: core.normalizeLockReasoning(p.selfHostReasoning),
       aiHistoryAccess: p.aiHistoryAccess !== undefined ? core.normalizeAiHistoryAccess(p.aiHistoryAccess) : 'read_write',
       aiPersonaAccess: p.aiPersonaAccess !== undefined ? core.normalizeAiPersonaAccess(p.aiPersonaAccess) : 'read',
       ttsSpeechMode: core.normalizeTtsSpeechMode(p.ttsSpeechMode || p.speechFilter),
