@@ -908,12 +908,18 @@
     } else if (typeof endpointOverride === 'string' && endpointOverride.trim()) {
       state.activeLlmEndpointKey = endpointOverride.trim();
     }
+    const prevModelId = state.modelId;
     applyModelCapsOverride(target);
     state.modelId = target.id;
     state.modelLabel = target.label;
     coerceThinkingForModel(target);
     if (APP.ui) APP.ui.syncHeader();
-    if (shouldPersist) persistSettings();
+    if (shouldPersist) {
+      persistSettings();
+      if (target.supportsTools === false && target.id !== prevModelId) {
+        showToast(`${target.label} — chat only (no tools)`);
+      }
+    }
     fetchModelEndpointsCapabilities(target.id, (endpointOverride && typeof endpointOverride === 'object') ? endpointOverride : null);
   }
 
@@ -3414,22 +3420,37 @@
       }
     }
 
+    const appendToPlainSystem = (blockText) => {
+      if (!blockText) return;
+      if (out.length > 0 && out[0].role === 'system' && typeof out[0].content === 'string') {
+        out[0].content = `${out[0].content}\n\n${blockText}`;
+      } else {
+        out.unshift({ role: 'system', content: blockText });
+      }
+    };
+
     let block15EndIdx = -1;
     if (refTextChunks.length > 0 || refImageParts.length > 0) {
       const refBody = refTextChunks.join('\n\n') || '(Reference images attached)';
       const refEnvelopeText = plainMode
         ? `Reference material:\n${refBody}`
         : `<chat_reference readonly="true">\n${refBody}\n</chat_reference>`;
-      if (refImageParts.length > 0) {
-        out.push({
-          role: 'user',
-          content: [{ type: 'text', text: refEnvelopeText }].concat(refImageParts)
-        });
+      if (plainMode && refImageParts.length === 0) {
+        appendToPlainSystem(refEnvelopeText);
       } else {
-        out.push({ role: 'user', content: refEnvelopeText });
+        if (refImageParts.length > 0) {
+          out.push({
+            role: 'user',
+            content: [{ type: 'text', text: refEnvelopeText }].concat(refImageParts)
+          });
+        } else {
+          out.push({ role: 'user', content: refEnvelopeText });
+        }
+        if (!plainMode) {
+          out.push({ role: 'assistant', content: 'Reference context loaded.' });
+          block15EndIdx = out.length - 1;
+        }
       }
-      out.push({ role: 'assistant', content: 'Reference context loaded.' });
-      block15EndIdx = out.length - 1;
     }
 
     /* ---- BLOCK 2: CACHED ANCHOR + APPEND-ONLY SUMMARY EPISODES + CHRONOLOGICAL HISTORY ---- */
@@ -3465,8 +3486,12 @@
         b2HeadParts.push(plainMode ? `Context:\n${anchorText}` : `<chat_anchor>\n${anchorText}\n</chat_anchor>`);
       }
       if (summaryEpisodesXml) b2HeadParts.push(summaryEpisodesXml);
-      out.push({ role: 'user', content: b2HeadParts.join('\n\n') });
-      out.push({ role: 'assistant', content: 'Context acknowledged.' });
+      if (plainMode) {
+        appendToPlainSystem(b2HeadParts.join('\n\n'));
+      } else {
+        out.push({ role: 'user', content: b2HeadParts.join('\n\n') });
+        out.push({ role: 'assistant', content: 'Context acknowledged.' });
+      }
     }
 
     const activeSpeechModeForBuild = activePersona && typeof normalizeTtsSpeechMode === 'function'
@@ -3585,7 +3610,8 @@
           const onlySpeechHist = extractDialogueOnlySpeech(rawHist, { streaming: false });
           if (onlySpeechHist) rawHist = onlySpeechHist;
         }
-        const txt = applyHeardOffsetMarker(stripTtsTagsOutsideCode(rawHist, false), m.heardOffset);
+        const cleanHist = stripTtsTagsOutsideCode(rawHist, false);
+        const txt = plainMode ? cleanHist : applyHeardOffsetMarker(cleanHist, m.heardOffset);
         if (txt) {
           const spkLower = spk.toLowerCase();
           const isOtherSpeaker = Boolean(
@@ -3633,7 +3659,7 @@
     }
 
     if (normalizedTail.length > 0 && normalizedTail[0].role === 'assistant') {
-      normalizedTail.unshift({ role: 'user', content: '[Saved context]' });
+      normalizedTail.unshift({ role: 'user', content: plainMode ? 'Start.' : '[Saved context]' });
       if (block15EndIdx >= firstNonSysIdx) block15EndIdx += 1;
     }
 
@@ -3751,18 +3777,36 @@
           parts.push('Syntax & cadence lock: even if <style_example_only> omits tags/markers or uses long sentences, strictly follow the active TTS {{tag}}, sentence-cadence, and [[say]] rules above.');
         }
       }
+      if (plainMode) {
+        parts.push('(Text-only mode: no tools, web search, model switching, or app controls are available. Reply naturally in plain text and never pretend to run app actions.)');
+      }
       return parts;
+    };
+
+    const appendTailToUserMsg = (msgObj, tailText) => {
+      if (!msgObj || !tailText) return false;
+      if (typeof msgObj.content === 'string') {
+        msgObj.content = plainMode
+          ? (msgObj.content ? `${msgObj.content}\n\n${tailText}` : tailText)
+          : [{ type: 'text', text: msgObj.content }, { type: 'text', text: tailText }];
+        return true;
+      }
+      if (Array.isArray(msgObj.content)) {
+        const nextParts = msgObj.content.concat([{ type: 'text', text: tailText }]);
+        if (plainMode && nextParts.every((p) => p && p.type === 'text' && typeof p.text === 'string')) {
+          msgObj.content = nextParts.map((p) => p.text).join('\n\n');
+        } else {
+          msgObj.content = nextParts;
+        }
+        return true;
+      }
+      return false;
     };
 
     if (isHandoffEntrance) {
       const entranceText = buildBlock3Cues(true).join('\n\n');
       if (out.length > 0 && out[out.length - 1].role === 'user') {
-        const lastMsg = out[out.length - 1];
-        if (typeof lastMsg.content === 'string') {
-          lastMsg.content = [{ type: 'text', text: lastMsg.content }, { type: 'text', text: entranceText }];
-        } else if (Array.isArray(lastMsg.content)) {
-          lastMsg.content = lastMsg.content.concat([{ type: 'text', text: entranceText }]);
-        }
+        appendTailToUserMsg(out[out.length - 1], entranceText);
       } else {
         out.push({ role: 'user', content: entranceText });
       }
@@ -3780,19 +3824,12 @@
       const cueParts = buildBlock3Cues(false);
       if (cueParts.length > 0) {
         const combinedCue = cueParts.join('\n\n');
-        const lastMsg = out[out.length - 1];
-        if (typeof lastMsg.content === 'string') {
-          lastMsg.content = [{ type: 'text', text: lastMsg.content }, { type: 'text', text: combinedCue }];
-          appendedCueToLast = true;
-        } else if (Array.isArray(lastMsg.content)) {
-          lastMsg.content = lastMsg.content.concat([{ type: 'text', text: combinedCue }]);
-          appendedCueToLast = true;
-        }
+        appendedCueToLast = appendTailToUserMsg(out[out.length - 1], combinedCue);
       }
     }
 
-    // Explicit Prompt Caching (OpenRouter & Anthropic Direct: Breakpoint #1 on Block 1/1.5 + Breakpoint #2 on Block 2 tail)
-    if (enablePromptCaching && out.length > 0) {
+    // Explicit Prompt Caching (OpenRouter & Anthropic Direct: Breakpoint #1 on Block 1/1.5 + Breakpoint #2 on Block 2 tail; disabled in plainMode)
+    if (enablePromptCaching && !plainMode && out.length > 0) {
       const applyEphemeralCacheToMsg = (msg, excludeLastPart = false) => {
         if (!msg) return null;
         if (typeof msg.content === 'string' && msg.content.length > 0) {
@@ -4731,8 +4768,8 @@
       return;
     }
 
-    let activePromptCaching = usePromptCaching;
     let activeModelSupportsTools = modelSupportsTools;
+    let activePromptCaching = usePromptCaching && activeModelSupportsTools;
     const outgoingMessages = buildChatRequestMessages(
       chat,
       aiId,
@@ -5213,10 +5250,12 @@
             delete requestBody.tool_choice;
             if (toolRound === 0 && activeModelSupportsTools) {
               activeModelSupportsTools = false;
+              activePromptCaching = false;
+              showToast(`${capturedModelLabel} — chat only (no tools)`);
               requestBody.messages = buildChatRequestMessages(
                 chat,
                 aiId,
-                activePromptCaching,
+                false,
                 turnPlan,
                 activeSummary,
                 handoffOpts,
@@ -5789,7 +5828,9 @@
             role: 'user',
             content: toolRound > 0
               ? '[client_note: tool_results_ready] Answer the user directly based on the tool results above. If a tool failed or parameters were unclear, briefly explain why or ask one concise clarifying question.'
-              : '[client_note: empty_response_retry] Your previous response was empty. Reply directly to the user; if you are unsure how to complete the request or need missing details, explain briefly or ask one concise clarifying question.'
+              : (activeModelSupportsTools
+                ? '[client_note: empty_response_retry] Your previous response was empty. Reply directly to the user; if you are unsure how to complete the request or need missing details, explain briefly or ask one concise clarifying question.'
+                : 'Your previous reply was empty. Please reply directly to the user.')
           });
           aiMsg.liveThinking = 'Finalizing response…';
           APP.feed.scheduleStreamUpdate(aiMsg);
