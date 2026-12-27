@@ -406,7 +406,7 @@
     return activeCnt > 0 ? Math.sqrt(sumSq / activeCnt) : 0;
   }
 
-  function synthRecChimePcm(notes, totalSec, targetKRms = 0.092, peakCap = 0.24) {
+  function synthRecChimePcm(notes, totalSec, targetKRms = 0.094, peakCap = 0.23) {
     const sr = REC_CHIME_SR;
     const n = Math.max(240, Math.round(sr * totalSec));
     const buf = new Float32Array(n);
@@ -452,7 +452,7 @@
       buf[n - 1 - i] *= i / fadeN;
     }
 
-    // Calibrate narrowband chime slightly softer than broadband TTS K-RMS (0.175) so perceptual loudness sits right under speech
+    // Calibrate narrowband chime ~2.5 dB below broadband TTS K-RMS (0.175) so perceptual loudness sits right with speech
     const curKRms = measureChimeKWeightedRms(buf, sr);
     if (curKRms > 1e-6) {
       const scale = targetKRms / curKRms;
@@ -480,7 +480,7 @@
       const openPcm = synthRecChimePcm([
         { freq: 698.46, start: 0.004, dur: 0.076, gain: 0.88, tau: 0.044, att: 0.0035, rel: 0.020, h2: 0.11, tau2: 0.014, h3: 0.016, tau3: 0.008 },
         { freq: 932.33, start: 0.068, dur: 0.128, gain: 1.00, tau: 0.068, att: 0.0035, rel: 0.030, h2: 0.10, tau2: 0.016, h3: 0.014, tau3: 0.008 }
-      ], 0.200, 0.092, 0.24);
+      ], 0.200, 0.094, 0.23);
       recChimeOpenUrl = encodeRecChimeWavBlobUrl(openPcm, REC_CHIME_SR);
     }
     if (!recChimeCloseUrl) {
@@ -488,7 +488,7 @@
       const closePcm = synthRecChimePcm([
         { freq: 932.33, start: 0.004, dur: 0.070, gain: 0.86, tau: 0.038, att: 0.0035, rel: 0.018, h2: 0.10, tau2: 0.013, h3: 0.014, tau3: 0.007 },
         { freq: 698.46, start: 0.064, dur: 0.126, gain: 1.00, tau: 0.066, att: 0.0035, rel: 0.030, h2: 0.11, tau2: 0.015, h3: 0.015, tau3: 0.008 }
-      ], 0.195, 0.088, 0.23);
+      ], 0.195, 0.090, 0.22);
       recChimeCloseUrl = encodeRecChimeWavBlobUrl(closePcm, REC_CHIME_SR);
     }
     if (!recChimeAudio) {
@@ -1530,7 +1530,7 @@
     const dispMaxDb = Math.max(dispMinDb + 15, waveCeilingDb);
     const dbToNorm = (db) => {
       const u = Math.max(0, Math.min(1, (db - dispMinDb) / (dispMaxDb - dispMinDb)));
-      return Math.pow(u, 0.88);
+      return Math.pow(u, 0.88) * 0.85;
     };
 
     const floorNorm = dbToNorm(waveFloorDb);
@@ -1550,7 +1550,7 @@
     for (let i = 0; i < REC_WAVE_BAR_COUNT; i++) {
       const sample = waveHistory[i] || { db: -80, active: false };
       const norm = dbToNorm(sample.db);
-      const bh = Math.max(2.5, Math.min(plotH, norm * plotH));
+      const bh = Math.max(2.2, Math.min(plotH, norm * plotH));
       const bx = plotX + i * step + (step - barW) * 0.5;
       const by = plotBottom - bh;
 

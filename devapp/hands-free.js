@@ -1409,7 +1409,7 @@
     const dispMaxDb = Math.max(dispMinDb + 15, vadDisplayCeilingDb);
     const dbToPlotNorm = (db) => {
       const u = Math.max(0, Math.min(1, (db - dispMinDb) / (dispMaxDb - dispMinDb)));
-      return Math.pow(u, 0.88);
+      return Math.pow(u, 0.88) * 0.85;
     };
 
     const floorNorm = dbToPlotNorm(vadNoiseFloorDb);
@@ -1429,7 +1429,7 @@
     for (let i = 0; i < WAVE_BAR_COUNT; i++) {
       const sample = vadWaveHistory[i] || { db: -80, active: false };
       const norm = dbToPlotNorm(sample.db);
-      const h = Math.max(2.5, Math.min(plotH, norm * plotH));
+      const h = Math.max(2.2, Math.min(plotH, norm * plotH));
       const bx = plotX + i * step + (step - barW) * 0.5;
       const by = plotBottom - h;
 
