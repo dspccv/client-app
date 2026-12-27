@@ -259,6 +259,9 @@
   let recPendingCloseChime = false;
   let recCloseChimeFallbackTimer = null;
   let recCloseChimeSettleTimer = null;
+  let recChimeSeq = 0;
+  let lastRecChimeKind = '';
+  let lastRecChimeAt = 0;
 
   function encodeRecChimeWavDataUrl(samples, sampleRate) {
     const numFrames = samples.length;
@@ -442,6 +445,34 @@
     } catch (_) {}
   }
 
+  function clearPendingRecCloseChime() {
+    recPendingCloseChime = false;
+    if (recCloseChimeFallbackTimer) {
+      clearTimeout(recCloseChimeFallbackTimer);
+      recCloseChimeFallbackTimer = null;
+    }
+    if (recCloseChimeSettleTimer) {
+      clearTimeout(recCloseChimeSettleTimer);
+      recCloseChimeSettleTimer = null;
+    }
+  }
+
+  function stopRecChime(restoreSession = false) {
+    clearPendingRecCloseChime();
+    recChimeSeq += 1;
+    if (APP.tts && typeof APP.tts.stopUiChime === 'function') {
+      APP.tts.stopUiChime(Boolean(restoreSession));
+    }
+    if (recChimeAudio) {
+      recChimeAudio.onplaying = null;
+      recChimeAudio.onended = null;
+      recChimeAudio.onerror = null;
+      try {
+        if (!recChimeAudio.paused) recChimeAudio.pause();
+      } catch (_) {}
+    }
+  }
+
   function playRecChime(kind, opts = null) {
     if (state.handsFree) return Promise.resolve(false);
     if (typeof document !== 'undefined' && document.visibilityState === 'hidden') {
@@ -451,13 +482,35 @@
     const targetUrl = kind === 'open' ? recChimeOpenUrl : recChimeCloseUrl;
     if (!targetUrl) return Promise.resolve(false);
 
+    const nowMs = Date.now();
+    if (lastRecChimeKind === kind && (nowMs - lastRecChimeAt) < 450) {
+      return Promise.resolve(true);
+    }
+    lastRecChimeKind = kind;
+    lastRecChimeAt = nowMs;
+
+    const mySeq = ++recChimeSeq;
     const o = opts && typeof opts === 'object' ? opts : {};
     const timeoutMs = Math.max(320, Math.min(1500, Number(o.timeoutMs) || 1050));
     const tailMs = Math.max(0, Math.min(200, Number(o.tailMs) || 65));
     const restoreSession = o.restoreSession !== false;
 
+    const isStillValid = () => {
+      if (mySeq !== recChimeSeq) return false;
+      if (state.handsFree) return false;
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return false;
+      if (state.ttsPlayingMsgId && !state.ttsPaused) return false;
+      if (kind === 'open' && (!state.micStarting || state.micState !== 'idle')) return false;
+      if (kind === 'close' && (state.micState === 'recording' || state.micStarting)) return false;
+      return true;
+    };
+
+    if (recChimeAudio && !recChimeAudio.paused) {
+      try { recChimeAudio.pause(); } catch (_) {}
+    }
+
     const playOnFallbackAudio = () => new Promise((resolve) => {
-      if (!recChimeAudio) {
+      if (!recChimeAudio || !isStillValid()) {
         resolve(false);
         return;
       }
@@ -481,7 +534,7 @@
         recChimeAudio.loop = false;
         recChimeAudio.volume = 1.0;
         recChimeAudio.onplaying = () => {
-          if (settled) return;
+          if (settled || mySeq !== recChimeSeq) return;
           const durMs = (Number.isFinite(recChimeAudio.duration) && recChimeAudio.duration > 0)
             ? Math.round(recChimeAudio.duration * 1000)
             : 320;
@@ -489,6 +542,10 @@
           timer = setTimeout(() => finish(true), Math.max(480, durMs + tailMs + 220));
         };
         recChimeAudio.onended = () => {
+          if (mySeq !== recChimeSeq) {
+            finish(false);
+            return;
+          }
           if (tailMs > 0) {
             if (timer) clearTimeout(timer);
             timer = setTimeout(() => finish(true), tailMs);
@@ -516,24 +573,12 @@
     if (!state.ttsPlayingMsgId && APP.tts && typeof APP.tts.playUiChime === 'function') {
       return APP.tts.playUiChime(targetUrl, { timeoutMs, tailMs, restoreSession }).then((ok) => {
         if (ok) return true;
-        if (state.handsFree || (typeof document !== 'undefined' && document.visibilityState === 'hidden')) return false;
+        if (!isStillValid()) return false;
         return playOnFallbackAudio();
       });
     }
 
     return playOnFallbackAudio();
-  }
-
-  function clearPendingRecCloseChime() {
-    recPendingCloseChime = false;
-    if (recCloseChimeFallbackTimer) {
-      clearTimeout(recCloseChimeFallbackTimer);
-      recCloseChimeFallbackTimer = null;
-    }
-    if (recCloseChimeSettleTimer) {
-      clearTimeout(recCloseChimeSettleTimer);
-      recCloseChimeSettleTimer = null;
-    }
   }
 
   function flushPendingRecCloseChime(settleMs = 0) {
@@ -582,7 +627,7 @@
   });
 
   bus.on('tts:playing', () => {
-    clearPendingRecCloseChime();
+    stopRecChime(false);
   });
 
   /* =========================================================================
@@ -2158,7 +2203,7 @@
       state.micCancelPending = false;
       document.body.classList.remove('mic-starting');
       recMicWasOpenForChime = false;
-      clearPendingRecCloseChime();
+      stopRecChime(false);
       releaseMicStreamAndRestoreAudio(true);
       applyAppMicLock('idle');
       if (APP.tts) {
@@ -2198,7 +2243,7 @@
       playRecCloseChimeOnce();
     } else {
       recMicWasOpenForChime = false;
-      clearPendingRecCloseChime();
+      stopRecChime(false);
     }
     bus.emit('stt:stopping', { autoSend: false, canceled: true });
     releaseMicStreamAndRestoreAudio(true);
@@ -2223,7 +2268,7 @@
 
   function abortMicOnBackground() {
     recMicWasOpenForChime = false;
-    clearPendingRecCloseChime();
+    stopRecChime(false);
     if (state.micStarting) {
       micStartToken += 1;
       state.micStarting = false;
@@ -2645,7 +2690,7 @@
 
     // Play open chime in forced 'playback' session and wait for actual EOF + tail BEFORE switching to 'auto' & getUserMedia
     if (!state.handsFree) {
-      clearPendingRecCloseChime();
+      stopRecChime(false);
       await playRecChime('open', { timeoutMs: 1050, tailMs: 65, restoreSession: false });
       recChimeUnlocked = true;
     }
