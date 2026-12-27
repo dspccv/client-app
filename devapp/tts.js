@@ -5241,13 +5241,15 @@
         if (typeof samplingParams.topK === 'number') genConfig.topK = samplingParams.topK;
         if (typeof samplingParams.seed === 'number') genConfig.seed = samplingParams.seed;
       }
+      // Direct Google AI Studio Gemini TTS reads delivery/style direction from the prompt text
+      // (systemInstruction is ignored or rejected on TTS models); separate notes from transcript cleanly.
+      const gemPromptText = ttsInstructions
+        ? `# DIRECTOR'S NOTES (silent delivery instructions — NEVER read aloud):\n${ttsInstructions}\n\n#### TRANSCRIPT (read strictly verbatim):\n${chunkText}`
+        : chunkText;
       const gemBody = {
-        contents: [{ role: 'user', parts: [{ text: chunkText }] }],
+        contents: [{ role: 'user', parts: [{ text: gemPromptText }] }],
         generationConfig: genConfig
       };
-      if (ttsInstructions) {
-        gemBody.systemInstruction = { parts: [{ text: ttsInstructions }] };
-      }
       const gemUrl = `${gemBase}/models/${encodeURIComponent(gemModel)}:generateContent`;
       resp = await fetch(gemUrl, {
         method: 'POST',
