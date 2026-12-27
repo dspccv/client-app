@@ -735,7 +735,7 @@
       customProviderEntries.map((e) => ({
         id: e.id,
         apiKey: sanitizeApiKey((e && e.apiKey) || ''),
-        url: normalizeEndpointUrl((e && e.url) || '')
+        url: normalizeEndpointUrl((e && e.url) || '', { forOpenAiCompat: true })
       }))
     );
     state.customProviderKeys = normalized;
@@ -934,12 +934,12 @@
       urlInp.value = entry.url || '';
 
       urlInp.addEventListener('input', () => {
-        entry.url = normalizeEndpointUrl(urlInp.value || '');
+        entry.url = normalizeEndpointUrl(urlInp.value || '', { forOpenAiCompat: true });
         updateBadge();
         persistCustomProviderKeys(false);
       });
       urlInp.addEventListener('change', () => {
-        const clean = normalizeEndpointUrl(urlInp.value || '');
+        const clean = normalizeEndpointUrl(urlInp.value || '', { forOpenAiCompat: true });
         entry.url = clean;
         if (urlInp.value !== clean) urlInp.value = clean;
         updateBadge();
@@ -947,7 +947,7 @@
         persistCustomProviderKeys(true, shouldFetch ? entry : null);
       });
       urlInp.addEventListener('blur', () => {
-        const clean = normalizeEndpointUrl(urlInp.value || '');
+        const clean = normalizeEndpointUrl(urlInp.value || '', { forOpenAiCompat: true });
         entry.url = clean;
         if (urlInp.value !== clean) urlInp.value = clean;
         updateBadge();
@@ -982,7 +982,7 @@
         e.stopPropagation();
         if (state.micState !== 'idle') return;
         const cleanK = sanitizeApiKey(inp.value || '');
-        const cleanU = normalizeEndpointUrl(urlInp.value || '');
+        const cleanU = normalizeEndpointUrl(urlInp.value || '', { forOpenAiCompat: true });
         entry.apiKey = cleanK;
         entry.url = cleanU;
         if (inp.value !== cleanK) inp.value = cleanK;

@@ -155,7 +155,7 @@
         }
       } else if (prof && prof.caps && prof.caps.voice && vp.voice) {
         const friendlyVoice = (APP.tts && typeof APP.tts.resolveVoiceName === 'function')
-          ? APP.tts.resolveVoiceName(vp.voice, effectiveTtsId)
+          ? APP.tts.resolveVoiceName(effectiveTtsId, vp.voice)
           : String(vp.voice || '').trim();
         if (friendlyVoice) {
           voiceLabel = engineName ? `${engineName} · ${friendlyVoice}` : friendlyVoice;
@@ -2903,6 +2903,19 @@
       customApiRefreshBtn.addEventListener('click', (e) => {
         e.stopPropagation();
         if (state.micState !== 'idle' || customApiRefreshBtn.disabled) return;
+        if (customApiUrlInput) {
+          const cleanU = normalizeEndpointUrl(customApiUrlInput.value, { forOpenAiCompat: true });
+          state.personaDraft.customApiUrl = cleanU;
+          state.personaDraft.customApiProvider = 'auto';
+          if (customApiUrlInput.value !== cleanU) customApiUrlInput.value = cleanU;
+        }
+        if (customApiKeyInput) {
+          const cleanK = sanitizeApiKey(customApiKeyInput.value);
+          state.personaDraft.customApiKey = cleanK;
+          if (customApiKeyInput.value !== cleanK) customApiKeyInput.value = cleanK;
+        }
+        syncPersonaUI();
+        persistSettings();
         if (APP.chat && typeof APP.chat.fetchModelsForEndpoint === 'function') {
           APP.chat.fetchModelsForEndpoint(getDraftEndpointConfigForBlock('custom_api'), { showFeedback: true, force: true });
         }

@@ -16,10 +16,10 @@
   } = cfg;
   const {
     persistSettings,
-    getTtsProfile, inferPresetTtsId, getTtsTagMode, ttsModelSupportsTagPack, ttsModelSupportsPrompt,
+    getTtsProfile, inferBasePresetTtsId, inferPresetTtsId, getTtsTagMode, ttsModelSupportsTagPack, ttsModelSupportsPrompt,
     normalizeTagPack, parseStageTagsInput,
     clampTtsTemperature, clampTtsTopP, clampTtsTopK,
-    normalizeTtsSeed, sanitizeApiKey, normalizeEndpointUrl, normalizeSelfHostUrl, detectCustomApiProvider, getProviderDisplayLabel,
+    normalizeTtsSeed, sanitizeApiKey, normalizeEndpointUrl, normalizeSelfHostUrl, detectCustomApiProvider, getProviderDisplayLabel, findGlobalKeyForProvider, getVoiceEndpointConfig,
     getTtsVendorIcon,
     clampDspMacroPercent, clampDspEqDb, normalizeDspPreset, generateVoiceId, normalizeVoicePreset,
     resolveVoicePresetKey, getPersonasLinkedToVoice, ensureVoicePresetsNormalized, isVoiceDraftDirty,
@@ -263,9 +263,31 @@
     const effectiveTtsId = inferPresetTtsId(vp, state.ttsId);
     const prof = getTtsProfile(effectiveTtsId);
     const engineName = getTtsEngineShortName(effectiveTtsId);
+    const isCustomOverride = Boolean(vp.customModelEnabled && (vp.selfHostEnabled || vp.customApiEnabled));
+    const ep = isCustomOverride && typeof getVoiceEndpointConfig === 'function' ? getVoiceEndpointConfig(vp) : null;
+    const isNonOrOverride = Boolean(ep && !ep.isOpenRouter);
+
+    if (isNonOrOverride) {
+      const customVoice = String(vp.selfHostEnabled ? (vp.selfHostVoice || '') : (vp.customApiVoice || '')).trim();
+      const headLbl = vp.selfHostEnabled
+        ? (vp.selfHostModel && vp.selfHostModel.trim() ? `Self-Host · ${vp.selfHostModel.trim()}` : 'Self-Host')
+        : (engineName && engineName !== 'TTS' ? engineName : (ep.providerLabel || 'Custom API'));
+      const parts = [headLbl];
+      if (customVoice) {
+        parts.push(prof && prof.provider === 'fish' ? (formatShortVoiceId(customVoice) || customVoice) : customVoice);
+      } else if (prof && prof.provider === 'fish' && typeof vp.voiceId === 'string' && vp.voiceId.trim()) {
+        const shortId = formatShortVoiceId(vp.voiceId);
+        if (shortId) parts.push(shortId);
+      }
+      return `<span class="os-row-sub-text">${escapeHtml(parts.join(' · '))}</span>`;
+    }
+
     const parts = [engineName];
     const samples = Array.isArray(vp.samples) ? vp.samples : [];
     const hasSamples = samples.length > 0;
+    const customOrVoice = (vp.customModelEnabled && vp.customApiEnabled && typeof vp.customApiVoice === 'string')
+      ? vp.customApiVoice.trim()
+      : '';
 
     if (prof && prof.provider === 'fish') {
       if (hasSamples) {
@@ -274,8 +296,8 @@
           : 'Sample';
         const suffix = samples.length > 1 ? ` +${samples.length - 1}` : '';
         parts.push(`${firstName}${suffix}`);
-      } else if (typeof vp.voiceId === 'string' && vp.voiceId.trim()) {
-        const shortId = formatShortVoiceId(vp.voiceId);
+      } else if (customOrVoice || (typeof vp.voiceId === 'string' && vp.voiceId.trim())) {
+        const shortId = formatShortVoiceId(customOrVoice || vp.voiceId);
         if (shortId) parts.push(shortId);
       }
     } else if (prof && prof.caps && prof.caps.samples && hasSamples) {
@@ -285,9 +307,9 @@
       const suffix = samples.length > 1 ? ` +${samples.length - 1}` : '';
       parts.push(`${firstName}${suffix}`);
     } else if (prof && prof.caps && prof.caps.voice) {
-      const voiceName = (APP.tts && typeof APP.tts.resolveVoiceName === 'function')
+      const voiceName = customOrVoice || ((APP.tts && typeof APP.tts.resolveVoiceName === 'function')
         ? APP.tts.resolveVoiceName(effectiveTtsId, vp.voice)
-        : (typeof vp.voice === 'string' ? vp.voice.trim() : '');
+        : (typeof vp.voice === 'string' ? vp.voice.trim() : ''));
       if (voiceName) parts.push(voiceName);
     }
 
@@ -1016,6 +1038,11 @@
     return (p && p.name && p.name.trim()) ? p.name.trim() : key;
   }
 
+  function getEffectiveVoiceTtsId(draftOverride = null) {
+    const d = (draftOverride && typeof draftOverride === 'object') ? draftOverride : state.voiceDraft;
+    return inferPresetTtsId(d, state.ttsId);
+  }
+
   function captureLiveVoiceDraft(overrideName) {
     const rawSamples = Array.isArray(state.voiceDraft.samples)
       ? state.voiceDraft.samples.map((s) => Object.assign({}, s))
@@ -1045,7 +1072,7 @@
         tagPack: normalizeTagPack(state.voiceDraft.tagPack),
         customModelEnabled: Boolean(state.voiceDraft && state.voiceDraft.customModelEnabled),
         customApiEnabled: Boolean(state.voiceDraft && state.voiceDraft.customApiEnabled),
-        customApiUrl: normalizeEndpointUrl((state.voiceDraft && state.voiceDraft.customApiUrl) || ''),
+        customApiUrl: normalizeEndpointUrl((state.voiceDraft && state.voiceDraft.customApiUrl) || '', { forNativeGemini: true }),
         customApiKey: sanitizeApiKey((state.voiceDraft && state.voiceDraft.customApiKey) || ''),
         customApiModel: String((state.voiceDraft && state.voiceDraft.customApiModel) || '').trim(),
         customApiVoice: String((state.voiceDraft && state.voiceDraft.customApiVoice) || '').trim(),
@@ -1106,11 +1133,13 @@
     if (core.getTagPackSignature && core.getTagPackSignature(aDraft.tagPack) !== core.getTagPackSignature(bDraft.tagPack)) return true;
     if (Boolean(aDraft.customModelEnabled) !== Boolean(bDraft.customModelEnabled)) return true;
     if (Boolean(aDraft.customApiEnabled) !== Boolean(bDraft.customApiEnabled)) return true;
-    if (normalizeEndpointUrl(aDraft.customApiUrl || '') !== normalizeEndpointUrl(bDraft.customApiUrl || '')) return true;
+    if (normalizeEndpointUrl(aDraft.customApiUrl || '', { forNativeGemini: true }) !== normalizeEndpointUrl(bDraft.customApiUrl || '', { forNativeGemini: true })) return true;
+    if (sanitizeApiKey(aDraft.customApiKey || '') !== sanitizeApiKey(bDraft.customApiKey || '')) return true;
     if (String(aDraft.customApiModel || '').trim() !== String(bDraft.customApiModel || '').trim()) return true;
     if (String(aDraft.customApiVoice || '').trim() !== String(bDraft.customApiVoice || '').trim()) return true;
     if (Boolean(aDraft.selfHostEnabled) !== Boolean(bDraft.selfHostEnabled)) return true;
     if (normalizeSelfHostUrl(aDraft.selfHostUrl || '') !== normalizeSelfHostUrl(bDraft.selfHostUrl || '')) return true;
+    if (sanitizeApiKey(aDraft.selfHostApiKey || '') !== sanitizeApiKey(bDraft.selfHostApiKey || '')) return true;
     if (String(aDraft.selfHostModel || '').trim() !== String(bDraft.selfHostModel || '').trim()) return true;
     if (String(aDraft.selfHostVoice || '').trim() !== String(bDraft.selfHostVoice || '').trim()) return true;
     return false;
@@ -1125,7 +1154,7 @@
     }
     state.activeVoicePreset = key;
     const saved = state.voicePresets[key];
-    const resolvedTtsId = inferPresetTtsId(saved, state.ttsId);
+    const resolvedTtsId = inferBasePresetTtsId(saved, state.ttsId);
     if (!saved.ttsId && resolvedTtsId) {
       saved.ttsId = resolvedTtsId;
     }
@@ -1207,8 +1236,9 @@
 
   async function openTagPackStageEditor(stageId) {
     if (state.micState !== 'idle') return;
-    if (!ttsModelSupportsTagPack(state.ttsId)) return;
-    if (getTtsTagMode(state.ttsId) === 'gemini') return;
+    const effTtsId = getEffectiveVoiceTtsId();
+    if (!ttsModelSupportsTagPack(effTtsId)) return;
+    if (getTtsTagMode(effTtsId) === 'gemini') return;
     if (!state.voiceDraft || state.voiceDraft.tagPackEnabled === false) return;
     if (!APP.modal || typeof APP.modal.openTextEditor !== 'function') return;
 
@@ -1216,7 +1246,7 @@
     if (!stageMeta) return;
 
     const tp = normalizeTagPack(state.voiceDraft.tagPack);
-    if (getTtsTagMode(state.ttsId) === 'fish' && tp.fishOverrideEnabled) return;
+    if (getTtsTagMode(effTtsId) === 'fish' && tp.fishOverrideEnabled) return;
     if (stageId === 'fx' && tp.fxRate === 'off') return;
 
     const currentVal = (tp.stages[stageId] && typeof tp.stages[stageId].tags === 'string')
@@ -1249,7 +1279,7 @@
 
   async function openTagPackTtsSystemPromptEditor() {
     if (state.micState !== 'idle') return;
-    if (!ttsModelSupportsPrompt(state.ttsId)) return;
+    if (!ttsModelSupportsPrompt(getEffectiveVoiceTtsId())) return;
     if (!state.voiceDraft || state.voiceDraft.tagPackEnabled === false) return;
     if (!APP.modal || typeof APP.modal.openTextEditor !== 'function') return;
 
@@ -1277,7 +1307,7 @@
 
   async function openTagPackVoiceDirectionEditor() {
     if (state.micState !== 'idle') return;
-    if (!ttsModelSupportsPrompt(state.ttsId)) return;
+    if (!ttsModelSupportsPrompt(getEffectiveVoiceTtsId())) return;
     if (!state.voiceDraft || state.voiceDraft.tagPackEnabled === false) return;
     if (!APP.modal || typeof APP.modal.openTextEditor !== 'function') return;
 
@@ -1305,7 +1335,8 @@
 
   async function openTagPackFishOverrideEditor() {
     if (state.micState !== 'idle') return;
-    if (!ttsModelSupportsTagPack(state.ttsId) || ttsModelSupportsPrompt(state.ttsId)) return;
+    const effTtsId = getEffectiveVoiceTtsId();
+    if (!ttsModelSupportsTagPack(effTtsId) || ttsModelSupportsPrompt(effTtsId)) return;
     if (!state.voiceDraft || state.voiceDraft.tagPackEnabled === false) return;
     if (!APP.modal || typeof APP.modal.openTextEditor !== 'function') return;
 
@@ -1334,8 +1365,10 @@
 
   function pickDefaultAvailableTtsId() {
     const models = Array.isArray(TTS_MODELS) ? TTS_MODELS : [];
-    const hasOrKey = Boolean((state.apiKeys && state.apiKeys.openrouter || '').trim());
-    const hasElevenKey = Boolean((state.apiKeys && state.apiKeys.elevenlabs || '').trim());
+    const orMatch = typeof findGlobalKeyForProvider === 'function' ? findGlobalKeyForProvider('openrouter') : null;
+    const elMatch = typeof findGlobalKeyForProvider === 'function' ? findGlobalKeyForProvider('elevenlabs') : null;
+    const hasOrKey = Boolean((orMatch && orMatch.apiKey) || (state.apiKeys && state.apiKeys.openrouter || '').trim());
+    const hasElevenKey = Boolean((elMatch && elMatch.apiKey) || (state.apiKeys && state.apiKeys.elevenlabs || '').trim());
     const geminiDefault = models.find((t) => t && t.id === 'google/gemini-3.8-flash-lite-tts')
       || models.find((t) => t && String(t.id || '').startsWith('google/gemini'));
     if (hasOrKey && geminiDefault) return geminiDefault.id;
@@ -1399,7 +1432,7 @@
 
     const isAct = targetKey === state.activeVoicePreset;
     const savedSrc = state.voicePresets[targetKey];
-    const resolvedTtsId = isAct ? state.ttsId : inferPresetTtsId(savedSrc, state.ttsId);
+    const resolvedTtsId = isAct ? state.ttsId : inferBasePresetTtsId(savedSrc, state.ttsId);
     const rawDraft = isAct
       ? captureLiveVoiceDraft()
       : normalizeVoicePreset(Object.assign({}, savedSrc, { ttsId: resolvedTtsId }), savedSrc);
@@ -2030,9 +2063,11 @@
   }
 
   function syncScriptActionButtons() {
-    const caps = getTtsProfile(state.ttsId).caps;
+    const effTtsId = getEffectiveVoiceTtsId();
+    const ep = typeof getVoiceEndpointConfig === 'function' ? getVoiceEndpointConfig(state.voiceDraft) : null;
+    const caps = getTtsProfile(effTtsId).caps;
     const isMicLocked = state.micState !== 'idle';
-    const supported = Boolean(caps.sampleTranscript);
+    const supported = Boolean(caps.sampleTranscript && (!ep || ep.isOpenRouter));
     const hasText = Boolean(ttsSampleTranscriptInput && ttsSampleTranscriptInput.value.length > 0);
 
     if (ttsScriptClearBtn) {
@@ -2057,7 +2092,7 @@
     if (!saved) return;
     const prevTtsId = state.ttsId;
     const prevDraft = state.voiceDraft;
-    const nextTtsId = inferPresetTtsId(saved, state.ttsId);
+    const nextTtsId = inferBasePresetTtsId(saved, state.ttsId);
     if (!saved.ttsId && nextTtsId) {
       saved.ttsId = nextTtsId;
     }
@@ -2649,7 +2684,7 @@
         min: 0.00, max: 2.00, step: 0.05, valText: '1.00', minLabel: '0.00', maxLabel: '2.00',
         onInput: (val) => {
           if (state.micState !== 'idle') return;
-          const nextTemp = clampTtsTemperature(val, state.ttsId);
+          const nextTemp = clampTtsTemperature(val, getEffectiveVoiceTtsId());
           if (nextTemp !== state.voiceDraft.temperature) {
             stopTtsOnManualVoiceChange('manual_voice_change');
           }
@@ -2658,7 +2693,7 @@
           persistSettings();
         },
         onReset: () => {
-          const defTemp = getTtsProfile(state.ttsId).defaults.temperature;
+          const defTemp = getTtsProfile(getEffectiveVoiceTtsId()).defaults.temperature;
           if (defTemp !== state.voiceDraft.temperature) {
             stopTtsOnManualVoiceChange('manual_voice_change');
           }
@@ -2678,7 +2713,7 @@
         min: 0.01, max: 1.00, step: 0.01, valText: '0.95', minLabel: '0.01', maxLabel: '1.00',
         onInput: (val) => {
           if (state.micState !== 'idle') return;
-          const nextTopP = clampTtsTopP(val, state.ttsId);
+          const nextTopP = clampTtsTopP(val, getEffectiveVoiceTtsId());
           if (nextTopP !== state.voiceDraft.topP) {
             stopTtsOnManualVoiceChange('manual_voice_change');
           }
@@ -2687,7 +2722,7 @@
           persistSettings();
         },
         onReset: () => {
-          const defTopP = getTtsProfile(state.ttsId).defaults.topP;
+          const defTopP = getTtsProfile(getEffectiveVoiceTtsId()).defaults.topP;
           if (defTopP !== state.voiceDraft.topP) {
             stopTtsOnManualVoiceChange('manual_voice_change');
           }
@@ -2705,7 +2740,7 @@
         min: 1, max: 100, step: 1, valText: '40', minLabel: '1', maxLabel: '100',
         onInput: (val) => {
           if (state.micState !== 'idle') return;
-          const nextTopK = clampTtsTopK(val, state.ttsId);
+          const nextTopK = clampTtsTopK(val, getEffectiveVoiceTtsId());
           if (nextTopK !== state.voiceDraft.topK) {
             stopTtsOnManualVoiceChange('manual_voice_change');
           }
@@ -2714,7 +2749,7 @@
           persistSettings();
         },
         onReset: () => {
-          const defTopK = getTtsProfile(state.ttsId).defaults.topK;
+          const defTopK = getTtsProfile(getEffectiveVoiceTtsId()).defaults.topK;
           if (defTopK !== state.voiceDraft.topK) {
             stopTtsOnManualVoiceChange('manual_voice_change');
           }
@@ -3232,8 +3267,8 @@
           stopTtsOnManualVoiceChange('manual_voice_change');
         }
         state.voiceDraft[key] = val;
-        if (key === 'customApiKey' || key === 'customApiUrl') {
-          syncVoiceModelApiUI();
+        if (key === 'customApiKey' || key === 'customApiUrl' || key === 'customApiModel' || key === 'selfHostModel') {
+          syncTtsSamplingSlidersDisabledState();
         }
         syncAudioDirtyBar();
         persistSettings();
@@ -3252,7 +3287,7 @@
       el.addEventListener('blur', commitVal);
     };
 
-    bindVoiceApiInput(vCustomApiUrlInput, 'customApiUrl', (v) => normalizeEndpointUrl(v), 320);
+    bindVoiceApiInput(vCustomApiUrlInput, 'customApiUrl', (v) => normalizeEndpointUrl(v, { forNativeGemini: true }), 320);
     bindVoiceApiInput(vCustomApiKeyInput, 'customApiKey', (v) => sanitizeApiKey(v), 256);
     bindVoiceApiInput(vCustomApiModelInput, 'customApiModel', null, 160);
     bindVoiceApiInput(vCustomApiVoiceInput, 'customApiVoice', null, 128);
@@ -3291,7 +3326,11 @@
     const masterOn = Boolean(d.customModelEnabled);
     const apiOn = masterOn && Boolean(d.customApiEnabled);
     const shOn = masterOn && Boolean(d.selfHostEnabled) && !apiOn;
-    const overrideActive = apiOn || shOn;
+    const cleanVoiceKeyTop = sanitizeApiKey(d.customApiKey || '');
+    const cleanVoiceUrlTop = normalizeEndpointUrl(d.customApiUrl || '', { forNativeGemini: true });
+    const detProvTop = detectCustomApiProvider(cleanVoiceKeyTop, 'auto', cleanVoiceUrlTop);
+    const isOrKeyUsingBaseModel = Boolean(apiOn && detProvTop === 'openrouter' && !String(d.customApiModel || '').trim());
+    const overrideActive = shOn || (apiOn && !isOrKeyUsingBaseModel);
 
     if (audioBaseCardEl) {
       audioBaseCardEl.classList.toggle('is-muted-override', overrideActive);
@@ -3346,17 +3385,58 @@
       }
     };
     const vApiUrlEl = document.getElementById('voiceCustomApiUrlInput');
+    const vApiKeyEl = document.getElementById('voiceCustomApiKeyInput');
+    const vApiModelEl = document.getElementById('voiceCustomApiModelInput');
+    const vApiVoiceEl = document.getElementById('voiceCustomApiVoiceInput');
+    const hasCustomUrlOrKey = Boolean(cleanVoiceKeyTop || cleanVoiceUrlTop);
     if (vApiUrlEl) {
-      const cleanVoiceKey = sanitizeApiKey(d.customApiKey || '');
-      const cleanVoiceUrl = normalizeEndpointUrl(d.customApiUrl || '');
-      if (!cleanVoiceKey && !cleanVoiceUrl) {
+      if (!hasCustomUrlOrKey) {
         vApiUrlEl.placeholder = 'Auto (detect by key)';
       } else {
-        const detProv = detectCustomApiProvider(cleanVoiceKey, 'auto', cleanVoiceUrl);
-        vApiUrlEl.placeholder = (detProv === 'custom' && !cleanVoiceUrl && cleanVoiceKey)
+        vApiUrlEl.placeholder = (detProvTop === 'custom' && !cleanVoiceUrlTop && cleanVoiceKeyTop)
           ? 'Enter Endpoint URL'
-          : `Auto (${getProviderDisplayLabel(detProv, cleanVoiceUrl)})`;
+          : `Auto (${getProviderDisplayLabel(detProvTop, cleanVoiceUrlTop)})`;
       }
+    }
+    if (vApiKeyEl) {
+      let keyPh = 'API key...';
+      if (!cleanVoiceKeyTop && detProvTop !== 'custom' && typeof findGlobalKeyForProvider === 'function') {
+        const gMatch = findGlobalKeyForProvider(detProvTop);
+        if (gMatch && gMatch.apiKey) {
+          keyPh = `Using ${gMatch.source || 'AI Providers'}`;
+        }
+      }
+      vApiKeyEl.placeholder = keyPh;
+    }
+    if (vApiModelEl) {
+      const modelPhMap = {
+        gemini: 'Default: gemini-3.8-flash-lite-tts',
+        openai: 'Default: gpt-4o-mini-tts',
+        xai: 'Default: grok-voice-tts-1.0',
+        mistral: 'Default: voxtral-mini-tts-3-0',
+        elevenlabs: 'Default: eleven_flash_v2_5',
+        fish: 'Default: s2.1-pro',
+        openrouter: 'Use TTS dropdown above',
+        custom: 'e.g. tts-1'
+      };
+      vApiModelEl.placeholder = hasCustomUrlOrKey
+        ? (modelPhMap[detProvTop] || 'e.g. tts-1, s2.1-pro')
+        : 'e.g. gpt-4o-mini-tts, s2.1-pro';
+    }
+    if (vApiVoiceEl) {
+      const voicePhMap = {
+        gemini: 'Default: Puck',
+        openai: 'Default: alloy',
+        xai: 'Default: eve',
+        mistral: 'Default: voice_3150',
+        elevenlabs: 'Default: Rachel / voice_id',
+        fish: 'Reference ID (optional)',
+        openrouter: 'Optional override',
+        custom: 'Optional override'
+      };
+      vApiVoiceEl.placeholder = hasCustomUrlOrKey
+        ? (voicePhMap[detProvTop] || 'Optional override')
+        : 'Optional override';
     }
     setVal('voiceCustomApiUrlInput', d.customApiUrl);
     setVal('voiceCustomApiKeyInput', d.customApiKey);
@@ -3370,20 +3450,27 @@
 
   function syncTtsSamplingSlidersDisabledState() {
     ensureUnifiedAudioPanelFields();
-    const caps = getTtsProfile(state.ttsId).caps;
+    const effTtsId = getEffectiveVoiceTtsId();
+    const ep = typeof getVoiceEndpointConfig === 'function' ? getVoiceEndpointConfig(state.voiceDraft) : null;
+    const isDirectNonOr = Boolean(ep && !ep.isOpenRouter && (ep.mode === 'custom_api' || ep.mode === 'self_host'));
+    const baseCaps = getTtsProfile(state.ttsId).caps;
+    const caps = getTtsProfile(effTtsId).caps;
     const isMicLocked = state.micState !== 'idle';
+    const allowSamples = Boolean(caps.samples && (!ep || ep.isOpenRouter));
+    const allowSampleTranscript = Boolean(caps.sampleTranscript && (!ep || ep.isOpenRouter));
+    const allowSampling = !Boolean(ep && (ep.mode === 'self_host' || (ep.mode === 'custom_api' && ep.provider === 'openai')));
 
-    setRowVisibilityAndLock(audioVoiceRowEl, [voiceSelectBtnEl], Boolean(caps.voice), isMicLocked);
-    setRowVisibilityAndLock(ttsVoiceIdRow, [ttsVoiceIdInput], Boolean(caps.voiceId), isMicLocked);
-    setRowVisibilityAndLock(customSampleAccordionEl, [ttsSamplesAddBtn], Boolean(caps.samples), isMicLocked);
-    setRowVisibilityAndLock(ttsTranscriptWrap, [ttsSampleTranscriptInput], Boolean(caps.sampleTranscript), isMicLocked);
+    setRowVisibilityAndLock(audioVoiceRowEl, [voiceSelectBtnEl], Boolean(baseCaps.voice), isMicLocked);
+    setRowVisibilityAndLock(ttsVoiceIdRow, [ttsVoiceIdInput], Boolean(baseCaps.voiceId), isMicLocked);
+    setRowVisibilityAndLock(customSampleAccordionEl, [ttsSamplesAddBtn], allowSamples, isMicLocked);
+    setRowVisibilityAndLock(ttsTranscriptWrap, [ttsSampleTranscriptInput], allowSampleTranscript, isMicLocked);
     syncScriptActionButtons();
-    setRowVisibilityAndLock(ttsSeedRow, [ttsSeedInput], Boolean(caps.seed), isMicLocked);
-    setRowVisibilityAndLock(ttsTempBlock, [ttsTempSlider], Boolean(caps.temperature), isMicLocked);
-    setRowVisibilityAndLock(ttsTopPBlock, [ttsTopPSlider], Boolean(caps.topP), isMicLocked);
-    setRowVisibilityAndLock(ttsTopKBlock, [ttsTopKSlider], Boolean(caps.topK), isMicLocked);
+    setRowVisibilityAndLock(ttsSeedRow, [ttsSeedInput], Boolean(allowSampling && caps.seed), isMicLocked);
+    setRowVisibilityAndLock(ttsTempBlock, [ttsTempSlider], Boolean(allowSampling && caps.temperature), isMicLocked);
+    setRowVisibilityAndLock(ttsTopPBlock, [ttsTopPSlider], Boolean(allowSampling && caps.topP), isMicLocked);
+    setRowVisibilityAndLock(ttsTopKBlock, [ttsTopKSlider], Boolean(allowSampling && caps.topK), isMicLocked);
 
-    const hasAdvancedFields = Boolean(caps.seed || caps.samples);
+    const hasAdvancedFields = Boolean((allowSampling && caps.seed) || allowSamples);
     if (audioSlidersContainerEl) audioSlidersContainerEl.classList.remove('tts-hidden');
     if (audioProviderFieldsEl) audioProviderFieldsEl.classList.toggle('tts-hidden', !hasAdvancedFields);
     if (advancedSettingsAccordionEl) advancedSettingsAccordionEl.classList.remove('tts-hidden');
@@ -3394,9 +3481,9 @@
       else voicePresetMoreBtn.removeAttribute('aria-disabled');
     }
 
-    const tagMode = getTtsTagMode(state.ttsId);
+    const tagMode = isDirectNonOr && ep.mode === 'self_host' ? 'none' : getTtsTagMode(effTtsId);
     const supportsTagPack = tagMode !== 'none';
-    const isPromptedTts = supportsTagPack && ttsModelSupportsPrompt(state.ttsId);
+    const isPromptedTts = supportsTagPack && ttsModelSupportsPrompt(effTtsId);
     const isNonPromptedTagTts = supportsTagPack && !isPromptedTts;
     const tpOn = Boolean(state.voiceDraft && state.voiceDraft.tagPackEnabled !== false);
     const tp = normalizeTagPack(state.voiceDraft && state.voiceDraft.tagPack);
@@ -3505,7 +3592,9 @@
     ensureUnifiedAudioPanelFields();
 
     const d = state.voiceDraft;
-    const prof = getTtsProfile(state.ttsId);
+    const effTtsId = getEffectiveVoiceTtsId(d);
+    const baseProf = getTtsProfile(state.ttsId);
+    const prof = getTtsProfile(effTtsId);
     const ttsObj = TTS_MODELS.find((t) => t.id === state.ttsId) || null;
 
     if (voicePresetSelectLabel) {
@@ -3514,7 +3603,7 @@
 
     ttsSelectLabel.textContent = ttsObj ? ttsObj.name : (state.ttsId || TTS_MODELS[0].name);
     const baseVoiceLabel = APP.tts.resolveVoiceName(state.ttsId, d.voice);
-    const hasSampleOverride = Boolean(prof.caps.voice && prof.caps.samples && Array.isArray(d.samples) && d.samples.length > 0);
+    const hasSampleOverride = Boolean(baseProf.caps.voice && baseProf.caps.samples && Array.isArray(d.samples) && d.samples.length > 0);
     voiceSelectLabel.textContent = hasSampleOverride ? `${baseVoiceLabel} · Sample` : baseVoiceLabel;
 
     /* ARCHIVED: STT & Morph labels
@@ -3537,9 +3626,9 @@
     speedVal.textContent = `${d.speed.toFixed(2)}x`;
     pitchVal.textContent = `${d.pitch.toFixed(2)}x`;
 
-    const tempNum = clampTtsTemperature(d.temperature, state.ttsId);
-    const topPNum = clampTtsTopP(d.topP, state.ttsId);
-    const topKNum = clampTtsTopK(d.topK, state.ttsId);
+    const tempNum = clampTtsTemperature(d.temperature, effTtsId);
+    const topPNum = clampTtsTopP(d.topP, effTtsId);
+    const topKNum = clampTtsTopK(d.topK, effTtsId);
 
     if (ttsTempSlider) {
       ttsTempSlider.min = prof.ranges.tempMin.toFixed(2);

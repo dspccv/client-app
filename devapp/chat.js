@@ -344,6 +344,7 @@
     'moderation', 'omni-moderation',
     'live-', '-live', '-audio', 'audio-preview', 'realtime',
     'lyria', 'veo', 'sora', 'kling', 'runway', 'pika', 'luma', 'minimax-video', 'speech-', '-speech',
+    'playai', 'orpheus', 'grok-imagine', '-ocr',
     ':batch', '-batch', '/batch'
   ];
 
@@ -381,8 +382,12 @@
 
     // Google AI Studio non-chat models (aqa, bison, gecko, robotics, computer-use, etc.)
     if (providerHint === 'gemini') {
+      if (Array.isArray(raw.supportedGenerationMethods) && raw.supportedGenerationMethods.length > 0) {
+        if (!raw.supportedGenerationMethods.includes('generateContent')) return false;
+      }
       const bare = id.replace(/^models\//i, '');
-      if (/^(?:aqa|text-bison|chat-bison|embedding-|gemini-embedding|imagen-|veo-|lyria-|learnlm)/.test(bare)) return false;
+      if (/^(?:aqa|text-bison|chat-bison|embedding-|gemini-embedding|imagen-|veo-|lyria-|learnlm|gemma-3n-e)/.test(bare)) return false;
+      if (bare.includes('robotics') || bare.includes('computer-use') || bare.includes('deep-research')) return false;
     }
 
     const arch = raw.architecture || {};
@@ -405,7 +410,7 @@
     const cleanId = id.replace(/:free$/i, '');
 
     let base = '';
-    const displayName = raw && (raw.display_name || raw.name);
+    const displayName = raw && (raw.displayName || raw.display_name || raw.name);
     if (displayName && typeof displayName === 'string' && displayName.trim() && displayName.trim() !== id) {
       base = displayName
         .replace(/^(?:Google|Anthropic|OpenAI|xAI|DeepSeek|Meta|Mistral|MistralAI|Qwen|Cohere|Perplexity|Microsoft|NVIDIA|Amazon|AI21|Nous|MoonshotAI|Z\.AI|MiniMax|Inception)\s*:\s*/i, '')
@@ -498,7 +503,9 @@
       isQwenReasoning ||
       isGenericThinking;
 
-    const supportsReasoning = params.length > 0 ? hasReasoningParam : isKnownThinkingId;
+    const supportsReasoning = params.length > 0
+      ? hasReasoningParam
+      : (raw && typeof raw.thinking === 'boolean' ? raw.thinking : isKnownThinkingId);
 
     if (!supportsReasoning) {
       return { supportsReasoning: false, thinkingLevels: ['none'] };
@@ -744,20 +751,21 @@
       (obj.top_provider && obj.top_provider.max_completion_tokens) ||
       obj.max_completion_tokens ||
       obj.max_output_tokens ||
+      obj.outputTokenLimit ||
       0
     ) || 0;
 
     return applyModelCapsOverride({
       id,
       label: formatShortModelLabel(obj, providerHint),
-      fullName: (obj.display_name || obj.name || id),
+      fullName: (obj.displayName || obj.display_name || obj.name || id),
       supportsFlex,
       supportsReasoning,
       supportsTools,
       supportsPromptCaching: isOr,
       thinkingLevels,
       isFree,
-      contextLength: obj.context_length || obj.max_context_length || 0,
+      contextLength: obj.context_length || obj.max_context_length || obj.inputTokenLimit || 0,
       maxCompletionTokens,
       pricing: {
         prompt: promptPrice,
@@ -967,6 +975,21 @@
     }
 
     const cleanBase = base.replace(/\/chat\/completions$/i, '').replace(/\/models$/i, '');
+    if (ep.provider === 'gemini' && /^https?:\/\/generativelanguage\.googleapis\.com\b/i.test(cleanBase)) {
+      const nativeBase = cleanBase.replace(/\/openai$/i, '');
+      return {
+        url: `${nativeBase}/models?pageSize=1000`,
+        headers: {
+          Accept: 'application/json',
+          'x-goog-api-key': cleanKey
+        },
+        fallbackUrl: `${cleanBase}/models`,
+        fallbackHeaders: {
+          Accept: 'application/json',
+          Authorization: `Bearer ${cleanKey}`
+        }
+      };
+    }
     const url = `${cleanBase}/models`;
     const headers = { Accept: 'application/json' };
     if (cleanKey) {
@@ -1022,7 +1045,20 @@
     bus.emit('models:updated');
 
     try {
-      const resp = await fetch(reqInfo.url, { method: 'GET', headers: reqInfo.headers });
+      let resp = null;
+      try {
+        resp = await fetch(reqInfo.url, { method: 'GET', headers: reqInfo.headers });
+      } catch (primaryErr) {
+        if (!reqInfo.fallbackUrl) throw primaryErr;
+      }
+      if ((!resp || (!resp.ok && resp.status !== 401 && resp.status !== 403)) && reqInfo.fallbackUrl) {
+        try {
+          const fbResp = await fetch(reqInfo.fallbackUrl, { method: 'GET', headers: reqInfo.fallbackHeaders || reqInfo.headers });
+          if (fbResp.ok || !resp) resp = fbResp;
+        } catch (_) {
+          if (!resp) throw new Error('Network/CORS error');
+        }
+      }
       if (!resp.ok) {
         const errDetail = await parseResponseErrorText(resp);
         if (resp.status === 401 || resp.status === 403) {
@@ -1440,6 +1476,20 @@
     const spaceIdx = rawTail.indexOf(' ');
     const cleanTail = spaceIdx > 0 && spaceIdx < 24 ? rawTail.slice(spaceIdx + 1).trim() : rawTail.trim();
     return '…' + cleanTail;
+  }
+
+  function sanitizeModelIdForEndpoint(modelId, endpoint) {
+    const raw = String(modelId || '').trim();
+    if (!raw || !endpoint || endpoint.isOpenRouter || endpoint.mode === 'self_host') return raw;
+    const prov = String(endpoint.provider || '').toLowerCase();
+    if (prov === 'gemini') return raw.replace(/^(?:models|google)\//i, '').replace(/:free$/i, '');
+    if (prov === 'openai') return raw.replace(/^openai\//i, '').replace(/:free$/i, '');
+    if (prov === 'anthropic') return raw.replace(/^anthropic\//i, '').replace(/:free$/i, '');
+    if (prov === 'xai') return raw.replace(/^(?:x-ai|xai)\//i, '').replace(/:free$/i, '');
+    if (prov === 'deepseek') return raw.replace(/^deepseek\//i, '').replace(/:free$/i, '');
+    if (prov === 'mistral') return raw.replace(/^(?:mistralai|mistral)\//i, '').replace(/:free$/i, '');
+    if (prov === 'groq') return raw.replace(/:free$/i, '');
+    return raw;
   }
 
   function buildChatApiEndpoint(personaOverride = null) {
@@ -2230,9 +2280,10 @@
     }
 
     const buildCompressorRequestBody = (targetModel) => {
+      const compModelId = sanitizeModelIdForEndpoint(targetModel.id, endpoint);
       if (isAnthropic) {
         return {
-          model: targetModel.id,
+          model: compModelId,
           max_tokens: compMaxTokens,
           temperature: 0.2,
           system: sysPrompt,
@@ -2242,9 +2293,9 @@
       }
       const isOpenAiReasoningId =
         endpoint.provider === 'openai' &&
-        /(?:^|\/)(?:o1|o3|o4|gpt-5)(?:$|[.-])/i.test(String(targetModel.id || ''));
+        /(?:^|\/)(?:o1|o3|o4|gpt-5)(?:$|[.-])/i.test(String(compModelId || ''));
       const body = {
-        model: targetModel.id,
+        model: compModelId,
         messages: [
           { role: 'system', content: sysPrompt },
           { role: 'user', content: userPrompt }
@@ -4786,9 +4837,7 @@
       activeModelSupportsTools
     );
 
-    const apiModelId = (endpoint.provider === 'gemini' && /^models\//i.test(String(capturedModelId || '')))
-      ? String(capturedModelId).replace(/^models\//i, '')
-      : capturedModelId;
+    const apiModelId = sanitizeModelIdForEndpoint(capturedModelId, endpoint);
     const requestBody = {
       model: apiModelId,
       messages: outgoingMessages,
@@ -4916,12 +4965,18 @@
       } else if (endpoint.protocol !== 'anthropic' && endpoint.mode !== 'self_host' && capturedThinking !== 'none') {
         if (endpoint.provider === 'gemini') {
           // Google AI Studio OpenAI compatibility layer supports low / medium / high
-          const gemEffort = capturedThinking === 'xhigh'
+          requestBody.reasoning_effort = capturedThinking === 'xhigh'
             ? 'high'
             : (capturedThinking === 'minimal' ? 'low' : capturedThinking);
-          requestBody.reasoning_effort = gemEffort;
-        } else if (endpoint.provider === 'openai' || endpoint.provider === 'xai' || endpoint.provider === 'groq') {
-          requestBody.reasoning_effort = capturedThinking;
+        } else if (endpoint.provider === 'openai') {
+          requestBody.reasoning_effort = capturedThinking === 'xhigh' ? 'high' : capturedThinking;
+        } else if (endpoint.provider === 'xai') {
+          // xAI Grok reasoning_effort accepts low / high
+          requestBody.reasoning_effort = (capturedThinking === 'minimal' || capturedThinking === 'low') ? 'low' : 'high';
+        } else if (endpoint.provider === 'groq') {
+          requestBody.reasoning_effort = capturedThinking === 'xhigh'
+            ? 'high'
+            : (capturedThinking === 'minimal' ? 'low' : capturedThinking);
         }
       }
     }

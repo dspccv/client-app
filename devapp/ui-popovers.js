@@ -963,7 +963,7 @@
       const targetId = anchorEl.dataset.urlTarget || '';
       const kind = anchorEl.dataset.urlKind || 'llm';
       const targetInput = targetId ? document.getElementById(targetId) : null;
-      const normOpts = (kind === 'llm' || kind === 'all') ? { forOpenAiCompat: true } : null;
+      const normOpts = (kind === 'llm' || kind === 'all') ? { forOpenAiCompat: true } : (kind === 'tts' ? { forNativeGemini: true } : null);
       const curUrl = normalizeEndpointUrl((targetInput && targetInput.value) || '', normOpts);
       const list = (PROVIDER_URL_PRESETS && PROVIDER_URL_PRESETS[kind])
         || (PROVIDER_URL_PRESETS && PROVIDER_URL_PRESETS.llm)
@@ -1843,8 +1843,9 @@
     }
 
     if (type === 'tagPackReactivity' || type === 'tagPackTransition' || type === 'tagPackFxRate') {
-      const curTagMode = getTtsTagMode(state.ttsId);
-      if (!ttsModelSupportsTagPack(state.ttsId) || curTagMode === 'gemini' || !state.voiceDraft || state.voiceDraft.tagPackEnabled === false) {
+      const effTtsId = inferPresetTtsId(state.voiceDraft, state.ttsId);
+      const curTagMode = getTtsTagMode(effTtsId);
+      if (!ttsModelSupportsTagPack(effTtsId) || curTagMode === 'gemini' || !state.voiceDraft || state.voiceDraft.tagPackEnabled === false) {
         closePopover();
         return;
       }

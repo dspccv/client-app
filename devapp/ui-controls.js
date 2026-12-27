@@ -1140,7 +1140,9 @@
   }
 
   function getTtsEngineShortName(ttsId) {
-    const prof = getTtsProfile(ttsId);
+    const raw = String(ttsId || '').trim();
+    const low = raw.toLowerCase();
+    const prof = getTtsProfile(raw);
     const provider = prof && prof.provider ? prof.provider : '';
     if (provider === 'fish') return 'Fish Audio';
     if (provider === 'gemini') return 'Gemini TTS';
@@ -1148,8 +1150,10 @@
     if (provider === 'eleven') return 'ElevenLabs';
     if (provider === 'mistral') return 'Mistral Voxtral';
     if (provider === 'heygen') return 'HeyGen';
-    const found = Array.isArray(TTS_MODELS) ? TTS_MODELS.find((t) => t && t.id === ttsId) : null;
-    return (found && found.name) ? found.name : 'TTS';
+    if (/^(?:openai\/)?(?:gpt-4o-mini-tts|tts-1(?:-hd)?)$/i.test(low)) return 'OpenAI TTS';
+    const found = Array.isArray(TTS_MODELS) ? TTS_MODELS.find((t) => t && t.id === raw) : null;
+    if (found && found.name) return found.name;
+    return raw || 'TTS';
   }
 
   function formatShortVoiceId(rawId) {
