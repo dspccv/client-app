@@ -1767,10 +1767,12 @@
       idleTimeoutId = null;
       if (!state.handsFree || (phase !== 'listening' && phase !== 'countdown')) return;
       stopMicAmbient();
-      stopVad(true);
       stopCountdownVisuals();
       if (state.micState === 'recording' && APP.stt && typeof APP.stt.cancel === 'function') {
+        pauseVadPolling();
         APP.stt.cancel({ silent: true, playCloseChime: true });
+      } else {
+        stopVad(true);
       }
       setPhase('idle');
     }, HF_IDLE_TIMEOUT_MS);
@@ -2984,7 +2986,8 @@
           setPhase('transcribing');
           APP.stt.stop(false);
         } else if (APP.stt && typeof APP.stt.cancel === 'function') {
-          stopVad(true);
+          if (wasReadyListening) pauseVadPolling();
+          else stopVad(true);
           APP.stt.cancel({ silent: true, playCloseChime: wasReadyListening });
           setPhase('idle');
         } else {
@@ -3255,16 +3258,17 @@
     clearTimeout(fgResumeTimer);
     fgResumeTimer = null;
     clearIdleTimer();
+    const wasMicRecording = state.micState === 'recording';
+    const wasMicBusy = wasMicRecording || state.micState === 'transcribing' || state.micStarting;
+
     stopMicAmbient();
-    stopVad(true);
+    if (wasMicRecording) pauseVadPolling();
+    else stopVad(true);
     stopCountdownVisuals();
     stopHudLoop(true);
     resetAiWaveHistory();
     pendingResumeMicOnForeground = false;
     pendingAutoSendTransition = false;
-
-    const wasMicRecording = state.micState === 'recording';
-    const wasMicBusy = wasMicRecording || state.micState === 'transcribing' || state.micStarting;
 
     domControlsLocked = false;
     state.handsFree = false;
@@ -3434,7 +3438,7 @@
   bus.on('stt:stopping', (ev) => {
     stopMicAmbient();
     lastOpenChimedStream = null;
-    if (ev && (ev.background || ev.canceled)) {
+    if (ev && ev.background) {
       stopVad(true);
     } else {
       pauseVadPolling();
@@ -3522,7 +3526,9 @@
     clearTimeout(emptySttRestartTimer);
     emptySttRestartTimer = null;
     lastOpenChimedStream = null;
-    stopVad(true);
+    const deferVadClose = Boolean(APP.stt && typeof APP.stt.isDeferredReleaseActive === 'function' && APP.stt.isDeferredReleaseActive());
+    if (deferVadClose) pauseVadPolling();
+    else stopVad(true);
     stopCountdownVisuals();
     clearIdleTimer();
     pendingAutoSendTransition = false;
