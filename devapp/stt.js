@@ -405,28 +405,23 @@
     return activeCnt > 0 ? Math.sqrt(sumSq / activeCnt) : 0;
   }
 
-  function synthRecChimeBlobUrl(notes, totalSec, targetKRms = 0.188, peakCap = 0.50) {
+  function synthRecChimeBlobUrl(notes, totalSec, targetKRms = 0.172, peakCap = 0.40) {
     const sr = 24000;
     const n = Math.max(240, Math.round(sr * totalSec));
-    const dry = new Float32Array(n);
-    let seed = 0x51A7F3C9;
+    const buf = new Float32Array(n);
 
     for (let k = 0; k < notes.length; k++) {
       const nt = notes[k];
       const freq = nt.freq;
       const i0 = Math.max(0, Math.round(nt.start * sr));
       const i1 = Math.min(n, Math.round((nt.start + nt.dur) * sr));
-      const attN = Math.max(1, Math.round((nt.att || 0.008) * sr));
-      const relN = Math.max(1, Math.round((nt.rel || 0.065) * sr));
-      const detune = nt.detune !== undefined ? nt.detune : 0.0026;
-      const glide = nt.glide !== undefined ? nt.glide : 0.0045;
-      const tau = nt.tau || 0.095;
-      const h2 = nt.h2 !== undefined ? nt.h2 : 0.16;
-      const h3 = nt.h3 !== undefined ? nt.h3 : 0.055;
-      const h4 = nt.h4 !== undefined ? nt.h4 : 0.018;
-      const tap = nt.tap || 0;
-      let phase1 = 0;
-      let phase2 = 0.35;
+      const attN = Math.max(1, Math.round((nt.att || 0.0035) * sr));
+      const relN = Math.max(1, Math.round((nt.rel || 0.028) * sr));
+      const tau = nt.tau || 0.058;
+      const h2 = nt.h2 !== undefined ? nt.h2 : 0.11;
+      const h3 = nt.h3 !== undefined ? nt.h3 : 0.016;
+      const tau2 = nt.tau2 || 0.015;
+      const tau3 = nt.tau3 || 0.008;
 
       for (let i = i0; i < i1; i++) {
         const idx = i - i0;
@@ -434,51 +429,24 @@
         const att = idx < attN ? 0.5 * (1 - Math.cos(Math.PI * (idx / attN))) : 1;
         const rem = i1 - 1 - i;
         const rel = rem < relN ? 0.5 * (1 - Math.cos(Math.PI * (rem / relN))) : 1;
-        // Organic felt-mallet pitch settle + slight acoustic unison chorus
-        const instFreq = freq * (1 + glide * Math.exp(-t / 0.011));
-        const w = (2 * Math.PI * instFreq) / sr;
-        phase1 += w * (1 - detune * 0.5);
-        phase2 += w * (1 + detune * 0.5);
-        const e1 = Math.exp(-t / tau);
-        const e2 = Math.exp(-t / (tau * 0.42));
-        const e3 = Math.exp(-t / (tau * 0.22));
-        const e4 = Math.exp(-t / (tau * 0.11));
-        const body = 0.54 * Math.sin(phase1) + 0.46 * Math.sin(phase2);
-        const overtones =
-          h2 * Math.sin(phase1 * 2) * e2 +
-          h3 * Math.sin(phase1 * 2.996) * e3 +
-          h4 * Math.sin(phase1 * 3.98) * e4;
-        let strike = 0;
-        if (tap > 0 && t < 0.014) {
-          seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
-          const wn = (seed / 2147483648) - 1;
-          strike = tap * wn * Math.exp(-t / 0.0032) * Math.sin(2 * Math.PI * 1050 * t);
-        }
-        dry[i] += nt.gain * att * rel * (body * e1 + overtones + strike);
+        const w = 2 * Math.PI * freq * t;
+        const s =
+          Math.sin(w) * Math.exp(-t / tau) +
+          h2 * Math.sin(w * 2) * Math.exp(-t / tau2) +
+          h3 * Math.sin(w * 3) * Math.exp(-t / tau3);
+        buf[i] += nt.gain * att * rel * s;
       }
     }
 
-    // 3-tap micro-room diffusion + warm 3.4 kHz LPF for organic studio-polished decay
-    const buf = new Float32Array(n);
-    const d1 = Math.round(0.013 * sr);
-    const d2 = Math.round(0.025 * sr);
-    const d3 = Math.round(0.039 * sr);
-    const wetLpB = 1 - Math.exp((-2 * Math.PI * 2100) / sr);
-    const mainLpB = 1 - Math.exp((-2 * Math.PI * 3400) / sr);
-    let wetLpY = 0;
-    let mainLpY = 0;
+    // Gentle 4.2 kHz LPF keeps the crisp glassy iOS dictation ping without harsh digital edge
+    const lpB = 1 - Math.exp((-2 * Math.PI * 4200) / sr);
+    let lpY = 0;
     for (let i = 0; i < n; i++) {
-      let wSum = 0;
-      if (i >= d1) wSum += dry[i - d1] * 0.15;
-      if (i >= d2) wSum += dry[i - d2] * 0.09;
-      if (i >= d3) wSum += dry[i - d3] * 0.045;
-      wetLpY += wetLpB * (wSum - wetLpY);
-      const x = dry[i] + wetLpY;
-      mainLpY += mainLpB * (x - mainLpY);
-      buf[i] = mainLpY;
+      lpY += lpB * (buf[i] - lpY);
+      buf[i] = lpY;
     }
 
-    const fadeN = Math.min(n, Math.round(0.012 * sr));
+    const fadeN = Math.min(n, Math.round(0.006 * sr));
     for (let i = 0; i < fadeN; i++) {
       buf[n - 1 - i] *= i / fadeN;
     }
@@ -487,8 +455,8 @@
     const curKRms = measureChimeKWeightedRms(buf, sr);
     if (curKRms > 1e-6) {
       const scale = targetKRms / curKRms;
-      const knee = peakCap * 0.84;
-      const headroom = Math.max(0.04, peakCap - knee);
+      const knee = peakCap * 0.85;
+      const headroom = Math.max(0.03, peakCap - knee);
       for (let i = 0; i < n; i++) {
         let x = buf[i] * scale;
         const ax = Math.abs(x);
@@ -507,23 +475,18 @@
       recChimeSilentUrl = encodeRecChimeWavDataUrl(new Float32Array(240), 8000);
     }
     if (!recChimeOpenUrl) {
-      // Warm felt-marimba / Rhodes rising major-9th bloom (D4+A4 -> A4+E5+F#5, 245 ms, calibrated just above TTS)
+      // Classic iOS dictation begin: crisp rising perfect fourth (F5 -> Bb5, 200 ms, HFP-clean)
       recChimeOpenUrl = synthRecChimeBlobUrl([
-        { freq: 293.66, start: 0.006, dur: 0.165, gain: 0.62, tau: 0.095, h2: 0.18, h3: 0.06, h4: 0.02, tap: 0.14 },
-        { freq: 440.00, start: 0.008, dur: 0.145, gain: 0.34, tau: 0.085, h2: 0.12, h3: 0.04, h4: 0.01 },
-        { freq: 440.00, start: 0.066, dur: 0.174, gain: 0.68, tau: 0.115, h2: 0.16, h3: 0.05, h4: 0.018, tap: 0.12 },
-        { freq: 659.25, start: 0.070, dur: 0.170, gain: 0.44, tau: 0.105, h2: 0.10, h3: 0.025, h4: 0.008 },
-        { freq: 739.99, start: 0.076, dur: 0.160, gain: 0.22, tau: 0.082, h2: 0.06, h3: 0.01, h4: 0 }
-      ], 0.245, 0.188, 0.50);
+        { freq: 698.46, start: 0.004, dur: 0.076, gain: 0.88, tau: 0.044, att: 0.0035, rel: 0.020, h2: 0.11, tau2: 0.014, h3: 0.016, tau3: 0.008 },
+        { freq: 932.33, start: 0.068, dur: 0.128, gain: 1.00, tau: 0.068, att: 0.0035, rel: 0.030, h2: 0.10, tau2: 0.016, h3: 0.014, tau3: 0.008 }
+      ], 0.200, 0.172, 0.40);
     }
     if (!recChimeCloseUrl) {
-      // Warm descending cadence (A4+E5 -> D4+A3, 225 ms, calibrated just above TTS)
+      // Classic iOS dictation end: crisp falling perfect fourth (Bb5 -> F5, 195 ms, HFP-clean)
       recChimeCloseUrl = synthRecChimeBlobUrl([
-        { freq: 440.00, start: 0.006, dur: 0.145, gain: 0.60, tau: 0.082, h2: 0.15, h3: 0.045, h4: 0.014, tap: 0.12 },
-        { freq: 659.25, start: 0.006, dur: 0.115, gain: 0.26, tau: 0.065, h2: 0.08, h3: 0.02, h4: 0 },
-        { freq: 293.66, start: 0.062, dur: 0.158, gain: 0.72, tau: 0.110, h2: 0.18, h3: 0.05, h4: 0.015, tap: 0.10 },
-        { freq: 220.00, start: 0.066, dur: 0.154, gain: 0.34, tau: 0.105, h2: 0.20, h3: 0.05, h4: 0.01 }
-      ], 0.225, 0.182, 0.50);
+        { freq: 932.33, start: 0.004, dur: 0.070, gain: 0.86, tau: 0.038, att: 0.0035, rel: 0.018, h2: 0.10, tau2: 0.013, h3: 0.014, tau3: 0.007 },
+        { freq: 698.46, start: 0.064, dur: 0.126, gain: 1.00, tau: 0.066, att: 0.0035, rel: 0.030, h2: 0.11, tau2: 0.015, h3: 0.015, tau3: 0.008 }
+      ], 0.195, 0.165, 0.40);
     }
     if (!recChimeAudio) {
       recChimeAudio = new Audio();
@@ -745,7 +708,7 @@
   const REC_WAVE_POLL_MS = 40;
   const REC_WAVE_ZERO_REBUILD_TICKS = 45; // ~1.8 s grace window for BT HFP eSCO ramp-in
   const REC_WAVE_BAR_COUNT = 44;
-  const REC_CHIME_GUARD_MS = 265;
+  const REC_CHIME_GUARD_MS = 220;
   const REC_CAL_NORMAL_MS = 120;
   const REC_WAVE_FLOOR_MIN_DB = -78;
   const REC_WAVE_FLOOR_MAX_DB = -16;
