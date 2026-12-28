@@ -3681,7 +3681,7 @@ html:not(.t2-collapsed) .tier2-row:not(.is-collapsed) .t2-autotts svg {
   stroke-linejoin: round;
 }
 
-/* Uniform crisp dark downward backdrop under white icons strictly on expanded pills with a custom background image (both dark & light artwork; zero backdrop without image) */
+/* Crisp dark downward backdrop under white icons strictly on expanded pills with a custom background image (zero backdrop without image) */
 html:not(.t2-collapsed) .tier2-row.has-custom-bg:not(.is-collapsed) .t2-persona:not(.has-avatar) svg,
 html:not(.t2-collapsed) .tier2-row.has-custom-bg:not(.is-collapsed) .t2-audio-speaker,
 html:not(.t2-collapsed) .tier2-row.has-custom-bg:not(.is-collapsed) .t2-audio-eq,
@@ -3690,6 +3690,17 @@ html:not(.t2-collapsed) .tier2-row.has-custom-bg:not(.is-collapsed) .t2-mode-pil
   filter:
     drop-shadow(0 0.85px 0.75px rgba(0, 0, 0, 0.86))
     drop-shadow(0 1.8px 1.8px rgba(0, 0, 0, 0.54));
+}
+
+/* Slightly darker and tighter icon backdrop on light custom background images */
+html:not(.t2-collapsed) .tier2-row.has-custom-bg.is-light-bg:not(.is-collapsed) .t2-persona:not(.has-avatar) svg,
+html:not(.t2-collapsed) .tier2-row.has-custom-bg.is-light-bg:not(.is-collapsed) .t2-audio-speaker,
+html:not(.t2-collapsed) .tier2-row.has-custom-bg.is-light-bg:not(.is-collapsed) .t2-audio-eq,
+html:not(.t2-collapsed) .tier2-row.has-custom-bg.is-light-bg:not(.is-collapsed) .t2-scrub-btn svg,
+html:not(.t2-collapsed) .tier2-row.has-custom-bg.is-light-bg:not(.is-collapsed) .t2-mode-pill svg {
+  filter:
+    drop-shadow(0 0.75px 0.6px rgba(0, 0, 0, 0.94))
+    drop-shadow(0 1.4px 1.35px rgba(0, 0, 0, 0.66));
 }
 
 html.t2-collapsed .t2-handsfree svg,
