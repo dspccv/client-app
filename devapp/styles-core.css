@@ -2342,18 +2342,19 @@ html.t2-collapsed .chat-feed {
   flex-direction: column;
 }
 
-/* Exact 1:1 vertical bottom-to-top slate gradient matched pixel-by-pixel to IMG_8114.png:
-   - Spans bottom: 0 (#1e1f23) up to top: 25px (#000000 at top edge of 44px Tier-2 row, ~180.5px on iPhone 15 Pro Max)
-   - Two-stage curve with smooth slate plateau (#101012..#0e0e10) behind composer capsule and silky fade across Tier-2 row */
+/* Vertical bottom-to-top slate gradient backing aligned flush with Tier-2 top edge:
+   - Open pill: top: 4px (exact top edge of .t2-pill-shell)
+   - Collapsed pill: top: 10px (exact top edge of 44px circular Tier-2 buttons) */
 .bottom-dock::before {
   content: "";
   position: absolute;
   left: 0;
   right: 0;
-  top: 20px;
+  top: 4px;
   bottom: 0;
   z-index: -1;
   pointer-events: none;
+  transition: top 0.30s cubic-bezier(0.22, 1, 0.36, 1);
   background: linear-gradient(
     to top,
     #1e1f23 0%,
@@ -2372,17 +2373,23 @@ html.t2-collapsed .chat-feed {
   );
 }
 
-/* Silky 13-stop eased black text fade above the bottom dock (lowered 50% closer to pill):
-   - Open pill: top: -19px, height: 42px (starts 23px above pill top, 41px ramp meets ::before seamlessly at top: 20px)
-   - Collapsed pill: top: -18px, height: 42px (starts 22px above row top, 41px ramp meets ::before seamlessly at top: 20px)
+html.t2-collapsed .bottom-dock::before {
+  top: 10px;
+  transition: top 0.26s cubic-bezier(0.32, 0.72, 0, 1);
+}
+
+/* Silky 13-stop eased black text fade above the bottom dock:
+   - Percentage stops scale smoothly across screen sizes with --t2-pill-extra
+   - Open pill: reaches 100% solid at ~y=3.6..3.85px (flush above pill top edge y=4px), +2px overlap into ::before
+   - Collapsed pill: reaches 100% solid at y=9.8px (flush above button top edge y=10px), +2px overlap into ::before
    - left/right: 14px hugs the 16px chat text column without touching the native scrollbar */
 .bottom-dock::after {
   content: "";
   position: absolute;
   left: 14px;
   right: 14px;
-  top: -19px;
-  height: 42px;
+  top: calc(-38px - var(--t2-pill-extra) * 0.25);
+  height: calc(44px + var(--t2-pill-extra) * 0.25);
   z-index: -1;
   pointer-events: none;
   transition:
@@ -2390,26 +2397,26 @@ html.t2-collapsed .chat-feed {
     height 0.30s cubic-bezier(0.22, 1, 0.36, 1);
   background: linear-gradient(
     to bottom,
-    rgba(0, 0, 0, 0) 0px,
-    rgba(0, 0, 0, 0.014) 3.4px,
-    rgba(0, 0, 0, 0.059) 6.8px,
-    rgba(0, 0, 0, 0.136) 10.2px,
-    rgba(0, 0, 0, 0.240) 13.7px,
-    rgba(0, 0, 0, 0.365) 17.1px,
-    rgba(0, 0, 0, 0.500) 20.5px,
-    rgba(0, 0, 0, 0.635) 23.9px,
-    rgba(0, 0, 0, 0.760) 27.3px,
-    rgba(0, 0, 0, 0.864) 30.8px,
-    rgba(0, 0, 0, 0.941) 34.2px,
-    rgba(0, 0, 0, 0.986) 37.6px,
-    #000000 41px,
+    rgba(0, 0, 0, 0) 0%,
+    rgba(0, 0, 0, 0.014) 7.9%,
+    rgba(0, 0, 0, 0.059) 15.8%,
+    rgba(0, 0, 0, 0.136) 23.8%,
+    rgba(0, 0, 0, 0.240) 31.7%,
+    rgba(0, 0, 0, 0.365) 39.6%,
+    rgba(0, 0, 0, 0.500) 47.5%,
+    rgba(0, 0, 0, 0.635) 55.4%,
+    rgba(0, 0, 0, 0.760) 63.3%,
+    rgba(0, 0, 0, 0.864) 71.3%,
+    rgba(0, 0, 0, 0.941) 79.2%,
+    rgba(0, 0, 0, 0.986) 87.1%,
+    #000000 95%,
     #000000 100%
   );
 }
 
 html.t2-collapsed .bottom-dock::after {
-  top: -18px;
-  height: 42px;
+  top: -32px;
+  height: 44px;
   transition:
     top 0.26s cubic-bezier(0.32, 0.72, 0, 1),
     height 0.26s cubic-bezier(0.32, 0.72, 0, 1);
@@ -7059,19 +7066,19 @@ html.cs-override .bottom-dock::before {
 html.cs-override .bottom-dock::after {
   background: linear-gradient(
     to bottom,
-    rgba(var(--cs-chat-bg-rgb), 0) 0px,
-    rgba(var(--cs-chat-bg-rgb), 0.014) 3.4px,
-    rgba(var(--cs-chat-bg-rgb), 0.059) 6.8px,
-    rgba(var(--cs-chat-bg-rgb), 0.136) 10.2px,
-    rgba(var(--cs-chat-bg-rgb), 0.240) 13.7px,
-    rgba(var(--cs-chat-bg-rgb), 0.365) 17.1px,
-    rgba(var(--cs-chat-bg-rgb), 0.500) 20.5px,
-    rgba(var(--cs-chat-bg-rgb), 0.635) 23.9px,
-    rgba(var(--cs-chat-bg-rgb), 0.760) 27.3px,
-    rgba(var(--cs-chat-bg-rgb), 0.864) 30.8px,
-    rgba(var(--cs-chat-bg-rgb), 0.941) 34.2px,
-    rgba(var(--cs-chat-bg-rgb), 0.986) 37.6px,
-    var(--cs-chat-bg) 41px,
+    rgba(var(--cs-chat-bg-rgb), 0) 0%,
+    rgba(var(--cs-chat-bg-rgb), 0.014) 7.9%,
+    rgba(var(--cs-chat-bg-rgb), 0.059) 15.8%,
+    rgba(var(--cs-chat-bg-rgb), 0.136) 23.8%,
+    rgba(var(--cs-chat-bg-rgb), 0.240) 31.7%,
+    rgba(var(--cs-chat-bg-rgb), 0.365) 39.6%,
+    rgba(var(--cs-chat-bg-rgb), 0.500) 47.5%,
+    rgba(var(--cs-chat-bg-rgb), 0.635) 55.4%,
+    rgba(var(--cs-chat-bg-rgb), 0.760) 63.3%,
+    rgba(var(--cs-chat-bg-rgb), 0.864) 71.3%,
+    rgba(var(--cs-chat-bg-rgb), 0.941) 79.2%,
+    rgba(var(--cs-chat-bg-rgb), 0.986) 87.1%,
+    var(--cs-chat-bg) 95%,
     var(--cs-chat-bg) 100%
   );
 }
