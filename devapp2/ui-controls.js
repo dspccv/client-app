@@ -50,6 +50,9 @@
   const chatPreviewInputEl = document.getElementById('chatPreviewInput');
   const audioPanelFabCluster = document.getElementById('audioPanelFabCluster');
   const personaPanelFabCluster = document.getElementById('personaPanelFabCluster');
+  const dockGlassPlaqueEl = document.getElementById('dockGlassPlaque');
+  const personaPosterSheetEl = document.getElementById('personaPosterSheet');
+  const isUnifiedGlassDock = Boolean(dockGlassPlaqueEl);
 
   const fabLaunchTimers = new WeakMap();
 
@@ -103,7 +106,20 @@
   let lastPanelsMaxHPx = null;
   let previewNormalBottomPx = null;
 
+  function syncPosterDockHeight() {
+    if (!personaPosterSheetEl || !dockGlassPlaqueEl) return;
+    const h = Math.round(dockGlassPlaqueEl.offsetHeight || 0);
+    if (h > 40) {
+      personaPosterSheetEl.style.setProperty('--dock-glass-h-live', `${h}px`);
+    }
+  }
+
   function getFeedDefaultPadBottomPx() {
+    if (isUnifiedGlassDock) {
+      const dockH = bottomDock ? Math.round(bottomDock.getBoundingClientRect().height || 0) : 0;
+      if (dockH > 40) return Math.max(96, dockH + 28);
+      return 168 + lastFeedComposerExtraPx;
+    }
     if (document.documentElement.classList.contains('t2-collapsed')) {
       return Math.max(32, 154 - lastFeedComposerExtraPx);
     }
@@ -129,12 +145,14 @@
   }
 
   function syncFeedComposerExtra(animate = false) {
+    syncPosterDockHeight();
     if (!chatFeed || !composerCapsule) return;
     if (kbOverlayActive || state.micState !== 'idle' || state.micStarting) return;
     const attachTray = document.getElementById('attachTray');
     const attachH = attachTray ? Math.round(attachTray.offsetHeight || 0) : 0;
-    const capH = Math.round(composerCapsule.offsetHeight || 60);
-    const extra = Math.max(0, (capH - 60) + attachH);
+    const baseCapH = isUnifiedGlassDock ? 44 : 60;
+    const capH = Math.round(composerCapsule.offsetHeight || baseCapH);
+    const extra = Math.max(0, (capH - baseCapH) + attachH);
     if (extra === lastFeedComposerExtraPx) return;
     lastFeedComposerExtraPx = extra;
     if (animate) pulseFeedDockTransition(340);
@@ -296,7 +314,8 @@
   }
 
   function getNormalPanelsBottomPx() {
-    const rect = tier2Row.getBoundingClientRect();
+    const anchorEl = dockGlassPlaqueEl || tier2Row;
+    const rect = anchorEl ? anchorEl.getBoundingClientRect() : { height: 0, top: 0 };
     if (!rect.height) return 166;
     const shellRect = appShell.getBoundingClientRect();
     const refBottom = shellRect.height > 0 ? shellRect.bottom : getFullShellHeightPx();
@@ -374,6 +393,7 @@
     kbPanelLift = 0;
     bottomDock.style.bottom = '0px';
     bottomDock.style.paddingBottom = '';
+    if (personaPosterSheetEl) personaPosterSheetEl.style.setProperty('--poster-kb-lift', '0px');
     const hfOverlayClearEl = document.getElementById('handsFreeOverlay');
     if (hfOverlayClearEl) hfOverlayClearEl.style.removeProperty('--hf-dock-clearance');
     if (audioPanel) audioPanel.style.paddingBottom = '';
@@ -507,6 +527,7 @@
 
       bottomDock.style.bottom = `${kbHeight}px`;
       bottomDock.style.paddingBottom = '8px';
+      if (personaPosterSheetEl) personaPosterSheetEl.style.setProperty('--poster-kb-lift', `${kbHeight}px`);
       const dockH = Math.round(bottomDock.getBoundingClientRect().height || 140);
       const hfOverlayKbEl = document.getElementById('handsFreeOverlay');
       if (hfOverlayKbEl) hfOverlayKbEl.style.setProperty('--hf-dock-clearance', `${dockH + kbHeight}px`);
@@ -517,6 +538,7 @@
 
     bottomDock.style.bottom = '0px';
     bottomDock.style.paddingBottom = '';
+    if (personaPosterSheetEl) personaPosterSheetEl.style.setProperty('--poster-kb-lift', '0px');
 
     const normalBottom = getNormalPanelsBottomPx();
 
@@ -781,11 +803,14 @@
   let lastScrollBtnVisible = null;
   let scrollBtnRafId = null;
 
+  let personaPosterOpen = false;
+
   function updateScrollBottomBtn() {
     const distFromBottom = chatFeed.scrollHeight - chatFeed.scrollTop - chatFeed.clientHeight;
     const shouldShow =
       distFromBottom > 70 &&
       !state.activeBottomPanel &&
+      !personaPosterOpen &&
       !isAnyPickerOpen();
     if (shouldShow !== lastScrollBtnVisible) {
       lastScrollBtnVisible = shouldShow;
@@ -817,6 +842,9 @@
   function getAvailSingleWidth() {
     const capW = composerCapsule.clientWidth;
     if (!capW) return 140;
+    if (isUnifiedGlassDock) {
+      return Math.max(44, capW - 4 - 120 - 6 - 28);
+    }
     return Math.max(44, capW - 20 - 132 - 12 - 28);
   }
 
@@ -928,8 +956,9 @@
     composerCapsule.classList.add('is-expanded');
     state.isExpanded = true;
     chatInput.style.height = 'auto';
-    const targetHeight = Math.min(chatInput.scrollHeight, 156);
-    chatInput.style.height = `${Math.max(25, targetHeight)}px`;
+    const maxH = isUnifiedGlassDock ? 136 : 156;
+    const targetHeight = Math.min(chatInput.scrollHeight, maxH);
+    chatInput.style.height = `${Math.max(24, targetHeight)}px`;
     if (chatInput.dataset.jumpCaretEnd === '1') {
       chatInput.scrollTop = chatInput.scrollHeight;
     }
@@ -1036,6 +1065,9 @@
 
     if (ui.isVoicePresetContextMenuOpen && ui.isVoicePresetContextMenuOpen()) {
       ui.closeVoicePresetContextMenu();
+    }
+    if (nextPanel !== null && personaPosterOpen) {
+      setPersonaPosterOpen(false, { silent: true });
     }
     if (nextPanel !== null && isAnyPickerOpen()) {
       closePersonaPicker();
@@ -1164,12 +1196,16 @@
      ========================================================================= */
   const TIER2_COLLAPSED_STORAGE_KEY = 'OpenRouterPWA_Tier2Collapsed_v1';
   const TIER2_SWIPE_THRESHOLD_PX = 20;
-  let tier2Collapsed = document.documentElement.classList.contains('t2-collapsed');
-  try {
-    if (!tier2Collapsed && window.localStorage && window.localStorage.getItem(TIER2_COLLAPSED_STORAGE_KEY) === '1') {
-      tier2Collapsed = true;
-    }
-  } catch (_) {}
+  let tier2Collapsed = isUnifiedGlassDock ? false : document.documentElement.classList.contains('t2-collapsed');
+  if (isUnifiedGlassDock) {
+    document.documentElement.classList.remove('t2-collapsed');
+  } else {
+    try {
+      if (!tier2Collapsed && window.localStorage && window.localStorage.getItem(TIER2_COLLAPSED_STORAGE_KEY) === '1') {
+        tier2Collapsed = true;
+      }
+    } catch (_) {}
+  }
 
   let tier2LayoutSyncRaf = null;
   let tier2LayoutSyncUntil = 0;
@@ -1789,6 +1825,11 @@
   }
 
   function syncAutoTtsDebossFilter() {
+    if (isUnifiedGlassDock) {
+      if (autoTtsGlyphGroupEl) autoTtsGlyphGroupEl.removeAttribute('filter');
+      autoTtsDebossLastAttr = '';
+      return;
+    }
     const grp = ensureAutoTtsDebossSvg();
     if (!grp || !autoTtsBtn) return;
     const root = document.documentElement;
@@ -1824,6 +1865,14 @@
   }
 
   function setTier2Collapsed(nextCollapsed, opts = {}) {
+    if (isUnifiedGlassDock) {
+      tier2Collapsed = false;
+      document.documentElement.classList.remove('t2-collapsed');
+      if (tier2Row) tier2Row.classList.remove('is-collapsed', 'is-t2-morphing');
+      syncFloatingPanelsPosition();
+      updateScrollBottomBtn();
+      return;
+    }
     const next = Boolean(nextCollapsed);
     const changed = tier2Collapsed !== next;
 
@@ -1952,21 +2001,23 @@
   }
 
   function isPointInMicSwipeZone(clientX, clientY, target) {
-    if (!composerCapsule || !appShell) return false;
+    const swipeHost = dockGlassPlaqueEl || composerCapsule;
+    if (!swipeHost || !appShell) return false;
     if (isAnyOverlayBlockingMicSwipe()) return false;
+    if (target && target.closest && target.closest('#personaPosterSheet')) return false;
 
     const shellRect = appShell.getBoundingClientRect();
-    const capRect = composerCapsule.getBoundingClientRect();
+    const capRect = swipeHost.getBoundingClientRect();
     if (!capRect.height || !shellRect.width) return false;
 
     const capH = Math.max(60, capRect.height);
-    const zoneTop = capRect.top - capH * 0.80;
+    const zoneTop = isUnifiedGlassDock ? (capRect.top - 22) : (capRect.top - capH * 0.80);
     const zoneBottom = Math.min(shellRect.bottom - 14, capRect.bottom + capH * 0.38);
 
     if (clientX < shellRect.left || clientX > shellRect.right) return false;
     if (clientY < zoneTop || clientY > zoneBottom) return false;
 
-    // Exclude Persona Avatar button area (works in both expanded 70px and collapsed 44px pill states)
+    // Exclude Persona Avatar button area (reserved for upward swipe to open Persona Poster)
     if (target && target.closest && target.closest('#personaDockBtn')) return false;
     if (personaDockBtn) {
       const pr = personaDockBtn.getBoundingClientRect();
@@ -1988,7 +2039,181 @@
     return true;
   }
 
-  if (tier2Row) {
+  /* =========================================================================
+     1B-2. SLIDE-UP PERSONA POSTER SHEET
+     - Swipe UP on #personaDockBtn opens #personaPosterSheet above the glass plaque
+     - Swipe DOWN directly on #personaPosterSheet drags and dismisses it
+     ========================================================================= */
+  const POSTER_OPEN_SWIPE_PX = 18;
+  const POSTER_CLOSE_SWIPE_PX = 40;
+
+  function setPersonaPosterOpen(nextOpen, opts = {}) {
+    const next = Boolean(nextOpen) && Boolean(personaPosterSheetEl);
+    if (next && (state.handsFree || state.micState !== 'idle' || state.micStarting)) return;
+    const changed = personaPosterOpen !== next;
+    personaPosterOpen = next;
+
+    if (next) {
+      if (state.openPopover && ui.closePopover) ui.closePopover();
+      if (isAnyPickerOpen()) {
+        closePersonaPicker();
+        closeVoicePicker();
+      }
+      if (state.activeBottomPanel) setBottomPanel(null);
+      syncPosterDockHeight();
+    }
+
+    if (personaPosterSheetEl) {
+      personaPosterSheetEl.classList.remove('is-dragging');
+      personaPosterSheetEl.style.setProperty('--poster-drag-y', '0px');
+      personaPosterSheetEl.classList.toggle('is-open', next);
+      personaPosterSheetEl.setAttribute('aria-hidden', String(!next));
+    }
+    document.body.classList.toggle('is-poster-open', next);
+
+    if (changed && !opts.silent) {
+      try {
+        if (navigator.vibrate) navigator.vibrate(10);
+      } catch (_) {}
+    }
+    if (changed && bus && typeof bus.emit === 'function') {
+      bus.emit('poster:changed', { open: next });
+    }
+    updateScrollBottomBtn();
+  }
+
+  function isPersonaPosterOpen() {
+    return personaPosterOpen;
+  }
+
+  // Swipe UP on #personaDockBtn opens the Persona Poster sheet
+  if (isUnifiedGlassDock && personaDockBtn && personaPosterSheetEl) {
+    let pSwipePtrId = null;
+    let pSwipeStartX = 0;
+    let pSwipeStartY = 0;
+    let pSwipeTriggered = false;
+    let pSwipeSuppressClickUntil = 0;
+
+    const resetPersonaSwipe = (suppressClick) => {
+      if (suppressClick) pSwipeSuppressClickUntil = Date.now() + 480;
+      pSwipePtrId = null;
+      pSwipeTriggered = false;
+    };
+
+    personaDockBtn.addEventListener('pointerdown', (e) => {
+      if (state.handsFree || state.micState !== 'idle' || state.micStarting) return;
+      if (e.pointerType === 'mouse' && e.button !== 0) return;
+      pSwipePtrId = e.pointerId;
+      pSwipeStartX = e.clientX;
+      pSwipeStartY = e.clientY;
+      pSwipeTriggered = false;
+    }, { passive: true });
+
+    window.addEventListener('pointermove', (e) => {
+      if (pSwipePtrId === null || e.pointerId !== pSwipePtrId || pSwipeTriggered) return;
+      const dx = e.clientX - pSwipeStartX;
+      const dy = e.clientY - pSwipeStartY;
+      const absX = Math.abs(dx);
+      const absY = Math.abs(dy);
+      if (absX > 14 && absX >= absY) {
+        resetPersonaSwipe(false);
+        return;
+      }
+      if (dy <= -POSTER_OPEN_SWIPE_PX && absY > absX * 1.15) {
+        pSwipeTriggered = true;
+        pSwipeSuppressClickUntil = Date.now() + 520;
+        setPersonaPosterOpen(true);
+      }
+    }, { passive: true });
+
+    window.addEventListener('pointerup', (e) => {
+      if (pSwipePtrId === null || e.pointerId !== pSwipePtrId) return;
+      resetPersonaSwipe(pSwipeTriggered);
+    }, { passive: true });
+
+    window.addEventListener('pointercancel', (e) => {
+      if (pSwipePtrId === null || e.pointerId !== pSwipePtrId) return;
+      resetPersonaSwipe(pSwipeTriggered);
+    }, { passive: true });
+
+    personaDockBtn.addEventListener('click', (e) => {
+      if (Date.now() < pSwipeSuppressClickUntil) {
+        e.preventDefault();
+        e.stopPropagation();
+        e.stopImmediatePropagation();
+      }
+    }, true);
+  }
+
+  // Swipe DOWN directly on #personaPosterSheet drags & closes the poster
+  if (isUnifiedGlassDock && personaPosterSheetEl) {
+    let sheetPtrId = null;
+    let sheetStartX = 0;
+    let sheetStartY = 0;
+    let sheetStartTs = 0;
+    let sheetDragging = false;
+    let sheetLastDy = 0;
+
+    const finishSheetDrag = (commit) => {
+      const wasDragging = sheetDragging;
+      const dy = sheetLastDy;
+      const dt = Math.max(1, Date.now() - sheetStartTs);
+      sheetPtrId = null;
+      sheetDragging = false;
+      sheetLastDy = 0;
+      personaPosterSheetEl.classList.remove('is-dragging');
+      if (commit && wasDragging && (dy >= POSTER_CLOSE_SWIPE_PX || (dy >= 22 && (dy / dt) > 0.35))) {
+        setPersonaPosterOpen(false);
+      } else {
+        personaPosterSheetEl.style.setProperty('--poster-drag-y', '0px');
+      }
+    };
+
+    personaPosterSheetEl.addEventListener('pointerdown', (e) => {
+      if (!personaPosterOpen) return;
+      if (e.pointerType === 'mouse' && e.button !== 0) return;
+      sheetPtrId = e.pointerId;
+      sheetStartX = e.clientX;
+      sheetStartY = e.clientY;
+      sheetStartTs = Date.now();
+      sheetDragging = false;
+      sheetLastDy = 0;
+    }, { passive: true });
+
+    window.addEventListener('pointermove', (e) => {
+      if (sheetPtrId === null || e.pointerId !== sheetPtrId || !personaPosterOpen) return;
+      const dx = e.clientX - sheetStartX;
+      const dy = e.clientY - sheetStartY;
+      const absX = Math.abs(dx);
+      const absY = Math.abs(dy);
+
+      if (!sheetDragging) {
+        if (absX > 14 && absX >= absY) {
+          finishSheetDrag(false);
+          return;
+        }
+        if (absY < 6 || absY <= absX * 1.1) return;
+        sheetDragging = true;
+        personaPosterSheetEl.classList.add('is-dragging');
+      }
+
+      sheetLastDy = dy;
+      const visualDy = dy >= 0 ? dy : (dy * 0.14);
+      personaPosterSheetEl.style.setProperty('--poster-drag-y', `${visualDy.toFixed(1)}px`);
+    }, { passive: true });
+
+    window.addEventListener('pointerup', (e) => {
+      if (sheetPtrId === null || e.pointerId !== sheetPtrId) return;
+      finishSheetDrag(true);
+    }, { passive: true });
+
+    window.addEventListener('pointercancel', (e) => {
+      if (sheetPtrId === null || e.pointerId !== sheetPtrId) return;
+      finishSheetDrag(false);
+    }, { passive: true });
+  }
+
+  if (!isUnifiedGlassDock && tier2Row) {
     let t2SwipePointerId = null;
     let t2StartX = 0;
     let t2StartY = 0;
@@ -2139,19 +2364,23 @@
     let micSwipeArmed = false;
     let micSwipeSuppressClickUntil = 0;
 
+    const micSwipeTargetEl = dockGlassPlaqueEl || composerCapsule;
+
     const positionMicSwipePlaque = () => {
       const plaque = ensureMicSwipePlaque();
-      if (!plaque || !bottomDock) return;
+      if (!plaque || !bottomDock || !micSwipeTargetEl) return;
       const dockRect = bottomDock.getBoundingClientRect();
-      const capRect = composerCapsule.getBoundingClientRect();
+      const capRect = micSwipeTargetEl.getBoundingClientRect();
       const capTopFromDockBottom = Math.max(60, dockRect.bottom - capRect.top);
       plaque.style.bottom = `${Math.round(capTopFromDockBottom + MIC_SWIPE_PLAQUE_GAP_PX)}px`;
     };
 
     const resetMicSwipeVisuals = () => {
       document.body.classList.remove('is-mic-swiping');
-      composerCapsule.classList.remove('is-mic-swiping', 'is-mic-armed');
-      composerCapsule.style.setProperty('--mic-swipe-nudge', '0px');
+      if (micSwipeTargetEl) {
+        micSwipeTargetEl.classList.remove('is-mic-swiping', 'is-mic-armed');
+        micSwipeTargetEl.style.setProperty('--mic-swipe-nudge', '0px');
+      }
       if (micSwipePlaqueEl) {
         micSwipePlaqueEl.classList.remove('is-visible', 'is-armed');
       }
@@ -2185,7 +2414,7 @@
         micSwipeLockedUp = true;
         positionMicSwipePlaque();
         document.body.classList.add('is-mic-swiping');
-        composerCapsule.classList.add('is-mic-swiping');
+        if (micSwipeTargetEl) micSwipeTargetEl.classList.add('is-mic-swiping');
         if (micSwipePlaqueEl) {
           micSwipePlaqueEl.classList.add('is-visible');
         }
@@ -2201,16 +2430,16 @@
       const nudge = travel <= armTravel
         ? -(travel / armTravel) * MIC_SWIPE_ARM_NUDGE_PX
         : -(MIC_SWIPE_ARM_NUDGE_PX + MIC_SWIPE_EXTRA_NUDGE_PX * (1 - Math.exp(-(travel - armTravel) / 50)));
-      composerCapsule.style.setProperty('--mic-swipe-nudge', `${nudge.toFixed(1)}px`);
+      if (micSwipeTargetEl) micSwipeTargetEl.style.setProperty('--mic-swipe-nudge', `${nudge.toFixed(1)}px`);
 
       if (!micSwipeArmed && upDist >= MIC_SWIPE_ARM_PX) {
         micSwipeArmed = true;
-        composerCapsule.classList.add('is-mic-armed');
+        if (micSwipeTargetEl) micSwipeTargetEl.classList.add('is-mic-armed');
         if (micSwipePlaqueEl) micSwipePlaqueEl.classList.add('is-armed');
         try { if (navigator.vibrate) navigator.vibrate(10); } catch (_) {}
       } else if (micSwipeArmed && upDist < MIC_SWIPE_DISARM_PX) {
         micSwipeArmed = false;
-        composerCapsule.classList.remove('is-mic-armed');
+        if (micSwipeTargetEl) micSwipeTargetEl.classList.remove('is-mic-armed');
         if (micSwipePlaqueEl) micSwipePlaqueEl.classList.remove('is-armed');
       }
     };
@@ -2527,6 +2756,8 @@
         closeVoicePicker();
       } else if (APP.inspector && APP.inspector.isOpen && APP.inspector.isOpen()) {
         APP.inspector.close();
+      } else if (personaPosterOpen) {
+        setPersonaPosterOpen(false);
       } else if (state.activeBottomPanel) {
         setBottomPanel(null);
       } else if (state.editingMsgId) {
@@ -2873,6 +3104,7 @@
     if (ui.renderPersonaLoreList) ui.renderPersonaLoreList();
   });
   bus.on('mic:starting', () => {
+    if (personaPosterOpen) setPersonaPosterOpen(false, { silent: true });
     if (typeof cancelActiveMicSwipe === 'function') cancelActiveMicSwipe(false);
     stopAudioDockEqLoop(false);
     if (ui.closeCardExportModal) ui.closeCardExportModal();
@@ -3049,6 +3281,7 @@
     });
     bus.on('handsfree:changed', (ev) => {
       if (ev && ev.active) {
+        if (personaPosterOpen) setPersonaPosterOpen(false, { silent: true });
         stopAudioDockEqLoop(true);
       } else if (state.ttsPlayingMsgId && !state.ttsPaused) {
         startAudioDockEqLoop();
@@ -3555,6 +3788,8 @@
     syncHeaderUI,
     setBottomPanel,
     toggleBottomPanel,
+    setPersonaPosterOpen,
+    isPersonaPosterOpen,
     isPersonaPickerOpen,
     closePersonaPicker,
     isVoicePickerOpen,
@@ -3589,6 +3824,8 @@
     isVoicePickerOpen,
     setTier2Collapsed,
     isTier2Collapsed: () => tier2Collapsed,
+    setPersonaPosterOpen,
+    isPersonaPosterOpen,
     confirm: openConfirmDialog,
     isKbOpen: () => kbOverlayActive,
     isEditScrollAnimating,
