@@ -12,10 +12,9 @@
     normalizeAiHistoryAccess, clampAutoBackupIntervalMin, clampAutoBackupMaxFiles,
     normalizePinMode, getPinDigitLength, normalizePinHash, isPinLockActive, syncPinLockCacheFlag,
     normalizeColorScheme, applyColorScheme, normalizeColorSchemePresets,
-    sanitizeApiKey, normalizeEndpointUrl,
     normalizeCustomProviderEntries, normalizeGlobalSelfHost, normalizeCustomStt, normalizeWebSearch,
     getPersonaEndpointConfig, findGlobalKeyForProvider,
-    clampHandsFreePauseSec, clampMicSensitivity, normalizeHandsFreeButton, normalizeHandsFreeSecondaryButton,
+    clampHandsFreePauseSec, normalizeHandsFreeButton, normalizeHandsFreeSecondaryButton,
     normalizeUserProfile, normalizePersona, getPersonaAiHistoryAccess, ensureUniquePersonaNames, clampDspBipolar20, clampDspCompressorPercent, normalizeVoicePreset,
     ensureVoicePresetsNormalized, findVoicePresetEntry, resolveVoicePresetKey,
     createNewChatObject, sortChatsPinnedFirst, setAudioSessionType, showToast
@@ -96,12 +95,11 @@
       const s = settingsRec.value;
       if (s.provider === 'openrouter' || s.provider === 'direct') state.provider = s.provider;
       if (s.apiKeys) {
-        state.apiKeys.openrouter = sanitizeApiKey(s.apiKeys.openrouter || '');
-        state.apiKeys.customUrl = normalizeEndpointUrl(s.apiKeys.customUrl || '');
-        state.apiKeys.elevenlabs = sanitizeApiKey(s.apiKeys.elevenlabs || '');
+        state.apiKeys.openrouter = s.apiKeys.openrouter || '';
+        state.apiKeys.customUrl = s.apiKeys.customUrl || '';
+        state.apiKeys.elevenlabs = s.apiKeys.elevenlabs || '';
       }
-      const hasSettingsCustomKeyField = Array.isArray(s.customProviderKeys);
-      if (hasSettingsCustomKeyField) {
+      if (Array.isArray(s.customProviderKeys) && s.customProviderKeys.length > 0) {
         state.customProviderKeys = normalizeCustomProviderEntries(s.customProviderKeys);
       }
       if (s.globalSelfHost && typeof s.globalSelfHost === 'object') {
@@ -151,9 +149,6 @@
       if (typeof s.ttsId === 'string' && s.ttsId.trim()) state.ttsId = s.ttsId.trim();
       if (s.sttId && STT_MODELS.some((st) => st.id === s.sttId)) state.sttId = s.sttId;
       if (s.handsFreePauseSec !== undefined) state.handsFreePauseSec = clampHandsFreePauseSec(s.handsFreePauseSec);
-      if (s.micSensitivity !== undefined && typeof clampMicSensitivity === 'function') {
-        state.micSensitivity = clampMicSensitivity(s.micSensitivity);
-      }
       if (s.handsFreeButton !== undefined) state.handsFreeButton = normalizeHandsFreeButton(s.handsFreeButton);
       if (s.handsFreeSecondaryButton !== undefined) state.handsFreeSecondaryButton = normalizeHandsFreeSecondaryButton(s.handsFreeSecondaryButton, state.handsFreeButton);
       else state.handsFreeSecondaryButton = normalizeHandsFreeSecondaryButton('double_tap', state.handsFreeButton);
@@ -296,32 +291,32 @@
         APP.chat.applySelectedModel(state.chatModels[0], false);
       }
 
-      // Migrate legacy kv/customProviderKeys strictly when settings predates customProviderKeys
-      if (!hasSettingsCustomKeyField) {
+      // Migrate legacy kv/customProviderKeys when not yet saved inside settings
+      const hasSettingsCustomKeys = Boolean(
+        Array.isArray(s.customProviderKeys) &&
+        s.customProviderKeys.some((e) => e && (typeof e === 'string' ? e.trim() : (String(e.apiKey || e.value || '').trim() || String(e.url || '').trim())))
+      );
+      if (!hasSettingsCustomKeys) {
         const legacyCustomRec = await idbGet('kv', 'customProviderKeys');
         if (legacyCustomRec && Array.isArray(legacyCustomRec.value) && legacyCustomRec.value.length > 0) {
           state.customProviderKeys = normalizeCustomProviderEntries(legacyCustomRec.value);
           personasNeedsIdPersist = true;
-        } else if (state.apiKeys.elevenlabs) {
+        } else if ((state.apiKeys.elevenlabs || '').trim()) {
           state.customProviderKeys = normalizeCustomProviderEntries([{ id: 'cpk-0', apiKey: state.apiKeys.elevenlabs, url: '' }]);
-          personasNeedsIdPersist = true;
         }
       }
-
-      // Keep legacy elevenlabs field strictly aligned with customProviderKeys when present
-      if (hasSettingsCustomKeyField && typeof core.detectCustomApiProvider === 'function') {
-        const elInList = state.customProviderKeys.find((e) => e && e.apiKey && core.detectCustomApiProvider(e.apiKey, 'auto', e.url) === 'elevenlabs');
-        state.apiKeys.elevenlabs = elInList ? elInList.apiKey : '';
+      if (!state.apiKeys.elevenlabs && typeof findGlobalKeyForProvider === 'function') {
+        const elMatch = findGlobalKeyForProvider('elevenlabs');
+        if (elMatch && elMatch.apiKey) state.apiKeys.elevenlabs = elMatch.apiKey;
       }
 
-      // Restore active persona's or global provider / Self-Host endpoint, model & reasoning on cold start
+      // Restore active persona's or global Self-Host endpoint / model / reasoning on cold start
       const coldEp = typeof getPersonaEndpointConfig === 'function' ? getPersonaEndpointConfig(activePer) : null;
       state.activeLlmEndpointKey = (coldEp && coldEp.cacheKey) || '';
       if (
         APP.chat &&
         typeof APP.chat.applyPersonaEndpoint === 'function' &&
         (
-          (coldEp && coldEp.cacheKey && coldEp.cacheKey !== 'app:openrouter') ||
           (activePer && activePer.customModelEnabled && (activePer.customApiEnabled || activePer.selfHostEnabled)) ||
           (state.globalSelfHost && state.globalSelfHost.enabled && state.globalSelfHost.url)
         )
@@ -457,8 +452,7 @@
   }
 
   async function initApp() {
-    // Keep iOS AVAudioSession non-intrusive ('ambient') at startup so switching to the PWA never ducks background audio
-    setAudioSessionType('ambient');
+    // Leave iOS AVAudioSession untouched ('auto') at startup so opening the PWA never ducks YouTube or other media
 
     const hydration = await hydrateFromIndexedDB();
 
@@ -633,7 +627,7 @@
         APP.feed.wakeCompositor();
       }
       const age = Date.now() - (state.creditsInfo.updatedAt || 0);
-      if (age > 15000 && sanitizeApiKey(state.apiKeys.openrouter || '')) {
+      if (age > 15000 && (state.apiKeys.openrouter || '').trim()) {
         APP.chat.fetchBalance(false);
       }
       if (state.hydrated && APP.backup && typeof APP.backup.maybeRunAutoBackup === 'function') {

@@ -53,7 +53,7 @@
     return 'data:audio/wav;base64,' + btoa(bin);
   }
 
-  const SILENT_WAV_URL = createSilentWavDataUrl(0.05, 8000);
+  const SILENT_WAV_URL = createSilentWavDataUrl(0.05, 24000);
 
   // 8s continuous sub-audible (-84.3 dBFS, 24 Hz exact-cycle sine) WAV Blob keeps iOS Safari background audio session
   // alive across chunk boundaries, STT transcription, and LLM streaming without triggering CoreAudio silence suspension.
@@ -91,7 +91,7 @@
     }
   }
 
-  const SILENT_BRIDGE_WAV_URL = createKeepaliveWavBlobUrl(8.0, 8000);
+  const SILENT_BRIDGE_WAV_URL = createKeepaliveWavBlobUrl(8.0, 24000);
   // 'playback' keeps TTS alive when switching apps or locking screen on iOS Safari; idle/paused returns to 'ambient'
   const TTS_ACTIVE_AUDIO_SESSION = 'playback';
 
@@ -110,15 +110,15 @@
   ttsAudio.setAttribute('playsinline', '');
   ttsAudio.preload = 'auto';
 
-  // Dedicated secondary <audio> for continuous iOS background audio assertion (never swaps src between TTS chunks)
+  // Dedicated secondary <audio> for continuous iOS background audio assertion (lazily loaded on first audio use)
   const bgKeepaliveAudio = new Audio();
   bgKeepaliveAudio.playsInline = true;
   bgKeepaliveAudio.setAttribute('playsinline', '');
-  bgKeepaliveAudio.preload = 'auto';
+  bgKeepaliveAudio.preload = 'none';
   bgKeepaliveAudio.loop = true;
   bgKeepaliveAudio.muted = false;
-  bgKeepaliveAudio.src = SILENT_BRIDGE_WAV_URL;
 
+  let audioSessionEverActivated = false;
   let ignoreInternalPauseUntil = 0;
   let ignoreBgPauseUntil = 0;
   let realAudioHasStartedPlaying = false;
@@ -198,6 +198,13 @@
     try {
       if (typeof navigator === 'undefined' || !navigator.mediaSession) return;
       const ms = navigator.mediaSession;
+      if (playbackState !== 'playing' && playbackState !== 'paused') {
+        lastMediaSessionTitle = '';
+        if (!mediaSessionHandlersBound) return;
+        try { ms.metadata = null; } catch (_) {}
+        ms.playbackState = 'none';
+        return;
+      }
       if (!mediaSessionHandlersBound && typeof ms.setActionHandler === 'function') {
         mediaSessionHandlersBound = true;
         try {
@@ -320,15 +327,20 @@
       }
       return;
     }
-    pauseActivePlayback();
+    pauseActivePlayback({ external: true });
   });
 
   try {
     if (navigator.audioSession && typeof navigator.audioSession.addEventListener === 'function') {
       navigator.audioSession.addEventListener('statechange', () => {
         const sesState = navigator.audioSession && navigator.audioSession.state;
-        if (sesState === 'interrupted' && state.ttsPlayingMsgId && !state.ttsPaused) {
-          pauseActivePlayback();
+        if (sesState === 'interrupted') {
+          if (state.ttsPlayingMsgId && !state.ttsPaused) {
+            pauseActivePlayback({ external: true });
+          } else if (bgKeepaliveActive || bgAutoPrimeActive) {
+            stopBgKeepalive();
+            syncMediaSession('none');
+          }
         }
       });
     }
@@ -382,6 +394,7 @@
     bgKeepaliveActive = true;
     bgKeepaliveSelfHealCount = 0;
     if (!skipSessionChange) {
+      audioSessionEverActivated = true;
       setAudioSessionType(TTS_ACTIVE_AUDIO_SESSION);
       syncMediaSession('playing', state.ttsPlayingMsgId);
     }
@@ -452,23 +465,16 @@
     const now = typeof performance !== 'undefined' && performance.now ? performance.now() : Date.now();
     if (now < ignoreBgPauseUntil || !bgKeepaliveActive) return;
     if (state.micState !== 'idle' || state.micStarting) return;
+    const isHidden = typeof document !== 'undefined' && document.visibilityState === 'hidden';
     const externallyInterrupted = isAudioSessionExternallyInterrupted();
 
     if (state.ttsPlayingMsgId && !state.ttsPaused) {
-      // If real speech is actively playing on ttsAudio, let ttsAudio's own pause handler govern external interruptions
-      if (realAudioHasStartedPlaying && !ttsAudio.paused && ttsAudio.src && !isSilentAudioSrc(ttsAudio.src)) {
-        if (!externallyInterrupted && bgKeepaliveSelfHealCount < 2) {
-          bgKeepaliveSelfHealCount += 1;
-          try {
-            const p = bgKeepaliveAudio.play();
-            if (p && typeof p.catch === 'function') p.catch(() => {});
-          } catch (_) {}
+      // In background or during an external interruption (YouTube/call/Siri), NEVER call bgKeepaliveAudio.play() back
+      if (!isHidden && !externallyInterrupted) {
+        if (realAudioHasStartedPlaying && !ttsAudio.paused && ttsAudio.src && !isSilentAudioSrc(ttsAudio.src)) {
+          return;
         }
-        return;
-      }
-      // Do not tear down active TTS if keepalive hiccuped mid-chunk-swap without an external audio interruption
-      if (!externallyInterrupted && (isWithinInternalPauseGuard() || state.ttsRepatching || !state.ttsCurrentChunk)) {
-        if (bgKeepaliveSelfHealCount < 2) {
+        if ((isWithinInternalPauseGuard() || state.ttsRepatching || !state.ttsCurrentChunk) && bgKeepaliveSelfHealCount < 1) {
           bgKeepaliveSelfHealCount += 1;
           try {
             const p = bgKeepaliveAudio.play();
@@ -477,16 +483,16 @@
           return;
         }
       }
-      // Genuine external interruption (call, Siri, Spotify/YouTube, Lock Screen pause): release cleanly
+      // Genuine external interruption (call, Siri, Spotify/YouTube, Lock Screen pause): yield cleanly without fighting CoreAudio
       if (state.ttsCurrentChunk) {
-        pauseActivePlayback();
+        pauseActivePlayback({ external: true });
       } else {
         stopBgKeepalive();
-        releaseAudioSessionToIdle();
+        releaseAudioSessionToIdle(isHidden || externallyInterrupted);
       }
     } else if (bgAutoPrimeActive) {
       stopBgKeepalive();
-      releaseAudioSessionToIdle();
+      releaseAudioSessionToIdle(isHidden || externallyInterrupted);
     }
   });
 
@@ -597,6 +603,7 @@
     uiChimeUrls.add(url);
     stopUiChime(false);
     cancelPendingAudioSessionTimer();
+    audioSessionEverActivated = true;
     setAudioSessionType(TTS_ACTIVE_AUDIO_SESSION);
 
     const myToken = ++uiChimeToken;
@@ -731,7 +738,13 @@
     if (!state.ttsPlayingMsgId) {
       syncMediaSession('none');
     }
-    if (!skipSessionChange && state.micState === 'idle' && !state.micStarting) {
+    if (
+      !skipSessionChange &&
+      audioSessionEverActivated &&
+      state.micState === 'idle' &&
+      !state.micStarting &&
+      !isAudioSessionExternallyInterrupted()
+    ) {
       setAudioSessionType('ambient');
     }
   }
@@ -6100,6 +6113,8 @@
       }
     };
     markInternalAudioTransition(420);
+    ttsAudio.muted = false;
+    ttsAudio.volume = 1.0;
     applyAudioRateSafely(ttsAudio, playbackRate);
     ttsAudio.src = nextUrl;
     revokeActiveTtsBlobUrl(800);
@@ -6168,9 +6183,14 @@
     startPatchedBlobOnAudio(sessionId, asyncSource, getLiveProgress());
   }
 
-  function pauseActivePlayback() {
+  function pauseActivePlayback(opts = null) {
     if (!state.ttsPlayingMsgId || state.ttsPaused) return;
     const pausedMsgId = state.ttsPlayingMsgId;
+    const isExternal = Boolean(opts && opts.external);
+    const isHiddenOrInterrupted = Boolean(
+      isAudioSessionExternallyInterrupted() ||
+      (typeof document !== 'undefined' && document.visibilityState === 'hidden')
+    );
     if (Number.isFinite(ttsAudio.currentTime) && ttsAudio.currentTime > 0) {
       state.ttsPausedTime = ttsAudio.currentTime;
     }
@@ -6179,16 +6199,16 @@
     }
     state.ttsPaused = true;
     state.ttsPitchChangedWhilePaused = true;
-    const keepHfSession = Boolean(state.handsFree);
-    // In Hands-Free, keep silent bgKeepaliveAudio alive so iOS Now Playing stays bound to headset taps; otherwise release to 'ambient'
+    const keepHfSession = Boolean(state.handsFree && !(isExternal && isHiddenOrInterrupted));
+    // In Hands-Free foreground, keep silent bgKeepaliveAudio alive for headset taps; otherwise yield completely
     detachAndUnloadTtsAudio(keepHfSession);
     enforceRamBudget({ preserveCurrent: true });
     if (keepHfSession) {
       startBgKeepalive(false);
       syncMediaSession('playing', pausedMsgId);
     } else {
-      syncMediaSession('paused', pausedMsgId);
-      releaseAudioSessionToIdle();
+      syncMediaSession('none');
+      releaseAudioSessionToIdle(isExternal && isHiddenOrInterrupted);
     }
     updateTtsIcons();
     bus.emit('tts:paused', { msgId: pausedMsgId });
@@ -6367,7 +6387,7 @@
           startBgKeepalive(false);
           syncMediaSession('playing', state.ttsPlayingMsgId);
         } else {
-          syncMediaSession('paused', state.ttsPlayingMsgId);
+          syncMediaSession('none');
           releaseAudioSessionToIdle();
         }
         updateTtsIcons();
@@ -6574,6 +6594,8 @@
         // Swap src directly without an intermediate pause() so iOS never relinquishes background audio focus between chunks
         markInternalAudioTransition(420);
         ttsAudio.onerror = null;
+        ttsAudio.muted = false;
+        ttsAudio.volume = 1.0;
         applyAudioRateSafely(ttsAudio, playbackRate);
         ttsAudio.src = nextUrl;
         markFirstChunkInPlayer(sessionId);
