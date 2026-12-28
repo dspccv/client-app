@@ -208,7 +208,7 @@
   /* Proportional Tier-2 Pill geometry locked to iPhone 12 ratio (358 x 88 = 4.068:1), snapped to even integer px */
   --t2-pill-h: clamp(84px, calc((100vw - 32px) * 88 / 358), 104px);
   --t2-pill-r: calc(var(--t2-pill-h) / 2);
-  --t2-pill-circle: calc((var(--t2-pill-h) - 12px) * 0.93);
+  --t2-pill-circle: calc((var(--t2-pill-h) - 12px) * 0.96);
   --t2-pill-inset: calc((var(--t2-pill-h) - var(--t2-pill-circle)) / 2);
   --t2-pill-extra: calc(var(--t2-pill-h) - 88px);
 }
@@ -2712,7 +2712,7 @@ html.cs-bg-glass:not(.t2-collapsed) .tier2-row:not(.is-collapsed):not(.is-t2-mor
   -webkit-clip-path: var(--t2-g2-clip);
 }
 
-/* Crisp G2-exact vector SVG rim (handles Rim/Glass on plain pill and dedicated Glass + Bevel/Edge AA on image pill) */
+/* Crisp G2-exact vector SVG rim (handles Rim/Glass on plain pill and dedicated Glass + Edge Soften on image pill) */
 .t2-pill-rim-svg {
   display: none;
   position: absolute;
@@ -2726,7 +2726,7 @@ html.cs-bg-glass:not(.t2-collapsed) .tier2-row:not(.is-collapsed):not(.is-t2-mor
 
 html:not(.t2-collapsed):not(.cs-no-dock-effect) .tier2-row:not(.is-collapsed):not(.is-t2-morphing):not(.has-custom-bg) .t2-pill-shell.has-g2-contour .t2-pill-rim-svg,
 html.cs-bg-glass:not(.t2-collapsed) .tier2-row:not(.is-collapsed):not(.is-t2-morphing).has-custom-bg .t2-pill-shell.has-g2-contour .t2-pill-rim-svg,
-html.cs-bg-bevel:not(.t2-collapsed) .tier2-row:not(.is-collapsed):not(.is-t2-morphing).has-custom-bg .t2-pill-shell.has-g2-contour .t2-pill-rim-svg {
+html.cs-bg-edge:not(.t2-collapsed) .tier2-row:not(.is-collapsed):not(.is-t2-morphing).has-custom-bg .t2-pill-shell.has-g2-contour .t2-pill-rim-svg {
   display: block;
 }
 
@@ -3035,18 +3035,18 @@ html:not(.t2-collapsed) .tier2-row.has-custom-bg:not(.is-light-bg):not(.is-colla
 html:not(.t2-collapsed) .tier2-row.has-custom-bg.is-light-bg:not(.is-collapsed) .t2-persona:not(.has-avatar),
 html:not(.t2-collapsed) .tier2-row.has-custom-bg.is-light-bg:not(.is-collapsed) .t2-persona:not(.has-avatar).is-active {
   background-color: transparent;
-  color: #2b2e35;
+  color: #23262c;
   box-shadow: none;
 }
 
 html:not(.t2-collapsed) .tier2-row.has-custom-bg.is-light-bg:not(.is-collapsed) .t2-persona:not(.has-avatar):active {
   background-color: rgba(0, 0, 0, 0.08);
-  color: #1f2228;
+  color: #191b20;
 }
 
 html:not(.t2-collapsed) .tier2-row.has-custom-bg.is-light-bg:not(.is-collapsed) .t2-persona:not(.has-avatar).is-active {
   background-color: rgba(0, 0, 0, 0.12);
-  color: #1f2228;
+  color: #191b20;
 }
 
 html.t2-collapsed .t2-persona.has-avatar .t2-persona-avatar-img,
@@ -3063,8 +3063,8 @@ html.t2-collapsed .t2-persona.has-avatar svg,
 /* Voice Waveform Button: bare neat white icon in expanded pill, 44x44 Liquid Glass circle when collapsed */
 .t2-audio {
   position: relative;
-  width: 42px;
-  height: 42px;
+  width: 43px;
+  height: 43px;
   min-width: 0;
   min-height: 0;
   padding: 0;
@@ -3141,8 +3141,8 @@ html.t2-collapsed .t2-audio.is-active::before,
 .t2-audio-icon-stage {
   position: relative;
   z-index: 1;
-  width: calc(23.5px + var(--t2-pill-extra) * 0.26);
-  height: calc(23.5px + var(--t2-pill-extra) * 0.26);
+  width: calc(24px + var(--t2-pill-extra) * 0.27);
+  height: calc(24px + var(--t2-pill-extra) * 0.27);
   flex-shrink: 0;
   display: inline-flex;
   align-items: center;
@@ -3155,8 +3155,8 @@ html.t2-collapsed .t2-audio.is-active::before,
 .t2-audio-speaker {
   position: absolute;
   inset: 0;
-  width: calc(23.5px + var(--t2-pill-extra) * 0.26);
-  height: calc(23.5px + var(--t2-pill-extra) * 0.26);
+  width: calc(24px + var(--t2-pill-extra) * 0.27);
+  height: calc(24px + var(--t2-pill-extra) * 0.27);
   flex-shrink: 0;
   stroke: currentColor;
   fill: none;
@@ -3188,8 +3188,8 @@ html.t2-collapsed .t2-audio.is-active::before,
 }
 
 .t2-audio-bar {
-  width: 2.3px;
-  height: calc(18.5px + var(--t2-pill-extra) * 0.20);
+  width: 2.35px;
+  height: calc(19.2px + var(--t2-pill-extra) * 0.21);
   border-radius: 9999px;
   background-color: currentColor;
   transform: scaleY(0.22);
@@ -3242,13 +3242,13 @@ html.t2-collapsed .t2-audio-bar,
 .t2-scrub-bar {
   --scrub-buffered: 0%;
   --scrub-progress: 0%;
-  --scrub-pill-h: calc(23.5px + var(--t2-pill-extra) * 0.26);
+  --scrub-pill-h: calc(24px + var(--t2-pill-extra) * 0.27);
   pointer-events: auto;
   position: relative;
   flex: 1;
   min-width: 0;
-  height: calc(48px + var(--t2-pill-extra) * 0.54);
-  min-height: calc(48px + var(--t2-pill-extra) * 0.54);
+  height: calc(49px + var(--t2-pill-extra) * 0.56);
+  min-height: calc(49px + var(--t2-pill-extra) * 0.56);
   border-radius: 9999px;
   background-color: transparent;
   box-shadow: none;
@@ -3377,8 +3377,8 @@ html.t2-collapsed .t2-audio-bar,
 }
 
 .t2-scrub-play svg {
-  width: calc(18.5px + var(--t2-pill-extra) * 0.21);
-  height: calc(18.5px + var(--t2-pill-extra) * 0.21);
+  width: calc(19.2px + var(--t2-pill-extra) * 0.22);
+  height: calc(19.2px + var(--t2-pill-extra) * 0.22);
   transform: translateX(1px);
 }
 
@@ -3420,10 +3420,10 @@ html.t2-collapsed .t2-scrub-play svg,
    & Hands Free (concentric 76px plaque mirroring Persona -> bare icon on custom bg -> 44px circle when collapsed) */
 .t2-mode-pill {
   position: relative;
-  width: 42px;
-  min-width: 42px;
-  height: 42px;
-  min-height: 42px;
+  width: 43px;
+  min-width: 43px;
+  height: 43px;
+  min-height: 43px;
   padding: 0;
   border-radius: 50%;
   transition:
@@ -3525,13 +3525,13 @@ html:not(.t2-collapsed) .tier2-row.has-custom-bg:not(.is-light-bg):not(.is-colla
 
 html:not(.t2-collapsed) .tier2-row.has-custom-bg.is-light-bg:not(.is-collapsed) .t2-handsfree {
   background-color: transparent;
-  color: #2b2e35;
+  color: #23262c;
   box-shadow: none;
 }
 
 html:not(.t2-collapsed) .tier2-row.has-custom-bg.is-light-bg:not(.is-collapsed) .t2-handsfree:active {
   background-color: rgba(0, 0, 0, 0.08);
-  color: #1f2228;
+  color: #191b20;
 }
 
 /* Open pill with dark custom background image: Auto Play & Hands Free plaques matched to filled scrub bar */
@@ -3627,14 +3627,14 @@ html.t2-collapsed .t2-mode-pill.is-active:active,
    Play/Pause stay filled, and custom-bg keeps its original colors and interaction behavior */
 html:not(.t2-collapsed) .tier2-row:not(.is-collapsed) .t2-persona svg,
 html:not(.t2-collapsed) .tier2-row:not(.is-collapsed) .t2-handsfree svg {
-  width: calc(23.5px + var(--t2-pill-extra) * 0.26);
-  height: calc(23.5px + var(--t2-pill-extra) * 0.26);
+  width: calc(24px + var(--t2-pill-extra) * 0.27);
+  height: calc(24px + var(--t2-pill-extra) * 0.27);
   stroke-width: 1.85;
 }
 
 html:not(.t2-collapsed) .tier2-row:not(.is-collapsed) .t2-autotts svg {
-  width: calc(22.5px + var(--t2-pill-extra) * 0.25);
-  height: calc(22.5px + var(--t2-pill-extra) * 0.25);
+  width: calc(23px + var(--t2-pill-extra) * 0.26);
+  height: calc(23px + var(--t2-pill-extra) * 0.26);
   stroke-width: 1.93;
 }
 
@@ -3660,10 +3660,10 @@ html.t2-collapsed .t2-mode-pill svg,
     height 0.28s cubic-bezier(0.32, 0.72, 0, 1);
 }
 
-/* Adaptive dark controls when expanded pill has a light custom background image (soft near-black charcoal #2b2e35) OR light solid pill color */
+/* Adaptive dark controls when expanded pill has a light custom background image (soft near-black charcoal #23262c) OR light solid pill color */
 html:not(.t2-collapsed) .tier2-row.has-custom-bg.is-light-bg:not(.is-collapsed) .tier2-btn:not(.t2-persona),
 html:not(.t2-collapsed) .tier2-row.has-custom-bg.is-light-bg:not(.is-collapsed) .t2-audio {
-  color: #2b2e35;
+  color: #23262c;
 }
 
 html.cs-pill-light:not(.t2-collapsed) .tier2-row:not(.has-custom-bg):not(.is-collapsed) .tier2-btn:not(.t2-persona),
@@ -3719,7 +3719,7 @@ html.cs-collapsed-mode-light .tier2-row.is-collapsed .t2-mode-pill.is-active:act
 
 html:not(.t2-collapsed) .tier2-row.has-custom-bg.is-light-bg:not(.is-collapsed) .tier2-btn:not(.t2-persona):active {
   background-color: rgba(0, 0, 0, 0.08);
-  color: #1f2228;
+  color: #191b20;
 }
 
 html.cs-pill-light:not(.t2-collapsed) .tier2-row:not(.has-custom-bg):not(.is-collapsed) .tier2-btn:not(.t2-persona):not(.t2-handsfree):active {
@@ -3729,7 +3729,7 @@ html.cs-pill-light:not(.t2-collapsed) .tier2-row:not(.has-custom-bg):not(.is-col
 
 html:not(.t2-collapsed) .tier2-row.has-custom-bg.is-light-bg:not(.is-collapsed) .tier2-btn:not(.t2-persona).is-active {
   background-color: rgba(0, 0, 0, 0.11);
-  color: #1f2228;
+  color: #191b20;
 }
 
 html.cs-pill-light:not(.t2-collapsed) .tier2-row:not(.has-custom-bg):not(.is-collapsed) .tier2-btn:not(.t2-persona).is-active {
@@ -3738,13 +3738,13 @@ html.cs-pill-light:not(.t2-collapsed) .tier2-row:not(.has-custom-bg):not(.is-col
 }
 
 html:not(.t2-collapsed) .tier2-row.has-custom-bg.is-light-bg:not(.is-collapsed) .tier2-btn.t2-mode-pill.is-active {
-  background-color: color-mix(in srgb, var(--dock-pill-dark-tint) 26%, transparent);
-  color: #1f2228;
+  background-color: rgba(14, 16, 22, 0.30);
+  color: #191b20;
   box-shadow: none;
 }
 
 html.cs-pill-light:not(.t2-collapsed) .tier2-row:not(.has-custom-bg):not(.is-collapsed) .tier2-btn.t2-mode-pill.is-active {
-  background-color: color-mix(in srgb, var(--dock-pill-dark-tint) 26%, transparent);
+  background-color: color-mix(in srgb, var(--dock-pill-dark-tint) 34%, transparent);
   color: #14161b;
   box-shadow: none;
 }
@@ -3757,18 +3757,18 @@ html.cs-pill-light:not(.t2-collapsed) .tier2-row:not(.has-custom-bg):not(.is-col
 }
 
 html:not(.t2-collapsed) .tier2-row.has-custom-bg.is-light-bg:not(.is-collapsed) .tier2-btn.t2-mode-pill.is-active:active {
-  background-color: color-mix(in srgb, var(--dock-pill-dark-tint) 34%, transparent);
-  color: #1f2228;
+  background-color: rgba(14, 16, 22, 0.38);
+  color: #191b20;
 }
 
 html.cs-pill-light:not(.t2-collapsed) .tier2-row:not(.has-custom-bg):not(.is-collapsed) .tier2-btn.t2-mode-pill.is-active:active {
-  background-color: color-mix(in srgb, var(--dock-pill-dark-tint) 34%, transparent);
+  background-color: color-mix(in srgb, var(--dock-pill-dark-tint) 42%, transparent);
   color: #14161b;
 }
 
 html:not(.t2-collapsed) .tier2-row.has-custom-bg.is-light-bg:not(.is-collapsed) .t2-scrub-btn,
 html:not(.t2-collapsed) .tier2-row.has-custom-bg.is-light-bg:not(.is-collapsed) .t2-scrub-play {
-  color: #2b2e35;
+  color: #23262c;
 }
 
 html.cs-pill-light:not(.t2-collapsed) .tier2-row:not(.has-custom-bg):not(.is-collapsed) .t2-scrub-btn,
@@ -3777,7 +3777,7 @@ html.cs-pill-light:not(.t2-collapsed) .tier2-row:not(.has-custom-bg):not(.is-col
 }
 
 html:not(.t2-collapsed) .tier2-row.has-custom-bg.is-light-bg:not(.is-collapsed) .t2-scrub-btn:active {
-  color: #1f2228;
+  color: #191b20;
 }
 
 html.cs-pill-light:not(.t2-collapsed) .tier2-row:not(.has-custom-bg):not(.is-collapsed) .t2-scrub-btn:active {
@@ -3789,14 +3789,20 @@ html.cs-pill-light:not(.t2-collapsed) .tier2-row:not(.has-custom-bg):not(.is-col
   background-color: rgba(0, 0, 0, 0.08);
 }
 
-html:not(.t2-collapsed) .tier2-row.has-custom-bg.is-light-bg:not(.is-collapsed) .t2-scrub-buffered,
-html.cs-pill-light:not(.t2-collapsed) .tier2-row:not(.has-custom-bg):not(.is-collapsed) .t2-scrub-buffered {
-  background-color: color-mix(in srgb, var(--dock-pill-dark-tint) 14%, transparent);
+html:not(.t2-collapsed) .tier2-row.has-custom-bg.is-light-bg:not(.is-collapsed) .t2-scrub-buffered {
+  background-color: rgba(14, 16, 22, 0.16);
 }
 
-html:not(.t2-collapsed) .tier2-row.has-custom-bg.is-light-bg:not(.is-collapsed) .t2-scrub-fill,
+html:not(.t2-collapsed) .tier2-row.has-custom-bg.is-light-bg:not(.is-collapsed) .t2-scrub-fill {
+  background-color: rgba(14, 16, 22, 0.24);
+}
+
+html.cs-pill-light:not(.t2-collapsed) .tier2-row:not(.has-custom-bg):not(.is-collapsed) .t2-scrub-buffered {
+  background-color: color-mix(in srgb, var(--dock-pill-dark-tint) 18%, transparent);
+}
+
 html.cs-pill-light:not(.t2-collapsed) .tier2-row:not(.has-custom-bg):not(.is-collapsed) .t2-scrub-fill {
-  background-color: color-mix(in srgb, var(--dock-pill-dark-tint) 14%, transparent);
+  background-color: color-mix(in srgb, var(--dock-pill-dark-tint) 22%, transparent);
 }
 
 @media (max-width: 395px) {
@@ -7176,4 +7182,23 @@ html.cs-override .fab-cluster.is-preview-mode:not([data-fab-dir="static"]) .fab-
 html.cs-override .fab-cluster.is-expanded:not(.is-preview-mode):not([data-fab-dir="static"]) .fab-sat:not(.fab-sat-preview):disabled,
 html.cs-override .fab-cluster.is-preview-mode:not([data-fab-dir="static"]) .fab-sat.fab-sat-preview:disabled {
   background-color: var(--cs-g4);
+}
+
+/* ==========================================================================
+   DEMO TOUCH INDICATOR (PROMO RECORDING FULLSCREEN CANVAS)
+   ========================================================================== */
+#drawerVersionBadge {
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.demo-touch-canvas {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  z-index: 2147483647;
+  pointer-events: none;
+  touch-action: none;
+  display: block;
 }

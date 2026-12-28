@@ -1248,13 +1248,10 @@
   let t2PillGlassGrad2El = null;
   let t2PillGlassStroke1El = null;
   let t2PillGlassStroke2El = null;
-  let t2PillBevelGroupEl = null;
-  let t2PillBevelLightGradEl = null;
-  let t2PillBevelShadowGradEl = null;
-  let t2PillBevelLightStrokeEl = null;
-  let t2PillBevelShadowStrokeEl = null;
-  let t2PillBevelSmoothOuterEl = null;
-  let t2PillBevelSmoothInnerEl = null;
+  let t2PillEdgeGroupEl = null;
+  let t2PillEdgeVignetteEls = [];
+  let t2PillEdgeHairlineEl = null;
+  let t2PillEdgeFeatherEls = [];
 
   function ensureT2PillRimGroup() {
     if (!t2PillRimSvgEl || !t2PillRimStrokeEl) return null;
@@ -1321,38 +1318,29 @@
     return true;
   }
 
-  function ensureT2PillBevelSvgNodes() {
+  function ensureT2PillEdgeSvgNodes() {
     if (!t2PillRimSvgEl || !t2PillRimStrokeEl) return false;
     const rimGrp = ensureT2PillRimGroup();
-    if (t2PillBevelGroupEl && t2PillBevelLightStrokeEl && t2PillBevelShadowStrokeEl) return true;
+    if (
+      t2PillEdgeGroupEl &&
+      t2PillEdgeVignetteEls.length === 4 &&
+      t2PillEdgeFeatherEls.length === 4 &&
+      t2PillEdgeHairlineEl
+    ) {
+      return true;
+    }
     const svgNs = 'http://www.w3.org/2000/svg';
-    const defs = t2PillRimSvgEl.querySelector('defs');
-    if (!defs) return false;
 
-    const makeLinGrad = (id) => {
-      let el = document.getElementById(id);
-      if (!el) {
-        el = document.createElementNS(svgNs, 'linearGradient');
-        el.setAttribute('id', id);
-        el.setAttribute('gradientUnits', 'userSpaceOnUse');
-        defs.appendChild(el);
-      }
-      return el;
-    };
-
-    t2PillBevelLightGradEl = makeLinGrad('t2PillBevelLightGrad');
-    t2PillBevelShadowGradEl = makeLinGrad('t2PillBevelShadowGrad');
-
-    let grp = document.getElementById('t2PillBevelGroup');
+    let grp = document.getElementById('t2PillEdgeGroup');
     if (!grp) {
       grp = document.createElementNS(svgNs, 'g');
-      grp.setAttribute('id', 't2PillBevelGroup');
+      grp.setAttribute('id', 't2PillEdgeGroup');
       grp.setAttribute('clip-path', 'url(#t2PillRimClip)');
       grp.setAttribute('opacity', '0');
       const anchor = (rimGrp && rimGrp.parentNode === t2PillRimSvgEl) ? rimGrp : t2PillRimStrokeEl;
       t2PillRimSvgEl.insertBefore(grp, anchor);
     }
-    t2PillBevelGroupEl = grp;
+    t2PillEdgeGroupEl = grp;
 
     const curD = t2PillRimStrokeEl.getAttribute('d') || '';
     const makePath = (id) => {
@@ -1365,14 +1353,25 @@
         el.setAttribute('stroke-width', '0');
         el.setAttribute('d', curD);
         grp.appendChild(el);
+      } else if (el.parentNode !== grp) {
+        grp.appendChild(el);
       }
       return el;
     };
 
-    t2PillBevelSmoothOuterEl = makePath('t2PillBevelSmoothOuter');
-    t2PillBevelLightStrokeEl = makePath('t2PillBevelLightStroke');
-    t2PillBevelShadowStrokeEl = makePath('t2PillBevelShadowStroke');
-    t2PillBevelSmoothInnerEl = makePath('t2PillBevelSmoothInner');
+    t2PillEdgeVignetteEls = [
+      makePath('t2PillEdgeVignette0'),
+      makePath('t2PillEdgeVignette1'),
+      makePath('t2PillEdgeVignette2'),
+      makePath('t2PillEdgeVignette3')
+    ];
+    t2PillEdgeHairlineEl = makePath('t2PillEdgeHairline');
+    t2PillEdgeFeatherEls = [
+      makePath('t2PillEdgeFeather0'),
+      makePath('t2PillEdgeFeather1'),
+      makePath('t2PillEdgeFeather2'),
+      makePath('t2PillEdgeFeather3')
+    ];
     return true;
   }
 
@@ -1406,7 +1405,8 @@
     const isGlassPlain = root.classList.contains('cs-glass-rim');
     const isNonePlain = root.classList.contains('cs-no-dock-effect');
     const isBgGlass = hasCustomBg && root.classList.contains('cs-bg-glass');
-    const isBgBevel = hasCustomBg && root.classList.contains('cs-bg-bevel');
+    const isBgEdge = hasCustomBg && root.classList.contains('cs-bg-edge');
+    const isLightBg = Boolean(tier2Row && tier2Row.classList.contains('is-light-bg'));
 
     const W = wOverride || t2PillG2LastW || 358;
     const H = hOverride || t2PillG2LastH || 88;
@@ -1424,91 +1424,132 @@
       ? (Number.isFinite(rawBgGlassOp) ? Math.max(0, Math.min(1, rawBgGlassOp)) : 1)
       : 1;
 
-    const rawBevelW = parseFloat(rootCs.getPropertyValue('--cs-bg-bevel-width'));
-    const bevelW = Number.isFinite(rawBevelW) ? Math.max(0.5, Math.min(6, rawBevelW)) : 2.4;
-    const rawBevelL = parseFloat(rootCs.getPropertyValue('--cs-bg-bevel-light'));
-    const bevelLight = Number.isFinite(rawBevelL) ? Math.max(0, Math.min(1, rawBevelL)) : 0.32;
-    const rawBevelS = parseFloat(rootCs.getPropertyValue('--cs-bg-bevel-shadow'));
-    const bevelShadow = Number.isFinite(rawBevelS) ? Math.max(0, Math.min(1, rawBevelS)) : 0.48;
-    const rawBevelSm = parseFloat(rootCs.getPropertyValue('--cs-bg-bevel-smooth'));
-    const bevelSmooth = Number.isFinite(rawBevelSm) ? Math.max(0, Math.min(1, rawBevelSm)) : 0.55;
-    const rawBevelOp = parseFloat(rootCs.getPropertyValue('--cs-bg-bevel-opacity'));
-    const bevelOp = Number.isFinite(rawBevelOp) ? Math.max(0, Math.min(1, rawBevelOp)) : 1;
+    const rawEdgeMode = (rootCs.getPropertyValue('--cs-bg-edge-mode') || '').trim().toLowerCase();
+    const edgeMode = isBgEdge
+      ? ((rawEdgeMode === 'feather' || rawEdgeMode === 'hairline' || rawEdgeMode === 'vignette' || rawEdgeMode === 'custom')
+          ? rawEdgeMode
+          : 'feather')
+      : 'off';
+    const rawEdgeFeather = parseFloat(rootCs.getPropertyValue('--cs-bg-edge-feather'));
+    const rawEdgeVignette = parseFloat(rootCs.getPropertyValue('--cs-bg-edge-vignette'));
+    const rawEdgeHairline = parseFloat(rootCs.getPropertyValue('--cs-bg-edge-hairline'));
+    const rawEdgeOp = parseFloat(rootCs.getPropertyValue('--cs-bg-edge-opacity'));
+
+    let edgeFeather = 0;
+    let edgeVignette = 0;
+    let edgeHairline = 0;
+    let edgeOp = 0;
+    if (edgeMode === 'feather') {
+      edgeFeather = 0.65;
+      edgeOp = 1;
+    } else if (edgeMode === 'hairline') {
+      edgeHairline = 0.70;
+      edgeOp = 1;
+    } else if (edgeMode === 'vignette') {
+      edgeVignette = 0.60;
+      edgeOp = 1;
+    } else if (edgeMode === 'custom') {
+      edgeFeather = Number.isFinite(rawEdgeFeather) ? Math.max(0, Math.min(1, rawEdgeFeather)) : 0.55;
+      edgeVignette = Number.isFinite(rawEdgeVignette) ? Math.max(0, Math.min(1, rawEdgeVignette)) : 0.45;
+      edgeHairline = Number.isFinite(rawEdgeHairline) ? Math.max(0, Math.min(1, rawEdgeHairline)) : 0.50;
+      edgeOp = Number.isFinite(rawEdgeOp) ? Math.max(0, Math.min(1, rawEdgeOp)) : 1;
+    }
     const chatBgColor = (rootCs.getPropertyValue('--cs-chat-bg') || rootCs.getPropertyValue('--bg') || '#000000').trim() || '#000000';
 
     const useGlassMode = hasCustomBg ? isBgGlass : isGlassPlain;
     const hideRim = hasCustomBg ? (!isBgGlass || rimOpacity <= 0.001) : isNonePlain;
 
-    const sig = `${W.toFixed(2)}|${H.toFixed(2)}|${hasCustomBg ? 'bg' : 'pl'}|${rimW.toFixed(3)}|${rimOpacity.toFixed(3)}|${useGlassMode ? 'g' : 'r'}|${hideRim ? '0' : '1'}|${rawGrad}|${isBgBevel ? `bv:${bevelW.toFixed(1)},${bevelLight.toFixed(3)},${bevelShadow.toFixed(3)},${bevelSmooth.toFixed(3)},${bevelOp.toFixed(3)},${chatBgColor}` : 'bv0'}`;
+    const sig = `${W.toFixed(2)}|${H.toFixed(2)}|${hasCustomBg ? 'bg' : 'pl'}|${isLightBg ? 'L' : 'D'}|${rimW.toFixed(3)}|${rimOpacity.toFixed(3)}|${useGlassMode ? 'g' : 'r'}|${hideRim ? '0' : '1'}|${rawGrad}|${edgeMode !== 'off' ? `ed:${edgeMode},${edgeFeather.toFixed(3)},${edgeVignette.toFixed(3)},${edgeHairline.toFixed(3)},${edgeOp.toFixed(3)},${chatBgColor}` : 'ed0'}`;
     if (sig === t2RimLastSig) return;
     t2RimLastSig = sig;
 
     const curD = t2PillRimStrokeEl.getAttribute('d') || '';
 
-    // 1. Render GPU-cheap static vector Bevel & Contour Anti-Aliasing for open image pill
-    if (isBgBevel && bevelOp > 0.001) {
-      if (ensureT2PillBevelSvgNodes()) {
-        t2PillBevelGroupEl.setAttribute('opacity', bevelOp.toFixed(3));
+    // 1. Render GPU-cheap static vector Pill BG Edge Soften inside <g id="t2PillEdgeGroup"> (strictly under Glass Highlight)
+    const hasActiveEdge = edgeMode !== 'off' && edgeOp > 0.001 && (edgeFeather > 0.001 || edgeVignette > 0.001 || edgeHairline > 0.001);
+    if (hasActiveEdge) {
+      if (ensureT2PillEdgeSvgNodes()) {
+        t2PillEdgeGroupEl.setAttribute('opacity', edgeOp.toFixed(3));
         if (curD) {
-          if (t2PillBevelLightStrokeEl.getAttribute('d') !== curD) t2PillBevelLightStrokeEl.setAttribute('d', curD);
-          if (t2PillBevelShadowStrokeEl.getAttribute('d') !== curD) t2PillBevelShadowStrokeEl.setAttribute('d', curD);
-          if (t2PillBevelSmoothOuterEl.getAttribute('d') !== curD) t2PillBevelSmoothOuterEl.setAttribute('d', curD);
-          if (t2PillBevelSmoothInnerEl.getAttribute('d') !== curD) t2PillBevelSmoothInnerEl.setAttribute('d', curD);
-        }
-        // Soft top-left light bevel & bottom-right shadow emboss (angle ~165deg, strictly clipped inside G2 contour)
-        t2PillBevelLightGradEl.setAttribute('x1', (W * 0.42).toFixed(2));
-        t2PillBevelLightGradEl.setAttribute('y1', '0');
-        t2PillBevelLightGradEl.setAttribute('x2', (W * 0.58).toFixed(2));
-        t2PillBevelLightGradEl.setAttribute('y2', H.toFixed(2));
-        t2PillBevelShadowGradEl.setAttribute('x1', (W * 0.42).toFixed(2));
-        t2PillBevelShadowGradEl.setAttribute('y1', '0');
-        t2PillBevelShadowGradEl.setAttribute('x2', (W * 0.58).toFixed(2));
-        t2PillBevelShadowGradEl.setAttribute('y2', H.toFixed(2));
-
-        const bevelStrokeW = (bevelW * 2).toFixed(2);
-        if (bevelLight > 0.001) {
-          setSvgGradStops(t2PillBevelLightGradEl, [
-            [0, 0.72 * bevelLight],
-            [18, 0.24 * bevelLight],
-            [46, 0]
-          ], '#ffffff');
-          t2PillBevelLightStrokeEl.setAttribute('stroke', 'url(#t2PillBevelLightGrad)');
-          t2PillBevelLightStrokeEl.setAttribute('stroke-width', bevelStrokeW);
-        } else {
-          t2PillBevelLightStrokeEl.setAttribute('stroke', 'none');
-          t2PillBevelLightStrokeEl.setAttribute('stroke-width', '0');
+          for (let i = 0; i < t2PillEdgeVignetteEls.length; i++) {
+            if (t2PillEdgeVignetteEls[i].getAttribute('d') !== curD) t2PillEdgeVignetteEls[i].setAttribute('d', curD);
+          }
+          if (t2PillEdgeHairlineEl.getAttribute('d') !== curD) t2PillEdgeHairlineEl.setAttribute('d', curD);
+          for (let i = 0; i < t2PillEdgeFeatherEls.length; i++) {
+            if (t2PillEdgeFeatherEls[i].getAttribute('d') !== curD) t2PillEdgeFeatherEls[i].setAttribute('d', curD);
+          }
         }
 
-        if (bevelShadow > 0.001) {
-          setSvgGradStops(t2PillBevelShadowGradEl, [
-            [52, 0],
-            [82, 0.30 * bevelShadow],
-            [100, 0.78 * bevelShadow]
-          ], '#000000');
-          t2PillBevelShadowStrokeEl.setAttribute('stroke', 'url(#t2PillBevelShadowGrad)');
-          t2PillBevelShadowStrokeEl.setAttribute('stroke-width', bevelStrokeW);
+        // 4-layer Soft Vignette (smooth perimeter darkening strictly inside G2 contour)
+        if (edgeVignette > 0.001) {
+          const v = edgeVignette;
+          const vigPasses = [
+            [(4.5 + 8.5 * v) * 2, 0.065 * v],
+            [(2.8 + 5.2 * v) * 2, 0.105 * v],
+            [(1.5 + 2.8 * v) * 2, 0.155 * v],
+            [(0.7 + 1.2 * v) * 2, 0.210 * v]
+          ];
+          for (let i = 0; i < 4; i++) {
+            const el = t2PillEdgeVignetteEls[i];
+            el.setAttribute('stroke', '#000000');
+            el.setAttribute('stroke-width', vigPasses[i][0].toFixed(2));
+            el.setAttribute('stroke-opacity', vigPasses[i][1].toFixed(3));
+          }
         } else {
-          t2PillBevelShadowStrokeEl.setAttribute('stroke', 'none');
-          t2PillBevelShadowStrokeEl.setAttribute('stroke-width', '0');
+          for (let i = 0; i < 4; i++) {
+            t2PillEdgeVignetteEls[i].setAttribute('stroke', 'none');
+            t2PillEdgeVignetteEls[i].setAttribute('stroke-width', '0');
+          }
         }
 
-        // Two-pass feather in chat-bg color right along G2 contour to smooth jagged/aliased artwork edges
-        if (bevelSmooth > 0.001) {
-          t2PillBevelSmoothOuterEl.setAttribute('stroke', chatBgColor);
-          t2PillBevelSmoothOuterEl.setAttribute('stroke-width', ((1.4 + bevelSmooth * 2.2) * 2).toFixed(2));
-          t2PillBevelSmoothOuterEl.setAttribute('stroke-opacity', (0.18 * bevelSmooth).toFixed(3));
-          t2PillBevelSmoothInnerEl.setAttribute('stroke', chatBgColor);
-          t2PillBevelSmoothInnerEl.setAttribute('stroke-width', ((0.85 + bevelSmooth * 0.95) * 2).toFixed(2));
-          t2PillBevelSmoothInnerEl.setAttribute('stroke-opacity', (0.62 * bevelSmooth).toFixed(3));
+        // Adaptive 0.75px iOS-widget Inner Hairline (1.5px stroke clipped in half by G2 contour)
+        if (edgeHairline > 0.001) {
+          const hlColor = isLightBg ? '#000000' : '#ffffff';
+          const hlAlpha = (isLightBg ? 0.22 : 0.28) * edgeHairline;
+          t2PillEdgeHairlineEl.setAttribute('stroke', hlColor);
+          t2PillEdgeHairlineEl.setAttribute('stroke-width', '1.5');
+          t2PillEdgeHairlineEl.setAttribute('stroke-opacity', hlAlpha.toFixed(3));
         } else {
-          t2PillBevelSmoothOuterEl.setAttribute('stroke', 'none');
-          t2PillBevelSmoothOuterEl.setAttribute('stroke-width', '0');
-          t2PillBevelSmoothInnerEl.setAttribute('stroke', 'none');
-          t2PillBevelSmoothInnerEl.setAttribute('stroke-width', '0');
+          t2PillEdgeHairlineEl.setAttribute('stroke', 'none');
+          t2PillEdgeHairlineEl.setAttribute('stroke-width', '0');
+        }
+
+        // 4-layer subpixel Edge Feather melting artwork boundary into --cs-chat-bg (eliminates WebKit clip-path stair-stepping)
+        if (edgeFeather > 0.001) {
+          const f = edgeFeather;
+          const featherPasses = [
+            [(1.60 + 2.80 * f) * 2, 0.090 * f],
+            [(1.05 + 1.55 * f) * 2, 0.170 * f],
+            [(0.65 + 0.75 * f) * 2, 0.320 * f],
+            [(0.35 + 0.30 * f) * 2, 0.640 * f]
+          ];
+          for (let i = 0; i < 4; i++) {
+            const el = t2PillEdgeFeatherEls[i];
+            el.setAttribute('stroke', chatBgColor);
+            el.setAttribute('stroke-width', featherPasses[i][0].toFixed(2));
+            el.setAttribute('stroke-opacity', featherPasses[i][1].toFixed(3));
+          }
+        } else {
+          for (let i = 0; i < 4; i++) {
+            t2PillEdgeFeatherEls[i].setAttribute('stroke', 'none');
+            t2PillEdgeFeatherEls[i].setAttribute('stroke-width', '0');
+          }
         }
       }
-    } else if (t2PillBevelGroupEl) {
-      t2PillBevelGroupEl.setAttribute('opacity', '0');
+    } else if (t2PillEdgeGroupEl) {
+      t2PillEdgeGroupEl.setAttribute('opacity', '0');
+      for (let i = 0; i < t2PillEdgeVignetteEls.length; i++) {
+        t2PillEdgeVignetteEls[i].setAttribute('stroke', 'none');
+        t2PillEdgeVignetteEls[i].setAttribute('stroke-width', '0');
+      }
+      if (t2PillEdgeHairlineEl) {
+        t2PillEdgeHairlineEl.setAttribute('stroke', 'none');
+        t2PillEdgeHairlineEl.setAttribute('stroke-width', '0');
+      }
+      for (let i = 0; i < t2PillEdgeFeatherEls.length; i++) {
+        t2PillEdgeFeatherEls[i].setAttribute('stroke', 'none');
+        t2PillEdgeFeatherEls[i].setAttribute('stroke-width', '0');
+      }
     }
 
     const clearGlassStrokes = () => {
@@ -1659,10 +1700,13 @@
       if (t2PillRimStrokeEl) t2PillRimStrokeEl.setAttribute('d', d);
       if (t2PillGlassStroke1El) t2PillGlassStroke1El.setAttribute('d', d);
       if (t2PillGlassStroke2El) t2PillGlassStroke2El.setAttribute('d', d);
-      if (t2PillBevelLightStrokeEl) t2PillBevelLightStrokeEl.setAttribute('d', d);
-      if (t2PillBevelShadowStrokeEl) t2PillBevelShadowStrokeEl.setAttribute('d', d);
-      if (t2PillBevelSmoothOuterEl) t2PillBevelSmoothOuterEl.setAttribute('d', d);
-      if (t2PillBevelSmoothInnerEl) t2PillBevelSmoothInnerEl.setAttribute('d', d);
+      for (let i = 0; i < t2PillEdgeVignetteEls.length; i++) {
+        t2PillEdgeVignetteEls[i].setAttribute('d', d);
+      }
+      if (t2PillEdgeHairlineEl) t2PillEdgeHairlineEl.setAttribute('d', d);
+      for (let i = 0; i < t2PillEdgeFeatherEls.length; i++) {
+        t2PillEdgeFeatherEls[i].setAttribute('d', d);
+      }
       t2PillShellEl.classList.add('has-g2-contour');
       syncT2PillRimStyle(rowW, H);
     }
@@ -2925,6 +2969,471 @@
     if (ui.trimPillBgCachesForBackground) ui.trimPillBgCachesForBackground();
   });
 
+
+  /* =========================================================================
+     DEMO TOUCH INDICATOR (FULLSCREEN RETINA CANVAS FOR PROMO RECORDING)
+     - Zero DOM / zero listeners / zero RAF overhead when disabled
+     - Tap + ripple, quadratic Bezier swipe/drag trail w/ halo, 36px->19.5px hold ring + 430ms lock flash
+     - Auto-inverts to dark graphite on light themes
+     ========================================================================= */
+  const DEMO_TOUCH_STORAGE_KEY = 'OpenRouterPWA_DemoTouch_v1';
+  const DEMO_HOLD_DELAY_MS = 120;
+  const DEMO_HOLD_TRIGGER_MS = 430;
+  const DEMO_HOLD_MOVE_TOL_PX = 12;
+  const DEMO_TRAIL_MAX_AGE_MS = 280;
+
+  let demoTouchEnabled = false;
+  let demoCanvas = null;
+  let demoCtx = null;
+  let demoRafId = null;
+  let demoW = 0;
+  let demoH = 0;
+  let demoDpr = 1;
+  let demoLastTouchTs = 0;
+
+  const demoPointers = new Map();
+  const demoRipples = [];
+  const demoFadingTrails = [];
+
+  function isDemoHexLight(rawHex) {
+    const s = String(rawHex || '').trim();
+    const m = s.match(/^#?([0-9a-f]{6})$/i);
+    if (!m) return false;
+    const r = parseInt(m[1].slice(0, 2), 16);
+    const g = parseInt(m[1].slice(2, 4), 16);
+    const b = parseInt(m[1].slice(4, 6), 16);
+    return (0.2126 * r + 0.7152 * g + 0.0722 * b) > 138;
+  }
+
+  function isDemoLightTheme() {
+    const root = document.documentElement;
+    if (!root || !root.classList.contains('cs-override')) return false;
+    if (chatPreviewPanelEl && chatPreviewPanelEl.classList.contains('open')) {
+      return root.classList.contains('cs-note-light');
+    }
+    const anyMenuOpen = Boolean(
+      (drawer && drawer.classList.contains('open')) ||
+      (historyDrawerEl && historyDrawerEl.classList.contains('open')) ||
+      (audioPanel && audioPanel.classList.contains('open')) ||
+      (personaPanel && personaPanel.classList.contains('open'))
+    );
+    if (anyMenuOpen) {
+      const menuHex = window.getComputedStyle(root).getPropertyValue('--cs-menu-bg');
+      return isDemoHexLight(menuHex);
+    }
+    return root.classList.contains('cs-chat-light');
+  }
+
+  function resizeDemoCanvas() {
+    if (!demoCanvas || !demoCtx) return;
+    const dpr = Math.min(3, Math.max(1, window.devicePixelRatio || 1));
+    const w = Math.max(1, Math.round(window.innerWidth || document.documentElement.clientWidth || 390));
+    const h = Math.max(1, Math.round(window.innerHeight || document.documentElement.clientHeight || 844));
+    if (w === demoW && h === demoH && dpr === demoDpr) return;
+    demoW = w;
+    demoH = h;
+    demoDpr = dpr;
+    demoCanvas.width = Math.round(w * dpr);
+    demoCanvas.height = Math.round(h * dpr);
+    demoCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  }
+
+  function scheduleDemoFrame() {
+    if (!demoTouchEnabled || demoRafId !== null) return;
+    demoRafId = requestAnimationFrame(renderDemoFrame);
+  }
+
+  function pushDemoRipple(x, y, now, isHoldFlash = false) {
+    demoRipples.push({
+      x,
+      y,
+      t0: now,
+      dur: isHoldFlash ? 290 : 340,
+      r0: isHoldFlash ? 19.5 : 18,
+      r1: isHoldFlash ? 39 : 42,
+      isHoldFlash
+    });
+    if (demoRipples.length > 24) demoRipples.shift();
+  }
+
+  function demoPointerStart(id, x, y) {
+    if (!demoTouchEnabled) return;
+    const now = performance.now();
+    demoPointers.set(id, {
+      x,
+      y,
+      startX: x,
+      startY: y,
+      downAt: now,
+      moved: false,
+      holdLocked: false,
+      holdFlashAt: 0,
+      trail: [{ x, y, t: now }]
+    });
+    pushDemoRipple(x, y, now, false);
+    scheduleDemoFrame();
+  }
+
+  function demoPointerMove(id, x, y) {
+    if (!demoTouchEnabled) return;
+    const p = demoPointers.get(id);
+    if (!p) return;
+    const now = performance.now();
+    p.x = x;
+    p.y = y;
+    if (!p.moved && Math.hypot(x - p.startX, y - p.startY) >= DEMO_HOLD_MOVE_TOL_PX) {
+      p.moved = true;
+    }
+    const lastPt = p.trail[p.trail.length - 1];
+    if (!lastPt || Math.hypot(x - lastPt.x, y - lastPt.y) >= 2.2) {
+      p.trail.push({ x, y, t: now });
+      if (p.trail.length > 48) p.trail.shift();
+    }
+    scheduleDemoFrame();
+  }
+
+  function demoPointerEnd(id, x, y) {
+    if (!demoTouchEnabled) return;
+    const p = demoPointers.get(id);
+    if (!p) return;
+    const now = performance.now();
+    const endX = Number.isFinite(x) ? x : p.x;
+    const endY = Number.isFinite(y) ? y : p.y;
+    if (p.trail.length >= 2) {
+      const lastPt = p.trail[p.trail.length - 1];
+      if (!lastPt || Math.hypot(endX - lastPt.x, endY - lastPt.y) >= 1.5) {
+        p.trail.push({ x: endX, y: endY, t: now });
+      }
+      demoFadingTrails.push({
+        points: p.trail,
+        releasedAt: now,
+        endX,
+        endY
+      });
+      if (demoFadingTrails.length > 10) demoFadingTrails.shift();
+    } else if (!p.holdLocked) {
+      demoFadingTrails.push({
+        points: [{ x: endX, y: endY, t: now }],
+        releasedAt: now,
+        endX,
+        endY
+      });
+    }
+    demoPointers.delete(id);
+    scheduleDemoFrame();
+  }
+
+  function onDemoTouchStart(e) {
+    demoLastTouchTs = Date.now();
+    const list = e.changedTouches;
+    if (!list) return;
+    for (let i = 0; i < list.length; i++) {
+      const t = list[i];
+      demoPointerStart(`t:${t.identifier}`, t.clientX, t.clientY);
+    }
+  }
+
+  function onDemoTouchMove(e) {
+    demoLastTouchTs = Date.now();
+    const list = e.changedTouches;
+    if (!list) return;
+    for (let i = 0; i < list.length; i++) {
+      const t = list[i];
+      demoPointerMove(`t:${t.identifier}`, t.clientX, t.clientY);
+    }
+  }
+
+  function onDemoTouchEnd(e) {
+    demoLastTouchTs = Date.now();
+    const list = e.changedTouches;
+    if (!list) return;
+    for (let i = 0; i < list.length; i++) {
+      const t = list[i];
+      demoPointerEnd(`t:${t.identifier}`, t.clientX, t.clientY);
+    }
+  }
+
+  function onDemoMouseDown(e) {
+    if (e.button !== 0 || Date.now() - demoLastTouchTs < 700) return;
+    demoPointerStart('m', e.clientX, e.clientY);
+  }
+
+  function onDemoMouseMove(e) {
+    if (!demoPointers.has('m') || Date.now() - demoLastTouchTs < 700) return;
+    demoPointerMove('m', e.clientX, e.clientY);
+  }
+
+  function onDemoMouseUp(e) {
+    if (!demoPointers.has('m') || Date.now() - demoLastTouchTs < 700) return;
+    demoPointerEnd('m', e.clientX, e.clientY);
+  }
+
+  function drawDemoBezierTrail(ctx, points, now, isLight, releaseFade) {
+    if (!points || points.length < 2) return;
+    const rgbHalo = isLight ? '44, 49, 60' : '216, 224, 240';
+    const rgbCore = isLight ? '26, 30, 38' : '244, 247, 255';
+    const n = points.length;
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+
+    for (let i = 1; i < n; i++) {
+      const p0 = points[i - 1];
+      const p1 = points[i];
+      const age = Math.max(0, now - p1.t);
+      const ageK = Math.max(0, 1 - age / DEMO_TRAIL_MAX_AGE_MS);
+      if (ageK <= 0.005) continue;
+      const prog = i / (n - 1);
+      const fade = ageK * prog * releaseFade;
+      if (fade <= 0.008) continue;
+
+      const x0 = i === 1 ? p0.x : (points[i - 2].x + p0.x) * 0.5;
+      const y0 = i === 1 ? p0.y : (points[i - 2].y + p0.y) * 0.5;
+      const x1 = i === n - 1 ? p1.x : (p0.x + p1.x) * 0.5;
+      const y1 = i === n - 1 ? p1.y : (p0.y + p1.y) * 0.5;
+      const coreW = 1.6 + 10.2 * prog * (0.45 + 0.55 * ageK);
+
+      ctx.beginPath();
+      ctx.moveTo(x0, y0);
+      ctx.quadraticCurveTo(p0.x, p0.y, x1, y1);
+      ctx.strokeStyle = `rgba(${rgbHalo}, ${(0.17 * fade).toFixed(3)})`;
+      ctx.lineWidth = coreW * 2.1;
+      ctx.stroke();
+
+      ctx.beginPath();
+      ctx.moveTo(x0, y0);
+      ctx.quadraticCurveTo(p0.x, p0.y, x1, y1);
+      ctx.strokeStyle = `rgba(${rgbCore}, ${(0.54 * fade).toFixed(3)})`;
+      ctx.lineWidth = coreW;
+      ctx.stroke();
+    }
+  }
+
+  function drawDemoTouchDot(ctx, x, y, radius, alpha, isLight, locked) {
+    if (alpha <= 0.005) return;
+    const fillRgb = isLight ? '42, 46, 56' : '212, 218, 232';
+    const rimRgb = isLight ? '24, 28, 36' : '244, 247, 255';
+    const innerRgb = isLight ? '255, 255, 255' : '255, 255, 255';
+
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(x, y, radius, 0, Math.PI * 2);
+    ctx.fillStyle = `rgba(${fillRgb}, ${((isLight ? 0.24 : 0.34) * alpha).toFixed(3)})`;
+    ctx.fill();
+
+    ctx.lineWidth = locked ? 2.1 : 1.75;
+    ctx.strokeStyle = `rgba(${rimRgb}, ${((locked ? 0.96 : 0.86) * alpha).toFixed(3)})`;
+    ctx.stroke();
+
+    // Subtle specular ring inside the dot for crisp legibility over photos & busy UI
+    ctx.beginPath();
+    ctx.arc(x, y, Math.max(2, radius - 2.2), 0, Math.PI * 2);
+    ctx.lineWidth = 0.8;
+    ctx.strokeStyle = `rgba(${innerRgb}, ${((isLight ? 0.22 : 0.16) * alpha).toFixed(3)})`;
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  function renderDemoFrame(now) {
+    demoRafId = null;
+    if (!demoTouchEnabled || !demoCtx) return;
+
+    resizeDemoCanvas();
+    const ctx = demoCtx;
+    ctx.clearRect(0, 0, demoW, demoH);
+
+    const isLight = isDemoLightTheme();
+    const rimRgb = isLight ? '26, 30, 40' : '244, 248, 255';
+    const glowRgb = isLight ? '32, 38, 50' : '216, 232, 255';
+
+    // 1. Fading released trails & release dot fade-out
+    for (let i = demoFadingTrails.length - 1; i >= 0; i--) {
+      const tr = demoFadingTrails[i];
+      const relAge = now - tr.releasedAt;
+      if (relAge >= DEMO_TRAIL_MAX_AGE_MS) {
+        demoFadingTrails.splice(i, 1);
+        continue;
+      }
+      const relFade = 1 - relAge / DEMO_TRAIL_MAX_AGE_MS;
+      if (tr.points.length >= 2) {
+        drawDemoBezierTrail(ctx, tr.points, now, isLight, relFade);
+      }
+      if (relAge < 130) {
+        const dotK = 1 - relAge / 130;
+        drawDemoTouchDot(ctx, tr.endX, tr.endY, 17.5 - 2 * (1 - dotK), dotK * 0.82, isLight, false);
+      }
+    }
+
+    // 2. Tap ripples & hold lock-in flash rings
+    for (let i = demoRipples.length - 1; i >= 0; i--) {
+      const rp = demoRipples[i];
+      const u = (now - rp.t0) / rp.dur;
+      if (u >= 1) {
+        demoRipples.splice(i, 1);
+        continue;
+      }
+      if (u < 0) continue;
+      const eased = 1 - Math.pow(1 - u, 3);
+      const rad = rp.r0 + (rp.r1 - rp.r0) * eased;
+      const alpha = (rp.isHoldFlash ? 0.94 : 0.62) * Math.pow(1 - u, 1.35);
+
+      ctx.save();
+      ctx.beginPath();
+      ctx.arc(rp.x, rp.y, rad, 0, Math.PI * 2);
+      ctx.lineWidth = rp.isHoldFlash ? (2.6 - 1.2 * eased) : (1.7 - 0.6 * eased);
+      ctx.strokeStyle = `rgba(${rimRgb}, ${alpha.toFixed(3)})`;
+      if (rp.isHoldFlash) {
+        ctx.shadowColor = `rgba(${glowRgb}, ${(0.75 * (1 - u)).toFixed(3)})`;
+        ctx.shadowBlur = 12 * (1 - u);
+      }
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // 3. Active pointers: trail + dot + contracting hold ring (36px -> 19.5px) + 430ms lock-in flash
+    demoPointers.forEach((p) => {
+      // Prune stale trail points
+      while (p.trail.length > 2 && (now - p.trail[0].t) > DEMO_TRAIL_MAX_AGE_MS) {
+        p.trail.shift();
+      }
+      if (p.trail.length >= 2) {
+        drawDemoBezierTrail(ctx, p.trail, now, isLight, 1);
+      }
+
+      const elapsed = Math.max(0, now - p.downAt);
+      if (!p.moved && !p.holdLocked && elapsed >= DEMO_HOLD_TRIGGER_MS) {
+        p.holdLocked = true;
+        p.holdFlashAt = now;
+        pushDemoRipple(p.x, p.y, now, true);
+      }
+
+      const pressIn = Math.min(1, elapsed / 90);
+      const dotR = 16.5 + 1.5 * pressIn;
+      drawDemoTouchDot(ctx, p.x, p.y, dotR, 1, isLight, p.holdLocked && !p.moved);
+
+      if (!p.moved && elapsed >= DEMO_HOLD_DELAY_MS) {
+        const span = Math.max(1, DEMO_HOLD_TRIGGER_MS - DEMO_HOLD_DELAY_MS);
+        const t = Math.min(1, (elapsed - DEMO_HOLD_DELAY_MS) / span);
+        const eased = 1 - Math.pow(1 - t, 2.2);
+        const ringR = 36 - (36 - 19.5) * eased;
+
+        let flashBoost = 0;
+        if (p.holdLocked && p.holdFlashAt > 0) {
+          const fu = (now - p.holdFlashAt) / 240;
+          if (fu >= 0 && fu < 1) {
+            flashBoost = Math.pow(1 - fu, 1.6);
+          }
+        }
+
+        const ringAlpha = p.holdLocked
+          ? Math.min(1, 0.72 + 0.28 * flashBoost)
+          : (0.18 + 0.76 * t);
+        const ringWidth = p.holdLocked
+          ? (2.1 + 1.4 * flashBoost)
+          : (1.5 + 0.9 * t);
+
+        ctx.save();
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, ringR, 0, Math.PI * 2);
+        ctx.strokeStyle = `rgba(${rimRgb}, ${ringAlpha.toFixed(3)})`;
+        ctx.lineWidth = ringWidth;
+        ctx.shadowColor = `rgba(${glowRgb}, ${(0.45 + 0.45 * (p.holdLocked ? (0.4 + 0.6 * flashBoost) : t)).toFixed(3)})`;
+        ctx.shadowBlur = p.holdLocked ? (8 + 14 * flashBoost) : (5 + 11 * t);
+        ctx.stroke();
+        ctx.restore();
+      }
+    });
+
+    if (demoPointers.size > 0 || demoRipples.length > 0 || demoFadingTrails.length > 0) {
+      demoRafId = requestAnimationFrame(renderDemoFrame);
+    }
+  }
+
+  function setDemoTouchEnabled(nextEnabled, opts = {}) {
+    const next = Boolean(nextEnabled);
+    if (opts && opts.persist) {
+      try {
+        if (window.localStorage) {
+          if (next) window.localStorage.setItem(DEMO_TOUCH_STORAGE_KEY, '1');
+          else window.localStorage.removeItem(DEMO_TOUCH_STORAGE_KEY);
+        }
+      } catch (_) {}
+    }
+
+    state.devDemoTouch = next;
+    if (demoTouchEnabled === next) {
+      if (bus && typeof bus.emit === 'function') bus.emit('demoTouch:changed', { enabled: next });
+      return next;
+    }
+
+    demoTouchEnabled = next;
+    if (next) {
+      demoCanvas = document.createElement('canvas');
+      demoCanvas.className = 'demo-touch-canvas';
+      demoCanvas.setAttribute('aria-hidden', 'true');
+      document.body.appendChild(demoCanvas);
+      demoCtx = demoCanvas.getContext('2d');
+      demoW = 0;
+      demoH = 0;
+      resizeDemoCanvas();
+
+      window.addEventListener('touchstart', onDemoTouchStart, { capture: true, passive: true });
+      window.addEventListener('touchmove', onDemoTouchMove, { capture: true, passive: true });
+      window.addEventListener('touchend', onDemoTouchEnd, { capture: true, passive: true });
+      window.addEventListener('touchcancel', onDemoTouchEnd, { capture: true, passive: true });
+      window.addEventListener('mousedown', onDemoMouseDown, { capture: true, passive: true });
+      window.addEventListener('mousemove', onDemoMouseMove, { capture: true, passive: true });
+      window.addEventListener('mouseup', onDemoMouseUp, { capture: true, passive: true });
+      window.addEventListener('resize', resizeDemoCanvas, { passive: true });
+    } else {
+      if (demoRafId !== null) {
+        cancelAnimationFrame(demoRafId);
+        demoRafId = null;
+      }
+      window.removeEventListener('touchstart', onDemoTouchStart, true);
+      window.removeEventListener('touchmove', onDemoTouchMove, true);
+      window.removeEventListener('touchend', onDemoTouchEnd, true);
+      window.removeEventListener('touchcancel', onDemoTouchEnd, true);
+      window.removeEventListener('mousedown', onDemoMouseDown, true);
+      window.removeEventListener('mousemove', onDemoMouseMove, true);
+      window.removeEventListener('mouseup', onDemoMouseUp, true);
+      window.removeEventListener('resize', resizeDemoCanvas);
+      demoPointers.clear();
+      demoRipples.length = 0;
+      demoFadingTrails.length = 0;
+      if (demoCanvas && demoCanvas.parentNode) {
+        demoCanvas.parentNode.removeChild(demoCanvas);
+      }
+      demoCanvas = null;
+      demoCtx = null;
+      demoW = 0;
+      demoH = 0;
+    }
+
+    if (bus && typeof bus.emit === 'function') {
+      bus.emit('demoTouch:changed', { enabled: next });
+    }
+    return next;
+  }
+
+  (function initDemoTouchOnBoot() {
+    let fromUrl = false;
+    try {
+      if (typeof URLSearchParams === 'function' && window.location && window.location.search) {
+        const val = String(new URLSearchParams(window.location.search).get('demo') || '').trim().toLowerCase();
+        if (val === '1' || val === 'true') fromUrl = true;
+      }
+    } catch (_) {}
+    if (fromUrl) {
+      setDemoTouchEnabled(true, { persist: false });
+      return;
+    }
+    try {
+      if (window.localStorage && window.localStorage.getItem(DEMO_TOUCH_STORAGE_KEY) === '1') {
+        setDemoTouchEnabled(true, { persist: false });
+      }
+    } catch (_) {}
+  })();
+
   Object.assign(ui, {
     PERSONA_HOLD_MS,
     audioPanelScrollEl,
@@ -2977,7 +3486,9 @@
     confirm: openConfirmDialog,
     isKbOpen: () => kbOverlayActive,
     isEditScrollAnimating,
-    cancelEditScroll: cancelEditScrollAnim
+    cancelEditScroll: cancelEditScrollAnim,
+    setDemoTouchEnabled,
+    isDemoTouchEnabled: () => demoTouchEnabled
   });
 })(window.APP = window.APP || {});
 /* ui-controls */

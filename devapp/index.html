@@ -71,7 +71,7 @@
             if (csData.glassRim) csRoot.classList.add('cs-glass-rim');
             if (csData.noDockEffect) csRoot.classList.add('cs-no-dock-effect');
             if (csData.bgGlass) csRoot.classList.add('cs-bg-glass');
-            if (csData.bgBevel) csRoot.classList.add('cs-bg-bevel');
+            if (csData.bgEdge || csData.bgBevel) csRoot.classList.add('cs-bg-edge');
             if (csData.collapsedBtnLight) csRoot.classList.add('cs-collapsed-btn-light');
             if (csData.collapsedModeLight) csRoot.classList.add('cs-collapsed-mode-light');
             if (csData.bubbleLight) csRoot.classList.add('cs-bubble-light');
@@ -2655,75 +2655,63 @@
                                   </div>
                                 </div>
 
-                                <div class="audio-section" id="colorSchemeBgBevelSection">
-                                  <div class="section-label">Pill BG Bevel &amp; Edge</div>
-                                  <div class="audio-row-card" id="csBgBevelEffectCard">
-                                    <div class="audio-field-row" id="csBgBevelEffectRow">
-                                      <span class="audio-field-label">Pill BG bevel &amp; edge</span>
-                                      <button class="audio-switch-btn" id="csBgBevelEffectToggle" type="button" role="switch" aria-checked="false" aria-label="Pill background bevel and contour smoothing" disabled>
-                                        <span class="audio-switch-val" id="csBgBevelEffectVal">Off</span>
-                                        <span class="audio-toggle-btn" aria-hidden="true"></span>
+                                <div class="audio-section" id="colorSchemeBgEdgeSection">
+                                  <div class="section-label">Pill BG Edge Soften</div>
+                                  <div class="audio-row-card" id="csBgEdgeModeCard">
+                                    <div class="audio-field-row" id="csBgEdgeModeRow">
+                                      <span class="audio-field-label">Edge effect</span>
+                                      <button class="audio-select-btn" id="csBgEdgeModeBtn" type="button" aria-haspopup="listbox" aria-expanded="false" aria-controls="csPresetMenu" aria-label="Pill background edge soften mode" disabled>
+                                        <span id="csBgEdgeModeLabel">Off</span>
+                                        <svg class="chev" viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9"></polyline></svg>
                                       </button>
                                     </div>
                                   </div>
-                                  <div class="tagpack-controls-wrap is-disabled" id="csBgBevelControlsWrap">
+                                  <div class="tagpack-controls-wrap is-disabled" id="csBgEdgeControlsWrap">
                                     <div class="audio-sliders-stack">
-                                      <div class="audio-slider-block" id="csBgBevelWidthBlock">
+                                      <div class="audio-slider-block" id="csBgEdgeFeatherBlock">
                                         <div class="section-label" title="Double-tap to reset">
-                                          <span>Depth:</span>
-                                          <strong class="section-label-val" id="csBgBevelWidthVal">2.4px</strong>
-                                        </div>
-                                        <div class="audio-slider-card">
-                                          <span class="slider-bound slider-bound-min">0.5px</span>
-                                          <input type="range" class="mono-range" id="csBgBevelWidthSlider" min="0.5" max="6" step="0.1" value="2.4" aria-label="Pill background bevel depth" disabled>
-                                          <span class="slider-bound slider-bound-max">6px</span>
-                                        </div>
-                                      </div>
-
-                                      <div class="audio-slider-block" id="csBgBevelLightBlock">
-                                        <div class="section-label" title="Double-tap to reset">
-                                          <span>Light:</span>
-                                          <strong class="section-label-val" id="csBgBevelLightVal">32%</strong>
+                                          <span>Edge feather:</span>
+                                          <strong class="section-label-val" id="csBgEdgeFeatherVal">55%</strong>
                                         </div>
                                         <div class="audio-slider-card">
                                           <span class="slider-bound slider-bound-min">0%</span>
-                                          <input type="range" class="mono-range" id="csBgBevelLightSlider" min="0" max="100" step="1" value="32" aria-label="Pill background bevel light" disabled>
+                                          <input type="range" class="mono-range" id="csBgEdgeFeatherSlider" min="0" max="100" step="1" value="55" aria-label="Pill background edge feather" disabled>
                                           <span class="slider-bound slider-bound-max">100%</span>
                                         </div>
                                       </div>
 
-                                      <div class="audio-slider-block" id="csBgBevelShadowBlock">
+                                      <div class="audio-slider-block" id="csBgEdgeVignetteBlock">
                                         <div class="section-label" title="Double-tap to reset">
-                                          <span>Shadow:</span>
-                                          <strong class="section-label-val" id="csBgBevelShadowVal">48%</strong>
+                                          <span>Soft vignette:</span>
+                                          <strong class="section-label-val" id="csBgEdgeVignetteVal">45%</strong>
                                         </div>
                                         <div class="audio-slider-card">
                                           <span class="slider-bound slider-bound-min">0%</span>
-                                          <input type="range" class="mono-range" id="csBgBevelShadowSlider" min="0" max="100" step="1" value="48" aria-label="Pill background bevel shadow" disabled>
+                                          <input type="range" class="mono-range" id="csBgEdgeVignetteSlider" min="0" max="100" step="1" value="45" aria-label="Pill background soft vignette" disabled>
                                           <span class="slider-bound slider-bound-max">100%</span>
                                         </div>
                                       </div>
 
-                                      <div class="audio-slider-block" id="csBgBevelSmoothBlock">
+                                      <div class="audio-slider-block" id="csBgEdgeHairlineBlock">
                                         <div class="section-label" title="Double-tap to reset">
-                                          <span>Edge smooth:</span>
-                                          <strong class="section-label-val" id="csBgBevelSmoothVal">55%</strong>
+                                          <span>Inner hairline:</span>
+                                          <strong class="section-label-val" id="csBgEdgeHairlineVal">50%</strong>
                                         </div>
                                         <div class="audio-slider-card">
                                           <span class="slider-bound slider-bound-min">0%</span>
-                                          <input type="range" class="mono-range" id="csBgBevelSmoothSlider" min="0" max="100" step="1" value="55" aria-label="Pill background contour smoothing" disabled>
+                                          <input type="range" class="mono-range" id="csBgEdgeHairlineSlider" min="0" max="100" step="1" value="50" aria-label="Pill background inner hairline" disabled>
                                           <span class="slider-bound slider-bound-max">100%</span>
                                         </div>
                                       </div>
 
-                                      <div class="audio-slider-block" id="csBgBevelOpacityBlock">
+                                      <div class="audio-slider-block" id="csBgEdgeOpacityBlock">
                                         <div class="section-label" title="Double-tap to reset">
                                           <span>Effect opacity:</span>
-                                          <strong class="section-label-val" id="csBgBevelOpacityVal">100%</strong>
+                                          <strong class="section-label-val" id="csBgEdgeOpacityVal">100%</strong>
                                         </div>
                                         <div class="audio-slider-card">
                                           <span class="slider-bound slider-bound-min">0%</span>
-                                          <input type="range" class="mono-range" id="csBgBevelOpacitySlider" min="0" max="100" step="1" value="100" aria-label="Pill background bevel effect opacity" disabled>
+                                          <input type="range" class="mono-range" id="csBgEdgeOpacitySlider" min="0" max="100" step="1" value="100" aria-label="Pill background edge soften opacity" disabled>
                                           <span class="slider-bound slider-bound-max">100%</span>
                                         </div>
                                       </div>
@@ -2855,11 +2843,19 @@
                         <div class="audio-accordion-inner">
                           <div class="drawer-accordion-plaque">
                             <div class="backup-accordion-stack" id="devToolsAccordionBody">
-                              <div class="audio-row-card" id="devShowChatPropsCard">
+                              <div class="audio-card is-grouped" id="devToolsCard">
                                 <div class="audio-field-row" id="devShowChatPropsRow">
                                   <span class="audio-field-label">Chat Properties button</span>
                                   <button class="audio-switch-btn" id="devShowChatPropsToggle" type="button" role="switch" aria-checked="false" aria-label="Show Chat Properties button in Chat History">
                                     <span class="audio-switch-val" id="devShowChatPropsVal">Off</span>
+                                    <span class="audio-toggle-btn" aria-hidden="true"></span>
+                                  </button>
+                                </div>
+
+                                <div class="audio-field-row" id="devDemoTouchRow">
+                                  <span class="audio-field-label">Demo Touch Indicator</span>
+                                  <button class="audio-switch-btn" id="devDemoTouchToggle" type="button" role="switch" aria-checked="false" aria-label="Show Demo Touch Indicator for promo recording">
+                                    <span class="audio-switch-val" id="devDemoTouchVal">Off</span>
                                     <span class="audio-toggle-btn" aria-hidden="true"></span>
                                   </button>
                                 </div>
@@ -3560,6 +3556,7 @@
       }
       var modules = [
         './core.js',
+        './core-data.js',
         './vendor-icons.js',
         './lore.js',
         './card-codec.js',
