@@ -3899,7 +3899,7 @@ html.cs-pill-light:not(.t2-collapsed) .tier2-row:not(.has-custom-bg):not(.is-col
   background-color: color-mix(in srgb, var(--dock-pill-dark-tint) 22%, transparent);
 }
 
-/* Expanded Pill Auto Play (.t2-autotts): plaque-free toggle (OFF = debossed/engraved gray, ON = crisp normal icon) */
+/* Expanded Pill Auto Play (.t2-autotts): plaque-free toggle (OFF = physical 135-deg carved-in deboss, ON = crisp normal icon) */
 html:not(.t2-collapsed) .tier2-row:not(.is-collapsed) .tier2-btn.t2-mode-pill.t2-autotts,
 html:not(.t2-collapsed) .tier2-row:not(.is-collapsed) .tier2-btn.t2-mode-pill.t2-autotts:active,
 html:not(.t2-collapsed) .tier2-row:not(.is-collapsed) .tier2-btn.t2-mode-pill.t2-autotts.is-active,
@@ -3918,25 +3918,41 @@ html:not(.t2-collapsed) .tier2-row.has-custom-bg.is-light-bg:not(.is-collapsed) 
 html:not(.t2-collapsed) .tier2-row.has-custom-bg.is-light-bg:not(.is-collapsed) .tier2-btn.t2-mode-pill.t2-autotts.is-active:active {
   background-color: transparent;
   box-shadow: none;
+  overflow: visible;
 }
 
 html:not(.t2-collapsed) .tier2-row:not(.is-collapsed) .t2-autotts svg {
   transition:
     width 0.30s cubic-bezier(0.22, 1, 0.36, 1),
     height 0.30s cubic-bezier(0.22, 1, 0.36, 1),
+    transform 0.16s ease,
     filter 0.16s ease;
 }
 
-/* 1. Plain dark pill: OFF = stamped/debossed muted gray, ON = normal crisp white */
+/* Recessed physical groove geometry when Auto Play is OFF (slightly fuller carved channel, subtly sunken) */
+html:not(.t2-collapsed) .tier2-row:not(.is-collapsed) .tier2-btn.t2-mode-pill.t2-autotts:not(.is-active) svg {
+  stroke-width: 2.15;
+  transform: translate3d(0.25px, 0.5px, 0) scale(0.965);
+}
+
+html:not(.t2-collapsed) .tier2-row:not(.is-collapsed) .tier2-btn.t2-mode-pill.t2-autotts:not(.is-active) svg polygon {
+  stroke-width: 1.98;
+}
+
+html:not(.t2-collapsed) .tier2-row:not(.is-collapsed) .tier2-btn.t2-mode-pill.t2-autotts.is-active svg {
+  transform: translate3d(0, 0, 0) scale(1);
+}
+
+/* 1. Plain dark pill: OFF = deep dark carved trough + top-left overhang shadow + crisp bottom-right specular bevel, ON = normal crisp white */
 html:not(.cs-pill-light):not(.t2-collapsed) .tier2-row:not(.has-custom-bg):not(.is-collapsed) .tier2-btn.t2-mode-pill.t2-autotts:not(.is-active),
 html:not(.cs-pill-light):not(.t2-collapsed) .tier2-row:not(.has-custom-bg):not(.is-collapsed) .tier2-btn.t2-mode-pill.t2-autotts:not(.is-active):active {
-  color: color-mix(in srgb, var(--dock-pill-base) 68%, #ffffff);
+  color: color-mix(in srgb, var(--dock-pill-base) 24%, #000000);
 }
 
 html:not(.cs-pill-light):not(.t2-collapsed) .tier2-row:not(.has-custom-bg):not(.is-collapsed) .tier2-btn.t2-mode-pill.t2-autotts:not(.is-active) svg {
   filter:
-    drop-shadow(0 0.75px 0 rgba(255, 255, 255, 0.16))
-    drop-shadow(0 -0.95px 0.55px rgba(0, 0, 0, 0.94));
+    drop-shadow(-0.5px -0.85px 0.35px rgba(0, 0, 0, 0.94))
+    drop-shadow(0.55px 1.05px 0 rgba(255, 255, 255, 0.36));
 }
 
 html:not(.cs-pill-light):not(.t2-collapsed) .tier2-row:not(.has-custom-bg):not(.is-collapsed) .tier2-btn.t2-mode-pill.t2-autotts.is-active,
@@ -3948,16 +3964,16 @@ html:not(.cs-pill-light):not(.t2-collapsed) .tier2-row:not(.has-custom-bg):not(.
   filter: none;
 }
 
-/* 2. Dark custom BG image: OFF = debossed muted gray, ON = crisp white w/ standard dark-bg shadow */
+/* 2. Dark custom BG image: OFF = deep stamped trough into artwork + crisp bottom-right catchlight, ON = crisp white w/ standard dark-bg shadow */
 html:not(.t2-collapsed) .tier2-row.has-custom-bg:not(.is-light-bg):not(.is-collapsed) .tier2-btn.t2-mode-pill.t2-autotts:not(.is-active),
 html:not(.t2-collapsed) .tier2-row.has-custom-bg:not(.is-light-bg):not(.is-collapsed) .tier2-btn.t2-mode-pill.t2-autotts:not(.is-active):active {
-  color: rgba(134, 138, 148, 0.84);
+  color: rgba(6, 8, 12, 0.88);
 }
 
 html:not(.t2-collapsed) .tier2-row.has-custom-bg:not(.is-light-bg):not(.is-collapsed) .tier2-btn.t2-mode-pill.t2-autotts:not(.is-active) svg {
   filter:
-    drop-shadow(0 0.75px 0.2px rgba(255, 255, 255, 0.22))
-    drop-shadow(0 -0.9px 0.65px rgba(0, 0, 0, 0.90));
+    drop-shadow(-0.5px -0.85px 0.35px rgba(0, 0, 0, 0.92))
+    drop-shadow(0.55px 1.05px 0 rgba(255, 255, 255, 0.44));
 }
 
 html:not(.t2-collapsed) .tier2-row.has-custom-bg:not(.is-light-bg):not(.is-collapsed) .tier2-btn.t2-mode-pill.t2-autotts.is-active,
@@ -3965,16 +3981,16 @@ html:not(.t2-collapsed) .tier2-row.has-custom-bg:not(.is-light-bg):not(.is-colla
   color: #ffffff;
 }
 
-/* 3. Light custom BG image: OFF = debossed gray, ON = crisp dark icon w/ standard light-bg shadow */
+/* 3. Light custom BG image: OFF = sculpted slate recess + dark upper wall + bright white lower lip, ON = crisp dark icon w/ standard light-bg shadow */
 html:not(.t2-collapsed) .tier2-row.has-custom-bg.is-light-bg:not(.is-collapsed) .tier2-btn.t2-mode-pill.t2-autotts:not(.is-active),
 html:not(.t2-collapsed) .tier2-row.has-custom-bg.is-light-bg:not(.is-collapsed) .tier2-btn.t2-mode-pill.t2-autotts:not(.is-active):active {
-  color: rgba(114, 118, 128, 0.84);
+  color: rgba(116, 120, 128, 0.92);
 }
 
 html:not(.t2-collapsed) .tier2-row.has-custom-bg.is-light-bg:not(.is-collapsed) .tier2-btn.t2-mode-pill.t2-autotts:not(.is-active) svg {
   filter:
-    drop-shadow(0 0.8px 0.2px rgba(255, 255, 255, 0.72))
-    drop-shadow(0 -0.8px 0.5px rgba(0, 0, 0, 0.42));
+    drop-shadow(-0.5px -0.85px 0.35px rgba(0, 0, 0, 0.52))
+    drop-shadow(0.55px 1.05px 0 rgba(255, 255, 255, 0.95));
 }
 
 html:not(.t2-collapsed) .tier2-row.has-custom-bg.is-light-bg:not(.is-collapsed) .tier2-btn.t2-mode-pill.t2-autotts.is-active,
@@ -3982,16 +3998,16 @@ html:not(.t2-collapsed) .tier2-row.has-custom-bg.is-light-bg:not(.is-collapsed) 
   color: #14161b;
 }
 
-/* 4. Plain light solid pill: OFF = debossed muted gray, ON = crisp dark icon */
+/* 4. Plain light solid pill: OFF = sculpted dark-tinted recess + bright white lower bevel, ON = crisp dark icon */
 html.cs-pill-light:not(.t2-collapsed) .tier2-row:not(.has-custom-bg):not(.is-collapsed) .tier2-btn.t2-mode-pill.t2-autotts:not(.is-active),
 html.cs-pill-light:not(.t2-collapsed) .tier2-row:not(.has-custom-bg):not(.is-collapsed) .tier2-btn.t2-mode-pill.t2-autotts:not(.is-active):active {
-  color: color-mix(in srgb, var(--dock-pill-base) 58%, #000000);
+  color: color-mix(in srgb, var(--dock-pill-base) 54%, #000000);
 }
 
 html.cs-pill-light:not(.t2-collapsed) .tier2-row:not(.has-custom-bg):not(.is-collapsed) .tier2-btn.t2-mode-pill.t2-autotts:not(.is-active) svg {
   filter:
-    drop-shadow(0 0.8px 0 rgba(255, 255, 255, 0.68))
-    drop-shadow(0 -0.8px 0.45px rgba(0, 0, 0, 0.36));
+    drop-shadow(-0.5px -0.85px 0.35px rgba(0, 0, 0, 0.48))
+    drop-shadow(0.55px 1.05px 0 rgba(255, 255, 255, 0.96));
 }
 
 html.cs-pill-light:not(.t2-collapsed) .tier2-row:not(.has-custom-bg):not(.is-collapsed) .tier2-btn.t2-mode-pill.t2-autotts.is-active,
