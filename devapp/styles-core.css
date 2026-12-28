@@ -117,9 +117,9 @@
   --dock-rim-gradient-pill: linear-gradient(
     135deg,
     rgba(255, 255, 255, 0.28) 1.4%,
-    rgba(255, 255, 255, 0.11) 22.8%,
-    rgba(255, 255, 255, 0.035) 48.1%,
-    rgba(255, 255, 255, 0.10) 73.3%,
+    rgba(255, 255, 255, 0.125) 22.8%,
+    rgba(255, 255, 255, 0.075) 48.1%,
+    rgba(255, 255, 255, 0.115) 73.3%,
     rgba(255, 255, 255, 0.25) 98.6%
   );
   --dock-rim-gradient-circle: linear-gradient(
@@ -204,11 +204,17 @@
   --panel-placeholder-color: #7c7c80;
   --panel-chevron-color: #9f9fa3;
 
-  /* Proportional Tier-2 Pill geometry locked to iPhone 12 ratio (358 x 88 = 4.068:1) */
+  /* Proportional Tier-2 Pill geometry locked to iPhone 12 ratio (358 x 88 = 4.068:1), snapped to even integer px */
   --t2-pill-h: clamp(84px, calc((100vw - 32px) * 88 / 358), 104px);
   --t2-pill-r: calc(var(--t2-pill-h) / 2);
   --t2-pill-circle: calc(var(--t2-pill-h) - 12px);
   --t2-pill-extra: calc(var(--t2-pill-h) - 88px);
+}
+
+@supports (height: round(nearest, 10px, 2px)) {
+  :root {
+    --t2-pill-h: clamp(84px, round(nearest, calc((100vw - 32px) * 88 / 358), 2px), 104px);
+  }
 }
 
 @media (min-width: 520px) {
@@ -1258,7 +1264,7 @@ html.ios-standalone:not(.kb-open) .app-shell {
 .chat-feed {
   flex: 1;
   min-height: 0;
-  margin-bottom: var(--feed-bottom, calc(max(49px, calc(var(--safe-bottom) + 23px)) + 150.5px + var(--t2-pill-extra)));
+  margin-bottom: var(--feed-bottom, calc(max(49px, calc(var(--safe-bottom) + 23px)) + 151px + var(--t2-pill-extra)));
   overflow-y: auto;
   overflow-anchor: none;
   touch-action: pan-y;
@@ -1270,7 +1276,7 @@ html.ios-standalone:not(.kb-open) .app-shell {
 }
 
 html.t2-collapsed .chat-feed {
-  margin-bottom: var(--feed-bottom, calc(max(49px, calc(var(--safe-bottom) + 23px)) + 118.5px));
+  margin-bottom: var(--feed-bottom, calc(max(49px, calc(var(--safe-bottom) + 23px)) + 119px));
 }
 
 .chat-empty {
@@ -2365,17 +2371,17 @@ html.t2-collapsed .chat-feed {
   );
 }
 
-/* Silky 13-stop eased black text fade above the bottom dock:
-   - Open pill: top: -42px, height: 63px (41px fade ramp ends at y = -1px, 5px above pill top, solid seal meets ::before at top: 20px)
-   - Collapsed pill: top: -40px, height: 61px (41px fade ramp ends at y = +1px, 3px above row top, solid seal meets ::before at top: 20px)
+/* Silky 13-stop eased black text fade above the bottom dock (lowered 50% closer to pill):
+   - Open pill: top: -19px, height: 42px (starts 23px above pill top, 41px ramp meets ::before seamlessly at top: 20px)
+   - Collapsed pill: top: -18px, height: 42px (starts 22px above row top, 41px ramp meets ::before seamlessly at top: 20px)
    - left/right: 14px hugs the 16px chat text column without touching the native scrollbar */
 .bottom-dock::after {
   content: "";
   position: absolute;
   left: 14px;
   right: 14px;
-  top: -42px;
-  height: 63px;
+  top: -19px;
+  height: 42px;
   z-index: -1;
   pointer-events: none;
   transition:
@@ -2401,8 +2407,8 @@ html.t2-collapsed .chat-feed {
 }
 
 html.t2-collapsed .bottom-dock::after {
-  top: -40px;
-  height: 61px;
+  top: -18px;
+  height: 42px;
   transition:
     top 0.26s cubic-bezier(0.32, 0.72, 0, 1),
     height 0.26s cubic-bezier(0.32, 0.72, 0, 1);
@@ -2479,7 +2485,7 @@ body.hands-free-active .scroll-bottom-btn {
   display: flex;
   align-items: center;
   gap: var(--t2-gap);
-  margin: 0 16px 11.5px;
+  margin: 0 16px 12px;
   padding: 6px;
   width: auto;
   height: var(--t2-pill-h);
@@ -2487,9 +2493,7 @@ body.hands-free-active .scroll-bottom-btn {
   background-color: transparent;
   pointer-events: auto;
   touch-action: none;
-  transform: translate3d(0, var(--t2-nudge), 0);
-  -webkit-backface-visibility: hidden;
-  backface-visibility: hidden;
+  transform: translateY(var(--t2-nudge));
   transition:
     height 0.30s cubic-bezier(0.22, 1, 0.36, 1),
     transform 0.24s cubic-bezier(0.22, 1, 0.36, 1);
@@ -2623,48 +2627,25 @@ html.t2-collapsed .t2-pill-bg,
   transition: left 0.28s cubic-bezier(0.32, 0.72, 0, 1);
 }
 
-/* Dedicated WebKit-safe capsule clip layer inside .t2-pill-shell (prevents iOS Safari GPU layer rounded-corner escape) */
+/* Native CoreAnimation rounded capsule clip inside .t2-pill-shell (zero clip-path/SVG GPU mask overhead, exact concentric circles) */
 .t2-pill-clip {
   position: absolute;
   inset: 0;
-  border-radius: inherit;
+  border-radius: var(--t2-pill-r);
   overflow: hidden;
-  isolation: isolate;
   pointer-events: none;
-  clip-path: inset(0 round var(--t2-pill-r));
-  -webkit-clip-path: inset(0 round var(--t2-pill-r));
+  transition: border-radius 0.32s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 html.t2-collapsed .t2-pill-clip,
 .tier2-row.is-collapsed .t2-pill-clip {
-  clip-path: inset(0 round 9999px);
-  -webkit-clip-path: inset(0 round 9999px);
+  border-radius: 22px;
+  transition: border-radius 0.28s cubic-bezier(0.32, 0.72, 0, 1);
 }
 
-/* Synced G2-continuous SVG Liquid Glass rim (replaces ::after when open pill uses G2 contour) */
+/* Legacy SVG rim kept hidden (native CSS ::after handles crisp plain-pill rim; art pills stay strictly rim-free) */
 .t2-pill-rim-svg {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  pointer-events: none;
-  z-index: 2;
-  display: none;
-  overflow: visible;
-}
-
-html:not(.t2-collapsed) .tier2-row:not(.is-collapsed):not(.is-t2-morphing) .t2-pill-shell.has-g2-contour .t2-pill-clip {
-  border-radius: 0;
-  clip-path: var(--t2-g2-clip);
-  -webkit-clip-path: var(--t2-g2-clip);
-}
-
-html:not(.t2-collapsed) .tier2-row:not(.is-collapsed):not(.is-t2-morphing) .t2-pill-shell.has-g2-contour::after {
-  display: none;
-}
-
-html:not(.t2-collapsed) .tier2-row:not(.is-collapsed):not(.is-t2-morphing):not(.has-custom-bg) .t2-pill-shell.has-g2-contour .t2-pill-rim-svg {
-  display: block;
+  display: none !important;
 }
 
 .t2-agent-pair {

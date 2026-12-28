@@ -1199,146 +1199,20 @@
     tier2LayoutSyncRaf = requestAnimationFrame(step);
   }
 
-  let t2RimLastSig = '';
-
   let t2MorphTimer = null;
   let t2PillG2LastW = 0;
-  let t2PillG2LastH = 0;
   const t2PillShellEl = document.getElementById('t2PillShell');
-  const t2PillBgEl = document.getElementById('t2PillBg');
-  const t2PillRimSvgEl = document.getElementById('t2PillRimSvg');
-  const t2PillRimGradEl = document.getElementById('t2PillRimGrad');
-  const t2PillRimClipPathEl = document.getElementById('t2PillRimClipPath');
-  const t2PillRimStrokeEl = document.getElementById('t2PillRimStroke');
 
-  function buildT2PillG2Path(w, h) {
-    const H = Math.max(10, Number(h) || 88);
-    const W = Math.max(H, Number(w) || 358);
-    const halfH = H / 2;
-    const R = halfH * 0.992;
-    const theta = 20 * Math.PI / 180;
-    const sinT = Math.sin(theta);
-    const cosT = Math.cos(theta);
-    const tanT = Math.tan(theta);
-    const xJ = R * (1 - sinT);
-    const yJ = halfH - R * cosT;
-    const c = yJ / sinT;
-    const xP2 = xJ + yJ / tanT;
-    const b = (1.5 * c * c) / (R * sinT);
-    const p = Math.min(W / 2, xP2 + 2 * b);
-    const xP2c = Math.min(xP2, p);
-    const a = Math.max(0, p - xP2c - b);
-    const xP1 = Math.max(xP2c, p - a);
-    const f = (v) => v.toFixed(2);
-    return [
-      `M ${f(W - p)} 0`,
-      `C ${f(W - xP1)} 0 ${f(W - xP2c)} 0 ${f(W - xJ)} ${f(yJ)}`,
-      `A ${f(R)} ${f(R)} 0 0 1 ${f(W - xJ)} ${f(H - yJ)}`,
-      `C ${f(W - xP2c)} ${f(H)} ${f(W - xP1)} ${f(H)} ${f(W - p)} ${f(H)}`,
-      `L ${f(p)} ${f(H)}`,
-      `C ${f(xP1)} ${f(H)} ${f(xP2c)} ${f(H)} ${f(xJ)} ${f(H - yJ)}`,
-      `A ${f(R)} ${f(R)} 0 0 1 ${f(xJ)} ${f(yJ)}`,
-      `C ${f(xP2c)} 0 ${f(xP1)} 0 ${f(p)} 0`,
-      'Z'
-    ].join(' ');
-  }
+  // Native hardware border-radius capsule: zero SVG/clip-path GPU rasterization, exact concentric circles
+  function syncT2PillRimStyle() {}
 
-  function syncT2PillRimStyle(wOverride, hOverride) {
-    if (!t2PillRimGradEl || !t2PillRimStrokeEl) return;
-    if (tier2Collapsed || (tier2Row && tier2Row.classList.contains('has-custom-bg'))) return;
-    const W = wOverride || t2PillG2LastW || 358;
-    const H = hOverride || t2PillG2LastH || 88;
-
-    const rootCs = window.getComputedStyle(document.documentElement);
-    const rawW = parseFloat(rootCs.getPropertyValue('--dock-rim-width'));
-    const rimW = Number.isFinite(rawW) ? Math.max(0, rawW) : 1;
-    const rawGrad = (
-      rootCs.getPropertyValue('--dock-rim-gradient-pill') ||
-      rootCs.getPropertyValue('--dock-rim-gradient') ||
-      ''
-    ).trim();
-
-    const sig = `${W.toFixed(2)}|${H.toFixed(2)}|${rimW.toFixed(3)}|${rawGrad}`;
-    if (sig === t2RimLastSig) return;
-    t2RimLastSig = sig;
-
-    t2PillRimGradEl.setAttribute('x1', ((W - H) / 4).toFixed(2));
-    t2PillRimGradEl.setAttribute('y1', ((H - W) / 4).toFixed(2));
-    t2PillRimGradEl.setAttribute('x2', ((3 * W + H) / 4).toFixed(2));
-    t2PillRimGradEl.setAttribute('y2', ((3 * H + W) / 4).toFixed(2));
-
-    if (rimW <= 0.001 || rawGrad === 'none') {
-      t2PillRimStrokeEl.setAttribute('stroke', 'none');
-      t2PillRimStrokeEl.setAttribute('stroke-width', '0');
-      return;
+  function syncT2PillG2Contour() {
+    if (t2PillShellEl) {
+      t2PillShellEl.classList.remove('has-g2-contour');
+      t2PillShellEl.style.removeProperty('--t2-g2-clip');
     }
-
-    const parsedStops = [];
-    const rx = /rgba?\(\s*\d+\s*,\s*\d+\s*,\s*\d+\s*(?:,\s*([0-9.]+))?\s*\)\s+([0-9.]+)%/gi;
-    let m;
-    while ((m = rx.exec(rawGrad)) !== null) {
-      const a = m[1] !== undefined ? Math.max(0, Math.min(1, parseFloat(m[1]))) : 1;
-      const pct = Math.max(0, Math.min(100, parseFloat(m[2])));
-      if (Number.isFinite(a) && Number.isFinite(pct)) {
-        parsedStops.push([pct, a]);
-      }
-    }
-    const stopsData = parsedStops.length >= 2
-      ? parsedStops
-      : [[1.4, 0.28], [22.8, 0.11], [48.1, 0.035], [73.3, 0.10], [98.6, 0.25]];
-
-    const stopEls = t2PillRimGradEl.querySelectorAll('stop');
-    if (stopEls.length === stopsData.length) {
-      for (let i = 0; i < stopsData.length; i++) {
-        stopEls[i].setAttribute('offset', `${stopsData[i][0]}%`);
-        stopEls[i].setAttribute('stop-opacity', stopsData[i][1].toFixed(3));
-      }
-    } else {
-      const svgNs = 'http://www.w3.org/2000/svg';
-      t2PillRimGradEl.innerHTML = '';
-      for (let i = 0; i < stopsData.length; i++) {
-        const s = document.createElementNS(svgNs, 'stop');
-        s.setAttribute('offset', `${stopsData[i][0]}%`);
-        s.setAttribute('stop-color', '#ffffff');
-        s.setAttribute('stop-opacity', stopsData[i][1].toFixed(3));
-        t2PillRimGradEl.appendChild(s);
-      }
-    }
-
-    t2PillRimStrokeEl.setAttribute('stroke', 'url(#t2PillRimGrad)');
-    t2PillRimStrokeEl.setAttribute('stroke-width', (rimW * 2).toFixed(2));
-  }
-
-  function getExpandedT2PillHeight(rowW) {
-    if (t2PillBgEl) {
-      const bgH = t2PillBgEl.getBoundingClientRect().height;
-      if (Number.isFinite(bgH) && bgH >= 60) {
-        return Math.round(bgH * 100) / 100;
-      }
-    }
-    if (rowW > 0) {
-      return Math.round(Math.max(84, Math.min(104, (rowW * 88) / 358)) * 100) / 100;
-    }
-    return 88;
-  }
-
-  function syncT2PillG2Contour(force = false) {
-    if (!tier2Row || !t2PillShellEl) return;
-    const rowW = Math.round((tier2Row.getBoundingClientRect().width || tier2Row.clientWidth || 0) * 100) / 100;
-    if (rowW < 140) return;
-    const H = getExpandedT2PillHeight(rowW);
-    if (force || Math.abs(rowW - t2PillG2LastW) >= 0.25 || Math.abs(H - t2PillG2LastH) >= 0.25) {
-      t2PillG2LastW = rowW;
-      t2PillG2LastH = H;
-      const d = buildT2PillG2Path(rowW, H);
-      t2PillShellEl.style.setProperty('--t2-g2-clip', `path("${d}")`);
-      if (t2PillRimSvgEl) t2PillRimSvgEl.setAttribute('viewBox', `0 0 ${rowW.toFixed(2)} ${H.toFixed(2)}`);
-      if (t2PillRimClipPathEl) t2PillRimClipPathEl.setAttribute('d', d);
-      if (t2PillRimStrokeEl) {
-        t2PillRimStrokeEl.setAttribute('d', d);
-      }
-      t2PillShellEl.classList.add('has-g2-contour');
-      syncT2PillRimStyle(rowW, H);
+    if (tier2Row) {
+      t2PillG2LastW = Math.round(tier2Row.clientWidth || 0);
     }
   }
 
@@ -1402,28 +1276,7 @@
   }
 
   applyTier2CollapsedState(tier2Collapsed);
-  syncT2PillG2Contour(true);
-  requestAnimationFrame(() => syncT2PillG2Contour(true));
-  if (tier2Row && typeof ResizeObserver === 'function') {
-    try {
-      const t2PillRo = new ResizeObserver(() => syncT2PillG2Contour(false));
-      t2PillRo.observe(tier2Row);
-    } catch (_) {}
-  }
-  window.addEventListener('resize', () => syncT2PillG2Contour(false), { passive: true });
-  if (typeof MutationObserver === 'function' && document.documentElement) {
-    try {
-      let t2RimRaf = 0;
-      const t2RimMo = new MutationObserver(() => {
-        if (t2RimRaf || tier2Collapsed) return;
-        t2RimRaf = requestAnimationFrame(() => {
-          t2RimRaf = 0;
-          syncT2PillRimStyle();
-        });
-      });
-      t2RimMo.observe(document.documentElement, { attributes: true, attributeFilter: ['style', 'class'] });
-    } catch (_) {}
-  }
+  syncT2PillG2Contour();
 
   function isAnyOverlayBlockingMicSwipe() {
     if (document.documentElement.classList.contains('pin-locked')) return true;
