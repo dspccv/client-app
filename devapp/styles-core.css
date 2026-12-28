@@ -130,6 +130,7 @@
     rgba(255, 255, 255, 0.10) 68.5%,
     rgba(255, 255, 255, 0.25) 88.6%
   );
+  --dock-glass-inner-glow: none;
 
   /* Separate Main Chat Pill & Avatar Tokens (independent of --panel-plaque-bg; neutral #181818 default) */
   --dock-pill-base: #181818;
@@ -2541,15 +2542,25 @@ body.hands-free-active .scroll-bottom-btn {
 }
 
 .tier2-row.has-custom-bg .t2-pill-bg {
+  left: -1px;
+  margin-top: calc(var(--t2-pill-r) * -1 - 1px);
+  width: calc(100vw - 30px);
+  height: calc(var(--t2-pill-h) + 2px);
   backdrop-filter: none;
   -webkit-backdrop-filter: none;
-  background-color: var(--dock-pill-solid-bg);
+  background-color: #000000;
   background-image:
     linear-gradient(rgba(10, 10, 14, 0.22), rgba(10, 10, 14, 0.22)),
     var(--t2-bg-img);
   background-size: cover;
   background-position: center;
   background-repeat: no-repeat;
+}
+
+@media (min-width: 520px) {
+  .tier2-row.has-custom-bg .t2-pill-bg {
+    width: 360px;
+  }
 }
 
 .tier2-row.has-custom-bg.is-light-bg .t2-pill-bg {
@@ -2559,7 +2570,18 @@ body.hands-free-active .scroll-bottom-btn {
     var(--t2-bg-img);
 }
 
-/* Unified Liquid Glass rim on pill shell (matches .composer-capsule::before & .t2-persona::before; driven by Rim Effect sliders) */
+/* Optional Glass Highlight inner bevel glow layer over pill background (zero cost when inactive) */
+html.cs-glass-rim .t2-pill-shell::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  z-index: 1;
+  box-shadow: var(--dock-glass-inner-glow, none);
+}
+
+/* Unified Liquid Glass rim on pill shell (matches .composer-capsule::before & .t2-persona::before; driven by Rim/Glass sliders) */
 .t2-pill-shell::after {
   content: "";
   position: absolute;
@@ -2580,7 +2602,8 @@ body.hands-free-active .scroll-bottom-btn {
   transition: opacity 0.16s ease;
 }
 
-.tier2-row.has-custom-bg .t2-pill-shell::after {
+html:not(.cs-glass-rim) .tier2-row.has-custom-bg .t2-pill-shell::after,
+html.cs-no-dock-effect .t2-pill-shell::after {
   display: none;
 }
 
@@ -2625,6 +2648,11 @@ html.t2-collapsed .t2-pill-bg,
 .tier2-row.is-collapsed .t2-pill-bg {
   left: -6px;
   transition: left 0.28s cubic-bezier(0.32, 0.72, 0, 1);
+}
+
+html.t2-collapsed .tier2-row.has-custom-bg .t2-pill-bg,
+.tier2-row.is-collapsed.has-custom-bg .t2-pill-bg {
+  left: -7px;
 }
 
 /* Native CoreAnimation rounded capsule clip inside .t2-pill-shell (zero clip-path/SVG GPU mask overhead, exact concentric circles) */
@@ -2755,6 +2783,30 @@ html.t2-collapsed .t2-modes-pair,
     linear-gradient(#fff 0 0) content-box,
     linear-gradient(#fff 0 0);
   mask-composite: exclude;
+}
+
+html.cs-no-dock-effect .t2-persona::before,
+html.cs-no-dock-effect .t2-audio::before,
+html.cs-no-dock-effect .t2-mode-pill::before {
+  display: none !important;
+}
+
+/* Glass Highlight inner bevel glow on open circular plaques (plain pill) and all 4 collapsed buttons */
+html.cs-glass-rim:not(.t2-collapsed) .tier2-row:not(.is-collapsed):not(.has-custom-bg) .t2-persona:not(.has-avatar)::after,
+html.cs-glass-rim:not(.t2-collapsed) .tier2-row:not(.is-collapsed):not(.has-custom-bg) .t2-handsfree::after,
+html.cs-glass-rim.t2-collapsed .t2-persona::after,
+html.cs-glass-rim.t2-collapsed .t2-audio::after,
+html.cs-glass-rim.t2-collapsed .t2-mode-pill::after,
+html.cs-glass-rim .tier2-row.is-collapsed .t2-persona::after,
+html.cs-glass-rim .tier2-row.is-collapsed .t2-audio::after,
+html.cs-glass-rim .tier2-row.is-collapsed .t2-mode-pill::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  z-index: 1;
+  box-shadow: var(--dock-glass-inner-glow, none);
 }
 
 .t2-persona:active {
@@ -5855,8 +5907,19 @@ body.is-mic-swiping .scroll-bottom-btn {
   mask-composite: exclude;
 }
 
-html.cs-no-composer-rim .composer-capsule::before {
+html.cs-no-composer-rim .composer-capsule::before,
+html.cs-no-dock-effect .composer-capsule::before {
   display: none;
+}
+
+html.cs-glass-rim:not(.cs-no-composer-rim) body:not(.mic-recording):not(.mic-transcribing) .composer-capsule::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  z-index: 2;
+  box-shadow: var(--dock-glass-inner-glow, none);
 }
 
 /* Adaptive dark text & mathematically derived opaque icons when user picks a light Chat input background */
@@ -6848,6 +6911,7 @@ html.cs-override {
   ));
   --dock-rim-gradient-pill: var(--cs-rim-gradient-pill, var(--cs-rim-gradient));
   --dock-rim-gradient-circle: var(--cs-rim-gradient-circle, var(--cs-rim-gradient));
+  --dock-glass-inner-glow: var(--cs-glass-inner-glow, none);
 }
 
 html.cs-override #chatFeed .msg-body {

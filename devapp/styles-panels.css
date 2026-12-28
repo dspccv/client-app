@@ -7473,12 +7473,14 @@ html.pin-locked .pin-lock-cancel-btn {
 #drawer #colorSchemeGreySection,
 #drawer #colorSchemeNoteModeSection,
 #drawer #colorSchemeRimSection,
+#drawer #colorSchemeGlassSection,
 #drawer #colorSchemeTextSection {
   gap: 10px;
 }
 
 #drawer #colorSchemeGreySection .audio-sliders-stack,
 #drawer #colorSchemeRimSection .audio-sliders-stack,
+#drawer #colorSchemeGlassSection .audio-sliders-stack,
 #drawer #colorSchemeTextSection .audio-sliders-stack {
   gap: 12px;
 }
@@ -7501,12 +7503,15 @@ html.pin-locked .pin-lock-cancel-btn {
   text-overflow: ellipsis;
 }
 
-#drawer .cs-color-row.is-disabled {
+#drawer .cs-color-row.is-disabled,
+#drawer #csComposerRimRow.is-disabled {
   opacity: 0.42;
   pointer-events: none;
 }
 
-#drawer .tagpack-controls-wrap.is-disabled .cs-color-row.is-disabled {
+#drawer .tagpack-controls-wrap.is-disabled .cs-color-row.is-disabled,
+#drawer .tagpack-controls-wrap.is-disabled #csComposerRimRow.is-disabled,
+#drawer .tagpack-controls-wrap.is-disabled .tagpack-controls-wrap.is-disabled {
   opacity: 1;
 }
 

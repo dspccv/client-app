@@ -13,7 +13,7 @@
   const {
     idbGet, idbPut, persistSettings, clampAutoBackupIntervalMin, clampAutoBackupMaxFiles,
     normalizePinMode, getPinDigitLength, normalizePinHash, hashPinCode, isPinLockActive, syncPinLockCacheFlag,
-    clampColorSchemeAxis, clampColorSchemeRimWidth, normalizeColorScheme, applyColorScheme, normalizeHexColor,
+    clampColorSchemeAxis, clampColorSchemeRimWidth, clampColorSchemePercent, normalizeColorScheme, applyColorScheme, normalizeHexColor,
     normalizeColorSchemePreset, normalizeColorSchemePresets, buildColorSchemePresetExportPayload, parseColorSchemePresetFile,
     sanitizeApiKey, normalizeEndpointUrl, normalizeSelfHostUrl, detectCustomApiProvider, getProviderDisplayLabel,
     normalizeCustomProviderEntries, normalizeGlobalSelfHost, normalizeCustomStt,
@@ -158,6 +158,7 @@
   const csNoteBtnBgBtn = document.getElementById('csNoteBtnBgBtn');
   const csNoteBtnBgSwatch = document.getElementById('csNoteBtnBgSwatch');
   const csNoteBtnBgLabel = document.getElementById('csNoteBtnBgLabel');
+  const csComposerRimRow = document.getElementById('csComposerRimRow');
   const csComposerRimToggle = document.getElementById('csComposerRimToggle');
   const csComposerRimVal = document.getElementById('csComposerRimVal');
   const csChatGradientToggle = document.getElementById('csChatGradientToggle');
@@ -166,6 +167,9 @@
   const csChatGradientColorBtn = document.getElementById('csChatGradientColorBtn');
   const csChatGradientColorSwatch = document.getElementById('csChatGradientColorSwatch');
   const csChatGradientColorLabel = document.getElementById('csChatGradientColorLabel');
+  const csRimEffectToggle = document.getElementById('csRimEffectToggle');
+  const csRimEffectVal = document.getElementById('csRimEffectVal');
+  const csRimControlsWrap = document.getElementById('csRimControlsWrap');
   const csRimWidthBlock = document.getElementById('csRimWidthBlock');
   const csRimWidthSlider = document.getElementById('csRimWidthSlider');
   const csRimWidthVal = document.getElementById('csRimWidthVal');
@@ -175,6 +179,24 @@
   const csRimBrightnessBlock = document.getElementById('csRimBrightnessBlock');
   const csRimBrightnessSlider = document.getElementById('csRimBrightnessSlider');
   const csRimBrightnessVal = document.getElementById('csRimBrightnessVal');
+  const csGlassEffectToggle = document.getElementById('csGlassEffectToggle');
+  const csGlassEffectVal = document.getElementById('csGlassEffectVal');
+  const csGlassControlsWrap = document.getElementById('csGlassControlsWrap');
+  const csGlassWidthBlock = document.getElementById('csGlassWidthBlock');
+  const csGlassWidthSlider = document.getElementById('csGlassWidthSlider');
+  const csGlassWidthVal = document.getElementById('csGlassWidthVal');
+  const csGlassHighlightBlock = document.getElementById('csGlassHighlightBlock');
+  const csGlassHighlightSlider = document.getElementById('csGlassHighlightSlider');
+  const csGlassHighlightVal = document.getElementById('csGlassHighlightVal');
+  const csGlassBaseEdgeBlock = document.getElementById('csGlassBaseEdgeBlock');
+  const csGlassBaseEdgeSlider = document.getElementById('csGlassBaseEdgeSlider');
+  const csGlassBaseEdgeVal = document.getElementById('csGlassBaseEdgeVal');
+  const csGlassSpreadBlock = document.getElementById('csGlassSpreadBlock');
+  const csGlassSpreadSlider = document.getElementById('csGlassSpreadSlider');
+  const csGlassSpreadVal = document.getElementById('csGlassSpreadVal');
+  const csGlassInnerGlowBlock = document.getElementById('csGlassInnerGlowBlock');
+  const csGlassInnerGlowSlider = document.getElementById('csGlassInnerGlowSlider');
+  const csGlassInnerGlowVal = document.getElementById('csGlassInnerGlowVal');
   const csChatTextBrightBlock = document.getElementById('csChatTextBrightBlock');
   const csChatTextBrightSlider = document.getElementById('csChatTextBrightSlider');
   const csChatTextBrightVal = document.getElementById('csChatTextBrightVal');
@@ -2744,13 +2766,24 @@
       }
     });
 
+    const rimStyle = scheme.rimStyle || 'rim';
+    const isRimActive = rimStyle === 'rim';
+    const isGlassActive = rimStyle === 'glass';
+    const hasAnyDockEffect = isRimActive || isGlassActive;
+    const composerEffectInteractive = interactive && hasAnyDockEffect;
+    const rimSlidersInteractive = interactive && isRimActive;
+    const glassSlidersInteractive = interactive && isGlassActive;
+
+    if (csComposerRimRow) {
+      csComposerRimRow.classList.toggle('is-disabled', !composerEffectInteractive);
+    }
     if (csComposerRimToggle) {
       const rimOn = scheme.composerRim !== false;
       csComposerRimToggle.setAttribute('aria-checked', String(rimOn));
       const rimPill = csComposerRimToggle.querySelector('.audio-toggle-btn');
       if (rimPill) rimPill.classList.toggle('is-on', rimOn);
-      csComposerRimToggle.disabled = !interactive;
-      if (!interactive) csComposerRimToggle.setAttribute('aria-disabled', 'true');
+      csComposerRimToggle.disabled = !composerEffectInteractive;
+      if (!composerEffectInteractive) csComposerRimToggle.setAttribute('aria-disabled', 'true');
       else csComposerRimToggle.removeAttribute('aria-disabled');
     }
     if (csComposerRimVal) {
@@ -2769,12 +2802,27 @@
       csChatGradientVal.textContent = gradOn ? 'On' : 'Off';
     }
 
+    if (csRimEffectToggle) {
+      csRimEffectToggle.setAttribute('aria-checked', String(isRimActive));
+      const p = csRimEffectToggle.querySelector('.audio-toggle-btn');
+      if (p) p.classList.toggle('is-on', isRimActive);
+      csRimEffectToggle.disabled = !interactive;
+      if (!interactive) csRimEffectToggle.setAttribute('aria-disabled', 'true');
+      else csRimEffectToggle.removeAttribute('aria-disabled');
+    }
+    if (csRimEffectVal) {
+      csRimEffectVal.textContent = isRimActive ? 'On' : 'Off';
+    }
+    if (csRimControlsWrap) {
+      csRimControlsWrap.classList.toggle('is-disabled', !rimSlidersInteractive);
+    }
+
     if (csRimWidthSlider) {
       if (Math.abs(Number(csRimWidthSlider.value) - scheme.rimWidth) > 0.01) {
         csRimWidthSlider.value = scheme.rimWidth.toFixed(1);
       }
-      csRimWidthSlider.disabled = !interactive;
-      if (!interactive) csRimWidthSlider.setAttribute('aria-disabled', 'true');
+      csRimWidthSlider.disabled = !rimSlidersInteractive;
+      if (!rimSlidersInteractive) csRimWidthSlider.setAttribute('aria-disabled', 'true');
       else csRimWidthSlider.removeAttribute('aria-disabled');
     }
     if (csRimWidthVal) {
@@ -2785,8 +2833,8 @@
       if (Number(csRimGammaSlider.value) !== scheme.rimGamma) {
         csRimGammaSlider.value = String(scheme.rimGamma);
       }
-      csRimGammaSlider.disabled = !interactive;
-      if (!interactive) csRimGammaSlider.setAttribute('aria-disabled', 'true');
+      csRimGammaSlider.disabled = !rimSlidersInteractive;
+      if (!rimSlidersInteractive) csRimGammaSlider.setAttribute('aria-disabled', 'true');
       else csRimGammaSlider.removeAttribute('aria-disabled');
     }
     if (csRimGammaVal) {
@@ -2797,12 +2845,87 @@
       if (Number(csRimBrightnessSlider.value) !== scheme.rimBrightness) {
         csRimBrightnessSlider.value = String(scheme.rimBrightness);
       }
-      csRimBrightnessSlider.disabled = !interactive;
-      if (!interactive) csRimBrightnessSlider.setAttribute('aria-disabled', 'true');
+      csRimBrightnessSlider.disabled = !rimSlidersInteractive;
+      if (!rimSlidersInteractive) csRimBrightnessSlider.setAttribute('aria-disabled', 'true');
       else csRimBrightnessSlider.removeAttribute('aria-disabled');
     }
     if (csRimBrightnessVal) {
       csRimBrightnessVal.textContent = formatColorSchemeSignedAxis(scheme.rimBrightness);
+    }
+
+    if (csGlassEffectToggle) {
+      csGlassEffectToggle.setAttribute('aria-checked', String(isGlassActive));
+      const p = csGlassEffectToggle.querySelector('.audio-toggle-btn');
+      if (p) p.classList.toggle('is-on', isGlassActive);
+      csGlassEffectToggle.disabled = !interactive;
+      if (!interactive) csGlassEffectToggle.setAttribute('aria-disabled', 'true');
+      else csGlassEffectToggle.removeAttribute('aria-disabled');
+    }
+    if (csGlassEffectVal) {
+      csGlassEffectVal.textContent = isGlassActive ? 'On' : 'Off';
+    }
+    if (csGlassControlsWrap) {
+      csGlassControlsWrap.classList.toggle('is-disabled', !glassSlidersInteractive);
+    }
+
+    if (csGlassWidthSlider) {
+      if (Math.abs(Number(csGlassWidthSlider.value) - scheme.glassWidth) > 0.01) {
+        csGlassWidthSlider.value = scheme.glassWidth.toFixed(1);
+      }
+      csGlassWidthSlider.disabled = !glassSlidersInteractive;
+      if (!glassSlidersInteractive) csGlassWidthSlider.setAttribute('aria-disabled', 'true');
+      else csGlassWidthSlider.removeAttribute('aria-disabled');
+    }
+    if (csGlassWidthVal) {
+      csGlassWidthVal.textContent = `${scheme.glassWidth.toFixed(1)}px`;
+    }
+
+    if (csGlassHighlightSlider) {
+      if (Number(csGlassHighlightSlider.value) !== scheme.glassHighlight) {
+        csGlassHighlightSlider.value = String(scheme.glassHighlight);
+      }
+      csGlassHighlightSlider.disabled = !glassSlidersInteractive;
+      if (!glassSlidersInteractive) csGlassHighlightSlider.setAttribute('aria-disabled', 'true');
+      else csGlassHighlightSlider.removeAttribute('aria-disabled');
+    }
+    if (csGlassHighlightVal) {
+      csGlassHighlightVal.textContent = formatColorSchemeSignedAxis(scheme.glassHighlight);
+    }
+
+    if (csGlassBaseEdgeSlider) {
+      if (Number(csGlassBaseEdgeSlider.value) !== scheme.glassBaseEdge) {
+        csGlassBaseEdgeSlider.value = String(scheme.glassBaseEdge);
+      }
+      csGlassBaseEdgeSlider.disabled = !glassSlidersInteractive;
+      if (!glassSlidersInteractive) csGlassBaseEdgeSlider.setAttribute('aria-disabled', 'true');
+      else csGlassBaseEdgeSlider.removeAttribute('aria-disabled');
+    }
+    if (csGlassBaseEdgeVal) {
+      csGlassBaseEdgeVal.textContent = formatColorSchemeSignedAxis(scheme.glassBaseEdge);
+    }
+
+    if (csGlassSpreadSlider) {
+      if (Number(csGlassSpreadSlider.value) !== scheme.glassSpread) {
+        csGlassSpreadSlider.value = String(scheme.glassSpread);
+      }
+      csGlassSpreadSlider.disabled = !glassSlidersInteractive;
+      if (!glassSlidersInteractive) csGlassSpreadSlider.setAttribute('aria-disabled', 'true');
+      else csGlassSpreadSlider.removeAttribute('aria-disabled');
+    }
+    if (csGlassSpreadVal) {
+      csGlassSpreadVal.textContent = formatColorSchemeSignedAxis(scheme.glassSpread);
+    }
+
+    if (csGlassInnerGlowSlider) {
+      if (Number(csGlassInnerGlowSlider.value) !== scheme.glassInnerGlow) {
+        csGlassInnerGlowSlider.value = String(scheme.glassInnerGlow);
+      }
+      csGlassInnerGlowSlider.disabled = !glassSlidersInteractive;
+      if (!glassSlidersInteractive) csGlassInnerGlowSlider.setAttribute('aria-disabled', 'true');
+      else csGlassInnerGlowSlider.removeAttribute('aria-disabled');
+    }
+    if (csGlassInnerGlowVal) {
+      csGlassInnerGlowVal.textContent = `${scheme.glassInnerGlow}%`;
     }
 
     if (csChatTextBrightSlider) {
@@ -4081,6 +4204,11 @@
   bindColorSchemeAxisSlider(csRimWidthSlider, csRimWidthBlock, 'rimWidth', clampColorSchemeRimWidth);
   bindColorSchemeAxisSlider(csRimGammaSlider, csRimGammaBlock, 'rimGamma');
   bindColorSchemeAxisSlider(csRimBrightnessSlider, csRimBrightnessBlock, 'rimBrightness');
+  bindColorSchemeAxisSlider(csGlassWidthSlider, csGlassWidthBlock, 'glassWidth', clampColorSchemeRimWidth);
+  bindColorSchemeAxisSlider(csGlassHighlightSlider, csGlassHighlightBlock, 'glassHighlight');
+  bindColorSchemeAxisSlider(csGlassBaseEdgeSlider, csGlassBaseEdgeBlock, 'glassBaseEdge');
+  bindColorSchemeAxisSlider(csGlassSpreadSlider, csGlassSpreadBlock, 'glassSpread');
+  bindColorSchemeAxisSlider(csGlassInnerGlowSlider, csGlassInnerGlowBlock, 'glassInnerGlow', clampColorSchemePercent);
   bindColorSchemeAxisSlider(csChatTextBrightSlider, csChatTextBrightBlock, 'chatTextBright');
   bindColorSchemeAxisSlider(csHistoryTitleBrightSlider, csHistoryTitleBrightBlock, 'historyTitleBright');
   bindColorSchemeAxisSlider(csHeaderIconBrightSlider, csHeaderIconBrightBlock, 'headerIconBright');
@@ -4297,6 +4425,30 @@
       const next = normalizeColorScheme(state.colorScheme);
       if (!next.override) return;
       next.chatGradient = !next.chatGradient;
+      applyColorScheme(next);
+      syncColorSchemeUI();
+      persistSettings(true);
+    });
+  }
+
+  if (csRimEffectToggle) {
+    csRimEffectToggle.addEventListener('click', () => {
+      if (state.micState !== 'idle' || csRimEffectToggle.disabled) return;
+      const next = normalizeColorScheme(state.colorScheme);
+      if (!next.override) return;
+      next.rimStyle = next.rimStyle === 'rim' ? 'none' : 'rim';
+      applyColorScheme(next);
+      syncColorSchemeUI();
+      persistSettings(true);
+    });
+  }
+
+  if (csGlassEffectToggle) {
+    csGlassEffectToggle.addEventListener('click', () => {
+      if (state.micState !== 'idle' || csGlassEffectToggle.disabled) return;
+      const next = normalizeColorScheme(state.colorScheme);
+      if (!next.override) return;
+      next.rimStyle = next.rimStyle === 'glass' ? 'none' : 'glass';
       applyColorScheme(next);
       syncColorSchemeUI();
       persistSettings(true);

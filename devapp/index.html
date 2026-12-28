@@ -67,6 +67,8 @@
             if (csData.pillLight) csRoot.classList.add('cs-pill-light');
             if (csData.composerLight) csRoot.classList.add('cs-composer-light');
             if (csData.noComposerRim) csRoot.classList.add('cs-no-composer-rim');
+            if (csData.glassRim) csRoot.classList.add('cs-glass-rim');
+            if (csData.noDockEffect) csRoot.classList.add('cs-no-dock-effect');
             if (csData.collapsedBtnLight) csRoot.classList.add('cs-collapsed-btn-light');
             if (csData.collapsedModeLight) csRoot.classList.add('cs-collapsed-mode-light');
             if (csData.bubbleLight) csRoot.classList.add('cs-bubble-light');
@@ -2285,8 +2287,8 @@
                                   </div>
 
                                   <div class="audio-field-row" id="csComposerRimRow">
-                                    <span class="audio-field-label">Chat input rim effect</span>
-                                    <button class="audio-switch-btn" id="csComposerRimToggle" type="button" role="switch" aria-checked="true" aria-label="Chat input rim effect" disabled>
+                                    <span class="audio-field-label">Chat input effect</span>
+                                    <button class="audio-switch-btn" id="csComposerRimToggle" type="button" role="switch" aria-checked="true" aria-label="Chat input effect" disabled>
                                       <span class="audio-switch-val" id="csComposerRimVal">On</span>
                                       <span class="audio-toggle-btn is-on" aria-hidden="true"></span>
                                     </button>
@@ -2428,40 +2430,127 @@
 
                                 <div class="audio-section" id="colorSchemeRimSection">
                                   <div class="section-label">Rim Effect</div>
-                                  <div class="audio-sliders-stack">
-                                    <div class="audio-slider-block" id="csRimWidthBlock">
-                                      <div class="section-label" title="Double-tap to reset">
-                                        <span>Width:</span>
-                                        <strong class="section-label-val" id="csRimWidthVal">1.0px</strong>
+                                  <div class="audio-row-card" id="csRimEffectCard">
+                                    <div class="audio-field-row" id="csRimEffectRow">
+                                      <span class="audio-field-label">Rim effect</span>
+                                      <button class="audio-switch-btn" id="csRimEffectToggle" type="button" role="switch" aria-checked="true" aria-label="Rim effect" disabled>
+                                        <span class="audio-switch-val" id="csRimEffectVal">On</span>
+                                        <span class="audio-toggle-btn is-on" aria-hidden="true"></span>
+                                      </button>
+                                    </div>
+                                  </div>
+                                  <div class="tagpack-controls-wrap" id="csRimControlsWrap">
+                                    <div class="audio-sliders-stack">
+                                      <div class="audio-slider-block" id="csRimWidthBlock">
+                                        <div class="section-label" title="Double-tap to reset">
+                                          <span>Width:</span>
+                                          <strong class="section-label-val" id="csRimWidthVal">1.0px</strong>
+                                        </div>
+                                        <div class="audio-slider-card">
+                                          <span class="slider-bound slider-bound-min">0px</span>
+                                          <input type="range" class="mono-range" id="csRimWidthSlider" min="0" max="3" step="0.1" value="1.0" aria-label="Rim effect width" disabled>
+                                          <span class="slider-bound slider-bound-max">3px</span>
+                                        </div>
                                       </div>
-                                      <div class="audio-slider-card">
-                                        <span class="slider-bound slider-bound-min">0px</span>
-                                        <input type="range" class="mono-range" id="csRimWidthSlider" min="0" max="3" step="0.1" value="1.0" aria-label="Rim effect width" disabled>
-                                        <span class="slider-bound slider-bound-max">3px</span>
+
+                                      <div class="audio-slider-block" id="csRimGammaBlock">
+                                        <div class="section-label" title="Double-tap to reset">
+                                          <span>Gamma:</span>
+                                          <strong class="section-label-val" id="csRimGammaVal">0</strong>
+                                        </div>
+                                        <div class="audio-slider-card">
+                                          <span class="slider-bound slider-bound-min">Sharp</span>
+                                          <input type="range" class="mono-range" id="csRimGammaSlider" min="-100" max="100" step="1" value="0" aria-label="Rim effect gamma" disabled>
+                                          <span class="slider-bound slider-bound-max">Broad</span>
+                                        </div>
+                                      </div>
+
+                                      <div class="audio-slider-block" id="csRimBrightnessBlock">
+                                        <div class="section-label" title="Double-tap to reset">
+                                          <span>Brightness:</span>
+                                          <strong class="section-label-val" id="csRimBrightnessVal">0</strong>
+                                        </div>
+                                        <div class="audio-slider-card">
+                                          <span class="slider-bound slider-bound-min">Dim</span>
+                                          <input type="range" class="mono-range" id="csRimBrightnessSlider" min="-100" max="100" step="1" value="0" aria-label="Rim effect brightness" disabled>
+                                          <span class="slider-bound slider-bound-max">Bright</span>
+                                        </div>
                                       </div>
                                     </div>
+                                  </div>
+                                </div>
 
-                                    <div class="audio-slider-block" id="csRimGammaBlock">
-                                      <div class="section-label" title="Double-tap to reset">
-                                        <span>Gamma:</span>
-                                        <strong class="section-label-val" id="csRimGammaVal">0</strong>
-                                      </div>
-                                      <div class="audio-slider-card">
-                                        <span class="slider-bound slider-bound-min">Sharp</span>
-                                        <input type="range" class="mono-range" id="csRimGammaSlider" min="-100" max="100" step="1" value="0" aria-label="Rim effect gamma" disabled>
-                                        <span class="slider-bound slider-bound-max">Broad</span>
-                                      </div>
+                                <div class="audio-section" id="colorSchemeGlassSection">
+                                  <div class="section-label">Glass Highlight</div>
+                                  <div class="audio-row-card" id="csGlassEffectCard">
+                                    <div class="audio-field-row" id="csGlassEffectRow">
+                                      <span class="audio-field-label">Glass highlight</span>
+                                      <button class="audio-switch-btn" id="csGlassEffectToggle" type="button" role="switch" aria-checked="false" aria-label="Glass highlight" disabled>
+                                        <span class="audio-switch-val" id="csGlassEffectVal">Off</span>
+                                        <span class="audio-toggle-btn" aria-hidden="true"></span>
+                                      </button>
                                     </div>
-
-                                    <div class="audio-slider-block" id="csRimBrightnessBlock">
-                                      <div class="section-label" title="Double-tap to reset">
-                                        <span>Brightness:</span>
-                                        <strong class="section-label-val" id="csRimBrightnessVal">0</strong>
+                                  </div>
+                                  <div class="tagpack-controls-wrap is-disabled" id="csGlassControlsWrap">
+                                    <div class="audio-sliders-stack">
+                                      <div class="audio-slider-block" id="csGlassWidthBlock">
+                                        <div class="section-label" title="Double-tap to reset">
+                                          <span>Width:</span>
+                                          <strong class="section-label-val" id="csGlassWidthVal">1.0px</strong>
+                                        </div>
+                                        <div class="audio-slider-card">
+                                          <span class="slider-bound slider-bound-min">0px</span>
+                                          <input type="range" class="mono-range" id="csGlassWidthSlider" min="0" max="3" step="0.1" value="1.0" aria-label="Glass highlight width" disabled>
+                                          <span class="slider-bound slider-bound-max">3px</span>
+                                        </div>
                                       </div>
-                                      <div class="audio-slider-card">
-                                        <span class="slider-bound slider-bound-min">Dim</span>
-                                        <input type="range" class="mono-range" id="csRimBrightnessSlider" min="-100" max="100" step="1" value="0" aria-label="Rim effect brightness" disabled>
-                                        <span class="slider-bound slider-bound-max">Bright</span>
+
+                                      <div class="audio-slider-block" id="csGlassHighlightBlock">
+                                        <div class="section-label" title="Double-tap to reset">
+                                          <span>Highlight:</span>
+                                          <strong class="section-label-val" id="csGlassHighlightVal">0</strong>
+                                        </div>
+                                        <div class="audio-slider-card">
+                                          <span class="slider-bound slider-bound-min">Dim</span>
+                                          <input type="range" class="mono-range" id="csGlassHighlightSlider" min="-100" max="100" step="1" value="0" aria-label="Glass highlight intensity" disabled>
+                                          <span class="slider-bound slider-bound-max">Bright</span>
+                                        </div>
+                                      </div>
+
+                                      <div class="audio-slider-block" id="csGlassBaseEdgeBlock">
+                                        <div class="section-label" title="Double-tap to reset">
+                                          <span>Base edge:</span>
+                                          <strong class="section-label-val" id="csGlassBaseEdgeVal">0</strong>
+                                        </div>
+                                        <div class="audio-slider-card">
+                                          <span class="slider-bound slider-bound-min">Off</span>
+                                          <input type="range" class="mono-range" id="csGlassBaseEdgeSlider" min="-100" max="100" step="1" value="0" aria-label="Glass base edge" disabled>
+                                          <span class="slider-bound slider-bound-max">Strong</span>
+                                        </div>
+                                      </div>
+
+                                      <div class="audio-slider-block" id="csGlassSpreadBlock">
+                                        <div class="section-label" title="Double-tap to reset">
+                                          <span>Spread:</span>
+                                          <strong class="section-label-val" id="csGlassSpreadVal">0</strong>
+                                        </div>
+                                        <div class="audio-slider-card">
+                                          <span class="slider-bound slider-bound-min">Tight</span>
+                                          <input type="range" class="mono-range" id="csGlassSpreadSlider" min="-100" max="100" step="1" value="0" aria-label="Glass highlight spread" disabled>
+                                          <span class="slider-bound slider-bound-max">Wide</span>
+                                        </div>
+                                      </div>
+
+                                      <div class="audio-slider-block" id="csGlassInnerGlowBlock">
+                                        <div class="section-label" title="Double-tap to reset">
+                                          <span>Inner glow:</span>
+                                          <strong class="section-label-val" id="csGlassInnerGlowVal">25%</strong>
+                                        </div>
+                                        <div class="audio-slider-card">
+                                          <span class="slider-bound slider-bound-min">0%</span>
+                                          <input type="range" class="mono-range" id="csGlassInnerGlowSlider" min="0" max="100" step="1" value="25" aria-label="Glass inner glow" disabled>
+                                          <span class="slider-bound slider-bound-max">100%</span>
+                                        </div>
                                       </div>
                                     </div>
                                   </div>

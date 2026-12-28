@@ -1360,9 +1360,15 @@
     noteInputBg: '#252525',
     noteBtnBg: '#212121',
     composerRim: true,
+    rimStyle: 'rim',
     rimWidth: 1.0,
     rimGamma: 0,
     rimBrightness: 0,
+    glassWidth: 1.0,
+    glassHighlight: 0,
+    glassBaseEdge: 0,
+    glassSpread: 0,
+    glassInnerGlow: 25,
     chatGradient: true,
     chatGradientColor: '#1E1E1E',
     chatTextBright: 0,
@@ -1385,6 +1391,69 @@
     const n = Number(raw);
     if (!Number.isFinite(n)) return fallback;
     return Math.round(Math.max(0, Math.min(3.0, n)) * 10) / 10;
+  }
+
+  function clampColorSchemePercent(raw, fallback = 25) {
+    if (raw === undefined || raw === null || raw === '') return fallback;
+    const n = Number(raw);
+    if (!Number.isFinite(n)) return fallback;
+    return Math.max(0, Math.min(100, Math.round(n)));
+  }
+
+  function normalizeColorSchemeRimStyle(raw, fallback = 'rim') {
+    const s = String(raw || '').trim().toLowerCase();
+    if (s === 'rim' || s === 'glass' || s === 'none') return s;
+    return fallback;
+  }
+
+  function buildDockGlassGradient(glassHighlight, glassBaseEdge, glassSpread, shape = 'pill') {
+    const hAxis = clampColorSchemeAxis(glassHighlight, 0);
+    const eAxis = clampColorSchemeAxis(glassBaseEdge, 0);
+    const sAxis = clampColorSchemeAxis(glassSpread, 0);
+
+    const hScale = hAxis >= 0 ? 1 + (hAxis / 100) * 1.15 : 1 + (hAxis / 100) * 0.88;
+    const peak1 = Math.max(0, Math.min(1, 0.44 * hScale));
+    const mid1 = Math.max(0, Math.min(1, peak1 * 0.42));
+    const peak2 = Math.max(0, Math.min(1, 0.40 * hScale));
+    const mid2 = Math.max(0, Math.min(1, peak2 * 0.42));
+
+    const eScale = eAxis >= 0 ? 1 + (eAxis / 100) * 1.65 : 1 + (eAxis / 100);
+    const edgeTop = Math.max(0, Math.min(0.85, 0.19 * eScale));
+    const edgeMid = Math.max(0, Math.min(0.75, 0.12 * eScale));
+    const edgeBot = Math.max(0, Math.min(0.82, 0.17 * eScale));
+
+    const sNorm = sAxis / 100;
+    let lobe1;
+    let lobe2;
+    if (shape === 'circle') {
+      const rad = Math.max(30, Math.min(86, Math.round(58 + sNorm * 22)));
+      lobe1 = `radial-gradient(circle ${rad}% at 18% 16%, rgba(255, 255, 255, ${peak1.toFixed(3)}) 0%, rgba(255, 255, 255, ${mid1.toFixed(3)}) 48%, rgba(255, 255, 255, 0) 100%)`;
+      lobe2 = `radial-gradient(circle ${rad}% at 82% 84%, rgba(255, 255, 255, ${peak2.toFixed(3)}) 0%, rgba(255, 255, 255, ${mid2.toFixed(3)}) 48%, rgba(255, 255, 255, 0) 100%)`;
+    } else if (shape === 'composer') {
+      const rx = Math.max(10, Math.min(38, Math.round(22 + sNorm * 12)));
+      const ry = Math.max(44, Math.min(94, Math.round(68 + sNorm * 22)));
+      lobe1 = `radial-gradient(ellipse ${rx}% ${ry}% at 7% 14%, rgba(255, 255, 255, ${peak1.toFixed(3)}) 0%, rgba(255, 255, 255, ${mid1.toFixed(3)}) 45%, rgba(255, 255, 255, 0) 100%)`;
+      lobe2 = `radial-gradient(ellipse ${rx}% ${ry}% at 93% 86%, rgba(255, 255, 255, ${peak2.toFixed(3)}) 0%, rgba(255, 255, 255, ${mid2.toFixed(3)}) 45%, rgba(255, 255, 255, 0) 100%)`;
+    } else {
+      const rx = Math.max(12, Math.min(44, Math.round(26 + sNorm * 14)));
+      const ry = Math.max(42, Math.min(92, Math.round(64 + sNorm * 22)));
+      lobe1 = `radial-gradient(ellipse ${rx}% ${ry}% at 9% 12%, rgba(255, 255, 255, ${peak1.toFixed(3)}) 0%, rgba(255, 255, 255, ${mid1.toFixed(3)}) 45%, rgba(255, 255, 255, 0) 100%)`;
+      lobe2 = `radial-gradient(ellipse ${rx}% ${ry}% at 91% 88%, rgba(255, 255, 255, ${peak2.toFixed(3)}) 0%, rgba(255, 255, 255, ${mid2.toFixed(3)}) 45%, rgba(255, 255, 255, 0) 100%)`;
+    }
+
+    const baseRim = `linear-gradient(180deg, rgba(255, 255, 255, ${edgeTop.toFixed(3)}) 0%, rgba(255, 255, 255, ${edgeMid.toFixed(3)}) 50%, rgba(255, 255, 255, ${edgeBot.toFixed(3)}) 100%)`;
+    return `${lobe1}, ${lobe2}, ${baseRim}`;
+  }
+
+  function buildDockGlassInnerGlow(glassInnerGlow) {
+    const pct = clampColorSchemePercent(glassInnerGlow, 25);
+    if (pct <= 0) return 'none';
+    const t = pct / 100;
+    const topA = (0.24 * t).toFixed(3);
+    const botA = (0.16 * t).toFixed(3);
+    const softA = (0.11 * t).toFixed(3);
+    const blur = (4 + 7 * t).toFixed(1);
+    return `inset 0 1px 2px rgba(255, 255, 255, ${topA}), inset 0 -1px 2px rgba(255, 255, 255, ${botA}), inset 0 0 ${blur}px rgba(255, 255, 255, ${softA})`;
   }
 
   function buildDockRimGradient(rimGamma, rimBrightness, spanScale = 1.0) {
@@ -1455,9 +1524,15 @@
       noteInputBg: normalizeHexColor(src.noteInputBg) || COLOR_SCHEME_DEFAULTS.noteInputBg,
       noteBtnBg: normalizeHexColor(src.noteBtnBg) || COLOR_SCHEME_DEFAULTS.noteBtnBg,
       composerRim: src.composerRim !== undefined ? Boolean(src.composerRim) : COLOR_SCHEME_DEFAULTS.composerRim,
+      rimStyle: normalizeColorSchemeRimStyle(src.rimStyle, COLOR_SCHEME_DEFAULTS.rimStyle),
       rimWidth: clampColorSchemeRimWidth(src.rimWidth, COLOR_SCHEME_DEFAULTS.rimWidth),
       rimGamma: clampColorSchemeAxis(src.rimGamma, COLOR_SCHEME_DEFAULTS.rimGamma),
       rimBrightness: clampColorSchemeAxis(src.rimBrightness, COLOR_SCHEME_DEFAULTS.rimBrightness),
+      glassWidth: clampColorSchemeRimWidth(src.glassWidth, COLOR_SCHEME_DEFAULTS.glassWidth),
+      glassHighlight: clampColorSchemeAxis(src.glassHighlight, COLOR_SCHEME_DEFAULTS.glassHighlight),
+      glassBaseEdge: clampColorSchemeAxis(src.glassBaseEdge, COLOR_SCHEME_DEFAULTS.glassBaseEdge),
+      glassSpread: clampColorSchemeAxis(src.glassSpread, COLOR_SCHEME_DEFAULTS.glassSpread),
+      glassInnerGlow: clampColorSchemePercent(src.glassInnerGlow, COLOR_SCHEME_DEFAULTS.glassInnerGlow),
       chatGradient: src.chatGradient !== undefined ? Boolean(src.chatGradient) : COLOR_SCHEME_DEFAULTS.chatGradient,
       chatGradientColor: normalizeHexColor(src.chatGradientColor) || COLOR_SCHEME_DEFAULTS.chatGradientColor,
       chatTextBright: clampColorSchemeAxis(src.chatTextBright, COLOR_SCHEME_DEFAULTS.chatTextBright),
@@ -1633,7 +1708,7 @@
     '--cs-collapsed-btn-bg', '--cs-composer-bg', '--cs-composer-bg-rgb', '--cs-bubble-bg', '--cs-bubble-border',
     '--cs-persona-picker-bg', '--cs-voice-picker-bg',
     '--cs-note-bg', '--cs-note-bubble-bg', '--cs-note-bubble-border', '--cs-note-input-bg', '--cs-note-btn-bg',
-    '--cs-rim-width', '--cs-rim-gradient', '--cs-rim-gradient-pill', '--cs-rim-gradient-circle',
+    '--cs-rim-width', '--cs-rim-gradient', '--cs-rim-gradient-pill', '--cs-rim-gradient-circle', '--cs-glass-inner-glow',
     '--cs-chat-text', '--cs-chat-strong', '--cs-note-text', '--cs-note-card-text', '--cs-note-strong', '--cs-note-code',
     '--cs-history-title', '--cs-history-title-sel', '--cs-header-icon', '--cs-folder-icon-filter',
     '--cs-brand-logo', '--cs-accordion-bright',
@@ -1696,10 +1771,25 @@
       '--cs-note-bubble-border': s.noteBubbleBorder,
       '--cs-note-input-bg': s.noteInputBg,
       '--cs-note-btn-bg': s.noteBtnBg,
-      '--cs-rim-width': `${s.rimWidth.toFixed(1)}px`,
-      '--cs-rim-gradient': s.rimWidth > 0.001 ? buildDockRimGradient(s.rimGamma, s.rimBrightness, 1.0) : 'none',
-      '--cs-rim-gradient-pill': s.rimWidth > 0.001 ? buildDockRimGradient(s.rimGamma, s.rimBrightness, 0.9727) : 'none',
-      '--cs-rim-gradient-circle': s.rimWidth > 0.001 ? buildDockRimGradient(s.rimGamma, s.rimBrightness, 0.7721) : 'none',
+      '--cs-rim-width': s.rimStyle === 'none'
+        ? '0.0px'
+        : `${(s.rimStyle === 'glass' ? s.glassWidth : s.rimWidth).toFixed(1)}px`,
+      '--cs-rim-gradient': s.rimStyle === 'none'
+        ? 'none'
+        : (s.rimStyle === 'glass'
+          ? (s.glassWidth > 0.001 ? buildDockGlassGradient(s.glassHighlight, s.glassBaseEdge, s.glassSpread, 'composer') : 'none')
+          : (s.rimWidth > 0.001 ? buildDockRimGradient(s.rimGamma, s.rimBrightness, 1.0) : 'none')),
+      '--cs-rim-gradient-pill': s.rimStyle === 'none'
+        ? 'none'
+        : (s.rimStyle === 'glass'
+          ? (s.glassWidth > 0.001 ? buildDockGlassGradient(s.glassHighlight, s.glassBaseEdge, s.glassSpread, 'pill') : 'none')
+          : (s.rimWidth > 0.001 ? buildDockRimGradient(s.rimGamma, s.rimBrightness, 0.9727) : 'none')),
+      '--cs-rim-gradient-circle': s.rimStyle === 'none'
+        ? 'none'
+        : (s.rimStyle === 'glass'
+          ? (s.glassWidth > 0.001 ? buildDockGlassGradient(s.glassHighlight, s.glassBaseEdge, s.glassSpread, 'circle') : 'none')
+          : (s.rimWidth > 0.001 ? buildDockRimGradient(s.rimGamma, s.rimBrightness, 0.7721) : 'none')),
+      '--cs-glass-inner-glow': s.rimStyle === 'glass' ? buildDockGlassInnerGlow(s.glassInnerGlow) : 'none',
       '--cs-chat-text': adjustColorBrightnessHex([211, 213, 217], s.chatTextBright, 0.42),
       '--cs-chat-strong': adjustColorBrightnessHex([227, 227, 227], s.chatTextBright, 0.44),
       '--cs-note-text': adjustColorBrightnessHex([194, 195, 199], s.chatTextBright, 0.42),
@@ -1763,6 +1853,8 @@
           'cs-pill-light',
           'cs-composer-light',
           'cs-no-composer-rim',
+          'cs-glass-rim',
+          'cs-no-dock-effect',
           'cs-collapsed-btn-light',
           'cs-collapsed-mode-light',
           'cs-bubble-light',
@@ -1793,6 +1885,8 @@
     const pillLight = isHexColorLight(scheme.pillBg);
     const composerLight = isHexColorLight(scheme.composerBg);
     const noComposerRim = !scheme.composerRim;
+    const glassRim = scheme.rimStyle === 'glass';
+    const noDockEffect = scheme.rimStyle === 'none';
     const plaqueRgb = parseHexToRgbTuple(vars['--cs-plaque'], [45, 45, 45]);
     const collapsedBtnLight = isHexColorLight(scheme.collapsedBtnBg);
     const collapsedModeLight = isHexColorLight(rgbTupleToHex(
@@ -1817,6 +1911,8 @@
       root.classList.toggle('cs-pill-light', pillLight);
       root.classList.toggle('cs-composer-light', composerLight);
       root.classList.toggle('cs-no-composer-rim', noComposerRim);
+      root.classList.toggle('cs-glass-rim', glassRim);
+      root.classList.toggle('cs-no-dock-effect', noDockEffect);
       root.classList.toggle('cs-collapsed-btn-light', collapsedBtnLight);
       root.classList.toggle('cs-collapsed-mode-light', collapsedModeLight);
       root.classList.toggle('cs-bubble-light', bubbleLight);
@@ -1840,6 +1936,8 @@
             pillLight,
             composerLight,
             noComposerRim,
+            glassRim,
+            noDockEffect,
             collapsedBtnLight,
             collapsedModeLight,
             bubbleLight,
@@ -1912,7 +2010,8 @@
       'warmth', 'tint', 'chatBg', 'menuBg', 'panelBg', 'pillBg', 'collapsedBtnBg', 'composerBg', 'chatBubbleBg',
       'chatBubbleBorder', 'personaPickerBg', 'voicePickerBg',
       'noteBg', 'noteBubbleBg', 'noteBubbleBorder', 'noteInputBg', 'noteBtnBg',
-      'composerRim', 'rimWidth', 'rimGamma', 'rimBrightness',
+      'composerRim', 'rimStyle', 'rimWidth', 'rimGamma', 'rimBrightness',
+      'glassWidth', 'glassHighlight', 'glassBaseEdge', 'glassSpread', 'glassInnerGlow',
       'chatGradient', 'chatGradientColor', 'chatTextBright', 'historyTitleBright', 'headerIconBright', 'folderIconBright',
       'brandLogoBright', 'accordionBright'
     ];
@@ -4393,9 +4492,15 @@
       noteInputBg: '#252525',
       noteBtnBg: '#212121',
       composerRim: true,
+      rimStyle: 'rim',
       rimWidth: 1.0,
       rimGamma: 0,
       rimBrightness: 0,
+      glassWidth: 1.0,
+      glassHighlight: 0,
+      glassBaseEdge: 0,
+      glassSpread: 0,
+      glassInnerGlow: 25,
       chatGradient: true,
       chatGradientColor: '#1E1E1E',
       chatTextBright: 0,
@@ -9570,7 +9675,7 @@
     clampTtsServerSpeed, clampTtsTemperature, clampTtsTopP, clampTtsTopK,
     normalizeTtsSeed, normalizeAiHistoryAccess, normalizeAiPersonaAccess, clampAutoBackupIntervalMin, clampAutoBackupMaxFiles,
     normalizePinMode, getPinDigitLength, normalizePinHash, hashPinCode, sha256BytesHex, isPinLockActive, syncPinLockCacheFlag,
-    clampColorSchemeAxis, clampColorSchemeRimWidth, normalizeColorScheme, buildColorSchemeCssVars, applyColorScheme,
+    clampColorSchemeAxis, clampColorSchemeRimWidth, clampColorSchemePercent, normalizeColorSchemeRimStyle, normalizeColorScheme, buildColorSchemeCssVars, applyColorScheme,
     normalizeColorSchemePreset, normalizeColorSchemePresets, buildColorSchemePresetExportPayload, parseColorSchemePresetFile,
     clampHandsFreePauseSec, clampMicSensitivity, getMicSensitivityLabel, normalizeHandsFreeButton, normalizeHandsFreeSecondaryButton, getHandsFreeButtonLabel,
     generatePersonaId, normalizePersonaMode, normalizeTtsSpeechMode, getActiveSpeechMode, clampLoreTokenBudget, clampLoreStickyTurns,
