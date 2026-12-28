@@ -1,11 +1,11 @@
 /* ==========================================================================
    card-codec.js — BOSSBUCKET Optical Passport v1.5 (Monolithic Dark Field)
    - Geometry: 1280x1280 (100% aligned to 16x16 JPEG MCU & 8x8 DCT grid)
-   - Tight Center Island (0px gaps between Top Plaque + Portrait + Bottom Pill,
-     isolated by one uniform 16px #000000 MCU guard frame) with 3 adaptive presets:
-       Preset 0 (STD):     672x960  (Plaque 112 + Square 672 + Pill 176, or Tall 848 no-pill) -> 14,440 blocks
-       Preset 1 (TALL):    672x1088 (Plaque 96 + Portrait 816 + Pill 176)                     -> 13,032 blocks
-       Preset 2 (COMPACT): 672x768  (Plaque 96 + Square 672, no-pill)                         -> 16,552 blocks
+   - 64px Tile-Aligned Center Island (zero chopped 64x64 Truchet arcs, 16px #000000
+     outer guard frame + 16px #000000 separator between Portrait & Bottom Pill):
+       Preset 0 (STD):     guard [256,128,1024,1152] -> Plaque 96 + Cover 688 + 16px gap + Pill 192 (736px wide)
+       Preset 1 (TALL):    guard [256, 64,1024,1216] -> Plaque 96 + Cover 816 + 16px gap + Pill 192 (736px wide)
+       Preset 2 (COMPACT): guard [256,192,1024,1088] -> Plaque 112 + Cover 752 (no-pill, 736px wide)
    - Unified 4-fold Symmetric 64x64 Macro-Truchet Obsidian Field across ALL tiers
      (anti-aliased pixel-resolution Truchet ribbons + subtractive AC-only DCT-OFDM):
        Tier 0: 4-carrier AC-BPSK  (Y=[12,44], rippleRMS=3.5)  -> ~5.4-7.0 KB comp (~19-25 KB text)
@@ -70,31 +70,32 @@
   const V5_PRESET_TALL = 1;
   const V5_PRESET_COMPACT = 2;
 
-  // All coordinates strictly divisible by 16px (JPEG 4:2:0 MCU boundary aligned)
+  // Guard boundaries strictly divisible by 64px (exact 64x64 Truchet tile grid, zero sliced arcs);
+  // interior elements strictly divisible by 16px MCU with a clean 16px black gap above the pill banner.
   const V5_PRESETS = Object.freeze([
     Object.freeze({
       id: 0,
-      guard: [288, 144, 992, 1136],
-      plaque: [304, 160, 672, 112],
-      coverWithPill: [304, 272, 672, 672],
-      pill: [304, 944, 672, 176],
-      coverNoPill: [304, 272, 672, 848]
+      guard: [256, 128, 1024, 1152],
+      plaque: [272, 144, 736, 96],
+      coverWithPill: [272, 240, 736, 688],
+      pill: [272, 944, 736, 192],
+      coverNoPill: [272, 240, 736, 896]
     }),
     Object.freeze({
       id: 1,
-      guard: [288, 80, 992, 1200],
-      plaque: [304, 96, 672, 96],
-      coverWithPill: [304, 192, 672, 816],
-      pill: [304, 1008, 672, 176],
-      coverNoPill: [304, 192, 672, 992]
+      guard: [256, 64, 1024, 1216],
+      plaque: [272, 80, 736, 96],
+      coverWithPill: [272, 176, 736, 816],
+      pill: [272, 1008, 736, 192],
+      coverNoPill: [272, 176, 736, 1024]
     }),
     Object.freeze({
       id: 2,
-      guard: [288, 240, 992, 1040],
-      plaque: [304, 256, 672, 96],
-      coverWithPill: [304, 352, 672, 672],
+      guard: [256, 192, 1024, 1088],
+      plaque: [272, 208, 736, 112],
+      coverWithPill: [272, 320, 736, 752],
       pill: null,
-      coverNoPill: [304, 352, 672, 672]
+      coverNoPill: [272, 320, 736, 752]
     })
   ]);
 
@@ -2044,15 +2045,15 @@
 
   function getV5OfdmParams(tier) {
     if (tier === TIER_V5_BPSK4) {
-      return { freqs: V5_AC_FREQS_4, stepAc: 14.0, hdrStep: 20.0, yBg: 12.0, yArc: 44.0, yFloor: 2.0, yCeil: 250.0, isBpsk: true };
+      return { freqs: V5_AC_FREQS_4, stepAc: 14.5, hdrStep: 21.0, yBg: 20.0, yArc: 52.0, yFloor: 2.0, yCeil: 250.0, isBpsk: true };
     }
     if (tier === TIER_V5_BPSK8) {
-      return { freqs: V5_AC_FREQS_8, stepAc: 17.0, hdrStep: 20.0, yBg: 18.0, yArc: 50.0, yFloor: 2.0, yCeil: 250.0, isBpsk: true };
+      return { freqs: V5_AC_FREQS_8, stepAc: 18.5, hdrStep: 21.0, yBg: 26.0, yArc: 58.0, yFloor: 2.0, yCeil: 250.0, isBpsk: true };
     }
     if (tier === TIER_V5_BPSK14) {
-      return { freqs: V5_AC_FREQS_14, stepAc: 19.0, hdrStep: 22.0, yBg: 26.0, yArc: 58.0, yFloor: 2.0, yCeil: 250.0, isBpsk: true };
+      return { freqs: V5_AC_FREQS_14, stepAc: 20.0, hdrStep: 22.0, yBg: 34.0, yArc: 66.0, yFloor: 2.0, yCeil: 250.0, isBpsk: true };
     }
-    return { freqs: V5_AC_FREQS_14, stepAc: 16.5, hdrStep: 24.0, yBg: 58.0, yArc: 88.0, yFloor: 2.0, yCeil: 250.0, isBpsk: false };
+    return { freqs: V5_AC_FREQS_14, stepAc: 16.5, hdrStep: 24.0, yBg: 62.0, yArc: 92.0, yFloor: 2.0, yCeil: 250.0, isBpsk: false };
   }
 
   function buildV5HeaderBytes(flags, preset, tier, payloadLen, payloadCrc) {
@@ -2542,6 +2543,200 @@
     return [rx, ry, rw, rh];
   }
 
+  /* ---- Banner-in-Cover Duplicate / Crop Detector (NCC on Luma + RGB) ---- */
+  function computePatchNccRgb(covData, covW, x0, y0, tw, th, tmplRgb, tmplLuma, tmplLumaNorm, tmplRgbNorm) {
+    const count = tw * th;
+    let sumL = 0, sumR = 0, sumG = 0, sumB = 0;
+    for (let dy = 0; dy < th; dy++) {
+      let pOff = ((y0 + dy) * covW + x0) * 4;
+      for (let dx = 0; dx < tw; dx++) {
+        const r = covData[pOff];
+        const g = covData[pOff + 1];
+        const b = covData[pOff + 2];
+        sumR += r; sumG += g; sumB += b;
+        sumL += 0.299 * r + 0.587 * g + 0.114 * b;
+        pOff += 4;
+      }
+    }
+    const meanL = sumL / count;
+    const meanR = sumR / count;
+    const meanG = sumG / count;
+    const meanB = sumB / count;
+
+    let dotL = 0, normL = 0;
+    let dotRgb = 0, normRgb = 0;
+    let absDiff = 0;
+    let ti = 0;
+    const rawOff = count * 3;
+    for (let dy = 0; dy < th; dy++) {
+      let pOff = ((y0 + dy) * covW + x0) * 4;
+      for (let dx = 0; dx < tw; dx++) {
+        const r = covData[pOff];
+        const g = covData[pOff + 1];
+        const b = covData[pOff + 2];
+        const l = 0.299 * r + 0.587 * g + 0.114 * b;
+        const dl = l - meanL;
+        const dr = r - meanR;
+        const dg = g - meanG;
+        const db = b - meanB;
+        const t3 = ti * 3;
+        dotL += dl * tmplLuma[ti];
+        normL += dl * dl;
+        dotRgb += dr * tmplRgb[t3] + dg * tmplRgb[t3 + 1] + db * tmplRgb[t3 + 2];
+        normRgb += dr * dr + dg * dg + db * db;
+        absDiff += Math.abs(r - tmplRgb[rawOff + t3]) + Math.abs(g - tmplRgb[rawOff + t3 + 1]) + Math.abs(b - tmplRgb[rawOff + t3 + 2]);
+        pOff += 4;
+        ti++;
+      }
+    }
+    const lumaNcc = (normL > 1e-6 && tmplLumaNorm > 1e-6) ? (dotL / (Math.sqrt(normL) * tmplLumaNorm)) : 0;
+    const rgbNcc = (normRgb > 1e-6 && tmplRgbNorm > 1e-6) ? (dotRgb / (Math.sqrt(normRgb) * tmplRgbNorm)) : 0;
+    const mad = absDiff / (count * 3);
+    return { lumaNcc, rgbNcc, mad };
+  }
+
+  function prepareTemplateStats(img, tw, th) {
+    const c = document.createElement('canvas');
+    c.width = tw;
+    c.height = th;
+    const cx = c.getContext('2d', { willReadFrequently: true });
+    cx.imageSmoothingEnabled = true;
+    cx.drawImage(img, 0, 0, tw, th);
+    const px = cx.getImageData(0, 0, tw, th).data;
+    c.width = 0;
+    c.height = 0;
+
+    const count = tw * th;
+    let sumL = 0, sumR = 0, sumG = 0, sumB = 0;
+    for (let i = 0; i < count; i++) {
+      const p = i * 4;
+      sumR += px[p]; sumG += px[p + 1]; sumB += px[p + 2];
+      sumL += 0.299 * px[p] + 0.587 * px[p + 1] + 0.114 * px[p + 2];
+    }
+    const meanL = sumL / count;
+    const meanR = sumR / count;
+    const meanG = sumG / count;
+    const meanB = sumB / count;
+
+    const tmplRgb = new Float64Array(count * 6);
+    const tmplLuma = new Float64Array(count);
+    const rawOff = count * 3;
+    let normL = 0, normRgb = 0;
+    for (let i = 0; i < count; i++) {
+      const p = i * 4;
+      const r = px[p], g = px[p + 1], b = px[p + 2];
+      const dl = (0.299 * r + 0.587 * g + 0.114 * b) - meanL;
+      const dr = r - meanR, dg = g - meanG, db = b - meanB;
+      tmplLuma[i] = dl;
+      normL += dl * dl;
+      const t3 = i * 3;
+      tmplRgb[t3] = dr; tmplRgb[t3 + 1] = dg; tmplRgb[t3 + 2] = db;
+      tmplRgb[rawOff + t3] = r; tmplRgb[rawOff + t3 + 1] = g; tmplRgb[rawOff + t3 + 2] = b;
+      normRgb += dr * dr + dg * dg + db * db;
+    }
+    return { tmplRgb, tmplLuma, tmplLumaNorm: Math.sqrt(normL), tmplRgbNorm: Math.sqrt(normRgb) };
+  }
+
+  function matchPillInCover(coverImg, pillImg) {
+    if (!coverImg || !pillImg) {
+      return { kind: 'none', ncc: 0, rgbNcc: 0, mad: 255, cropRect: null };
+    }
+    const cw0 = coverImg.naturalWidth || coverImg.width || 0;
+    const ch0 = coverImg.naturalHeight || coverImg.height || 0;
+    const pw0 = pillImg.naturalWidth || pillImg.width || 0;
+    const ph0 = pillImg.naturalHeight || pillImg.height || 0;
+    if (!cw0 || !ch0 || !pw0 || !ph0) {
+      return { kind: 'none', ncc: 0, rgbNcc: 0, mad: 255, cropRect: null };
+    }
+
+    const presetId = selectV5Preset(coverImg, false);
+    const pSpec = getV5PresetSpec(presetId);
+    const coverSlot = pSpec.coverNoPill;
+    const covRatio = cw0 / ch0;
+    const pilRatio = pw0 / ph0;
+
+    // 1. Whole-image exact match check (e.g. user uploaded the banner itself as cover)
+    if (Math.abs(covRatio - pilRatio) / Math.max(covRatio, pilRatio) <= 0.20) {
+      const ew = 64;
+      const eh = Math.max(12, Math.round(64 / pilRatio));
+      const cCov = document.createElement('canvas');
+      cCov.width = ew;
+      cCov.height = eh;
+      const ccx = cCov.getContext('2d', { willReadFrequently: true });
+      ccx.imageSmoothingEnabled = true;
+      ccx.drawImage(coverImg, 0, 0, ew, eh);
+      const covData = ccx.getImageData(0, 0, ew, eh).data;
+      cCov.width = 0;
+      cCov.height = 0;
+
+      const tStats = prepareTemplateStats(pillImg, ew, eh);
+      const res = computePatchNccRgb(covData, ew, 0, 0, ew, eh, tStats.tmplRgb, tStats.tmplLuma, tStats.tmplLumaNorm, tStats.tmplRgbNorm);
+      if (res.lumaNcc >= 0.88 && res.rgbNcc >= 0.86 && res.mad <= 32.0) {
+        const containRect = computeContainRect(coverImg, coverSlot[2], coverSlot[3]);
+        return {
+          kind: 'exact',
+          ncc: res.lumaNcc,
+          rgbNcc: res.rgbNcc,
+          mad: res.mad,
+          cropRect: containRect
+        };
+      }
+    }
+
+    // 2. Multi-scale sub-region match inside the exact coverNoPill drawCoverFit projection
+    const sw = 64;
+    const sh = Math.max(16, Math.round(sw * coverSlot[3] / coverSlot[2]));
+    const cProj = document.createElement('canvas');
+    cProj.width = sw;
+    cProj.height = sh;
+    const pcx = cProj.getContext('2d', { willReadFrequently: true });
+    pcx.imageSmoothingEnabled = true;
+    drawCoverFit(pcx, coverImg, 0, 0, sw, sh);
+    const projData = pcx.getImageData(0, 0, sw, sh).data;
+    cProj.width = 0;
+    cProj.height = 0;
+
+    let bestScore = -2;
+    let best = { lumaNcc: 0, rgbNcc: 0, mad: 255, nx: 0, ny: 0, nw: 1, nh: 0.25 };
+    const scales = [1.0, 0.90, 0.80, 0.70, 0.60];
+
+    for (let si = 0; si < scales.length; si++) {
+      const tw = Math.max(16, Math.round(sw * scales[si]));
+      const th = Math.max(6, Math.round(tw / pilRatio));
+      if (tw > sw || th > sh) continue;
+      const tStats = prepareTemplateStats(pillImg, tw, th);
+      const stepX = tw === sw ? 1 : 2;
+      for (let y = 0; y <= sh - th; y++) {
+        for (let x = 0; x <= sw - tw; x += stepX) {
+          const r = computePatchNccRgb(projData, sw, x, y, tw, th, tStats.tmplRgb, tStats.tmplLuma, tStats.tmplLumaNorm, tStats.tmplRgbNorm);
+          const sc = 0.5 * (r.lumaNcc + r.rgbNcc);
+          if (sc > bestScore) {
+            bestScore = sc;
+            best = { lumaNcc: r.lumaNcc, rgbNcc: r.rgbNcc, mad: r.mad, nx: x / sw, ny: y / sh, nw: tw / sw, nh: th / sh };
+          }
+        }
+      }
+    }
+
+    if (best.lumaNcc >= 0.85 && best.rgbNcc >= 0.83 && best.mad <= 36.0) {
+      const cropRect = sanitizeSlotRect([
+        Math.round(best.nx * coverSlot[2]),
+        Math.round(best.ny * coverSlot[3]),
+        Math.round(best.nw * coverSlot[2]),
+        Math.round(best.nh * coverSlot[3])
+      ], coverSlot[2], coverSlot[3]);
+      return {
+        kind: 'crop',
+        ncc: best.lumaNcc,
+        rgbNcc: best.rgbNcc,
+        mad: best.mad,
+        cropRect
+      };
+    }
+
+    return { kind: 'none', ncc: best.lumaNcc, rgbNcc: best.rgbNcc, mad: best.mad, cropRect: null };
+  }
+
   // Center Pill & Avatar vertically and horizontally across the full bottom black field (704x224)
   // with strictly equal spacing: leftMargin == middleGap == rightMargin (or centered when solo).
   function computeV4BottomDockLayout(pillImg, avatarImg, hasPillSlot, hasAvatarSlot) {
@@ -2887,29 +3082,53 @@
     ctx.imageSmoothingEnabled = true;
 
     const hasAvatarSlot = Boolean(o.avatarImg);
-    const hasPillSlot = Boolean(o.pillImg && o.hasPillSlot !== false);
+    const hasPillData = Boolean(o.pillImg && o.hasPillSlot !== false);
     const coverImg = o.coverImg || o.avatarImg || null;
     const avatarInCover = Boolean(hasAvatarSlot && coverImg && coverImg === o.avatarImg);
+    const pillInCover = Boolean(hasPillData && coverImg && o.pillInCover);
+    const showBottomPill = Boolean(hasPillData && !pillInCover);
 
-    const presetId = selectV5Preset(coverImg, hasPillSlot);
+    const presetId = selectV5Preset(coverImg, showBottomPill);
     const pSpec = getV5PresetSpec(presetId);
     const plaqueSlot = pSpec.plaque;
-    const coverSlot = (hasPillSlot && pSpec.pill) ? pSpec.coverWithPill : pSpec.coverNoPill;
-    const pillSlot = (hasPillSlot && pSpec.pill) ? pSpec.pill : null;
+    const coverSlot = (showBottomPill && pSpec.pill) ? pSpec.coverWithPill : pSpec.coverNoPill;
+    const pillSlot = (showBottomPill && pSpec.pill) ? pSpec.pill : null;
 
     const showCornerBadge = Boolean(hasAvatarSlot && o.avatarImg && !avatarInCover);
     const avatarRect = showCornerBadge ? computeV4CornerAvatarRect(o.avatarImg, coverSlot) : null;
     const pillRect = pillSlot ? [0, 0, pillSlot[2], pillSlot[3]] : null;
-    const coverRect = avatarInCover ? computeContainRect(coverImg, coverSlot[2], coverSlot[3]) : null;
+    const useCoverContain = Boolean(avatarInCover || (pillInCover && o.pillCoverMode === 'exact'));
+    const coverRect = useCoverContain ? computeContainRect(coverImg, coverSlot[2], coverSlot[3]) : null;
+
+    let pillCrop = null;
+    if (pillInCover) {
+      if (o.pillCoverMode === 'exact' && coverRect) {
+        pillCrop = coverRect;
+      } else if (Array.isArray(o.pillCrop) && o.pillCrop.length === 4) {
+        pillCrop = sanitizeSlotRect(o.pillCrop, coverSlot[2], coverSlot[3]);
+      } else {
+        const autoM = matchPillInCover(coverImg, o.pillImg);
+        if (autoM && autoM.cropRect) {
+          pillCrop = sanitizeSlotRect(autoM.cropRect, coverSlot[2], coverSlot[3]);
+        } else {
+          const defH = Math.min(coverSlot[3], Math.round(coverSlot[2] * 176 / 672));
+          pillCrop = [0, Math.floor((coverSlot[3] - defH) * 0.5), coverSlot[2], defH];
+        }
+      }
+    }
 
     const visualsOut = {
       layout: 'v5_mono',
       preset: presetId,
       badgeLayout: 'v4_corner',
       hasAvatarSlot,
-      hasPillSlot: Boolean(pillSlot)
+      hasPillSlot: Boolean(pillSlot || pillInCover)
     };
     if (avatarInCover) visualsOut.avatarInCover = true;
+    if (pillInCover) {
+      visualsOut.pillInCover = true;
+      if (pillCrop) visualsOut.pillCrop = pillCrop;
+    }
     if (coverRect) visualsOut.coverRect = coverRect;
     if (avatarRect) visualsOut.avatarRect = avatarRect;
     if (pillRect) visualsOut.pillRect = pillRect;
@@ -2924,7 +3143,7 @@
     // 1. Render seamless monolithic dark optical field across the entire 1280x1280 surround
     let flags = 0;
     if (hasAvatarSlot) flags |= FLAG_HAS_AVATAR;
-    if (pillSlot) flags |= FLAG_HAS_PILL;
+    if (pillSlot || pillInCover) flags |= FLAG_HAS_PILL;
     if (budget.loreTruncated) flags |= FLAG_LORE_TRUNCATED;
     if (payload.voice && Array.isArray(payload.voice.sampleRefs) && payload.voice.sampleRefs.length > 0) {
       flags |= FLAG_HAS_SAMPLE_REF;
@@ -2947,7 +3166,7 @@
 
     // 4. Portrait / Main Cover (or branded monogram placeholder when no avatar/cover is set)
     if (coverImg) {
-      if (avatarInCover && coverRect) {
+      if (useCoverContain && coverRect) {
         const sw = coverImg.naturalWidth || coverImg.width;
         const sh = coverImg.naturalHeight || coverImg.height;
         ctx.fillStyle = '#000000';
@@ -3989,9 +4208,12 @@
     const hasAvatarSlot = Boolean(meta.hasAvatarSlot);
     const hasPillSlot = Boolean(meta.hasPillSlot);
 
+    const pillInCover = Boolean(hasPillSlot && meta.pillInCover && Array.isArray(meta.pillCrop) && meta.pillCrop.length === 4);
+    const hasBottomPill = Boolean(hasPillSlot && !pillInCover);
+
     const v5Spec = isV5 ? getV5PresetSpec(meta.preset) : null;
-    const v5Cover = isV5 ? ((hasPillSlot && v5Spec.pill) ? v5Spec.coverWithPill : v5Spec.coverNoPill) : null;
-    const v5Pill = (isV5 && hasPillSlot && v5Spec.pill) ? v5Spec.pill : null;
+    const v5Cover = isV5 ? ((hasBottomPill && v5Spec.pill) ? v5Spec.coverWithPill : v5Spec.coverNoPill) : null;
+    const v5Pill = (isV5 && hasBottomPill && v5Spec.pill) ? v5Spec.pill : null;
 
     const covX = isV5 ? v5Cover[0] : (isV4 ? LAYOUT.V4_COVER_X : LAYOUT.COVER_X);
     const covY = isV5 ? v5Cover[1] : (isV4 ? LAYOUT.V4_COVER_Y : 0);
@@ -4040,7 +4262,15 @@
     }
 
     let pillBlob = null;
-    if (hasPillSlot) {
+    if (pillInCover) {
+      const pr = sanitizeSlotRect(meta.pillCrop, covW, covH);
+      pillBlob = await cropRegionToBlob(
+        canvas,
+        (covX + pr[0]) * sx, (covY + pr[1]) * sy, pr[2] * sx, pr[3] * sy,
+        Math.max(16, Math.round(pr[2] * sx)), Math.max(16, Math.round(pr[3] * sy)),
+        'image/png'
+      );
+    } else if (hasPillSlot) {
       const pr = sanitizeSlotRect(meta.pillRect, plW, plH);
       pillBlob = await cropRegionToBlob(
         canvas,
@@ -4293,6 +4523,7 @@
     measureOpticalBudget,
     fitPayloadToOptical,
     extractCoverTheme,
+    matchPillInCover,
     loadImageFromBlob,
     loadImageFromDataUrl,
     renderPassportToCanvas,

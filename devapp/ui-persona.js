@@ -1025,7 +1025,10 @@
       avatarImg: st.avatarImg || null,
       pillImg: st.pillImg || null,
       hasAvatarSlot,
-      hasPillSlot
+      hasPillSlot,
+      pillInCover: Boolean(st.pillInCover),
+      pillCoverMode: st.pillCoverMode || null,
+      pillCrop: st.pillCrop || null
     });
     st.budget = budget;
 
@@ -1082,6 +1085,9 @@
         pillImg: st.pillImg || null,
         hasAvatarSlot,
         hasPillSlot,
+        pillInCover: Boolean(st.pillInCover),
+        pillCoverMode: st.pillCoverMode || null,
+        pillCrop: st.pillCrop || null,
         sourcePersona: st.persona,
         loreTree: st.loreTree,
         includeCcv3: true
@@ -1177,8 +1183,53 @@
         if (!file || !cardExportState || !APP.cardCodec) return;
         try {
           const img = await APP.cardCodec.loadImageFromBlob(file);
+          if (!cardExportState) return;
           cardExportState.customCoverImg = img;
+          cardExportState.pillInCover = false;
+          cardExportState.pillCoverMode = null;
+          cardExportState.pillCrop = null;
           await renderCardExportPreview();
+
+          if (cardExportState && cardExportState.pillImg && typeof APP.cardCodec.matchPillInCover === 'function') {
+            const match = APP.cardCodec.matchPillInCover(img, cardExportState.pillImg);
+            if (match && (match.kind === 'crop' || match.kind === 'exact')) {
+              let shouldHide = false;
+              if (APP.modal && typeof APP.modal.openConfirm === 'function') {
+                const cBg = document.getElementById('confirmDialogBackdrop');
+                const cMd = document.getElementById('confirmDialogModal');
+                if (cBg) cBg.style.zIndex = '120';
+                if (cMd) cMd.style.zIndex = '121';
+                try {
+                  shouldHide = await APP.modal.openConfirm(
+                    match.kind === 'exact'
+                      ? {
+                          title: 'Same Image as Banner',
+                          message: 'This image matches your banner. Use it as the cover and hide the duplicate strip below?',
+                          confirmLabel: 'Use as Cover',
+                          cancelLabel: 'Keep Both',
+                          danger: false
+                        }
+                      : {
+                          title: 'Banner Found in Cover',
+                          message: 'This cover already includes your banner. Hide the bottom strip and extract the banner from the cover on import?',
+                          confirmLabel: 'Hide Banner',
+                          cancelLabel: 'Keep Both',
+                          danger: false
+                        }
+                  );
+                } finally {
+                  if (cBg) cBg.style.zIndex = '';
+                  if (cMd) cMd.style.zIndex = '';
+                }
+              }
+              if (cardExportState && cardExportState.customCoverImg === img && shouldHide) {
+                cardExportState.pillInCover = true;
+                cardExportState.pillCoverMode = match.kind;
+                cardExportState.pillCrop = match.cropRect || null;
+                await renderCardExportPreview();
+              }
+            }
+          }
           showToast('Cover updated');
         } catch (_) {
           showToast('Failed to load cover image');
@@ -1243,6 +1294,9 @@
       avatarImg,
       pillImg,
       customCoverImg: null,
+      pillInCover: false,
+      pillCoverMode: null,
+      pillCrop: null,
       payload: null,
       budget: null,
       exporting: false
