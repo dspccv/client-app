@@ -2366,16 +2366,16 @@ html.t2-collapsed .chat-feed {
 }
 
 /* Silky 13-stop eased black text fade above the bottom dock:
-   - Open pill (88px): top: -30px, height: 50.5px (41px fade ramp + solid seal meeting ::before at top: 20px)
-   - Collapsed pill (56px): top: -28px, height: 48.5px
+   - Open pill: top: -42px, height: 63px (41px fade ramp ends at y = -1px, 5px above pill top, solid seal meets ::before at top: 20px)
+   - Collapsed pill: top: -40px, height: 61px (41px fade ramp ends at y = +1px, 3px above row top, solid seal meets ::before at top: 20px)
    - left/right: 14px hugs the 16px chat text column without touching the native scrollbar */
 .bottom-dock::after {
   content: "";
   position: absolute;
   left: 14px;
   right: 14px;
-  top: -30px;
-  height: 50.5px;
+  top: -42px;
+  height: 63px;
   z-index: -1;
   pointer-events: none;
   transition:
@@ -2401,8 +2401,8 @@ html.t2-collapsed .chat-feed {
 }
 
 html.t2-collapsed .bottom-dock::after {
-  top: -28px;
-  height: 48.5px;
+  top: -40px;
+  height: 61px;
   transition:
     top 0.26s cubic-bezier(0.32, 0.72, 0, 1),
     height 0.26s cubic-bezier(0.32, 0.72, 0, 1);

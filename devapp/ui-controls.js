@@ -1215,8 +1215,8 @@
     const H = Math.max(10, Number(h) || 88);
     const W = Math.max(H, Number(w) || 358);
     const halfH = H / 2;
-    const R = halfH * (46 / 47);
-    const theta = 26 * Math.PI / 180;
+    const R = halfH * 0.992;
+    const theta = 20 * Math.PI / 180;
     const sinT = Math.sin(theta);
     const cosT = Math.cos(theta);
     const tanT = Math.tan(theta);

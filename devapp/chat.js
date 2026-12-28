@@ -3131,6 +3131,13 @@
     return `[client_note: ${parts.join('; ')}]`;
   }
 
+  function getEffectivePersonaSpeechMode(personaObj = null) {
+    if (!personaObj || personaObj.charCardEnabled === false) return 'all';
+    return typeof normalizeTtsSpeechMode === 'function'
+      ? normalizeTtsSpeechMode(personaObj.ttsSpeechMode)
+      : 'all';
+  }
+
   function buildClientSystemProtocol(historyAccess, personaObj = null, hasLoreTool = false, personaAccess = 'read', hasWebSearchTool = false, hasMultiPersonas = true) {
     const isMaster = Boolean(personaObj && personaObj.masterMode);
     const lines = ['[App Runtime Protocol]'];
@@ -3193,9 +3200,7 @@
       lines.push('- Web Search: call web_search(query, max_results?, topic?) using current_date for live info; cite sources naturally.');
     }
 
-    const speechMode = personaObj && typeof normalizeTtsSpeechMode === 'function'
-      ? normalizeTtsSpeechMode(personaObj.ttsSpeechMode)
-      : 'all';
+    const speechMode = getEffectivePersonaSpeechMode(personaObj);
     if (speechMode === 'summary_only') {
       lines.push('- Voice Summary: begin with a 2-3 sentence spoken prose summary before any tables/code/lists.');
     }
@@ -3308,9 +3313,7 @@
 
   // Ephemeral per-turn Dialogue-Only cue (strictly in Zone 3 so toggling Speech Filter never busts Zone 1 KV-cache)
   function buildEphemeralSpeechModeCue(personaObj = null, voiceSnapshot = null) {
-    const speechMode = personaObj && typeof normalizeTtsSpeechMode === 'function'
-      ? normalizeTtsSpeechMode(personaObj.ttsSpeechMode)
-      : 'all';
+    const speechMode = getEffectivePersonaSpeechMode(personaObj);
     if (speechMode !== 'dialogue_only') return '';
 
     const ttsId = (voiceSnapshot && voiceSnapshot.ttsId) || state.ttsId;
@@ -3436,9 +3439,7 @@
     if (!plainMode) {
       sysParts.push(`<app_runtime_protocol>\n${buildClientSystemProtocol(effHistoryAccess, activePersona, charCardOn && hasLoreTool, effPersonaAccess, hasWebSearchTool, hasMultiPersonas)}\n</app_runtime_protocol>`);
     } else {
-      const plainSpeechMode = activePersona && typeof normalizeTtsSpeechMode === 'function'
-        ? normalizeTtsSpeechMode(activePersona.ttsSpeechMode)
-        : 'all';
+      const plainSpeechMode = getEffectivePersonaSpeechMode(activePersona);
       if (plainSpeechMode === 'summary_only') {
         sysParts.push('Begin with a brief 2-3 sentence spoken prose summary before any tables, code, or lists.');
       }
@@ -3545,14 +3546,14 @@
       }
     }
 
-    const activeSpeechModeForBuild = activePersona && typeof normalizeTtsSpeechMode === 'function'
-      ? normalizeTtsSpeechMode(activePersona.ttsSpeechMode)
-      : 'all';
+    const activeSpeechModeForBuild = getEffectivePersonaSpeechMode(activePersona);
     const isDialogueOnlyBuild = activeSpeechModeForBuild === 'dialogue_only';
 
-    // Synthetic mes_example turns (only when charCardOn && !summaryApplied)
+    // Synthetic mes_example turns in Block 2 (only when charCardOn && !summaryApplied)
     if (charCardOn && !summaryApplied && !isHandoffEntrance && activePersona && activePersona.mesExample && APP.lore && typeof APP.lore.parseMesExamples === 'function') {
       const exampleTurns = APP.lore.parseMesExamples(activePersona.mesExample, activePersona, userProfile, 3);
+      let pushedExamples = 0;
+      let lastExampleRole = '';
       for (let ei = 0; ei < exampleTurns.length; ei++) {
         const ex = exampleTurns[ei];
         if (!ex || !ex.content) continue;
@@ -3562,7 +3563,24 @@
           if (onlySpeechEx) cleanEx = onlySpeechEx;
         }
         if (cleanEx) {
-          out.push({ role: ex.role === 'assistant' ? 'assistant' : 'user', content: cleanEx });
+          const role = ex.role === 'assistant' ? 'assistant' : 'user';
+          out.push({ role, content: cleanEx });
+          pushedExamples += 1;
+          lastExampleRole = role;
+        }
+      }
+      // If real chat begins with an assistant Greeting, insert a scene boundary so normalizedTail never merges it with the last example turn
+      if (pushedExamples > 0 && lastExampleRole === 'assistant') {
+        let firstRealRole = '';
+        for (let fi = startIdx; fi < allMsgs.length; fi++) {
+          const fm = allMsgs[fi];
+          if (!fm || fm.id === excludeMsgId || fm.isError) continue;
+          if (!isMasterTurn && fm.kind === 'master') continue;
+          firstRealRole = fm.role;
+          break;
+        }
+        if (firstRealRole === 'assistant') {
+          out.push({ role: 'user', content: plainMode ? 'Start a new conversation.' : '[Start of new chat]' });
         }
       }
     }
@@ -4469,9 +4487,7 @@
     const curModel = getCurrentModelObj(endpointPersonaOverride, { useLockedModel: isHandoffEntrance });
     const capturedModelId = curModel ? curModel.id : state.modelId;
     const capturedModelLabel = curModel ? curModel.label : state.modelLabel;
-    const activeSpeechMode = effectivePersona && typeof normalizeTtsSpeechMode === 'function'
-      ? normalizeTtsSpeechMode(effectivePersona.ttsSpeechMode)
-      : 'all';
+    const activeSpeechMode = getEffectivePersonaSpeechMode(effectivePersona);
     let activeVoiceSnapshot = isHandoffEntrance && handoffOpts.targetVoiceSnapshot
       ? handoffOpts.targetVoiceSnapshot
       : (typeof buildVoiceSnapshot === 'function' ? buildVoiceSnapshot() : null);

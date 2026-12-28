@@ -2475,10 +2475,13 @@
   /* =========================================================================
      DIALOGUE EXAMPLES (ZONE 2) & GREETING HELPERS
      ========================================================================= */
-  function parseMesExamples(rawMesExample, persona = null, userProfile = null, maxExchanges = 3) {
+  const MES_EXAMPLE_MAX_EXCHANGES = 3;
+
+  function parseMesExamples(rawMesExample, persona = null, userProfile = null, maxExchanges = MES_EXAMPLE_MAX_EXCHANGES) {
     const raw = typeof rawMesExample === 'string' ? rawMesExample.replace(/\r\n/g, '\n').trim() : '';
     if (!raw) return [];
     const p = persona || core.getActivePersona();
+    if (p && p.charCardEnabled === false) return [];
     const u = userProfile || core.getEffectiveUserProfile(p);
     const charName = getPersonaCharDisplayName(p).toLowerCase();
     const canonName = (p && p.cardMeta && typeof p.cardMeta.charName === 'string' && p.cardMeta.charName.trim())
@@ -2487,26 +2490,124 @@
     const legalName = (p && p.name ? p.name.trim().toLowerCase() : canonName);
     const userName = (u && u.name ? u.name.trim().toLowerCase() : 'user');
 
-    const blocks = raw.split(/<START>/i).map((b) => b.trim()).filter(Boolean);
-    const turns = [];
-    const maxMsgs = Math.max(2, maxExchanges * 2);
+    // Build character aliases (full names + primary given name + parenthetical nickname)
+    const honorifics = new Set(['dr', 'mr', 'mrs', 'ms', 'miss', 'sir', 'lady', 'lord', 'prof', 'capt', 'captain', 'sgt', 'lt', 'the', 'a', 'an']);
+    const charAliases = new Set(['assistant', 'bot', 'char', 'character']);
+    const addCharNameAliases = (nm) => {
+      if (!nm) return;
+      const clean = String(nm).toLowerCase().trim();
+      if (!clean) return;
+      charAliases.add(clean);
+      const noParen = clean.replace(/\([^)]*\)/g, ' ').replace(/\s+/g, ' ').trim();
+      if (noParen) charAliases.add(noParen);
+      const tokens = noParen.split(/[\s,._-]+/).filter(Boolean);
+      for (let ti = 0; ti < tokens.length; ti++) {
+        const tok = tokens[ti];
+        if (tok.length >= 3 && !honorifics.has(tok) && tok !== userName && tok !== 'user' && tok !== 'you') {
+          charAliases.add(tok);
+          break;
+        }
+      }
+      const parenMatch = clean.match(/\(([^()]{2,24})\)/);
+      if (parenMatch && parenMatch[1]) {
+        const inner = parenMatch[1].trim();
+        if (inner && inner !== userName && !/^v?\d/.test(inner)) {
+          charAliases.add(inner);
+        }
+      }
+    };
+    addCharNameAliases(charName);
+    addCharNameAliases(canonName);
+    addCharNameAliases(legalName);
+    if (p && typeof p.nickname === 'string' && p.nickname.trim()) {
+      addCharNameAliases(p.nickname);
+    }
 
-    const speakerRe = /^(?:\*\*|__)?([^:\n*]{1,42})(?:\*\*|__)?:\s*([\s\S]*)$/;
+    const userAliases = new Set(['user', 'you', 'human', 'player']);
+    if (userName && !charAliases.has(userName)) {
+      userAliases.add(userName);
+    }
+
+    const proseLabelStop = new Set([
+      'note', 'notes', 'hint', 'tip', 'rule', 'rules', 'step', 'example', 'examples',
+      'warning', 'caution', 'context', 'scene', 'setting', 'location', 'time', 'date',
+      'status', 'summary', 'tldr', 'tl;dr', 'ps', 'p.s', 'edit', 'update', 'todo',
+      'first', 'second', 'third', 'next', 'then', 'finally', 'reason', 'result', 'output',
+      'input', 'format', 'style', 'tone', 'voice', 'mood', 'action', 'thought',
+      'примечание', 'заметка', 'правило', 'шаг', 'пример', 'контекст', 'сцена', 'итог'
+    ]);
+
+    const cleanedRaw = raw.replace(/<END>/gi, '');
+    const blocks = cleanedRaw.split(/<START>/i).map((b) => b.trim()).filter(Boolean);
+    const maxMsgs = Math.max(2, (Number(maxExchanges) || MES_EXAMPLE_MAX_EXCHANGES) * 2);
+    const turns = [];
+
+    const boldInsideRe = /^\s*(?:[-•]\s+|#{1,4}\s+)?(?:\*\*|__)([^:\n*_]{1,48})[:：](?:\*\*|__)\s*([\s\S]*)$/;
+    const boldOutsideRe = /^\s*(?:[-•]\s+|#{1,4}\s+)?(?:\*\*|__)([^:\n*_]{1,48})(?:\*\*|__)\s*[:：]\s*([\s\S]*)$/;
+    const bracketRe = /^\s*(?:[-•]\s+|#{1,4}\s+)?[\[<]([^:\n\]>]{1,48})[\]>]\s*[:：]\s*([\s\S]*)$/;
+    const plainRe = /^\s*(?:[-•]\s+|#{1,4}\s+)?(\{\{\s*(?:char|char_name|bot|user)\s*\}\}|[A-Za-z\u0400-\u04FF][A-Za-z0-9\u0400-\u04FF'’.-]*(?:\s+[A-Za-z0-9\u0400-\u04FF'’.-]+){0,3})\s*[:：](?:\s+([\s\S]*)|\s*)$/;
+    const properNameRe = /^[A-Z\u0410-\u042F\u0401][a-z\u0430-\u044F\u0451'’-]+(?:\s+[A-Z\u0410-\u042F\u0401][a-z\u0430-\u044F\u0451'’-]+)?$/;
+
+    const classifySpeaker = (rawSpeaker) => {
+      const trimmed = String(rawSpeaker || '').trim();
+      if (/^\{\{\s*(?:char|char_name|bot)\s*\}\}$/i.test(trimmed) || /^<bot>$/i.test(trimmed)) {
+        return { role: 'assistant', known: true };
+      }
+      if (/^\{\{\s*user\s*\}\}$/i.test(trimmed) || /^<user>$/i.test(trimmed)) {
+        return { role: 'user', known: true };
+      }
+      const resolved = resolveMacros(trimmed, p, u).trim();
+      const resolvedLower = resolved.toLowerCase();
+      if (charAliases.has(resolvedLower)) return { role: 'assistant', known: true };
+      if (userAliases.has(resolvedLower)) return { role: 'user', known: true };
+      return { role: 'user', known: false, display: resolved };
+    };
+
+    const parseSpeakerLine = (line) => {
+      let m = line.match(boldInsideRe) || line.match(boldOutsideRe) || line.match(bracketRe);
+      let explicitWrapped = Boolean(m);
+      if (!m) m = line.match(plainRe);
+      if (!m) return null;
+      const rawSpeaker = String(m[1] || '').trim();
+      if (!rawSpeaker || /^https?$/i.test(rawSpeaker)) return null;
+      const cls = classifySpeaker(rawSpeaker);
+      if (!cls.known) {
+        const lower = (cls.display || rawSpeaker).toLowerCase();
+        if (proseLabelStop.has(lower)) return null;
+        if (!explicitWrapped && !properNameRe.test(cls.display || rawSpeaker)) return null;
+      }
+      return { cls, rest: String(m[2] || '').trim() };
+    };
+
+    const pushTurn = (role, content) => {
+      const clean = String(content || '').trim();
+      if (!clean) return;
+      if (turns.length > 0 && turns[turns.length - 1].role === role) {
+        turns[turns.length - 1].content += '\n\n' + clean;
+      } else {
+        turns.push({ role, content: clean });
+      }
+    };
 
     for (let bi = 0; bi < blocks.length && turns.length < maxMsgs; bi++) {
-      const block = resolveMacros(blocks[bi], p, u).replace(/^\s*---+\s*$/gm, '').trim();
-      const lines = block.split('\n');
+      const blockRaw = blocks[bi].replace(/^\s*(?:---+|===+|\*\*\*+)\s*$/gm, '').trim();
+      if (!blockRaw) continue;
+
+      const lines = blockRaw.split('\n');
+      const blockTurns = [];
+      const preambleBuf = [];
       let currentRole = null;
       let currentBuf = [];
 
-      const flushTurn = () => {
+      const flushBlockTurn = () => {
         if (!currentRole) return;
-        const content = currentBuf.join('\n').trim();
-        if (!content) return;
-        if (turns.length > 0 && turns[turns.length - 1].role === currentRole) {
-          turns[turns.length - 1].content += '\n\n' + content;
-        } else {
-          turns.push({ role: currentRole, content });
+        const content = resolveMacros(currentBuf.join('\n').trim(), p, u).trim();
+        if (content) {
+          if (blockTurns.length > 0 && blockTurns[blockTurns.length - 1].role === currentRole) {
+            blockTurns[blockTurns.length - 1].content += '\n\n' + content;
+          } else {
+            blockTurns.push({ role: currentRole, content });
+          }
         }
         currentRole = null;
         currentBuf = [];
@@ -2514,26 +2615,68 @@
 
       for (let li = 0; li < lines.length; li++) {
         const line = lines[li];
-        const m = line.match(speakerRe);
-        if (m) {
-          const speakerRaw = m[1].trim();
-          const speakerLower = speakerRaw.toLowerCase();
-          const rest = m[2].trim();
-          const isChar = speakerLower === charName || speakerLower === canonName || speakerLower === legalName || speakerLower === 'assistant' || speakerLower === 'bot';
-          const isUser = speakerLower === userName || speakerLower === 'user' || speakerLower === 'you';
-          flushTurn();
-          currentRole = isChar ? 'assistant' : 'user';
-          const formatted = (!isChar && !isUser) ? `${speakerRaw}: ${rest}` : rest;
+        const sp = parseSpeakerLine(line);
+        if (sp) {
+          flushBlockTurn();
+          currentRole = sp.cls.role;
+          const formatted = !sp.cls.known && sp.cls.display
+            ? `${sp.cls.display}: ${sp.rest}`.trim()
+            : sp.rest;
           currentBuf = formatted ? [formatted] : [];
         } else if (currentRole) {
           currentBuf.push(line);
+        } else {
+          preambleBuf.push(line);
         }
       }
-      flushTurn();
+      flushBlockTurn();
+
+      const preambleText = resolveMacros(preambleBuf.join('\n').trim(), p, u).trim();
+
+      if (blockTurns.length === 0) {
+        // Unprefixed SillyTavern prose / quotes block -> preserve as character speech sample
+        if (preambleText && turns.length + 2 <= maxMsgs) {
+          turns.push({ role: 'user', content: '...' });
+          turns.push({ role: 'assistant', content: preambleText });
+        }
+        continue;
+      }
+
+      const hasAnyAssistant = blockTurns.some((t) => t.role === 'assistant');
+      if (!hasAnyAssistant) {
+        // Fallback if block had only unrecognized/non-char lines -> preserve as character style sample instead of dropping
+        const combined = [preambleText, ...blockTurns.map((t) => t.content)].filter(Boolean).join('\n\n').trim();
+        if (combined && turns.length + 2 <= maxMsgs) {
+          turns.push({ role: 'user', content: '...' });
+          turns.push({ role: 'assistant', content: combined });
+        }
+        continue;
+      }
+
+      if (preambleText) {
+        if (blockTurns[0].role === 'user') {
+          blockTurns[0].content = `${preambleText}\n${blockTurns[0].content}`.trim();
+        } else {
+          blockTurns.unshift({ role: 'user', content: preambleText });
+        }
+      } else if (blockTurns[0].role === 'assistant') {
+        // Solo {{char}}: block -> pair with neutral user cue so it is never discarded
+        blockTurns.unshift({ role: 'user', content: '...' });
+      }
+
+      while (blockTurns.length > 0 && blockTurns[blockTurns.length - 1].role !== 'assistant') {
+        blockTurns.pop();
+      }
+
+      for (let ti = 0; ti < blockTurns.length && turns.length < maxMsgs; ti++) {
+        if (turns.length === maxMsgs - 1 && blockTurns[ti].role === 'user') break;
+        pushTurn(blockTurns[ti].role, blockTurns[ti].content);
+      }
     }
 
-    while (turns.length > 0 && turns[0].role !== 'user') turns.shift();
-    while (turns.length > 0 && turns[turns.length - 1].role !== 'assistant') turns.pop();
+    while (turns.length > 0 && turns[turns.length - 1].role !== 'assistant') {
+      turns.pop();
+    }
     return turns.slice(0, maxMsgs);
   }
 
@@ -2556,7 +2699,7 @@
 
   function buildStarterMessage(persona = null, userProfile = null) {
     const p = persona || core.getActivePersona();
-    if (!p || p.charCardEnabled === false) return null;
+    if (!p || p.charCardEnabled === false || p.firstMesEnabled === false) return null;
     const greetings = getGreetingList(p, userProfile);
     if (greetings.length === 0) return null;
     const now = Date.now();

@@ -418,6 +418,7 @@
   let personaLinkVoiceMoreBtn = null;
   let wasPersonaDraftDirty = false;
   let lastAppliedSpeechMode = null;
+  let lastAppliedSpeechPersonaId = null;
 
   function getPersonaDisplayName(idx) {
     const list = Array.isArray(state.personas) ? state.personas : [];
@@ -741,8 +742,8 @@
       scenarioPlaceholder: 'Setting or session context...',
       firstMesLabel: 'First Message / Greeting',
       firstMesPlaceholder: 'Opening message on new chat...',
-      mesExampleLabel: 'Dialogue Examples',
-      mesExamplePlaceholder: 'Few-shot speech / output examples...',
+      mesExampleLabel: 'Examples of Dialogue (max 3 exchanges / 6 msgs)',
+      mesExamplePlaceholder: 'Few-shot dialogue examples (<START>, {{char}}:, or quotes)...',
       postHistoryLabel: 'Post-History Instructions',
       postHistoryPlaceholder: 'Ephemeral tail reminder before Tag Pack...'
     },
@@ -2525,7 +2526,6 @@
       ['personaSettingsAccordionBtn', 'personaSettingsCollapse'],
       ['personaKnowledgeAccordionBtn', 'personaKnowledgeCollapse'],
       ['personaLoreNodesAccordionBtn', 'personaLoreNodesCollapse'],
-      ['personaSpeechSamplesAccordionBtn', 'personaSpeechSamplesCollapse'],
       ['personaVisualsAccordionBtn', 'personaVisualsCollapse'],
       ['personaModelApiAccordionBtn', 'personaModelApiCollapse']
     ].forEach(([btnId, colId]) => {
@@ -2709,12 +2709,46 @@
       });
     }
 
+    const syncUntouchedActiveGreeting = () => {
+      const activeChat = core && typeof core.getActiveChat === 'function' ? core.getActiveChat() : null;
+      if (!activeChat || !Array.isArray(activeChat.messages) || state.generatingMsgId) return;
+      const d = state.personaDraft;
+      const allowGreeting = Boolean(d && d.charCardEnabled !== false && d.firstMesEnabled !== false);
+      const isUntouchedGreeting = activeChat.messages.length === 1 && Boolean(activeChat.messages[0] && activeChat.messages[0].isGreeting);
+      if (!allowGreeting && isUntouchedGreeting) {
+        const gMsg = activeChat.messages[0];
+        if (gMsg && state.ttsPlayingMsgId === gMsg.id && APP.tts && typeof APP.tts.stop === 'function') {
+          APP.tts.stop('greeting_disabled');
+        }
+        activeChat.messages = [];
+        if (core && typeof core.persistChat === 'function') core.persistChat(activeChat);
+        if (APP.feed && typeof APP.feed.render === 'function') APP.feed.render(false);
+      } else if (allowGreeting && activeChat.messages.length === 0) {
+        if (activeChat.meta && activeChat.meta.greetingCleared) {
+          delete activeChat.meta.greetingCleared;
+        }
+        if (APP.feed && typeof APP.feed.render === 'function') APP.feed.render(false);
+      }
+    };
+
     const charCardToggle = document.getElementById('personaCharCardToggle');
     if (charCardToggle) {
       charCardToggle.addEventListener('click', () => {
         if (state.micState !== 'idle') return;
         state.personaDraft.charCardEnabled = state.personaDraft.charCardEnabled === false;
         syncPersonaUI();
+        syncUntouchedActiveGreeting();
+        persistSettings();
+      });
+    }
+
+    const firstMesToggle = document.getElementById('personaFirstMesToggle');
+    if (firstMesToggle) {
+      firstMesToggle.addEventListener('click', () => {
+        if (state.micState !== 'idle') return;
+        state.personaDraft.firstMesEnabled = state.personaDraft.firstMesEnabled === false;
+        syncPersonaUI();
+        syncUntouchedActiveGreeting();
         persistSettings();
       });
     }
@@ -2801,7 +2835,7 @@
     bindPreviewModalField(
       document.getElementById('personaMesExampleWrap'),
       document.getElementById('personaMesExamplePreview'),
-      () => openPersonaFieldEditor('mesExample', 'Dialogue Examples', 'Few-shot speech examples...')
+      () => openPersonaFieldEditor('mesExample', 'Examples of Dialogue (max 3 exchanges / 6 msgs)', 'Few-shot dialogue examples (<START>, {{char}}:, or quotes)...')
     );
     bindPreviewModalField(
       document.getElementById('personaPostHistoryWrap'),
@@ -3655,8 +3689,12 @@
     }
 
     setField('personaScenarioPreview', state.personaDraft.scenario, 'Setting or scene context...');
+    const firstMesOn = state.personaDraft.firstMesEnabled !== false;
+    setSwitch('personaFirstMesToggle', 'personaFirstMesVal', firstMesOn);
+    const firstMesWrap = document.getElementById('personaFirstMesWrap');
+    if (firstMesWrap) firstMesWrap.classList.toggle('is-disabled', !firstMesOn);
     setField('personaFirstMesPreview', state.personaDraft.firstMes, 'Opening message on new chat...');
-    setField('personaMesExamplePreview', state.personaDraft.mesExample, 'Few-shot speech examples...');
+    setField('personaMesExamplePreview', state.personaDraft.mesExample, 'Few-shot dialogue examples (<START>, {{char}}:, or quotes)...');
     setField('personaPostHistoryPreview', state.personaDraft.postHistoryInstructions, 'Ephemeral tail reminder before Tag Pack...');
 
     const up = normalizeUserProfile(state.userProfile);
@@ -3679,10 +3717,16 @@
       APP.handsFree.syncPersonaTheme();
     }
 
-    const nextSpeechMode = normalizeTtsSpeechMode(state.personaDraft && state.personaDraft.ttsSpeechMode);
-    if (lastAppliedSpeechMode !== null && lastAppliedSpeechMode !== nextSpeechMode) {
-      const toggledDialogueDisplay = (lastAppliedSpeechMode === 'dialogue_only') !== (nextSpeechMode === 'dialogue_only');
+    const nextSpeechMode = (core && typeof core.getActiveSpeechMode === 'function')
+      ? core.getActiveSpeechMode()
+      : normalizeTtsSpeechMode(state.personaDraft && state.personaDraft.ttsSpeechMode);
+    const nextSpeechPersonaId = (state.personaDraft && state.personaDraft.id) || '';
+    if (lastAppliedSpeechMode !== null) {
+      const toggledDialogueDisplay =
+        ((lastAppliedSpeechMode === 'dialogue_only') !== (nextSpeechMode === 'dialogue_only')) ||
+        (nextSpeechMode === 'dialogue_only' && lastAppliedSpeechPersonaId !== nextSpeechPersonaId);
       lastAppliedSpeechMode = nextSpeechMode;
+      lastAppliedSpeechPersonaId = nextSpeechPersonaId;
       if (toggledDialogueDisplay) {
         if (APP.feed && typeof APP.feed.render === 'function') {
           APP.feed.render(false);
@@ -3691,8 +3735,9 @@
           APP.feed.refreshPreview();
         }
       }
-    } else if (lastAppliedSpeechMode === null) {
+    } else {
       lastAppliedSpeechMode = nextSpeechMode;
+      lastAppliedSpeechPersonaId = nextSpeechPersonaId;
     }
   }
 

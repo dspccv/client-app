@@ -29,17 +29,17 @@
     html.pin-locked .pin-lock-overlay { opacity: 1; visibility: visible; pointer-events: auto; transition: none; }
     html.pin-locked .pin-lock-cancel-btn { visibility: hidden; pointer-events: none; }
   </style>
-  <link id="cssCore" rel="stylesheet" href="./styles-core.css?v=1.10.17">
-  <link id="cssPanels" rel="stylesheet" href="./styles-panels.css?v=1.10.17">
+  <link id="cssCore" rel="stylesheet" href="./styles-core.css?v=1.10.16">
+  <link id="cssPanels" rel="stylesheet" href="./styles-panels.css?v=1.10.16">
   <script data-cfasync="false">
     (function () {
       /* Single source of truth for release version: read ?v= from #cssCore so CSS, JS & UI badges never drift */
       try {
         var cssCoreEl = document.getElementById('cssCore');
         var vMatch = cssCoreEl && (cssCoreEl.getAttribute('href') || '').match(/[?&]v=([^&]+)/);
-        window.APP_VERSION = vMatch ? decodeURIComponent(vMatch[1]) : '1.10.17';
+        window.APP_VERSION = vMatch ? decodeURIComponent(vMatch[1]) : '1.10.16';
       } catch (_) {
-        window.APP_VERSION = '1.10.17';
+        window.APP_VERSION = '1.10.16';
       }
       /* Synchronous pre-body iOS Standalone PWA lock: runs before first paint, zero dependency on safe-area or visualViewport */
       try {
@@ -808,7 +808,7 @@
                                 <div class="audio-field-row persona-api-subrow is-disabled" id="voiceCustomApiUrlRow">
                                   <label class="audio-field-label" for="voiceCustomApiUrlInput">Endpoint URL</label>
                                   <div class="url-combo-group">
-                                    <input class="audio-input is-bare url-combo-input" id="voiceCustomApiUrlInput" type="url" placeholder="Auto" autocomplete="off" spellcheck="false" disabled autocorrect="off" autocapitalize="off" />
+                                    <input class="audio-input is-bare url-combo-input" id="voiceCustomApiUrlInput" type="url" placeholder="Auto" autocomplete="off" spellcheck="false" disabled />
                                     <button class="url-combo-btn" id="voiceCustomApiUrlPresetBtn" type="button" data-popover="urlPreset" data-url-target="voiceCustomApiUrlInput" data-url-kind="tts" aria-label="Choose TTS provider URL" disabled>
                                       <svg class="chev" viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9"></polyline></svg>
                                     </button>
@@ -817,17 +817,17 @@
 
                                 <div class="audio-field-row persona-api-subrow is-disabled" id="voiceCustomApiKeyRow">
                                   <label class="audio-field-label" for="voiceCustomApiKeyInput">API Key</label>
-                                  <input class="audio-input is-bare" id="voiceCustomApiKeyInput" type="password" placeholder="API key..." autocomplete="new-password" spellcheck="false" disabled autocorrect="off" autocapitalize="off" data-lpignore="true" data-1p-ignore />
+                                  <input class="audio-input is-bare" id="voiceCustomApiKeyInput" type="password" placeholder="API key..." autocomplete="off" spellcheck="false" disabled />
                                 </div>
 
                                 <div class="audio-field-row persona-api-subrow is-disabled" id="voiceCustomApiModelRow">
                                   <label class="audio-field-label" for="voiceCustomApiModelInput">Model ID</label>
-                                  <input class="audio-input is-bare" id="voiceCustomApiModelInput" type="text" placeholder="e.g. tts-1, s2.1-pro" autocomplete="off" spellcheck="false" disabled autocorrect="off" autocapitalize="off" />
+                                  <input class="audio-input is-bare" id="voiceCustomApiModelInput" type="text" placeholder="e.g. tts-1, s2.1-pro" autocomplete="off" spellcheck="false" disabled />
                                 </div>
 
                                 <div class="audio-field-row persona-api-subrow is-disabled" id="voiceCustomApiVoiceRow">
                                   <label class="audio-field-label" for="voiceCustomApiVoiceInput">Voice ID / Name</label>
-                                  <input class="audio-input is-bare" id="voiceCustomApiVoiceInput" type="text" placeholder="Optional override" autocomplete="off" spellcheck="false" disabled autocorrect="off" autocapitalize="off" />
+                                  <input class="audio-input is-bare" id="voiceCustomApiVoiceInput" type="text" placeholder="Optional override" autocomplete="off" spellcheck="false" disabled />
                                 </div>
                               </div>
 
@@ -843,7 +843,7 @@
                                 <div class="audio-field-row persona-api-subrow is-disabled" id="voiceSelfHostUrlRow">
                                   <label class="audio-field-label" for="voiceSelfHostUrlInput">Base URL</label>
                                   <div class="persona-api-input-group">
-                                    <input class="audio-input is-bare" id="voiceSelfHostUrlInput" type="url" placeholder="https://host/v1" autocomplete="off" spellcheck="false" disabled autocorrect="off" autocapitalize="off" />
+                                    <input class="audio-input is-bare" id="voiceSelfHostUrlInput" type="url" placeholder="https://host/v1" autocomplete="off" spellcheck="false" disabled />
                                     <button class="persona-api-refresh-btn" id="voiceSelfHostRefreshBtn" type="button" aria-label="Fetch self-host voices" title="Fetch voices" disabled>
                                       <svg viewBox="0 0 24 24"><polyline points="23 4 23 10 17 10"></polyline><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"></path></svg>
                                     </button>
@@ -852,18 +852,18 @@
 
                                 <div class="audio-field-row persona-api-subrow is-disabled" id="voiceSelfHostKeyRow">
                                   <label class="audio-field-label" for="voiceSelfHostKeyInput">API Key</label>
-                                  <input class="audio-input is-bare" id="voiceSelfHostKeyInput" type="password" placeholder="Optional Bearer" autocomplete="new-password" spellcheck="false" disabled autocorrect="off" autocapitalize="off" data-lpignore="true" data-1p-ignore />
+                                  <input class="audio-input is-bare" id="voiceSelfHostKeyInput" type="password" placeholder="Optional Bearer" autocomplete="off" spellcheck="false" disabled />
                                 </div>
 
                                 <div class="audio-field-row persona-api-subrow is-disabled" id="voiceSelfHostModelRow">
                                   <label class="audio-field-label" for="voiceSelfHostModelInput">Model ID</label>
-                                  <input class="audio-input is-bare" id="voiceSelfHostModelInput" type="text" placeholder="e.g. kokoro, tts-1" autocomplete="off" spellcheck="false" disabled autocorrect="off" autocapitalize="off" />
+                                  <input class="audio-input is-bare" id="voiceSelfHostModelInput" type="text" placeholder="e.g. kokoro, tts-1" autocomplete="off" spellcheck="false" disabled />
                                 </div>
 
                                 <div class="audio-field-row persona-api-subrow is-disabled" id="voiceSelfHostVoiceRow">
                                   <label class="audio-field-label" for="voiceSelfHostVoiceInput">Voice ID / Name</label>
                                   <div class="url-combo-group">
-                                    <input class="audio-input is-bare url-combo-input" id="voiceSelfHostVoiceInput" type="text" placeholder="e.g. af_bella" autocomplete="off" spellcheck="false" disabled autocorrect="off" autocapitalize="off" />
+                                    <input class="audio-input is-bare url-combo-input" id="voiceSelfHostVoiceInput" type="text" placeholder="e.g. af_bella" autocomplete="off" spellcheck="false" disabled />
                                     <button class="url-combo-btn" id="voiceSelfHostVoicePickerBtn" type="button" data-popover="voiceSelfHostVoice" aria-label="Pick fetched voice" disabled>
                                       <svg class="chev" viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9"></polyline></svg>
                                     </button>
@@ -1146,17 +1146,6 @@
             </div>
           </section>
 
-          <!-- Show Avatar & Banner (syncs with expanded/collapsed bottom pill) -->
-          <section class="audio-section" id="personaBannerBarSection">
-            <div class="audio-field-row audio-row-card" id="personaBannerBarRow">
-              <span class="audio-field-label">Show Avatar &amp; Banner</span>
-              <button class="audio-switch-btn" id="personaBannerBarToggle" type="button" role="switch" aria-checked="true" aria-label="Show Avatar and Banner">
-                <span class="audio-switch-val" id="personaBannerBarVal">On</span>
-                <span class="audio-toggle-btn is-on" aria-hidden="true"></span>
-              </button>
-            </div>
-          </section>
-
           <!-- Persona Settings Accordion (mirrors Preset Settings in #audioPanel) -->
           <section class="audio-section" id="personaSettingsSection">
             <div class="audio-accordion" id="personaSettingsAccordion">
@@ -1207,26 +1196,6 @@
                           <span class="audio-switch-val" id="personaMasterModeVal">Off</span>
                           <span class="audio-toggle-btn" aria-hidden="true"></span>
                         </button>
-                      </div>
-                    </div>
-
-                    <!-- Sub-Accordion: Speech Samples -->
-                    <div class="audio-accordion is-sub" id="personaSpeechSamplesAccordion">
-                      <button class="audio-accordion-trigger" id="personaSpeechSamplesAccordionBtn" type="button" aria-expanded="false" aria-controls="personaSpeechSamplesCollapse">
-                        <span id="personaSpeechSamplesTriggerLabel">Speech Samples</span>
-                        <svg class="chev" viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9"></polyline></svg>
-                      </button>
-                      <div class="audio-accordion-collapse" id="personaSpeechSamplesCollapse">
-                        <div class="audio-accordion-inner">
-                          <div class="audio-accordion-stack" id="personaSpeechSamplesBody">
-                            <div class="audio-section">
-                              <div class="section-label" id="personaMesExampleLabel">Dialogue Examples</div>
-                              <div class="audio-tagpack-wrap persona-mini-preview-wrap" id="personaMesExampleWrap">
-                                <textarea class="audio-tagpack-textarea persona-mini-preview-ta" id="personaMesExamplePreview" readonly tabindex="-1" placeholder="Few-shot speech examples..." aria-label="Dialogue Examples"></textarea>
-                              </div>
-                            </div>
-                          </div>
-                        </div>
                       </div>
                     </div>
 
@@ -1318,8 +1287,22 @@
 
                             <div class="audio-section">
                               <div class="section-label" id="personaFirstMesLabel">First Message / Greeting</div>
+                              <div class="audio-field-row audio-row-card" id="personaFirstMesToggleRow">
+                                <span class="audio-field-label">Auto Greeting</span>
+                                <button class="audio-switch-btn" id="personaFirstMesToggle" type="button" role="switch" aria-checked="true" aria-label="Enable First Message / Greeting">
+                                  <span class="audio-switch-val" id="personaFirstMesVal">On</span>
+                                  <span class="audio-toggle-btn is-on" aria-hidden="true"></span>
+                                </button>
+                              </div>
                               <div class="audio-tagpack-wrap persona-mini-preview-wrap" id="personaFirstMesWrap">
                                 <textarea class="audio-tagpack-textarea persona-mini-preview-ta" id="personaFirstMesPreview" readonly tabindex="-1" placeholder="Opening message on new chat..." aria-label="First Message"></textarea>
+                              </div>
+                            </div>
+
+                            <div class="audio-section">
+                              <div class="section-label" id="personaMesExampleLabel">Examples of Dialogue (max 3 exchanges / 6 msgs)</div>
+                              <div class="audio-tagpack-wrap persona-mini-preview-wrap" id="personaMesExampleWrap">
+                                <textarea class="audio-tagpack-textarea persona-mini-preview-ta" id="personaMesExamplePreview" readonly tabindex="-1" placeholder="Few-shot dialogue examples (&lt;START&gt;, {{char}}:, or quotes)..." aria-label="Examples of Dialogue"></textarea>
                               </div>
                             </div>
 
@@ -1426,7 +1409,7 @@
                                 <div class="audio-field-row persona-api-subrow is-disabled" id="personaCustomApiUrlRow">
                                   <label class="audio-field-label" for="personaCustomApiUrlInput">Endpoint URL</label>
                                   <div class="url-combo-group">
-                                    <input class="audio-input is-bare url-combo-input" id="personaCustomApiUrlInput" type="url" placeholder="Auto" autocomplete="off" spellcheck="false" disabled autocorrect="off" autocapitalize="off" />
+                                    <input class="audio-input is-bare url-combo-input" id="personaCustomApiUrlInput" type="url" placeholder="Auto" autocomplete="off" spellcheck="false" disabled />
                                     <button class="url-combo-btn" id="personaCustomApiUrlPresetBtn" type="button" data-popover="urlPreset" data-url-target="personaCustomApiUrlInput" data-url-kind="llm" aria-label="Choose provider URL" disabled>
                                       <svg class="chev" viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9"></polyline></svg>
                                     </button>
@@ -1436,7 +1419,7 @@
                                 <div class="audio-field-row persona-api-subrow is-disabled" id="personaCustomApiKeyRow">
                                   <label class="audio-field-label" for="personaCustomApiKeyInput">API Key</label>
                                   <div class="persona-api-input-group">
-                                    <input class="audio-input is-bare" id="personaCustomApiKeyInput" type="password" placeholder="Global App Key" autocomplete="new-password" spellcheck="false" disabled autocorrect="off" autocapitalize="off" data-lpignore="true" data-1p-ignore />
+                                    <input class="audio-input is-bare" id="personaCustomApiKeyInput" type="password" placeholder="Global App Key" autocomplete="off" spellcheck="false" disabled />
                                     <button class="persona-api-refresh-btn" id="personaCustomApiRefreshBtn" type="button" aria-label="Refresh models for API key" title="Fetch models" disabled>
                                       <svg viewBox="0 0 24 24"><polyline points="23 4 23 10 17 10"></polyline><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"></path></svg>
                                     </button>
@@ -1473,7 +1456,7 @@
                                 <div class="audio-field-row persona-api-subrow is-disabled" id="personaSelfHostUrlRow">
                                   <label class="audio-field-label" for="personaSelfHostUrlInput">Base URL</label>
                                   <div class="persona-api-input-group">
-                                    <input class="audio-input is-bare" id="personaSelfHostUrlInput" type="url" placeholder="https://host/v1" autocomplete="off" spellcheck="false" disabled autocorrect="off" autocapitalize="off" />
+                                    <input class="audio-input is-bare" id="personaSelfHostUrlInput" type="url" placeholder="https://host/v1" autocomplete="off" spellcheck="false" disabled />
                                     <button class="persona-api-refresh-btn" id="personaSelfHostRefreshBtn" type="button" aria-label="Fetch self-host models" title="Fetch models" disabled>
                                       <svg viewBox="0 0 24 24"><polyline points="23 4 23 10 17 10"></polyline><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"></path></svg>
                                     </button>
@@ -1482,7 +1465,7 @@
 
                                 <div class="audio-field-row persona-api-subrow is-disabled" id="personaSelfHostKeyRow">
                                   <label class="audio-field-label" for="personaSelfHostKeyInput">API Key</label>
-                                  <input class="audio-input is-bare" id="personaSelfHostKeyInput" type="password" placeholder="Optional Bearer" autocomplete="new-password" spellcheck="false" disabled autocorrect="off" autocapitalize="off" data-lpignore="true" data-1p-ignore />
+                                  <input class="audio-input is-bare" id="personaSelfHostKeyInput" type="password" placeholder="Optional Bearer" autocomplete="off" spellcheck="false" disabled />
                                 </div>
 
                                 <div class="audio-field-row persona-api-subrow is-disabled" id="personaSelfHostModelRow">
@@ -1495,7 +1478,7 @@
 
                                 <div class="audio-field-row persona-api-subrow is-disabled" id="personaSelfHostManualModelRow">
                                   <label class="audio-field-label" for="personaSelfHostManualModelInput">Manual Model ID</label>
-                                  <input class="audio-input is-bare" id="personaSelfHostManualModelInput" type="text" placeholder="Optional override" autocomplete="off" spellcheck="false" disabled autocorrect="off" autocapitalize="off" />
+                                  <input class="audio-input is-bare" id="personaSelfHostManualModelInput" type="text" placeholder="Optional override" autocomplete="off" spellcheck="false" disabled />
                                 </div>
 
                                 <div class="audio-field-row persona-api-subrow is-disabled" id="personaSelfHostReasoningRow">
@@ -1554,7 +1537,7 @@
         <div class="drawer-or-key-block" id="drawerOrKeySection">
           <label class="section-label" for="orKeyInput">OpenRouter Key</label>
           <div class="input-wrap drawer-or-key-wrap">
-            <input type="password" id="orKeyInput" placeholder="sk-or-v1-..." autocomplete="new-password" autocorrect="off" autocapitalize="off" spellcheck="false" data-lpignore="true" data-1p-ignore>
+            <input type="password" id="orKeyInput" placeholder="sk-or-v1-..." autocomplete="off">
             <button class="paste-key-btn" type="button" data-paste-target="orKeyInput" aria-label="Paste OpenRouter Key" title="Paste">
               <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"></path><rect x="8" y="2" width="8" height="4" rx="1" ry="1"></rect></svg>
             </button>
@@ -1642,7 +1625,7 @@
                                       <label class="field-label" for="customProviderKeyInput0">Custom AI Provider</label>
                                       <div class="drawer-custom-key-row">
                                         <div class="input-wrap">
-                                          <input type="password" id="customProviderKeyInput0" class="drawer-custom-key-input" placeholder="API key..." autocomplete="new-password" autocorrect="off" autocapitalize="off" spellcheck="false" data-lpignore="true" data-1p-ignore>
+                                          <input type="password" id="customProviderKeyInput0" class="drawer-custom-key-input" placeholder="API key..." autocomplete="off">
                                           <button class="paste-key-btn" type="button" data-paste-target="customProviderKeyInput0" aria-label="Paste API Key" title="Paste">
                                             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"></path><rect x="8" y="2" width="8" height="4" rx="1" ry="1"></rect></svg>
                                           </button>
@@ -1663,8 +1646,8 @@
                                     </div>
                                   </div>
                                   <div hidden aria-hidden="true">
-                                    <input type="url" id="customUrlInput" autocomplete="off" tabindex="-1" disabled>
-                                    <input type="password" id="elevenKeyInput" autocomplete="new-password" autocorrect="off" autocapitalize="off" spellcheck="false" data-lpignore="true" data-1p-ignore tabindex="-1" disabled>
+                                    <input type="url" id="customUrlInput" autocomplete="off">
+                                    <input type="password" id="elevenKeyInput" autocomplete="off">
                                   </div>
                                 </div>
                               </div>
@@ -1682,7 +1665,7 @@
                                 <div class="audio-field-row persona-api-subrow is-disabled" id="drawerSelfHostUrlRow">
                                   <label class="audio-field-label" for="drawerSelfHostUrlInput">Base URL</label>
                                   <div class="persona-api-input-group">
-                                    <input class="audio-input is-bare" id="drawerSelfHostUrlInput" type="url" placeholder="https://host/v1" autocomplete="off" spellcheck="false" disabled autocorrect="off" autocapitalize="off" />
+                                    <input class="audio-input is-bare" id="drawerSelfHostUrlInput" type="url" placeholder="https://host/v1" autocomplete="off" spellcheck="false" disabled />
                                     <button class="persona-api-refresh-btn" id="drawerSelfHostRefreshBtn" type="button" aria-label="Fetch global self-host models" title="Fetch models" disabled>
                                       <svg viewBox="0 0 24 24"><polyline points="23 4 23 10 17 10"></polyline><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"></path></svg>
                                     </button>
@@ -1691,12 +1674,12 @@
 
                                 <div class="audio-field-row persona-api-subrow is-disabled" id="drawerSelfHostKeyRow">
                                   <label class="audio-field-label" for="drawerSelfHostKeyInput">API Key</label>
-                                  <input class="audio-input is-bare" id="drawerSelfHostKeyInput" type="password" placeholder="Optional Bearer" autocomplete="new-password" spellcheck="false" disabled autocorrect="off" autocapitalize="off" data-lpignore="true" data-1p-ignore />
+                                  <input class="audio-input is-bare" id="drawerSelfHostKeyInput" type="password" placeholder="Optional Bearer" autocomplete="off" spellcheck="false" disabled />
                                 </div>
 
                                 <div class="audio-field-row persona-api-subrow is-disabled" id="drawerSelfHostManualModelRow">
                                   <label class="audio-field-label" for="drawerSelfHostManualModelInput">Manual Model ID</label>
-                                  <input class="audio-input is-bare" id="drawerSelfHostManualModelInput" type="text" placeholder="Optional fallback" autocomplete="off" spellcheck="false" disabled autocorrect="off" autocapitalize="off" />
+                                  <input class="audio-input is-bare" id="drawerSelfHostManualModelInput" type="text" placeholder="Optional fallback" autocomplete="off" spellcheck="false" disabled />
                                 </div>
                               </div>
 
@@ -1740,12 +1723,12 @@
                                 <div class="audio-card is-grouped" id="webSearchCustomCard">
                                   <div class="audio-field-row persona-api-subrow" id="webSearchApiKeyRow">
                                     <label class="audio-field-label" for="webSearchApiKeyInput">Search API Key</label>
-                                    <input class="audio-input is-bare" id="webSearchApiKeyInput" type="password" placeholder="Optional (Tavily / Serper)" autocomplete="new-password" spellcheck="false" autocorrect="off" autocapitalize="off" data-lpignore="true" data-1p-ignore />
+                                    <input class="audio-input is-bare" id="webSearchApiKeyInput" type="password" placeholder="Optional (Tavily / Serper)" autocomplete="off" spellcheck="false" />
                                   </div>
 
                                   <div class="audio-field-row persona-api-subrow" id="webSearchCustomUrlRow">
                                     <label class="audio-field-label" for="webSearchCustomUrlInput">Custom URL</label>
-                                    <input class="audio-input is-bare" id="webSearchCustomUrlInput" type="url" placeholder="Optional (SearXNG / Worker)" autocomplete="off" spellcheck="false" autocorrect="off" autocapitalize="off" />
+                                    <input class="audio-input is-bare" id="webSearchCustomUrlInput" type="url" placeholder="Optional (SearXNG / Worker)" autocomplete="off" spellcheck="false" />
                                   </div>
                                 </div>
 
@@ -1836,7 +1819,7 @@
                                   <div class="audio-field-row persona-api-subrow is-disabled" id="micCustomSttUrlRow">
                                     <label class="audio-field-label" for="micCustomSttUrlInput">Endpoint URL</label>
                                     <div class="url-combo-group">
-                                      <input class="audio-input is-bare url-combo-input" id="micCustomSttUrlInput" type="url" placeholder="Auto" autocomplete="off" spellcheck="false" disabled autocorrect="off" autocapitalize="off" />
+                                      <input class="audio-input is-bare url-combo-input" id="micCustomSttUrlInput" type="url" placeholder="Auto" autocomplete="off" spellcheck="false" disabled />
                                       <button class="url-combo-btn" id="micCustomSttUrlPresetBtn" type="button" data-popover="urlPreset" data-url-target="micCustomSttUrlInput" data-url-kind="stt" aria-label="Choose STT provider URL" disabled>
                                         <svg class="chev" viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9"></polyline></svg>
                                       </button>
@@ -1845,12 +1828,12 @@
 
                                   <div class="audio-field-row persona-api-subrow is-disabled" id="micCustomSttKeyRow">
                                     <label class="audio-field-label" for="micCustomSttKeyInput">API Key</label>
-                                    <input class="audio-input is-bare" id="micCustomSttKeyInput" type="password" placeholder="API key..." autocomplete="new-password" spellcheck="false" disabled autocorrect="off" autocapitalize="off" data-lpignore="true" data-1p-ignore />
+                                    <input class="audio-input is-bare" id="micCustomSttKeyInput" type="password" placeholder="API key..." autocomplete="off" spellcheck="false" disabled />
                                   </div>
 
                                   <div class="audio-field-row persona-api-subrow is-disabled" id="micCustomSttModelRow">
                                     <label class="audio-field-label" for="micCustomSttModelInput">Model ID</label>
-                                    <input class="audio-input is-bare" id="micCustomSttModelInput" type="text" placeholder="Auto (e.g. whisper-1)" autocomplete="off" spellcheck="false" disabled autocorrect="off" autocapitalize="off" />
+                                    <input class="audio-input is-bare" id="micCustomSttModelInput" type="text" placeholder="Auto (e.g. whisper-1)" autocomplete="off" spellcheck="false" disabled />
                                   </div>
                                 </div>
 
@@ -1865,17 +1848,17 @@
 
                                   <div class="audio-field-row persona-api-subrow is-disabled" id="micSelfHostSttUrlRow">
                                     <label class="audio-field-label" for="micSelfHostSttUrlInput">Base URL</label>
-                                    <input class="audio-input is-bare" id="micSelfHostSttUrlInput" type="url" placeholder="https://host/v1" autocomplete="off" spellcheck="false" disabled autocorrect="off" autocapitalize="off" />
+                                    <input class="audio-input is-bare" id="micSelfHostSttUrlInput" type="url" placeholder="https://host/v1" autocomplete="off" spellcheck="false" disabled />
                                   </div>
 
                                   <div class="audio-field-row persona-api-subrow is-disabled" id="micSelfHostSttKeyRow">
                                     <label class="audio-field-label" for="micSelfHostSttKeyInput">API Key</label>
-                                    <input class="audio-input is-bare" id="micSelfHostSttKeyInput" type="password" placeholder="Optional Bearer" autocomplete="new-password" spellcheck="false" disabled autocorrect="off" autocapitalize="off" data-lpignore="true" data-1p-ignore />
+                                    <input class="audio-input is-bare" id="micSelfHostSttKeyInput" type="password" placeholder="Optional Bearer" autocomplete="off" spellcheck="false" disabled />
                                   </div>
 
                                   <div class="audio-field-row persona-api-subrow is-disabled" id="micSelfHostSttModelRow">
                                     <label class="audio-field-label" for="micSelfHostSttModelInput">Model ID</label>
-                                    <input class="audio-input is-bare" id="micSelfHostSttModelInput" type="text" placeholder="Optional (e.g. whisper-1)" autocomplete="off" spellcheck="false" disabled autocorrect="off" autocapitalize="off" />
+                                    <input class="audio-input is-bare" id="micSelfHostSttModelInput" type="text" placeholder="Optional (e.g. whisper-1)" autocomplete="off" spellcheck="false" disabled />
                                   </div>
                                 </div>
 
@@ -3306,7 +3289,7 @@
 
   <script data-cfasync="false">
     (function () {
-      var v = window.APP_VERSION || '1.10.17';
+      var v = window.APP_VERSION || '1.10.16';
       var versionEls = document.querySelectorAll('[data-app-version]');
       for (var i = 0; i < versionEls.length; i++) {
         versionEls[i].textContent = 'v ' + v;
@@ -3345,4 +3328,4 @@
   </script>
 </body>
 </html>
-<!-- bossbucket v1.10.17 -->
+<!-- hands-free -->
