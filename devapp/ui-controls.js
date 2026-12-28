@@ -1743,20 +1743,20 @@
       addEl(flt, 'feFlood', { 'flood-color': '#000000', 'flood-opacity': cfg.floorA, result: 'flCol' });
       addEl(flt, 'feComposite', { in: 'flCol', in2: 'SourceAlpha', operator: 'in', result: 'floor' });
       // 2. Concave inner shadow strictly inside SourceAlpha (top-left overhanging edge)
-      addEl(flt, 'feOffset', { in: 'SourceAlpha', dx: f(0.45), dy: f(0.80), result: 'shOff' });
-      addEl(flt, 'feGaussianBlur', { in: 'shOff', stdDeviation: f(0.58), result: 'shBlur' });
+      addEl(flt, 'feOffset', { in: 'SourceAlpha', dx: f(0.36), dy: f(0.64), result: 'shOff' });
+      addEl(flt, 'feGaussianBlur', { in: 'shOff', stdDeviation: f(0.48), result: 'shBlur' });
       addEl(flt, 'feComposite', { in: 'SourceAlpha', in2: 'shBlur', operator: 'out', result: 'inShMask' });
       addEl(flt, 'feFlood', { 'flood-color': '#000000', 'flood-opacity': cfg.shA, result: 'shCol' });
       addEl(flt, 'feComposite', { in: 'shCol', in2: 'inShMask', operator: 'in', result: 'inShadow' });
       // 3. Subtle upper-left shoulder roll-in strictly outside SourceAlpha
-      addEl(flt, 'feOffset', { in: 'SourceAlpha', dx: f(-0.18), dy: f(-0.34), result: 'aoOff' });
-      addEl(flt, 'feGaussianBlur', { in: 'aoOff', stdDeviation: f(0.28), result: 'aoBlur' });
+      addEl(flt, 'feOffset', { in: 'SourceAlpha', dx: f(-0.14), dy: f(-0.26), result: 'aoOff' });
+      addEl(flt, 'feGaussianBlur', { in: 'aoOff', stdDeviation: f(0.24), result: 'aoBlur' });
       addEl(flt, 'feComposite', { in: 'aoBlur', in2: 'SourceAlpha', operator: 'out', result: 'aoMask' });
       addEl(flt, 'feFlood', { 'flood-color': '#000000', 'flood-opacity': cfg.aoA, result: 'aoCol' });
       addEl(flt, 'feComposite', { in: 'aoCol', in2: 'aoMask', operator: 'in', result: 'outerAo' });
       // 4. Razor lower-right chamfer catchlight strictly outside SourceAlpha
-      addEl(flt, 'feOffset', { in: 'SourceAlpha', dx: f(0.24), dy: f(0.48), result: 'lipOff' });
-      addEl(flt, 'feGaussianBlur', { in: 'lipOff', stdDeviation: f(0.22), result: 'lipBlur' });
+      addEl(flt, 'feOffset', { in: 'SourceAlpha', dx: f(0.20), dy: f(0.40), result: 'lipOff' });
+      addEl(flt, 'feGaussianBlur', { in: 'lipOff', stdDeviation: f(0.20), result: 'lipBlur' });
       addEl(flt, 'feComposite', { in: 'lipBlur', in2: 'SourceAlpha', operator: 'out', result: 'lipMask' });
       addEl(flt, 'feFlood', { 'flood-color': '#ffffff', 'flood-opacity': cfg.lipA, result: 'lipCol' });
       addEl(flt, 'feComposite', { in: 'lipCol', in2: 'lipMask', operator: 'in', result: 'outerLip' });
@@ -1773,8 +1773,8 @@
       defs = document.createElementNS(svgNs, 'defs');
       svg.insertBefore(defs, svg.firstChild);
     }
-    makeDebossFilter(defs, 't2AutoTtsDebossDark', { floorA: '0.44', shA: '0.92', aoA: '0.16', lipA: '0.28' });
-    makeDebossFilter(defs, 't2AutoTtsDebossLight', { floorA: '0.22', shA: '0.60', aoA: '0.12', lipA: '0.82' });
+    makeDebossFilter(defs, 't2AutoTtsDebossDark', { floorA: '0.36', shA: '0.82', aoA: '0.13', lipA: '0.24' });
+    makeDebossFilter(defs, 't2AutoTtsDebossLight', { floorA: '0.18', shA: '0.50', aoA: '0.10', lipA: '0.72' });
 
     let grp = svg.querySelector('.t2-autotts-glyph');
     if (!grp) {
