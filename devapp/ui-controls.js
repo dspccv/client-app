@@ -1709,6 +1709,105 @@
     }
   }
 
+  let autoTtsGlyphGroupEl = null;
+  let autoTtsDebossLastAttr = '';
+
+  function ensureAutoTtsDebossSvg() {
+    if (!autoTtsBtn) return null;
+    if (autoTtsGlyphGroupEl && autoTtsGlyphGroupEl.isConnected) return autoTtsGlyphGroupEl;
+    const svg = autoTtsBtn.querySelector('svg');
+    if (!svg) return null;
+    const svgNs = 'http://www.w3.org/2000/svg';
+    const vbW = (svg.viewBox && svg.viewBox.baseVal && svg.viewBox.baseVal.width) || 24;
+    const s = vbW / 24;
+    const f = (v) => (v * s).toFixed(3);
+
+    const addEl = (parent, tag, attrs) => {
+      const el = document.createElementNS(svgNs, tag);
+      for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, v);
+      parent.appendChild(el);
+      return el;
+    };
+
+    const makeDebossFilter = (defs, id, cfg) => {
+      if (document.getElementById(id)) return;
+      const flt = addEl(defs, 'filter', {
+        id,
+        x: '-25%',
+        y: '-25%',
+        width: '150%',
+        height: '150%',
+        'color-interpolation-filters': 'sRGB'
+      });
+      // 1. Translucent carved trench floor (preserves underlying surface/art texture)
+      addEl(flt, 'feFlood', { 'flood-color': '#000000', 'flood-opacity': cfg.floorA, result: 'flCol' });
+      addEl(flt, 'feComposite', { in: 'flCol', in2: 'SourceAlpha', operator: 'in', result: 'floor' });
+      // 2. Concave inner shadow strictly inside SourceAlpha (top-left overhanging edge)
+      addEl(flt, 'feOffset', { in: 'SourceAlpha', dx: f(0.45), dy: f(0.80), result: 'shOff' });
+      addEl(flt, 'feGaussianBlur', { in: 'shOff', stdDeviation: f(0.58), result: 'shBlur' });
+      addEl(flt, 'feComposite', { in: 'SourceAlpha', in2: 'shBlur', operator: 'out', result: 'inShMask' });
+      addEl(flt, 'feFlood', { 'flood-color': '#000000', 'flood-opacity': cfg.shA, result: 'shCol' });
+      addEl(flt, 'feComposite', { in: 'shCol', in2: 'inShMask', operator: 'in', result: 'inShadow' });
+      // 3. Subtle upper-left shoulder roll-in strictly outside SourceAlpha
+      addEl(flt, 'feOffset', { in: 'SourceAlpha', dx: f(-0.18), dy: f(-0.34), result: 'aoOff' });
+      addEl(flt, 'feGaussianBlur', { in: 'aoOff', stdDeviation: f(0.28), result: 'aoBlur' });
+      addEl(flt, 'feComposite', { in: 'aoBlur', in2: 'SourceAlpha', operator: 'out', result: 'aoMask' });
+      addEl(flt, 'feFlood', { 'flood-color': '#000000', 'flood-opacity': cfg.aoA, result: 'aoCol' });
+      addEl(flt, 'feComposite', { in: 'aoCol', in2: 'aoMask', operator: 'in', result: 'outerAo' });
+      // 4. Razor lower-right chamfer catchlight strictly outside SourceAlpha
+      addEl(flt, 'feOffset', { in: 'SourceAlpha', dx: f(0.24), dy: f(0.48), result: 'lipOff' });
+      addEl(flt, 'feGaussianBlur', { in: 'lipOff', stdDeviation: f(0.22), result: 'lipBlur' });
+      addEl(flt, 'feComposite', { in: 'lipBlur', in2: 'SourceAlpha', operator: 'out', result: 'lipMask' });
+      addEl(flt, 'feFlood', { 'flood-color': '#ffffff', 'flood-opacity': cfg.lipA, result: 'lipCol' });
+      addEl(flt, 'feComposite', { in: 'lipCol', in2: 'lipMask', operator: 'in', result: 'outerLip' });
+
+      const merge = addEl(flt, 'feMerge', {});
+      addEl(merge, 'feMergeNode', { in: 'outerLip' });
+      addEl(merge, 'feMergeNode', { in: 'outerAo' });
+      addEl(merge, 'feMergeNode', { in: 'floor' });
+      addEl(merge, 'feMergeNode', { in: 'inShadow' });
+    };
+
+    let defs = svg.querySelector('defs');
+    if (!defs) {
+      defs = document.createElementNS(svgNs, 'defs');
+      svg.insertBefore(defs, svg.firstChild);
+    }
+    makeDebossFilter(defs, 't2AutoTtsDebossDark', { floorA: '0.44', shA: '0.92', aoA: '0.16', lipA: '0.28' });
+    makeDebossFilter(defs, 't2AutoTtsDebossLight', { floorA: '0.22', shA: '0.60', aoA: '0.12', lipA: '0.82' });
+
+    let grp = svg.querySelector('.t2-autotts-glyph');
+    if (!grp) {
+      grp = document.createElementNS(svgNs, 'g');
+      grp.setAttribute('class', 't2-autotts-glyph');
+      const shapes = Array.from(svg.childNodes).filter((n) => n !== defs);
+      for (const n of shapes) grp.appendChild(n);
+      svg.appendChild(grp);
+    }
+    autoTtsGlyphGroupEl = grp;
+    return grp;
+  }
+
+  function syncAutoTtsDebossFilter() {
+    const grp = ensureAutoTtsDebossSvg();
+    if (!grp || !autoTtsBtn) return;
+    const root = document.documentElement;
+    const isCollapsed = tier2Collapsed || root.classList.contains('t2-collapsed') || Boolean(tier2Row && tier2Row.classList.contains('is-collapsed'));
+    const isActive = autoTtsBtn.classList.contains('is-active');
+    let nextAttr = '';
+    if (!isCollapsed && !isActive) {
+      const hasCustomBg = Boolean(tier2Row && tier2Row.classList.contains('has-custom-bg'));
+      const isLight = hasCustomBg
+        ? Boolean(tier2Row && tier2Row.classList.contains('is-light-bg'))
+        : root.classList.contains('cs-pill-light');
+      nextAttr = isLight ? 'url(#t2AutoTtsDebossLight)' : 'url(#t2AutoTtsDebossDark)';
+    }
+    if (nextAttr === autoTtsDebossLastAttr) return;
+    autoTtsDebossLastAttr = nextAttr;
+    if (nextAttr) grp.setAttribute('filter', nextAttr);
+    else grp.removeAttribute('filter');
+  }
+
   function applyTier2CollapsedState(collapsed) {
     document.documentElement.classList.toggle('t2-collapsed', collapsed);
     if (tier2Row) {
@@ -1721,7 +1820,7 @@
         tier2Row.classList.remove('is-t2-morphing');
       }
     }
-
+    syncAutoTtsDebossFilter();
   }
 
   function setTier2Collapsed(nextCollapsed, opts = {}) {
@@ -1818,6 +1917,7 @@
     try {
       let t2RimRaf = 0;
       const t2RimMo = new MutationObserver(() => {
+        syncAutoTtsDebossFilter();
         if (t2RimRaf || tier2Collapsed) return;
         t2RimRaf = requestAnimationFrame(() => {
           t2RimRaf = 0;
@@ -1828,6 +1928,9 @@
       t2RimMo.observe(document.documentElement, { attributes: true, attributeFilter: ['style', 'class'] });
       if (tier2Row) {
         t2RimMo.observe(tier2Row, { attributes: true, attributeFilter: ['class'] });
+      }
+      if (autoTtsBtn) {
+        t2RimMo.observe(autoTtsBtn, { attributes: true, attributeFilter: ['class'] });
       }
     } catch (_) {}
   }
@@ -2574,6 +2677,7 @@
     state.autoTts = !state.autoTts;
     autoTtsBtn.classList.toggle('is-active', state.autoTts);
     autoTtsBtn.setAttribute('aria-pressed', String(state.autoTts));
+    syncAutoTtsDebossFilter();
     if (state.autoTts) {
       if (state.generatingMsgId) {
         if (APP.tts && typeof APP.tts.unlockSync === 'function') {
