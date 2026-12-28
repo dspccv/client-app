@@ -3549,8 +3549,8 @@
     const activeSpeechModeForBuild = getEffectivePersonaSpeechMode(activePersona);
     const isDialogueOnlyBuild = activeSpeechModeForBuild === 'dialogue_only';
 
-    // Synthetic mes_example turns in Block 2 (only when charCardOn && !summaryApplied)
-    if (charCardOn && !summaryApplied && !isHandoffEntrance && activePersona && activePersona.mesExample && APP.lore && typeof APP.lore.parseMesExamples === 'function') {
+    // Synthetic mes_example turns in Block 2 (persists across rolling summaries at fixed distance to raw tail)
+    if (charCardOn && !isHandoffEntrance && activePersona && activePersona.mesExample && APP.lore && typeof APP.lore.parseMesExamples === 'function') {
       const exampleTurns = APP.lore.parseMesExamples(activePersona.mesExample, activePersona, userProfile, 3);
       let pushedExamples = 0;
       let lastExampleRole = '';
@@ -3564,12 +3564,20 @@
         }
         if (cleanEx) {
           const role = ex.role === 'assistant' ? 'assistant' : 'user';
-          out.push({ role, content: cleanEx });
+          let content = cleanEx;
+          if (pushedExamples === 0 && role === 'user') {
+            const exHeader = plainMode
+              ? 'Example dialogue (style & voice reference only, non-canon):'
+              : '[Example dialogue — style & voice reference only, non-canon]';
+            content = `${exHeader}
+${cleanEx}`;
+          }
+          out.push({ role, content });
           pushedExamples += 1;
           lastExampleRole = role;
         }
       }
-      // If real chat begins with an assistant Greeting, insert a scene boundary so normalizedTail never merges it with the last example turn
+      // If real chat begins with an assistant turn (e.g. Greeting), insert a scene boundary so normalizedTail never merges it with the last example turn
       if (pushedExamples > 0 && lastExampleRole === 'assistant') {
         let firstRealRole = '';
         for (let fi = startIdx; fi < allMsgs.length; fi++) {
@@ -3580,7 +3588,10 @@
           break;
         }
         if (firstRealRole === 'assistant') {
-          out.push({ role: 'user', content: plainMode ? 'Start a new conversation.' : '[Start of new chat]' });
+          const boundaryText = summaryApplied
+            ? (plainMode ? 'Continue the ongoing conversation.' : '[Ongoing conversation resumes]')
+            : (plainMode ? 'Start a new conversation.' : '[Start of new chat]');
+          out.push({ role: 'user', content: boundaryText });
         }
       }
     }
