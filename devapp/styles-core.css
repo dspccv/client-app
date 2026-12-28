@@ -107,12 +107,12 @@
   --voice-picker-bg: #292929;
   --dock-rim-width: 1px;
   --dock-rim-gradient: linear-gradient(
-    135deg,
+    90deg,
     rgba(255, 255, 255, 0.28) 0%,
-    rgba(255, 255, 255, 0.11) 22%,
-    rgba(255, 255, 255, 0.035) 48%,
-    rgba(255, 255, 255, 0.10) 74%,
-    rgba(255, 255, 255, 0.25) 100%
+    rgba(255, 255, 255, 0.11) 24%,
+    rgba(255, 255, 255, 0.035) 50%,
+    rgba(255, 255, 255, 0.11) 76%,
+    rgba(255, 255, 255, 0.28) 100%
   );
   --dock-rim-gradient-pill: linear-gradient(
     135deg,
@@ -131,6 +131,7 @@
     rgba(255, 255, 255, 0.25) 88.6%
   );
   --dock-glass-inner-glow: none;
+  --dock-composer-glass-inner-glow: none;
 
   /* Separate Main Chat Pill & Avatar Tokens (independent of --panel-plaque-bg; neutral #181818 default) */
   --dock-pill-base: #181818;
@@ -2521,6 +2522,7 @@ body.hands-free-active .scroll-bottom-btn {
   transform: translateY(var(--t2-nudge));
   transition:
     height 0.30s cubic-bezier(0.22, 1, 0.36, 1),
+    padding 0.30s cubic-bezier(0.22, 1, 0.36, 1),
     transform 0.24s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
@@ -2646,9 +2648,12 @@ html.cs-bg-glass .tier2-row.has-custom-bg .t2-pill-shell::after {
 }
 
 html:not(.cs-bg-glass) .tier2-row.has-custom-bg .t2-pill-shell::after,
-html.cs-no-dock-effect .tier2-row:not(.has-custom-bg) .t2-pill-shell::after,
-html:not(.t2-collapsed) .tier2-row:not(.is-collapsed):not(.is-t2-morphing) .t2-pill-shell.has-g2-contour::after {
+html.cs-no-dock-effect .tier2-row:not(.has-custom-bg) .t2-pill-shell::after {
   display: none;
+}
+
+html:not(.t2-collapsed) .tier2-row:not(.is-collapsed):not(.is-t2-morphing) .t2-pill-shell.has-g2-contour::after {
+  opacity: 0;
 }
 
 .tier2-row.is-swiping {
@@ -2662,6 +2667,7 @@ html.t2-collapsed .tier2-row,
   height: 56px;
   transition:
     height 0.26s cubic-bezier(0.32, 0.72, 0, 1),
+    padding 0.26s cubic-bezier(0.32, 0.72, 0, 1),
     transform 0.24s cubic-bezier(0.32, 0.72, 0, 1);
 }
 
@@ -2715,9 +2721,8 @@ html.t2-collapsed .t2-pill-clip,
   transition: border-radius 0.28s cubic-bezier(0.32, 0.72, 0, 1);
 }
 
-/* Static G2 squircle-capsule contour when pill is expanded & settled (zero curvature kink, native border-radius during morph/collapse) */
+/* Static G2 squircle-capsule contour when pill is expanded & settled (preserves border-radius to prevent corner flash on morph/collapse) */
 html:not(.t2-collapsed) .tier2-row:not(.is-collapsed):not(.is-t2-morphing) .t2-pill-shell.has-g2-contour .t2-pill-clip {
-  border-radius: 0;
   clip-path: var(--t2-g2-clip);
   -webkit-clip-path: var(--t2-g2-clip);
 }
@@ -2738,12 +2743,20 @@ html.cs-bg-glass:not(.t2-collapsed) .tier2-row:not(.is-collapsed):not(.is-t2-mor
   pointer-events: none;
   z-index: 2;
   overflow: visible;
+  opacity: 0;
+  transition: opacity 0.16s ease;
+}
+
+html:not(.t2-collapsed):not(.cs-no-dock-effect) .tier2-row:not(.is-collapsed):not(.has-custom-bg) .t2-pill-shell.has-g2-contour .t2-pill-rim-svg,
+html.cs-bg-glass:not(.t2-collapsed) .tier2-row:not(.is-collapsed).has-custom-bg .t2-pill-shell.has-g2-contour .t2-pill-rim-svg,
+html.cs-bg-edge:not(.t2-collapsed) .tier2-row:not(.is-collapsed).has-custom-bg .t2-pill-shell.has-g2-contour .t2-pill-rim-svg {
+  display: block;
 }
 
 html:not(.t2-collapsed):not(.cs-no-dock-effect) .tier2-row:not(.is-collapsed):not(.is-t2-morphing):not(.has-custom-bg) .t2-pill-shell.has-g2-contour .t2-pill-rim-svg,
 html.cs-bg-glass:not(.t2-collapsed) .tier2-row:not(.is-collapsed):not(.is-t2-morphing).has-custom-bg .t2-pill-shell.has-g2-contour .t2-pill-rim-svg,
 html.cs-bg-edge:not(.t2-collapsed) .tier2-row:not(.is-collapsed):not(.is-t2-morphing).has-custom-bg .t2-pill-shell.has-g2-contour .t2-pill-rim-svg {
-  display: block;
+  opacity: 1;
 }
 
 .t2-agent-pair {
@@ -3157,8 +3170,8 @@ html.t2-collapsed .t2-audio.is-active::before,
 .t2-audio-icon-stage {
   position: relative;
   z-index: 1;
-  width: calc(24px + var(--t2-pill-extra) * 0.27);
-  height: calc(24px + var(--t2-pill-extra) * 0.27);
+  width: calc(23px + var(--t2-pill-extra) * 0.26);
+  height: calc(23px + var(--t2-pill-extra) * 0.26);
   flex-shrink: 0;
   display: inline-flex;
   align-items: center;
@@ -3171,8 +3184,8 @@ html.t2-collapsed .t2-audio.is-active::before,
 .t2-audio-speaker {
   position: absolute;
   inset: 0;
-  width: calc(24px + var(--t2-pill-extra) * 0.27);
-  height: calc(24px + var(--t2-pill-extra) * 0.27);
+  width: calc(23px + var(--t2-pill-extra) * 0.26);
+  height: calc(23px + var(--t2-pill-extra) * 0.26);
   flex-shrink: 0;
   stroke: currentColor;
   fill: none;
@@ -3193,7 +3206,7 @@ html.t2-collapsed .t2-audio.is-active::before,
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 2.9px;
+  gap: 2.78px;
   opacity: 0;
   transform: scale(0.32, 0.22);
   transform-origin: center;
@@ -3204,8 +3217,8 @@ html.t2-collapsed .t2-audio.is-active::before,
 }
 
 .t2-audio-bar {
-  width: 2.35px;
-  height: calc(19.2px + var(--t2-pill-extra) * 0.21);
+  width: 2.25px;
+  height: calc(18.4px + var(--t2-pill-extra) * 0.20);
   border-radius: 9999px;
   background-color: currentColor;
   transform: scaleY(0.22);
@@ -3393,8 +3406,8 @@ html.t2-collapsed .t2-audio-bar,
 }
 
 .t2-scrub-play svg {
-  width: calc(19.2px + var(--t2-pill-extra) * 0.22);
-  height: calc(19.2px + var(--t2-pill-extra) * 0.22);
+  width: calc(18.4px + var(--t2-pill-extra) * 0.21);
+  height: calc(18.4px + var(--t2-pill-extra) * 0.21);
   transform: translateX(1px);
 }
 
@@ -3535,7 +3548,7 @@ html:not(.t2-collapsed) .tier2-row.has-custom-bg:not(.is-collapsed) .t2-handsfre
 }
 
 html:not(.t2-collapsed) .tier2-row.has-custom-bg:not(.is-light-bg):not(.is-collapsed) .t2-handsfree:active {
-  background-color: rgba(255, 255, 255, 0.12);
+  background-color: rgba(255, 255, 255, 0.08);
   color: #ffffff;
 }
 
@@ -3643,14 +3656,14 @@ html.t2-collapsed .t2-mode-pill.is-active:active,
    Play/Pause stay filled, and custom-bg keeps its original colors and interaction behavior */
 html:not(.t2-collapsed) .tier2-row:not(.is-collapsed) .t2-persona svg,
 html:not(.t2-collapsed) .tier2-row:not(.is-collapsed) .t2-handsfree svg {
-  width: calc(24px + var(--t2-pill-extra) * 0.27);
-  height: calc(24px + var(--t2-pill-extra) * 0.27);
+  width: calc(23px + var(--t2-pill-extra) * 0.26);
+  height: calc(23px + var(--t2-pill-extra) * 0.26);
   stroke-width: 1.85;
 }
 
 html:not(.t2-collapsed) .tier2-row:not(.is-collapsed) .t2-autotts svg {
-  width: calc(23px + var(--t2-pill-extra) * 0.26);
-  height: calc(23px + var(--t2-pill-extra) * 0.26);
+  width: calc(22.1px + var(--t2-pill-extra) * 0.25);
+  height: calc(22.1px + var(--t2-pill-extra) * 0.25);
   stroke-width: 1.93;
 }
 
@@ -6041,7 +6054,7 @@ html.cs-glass-rim:not(.cs-no-composer-rim) body:not(.mic-recording):not(.mic-tra
   border-radius: inherit;
   pointer-events: none;
   z-index: -1;
-  box-shadow: var(--dock-glass-inner-glow, none);
+  box-shadow: var(--dock-composer-glass-inner-glow, var(--dock-glass-inner-glow, none));
   mix-blend-mode: lighten;
 }
 
@@ -7025,16 +7038,17 @@ html.cs-override {
   --panel-sub-accordion-color: var(--cs-accordion-bright, #ececef);
   --dock-rim-width: var(--cs-rim-width, 1px);
   --dock-rim-gradient: var(--cs-rim-gradient, linear-gradient(
-    135deg,
+    90deg,
     rgba(255, 255, 255, 0.28) 0%,
-    rgba(255, 255, 255, 0.11) 22%,
-    rgba(255, 255, 255, 0.035) 48%,
-    rgba(255, 255, 255, 0.10) 74%,
-    rgba(255, 255, 255, 0.25) 100%
+    rgba(255, 255, 255, 0.11) 24%,
+    rgba(255, 255, 255, 0.035) 50%,
+    rgba(255, 255, 255, 0.11) 76%,
+    rgba(255, 255, 255, 0.28) 100%
   ));
   --dock-rim-gradient-pill: var(--cs-rim-gradient-pill, var(--cs-rim-gradient));
   --dock-rim-gradient-circle: var(--cs-rim-gradient-circle, var(--cs-rim-gradient));
   --dock-glass-inner-glow: var(--cs-glass-inner-glow, none);
+  --dock-composer-glass-inner-glow: var(--cs-composer-glass-inner-glow, var(--cs-glass-inner-glow, none));
 }
 
 html.cs-override #chatFeed .msg-body {

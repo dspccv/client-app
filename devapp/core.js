@@ -1468,8 +1468,12 @@
     } else if (shape === 'composer') {
       const rx = Math.max(10, Math.min(38, Math.round(22 + sNorm * 12)));
       const ry = Math.max(44, Math.min(94, Math.round(68 + sNorm * 22)));
-      lobe1 = `radial-gradient(ellipse ${rx}% ${ry}% at 7% 14%, rgba(255, 255, 255, ${peak1.toFixed(3)}) 0%, rgba(255, 255, 255, ${mid1.toFixed(3)}) 45%, rgba(255, 255, 255, 0) 100%)`;
-      lobe2 = `radial-gradient(ellipse ${rx}% ${ry}% at 93% 86%, rgba(255, 255, 255, ${peak2.toFixed(3)}) 0%, rgba(255, 255, 255, ${mid2.toFixed(3)}) 45%, rgba(255, 255, 255, 0) 100%)`;
+      const lobeTL = `radial-gradient(ellipse ${rx}% ${ry}% at 7% 14%, rgba(255, 255, 255, ${peak1.toFixed(3)}) 0%, rgba(255, 255, 255, ${mid1.toFixed(3)}) 45%, rgba(255, 255, 255, 0) 100%)`;
+      const lobeBL = `radial-gradient(ellipse ${rx}% ${ry}% at 7% 86%, rgba(255, 255, 255, ${peak1.toFixed(3)}) 0%, rgba(255, 255, 255, ${mid1.toFixed(3)}) 45%, rgba(255, 255, 255, 0) 100%)`;
+      const lobeTR = `radial-gradient(ellipse ${rx}% ${ry}% at 93% 14%, rgba(255, 255, 255, ${peak2.toFixed(3)}) 0%, rgba(255, 255, 255, ${mid2.toFixed(3)}) 45%, rgba(255, 255, 255, 0) 100%)`;
+      const lobeBR = `radial-gradient(ellipse ${rx}% ${ry}% at 93% 86%, rgba(255, 255, 255, ${peak2.toFixed(3)}) 0%, rgba(255, 255, 255, ${mid2.toFixed(3)}) 45%, rgba(255, 255, 255, 0) 100%)`;
+      const symRim = `linear-gradient(90deg, rgba(255, 255, 255, ${edgeTL.toFixed(3)}) 0%, rgba(255, 255, 255, ${edgeMid1.toFixed(3)}) 24%, rgba(255, 255, 255, ${edgeShadow.toFixed(3)}) 50%, rgba(255, 255, 255, ${edgeMid1.toFixed(3)}) 76%, rgba(255, 255, 255, ${edgeTL.toFixed(3)}) 100%)`;
+      return `${lobeTL}, ${lobeBL}, ${lobeTR}, ${lobeBR}, ${symRim}`;
     } else {
       const rx = Math.max(12, Math.min(44, Math.round(26 + sNorm * 14)));
       const ry = Math.max(42, Math.min(92, Math.round(64 + sNorm * 22)));
@@ -1481,19 +1485,20 @@
     return `${lobe1}, ${lobe2}, ${baseRim}`;
   }
 
-  function buildDockGlassInnerGlow(glassInnerGlow) {
+  function buildDockGlassInnerGlow(glassInnerGlow, symmetric = false) {
     const pct = clampColorSchemePercent(glassInnerGlow, 25);
     if (pct <= 0) return 'none';
     const t = pct / 100;
     // Capped silver-white tones paired with mix-blend-mode: lighten preserve dark glass bevel without blowing out bright background pixels
     const topA = (0.28 * t).toFixed(3);
-    const botA = (0.18 * t).toFixed(3);
+    const botA = (symmetric ? (0.28 * t) : (0.18 * t)).toFixed(3);
+    const botRgb = symmetric ? '200, 200, 204' : '190, 190, 195';
     const softA = (0.13 * t).toFixed(3);
     const blur = (4 + 7 * t).toFixed(1);
-    return `inset 0 1px 2px rgba(200, 200, 204, ${topA}), inset 0 -1px 2px rgba(190, 190, 195, ${botA}), inset 0 0 ${blur}px rgba(172, 172, 178, ${softA})`;
+    return `inset 0 1px 2px rgba(200, 200, 204, ${topA}), inset 0 -1px 2px rgba(${botRgb}, ${botA}), inset 0 0 ${blur}px rgba(172, 172, 178, ${softA})`;
   }
 
-  function buildDockRimGradient(rimGamma, rimBrightness, spanScale = 1.0) {
+  function buildDockRimGradient(rimGamma, rimBrightness, spanScale = 1.0, symmetric = false) {
     const gAxis = clampColorSchemeAxis(rimGamma, 0);
     const bAxis = clampColorSchemeAxis(rimBrightness, 0);
     const scale = (typeof spanScale === 'number' && Number.isFinite(spanScale) && spanScale > 0 && spanScale <= 1)
@@ -1503,13 +1508,21 @@
     const brightScale = bAxis >= 0
       ? 1 + (bAxis / 100) * 1.8
       : 1 + (bAxis / 100) * 0.88;
-    const baseStops = [
-      [0.28, 0],
-      [0.11, 22],
-      [0.035, 48],
-      [0.10, 74],
-      [0.25, 100]
-    ];
+    const baseStops = symmetric
+      ? [
+          [0.28, 0],
+          [0.11, 24],
+          [0.035, 50],
+          [0.11, 76],
+          [0.28, 100]
+        ]
+      : [
+          [0.28, 0],
+          [0.11, 22],
+          [0.035, 48],
+          [0.10, 74],
+          [0.25, 100]
+        ];
     const peak = 0.28;
     const parts = baseStops.map(([baseA, pct]) => {
       const curved = peak * Math.pow(baseA / peak, gammaExp);
@@ -1518,7 +1531,8 @@
       const pctStr = scale === 1 ? `${pct}%` : `${mappedPct.toFixed(1)}%`;
       return `rgba(255, 255, 255, ${alpha.toFixed(3)}) ${pctStr}`;
     });
-    return `linear-gradient(135deg, ${parts.join(', ')})`;
+    const angle = symmetric ? '90deg' : '135deg';
+    return `linear-gradient(${angle}, ${parts.join(', ')})`;
   }
 
   function normalizeColorScheme(raw) {
@@ -1766,7 +1780,7 @@
     '--cs-collapsed-btn-bg', '--cs-composer-bg', '--cs-composer-bg-rgb', '--cs-bubble-bg', '--cs-bubble-border',
     '--cs-persona-picker-bg', '--cs-voice-picker-bg',
     '--cs-note-bg', '--cs-note-bubble-bg', '--cs-note-bubble-border', '--cs-note-input-bg', '--cs-note-btn-bg',
-    '--cs-rim-width', '--cs-rim-gradient', '--cs-rim-gradient-pill', '--cs-rim-gradient-circle', '--cs-glass-inner-glow',
+    '--cs-rim-width', '--cs-rim-gradient', '--cs-rim-gradient-pill', '--cs-rim-gradient-circle', '--cs-glass-inner-glow', '--cs-composer-glass-inner-glow',
     '--cs-bg-glass-width', '--cs-bg-glass-gradient', '--cs-bg-glass-inner-glow', '--cs-bg-glass-opacity',
     '--cs-bg-edge-mode', '--cs-bg-edge-feather', '--cs-bg-edge-vignette', '--cs-bg-edge-hairline', '--cs-bg-edge-opacity',
     '--cs-bg-bevel-width', '--cs-bg-bevel-light', '--cs-bg-bevel-shadow', '--cs-bg-bevel-smooth', '--cs-bg-bevel-opacity',
@@ -1839,7 +1853,7 @@
         ? 'none'
         : (s.rimStyle === 'glass'
           ? (s.glassWidth > 0.001 ? buildDockGlassGradient(s.glassHighlight, s.glassBaseEdge, s.glassSpread, 'composer') : 'none')
-          : (s.rimWidth > 0.001 ? buildDockRimGradient(s.rimGamma, s.rimBrightness, 1.0) : 'none')),
+          : (s.rimWidth > 0.001 ? buildDockRimGradient(s.rimGamma, s.rimBrightness, 1.0, true) : 'none')),
       '--cs-rim-gradient-pill': s.rimStyle === 'none'
         ? 'none'
         : (s.rimStyle === 'glass'
@@ -1851,6 +1865,7 @@
           ? (s.glassWidth > 0.001 ? buildDockGlassGradient(s.glassHighlight, s.glassBaseEdge, s.glassSpread, 'circle') : 'none')
           : (s.rimWidth > 0.001 ? buildDockRimGradient(s.rimGamma, s.rimBrightness, 0.7721) : 'none')),
       '--cs-glass-inner-glow': s.rimStyle === 'glass' ? buildDockGlassInnerGlow(s.glassInnerGlow) : 'none',
+      '--cs-composer-glass-inner-glow': s.rimStyle === 'glass' ? buildDockGlassInnerGlow(s.glassInnerGlow, true) : 'none',
       '--cs-bg-glass-width': s.bgGlassEnabled ? `${s.bgGlassWidth.toFixed(1)}px` : '0.0px',
       '--cs-bg-glass-gradient': s.bgGlassEnabled && s.bgGlassWidth > 0.001
         ? buildDockGlassGradient(s.bgGlassHighlight, s.bgGlassBaseEdge, s.bgGlassSpread, 'pill')

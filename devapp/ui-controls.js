@@ -1437,7 +1437,7 @@
       edgeFeather = 0.65;
       edgeOp = 1;
     } else if (edgeMode === 'hairline') {
-      edgeHairline = 0.70;
+      edgeHairline = 0.65;
       edgeOp = 1;
     } else if (edgeMode === 'vignette') {
       edgeVignette = 0.60;
@@ -1496,13 +1496,13 @@
           }
         }
 
-        // Adaptive 0.75px iOS-widget Inner Hairline (1.5px stroke clipped in half by G2 contour)
-        // On dark images, blend perimeter into chatBgColor (or black on light chat bg) to preserve G2 anti-aliasing without a light rim
+        // Subtle subpixel Inner Hairline (0.95px stroke clipped in half by G2 contour -> ~0.475px inward)
+        // Gentle opacity preserves crisp G2 anti-aliasing without darkening bright artwork highlights near the edge
         if (edgeHairline > 0.001) {
           const hlColor = isLightBg ? '#000000' : (isChatLight ? '#000000' : chatBgColor);
-          const hlAlpha = (isLightBg ? 0.22 : (isChatLight ? 0.24 : 0.62)) * edgeHairline;
+          const hlAlpha = (isLightBg ? 0.22 : (isChatLight ? 0.24 : 0.26)) * edgeHairline;
           t2PillEdgeHairlineEl.setAttribute('stroke', hlColor);
-          t2PillEdgeHairlineEl.setAttribute('stroke-width', '1.5');
+          t2PillEdgeHairlineEl.setAttribute('stroke-width', '0.95');
           t2PillEdgeHairlineEl.setAttribute('stroke-opacity', hlAlpha.toFixed(3));
         } else {
           t2PillEdgeHairlineEl.setAttribute('stroke', 'none');
@@ -1675,12 +1675,12 @@
     return 88;
   }
 
-  function syncT2PillG2Contour(force = false) {
+  function syncT2PillG2Contour(force = false, prewarm = false) {
     if (!tier2Row || !t2PillShellEl) return;
     if (!tier2Collapsed && !t2MorphTimer && tier2Row.classList.contains('is-t2-morphing')) {
       tier2Row.classList.remove('is-t2-morphing');
     }
-    if (!force && tier2Row.classList.contains('is-t2-morphing')) return;
+    if (!force && !prewarm && tier2Row.classList.contains('is-t2-morphing')) return;
     const rowW = Math.round((tier2Row.getBoundingClientRect().width || tier2Row.clientWidth || 0) * 100) / 100;
     if (rowW < 140) return;
     const H = getExpandedT2PillHeight(rowW);
@@ -1703,6 +1703,8 @@
         t2PillEdgeFeatherEls[i].setAttribute('d', d);
       }
       t2PillShellEl.classList.add('has-g2-contour');
+      syncT2PillRimStyle(rowW, H);
+    } else if (!tier2Collapsed && !t2RimLastSig) {
       syncT2PillRimStyle(rowW, H);
     }
   }
@@ -1742,8 +1744,8 @@
       t2MorphTimer = setTimeout(() => {
         t2MorphTimer = null;
         if (tier2Row) tier2Row.classList.remove('is-t2-morphing');
-        syncT2PillG2Contour(true);
-      }, 380);
+        syncT2PillG2Contour(false);
+      }, 360);
     }
 
     if (changed && !opts.silent) {
@@ -1751,8 +1753,8 @@
     }
 
     applyTier2CollapsedState(next);
-    if (!next && (!changed || opts.silent)) {
-      syncT2PillG2Contour();
+    if (!next) {
+      syncT2PillG2Contour(false, true);
     }
 
     if (changed && bus && typeof bus.emit === 'function') {
@@ -1781,7 +1783,7 @@
         t2MorphTimer = null;
       }
       if (tier2Row) tier2Row.classList.remove('is-t2-morphing');
-      syncT2PillG2Contour(true);
+      syncT2PillG2Contour(false);
     });
   }
   if (tier2Row && typeof ResizeObserver === 'function') {
