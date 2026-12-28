@@ -15,7 +15,7 @@
    - Invisible 4x complementary-whitened AC-BPSK Control Header (magic 0xBB 0xC5) blended
      into outer 32px top/bottom Truchet arcs + 128 joint-OLS channel pilots + RS(255,223)
      soft-erasure decoding + pure achromatic monochrome obsidian (Cb=Cr=0, Display P3 safe).
-   - Lossless PNG ancillary chunks: `bbCk` (full payload), `bbAv` (original avatar), `bbPl` (original pill)
+   - PNG ancillary chunks: `bbCk` (full JSON/lore payload) + SillyTavern `ccv3` (visuals are 100% optical)
    - Backward-compatible decoder: reads v1.5 (0xC5), v1.4 (0xC4), v1.3 (0xC3),
      v1.2 (0xC2), v1.0 (0xC1) plus lossless `bbCk` PNG chunk + SillyTavern `ccv3`.
    Zero external dependencies. Target: iOS Safari Standalone 16.4+ / PWA.
@@ -2045,15 +2045,15 @@
 
   function getV5OfdmParams(tier) {
     if (tier === TIER_V5_BPSK4) {
-      return { freqs: V5_AC_FREQS_4, stepAc: 14.5, hdrStep: 21.0, yBg: 20.0, yArc: 52.0, yFloor: 2.0, yCeil: 250.0, isBpsk: true };
+      return { freqs: V5_AC_FREQS_4, stepAc: 14.0, hdrStep: 20.0, yBg: 12.0, yArc: 44.0, yFloor: 2.0, yCeil: 250.0, isBpsk: true };
     }
     if (tier === TIER_V5_BPSK8) {
-      return { freqs: V5_AC_FREQS_8, stepAc: 18.5, hdrStep: 21.0, yBg: 26.0, yArc: 58.0, yFloor: 2.0, yCeil: 250.0, isBpsk: true };
+      return { freqs: V5_AC_FREQS_8, stepAc: 17.0, hdrStep: 20.0, yBg: 18.0, yArc: 50.0, yFloor: 2.0, yCeil: 250.0, isBpsk: true };
     }
     if (tier === TIER_V5_BPSK14) {
-      return { freqs: V5_AC_FREQS_14, stepAc: 20.0, hdrStep: 22.0, yBg: 34.0, yArc: 66.0, yFloor: 2.0, yCeil: 250.0, isBpsk: true };
+      return { freqs: V5_AC_FREQS_14, stepAc: 19.0, hdrStep: 22.0, yBg: 26.0, yArc: 58.0, yFloor: 2.0, yCeil: 250.0, isBpsk: true };
     }
-    return { freqs: V5_AC_FREQS_14, stepAc: 16.5, hdrStep: 24.0, yBg: 62.0, yArc: 92.0, yFloor: 2.0, yCeil: 250.0, isBpsk: false };
+    return { freqs: V5_AC_FREQS_14, stepAc: 16.5, hdrStep: 24.0, yBg: 58.0, yArc: 88.0, yFloor: 2.0, yCeil: 250.0, isBpsk: false };
   }
 
   function buildV5HeaderBytes(flags, preset, tier, payloadLen, payloadCrc) {
@@ -3084,7 +3084,6 @@
     const hasAvatarSlot = Boolean(o.avatarImg);
     const hasPillData = Boolean(o.pillImg && o.hasPillSlot !== false);
     const coverImg = o.coverImg || o.avatarImg || null;
-    const avatarInCover = Boolean(hasAvatarSlot && coverImg && coverImg === o.avatarImg);
     const pillInCover = Boolean(hasPillData && coverImg && o.pillInCover);
     const showBottomPill = Boolean(hasPillData && !pillInCover);
 
@@ -3094,10 +3093,9 @@
     const coverSlot = (showBottomPill && pSpec.pill) ? pSpec.coverWithPill : pSpec.coverNoPill;
     const pillSlot = (showBottomPill && pSpec.pill) ? pSpec.pill : null;
 
-    const showCornerBadge = Boolean(hasAvatarSlot && o.avatarImg && !avatarInCover);
-    const avatarRect = showCornerBadge ? computeV4CornerAvatarRect(o.avatarImg, coverSlot) : null;
     const pillRect = pillSlot ? [0, 0, pillSlot[2], pillSlot[3]] : null;
-    const useCoverContain = Boolean(avatarInCover || (pillInCover && o.pillCoverMode === 'exact'));
+    // Always fill coverSlot edge-to-edge (aligned with 736px pill); only use contain when exact narrow banner is set as cover
+    const useCoverContain = Boolean(pillInCover && o.pillCoverMode === 'exact');
     const coverRect = useCoverContain ? computeContainRect(coverImg, coverSlot[2], coverSlot[3]) : null;
 
     let pillCrop = null;
@@ -3111,7 +3109,7 @@
         if (autoM && autoM.cropRect) {
           pillCrop = sanitizeSlotRect(autoM.cropRect, coverSlot[2], coverSlot[3]);
         } else {
-          const defH = Math.min(coverSlot[3], Math.round(coverSlot[2] * 176 / 672));
+          const defH = Math.min(coverSlot[3], Math.round(coverSlot[2] * 192 / 736));
           pillCrop = [0, Math.floor((coverSlot[3] - defH) * 0.5), coverSlot[2], defH];
         }
       }
@@ -3120,17 +3118,15 @@
     const visualsOut = {
       layout: 'v5_mono',
       preset: presetId,
-      badgeLayout: 'v4_corner',
       hasAvatarSlot,
       hasPillSlot: Boolean(pillSlot || pillInCover)
     };
-    if (avatarInCover) visualsOut.avatarInCover = true;
+    if (hasAvatarSlot) visualsOut.avatarInCover = true;
     if (pillInCover) {
       visualsOut.pillInCover = true;
       if (pillCrop) visualsOut.pillCrop = pillCrop;
     }
     if (coverRect) visualsOut.coverRect = coverRect;
-    if (avatarRect) visualsOut.avatarRect = avatarRect;
     if (pillRect) visualsOut.pillRect = pillRect;
 
     const payload = Object.assign({}, fullPayload, {
@@ -3187,12 +3183,7 @@
       );
     }
 
-    // 4b. Bottom-right framed Avatar badge resting on cover (only when separate cover is used)
-    if (showCornerBadge && avatarRect) {
-      drawV4CornerAvatarBadge(ctx, o.avatarImg, avatarRect, coverSlot);
-    }
-
-    // 5. Full-width Pill Banner pressed tightly to the bottom of the portrait (0px vertical gap)
+    // 5. Full-width Pill Banner separated from cover by 16px #000000 gap
     if (pillSlot && o.pillImg) {
       drawCoverFit(ctx, o.pillImg, pillSlot[0], pillSlot[1], pillSlot[2], pillSlot[3]);
     }
@@ -3219,19 +3210,6 @@
 
     const fullCompressed = await deflateRaw(textEncoder.encode(JSON.stringify(payload)));
     const chunks = [{ type: 'bbCk', data: fullCompressed }];
-
-    // Lossless original avatar (`bbAv`) and pill (`bbPl`) binary chunks (survive AirDrop / Telegram File)
-    const srcPersona = o.sourcePersona || null;
-    const avDataUrl = cleanString(o.avatarDataUrl || (srcPersona && srcPersona.avatar && srcPersona.avatar.dataUrl));
-    const plDataUrl = cleanString(o.pillDataUrl || (srcPersona && srcPersona.pillBg && srcPersona.pillBg.dataUrl));
-    if (o.avatarImg && avDataUrl) {
-      const avChunk = encodeVisualDataUrlChunk(avDataUrl);
-      if (avChunk) chunks.push({ type: 'bbAv', data: avChunk });
-    }
-    if (o.pillImg && o.hasPillSlot !== false && plDataUrl) {
-      const plChunk = encodeVisualDataUrlChunk(plDataUrl);
-      if (plChunk) chunks.push({ type: 'bbPl', data: plChunk });
-    }
 
     if (o.includeCcv3 !== false) {
       const ccv3Obj = o.ccv3Json || buildCcv3Json(payload, o.sourcePersona || null, o.loreTree || null);
@@ -4241,7 +4219,7 @@
     const plH = v5Pill ? v5Pill[3] : (useV4Corner ? LAYOUT.V4_PILL_WIDE_H : (useV4Dock ? LAYOUT.V4_DOCK_H : (isV4 ? LAYOUT.V4_PILL_H : (isV3 ? LAYOUT.PILL_H : LAYOUT.LEGACY_PILL_H))));
 
     let avatarBlob = null;
-    if ((isV5 || isV4 || isV3) && meta.avatarInCover && Array.isArray(meta.coverRect) && meta.coverRect.length === 4) {
+    if (hasAvatarSlot && (isV5 || isV4 || isV3) && meta.avatarInCover && Array.isArray(meta.coverRect) && meta.coverRect.length === 4) {
       const cr = sanitizeSlotRect(meta.coverRect, covW, covH);
       avatarBlob = await cropRegionToBlob(
         canvas,
@@ -4249,6 +4227,8 @@
         Math.max(16, Math.round(cr[2] * sx)), Math.max(16, Math.round(cr[3] * sy)),
         'image/png'
       );
+    } else if (hasAvatarSlot && isV5 && !Array.isArray(meta.avatarRect)) {
+      avatarBlob = coverBlob;
     } else if (hasAvatarSlot) {
       const ar = sanitizeSlotRect(meta.avatarRect, avW, avH);
       avatarBlob = await cropRegionToBlob(

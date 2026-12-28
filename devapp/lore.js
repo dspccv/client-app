@@ -1809,17 +1809,12 @@
       firstMes,
       alternateGreetings,
       postHistoryInstructions,
-      // Never import endpoint URLs or API keys; keep switches Off while preserving exported model names
+      // Never import endpoint URLs or API keys; locked model resolves separately against receiver's key
       linkedModel: '',
       linkedReasoning: '',
       customModelEnabled: false,
       customApiEnabled: false,
-      customApiModel: typeof p.customApiModel === 'string' ? p.customApiModel.trim().slice(0, 160) : '',
-      customApiReasoning: core.normalizeLockReasoning(p.customApiReasoning),
       selfHostEnabled: false,
-      selfHostModel: typeof p.selfHostModel === 'string' ? p.selfHostModel.trim().slice(0, 160) : '',
-      selfHostManualModel: typeof p.selfHostManualModel === 'string' ? p.selfHostManualModel.trim().slice(0, 160) : '',
-      selfHostReasoning: core.normalizeLockReasoning(p.selfHostReasoning),
       aiHistoryAccess: p.aiHistoryAccess !== undefined ? core.normalizeAiHistoryAccess(p.aiHistoryAccess) : 'read_write',
       aiPersonaAccess: p.aiPersonaAccess !== undefined ? core.normalizeAiPersonaAccess(p.aiPersonaAccess) : 'read',
       ttsSpeechMode: core.normalizeTtsSpeechMode(p.ttsSpeechMode || p.speechFilter),
@@ -1845,8 +1840,8 @@
     const visuals = decoded.visuals || {};
     if (visuals.avatarBlob) {
       const av = visuals.avatarLossless
-        ? ((await readVisualBlobDirect(visuals.avatarBlob, fileName)) || (await downscaleImageBlobToVisual(visuals.avatarBlob, fileName, 512, 0.93)))
-        : (await downscaleImageBlobToVisual(visuals.avatarBlob, fileName, 512, 0.93));
+        ? ((await readVisualBlobDirect(visuals.avatarBlob, fileName)) || (await downscaleImageBlobToVisual(visuals.avatarBlob, fileName, 1024, 0.92)))
+        : (await downscaleImageBlobToVisual(visuals.avatarBlob, fileName, 1024, 0.92));
       if (av) personaPatch.avatar = av;
     }
     if (visuals.pillBlob) {
@@ -1916,7 +1911,7 @@
         }
         const res = parseCardJson(extracted.cardJson, Object.assign({ source: 'png' }, opts));
         if (res.personaPatch && !res.personaPatch.avatar) {
-          const avatarVisual = await downscaleImageBlobToVisual(file, fileName, 512, 0.92);
+          const avatarVisual = await downscaleImageBlobToVisual(file, fileName, 1024, 0.92);
           if (avatarVisual) res.personaPatch.avatar = avatarVisual;
         }
         res.stats.pngChunk = extracted.chunkKey;

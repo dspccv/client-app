@@ -3068,15 +3068,21 @@
           let th = nh;
 
           if (kind === 'avatar') {
-            // Center-crop to 1:1 square matching dock circle & card badge, capped at 512x512
-            const side = Math.min(nw, nh);
-            sx = (nw - side) * 0.5;
-            sy = (nh - side) * 0.5;
-            sw = side;
-            sh = side;
-            const outSide = Math.max(1, Math.min(512, Math.round(side)));
-            tw = outSide;
-            th = outSide;
+            // Preserve full portrait/square source (clamped gently to 2:3..3:2) up to 864x1024;
+            // UI dock circle crops live via CSS object-fit:cover, while Passport export uses full portrait as cover.
+            const minRatio = 2 / 3;
+            const maxRatio = 3 / 2;
+            const srcRatio = nw / nh;
+            if (srcRatio < minRatio) {
+              sh = nw / minRatio;
+              sy = (nh - sh) * 0.5;
+            } else if (srcRatio > maxRatio) {
+              sw = nh * maxRatio;
+              sx = (nw - sw) * 0.5;
+            }
+            const scale = Math.min(1, 864 / sw, 1024 / sh);
+            tw = Math.max(1, Math.round(sw * scale));
+            th = Math.max(1, Math.round(sh * scale));
           } else {
             // Center-crop to 3.82:1 Retina pill ratio (1200x314 max, exact match for 672x176 card banner)
             const targetRatio = 672 / 176;
