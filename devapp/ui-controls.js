@@ -1374,11 +1374,11 @@
     };
 
     if (isGlass) {
-      const linMatch = rawGrad.match(/linear-gradient\([^)]*(?:\([^)]*\)[^)]*)*\)/i);
+      const linMatch = rawGrad.match(/linear-gradient\([^()]*(?:\([^()]*\)[^()]*)*\)/i);
       const baseStops = linMatch ? parseStops(linMatch[0]) : [];
       const finalBaseStops = baseStops.length >= 2
         ? baseStops
-        : [[0, 0.11], [24, 0.08], [50, 0.045], [76, 0.075], [100, 0.10]];
+        : [[0, 0.19], [24, 0.09], [50, 0.045], [76, 0.085], [100, 0.15]];
       const hasBase = finalBaseStops.some((st) => st[1] > 0.001);
       if (hasBase) {
         setSvgGradStops(t2PillRimGradEl, finalBaseStops);
@@ -1390,7 +1390,12 @@
       }
 
       if (ensureT2PillGlassSvgNodes()) {
-        const radRx = /radial-gradient\(\s*ellipse\s+([0-9.]+)%\s+([0-9.]+)%\s+at\s+([0-9.]+)%\s+([0-9.]+)%\s*,([^)]*(?:\([^)]*\)[^)]*)*)\)/gi;
+        const curD = t2PillRimStrokeEl.getAttribute('d');
+        if (curD) {
+          if (t2PillGlassStroke1El.getAttribute('d') !== curD) t2PillGlassStroke1El.setAttribute('d', curD);
+          if (t2PillGlassStroke2El.getAttribute('d') !== curD) t2PillGlassStroke2El.setAttribute('d', curD);
+        }
+        const radRx = /radial-gradient\(\s*ellipse\s+([0-9.]+)%\s+([0-9.]+)%\s+at\s+([0-9.]+)%\s+([0-9.]+)%\s*,([^()]*(?:\([^()]*\)[^()]*)*)\)/gi;
         const lobes = [];
         let rm;
         while ((rm = radRx.exec(rawGrad)) !== null) {

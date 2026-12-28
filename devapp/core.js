@@ -1411,39 +1411,37 @@
     const eAxis = clampColorSchemeAxis(glassBaseEdge, 0);
     const sAxis = clampColorSchemeAxis(glassSpread, 0);
 
-    // Calibrated to directional Liquid Glass reference: crisp top-left key glint + softer bottom-right bounce, zero harsh side bloom
-    const hScale = hAxis >= 0 ? 1 + (hAxis / 100) * 1.15 : 1 + (hAxis / 100) * 0.90;
-    const peak1 = Math.max(0, Math.min(0.72, 0.28 * hScale));
-    const mid1 = Math.max(0, Math.min(0.72, peak1 * 0.56));
-    const tail1 = Math.max(0, Math.min(0.72, peak1 * 0.16));
-    const peak2 = Math.max(0, Math.min(0.66, 0.24 * hScale));
-    const mid2 = Math.max(0, Math.min(0.66, peak2 * 0.56));
-    const tail2 = Math.max(0, Math.min(0.66, peak2 * 0.16));
+    // Directional glass rim: crisp top-left key light + softer bottom-right bounce over directional 135deg edge
+    const hScale = hAxis >= 0 ? 1 + (hAxis / 100) * 1.15 : 1 + (hAxis / 100) * 0.88;
+    const peak1 = Math.max(0, Math.min(1, 0.44 * hScale));
+    const mid1 = Math.max(0, Math.min(1, peak1 * 0.42));
+    const peak2 = Math.max(0, Math.min(1, 0.36 * hScale));
+    const mid2 = Math.max(0, Math.min(1, peak2 * 0.42));
 
     const eScale = eAxis >= 0 ? 1 + (eAxis / 100) * 1.65 : 1 + (eAxis / 100);
-    const edgeTL = Math.max(0, Math.min(0.48, 0.11 * eScale));
-    const edgeMid1 = Math.max(0, Math.min(0.40, 0.08 * eScale));
-    const edgeShadow = Math.max(0, Math.min(0.28, 0.045 * eScale));
-    const edgeMid2 = Math.max(0, Math.min(0.38, 0.075 * eScale));
-    const edgeBR = Math.max(0, Math.min(0.44, 0.10 * eScale));
+    const edgeTL = Math.max(0, Math.min(0.85, 0.19 * eScale));
+    const edgeMid1 = Math.max(0, Math.min(0.70, 0.09 * eScale));
+    const edgeShadow = Math.max(0, Math.min(0.55, 0.045 * eScale));
+    const edgeMid2 = Math.max(0, Math.min(0.68, 0.085 * eScale));
+    const edgeBR = Math.max(0, Math.min(0.80, 0.15 * eScale));
 
     const sNorm = sAxis / 100;
     let lobe1;
     let lobe2;
     if (shape === 'circle') {
-      const rad = Math.max(30, Math.min(86, Math.round(56 + sNorm * 22)));
-      lobe1 = `radial-gradient(circle ${rad}% at 18% 16%, rgba(255, 255, 255, ${peak1.toFixed(3)}) 0%, rgba(255, 255, 255, ${mid1.toFixed(3)}) 34%, rgba(255, 255, 255, ${tail1.toFixed(3)}) 68%, rgba(255, 255, 255, 0) 100%)`;
-      lobe2 = `radial-gradient(circle ${rad}% at 82% 84%, rgba(255, 255, 255, ${peak2.toFixed(3)}) 0%, rgba(255, 255, 255, ${mid2.toFixed(3)}) 34%, rgba(255, 255, 255, ${tail2.toFixed(3)}) 68%, rgba(255, 255, 255, 0) 100%)`;
+      const rad = Math.max(30, Math.min(86, Math.round(58 + sNorm * 22)));
+      lobe1 = `radial-gradient(circle ${rad}% at 18% 16%, rgba(255, 255, 255, ${peak1.toFixed(3)}) 0%, rgba(255, 255, 255, ${mid1.toFixed(3)}) 48%, rgba(255, 255, 255, 0) 100%)`;
+      lobe2 = `radial-gradient(circle ${rad}% at 82% 84%, rgba(255, 255, 255, ${peak2.toFixed(3)}) 0%, rgba(255, 255, 255, ${mid2.toFixed(3)}) 48%, rgba(255, 255, 255, 0) 100%)`;
     } else if (shape === 'composer') {
-      const rx = Math.max(10, Math.min(38, Math.round(20 + sNorm * 12)));
-      const ry = Math.max(44, Math.min(94, Math.round(66 + sNorm * 22)));
-      lobe1 = `radial-gradient(ellipse ${rx}% ${ry}% at 7% 14%, rgba(255, 255, 255, ${peak1.toFixed(3)}) 0%, rgba(255, 255, 255, ${mid1.toFixed(3)}) 32%, rgba(255, 255, 255, ${tail1.toFixed(3)}) 68%, rgba(255, 255, 255, 0) 100%)`;
-      lobe2 = `radial-gradient(ellipse ${rx}% ${ry}% at 93% 86%, rgba(255, 255, 255, ${peak2.toFixed(3)}) 0%, rgba(255, 255, 255, ${mid2.toFixed(3)}) 32%, rgba(255, 255, 255, ${tail2.toFixed(3)}) 68%, rgba(255, 255, 255, 0) 100%)`;
+      const rx = Math.max(10, Math.min(38, Math.round(22 + sNorm * 12)));
+      const ry = Math.max(44, Math.min(94, Math.round(68 + sNorm * 22)));
+      lobe1 = `radial-gradient(ellipse ${rx}% ${ry}% at 7% 14%, rgba(255, 255, 255, ${peak1.toFixed(3)}) 0%, rgba(255, 255, 255, ${mid1.toFixed(3)}) 45%, rgba(255, 255, 255, 0) 100%)`;
+      lobe2 = `radial-gradient(ellipse ${rx}% ${ry}% at 93% 86%, rgba(255, 255, 255, ${peak2.toFixed(3)}) 0%, rgba(255, 255, 255, ${mid2.toFixed(3)}) 45%, rgba(255, 255, 255, 0) 100%)`;
     } else {
-      const rx = Math.max(10, Math.min(44, Math.round(24 + sNorm * 14)));
-      const ry = Math.max(40, Math.min(92, Math.round(62 + sNorm * 22)));
-      lobe1 = `radial-gradient(ellipse ${rx}% ${ry}% at 8% 14%, rgba(255, 255, 255, ${peak1.toFixed(3)}) 0%, rgba(255, 255, 255, ${mid1.toFixed(3)}) 32%, rgba(255, 255, 255, ${tail1.toFixed(3)}) 68%, rgba(255, 255, 255, 0) 100%)`;
-      lobe2 = `radial-gradient(ellipse ${rx}% ${ry}% at 92% 86%, rgba(255, 255, 255, ${peak2.toFixed(3)}) 0%, rgba(255, 255, 255, ${mid2.toFixed(3)}) 32%, rgba(255, 255, 255, ${tail2.toFixed(3)}) 68%, rgba(255, 255, 255, 0) 100%)`;
+      const rx = Math.max(12, Math.min(44, Math.round(26 + sNorm * 14)));
+      const ry = Math.max(42, Math.min(92, Math.round(64 + sNorm * 22)));
+      lobe1 = `radial-gradient(ellipse ${rx}% ${ry}% at 9% 12%, rgba(255, 255, 255, ${peak1.toFixed(3)}) 0%, rgba(255, 255, 255, ${mid1.toFixed(3)}) 45%, rgba(255, 255, 255, 0) 100%)`;
+      lobe2 = `radial-gradient(ellipse ${rx}% ${ry}% at 91% 88%, rgba(255, 255, 255, ${peak2.toFixed(3)}) 0%, rgba(255, 255, 255, ${mid2.toFixed(3)}) 45%, rgba(255, 255, 255, 0) 100%)`;
     }
 
     const baseRim = `linear-gradient(135deg, rgba(255, 255, 255, ${edgeTL.toFixed(3)}) 0%, rgba(255, 255, 255, ${edgeMid1.toFixed(3)}) 24%, rgba(255, 255, 255, ${edgeShadow.toFixed(3)}) 50%, rgba(255, 255, 255, ${edgeMid2.toFixed(3)}) 76%, rgba(255, 255, 255, ${edgeBR.toFixed(3)}) 100%)`;
@@ -1453,18 +1451,13 @@
   function buildDockGlassInnerGlow(glassInnerGlow) {
     const pct = clampColorSchemePercent(glassInnerGlow, 25);
     if (pct <= 0) return 'none';
-    const k = Math.pow(pct / 100, 0.78);
-    const tlPeak = (0.52 * k).toFixed(3);
-    const tlMid = (0.22 * k).toFixed(3);
-    const brPeak = (0.34 * k).toFixed(3);
-    const brMid = (0.12 * k).toFixed(3);
-    const domeTop = (0.16 * k).toFixed(3);
-    const domeShade = (0.22 * k).toFixed(3);
-    return [
-      `radial-gradient(ellipse 46% 85% at 14% 6%, rgba(255, 255, 255, ${tlPeak}) 0%, rgba(255, 255, 255, ${tlMid}) 42%, rgba(255, 255, 255, 0) 100%)`,
-      `radial-gradient(ellipse 38% 72% at 88% 96%, rgba(255, 255, 255, ${brPeak}) 0%, rgba(255, 255, 255, ${brMid}) 45%, rgba(255, 255, 255, 0) 100%)`,
-      `linear-gradient(155deg, rgba(255, 255, 255, ${domeTop}) 0%, rgba(255, 255, 255, 0) 42%, rgba(0, 0, 0, 0) 64%, rgba(0, 0, 0, ${domeShade}) 100%)`
-    ].join(', ');
+    const t = pct / 100;
+    // Capped silver-white tones paired with mix-blend-mode: lighten preserve dark glass bevel without blowing out bright background pixels
+    const topA = (0.28 * t).toFixed(3);
+    const botA = (0.18 * t).toFixed(3);
+    const softA = (0.13 * t).toFixed(3);
+    const blur = (4 + 7 * t).toFixed(1);
+    return `inset 0 1px 2px rgba(200, 200, 204, ${topA}), inset 0 -1px 2px rgba(190, 190, 195, ${botA}), inset 0 0 ${blur}px rgba(172, 172, 178, ${softA})`;
   }
 
   function buildDockRimGradient(rimGamma, rimBrightness, spanScale = 1.0) {
