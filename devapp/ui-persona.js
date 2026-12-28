@@ -3180,7 +3180,9 @@
           const nw = img.naturalWidth || img.width || 1;
           const nh = img.naturalHeight || img.height || 1;
           const pillW = (tier2Row && tier2Row.clientWidth > 120) ? tier2Row.clientWidth : 358;
-          const pillAspect = pillW / 94;
+          const pillBgEl = document.getElementById('t2PillBg');
+          const pillH = (pillBgEl && pillBgEl.clientHeight >= 60) ? pillBgEl.clientHeight : (pillW * 88 / 358);
+          const pillAspect = pillW / pillH;
           const imgAspect = nw / nh;
 
           let sx = 0;

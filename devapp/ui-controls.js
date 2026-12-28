@@ -1205,6 +1205,7 @@
   let t2PillG2LastW = 0;
   let t2PillG2LastH = 0;
   const t2PillShellEl = document.getElementById('t2PillShell');
+  const t2PillBgEl = document.getElementById('t2PillBg');
   const t2PillRimSvgEl = document.getElementById('t2PillRimSvg');
   const t2PillRimGradEl = document.getElementById('t2PillRimGrad');
   const t2PillRimClipPathEl = document.getElementById('t2PillRimClipPath');
@@ -1257,7 +1258,7 @@
       ''
     ).trim();
 
-    const sig = `${W.toFixed(2)}|${H}|${rimW.toFixed(3)}|${rawGrad}`;
+    const sig = `${W.toFixed(2)}|${H.toFixed(2)}|${rimW.toFixed(3)}|${rawGrad}`;
     if (sig === t2RimLastSig) return;
     t2RimLastSig = sig;
 
@@ -1308,17 +1309,30 @@
     t2PillRimStrokeEl.setAttribute('stroke-width', (rimW * 2).toFixed(2));
   }
 
+  function getExpandedT2PillHeight(rowW) {
+    if (t2PillBgEl) {
+      const bgH = t2PillBgEl.getBoundingClientRect().height;
+      if (Number.isFinite(bgH) && bgH >= 60) {
+        return Math.round(bgH * 100) / 100;
+      }
+    }
+    if (rowW > 0) {
+      return Math.round(Math.max(84, Math.min(104, (rowW * 88) / 358)) * 100) / 100;
+    }
+    return 88;
+  }
+
   function syncT2PillG2Contour(force = false) {
     if (!tier2Row || !t2PillShellEl) return;
     const rowW = Math.round((tier2Row.getBoundingClientRect().width || tier2Row.clientWidth || 0) * 100) / 100;
     if (rowW < 140) return;
-    const H = 88;
-    if (force || Math.abs(rowW - t2PillG2LastW) >= 0.25 || H !== t2PillG2LastH) {
+    const H = getExpandedT2PillHeight(rowW);
+    if (force || Math.abs(rowW - t2PillG2LastW) >= 0.25 || Math.abs(H - t2PillG2LastH) >= 0.25) {
       t2PillG2LastW = rowW;
       t2PillG2LastH = H;
       const d = buildT2PillG2Path(rowW, H);
       t2PillShellEl.style.setProperty('--t2-g2-clip', `path("${d}")`);
-      if (t2PillRimSvgEl) t2PillRimSvgEl.setAttribute('viewBox', `0 0 ${rowW.toFixed(2)} ${H}`);
+      if (t2PillRimSvgEl) t2PillRimSvgEl.setAttribute('viewBox', `0 0 ${rowW.toFixed(2)} ${H.toFixed(2)}`);
       if (t2PillRimClipPathEl) t2PillRimClipPathEl.setAttribute('d', d);
       if (t2PillRimStrokeEl) {
         t2PillRimStrokeEl.setAttribute('d', d);

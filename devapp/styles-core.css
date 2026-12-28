@@ -203,6 +203,18 @@
   --panel-muted-color: #848488;
   --panel-placeholder-color: #7c7c80;
   --panel-chevron-color: #9f9fa3;
+
+  /* Proportional Tier-2 Pill geometry locked to iPhone 12 ratio (358 x 88 = 4.068:1) */
+  --t2-pill-h: clamp(84px, calc((100vw - 32px) * 88 / 358), 104px);
+  --t2-pill-r: calc(var(--t2-pill-h) / 2);
+  --t2-pill-circle: calc(var(--t2-pill-h) - 12px);
+  --t2-pill-extra: calc(var(--t2-pill-h) - 88px);
+}
+
+@media (min-width: 520px) {
+  :root {
+    --t2-pill-h: 88px;
+  }
 }
 
 /* ==========================================================================
@@ -1246,7 +1258,7 @@ html.ios-standalone:not(.kb-open) .app-shell {
 .chat-feed {
   flex: 1;
   min-height: 0;
-  margin-bottom: var(--feed-bottom, calc(max(49px, calc(var(--safe-bottom) + 23px)) + 150.5px));
+  margin-bottom: var(--feed-bottom, calc(max(49px, calc(var(--safe-bottom) + 23px)) + 150.5px + var(--t2-pill-extra)));
   overflow-y: auto;
   overflow-anchor: none;
   touch-action: pan-y;
@@ -2470,7 +2482,7 @@ body.hands-free-active .scroll-bottom-btn {
   margin: 0 16px 11.5px;
   padding: 6px;
   width: auto;
-  height: 88px;
+  height: var(--t2-pill-h);
   border-radius: 9999px;
   background-color: transparent;
   pointer-events: auto;
@@ -2489,8 +2501,8 @@ body.hands-free-active .scroll-bottom-btn {
   left: 0;
   top: 0;
   width: 100%;
-  height: 88px;
-  border-radius: 44px;
+  height: var(--t2-pill-h);
+  border-radius: var(--t2-pill-r);
   z-index: -1;
   pointer-events: none;
   overflow: visible;
@@ -2510,9 +2522,9 @@ body.hands-free-active .scroll-bottom-btn {
   position: absolute;
   left: 0;
   top: 50%;
-  margin-top: -44px;
+  margin-top: calc(var(--t2-pill-r) * -1);
   width: calc(100vw - 32px);
-  height: 88px;
+  height: var(--t2-pill-h);
   pointer-events: none;
   background-color: var(--dock-pill-bg);
   transition: left 0.32s cubic-bezier(0.22, 1, 0.36, 1);
@@ -2619,8 +2631,8 @@ html.t2-collapsed .t2-pill-bg,
   overflow: hidden;
   isolation: isolate;
   pointer-events: none;
-  clip-path: inset(0 round 44px);
-  -webkit-clip-path: inset(0 round 44px);
+  clip-path: inset(0 round var(--t2-pill-r));
+  -webkit-clip-path: inset(0 round var(--t2-pill-r));
 }
 
 html.t2-collapsed .t2-pill-clip,
@@ -2719,8 +2731,8 @@ html.t2-collapsed .t2-modes-pair,
 /* Concentric Circular Plaque Button: Persona (76px circle w/ tight shadow -> 44px flat circle when collapsed) */
 .t2-persona {
   position: relative;
-  width: 76px;
-  height: 76px;
+  width: var(--t2-pill-circle);
+  height: var(--t2-pill-circle);
   min-width: 0;
   min-height: 0;
   padding: 0;
@@ -3023,8 +3035,8 @@ html.t2-collapsed .t2-audio.is-active::before,
 .t2-audio-icon-stage {
   position: relative;
   z-index: 1;
-  width: 25px;
-  height: 25px;
+  width: calc(25px + var(--t2-pill-extra) * 0.28);
+  height: calc(25px + var(--t2-pill-extra) * 0.28);
   flex-shrink: 0;
   display: inline-flex;
   align-items: center;
@@ -3037,8 +3049,8 @@ html.t2-collapsed .t2-audio.is-active::before,
 .t2-audio-speaker {
   position: absolute;
   inset: 0;
-  width: 25px;
-  height: 25px;
+  width: calc(25px + var(--t2-pill-extra) * 0.28);
+  height: calc(25px + var(--t2-pill-extra) * 0.28);
   flex-shrink: 0;
   stroke: currentColor;
   fill: none;
@@ -3071,7 +3083,7 @@ html.t2-collapsed .t2-audio.is-active::before,
 
 .t2-audio-bar {
   width: 2.4px;
-  height: 20px;
+  height: calc(20px + var(--t2-pill-extra) * 0.22);
   border-radius: 9999px;
   background-color: currentColor;
   transform: scaleY(0.22);
@@ -3124,13 +3136,13 @@ html.t2-collapsed .t2-audio-bar,
 .t2-scrub-bar {
   --scrub-buffered: 0%;
   --scrub-progress: 0%;
-  --scrub-pill-h: 25px;
+  --scrub-pill-h: calc(25px + var(--t2-pill-extra) * 0.28);
   pointer-events: auto;
   position: relative;
   flex: 1;
   min-width: 0;
-  height: 51px;
-  min-height: 51px;
+  height: calc(51px + var(--t2-pill-extra) * 0.58);
+  min-height: calc(51px + var(--t2-pill-extra) * 0.58);
   border-radius: 9999px;
   background-color: transparent;
   box-shadow: none;
@@ -3259,8 +3271,8 @@ html.t2-collapsed .t2-audio-bar,
 }
 
 .t2-scrub-play svg {
-  width: 20px;
-  height: 20px;
+  width: calc(20px + var(--t2-pill-extra) * 0.23);
+  height: calc(20px + var(--t2-pill-extra) * 0.23);
   transform: translateX(1px);
 }
 
@@ -3326,9 +3338,9 @@ html.t2-collapsed .t2-scrub-play svg,
 
 /* Concentric Circular Plaque Button: Hands Free (76px circle mirroring .t2-persona -> 44px circle when collapsed) */
 .t2-handsfree {
-  width: 76px;
+  width: var(--t2-pill-circle);
   min-width: 0;
-  height: 76px;
+  height: var(--t2-pill-circle);
   min-height: 0;
   background-color: var(--dock-pill-base);
   color: var(--dock-pill-icon-bright);
@@ -3509,14 +3521,14 @@ html.t2-collapsed .t2-mode-pill.is-active:active,
    Play/Pause stay filled, and custom-bg keeps its original colors and interaction behavior */
 html:not(.t2-collapsed) .tier2-row:not(.is-collapsed) .t2-persona svg,
 html:not(.t2-collapsed) .tier2-row:not(.is-collapsed) .t2-handsfree svg {
-  width: 25px;
-  height: 25px;
+  width: calc(25px + var(--t2-pill-extra) * 0.28);
+  height: calc(25px + var(--t2-pill-extra) * 0.28);
   stroke-width: 1.85;
 }
 
 html:not(.t2-collapsed) .tier2-row:not(.is-collapsed) .t2-autotts svg {
-  width: 24px;
-  height: 24px;
+  width: calc(24px + var(--t2-pill-extra) * 0.27);
+  height: calc(24px + var(--t2-pill-extra) * 0.27);
   stroke-width: 1.93;
 }
 
@@ -3727,7 +3739,7 @@ html.cs-pill-light:not(.t2-collapsed) .tier2-row:not(.has-custom-bg):not(.is-col
   bottom: 0;
   z-index: 55;
   pointer-events: none;
-  --panels-bottom: 166px;
+  --panels-bottom: calc(166px + var(--t2-pill-extra));
 }
 
 @media (min-width: 520px) {
@@ -6368,7 +6380,7 @@ body.mic-transcribing:not(.hands-free-active) .rec-half-btn {
   --hf-ai-glow-1: rgba(92, 200, 255, 0.85);
   --hf-ai-glow-2: rgba(92, 200, 255, 0.42);
   --hf-top-clearance: max(64px, calc(var(--safe-top, 0px) + 54px));
-  --hf-dock-clearance: calc(max(49px, calc(var(--safe-bottom, 0px) + 23px)) + 160px);
+  --hf-dock-clearance: calc(max(49px, calc(var(--safe-bottom, 0px) + 23px)) + 160px + var(--t2-pill-extra));
   position: absolute;
   inset: 0;
   z-index: 45;
@@ -6384,6 +6396,10 @@ body.mic-transcribing:not(.hands-free-active) .rec-half-btn {
   transition:
     opacity 0.22s ease,
     visibility 0s linear 0.22s;
+}
+
+html.t2-collapsed .hands-free-overlay {
+  --hf-dock-clearance: calc(max(49px, calc(var(--safe-bottom, 0px) + 23px)) + 128px);
 }
 
 .hands-free-overlay.open {
