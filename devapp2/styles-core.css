@@ -7424,7 +7424,7 @@ body.mic-transcribing:not(.hands-free-active) .dock-bottom-fade {
   opacity: 0;
 }
 
-/* Slide-up Persona Poster Sheet (30% viewport height, big pill radius, 8px side gap, below floating glass pill) */
+/* Slide-up Persona Poster Sheet (30% height, concentric outer radius, plaque-cropped clean banner) */
 .persona-poster-sheet {
   --poster-drag-y: 0px;
   --poster-kb-lift: 0px;
@@ -7435,7 +7435,7 @@ body.mic-transcribing:not(.hands-free-active) .dock-bottom-fade {
   height: 30%;
   min-height: calc(var(--dock-glass-h-live, 114px) + 124px);
   z-index: 48;
-  border-radius: var(--dock-glass-r);
+  border-radius: calc(var(--dock-glass-r) + 10px);
   overflow: hidden;
   isolation: isolate;
   background-color: var(--dock-pill-solid-bg, #181818);
@@ -7464,10 +7464,10 @@ body.mic-transcribing:not(.hands-free-active) .dock-bottom-fade {
   z-index: 3;
   background: linear-gradient(
     180deg,
-    rgba(255, 255, 255, 0.18) 0%,
-    rgba(255, 255, 255, 0.06) 40%,
+    rgba(255, 255, 255, 0.16) 0%,
+    rgba(255, 255, 255, 0.05) 40%,
     rgba(255, 255, 255, 0.03) 75%,
-    rgba(255, 255, 255, 0.10) 100%
+    rgba(255, 255, 255, 0.09) 100%
   );
   -webkit-mask:
     linear-gradient(#fff 0 0) content-box,
@@ -7496,8 +7496,9 @@ body.mic-transcribing:not(.hands-free-active) .dock-bottom-fade {
 
 .persona-poster-bg {
   position: absolute;
-  inset: 0;
+  inset: -1px;
   z-index: 0;
+  background-color: #000000;
   background-size: cover;
   background-position: center;
   background-repeat: no-repeat;
@@ -7505,32 +7506,9 @@ body.mic-transcribing:not(.hands-free-active) .dock-bottom-fade {
   pointer-events: none;
 }
 
-.persona-poster-scrim {
-  position: absolute;
-  inset: 0;
-  z-index: 1;
-  pointer-events: none;
-  background: linear-gradient(
-    180deg,
-    rgba(0, 0, 0, 0.28) 0%,
-    rgba(0, 0, 0, 0.02) 22%,
-    rgba(0, 0, 0, 0.04) 62%,
-    rgba(0, 0, 0, 0.44) 100%
-  );
-}
-
+.persona-poster-scrim,
 .persona-poster-handle {
-  position: absolute;
-  top: 9px;
-  left: 50%;
-  transform: translateX(-50%);
-  width: 38px;
-  height: 4px;
-  border-radius: 9999px;
-  background: rgba(255, 255, 255, 0.38);
-  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.45);
-  z-index: 2;
-  pointer-events: none;
+  display: none !important;
 }
 
 html.cs-chat-light .persona-poster-sheet {

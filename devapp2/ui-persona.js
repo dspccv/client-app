@@ -3133,16 +3133,8 @@
             tw = Math.max(1, Math.round(sw * scale));
             th = Math.max(1, Math.round(sh * scale));
           } else {
-            // Center-crop to 3.82:1 Retina pill ratio (1200x314 max, exact match for 672x176 card banner)
-            const targetRatio = 672 / 176;
-            if ((nw / nh) > targetRatio) {
-              sw = nh * targetRatio;
-              sx = (nw - sw) * 0.5;
-            } else {
-              sh = nw / targetRatio;
-              sy = (nh - sh) * 0.5;
-            }
-            const scale = Math.min(1, 1200 / sw, 314 / sh);
+            // Preserve natural image framing (max 1200px) so the poster plaque crops live via CSS cover/center
+            const scale = Math.min(1, 1200 / sw, 1200 / sh);
             tw = Math.max(1, Math.round(sw * scale));
             th = Math.max(1, Math.round(sh * scale));
           }
