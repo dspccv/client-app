@@ -2576,12 +2576,11 @@ body.hands-free-active .scroll-bottom-btn {
   -webkit-backdrop-filter: none;
   background-color: #000000;
   background-image:
-    linear-gradient(rgba(0, 0, 0, 0.24), rgba(0, 0, 0, 0.24)),
+    linear-gradient(rgba(10, 10, 14, 0.22), rgba(10, 10, 14, 0.22)),
     var(--t2-bg-img);
   background-size: cover;
   background-position: center;
   background-repeat: no-repeat;
-  filter: saturate(0.82);
 }
 
 @media (min-width: 520px) {
@@ -2593,9 +2592,8 @@ body.hands-free-active .scroll-bottom-btn {
 .tier2-row.has-custom-bg.is-light-bg .t2-pill-bg {
   background-color: #e6e7eb;
   background-image:
-    linear-gradient(rgba(255, 255, 255, 0.14), rgba(255, 255, 255, 0.14)),
+    linear-gradient(rgba(255, 255, 255, 0.08), rgba(255, 255, 255, 0.08)),
     var(--t2-bg-img);
-  filter: saturate(0.82);
 }
 
 /* Optional Glass Highlight inner bevel glow: plain pill uses cs-glass-rim; image pill uses dedicated cs-bg-glass + master opacity */
